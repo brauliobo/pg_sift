@@ -4,7 +4,7 @@ use core::ffi::c_int;
 
 /// C-ABI mirror of `SiftPendDelRec` (16 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CPendDelRec {
     pub tid: u64,
     pub xmax: u32,

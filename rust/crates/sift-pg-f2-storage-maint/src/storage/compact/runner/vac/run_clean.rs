@@ -213,9 +213,7 @@ pub(crate) unsafe fn clean_maint_fast_path(
             let _ = sift_f2_track_seal_step(&*rel, false, !sift_f2v_is_autovac(), 0);
             let mut after: CSiftColMeta = FromZeros::new_zeroed();
             sift_f2v_meta_read(&*rel, &mut after);
-            let b1 = opt_slice((&raw const meta).cast::<u8>(), size_of::<CSiftColMeta>());
-            let b2 = opt_slice((&raw const after).cast::<u8>(), size_of::<CSiftColMeta>());
-            if b1 != b2 {
+            if meta != after {
                 return false;
             }
         }

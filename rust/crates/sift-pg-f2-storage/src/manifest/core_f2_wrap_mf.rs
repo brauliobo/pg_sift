@@ -17,7 +17,7 @@ use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
 use sift_host::SiftError;
 use sift_pg_base::pg::{HeavyLock, LockMode, PartLock, RelFields};
 use sift_pg_base::pg_leaf;
-use sift_pg_sys::pg::{InterruptHoldoffCount, hash_bytes_extended};
+use sift_pg_sys::pg::InterruptHoldoffCount;
 #[inline]
 pub(crate) fn res_to_status(res: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
     match res {
@@ -392,7 +392,7 @@ pub(crate) unsafe fn sift_mf_pg_standby_recycled_cd(
 ) -> bool {
     unsafe {
         let a = &*cd;
-        let stamp = hash_bytes_extended(cd.cast(), core::mem::size_of::<SiftColDeltaAnchor>() as c_int, 0);
+        let stamp = sift_pg_base::delta_anchor_stamp!(a);
         sift_mf_pg_standby_recycled(rel, a.delta_head_blkno, stamp, snap_ver)
     }
 }

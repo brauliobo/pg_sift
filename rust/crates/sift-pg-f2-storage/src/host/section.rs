@@ -33,11 +33,11 @@ macro_rules! records {
 
 macro_rules! scalar_records {
     ($($ty:ty),*) => { $(
-        // SAFETY: integers have no padding and no invalid values.
+        // SAFETY: integers and IEEE floats have no padding and no invalid bit patterns.
         unsafe impl Record for $ty {}
     )* };
 }
-scalar_records!(u8, i8, u16, i16, u32, i32, u64, i64, usize);
+scalar_records!(u8, i8, u16, i16, u32, i32, u64, i64, usize, f64);
 
 // SAFETY: arrays add no padding between their elements.
 unsafe impl<T: Record, const N: usize> Record for [T; N] {}

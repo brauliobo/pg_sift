@@ -200,12 +200,7 @@ unsafe extern "C" fn legacy_read_page(index: *mut sift_abi::HostRel, blk: u32, p
             l.header = ph.header;
         }
         let max_blocks = (((r.count as usize) + LINK_CAP - 1) / LINK_CAP).max(1) as i32;
-        let hdr_same =
-            sift_pg_base::guard::opt_slice((&raw const ph.header).cast::<u8>(), size_of::<SiftDerivedLinkHeader>())
-                == sift_pg_base::guard::opt_slice(
-                    (&raw const l.header).cast::<u8>(),
-                    size_of::<SiftDerivedLinkHeader>(),
-                );
+        let hdr_same = ph.header == l.header;
         if l.nblocks >= max_blocks
             || l.n + c_int::from(ph.n) > r.count as i32
             || (ph.next != INVALID_BLOCK_NUMBER && usize::from(ph.n) != LINK_CAP)

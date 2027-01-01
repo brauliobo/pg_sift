@@ -312,3 +312,34 @@ fn a_cache_of_groups_that_holds_none_has_no_age() {
     assert_eq!(sift_rs_sj_groups_oldest(), u64::MAX);
     assert!(!sift_rs_sj_groups_evict_one());
 }
+
+#[cfg(feature = "host-pg")]
+#[test]
+fn write_buffer_order_ignores_token_padding() {
+    use sift_pg_f1::wbuf::SiftCWbufTokenC;
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    #[repr(C)]
+    struct Image {
+        serial: u64,
+        fills: u32,
+        tail: u32,
+    }
+    fn token(image: &Image) -> &SiftCWbufTokenC {
+        const { assert!(size_of::<Image>() == size_of::<SiftCWbufTokenC>()) };
+        // SAFETY: both C layouts start with the serial and fill count, and Image initializes the tail.
+        unsafe { &*core::ptr::from_ref(image).cast() }
+    }
+    let hash = |t: &SiftCWbufTokenC| {
+        let mut h = DefaultHasher::new();
+        core::slice::from_ref(t).hash(&mut h);
+        h.finish()
+    };
+    let a = Image { serial: 17, fills: 3, tail: 0 };
+    let b = Image { tail: u32::MAX, ..a };
+    assert_ne!(a.tail, b.tail);
+    assert_eq!(token(&a), token(&b));
+    assert_eq!(hash(token(&a)), hash(token(&b)));
+    assert_ne!(token(&a), token(&Image { serial: 18, ..a }));
+    assert_ne!(token(&a), token(&Image { fills: 4, ..a }));
+}

@@ -566,11 +566,7 @@ impl VacTailHost for PgVacMainHost<'_, '_> {
             pg_try_void(move || {
                 let vr = &mut *v;
                 let _ = sift_col_open_meta(vr.rel.as_ptr(), &mut vr.meta_after);
-                let b1 =
-                    sift_pg_base::guard::opt_slice((&raw const vr.meta_after).cast::<u8>(), size_of::<CSiftColMeta>());
-                let b2 =
-                    sift_pg_base::guard::opt_slice((&raw const vr.meta_before).cast::<u8>(), size_of::<CSiftColMeta>());
-                if sift_f2v_rel_indisvalid(vr.rel) && (changed || b1 != b2) {
+                if sift_f2v_rel_indisvalid(vr.rel) && (changed || vr.meta_after != vr.meta_before) {
                     sift_col_meta_note_ok(vr.rel.as_ptr(), SIFT_JOB_VACUUM, vr.start, false);
                     let _ = sift_col_open_meta(vr.rel.as_ptr(), &mut vr.meta_after);
                 }

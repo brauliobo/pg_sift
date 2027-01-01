@@ -1,4 +1,4 @@
-"""Additional avoidable-unsafe & memory-safety UB gates (aa)-(ax) for rust-ffi-safety.py."""
+"""Additional avoidable-unsafe & memory-safety UB gates (aa)-(ay) for rust-ffi-safety.py."""
 
 import re
 
@@ -190,8 +190,60 @@ def scan_guards(prod, rel, crate, line_of, audit):
             })
 
 
+_RECORD_SIZE = re.compile(r"\bsize_of\s*::\s*<\s*([^>]+)>\s*\(\s*\)|\bsize_of_val\s*\(")
+_SCALAR = re.compile(r"\[?\s*(?:[ui](?:8|16|32|64|128|size)|f(?:32|64)|c_(?:u?int|u?char)|bool)(?:\s*;[^]]+\])?\s*$")
+_BYTE_VIEW = re.compile(r"\b(?:opt_slice|raw_slice|from_raw_parts|bytes_of|as_bytes)\s*(?:::\s*<[^>]+>)?\s*\(")
+_BYTE_SINK = re.compile(r"\b(?:\w*hash_bytes\w*|memcmp|bcmp|hash|crc32c|\w+\.update)\s*\(")
+_BYTE_CAST = re.compile(r"\.cast\s*(?:::\s*<\s*(?:u8|i8|c_(?:u?char|void))\s*>)?\s*\(|\bas\s+\*(?:const|mut)\s+(?:u8|i8|c_char)")
+_BINDING = re.compile(r"\blet\s+(?:mut\s+)?(\w+)\s*(?::[^=;]+)?=\s*$")
+
+
+def scan_record_bytes(prod, rel, crate, line_of, audit):
+    """Catch raw record views at the comparison or hash, including local byte bindings."""
+    if not any(word in prod for word in ("size_of", "bytes_of")):
+        return
+    for match in re.finditer(r"\b(?:size_of(?:_val)?|bytes_of)\b", prod):
+        size = _RECORD_SIZE.match(prod, match.start())
+        if not size and match.group() != "bytes_of":
+            continue
+        if size and size[1] and _SCALAR.fullmatch(size[1]):
+            continue
+        start = prod.rfind(";", 0, match.start()) + 1
+        prefix = prod[start:match.start()]
+        start += max((m.end() for m in re.finditer(r"\bunsafe\s*\{|\{", prefix) if m.group() == "{"), default=0)
+        end = prod.find(";", match.end())
+        statement = prod[start:end if end >= 0 else len(prod)].split("\n}", 1)[0]
+        before_size = prod[start:match.start()]
+        if size and not (_BYTE_CAST.search(before_size) or re.search(r"\b(?:memcmp|bcmp|\w*hash_bytes\w*)\s*\(", before_size)):
+            continue
+        if not size and prod.endswith("bytemuck::", 0, match.start()):
+            continue
+        view = _BYTE_VIEW.search(statement)
+        direct = _BYTE_SINK.search(statement)
+        compared = view and re.search(r"==|!=", statement)
+        if not direct and not compared:
+            if not view or end < 0:
+                continue
+            binding = _BINDING.search(statement[:statement.rfind("=", 0, view.start()) + 1])
+            if not binding or binding[1] == "_":
+                continue
+            name = re.escape(binding[1])
+            uses = prod[end + 1:].split("\n}", 1)[0]
+            usage = re.search(rf"\b{name}\b", uses)
+            if not usage:
+                continue
+            expr = uses[uses.rfind(";", 0, usage.start()) + 1:].split(";", 1)[0]
+            if not (_BYTE_SINK.search(expr) or re.search(rf"\b{name}\s*(?:==|!=)|(?:==|!=)\s*{name}\b", expr)):
+                continue
+        audit["raw_record_bytes"].append({
+            "file": rel, "crate": crate, "line": line_of(match.start()),
+            "detail": "Hash or compare fields, or encode initialized bytes. Raw record bytes require a no-padding proof such as bytemuck::NoUninit.",
+        })
+
+
 def scan_rs_extra_ub(prod, rel, crate, line_of, audit):
     """Run permanent avoidable-unsafe checks (aa)-(ae) on a stripped non-test Rust source."""
+    scan_record_bytes(prod, rel, crate, line_of, audit)
     if not rel.endswith("sift-pg-base/src/guard.rs"):
         for m in VEC_FROM_RAW_RE.finditer(prod):
             audit["vec_from_raw_parts"].append({

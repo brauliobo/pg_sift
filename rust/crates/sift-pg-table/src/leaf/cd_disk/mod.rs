@@ -147,7 +147,7 @@ pub const fn cd_anchor_sane(a: &CSiftColDeltaAnchor) -> bool {
 }
 #[inline]
 pub fn cd_anchor_stamp(a: &CSiftColDeltaAnchor) -> u64 {
-    unsafe { crate::leaf::cd_hash_bytes(ptr::from_ref(a).cast(), size_of::<CSiftColDeltaAnchor>()) }
+    sift_pg_base::delta_anchor_stamp!(a)
 }
 #[inline]
 pub fn cd_corrupt_err(rel: &HostRel, msg: &str) -> SiftError {

@@ -194,19 +194,12 @@ pub(crate) unsafe fn wide_write_impl(
                 crc32c: 0,
             };
             let mut icrc = sift_f2_wire::page::Crc32cHasher::new();
-            icrc.update(sift_pg_base::guard::opt_slice((&raw const ih).cast(), core::mem::size_of::<CWideIdxHdr>()));
-            fn crc_slice<T>(h: &mut sift_f2_wire::page::Crc32cHasher, items: &[T]) {
-                if !items.is_empty() {
-                    h.update(unsafe {
-                        sift_pg_base::guard::opt_slice(items.as_ptr().cast(), core::mem::size_of_val(items))
-                    });
-                }
-            }
-            crc_slice(&mut icrc, &slocs);
-            crc_slice(&mut icrc, &nongran);
-            crc_slice(&mut icrc, &gidx);
-            crc_slice(&mut icrc, &chunks);
-            crc_slice(&mut icrc, &marks);
+            icrc.update(record_bytes(core::slice::from_ref(&ih)));
+            icrc.update(record_bytes(&slocs));
+            icrc.update(record_bytes(&nongran));
+            icrc.update(record_bytes(&gidx));
+            icrc.update(record_bytes(&chunks));
+            icrc.update(record_bytes(&marks));
             ih.crc32c = icrc.finalize();
             *meta_out = CWideMeta {
                 magic: SIFT_WIDE_META_MAGIC,
@@ -225,10 +218,7 @@ pub(crate) unsafe fn wide_write_impl(
                 granules_sec_len: gran_sec.len,
                 stream_bytes,
             };
-            meta_out.crc32c = sift_simd::agg::crc32c(sift_pg_base::guard::opt_slice(
-                core::ptr::from_ref(meta_out).cast(),
-                core::mem::size_of::<CWideMeta>(),
-            ));
+            meta_out.crc32c = sift_simd::agg::crc32c(record_bytes(core::slice::from_ref(meta_out)));
             let mut n_usize = n_cur;
             insert_wide_sec(secs, dir, &mut n_usize, inline_bytes, meta_out);
             *nsec = n_usize as c_int;

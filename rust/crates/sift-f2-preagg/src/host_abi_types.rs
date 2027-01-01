@@ -32,7 +32,7 @@ pub struct SiftDerivedLinkEntry {
 
 /// C-ABI mirror of `SiftDerivedLinkHeader` in `src/core/f2/meta.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftDerivedLinkHeader {
     pub base_relnumber: u32,
     pub base_spc_oid: u32,

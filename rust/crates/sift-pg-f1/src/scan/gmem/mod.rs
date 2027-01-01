@@ -11,7 +11,6 @@ use crate::scan::{
 use crate::wbuf::{SiftCWbufTokenC, cache_create_context_try, mcxt_mem_allocated};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 use sift_abi::HostMemCtx;

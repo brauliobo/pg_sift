@@ -94,16 +94,7 @@ pub fn sql_source_pages(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             if page.first as usize != count || pn == 0 || pn > F2T_SOURCE_PAGE_PARTS || count + pn > expected.len() {
                 return Err(err_msg("match the captured part list"));
             }
-            let eq = unsafe {
-                let a = sift_pg_base::guard::opt_slice(
-                    expected[count..].as_ptr().cast::<u8>(),
-                    pn * size_of::<CSiftPartDesc>(),
-                );
-                let b =
-                    sift_pg_base::guard::opt_slice(page.parts.as_ptr().cast::<u8>(), pn * size_of::<CSiftPartDesc>());
-                a == b
-            };
-            if !eq {
+            if expected[count..count + pn] != page.parts[..pn] {
                 return Err(err_msg("match the captured part list"));
             }
             count += pn;

@@ -326,7 +326,7 @@ pub(crate) fn sift_pg_w6a_bridge_shm_cached() -> *mut c_void {
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_w6a_bridge_stripe(loc: *const CRelFileLocator) -> i32 => (sift_pg_base::pg::externs::hash_bytes(loc.cast(), core::mem::size_of::<CRelFileLocator>() as core::ffi::c_int,) % 8) as i32;
+    pub(crate) sift_pg_w6a_bridge_stripe(loc: *const CRelFileLocator) -> i32 => (sift_pg_base::hash::locator_hash((*loc).spc_oid, (*loc).db_oid, (*loc).rel_number) % 8) as i32;
 }
 pub(crate) fn sift_pg_w6a_bridge_lock(stripe: i32, exclusive: bool, raw_lwlock: bool) {
     unsafe {

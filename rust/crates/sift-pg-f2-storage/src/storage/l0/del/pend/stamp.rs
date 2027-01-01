@@ -246,11 +246,8 @@ pub unsafe fn sift_r3_pend_del_tail_suffix(
         if s.tail_nrecs > 0 {
             let tn = s.tail_nrecs as usize;
             let p_off = (nprefix as usize) - tn;
-            let a = sift_pg_base::guard::opt_slice(tmp.cast::<u8>(), tn * core::mem::size_of::<CPendDelRec>());
-            let b = sift_pg_base::guard::opt_slice(
-                prefix.add(p_off).cast::<u8>(),
-                tn * core::mem::size_of::<CPendDelRec>(),
-            );
+            let a = sift_pg_base::guard::opt_slice(tmp, tn);
+            let b = sift_pg_base::guard::opt_slice(prefix.add(p_off), tn);
             if a != b {
                 *out_ok = false;
                 return Ok(());

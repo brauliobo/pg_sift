@@ -151,6 +151,10 @@ fn validate_blocked_hdr(sec: &CSecDirEntry, hdr: &SiftSecBlockHdr) -> Result<(),
 pub(crate) unsafe fn create_mcxt(name: &core::ffi::CStr) -> Result<*mut HostMemCtx, sift_host::SiftError> {
     unsafe { sift_f2d_mcxt_create(ptr::null_mut(), name.as_ptr()) }
 }
+crate::records! {
+    SiftSecBlockHdr { magic, version, alg, block_size, nblocks, raw_len, dir_crc32c, reserved }
+    SiftSecBlockDesc { off, comp_len, raw_len, crc32c, alg, flags }
+}
 unsafe fn compress_section_blocked(
     sec: &mut CCrcSecInput,
     alg: c_int,
@@ -212,14 +216,9 @@ unsafe fn compress_section_blocked(
             dir_crc32c: 0,
             reserved: 0,
         };
-        let mut hdr_bytes = [0u8; 32];
-        sift_pg_base::guard::copy_opt((&raw const hdr).cast::<u8>(), hdr_bytes.as_mut_ptr(), 32);
         let mut h = Crc32cHasher::new();
-        h.update(&hdr_bytes);
-        h.update(sift_pg_base::guard::opt_slice(
-            descs.cast::<u8>(),
-            (nblocks as usize) * core::mem::size_of::<SiftSecBlockDesc>(),
-        ));
+        h.update(crate::host::record_bytes(core::slice::from_ref(&hdr)));
+        h.update(crate::host::record_bytes(sift_pg_base::guard::opt_slice(descs, nblocks as usize)));
         hdr.dir_crc32c = h.finalize();
         ptr::write_unaligned(out.cast::<SiftSecBlockHdr>(), hdr);
         sec.data = out.cast();

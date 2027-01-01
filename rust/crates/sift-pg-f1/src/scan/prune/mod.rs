@@ -460,13 +460,6 @@ unsafe fn sig_same(src: *const crate::abi::src::SiftColSourceC, p: *const SiftCo
             }
             let is_str = pred_bytes(src, b.col);
             let nv = b.nvals.max(0) as usize;
-            if !is_str && nv > 0 {
-                let ab = crate::guard::opt_slice(a.vals as *const u8, nv * size_of::<SiftColValueC>());
-                let bb = crate::guard::opt_slice(b.vals as *const u8, nv * size_of::<SiftColValueC>());
-                if ab == bb {
-                    continue;
-                }
-            }
             for j in 0..nv {
                 let (x, y) = (&*a.vals.add(j), &*b.vals.add(j));
                 if x.len != y.len || x.lo != y.lo || x.isnull != y.isnull || x.overflow != y.overflow || x.tag != y.tag

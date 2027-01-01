@@ -2,7 +2,6 @@ use crate::leaf::dispatch::*;
 use sift_abi::HostSlot;
 use sift_f2_wire::page::{PgPageHeader, SiftPageOpaque, page_layout_ok, page_sum_ok, page_used};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::hash::hash_bytes_seeded;
 
 pub use sift_table_f2::leaf_dispatch_cd_wire_types::{CdAttrFlags, CdPageInfo, CdPageOpaqueLsn, CdPartMapMeta};
 
@@ -275,11 +274,6 @@ pub unsafe fn cd_mcxt_delete_release(cx: *mut u8) {
 #[inline]
 pub fn cd_epq_arm_xact() {
     unsafe { sift_f2_pg_epq_arm_xact() }
-}
-
-#[inline]
-pub unsafe fn cd_hash_bytes(p: *const u8, len: usize) -> u64 {
-    unsafe { hash_bytes_seeded(opt_slice(p.cast(), len), 0) }
 }
 
 #[inline]

@@ -4,14 +4,11 @@ pub use crate::host::{sift_cache_limit_bytes, sift_xact_touch};
 use crate::leaf::lock_page_acquire_top;
 use core::cell::RefCell;
 use core::ffi::c_int;
-use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
 pub use sift_pg_base::abi::consts::NO_LOCK;
 pub use sift_pg_base::abi::consts::SIFT_ESC_PART_ALL;
 pub use sift_pg_base::abi::consts_shared::SIFT_F2_SPLIT_LOCK_BLKNO;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::hash::hash_bytes;
 use sift_pg_base::pg::externs::IsInParallelMode;
 pub use sift_pg_base::pg::externs::{GetCurrentSubTransactionId, GetTopTransactionIdIfAny};
 use sift_pg_sys::pg::GetCurrentTransactionNestLevel;
@@ -107,8 +104,7 @@ pub fn attach_shm_impl(create: bool) -> Result<Option<RowLockShm>, SiftError> {
     Ok(shm)
 }
 pub fn sift_esc_stripe_of(loc: &RelFileLocator, part_id: u64) -> usize {
-    // SAFETY: the bytes of a value that `loc` borrows; the record has no padding.
-    let h = hash_bytes(unsafe { opt_slice(ptr::from_ref(loc).cast(), size_of::<RelFileLocator>()) });
+    let h = sift_pg_base::hash::locator_hash(loc.spc_oid, loc.db_oid, loc.rel_number);
     pg_hash_combine(h, (part_id ^ (part_id >> 32)) as u32) as usize % SIFT_ESC_STRIPES
 }
 fn known_shm() -> Option<RowLockShm> {

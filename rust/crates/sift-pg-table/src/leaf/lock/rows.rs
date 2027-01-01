@@ -71,9 +71,14 @@ pub fn rowlock_chunks_release() {
     }
 }
 pub fn stripe_of(k: &RowLockKey) -> usize {
-    let hash = sift_pg_base::hash::hash_bytes(unsafe {
-        sift_pg_base::guard::opt_slice(ptr::from_ref(k).cast(), size_of::<RowLockKey>())
-    });
+    let loc = k.locator;
+    let mut bytes = [0; 24];
+    bytes[..4].copy_from_slice(&loc.spc_oid.to_ne_bytes());
+    bytes[4..8].copy_from_slice(&loc.db_oid.to_ne_bytes());
+    bytes[8..12].copy_from_slice(&loc.rel_number.to_ne_bytes());
+    bytes[12..16].copy_from_slice(&k.pad.to_ne_bytes());
+    bytes[16..].copy_from_slice(&k.tid.to_ne_bytes());
+    let hash = sift_pg_base::hash::hash_bytes(&bytes);
     hash as usize % SIFT_ROWLOCK_PARTITIONS
 }
 /// The table this backend has attached, if it has.

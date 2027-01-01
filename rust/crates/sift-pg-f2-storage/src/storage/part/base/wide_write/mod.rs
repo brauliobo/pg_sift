@@ -1,5 +1,21 @@
 use sift_f2_wire::page::{PageWriter, SiftPageType};
 mod emit;
+use crate::host::record_bytes;
+crate::records! {
+    CWideStreamHdr { magic, version, pad, stream_id, block_size, nblocks, crc32c, raw_bytes, disk_bytes }
+    CWideBlockDesc { file_off, comp_len, raw_len, crc32c, alg, flags }
+    CWideIdxHdr { magic, version, pad, ngranules, nstreams, n_nongran, n_chunks, n_marks, crc32c }
+    CWideStreamLoc { phys_off, phys_len }
+    CWideNonGranSeg { virt_off, len, hdr_raw_off }
+    CWideGranIdx { virt_off, hdr_raw_off, data_len, hdr_len, chunk_base, nchunks_stored }
+    CWideChunkLoc { virt_off, len, raw_off, stream_id, pad, pad2 }
+    CWideAdaptiveMark { row_start, cum_bytes, first_granule, ngranules }
+    CWideMeta {
+        magic, version, flags, nstreams, ngranules, block_size, granule_bytes_target, n_adaptive_marks,
+        crc32c, idx_phys_off, idx_phys_len, phys_bytes, granules_sec_off, granules_sec_len, stream_bytes,
+    }
+}
+
 pub(crate) use self::emit::wide_write_impl;
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc};
@@ -171,43 +187,35 @@ impl WideStreamWriter {
         Ok(())
     }
     fn finalize(&mut self, tmp: &mut WideSpool, comp_buf: &mut [u8]) -> Result<(u64, CWideStreamHdr), SiftError> {
-        unsafe {
-            self.flush_block(tmp, comp_buf)?;
-            self.raw_buf = Vec::new();
-            if self.raw_bytes == 0 {
-                return Ok((0, CWideStreamHdr::default()));
-            }
-            let data_base = core::mem::size_of::<CWideStreamHdr>() as u64
-                + (self.blocks.len() as u64) * core::mem::size_of::<CWideBlockDesc>() as u64;
-            for b in &mut self.blocks {
-                b.bd.file_off += data_base;
-            }
-            self.disk_bytes = data_base + self.payload_len;
-            let mut hdr = CWideStreamHdr {
-                magic: SIFT_WIDE_STREAM_MAGIC,
-                version: SIFT_WIDE_FORMAT_VER,
-                pad: 0,
-                stream_id: self.stream_id,
-                block_size: SIFT_WIDE_BLOCK_SIZE as u32,
-                nblocks: self.blocks.len() as u32,
-                crc32c: 0,
-                raw_bytes: self.raw_bytes,
-                disk_bytes: self.disk_bytes,
-            };
-            let mut scrc = sift_f2_wire::page::Crc32cHasher::new();
-            scrc.update(sift_pg_base::guard::opt_slice(
-                (&raw const hdr).cast(),
-                core::mem::size_of::<CWideStreamHdr>(),
-            ));
-            for b in &self.blocks {
-                scrc.update(sift_pg_base::guard::opt_slice(
-                    (&raw const b.bd).cast(),
-                    core::mem::size_of::<CWideBlockDesc>(),
-                ));
-            }
-            hdr.crc32c = scrc.finalize();
-            Ok((self.disk_bytes, hdr))
+        self.flush_block(tmp, comp_buf)?;
+        self.raw_buf = Vec::new();
+        if self.raw_bytes == 0 {
+            return Ok((0, CWideStreamHdr::default()));
         }
+        let data_base = core::mem::size_of::<CWideStreamHdr>() as u64
+            + (self.blocks.len() as u64) * core::mem::size_of::<CWideBlockDesc>() as u64;
+        for b in &mut self.blocks {
+            b.bd.file_off += data_base;
+        }
+        self.disk_bytes = data_base + self.payload_len;
+        let mut hdr = CWideStreamHdr {
+            magic: SIFT_WIDE_STREAM_MAGIC,
+            version: SIFT_WIDE_FORMAT_VER,
+            pad: 0,
+            stream_id: self.stream_id,
+            block_size: SIFT_WIDE_BLOCK_SIZE as u32,
+            nblocks: self.blocks.len() as u32,
+            crc32c: 0,
+            raw_bytes: self.raw_bytes,
+            disk_bytes: self.disk_bytes,
+        };
+        let mut scrc = sift_f2_wire::page::Crc32cHasher::new();
+        scrc.update(record_bytes(core::slice::from_ref(&hdr)));
+        for b in &self.blocks {
+            scrc.update(record_bytes(core::slice::from_ref(&b.bd)));
+        }
+        hdr.crc32c = scrc.finalize();
+        Ok((self.disk_bytes, hdr))
     }
 }
 struct WidePageEmitter<'a> {

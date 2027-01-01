@@ -148,6 +148,7 @@ def print_audit(gates, audit, elapsed):
         ("guard_owned_local", "(av) owning value made inside guard/guard_with"),
         ("shared_cell", "(aw) unlocked state behind a hand-made `Sync`"),
         ("frozen_handle", "(ax) opaque type without `UnsafeCell`"),
+        ("raw_record_bytes", "(ay) raw record bytes in a hash or comparison"),
     ]
     for key, label in ms_labels:
         items = audit[key]
@@ -668,8 +669,29 @@ def _run_selftest_cases(root):
         )
         _, audit = scan_rust_safety(root)
         assert len(audit["frozen_handle"]) == 3, f"expected 3 frozen_handle, got {audit['frozen_handle']}"
+        (root / "rust/crates/sift-core/src/lib.rs").write_text("""
+fn compare() {
+    let left = opt_slice(a.cast::<u8>(), n * size_of::<Token>());
+    let right = opt_slice(b as *const u8, n * size_of::<Token>());
+    if left == right { return; }
+    hash_bytes_seeded(from_raw_parts(p.cast(), size_of_val(tokens)), 0);
+    memcmp(a.cast(), b.cast(), size_of::<Token>());
+    hash_bytes(bytes_of(&token));
+    hash_bytes_extended(ptr, size_of::<Token>(), 0);
+    crc.update(unsafe { from_raw_parts(p.cast(), size_of_val(tokens)) });
+    if enabled != 0 { append(p.cast(), size_of::<Token>()); }
+    hash_bytes(record_bytes(tokens));
+    hash_bytes(bytemuck::bytes_of(&checked));
+    hash_bytes(opt_slice(arr.cast::<u8>(), size_of::<[u64; 7]>()));
+    let words = opt_slice(ptr.cast::<u64>(), size_of::<Token>());
+    hash_bytes(&token.serial.to_ne_bytes());
+}
+""", encoding="utf-8")
+        _, audit = scan_rust_safety(root)
+        assert len(audit["raw_record_bytes"]) == 7, audit["raw_record_bytes"]
 
-    print("rust-ffi-safety: selftest passed (gates a-ax)")
+
+    print("rust-ffi-safety: selftest passed (gates a-ay)")
     return 0
 
 
@@ -741,7 +763,7 @@ def main():
             ("option_raw_ptr_some_null", "aq_opt_null"), ("host_out_ptr_autoderef_cast", "ar_host_out"),
             ("cstring_as_ptr_dangling", "as_cstr_ptr"), ("dropped_pg_error", "at_dropped"),
             ("old_guard", "au_old_guard"), ("guard_owned_local", "av_guard_local"),
-            ("shared_cell", "aw_shared_cell"), ("frozen_handle", "ax_frozen_handle"),
+            ("shared_cell", "aw_shared_cell"), ("frozen_handle", "ax_frozen_handle"), ("raw_record_bytes", "ay_raw_bytes"),
         )]
     )
     print(f"rust-ffi-safety: {total + len(ratchet_errs)} violation(s) ({summary}, {elapsed:.2f}s)")

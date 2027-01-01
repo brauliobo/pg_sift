@@ -31,8 +31,7 @@ super::host_fns! {
 }
 #[inline]
 pub(crate) fn loc_hash(loc: &RelFileLocator) -> u32 {
-    // SAFETY: a locator is 12 bytes without padding.
-    unsafe { pg_syms::hash_bytes(ptr::from_ref(loc).cast(), size_of::<RelFileLocator>() as c_int) }
+    sift_pg_base::hash::locator_hash(loc.spc_oid, loc.db_oid, loc.rel_number)
 }
 /// Remembers a relation file that this transaction may still drop.
 pub(crate) fn track_file(loc: &RelFileLocator) {

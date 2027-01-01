@@ -9,6 +9,11 @@ use sift_f2_scope_store::store_common_abi_types::{CScopeEmSpan, CScopePlaneSpan}
 use sift_f2_scope_store::store_records::CScopePartMapEntry;
 
 crate::records! {
+    super::SiftDerivedEpoch { src_gen, dv_gen, ndead, part_id, settled }
+    sift_f2_preagg::wire::PreaggCubeDesc {
+        ndims, nmeasures, ndistinct, flags, gran_dir_off, cells_off, dim_leaf, dim_kind,
+        meas_kind, meas_leaf, dist_leaf, max_groups_per_gran, bin_meas, nsketches, enum_leaf, bin_cut,
+    }
     SiftScopeTopKBlockC { raw_off, stored_off }
     SiftScopeTopKBlock64C { raw_off, stored_off }
     SiftScopeCubeHeaderC { flags, nleaf_aggs, ndims, nrollups, raw_len, comp_len, row_count }

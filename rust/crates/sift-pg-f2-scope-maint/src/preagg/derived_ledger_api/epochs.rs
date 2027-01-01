@@ -98,9 +98,7 @@ pub(crate) unsafe fn derived_epochs_current(
         }
         if !pr.epochs.is_null() {
             let n = pr.validated.count as usize;
-            let a = sift_pg_base::guard::opt_slice(pr.epochs.cast::<u8>(), n * size_of::<SiftDerivedEpoch>());
-            let b = sift_pg_base::guard::opt_slice(cr.epochs.cast::<u8>(), n * size_of::<SiftDerivedEpoch>());
-            return a == b;
+            return sift_pg_base::guard::opt_slice(pr.epochs, n) == sift_pg_base::guard::opt_slice(cr.epochs, n);
         }
         if pr.epoch_levels != 0 {
             derived_read_epoch_tree(index, &pr.validated, pr.epoch_levels, pr.epoch_pages, cr.epochs, ptr::null_mut())

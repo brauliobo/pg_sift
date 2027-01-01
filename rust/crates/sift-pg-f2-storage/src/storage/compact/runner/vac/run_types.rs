@@ -22,7 +22,7 @@ pub struct CSiftSlabDue {
 }
 /// C-ABI mirror of `SiftColMetaPageData` (432 bytes, fields used in vacuum).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct CSiftColMeta {
     pub common: [u8; 32],
     pub _pad0: u32,

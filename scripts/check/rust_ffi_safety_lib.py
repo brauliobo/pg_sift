@@ -99,6 +99,7 @@ RATCHET_CEILINGS = {
     "guard_owned_local": 0,
     "shared_cell": 0,
     "frozen_handle": 0,
+    "raw_record_bytes": 0,
 }
 
 GET_UNCHECKED_RE = re.compile(r"\bget_unchecked(?:_mut)?\s*\(")
@@ -819,6 +820,7 @@ def scan_rust_safety(root, use_cache=True):
         "guard_owned_local": [],
         "shared_cell": [],
         "frozen_handle": [],
+        "raw_record_bytes": [],
     }
 
     c_items = []

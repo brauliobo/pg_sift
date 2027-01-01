@@ -39,7 +39,7 @@ pub struct SiftPlanPartList {
 }
 /// Full C-ABI mirror of `SiftPartDesc` (`src/core/f2/meta.h`, 312 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct CSiftPartDesc {
     pub part_gen: u64,
     pub level: u8,

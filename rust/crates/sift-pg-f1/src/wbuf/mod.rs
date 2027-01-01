@@ -116,7 +116,7 @@ pub struct SiftCWbufKeysC {
     pub hi: i64,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct SiftCWbufTokenC {
     pub serial: u64,
     pub fills: u32,

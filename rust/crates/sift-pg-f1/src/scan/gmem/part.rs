@@ -1,7 +1,7 @@
 use super::*;
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::hash::hash_bytes_seeded;
+use std::hash::{DefaultHasher, Hash, Hasher};
 unsafe fn gkept_current(
     src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
@@ -189,7 +189,9 @@ unsafe fn gdirect_tok(src: *const crate::abi::src::SiftColSourceC) -> u64 {
     unsafe {
         let nwtok: c_int = (*src).nwtok;
         let wtok: *const SiftCWbufTokenC = (*src).wtok;
-        hash_bytes_seeded(opt_slice(wtok as *const u8, (nwtok as usize) * size_of::<SiftCWbufTokenC>()), nwtok as u64)
+        let mut hash = DefaultHasher::new();
+        opt_slice(wtok, nwtok as usize).hash(&mut hash);
+        hash.finish()
     }
 }
 unsafe fn gdirect_same(src: *const crate::abi::src::SiftColSourceC, leaf: c_int, gleaf: c_int) -> bool {
@@ -386,8 +388,7 @@ unsafe fn gpart_get(
             && (*p).leaf == leaf
             && (*p).gleaf == gleaf
             && (*p).ntok == nwtok
-            && crate::guard::opt_slice((*p).tok as *const u8, nwtok.max(0) as usize * size_of::<SiftCWbufTokenC>())
-                == crate::guard::opt_slice(wtok as *const u8, nwtok.max(0) as usize * size_of::<SiftCWbufTokenC>())
+            && opt_slice((*p).tok, nwtok as usize) == opt_slice(wtok, nwtok as usize)
         {
             (*p).used = crate::host::sift_cache_tick();
             return Ok(p);

@@ -321,22 +321,8 @@ pub(crate) unsafe fn map_bind_same_layout(
             return false;
         }
         let nc = lr.ncubes.clamp(0, 48) as usize;
-        for c in 0..nc {
-            let a = &lr.cube[c];
-            let b = &pr.cube[c];
-            let a_bytes = sift_pg_base::guard::opt_slice(
-                ptr::addr_of!(*a).cast::<u8>(),
-                core::mem::size_of::<elem_month::CSiftPreaggCubeDesc>(),
-            );
-            let b_bytes = crate::guard::opt_slice(
-                ptr::addr_of!(*b).cast::<u8>(),
-                core::mem::size_of::<elem_month::CSiftPreaggCubeDesc>(),
-            );
-            if a_bytes != b_bytes {
-                return false;
-            }
-        }
-        true
+        use sift_pg_f2_storage::host::record_bytes;
+        record_bytes(&lr.cube[..nc]) == record_bytes(&pr.cube[..nc])
     }
 }
 #[cfg(feature = "host-pg")]
