@@ -1,8 +1,9 @@
 use super::*;
 use crate::pg::PlanRootOpt;
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt};
-use crate::plan::host::client::{fd_get, fd_ptr, fd_ptrs, fd_set, fd_set_ptr, field_pointer, list_node, read};
+use crate::plan::host::client::{list_node, read};
 use crate::plan::host::{inspect, snapshot};
+use crate::plan::pb::backend::abi::{Candidate, MemoRing, ScopeMemoHeader, TextQual};
 use crate::plan::pb::{Expr, sys_ref};
 use sift_abi::{HostRelOptInfo, PgNode};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
@@ -13,18 +14,15 @@ pub struct Cte {
     pub recursive: u64,
 }
 pub fn cte(p0: NodeOpt<'_>) -> Cte {
-    let nm = fd_ptr(p0.as_ptr(), FD_COMMONTABLEEXPR_CTENAME);
-    let rc = fd_get(p0.as_ptr(), FD_COMMONTABLEEXPR_CTERECURSIVE);
+    let nm = child!(&p0.as_ptr(), CommonTableExpr, ctename).as_ptr();
+    let rc = u64::from(field!(&p0.as_ptr(), CommonTableExpr, cterecursive));
     Cte { name: nm, recursive: rc }
 }
 /// The planner state of the plan that `owner` made for its CTE number `index`.
 pub fn subroot<'a>(root: PlanRootOpt<'a>, owner: PlanRootOpt<'a>, index: usize) -> PlanRootOpt<'a> {
     let id = sys_ref(owner)?.cte_plan_ids().get(index).filter(|&id| id > 0)?;
-    let glob = field_pointer(root.as_ptr().cast(), FD_PLANNERINFO_GLOB);
-    let roots = field_pointer::<PgNode>(glob, FD_PLANNERGLOBAL_SUBROOTS);
-    let sub = crate::plan::host::client::list_ptr(roots.cast(), i64::from(id - 1));
-    // SAFETY: the list holds the planner state of each plan.
-    unsafe { PgRef::from_raw(sub.cast()) }
+    let sub = sys_ref(root)?.glob()?.subroots().get((id - 1) as usize)?;
+    crate::plan::pb::host_ref(sub.cast::<sys::PlannerInfo>())
 }
 #[derive(Clone, Copy, Debug)]
 pub struct AggregateInfo {
@@ -32,9 +30,8 @@ pub struct AggregateInfo {
     pub transno: i64,
 }
 pub fn aggregate_info(p0: NodeOpt<'_>) -> AggregateInfo {
-    let ar = fd_ptr(p0.as_ptr(), FD_AGGINFO_AGGREFS);
-    let tn = fd_get(p0.as_ptr(), FD_AGGINFO_TRANSNO);
-    AggregateInfo { aggref: list_node(ar.cast(), 0).cast(), transno: tn as i64 }
+    let info = unsafe { &*p0.as_ptr().cast::<super::super::abi::AggInfo>() };
+    AggregateInfo { aggref: list_node(info.aggrefs.cast(), 0).cast(), transno: info.transno.into() }
 }
 #[derive(Clone, Copy, Debug)]
 pub struct FromExpr {
@@ -42,12 +39,12 @@ pub struct FromExpr {
     pub quals: *mut PgNode,
 }
 pub fn from_expr(p0: Option<PgRef<'_, sys::FromExpr>>) -> FromExpr {
-    let p0 = p0.as_ptr().cast::<PgNode>();
-    let fl = fd_ptr(p0, FD_FROMEXPR_FROMLIST);
-    let q = fd_ptr(p0, FD_FROMEXPR_QUALS);
-    FromExpr { from: fl, quals: q }
+    FromExpr {
+        from: p0.and_then(|n| Child::node_opt(n.fromlist())).as_ptr(),
+        quals: p0.and_then(|n| n.quals()).as_ptr().cast(),
+    }
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Window {
     pub start: *mut PgNode,
     pub end: *mut PgNode,
@@ -57,45 +54,34 @@ pub struct Window {
     pub options: i64,
 }
 pub fn window(p0: Option<PgRef<'_, sys::WindowClause>>) -> Window {
-    let p0 = p0.as_ptr().cast::<PgNode>();
-    let [so, eo, oc, pc] = fd_ptrs(
-        p0,
-        [
-            FD_WINDOWCLAUSE_STARTOFFSET,
-            FD_WINDOWCLAUSE_ENDOFFSET,
-            FD_WINDOWCLAUSE_ORDERCLAUSE,
-            FD_WINDOWCLAUSE_PARTITIONCLAUSE,
-        ],
-    );
-    let wr = fd_get(p0, FD_WINDOWCLAUSE_WINREF);
-    let fo = fd_get(p0, FD_WINDOWCLAUSE_FRAMEOPTIONS);
-    Window { start: so, end: eo, order: oc, partition: pc, reference: wr, options: fo as i64 }
+    let Some(w) = p0 else { return Window::default() };
+    Window {
+        start: w.start_offset().as_ptr().cast(),
+        end: w.end_offset().as_ptr().cast(),
+        order: w.order_clause().as_ptr().cast(),
+        partition: w.partition_clause().as_ptr().cast(),
+        reference: u64::from(w.winref()),
+        options: i64::from(w.frame_options()),
+    }
 }
 pub use sift_plan_ir::pb_backend_query_node_fields_wire_types::{AggCallInfo, RefuseCandInfo, WindowFunction};
 pub fn window_function(p0: Option<PgRef<'_, sys::WindowFunc>>) -> WindowFunction {
-    let p0 = p0.as_ptr().cast::<PgNode>();
-    let wf = fd_get(p0, FD_WINDOWFUNC_WINFNOID);
-    let wr = fd_get(p0, FD_WINDOWFUNC_WINREF);
-    WindowFunction { function: wf, reference: wr }
+    WindowFunction {
+        function: p0.map_or(0, |w| u64::from(w.winfnoid())),
+        reference: p0.map_or(0, |w| u64::from(w.winref())),
+    }
 }
 pub fn string_width(p0: PlanRelOpt<'_>, p1: PlanIndexOpt<'_>, i0: i64) -> f64 {
-    let nc = fd_get(p1.as_ptr().cast(), FD_INDEXOPTINFO_NCOLUMNS);
-    let ik = fd_ptr(p1.as_ptr().cast(), FD_INDEXOPTINFO_INDEXKEYS);
-    let ot = fd_ptr(p1.as_ptr().cast(), FD_INDEXOPTINFO_OPCINTYPE);
-    let ma = fd_get(p0.as_ptr().cast(), FD_RELOPTINFO_MAX_ATTR);
-    let mna = fd_get(p0.as_ptr().cast(), FD_RELOPTINFO_MIN_ATTR);
-    let aw = fd_ptr(p0.as_ptr().cast(), FD_RELOPTINFO_ATTR_WIDTHS);
-    if i0 >= 0 && i0 < nc as i64 {
-        let att = arr_rw(ik, 4, i0 as u64, false, 1) as i64;
-        let ty = arr_rw(ot, 4, i0 as u64, false, 0);
-        if att > 0 && (ty == 25 || ty == 1043 || ty == 1042) && att <= ma as i64 {
-            arr_rw(aw, 4, (att - mna as i64) as u64, false, 1) as i64 as f64
-        } else {
-            0.0
-        }
-    } else {
-        0.0
+    let Some(index) = sys_ref(p1) else { return 0.0 };
+    let Some(rel) = sys_ref(p0) else { return 0.0 };
+    let Some(att) = index.key_columns().get(i0 as usize) else { return 0.0 };
+    if att <= 0
+        || att > i32::from(rel.max_attr())
+        || !matches!(index.key_input_types().get(i0 as usize), Some(25 | 1043 | 1042))
+    {
+        return 0.0;
     }
+    arr_rw(rel.attr_widths().cast(), 4, (att - i32::from(rel.min_attr())) as u64, false, 1) as i64 as f64
 }
 pub fn sift_id_check(p0: NodeOpt<'_>, u0: u64) -> u64 {
     match u0 {
@@ -106,16 +92,19 @@ pub fn sift_id_check(p0: NodeOpt<'_>, u0: u64) -> u64 {
         _ => (inspect::method_flags(p0.as_ptr()) >> 7) & 1,
     }
 }
-pub unsafe fn memo_ring(ring: NodeOpt<'_>) -> (&mut [core::mem::MaybeUninit<u8>], usize) {
-    let base = fd_ptr(ring.as_ptr(), FD_SIFTSCOPEMEMORING_RING);
-    let stride = fd_get(ring.as_ptr(), FD_SIFTSCOPEMEMORING_STRIDE) as usize;
-    let count = fd_get(ring.as_ptr(), FD_SIFTSCOPEMEMORING_N) as usize;
-    (unsafe { crate::guard::opt_slice_mut(base.cast(), stride * count) }, stride)
+pub(crate) struct ScopeMemoEntry<'a> {
+    pub context: Option<PgRef<'a, sift_abi::HostMemCtx>>,
+    pub used: u64,
+    pub bytes: &'a mut [core::mem::MaybeUninit<u8>],
 }
-pub fn memo_slot(slot: &[core::mem::MaybeUninit<u8>]) -> (Option<PgRef<'_, sift_abi::HostMemCtx>>, u64) {
-    let context = fd_ptr(slot.as_ptr().cast(), FD_SIFTSCOPEMEMOSLOT_CX);
-    let used = fd_get(slot.as_ptr().cast(), FD_SIFTSCOPEMEMOSLOT_USED);
-    (unsafe { PgRef::from_raw(context.cast()) }, used)
+pub(crate) unsafe fn memo_ring(ring: NodeOpt<'_>) -> impl ExactSizeIterator<Item = ScopeMemoEntry<'_>> {
+    let ring = unsafe { &*ring.as_ptr().cast::<MemoRing>() };
+    let bytes: &mut [core::mem::MaybeUninit<u8>] =
+        unsafe { crate::guard::opt_slice_mut(ring.ring.cast(), ring.stride * ring.n as usize) };
+    bytes.chunks_exact_mut(ring.stride).map(|bytes| {
+        let slot = unsafe { &*bytes.as_ptr().cast::<ScopeMemoHeader>() };
+        ScopeMemoEntry { context: unsafe { PgRef::from_raw(slot.cx) }, used: slot.used, bytes }
+    })
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AggplanInfo<'a> {
@@ -130,32 +119,22 @@ pub struct AggplanInfo<'a> {
     pub dimensions: i64,
 }
 pub fn aggplan_info(p0: NodeOpt<'_>) -> AggplanInfo<'_> {
-    let rt = fd_ptr(p0.as_ptr(), FD_AGGPLAN_ROOT);
-    let rl = fd_ptr(p0.as_ptr(), FD_AGGPLAN_REL);
-    let out = fd_ptr(p0.as_ptr(), FD_AGGPLAN_OUT);
-    let xs = fd_ptr(p0.as_ptr(), FD_AGGPLAN_XSEED);
-    let stl = fd_ptr(p0.as_ptr(), FD_AGGPLAN_SCAN_TLIST);
-    let kb = fd_ptr(p0.as_ptr(), FD_AGGPLAN_KEY_BIT);
-    let inf = fd_get(p0.as_ptr(), FD_AGGPLAN_IN_FILTER);
-    let bo = fd_get(p0.as_ptr(), FD_AGGPLAN_BATCH_OK);
-    let sp = fd_addr(p0.as_ptr(), FD_AGGPLAN_SPEC);
-    let (un, nd) = if !xs.is_null() {
-        let u = fd_get(xs, FD_SIFTAGGEXT_UNNEST);
-        let n = fd_get(xs, FD_SIFTAGGEXT_NDIMS);
-        (u, n as i64)
-    } else {
-        (0, 0)
+    let Some(plan) = (unsafe { p0.as_ptr().cast::<crate::plan::abi::rewrite::CAggPlan>().as_ref() }) else {
+        return AggplanInfo::default();
     };
+    let seed = plan.seed();
     AggplanInfo {
-        root: rt,
-        rel: rl.cast(),
-        spec: unsafe { PgRef::from_raw(sp.cast()) },
-        output: out.cast(),
-        seed: xs,
-        scan_targets: stl,
-        key_bit: kb,
-        flags: inf | (bo << 1) | (un << 2),
-        dimensions: nd,
+        root: plan.root.cast(),
+        rel: plan.rel,
+        output: plan.out,
+        spec: unsafe { PgRef::from_raw(&raw const plan.spec) },
+        seed: plan.xseed.cast(),
+        scan_targets: plan.scan_tlist.cast(),
+        key_bit: plan.key_bit.cast(),
+        flags: u64::from(plan.in_filter)
+            | (u64::from(plan.batch_ok) << 1)
+            | (u64::from(seed.is_some_and(|x| x.unnest)) << 2),
+        dimensions: seed.map_or(0, |x| i64::from(x.ndims)),
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -169,42 +148,31 @@ pub struct SpecInfo {
     pub sets_count: i64,
 }
 pub fn spec_info(p0: Option<PgRef<'_, sift_pg_agg_abi::agg::CSiftAggSpec>>) -> SpecInfo {
-    let p0 = p0.as_ptr().cast();
-    let sm = fd_ptr(p0, FD_SIFTAGGSPEC_SET_MASK);
-    let tr = fd_get(p0, FD_SIFTAGGSPEC_TID_RANGE);
-    let tl = fd_get(p0, FD_SIFTAGGSPEC_TID_LO);
-    let th = fd_get(p0, FD_SIFTAGGSPEC_TID_HI);
-    let nk = fd_get(p0, FD_SIFTAGGSPEC_NKEYS);
-    let na = fd_get(p0, FD_SIFTAGGSPEC_NAGGS);
-    let ns = fd_get(p0, FD_SIFTAGGSPEC_NSETS);
+    let Some(spec) = (unsafe { p0.as_ptr().as_ref() }) else { return SpecInfo::default() };
     SpecInfo {
-        sets: sm.cast_const().cast(),
-        tid_range: tr,
-        tid_lo: tl,
-        tid_hi: th,
-        keys: nk as i64,
-        aggs: na as i64,
-        sets_count: ns as i64,
+        sets: spec.sets.as_ptr(),
+        tid_range: u64::from(spec.tid_range),
+        tid_lo: spec.tid_lo,
+        tid_hi: spec.tid_hi,
+        keys: i64::from(spec.keys.count()),
+        aggs: i64::from(spec.calls.count()),
+        sets_count: i64::from(spec.sets.count()),
     }
 }
 pub fn set_tid_range(p0: Option<PgRef<'_, sift_pg_agg_abi::agg::CSiftAggSpec>>, lo: u64, hi: u64) {
-    let p0 = p0.as_ptr().cast();
-    fd_set(p0, FD_SIFTAGGSPEC_TID_RANGE, 1);
-    fd_set(p0, FD_SIFTAGGSPEC_TID_LO, lo);
-    fd_set(p0, FD_SIFTAGGSPEC_TID_HI, hi);
+    let spec = unsafe { &mut *p0.as_ptr() };
+    spec.tid_range = true;
+    spec.tid_lo = lo;
+    spec.tid_hi = hi;
 }
 pub fn refuse_cand_info(p0: NodeOpt<'_>) -> RefuseCandInfo {
-    let io_ = fd_get(p0.as_ptr(), FD_SIFTREFUSALCANDIDATE_INDEXOID);
-    let am = fd_get(p0.as_ptr(), FD_SIFTREFUSALCANDIDATE_AMOID);
-    let co = fd_get(p0.as_ptr(), FD_SIFTREFUSALCANDIDATE_CUBE_ORDINAL);
-    let cv = fd_get(p0.as_ptr(), FD_SIFTREFUSALCANDIDATE_COVERAGE);
-    let lr = fd_get(p0.as_ptr(), FD_SIFTREFUSALCANDIDATE_LINKED_RATIO);
+    let c = unsafe { &*p0.as_ptr().cast::<Candidate>() };
     RefuseCandInfo {
-        index_oid: io_,
-        am_oid: am,
-        ordinal: co as i64,
-        coverage: f64::from_bits(cv),
-        linked_ratio: f64::from_bits(lr),
+        index_oid: u64::from(c.indexoid),
+        am_oid: u64::from(c.amoid),
+        ordinal: i64::from(c.cube_ordinal),
+        coverage: c.coverage,
+        linked_ratio: c.linked_ratio,
     }
 }
 pub fn why_desc_natts(p0: NodeOpt<'_>) -> u64 {
@@ -220,30 +188,33 @@ pub struct TextQualInfo {
     pub len: u64,
 }
 pub fn text_qual_info(p0: NodeOpt<'_>) -> TextQualInfo {
-    let lk = fd_get(p0.as_ptr(), FD_SIFTTEXTQUAL_LIKE);
-    let ng = fd_get(p0.as_ptr(), FD_SIFTTEXTQUAL_NEGATE);
-    let sh = fd_get(p0.as_ptr(), FD_SIFTTEXTQUAL_SHAPE);
-    let by = fd_ptr(p0.as_ptr(), FD_SIFTTEXTQUAL_BYTES);
-    let ln = fd_get(p0.as_ptr(), FD_SIFTTEXTQUAL_LEN);
-    let nd = fd_addr(p0.as_ptr(), FD_SIFTTEXTQUAL_NEEDLE);
-    TextQualInfo { bytes: by, needle: nd, flags: lk | (ng << 1), shape: sh, len: ln }
+    let q = unsafe { &*p0.as_ptr().cast::<TextQual>() };
+    TextQualInfo {
+        bytes: q.bytes.cast_mut().cast(),
+        needle: (&raw const q.needle).cast_mut().cast(),
+        flags: u64::from(q.like) | (u64::from(q.negate) << 1),
+        shape: u64::from(q.shape),
+        len: u64::from(q.len),
+    }
 }
-pub fn write_text_qual(p0: NodeOpt<'_>, bytes: &[u8], u0: u64, shape: u64) {
-    fd_set(p0.as_ptr(), FD_SIFTTEXTQUAL_LIKE, u64::from((u0 & 1) != 0));
-    fd_set(p0.as_ptr(), FD_SIFTTEXTQUAL_NEGATE, u64::from((u0 & 2) != 0));
-    fd_set(p0.as_ptr(), FD_SIFTTEXTQUAL_SHAPE, shape);
-    fd_set_ptr(p0.as_ptr(), FD_SIFTTEXTQUAL_BYTES, bytes.as_ptr().cast_mut());
-    fd_set(p0.as_ptr(), FD_SIFTTEXTQUAL_LEN, bytes.len() as u64);
+pub fn write_text_qual(p0: NodeOpt<'_>, bytes: &[u8], flags: u64, shape: u64) {
+    let q = unsafe { &mut *p0.as_ptr().cast::<TextQual>() };
+    q.like = flags & 1 != 0;
+    q.negate = flags & 2 != 0;
+    q.shape = shape as u32;
+    q.bytes = bytes.as_ptr();
+    q.len = bytes.len() as u32;
 }
 pub fn agg_call_info(p0: NodeOpt<'_>) -> AggCallInfo {
-    let k = fd_get(p0.as_ptr(), FD_SIFTAGGCALL_KIND);
-    let ty = fd_get(p0.as_ptr(), FD_SIFTAGGCALL_ARG_TYPID);
-    let jl = fd_get(p0.as_ptr(), FD_SIFTAGGCALL_ARG_JLEAF);
-    AggCallInfo { kind: k, arg_type: ty, json_leaf: jl as i64 }
+    let call = unsafe { &*p0.as_ptr().cast::<sift_pg_agg_abi::agg::CSiftAggCall>() };
+    AggCallInfo {
+        kind: u64::from(call.kind),
+        arg_type: u64::from(call.arg.typid),
+        json_leaf: i64::from(call.arg.jleaf),
+    }
 }
-pub fn set_targets(p: NodeOpt<'_>, targets: Expr<'_>, having: Expr<'_>) {
-    fd_set_ptr(p.as_ptr(), FD_QUERY_TARGETLIST, targets.as_ptr());
-    fd_set_ptr(p.as_ptr(), FD_QUERY_HAVINGQUAL, having.as_ptr());
+pub fn set_targets(p: PgRef<'_, sys::Query>, targets: Expr<'_>, having: Expr<'_>) {
+    crate::plan::fields::write_fields!(p, targetList = targets.as_ptr().cast(), havingQual = having.as_ptr().cast());
 }
 pub fn count_specs() {
     unsafe { snapshot::sift_ap_count_specs() }
@@ -257,42 +228,55 @@ pub fn used_in_transaction(used: u64) -> Result<bool, sift_host::SiftError> {
 /// The restriction of an `IndexClause`, which the bindings do not describe.
 pub fn restriction(clause: Expr<'_>) -> Option<PgRef<'_, sys::RestrictInfo>> {
     // SAFETY: an `IndexClause` points to the live `RestrictInfo` it was made from.
-    unsafe { PgRef::from_raw(field_pointer(clause.as_ptr().cast(), FD_INDEXCLAUSE_RINFO)) }
+    unsafe { PgRef::from_raw((*clause?.as_ptr().cast::<super::super::abi::IndexClause>()).rinfo) }
 }
 pub fn index_clause(clause: Expr<'_>) -> Expr<'_> {
     restriction(clause).and_then(|rinfo| rinfo.clause())
 }
 pub fn index_column(clause: Expr<'_>) -> u64 {
-    fd_get(clause.as_ptr().cast(), FD_INDEXCLAUSE_INDEXCOL)
+    clause.map_or(0, |c| unsafe { (*c.as_ptr().cast::<super::super::abi::IndexClause>()).indexcol as u64 })
 }
 pub fn join_type(p0: NodeOpt<'_>) -> u64 {
-    fd_get(p0.as_ptr(), FD_JOINEXPR_JOINTYPE)
+    field!(&p0.as_ptr(), JoinExpr, jointype.0) as u64
 }
 pub fn placeholder_expr(p0: Option<PgRef<'_, sys::PlaceHolderVar>>) -> Expr<'_> {
-    unsafe { PgRef::from_raw(field_pointer(p0.as_ptr(), FD_PLACEHOLDERVAR_PHEXPR).cast()) }
+    p0.and_then(|v| v.phexpr()).map(|v| v.node())
 }
 pub fn grouping_refs(p0: Option<PgRef<'_, sys::GroupingFunc>>) -> sift_pg_base::pg::borrow::PgIntList<'_> {
-    unsafe { sift_pg_base::pg::borrow::PgIntList::from_raw(field_pointer(p0.as_ptr(), FD_GROUPINGFUNC_REFS).cast()) }
+    p0.map(|g| g.refs()).unwrap_or_default()
 }
 pub(crate) use read::param_kind;
 pub fn stats_kind(stats: Expr<'_>) -> u64 {
-    fd_get(stats.as_ptr().cast(), FD_STATISTICEXTINFO_KIND) & 0xFF
+    stats.map_or(0, |s| unsafe { (*s.as_ptr().cast::<super::super::abi::StatisticExtInfo>()).kind.into() })
 }
 pub fn aggregate_infos(p0: PlanRootOpt<'_>) -> sift_pg_base::pg::borrow::PgListRef<'_, PgNode> {
-    unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(field_pointer(p0.as_ptr(), FD_PLANNERINFO_AGGINFOS).cast()) }
+    unsafe {
+        sift_pg_base::pg::borrow::PgListRef::from_raw(sys_ref(p0).map(|r| r.agginfos()).unwrap_or_default().as_ptr())
+    }
 }
 pub fn opfamily(p0: Option<PgRef<'_, sys::IndexOptInfo>>, i0: i64) -> u64 {
     let p0 = p0.as_ptr().cast::<PgNode>();
-    arr_rw(field_pointer(p0, FD_INDEXOPTINFO_OPFAMILY), 4, i0 as u64, false, 0)
+    arr_rw(
+        planner_node::<pg_type::IndexOptInfo>(&p0)
+            .map_or(core::ptr::null_mut(), |v| v.opfamily().cast::<sift_abi::PgNode>()),
+        4,
+        i0 as u64,
+        false,
+        0,
+    )
 }
 pub fn set_target_expr(p: PgRef<'_, sys::TargetEntry>, expr: Expr<'_>) {
-    let p = p.as_ptr().cast::<PgNode>();
-    fd_set_ptr(p, FD_TARGETENTRY_EXPR, expr.as_ptr())
+    crate::plan::fields::write_fields!(p, expr = expr.as_ptr().cast())
 }
-pub fn set_rows(p: NodeOpt<'_>, rows: f64) {
-    fd_set(p.as_ptr(), FD_RELOPTINFO_ROWS, rows.to_bits())
+pub fn set_rows(p: PgRef<'_, sys::RelOptInfo>, rows: f64) {
+    crate::plan::fields::write_fields!(p, rows = rows)
 }
 pub fn set_quals(p: PgRef<'_, sys::FromExpr>, quals: Expr<'_>) {
-    let p = p.as_ptr().cast::<PgNode>();
-    fd_set_ptr(p, FD_FROMEXPR_QUALS, quals.as_ptr())
+    crate::plan::fields::write_fields!(p, quals = quals.as_ptr().cast())
 }
+use crate::pg::planner_node;
+use crate::plan::fields::Child;
+use crate::plan::fields::child;
+use crate::plan::fields::field;
+
+use sift_pg_sys::pg as pg_type;

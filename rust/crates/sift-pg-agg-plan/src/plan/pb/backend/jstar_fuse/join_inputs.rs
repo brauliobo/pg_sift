@@ -2,8 +2,9 @@ use super::*;
 use crate::ile::safety;
 use crate::ile::safety::rinfos_may_raise_impl;
 use crate::pg::NodeOpt;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
-use crate::plan::host::inlines::{host_op, new_node};
+use crate::plan::abi::rewrite::CAggPlan;
+use crate::plan::host::client::list_node;
+use crate::plan::host::inlines::host_op;
 use crate::plan::host::pg;
 use crate::plan::host::pg::RelationPaths;
 use sift_abi::PgNode;
@@ -28,7 +29,9 @@ pub(crate) fn blocking_path<'a>(
     let (tag, _, _, pt, _) = node_tags(pp, false);
     let wi = p.whole_input();
     if tag == sift_pg_sys::pg::NodeTag::T_CustomPath.0 as u32
-        && fd_ptr(pp, FD_CUSTOMPATH_METHODS) == crate::plan::host::join::join_cb(25)?
+        && planner_node::<pg_type::CustomPath>(&pp)
+            .map_or(core::ptr::null_mut(), |v| v.methods().cast_mut().cast::<sift_abi::PgNode>())
+            == crate::plan::host::join::join_cb(25)?
     {
         return Ok(BlockingStep::No);
     }
@@ -97,7 +100,7 @@ pub(crate) fn probes_raise(
     quals: Option<PgRef<'_, sys::Node>>,
 ) -> Result<bool, SiftError> {
     for probe in dim.probe.iter().take(dim.nkeys as usize) {
-        if safety::planned_expr_may_raise_after_impl(root, crate::pg::planner_node(&probe.cast_mut().cast()), quals)? {
+        if safety::planned_expr_may_raise_after_impl(root, planner_node(&probe.cast_mut().cast()), quals)? {
             return Ok(true);
         }
     }
@@ -113,22 +116,19 @@ pub(crate) fn dimension_quals(
         || probes_raise(root, dim, quals)?)
 }
 pub(crate) fn element_column(shape: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let shape = shape.as_ptr();
-    let el = fd_get(shape, FD_SIFTAGGJOINSHAPE_ELEM_LEFT);
-    let elem = fd_ptr(shape, FD_SIFTAGGJOINSHAPE_ELEM);
-    let resid = fd_ptr(shape, FD_SIFTAGGJOINSHAPE_RESID);
-    let bri = fd_ptr(elem, FD_RELOPTINFO_BASERESTRICTINFO);
-    let ok = !(el != 0 && !bri.is_null());
-    if ok {
-        let nw = pg::concat_unique(resid, bri)?;
-        fd_set_ptr(shape, FD_SIFTAGGJOINSHAPE_RESID, nw);
+    let shape = unsafe { &mut *shape.as_ptr().cast::<crate::plan::abi::join::CSiftAggJoinShape>() };
+    let elem = shape.elem.cast();
+    let bri = child!(&elem, RelOptInfo, baserestrictinfo);
+    if shape.elem_left && bri.is_some() {
+        return Ok(false);
     }
-    Ok(ok)
+    shape.resid = pg::concat_unique(shape.resid.cast(), bri.as_ptr())?.cast();
+    Ok(true)
 }
 pub(crate) fn coercion<'a>(n: NodeOpt<'a>) -> (NodeOpt<'a>, bool, u8) {
     let n = n.as_ptr();
     let (inner, present, kind) = if node_tags(n, false).1 == 13 {
-        (fd_ptr(n, FD_BOOLEANTEST_ARG), true, fd_get(n, FD_BOOLEANTEST_BOOLTESTTYPE) as u8)
+        (child!(&n, BooleanTest, arg).as_ptr(), true, field!(&n, BooleanTest, booltesttype.0) as u8)
     } else if pg::ast_is_not(n) != 0 {
         (pg::ast_not_arg(n), false, 0)
     } else {
@@ -144,37 +144,33 @@ pub(crate) fn join_passes<'a>(
     ps: u32,
 ) -> Result<NodeOpt<'a>, SiftError> {
     let (flags, rest) = member_flags(p, c)?;
-    let p = p.as_ptr();
+    let plan = unsafe { &mut *p.as_ptr().cast::<CAggPlan>() };
     let fl = flags.as_ptr().cast::<PgNode>();
     if ps == 1 || flags.is_empty() {
         *rs = rest;
-        return Ok(unsafe { PgRef::from_raw(fl) });
+        return Ok(crate::plan::fields::list_node(flags));
     }
     if rest.is_some() {
         *rs = None;
         return Ok(None);
     }
     let dc = unnest_path_doc_impl(c)?.as_ptr().cast();
-    let rel_nn = fd_ptr(field_pointer(p, FD_AGGPLAN_REL), FD_RELOPTINFO_NOTNULLATTNUMS);
-    let nb = node_tags(dc, false).1 != 6
-        || !crate::plan::host::client::bitmap(rel_nn.cast()).member((read::var_attno(dc) as i64) as i32);
+    let rel_nn = plan.inputs().base.map(|r| r.notnullattnums()).unwrap_or_default();
+    let nb = node_tags(dc, false).1 != 6 || !rel_nn.contains(read::var_attno(dc) as u32);
     let mut ar = ptr::null_mut();
     for flag in flags.iter().flatten() {
         let f = flag.as_ptr().cast();
-        let opno = fd_get(f, FD_OPEXPR_OPNO);
-        let fargs = fd_ptr(f, FD_OPEXPR_ARGS);
+        let opno = planner_operator(&f).map_or(0, |v| v.opno() as u64);
+        let fargs =
+            planner_operator(&f).map_or(core::ptr::null_mut(), |v| v.args().as_ptr().cast::<sift_abi::PgNode>());
         let fa0 = list_node(fargs.cast(), 0).cast();
         let bf = pg::bool_const(0, 0)?;
         let eqf = pg::make_op(opno, 16, 0, fa0, bf, 0, 0, 0)?;
-        let nt = make_null_test(crate::pg::required_node(&fa0)?, 0)?;
+        let nt = make_null_test(required_node(&fa0)?, 0)?;
         let l2 = pg::list2(eqf, nt.as_ptr().cast())?;
         ar = pg::append(ar, pg::bool_expr(1, l2, -1)?)?;
     }
-    let index_test = |nt| {
-        let plan = unsafe { p.cast::<crate::plan::abi::rewrite::CAggPlan>().as_ref() }
-            .ok_or_else(|| SiftError::invalid("sift: missing join plan"))?;
-        index_qual_impl(plan, crate::plan::join::pg::u64_p(nt)).map(|q| q.as_ptr())
-    };
+    let index_test = |plan: &CAggPlan, nt| index_qual_impl(plan, crate::plan::join::pg::u64_p(nt)).map(|q| q.as_ptr());
     let out = if ps == 6 {
         pg::list1(pg::ast_make_or(ar)?)?
     } else if ps == 2 {
@@ -182,20 +178,19 @@ pub(crate) fn join_passes<'a>(
         if !nb {
             pg::list1(orc)?
         } else {
-            let nt = make_null_test(crate::pg::required_node(&dc)?, 1)?;
-            let q = index_test(nt.as_ptr().cast::<PgNode>())?;
+            let nt = make_null_test(required_node(&dc)?, 1)?;
+            let q = index_test(plan, nt.as_ptr().cast::<PgNode>())?;
             if !q.is_null() { pg::list2(orc, q)? } else { ptr::null_mut() }
         }
     } else if ps == 5 {
-        let ws = fd_get(p, FD_AGGPLAN_IN_FILTER);
-        fd_set(p, FD_AGGPLAN_IN_FILTER, 1);
+        let ws = core::mem::replace(&mut plan.in_filter, true);
         let q = if nb {
-            let nt = make_null_test(crate::pg::required_node(&dc)?, 0)?;
-            index_test(nt.as_ptr().cast::<PgNode>())?
+            let nt = make_null_test(required_node(&dc)?, 0)?;
+            index_test(plan, nt.as_ptr().cast::<PgNode>())?
         } else {
             ptr::null_mut()
         };
-        fd_set(p, FD_AGGPLAN_IN_FILTER, ws);
+        plan.in_filter = ws;
         if !nb {
             fl
         } else if !q.is_null() {
@@ -216,38 +211,38 @@ pub(crate) fn residuals<'a>(p: NodeOpt<'a>, c: NodeOpt<'a>) -> Result<NodeOpt<'a
     if member_flags(p, c)?.0.is_empty() {
         return Ok(None);
     }
-    let p = p.as_ptr();
+    let plan = unsafe { &mut *p.as_ptr().cast::<CAggPlan>() };
     let pt = unnest_path_members_inner(c, &mut rs)?;
     let op0 = list_node(pt.as_ptr().cast(), 0);
     let op1 = list_node(read::op_args(op0).cast(), 0);
     let dc = list_node(read::op_args(op1).cast(), 0);
     let lst = if rs.is_some() { pg::append(pt.as_ptr(), rs.as_ptr())? } else { pt.as_ptr() };
-    let hd = new_node(
-        10,
-        [
-            (FD_BOOLEANTEST_ARG, pg::ast_ands_explicit(lst)? as usize as u64),
-            (FD_BOOLEANTEST_BOOLTESTTYPE, 0),
-            (FD_BOOLEANTEST_LOCATION, (-1i64) as u64),
-        ],
-    )?;
-    let rel_nn = fd_ptr(field_pointer(p, FD_AGGPLAN_REL), FD_RELOPTINFO_NOTNULLATTNUMS);
-    let res = if node_tags(dc.cast(), false).1 == 6
-        && crate::plan::host::client::bitmap(rel_nn.cast()).member((read::var_attno(dc) as i64) as i32)
-    {
+    let hd = pg::make_or_copy(10, ptr::null_mut())?;
+    set_fields!(
+        hd,
+        BooleanTest,
+        arg = pg::ast_ands_explicit(lst)?.cast(),
+        booltesttype = sys::BoolTestType(0),
+        location = -1
+    );
+    let rel_nn = plan.inputs().base.map(|r| r.notnullattnums()).unwrap_or_default();
+    let res = if node_tags(dc.cast(), false).1 == 6 && rel_nn.contains(read::var_attno(dc) as u32) {
         hd
     } else {
         let nd = pg::make_or_copy(12, ptr::null_mut())?;
         let nc = pg::null_const(16, -1, 0)?;
         let dc = dc.cast();
-        let nt = make_null_test(crate::pg::required_node(&dc)?, 0)?;
-        fd_set_ptr(nd, FD_CASEWHEN_EXPR, nt.as_ptr());
-        fd_set_ptr(nd, FD_CASEWHEN_RESULT, nc);
-        fd_set(nd, FD_CASEWHEN_LOCATION, (-1i64) as u64);
+        let nt = make_null_test(required_node(&dc)?, 0)?;
+        set_fields!(nd, CaseWhen, expr = nt.as_ptr().cast(), result = nc.cast(), location = (-1i64) as _);
         let vl = pg::make_or_copy(11, ptr::null_mut())?;
-        fd_set(vl, FD_CASEEXPR_CASETYPE, 16);
-        fd_set_ptr(vl, FD_CASEEXPR_ARGS, pg::list1(nd)?);
-        fd_set_ptr(vl, FD_CASEEXPR_DEFRESULT, hd);
-        fd_set(vl, FD_CASEEXPR_LOCATION, (-1i64) as u64);
+        set_fields!(
+            vl,
+            CaseExpr,
+            casetype = 16,
+            args = pg::list1(nd)?.cast(),
+            defresult = hd.cast(),
+            location = (-1i64) as _
+        );
         vl
     };
     // SAFETY: `res` is a newly built live PG node.
@@ -272,7 +267,7 @@ pub(crate) fn scan_key(
 ) -> Result<(), SiftError> {
     let dc =
         pg::copy_datum(constant.constvalue() as u64, i64::from(constant.constbyval()), i64::from(constant.constlen()))?;
-    bridge::init_equal_key(crate::pg::opt_abi(Some(key)), column, collation, procedure, dc)?;
+    bridge::init_equal_key(opt_abi(Some(key)), column, collation, procedure, dc)?;
     Ok(())
 }
 pub(crate) fn planned_var<'a>(
@@ -280,12 +275,12 @@ pub(crate) fn planned_var<'a>(
     v: Option<PgRef<'a, sys::Var>>,
 ) -> Option<PgRef<'a, sys::Var>> {
     let v_ref = v?;
-    let pl = field_pointer(ps.as_ptr().cast(), FD_PLANSTATE_PLAN);
+    let pl = child!(&ps.as_ptr().cast(), PlanState, plan).as_ptr();
     let idx_var = sift_pg_sys::pg_layout().index_var as u32;
     if node_tags(pl, false).2 == 19 && v_ref.varno() as u32 == idx_var {
-        let te = pg::ast_tle_by_resno(field_pointer(pl, FD_INDEXONLYSCAN_INDEXTLIST), i64::from(v_ref.varattno()));
+        let te = pg::ast_tle_by_resno(child!(&pl, IndexOnlyScan, indextlist).as_ptr(), i64::from(v_ref.varattno()));
         if !te.is_null() {
-            let (_, tg, _, _, e) = node_tags(read::tle_expr(crate::pg::planner_node(&te)).cast_const().cast(), true);
+            let (_, tg, _, _, e) = node_tags(read::tle_expr(planner_node(&te)).cast_const().cast(), true);
             return (tg == 6).then(|| unsafe { PgRef::from_raw(e.cast()) }).flatten();
         }
         None
@@ -310,39 +305,30 @@ pub(crate) fn lazy_index(
     nc: i32,
     dir: i32,
 ) -> Result<(), SiftError> {
-    let lz = lz.as_ptr();
-    let ci = fd_get(lz, FD_SIFTSTARLAZY_CLOSE_INDEX);
-    let oix = fd_ptr(lz, FD_SIFTSTARLAZY_INDEX);
-    if ci != 0 && !oix.is_null() {
-        pg::index_close(oix, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
+    let lazy = unsafe { &mut *lz.as_ptr().cast::<super::super::abi::LazyIndex>() };
+    if lazy.close_index && !lazy.index.is_null() {
+        pg::index_close(lazy.index.cast(), sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     }
-    let nkeys = fd_get(lz, FD_SIFTSTARLAZY_SPEC_NKEYS) as usize;
-    let nc = nc as usize;
-    unsafe {
-        sift_pg_base::guard::copy_opt(
-            ic.as_ptr().cast::<u8>(),
-            fd_addr(lz, FD_SIFTSTARLAZY_IDX_COL).cast::<u8>(),
-            nkeys * 2,
-        );
-        sift_pg_base::guard::copy_opt(
-            ep.as_ptr().cast::<u8>(),
-            fd_addr(lz, FD_SIFTSTARLAZY_KEY_EQ_PROC).cast::<u8>(),
-            nkeys * 4,
-        );
-        if nc > 0 {
-            sift_pg_base::guard::copy_opt(
-                cs.as_ptr().cast::<u8>(),
-                fd_addr(lz, FD_SIFTSTARLAZY_CONST_SKEY).cast::<u8>(),
-                nc * 72,
-            ); // sizeof(ScanKeyData) = 72
-        }
-    }
-    fd_set(lz, FD_SIFTSTARLAZY_SPEC_NCONST, nc as u64);
-    fd_set_ptr(lz, FD_SIFTSTARLAZY_INDEX, ix.as_ptr());
-    fd_set(lz, FD_SIFTSTARLAZY_CLOSE_INDEX, 1);
-    fd_set(lz, FD_SIFTSTARLAZY_SPEC_DIR, dir as u64);
+    let n = lazy.spec.nkeys as usize;
+    let count = nc as usize;
+    lazy.idx_col[..n].copy_from_slice(unsafe { crate::guard::opt_slice(ic.as_ptr().cast(), n) });
+    lazy.key_eq_proc[..n].copy_from_slice(unsafe { crate::guard::opt_slice(ep.as_ptr().cast(), n) });
+    lazy.const_skey[..count].copy_from_slice(unsafe { crate::guard::opt_slice(cs.as_ptr(), count) });
+    lazy.spec.nconst = nc;
+    lazy.index = ix.as_ptr().cast();
+    lazy.close_index = true;
+    lazy.spec.dir = dir;
     Ok(())
 }
 pub(crate) fn has_tests(plan: NodeOpt<'_>) -> bool {
-    fd_get(plan.as_ptr(), FD_AGGPLAN_TESTS) != 0
+    plan.is_some_and(|p| unsafe { !(*p.as_ptr().cast::<CAggPlan>()).tests.is_null() })
 }
+use crate::pg::opt_abi;
+use crate::pg::planner_node;
+use crate::pg::planner_operator;
+use crate::pg::required_node;
+use crate::plan::fields::child;
+use crate::plan::fields::field;
+use crate::plan::fields::set_fields;
+
+use sift_pg_sys::pg as pg_type;

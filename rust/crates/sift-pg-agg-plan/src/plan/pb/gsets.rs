@@ -555,7 +555,7 @@ pub fn factor_constants_rs(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, Sif
     let mut changed = false;
     let new_tl = factor_mut(q.target_list().node(), &mut changed)?;
     let new_hq = factor_mut(q.having_qual(), &mut changed)?;
-    query::node_fields::set_targets(crate::pg::opt_abi(Some(q)), new_tl, new_hq);
+    query::node_fields::set_targets(q, new_tl, new_hq);
     Ok(changed)
 }
 fn other_score_walk(n: NodeOpt<'_>, relid: u32, score_fn: u64, max_score_fn: u64) -> Result<bool, SiftError> {

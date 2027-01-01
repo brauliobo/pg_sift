@@ -6,7 +6,6 @@ use crate::plan::abi::star::{
     CSiftStarPush, CSiftStarRange, SSC_STR, SSP_EXACT, SSP_NONE, SSP_RANGE, SSP_RANGE_LIST, star_period,
 };
 use crate::plan::consts::{BT_EQUAL_STRAT_INT as BT_EQUAL_STRAT, SSC_INT};
-use crate::plan::host::client::fd_ptr;
 use crate::plan::host::pg;
 use crate::plan::host::pg::RelationPaths;
 use crate::plan::pb::core::plan_fact_ok_rs;
@@ -238,6 +237,7 @@ pub(super) fn semi_paths_rs(
         return Ok(());
     }
     let other = if jointype == jui { outerrel } else { innerrel };
+    let Some(extra) = (unsafe { extra.as_ptr().cast::<sys::JoinPathExtraData>().as_ref() }) else { return Ok(()) };
     let Some(rel) = backend::jstar_fuse::join_inputs(root, other, extra)? else {
         return Ok(());
     };
@@ -413,9 +413,9 @@ pub(crate) fn star_lazy_match_const_col_rs(
 }
 fn resolve_eq(ctx: NodeOpt<'_>, ic: usize, key_typid: u32) -> u32 {
     use crate::plan::host::client::arr_rw;
-    use crate::plan::host::fields::descriptors::{FD_RELATIONDATA_RD_OPCINTYPE, FD_RELATIONDATA_RD_OPFAMILY};
-    let opf = arr_rw(fd_ptr(ctx.as_ptr(), FD_RELATIONDATA_RD_OPFAMILY), 4, ic as u64, false, 0);
-    let opc = arr_rw(fd_ptr(ctx.as_ptr(), FD_RELATIONDATA_RD_OPCINTYPE), 4, ic as u64, false, 0);
+    let relation = unsafe { &*ctx.as_ptr().cast::<sys::RelationData>() };
+    let opf = arr_rw(relation.rd_opfamily.cast(), 4, ic as u64, false, 0);
+    let opc = arr_rw(relation.rd_opcintype.cast(), 4, ic as u64, false, 0);
     let ty = u64::from(key_typid);
     let Ok(mut eq) = pg::family_member(opf, opc, ty, 3) else {
         return 0;

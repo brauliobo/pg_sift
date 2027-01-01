@@ -9,8 +9,7 @@ use super::{
 };
 use crate::pg::NodeOpt;
 use crate::plan::bridge::pt::PtRestHost;
-use crate::plan::host::client::{fd_ptr, list_oids};
-use crate::plan::host::fields::FD_BITMAPAND_BITMAPPLANS;
+use crate::plan::host::client::list_oids;
 use crate::plan::host::{inspect, pg};
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
@@ -60,9 +59,7 @@ pub(super) fn plan_children(plan: PgRef<'_, sys::Plan>) -> PgListRef<'_, sys::No
         NodeTag::T_Append => node.cast::<sys::Append>().map_or(PgListRef::NIL, |r| r.appendplans()),
         NodeTag::T_MergeAppend => node.cast::<sys::MergeAppend>().map_or(PgListRef::NIL, |r| r.mergeplans()),
         _ if matches!(tag_of(Some(plan)), TAG_BITMAP_AND | TAG_BITMAP_OR) => {
-            let plans = fd_ptr(opt_abi(Some(plan)).as_ptr(), FD_BITMAPAND_BITMAPPLANS);
-            // SAFETY: both nodes keep their plans in a list at this field.
-            unsafe { PgListRef::from_raw(plans.cast()) }
+            super::node_list(crate::plan::fields::bitmap_plans(plan))
         }
         _ => PgListRef::NIL,
     }
@@ -211,7 +208,19 @@ pub(crate) fn place_date_shift_key_rs(
         return Ok(false);
     }
     let _ext = PtRestHost::bind(|op, a, b, c, _, _, ints| match op {
-        1 => backend::run::path_properties::shift_plan(&context.borrow()),
+        1 => {
+            let plan = context.borrow();
+            let inputs = plan.inputs();
+            let parse = inputs.planner.and_then(|p| p.parse());
+            let restrictions = inputs.base.map(|r| r.baserestrictinfo()).unwrap_or_default();
+            let expressions = inputs.output.and_then(|r| r.reltarget()).map(|t| t.exprs()).unwrap_or_default();
+            Ok([
+                u64_p(parse.as_ptr()),
+                u64_p(restrictions.as_ptr()),
+                u64_p(expressions.as_ptr()),
+                u64::from(inputs.planner.is_some_and(|p| p.parent_root().is_some())),
+            ])
+        }
         2 => Ok([
             backend::run::path_properties::in_date_range(
                 crate::pg::planner_node(&crate::pg::node_ptr(a)),

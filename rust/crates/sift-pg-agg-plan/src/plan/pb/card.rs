@@ -6,8 +6,6 @@ use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{PARAM_EXTERN_WORD as PARAM_EXTERN, PG_CATALOG_NAMESPACE, SCP_EQ, SCP_IN, SCP_RANGE};
 use crate::plan::cost::model::{SiftCardPred, SiftCardQuery};
-use crate::plan::host::client::{fd_addr, fd_set, fd_set_ptr, struct_size};
-use crate::plan::host::fields::*;
 use crate::plan::host::pg;
 use core::ffi::{CStr, c_int};
 use core::ptr;
@@ -22,6 +20,7 @@ use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::exprs::unrelabeled;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::{self as sys, NodeTag};
 const SCP_IS_NULL: c_int = 0;
 const SCP_IS_NOT_NULL: c_int = 1;
@@ -39,7 +38,7 @@ pub struct CardQueryBuf<'a> {
 impl CardQueryBuf<'_> {
     pub fn new(cap: usize) -> Self {
         Self {
-            preds: [zero_pred(); CARD_MAX_PREDS],
+            preds: [SiftCardPred::new_zeroed(); CARD_MAX_PREDS],
             npreds: 0,
             vals: Vec::with_capacity(cap.max(1)),
             val_offsets: [[0, 0]; CARD_MAX_PREDS],
@@ -48,14 +47,18 @@ impl CardQueryBuf<'_> {
         }
     }
     pub fn as_query(&mut self) -> SiftCardQuery {
-        let base = self.vals.as_ptr();
-        for i in 0..self.npreds {
-            let [off, n] = self.val_offsets[i];
+        Self::bind(&mut self.preds, &self.val_offsets[..self.npreds], &self.vals);
+        self.query()
+    }
+    fn bind(preds: &mut [SiftCardPred], offsets: &[[usize; 2]], values: &[u64]) {
+        for (pred, &[off, n]) in preds.iter_mut().zip(offsets) {
             if n > 0 {
-                self.preds[i].vals = unsafe { base.add(off) };
-                self.preds[i].nvals = n as u32;
+                pred.vals = values[off..off + n].as_ptr();
+                pred.nvals = n as u32;
             }
         }
+    }
+    fn query(&self) -> SiftCardQuery {
         SiftCardQuery {
             preds: self.preds.as_ptr(),
             npreds: self.npreds as u32,
@@ -74,7 +77,7 @@ impl CardQueryBuf<'_> {
         }
         let idx = self.npreds;
         self.npreds += 1;
-        let mut p = zero_pred();
+        let mut p = SiftCardPred::new_zeroed();
         p.kind = kind;
         p.col = leaf as u16;
         self.preds[idx] = p;
@@ -380,63 +383,33 @@ pub fn may_leak(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<bool, Sift
     let rte = planner.zip(sys_ref(rel)).and_then(|(p, rel)| p.rte(rel.relid()));
     Ok(root_rte_has_rls_impl(planner_node(&root.as_ptr().cast()), rte)?)
 }
-fn zero_pred() -> SiftCardPred {
-    SiftCardPred {
-        kind: 0,
-        col: 0,
-        has_lo: false,
-        has_hi: false,
-        unknown_len: false,
-        is_hash: false,
-        lo: 0,
-        hi: 0,
-        vals: ptr::null(),
-        nvals: 0,
-        dict_absent: false,
-        dict_lo: 0,
-        dict_hi: 0,
-        dict_n: 0,
-    }
+#[repr(C)]
+struct AggCardQuery {
+    preds: [SiftCardPred; CARD_MAX_PREDS],
+    vals: *mut u64,
+    nvals: u32,
+    cap: u32,
+    q: SiftCardQuery,
+    rest: *mut sys::List,
+    eq: [*mut PgNode; CARD_MAX_PREDS],
 }
 pub fn fill_c_card_query(buf: &CardQueryBuf<'_>, out_c: NodeOpt<'_>) -> Result<(), SiftError> {
-    let (query, count, length) = (out_c.as_ptr(), buf.npreds, buf.vals.len());
-    // SAFETY: `out_c` is the query that C allocated.
-    unsafe { sift_pg_base::guard::opt_slice_mut(query.cast::<u8>(), struct_size(SZ_SIFTAGGCARDQUERY) as usize) }
-        .fill(0);
-    let preds = fd_addr(query, FD_SIFTAGGCARDQUERY_PREDS);
-    // SAFETY: `query` has room for `count` equality pointers.
-    let equalities = unsafe {
-        sift_pg_base::guard::opt_slice_mut(fd_addr(query, FD_SIFTAGGCARDQUERY_EQ).cast::<*mut PgNode>(), count)
+    use sift_pg_base::pg::McxtOps;
+    let memory = unsafe { sift_pg_base::pg::context(ptr::null_mut()) };
+    let vals = if buf.vals.is_empty() { &mut [][..] } else { memory.alloc_slice(&buf.vals)? };
+    let query = out_c.as_ptr().cast::<AggCardQuery>();
+    let preds = unsafe { &raw mut (*query).preds }.cast();
+    let nvals = buf.vals.len() as u32;
+    let mut result = AggCardQuery {
+        preds: buf.preds,
+        vals: if vals.is_empty() { ptr::null_mut() } else { vals.as_mut_ptr() },
+        nvals,
+        cap: nvals,
+        q: SiftCardQuery { preds, ..buf.query() },
+        rest: buf.rest.as_ptr(),
+        eq: buf.eq.map(|e| e.as_ptr()),
     };
-    let values = if length > 0 {
-        let copy = pg::alloc((length * 8) as u64)?;
-        // SAFETY: the copy has room for the values.
-        unsafe { sift_pg_base::guard::copy_opt(buf.vals.as_ptr().cast::<u8>(), copy.cast::<u8>(), length * 8) };
-        copy
-    } else {
-        ptr::null_mut()
-    };
-    let rest = buf.rest.as_ptr().cast::<PgNode>();
-    fd_set_ptr(query, FD_SIFTAGGCARDQUERY_Q_PREDS, preds);
-    fd_set(query, FD_SIFTAGGCARDQUERY_Q_NPREDS, count as u64);
-    fd_set(query, FD_SIFTAGGCARDQUERY_Q_LEAD_COL, (-1i64) as u64);
-    fd_set(query, FD_SIFTAGGCARDQUERY_Q_HAS_UNCOVERED, u64::from(!rest.is_null()));
-    fd_set_ptr(query, FD_SIFTAGGCARDQUERY_REST, rest);
-    fd_set_ptr(query, FD_SIFTAGGCARDQUERY_VALS, values);
-    fd_set(query, FD_SIFTAGGCARDQUERY_NVALS, length as u64);
-    fd_set(query, FD_SIFTAGGCARDQUERY_CAP, length as u64);
-    let size = struct_size(SZ_SIFTCARDPRED) as usize;
-    for (i, pred) in buf.preds.iter().enumerate().take(count) {
-        let to = preds.cast::<u8>().wrapping_add(i * size);
-        // SAFETY: the query has room for `count` predicates of the buffer.
-        unsafe { sift_pg_base::guard::copy_opt(ptr::from_ref(pred).cast::<u8>(), to, size) };
-        equalities[i] = buf.eq[i].as_ptr();
-        let [offset, found] = buf.val_offsets[i];
-        if found > 0 {
-            let to = to.cast::<PgNode>();
-            fd_set_ptr(to, FD_SIFTCARDPRED_VALS, values.cast::<u64>().wrapping_add(offset).cast::<PgNode>());
-            fd_set(to, FD_SIFTCARDPRED_NVALS, found as u64);
-        }
-    }
+    CardQueryBuf::bind(&mut result.preds, &buf.val_offsets[..buf.npreds], vals);
+    unsafe { query.write(result) };
     Ok(())
 }

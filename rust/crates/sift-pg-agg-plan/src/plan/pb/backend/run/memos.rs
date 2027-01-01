@@ -8,14 +8,12 @@ use crate::hooks::{
 };
 use crate::pg::NodeOpt;
 use crate::plan::abi::scope::CSiftScopeLeg;
-use crate::plan::host::client::{fd_ptr, fd_set, fd_set_ptr};
-use crate::plan::host::fields::*;
 use crate::plan::host::scope::run::sift_scope_legs_find;
 use crate::plan::host::{pg, snapshot};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftScopeSpecs;
-use sift_abi::{HostRel, PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::MemoryContextMemAllocated;
 use sift_pg_base::guard::call_host;
@@ -71,23 +69,24 @@ pub(crate) fn memo_publish(slot: NodeOpt<'_>, context: McxtRef<'_>) -> Result<bo
         // SAFETY: as above.
         unsafe { pg_try_call(|| sift_cache_adopt_in(owned.cast(), top_tx.cast())) }?;
     }
-    let prev = fd_ptr(slot, FD_SIFTSCOPEMEMOSLOT_CX);
+    let slot = slot.cast::<crate::plan::pb::backend::abi::ScopeMemoHeader>();
     // SAFETY: the cache owns the previous context and the slot is writable for this publication.
     unsafe {
         pg_try_call(|| {
+            let prev = (*slot).cx;
             if !prev.is_null() {
                 sift_cache_delete_context(prev.cast());
             }
             if fits {
                 let tick = sift_cache_tick();
-                fd_set_ptr(slot, FD_SIFTSCOPEMEMOSLOT_CX, owned);
-                fd_set(slot, FD_SIFTSCOPEMEMOSLOT_USED, tick as u64);
+                (*slot).cx = owned.cast();
+                (*slot).used = tick as u64;
                 if sift_cache_commit() {
                     return true;
                 }
                 sift_cache_adopt_in(owned.cast(), top_tx.cast());
             }
-            fd_set_ptr(slot, FD_SIFTSCOPEMEMOSLOT_CX, ptr::null_mut::<PgNode>());
+            (*slot).cx = ptr::null_mut();
             false
         })
     }

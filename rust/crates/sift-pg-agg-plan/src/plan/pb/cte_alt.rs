@@ -59,7 +59,7 @@ fn plan_adaptive_alt<'a>(
     let (alt_snap, acx, _acx_guard) =
         super::cte::cte_prepare_variant_guard(pp.parse, caller, c"sift adaptive alt snap", true, mark_dimensions, aw)?;
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(aw);
-    let _ = cte_rewrite_rs(typed(alt_snap), wi.fences as i32, wi.skipped as i32, (wi.flags & 1) != 0)?;
+    let _ = cte_rewrite_rs(typed(alt_snap), wi.found, wi.scope_keys, wi.union_collapsed)?;
     drop(_acx_guard);
     let res = backend::cte_gsets::cte_dependencies::copy_values(pp, alt_snap, cx, caller, plain, rewritten);
     let _ = pg_mcxt_delete(acx);
@@ -81,14 +81,13 @@ pub(super) fn plan_cte_alt_rs<'a>(
     let mut plain = *plain_out;
     let mut trial = CteTrial { cx, ..Default::default() };
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
-    let union_collapsed = (wi.flags & 1) != 0;
-    let full_join_order = (wi.flags & 4) != 0;
-    let bounded_u = (wi.flags & 8) != 0;
-    let mat_agg = (wi.flags & 16) != 0;
-    let raising_empty = (wi.flags & 32) != 0;
-    let found = wi.fences as i32;
-    let scope_keys = wi.skipped as i32;
-    let hoisted = wi.hits as i32;
+    let union_collapsed = wi.union_collapsed;
+    let full_join_order = wi.full_join_order_needed;
+    let bounded_u = wi.bounded_union;
+    let mat_agg = wi.materialized_agg;
+    let found = wi.found;
+    let scope_keys = wi.scope_keys;
+    let hoisted = wi.hoisted;
     let pruned_only_cand = postgres.is_none()
         && found == 0
         && !union_collapsed
@@ -207,7 +206,7 @@ pub(super) fn plan_cte_alt_rs<'a>(
         *best_cx = trial.cx;
         return Ok(trial.stmt);
     }
-    let adaptive_ok = union_collapsed && fences.is_empty() && !full_join_order && raising_empty && !agg_force;
+    let adaptive_ok = wi.can_adapt(fences.is_empty(), agg_force);
     if order_ok && adaptive_ok && (!rewrites.3 || trial.has_scope) {
         let routed = plan_adaptive_alt(pp, w, false, trial.cx, caller, plain, trial.stmt)?;
         if routed.is_some() {
@@ -253,12 +252,7 @@ pub(super) fn plan_dim_alt_rs<'a>(
     let _trial_guard = switch_cx(trial.cx);
     let (alt, fences) = backend::cte_gsets::cte_dependencies::deferred_fences(pp.parse, w)?;
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
-    let union_collapsed = (wi.flags & 1) != 0;
-    let full_join_order = (wi.flags & 4) != 0;
-    let raising_empty = (wi.flags & 32) != 0;
-    let scope_dims = (wi.flags & 64) != 0;
-    let plain_dim = (wi.flags & 128) != 0;
-    if plain.is_some() && !union_collapsed && plain_dim {
+    if plain.is_some() && !wi.union_collapsed && wi.plain_dimension {
         let mut plain_check = CteTrial::default();
         trial_refresh(&mut plain_check, plain)?;
         if plain_check.has_agg && (plain_check.has_scope || !mark_dimensions) {
@@ -267,7 +261,7 @@ pub(super) fn plan_dim_alt_rs<'a>(
             return Ok(plain);
         }
     }
-    let mut rewrites = cte_rewrite_rs(typed(alt), wi.fences as i32, wi.skipped as i32, union_collapsed)?;
+    let mut rewrites = cte_rewrite_rs(typed(alt), wi.found, wi.scope_keys, wi.union_collapsed)?;
     drop(_trial_guard);
     plan_with_fences(
         PlannerParams { parse: alt, ..pp },
@@ -321,22 +315,22 @@ pub(super) fn plan_dim_alt_rs<'a>(
     let gf = query::guc_flags();
     let agg_force = (gf.flags & (1 << 4)) != 0;
     let new_scope = trial.has_scope && !plain_trial.has_scope;
-    let cheaper_union = scope_dims
-        && !plain_dim
+    let cheaper_union = wi.scope_dimensions
+        && !wi.plain_dimension
         && !agg_force
         && !plan_no_costlier_rs(plan_tree(plain), plan_tree(trial.stmt), CTE_COST_FUZZ)?;
     let safe = alternative_order_ok(w, plain, &trial)?
         && backend::cte_gsets::cte_dependencies::union_safe(plain, w, true)
         && backend::cte_gsets::cte_dependencies::union_safe(trial.stmt, w, false);
     let mut plain_cost = stmt_total_cost(plain);
-    let fuzz = if union_collapsed { 1.0 } else { CTE_COST_FUZZ };
+    let fuzz = if wi.union_collapsed { 1.0 } else { CTE_COST_FUZZ };
     let result = if safe
-        && (new_scope || ((union_collapsed || cheaper_union || !plain_trial.has_agg) && trial.has_agg))
+        && (new_scope || ((wi.union_collapsed || cheaper_union || !plain_trial.has_agg) && trial.has_agg))
         && plan_no_costlier_plain_rs(typed(trial.stmt), typed(plain), fuzz, Some(&mut plain_cost))?
     {
         trial.stmt
     } else {
-        let adaptive_ok = union_collapsed && fences.is_empty() && !full_join_order && raising_empty && !agg_force;
+        let adaptive_ok = wi.can_adapt(fences.is_empty(), agg_force);
         let routed = if safe && adaptive_ok {
             plan_adaptive_alt(
                 PlannerParams { parse: orig_parse, ..pp },
@@ -379,13 +373,13 @@ pub(super) fn plan_lateral_share_alt_rs<'a>(
     let lw = backend::cte_gsets::cte_dependencies::local_walk(lat, memo, join_origins)?;
     cte_inline_ctes_rs(lat, lw, false, false)?;
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(lw);
-    if (wi.flags & 256) == 0 {
+    if !wi.materialized_lateral {
         drop(_trial_guard);
         trial_discard(&mut trial, None, 0, 0.0)?;
         return Ok(best);
     }
     let (alt, fences) = backend::cte_gsets::cte_dependencies::deferred_fences(lat, lw)?;
-    let mut rewrites = cte_rewrite_rs(typed(alt), wi.fences as i32, wi.skipped as i32, false)?;
+    let mut rewrites = cte_rewrite_rs(typed(alt), wi.found, wi.scope_keys, false)?;
     drop(_trial_guard);
     let best_cost = stmt_total_cost(best);
     plan_with_fences(
@@ -400,7 +394,7 @@ pub(super) fn plan_lateral_share_alt_rs<'a>(
         true,
     )?;
     let wi2 = backend::cte_gsets::cte_dependencies::walk_flags(lw);
-    if (wi2.flags & 4) != 0 && plain.is_none() {
+    if wi2.full_join_order_needed && plain.is_none() {
         let _mcxt = switch_cx(trial.cx);
         backend::cte_gsets::cte_dependencies::tag_inputs(plain_q, lw)?;
         plain = plan_postgres_rs(PlannerParams { parse: plain_q, ..pp })?;

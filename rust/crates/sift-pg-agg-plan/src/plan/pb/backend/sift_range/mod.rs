@@ -1,6 +1,9 @@
 use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
+use crate::plan::abi::rewrite::CAggPlan;
 use sift_abi::PgNode;
+use sift_pg_agg_abi::agg::CSiftAggCall;
+use sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
@@ -19,16 +22,11 @@ use crate::ile::unique_key::unique_row_bound;
 use crate::ile::util::{sift_agg_index_addr_frac, with_card_view};
 use crate::ile::{host_spec, safety};
 use crate::plan::bridge::pt;
-use crate::plan::host::client::{
-    arr_rw, fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_length, list_node, list_ptr, node_tags,
-    read,
-};
-use crate::plan::host::fields::*;
+use crate::plan::host::client::{arr_rw, list_length, list_node, node_tags, read};
 use crate::plan::host::{inspect, pg};
 use crate::plan::ir::emit_cost::sift_agg_plan_read_share;
 use crate::plan::pb::core::CardStatsExt;
 use crate::plan::pb::exports::card::{sift_agg_card_leaf, sift_agg_lead_heap_att};
-use crate::plan::pb::exports::join::sift_agg_range_join_list_vals;
 use crate::plan::qual::exports::sift_agg_json_member;
 use crate::plan::scope::pg::store;
 use crate::plan::tail::rows_out::sift_agg_nulled_placeholder;
@@ -72,7 +70,7 @@ pub fn derived_sources(scan: NodeOpt<'_>) -> Result<DerivedSourcesResult, SiftEr
     let (mut dp, mut dl, mut ss) = (0u64, 0u64, 0u64);
     let mut so = ptr::null_mut();
     let flags = inspect::scan_flags(cs);
-    let cp = field_pointer(cs, FD_CUSTOMSCAN_CUSTOM_PRIVATE);
+    let cp = child!(&cs, CustomScan, custom_private).as_ptr();
     if (flags & 8) != 0 && !cp.is_null() {
         let scopes = list_node(cp.cast(), 0);
         for i_item in crate::plan::host::client::list_ptrs((scopes).cast()) {
@@ -84,18 +82,12 @@ pub fn derived_sources(scan: NodeOpt<'_>) -> Result<DerivedSourcesResult, SiftEr
         }
     }
     if (flags & 4) != 0 && !cp.is_null() {
-        let sp = host_spec::unpack_spec(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(cp.cast()) }, None)?
-            .as_ptr()
-            .cast::<c_void>();
-        if !sp.is_null() {
-            let p_ = fd_get(sp.cast_const().cast(), FD_SIFTAGGSPEC_DERIVED_PREAGG);
-            let l_ = fd_get(sp.cast_const().cast(), FD_SIFTAGGSPEC_DERIVED_LIST_PREAGG);
-            let rt = fd_ptr(sp.cast_const().cast(), FD_SIFTAGGSPEC_ROUTE);
-            dp = p_;
-            dl = l_;
-            ss = fd_get(rt, FD_SIFTAGGSCOPEROUTE_SUMMARY_OID);
-            crate::plan::host::inlines::sift_agg_spec_free(sp.cast())?;
-        }
+        let sp = host_spec::unpack_spec(crate::pg::planner_list(&cp), None)?;
+        let spec = unsafe { &*sp.as_ptr() };
+        dp = u64::from(spec.derived_preagg);
+        dl = u64::from(spec.derived_list_preagg);
+        ss = unsafe { spec.route.cast::<CSiftAggScopeRoute>().as_ref() }.map_or(0, |r| u64::from(r.summary_oid));
+        crate::plan::host::inlines::sift_agg_spec_free(sp.as_ptr().cast())?;
     }
     Ok(DerivedSourcesResult { summaries: so, projection: po, preagg: dp, list_preagg: dl, summary: ss })
 }
@@ -104,38 +96,32 @@ pub fn format_one_index(index_id: u64) -> Result<u64, SiftError> {
     unsafe { pg_try_call(|| u64::from(sift_tbl_is_f1_oid((ap) as u32))) }
 }
 pub fn scan_fraction(scan: PgRef<'_, sys::Plan>) -> Result<f64, SiftError> {
-    let cp = fd_ptr(scan.as_ptr().cast(), FD_CUSTOMSCAN_CUSTOM_PRIVATE).cast::<sift_abi::PgList>();
-    let sp = if !cp.is_null() {
-        host_spec::unpack_spec(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(cp.cast()) }, None)?
-            .as_ptr()
-            .cast::<c_void>()
-    } else {
-        ptr::null_mut()
-    };
-    let mut f = -1.0f64;
-    if !sp.is_null() {
-        let rid = fd_get(sp.cast_const().cast(), FD_SIFTAGGSPEC_RELID);
-        let it = fd_get(sp.cast_const().cast(), FD_SIFTAGGSPEC_IS_TABLE);
-        let ext = fd_ptr(sp.cast_const().cast(), FD_SIFTAGGSPEC_EXT);
-        if !ext.is_null() {
-            let un = fd_get(ext, FD_SIFTAGGEXT_UNNEST);
-            let gl = fd_get(ext, FD_SIFTAGGEXT_ELEM_GROUP_LEAF);
-            let img = fd_get(ext, FD_SIFTAGGEXT_ELEM_IMAGE);
-            if un != 0 && (gl as i64) >= 0 && img == 0 {
-                f = with_card_view(rid as u32, it != 0, |view| {
-                    if let Some(v) = view
-                        && let Some(c) = v.leaf_stats(gl as i32)?
-                        && c.total_rows > 0
-                    {
-                        return Ok(sift_cost::card_stats::card_mean(c).unwrap_or(-1.0)
-                            * (1.0 - c.null_rows as f64 / c.total_rows as f64));
-                    }
-                    Ok(-1.0)
-                })?;
-            }
-        }
-        crate::plan::host::inlines::sift_agg_spec_free(sp.cast())?;
+    let Some(scan) = scan.node().cast::<sys::CustomScan>() else { return Ok(-1.0) };
+    let cp = scan.custom_private().and_then(PgRef::list).unwrap_or_default();
+    if cp.is_empty() {
+        return Ok(-1.0);
     }
+    let sp = host_spec::unpack_spec(cp, None)?;
+    let spec = unsafe { &*sp.as_ptr() };
+    let mut f = -1.0;
+    if let Some(ext) = unsafe { spec.ext.as_ref() }
+        && ext.unnest
+        && ext.elem.group_leaf >= 0
+        && ext.elem.image == 0
+    {
+        let gl = ext.elem.group_leaf;
+        f = with_card_view(spec.relid, spec.is_table, |view| {
+            if let Some(v) = view
+                && let Some(c) = v.leaf_stats(gl as i32)?
+                && c.total_rows > 0
+            {
+                return Ok(sift_cost::card_stats::card_mean(c).unwrap_or(-1.0)
+                    * (1.0 - c.null_rows as f64 / c.total_rows as f64));
+            }
+            Ok(-1.0)
+        })?;
+    }
+    crate::plan::host::inlines::sift_agg_spec_free(sp.as_ptr().cast())?;
     Ok(f)
 }
 #[derive(Debug, Default)]
@@ -165,37 +151,33 @@ pub struct ReadEstimateResult {
     pub key_share: f64,
 }
 pub fn read_estimate(plan: NodeOpt<'_>, rows: f64) -> Result<ReadEstimateResult, SiftError> {
-    let p = plan.as_ptr();
-    let rt = fd_ptr(p, FD_AGGPLAN_SPEC_ROUTE);
-    let rw = fd_ptr(p, FD_AGGPLAN_ROUTE_WHY);
-    let sc = fd_ptr(p, FD_AGGPLAN_SCAN);
-    let ix = fd_ptr(p, FD_AGGPLAN_INDEX);
-    let rid = fd_get(p, FD_AGGPLAN_RELID);
-    let kr = fd_get(p, FD_AGGPLAN_SPEC_KEY_RUNS);
-    let ks = fd_get(p, FD_AGGPLAN_SPEC_KEY_SHARE);
-    let sv = if !rt.is_null() { fd_get(rt, FD_SIFTAGGSCOPEROUTE_SHARE) } else { (-1.0f64).to_bits() };
-    let kp = f64::from_bits(unsafe { pg_try_call(|| (sift_agg_plan_read_share(p.cast(), rows)).to_bits()) }?);
-    if !rt.is_null() {
-        fd_set(rt, FD_SIFTAGGSCOPEROUTE_SHARE, sv);
-    }
-    let why = if !rt.is_null() { fd_ptr(rt, FD_SIFTAGGSCOPEROUTE_WHY) } else { rw };
-    let oid = if !ix.is_null() { fd_get(ix, FD_INDEXOPTINFO_INDEXOID) } else { rid };
-    let (riu, gr) = if !sc.is_null() {
-        let r_ = fd_get(sc, FD_SIFTAGGAGGPRICE_ROWS_IN_UNITS);
-        let g_ = fd_get(sc, FD_SIFTAGGAGGPRICE_GRANULE_ROWS);
-        (f64::from_bits(r_), f64::from_bits(g_))
+    let p = plan.as_ptr().cast::<CAggPlan>();
+    let route = unsafe { (*p).spec.route.cast::<CSiftAggScopeRoute>() };
+    let share = unsafe { route.as_ref() }.map(|r| r.share);
+    let read_share = unsafe { pg_try_call(|| sift_agg_plan_read_share(p.cast(), rows))? };
+    let plan = unsafe { &*p };
+    let reason = if let Some(share) = share {
+        let route = unsafe { &mut *route };
+        route.share = share;
+        route.why
     } else {
-        (0.0, 1.0)
+        plan.route_why
     };
+    let inputs = plan.inputs();
+    let oid = inputs.source_index.map_or(plan.relid, |i| i.indexoid());
+    let (input_rows, granules) = inputs.price.map_or((0.0, 1.0), |price| {
+        let scan = unsafe { &*price.as_ptr() };
+        (scan.rows_in_units, scan.granule_rows)
+    });
     Ok(ReadEstimateResult {
-        reason: why,
-        has_scan: u64::from(!sc.is_null()),
-        oid,
-        key_runs: f64::from_bits(kr) as i64,
-        read_share: kp,
-        input_rows: riu,
-        granules: gr,
-        key_share: f64::from_bits(ks),
+        reason: reason.cast_mut().cast(),
+        has_scan: u64::from(inputs.price.is_some()),
+        oid: u64::from(oid),
+        key_runs: plan.spec.key_runs as i64,
+        read_share,
+        input_rows,
+        granules,
+        key_share: plan.spec.key_share,
     })
 }
 #[derive(Debug, Default)]
@@ -210,14 +192,15 @@ pub unsafe fn aggregate_kind(name: NodeOpt<'_>, type_id: u64) -> Result<Aggregat
     Ok(AggregateKindResult { matched, kind })
 }
 pub fn set_call_kind(call: NodeOpt<'_>, separator: NodeOpt<'_>, kind: u64) -> Result<(), SiftError> {
-    fd_set(call.as_ptr(), FD_SIFTAGGCALL_KIND, kind);
-    let sep = if fd_get(separator.as_ptr(), FD_CONST_CONSTISNULL) != 0 {
+    let call = unsafe { &mut *call.as_ptr().cast::<CSiftAggCall>() };
+    call.kind = kind as u32;
+    let sep = if field!(&separator.as_ptr(), Const, constisnull) {
         ptr::null_mut::<PgNode>()
     } else {
-        let ap = pg::packed_bytes(fd_get(separator.as_ptr(), FD_CONST_CONSTVALUE))?;
+        let ap = pg::packed_bytes(field!(&separator.as_ptr(), Const, constvalue) as u64)?;
         ap.packed.cast()
     };
-    fd_set_ptr(call.as_ptr(), FD_SIFTAGGCALL_SEP, sep);
+    call.sep = sep.cast();
     Ok(())
 }
 #[derive(Debug, Default)]
@@ -282,9 +265,10 @@ pub fn hashed_column(
             })
         })?
     {
-        let cnl = fd_get(expr, FD_CONST_CONSTISNULL);
-        let cty = fd_get(expr, FD_CONST_CONSTTYPE);
-        let cv = fd_get(expr, FD_CONST_CONSTVALUE);
+        let expr_const = crate::pg::planner_node::<pg_type::Const>(&expr);
+        let cnl = u64::from(expr_const.map(|v| v.constisnull()).unwrap_or_default());
+        let cty = expr_const.map(|v| v.consttype()).unwrap_or_default() as u64;
+        let cv = expr_const.map(|v| v.constvalue()).unwrap_or_default() as u64;
         if cnl == 0 && (cty == 25 || cty == 1043) {
             let dt = pg::packed_bytes(cv)?;
             let h = unsafe { sift_mstats_hash_bytes(dt.data.cast(), dt.len as u32) };
@@ -309,8 +293,9 @@ pub fn json_column(expr: NodeOpt<'_>, index: PlanIndexOpt<'_>, relid: u64) -> Re
     let itag = node_tags(inn, false).1;
     let (mut dc, mut ky) = (ptr::null_mut(), ptr::null_mut());
     if itag == 9 {
-        let args = fd_ptr(inn, FD_OPEXPR_ARGS);
-        let opno = fd_get(inn, FD_OPEXPR_OPNO);
+        let args =
+            planner_operator(&inn).map_or(core::ptr::null_mut(), |v| v.args().as_ptr().cast::<sift_abi::PgNode>());
+        let opno = planner_operator(&inn).map_or(0, |v| v.opno() as u64);
         if list_length(args.cast()) == 2 {
             let oa = pg::operator_info(opno)?;
             let a2 = list_node(args.cast(), 1).cast();
@@ -320,9 +305,10 @@ pub fn json_column(expr: NodeOpt<'_>, index: PlanIndexOpt<'_>, relid: u64) -> Re
             }
         }
     } else if itag == 11 {
-        let air = fd_get(inn, FD_NULLTEST_ARGISROW);
-        let ntt = fd_get(inn, FD_NULLTEST_NULLTESTTYPE);
-        let arg = fd_ptr(inn, FD_NULLTEST_ARG);
+        let inn_null_test = crate::pg::planner_node::<pg_type::NullTest>(&inn);
+        let air = u64::from(inn_null_test.map(|v| v.argisrow()).unwrap_or_default());
+        let ntt = inn_null_test.map(|v| v.nulltesttype().0).unwrap_or_default() as u64;
+        let arg = inn_null_test.and_then(|v| Child::node_opt(v.arg())).as_ptr();
         if air == 0 && ntt == 1 {
             let (mut v, mut k) = (ptr::null::<PgNode>(), ptr::null::<core::ffi::c_char>());
             if unsafe {
@@ -338,14 +324,15 @@ pub fn json_column(expr: NodeOpt<'_>, index: PlanIndexOpt<'_>, relid: u64) -> Re
     }
     let mut lf = -1i64;
     if !ky.is_null() && !ix.is_null() && !dc.is_null() && node_tags(dc, false).1 == 6 {
-        let vn = fd_get(dc, FD_VAR_VARNO);
-        let vl = fd_get(dc, FD_VAR_VARLEVELSUP);
-        let vt = fd_get(dc, FD_VAR_VARTYPE);
-        let va = fd_get(dc, FD_VAR_VARATTNO);
+        let dc_var = crate::pg::planner_node::<pg_type::Var>(&dc);
+        let vn = dc_var.map(|v| v.varno()).unwrap_or_default() as u64;
+        let vl = dc_var.map(|v| v.varlevelsup()).unwrap_or_default() as u64;
+        let vt = dc_var.map(|v| v.vartype()).unwrap_or_default() as u64;
+        let va = dc_var.map(|v| v.varattno()).unwrap_or_default() as u64;
         if vn == relid && vl == 0 && vt == 3802 {
             let cl = i64::from(safety::index_col_impl(planner_node(&ix.cast()), va as i16));
             if cl >= 0 {
-                let ioid = fd_get(ix.cast(), FD_INDEXOPTINFO_INDEXOID);
+                let ioid = field!(&ix.cast(), IndexOptInfo, indexoid) as u64;
                 let ops = store_ops_for_oid(ioid as u32, false)?.cast_mut().cast::<PgNode>();
                 let features = inspect::features(ops);
                 if (features.json & (1 << 14)) != 0 {
@@ -399,3 +386,9 @@ pub fn nulled_placeholder(placeholder: NodeOpt<'_>, root: PlanRootOpt<'_>) -> Re
 pub fn refused_at(plan: NodeOpt<'_>, expr: NodeOpt<'_>, reason: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::agg_refused_at(plan, reason, expr)))
 }
+use crate::pg::planner_operator;
+use crate::plan::fields::Child;
+use crate::plan::fields::child;
+use crate::plan::fields::field;
+
+use sift_pg_sys::pg as pg_type;

@@ -3,12 +3,9 @@ pub mod node_fields;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use crate::hooks::sift_cache_used_in_xact;
-use crate::pg::planner_node;
 use crate::plan::cost::model::SiftRsPbCostParams;
-use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, node_tags, read};
-use crate::plan::host::fields::*;
+use crate::plan::host::client::{arr_rw, read};
 use crate::plan::host::{inspect, snapshot};
-use core::ffi::c_void;
 use sift_abi::PgList;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::borrow::PgRefOpt;
@@ -246,19 +243,17 @@ pub struct PlannerInfo {
 #[inline]
 pub fn planner_info(root: Option<PgRef<'_, sys::PlannerInfo>>) -> PlannerInfo {
     let Some(root) = root else { return PlannerInfo::default() };
-    let rp = root.as_ptr().cast::<c_void>();
     let parse = read::planner_parse(Some(root)).cast();
     let br = read::planner_baserels(Some(root));
     let pgc = read::planner_groups(Some(root));
-    let rm = fd_ptr(rp.cast_const().cast(), FD_PLANNERINFO_ROWMARKS);
+    let rm = root.row_marks().as_ptr().cast();
     let ec = read::planner_classes(Some(root)).cast();
     let pr = read::planner_parent(Some(root));
-    let glob = fd_ptr(rp.cast_const().cast(), FD_PLANNERINFO_GLOB);
     let sras = i64::from(root.simple_rel_array_size());
-    let ut = fd_ptr(rp.cast_const().cast(), FD_PLANNERINFO_UPPER_TARGETS_UPPERREL_GROUP_AGG);
-    let ql = fd_get(rp.cast_const().cast(), FD_PLANNERINFO_QUERY_LEVEL);
-    let ut_ex = read::target_exprs(planner_node(&ut));
-    let pmok = u64::from(!glob.is_null() && fd_get(glob, FD_PLANNERGLOBAL_PARALLELMODEOK) != 0);
+    let ut = unsafe { (*root.as_ptr()).upper_targets[sys::UpperRelationKind::UPPERREL_GROUP_AGG.0 as usize] };
+    let ql = root.query_level() as u64;
+    let ut_ex = read::target_exprs(unsafe { PgRef::from_raw(ut) });
+    let pmok = u64::from(root.glob().is_some_and(|g| g.parallel_mode_ok()));
     PlannerInfo {
         parse,
         base_rels: br.cast(),
@@ -404,22 +399,15 @@ pub struct RestrictInfo {
 }
 #[inline]
 pub fn restrict_info(p0: Option<PgRef<'_, sys::RestrictInfo>>) -> RestrictInfo {
-    let p0 = p0.as_ptr().cast::<sift_abi::PgNode>().cast_const();
-    let cl = fd_ptr(p0, FD_RESTRICTINFO_CLAUSE);
-    let oc = fd_ptr(p0, FD_RESTRICTINFO_ORCLAUSE);
-    let cr = fd_ptr(p0, FD_RESTRICTINFO_CLAUSE_RELIDS);
-    let rr = fd_ptr(p0, FD_RESTRICTINFO_REQUIRED_RELIDS);
-    let pc = fd_get(p0, FD_RESTRICTINFO_PSEUDOCONSTANT);
-    let pd = fd_get(p0, FD_RESTRICTINFO_IS_PUSHED_DOWN);
-    let cj = fd_get(p0, FD_RESTRICTINFO_CAN_JOIN);
-    let ns = fd_get(p0, FD_RESTRICTINFO_NORM_SELEC);
+    let Some(n) = p0 else { return RestrictInfo::default() };
+    let flags = u64::from(n.pseudoconstant()) | (u64::from(n.is_pushed_down()) << 1) | (u64::from(n.can_join()) << 2);
     RestrictInfo {
-        clause: cl,
-        or_clause: oc,
-        clause_relids: cr.cast(),
-        required_relids: rr.cast(),
-        flags: pc | (pd << 1) | (cj << 2),
-        selectivity: f64::from_bits(ns),
+        clause: n.clause().as_ptr().cast(),
+        or_clause: n.orclause().as_ptr().cast(),
+        clause_relids: n.clause_relids().as_ptr().cast(),
+        required_relids: n.required_relids().as_ptr().cast(),
+        flags,
+        selectivity: n.norm_selec(),
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -433,12 +421,12 @@ pub struct ConstInfo {
     pub float: f64,
 }
 pub fn const_info(value: Option<PgRef<'_, sys::Const>>) -> ConstInfo {
-    let p0 = value.as_ptr().cast::<sift_abi::PgNode>();
-    let ct = fd_get(p0, FD_CONST_CONSTTYPE);
-    let nl = fd_get(p0, FD_CONST_CONSTISNULL);
-    let bv = fd_get(p0, FD_CONST_CONSTBYVAL);
-    let clen = fd_get(p0, FD_CONST_CONSTLEN);
-    let cv = fd_get(p0, FD_CONST_CONSTVALUE);
+    let Some(c) = value else { return ConstInfo::default() };
+    let ct = u64::from(c.consttype());
+    let nl = u64::from(c.constisnull());
+    let bv = u64::from(c.constbyval());
+    let clen = c.constlen();
+    let cv = c.constvalue() as u64;
     let iv: i64 = if nl != 0 {
         0
     } else if ct == 21 {
@@ -462,7 +450,7 @@ pub fn const_info(value: Option<PgRef<'_, sys::Const>>) -> ConstInfo {
     let u3 = if nl != 0 {
         0
     } else if ct == 27 {
-        value.map_or(0, |value| inspect::tid(value))
+        inspect::tid(c)
     } else if ct == 26 {
         cv & 0xFFFF_FFFF
     } else {

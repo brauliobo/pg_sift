@@ -5,7 +5,7 @@ use crate::plan::pb::{fuse, qual_fuse};
 use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg as sys;
 pub unsafe extern "C" fn sift_agg_fuse_describe(
@@ -15,7 +15,7 @@ pub unsafe extern "C" fn sift_agg_fuse_describe(
     s: *mut sift_abi::handles::SiftAggSpec,
 ) {
     planner_entry(|| unsafe {
-        fuse::fuse_describe_rs(PgRef::from_raw(ar.cast()), PgRef::from_raw(rl.cast()), tb, PgRef::from_raw(s.cast()))
+        fuse::fuse_describe_rs(&mut *ar.cast(), sift_pg_base::pg::planner::live(rl)?, tb, &*s.cast())
     })
 }
 pub unsafe extern "C" fn sift_agg_fuse_prep_pass(
@@ -99,19 +99,6 @@ pub unsafe extern "C" fn sift_agg_json_float_int(ty: u32, f: f64, o: *mut u64) -
 }
 pub unsafe extern "C" fn sift_agg_json_float_int_raise(ty: u32, f: f64) {
     planner_entry(|| crate::plan::host::exec::bridge::check_numeric_cast(ty.into(), f))
-}
-pub unsafe fn sift_agg_range_join_list_vals(
-    r: NodeOpt<'_>,
-    t: NodeOpt<'_>,
-    rs: c_int,
-    an: bool,
-    o: NodeOpt<'_>,
-) -> Result<bool, SiftError> {
-    let root = crate::plan::pb::planner_root(r);
-    let values = crate::plan::pb::range::range_join_list_vals(root, crate::plan::pb::typed(t), rs, an)?;
-    let list = values.map_or(ptr::null_mut(), |values| values.as_ptr().cast());
-    unsafe { *o.as_ptr().cast::<*mut PgNode>() = list };
-    Ok(values.is_some())
 }
 pub unsafe extern "C" fn sift_agg_range_join_periods(
     r: *mut sift_abi::HostPlannerInfo,

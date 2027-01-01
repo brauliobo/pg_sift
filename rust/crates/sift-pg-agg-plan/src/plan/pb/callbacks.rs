@@ -84,7 +84,7 @@ pub unsafe extern "C" fn sift_rs_ap_may_union(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let value = fuse::may_union_rs(PgRef::from_raw(a.cast()), PgRef::from_raw(b.cast()))?;
+            let value = fuse::may_union_rs(&*a.cast(), &*b.cast())?;
             *out = value;
             Ok(())
         };

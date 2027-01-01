@@ -317,23 +317,20 @@ pub fn text_qual_of_rs<'a>(clause: Expr<'a>, relid: u32, q: NodeOpt<'_>) -> Resu
     }
     Ok((shape != SIFT_LIKE_OTHER, left))
 }
-pub(super) fn oldest_memo_slot(
-    (ring, stride): (&mut [core::mem::MaybeUninit<u8>], usize),
-) -> Result<Option<&mut [core::mem::MaybeUninit<u8>]>, SiftError> {
-    if ring.is_empty() {
-        return Ok(None);
+pub(super) fn oldest_memo_slot<'a>(
+    ring: impl ExactSizeIterator<Item = query::node_fields::ScopeMemoEntry<'a>>,
+) -> Result<Option<query::node_fields::ScopeMemoEntry<'a>>, SiftError> {
+    let mut slots = Vec::with_capacity(ring.len());
+    let mut pop = Vec::with_capacity(ring.len());
+    let mut xact = Vec::with_capacity(ring.len());
+    let mut ticks = Vec::with_capacity(ring.len());
+    for slot in ring {
+        pop.push(slot.context.is_some());
+        xact.push(slot.context.is_some() && query::node_fields::used_in_transaction(slot.used)?);
+        ticks.push(slot.used);
+        slots.push(slot);
     }
-    let slots = ring.chunks_exact(stride);
-    let mut pop = Vec::with_capacity(slots.len());
-    let mut xact = Vec::with_capacity(slots.len());
-    let mut ticks = Vec::with_capacity(slots.len());
-    for slot in slots {
-        let (context, used) = query::node_fields::memo_slot(slot);
-        pop.push(context.is_some());
-        xact.push(context.is_some() && query::node_fields::used_in_transaction(used)?);
-        ticks.push(used);
-    }
-    Ok(memo_ring_oldest_idx(&pop, &xact, &ticks).map(|i| &mut ring[i * stride..(i + 1) * stride]))
+    Ok(memo_ring_oldest_idx(&pop, &xact, &ticks).map(|i| slots.swap_remove(i)))
 }
 pub fn scope_memo_register_rs(registered: &mut bool, kind: NodeOpt<'_>) -> Result<(), SiftError> {
     if *registered {

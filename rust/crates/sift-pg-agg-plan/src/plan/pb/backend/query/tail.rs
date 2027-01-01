@@ -1,5 +1,4 @@
 use super::*;
-use crate::plan::host::client::{fd_batch, fd_get, fd_ptr};
 use sift_abi::{PgList, PgNode};
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::borrow::PgRefOpt;
@@ -13,24 +12,22 @@ pub struct OpFuncInfo {
     pub use_or: u64,
 }
 pub fn op_func_info(p0: Option<PgRef<'_, sys::Node>>) -> OpFuncInfo {
-    let p0 = p0.as_ptr().cast::<PgNode>().cast_const();
-    let t = node_tags(p0, false).1;
-    if t == 9 {
-        let args = fd_ptr(p0, FD_OPEXPR_ARGS);
-        let [on, fnid, coll] = fd_batch(p0, [FD_OPEXPR_OPNO, FD_OPEXPR_OPFUNCID, FD_OPEXPR_INPUTCOLLID]);
-        OpFuncInfo { args: args, op_or_result_type: on, function: fnid, collation: coll, ..Default::default() }
-    } else if t == 10 {
-        let args = fd_ptr(p0, FD_FUNCEXPR_ARGS);
-        let rt = fd_get(p0, FD_FUNCEXPR_FUNCRESULTTYPE);
-        let fid = fd_get(p0, FD_FUNCEXPR_FUNCID);
-        OpFuncInfo { args: args, op_or_result_type: rt, function: fid, ..Default::default() }
+    let Some(node) = p0 else { return OpFuncInfo::default() };
+    let (args, ty, func, coll, use_or) = if let Some((_, op)) = node.operator() {
+        (op.args(), op.opno(), op.opfuncid(), op.inputcollid(), false)
+    } else if let Some(f) = node.cast::<sys::FuncExpr>() {
+        (f.args(), f.funcresulttype(), f.funcid(), 0, false)
+    } else if let Some(a) = node.cast::<sys::ScalarArrayOpExpr>() {
+        (a.args(), a.opno(), a.opfuncid(), a.inputcollid(), a.use_or())
     } else {
-        let args = fd_ptr(p0, FD_SCALARARRAYOPEXPR_ARGS);
-        let on = fd_get(p0, FD_SCALARARRAYOPEXPR_OPNO);
-        let fnid = fd_get(p0, FD_SCALARARRAYOPEXPR_OPFUNCID);
-        let coll = fd_get(p0, FD_SCALARARRAYOPEXPR_INPUTCOLLID);
-        let uo = fd_get(p0, FD_SCALARARRAYOPEXPR_USEOR);
-        OpFuncInfo { args: args, op_or_result_type: on, function: fnid, collation: coll, use_or: uo }
+        return OpFuncInfo::default();
+    };
+    OpFuncInfo {
+        args: args.as_ptr().cast(),
+        op_or_result_type: ty.into(),
+        function: func.into(),
+        collation: coll.into(),
+        use_or: use_or.into(),
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -49,36 +46,20 @@ pub struct AggrefInfo {
     pub location: i64,
 }
 pub fn aggref_info(p0: Option<PgRef<'_, sys::Aggref>>) -> AggrefInfo {
-    let borrowed = p0;
-    let p0 = p0.as_ptr().cast::<PgNode>().cast_const();
-    let p0 = p0.cast_mut();
-    let args = read::agg_args(borrowed).cast();
-    let ao = read::agg_order(borrowed).cast();
-    let ad = read::agg_distinct(borrowed).cast();
-    let af = read::agg_filter(borrowed).cast();
-    let aat = fd_ptr(p0, FD_AGGREF_AGGARGTYPES);
-    let ada = read::agg_directargs(borrowed).cast();
-    let fnid = read::agg_fnoid(borrowed);
-    let ak = read::agg_kind(borrowed);
-    let al = read::agg_levelsup(borrowed);
-    let at = read::agg_type(borrowed);
-    let ast = read::agg_star(borrowed);
-    let av = read::agg_variadic(borrowed);
-    let ap_ = fd_get(p0, FD_AGGREF_AGGPRESORTED);
-    let loc = read::agg_location(borrowed);
+    let Some(n) = p0 else { return AggrefInfo::default() };
     AggrefInfo {
-        args,
-        order: ao,
-        distinct: ad,
-        filter: af,
-        arg_types: aat,
-        direct_args: ada,
-        function: fnid,
-        kind: ak & 0xFF,
-        levelsup: al,
-        typid: at,
-        flags: ast | (av << 1) | (ap_ << 2),
-        location: loc as i64,
+        args: n.args().as_ptr().cast(),
+        order: n.aggorder().as_ptr().cast(),
+        distinct: n.aggdistinct().as_ptr().cast(),
+        filter: n.aggfilter().as_ptr().cast(),
+        arg_types: n.aggargtypes().as_ptr().cast(),
+        direct_args: read::agg_directargs(Some(n)).cast(),
+        function: n.aggfnoid().into(),
+        kind: n.aggkind() as u8 as u64,
+        levelsup: n.agglevelsup().into(),
+        typid: n.aggtype().into(),
+        flags: u64::from(n.aggstar()) | (u64::from(n.aggvariadic()) << 1) | (u64::from(n.aggpresorted()) << 2),
+        location: n.location().into(),
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -89,12 +70,13 @@ pub struct TleInfo {
     pub resno: i64,
 }
 pub fn tle_info(p0: Option<PgRef<'_, sys::TargetEntry>>) -> TleInfo {
-    let p0 = p0.as_ptr().cast::<PgNode>();
-    let ex = fd_ptr(p0, FD_TARGETENTRY_EXPR);
-    let sgr = fd_get(p0, FD_TARGETENTRY_RESSORTGROUPREF);
-    let rj = fd_get(p0, FD_TARGETENTRY_RESJUNK);
-    let rno = fd_get(p0, FD_TARGETENTRY_RESNO);
-    TleInfo { expr: ex, sort_ref: sgr, junk: rj, resno: rno as i64 }
+    let Some(n) = p0 else { return TleInfo::default() };
+    TleInfo {
+        expr: n.expr().as_ptr().cast(),
+        sort_ref: n.ressortgroupref().into(),
+        junk: n.resjunk().into(),
+        resno: n.resno().into(),
+    }
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SgcInfo {
@@ -103,11 +85,8 @@ pub struct SgcInfo {
     pub sort_op: u64,
 }
 pub fn sgc_info(p0: PgRef<'_, sys::SortGroupClause>) -> SgcInfo {
-    let p0 = p0.as_ptr().cast();
-    let sgr = fd_get(p0, FD_SORTGROUPCLAUSE_TLESORTGROUPREF);
-    let eo = fd_get(p0, FD_SORTGROUPCLAUSE_EQOP);
-    let so = fd_get(p0, FD_SORTGROUPCLAUSE_SORTOP);
-    SgcInfo { sort_ref: sgr, eq_op: eo, sort_op: so }
+    let n = p0;
+    SgcInfo { sort_ref: n.tle_sort_group_ref().into(), eq_op: n.eqop().into(), sort_op: n.sortop().into() }
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PathInfo {
@@ -121,25 +100,16 @@ pub struct PathInfo {
     pub total: f64,
 }
 pub fn path_info(p0: Option<PgRef<'_, sys::Path>>) -> PathInfo {
-    let p0 = p0.as_ptr().cast::<PgNode>().cast_const();
-    let par = fd_ptr(p0, FD_PATH_PARENT);
-    let pi = fd_ptr(p0, FD_PATH_PARAM_INFO);
-    let pt = fd_get(p0, FD_PATH_PATHTYPE);
-    let pa = fd_get(p0, FD_PATH_PARALLEL_AWARE);
-    let pw = fd_get(p0, FD_PATH_PARALLEL_WORKERS);
-    let rw = fd_get(p0, FD_PATH_ROWS);
-    let sc = fd_get(p0, FD_PATH_STARTUP_COST);
-    let tc = fd_get(p0, FD_PATH_TOTAL_COST);
-    let mapped = mapped_tag(pt as i32);
+    let Some(n) = p0 else { return PathInfo::default() };
     PathInfo {
-        parent: par.cast(),
-        params: pi,
-        tag: mapped,
-        parallel: pa,
-        workers: pw as i64,
-        rows: f64::from_bits(rw),
-        startup: f64::from_bits(sc),
-        total: f64::from_bits(tc),
+        parent: n.parent().as_ptr().cast(),
+        params: n.param_info().as_ptr().cast(),
+        tag: mapped_tag(n.pathtype().0 as i32),
+        parallel: n.parallel_aware().into(),
+        workers: n.parallel_workers().into(),
+        rows: n.rows(),
+        startup: n.startup_cost(),
+        total: n.total_cost(),
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -160,26 +130,17 @@ pub struct PlanInfo {
     pub total: f64,
 }
 pub fn plan_info(p0: Option<PgRef<'_, sys::Plan>>) -> PlanInfo {
-    let p0 = p0.as_ptr().cast::<PgNode>().cast_const();
-    let lt = fd_ptr(p0, FD_PLAN_LEFTTREE);
-    let rt = fd_ptr(p0, FD_PLAN_RIGHTTREE);
-    let tl = fd_ptr(p0, FD_PLAN_TARGETLIST);
-    let q = fd_ptr(p0, FD_PLAN_QUAL);
-    let ip = fd_ptr(p0, FD_PLAN_INITPLAN);
-    let ep = fd_ptr(p0, FD_PLAN_EXTPARAM);
-    let pa = fd_get(p0, FD_PLAN_PARALLEL_AWARE);
-    let pr = fd_get(p0, FD_PLAN_PLAN_ROWS);
-    let tc = fd_get(p0, FD_PLAN_TOTAL_COST);
+    let Some(n) = p0 else { return PlanInfo::default() };
     PlanInfo {
-        left: lt,
-        right: rt,
-        targets: tl.cast(),
-        qual: q,
-        init_plan: ip,
-        ext_param: ep,
-        parallel: pa,
-        rows: f64::from_bits(pr),
-        total: f64::from_bits(tc),
+        left: n.lefttree().as_ptr().cast(),
+        right: n.righttree().as_ptr().cast(),
+        targets: n.targetlist().as_ptr().cast(),
+        qual: n.qual().as_ptr().cast(),
+        init_plan: n.init_plan().as_ptr().cast(),
+        ext_param: n.ext_param().as_ptr().cast(),
+        parallel: n.parallel_aware().into(),
+        rows: n.plan_rows(),
+        total: n.total_cost(),
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
@@ -190,10 +151,11 @@ pub struct PstmtInfo {
     pub command: u64,
 }
 pub fn pstmt_info(p0: Option<PgRef<'_, sys::PlannedStmt>>) -> PstmtInfo {
-    let p0 = p0.as_ptr().cast::<PgNode>().cast_const();
-    let pt = fd_ptr(p0, FD_PLANNEDSTMT_PLANTREE);
-    let sp = fd_ptr(p0, FD_PLANNEDSTMT_SUBPLANS);
-    let rt = fd_ptr(p0, FD_PLANNEDSTMT_RTABLE);
-    let ct = fd_get(p0, FD_PLANNEDSTMT_COMMANDTYPE);
-    PstmtInfo { plan: pt, subplans: sp.cast(), rtable: rt.cast(), command: ct }
+    let Some(n) = p0 else { return PstmtInfo::default() };
+    PstmtInfo {
+        plan: n.plan_tree().as_ptr().cast(),
+        subplans: n.subplans().as_ptr().cast(),
+        rtable: n.rtable().as_ptr().cast(),
+        command: n.command_type().0.into(),
+    }
 }

@@ -19,10 +19,8 @@ use crate::plan::cte::exports::{
     sift_agg_inline_laterals, sift_agg_inline_mappings, sift_agg_place_dimension_unnests,
     sift_cte_prune_materialized_outputs,
 };
-use crate::plan::host::client::{arr_rw, fd_get, fd_set, list_ptr, read};
-use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
+use crate::plan::host::client::{arr_rw, list_ptr, read};
 use crate::plan::host::externs::tuplestore_tuple_count;
-use crate::plan::host::fields::*;
 use crate::plan::ir::extract_grain::sift_agg_distinct_semi_scope;
 use crate::plan::order::latest::{first_value_distinct_impl, window_cut_impl};
 use crate::plan::pb::backend::u2p;
@@ -80,18 +78,16 @@ unsafe extern "C" {
     ) -> SiftStatus;
     fn sift_ap_release_plan(cached: *mut c_void, estate: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
 }
-fn fill_scope_rel(dst: PgRef<'_, PgNode>, v: &ScopeRelDecl) -> Result<(), SiftError> {
-    let dst = dst.as_ptr();
+fn scope_relation(v: &ScopeRelDecl) -> Result<super::abi::ScopeRelation, SiftError> {
     use sift_pg_base::pg::gateway::pstrdup_checked;
-    let optional = |s: Option<&str>| {
-        s.map(pstrdup_checked).transpose().map(|p| p.unwrap_or(ptr::null_mut()).cast::<sift_abi::PgNode>())
-    };
-    fd_set_ptr(dst, FD_SIFTSCOPEREL_SCHEMA, optional(v.schema.as_deref())?);
-    fd_set_ptr(dst, FD_SIFTSCOPEREL_NAME, pstrdup_checked(&v.name)?.cast::<sift_abi::PgNode>());
-    fd_set_ptr(dst, FD_SIFTSCOPEREL_A, pstrdup_checked(&v.col_a)?.cast::<sift_abi::PgNode>());
-    fd_set_ptr(dst, FD_SIFTSCOPEREL_B, pstrdup_checked(&v.col_b)?.cast::<sift_abi::PgNode>());
-    fd_set_ptr(dst, FD_SIFTSCOPEREL_INDEX_NAME, optional(v.index_name.as_deref())?);
-    Ok(())
+    let optional = |s: Option<&str>| s.map(pstrdup_checked).transpose().map(|p| p.unwrap_or(ptr::null_mut()));
+    Ok(super::abi::ScopeRelation {
+        schema: optional(v.schema.as_deref())?,
+        name: pstrdup_checked(&v.name)?,
+        a: pstrdup_checked(&v.col_a)?,
+        b: pstrdup_checked(&v.col_b)?,
+        index_name: optional(v.index_name.as_deref())?,
+    })
 }
 pub unsafe extern "C" fn ap_pb_walk_tramp(
     node: *mut c_void,
@@ -154,7 +150,8 @@ pub fn remap_columns<'a>(expr: Expr<'_>, columns: PgSet<'a>, relid: u64) -> Resu
     Ok(unsafe { PgSet::from_raw(result.cast()) })
 }
 pub fn sort_group_ref(target: Option<PgRef<'_, sys::PathTarget>>, index: i64) -> u64 {
-    let refs = fd_ptr(target.as_ptr().cast(), FD_PATHTARGET_SORTGROUPREFS);
+    let refs = planner_node::<pg_type::PathTarget>(&target.as_ptr().cast())
+        .map_or(core::ptr::null_mut(), |v| v.sortgrouprefs().cast::<sift_abi::PgNode>());
     if refs.is_null() { 0 } else { arr_rw(refs, 4, index as u64, false, 0) }
 }
 pub(crate) fn grouping_func<'a>(expr: NodeOpt<'a>, reference: u32) -> Result<Expr<'a>, SiftError> {
@@ -163,9 +160,7 @@ pub(crate) fn grouping_func<'a>(expr: NodeOpt<'a>, reference: u32) -> Result<Exp
         let cp = pg::ast_copy(expr.as_ptr())?;
         let args = pg::list1(cp)?;
         let refs = pg::int_list(reference as i32 as i64)?;
-        fd_set_ptr(gf, FD_GROUPINGFUNC_ARGS, args);
-        fd_set_ptr(gf, FD_GROUPINGFUNC_REFS, refs);
-        fd_set(gf, FD_GROUPINGFUNC_LOCATION, (-1i64) as u64);
+        set_fields!(gf, GroupingFunc, args = args.cast(), refs = refs.cast(), location = (-1i64) as _);
         gf
     };
     // SAFETY: the new call lives in the planner context, as the expression it groups.
@@ -227,15 +222,16 @@ pub(crate) fn has_params(expr: Expr<'_>) -> Result<bool, SiftError> {
     Ok(unsafe { pg_try_call(|| !crate::plan::pb::backend::sift_range::pull_paramids(raw).is_null()) }?)
 }
 pub(crate) fn array_column_stats(ix: PlanIndexOpt<'_>, index: i64) -> Result<Option<pg::ApColumnStats>, SiftError> {
-    let nc = fd_get(ix.as_ptr().cast(), FD_INDEXOPTINFO_NCOLUMNS);
-    let itl = fd_ptr(ix.as_ptr().cast(), FD_INDEXOPTINFO_INDEXTLIST);
-    let ik = fd_ptr(ix.as_ptr().cast(), FD_INDEXOPTINFO_INDEXKEYS);
-    let ioid = fd_get(ix.as_ptr().cast(), FD_INDEXOPTINFO_INDEXOID);
+    let nc = planner_node::<pg_type::IndexOptInfo>(&ix.as_ptr().cast()).map_or(0, |v| v.ncolumns() as u64);
+    let itl = child!(&ix.as_ptr().cast(), IndexOptInfo, indextlist).as_ptr();
+    let ik = planner_node::<pg_type::IndexOptInfo>(&ix.as_ptr().cast())
+        .map_or(core::ptr::null_mut(), |v| v.indexkeys().cast::<sift_abi::PgNode>());
+    let ioid = planner_node::<pg_type::IndexOptInfo>(&ix.as_ptr().cast()).map_or(0, |v| v.indexoid() as u64);
     if index < 0 || index >= nc as i64 {
         return Ok(None);
     }
     let te = list_ptr(itl.cast(), index).cast::<c_void>();
-    let expr = pg::expression_info(read::tle_expr(crate::pg::planner_node(&te.cast())).cast())?;
+    let expr = pg::expression_info(read::tle_expr(planner_node(&te.cast())).cast())?;
     if pg::type_is_array(expr.ty as u32)? == 0 {
         return Ok(None);
     }
@@ -362,18 +358,17 @@ fn start_result(
     columns: impl FnOnce(u64) -> (&'static [u32], i32),
 ) -> Result<path_properties::ResultRows<'_>, SiftError> {
     let call = ptr::from_ref(fcinfo).cast_mut().cast::<PgNode>();
-    let info = field_pointer(call.cast_const(), FD_FUNCTIONCALLINFOBASEDATA_RESULTINFO);
+
     // SAFETY: the live set-returning call owns the initialized store and descriptor.
     unsafe {
         pg_try_call(|| {
             InitMaterializedSRF(call.cast(), 0);
-            let desc = fd_ptr(info, FD_RETURNSETINFO_SETDESC);
-            let (types, min) = columns(fd_get(desc, FD_TUPLEDESCDATA_NATTS));
-            sift_api_check_desc(desc.cast(), types.as_ptr().cast_mut(), min, types.len() as i32);
-            Ok(path_properties::ResultRows {
-                store: sift_pg_base::pg::planner::live(fd_ptr(info, FD_RETURNSETINFO_SETRESULT))?,
-                desc: sift_pg_base::pg::planner::live(desc)?,
-            })
+            let info = (*call.cast::<sys::FunctionCallInfoBaseData>()).resultinfo.cast();
+            let result = crate::pg::required_node::<sys::ReturnSetInfo>(&info)?;
+            let desc = sift_pg_base::pg::planner::live::<sys::TupleDescData, _>(result.set_desc())?;
+            let (types, min) = columns((*desc.as_ptr()).natts as u64);
+            sift_api_check_desc(desc.as_ptr().cast(), types.as_ptr().cast_mut(), min, types.len() as i32);
+            Ok(path_properties::ResultRows { store: sift_pg_base::pg::planner::live(result.set_result())?, desc })
         })?
     }
 }
@@ -384,7 +379,7 @@ pub(crate) fn explain_input(fcinfo: &sift_abi::HostCallInfo) -> Result<ExplainIn
     let (mut raw, mut sql) = (core::ptr::null_mut::<c_void>(), core::ptr::null_mut::<c_void>());
     // SAFETY: `fcinfo` is the live call of the function.
     unsafe { host_result!(sift_ap_explain_parse(call.cast(), &mut raw, &mut sql)) }?;
-    let stmt = field_pointer(raw.cast_const().cast::<PgNode>(), FD_RAWSTMT_STMT);
+    let stmt = unsafe { (*raw.cast::<super::abi::RawStmt>()).stmt };
     let rows = start_result(fcinfo, |n| {
         let types: &[u32] = match n {
             6 => &[25, 16, 25, 25, 701, 701],
@@ -452,3 +447,8 @@ pub(crate) fn constant_text<'a>(value: PgRef<'a, sys::Const>) -> Result<&'a str,
     // SAFETY: the new string ends in NUL and lives in the planner context, as the constant.
     Ok(unsafe { sift_pg_base::guard::cstr_or_empty(text.cast()) })
 }
+use crate::pg::planner_node;
+use crate::plan::fields::child;
+use crate::plan::fields::set_fields;
+
+use sift_pg_sys::pg as pg_type;

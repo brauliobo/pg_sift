@@ -124,7 +124,7 @@ pub fn plan_in_cx<'a>(
 pub use super::cte_inline::{cte_inline_ctes_impl as cte_inline_ctes_rs, mark_cte_impl as mark_cte_cb};
 pub fn plan_scope_keys_inline<'a>(pp: PlannerParams<'a>, w: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
-    if wi.skipped == 0 {
+    if wi.scope_keys == 0 {
         return cte_plan_query_rs(pp);
     }
     let keys = copy_node(pp.parse)?;
@@ -170,12 +170,7 @@ pub fn plan_with_fences<'a>(
             }
             let plan_q = backend::cte_gsets::cte_dependencies::deferred_wrap(fences, hit_q, alt_orig, partial)?;
             let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
-            *rewrites = cte_rewrite_rs(
-                crate::plan::pb::typed(plan_q),
-                wi.fences as i32,
-                wi.skipped as i32,
-                (wi.flags & 1) != 0,
-            )?;
+            *rewrites = cte_rewrite_rs(crate::plan::pb::typed(plan_q), wi.found, wi.scope_keys, wi.union_collapsed)?;
             rewritten = backend::cte_gsets::cte_dependencies::plan_readers(pp, plan_q, w)?;
             if !partial {
                 break;
@@ -187,10 +182,10 @@ pub fn plan_with_fences<'a>(
 }
 pub fn alternative_order_ok(w: NodeOpt<'_>, plain: NodeOpt<'_>, trial: &CteTrial<'_>) -> Result<bool, SiftError> {
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
-    let serial_append = (wi.flags & 2) != 0;
-    let full_join_order = (wi.flags & 4) != 0;
-    let bounded_u = (wi.flags & 8) != 0;
-    let hoisted = wi.hits as i32;
+    let serial_append = wi.serial_append_needed;
+    let full_join_order = wi.full_join_order_needed;
+    let bounded_u = wi.bounded_union;
+    let hoisted = wi.hoisted;
     let same_order = if full_join_order && hoisted == 0 && !bounded_u {
         backend::cte_gsets::cte_dependencies::join_order(plain, trial.stmt, w, false)?
     } else {
@@ -205,7 +200,7 @@ pub fn alt_agg_ok(
     trial: &CteTrial<'_>,
 ) -> Result<bool, SiftError> {
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
-    let union_collapsed = (wi.flags & 1) != 0;
+    let union_collapsed = wi.union_collapsed;
     let safe = trial.has_agg && backend::cte_gsets::cte_dependencies::union_safe(trial.stmt, w, false);
     Ok(cte_alt_agg_ok(trial.has_agg, safe, union_collapsed, left_partials, trial.has_family, plain.has_family))
 }

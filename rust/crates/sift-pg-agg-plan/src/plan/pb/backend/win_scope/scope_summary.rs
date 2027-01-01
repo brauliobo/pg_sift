@@ -1,9 +1,14 @@
 use super::*;
 use crate::pg::planner_node;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
+use crate::plan::abi::rewrite::CAggPlan;
+use crate::plan::abi::scope::CSiftScopeLayout;
+use crate::plan::host::client::list_node;
+use crate::plan::host::client::struct_size;
 use crate::plan::host::{inspect, operations, pg};
+use crate::plan::pb::backend::abi::{ScopeDeclarations, ScopeMarker};
 use core::ffi::c_void;
 use sift_abi::{PgExecutorState, PgExplainState, PgNode};
+use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 
 use sift_pg_sys::pg as sys;
@@ -16,21 +21,20 @@ pub(crate) fn marker_flags(clause: NodeOpt<'_>) -> Result<(bool, bool), SiftErro
     Ok((hm, im))
 }
 pub(crate) fn marker_note(plan: NodeOpt<'_>, reason: Option<&'static CStr>) -> Result<(), SiftError> {
-    let sp_addr = fd_addr(plan.as_ptr(), FD_AGGPLAN_SPEC);
-    let mut mk = field_pointer(sp_addr, FD_SIFTAGGSPEC_MARKER);
-    if mk.is_null() {
-        mk = pg::alloc_zero(64)?;
-        fd_set(mk, FD_SIFTAGGMARKER_ORD, (-1i64) as u64);
-        fd_set_ptr(sp_addr, FD_SIFTAGGSPEC_MARKER, mk);
-    }
-    if fd_ptr(mk, FD_SIFTAGGMARKER_WHY).is_null() {
-        fd_set_ptr(
-            mk,
-            FD_SIFTAGGMARKER_WHY,
-            reason.map_or(ptr::null_mut::<PgNode>(), |r| r.as_ptr().cast_mut().cast()),
-        );
+    let plan = unsafe { &mut *plan.as_ptr().cast::<CAggPlan>() };
+    let marker = ensure_marker(plan)?;
+    if marker.why.is_null() {
+        marker.why = reason.map_or(ptr::null(), CStr::as_ptr);
     }
     Ok(())
+}
+fn ensure_marker(plan: &mut CAggPlan) -> Result<&mut ScopeMarker, SiftError> {
+    if plan.spec.marker.is_null() {
+        let marker = pg::alloc_zero(struct_size(SZ_SIFTAGGMARKER))?.cast::<ScopeMarker>();
+        unsafe { (*marker).ord = -1 };
+        plan.spec.marker = marker.cast();
+    }
+    Ok(unsafe { &mut *plan.spec.marker.cast::<ScopeMarker>() })
 }
 pub(crate) enum MarkerKeysResult {
     Taken,
@@ -38,31 +42,31 @@ pub(crate) enum MarkerKeysResult {
     Reason(&'static CStr),
 }
 pub(crate) fn marker_keys(p: NodeOpt<'_>, f: NodeOpt<'_>, top_level: bool) -> Result<MarkerKeysResult, SiftError> {
-    let (p, f) = (p.as_ptr(), f.as_ptr());
-    let ix = fd_ptr(p, FD_AGGPLAN_INDEX);
-    let inf = fd_get(p, FD_AGGPLAN_IN_FILTER);
-    let ops = fd_ptr(p, FD_AGGPLAN_OPS);
-    // SAFETY: marker selection borrows the aggregate plan until the next update.
-    let inputs = unsafe { p.cast::<crate::plan::abi::rewrite::CAggPlan>().as_ref() }.map(|ap| ap.inputs());
-    let relid = fd_get(p, FD_AGGPLAN_RELID);
-    let base = inputs.as_ref().and_then(|i| i.base).map_or(0, |r| u64::from(r.relid()));
-    let rs = !ix.is_null()
-        && inf == 0
-        && !ops.is_null()
-        && !fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE).is_null()
-        && fd_get(ops, FD_SIFTSTOREOPS_ZONE) != 0
-        && inputs.and_then(|i| i.base_entry()).is_some_and(|r| r.relkind() as u8 == b'r');
-    let sp_addr = fd_addr(p, FD_AGGPLAN_SPEC);
-    let mk = field_pointer(sp_addr, FD_SIFTAGGSPEC_MARKER);
-    if !rs {
-        return Ok(MarkerKeysResult::Reason(c"the scan reads no scope"));
+    let f = f.as_ptr();
+    let plan = unsafe { &mut *p.as_ptr().cast::<CAggPlan>() };
+    let inputs = plan.inputs();
+    let no_scope = || Ok(MarkerKeysResult::Reason(c"the scan reads no scope"));
+    let Some((index, ops)) = inputs.source_index.zip(inputs.store) else {
+        return no_scope();
+    };
+    let ops = unsafe { &*ops.as_ptr().cast::<CSiftStoreOps>() };
+    let base = inputs.base.map_or(0, |r| u64::from(r.relid()));
+    if plan.in_filter
+        || ops.scope.is_null()
+        || ops.zone.is_null()
+        || !inputs.base_entry().is_some_and(|r| r.relkind() as u8 == b'r')
+    {
+        return no_scope();
     }
+    let relid = u64::from(plan.relid);
     if !top_level {
         return Ok(MarkerKeysResult::Reason(c"scope qual inside another expression"));
     }
-    if !mk.is_null() && (fd_get(mk, FD_SIFTAGGMARKER_ORD) as i64) >= 0 {
-        if fd_ptr(mk, FD_SIFTAGGMARKER_LEFT).is_null() {
-            fd_set_ptr(mk, FD_SIFTAGGMARKER_LEFT, c"second scope qual: a scan reads one scope".as_ptr().cast_mut());
+    if let Some(marker) = unsafe { plan.spec.marker.cast::<ScopeMarker>().as_mut() }
+        && marker.ord >= 0
+    {
+        if marker.left.is_null() {
+            marker.left = c"second scope qual: a scan reads one scope".as_ptr();
         }
         return Ok(MarkerKeysResult::Skip);
     }
@@ -84,8 +88,8 @@ pub(crate) fn marker_keys(p: NodeOpt<'_>, f: NodeOpt<'_>, top_level: bool) -> Re
     let mut col = 0i64;
     if !v.is_null() && node_tags(v, false).1 == 6 && read::var_no(v) == base && read::var_levelsup(v) == 0 {
         let vatt = read::var_attno(v) as i64;
-        let nc = fd_get(ix, FD_INDEXOPTINFO_NCOLUMNS);
-        let ik = fd_ptr(ix, FD_INDEXOPTINFO_INDEXKEYS);
+        let nc = index.ncolumns();
+        let ik = index.indexkeys().cast();
         for i in 0..nc as i64 {
             if arr_rw(ik, 4, i as u64, false, 1) as i64 == vatt {
                 col = i + 1;
@@ -97,24 +101,23 @@ pub(crate) fn marker_keys(p: NodeOpt<'_>, f: NodeOpt<'_>, top_level: bool) -> Re
         return Ok(MarkerKeysResult::Reason(c"member key is not a column of the scanned index"));
     }
     let ir = pg::index_open(relid, sift_pg_base::pg::LockMode::NO_LOCK)?;
-    let sc_ops = fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE);
+    let sc_ops = ops.scope.cast_mut().cast();
     let mut ord = -1i64;
     if !pg::scope_readable(sc_ops, ir)? {
         ord = -2;
     } else {
-        let ss = scope_specs_rs(unsafe { &*ir.cast() })?.as_ptr().cast::<PgNode>();
+        let ss = scope_specs_rs(unsafe { &*ir.cast() })?;
         let ta = pg::text_to_cstring(read::const_value(planner_node(&a1)))?;
         let kn = unsafe { sift_pg_base::cstr::cstr_bytes(ta.cast()) };
-        let nsp = if ss.is_null() { 0 } else { fd_get(ss, FD_SIFTSCOPESPECS_N) as i64 };
-        for o in 0..nsp {
-            let s_o = u2p(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, o as u64, false, 0));
-            let sn = fd_ptr(s_o, FD_SIFTSCOPESPEC_KEY_NAME);
+        let specs = unsafe { ss.as_ptr().cast::<ScopeDeclarations>().as_ref() };
+        for (o, &spec) in specs.into_iter().flat_map(|s| &s.items[..s.n as usize]).enumerate() {
+            let sn = unsafe { (*spec).key_name };
             if !sn.is_null() && unsafe { CStr::from_ptr(sn.cast()) }.to_bytes() == kn {
                 let ly = pg::alloc_zero(crate::plan::host::client::struct_size(SZ_SIFTSCOPELAYOUT))?;
                 if crate::plan::host::pg::scope_layout(sc_ops, ir, o as i32, ly)?
-                    && fd_get(ly, FD_SIFTSCOPELAYOUT_MEMBER_COL) as i64 == col
+                    && i64::from(unsafe { (*ly.cast::<CSiftScopeLayout>()).member_col }) == col
                 {
-                    ord = o;
+                    ord = o as i64;
                 }
                 let _ = pg::free(ly)?;
                 break;
@@ -129,40 +132,34 @@ pub(crate) fn marker_keys(p: NodeOpt<'_>, f: NodeOpt<'_>, top_level: bool) -> Re
             c"no scope of that name is declared on the member key"
         }));
     }
-    let m = if mk.is_null() {
-        let nm = pg::alloc_zero(crate::plan::host::client::struct_size(SZ_SIFTAGGMARKER))?;
-        fd_set_ptr(sp_addr, FD_SIFTAGGSPEC_MARKER, nm);
-        nm
-    } else {
-        mk
-    };
-    let ks_cp = pg::ast_copy(a3)?;
-    fd_set(m, FD_SIFTAGGMARKER_ORD, ord as u64);
-    fd_set(m, FD_SIFTAGGMARKER_MEMBER_COL, col as u64);
-    fd_set_ptr(m, FD_SIFTAGGMARKER_KEYS, ks_cp);
+    let marker = ensure_marker(plan)?;
+    marker.ord = ord as i32;
+    marker.member_col = col as i32;
+    marker.keys = pg::ast_copy(a3)?;
     Ok(MarkerKeysResult::Taken)
 }
 pub(crate) fn marker_order<'a>(marker: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
-    let marker = marker.as_ptr();
-    let ord = fd_get(marker, FD_SIFTAGGMARKER_ORD);
-    let mc = fd_get(marker, FD_SIFTAGGMARKER_MEMBER_COL);
-    let ks = fd_ptr(marker, FD_SIFTAGGMARKER_KEYS);
-    let why = fd_ptr(marker, FD_SIFTAGGMARKER_WHY);
-    let left = fd_ptr(marker, FD_SIFTAGGMARKER_LEFT);
-    let l0 = pg::append_int(pg::int_list(ord as i64)?, mc as i64)?;
+    let marker = unsafe { &*marker.as_ptr().cast::<ScopeMarker>() };
+    let l0 = pg::append_int(pg::int_list(i64::from(marker.ord))?, i64::from(marker.member_col))?;
     let mk_s1 = |p: *mut PgNode| -> Result<*mut PgNode, SiftError> {
         if p.is_null() {
             return Ok(ptr::null_mut());
         }
         pg::list1(pg::make_string(p, 1)?)
     };
-    let out = pg::list5(l0, ks, mk_s1(why)?, mk_s1(left)?, ptr::null_mut())?;
+    let out = pg::list5(
+        l0,
+        marker.keys,
+        mk_s1(marker.why.cast_mut().cast())?,
+        mk_s1(marker.left.cast_mut().cast())?,
+        ptr::null_mut(),
+    )?;
     // SAFETY: `out` is a newly created live PG list.
     Ok(unsafe { PgRef::from_raw(out) })
 }
 pub(crate) fn new_marker<'a>(l: PgListRef<'a, sys::Node>) -> Result<NodeOpt<'a>, SiftError> {
     let l = l.as_ptr().cast();
-    let m = pg::alloc_zero(64)?;
+    let m = pg::alloc_zero(struct_size(SZ_SIFTAGGMARKER))?;
     let l0 = list_node(l, 0);
     let s_of = |idx: i64| -> *mut PgNode {
         let sub = list_node(l, idx);
@@ -171,11 +168,12 @@ pub(crate) fn new_marker<'a>(l: PgListRef<'a, sys::Node>) -> Result<NodeOpt<'a>,
         }
         inspect::string_value(list_node(sub.cast(), 0).cast())
     };
-    fd_set(m, FD_SIFTAGGMARKER_ORD, crate::plan::host::client::list_int(l0.cast(), 0));
-    fd_set(m, FD_SIFTAGGMARKER_MEMBER_COL, crate::plan::host::client::list_int(l0.cast(), 1));
-    fd_set_ptr(m, FD_SIFTAGGMARKER_KEYS, list_ptr(l, 1).cast::<c_void>());
-    fd_set_ptr(m, FD_SIFTAGGMARKER_WHY, s_of(2));
-    fd_set_ptr(m, FD_SIFTAGGMARKER_LEFT, s_of(3));
+    let marker = unsafe { &mut *m.cast::<ScopeMarker>() };
+    marker.ord = crate::plan::host::client::list_int(l0.cast(), 0) as i32;
+    marker.member_col = crate::plan::host::client::list_int(l0.cast(), 1) as i32;
+    marker.keys = list_ptr(l, 1).cast();
+    marker.why = s_of(2).cast();
+    marker.left = s_of(3).cast();
     // SAFETY: `m` is a newly allocated live `SiftAggMarker`.
     Ok(unsafe { PgRef::from_raw(m) })
 }
@@ -194,21 +192,18 @@ pub(crate) fn explain_scope_marker(
     let Some(m_ref) = m else {
         return Ok(());
     };
-    let m = m_ref.as_ptr();
+    let marker = unsafe { &*m_ref.as_ptr().cast::<ScopeMarker>() };
     let es = explain.as_ptr().cast::<PgNode>();
-    let ord = fd_get(m, FD_SIFTAGGMARKER_ORD);
-    let ks = fd_ptr(m, FD_SIFTAGGMARKER_KEYS);
-    let qual = fd_ptr(m, FD_SIFTAGGMARKER_QUAL);
-    let mems = fd_get(m, FD_SIFTAGGMARKER_MEMBERS);
-    let us = fd_get(m, FD_SIFTAGGMARKER_UNITS_SKIPPED);
-    let why = fd_ptr(m, FD_SIFTAGGMARKER_WHY);
-    let left = fd_ptr(m, FD_SIFTAGGMARKER_LEFT);
+    let ord = marker.ord;
+    let ks = marker.keys;
+    let why: *mut PgNode = marker.why.cast_mut().cast();
+    let left: *mut PgNode = marker.left.cast_mut().cast();
     let exp_txt = |k: &'static CStr, v: *mut PgNode| -> Result<(), SiftError> {
         pg::explain_text(es, k.as_ptr() as *mut PgNode, v)
     };
     let exp_int =
         |k: &'static CStr, v: i64| -> Result<(), SiftError> { pg::explain_integer(es, k.as_ptr() as *mut PgNode, v) };
-    if (ord as i64) >= 0 {
+    if ord >= 0 {
         let ix = pg::index_open(index, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         let mut rn = crate::plan::host::operations::ApScopeCatalog {
             action: 6,
@@ -219,11 +214,10 @@ pub(crate) fn explain_scope_marker(
         };
         operations::scope_catalog(&mut rn)?;
         let (rns, kns) = unsafe {
-            let ss = scope_specs_rs(&*ix.cast())?.as_ptr().cast::<PgNode>();
-            let s_o = u2p(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, ord, false, 0));
+            let ss = scope_specs_rs(&*ix.cast())?.as_ptr().cast::<ScopeDeclarations>();
+            let item = (*ss).items[ord as usize];
             let rns = sift_pg_base::guard::cstr_or_empty(u2p(rn.action).cast()).to_owned();
-            let kns =
-                sift_pg_base::guard::cstr_or_empty(field_pointer(s_o, FD_SIFTSCOPESPEC_KEY_NAME).cast()).to_owned();
+            let kns = sift_pg_base::guard::cstr_or_empty((*item).key_name).to_owned();
             (rns, kns)
         };
         let msg = format!("{rns} ({kns})");
@@ -236,12 +230,12 @@ pub(crate) fn explain_scope_marker(
         );
         exp_int(c"Scope Key Count", ck)?;
         exp_txt(c"Scope Row Matching", c"Once per member".as_ptr() as *mut PgNode)?;
-        if fd_get(es, FD_EXPLAINSTATE_ANALYZE) != 0 && !qual.is_null() {
-            exp_int(c"Scope Members", mems as i64)?;
-            exp_int(c"Scope Storage Units Skipped", us as i64)?;
+        if crate::plan::host::join::explainstate_analyze(es)? != 0 && !marker.qual.is_null() {
+            exp_int(c"Scope Members", marker.members)?;
+            exp_int(c"Scope Storage Units Skipped", marker.units_skipped)?;
         }
     }
-    if (ord as i64) < 0 && !why.is_null() {
+    if ord < 0 && !why.is_null() {
         exp_txt(c"Scope Fallback", why)?;
     }
     if !left.is_null() {
@@ -283,8 +277,8 @@ pub(crate) fn join_equivalence(
             }
         }
         if !ky.is_null() && !ot.is_null() {
-            let s1 = sift_agg_deparse_planning(rt, crate::pg::required_node(&ky.cast())?, true)?;
-            let s2s = sift_agg_deparse_planning(rt, crate::pg::required_node(&ot.cast())?, true)?;
+            let s1 = sift_agg_deparse_planning(rt, required_node(&ky.cast())?, true)?;
+            let s2s = sift_agg_deparse_planning(rt, required_node(&ot.cast())?, true)?;
             let msg = format!("({s1} = {s2s})");
             return Ok(Some(msg));
         }
@@ -309,8 +303,9 @@ pub(crate) fn join_keys(root: PgRef<'_, sys::PlannerInfo>, count: i64, index: i6
             };
             let v = pg::ast_strip_relabel(ex.as_ptr().cast());
             if node_tags(v, false).1 == 6 && read::var_levelsup(v) == 0 {
-                let vn = fd_get(v, FD_VAR_VARNO);
-                let va = fd_get(v, FD_VAR_VARATTNO);
+                let v_var = crate::pg::planner_node::<pg_type::Var>(&v);
+                let vn = v_var.map(|v| v.varno()).unwrap_or_default() as u64;
+                let va = v_var.map(|v| v.varattno()).unwrap_or_default() as u64;
                 ky |= vn == index as u64 && va as i64 == count;
                 ot |= vn != index as u64;
             }
@@ -321,3 +316,6 @@ pub(crate) fn join_keys(root: PgRef<'_, sys::PlannerInfo>, count: i64, index: i6
     }
     false
 }
+use crate::pg::required_node;
+
+use sift_pg_sys::pg as pg_type;

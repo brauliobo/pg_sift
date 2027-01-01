@@ -1,13 +1,13 @@
 use crate::ile::bounds::Facts;
 use crate::pg::{NodeOpt, PlanRelOpt};
 use crate::plan::cte::cols_api;
-use crate::plan::host::client::{fd_addr, struct_size};
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
+use crate::plan::host::client::struct_size;
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::copy_string;
 use crate::plan::host::pg;
 use crate::plan::host::pg::RelationPaths;
 use crate::plan::pb::Expr;
+use crate::plan::pb::backend::abi::{Refusal, ScopeDeclarations, ScopeRelation, ScopeSpec};
 use crate::plan::pb::backend::run::*;
 use crate::plan::tail::plan::place_date_shift_keys;
 use core::ffi::CStr;
@@ -163,18 +163,21 @@ impl<'a> RefusalNote<'a> {
             };
             let cname = copy_name(coid, get_rel_name)?;
             let cam_n = copy_name(cam, get_am_name)?;
-            fd_set_ptr(nt, FD_SIFTREFUSALNOTE_ARM, arm);
-            fd_set_ptr(nt, FD_SIFTREFUSALNOTE_SLUG, self.slug.cast_mut());
-            fd_set_ptr(nt, FD_SIFTREFUSALNOTE_REASON, rsn);
-            fd_set_ptr(nt, FD_SIFTREFUSALNOTE_CANDIDATE, cand);
-            fd_set(nt, FD_SIFTREFUSALNOTE_CANDIDATE_OID, coid);
-            fd_set_ptr(nt, FD_SIFTREFUSALNOTE_CANDIDATE_NAME, cname);
-            fd_set_ptr(nt, FD_SIFTREFUSALNOTE_CANDIDATE_AM, cam_n);
-            fd_set(nt, FD_SIFTREFUSALNOTE_CUBE_ORDINAL, self.ordinal as u64);
-            fd_set(nt, FD_SIFTREFUSALNOTE_SCAN_COST, self.scan.to_bits());
-            fd_set(nt, FD_SIFTREFUSALNOTE_NORMAL_COST, self.normal.to_bits());
-            fd_set(nt, FD_SIFTREFUSALNOTE_COVERAGE, self.coverage.to_bits());
-            fd_set(nt, FD_SIFTREFUSALNOTE_LINKED_RATIO, self.linked_ratio.to_bits());
+            let note = Refusal {
+                arm: arm.cast(),
+                slug: self.slug,
+                reason: rsn.cast(),
+                candidate: cand,
+                candidate_oid: coid as u32,
+                candidate_name: cname.cast(),
+                candidate_am: cam_n.cast(),
+                cube_ordinal: self.ordinal as i32,
+                scan_cost: self.scan,
+                normal_cost: self.normal,
+                coverage: self.coverage,
+                linked_ratio: self.linked_ratio,
+            };
+            unsafe { *nt.cast::<Refusal>() = note };
             let lst = pg::append(self.list.as_ptr().cast(), nt)?;
             Ok(unsafe { PgListRef::from_raw(lst.cast()) })
         })
@@ -211,19 +214,15 @@ pub(crate) fn begin_explain(fcinfo: &sift_abi::HostCallInfo) -> Result<ResultRow
     start_result(fcinfo, |_| (&[25; 4], 3))
 }
 pub(crate) fn note_candidate(note: PgRef<'_, PgNode>) -> (Option<&str>, u32) {
-    let slug = fd_ptr(note.as_ptr(), FD_SIFTREFUSALNOTE_SLUG);
-    let oid = fd_get(note.as_ptr(), FD_SIFTREFUSALNOTE_CANDIDATE_OID);
-    (unsafe { crate::plan::pb::cstr_opt(slug.cast()) }, oid as u32)
+    let note = unsafe { &*note.as_ptr().cast::<Refusal>() };
+    (unsafe { crate::plan::pb::cstr_opt(note.slug) }, note.candidate_oid)
 }
 /// Deletes the cache context that the slot owns and empties the slot.
-pub(crate) fn clear_memo(slot: &mut [core::mem::MaybeUninit<u8>]) -> Result<(), SiftError> {
-    let (context, _) = crate::plan::pb::backend::query::node_fields::memo_slot(slot);
-    unsafe {
-        pg_try_call(|| {
-            sift_cache_delete_context(context.as_ptr().cast());
-        })
-    }?;
-    slot.fill(core::mem::MaybeUninit::new(0));
+pub(crate) fn clear_memo(
+    slot: crate::plan::pb::backend::query::node_fields::ScopeMemoEntry<'_>,
+) -> Result<(), SiftError> {
+    unsafe { pg_try_call(|| sift_cache_delete_context(slot.context.as_ptr().cast())) }?;
+    slot.bytes.fill(core::mem::MaybeUninit::new(0));
     Ok(())
 }
 pub(crate) fn materialize_scope(
@@ -232,36 +231,27 @@ pub(crate) fn materialize_scope(
     columns: PgListRef<'_, c_char>,
 ) -> Result<(), SiftError> {
     use sift_pg_base::pg::gateway::pstrdup_checked;
-    let all = all.as_ptr().cast::<PgNode>();
-    let sp = pg::alloc_zero(struct_size(SZ_SIFTSCOPESPEC))?;
-    let kn = pstrdup_checked(&vw.key_name)?.cast::<sift_abi::PgNode>();
-    let fk = pstrdup_checked(&vw.fk)?.cast::<sift_abi::PgNode>();
-    let txt = pstrdup_checked(&vw.raw_text)?.cast::<sift_abi::PgNode>();
-    fill_scope_rel(unsafe { sift_pg_base::pg::planner::live(fd_addr(sp, FD_SIFTSCOPESPEC_REL))? }, &vw.rel)?;
-    let jn = if let Some(rel) = &vw.joined {
-        let r = pg::alloc_zero(struct_size(SZ_SIFTSCOPEREL))?;
-        fill_scope_rel(unsafe { sift_pg_base::pg::planner::live(r)? }, rel)?;
-        r
-    } else {
-        core::ptr::null_mut()
+    let all = unsafe { &mut *all.as_ptr().cast::<ScopeDeclarations>() };
+    let optional = |v: Option<&ScopeRelDecl>| -> Result<_, SiftError> {
+        let Some(v) = v else { return Ok(core::ptr::null_mut()) };
+        let rel = pg::alloc_zero(struct_size(SZ_SIFTSCOPEREL))?.cast::<ScopeRelation>();
+        unsafe { *rel = super::scope_relation(v)? };
+        Ok(rel)
     };
-    let via = if let Some(rel) = &vw.via {
-        let r = pg::alloc_zero(struct_size(SZ_SIFTSCOPEREL))?;
-        fill_scope_rel(unsafe { sift_pg_base::pg::planner::live(r)? }, rel)?;
-        r
-    } else {
-        core::ptr::null_mut()
+    let spec = ScopeSpec {
+        key_name: pstrdup_checked(&vw.key_name)?,
+        fk: pstrdup_checked(&vw.fk)?,
+        rel: super::scope_relation(&vw.rel)?,
+        joined: optional(vw.joined.as_ref())?,
+        via: optional(vw.via.as_ref())?,
+        cols: columns.as_ptr(),
+        max_multiplicity: vw.max_multiplicity.unwrap_or_default(),
+        text: pstrdup_checked(&vw.raw_text)?,
     };
-    fd_set_ptr(sp, FD_SIFTSCOPESPEC_KEY_NAME, kn);
-    fd_set_ptr(sp, FD_SIFTSCOPESPEC_FK, fk);
-    fd_set_ptr(sp, FD_SIFTSCOPESPEC_JOINED, jn);
-    fd_set_ptr(sp, FD_SIFTSCOPESPEC_VIA, via);
-    fd_set_ptr(sp, FD_SIFTSCOPESPEC_COLS, columns.as_ptr());
-    fd_set(sp, FD_SIFTSCOPESPEC_MAX_MULTIPLICITY, vw.max_multiplicity.unwrap_or_default().to_bits());
-    fd_set_ptr(sp, FD_SIFTSCOPESPEC_TEXT, txt);
-    let n = fd_get(all, FD_SIFTSCOPESPECS_N);
-    arr_rw(fd_addr(all, FD_SIFTSCOPESPECS_S), 8, n, true, (sp) as usize as u64);
-    fd_set(all, FD_SIFTSCOPESPECS_N, n + 1);
+    let sp = pg::alloc_zero(struct_size(SZ_SIFTSCOPESPEC))?.cast::<ScopeSpec>();
+    unsafe { *sp = spec };
+    all.items[all.n as usize] = sp;
+    all.n += 1;
     Ok(())
 }
 pub(crate) fn parallel_workers(
@@ -269,8 +259,8 @@ pub(crate) fn parallel_workers(
     index: PgRef<'_, sift_pg_sys::pg::IndexOptInfo>,
     limit: i32,
 ) -> Result<i32, SiftError> {
-    let p0 = fd_get(rel.as_ptr().cast(), FD_RELOPTINFO_PAGES) as u32 as f64;
-    let p1 = fd_get(index.as_ptr().cast(), FD_INDEXOPTINFO_PAGES) as u32 as f64;
+    let p0 = f64::from(rel.pages());
+    let p1 = f64::from(index.pages());
     Ok(unsafe {
         pg_try_call(|| {
             (compute_parallel_worker(rel.as_ptr().cast(), -1.0f64, p1.max(p0), (limit as u64) as i32)) as i64 as u64
@@ -297,7 +287,7 @@ pub fn rewrite_pass(pass: u64, query: Option<PgRef<'_, sys::Query>>) -> Result<b
     use crate::plan::pb::rules_cte;
     use sift_cost::plan_tail::{all_rewrite, shared_reduce};
     let q = query.as_ptr().cast();
-    let borrowed = crate::pg::opt_abi(query);
+    let borrowed = opt_abi(query);
     let changed = match pass {
         0 => u64::from(all_rewrite::run_all_sublink_rewrite(
             &PtRestHost::new(&rules_cte::all_rewrite_ext),
@@ -339,30 +329,16 @@ pub(crate) fn window_target<'p>(
     resno: i16,
 ) -> Option<sift_plan_ir::cte::window_driver::WinTleInfo<PgRef<'p, PgNode>>> {
     use sift_plan_ir::cte::window_driver::WinTleInfo;
-    let te = pg::ast_tle_by_resno(list.as_ptr().cast(), i64::from(resno));
-    if te.is_null() {
-        return None;
-    }
+    let entry = list
+        .iter()
+        .flatten()
+        .filter_map(|n| crate::plan::fields::typed::<sys::TargetEntry>(Some(n)))
+        .find(|t| t.resno() == resno)?;
     Some(WinTleInfo {
-        resjunk: fd_get(te, FD_TARGETENTRY_RESJUNK) != 0,
-        ressortgroupref: fd_get(te, FD_TARGETENTRY_RESSORTGROUPREF) as u32,
-        expr: unsafe { PgRef::from_raw(fd_ptr(te, FD_TARGETENTRY_EXPR)) }?,
+        resjunk: entry.resjunk(),
+        ressortgroupref: entry.ressortgroupref(),
+        expr: crate::pg::opt_abi(entry.expr())?,
     })
-}
-pub(crate) fn shift_plan(p: &crate::plan::abi::rewrite::CAggPlan) -> Result<[u64; 4], SiftError> {
-    let rt = p.root.cast();
-    let rl = p.rel.cast();
-    let out = p.out.cast::<PgNode>();
-    let parse = fd_get(rt, FD_PLANNERINFO_PARSE);
-    let pr = fd_ptr(rt, FD_PLANNERINFO_PARENT_ROOT);
-    let bri = fd_get(rl, FD_RELOPTINFO_BASERESTRICTINFO);
-    let oex = if !out.is_null() {
-        let rtg = fd_ptr(out, FD_RELOPTINFO_RELTARGET);
-        fd_get(rtg, FD_PATHTARGET_EXPRS)
-    } else {
-        0
-    };
-    Ok([parse, bri, oex, u64::from(!pr.is_null())])
 }
 pub(crate) fn place_keys(
     plan: &mut crate::plan::abi::rewrite::CAggPlan,
@@ -498,3 +474,4 @@ pub(crate) fn append_quals<'a>(
 pub(crate) fn refuse_init_pg() -> Result<(), SiftError> {
     call_host(|err| sift_ap_define_refusal_gucs(err))
 }
+use crate::pg::opt_abi;

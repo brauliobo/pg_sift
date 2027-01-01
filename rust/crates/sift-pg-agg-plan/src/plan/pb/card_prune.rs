@@ -65,7 +65,7 @@ fn card_rel_apply(
     if !card_rel_should_apply(est.confidence, est.exact_zero, ri.tuples, cq.npreds as u32, ri.rows, est_rows) {
         return Ok(false);
     }
-    query::node_fields::set_rows(crate::pg::opt_abi(rel), est_rows);
+    query::node_fields::set_rows(crate::pg::required_node(&rel.as_ptr().cast())?, est_rows);
     Ok(true)
 }
 pub(super) fn card_rel_rs(

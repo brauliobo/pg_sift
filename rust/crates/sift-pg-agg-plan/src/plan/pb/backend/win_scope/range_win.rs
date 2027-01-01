@@ -1,11 +1,9 @@
 use super::*;
 
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, list_node, list_oids};
-use crate::plan::host::inlines::new_node;
+use crate::plan::host::client::{list_node, list_oids};
 use crate::plan::host::pg;
 
 use crate::plan::abi::scope::CScopeSpec;
-use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 pub(crate) fn periods<'a>(
@@ -79,57 +77,60 @@ pub(crate) fn window_target<'a>(
     sa: PgRef<'a, sys::ScalarArrayOpExpr>,
     te: PgRef<'a, sys::TargetEntry>,
 ) -> Result<PgRef<'a, sys::SubLink>, SiftError> {
-    let (sa, te) = (sa.as_ptr().cast::<PgNode>(), te.as_ptr().cast::<PgNode>());
-    let te_ex = fd_ptr(te, FD_TARGETENTRY_EXPR);
-    let rno = fd_get(te, FD_TARGETENTRY_RESNO);
-    let et = pg::expression_info(te_ex)?;
-    let pm = new_node(
-        8,
-        [
-            (FD_PARAM_PARAMKIND, 2),
-            (FD_PARAM_PARAMID, rno),
-            (FD_PARAM_PARAMTYPE, et.ty),
-            (FD_PARAM_PARAMTYPMOD, et.typmod as u64),
-        ],
-    )?;
-    fd_set(pm, FD_PARAM_PARAMCOLLID, et.collation);
-    fd_set(pm, FD_PARAM_LOCATION, (-1i64) as u64);
-    let opno = fd_get(sa, FD_SCALARARRAYOPEXPR_OPNO);
-    let coll = fd_get(sa, FD_SCALARARRAYOPEXPR_INPUTCOLLID);
-    let sargs = fd_ptr(sa, FD_SCALARARRAYOPEXPR_ARGS);
+    let et = pg::expression_info(te.expr().as_ptr().cast())?;
+    let pm = pg::make_or_copy(8, core::ptr::null_mut())?;
+    set_fields!(
+        pm,
+        Param,
+        paramkind = sys::ParamKind(2),
+        paramid = te.resno().into(),
+        paramtype = et.ty as _,
+        paramtypmod = et.typmod as _,
+        paramcollid = et.collation as _,
+        location = -1
+    );
+    let opno = sa.opno().into();
+    let coll = sa.inputcollid().into();
+    let sargs = sa.args().as_ptr();
     let oe = pg::make_op(opno, 16, 0, list_node(sargs.cast(), 0).cast(), pm, 0, coll, 1)?;
     let inn = pg::make_or_copy(19, core::ptr::null_mut())?;
-    let sub2 = fd_ptr(list_node(sargs.cast(), 1).cast(), FD_SUBLINK_SUBSELECT);
-    fd_set(inn, FD_SUBLINK_SUBLINKTYPE, 2);
-    fd_set_ptr(inn, FD_SUBLINK_SUBSELECT, sub2);
-    fd_set_ptr(inn, FD_SUBLINK_TESTEXPR, oe);
-    fd_set(inn, FD_SUBLINK_LOCATION, (-1i64) as u64);
+    let sub2 = child!(&list_node(sargs.cast(), 1).cast(), SubLink, subselect).as_ptr();
+    set_fields!(
+        inn,
+        SubLink,
+        subLinkType = pg_type::SubLinkType(2 as _),
+        subselect = sub2.cast(),
+        testexpr = oe.cast(),
+        location = (-1i64) as _
+    );
     unsafe { sift_pg_base::pg::planner::live(inn) }
 }
 pub(crate) fn window_expr<'a>(
     inn: PgRef<'a, sys::SubLink>,
     lhs: PgRef<'a, sys::Node>,
 ) -> Result<PgRef<'a, sys::ScalarArrayOpExpr>, SiftError> {
-    let (inn, lhs) = (inn.as_ptr().cast::<PgNode>(), lhs.as_ptr().cast::<PgNode>());
-    let te = fd_ptr(inn, FD_SUBLINK_TESTEXPR);
-    let ss = fd_get(inn, FD_SUBLINK_SUBSELECT);
-    let opno = fd_get(te, FD_OPEXPR_OPNO);
-    let fnid = fd_get(te, FD_OPEXPR_OPFUNCID);
-    let coll = fd_get(te, FD_OPEXPR_INPUTCOLLID);
-    let ar =
-        new_node(19, [(FD_SUBLINK_SUBLINKTYPE, 6), (FD_SUBLINK_SUBSELECT, ss), (FD_SUBLINK_LOCATION, (-1i64) as u64)])?;
-    let cp = pg::ast_copy(lhs)?;
-    let sa = new_node(
-        18,
-        [
-            (FD_SCALARARRAYOPEXPR_OPNO, opno),
-            (FD_SCALARARRAYOPEXPR_OPFUNCID, fnid),
-            (FD_SCALARARRAYOPEXPR_USEOR, 1),
-            (FD_SCALARARRAYOPEXPR_INPUTCOLLID, coll),
-        ],
-    )?;
-    fd_set_ptr(sa, FD_SCALARARRAYOPEXPR_ARGS, pg::list2(cp, ar)?);
-    fd_set(sa, FD_SCALARARRAYOPEXPR_LOCATION, (-1i64) as u64);
+    let te = inn.testexpr().as_ptr().cast();
+    let op = crate::pg::required_node::<sys::OpExpr>(&te)?;
+    let ar = pg::make_or_copy(19, core::ptr::null_mut())?;
+    set_fields!(
+        ar,
+        SubLink,
+        subLinkType = sys::SubLinkType(6),
+        subselect = inn.subselect().as_ptr().cast(),
+        location = -1
+    );
+    let cp = pg::ast_copy(lhs.as_ptr().cast())?;
+    let sa = pg::make_or_copy(18, core::ptr::null_mut())?;
+    set_fields!(
+        sa,
+        ScalarArrayOpExpr,
+        opno = op.opno(),
+        opfuncid = op.opfuncid(),
+        useOr = true,
+        inputcollid = op.inputcollid(),
+        args = pg::list2(cp, ar)?.cast(),
+        location = -1
+    );
     unsafe { sift_pg_base::pg::planner::live(sa) }
 }
 pub(crate) fn datum_layout(datum: u64, type_id: u64) -> Result<u64, SiftError> {
@@ -141,3 +142,7 @@ pub(crate) fn datum_layout(datum: u64, type_id: u64) -> Result<u64, SiftError> {
     }
     pg::copy_datum(datum, bv, ln)
 }
+use crate::plan::fields::child;
+use crate::plan::fields::set_fields;
+
+use sift_pg_sys::pg as pg_type;

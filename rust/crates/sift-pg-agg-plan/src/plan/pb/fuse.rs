@@ -7,7 +7,9 @@ use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_abi::{HostMemCtx, PgNode};
 use sift_host::SiftError;
+use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::consts::SIFT_FUSE_MAX_SPANS;
+use sift_pg_agg_exec::shared::plan::fuse_scope::CSiftAggFuseArm;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::nodes::OperatorKind;
 use sift_pg_sys::pg as sys;
@@ -117,16 +119,20 @@ impl<'a> QualSet<'a> {
         Ok(false)
     }
 }
-pub fn may_union_rs(a_arm: NodeOpt<'_>, b_arm: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let info = backend::jstar_fuse::fuse::fuse_arm(a_arm, b_arm);
-    if (info.flags & 3) == 3 {
-        return Ok(true); // both look up
-    }
-    if info.lead_a > 0 && info.lead_a == info.lead_b && info.keys_a > 0 && info.keys_b > 0 {
+pub fn may_union_rs(a: &CSiftAggFuseArm, b: &CSiftAggFuseArm) -> Result<bool, SiftError> {
+    if a.lead_att > 0 && a.lead_att == b.lead_att && a.key_set.n > 0 && b.key_set.n > 0 {
         return Ok(true);
     }
-    let qa = QualSet::build(info.quals_a)?;
-    let qb = QualSet::build(info.quals_b)?;
+    let [sa, sb] = [a, b].map(|arm| unsafe { arm.spec.cast::<CSiftAggSpec>().as_ref() });
+    if [sa, sb]
+        .into_iter()
+        .all(|spec| spec.is_some_and(|s| crate::plan::host::inlines::sift_agg_ext_piped(s.ext.cast())))
+    {
+        return Ok(true);
+    }
+    let [qa, qb] = [sa, sb].map(|s| s.map_or(PgListRef::NIL, |s| unsafe { PgListRef::from_raw(s.indexqual.cast()) }));
+    let qa = QualSet::build(qa)?;
+    let qb = QualSet::build(qb)?;
     for &(h, q) in &qa.ents {
         if qb.has(h, q)? {
             return Ok(true);
@@ -135,10 +141,10 @@ pub fn may_union_rs(a_arm: NodeOpt<'_>, b_arm: NodeOpt<'_>) -> Result<bool, Sift
     Ok(false)
 }
 pub fn fuse_describe_rs(
-    arm: NodeOpt<'_>,
-    rel: NodeOpt<'_>,
+    arm: &mut CSiftAggFuseArm,
+    rel: PgRef<'_, sift_abi::HostRel>,
     is_table: bool,
-    spec: NodeOpt<'_>,
+    spec: &CSiftAggSpec,
 ) -> Result<(), SiftError> {
     let (lead_att, indexqual, opf) = backend::jstar_fuse::fuse::arm_keys(arm, rel, spec, is_table)?;
     if lead_att <= 0 || opf == 0 {
@@ -164,7 +170,7 @@ pub fn fuse_describe_rs(
             hi_v[i] = h;
         }
         crate::plan::host::exec::bridge::tail::set_key_spans(
-            arm.as_ptr(),
+            ptr::from_mut(arm).cast(),
             lo_v.as_ptr() as *mut PgNode,
             hi_v.as_ptr() as *mut PgNode,
             n as i64,

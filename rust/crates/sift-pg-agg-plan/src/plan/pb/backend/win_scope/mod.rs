@@ -7,7 +7,7 @@ pub mod range_win;
 pub mod scope_summary;
 use super::{bridge, u2p};
 use crate::guard;
-use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr, list_length, list_ptr, node_tags, read};
+use crate::plan::host::client::{arr_rw, list_length, list_ptr, node_tags, read};
 use crate::plan::host::fields::*;
 use crate::plan::host::pg;
 use crate::plan::node::explain::sift_agg_deparse_planning;
@@ -28,8 +28,9 @@ pub fn is_marker(n: NodeOpt<'_>) -> Result<bool, SiftError> {
     if node_tags(np, false).1 != 10 {
         return Ok(false);
     }
-    let args = fd_ptr(np, FD_FUNCEXPR_ARGS);
-    let fid = fd_get(np, FD_FUNCEXPR_FUNCID);
+    let np_func_expr = planner_node::<pg_type::FuncExpr>(&np);
+    let args = np_func_expr.and_then(|v| Child::node_opt(v.args())).as_ptr();
+    let fid = np_func_expr.map(|v| v.funcid()).unwrap_or_default() as u64;
     if list_length(args.cast()) != 4 {
         return Ok(false);
     }
@@ -69,7 +70,7 @@ pub unsafe extern "C" fn holds_marker_walk(
 fn collect_legs(index: &sift_abi::HostRel, out: &mut Vec<(u32, u32, i16)>) -> Result<bool, SiftError> {
     use sift_pg_base::zero::FromZeros;
     let Some(specs) = scope_specs_rs(index)? else { return Ok(false) };
-    let count = fd_get(specs.as_ptr().cast(), FD_SIFTSCOPESPECS_N) as i32;
+    let count = unsafe { (*specs.as_ptr().cast::<super::abi::ScopeDeclarations>()).n };
     for ord in 0..count {
         let mut legs = FromZeros::new_zeroed();
         let n = scope_legs_rs(index, ord, &mut legs)?;
@@ -95,9 +96,10 @@ pub(crate) fn union_column(query: Option<PgRef<'_, sys::Query>>, group: NodeOpt<
     else {
         return 0;
     };
-    let group_p = group.as_ptr();
-    let lrel = fd_get(group_p, FD_SIFTSCOPELEG_REL) as u32;
-    let lkey = fd_get(group_p, FD_SIFTSCOPELEG_KEY) as i16;
+    let Some(leg) = (unsafe { group.as_ptr().cast::<crate::plan::abi::scope::CSiftScopeLeg>().as_ref() }) else {
+        return 0;
+    };
+    let (lkey, lrel) = (leg.key, leg.rel);
     let art = aq.rtable();
     for te in aq.target_list().of::<sys::TargetEntry>() {
         if let Some(v) = te.expr().and_then(PgRef::cast::<sys::Var>)
@@ -110,3 +112,7 @@ pub(crate) fn union_column(query: Option<PgRef<'_, sys::Query>>, group: NodeOpt<
     }
     0
 }
+use crate::pg::planner_node;
+use crate::plan::fields::Child;
+
+use sift_pg_sys::pg as pg_type;

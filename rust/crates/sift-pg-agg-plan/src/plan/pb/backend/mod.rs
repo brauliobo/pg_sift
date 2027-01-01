@@ -1,4 +1,6 @@
 #[cfg(feature = "host-pg")]
+mod abi;
+#[cfg(feature = "host-pg")]
 pub mod cte_gsets;
 #[cfg(feature = "host-pg")]
 pub mod jstar_fuse;

@@ -171,7 +171,7 @@ pub unsafe extern "C" fn sift_scope_memo_publish(s: *mut PgNode, cx: *mut PgNode
 pub unsafe extern "C" fn sift_scope_memo_oldest(ctx: *mut PgNode) -> u64 {
     planner_entry(|| {
         let ring = unsafe { super::backend::query::node_fields::memo_ring(PgRef::from_raw(ctx)) };
-        Ok(misc::oldest_memo_slot(ring)?.map_or(u64::MAX, |slot| super::backend::query::node_fields::memo_slot(slot).1))
+        Ok(misc::oldest_memo_slot(ring)?.map_or(u64::MAX, |slot| slot.used))
     })
 }
 #[unsafe(no_mangle)]
