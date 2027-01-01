@@ -32,7 +32,7 @@ use sift_pg_base::guard::opt_slice;
 pub(super) unsafe fn load_node_and_hits(
     key_old: &SiftScopeMetaC,
     idx: u32,
-    d: *const SiftScopeDirtyC,
+    d: Option<&SiftScopeDirtyC>,
 ) -> Result<(SiftScopeL1NodeC, bool), sift_host::SiftError> {
     unsafe {
         let nd = node_at(key_old, idx)?;
@@ -41,7 +41,7 @@ pub(super) unsafe fn load_node_and_hits(
             return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
         }
         let mut hits = false;
-        if !d.is_null() {
+        if let Some(d) = d {
             let dr = &*d;
             hits = sift_rs_f2a_scope_node_hits_any(
                 key_old,
@@ -437,7 +437,7 @@ unsafe fn plan_dirty_key(
             let dirty_node_s = sift_pg_base::guard::opt_slice_mut(pr.dirty_node, (l1c) as usize);
             let dirty_refs_s = sift_pg_base::guard::opt_slice_mut(pr.dirty_refs, (l1c) as usize);
             for i in 0..l1c {
-                let (nd, hits_node) = load_node_and_hits(&*key_old, pr.old_root.l1_first + i, d)?;
+                let (nd, hits_node) = load_node_and_hits(&*key_old, pr.old_root.l1_first + i, d.as_ref())?;
                 let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
                 if meas_only {
                     let mut nt = 0u32;

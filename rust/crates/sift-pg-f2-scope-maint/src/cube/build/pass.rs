@@ -90,7 +90,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 gidx,
                 &h,
                 ptr::null(),
-                homes,
+                homes.as_ref(),
                 sift_pg_base::pg::context(*v.caller_ptr),
             );
         }
@@ -196,7 +196,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                             gidx,
                             &h,
                             src,
-                            ptr::null(),
+                            None,
                             sift_pg_base::pg::context(*v.caller_ptr),
                         );
                     }

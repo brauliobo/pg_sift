@@ -55,7 +55,7 @@ unsafe fn run_write(
             let mut has_extra = false;
             if (&*k).nrefs > 0 {
                 *v.evictions += 1;
-                status = sift_rs_f2a_sbld_encode_l1_node(b, k, &raw mut extra).and_then(|blk| {
+                status = sift_rs_f2a_sbld_encode_l1_node(b, k, &mut extra).and_then(|blk| {
                     extra.block_off = (*v.l1pool).len;
                     (*v.l1pool).append(blk.as_slice())
                 });

@@ -176,7 +176,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
     gidx: u32,
     hr: &SiftScopeGranHeadC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    homes: *const SiftHomeSetC,
+    homes: Option<&SiftHomeSetC>,
     caller: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -186,7 +186,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
         if hr.member.has_min_max && hr.member.nnull == 0 && hr.member.min == hr.member.max {
             return sift_rs_f2a_mpost_note(a, part_id, hr.member.min, gidx);
         }
-        if !homes.is_null() {
+        if let Some(homes) = homes {
             let hsr = &*homes;
             if hsr.nruns > 0 {
                 if !mpost_can_fit(&*a, hsr.nruns) {
@@ -321,7 +321,7 @@ pub unsafe fn sift_mpost_local_to_global(pl: &SiftMpostLayoutC, lg: u32, global_
     }
 }
 pub unsafe fn sift_rs_f2a_mpost_mw_init(
-    w: *mut SiftMpostWriterC,
+    w: &mut SiftMpostWriterC,
     mcxt: &HostMemCtx,
     pool_limit: u64,
     budget: *mut SiftScopePoolBudgetC,

@@ -165,7 +165,7 @@ unsafe fn build_end_emit(
             }
             let mut out_pcw = SiftPartContribWriterC::default();
             let l1_lim = (&*v.l1pool).limit;
-            sift_rs_f2a_sbld_pcontrib_prepare(b, &raw mut out_pcw, l1_lim.min(pool_limit))?;
+            sift_rs_f2a_sbld_pcontrib_prepare(b, &mut out_pcw, l1_lim.min(pool_limit))?;
             let nactive = (*v.nactive) as usize;
             let nnodes = (*v.nnodes) as usize;
             let evictions = *v.evictions;
@@ -257,7 +257,7 @@ unsafe fn build_end_emit(
                         false,
                     );
                     if (&*k).nrefs > 0 {
-                        final_blk = Some(sift_rs_f2a_sbld_encode_l1_node(b, k, &raw mut final_node)?);
+                        final_blk = Some(sift_rs_f2a_sbld_encode_l1_node(b, k, &mut final_node)?);
                         sift_rs_f2a_sbld_fold_l1_to_l2(b, k)?;
                         sift_sbld_release_open_l1(k);
                     }

@@ -127,7 +127,7 @@ pub(super) unsafe fn collect_granule_contrib(
                     Some((asked, owned)) if asked == member => owned,
                     _ => match answers.entry(member) {
                         Entry::Occupied(known) => *known.get(),
-                        Entry::Vacant(new) => match old_member_owned(old, nd, d, pm, key, member)? {
+                        Entry::Vacant(new) => match old_member_owned(old, nd, d.as_ref(), pm, key, member)? {
                             Some(owned) => *new.insert(owned),
                             None => return Ok(false),
                         },

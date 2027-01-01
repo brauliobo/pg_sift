@@ -367,14 +367,14 @@ pub unsafe fn sift_rs_f2a_join_bloom_nodes_fit(
 }
 pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
     m: &SiftScopeMetaC,
-    root: *const SiftScopeL2RootC,
+    root: Option<&SiftScopeL2RootC>,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = false;
-        if root.is_null() {
+        let Some(root) = root else {
             return Ok(());
-        }
+        };
         let rr = &*root;
         if rr.l1_count <= 1 {
             return Ok(());

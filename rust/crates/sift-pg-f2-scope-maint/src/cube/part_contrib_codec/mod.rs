@@ -96,14 +96,14 @@ pub unsafe fn sift_pcontrib_free_excl(ex: *mut *mut SiftKeyExclC) {
 }
 pub unsafe fn sift_rs_f2a_pcontrib_single_part_id(
     m: &crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: Option<&SiftScopeL2RootC>,
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if r.is_null() {
+        let Some(r) = r else {
             *out = 0;
             return Ok(());
-        }
+        };
         let rr = &*r;
         if rr.l1_count == 0 {
             *out = 0;

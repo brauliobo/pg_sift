@@ -94,11 +94,11 @@ pub(crate) unsafe fn sift_f2a_monthmap_buckets(
 pub(crate) unsafe fn sift_f2a_scope_l2_find(
     meta: &crate::cube::abi::SiftScopeMetaC,
     key: i64,
-    out: *mut SiftScopeL2RootC,
+    out: &mut SiftScopeL2RootC,
 ) -> Result<bool, sift_host::SiftError> {
     let found = crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(meta, key)?;
     if let Some((_, root)) = found {
-        unsafe { *out = root };
+        *out = root;
     }
     Ok(found.is_some())
 }

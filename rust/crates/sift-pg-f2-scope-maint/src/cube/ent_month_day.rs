@@ -25,18 +25,18 @@ fn mm_next(m: &mut SiftMeasMaskC) -> Option<u32> {
     r
 }
 pub unsafe fn sift_rs_f2a_em_dm_encode(
-    dm: *const SiftEmDayMasksC,
+    dm: Option<&SiftEmDayMasksC>,
     nmeas: u32,
     out: &mut dyn ScopeOut,
     len_out: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if dm.is_null() {
+        let Some(dm) = dm else {
             {
                 *len_out = 0
             };
             return Ok(());
-        }
+        };
         let dmr = &*dm;
         if !dmr.valid || dmr.day_mask == 0 {
             {
@@ -307,7 +307,7 @@ pub unsafe fn sift_em_dm_merge_slot(
         }
     }
 }
-pub unsafe fn sift_em_dm_from_slot(h: &EmSlotHdrC, dm: *const u32, nmeas: u32, out: *mut SiftEmDayMasksC) {
+pub unsafe fn sift_em_dm_from_slot(h: &EmSlotHdrC, dm: *const u32, nmeas: u32, out: &mut SiftEmDayMasksC) {
     unsafe {
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let (hr, or) = (h, &mut *out);

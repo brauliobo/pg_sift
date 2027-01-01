@@ -293,7 +293,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                         opt_slice(pcv.as_ptr().cast(), pcv.len()),
                     );
                     if !moved.is_empty() {
-                        sift_scope_absorbed_set_cells(a, s.part_gen, &pcv);
+                        sift_scope_absorbed_set_cells(Some(a), s.part_gen, &pcv);
                         sift_rs_f2b_moved(p, s, moved, &mut *hits)?;
                     }
                 }

@@ -269,7 +269,7 @@ impl EmRunWriter<'_> {
             let clen = self.cube.len() as u32;
             let mut dm_tag = 0u8;
             if !dm.is_null() {
-                sift_rs_f2a_em_dm_encode(dm, u32::from(cube.shape.nmeas), &mut self.cube, &mut dm_tag)?;
+                sift_rs_f2a_em_dm_encode(dm.as_ref(), u32::from(cube.shape.nmeas), &mut self.cube, &mut dm_tag)?;
             }
             let dm_bytes = (self.cube.len() as u32 - clen) as u16;
             let rec_len = 24u32 + self.cube.len() as u32;

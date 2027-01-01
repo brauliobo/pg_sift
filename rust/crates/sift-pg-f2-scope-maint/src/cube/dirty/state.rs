@@ -171,7 +171,7 @@ pub unsafe fn sift_scope_sub_state_free(st: &mut SiftKeySubStateC) {
         key_excl_free(&mut s.excl);
     }
 }
-pub unsafe fn sift_rs_f2a_scope_sub_state_ensure_excl(st: *mut SiftKeySubStateC) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_scope_sub_state_ensure_excl(st: &mut SiftKeySubStateC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &mut *st;
         if s.excl.is_null() {

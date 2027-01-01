@@ -205,7 +205,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         let mut spec_legacy_f2 = false;
         sift_f2a_spec_join_full_info(
             spec,
-            &raw mut spec_shape,
+            &mut spec_shape,
             &mut spec_flags,
             &mut spec_time_leaf,
             &mut spec_meta_epoch,

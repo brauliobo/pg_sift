@@ -74,7 +74,7 @@ unsafe fn finish_patch_plan(
             );
         }
         if status.is_ok() && ok {
-            status = sift_rs_f2a_psub_finish(psub.cast(), gone, l2, p, &mut ok);
+            status = sift_rs_f2a_psub_finish(psub.cast(), Some(gone), l2, p, &mut ok);
         }
         sift_psub_free(psub.cast());
         let keep = status.is_ok() && ok;

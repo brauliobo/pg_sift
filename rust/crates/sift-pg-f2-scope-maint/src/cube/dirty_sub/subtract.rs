@@ -399,7 +399,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 )?;
             }
             if exact {
-                sift_rs_f2a_psub_finish(psub.cast(), gone, l2, &mut *p, &mut exact)?;
+                sift_rs_f2a_psub_finish(psub.cast(), gone.as_ref(), l2, &mut *p, &mut exact)?;
             }
             Ok(())
         })();

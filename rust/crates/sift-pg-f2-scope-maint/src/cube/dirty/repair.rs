@@ -190,7 +190,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
                     }
                 }
                 if status.is_ok() && ok && l2r.dual_excl && nd.excl_len > 0 {
-                    status = sift_rs_f2a_scope_sub_state_ensure_excl(&raw mut n_ex);
+                    status = sift_rs_f2a_scope_sub_state_ensure_excl(&mut n_ex);
                     if status.is_ok() {
                         let ex = &mut *n_ex.excl;
                         status = sift_rs_f2a_l1_excl_read(

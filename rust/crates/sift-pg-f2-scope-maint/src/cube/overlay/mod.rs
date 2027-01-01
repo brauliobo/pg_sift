@@ -69,13 +69,13 @@ fn span_last_month(s: &SiftScopeSpanC) -> i32 {
 }
 unsafe fn old_member(
     m: &crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: Option<&SiftScopeL2RootC>,
     e: ScopeEntity<'_>,
     key: i64,
     member: i64,
 ) -> Result<OldMember, sift_host::SiftError> {
     unsafe {
-        if !r.is_null() {
+        if let Some(r) = r {
             if let Some(owns) = e.old_owns(member, key)? {
                 return Ok(if owns { OldMember::Yes } else { OldMember::No });
             }
@@ -100,7 +100,7 @@ unsafe fn old_member(
 }
 pub unsafe fn sift_rs_f2a_scope_overlay_classify(
     m: &crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: Option<&SiftScopeL2RootC>,
     key: i64,
     e: ScopeEntity<'_>,
     changed: *const i64,
@@ -283,7 +283,7 @@ unsafe fn nodes_cube(
     m: &crate::cube::abi::SiftScopeMetaC,
     meta_flags: u32,
     slot_cut: *const [f64; 2],
-    r: *const SiftScopeL2RootC,
+    r: Option<&SiftScopeL2RootC>,
     shape: SiftScopeShapeC,
     q: &SiftScopeQueryNeedsC,
     e: ScopeEntity<'_>,
@@ -294,7 +294,7 @@ unsafe fn nodes_cube(
         let l1_meas = (meta_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
         let l1_ok = sift_f2a_scope_l1_can_serve(m, q);
         scube_init_inner(out, shape)?;
-        if !r.is_null() {
+        if let Some(r) = r {
             let rr = &*r;
             for i in 0..rr.l1_count {
                 let nd = node_at(m, rr.l1_first + i)?;

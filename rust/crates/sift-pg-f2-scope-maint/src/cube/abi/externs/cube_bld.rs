@@ -98,7 +98,7 @@ pub unsafe fn sift_f2a_sbld_build_close_files(b: &mut crate::cube::abi::RustScop
 }
 pub unsafe fn sift_f2a_sbld_preagg_info(
     b_v: *mut RustScopeBuild,
-    src_v: *const SiftScopeGranSourceC,
+    src_v: Option<&SiftScopeGranSourceC>,
     has_part_preagg: &mut bool,
     flags: &mut u32,
     shape: &mut SiftScopeShapeC,
@@ -117,7 +117,7 @@ pub unsafe fn sift_f2a_sbld_preagg_info(
 ) {
     unsafe {
         let b = &*b_v;
-        *has_part_preagg = src_v.as_ref().is_some_and(SiftScopeGranSourceC::has_members);
+        *has_part_preagg = src_v.is_some_and(SiftScopeGranSourceC::has_members);
         *flags = b.spec.flags;
         *shape = b.spec.shape;
         *time_leaf = b.spec.time_leaf;
@@ -247,7 +247,7 @@ pub unsafe fn sift_f2a_merge_job_pcontrib_info(
     job_v: &SiftScopeMergeJobC,
     nsrc: &mut u32,
     metas_out: &mut *const *const SiftScopeMetaC,
-    shape: *mut SiftScopeShapeC,
+    shape: &mut SiftScopeShapeC,
     time_leaf: &mut i16,
     has_multi: &mut bool,
     pool_budget: &mut *mut SiftScopePoolBudgetC,

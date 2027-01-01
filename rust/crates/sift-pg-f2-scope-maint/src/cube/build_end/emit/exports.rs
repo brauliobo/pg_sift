@@ -7,7 +7,7 @@ pub unsafe fn sift_rs_f2a_sbld_emit(b: &mut crate::cube::abi::RustScopeBuild) ->
         let (mut st, mut em_pool_inited) = (ptr::null_mut(), false);
         let res = build_end_emit(b, &mut st, em_pool, &mut em_pool_inited);
         if res.is_err() {
-            sift_emit_stream_abort(st);
+            sift_emit_stream_abort(st.as_mut());
         }
         if em_pool_inited {
             sift_scpool_close(em_pool);

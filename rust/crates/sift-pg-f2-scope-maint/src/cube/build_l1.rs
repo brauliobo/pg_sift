@@ -73,7 +73,7 @@ fn sbld_l1_info(b: &mut crate::cube::abi::RustScopeBuild) -> SbldL1Info {
 pub(crate) unsafe fn sift_rs_f2a_sbld_encode_l1_node<'a>(
     b: *mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
-    n: *mut NodeRecC,
+    n: &mut NodeRecC,
 ) -> Result<PgBytes<'a>, sift_host::SiftError> {
     unsafe {
         let SbldL1Info { shape, time_leaf, l1_meas_only, l1_full_shape, no_opt_streams, .. } = sbld_l1_info(&mut *b);

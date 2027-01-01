@@ -327,7 +327,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
         let (mut gran_cx, mut dset_filter_meas, mut em_live) = (ptr::null_mut(), -1i32, false);
         sift_f2a_sbld_preagg_info(
             b,
-            src,
+            src.as_ref(),
             &mut has_part_preagg,
             &mut flags,
             &mut shape,

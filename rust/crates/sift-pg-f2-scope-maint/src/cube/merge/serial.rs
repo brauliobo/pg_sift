@@ -153,7 +153,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                 let mut can_copy = nhave == 1 && js[only].gidx_shift == 0 && js[only].part_gidx_map.is_null();
                 if can_copy {
                     let mut has_coal = false;
-                    status = sift_rs_f2a_join_key_has_coalescible(&*js[only].meta, js[only].root, &mut has_coal);
+                    status =
+                        sift_rs_f2a_join_key_has_coalescible(&*js[only].meta, js[only].root.as_ref(), &mut has_coal);
                     if !status.is_ok() {
                         drop(_mcxt);
                         break;
@@ -567,7 +568,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     }
     unsafe {
         if status.is_err() {
-            sift_emit_stream_abort(st_ptr);
+            sift_emit_stream_abort(st_ptr.as_mut());
         }
         if mp_inited {
             sift_scpool_close(mp_pool);

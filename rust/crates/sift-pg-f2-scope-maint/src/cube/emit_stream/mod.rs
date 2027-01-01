@@ -326,11 +326,11 @@ impl Drop for SiftEmitStreamState {
         }
     }
 }
-unsafe fn stream_close(st: *mut SiftEmitStreamState) {
+unsafe fn stream_close(st: Option<&mut SiftEmitStreamState>) {
     unsafe {
-        if st.is_null() {
+        let Some(st) = st else {
             return;
-        }
+        };
         let b = &mut *st;
         if b.closed {
             return;

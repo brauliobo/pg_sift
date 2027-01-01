@@ -38,7 +38,7 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
                 return Ok(());
             }
             let mut pid = 0u64;
-            sift_rs_f2a_pcontrib_single_part_id(src, src_root, &mut pid)?;
+            sift_rs_f2a_pcontrib_single_part_id(src, src_root.as_ref(), &mut pid)?;
             if pid == 0 {
                 return Err(crate::err_of(
                     SiftStatus::ErrInvariant,

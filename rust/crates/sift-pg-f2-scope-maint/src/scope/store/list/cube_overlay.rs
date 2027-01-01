@@ -141,7 +141,7 @@ pub unsafe fn list_cube_overlay(
                 let mut ed = SiftScopeEditC::default();
                 sift_rs_f2a_scope_overlay_classify(
                     &sc.meta,
-                    r,
+                    r.as_ref(),
                     sk,
                     sc.entity(),
                     sc.changed,

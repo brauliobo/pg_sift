@@ -156,7 +156,7 @@ pub(crate) unsafe fn load_cold_opts(
                 }
             } else {
                 let mut pid = 0u64;
-                sift_rs_f2a_pcontrib_single_part_id(old, r, &mut pid)?;
+                sift_rs_f2a_pcontrib_single_part_id(old, r.as_ref(), &mut pid)?;
                 if pid == 0 || dirty.binary_search(&pid).is_ok() {
                     return Ok(Some(tables));
                 }

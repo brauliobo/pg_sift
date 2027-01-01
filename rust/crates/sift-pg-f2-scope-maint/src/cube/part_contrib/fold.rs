@@ -165,7 +165,7 @@ pub unsafe fn sift_rs_f2a_sbld_part_switch(
 }
 pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
     b: *mut crate::cube::abi::RustScopeBuild,
-    out_pcw: *mut SiftPartContribWriterC,
+    out_pcw: &mut SiftPartContribWriterC,
     pool_limit: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -329,7 +329,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                     let span = curs[s].advance(ord)?;
                     if span.is_empty() {
                         let mut pid = 0u64;
-                        sift_rs_f2a_pcontrib_single_part_id(&*src, rbuf, &mut pid)?;
+                        sift_rs_f2a_pcontrib_single_part_id(&*src, Some(rbuf), &mut pid)?;
                         if pid == 0 {
                             return Err(crate::err_of(
                                 SiftStatus::ErrInvariant,
