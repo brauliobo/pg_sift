@@ -184,14 +184,14 @@ pub unsafe extern "C" fn sift_meta_resolve_minor(rel: *mut HostRel) -> u16 {
         })
     }
 }
-pub unsafe fn sift_maint_storage_failed(rel: *mut HostRel, ed: *const sift_abi::PgErrorData) {
-    unsafe { pg_result(rel, || sift_rs_r3_maint_storage_failed(&*rel, ed.cast())) };
+pub unsafe fn sift_maint_storage_failed(rel: &HostRel, ed: *const sift_abi::PgErrorData) {
+    unsafe { pg_result(rel.as_ptr(), || sift_rs_r3_maint_storage_failed(&*rel.as_ptr(), ed.cast())) };
 }
-pub unsafe fn sift_maint_storage_step(rel: *mut HostRel, claim: *const sift_abi::handles::SiftMaintClaim) -> c_int {
+pub unsafe fn sift_maint_storage_step(rel: &HostRel, claim: *const sift_abi::handles::SiftMaintClaim) -> c_int {
     unsafe {
         let is_ts = pg::sift_crt_pg_track_seal(claim.cast());
-        pg_result_out(rel, 0, |out| {
-            *out = sift_rs_r3_maint_storage_step(&*rel, claim.cast(), is_ts)?;
+        pg_result_out(rel.as_ptr(), 0, |out| {
+            *out = sift_rs_r3_maint_storage_step(&*rel.as_ptr(), claim.cast(), is_ts)?;
             Ok(())
         })
     }
@@ -234,23 +234,22 @@ pub unsafe extern "C" fn sift_maint_rescan_db() {
         });
     }
 }
-pub unsafe fn sift_meta_restart_maintenance(index: *mut HostRel, col: bool) {
+pub unsafe fn sift_meta_restart_maintenance(index: &HostRel, col: bool) {
     unsafe {
-        pg_result(index, || {
-            let is_der =
-                super::pg_syms::sift_am_oid_is_derived(crate::crt::host::leaf::q_sql::sql_rel_am(index.cast()) as u32);
+        pg_result(index.as_ptr(), || {
+            let is_der = super::pg_syms::sift_am_oid_is_derived(crate::crt::host::leaf::q_sql::sql_rel_am(index));
             if is_der {
                 let mut wants = false;
-                pg::sift_crt_pg_restart_derived(index, &mut wants)?;
+                pg::sift_crt_pg_restart_derived(index.as_ptr(), &mut wants)?;
                 if wants {
-                    return pg::sift_crt_pg_derived_request(index.cast());
+                    return pg::sift_crt_pg_derived_request(index.as_ptr().cast());
                 }
                 return Ok(());
             }
-            if col && sift_r3_host_meta_peek_block0(&*index)?.major == SIFT_FORMAT2_MAJOR {
-                return pg::sift_crt_pg_rescan(index.cast());
+            if col && sift_r3_host_meta_peek_block0(&*index.as_ptr())?.major == SIFT_FORMAT2_MAJOR {
+                return pg::sift_crt_pg_rescan(index.as_ptr().cast());
             }
-            pg::sift_crt_pg_request_worker(index.cast(), u64::from(col))
+            pg::sift_crt_pg_request_worker(index.as_ptr().cast(), u64::from(col))
         });
     }
 }

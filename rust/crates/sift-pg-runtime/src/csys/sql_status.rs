@@ -1,17 +1,13 @@
 use crate::abi::consts::SIFT_FORMAT_MINOR;
 use crate::abi::consts::{SIFT_FORMAT_MAJOR, SIFT_META_QUARANTINED};
 pub use crate::abi::consts_shared::ST_NCOLS;
-pub(crate) use crate::crt::host::sql::{
-    sift_sql_host_derived_base_oid, sift_sql_host_derived_status, sift_sql_host_free_c_buf,
-    sift_sql_host_inspect_status, sift_sql_host_l0_backlog_due_rel, sift_sql_host_may_inspect,
-    sift_sql_host_percent_datum, sift_sql_host_ratio_datum, sift_sql_host_rel_nblocks, sift_sql_host_scratch_create,
-    sift_sql_host_status_active_indexes, sift_sql_host_status_collect_candidates, sift_sql_host_status_emit_row,
-    sift_sql_host_status_guarded, sift_sql_host_status_peek_and_ops, sift_sql_host_table_options_unapplied_rel,
-    sift_sql_host_try_open_listed,
-};
+use crate::crt::host::leaf::actions;
+use crate::crt::host::leaf::op_sql;
+use crate::crt::host::pg;
+use crate::crt::host::sql::sift_sql_host_may_inspect;
 use crate::csys::sql_api::{
     CApiRel, CApiSpace, SIFT_API_BM25, SIFT_API_COL, SIFT_API_TABLE, SIFT_FMT_BAD, SIFT_FMT_EMPTY, SIFT_FMT_OTHER,
-    am_name, api_am_is_derived, opt_cstr, space_of, text_datum,
+    am_name, api_am_is_derived, opt_cstr, percent_datum, ratio_datum, space_of, text_datum,
 };
 use core::ffi::{CStr, c_char};
 use core::ptr;
@@ -27,7 +23,8 @@ use sift_maint::csys_sql_status_records::{
     ST_STATE, ST_TABLE_NAME, ST_VBLOCKS_LEFT,
 };
 use sift_pg_base::cstr::cstring_lossy;
-use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel};
+use sift_pg_base::pg::sql_call::SetRows;
+use sift_pg_base::pg::{LockMode, OpenRel, PgMemCtx};
 use std::ffi::CString;
 /// Exact C-ABI mirror of `StatusRow` in `src/core/scan_types.h`.
 #[repr(C)]
@@ -35,12 +32,17 @@ use std::ffi::CString;
 pub struct CStatusResult {
     pub v: [usize; ST_NCOLS],
     pub nulls: [bool; ST_NCOLS],
-    pub derived_lag: *const c_char,
+    derived_lag: *const c_char,
     pub check_derived_lag: bool,
 }
 impl CStatusResult {
     const fn new(check_derived_lag: bool) -> Self {
         Self { v: [0; ST_NCOLS], nulls: [true; ST_NCOLS], derived_lag: ptr::null(), check_derived_lag }
+    }
+    /// How far a derived relation lags behind its table, as C noted it.
+    pub(crate) fn derived_lag(&self) -> Option<&CStr> {
+        // SAFETY: null, or a text that C left in the scratch context of this row.
+        unsafe { opt_cstr(self.derived_lag) }
     }
     fn reset(&mut self) {
         self.v = [0usize; ST_NCOLS];
@@ -69,22 +71,20 @@ enum Seen {
 }
 /// Opens a relation without waiting for its lock.
 fn open_listed(oid: u32) -> Result<Result<OpenRel, Seen>, SiftError> {
+    let mut busy = false;
     // SAFETY: it takes any object id, and gives away one open of the relation with its lock.
     unsafe {
-        let (rel, busy) = sift_sql_host_try_open_listed(oid)?;
+        let open = pg::sift_crt_pg_try_relation;
+        let rel = actions::inspect_try_open(open, (&raw mut busy).cast(), u64::from(oid), 1)?;
         Ok(OpenRel::from_raw(rel, LockMode::ACCESS_SHARE).ok_or(if busy { Seen::Locked } else { Seen::Gone }))
     }
 }
-fn raw(rel: &HostRel) -> *mut HostRel {
-    ptr::from_ref(rel).cast_mut()
-}
 fn size_of_rel(rel: &HostRel) -> Result<i64, SiftError> {
     // SAFETY: the relation is open.
-    Ok(unsafe { sift_sql_host_rel_nblocks(raw(rel)) }? * BLCKSZ as i64)
+    Ok(i64::from(unsafe { pg::sift_crt_pg_nblocks(rel.as_ptr().cast()) }?) * BLCKSZ as i64)
 }
 fn ratio(num: i64, den: i64) -> Result<usize, SiftError> {
-    // SAFETY: makes a value of SQL from two numbers.
-    unsafe { sift_sql_host_ratio_datum(num.max(0) as u64, den as u64) }
+    ratio_datum(num.max(0) as u64, den as u64)
 }
 fn fill_heap_bytes(row: &mut CStatusResult, c: &CStatusCandidate, size: i64) -> Result<(), SiftError> {
     if c.heap == c.relid {
@@ -106,8 +106,7 @@ fn fill_common(row: &mut CStatusResult, c: &CStatusCandidate, r: &CApiRel, sp: &
         row.put(ST_DIRTY_ROWS, sp.buffered_rows as usize);
     }
     if sp.rows > 0 {
-        // SAFETY: makes a value of SQL from two numbers.
-        let dead = unsafe { sift_sql_host_percent_datum(sp.dead_rows.max(0) as u64, sp.rows as u64) }?;
+        let dead = percent_datum(sp.dead_rows.max(0) as u64, sp.rows as u64)?;
         row.put(ST_DEAD_PCT, dead);
     }
     row.put(ST_SIZE_BYTES, size as usize);
@@ -126,8 +125,7 @@ fn fill_common(row: &mut CStatusResult, c: &CStatusCandidate, r: &CApiRel, sp: &
     if sp.last_shrink != 0 {
         row.put(ST_LAST_SHRINK_AT, sp.last_shrink as usize);
     }
-    // SAFETY: the reason is null or a C string that is never freed.
-    if let Some(reason) = unsafe { opt_cstr(sp.shrink_blocked_by) } {
+    if let Some(reason) = sp.shrink_blocked_by() {
         row.put_text(ST_SHRINK_BLOCKED_BY, reason)?;
     }
     Ok(())
@@ -170,19 +168,20 @@ fn state_of(busy: bool, failures: i32) -> &'static CStr {
 /// Reads what the list shows of a complete relation. A derived one also needs its heap and the index it derives from.
 fn read(c: &CStatusCandidate, row: &mut CStatusResult) -> Result<Seen, SiftError> {
     let derived = api_am_is_derived(c.am);
-    let (mut heap, mut other, mut base) = (None, None, ptr::null_mut());
-    if derived {
-        let open = match open_listed(c.heap)? {
-            Ok(rel) => heap.insert(rel),
-            Err(seen) => return Ok(seen),
-        };
+    let heap = match derived.then(|| open_listed(c.heap)).transpose()? {
+        Some(Ok(rel)) => Some(rel),
+        Some(Err(seen)) => return Ok(seen),
+        None => None,
+    };
+    let (mut other, mut base) = (None, None);
+    if let Some(open) = heap.as_deref() {
         // SAFETY: the relation is open.
-        let base_oid = unsafe { sift_sql_host_derived_base_oid(raw(open), c.relid) }?;
+        let base_oid = unsafe { pg::sift_crt_pg_derived_base(open.as_ptr().cast(), u64::from(c.relid)) }? as u32;
         if base_oid == c.heap {
-            base = raw(open);
+            base = Some(open);
         } else if base_oid != 0 {
             match open_listed(base_oid)? {
-                Ok(rel) => base = raw(other.insert(rel)),
+                Ok(rel) => base = Some(&**other.insert(rel)),
                 Err(Seen::Locked) => return Ok(Seen::Locked),
                 Err(_) => {}
             }
@@ -192,20 +191,16 @@ fn read(c: &CStatusCandidate, row: &mut CStatusResult) -> Result<Seen, SiftError
         Ok(rel) => rel,
         Err(seen) => return Ok(seen),
     };
-    let mut r = CApiRel { rel: raw(&rel), am: c.am, ..CApiRel::default() };
-    // SAFETY: the relation is open, and the texts are null or C strings that live as long as it is.
-    let (is_readable, index_quarantined, reason, note, is_scope_journal) = unsafe {
-        let (is_readable, quarantined, reason, note, journal) = sift_sql_host_status_peek_and_ops(&mut r);
-        (is_readable, quarantined, opt_cstr(reason), opt_cstr(note), journal)
-    };
+    let mut r = CApiRel { rel: rel.as_ptr(), am: c.am, ..CApiRel::default() };
+    let peek = op_sql::sql_status_peek_ops(&mut r, &rel);
     let size = size_of_rel(&rel)?;
     let is_bad = r.peek.status == SIFT_FMT_BAD;
-    let quarantined = (!is_bad && r.peek.flags & SIFT_META_QUARANTINED != 0) || index_quarantined;
+    let quarantined = (!is_bad && r.peek.flags & SIFT_META_QUARANTINED != 0) || peek.quarantined;
     row.put(ST_QUARANTINED, quarantined as usize);
-    if let Some(reason) = reason.filter(|_| quarantined) {
+    if let Some(reason) = peek.reason.filter(|_| quarantined) {
         row.put_text(ST_QUARANTINE_REASON, reason)?;
     }
-    if r.peek.status == SIFT_FMT_OTHER || is_bad || quarantined || !is_readable {
+    if r.peek.status == SIFT_FMT_OTHER || is_bad || quarantined || !peek.is_readable {
         row.put_text(ST_STATE, if quarantined { c"quarantined" } else { c"invalid" })?;
         row.put(ST_SIZE_BYTES, size as usize);
     } else if derived {
@@ -214,22 +209,25 @@ fn read(c: &CStatusCandidate, row: &mut CStatusResult) -> Result<Seen, SiftError
         if r.peek.status == SIFT_FMT_EMPTY {
             row.put_text(ST_STATE, c"building")?;
         } else {
-            let heap = heap.as_deref().map_or(ptr::null_mut(), raw);
+            let optional = |rel: Option<&HostRel>| rel.map_or(ptr::null_mut(), |rel| rel.as_ptr());
+            let (heap, base) = (optional(heap.as_deref()), optional(base));
             // SAFETY: the relations are open, or null.
-            unsafe { sift_sql_host_derived_status(row, heap, base.cast(), r.rel) }?;
+            unsafe {
+                pg::sift_crt_pg_derived_status(ptr::from_mut(row).cast(), heap.cast(), base.cast(), r.rel.cast())
+            }?;
         }
     } else {
-        // SAFETY: the relation is open.
-        let sp = unsafe { space_of(&r) }?;
+        let sp = space_of(&r)?;
         fill_common(row, c, &r, &sp)?;
         if !r.inspect.is_null() {
-            // SAFETY: as above.
-            unsafe { sift_sql_host_inspect_status(row, &r, &sp) }?;
+            let (rel, space) = (crate::ffi_ptr(&r), crate::ffi_ptr(&sp));
+            // SAFETY: the relation is open, and C writes the row only during the call.
+            unsafe { pg::sift_crt_pg_status(rel, ptr::from_mut(row).cast(), space) }?;
         }
         let failures = if row.nulls[ST_MAINT_FAILURES] { 0 } else { row.v[ST_MAINT_FAILURES] as i32 };
         row.put_text(ST_STATE, state_of(sp.busy, failures))?;
     }
-    put_format(row, &r, size, note, is_scope_journal)?;
+    put_format(row, &r, size, peek.note, peek.journal)?;
     Ok(Seen::Whole)
 }
 /// Fills the row of a relation. False when the list leaves it out.
@@ -259,75 +257,55 @@ pub(crate) fn sift_rs_status_row_unreadable(
     row.put_text(ST_STATE, c"invalid")?;
     row.put_text(ST_FORMAT_NOTE, &cstring_lossy(format!("unreadable: {}", message.to_string_lossy())))
 }
-/// Copies an array of PostgreSQL and frees it.
-///
-/// # Safety
-/// `from` must be null or an array of `n` values in a memory context, which nobody else uses.
-unsafe fn taken<T: Copy>((from, n): (*mut T, usize)) -> Vec<T> {
-    // SAFETY: as the caller promises.
-    unsafe {
-        let values = sift_pg_base::guard::opt_slice(from, n).to_vec();
-        sift_sql_host_free_c_buf(from.cast());
-        values
-    }
-}
-fn candidates(relid: Option<u32>) -> Result<Vec<CStatusCandidate>, SiftError> {
-    // SAFETY: the function gives its array away.
-    unsafe { Ok(taken(sift_sql_host_status_collect_candidates(relid.is_some(), relid.unwrap_or(0))?)) }
-}
-/// # Safety
-/// `rsi` must be the result set of the function call.
-pub(crate) unsafe fn sift_rs_status_run(
+pub(crate) fn sift_rs_status_run(
     relid: Option<u32>,
     with_health: bool,
-    rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
+    rows: &mut SetRows<'_>,
 ) -> Result<(), SiftError> {
-    // SAFETY: null is the context of the caller.
-    let mut scratch = sift_sql_host_scratch_create(unsafe { McxtRef::from_raw(ptr::null_mut()) }, c"sift status")?;
+    let mut scratch = scratch(c"sift status")?;
     let mut builds: Option<Vec<u32>> = None;
-    for mut c in candidates(relid)? {
+    for mut c in op_sql::sql_collect_cands(relid)? {
         sift_pg_base::pg::check_interrupts()?;
         if !c.valid {
             if builds.is_none() {
-                // SAFETY: the function gives its array away.
-                builds = Some(unsafe { taken(sift_sql_host_status_active_indexes()?) });
+                builds = Some(op_sql::sql_active_idxs()?);
             }
             c.building = builds.as_ref().is_some_and(|builds| builds.contains(&c.relid));
         }
         let mut row = CStatusResult::new(with_health);
-        // SAFETY: the row is writable, and the caller promises the result set.
-        unsafe {
-            if sift_sql_host_status_guarded(&c, &mut row, scratch.mcxt())? {
-                sift_sql_host_status_emit_row(rsi.cast(), &row, with_health)?;
-            }
+        if op_sql::sql_status_guarded(&c, &mut row, scratch.mcxt())? {
+            op_sql::sql_status_emit(rows, &row, with_health)?;
         }
         scratch.reset()?;
     }
     Ok(())
 }
-pub(crate) fn sift_rs_derived_lag(relid: u32) -> Result<Option<usize>, SiftError> {
-    let Some(c) = candidates(Some(relid))?.into_iter().next().filter(|c| api_am_is_derived(c.am)) else {
+/// A memory context below the current one.
+pub(crate) fn scratch(name: &'static CStr) -> Result<PgMemCtx<'static>, SiftError> {
+    // SAFETY: nothing else manages the child, and its owner drops it before the caller returns.
+    unsafe { PgMemCtx::from_owned(pg::sift_crt_pg_create_allocset(ptr::null_mut(), name.as_ptr())?) }
+        .ok_or_else(|| SiftError::invariant("null scratch context"))
+}
+pub(crate) fn sift_rs_derived_lag(relid: u32) -> Result<Option<CString>, SiftError> {
+    let listed = op_sql::sql_collect_cands(Some(relid))?;
+    let Some(c) = listed.into_iter().next().filter(|c| api_am_is_derived(c.am)) else {
         return Ok(None);
     };
     let mut row = CStatusResult::new(true);
-    // SAFETY: null is the context of the caller, and the text lives in the scratch context.
-    unsafe {
-        let scratch = sift_sql_host_scratch_create(McxtRef::from_raw(ptr::null_mut()), c"sift derived health")?;
-        let is_shown = sift_sql_host_status_guarded(&c, &mut row, scratch.mcxt())?;
-        opt_cstr(row.derived_lag).filter(|_| is_shown).map(text_datum).transpose()
-    }
+    let scratch = scratch(c"sift derived health")?;
+    let is_shown = op_sql::sql_status_guarded(&c, &mut row, scratch.mcxt())?;
+    Ok(row.derived_lag().filter(|_| is_shown).map(CStr::to_owned))
 }
-fn inspect_flag(relid: u32, flag: unsafe fn(*mut HostRel) -> Result<bool, SiftError>) -> Result<bool, SiftError> {
+fn inspect_flag(relid: u32, flag: fn(&HostRel) -> Result<bool, SiftError>) -> Result<bool, SiftError> {
     // SAFETY: it takes any object id.
     if !unsafe { sift_sql_host_may_inspect(relid) }? {
         return Ok(false);
     }
-    // SAFETY: the relation is open.
-    open_listed(relid)?.map_or(Ok(false), |rel| unsafe { flag(raw(&rel)) })
+    open_listed(relid)?.map_or(Ok(false), |rel| flag(&rel))
 }
 pub(crate) fn sift_rs_table_options_unapplied(relid: u32) -> Result<bool, SiftError> {
-    inspect_flag(relid, sift_sql_host_table_options_unapplied_rel)
+    inspect_flag(relid, op_sql::sql_tbl_opts_unapp)
 }
 pub(crate) fn sift_rs_l0_backlog_due(relid: u32) -> Result<bool, SiftError> {
-    inspect_flag(relid, sift_sql_host_l0_backlog_due_rel)
+    inspect_flag(relid, op_sql::sql_l0_backlog_due)
 }

@@ -419,26 +419,6 @@ typedef struct CWalSenderSample {
 #ifdef SIFT_TESTING
 extern char *sift_test_maint_crash;
 #endif
-SiftStatus sift_pg_maint_api_check_desc(void *p_0, void *p_1, int64 i_1, int64 i_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		FunctionCallInfo fc = p_0;
-		{
-			InitMaterializedSRF(fc, 0);
-			sift_api_check_desc(((ReturnSetInfo *) fc->resultinfo)->setDesc, p_1, (int) i_1, (int) i_2);
-		}
-	); }
-SiftStatus sift_pg_maint_tuplestore_putvalues(void *p_0, void *p_1, void *p_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		FunctionCallInfo fc = p_0;
-		tuplestore_putvalues(((ReturnSetInfo *) fc->resultinfo)->setResult, ((ReturnSetInfo *) fc->resultinfo)->setDesc, p_1, p_2);
-	); }
-SiftStatus sift_pg_maint_api_check_desc_5_2(void *p_0, void *p_1, void *p_2, int64 i_1, uint64 *u_0, uint64 u_1, uint64 u_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		FunctionCallInfo fc = p_0;
-		{
-			TupleDesc	desc;
-			SIFT_INVARIANT(get_call_result_type(fc, NULL, &desc) == TYPEFUNC_COMPOSITE, "%s must return a row", (const char *) p_2);
-			sift_api_check_desc(desc, p_1, (int) i_1, (int) i_1);
-			(*u_0) = u_1 != 0 ? sift_may_read_stats() : sift_may_inspect_rel((Oid) u_2);
-		}
-	); }
 uint64 sift_pg_maint_read_sync_rep_requested(void) { return (uint64) SyncRepRequested(); }
 uint64 sift_pg_maint_read_xlog_standby_info_active(void) { return (uint64) XLogStandbyInfoActive(); }
 uint64 sift_pg_maint_read_limit_or(void) { return (uint64) sift_limit_or(maint_backoff_ms, 3600000); }
@@ -528,12 +508,6 @@ uint64 sift_pg_maint_read_oid_is_valid(uint32 p0, uint32 p1) {
 	}
 	LWLockRelease(plock);
 	return waiting;
-}
-uint64 sift_pg_maint_read_pg_nargs(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	FunctionCallInfo fcinfo = (FunctionCallInfo) p0;
-	memcpy(o, (uint64[4]) {PG_NARGS(), PG_NARGS() > 0 ? PG_ARGISNULL(0) : 1, PG_NARGS() > 0 && !PG_ARGISNULL(0) ? PG_GETARG_OID(0) : 0, PG_NARGS() > 1 && !PG_ARGISNULL(1) ? PG_GETARG_BOOL(1) : 0}, 32);
-	return 1;
 }
 uint64 sift_pg_maint_read_strstr(const void *p0, const void *p1) {
 #ifdef SIFT_TESTING

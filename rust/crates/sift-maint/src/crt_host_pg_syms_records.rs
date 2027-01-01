@@ -13,18 +13,6 @@ pub struct CSiftPlanWork {
     pub plan_passes: u64,
 }
 
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct CArgMeta {
-    pub cmp_type: u32,
-    pub val_type: u32,
-    pub collation: u32,
-    pub cmp_len: i16,
-    pub val_len: i16,
-    pub cmp_byval: bool,
-    pub val_byval: bool,
-}
-
 #[derive(Debug)]
 #[repr(C)]
 pub struct CParCommonHead {

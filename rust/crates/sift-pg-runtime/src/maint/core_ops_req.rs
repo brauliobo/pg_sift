@@ -425,7 +425,7 @@ pub unsafe extern "C" fn sift_maint_request_worker(index: *mut sift_abi::HostRel
     let index = unsafe { &*index };
     let mut ok = false;
     pg_call(|| {
-        ok = request_worker_impl(index, kind)?;
+        ok = request_worker_impl(&*index, kind)?;
         Ok(())
     });
     ok

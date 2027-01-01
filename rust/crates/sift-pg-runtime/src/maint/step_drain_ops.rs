@@ -16,7 +16,7 @@ use crate::maint::vacuum::cut_free_end;
 use crate::maint::{EXCLUSIVE_LOCK, mops_of};
 use crate::shm::manifest_epoch::sift_shm_manifest_invalidate_db;
 use core::cell::Cell;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::HostRel;
@@ -30,6 +30,8 @@ use sift_pg_agg_plan_cold::plan::maint::step::{
     sift_rs_vac_holds_full, sift_rs_vac_holds_get_seq, sift_rs_vac_holds_has, sift_rs_vac_holds_promote_subxact,
     sift_rs_vac_holds_push, sift_rs_vac_holds_set_seq,
 };
+#[cfg(feature = "host-pg")]
+use sift_pg_base::pg::SqlCall;
 use sift_pg_base::pg::externs;
 use sift_pg_base::pg::{LockMode, OpenRel, RelFields};
 /* ---- 2. Vacuum rel-hold PG hooks ---- */
@@ -287,47 +289,36 @@ pub extern "C" fn sift_maint_rescan_database(db: u32) {
         table.write().mark_rescan(db);
     }
 }
-pub unsafe extern "C" fn sift_mops_sql_promote(
-    ops: *const sift_abi::HostMaintOps,
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> usize {
-    // SAFETY: C passes its operation table.
-    unsafe { sql_promote(&*ops, fcinfo) }
-}
-unsafe fn sql_promote(ops: &sift_abi::HostMaintOps, fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    let mut args = [0u64; 4];
-    let _ = unsafe { maintenance_reads::pg_nargs(fcinfo.cast(), args.as_mut_ptr().cast()) };
-    let mut n = 0i32;
-    pg_call(|| unsafe {
+#[cfg(feature = "host-pg")]
+pub(super) fn sift_mops_sql_promote(
+    ops: &sift_abi::HostMaintOps,
+    call: &SqlCall<'_>,
+) -> Result<i32, sift_host::SiftError> {
+    // SAFETY: the index stays open and locked while it is maintained.
+    unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             crate::crt::host::sql_inspect::sift_require_writable(c"sift.promote()".as_ptr());
         })?;
-        let index = open_maintain(ops, args[2] as u32)?;
+        let index = open_maintain(ops, call.value(0))?;
         maint_lock_mode(&index, true, EXCLUSIVE_LOCK);
         let res = named_in_errors(&index, || sift_rs_mops_promote_locked(ops, &index, true, true));
         maint_unlock_mode(&index, EXCLUSIVE_LOCK);
-        n = res?;
-        Ok(())
-    });
-    n as isize as usize
+        res
+    }
 }
-pub unsafe extern "C" fn sift_mops_sql_merge(
-    ops: *const sift_abi::HostMaintOps,
-    fcinfo: *mut sift_abi::HostCallInfo,
-) -> usize {
-    // SAFETY: C passes its operation table.
-    unsafe { sql_merge(&*ops, fcinfo) }
-}
-unsafe fn sql_merge(ops: &sift_abi::HostMaintOps, fcinfo: *mut sift_abi::HostCallInfo) -> usize {
+#[cfg(feature = "host-pg")]
+pub(super) fn sift_mops_sql_merge(
+    ops: &sift_abi::HostMaintOps,
+    call: &SqlCall<'_>,
+) -> Result<i32, sift_host::SiftError> {
     let mut n: c_int = 0;
-    let mut args = [0u64; 4];
-    let _ = unsafe { maintenance_reads::pg_nargs(fcinfo.cast(), args.as_mut_ptr().cast()) };
-    let force = args[0] > 1 && args[3] != 0;
-    pg_call(|| unsafe {
+    let force: bool = call.value(1);
+    // SAFETY: the index stays open and locked while it is maintained.
+    unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             crate::crt::host::sql_inspect::sift_require_writable(c"sift.merge()".as_ptr());
         })?;
-        let index = open_maintain(ops, args[2] as u32)?;
+        let index = open_maintain(ops, call.value(0))?;
         let force_seals = ops_head(ops).force_seals;
         maint_lock_mode(&index, true, EXCLUSIVE_LOCK);
         let res = named_in_errors(&index, || -> Result<(), sift_host::SiftError> {
@@ -357,41 +348,10 @@ unsafe fn sql_merge(ops: &sift_abi::HostMaintOps, fcinfo: *mut sift_abi::HostCal
         });
         maint_unlock_mode(&index, EXCLUSIVE_LOCK);
         cut_free_end(ops, &index, false);
-        res
-    });
-    n as isize as usize
+        res.map(|()| n)
+    }
 }
-fn ops_of_oid(indexoid: u32) -> Result<&'static sift_abi::HostMaintOps, sift_host::SiftError> {
+pub(super) fn ops_of_oid(indexoid: u32) -> Result<&'static sift_abi::HostMaintOps, sift_host::SiftError> {
     let index = OpenRel::<HostRel>::open(unsafe { pg::rel_must_exist(indexoid) }?, LockMode::ACCESS_SHARE)?;
     mops_of(&index).ok_or_else(|| err_sqlstate(b"42809", format!("\"{}\" is not a sift index", index.name()), "", ""))
-}
-pub(super) fn sql_f2_or_f1_maint(fcinfo: *mut sift_abi::HostCallInfo, label: &'static CStr, is_merge: bool) -> usize {
-    let mut args = [0u64; 4];
-    let _ = unsafe { maintenance_reads::pg_nargs(fcinfo.cast(), args.as_mut_ptr().cast()) };
-    let oid = args[2] as u32;
-    let force = is_merge && args[0] > 1 && args[3] != 0;
-    let mut count = 0i32;
-    let mut handled = false;
-    pg_call(|| {
-        let (mut promoted, mut merged) = (0i32, 0i32);
-        // SAFETY: `sift_maintain_f2` runs inside `PG_TRY`.
-        handled = unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
-                crate::crt::host::sql::sift_maintain_f2(oid, label.as_ptr(), force, &raw mut promoted, &raw mut merged)
-            })
-        }?;
-        count = if is_merge { merged } else { promoted };
-        Ok(())
-    });
-    if handled {
-        return count as isize as usize;
-    }
-    let mut ops = None;
-    pg_call(|| {
-        ops = Some(ops_of_oid(oid)?);
-        Ok(())
-    });
-    // `pg_call` raises the error of a relation without operations.
-    let Some(ops) = ops else { return 0 };
-    unsafe { if is_merge { sql_merge(ops, fcinfo) } else { sql_promote(ops, fcinfo) } }
 }

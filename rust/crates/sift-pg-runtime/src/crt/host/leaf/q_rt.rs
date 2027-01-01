@@ -1,15 +1,15 @@
-use crate::abi::consts::{LOCKTAG_ADVISORY, SIFT_NJOBS};
-use crate::abi::pg_types::{CCtxSum, CLockTag};
+use crate::abi::consts::SIFT_NJOBS;
+use crate::abi::pg_types::CCtxSum;
 use crate::abi::sift_types::CWorkerSlotsLocal;
 use crate::crt::host::cb_sql::{index_retire_begin, par_members_exit_cb, syscache_cb, worker_exit_cb};
 use crate::crt::host::leaf::queries;
 use crate::crt::host::pg_syms::{
     BarrierInit, CacheMemoryContext, CacheRegisterSyscacheCallback, ConditionVariableBroadcast, ConditionVariableInit,
-    ConditionVariablePrepareToSleep, IsTransactionState, LockHeldByMe, LockRelease, MemoryContextMemAllocated,
-    MessageContext, MyDatabaseId, MyProcPid, SIFT_MAINT_MAX_WORKERS, TopMemoryContext, TopTransactionContext,
-    TransactionIdDidCommit, TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress, XidInMVCCSnapshot,
-    autovacuum_work_mem, error_context_stack, get_database_name, get_rel_name, get_rel_relkind, getrusage,
-    pg_global_prng_state, pg_prng_uint64_range, sift_catalog, sift_dsm_try, sift_f2_pace_begin, sift_f2_pace_reset,
+    ConditionVariablePrepareToSleep, IsTransactionState, MemoryContextMemAllocated, MessageContext, MyDatabaseId,
+    MyProcPid, SIFT_MAINT_MAX_WORKERS, TopMemoryContext, TopTransactionContext, TransactionIdDidCommit,
+    TransactionIdIsCurrentTransactionId, TransactionIdIsInProgress, XidInMVCCSnapshot, autovacuum_work_mem,
+    error_context_stack, get_database_name, get_rel_name, get_rel_relkind, getrusage, pg_global_prng_state,
+    pg_prng_uint64_range, sift_catalog, sift_dsm_try, sift_f2_pace_begin, sift_f2_pace_reset,
 };
 use crate::crt::host::shm_budget;
 use crate::crt::host::{memory_transactions, pg};
@@ -18,7 +18,6 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU64;
 use sift_abi::ffi::CRelFileLocator;
-use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::xact;
 use sift_pg_sys::pg::{ConditionVariableCancelSleep, IndexGetRelation, ProcDiePending, QueryCancelPending};
@@ -80,23 +79,6 @@ unsafe extern "C" fn maint_errctx_cb(arg: *mut c_void) {
         let name = memory_transactions::sift_errctx_name(arg as usize as u32);
         pg::sift_crt_pg_worker_context(name.cast());
         crate::crt::host::pg_syms::pfree(name.cast());
-    }
-}
-unsafe fn copy_cstr_raw(dst: *mut u8, src: *const c_char, cap: usize) {
-    unsafe {
-        if cap == 0 || dst.is_null() {
-            return;
-        }
-        if src.is_null() {
-            *dst = 0;
-            return;
-        }
-        {
-            let bytes = sift_pg_base::cstr::cstr_bytes(src);
-            let n = bytes.len().min(cap - 1);
-            sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst, n);
-            *dst.add(n) = 0;
-        }
     }
 }
 pub(crate) fn op_memo_valid(i0: i64) -> u64 {
@@ -193,34 +175,9 @@ pub(crate) fn xid_foreign_stat(i0: i64) -> u64 {
         }
     }
 }
-pub(crate) unsafe fn part_lock_rel(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
-    unsafe {
-        let tag = partition_lock_tag(p0, p1, i0);
-        let mode = (i0 & 0xFFFF_FFFF) as c_int;
-        LockRelease((&raw const tag).cast(), mode, false);
-        0
-    }
-}
-pub(crate) unsafe fn part_lock_mode_held(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
-    unsafe {
-        let tag = partition_lock_tag(p0, p1, i0);
-        let mode = (i0 & 0xFFFF_FFFF) as c_int;
-        u64::from(LockHeldByMe((&raw const tag).cast(), mode, false))
-    }
-}
-pub(crate) unsafe fn prng_range(p0: *const u8, p1: *const u8) -> u64 {
-    unsafe {
-        let lo = p0.cast::<u64>().read_unaligned();
-        let hi = p1.cast::<u64>().read_unaligned();
-        pg_prng_uint64_range((&raw mut pg_global_prng_state).cast(), lo, hi)
-    }
-}
-pub(crate) unsafe fn meta_reads_get(p0: *const u8, p1: *mut u8, i0: i64) -> u64 {
-    unsafe {
-        let src = p0.cast::<u8>().add(624 + (i0 as usize) * 16);
-        sift_pg_base::guard::copy_opt(src, p1, 16);
-        0
-    }
+pub(crate) fn prng_range(lo: u64, hi: u64) -> u64 {
+    // SAFETY: only this backend thread uses the generator state.
+    unsafe { pg_prng_uint64_range((&raw mut pg_global_prng_state).cast(), lo, hi) }
 }
 pub(crate) fn maint_autovac() -> u64 {
     unsafe {
@@ -265,12 +222,7 @@ pub(crate) unsafe fn errctx_set(p0: *mut u8) -> u64 {
         0
     }
 }
-pub(crate) unsafe fn sift_r3_host_errctx_lookup_name(
-    relid: u32,
-    out_kind: &mut c_char,
-    buf: *mut c_char,
-    cap: usize,
-) -> bool {
+pub(crate) unsafe fn sift_r3_host_errctx_lookup_name(relid: u32, out_kind: &mut c_char, buf: &mut [c_char]) -> bool {
     unsafe {
         let name = get_rel_name(relid);
         let schema = if !name.is_null() {
@@ -286,11 +238,8 @@ pub(crate) unsafe fn sift_r3_host_errctx_lookup_name(
             }
             return false;
         }
-        if !buf.is_null() && cap > 0 {
-            let full =
-                std::format!("{}.{}\0", sift_pg_base::cstr::cstr_lossy(schema), sift_pg_base::cstr::cstr_lossy(name));
-            copy_cstr_raw(buf.cast(), full.as_ptr().cast(), cap);
-        }
+        let full = std::format!("{}.{}", sift_pg_base::cstr::cstr_lossy(schema), sift_pg_base::cstr::cstr_lossy(name));
+        crate::crt::copy_cstr(buf, &full);
         crate::crt::host::pg_syms::pfree(name.cast());
         crate::crt::host::pg_syms::pfree(schema.cast());
         true
@@ -318,7 +267,7 @@ pub(crate) fn wrk_slots() -> *mut u8 {
     unsafe {
         worker_table(
             &WORKER_SLOTS_PTR,
-            c"sift_workers_2".as_ptr(),
+            c"sift_workers_2",
             SIFT_MAINT_MAX_WORKERS * 8,
             queries::zero_init::<[u64; SIFT_MAINT_MAX_WORKERS], 8>,
             crate::ffi_ptr(&raw const WORKER_SLOTS_FALLBACK),
@@ -329,7 +278,7 @@ pub(crate) fn wrk_refused() -> *mut u8 {
     unsafe {
         worker_table(
             &WORKER_REFUSED_PTR,
-            c"sift_refused_2".as_ptr(),
+            c"sift_refused_2",
             SIFT_NJOBS * 8,
             queries::zero_init::<[u64; SIFT_NJOBS], 8>,
             crate::ffi_ptr(&raw const WORKER_REFUSED_FALLBACK),
@@ -525,22 +474,9 @@ pub(crate) fn heap_of_rel(relid: u32) -> u32 {
         }
     }
 }
-unsafe fn partition_lock_tag(p0: *const u8, p1: *const u8, i0: i64) -> CLockTag {
-    unsafe {
-        let lr = (&*p0.cast::<sift_abi::HostRel>()).lock_id();
-        CLockTag {
-            f1: lr.dbId,
-            f2: lr.relId,
-            f3: p1 as usize as u32,
-            f4: ((i0 >> 32) & 0xFFFF) as u16,
-            locktag_type: LOCKTAG_ADVISORY,
-            lockmethodid: 2,
-        }
-    }
-}
 unsafe fn worker_table(
     cache: &'static sift_pg_base::backend_cell::PgBackendStatic<Cell<*mut u8>>,
-    name: *const c_char,
+    name: &core::ffi::CStr,
     bytes: usize,
     init: crate::crt::host::pg_syms::SiftDsmInitFn,
     fallback: *mut u8,
@@ -549,7 +485,7 @@ unsafe fn worker_table(
     if !cur.is_null() {
         return cur;
     }
-    let ptr = unsafe { sift_dsm_try(name, bytes, init) };
+    let ptr = unsafe { sift_dsm_try(name.as_ptr(), bytes, init) };
     let table = if ptr.is_null() { fallback } else { ptr.cast() };
     cache.with(|c| c.set(table));
     table

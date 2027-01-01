@@ -99,11 +99,10 @@ static ProcessUtility_hook_type prev_utility;
 static volatile sig_atomic_t worker_terminated;
 static int	worker_connect_sqlstate;
 static LOCKTAG stay_held;
-#define sift_rs_maint_sql ((Datum (*)(FunctionCallInfo fcinfo, int32 which)) sift_vtbl_runtime_host_pg[66])
-#define sift_rs_maint_startup_rescan_main ((void (*)(void)) sift_vtbl_runtime_host_pg[67])
-#define sift_rs_maint_switch_segments_cb ((void (*)(SiftMetaPageData *meta, SiftDirectoryData *dir, void *arg)) sift_vtbl_runtime_host_pg[68])
+#define sift_rs_maint_startup_rescan_main ((void (*)(void)) sift_vtbl_runtime_host_pg[66])
+#define sift_rs_maint_switch_segments_cb ((void (*)(SiftMetaPageData *meta, SiftDirectoryData *dir, void *arg)) sift_vtbl_runtime_host_pg[67])
 #define sift_rs_maint_bulkdelete_cb ((void (*)(void *arg)) sift_vtbl_runtime_host_pg[55])
-#define sift_rs_maint_vaccleanup_cb ((void (*)(void *arg)) sift_vtbl_runtime_host_pg[71])
+#define sift_rs_maint_vaccleanup_cb ((void (*)(void *arg)) sift_vtbl_runtime_host_pg[70])
 #define sift_rs_maint_owed_space_cb ((void (*)(void *arg)) sift_vtbl_runtime_host_pg[60])
 #define sift_rs_maint_owed_xact_cb ((void (*)(int event)) sift_vtbl_runtime_host_pg[61])
 #define sift_rs_maint_pacer_tel_init_cb ((void (*)(void *ptr)) sift_vtbl_runtime_host_pg[63])
@@ -112,22 +111,7 @@ static LOCKTAG stay_held;
 #define sift_rs_maint_drain_exit_cb ((void (*)(void)) sift_vtbl_runtime_host_pg[56])
 #define sift_rs_maint_drain_utility_cb ((void (*)(void *uargs)) sift_vtbl_runtime_host_pg[57])
 #define sift_rs_maint_serve ((int (*)(Oid db, bool *yielded)) sift_vtbl_runtime_host_pg[62])
-#define sift_rs_maint_release_hold ((void (*)(bool settled, Oid db, Oid rel, uint64 seq)) sift_vtbl_runtime_host_pg[69])
-#define MAINT_SQL_TRAMP(fn, id) \
-	PG_FUNCTION_INFO_V1(fn); \
-	PGDLLEXPORT Datum fn(PG_FUNCTION_ARGS) { return sift_rs_maint_sql(fcinfo, id); }
-#define MAINT_SQL_BODY(fn, id) \
-	PGDLLEXPORT Datum fn(PG_FUNCTION_ARGS) { return sift_rs_maint_sql(fcinfo, id); }
-MAINT_SQL_TRAMP(sift_maint_queue, 0)
-MAINT_SQL_TRAMP(sift_maint_pacer, 1)
-MAINT_SQL_TRAMP(sift_maint_worker_blocker_sql, 2)
-MAINT_SQL_TRAMP(sift_maint_blocker, 3)
-MAINT_SQL_TRAMP(sift_rel_observability, 4)
-MAINT_SQL_TRAMP(sift_runtime_capabilities, 5)
-MAINT_SQL_TRAMP(sift_maint_rss, 6)
-MAINT_SQL_TRAMP(sift_maint_history, 7)
-MAINT_SQL_BODY(sift_promote, 8)
-MAINT_SQL_BODY(sift_merge, 9)
+#define sift_rs_maint_release_hold ((void (*)(bool settled, Oid db, Oid rel, uint64 seq)) sift_vtbl_runtime_host_pg[68])
 PGDLLEXPORT void sift_maint_sched_worker_main(Datum main_arg) {
 	sift_rs_maint_sched_worker_main(DatumGetObjectId(main_arg));
 }

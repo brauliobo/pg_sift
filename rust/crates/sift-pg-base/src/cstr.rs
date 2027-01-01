@@ -46,6 +46,12 @@ pub unsafe fn cstr_lossy<'a>(ptr: *const c_char) -> Cow<'a, str> {
 /// Converts `bytes` into an owned [`std::ffi::CString`], replacing any interior
 /// NUL byte with ASCII space so untrusted or dynamic strings never panic at the
 /// FFI boundary.
+/// The string at the start of a fixed array, which ends at its first zero byte.
+pub fn from_chars(chars: &[c_char]) -> &core::ffi::CStr {
+    // SAFETY: a `c_char` is a byte.
+    let bytes = unsafe { crate::guard::opt_slice(chars.as_ptr().cast::<u8>(), chars.len()) };
+    core::ffi::CStr::from_bytes_until_nul(bytes).unwrap_or_default()
+}
 pub fn cstring_lossy(bytes: impl AsRef<[u8]>) -> std::ffi::CString {
     let b = bytes.as_ref();
     if let Ok(cs) = std::ffi::CString::new(b) {

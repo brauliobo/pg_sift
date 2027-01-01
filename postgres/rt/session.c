@@ -40,8 +40,6 @@
 #include "core/store/ops.h"
 #include "core/span.h"
 #include "postgres/callbacks/rt.h"
-#ifdef SIFT_TESTING
-#endif
 #define CACHE_BLOCK_MAX (64 * 1024)
 #define PROGRESS_SLOTS 256
 #define SW_BATCH_PAGES 8
@@ -339,20 +337,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_worker_ok(Relation index, int32 job, int64 star
 	SiftWorkerSuccess note = {now, (uint32) Min((now - start) / 1000, PG_UINT32_MAX), job};
 	sift_meta_update(index, stamp_worker_success, &note);
 CRT_END
-#define CRT_SQL(fn) PG_FUNCTION_INFO_V1(fn); extern SiftStatus fn##_entry(FunctionCallInfo, Datum *, bool *, SiftErrBuf *); extern PGDLLEXPORT Datum fn(PG_FUNCTION_ARGS); PGDLLEXPORT Datum fn(PG_FUNCTION_ARGS) { Datum d = 0; bool n = false; SIFT_RS_CALL(NULL, fn##_entry(fcinfo, &d, &n, &_sift_eb)); if (n) PG_RETURN_NULL(); return d; }
-CRT_SQL(sift_resource_usage)
-CRT_SQL(sift_resource_bounds)
-CRT_SQL(sift_progress_rows)
-CRT_SQL(sift_scope_refresh_as_owner)
-CRT_SQL(sift_in_follow_refresh)
-CRT_SQL(sift_check_raise)
-CRT_SQL(sift_check_one)
-#ifdef SIFT_TESTING
-CRT_SQL(sift_test_progress_frames)
-CRT_SQL(sift_test_limits)
-CRT_SQL(sift_test_xact_dispatches)
-CRT_SQL(sift_test_plan_work)
-#endif
 static bool crt_fl_visit(BlockNumber blk, const SiftFreeListData *fl, void *arg) {
 	return ((bool (*)(BlockNumber, const SiftFreeExtent *, uint32, void *)) ((void **) arg)[0])(blk, fl->ext, fl->n, ((void **) arg)[1]);
 }
@@ -656,10 +640,7 @@ CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_arrive_wait(SiftParBarrier *p0, uint64 u0, SiftErrBuf *err), (void) BarrierArriveAndWait(&p0->barrier, (uint32) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_sleep_joined(SiftParBarrier *p0, uint64 u0, SiftErrBuf *err), ConditionVariableSleep(&p0->joined_cv, (uint32) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_rethrow(ErrorData *p0, SiftErrBuf *err), sift_error_rethrow(p0);)
-CRT_BEGIN(SiftStatus sift_crt_pg_lock_partition(Relation p0, uint64 u0, uint64 u1, int64 i1, int64 i2, uint64 *out_ret, SiftErrBuf *err))
-	LOCKTAG tag = sift_part_lock_tag(p0->rd_lockInfo.lockRelId, (uint32) u0, (SiftPartLockKind) i1);
-	*out_ret = LockAcquire(&tag, (LOCKMODE) i2, false, u1 != 0) != LOCKACQUIRE_NOT_AVAIL;
-CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_update_reads(Relation p0, void *p1, void *p2, int64 i0, SiftErrBuf *err))
+CRT_BEGIN(SiftStatus sift_crt_pg_update_reads(Relation p0, void *p1, void *p2, int64 i0, SiftErrBuf *err))
 	CrtReads st = {p1, (int) i0, p2};
 	sift_meta_update(p0, apply_reads, &st);
 CRT_END

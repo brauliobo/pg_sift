@@ -34,6 +34,12 @@ unsafe extern "C" {
     pub fn FreeExprContext(ec: *mut PgExprContext, is_commit: bool);
     pub fn GetActiveSnapshot() -> *mut HostSnap;
     pub fn InitMaterializedSRF(fcinfo: *mut HostCallInfo, flags: u32);
+    pub fn sift_result_desc(
+        fcinfo: *mut HostCallInfo,
+        descriptor: *mut *mut PgTupleDesc,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
+    pub fn sift_result_row(fcinfo: *mut HostCallInfo, values: *mut u64, nulls: *mut bool) -> u64;
     pub fn MakeSingleTupleTableSlot(
         td: *mut PgTupleDesc,
         ops: *const sift_pg_sys::pg::TupleTableSlotOps,

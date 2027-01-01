@@ -217,7 +217,7 @@ pub unsafe fn sift_pin_cache_fill(c: *mut SiftPinCache, s: *mut SiftCacheSlot, c
 }
 pub(crate) unsafe fn sift_cache_pin_register(
     pin: *mut SiftCachePin,
-    reader: *mut HostMemCtx,
+    reader: &HostMemCtx,
     release: Option<unsafe extern "C" fn(*mut c_void)>,
     arg: *mut c_void,
 ) {
@@ -227,7 +227,7 @@ pub(crate) unsafe fn sift_cache_pin_register(
         };
         p.release = release;
         p.arg = arg;
-        mcxt_register_cb(reader, &raw mut p.cb, pin_gone, pin.cast());
+        mcxt_register_cb(reader.as_ptr(), &raw mut p.cb, pin_gone, pin.cast());
     }
 }
 pub unsafe fn sift_pin_cache_pin(
@@ -244,7 +244,7 @@ pub unsafe fn sift_pin_cache_pin(
         pin.cache = c;
         pin.slot = s;
         let inner_pin = &raw mut pin.pin;
-        sift_cache_pin_register(inner_pin, reader, Some(release_slot), pin_ptr.cast());
+        sift_cache_pin_register(inner_pin, sift_pg_base::pg::context(reader), Some(release_slot), pin_ptr.cast());
         (&mut *s).pins += 1;
         sift_pin_cache_touch(c, s);
         inner_pin

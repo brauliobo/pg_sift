@@ -57,16 +57,21 @@ pub fn integer(expr: Option<Expr<'_>>) -> Option<i64> {
 
 /// # Safety
 /// `value` must be a value of type text.
-unsafe fn string_of(value: sys::Datum) -> Result<String, SiftError> {
+pub(super) unsafe fn text_bytes(value: sys::Datum) -> Result<Vec<u8>, SiftError> {
     // SAFETY: a text value is a varlena.
     let packed = guard(|| unsafe { super::server::pg_detoast_datum_packed(value as *mut _) })?;
     let mut len = 0;
     // SAFETY: the call gives the bytes of the packed value, which lives in the current memory context.
-    let bytes = unsafe {
+    unsafe {
         let start = externs::sift_f2e_pg_varlena_bytes(packed.cast(), &raw mut len);
-        opt_slice(start.cast::<u8>(), len as usize)
-    };
-    Ok(String::from_utf8_lossy(bytes).into_owned())
+        Ok(opt_slice(start.cast::<u8>(), len as usize).to_vec())
+    }
+}
+/// # Safety
+/// `value` must be a value of type text.
+unsafe fn string_of(value: sys::Datum) -> Result<String, SiftError> {
+    // SAFETY: as the caller promises.
+    Ok(String::from_utf8_lossy(&unsafe { text_bytes(value) }?).into_owned())
 }
 fn text_value(constant: PgRef<'_, sys::Const>) -> Option<sys::Datum> {
     constant.value().filter(|_| constant.consttype() == TEXTOID)

@@ -25,7 +25,6 @@ pub const EXCLUSIVE_LOCK: c_int = 7;
 pub const ACCESS_EXCLUSIVE_LOCK: c_int = 8;
 pub const LOCKTAG_RELATION_EXTEND: u8 = 1;
 pub const LOCKTAG_PAGE: u8 = 3;
-pub const LOCKTAG_ADVISORY: u8 = 10;
 pub const MCXT_ALLOC_HUGE: c_int = 0x01;
 pub const MAX_ALLOC_SIZE: usize = 0x3FFF_FFFF;
 pub const MAX_BLOCK_NUMBER: u32 = 0xFFFF_FFFE;

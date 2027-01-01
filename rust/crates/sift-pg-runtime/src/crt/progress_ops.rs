@@ -96,7 +96,7 @@ pub extern "C" fn sift_progress_requests(count: u64) {
 }
 pub unsafe extern "C" fn sift_progress_begin(index: *mut sift_abi::HostRel, job: i32) -> bool {
     let pc = sift_r3_host_prog_phase_count();
-    let _ = start_frame(index, job, pc);
+    let _ = start_frame(unsafe { index.as_ref() }, job, pc);
     true
 }
 /// Changes the sample of this process in the running job, if there is one, and publishes it.
@@ -128,7 +128,7 @@ fn has_job() -> bool {
         st.active_idx().is_some_and(|idx| st.frames[idx].row.job != SIFT_JOB_NONE)
     })
 }
-fn enter_phase(phase: *const c_char, goal: CBoundValue) {
+fn enter_phase(phase: Option<&core::ffi::CStr>, goal: CBoundValue) {
     transition_active(phase, goal);
     let seq = PROG.with(|c| {
         let st = c.borrow();
@@ -138,12 +138,16 @@ fn enter_phase(phase: *const c_char, goal: CBoundValue) {
 }
 pub unsafe extern "C" fn sift_progress_phase(index: *mut sift_abi::HostRel, phase: *const c_char) {
     if has_job() {
-        enter_phase(phase, unsafe { sift_r3_host_prog_phase_total_for(index, phase) });
+        let (idx, phase_cstr) =
+            unsafe { (index.as_ref(), (!phase.is_null()).then(|| core::ffi::CStr::from_ptr(phase))) };
+        let total = sift_r3_host_prog_phase_total_for(idx, phase_cstr);
+        enter_phase(phase_cstr, total);
     }
 }
 pub unsafe fn sift_progress_phase_total(_index: *mut sift_abi::HostRel, phase: *const c_char, total: u64) {
     if has_job() {
-        enter_phase(phase, if total != 0 { CBoundValue::known(total) } else { CBoundValue::unknown() });
+        let phase_cstr = unsafe { (!phase.is_null()).then(|| core::ffi::CStr::from_ptr(phase)) };
+        enter_phase(phase_cstr, if total != 0 { CBoundValue::known(total) } else { CBoundValue::unknown() });
     }
 }
 pub fn sift_progress_step(done: i64, bytes: u64) {
@@ -206,12 +210,12 @@ pub unsafe extern "C" fn sift_progress_build(
 ) {
     unsafe {
         let pc = sift_r3_host_prog_phase_count();
-        let Some(idx) = start_frame(rel, SIFT_JOB_NONE, pc) else {
+        let Some(idx) = start_frame(rel.as_ref(), SIFT_JOB_NONE, pc) else {
             return;
         };
         let mut name: [c_char; 64] = [0; 64];
         let mut am = 0u32;
-        sift_r3_host_prog_rel_name_am(index, name.as_mut_ptr(), &mut am);
+        sift_r3_host_prog_rel_name_am(&*index, &mut name, &mut am);
         PROG.with(|cell| {
             let mut st = cell.borrow_mut();
             st.frames[idx].name = name;
@@ -445,7 +449,7 @@ pub unsafe extern "C" fn sift_progress_build_phase(phase: *const c_char, total: 
             sift_r3_host_prog_gate_check_build(k);
         }
         let goal = if total != 0 { CBoundValue::known(total) } else { CBoundValue::unknown() };
-        transition_active(phase, goal);
+        transition_active((!phase.is_null()).then(|| core::ffi::CStr::from_ptr(phase)), goal);
         if phase_str == "scan" {
             sift_r3_host_prog_gate_check_build(30);
         }
@@ -562,7 +566,7 @@ pub unsafe extern "C" fn sift_progress_enter(
 ) {
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressEnter as i32);
-        let Some(idx) = start_frame(rel, SIFT_JOB_NONE, phase) else {
+        let Some(idx) = start_frame(rel.as_ref(), SIFT_JOB_NONE, phase) else {
             return;
         };
         let nres = sift_r3_host_prog_resource_count();

@@ -57,8 +57,8 @@ pub unsafe fn sift_explain_int(
 }
 pub unsafe fn sift_explain_pct(
     ln_ptr: &mut CExplainLine,
-    prop: *const c_char,
-    words: *const c_char,
+    prop: &core::ffi::CStr,
+    words: &core::ffi::CStr,
     pct: f64,
     flags: i32,
 ) {
@@ -69,10 +69,10 @@ pub unsafe fn sift_explain_pct(
             (ln, is_text)
         };
         if !is_text {
-            sift_r3_host_explain_prop_float(ln.es, prop, c"%".as_ptr(), pct, 1);
+            sift_r3_host_explain_prop_float(ln.es, prop, c"%", pct, 1);
         } else {
             let num = format!("{pct:.1}%");
-            text_item(ln, &num, core::ptr::null(), words, flags);
+            text_item(ln, &num, core::ptr::null(), words.as_ptr(), flags);
         }
     }
 }

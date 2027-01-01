@@ -152,7 +152,6 @@
 5	struct	CPartResult
 14	struct	CRefusalNoteView
 6	struct	CSaopInspectOut
-7	struct	CSiftArgState
 17	struct	CSiftHybridRun
 12	struct	CSiftParWorker
 18	struct	CSiftPhase

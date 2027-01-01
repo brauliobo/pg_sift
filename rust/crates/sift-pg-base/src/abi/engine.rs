@@ -423,6 +423,13 @@ pub struct CApiSpace {
     pub maint_failures: u32,
     pub last_maint_at: i64,
 }
+impl CApiSpace {
+    /// Why the file cannot shrink, when something holds it.
+    pub fn shrink_blocked_by(&self) -> Option<&'static core::ffi::CStr> {
+        // SAFETY: C stores null or a string literal here.
+        (!self.shrink_blocked_by.is_null()).then(|| unsafe { core::ffi::CStr::from_ptr(self.shrink_blocked_by) })
+    }
+}
 crate::from_zeros!(CApiSpace);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

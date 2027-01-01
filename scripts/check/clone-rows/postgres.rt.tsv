@@ -6,7 +6,6 @@
 1	const	CRT_TRY
 10	fn	bm25_raise
 4	fn	sift_crt_pg_index_list
-5	struct	SiftArgState
 1	text	Block 0 is not a metapage.
 1	text	REINDEX INDEX % rebuilds it from the table.
 1	text	Raise maintenance_work_mem.

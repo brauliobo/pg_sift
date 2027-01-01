@@ -71,14 +71,14 @@ extern bool sift_may_inspect_as(Oid user, Oid heap);
 extern bool sift_may_read_stats(void);
 extern void sift_require_stats_reader(const char *fn);
 extern void sift_require_acl(Oid relid, AclMode any_of);
-#define sift_open_target ((Relation (*)(Oid relid, LOCKMODE lock, AclMode any_of)) sift_vtbl_runtime_crt_host[78])
+#define sift_open_target ((Relation (*)(Oid relid, LOCKMODE lock, AclMode any_of)) sift_vtbl_runtime_crt_host[77])
 extern Relation sift_try_open_listed(Oid relid, LOCKMODE lock, bool *busy);
 extern Relation sift_try_index_open_nowait(Oid relid, LOCKMODE lock, bool *busy);
 extern void sift_require_writable(const char *fn);
 extern bool sift_may_inspect_rel(Oid rel);
 extern void sift_check_catalog_trigger(FunctionCallInfo fcinfo, const char *fn, const char *catalog);
 extern void sift_check_inspect(Oid relid);
-#define sift_inspect_expect ((void (*)(Oid relid, const char *want, const char *use)) sift_vtbl_runtime_crt_host[72])
+#define sift_inspect_expect ((void (*)(Oid relid, const char *want, const char *use)) sift_vtbl_runtime_crt_host[71])
 extern void sift_refuse_partitioned_index(bool partitioned, const char *name);
 extern void sift_inspect_require_ready(Relation index);
 static inline int64
@@ -153,7 +153,7 @@ enum
 };
 extern ErrorData *sift_run_in_subxact(SiftSubxactFn fn, void *arg, MemoryContext run_cx, MemoryContext err_cx, int flags);
 extern void sift_subxact_warn_free(ErrorData *e, const char *fmt, ...) pg_attribute_printf(2, 3);
-#define sift_subxact_must_rethrow ((bool (*)(const ErrorData *e)) sift_vtbl_runtime_host_pg[78])
+#define sift_subxact_must_rethrow ((bool (*)(const ErrorData *e)) sift_vtbl_runtime_host_pg[77])
 extern void sift_subxact_rethrow(ErrorData *e) __attribute__((noreturn));
 typedef enum SiftWait
 {
@@ -166,7 +166,7 @@ typedef enum SiftWait
 	SIFT_WAIT_TAIL_LOCK,		/* SiftTailShrinkLock: the cut of the free end of a file waits between two tries for the lock of its relation */
 	SIFT_WAIT_COUNT
 } SiftWait;
-#define sift_wait_event ((uint32 (*)(SiftWait w)) sift_vtbl_runtime_host_pg[79])
+#define sift_wait_event ((uint32 (*)(SiftWait w)) sift_vtbl_runtime_host_pg[78])
 extern void sift_wait(SiftWait w, long ms);
 #define SIFT_RETRY_TRIES sift_limit(retry_tries, 64)
 static __attribute__((cold, noreturn)) inline void
@@ -349,9 +349,9 @@ extern bool sift_explain_wanted(ExplainState *es);
 #endif
 #define SIFT_PROGRESS_UNITS 4096
 struct ExplainState;
-#define sift_progress_begin ((bool (*)(Relation index, SiftJob job)) sift_vtbl_runtime_crt[41])
-#define sift_progress_phase ((void (*)(Relation index, const char *phase)) sift_vtbl_runtime_crt[47])
-#define sift_progress_end ((void (*)(bool began)) sift_vtbl_runtime_crt[44])
+#define sift_progress_begin ((bool (*)(Relation index, SiftJob job)) sift_vtbl_runtime_crt[39])
+#define sift_progress_phase ((void (*)(Relation index, const char *phase)) sift_vtbl_runtime_crt[45])
+#define sift_progress_end ((void (*)(bool began)) sift_vtbl_runtime_crt[42])
 extern void sift_progress_end_more(bool began, bool more);
 extern bool sift_progress_notices;
 extern void sift_progress_build(Relation rel, Relation index, const char *phase);
@@ -453,7 +453,7 @@ extern SiftPlanWork *sift_plan_work;
 extern void sift_xact_touch(void);
 extern void sift_syscache_register(int cacheid, SyscacheCallbackFunction fn, Datum arg);
 extern int sift_xact_callback(XactCallback fn, void *arg);
-#define sift_xact_keep_for_statement ((void (*)(XactCallback fn)) sift_vtbl_runtime_host_pg[80])
+#define sift_xact_keep_for_statement ((void (*)(XactCallback fn)) sift_vtbl_runtime_host_pg[79])
 extern void sift_subxact_callback(SubXactCallback fn, void *arg);
 static inline bool
 sift_xact_is_end(XactEvent event)
@@ -666,8 +666,6 @@ extern void sift_mops_reclaim_space(const SiftMaintOps *ops, Relation index, int
 extern IndexBulkDeleteResult *sift_mops_bulkdelete(const SiftMaintOps *ops, IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *callback_state);
 extern IndexBulkDeleteResult *sift_mops_vacuumcleanup(const SiftMaintOps *ops, IndexVacuumInfo *info, IndexBulkDeleteResult *stats);
 extern Relation sift_mops_open_maintain(const SiftMaintOps *ops, Oid indexoid);
-extern Datum sift_mops_sql_promote(const SiftMaintOps *ops, PG_FUNCTION_ARGS);
-extern Datum sift_mops_sql_merge(const SiftMaintOps *ops, PG_FUNCTION_ARGS);
 extern int	sift_mops_rewrite(const SiftMaintOps *ops, Relation index);
 extern int64 sift_maint_orphan_sweep(Relation index);
 #ifdef SIFT_TESTING

@@ -242,7 +242,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
                 let _ = pg::progress_begin(index, c"space", -1)?;
                 vac_owed = pg::vacuum_owes(vc.ops, vc.info)?;
                 if !vac_owed {
-                    reclaim_space_impl(vc.ops, index, msg_level)?;
+                    reclaim_space_impl(vc.ops, &*index, msg_level)?;
                 }
                 Ok(())
             });

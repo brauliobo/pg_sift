@@ -69,11 +69,8 @@ PG_FUNCTION_INFO_V1(sift_matchsel);
 PG_FUNCTION_INFO_V1(sift_score);
 PG_FUNCTION_INFO_V1(sift_max_score);
 PG_FUNCTION_INFO_V1(sift_highlight);
-PG_FUNCTION_INFO_V1(sift_tokenize);
 PG_FUNCTION_INFO_V1(sift_parse_query);
 PG_FUNCTION_INFO_V1(sift_field_query);
-PG_FUNCTION_INFO_V1(sift_promote);
-PG_FUNCTION_INFO_V1(sift_merge);
 PG_FUNCTION_INFO_V1(sift_segments);
 PG_FUNCTION_INFO_V1(sift_segment_postings);
 PG_FUNCTION_INFO_V1(sift_verify);
@@ -82,7 +79,6 @@ PG_FUNCTION_INFO_V1(sift_version);
 PG_FUNCTION_INFO_V1(sift_build_info);
 PG_FUNCTION_INFO_V1(sift_json_build_object);
 PG_FUNCTION_INFO_V1(sift_index_info);
-PG_FUNCTION_INFO_V1(sift_index_format);
 PG_FUNCTION_INFO_V1(sift_worker_state);
 PG_FUNCTION_INFO_V1(sift_worker_history);
 PG_FUNCTION_INFO_V1(sift_col_handler);
@@ -95,8 +91,6 @@ PG_FUNCTION_INFO_V1(sift_col_leaves);
 PG_FUNCTION_INFO_V1(sift_col_sections);
 PG_FUNCTION_INFO_V1(sift_col_verify);
 PG_FUNCTION_INFO_V1(sift_col_repair);
-PG_FUNCTION_INFO_V1(sift_col_promote);
-PG_FUNCTION_INFO_V1(sift_col_merge);
 PG_FUNCTION_INFO_V1(sift_col_maintain);
 PG_FUNCTION_INFO_V1(sift_col_maintenance_due);
 PG_FUNCTION_INFO_V1(sift_col_maintenance_status);
@@ -125,7 +119,7 @@ static int	test_masks = 0;
 #endif
 StaticAssertDecl(BLCKSZ - MAXALIGN(SizeOfPageHeaderData) == 8168 && SIFT_OFFMASK_WORDS == 8 && offsetof(SiftVis, heap_pages) + sizeof(int64) == sizeof(SiftVis), "SiftVis ABI");
 extern Datum sift_rs_core_cb(uint32 id, void *a, uint64 b);
-#define sift_rs_vis_stream_next ((SiftStatus (*)(SiftVis *v, BlockNumber *out_blk, uint64 *out_seq, SiftErrBuf *err)) sift_vtbl_runtime_host_pg[73])
+#define sift_rs_vis_stream_next ((SiftStatus (*)(SiftVis *v, BlockNumber *out_blk, uint64 *out_seq, SiftErrBuf *err)) sift_vtbl_runtime_host_pg[72])
 static const relopt_parse_elt sift_relopt_tab[] = {
 	SIFT_MAINT_RELOPTS,
 	{"k1", RELOPT_TYPE_REAL, offsetof(SiftOptions, k1)}, {"b", RELOPT_TYPE_REAL, offsetof(SiftOptions, b)},
@@ -631,6 +625,9 @@ IndexAmRoutine * sift_am_routine(int strategies, int support, bool multicol) {
 	am->amparallelvacuumoptions = VACUUM_OPTION_PARALLEL_BULKDEL;
 	am->amkeytype = InvalidOid;
 	return am;
+}
+SiftStatus sift_result_desc(FunctionCallInfo fcinfo, TupleDesc *td, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, td) == TYPEFUNC_COMPOSITE, "return type must be a row type"));
 }
 Datum sift_result_row(FunctionCallInfo fcinfo, Datum *values, bool *nulls) {
 	TupleDesc	td;

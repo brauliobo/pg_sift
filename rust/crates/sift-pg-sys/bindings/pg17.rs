@@ -6243,6 +6243,7 @@ unsafe extern "C-unwind" {
     pub fn OutputFunctionCall(flinfo: *mut FmgrInfo, val: Datum) -> *mut ::core::ffi::c_char;
     pub fn OidOutputFunctionCall(functionId: Oid, val: Datum) -> *mut ::core::ffi::c_char;
     pub fn get_fn_expr_argtype(flinfo: *mut FmgrInfo, argnum: ::core::ffi::c_int) -> Oid;
+    pub fn AggCheckCallContext(fcinfo: FunctionCallInfo, aggcontext: *mut MemoryContext) -> ::core::ffi::c_int;
     pub fn ScanKeyInit(
         entry: ScanKey,
         attributeNumber: AttrNumber,
@@ -8127,6 +8128,7 @@ pub const ERRCODE_PROGRAM_LIMIT_EXCEEDED: i32 = 261;
 pub const ERRCODE_SYNTAX_ERROR: i32 = 16801924;
 pub const ERRCODE_SYSTEM_ERROR: i32 = 517;
 pub const ERRCODE_UNDEFINED_COLUMN: i32 = 50360452;
+pub const ERRCODE_UNDEFINED_FUNCTION: i32 = 52461700;
 pub const ERRCODE_UNDEFINED_OBJECT: i32 = 67137668;
 pub const ERRCODE_UNDEFINED_TABLE: i32 = 16908420;
 pub const ERRCODE_WRONG_OBJECT_TYPE: i32 = 151027844;
@@ -8356,6 +8358,7 @@ pub const TYPALIGN_DOUBLE: ::core::ffi::c_char = 100;
 pub const TYPALIGN_INT: ::core::ffi::c_char = 105;
 pub const TYPALIGN_SHORT: ::core::ffi::c_char = 115;
 pub const TYPECACHE_BTREE_OPFAMILY: i32 = 512;
+pub const TYPECACHE_CMP_PROC_FINFO: i32 = 64;
 pub const TYPECACHE_EQ_OPR: i32 = 1;
 pub const TYPECACHE_EQ_OPR_FINFO: i32 = 32;
 pub const TYPECACHE_GT_OPR: i32 = 4;

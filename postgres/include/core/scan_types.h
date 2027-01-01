@@ -308,10 +308,10 @@ typedef struct SiftParBarrier
 } SiftParBarrier;
 typedef struct SiftParMember SiftParMember;
 extern bool sift_par_launch(SiftParLeader *ldr, const char *what, Relation index, int nworkers, SiftParMember *phase);
-#define sift_par_barrier_init ((void (*)(SiftParBarrier *b)) sift_vtbl_runtime_crt_host[93])
+#define sift_par_barrier_init ((void (*)(SiftParBarrier *b)) sift_vtbl_runtime_crt_host[92])
 #define sift_par_barrier_join ((void (*)(SiftParMember *m, SiftParBarrier *b, ParallelContext *pcxt)) sift_vtbl_runtime_crt[36])
 #define sift_par_barrier_await ((void (*)(SiftParMember *m, int nparticipants, uint32 wait_event)) sift_vtbl_runtime_host_pg[45])
-#define sift_par_barrier_arrive ((bool (*)(SiftParMember *m, uint32 wait_event)) sift_vtbl_runtime_crt_host[92])
+#define sift_par_barrier_arrive ((bool (*)(SiftParMember *m, uint32 wait_event)) sift_vtbl_runtime_crt_host[91])
 #define sift_par_barrier_lead ((void (*)(SiftParMember *m, uint32 wait_event)) sift_vtbl_runtime_host_pg[47])
 #define sift_par_barrier_finish ((void (*)(SiftParMember *m)) sift_vtbl_runtime_host_pg[46])
 #define sift_par_barrier_leave ((void (*)(SiftParMember *m)) sift_vtbl_runtime_host_pg[48])
@@ -663,8 +663,6 @@ extern PGDLLEXPORT Datum sift_highlight(PG_FUNCTION_ARGS);		/* (text, text, text
 extern PGDLLEXPORT Datum sift_tokenize(PG_FUNCTION_ARGS);		/* SRF */
 extern PGDLLEXPORT Datum sift_parse_query(PG_FUNCTION_ARGS);	/* (text, regclass) text */
 extern PGDLLEXPORT Datum sift_field_query(PG_FUNCTION_ARGS);	/* (text, text, regclass) text */
-extern PGDLLEXPORT Datum sift_promote(PG_FUNCTION_ARGS);		/* (regclass) int */
-extern PGDLLEXPORT Datum sift_merge(PG_FUNCTION_ARGS);			/* (regclass) int */
 extern PGDLLEXPORT Datum sift_segments(PG_FUNCTION_ARGS);		/* SRF */
 extern PGDLLEXPORT Datum sift_segment_postings(PG_FUNCTION_ARGS);	/* SRF */
 extern PGDLLEXPORT Datum sift_verify(PG_FUNCTION_ARGS);			/* (regclass, bool) void */
@@ -675,7 +673,6 @@ extern PGDLLEXPORT Datum sift_index_format(PG_FUNCTION_ARGS);	/* (regclass) reco
 extern PGDLLEXPORT Datum sift_worker_state(PG_FUNCTION_ARGS);	/* (regclass) record */
 extern Datum sift_worker_state_dir(PG_FUNCTION_ARGS);
 extern Datum sift_worker_history_dir(PG_FUNCTION_ARGS);
-extern PGDLLEXPORT Datum sift_progress_rows(PG_FUNCTION_ARGS);	/* () setof record: the maintenance jobs that run now (sift.progress) */
 extern PGDLLEXPORT Datum sift_quarantine_rows(PG_FUNCTION_ARGS);	/* () setof record: the index files recorded as damaged in this database */
 extern PGDLLEXPORT Datum sift_worker_history(PG_FUNCTION_ARGS);	/* (regclass) record: when the last step ended well, its job and time, the failures noted */
 extern PGDLLEXPORT Datum sift_json_build_object(PG_FUNCTION_ARGS);	/* (VARIADIC "any") json */

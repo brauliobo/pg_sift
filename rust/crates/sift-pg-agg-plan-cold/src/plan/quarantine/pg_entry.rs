@@ -97,8 +97,8 @@ unsafe extern "C" {
     pub fn RelationIdGetRelation(relid: u32) -> *mut sift_abi::HostRel;
     pub fn unpack_sql_state(sqlerrcode: c_int) -> *const c_char;
     pub fn LocalExecuteInvalidationMessage(msg: *mut core::ffi::c_char);
-    pub fn sift_result_row(fcinfo: *mut sift_abi::HostCallInfo, vals: *mut u64, nulls: *mut bool) -> u64;
 }
+pub use sift_pg_base::pg::server::sift_result_row;
 const QUAR_TABLE: &CStr = c"sift_quarantine_2";
 unsafe extern "C" fn init_quar_table(at: *mut c_void, _arg: *mut c_void) {
     // SAFETY: the registry passes the new segment, which `quar_table` asked for with this size.

@@ -175,12 +175,12 @@ pub(crate) unsafe fn sift_rs_r3_par_barrier_lead(m: *mut CParMember, wait_event:
 pub(crate) unsafe fn sift_rs_r3_par_launch(
     ldr: *mut sift_abi::HostParallelLeader,
     what: *const c_char,
-    index: *mut HostRel,
+    index: &HostRel,
     nworkers: i32,
     phase: *mut CParMember,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let res = sift_r3_host_par_launch_core(ldr, what, index.cast(), nworkers);
+        let res = sift_r3_host_par_launch_core(ldr, what, index.as_ptr().cast(), nworkers);
         let attached = matches!(res, Ok(true));
         if !attached {
             if !phase.is_null() {

@@ -1,15 +1,7 @@
-//! Safe Rust decision, wire-header codec, and function-name resolution logic for
-//! `sift.arg_max` / `sift.arg_min` (`src/agg/argext/sql.h`), `#![forbid(unsafe_code)]`.
+//! Which of `sift.arg_max` and `sift.arg_min` a call names, `#![forbid(unsafe_code)]`.
 
 pub const SIFT_ARG_MAX: i32 = 0;
 pub const SIFT_ARG_MIN: i32 = 1;
-
-/// Returns whether `cmp` improves upon the current winning value under `dir`.
-#[inline]
-#[must_use]
-pub const fn argext_is_better(dir: i32, cmp_res: i32) -> bool {
-    if dir == SIFT_ARG_MAX { cmp_res > 0 } else { cmp_res < 0 }
-}
 
 /// Classifies an `Aggref` function name in schema `sift` into `SIFT_ARG_MAX`,
 /// `SIFT_ARG_MIN`, or `-1`.

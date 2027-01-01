@@ -354,7 +354,7 @@ pub unsafe fn sift_col_shred_keeps_image(a: *const SiftColShredAdapter, attno: c
 pub unsafe fn sift_col_shred_set_base(a: *mut SiftColShredAdapter, attno: c_int, base: c_int) {
     unsafe { (&mut *(&*a).attr.add(attno as usize)).base = base };
 }
-unsafe fn keep_payload(v: &mut SiftColValue, sh: *const c_void, mcxt: *mut HostMemCtx, key: i32, slot: u32) {
+unsafe fn keep_payload(v: &mut SiftColValue, sh: *const c_void, mcxt: &HostMemCtx, key: i32, slot: u32) {
     unsafe {
         let mut len = 0u32;
         let mut tag = 0u8;
@@ -362,7 +362,7 @@ unsafe fn keep_payload(v: &mut SiftColValue, sh: *const c_void, mcxt: *mut HostM
         if p.is_null() {
             return;
         }
-        let dst = host_alloc_in(mcxt, len as usize, 8, false).cast::<u8>();
+        let dst = host_alloc_in(mcxt.as_ptr(), len as usize, 8, false).cast::<u8>();
         if dst.is_null() {
             return;
         }
@@ -377,7 +377,7 @@ unsafe fn keep_payload(v: &mut SiftColValue, sh: *const c_void, mcxt: *mut HostM
 unsafe fn set_value(
     v: &mut SiftColValue,
     sh: *const c_void,
-    mcxt: *mut HostMemCtx,
+    mcxt: &HostMemCtx,
     text: *const c_char,
     col: c_int,
     shred_type: c_int,
@@ -462,7 +462,15 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                     LeafKind::RootCol => {
                         let mut ci = SpecColInfo::default();
                         sift_flip7_jsonb_spec_col(a.spec.cast(), lf.col, &mut ci);
-                        set_value(&mut *row_ref.val.add(base_slot + l), a.sh, mcxt, text, lf.col, ci.shred_type, 0);
+                        set_value(
+                            &mut *row_ref.val.add(base_slot + l),
+                            a.sh,
+                            sift_pg_base::pg::context(mcxt),
+                            text,
+                            lf.col,
+                            ci.shred_type,
+                            0,
+                        );
                     }
                     LeafKind::Group => {
                         let mut n = 0u32;
@@ -476,7 +484,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                             gv.overflow = lstate == SIFT_SHRED_OVERFLOW;
                             gv.tag = ltag;
                             if gv.overflow {
-                                keep_payload(gv, a.sh, mcxt, -(1 + lf.group), 0);
+                                keep_payload(gv, a.sh, sift_pg_base::pg::context(mcxt), -(1 + lf.group), 0);
                             }
                             continue;
                         }
@@ -515,7 +523,15 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                                             slot_v.len = klen;
                                         }
                                     } else {
-                                        set_value(slot_v, a.sh, mcxt, text, cl.col, ci.shred_type, k as u32);
+                                        set_value(
+                                            slot_v,
+                                            a.sh,
+                                            sift_pg_base::pg::context(mcxt),
+                                            text,
+                                            cl.col,
+                                            ci.shred_type,
+                                            k as u32,
+                                        );
                                     }
                                 }
                             }

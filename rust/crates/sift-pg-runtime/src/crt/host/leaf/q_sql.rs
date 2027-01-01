@@ -13,6 +13,7 @@ use crate::csys::{par_pool, sql_api, store_qual};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::{mem, ptr};
+use sift_abi::HostRel;
 use sift_abi::PgNode;
 use sift_pg_agg_plan_cold::plan::maint::inspect;
 use sift_pg_agg_plan_cold::plan::quarantine::pg_entry::quarantine_state;
@@ -29,33 +30,30 @@ sift_pg_base::pg_backend_local! {
 }
 /// The new table is zeroed, and that is how the counters start.
 extern "C" fn par_lease_init(_table: *mut c_void, _arg: *mut c_void) {}
-pub(crate) unsafe fn sql_rel_am(p0: *const u8) -> u64 {
-    unsafe {
-        let mut raw = [0u32; 20];
-        pg::sift_crt_pg_relation_info(p0.cast(), raw.as_mut_ptr().cast());
-        u64::from(raw[3])
-    }
+pub(crate) fn sql_rel_am(rel: &HostRel) -> u32 {
+    let mut raw = [0u32; 20];
+    // SAFETY: the relation is open, and the record is writable.
+    unsafe { pg::sift_crt_pg_relation_info(rel.as_ptr().cast(), raw.as_mut_ptr().cast()) };
+    raw[3]
 }
-pub(crate) unsafe fn sql_now_and_wal(p0: *mut u8, p1: *mut u8) -> u64 {
-    unsafe {
-        p0.cast::<i64>().write_unaligned(crate::crt::host::sift_r3_host_now_us());
-        p1.cast::<u64>().write_unaligned(pgWalUsage.wal_bytes);
-        0
-    }
+/// The time, and the bytes of WAL that this backend has written.
+pub(crate) fn sql_now_and_wal() -> (i64, u64) {
+    // SAFETY: only this backend writes its counters.
+    unsafe { (crate::crt::host::sift_r3_host_now_us(), pgWalUsage.wal_bytes) }
 }
-pub(crate) unsafe fn sql_note_maint_obs(p0: *const u8) -> u64 {
+/// A finished step of `sift.maintain()`.
+pub(crate) struct MaintObs<'a> {
+    pub(crate) relid: u32,
+    pub(crate) eff_step: u32,
+    pub(crate) start_ts: i64,
+    pub(crate) wal_delta: u64,
+    pub(crate) duration_ms: u64,
+    pub(crate) res: &'a sql_api::CMaintainResult,
+}
+pub(crate) fn sql_note_maint_obs(o: &MaintObs<'_>) {
+    // SAFETY: notes a finished step in shared memory from the backend thread.
     unsafe {
-        #[repr(C)]
-        struct CObs {
-            relid: u32,
-            eff_step: u32,
-            start_ts: i64,
-            wal_delta: u64,
-            duration_ms: u64,
-            res: *const sql_api::CMaintainResult,
-        }
-        let o = &*p0.cast::<CObs>();
-        let r = &*o.res;
+        let r = o.res;
         let db = crate::crt::host::pg_syms::MyDatabaseId;
         if !r.busy {
             inspect::sift_maint_rel_obs_note_run(db, o.relid, o.wal_delta, o.duration_ms, 0, 0, 5);
@@ -78,17 +76,13 @@ pub(crate) unsafe fn sql_note_maint_obs(p0: *const u8) -> u64 {
                 sqlstate: 0,
             },
         );
-        0
     }
 }
-pub(crate) unsafe fn sql_api_close(p0: *mut u8, i0: i64) -> u64 {
-    unsafe {
-        let r = &mut *p0.cast::<sql_api::CApiRel>();
-        if !r.rel.is_null() {
-            relation_close(r.rel, i0 as i32);
-            r.rel = ptr::null_mut();
-        }
-        0
+pub(crate) fn sql_api_close(r: &mut sql_api::CApiRel, lock: c_int) {
+    if !r.rel.is_null() {
+        // SAFETY: the record owns one open of the relation.
+        unsafe { relation_close(r.rel, lock) };
+        r.rel = ptr::null_mut();
     }
 }
 pub(crate) fn store_cat_am(i0: i64) -> u64 {

@@ -11,6 +11,8 @@ macro_rules! pg_reads {
 }
 
 #[cfg(feature = "host-pg")]
+pub mod arg_extreme;
+#[cfg(feature = "host-pg")]
 pub mod ast;
 #[cfg(feature = "host-pg")]
 pub mod borrow;
@@ -53,6 +55,8 @@ pub mod executor;
 pub mod exprs;
 #[cfg(feature = "host-pg")]
 pub mod externs;
+mod held;
+pub use held::{Held, held};
 pub mod float4;
 #[cfg(feature = "host-pg")]
 pub mod frame;
@@ -153,7 +157,7 @@ pub use heavy_lock::{HeavyLock, HeldHeavyLock, PartLock};
 #[cfg(feature = "host-pg")]
 pub use list::{list_iter, list_len, list_nth, list_nth_int, list_nth_oid, list_oids};
 #[cfg(feature = "host-pg")]
-pub use mcxt::{McxtRef, PgMcxtGuard, PgMemCtx, mcxt_current, mcxt_switch};
+pub use mcxt::{McxtRef, PgMcxtGuard, PgMemCtx, context, mcxt_current, mcxt_switch};
 #[cfg(feature = "host-pg")]
 pub use mem::{alloc_typed, alloc_typed_in, grow_typed};
 pub use mem::{checked_array_bytes, checked_grow_cap, zero_grown_tail};

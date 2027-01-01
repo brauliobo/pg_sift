@@ -4,35 +4,36 @@ use crate::crt::host::pg_syms::{
     ACCESS_SHARE_LOCK, CErrorDataHead, FreeErrorData, MyDatabaseId, relation_close, sift_catalog,
 };
 use crate::crt::host::{ERRCODE_WRONG_OBJECT_TYPE, pg_err};
-use crate::csys::sql_api::CApiRel;
+use crate::csys::sql_api::{CApiRel, opt_cstr};
 use crate::csys::sql_status::{CStatusCandidate, CStatusResult};
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
-use sift_abi::PgNode;
+use sift_abi::{HostRel, PgNode};
 use sift_host::SiftError;
+use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::sql_call::SetRows;
 use sift_pg_sys::pg::{IndexGetRelation, ProgressCommandType};
-pub(crate) unsafe fn sql_tbl_opts_unapp(a_p0: *mut u8) -> Result<u64, SiftError> {
+pub(crate) fn sql_tbl_opts_unapp(rel: &HostRel) -> Result<bool, SiftError> {
+    // SAFETY: the relation is open.
     unsafe {
-        if !crate::crt::host::pg_syms::sift_tbl_is_table(a_p0.cast()) {
-            return Ok(0);
+        if !crate::crt::host::pg_syms::sift_tbl_is_table(rel.as_ptr().cast()) {
+            return Ok(false);
         }
-        let peek = crate::crt::host::io_meta::sift_meta_peek_format(a_p0.cast());
+        let peek = crate::crt::host::io_meta::sift_meta_peek_format(rel.as_ptr().cast());
         if peek.status != crate::abi::consts::SIFT_FMT_KNOWN {
-            return Ok(0);
+            return Ok(false);
         }
-        pg::sift_crt_pg_unapplied(a_p0.cast(), u64::from(peek.major))
+        Ok(pg::sift_crt_pg_unapplied(rel.as_ptr().cast(), u64::from(peek.major))? != 0)
     }
 }
-pub(crate) unsafe fn sql_l0_backlog_due(a_p0: *mut u8) -> Result<u64, SiftError> {
+pub(crate) fn sql_l0_backlog_due(rel: &HostRel) -> Result<bool, SiftError> {
+    // SAFETY: the relation is open, and the record is read only during the call.
     unsafe {
-        let rel = a_p0;
-        let peek = crate::crt::host::io_meta::sift_meta_peek_format(rel.cast());
-        let is_tbl = crate::crt::host::pg_syms::sift_tbl_is_table(rel.cast());
+        let peek = crate::crt::host::io_meta::sift_meta_peek_format(rel.as_ptr().cast());
+        let is_tbl = crate::crt::host::pg_syms::sift_tbl_is_table(rel.as_ptr().cast());
         let inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, is_tbl);
-        let mut tmp = CApiRel::default();
-        tmp.rel = rel.cast();
-        tmp.inspect = inspect.cast();
-        pg::sift_crt_pg_backlog((&raw mut tmp).cast())
+        let mut tmp = CApiRel { rel: rel.as_ptr(), inspect: inspect.cast(), ..CApiRel::default() };
+        Ok(pg::sift_crt_pg_backlog((&raw mut tmp).cast())? != 0)
     }
 }
 fn inspectable_relation(relid: u32) -> Result<u32, SiftError> {
@@ -44,9 +45,9 @@ fn inspectable_relation(relid: u32) -> Result<u32, SiftError> {
         Ok(oid)
     }
 }
-pub(crate) unsafe fn sql_api_open(a_p0: *mut CApiRel, a_u0: u64, a_i0: i64) -> Result<(), SiftError> {
+pub(crate) fn sql_api_open(relid: u32, lock: c_int) -> Result<CApiRel, SiftError> {
+    // SAFETY: the relation is opened here, and closed again on every error.
     unsafe {
-        let (out, relid, lock) = (&mut *a_p0, a_u0 as u32, a_i0 as c_int);
         crate::crt::host::sql_inspect::inspect_expect_inner(relid, ptr::null(), ptr::null())?;
         let verified = inspectable_relation(relid)?;
         let heap = IndexGetRelation(verified, true);
@@ -55,7 +56,7 @@ pub(crate) unsafe fn sql_api_open(a_p0: *mut CApiRel, a_u0: u64, a_i0: i64) -> R
         }
         let rel = crate::crt::host::open_relation(verified, lock)?;
         crate::crt::host::sql_inspect::check_inspect_inner(verified)?;
-        let am_oid = crate::crt::host::leaf::q_sql::sql_rel_am(rel) as u32;
+        let am_oid = crate::crt::host::leaf::q_sql::sql_rel_am(&*rel.cast::<HostRel>());
         let cat = &*sift_catalog();
         let api_am: u32 = if am_oid == cat.am {
             0
@@ -78,7 +79,9 @@ pub(crate) unsafe fn sql_api_open(a_p0: *mut CApiRel, a_u0: u64, a_i0: i64) -> R
         let mut o = [0u32; 5];
         pg::sift_crt_pg_locator(rel.cast(), o.as_mut_ptr().cast());
         if (o[4] & 0xFF) as u8 == b'i' {
-            if let Err(e) = crate::crt::host::sql_inspect::inspect_require_ready_inner(rel.cast()) {
+            if let Err(e) =
+                crate::crt::host::sql_inspect::inspect_require_ready_inner(&*rel.cast::<sift_abi::HostRel>())
+            {
                 relation_close(rel.cast(), lock);
                 return Err(e);
             }
@@ -91,9 +94,7 @@ pub(crate) unsafe fn sql_api_open(a_p0: *mut CApiRel, a_u0: u64, a_i0: i64) -> R
             return Err(SiftError::corrupt_other_data(msg));
         }
         let inspect = crate::crt::meta_peek::sift_meta_inspect_ops(peek, api_am == 2);
-        out.rel = rel.cast();
-        out.am = api_am;
-        out.peek = crate::csys::sql_api::CMetaPeek {
+        let peek = crate::csys::sql_api::CMetaPeek {
             status: peek.status,
             major: peek.major,
             minor: peek.minor,
@@ -101,8 +102,7 @@ pub(crate) unsafe fn sql_api_open(a_p0: *mut CApiRel, a_u0: u64, a_i0: i64) -> R
             magic: peek.magic,
             used: peek.used,
         };
-        out.inspect = inspect.cast();
-        Ok(())
+        Ok(CApiRel { rel: rel.cast(), am: api_am, peek, inspect: inspect.cast() })
     }
 }
 pub(crate) fn sql_maint_f2_probe(a_u0: u64) -> Result<bool, SiftError> {
@@ -121,9 +121,17 @@ pub(crate) fn sql_relid_is_der(a_u0: u64) -> bool {
     let am = crate::crt::host::leaf::queries::relid_relam(a_u0 as u32);
     unsafe { crate::crt::host::pg_syms::sift_am_oid_is_derived(am) }
 }
-pub(crate) unsafe fn sql_status_peek_ops(a_p0: *mut CApiRel) -> (*mut u8, *mut u8, u64, u64, u64) {
+pub(crate) struct StatusPeek<'a> {
+    pub(crate) is_readable: bool,
+    pub(crate) quarantined: bool,
+    pub(crate) reason: Option<&'a CStr>,
+    pub(crate) note: Option<&'a CStr>,
+    pub(crate) journal: bool,
+}
+/// Reads what the metapage says of the relation of `r`. The texts live as long as it is open.
+pub(crate) fn sql_status_peek_ops<'a>(r: &mut CApiRel, _open: &'a HostRel) -> StatusPeek<'a> {
+    // SAFETY: the relation is open, and the texts are null or C strings of its access method.
     unsafe {
-        let r = &mut *a_p0;
         let mut o = [0u32; 5];
         pg::sift_crt_pg_locator(r.rel.cast(), o.as_mut_ptr().cast());
         let is_idx = (o[4] & 0xFF) as u8 == b'i';
@@ -141,9 +149,9 @@ pub(crate) unsafe fn sql_status_peek_ops(a_p0: *mut CApiRel) -> (*mut u8, *mut u
         let quar_flag = is_idx && sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined(r.rel);
         let q = (peek.status != 3 && (peek.flags & 0x0004_0000) != 0) || quar_flag;
         let quar_reason = if q && is_idx {
-            sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_reason(r.rel).cast()
+            sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_reason(r.rel).cast::<c_char>()
         } else {
-            ptr::null_mut()
+            ptr::null()
         };
         let inspect_note = if !r.inspect.is_null() && (r.am as usize) < 6 {
             *r.inspect
@@ -157,18 +165,23 @@ pub(crate) unsafe fn sql_status_peek_ops(a_p0: *mut CApiRel) -> (*mut u8, *mut u
             && peek.major == 1
             && !inspect_note.is_null()
             && crate::crt::host::pg_syms::sift_col_is_scope_journal(r.rel);
-        (quar_reason, crate::ffi_ptr(inspect_note), u64::from(compat), u64::from(quar_flag), u64::from(scope_journal))
+        StatusPeek {
+            is_readable: compat,
+            quarantined: quar_flag,
+            reason: opt_cstr(quar_reason),
+            note: opt_cstr(inspect_note),
+            journal: scope_journal,
+        }
     }
 }
-pub(crate) unsafe fn sql_collect_cands(a_u0: u64, a_u1: u64) -> Result<(*mut u8, u64), SiftError> {
+pub(crate) fn sql_collect_cands(relid: Option<u32>) -> Result<Vec<CStatusCandidate>, SiftError> {
+    // SAFETY: the catalog is set up, and each row of pg_class is read inside the scan.
     unsafe {
-        let has_relid = a_u0 != 0;
-        let target_relid = a_u1 as u32;
         let cat = &*sift_catalog();
         let mut cands = std::vec::Vec::<CStatusCandidate>::new();
         crate::crt::host::leaf::op::scan_pg_class(|row_buf| {
             let oid = row_buf.as_ptr().cast::<u32>().read_unaligned();
-            if has_relid && oid != target_relid {
+            if relid.is_some_and(|relid| relid != oid) {
                 return Ok(());
             }
             let relam = row_buf.as_ptr().add(84).cast::<u32>().read_unaligned();
@@ -204,13 +217,11 @@ pub(crate) unsafe fn sql_collect_cands(a_u0: u64, a_u1: u64) -> Result<(*mut u8,
             cands.push(CStatusCandidate { relid: oid, heap, am: api_am, valid, building: false });
             Ok(())
         })?;
-        let n = cands.len();
-        let p =
-            crate::crt::host::palloc_copy_bytes(cands.as_ptr().cast(), n * core::mem::size_of::<CStatusCandidate>())?;
-        Ok((p, n as u64))
+        Ok(cands)
     }
 }
-pub(crate) unsafe fn sql_active_idxs() -> Result<(*mut u8, u64), SiftError> {
+pub(crate) fn sql_active_idxs() -> Result<Vec<u32>, SiftError> {
+    // SAFETY: it reads the status of the backends and their locks.
     unsafe {
         let (mut oids, mut reindex) = (Vec::new(), Vec::new());
         let nbe = pg::sift_crt_pg_backend_count()?;
@@ -239,54 +250,53 @@ pub(crate) unsafe fn sql_active_idxs() -> Result<(*mut u8, u64), SiftError> {
             }
             pg::sift_crt_pg_lock_free(ld.cast());
         }
-        let n = oids.len();
-        let p = crate::crt::host::palloc_copy_bytes(oids.as_ptr().cast(), n * 4)?;
-        Ok((p, n as u64))
+        Ok(oids)
     }
 }
-pub(crate) unsafe fn sql_status_guarded(
-    a_p0: *mut u8,
-    a_p1: *mut u8,
-    a_p2: *mut sift_abi::HostMemCtx,
-) -> Result<u64, SiftError> {
+pub(crate) fn sql_status_guarded(
+    cand: &CStatusCandidate,
+    row: &mut CStatusResult,
+    scratch: McxtRef<'_>,
+) -> Result<bool, SiftError> {
+    let mut error = core::ptr::null_mut();
+    let mut listed: u64 = 0;
+    let rollback = row.check_derived_lag || crate::csys::sql_api::api_am_is_derived(cand.am);
+    // SAFETY: the C function fills the row only during the call, and the error it copies lives in the scratch context.
     unsafe {
-        let (cand, row, scratch) = (a_p0, a_p1, a_p2);
-        let mut sa_p3 = core::ptr::null_mut();
-        let mut sa_u1: u64 = 0;
-        let rollback = (*row.cast::<CStatusResult>()).check_derived_lag
-            || crate::csys::sql_api::api_am_is_derived((*cand.cast::<CStatusCandidate>()).am);
-        pg::sift_crt_pg_status_row(cand.cast(), row.cast(), scratch, rollback, &mut sa_p3, &mut sa_u1)?;
-        if !sa_p3.is_null() {
-            let ed = &*sa_p3.cast::<CErrorDataHead>();
-            let message = crate::csys::sql_api::opt_cstr(ed.message).unwrap_or_default();
-            let noted =
-                crate::csys::sql_status::sift_rs_status_row_unreadable(&mut *row.cast(), &*cand.cast(), message);
-            FreeErrorData(sa_p3.cast());
-            noted?;
-            Ok(1)
-        } else {
-            Ok(sa_u1)
+        pg::sift_crt_pg_status_row(
+            ptr::from_ref(cand).cast_mut().cast(),
+            ptr::from_mut(row).cast(),
+            scratch.as_ptr(),
+            rollback,
+            &mut error,
+            &mut listed,
+        )?;
+        if error.is_null() {
+            return Ok(listed != 0);
         }
+        let message = opt_cstr((*error.cast::<CErrorDataHead>()).message).unwrap_or_default();
+        let noted = crate::csys::sql_status::sift_rs_status_row_unreadable(row, cand, message);
+        FreeErrorData(error.cast());
+        noted?;
+        Ok(true)
     }
 }
-pub(crate) unsafe fn sql_status_emit(a_p0: *mut u8, a_p1: *mut CStatusResult, a_u0: u64) -> Result<(), SiftError> {
+pub(crate) fn sql_status_emit(rows: &mut SetRows<'_>, row: &CStatusResult, with_health: bool) -> Result<(), SiftError> {
+    // SAFETY: each value of the row was made for its column, and the text of the lag lives as long as the row.
     unsafe {
-        let row = &mut *a_p1;
-        if a_u0 != 0 {
-            const N: usize = crate::csys::sql_status::ST_NCOLS;
-            let mut v = [0usize; N + 1];
-            let mut nulls = [false; N + 1];
-            v[..N].copy_from_slice(&row.v);
-            nulls[..N].copy_from_slice(&row.nulls);
-            if row.derived_lag.is_null() {
-                nulls[N] = true;
-            } else {
-                v[N] = pg::sift_crt_pg_cstring_text(row.derived_lag)?;
-            }
-            pg::sift_crt_pg_put_values(a_p0.cast(), v.as_mut_ptr().cast(), nulls.as_mut_ptr().cast())
-        } else {
-            pg::sift_crt_pg_put_values(a_p0.cast(), row.v.as_mut_ptr().cast(), row.nulls.as_mut_ptr().cast())
+        if !with_health {
+            return rows.put(&row.v, &row.nulls);
         }
+        const N: usize = crate::csys::sql_status::ST_NCOLS;
+        let mut v = [0usize; N + 1];
+        let mut nulls = [false; N + 1];
+        v[..N].copy_from_slice(&row.v);
+        nulls[..N].copy_from_slice(&row.nulls);
+        match row.derived_lag() {
+            Some(lag) => v[N] = pg::sift_crt_pg_cstring_text(lag.as_ptr())?,
+            None => nulls[N] = true,
+        }
+        rows.put(&v, &nulls)
     }
 }
 pub(crate) unsafe fn sql_maint_tbl_acl(a_p0: *mut u8) -> Result<(), SiftError> {

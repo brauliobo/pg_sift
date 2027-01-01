@@ -791,7 +791,7 @@ extern void sift_f1_src_bind_tests(SiftF1Src *s, const SiftF1Scan *scan);
 #define MERGE_MAX_FANIN			64
 extern int maint_merge_workers;
 extern bool maint_after_build;
-extern const SiftMaintOps maint_col_ops;
+extern const SiftMaintOps sift_maint_col_ops;
 typedef struct DvSettle DvSettle;
 extern DvSettle *sift_col_dv_settle_begin(Relation index);
 extern bool sift_col_dv_settled(DvSettle *st, const SiftTomb *slots, uint32 n);

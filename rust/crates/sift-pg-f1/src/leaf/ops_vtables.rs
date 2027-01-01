@@ -256,7 +256,7 @@ pub struct F1MaintOpsC {
 unsafe impl Sync for F1MaintOpsC {}
 
 #[unsafe(no_mangle)]
-pub static maint_col_ops: F1MaintOpsC = F1MaintOpsC {
+pub static sift_maint_col_ops: F1MaintOpsC = F1MaintOpsC {
     name: c"sift_col".as_ptr(),
     worker: SIFT_WK_COL_MAINT,
     step_lock: 7, // ExclusiveLock

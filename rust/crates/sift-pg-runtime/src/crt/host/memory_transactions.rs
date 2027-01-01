@@ -2,9 +2,8 @@ use super::pg;
 use super::{sift_r3_host_alloc_exact_cx, sift_r3_host_check_interrupts};
 use crate::crt::errctx_extlock::{
     CCheck, CCheckStepFn, CErrorContextCallback, sift_rs_r3_check_relation, sift_rs_r3_check_step,
-    sift_rs_r3_check_validate_max, sift_rs_r3_errctx_name, sift_rs_r3_extend_zeroed_locked_to,
-    sift_rs_r3_extend_zeroed_to, sift_rs_r3_extend_zeroed_to_bas, sift_rs_r3_extension_lock,
-    sift_rs_r3_extension_prepare,
+    sift_rs_r3_errctx_name, sift_rs_r3_extend_zeroed_locked_to, sift_rs_r3_extend_zeroed_to,
+    sift_rs_r3_extend_zeroed_to_bas, sift_rs_r3_extension_lock, sift_rs_r3_extension_prepare,
 };
 use crate::crt::host::leaf::op_rt;
 use crate::crt::memtrack::{
@@ -163,11 +162,12 @@ pub(crate) fn sift_r3_host_dir_test_unlocked() {
     unsafe { pg::sift_crt_pg_dir_unlocked() };
 }
 #[inline]
-pub unsafe fn sift_r3_host_maint_ring() -> *mut u8 {
+pub fn sift_r3_host_maint_ring() -> sift_pg_sys::pg::BufferAccessStrategy {
+    // SAFETY: only this backend thread sets the ring.
     unsafe { super::pg_syms::sift_maint_ring.cast() }
 }
 pub unsafe extern "C" fn sift_extension_prepare(rel: *mut HostRel) {
-    unsafe { pg_result(rel, || sift_rs_r3_extension_prepare(rel)) };
+    unsafe { pg_result(rel, || sift_rs_r3_extension_prepare(&*rel)) };
 }
 pub unsafe extern "C" fn sift_extension_lock(rel: *mut HostRel) {
     unsafe { pg_rs_call(rel, |eb| sift_rs_r3_extension_lock(rel, eb)) };
@@ -175,7 +175,7 @@ pub unsafe extern "C" fn sift_extension_lock(rel: *mut HostRel) {
 pub unsafe extern "C" fn sift_extend_zeroed_to_bas(rel: *mut HostRel, nblocks: u32, bas: *mut c_void) -> c_int {
     unsafe {
         pg_result_out(rel, 0, |out| {
-            *out = sift_rs_r3_extend_zeroed_to_bas(rel, nblocks, bas.cast())?;
+            *out = sift_rs_r3_extend_zeroed_to_bas(&*rel, nblocks, bas.cast())?;
             Ok(())
         })
     }
@@ -183,7 +183,7 @@ pub unsafe extern "C" fn sift_extend_zeroed_to_bas(rel: *mut HostRel, nblocks: u
 pub unsafe extern "C" fn sift_extend_zeroed_to(rel: *mut HostRel, nblocks: u32) -> c_int {
     unsafe {
         pg_result_out(rel, 0, |out| {
-            *out = sift_rs_r3_extend_zeroed_to(rel, nblocks)?;
+            *out = sift_rs_r3_extend_zeroed_to(&*rel, nblocks)?;
             Ok(())
         })
     }
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_extend_zeroed_to(rel: *mut HostRel, nblocks: u32) 
 pub unsafe extern "C" fn sift_extend_zeroed_locked_to(rel: *mut HostRel, eof: u32, nblocks: u32) -> u32 {
     unsafe {
         pg_result_out(rel, eof, |out| {
-            *out = sift_rs_r3_extend_zeroed_locked_to(rel, eof, nblocks)?;
+            *out = sift_rs_r3_extend_zeroed_locked_to(&*rel, eof, nblocks)?;
             Ok(())
         })
     }
@@ -247,27 +247,6 @@ pub unsafe extern "C" fn sift_check_step(ck: *mut CCheck, segment: u64, step: CC
 pub unsafe extern "C" fn sift_check_relation(ck: *mut CCheck, relid: u32, heapallindexed: bool) {
     unsafe {
         pg_global::call(|eb| sift_rs_r3_check_relation(ck, relid, heapallindexed, eb));
-    }
-}
-pub(crate) unsafe fn sift_crt_check_one(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    relid: u32,
-    heapallindexed: bool,
-    max_problems: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        super::write_res(
-            err,
-            sift_rs_r3_check_validate_max(max_problems).and_then(|()| {
-                op_rt::check_one_exec(
-                    fcinfo.cast(),
-                    u64::from(relid),
-                    u64::from(heapallindexed),
-                    i64::from(max_problems),
-                )
-            }),
-        )
     }
 }
 super::host_fns! { unsafe

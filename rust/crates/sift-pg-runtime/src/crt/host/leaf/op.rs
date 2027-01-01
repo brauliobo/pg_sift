@@ -25,9 +25,8 @@ pub(crate) unsafe fn rescan_one_body(relid: u32, is_derived: *mut bool) -> Resul
             return Ok(());
         }
         if crate::crt::host::pg_syms::sift_am_oid_is_derived(crate::crt::host::leaf::q_sql::sql_rel_am(
-            rel.cast_const().cast(),
-        ) as u32)
-        {
+            sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()),
+        )) {
             sift_pg_base::guard::write_opt(is_derived, true);
             let mut restart = false;
             let res = pg::sift_crt_pg_derived_wants_restart(rel.cast(), &mut restart);
@@ -53,14 +52,14 @@ pub(crate) unsafe fn rescan_one_body(relid: u32, is_derived: *mut bool) -> Resul
     }
 }
 unsafe fn verify_read_checked_page(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     seg: &crate::crt::verify::CSegEntry,
     ptype: i32,
     buf: &mut [u8; SIFT_PAGE_PAYLOAD],
 ) -> Result<usize, SiftError> {
     let mut used = 0u32;
     unsafe {
-        pg::sift_crt_pg_read_page(rel, buf.as_mut_ptr(), seg.header_blk, seg.gen_id, ptype, &mut used)?;
+        pg::sift_crt_pg_read_page(rel.as_ptr(), buf.as_mut_ptr(), seg.header_blk, seg.gen_id, ptype, &mut used)?;
     }
     Ok(used as usize)
 }
@@ -116,7 +115,7 @@ pub(crate) unsafe fn prog_res_bound(a_p0: *mut u8, a_p1: *mut u8, a_i0: i64) -> 
 pub(crate) unsafe fn explain_index_stats(a_p0: *mut u8, a_u0: u64) -> Result<bool, SiftError> {
     unsafe {
         let idx = open_index_lock(a_u0 as u32, ACCESS_SHARE_LOCK)?;
-        let am = crate::crt::host::leaf::q_sql::sql_rel_am(idx) as u32;
+        let am = crate::crt::host::leaf::q_sql::sql_rel_am(sift_pg_base::pg::held(idx.cast::<sift_abi::HostRel>()));
         let cat = &*sift_catalog();
         let res = if am == cat.am {
             pg::sift_crt_pg_bm25_stats(idx.cast(), a_p0.cast())
@@ -145,7 +144,7 @@ pub(crate) unsafe fn verify_seg_ext(
     unsafe {
         let seg = &*a_p1;
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-        let used = verify_read_checked_page(a_p0.cast(), seg, 3, &mut page_buf)?;
+        let used = verify_read_checked_page(&*a_p0.cast::<sift_abi::HostRel>(), seg, 3, &mut page_buf)?;
         let n = page_buf.as_ptr().add(128).cast::<u32>().read_unaligned();
         let lf = page_buf.as_ptr().add(44).cast::<u32>().read_unaligned();
         let ln = page_buf.as_ptr().add(48).cast::<u32>().read_unaligned();
@@ -170,7 +169,7 @@ pub(crate) unsafe fn verify_wbuf_lanes(
     unsafe {
         let seg = &*a_p1;
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
-        let used = verify_read_checked_page(a_p0.cast(), seg, 6, &mut page_buf)?;
+        let used = verify_read_checked_page(&*a_p0.cast::<sift_abi::HostRel>(), seg, 6, &mut page_buf)?;
         if used < 104 {
             return Err(pg_err(
                 crate::crt::host::pg_sqlstate(b"XX002"),

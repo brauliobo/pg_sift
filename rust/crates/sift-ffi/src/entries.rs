@@ -1,5 +1,7 @@
 //! What PostgreSQL gets from the library, wired from the crates that implement it.
 
+use core::cmp::Ordering;
+use sift_pg_base::pg::arg_extreme::{self, AnyDatum};
 use sift_pg_base::pg::index_am::{IndexAmHandle, NO_INDEX_AM};
 use sift_pg_base::pg::{PgError, SqlCall, pg_entry};
 use sift_pg_base::sys::pg::IndexAmRoutine;
@@ -39,6 +41,41 @@ const TEXT_INDEX: IndexAmRoutine = IndexAmRoutine {
 #[pg_entry(sql)]
 pub fn sift_handler(_call: SqlCall<'_>) -> Result<IndexAmHandle, PgError> {
     IndexAmHandle::new(&TEXT_INDEX)
+}
+
+#[pg_entry(sql)]
+pub fn sift_argmax_trans(call: SqlCall<'_>) -> Result<Option<AnyDatum>, PgError> {
+    arg_extreme::advance(&call, Ordering::Greater)
+}
+
+#[pg_entry(sql)]
+pub fn sift_argmin_trans(call: SqlCall<'_>) -> Result<Option<AnyDatum>, PgError> {
+    arg_extreme::advance(&call, Ordering::Less)
+}
+
+#[pg_entry(sql)]
+pub fn sift_argmax_combine(call: SqlCall<'_>) -> Result<Option<AnyDatum>, PgError> {
+    arg_extreme::combine(&call, Ordering::Greater)
+}
+
+#[pg_entry(sql)]
+pub fn sift_argmin_combine(call: SqlCall<'_>) -> Result<Option<AnyDatum>, PgError> {
+    arg_extreme::combine(&call, Ordering::Less)
+}
+
+#[pg_entry(sql)]
+pub fn sift_argext_serial(call: SqlCall<'_>) -> Result<Option<AnyDatum>, PgError> {
+    arg_extreme::serialize(&call)
+}
+
+#[pg_entry(sql)]
+pub fn sift_argext_deserial(call: SqlCall<'_>) -> Result<Option<AnyDatum>, PgError> {
+    arg_extreme::deserialize(&call)
+}
+
+#[pg_entry(sql)]
+pub fn sift_argext_final(call: SqlCall<'_>) -> Result<Option<AnyDatum>, PgError> {
+    arg_extreme::finish(&call)
 }
 
 #[pg_entry]

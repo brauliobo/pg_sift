@@ -5,8 +5,8 @@ use crate::crt::host::cache_prog;
 use crate::crt::host::cb_sql::{prog_exit_cb, prog_subxact_cb, prog_xact_cb};
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    GetSessionUserId, MyDatabaseId, MyProcPid, TopMemoryContext, read_stream_end, sift_catalog,
-    sift_directory_inspect_ops, sift_dsm_try, sift_f1_table_inspect_ops, sift_f2_inspect_ops, work_mem,
+    GetSessionUserId, MyDatabaseId, MyProcPid, read_stream_end, sift_catalog, sift_directory_inspect_ops, sift_dsm_try,
+    sift_f1_table_inspect_ops, sift_f2_inspect_ops, work_mem,
 };
 use crate::crt::host::shm_budget;
 use crate::crt::progress;
@@ -87,7 +87,7 @@ fn record_phase_visit(which: usize) {
                 let res = pg::sift_crt_pg_resources().cast::<cache_prog::CSiftResource>();
                 if !res.is_null() {
                     for i in 0..n {
-                        let id_p = (*res.add(i)).id;
+                        let id_p = (*res.add(i)).id.as_ptr();
                         if id_p.is_null() {
                             continue;
                         }
@@ -108,9 +108,6 @@ fn record_phase_visit(which: usize) {
                 crate::crt::host::pg_syms::sift_backend_visits[rid].wrapping_add(1);
         }
     }
-}
-pub(crate) unsafe fn mcxt_parent(p0: *const sift_abi::HostMemCtx, i0: i64) -> *mut sift_abi::HostMemCtx {
-    unsafe { if i0 != 0 { TopMemoryContext } else { pg::sift_crt_pg_parent(p0) } }
 }
 pub(crate) fn cache_stress() -> u64 {
     #[cfg(feature = "testing")]
@@ -137,7 +134,7 @@ pub(crate) fn prog_phase_op(i0: i64) -> *mut u8 {
         let phases = pg::sift_crt_pg_phases().cast::<cache_prog::CSiftPhase>();
         let n = pg::sift_crt_pg_phase_count() as i64;
         if i0 >= 0 && i0 < n && !phases.is_null() {
-            ((*phases.add(i0 as usize)).operation.cast_mut().cast::<c_void>()).cast()
+            ((*phases.add(i0 as usize)).operation.as_ptr().cast_mut().cast::<c_void>()).cast()
         } else {
             core::ptr::null_mut::<c_void>().cast()
         }

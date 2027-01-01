@@ -6,16 +6,11 @@ pub use crate::abi::consts::{
 pub use crate::abi::consts_shared::{
     SIFT_API_BM25, SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_MIN_READ, SIFT_SHRINK_OPEN,
 };
-pub(crate) use crate::crt::host::sql::{
-    sift_sql_host_api_close, sift_sql_host_api_open, sift_sql_host_derived_maintain, sift_sql_host_get_am_name,
-    sift_sql_host_inspect_long_words, sift_sql_host_inspect_maintain, sift_sql_host_inspect_space,
-    sift_sql_host_maintain_f2_probe, sift_sql_host_maintain_fg_pace_enter, sift_sql_host_maintain_fg_pace_leave,
-    sift_sql_host_maintain_fg_pace_pay, sift_sql_host_note_maintain_obs, sift_sql_host_now_and_wal,
-    sift_sql_host_parts_run, sift_sql_host_prevent_ro_or_recovery, sift_sql_host_raise_bm25_no_parts,
-    sift_sql_host_recovery_in_progress, sift_sql_host_rel_am, sift_sql_host_rel_nblocks,
-    sift_sql_host_relid_is_derived, sift_sql_host_resolve_format, sift_sql_host_shrink_block_name,
-    sift_sql_host_text_datum,
-};
+use crate::crt::host::leaf::{op_sql, q_sql};
+use crate::crt::host::pg;
+use crate::crt::host::pg_syms::sift_f2_pace_fg_leave;
+use crate::crt::host::sql::{sift_sql_host_maintain_f2_probe, sift_sql_host_relid_is_derived};
+use crate::crt::host::{ERRCODE_WRONG_OBJECT_TYPE, pg_err, sift_r3_host_recovery_in_progress, sift_r3_host_rel_name};
 use core::ffi::{CStr, c_char, c_void};
 use core::ops::Deref;
 use core::ptr;
@@ -41,6 +36,11 @@ pub struct CApiRel {
     pub inspect: *const c_void,
 }
 impl CApiRel {
+    /// The open relation.
+    pub(crate) fn relation(&self) -> &HostRel {
+        // SAFETY: the record holds its open until it is closed, and closing clears the field.
+        unsafe { sift_pg_base::pg::held(self.rel) }
+    }
     pub(crate) fn version(&self) -> (u16, u16) {
         (self.peek.major, self.peek.minor)
     }
@@ -55,15 +55,12 @@ pub use sift_pg_base::abi::engine::CApiSpace;
 struct ApiRel(CApiRel);
 impl ApiRel {
     fn open(relid: u32) -> Result<Self, SiftError> {
-        let mut rel = Self(CApiRel::default());
-        // SAFETY: it takes any object id, and the record is writable.
-        unsafe { sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut rel.0) }?;
-        Ok(rel)
+        Ok(Self(op_sql::sql_api_open(relid, ACCESS_SHARE_LOCK)?))
     }
     fn maintain(&self, force: bool) -> Result<CMaintainResult, SiftError> {
         let mut done = CMaintainResult::new_zeroed();
         // SAFETY: the relation is open, and the result is writable.
-        unsafe { sift_sql_host_inspect_maintain(&self.0, &mut done, force) }?;
+        unsafe { pg::sift_crt_pg_maintain(crate::ffi_ptr(&self.0), (&raw mut done).cast(), u64::from(force)) }?;
         Ok(done)
     }
 }
@@ -75,14 +72,24 @@ impl Deref for ApiRel {
 }
 impl Drop for ApiRel {
     fn drop(&mut self) {
-        // SAFETY: this value owns the open relation.
-        unsafe { sift_sql_host_api_close(&mut self.0, ACCESS_SHARE_LOCK) }
+        q_sql::sql_api_close(&mut self.0, ACCESS_SHARE_LOCK);
     }
 }
 /// `text` as a value of SQL.
 pub(crate) fn text_datum(text: &CStr) -> Result<usize, SiftError> {
     // SAFETY: the text ends with a zero byte.
-    unsafe { sift_sql_host_text_datum(text.as_ptr()) }
+    unsafe { pg::sift_crt_pg_cstring_text(text.as_ptr()) }
+}
+fn numeric_datum(text: &CStr) -> Result<usize, SiftError> {
+    // SAFETY: the text ends with a zero byte.
+    unsafe { pg::sift_crt_pg_numeric_in(crate::ffi_ptr(text.as_ptr())) }.map(|datum| datum as usize)
+}
+/// `part` as a percentage of `whole`, as a value of SQL.
+pub(crate) fn percent_datum(part: u64, whole: u64) -> Result<usize, SiftError> {
+    numeric_datum(&percent_text(part, whole))
+}
+pub(crate) fn ratio_datum(num: u64, den: u64) -> Result<usize, SiftError> {
+    numeric_datum(&ratio_text(num, den))
 }
 #[inline]
 pub const fn api_am_is_derived(am: u32) -> bool {
@@ -99,7 +106,7 @@ pub extern "C" fn sift_api_am_name(am: u32) -> *const c_char {
 /// # Safety
 /// `am_out` must be writable.
 pub unsafe extern "C" fn sift_api_am_by_oid(amoid: u32, am_out: *mut u32) -> bool {
-    let name = if amoid == 0 { ptr::null() } else { sift_sql_host_get_am_name(amoid) };
+    let name = if amoid == 0 { ptr::null() } else { unsafe { sift_pg_sys::pg::get_am_name(amoid) } };
     // SAFETY: the name is null or a C string.
     let known = unsafe { opt_cstr(name) }.and_then(|name| AM_NAMES.iter().position(|&known| known == name));
     if let Some(am) = known {
@@ -112,7 +119,7 @@ pub unsafe extern "C" fn sift_api_am_by_oid(amoid: u32, am_out: *mut u32) -> boo
 /// `rel` must be null or an open relation, and `am_out` writable.
 pub unsafe extern "C" fn sift_api_am_of(rel: *mut HostRel, am_out: *mut u32) -> bool {
     // SAFETY: as the caller promises.
-    unsafe { !rel.is_null() && sift_api_am_by_oid(sift_sql_host_rel_am(rel), am_out) }
+    unsafe { !rel.is_null() && sift_api_am_by_oid(q_sql::sql_rel_am(&*rel), am_out) }
 }
 /// `numerator / denominator` rounded to hundredths.
 fn hundredths(numerator: i128, denominator: u64) -> CString {
@@ -129,7 +136,7 @@ pub extern "C" fn sift_api_shrink_blocked_by(shrink_blocked: u16) -> *const c_ch
     if shrink_blocked == SIFT_SHRINK_OPEN {
         ptr::null()
     } else {
-        sift_sql_host_shrink_block_name(shrink_blocked as i32)
+        crate::crt::misc::sift_shrink_block_name(u32::from(shrink_blocked))
     }
 }
 /// # Safety
@@ -137,26 +144,26 @@ pub extern "C" fn sift_api_shrink_blocked_by(shrink_blocked: u16) -> *const c_ch
 pub unsafe fn sift_inspect_set_busy(space: *mut CApiSpace, busy: bool) {
     // SAFETY: as the caller promises.
     if let Some(space) = unsafe { space.as_mut() } {
-        space.busy_known = !sift_sql_host_recovery_in_progress();
+        space.busy_known = !recovery_in_progress();
         space.busy = space.busy_known && busy;
     }
 }
+fn recovery_in_progress() -> bool {
+    // SAFETY: it reads the state of the server.
+    unsafe { sift_r3_host_recovery_in_progress() }
+}
 /// How a relation uses its file.
-///
-/// # Safety
-/// `r` must name an open relation.
-pub(crate) unsafe fn space_of(r: &CApiRel) -> Result<CApiSpace, SiftError> {
+pub(crate) fn space_of(r: &CApiRel) -> Result<CApiSpace, SiftError> {
     let mut space = CApiSpace::default();
-    // SAFETY: as the caller promises.
-    unsafe {
-        space.relation_blocks = sift_sql_host_rel_nblocks(r.rel)?;
-        if r.peek.status == SIFT_FMT_EMPTY {
-            space.busy_known = true;
-            space.has_vblocks = r.am == SIFT_API_TABLE;
-            space.vblocks_left = i64::from(MAX_BLOCK_NUMBER);
-        } else {
-            sift_sql_host_inspect_space(r, &mut space)?;
-        }
+    // SAFETY: the relation is open.
+    space.relation_blocks = i64::from(unsafe { pg::sift_crt_pg_nblocks(r.relation().as_ptr().cast()) }?);
+    if r.peek.status == SIFT_FMT_EMPTY {
+        space.busy_known = true;
+        space.has_vblocks = r.am == SIFT_API_TABLE;
+        space.vblocks_left = i64::from(MAX_BLOCK_NUMBER);
+    } else {
+        // SAFETY: the relation is open, and the record is writable.
+        unsafe { pg::sift_crt_pg_space(crate::ffi_ptr(r), (&raw mut space).cast()) }?;
     }
     Ok(space)
 }
@@ -174,28 +181,32 @@ pub(crate) fn maintain_status_name(step: u32, busy: bool) -> &'static CStr {
 pub(crate) fn sift_rs_index_format(relid: u32) -> Result<([usize; 4], [bool; 4]), SiftError> {
     let r = ApiRel::open(relid)?;
     let is_bm25 = r.am == SIFT_API_BM25;
+    let empty = r.peek.status == SIFT_FMT_EMPTY;
+    let (major, minor) = if empty { crate::crt::meta_peek::resolve_version(r.relation())? } else { r.version() };
     // SAFETY: the relation is open.
-    let (major, minor) =
-        if r.peek.status == SIFT_FMT_EMPTY { unsafe { sift_sql_host_resolve_format(r.rel) }? } else { r.version() };
-    // SAFETY: as above.
-    let long_words = is_bm25 && unsafe { sift_sql_host_inspect_long_words(&*r) }?;
+    let long_words = is_bm25 && unsafe { pg::sift_crt_pg_long_words(crate::ffi_ptr(&r.0)) }? != 0;
     let readable = || cstring_lossy(format!("{SIFT_COL_FORMAT_MIN_READ} to {SIFT_COL_FORMAT_MAX_READ}"));
     let reads = if is_bm25 { 0 } else { text_datum(&readable())? };
     let values = [usize::from(major), usize::from(minor), usize::from(long_words), reads];
     Ok((values, [false, false, !is_bm25, is_bm25]))
 }
-/// # Safety
-/// `row` must be the record that the entry of the function made for its rows.
-pub(crate) unsafe fn sift_rs_parts_exec(relid: u32, row: *mut c_void) -> Result<(), SiftError> {
+/// The record that C writes the parts of a relation through.
+#[repr(C)]
+pub(crate) struct CPartResult {
+    pub(crate) rsi: *mut sift_pg_sys::pg::ReturnSetInfo,
+    pub(crate) v: [usize; 14],
+    pub(crate) nulls: [bool; 14],
+}
+pub(crate) fn sift_rs_parts_exec(relid: u32, row: &mut CPartResult) -> Result<(), SiftError> {
     let r = ApiRel::open(relid)?;
-    // SAFETY: the relation is open, and the caller promises the rest.
-    unsafe {
-        if r.am == SIFT_API_BM25 {
-            sift_sql_host_raise_bm25_no_parts(r.rel)
-        } else {
-            sift_sql_host_parts_run(&*r, row.cast())
-        }
+    if r.am == SIFT_API_BM25 {
+        // SAFETY: the relation is open.
+        let name = unsafe { crate::crt::cstr_or_empty(sift_r3_host_rel_name(r.relation().as_ptr())) };
+        let msg = format!("\"{name}\" is a sift index, which has segments, not parts");
+        return Err(pg_err(ERRCODE_WRONG_OBJECT_TYPE, &msg, None, Some("Use sift.segments.")));
     }
+    // SAFETY: the relation is open, and the record lives until the rows were written.
+    unsafe { pg::sift_crt_pg_parts(crate::ffi_ptr(&r.0), ptr::from_mut(row).cast()) }
 }
 pub(crate) fn sift_rs_space_exec(
     relid: u32,
@@ -203,8 +214,7 @@ pub(crate) fn sift_rs_space_exec(
     nulls: &mut [bool; SPC_NCOLS],
 ) -> Result<(), SiftError> {
     let r = ApiRel::open(relid)?;
-    // SAFETY: the relation is open.
-    let s = unsafe { space_of(&r) }?;
+    let s = space_of(&r)?;
     let mut put = |column: usize, value: Option<usize>| {
         (values[column], nulls[column]) = (value.unwrap_or(0), value.is_none());
     };
@@ -223,72 +233,67 @@ pub(crate) fn sift_rs_space_exec(
     put(SPC_BYTES, Some(s.bytes as usize));
     put(SPC_MAINTENANCE_BUSY, s.busy_known.then_some(s.busy as usize));
     put(SPC_LAST_SHRINK, (s.last_shrink != 0).then_some(s.last_shrink as usize));
-    // SAFETY: the reason is null or a C string that is never freed.
-    let blocked_by = unsafe { opt_cstr(s.shrink_blocked_by) };
-    put(SPC_SHRINK_BLOCKED_BY, blocked_by.map(text_datum).transpose()?);
+    put(SPC_SHRINK_BLOCKED_BY, s.shrink_blocked_by().map(text_datum).transpose()?);
     put(SPC_VBLOCKS_LEFT, s.has_vblocks.then_some(s.vblocks_left as usize));
     put(SPC_TAIL_BLOCKS, Some(s.tail_blocks as usize));
     Ok(())
 }
 /// Promotes and merges the parts of an index of format 2. `None` for every other relation.
-///
-/// # Safety
-/// `what` must be a C string.
-pub(crate) unsafe fn sift_rs_maintain_f2(
-    relid: u32,
-    what: *const c_char,
-    force: bool,
-) -> Result<Option<(i32, i32)>, SiftError> {
-    // SAFETY: as the caller promises.
-    unsafe {
-        if !sift_sql_host_maintain_f2_probe(relid)? {
-            return Ok(None);
-        }
-        sift_sql_host_prevent_ro_or_recovery(what)?;
+pub(crate) fn sift_rs_maintain_f2(relid: u32, what: &CStr, force: bool) -> Result<Option<(i32, i32)>, SiftError> {
+    // SAFETY: it takes any object id.
+    if !unsafe { sift_sql_host_maintain_f2_probe(relid) }? {
+        return Ok(None);
     }
+    prevent_write(what)?;
     let done = ApiRel::open(relid)?.maintain(force)?;
     Ok(Some((done.promoted, done.merged)))
+}
+/// Fails in a transaction that cannot write.
+pub(crate) fn prevent_write(what: &CStr) -> Result<(), SiftError> {
+    // SAFETY: the text ends with a zero byte.
+    unsafe { pg::sift_crt_pg_prevent_write(crate::ffi_ptr(what.as_ptr())) }
 }
 /// The pace of a job that a user waits for. It ends when this is dropped.
 struct ForegroundPace;
 impl Drop for ForegroundPace {
     fn drop(&mut self) {
-        sift_sql_host_maintain_fg_pace_leave();
+        sift_f2_pace_fg_leave();
     }
 }
 pub(crate) fn sift_rs_maintain_exec(relid: u32) -> Result<CMaintainResult, SiftError> {
     // SAFETY: these functions take any object id.
     let (pace, is_derived) = unsafe {
-        let pace = sift_sql_host_maintain_fg_pace_enter(relid)?.then(|| ForegroundPace);
+        let pace = (pg::sift_crt_pg_pace_enter(u64::from(relid), 0)? != 0).then(|| ForegroundPace);
         (pace, sift_sql_host_relid_is_derived(relid)?)
     };
     let mut done = CMaintainResult::new_zeroed();
     if is_derived {
         // SAFETY: the result is writable.
-        unsafe { sift_sql_host_derived_maintain(relid, &mut done) }?;
+        unsafe { pg::sift_crt_pg_derived_maintain((&raw mut done).cast(), u64::from(relid)) }?;
     } else {
         let r = ApiRel::open(relid)?;
-        let (start, wal_before) = now_and_wal();
+        let (start, wal_before) = q_sql::sql_now_and_wal();
         if !r.inspect.is_null() {
             done = r.maintain(false)?;
         }
         drop(r);
-        let (end, wal_after) = now_and_wal();
+        let (end, wal_after) = q_sql::sql_now_and_wal();
         let duration_ms = (end.saturating_sub(start) / 1000).max(0) as u64;
         let step = if done.busy && done.step == SIFT_MSTEP_DONE { SIFT_MSTEP_BUSY } else { done.step };
-        sift_sql_host_note_maintain_obs(relid, start, wal_after.saturating_sub(wal_before), duration_ms, &done, step);
+        q_sql::sql_note_maint_obs(&q_sql::MaintObs {
+            relid,
+            eff_step: step,
+            start_ts: start,
+            wal_delta: wal_after.saturating_sub(wal_before),
+            duration_ms,
+            res: &done,
+        });
     }
     if pace.is_some() {
         // SAFETY: waits on the backend thread.
-        unsafe { sift_sql_host_maintain_fg_pace_pay() }?;
+        unsafe { pg::sift_crt_pg_pace_pay() }?;
     }
     Ok(done)
-}
-fn now_and_wal() -> (i64, u64) {
-    let (mut now, mut wal) = (0, 0);
-    // SAFETY: both are writable.
-    unsafe { sift_sql_host_now_and_wal(&mut now, &mut wal) };
-    (now, wal)
 }
 /// # Safety
 /// `text` must be null or a C string that lives for `'a`.

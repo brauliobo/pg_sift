@@ -1,11 +1,7 @@
 use super::{CRelFileLocator, sift_fmix64, sift_fold64};
 pub use crate::abi::consts::{SIFT_PART_APPEND_SLOTS, SIFT_PART_LOCK_STRIPES};
-pub(crate) use crate::crt::host::runtime::{
-    sift_r3_host_part_append_slots, sift_r3_host_part_lock_acquire, sift_r3_host_part_lock_mode_held,
-    sift_r3_host_part_lock_release,
-};
+pub(crate) use crate::crt::host::runtime::sift_r3_host_part_append_slots;
 use core::sync::atomic::{AtomicU64, Ordering, fence};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 #[repr(C, align(128))]
 #[derive(Debug)]
@@ -23,23 +19,6 @@ pub const fn part_shard_hash(loc: &CRelFileLocator, part_id: u64, shard: u32) ->
 pub unsafe extern "C" fn sift_part_shard_stripe(locator: *const CRelFileLocator, part_id: u64, shard: u32) -> u32 {
     let loc = unsafe { &*locator };
     (part_shard_hash(loc, part_id, shard) as u32) & ((SIFT_PART_LOCK_STRIPES as u32) - 1)
-}
-pub unsafe fn sift_rs_r3_part_lock_acquire(
-    rel: *mut HostRel,
-    part_id: u32,
-    kind: i32,
-    mode: i32,
-    nowait: bool,
-    out_ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_host_part_lock_acquire(rel, part_id, kind, mode, nowait, out_ok, &mut *err) }
-}
-pub unsafe extern "C" fn sift_part_lock_release(rel: *mut HostRel, part_id: u32, kind: i32, mode: i32) {
-    unsafe { sift_r3_host_part_lock_release(rel, part_id, kind, mode) };
-}
-pub unsafe extern "C" fn sift_part_lock_mode_held(rel: *mut HostRel, part_id: u32, kind: i32, mode: i32) -> bool {
-    unsafe { sift_r3_host_part_lock_mode_held(rel, part_id, kind, mode) }
 }
 pub(crate) unsafe fn sift_rs_r3_part_append_counter(
     locator: *const CRelFileLocator,

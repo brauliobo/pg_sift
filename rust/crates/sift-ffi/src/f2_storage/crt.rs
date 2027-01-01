@@ -48,7 +48,7 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_index_ident: crate::sys::crt::host::runtime_ext::sift_index_ident,
     sift_mem_allocset_create: crate::sys::crt::host::runtime_ext::sift_mem_allocset_create,
     sift_mem_allocset_exact_create: crate::sys::crt::host::runtime_ext::sift_mem_allocset_exact_create,
-    sift_r3_host_maint_ring: || unsafe { crate::sys::crt::host::runtime_ext::sift_r3_host_maint_ring().cast() },
+    sift_r3_host_maint_ring: || crate::sys::crt::host::runtime_ext::sift_r3_host_maint_ring().cast(),
     sift_shm_is_exiting: crate::sys::crt::host::shm_budget::sift_shm_is_exiting,
     sift_comb_queue_init: crate::sys::crt::host::shm::sift_comb_queue_init,
     sift_tier_index: crate::sys::shm::segments::tier_index,

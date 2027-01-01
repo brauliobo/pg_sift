@@ -7,35 +7,26 @@ pub(crate) use crate::crt::host::memory_transactions::{
     sift_r3_host_errctx_stack_set, sift_r3_host_maint_ring, sift_r3_host_pstrdup_in_cur, sift_r3_host_test_disk_full,
 };
 use core::cell::Cell;
-use core::ffi::{c_char, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::write_error;
 use sift_pg_base::pg::{HeavyLock, LockMode, RelFields, guard};
 use sift_pg_sys::pg::{
-    BufferManagerRelation, EB_SKIP_EXTENSION_LOCK, ExtendBufferedRelBy, ExtendBufferedRelTo, ForkNumber,
-    ReadBufferMode, ReleaseBuffer,
+    BufferAccessStrategy, BufferManagerRelation, EB_SKIP_EXTENSION_LOCK, ExtendBufferedRelBy, ExtendBufferedRelTo,
+    ForkNumber, ReadBufferMode, ReleaseBuffer,
 };
 /* ---- errctx.c ---- */
 pub use sift_pg_base::abi::engine::{CErrCtx, CErrorContextCallback, SIFT_ERRCTX_NAME_LEN};
-static WHAT_INDEX: &[u8] = b"index\0";
-static WHAT_TABLE: &[u8] = b"table\0";
-fn describe_into(relid: u32, buf: &mut [c_char]) -> *const c_char {
+fn describe_into(relid: u32, buf: &mut [c_char]) -> &'static CStr {
     let mut kind: c_char = 0;
-    let ok = unsafe {
-        sift_r3_host_errctx_can_lookup()
-            && sift_r3_host_errctx_lookup_name(relid, &mut kind, buf.as_mut_ptr(), buf.len())
-    };
+    let ok = unsafe { sift_r3_host_errctx_can_lookup() && sift_r3_host_errctx_lookup_name(relid, &mut kind, buf) };
     if !ok {
         let fallback = format!("OID {relid}");
         copy_cstr(buf, &fallback);
     }
-    if kind == b'i' as c_char || kind == 0 {
-        WHAT_INDEX.as_ptr().cast::<c_char>()
-    } else {
-        WHAT_TABLE.as_ptr().cast::<c_char>()
-    }
+    if kind == b'i' as c_char || kind == 0 { c"index" } else { c"table" }
 }
 #[inline(never)]
 unsafe extern "C" fn errctx_callback<const DIAGNOSTIC: bool>(arg: *mut c_void) {
@@ -47,7 +38,7 @@ unsafe extern "C" fn errctx_callback<const DIAGNOSTIC: bool>(arg: *mut c_void) {
             (ctx.what, ctx.name.as_ptr())
         } else {
             let w = describe_into(ctx.relid, &mut tmp);
-            (w, tmp.as_ptr())
+            (w.as_ptr(), tmp.as_ptr())
         };
         sift_r3_host_errctx_report(what, name_ptr, ctx.segmented, ctx.segment);
     }
@@ -123,7 +114,7 @@ pub unsafe extern "C" fn sift_errctx_freeze(owner: *const c_void) {
             if ours {
                 let ctx = &mut *cb.arg.cast::<CErrCtx>();
                 if ctx.name[0] == 0 {
-                    ctx.what = describe_into(ctx.relid, &mut ctx.name);
+                    ctx.what = describe_into(ctx.relid, &mut ctx.name).as_ptr();
                     ctx.owner = owner;
                 }
             }
@@ -176,23 +167,22 @@ sift_pg_base::pg_backend_local! {
 }
 static EXTEND_OWNER_MARKER: u8 = 0;
 const EXTEND_BATCH: usize = 64;
-const fn grown(rel: *mut HostRel) -> BufferManagerRelation {
-    BufferManagerRelation { rel: rel.cast(), smgr: ptr::null_mut(), relpersistence: 0 }
+const fn grown(rel: &HostRel) -> BufferManagerRelation {
+    BufferManagerRelation { rel: rel.as_ptr().cast(), smgr: ptr::null_mut(), relpersistence: 0 }
 }
-/// # Safety
-/// `rel` is an open relation.
-unsafe fn extension_of(rel: *mut HostRel) -> HeavyLock {
-    // SAFETY: the caller passes an open relation.
-    HeavyLock::extension(unsafe { &*rel }.lock_id())
+fn extension_of(rel: &HostRel) -> HeavyLock {
+    HeavyLock::extension(rel.lock_id())
 }
-pub(crate) unsafe fn sift_rs_r3_extension_prepare(rel: *mut HostRel) -> Result<(), SiftError> {
+pub(crate) fn sift_rs_r3_extension_prepare(rel: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        sift_errctx_freeze(rel.cast());
+        sift_errctx_freeze(rel.as_ptr().cast_const().cast());
         sift_r3_host_catalog_prime()
     }
 }
 pub unsafe fn sift_rs_r3_extension_lock(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
-    let res: Result<(), SiftError> = (|| unsafe {
+    let res: Result<(), SiftError> = (|| {
+        // SAFETY: the caller passes an open relation.
+        let rel = unsafe { &*rel };
         sift_rs_r3_extension_prepare(rel)?;
         let lock = extension_of(rel);
         lock.acquire(LockMode::EXCLUSIVE)?;
@@ -204,22 +194,22 @@ pub unsafe fn sift_rs_r3_extension_lock(rel: *mut HostRel, err: *mut SiftErrBuf)
         Err(e) => unsafe { write_error(err, &e) },
     }
 }
-pub(crate) unsafe fn sift_extension_held(rel: *mut HostRel) -> bool {
-    unsafe { extension_of(rel) }.held(LockMode::EXCLUSIVE)
+pub(crate) fn sift_extension_held(rel: &HostRel) -> bool {
+    extension_of(rel).held(LockMode::EXCLUSIVE)
 }
 pub extern "C" fn sift_extension_any_held() -> bool {
     LAST_EXTENSION.with(Cell::get).is_some_and(|last| last.held(LockMode::EXCLUSIVE))
 }
 pub unsafe extern "C" fn sift_extension_unlock(rel: *mut HostRel) {
     unsafe {
-        extension_of(rel).release(LockMode::EXCLUSIVE);
+        extension_of(&*rel).release(LockMode::EXCLUSIVE);
         sift_errctx_thaw(rel.cast());
         sift_r3_host_dir_test_unlocked();
     }
 }
 pub unsafe extern "C" fn sift_extension_release(rel: *mut HostRel) {
     unsafe {
-        if sift_extension_held(rel) {
+        if sift_extension_held(&*rel) {
             sift_extension_unlock(rel);
         } else {
             sift_errctx_thaw(rel.cast());
@@ -227,34 +217,27 @@ pub unsafe extern "C" fn sift_extension_release(rel: *mut HostRel) {
     }
 }
 pub(crate) unsafe fn sift_rs_r3_extend_zeroed_to_bas(
-    rel: *mut HostRel,
+    rel: &HostRel,
     nblocks: u32,
-    bas: *mut u8,
+    bas: BufferAccessStrategy,
 ) -> Result<i32, SiftError> {
     unsafe {
         sift_r3_host_test_disk_full(nblocks)?;
         let owner = (&raw const EXTEND_OWNER_MARKER).cast();
         sift_errctx_freeze(owner);
         let (fork, mode) = (ForkNumber::MAIN_FORKNUM, ReadBufferMode::RBM_ZERO_AND_LOCK);
-        let buffer = guard(|| ExtendBufferedRelTo(grown(rel), fork, bas.cast(), 0, nblocks, mode));
+        let buffer = guard(|| ExtendBufferedRelTo(grown(rel), fork, bas, 0, nblocks, mode));
         sift_errctx_thaw(owner);
         Ok(buffer?)
     }
 }
-pub(crate) unsafe fn sift_rs_r3_extend_zeroed_to(rel: *mut HostRel, nblocks: u32) -> Result<i32, SiftError> {
-    unsafe {
-        let bas = sift_r3_host_maint_ring();
-        sift_rs_r3_extend_zeroed_to_bas(rel, nblocks, bas)
-    }
+pub(crate) fn sift_rs_r3_extend_zeroed_to(rel: &HostRel, nblocks: u32) -> Result<i32, SiftError> {
+    unsafe { sift_rs_r3_extend_zeroed_to_bas(rel, nblocks, sift_r3_host_maint_ring()) }
 }
-pub(crate) unsafe fn sift_rs_r3_extend_zeroed_locked_to(
-    rel: *mut HostRel,
-    mut eof: u32,
-    nblocks: u32,
-) -> Result<u32, SiftError> {
+pub(crate) fn sift_rs_r3_extend_zeroed_locked_to(rel: &HostRel, mut eof: u32, nblocks: u32) -> Result<u32, SiftError> {
     unsafe {
         sift_r3_host_test_disk_full(nblocks)?;
-        let (fork, ring) = (ForkNumber::MAIN_FORKNUM, sift_r3_host_maint_ring().cast());
+        let (fork, ring) = (ForkNumber::MAIN_FORKNUM, sift_r3_host_maint_ring());
         let flags = EB_SKIP_EXTENSION_LOCK as u32;
         Ok(guard(|| {
             let mut buffers = [0; EXTEND_BATCH];

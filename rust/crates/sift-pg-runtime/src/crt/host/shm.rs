@@ -130,11 +130,11 @@ pub(crate) unsafe fn sift_crt_test_f2_epoch_leave(relid: u32) -> Result<(), Sift
 }
 
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_crt_test_f2_epoch_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, SiftError> {
+pub(crate) fn sift_crt_test_f2_epoch_stats() -> [u64; 9] {
     let active = mapped_epoch_table().map_or(0, |table| table.active_count());
     // SAFETY: process-local C stats struct on the backend thread.
     let s = unsafe { &*pg::sift_crt_pg_epoch_stats().cast::<CStructEpochStats>() };
-    let mut vals = [
+    [
         u64::from(active),
         s.registrations,
         s.samples,
@@ -144,8 +144,7 @@ pub(crate) unsafe fn sift_crt_test_f2_epoch_stats(fcinfo: *mut sift_abi::HostCal
         s.replay_blocked,
         s.meta_locks,
         s.overflows,
-    ];
-    Ok(unsafe { crate::crt::host::leaf::actions::shm_test_epoch_stats(fcinfo.cast(), &mut vals)? } as usize)
+    ]
 }
 sift_pg_base::pg_backend_local! {
     static TIER_QUOTA_HOST: core::cell::Cell<*mut TierQuota> = const { core::cell::Cell::new(ptr::null_mut()) };

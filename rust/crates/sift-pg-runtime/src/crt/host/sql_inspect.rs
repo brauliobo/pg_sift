@@ -13,7 +13,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_agg_exec::compat::execution_kernels::argext_ffi::{sift_rs_argext_aggref_dir, sift_rs_argext_is_better};
+use sift_pg_agg_exec::compat::execution_kernels::argext_ffi::sift_rs_argext_aggref_dir;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 pub(crate) fn may_inspect_as_inner(user: u32, heap: u32) -> Result<bool, SiftError> {
     // SAFETY: the check takes any object ids and returns an error of PostgreSQL.
@@ -26,10 +26,10 @@ pub(crate) fn may_inspect_inner(heap: u32) -> Result<bool, SiftError> {
 pub(crate) unsafe fn may_inspect_rel_inner(rel: u32) -> Result<bool, SiftError> {
     may_inspect_inner(crate::crt::host::leaf::q_rt::heap_of_rel(rel))
 }
-pub(crate) unsafe fn inspect_require_ready_inner(index: *mut HostRel) -> Result<(), SiftError> {
+pub(crate) unsafe fn inspect_require_ready_inner(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        if pg::sift_crt_pg_index_ready(index.cast()) == 0 {
-            let name = cstr_or_empty(sift_r3_host_rel_name(index));
+        if pg::sift_crt_pg_index_ready(index.as_ptr().cast()) == 0 {
+            let name = cstr_or_empty(sift_r3_host_rel_name(index.as_ptr()));
             let msg = format!("sift index \"{name}\" is not ready to be read");
             return Err(pg_err(
                 ERRCODE_OBJECT_NOT_IN_PREREQ as u32,
@@ -42,7 +42,7 @@ pub(crate) unsafe fn inspect_require_ready_inner(index: *mut HostRel) -> Result<
     }
 }
 pub unsafe extern "C" fn sift_inspect_require_ready(index: *mut HostRel) {
-    unsafe { pg_result(index, || inspect_require_ready_inner(index)) };
+    unsafe { pg_result(index, || inspect_require_ready_inner(&*index)) };
 }
 pub unsafe extern "C" fn sift_may_inspect_as(user: u32, heap: u32) -> bool {
     unsafe {
@@ -191,14 +191,12 @@ pub(crate) unsafe fn inspect_expect_inner(
 pub unsafe extern "C" fn sift_inspect_expect(relid: u32, want: *const c_char, use_fn: *const c_char) {
     unsafe { pg_global::result(|| inspect_expect_inner(relid, want, use_fn)) };
 }
-pub(crate) unsafe fn sift_crt_may_inspect_sql(isnull: bool, relid: u32, outer: bool) -> Result<bool, SiftError> {
-    let oid = if isnull { 0 } else { relid };
+pub(crate) unsafe fn sift_crt_may_inspect_sql(oid: u32, outer: bool) -> Result<bool, SiftError> {
     let uid = unsafe { if outer { sift_pg_sys::pg::GetOuterUserId() } else { sift_pg_sys::pg::GetUserId() } };
     may_inspect_as_inner(uid, oid)
 }
-pub(crate) unsafe fn sift_crt_require_owner(isnull: bool, relid: u32) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_crt_require_owner(oid: u32) -> Result<(), SiftError> {
     unsafe {
-        let oid = if isnull { 0 } else { relid };
         let user = sift_pg_sys::pg::GetOuterUserId();
         if oid == 0 {
             if pg::sift_crt_pg_superuser(u64::from(user))? == 0 {
@@ -227,9 +225,8 @@ unsafe fn require_rel_acl(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_crt_require_select(isnull: bool, relid: u32) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_crt_require_select(oid: u32) -> Result<(), SiftError> {
     unsafe {
-        let oid = if isnull { 0 } else { relid };
         if oid == 0 {
             return Err(pg_err(ERRCODE_UNDEFINED_TABLE, "the relation does not exist", None, None));
         }
@@ -259,105 +256,6 @@ pub unsafe fn sift_json_build_object_calls(q: *mut u8) -> bool {
 pub unsafe extern "C" fn sift_json_build_object_swap(q: *mut c_void) {
     unsafe { pg_global::result(|| pg::sift_crt_pg_json_swap(q.cast())) };
 }
-#[repr(C)]
-struct CSiftArgState {
-    m: *mut u8,
-    has: bool,
-    val_null: bool,
-    cmp: usize,
-    val: usize,
-}
-pub(crate) unsafe fn sift_crt_argext_trans(fcinfo: *mut HostCallInfo, dir: c_int) -> Result<Option<usize>, SiftError> {
-    unsafe {
-        let cx = pg::sift_crt_pg_arg_init(fcinfo.cast())?;
-        let s_null = pg::sift_crt_pg_arg_null(fcinfo.cast(), 0) != 0;
-        let mut s: *mut CSiftArgState =
-            if s_null { ptr::null_mut() } else { pg::sift_crt_pg_arg_ptr(fcinfo.cast(), 0) };
-        if pg::sift_crt_pg_arg_null(fcinfo.cast(), 2) != 0 {
-            return Ok((!s.is_null()).then_some(s as usize));
-        }
-        let cmp_arg = pg::sift_crt_pg_arg(fcinfo.cast(), 2);
-        if s.is_null() {
-            let cmp_type = pg::sift_crt_pg_arg_type(fcinfo.cast(), 2) as u32;
-            let val_type = pg::sift_crt_pg_arg_type(fcinfo.cast(), 1) as u32;
-            let coll = pg::sift_crt_pg_collation(fcinfo.cast()) as u32;
-            let meta =
-                pg::sift_crt_pg_arg_meta(fcinfo.cast(), u64::from(cmp_type), u64::from(val_type), u64::from(coll))?;
-            s = argext_alloc_state(cx, meta)?;
-        } else if (&*s).has && !argext_is_better(s, cmp_arg, dir)? {
-            return Ok(Some(s as usize));
-        }
-        let val_null = pg::sift_crt_pg_arg_null(fcinfo.cast(), 1) != 0;
-        let val_arg = if val_null { 0 } else { pg::sift_crt_pg_arg(fcinfo.cast(), 1) };
-        actions::argext_state_set(s.cast(), cx, cmp_arg, val_arg, u64::from(val_null))?;
-        Ok(Some(s as usize))
-    }
-}
-pub(crate) unsafe fn sift_crt_argext_combine(
-    fcinfo: *mut HostCallInfo,
-    dir: c_int,
-) -> Result<Option<usize>, SiftError> {
-    unsafe {
-        let cx = pg::sift_crt_pg_arg_init(fcinfo.cast())?;
-        let mut a: *mut CSiftArgState = if pg::sift_crt_pg_arg_null(fcinfo.cast(), 0) != 0 {
-            ptr::null_mut()
-        } else {
-            pg::sift_crt_pg_arg_ptr(fcinfo.cast(), 0)
-        };
-        let b: *mut CSiftArgState = if pg::sift_crt_pg_arg_null(fcinfo.cast(), 1) != 0 {
-            ptr::null_mut()
-        } else {
-            pg::sift_crt_pg_arg_ptr(fcinfo.cast(), 1)
-        };
-        let Some(b_ref) = b.as_ref().filter(|b| b.has) else {
-            return Ok((!a.is_null()).then_some(a as usize));
-        };
-        if a.is_null() {
-            a = argext_alloc_state(cx, b_ref.m)?;
-        }
-        let take_b = !(&*a).has || argext_is_better(a, b_ref.cmp as u64, dir)?;
-        if take_b {
-            actions::argext_state_set(a.cast(), cx, b_ref.cmp as u64, b_ref.val as u64, u64::from(b_ref.val_null))?;
-        }
-        Ok(Some(a as usize))
-    }
-}
-unsafe fn argext_alloc_state(cx: *mut HostMemCtx, meta: *mut u8) -> Result<*mut CSiftArgState, SiftError> {
-    unsafe {
-        let s: *mut CSiftArgState =
-            pg::sift_crt_pg_alloc_zero(cx, core::mem::size_of::<CSiftArgState>() as u64)?.cast();
-        (&mut *s).m = meta;
-        Ok(s)
-    }
-}
-unsafe fn argext_is_better(s: *mut CSiftArgState, cmp_arg: u64, dir: c_int) -> Result<bool, SiftError> {
-    let cmp_res = unsafe { pg::sift_crt_pg_compare_datum(s.cast(), cmp_arg)? as i32 };
-    Ok(sift_rs_argext_is_better(dir, cmp_res))
-}
-pub(crate) unsafe fn sift_crt_argext_serial(fcinfo: *mut HostCallInfo) -> Result<usize, SiftError> {
-    Ok(unsafe { actions::argext_serial(fcinfo.cast())? }.addr())
-}
-pub(crate) unsafe fn sift_crt_argext_deserial(fcinfo: *mut HostCallInfo) -> Result<usize, SiftError> {
-    Ok(unsafe { actions::argext_deserial(fcinfo.cast())? }.addr())
-}
-pub(crate) unsafe fn sift_crt_argext_final(fcinfo: *mut HostCallInfo) -> Result<Option<usize>, SiftError> {
-    unsafe {
-        let s: *mut CSiftArgState = if pg::sift_crt_pg_arg_null(fcinfo.cast(), 0) != 0 {
-            ptr::null_mut()
-        } else {
-            pg::sift_crt_pg_arg_ptr(fcinfo.cast(), 0)
-        };
-        let Some(s_ref) = s.as_ref().filter(|s| s.has && !s.val_null) else {
-            return Ok(None);
-        };
-        let _ = s_ref;
-        Ok(Some(actions::argext_datum_copy(s.cast())? as usize))
-    }
-}
-/// The direction in which an aggregate orders its input, found by its name.
-///
-/// # Safety
-/// `a` is an aggregate call.
 pub unsafe fn argext_aggref_dir(a: *const sift_pg_sys::pg::Aggref) -> Result<c_int, SiftError> {
     unsafe {
         let name = pg::sift_crt_pg_agg_name(a.cast())?;
@@ -370,9 +268,6 @@ pub unsafe fn argext_aggref_dir(a: *const sift_pg_sys::pg::Aggref) -> Result<c_i
 }
 pub fn index_analyzer_options(index: u32) -> Result<SiftAnalyzerConfig, SiftError> {
     actions::index_analyzer_options(index)
-}
-pub(crate) unsafe fn sift_crt_tokenize(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
-    unsafe { actions::tokenize_exec(fcinfo.cast()) }
 }
 pub unsafe extern "C" fn sift_fsm_struct_reuse_log(rel: *mut HostRel, ext: *const c_void, n: u32) {
     unsafe {

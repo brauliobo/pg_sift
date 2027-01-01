@@ -78,7 +78,6 @@ macro_rules! generic_reads {
 }
 generic_reads! {
     sqlerrcode(p0: *const T) -> (u32, *const c_char, *const c_char) => { let e = &*p0.cast::<CErrorDataHead>(); (e.sqlerrcode as u32, e.message.cast_const(), e.detail.cast_const()) };
-    isnull(p0: *const T) -> u64 => { sys::pg_set_fcinfo_isnull(crate::ffi_ptr(p0), true); 1 };
 }
 
 unsafe extern "C" {
@@ -118,8 +117,6 @@ unsafe extern "C" {
     pub(super) fn spin_lock_acquire(p0: i32, p1: *const c_void) -> u64;
     #[link_name = "sift_pg_maint_read_oid_is_valid"]
     fn lock_has_waiter(db: u32, rel: u32) -> u64;
-    #[link_name = "sift_pg_maint_read_pg_nargs"]
-    pub(super) fn pg_nargs(p0: *const c_void, p1: *const c_void) -> u64;
     #[link_name = "sift_pg_maint_read_strstr"]
     pub(super) fn strstr(p0: *const c_void, p1: *const c_void) -> u64;
     #[link_name = "sift_pg_maint_read_resource_id"]

@@ -2,6 +2,13 @@
 
 use sift_abi::HostRel;
 
+#[test]
+#[should_panic(expected = "the relation is missing")]
+fn a_missing_relation_is_named() {
+    // SAFETY: a null pointer is what the function refuses.
+    unsafe { sift_pg_base::pg::held(core::ptr::null::<HostRel>()) };
+}
+
 #[inline(never)]
 fn write(object: &HostRel, value: u64) {
     // SAFETY: the test passes a handle of a `u64`.

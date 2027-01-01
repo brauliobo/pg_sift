@@ -9,7 +9,7 @@ pub(crate) use crate::crt::host::cache_prog::{
 };
 use crate::crt::progress_sql::{sift_progress_notice, sift_progress_sum};
 use core::cell::RefCell;
-use core::ffi::c_char;
+use core::ffi::{CStr, c_char};
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU64, Ordering, fence};
 use sift_host::SiftError;
@@ -182,7 +182,7 @@ pub(crate) fn sift_progress_visit(
         ProgressRead::Registry => get_table(),
         ProgressRead::Existing => {
             let mut size = 0;
-            let p = unsafe { sift_r3_host_prog_table_find(&mut size) };
+            let p = sift_r3_host_prog_table_find(&mut size);
             if size != core::mem::size_of::<CProgressShm>() {
                 return Ok((0, 0));
             }
@@ -275,35 +275,33 @@ pub(crate) fn add_usage_on(sample: &mut CProgressSample, target: &mut u64, delta
     }
 }
 pub(crate) fn pause_active(st: &mut ProgressLocal) {
-    unsafe {
-        let Some(idx) = st.active_idx() else { return };
-        let mut io13 = [0u64; 13];
-        let mut xlog_pages = 0u64;
-        sift_r3_host_prog_read_io(io13.as_mut_ptr(), &mut xlog_pages);
-        let phase_count = sift_r3_host_prog_phase_count();
-        let f = &mut st.frames[idx];
-        let in_build = f.row.phase == phase_count && (f.row.job == SIFT_JOB_NONE || f.row.job == SIFT_JOB_ROLLUP);
-        let ord = f.ordinal;
-        if in_build {
-            let delta = xlog_pages.wrapping_sub(f.xlog_pages).wrapping_mul(8192);
-            let samp = &mut f.row.participants[ord];
-            let mut bytes = samp.bytes;
-            add_usage_on(samp, &mut bytes, delta);
-            samp.bytes = bytes;
-        }
+    let Some(idx) = st.active_idx() else { return };
+    let mut io13 = [0u64; 13];
+    let mut xlog_pages = 0u64;
+    sift_r3_host_prog_read_io(&mut io13, &mut xlog_pages);
+    let phase_count = sift_r3_host_prog_phase_count();
+    let f = &mut st.frames[idx];
+    let in_build = f.row.phase == phase_count && (f.row.job == SIFT_JOB_NONE || f.row.job == SIFT_JOB_ROLLUP);
+    let ord = f.ordinal;
+    if in_build {
+        let delta = xlog_pages.wrapping_sub(f.xlog_pages).wrapping_mul(8192);
         let samp = &mut f.row.participants[ord];
-        for (i, &io_val) in io13.iter().enumerate() {
-            let delta = io_val.wrapping_sub(f.io_base[i]);
-            let mut cur = samp.io[i];
-            add_usage_on(samp, &mut cur, delta);
-            samp.io[i] = cur;
-        }
+        let mut bytes = samp.bytes;
+        add_usage_on(samp, &mut bytes, delta);
+        samp.bytes = bytes;
+    }
+    let samp = &mut f.row.participants[ord];
+    for (i, &io_val) in io13.iter().enumerate() {
+        let delta = io_val.wrapping_sub(f.io_base[i]);
+        let mut cur = samp.io[i];
+        add_usage_on(samp, &mut cur, delta);
+        samp.io[i] = cur;
     }
 }
 pub(crate) fn resume_active(st: &mut ProgressLocal) {
     let Some(idx) = st.active_idx() else { return };
     let f = &mut st.frames[idx];
-    unsafe { sift_r3_host_prog_read_io(f.io_base.as_mut_ptr(), &mut f.xlog_pages) };
+    sift_r3_host_prog_read_io(&mut f.io_base, &mut f.xlog_pages);
 }
 pub(crate) fn remember_frame(st: &mut ProgressLocal, row: CProgressRow) {
     if (st.last.count as usize) < PROGRESS_HISTORY {
@@ -351,7 +349,7 @@ pub(crate) fn release_frame(success: bool) {
         if should_notice { Some((row_copy, name_copy, since)) } else { None }
     });
     if let Some((row, name, since)) = notice_info {
-        unsafe { sift_progress_notice(&row, name.as_ptr(), since, core::ptr::null()) };
+        unsafe { sift_progress_notice(&row, sift_pg_base::cstr::from_chars(&name), since, None) };
     }
 }
 pub(crate) fn push_frame(ordinal: usize) -> Option<usize> {
@@ -391,7 +389,7 @@ pub(crate) fn push_frame(ordinal: usize) -> Option<usize> {
         Some(idx)
     })
 }
-pub(crate) fn start_frame(rel: *mut sift_abi::HostRel, job: i32, phase: i32) -> Option<usize> {
+pub(crate) fn start_frame(rel: Option<&sift_abi::HostRel>, job: i32, phase: i32) -> Option<usize> {
     unsafe {
         let depth0 = PROG.with(|c| c.borrow().depth == 0);
         if depth0 && sift_r3_host_prog_test_off() {
@@ -439,7 +437,9 @@ pub(crate) fn start_frame(rel: *mut sift_abi::HostRel, job: i32, phase: i32) -> 
         Some(idx)
     }
 }
-pub(crate) fn transition_active(phase_cstr: *const c_char, goal: CBoundValue) {
+pub(crate) fn transition_active(phase: Option<&CStr>, goal: CBoundValue) {
+    let phase_cstr = phase.map_or(core::ptr::null(), CStr::as_ptr);
+    let phase_str = phase.and_then(|s| s.to_str().ok()).unwrap_or("");
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressTransition as i32);
         let notice_info = PROG.with(|cell| {
@@ -462,9 +462,9 @@ pub(crate) fn transition_active(phase_cstr: *const c_char, goal: CBoundValue) {
         let Some((row_before, name_before, since_before, idx)) = notice_info else {
             return;
         };
-        sift_progress_notice(&row_before, name_before.as_ptr(), since_before, phase_cstr);
+        let next = crate::csys::sql_api::opt_cstr(phase_cstr);
+        sift_progress_notice(&row_before, sift_pg_base::cstr::from_chars(&name_before), since_before, next);
         let now = sift_r3_host_now_us();
-        let phase_str = super::cstr_or_empty(phase_cstr);
         PROG.with(|cell| {
             let mut st = cell.borrow_mut();
             if idx >= st.depth {

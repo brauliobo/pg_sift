@@ -4,7 +4,7 @@ fn host() -> &'static MaintHost {
 }
 sift_pg_base::host_table! {
 MaintHost;
-rs_unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_char;
+rs_safe fn sift_maint_worker_blocker(diag: &CMaintDiag) -> Option<std::ffi::CString>;
 rs_safe fn sift_f2_pace_active() -> bool;
 c_safe fn sift_f2_pace_pages(npages: u64);
 c_safe fn sift_f2_pace_pay();

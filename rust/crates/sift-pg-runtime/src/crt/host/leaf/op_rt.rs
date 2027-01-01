@@ -24,6 +24,7 @@ use sift_host::SiftError;
 use sift_pg_base::cstr::cstring_lossy;
 use sift_pg_base::pg::index_entries::{Faults, btrees_of, indexed_rows, stray_entries};
 use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, PgError, RegisteredSnap, RelFields, SqlState};
+use sift_pg_base::pg::{SqlCall, sql_call::SetRows};
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 struct CSiftXlStructReuse {
@@ -88,26 +89,19 @@ pub(crate) unsafe fn fsm_reuse_redo(a_p0: *mut u8) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub(crate) unsafe fn scope_refresh_owner(a_p0: *mut u8) -> Result<(), SiftError> {
+pub(crate) unsafe fn scope_refresh_owner(call: &SqlCall<'_>) -> Result<(), SiftError> {
     unsafe {
-        let fc = a_p0;
-        if pg::sift_crt_pg_arg_null(fc.cast_const().cast(), 0) != 0 {
+        let Some(record) = call.arg::<i64>(0) else {
             return Err(pg_err(ERRCODE_NULL_NOT_ALLOWED, "scope follow record must not be null", None, None));
-        }
-        let arg0 = pg::sift_crt_pg_arg(fc.cast_const().cast(), 0);
+        };
+        let arg0 = record as u64;
         let mut ga_u1: u64 = 0;
         let ga_ret = pg::sift_crt_pg_first_attr(arg0, &mut ga_u1)?;
         let pairs_oid = if ga_u1 != 0 { 0u32 } else { ga_ret as u32 };
         let verified_oid = pg::sift_crt_pg_must_exist(u64::from(pairs_oid))?;
-        let t0 = pg::sift_crt_pg_arg_type(fc.cast_const().cast(), 0) as u32;
-        let types = [t0, INT8ARRAYOID, INT8ARRAYOID];
-        let n1 = pg::sift_crt_pg_arg_null(fc.cast_const().cast(), 1) != 0;
-        let n2 = pg::sift_crt_pg_arg_null(fc.cast_const().cast(), 2) != 0;
-        let values = [
-            arg0 as usize,
-            if n1 { 0 } else { pg::sift_crt_pg_arg(fc.cast_const().cast(), 1) as usize },
-            if n2 { 0 } else { pg::sift_crt_pg_arg(fc.cast_const().cast(), 2) as usize },
-        ];
+        let types = [call.arg_type(0)?, INT8ARRAYOID, INT8ARRAYOID];
+        let (n1, n2) = (call.is_null(1), call.is_null(2));
+        let values = [arg0 as usize, call.value::<i64>(1) as usize, call.value::<i64>(2) as usize];
         let nulls = [b' ' as c_char, if n1 { b'n' } else { b' ' } as c_char, if n2 { b'n' } else { b' ' } as c_char];
         let q = CSiftOwnerSql {
             sql: c"SELECT sift._scope_refresh_for($1, $2, $3)".as_ptr(),
@@ -144,29 +138,18 @@ pub(crate) unsafe fn mc_submit(
     unsafe { shm::sift_comb_submit(arena, queue.cast(), &ops, adapter.cast(), req, used) };
 }
 pub(crate) fn part_stripes() -> Result<*mut u8, SiftError> {
-    unsafe {
-        partition_memory(&PART_STRIPES_SHM, c"sift_part_lock".as_ptr(), SIFT_PART_LOCK_STRIPES, part_stripes_init, true)
-    }
+    unsafe { partition_memory(&PART_STRIPES_SHM, c"sift_part_lock", SIFT_PART_LOCK_STRIPES, part_stripes_init, true) }
 }
 pub(crate) fn part_appends() -> Result<*mut u8, SiftError> {
     unsafe {
         partition_memory(
             &PART_APPENDS_SHM,
-            c"sift_part_appends".as_ptr(),
+            c"sift_part_appends",
             SIFT_PART_APPEND_SLOTS,
             queries::zero_init::<[[u8; 128]; SIFT_PART_APPEND_SLOTS], 128>,
             false,
         )
     }
-}
-pub(crate) unsafe fn part_lock_acq(
-    a_p0: *mut u8,
-    a_u0: u64,
-    a_u1: u64,
-    a_i0: i64,
-    a_i1: i64,
-) -> Result<u64, SiftError> {
-    unsafe { pg::sift_crt_pg_lock_partition(a_p0.cast(), a_u0, a_u1, a_i0, a_i1) }
 }
 pub(crate) unsafe fn check_put_prob(
     ck: &CCheck,
@@ -292,13 +275,17 @@ pub(crate) unsafe fn check_dispatch_rel(a_p0: *mut u8, a_u0: u64, a_u1: u64) -> 
         }
     }
 }
-pub(crate) unsafe fn check_one_exec(a_p0: *mut u8, a_u0: u64, a_u1: u64, a_i0: i64) -> Result<(), SiftError> {
+pub(crate) fn check_one_exec(
+    rows: &mut SetRows<'_>,
+    relid: u32,
+    heapall: bool,
+    max_problems: i32,
+) -> Result<(), SiftError> {
+    // SAFETY: the record and the scratch context live until the check returns, and so do the rows.
     unsafe {
-        let (fc, relid, heapall, max_problems) = (a_p0, a_u0 as u32, a_u1 != 0, a_i0 as i32);
-        let rsi = pg::sift_crt_pg_init_srf(fc.cast())?;
         let ck = &mut *pg::sift_crt_pg_alloc_zero(ptr::null_mut(), mem::size_of::<CCheck>() as u64)?.cast::<CCheck>();
         (ck.relid, ck.rows, ck.max_problems, ck.cx) =
-            (relid, rsi.cast(), max_problems, crate::crt::host::pg_syms::CurrentMemoryContext);
+            (relid, rows.as_ptr().cast(), max_problems, crate::crt::host::pg_syms::CurrentMemoryContext);
         let scratch = pg::sift_crt_pg_create_allocset(ck.cx, c"sift check".as_ptr())?;
         let res = {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
@@ -312,7 +299,7 @@ pub(crate) unsafe fn check_one_exec(a_p0: *mut u8, a_u0: u64, a_u1: u64, a_i0: i
 }
 unsafe fn partition_memory(
     cache: &'static sift_pg_base::backend_cell::PgBackendStatic<Cell<*mut u8>>,
-    name: *const c_char,
+    name: &core::ffi::CStr,
     count: usize,
     init: crate::crt::host::pg_syms::SiftDsmInitFn,
     register: bool,
@@ -320,11 +307,11 @@ unsafe fn partition_memory(
     let mut aligned = cache.with(Cell::get);
     if aligned.is_null() {
         let how = DsmOpen { any_size: true, ..Default::default() };
-        let raw = unsafe { open(c_str(name), count * 128 + 128, init, how) }?;
+        let raw = unsafe { open(c_str(name.as_ptr()), count * 128 + 128, init, how) }?;
         aligned = raw.wrapping_byte_add(raw.cast::<u8>().align_offset(128)).cast();
         cache.with(|c| c.set(aligned));
         if register {
-            unsafe { sift_pg_tranche_register(c_int::from(aligned.cast::<u16>().read_unaligned()), name) }
+            unsafe { sift_pg_tranche_register(c_int::from(aligned.cast::<u16>().read_unaligned()), name.as_ptr()) }
         }
     }
     Ok(aligned)

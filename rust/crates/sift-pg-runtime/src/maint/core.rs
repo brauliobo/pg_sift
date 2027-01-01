@@ -228,7 +228,7 @@ pub fn host_note_wait_done(start_us: i64) {
 }
 pub fn host_log_stall_try(index: &HostRel, start_us: i64) -> Result<(), SiftError> {
     // SAFETY: `index` is an open relation; `pg_try_call` catches PG errors.
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::crt::ops_inspect::sift_log_stall(index.as_ptr(), start_us)) }
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::crt::ops_inspect::sift_log_stall(&*index.as_ptr(), start_us)) }
 }
 pub fn host_async_request_try(ops: &HostMaintOps, index: &HostRel) -> Result<(), SiftError> {
     if maintenance_reads::async_maintenance() != 0 {

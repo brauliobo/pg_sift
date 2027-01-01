@@ -300,7 +300,7 @@ unsafe fn index_altered(relid: u32, before: &ClassRow, cat: &CSiftCatalog) -> Re
                 }
             })?;
         } else if !was_enabled && sift_async_maintenance {
-            guard(|| io_meta::sift_meta_restart_maintenance(index, am == cat.col_am))?;
+            guard(|| io_meta::sift_meta_restart_maintenance(sift_pg_base::pg::held(index), am == cat.col_am))?;
         }
         guard(|| relation_close(index, NO_LOCK))?;
         Ok(())

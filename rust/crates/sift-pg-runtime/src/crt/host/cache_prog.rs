@@ -19,25 +19,41 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
+/// A string of a static table of C.
+#[repr(transparent)]
+#[derive(Copy, Clone)]
+pub(crate) struct StaticStr(*const c_char);
+impl StaticStr {
+    pub(crate) fn get(self) -> Option<&'static CStr> {
+        // SAFETY: C fills its tables with null or string literals.
+        (!self.0.is_null()).then(|| unsafe { CStr::from_ptr(self.0) })
+    }
+    pub(crate) fn text(self) -> &'static CStr {
+        self.get().unwrap_or_default()
+    }
+    pub(crate) const fn as_ptr(self) -> *const c_char {
+        self.0
+    }
+}
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CSiftPhase {
-    pub id: *const c_char,
+    pub id: StaticStr,
     pub budget: c_int,
     pub windows: u64,
-    pub operation: *const c_char,
-    pub phase: *const c_char,
-    pub source: *const c_char,
-    pub test_id: *const c_char,
-    pub fixture: *const c_char,
-    pub entry: *const c_char,
-    pub site: *const c_char,
-    pub dimensions: *const c_char,
-    pub variant: *const c_char,
-    pub participants: *const c_char,
-    pub lifecycle: *const c_char,
-    pub pass: *const c_char,
-    pub owners: *const c_char,
+    pub operation: StaticStr,
+    pub phase: StaticStr,
+    pub source: StaticStr,
+    pub test_id: StaticStr,
+    pub fixture: StaticStr,
+    pub entry: StaticStr,
+    pub site: StaticStr,
+    pub dimensions: StaticStr,
+    pub variant: StaticStr,
+    pub participants: StaticStr,
+    pub lifecycle: StaticStr,
+    pub pass: StaticStr,
+    pub owners: StaticStr,
 }
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -45,32 +61,50 @@ pub(crate) struct CSiftResource {
     pub phase: c_int,
     pub unit: c_int,
     pub kind: c_int,
-    pub unit_name: *const c_char,
-    pub kind_name: *const c_char,
+    pub unit_name: StaticStr,
+    pub kind_name: StaticStr,
     pub reduction: c_int,
     pub role: c_int,
-    pub id: *const c_char,
-    pub expression: *const c_char,
-    pub action: *const c_char,
-    pub site: *const c_char,
-    pub limits: *const c_char,
+    pub id: StaticStr,
+    pub expression: StaticStr,
+    pub action: StaticStr,
+    pub site: StaticStr,
+    pub limits: StaticStr,
 }
 super::host_fns! { unsafe
-    pub(crate) fn sift_r3_host_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx => q::mcxt_parent(cx, 0);
-    pub(crate) fn sift_r3_host_mcxt_firstchild(cx: *mut HostMemCtx) -> *mut HostMemCtx => pg::sift_crt_pg_first_child(cx);
-    pub(crate) fn sift_r3_host_mcxt_nextchild(cx: *mut HostMemCtx) -> *mut HostMemCtx => pg::sift_crt_pg_next_child(cx);
-    pub(crate) fn sift_r3_host_mcxt_set_parent(cx: *mut HostMemCtx, parent: *mut HostMemCtx) => { super::pg_syms::MemoryContextSetParent(cx, parent); };
+    pub(crate) fn parent(cx: &HostMemCtx) -> Option<&HostMemCtx> => pg::sift_crt_pg_parent(cx.as_ptr()).as_ref();
+    pub(crate) fn first_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => pg::sift_crt_pg_first_child(cx.as_ptr()).as_ref();
+    pub(crate) fn next_child(cx: &HostMemCtx) -> Option<&HostMemCtx> => pg::sift_crt_pg_next_child(cx.as_ptr()).as_ref();
+    pub(crate) fn set_parent(cx: &HostMemCtx, parent: Option<&HostMemCtx>) => {
+        super::pg_syms::MemoryContextSetParent(cx.as_ptr(), parent.map_or(ptr::null_mut(), HostMemCtx::as_ptr))
+    };
     pub fn sift_r3_host_mcxt_delete(cx: *mut HostMemCtx) => { super::pg_syms::MemoryContextDelete(cx); };
     pub(crate) fn sift_r3_host_mcxt_register_cb(cx: *mut HostMemCtx, cb: *mut CMemContextCallback) => { super::pg_syms::MemoryContextRegisterResetCallback(cx, cb.cast()); };
     pub(crate) fn sift_r3_host_pfree(ptr: *mut u8) => { sift_par_host_pfree(ptr.cast()); };
     pub(crate) fn sift_r3_host_hash_destroy(hash: *mut u8) => { super::pg_syms::hash_destroy(hash.cast()); };
-    pub(crate) fn sift_r3_host_prog_table_find(out_size: *mut usize) -> *mut CProgressShm => q::prog_table_find(out_size.cast()).cast();
     pub(crate) fn sift_r3_host_spin_lock(lock: *mut SlockT) => { sift_shm_host_spin_lock(lock.cast()); };
     pub(crate) fn sift_r3_host_spin_unlock(lock: *mut SlockT) => { sift_shm_host_spin_unlock(lock.cast()); };
-    pub(crate) fn sift_r3_host_prog_read_io(out_io13: *mut u64, out_xlog: *mut u64) => { pg::sift_crt_pg_read_usage(out_io13.cast(), out_xlog.cast()); };
-    pub(crate) fn sift_r3_host_prog_rel_start_info(rel: *mut HostRel, out: *mut CRelStartInfo) => { q::prog_rel_start(rel.cast(), out.cast()); };
-    pub(crate) fn sift_r3_host_prog_rel_name_am(index: *mut HostRel, out_name: *mut c_char, out_am: *mut u32) => { q::prog_rel_name_am(index.cast(), out_name.cast(), out_am); };
-    pub(crate) fn sift_r3_host_prog_emit_notice(msg: *const c_char) => { pg_global::result(|| pg::sift_crt_pg_notice(crate::ffi_ptr(msg))); };
+}
+pub(crate) fn sift_r3_host_prog_table_find(out_size: &mut usize) -> *mut CProgressShm {
+    // SAFETY: `out_size` is a valid mutable reference.
+    unsafe { q::prog_table_find(core::ptr::from_mut(out_size).cast()).cast() }
+}
+pub(crate) fn sift_r3_host_prog_read_io(out_io13: &mut [u64; 13], out_xlog: &mut u64) {
+    // SAFETY: both slices/refs are writable for the call.
+    unsafe { pg::sift_crt_pg_read_usage(out_io13.as_mut_ptr().cast(), core::ptr::from_mut(out_xlog).cast()) };
+}
+pub(crate) fn sift_r3_host_prog_rel_start_info(rel: Option<&HostRel>, out: &mut CRelStartInfo) {
+    let rel_p = rel.map_or(ptr::null_mut(), HostRel::as_ptr);
+    // SAFETY: `rel_p` is null or an open relation; `out` is writable.
+    unsafe { q::prog_rel_start(rel_p.cast(), core::ptr::from_mut(out).cast()) };
+}
+pub(crate) fn sift_r3_host_prog_rel_name_am(index: &HostRel, out_name: &mut [c_char; 64], out_am: &mut u32) {
+    // SAFETY: `index` is open and both outputs are writable.
+    unsafe { q::prog_rel_name_am(index.as_ptr().cast(), out_name.as_mut_ptr().cast(), out_am) };
+}
+pub(crate) fn sift_r3_host_prog_emit_notice(msg: &CStr) {
+    // SAFETY: `msg` is a valid NUL-terminated string.
+    unsafe { pg_global::result(|| pg::sift_crt_pg_notice(crate::ffi_ptr(msg.as_ptr()))) };
 }
 super::host_fns! {
     pub(crate) fn sift_r3_host_cache_step_lookup() => { unsafe { pg::sift_crt_pg_track_lookup() }; };
@@ -97,14 +131,17 @@ pub(crate) unsafe fn sift_r3_host_cache_create_slab(slot_size: usize) -> Result<
 }
 pub(crate) unsafe fn sift_r3_host_cache_create_retired() -> Result<*mut HostMemCtx, SiftError> {
     const NAME: &CStr = c"SiftCacheRetiredContext";
-    let top = unsafe { q::mcxt_parent(ptr::null(), 1).cast::<c_void>() };
-    unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(top.cast(), NAME) }
+    let top = unsafe { super::pg_syms::TopMemoryContext };
+    unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(top, NAME) }
 }
 pub(crate) use crate::crt::host::leaf::q::prog_reg_hooks as sift_r3_host_prog_register_hooks;
-pub(crate) unsafe fn sift_r3_host_prog_phase_total_for(index: *mut HostRel, phase: *const c_char) -> CBoundValue {
+pub(crate) fn sift_r3_host_prog_phase_total_for(index: Option<&HostRel>, phase: Option<&CStr>) -> CBoundValue {
     let mut out = CBoundValue::unknown();
+    let idx = index.map_or(ptr::null_mut(), HostRel::as_ptr);
+    let ph = phase.map_or(ptr::null(), CStr::as_ptr);
+    // SAFETY: `idx` is null or open; `ph` is null or NUL-terminated; `out` is writable.
     unsafe {
-        pg_result(index, || pg::sift_crt_pg_phase_total(index.cast(), crate::ffi_ptr(phase), (&raw mut out).cast()));
+        pg_result(idx, || pg::sift_crt_pg_phase_total(idx.cast(), crate::ffi_ptr(ph), (&raw mut out).cast()));
     }
     out
 }
@@ -154,7 +191,7 @@ pub unsafe extern "C" fn sift_cache_create_context_in(parent: *mut HostMemCtx, n
 pub unsafe fn sift_cache_root_context() -> *mut HostMemCtx {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = root_context()?;
+            *out = root_context()?.as_ptr();
             Ok(())
         })
     }
@@ -198,10 +235,23 @@ pub unsafe extern "C" fn sift_cache_discard_all() {
     unsafe { pg_global::call(|eb| sift_rs_r3_cache_discard_all(eb)) };
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_cache as sift_cache_budget_define_gucs;
-super::host_fns! { unsafe
-    pub(crate) fn sift_r3_host_cache_slab_alloc(track_cx: *mut HostMemCtx, slot_size: usize) -> Result<*mut u8, SiftError> => pg::sift_crt_pg_alloc_zero(track_cx, slot_size as u64);
-    pub(crate) fn sift_r3_host_cache_create_root() -> Result<*mut HostMemCtx, SiftError> => pg::sift_crt_pg_create_cache_root();
-    pub(crate) fn sift_r3_host_cache_call_oldest(kind: *const CCacheKind) -> Result<u64, SiftError> => pg::sift_crt_pg_cache_oldest(crate::ffi_ptr(kind));
-    pub(crate) fn sift_r3_host_cache_call_evict_one(kind: *const CCacheKind) -> Result<bool, SiftError> => pg::sift_crt_pg_evict_one(crate::ffi_ptr(kind)).map(|v| v != 0);
-    pub(crate) fn sift_r3_host_cache_call_evict_all(kind: *const CCacheKind) -> Result<(), SiftError> => pg::sift_crt_pg_evict_all(crate::ffi_ptr(kind));
+pub(crate) fn sift_r3_host_cache_slab_alloc(track_cx: &HostMemCtx, slot_size: usize) -> Result<*mut u8, SiftError> {
+    // SAFETY: `track_cx` is a live memory context.
+    unsafe { pg::sift_crt_pg_alloc_zero(track_cx.as_ptr(), slot_size as u64) }
+}
+pub(crate) fn sift_r3_host_cache_create_root() -> Result<*mut HostMemCtx, SiftError> {
+    // SAFETY: creates the backend cache root context.
+    unsafe { pg::sift_crt_pg_create_cache_root() }
+}
+pub(crate) fn sift_r3_host_cache_call_oldest(kind: &CCacheKind) -> Result<u64, SiftError> {
+    // SAFETY: `kind` is a registered cache kind descriptor.
+    unsafe { pg::sift_crt_pg_cache_oldest(crate::ffi_ptr(kind)) }
+}
+pub(crate) fn sift_r3_host_cache_call_evict_one(kind: &CCacheKind) -> Result<bool, SiftError> {
+    // SAFETY: `kind` is a registered cache kind descriptor.
+    unsafe { pg::sift_crt_pg_evict_one(crate::ffi_ptr(kind)).map(|v| v != 0) }
+}
+pub(crate) fn sift_r3_host_cache_call_evict_all(kind: &CCacheKind) -> Result<(), SiftError> {
+    // SAFETY: `kind` is a registered cache kind descriptor.
+    unsafe { pg::sift_crt_pg_evict_all(crate::ffi_ptr(kind)) }
 }

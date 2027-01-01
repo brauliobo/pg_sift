@@ -302,19 +302,19 @@ SiftStatus sift_pg_f1_maint_enqueue_here(void *ptr, SiftErrBuf *err) {
 	} else if (sift_maint_register_worker(ptr, SIFT_WK_COL_TRACK))
 	sift_stat_add(SIFT_STAT_MAINT_ASKS, 1));
 }
-SiftStatus sift_pg_f1_mops_open(uint64 indexoid, int64 lock, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_mops_open(&maint_col_ops, (Oid) indexoid, (LOCKMODE) lock)); }
-SiftStatus sift_pg_f1_mops_open_maintain(uint64 value, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_mops_open_maintain(&maint_col_ops, (Oid) value)); }
-SiftStatus sift_pg_f1_mops_after_seal(void *ptr, SiftErrBuf *err) { CF_TRY(err, sift_mops_after_seal(&maint_col_ops, ptr, true)); }
-SiftStatus sift_pg_f1_rs_f1_set_made_ring_fn(SiftErrBuf *err) { CF_TRY(err, sift_rs_f1_set_made_ring_fn(sift_r3_f1_made_ring_slot), sift_mops_register(&maint_col_ops)); }
+SiftStatus sift_pg_f1_mops_open(uint64 indexoid, int64 lock, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_mops_open(&sift_maint_col_ops, (Oid) indexoid, (LOCKMODE) lock)); }
+SiftStatus sift_pg_f1_mops_open_maintain(uint64 value, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_mops_open_maintain(&sift_maint_col_ops, (Oid) value)); }
+SiftStatus sift_pg_f1_mops_after_seal(void *ptr, SiftErrBuf *err) { CF_TRY(err, sift_mops_after_seal(&sift_maint_col_ops, ptr, true)); }
+SiftStatus sift_pg_f1_rs_f1_set_made_ring_fn(SiftErrBuf *err) { CF_TRY(err, sift_rs_f1_set_made_ring_fn(sift_r3_f1_made_ring_slot), sift_mops_register(&sift_maint_col_ops)); }
 SiftStatus sift_pg_f1_mops_bulkdelete(void *info, void *stats, void *cb, void *st, void **out_result, SiftErrBuf *err) {
 	CF_TRY(err, *out_result =
-					(void *) sift_mops_bulkdelete(&maint_col_ops, info, stats, (IndexBulkDeleteCallback) cb, st));
+					(void *) sift_mops_bulkdelete(&sift_maint_col_ops, info, stats, (IndexBulkDeleteCallback) cb, st));
 }
-SiftStatus sift_pg_f1_mops_vacuumcleanup(void *info, void *stats, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_mops_vacuumcleanup(&maint_col_ops, info, stats)); }
-SiftStatus sift_pg_f1_mops_promote(void *ptr, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) sift_mops_promote(&maint_col_ops, ptr, false, INT_MAX)); }
-SiftStatus sift_pg_f1_mops_merge_step(void *idx, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = sift_mops_merge_step(&maint_col_ops, idx, false)); }
-SiftStatus sift_pg_f1_mops_cut_free_end(void *idx, SiftErrBuf *err) { CF_TRY(err, sift_mops_cut_free_end(&maint_col_ops, idx)); }
-SiftStatus sift_pg_f1_mops_rewrite(void *idx, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) (sift_mops_rewrite(&maint_col_ops, idx) >= 0)); }
+SiftStatus sift_pg_f1_mops_vacuumcleanup(void *info, void *stats, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_mops_vacuumcleanup(&sift_maint_col_ops, info, stats)); }
+SiftStatus sift_pg_f1_mops_promote(void *ptr, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) sift_mops_promote(&sift_maint_col_ops, ptr, false, INT_MAX)); }
+SiftStatus sift_pg_f1_mops_merge_step(void *idx, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = sift_mops_merge_step(&sift_maint_col_ops, idx, false)); }
+SiftStatus sift_pg_f1_mops_cut_free_end(void *idx, SiftErrBuf *err) { CF_TRY(err, sift_mops_cut_free_end(&sift_maint_col_ops, idx)); }
+SiftStatus sift_pg_f1_mops_rewrite(void *idx, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) (sift_mops_rewrite(&sift_maint_col_ops, idx) >= 0)); }
 SiftStatus sift_pg_f1_merge_transaction(int64 workers, void *ptr, uint64 *out_result, SiftErrBuf *err) {
 	SiftStatus status; SIFT_HOST_TRY(err, status) {
 		volatile bool merged = false;
@@ -327,7 +327,7 @@ SiftStatus sift_pg_f1_merge_transaction(int64 workers, void *ptr, uint64 *out_re
 		maint_after_build = true;
 		PG_TRY();
 		{
-			merged = sift_mops_rewrite(&maint_col_ops, ptr) > 0;
+			merged = sift_mops_rewrite(&sift_maint_col_ops, ptr) > 0;
 		}
 		PG_FINALLY();
 		{
@@ -403,7 +403,7 @@ SiftStatus sift_pg_f1_col_leaf_stats(void *ptr, uint64 *out_result, SiftErrBuf *
 }
 SiftStatus sift_pg_f1_inspect_expect(uint64 relid, void *bm25_use, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, sift_inspect_expect((Oid) relid, "sift_col", bm25_use);
-	Relation	idx = sift_mops_open(&maint_col_ops, (Oid) relid, AccessShareLock);
+	Relation	idx = sift_mops_open(&sift_maint_col_ops, (Oid) relid, AccessShareLock);
 	*out_result = (sift_check_inspect(RelationGetRelid(idx)), (uint64) (uintptr_t) idx));
 }
 SiftStatus sift_pg_f1_require_writable(void *ptr, SiftErrBuf *err) { CF_TRY(err, sift_require_writable(ptr)); }
@@ -777,10 +777,8 @@ void sift_pg_f1_rows_test_no_track(uint64 *out_result, bool *out_flag, bool *out
 #endif
 	*out_result = 0;
 }
-bool sift_col_maint_make_room(Relation index) { return sift_mops_make_room(&maint_col_ops, index); }
+bool sift_col_maint_make_room(Relation index) { return sift_mops_make_room(&sift_maint_col_ops, index); }
 PGDLLEXPORT Datum sift_col_repair(PG_FUNCTION_ARGS) { CF_RET(NULL, Datum, (Datum) 0, sift_rs_col_maint_sql(3, fcinfo, &_cf_o, &_sift_eb)); }
-PGDLLEXPORT Datum sift_col_promote(PG_FUNCTION_ARGS) { return sift_mops_sql_promote(&maint_col_ops, fcinfo); }
-PGDLLEXPORT Datum sift_col_merge(PG_FUNCTION_ARGS) { return sift_mops_sql_merge(&maint_col_ops, fcinfo); }
 #ifdef SIFT_TESTING
 PG_FUNCTION_INFO_V1(sift_test_col_drop_stats);
 Datum sift_test_col_drop_stats(PG_FUNCTION_ARGS) {

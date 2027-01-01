@@ -114,7 +114,7 @@ fn evict_oldest(oldest: &mut [u64; SIFT_CACHE_MAX_KINDS], nkinds: usize, keep_fr
             let s = c.borrow();
             (s.total_bytes, s.kinds[v])
         });
-        if !sift_r3_host_cache_call_evict_one(kind)? {
+        if !sift_r3_host_cache_call_evict_one(&*kind)? {
             return Ok(false);
         }
         let after = CACHE.with(|c| {
@@ -122,7 +122,7 @@ fn evict_oldest(oldest: &mut [u64; SIFT_CACHE_MAX_KINDS], nkinds: usize, keep_fr
             s.evictions[v] += 1;
             s.total_bytes
         });
-        oldest[v] = sift_r3_host_cache_call_oldest(kind)?;
+        oldest[v] = sift_r3_host_cache_call_oldest(&*kind)?;
         note_reclaimed(before, after);
         Ok(true)
     }
@@ -134,7 +134,7 @@ fn evict_to(limit: usize, keep_from: u64) -> Result<bool, SiftError> {
     });
     let mut oldest = [u64::MAX; SIFT_CACHE_MAX_KINDS];
     for i in 0..nkinds {
-        oldest[i] = unsafe { sift_r3_host_cache_call_oldest(kinds_snap[i])? };
+        oldest[i] = sift_r3_host_cache_call_oldest(unsafe { &*kinds_snap[i] })?;
     }
     CACHE.with(|c| c.borrow_mut().evicting = true);
     let res = (|| -> Result<bool, SiftError> {
@@ -223,7 +223,7 @@ fn evict_all_kinds() -> Result<(), SiftError> {
         (s.total_bytes, s.nkinds, s.kinds)
     });
     for i in 0..(nkinds * 2) {
-        unsafe { sift_r3_host_cache_call_evict_all(kinds_snap[i % nkinds])? };
+        sift_r3_host_cache_call_evict_all(unsafe { &*kinds_snap[i % nkinds] })?;
     }
     let _ = cache_sync_fast()?;
     let after = CACHE.with(|c| c.borrow().total_bytes);
@@ -238,7 +238,7 @@ pub(crate) fn sift_rs_r3_cache_xact_end(err: &mut SiftErrBuf) -> SiftStatus {
             let mut s = c.borrow_mut();
             let u = s.clock_now != s.xact_floor;
             s.xact_floor = s.clock_now;
-            (u, !s.cache_root.is_null())
+            (u, s.cache_root.is_some())
         });
         if used && has_root {
             if let Err(e) = cache_sync_fast() {
@@ -279,7 +279,7 @@ pub(crate) fn sift_rs_r3_cache_xact_end(err: &mut SiftErrBuf) -> SiftStatus {
 pub(crate) fn sift_rs_r3_cache_reclaim_for_admit(err: &mut SiftErrBuf) -> SiftStatus {
     let keep = CACHE.with(|c| {
         let mut s = c.borrow_mut();
-        if s.cache_root.is_null() || s.evicting {
+        if s.cache_root.is_none() || s.evicting {
             return None;
         }
         s.evicting = true;
@@ -308,7 +308,7 @@ pub(crate) fn sift_rs_r3_cache_reclaim_for_admit(err: &mut SiftErrBuf) -> SiftSt
 }
 pub unsafe fn sift_rs_r3_cache_discard_all(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        if CACHE.with(|c| c.borrow().cache_root.is_null()) {
+        if CACHE.with(|c| c.borrow().cache_root.is_none()) {
             let _ = sift_shm_backend_cache_reserve(0);
             return SiftStatus::Ok;
         }
@@ -329,7 +329,7 @@ pub unsafe fn sift_rs_r3_cache_discard_all(err: *mut SiftErrBuf) -> SiftStatus {
 pub(crate) fn sift_rs_r3_cache_assign(newval: i32, is_explicit: bool, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         CACHE.with(|c| c.borrow_mut().backend_cache_explicit = is_explicit);
-        if CACHE.with(|c| c.borrow().cache_root.is_null()) {
+        if CACHE.with(|c| c.borrow().cache_root.is_none()) {
             let _ = sift_shm_backend_cache_reserve(0);
             return SiftStatus::Ok;
         }

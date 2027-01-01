@@ -1,9 +1,5 @@
 use core::ffi::{CStr, c_char, c_int};
-pub use sift_agg_exec::argext::{SIFT_ARG_MAX, SIFT_ARG_MIN};
-use sift_agg_exec::argext::{argext_aggref_dir, argext_is_better};
-pub fn sift_rs_argext_is_better(dir: c_int, cmp_res: i32) -> bool {
-    argext_is_better(dir, cmp_res)
-}
+use sift_agg_exec::argext::argext_aggref_dir;
 pub unsafe fn sift_rs_argext_aggref_dir(
     name: *const c_char,
     in_sift_ns: bool,

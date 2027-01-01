@@ -50,6 +50,16 @@ impl Drop for PgMcxtGuard {
 /// [`PgMemCtx::reset`] is rejected while one is live.
 pub type McxtRef<'a> = &'a HostMemCtx;
 
+/// [`McxtOps::from_raw`](super::McxtOps::from_raw) as a function: null is the current context.
+///
+/// # Safety
+/// As there.
+#[inline]
+pub unsafe fn context<'a>(cx: *mut HostMemCtx) -> McxtRef<'a> {
+    // SAFETY: the caller upholds the same contract.
+    unsafe { <McxtRef<'a> as super::McxtOps<'a>>::from_raw(cx) }
+}
+
 /// Owner of a PostgreSQL `MemoryContext` whose parent outlives `'p`. Drop deletes the context.
 #[derive(Debug)]
 pub struct PgMemCtx<'p> {

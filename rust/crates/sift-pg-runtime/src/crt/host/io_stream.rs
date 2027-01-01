@@ -80,7 +80,7 @@ pub unsafe extern "C" fn sift_wt_abort(wt: *mut HostWriteTarget) {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_begin(index: *mut HostRel, mode: c_int) -> *mut HostWriteTarget {
-    unsafe { entry::run(index, || Ok(op_io::wt_begin(index, mode)?)) }
+    unsafe { entry::run(index, || Ok(op_io::wt_begin(&*index, mode)?)) }
 }
 pub unsafe extern "C" fn sift_store_init_meta_ex(wt: *mut HostWriteTarget, k1: f32, b: f32, hash: u32, flags: u32) {
     unsafe { target(wt) }.init_meta(k1, b, hash, flags, &[]);

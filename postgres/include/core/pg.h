@@ -15,7 +15,7 @@ typedef enum SiftMemAdmitState
 } SiftMemAdmitState;
 extern Size sift_shm_server_memory_limit(void);
 extern Size sift_shm_server_memory_used(void);
-#define sift_shm_mem_pressure ((SiftMemAdmitState (*)(Size extra)) sift_vtbl_runtime_crt_host[53])
+#define sift_shm_mem_pressure ((SiftMemAdmitState (*)(Size extra)) sift_vtbl_runtime_crt_host[52])
 extern bool sift_shm_mem_admit(Size bytes);
 extern void sift_shm_mem_release(Size bytes);
 #ifdef SIFT_TESTING
@@ -305,9 +305,6 @@ sift_part_lock_tag(LockRelId rel, uint32 part_id, SiftPartLockKind kind)
 	SET_LOCKTAG_ADVISORY(tag, rel.dbId, rel.relId, part_id, kind);
 	return tag;
 }
-extern bool sift_part_lock_acquire(Relation rel, uint32 part_id, SiftPartLockKind kind, LOCKMODE mode, bool nowait);
-extern void sift_part_lock_release(Relation rel, uint32 part_id, SiftPartLockKind kind, LOCKMODE mode);
-extern bool sift_part_lock_mode_held(Relation rel, uint32 part_id, SiftPartLockKind kind, LOCKMODE mode);
 #define SIFT_MC_SLOTS			SIFT_COMB_MAX_SLOTS
 #define SIFT_MC_QUEUES			512
 #define SIFT_MC_MAX_BATCH		32

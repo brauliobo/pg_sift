@@ -83,7 +83,7 @@ pub enum PhaseVisit {
 }
 pub(crate) use host::cache_prog::sift_r3_host_phase_visit;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_crt: sift_pg_base::FnTable<62> = sift_pg_base::FnTable([
+pub static sift_vtbl_runtime_crt: sift_pg_base::FnTable<60> = sift_pg_base::FnTable([
     catalog_callbacks::sift_cat_delete as *const (),
     catalog_callbacks::sift_cat_insert as *const (),
     catalog_callbacks::sift_cat_update as *const (),
@@ -122,8 +122,6 @@ pub static sift_vtbl_runtime_crt: sift_pg_base::FnTable<62> = sift_pg_base::FnTa
     ops_inspect::sift_log_maint as *const (),
     parbuild::sift_par_barrier_join as *const (),
     parbuild::sift_par_divisor as *const (),
-    part_lock::sift_part_lock_mode_held as *const (),
-    part_lock::sift_part_lock_release as *const (),
     part_lock::sift_part_shard_stripe as *const (),
     progress_ops::sift_progress_begin as *const (),
     progress_ops::sift_progress_build as *const (),

@@ -229,7 +229,7 @@ fn emit_census_line(kind: &str, pid: i32, dbname: &str, from: CensusMark, now: C
     unsafe {
         let mut sums = [CCtxSum { name: core::ptr::null(), n: 0, bytes: 0 }; CENSUS_CTX * 8];
         let (mut nsums, mut sift_bytes) = (0i32, 0usize);
-        sift_r3_host_census_collect_sift_ctxs(sums.as_mut_ptr(), (CENSUS_CTX * 8) as i32, &mut nsums, &mut sift_bytes);
+        sift_r3_host_census_collect_sift_ctxs(&mut sums, &mut nsums, &mut sift_bytes);
         let count = (nsums.max(0) as usize).min(sums.len());
         sift_host::sort::sort_by_key(&mut sums[..count], |a| core::cmp::Reverse(a.bytes));
         let d_top = (now.top as isize - from.top as isize) / 1024;
@@ -278,9 +278,9 @@ fn emit_census_line(kind: &str, pid: i32, dbname: &str, from: CensusMark, now: C
             }
             line.push('"');
         }
-        let mut cbuf: [c_char; 1024] = [0; 1024];
-        copy_cstr(&mut cbuf, &line);
-        sift_r3_host_census_log(cbuf.as_ptr());
+        if let Ok(cline) = std::ffi::CString::new(line) {
+            sift_r3_host_census_log(&cline);
+        }
     }
 }
 pub(crate) fn sift_rs_r3_census_stmt_begin() {
@@ -352,7 +352,7 @@ pub(crate) fn sift_rs_r3_census_at_exit(has_top_mcxt: bool) {
     let peak_line = format!(
         "SIFTMEM exit_peak pid={pid} db={dbname} statements={stmts} max_anon_kb={max_anon} max_hwm_kb={max_hwm}"
     );
-    let mut cbuf: [c_char; 512] = [0; 512];
-    copy_cstr(&mut cbuf, &peak_line);
-    unsafe { sift_r3_host_census_log(cbuf.as_ptr()) };
+    if let Ok(cline) = std::ffi::CString::new(peak_line) {
+        sift_r3_host_census_log(&cline);
+    }
 }

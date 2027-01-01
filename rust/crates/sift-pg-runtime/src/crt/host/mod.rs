@@ -20,10 +20,11 @@ pub mod runtime;
 pub mod shm;
 pub mod shm_budget;
 pub mod sql;
+#[cfg(feature = "host-pg")]
+pub mod sql_functions;
 pub mod sql_inspect;
 pub mod store;
 pub use memory_transactions as runtime_ext;
-pub(crate) mod sql_entry;
 pub mod worker_par;
 pub(crate) use crate::abi::consts::{
     ERRCODE_INSUFFICIENT_PRIVILEGE, ERRCODE_NULL_NOT_ALLOWED, ERRCODE_PROGRAM_LIMIT_EXCEEDED, ERRCODE_TRIGGER_VIOLATED,
@@ -122,7 +123,7 @@ pub(crate) unsafe fn crt_pg_void3_explain_prop_text(
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<104> = sift_pg_base::FnTable([
+pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<103> = sift_pg_base::FnTable([
     cache_prog::sift_cache_discard_all as *const (),
     cache_prog::sift_cache_free as *const (),
     cache_prog::sift_cache_resync_context as *const (),
@@ -171,7 +172,6 @@ pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<104> = sift_pg_base
     crate::crt::horizon::sift_horizon_vacuum_read_pin as *const (),
     runtime::sift_mc_commit as *const (),
     runtime::sift_part_appends as *const (),
-    runtime::sift_part_lock_acquire as *const (),
     runtime::sift_part_stripes as *const (),
     shm_budget::sift_shm_exit_after_connect as *const (),
     shm_budget::sift_shm_is_exiting as *const (),

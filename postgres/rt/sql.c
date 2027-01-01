@@ -1,6 +1,6 @@
 /*
  * host_pg/core_rt_pg_sql.c - Irreducible PG leaf primitives, globals, retired shims,
- * and SQL trampolines (Part 2: SHM, SQL/inspect, jsonbuild, argext, tokenize, store/qual, par/hybrid, bounds/limits).
+ * and SQL trampolines (Part 2: SHM, SQL/inspect, jsonbuild, tokenize, store/qual, par/hybrid, bounds/limits).
  */
 #include "postgres/ffi.h"
 #include "core/ffi.h"
@@ -62,17 +62,6 @@
 #endif
 #include "core/bounds_eval.h"
 #include "postgres/callbacks/rt.h"
-typedef struct SiftArgMeta {
-	Oid			cmp_type, val_type, collation;
-	int16		cmp_len, val_len;
-	bool		cmp_byval, val_byval;
-	FmgrInfo	cmp_fn;
-} SiftArgMeta;
-typedef struct SiftArgState {
-	SiftArgMeta *m;
-	bool		has, val_null;
-	Datum		cmp, val;
-} SiftArgState;
 typedef struct R3EpochHold {
 	MemoryContextCallback cb;
 	RelFileLocator loc;
@@ -196,35 +185,6 @@ CRT_READ(bool sift_crt_pg_limits_check(char **nv, void **ex, GucSource src pg_at
 	return true;
 }
 #endif
-/* ---- Part 2 PG_FUNCTION_INFO_V1 SQL trampolines ---- */
-#define CRT_SQL_BODY(fn) extern SiftStatus fn##_entry(FunctionCallInfo, Datum *, bool *, SiftErrBuf *); extern PGDLLEXPORT Datum fn(PG_FUNCTION_ARGS); PGDLLEXPORT Datum fn(PG_FUNCTION_ARGS) { Datum d = 0; bool n = false; SIFT_RS_CALL(NULL, fn##_entry(fcinfo, &d, &n, &_sift_eb)); if (n) PG_RETURN_NULL(); return d; }
-#define CRT_SQL(fn) PG_FUNCTION_INFO_V1(fn); CRT_SQL_BODY(fn)
-CRT_SQL(sift_may_inspect_sql)
-CRT_SQL(sift_may_inspect_outer)
-CRT_SQL(sift_require_owner)
-CRT_SQL(sift_require_select)
-CRT_SQL(sift_argmax_trans)
-CRT_SQL(sift_argmin_trans)
-CRT_SQL(sift_argmax_combine)
-CRT_SQL(sift_argmin_combine)
-CRT_SQL(sift_argext_serial)
-CRT_SQL(sift_argext_deserial)
-CRT_SQL(sift_argext_final)
-CRT_SQL_BODY(sift_tokenize)
-CRT_SQL_BODY(sift_index_format)
-CRT_SQL(sift_parts)
-CRT_SQL(sift_space)
-CRT_SQL(sift_maintain)
-CRT_SQL(sift_status)
-CRT_SQL(sift_status_health)
-CRT_SQL(sift_derived_lag)
-CRT_SQL(sift_table_options_unapplied)
-CRT_SQL(sift_l0_backlog_due)
-#ifdef SIFT_TESTING
-CRT_SQL(sift_test_f2_epoch_leave)
-CRT_SQL(sift_test_f2_epoch_stats)
-CRT_SQL(sift_test_par_pool_idle)
-#endif
 /* ---- Retired 6.0 weak SQL shims ---- */
 static _Noreturn void
 crt_ret_err(const char *s, const char *r) {
@@ -347,50 +307,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_json_swap(Query *p0, SiftErrBuf *err))
 	if (OidIsValid(sw) && object_aclcheck(ProcedureRelationId, sw, GetUserId(), ACL_EXECUTE) == ACLCHECK_OK)
 		query_tree_mutator(p0, crt_jb_swap, &sw, QTW_DONT_COPY_QUERY);
 CRT_END
-SiftStatus sift_crt_pg_arg_meta(FunctionCallInfo p0, uint64 u0, uint64 u1, uint64 u2, uint64 *out_ret, SiftErrBuf *err)
-{
-	CRT_TRY FmgrInfo *fl = p0->flinfo;
-		SiftArgMeta *m = fl->fn_extra;
-		TypeCacheEntry *tce;
-		if (m != NULL) {
-			*out_ret = (uint64) (uintptr_t) m;
-			goto done;
-		}
-		tce = lookup_type_cache((Oid) u0, TYPECACHE_CMP_PROC_FINFO);
-		if (!OidIsValid(tce->cmp_proc_finfo.fn_oid))
-			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), errmsg("could not identify a comparison function for type %s", format_type_be((Oid) u0))));
-		m = MemoryContextAllocZero(fl->fn_mcxt, sizeof(SiftArgMeta));
-		fmgr_info_copy(&m->cmp_fn, &tce->cmp_proc_finfo, fl->fn_mcxt);
-		m->cmp_type = (Oid) u0;
-		m->val_type = (Oid) u1;
-		m->collation = (Oid) u2;
-		get_typlenbyval(m->cmp_type, &m->cmp_len, &m->cmp_byval);
-		get_typlenbyval(m->val_type, &m->val_len, &m->val_byval);
-		*out_ret = (uint64) (uintptr_t) (fl->fn_extra = m);
-done: ;  CRT_FINISH
-}
-CRT_ACTION(SiftStatus sift_crt_pg_copy_datum(uint64 u0, uint64 u1, int64 i1, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) datumCopy((Datum) u0, u1 != 0, (int16) i1);)
-CRT_ACTION(SiftStatus sift_crt_pg_compare_datum(SiftArgState *p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (int64) DatumGetInt32(FunctionCall2Coll(&p0->m->cmp_fn, p0->m->collation, (Datum) u0, p0->cmp));)
-CRT_BEGIN(SiftStatus sift_crt_pg_arg_init(FunctionCallInfo p0, uint64 *out_ret, SiftErrBuf *err))
-	MemoryContext cx;
-	SIFT_INVARIANT(AggCheckCallContext(p0, &cx), "sift.arg_max: called outside an aggregate");
-	*out_ret = (uint64) (uintptr_t) cx;
-CRT_END
-CRT_ACTION(SiftStatus sift_crt_pg_arg_bytea(FunctionCallInfo p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) VARDATA_ANY(DatumGetByteaPP(p0->args[0].value));)
-CRT_ACTION(SiftStatus sift_crt_pg_estimate_datum(uint64 u0, uint64 u1, uint64 u2, int64 i1, uint64 *out_ret, SiftErrBuf *err), *out_ret = datumEstimateSpace((Datum) u0, u1 != 0, u2 != 0, (int16) i1);)
-CRT_BEGIN(SiftStatus sift_crt_pg_serialize_datum(void *p0, uint64 u0, uint64 u1, uint64 u2, int64 i1, uint64 *out_ret, SiftErrBuf *err))
-	char *p = p0;
-	datumSerialize((Datum) u0, u1 != 0, u2 != 0, (int16) i1, &p);
-	*out_ret = (uint64) (uintptr_t) p;
-CRT_END
-CRT_BEGIN(SiftStatus sift_crt_pg_restore_datum(void *p0, void **out_p0, uint64 *out_u0, uint64 *out_ret, SiftErrBuf *err))
-	char *p = p0;
-	bool nl = false;
-	Datum d = datumRestore(&p, &nl);
-	*out_p0 = p;
-	*out_u0 = nl;
-	*out_ret = (uint64) d;
-CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_tbm_begin(TIDBitmap *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = (uint64) (uintptr_t) sift_tbm_begin(p0);)
 CRT_ACTION(SiftStatus sift_crt_pg_tbm_next(SiftTbmIter *p0, BlockNumber *p1, bool *p2, OffsetNumber *p3, int *p4, uint64 *out_ret, SiftErrBuf *err), *out_ret = sift_tbm_next(p0, p1, p2, p3, p4);)
 CRT_ACTION(SiftStatus sift_crt_pg_tbm_end(SiftTbmIter *p0, SiftErrBuf *err), sift_tbm_end(p0);)
@@ -440,10 +356,6 @@ done: ;  CRT_FINISH
 }
 CRT_ACTION(SiftStatus sift_crt_pg_apply_batch(void *p0, void *p1, void *p2, uint64 u0, SiftErrBuf *err),
 		   ((void (*)(void *, SiftCombHdr *const *, uint32)) p0)(p1, (SiftCombHdr *const *) p2, (uint32) u0);)
-CRT_ACTION(SiftStatus sift_crt_pg_form_tuple(FunctionCallInfo p0, Datum *p1, bool *p2, TupleDesc *p3,
-											 uint64 *out_ret, SiftErrBuf *err),
-		   *out_ret = (get_call_result_type(p0, NULL, p3),
-					   (uint64) HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(*p3), p1, p2)));)
 SiftStatus sift_crt_pg_limit_defaults(const SiftResource *p0, void *p1, uint64 *out_ret, SiftErrBuf *err)
 {
 	CRT_TRY const SiftPhaseInputs *d = p1;
@@ -712,17 +624,8 @@ CRT_READ(uint64 sift_crt_pg_rel_info(Oid oid, uint64 *p1))
 CRT_QUERY(uint64 sift_crt_pg_shm_wait(void), return (sift_shm_wait(), (uint64) 0);)
 CRT_QUERY(uint64 sift_crt_pg_shm_wait_done(void), return (sift_shm_wait_done(), (uint64) 0);)
 CRT_QUERY(void sift_crt_pg_backoff(int tries), sift_shm_backoff(tries);)
-CRT_READ(uint64 sift_crt_pg_set_desc(ReturnSetInfo *p0))
-	return (uint64) (uintptr_t) p0->setDesc;
-}
 CRT_QUERY(uint64 sift_crt_pg_schema_column(const SiftStoreSchema *p0, int16 att), return ((att > 0 && att <= p0->natts && p0->att_first[att] >= 0) ? (uint64) (uintptr_t) &p0->leaves->cols[p0->att_first[att]] : 0);)
 CRT_QUERY(uint64 sift_crt_pg_opfamily(const SiftStoreSchema *p0, int16 att), return p0->att_opfamily[att];)
-CRT_QUERY(uint64 sift_crt_pg_arg(FunctionCallInfo p0, int64 i0), FunctionCallInfo fc = p0;
-		  return (uint64) fc->args[i0].value;)
-CRT_QUERY(uint64 sift_crt_pg_arg_null(FunctionCallInfo p0, int64 i0), FunctionCallInfo fc = p0;
-		  return (uint64) fc->args[i0].isnull;)
-CRT_QUERY(uint64 sift_crt_pg_arg_type(FunctionCallInfo p0, int64 i0), FunctionCallInfo fc = p0;
-		  return (uint64) get_fn_expr_argtype(fc->flinfo, (int) i0);)
 #ifdef SIFT_TESTING
 CRT_QUERY(uint64 sift_crt_pg_limit_rows(void), return (uint64) (uintptr_t) &crt_limit_rows;)
 #endif

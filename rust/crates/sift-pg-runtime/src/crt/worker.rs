@@ -211,7 +211,7 @@ pub(crate) fn sift_rs_r3_worker_release_self() {
     slot_give_back(slot, claim);
     sift_maint_wake_quiet();
 }
-fn emit_refused(job: i32, subject: *const c_char) {
+fn emit_refused(job: i32, subject: Option<&core::ffi::CStr>) {
     unsafe {
         let is_log = {
             let arr = sift_r3_host_worker_refused();
@@ -226,7 +226,7 @@ fn emit_refused(job: i32, subject: *const c_char) {
             is_log,
             for_index,
             JOB_NAMES[job as usize].as_ptr().cast::<c_char>(),
-            subject,
+            subject.map_or(core::ptr::null(), core::ffi::CStr::as_ptr),
             sift_r3_host_worker_max_guc(),
             slots_taken(),
             sift_r3_host_worker_max_procs(),
@@ -240,10 +240,11 @@ pub(crate) unsafe fn sift_rs_r3_worker_register(
     main_arg: usize,
 ) -> Result<bool, SiftError> {
     unsafe {
+        let subj = (!subject.is_null()).then(|| core::ffi::CStr::from_ptr(subject));
         let desc = &WORKER_KINDS[kind as usize];
         let Some((slot, claim)) = slot_claim(desc.tier) else {
             sift_pacer_note_starved(desc.tier as u32, sift_r3_host_my_db(), sift_r3_host_now_us());
-            emit_refused(desc.job, subject);
+            emit_refused(desc.job, subj);
             return Ok(false);
         };
         let ok = match sift_r3_host_worker_register_bgw(
@@ -262,7 +263,7 @@ pub(crate) unsafe fn sift_rs_r3_worker_register(
         };
         if !ok {
             slot_give_back(slot, claim);
-            emit_refused(desc.job, subject);
+            emit_refused(desc.job, subj);
         }
         Ok(ok)
     }

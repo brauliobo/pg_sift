@@ -78,7 +78,7 @@ pub static sift_vtbl_runtime_host: sift_pg_base::FnTable<38> = sift_pg_base::FnT
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_host_pg: sift_pg_base::FnTable<85> = sift_pg_base::FnTable([
+pub static sift_vtbl_runtime_host_pg: sift_pg_base::FnTable<84> = sift_pg_base::FnTable([
     crate::maint::core_ops_req::backoff_ms as *const (),
     crate::maint::core_ops_req::in_backoff as *const (),
     crate::root::zoneoff::zone_open as *const (),
@@ -145,7 +145,6 @@ pub static sift_vtbl_runtime_host_pg: sift_pg_base::FnTable<85> = sift_pg_base::
     crate::maint::pacer::sift_rs_maint_pacer_tel_init_cb as *const (),
     crate::maint::step_drain_ops::sift_rs_maint_rel_hold_xact_cb as *const (),
     crate::maint::step_drain_ops::sift_rs_maint_rel_vac_wait_body as *const (),
-    crate::maint::inspect_sql::sift_rs_maint_sql as *const (),
     crate::maint::step_drain_ops::sift_rs_maint_startup_rescan_main as *const (),
     crate::maint::core_ops_req::sift_rs_maint_switch_segments_cb as *const (),
     crate::maint::step_drain_ops::sift_rs_maint_release_hold as *const (),

@@ -11,7 +11,7 @@ use super::{
 use crate::crt::worker::{sift_worker_in_queue, sift_worker_legacy_active};
 use crate::maint::pg;
 use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem;
 use core::sync::atomic::Ordering;
 use sift_maint::maint_shm_consts::{SIFT_ENQ_COALESCED, SIFT_ENQ_UNAVAILABLE};
@@ -300,7 +300,7 @@ pub extern "C" fn sift_maint_diag() -> CMaintDiag {
 pub extern "C" fn sift_maint_here_available() -> bool {
     maint_mode_of(sift_maint_table().as_ref()) >= SIFT_MAINT_MODE_DYNAMIC
 }
-pub fn sift_maint_blocker_reason() -> *const c_char {
+pub fn sift_maint_blocker_reason() -> Option<&'static core::ffi::CStr> {
     let (cfg_max, lreg) = RT.with(|r| {
         let s = r.borrow();
         (s.max_workers, s.launcher_registered)
@@ -323,7 +323,6 @@ pub fn sift_maint_blocker_reason() -> *const c_char {
         });
     }
     sift_rs_maint_blocker_slug(cfg_max, table.is_some(), lreg, launcher, launcher_async, reset_off, effective_max)
-        .map_or(core::ptr::null(), core::ffi::CStr::as_ptr)
 }
 pub fn sift_maint_last_run(rel: u32, kind: u32) -> i64 {
     sift_maint_table().and_then(|table| table.read().last_run(my_db_id(), rel, kind)).unwrap_or(0)

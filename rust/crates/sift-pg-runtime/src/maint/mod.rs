@@ -9,6 +9,8 @@ pub mod pace_crash;
 pub mod pacer;
 pub mod runtime;
 pub mod runtime_loops;
+#[cfg(feature = "host-pg")]
+pub mod sql_functions;
 pub mod step_drain;
 pub mod step_drain_ops;
 pub mod table;
@@ -150,7 +152,7 @@ pub(crate) fn visit_bgw_types(mut f: impl FnMut(&CBackendActivity, &[u8])) {
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_maint: sift_pg_base::FnTable<57> = sift_pg_base::FnTable([
+pub static sift_vtbl_runtime_maint: sift_pg_base::FnTable<55> = sift_pg_base::FnTable([
     core::sift_maint_lock as *const (),
     core::sift_maint_options_written as *const (),
     core::sift_maint_unlock as *const (),
@@ -197,8 +199,6 @@ pub static sift_vtbl_runtime_maint: sift_pg_base::FnTable<57> = sift_pg_base::Fn
     step_drain::sift_maint_step_lock_waiter as *const (),
     step_drain_ops::sift_maint_rel_vacuum_begin as *const (),
     step_drain_ops::sift_maint_rel_vacuum_end as *const (),
-    step_drain_ops::sift_mops_sql_merge as *const (),
-    step_drain_ops::sift_mops_sql_promote as *const (),
     vacuum::sift_mops_bulkdelete as *const (),
     vacuum::sift_mops_reclaim_space as *const (),
     vacuum::sift_mops_vacuumcleanup as *const (),

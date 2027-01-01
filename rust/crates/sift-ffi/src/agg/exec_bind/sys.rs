@@ -42,7 +42,8 @@ pub const SYS: SysHooks = SysHooks {
     sift_par_run: crate::sys::crt::host::par::sift_par_run,
     #[cfg(feature = "host-pg")]
     sift_progress_explain: |a0, a1, a2| unsafe {
-        crate::sys::crt::host::prog_sql_emit::sift_progress_explain(a0, a1, a2.cast())
+        let row = a2.cast::<crate::sys::crt::progress::CProgressRow>().as_ref();
+        crate::sys::crt::host::prog_sql_emit::sift_progress_explain(&*a0, a1, row)
     },
     #[cfg(feature = "host-pg")]
     sift_mem_allocset_create: crate::sys::crt::host::runtime_ext::sift_mem_allocset_create,

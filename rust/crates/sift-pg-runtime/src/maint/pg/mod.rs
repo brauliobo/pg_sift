@@ -38,16 +38,6 @@ macro_rules! maint_c_safe {
 }
 
 unsafe extern "C" {
-    fn sift_pg_maint_api_check_desc_5_2(
-        p0: *mut u8,
-        p1: *mut u8,
-        p2: *const c_char,
-        i1: i64,
-        u0: *mut u64,
-        u1: u64,
-        u2: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     fn sift_pg_maint_cast_node(p0: *mut u8, u1: *mut u64, u2: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_pg_maint_derived_reclaim(p0: *mut u8, p1: *mut u8, u1: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_pg_maint_derived_step(u1: *mut u64, u2: u64, err: *mut SiftErrBuf) -> SiftStatus;
@@ -162,7 +152,6 @@ maint_c_safe! {
     xact_callback_raw => sift_pg_maint_xact_callback(which: i64);
 }
 maint_c_void! {
-    api_check_desc => sift_pg_maint_api_check_desc(fc: *mut u8, cols: *const u8, n1: i64, n2: i64);
     bulkdelete_tomb => sift_pg_maint_bulkdelete_tomb(bd: *mut u8, snap: *mut u8, idx: i64);
     pub(super) log_maint_raw => sift_pg_maint_log_maint(rel: &HostRel, what: *const c_char, start: i64, docs: i64, fmt: u64, all: u64, n: u64);
     maint_rescan_database => sift_pg_maint_maint_rescan_database();
@@ -175,7 +164,6 @@ maint_c_void! {
     damage_or_log => sift_pg_maint_sift_damage_other_data(p0: *const c_char, p1: *const c_char, i1: i64, i2: i64, u0: u64, u1: u64, u2: u64, u3: u64, u4: u64);
     switching => sift_pg_maint_switching(ops: Option<&HostMaintOps>, rel: &HostRel, old: *const u64, nold: i64);
     test_phase_wait_raw => sift_pg_maint_test_phase_wait(scope: u64);
-    tuplestore_putvalues => sift_pg_maint_tuplestore_putvalues(fc: *mut u8, vals: *mut u64, nulls: *mut bool);
 }
 
 #[inline]
@@ -339,8 +327,6 @@ pg_try_res_fns! {
         let ok = (in_xact || externs::IsTransactionState()) && crate::csys::sql_api::sift_api_am_by_oid(sift_pg_sys::pg::get_rel_relam(oid), &mut am);
         (ok, am as i32)
     };
-    pub(super) result_row(fc: *mut u8, vals: *mut u64, nulls: *mut bool) -> u64 =>
-        sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(fc.cast(), vals.cast(), nulls) as u64;
     pub(super) may_inspect_rel(oid: u32, check_exists: bool) -> bool => {
         crate::crt::host::sql_inspect::sift_may_inspect_rel(oid)
             && (!check_exists || sift_pg_sys::pg::get_rel_relkind(oid) != 0)
@@ -393,29 +379,6 @@ pg_try_res_fns! {
 #[inline]
 pub(super) fn check_for_interrupts() -> Result<(), SiftError> {
     sift_pg_base::pg::check_interrupts()
-}
-#[inline]
-pub(super) unsafe fn api_check_desc_5_2(
-    fc: *mut u8,
-    cols: *const u8,
-    name: *const c_char,
-    n1: i64,
-    is_stats: bool,
-    oid: u32,
-) -> Result<bool, SiftError> {
-    let mut ok = 0u64;
-    unsafe {
-        host_result!(sift_pg_maint_api_check_desc_5_2(
-            fc,
-            cols.cast_mut(),
-            name,
-            n1,
-            &mut ok,
-            u64::from(is_stats),
-            u64::from(oid)
-        ))?
-    };
-    Ok(ok != 0)
 }
 #[inline]
 pub(super) unsafe fn cast_node(stmt: *mut u8) -> Result<(u64, u32), SiftError> {

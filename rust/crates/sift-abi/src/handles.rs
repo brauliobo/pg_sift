@@ -129,7 +129,6 @@ opaque_handle!(
     SiftApiRel,
     SiftApiSpace,
     SiftArena,
-    SiftArgState,
     SiftAtomicBound,
     SiftAuxBudget,
     SiftBatchIter,

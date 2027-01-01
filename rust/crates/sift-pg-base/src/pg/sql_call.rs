@@ -1,9 +1,12 @@
 //! The call that the function manager passes to an SQL function.
 
-use core::ptr;
+use core::marker::PhantomData;
+use core::ptr::{self, NonNull};
 use sift_abi::HostCallInfo;
+use sift_host::SiftError;
+use sift_pg_sys::pg as pg_sys;
 
-use super::{caught::PgError, entry};
+use super::{caught::PgError, entry, exprs, guard, server};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -33,6 +36,83 @@ pub trait FromDatum {
 /// An SQL result. `None` is NULL.
 pub trait IntoDatum {
     fn into_datum(self) -> Option<u64>;
+}
+
+/// A `text` result.
+#[derive(Clone, Copy, Debug)]
+pub struct SqlText(u64);
+
+impl SqlText {
+    pub fn new(text: impl AsRef<[u8]>) -> Result<Self, SiftError> {
+        let text = text.as_ref();
+        let len = i32::try_from(text.len())
+            .map_err(|_| SiftError::invariant("a text result is longer than PostgreSQL allows"))?;
+        // SAFETY: the function reads `len` bytes of the text, and the guard catches an error.
+        let datum = guard(|| unsafe { server::cstring_to_text_with_len(text.as_ptr().cast(), len) })?;
+        Ok(Self(datum as u64))
+    }
+}
+
+impl IntoDatum for SqlText {
+    #[inline]
+    fn into_datum(self) -> Option<u64> {
+        Some(self.0)
+    }
+}
+
+/// A result of a row type.
+#[derive(Clone, Copy, Debug)]
+pub struct Row(u64);
+
+impl IntoDatum for Row {
+    #[inline]
+    fn into_datum(self) -> Option<u64> {
+        Some(self.0)
+    }
+}
+
+/// The set of rows that an SQL function returns.
+#[derive(Debug)]
+pub struct SetRows<'call> {
+    info: NonNull<pg_sys::ReturnSetInfo>,
+    call: PhantomData<&'call CCallInfo>,
+}
+
+impl SetRows<'_> {
+    /// The result record, for a writer in C.
+    pub const fn as_ptr(&mut self) -> *mut pg_sys::ReturnSetInfo {
+        self.info.as_ptr()
+    }
+
+    /// The types of the columns that the query expects.
+    pub fn column_types(&self) -> impl ExactSizeIterator<Item = u32> + '_ {
+        // SAFETY: `InitMaterializedSRF` set the descriptor, which lives as long as the query.
+        unsafe { column_types((*self.info.as_ptr()).setDesc.cast()) }
+    }
+
+    /// # Safety
+    /// Each value whose null flag is false is a datum of the type of its column.
+    pub unsafe fn put(&mut self, values: &[usize], nulls: &[bool]) -> Result<(), SiftError> {
+        let columns = self.column_types().len();
+        if values.len() < columns || nulls.len() < columns {
+            return Err(SiftError::invariant("a result row is shorter than its columns"));
+        }
+        // SAFETY: the arrays have a value for each column, and the caller promises their types.
+        Ok(guard(|| unsafe {
+            let info = self.info.as_ptr();
+            pg_sys::tuplestore_putvalues((*info).setResult, (*info).setDesc, values.as_ptr(), nulls.as_ptr());
+        })?)
+    }
+}
+
+/// # Safety
+/// `desc` is the descriptor of a row, and stays alive while the types are read.
+unsafe fn column_types(desc: *const sift_pg_sys::pg::TupleDescData) -> impl ExactSizeIterator<Item = u32> {
+    // SAFETY: the caller upholds the contract.
+    let count = unsafe { sift_pg_sys::pg_tupdesc_natts(desc) };
+    // SAFETY: the descriptor has this many columns.
+    (0..usize::try_from(count).unwrap_or(0))
+        .map(move |at| unsafe { sift_pg_sys::pg_att_type(sift_pg_sys::pg_tupdesc_full_attr(desc, at)) })
 }
 
 macro_rules! by_value {
@@ -115,6 +195,15 @@ impl SqlCall<'_> {
         }
     }
 
+    pub(super) const fn as_ptr(&self) -> *mut sift_pg_sys::pg::FunctionCallInfoBaseData {
+        ptr::from_ref(self.0).cast_mut().cast()
+    }
+
+    /// Argument `index` of a type that the caller knows from the SQL declaration.
+    pub(super) fn datum(&self, index: usize) -> Option<sift_pg_sys::pg::Datum> {
+        self.arg::<i64>(index).map(|value| value as sift_pg_sys::pg::Datum)
+    }
+
     /// Whether argument `index` is NULL or was not passed.
     #[inline]
     pub fn is_null(&self, index: usize) -> bool {
@@ -125,6 +214,52 @@ impl SqlCall<'_> {
     #[inline]
     pub fn value<T: FromDatum + Default>(&self, index: usize) -> T {
         self.arg(index).unwrap_or_default()
+    }
+
+    /// The bytes of the `text` argument `index`, or `None` when it is NULL or was not passed.
+    pub fn text(&self, index: usize) -> Result<Option<Vec<u8>>, SiftError> {
+        // SAFETY: the caller knows from the SQL declaration that the argument is a text.
+        self.datum(index).map(|datum| unsafe { exprs::text_bytes(datum) }).transpose()
+    }
+
+    /// The type of argument `index` in the calling query.
+    pub fn arg_type(&self, index: usize) -> Result<u32, SiftError> {
+        let index = i32::try_from(index).map_err(|_| SiftError::invariant("no such argument"))?;
+        // SAFETY: the function manager filled in the record of the function.
+        Ok(guard(|| unsafe { pg_sys::get_fn_expr_argtype(self.0.flinfo.cast(), index) })?)
+    }
+
+    /// The set of rows that this function returns.
+    pub fn rows(&self) -> Result<SetRows<'_>, SiftError> {
+        // SAFETY: the call is live, and the function reports an error for a caller that takes no set.
+        guard(|| unsafe { server::InitMaterializedSRF(self.as_ptr().cast(), 0) })?;
+        let info = NonNull::new(self.0.resultinfo.cast())
+            .ok_or_else(|| SiftError::invariant("a set function has no result record"))?;
+        Ok(SetRows { info, call: PhantomData })
+    }
+
+    /// The types of the columns of the row that this function is declared to return.
+    pub fn row_column_types(&self) -> Result<Vec<u32>, SiftError> {
+        let mut desc = ptr::null_mut();
+        crate::guard::call_host(|err| {
+            // SAFETY: the call is live, and the function reports its error in `err`.
+            unsafe { server::sift_result_desc(self.as_ptr().cast(), &raw mut desc, err) }
+        })?;
+        // SAFETY: PostgreSQL made the descriptor in the memory of this call.
+        Ok(unsafe { column_types(desc.cast_const().cast()) }.collect())
+    }
+
+    /// The row that this function returns.
+    ///
+    /// # Safety
+    /// The function is declared to return a row of `N` columns, and each value whose null flag is false is a datum of
+    /// the type of its column.
+    pub unsafe fn row<const N: usize>(&self, mut values: [u64; N], mut nulls: [bool; N]) -> Result<Row, SiftError> {
+        // SAFETY: the caller promises that the arrays fit the declared row.
+        let datum = guard(|| unsafe {
+            server::sift_result_row(self.as_ptr().cast(), values.as_mut_ptr(), nulls.as_mut_ptr())
+        })?;
+        Ok(Row(datum))
     }
 
     pub fn collation(&self) -> u32 {

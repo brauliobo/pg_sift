@@ -32,7 +32,7 @@ pub extern "C" fn sift_wait_event(w: u32) -> u32 {
     if cur != 0 {
         return cur;
     }
-    let id = unsafe { sift_r3_host_wait_event_new(WAIT_NAMES[idx].as_ptr().cast::<c_char>()) };
+    let id = core::ffi::CStr::from_bytes_with_nul(WAIT_NAMES[idx]).map_or(0, sift_r3_host_wait_event_new);
     WAIT_IDS.with(|c| c.borrow_mut()[idx] = id);
     id
 }

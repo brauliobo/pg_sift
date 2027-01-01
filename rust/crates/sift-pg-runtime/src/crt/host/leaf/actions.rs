@@ -3,31 +3,14 @@ use crate::bm25::analyze::RsAnalyzer;
 use crate::bm25::entry::misc_api::index_analyzer_config;
 use crate::crt::host::leaf::{op, q_rt};
 use crate::crt::host::pg;
-use crate::crt::host::pg_syms::{
-    ACCESS_SHARE_LOCK, CArgMeta, CArgState, NO_LOCK, initStringInfo, pfree, relation_close,
-};
+use crate::crt::host::pg_syms::{ACCESS_SHARE_LOCK, NO_LOCK, relation_close};
 use crate::crt::host::{ERRCODE_TRIGGER_VIOLATED, pg_err};
 use crate::crt::host::{shm, sql_inspect};
 use crate::root::filter;
 use core::ffi::{CStr, c_void};
-use core::{mem, ptr};
-use sift_abi::ffi::CStringInfoData;
+use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
-unsafe fn read_fc_text_arg(fc: *mut u8, arg_idx: i64) -> Result<CStringInfoData, SiftError> {
-    let mut buf = <CStringInfoData as sift_pg_base::zero::FromZeros>::new_zeroed();
-    unsafe {
-        initStringInfo((&raw mut buf).cast());
-        let a_u0: u64 = pg::sift_crt_pg_arg(fc.cast_const().cast(), arg_idx);
-        if let Err(e) = pg::sift_crt_pg_append_text((&raw mut buf).cast(), a_u0) {
-            if !buf.data.is_null() {
-                pfree(buf.data.cast());
-            }
-            return Err(e);
-        }
-    }
-    Ok(buf)
-}
+use sift_pg_base::pg::SqlCall;
 pub(crate) unsafe fn inspect_acl_mask(a_u0: u64, a_u1: u64) -> Result<(), SiftError> {
     unsafe {
         let heap = q_rt::heap_of_rel(a_u0 as u32);
@@ -100,119 +83,6 @@ pub(crate) unsafe fn inspect_cat_trig_chk(a_p0: *mut u8, a_p1: *mut u8, a_p2: *m
         }
     }
 }
-pub(crate) unsafe fn argext_state_set(
-    a_p0: *mut u8,
-    a_p1: *mut sift_abi::HostMemCtx,
-    a_u0: u64,
-    a_u1: u64,
-    a_u2: u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        let s = &mut *a_p0.cast::<CArgState>();
-        let cx = a_p1;
-        let m = &*s.m;
-        let cmp_arg = a_u0 as usize;
-        let val_arg = a_u1 as usize;
-        let val_null = a_u2 != 0;
-        let (new_cmp, new_val) = {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-            let new_cmp =
-                pg::sift_crt_pg_copy_datum(cmp_arg as u64, u64::from(m.cmp_byval), i64::from(m.cmp_len))? as usize;
-            let new_val = if !val_null {
-                pg::sift_crt_pg_copy_datum(val_arg as u64, u64::from(m.val_byval), i64::from(m.val_len))? as usize
-            } else {
-                0
-            };
-            (new_cmp, new_val)
-        };
-        if s.has {
-            if !m.cmp_byval && s.cmp != 0 {
-                pfree((s.cmp as *mut u8).cast());
-            }
-            if !s.val_null && !m.val_byval && s.val != 0 {
-                pfree((s.val as *mut u8).cast());
-            }
-        }
-        s.has = true;
-        s.val_null = val_null;
-        s.cmp = new_cmp;
-        s.val = new_val;
-        Ok(())
-    }
-}
-pub(crate) unsafe fn argext_datum_copy(a_p0: *mut u8) -> Result<u64, SiftError> {
-    unsafe {
-        let s = &*a_p0.cast::<CArgState>();
-        let m = &*s.m;
-        pg::sift_crt_pg_copy_datum(s.val as u64, u64::from(m.val_byval), i64::from(m.val_len))
-    }
-}
-pub(crate) unsafe fn argext_serial(a_p0: *mut u8) -> Result<*mut u8, SiftError> {
-    unsafe {
-        let s_ptr: *const CArgState = pg::sift_crt_pg_arg_ptr(a_p0.cast_const().cast(), 0);
-        let (s, m) = (&*s_ptr, &*(*s_ptr).m);
-        let e1 =
-            pg::sift_crt_pg_estimate_datum(s.cmp as u64, 0, u64::from(m.cmp_byval), i64::from(m.cmp_len))? as usize;
-        let e2 = pg::sift_crt_pg_estimate_datum(
-            s.val as u64,
-            u64::from(s.val_null),
-            u64::from(m.val_byval),
-            i64::from(m.val_len),
-        )? as usize;
-        let out_buf = pg::sift_crt_pg_alloc(ptr::null_mut(), (28 + e1 + e2) as u64)?;
-        let body = out_buf.add(4);
-        let p = pg::sift_crt_pg_serialize_datum(
-            body.add(24).cast(),
-            s.cmp as u64,
-            0,
-            u64::from(m.cmp_byval),
-            i64::from(m.cmp_len),
-        )?;
-        let end_p = pg::sift_crt_pg_serialize_datum(
-            p.cast(),
-            s.val as u64,
-            u64::from(s.val_null),
-            u64::from(m.val_byval),
-            i64::from(m.val_len),
-        )?;
-        let body_len = (end_p as usize) - (body as usize);
-        body.cast::<u32>().write_unaligned(m.cmp_type);
-        body.add(4).cast::<u32>().write_unaligned(m.val_type);
-        body.add(8).cast::<u32>().write_unaligned(m.collation);
-        body.add(12).cast::<i16>().write_unaligned(m.cmp_len);
-        body.add(14).cast::<i16>().write_unaligned(m.val_len);
-        *body.add(16) = u8::from(m.cmp_byval);
-        *body.add(17) = u8::from(m.val_byval);
-        *body.add(18) = u8::from(s.val_null);
-        out_buf.cast::<u32>().write_unaligned(((4 + body_len) as u32) << 2);
-        Ok(out_buf)
-    }
-}
-pub(crate) unsafe fn argext_deserial(a_p0: *mut u8) -> Result<*mut u8, SiftError> {
-    unsafe {
-        let fc = a_p0;
-        let body = pg::sift_crt_pg_arg_bytea(fc.cast())?;
-        let (cmp_type, val_type, coll) = (
-            body.cast::<u32>().read_unaligned(),
-            body.add(4).cast::<u32>().read_unaligned(),
-            body.add(8).cast::<u32>().read_unaligned(),
-        );
-        let agg_cx = pg::sift_crt_pg_arg_init(fc.cast())?;
-        let meta = pg::sift_crt_pg_arg_meta(fc.cast(), u64::from(cmp_type), u64::from(val_type), u64::from(coll))?
-            .cast::<CArgMeta>();
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(agg_cx.cast());
-        let s = &mut *pg::sift_crt_pg_alloc_zero(agg_cx, mem::size_of::<CArgState>() as u64)?.cast::<CArgState>();
-        s.m = meta;
-        s.has = true;
-        let mut p: *mut u8 = body.add(24).cast_mut();
-        let mut null_flag: u64 = 0;
-        s.cmp = pg::sift_crt_pg_restore_datum(p.cast(), (&raw mut p).cast(), &mut null_flag)? as usize;
-        s.val = pg::sift_crt_pg_restore_datum(p.cast(), (&raw mut p).cast(), &mut null_flag)? as usize;
-        s.val_null = null_flag != 0;
-        Ok(ptr::from_mut(s).cast())
-    }
-}
-/// The analyzer options of the text index `index`, which this opens.
 pub(crate) fn index_analyzer_options(index: u32) -> Result<SiftAnalyzerConfig, SiftError> {
     // SAFETY: the server checks the number, and the index stays open until its options are read.
     unsafe {
@@ -237,54 +107,49 @@ pub(crate) fn index_analyzer_options(index: u32) -> Result<SiftAnalyzerConfig, S
         res
     }
 }
-pub(crate) unsafe fn tokenize_exec(a_p0: *mut u8) -> Result<(), SiftError> {
-    unsafe {
-        let fc = a_p0;
-        let rsi = pg::sift_crt_pg_init_srf(fc.cast())?;
-        if pg::sift_crt_pg_arg_null(fc.cast_const().cast(), 0) != 0 {
-            return Ok(());
-        }
-        let null = |arg| pg::sift_crt_pg_arg_null(fc.cast_const().cast(), arg) != 0;
-        let of_index = if null(1) {
-            SiftAnalyzerConfig::default()
-        } else {
-            let idx_oid = pg::sift_crt_pg_arg(fc.cast_const().cast(), 1) as u32;
-            let verified = pg::sift_crt_pg_must_exist(u64::from(idx_oid))?;
-            if !sql_inspect::may_inspect_rel_inner(verified)? {
-                let ac_u1: u64 = (1u64 << 1) | (1u64 << 14); // ACL_SELECT | ACL_MAINTAIN
-                inspect_acl_mask(u64::from(idx_oid), ac_u1)?;
-            }
-            index_analyzer_options(idx_oid)?
-        };
-        let flag =
-            |arg, of_index| if null(arg) { of_index } else { pg::sift_crt_pg_arg(fc.cast_const().cast(), arg) != 0 };
-        let mut config = SiftAnalyzerConfig::new(flag(3, of_index.case_fold), flag(4, of_index.accent_fold));
-        if null(2) {
-            config.set_stemmer(of_index.stemmer_name());
-        } else {
-            let name = read_fc_text_arg(fc, 2)?;
-            config.set_stemmer(opt_slice(name.data.cast_const().cast(), name.len as usize));
-            pfree(name.data.cast());
-        }
-        if null(1) && null(4) && config.text_search_config().is_some() {
-            config.set_accent_fold(false);
-        }
-        config.set_keyword(of_index.keyword);
-        let analyzer = RsAnalyzer::open(config)?;
-        let buf = read_fc_text_arg(fc, 0)?;
-        let (mut byte, mut chr) = (0, 0);
-        for token in analyzer.tokens(opt_slice(buf.data.cast_const().cast(), buf.len as usize))? {
-            chr += sift_pg_sys::pg::pg_mbstrlen_with_len(buf.data.add(byte), (token.start - byte) as i32);
-            let start_chr = chr;
-            chr += sift_pg_sys::pg::pg_mbstrlen_with_len(buf.data.add(token.start), (token.end - token.start) as i32);
-            byte = token.end;
-            let text = pg::sift_crt_pg_text_len(token.term.as_ptr().cast(), token.term.len() as u64)?;
-            let vals = [text, token.pos as usize, start_chr as usize, chr as usize];
-            crate::crt::host::crt_put_srf_row(rsi.cast(), &vals, &[false; 4])?;
-        }
-        pfree(buf.data.cast());
-        Ok(())
+pub(crate) fn tokenize_exec(call: &SqlCall<'_>) -> Result<(), SiftError> {
+    let mut rows = call.rows()?;
+    let Some(text) = call.text(0)? else { return Ok(()) };
+    let of_index = match call.arg::<u32>(1) {
+        None => SiftAnalyzerConfig::default(),
+        Some(index) => tokenize_index(index)?,
+    };
+    let flag = |arg, of_index| call.arg(arg).unwrap_or(of_index);
+    let mut config = SiftAnalyzerConfig::new(flag(3, of_index.case_fold), flag(4, of_index.accent_fold));
+    match call.text(2)? {
+        None => config.set_stemmer(of_index.stemmer_name()),
+        Some(name) => config.set_stemmer(&name),
     }
+    if call.is_null(1) && call.is_null(4) && config.text_search_config().is_some() {
+        config.set_accent_fold(false);
+    }
+    config.set_keyword(of_index.keyword);
+    let analyzer = RsAnalyzer::open(config)?;
+    let (mut byte, mut chr) = (0, 0);
+    // SAFETY: the offsets of a token are inside the text, and the values are made for their columns.
+    unsafe {
+        for token in analyzer.tokens(&text)? {
+            chr += sift_pg_sys::pg::pg_mbstrlen_with_len(text[byte..].as_ptr().cast(), (token.start - byte) as i32);
+            let start_chr = chr;
+            let length = (token.end - token.start) as i32;
+            chr += sift_pg_sys::pg::pg_mbstrlen_with_len(text[token.start..].as_ptr().cast(), length);
+            byte = token.end;
+            let term = pg::sift_crt_pg_text_len(token.term.as_ptr().cast(), token.term.len() as u64)?;
+            rows.put(&[term, token.pos as usize, start_chr as usize, chr as usize], &[false; 4])?;
+        }
+    }
+    Ok(())
+}
+fn tokenize_index(index: u32) -> Result<SiftAnalyzerConfig, SiftError> {
+    // SAFETY: the server checks the number of the index.
+    unsafe {
+        let verified = pg::sift_crt_pg_must_exist(u64::from(index))?;
+        if !sql_inspect::may_inspect_rel_inner(verified)? {
+            let select_or_maintain: u64 = (1 << 1) | (1 << 14);
+            inspect_acl_mask(u64::from(index), select_or_maintain)?;
+        }
+    }
+    index_analyzer_options(index)
 }
 pub(crate) unsafe fn filter_build(a_p0: *mut u8, a_p1: *mut u8, a_u0: u64) -> Result<(), SiftError> {
     unsafe {
@@ -321,17 +186,5 @@ pub(crate) unsafe fn shm_test_epoch_leave(a_u0: u64) -> Result<(), SiftError> {
         shm::sift_struct_epoch_leave(rel.cast());
         relation_close(rel.cast(), ACCESS_SHARE_LOCK);
         Ok(())
-    }
-}
-pub(crate) unsafe fn shm_test_epoch_stats(a_p0: *mut u8, vals: &mut [u64; 9]) -> Result<u64, SiftError> {
-    unsafe {
-        let mut nulls = [false; 9];
-        let mut td: *mut u8 = ptr::null_mut();
-        pg::sift_crt_pg_form_tuple(
-            a_p0.cast(),
-            vals.as_mut_ptr().cast(),
-            nulls.as_mut_ptr().cast(),
-            (&raw mut td).cast(),
-        )
     }
 }

@@ -81,11 +81,11 @@ pub extern "C" fn sift_vis_scope(on: bool) {
 ///
 /// # Safety
 /// `heap` must be an open relation whose map has the page.
-unsafe fn map_page<'a>(heap: *mut HostRel, mapblk: u32) -> Result<(i32, &'a [u8]), SiftError> {
+unsafe fn map_page<'a>(heap: &HostRel, mapblk: u32) -> Result<(i32, &'a [u8]), SiftError> {
     let (mut buffer, mut contents) = (INVALID_BUFFER, ptr::null());
     // SAFETY: as the caller promises; the contents stay while the buffer is pinned.
     unsafe {
-        host_result!(host::sift_vis_host_read_vm_buf(heap, mapblk, &mut buffer, &mut contents))?;
+        host_result!(host::sift_vis_host_read_vm_buf(heap.as_ptr(), mapblk, &mut buffer, &mut contents))?;
         Ok((buffer, opt_slice(contents, VM_MAPSIZE)))
     }
 }
@@ -113,7 +113,7 @@ pub unsafe fn count(heap: *mut HostRel, nblocks: u32) -> Result<(u32, u32), Sift
     let mut pass = VmPass::new();
     for (mapblk, from) in (0..nbytes).step_by(VM_MAPSIZE).enumerate() {
         // SAFETY: as the caller promises, and the map has the page.
-        let page = if (mapblk as u32) < map_pages { Some(unsafe { map_page(heap, mapblk as u32) }?) } else { None };
+        let page = if (mapblk as u32) < map_pages { Some(unsafe { map_page(&*heap, mapblk as u32) }?) } else { None };
         let (_pin, bytes) = page.map_or((None, &NO_MAP.0[..]), |(buffer, bytes)| (VisBufPin::new(buffer), bytes));
         let bytes = &bytes[..(nbytes - from).min(VM_MAPSIZE)];
         let is_last = from + bytes.len() == nbytes;
@@ -255,7 +255,7 @@ impl<'a> Visibility<'a> {
                 return Ok(Some(opt_slice(host::sift_vis_host_buf_contents(self.0.vmbuf), VM_MAPSIZE)));
             }
             let_go(&mut self.0.vmbuf);
-            let (buffer, bytes) = map_page(self.0.heap, mapblk)?;
+            let (buffer, bytes) = map_page(&*self.0.heap, mapblk)?;
             self.0.vmbuf = buffer;
             Ok(Some(bytes))
         }

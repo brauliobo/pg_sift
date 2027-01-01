@@ -1,58 +1,22 @@
-use super::pace_crash::sift_maint_standby_blocks_tail;
-use super::pacer::{CPacerSnapshot, sift_pacer_snapshot};
-use super::runtime::{sift_maint_blocker_reason, sift_maint_diag, sift_maint_table};
+use super::runtime::sift_maint_diag;
 use super::{
-    RELPERSISTENCE_TEMP, SIFT_MAINT_MODE_DYNAMIC, SIFT_SKIP_NONE, SIFT_SKIP_STANDBY_STREAM, maintenance_reads,
-    my_db_id, now_ts, pg_call, recovery_in_progress, sift_cache_discard_all, sift_cache_total_bytes,
-    sift_may_read_stats, sift_vm_rmgr_active,
+    RELPERSISTENCE_TEMP, maintenance_reads, now_ts, pg_call, recovery_in_progress, sift_cache_discard_all,
+    sift_cache_total_bytes,
 };
-use crate::abi::consts::REGCLASSOID;
 use crate::crt::host::cache_prog::sift_r3_host_prog_phase_count;
 use crate::crt::memtrack::{sift_mem_heap_free_bytes, sift_mem_maint_kb, sift_mem_rss_anon_bytes, sift_mem_trim_os};
 use crate::crt::progress::sift_progress_last;
 use crate::crt::progress_sql::sift_progress_sum;
-use crate::csys::sql_api::{sift_api_am_name, sift_api_shrink_blocked_by};
 use crate::maint::pg;
-use crate::table::am::wal::sift_tbl_rmgr_active;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
-use core::sync::atomic::Ordering;
-use sift_abi::pg::{BOOLOID, INT4OID, INT8OID, OIDOID, TEXTOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
-use sift_maint::sched::observe::{CMaintHistoryEntry, CMaintRelObs};
-use sift_maint::sched::request::{CMaintStatus, job_name, phase_name};
-use sift_maint::sched::view::{outcome_name, skip_name};
+use sift_maint::sched::observe::CMaintHistoryEntry;
 use sift_pg_agg_plan_cold::plan::maint::inspect::{
-    CMaintDiag, sift_rs_maint_capacity_blocker, sift_rs_maint_derived_trigger_name, sift_rs_maint_pacer_mode_name,
-    sift_rs_maint_pool_name, sift_rs_maint_rebuild_reasons, sift_rs_maint_worker_blocker_fmt,
+    CMaintDiag, sift_rs_maint_capacity_blocker, sift_rs_maint_worker_blocker_fmt,
 };
-use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_maint_launcher_preloaded;
 use sift_pg_base::pg::RelFields;
-const SIFT_MHIST_MANUAL: u8 = 1;
-const SIFT_MHIST_HAS_BLOCKS: u8 = 2;
-const HISTORY_TYPES: [u32; 19] = [
-    REGCLASSOID,
-    TEXTOID,
-    TEXTOID,
-    TEXTOID,
-    TEXTOID,
-    TIMESTAMPTZOID,
-    TIMESTAMPTZOID,
-    INT8OID,
-    INT8OID,
-    INT8OID,
-    INT8OID,
-    INT8OID,
-    INT8OID,
-    INT8OID,
-    INT8OID,
-    INT8OID,
-    TEXTOID,
-    TEXTOID,
-    TEXTOID,
-];
-const OBS_TYPES: [u32; 11] =
-    [INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, TEXTOID, TIMESTAMPTZOID, INT8OID, INT8OID, INT8OID];
+use std::ffi::CString;
 pub fn host_phase_visit_obs(which: c_int) {
     let _ = maintenance_reads::resource_id(which);
 }
@@ -127,61 +91,22 @@ pub fn host_rel_am_id(rel: u32) -> u8 {
 pub fn host_now() -> i64 {
     now_ts()
 }
-/* ---- Helpers for PG text/row/SRF building ---- */
-fn text_datum(text: &CStr) -> Result<usize, SiftError> {
+/* ---- Helpers for PG text ---- */
+pub(super) fn text_datum(text: &CStr) -> Result<usize, SiftError> {
     cstr_datum(text.as_ptr())
 }
-fn cstr_datum(p: *const c_char) -> Result<usize, SiftError> {
+pub(super) fn cstr_datum(p: *const c_char) -> Result<usize, SiftError> {
     // SAFETY: `p` is a NUL-terminated C string; `cstring_to_text_with_len` allocates in PG context.
     let len = unsafe { sift_pg_base::cstr::cstr_bytes(p).len() } as c_int;
     let txt = unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::cstring_to_text_with_len(p, len)) }?;
     Ok(txt as usize)
 }
-fn emit_row(op: i64, fc: *mut c_void, v: &[usize], nulls: &[bool]) -> Result<usize, SiftError> {
-    if op == 1 {
-        unsafe { pg::tuplestore_putvalues(fc.cast(), crate::ffi_ptr(v.as_ptr()), nulls.as_ptr().cast_mut())? };
-        Ok(0)
-    } else {
-        Ok(unsafe { pg::result_row(fc.cast(), crate::ffi_ptr(v.as_ptr()), nulls.as_ptr().cast_mut())? } as usize)
-    }
-}
-fn check_stats_row(
-    fc: *mut c_void,
-    types: &[u32],
-    fn_name: &'static CStr,
-    read_stats: bool,
-    relid: u32,
-) -> Result<bool, SiftError> {
-    unsafe {
-        pg::api_check_desc_5_2(
-            fc.cast(),
-            types.as_ptr().cast(),
-            fn_name.as_ptr(),
-            types.len() as i64,
-            read_stats,
-            relid,
-        )
-    }
-}
 /* ---- Exported C helpers ---- */
-pub unsafe fn sift_maint_worker_blocker(diag: *const CMaintDiag) -> *const c_char {
+pub fn sift_maint_worker_blocker(diag: &CMaintDiag) -> Option<CString> {
     let mut buf = [0u8; 256];
     let mwp = maintenance_reads::max_worker_processes() as i64 as i32;
-    if sift_rs_maint_worker_blocker_fmt(unsafe { &*diag }, recovery_in_progress(), mwp, &mut buf) == 0 {
-        return ptr::null();
-    }
-    let mut out = ptr::null();
-    pg_call(|| {
-        // SAFETY: `buf` is a NUL-terminated C string; duplicates into `CurrentMemoryContext`.
-        let dup = unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_base::pg::externs::MemoryContextStrdup(sift_pg_base::pg::mcxt_current(), buf.as_ptr().cast())
-            })
-        }?;
-        out = dup.cast_const();
-        Ok(())
-    });
-    out
+    let found = sift_rs_maint_worker_blocker_fmt(diag, recovery_in_progress(), mwp, &mut buf) != 0;
+    found.then(|| CStr::from_bytes_until_nul(&buf).map_or_else(|_| CString::default(), CStr::to_owned))
 }
 pub unsafe extern "C" fn sift_maint_collect_blockers(rel: *mut sift_abi::HostRel, out: *mut usize) -> c_int {
     // SAFETY: C passes an open relation.
@@ -213,308 +138,5 @@ pub unsafe extern "C" fn sift_maint_collect_blockers(rel: *mut sift_abi::HostRel
             Ok(())
         });
         n as i32
-    }
-}
-/* ---- Unified SQL Entrypoint Dispatcher (`sift_rs_maint_sql`) ---- */
-fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
-    unsafe {
-        const MAINT_STATUS_TYPES: [u32; 28] = [
-            INT4OID,
-            OIDOID,
-            INT8OID,
-            TEXTOID,
-            TEXTOID,
-            INT4OID,
-            INT8OID,
-            INT8OID,
-            INT8OID,
-            TIMESTAMPTZOID,
-            BOOLOID,
-            TEXTOID,
-            TEXTOID,
-            INT8OID,
-            INT8OID,
-            TEXTOID,
-            INT4OID,
-            TIMESTAMPTZOID,
-            TEXTOID,
-            TIMESTAMPTZOID,
-            TIMESTAMPTZOID,
-            INT8OID,
-            INT8OID,
-            INT8OID,
-            INT8OID,
-            INT8OID,
-            TEXTOID,
-            INT8OID,
-        ];
-        pg::api_check_desc(fc.cast(), MAINT_STATUS_TYPES.as_ptr().cast(), 11, 28)?;
-        let rows = sift_maint_table().map_or_else(Vec::new, |table| table.snapshot().0);
-        let my_db = my_db_id();
-        for q in &rows {
-            if q.db != my_db {
-                continue;
-            }
-            if !pg::may_inspect_rel(q.rel, false)? {
-                continue;
-            }
-            let ended: u64 = q.tally.outcome.iter().map(|&n| u64::from(n)).sum();
-            let committed = u64::from(q.tally.outcome[0]) + u64::from(q.tally.outcome[1]);
-            let idle = ended - committed;
-            let sqlst = sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_agg_plan_cold::plan::quarantine::pg_entry::unpack_sql_state(q.last_sqlstate as i32)
-            })?;
-            let v: [usize; 28] = [
-                q.pid as isize as usize,
-                q.rel as usize,
-                q.part_id as usize,
-                text_datum(job_name(q.kind))?,
-                text_datum(phase_name(q.phase))?,
-                q.priority as isize as usize,
-                q.done as usize,
-                q.total as usize,
-                q.bytes_written as usize,
-                q.started_at as usize,
-                usize::from(q.queued),
-                text_datum(skip_name(q.last_skip))?,
-                cstr_datum(sqlst)?,
-                q.live.wal_bytes as usize,
-                q.live.object_bytes as usize,
-                text_datum(sift_rs_maint_pool_name(q.pid, q.live.pool, q.tier))?,
-                q.live.aux_workers as isize as usize,
-                q.not_before as usize,
-                text_datum(skip_name(q.blocker))?,
-                q.blocked_until as usize,
-                q.first_due as usize,
-                q.tally.claims as usize,
-                committed as usize,
-                idle as usize,
-                q.tally.coalesced as usize,
-                q.tally.reruns as usize,
-                text_datum(outcome_name(u32::from(q.tally.last)))?,
-                q.tally.wal_bytes as usize,
-            ];
-            let mut nulls = [false; 28];
-            nulls[0] = q.pid == 0;
-            nulls[11] = q.last_skip == SIFT_SKIP_NONE;
-            nulls[12] = q.last_sqlstate == 0;
-            nulls[17] = q.not_before == 0;
-            nulls[18] = !q.queued || q.blocker == SIFT_SKIP_NONE;
-            nulls[19] = q.blocked_until == 0;
-            nulls[20] = q.first_due == 0;
-            nulls[26] = ended == 0;
-            emit_row(1, fc, &v, &nulls)?;
-        }
-        Ok(0)
-    }
-}
-fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
-    unsafe {
-        let _ = maintenance_reads::resource_id(3);
-        let mut args = [0u64; 4];
-        let _ = maintenance_reads::pg_nargs(fc, args.as_mut_ptr().cast());
-        let filter_rel = if args[1] != 0 { 0 } else { args[2] as u32 };
-        pg::api_check_desc(fc.cast(), HISTORY_TYPES.as_ptr().cast(), 19, 19)?;
-        let Some(table) = sift_maint_table() else { return Ok(0) };
-        let steps = table.read().history(my_db_id(), Some(filter_rel).filter(|&rel| rel != 0));
-        for e in &steps {
-            if !pg::may_inspect_rel(e.rel, true)? {
-                continue;
-            }
-            let am_name = if e.am > 0 {
-                sift_api_am_name(u32::from(e.am - 1))
-            } else {
-                let (ok, am) = pg::api_am_by_oid(true, e.rel)?;
-                if ok { sift_api_am_name(am as u32) } else { ptr::null() }
-            };
-            let trig = sift_rs_maint_derived_trigger_name(u32::from(e.trigger));
-            let _ = maintenance_reads::resource_id(4);
-            let mut rbuf = [0u8; 128];
-            let rlen = sift_rs_maint_rebuild_reasons(e.rebuild_reasons, &mut rbuf);
-            let shrink_skip = sift_api_shrink_blocked_by(e.shrink_blocked);
-            let mut v = [0usize; 19];
-            let mut nulls = [false; 19];
-            v[0] = e.rel as usize;
-            nulls[1] = am_name.is_null();
-            if !am_name.is_null() {
-                v[1] = cstr_datum(am_name)?;
-            }
-            let job_p = if (e.flags & SIFT_MHIST_MANUAL) != 0 { c"maintain" } else { job_name(u32::from(e.kind)) };
-            v[2] = text_datum(job_p)?;
-            v[3] = text_datum(outcome_name(u32::from(e.step)))?;
-            nulls[4] = trig.is_none();
-            if let Some(t) = trig {
-                v[4] = text_datum(t)?;
-            }
-            v[5] = e.started_at as usize;
-            v[6] = e.finished_at as usize;
-            v[7] = e.duration_ms as usize;
-            v[8] = e.scanned_rows as usize;
-            v[9] = e.copied_rows as usize;
-            v[10] = e.carried_rows as usize;
-            v[11] = e.bytes_written as usize;
-            v[12] = e.wal_bytes as usize;
-            if (e.flags & SIFT_MHIST_HAS_BLOCKS) != 0 {
-                v[13] = e.blocks_before as usize;
-                v[14] = e.blocks_after as usize;
-                v[15] = e.blocks_shrunk.max(0) as usize;
-            } else {
-                nulls[13] = true;
-                nulls[14] = true;
-                nulls[15] = true;
-            }
-            nulls[16] = rlen == 0;
-            if rlen > 0 {
-                v[16] = cstr_datum(rbuf.as_ptr().cast())?;
-            }
-            nulls[17] = shrink_skip.is_null();
-            if !shrink_skip.is_null() {
-                v[17] = cstr_datum(shrink_skip)?;
-            }
-            nulls[18] = e.sqlstate == 0;
-            if e.sqlstate != 0 {
-                let sqlst = sift_pg_base::pg::pg_try_call(|| {
-                    sift_pg_agg_plan_cold::plan::quarantine::pg_entry::unpack_sql_state(e.sqlstate as i32)
-                })?;
-                v[18] = cstr_datum(sqlst)?;
-            }
-            emit_row(1, fc, &v, &nulls)?;
-        }
-        Ok(0)
-    }
-}
-pub unsafe extern "C" fn sift_rs_maint_sql(fc: *mut c_void, which: i32) -> usize {
-    unsafe {
-        if which == 8 {
-            return super::step_drain_ops::sql_f2_or_f1_maint(fc.cast(), c"sift.promote()", false);
-        }
-        if which == 9 {
-            return super::step_drain_ops::sql_f2_or_f1_maint(fc.cast(), c"sift.merge()", true);
-        }
-        let mut out = 0usize;
-        pg_call(|| {
-            out = match which {
-                0 => sql_maint_queue(fc)?,
-                1 => {
-                    const PACER_TYPES: [u32; 5] = [INT4OID, INT4OID, TEXTOID, INT4OID, INT4OID];
-                    let mut v = [0usize; 5];
-                    let mut nulls = [false; 5];
-                    if !check_stats_row(fc, &PACER_TYPES, c"sift_internal.maint_pacer", true, 0)? {
-                        nulls.fill(true);
-                        return emit_row(4, fc, &v, &nulls).map(|d| {
-                            out = d;
-                        });
-                    }
-                    let status = sift_maint_table().map_or_else(CMaintStatus::default, |table| table.status());
-                    let mut pace = CPacerSnapshot::default();
-                    sift_pacer_snapshot(&mut pace);
-                    let diag = sift_maint_diag();
-                    v[0] = status.workers_active as usize;
-                    v[1] = if diag.mode >= SIFT_MAINT_MODE_DYNAMIC { diag.effective_max as isize as usize } else { 0 };
-                    v[2] = text_datum(sift_rs_maint_pacer_mode_name(pace.mode))?;
-                    v[3] = pace.delay_ms as isize as usize;
-                    v[4] = pace.active_oltp as usize;
-                    emit_row(4, fc, &v, &nulls)?
-                }
-                2 => {
-                    if !sift_may_read_stats() {
-                        let _ = maintenance_reads::isnull(fc);
-                        return Ok(());
-                    }
-                    let diag = sift_maint_diag();
-                    let reason = sift_maint_worker_blocker(&diag);
-                    if reason.is_null() {
-                        let _ = maintenance_reads::isnull(fc);
-                        return Ok(());
-                    }
-                    cstr_datum(reason)?
-                }
-                3 => {
-                    let blocker = sift_maint_blocker_reason();
-                    if !blocker.is_null() {
-                        cstr_datum(blocker)?
-                    } else if sift_maint_standby_blocks_tail() {
-                        text_datum(skip_name(SIFT_SKIP_STANDBY_STREAM))?
-                    } else {
-                        let _ = maintenance_reads::isnull(fc);
-                        return Ok(());
-                    }
-                }
-                4 => {
-                    let _ = maintenance_reads::resource_id(2);
-                    let mut args = [0u64; 4];
-                    let _ = maintenance_reads::pg_nargs(fc, args.as_mut_ptr().cast());
-                    let relid = args[2] as u32;
-                    let mut v = [0usize; 11];
-                    let mut nulls = [false; 11];
-                    if !check_stats_row(fc, &OBS_TYPES, c"sift_internal.rel_observability", false, relid)? {
-                        nulls.fill(true);
-                        return emit_row(4, fc, &v, &nulls).map(|d| {
-                            out = d;
-                        });
-                    }
-                    let _ = maintenance_reads::resource_id(1);
-                    let (obs, next_run) = sift_maint_table().map_or((CMaintRelObs::default(), 0), |table| {
-                        let queue = table.read();
-                        let _ = maintenance_reads::resource_id(0);
-                        let obs = queue.rel_obs(my_db_id(), relid).copied().unwrap_or_default();
-                        (obs, queue.next_run(my_db_id(), relid).unwrap_or(0))
-                    });
-                    let trig = sift_rs_maint_derived_trigger_name(u32::from(obs.last_trigger));
-                    v[0] = obs.runs as usize;
-                    v[1] = obs.total_bytes_written as usize;
-                    v[2] = obs.last_bytes_written as usize;
-                    v[3] = obs.total_ms as usize;
-                    v[4] = obs.reused_batches as usize;
-                    v[5] = obs.rebuilt_batches as usize;
-                    nulls[6] = trig.is_none();
-                    if let Some(t) = trig {
-                        v[6] = text_datum(t)?;
-                    }
-                    nulls[7] = next_run == 0;
-                    if next_run != 0 {
-                        v[7] = next_run as usize;
-                    }
-                    v[8] = obs.preagg_scans as usize;
-                    v[9] = obs.delta_rows_overlaid as usize;
-                    v[10] = obs.base_fallbacks as usize;
-                    emit_row(4, fc, &v, &nulls)?
-                }
-                5 => {
-                    const CAP_TYPES: [u32; 6] = [BOOLOID; 6];
-                    let _ = check_stats_row(fc, &CAP_TYPES, c"sift_internal.runtime_capabilities", true, 0)?;
-                    let pre = sift_maint_launcher_preloaded();
-                    let vm = sift_vm_rmgr_active();
-                    let tbl = sift_tbl_rmgr_active();
-                    let v = [
-                        usize::from(pre),
-                        usize::from(vm && tbl),
-                        usize::from(vm),
-                        usize::from(tbl),
-                        usize::from(pre),
-                        usize::from(recovery_in_progress()),
-                    ];
-                    emit_row(4, fc, &v, &[false; 6])?
-                }
-                6 => {
-                    const RSS_TYPES: [u32; 7] = [INT8OID; 7];
-                    let mut v = [0usize; 7];
-                    let mut nulls = [false; 7];
-                    if !check_stats_row(fc, &RSS_TYPES, c"sift_internal.maint_rss", true, 0)? {
-                        nulls.fill(true);
-                        return emit_row(4, fc, &v, &nulls).map(|d| {
-                            out = d;
-                        });
-                    }
-                    if let Some(table) = sift_maint_table() {
-                        v = table.counters().rss.all().map(|n| n.load(Ordering::Relaxed) as usize);
-                    }
-                    emit_row(4, fc, &v, &nulls)?
-                }
-                _ => sql_maint_history(fc)?,
-            };
-            Ok(())
-        });
-        out
     }
 }

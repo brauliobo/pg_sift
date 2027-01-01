@@ -19,11 +19,12 @@ use crate::crt::progress_ops::{
 #[cfg(feature = "testing")]
 use core::ffi::c_int;
 use sift_host::SiftError;
-pub(crate) unsafe fn sift_crt_progress_rows(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
+use sift_pg_base::pg::sql_call::SetRows;
+pub(crate) fn sift_crt_progress_rows(rows: &mut SetRows<'_>) -> Result<(), SiftError> {
+    // SAFETY: the backend reads the progress records in its own transaction.
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressSqlRows as i32);
-        let rsi = pg::sift_crt_pg_init_srf(fcinfo.cast())?;
-        sift_progress_visit(ProgressRead::Existing, |row| progress_legacy_inner(row, rsi))?;
+        sift_progress_visit(ProgressRead::Existing, |row| progress_legacy_inner(row, rows))?;
         Ok(())
     }
 }

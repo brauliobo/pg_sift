@@ -37,9 +37,9 @@ unsafe fn strip_relabel(mut n: *mut sys::Node) -> *mut sys::Node {
 }
 
 #[inline]
-unsafe fn is_mvcc_snap(snap: *const HostSnap) -> bool {
+unsafe fn is_mvcc_snap(snap: &HostSnap) -> bool {
     let layout = sys::pg_layout();
-    unsafe { snap.byte_add(layout.snap_type).cast::<i32>().read() == layout.snapshot_mvcc }
+    unsafe { snap.as_ptr().byte_add(layout.snap_type).cast::<i32>().read() == layout.snapshot_mvcc }
 }
 
 sift_pg_base::pg_try_res_fns! {
@@ -63,7 +63,6 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_strdup(p0: *const c_char) -> *mut c_char => externs::MemoryContextStrdup(mcxt_current(), p0);
     pub(crate) sift_crt_pg_alloc_owner(p0: *mut HostWriteTarget, u0: u64) -> *mut u8 => server::MemoryContextAlloc(externs::sift_r3_host_mcxt_chunk_ctx(p0.cast()), u0 as usize).cast();
     pub(crate) sift_crt_pg_bms_add(p0: *mut PgBitmapset, u0: u64) -> *mut PgBitmapset => server::bms_add_member(p0, u0 as c_int);
-    pub(crate) sift_crt_pg_init_srf(p0: *mut HostCallInfo) -> *mut sift_pg_sys::pg::ReturnSetInfo => { server::InitMaterializedSRF(p0, 0); sys::pg_fcinfo_resultinfo(p0.cast()).cast() };
     pub(crate) sift_crt_pg_default_class(u0: u64) -> u32 => sift_pg_sys::pg::GetDefaultOpClass(u0 as u32, BTREE_AM_OID);
     pub(crate) sift_crt_pg_check_direct(step: CCheckStepFn, arg: *mut u8) -> () => step(arg.cast());
     pub(crate) sift_crt_pg_cstring_text(p0: *const c_char) -> usize => server::cstring_to_text_with_len(p0, sift_pg_base::cstr::cstr_bytes(p0).len() as c_int).addr();
@@ -84,7 +83,7 @@ sift_pg_base::pg_try_res_fns! {
         externs::appendBinaryStringInfo(p0.cast(), externs::sift_f2e_pg_varlena_bytes(t.cast(), &raw mut len), len as c_int);
     };
     pub(crate) sift_crt_pg_text_len(p1: *const c_char, u0: u64) -> usize => server::cstring_to_text_with_len(p1, u0 as c_int).addr();
-    pub(crate) sift_crt_pg_drop_snapshot(p0: *mut HostSnap) -> () => { if is_mvcc_snap(p0) { externs::UnregisterSnapshot(p0); } };
+    pub(crate) sift_crt_pg_drop_snapshot(p0: *mut HostSnap) -> () => { if is_mvcc_snap(sift_pg_base::pg::held(p0)) { externs::UnregisterSnapshot(p0); } };
     pub(crate) sift_crt_pg_unregister_snapshot(p0: *mut HostSnap) -> () => { externs::UnregisterSnapshot(p0); };
     pub(crate) sift_crt_pg_build_info(p0: *mut HostRel, u0: u64) -> *mut u8 => {
         let ii = server::BuildIndexInfo(p0);
@@ -116,7 +115,6 @@ sift_pg_base::pg_try_res_fns! {
     };
     pub(crate) sift_crt_pg_bm25_stats(p0: *mut HostRel, p1: *mut SiftIndexStats) -> () => sift_pg_bm25::planner_maintenance::exports_plan::sift_bm25_stats(p0, p1.cast());
     pub(crate) sift_crt_pg_end_scan_tx() -> () => { sift_pg_sys::pg::PopActiveSnapshot(); sift_pg_sys::pg::CommitTransactionCommand(); };
-    pub(crate) sift_crt_pg_result_row(p0: *mut HostCallInfo, p1: *mut u64, p2: *mut bool) -> usize => sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(p0.cast(), p1.cast(), p2) as usize;
     pub(crate) sift_crt_pg_lwlock_acquire(p0: *mut sift_pg_sys::pg::LWLock, i1: i64) -> () => externs::sift_shm_host_lwlock_acq(p0.cast(), i1 == 0);
     pub(crate) sift_crt_pg_must_exist(u0: u64) -> u32 => bm25_pg::bm25a_rel_must_exist(u0 as u32);
     pub(crate) sift_crt_pg_not_owner(u0: u64) -> () => server::aclcheck_error(2, bm25_pg::get_relkind_objtype(externs::get_rel_relkind(u0 as u32)), externs::get_rel_name(u0 as u32));
@@ -154,7 +152,7 @@ pub(crate) unsafe fn sift_crt_pg_resize(p0: *mut HostWriteTarget, u0: u64) -> Re
 }
 
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_crt_pg_mvcc(p0: *const HostSnap) -> u64 => u64::from(is_mvcc_snap(p0));
+    pub(crate) sift_crt_pg_mvcc(p0: *const HostSnap) -> u64 => u64::from(is_mvcc_snap(sift_pg_base::pg::held(p0)));
     pub(crate) sift_crt_pg_parallel_worker() -> u64 => u64::from(externs::sift_pg_is_parallel_worker());
     pub(crate) sift_crt_pg_opno(p0: *const PgNode) -> u64 => u64::from(sys::pg_op_no(p0.cast()));
     pub(crate) sift_crt_pg_collation(p0: *const HostCallInfo) -> u64 => u64::from(sys::pg_fcinfo_collation(p0.cast()));

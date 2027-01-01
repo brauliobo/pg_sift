@@ -228,9 +228,9 @@ pub unsafe extern "C" fn sift_f2_say_build(
         if async_on && !(*index).is_temporary() && notice_on {
             let diag = crate::host::sift_maint_diag();
             let reason = crate::host::sift_maint_worker_blocker(&diag);
-            if !reason.is_null() {
+            if let Some(reason) = reason {
                 let msg = format!("sift_col index \"{}\": background maintenance is unavailable", (*index).name());
-                report(SAY_NOTICE, &msg, Some(&sift_pg_base::cstr::cstr_lossy(reason)), None);
+                report(SAY_NOTICE, &msg, Some(&reason.to_string_lossy()), None);
             }
         }
         let chose = sift_f2_ux_chose(&choices);
