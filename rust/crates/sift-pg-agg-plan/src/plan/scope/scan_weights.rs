@@ -1,4 +1,4 @@
-use crate::guard::opt_slice;
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::{group_filter_invalidate, sift_agg_group_takes_cells, sift_agg_group_update_cells};
 use crate::plan::abi::scope::CSiftScopeWeights;
 use crate::plan::group::driver::group_update_set_run;
@@ -211,9 +211,7 @@ pub unsafe extern "C" fn sift_test_scope_fold(
         }
         let naggs = (&(*spec).calls).len();
         let plain = (*(*g).set_ptr(0)).plain;
-        if !plain.is_null() && !out.is_null() {
-            core::ptr::copy_nonoverlapping(plain.cast::<Acc>(), out, naggs);
-        }
+        opt_slice_mut(out, naggs).copy_from_slice(opt_slice(plain.cast::<Acc>(), naggs));
         crate::plan::group::driver::lifecycle::group_free_run(g).is_ok() && cleared
     }
 }
