@@ -15,14 +15,12 @@ use crate::seg::with_open_seg;
 use crate::seg::zone_prune::leaf_zone;
 use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_char, c_int};
-use core::ptr;
 use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 use sift_abi::pg::FROZEN_XID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::range::SiftComp;
 use sift_f1_store::mirror::Mirror;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_col::host::types::SiftTombC;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_comp, sift_bound_unpack};
 fn cstr_datum(s: &str) -> Result<usize, SiftError> {
@@ -258,46 +256,29 @@ pub unsafe fn sift_rs_test_seg_inspect(
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_test_part_bounds(
-    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
+pub fn sift_rs_test_part_bounds(
+    rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo,
     index: &HostRel,
-    mcxt: *mut HostMemCtx,
-    segs: *const SiftSegEntry,
-    parts: *const SiftDirPartC,
-    np: c_int,
-    rows_within: unsafe extern "C" fn(
-        seg: *mut SiftColSegmentC,
-        lo: *const SiftBound,
-        hi: *const SiftBound,
-        ok: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus,
+    mcxt: &HostMemCtx,
+    segs: &[SiftSegEntry],
+    parts: &[SiftDirPartC],
+    rows_within: impl Fn(&SiftColSegmentC, Option<&SiftBound>, Option<&SiftBound>) -> Result<bool, SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let nparts = np.max(0) as usize;
-        for k in 0..nparts {
-            let pk = &*parts.add(k);
+        for (k, pk) in parts.iter().enumerate() {
             let mut lo = <SiftBound as sift_pg_base::zero::FromZeros>::new_zeroed();
             let mut next = <SiftBound as sift_pg_base::zero::FromZeros>::new_zeroed();
-            let has_next = k + 1 < nparts;
+            let has_next = k + 1 < parts.len();
             let lo_ok = sift_bound_unpack(pk.lo.as_ptr(), &mut lo);
-            let next_ok = !has_next || { sift_bound_unpack((*parts.add(k + 1)).lo.as_ptr(), &mut next) };
+            let next_ok = !has_next || { sift_bound_unpack(parts[k + 1].lo.as_ptr(), &mut next) };
             if !lo_ok || !next_ok {
                 return Err(SiftError::invariant("sift test: the bound of a partition is no bound"));
             }
             let (mut from_lo, mut below_next) = (true, true);
             for e in pk.first..(pk.first + pk.n) {
-                with_open_seg(index, &*segs.add(e as usize), sift_pg_base::pg::context(mcxt), |seg| {
-                    let mut ok2 = false;
-                    let ok1 = host_out(false, |ok1, eb| {
-                        rows_within(core::ptr::from_ref(seg.record()).cast_mut(), &lo, ptr::null(), ok1, eb)
-                    })?;
-                    (host_result!(rows_within(
-                        core::ptr::from_ref(seg.record()).cast_mut(),
-                        ptr::null(),
-                        if has_next { &next } else { ptr::null() },
-                        &mut ok2
-                    )))?;
+                with_open_seg(index, &segs[e as usize], mcxt, |seg| {
+                    let ok1 = rows_within(seg.record(), Some(&lo), None)?;
+                    let ok2 = rows_within(seg.record(), None, has_next.then_some(&next))?;
                     from_lo &= ok1;
                     below_next &= ok2;
                     Ok(())
@@ -336,40 +317,19 @@ pub unsafe fn sift_rs_test_part_bounds(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_test_page_tombs(
-    a: *const SiftTombC,
-    na: u32,
-    lo: u64,
-    offmask: *const u64,
-    any_io: *mut u32,
-    own_io: *mut u32,
-) {
-    unsafe {
-        if a.is_null() || na == 0 {
-            return;
-        }
-        let slice = crate::guard::opt_slice(a, na as usize);
-        let mask = crate::guard::opt_slice(offmask, SIFT_OFFMASK_WORDS);
-        let l = slice.partition_point(|e| e.key < lo);
-        let hi = lo | 0xFFFF;
-        let (mut any, mut own) = (*any_io, *own_io);
-        for e in slice[l..].iter().take_while(|e| e.key <= hi) {
-            if e.xid != FROZEN_XID {
-                any += 1;
-                let off = (e.key & 0xFFFF) as usize;
-                if off >= 1 && off <= 64 * SIFT_OFFMASK_WORDS && ((mask[(off - 1) / 64] >> ((off - 1) % 64)) & 1) != 0 {
-                    own += 1;
-                }
+pub fn sift_rs_test_page_tombs(a: &[SiftTombC], lo: u64, offmask: &[u64], any_io: &mut u32, own_io: &mut u32) {
+    let l = a.partition_point(|e| e.key < lo);
+    let hi = lo | 0xFFFF;
+    for e in a[l..].iter().take_while(|e| e.key <= hi) {
+        if e.xid != FROZEN_XID {
+            *any_io += 1;
+            let off = (e.key & 0xFFFF) as usize;
+            if off >= 1 && off <= 64 * SIFT_OFFMASK_WORDS && ((offmask[(off - 1) / 64] >> ((off - 1) % 64)) & 1) != 0 {
+                *own_io += 1;
             }
         }
-        *any_io = any;
-        *own_io = own;
     }
 }
-pub unsafe fn sift_rs_test_sort_tombs_by_seq(all: *mut SiftTombC, n: u32) {
-    if all.is_null() || n < 2 {
-        return;
-    }
-    let slice = unsafe { crate::guard::opt_slice_mut(all, n as usize) };
-    sift_host::sort::sort_by_key(&mut slice[..], |e| e.seq);
+pub fn sift_rs_test_sort_tombs_by_seq(all: &mut [SiftTombC]) {
+    sift_host::sort::sort_by_key(all, |e| e.seq);
 }

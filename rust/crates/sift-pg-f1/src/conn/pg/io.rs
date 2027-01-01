@@ -5,7 +5,6 @@ use crate::abi::pg_req::{
     RootOptions,
 };
 use crate::col::track::swap::sift_rs_col_swap_origin;
-use crate::common::check_host_st;
 use crate::conn::SIFT_TOMB_KEY_WITNESS;
 use crate::conn::decl::{sift_conn_parse, sift_conn_specs_free};
 use crate::conn::{
@@ -25,7 +24,7 @@ use crate::track::{SiftTombC, sift_col_track_ctid};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::{HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
@@ -150,8 +149,7 @@ pub(crate) fn journal_make(index: &HostRel, trim: u32, tag_att: i16) -> Result<u
         let index_p = index.as_ptr();
         let mut log_p = col_log_impl(index, true)?;
         if log_p.is_null() {
-            let mut eb = SiftErrBuf::default();
-            check_host_st(sift_rs_col_log_create(index, &mut eb), &eb)?;
+            sift_rs_col_log_create(index)?;
             log_p = col_log_impl(index, true)?;
         }
         let log = &*log_p.cast::<CSiftTombLog>();

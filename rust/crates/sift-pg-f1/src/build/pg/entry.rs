@@ -144,7 +144,6 @@ impl F1IndexBuild {
         Ok(())
     }
     pub(crate) unsafe fn finish(self, heap: &HostRel, index: &HostRel, choices: c_int) -> Result<(), SiftError> {
-        let mut eb2 = SiftErrBuf::default();
         if self.scoped {
             unsafe { pg::pop_snapshot() }?;
         }
@@ -156,7 +155,7 @@ impl F1IndexBuild {
         }
         if unsafe { sift_col_track_on(index.as_ptr()) } {
             unsafe {
-                check_host_st(sift_rs_col_log_create(index, &mut eb2), &eb2)?;
+                sift_rs_col_log_create(index)?;
                 sift_rs_col_track_install(
                     {
                         let _h: *const sift_abi::HostRel = heap.as_ptr();

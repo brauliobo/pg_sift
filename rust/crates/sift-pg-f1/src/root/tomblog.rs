@@ -16,7 +16,7 @@ use core::sync::atomic::Ordering;
 use sift_abi::handles::SiftTombLog;
 use sift_abi::pg::FROZEN_XID;
 use sift_abi::xid::xid_precedes;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_maint::tomb::{SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
 use sift_pg_base::pg::borrow::PgRef;
@@ -485,28 +485,17 @@ pub(crate) unsafe fn maint_bulkdelete_tomb_impl(
     unsafe { tl_vacuum_exec_rs(index, &*log.cast(), cb, cb_state, stats) }
 }
 /* ---- Rust-internal wrappers still used by `col_ffi::test_f1_sql_b_exec` ---- */
-pub unsafe fn sift_rs_col_log(
-    index: &HostRel,
-    entries: bool,
-    out_log: *mut *mut sift_abi::HostF1Log,
-) -> Result<(), SiftError> {
-    let log = col_log_impl(index, entries)?;
-    unsafe { *out_log = log.cast() };
-    Ok(())
+pub fn sift_rs_col_log(index: &HostRel, entries: bool) -> Result<*mut sift_abi::HostF1Log, SiftError> {
+    Ok(col_log_impl(index, entries)?.cast())
 }
-pub unsafe fn sift_rs_col_log_create(index: &HostRel, eb: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(eb, || col_log_create_impl(index)) }
+pub fn sift_rs_col_log_create(index: &HostRel) -> Result<(), SiftError> {
+    col_log_create_impl(index)
 }
-pub unsafe fn sift_rs_col_log_cache_stats(entries_out: *mut i64, bytes_out: *mut i64) {
-    unsafe {
-        let cxts: Vec<*mut HostMemCtx> = with_log_state(|st| st.entries.values().map(|e| e.cxt).collect());
-        let (n, mut bytes) = (cxts.len() as i64, 0i64);
-        for cxt in cxts {
-            bytes += crate::pg::mcxt::mcxt_allocated(cxt, true) as i64;
-        }
-        *entries_out = n;
-        *bytes_out = bytes;
-    }
+pub fn sift_rs_col_log_cache_stats() -> (i64, i64) {
+    let cxts: Vec<*mut HostMemCtx> = with_log_state(|st| st.entries.values().map(|e| e.cxt).collect());
+    // SAFETY: the log state owns these contexts until it drops their entries.
+    let bytes = cxts.iter().map(|&cxt| unsafe { crate::pg::mcxt::mcxt_allocated(cxt, true) } as i64).sum();
+    (cxts.len() as i64, bytes)
 }
 /* ---- Direct PostgreSQL C-ABI entrypoints ---- */
 pub unsafe extern "C" fn sift_col_log_appender(index: *mut HostRel) -> *mut SiftTombLog {

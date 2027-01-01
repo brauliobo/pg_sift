@@ -24,19 +24,11 @@ use sift_pg_base::host_result;
 use sift_scope_plan::legs::{
     ScopeCounts, scope_changed_price, scope_entity_price, scope_refresh_price, scope_units_price,
 };
-pub unsafe fn sift_rs_test_scope_expand_emit(
-    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
-    rows: *const u32,
-    keys: *const i64,
-    entries: u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        for (i, &r) in (sift_pg_base::guard::opt_slice(rows, entries as usize)).iter().enumerate() {
-            let k = *keys.add(i);
-            put_row(rsi, [r as usize, k as usize], [false, false])?;
-        }
-        Ok(())
+pub fn sift_rs_test_scope_expand_emit(rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo, rows: &[u32], keys: &[i64]) -> Result<(), SiftError> {
+    for (&r, &k) in rows.iter().zip(keys) {
+        put_row(rsi, [r as usize, k as usize], [false, false])?;
     }
+    Ok(())
 }
 pub unsafe extern "C" fn sift_rs_test_scope_entries(
     rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
@@ -140,48 +132,32 @@ pub unsafe extern "C" fn sift_rs_test_scope_floor_emit(
         sift_pg_base::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_test_scope_stamps_emit(
-    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
-    why: c_int,
-    nj: c_int,
-    st: *const SiftConnStampC,
-) -> Result<(), SiftError> {
-    unsafe {
-        let why_d = cstr_ptr_datum(sift_conn_why_name(why))?;
-        let count = if why == SIFT_CONN_OK { nj.max(0) as usize } else { 1 };
-        let bad = why != SIFT_CONN_OK;
-        for (j, s) in sift_pg_base::guard::opt_slice(st, count).iter().enumerate() {
-            put_row(rsi, [j, s.lineage as usize, s.xmin as usize, why_d], [bad, bad, bad, false])?;
-        }
-        Ok(())
+pub fn sift_rs_test_scope_stamps_emit(rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo, why: c_int, st: &[SiftConnStampC]) -> Result<(), SiftError> {
+    // SAFETY: the name is a static C string.
+    let why_d = unsafe { cstr_ptr_datum(sift_conn_why_name(why))? };
+    let bad = why != SIFT_CONN_OK;
+    for (j, s) in st.iter().enumerate() {
+        put_row(rsi, [j, s.lineage as usize, s.xmin as usize, why_d], [bad, bad, bad, false])?;
     }
+    Ok(())
 }
-pub unsafe fn sift_rs_test_changed_emit(
-    rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
-    why: c_int,
-    keys: *const i64,
-    nkeys: u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let why_d = cstr_ptr_datum(sift_conn_why_name(why))?;
-        if why != SIFT_CONN_OK || nkeys == 0 {
-            put_row(rsi, [why_d, 0], [false, true])?;
-        } else {
-            for &k in sift_pg_base::guard::opt_slice(keys, nkeys as usize) {
-                put_row(rsi, [why_d, k as usize], [false, false])?;
-            }
-        }
-        Ok(())
+pub fn sift_rs_test_changed_emit(rsi: &mut sift_pg_base::sys::pg::ReturnSetInfo, why: c_int, keys: &[i64]) -> Result<(), SiftError> {
+    // SAFETY: the name is a static C string.
+    let why_d = unsafe { cstr_ptr_datum(sift_conn_why_name(why))? };
+    if why != SIFT_CONN_OK || keys.is_empty() {
+        return put_row(rsi, [why_d, 0], [false, true]);
     }
+    for &k in keys {
+        put_row(rsi, [why_d, k as usize], [false, false])?;
+    }
+    Ok(())
 }
-pub unsafe fn sift_rs_test_scope_price_sql(
-    fcinfo: *mut sift_abi::HostCallInfo,
+pub fn sift_rs_test_scope_price_sql(
+    fcinfo: &mut sift_abi::HostCallInfo,
     is_refresh: bool,
-    out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    out: &mut usize,
+) -> Result<(), SiftError> {
     unsafe {
-        let _f = || {
             if !is_refresh {
                 let c = ScopeCounts {
                     nkeys: sift_cpg_arg_i32(fcinfo, 0) as u32,
@@ -227,9 +203,7 @@ pub unsafe fn sift_rs_test_scope_price_sql(
                 let nulls = [false, false, read == 0.0];
                 sift_pg_base::host_result!(sift_cpg_tuple_form_datum(fcinfo, vals.as_ptr(), nulls.as_ptr(), out))?;
             }
-            Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_rs_test_scope_legs_emit(
@@ -285,12 +259,8 @@ pub unsafe extern "C" fn sift_rs_test_scope_legs_emit(
         sift_pg_base::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_test_i64_contains(members: *const i64, n: u32, fk: i64) -> bool {
-    if members.is_null() || n == 0 {
-        return false;
-    }
-    let slice = unsafe { crate::guard::opt_slice(members, n as usize) };
-    slice.binary_search(&fk).is_ok()
+pub fn sift_rs_test_i64_contains(members: &[i64], fk: i64) -> bool {
+    members.binary_search(&fk).is_ok()
 }
 #[derive(Debug)]
 pub struct SiftRsTestTakeOrGenTupleArgs {
