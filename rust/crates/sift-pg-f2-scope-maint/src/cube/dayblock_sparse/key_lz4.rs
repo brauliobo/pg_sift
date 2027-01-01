@@ -184,50 +184,24 @@ pub(crate) fn lz4_wrap_write_alg_vec(raw: &[u8], alg_base: u8, out: &mut Vec<u8>
         out.extend_from_slice(raw);
     }
 }
-pub(crate) unsafe fn lz4_wrap_read_ex_inner(
-    bytes: *const c_char,
-    len: u32,
-    raw_out: &mut *mut c_char,
-    raw_len: &mut u32,
-    owned: &mut bool,
-    is_sparse: *mut bool,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        *owned = false;
-        sift_pg_base::guard::write_opt(is_sparse, false);
-        if len < 1 {
-            return Ok(false);
-        }
-        let alg = *bytes as u8;
-        if alg == 0 || (!is_sparse.is_null() && alg == 2) {
-            sift_pg_base::guard::write_opt(is_sparse, alg == 2);
-            *raw_out = bytes.add(1).cast_mut();
-            *raw_len = len - 1;
-            return Ok(true);
-        }
-        if (alg != 1 && (is_sparse.is_null() || alg != 3)) || len < 5 {
-            return Ok(false);
-        }
-        sift_pg_base::guard::write_opt(is_sparse, alg == 3);
-        require_lz4()?;
-        let mut rlen_bytes = [0u8; 4];
-        sift_pg_base::guard::copy_opt(bytes.add(1).cast::<u8>(), rlen_bytes.as_mut_ptr(), 4);
-        let rlen = u32::from_ne_bytes(rlen_bytes);
-        if rlen == 0 || rlen / 255 > len - 5 || (rlen as usize) > PG_MAX_ALLOC_SIZE {
-            return Ok(false);
-        }
-        let raw = palloc(rlen as usize, false);
-        let (src, dst) = (
-            sift_pg_base::guard::opt_slice(bytes.add(5).cast::<u8>(), (len - 5) as usize),
-            sift_pg_base::guard::opt_slice_mut(raw, rlen as usize),
-        );
-        if !lz4_decompress_exact(src, dst) {
-            crate::f2::cube::pfree(raw);
-            return Ok(false);
-        }
-        *raw_out = raw.cast::<c_char>();
-        *raw_len = rlen;
-        *owned = true;
-        Ok(true)
+pub(crate) fn read_day_block(
+    bytes: &[u8],
+    allow_sparse: bool,
+) -> Result<Option<(std::borrow::Cow<'_, [u8]>, bool)>, sift_host::SiftError> {
+    let Some((&alg, payload)) = bytes.split_first() else { return Ok(None) };
+    if alg > 3 || (alg >= 2 && !allow_sparse) {
+        return Ok(None);
     }
+    let sparse = alg >= 2;
+    if alg & 1 == 0 {
+        return Ok(Some((std::borrow::Cow::Borrowed(payload), sparse)));
+    }
+    let Some((size, src)) = payload.split_first_chunk::<4>() else { return Ok(None) };
+    require_lz4()?;
+    let n = u32::from_ne_bytes(*size) as usize;
+    if n == 0 || n / 255 > src.len() || n > PG_MAX_ALLOC_SIZE {
+        return Ok(None);
+    }
+    let mut dst = vec![0; n];
+    Ok(lz4_decompress_exact(src, &mut dst).then_some((std::borrow::Cow::Owned(dst), sparse)))
 }

@@ -10,9 +10,8 @@ use crate::f2::cube::cube::{
 };
 use crate::f2::cube::cubewire::{scube_read_slice, scube_write_ex_vec};
 use crate::f2::cube::dayblock_sparse::{
-    lz4_wrap_read_ex_inner, lz4_wrap_write_alg_vec, sparse_analyze_inner, sparse_key_walk_inner,
-    sparse_merge_day_mask_inner, sparse_read_day_inner, sparse_read_header_inner, sparse_write_day_vec,
-    sparse_write_header_vec,
+    lz4_wrap_write_alg_vec, read_day_block, sparse_analyze_inner, sparse_key_walk_inner, sparse_merge_day_mask_inner,
+    sparse_read_day_inner, sparse_read_header_inner, sparse_write_day_vec, sparse_write_header_vec,
 };
 use crate::f2::cube::extrema::{
     leaf_add_val, leaf_at, leaf_flags, leaf_merge, mm_all, mm_eq, mm_test, time_add_one, time_merge,
@@ -23,7 +22,6 @@ use crate::f2::cube::wire::{
 };
 use crate::f2::cube::{pfree, try_regrow_in};
 use crate::host::sift_sday_null_leaves;
-use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;

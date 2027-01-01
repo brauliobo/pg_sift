@@ -229,8 +229,7 @@ pub(crate) unsafe fn read_node_block(
         if nd.day_len > 0 {
             let data = span(nd.day_off, nd.day_len)?;
             crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
-                data.as_ptr().cast(),
-                nd.day_len,
+                &data,
                 i32::MIN,
                 i32::MAX,
                 crate::cube::extrema::mm_all(),
@@ -248,14 +247,7 @@ pub(crate) unsafe fn read_node_block(
             let data = span(nd.excl_off, nd.excl_len)?;
             state.excl = sift_pg_base::pg::alloc_typed(1, true)?;
             let ex = &mut *state.excl;
-            sift_rs_f2a_l1_excl_read(
-                data.as_ptr().cast(),
-                nd.excl_len,
-                &mut ex.all,
-                &mut ex.months,
-                &mut ex.days,
-                &mut ok,
-            )?;
+            sift_rs_f2a_l1_excl_read(&data, &mut ex.all, &mut ex.months, &mut ex.days, &mut ok)?;
             if !ok {
                 return Ok(false);
             }

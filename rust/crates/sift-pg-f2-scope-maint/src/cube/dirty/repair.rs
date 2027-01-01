@@ -207,26 +207,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_fold_node_days_range(
         let bytes = crate::f2::cube::dirty::view_l1_node_span(m, &*nd, off - base, len)?;
         let res = if excl {
             crate::f2::cube::dayblock::l1_excl_fold_days_range_inner(
-                bytes.as_ptr().cast(),
-                len,
-                lo_day,
-                hi_day,
-                meas_mask,
-                None,
-                None,
-                days,
+                &bytes, lo_day, hi_day, meas_mask, None, None, days,
             )
             .map(|ok| *ok_out = ok)
         } else {
-            crate::f2::cube::dayblock::sift_rs_f2a_l1_days_read_range(
-                bytes.as_ptr().cast(),
-                len,
-                lo_day,
-                hi_day,
-                meas_mask,
-                days,
-                ok_out,
-            )
+            crate::f2::cube::dayblock::sift_rs_f2a_l1_days_read_range(&bytes, lo_day, hi_day, meas_mask, days, ok_out)
         };
         res
     }

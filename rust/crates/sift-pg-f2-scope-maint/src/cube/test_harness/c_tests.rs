@@ -6,7 +6,7 @@ use crate::cube::object::{gidx::*, node_at, root_at};
 use crate::cube::out::ScopeOut;
 use crate::cube::route_api::{object::sift_scope_l2_find, rs_out, rs_void};
 use crate::cube::views::PartMap;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::handles::SiftScopeMergeJob;
 use sift_host::SiftError;
@@ -124,19 +124,18 @@ unsafe extern "C" fn sift_test_scope_walk(bytes: *const u8, len: u32) {
 
 unsafe extern "C" fn sift_test_dayblocks_read(kind: u32, bytes: *const u8, len: u32) {
     let (mut days, mut months) = (SiftScopeDayTableC::default(), SiftScopeMonthTableC::default());
-    let (mut all, mut ok, p) = (SiftScopeCubeAccC::default(), false, bytes.cast::<c_char>());
+    let (mut all, mut ok, p) = (SiftScopeCubeAccC::default(), false, unsafe { buffer(bytes, len) });
     unsafe {
         rs_void(|| match kind {
             0 => crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
                 p,
-                len,
                 i32::MIN,
                 i32::MAX,
                 crate::f2::cube::extrema::mm_all(),
                 &mut days,
                 &mut ok,
             ),
-            1 => sift_rs_f2a_l1_excl_read(p, len, &mut all, &mut months, &mut days, &mut ok),
+            1 => sift_rs_f2a_l1_excl_read(p, &mut all, &mut months, &mut days, &mut ok),
             _ => {
                 let data = buffer(bytes, len);
                 let input = Section::from(data);

@@ -372,23 +372,20 @@ fn decode_sparse_day_id(c: &mut crate::f2::cube::wire::WireCursor<'_>, first: bo
     i32::try_from(next).ok()
 }
 
-unsafe fn scan_l1_live_day_mask(bytes: *const c_char, len: u32, node_min_day: i32) -> u64 {
+unsafe fn scan_l1_live_day_mask(bytes: &[u8], node_min_day: i32) -> u64 {
     use crate::f2::cube::abi::SiftScopeShapeC;
-    use crate::f2::cube::dayblock_sparse::{lz4_wrap_read_ex_inner, sparse_read_day_inner, sparse_read_header_inner};
+    use crate::f2::cube::dayblock_sparse::{read_day_block, sparse_read_day_inner, sparse_read_header_inner};
     use crate::f2::cube::wire::{WireCursor, wire_unzig};
     use sift_f2_cube::l1_dayindex::L1_DAYINDEX_SPAN_BITS;
 
-    if len == 0 {
+    if bytes.is_empty() {
         return 0;
     }
-    let (mut raw, mut rlen, mut owned, mut is_sparse) = (ptr::null_mut(), 0u32, false, false);
-    let ok =
-        unsafe { lz4_wrap_read_ex_inner(bytes, len, &mut raw, &mut rlen, &mut owned, &mut is_sparse) }.unwrap_or(false);
-    if !ok {
+    let Ok(Some((raw, is_sparse))) = read_day_block(bytes, true) else {
         return u64::MAX;
-    }
+    };
     let mask = unsafe {
-        let mut c = WireCursor::new(sift_pg_base::guard::opt_slice(raw.cast(), rlen as usize));
+        let mut c = WireCursor::new(&raw);
         let mut acc = 0u64;
         if is_sparse {
             let (mut sh, mut vf) = (SiftScopeShapeC::default(), 0u8);
@@ -439,28 +436,22 @@ unsafe fn scan_l1_live_day_mask(bytes: *const c_char, len: u32, node_min_day: i3
         }
         acc
     };
-    if owned {
-        unsafe { pfree(raw) };
-    }
     mask
 }
 
-unsafe fn scan_l1_excl_day_bounds(bytes: *const c_char, len: u32) -> (i32, i32) {
-    use crate::f2::cube::dayblock_sparse::lz4_wrap_read_ex_inner;
+unsafe fn scan_l1_excl_day_bounds(bytes: &[u8]) -> (i32, i32) {
+    use crate::f2::cube::dayblock_sparse::read_day_block;
     use crate::f2::cube::wire::{WireCursor, wire_unzig};
     use sift_f2_cube::l1_dayindex::{L1_DAYINDEX_EMPTY_EXCL_MAX, L1_DAYINDEX_EMPTY_EXCL_MIN};
 
-    if len == 0 {
+    if bytes.is_empty() {
         return (L1_DAYINDEX_EMPTY_EXCL_MIN, L1_DAYINDEX_EMPTY_EXCL_MAX);
     }
-    let (mut raw, mut rlen, mut owned) = (ptr::null_mut(), 0u32, false);
-    let ok = unsafe { lz4_wrap_read_ex_inner(bytes, len, &mut raw, &mut rlen, &mut owned, ptr::null_mut()) }
-        .unwrap_or(false);
-    if !ok {
+    let Ok(Some((raw, _))) = read_day_block(bytes, false) else {
         return (i32::MIN, i32::MAX);
-    }
-    let bounds = unsafe {
-        let mut c = WireCursor::new(sift_pg_base::guard::opt_slice(raw.cast(), rlen as usize));
+    };
+    let bounds = {
+        let mut c = WireCursor::new(&raw);
         let alen = c.get_var();
         if c.bad || alen > c.avail() as u64 {
             (i32::MIN, i32::MAX)
@@ -511,9 +502,6 @@ unsafe fn scan_l1_excl_day_bounds(bytes: *const c_char, len: u32) -> (i32, i32) 
             }
         }
     };
-    if owned {
-        unsafe { pfree(raw) };
-    }
     bounds
 }
 
@@ -545,7 +533,12 @@ pub(crate) unsafe fn compute_l1_dayindex_entry(
             u64::MAX
         } else {
             let day_ptr = unsafe { nr.block.add((d.day_off - old_base) as usize) };
-            unsafe { scan_l1_live_day_mask(day_ptr, d.day_len, sift_scope_day_of(d.time_min)) }
+            unsafe {
+                scan_l1_live_day_mask(
+                    sift_pg_base::guard::opt_slice(day_ptr.cast(), d.day_len as usize),
+                    sift_scope_day_of(d.time_min),
+                )
+            }
         };
         let (excl_day_min, excl_day_max) = if !has_excl {
             (L1_DAYINDEX_EMPTY_EXCL_MIN, L1_DAYINDEX_EMPTY_EXCL_MAX)
@@ -553,7 +546,7 @@ pub(crate) unsafe fn compute_l1_dayindex_entry(
             (i32::MIN, i32::MAX)
         } else {
             let excl_ptr = unsafe { nr.block.add((d.excl_off - old_base) as usize) };
-            unsafe { scan_l1_excl_day_bounds(excl_ptr, d.excl_len) }
+            unsafe { scan_l1_excl_day_bounds(sift_pg_base::guard::opt_slice(excl_ptr.cast(), d.excl_len as usize)) }
         };
         return Ok(L1DayIndexEntry { excl_day_min, excl_day_max, day_bits });
     }

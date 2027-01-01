@@ -10,12 +10,12 @@ use crate::f2::cube::dayblock::{
     sift_scope_month_start, sift_test_scope_force_dense,
 };
 use crate::f2::cube::extrema::{i128_from_a8, i128_to_a8, leaf_add_f, mm_andnot, mm_any, mm_low_bits, mm_or, mm_test};
-use crate::f2::cube::palloc;
+
 use crate::f2::cube::wire::{
     WireCursor, lz4_decompress_exact, lz4_try_compress, put_mm, put_u8, put_var, require_lz4, scope_inner_lz4,
     wire_unzig, wire_zig,
 };
-use core::ffi::c_char;
+
 use sift_abi::SiftStatus;
 pub const SP_ALL_SINGLETON: u8 = 1 << 0;
 pub const SP_ALL_MIDNIGHT: u8 = 1 << 1;
@@ -395,6 +395,4 @@ pub(crate) unsafe fn sparse_read_day_inner(
 }
 pub(crate) mod key_lz4;
 pub use key_lz4::*;
-pub(crate) use key_lz4::{
-    lz4_wrap_read_ex_inner, lz4_wrap_write_alg_vec, sparse_key_walk_inner, sparse_merge_day_mask_inner,
-};
+pub(crate) use key_lz4::{lz4_wrap_write_alg_vec, read_day_block, sparse_key_walk_inner, sparse_merge_day_mask_inner};

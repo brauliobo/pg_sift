@@ -164,8 +164,7 @@ unsafe fn psub_find_or_load<'c>(
             };
             let mut ok = false;
             let res = sift_rs_f2a_pcontrib_fold_blob(
-                bytes.as_ptr().cast(),
-                cube.len,
+                &bytes,
                 ctx.shape,
                 ctx.has_time,
                 ctx.dual_excl,

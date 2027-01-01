@@ -247,8 +247,7 @@ unsafe fn decode_end_block(
             };
             let mut ok = false;
             let res = crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
-                bytes.as_ptr().cast(),
-                nd.day_len,
+                &bytes,
                 i32::MIN,
                 i32::MAX,
                 crate::f2::cube::extrema::mm_all(),
@@ -285,8 +284,7 @@ unsafe fn decode_end_block(
             let bytes = block.view(u64::from(nd.excl_off), u64::from(nd.excl_len))?;
             let (mut ok, ce) = (false, &mut **c_excl);
             let res = sift_rs_f2a_l1_excl_fold(
-                bytes.as_ptr().cast(),
-                nd.excl_len,
+                &bytes,
                 c_all.is_some().then_some(&mut ea),
                 Some(&mut ce.months),
                 &mut ce.days,

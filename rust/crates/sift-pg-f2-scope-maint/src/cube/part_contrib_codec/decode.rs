@@ -6,32 +6,31 @@ use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::record_bytes_mut;
 pub(crate) unsafe fn pcontrib_fold_blob_inner(
-    bytes: *const c_char,
-    len: u32,
+    bytes: &[u8],
     shape: SiftScopeShapeC,
     has_time: bool,
     dual_excl: bool,
     all: &mut SiftScopeCubeAccC,
-    months: *mut SiftScopeMonthTableC,
+    months: Option<&mut SiftScopeMonthTableC>,
     days: Option<&mut SiftScopeDayTableC>,
     excl: &mut *mut SiftKeyExclC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let hsz_min = size_of::<SiftScopePartContribBlobHdrC>();
-        if (len as usize) < hsz_min {
+        if bytes.len() < hsz_min {
             return Ok(false);
         }
-        let sl = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), len as usize);
+        let sl = bytes;
         let mut hdr = SiftScopePartContribBlobHdrC::default();
         sift_pg_base::guard::copy_opt(sl.as_ptr(), ptr::from_mut(&mut hdr).cast::<u8>(), hsz_min);
         let mut pos = pcontrib_hdr_size(&hdr) as usize;
-        if (len as usize) < pos
+        if bytes.len() < pos
             || (pos as u64)
                 + u64::from(hdr.all_len)
                 + u64::from(hdr.months_len)
                 + u64::from(hdr.days_len)
                 + u64::from(hdr.excl_len)
-                != u64::from(len)
+                != bytes.len() as u64
         {
             return Ok(false);
         }
@@ -41,10 +40,10 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
             pos += hdr.all_len as usize;
         }
         if hdr.months_len > 0 {
-            if (has_time && !months.is_null()) || hdr.all_len == 0 {
-                let mp = if has_time { months } else { ptr::null_mut() };
+            if (has_time && months.is_some()) || hdr.all_len == 0 {
+                let mp = months.filter(|_| has_time);
                 let ap = (hdr.all_len == 0).then_some(all);
-                if !fold_months_blob(&sl[pos..pos + hdr.months_len as usize], hdr.nmonths, shape, mp.as_mut(), ap)? {
+                if !fold_months_blob(&sl[pos..pos + hdr.months_len as usize], hdr.nmonths, shape, mp, ap)? {
                     return Ok(false);
                 }
             }
@@ -54,8 +53,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
             if let Some(days) = days.filter(|_| has_time) {
                 let mut dok = false;
                 crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
-                    bytes.add(pos),
-                    hdr.days_len,
+                    &bytes[pos..][..hdr.days_len as usize],
                     i32::MIN,
                     i32::MAX,
                     crate::f2::cube::extrema::mm_all(),
@@ -72,8 +70,12 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
             crate::cube::ensure_key_excl(excl, shape)?;
             let ex = &mut **excl;
             let mut ea: SiftScopeCubeAccC = FromZeros::new_zeroed();
-            let eok =
-                l1_excl_fold_inner(bytes.add(pos), hdr.excl_len, Some(&mut ea), Some(&mut ex.months), &mut ex.days)?;
+            let eok = l1_excl_fold_inner(
+                &bytes[pos..][..hdr.excl_len as usize],
+                Some(&mut ea),
+                Some(&mut ex.months),
+                &mut ex.days,
+            )?;
             if !eok {
                 return Ok(false);
             }
@@ -85,8 +87,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
     }
 }
 pub unsafe fn sift_rs_f2a_pcontrib_fold_blob(
-    bytes: *const c_char,
-    len: u32,
+    bytes: &[u8],
     shape: SiftScopeShapeC,
     has_time: bool,
     dual_excl: bool,
@@ -97,7 +98,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_fold_blob(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *ok_out = pcontrib_fold_blob_inner(bytes, len, shape, has_time, dual_excl, all, months, days, excl)?;
+        *ok_out = pcontrib_fold_blob_inner(bytes, shape, has_time, dual_excl, all, Some(months), days, excl)?;
         Ok(())
     }
 }
@@ -170,13 +171,12 @@ pub(crate) unsafe fn load_cold_opts(
                     }
                     tables.ensure_opts(shape, has_time, need_days)?;
                     ok = pcontrib_fold_blob_inner(
-                        blob.as_ptr().cast(),
-                        blob.len() as u32,
+                        &blob,
                         shape,
                         has_time,
                         dual,
                         &mut *tables.all,
-                        tables.months,
+                        tables.months.as_mut(),
                         tables.days.as_mut(),
                         &mut tables.excl,
                     )?;
@@ -213,13 +213,12 @@ pub(crate) unsafe fn load_cold_opts(
                     missing_blob_days = true;
                 }
                 let fres = pcontrib_fold_blob_inner(
-                    bytes.as_ptr().cast(),
-                    cube.len,
+                    &bytes,
                     shape,
                     has_time,
                     dual,
                     &mut *tables.all,
-                    tables.months,
+                    tables.months.as_mut(),
                     tables.days.as_mut(),
                     &mut tables.excl,
                 );

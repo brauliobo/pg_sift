@@ -18,7 +18,6 @@ use crate::f2::cube::dayblock::{
 };
 use crate::f2::cube::dirty::repair::sift_rs_f2a_scope_fold_node_days;
 use crate::f2::cube::pfree;
-use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_cube::l1_dayindex::{SIFT_PCONTRIB_FLAG_DAY_MASK, encode_pcontrib_day_mask, pcontrib_day_mask_from_days};

@@ -31,14 +31,7 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                 let mut em = SiftScopeMonthTableC::default();
                 let mut ed = SiftScopeDayTableC::default();
                 let mut ok = false;
-                let st = sift_rs_f2a_l1_excl_read(
-                    bytes.as_ptr().cast(),
-                    nr.excl_len,
-                    &mut ea,
-                    &raw mut em,
-                    &raw mut ed,
-                    &mut ok,
-                );
+                let st = sift_rs_f2a_l1_excl_read(&bytes, &mut ea, &mut em, &mut ed, &mut ok);
                 drop(bytes);
                 if !st.is_ok() {
                     if have {

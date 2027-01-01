@@ -18,6 +18,7 @@ use crate::f2::cube::abi::{
     sift_f2a_part_source_info, sift_f2a_part_source_write, sift_f2a_phase_visit_emit,
 };
 use crate::f2::cube::absorbed::sift_rs_f2a_scope_absorbed_write;
+use crate::f2::cube::align8_u64;
 use crate::f2::cube::cube::sift_smonth_sort;
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_write, sift_rs_f2a_scube_write_ex};
 use crate::f2::cube::dayblock_emit::{sift_rs_f2a_emit_dayblocks, sift_rs_f2a_emit_excl, sift_rs_f2a_emit_years};
@@ -30,7 +31,6 @@ use crate::f2::cube::route_parts::{
 };
 use crate::f2::cube::topk::sift_hdr_rings;
 use crate::f2::cube::wire::{put_var, wire_zig};
-use crate::f2::cube::{align8_u64, pfree};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;

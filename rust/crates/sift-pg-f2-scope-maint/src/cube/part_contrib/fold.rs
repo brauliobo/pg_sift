@@ -74,8 +74,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
             let mut ex = ptr::null_mut();
             let mut fok = false;
             let st = sift_rs_f2a_pcontrib_fold_blob(
-                bytes.as_ptr().cast(),
-                e.len,
+                &bytes,
                 shape,
                 has_time,
                 dual,

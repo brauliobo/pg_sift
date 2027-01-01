@@ -358,14 +358,14 @@ unsafe fn read_spill_subblock(
     off: u64,
     len: u32,
     err_msg: &str,
-    decode: impl FnOnce(*const c_char, &mut bool) -> Result<(), sift_host::SiftError>,
+    decode: impl FnOnce(&[u8], &mut bool) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     if len == 0 {
         return Ok(());
     }
     let bytes = sec.view(off, u64::from(len))?;
     let mut ok = false;
-    let res = decode(bytes.as_ptr().cast(), &mut ok);
+    let res = decode(&bytes, &mut ok);
     drop(bytes);
     res?;
     if !ok {
@@ -389,7 +389,6 @@ pub unsafe fn read_spill_node_days(
             |bytes, ok| {
                 crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
                     bytes,
-                    d.day_len,
                     i32::MIN,
                     i32::MAX,
                     crate::f2::cube::extrema::mm_all(),
@@ -407,7 +406,7 @@ pub unsafe fn read_spill_node_days(
                 let days = excl_days.ok_or_else(|| {
                     sift_host::SiftError::invariant("scope build: spilled exclusions without an accumulator")
                 })?;
-                sift_rs_f2a_l1_excl_fold(bytes, d.excl_len, None, None, days, ok)
+                sift_rs_f2a_l1_excl_fold(bytes, None, None, days, ok)
             },
         )
     }

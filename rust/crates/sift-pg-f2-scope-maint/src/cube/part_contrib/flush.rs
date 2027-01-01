@@ -127,16 +127,7 @@ unsafe fn pcw_merge_group(
             };
             let mut ok = false;
             let st = sift_rs_f2a_pcontrib_fold_blob(
-                bytes.as_ptr().cast(),
-                e.cube_len,
-                shape,
-                has_time,
-                dual_excl,
-                all,
-                months,
-                None,
-                &mut excl,
-                &mut ok,
+                &bytes, shape, has_time, dual_excl, all, months, None, &mut excl, &mut ok,
             );
             drop(bytes);
             if !st.is_ok() || !ok {

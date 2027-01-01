@@ -120,7 +120,8 @@ pub(super) unsafe fn decode_node_block(
             if !block_fits(base, blk_len, nd.day_off, nd.day_len) {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: level-1 day block outside block"));
             }
-            let dbytes = blk.add((nd.day_off - base) as usize);
+            let dbytes =
+                sift_pg_base::guard::opt_slice(blk.add((nd.day_off - base) as usize).cast(), nd.day_len as usize);
             let direct_dst = if !need_mo && days.is_null() != c_days.is_null() {
                 if !days.is_null() { days } else { c_days }
             } else {
@@ -130,7 +131,6 @@ pub(super) unsafe fn decode_node_block(
                 let mut dok = false;
                 crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
                     dbytes,
-                    nd.day_len,
                     i32::MIN,
                     i32::MAX,
                     crate::f2::cube::extrema::mm_all(),
@@ -145,7 +145,6 @@ pub(super) unsafe fn decode_node_block(
                 let mut dok = false;
                 let mut st = crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
                     dbytes,
-                    nd.day_len,
                     i32::MIN,
                     i32::MAX,
                     crate::f2::cube::extrema::mm_all(),
@@ -179,11 +178,10 @@ pub(super) unsafe fn decode_node_block(
             let mut ed = SiftScopeDayTableC::default();
             let mut eok = false;
             let mut st = sift_rs_f2a_l1_excl_read(
-                blk.add((nd.excl_off - base) as usize),
-                nd.excl_len,
+                sift_pg_base::guard::opt_slice(blk.add((nd.excl_off - base) as usize).cast(), nd.excl_len as usize),
                 &mut ea,
-                &raw mut em,
-                &raw mut ed,
+                &mut em,
+                &mut ed,
                 &mut eok,
             );
             if st.is_ok() && !eok {
