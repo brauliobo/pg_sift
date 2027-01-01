@@ -139,11 +139,15 @@ pub fn sift_agg_refuse_leave_level(prev: c_int) {
     REFUSE.with(|r| r.borrow_mut().tracker.leave_level(prev));
 }
 
-fn watched_cx() -> Result<*mut PgNode, SiftError> {
-    let cur = REFUSE.with(|r| r.borrow().watched_cx);
-    let cx = backend::run::path_properties::scope_context(cur.cast())?;
-    REFUSE.with(|r| r.borrow_mut().watched_cx = cx.cast());
-    Ok(cx)
+fn watch_context() -> Result<(), SiftError> {
+    use sift_pg_base::pg::McxtOps;
+    backend::run::path_properties::touch_transaction()?;
+    let current = crate::plan::host::snapshot::planner_settings().current_context;
+    if REFUSE.with(|r| r.borrow().watched_cx) != current.cast() {
+        unsafe { sift_pg_base::pg::context(current.cast()).on_reset(on_forget_cx, current.cast())? };
+        REFUSE.with(|r| r.borrow_mut().watched_cx = current.cast());
+    }
+    Ok(())
 }
 
 pub fn find_or_add_arm(st: &mut RefuseState, name: &str, candidate_oid: u32) -> usize {
@@ -281,16 +285,16 @@ pub fn arm_priced_spill(
 }
 
 pub(super) fn export_explain_begin() -> Result<(), SiftError> {
-    let cx = watched_cx()?;
+    watch_context()?;
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         st.explaining = true;
         st.explained = ptr::null_mut();
         reset_arms_state(&mut st);
-        st.explain_cx = cx.cast();
-        st.arms_cx = cx.cast();
+        st.explain_cx = st.watched_cx;
+        st.arms_cx = st.watched_cx;
         st.executed_preagg_oids.clear();
-        st.executed_preagg_cx = cx.cast();
+        st.executed_preagg_cx = st.watched_cx;
         set_explain_from_state(&st);
     });
     Ok(())
@@ -302,12 +306,12 @@ pub(super) fn export_refusals_begin() -> Result<(), SiftError> {
         st.explaining || !st.why_store.is_null() || !(st.notice || st.count)
     });
     if !skip {
-        let cx = watched_cx()?;
+        watch_context()?;
         REFUSE.with(|r| {
             let mut st = r.borrow_mut();
             st.noticing = true;
             reset_arms_state(&mut st);
-            st.arms_cx = cx.cast();
+            st.arms_cx = st.watched_cx;
         });
     }
     Ok(())

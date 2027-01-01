@@ -1,4 +1,4 @@
-use super::backend::query;
+use super::backend::{query, run::ExplainPlan};
 use super::misc_plan::{is_agg_scan_rs, plan_arm_rs, plan_top_arm_used_rs, stmt_collect_derived_rs};
 use super::refuse::{
     ArmPrice, REFUSE, arm_detail, arm_why, find_or_add_arm, flush_trial_refusals, forget_arms, reset_arms_state,
@@ -7,9 +7,9 @@ use super::refuse::{
 use super::{
     PB_TAG_AGG as TAG_AGG, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN, PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN,
     PB_TAG_INDEX_SCAN as TAG_INDEX_SCAN, PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PlanOpt, StmtOpt,
-    TAG_BITMAP_INDEX_SCAN, TAG_EXECUTESTMT, TAG_GROUP, backend, cstr_opt, node_tag, pg_copy_ref, pg_lappend, tag_of,
+    TAG_BITMAP_INDEX_SCAN, TAG_EXECUTESTMT, TAG_GROUP, backend, cstr_opt, node_tag, tag_of,
 };
-use crate::pg::NodeOpt;
+
 use crate::plan::consts::{
     AGG_REFUSE_COST, AGG_REFUSE_NO_SOURCE, AGG_REFUSE_NONE, AGG_REFUSE_OTHER, AGG_REFUSE_SCOPE, AGG_REFUSE_WHERE,
     PG_COST_FUZZ,
@@ -17,7 +17,7 @@ use crate::plan::consts::{
 use crate::plan::host::pg;
 use crate::plan::ir::shape_refuse::{sift_agg_refusal_row, sift_rs_refuse_candidate_label};
 use crate::plan::scope::route_plan::{scope_placed, scope_planned, scope_scan_planned, scope_unread};
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::{HostCallInfo, PgNode};
 use sift_host::SiftError;
@@ -43,9 +43,7 @@ pub fn plan_has_rs(
             return Ok(true);
         }
     } else {
-        let kids = backend::run::path_properties::extra_children(plan.as_ptr().cast())?;
-        // SAFETY: the plans below a node are a list in the planner context.
-        for kid in unsafe { PgListRef::from_raw(kids.cast()) } {
+        for kid in backend::run::path_properties::extra_children(plan)? {
             if below(kid)? {
                 return Ok(true);
             }
@@ -184,14 +182,7 @@ fn reads_index(plan: PgRef<'_, sys::Plan>, amoid: u32) -> Result<bool, SiftError
 fn is_agg_scan(plan: PgRef<'_, sys::Plan>) -> bool {
     tag_of(Some(plan)) == TAG_CUSTOM_SCAN && is_agg_scan_rs(Some(plan))
 }
-fn why_index_arm(
-    raw: NodeOpt<'_>,
-    sql: Option<&CStr>,
-    stmt: PgRef<'_, sys::PlannedStmt>,
-    ptypes: NodeOpt<'_>,
-    nparams: i32,
-    params: Option<PgRef<'_, sys::ParamListInfoData>>,
-) -> Result<(), SiftError> {
+fn why_index_arm(input: &ExplainPlan<'_>, stmt: PgRef<'_, sys::PlannedStmt>) -> Result<(), SiftError> {
     let cat = query::catalog_oids();
     let amoid = cat.col_am as u32;
     let (plan_tree, subplans) = (stmt.plan_tree(), stmt.subplans());
@@ -217,9 +208,7 @@ fn why_index_arm(
     if has_aggs {
         return report_arm("single", AGG_REFUSE_OTHER, None, false, 0.0, -1.0, None, None);
     }
-    let again = backend::run::replan(raw, sql, ptypes, crate::pg::opt_abi(params), nparams)?;
-    // SAFETY: the replan gives NULL or a statement in the planner context.
-    if let Some(again) = unsafe { PgRef::from_raw(again.cast::<sys::PlannedStmt>()) }
+    if let Some(again) = backend::run::replan(input)?
         && plan_has_rs(again.plan_tree(), again.subplans(), &|n| reads_index(n, amoid))?
     {
         let cost = again.plan_tree().map_or(0.0, |p| p.total_cost());
@@ -227,14 +216,7 @@ fn why_index_arm(
     }
     report_arm("index", AGG_REFUSE_WHERE, None, false, 0.0, -1.0, None, None)
 }
-fn why_select(
-    raw: NodeOpt<'_>,
-    sql: Option<&CStr>,
-    stmt: PgRef<'_, sys::PlannedStmt>,
-    ptypes: NodeOpt<'_>,
-    nparams: i32,
-    params: Option<PgRef<'_, sys::ParamListInfoData>>,
-) -> Result<(), SiftError> {
+fn why_select(input: &ExplainPlan<'_>, stmt: PgRef<'_, sys::PlannedStmt>) -> Result<(), SiftError> {
     backend::run::path_properties::check_permissions(stmt)?;
     if let Some(why) = scope_placed(stmt)? {
         let why_s = why.to_string_lossy().into_owned();
@@ -248,9 +230,9 @@ fn why_select(
     }
     let had_arms = why_arms_rs(Some(stmt))?;
     let why_store = REFUSE.with(|r| r.borrow().why_store);
-    let count = backend::run::path_properties::tuple_count(why_store.cast())?;
+    let count = backend::run::path_properties::tuple_count(unsafe { sift_pg_base::pg::planner::live(why_store)? })?;
     if !had_arms && count == 0 {
-        why_index_arm(raw, sql, stmt, ptypes, nparams, params)?;
+        why_index_arm(input, stmt)?;
     }
     let has_scope_arm = REFUSE.with(|r| r.borrow().arms.iter().any(|a| a.name == "scope"));
     if !has_scope_arm {
@@ -263,56 +245,31 @@ fn why_select(
     Ok(())
 }
 pub fn explain_why_rs(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
-    let [raw, sql, stmt, store, desc, cur_cx] = backend::run::explain_input(fcinfo)?;
-    let query = (!sql.is_null()).then(|| unsafe { CStr::from_ptr(sql.cast()) });
+    let input = backend::run::explain_input(fcinfo)?;
     let saved_explain = {
         let gf = query::guc_flags();
         (gf.flags & (1 << 8)) != 0
     };
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
-        st.why_store = store;
-        st.why_desc = desc;
-        st.arms_cx = cur_cx.cast();
+        st.why_store = input.rows.store.as_ptr().cast();
+        st.why_desc = input.rows.desc.as_ptr().cast();
+        st.arms_cx = input.context.as_ptr();
         st.arms.clear();
     });
     sync_explain_flag(true);
-    let run_res = (|| -> Result<(), SiftError> {
-        if node_tag(crate::pg::planner_node(&stmt.cast())) == TAG_EXECUTESTMT {
-            let ([eraw, qstr, stmt_list, ptypes, params, cplan, estate], nparams) =
-                unsafe { backend::run::prepared_plan(PgRef::from_raw(stmt), PgRef::from_raw(sql.cast()))? };
-            // SAFETY: the prepared plan holds its statement, types and parameters until it is released.
-            let (eraw, stmts, ptypes, params, qstr, cplan, estate) = unsafe {
-                (
-                    PgRef::from_raw(eraw),
-                    PgListRef::<sys::Node>::from_raw(stmt_list.cast()),
-                    PgRef::from_raw(ptypes),
-                    PgRef::from_raw(params.cast::<sys::ParamListInfoData>()),
-                    (!qstr.is_null()).then(|| CStr::from_ptr(qstr.cast())),
-                    PgRef::from_raw(cplan),
-                    PgRef::from_raw(estate.cast()),
-                )
-            };
-            let mut inner_res = Ok(());
-            for ps in stmts.of::<sys::PlannedStmt>().filter(|ps| ps.command_type() == sys::CmdType::CMD_SELECT) {
-                inner_res = why_select(eraw, qstr, ps, ptypes, nparams, params);
-                if inner_res.is_err() {
-                    break;
-                }
-            }
-            let released = backend::run::release_plan(cplan, estate);
-            inner_res.and(released)
-        } else {
-            let again_raw = pg_copy_ref(unsafe { PgRef::from_raw(raw.cast()) })?;
-            let stmts = backend::run::plan_queries(raw.cast(), sql.cast())?;
-            // SAFETY: the copy and the statements stay in the planner context.
-            let stmts = unsafe { PgListRef::<sys::Node>::from_raw(stmts.cast()) };
-            for ps in stmts.of::<sys::PlannedStmt>().filter(|ps| ps.command_type() == sys::CmdType::CMD_SELECT) {
-                why_select(again_raw, query, ps, None, 0, None)?;
-            }
-            Ok(())
+    let visit = |plan: ExplainPlan<'_>| {
+        for stmt in plan.statements.of::<sys::PlannedStmt>().filter(|ps| ps.command_type() == sys::CmdType::CMD_SELECT)
+        {
+            why_select(&plan, stmt)?;
         }
-    })();
+        Ok(())
+    };
+    let run_res = if node_tag(Some(input.stmt)) == TAG_EXECUTESTMT {
+        backend::run::prepared_plan(&input, visit)
+    } else {
+        backend::run::plan_queries(&input, visit)
+    };
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
         st.why_store = ptr::null_mut();
@@ -330,7 +287,7 @@ pub fn refusal_slugs_rs(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn explain_take_rs() -> Result<*mut PgNode, SiftError> {
+pub(crate) fn explain_take_rs<R>(take: impl FnOnce(PgListRef<'_, PgNode>) -> R) -> Result<R, SiftError> {
     explain_planned_rs(None)?;
     let (notes, cx, oids) = REFUSE.with(|r| {
         let mut st = r.borrow_mut();
@@ -342,24 +299,19 @@ pub fn explain_take_rs() -> Result<*mut PgNode, SiftError> {
         st.executed_preagg_cx = ptr::null_mut();
         (n, c, o)
     });
-    if oids.is_empty() || notes.is_null() || cx.is_null() {
-        return Ok(notes);
+    let notes = unsafe { PgListRef::from_raw(notes.cast()) };
+    if oids.is_empty() || notes.is_empty() || cx.is_null() {
+        return Ok(take(notes));
     }
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-    let mut kept: *mut PgNode = ptr::null_mut();
-    let res = (|| -> Result<*mut PgNode, SiftError> {
-        for note in crate::plan::host::client::list_ptrs((notes).cast()) {
-            let (slug_ptr, coid) = backend::run::path_properties::note_candidate(note)?;
-            let slug_p = slug_ptr.cast::<c_char>();
-            let is_cost = unsafe { cstr_opt(slug_p) } == Some("cost");
-            if !(is_cost && coid != 0 && oids.contains(&coid)) {
-                kept = pg_lappend(kept, note)?;
-            }
+    let mut kept =
+        sift_pg_base::pg::build::PgListBuf::<PgRef<'_, PgNode>>::new_in(unsafe { sift_pg_base::pg::context(cx) });
+    for note in notes.iter().flatten() {
+        let (slug, oid) = backend::run::path_properties::note_candidate(note);
+        if !(slug == Some("cost") && oid != 0 && oids.contains(&oid)) {
+            kept.push(Some(note))?;
         }
-        Ok(kept)
-    })();
-    drop(_old_mcxt);
-    res
+    }
+    Ok(take(kept.into_list()))
 }
 pub fn explain_planned_rs(stmt: StmtOpt<'_>) -> Result<(), SiftError> {
     let active = REFUSE.with(|r| {
@@ -456,8 +408,10 @@ fn emit_arm(
                 None
             };
             backend::run::path_properties::WhyRow {
-                store: why_store,
-                desc: why_desc.cast(),
+                rows: backend::run::path_properties::ResultRows {
+                    store: sift_pg_base::pg::planner::live(why_store)?,
+                    desc: sift_pg_base::pg::planner::live(why_desc)?,
+                },
                 name,
                 slug: row.map(|r| r.slug),
                 reason: reason.as_deref(),
@@ -480,8 +434,8 @@ fn emit_arm(
             name_c.push(0);
             let cand_lbl = sift_rs_refuse_candidate_label(core::ffi::CStr::from_ptr(name_c.as_ptr().cast())).as_ptr();
             let new_list = backend::run::path_properties::RefusalNote {
-                context: explain_cx,
-                list: REFUSE.with(|r| r.borrow().explained).cast(),
+                context: sift_pg_base::pg::context(explain_cx),
+                list: PgListRef::from_raw(REFUSE.with(|r| r.borrow().explained).cast()),
                 name: name.as_ptr().cast(),
                 slug: slug_p,
                 reason: rsn.as_ptr().cast(),
@@ -497,7 +451,7 @@ fn emit_arm(
                 linked_ratio: arm.map_or(-1.0, |a| a.linked_ratio),
             }
             .execute()?;
-            REFUSE.with(|r| r.borrow_mut().explained = new_list);
+            REFUSE.with(|r| r.borrow_mut().explained = new_list.as_ptr().cast());
         } else if !used
             && slug.is_some()
             && let Some(ref rsn) = reason

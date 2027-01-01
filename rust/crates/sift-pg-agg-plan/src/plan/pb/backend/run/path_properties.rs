@@ -44,8 +44,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 pub(crate) struct WhyRow<'a> {
-    pub(crate) store: *mut PgNode,
-    pub(crate) desc: *mut PgNode,
+    pub(crate) rows: ResultRows<'a>,
     pub(crate) name: &'a str,
     pub(crate) slug: Option<&'a CStr>,
     pub(crate) reason: Option<&'a str>,
@@ -59,15 +58,19 @@ pub(crate) struct WhyRow<'a> {
 }
 /// The tuplestore that a set-returning function fills, and the descriptor of its rows.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct ResultRows {
-    store: *mut PgNode,
-    desc: *mut PgNode,
+pub(crate) struct ResultRows<'a> {
+    pub(crate) store: PgRef<'a, sys::Tuplestorestate>,
+    pub(crate) desc: PgRef<'a, sys::TupleDescData>,
 }
-impl ResultRows {
+impl ResultRows<'_> {
     fn put(self, values: &[usize], nulls: &[bool]) -> Result<(), SiftError> {
         let (values, nulls) = (values.as_ptr().cast_mut(), nulls.as_ptr().cast_mut());
         // SAFETY: the arrays have a cell for every column of the descriptor.
-        unsafe { pg_try_call(|| tuplestore_putvalues(self.store.cast(), self.desc.cast(), values.cast(), nulls)) }
+        unsafe {
+            pg_try_call(|| {
+                tuplestore_putvalues(self.store.as_ptr().cast(), self.desc.as_ptr().cast(), values.cast(), nulls)
+            })
+        }
     }
 
     pub(crate) fn add_refusal(self, row: crate::plan::ir::shape_refuse::RefusalCRow) -> Result<(), SiftError> {
@@ -112,12 +115,12 @@ impl WhyRow<'_> {
             values[idx] = static_text(candidate)?;
             nulls[idx] = false;
         }
-        ResultRows { store: self.store, desc: self.desc }.put(&values, &nulls)
+        self.rows.put(&values, &nulls)
     }
 }
-pub(crate) struct RefusalNote {
-    pub(crate) context: *mut sift_abi::HostMemCtx,
-    pub(crate) list: *mut sift_abi::PgList,
+pub(crate) struct RefusalNote<'a> {
+    pub(crate) context: sift_pg_base::pg::McxtRef<'a>,
+    pub(crate) list: PgListRef<'a, PgNode>,
     pub(crate) name: *const core::ffi::c_char,
     pub(crate) slug: *const core::ffi::c_char,
     pub(crate) reason: *const core::ffi::c_char,
@@ -132,48 +135,49 @@ pub(crate) struct RefusalNote {
     pub(crate) coverage: f64,
     pub(crate) linked_ratio: f64,
 }
-impl RefusalNote {
-    pub(crate) fn execute(self) -> Result<*mut PgNode, SiftError> {
-        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.context.cast()) };
-        let nt = pg::alloc_zero(struct_size(SZ_SIFTREFUSALNOTE))?;
-        let (arm, rsn) = unsafe {
-            pg_try_call(|| {
-                (
-                    pnstrdup(self.name, self.name_len as usize).cast::<PgNode>(),
-                    pnstrdup(self.reason, self.reason_len as usize).cast::<PgNode>(),
-                )
-            })
-        }?;
-        let cand = unsafe { crate::plan::pb::cstr_opt(self.candidate) }
-            .map(sift_pg_base::pg::gateway::pstrdup_checked)
-            .transpose()?
-            .unwrap_or(core::ptr::null_mut());
-        let (coid, cam) = (self.oid, self.am);
-        let copy_name = |oid,
-                         lookup: unsafe extern "C-unwind" fn(u32) -> *mut core::ffi::c_char|
-         -> Result<*mut PgNode, SiftError> {
-            if oid == 0 {
-                return Ok(core::ptr::null_mut());
-            }
-            let name = unsafe { pg_try_call(|| lookup(oid as u32))? }.cast::<PgNode>();
-            if name.is_null() { Ok(core::ptr::null_mut()) } else { Ok(copy_string(name)?) }
-        };
-        let cname = copy_name(coid, get_rel_name)?;
-        let cam_n = copy_name(cam, get_am_name)?;
-        fd_set_ptr(nt, FD_SIFTREFUSALNOTE_ARM, arm);
-        fd_set_ptr(nt, FD_SIFTREFUSALNOTE_SLUG, self.slug.cast_mut());
-        fd_set_ptr(nt, FD_SIFTREFUSALNOTE_REASON, rsn);
-        fd_set_ptr(nt, FD_SIFTREFUSALNOTE_CANDIDATE, cand);
-        fd_set(nt, FD_SIFTREFUSALNOTE_CANDIDATE_OID, coid);
-        fd_set_ptr(nt, FD_SIFTREFUSALNOTE_CANDIDATE_NAME, cname);
-        fd_set_ptr(nt, FD_SIFTREFUSALNOTE_CANDIDATE_AM, cam_n);
-        fd_set(nt, FD_SIFTREFUSALNOTE_CUBE_ORDINAL, self.ordinal as u64);
-        fd_set(nt, FD_SIFTREFUSALNOTE_SCAN_COST, self.scan.to_bits());
-        fd_set(nt, FD_SIFTREFUSALNOTE_NORMAL_COST, self.normal.to_bits());
-        fd_set(nt, FD_SIFTREFUSALNOTE_COVERAGE, self.coverage.to_bits());
-        fd_set(nt, FD_SIFTREFUSALNOTE_LINKED_RATIO, self.linked_ratio.to_bits());
-        let lst = pg::append(self.list.cast(), nt)?;
-        Ok(lst)
+impl<'a> RefusalNote<'a> {
+    pub(crate) fn execute(self) -> Result<PgListRef<'a, PgNode>, SiftError> {
+        self.context.switch(|| {
+            let nt = pg::alloc_zero(struct_size(SZ_SIFTREFUSALNOTE))?;
+            let (arm, rsn) = unsafe {
+                pg_try_call(|| {
+                    (
+                        pnstrdup(self.name, self.name_len as usize).cast::<PgNode>(),
+                        pnstrdup(self.reason, self.reason_len as usize).cast::<PgNode>(),
+                    )
+                })
+            }?;
+            let cand = unsafe { crate::plan::pb::cstr_opt(self.candidate) }
+                .map(sift_pg_base::pg::gateway::pstrdup_checked)
+                .transpose()?
+                .unwrap_or(core::ptr::null_mut());
+            let (coid, cam) = (self.oid, self.am);
+            let copy_name = |oid,
+                             lookup: unsafe extern "C-unwind" fn(u32) -> *mut core::ffi::c_char|
+             -> Result<*mut PgNode, SiftError> {
+                if oid == 0 {
+                    return Ok(core::ptr::null_mut());
+                }
+                let name = unsafe { pg_try_call(|| lookup(oid as u32))? }.cast::<PgNode>();
+                if name.is_null() { Ok(core::ptr::null_mut()) } else { Ok(copy_string(name)?) }
+            };
+            let cname = copy_name(coid, get_rel_name)?;
+            let cam_n = copy_name(cam, get_am_name)?;
+            fd_set_ptr(nt, FD_SIFTREFUSALNOTE_ARM, arm);
+            fd_set_ptr(nt, FD_SIFTREFUSALNOTE_SLUG, self.slug.cast_mut());
+            fd_set_ptr(nt, FD_SIFTREFUSALNOTE_REASON, rsn);
+            fd_set_ptr(nt, FD_SIFTREFUSALNOTE_CANDIDATE, cand);
+            fd_set(nt, FD_SIFTREFUSALNOTE_CANDIDATE_OID, coid);
+            fd_set_ptr(nt, FD_SIFTREFUSALNOTE_CANDIDATE_NAME, cname);
+            fd_set_ptr(nt, FD_SIFTREFUSALNOTE_CANDIDATE_AM, cam_n);
+            fd_set(nt, FD_SIFTREFUSALNOTE_CUBE_ORDINAL, self.ordinal as u64);
+            fd_set(nt, FD_SIFTREFUSALNOTE_SCAN_COST, self.scan.to_bits());
+            fd_set(nt, FD_SIFTREFUSALNOTE_NORMAL_COST, self.normal.to_bits());
+            fd_set(nt, FD_SIFTREFUSALNOTE_COVERAGE, self.coverage.to_bits());
+            fd_set(nt, FD_SIFTREFUSALNOTE_LINKED_RATIO, self.linked_ratio.to_bits());
+            let lst = pg::append(self.list.as_ptr().cast(), nt)?;
+            Ok(unsafe { PgListRef::from_raw(lst.cast()) })
+        })
     }
 }
 pub(crate) struct RefusalNotice {
@@ -193,22 +197,6 @@ impl RefusalNotice {
         }
     }
 }
-pub(crate) fn scope_context(previous: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    unsafe {
-        pg_try_call(|| {
-            sift_xact_touch();
-        })
-    }?;
-    let g0 = crate::plan::host::snapshot::planner_settings();
-    let cur = g0.current_context;
-    if cur != previous.cast() {
-        unsafe {
-            sift_pg_base::pg::McxtRef::from_raw(cur.cast())
-                .on_reset(crate::plan::pb::refuse::on_forget_cx, cur.cast())?
-        };
-    }
-    Ok(cur.cast())
-}
 /// Checks that the user may read what the statement reads.
 pub(crate) fn check_permissions(statement: PgRef<'_, PlannedStmt>) -> Result<(), SiftError> {
     // SAFETY: the lists are those of a complete statement.
@@ -219,14 +207,13 @@ pub(crate) fn check_permissions(statement: PgRef<'_, PlannedStmt>) -> Result<(),
     Ok(())
 }
 /// Starts the result of a function that returns the refusals.
-pub(crate) fn begin_explain(fcinfo: &sift_abi::HostCallInfo) -> Result<ResultRows, SiftError> {
-    let (store, desc) = start_result(fcinfo, |_| (&[25; 4], 3))?;
-    Ok(ResultRows { store, desc })
+pub(crate) fn begin_explain(fcinfo: &sift_abi::HostCallInfo) -> Result<ResultRows<'_>, SiftError> {
+    start_result(fcinfo, |_| (&[25; 4], 3))
 }
-pub(crate) fn note_candidate(note: *mut PgNode) -> Result<(*mut PgNode, u32), SiftError> {
-    let sl = fd_ptr(note, FD_SIFTREFUSALNOTE_SLUG);
-    let co = fd_get(note, FD_SIFTREFUSALNOTE_CANDIDATE_OID);
-    Ok((sl, co as u32))
+pub(crate) fn note_candidate(note: PgRef<'_, PgNode>) -> (Option<&str>, u32) {
+    let slug = fd_ptr(note.as_ptr(), FD_SIFTREFUSALNOTE_SLUG);
+    let oid = fd_get(note.as_ptr(), FD_SIFTREFUSALNOTE_CANDIDATE_OID);
+    (unsafe { crate::plan::pb::cstr_opt(slug.cast()) }, oid as u32)
 }
 /// Deletes the cache context that the slot owns and empties the slot.
 pub(crate) fn clear_memo(slot: &mut [core::mem::MaybeUninit<u8>]) -> Result<(), SiftError> {
@@ -464,11 +451,11 @@ pub(crate) fn touch_transaction() -> Result<(), SiftError> {
     }?;
     Ok(())
 }
-pub(crate) fn extra_children(plan: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(unsafe { pg_try_call(|| (sift_plan_extra_children(plan.cast())).cast::<PgNode>()) }?)
+pub(crate) fn extra_children(plan: PgRef<'_, sys::Plan>) -> Result<PgListRef<'_, sys::Node>, SiftError> {
+    Ok(unsafe { PgListRef::from_raw(pg_try_call(|| sift_plan_extra_children(plan.as_ptr().cast()))?.cast()) })
 }
-pub(crate) fn tuple_count(store: *mut PgNode) -> Result<u64, SiftError> {
-    unsafe { pg_try_call(|| tuplestore_tuple_count(store.cast()) as u64) }
+pub(crate) fn tuple_count(store: PgRef<'_, sys::Tuplestorestate>) -> Result<u64, SiftError> {
+    unsafe { pg_try_call(|| tuplestore_tuple_count(store.as_ptr()) as u64) }
 }
 pub(crate) fn new_specs() -> Result<*mut PgNode, SiftError> {
     pg::alloc_zero(struct_size(SZ_SIFTSCOPESPECS))

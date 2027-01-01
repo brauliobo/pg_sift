@@ -88,7 +88,7 @@ pub unsafe extern "C" fn agg_explain_planned(ps: *mut PgNode) {
     planner_entry(|| crate::plan::pb::refuse_why::explain_planned_rs(unsafe { PgRef::from_raw(ps.cast()) }))
 }
 pub unsafe extern "C" fn agg_explain_take() -> *mut PgNode {
-    planner_entry(|| crate::plan::pb::refuse_why::explain_take_rs()).cast()
+    planner_entry(|| crate::plan::pb::refuse_why::explain_take_rs(|notes| notes.as_ptr().cast()))
 }
 pub fn sift_agg_refuse(arm: &str, why: u32, detail: Option<&str>, scan: f64, normal: f64) {
     planner_entry(|| refuse::agg_refuse_rs(arm, why, detail, scan, normal))
