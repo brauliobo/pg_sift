@@ -10,9 +10,9 @@ use sift_pg_base::{
         nodes::OperatorKind,
     },
     sys::pg::{
-        Alias, Bitmapset, Const, FuncExpr, HashPath, IncrementalSortPath, IndexOptInfo, IndexPath, JoinPath, ListCell,
-        Node, NodeTag, OpExpr, Path, Plan, PlannerInfo, Query, RangeTblEntry, RelOptInfo, RowCompareExpr, Sort,
-        SortPath, Var,
+        Alias, Bitmapset, Const, FuncExpr, HashPath, IncrementalSort, IncrementalSortPath, IndexOptInfo, IndexPath,
+        JoinPath, ListCell, Node, NodeTag, OpExpr, Path, Plan, PlannerInfo, Query, RangeTblEntry, RelOptInfo,
+        RowCompareExpr, Sort, SortPath, Var,
     },
 };
 
@@ -97,12 +97,22 @@ fn every_kind_of_path_is_a_path() {
     assert!(join.outerjoinpath().is_none() && borrow(&*index).cast::<JoinPath>().is_none());
     let var = node(NodeTag::T_Var, |_: &mut Var| ());
     assert!(borrow(&*var).cast::<Path>().is_none());
+}
+
+#[test]
+fn sort_downcasts_require_the_exact_tag() {
+    let path = node(NodeTag::T_SortPath, |_: &mut SortPath| ());
+    let plan = node(NodeTag::T_Sort, |_: &mut Sort| ());
+    assert!(borrow(&*path).cast::<SortPath>().is_some());
+    assert!(borrow(&*plan).cast::<Sort>().is_some());
     let inc_path = node(NodeTag::T_IncrementalSortPath, |p: &mut IncrementalSortPath| p.spath.path.rows = 11.0);
     assert_eq!(borrow(&*inc_path).cast::<Path>().unwrap().rows(), 11.0);
-    assert_eq!(borrow(&*inc_path).cast::<SortPath>().unwrap().path().rows(), 11.0);
-    let inc_plan = node(NodeTag(NodeTag::T_Sort.0 + 1), |p: &mut Sort| p.plan.plan_rows = 13.0);
+    assert!(borrow(&*inc_path).cast::<SortPath>().is_none());
+    assert_eq!(borrow(&*inc_path).cast::<IncrementalSortPath>().unwrap().spath().path().rows(), 11.0);
+    let inc_plan = node(NodeTag::T_IncrementalSort, |p: &mut IncrementalSort| p.sort.plan.plan_rows = 13.0);
     assert_eq!(borrow(&*inc_plan).cast::<Plan>().unwrap().plan_rows(), 13.0);
-    assert_eq!(borrow(&*inc_plan).cast::<Sort>().unwrap().plan().plan_rows(), 13.0);
+    assert!(borrow(&*inc_plan).cast::<Sort>().is_none());
+    assert_eq!(borrow(&*inc_plan).cast::<IncrementalSort>().unwrap().sort().plan().plan_rows(), 13.0);
 }
 
 #[test]

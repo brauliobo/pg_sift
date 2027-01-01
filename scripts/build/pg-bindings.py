@@ -53,7 +53,6 @@ CELL_KIND = {field: kind for kind, fields in CELLS.items() for field in fields.s
 FAMILIES = {
     "Expr": "xpr", "Plan": "plan scan.plan join.plan sort.plan", "Scan": "scan", "Join": "join",
     "Path": "path jpath.path spath.path", "JoinPath": "jpath",
-    "Sort": "sort", "SortPath": "spath",
     "PlanState": "ps ss.ps js.ps", "ScanState": "ss", "JoinState": "js",
 }
 

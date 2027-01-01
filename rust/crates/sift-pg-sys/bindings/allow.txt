@@ -487,6 +487,7 @@ IS_NULL
 IS_TRUE
 IS_UNKNOWN
 IncrementVarSublevelsUp
+IncrementalSort
 IncrementalSortPath
 Index
 IndexAmRoutine
