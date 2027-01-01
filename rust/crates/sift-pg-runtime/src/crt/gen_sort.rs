@@ -10,12 +10,14 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::pct::{sift_agg_pct_disc_pos, sift_agg_pct_interpolate};
 use sift_pg_agg_exec::gen_agg::gen_cmp_pct_f8;
 use sift_pg_agg_exec::s1_gen::{CAggGen, CAggGenAggHead, gen_advance, gen_final, gen_keep_result};
+use sift_pg_agg_plan::plan::order::bsort::OwnedBlockSort;
 use sift_pg_agg_plan::plan::s1::exec::executor;
 use sift_pg_agg_plan::plan::s1::{ast, exec};
 use sift_pg_base::abi::consts;
 use sift_pg_base::guard;
 use sift_pg_base::pg::SpillFile;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const INT4_LESS_OPERATOR: u32 = 97;
 const SIFT_CUT_RANK_INT: i32 = consts::SIFT_CUT_RANK as i32;
@@ -125,9 +127,9 @@ impl GenSortHost for SortRunHost<'_> {
         Ok(buf.len())
     }
     fn bsort_begin_raw(&mut self) -> Result<(), SiftError> {
-        let cmp = (gen_cmp_pct_f8 as *const ()).cast::<c_void>().cast_mut();
         let desc_ptr = (&*self.s.pct_desc as *const bool).cast_mut().cast::<c_void>();
-        self.s.ts = executor::begin_raw_sort(self.s.cx.cast(), self.s.mem_bytes, cmp.cast(), desc_ptr.cast())?.cast();
+        self.s.ts =
+            executor::begin_raw_sort(self.s.cx.cast(), self.s.mem_bytes, gen_cmp_pct_f8, desc_ptr.cast())?.cast();
         Ok(())
     }
     fn bsort_put_raw(&mut self, rec: PctF8Rec) -> Result<(), SiftError> {
@@ -447,15 +449,19 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
             gs.tcx = executor::small_context(scx, crate::ffi_ptr(c"sift agg sort cmp".as_ptr()))?.cast();
             gs.put = executor::single_slot(desc, 0)?.cast();
             gs.get = executor::single_slot(desc, 1)?.cast();
-            gs.ts = (executor::begin_tuple_sort(
-                PgRef::from_raw(scx),
-                PgRef::from_raw(desc),
-                (nk as i64) | ((mem_bytes as i64) << 16),
-                PgRef::from_raw(crate::ffi_ptr(att.as_ptr())),
-                PgRef::from_raw(crate::ffi_ptr(ops.as_ptr())),
-                PgRef::from_raw(crate::ffi_ptr(coll.as_ptr())),
-                PgRef::from_raw(crate::ffi_ptr(nf.as_ptr())),
-            )?)
+            gs.ts = OwnedBlockSort::begin_tuple(
+                McxtRef::from_raw(scx.cast()),
+                &*desc.cast(),
+                &att[..nk],
+                &ops[..nk],
+                &coll[..nk],
+                &nf[..nk],
+                mem_bytes,
+                -1,
+                false,
+            )?
+            .handle()
+            .as_ptr()
             .cast();
             gs.vcol = vcol;
         }

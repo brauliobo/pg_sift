@@ -4,11 +4,11 @@ pub mod batch;
 pub mod fold;
 #[cfg(feature = "host-pg")]
 pub mod lifecycle;
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice_mut;
 use crate::hooks::{agg_gen_combine, agg_gen_unbound, sift_rs_group_ext_merge};
 use crate::pg::NodeOpt;
 use crate::plan::group::driver::batch::update_slice_inner;
-use crate::plan::group::driver::fold::fold_row_inner;
+
 use crate::plan::group::genkeys::genkeys_slice_res;
 use crate::plan::node::datum::CSiftBatchIter;
 use crate::plan::node::{ca, direct};
@@ -16,7 +16,7 @@ use core::ffi::c_int;
 use sift_abi::acc::{Acc, FoldErr};
 use sift_abi::float::NanRule;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
-use sift_abi::{SiftErrBuf, SiftStatus};
+
 use sift_agg_vexpr::group::{
     SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, agg_nan_op_index, classify_acc_op, is_ext_call, is_gen_kind,
     spec_count_only, wide_slice_cap,
@@ -63,63 +63,47 @@ pub unsafe extern "C" fn sift_agg_group_add_rows(g: *mut CSiftAggGroup, n: u64) 
         }
     }
 }
-pub unsafe fn group_group_hash(set: *const CAggSet, key: *const sift_abi::PgNode, klen: u32, nulls: u64) -> u64 {
-    unsafe {
-        let Some(st) = set.as_ref() else {
-            return 0;
-        };
-        if st.wide {
-            return hash1(crate::hooks::sift_aggk_hash_bytes(key.cast(), klen) ^ nulls);
-        }
-        if st.packed {
-            let bytes = opt_slice(key.cast::<u8>(), 16);
-            let u0 =
-                u64::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]]);
-            let u1 = u64::from_ne_bytes([
-                bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15],
-            ]);
-            return hash1(u0 ^ hash1(u1));
-        }
-        let bytes = opt_slice(key.cast::<u8>(), 8);
-        let x = i64::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]]);
-        hash1(x as u64)
+pub fn group_group_hash(st: &CAggSet, bytes: &[u8], nulls: u64) -> u64 {
+    if st.wide {
+        return hash1(unsafe { crate::hooks::sift_aggk_hash_bytes(bytes.as_ptr().cast(), bytes.len() as u32) } ^ nulls);
     }
+    let word = |i| u64::from_ne_bytes(core::array::from_fn(|j| bytes[i + j]));
+    hash1(if st.packed { word(0) ^ hash1(word(8)) } else { word(0) })
 }
 pub unsafe fn group_update_set_run(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     only: c_int,
-    bs: *const CSiftBatchSel,
-    keyvec: *const *const CSiftVec,
-    argvec: *const *const CSiftVec,
+    bs: &CSiftBatchSel,
+    keyvec: &[Option<&CSiftVec>],
+    argvec: &[Option<&CSiftVec>],
 ) -> Result<(), SiftError> {
     unsafe {
-        let (grp, bsel) = (&*g, &*bs);
+        let bsel = bs;
         if bsel.n_active == 0 {
             return Ok(());
         }
-        if grp.gkeys.is_null() || bsel.n_active == 1 {
-            return update_slice_inner(g, only, bs, keyvec.cast(), argvec.cast());
+        if g.gkeys.is_null() || bsel.n_active == 1 {
+            return update_slice_inner(g, only, bs, keyvec, argvec);
         }
-        let cap = wide_slice_cap(grp.budget, grp.dist_budget, PG_MAX_ALLOC_SIZE as u64);
+        let cap = wide_slice_cap(g.budget, g.dist_budget, PG_MAX_ALLOC_SIZE as u64);
         let mut it =
             CSiftBatchIter { bs, i: 0, word: 0, bits: if bsel.has_sel || bsel.all_active { 0 } else { bsel.mask[0] } };
         let mut slice =
             CSiftBatchSel { mask: [0; 32], sel: [0; 2056], n_raw: 0, n_active: 0, all_active: false, has_sel: false };
-        let gk = grp.gkeys.cast();
+        let gk = &*g.gkeys.cast();
         while genkeys_slice_res(gk, bs, keyvec, cap, &mut it, &mut slice)? {
-            update_slice_inner(g, only, &slice, keyvec.cast(), argvec.cast())?;
+            update_slice_inner(g, only, &slice, keyvec, argvec)?;
         }
         Ok(())
     }
 }
 pub unsafe fn group_merge_acc_run(
-    g: *mut CSiftAggGroup,
-    a: *const CSiftAggCall,
-    d: *mut Acc,
-    s: *const Acc,
+    g: &mut CSiftAggGroup,
+    call: &CSiftAggCall,
+    dst_c: &mut Acc,
+    src_c: &Acc,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (call, dst_c, src_c) = (&*a, &mut *d, &*s);
         match call.kind {
             SAGG_COUNT | SAGG_COUNT_STAR => {
                 dst_c.n += src_c.n;
@@ -134,11 +118,21 @@ pub unsafe fn group_merge_acc_run(
             _ => {}
         }
         if is_gen_kind(call.kind) {
-            let idx = a.offset_from((&*(*g).spec).calls.as_ptr()) as i32;
+            let idx = (&*g.spec)
+                .calls
+                .iter()
+                .position(|candidate| core::ptr::eq(candidate, call))
+                .ok_or_else(|| SiftError::invariant("aggregate call does not belong to its group"))?
+                as i32;
             return agg_gen_combine(&mut *(*g).r#gen.cast(), idx, dst_c, src_c);
         }
         if is_ext_call(call.kind, call.arg.typid) {
-            return sift_pg_base::host_result!(sift_rs_group_ext_merge(&mut *g.cast(), &*a.cast(), d, s));
+            return sift_pg_base::host_result!(sift_rs_group_ext_merge(
+                &mut *core::ptr::from_mut(g).cast(),
+                &*core::ptr::from_ref(call).cast(),
+                dst_c,
+                src_c
+            ));
         }
         let op = classify_acc_op(call.kind, call.arg.typid, call.arg.derive, exact_float());
         let nan = nan_rule(agg_nan_op_index(call.kind, call.arg.typid));
@@ -146,7 +140,7 @@ pub unsafe fn group_merge_acc_run(
     }
 }
 pub unsafe fn group_scan_sink_run(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     put: SiftAggDistPutFn,
     arg: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
@@ -157,51 +151,12 @@ pub unsafe fn group_scan_sink_run(
         for set in grp.sets_mut() {
             set.cmp_off = true;
         }
-        grp.dist_budget = 0;
+        g.dist_budget = 0;
         ca::phase(0)?;
         if !(*g).r#gen.is_null() {
             c_try(|| agg_gen_unbound(&mut *(*g).r#gen.cast()))?;
         }
         Ok(())
-    }
-}
-pub unsafe fn sift_rs_group_fold_row(
-    g: *mut CSiftAggGroup,
-    a: *const CSiftAggCall,
-    acc: *mut Acc,
-    v: *const CSiftVec,
-    v2: *const CSiftVec,
-    r: u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || fold_row_inner(g, a, acc, v, v2, r);
-        sift_pg_base::guard::run_ffi(err, _f)
-    }
-}
-pub unsafe fn sift_rs_group_update_set(
-    g: *mut CSiftAggGroup,
-    only: c_int,
-    bs: *const CSiftBatchSel,
-    keyvec: *const *mut CSiftVec,
-    argvec: *const *mut CSiftVec,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || group_update_set_run(g, only, bs, keyvec.cast(), argvec.cast());
-        sift_pg_base::guard::run_ffi(err, _f)
-    }
-}
-pub unsafe fn sift_rs_group_merge_acc(
-    g: *mut CSiftAggGroup,
-    a: *const CSiftAggCall,
-    d: *mut Acc,
-    s: *const Acc,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || group_merge_acc_run(g, a, d, s);
-        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 pub fn exact_float() -> bool {

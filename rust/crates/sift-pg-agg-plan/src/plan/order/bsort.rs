@@ -1,6 +1,7 @@
 use super::bsort_merge::BsortRun;
 use super::bsort_sort::bsort_sort_in_memory;
 pub use crate::abi::consts::SIFT_PAR_MAX_THREADS;
+use crate::pg::NodeOpt;
 use crate::plan::order::host::{
     ord_ctx_mem, phase_visit, sift_apc_bsort_ctx_delete, sift_apc_bsort_ctx_new, sift_apc_bsort_pfree,
     sift_apc_bsort_tuple_free, sift_bsort_tuple_init, sift_tgv_bsort_put_slot_extract,
@@ -9,14 +10,16 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::handles::BsTupleCtx;
-use sift_abi::{HostMemCtx, HostSlot, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostSlot, PgNode};
 use sift_host::SiftError;
 pub use sift_pg_agg_exec::shared::plan::order_bsort::{
     BsEntry, BsFirstKey, BsMergeRun, BsRandPos, BsRun, BsTape, CSiftBlockSort, CSiftBsStats, SiftBsRawCmp,
 };
-use sift_pg_base::guard::{opt_slice, result_to_status};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, PgOwned, SpillFile};
+use sift_pg_base::pg::{entry, frame::global as pg_global};
 pub use sift_plan_ir::order_bsort_wire_types::{
     BSORT_PHASE_FINISH_RUN, BSORT_PHASE_GROW_RUN_BUFFER, BSORT_PHASE_HEAP_INIT_RUNS, BSORT_PHASE_MATERIALIZE_RANDOM,
     BSORT_PHASE_MERGE_GROUP, BSORT_PHASE_MERGE_RUNS, BSORT_PHASE_READ_RANDOM_ROW, BSORT_PHASE_ROW_BUFFER,
@@ -34,12 +37,12 @@ pub(super) enum SortMode {
 }
 
 #[derive(Debug)]
-pub(super) struct BlockSort {
+pub struct BlockSort {
     pub(super) cx: *mut HostMemCtx,
     pub(super) mode: SortMode,
     pub(super) budget: u64,
     pub(super) run_rows: u32,
-    pub(super) stats: CSiftBsStats,
+    pub(crate) stats: CSiftBsStats,
     pub(super) bound: i64,
     pub(super) random_access: bool,
     pub(super) finished: bool,
@@ -72,7 +75,7 @@ impl BlockSort {
         self.nruns
     }
 
-    pub(super) fn spilled(&self) -> bool {
+    pub(crate) fn spilled(&self) -> bool {
         self.nruns > 0
     }
 
@@ -226,7 +229,7 @@ impl BlockSort {
         Ok(())
     }
 
-    pub(super) fn finish(&mut self) -> Result<(), SiftError> {
+    pub fn finish(&mut self) -> Result<(), SiftError> {
         if self.finished {
             return Ok(());
         }
@@ -280,7 +283,7 @@ impl BlockSort {
 
     /// # Safety
     /// `slot` holds a tuple of the descriptor that the sort was begun with.
-    pub(super) unsafe fn put_slot(&mut self, slot: &HostSlot) -> Result<(), SiftError> {
+    pub unsafe fn put_slot(&mut self, slot: &HostSlot) -> Result<(), SiftError> {
         if self.bound == 0 {
             return Ok(());
         }
@@ -307,14 +310,24 @@ impl BlockSort {
     }
 }
 
-/// Owned handle to a `BlockSort` stored in its PostgreSQL memory context (used by `rank`).
 #[derive(Debug)]
-pub(super) struct OwnedBlockSort(*mut CSiftBlockSort);
+pub struct OwnedBlockSort<'pg>(PgRef<'pg, PgNode>);
 
-impl OwnedBlockSort {
+impl<'pg> OwnedBlockSort<'pg> {
+    pub fn handle(&self) -> PgRef<'pg, PgNode> {
+        self.0
+    }
+
+    pub(super) fn get_mut(&mut self) -> Result<&mut BlockSort, SiftError> {
+        unsafe { bsort_mut(Some(self.0)) }
+    }
+
+    pub(super) fn end(self) {
+        unsafe { sift_bsort_end(self.0.as_ptr().cast()) }
+    }
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn begin_tuple(
-        parent: McxtRef<'_>,
+    pub fn begin_tuple(
+        parent: McxtRef<'pg>,
         desc: &sift_abi::PgTupleDesc,
         attnos: &[i16],
         sortops: &[u32],
@@ -330,61 +343,44 @@ impl OwnedBlockSort {
         let nkeys = c_int::try_from(attnos.len()).map_err(|_| SiftError::invariant("too many block sort keys"))?;
         // SAFETY: the context and the descriptor are live, and all key arrays have nkeys entries.
         unsafe {
-            bsort_begin_tuple_impl(
-                parent.as_ptr(),
-                desc.as_ptr(),
-                nkeys,
-                attnos.as_ptr(),
-                sortops.as_ptr(),
-                collations.as_ptr(),
-                nulls_first.as_ptr(),
-                budget,
-                bound,
-                random_access,
-            )
-            .map(Self)
+            begin_sort(parent, budget, bound, random_access, |cx| {
+                let mut ctx = ptr::null_mut();
+                let mut key = BsFirstKey::default();
+                host_result!(sift_bsort_tuple_init(
+                    cx.as_ptr(),
+                    desc.as_ptr(),
+                    nkeys,
+                    attnos.as_ptr(),
+                    sortops.as_ptr(),
+                    collations.as_ptr(),
+                    nulls_first.as_ptr(),
+                    &mut ctx,
+                    &mut key,
+                ))?;
+                Ok(SortMode::Tuple { ctx, key })
+            })
         }
     }
-
-    #[inline]
-    pub(super) fn as_ptr(&self) -> *mut CSiftBlockSort {
-        self.0
-    }
-
-    pub(super) fn get_mut(&mut self) -> Result<&mut BlockSort, SiftError> {
-        // SAFETY: `self` exclusively owns this live `BlockSort` until `end(self)`.
-        unsafe { bsort_mut(self.0) }
-    }
-
-    pub(super) fn get(&self) -> Result<&BlockSort, SiftError> {
-        // SAFETY: `self` owns this live `BlockSort` with no concurrent mutable access.
-        unsafe { bsort_mut(self.0).map(|s| &*s) }
-    }
-
-    pub(super) fn end(self) {
-        // SAFETY: `self` transfers ownership of the live `BlockSort`.
-        unsafe { sift_bsort_end(self.0) };
-    }
 }
-
-pub(super) unsafe fn bsort_mut<'a>(s: *mut CSiftBlockSort) -> Result<&'a mut BlockSort, SiftError> {
-    // SAFETY: caller provides a live handle created by `begin_sort` with no concurrent borrow.
-    unsafe { PgOwned::<BlockSort>::from_opaque(s.cast()) }?
+/// # Safety
+/// The caller has exclusive access to a live block sort for the borrow.
+pub unsafe fn bsort_mut(s: NodeOpt<'_>) -> Result<&mut BlockSort, SiftError> {
+    unsafe { PgOwned::<BlockSort>::from_opaque(s.as_ptr().cast()) }?
         .into_mut()
         .ok_or_else(|| SiftError::invariant("block sort already ended"))
 }
 
-unsafe fn begin_sort(
-    parent: *mut HostMemCtx,
+fn begin_sort<'pg>(
+    parent: McxtRef<'pg>,
     budget: u64,
     bound: i64,
     random_access: bool,
     init: impl FnOnce(McxtRef<'_>) -> Result<SortMode, SiftError>,
-) -> Result<*mut CSiftBlockSort, SiftError> {
+) -> Result<OwnedBlockSort<'pg>, SiftError> {
     let (mut cx, mut run_rows) = (ptr::null_mut(), u32::MAX);
     // SAFETY: caller provides a valid parent memory context (or null for current).
     let owner = unsafe {
-        host_result!(sift_apc_bsort_ctx_new(parent, &mut cx, &mut run_rows))?;
+        host_result!(sift_apc_bsort_ctx_new(parent.as_ptr(), &mut cx, &mut run_rows))?;
         PgMemCtx::from_owned(cx).ok_or_else(|| SiftError::invariant("missing block sort context"))?
     };
     let mode = init(owner.mcxt())?;
@@ -422,7 +418,7 @@ unsafe fn begin_sort(
         .cast();
     // The sort releases its context at end, or PostgreSQL resets it with its parent.
     let _ = owner.into_raw();
-    Ok(sort)
+    Ok(OwnedBlockSort(unsafe { PgRef::from_raw(sort) }.ok_or_else(|| SiftError::invariant("missing block sort"))?))
 }
 
 pub unsafe extern "C" fn sift_bsort_bytes_cmp(
@@ -439,139 +435,53 @@ pub unsafe extern "C" fn sift_bsort_bytes_cmp(
     bsort_bytes_cmp_slices(sa, ak0, sb, bk0)
 }
 
-pub unsafe fn sift_rs_bsort_put_raw(
-    s: *mut CSiftBlockSort,
-    k0: u64,
-    data: *const u8,
-    len: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller supplies the sort, row and writable error buffer.
-    unsafe { result_to_status(err, bsort_put_raw_impl(s, k0, data, len)) }
-}
-
-pub unsafe fn sift_rs_bsort_put_bytes(
-    s: *mut CSiftBlockSort,
-    data: *const u8,
-    len: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller provides `data` valid for `len` bytes and a live `s`.
-    unsafe {
-        let k0 = bsort_bytes_prefix_k0(opt_slice(data, len as usize));
-        sift_rs_bsort_put_raw(s, k0, data, len, err)
-    }
-}
-
-pub unsafe fn sift_rs_bsort_finish(s: *mut CSiftBlockSort, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller supplies the sort and writable error buffer.
-    unsafe { result_to_status(err, bsort_finish_impl(s)) }
-}
-
-pub unsafe fn bsort_begin_raw_impl(
-    parent: *mut sift_abi::HostMemCtx,
+/// # Safety
+/// The comparator and its argument must stay valid until the sort ends.
+pub unsafe fn bsort_begin_raw_impl<'pg>(
+    parent: McxtRef<'pg>,
     budget: u64,
     bound: i64,
     random_access: bool,
     parallel_safe: bool,
     cmp: Option<SiftBsRawCmp>,
-    cmp_arg: *mut c_void,
-) -> Result<*mut CSiftBlockSort, SiftError> {
-    // SAFETY: caller provides live `parent` and valid `cmp`/`cmp_arg`.
-    let mode = SortMode::Raw { cmp, arg: cmp_arg, parallel_safe };
-    unsafe { begin_sort(parent, budget, bound, random_access, |_| Ok(mode)) }
+    cmp_arg: NodeOpt<'_>,
+) -> Result<OwnedBlockSort<'pg>, SiftError> {
+    let mode = SortMode::Raw { cmp, arg: cmp_arg.as_ptr().cast(), parallel_safe };
+    begin_sort(parent, budget, bound, random_access, |_| Ok(mode))
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn bsort_begin_tuple_impl(
-    parent: *mut sift_abi::HostMemCtx,
-    desc: *mut sift_abi::PgTupleDesc,
-    nkeys: c_int,
-    attnos: *const i16,
-    sortops: *const u32,
-    collations: *const u32,
-    nulls_first: *const bool,
-    budget: u64,
-    bound: i64,
-    random_access: bool,
-) -> Result<*mut CSiftBlockSort, SiftError> {
-    // SAFETY: caller provides live `parent`, `desc`, and key arrays of length `nkeys`.
-    unsafe {
-        begin_sort(parent, budget, bound, random_access, |cx| {
-            let mut ctx = ptr::null_mut();
-            let mut key = BsFirstKey::default();
-            host_result!(sift_bsort_tuple_init(
-                cx.as_ptr(),
-                desc,
-                nkeys,
-                attnos,
-                sortops,
-                collations,
-                nulls_first,
-                &mut ctx,
-                &mut key,
-            ))?;
-            Ok(SortMode::Tuple { ctx, key })
-        })
+impl BlockSort {
+    pub fn put_raw(&mut self, k0: u64, data: &[u8]) -> Result<(), SiftError> {
+        let len = data.len() as u32 & BSORT_LEN_MASK;
+        self.append_row(k0, len, &data[..len as usize])
     }
-}
-
-pub(crate) unsafe fn bsort_put_raw_impl(
-    s: *mut CSiftBlockSort,
-    k0: u64,
-    data: *const u8,
-    len: u32,
-) -> Result<(), SiftError> {
-    let masked = len & BSORT_LEN_MASK;
-    // SAFETY: caller provides live `s` and `data` valid for `masked` bytes.
-    unsafe { bsort_mut(s)?.append_row(k0, masked, opt_slice(data, masked as usize)) }
-}
-
-pub(crate) unsafe fn bsort_put_slot_impl(s: *mut CSiftBlockSort, slot: *mut HostSlot) -> Result<(), SiftError> {
-    // SAFETY: caller provides live `s` and valid `slot`.
-    unsafe { bsort_mut(s)?.put_slot(&*slot) }
-}
-
-pub(crate) unsafe fn bsort_finish_impl(s: *mut CSiftBlockSort) -> Result<(), SiftError> {
-    // SAFETY: caller provides live `s`.
-    unsafe { bsort_mut(s) }?.finish()
+    pub fn put_bytes(&mut self, data: &[u8]) -> Result<(), SiftError> {
+        self.put_raw(bsort_bytes_prefix_k0(data), data)
+    }
+    pub fn set_bound(&mut self, bound: i64) {
+        self.bound = bound;
+    }
 }
 
 pub unsafe extern "C" fn sift_bsort_end(s: *mut CSiftBlockSort) {
     if s.is_null() {
         return;
     }
-    // SAFETY: caller transfers ownership of the handle created by `begin_sort`.
-    if let Ok(owned) = unsafe { PgOwned::<BlockSort>::from_opaque(s.cast()) }
-        && let Some(bs) = owned.take()
-    {
-        bs.end();
+    unsafe {
+        pg_global::result(|| {
+            if let Some(bs) = PgOwned::<BlockSort>::from_opaque(s.cast())?.take() {
+                bs.end();
+            }
+            Ok(())
+        })
     }
 }
-
 pub unsafe extern "C" fn sift_bsort_spilled(s: *const CSiftBlockSort) -> bool {
-    // SAFETY: caller provides a live handle with no concurrent borrow.
-    unsafe { bsort_mut(s.cast_mut()) }.is_ok_and(|sr| sr.spilled())
+    unsafe { entry::run(ptr::null_mut(), || Ok(bsort_mut(PgRef::from_raw(s.cast()))?.spilled())) }
 }
-
 pub unsafe extern "C" fn sift_bsort_nrows(s: *const CSiftBlockSort) -> u64 {
-    // SAFETY: caller provides a live handle with no concurrent borrow.
-    unsafe { bsort_mut(s.cast_mut()) }.map_or(0, |sr| sr.total_rows)
+    unsafe { entry::run(ptr::null_mut(), || Ok(bsort_mut(PgRef::from_raw(s.cast()))?.total_rows)) }
 }
-
 pub unsafe extern "C" fn sift_bsort_spilled_bytes(s: *const CSiftBlockSort) -> u64 {
-    // SAFETY: caller provides a live handle with no concurrent borrow.
-    unsafe { bsort_mut(s.cast_mut()) }.map_or(0, |sr| sr.spilled_bytes)
-}
-
-pub unsafe fn sift_bsort_set_bound(s: *mut CSiftBlockSort, bound: i64) {
-    // SAFETY: caller provides a live handle with no concurrent borrow.
-    if let Ok(sr) = unsafe { bsort_mut(s) } {
-        sr.bound = bound;
-    }
-}
-
-pub unsafe fn sift_bsort_stats(s: *const CSiftBlockSort) -> *const CSiftBsStats {
-    // SAFETY: caller provides a live handle with no concurrent borrow.
-    unsafe { bsort_mut(s.cast_mut()) }.map_or(ptr::null(), |sr| ptr::from_ref(&sr.stats))
+    unsafe { entry::run(ptr::null_mut(), || Ok(bsort_mut(PgRef::from_raw(s.cast()))?.spilled_bytes)) }
 }

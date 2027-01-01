@@ -230,7 +230,7 @@ pub fn rank_next(a0: *mut PgNode, a1: *mut PgNode, f: &mut [f64; 4]) -> Result<(
     Ok((out[0], out[1]))
 }
 pub fn group_free(a2: u64) -> Result<(), SiftError> {
-    unsafe { crate::plan::group::driver::lifecycle::group_free_run(crate::pg::node_ptr(a2).cast()) }?;
+    unsafe { crate::plan::group::driver::lifecycle::group_free_run(&mut *crate::pg::node_ptr(a2).cast()) }?;
     Ok(())
 }
 pub fn state_query(a2: *mut PgNode, a3: *mut PgNode, a4: u64) -> Result<*mut PgNode, SiftError> {

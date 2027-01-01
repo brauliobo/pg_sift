@@ -20,18 +20,13 @@ use sift_pg_agg_plan::plan::expr::calendar::{
     SiftRsVcalDateTruncArgs, SiftRsVcalExtractArgs, sift_rs_vcal_date_to_ts, sift_rs_vcal_date_trunc,
     sift_rs_vcal_extract, vcal_extract_scale,
 };
-use sift_pg_agg_plan::plan::group::distinct_tiered::{
-    sift_rs_tiered_add_slow, sift_rs_tiered_bytes, sift_rs_tiered_create, sift_rs_tiered_drain_collect,
-    sift_rs_tiered_drop, sift_tiered_finalize,
-};
-use sift_pg_agg_plan::plan::group::distinct_u64::{
-    SiftDuPair, SiftDuStats, sift_du64_dedup_slice, sift_du64_rehash, sift_du64g_dedup_bucket, sift_du64g_rehash,
-    sift_rs_du64_add, sift_rs_du64_bytes, sift_rs_du64_bytes_after, sift_rs_du64_count, sift_rs_du64_create,
-    sift_rs_du64_drop, sift_rs_du64_iter_next,
-};
-use sift_pg_agg_plan::plan::group::du64_grouped::{
-    sift_rs_du64g_add, sift_rs_du64g_add_batch, sift_rs_du64g_bytes, sift_rs_du64g_create, sift_rs_du64g_drop,
-    sift_rs_du64g_groups_next, sift_rs_du64g_groups_prepare, sift_rs_du64g_pairs_next, sift_rs_du64g_pairs_prepare,
+use sift_pg_agg_plan::plan::group::{
+    distinct_tiered as tiered,
+    distinct_u64::{
+        SiftDuPair, SiftDuStats, sift_du64_dedup_slice, sift_du64_rehash, sift_du64g_dedup_bucket, sift_du64g_rehash,
+        sift_rs_du64_create,
+    },
+    du64_grouped as grouped,
 };
 use sift_pg_agg_plan::plan::order::tdigest::{
     SiftTDigest, sift_tdigest_add, sift_tdigest_add_batch_f64, sift_tdigest_count, sift_tdigest_decode,
@@ -325,83 +320,61 @@ fn test_calendar_ffi() {
 }
 
 #[test]
-fn test_distinct_u64_du64g_tiered_ffi() {
-    // SAFETY: all pointers reference valid stack/owned buffers for this test call.
-    unsafe {
-        // Pure slice helpers
-        let mut tab = [0u64; 32];
-        let vals = [10u64, 20, 10, 30, 0, 20];
-        assert_eq!(sift_du64_dedup_slice(tab.as_mut_ptr(), 32, vals.as_ptr(), 6), 3);
-        let mut dst = [0u64; 64];
-        sift_du64_rehash(dst.as_mut_ptr(), 64, tab.as_ptr(), 32);
+fn test_distinct_u64_du64g_tiered() -> Result<(), sift_host::SiftError> {
+    let mut tab = [0u64; 32];
+    let vals = [10, 20, 10, 30, 0, 20];
+    assert_eq!(sift_du64_dedup_slice(&mut tab, &vals), 3);
+    let mut dst = [0; 64];
+    sift_du64_rehash(&mut dst, &tab);
+    assert_eq!(dst.iter().filter(|&&v| v != 0).count(), 3);
+    let mut ptab = [SiftDuPair::default(); 32];
+    let mut pairs = [
+        SiftDuPair { val: 7, gid1: 1, h32: 3 },
+        SiftDuPair { val: 7, gid1: 1, h32: 3 },
+        SiftDuPair { val: 8, gid1: 2, h32: 5 },
+    ];
+    assert_eq!(sift_du64g_dedup_bucket(&mut ptab, &mut pairs), 2);
+    let mut pdst = [SiftDuPair::default(); 64];
+    sift_du64g_rehash(&mut pdst, &ptab);
+    assert_eq!(pdst.iter().filter(|e| e.gid1 != 0).count(), 2);
+    let mut du = sift_rs_du64_create(65536);
+    assert_eq!(du.0.add_batch(&vals), 6);
+    assert_eq!(du.0.count(), 4);
+    assert!(du.0.bytes() > 0);
+    assert!(du.0.bytes_after(4) >= du.0.bytes());
+    let mut cursor = 0;
+    let mut seen = std::iter::from_fn(|| du.0.iter_next(&mut cursor)).collect::<Vec<_>>();
+    seen.sort_unstable();
+    assert_eq!(seen, [0, 10, 20, 30]);
 
-        let mut ptab = [SiftDuPair::default(); 32];
-        let mut pairs = [
-            SiftDuPair { val: 7, gid1: 1, h32: 3 },
-            SiftDuPair { val: 7, gid1: 1, h32: 3 },
-            SiftDuPair { val: 8, gid1: 2, h32: 5 },
-        ];
-        assert_eq!(sift_du64g_dedup_bucket(ptab.as_mut_ptr(), 32, pairs.as_mut_ptr(), 3), 2);
-        let mut pdst = [SiftDuPair::default(); 64];
-        sift_du64g_rehash(pdst.as_mut_ptr(), 64, ptab.as_ptr(), 32);
+    let mut st = SiftDuStats::default();
+    let mut dg = grouped::sift_rs_du64g_create(1024 * 1024, 64);
+    let gids: Vec<u32> = (0..300).map(|i| i % 5).collect();
+    let vs: Vec<u64> = (0..300u32).map(|i| u64::from(i / 2)).collect();
+    assert!(grouped::add_batch(&mut dg, &gids, &vs[..299], Some(&mut st)).is_err());
+    assert_eq!(grouped::add_batch(&mut dg, &gids, &vs, Some(&mut st))?, 300);
+    assert_eq!(grouped::add_batch(&mut dg, &[0], &[9999], Some(&mut st))?, 1);
+    assert!(dg.0.bytes() > 0);
+    grouped::prepare_groups(&mut dg, u64::from(u32::MAX), Some(&mut st))?;
+    let mut gcur = 0;
+    let total = std::iter::from_fn(|| dg.0.groups_next(&mut gcur)).map(|(_, n)| n).sum::<u64>();
+    assert_eq!(total, 301);
+    grouped::prepare_pairs(&mut dg, u64::from(u32::MAX), Some(&mut st))?;
+    let mut pcur = 0;
+    let count = std::iter::from_fn(|| dg.0.pairs_next(&mut pcur)).count();
+    assert_eq!(count as u64, total);
 
-        // Ungrouped SiftRsDistinctU64
-        let du = sift_rs_du64_create(65_536);
-        assert_eq!(sift_rs_du64_add(du, vals.as_ptr(), 6), 6);
-        assert_eq!(sift_rs_du64_count(du), 4); // 0, 10, 20, 30
-        assert!(sift_rs_du64_bytes(du) > 0);
-        assert!(sift_rs_du64_bytes_after(du, 4) >= sift_rs_du64_bytes(du));
-        let (mut cur, mut v, mut seen) = (0u64, 0u64, 0usize);
-        while sift_rs_du64_iter_next(du, &mut cur, &mut v) {
-            seen += 1;
-        }
-        assert_eq!(seen, 4);
-        sift_rs_du64_drop(du.cast());
-
-        // Grouped SiftRsDu64G with radix transition
-        let mut st = SiftDuStats::default();
-        let mut eb = SiftErrBuf::default();
-        let dg = sift_rs_du64g_create(1024 * 1024, 64);
-        let gids: Vec<u32> = (0..300).map(|i| i % 5).collect();
-        let vs: Vec<u64> = (0..300u32).map(|i| u64::from(i / 2)).collect();
-        let mut done = 0u32;
-        assert!(sift_rs_du64g_add_batch(dg, gids.as_ptr(), vs.as_ptr(), 300, &mut st, &mut done).is_ok());
-        assert_eq!(done, 300);
-        assert!(sift_rs_du64g_add(dg, 0, 9999, &mut st));
-        assert!(sift_rs_du64g_bytes(dg) > 0);
-        assert_eq!(sift_rs_du64g_groups_prepare(dg, u64::from(u32::MAX), &mut st, &mut eb), SiftStatus::Ok);
-        let (mut gcur, mut gid, mut cnt, mut total_cnt) = (0u64, 0u32, 0u64, 0u64);
-        while sift_rs_du64g_groups_next(dg, &mut gcur, &mut gid, &mut cnt) {
-            total_cnt += cnt;
-        }
-        assert!(total_cnt > 100);
-        assert_eq!(sift_rs_du64g_pairs_prepare(dg, u64::from(u32::MAX), &mut st, &mut eb), SiftStatus::Ok);
-        let (mut pcur, mut pcnt) = (0u64, 0u64);
-        while sift_rs_du64g_pairs_next(dg, &mut pcur, &mut gid, &mut v) {
-            pcnt += 1;
-        }
-        assert_eq!(pcnt, total_cnt);
-        sift_rs_du64g_drop(dg.cast());
-
-        // Tiered distinct (Inline -> Slab -> Bitset -> Drain -> Finalize)
-        let ts = sift_rs_tiered_create(1024 * 1024);
-        let mut acc = Acc {
-            n: (1 | (3 << 4)), // SIFT_TIER_INLINE, cnt=3
-            v0: 100,
-            v1: 101,
-            aux: 102,
-        };
-        for x in 103..150u64 {
-            assert_eq!(sift_rs_tiered_add_slow(ts, ptr::null_mut(), 1024 * 1024, &mut acc, 0, x, ptr::null_mut()), 1);
-        }
-        assert!(sift_rs_tiered_bytes(ts) > 0);
-        let mut drained = [0u64; 128];
-        let nd = sift_rs_tiered_drain_collect(ts, &mut acc, drained.as_mut_ptr(), 128);
-        assert_eq!(nd, 50);
-        sift_tiered_finalize(&mut acc);
-        assert_eq!(acc.v0, 0);
-        sift_rs_tiered_drop(ts.cast());
+    let mut ts = tiered::sift_rs_tiered_create(1024 * 1024);
+    let mut acc = Acc { n: 1 | (3 << 4), v0: 100, v1: 101, aux: 102 };
+    for x in 103..150u64 {
+        assert_eq!(tiered::add_slow(Some(&mut ts), None, 1024 * 1024, &mut acc, 0, x, None), 1);
     }
+    assert!(ts.0.bytes() > 0);
+    let mut drained = [0u64; 128];
+    assert_eq!(tiered::drain_collect(Some(&mut ts), &mut acc, &mut drained), 50);
+    tiered::tiered_finalize(&mut acc);
+    assert_eq!(acc.v0, 0);
+    Ok(())
 }
 
 #[cfg(feature = "host-pg")]

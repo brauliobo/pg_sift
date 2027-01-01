@@ -152,7 +152,7 @@ unsafe fn rank_exec(ex: &mut RankState<'_>, forward: bool) -> Result<(), SiftErr
             rank_fill(ex)?;
         }
         if let Some(ts) = ex.ts.as_mut() {
-            let _ = ts.get_mut()?.get_slot(forward, ex.scan_slot.as_ptr())?;
+            let _ = ts.get_mut()?.get_slot(forward, ex.scan_slot)?;
             return Ok(());
         }
         sift_apc_rank_clear_slot(ex.scan_slot.as_ptr());
@@ -163,7 +163,7 @@ unsafe fn rank_exec(ex: &mut RankState<'_>, forward: bool) -> Result<(), SiftErr
             }
             let idx = ex.perm[ex.current as usize] as usize;
             ex.current += 1;
-            sift_apc_rank_store_tuple(ex.scan_slot.as_ptr(), ex.tups[idx]);
+            sift_apc_rank_store_tuple(ex.scan_slot.as_ptr(), ex.tups[idx].as_ptr());
             return Ok(());
         }
         if ex.current == 0 {
@@ -178,7 +178,7 @@ unsafe fn rank_exec(ex: &mut RankState<'_>, forward: bool) -> Result<(), SiftErr
             }
         }
         let idx = ex.perm[(ex.current - 1) as usize] as usize;
-        sift_apc_rank_store_tuple(ex.scan_slot.as_ptr(), ex.tups[idx]);
+        sift_apc_rank_store_tuple(ex.scan_slot.as_ptr(), ex.tups[idx].as_ptr());
         Ok(())
     }
 }
@@ -242,11 +242,11 @@ struct CRankExplainInfo {
     key_nd: [u32; RANK_MAX_KEYS],
 }
 
-fn rank_explain_info(ex: &RankState<'_>) -> CRankExplainInfo {
-    let ts_ref = ex.ts.as_ref().and_then(|ts| ts.get().ok());
+fn rank_explain_info(ex: &mut RankState<'_>) -> Result<CRankExplainInfo, SiftError> {
+    let ts_ref = ex.ts.as_mut().map(|ts| ts.get_mut()).transpose()?.map(|s| &*s);
     let mut info = CRankExplainInfo {
         done: ex.done,
-        has_ts: ex.ts.is_some(),
+        has_ts: ts_ref.is_some(),
         ts_spilled: ts_ref.is_some_and(|s| s.spilled()),
         ts_spilled_bytes: ts_ref.map_or(0, |s| s.spilled_bytes),
         why_code: ex.why_code,
@@ -261,7 +261,7 @@ fn rank_explain_info(ex: &RankState<'_>) -> CRankExplainInfo {
         info.key_kind[i] = k.kind as u32;
         info.key_nd[i] = k.nd;
     }
-    info
+    Ok(info)
 }
 
 pub unsafe extern "C" fn sift_tgv_rank_begin(node: *mut PgNode, estate: *mut PgExecutorState, eflags: c_int) {
@@ -359,7 +359,7 @@ unsafe fn rank_explain_inner(node: NodeOpt<'_>, ancestors: NodeOpt<'_>, es: &PgE
             &mut analyze,
             &mut text_fmt
         ))?;
-        let info = rank_explain_info(&*sift_rank_state(node.as_ptr().cast()).cast::<RankState<'_>>());
+        let info = rank_explain_info(&mut *sift_rank_state(node.as_ptr().cast()).cast::<RankState<'_>>())?;
         if !analyze || !info.done {
             return Ok(());
         }

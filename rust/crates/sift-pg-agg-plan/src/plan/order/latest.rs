@@ -85,9 +85,6 @@ fn count_wf_res(node: u64) -> Result<i32, SiftError> {
 fn field_count_res(expr: PgRef<'_, Node>) -> i32 {
     expr.cast::<RowExpr>().map_or(1, |r| r.args().len() as i32)
 }
-fn make_var(vno: u32, att: i32, typ: u32, tm: i32, col: u32, rel: Option<i32>) -> Result<*mut PgNode, SiftError> {
-    Ok(ca::entry_op(rel.is_some(), false, false, None, None, att, tm, rel.unwrap_or(0), vno, typ, col)?.as_ptr().cast())
-}
 impl LatestHost for RsLatestHost {
     fn q_quals_implicit(&mut self, q: u64) -> Result<u64, SiftError> {
         let raw = crate::pg::node_ptr(native_ast::quals(q as *const _));
@@ -589,9 +586,14 @@ pub(crate) fn window_cut_impl(q: Option<PgRef<'_, sift_pg_sys::pg::Query>>) -> R
 pub(crate) fn first_value_distinct_impl(q: Option<PgRef<'_, sift_pg_sys::pg::Query>>) -> Result<bool, SiftError> {
     run_first_value_distinct(&mut RsLatestHost, u64_p(q.as_ptr()))
 }
-pub(crate) fn topk_limit_impl(s: *mut PgNode) -> Result<(i32, Option<bool>), SiftError> {
-    run_topk_limit(&mut RsLatestHost, u64_p(s))
+pub(crate) fn topk_limit_impl(s: crate::pg::NodeOpt<'_>) -> Result<(i32, Option<bool>), SiftError> {
+    run_topk_limit(&mut RsLatestHost, u64_p(s.as_ptr()))
 }
-pub(crate) fn grouped_topk_impl(sub: *mut PgNode, k: i32, unique: bool) -> Result<*mut PgNode, SiftError> {
-    Ok(crate::pg::node_ptr(run_grouped_topk(&mut RsLatestHost, u64_p(sub), k, unique)?))
+pub(crate) fn grouped_topk_impl(
+    sub: crate::pg::NodeOpt<'_>,
+    k: i32,
+    unique: bool,
+) -> Result<crate::pg::NodeOpt<'_>, SiftError> {
+    let query = run_grouped_topk(&mut RsLatestHost, u64_p(sub.as_ptr()), k, unique)?;
+    Ok(unsafe { PgRef::from_raw(crate::pg::node_ptr(query)) })
 }

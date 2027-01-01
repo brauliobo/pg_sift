@@ -208,7 +208,8 @@ fn group_by_ties(
     let mut names = ptr::null_mut::<PgNode>();
     let mut on = ptr::null_mut::<PgNode>();
     let mut junk = ptr::null_mut::<PgNode>();
-    let (k, unique_opt) = topk_limit_impl(g)?;
+    let subquery = crate::pg::opt_abi(query);
+    let (k, unique_opt) = topk_limit_impl(subquery)?;
     let unique = unique_opt.unwrap_or(false);
     if k > 0 {
         let mut out_tl = ptr::null_mut::<PgNode>();
@@ -266,7 +267,8 @@ fn group_by_ties(
         }
         set::target_list(crate::pg::required_node(&g)?, tl.cast());
     }
-    let sub = if k > 0 { grouped_topk_impl(g, k, unique)? } else { g };
+    let sub =
+        if k > 0 { grouped_topk_impl(subquery, k, unique)?.map_or(core::ptr::null_mut(), PgRef::as_ptr) } else { g };
     set::rte_kind(rte_entry, RTEKind::RTE_SUBQUERY);
     set::subquery(rte_entry, sub);
     set::from_entry(rte_entry);
@@ -841,7 +843,7 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
         Ok(crate::plan::host::pg::ast_vars_at_level((n.node()).cast(), 1)? != 0)
     }
     fn topk_limit(&mut self, s: NodeOpt<'pg>) -> Result<i32, SiftError> {
-        Ok(topk_limit_impl(s.cast())?.0)
+        Ok(topk_limit_impl(s)?.0)
     }
     fn rel_scannable(&mut self, relid: u32) -> Result<bool, SiftError> {
         Ok(keys_src::rel_scannable_impl(relid)?)

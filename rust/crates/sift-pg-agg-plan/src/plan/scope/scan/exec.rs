@@ -539,10 +539,9 @@ impl ScopeScan {
         let columns = exec::slot_desc(node.slot()?.as_ptr().cast())?;
         for at in 0..ngroups {
             // SAFETY: the plan of the first source lives in the memory of the query, and the group in that of the run.
-            let group = unsafe {
-                group_new_run(self.first.scan.as_ptr().cast(), memory.as_ptr(), PgRef::from_raw(columns), 0, true)
-            }?;
-            let group = NonNull::new(group).ok_or_else(|| SiftError::invariant("a scope scan has no group"))?;
+            let group =
+                unsafe { group_new_run(&*self.first.scan.as_ptr().cast(), memory, PgRef::from_raw(columns), 0, true) }?;
+            let group = NonNull::from_mut(unsafe { &mut *group.as_ptr() });
             run.groups.push(group);
             for (source, members) in self.sources.iter().zip(members.iter().skip(at).step_by(ngroups)) {
                 if members.arrays.n > 0 {
@@ -550,7 +549,7 @@ impl ScopeScan {
                 }
             }
             // SAFETY: the group was just made.
-            node.executor()?.memory().switch(|| unsafe { group_finish_run(group.as_ptr()) })?;
+            node.executor()?.memory().switch(|| unsafe { group_finish_run(&mut *group.as_ptr()) })?;
         }
         Ok(())
     }
@@ -624,7 +623,7 @@ impl ScopeScan {
         if let Some(run) = self.run.take() {
             for group in run.groups {
                 // SAFETY: the run made the group, and only it holds it.
-                unsafe { group_free_run(group.as_ptr()) }?;
+                unsafe { group_free_run(&mut *group.as_ptr()) }?;
             }
             // SAFETY: the run was the only user of its memory.
             unsafe { host_mcxt_delete(run.memory.as_ptr()) }?;
@@ -654,7 +653,11 @@ impl ScopeScanRun {
                 // SAFETY: the slot has a cell for every column of the group, and the scope key is one more.
                 let found = unsafe {
                     let (values, nulls) = ((*row).tts_values, (*row).tts_isnull);
-                    let found = group_next_run(group.as_ptr(), values.cast(), nulls)?;
+                    let found = group_next_run(
+                        &mut *group.as_ptr(),
+                        crate::guard::opt_slice_mut(values.cast(), slot.column_count()),
+                        crate::guard::opt_slice_mut(nulls, slot.column_count()),
+                    )?;
                     if found && by_key {
                         let last = slot.column_count() - 1;
                         *values.add(last) = self.keys[self.at] as _;

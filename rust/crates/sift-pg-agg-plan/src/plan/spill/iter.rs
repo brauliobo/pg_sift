@@ -155,7 +155,7 @@ impl RsGroupSpillIter<'_, '_> {
         let sort = crate::plan::node::direct::bsort_begin_raw(
             self.sp.cxt.as_ptr().cast(),
             sort_budget,
-            sort_run_cmp as *mut _,
+            Some(sort_run_cmp),
             ptr::from_ref(self.sp.shape).cast_mut().cast(),
         )?;
         let sort = ptr::NonNull::new(sort.cast()).ok_or_else(|| SiftError::invariant("missing spill sorter"))?;

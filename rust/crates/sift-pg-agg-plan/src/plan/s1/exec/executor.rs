@@ -10,17 +10,16 @@ pub use crate::plan::host::pg::{
 };
 use crate::plan::host::{inlines, pg, snapshot};
 use crate::plan::node::datum::{datum_numeric_nan_res, native_datum_res, result_put_res, vec_datum_res};
-use crate::plan::order::bsort::{
-    bsort_begin_tuple_impl, bsort_finish_impl, bsort_put_raw_impl, bsort_put_slot_impl, sift_bsort_end,
-};
-use crate::plan::order::bsort_cursor::{bsort_get_slot_impl, bsort_next_raw_impl, bsort_skip_impl};
+use crate::plan::order::bsort::{SiftBsRawCmp, bsort_mut, sift_bsort_end};
+use crate::plan::pb::exports::join::sift_agg_step_open;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{
     BufFileCreateTemp, FreeExprContext, FunctionCall2Coll, TupleDescInitEntry, fmgr_info_cxt,
 };
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 pub fn slot_value(slot: *mut PgNode, att: i64) -> Result<(u64, u64), SiftError> {
     let cell = pg::slot_attr(slot, att)?;
@@ -78,8 +77,8 @@ pub fn put_result(
     result_put_res(typid as u32, value as usize, vector.cast(), row as u16)
 }
 pub fn sort_next_raw(sort: *mut PgNode) -> Result<(u64, *mut PgNode), SiftError> {
-    match unsafe { bsort_next_raw_impl(sort.cast())? } {
-        Some((raw, _len)) => Ok((1, raw as *mut PgNode)),
+    match unsafe { bsort_mut(PgRef::from_raw(sort))?.next_raw()? } {
+        Some(row) => Ok((1, row.as_ptr().cast_mut().cast())),
         None => Ok((0, ptr::null_mut())),
     }
 }
@@ -144,51 +143,26 @@ pub fn aggregate_item(state: NodeOpt<'_>, index: u64) -> u64 {
 pub fn begin_raw_sort(
     context: *mut PgNode,
     row_bytes: u64,
-    compare: *mut PgNode,
+    compare: SiftBsRawCmp,
     arg: *mut PgNode,
 ) -> Result<*mut PgNode, SiftError> {
-    crate::plan::node::direct::bsort_begin_raw(context, row_bytes, compare, arg)
-}
-pub fn begin_tuple_sort(
-    context: NodeOpt<'_>,
-    desc: NodeOpt<'_>,
-    keys: i64,
-    atts: NodeOpt<'_>,
-    operators: NodeOpt<'_>,
-    collations: NodeOpt<'_>,
-    nulls_first: NodeOpt<'_>,
-) -> Result<*mut PgNode, SiftError> {
-    unsafe {
-        Ok(bsort_begin_tuple_impl(
-            context.as_ptr().cast(),
-            desc.as_ptr().cast(),
-            (keys & 0xFFFF) as i32,
-            atts.as_ptr().cast(),
-            operators.as_ptr().cast(),
-            collations.as_ptr().cast(),
-            nulls_first.as_ptr().cast(),
-            (keys >> 16) as u64,
-            -1,
-            false,
-        )?
-        .cast())
-    }
+    crate::plan::node::direct::bsort_begin_raw(context, row_bytes, Some(compare), arg)
 }
 pub fn sort_put_raw(sort: *mut PgNode, key: u64, data: *mut PgNode, bytes: u64) -> Result<(), SiftError> {
-    unsafe { bsort_put_raw_impl(sort.cast(), key, data.cast(), bytes as u32) }
+    unsafe { bsort_mut(PgRef::from_raw(sort))?.put_raw(key, opt_slice(data.cast(), bytes as usize)) }
 }
 pub fn sort_finish(sort: *mut PgNode) -> Result<(), SiftError> {
-    unsafe { bsort_finish_impl(sort.cast()) }
+    unsafe { bsort_mut(PgRef::from_raw(sort))?.finish() }
 }
 pub fn sort_skip(sort: *mut PgNode, rows: i64) -> Result<(), SiftError> {
-    let _ = unsafe { bsort_skip_impl(sort.cast(), rows)? };
+    let _ = unsafe { bsort_mut(PgRef::from_raw(sort))?.skip(rows)? };
     Ok(())
 }
 pub fn sort_put_slot(sort: NodeOpt<'_>, slot: NodeOpt<'_>) -> Result<(), SiftError> {
-    unsafe { bsort_put_slot_impl(sort.as_ptr().cast(), slot.as_ptr().cast()) }
+    unsafe { bsort_mut(sort)?.put_slot(&*slot.as_ptr().cast()) }
 }
 pub fn sort_get_slot(sort: *mut PgNode, slot: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe { bsort_get_slot_impl(sort.cast(), true, slot.cast())? }))
+    Ok(u64::from(unsafe { bsort_mut(PgRef::from_raw(sort))?.get_slot(true, &*slot.cast())? }))
 }
 pub fn sort_end(sort: NodeOpt<'_>) -> Result<(), SiftError> {
     unsafe { sift_bsort_end(sort.as_ptr().cast()) };

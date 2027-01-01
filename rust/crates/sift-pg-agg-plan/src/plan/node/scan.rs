@@ -68,7 +68,7 @@ fn agg_run_end(st: &SiftAggState) -> Result<usize, SiftError> {
         }
         snapshot::end_gpu(st)?;
         if let Some(group) = a.group {
-            group_free_run(group.as_ptr().cast::<CSiftAggGroup>())?;
+            group_free_run(&mut *group.as_ptr().cast::<CSiftAggGroup>())?;
         }
         let mut peak = 0usize;
         for context in ca::release_contexts(st)?.into_iter().flatten() {

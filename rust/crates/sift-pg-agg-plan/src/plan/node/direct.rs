@@ -6,8 +6,8 @@ use crate::hooks::{
 };
 use crate::pg::NodeOpt;
 use crate::plan::fuse::scope;
-use crate::plan::order::bsort::{bsort_begin_raw_impl, bsort_finish_impl, bsort_put_raw_impl, bsort_put_slot_impl};
-use crate::plan::order::bsort_cursor::{bsort_get_slot_impl, bsort_next_raw_impl};
+use crate::plan::order::bsort::{SiftBsRawCmp, bsort_begin_raw_impl, bsort_mut};
+use crate::plan::pb::exports::join::sift_agg_marker_explain;
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
 use crate::plan::scope::route_plan;
 use crate::plan::star::host::key_filters;
@@ -23,6 +23,7 @@ use sift_pg_agg_abi::pwt_pg_leaves::{c_try, fn_ptr};
 use sift_pg_agg_abi::stream_state::agg_state_tail;
 use sift_pg_agg_abi::{acc, fuse_scope, vector};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 
 type Ptr = *mut sift_abi::PgNode;
@@ -136,34 +137,35 @@ pub(crate) fn estimate_groups(root: NodeOpt<'_>, exprs: NodeOpt<'_>, input_rows:
 
 #[inline]
 pub(crate) fn bsort_get_slot(bs: NodeOpt<'_>, slot: NodeOpt<'_>) -> Result<bool, SiftError> {
-    unsafe { bsort_get_slot_impl(bs.as_ptr().cast(), true, slot.as_ptr().cast()) }
+    unsafe { bsort_mut(bs)?.get_slot(true, &*slot.as_ptr().cast()) }
 }
 
 #[inline]
 pub(crate) fn bsort_next_raw(bs: Ptr) -> Result<Option<(Ptr, u32)>, SiftError> {
-    Ok(unsafe { bsort_next_raw_impl(bs.cast())? }.map(|(p, len)| (p.cast_mut().cast(), len)))
+    Ok(unsafe { bsort_mut(PgRef::from_raw(bs))?.next_raw()? }.map(|r| (r.as_ptr().cast_mut().cast(), r.len() as u32)))
 }
 
 #[inline]
 pub(crate) fn bsort_put_slot(bs: NodeOpt<'_>, slot: NodeOpt<'_>) -> Result<(), SiftError> {
-    unsafe { bsort_put_slot_impl(bs.as_ptr().cast(), slot.as_ptr().cast()) }
+    unsafe { bsort_mut(bs)?.put_slot(&*slot.as_ptr().cast()) }
 }
 
 #[inline]
 pub(crate) fn bsort_put_raw(bs: Ptr, key: u64, data: Ptr, len: u32) -> Result<(), SiftError> {
-    unsafe { bsort_put_raw_impl(bs.cast(), key, data.cast_const().cast(), len) }
+    unsafe { bsort_mut(PgRef::from_raw(bs))?.put_raw(key, sift_pg_base::guard::opt_slice(data.cast(), len as usize)) }
 }
 
 #[inline]
 pub(crate) fn bsort_finish(bs: Ptr) -> Result<(), SiftError> {
-    unsafe { bsort_finish_impl(bs.cast()) }
+    unsafe { bsort_mut(PgRef::from_raw(bs))?.finish() }
 }
 
 #[inline]
-pub(crate) fn bsort_begin_raw(cxt: Ptr, budget: u64, cmp: Ptr, arg: Ptr) -> Result<Ptr, SiftError> {
+pub(crate) fn bsort_begin_raw(cxt: Ptr, budget: u64, cmp: Option<SiftBsRawCmp>, arg: Ptr) -> Result<Ptr, SiftError> {
     unsafe {
-        let cmp_fn = (!cmp.is_null()).then(|| fn_ptr(cmp.cast_const().cast()));
-        Ok(bsort_begin_raw_impl(cxt.cast(), budget, -1, false, true, cmp_fn, arg.cast())?.cast())
+        Ok(bsort_begin_raw_impl(McxtRef::from_raw(cxt.cast()), budget, -1, false, true, cmp, PgRef::from_raw(arg))?
+            .handle()
+            .as_ptr())
     }
 }
 

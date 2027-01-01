@@ -299,13 +299,8 @@ fn inspect_dead_dim_plan(
         if join.is_some() {
             return Ok(false);
         }
-        let (nkey, katt, keq, kcoll) = info.keys();
-        let len = nkey as usize;
-        let (atts, ops, colls) = unsafe {
-            (crate::guard::opt_slice(katt, len), crate::guard::opt_slice(keq, len), crate::guard::opt_slice(kcoll, len))
-        };
-        for k in 0..len {
-            let (att, eqop, coll) = (atts[k], ops[k], colls[k]);
+        let (atts, ops, colls) = info.keys();
+        for ((&att, &eqop), &coll) in atts.iter().zip(ops).zip(colls) {
             let Some(v) = lookup_var(&path[start..], i32::from(att))? else {
                 return Ok(false);
             };

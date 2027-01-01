@@ -102,7 +102,7 @@ rust/crates/sift-pg-agg-plan/src/plan/rewrites/plan_paths.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/union_collapse.rs	9
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/union_emit.rs	15
 rust/crates/sift-pg-agg-plan/src/plan/s1/ast.rs	39
-rust/crates/sift-pg-agg-plan/src/plan/s1/exec/mod.rs	23
+rust/crates/sift-pg-agg-plan/src/plan/s1/exec/mod.rs	22
 rust/crates/sift-pg-agg-plan/src/plan/s1/exec/star_lazy.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/s1/exec/star_leaves.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/s1/hybrid/custom_scan.rs	6

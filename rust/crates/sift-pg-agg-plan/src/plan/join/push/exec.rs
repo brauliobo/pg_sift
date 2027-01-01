@@ -338,12 +338,13 @@ fn push_run(
             let (use_array, chunk) = push_scan_chunk_plan(n, budget, mt_used.max(used_keys), work_budget, is_unnest);
             st.nvalues = n;
             st.group = crate::plan::group::driver::lifecycle::group_new_run(
-                st.spec.cast(),
-                st.gcx.cast(),
+                &*st.spec.cast(),
+                &*st.gcx.cast(),
                 PgRef::from_raw(desc),
                 budget,
                 false,
             )?
+            .as_ptr()
             .cast();
             let chunk_cx = join_host::create_child_context(PgRef::from_raw(mt.root_cx.cast()), c"sift agg push chunk")?;
             let snapshot = || snap.ok_or_else(|| SiftError::invariant("push join has no snapshot"));
@@ -431,7 +432,7 @@ fn push_release(st: &mut PushState) -> Result<(), SiftError> {
             st.order = ptr::null_mut();
         }
         if !st.group.is_null() {
-            crate::plan::group::driver::lifecycle::group_free_run(st.group.cast())?;
+            crate::plan::group::driver::lifecycle::group_free_run(&mut *st.group.cast())?;
             st.group = ptr::null_mut();
         }
         if let Some(cx) = PgRef::from_raw(st.gcx.cast()) {

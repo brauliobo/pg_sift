@@ -99,32 +99,31 @@ fn for_each_set_row(
     Ok(())
 }
 pub unsafe fn fold_row_inner(
-    g: *mut CSiftAggGroup,
-    a: *const CSiftAggCall,
-    acc_p: *mut Acc,
-    v_p: *const CSiftVec,
-    v2_p: *const CSiftVec,
+    g: &mut CSiftAggGroup,
+    call: &CSiftAggCall,
+    acc: &mut Acc,
+    vector: Option<&CSiftVec>,
+    other: Option<&CSiftVec>,
     r: u16,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (call, acc) = (&*a, &mut *acc_p);
         let r_u = r as usize;
         if call.kind == SAGG_COUNT_STAR {
             acc.n += 1;
             return Ok(());
         }
+        if call.kind == SAGG_GROUPING {
+            return Ok(());
+        }
+        let v = vector.ok_or_else(|| SiftError::invalid("missing aggregate input"))?;
         if call.kind == SAGG_ARG_MAX || call.kind == SAGG_ARG_MIN {
-            let (v, v2) = (&*v_p, &*v2_p);
+            let v2 = other.ok_or_else(|| SiftError::invalid("missing aggregate comparison input"))?;
             if vec_valid_at(v2, r_u) {
                 let (ck, val, vnull) = (argext_cmp_key(v2, r_u), vec_int_at(v, r_u), !vec_valid_at(v, r_u));
                 acc.offer(call.kind == SAGG_ARG_MAX, ck, val, vnull);
             }
             return Ok(());
         }
-        if call.kind == SAGG_GROUPING {
-            return Ok(());
-        }
-        let v = &*v_p;
         let sum_wide = is_sum_wide(call.kind, call.arg.derive, call.arg.typid);
         if !vec_valid_at(v, r_u) {
             let take_nan = agg_takes_nan(call.kind, call.nxcols) && vec_nan_at(v, r_u);
@@ -170,13 +169,13 @@ pub unsafe fn fold_row_inner(
     }
 }
 pub unsafe fn plain_batch_inner(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
-    bs: *const CSiftBatchSel,
-    argvec: *const *mut CSiftVec,
+    grp: &mut CSiftAggGroup,
+    set: &mut CAggSet,
+    bsel: &CSiftBatchSel,
+    args: &[Option<&CSiftVec>],
 ) -> Result<(), SiftError> {
     unsafe {
-        let (grp, bsel) = (&mut *g, &*bs);
+        let argvec = args.as_ptr().cast::<*mut CSiftVec>();
         let index = sift_pg_agg_exec::spill::group::SetIndex::of(grp, set);
         let plain = (*set).plain;
         let spec = &*grp.spec;
@@ -221,8 +220,10 @@ pub unsafe fn plain_batch_inner(
                 continue;
             }
             if a.kind == SAGG_ARG_MAX || a.kind == SAGG_ARG_MIN {
-                let (v2_ptr, mks) = (opt_slice(argvec, naggs * 2)[naggs + j], opt_slice(mk, nw));
-                for_each_set_row(mks, n_raw, |r| fold_row_inner(grp, a_ptr, acc_ptr, v_ptr, v2_ptr, r as u16))?;
+                let mks = opt_slice(mk, nw);
+                for_each_set_row(mks, n_raw, |r| {
+                    fold_row_inner(grp, a, &mut *acc_ptr, args[j], args[naggs + j], r as u16)
+                })?;
                 continue;
             }
             let v = &*v_ptr;
@@ -238,7 +239,7 @@ pub unsafe fn plain_batch_inner(
                 if fused_idx >= 0 {
                     if opt_slice(grp.dfused_arm, grp.ndist() as usize)[slot] == 0 {
                         sift_pg_base::host_result!(sift_rs_group_dist_fused_plain(
-                            grp, index, fused_idx, &*bs, argvec
+                            grp, index, fused_idx, bsel, argvec
                         ))?;
                     }
                 } else {
@@ -254,7 +255,7 @@ pub unsafe fn plain_batch_inner(
                 let mks = opt_slice(mk, nw);
                 for_each_set_row(mks, n_raw, |r| {
                     if vec_valid_at(v, r) {
-                        fold_row_inner(grp, a_ptr, acc_ptr, v_ptr, ptr::null(), r as u16)?;
+                        fold_row_inner(grp, a, &mut *acc_ptr, args[j], None, r as u16)?;
                     }
                     Ok(())
                 })?;

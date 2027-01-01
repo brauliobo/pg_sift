@@ -1,130 +1,51 @@
 use crate::c::CAbiHost;
-use crate::plan::common::{c_slice, req_mut};
+
 use core::ffi::c_void;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_host::check_interrupts;
 pub use sift_pg_agg_exec::shared::plan::group_du64_grouped::SiftRsDu64G;
 use sift_planner::distinct_du64g::Du64GCore;
 use sift_planner::distinct_u64::{SiftDuStats, du64_pair_hash};
-pub fn sift_rs_du64g_create(budget_bytes: u64, radix_cap: u64) -> *mut SiftRsDu64G {
-    Box::into_raw(Box::new(SiftRsDu64G(Du64GCore::new(budget_bytes, radix_cap))))
+pub fn sift_rs_du64g_create(budget_bytes: u64, radix_cap: u64) -> Box<SiftRsDu64G> {
+    Box::new(SiftRsDu64G(Du64GCore::new(budget_bytes, radix_cap)))
 }
 pub unsafe extern "C" fn sift_rs_du64g_drop(d: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(d.cast::<SiftRsDu64G>()) };
 }
-pub unsafe fn sift_rs_du64g_set_budget(d: *mut SiftRsDu64G, budget_bytes: u64) {
-    if let Some(set) = unsafe { d.as_mut() } {
-        set.0.set_budget(budget_bytes);
+pub fn add_batch(
+    set: &mut SiftRsDu64G,
+    gids: &[u32],
+    values: &[u64],
+    mut stats: Option<&mut SiftDuStats>,
+) -> Result<u32, SiftError> {
+    if gids.len() != values.len() {
+        return Err(SiftError::invalid("distinct batch must have one group per value"));
     }
-}
-pub unsafe fn sift_rs_du64g_add(d: *mut SiftRsDu64G, gid: u32, value: u64, stats: *mut SiftDuStats) -> bool {
-    unsafe {
-        let (Some(set), st) = (d.as_mut(), stats.as_mut()) else {
-            return false;
-        };
-        set.0.put_one(gid, value, du64_pair_hash(value, gid), st)
-    }
-}
-pub unsafe fn sift_rs_du64g_add_batch(
-    d: *mut SiftRsDu64G,
-    gids: *const u32,
-    vals: *const u64,
-    n: u32,
-    stats: *mut SiftDuStats,
-    done_out: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    let (set, done_slot, gs, vs, mut st) = unsafe {
-        (
-            req_mut(d, "sift_rs_du64g_add_batch")?,
-            req_mut(done_out, "sift_rs_du64g_add_batch: done_out")?,
-            c_slice(gids, n as usize),
-            c_slice(vals, n as usize),
-            stats.as_mut(),
-        )
-    };
-    if gs.is_empty() || vs.is_empty() {
-        *done_slot = 0;
-        return Ok(());
-    }
-    let host = CAbiHost;
-    for (i, (&g, &v)) in gs.iter().zip(vs.iter()).enumerate() {
-        if (i & 255) == 0 {
-            check_interrupts(&host)?;
+    for (i, (&group, &value)) in gids.iter().zip(values).enumerate() {
+        if i & 255 == 0 {
+            check_interrupts(&CAbiHost)?;
         }
-        if !set.0.put_one(g, v, du64_pair_hash(v, g), st.as_deref_mut()) {
-            *done_slot = i as u32;
-            return Ok(());
+        if !set.0.put_one(group, value, du64_pair_hash(value, group), stats.as_deref_mut()) {
+            return Ok(i as u32);
         }
     }
-    *done_slot = n;
-    Ok(())
+    Ok(values.len() as u32)
 }
-pub unsafe fn sift_rs_du64g_groups_prepare(
-    d: *mut SiftRsDu64G,
-    final_scratch_limit: u64,
-    stats: *mut SiftDuStats,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let (set, st) = (req_mut(d, "sift_rs_du64g_groups_prepare")?, stats.as_mut());
-            let host = CAbiHost;
-            set.0.prepare_groups(final_scratch_limit, st, || check_interrupts(&host))
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
-    }
+pub fn prepare_groups(set: &mut SiftRsDu64G, limit: u64, stats: Option<&mut SiftDuStats>) -> Result<(), SiftError> {
+    set.0.prepare_groups(limit, stats, || check_interrupts(&CAbiHost))
 }
-unsafe fn cursor_next_pair(
-    d: *const SiftRsDu64G,
-    cursor: *mut u64,
-    gid_out: *mut u32,
-    second_out: *mut u64,
-    next_fn: impl FnOnce(&Du64GCore, &mut u64) -> Option<(u32, u64)>,
+pub fn prepare_pairs(set: &mut SiftRsDu64G, limit: u64, stats: Option<&mut SiftDuStats>) -> Result<(), SiftError> {
+    set.0.prepare_pairs(limit, stats, || check_interrupts(&CAbiHost))
+}
+pub fn cursor_next_pair(
+    set: Option<&SiftRsDu64G>,
+    cursor: Option<&mut u64>,
+    gid: Option<&mut u32>,
+    second: Option<&mut u64>,
+    next: impl FnOnce(&Du64GCore, &mut u64) -> Option<(u32, u64)>,
 ) -> bool {
-    let (Some(set), Some(cur), Some(gout), Some(sout)) =
-        (unsafe { (d.as_ref(), cursor.as_mut(), gid_out.as_mut(), second_out.as_mut()) })
-    else {
-        return false;
-    };
-    if let Some((g, v)) = next_fn(&set.0, cur) {
-        *gout = g;
-        *sout = v;
-        true
-    } else {
-        false
-    }
-}
-pub unsafe fn sift_rs_du64g_pairs_prepare(
-    d: *mut SiftRsDu64G,
-    final_scratch_limit: u64,
-    stats: *mut SiftDuStats,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let (set, st) = (req_mut(d, "sift_rs_du64g_pairs_prepare")?, stats.as_mut());
-            let host = CAbiHost;
-            set.0.prepare_pairs(final_scratch_limit, st, || check_interrupts(&host))
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
-    }
-}
-pub unsafe fn sift_rs_du64g_bytes(d: *const SiftRsDu64G) -> u64 {
-    unsafe { d.as_ref() }.map_or(0, |s| s.0.bytes())
-}
-pub unsafe fn sift_rs_du64g_groups_next(
-    d: *const SiftRsDu64G,
-    cursor: *mut u64,
-    gid_out: *mut u32,
-    cnt_out: *mut u64,
-) -> bool {
-    unsafe { cursor_next_pair(d, cursor, gid_out, cnt_out, Du64GCore::groups_next) }
-}
-pub unsafe fn sift_rs_du64g_pairs_next(
-    d: *const SiftRsDu64G,
-    cursor: *mut u64,
-    gid_out: *mut u32,
-    val_out: *mut u64,
-) -> bool {
-    unsafe { cursor_next_pair(d, cursor, gid_out, val_out, Du64GCore::pairs_next) }
+    let (Some(set), Some(cursor), Some(gid), Some(second)) = (set, cursor, gid, second) else { return false };
+    let Some(pair) = next(&set.0, cursor) else { return false };
+    (*gid, *second) = pair;
+    true
 }

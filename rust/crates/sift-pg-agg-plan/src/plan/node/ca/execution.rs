@@ -565,8 +565,8 @@ pub fn finish_skip(st: &SiftAggState, skip: i64) -> Result<bool, SiftError> {
             let naggs = (&*rf.spec.ok_or_else(|| SiftError::invariant("missing aggregate spec"))?.as_ptr()).calls.len();
             let totals = gcx.alloc_zeroed_slice::<u64>(naggs)?;
             let tnull = gcx.alloc_zeroed_slice::<bool>(naggs)?;
-            group_finish_run(group.as_ptr())?;
-            if !group_next_run(group.as_ptr(), totals.as_mut_ptr().cast(), tnull.as_mut_ptr())? {
+            group_finish_run(&mut *group.as_ptr())?;
+            if !group_next_run(&mut *group.as_ptr(), totals, tnull)? {
                 return Err(SiftError::invariant("the aggregates of the whole set of a row Top-N have no row"));
             }
             call_host(|_| sift_ca_totals(st.as_ptr(), totals.as_mut_ptr(), tnull.as_mut_ptr()))?;
@@ -597,7 +597,16 @@ fn values(st: &SiftAggState, slot: &HostSlot) -> Result<Values, SiftError> {
 pub fn next_group_row(st: &SiftAggState, slot: &HostSlot) -> Result<bool, SiftError> {
     loop {
         let row = values(st, slot)?;
-        if unsafe { group_next_run(row.group.cast(), row.values.cast(), row.nulls)? } {
+        if unsafe {
+            let group = &mut *row.group.cast::<sift_pg_agg_abi::group::CSiftAggGroup>();
+            let spec = &*group.spec;
+            let n = spec.keys.len() + spec.calls.len();
+            group_next_run(
+                group,
+                crate::guard::opt_slice_mut(row.values.cast(), n),
+                crate::guard::opt_slice_mut(row.nulls, n),
+            )?
+        } {
             return Ok(true);
         }
         if !next_row_op(false, true, st, None)? {

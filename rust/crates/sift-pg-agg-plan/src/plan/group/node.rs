@@ -1,17 +1,14 @@
-use crate::hooks::GroupHashes;
-use crate::pg::NodeOpt;
-use crate::plan::group::driver::fold::fold_row_inner;
-use crate::plan::group::driver::lifecycle::{
-    group_finish_run, group_free_run, group_may_overflow_run, group_new_run, group_next_run,
-};
-use crate::plan::group::driver::{group_merge_acc_run, group_scan_sink_run, group_update_set_run};
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::plan::group::driver::lifecycle::{group_finish_run, group_free_run, group_new_run, group_next_run};
+use crate::plan::group::driver::{group_merge_acc_run, group_update_set_run};
 use crate::plan::node::{rs_out, rs_void};
 use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 
-use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
-use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup, SiftAggDistPutFn};
+use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_agg_abi::group::CSiftAggGroup;
 use sift_pg_agg_abi::vector::{CSiftAggSlot64, CSiftBatchSel, CSiftRadixShape, CSiftVec};
 pub unsafe extern "C" fn sift_ca_shape_merge(
     sh: *const CSiftRadixShape,
@@ -26,7 +23,7 @@ pub unsafe extern "C" fn sift_ca_shape_merge(
             let group = &*g;
             let spec = &*group.spec;
             for (j, call) in spec.calls.iter().enumerate() {
-                group_merge_acc_run(g, call, dst_ext.cast::<Acc>().add(j), src_ext.cast::<Acc>().add(j))?;
+                group_merge_acc_run(&mut *g, call, &mut *dst_ext.cast::<Acc>().add(j), &*src_ext.cast::<Acc>().add(j))?;
             }
             Ok(())
         });
@@ -39,7 +36,18 @@ pub unsafe extern "C" fn sift_agg_group_update(
     keyvec: *const *const CSiftVec,
     argvec: *const *const CSiftVec,
 ) {
-    rs_void(|| unsafe { group_update_set_run(g, -1, bs, keyvec, argvec) });
+    rs_void(|| unsafe {
+        {
+            let spec = &*(*g).spec;
+            group_update_set_run(
+                &mut *g,
+                -1,
+                &*bs,
+                opt_slice(keyvec.cast(), spec.keys.len()),
+                opt_slice(argvec.cast(), spec.vectors()),
+            )
+        }
+    });
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_new(
@@ -48,7 +56,7 @@ pub unsafe extern "C" fn sift_agg_group_new(
     desc: *mut sift_abi::PgTupleDesc,
 ) -> *mut CSiftAggGroup {
     let desc: *mut sift_abi::PgNode = desc.cast();
-    rs_out(|| unsafe { group_new_run(spec, cx, PgRef::from_raw(desc), 0, true) })
+    rs_out(|| unsafe { Ok(group_new_run(&*spec, McxtRef::from_raw(cx), PgRef::from_raw(desc), 0, true)?.as_ptr()) })
 }
 pub unsafe extern "C" fn sift_agg_group_new_within(
     spec: *const CSiftAggSpec,
@@ -57,57 +65,34 @@ pub unsafe extern "C" fn sift_agg_group_new_within(
     budget: u64,
 ) -> *mut CSiftAggGroup {
     let desc: *mut sift_abi::PgNode = desc.cast();
-    rs_out(|| unsafe { group_new_run(spec, cx, PgRef::from_raw(desc), budget, false) })
+    rs_out(|| unsafe {
+        Ok(group_new_run(&*spec, McxtRef::from_raw(cx), PgRef::from_raw(desc), budget, false)?.as_ptr())
+    })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_finish(g: *mut CSiftAggGroup) {
-    rs_void(|| unsafe { group_finish_run(g) });
+    rs_void(|| unsafe { group_finish_run(&mut *g) });
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_next(g: *mut CSiftAggGroup, values: *mut usize, isnull: *mut bool) -> bool {
-    rs_out(|| unsafe { group_next_run(g, values, isnull) })
+    rs_out(|| unsafe {
+        let spec = &*(*g).spec;
+        let n = spec.keys.len() + spec.calls.len();
+        group_next_run(&mut *g, opt_slice_mut(values.cast(), n), opt_slice_mut(isnull, n))
+    })
 }
 pub unsafe extern "C" fn group_tables_next(g: *mut CSiftAggGroup, values: *mut usize, isnull: *mut bool) -> bool {
-    rs_out(|| unsafe { crate::plan::group::driver::lifecycle::tables_next_inner(g, values.cast::<u64>(), isnull) })
+    rs_out(|| unsafe {
+        let spec = &*(*g).spec;
+        let n = spec.keys.len() + spec.calls.len();
+        crate::plan::group::driver::lifecycle::tables_next_inner(
+            &mut *g,
+            opt_slice_mut(values.cast(), n),
+            opt_slice_mut(isnull, n),
+        )
+    })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_group_free(g: *mut CSiftAggGroup) {
-    rs_void(|| unsafe { group_free_run(g) });
-}
-pub unsafe fn fold_row(
-    g: *mut CSiftAggGroup,
-    a: *const CSiftAggCall,
-    acc: *mut Acc,
-    v: *const CSiftVec,
-    v2: *const CSiftVec,
-    r: u16,
-) {
-    rs_void(|| unsafe { fold_row_inner(g, a, acc, v, v2, r) });
-}
-pub unsafe fn group_grouped_slots(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
-    n: u16,
-    keyvec: *const *const CSiftVec,
-) -> *const u64 {
-    rs_out(|| unsafe {
-        let spec = &*(*g).spec;
-        let keys: &[*mut CSiftVec] = crate::guard::opt_slice(keyvec.cast(), spec.keys.len());
-        Ok(match crate::plan::group::driver::batch::grouped_slots_inner(&mut *g, &mut *set, n, keys)? {
-            GroupHashes::Inline => (*g).hash.as_ptr(),
-            GroupHashes::Wide => (*g).wb.hash,
-        })
-    })
-}
-pub unsafe fn group_merge_acc(g: *mut CSiftAggGroup, a: *const CSiftAggCall, d: *mut Acc, s: *const Acc) {
-    rs_void(|| unsafe { group_merge_acc_run(g, a, d, s) });
-}
-pub unsafe fn group_presize_set(g: *mut CSiftAggGroup, set: *mut CAggSet) {
-    rs_void(|| unsafe { crate::plan::group::driver::batch::presize_set_inner(g, set) });
-}
-pub unsafe fn sift_agg_group_scan_sink(g: *mut CSiftAggGroup, put: SiftAggDistPutFn, arg: NodeOpt<'_>) {
-    rs_void(|| unsafe { group_scan_sink_run(g, put, arg) });
-}
-pub unsafe fn sift_agg_group_may_overflow(g: *const CSiftAggGroup) -> bool {
-    rs_out(|| unsafe { group_may_overflow_run(g) })
+    rs_void(|| unsafe { group_free_run(&mut *g) });
 }

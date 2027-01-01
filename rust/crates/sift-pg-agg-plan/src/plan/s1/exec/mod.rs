@@ -9,6 +9,7 @@ use crate::plan::host::{operations, pg};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 #[cfg(feature = "host-pg")]
 pub mod executor;
 #[cfg(feature = "host-pg")]
@@ -113,7 +114,7 @@ pub fn next_set_state(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> Res
     Ok((out[0], out[1]))
 }
 pub fn osa_hold(a0: *mut PgNode, a1: *mut PgNode) -> Result<(), SiftError> {
-    unsafe { osa_hold_impl(a0.cast(), a1.cast())? };
+    unsafe { osa_hold_impl(&*a0.cast(), &*a1.cast())? };
     fd_set(a1, FD_AGGGENAGG_NSID, 0);
     Ok(())
 }
@@ -126,7 +127,7 @@ pub fn reset_mode_table(a0: *mut PgNode) -> Result<(), SiftError> {
     let md = fd_ptr(a0, FD_AGGGENAGG_MODE);
     if !md.is_null() {
         // SAFETY: `md` was stored by `open_mode_table` from `agg_mode_new`.
-        unsafe { mode_free_res(md.cast()) };
+        unsafe { mode_free_res(sift_pg_base::pg::PgOwned::from_opaque(md.cast())?) };
     }
     fd_set_ptr(a0, FD_AGGGENAGG_SORT, ptr::null_mut::<PgNode>());
     fd_set_ptr(a0, FD_AGGGENAGG_MODE, ptr::null_mut::<PgNode>());
@@ -134,8 +135,8 @@ pub fn reset_mode_table(a0: *mut PgNode) -> Result<(), SiftError> {
 }
 pub fn open_mode_table(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> Result<(), SiftError> {
     fd_set_ptr(a0, FD_AGGGENAGG_SORT, a1);
-    let md = unsafe { agg_mode_new(a0.cast(), crate::pg::u64_ptr(a2), a3 as i32) }?;
-    fd_set_ptr(a0, FD_AGGGENAGG_MODE, md.cast::<PgNode>());
+    let md = unsafe { agg_mode_new(&*a0.cast(), McxtRef::from_raw(crate::pg::u64_ptr(a2)), a3 as i32) }?;
+    fd_set_ptr(a0, FD_AGGGENAGG_MODE, md.map_or(ptr::null_mut::<PgNode>(), |m| m.as_opaque().cast()));
     Ok(())
 }
 pub fn set_transition_argument(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64, a4: u64) -> Result<(), SiftError> {
@@ -201,7 +202,7 @@ pub fn deserialize_state(a0: *mut PgNode, a1: *mut PgNode, a2: u64) -> Result<(u
 }
 pub fn osa_release(a0: *mut PgNode) -> Result<(), SiftError> {
     let mut ap = crate::plan::host::operations::ApStarExec::default();
-    unsafe { osa_release_impl(a0.cast())? };
+    unsafe { osa_release_impl(&*a0.cast())? };
     pack!(ap, p = [field_pointer(a0, FD_AGGGENAGG_CX)], i = [5]);
     op_e(operations::star_exec, 1, ap)?;
     Ok(())
@@ -319,13 +320,17 @@ pub fn set_current_set(a0: *mut PgNode, a1: *mut PgNode) -> Result<(), SiftError
 }
 pub fn mode_take(a0: *mut PgNode, a1: *mut PgNode, a2: u64) -> Result<u64, SiftError> {
     // SAFETY: `a0` is a live `AggGenAgg` holding a mode handle from `open_mode_table`.
-    Ok(u64::from(unsafe { mode_take_count_res(PgRef::from_raw(a0), (a1 as usize as u64) as u32, a2 as usize, 1)? }))
+    Ok(u64::from(unsafe { mode_take_count_res(&*a0.cast(), (a1 as usize as u64) as u32, a2 as usize, 1)? }))
 }
 pub fn mode_finish(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> Result<(), SiftError> {
-    unsafe { agg_mode_finish(a0.cast(), a1.cast(), crate::pg::u64_ptr(a2), a3 as u32) }
+    unsafe {
+        agg_mode_finish(&*a0.cast(), &*a1.cast(), sift_pg_base::guard::opt_slice(crate::pg::u64_ptr(a2), a3 as usize))
+    }
 }
 pub fn osa_put(a1: *mut PgNode, a2: u64, a3: u64, a4: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe { agg_osa_put(a1.cast(), a2 as u32, crate::pg::u64_ptr(a3), crate::pg::u64_ptr(a4)) }?))
+    Ok(u64::from(unsafe {
+        agg_osa_put(&*a1.cast(), a2 as u32, &mut *crate::pg::u64_ptr(a3), &mut *crate::pg::u64_ptr(a4))
+    }?))
 }
 pub fn set_final_argument(agg: *mut PgNode, generic: *mut PgNode, index: u64) -> Result<u64, SiftError> {
     Ok(final_step(agg, generic, index, index, 1)?.action)
@@ -334,5 +339,8 @@ pub fn expanded(a0: *mut PgNode) -> Result<u64, SiftError> {
     pg::expanded((a0) as usize as u64)
 }
 pub fn take_ordered_state(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> Result<u64, SiftError> {
-    Ok(unsafe { agg_osa_take(a0.cast(), a1.cast(), crate::pg::u64_ptr(a2), crate::pg::u64_const(a3)) }? as usize as u64)
+    let input = unsafe { PgRef::from_raw(crate::pg::u64_ptr(a3)) }
+        .ok_or_else(|| SiftError::invariant("missing ordered-set input"))?;
+    let consumed = unsafe { agg_osa_take(&*a0.cast(), &*a1.cast(), &mut *crate::pg::u64_ptr(a2), input) }?;
+    Ok(input.as_ptr().wrapping_add(consumed).expose_provenance() as u64)
 }

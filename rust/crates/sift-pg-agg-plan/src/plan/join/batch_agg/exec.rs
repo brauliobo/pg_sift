@@ -342,7 +342,7 @@ pub(crate) fn cb_bagg_batch_next(st: &mut BaggState, out: &mut CSiftPipeBatch) -
 }
 pub(crate) fn cb_bagg_batch_reset(st: &mut BaggState) -> Result<(), SiftError> {
     if !st.group.is_null() {
-        unsafe { crate::plan::group::driver::lifecycle::group_free_run(st.group.cast())? };
+        unsafe { crate::plan::group::driver::lifecycle::group_free_run(&mut *st.group.cast())? };
         st.group = ptr::null_mut();
     }
     if !st.run_cx.is_null() {

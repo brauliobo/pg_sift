@@ -37,9 +37,10 @@ pub(super) fn varlena_slice_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 #[inline]
-pub(super) unsafe fn varlena_raw_slice<'a>(p: *const u8) -> &'a [u8] {
+pub(super) unsafe fn varlena_raw_slice(datum: &usize) -> &[u8] {
     // SAFETY: caller provides a valid detoasted non-external PostgreSQL varlena pointer.
     unsafe {
+        let p = *datum as *const u8;
         let b0 = *p;
         let total = if (b0 & 0x01) != 0 {
             usize::from(b0 >> 1)
@@ -51,11 +52,9 @@ pub(super) unsafe fn varlena_raw_slice<'a>(p: *const u8) -> &'a [u8] {
 }
 
 #[inline]
-pub(super) unsafe fn datum_raw_bytes<'a>(typlen: i16, d: usize) -> &'a [u8] {
+pub(super) unsafe fn datum_raw_bytes(typlen: i16, d: &usize) -> &[u8] {
     // SAFETY: caller provides a non-null pass-by-reference Datum of type `typlen`.
-    unsafe {
-        if typlen == -1 { varlena_raw_slice(d as *const u8) } else { opt_slice(d as *const u8, typlen.max(0) as usize) }
-    }
+    unsafe { if typlen == -1 { varlena_raw_slice(d) } else { opt_slice(*d as *const u8, typlen.max(0) as usize) } }
 }
 
 #[inline]
@@ -224,17 +223,17 @@ unsafe fn compare_raw_key(
             return Ok(cmp);
         }
         if k.typlen != -1 {
-            if datum_raw_bytes(k.typlen, da) == datum_raw_bytes(k.typlen, db) {
+            if datum_raw_bytes(k.typlen, &da) == datum_raw_bytes(k.typlen, &db) {
                 return Ok(0);
             }
             host_result!(sift_apc_rank_apply_cmp(k.ssup.as_ptr(), da, db, &mut cmp))?;
             return Ok(cmp);
         }
         let (mut pa, mut pb) = (da, db);
-        if varlena_is_external(pa as *const u8) {
+        if varlena_is_external(*(pa as *const u8)) {
             host_result!(sift_apc_rank_detoast(rowcxt.as_ptr(), pa, &mut pa))?;
         }
-        if varlena_is_external(pb as *const u8) {
+        if varlena_is_external(*(pb as *const u8)) {
             if let Err(e) = host_result!(sift_apc_rank_detoast(rowcxt.as_ptr(), pb, &mut pb)) {
                 if pa != da {
                     sift_apc_rank_pfree((pa as *mut u8).cast());
@@ -242,7 +241,7 @@ unsafe fn compare_raw_key(
                 return Err(e);
             }
         }
-        let eq = varlena_slice_eq(varlena_raw_slice(pa as *const u8), varlena_raw_slice(pb as *const u8));
+        let eq = varlena_slice_eq(varlena_raw_slice(&pa), varlena_raw_slice(&pb));
         let res = if eq {
             Ok(0)
         } else {
@@ -337,12 +336,13 @@ pub unsafe fn rank_tie_sort(
                     let (mut d, mut isnull) = (0usize, false);
                     host_result!(sift_apc_rank_slot_getattr(
                         slot_a.as_ptr(),
-                        st.tups[r as usize],
+                        st.tups[r as usize].as_ptr(),
                         kp_att,
                         &mut d,
                         &mut isnull,
                     ))?;
-                    let need_detoast = !isnull && !kp_byval && kp_typlen == -1 && varlena_is_extended(d as *const u8);
+                    let need_detoast =
+                        !isnull && !kp_byval && kp_typlen == -1 && varlena_is_extended(*(d as *const u8));
                     if need_detoast {
                         let mut raw_sz = 0usize;
                         host_result!(sift_apc_rank_toast_raw_size(d, &mut raw_sz))?;
@@ -352,7 +352,7 @@ pub unsafe fn rank_tie_sort(
                             break;
                         }
                         host_result!(sift_apc_rank_detoast(groupcxt, d, &mut d))?;
-                        let total_sz = varlena_raw_slice(d as *const u8).len();
+                        let total_sz = varlena_raw_slice(&d).len();
                         detoast_bytes += maxalign(total_sz as u64) as usize;
                         if detoast_bytes > group_budget {
                             sift_apc_rank_cxt_reset(groupcxt);
@@ -380,8 +380,20 @@ pub unsafe fn rank_tie_sort(
                     let kp = &keys[p];
                     let cmp_raw_slot = |key: &RankKeyState<'_>| -> Result<i32, SiftError> {
                         let (mut da, mut na, mut db, mut nb) = (0usize, false, 0usize, false);
-                        host_result!(sift_apc_rank_slot_getattr(slot_a.as_ptr(), tups[ra], key.att, &mut da, &mut na))?;
-                        host_result!(sift_apc_rank_slot_getattr(slot_b.as_ptr(), tups[rb], key.att, &mut db, &mut nb))?;
+                        host_result!(sift_apc_rank_slot_getattr(
+                            slot_a.as_ptr(),
+                            tups[ra].as_ptr(),
+                            key.att,
+                            &mut da,
+                            &mut na
+                        ))?;
+                        host_result!(sift_apc_rank_slot_getattr(
+                            slot_b.as_ptr(),
+                            tups[rb].as_ptr(),
+                            key.att,
+                            &mut db,
+                            &mut nb
+                        ))?;
                         compare_raw_key(rowcxt, key, da, na, db, nb)
                     };
                     if !kp_pre {
@@ -395,12 +407,9 @@ pub unsafe fn rank_tie_sort(
                         let need_cmp = if kp.byval {
                             rank_mask_byval(kp.typlen, ta.val as u64) != rank_mask_byval(kp.typlen, tb.val as u64)
                         } else if kp.typlen != -1 {
-                            datum_raw_bytes(kp.typlen, ta.val) != datum_raw_bytes(kp.typlen, tb.val)
+                            datum_raw_bytes(kp.typlen, &ta.val) != datum_raw_bytes(kp.typlen, &tb.val)
                         } else {
-                            !varlena_slice_eq(
-                                varlena_raw_slice(ta.val as *const u8),
-                                varlena_raw_slice(tb.val as *const u8),
-                            )
+                            !varlena_slice_eq(varlena_raw_slice(&ta.val), varlena_raw_slice(&tb.val))
                         };
                         if need_cmp {
                             let mut c: c_int = 0;
@@ -445,12 +454,9 @@ pub unsafe fn rank_tie_sort(
     }
 }
 
-pub(super) unsafe fn varlena_is_external(p: *const u8) -> bool {
-    // SAFETY: caller provides a valid PostgreSQL varlena pointer.
-    unsafe { *p == 0x01 }
+pub(super) fn varlena_is_external(first: u8) -> bool {
+    first == 1
 }
-
-pub(super) unsafe fn varlena_is_extended(p: *const u8) -> bool {
-    // SAFETY: caller provides a valid PostgreSQL varlena pointer.
-    unsafe { (*p & 0x03) != 0 }
+pub(super) fn varlena_is_extended(first: u8) -> bool {
+    first & 3 != 0
 }

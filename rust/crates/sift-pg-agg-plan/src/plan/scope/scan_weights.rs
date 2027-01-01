@@ -154,7 +154,16 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
             let bs = SelView::new(&*bs);
             let member = VecView::with_len(&*member.cast(), bs.n_raw());
             let mut rows = WeightedRows::new(MemberWeights::bind(&*w, member), bs)?;
-            let add_rows = |batch: &CSiftBatchSel| group_update_set_run(group, -1, batch, keys.cast(), args.cast());
+            let add_rows = |batch: &CSiftBatchSel| {
+                let spec = &*(*group).spec;
+                group_update_set_run(
+                    &mut *group,
+                    -1,
+                    batch,
+                    crate::guard::opt_slice(keys.cast(), spec.keys.len()),
+                    crate::guard::opt_slice(args.cast(), spec.vectors()),
+                )
+            };
             if rows.active.n_active != 0 {
                 add_rows(&rows.active)?;
             }

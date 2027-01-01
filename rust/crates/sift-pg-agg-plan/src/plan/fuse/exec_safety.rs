@@ -474,15 +474,10 @@ impl FusePlanHost for RsFusePlanHost {
                     list = p1.chain_or_operators;
                     list_len = pg_list_len(crate::pg::planner_node(&list.cast()))?;
                     if let Some(d) = distinct_on_res(PgRef::from_raw(p))? {
-                        let (nkey, att, eqop, _) = d.keys();
+                        let (att, eqop, _) = d.keys();
                         fl |= 1 << 6;
                         if node_bad(n(p1.keys), m)?
-                            || cols_may_raise(
-                                PgRef::from_raw(d.input),
-                                nkey,
-                                guard::opt_slice(att, nkey.max(0) as usize),
-                                guard::opt_slice(eqop, nkey.max(0) as usize),
-                            )?
+                            || cols_may_raise(PgRef::from_raw(d.input), att.len() as i32, att, eqop)?
                             || cols_may_raise(
                                 PgRef::from_raw(d.input),
                                 d.first.nord,

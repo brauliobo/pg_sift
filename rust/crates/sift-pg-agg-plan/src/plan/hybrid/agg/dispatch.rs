@@ -128,12 +128,13 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     let batch_cx = pg::create_context(gcx, c"sift hybrid agg heap batch".as_ptr().cast())?;
                     let _mcxt_g = sift_pg_base::pg::PgMcxtGuard::switch(gcx.cast());
                     let group = crate::plan::group::driver::lifecycle::group_new_run(
-                        crate::pg::u64_const(spec),
-                        gcx.cast(),
+                        &*crate::pg::u64_const(spec),
+                        &*gcx.cast(),
                         PgRef::from_raw(crate::pg::node_ptr(group_desc)),
                         0,
                         true,
                     )?
+                    .as_ptr()
                     .cast::<sift_abi::PgNode>();
                     let fio_out = agg_fold_begin(sh, ops, spec, PgRef::from_raw(group), heap, store_index)?;
                     let fold = fio_out[0];
@@ -158,7 +159,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     }
                     hybrid_finish(sh)?;
                     let _ = exec::fold_end(sh_ptr, ops, fold, &mut [0.0; 4])?;
-                    crate::plan::group::driver::lifecycle::group_finish_run(group.cast())?;
+                    crate::plan::group::driver::lifecycle::group_finish_run(&mut *group.cast())?;
                 }
                 check_interrupts()?;
                 let _ = pg::clear_tuple(slot)?;
@@ -166,9 +167,9 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 let group = sh.with_state(|st| scan_ptr(st.group))?;
                 let cells = pg::slot_info(slot, 0)?;
                 if crate::plan::group::driver::lifecycle::group_next_run(
-                    group.cast(),
-                    cells.values.cast(),
-                    cells.nulls.cast(),
+                    &mut *group.cast(),
+                    crate::guard::opt_slice_mut(cells.values.cast(), ngroup as usize),
+                    crate::guard::opt_slice_mut(cells.nulls.cast(), ngroup as usize),
                 )? {
                     for i in ngroup..natts {
                         let _ = executor::set_slot_value(slot, i as u64, 0, true)?;

@@ -338,7 +338,13 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
         for i in 0..em_ncols {
             if dm.fact_need[i] {
                 let out_i = gather_fact_col(u, fact, i, m)?;
-                if nan_refused[i] && sift_rs_mask_has_nan((&*out_i).nan_ptr(), u.obs.mask.as_ptr(), u.obs.n_raw) {
+                if nan_refused[i]
+                    && sift_rs_mask_has_nan(
+                        opt_slice((&*out_i).nan_ptr(), usize::from(u.obs.n_raw).div_ceil(64).min(VEC_WORDS)),
+                        &u.obs.mask,
+                        u.obs.n_raw,
+                    )
+                {
                     return Err(crate::err_of_hint(
                         SiftStatus::ErrUnsupported,
                         "a numeric NaN cannot be used by this aggregate on the stored values",

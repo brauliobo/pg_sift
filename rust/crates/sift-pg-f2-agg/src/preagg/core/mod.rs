@@ -255,15 +255,16 @@ unsafe fn report_and_advise(par: &CSiftAggPreagg) -> Result<(), SiftError> {
     par.misses.report()?;
     let rel = par.misses.relid();
     for miss in par.misses.seen() {
-        let slug = miss.slug.as_ptr();
-        // SAFETY: the slug ends with a zero byte, and the caller gives a valid state.
         unsafe {
             if miss.fixable
                 && [SLUG_NO_PREAGG, SLUG_NO_MATCHING_CUBE].contains(&miss.slug)
+                && let Some(slug) = sift_pg_base::guard::opt_cstr(miss.slug.as_ptr())
                 && sift_rs_stats_rollup_needs_advice(rel, slug)
             {
                 let (adv, tbl) = pp_index_advice(rel, crate::common::host_arg(par.spec))?;
-                sift_rs_stats_rollup_advice(rel, slug, tbl, adv.cast());
+                if let Some(advice) = sift_pg_base::guard::opt_cstr(adv.cast()) {
+                    sift_rs_stats_rollup_advice(rel, slug, tbl, advice);
+                }
             }
         }
     }

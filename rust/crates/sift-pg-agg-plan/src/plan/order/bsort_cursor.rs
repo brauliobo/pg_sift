@@ -3,10 +3,11 @@ use super::bsort_merge::resize_row_buffer;
 use super::host::{phase_visit, sift_apc_bsort_clear_slot, sift_apc_bsort_store_slot};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostSlot;
 use sift_abi::bytes::Record;
-use sift_abi::{HostSlot, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::write_error;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{McxtOps, McxtRef, borrow::PgRef};
 use sift_pg_base::pg::{SpillPos, check_interrupts};
 use sift_pg_base::pg::{entry, frame::global as pg_global};
 use sift_planner::sort_layout::BSORT_LEN_MASK;
@@ -102,7 +103,7 @@ impl BlockSort {
         Ok(Some(RowRef::Merge(idx, (lf & BSORT_LEN_MASK) as usize)))
     }
 
-    pub(super) fn next_raw(&mut self) -> Result<Option<&[u8]>, SiftError> {
+    pub fn next_raw(&mut self) -> Result<Option<&[u8]>, SiftError> {
         let Some(r) = self.next_row_dir(true)? else {
             return Ok(None);
         };
@@ -113,10 +114,10 @@ impl BlockSort {
         }))
     }
 
-    pub(super) unsafe fn get_slot(&mut self, forward: bool, slot: *mut HostSlot) -> Result<bool, SiftError> {
+    pub unsafe fn get_slot(&mut self, forward: bool, slot: &HostSlot) -> Result<bool, SiftError> {
         // SAFETY: caller provides a valid `slot`; `self.out_buf` holds an aligned MinimalTuple.
         unsafe {
-            sift_apc_bsort_clear_slot(slot);
+            sift_apc_bsort_clear_slot(slot.as_ptr());
             let Some(r) = self.next_row_dir(forward)? else {
                 return Ok(false);
             };
@@ -131,12 +132,12 @@ impl BlockSort {
                     self.out_buf[..len].copy_from_slice(&self.mruns[idx].cur_row[..len]);
                 }
             }
-            sift_apc_bsort_store_slot(slot, self.out_buf.as_ptr());
+            sift_apc_bsort_store_slot(slot.as_ptr(), self.out_buf.as_ptr());
         }
         Ok(true)
     }
 
-    pub(super) fn skip(&mut self, n: i64) -> Result<bool, SiftError> {
+    pub fn skip(&mut self, n: i64) -> Result<bool, SiftError> {
         if n <= 0 {
             return Ok(true);
         }
@@ -181,64 +182,22 @@ impl BlockSort {
     }
 }
 
-pub unsafe fn sift_rs_bsort_next_raw(
-    s: *mut CSiftBlockSort,
-    out: *mut *const u8,
-    out_len: *mut u32,
-    has_row_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller provides a live `s` and writable output pointers.
-    unsafe {
-        match bsort_mut(s).and_then(BlockSort::next_raw) {
-            Ok(Some(row)) => {
-                *out = row.as_ptr();
-                *out_len = row.len() as u32;
-                *has_row_out = true;
-                SiftStatus::Ok
-            }
-            Ok(None) => {
-                *has_row_out = false;
-                SiftStatus::Ok
-            }
-            Err(e) => write_error(err, &e),
-        }
-    }
-}
-
 pub unsafe extern "C" fn sift_bsort_mark(s: *mut CSiftBlockSort) {
-    // SAFETY: caller provides a live `s`.
-    if let Ok(sr) = unsafe { bsort_mut(s) } {
-        sr.mark();
+    unsafe {
+        pg_global::result(|| {
+            bsort_mut(PgRef::from_raw(s.cast()))?.mark();
+            Ok(())
+        })
     }
 }
-
 pub unsafe extern "C" fn sift_bsort_restore(s: *mut CSiftBlockSort) {
-    // SAFETY: caller provides a live `s`.
-    if let Ok(sr) = unsafe { bsort_mut(s) } {
-        sr.restore();
+    unsafe {
+        pg_global::result(|| {
+            bsort_mut(PgRef::from_raw(s.cast()))?.restore();
+            Ok(())
+        })
     }
 }
-
-pub(crate) unsafe fn bsort_next_raw_impl(s: *mut CSiftBlockSort) -> Result<Option<(*const u8, u32)>, SiftError> {
-    // SAFETY: caller provides live `s`.
-    Ok(unsafe { bsort_mut(s) }?.next_raw()?.map(|row| (row.as_ptr(), row.len() as u32)))
-}
-
-pub(crate) unsafe fn bsort_get_slot_impl(
-    s: *mut CSiftBlockSort,
-    forward: bool,
-    slot: *mut HostSlot,
-) -> Result<bool, SiftError> {
-    // SAFETY: caller provides live `s` and valid `slot`.
-    unsafe { bsort_mut(s)?.get_slot(forward, slot) }
-}
-
-pub(crate) unsafe fn bsort_skip_impl(s: *mut CSiftBlockSort, n: i64) -> Result<bool, SiftError> {
-    // SAFETY: caller provides live `s`.
-    unsafe { bsort_mut(s) }?.skip(n)
-}
-
 pub unsafe extern "C" fn sift_bsort_begin_raw(
     parent: *mut sift_abi::HostMemCtx,
     budget: u64,
@@ -250,7 +209,18 @@ pub unsafe extern "C" fn sift_bsort_begin_raw(
 ) -> *mut CSiftBlockSort {
     unsafe {
         entry::run(ptr::null_mut(), || {
-            Ok(super::bsort::bsort_begin_raw_impl(parent, budget, bound, random_access, parallel_safe, cmp, cmp_arg)?)
+            Ok(super::bsort::bsort_begin_raw_impl(
+                McxtRef::from_raw(parent),
+                budget,
+                bound,
+                random_access,
+                parallel_safe,
+                cmp,
+                PgRef::from_raw(cmp_arg.cast()),
+            )?
+            .handle()
+            .as_ptr()
+            .cast())
         })
     }
 }
@@ -271,49 +241,59 @@ pub unsafe extern "C" fn sift_bsort_begin_tuple(
     // SAFETY: the host supplies a live descriptor and key arrays for the duration of initialization.
     unsafe {
         entry::run(ptr::null_mut(), || {
-            Ok(super::bsort::bsort_begin_tuple_impl(
-                parent,
-                desc,
-                nkeys,
-                attnos,
-                sortops,
-                collations,
-                nulls_first,
+            let n = usize::try_from(nkeys).map_err(|_| SiftError::invariant("negative block sort key count"))?;
+            Ok(super::bsort::OwnedBlockSort::begin_tuple(
+                McxtRef::from_raw(parent),
+                &*desc,
+                opt_slice(attnos, n),
+                opt_slice(sortops, n),
+                opt_slice(collations, n),
+                opt_slice(nulls_first, n),
                 budget,
                 bound,
                 random_access,
-            )?)
+            )?
+            .handle()
+            .as_ptr()
+            .cast())
         })
     }
 }
 
 pub unsafe extern "C" fn sift_bsort_put_raw(s: *mut CSiftBlockSort, k0: u64, data: *const u8, len: u32) {
-    unsafe { pg_global::result(|| super::bsort::bsort_put_raw_impl(s, k0, data, len)) }
+    unsafe {
+        pg_global::result(|| {
+            bsort_mut(PgRef::from_raw(s.cast()))?.put_raw(k0, opt_slice(data, (len & BSORT_LEN_MASK) as usize))
+        })
+    }
 }
 
 pub unsafe extern "C" fn sift_bsort_put_slot(s: *mut CSiftBlockSort, slot: *mut HostSlot) {
-    unsafe { pg_global::result(|| super::bsort::bsort_put_slot_impl(s, slot)) }
+    unsafe { pg_global::result(|| bsort_mut(PgRef::from_raw(s.cast()))?.put_slot(&*slot)) }
 }
 
 pub unsafe extern "C" fn sift_bsort_finish(s: *mut CSiftBlockSort) {
-    unsafe { pg_global::result(|| super::bsort::bsort_finish_impl(s)) }
+    unsafe { pg_global::result(|| bsort_mut(PgRef::from_raw(s.cast()))?.finish()) }
 }
 
 pub unsafe extern "C" fn sift_bsort_next_raw(s: *mut CSiftBlockSort, out: *mut *const u8, out_len: *mut u32) -> bool {
-    let mut has = false;
-    // SAFETY: C entrypoint; forwards validated pointers to `sift_rs_bsort_next_raw`.
-    unsafe { pg_global::call(|eb| sift_rs_bsort_next_raw(s, out, out_len, &mut has, eb)) };
-    has
+    unsafe {
+        entry::run(ptr::null_mut(), || {
+            let Some(row) = bsort_mut(PgRef::from_raw(s.cast()))?.next_raw()? else { return Ok(false) };
+            *out = row.as_ptr();
+            *out_len = row.len() as u32;
+            Ok(true)
+        })
+    }
 }
-
 pub unsafe extern "C" fn sift_bsort_get_slot(s: *mut CSiftBlockSort, forward: bool, slot: *mut HostSlot) -> bool {
-    unsafe { entry::run(ptr::null_mut(), || Ok(bsort_get_slot_impl(s, forward, slot)?)) }
+    unsafe { entry::run(ptr::null_mut(), || Ok(bsort_mut(PgRef::from_raw(s.cast()))?.get_slot(forward, &*slot)?)) }
 }
 
 pub unsafe extern "C" fn sift_bsort_skip(s: *mut CSiftBlockSort, n: i64) -> bool {
-    unsafe { entry::run(ptr::null_mut(), || Ok(bsort_skip_impl(s, n)?)) }
+    unsafe { entry::run(ptr::null_mut(), || Ok(bsort_mut(PgRef::from_raw(s.cast()))?.skip(n)?)) }
 }
 
 pub unsafe extern "C" fn sift_bsort_rescan(s: *mut CSiftBlockSort) {
-    unsafe { pg_global::result(|| bsort_mut(s)?.rescan()) }
+    unsafe { pg_global::result(|| bsort_mut(PgRef::from_raw(s.cast()))?.rescan()) }
 }

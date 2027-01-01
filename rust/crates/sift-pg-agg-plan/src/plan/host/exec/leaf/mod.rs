@@ -1,9 +1,12 @@
 use crate::plan::host::client::{field_pointer, list_node, read};
 use crate::plan::host::{inlines, inspect, operations, pg};
+use crate::plan::order::bsort::OwnedBlockSort;
 use crate::plan::pb::misc::cut_of_rs;
 use sift_abi::PgNode;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg::ActiveSnapshotSet;
 use sift_pg_sys::pg::check_enable_rls;
 pub(crate) mod lazy;
@@ -31,7 +34,6 @@ use crate::plan::host::externs::{
 };
 use crate::plan::node::datum::sift_agg_result_put;
 use crate::plan::node::direct;
-use crate::plan::order::bsort::bsort_begin_tuple_impl;
 use crate::plan::scope::route_plan::sift_agg_route_keys;
 use sift_pg_agg_abi::externs::{
     BufFileClose, BufFileCreateTemp, BufFileReadExact, BufFileSeek, BufFileTell, BufFileWrite,
@@ -201,24 +203,31 @@ pub fn star_exec(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bo
                 }
                 16 => {
                     a.state = unsafe {
-                        bsort_begin_tuple_impl(
-                            p0.cast(),
-                            p1.cast(),
-                            (a.index & 0xFFFF) as i32,
-                            p2.cast(),
-                            p3.cast(),
-                            a.slot.cast(),
-                            a.plan.cast(),
+                        let n = (a.index & 0xffff) as usize;
+                        OwnedBlockSort::begin_tuple(
+                            McxtRef::from_raw(p0.cast()),
+                            &*p1.cast(),
+                            opt_slice(p2.cast(), n),
+                            opt_slice(p3.cast(), n),
+                            opt_slice(a.slot.cast(), n),
+                            opt_slice(a.plan.cast(), n),
                             (a.index >> 16) as u64,
                             -1,
                             false,
                         )?
+                        .handle()
+                        .as_ptr()
                     }
                     .cast()
                 }
                 _ => {
-                    a.state =
-                        crate::plan::node::direct::bsort_begin_raw(p0.cast(), a.value, p1.cast(), p2.cast())?.cast()
+                    a.state = crate::plan::node::direct::bsort_begin_raw(
+                        p0.cast(),
+                        a.value,
+                        (!p1.is_null()).then(|| unsafe { sift_pg_agg_abi::pwt_pg_leaves::fn_ptr(p1.cast()) }),
+                        p2.cast(),
+                    )?
+                    .cast()
                 }
             }
             Ok(true)

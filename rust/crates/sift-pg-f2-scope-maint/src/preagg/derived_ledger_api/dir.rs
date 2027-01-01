@@ -493,15 +493,11 @@ pub unsafe extern "C" fn sift_derived_dir_read(
 /// The sort is live and of records.
 pub unsafe fn sift_derived_sort_put(sort: NonNull<SiftBlockSort>, record: &SiftDerivedRecord) -> Result<(), SiftError> {
     // SAFETY: the caller upholds the same contract, and the record has the length that is given.
-    sift_pg_base::guard::call_host(|err| unsafe {
-        sift_pg_agg_plan::plan::order::bsort::sift_rs_bsort_put_raw(
-            sort.as_ptr().cast(),
-            record.link.src_gen,
-            ptr::from_ref(record).cast(),
-            size_of::<SiftDerivedRecord>() as u32,
-            err,
-        )
-    })
+    unsafe {
+        let handle = sift_pg_base::pg::borrow::PgRef::from_raw(sort.as_ptr().cast());
+        let bytes = sift_pg_base::guard::opt_slice(ptr::from_ref(record).cast(), size_of::<SiftDerivedRecord>());
+        sift_pg_agg_plan::plan::order::bsort::bsort_mut(handle)?.put_raw(record.link.src_gen, bytes)
+    }
 }
 /// Ends the output of a build. When the build was not published its payloads give back their blocks.
 pub(crate) unsafe fn sift_derived_output_end(build: *mut SiftDerivedBuild<'_>) {

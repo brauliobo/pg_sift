@@ -3,7 +3,7 @@ use crate::hooks::pg_fields;
 use crate::pg::NodeOpt;
 use crate::plan::host::pg::{PathCandidate, RelationPaths};
 use crate::plan::node::ca::{self, Request};
-use crate::plan::node::{pg_gucs, pg_list_nth, pg_list_nth_int, rs_void, snapshot};
+use crate::plan::node::{pg_gucs, pg_lappend, pg_lappend_int, pg_list_nth, rs_void, snapshot};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
@@ -21,15 +21,19 @@ pub(crate) struct DistinctOn {
     unique: Option<ca::Ordering>,
 }
 impl DistinctOn {
-    pub fn keys(&self) -> (i32, *const i16, *const u32, *const u32) {
-        match &self.unique {
-            Some(u) => (u.count, u.columns.cast(), u.operators.cast(), u.collations.cast()),
-            None => (
-                self.first.nkey,
-                self.first.key_att.as_ptr(),
-                self.first.key_eqop.as_ptr(),
-                self.first.key_coll.as_ptr(),
-            ),
+    pub fn keys(&self) -> (&[i16], &[u32], &[u32]) {
+        if let Some(u) = &self.unique {
+            let n = u.count.max(0) as usize;
+            unsafe {
+                (
+                    crate::guard::opt_slice(u.columns.cast(), n),
+                    crate::guard::opt_slice(u.operators.cast(), n),
+                    crate::guard::opt_slice(u.collations.cast(), n),
+                )
+            }
+        } else {
+            let n = self.first.nkey as usize;
+            (&self.first.key_att[..n], &self.first.key_eqop[..n], &self.first.key_coll[..n])
         }
     }
 }
@@ -110,45 +114,50 @@ fn first_keys(
     }
     Ok(Some(k))
 }
-fn keys_pack(k: &CSiftAggFirstKeys) -> Result<*mut PgNode, SiftError> {
-    let mut l = PgListBuf::<i32>::new_in(unsafe { context(ptr::null_mut()) });
-    let mut push = |vals: &[i32]| -> Result<(), SiftError> {
-        l.extend(vals)?;
-        Ok(())
-    };
-    push(&[k.nkey, k.nord])?;
-    for i in 0..(k.nkey as usize) {
-        push(&[
-            i32::from(k.key_att[i]),
-            k.key_eqop[i] as i32,
-            k.key_coll[i] as i32,
-            k.key_sortop[i] as i32,
-            i32::from(k.key_nulls_first[i]),
-        ])?;
-    }
-    for i in 0..(k.nord as usize) {
-        push(&[
-            i32::from(k.ord_att[i]),
-            k.ord_sortop[i] as i32,
-            k.ord_coll[i] as i32,
-            i32::from(k.ord_nulls_first[i]),
-        ])?;
-    }
-    push(&[k.nsort])?;
-    for i in 0..(k.nsort as usize) {
-        push(&[
-            i32::from(k.sort_att[i]),
-            k.sort_op[i] as i32,
-            k.sort_coll[i] as i32,
-            i32::from(k.sort_nulls_first[i]),
-        ])?;
-    }
-    Ok(l.into_list().as_ptr().cast())
+fn keys_pack<'pg>(root: PgRef<'pg, PlannerInfo>, k: &CSiftAggFirstKeys) -> Result<PgIntList<'pg>, SiftError> {
+    use sift_pg_base::pg::{McxtOps, McxtRef};
+    unsafe { McxtRef::from_raw(root.planner_cxt().cast()) }.switch(|| {
+        let mut l = ptr::null_mut();
+        let mut push = |vals: &[i32]| -> Result<(), SiftError> {
+            for &v in vals {
+                l = pg_lappend_int(l, v)?.cast();
+            }
+            Ok(())
+        };
+        push(&[k.nkey, k.nord])?;
+        for i in 0..(k.nkey as usize) {
+            push(&[
+                i32::from(k.key_att[i]),
+                k.key_eqop[i] as i32,
+                k.key_coll[i] as i32,
+                k.key_sortop[i] as i32,
+                i32::from(k.key_nulls_first[i]),
+            ])?;
+        }
+        for i in 0..(k.nord as usize) {
+            push(&[
+                i32::from(k.ord_att[i]),
+                k.ord_sortop[i] as i32,
+                k.ord_coll[i] as i32,
+                i32::from(k.ord_nulls_first[i]),
+            ])?;
+        }
+        push(&[k.nsort])?;
+        for i in 0..(k.nsort as usize) {
+            push(&[
+                i32::from(k.sort_att[i]),
+                k.sort_op[i] as i32,
+                k.sort_coll[i] as i32,
+                i32::from(k.sort_nulls_first[i]),
+            ])?;
+        }
+        Ok(unsafe { PgIntList::from_raw(l.cast()) })
+    })
 }
-pub fn keys_unpack(l: *const PgNode) -> Result<CSiftAggFirstKeys, SiftError> {
+pub fn keys_unpack(l: PgIntList<'_>) -> Result<CSiftAggFirstKeys, SiftError> {
     let mut at = 0usize;
     let mut next = || -> Result<i32, SiftError> {
-        let v = pg_list_nth_int(crate::pg::planner_ints(&l.cast_mut().cast()), at)?;
+        let v = l.get(at).ok_or_else(|| SiftError::invalid("incomplete distinct key list"))?;
         at += 1;
         Ok(v)
     };
@@ -182,12 +191,8 @@ pub(crate) fn distinct_on_res(p: NodeOpt<'_>) -> Result<Option<DistinctOn>, Sift
         return Ok(None);
     }
     Ok(Some(DistinctOn {
-        input: pg_list_nth(crate::pg::planner_list(&plan.chain_or_operators.cast()), 0)?
-            .as_ptr()
-            .cast::<sift_abi::PgNode>(),
-        first: keys_unpack(
-            pg_list_nth(crate::pg::planner_list(&plan.secondary.cast()), 0)?.as_ptr().cast::<sift_abi::PgNode>(),
-        )?,
+        input: pg_list_nth(plan.chain_or_operators.cast(), 0)?,
+        first: keys_unpack(unsafe { PgIntList::from_raw(pg_list_nth(plan.secondary.cast(), 0)?.cast()) })?,
         unique: None,
     }))
 }
@@ -265,8 +270,8 @@ fn make_first_path<'a>(
             + scost
             + outside * (2.0 * seq_pg * (ca.cost0 * width / blcksz).ceil() + 2.0 * cpu_tup * ca.cost0);
         let rows = if bound > 0 { groups.min(f64::from(bound)) } else { groups };
-        let packed = keys_pack(&keys)?;
-        let p = ca::first_path(partial, total, rows, root, rel, child, PgIntList::from_raw(packed.cast()), bound)?;
+        let packed = keys_pack(root, &keys)?;
+        let p = ca::first_path(partial, total, rows, root, rel, child, packed, bound)?;
         Ok(Some((p, rows, ca.index1)))
     }
 }

@@ -1,11 +1,11 @@
 use crate::c::sift_host_log;
 use crate::hooks::sift_cache_cx_bytes;
-use crate::pg::NodeOpt;
 use crate::plan::node::ca::{self, GenInfoOp};
-use crate::plan::node::{FLOAT8OID, pg_mcxt_create, rs_void};
-use core::ffi::{c_char, c_int};
+use crate::plan::node::{FLOAT8OID, pg_free, pg_mcxt_create, rs_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::acc::Acc;
+use sift_abi::handles::{AggGen, AggGenAgg};
 use sift_abi::{HostMemCtx, PgNode};
 use sift_col_am::osa::{ModeHost, ModeTable, OsaShipState, mode_canonical_f8, mode_type_countable};
 use sift_host::SiftError;
@@ -13,7 +13,7 @@ use sift_pg_agg_abi::acc::CSiftHugeBytes;
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
 use sift_pg_agg_abi::pwt_pg_leaves::c_try;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, SpillFile, SpillPos};
 const F_MODE: u32 = 3984;
 const OSA_RECORD_BYTES: usize = 64 * 1024;
@@ -44,9 +44,9 @@ pub struct RsAggMode {
 
 struct ModeCtx<'a> {
     meta: ModeMeta,
-    agen: *mut PgNode,
-    ga: *mut PgNode,
-    accs: &'a [*mut Acc],
+    agen: Option<&'a AggGen>,
+    ga: &'a AggGenAgg,
+    accs: &'a [Option<PgRef<'a, Acc>>],
 }
 
 impl ModeHost for ModeCtx<'_> {
@@ -81,86 +81,77 @@ impl ModeHost for ModeCtx<'_> {
     }
 
     fn spill_entry(&mut self, sid: u32, value: u64, count: i64) -> Result<(), SiftError> {
-        ca::weighted(false, count, unsafe { &*self.ga.cast() }, value, sid)?;
+        ca::weighted(false, count, self.ga, value, sid)?;
         Ok(())
     }
 
     fn keep_result(&mut self, sid: u32, value: u64) -> Result<(), SiftError> {
-        let acc = self.accs[sid as usize];
-        unsafe { ca::keep(&*self.agen.cast(), &*self.ga.cast(), &mut *acc, value)? };
+        let agen = self.agen.ok_or_else(|| SiftError::invariant("missing mode aggregate"))?;
+        let acc = self
+            .accs
+            .get(sid as usize)
+            .copied()
+            .flatten()
+            .ok_or_else(|| SiftError::invariant("missing mode accumulator"))?;
+        unsafe { ca::keep(agen, self.ga, &mut *acc.as_ptr(), value)? };
         Ok(())
     }
 }
 
-unsafe fn ga_mode_info(ga: *mut sift_abi::handles::AggGenAgg) -> Result<ca::GenInfo, SiftError> {
-    ca::gen_info(GenInfoOp::Mode(unsafe { &*ga }))
-}
-
-pub unsafe fn agg_mode_new(
-    ga: *mut sift_abi::handles::AggGenAgg,
-    cx: *mut HostMemCtx,
+pub fn agg_mode_new<'pg>(
+    ga: &AggGenAgg,
+    cx: McxtRef<'pg>,
     mem_kb: c_int,
-) -> Result<*mut RsAggMode, SiftError> {
-    let info = unsafe { ga_mode_info(ga)? };
+) -> Result<Option<PgOwned<'pg, RsAggMode>>, SiftError> {
+    let info = ca::gen_info(GenInfoOp::Mode(ga))?;
     if info.oid1 != F_MODE || info.index1 != 1 || !info.flag0 {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let (typid, collid, sortop) = (info.oid2, info.oid3, info.oid4);
     let tc = ca::type_info(typid, None)?;
     let dc = ca::column_op(1, 0, 0, collid, 0, 0)?;
     if !mode_type_countable(typid, collid, dc.flag2, sortop, tc.oid2, tc.oid3) {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
-    let mcx = pg_mcxt_create(0, unsafe { cx.cast::<sift_abi::HostMemCtx>().as_ref() }, c"sift agg mode")?.as_ptr();
+    let mcx = pg_mcxt_create(0, cx.as_ptr(), c"sift agg mode")?;
     unsafe {
-        let ss = ca::sort_support(McxtRef::from_raw(cx), collid, sortop)?;
-        let meta = ModeMeta { cx: mcx, typid, typlen: tc.index0 as i16, typbyval: tc.flag2, order: ss.as_ptr().cast() };
+        let ss = ca::sort_support(cx, collid, sortop)?;
+        let meta = ModeMeta { cx: mcx, typid, typlen: tc.index0 as i16, typbyval: tc.flag2, order: ss.cast() };
         let mode = RsAggMode { meta, tbl: ModeTable::new(mem_kb) };
         let owned = McxtRef::from_raw(mcx).own(mode)?;
-        Ok(owned.as_opaque().cast())
+        Ok(Some(owned))
     }
 }
 
-pub unsafe fn mode_free_res(m: *mut RsAggMode) {
-    if m.is_null() {
-        return;
-    }
-    // SAFETY: `m` was returned by `agg_mode_new` (`PgOwned<RsAggMode>`); ownership ends here.
-    unsafe {
-        if let Ok(owned) = PgOwned::<RsAggMode>::from_opaque(m.cast())
-            && let Some(mode) = owned.take()
-        {
-            let cx = mode.meta.cx;
-            drop(mode);
-            sift_r3_mcxt_delete(cx);
-        }
+pub fn mode_free_res(owned: PgOwned<'_, RsAggMode>) {
+    if let Some(mode) = owned.take() {
+        let cx = mode.meta.cx;
+        drop(mode);
+        unsafe { sift_r3_mcxt_delete(cx) };
     }
 }
-
-unsafe fn mode_spill_res(ga: NodeOpt<'_>) -> Result<(), SiftError> {
-    let raw = unsafe { ga_mode_info(ga.as_ptr().cast())?.arg1 };
+fn mode_spill_res(ga: &AggGenAgg) -> Result<(), SiftError> {
+    let raw = ca::gen_info(GenInfoOp::Mode(ga))?.arg1;
     // SAFETY: `raw` was returned by `agg_mode_new` (`PgOwned<RsAggMode>`).
     unsafe {
-        {
-            let mut owned = PgOwned::<RsAggMode>::from_opaque(raw.cast())?;
-            let m = owned.get().ok_or_else(|| SiftError::invariant("mode state already freed"))?;
-            let mut ctx = ModeCtx { meta: m.meta, agen: ptr::null_mut(), ga: ga.as_ptr(), accs: &[] };
-            m.tbl.spill(&mut ctx)?;
-        }
-        mode_free_res(raw.cast());
+        let mut owned = PgOwned::<RsAggMode>::from_opaque(raw.cast())?;
+        let m = owned.get().ok_or_else(|| SiftError::invariant("mode state already freed"))?;
+        let mut ctx = ModeCtx { meta: m.meta, agen: None, ga, accs: &[] };
+        m.tbl.spill(&mut ctx)?;
+        mode_free_res(owned);
     }
-    ca::gen_info(GenInfoOp::ClearMode(unsafe { &*ga.as_ptr().cast() }))?;
+    ca::gen_info(GenInfoOp::ClearMode(ga))?;
     Ok(())
 }
 
-pub unsafe fn mode_take_count_res(ga: NodeOpt<'_>, sid: u32, value: usize, count: i64) -> Result<bool, SiftError> {
-    let raw = unsafe { ga_mode_info(ga.as_ptr().cast())?.arg1 };
+pub fn mode_take_count_res(ga: &AggGenAgg, sid: u32, value: usize, count: i64) -> Result<bool, SiftError> {
+    let raw = ca::gen_info(GenInfoOp::Mode(ga))?.arg1;
     // SAFETY: `raw` was returned by `agg_mode_new` (`PgOwned<RsAggMode>`) and `ga` holds it.
     unsafe {
         let kept = {
             let mut owned = PgOwned::<RsAggMode>::from_opaque(raw.cast())?;
             let m = owned.get().ok_or_else(|| SiftError::invariant("mode state already freed"))?;
-            let mut ctx = ModeCtx { meta: m.meta, agen: ptr::null_mut(), ga: ga.as_ptr(), accs: &[] };
+            let mut ctx = ModeCtx { meta: m.meta, agen: None, ga, accs: &[] };
             m.tbl.count_pair(&mut ctx, sid, value as u64, count)?
         };
         if kept {
@@ -173,19 +164,20 @@ pub unsafe fn mode_take_count_res(ga: NodeOpt<'_>, sid: u32, value: usize, count
     }
 }
 
-pub unsafe fn agg_mode_finish(
-    agen: *mut sift_abi::handles::AggGen,
-    ga: *mut sift_abi::handles::AggGenAgg,
-    accs: *mut *mut Acc,
-    nsid: u32,
+/// # Safety
+/// Every populated accumulator belongs exclusively to this finalization.
+pub(crate) unsafe fn agg_mode_finish(
+    agen: &AggGen,
+    ga: &AggGenAgg,
+    accs: &[Option<PgRef<'_, Acc>>],
 ) -> Result<(), SiftError> {
-    let info = unsafe { ga_mode_info(ga)? };
+    let info = ca::gen_info(GenInfoOp::Mode(ga))?;
     // SAFETY: `info.arg1` is a live `PgOwned<RsAggMode>` and `accs` has `nsid` entries.
     unsafe {
         let mut owned = PgOwned::<RsAggMode>::from_opaque(info.arg1.cast())?;
         let m = owned.get().ok_or_else(|| SiftError::invariant("mode state already freed"))?;
-        let mut ctx = ModeCtx { meta: m.meta, agen: agen.cast(), ga: ga.cast(), accs: opt_slice(accs, nsid as usize) };
-        m.tbl.finish(&mut ctx, nsid)
+        let mut ctx = ModeCtx { meta: m.meta, agen: Some(agen), ga, accs };
+        m.tbl.finish(&mut ctx, accs.len() as u32)
     }
 }
 
@@ -222,13 +214,10 @@ fn hold_pair(h: &mut RsOsaHeld, sid: u32, value: u64, count: i64) -> Result<(), 
     })
 }
 
-pub(crate) unsafe fn osa_hold_impl(
-    agen: *mut sift_abi::handles::AggGen,
-    ga: *mut sift_abi::handles::AggGenAgg,
-) -> Result<(), SiftError> {
+pub(crate) fn osa_hold_impl(agen: &AggGen, ga: &AggGenAgg) -> Result<(), SiftError> {
     // SAFETY: caller provides live `agen` and `ga` handles.
     unsafe {
-        let info = ga_mode_info(ga.cast())?;
+        let info = ca::gen_info(GenInfoOp::Mode(ga))?;
         let nsid = info.oid5;
         if nsid == 0 {
             return Ok(());
@@ -251,11 +240,14 @@ pub(crate) unsafe fn osa_hold_impl(
                 typbyval: tc.flag2,
                 rs: OsaShipState::new(nsid),
             })?;
-            ca::gen_info(GenInfoOp::SetHeld(&*ga.cast(), &h))?;
+            ca::gen_info(GenInfoOp::SetHeld(ga, &h))?;
             if !info.arg1.is_null() {
-                mode_spill_res(PgRef::from_raw(ga.cast()))?;
+                mode_spill_res(ga)?;
             }
-            let sort = crate::plan::host::client::fd_ptr(ga.cast(), crate::plan::host::fields::FD_AGGGENAGG_SORT);
+            let sort = crate::plan::host::client::fd_ptr(
+                ptr::from_ref(ga).cast_mut().cast(),
+                crate::plan::host::fields::FD_AGGGENAGG_SORT,
+            );
             let sort =
                 core::ptr::NonNull::new(sort.cast()).ok_or_else(|| SiftError::invariant("missing ordered-set sort"))?;
             let held = h.get().ok_or_else(|| SiftError::invariant("osa held state already released"))?;
@@ -265,77 +257,76 @@ pub(crate) unsafe fn osa_hold_impl(
 }
 
 pub unsafe extern "C" fn agg_osa_hold(agen: *mut sift_abi::handles::AggGen, ga: *mut sift_abi::handles::AggGenAgg) {
-    rs_void(|| unsafe { osa_hold_impl(agen, ga) });
+    rs_void(|| unsafe { osa_hold_impl(&*agen, &*ga) });
 }
 
-pub unsafe fn agg_osa_put(
-    ga: *mut sift_abi::handles::AggGenAgg,
-    sid: u32,
-    out: *mut Acc,
-    buf: *mut CSiftHugeBytes,
-) -> Result<bool, SiftError> {
+pub fn agg_osa_put(ga: &AggGenAgg, sid: u32, out: &mut Acc, buf: &mut CSiftHugeBytes) -> Result<bool, SiftError> {
     // SAFETY: `ga` holds a live `PgOwned<RsOsaHeld>`; `out` and `buf` are valid writable pointers.
     unsafe {
-        let info = ga_mode_info(ga)?;
+        let info = ca::gen_info(GenInfoOp::Mode(ga))?;
         let mut owned = PgOwned::<RsOsaHeld>::from_opaque(info.arg2.cast())?;
         let h = owned.get().ok_or_else(|| SiftError::invariant("osa held state already released"))?;
-        let header = (*buf).len;
+        let header = buf.len;
         let (file, off, mut left) = h.rs.get_pos(sid);
         if left == 0 {
-            (*out).v1 = 0;
+            out.v1 = 0;
             return Ok(false);
         }
         h.pairs.seek(SpillPos { part: file, at: off })?;
         let mut npairs = 0u32;
-        let append = move |bytes: &[u8]| c_try(|| crate::hooks::sift_hbytes_put(&mut *buf, bytes));
-        append(&npairs.to_ne_bytes())?;
+        let append = |buf: &mut CSiftHugeBytes, bytes: &[u8]| c_try(|| crate::hooks::sift_hbytes_put(buf, bytes));
+        append(buf, &npairs.to_ne_bytes())?;
         loop {
             sift_pg_base::pg::check_interrupts()?;
             let PairHead { count, len } = h.pairs.read_one()?;
-            append(&count.to_ne_bytes())?;
-            append(&len.to_ne_bytes())?;
+            append(buf, &count.to_ne_bytes())?;
+            append(buf, &len.to_ne_bytes())?;
             let len = len as usize;
-            let room = c_try(|| crate::hooks::sift_hbytes_room(&mut *buf, len).as_mut_ptr().cast::<u8>())?;
+            let room = c_try(|| crate::hooks::sift_hbytes_room(buf, len).as_mut_ptr().cast::<u8>())?;
             sift_pg_base::zero::zero_slice(room, len);
             h.pairs.read(sift_pg_base::guard::opt_slice_mut(room, len))?;
-            (*buf).len += len;
+            buf.len += len;
             npairs += 1;
             left -= 1;
-            if left == 0 || ((*buf).len - header) >= OSA_RECORD_BYTES {
+            if left == 0 || (buf.len - header) >= OSA_RECORD_BYTES {
                 break;
             }
         }
         let pos = h.pairs.position()?;
         h.rs.set_pos(sid, pos.part, pos.at, Some(left));
-        let dst = (*buf).buf.add(header);
+        let dst = buf.buf.add(header);
         sift_pg_base::guard::write_slice(dst, &npairs.to_ne_bytes());
-        (*out).v1 = 1;
+        out.v1 = 1;
         Ok(left > 0)
     }
 }
 
-pub unsafe fn agg_osa_take(
-    agen: *mut sift_abi::handles::AggGen,
-    ga: *mut sift_abi::handles::AggGenAgg,
-    dst: *mut Acc,
-    mut tail: *const c_char,
-) -> Result<*const c_char, SiftError> {
+/// # Safety
+/// The input contains a complete record produced by `agg_osa_put`, including every serialized datum.
+pub(crate) unsafe fn agg_osa_take(
+    agen: &AggGen,
+    ga: &AggGenAgg,
+    dst: &mut Acc,
+    input: PgRef<'_, u8>,
+) -> Result<usize, SiftError> {
+    let mut tail = input.as_ptr();
+    let mut consumed = 4usize;
     // SAFETY: caller provides live `agen`, `ga`, `dst`, and serialized byte buffer `tail`.
     unsafe {
-        let info = ga_mode_info(ga)?;
-        let ginfo = ca::gen_info(GenInfoOp::Gen(&*agen.cast()))?;
+        let info = ca::gen_info(GenInfoOp::Mode(ga))?;
+        let ginfo = ca::gen_info(GenInfoOp::Gen(agen))?;
         let (tmp_ec, tmp_ptm) = (ginfo.arg2, ginfo.arg3);
         let hdr = opt_slice(tail.cast::<u8>(), 4);
         let npairs = u32::from_ne_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]);
-        let mut v1 = (*dst).v1 as u64;
+        let mut v1 = dst.v1 as u64;
         let mut nsid = info.oid5;
         if npairs > 0 && v1 == 0 {
             nsid = nsid.wrapping_add(1);
             v1 = u64::from(nsid);
         }
         let sid = v1.saturating_sub(1) as u32;
-        (*dst).v1 = v1 as i64;
-        ca::gen_info(GenInfoOp::SetNsid(&*ga, nsid))?;
+        dst.v1 = v1 as i64;
+        ca::gen_info(GenInfoOp::SetNsid(ga, nsid))?;
         tail = tail.add(4);
         for _ in 0..npairs {
             sift_pg_base::pg::check_interrupts()?;
@@ -345,45 +336,40 @@ pub unsafe fn agg_osa_take(
                 let len = u32::from_ne_bytes([hdr[8], hdr[9], hdr[10], hdr[11]]);
                 let (_, val_u64) = ca::deserialize_datum(sift_pg_base::pg::planner::live(tail.add(12))?)?;
                 let value = val_u64 as usize;
-                (*dst).aux += count;
-                let cur_mode = ga_mode_info(ga)?.arg1;
-                let taken = if !cur_mode.is_null() {
-                    mode_take_count_res(PgRef::from_raw(ga.cast()), sid, value, count)?
-                } else {
-                    false
-                };
+                dst.aux += count;
+                let cur_mode = ca::gen_info(GenInfoOp::Mode(ga))?.arg1;
+                let taken = if !cur_mode.is_null() { mode_take_count_res(ga, sid, value, count)? } else { false };
                 if !taken {
-                    ca::weighted(false, count, &*ga.cast(), value as u64, sid)?;
+                    ca::weighted(false, count, ga, value as u64, sid)?;
                 }
-                tail = tail.add(12 + (len as usize));
+                consumed += 12 + len as usize;
+                tail = input.as_ptr().add(consumed);
                 Ok(())
             });
             crate::plan::node::reset_expr(PgRef::from_raw(tmp_ec))?;
             step?;
         }
-        Ok(tail)
+        Ok(consumed)
     }
 }
 
-pub(crate) unsafe fn osa_release_impl(ga: *mut sift_abi::handles::AggGenAgg) -> Result<(), SiftError> {
+pub(crate) fn osa_release_impl(ga: &AggGenAgg) -> Result<(), SiftError> {
     // SAFETY: `ga` holds an optional `PgOwned<RsOsaHeld>` from `osa_hold_impl`.
     unsafe {
-        let info = ga_mode_info(ga.cast())?;
+        let info = ca::gen_info(GenInfoOp::Mode(ga))?;
         if info.arg2.is_null() {
             return Ok(());
         }
-        if let Ok(owned) = PgOwned::<RsOsaHeld>::from_opaque(info.arg2.cast())
-            && let Some(h) = owned.take()
-        {
+        if let Some(h) = PgOwned::<RsOsaHeld>::from_opaque(info.arg2.cast())?.take() {
             let cx = h.cx;
             drop(h);
             sift_r3_mcxt_delete(cx);
         }
-        ca::gen_info(GenInfoOp::ClearHeld(&*ga.cast()))?;
+        ca::gen_info(GenInfoOp::ClearHeld(ga))?;
         Ok(())
     }
 }
 
 pub unsafe extern "C" fn agg_osa_release(ga: *mut sift_abi::handles::AggGenAgg) {
-    rs_void(|| unsafe { osa_release_impl(ga) });
+    rs_void(|| unsafe { osa_release_impl(&*ga) });
 }
