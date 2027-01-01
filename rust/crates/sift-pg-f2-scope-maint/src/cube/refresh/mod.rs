@@ -339,7 +339,7 @@ unsafe fn held_granules_hit(
             return Ok(());
         }
         let st = sift_rs_f2a_scope_held_granules(
-            spec_held.cast::<crate::f2::cube::abi::SiftScopeRowHitsC>(),
+            &*(spec_held.cast::<crate::f2::cube::abi::SiftScopeRowHitsC>()),
             dirty,
             ndirty,
             off_out,
@@ -363,9 +363,9 @@ unsafe fn held_granules_hit(
 unsafe fn resolve_old_key(
     old: &SiftScopeMetaC,
     key: i64,
-    buf: *mut SiftScopeL2RootC,
-    ord: *mut u32,
-    from_ov: *mut bool,
+    buf: &mut SiftScopeL2RootC,
+    ord: &mut u32,
+    from_ov: &mut bool,
 ) -> Result<*const SiftScopeMetaC, sift_host::SiftError> {
     unsafe {
         for (m, overlay) in [(old.delta_overlay.cast_const(), true), (ptr::from_ref(old), false)] {
@@ -410,7 +410,7 @@ unsafe fn plan_dirty_key(
                 let mut took = false;
                 let st = sift_rs_f2a_scope_take_rows(
                     &*key_old,
-                    spec,
+                    &*spec,
                     pm,
                     &*d,
                     src,

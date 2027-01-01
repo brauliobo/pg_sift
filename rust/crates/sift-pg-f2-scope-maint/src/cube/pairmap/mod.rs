@@ -211,7 +211,7 @@ pub(crate) unsafe fn spm_ordinal_at_res(
 pub unsafe fn sift_rs_f2a_spm_ordinal_at(
     pm: &SiftScopePairMapC,
     pos: u64,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { spm_ordinal_at_res(pm, pos, &mut *out) }
 }
@@ -265,9 +265,9 @@ pub(crate) unsafe fn spm_key_of_res(
     }
 }
 pub unsafe fn sift_rs_f2a_spm_key_of(
-    pm: *const SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     ord: u32,
-    out: *mut i64,
+    out: &mut i64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { spm_key_of_res(&*pm, ord, &mut *out) }
 }

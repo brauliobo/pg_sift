@@ -319,7 +319,7 @@ unsafe fn sub_cube_dsets_exact(
         }
         dsr.retain(|id| {
             let mut is_gone = false;
-            unsafe { sift_f2a_call_dset_gone(gone, d, id, month, part_id, &mut is_gone) }?;
+            unsafe { sift_f2a_call_dset_gone(&*gone, d, id, month, part_id, &mut is_gone) }?;
             Ok(!is_gone)
         })?;
         loss.dsets &= !(1u32 << d);

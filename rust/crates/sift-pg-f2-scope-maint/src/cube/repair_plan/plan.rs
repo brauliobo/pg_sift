@@ -20,12 +20,12 @@ unsafe fn sub_months_dsets_exact(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_sub_dsets_exact(
-    st_in: *mut SiftKeySubStateC,
-    gone: *const SiftDsetGoneC,
+    st_in: &mut SiftKeySubStateC,
+    gone: &SiftDsetGoneC,
     part_id: u64,
-    loss_all: *mut SiftScopeSubLossC,
-    loss_mo: *mut SiftScopeSubLossC,
-    loss_ex: *mut SiftScopeSubLossC,
+    loss_all: &mut SiftScopeSubLossC,
+    loss_mo: &mut SiftScopeSubLossC,
+    loss_ex: &mut SiftScopeSubLossC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (sr, la, lm, le) = (&mut *st_in, &mut *loss_all, &mut *loss_mo, &mut *loss_ex);
@@ -318,7 +318,7 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
                 if !gone.is_null() {
                     let st = sift_rs_f2a_scope_sub_dsets_exact(
                         &mut e.st,
-                        gone,
+                        &*gone,
                         e.part_id,
                         &mut e.loss_all,
                         &mut e.loss_mo,

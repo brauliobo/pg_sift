@@ -496,7 +496,7 @@ pub(crate) fn sday_merge_slices(
 pub unsafe fn sift_rs_f2a_sday_merge(
     dst: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
-    src: *const SiftScopeDayTableC,
+    src: &SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
     let (dst, sr) = unsafe { (&mut *dst, &*src) };
     sday_merge_slices(dst, shape, sr.shape, sr.entries(), sr.meas_all())

@@ -105,7 +105,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_index(
                     break;
                 }
                 let mut key = 0;
-                sift_rs_f2a_spm_key_of(pm, ord, &mut key)?;
+                sift_rs_f2a_spm_key_of(&*pm, ord, &mut key)?;
                 kr.push((key, j as u32));
             }
         }

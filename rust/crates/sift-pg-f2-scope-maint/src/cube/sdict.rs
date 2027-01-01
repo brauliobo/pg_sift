@@ -38,7 +38,7 @@ fn sdict_rehash(d: &mut SiftScopeDictC, nslot: u32) {
         d.nslot = nslot;
     }
 }
-pub unsafe fn sift_sdict_intern(d: *mut SiftScopeDictC, s: *const c_char, len: u32) -> u32 {
+pub unsafe fn sift_sdict_intern(d: &mut SiftScopeDictC, s: *const c_char, len: u32) -> u32 {
     unsafe {
         let dr = &mut *d;
         if dr.nslot == 0 {

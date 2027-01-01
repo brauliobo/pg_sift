@@ -577,7 +577,7 @@ pub(crate) unsafe fn sift_f2s_owns_any(p: &CScopeParts, member: i64) -> bool {
                 if !has {
                     return Ok(false);
                 }
-                sift_rs_f2a_spm_key_of(pm_ptr, ord, &mut key)?;
+                sift_rs_f2a_spm_key_of(&*pm_ptr, ord, &mut key)?;
                 if keys.binary_search(&key).is_ok() {
                     return Ok(true);
                 }

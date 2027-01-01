@@ -110,7 +110,7 @@ pub unsafe fn sift_f2a_probe_key_at(probe: *const c_void, pos: u32, out: *mut i6
 pub unsafe fn sift_f2a_probe_lower_bound(
     probe: *const c_void,
     member: i64,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pr = &*probe.cast::<SiftScopePairProbeC>();
@@ -143,7 +143,7 @@ pub unsafe fn sift_f2a_probe_range_hits(
     probe: *const c_void,
     lo: i64,
     hi: i64,
-    hit_out: *mut bool,
+    hit_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pr = &*probe.cast::<SiftScopePairProbeC>();
@@ -161,8 +161,8 @@ pub unsafe fn sift_f2a_probe_close(probe: *mut c_void) -> Result<(), sift_host::
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_scope_excl_cube_mask(meta: &crate::cube::abi::SiftScopeMetaC, key_ord: u32, month: i32, need: SiftScopeNeedMaskC, out: *mut SiftScopeCubeAccC, ok_out: *mut bool) -> Result<(), sift_host::SiftError> => f2a_fit_cube_if_ok(meta, out, ok_out, crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube_mask_stored(meta, key_ord, month, need, out, ok_out,),);
-    pub sift_f2a_scope_excl_year_cube_mask(meta: &crate::cube::abi::SiftScopeMetaC, key_ord: u32, year: i32, need: SiftScopeNeedMaskC, out: *mut SiftScopeCubeAccC, ok_out: *mut bool) -> Result<(), sift_host::SiftError> => f2a_fit_cube_if_ok(meta, out, ok_out, crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(meta, key_ord, year, need, out, ok_out,),);
+    pub sift_f2a_scope_excl_cube_mask(meta: &crate::cube::abi::SiftScopeMetaC, key_ord: u32, month: i32, need: SiftScopeNeedMaskC, out: *mut SiftScopeCubeAccC, ok_out: *mut bool) -> Result<(), sift_host::SiftError> => f2a_fit_cube_if_ok(meta, out, &mut *ok_out, crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube_mask_stored(meta, key_ord, month, need, out, &mut *ok_out,),);
+    pub sift_f2a_scope_excl_year_cube_mask(meta: &crate::cube::abi::SiftScopeMetaC, key_ord: u32, year: i32, need: SiftScopeNeedMaskC, out: *mut SiftScopeCubeAccC, ok_out: *mut bool) -> Result<(), sift_host::SiftError> => f2a_fit_cube_if_ok(meta, out, &mut *ok_out, crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(meta, key_ord, year, need, out, &mut *ok_out,),);
 }
 pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
     em_v: *const SiftEmitC,

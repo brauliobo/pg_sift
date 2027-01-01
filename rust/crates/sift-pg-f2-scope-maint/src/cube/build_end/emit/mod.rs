@@ -146,7 +146,7 @@ unsafe fn build_end_emit(
                 });
                 sift_rs_f2a_scpool_init_blk(em_pool, sift_pg_base::pg::context(v.run_cx), em_lim, BLCKSZ as u32, 1)?;
                 *em_pool_inited = true;
-                sift_scpool_attach_budget(em_pool, *v.pool_budget_ptr);
+                sift_scpool_attach_budget(&mut *em_pool, *v.pool_budget_ptr);
                 let mut em_ok = false;
                 let res_fin = sift_rs_f2a_em_finish(em_acc, &mut *em_pool, &mut em_ok);
                 *v.em_ptr = ptr::null_mut();
@@ -406,14 +406,14 @@ unsafe fn build_end_emit(
                     if (ki & 15) == 0 {
                         update_stream_room(&mut *b, &sp, &mut *st);
                     }
-                    sift_rs_f2a_emit_stream_key_finish(st, rec)?;
+                    sift_rs_f2a_emit_stream_key_finish(&mut *st, rec)?;
                     if !sp.partial {
                         crate::host::sift_progress_build_unit();
                     }
                     Ok(())
                 })();
                 drop(final_blk);
-                sift_scsort_close(remap);
+                sift_scsort_close(&mut *remap);
                 if !raw.is_null() {
                     sift_scpool_close(v.end_nodes);
                 }
@@ -470,23 +470,17 @@ unsafe fn build_end_emit(
                 em.part_phys_first = *v.part_phys_first_ptr;
             }
             if out_pcw.inited {
-                sift_rs_f2a_pcw_finish(
-                    &raw mut out_pcw,
-                    sp.shape,
-                    has_time,
-                    (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0,
-                    true,
-                )
-                .map(|sec| em.part_contrib.set(sec))?;
+                sift_rs_f2a_pcw_finish(&mut out_pcw, sp.shape, has_time, (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0, true)
+                    .map(|sec| em.part_contrib.set(sec))?;
             }
             let mut mp_pool: SiftScopePoolC = FromZeros::new_zeroed();
             let mp_active = (&*v.mpost).active;
             if mp_active {
                 sift_rs_f2a_scpool_init(&raw mut mp_pool, sift_pg_base::pg::context(v.run_cx), l1_lim)?;
-                sift_scpool_attach_budget(&raw mut mp_pool, *v.pool_budget_ptr);
+                sift_scpool_attach_budget(&mut mp_pool, *v.pool_budget_ptr);
                 let pids = if *v.has_part_ids { *v.part_ids_ptr } else { ptr::null() };
                 sift_rs_f2a_mpost_finish_source(
-                    v.mpost,
+                    &mut *v.mpost,
                     sp.source.cast(),
                     *v.parts_ptr,
                     pids,
@@ -502,7 +496,7 @@ unsafe fn build_end_emit(
             }
             let _ = sift_rs_f2a_pcw_close(&raw mut out_pcw);
             let _ = sift_rs_f2a_pcw_close(v.pcw);
-            sift_scsort_close(homes_parts);
+            sift_scsort_close(&mut *homes_parts);
             let _ = sift_rs_f2a_mpost_close(v.mpost);
             if fin_res.is_ok() {
                 *stp = ptr::null_mut();

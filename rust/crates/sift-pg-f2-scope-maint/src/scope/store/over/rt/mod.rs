@@ -461,7 +461,7 @@ pub(crate) unsafe fn sift_f2s_prime_slots(
                 || !s.part.get().is_null()
                 || (s.d.ext_flags & SIFT_PART_EXT_REMOTE) == 0
                 || (gone && !s.dirty && !p.need_summary_excl)
-                || (!mask.is_null() && i < p.n.get() && !sift_rmask_want_span(mask, s.base, s.ng))
+                || (!mask.is_null() && i < p.n.get() && !sift_rmask_want_span(&*mask, s.base, s.ng))
             {
                 continue;
             }

@@ -3,7 +3,7 @@ use crate::cube::abi::Section;
 use sift_host::SiftError;
 
 unsafe fn merge_kept_src(
-    all: *mut SiftScopeCubeAccC,
+    all: &mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
     days: *mut SiftScopeDayTableC,
     excl: *mut *mut SiftKeyExclC,
@@ -13,10 +13,10 @@ unsafe fn merge_kept_src(
     unsafe {
         scube_merge_inner(all, sr.kept_cube)?;
         if !months.is_null() && !sr.kept_months.is_null() {
-            sift_rs_f2a_smonth_merge(months, shape, sr.kept_months)?;
+            sift_rs_f2a_smonth_merge(months, shape, &*sr.kept_months)?;
         }
         if !days.is_null() && !sr.kept_days.is_null() {
-            sift_rs_f2a_sday_merge(days, shape, sr.kept_days)?;
+            sift_rs_f2a_sday_merge(days, shape, &*sr.kept_days)?;
         }
         if !excl.is_null() && !sr.kept_excl.is_null() {
             merge_excl_into(excl, &*sr.kept_excl, shape)?;
@@ -164,7 +164,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     src: *const SiftJoinSrcC,
     nsrc: u32,
-    all: *mut SiftScopeCubeAccC,
+    all: &mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
     days: *mut SiftScopeDayTableC,
     excl: *mut *mut SiftKeyExclC,
@@ -216,10 +216,10 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                     scube_merge_inner(all, tables.all)?;
                 }
                 if !tables.months.is_null() {
-                    sift_rs_f2a_smonth_merge(months, shape, tables.months)?;
+                    sift_rs_f2a_smonth_merge(months, shape, &*tables.months)?;
                 }
                 if !tables.days.is_null() && !days.is_null() {
-                    sift_rs_f2a_sday_merge(days, shape, tables.days)?;
+                    sift_rs_f2a_sday_merge(days, shape, &*tables.days)?;
                 }
                 if !tables.excl.is_null() && (flags & SIFT_SMETA_DUAL_EXCL) != 0 && !excl.is_null() {
                     merge_excl_into(excl, &*tables.excl, shape)?;
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
             }
             let mut c = SiftScopeCubeAccC::default();
             let mut ok = false;
-            sift_f2a_scope_key_cube(&*m, sr.root, SIFT_SCOPE_NO_MONTH, &raw mut c, &mut ok)?;
+            sift_f2a_scope_key_cube(&*m, &*sr.root, SIFT_SCOPE_NO_MONTH, &raw mut c, &mut ok)?;
             if !ok {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join L2 merge: damaged L2 all cube"));
             }

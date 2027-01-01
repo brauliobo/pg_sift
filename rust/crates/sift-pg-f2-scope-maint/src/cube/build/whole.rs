@@ -39,7 +39,7 @@ pub(super) unsafe fn em_fold_granule(
     sp: &SiftBuildSpecSnapC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
-    h: *const SiftScopeGranHeadC,
+    h: &SiftScopeGranHeadC,
     gc: *const SiftScopeGranCubeC,
     is_excl: u8,
 ) -> Result<(), sift_host::SiftError> {

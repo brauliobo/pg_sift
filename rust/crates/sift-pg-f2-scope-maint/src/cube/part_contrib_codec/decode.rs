@@ -53,7 +53,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
         if hdr.days_len > 0 {
             if has_time && !days.is_null() {
                 let mut dok = false;
-                sift_rs_f2a_l1_days_read(bytes.add(pos), hdr.days_len, days, &mut dok)?;
+                sift_rs_f2a_l1_days_read(bytes.add(pos), hdr.days_len, &mut *days, &mut dok)?;
                 if !dok {
                     return Ok(false);
                 }
@@ -161,7 +161,7 @@ pub(crate) unsafe fn load_cold_opts(
                     return Ok(Some(tables));
                 }
                 let (mut blob, mut ok, mut blob_has_days) = (Vec::new(), false, false);
-                sift_rs_f2a_pcontrib_encode_l2(old, r, old_ord, &mut blob, &mut ok)?;
+                sift_rs_f2a_pcontrib_encode_l2(old, &*r, old_ord, &mut blob, &mut ok)?;
                 if ok {
                     if let Some(hdr) = blob.get(..size_of::<SiftScopePartContribBlobHdrC>()) {
                         let mut bhdr = SiftScopePartContribBlobHdrC::default();

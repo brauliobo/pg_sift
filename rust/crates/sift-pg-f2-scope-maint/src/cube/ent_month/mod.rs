@@ -250,9 +250,9 @@ unsafe fn em_slot_to_cube(
     }
 }
 pub unsafe fn sift_rs_f2a_em_slot_add_row(
-    a: *mut SiftEntityMonthAccC,
+    a: &mut SiftEntityMonthAccC,
     slot: *mut c_char,
-    r: *const SiftScopeRowsC,
+    r: &SiftScopeRowsC,
     row: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

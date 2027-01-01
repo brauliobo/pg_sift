@@ -235,7 +235,7 @@ pub unsafe fn sift_scope_member_lower(v: *const c_void, size: usize, n: u32, mem
     }) as u32
 }
 pub unsafe fn sift_rs_f2a_scope_held_granules(
-    held: *const SiftScopeRowHitsC,
+    held: &SiftScopeRowHitsC,
     dirty: *const SiftScopeDirtyC,
     n: u32,
     off: &mut *mut u32,
@@ -301,7 +301,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
     nh: u32,
     whole: bool,
     out: *mut *mut SiftScopeDirtyC,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_dirty(6);

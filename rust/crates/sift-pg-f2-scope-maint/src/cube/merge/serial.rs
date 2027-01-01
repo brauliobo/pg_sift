@@ -345,7 +345,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     let mut spec_opt_v2 = false;
     unsafe {
         sift_f2a_merge_spec_info(
-            job,
+            &*job,
             &mut total,
             &mut part_budget,
             &mut pool_limit,

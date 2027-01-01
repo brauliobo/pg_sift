@@ -147,7 +147,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         sift_rs_f2a_emit_begin_section(out, dir, nsec, SEC_SCOPE_DICT, &mut s)?;
         if !emr.dict_src.is_null() {
             let mut dict64 = false;
-            sift_rs_f2a_sdict_write_stream(out, emr.dict_src, &mut dict64)?;
+            sift_rs_f2a_sdict_write_stream(out, &*emr.dict_src, &mut dict64)?;
             if dict64 != ((hr.flags & SIFT_SMETA_DICT64) != 0) {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "scope object: dictionary width mismatch"));
             }
@@ -190,7 +190,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             emit_stream_sec(&mut *out, dir, nsec, SEC_SCOPE_PAIR_CKPT_V2, emr.pair_ckpt_v2.get())?;
         } else if !emr.pairs.is_null() {
             emit_sec_with(&mut *out, dir, nsec, SEC_SCOPE_PAIR_CKPT_V2, |out, _| {
-                sift_rs_f2a_pck2_write_pairs(out, emr.pairs)
+                sift_rs_f2a_pck2_write_pairs(out, &*emr.pairs)
             })?;
         }
         if emr.member_postings.len() > 0 {
@@ -207,7 +207,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             let ab = &*emr.absorbed;
             if ab.nentries > 0 || ab.seen != 0 {
                 emit_sec_with(&mut *out, dir, nsec, SEC_SCOPE_ABSORBED, |out, _| {
-                    sift_rs_f2a_scope_absorbed_write(out, emr.absorbed)
+                    sift_rs_f2a_scope_absorbed_write(out, &*emr.absorbed)
                 })?;
             }
         }

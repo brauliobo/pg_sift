@@ -580,7 +580,7 @@ pub unsafe fn sift_rs_f2a_scube_read_ext(
     len: u32,
     need: SiftScopeNeedMaskC,
     a: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cube = scube_read_ext_inner(m, s, off, len, need)?;

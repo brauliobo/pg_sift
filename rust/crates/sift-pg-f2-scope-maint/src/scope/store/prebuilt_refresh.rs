@@ -412,7 +412,7 @@ impl super::build_rt::ScopeBuild<'_> {
                 .map(|pairs| pm = pairs);
             let (mut dirty, mut nd) = (ptr::null_mut(), 0u32);
             if rs.is_ok() {
-                rs = sift_rs_f2a_spm_diff(&*then_pm, pm, &mut dirty, &mut nd);
+                rs = sift_rs_f2a_spm_diff(&*then_pm, &*pm, &mut dirty, &mut nd);
             }
             if let Err(e) = rs {
                 let _ = sift_rs_f2a_spm_free(then_pm);

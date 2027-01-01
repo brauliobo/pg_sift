@@ -27,7 +27,7 @@ pub unsafe fn sift_f2a_spec_rings_info(spec: *const SiftScopeBuildSpecC, member_
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_spec_rings_set(spec: *mut SiftScopeBuildSpecC, nrings: u8, extra: *const i16) {
+pub unsafe fn sift_f2a_spec_rings_set(spec: &mut SiftScopeBuildSpecC, nrings: u8, extra: *const i16) {
     unsafe {
         let sp = &mut *spec;
         sp.ntopk_rings = nrings;
@@ -56,11 +56,11 @@ sift_pg_base::pg_plain_fns! {
 #[inline]
 pub unsafe fn sift_f2a_scope_key_cube_mask(
     meta: &SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     month: i32,
     need: SiftScopeNeedMaskC,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let st =
@@ -71,12 +71,12 @@ pub unsafe fn sift_f2a_scope_key_cube_mask(
 #[inline]
 pub unsafe fn sift_f2a_scope_node_cube_needs(
     meta: &SiftScopeMetaC,
-    n: *const SiftScopeL1NodeC,
+    n: &SiftScopeL1NodeC,
     month: i32,
     distinct: bool,
     dim_bins: bool,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let st = crate::f2::cube::object::gidx::sift_rs_f2a_scope_node_cube_needs_stored(
@@ -92,7 +92,7 @@ pub unsafe fn sift_f2a_scope_slice_cube_needs(
     distinct: bool,
     dim_bins: bool,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let st = crate::f2::cube::object::query::sift_rs_f2a_scope_slice_cube_needs_stored(
@@ -108,7 +108,7 @@ pub unsafe fn sift_f2a_scope_key_year_cube_mask(
     year: i32,
     need: SiftScopeNeedMaskC,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let st = crate::f2::cube::object::query::sift_rs_f2a_scope_key_year_cube_mask_stored(
@@ -185,7 +185,7 @@ pub unsafe fn sift_f2a_spec_row_delta_info(
 }
 #[inline]
 pub unsafe fn sift_f2a_call_dset_gone(
-    gone: *const SiftDsetGoneC,
+    gone: &SiftDsetGoneC,
     d: u32,
     id: i64,
     month: i32,

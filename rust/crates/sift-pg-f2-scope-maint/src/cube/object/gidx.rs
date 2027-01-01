@@ -6,7 +6,7 @@ pub unsafe fn sift_rs_f2a_scope_gidx_part(
     gidx: u32,
     part_gen: *mut u64,
     granule_id: *mut u32,
-    found_out: *mut bool,
+    found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mr = m;
@@ -41,9 +41,9 @@ pub unsafe fn sift_rs_f2a_scope_gidx_part(
 }
 pub unsafe fn sift_rs_f2a_scope_node_refs(
     m: &SiftScopeMetaC,
-    n: *const SiftScopeL1NodeC,
+    n: &SiftScopeL1NodeC,
     out: *mut SiftScopeGranRefC,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mr, nr) = (m, &*n);
@@ -102,7 +102,7 @@ unsafe fn read_month_cube_from(
             return Ok(None);
         }
         crate::cube::read_init_opt(|out, ok| {
-            sift_rs_f2a_scube_read_ext(Some(m), sec, cbase + u64::from(c.cube_off), c.cube_len, need, out, ok)
+            sift_rs_f2a_scube_read_ext(Some(m), sec, cbase + u64::from(c.cube_off), c.cube_len, need, out, &mut *ok)
         })
     }
 }
@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_f2a_scope_key_refs(
     m: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     out: *mut SiftScopeGranRefC,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mr, rr) = (m, r);
@@ -167,7 +167,7 @@ unsafe fn sorted_list_has(s: Section<'_>, off: u64, n: u32, member: i64) -> Resu
 }
 pub unsafe fn sift_rs_f2a_scope_node_has_member(
     m: &SiftScopeMetaC,
-    n: *const SiftScopeL1NodeC,
+    n: &SiftScopeL1NodeC,
     member: i64,
     has_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -213,7 +213,7 @@ pub unsafe fn sift_rs_f2a_scope_node_has_member(
 }
 pub unsafe fn sift_rs_f2a_scope_node_hits_any(
     m: &SiftScopeMetaC,
-    n: *const SiftScopeL1NodeC,
+    n: &SiftScopeL1NodeC,
     sorted: &[i64],
     nm: u32,
 ) -> Result<bool, sift_host::SiftError> {
@@ -255,11 +255,11 @@ unsafe fn month_cell(
 }
 pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
     m: &SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     month: i32,
     need: SiftScopeNeedMaskC,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mr, rr) = (m, &*r);
@@ -294,21 +294,21 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
 }
 pub unsafe fn sift_rs_f2a_scope_key_cube(
     m: &SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     month: i32,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2a_scope_key_cube_mask(m, r, month, need_all(), out, ok_out) }
 }
 pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
     m: &SiftScopeMetaC,
-    n: *const SiftScopeL1NodeC,
+    n: &SiftScopeL1NodeC,
     month: i32,
     distinct: bool,
     dim_bins: bool,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mr, nr) = (m, &*n);

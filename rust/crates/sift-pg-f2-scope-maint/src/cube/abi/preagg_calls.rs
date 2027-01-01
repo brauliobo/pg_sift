@@ -28,7 +28,7 @@ pub(crate) use crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring as sift_f2
 use core::ffi::{c_char, c_void};
 use sift_abi::HostMemCtx;
 #[inline]
-pub(crate) unsafe fn sift_f2a_scpool_attach_budget(p: *mut crate::cube::abi::SiftScopePoolC, budget: *mut c_void) {
+pub(crate) unsafe fn sift_f2a_scpool_attach_budget(p: &mut crate::cube::abi::SiftScopePoolC, budget: *mut c_void) {
     unsafe { crate::f2::cube::pool::sift_scpool_attach_budget(p, budget.cast()) }
 }
 #[inline]
@@ -104,7 +104,7 @@ pub(crate) unsafe fn sift_f2a_scope_l2_find(
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_scsort_close(s: *mut c_void) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::cube::pool::sort::sift_scsort_close(s.cast()) };
+    unsafe { crate::f2::cube::pool::sort::sift_scsort_close(&mut *s.cast()) };
     Ok(())
 }
 #[inline]
@@ -180,7 +180,7 @@ pub(crate) unsafe fn sift_f2a_v3_excl_dayrange_cube_mask(
     lo_day: i32,
     hi_day: i32,
     need: crate::cube::abi::SiftScopeNeedMaskC,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

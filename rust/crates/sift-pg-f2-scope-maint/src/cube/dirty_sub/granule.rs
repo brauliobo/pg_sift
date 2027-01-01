@@ -93,12 +93,12 @@ pub(super) unsafe fn collect_granule_contrib(
                 scube_merge_inner(&mut outr.all, gc.all)?;
             }
             if outr.has_time && !gc.days.is_null() {
-                sift_rs_f2a_sday_merge(&mut outr.days, outr.l1_sh, gc.days)?;
+                sift_rs_f2a_sday_merge(&mut outr.days, outr.l1_sh, &*gc.days)?;
             }
             if outr.has_time && !gc.months.is_null() {
-                sift_rs_f2a_smonth_merge(&mut outr.months, outr.shape, gc.months)?;
+                sift_rs_f2a_smonth_merge(&mut outr.months, outr.shape, &*gc.months)?;
             } else if outr.has_time && !gc.days.is_null() {
-                sift_rs_f2a_smonth_from_days(&mut outr.months, outr.shape, gc.days)?;
+                sift_rs_f2a_smonth_from_days(&mut outr.months, outr.shape, &*gc.days)?;
             }
             return Ok(true);
         }
@@ -160,16 +160,16 @@ pub(super) unsafe fn collect_granule_contrib(
 }
 
 pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
-    l2: *mut SiftKeySubStateC,
+    l2: &mut SiftKeySubStateC,
     g: &SiftKeySubStateC,
-    loss_all: *mut SiftScopeSubLossC,
-    time_all: *mut bool,
-    loss_mo: *mut SiftScopeSubLossC,
-    time_mo: *mut bool,
-    loss_day: *mut SiftScopeSubLossC,
-    time_day: *mut bool,
-    loss_ex: *mut SiftScopeSubLossC,
-    time_ex: *mut bool,
+    loss_all: &mut SiftScopeSubLossC,
+    time_all: &mut bool,
+    loss_mo: &mut SiftScopeSubLossC,
+    time_mo: &mut bool,
+    loss_day: &mut SiftScopeSubLossC,
+    time_day: &mut bool,
+    loss_ex: &mut SiftScopeSubLossC,
+    time_ex: &mut bool,
     sub_days: bool,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {

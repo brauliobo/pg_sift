@@ -411,7 +411,7 @@ pub unsafe fn dist_check(
             }
             if dict
                 && !crate::f2::cube::cube::sift_scube_group(
-                    c as *const SiftScopeCubeAccC,
+                    &*(c as *const SiftScopeCubeAccC),
                     m as u32,
                     SIFT_SCOPE_DIM_DICT_UNSEEN,
                 )
@@ -421,7 +421,8 @@ pub unsafe fn dist_check(
             }
             let null_key = if dict { SIFT_SCOPE_DIM_DICT_NULL } else { SIFT_SCOPE_DIM_NULL };
             let has_null =
-                !crate::f2::cube::cube::sift_scube_group(c as *const SiftScopeCubeAccC, m as u32, null_key).is_null();
+                !crate::f2::cube::cube::sift_scube_group(&*(c as *const SiftScopeCubeAccC), m as u32, null_key)
+                    .is_null();
             if has_null && a.arg.typid == INT8OID {
                 return Ok(false);
             }

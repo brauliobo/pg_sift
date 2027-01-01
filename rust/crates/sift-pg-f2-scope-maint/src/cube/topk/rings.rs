@@ -275,7 +275,7 @@ pub unsafe fn sift_rs_f2a_scope_latest(
     e: ScopeEntity<'_>,
     out: *mut SiftScopeNewestC,
     from_ring: &mut u32,
-    got_out: *mut u32,
+    got_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_base::zero::zero_slice(out, n as usize);
@@ -302,7 +302,7 @@ pub unsafe fn sift_rs_f2a_scope_latest_ring(
     out: *mut SiftScopeNewestC,
     from_ring: &mut u32,
     tie_at_cut: *mut bool,
-    got_out: *mut u32,
+    got_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if ring >= m.ntopk_rings {
@@ -423,7 +423,7 @@ pub unsafe fn sift_scope_rings_pick(
                 rings += 1;
             }
         }
-        sift_f2a_spec_rings_set(spec.cast(), rings as u8, extra.as_ptr());
+        sift_f2a_spec_rings_set(&mut *spec.cast(), rings as u8, extra.as_ptr());
         rings
     }
 }

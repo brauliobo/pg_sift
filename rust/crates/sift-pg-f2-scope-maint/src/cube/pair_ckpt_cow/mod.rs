@@ -257,7 +257,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_range_hits(
         };
         if !p.edits.is_null() {
             let mut h = false;
-            sift_rs_f2a_spm_range_hits(p.edits, lo, hi, &mut h)?;
+            sift_rs_f2a_spm_range_hits(&*p.edits, lo, hi, &mut h)?;
             if h {
                 *hit_out = true;
                 return Ok(());
@@ -278,7 +278,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_range_hits(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_cow_scan_range(
-    arg: *mut CowOverlayState,
+    arg: &mut CowOverlayState,
     lo: i64,
     hi: i64,
     on_pair: crate::cube::abi::PairVisitor<'_>,
@@ -340,7 +340,7 @@ unsafe fn cow_stage_emit_member(
             return Ok(());
         }
         if u32::from(st.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK || (st.nmembers > 0 && st.nruns + nr > COW_STAGE_RUNS) {
-            sift_rs_f2a_pck2_stage_flush(st, pool, blocks, nblocks, bcap, any_mult)?;
+            sift_rs_f2a_pck2_stage_flush(st, &mut *pool, blocks, nblocks, bcap, any_mult)?;
         }
         let start = st.nruns;
         if st.nruns + nr > st.rcap {
@@ -366,7 +366,7 @@ unsafe fn cow_stage_emit_member(
         }
         *new_members += 1;
         if u32::from(st.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK || st.nruns >= COW_STAGE_RUNS {
-            return sift_rs_f2a_pck2_stage_flush(st, pool, blocks, nblocks, bcap, any_mult);
+            return sift_rs_f2a_pck2_stage_flush(st, &mut *pool, blocks, nblocks, bcap, any_mult);
         }
         Ok(())
     }
@@ -375,7 +375,7 @@ unsafe fn cow_emit_edited_member(
     p: &CowOverlayState,
     member: i64,
     st: &mut SiftPck2StageC,
-    pool: *mut crate::cube::abi::SiftScopePoolC,
+    pool: &mut crate::cube::abi::SiftScopePoolC,
     blocks: &mut *mut SiftPairBlockV2C,
     nblocks: &mut u64,
     bcap: &mut u64,

@@ -82,7 +82,7 @@ pub fn sift_rs_f2a_emit_stream_key_begin(st: &mut SiftEmitStreamState) -> Result
 }
 unsafe fn stitch_l1_desc_with_dayindex(
     st: *mut SiftEmitStreamState,
-    d: *const SiftScopeL1NodeC,
+    d: &SiftScopeL1NodeC,
     hi: u32,
     need_off64: bool,
     dayindex_entry: sift_f2_cube::l1_dayindex::L1DayIndexEntry,
@@ -107,8 +107,8 @@ unsafe fn stitch_l1_desc_with_dayindex(
     }
 }
 pub unsafe fn sift_rs_f2a_emit_stream_stitch_l1_desc(
-    st: *mut SiftEmitStreamState,
-    d: *const SiftScopeL1NodeC,
+    st: &mut SiftEmitStreamState,
+    d: &SiftScopeL1NodeC,
     hi: u32,
     need_off64: bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -134,7 +134,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_l1_node(
             s.l1_start,
             s.nnodes,
             s.nkeys,
-            nr,
+            &*nr,
             pool,
             &mut d,
             &mut hi,
@@ -170,8 +170,8 @@ pub(super) unsafe fn stream_record_root(
     Ok(())
 }
 pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
-    st: *mut SiftEmitStreamState,
-    rec: *mut SiftKeyRecC,
+    st: &mut SiftEmitStreamState,
+    rec: &mut SiftKeyRecC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (s, rr) = (&mut *st, &*rec);

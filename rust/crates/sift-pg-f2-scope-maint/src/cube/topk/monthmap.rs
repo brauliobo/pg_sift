@@ -4,7 +4,7 @@ use crate::cube::object::node_at;
 use crate::cube::object::sift_rs_f2a_scope_root_ordinal;
 use sift_pg_base::guard::opt_slice;
 pub unsafe fn sift_rs_f2a_mmap_write(
-    a: *mut SiftMonthMapAccC,
+    a: &mut SiftMonthMapAccC,
     ngranules: u32,
     remap: Section<'_>,
     out: &mut dyn ScopeOut,
@@ -166,7 +166,7 @@ pub(super) unsafe fn monthmap_nmonths_inner(
 pub unsafe fn sift_rs_f2a_scope_monthmap_nmonths(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = monthmap_nmonths_inner(m, r)?;
@@ -187,7 +187,7 @@ pub(super) unsafe fn monthmap_ngranules_inner(
 pub unsafe fn sift_rs_f2a_scope_monthmap_ngranules(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = monthmap_ngranules_inner(m, r)?;
@@ -223,7 +223,7 @@ pub unsafe fn sift_rs_f2a_scope_monthmap_buckets(
     r: &SiftScopeL2RootC,
     out: *mut SiftScopeMonthBucketC,
     max: u32,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *n_out = monthmap_buckets_inner(m, r, out, max)?;

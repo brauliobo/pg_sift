@@ -69,7 +69,7 @@ unsafe fn read_slice_cube_opt(
 ) -> Result<Option<CubeGuard>, sift_host::SiftError> {
     unsafe {
         crate::f2::cube::read_init_opt(|out, ok| {
-            sift_f2a_scope_slice_cube_needs(m, slice_id, q.distinct, q.dim_bins, out, ok)
+            sift_f2a_scope_slice_cube_needs(m, slice_id, q.distinct, q.dim_bins, out, &mut *ok)
         })
         .map(|cube| cube.map(CubeGuard))
     }

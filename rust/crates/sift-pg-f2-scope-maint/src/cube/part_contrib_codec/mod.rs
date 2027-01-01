@@ -280,7 +280,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_state(
 }
 pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
     m: &crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     ord: u32,
     out: &mut dyn ScopeOut,
     ok_out: &mut bool,

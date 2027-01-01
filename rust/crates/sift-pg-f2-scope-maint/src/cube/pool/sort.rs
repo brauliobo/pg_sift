@@ -178,7 +178,7 @@ unsafe fn sort_pool(s: &mut SiftScopeSortC, idx: usize) -> Result<(), sift_host:
         let p = &mut s.pool[idx] as *mut SiftScopePoolC;
         let st = sift_rs_f2a_scpool_init_blk(p, sift_pg_base::pg::context(s.cx), lim, BLCKSZ as u32, 2);
         if st.is_ok() {
-            sift_scpool_attach_budget(p, s.budget);
+            sift_scpool_attach_budget(&mut *p, s.budget);
         }
         st
     }
@@ -355,7 +355,7 @@ pub unsafe fn sift_rs_f2a_scsort_finish<'a>(s: *mut SiftScopeSortC) -> Result<Se
         sec.range(count, sec.len() - count)
     }
 }
-pub unsafe fn sift_scsort_close(s: *mut SiftScopeSortC) {
+pub unsafe fn sift_scsort_close(s: &mut SiftScopeSortC) {
     unsafe {
         let sr = &mut *s;
         pfree(sr.items);

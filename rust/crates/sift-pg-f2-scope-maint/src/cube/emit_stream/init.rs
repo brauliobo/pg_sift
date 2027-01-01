@@ -79,7 +79,7 @@ unsafe fn emit_stream_alloc_init(
 }
 pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
     out: &mut (dyn ScopeOut + 'static),
-    em: *const SiftEmitC,
+    em: &SiftEmitC,
     pool_limit: u64,
     parent: &HostMemCtx,
     st_out: &mut *mut SiftEmitStreamState,

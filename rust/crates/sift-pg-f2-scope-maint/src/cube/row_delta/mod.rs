@@ -130,7 +130,8 @@ pub(super) unsafe fn apply_node_patch_and_sub(
             }
             if status.is_ok() && *ok {
                 let mut sok = false;
-                *status = sift_rs_f2a_scope_sub_gran_into(l2, &*g, l0, t0, l1, t1, l2_l, t2, l3, t3, true, &mut sok);
+                *status =
+                    sift_rs_f2a_scope_sub_gran_into(&mut *l2, &*g, l0, t0, l1, t1, l2_l, t2, l3, t3, true, &mut sok);
                 if status.is_ok() {
                     *ok = sok;
                 }
@@ -180,7 +181,7 @@ impl Delta {
             let mut live: SiftKeySubStateC = FromZeros::new_zeroed();
             sift_rs_f2a_scope_sub_state_init(&raw mut taken, self.shape, self.has_time, false, false)?;
             if let Err(e) = sift_rs_f2a_scope_sub_state_init(&raw mut live, self.shape, self.has_time, false, false) {
-                sift_scope_sub_state_free(&raw mut taken);
+                sift_scope_sub_state_free(&mut taken);
                 return Err(e);
             }
             self.parts.push(DeltaPart { part_id, taken, live });
@@ -388,7 +389,7 @@ unsafe fn take_node(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     taken: &[u32],
     live: &[u32],
-    l2: *mut SiftKeySubStateC,
+    l2: &mut SiftKeySubStateC,
     psub: *mut PartSubCtx<'_>,
     patched: *mut SiftKeyNodeRecC,
     found: &mut u32,

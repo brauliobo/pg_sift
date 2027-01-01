@@ -194,7 +194,7 @@ impl<'a> Pck2ProbeState<'a> {
 pub(crate) unsafe fn sift_rs_f2a_pck2_probe_lower_bound(
     arg: *mut Pck2ProbeState<'_>,
     member: i64,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = {
@@ -236,7 +236,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_member_at(
 pub(crate) unsafe fn sift_rs_f2a_pck2_probe_ordinal_at(
     arg: *mut Pck2ProbeState<'_>,
     pos: u64,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = {

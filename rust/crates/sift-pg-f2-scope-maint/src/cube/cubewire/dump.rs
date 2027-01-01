@@ -24,7 +24,7 @@ pub unsafe fn sift_rs_f2a_scube_read_needs(
     distinct: bool,
     dim_bins: bool,
     a: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let need = need_with_flags(distinct, dim_bins);
     unsafe { sift_rs_f2a_scube_read_ext(None, s, off, len, need, a, ok_out) }
@@ -35,7 +35,7 @@ pub unsafe fn sift_rs_f2a_scube_read_bytes(
     a: *mut SiftScopeCubeAccC,
     distinct: bool,
     dim_bins: bool,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sl = if len == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) };

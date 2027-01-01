@@ -400,7 +400,13 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
             )
         })?;
         let res = crate::scope::store::pg::pg_try_copy(|| {
-            crate::f2::cube::api_build::sift_scope_par_merge_worker(job.cast(), plan.cast(), sfs, pfx, ptr::null_mut());
+            crate::f2::cube::api_build::sift_scope_par_merge_worker(
+                &*job.cast(),
+                plan.cast(),
+                sfs,
+                pfx,
+                ptr::null_mut(),
+            );
         });
         let mut ma_u1: u64 = 0;
         let _ = sift_pg_base::guard::call_host(|err| {

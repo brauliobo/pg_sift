@@ -182,12 +182,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
                     }
                 }
                 if status.is_ok() && ok && nd.day_len > 0 {
-                    status =
-                        sift_rs_f2a_l1_days_read(blk.add(nd.day_off as usize), nd.day_len, &raw mut n_day, &mut ok);
+                    status = sift_rs_f2a_l1_days_read(blk.add(nd.day_off as usize), nd.day_len, &mut n_day, &mut ok);
                 }
                 if status.is_ok() && ok && (nd.flags & SIFT_L1_MONTHS_FROM_DAYS) != 0 {
                     if n_day.n > 0 {
-                        status = sift_rs_f2a_smonth_from_days(&raw mut n_mo, l2r.l1_sh, &raw const n_day);
+                        status = sift_rs_f2a_smonth_from_days(&raw mut n_mo, l2r.l1_sh, &n_day);
                     }
                 }
                 if status.is_ok() && ok && l2r.dual_excl && nd.excl_len > 0 {
@@ -226,7 +225,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
                         &raw mut n_all,
                         &raw mut n_mo,
                         &raw mut n_day,
-                        &raw mut n_ex,
+                        &mut n_ex,
                         &mut ok,
                     )
                 });
@@ -240,10 +239,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
                     }
                 }
                 if need_mo {
-                    status = sift_rs_f2a_smonth_merge(r_mo, l2r.l1_sh, &raw const n_mo);
+                    status = sift_rs_f2a_smonth_merge(r_mo, l2r.l1_sh, &n_mo);
                 }
                 if status.is_ok() && need_day {
-                    status = sift_rs_f2a_sday_merge(r_day, l2r.l1_sh, &raw const n_day);
+                    status = sift_rs_f2a_sday_merge(r_day, l2r.l1_sh, &n_day);
                 }
                 if status.is_ok() && need_ex {
                     let nex_ptr = n_ex.excl;
@@ -265,7 +264,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
             }
             sift_smonth_free(&raw mut n_mo);
             sift_sday_free(&raw mut n_day);
-            sift_scope_sub_state_free(&raw mut n_ex);
+            sift_scope_sub_state_free(&mut n_ex);
         }
         if status.is_ok() && ok {
             if need_all {
@@ -304,7 +303,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_fold_node_days_range(
     m: &SiftScopeMetaC,
-    nd: *const SiftScopeL1NodeC,
+    nd: &SiftScopeL1NodeC,
     excl: bool,
     lo_day: i32,
     hi_day: i32,
@@ -350,9 +349,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_fold_node_days_range(
 }
 pub unsafe fn sift_rs_f2a_scope_fold_node_days(
     m: &SiftScopeMetaC,
-    nd: *const SiftScopeL1NodeC,
+    nd: &SiftScopeL1NodeC,
     excl: bool,
-    days: *mut SiftScopeDayTableC,
+    days: &mut SiftScopeDayTableC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -395,7 +394,7 @@ impl ColdSource<'_> {
                 } else {
                     let mut ok = false;
                     if !tables.days.is_null() {
-                        sift_rs_f2a_scope_fold_node_days(&*self.old, &node, false, tables.days, &mut ok)?;
+                        sift_rs_f2a_scope_fold_node_days(&*self.old, &node, false, &mut *tables.days, &mut ok)?;
                         if !ok {
                             return Ok(false);
                         }

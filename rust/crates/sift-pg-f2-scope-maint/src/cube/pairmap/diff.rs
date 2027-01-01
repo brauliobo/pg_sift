@@ -129,10 +129,10 @@ pub unsafe fn sift_rs_f2a_spm_owns_key(
     Ok(())
 }
 pub unsafe fn sift_rs_f2a_spm_range_hits(
-    pm: *const SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     lo: i64,
     hi: i64,
-    hit_out: *mut bool,
+    hit_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pmr = &*pm;
@@ -155,7 +155,7 @@ pub unsafe fn sift_rs_f2a_spm_range_hits(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_spm_first_multi(pm: *const SiftScopePairMapC, member: &mut i64) -> bool {
+pub(crate) unsafe fn sift_spm_first_multi(pm: &SiftScopePairMapC, member: &mut i64) -> bool {
     unsafe {
         let pmr = &*pm;
         if !pmr.probe.is_null() {
@@ -205,7 +205,7 @@ pub(crate) unsafe fn sift_spm_single_pct(pmr: &SiftScopePairMapC) -> u32 {
         csr_view(pmr).single_pct()
     }
 }
-pub unsafe fn sift_spm_has_repeat(pm: *const SiftScopePairMapC) -> bool {
+pub unsafe fn sift_spm_has_repeat(pm: &SiftScopePairMapC) -> bool {
     unsafe {
         let pmr = &*pm;
         if !pmr.probe.is_null() {
@@ -214,7 +214,7 @@ pub unsafe fn sift_spm_has_repeat(pm: *const SiftScopePairMapC) -> bool {
         csr_view(pmr).has_repeat()
     }
 }
-pub(crate) unsafe fn sift_spm_cluster_auto(pm: *const SiftScopePairMapC) -> u32 {
+pub(crate) unsafe fn sift_spm_cluster_auto(pm: &SiftScopePairMapC) -> u32 {
     unsafe {
         let pmr = &*pm;
         let pct = sift_spm_single_pct(&*pm);
@@ -233,7 +233,7 @@ unsafe fn diff_ffi_pairmaps(
 }
 pub unsafe fn sift_rs_f2a_spm_diff(
     a: &SiftScopePairMapC,
-    b: *const SiftScopePairMapC,
+    b: &SiftScopePairMapC,
     dirty_out: &mut *mut SiftScopeDirtyC,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {

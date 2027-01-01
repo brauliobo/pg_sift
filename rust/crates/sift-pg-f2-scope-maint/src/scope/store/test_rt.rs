@@ -324,16 +324,16 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
         } else {
             ptr::null()
         };
-        if root.is_null() || !sift_scope_key_cube(&meta, root, SIFT_SCOPE_NO_MONTH, &mut cube) {
+        if root.is_null() || !sift_scope_key_cube(&meta, &*root, SIFT_SCOPE_NO_MONTH, &mut cube) {
             if !root.is_null() {
                 sift_scope_meta_close(&mut meta);
             }
             *err_msg_out = c"scope storage test could not read the published cube".as_ptr();
             return false;
         }
-        let nrefs = sift_scope_key_refs(&meta, root, ptr::null_mut());
+        let nrefs = sift_scope_key_refs(&meta, &*root, ptr::null_mut());
         let mut refs: Vec<SiftScopeGranRefC> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); nrefs.max(1) as usize];
-        let _ = sift_scope_key_refs(&meta, root, refs.as_mut_ptr());
+        let _ = sift_scope_key_refs(&meta, &*root, refs.as_mut_ptr());
         let (mut slice_rows, mut slice_sum) = (0u64, 0i64);
         for i in 0..nrefs as usize {
             let mut slice = SiftScopeCubeAccC::default();

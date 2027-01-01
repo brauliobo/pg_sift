@@ -44,7 +44,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_init(
         let limit = sift_refresh_pool_inline(spec);
         let mcxt = sift_host_current_mcxt();
         sift_f2a_scpool_init(kept_pool, sift_pg_base::pg::context(mcxt), limit)?;
-        sift_f2a_scpool_attach_budget(kept_pool.cast(), pool_budget);
+        sift_f2a_scpool_attach_budget(&mut *kept_pool.cast(), pool_budget);
         Ok(())
     }
 }
@@ -56,7 +56,7 @@ pub(crate) unsafe fn free_pg_table<T>(p: *mut T, free_inner: unsafe fn(*mut T)) 
         }
     }
 }
-pub unsafe fn sift_plan_free_kept(p: *mut SiftCubeKeyPlanC) {
+pub unsafe fn sift_plan_free_kept(p: &mut SiftCubeKeyPlanC) {
     unsafe {
         let pr = &mut *p;
         free_pg_table(pr.kept_cube, sift_scube_free);
@@ -76,7 +76,7 @@ pub unsafe fn sift_plan_free_kept(p: *mut SiftCubeKeyPlanC) {
     }
 }
 pub unsafe fn sift_rs_f2a_refresh_kept_spool(
-    job: *mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob,
     p: *mut SiftCubeKeyPlanC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -102,7 +102,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         };
         let dp =
             if !pr.kept_days.is_null() { pr.kept_days as *const SiftScopeDayTableC } else { ptr::from_ref(&no_days) };
-        sift_f2a_key_tables_put(&mut buf, &*pr.kept_cube, mp, dp)?;
+        sift_f2a_key_tables_put(&mut buf, &*pr.kept_cube, &*mp, dp)?;
         if !pr.kept_excl.is_null() {
             let ex = &*pr.kept_excl;
             sift_f2a_key_tables_put(&mut buf, &ex.all, &ex.months, &ex.days)?;
@@ -112,7 +112,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
         pr.kept_len = buf.len() as u32;
         kept.append(buf.as_slice())?;
         drop(buf);
-        sift_plan_free_kept(p);
+        sift_plan_free_kept(&mut *p);
         Ok(())
     }
 }
@@ -157,7 +157,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         sift_sday_init(dp);
         let end = buf.add(klen);
         let mut at = ptr::null();
-        let st = sift_f2a_key_tables_fold(buf.add(1), end, shape, &mut *pr.kept_cube, mp, dp, &mut at);
+        let st = sift_f2a_key_tables_fold(buf.add(1), end, shape, &mut *pr.kept_cube, mp, &mut *dp, &mut at);
         if !st.is_ok() {
             pfree(buf);
             return st;
@@ -205,7 +205,7 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(
         if !plans.is_null() {
             for i in 0..(nplans as usize) {
                 let p = plans.add(i);
-                sift_plan_free_kept(p);
+                sift_plan_free_kept(&mut *p);
                 let pr = &mut *p;
                 if !pr.patched_nodes.is_null() {
                     if !pr.old.is_null() {
@@ -233,7 +233,7 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(
                         pfree(ptr_item);
                     }
                 }
-                sift_f2a_scope_free_taken(p);
+                sift_f2a_scope_free_taken(&mut *p);
                 if !pr.patched_pcontrib.is_null() {
                     let patched_pcontrib_s =
                         sift_pg_base::guard::opt_slice(pr.patched_pcontrib, pr.npatched_pcontrib as usize);

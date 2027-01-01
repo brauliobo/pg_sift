@@ -150,7 +150,7 @@ unsafe fn load_end_node_at(
     l1_sec: Section<'_>,
     ev_nodes: Section<'_>,
     ev_n: u32,
-    final_node: *const NodeRecC,
+    final_node: &NodeRecC,
     final_blk: &[u8],
     idx: u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -258,7 +258,7 @@ unsafe fn decode_end_block(
                 }
             };
             let mut ok = false;
-            let res = sift_rs_f2a_l1_days_read(bytes.as_ptr().cast(), nd.day_len, dtgt, &mut ok);
+            let res = sift_rs_f2a_l1_days_read(bytes.as_ptr().cast(), nd.day_len, &mut *dtgt, &mut ok);
             drop(bytes);
             if res.is_err() || !ok {
                 if from_days {

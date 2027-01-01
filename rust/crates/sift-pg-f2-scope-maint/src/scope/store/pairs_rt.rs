@@ -235,7 +235,7 @@ pub(crate) unsafe fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairM
                             break;
                         }
                         let mut k = 0i64;
-                        sift_rs_f2a_spm_key_of(lv, o, &mut k)?;
+                        sift_rs_f2a_spm_key_of(&*lv, o, &mut k)?;
                         if pr || sift_rs_f2b_i64_in_sorted(&p.keys, k) {
                             nw.push(SiftScopeMemberKeyC { member: m, key: k });
                         }
@@ -335,7 +335,7 @@ pub(crate) unsafe fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairM
                                     sift_host_free(fl_raw);
                                     return Err(e);
                                 }
-                                if let Err(e) = sift_rs_f2a_spm_key_of(opm, ord, &mut k) {
+                                if let Err(e) = sift_rs_f2a_spm_key_of(&*opm, ord, &mut k) {
                                     sift_host_free(fl_raw);
                                     return Err(e);
                                 }

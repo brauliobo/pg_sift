@@ -188,7 +188,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                 let mut mdoff = 0u32;
                 sift_f2a_scope_write_months_ex(
                     blk,
-                    months,
+                    &*months,
                     dr.all_cube_off,
                     dr.all_cube_len,
                     None,
@@ -399,7 +399,7 @@ pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
 }
 
 pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
-    nd: *const SiftScopeL1NodeC,
+    nd: &SiftScopeL1NodeC,
     blk: *const c_char,
     blk_len: u32,
     first: bool,

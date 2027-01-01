@@ -53,7 +53,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
     include_excl: bool,
     _shape: SiftScopeShapeC,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         *ok_out = false;
@@ -111,7 +111,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
             return Err(e);
         }
         if any {
-            sift_f2a_scope_meta_fit(m, out)?;
+            sift_f2a_scope_meta_fit(m, &mut *out)?;
         }
         *ok_out = any;
         Ok(())
@@ -120,8 +120,8 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
 
 pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
     m: &SiftScopeMetaC,
-    hdr: *const SiftScopeEntityMonthHeaderC,
-    e: *const SiftScopeEntityMonthEntryC,
+    hdr: &SiftScopeEntityMonthHeaderC,
+    e: &SiftScopeEntityMonthEntryC,
     meas_mask: SiftMeasMaskC,
     require_rows: bool,
     any_io: &mut bool,
@@ -250,7 +250,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_presence(
     ngrps: i32,
     present_mask_out: *mut SiftMeasMaskC,
     skip_mask_out: *mut SiftMeasMaskC,
-    any_out: *mut bool,
+    any_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         *present_mask_out = mm_zero();

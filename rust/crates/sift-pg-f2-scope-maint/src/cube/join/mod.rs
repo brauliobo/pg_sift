@@ -156,7 +156,7 @@ unsafe fn encode_refs_si<'a>(refs: &[SiftScopeGranRefC], nrefs: u32) -> Result<P
     }
 }
 pub unsafe fn sift_rs_f2a_join_node_refs(
-    nr: *mut SiftKeyNodeRecC,
+    nr: &mut SiftKeyNodeRecC,
     remap: &RefMapper<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -254,7 +254,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
             p.l2block_off = rr.all_cube_off;
             &mut rec
         };
-        sift_rs_f2a_emit_stream_key_finish(st, rec)
+        sift_rs_f2a_emit_stream_key_finish(&mut *st, rec)
     }
 }
 /* ---- Multi-source streaming key join ---- */

@@ -65,13 +65,13 @@ pub use crate::pg::externs::{
 pub(crate) unsafe fn f2a_fit_cube_if_ok(
     meta: &crate::cube::abi::SiftScopeMetaC,
     out: *mut crate::cube::abi::SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
     res: Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         res?;
         if *ok_out {
-            crate::cube::abi::sift_f2a_scope_meta_fit(meta, out)?;
+            crate::cube::abi::sift_f2a_scope_meta_fit(meta, &mut *out)?;
         }
         Ok(())
     }

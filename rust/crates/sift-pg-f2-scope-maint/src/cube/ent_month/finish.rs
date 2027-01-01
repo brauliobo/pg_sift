@@ -31,7 +31,7 @@ pub unsafe fn sift_rs_f2a_em_get(
             return Ok(());
         }
         if ar.ht_cap == 0 {
-            sift_rs_f2a_em_rehash(a, 256)?;
+            sift_rs_f2a_em_rehash(&mut *a, 256)?;
         }
         let h64 = em_hash64(&k);
         let mut at = ((h64 ^ (h64 >> 32)) as u32) & (ar.ht_cap - 1);
@@ -85,7 +85,7 @@ pub unsafe fn sift_rs_f2a_em_get(
             }
         }
         if part_ok && ar.n > 0 && em_mem_used(ar) + em_slot_width(ar) > ar.budget {
-            let opened = sift_rs_f2a_em_part_open(a)?;
+            let opened = sift_rs_f2a_em_part_open(&mut *a)?;
             if opened {
                 return Ok(());
             }
@@ -105,7 +105,7 @@ pub unsafe fn sift_rs_f2a_em_get(
             cap = (cap as usize).min(max_by_b).max((ar.cap as usize).max(1)) as u32;
             if ar.n > 0 && (cap == ar.n || (cap as usize) * width + overhead > ar.budget) {
                 if part_ok {
-                    let opened = sift_rs_f2a_em_part_open(a)?;
+                    let opened = sift_rs_f2a_em_part_open(&mut *a)?;
                     if opened {
                         return Ok(());
                     }
@@ -150,7 +150,7 @@ pub unsafe fn sift_rs_f2a_em_get(
         }
         ar.n += 1;
         if u64::from(ar.n) * 2 > u64::from(ar.ht_cap) {
-            sift_rs_f2a_em_rehash(a, ar.ht_cap * 2)?;
+            sift_rs_f2a_em_rehash(&mut *a, ar.ht_cap * 2)?;
         } else {
             ar.ht.add(at as usize).write(ar.n);
         }
@@ -166,7 +166,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_add_cube_map(
     entity_id: i64,
     month_id: i32,
     is_excl: u8,
-    src: *const SiftScopeCubeAccC,
+    src: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if a.is_null() {
@@ -218,14 +218,14 @@ pub unsafe fn sift_rs_f2a_em_add_cube(
     entity_id: i64,
     month_id: i32,
     is_excl: u8,
-    src: *const SiftScopeCubeAccC,
+    src: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_f2a_em_add_cube_map(a, entity_id, month_id, is_excl, src) }
 }
 pub(crate) unsafe fn sift_rs_f2a_em_add_row_map(
     a: *mut SiftEntityMonthAccC,
     entity_id: i64,
-    r: *const SiftScopeRowsC,
+    r: &SiftScopeRowsC,
     row: u32,
     is_excl: u8,
 ) -> Result<(), sift_host::SiftError> {
@@ -275,7 +275,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
     a: *mut SiftEntityMonthAccC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
-    h: *const SiftScopeGranHeadC,
+    h: &SiftScopeGranHeadC,
     gc: *const SiftScopeGranCubeC,
     by_month: bool,
     is_excl: u8,
@@ -318,7 +318,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
         }
         if !gcr.all.is_null() {
             if (&*gcr.all).row_count > 0 {
-                return sift_rs_f2a_em_add_cube_map(a, entity_id, SIFT_SCOPE_NO_MONTH, is_excl, gcr.all);
+                return sift_rs_f2a_em_add_cube_map(a, entity_id, SIFT_SCOPE_NO_MONTH, is_excl, &*gcr.all);
             }
         }
         Ok(())
@@ -327,7 +327,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
 pub unsafe fn sift_rs_f2a_em_finish(
     a: *mut SiftEntityMonthAccC,
     out: &mut dyn ScopeOut,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ar = {

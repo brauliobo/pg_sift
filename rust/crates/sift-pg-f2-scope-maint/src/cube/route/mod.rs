@@ -24,7 +24,7 @@ pub unsafe extern "C" fn sift_ent_route_part_rec_cmp(a: *const c_void, b: *const
     )
 }
 pub unsafe fn sift_rs_f2a_homes_init(
-    s: *mut SiftHomeSetC,
+    s: &mut SiftHomeSetC,
     mcxt: &HostMemCtx,
     budget: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -37,7 +37,7 @@ pub unsafe fn sift_rs_f2a_homes_init(
 }
 pub unsafe fn sift_rs_f2a_homes_runs(
     s: &mut SiftHomeSetC,
-    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    src: &crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     h: &SiftScopeGranHeadC,
     caller: &HostMemCtx,

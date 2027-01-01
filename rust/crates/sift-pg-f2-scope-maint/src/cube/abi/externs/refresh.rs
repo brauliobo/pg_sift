@@ -150,7 +150,7 @@ pub unsafe fn sift_f2a_rjob_init_fields(
 
 #[inline]
 pub unsafe fn sift_f2a_refresh_rebuild_cost(
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    spec: &crate::cube::abi::SiftScopeBuildSpecC,
     keys: *const i64,
     nkeys: u32,
     cost_granules: u64,
@@ -171,7 +171,7 @@ pub unsafe fn sift_f2a_refresh_rebuild_cost(
 }
 
 #[inline]
-pub unsafe fn sift_f2a_refresh_set_dirty_out(spec: *const SiftScopeBuildSpecC, keys: *mut i64, nkeys: u32) {
+pub unsafe fn sift_f2a_refresh_set_dirty_out(spec: &SiftScopeBuildSpecC, keys: *mut i64, nkeys: u32) {
     unsafe {
         let sp = &*spec;
         *sp.dirty_keys_out = keys;
@@ -187,7 +187,7 @@ pub unsafe fn sift_f2a_bld_spec_snap(vspec: *const SiftScopeBuildSpecC, out: *mu
 }
 
 pub unsafe fn sift_f2a_bld_alloc_build(
-    vspec: *const SiftScopeBuildSpecC,
+    vspec: &SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     budget: u64,
     out_b: *mut *mut crate::cube::abi::RustScopeBuild,

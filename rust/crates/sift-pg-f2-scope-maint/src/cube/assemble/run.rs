@@ -122,7 +122,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         let mut scratch_pool: SiftScopePoolC = FromZeros::new_zeroed();
         let mut rebuilt = Section::EMPTY;
         let st = sift_f2a_rjob_subbuild(
-            job,
+            &mut *job,
             src,
             &mask,
             base + snap.new_l0_slices,

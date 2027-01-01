@@ -90,7 +90,7 @@ fn em_want(v: &SiftBuildViewC, gidx: u32) -> bool {
     }
 }
 pub unsafe fn sift_rs_f2a_scope_build_begin(
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     out: *mut *mut crate::cube::abi::RustScopeBuild,
 ) -> Result<(), sift_host::SiftError> {
@@ -177,7 +177,7 @@ pub unsafe fn sift_rs_f2a_scope_build_add_part_owned(
     part_gen: u64,
     ngranules: u32,
     part_id: u64,
-    base_out: *mut u32,
+    base_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let v = bld_view(b);
@@ -259,7 +259,7 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_strs(
             } else {
                 CStr::from_ptr(s).to_bytes().len() as u32
             };
-            let _ = sift_sdict_intern(v.dict, s, len);
+            let _ = sift_sdict_intern(&mut *v.dict, s, len);
         }
     }
     Ok(())
@@ -282,7 +282,7 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_dict(
         }
         let mut code = 0u32;
         while let Some(text) = sift_rs_f2a_scope_dict_get(&flat, code)? {
-            if sift_sdict_intern(v.dict, text.as_ptr().cast(), text.len() as u32) != code {
+            if sift_sdict_intern(&mut *v.dict, text.as_ptr().cast(), text.len() as u32) != code {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "scope summary: a damaged dictionary"));
             }
             code += 1;

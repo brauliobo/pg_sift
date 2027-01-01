@@ -12,10 +12,10 @@ pub(crate) unsafe fn merge_and_free_days(
     unsafe {
         let mut st: Result<(), sift_host::SiftError> = Ok(());
         if !months.is_null() {
-            st = sift_rs_f2a_smonth_from_days(months, shape, td);
+            st = sift_rs_f2a_smonth_from_days(months, shape, &*td);
         }
         if st.is_ok() && !days.is_null() {
-            st = sift_rs_f2a_sday_merge(days, shape, td);
+            st = sift_rs_f2a_sday_merge(days, shape, &*td);
         }
         sift_sday_free(td);
         st
@@ -33,8 +33,8 @@ unsafe fn merge_excl_into(
         &mut *(*dstp)
     };
     unsafe { sift_rs_f2a_scube_merge(&mut dst.all, ea) }?;
-    unsafe { sift_rs_f2a_smonth_merge(&mut dst.months, shape, em) }?;
-    unsafe { sift_rs_f2a_sday_merge(&mut dst.days, shape, ed) }
+    unsafe { sift_rs_f2a_smonth_merge(&mut dst.months, shape, &*em) }?;
+    unsafe { sift_rs_f2a_sday_merge(&mut dst.days, shape, &*ed) }
 }
 pub(super) unsafe fn decode_node_block(
     spec_shape: SiftScopeShapeC,
@@ -137,7 +137,7 @@ pub(super) unsafe fn decode_node_block(
             };
             if !direct_dst.is_null() {
                 let mut dok = false;
-                sift_rs_f2a_l1_days_read(dbytes, nd.day_len, direct_dst, &mut dok)?;
+                sift_rs_f2a_l1_days_read(dbytes, nd.day_len, &mut *direct_dst, &mut dok)?;
                 if !dok {
                     return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: damaged L1 day block"));
                 }
@@ -145,15 +145,15 @@ pub(super) unsafe fn decode_node_block(
                 let mut td = SiftScopeDayTableC::default();
                 sift_sday_init(&raw mut td);
                 let mut dok = false;
-                let mut st = sift_rs_f2a_l1_days_read(dbytes, nd.day_len, &raw mut td, &mut dok);
+                let mut st = sift_rs_f2a_l1_days_read(dbytes, nd.day_len, &mut td, &mut dok);
                 if st.is_ok() && !dok {
                     st = Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: damaged L1 day block"));
                 }
                 if st.is_ok() && need_mo && !months.is_null() {
-                    st = sift_rs_f2a_smonth_from_days(months, spec_shape, &raw const td);
+                    st = sift_rs_f2a_smonth_from_days(months, spec_shape, &td);
                 }
                 if st.is_ok() && !days.is_null() {
-                    st = sift_rs_f2a_sday_merge(days, spec_shape, &raw const td);
+                    st = sift_rs_f2a_sday_merge(days, spec_shape, &td);
                 }
                 let st2 = if st.is_ok() {
                     merge_and_free_days(&raw mut td, c_shape, if need_mo { c_months } else { ptr::null_mut() }, c_days)
@@ -219,7 +219,7 @@ unsafe fn join_ring(
             }
             let mut slot = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
             let mut k = 0u32;
-            sift_rs_f2a_scope_topk_get_ring(&*s.meta, s.root, ring, slot.as_mut_ptr(), &mut k)?;
+            sift_rs_f2a_scope_topk_get_ring(&*s.meta, &*s.root, ring, slot.as_mut_ptr(), &mut k)?;
             let ord =
                 if s.root_ord != u32::MAX { s.root_ord } else { sift_rs_f2a_scope_root_ordinal(&*s.meta, &*s.root)? };
             let mut excl = 0u64;

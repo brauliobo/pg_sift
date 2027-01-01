@@ -196,7 +196,7 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_read(
 }
 pub unsafe fn sift_rs_f2a_scope_absorbed_write(
     out: &mut dyn ScopeOut,
-    a: *const SiftScopeAbsorbedC,
+    a: &SiftScopeAbsorbedC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ar = &*a;
@@ -311,7 +311,7 @@ pub(crate) unsafe fn sift_scope_absorbed_add(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_absorbed_keep(
-    a: *mut SiftScopeAbsorbedC,
+    a: &mut SiftScopeAbsorbedC,
     keep: SiftKeepPartFnC,
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {

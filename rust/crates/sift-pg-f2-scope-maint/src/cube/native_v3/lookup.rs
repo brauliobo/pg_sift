@@ -11,7 +11,7 @@ unsafe fn read_gen_run(
 pub unsafe fn sift_rs_f2a_v3_part_phys_first_at(
     m: &crate::cube::abi::SiftScopeMetaC,
     i: u32,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !m.is_native_v3() || i >= m.hdr.nparts {
@@ -77,7 +77,7 @@ pub unsafe fn sift_rs_f2a_v3_copy_parts(
             unsafe { sift_rs_f2a_v3_part_owner_at(m, i, owners.add(i as usize)) }?;
         }
         if !phys_first.is_null() {
-            unsafe { sift_rs_f2a_v3_part_phys_first_at(m, i, phys_first.add(i as usize)) }?;
+            unsafe { sift_rs_f2a_v3_part_phys_first_at(m, i, &mut *phys_first.add(i as usize)) }?;
         }
     }
     Ok(())
@@ -120,7 +120,7 @@ pub unsafe fn sift_rs_f2a_v3_part_dir_find_at(
     partition_id: u64,
     pidx_out: *mut u64,
     out: *mut ScopePartitionV3C,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let found = v3_part_dir_find_at_inner(m, partition_id)?;
@@ -194,7 +194,7 @@ pub unsafe fn sift_rs_f2a_v3_gidx_part(
     gidx: u64,
     part_gen: *mut u64,
     physical_granule: *mut u32,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(11);

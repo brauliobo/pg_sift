@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_serialize(
         Ok(sift_f2a_scpool_section(out_pool))
     }
 }
-pub unsafe fn sift_rs_f2a_mpost_mw_close(w: *mut SiftMpostWriterC) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_mpost_mw_close(w: &mut SiftMpostWriterC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let wr = &mut *w;
         sift_scpool_close(wr.data.as_mut_ptr().cast());
@@ -385,7 +385,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
     }
 }
 pub unsafe fn sift_rs_f2a_mpost_finish(
-    a: *mut SiftMpostAccC,
+    a: &mut SiftMpostAccC,
     parts: *const SiftScopePartMapEntryC,
     part_ids: *const u64,
     nparts: u32,
@@ -397,7 +397,7 @@ pub unsafe fn sift_rs_f2a_mpost_finish(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_mpost_finish_source(
-    a: *mut SiftMpostAccC,
+    a: &mut SiftMpostAccC,
     src: *const u8,
     parts: *const SiftScopePartMapEntryC,
     part_ids: *const u64,

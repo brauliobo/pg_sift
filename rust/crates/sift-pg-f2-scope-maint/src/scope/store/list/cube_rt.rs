@@ -338,7 +338,7 @@ unsafe fn slc_scan_grp(
                     continue;
                 }
                 let mut sk = 0i64;
-                sift_rs_f2a_spm_key_of(p.pm.get().cast(), ord, &mut sk)?;
+                sift_rs_f2a_spm_key_of(&*p.pm.get().cast(), ord, &mut sk)?;
                 if let Some(gd) = gdims {
                     gd.add_fact_with_dims(&mut cubes.keys, gi, sk, mem[r], time_b, r, feed_strs, feed_vals);
                 } else {

@@ -154,7 +154,7 @@ unsafe fn stream_cube_at(
 }
 pub unsafe fn sift_rs_f2a_emit_excl_key(
     key_ord: u32,
-    r: *const SiftKeyRecC,
+    r: &SiftKeyRecC,
     out: &mut dyn ScopeOut,
     base: u64,
     keys: &mut *mut SiftScopeExclKeyC,
@@ -273,7 +273,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_excl(
         for i in 0..nrecs {
             res = sift_rs_f2a_emit_excl_key(
                 i,
-                recs.add(i as usize),
+                &*recs.add(i as usize),
                 out,
                 base,
                 &mut keys,

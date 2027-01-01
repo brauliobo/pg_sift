@@ -73,7 +73,7 @@ impl<'a> StackRowBuf<'a> {
 pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
-    rows: *const SiftScopeRowsC,
+    rows: &SiftScopeRowsC,
     sel: *const u32,
     nsel: u32,
 ) -> Result<(), sift_host::SiftError> {

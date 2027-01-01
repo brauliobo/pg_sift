@@ -337,7 +337,7 @@ unsafe extern "C" fn finish_ranges_cb(job: *const SiftScopeMergeJobC, arg: *mut 
     unsafe {
         Phase::FinishRanges.visit();
         sift_scope_par_merge_worker(
-            job,
+            &*job,
             &mut (*sh).merge_plan,
             (*sh).fileset.as_mut_ptr().cast(),
             c"mshard".as_ptr(),

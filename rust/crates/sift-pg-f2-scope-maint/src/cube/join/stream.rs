@@ -299,7 +299,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 spec,
                 src_ptr,
                 nsrc,
-                &raw mut all,
+                &mut all,
                 &raw mut months,
                 rec.l2_days,
                 &mut rec.excl,
@@ -503,10 +503,10 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             }
             if status.is_ok() && !part_local && mo_r.n > 1 {
                 rec.l2_years = palloc(size_of::<SiftScopeYearTableC>(), true).cast::<SiftScopeYearTableC>();
-                status = sift_rs_f2a_syear_from_months(rec.l2_years, spec_shape, &raw const months);
+                status = sift_rs_f2a_syear_from_months(rec.l2_years, spec_shape, &months);
             }
             if status.is_ok() {
-                status = sift_rs_f2a_emit_stream_key_finish(st, rec);
+                status = sift_rs_f2a_emit_stream_key_finish(&mut *st, rec);
             }
         }
         sift_key_rec_free(rec, false);

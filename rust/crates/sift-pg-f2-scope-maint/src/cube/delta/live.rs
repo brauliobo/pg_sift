@@ -2,8 +2,8 @@ use super::*;
 use crate::cube::object::node_at;
 pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
     m: &SiftScopeMetaC,
-    n: *const SiftScopeL1NodeC,
-    q: *const SiftScopeQueryNeedsC,
+    n: &SiftScopeL1NodeC,
+    q: &SiftScopeQueryNeedsC,
     out: *mut SiftScopeCubeAccC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
@@ -89,7 +89,7 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
         let (mr, qr) = (m, &*q);
         let need = query_need_mask(qr);
         let mut have = false;
-        sift_f2a_scope_key_cube_mask(m, r, qr.month, need, out, &mut have)?;
+        sift_f2a_scope_key_cube_mask(m, &*r, qr.month, need, out, &mut have)?;
         if qr.unfiltered_excl && (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && mr.excl.len() > 0 {
             let ord = sift_rs_f2a_scope_root_ordinal(m, &*r).inspect_err(|_| {
                 if have {

@@ -30,7 +30,7 @@ pub(crate) fn day_entry_as_cube(
 pub unsafe fn sift_rs_f2a_smonth_from_days(
     months: *mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
-    days: *const SiftScopeDayTableC,
+    days: &SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cshape = SiftScopeShapeC {
@@ -52,7 +52,7 @@ pub unsafe fn sift_rs_f2a_smonth_from_days(
 pub unsafe fn sift_rs_f2a_syear_from_months(
     y: *mut SiftScopeYearTableC,
     shape: SiftScopeShapeC,
-    months: *const SiftScopeMonthTableC,
+    months: &SiftScopeMonthTableC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *y = sift_pg_base::zero::FromZeros::new_zeroed();

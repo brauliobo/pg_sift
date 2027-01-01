@@ -11,7 +11,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
     covered: *mut bool,
     cb: *const c_void,
     cb_arg: *mut c_void,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let oldr = {
@@ -362,9 +362,9 @@ pub(super) unsafe fn decode_part_to_acc(
                             return Ok(());
                         }
                         if !msrc.is_null() {
-                            gidx = sift_f2a_mpost_map_gidx(msrc.cast(), gidx);
+                            gidx = sift_f2a_mpost_map_gidx(&*msrc.cast(), gidx);
                         }
-                        sift_rs_f2a_mpost_note(acc, sp.part_id, cur_mem, gidx)?;
+                        sift_rs_f2a_mpost_note(&mut *acc, sp.part_id, cur_mem, gidx)?;
                     }
                 }
                 if cur.bad || !cur.is_empty() {

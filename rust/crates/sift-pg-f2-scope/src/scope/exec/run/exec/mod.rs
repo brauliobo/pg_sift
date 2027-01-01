@@ -687,7 +687,7 @@ pub unsafe fn add_row(
                     st.kr_mt,
                     *&raw const c.shape,
                     month,
-                    c as *const SiftScopeCubeAccC,
+                    &*(c as *const SiftScopeCubeAccC),
                 )?;
             }
             return Ok(());

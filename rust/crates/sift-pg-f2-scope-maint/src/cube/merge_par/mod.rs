@@ -148,7 +148,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
     job: *const SiftScopeMergeJobC,
     np: i32,
     plan: *mut SiftScopeParMergePlanC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pr = {
@@ -174,7 +174,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
         if total_l0 >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
             return Ok(());
         }
-        let (m0, nkeys, total_grans) = (&*(&*jr.src).meta, (&*jr.pm).nkeys, sift_f2a_scope_merge_granules(job));
+        let (m0, nkeys, total_grans) = (&*(&*jr.src).meta, (&*jr.pm).nkeys, sift_f2a_scope_merge_granules(&*job));
         pr.nsrc = jr.nsrc;
         pr.nkeys = nkeys;
         pr.nrings = m0.ntopk_rings;
@@ -316,7 +316,7 @@ unsafe fn merge_members(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
-    job: *const SiftScopeMergeJobC,
+    job: &SiftScopeMergeJobC,
     plan: *mut SiftScopeParMergePlanC,
     fs: *mut sift_abi::PgSharedFileSet,
     prefix: *const c_char,
@@ -358,7 +358,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
             }
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(wcx);
             let name = format_shard_name(prefix, idx);
-            let mut slot = if !shm.is_null() && pr.pool_nslots > 0 { sift_f2a_par_plan_slot_acquire(plan) } else { -1 };
+            let mut slot =
+                if !shm.is_null() && pr.pool_nslots > 0 { sift_f2a_par_plan_slot_acquire(&mut *plan) } else { -1 };
             let mut hw = [0u64; 182];
             let mut st_ptr: *mut SiftEmitStreamState = ptr::null_mut();
             let (slot_shm, slot_cap) = if slot >= 0 {
@@ -417,7 +418,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                     item_st = sift_f2a_handoff_finish(hw.as_mut_ptr().cast(), &mut hlen);
                     if item_st.is_ok() {
                         if slot >= 0 && hlen.shm_len == 0 {
-                            sift_f2a_par_plan_slot_release(plan, slot);
+                            sift_f2a_par_plan_slot_release(&mut *plan, slot);
                             slot = -1;
                         }
                         pr.shard_slot[idx as usize] = if slot >= 0 { (slot + 1) as u16 } else { 0 };
@@ -430,7 +431,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                 sift_emit_stream_abort(st_ptr);
                 sift_f2a_handoff_writer_abort(hw.as_mut_ptr().cast());
                 if slot >= 0 {
-                    sift_f2a_par_plan_slot_release(plan, slot);
+                    sift_f2a_par_plan_slot_release(&mut *plan, slot);
                 }
                 drop(_mcxt);
                 status = item_st;

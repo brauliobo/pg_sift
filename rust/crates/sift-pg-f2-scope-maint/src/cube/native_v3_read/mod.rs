@@ -209,7 +209,7 @@ pub(crate) unsafe fn sift_rs_f2a_v3_key_month_range_cube_needs(
     distinct: bool,
     dim_bins: bool,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(17);
@@ -233,7 +233,7 @@ pub unsafe fn sift_rs_f2a_v3_key_cube_needs(
     distinct: bool,
     dim_bins: bool,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_f2a_v3_key_month_range_cube_needs(m, key_ord, month, month, distinct, dim_bins, out, ok_out) }
 }
@@ -243,7 +243,7 @@ pub unsafe fn sift_rs_f2a_v3_key_year_cube(
     year: i32,
     distinct: bool,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let lo_m = (year - 2000) * 12;
@@ -320,7 +320,7 @@ pub(crate) unsafe fn sift_rs_f2a_v3_dayrange_cube_with_root(
 }
 pub(crate) unsafe fn sift_rs_f2a_v3_days_cubes_with_root(
     m: &crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     excl_mode: bool,
     lo_day: i32,
     hi_day: i32,

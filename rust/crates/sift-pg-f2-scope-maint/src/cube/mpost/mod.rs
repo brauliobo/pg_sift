@@ -79,7 +79,7 @@ pub unsafe fn sift_rs_f2a_mpost_close(a: *mut SiftMpostAccC) -> Result<(), sift_
     }
 }
 pub unsafe fn sift_rs_f2a_mpost_note(
-    a: *mut SiftMpostAccC,
+    a: &mut SiftMpostAccC,
     part_id: u64,
     member: i64,
     gidx: u32,
@@ -171,7 +171,7 @@ unsafe fn mpost_begin_granule(a: &mut SiftMpostAccC, part_id: u64, h: &SiftScope
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
-    a: *mut SiftMpostAccC,
+    a: &mut SiftMpostAccC,
     part_id: u64,
     gidx: u32,
     hr: &SiftScopeGranHeadC,
@@ -216,13 +216,13 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_mpost_note_rows(
-    a: *mut SiftMpostAccC,
+    a: &mut SiftMpostAccC,
     part_id: u64,
     gidx: u32,
     members: *const i64,
     member_null: *const u8,
     n: u32,
-    h: *const SiftScopeGranHeadC,
+    h: &SiftScopeGranHeadC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let hr = &*h;
@@ -335,7 +335,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_init(
         let lim = if pool_limit > 0 { pool_limit } else { SIFT_SCOPE_POOL_INLINE };
         sift_f2a_scpool_init(wr.data.as_mut_ptr().cast(), mcxt, lim)?;
         if !budget.is_null() {
-            sift_f2a_scpool_attach_budget(wr.data.as_mut_ptr().cast(), budget.cast());
+            sift_f2a_scpool_attach_budget(&mut *wr.data.as_mut_ptr().cast(), budget.cast());
         }
         Ok(())
     }

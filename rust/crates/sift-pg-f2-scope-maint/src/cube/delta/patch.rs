@@ -46,7 +46,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
 }
 pub unsafe fn sift_rs_f2a_scope_months_live(
     m: &SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     e: ScopeEntity<'_>,
     months: &mut *mut i32,
     n_out: &mut u32,

@@ -292,11 +292,11 @@ pub unsafe fn sift_rs_f2a_scope_meta_trim(m: &SiftScopeMetaC) -> Result<(), sift
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_scope_meta_close(m: *mut SiftScopeMetaC) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_scope_meta_close(m: &mut SiftScopeMetaC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mr = &mut *m;
         if !mr.delta_overlay.is_null() {
-            let res = sift_rs_f2a_scope_meta_close(mr.delta_overlay);
+            let res = sift_rs_f2a_scope_meta_close(&mut *mr.delta_overlay);
             mr.delta_overlay = ptr::null_mut();
             res?;
         }

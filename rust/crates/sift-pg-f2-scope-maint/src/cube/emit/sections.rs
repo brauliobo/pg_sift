@@ -153,7 +153,7 @@ pub unsafe fn sift_rs_f2a_emit_begin_section(
         Ok(())
     }
 }
-pub unsafe fn sift_emit_end_section(out: &mut dyn ScopeOut, dir: *mut SiftScopeSecEntryC, nsec: *mut u32, start: u64) {
+pub unsafe fn sift_emit_end_section(out: &mut dyn ScopeOut, dir: *mut SiftScopeSecEntryC, nsec: &mut u32, start: u64) {
     unsafe {
         let i = *nsec as usize;
         sift_pg_base::guard::opt_slice_mut(dir, i + 1)[i].len = out.len() - start;
@@ -201,7 +201,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
     out: &mut dyn ScopeOut,
     dir: *mut SiftScopeSecEntryC,
     nsec: &mut u32,
-    em: *const SiftEmitC,
+    em: &SiftEmitC,
     off64: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -304,11 +304,11 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l1_node(
     l1_start: u64,
     node_id: u32,
     key_ord: u32,
-    nr: *const SiftKeyNodeRecC,
+    nr: &SiftKeyNodeRecC,
     pool: Section<'_>,
     out_desc: *mut SiftScopeL1NodeC,
-    out_hi: *mut u32,
-    l1_off64: *mut bool,
+    out_hi: &mut u32,
+    l1_off64: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nrr = &*nr;

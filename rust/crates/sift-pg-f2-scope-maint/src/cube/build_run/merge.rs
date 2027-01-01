@@ -62,7 +62,7 @@ unsafe fn run_write(
                 if status.is_ok() {
                     status = sift_rs_f2a_sbld_fold_l1_to_l2(b, k);
                 }
-                step_note(b, v.write_max, from);
+                step_note(b, &mut *v.write_max, from);
                 if status.is_ok() {
                     sift_sbld_release_open_l1(k);
                     let k_ref = &mut *k;
@@ -87,7 +87,7 @@ unsafe fn run_write(
                 let (nodes, extra) = (&nodes_sl[first..n], has_extra.then_some(&extra));
                 status = pg_bytes(1024).and_then(|buf| write_key(v, &mut *pool, &*k, nodes, extra, rec.insert(buf)));
             }
-            step_note(b, v.write_max, from);
+            step_note(b, &mut *v.write_max, from);
             drop(rec);
             sift_sbld_release_written(k);
             sift_f2a_mcxt_reset(flush_cx);
@@ -429,7 +429,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
         if sift_f2a_temp_file_limit() == 0 {
             (&mut *pool).limit = *v.budget as u64;
         }
-        sift_scpool_attach_budget(pool, *v.pool_budget_ptr);
+        sift_scpool_attach_budget(&mut *pool, *v.pool_budget_ptr);
         let k = new_key(&v, &sp, ord)?;
         while let Some((top_ord, i)) = itr.c.heap.peek_min() {
             if top_ord != ord {

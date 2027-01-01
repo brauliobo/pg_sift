@@ -119,7 +119,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
                 mst?;
             }
             if !out_pcw.is_null() && nparts >= 2 {
-                sift_rs_f2a_pcw_copy_section(out_pcw, key_ord, e.part_id, (*pcw_sec).get(), e.off, e.len)?;
+                sift_rs_f2a_pcw_copy_section(&mut *out_pcw, key_ord, e.part_id, (*pcw_sec).get(), e.off, e.len)?;
             }
         }
 
@@ -213,7 +213,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
         }
         let has_time = time_leaf >= 0;
         let dual = (flags & SIFT_SMETA_DUAL_EXCL) != 0;
-        let sec = sift_rs_f2a_pcw_finish(pcw, shape, has_time, dual, false)?;
+        let sec = sift_rs_f2a_pcw_finish(&mut *pcw, shape, has_time, dual, false)?;
         (*pcw_sec).set(sec);
         let hdr = pcontrib_hdr(sec)?;
         let ready = hdr.is_some();
@@ -247,7 +247,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         let mut has_multi = false;
         let mut pool_budget = ptr::null_mut();
         sift_f2a_merge_job_pcontrib_info(
-            job.cast(),
+            &*job.cast(),
             &mut nsrc,
             &mut metas,
             &mut shape,
@@ -361,7 +361,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                 for it in &key_items {
                     match it.src {
                         MergedPcontribSrc::Stored(cubes, cube) => {
-                            sift_rs_f2a_pcw_copy_section(pcw, dst_ord, cube.part_id, cubes, cube.off, cube.len)?;
+                            sift_rs_f2a_pcw_copy_section(&mut *pcw, dst_ord, cube.part_id, cubes, cube.off, cube.len)?;
                         }
                         MergedPcontribSrc::SinglePart { src_idx, src_ord, root_idx } => {
                             blob.clear();
@@ -380,7 +380,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                                 ));
                             }
                             sift_rs_f2a_pcw_add_bytes(
-                                pcw,
+                                &mut *pcw,
                                 dst_ord,
                                 it.part_id,
                                 blob.as_ptr().cast(),
@@ -394,7 +394,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         );
         pfree(metas.cast_mut());
         status?;
-        (*out_sec).set(sift_rs_f2a_pcw_finish(pcw, shape, has_time, dual, true)?);
+        (*out_sec).set(sift_rs_f2a_pcw_finish(&mut *pcw, shape, has_time, dual, true)?);
         Ok(())
     }
 }

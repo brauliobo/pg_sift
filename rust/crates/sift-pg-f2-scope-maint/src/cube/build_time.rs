@@ -149,7 +149,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
                 SIFT_SCOPE_SPILL_BLK,
                 1,
             )?;
-            sift_f2a_scpool_attach_budget(cubes, pool_budget);
+            sift_f2a_scpool_attach_budget(&mut *cubes, pool_budget);
         }
         save_time(order.cast(), cubes, &mut kr.l2_months, &mut kr.l2_days, false)?;
         if !kr.excl.is_null() {
@@ -219,7 +219,7 @@ unsafe fn end_month(
     excl: bool,
     month: i32,
     cube: &SiftScopeCubeAccC,
-    days: *mut SiftScopeDayTableC,
+    days: &mut SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (cr, dr) = (cube, &*days);
@@ -371,7 +371,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
     b: *mut crate::cube::abi::RustScopeBuild,
     st_stream: *mut c_void,
     k: *mut KeyAccC,
-    rec: *mut SiftKeyRecC,
+    rec: &mut SiftKeyRecC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let SbldTimeInfo {
@@ -398,9 +398,9 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
         if sift_f2a_temp_file_limit() == 0 {
             sift_f2a_scpool_set_limit(&mut *dir_pool, budget as u64);
         }
-        sift_f2a_scpool_attach_budget(dir_pool, pool_budget);
+        sift_f2a_scpool_attach_budget(&mut *dir_pool, pool_budget);
         sift_f2a_scpool_init_blk(blk_pool, sift_pg_base::pg::context(mcxt), budget as u64, SIFT_SCOPE_SPILL_BLK, 1)?;
-        sift_f2a_scpool_attach_budget(blk_pool, pool_budget);
+        sift_f2a_scpool_attach_budget(&mut *blk_pool, pool_budget);
         (*cubes_pool).seal()?;
         let (kr, recr) = (&mut *k, &mut *rec);
         write_cube(&mut *blk_pool, &kr.l2_all, &mut recr.root.all_cube_len)?;
@@ -461,7 +461,7 @@ pub(crate) unsafe fn sift_scope_build_abort(b: *mut crate::cube::abi::RustScopeB
         return;
     }
     unsafe {
-        crate::f2::cube::part_contrib::sift_pcw_abort(b.cast());
+        crate::f2::cube::part_contrib::sift_pcw_abort(&mut *b.cast());
         sift_f2a_sbld_build_close_files(&mut *b);
     }
 }

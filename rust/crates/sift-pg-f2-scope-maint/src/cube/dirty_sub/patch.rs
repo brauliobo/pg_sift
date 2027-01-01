@@ -188,7 +188,7 @@ impl Drop for PatchNodeGuard {
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
     old: &SiftScopeMetaC,
-    nd: *const SiftScopeL1NodeC,
+    nd: &SiftScopeL1NodeC,
     dirty_mask: u64,
     grans: *const SiftKeySubStateC,
     ngrans: u32,
@@ -229,7 +229,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             &raw mut g.nd_all,
             &raw mut g.nd_mo,
             &raw mut g.nd_day,
-            &raw mut g.nd_ex,
+            &mut g.nd_ex,
             &mut lok,
         )?;
         if !lok {

@@ -11,13 +11,13 @@ use core::ffi::c_void;
 #[inline]
 pub(crate) unsafe fn sift_f2a_em_read_cube_presence(
     meta: *const c_void,
-    hdr: *const SiftScopeEntityMonthHeaderC,
-    e: *const SiftScopeEntityMonthEntryC,
+    hdr: &SiftScopeEntityMonthHeaderC,
+    e: &SiftScopeEntityMonthEntryC,
     meas_mask: SiftMeasMaskC,
     whole_month: bool,
     any_row: &mut bool,
-    present: *mut SiftMeasMaskC,
-    skip: *mut SiftMeasMaskC,
+    present: &mut SiftMeasMaskC,
+    skip: &mut SiftMeasMaskC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::cube::ent_month_read::cursor::sift_rs_f2a_em_read_cube_presence(

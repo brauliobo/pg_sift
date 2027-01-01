@@ -82,7 +82,7 @@ pub(crate) unsafe fn attach_journal(
         let m_v3 = (m.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
         let dm_v3 = (dmr.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
         if m_v3 != dm_v3 {
-            let _ = sift_rs_f2a_scope_meta_close(dm);
+            let _ = sift_rs_f2a_scope_meta_close(&mut *dm);
             let _ = sift_rs_f2a_scope_meta_close(m);
             sift_host_free(dm_raw);
             return Ok(false);

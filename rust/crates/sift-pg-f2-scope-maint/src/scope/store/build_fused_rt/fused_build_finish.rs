@@ -88,7 +88,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
                     if part_align { part_id } else { 0 },
                 );
                 sift_topk_order_add(
-                    wb.ring_order.as_mut_ptr().cast(),
+                    &mut *wb.ring_order.as_mut_ptr().cast(),
                     sift_pg_base::pg::context(fz.bcx.cast()),
                     local_base,
                     range as u32,

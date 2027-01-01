@@ -21,14 +21,14 @@ pub unsafe fn sift_rs_f2a_em_split(
     job: *const c_void,
     cuts: *mut i64,
     np: u32,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         sift_f2a_phase_visit_em_read(0);
         *n_out = 0;
         let mut nsrc = 0u32;
         let mut metas: *const *const SiftScopeMetaC = ptr::null();
-        sift_f2a_merge_job_em_metas(job.cast(), &mut nsrc, &mut metas)?;
+        sift_f2a_merge_job_em_metas(&*job.cast(), &mut nsrc, &mut metas)?;
         let mut largest = Section::EMPTY;
         let mut hdr = SiftScopeEntityMonthHeaderC::default();
         let mut sources = 0u32;

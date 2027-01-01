@@ -156,7 +156,7 @@ pub unsafe fn sift_rs_f2a_scpool_init_entries(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_scpool_attach_budget(p: *mut SiftScopePoolC, budget: *mut SiftScopePoolBudgetC) {
+pub(crate) unsafe fn sift_scpool_attach_budget(p: &mut SiftScopePoolC, budget: *mut SiftScopePoolBudgetC) {
     unsafe {
         let pr = &mut *p;
         pool_budget_release(pr);

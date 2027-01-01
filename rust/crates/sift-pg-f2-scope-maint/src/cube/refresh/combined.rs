@@ -49,7 +49,7 @@ unsafe fn plan_combined_key(
                 Some(s) => (s.as_ptr(), s.len() as u32),
                 None => (ptr::null(), 0),
             };
-            sift_rs_f2a_scope_take_rows(key_old, spec, pm, &*d, src, held, nheld, hg, hn, p, job, &mut took)?;
+            sift_rs_f2a_scope_take_rows(key_old, &*spec, pm, &*d, src, held, nheld, hg, hn, p, job, &mut took)?;
             if took {
                 *planned_out = true;
                 return Ok(());
@@ -191,7 +191,7 @@ unsafe fn finish_part_swap_job(
                 u64::from(npass)
             };
             if crate::f2::cube::part_contrib::sift_refresh_all_parts_dirty(&*job) {
-                status = sift_f2a_refresh_rebuild_cost(spec, keys.as_ptr(), nkeys, cost_granules, live, &mut rebuild);
+                status = sift_f2a_refresh_rebuild_cost(&*spec, keys.as_ptr(), nkeys, cost_granules, live, &mut rebuild);
             }
             if status.is_ok() {
                 if rebuild {
@@ -257,9 +257,9 @@ unsafe fn finish_part_swap_job(
 }
 unsafe fn alloc_and_prepare_swap(
     old: &SiftScopeMetaC,
-    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
-    swap: *const SiftScopePartSwapC,
+    swap: &SiftScopePartSwapC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     stats: *mut sift_abi::HostScopeBuildStats,
     retired: &mut Vec<SiftScopeGranRangeC>,
@@ -283,13 +283,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
     old: &SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
-    swap: *const SiftScopePartSwapC,
+    swap: &SiftScopePartSwapC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut retired = Vec::new();
-        let Some(job) = alloc_and_prepare_swap(old, spec, pm, swap, src, stats, &mut retired)? else {
+        let Some(job) = alloc_and_prepare_swap(old, &*spec, pm, swap, src, stats, &mut retired)? else {
             return Ok(());
         };
         let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
@@ -389,7 +389,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
     old: &SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
-    swap: *const SiftScopePartSwapC,
+    swap: &SiftScopePartSwapC,
     dirty: *const SiftScopeDirtyC,
     ndirty: u32,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
@@ -397,7 +397,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut retired = Vec::new();
-        let Some(job) = alloc_and_prepare_swap(old, spec, pm, swap, src, stats, &mut retired)? else {
+        let Some(job) = alloc_and_prepare_swap(old, &*spec, pm, swap, src, stats, &mut retired)? else {
             return Ok(());
         };
         let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();

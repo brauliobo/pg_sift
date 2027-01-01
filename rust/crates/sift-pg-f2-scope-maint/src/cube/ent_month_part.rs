@@ -96,7 +96,7 @@ pub unsafe fn sift_rs_f2a_em_aborted(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_em_part_open(a: *mut SiftEntityMonthAccC) -> Result<bool, sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_em_part_open(a: &mut SiftEntityMonthAccC) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let ar = &mut *a;
         if ar.parted {
@@ -207,7 +207,7 @@ unsafe fn em_part_row(
 pub unsafe fn sift_rs_f2a_em_add_row_key(
     a: *mut SiftEntityMonthAccC,
     k: &EmKeyC,
-    r: *const crate::f2::cube::abi::SiftScopeRowsC,
+    r: &crate::f2::cube::abi::SiftScopeRowsC,
     row: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -221,14 +221,14 @@ pub unsafe fn sift_rs_f2a_em_add_row_key(
             let slot = em_cache_hit(ar, &key);
             if !slot.is_null() {
                 sift_f2a_em_test_note_slot_cache_hit();
-                return sift_f2a_em_slot_add_row(a, slot, r, row);
+                return sift_f2a_em_slot_add_row(&mut *a, slot, r, row);
             }
         }
         if ar.n > 0 && used > ar.budget {
             let must_spill = if used > ar.budget + ar.budget / 4 {
                 true
             } else {
-                let opened = sift_rs_f2a_em_part_open(a)?;
+                let opened = sift_rs_f2a_em_part_open(&mut *a)?;
                 !opened
             };
             if must_spill {
@@ -241,7 +241,7 @@ pub unsafe fn sift_rs_f2a_em_add_row_key(
         let mut slot = ptr::null_mut();
         sift_f2a_em_get(a, key, true, &mut slot)?;
         if !slot.is_null() {
-            return sift_f2a_em_slot_add_row(a, slot, r, row);
+            return sift_f2a_em_slot_add_row(&mut *a, slot, r, row);
         }
         if ar.parted {
             if ar.drop_part_id {

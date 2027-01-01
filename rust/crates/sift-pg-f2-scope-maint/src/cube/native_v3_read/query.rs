@@ -9,8 +9,8 @@ pub unsafe fn sift_rs_f2a_v3_dayrange_cube(
     lo_day: i32,
     hi_day: i32,
     meas_mask: SiftMeasMaskC,
-    out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    out: &mut SiftScopeCubeAccC,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = v3_days_scan(m, key_ord, excl_mode, lo_day, hi_day, meas_mask, DayTarget::Range(&mut *out))?;
@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_rs_f2a_v3_excl_month_range_cube(
     mo_hi: i32,
     distinct: bool,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if mo_lo == SIFT_SCOPE_NO_MONTH {
@@ -208,7 +208,7 @@ pub unsafe fn sift_rs_f2a_v3_excl_year_cube(
     year: i32,
     _distinct: bool,
     out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(20);
@@ -225,7 +225,7 @@ pub unsafe fn sift_rs_f2a_v3_key_months(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
     months_out: *mut *mut i32,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *months_out = ptr::null_mut();
@@ -357,7 +357,7 @@ unsafe fn read_month_range_cells<T: Record + Default>(
 }
 pub(crate) unsafe fn read_l2_month_range_stored(
     m: &crate::cube::abi::SiftScopeMetaC,
-    rb: *const SiftScopeL2RootC,
+    rb: &SiftScopeL2RootC,
     ord: u32,
     mo_lo: i32,
     mo_hi: i32,

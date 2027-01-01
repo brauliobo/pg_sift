@@ -11,7 +11,7 @@ pub unsafe fn sift_rs_f2a_route_member(
 pub unsafe fn sift_rs_f2a_route_ordinal(
     arg: *mut SiftRouteViewC<'_>,
     pos: u64,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let v = &*(arg);
@@ -143,7 +143,7 @@ pub unsafe fn sift_rs_f2a_scope_member_keys_exact(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !m.pair_ckpt_v2.is_empty() {
-            return crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(m.pair_ckpt_v2.get(), exact_out);
+            return crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(m.pair_ckpt_v2.get(), &mut *exact_out);
         }
         let mut v = SiftRouteViewC::default();
         match ent_route_view_open_inner(m.member_keys.get(), &mut v) {

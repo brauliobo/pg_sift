@@ -154,7 +154,7 @@ pub unsafe fn sift_rs_f2a_scope_rmask_build(
     nchanged: u32,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     span: &SiftScopeSpanC,
-    out: *mut SiftScopeReadMaskC,
+    out: &mut SiftScopeReadMaskC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ((or, words, meta_nkeys, nparts), sp, ksl, csl) =
@@ -181,7 +181,7 @@ pub unsafe fn sift_rs_f2a_scope_rmask_members(
     members: *const i64,
     nmembers: u32,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    out: *mut SiftScopeReadMaskC,
+    out: &mut SiftScopeReadMaskC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let all = ScopeTimeSpan { all: true, hi_open: true, lo: i64::MIN, hi: 0 };
@@ -197,7 +197,7 @@ pub unsafe fn sift_rs_f2a_scope_rmask_members(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rmask_want_span(k: *const SiftScopeReadMaskC, first: u32, n: u32) -> bool {
+pub(crate) unsafe fn sift_rmask_want_span(k: &SiftScopeReadMaskC, first: u32, n: u32) -> bool {
     let (words, total) = unsafe {
         let kr = &*k;
         (sift_pg_base::guard::opt_slice(kr.want, rmask_words(u64::from(kr.n))), kr.n)

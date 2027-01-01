@@ -5,7 +5,7 @@ use sift_pg_base::colz;
 use sift_pg_base::pg::{PgBytes, SpillFile};
 use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_rs_f2a_em_merge_slot(
-    a: *mut SiftEntityMonthAccC,
+    a: &mut SiftEntityMonthAccC,
     dst_slot: *mut c_char,
     src_slot: *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
@@ -32,7 +32,7 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_em_rehash(a: *mut SiftEntityMonthAccC, cap: u32) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_em_rehash(a: &mut SiftEntityMonthAccC, cap: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ar = &mut *a;
         let sz = (cap as usize) * size_of::<u32>();
@@ -167,7 +167,7 @@ unsafe fn em_drop_impl(a: *mut SiftEntityMonthAccC, unwind: bool) {
         ar.n = 0;
         ar.last_valid = false;
         em_close_runs(ar);
-        sift_f2a_em_close_parts(a);
+        sift_f2a_em_close_parts(&mut *a);
         if !ar.slots.is_null() {
             pfree(ar.slots);
             ar.slots = ptr::null_mut();

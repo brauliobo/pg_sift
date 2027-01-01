@@ -254,9 +254,9 @@ fn scenario_probed(t: &mut TCheck) {
                     let (mut hk, mut pord, mut pk) = (0i64, 0u32, 0i64);
                     {
                         let hord = *(&*held).key_ordinals.add((lo + q) as usize);
-                        let _ = super::pairmap::sift_rs_f2a_spm_key_of(held, hord, &mut hk);
+                        let _ = super::pairmap::sift_rs_f2a_spm_key_of(&*held, hord, &mut hk);
                         let _ = super::pairmap::sift_rs_f2a_spm_ordinal_at(&*probed, plo + q, &mut pord);
-                        let _ = super::pairmap::sift_rs_f2a_spm_key_of(probed, pord, &mut pk);
+                        let _ = super::pairmap::sift_rs_f2a_spm_key_of(&*probed, pord, &mut pk);
                     }
                     t.chk(hk == pk, "probed key mismatch");
                 }
@@ -272,8 +272,8 @@ fn scenario_probed(t: &mut TCheck) {
             for width in (0i64..40).step_by(13) {
                 let (mut hh, mut ph) = (false, false);
                 {
-                    let _ = super::pairmap::diff::sift_rs_f2a_spm_range_hits(held, lo, lo + width, &mut hh);
-                    let _ = super::pairmap::diff::sift_rs_f2a_spm_range_hits(probed, lo, lo + width, &mut ph);
+                    let _ = super::pairmap::diff::sift_rs_f2a_spm_range_hits(&*held, lo, lo + width, &mut hh);
+                    let _ = super::pairmap::diff::sift_rs_f2a_spm_range_hits(&*probed, lo, lo + width, &mut ph);
                 }
                 t.chk(hh == ph, "probed range_hits mismatch");
             }
@@ -281,9 +281,10 @@ fn scenario_probed(t: &mut TCheck) {
         let mut first = 0i64;
         let same_meta = super::pairmap::diff::sift_spm_single_pct(&*held)
             == super::pairmap::diff::sift_spm_single_pct(&*probed)
-            && super::pairmap::diff::sift_spm_cluster_auto(held) == super::pairmap::diff::sift_spm_cluster_auto(probed)
-            && super::pairmap::diff::sift_spm_first_multi(held, &mut first)
-                == super::pairmap::diff::sift_spm_first_multi(probed, &mut first);
+            && super::pairmap::diff::sift_spm_cluster_auto(&*held)
+                == super::pairmap::diff::sift_spm_cluster_auto(&*probed)
+            && super::pairmap::diff::sift_spm_first_multi(&*held, &mut first)
+                == super::pairmap::diff::sift_spm_first_multi(&*probed, &mut first);
         t.chk(same_meta, "probed cluster/first_multi mismatch");
         let held_ref = &*held;
         let want = [
@@ -311,7 +312,7 @@ fn scenario_probed(t: &mut TCheck) {
                 }
                 let (mut sk, mut owns) = (0i64, false);
                 {
-                    let _ = super::pairmap::sift_rs_f2a_spm_key_of(sub, ord, &mut sk);
+                    let _ = super::pairmap::sift_rs_f2a_spm_key_of(&*sub, ord, &mut sk);
                     let _ = super::pairmap::diff::sift_rs_f2a_spm_owns_key(held, member, sk, &mut owns);
                 }
                 t.chk(ord < sub_nkeys && owns, "probed subset owner mismatch");
