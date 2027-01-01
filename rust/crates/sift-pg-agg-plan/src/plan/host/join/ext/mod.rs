@@ -85,7 +85,6 @@ pub use crate::plan::scope::scan_shell::{
     sift_jpar_read_stats, sift_jpar_record_stats, sift_jpar_run_build, sift_jpar_worker_attach,
     sift_jpar_worker_work_mem,
 };
-pub use crate::plan::star::run_exports::sift_agg_star_budget;
 pub use crate::plan::tail::lateral_arms::{sift_agg_is_lateral_arm_case, sift_agg_short_mutator};
 pub use crate::plan::tail::order_paths::sift_agg_order_push_paths;
 pub use crate::plan::unnest::cells::two_dead::sift_agg_two_dead_left_dim;

@@ -16,7 +16,7 @@ use crate::plan::ir::emit::*;
 use crate::plan::scope::scan_shell::{sift_star_cls_of_type, star_shape};
 use crate::plan::star::exec::{sift_star_dense_est, sift_star_table_est};
 use crate::plan::star::row::sift_star_int_width;
-use crate::plan::star::run_exports::sift_agg_star_budget;
+use crate::plan::star::run::star_budget_for;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
@@ -305,20 +305,17 @@ pub(crate) unsafe fn star_dim_bytes(
         sh.pwidth[c] = sift_star_int_width(pt);
     }
     let strs = star_str_bytes(&sh, width);
-    unsafe { sift_star_dense_est(&sh, rows, span, strs) }
+    sift_star_dense_est(&sh, rows, span, strs)
 }
 fn star_dim_bytes_and_reads(ext: &CSiftAggExt, d: c_int, rows: f64, width: f64) -> Result<(f64, f64, f64), SiftError> {
     let (ndims, span) = (ext.ndims, ext.dim[d as usize].span);
     let mut max_u = 0;
     planner::call_host(|e| unsafe { planner::sift_pg_plan_limit(&raw mut max_u, e) })?;
     let maxparts = max_u as f64;
-    let budget = unsafe { sift_agg_star_budget(ndims) };
+    let budget = star_budget_for(ndims)?;
     let sh = star_shape(ext, d as usize, budget)?;
-    let (strs, mut bytes) = unsafe {
-        let strs = star_str_bytes(&sh, width);
-        let bytes = if span > 0.0 { sift_star_dense_est(&sh, rows, span, strs) } else { -1.0 };
-        (strs, bytes)
-    };
+    let strs = star_str_bytes(&sh, width);
+    let mut bytes = if span > 0.0 { sift_star_dense_est(&sh, rows, span, strs) } else { -1.0 };
     if bytes < 0.0 {
         bytes = sift_star_table_est(&sh, rows, strs);
     }
@@ -336,7 +333,7 @@ fn star_dim_bytes_and_reads(ext: &CSiftAggExt, d: c_int, rows: f64, width: f64) 
     }
     Ok((1.0, passes, bytes))
 }
-pub unsafe fn sift_agg_star_reads(ext: &CSiftAggExt, d: c_int, rows: f64, width: f64) -> (f64, Option<f64>) {
+pub fn sift_agg_star_reads(ext: &CSiftAggExt, d: c_int, rows: f64, width: f64) -> (f64, Option<f64>) {
     let mut result = (1.0, None);
     pg_call(|| {
         let (reads, passes, _) = star_dim_bytes_and_reads(ext, d, rows, width)?;

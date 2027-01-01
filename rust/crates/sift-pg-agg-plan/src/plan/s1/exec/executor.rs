@@ -1,5 +1,5 @@
 use crate::pg::NodeOpt;
-use crate::plan::host::client::{arr_rw, fd_ptr, fd_set, fd_set_ptr, field_pointer, struct_size};
+use crate::plan::host::client::{arr_rw, fd_ptr, fd_set_ptr, field_pointer, struct_size};
 use crate::plan::host::exec::leaf::ReScanExprContext;
 use crate::plan::host::externs::CreateStandaloneExprContext;
 use crate::plan::host::fields::*;
@@ -237,7 +237,4 @@ pub fn sort_end(sort: NodeOpt<'_>) -> Result<(), SiftError> {
 pub fn emit_group(emit: *mut PgNode, arg: *mut PgNode, group: u64, value: u64, count: i64) -> Result<(), SiftError> {
     invoke::void_ptr_u32_u64_i64(emit, arg, group, value, count as u64)?;
     Ok(())
-}
-pub fn disown(owned: NodeOpt<'_>) {
-    fd_set(owned.as_ptr(), FD_SIFTRSOWNED_PTR, 0);
 }

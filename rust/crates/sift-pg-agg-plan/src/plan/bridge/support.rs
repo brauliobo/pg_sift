@@ -78,7 +78,6 @@ pub use crate::plan::bridge::ast_helpers::sift_agg_query_has_or;
 pub use crate::plan::fuse::api::sift_agg_fuse_cursor_exec;
 pub use crate::plan::node::datum::sift_agg_type_native;
 pub use crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe;
-pub use crate::plan::star::run_exports::sift_agg_star_budget;
 /// Minimal prefix of `SiftCardStatsView` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

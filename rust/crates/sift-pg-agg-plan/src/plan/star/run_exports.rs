@@ -9,9 +9,9 @@ use crate::plan::star::leaves::{dim_leaves_close, dim_leaves_open};
 use crate::plan::star::radix::StarRadix;
 use crate::plan::star::run::exec::{star_build_dim, star_open_impl, star_record_and_pair};
 use crate::plan::star::run::{
-    CSiftAggStarRun, CSiftStarIntersectIn, star_budget_for, star_dim_budget_impl, star_dim_lim, star_dim_split,
-    star_filters_fact_impl, star_free_dim, star_guards_ok_impl, star_joins_none_impl, star_shape_preserves_dim,
-    star_skip_dim, star_streams_nulls,
+    CSiftAggStarRun, CSiftStarIntersectIn, star_dim_budget_impl, star_dim_lim, star_dim_split, star_filters_fact_impl,
+    star_free_dim, star_guards_ok_impl, star_joins_none_impl, star_shape_preserves_dim, star_skip_dim,
+    star_streams_nulls,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -22,9 +22,6 @@ use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_planner::star_run_plan::{StarPassDim, star_next_dim_pass, star_scan_end_masks};
-pub unsafe fn sift_agg_star_budget(ndims: c_int) -> u64 {
-    unsafe { s1_pg_call(0u64, || star_budget_for(ndims)) }
-}
 pub unsafe extern "C" fn sift_agg_star_begin(
     x: *const CSiftAggExt,
     ch: *const *mut c_void,
