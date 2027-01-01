@@ -19,10 +19,9 @@ use crate::scope::store::pg::phase_stats::note_fallback;
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
     CPlanSnapshot, SiftScopeRowsFullC, sift_pg_w5a_entry_overlaps, sift_pg_w5a_l0_bounds_wanted,
-    sift_pg_w5a_part_open_desc, sift_pg_w5a_part_overlaps, sift_pg_w5a_part_read_vers, sift_pg_w5a_pdel_idx_chain,
-    sift_pg_w5a_pdel_may_hit_part, sift_pg_w5a_pending_dead_head, sift_pg_w5a_store_f2_rel,
-    sift_pg_w5a_store_time_cols, sift_pg_w5a_vis_granule_inserts_settled, sift_pg_w5a_vis_inserted_cached,
-    slot_part_open,
+    sift_pg_w5a_part_overlaps, sift_pg_w5a_part_read_vers, sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_may_hit_part,
+    sift_pg_w5a_pending_dead_head, sift_pg_w5a_store_f2_rel, sift_pg_w5a_store_time_cols,
+    sift_pg_w5a_vis_granule_inserts_settled, sift_pg_w5a_vis_inserted_cached, slot_part_open,
 };
 use crate::scope::store::slot_meta_rt::{
     sift_f2s_granule_excl, sift_f2s_parts_visibility_begin, sift_f2s_slot_gdir, sift_f2s_slot_zone,
@@ -121,9 +120,10 @@ pub(crate) unsafe fn add_unnamed_slot(
         let p_ptr = &mut *p_ptr;
         let mut part = ptr::null_mut();
         let ng = if d_ref.ngranules == 0 {
-            crate::pg_result(p_ptr.relation().as_ptr(), || {
-                sift_pg_w5a_part_open_desc(p_ptr.relation().as_ptr(), &*d, part_id as u32, &mut part)
-            });
+            part = crate::pg_result_val(p_ptr.base_relation(), || {
+                crate::scope::store::pg_leaf::sift_pg_part_open_desc(Some(p_ptr.relation()), d_ref, part_id as u32)
+            })
+            .as_ptr();
             (*part).hdr().ngranules
         } else {
             d_ref.ngranules

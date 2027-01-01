@@ -24,17 +24,38 @@ pub(crate) unsafe fn sift_pg_part_open(
         })
     }
 }
+pub(crate) unsafe fn open_derived_part(
+    rel: &HostRel,
+    desc: &crate::shared::SiftPartDesc,
+) -> Result<core::ptr::NonNull<sift_pg_col::host::types::CSiftPart>, sift_host::SiftError> {
+    use crate::shared::SiftPartDesc;
+    use sift_pg_base::abi::sift_types::CSiftPartDesc;
+    const {
+        assert!(size_of::<SiftPartDesc>() == size_of::<CSiftPartDesc>());
+        assert!(align_of::<SiftPartDesc>() == align_of::<CSiftPartDesc>());
+        assert!(
+            core::mem::offset_of!(SiftPartDesc, member_bloom) == core::mem::offset_of!(CSiftPartDesc, member_bloom)
+        );
+    }
+    // SAFETY: both repr(C) descriptors mirror the same manifest record.
+    unsafe { sift_pg_part_open_desc(Some(rel), &*ptr::from_ref(desc).cast(), 0) }
+}
 #[inline]
 pub(crate) unsafe fn sift_pg_part_open_desc(
-    rel: *mut HostRel,
-    d: *const c_void,
+    rel: Option<&HostRel>,
+    desc: &sift_pg_base::abi::sift_types::CSiftPartDesc,
     part_id: u32,
-    out: *mut *mut sift_pg_col::host::types::CSiftPart,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *out = ptr::null_mut();
-        crate::scope::store::pg::pg_try_copy(|| *out = crate::host::sift_part_open_desc(rel, d.cast(), part_id))
-    }
+) -> Result<core::ptr::NonNull<sift_pg_col::host::types::CSiftPart>, sift_host::SiftError> {
+    let part = unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
+            crate::host::sift_part_open_desc(
+                rel.map_or(ptr::null_mut(), HostRel::as_ptr),
+                ptr::from_ref(desc).cast(),
+                part_id,
+            )
+        })?
+    };
+    core::ptr::NonNull::new(part).ok_or_else(|| sift_host::SiftError::invariant("scope part open returned null"))
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_part_read_sec(

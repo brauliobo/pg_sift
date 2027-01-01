@@ -28,7 +28,6 @@ use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use sift_abi::HostRel;
 use sift_abi::ffi::CSiftGranuleDesc;
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
 /// Exact C ABI mirror of `SiftF2sGranView` (168 bytes).
 #[repr(C)]
 pub(crate) struct CGranViewWrap {
@@ -70,15 +69,6 @@ pub(crate) use super::pg_leaf::{
 };
 use super::pg_leaf::{sift_pg_part_open_desc, sift_pg_part_read_sec};
 #[inline]
-pub(crate) unsafe fn sift_pg_w5a_part_open_desc(
-    rel: *mut HostRel,
-    d: &CSiftPartDesc,
-    part_id: u32,
-    out: &mut *mut sift_pg_col::host::types::CSiftPart,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_part_open_desc(rel, core::ptr::from_ref(d).cast(), part_id, out) }
-}
-#[inline]
 pub(crate) unsafe fn sift_pg_w5a_part_read_section(
     rel: &HostRel,
     part: &mut sift_pg_col::host::types::CSiftPart,
@@ -101,20 +91,24 @@ pub(crate) use crate::host::{
 };
 pub(crate) use sift_f2_rel_hash as sift_pg_w5a_f2_rel_hash;
 pub(crate) use sift_scope_build_em_live as sift_pg_w5a_scope_build_em_live;
-pub(crate) unsafe fn slot_part_open(p_ptr: &CScopeParts, s: &CScopeSlot) -> *mut sift_pg_col::host::types::CSiftPart {
-    if s.part.get().is_null() {
-        let mut part = core::ptr::null_mut();
-        unsafe {
-            let rel = p_ptr.relation().as_ptr();
-            let mcxt = p_ptr.cx;
-            crate::pg_result(rel, || {
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
-                sift_pg_w5a_part_open_desc(rel, &s.d, s.part_id as u32, &mut part)
-            });
+impl CScopeSlot {
+    pub(crate) unsafe fn open_part(
+        &self,
+        p: &CScopeParts,
+    ) -> Result<core::ptr::NonNull<sift_pg_col::host::types::CSiftPart>, sift_host::SiftError> {
+        if let Some(part) = core::ptr::NonNull::new(self.part.get()) {
+            return Ok(part);
         }
-        s.part.set(part);
+        unsafe {
+            let _cx = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
+            let part = sift_pg_part_open_desc(Some(p.relation()), &self.d, self.part_id as u32)?;
+            self.part.set(part.as_ptr());
+            Ok(part)
+        }
     }
-    s.part.get()
+}
+pub(crate) unsafe fn slot_part_open(p: &CScopeParts, s: &CScopeSlot) -> *mut sift_pg_col::host::types::CSiftPart {
+    unsafe { crate::pg_result_val(p.base_relation(), || s.open_part(p)).as_ptr() }
 }
 
 sift_pg_base::from_zeros!(CGranViewWrap);

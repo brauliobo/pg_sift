@@ -10,7 +10,6 @@ use crate::scope::store::cfg::structs::{
     sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_granule_tags_exact, sift_pg_slot_phys_direct,
     sift_pg_view_open_project,
 };
-use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::list::cube::{
     CSiftScopeListCubeGroup, SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL,
 };
@@ -440,8 +439,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                 let p = &*p_ptr;
                 let s = &p.slots()[0];
                 let lim = end.min(s.base + s.ng);
-                let mut part_ptr = ptr::null_mut();
-                sift_pg_over_slot_part(&*p_ptr, s, &mut part_ptr)?;
+                let part_ptr = s.open_part(&*p_ptr)?.as_ptr();
                 let (mut mp, mut tp, mut ep) = (-1i32, -1i32, -1i32);
                 sift_pg_slot_phys_direct(&*p_ptr, s, cfg.member_leaf, false, &mut mp)?;
                 sift_pg_slot_phys_direct(&*p_ptr, s, cfg.time_leaf, false, &mut tp)?;

@@ -22,7 +22,6 @@ use crate::scope::store::cfg::structs::{
     sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_str_codes, sift_pg_granule_strs, sift_pg_rowbuf_is_group,
     sift_pg_slot_phys_direct, sift_pg_store_is_table,
 };
-use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::over::core::span_has;
 use core::ffi::{CStr, c_char};
 use core::ptr;
@@ -336,11 +335,9 @@ pub(crate) unsafe fn sift_f2s_member_mask(
             return Ok(());
         }
         let (cx, old) = super::pg_leaf::enter_temp_mcxt(c"sift scope member filter".as_ptr())?;
-        let mut part = ptr::null_mut();
-        let mut rs = sift_pg_over_slot_part(p, s, &mut part);
-        if rs.is_ok() {
-            rs = super::members_scan_rt::member_mask_probe_rust(p, &mut *part, leaf, local, members, keep);
-        }
+        let rs = s.open_part(p).and_then(|mut part| {
+            super::members_scan_rt::member_mask_probe_rust(p, part.as_mut(), leaf, local, members, keep)
+        });
         drop(old);
         sift_pg_base::pg::mcxt::pg_mcxt_delete(cx.cast());
         rs

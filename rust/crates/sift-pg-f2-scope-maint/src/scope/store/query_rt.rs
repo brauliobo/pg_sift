@@ -7,7 +7,6 @@ use crate::c::sift_host_free;
 use crate::f2::cube::abi::SiftScopeReadMaskC;
 pub(crate) use crate::f2::scope::common::{SIFT_PART_READ_PAGE_SIZE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP};
 pub(crate) use crate::host::sift_vis_snap_xmin as sift_pg_vis_snap_xmin;
-use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 
 pub(crate) use crate::scope::store::pg::{
     sift_pg_over_decode_rows, sift_pg_over_dv_delta_sink, sift_pg_over_dv_meta_excludes, sift_pg_over_owns_any_fkeys,
@@ -147,8 +146,7 @@ pub(crate) unsafe fn sift_rs_f2b_map_part_code(
     if s.map_code_known.get().test(u32::from(m_ptr.slot)) {
         return Ok(s.map_code[usize::from(m_ptr.slot)].get());
     }
-    let mut part = ptr::null_mut();
-    unsafe { sift_pg_over_slot_part(p_ptr, s, &mut part)? };
+    let part = unsafe { s.open_part(p_ptr)? }.as_ptr();
     let (rel, m) = (p_ptr.relation().as_ptr(), &*m_ptr);
     let mut code = -1i32;
     unsafe { sift_pg_part_dict_code(sift_pg_base::pg::held(rel), part, key_leaf, m.key.as_ptr().cast(), &mut code)? };

@@ -283,7 +283,7 @@ pub(crate) use sift_pg_dsa_get_addr as sift_pg_w6b_dsa_get_address;
 pub(crate) use sift_pg_fsm_note_orphans as sift_pg_w6b_fsm_note_orphans;
 pub(crate) use sift_pg_horizon_vac_begin as sift_pg_w4_horizon_begin;
 pub(crate) use sift_pg_mcxt_create_exact as sift_pg_w6b_mcxt_exact_create;
-pub(crate) use sift_pg_part_open_desc as sift_pg_w5a_part_open_desc;
+
 pub(crate) use sift_pg_part_read_sec as sift_pg_w6b_part_read_sec_alloc;
 pub(crate) use sift_pg_plan_cache_get as sift_pg_w4_plan_cache_get;
 pub(crate) use sift_pg_rel_is_index as sift_pg_w6a_rel_is_index;

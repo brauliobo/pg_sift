@@ -161,40 +161,24 @@ unsafe fn scopes_tier(
         Ok(due)
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_part_shape_run(
+pub(crate) unsafe fn part_shape(
     rel: Option<&HostRel>,
-    d_ptr: &CSiftPartDesc,
+    d: &CSiftPartDesc,
     part_id: u32,
-    ng: &mut u32,
-    nr: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    let d = unsafe { &*core::ptr::from_ref(d_ptr).cast::<CSiftPartDesc>() };
-    *ng = d.ngranules;
-    *nr = d.nrows;
-    if d.ngranules == 0 && d.nrows != 0 {
-        let (sc, old) = match unsafe { enter_temp_mcxt(c"sift scope part shape".as_ptr()) } {
-            Ok(v) => v,
-            Err(e) => return Err(e),
-        };
-        let mut pt = ptr::null_mut();
-        let rs = unsafe {
-            sift_pg_part_open_desc(
-                rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-                core::ptr::from_ref(d_ptr).cast(),
-                part_id,
-                &mut pt,
-            )
-        };
-        if rs.is_ok() {
-            let p = unsafe { &*pt };
-            *ng = p.hdr().ngranules;
-            *nr = p.hdr().nrows;
-        }
-        drop(old);
-        unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(sc.cast()) };
-        return rs;
+) -> Result<(u32, u64), sift_host::SiftError> {
+    if d.ngranules != 0 || d.nrows == 0 {
+        return Ok((d.ngranules, d.nrows));
     }
-    Ok(())
+    unsafe {
+        let (sc, old) = enter_temp_mcxt(c"sift scope part shape".as_ptr())?;
+        let shape = sift_pg_part_open_desc(rel, d, part_id).map(|p| {
+            let h = p.as_ref().hdr();
+            (h.ngranules, h.nrows)
+        });
+        drop(old);
+        sift_pg_base::pg::mcxt::pg_mcxt_delete(sc.cast());
+        shape
+    }
 }
 pub(crate) unsafe fn diff_parts(
     rel: *mut HostRel,
@@ -267,14 +251,7 @@ pub(crate) unsafe fn diff_parts(
                     d.unmerged_rows += pd.nrows.saturating_sub(pd.ndead);
                     continue;
                 }
-                let (mut ng, mut nr) = (0u32, 0u64);
-                sift_f2b_hook_part_shape_run(
-                    rel.cast::<sift_abi::HostRel>().as_ref(),
-                    &*core::ptr::from_ref(pd).cast(),
-                    pid as u32,
-                    &mut ng,
-                    &mut nr,
-                )?;
+                let (ng, nr) = part_shape(rel.as_ref(), pd, pid as u32)?;
                 if ng == 0 {
                     continue;
                 }

@@ -7,9 +7,8 @@ use super::sibling_preagg_rt::CPreaggPart;
 use super::slot_abi::{
     CPlanSnapshot, CSiftZone, sift_pg_w5a_build_col_map, sift_pg_w5a_col_map_info, sift_pg_w5a_corrupt,
     sift_pg_w5a_dv_granule, sift_pg_w5a_dv_read_stream, sift_pg_w5a_dv_visible_rows, sift_pg_w5a_note_window,
-    sift_pg_w5a_pag_single_day_check, sift_pg_w5a_part_granule_dir, sift_pg_w5a_part_open_desc,
-    sift_pg_w5a_part_read_nonnull_rows, sift_pg_w5a_part_section, sift_pg_w5a_seg_corrupt, sift_pg_w5a_xid_cache_init,
-    slot_part_open,
+    sift_pg_w5a_pag_single_day_check, sift_pg_w5a_part_granule_dir, sift_pg_w5a_part_read_nonnull_rows,
+    sift_pg_w5a_part_section, sift_pg_w5a_seg_corrupt, sift_pg_w5a_xid_cache_init, slot_part_open,
 };
 use super::slot_rt::sift_f2s_slot_leaf_exact;
 use super::structs::{CScopeDvGran, CScopeExcl, CScopeParts, CScopeSlot};
@@ -584,8 +583,8 @@ pub(crate) unsafe fn sift_f2s_parts_of_manifest(p: &CScopeParts, mr_ptr: &CManif
                     if !at_wm {
                         continue;
                     }
-                    let mut part = ptr::null_mut();
-                    sift_pg_w5a_part_open_desc(p.relation().as_ptr(), pd, e.part_id as u32, &mut part)?;
+                    let part =
+                        super::pg_leaf::sift_pg_part_open_desc(Some(p.relation()), pd, e.part_id as u32)?.as_ptr();
                     let ng = (*part).hdr().ngranules;
                     if ng == 0 {
                         continue;

@@ -11,7 +11,6 @@ use crate::scope::store::cfg::structs::{
     sift_pg_granule_strs, sift_pg_list_has_int, sift_pg_part_dict_load, sift_pg_slot_leaf_exact,
     sift_pg_slot_phys_direct, sift_pg_store_is_table,
 };
-use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::dim_infer::infer;
 use crate::scope::store::dims::ent_slot::sift_rs_f2b_dim_kex_selective;
 use crate::scope::store::dims::p1::finalize_dims;
@@ -114,8 +113,8 @@ impl<'a> DimReader<'a> {
             let _mcxt = PgMcxtGuard::switch(self.scratch.mcxt().as_ptr());
             let pidx = if sample == 0 { 0 } else { (*scan.input).nparts() - 1 };
             let p_ptr = scan.part_at(pidx)?;
-            let (s, mut part) = (&(&(*p_ptr).slots())[0], ptr::null_mut());
-            sift_pg_over_slot_part(&*p_ptr, s, &mut part)?;
+            let s = &(*p_ptr).slots()[0];
+            let part = s.open_part(&*p_ptr)?.as_ptr();
             let mut phys = -1i32;
             sift_pg_slot_phys_direct(&*p_ptr, s, leaf as i32, false, &mut phys)?;
             if phys < 0 {
@@ -163,8 +162,7 @@ impl DimStrRows<Strings> for DimReader<'_> {
             };
             self.slot = slot;
             let s = &p.slots()[slot];
-            let mut part = ptr::null_mut();
-            sift_pg_over_slot_part(p, s, &mut part)?;
+            let part = s.open_part(p)?.as_ptr();
             sift_pg_slot_phys_direct(p, s, leaf as i32, false, &mut self.phys)?;
             if is_child {
                 let st = p.f2_store();

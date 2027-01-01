@@ -8,7 +8,6 @@ use crate::scope::store::pg::phase_stats::sift_pg_dsa_get_addr;
 use crate::scope::store::structs::CScopeSlot;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::HostRel;
 pub(crate) use sift_f2_scope_store::store_pg_page_patch_records::BuildRange;
 use sift_f2_scope_store::store_pg_page_patch_records::PartHeaderData;
@@ -97,8 +96,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                 };
                 let rid = (*ranges.add(r)).id;
                 for k in 0..np as usize {
-                    let mut pt = ptr::null_mut();
-                    sift_pg_part_open_desc(fz.index, ds.add(k).cast(), rid as u32, &mut pt)?;
+                    let pt = sift_pg_part_open_desc(fz.index.as_ref(), &*ds.add(k).cast(), rid as u32)?.as_ptr();
                     let ng = (*(pt)).hdr().ngranules;
                     if ng == 0 {
                         continue;

@@ -152,8 +152,8 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
         let caller_cx = sift_pg_base::pg::mcxt_current();
         let (cx, old) = crate::f2::scope::store::common::mcxt_create_switch(Some(rel), c"sift bridge deletes", false);
         let res: Result<bool, sift_host::SiftError> = (|| {
-            let mut part = ptr::null_mut();
-            super::super::pg_leaf::sift_pg_part_open_desc(rel.as_ptr(), desc_ptr.cast(), part_id as u32, &mut part)?;
+            let part =
+                super::super::pg_leaf::sift_pg_part_open_desc(Some(rel), &*desc_ptr.cast(), part_id as u32)?.as_ptr();
             let mut dir: *const crate::shared::CGranuleDesc = ptr::null();
             super::super::slot_abi::sift_pg_w5a_part_granule_dir(rel, part, (&raw mut dir).cast())?;
             let mut dv = ptr::null_mut();

@@ -11,11 +11,11 @@ use crate::scope::store::chunk::cow::{
 use crate::scope::store::chunk::cow_plan::{cow_dir_write_cost_rs, sift_rs_f2b_cow_write_from};
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, range_within};
 use crate::scope::store::delta::journal::journal_header;
+use crate::scope::store::pg::part_manifest::open_derived_part;
 use crate::scope::store::pg_leaf::{
     count_cow_bytes, sift_pg_frozen_fxid, sift_pg_maint_can_write_since, sift_pg_maint_objects,
-    sift_pg_manifest_new_gen, sift_pg_part_open, sift_pg_part_open_desc, sift_pg_part_read_sec_bytes,
-    sift_pg_part_section, sift_pg_part_set_read_page_if_unset, sift_pg_part_write_cost, sift_pg_part_write_one,
-    sift_pg_seg_corrupt,
+    sift_pg_manifest_new_gen, sift_pg_part_open, sift_pg_part_read_sec_bytes, sift_pg_part_section,
+    sift_pg_part_set_read_page_if_unset, sift_pg_part_write_cost, sift_pg_part_write_one, sift_pg_seg_corrupt,
 };
 use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
 use crate::scope::store::{INVALID_BLOCK_NUMBER, SEC_SCOPE_HDR, SIFT_PAGE_PAYLOAD};
@@ -367,8 +367,7 @@ pub(crate) unsafe fn repack(
 ) -> Result<bool, SiftError> {
     unsafe {
         with_directory_context(c"sift scope cow repack", || {
-            let mut old_part = ptr::null_mut();
-            sift_pg_part_open_desc(rel.as_ptr(), core::ptr::from_mut(root).cast(), 0, &mut old_part)?;
+            let old_part = open_derived_part(rel, root)?.as_ptr();
             let hdr_sec = sift_pg_part_section(&*old_part, SEC_SCOPE_HDR);
             let Some(dir) = open_directory(Some(rel), &*old_part)? else { return Ok(true) };
             let old_dir = dir.raw;
@@ -448,8 +447,7 @@ pub(crate) unsafe fn link(
     staging: Option<&crate::shared::SiftPartDesc>,
     build: &mut SiftDerivedBuild<'_>,
 ) -> Result<(), SiftError> {
-    let mut p1 = ptr::null_mut();
-    unsafe { sift_pg_part_open_desc(rel.as_ptr(), core::ptr::from_ref(root).cast(), 0, &mut p1) }?;
+    let mut p1 = unsafe { open_derived_part(rel, root) }?.as_ptr();
     let frozen = sift_pg_frozen_fxid();
     if let Some(dj) = journal_header(Some(rel), unsafe { &*p1 })? {
         let mut base_rec: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -472,8 +470,7 @@ pub(crate) unsafe fn link(
             all_spans.extend_from_slice(dir.spans);
         }
         if let Some(stage) = staging {
-            let mut p2 = ptr::null_mut();
-            sift_pg_part_open_desc(rel.as_ptr(), core::ptr::from_ref(stage).cast(), 0, &mut p2)?;
+            let p2 = open_derived_part(rel, stage)?.as_ptr();
             if let Some(dir) = open_directory(Some(rel), &*p2)? {
                 all_spans.extend_from_slice(dir.spans);
             }
@@ -508,8 +505,7 @@ pub(crate) unsafe fn inspect_directory<T>(
 ) -> Result<T, SiftError> {
     unsafe {
         with_directory_context(c"sift scope cow inspect", || {
-            let mut part = ptr::null_mut();
-            sift_pg_part_open_desc(rel.as_ptr(), core::ptr::from_ref(root).cast(), 0, &mut part)?;
+            let part = open_derived_part(rel, root)?.as_ptr();
             let dir = open_directory(Some(rel), &*part)?;
             Ok(inspect(dir.map_or(&[], |d| d.spans)))
         })

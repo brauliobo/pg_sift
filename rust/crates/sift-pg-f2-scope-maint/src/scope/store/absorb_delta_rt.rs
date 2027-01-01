@@ -22,7 +22,6 @@ use crate::scope::store::Phase;
 use crate::scope::store::cfg::structs::{
     CScopeCfgFull, base_measures_of, sift_pg_f2_delta_attnum, sift_pg_slot_phys_direct,
 };
-use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::types::CGenMap;
 use core::mem::size_of;
@@ -70,8 +69,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
             if !found[i] {
                 continue;
             }
-            let mut part_ptr = ptr::null_mut();
-            sift_pg_part_open_desc(base.as_ptr().cast(), (&raw const descs[i]).cast(), pids[i], &mut part_ptr)?;
+            let part_ptr = sift_pg_part_open_desc(Some(base), &descs[i], pids[i])?.as_ptr();
             Phase::VerifyPartRows.visit();
             let mut dv_ptr = ptr::null_mut();
             sift_pg_dv_read_for_part(base, &descs[i], pids[i], part_ptr, &mut dv_ptr)?;
@@ -221,8 +219,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                             c"The scope summary counts column deltas of a part no partition holds.".as_ptr(),
                         );
                     };
-                    let mut part_ptr = ptr::null_mut();
-                    sift_pg_over_slot_part(p, s, &mut part_ptr)?;
+                    let part_ptr = s.open_part(p)?.as_ptr();
                     let ng = (*part_ptr).hdr().ngranules;
                     let deltas = settled_deltas(p.relation(), entry, p.mr.version, s.part_gen, ng, horizon_u64)?;
                     if let Some(deltas) = deltas {

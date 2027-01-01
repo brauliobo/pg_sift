@@ -12,7 +12,6 @@ use crate::scope::store::cfg::structs::{
     sift_pg_granule_str_codes, sift_pg_granule_strs, sift_pg_part_dict_load, sift_pg_preagg_part_open,
     sift_pg_slot_leaf_exact, sift_pg_utf8_valid,
 };
-use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::over::core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
 use crate::scope::store::pg::pred::finish_map_sort;
 use crate::scope::store::structs::CScopeSlot;
@@ -30,8 +29,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let st = p.f2_store();
-        let mut part_ptr = ptr::null_mut();
-        sift_pg_over_slot_part(p, s, &mut part_ptr)?;
+        let part_ptr = s.open_part(p)?.as_ptr();
         let mut pp_ptr = ptr::null();
         sift_pg_preagg_part_open(p.relation(), part_ptr, &mut pp_ptr)?;
         let cols = (*st.schema).cols;
@@ -411,8 +409,8 @@ unsafe fn map_leaf_complete(
                 return Ok(false);
             }
         }
-        let (p, mut part) = (p_ptr, ptr::null_mut());
-        sift_pg_over_slot_part(p_ptr, s, &mut part)?;
+        let p = p_ptr;
+        let part = s.open_part(p_ptr)?.as_ptr();
         let mut d_ptr = ptr::null();
         sift_pg_part_dict_load(p.base_relation(), part, k, &mut d_ptr)?;
         if !d_ptr.is_null() {

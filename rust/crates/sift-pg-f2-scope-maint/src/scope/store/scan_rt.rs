@@ -37,11 +37,8 @@ unsafe fn input_add(
     if d.ngranules == 0 {
         unsafe {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan.cx);
-            let mut pt = ptr::null_mut();
-            let st = sift_pg_part_open_desc(scan.rel, (&raw const d).cast(), part_id as u32, &mut pt);
-            if st.is_ok() {
-                d.ngranules = (*pt).hdr().ngranules;
-            }
+            let st = sift_pg_part_open_desc(scan.rel.as_ref(), &d, part_id as u32)
+                .map(|pt| d.ngranules = pt.as_ref().hdr().ngranules);
             drop(_mcxt);
             sift_pg_base::pg::mcxt::pg_mcxt_reset((scan.cx).cast());
             st?;

@@ -9,10 +9,9 @@ use crate::cube::object::part_at;
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::structs::CScopeCfgFull;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
-use crate::scope::store::refresh::rt::sift_f2b_hook_part_shape_run;
+use crate::scope::store::refresh::rt::part_shape;
 use crate::scope::store::types::{CGenMap, CManifestRead, sift_pg_limit_exceeded_err};
 use core::ptr;
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
 unsafe fn attach_lazy(
     p: &mut CScopeParts,
     old: &SiftScopeMetaC,
@@ -147,14 +146,7 @@ pub(crate) unsafe fn refresh_parts<'a>(
                 if !at_wm {
                     continue;
                 }
-                let (mut ng, mut nr) = (0u32, 0u64);
-                sift_f2b_hook_part_shape_run(
-                    rel.cast::<sift_abi::HostRel>().as_ref(),
-                    &*(pd as *const CSiftPartDesc).cast(),
-                    e.part_id as u32,
-                    &mut ng,
-                    &mut nr,
-                )?;
+                let (ng, _) = part_shape(rel.as_ref(), pd, e.part_id as u32)?;
                 if ng == 0 {
                     continue;
                 }

@@ -11,7 +11,6 @@ use crate::cube::object::root_at;
 use crate::f2::cube::abi::{SiftScopeMonthBucketC, SiftScopeNeedMaskC, SiftScopeReadMaskC, SiftScopeRowsFullC};
 use crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord;
 use crate::f2::cube::topk::{sift_rs_f2a_scope_monthmap_buckets, sift_rs_f2a_scope_monthmap_nmonths};
-use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 
 use core::ptr;
 
@@ -255,8 +254,7 @@ pub(crate) unsafe fn materialize_gone(
                 let (slot_idx, g, rows) = (gr.slot_idx, gr.g, &gr.rows);
                 let n = rows.len() as u32;
                 let s = &p.slots()[slot_idx as usize];
-                let mut part = ptr::null_mut();
-                sift_pg_over_slot_part(p, s, &mut part)?;
+                let part = s.open_part(p)?.as_ptr();
                 let gcx = p.granule_cx()?;
                 let mut r = SiftScopeRowsFullC::default();
                 r.want_filter = p.meta_excl_covered;

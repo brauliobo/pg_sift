@@ -8,8 +8,8 @@ use crate::scope::store::caches::CGonePartsKey;
 use crate::scope::store::over::core::CSiftMeasMask;
 pub(crate) use crate::scope::store::pg::{
     sift_pg_cache_create_cx, sift_pg_f2_key_set_bounds, sift_pg_f2_key_set_in, sift_pg_mcxt_of,
-    sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store, sift_pg_over_pairs_get, sift_pg_over_slot_part,
-    sift_pg_probe_env, sift_pg_probe_register_syscache, sift_pg_tid_hash_find_batch,
+    sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store, sift_pg_over_pairs_get, sift_pg_probe_env,
+    sift_pg_probe_register_syscache, sift_pg_tid_hash_find_batch,
 };
 use crate::scope::store::pg_leaf::sift_pg_part_section;
 use crate::scope::store::structs::{CScopeDvDeltaEntry, CScopeParts, CScopeSlabCacheEntry, CScopeSlot};
@@ -281,8 +281,7 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
         *hits_tid_out = ptr::null_mut();
         *hits_gran_out = ptr::null_mut();
         *nhits_out = 0;
-        let mut part = ptr::null_mut();
-        sift_pg_over_slot_part(p, s, &mut part)?;
+        let part = s.open_part(p)?.as_ptr();
         if sift_pg_part_section(&*part, SEC_TID_HASH).is_null() || u64::from(nmiss) * 2 >= u64::from(s.ng) {
             return Ok(());
         }

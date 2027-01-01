@@ -6,7 +6,6 @@ use crate::f2::cube::abi::SiftScopePreaggCellC;
 use crate::scope::store::cfg::structs::{
     CPartDict, sift_pg_part_dict_load, sift_pg_slot_leaf_exact, sift_pg_slot_phys_direct,
 };
-use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::dims::decode_rt::sift_f2s_dim_canon_str;
 use crate::scope::store::pg::sift_pg_w4_derived_granule_span;
 use crate::scope::store::pg::{
@@ -89,7 +88,7 @@ pub(super) unsafe fn load_dim_maps(
             sift_pg_part_dict_load(Some(index), ppart, leaf, &mut dict)?;
             if dict.is_null() {
                 if base_part.is_null() {
-                    sift_pg_over_slot_part(p, s, base_part)?;
+                    *base_part = s.open_part(p)?.as_ptr();
                 }
                 sift_pg_part_dict_load(p.base_relation(), *base_part, leaf, &mut dict)?;
             }

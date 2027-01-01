@@ -6,7 +6,6 @@ use crate::scope::store::cfg::structs::{
     CChunkRef, CGranuleView, CRowBuf, sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_str_codes,
     sift_pg_granule_strs, sift_pg_part_dict_load, sift_pg_rowbuf_is_group, sift_pg_slot_leaf_exact,
 };
-use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::list::lineage::opt_some_slice;
 use crate::scope::store::list::lineage::{ListEnumLeafFfi, sift_rs_f2b_list_fold_granule, sift_rs_f2b_list_slab_row};
 use crate::scope::store::list::meas_exec::{
@@ -159,8 +158,7 @@ unsafe fn decode_one_list(
                 if coded {
                     let (gd_part, mut pd) = (gd.part, ptr::null());
                     if gd_part {
-                        let mut part = ptr::null_mut();
-                        sift_pg_over_slot_part(p, s, &mut part)?;
+                        let part = s.open_part(p)?.as_ptr();
                         sift_pg_part_dict_load(p.base_relation(), part, ephys, &mut pd)?;
                     }
                     el_ffi[k].is_code = true;
@@ -243,7 +241,7 @@ pub(crate) unsafe fn sift_f2s_leaf_path_exact(p_ptr: &CScopeParts, s: &CScopeSlo
             for ex_e in exc {
                 if i32::from(ex_e.col) == phys {
                     if part.is_null() {
-                        sift_pg_over_slot_part(p_ptr, s, &mut part)?;
+                        part = s.open_part(p_ptr)?.as_ptr();
                         let mut gd_p = ptr::null();
                         sift_pg_over_slot_gdir(p_ptr, s, &mut gd_p)?;
                         gdir = gd_p.cast();

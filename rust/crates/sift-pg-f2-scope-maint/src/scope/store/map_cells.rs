@@ -43,8 +43,7 @@ const _: () = assert!(size_of::<CSiftGranuleDict>() == 40);
 const _: () = assert!(size_of::<CSiftStrCell>() == 16);
 
 use super::pg::{
-    sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_open_cols, sift_pg_granule_strs, sift_pg_over_slot_part,
-    sift_pg_w4_granule_tags,
+    sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_open_cols, sift_pg_granule_strs, sift_pg_w4_granule_tags,
 };
 use super::query_rt::sift_pg_preagg_gran_step as sift_f2b_hook_preagg_gran_step;
 use super::query_rt::sift_pg_preagg_ngranules as sift_f2b_hook_preagg_ngranules;
@@ -130,8 +129,7 @@ impl CellBatch<'_> {
     pub(crate) unsafe fn granule(self, p: &CScopeParts, s: &CScopeSlot, g: u32) -> Result<(), SiftError> {
         let Self { rows, leaves, cells, out } = self;
         unsafe {
-            let mut part = ptr::null_mut();
-            sift_pg_over_slot_part(p, s, &mut part)?;
+            let part = s.open_part(p)?.as_ptr();
             let (view, n) = sift_pg_granule_open_cols(p.relation(), part, g, leaves)?;
             let schema = &*p.f2_store().schema;
             let mut iv: Vec<i64> = Vec::new();

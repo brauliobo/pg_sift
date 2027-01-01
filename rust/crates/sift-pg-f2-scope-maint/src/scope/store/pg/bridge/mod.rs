@@ -7,7 +7,6 @@ use crate::scope::store::ent_rt::{SIFT_F2S_NEED_ALL, SIFT_F2S_NEED_MEMBER, decod
 use crate::scope::store::list::lineage::opt_some_slice;
 use crate::scope::store::over::core::CSiftF2sSink;
 use crate::scope::store::pg::host_try_copy;
-use crate::scope::store::pg::part_manifest::sift_pg_part_open_desc;
 use crate::scope::store::pg::phase_stats::sift_pg_w5a_store_time_cols;
 use crate::scope::store::scan_storage::CSiftScopeStorage;
 use crate::scope::store::slot_abi::CGranViewWrap;
@@ -207,25 +206,6 @@ pub(crate) unsafe fn sift_pg_w5a_read_mask(
         crate::scope::store::pg::pg_try_copy(|| {
             crate::scope::store::route_rt::sift_f2s_read_mask(p, &*p.meta, keys, &p.changed, span, mask);
         })
-    }
-}
-pub(crate) unsafe fn sift_pg_over_slot_part(
-    p: &crate::scope::store::structs::CScopeParts,
-    sl: &CScopeSlot,
-    out: *mut *mut sift_pg_col::host::types::CSiftPart,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if sl.part.get().is_null() {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
-            let mut pt = ptr::null_mut();
-            let st =
-                sift_pg_part_open_desc(p.relation().as_ptr(), (&raw const sl.d).cast(), sl.part_id as u32, &mut pt);
-            drop(_mcxt);
-            st?;
-            sl.part.set(pt);
-        }
-        *out = sl.part.get();
-        Ok(())
     }
 }
 sift_pg_base::pg_plain_fns! {

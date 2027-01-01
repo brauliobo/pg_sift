@@ -55,9 +55,12 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
             c"sift scope fused part",
             false,
         );
-        let (mut store, mut part) = (ptr::null_mut(), ptr::null_mut());
+        let mut store = ptr::null_mut();
         crate::pg_result(fz.index, || sift_pg_f2_store_open(fz.index.cast::<sift_abi::HostRel>().as_ref(), &mut store));
-        crate::pg_result(fz.index, || sift_pg_w5a_part_open_desc(fz.index, d.cast(), part_id as u32, &mut part));
+        let part = crate::pg_result_val(fz.index.as_ref(), || {
+            sift_pg_part_open_desc(fz.index.as_ref(), &*d.cast(), part_id as u32)
+        })
+        .as_ptr();
         let ngranules = (*part.cast::<sift_pg_col::host::types::CSiftPart>()).hdr().ngranules;
         if ngranules > 0 {
             if fz.wb.is_null() {

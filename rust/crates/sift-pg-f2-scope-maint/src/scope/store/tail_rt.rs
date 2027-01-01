@@ -1,8 +1,6 @@
 use super::INVALID_BLOCK_NUMBER;
 use super::pack_open::CSiftManifestScopeRef;
-use super::pg_leaf::{
-    sift_pg_manifest_new_gen, sift_pg_part_open, sift_pg_part_open_desc, sift_pg_part_read_sec, sift_pg_part_section,
-};
+use super::pg_leaf::{sift_pg_manifest_new_gen, sift_pg_part_open, sift_pg_part_read_sec, sift_pg_part_section};
 use super::scan_storage::sift_rs_f2b_write_sections;
 use crate::f2::consts::{
     SEC_SCOPE_COW_DIR, SEC_SCOPE_HDR, SIFT_FSM_META_SLAB, SIFT_TAIL_MAX_PIECES, SIFT_TAIL_MOVE_BLOCKS,
@@ -13,6 +11,7 @@ use crate::f2::preagg::derived_maint_api::tail::take_tail_room;
 use crate::host::UncommittedGuard;
 use crate::scope::store::cfg::hooks::sift_rs_f2b_cow_dir_any_moved;
 use crate::scope::store::chunk::cow::{CScopeCowDir, cow_spans_mut, encode_directory, open_directory};
+use crate::scope::store::pg::part_manifest::open_derived_part;
 use crate::scope::store::types::{
     CSecInput, CSiftExtent, CSiftPartMove, sift_pg_col_meta_high_water, sift_pg_derived_get,
     sift_pg_derived_ledger_write_below, sift_pg_derived_move_idle_tail, sift_pg_derived_part_hi_block,
@@ -78,15 +77,6 @@ fn raise_cut(p: &sift_pg_col::host::types::CSiftPart, hw: u32, cut: &mut u32) ->
     true
 }
 
-unsafe fn open_part_desc<T>(
-    ix: &sift_abi::HostRel,
-    part: *const T,
-) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
-    let mut rt_ptr = ptr::null_mut();
-    unsafe { sift_pg_part_open_desc(ix.as_ptr().cast(), part.cast(), 0, &mut rt_ptr) }?;
-    Ok(rt_ptr)
-}
-
 #[inline]
 fn collect_chunk(
     p_ptr: &sift_pg_col::host::types::CSiftPart,
@@ -120,7 +110,7 @@ pub(crate) unsafe fn sift_f2b_hook_relocate_tail_run(
             let mut r = SiftDerivedRecord::default();
             sift_pg_derived_get(prev, i, &mut r)?;
             if r.link.derived_gen != 0 {
-                let pt = open_part_desc(ix, &raw const r.part)?;
+                let pt = open_derived_part(ix, &r.part)?.as_ptr();
                 if !sift_pg_part_section(&*pt, SEC_SCOPE_COW_DIR).is_null() {
                     has_cow = true;
                     break;
@@ -175,7 +165,7 @@ unsafe fn relocate_tail_in_cx(
             if rec.link.derived_gen == 0 {
                 continue;
             }
-            let rt_ptr = open_part_desc(ix, &raw const rec.part)?;
+            let rt_ptr = open_derived_part(ix, &rec.part)?.as_ptr();
             let rt = &*rt_ptr;
             if sift_pg_part_section(&*rt_ptr, SEC_SCOPE_COW_DIR).is_null() {
                 if seen.insert(rt.hdr().part_gen) {
@@ -265,7 +255,7 @@ unsafe fn relocate_tail_exec(
                 if rec.link.derived_gen == 0 {
                     continue;
                 }
-                let rt_ptr = open_part_desc(ix, &raw const rec.part)?;
+                let rt_ptr = open_derived_part(ix, &rec.part)?.as_ptr();
                 let mut rpw = 0u64;
                 if sift_pg_part_section(&*rt_ptr, SEC_SCOPE_COW_DIR).is_null()
                     || !sift_pg_derived_part_touches_tail(rt_ptr, cut, &mut rpw)
@@ -362,7 +352,7 @@ unsafe fn relocate_tail_exec(
                 &mvg,
                 &mvb,
             );
-            let rt_ptr = open_part_desc(ix, &raw const r.part)?;
+            let rt_ptr = open_derived_part(ix, &r.part)?.as_ptr();
             let Some(old) = open_directory(Some(ix), &*rt_ptr)? else { continue };
             let ds = size_of::<CScopeCowDir>() + core::mem::size_of_val(old.spans);
             let nd = crate::scope::store::common::host_palloc(ds, false)?.cast::<CScopeCowDir>();

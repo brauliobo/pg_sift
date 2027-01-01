@@ -227,13 +227,8 @@ pub(crate) unsafe fn sift_pg_w6a_bridge_part_extents<D>(
         }?;
         let d = &*desc.cast::<CSiftPartDesc>();
         if (d.ext_flags & 1) == 0 {
-            let mut part = ptr::null_mut();
-            crate::scope::store::pg::part_manifest::sift_pg_part_open_desc(
-                rel.as_ptr(),
-                ptr::from_ref(d).cast(),
-                part_id as u32,
-                &mut part,
-            )?;
+            let part =
+                crate::scope::store::pg::part_manifest::sift_pg_part_open_desc(Some(rel), d, part_id as u32)?.as_ptr();
             if !(*(part)).is_packed {
                 return sift_pg_part_blocks(part, nblocks_out, blocks_out);
             }

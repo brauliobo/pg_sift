@@ -5,14 +5,12 @@ use crate::scope::store::cfg::structs::{
     CScopeCfgFull, sift_pg_granule_ints, sift_pg_granule_tags_exact, sift_pg_rowbuf_is_group, sift_pg_slot_phys_direct,
     sift_pg_view_open_project,
 };
-use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::list::cube::{CSiftScopeListCubeGroup, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
 use crate::scope::store::maps_rt::scale_time;
 use crate::scope::store::slot_abi::CGranViewWrap;
 use crate::scope::store::slot_meta_rt::sift_f2s_granule_gone;
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::shared::CRowBuf;
-use core::ptr;
 use sift_f2_cube::list_cube::ListCubeBuilder;
 use sift_f2_cube::shape::{scope_day_of, scope_month_of};
 use std::collections::HashSet;
@@ -86,8 +84,7 @@ unsafe fn open_granule_filtered(
     member_filter: Option<&[i64]>,
 ) -> Result<Option<OpenedGranule>, sift_host::SiftError> {
     unsafe {
-        let mut part_ptr = ptr::null_mut();
-        sift_pg_over_slot_part(p, s, &mut part_ptr)?;
+        let part_ptr = s.open_part(p)?.as_ptr();
         let ncols = usize::from((*part_ptr).hdr().ncols);
         let mut want = vec![false; ncols.max(1)];
         let mp = mark_leaf(p, s, cfg.member_leaf, &mut want)?;

@@ -8,7 +8,6 @@ use crate::scope::store::cfg::structs::{
     CBuildSharedCodecs, CF2Store, CScopeCfgFull, sift_pg_def_map_key, sift_pg_part_dict_load, sift_pg_slot_leaf_exact,
     sift_pg_slot_phys_direct,
 };
-use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::list::meas_exec::{
     CSiftScopeListMeasures, ListColMetaFfi, ListP1ColFfi, sift_rs_f2b_list_entry_mask, sift_rs_f2b_list_reads,
     sift_rs_f2b_list_value_leaf, sift_rs_f2b_lists_buckets_match, sift_rs_f2b_lists_from_p1, sift_rs_f2b_lists_infer,
@@ -246,8 +245,8 @@ impl ListInferHost for CursorListInferHost<'_> {
         unsafe {
             let p_ptr = self.0.part_at(si)?;
             let p = &*p_ptr;
-            let (s, mut part) = (&p.slots()[0], ptr::null_mut());
-            sift_pg_over_slot_part(&*p_ptr, s, &mut part)?;
+            let s = &p.slots()[0];
+            let part = s.open_part(&*p_ptr)?.as_ptr();
             let pphys = phys_direct(&*p_ptr, s, i32::from(parent))?;
             let vphys = phys_direct(&*p_ptr, s, i32::from(val))?;
             let mut pv_exact = pphys >= 0 && vphys >= 0;

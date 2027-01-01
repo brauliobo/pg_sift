@@ -487,17 +487,9 @@ pub(crate) unsafe fn sift_f2s_parts_rows(p: &CScopeParts) -> u64 {
             |idx| {
                 let slot = &raw[idx as usize];
                 Phase::PartRunsRows.visit();
-                let (mut count, mut rows) = (0, 0);
-                crate::pg_try_fn(rel, || {
-                    super::refresh::rt::sift_f2b_hook_part_shape_run(
-                        rel.cast::<sift_abi::HostRel>().as_ref(),
-                        &slot.d,
-                        slot.part_id as u32,
-                        &mut count,
-                        &mut rows,
-                    )
-                });
-                (count, rows)
+                crate::pg_result_val(rel.as_ref(), || {
+                    super::refresh::rt::part_shape(rel.as_ref(), &slot.d, slot.part_id as u32)
+                })
             },
             |idx, g| {
                 let desc = sift_f2s_slot_gdesc(p, &raw[idx as usize], g);
