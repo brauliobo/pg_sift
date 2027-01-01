@@ -1,6 +1,6 @@
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, NO_LOCK, ROW_EXCLUSIVE_LOCK, SHARE_LOCK, cm_rel_info, sift_cpg_get_attnum, sift_cpg_index_close,
-    sift_cpg_index_open, sift_cpg_pfree, sift_cpg_rel_close,
+    sift_cpg_index_open, sift_cpg_pfree,
 };
 use crate::host::f1::{sift_conn_parse, sift_conn_specs_free};
 use crate::host::table::sift_rs_col_ops_for_build;
@@ -161,37 +161,35 @@ pub unsafe fn sift_r3_lock_prelock_parent_try(table: u32, att: i16, ops: &SiftCo
         if sift_r3_lock_held_by_me(table, SHARE_LOCK) || parent_held_strong(table)? {
             return Ok(());
         }
-        let parent = crate::common::try_open_rel_op(table, ACCESS_SHARE_LOCK)?;
-        if parent.is_null() {
+        let Some(parent) =
+            sift_pg_base::pg::OpenRel::<sift_abi::HostRel>::existing(table, sift_pg_base::pg::LockMode::ACCESS_SHARE)?
+        else {
+            return Ok(());
+        };
+        if !cm_rel_info(parent.as_ptr()).plain_heap {
             return Ok(());
         }
-        let run = (|| -> Result<(), SiftError> {
-            if !cm_rel_info(parent.cast()).plain_heap {
-                return Ok(());
-            }
-            let major = access::sift_cm_format_flags(ops.as_ptr().cast()).major as u16;
-            let pidx = host_out(0u32, |out, eb| {
-                crate::host::table::sift_rs_conn_serving_index(parent.cast(), att, major, out, eb)
+        let major = access::sift_cm_format_flags(ops.as_ptr().cast()).major as u16;
+        let pidx = host_out(0u32, |out, eb| {
+            crate::host::table::sift_rs_conn_serving_index(parent.as_ptr(), att, major, out, eb)
+        })?;
+        if pidx == 0 {
+            return Ok(());
+        }
+        let idx = host_out(ptr::null_mut(), |out, eb| sift_cpg_index_open(pidx, ACCESS_SHARE_LOCK, out, eb))?;
+        let ready = host_out(false, |out, eb| {
+            access::sift_cm_journal_ready(ops.as_ptr().cast(), parent.as_ptr().cast(), idx.cast(), out, eb)
+        });
+        sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
+        if !ready? && !parent_held_strong(table)? {
+            let acquired = host_out(false, |out, eb| {
+                access::sift_cm_try_lock(parent.as_ptr().cast(), i64::from(SHARE_LOCK), out, eb)
             })?;
-            if pidx == 0 {
-                return Ok(());
+            if !acquired && !parent_held_strong(table)? {
+                host_result!(access::sift_cm_lock(parent.as_ptr().cast(), i64::from(SHARE_LOCK)))?;
             }
-            let idx = host_out(ptr::null_mut(), |out, eb| sift_cpg_index_open(pidx, ACCESS_SHARE_LOCK, out, eb))?;
-            let ready = host_out(false, |out, eb| {
-                access::sift_cm_journal_ready(ops.as_ptr().cast(), parent, idx.cast(), out, eb)
-            });
-            sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
-            if !ready? && !parent_held_strong(table)? {
-                let acquired =
-                    host_out(false, |out, eb| access::sift_cm_try_lock(parent, i64::from(SHARE_LOCK), out, eb))?;
-                if !acquired && !parent_held_strong(table)? {
-                    host_result!(access::sift_cm_lock(parent, i64::from(SHARE_LOCK)))?;
-                }
-            }
-            Ok(())
-        })();
-        sift_cpg_rel_close(parent.cast(), ACCESS_SHARE_LOCK);
-        run
+        }
+        Ok(())
     }
 }
 pub fn sift_r3_lock_get_conflicts_try(relid: u32, mode: c_int) -> Result<Vec<CVxidConflict>, SiftError> {

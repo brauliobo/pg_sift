@@ -3,7 +3,7 @@
 #[cfg(feature = "host-pg")]
 use crate::leaves::access;
 #[cfg(feature = "host-pg")]
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 #[cfg(feature = "host-pg")]
 use core::ptr;
 #[cfg(feature = "host-pg")]
@@ -69,17 +69,6 @@ pub unsafe fn palloc_array<T>(count: usize, zero: bool) -> Result<*mut T, SiftEr
 
 ///
 /// # Safety
-/// Must be called on a PostgreSQL backend thread.
-#[cfg(feature = "host-pg")]
-#[inline]
-pub fn try_open_rel_op(relid: u32, lockmode: c_int) -> Result<*mut c_void, SiftError> {
-    host_out(ptr::null_mut(), |out, eb| unsafe {
-        access::sift_cm_try_open(u64::from(relid), i64::from(lockmode), out, eb)
-    })
-}
-
-///
-/// # Safety
 /// Must be called on a PostgreSQL backend thread; pointers must be valid C strings or null.
 #[cfg(feature = "host-pg")]
 #[inline]
@@ -127,15 +116,16 @@ pub fn col_ops_for_index(index: &sift_abi::HostRel) -> Result<*const c_void, Sif
     host_out(ptr::null(), |out, eb| unsafe { crate::host::table::sift_rs_col_ops_of_major(major as u16, out, eb) })
 }
 
-/// Reads an optional C-string PG function argument (`NULL` -> null pointer).
+/// Reads an optional C-string PG function argument (`NULL` -> `None`).
 #[cfg(feature = "host-pg")]
 #[inline]
-pub fn arg_cstr_opt(fcinfo: &sift_abi::HostCallInfo, argno: c_int) -> Result<*mut c_char, SiftError> {
+pub fn arg_cstr_opt(fcinfo: &sift_abi::HostCallInfo, argno: c_int) -> Result<Option<&core::ffi::CStr>, SiftError> {
     if fcinfo.args().is_null(argno as usize) {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     // SAFETY: extracts non-null text arg as C string.
-    host_out(ptr::null_mut(), |out, eb| unsafe { sift_cpg_arg_cstr(fcinfo.as_ptr(), argno, out, eb) })
+    let p = host_out(ptr::null_mut(), |out, eb| unsafe { sift_cpg_arg_cstr(fcinfo.as_ptr(), argno, out, eb) })?;
+    Ok((!p.is_null()).then(|| unsafe { core::ffi::CStr::from_ptr(p) }))
 }
 
 /// Reads an optional `i32` PG function argument (`NULL` -> `0`).

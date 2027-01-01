@@ -234,8 +234,8 @@ pub(super) unsafe fn check_select(spec: &SiftScopeSpec, rel: &HostRel, att: i16)
         let qcol = sift_r3_proj_quote_ident(core::ffi::CStr::from_ptr(col))?;
         let qrole = sift_r3_proj_quote_ident(core::ffi::CStr::from_ptr(uc.label))?;
         let qtbl = crate::am::relation_access::sift_r3_proj_source_qualname(oid)?;
-        let (kn, rname, cs, qcs) = (sv.key_name.to_string_lossy(), rel.name(), cstr_lossy(col), cstr_lossy(qcol));
-        let (qts, qrs) = (cstr_lossy(qtbl), cstr_lossy(qrole));
+        let (kn, rname, cs, qcs) = (sv.key_name.to_string_lossy(), rel.name(), cstr_lossy(col), qcol.to_string_lossy());
+        let (qts, qrs) = (qtbl, qrole.to_string_lossy());
         raise_err(
             17,
             &format!("scope \"{kn}\": permission denied for column \"{cs}\" of table \"{rname}\""),

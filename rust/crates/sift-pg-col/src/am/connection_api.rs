@@ -1,9 +1,8 @@
 use crate::am::index_api::sift_col_is_index;
 use crate::am::index_options::CSiftColRel;
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, SIFT_FORMAT_MAJOR, cm_col_ops, cm_rel_info, option_text, sift_cpg_index_close,
-    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_nblocks,
-    sift_r3_raise_err_try,
+    ACCESS_SHARE_LOCK, SIFT_FORMAT_MAJOR, cm_col_ops, cm_rel_info, option_text, sift_cpg_mcxt_create,
+    sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_nblocks, sift_r3_raise_err_try,
 };
 use crate::am::sql::conn_fill_none_try;
 use crate::am::tramps::{CChainRootsPrefix, SIFT_KLL_COLUMNS_PER_PART};
@@ -208,21 +207,19 @@ pub unsafe fn col_track_entry_try(trigger: u32) -> Result<*mut CColTrackEntry, S
                 let mut flags = access::CmIndexFlags::default();
                 host_result!(access::sift_cm_index_flags(idx_oid, 0, &mut flags))?;
                 if flags.live {
-                    let idx = host_out(ptr::null_mut(), |o, eb| {
-                        access::sift_cm_try_open(idx_oid as u64, ACCESS_SHARE_LOCK as i64, o, eb)
-                    })?;
-                    if !idx.is_null() {
-                        let ops_res = if sift_col_is_index(idx.cast()) {
-                            if crate::host::agg::sift_index_quarantined(idx.cast()) {
+                    if let Some(idx) = sift_pg_base::pg::OpenRel::<sift_abi::HostRel>::existing(
+                        idx_oid,
+                        sift_pg_base::pg::LockMode::ACCESS_SHARE,
+                    )? {
+                        ops = if sift_col_is_index(idx.as_ptr().cast()) {
+                            if crate::host::agg::sift_index_quarantined(idx.as_ptr().cast()) {
                                 Ok(ptr::null())
                             } else {
-                                cm_col_ops(&*idx.cast::<sift_abi::HostRel>())
+                                cm_col_ops(&idx)
                             }
                         } else {
                             Ok(ops)
-                        };
-                        sift_cpg_index_close(idx.cast(), ACCESS_SHARE_LOCK);
-                        ops = ops_res?;
+                        }?;
                     }
                 }
             }

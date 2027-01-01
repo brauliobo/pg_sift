@@ -3,7 +3,6 @@ use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, SIFT_CONN_NO_JOURNAL, SIFT_FORMAT_MAJOR, cm_peek_format, cm_rel_info, sift_cpg_index_close,
 };
 use crate::am::tramps::{sift_col_is_index, sift_col_options_row_key};
-use crate::leaves::access;
 use crate::scope::decl::{
     SiftScopeLegC, sift_rs_scope_legs_find, sift_rs_scope_path_index, sift_rs_scope_resolve, sift_rs_scope_stamp_key,
 };
@@ -30,21 +29,20 @@ pub unsafe extern "C" fn sift_scope_fact_oid(owner: *mut sift_abi::HostRel) -> u
 pub unsafe extern "C" fn sift_scope_is_journal(oid: u32) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
-            let idx = host_out(ptr::null_mut(), |o, eb| {
-                access::sift_cm_try_open(oid as u64, ACCESS_SHARE_LOCK as i64, o, eb)
-            })?;
-            if idx.is_null() {
+            let Some(idx) = sift_pg_base::pg::OpenRel::<sift_abi::HostRel>::existing(
+                oid,
+                sift_pg_base::pg::LockMode::ACCESS_SHARE,
+            )?
+            else {
                 return Ok(());
-            }
-            let res = if sift_col_is_index(idx.cast())
-                && sift_pg_base::cstr::cstr_bytes(sift_col_options_row_key(idx.cast())) == b"ctid"
-            {
-                cm_peek_format(&*idx.cast::<sift_abi::HostRel>()).map(|(_, maj, _)| maj == SIFT_FORMAT_MAJOR as u16)
-            } else {
-                Ok(false)
             };
-            sift_cpg_index_close(idx.cast(), ACCESS_SHARE_LOCK);
-            *out = res?;
+            *out = if sift_col_is_index(idx.as_ptr().cast())
+                && sift_pg_base::cstr::cstr_bytes(sift_col_options_row_key(idx.as_ptr().cast())) == b"ctid"
+            {
+                cm_peek_format(&idx)?.1 == SIFT_FORMAT_MAJOR as u16
+            } else {
+                false
+            };
             Ok(())
         })
     }

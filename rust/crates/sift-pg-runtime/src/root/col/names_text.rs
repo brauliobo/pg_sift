@@ -5,12 +5,10 @@ use sift_col_am::names_text::{NamesMode, find_option_ref, is_list_mode, rewrite_
 pub use sift_pg_col::host::types::{SiftNameChange, SiftNameKind};
 use sift_pg_table::host_helpers::host_strdup_bytes;
 fn pg_quote_ident(name: &[u8]) -> Vec<u8> {
-    unsafe {
-        let mut nul = Vec::with_capacity(name.len() + 1);
-        nul.extend_from_slice(name);
-        nul.push(0);
-        sift_flip7_quote_identifier(CStr::from_bytes_until_nul(&nul).expect("terminated")).to_bytes().to_vec()
-    }
+    let mut nul = Vec::with_capacity(name.len() + 1);
+    nul.extend_from_slice(name);
+    nul.push(0);
+    sift_flip7_quote_identifier(CStr::from_bytes_until_nul(&nul).expect("terminated")).into_bytes()
 }
 pub unsafe fn sift_names_list_option(
     option: *const c_char,

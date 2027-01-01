@@ -4,7 +4,7 @@ use sift_abi::pg::INVALID_BUFFER;
 use sift_abi::{HostRel, HostSlot};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_core::c::sift_host_free;
+
 use sift_pg_sys::pg::ScanKeyData;
 const SIFT_DSM_NAME_LEN: usize = 40;
 const NOTES_MAX: usize = 24;
@@ -126,18 +126,15 @@ pub fn sift_rs_col_projection_index_sql(
 ) -> Result<usize, SiftError> {
     unsafe {
         let qname = sift_r3_proj_source_qualname(source_oid)?;
-        let qname_s = sift_pg_base::cstr::cstr_lossy(qname).into_owned();
-        sift_host_free(qname);
         let qidx = sift_r3_proj_quote_ident(index_name)?;
-        let qidx_s = sift_pg_base::cstr::cstr_lossy(qidx).into_owned();
         let mut sql = String::with_capacity(128);
         sql.push_str("CREATE INDEX ");
         if concurrently {
             sql.push_str("CONCURRENTLY ");
         }
-        sql.push_str(&qidx_s);
+        sql.push_str(&qidx.to_string_lossy());
         sql.push_str(" ON ");
-        sql.push_str(&qname_s);
+        sql.push_str(&qname);
         sql.push_str(" USING sift_col (");
         for (i, &bytes) in leaves.iter().enumerate() {
             let leaf = core::str::from_utf8(cbytes_of(bytes)).unwrap_or("");

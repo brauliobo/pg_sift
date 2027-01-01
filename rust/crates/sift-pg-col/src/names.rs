@@ -56,9 +56,8 @@ struct CListLookupItem {
     bypass: *const c_char,
 }
 
-pub unsafe fn sift_flip7_quote_identifier(ident: &CStr) -> &CStr {
-    // PostgreSQL returns the input or a copy in the current context.
-    unsafe { sift_r3_proj_quote_ident(ident).ok().filter(|p| !p.is_null()).map_or(ident, |p| CStr::from_ptr(p)) }
+pub fn sift_flip7_quote_identifier(ident: &CStr) -> std::ffi::CString {
+    sift_r3_proj_quote_ident(ident).unwrap_or_else(|_| ident.to_owned())
 }
 
 pub unsafe fn rewrite_option(mode: NamesMode, text: &CStr, host: u32, chg: &SiftNameChange) -> Option<String> {
@@ -428,8 +427,7 @@ pub(crate) fn sift_cm_names_rekey_attribute(
             return Ok(());
         }
         let qname = sift_r3_proj_source_qualname(index2.oid())?;
-        let (iname, from_s, to_s, qn) =
-            (index2.name(), from.to_string_lossy(), to.to_string_lossy(), cstr_lossy(qname));
+        let (iname, from_s, to_s, qn) = (index2.name(), from.to_string_lossy(), to.to_string_lossy(), qname);
         let msg = sift_pg_base::cstr::cstring_lossy(format!(
             "sift_col index \"{iname}\": its segments cannot follow the rename of column \"{from_s}\" to \"{to_s}\""
         ));

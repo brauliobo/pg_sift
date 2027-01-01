@@ -193,17 +193,22 @@ pub fn sift_r3_proj_filter_served_pg(
         }
     }
 }
-pub unsafe fn sift_r3_proj_quote_ident(ident: &core::ffi::CStr) -> Result<*const c_char, SiftError> {
-    host_out(ptr::null_mut(), |o, eb| unsafe {
+pub fn sift_r3_proj_quote_ident(ident: &core::ffi::CStr) -> Result<std::ffi::CString, SiftError> {
+    let raw = host_out(ptr::null_mut(), |o, eb| unsafe {
         access::sift_cm_proj_quote_ident(false, 0, ident.as_ptr().cast_mut().cast(), o, eb)
-    })
-    .map(|p| p.cast_const().cast())
+    })?;
+    // quote_identifier can return either the input or a context allocation.
+    Ok(if raw.is_null() { ident.to_owned() } else { unsafe { core::ffi::CStr::from_ptr(raw.cast()) }.to_owned() })
 }
-pub fn sift_r3_proj_source_qualname(source: u32) -> Result<*mut c_char, SiftError> {
-    host_out(ptr::null_mut(), |o, eb| unsafe {
+pub fn sift_r3_proj_source_qualname(source: u32) -> Result<String, SiftError> {
+    let raw = host_out(ptr::null_mut(), |o, eb| unsafe {
         access::sift_cm_proj_quote_ident(true, source as u64, ptr::null_mut(), o, eb)
-    })
-    .map(|p| p.cast())
+    })?;
+    unsafe {
+        let name = sift_pg_base::cstr::cstr_lossy(raw.cast()).into_owned();
+        sift_pg_core::c::sift_host_free(raw);
+        Ok(name)
+    }
 }
 pub fn sift_r3_ix_att_pos_pg(ix: &sift_abi::HostRel, att: i16) -> Result<c_int, SiftError> {
     let Some(shape) = ix.index() else { return Ok(0) };

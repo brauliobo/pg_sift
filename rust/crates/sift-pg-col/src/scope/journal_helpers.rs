@@ -23,24 +23,17 @@ pub(super) unsafe fn sc_attnames2(rel: &HostRel, a1: i16, a2: i16) -> Result<(&C
     }
 }
 pub(super) use crate::common::cstr_lossy;
-pub(super) unsafe fn jstmt_str(
-    rel: &HostRel,
-    m: &CStr,
-    k: &CStr,
-    conc: bool,
-) -> Result<std::string::String, SiftError> {
-    unsafe {
-        let qtbl = crate::am::relation_access::sift_r3_proj_source_qualname(rel.oid())?;
-        let qm = sift_r3_proj_quote_ident(m)?;
-        let qk = sift_r3_proj_quote_ident(k)?;
-        let cstr = if conc { "CONCURRENTLY " } else { "" };
-        Ok(format!(
-            "CREATE INDEX {cstr}ON {} USING sift_col ({}, {}) WITH (track_changes = 'ctid', connect = 'off')",
-            cstr_lossy(qtbl),
-            cstr_lossy(qm),
-            cstr_lossy(qk)
-        ))
-    }
+pub(super) fn jstmt_str(rel: &HostRel, m: &CStr, k: &CStr, conc: bool) -> Result<std::string::String, SiftError> {
+    let qtbl = crate::am::relation_access::sift_r3_proj_source_qualname(rel.oid())?;
+    let qm = sift_r3_proj_quote_ident(m)?;
+    let qk = sift_r3_proj_quote_ident(k)?;
+    let cstr = if conc { "CONCURRENTLY " } else { "" };
+    Ok(format!(
+        "CREATE INDEX {cstr}ON {} USING sift_col ({}, {}) WITH (track_changes = 'ctid', connect = 'off')",
+        qtbl,
+        qm.to_string_lossy(),
+        qk.to_string_lossy()
+    ))
 }
 pub unsafe fn resolve_tagatt_rs(owner: u32, heap: &HostRel, index: &HostRel) -> Result<i16, SiftError> {
     unsafe {

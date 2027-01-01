@@ -88,7 +88,7 @@ pub unsafe fn sift_rs_names_splice_expr(
             return ptr::null_mut();
         }
         let sql_bytes = CStr::from_ptr(sql).to_bytes();
-        let quoted_to = sift_flip7_quote_identifier(CStr::from_ptr(to)).to_bytes();
+        let quoted_to = sift_flip7_quote_identifier(CStr::from_ptr(to));
         let mut sorted_locs: Vec<usize> = sift_pg_base::guard::opt_slice(locs, usize::try_from(nlocs).unwrap_or(0))
             .iter()
             .filter_map(|&v| usize::try_from(v).ok())
@@ -108,7 +108,7 @@ pub unsafe fn sift_rs_names_splice_expr(
             }
             if last >= at && last <= sql_bytes.len() {
                 out.extend_from_slice(&sql_bytes[at..last]);
-                out.extend_from_slice(quoted_to);
+                out.extend_from_slice(quoted_to.as_bytes());
                 at = end;
             }
         }

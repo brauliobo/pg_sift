@@ -3,8 +3,8 @@ use crate::am::index_options::{
 };
 use crate::am::predicate_values::{sift_r3_rel_desc_attname, sift_r3_rel_present_layouts_try};
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, attribute_info, cm_col_ops, cm_opt_str_raw, cm_pstrdup, cm_rel_info, option_text,
-    sift_cpg_pfree, sift_cpg_rel_close, sift_r3_raise_err_try,
+    attribute_info, cm_col_ops, cm_opt_str_raw, cm_pstrdup, cm_rel_info, option_text, sift_cpg_pfree,
+    sift_r3_raise_err_try,
 };
 use crate::host::agg::{sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid};
 use crate::host::f1::sift_col_row_key_on;
@@ -328,25 +328,22 @@ pub fn sift_r3_rel_oid_format_try(indexoid: u32, serving: bool) -> Result<u16, S
             host_result!(access::sift_cm_foreign_probe())?;
             return Ok(0);
         }
-        let idx = host_out(ptr::null_mut(), |o, eb| {
-            access::sift_cm_try_open(u64::from(indexoid), i64::from(ACCESS_SHARE_LOCK), o, eb)
-        })?;
-        if idx.is_null() {
+        let Some(idx) = sift_pg_base::pg::OpenRel::<sift_abi::HostRel>::existing(
+            indexoid,
+            sift_pg_base::pg::LockMode::ACCESS_SHARE,
+        )?
+        else {
             return Ok(0);
+        };
+        let info = cm_rel_info(idx.as_ptr().cast());
+        if !serving {
+            host_out(0u16, |o, eb| access::sift_cm_diagnostic_major(idx.as_ptr().cast(), o, eb))
+        } else if info.partitioned || !info.valid || crate::host::agg::sift_index_quarantined(idx.as_ptr().cast()) {
+            Ok(0)
+        } else {
+            let ops = cm_col_ops(&idx)?;
+            Ok(access::sift_cm_format_flags(ops.cast_mut()).major as u16)
         }
-        let res = (|| -> Result<u16, SiftError> {
-            let info = cm_rel_info(idx.cast());
-            if !serving {
-                host_out(0u16, |o, eb| access::sift_cm_diagnostic_major(idx, o, eb))
-            } else if info.partitioned || !info.valid || crate::host::agg::sift_index_quarantined(idx.cast()) {
-                Ok(0)
-            } else {
-                let ops = cm_col_ops(&*idx.cast::<sift_abi::HostRel>())?;
-                Ok(access::sift_cm_format_flags(ops.cast_mut()).major as u16)
-            }
-        })();
-        sift_cpg_rel_close(idx.cast(), ACCESS_SHARE_LOCK);
-        res
     }
 }
 pub fn sift_r3_rel_create_plan_memo_try() -> Result<*mut HostMemCtx, SiftError> {

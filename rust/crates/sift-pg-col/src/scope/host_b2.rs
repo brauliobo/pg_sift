@@ -307,7 +307,7 @@ pub(super) unsafe fn journal_alter_check(arg_index: &sift_abi::HostRel) -> Resul
         };
         let un = sift_r3_lock_rel_name_try(user)?;
         let qun = sift_r3_proj_quote_ident(core::ffi::CStr::from_ptr(un))?;
-        let (iname, uns, quns) = (arg_index.name(), cstr_lossy(un), cstr_lossy(qun));
+        let (iname, uns, quns) = (arg_index.name(), cstr_lossy(un), qun.to_string_lossy());
         crate::common::raise_err_with_hint(
             2,
             &format!("index \"{iname}\" is the journal of a scope of index \"{uns}\""),
