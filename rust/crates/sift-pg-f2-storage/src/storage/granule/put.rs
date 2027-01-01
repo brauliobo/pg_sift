@@ -322,16 +322,13 @@ pub unsafe fn sift_rs_granule_encode(
 }
 /* ---- Range Zones (replaces src/col/granule/part/range_zone.c) ---- */
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_range_zone_types(
-    rel: *mut HostRel,
-    rows: *const sift_abi::handles::SiftRows,
-) -> *mut u32 {
+pub unsafe extern "C" fn sift_range_zone_types(rel: &HostRel, rows: *const sift_abi::handles::SiftRows) -> *mut u32 {
     unsafe {
         let Some(rows) = rows.cast::<crate::storage::l0::rowbuf::CRows>().as_ref() else {
             return ptr::null_mut();
         };
         let ids = sift_pg_base::guard::opt_slice(rows.col_ids.cast(), rows.ncol_ids.max(0) as usize);
-        sift_f2d_gran_range_zone_types(&*rel, ids)
+        sift_f2d_gran_range_zone_types(rel, ids)
     }
 }
 fn zone_of_range(z: &mut CRangeZone, col: &CColIn, nrows: usize) -> bool {

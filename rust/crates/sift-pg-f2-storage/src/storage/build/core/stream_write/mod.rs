@@ -36,7 +36,6 @@ use crate::f2::storage::common::{scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::{
     CGranuleSummaryState, SIFT_GDESC_HAS_PREAGG, SIFT_GDESC_PREAGG_SKIP, SIFT_PROMO_NONE,
 };
-use crate::f2::storage::l0::rowbuf::CRows;
 use crate::f2::storage::l0::rows::{cluster, lend};
 use crate::f2::storage::part::base::format_abi::payload_pages;
 use sift_host::SiftError;

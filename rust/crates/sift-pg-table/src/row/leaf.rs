@@ -202,7 +202,7 @@ impl Drop for LocatedRow {
 impl LocatedRow {
     fn hold(self) -> CSiftF2Loc {
         let mut loc = self.0;
-        loc.gb = unsafe { sift_f2_gbuf_hold(loc.gb.cast()) }.cast();
+        loc.gb = unsafe { sift_f2_gbuf_hold(&*loc.gb.cast()) }.cast();
         core::mem::forget(self);
         loc
     }

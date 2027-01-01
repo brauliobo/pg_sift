@@ -472,7 +472,9 @@ pub unsafe extern "C" fn sift_f2_cell_of_datum(
     c: *mut CSiftCell,
 ) {
     run_store(None, (), || unsafe {
-        let headerless = (*store).headerless;
+        use sift_pg_base::view::{require_mut, require_ref};
+        let headerless = require_ref(store, "store")?.headerless;
+        let cell = require_mut(c, "cell")?;
         let pi = attr_pack_info(None, att.cast::<sift_abi::handles::FormDataPgAttribute>().as_ref(), 0)?;
         let pk = CSiftF2Packer {
             kind: pack_kind_of(headerless, &pi),
@@ -482,7 +484,7 @@ pub unsafe extern "C" fn sift_f2_cell_of_datum(
             attr: 0,
             leaf: 0,
         };
-        pack_cell_raw(&pk, d, row_cx.as_ref(), spill, &mut *c)
+        pack_cell_raw(&pk, d, row_cx.as_ref(), spill, cell)
     });
 }
 #[derive(Debug)]

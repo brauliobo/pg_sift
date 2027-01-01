@@ -29,9 +29,7 @@ pub struct CTidHashHit {
     pub row_idx: u32,
     pub granule_id: u32,
 }
-pub use crate::f2::storage::l0::del::delete::CTidHashProbe;
 pub use sift_pg_col::host::types::CTidHashBuild;
-pub use sift_pg_table::types::CTidHashMatchFn;
 static TID_HASH_LOOKUPS: AtomicU64 = AtomicU64::new(0);
 static TID_HASH_GRANULES: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]

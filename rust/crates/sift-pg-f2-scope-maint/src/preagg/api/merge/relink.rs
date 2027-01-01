@@ -555,23 +555,25 @@ impl<'a> Relink<'_, 'a> {
             let cx = McxtRef::from_raw(ptr::null_mut());
             sift_rdep_builder_init(rdep, Some(cx), (8_u64 << 20).min(self.budget / 4) * 2);
             let w = sift_deps_writer_begin(ngranules, hdr, self.budget);
-            for (run, &src) in runs.iter().zip(lists) {
-                for src_g in run.plan.slot_off..run.plan.slot_off + run.plan.span {
-                    let recompute_routes = run.plan.route_changed;
-                    sift_deps_writer_copy_slot(SiftDepsWriterCopySlotArgs {
-                        w,
-                        dst_g,
-                        src,
-                        src_g,
-                        cache,
-                        spec_sig,
-                        rdep,
-                        recompute_routes,
-                    });
-                    if !cache.is_null() {
-                        sift_host_lookup_cache_reset_scratch(cache);
+            if let Some(w) = w.as_mut() {
+                for (run, &src) in runs.iter().zip(lists) {
+                    for src_g in run.plan.slot_off..run.plan.slot_off + run.plan.span {
+                        let recompute_routes = run.plan.route_changed;
+                        sift_deps_writer_copy_slot(SiftDepsWriterCopySlotArgs {
+                            w,
+                            dst_g,
+                            src,
+                            src_g,
+                            cache: cache.as_ref(),
+                            spec_sig,
+                            rdep: &mut *rdep,
+                            recompute_routes,
+                        });
+                        if !cache.is_null() {
+                            sift_host_lookup_cache_reset_scratch(cache);
+                        }
+                        dst_g += 1;
                     }
-                    dst_g += 1;
                 }
             }
             sift_deps_writer_finish(w, ngranules, rdep, &mut deps, &mut has_refs);

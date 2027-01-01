@@ -207,7 +207,7 @@ pub(super) unsafe fn open_buffer(
     granule: u64,
 ) -> Result<*mut CSiftF2GranuleBuf, SiftError> {
     let (store, pin, cx) = (ptr::from_ref(store).cast_mut(), ptr::from_mut(pin).cast(), cx.as_ptr());
-    unsafe { pg_try(move || sift_f2_gbuf_open_sliced(rel.as_ptr(), store, pin, granule as u32, cx)).map(|p| p.cast()) }
+    unsafe { pg_try(move || sift_f2_gbuf_open_sliced(rel, store, &*pin, granule as u32, cx)).map(|p| p.cast()) }
 }
 pub(super) unsafe fn unref_buffer(buffer: PgRef<'_, CSiftF2GranuleBuf>) -> Result<(), SiftError> {
     unsafe {

@@ -421,9 +421,9 @@ impl<'a> VacuumRun<'a> {
             // SAFETY: both types describe the same C struct.
             *slot = unsafe { ptr::from_ref(&entry).cast::<crate::types::CSiftPartitionEntry>().read() };
         }
-        let rel = self.table.rel.as_raw();
+        let rel = self.table.rel.handle();
         // SAFETY: the table is open, and the window outlives the call.
-        let parallel = guard(|| unsafe { sift_maint_window(rel, &raw mut **window) })?;
+        let parallel = guard(|| unsafe { sift_maint_window(rel, window) })?;
         Ok(parallel.then(|| window.steps[..partitions.len()].iter().map(|&step| step != 0).collect()))
     }
 

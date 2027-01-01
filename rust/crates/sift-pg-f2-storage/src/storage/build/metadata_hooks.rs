@@ -179,7 +179,10 @@ pub unsafe fn sift_f2d_pin_open_scan_try(
                 err,
             )
         })?;
-        crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_mark_scan(pin);
+        crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_mark_scan(sift_pg_base::view::require_ref(
+            pin.cast(),
+            "scan pin",
+        )?);
         Ok(pin)
     }
 }

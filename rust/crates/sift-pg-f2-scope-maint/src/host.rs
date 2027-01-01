@@ -196,7 +196,7 @@ pub use sift_pg_f2_storage::storage::root::tail::sift_tail_write_below_cut;
 pub use sift_pg_f2_storage::storage::root::trampolines::{
     sift_part_decoded_size, sift_skip_open, sift_skip_probe, sift_skip_query, sift_tid_hash_find,
 };
-pub use sift_pg_f2_storage::storage::root::view::{sift_f2_decode_keyp, sift_f2_decode_view, sift_f2_rowbuf_view};
+pub use sift_pg_f2_storage::storage::root::view::{decode_column, sift_f2_decode_keyp, sift_f2_rowbuf_view};
 pub use sift_pg_f2_storage::storage::store::jsonb::sift_f2_path_granule_exact;
 pub use sift_pg_f2_storage::storage::store::sift_f2_store_open;
 #[cfg(feature = "testing")]

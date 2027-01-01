@@ -488,7 +488,20 @@ pub unsafe extern "C" fn scan_span(
     unsafe {
         let open = sift_pg_base::pg::held(rel);
 
-        run_pg(Some(open), || scan_span_impl(open, &*s, &*schema, &mut *pin, &*pp, lo, hi, px.as_ref(), snap.as_ref()));
+        run_pg(Some(open), || {
+            use sift_pg_base::view::{require_mut, require_ref};
+            scan_span_impl(
+                open,
+                require_ref(s, "scan")?,
+                require_ref(schema, "schema")?,
+                require_mut(pin, "part pin")?,
+                require_ref(pp, "part predicates")?,
+                lo,
+                hi,
+                px.as_ref(),
+                snap.as_ref(),
+            )
+        });
     }
 }
 unsafe fn price_filter(

@@ -87,7 +87,7 @@ impl PinGuard {
                     from_ref(desc).cast(),
                     part_id,
                 );
-                sift_f2_pin_hold(pin.cast()).cast()
+                sift_f2_pin_hold(&*pin.cast()).cast()
             })?;
             Ok(Self(p))
         }
@@ -295,8 +295,16 @@ pub(super) fn scan_read_l0_slab_page(
         let pin = f2_pages(rel).pin(PageAt::main(blk))?;
         let page = pin.read()?;
         let pgp = page.as_ptr();
+        crate::f2::manifest::rt::io_meta::page_expect_snap_inner(
+            rel,
+            &page,
+            blk,
+            SIFT_PT_L0_SLAB_U32 as u16,
+            0,
+            part_id,
+            0,
+        )?;
         pg_try(move || {
-            crate::f2::manifest::rt::io_meta::sift_page_expect(rel.as_ptr(), pgp, blk, SIFT_PT_L0_SLAB_U32, 0, part_id);
             let data = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_data(crate::host::input_ptr(pgp));
             let sl = data.cast::<L0SlabPageHeader>();
             let bad = (*sl).magic != SIFT_L0_SLAB_MAGIC

@@ -88,7 +88,10 @@ pub unsafe extern "C" fn sift_f2_slab_part(
 ) -> *mut CSiftPart {
     unsafe {
         pg_result_out(rel, ptr::null_mut(), |part| {
-            let (rel_ref, store_ref, desc, part_id) = (&*rel, &*store, &*d, u64::from(part_id));
+            let rel_ref = sift_pg_base::view::require_ref(rel, "slab relation")?;
+            let store_ref = sift_pg_base::view::require_ref(store, "slab store")?;
+            let desc = sift_pg_base::view::require_ref(d, "slab descriptor")?;
+            let part_id = u64::from(part_id);
             let rows = match kept_rows(&slab_key(rel_ref, part_id, desc.header_blk, desc.nrows)) {
                 Some(rows) => rows,
                 None => {

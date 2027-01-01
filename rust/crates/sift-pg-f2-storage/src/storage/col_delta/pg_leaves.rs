@@ -230,7 +230,7 @@ pub(crate) unsafe fn sift_cd_pg_move_deleted_try(
         sift_pg_base::pg::pg_try_call(move || {
             let st = crate::f2::storage::store::sift_f2_store_open(index.as_ptr());
             let pin = sift_f2_pin_hold(
-                crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_open(
+                &*crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_open(
                     index.as_ptr(),
                     st,
                     ptr::from_ref(part).cast(),

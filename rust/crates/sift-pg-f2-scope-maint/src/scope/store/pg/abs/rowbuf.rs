@@ -46,23 +46,15 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
             crate::scope::store::pg::storage::sift_f2s_pg_granule_tids((&raw const v).cast(), tid.cast(), err)
         })?;
         let cols = (*store.schema).cols;
-        let point_rows = if n < MAX_POINT_ROWS { rows } else { ptr::null() };
+        let point_rows = (n < MAX_POINT_ROWS && !rows.is_null()).then(|| opt_slice(rows, n as usize));
         let rb_n = rb.n;
         let rb_ncols = rb.ncols;
+        let want_s = opt_slice(want, rb_ncols as usize);
         crate::scope::store::pg::pg_try_copy(|| {
-            let want_s = sift_pg_base::guard::opt_slice(want, (rb_ncols) as usize);
             for c in 0..rb_ncols {
                 if want_s[c as usize] {
                     let idx = (sift_pg_f2_delta_attnum(p.store_ptr(), c) - 1) as usize;
-                    let cv = crate::host::sift_f2_decode_view(
-                        cols.add(c as usize).cast(),
-                        (&raw const v),
-                        c,
-                        rb_n,
-                        false,
-                        point_rows,
-                        n as i32,
-                    );
+                    let cv = crate::host::decode_column(&*cols.add(c as usize).cast(), &v, c, rb_n, false, point_rows);
                     sift_pg_base::guard::copy_opt(
                         (&raw const cv).cast::<u8>(),
                         views.add(idx).cast::<u8>(),
@@ -75,7 +67,6 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
             let parent = crate::host::sift_cdi_schema_parent(&*store.schema.cast(), cx);
             crate::host::sift_cdi_patch_granule(gm, ncols, Some(parent), views, tid, rb_n, cx, None, ptr::null_mut());
         })?;
-        let want_s = sift_pg_base::guard::opt_slice(want, rb_ncols as usize);
         let i_s = sift_pg_base::guard::opt_slice_mut(rb.i, rb_ncols as usize);
         let f_s = sift_pg_base::guard::opt_slice_mut(rb.f, rb_ncols as usize);
         let s_s = sift_pg_base::guard::opt_slice_mut(rb.s, rb_ncols as usize);

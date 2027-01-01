@@ -71,7 +71,7 @@ pub unsafe extern "C" fn sift_part_wide_extents(
         let g = exception_granules(&*rel, (*pin).part_ptr(), &mut ng);
         sift_f2v_drop_dsm_wide_fail();
         for k in 0..ng.max(0) as usize {
-            let gb = sift_f2_gbuf_load(rel, store, pin.cast(), *g.add(k));
+            let gb = sift_f2_gbuf_load(&*rel, store, &*pin.cast(), *g.add(k));
             sift_f2v_drop_reclaim_granule(&*rel, store, gb.cast(), v);
             sift_f2_gbuf_unref(gb.cast());
         }
@@ -105,7 +105,7 @@ pub unsafe fn sift_drop_wide_extents(
                 if d.is_null() || ((*d).ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
                     continue;
                 }
-                let pin = sift_f2_pin_hold(sift_f2_pin_open(rel, store, d, part_id).cast()).cast();
+                let pin = sift_f2_pin_hold(&*sift_f2_pin_open(rel, store, d, part_id).cast()).cast();
                 sift_part_wide_extents(rel.as_ptr(), store, pin, &mut v);
                 sift_f2_pin_unhold(pin.cast());
             }

@@ -26,11 +26,11 @@ use crate::common::pg_alloc_in;
 use crate::common::{INVALID_BLOCK_NUMBER, SEC_TID_HASH, SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_KIND_MASK, SNAPSHOT_MVCC};
 use crate::f2::api_ddl::sift_tbl_blob_release_ref;
 use crate::host::{
-    pg_mcxt_reset, sift_cache_commit, sift_cache_register, sift_cache_tick, sift_cache_used_in_xact,
+    pg_mcxt_reset, place_hashed_rows, sift_cache_commit, sift_cache_register, sift_cache_tick, sift_cache_used_in_xact,
     sift_cdi_walk_group, sift_col_delta_patches_of, sift_f2_fold_due, sift_f2d_read_next_fxid,
     sift_f2s3_chk_mcxt_create_try, sift_manifest_commit, sift_manifest_read_col_delta, sift_part_open,
-    sift_part_read_section, sift_part_section, sift_r3_l0_pace_pay_try, sift_r3_mcxt_current, sift_tid_hash_probe,
-    sift_xid_horizon_init, store_open_impl,
+    sift_part_read_section, sift_part_section, sift_r3_l0_pace_pay_try, sift_r3_mcxt_current, sift_xid_horizon_init,
+    store_open_impl,
 };
 #[cfg(feature = "testing")]
 use crate::host::{read_parts_vec, sift_col_delta_recs_init, sift_col_delta_recs_next};
@@ -257,58 +257,6 @@ pub unsafe fn cd_fo_apply_gran(
     }
     Ok(())
 }
-struct PlaceMatch<'a> {
-    out: &'a mut [CPlaced],
-    n: usize,
-    tid: u64,
-    gen_id: u64,
-    twice: bool,
-}
-unsafe extern "C" fn place_match_cb(arg: *mut c_void, granule: u32, row: u16) {
-    let m = unsafe { &mut *arg.cast::<PlaceMatch<'_>>() };
-    if let Some(slot) = m.out.get_mut(m.n) {
-        *slot = CPlaced { tid: m.tid, part_gen: m.gen_id, granule_id: granule, row };
-        m.n += 1;
-    } else {
-        m.twice = true;
-    }
-}
-pub unsafe fn sift_col_delta_fold_place_hashed(
-    rel: &HostRel,
-    d: &CSiftPartDesc,
-    part: &sift_pg_col::host::types::CSiftPart,
-    dir: &[CGranuleDesc],
-    want: &[u64],
-    pl: &mut [CPlaced],
-    npl: &mut usize,
-) -> Result<bool, SiftError> {
-    let mut probe = [0u64; 8];
-    let mut m = PlaceMatch { out: pl, n: *npl, tid: 0, gen_id: d.part_gen, twice: false };
-    for &w in want {
-        if m.twice {
-            break;
-        }
-        if w < d.tid_min || w > d.tid_max {
-            continue;
-        }
-        sift_pg_base::pg::check_interrupts()?;
-        m.tid = w;
-        unsafe {
-            sift_tid_hash_probe(
-                rel,
-                part,
-                dir.as_ptr(),
-                d.nrows,
-                m.tid,
-                probe.as_mut_ptr().cast(),
-                place_match_cb,
-                ptr::from_mut(&mut m).cast(),
-            );
-        }
-    }
-    *npl = m.n;
-    Ok(m.twice)
-}
 pub unsafe fn cd_fo_place_leaf(
     rel: &HostRel,
     pid: u64,
@@ -317,7 +265,7 @@ pub unsafe fn cd_fo_place_leaf(
     pl_buf: &mut [CPlaced],
 ) -> Result<(usize, bool), SiftError> {
     let cap = want.len().min(pl_buf.len());
-    let pl = &mut pl_buf[..cap];
+    let mut slots = pl_buf[..cap].iter_mut();
     if want.is_empty() {
         return Ok((0, false));
     }
@@ -326,7 +274,7 @@ pub unsafe fn cd_fo_place_leaf(
     let _pcx_own = unsafe { sift_pg_base::pg::PgMemCtx::from_owned(pcx) };
     unsafe { host_result!(sift_f2s3_chk_mcxt_create_try(c"sift column delta fold granule".as_ptr(), &mut gcx)) }?;
     let _gcx_own = unsafe { sift_pg_base::pg::PgMemCtx::from_owned(gcx) };
-    let (mut npl, mut twice) = (0usize, false);
+    let mut twice = false;
     for d in out_parts {
         if twice {
             break;
@@ -341,8 +289,8 @@ pub unsafe fn cd_fo_place_leaf(
             (pt, dir, ngrans, has_hash)
         };
         if has_hash && want.len() <= (ngrans as usize * 4).max(16) {
-            let (pt, dir) = unsafe { (&*pt, opt_slice(dir, ngrans as usize)) };
-            twice = unsafe { sift_col_delta_fold_place_hashed(rel, d, pt, dir, want, pl, &mut npl) }?;
+            let input = unsafe { sift_pg_col::host::types::GranuleReader::borrow(rel, pt, dir)? };
+            twice = unsafe { place_hashed_rows(input, d, want, &mut slots) }?;
         } else {
             let mut len = 0u64;
             let (tix_slice, dir_slice) = unsafe {
@@ -371,10 +319,9 @@ pub unsafe fn cd_fo_place_leaf(
                         }
                         let pos = want.partition_point(|&x| x < t);
                         if pos < want.len() && want[pos] == t {
-                            if let Some(slot) = pl.get_mut(npl) {
+                            if let Some(slot) = slots.next() {
                                 *slot =
                                     CPlaced { tid: t, part_gen: d.part_gen, granule_id: g_idx as u32, row: r as u16 };
-                                npl += 1;
                             } else {
                                 twice = true;
                             }
@@ -387,7 +334,7 @@ pub unsafe fn cd_fo_place_leaf(
         drop(_pcx_mcxt);
         unsafe { pg_mcxt_reset(pcx) };
     }
-    Ok((npl, twice))
+    Ok((cap - slots.len(), twice))
 }
 pub unsafe fn cd_fo_finish_disk(d: &mut DiskChainRs, ho: u32) {
     unsafe { crate::host::sift_xlog_catch_release(&mut d.new_pages.x, ho, 0) };

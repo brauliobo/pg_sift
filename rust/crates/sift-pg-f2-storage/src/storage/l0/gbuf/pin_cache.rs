@@ -119,11 +119,7 @@ pub unsafe extern "C" fn sift_r3_pin_cache_invalidate(hashvalue: u32) {
 pub fn sift_f2_pin_cache_off(off: bool) {
     PIN_CACHE.with_data(|s| s.cache_off = off);
 }
-pub unsafe fn sift_f2_pin_mark_scan(pin_p: *mut c_void) {
-    if pin_p.is_null() {
-        return;
-    }
-    let pin = unsafe { &*pin_p.cast::<CSiftF2PartPin>() };
+pub fn sift_f2_pin_mark_scan(pin: &CSiftF2PartPin) {
     let (uncached, entry) = (pin.uncached.get(), pin.entry.get());
     if uncached {
         return;

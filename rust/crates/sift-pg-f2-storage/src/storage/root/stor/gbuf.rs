@@ -178,20 +178,20 @@ pub unsafe extern "C" fn sift_r3_gbuf_hold_gone_cb(gb: *mut c_void) {
         sift_f2_gbuf_unref(gb);
     }
 }
-pub unsafe extern "C" fn sift_f2_pin_hold(pin: *mut SiftF2PartPin) -> *mut SiftF2PartPin {
+pub unsafe extern "C" fn sift_f2_pin_hold(pin: &SiftF2PartPin) -> *mut SiftF2PartPin {
     unsafe {
-        Resource::Pin(&*pin).owner_op(2);
-        (*pin.cast::<CSiftF2PartPin>()).ext_holds += 1;
-        Resource::Pin(&*pin).owner_op(0);
+        Resource::Pin(pin).owner_op(2);
+        (*pin.as_ptr().cast::<CSiftF2PartPin>()).ext_holds += 1;
+        Resource::Pin(pin).owner_op(0);
     }
-    pin
+    pin.as_ptr()
 }
 pub unsafe fn sift_f2_pin_hold_ref(pin: &SiftF2PartPin) -> *mut SiftF2PartPin {
     unsafe {
         Resource::Pin(pin).owner_op(2);
         let held = &(*pin.as_ptr().cast::<CSiftF2PartPin>()).refcnt;
         held.set(held.get() + 1);
-        sift_f2_pin_hold(pin.as_ptr())
+        sift_f2_pin_hold(pin)
     }
 }
 pub unsafe fn sift_f2_pin_disown(pin: &SiftF2PartPin) {
@@ -206,19 +206,19 @@ pub unsafe extern "C" fn sift_f2_pin_unhold(pin: *mut SiftF2PartPin) {
         sift_f2_pin_release(pin.cast());
     }
 }
-pub unsafe extern "C" fn sift_f2_gbuf_hold(gb: *mut SiftF2GranuleBuf) -> *mut SiftF2GranuleBuf {
+pub unsafe extern "C" fn sift_f2_gbuf_hold(gb: &SiftF2GranuleBuf) -> *mut SiftF2GranuleBuf {
     unsafe {
-        Resource::Buffer(&*gb).owner_op(2);
-        (*gb.cast::<GbufFull>()).ext_holds += 1;
-        Resource::Buffer(&*gb).owner_op(0);
+        Resource::Buffer(gb).owner_op(2);
+        (*gb.as_ptr().cast::<GbufFull>()).ext_holds += 1;
+        Resource::Buffer(gb).owner_op(0);
     }
-    gb
+    gb.as_ptr()
 }
 pub unsafe extern "C" fn sift_f2_gbuf_hold_ref(gb: &SiftF2GranuleBuf) -> *mut SiftF2GranuleBuf {
     unsafe {
         Resource::Buffer(gb).owner_op(2);
         sift_f2_gbuf_ref(&*gb.as_ptr().cast());
-        sift_f2_gbuf_hold(gb.as_ptr())
+        sift_f2_gbuf_hold(gb)
     }
 }
 pub unsafe fn sift_f2_gbuf_unhold(gb: &SiftF2GranuleBuf) {
@@ -562,33 +562,32 @@ unsafe fn gbuf_make_inner(
     }
 }
 pub unsafe extern "C" fn sift_f2_gbuf_load(
-    rel: *mut HostRel,
+    rel: &HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
-    pin: *mut SiftF2PartPin,
+    pin: &SiftF2PartPin,
     g: u32,
 ) -> *mut SiftF2GranuleBuf {
     unsafe {
-        let rel = &*rel;
-        sift_f2_pin_mark_scan(pin.cast());
+        sift_f2_pin_mark_scan(&*pin.as_ptr().cast());
         let top = xact::top_context();
         pg_rs_call_result(Some(rel), ptr::null_mut(), || {
-            gbuf_make_inner(rel, store.as_ref(), &*pin, g, top.cast::<HostMemCtx>().as_ref(), false, true)
+            gbuf_make_inner(rel, store.as_ref(), pin, g, top.cast::<HostMemCtx>().as_ref(), false, true)
                 .map(|p| p.cast())
         })
     }
 }
 pub unsafe extern "C" fn sift_f2_gbuf_open_sliced(
-    rel: *mut HostRel,
+    rel: &HostRel,
     store: *mut sift_pg_table::types::CSiftF2Store,
-    pin: *mut SiftF2PartPin,
+    pin: &SiftF2PartPin,
     g: u32,
     parent: *mut HostMemCtx,
 ) -> *mut SiftF2GranuleBuf {
     unsafe {
-        sift_f2_pin_mark_scan(pin.cast());
+        sift_f2_pin_mark_scan(&*pin.as_ptr().cast());
         let p = if parent.is_null() { xact::top_context().cast() } else { parent };
-        pg_rs_call_result(rel.as_ref(), ptr::null_mut(), || {
-            gbuf_make_inner(&*rel, store.as_ref(), &*pin, g, p.as_ref(), false, false).map(|gb| gb.cast())
+        pg_rs_call_result(Some(rel), ptr::null_mut(), || {
+            gbuf_make_inner(rel, store.as_ref(), pin, g, p.as_ref(), false, false).map(|gb| gb.cast())
         })
     }
 }

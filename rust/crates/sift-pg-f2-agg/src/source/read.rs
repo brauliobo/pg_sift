@@ -34,7 +34,7 @@ use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPart, CSift
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_pg_f2_storage::storage::part::prune::{CF2TimeWin, sift_f2_entry_meets_time, sift_f2_part_meets_time};
 use sift_pg_f2_storage::storage::part::pull_prune::{sift_f2_time_window_clean_flags, sift_rs_f2_time_window_clean};
-use sift_pg_f2_storage::storage::root::view::{sift_f2_decode_keyp, sift_f2_decode_payloads, sift_f2_decode_view};
+use sift_pg_f2_storage::storage::root::view::{decode_column, sift_f2_decode_keyp, sift_f2_decode_payloads};
 struct GrpLeavesCtx<'a> {
     parents: &'a [i16],
     seen: &'a mut [bool],
@@ -290,7 +290,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
             return Ok(());
         }
         let f = &*ctx.f;
-        let schema = &*ctx.schema.cast::<CSiftColSchema>();
+        let schema = &*ctx.schema.cast::<CSiftColSchema<SiftColDef>>();
         let mut leaves_vec: Vec<c_int> = leaves_in.to_vec();
         if !st.gm.is_null() {
             collect_gran_group_leaves(&*st.gm, f.parent(), f.ncols() as c_int, &mut leaves_vec)?;
@@ -315,7 +315,8 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
                 sift_f2as_pg_lazy_gran_load(ctx.index, &mut st.lg, chunks.as_ptr(), chunks.len() as i32, eb);
             })?;
         }
-        let cols = schema.cols_ptr().cast::<SiftColDef>();
+        let cols = schema.cols();
+        let selected = (!rows.is_null()).then(|| opt_slice(rows, nrows.max(0) as usize));
         for &lf in &leaves_vec {
             let lfu = lf as usize;
             let pc = f.parent().get(lfu).copied().map_or(-1, c_int::from);
@@ -323,7 +324,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
                 let pcu = pc as usize;
                 let pv = &mut opt_slice_mut(st.gran.views, pcu + 1)[pcu];
                 if pv.isnull.is_null() && pv.keyp.is_null() {
-                    *pv = read_view_of(&opt_slice(cols, pcu + 1)[pcu], st.v.as_ptr().cast(), pc)?;
+                    *pv = read_view_of(&cols[pcu], st.v.as_ptr().cast(), pc)?;
                 }
             }
             let lv = &mut opt_slice_mut(st.gran.views, lfu + 1)[lfu];
@@ -333,10 +334,16 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
             if f.key_leaf().get(lfu).copied().unwrap_or(false) {
                 lv.keyp = sift_f2_decode_keyp(&*st.v.as_ptr().cast(), lf, st.gran.n);
             } else if rows.is_null() {
-                *lv = read_view_of(&opt_slice(cols, lfu + 1)[lfu], st.v.as_ptr().cast(), lf)?;
+                *lv = read_view_of(&cols[lfu], st.v.as_ptr().cast(), lf)?;
             } else {
-                *lv =
-                    sift_f2_decode_view(cols.add(lfu).cast(), st.v.as_ptr().cast(), lf, st.gran.n, false, rows, nrows);
+                *lv = decode_column(
+                    &*ptr::from_ref(&cols[lfu]).cast(),
+                    &*st.v.as_ptr().cast(),
+                    lf,
+                    st.gran.n,
+                    false,
+                    selected,
+                );
             }
         }
         if !st.gm.is_null() {

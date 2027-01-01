@@ -185,10 +185,10 @@ local_request!(EndWindow, window: *mut u8 => |c| root::scan::pin_slot::sift_pin_
 local_request!(CreateArena, context: *mut HostMemCtx, arena: *mut u8, bytes: u64 => |c| c.arena = sift_pg_core::sys::runtime::arena::sift_arena_create(c.context, c.bytes as usize).cast());
 local_request!(HoldPin, relation: *mut HostRel, store: *mut u8, part: *mut u8, pin: *mut u8, generation: u64 => |c| {
     let raw = if !c.store.is_null() { l0::gbuf::pin_cache::sift_f2_pin_open(c.relation, c.store.cast(), c.part.cast(), c.generation as u32).cast() } else { c.part.cast() };
-    c.pin = root::stor::gbuf::sift_f2_pin_hold(raw).cast();
+    c.pin = root::stor::gbuf::sift_f2_pin_hold(&*raw).cast();
 });
 local_request!(Unhold, handle: *mut u8, buffer: bool => |c| if c.buffer { root::stor::gbuf::sift_f2_gbuf_unhold(&*c.handle.cast()); } else { root::stor::gbuf::sift_f2_pin_unhold(c.handle.cast()); });
-local_request!(HoldBuffer, relation: *mut HostRel, store: *mut u8, pin: *mut u8, buffer: *mut u8, index: u64 => |c| c.buffer = root::stor::gbuf::sift_f2_gbuf_hold(root::stor::gbuf::sift_f2_gbuf_load(c.relation, c.store.cast(), c.pin.cast(), c.index as u32)).cast());
+local_request!(HoldBuffer, relation: *mut HostRel, store: *mut u8, pin: *mut u8, buffer: *mut u8, index: u64 => |c| c.buffer = root::stor::gbuf::sift_f2_gbuf_hold(&*root::stor::gbuf::sift_f2_gbuf_load(&*c.relation, c.store.cast(), &*c.pin.cast(), c.index as u32)).cast());
 request!(UnpackGranule, sift_f2t_unpack_granule, cube: *mut u8, data: *mut u8, buffer: *mut u8, size: u64, count: u64, valid: bool);
 request!(ReadLedger, sift_f2t_read_ledger, relation: *mut HostRel, meta: *mut u8, ledger: *mut u8);
 #[derive(Debug, Default)]

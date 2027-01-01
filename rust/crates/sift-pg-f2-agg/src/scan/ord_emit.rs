@@ -15,7 +15,7 @@ use sift_abi::HostF2Scan;
 use sift_host::SiftError;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_base::pg::mem::alloc_typed_in;
-use sift_pg_f2_storage::storage::root::view::{sift_f2_decode_payloads, sift_f2_decode_view};
+use sift_pg_f2_storage::storage::root::view::{decode_column, sift_f2_decode_payloads};
 use sift_pg_sys::pg::IndexScanDescData;
 pub(crate) unsafe fn ord_emit_row_impl(
     scan: &HostF2Scan,
@@ -112,7 +112,8 @@ pub(crate) unsafe fn ord_emit_row_impl(
             let nrows = c_int::from((*mat_lg).gd.nrows);
             for &lf in sift_pg_base::guard::opt_slice(byref, nbyref) {
                 let col = schema.cols_ptr().add(lf as usize);
-                *views.add(lf as usize) = sift_f2_decode_view(col.cast(), mat_v.cast(), lf, nrows, false, &r16, 1);
+                *views.add(lf as usize) =
+                    decode_column(&*col.cast(), &*mat_v.cast(), lf, nrows, false, Some(core::slice::from_ref(&r16)));
                 let path = (*col).path;
                 if !path.is_null() && *path != 0 && (*views.add(lf as usize)).xpay.is_null() {
                     sift_f2_decode_payloads(&*mat_v.cast(), lf, &mut *views.add(lf as usize));

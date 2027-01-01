@@ -42,8 +42,9 @@ impl<'a> PinnedKeyPart<'a> {
         // SAFETY: the index is open and the part belongs to it.
         let pin = unsafe { sift_rs_f2_scan_pin(index, &*ptr::from_ref(part).cast(), part_id as u32)? };
         // SAFETY: the pin is live until it is given back, and this call makes this value one of its holders.
-        let pin = guard(|| unsafe { sift_f2_pin_hold(pin.cast()) })?;
-        NonNull::new(pin.cast()).map(|pin| Self { index, pin }).ok_or_else(|| SiftError::invariant("a part has no pin"))
+        let pin = NonNull::new(pin.cast()).ok_or_else(|| SiftError::invariant("a part has no pin"))?;
+        guard(|| unsafe { sift_f2_pin_hold(pin.as_ref()) })?;
+        Ok(Self { index, pin: pin.cast() })
     }
 
     const fn part(&self) -> *const CSiftPart {

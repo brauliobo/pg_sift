@@ -366,6 +366,18 @@ pub unsafe extern "C" fn sift_f2_view_numeric_exception(cv: *const CColView, r: 
         (crate::host::bindings().root.sift_col_numeric_exception)(pay, len)
     }
 }
+pub unsafe fn decode_column(
+    def: &CSiftColDefView,
+    view: &CGranuleView,
+    column: c_int,
+    count: c_int,
+    codes: bool,
+    rows: Option<&[u16]>,
+) -> CColView {
+    unsafe {
+        decode_view(sift_cfstr_memo_active().cast::<SiftStrMemo>().as_ref(), def, view, column, count, codes, rows)
+    }
+}
 pub unsafe extern "C" fn sift_f2_decode_view(
     d: *const CSiftColDefView,
     v: *const CGranuleView,
@@ -376,15 +388,19 @@ pub unsafe extern "C" fn sift_f2_decode_view(
     nrows: c_int,
 ) -> CColView {
     unsafe {
-        decode_view(
-            sift_cfstr_memo_active().cast::<SiftStrMemo>().as_ref(),
-            &*d,
-            &*v,
-            c,
-            n,
-            codes,
-            (!rows.is_null()).then(|| opt_slice(rows, nrows.max(0) as usize)),
-        )
+        sift_pg_base::pg::frame::global::result_out(CColView::new_zeroed(), |out| {
+            let def = sift_pg_base::view::require_ref(d, "column definition")?;
+            let view = sift_pg_base::view::require_ref(v, "granule view")?;
+            *out = decode_column(
+                def,
+                view,
+                c,
+                n,
+                codes,
+                (!rows.is_null()).then(|| opt_slice(rows, nrows.max(0) as usize)),
+            );
+            Ok(())
+        })
     }
 }
 pub unsafe fn sift_f2_decode_elem_view(

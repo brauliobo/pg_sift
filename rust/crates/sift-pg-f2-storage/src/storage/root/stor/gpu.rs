@@ -518,7 +518,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     return Ok(());
                 }
             }
-            let pin = sift_f2_pin_hold((sift_f2_pin_open(rel, w.store, d, part_id as u32)).cast());
+            let pin = sift_f2_pin_hold(&*(sift_f2_pin_open(rel, w.store, d, part_id as u32)).cast());
             let pp = &*pin.cast::<CSiftF2PartPin>();
             let part = pp.part_ptr();
             let ng = part_ngranules(&*part.cast());

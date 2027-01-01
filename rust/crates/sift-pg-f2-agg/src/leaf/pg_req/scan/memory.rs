@@ -96,7 +96,7 @@ pg_try_status_fns! {
             sift_pg_f2_storage::storage::compact::runner::rust_deps::sift_f2_pin_open(sift_pg_base::pg::held(p_0), st.cast(), p_1, u32_0).cast()
         };
         *p_3 = if b_1 && !p.is_null() {
-            sift_pg_f2_storage::storage::root::stor::gbuf::sift_f2_pin_hold(p).cast()
+            sift_pg_f2_storage::storage::root::stor::gbuf::sift_f2_pin_hold(&*p).cast()
         } else {
             p.cast()
         };

@@ -317,11 +317,14 @@ pub unsafe extern "C" fn load_rest(
         let open = sift_pg_base::pg::held(rel);
 
         run_pg(Some(open), || {
-            let (rel_ref, s_ref, schema_ref, lg_ref) = (open, &*s, &*schema, &mut *lg);
+            use sift_pg_base::view::{require_mut, require_ref};
+            let s_ref = require_ref(s, "scan")?;
+            let schema_ref = require_ref(schema, "schema")?;
+            let lg_ref = require_mut(lg, "lazy granule")?;
             let np = CScanPgInfo::load(s_ref).npreds.max(0) as usize;
             let dec = crate::guard::opt_slice(decided, np);
-            load_pred_chunks_impl(rel_ref, s_ref, schema_ref, lg_ref, dec)?;
-            load_payload_chunks_impl(rel_ref, s_ref, lg_ref, need_tids)
+            load_pred_chunks_impl(open, s_ref, schema_ref, lg_ref, dec)?;
+            load_payload_chunks_impl(open, s_ref, lg_ref, need_tids)
         });
     }
 }

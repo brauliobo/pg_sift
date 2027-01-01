@@ -43,7 +43,7 @@ fn charge_deps(budget: Option<&PlanBudget>, list: &SiftDerivedListPart) {
 pub(super) unsafe fn plan_payload_range(
     pcache: &mut PlanPayloadCache,
     phys_ng: u32,
-    dlp: *mut SiftDerivedListPart,
+    list: &mut SiftDerivedListPart,
     range: &crate::host::DerivedPayloadRange,
     span: u32,
     cache: *mut sift_abi::HostLookupCache,
@@ -59,14 +59,13 @@ pub(super) unsafe fn plan_payload_range(
             return;
         }
         {
-            let list = &*dlp;
             let dh = &list.hdr;
             let (es, ls) = hdr_stamp_bytes(dh);
             let dirty = (crate::host::bindings().preagg.sift_derived_list_dirty_view)(cache, dh);
             let (mut rstate, mut rdep_ok, mut rdep_bm) =
                 check_rdep_state(&*pcache, payload_id, &es, &ls, range.physical_start, check_len);
             if rstate == 0 {
-                (crate::host::bindings().preagg.sift_derived_list_load_deps)(dlp);
+                (crate::host::bindings().preagg.sift_derived_list_load_deps)(list);
                 charge_deps(budget, list);
                 if list.is_bypass_only() {
                     let (e, _) = (*pcache).get_or_insert(payload_id);
@@ -112,7 +111,7 @@ pub(super) unsafe fn plan_payload_range(
                 return;
             }
             if !list.deps_loaded() {
-                (crate::host::bindings().preagg.sift_derived_list_load_deps)(dlp);
+                (crate::host::bindings().preagg.sift_derived_list_load_deps)(list);
                 charge_deps(budget, list);
             }
             for k in 0..check_len {

@@ -294,7 +294,7 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
         });
         let key = |r| {
             let mut key = [0u8; SIFT_KEY_BYTES_MAX];
-            sift_hybrid_row_key_bytes(h, rb, r, key.as_mut_ptr(), ptr::null_mut());
+            sift_hybrid_row_key_bytes(h, &*rb, r, key.as_mut_ptr(), ptr::null_mut());
             key
         };
         let (mut lo, mut hi) = ([0u8; SIFT_KEY_BYTES_MAX], [0u8; SIFT_KEY_BYTES_MAX]);

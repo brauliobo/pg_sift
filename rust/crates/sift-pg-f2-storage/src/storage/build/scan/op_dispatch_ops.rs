@@ -57,7 +57,7 @@ pub(super) fn scan_read_nonnull_rows(
     }
 }
 pub(super) fn scan_skip_open(rel: &HostRel, part: &CSiftPart) -> Result<*mut CSkipReader, SiftError> {
-    unsafe { pg_try(move || trampolines::sift_skip_open(rel.as_ptr(), part)) }
+    unsafe { crate::storage::part::skip_probe::open_skip_reader(rel, part) }
 }
 pub(super) fn scan_skip_query(
     s: &HostF2Scan,
@@ -86,24 +86,7 @@ pub(super) fn scan_skip_probe_kind(
     g: u32,
     no_nulls: bool,
 ) -> Result<(c_int, c_int), SiftError> {
-    let (skip_ptr, sq_ptr) = (from_mut(skip), from_mut(sq));
-    unsafe {
-        pg_try(move || {
-            let mut kind: c_int = 0;
-            (
-                trampolines::sift_skip_probe_kind(
-                    rel,
-                    &*ptr::from_ref(part).cast(),
-                    &mut *skip_ptr,
-                    &*sq_ptr,
-                    g,
-                    no_nulls,
-                    Some(&mut kind),
-                ),
-                kind,
-            )
-        })
-    }
+    unsafe { crate::storage::part::skip_probe::probe_kind(rel, part, skip, sq, g, no_nulls) }
 }
 pub(super) fn scan_lazy_granule_load(
     rel: &HostRel,
@@ -314,20 +297,13 @@ pub(super) fn scan_decode_view(
     rows: Option<&[u16]>,
 ) -> Result<(), SiftError> {
     let vslot = from_mut(&mut views[leaf as usize]);
-    let (rp, nr) = rows.map_or((ptr::null(), 0), |r| (r.as_ptr(), r.len() as c_int));
+    let col_def = ColSchemaRef::from_ref(schema)
+        .col_ptr(leaf as usize)
+        .ok_or_else(|| SiftError::invariant("missing scan column definition"))?;
     unsafe {
         pg_try(move || {
             if (*vslot).isnull.is_null() {
-                let col_def = ColSchemaRef::from_ref(schema).col_ptr(leaf as usize).unwrap_or(ptr::null());
-                *vslot = crate::f2::storage::root::view::sift_f2_decode_view(
-                    col_def.cast(),
-                    from_ref(gv).cast_mut(),
-                    leaf,
-                    n,
-                    want_dict,
-                    rp,
-                    nr,
-                );
+                *vslot = crate::storage::root::view::decode_column(&*col_def.cast(), gv, leaf, n, want_dict, rows);
             }
             if want_payloads {
                 crate::f2::storage::root::view::sift_f2_decode_payloads(gv, leaf, &mut *vslot);

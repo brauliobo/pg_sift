@@ -63,20 +63,7 @@ pub(super) static TABLE: RootHost = RootHost {
     sift_skip_query: |r, def, p, dict, ps| unsafe {
         crate::f2::storage::root::trampolines::sift_skip_query(r.cast(), def, p, dict.cast(), ps).cast()
     },
-    sift_tid_hash_probe: |rel, part, dir, nrows, tid, probe, match_fn, arg| unsafe {
-        crate::f2::storage::root::trampolines::sift_tid_hash_probe(
-            crate::f2::storage::root::trampolines::SiftTidHashProbeArgs {
-                rel,
-                part,
-                dir,
-                nrows,
-                tid,
-                probe: probe.cast(),
-                match_fn,
-                arg,
-            },
-        )
-    },
+    place_hashed_rows: crate::f2::storage::part::tid::place_hashed_rows,
     tid_scan_open_res: crate::f2::storage::root::scan::locate_ops::tid_scan_open_res,
     tid_scan_visit_res: crate::f2::storage::root::scan::locate_ops::tid_scan_visit_res,
     view_matching_res: crate::f2::storage::root::scan::slab_view::view_matching_res,

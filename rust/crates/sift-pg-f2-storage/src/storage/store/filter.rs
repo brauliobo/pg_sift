@@ -8,7 +8,6 @@ use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::f2::storage::part::point_dir::CPointDir;
 use crate::f2::storage::part::skip_probe::{CSkipQuery, CSkipReader};
 use crate::host::{sift_cfilt_compile, sift_granule_exc_payload, sift_granule_str_codes, sift_granule_tags};
-use crate::storage::store::op_dispatch_scan::skip_kind_is_bloom;
 use crate::storage::store::types_scan::{CSiftGranuleDict, CSiftPartDict};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -36,11 +35,6 @@ pub(super) unsafe fn prepare_fsst(pred: &CColPred, dict: &CSiftPartDict) -> Resu
         })
     }
 }
-pub(super) unsafe fn open_skip(rel: &HostRel, part: &CSiftPart) -> Result<*mut c_void, SiftError> {
-    let part = ptr::from_ref(part).cast_mut();
-    // SAFETY: `rel` is open and caller guarantees `part` is a live `CSiftPart`.
-    unsafe { pg_try(move || crate::f2::storage::root::trampolines::sift_skip_open(rel.as_ptr(), part).cast()) }
-}
 pub(super) unsafe fn skip_query(
     skip: &mut CSkipReader,
     def: Option<&CColDef>,
@@ -59,32 +53,6 @@ pub(super) unsafe fn skip_query(
     unsafe {
         pg_try(move || {
             crate::f2::storage::root::trampolines::sift_skip_query(skip, def.cast(), pred, cache, set.cast())
-        })
-    }
-}
-pub(super) unsafe fn probe_skip(
-    rel: &HostRel,
-    part: &CSiftPart,
-    skip: &mut CSkipReader,
-    query: &mut sift_pg_sys::pg::Query,
-    granule: u32,
-    no_nulls: bool,
-) -> Result<(c_int, bool), SiftError> {
-    let (part, skip, query) = (ptr::from_ref(part).cast_mut(), ptr::from_mut(skip), ptr::from_mut(query));
-    // SAFETY: `rel` is open and caller supplies live `part`, `skip`, and `query`.
-    unsafe {
-        pg_try(move || {
-            let mut sk = 0;
-            let status = crate::f2::storage::root::trampolines::sift_skip_probe_kind(
-                rel,
-                &*part.cast(),
-                &mut *skip,
-                &*query.cast(),
-                granule,
-                no_nulls,
-                Some(&mut sk),
-            );
-            (status, skip_kind_is_bloom(sk))
         })
     }
 }
@@ -311,22 +279,17 @@ pub(super) unsafe fn decode_view(
     nrows: u32,
     want_codes: bool,
 ) -> Result<CColView, SiftError> {
-    let (def, view, row_ptr) = (
-        def.map_or(ptr::null(), ptr::from_ref),
-        ptr::from_ref(view).cast_mut(),
-        if rows.is_empty() { ptr::null() } else { rows.as_ptr() },
-    );
-    // SAFETY: caller supplies live column definition and granule `view`.
+    let def = def.ok_or_else(|| SiftError::invariant("missing filter column definition"))?;
+    let rows = (!rows.is_empty()).then_some(rows);
     unsafe {
         pg_try(move || {
-            crate::f2::storage::root::view::sift_f2_decode_view(
-                def.cast(),
+            crate::storage::root::view::decode_column(
+                &*ptr::from_ref(def).cast(),
                 view,
                 phys,
                 nrows as c_int,
                 want_codes,
-                row_ptr,
-                rows.len() as c_int,
+                rows,
             )
         })
     }

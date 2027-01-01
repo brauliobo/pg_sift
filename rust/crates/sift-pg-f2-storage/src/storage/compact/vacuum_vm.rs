@@ -184,18 +184,11 @@ pub(crate) unsafe fn sift_vm_dirty_collect(
         n
     }
 }
-pub unsafe extern "C" fn sift_vm_dirty_overlaps(ds: *const CVmDirtySet, lo: u32, hi: u32) -> bool {
-    unsafe {
-        let d = &*ds;
-        let nwords = vm_words(u64::from(d.nheap_blocks));
-        let blocks = sift_pg_base::guard::opt_slice(d.blocks, nwords);
-        let nonempty = sift_pg_base::guard::opt_slice(d.nonempty, vm_words(nwords as u64));
-        overlaps_impl(d, blocks, nonempty, lo, hi, u64::MAX)
-    }
+pub unsafe extern "C" fn sift_vm_dirty_overlaps(ds: &CVmDirtySet, lo: u32, hi: u32) -> bool {
+    unsafe { sift_vm_dirty_overlaps_bloom(ds, lo, hi, u64::MAX) }
 }
-pub(crate) unsafe fn sift_vm_dirty_overlaps_bloom(ds: *const CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool {
+pub(crate) unsafe fn sift_vm_dirty_overlaps_bloom(d: &CVmDirtySet, lo: u32, hi: u32, bloom: u64) -> bool {
     unsafe {
-        let d = &*ds;
         let nwords = vm_words(u64::from(d.nheap_blocks));
         let blocks = sift_pg_base::guard::opt_slice(d.blocks, nwords);
         let nonempty = sift_pg_base::guard::opt_slice(d.nonempty, vm_words(nwords as u64));

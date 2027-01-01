@@ -58,10 +58,20 @@ unsafe extern "C" {
 }
 unsafe extern "C" fn delta_open(r: *mut CSiftDeltaReader, baseline: *const c_void) {
     unsafe {
-        let p = &*baseline.cast::<CSiftDeltaPart>();
+        let part = baseline.cast::<CSiftDeltaPart>();
         (*r).position = 0;
-        (*r).source = run_pg_out(p.rel.as_ref(), ptr::null_mut(), || {
-            part_deltas(&*p.rel, &*p.entry, p.tail.as_ref(), p.version, &*p.part, &mut *p.xc.cast(), |_| Ok(()))
+        (*r).source = run_pg_out(part.as_ref().and_then(|p| p.rel.as_ref()), ptr::null_mut(), || {
+            use sift_pg_base::view::{require_mut, require_ref};
+            let p = require_ref(part, "delta baseline")?;
+            part_deltas(
+                require_ref(p.rel, "relation")?,
+                require_ref(p.entry, "entry")?,
+                p.tail.as_ref(),
+                p.version,
+                require_ref(p.part, "part")?,
+                require_mut(p.xc.cast(), "delta context")?,
+                |_| Ok(()),
+            )
         })
         .cast();
     }

@@ -6,7 +6,7 @@ use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::base::{CGranuleDesc, CPendDelRec};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::codec::p1::fmix64;
-use crate::f2::storage::common::{corrupt_err, scope_free};
+use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::del::pend::tid_block_bit;
 use crate::f2::storage::l0::delvec::{
     CDvImage, CDvMark, CXidHorizonCacheBuf, SIFT_H_ABORTED, SIFT_H_COMMITTED_OLD, SIFT_H_RUNNING,
@@ -21,17 +21,7 @@ pub const SIFT_TID_HASH_MAGIC: u32 = 0x4844_4954;
 pub use crate::f2::storage::abi::consts::{SEC_TID_HASH, SEC_TID_INDEX};
 pub use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
 pub use sift_f2_l0::l0_del_delete_wire_types::{CCdRemap, CTidHashHdr};
-/// C-ABI mirror of `SiftTidHashProbe` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CTidHashProbe {
-    pub hdr: CTidHashHdr,
-    pub granule: u32,
-    pub _pad: u32,
-    pub tids: *mut u64,
-}
 const _: () = assert!(core::mem::size_of::<CTidIndexEntry>() == 24);
-const _: () = assert!(core::mem::size_of::<CTidHashProbe>() == 32);
 #[inline]
 pub(crate) unsafe fn sift_r3_del_part_section(
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -41,11 +31,6 @@ pub(crate) unsafe fn sift_r3_del_part_section(
 }
 pub(crate) use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids as sift_r3_del_part_read_tids_try;
 pub(crate) use crate::f2::storage::part::base::api::sift_r3_part_read_section as sift_r3_del_part_read_sec_try;
-#[inline]
-pub(crate) fn sift_r3_del_tid_hash_bucket(tid: u64, log2_buckets: u32) -> u32 {
-    (sift_f2_l0::wire::fmix64(tid) >> (64 - log2_buckets)) as u32
-}
-
 struct DeletePart<'a> {
     rel: &'a HostRel,
     part: &'a sift_pg_col::host::types::CSiftPart,
@@ -224,23 +209,15 @@ fn locate_via_tid_hash(
         if range_rem == 0 || nrows < SIFT_TID_HASH_MIN_ROWS || (range_rem as u64) * 32 >= nrows {
             return Ok(false);
         }
-        let se = sift_r3_del_part_section(part, SEC_TID_HASH);
-        if se.is_null() {
+        let reader = sift_pg_col::host::types::PartReader::borrow(rel, part)?;
+        let view = crate::storage::abi::PartViewRef::from(reader.part);
+        let Some(section) = view.section(SEC_TID_HASH) else { return Ok(false) };
+        let mut bytes = [0; sift_f2_part::tid::TidHashHdr::WIRE_SIZE];
+        if section.entry().len < bytes.len() as u64 {
             return Ok(false);
         }
-        let se_len = (*se.cast::<sift_pg_col::host::types::CSecDirEntry>()).len;
-        let hsz = core::mem::size_of::<CTidHashHdr>() as u64;
-        if se_len < hsz {
-            return Ok(false);
-        }
-        let mut hdr = CTidHashHdr::default();
-        crate::f2::storage::part::base::api::sift_r3_part_read_section_bytes(
-            rel,
-            sift_pg_col::host::types::OpenPart::borrow(part)?,
-            &*se.cast(),
-            0,
-            sift_pg_base::guard::opt_slice_mut((&raw mut hdr).cast(), (hsz) as usize),
-        )?;
+        section.read_at(rel, 0, &mut bytes)?;
+        let hdr = sift_f2_part::tid::TidHashHdr::decode(&bytes)?;
         if hdr.magic != SIFT_TID_HASH_MAGIC
             || (hdr.nrows as u64) != nrows
             || hdr.log2_buckets == 0
@@ -253,7 +230,7 @@ fn locate_via_tid_hash(
         for grp in o.ord[from..to].chunk_by(|&a, &b| o.recs[a as usize].tid == o.recs[b as usize].tid) {
             let tid = o.recs[grp[0] as usize].tid;
             if let Some(off) = grp.iter().position(|&idx| !done[idx as usize]) {
-                let bkt = sift_r3_del_tid_hash_bucket(tid, hdr.log2_buckets);
+                let bkt = sift_f2_part::tid::tid_hash_bucket(tid, hdr.log2_buckets);
                 targets.push((bkt, k + off));
             }
             k += grp.len();
@@ -262,7 +239,11 @@ fn locate_via_tid_hash(
             return Ok(true);
         }
         targets.sort_unstable();
-        let mut probe = CTidHashProbe { hdr, granule: u32::MAX, _pad: 0, tids: ptr::null_mut() };
+        let mut probe = crate::storage::part::tid::TidProbe::new(
+            sift_pg_col::host::types::GranuleReader { reader, dir },
+            nrows,
+            hdr,
+        );
         let mut ctx = HashMatchCtx {
             target,
             o,
@@ -272,24 +253,12 @@ fn locate_via_tid_hash(
             hits: Vec::with_capacity(range_rem),
             cap: range_rem,
         };
-        let res = targets.iter().try_for_each(|&(_, ord_idx)| {
+        targets.iter().try_for_each(|&(_, ord_idx)| {
             sift_pg_base::host_result!(sift_host_check_interrupts())?;
             ctx.cur_ord = ord_idx;
             ctx.cur_tid = o.recs[o.ord[ord_idx] as usize].tid;
-            crate::f2::storage::part::tid::sift_rs_tid_hash_probe(
-                rel,
-                crate::storage::part::base::api::open_part(part)?,
-                dir,
-                nrows,
-                ctx.cur_tid,
-                &mut probe,
-                |g, row| ctx.matched(g, row),
-            )
-        });
-        if !probe.tids.is_null() {
-            scope_free(probe.tids);
-        }
-        res?;
+            probe.visit(ctx.cur_tid, |g, row| ctx.matched(g, row))
+        })?;
         sift_host::sort::sort_unstable_by(&mut ctx.hits[..], &mut |a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         for (g, target, row) in ctx.hits {
             let rec = o.recs[target as usize];

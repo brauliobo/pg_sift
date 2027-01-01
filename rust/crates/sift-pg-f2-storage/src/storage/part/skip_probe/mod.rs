@@ -303,6 +303,30 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
         }
     }
 }
+pub(crate) unsafe fn open_skip_reader(
+    rel: &HostRel,
+    part: &sift_pg_col::host::types::CSiftPart,
+) -> Result<*mut CSkipReader, sift_host::SiftError> {
+    unsafe {
+        let reader = sift_pg_col::host::types::PartReader::borrow(rel, part)?;
+        Ok(sift_rs_skip_open(reader)?.map_or(ptr::null_mut(), |skip| skip.into_raw()))
+    }
+}
+pub(crate) unsafe fn probe_kind(
+    rel: &HostRel,
+    part: &sift_pg_col::host::types::CSiftPart,
+    skip: &mut CSkipReader,
+    query: &CSkipQuery,
+    granule: u32,
+    no_nulls: bool,
+) -> Result<(c_int, c_int), sift_host::SiftError> {
+    unsafe {
+        let reader = sift_pg_col::host::types::PartReader::borrow(rel, part)?;
+        let mut kind = 0;
+        let status = sift_rs_skip_probe_kind(reader, skip, query, granule, no_nulls, &mut kind)?;
+        Ok((status, kind))
+    }
+}
 pub unsafe fn sift_rs_skip_open<'a>(
     reader: sift_pg_col::host::types::PartReader<'a>,
 ) -> Result<Option<sift_pg_base::pg::PgBox<'a, CSkipReader>>, sift_host::SiftError> {

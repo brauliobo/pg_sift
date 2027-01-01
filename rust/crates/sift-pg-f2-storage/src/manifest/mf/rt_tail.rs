@@ -630,16 +630,25 @@ pub unsafe fn sift_plan_ensure_inputs(
     mcxt: &sift_abi::HostMemCtx,
     inputs: u64,
 ) {
-    pg_call_res(Some(rel), || {
+    unsafe { ensure_inputs(rel, plan_p, mcxt, inputs) };
+}
+unsafe fn ensure_inputs(
+    rel: *const sift_abi::HostRel,
+    plan_p: *mut *const SiftPlanSnapshot,
+    mcxt: &sift_abi::HostMemCtx,
+    inputs: u64,
+) {
+    use sift_pg_base::view::{require_mut, require_ref};
+    pg_call_res(unsafe { rel.as_ref() }, || unsafe {
         sift_mf_pg_phase_visit(25);
-        let cur = unsafe { *plan_p };
-        if unsafe { (*cur).has_tails() } {
+        let plan = require_mut(plan_p, "plan slot")?;
+        if require_ref(*plan, "plan")?.has_tails() {
             return Ok(());
         }
+        let rel = require_ref(rel, "relation")?;
         let mode = if inputs == u64::MAX { TailLoad::Directory } else { TailLoad::Inputs(inputs) };
-        let tails = plan_tails_inner(rel, unsafe { &mut *plan_p }, mcxt, mode, None)?;
-        let copy = hydrated_copy(mcxt, unsafe { &**plan_p }, tails)?;
-        unsafe { *plan_p = copy };
+        let tails = plan_tails_inner(rel, plan, mcxt, mode, None)?;
+        *plan = hydrated_copy(mcxt, require_ref(*plan, "hydrated plan")?, tails)?;
         Ok(())
     });
 }
@@ -648,7 +657,7 @@ pub unsafe extern "C" fn sift_plan_ensure_hydrated(
     plan_p: *mut *const SiftPlanSnapshot,
     mcxt: *mut sift_abi::HostMemCtx,
 ) {
-    unsafe { sift_plan_ensure_inputs(&*rel, plan_p, McxtRef::from_raw(mcxt), u64::MAX) };
+    unsafe { ensure_inputs(rel, plan_p, McxtRef::from_raw(mcxt), u64::MAX) };
 }
 /* ---- In-place PartTail updates ---- */
 

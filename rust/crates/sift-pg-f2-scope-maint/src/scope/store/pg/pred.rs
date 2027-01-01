@@ -273,13 +273,14 @@ impl ScopePredicate {
         // SAFETY: the caller answers for the slot and the granule.
         unsafe {
             let ncols = p.f2_store().ncols.max(1) as usize;
-            let (rows, at) = (i32::from((*granule.hdr).nrows), at.map_or(ptr::null(), <[u16]>::as_ptr));
+            let rows = i32::from((*granule.hdr).nrows);
+            let at = at.map(|selection| &selection[..n]);
             let mut views = vec![CColView::new_zeroed(); ncols];
             for leaf in self.columns.iter().flat_map(|column| column.leaf..column.leaf + column.lanes) {
                 let column = p.stored_column(slot, leaf)?;
                 let def = ptr::from_ref(p.leaf_def(leaf)).cast();
                 views[leaf as usize] =
-                    pg_try_copy(|| crate::host::sift_f2_decode_view(def, granule, column, rows, false, at, n as i32))?;
+                    pg_try_copy(|| crate::host::decode_column(&*def, granule, column, rows, false, at))?;
             }
             Ok(views)
         }

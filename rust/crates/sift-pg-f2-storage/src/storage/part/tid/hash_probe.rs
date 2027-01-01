@@ -47,41 +47,70 @@ pub unsafe fn sift_rs_tid_hash_find<'a>(
     hits.into_slice()
 }
 
-pub unsafe fn sift_rs_tid_hash_probe(
-    rel: &HostRel,
-    part: PartViewRef<'_>,
-    dir: &[CGranuleDesc],
+pub(crate) struct TidProbe<'a> {
+    input: sift_pg_col::host::types::GranuleReader<'a>,
     nrows: u64,
-    tid: u64,
-    pr: &mut CTidHashProbe,
-    mut matched: impl FnMut(u32, u16),
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let hits = sift_rs_tid_hash_find(rel, part, nrows, tid, Some(&mut *(&raw mut pr.hdr).cast()))?;
+    header: TidHashHdr,
+    loaded: Option<(u32, PgBox<'a, [u64]>)>,
+}
+impl<'a> TidProbe<'a> {
+    pub(crate) fn new(input: sift_pg_col::host::types::GranuleReader<'a>, nrows: u64, header: TidHashHdr) -> Self {
+        Self { input, nrows, header, loaded: None }
+    }
+
+    pub(crate) unsafe fn visit(
+        &mut self,
+        tid: u64,
+        mut matched: impl FnMut(u32, u16),
+    ) -> Result<(), sift_host::SiftError> {
+        let reader = self.input.reader;
+        let hits =
+            unsafe { sift_rs_tid_hash_find(reader.rel, reader.part.into(), self.nrows, tid, Some(&mut self.header))? };
         for h in hits.iter() {
             let g = h.granule_id;
-            let gd = &dir[g as usize];
-            if pr.tids.is_null() || pr.granule != g {
-                if !pr.tids.is_null() {
-                    pg_free(pr.tids.cast::<u8>());
-                    pr.tids = ptr::null_mut();
-                }
-                let reader = sift_pg_col::host::types::PartReader::borrow(rel, part.as_ptr())?;
-                pr.tids = sift_f2d_part_read_tids_try(sift_pg_col::host::types::GranuleReader { reader, dir }, g)?
-                    .into_raw()
-                    .cast();
-                pr.granule = g;
-            }
-            if u64::from(h.row_idx) < gd.row_base || u64::from(h.row_idx) - gd.row_base >= u64::from(gd.nrows) {
+            let gd = &self.input.dir[g as usize];
+            let tids = match &mut self.loaded {
+                Some((loaded, tids)) if *loaded == g => tids,
+                slot => &mut slot.insert((g, unsafe { sift_f2d_part_read_tids_try(self.input, g)? })).1,
+            };
+            let row = u64::from(h.row_idx).wrapping_sub(gd.row_base);
+            let Some(&found) = tids.get(row as usize) else {
                 return Err(corrupt_err("sift: an address hash entry names a row outside its granule"));
-            }
-            let row = (u64::from(h.row_idx) - gd.row_base) as usize;
-            if *pr.tids.add(row) == tid {
+            };
+            if found == tid {
                 matched(g, row as u16);
             }
         }
         Ok(())
     }
+}
+pub unsafe fn place_hashed_rows(
+    input: sift_pg_col::host::types::GranuleReader<'_>,
+    desc: &sift_pg_base::abi::sift_types::CSiftPartDesc,
+    want: &[u64],
+    slots: &mut core::slice::IterMut<'_, sift_pg_table::cd::bridge::CPlaced>,
+) -> Result<bool, sift_host::SiftError> {
+    let mut probe = TidProbe::new(input, desc.nrows, TidHashHdr::default());
+    let mut overflow = false;
+    for &tid in want {
+        if tid < desc.tid_min || tid > desc.tid_max {
+            continue;
+        }
+        sift_pg_base::pg::check_interrupts()?;
+        unsafe {
+            probe.visit(tid, |granule_id, row| {
+                if let Some(slot) = slots.next() {
+                    *slot = sift_pg_table::cd::bridge::CPlaced { tid, part_gen: desc.part_gen, granule_id, row };
+                } else {
+                    overflow = true;
+                }
+            })?;
+        }
+        if overflow {
+            break;
+        }
+    }
+    Ok(overflow)
 }
 pub unsafe fn sift_rs_f2_tid_dir_granules(
     rel: &HostRel,

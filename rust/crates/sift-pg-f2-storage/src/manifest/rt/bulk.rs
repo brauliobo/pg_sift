@@ -351,8 +351,8 @@ pub fn bulk_run_page_inner(run: &mut CSiftBulkRun) -> Result<&mut [u8; BLCKSZ], 
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_bulk_run_write(run: *mut CSiftBulkRun, blk: u32, page: *mut u8) {
-    pg_call_res(None, || bulk_run_write_inner(unsafe { &mut *run }, blk, unsafe { &mut *page.cast::<[u8; BLCKSZ]>() }))
+pub unsafe extern "C" fn sift_bulk_run_write(run: &mut CSiftBulkRun, blk: u32, page: &mut [u8; BLCKSZ]) {
+    pg_call_res(None, || bulk_run_write_inner(run, blk, page))
 }
 pub fn bulk_run_write_inner(run: &mut CSiftBulkRun, blk: u32, page: &mut [u8; BLCKSZ]) -> Result<(), SiftError> {
     unsafe {

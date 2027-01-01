@@ -113,7 +113,6 @@ impl core::fmt::Debug for crate::types::CKeySetExtra {
         f.write_str("CKeySetExtra(..)")
     }
 }
-pub type CTidHashMatchFn = unsafe extern "C" fn(arg: *mut c_void, granule: u32, row: u16);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPendDelIndex {

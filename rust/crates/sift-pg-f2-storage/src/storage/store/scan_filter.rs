@@ -253,7 +253,7 @@ impl PartFilter for StorePartHost<'_> {
         // SAFETY: `o.rel` is open and `pin.part` is live for this part scan.
         let op_skip = unsafe {
             let pv = self.p.view();
-            let skip = crate::storage::store::filter::open_skip(pv.sv.rel, pv.part()?)?;
+            let skip = crate::storage::part::skip_probe::open_skip_reader(pv.sv.rel, pv.part()?)?.cast();
             self.p.read_mut().skip = skip;
             skip
         };
@@ -557,23 +557,27 @@ impl GranuleFacts for StorePruneHost<'_> {
         }
     }
     fn skip_probe(&mut self, pred: usize) -> Result<SkipAnswer, SiftError> {
-        let (sp_status, sp_bloom) = unsafe {
+        let (sp_status, kind) = unsafe {
             let pv = self.p.view();
             let np = pv.sv.preds.len();
             let pcol = pv.read.view(np, 0, 0).phys_preds[pred].col;
             let zbase = pg_pin_zones(pv.sv.rel, self.p.pin_mut()?, pcol)?;
             let no_nulls = !zbase.is_null() && (*zbase.add(self.g as usize)).nnull == 0;
-            crate::storage::store::filter::probe_skip(
+            crate::storage::part::skip_probe::probe_kind(
                 pv.sv.rel,
                 pv.part()?,
                 &mut *pv.read.skip.cast(),
-                &mut *(*pv.read.sq.add(pred)).cast(),
+                &*(*pv.read.sq.add(pred)).cast(),
                 self.g,
                 no_nulls,
             )?
         };
         Ok(if sp_status == SIFT_SKIP_PRUNE {
-            if sp_bloom { SkipAnswer::PruneBloom } else { SkipAnswer::Prune }
+            if crate::storage::store::op_dispatch_scan::skip_kind_is_bloom(kind) {
+                SkipAnswer::PruneBloom
+            } else {
+                SkipAnswer::Prune
+            }
         } else if sp_status == SIFT_SKIP_ALL_MATCH {
             SkipAnswer::AllMatch
         } else {

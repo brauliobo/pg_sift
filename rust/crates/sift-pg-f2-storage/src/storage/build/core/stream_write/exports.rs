@@ -97,11 +97,11 @@ pub(crate) unsafe fn sift_r3_part_stream_begin<'a>(
         w.est_pages = payload_pages(estimate.bytes as u64).max(64);
         w.extlist_blk = INVALID_BLOCK_NUMBER;
         w.hdr_blk = INVALID_BLOCK_NUMBER;
-        let mut dummy: CRows = FromZeros::new_zeroed();
-        dummy.ncols = (*f).ncols;
-        dummy.ncol_ids = spec.ncol_ids;
-        dummy.col_ids = spec.col_ids;
-        w.range_types = crate::f2::storage::granule::put::sift_range_zone_types(w.rel, (&dummy as *const CRows).cast());
+        let ids = sift_pg_base::guard::opt_slice(spec.col_ids.cast(), spec.ncol_ids.max(0) as usize);
+        w.range_types = crate::storage::abi::granule::sift_f2d_gran_range_zone_types(
+            sift_pg_base::view::require_ref(w.rel, "build index")?,
+            ids,
+        );
         w.col_stats = crate::f2::storage::meta::stats::sift_col_stats_begin((*f).ncols as u16).cast();
         if !w.rel.is_null() {
             let minor = sift_r3_saux_meta_minor(sift_pg_base::pg::held(w.rel))?;

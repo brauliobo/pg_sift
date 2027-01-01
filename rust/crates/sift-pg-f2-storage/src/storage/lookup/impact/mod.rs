@@ -537,17 +537,16 @@ pub unsafe fn sift_lookup_plan_part(
             let part = part_open_desc(&*index, &rec_ref.part, SIFT_DERIVED_PART_ID);
             let dlp = (crate::host::bindings().preagg.sift_derived_list_open_plan)(index, part);
             charge(budget, BLCKSZ as u64);
-            if dlp.is_null() {
+            let Some(list) = dlp.as_mut() else {
                 (crate::host::bindings().preagg.sift_host_derived_corrupt)(
                     index,
                     c"A lookup preaggregate part has no list header.".as_ptr(),
                 );
-            }
+            };
             if !found {
                 phys_ng = (*part).hdr().ngranules;
-                view_ok = (crate::host::bindings().preagg.sift_derived_list_matches_view)(dlp, view);
-                let dh = &(*dlp).hdr;
-                let (es_b, ls_b) = hdr_stamp_bytes(dh);
+                view_ok = (crate::host::bindings().preagg.sift_derived_list_matches_view)(list, view);
+                let (es_b, ls_b) = hdr_stamp_bytes(&list.hdr);
                 let (entry, _) = pc_ref.get_or_insert(range.payload_id);
                 entry.phys_ng = phys_ng;
                 entry.view_ok = view_ok;
@@ -555,7 +554,7 @@ pub unsafe fn sift_lookup_plan_part(
                 entry.base_lookup_stamp = ls_b;
             }
             {
-                let dh = &mut (*dlp).hdr;
+                let dh = &mut list.hdr;
                 let mut es = dh.entity_stamp;
                 let mut ls = dh.lookup_stamp;
                 apply_lookup_cert(ledger, rec_ref, &mut es, &mut ls);
@@ -567,14 +566,14 @@ pub unsafe fn sift_lookup_plan_part(
                 all_stamps_current = false;
                 damage.mark(whole, SIFT_LOOKUP_IMPACT_FULL);
             } else if verdict.is_null()
-                || !(crate::host::bindings().preagg.sift_derived_list_stamps_current)(verdict.cast(), dlp, vr.snapshot)
+                || !(crate::host::bindings().preagg.sift_derived_list_stamps_current)(verdict.cast(), list, vr.snapshot)
             {
                 let cache = (crate::host::bindings().preagg.sift_host_lookup_spec_cache)(spec.cast(), view);
                 all_stamps_current = false;
                 if cache.is_null() {
                     damage.mark(whole, SIFT_LOOKUP_IMPACT_FULL);
                 } else {
-                    plan_payload_range(pc_ref, phys_ng, dlp, &range, span, cache, budget, note_stats, damage);
+                    plan_payload_range(pc_ref, phys_ng, list, &range, span, cache, budget, note_stats, damage);
                 }
             }
             drop(_mcxt);

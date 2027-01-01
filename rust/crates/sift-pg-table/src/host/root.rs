@@ -1,6 +1,5 @@
 use crate::types::{
-    CColPred, CGranuleDesc, CPartDesc, CShmIndexMeta, CSiftF2Loc, CSiftPartitionEntry, CSiftPlanSnapshot,
-    CTidHashMatchFn, CVariantExcSummary, TidScan,
+    CColPred, CPartDesc, CShmIndexMeta, CSiftF2Loc, CSiftPartitionEntry, CSiftPlanSnapshot, CVariantExcSummary, TidScan,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::handles::{
@@ -37,7 +36,7 @@ c_unsafe fn sift_f2_def_top_key(
     key: *mut *const c_char,
     len: *mut c_int,
 ) -> bool;
-c_unsafe fn sift_f2_gbuf_hold(gb: *mut SiftF2GranuleBuf) -> *mut SiftF2GranuleBuf;
+c_unsafe fn sift_f2_gbuf_hold(gb: &SiftF2GranuleBuf) -> *mut SiftF2GranuleBuf;
 rs_unsafe fn sift_f2_gbuf_track_xact(gb: &SiftF2GranuleBuf);
 rs_unsafe fn sift_f2_gbuf_unhold(gb: &SiftF2GranuleBuf);
 rs_unsafe fn sift_f2_gbuf_untrack_xact(gb: &SiftF2GranuleBuf);
@@ -124,16 +123,12 @@ rs_unsafe fn sift_skip_query(
     dict: *const SiftDictPredCache,
     ps: *mut SiftPredSet,
 ) -> *mut SiftSkipQuery;
-rs_unsafe fn sift_tid_hash_probe(
-    rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    dir: *const CGranuleDesc,
-    nrows: u64,
-    tid: u64,
-    probe: *mut c_void,
-    match_fn: CTidHashMatchFn,
-    arg: *mut c_void,
-);
+rs_unsafe fn place_hashed_rows(
+    input: sift_pg_col::host::types::GranuleReader<'_>,
+    desc: &sift_pg_base::abi::sift_types::CSiftPartDesc,
+    want: &[u64],
+    slots: &mut core::slice::IterMut<'_, crate::cd::bridge::CPlaced>,
+) -> Result<bool, sift_host::SiftError>;
 rs_unsafe fn tid_scan_open_res(
     context: crate::types::TidScanContext<'_>,
 ) -> Result<*mut TidScan<'_>, sift_host::SiftError>;

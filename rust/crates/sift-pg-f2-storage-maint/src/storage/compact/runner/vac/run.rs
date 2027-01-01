@@ -342,8 +342,9 @@ impl VacSweepHost for PgVacMainHost<'_, '_> {
                     w.merge_all = vr.vmode == SIFT_F2_VACUUM_MERGE_ALL;
                 }
                 let entries = mr_entries(&vr.mr);
-                let ok = sift_maint_index_window(vr.rel.as_ptr(), vr.window, &entries[first], vr.mr.n - first as i32);
-                (ok, (&*vr.window).n.max(1) as usize)
+                let window = &mut *vr.window;
+                let ok = sift_maint_index_window(vr.rel, window, &entries[first..]);
+                (ok, window.n.max(1) as usize)
             })
         }
     }

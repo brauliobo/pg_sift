@@ -7,7 +7,6 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::{HostMemCtx, HostRel};
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::vacuum::VacuumRel;
 use sift_pg_base::pg::{check_interrupts, guard};
 const SIFT_VM_MAPSIZE: usize = 8192 - 24;
@@ -191,14 +190,14 @@ pub(crate) unsafe fn sift_maint_par_drain(
         });
     }
 }
-pub unsafe fn sift_maint_window(rel: *mut HostRel, window: *mut CSiftMaintWindow) -> bool {
+pub unsafe fn sift_maint_window(rel: &HostRel, window: &mut CSiftMaintWindow) -> bool {
     unsafe {
-        run_pg_call_out(&*rel, false, || {
+        run_pg_call_out(rel, false, || {
             let (mut max_maint, mut max_par, mut blocked, mut is_index, mut relid) = (0, 0, false, false, 0u32);
-            sift_f2v_par_env(rel, &mut max_maint, &mut max_par, &mut blocked, &mut is_index, &mut relid);
+            sift_f2v_par_env(rel.as_ptr(), &mut max_maint, &mut max_par, &mut blocked, &mut is_index, &mut relid);
             let budget = (crate::host::bindings().crt.sift_mem_budget_bytes)(SIFT_BUDGET_MAINT_MEM, 1, 1);
             let reserved = size_of::<CMaintQueue>() + 2 * size_of::<CSiftMaintWindow>();
-            let mut n = (&*window).n.min(max_maint).min(max_par + 1);
+            let mut n = window.n.min(max_maint).min(max_par + 1);
             let mem_cap = (budget.saturating_sub(reserved) / SIFT_MEM_MIN_MAINT_BYTES) as i32;
             n = n.min(mem_cap);
             if n < 2 || blocked {
@@ -221,11 +220,15 @@ pub unsafe fn sift_maint_window(rel: *mut HostRel, window: *mut CSiftMaintWindow
             let queue = sh_raw.cast::<CMaintQueue>();
             let slice_kb = ((budget.saturating_sub(reserved)) / (n as usize) / 1024) as i32;
             sift_f2v_par_queue_init(queue.cast(), is_index, relid, slice_kb);
-            sift_pg_base::guard::copy_opt(window.cast::<u8>(), parts_raw.cast::<u8>(), size_of::<CSiftMaintWindow>());
+            sift_pg_base::guard::copy_opt(
+                ptr::from_mut(window).cast::<u8>(),
+                parts_raw.cast::<u8>(),
+                size_of::<CSiftMaintWindow>(),
+            );
             let launched = (crate::host::bindings().crt.sift_par_launch)(
                 leader,
                 c"maintenance".as_ptr(),
-                rel,
+                rel.as_ptr(),
                 n - 1,
                 ptr::null_mut(),
             );
@@ -241,11 +244,11 @@ pub unsafe fn sift_maint_window(rel: *mut HostRel, window: *mut CSiftMaintWindow
                 }
                 let _g = ParEndGuard(leader);
                 pg_try_void(move || {
-                    sift_maint_par_drain(rel, sh_raw.cast(), parts_raw.cast());
+                    sift_maint_par_drain(rel.as_ptr(), sh_raw.cast(), parts_raw.cast());
                     (crate::host::bindings().crt.sift_par_wait)(leader);
                     sift_pg_base::guard::copy_opt(
                         parts_raw.cast::<u8>(),
-                        window.cast::<u8>(),
+                        ptr::from_mut(window).cast::<u8>(),
                         size_of::<CSiftMaintWindow>(),
                     );
                 })?;
@@ -257,27 +260,24 @@ pub unsafe fn sift_maint_window(rel: *mut HostRel, window: *mut CSiftMaintWindow
     }
 }
 pub unsafe fn sift_maint_index_window(
-    rel: *mut HostRel,
-    window: *mut CSiftMaintWindow,
-    entries: *const CSiftPartitionEntry,
-    remaining: c_int,
+    rel: &HostRel,
+    window: &mut CSiftMaintWindow,
+    entries: &[CSiftPartitionEntry],
 ) -> bool {
     unsafe {
         sift_f2v_visit(1);
-        let lim = (remaining.max(0) as usize).min(SIFT_MAINT_WINDOW);
-        let entries_s = opt_slice(entries, lim);
+        let lim = entries.len().min(SIFT_MAINT_WINDOW);
         let mut cd = [false; SIFT_MAINT_WINDOW];
-        for (slot, e) in cd[..entries_s.len()].iter_mut().zip(entries_s) {
+        for (slot, e) in cd.iter_mut().zip(entries) {
             *slot = (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
         }
         let (try_par, width) = sift_f2_compact::vac::sweep::plan_index_window(&cd[..lim], lim);
-        let win = &mut *window;
-        win.n = width as i32;
+        window.n = width as i32;
         if !try_par {
             return false;
         }
-        sift_pg_base::guard::copy_opt(entries, win.entries.as_mut_ptr(), width);
-        win.written[..width].fill(sift_pg_base::zero::FromZeros::new_zeroed());
+        window.entries[..width].copy_from_slice(&entries[..width]);
+        window.written[..width].fill(sift_pg_base::zero::FromZeros::new_zeroed());
         sift_maint_window(rel, window)
     }
 }

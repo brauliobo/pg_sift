@@ -302,35 +302,32 @@ pub unsafe extern "C" fn sift_page_init_part(page: *mut u8, ptype: u32, generati
         crate::manifest::page_init(&mut *page.cast(), ptype as u16, generation, part_id);
     }
 }
-pub unsafe extern "C" fn sift_blk_pin(rel: *mut sift_abi::HostRel, blk: u32) -> i32 {
-    pg_call_res(unsafe { rel.as_ref() }, || {
-        if blk == INVALID_BLOCK_NUMBER {
-            return Err(SiftError::corrupt_index(format!("A link names the invalid block number {blk}.")));
-        }
-        let mut buf = INVALID_BUFFER;
-        unsafe { sift_f2r_pg_blk_pin_try(&*rel, blk, &mut buf) }?;
-        Ok(buf)
-    })
+pub unsafe extern "C" fn sift_blk_pin(rel: &sift_abi::HostRel, blk: u32) -> i32 {
+    pg_call_res(Some(rel), || blk_pin_inner(rel, blk))
 }
-pub(crate) fn blk_read_inner(rel: &sift_abi::HostRel, blk: u32, lockmode: c_int) -> Result<i32, SiftError> {
+fn blk_pin_inner(rel: &sift_abi::HostRel, blk: u32) -> Result<i32, SiftError> {
     if blk == INVALID_BLOCK_NUMBER {
         return Err(SiftError::corrupt_index(format!("A link names the invalid block number {blk}.")));
     }
     let mut buf = INVALID_BUFFER;
     sift_f2r_pg_blk_pin_try(rel, blk, &mut buf)?;
+    Ok(buf)
+}
+pub(crate) fn blk_read_inner(rel: &sift_abi::HostRel, blk: u32, lockmode: c_int) -> Result<i32, SiftError> {
+    let buf = blk_pin_inner(rel, blk)?;
     sift_f2r_pg_blk_lock(buf, lockmode)?;
     Ok(buf)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_blk_read(rel: *mut sift_abi::HostRel, blk: u32, lockmode: c_int) -> i32 {
-    pg_call_res(unsafe { rel.as_ref() }, || blk_read_inner(unsafe { &*rel }, blk, lockmode))
+pub unsafe extern "C" fn sift_blk_read(rel: &sift_abi::HostRel, blk: u32, lockmode: c_int) -> i32 {
+    pg_call_res(Some(rel), || blk_read_inner(rel, blk, lockmode))
 }
 pub fn blk_new_inner(rel: &sift_abi::HostRel, blk: u32) -> Result<i32, SiftError> {
     sift_f2r_pg_blk_new_raw_try(rel, blk)
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_blk_new(rel: *mut sift_abi::HostRel, blk: u32) -> i32 {
-    pg_call_res(unsafe { rel.as_ref() }, || blk_new_inner(unsafe { &*rel }, blk))
+pub unsafe extern "C" fn sift_blk_new(rel: &sift_abi::HostRel, blk: u32) -> i32 {
+    pg_call_res(Some(rel), || blk_new_inner(rel, blk))
 }
 /// Whether the file reaches as far as each of `blks`.
 pub(crate) fn blocks_exist(rel: &sift_abi::HostRel, blks: &[u32]) -> Result<bool, SiftError> {
@@ -454,17 +451,14 @@ pub(crate) fn page_expect_snap_inner(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_page_expect(
-    rel: *mut sift_abi::HostRel,
-    page: *const u8,
+    rel: &sift_abi::HostRel,
+    page: &[u8; BLCKSZ],
     blk: u32,
     ptype: u32,
     generation: u64,
     part_id: u32,
 ) {
-    let (rel_ref, page_ref) = unsafe { (&*rel, &*page.cast()) };
-    pg_call_res(unsafe { rel.as_ref() }, || {
-        page_expect_snap_inner(rel_ref, page_ref, blk, ptype as u16, generation, part_id, 0)
-    });
+    pg_call_res(Some(rel), || page_expect_snap_inner(rel, page, blk, ptype as u16, generation, part_id, 0));
 }
 pub(crate) fn store_open_meta_inner<'a>(
     rel: &sift_abi::HostRel,
@@ -496,16 +490,13 @@ pub(crate) fn store_open_meta_inner<'a>(
     Ok(hdr)
 }
 pub unsafe extern "C" fn sift_store_open_meta(
-    rel: *mut sift_abi::HostRel,
-    page: *const u8,
+    rel: &sift_abi::HostRel,
+    page: &[u8; BLCKSZ],
     am: u32,
     min_size: usize,
     for_write: bool,
 ) -> *const c_void {
-    let (rel_ref, page_ref) = unsafe { (&*rel, &*page.cast()) };
-    pg_call_res(unsafe { rel.as_ref() }, || {
-        store_open_meta_inner(rel_ref, page_ref, am, min_size, for_write).map(|hdr| hdr.as_ptr().cast())
-    })
+    pg_call_res(Some(rel), || store_open_meta_inner(rel, page, am, min_size, for_write).map(|hdr| hdr.as_ptr().cast()))
 }
 pub unsafe extern "C" fn sift_meta_seal(page: *mut u8, struct_size: usize) {
     if let Some(buf) = unsafe { page.cast::<[u8; BLCKSZ]>().as_mut() } {

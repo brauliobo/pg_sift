@@ -397,15 +397,15 @@ pub unsafe fn sift_derived_list_copy_granule_remap(
         if (crate::host::bindings().preagg.sift_derived_list_granule_dependent)(src, g) {
             mark_dependent(b, slot);
         }
-        if !b.deps_writer.is_null() {
+        if let Some(writer) = b.deps_writer.as_mut() {
             sift_deps_writer_copy_slot(SiftDepsWriterCopySlotArgs {
-                w: b.deps_writer,
+                w: writer,
                 dst_g: slot,
-                src: src_ptr,
+                src,
                 src_g: g,
-                cache: b.cache,
+                cache: b.cache.as_ref(),
                 spec_sig: b.spec_sig,
-                rdep: &raw mut b.rdep,
+                rdep: &mut b.rdep,
                 recompute_routes,
             });
             if recompute_routes {
