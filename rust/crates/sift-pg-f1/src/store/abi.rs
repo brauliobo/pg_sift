@@ -11,7 +11,6 @@ use sift_abi::bytes::{put_u32_at, put_u64_at, u64_at};
 use sift_abi::range::SiftKeyRange;
 use sift_col_am::range::range_span;
 use sift_pg_base::zero::FromZeros;
-use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub(crate) fn f1c_init_new_pages_rs(
     index: &sift_abi::HostRel,
     first: u32,
@@ -21,11 +20,18 @@ pub(crate) fn f1c_init_new_pages_rs(
 ) -> Result<(), SiftError> {
     let mut tmpl = [0u8; SIFT_BLCKSZ];
     page_init(&mut tmpl, ptype, generation, 0);
-    let srcs = [tmpl.as_mut_ptr(); MAX_LOCKED_ALLOCATION_BLOCKS as usize];
-    for (i, buf) in bufs.iter_mut().enumerate() {
-        *buf = try_read_buf(index, first + i as u32, 2, 0)?.0;
+    let mut guards = [const { LockedBuf::invalid() }; MAX_LOCKED_ALLOCATION_BLOCKS as usize];
+    let srcs = [&tmpl; MAX_LOCKED_ALLOCATION_BLOCKS as usize];
+    let held = &mut guards[..bufs.len()];
+    for (i, guard) in held.iter_mut().enumerate() {
+        let (buf, page) = try_read_buf(index, first + i as u32, 2, 0)?;
+        *guard = LockedBuf::new(buf, page);
     }
-    try_log_pages(index, bufs, &srcs[..bufs.len()])
+    try_log_pages(index, &guards, &srcs[..bufs.len()])?;
+    for (buf, guard) in bufs.iter_mut().zip(guards) {
+        *buf = guard.into_raw().0;
+    }
+    Ok(())
 }
 pub(crate) fn f1c_write_fl_chain_rs(
     index: &sift_abi::HostRel,
@@ -55,7 +61,7 @@ pub(crate) fn f1c_write_fl_chain_rs(
             }
             page_set_used(page_arr, fl_used(cnt) as usize);
         }
-        f1c_write_new_pages_rs(index, &blks[base..base + batch], &mut imgs[..batch])?;
+        f1c_write_new_pages_rs(index, &blks[base..base + batch], &imgs[..batch])?;
     }
     Ok(())
 }
@@ -123,31 +129,19 @@ pub(crate) fn f1c_ref_span_rs(
 pub(crate) fn f1c_write_new_pages_rs(
     index: &sift_abi::HostRel,
     blks: &[u32],
-    images: &mut [[u8; SIFT_BLCKSZ]],
+    images: &[[u8; SIFT_BLCKSZ]],
 ) -> Result<(), SiftError> {
-    let mut bufs = [INVALID_BUFFER; MAX_GENERIC_XLOG_PAGES];
-    let mut pages = [ptr::null_mut::<u8>(); MAX_GENERIC_XLOG_PAGES];
+    let mut guards = [const { LockedBuf::invalid() }; MAX_GENERIC_XLOG_PAGES];
     let cnt = blks.len();
     assert_eq!(cnt, images.len());
     assert!(cnt <= MAX_GENERIC_XLOG_PAGES);
-    for i in 0..cnt {
-        let (b, _) = match try_read_buf(index, blks[i], 2, 0) {
-            Ok(v) => v,
-            Err(e) => {
-                for &ob in &bufs[..i] {
-                    unsafe { UnlockReleaseBuffer(ob) };
-                }
-                return Err(e);
-            }
-        };
-        bufs[i] = b;
-        pages[i] = images[i].as_mut_ptr();
+    let mut pages = [&[0u8; SIFT_BLCKSZ]; MAX_GENERIC_XLOG_PAGES];
+    for (i, &blk) in blks.iter().enumerate() {
+        let (buf, page) = try_read_buf(index, blk, 2, 0)?;
+        guards[i] = LockedBuf::new(buf, page);
+        pages[i] = &images[i];
     }
-    let res = try_log_pages(index, &bufs[..cnt], &pages[..cnt]);
-    for &b in &bufs[..cnt] {
-        unsafe { UnlockReleaseBuffer(b) };
-    }
-    res
+    try_log_pages(index, &guards, &pages[..cnt])
 }
 pub(crate) fn f1c_err_no_free_below_rs(index: &sift_abi::HostRel, below: u32) -> Result<(), SiftError> {
     let rname = rel_name_string(index);

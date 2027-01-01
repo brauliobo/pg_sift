@@ -58,7 +58,7 @@ impl<'a> ChainOut<'a> {
         }
         let n = self.npending;
         self.npending = 0;
-        sift_f1c_write_new_pages_try(self.index, &self.pending_blks[..n], &mut self.pending_imgs[..n])
+        sift_f1c_write_new_pages_try(self.index, &self.pending_blks[..n], &self.pending_imgs[..n])
     }
     fn alloc_page(&mut self, ptype: SiftPageType) -> Result<(u32, usize), SiftError> {
         if self.npending == MAX_GENERIC_XLOG_PAGES {

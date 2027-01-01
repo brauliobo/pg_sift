@@ -380,7 +380,14 @@ pub(crate) fn try_xlog_finish(xs: &mut CSiftXlog) -> Result<(), SiftError> {
 pub(crate) fn try_xlog_abort(xs: &mut CSiftXlog) -> Result<(), SiftError> {
     unsafe { pg_leaf!(StoreWal; p1: ptr::from_mut(xs), n0: 3).try_call() }
 }
-pub(crate) fn try_log_pages(rel: &HostRel, bufs: &[i32], pages: &[*mut u8]) -> Result<(), SiftError> {
+pub(crate) fn try_log_pages<const N: usize>(
+    rel: &HostRel,
+    guards: &[crate::common::LockedBuf; N],
+    pages: &[&PageBytes],
+) -> Result<(), SiftError> {
+    let ids = guards.each_ref().map(|guard| guard.buf);
+    let bufs = &ids[..pages.len()];
+    // SAFETY: the host reads one full source image for each locked destination.
     unsafe {
         pg_leaf!(StoreWal; p0: rel.as_ptr(), p1: bufs.as_ptr().cast_mut(), p2: pages.as_ptr().cast_mut(), i0: i64::from(bufs.len() as i32), n0: 4)
             .try_call()
