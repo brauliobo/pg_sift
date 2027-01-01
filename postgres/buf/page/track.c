@@ -131,16 +131,15 @@ SiftStatus f2r_track_target(MemoryContext cx, Relation idx, Relation heap, AttrN
 {
 	SIFT_LEAF_TRY(
 		const SiftF2Rel *f = sift_f2_rel(idx);
-		/* check-memory: allow no lock or catalog read before last use */
-		const SiftColRel *r = sift_col_rel(idx);
 		bool			  direct = RelationGetIndexPredicate(idx) == NIL;
 		out->index_oid = RelationGetRelid(idx);
 		out->spec = &f->spec;
 		out->cells = MemoryContextAllocZero(cx, mul_size((Size) f->ncols, sizeof(SiftCell)));
 		if (sift_f2_journal_on(idx))
 			(void) sift_f2_journal_key(heap, idx, &out->journal_att);
+		const SiftColDef *cols = sift_col_rel(idx)->schema->cols;
 		for (int k = 0; k < f->nkey; k++) {
-			ia[k] = r->schema->cols[f->key_cols[k]].attno;
+			ia[k] = cols[f->key_cols[k]].attno;
 			ha[k] = idx->rd_index->indkey.values[ia[k] - 1];
 			direct &= ha[k] != InvalidAttrNumber;
 		}

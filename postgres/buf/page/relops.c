@@ -246,18 +246,20 @@ SiftStatus f2r_make_row(Relation rel, const SiftF2Rel *f, MemoryContext rowcxt, 
 {
 	SIFT_LEAF_TRY(
 		MemoryContext old = MemoryContextSwitchTo(rowcxt);
-		SiftColRel *r = sift_col_rel(rel); /* check-memory: allow no lock or catalog read before last use */
-		Datum	   *detoasted = palloc_array(Datum, Max(r->natts, 1));
+		TupleDesc	desc = RelationGetDescr(rel);
+		int			natts = desc->natts;
+		Datum	   *detoasted = palloc_array(Datum, Max(natts, 1));
 		SiftColRow	row;
 		uint64		det = 0;
 #ifdef SIFT_TESTING
+		const SiftColDef *cols = sift_col_rel(rel)->schema->cols;
 		bool key_att[INDEX_MAX_KEYS] = { false };
 		for (int k = 0; writing && k < f->nkey; k++)
-			key_att[r->schema->cols[f->key_cols[k]].attno - 1] = true;
+			key_att[cols[f->key_cols[k]].attno - 1] = true;
 #endif
-		for (int a = 0; a < r->natts; a++) {
+		for (int a = 0; a < natts; a++) {
 			detoasted[a] = values[a];
-			if (!isnull[a] && r->attlen[a + 1] == -1 && (VARATT_IS_EXTERNAL(DatumGetPointer(values[a])) || VARATT_IS_COMPRESSED(DatumGetPointer(values[a])))) {
+			if (!isnull[a] && TupleDescAttr(desc, a)->attlen == -1 && (VARATT_IS_EXTERNAL(DatumGetPointer(values[a])) || VARATT_IS_COMPRESSED(DatumGetPointer(values[a])))) {
 #ifdef SIFT_TESTING
 				det += writing && !key_att[a];
 #endif
@@ -265,11 +267,14 @@ SiftStatus f2r_make_row(Relation rel, const SiftF2Rel *f, MemoryContext rowcxt, 
 			}
 		}
 		MemoryContextSwitchTo(old);
-		r = sift_col_rel(rel);
-		sift_col_make_row(r, tid, detoasted, isnull, &row, rowcxt);
-		for (int a = 1; a <= r->natts; a++)
-			if (!r->json[a] && !isnull[a - 1] && row.val[r->first[a]].overflow && r->attlen[a] == -1) {
-				SiftColValue *v = &row.val[r->first[a]];
+		sift_col_make_row(sift_col_rel(rel), tid, detoasted, isnull, &row, rowcxt);
+		natts = sift_col_rel(rel)->natts;
+		const bool *json = sift_col_rel(rel)->json;
+		const int  *first = sift_col_rel(rel)->first;
+		const int16 *attlen = sift_col_rel(rel)->attlen;
+		for (int a = 1; a <= natts; a++)
+			if (!json[a] && !isnull[a - 1] && row.val[first[a]].overflow && attlen[a] == -1) {
+				SiftColValue *v = &row.val[first[a]];
 				v->xp = DatumGetPointer(detoasted[a - 1]);
 				v->xplen = VARSIZE_ANY(v->xp);
 			}
@@ -277,7 +282,7 @@ SiftStatus f2r_make_row(Relation rel, const SiftF2Rel *f, MemoryContext rowcxt, 
 		out->det = det;
 		out->no_roots = sift_test_no_roots;
 		out->detoasted = detoasted;
-		out->schema = r->schema;
+		out->schema = sift_col_rel(rel)->schema;
 		out->vals = row.val;
 		out->elems = row.elem;
 	); }
@@ -302,25 +307,32 @@ typedef struct RootTimeValue {
 	bool expression;
 } RootTimeValue;
 SiftStatus f2r_time_value(Relation rel, Relation heap, HeapTuple tup, const Datum *values, const bool *isnull, SiftColValue *val, int col, bool from_tuple, RootTimeValue *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		/* check-memory: allow no lock or catalog read before last use */
-		const SiftColRel *r = sift_col_rel(rel);
-		const SiftColDef *d = col < r->schema->ncols ? &r->schema->cols[col] : NULL;
-		if (d && d->attno > 0 && !r->json[d->attno]) {
+		AttrNumber attno = InvalidAttrNumber;
+		const SiftColSchema *schema = sift_col_rel(rel)->schema;
+		const bool *json = sift_col_rel(rel)->json;
+		if (col < schema->ncols) {
+			AttrNumber a = schema->cols[col].attno;
+			if (a > 0 && !json[a])
+				attno = a;
+		}
+		if (attno > 0) {
 			Datum dv = 0;
 			bool  dn = false;
 			if (from_tuple) {
-				AttrNumber ha = rel->rd_index->indkey.values[d->attno - 1];
+				AttrNumber ha = rel->rd_index->indkey.values[attno - 1];
 				out->expression = ha == InvalidAttrNumber;
 				if (!out->expression)
 					dv = heap_getattr(tup, ha, RelationGetDescr(heap), &dn);
 			} else {
-				dn = isnull[d->attno - 1];
-				dv = values[d->attno - 1];
+				dn = isnull[attno - 1];
+				dv = values[attno - 1];
 			}
 			if (!out->expression) {
 				*val = (SiftColValue){ .isnull = dn };
-				if (!dn)
-					sift_col_datum_values(d, dv, r->name[d->attno], val);
+				if (!dn) {
+					schema = sift_col_rel(rel)->schema;
+					sift_col_datum_values(&schema->cols[col], dv, sift_col_rel(rel)->name[attno], val);
+				}
 				out->found = true;
 			}
 		}
