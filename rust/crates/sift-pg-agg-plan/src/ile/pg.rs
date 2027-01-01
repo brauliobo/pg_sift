@@ -11,7 +11,7 @@ use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::inline::sift_f2_granule_rows;
 use sift_pg_base::pg::borrow::{PgOidList, PgRef, PgRefOpt};
-use sift_pg_base::pg::{guard, planner};
+use sift_pg_base::pg::{PgBox, guard, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
 pub(crate) use sift_plan_ir::ile_pg_consts::*;
@@ -45,6 +45,10 @@ pub enum MutAction {
 impl MutAction {
     pub(crate) fn replace(node: *mut PgNode) -> Self {
         ptr::NonNull::new(node.cast()).map_or(Self::Remove, Self::Replace)
+    }
+    /// Hands a node of our own to the tree.
+    pub(super) fn put<T>(node: PgBox<'_, T>) -> Self {
+        Self::replace(node.into_raw().cast())
     }
 }
 pub(crate) fn tree_mutate<F>(
@@ -225,19 +229,24 @@ pub unsafe fn index_opt_keys<'a>(ptr: u64, len: usize) -> &'a [i32] {
 pub use crate::plan::consts::TAG_LIST_INT as TAG_LIST;
 pub use crate::plan::consts::TAG_SUBLINK_INT as TAG_SUBLINK;
 use crate::plan::host::fields::*;
-pub(super) fn remap_var(var: *mut PgNode, relation: Option<u64>, attribute: Option<u64>, level: Option<u64>) {
+/// A private copy of `node` to write, when it is a column.
+pub(super) fn own_column<'a>(node: super::key_rels::Expr<'a>) -> Result<Option<PgBox<'a, sys::Var>>, SiftError> {
+    node.and_then(PgRef::cast::<sys::Var>).map(PgBox::copy_of).transpose()
+}
+/// Points a column at another relation, attribute or query level, and drops its nulling joins.
+pub(super) fn remap_var(var: &mut sys::Var, relation: Option<u32>, attribute: Option<i16>, level: Option<u32>) {
     if let Some(id) = relation {
-        fd_set(var, FD_VAR_VARNO, id);
-        fd_set(var, FD_VAR_VARNOSYN, id);
+        var.varno = id as c_int;
+        var.varnosyn = id;
     }
     if let Some(id) = attribute {
-        fd_set(var, FD_VAR_VARATTNO, id);
-        fd_set(var, FD_VAR_VARATTNOSYN, id);
+        var.varattno = id;
+        var.varattnosyn = id;
     }
     if let Some(level) = level {
-        fd_set(var, FD_VAR_VARLEVELSUP, level);
+        var.varlevelsup = level;
     }
-    fd_set_ptr(var, FD_VAR_VARNULLINGRELS, core::ptr::null_mut::<c_void>());
+    var.varnullingrels = ptr::null_mut();
 }
 pub(super) fn reset_subquery(rte: *mut PgNode) {
     fd_set(rte, FD_RANGETBLENTRY_RTEKIND, crate::plan::consts::RTE_SUBQUERY_WORD);

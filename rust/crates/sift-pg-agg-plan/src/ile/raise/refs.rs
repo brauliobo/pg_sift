@@ -2,8 +2,8 @@
 
 use super::{Found, Item, PlanMemo, Query, address};
 use crate::ile::key_rels::{Expr, Root, raw};
-use crate::ile::pg::{MutAction, TAG_VAR, copy_object, node_tag, tree_mutate};
-use crate::ile::{leaf, native};
+use crate::ile::native;
+use crate::ile::pg::{MutAction, own_column, tree_mutate};
 use core::cell::RefCell;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::tree::{OuterRefs, any_child, finds};
@@ -96,13 +96,13 @@ pub(super) fn is_indexed(node: Item<'_>, queries: &[Query<'_>], virtual_top: boo
         return Ok(false);
     }
     let local = tree_mutate(raw(Some(node)), false, 0, |part| {
-        let part = raw(part);
-        if node_tag(part) != TAG_VAR {
+        let Some(mut column) = own_column(part)? else {
             return Ok(MutAction::Recurse);
-        }
-        let column = copy_object(part)?;
-        leaf::localize_var(column)?;
-        Ok(MutAction::replace(column))
+        };
+        column.varnullingrels = core::ptr::null_mut();
+        column.varno = 1;
+        column.varlevelsup = 0;
+        Ok(MutAction::put(column))
     })?;
     native::indexes_bool(u64::from(entry.relid()), u64::from(entry.inh()), local.cast())
 }

@@ -3,14 +3,12 @@ use super::native;
 use super::safety::planned_query_may_raise_impl;
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
 use crate::ile::leaf;
-use crate::ile::pg::{MutAction, copy_object, list_append, pg_globals, remap_var, reset_subquery, tree_mutate};
+use crate::ile::pg::{MutAction, copy_object, list_append, own_column, pg_globals, remap_var, reset_subquery, tree_mutate};
 use crate::plan::abi::join::CSiftAggJoinShape;
 use crate::plan::abi::rewrite::AGG_REFUSE_JSON_ORDER;
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
 use crate::plan::consts::AGG_REFUSE_JOIN;
 use crate::plan::expr::compile::pgexpr_plan_ok;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::fields::{FD_RANGETBLENTRY_INFROMCL, FD_RANGETBLENTRY_PERMINFOINDEX};
 use crate::plan::host::pg::bms_free;
 use crate::plan::join::pg::{SAGG_RCAT_BUDGET, SAGG_RCAT_CHILD_UNAVAIL, SAGG_RCAT_EVAL_ORDER, u64_p};
 use crate::plan::join::plan::{add_key_expr_mode, expr_role_impl, join_role};
@@ -18,10 +16,11 @@ use crate::plan::join::search::exports::join_dim_rel_ok;
 use crate::plan::pb::refuse::single_refused;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::PgList;
+use sift_abi::{PgList, PgNode};
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
 use sift_host::SiftError;
 use sift_pg_base::pg::{
+    PgBox,
     borrow::{PgListRef, PgRef},
     exprs, planner,
 };
@@ -42,9 +41,9 @@ fn remap_single_var(node: PgRef<'_, Node>, from: u32) -> Result<Expr<'_>, SiftEr
         let cur = raw(Some(expr));
         if let Some(var) = expr.cast::<pg::Var>() {
             if local_column(var, from) {
-                let copy = copy_object(cur)?;
-                remap_var(copy, Some(1), None, None);
-                return Ok(MutAction::replace(copy));
+                let mut copy = PgBox::copy_of(var)?;
+                remap_var(&mut copy, Some(1), None, None);
+                return Ok(MutAction::put(copy));
             }
         } else if let Some(param) = expr.cast::<pg::Param>() {
             if param.paramkind() == pg::ParamKind::PARAM_EXTERN {
@@ -197,11 +196,12 @@ fn add_rel_equi_keys<'a>(
         }
         match action {
             EXISTS_REL_ACT_PUSH_BASE => {
-                let copy = exprs::copy(cl)?;
-                for v in planner::vars(copy)?.of::<pg::Var>() {
-                    remap_var(raw(Some(v.node())), Some(u64::from(sub_relid)), None, None);
-                }
-                let ri = native::change_ptr(raw_root(root), 8, copy.as_ptr(), 0)?;
+                let copy = tree_mutate(raw(Some(cl)), false, 0, |part| {
+                    let Some(mut var) = own_column(part)? else { return Ok(MutAction::Recurse) };
+                    remap_var(&mut var, Some(sub_relid), None, None);
+                    Ok(MutAction::put(var))
+                })?;
+                let ri = native::change_ptr(raw_root(root), 8, copy, 0)?;
                 // SAFETY: make_simple_restrictinfo returns a new planner restriction.
                 base.push(unsafe { planner::live(ri)? });
             }
@@ -281,10 +281,11 @@ pub(super) fn exists_plain_rel_dim_impl<'a>(
         tlist = list_append(tlist, te)?;
     }
     leaf::close_table(tbl, NO_LOCK as u64)?;
-    let qrte = raw(Some(exprs::copy(rte.node())?));
-    fd_set(qrte, FD_RANGETBLENTRY_INFROMCL, 1);
+    let mut own = PgBox::copy_of(rte)?;
+    own.inFromCl = true;
+    own.perminfoindex = u32::from(rte.perminfoindex() > 0);
     let perms = planner::copied_permissions(sub_home, rte)?;
-    fd_set(qrte, FD_RANGETBLENTRY_PERMINFOINDEX, u64::from(rte.perminfoindex() > 0));
+    let qrte = own.into_raw().cast::<PgNode>();
     let dq = single_rel_query_impl(qrte, perms.cast(), u64_p(raw(quals)), tlist.cast())?;
     // SAFETY: the planner state, the new query and the entry it is named after are live.
     let planned = unsafe { planner::plan_subquery(root, planner::live(dq)?, planner::entry_name(rte)?)? };
@@ -303,9 +304,9 @@ pub(super) fn exists_plain_rel_dim_impl<'a>(
             let Some(var) = expr.and_then(PgRef::cast::<pg::Var>).filter(|v| v.varattno() > 0) else {
                 return Ok(PlainRelDim::Refused);
             };
-            let col = exprs::copy(var.node())?;
-            remap_var(raw(Some(col)), Some(u64::from(relid)), None, None);
-            planner::add_new_to_target(target, col)?;
+            let mut column = PgBox::copy_of(var)?;
+            remap_var(&mut column, Some(relid), None, None);
+            planner::add_new_to_target(target, column.share().node())?;
         }
     }
     let jd = &mut sh.dim[at as usize];

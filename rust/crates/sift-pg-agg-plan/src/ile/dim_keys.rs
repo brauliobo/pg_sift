@@ -18,8 +18,7 @@ use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
 use crate::plan::abi::star::SAGG_J_ANTI_EQUI;
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
 use crate::plan::consts::JOIN_INNER;
-use crate::plan::host::client::{bitmap, fd_set};
-use crate::plan::host::fields::FD_RANGETBLENTRY_PERMINFOINDEX;
+use crate::plan::host::client::bitmap;
 use crate::plan::pb::read_plan::enabled_dim_price;
 use core::ffi::c_void;
 use core::ptr;
@@ -29,7 +28,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_base::abi::consts::SAGG_J_SEMI_EQUI;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
-use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, RelFields, planner};
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, PgBox, RelFields, planner};
 use sift_pg_bm25::planner_maintenance::plan::bm25_scans_only;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
@@ -385,7 +384,9 @@ pub unsafe fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinSh
         }
         let fw = native::rel_info_raw(from as *mut _)?;
         let f2 = native::rel_facts_raw(from)?;
-        let rte = copy_object(native::rte_ptr(root as *mut _, fw[0])?)?;
+        let entry = live_root.rte(fw[0] as u32);
+        let mut own = PgBox::copy_of(entry.ok_or_else(|| SiftError::invariant("the planner has no such entry"))?)?;
+        let rte = ptr::from_mut(&mut *own).cast::<PgNode>();
         let rfl = native_ast::rte_flags(rte.cast())?;
         if (rfl & 0xff) as u32 != RTE_RELATION || ((rfl >> 16) & 1) != 0 || ((rfl >> 17) & 1) != 0 || f2[5] != 0 {
             continue;
@@ -412,10 +413,11 @@ pub unsafe fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinSh
         let te = native::state_ptr(mv, 8, 1, c"key".as_ptr() as *mut PgNode, 0)?;
         let qn = if quals.is_null() { 0 } else { native_ast::explicit(quals.cast())? };
         let tl = list_append(ptr::null_mut(), te)?;
-        let perms = planner::copied_permissions(live_root, unsafe { planner::live(rte)? })?;
+        let perms = planner::copied_permissions(live_root, own.view())?;
         if !perms.is_null() {
-            fd_set(rte, FD_RANGETBLENTRY_PERMINFOINDEX, 1);
+            own.perminfoindex = 1;
         }
+        let rte = own.into_raw().cast::<PgNode>();
         let q = single_rel_query_impl(rte, perms.cast(), qn, tl.cast())?;
         let sub = planner::plan_subquery(live_root, unsafe { planner::live(q)? }, c"keys")?;
         let kp = planner::final_path(sub, false)?.map_or(ptr::null_mut(), |path| path.as_ptr());

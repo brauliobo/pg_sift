@@ -3,7 +3,7 @@ use super::keys_src::rel_unique_on_impl;
 use super::lat_keys::{keys_query_build, remap_columns_impl};
 use super::safety::{has_any_param_impl, node_may_raise_impl, rinfos_may_raise_impl, root_rte_has_rls_impl};
 use super::{leaf, native};
-use crate::ile::pg::{copy_object, expr_type, remap_var};
+use crate::ile::pg::{expr_type, remap_var};
 use crate::ile::unique_key::UniqueIndexKey;
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::abi::star::{
@@ -14,7 +14,7 @@ use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, FIRST_NORMAL_OID};
 use sift_abi::{HostPlannerInfo, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
-use sift_pg_base::pg::planner;
+use sift_pg_base::pg::{PgBox, planner};
 use sift_pg_sys::{Node, pg as sys};
 use sift_plan_ir::query::RelSet;
 
@@ -565,10 +565,9 @@ pub fn key_rows(root: Root<'_>, among: &[Rel<'_>], columns: PgListRef<'_, Node>)
     let mut keys = 1.0;
     for column in columns.of::<sys::Var>() {
         keys *= if root.rel(column.varno() as u32).is_some() {
-            let own = copy_object(column.as_ptr().cast())?;
-            remap_var(own, None, None, Some(0));
-            // SAFETY: the copy is a new node.
-            planner::expected_distinct_values(root, unsafe { planner::live(own)? })?
+            let mut own = PgBox::copy_of(column)?;
+            remap_var(&mut own, None, None, Some(0));
+            planner::expected_distinct_values(root, own.share().node())?
         } else {
             DEFAULT_DISTINCT
         };

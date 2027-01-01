@@ -3,11 +3,11 @@ use super::native;
 use crate::abi::consts::{SAGG_SRC_ATTR, SIFT_AGG_BQ_RELID, SIFT_AGG_SCALE_DATUM};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::ile::leaf;
-use crate::ile::pg::{MutAction, copy_object, list_append, list_copy, pg_alloc_in, tree_mutate};
+use crate::ile::pg::{MutAction, list_append, list_copy, pg_alloc_in, tree_mutate};
 use crate::ile_pg_entry;
 use crate::plan::bridge::ast_helpers::plain_var;
 use crate::plan::consts::SIFT_AGG_PGX_INTS_INT as SIFT_AGG_PGX_INTS;
-use crate::plan::host::client::{fd_ptr, list_length, read};
+use crate::plan::host::client::{fd_ptr, list_length};
 use crate::plan::host::fields::FD_STRING_SVAL;
 use core::ffi::c_int;
 use core::{mem, ptr};
@@ -28,8 +28,8 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 use sift_pg_base::abi::agg_types::{CSiftAggFunc, CSiftAggPart};
 use sift_pg_base::abi::counted::CountedArray;
-use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgRef};
+use sift_pg_base::pg::{McxtOps, PgBox};
 use sift_pg_sys::pg as sys;
 /* ---- 2. SiftAggSpec & SiftAggExt pack / unpack / source remap ---- */
 #[inline]
@@ -516,20 +516,18 @@ fn mutate_src_vars(
     if node.is_none() {
         return Ok(ptr::null_mut());
     }
-    tree_mutate(raw(node), false, 0, |n| {
-        let n = raw(n);
-        if read::node_tag(n) as i32 != sift_pg_sys::pg_layout().t_var {
+    tree_mutate(raw(node), false, 0, |part| {
+        let column = part.and_then(PgRef::cast::<sys::Var>).filter(|var| {
+            let vno = var.varno() as u32;
+            vno == SIFT_AGG_BQ_RELID || (table && vno == index_var)
+        });
+        let Some(column) = column else {
             return Ok(MutAction::Recurse);
-        }
-        let vno = read::var_no(n) as u32;
-        if vno != SIFT_AGG_BQ_RELID && (!table || vno != index_var) {
-            return Ok(MutAction::Recurse);
-        }
-        let old_att = read::var_attno(n) as i16;
-        let new_att = spec.source_attno(source as usize, old_att);
-        let cp = copy_object(n)?;
-        leaf::set_attribute(cp, i64::from(new_att) as u64)?;
-        Ok(MutAction::replace(cp))
+        };
+        let mut own = PgBox::copy_of(column)?;
+        own.varattno = spec.source_attno(source as usize, own.varattno);
+        own.varattnosyn = own.varattno;
+        Ok(MutAction::put(own))
     })
 }
 fn visit_spec_cols_mut(

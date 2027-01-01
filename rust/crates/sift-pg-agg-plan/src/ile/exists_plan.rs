@@ -7,8 +7,8 @@ use super::safety::{node_may_raise_impl, planned_query_may_raise_impl, rinfos_ma
 use crate::abi::consts::{RTE_FUNCTION, RTE_RESULT, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI};
 use crate::ile::leaf;
 use crate::ile::pg::{
-    MutAction, copy_object, list_append, list_copy, list_len, pg_alloc_in, remap_var, reset_subquery, tree_mutate,
-    u64_ptr,
+    MutAction, copy_object, list_append, list_copy, list_len, own_column, pg_alloc_in, remap_var, reset_subquery,
+    tree_mutate, u64_ptr,
 };
 use crate::ile::unique_key::UniqueIndexKey;
 use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
@@ -37,7 +37,7 @@ use sift_ht::exists_plan::{
 };
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
-use sift_pg_base::pg::{exprs, planner};
+use sift_pg_base::pg::{PgBox, exprs, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::{Node, pg as sys};
 pub(crate) fn exists_plan(node: PgRef<'_, Node>) -> Option<PgRef<'_, sys::SubPlan>> {
@@ -59,20 +59,19 @@ pub(super) fn subst_subplan<'a>(
     map: &[u32],
 ) -> Result<Option<PgRef<'a, Node>>, SiftError> {
     let mut valid = true;
-    let expr = tree_mutate(node.as_ptr().cast(), false, 0, |n| {
-        let Some(current) = n else { return Err(SiftError::invariant("the mutator visits a node")) };
+    let expr = tree_mutate(node.as_ptr().cast(), false, 0, |part| {
+        let Some(current) = part else { return Err(SiftError::invariant("the mutator visits a node")) };
         let n = raw(Some(current));
         if !map.is_empty()
-            && let Some(var) = current.cast::<sys::Var>()
+            && let Some(mut var) = own_column(part)?
         {
-            let mapped = map.get(var.varno() as usize).copied().unwrap_or(0);
-            valid &= var.varlevelsup() == 0 && mapped != 0;
+            let mapped = map.get(var.varno as usize).copied().unwrap_or(0);
+            valid &= var.varlevelsup == 0 && mapped != 0;
             if !valid {
                 return Ok(MutAction::replace(n));
             }
-            let v = copy_object(n)?;
-            remap_var(v, Some(u64::from(mapped)), None, None);
-            return Ok(MutAction::replace(v));
+            remap_var(&mut var, Some(mapped), None, None);
+            return Ok(MutAction::put(var));
         }
         if let Some(param) = current.cast::<sys::Param>() {
             if param.paramkind() == sys::ParamKind::PARAM_EXTERN {
@@ -310,10 +309,10 @@ impl ExistsPlanHost for IleExHost<'_> {
                 s.nmain = s.nd;
             }
             for &lid in lat_ids {
-                let orig = native::rte_ptr(sub.as_ptr().cast(), u64::from(lid))?;
-                let cp = native::make_ptr(8, 5, orig, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
-                reset_subquery(cp);
-                self.map[lid as usize] = leaf::append_rte(raw_root(self.root), cp)? as u32;
+                let entry = sub.rte(lid).ok_or_else(|| SiftError::invariant("the subquery has no such entry"))?;
+                let mut own = PgBox::copy_of(entry)?;
+                reset_subquery(ptr::from_mut(&mut *own).cast());
+                self.map[lid as usize] = leaf::append_rte(raw_root(self.root), own.into_raw().cast())? as u32;
             }
             self.outer_resid_len = list_len(s.resid.cast());
             Ok(true)

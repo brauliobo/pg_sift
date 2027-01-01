@@ -7,8 +7,8 @@ use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_CUSTOM_PATH, TAG_FUNCEXPR, TAG_NEST_PATH, TAG_PROJECTION_PATH, TAG_VAR, add_named_target,
-    copy_object, list_append, list_first, list_len, node_tag, raise_cte_level, remap_var, set_join_quals, tree_mutate,
-    u64_ptr,
+    copy_object, list_append, list_first, list_len, node_tag, own_column, raise_cte_level, remap_var, set_join_quals,
+    tree_mutate, u64_ptr,
 };
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use crate::plan::bridge::ast_helpers::make_query_impl;
@@ -93,22 +93,14 @@ pub fn lat_lift_columns_impl(n: Expr<'_>, map: Option<&[u32]>) -> Result<(*mut P
             ok &= lok;
             return Ok(MutAction::replace(lifted));
         }
-        let cur = raw(cur);
-        if node_tag(cur) != TAG_VAR {
+        let Some(mut var) = own_column(cur)? else {
             return Ok(MutAction::Recurse);
-        }
-        let v = copy_object(cur)?;
-        let vv = pg_fields::var_info(v.cast());
-        let vno = (vv & 0xffff) as usize;
-        let lup = ((vv >> 32) & 0xffff) as u32;
-        if let Some(map) = map.filter(|_| lup == 1) {
-            let mapped = map.get(vno).copied().unwrap_or(0);
-            ok &= mapped != 0;
-            remap_var(v, Some(u64::from(mapped)), None, Some(0));
-        } else {
-            remap_var(v, None, None, Some(0));
-        }
-        Ok(MutAction::replace(v))
+        };
+        let lifted = map.filter(|_| var.varlevelsup == 1);
+        let mapped = lifted.map(|map| map.get(var.varno as usize).copied().unwrap_or(0));
+        ok &= mapped != Some(0);
+        remap_var(&mut var, mapped, None, Some(0));
+        Ok(MutAction::put(var))
     })?;
     Ok((res, ok))
 }
@@ -187,17 +179,14 @@ fn fence_deferred_keys(keys: *mut PgNode) -> Result<bool, SiftError> {
         let vnos = native::varnos_ptr(None, unsafe { PgRef::from_raw(qual as *mut _) })?;
         if !native::bitmap_bool(vnos, 2, lat_set)? {
             let bq = tree_mutate(qual, false, 0, |cur| {
-                let cur = raw(cur);
-                if node_tag(cur) == TAG_VAR {
-                    let v = copy_object(cur)?;
-                    let vv = pg_fields::var_info(v.cast());
-                    if ((vv >> 32) & 0xffff) == 0 {
-                        let mapped = base_map[(vv & 0xffff) as usize];
-                        remap_var(v, Some(u64::from(mapped)), None, None);
-                    }
-                    return Ok(MutAction::replace(v));
+                let Some(mut var) = own_column(cur)? else {
+                    return Ok(MutAction::Recurse);
+                };
+                if var.varlevelsup == 0 {
+                    let mapped = base_map[var.varno as usize];
+                    remap_var(&mut var, Some(mapped), None, None);
                 }
-                Ok(MutAction::Recurse)
+                Ok(MutAction::put(var))
             })?;
             sub_quals = list_append(sub_quals, bq)?;
         } else {

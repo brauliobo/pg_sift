@@ -115,10 +115,6 @@ SiftStatus sift_ile_set_int(List *arg0, uint64 arg1, uint64 arg2, uint64 *out) {
 	out[0] = (((list_nth_cell(arg0, (int)arg1)->int_value = (int)arg2), 0));
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_ile_var_att(Var *arg0, uint64 arg1, uint64 *out) {
-	out[0] = (((arg0->varattno = arg0->varattnosyn = (AttrNumber)arg1), 0));
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_ile_partition(void *arg0, uint64 arg1, uint64 *out) {
 	out[0] = ((arg1 == 0   ? U(P(const PartitionPruneInfo, arg0)->prune_infos)
 			   : arg1 == 1 ? p2(out, U(P(const PartitionedRelPruneInfo, arg0)->initial_pruning_steps),

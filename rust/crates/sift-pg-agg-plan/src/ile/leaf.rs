@@ -18,7 +18,6 @@ macro_rules! ile_leaves {
 }
 ile_leaves! {
     bitmap_subset(left: *mut sift_abi::PgNode, right: u64) -> Result<u64, SiftError> => native::expression(left, 7, right);
-    localize_var(var: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::rebase_var((var.cast_mut()) as usize as u64);
     change_vars(node: *const sift_abi::PgNode, old: u64, new: u64) -> Result<u64, SiftError> => native::change(node.cast_mut(), 0, old, new);
     append_qual(plan: *const sift_abi::PgNode, expr: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::state(plan.cast_mut(), 5, expr.cast_mut(), ptr::null_mut(), 0);
     nullif_args(expr: *mut sift_abi::PgNode) -> Result<u64, SiftError> => native::state(expr, 7, 0, ptr::null_mut(), 0);
@@ -64,7 +63,6 @@ ile_leaves! {
     append_restriction(relation: *const sift_abi::PgNode, clause: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::make( 8, 9, relation.cast_mut(), clause.cast_mut(), 0, 0, ptr::null_mut(), 0, ptr::null_mut(), );
     subquery_path(relation: *const sift_abi::PgNode, path: *const sift_abi::PgNode, total: f64) -> Result<u64, SiftError> => native::make( 8, 7, relation.cast_mut(), path.cast_mut(), total.to_bits(), 0, ptr::null_mut(), 0, ptr::null_mut(), );
     parameter_count(params: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::unpack(9, params.cast_mut(), ptr::null_mut(), 0);
-    set_attribute(var: *const sift_abi::PgNode, attno: u64) -> Result<u64, SiftError> => native::var_att(var as *mut _, attno);
     replace_int(list: *const PgList, index: u64, value: u64) -> Result<u64, SiftError> => native::set_int(list as *mut _, index, value);
     index_relation(oid: u32) -> Result<u64, SiftError> => native::relation(7, u64::from(oid), 0);
     init_index(input: *const sift_abi::PgNode, index: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::visibility( 4, 1, input.cast_mut(), index.cast_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0, 0, ptr::null_mut(), );

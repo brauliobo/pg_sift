@@ -410,7 +410,6 @@ pub(super) fn var_ptr(
 ) -> Result<Ptr, SiftError> {
     host_pg::make_var(arg0.word(), arg1.word() as i64, arg2.word(), arg3.word() as i64, arg4.word(), arg5.word())
 }
-leaf!(sift_ile_var_att(arg0: Ptr, arg1: u64); var_att -> u64 = |out| out[0]);
 leaf!(
     sift_ile_visibility(arg0: u64, arg1: u64, arg2: Ptr, arg3: Ptr, arg4: Ptr, arg5: Ptr, arg6: Ptr, arg7: u64, arg8: u64, arg9: Ptr), err;
     visibility -> u64 = |out| out[0];
@@ -425,17 +424,6 @@ pub(super) fn examine_rtes() -> Result<u64, SiftError> {
 pub(super) fn skip_join_aliases() -> Result<u64, SiftError> {
     Ok(crate::plan::consts::QTW_IGNORE_JOINALIASES)
 }
-#[inline]
-pub(super) fn rebase_var(node: u64) -> Result<u64, SiftError> {
-    unsafe {
-        let v = node as *mut sys::Var;
-        sys::pg_set_var_nulling(v, ptr::null_mut());
-        sys::pg_set_var_no(v, 1);
-        sys::pg_set_var_levelsup(v, 0);
-    }
-    Ok(0)
-}
-
 pub(super) fn clauses_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
     host_pg::ast_actual_clauses(arg0, 0)
 }
