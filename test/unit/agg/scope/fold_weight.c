@@ -18,12 +18,6 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
-static inline bool
-sift_agg_kind_distinct(SiftAggKind kind)
-{
-	return kind == SAGG_COUNT_DISTINCT || kind == SAGG_SUM_DISTINCT || kind == SAGG_AVG_DISTINCT;
-}
-
 static inline int64
 acc_count(const SiftAggCall *a, const AggAcc *acc)
 {
