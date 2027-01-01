@@ -9,7 +9,6 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_ht::hash::hash_bytes;
 use sift_pg_agg_exec::spill::set::SpillPartitions;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::check_interrupts;
 pub use sift_plan_ir::join_grace_abi_types::{
@@ -279,13 +278,12 @@ impl GjTab {
         &mut self,
         cx: *mut HostMemCtx,
         hash: u64,
-        key: *const u8,
-        klen: u32,
-        payload: *const u8,
-        plen: u32,
+        key: &[u8],
+        payload: &[u8],
     ) -> Result<(), SiftError> {
+        let (klen, plen) = (key.len() as u32, payload.len() as u32);
         unsafe {
-            let len = (klen as usize) + (plen as usize);
+            let len = key.len() + payload.len();
             if self.nrows == self.rcap {
                 let ncap = self.rcap.saturating_mul(2).max(64);
                 let bytes = (ncap as usize) * size_of::<GjRow>();
@@ -315,12 +313,8 @@ impl GjTab {
                 let payload_base = c.add(1).cast::<u8>();
                 let chunk = &mut *c;
                 let base = payload_base.add(chunk.used as usize);
-                if klen > 0 {
-                    sift_pg_base::guard::copy_opt(key, base, klen as usize);
-                }
-                if plen > 0 {
-                    sift_pg_base::guard::copy_opt(payload, base.add(klen as usize), plen as usize);
-                }
+                sift_pg_base::guard::copy_opt(key.as_ptr(), base, key.len());
+                sift_pg_base::guard::copy_opt(payload.as_ptr(), base.add(key.len()), payload.len());
                 chunk.used += len as u32;
                 base
             };
@@ -364,24 +358,20 @@ impl GraceJoin {
         let cap = (self.budget / (2 * 8192)).max(u64::from(SIFT_SPILL_MIN_PARTS)) as u32;
         n.min(cap)
     }
-    pub unsafe fn put_rec(
+    pub fn put_rec(
         record: &mut Vec<u8>,
         set: &mut SpillPartitions,
         part: u32,
         hash: u64,
-        key: *const u8,
-        klen: u32,
-        payload: *const u8,
-        plen: u32,
+        key: &[u8],
+        payload: &[u8],
     ) -> Result<(), SiftError> {
         record.clear();
-        record.reserve(8 + klen as usize + plen as usize);
-        record.extend_from_slice(&klen.to_ne_bytes());
-        record.extend_from_slice(&plen.to_ne_bytes());
-        unsafe {
-            record.extend_from_slice(opt_slice(key, klen as usize));
-            record.extend_from_slice(opt_slice(payload, plen as usize));
-        }
+        record.reserve(8 + key.len() + payload.len());
+        record.extend_from_slice(&(key.len() as u32).to_ne_bytes());
+        record.extend_from_slice(&(payload.len() as u32).to_ne_bytes());
+        record.extend_from_slice(key);
+        record.extend_from_slice(payload);
         set.put(part, hash, record)
     }
     /// The key and the payload of a record.
@@ -394,13 +384,12 @@ impl GraceJoin {
         };
         split().ok_or_else(|| SiftError::invariant("hash join: a spilled row is too short"))
     }
-    /// The next record of the partition that `set` reads. The pointers are valid until the call after this.
-    pub fn next_rec(set: &mut SpillPartitions) -> Result<Option<(u64, GjRecHdr, *const u8, *const u8)>, SiftError> {
+    /// The hash, the key and the payload of the next record of the partition that `set` reads.
+    pub fn next_rec(set: &mut SpillPartitions) -> Result<Option<(u64, &[u8], &[u8])>, SiftError> {
         check_interrupt()?;
         let Some((hash, record)) = set.next()? else { return Ok(None) };
         let (key, payload) = Self::split_rec(record)?;
-        let header = GjRecHdr { klen: key.len() as u32, plen: payload.len() as u32 };
-        Ok(Some((hash, header, key.as_ptr(), payload.as_ptr())))
+        Ok(Some((hash, key, payload)))
     }
     pub unsafe fn probe_step(&mut self, pair_out: *mut CSiftJoinPair) -> Result<c_int, SiftError> {
         unsafe {
@@ -518,13 +507,14 @@ pub fn sift_rs_gjoin_create(
 pub unsafe extern "C" fn sift_rs_gjoin_drop(p: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<GraceJoinHandle>()) };
 }
+/// Adds a row to the build side; `key` is `None` for a NULL key.
+///
+/// # Safety
+/// `h` is a live handle.
 pub unsafe fn sift_rs_gjoin_build(
     h: *mut GraceJoinHandle,
-    key: *const u8,
-    klen: u32,
-    key_null: bool,
-    payload: *const u8,
-    plen: u32,
+    key: Option<&[u8]>,
+    payload: &[u8],
 ) -> Result<(), SiftError> {
     unsafe {
         let handle = &mut *h;
@@ -532,7 +522,8 @@ pub unsafe fn sift_rs_gjoin_build(
         if j.probing {
             return Err(SiftError::invariant("hash join: build row after the probe began"));
         }
-        if key_null {
+        let plen = payload.len() as u32;
+        let Some(key) = key else {
             if !gj_preserves_build(j.jtype) {
                 return Ok(());
             }
@@ -542,16 +533,17 @@ pub unsafe fn sift_rs_gjoin_build(
                 Some(nulls) => nulls,
                 none => none.insert(SpillPartitions::new(2)?),
             };
-            return GraceJoin::put_rec(&mut j.rec, nulls, 0, 0, ptr::null(), 0, payload, plen);
-        }
+            return GraceJoin::put_rec(&mut j.rec, nulls, 0, 0, &[], payload);
+        };
+        let klen = key.len() as u32;
         gj_check_row(klen, plen)?;
         j.st.build_rows += 1;
-        let hash = gj_hash(j.level, opt_slice(key, klen as usize));
+        let hash = gj_hash(j.level, key);
         loop {
             if let Some(bset) = &mut j.bset {
                 let part = spill_part_of(hash, bset.nparts());
                 if part != j.resident {
-                    return GraceJoin::put_rec(&mut j.rec, bset, part, hash, key, klen, payload, plen);
+                    return GraceJoin::put_rec(&mut j.rec, bset, part, hash, key, payload);
                 }
             }
             if j.level < SIFT_GJOIN_MAX_LEVEL
@@ -563,7 +555,7 @@ pub unsafe fn sift_rs_gjoin_build(
             }
             break;
         }
-        j.tab.insert(j.cx, hash, key, klen, payload, plen)?;
+        j.tab.insert(j.cx, hash, key, payload)?;
         j.note_peak();
         Ok(())
     }
@@ -577,13 +569,14 @@ pub unsafe fn sift_rs_gjoin_build_done(h: *mut GraceJoinHandle) -> Result<(), Si
         Ok(())
     }
 }
+/// Starts the matches of one probe row; `key` is `None` for a NULL key.
+///
+/// # Safety
+/// `h` is a live handle, and `key` and `payload` stay in place until the matches of this row are read.
 pub unsafe fn sift_rs_gjoin_probe(
     h: *mut GraceJoinHandle,
-    key: *const u8,
-    klen: u32,
-    key_null: bool,
-    payload: *const u8,
-    plen: u32,
+    key: Option<&[u8]>,
+    payload: &[u8],
 ) -> Result<(), SiftError> {
     unsafe {
         let handle = &mut *h;
@@ -592,19 +585,19 @@ pub unsafe fn sift_rs_gjoin_probe(
             return Err(SiftError::invariant("hash join: probe row before the build side is done"));
         }
         j.st.probe_rows += 1;
-        if key_null {
-            return j.cursor_start(ptr::null_mut(), 0, ptr::null(), 0, payload, plen, ptr::null_mut(), 0);
-        }
-        gj_check_row(klen, plen)?;
-        let hash = gj_hash(j.level, opt_slice(key, klen as usize));
+        let Some(key) = key else {
+            return j.cursor_start(ptr::null_mut(), 0, &[], payload, ptr::null_mut(), 0);
+        };
+        gj_check_row(key.len() as u32, payload.len() as u32)?;
+        let hash = gj_hash(j.level, key);
         if let Some(pset) = &mut j.pset {
             let part = spill_part_of(hash, pset.nparts());
             if part != j.resident {
-                return GraceJoin::put_rec(&mut j.rec, pset, part, hash, key, klen, payload, plen);
+                return GraceJoin::put_rec(&mut j.rec, pset, part, hash, key, payload);
             }
         }
         let tab_ptr = ptr::addr_of_mut!(j.tab);
-        j.cursor_start(tab_ptr, hash, key, klen, payload, plen, ptr::null_mut(), 0)
+        j.cursor_start(tab_ptr, hash, key, payload, ptr::null_mut(), 0)
     }
 }
 pub fn gj_tab_bytes(t: &GjTab) -> u64 {

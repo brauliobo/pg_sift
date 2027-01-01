@@ -256,7 +256,8 @@ fn gjoin_feed_rs(st: &mut AggJoinState, is_probe: bool, key_null: bool, pay: &[u
     unsafe {
         let rs = (*st.gj.cast::<CSiftGraceJoin>()).rs;
         let feed = if is_probe { sift_rs_gjoin_probe } else { sift_rs_gjoin_build };
-        feed(rs, st.kb.buf.cast_const(), st.kb.len, key_null, pay.as_ptr(), pay.len() as u32)
+        let key = (!key_null).then(|| crate::guard::opt_slice(st.kb.buf.cast_const(), st.kb.len as usize));
+        feed(rs, key, pay)
     }
 }
 fn gjoin_drive_rs(st: &mut AggJoinState, is_next: bool, pair: &mut CSiftJoinPair) -> Result<bool, SiftError> {
