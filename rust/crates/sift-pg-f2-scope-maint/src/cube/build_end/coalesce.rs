@@ -167,7 +167,7 @@ unsafe fn coalesce_end_run<'a>(
 }
 pub(crate) unsafe fn encode_coalesced_l1(
     blk: &mut PgBytes<'_>,
-    d: *mut SiftScopeL1NodeC,
+    d: &mut SiftScopeL1NodeC,
     refs: &[SiftScopeGranRefC],
     nrefs: u32,
     mode: u32,
@@ -216,7 +216,7 @@ fn can_coal_pair(a: &NodeRecC, b: &NodeRecC, nrefs: u32) -> bool {
 pub(super) unsafe fn emit_key_nodes_coalesced_stream(
     v: &mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
-    st: *mut SiftEmitStreamState,
+    st: &mut SiftEmitStreamState,
     l1_sec: Section<'_>,
     ev_nodes: Section<'_>,
     ev_n: u32,

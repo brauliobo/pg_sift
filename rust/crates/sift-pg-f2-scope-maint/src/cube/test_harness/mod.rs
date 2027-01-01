@@ -130,7 +130,7 @@ fn scenario_ceilings(t: &mut TCheck) {
             super::emit::sift_rs_f2a_scope_shift_u32(u32::MAX - 4, 16, Some(c"test level-1"), &mut shift_out);
         t.chk(st_shift.as_ref().err().map(|e| e.status()) == Some(SiftStatus::ErrLimit), "shift_u32 overflow guard");
         let mut sd = SiftScopeDictC::default();
-        super::sdict::sift_sdict_init(&mut sd, sift_pg_base::pg::context(ptr::null_mut()));
+        super::sdict::sift_sdict_init(Some(&mut sd), sift_pg_base::pg::context(ptr::null_mut()));
         super::sdict::sift_sdict_intern(&mut sd, c"alpha".as_ptr(), 5);
         super::sdict::sift_sdict_intern(&mut sd, c"beta".as_ptr(), 4);
         let mut sec_bytes: Vec<u8> = Vec::new();

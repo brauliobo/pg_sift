@@ -100,7 +100,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub unsafe fn sift_rs_f2a_emit_object(
     out: &mut dyn ScopeOut,
-    em: *mut SiftEmitC,
+    em: &mut SiftEmitC,
     recs: &mut [SiftKeyRecC],
     nrecs: u32,
 ) -> Result<(), sift_host::SiftError> {

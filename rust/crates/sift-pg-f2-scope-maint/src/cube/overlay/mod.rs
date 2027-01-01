@@ -253,7 +253,7 @@ unsafe fn scan_node(
     q: &SiftScopeQueryNeedsC,
     e: ScopeEntity<'_>,
     ed: &SiftScopeEditC,
-    sum: *mut SiftScopeCubeAccC,
+    sum: &mut SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];

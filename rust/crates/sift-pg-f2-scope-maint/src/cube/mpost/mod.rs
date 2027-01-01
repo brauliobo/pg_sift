@@ -39,7 +39,7 @@ impl crate::cube::pool::sort::SortRecord for SiftMpostRecC {
     }
 }
 pub unsafe fn sift_rs_f2a_mpost_init(
-    a: *mut SiftMpostAccC,
+    a: &mut SiftMpostAccC,
     mcxt: &HostMemCtx,
     budget: *mut SiftScopePoolBudgetC,
 ) -> Result<(), sift_host::SiftError> {
@@ -66,7 +66,7 @@ pub unsafe fn sift_rs_f2a_mpost_init(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_mpost_close(a: *mut SiftMpostAccC) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_mpost_close(a: &mut SiftMpostAccC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ar = &mut *a;
         if !ar.active {

@@ -170,7 +170,7 @@ fn sub_day_table(
     true
 }
 unsafe fn add_leaves(
-    all: *mut SiftScopeCubeAccC,
+    all: &mut SiftScopeCubeAccC,
     mo: *mut SiftScopeMonthTableC,
     day: *mut SiftScopeDayTableC,
     l1_sh: SiftScopeShapeC,
@@ -317,7 +317,7 @@ unsafe fn old_member_owned(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_fold_row(
-    dst: *mut SiftKeySubStateC,
+    dst: &mut SiftKeySubStateC,
     rows: &SiftScopeRowsC,
     r: u32,
     bin_cut: *const [f64; 2],

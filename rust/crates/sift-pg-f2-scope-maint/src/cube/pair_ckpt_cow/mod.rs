@@ -161,7 +161,7 @@ impl CowOverlayState {
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_cow_lookup_member(
-    arg: *mut CowOverlayState,
+    arg: &mut CowOverlayState,
     member: i64,
     first: &mut u64,
     end: &mut u64,
@@ -245,10 +245,10 @@ unsafe fn cow_walk_blocks_range(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_cow_range_hits(
-    arg: *mut CowOverlayState,
+    arg: &mut CowOverlayState,
     lo: i64,
     hi: i64,
-    hit_out: *mut bool,
+    hit_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = {

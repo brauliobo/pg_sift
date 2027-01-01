@@ -4,9 +4,9 @@ pub(super) unsafe fn pack_day_table(
     dt: Option<&mut SiftScopeDayTableC>,
     out: &mut dyn ScopeOut,
     base: u64,
-    entries: *mut *mut SiftScopeDayBlockEntryC,
-    ne: *mut u32,
-    cap: *mut u32,
+    entries: &mut *mut SiftScopeDayBlockEntryC,
+    ne: &mut u32,
+    cap: &mut u32,
     dir_mcxt: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -79,9 +79,9 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
     r: &SiftKeyRecC,
     out: &mut dyn ScopeOut,
     base: u64,
-    entries: *mut *mut SiftScopeDayBlockEntryC,
-    ne: *mut u32,
-    cap: *mut u32,
+    entries: &mut *mut SiftScopeDayBlockEntryC,
+    ne: &mut u32,
+    cap: &mut u32,
     dir_mcxt: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_dayblocks(
     unsafe {
         emit_dir_section::<SiftScopeDayBlockEntryC>(out, nrecs, |out, i, b, d, n, c, m| {
             let rec = recs.add(i as usize);
-            sift_rs_f2a_emit_dayblocks_key(i, &*rec, out, b, d, n, c, sift_pg_base::pg::context(m))
+            sift_rs_f2a_emit_dayblocks_key(i, &*rec, out, b, &mut *d, &mut *n, &mut *c, sift_pg_base::pg::context(m))
         })
     }
 }

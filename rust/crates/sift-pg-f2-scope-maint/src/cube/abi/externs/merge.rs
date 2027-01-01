@@ -303,7 +303,7 @@ pub unsafe fn sift_f2a_handoff_writer_abort(hw: &mut crate::f2::scope::store::sp
 }
 #[inline]
 pub unsafe fn sift_f2a_handoff_reader_open(
-    hr: *mut crate::scope::store::spill_handoff::CSiftHandoffReader,
+    hr: &mut crate::scope::store::spill_handoff::CSiftHandoffReader,
     slot_shm: *mut c_char,
     slen: SiftHandoffLenC,
     fs: *mut sift_abi::PgSharedFileSet,

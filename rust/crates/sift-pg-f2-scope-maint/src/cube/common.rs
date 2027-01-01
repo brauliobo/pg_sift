@@ -152,7 +152,7 @@ pub(crate) unsafe fn free_excl_tables(
     unsafe {
         cube::sift_scube_free(all);
         if let Some(y) = years {
-            dayblock::sift_syear_free(y);
+            dayblock::sift_syear_free(&mut *y);
         }
         cube::sift_smonth_free(months);
         dayblock::sift_sday_free(days);

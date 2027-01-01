@@ -173,7 +173,7 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(b: &mut RustScopeBuild) -> Result<(),
             sift_rs_f2a_homes_init(&mut b.homes, sift_pg_base::pg::context(b.run_cx), b.pool_budget.cast::<c_void>())?;
         }
         if sp.key_shard_id == 0 {
-            sift_rs_f2a_mpost_init(&raw mut b.mpost, sift_pg_base::pg::context(b.run_cx), b.pool_budget)?;
+            sift_rs_f2a_mpost_init(&mut b.mpost, sift_pg_base::pg::context(b.run_cx), b.pool_budget)?;
         }
         if (sp.flags & SIFT_SMETA_ENTITY_MONTH) != 0 {
             let bin_cut = if sp.bin_cut_ptr.is_null() {

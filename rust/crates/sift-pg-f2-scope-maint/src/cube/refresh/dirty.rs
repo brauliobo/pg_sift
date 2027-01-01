@@ -250,7 +250,7 @@ pub(super) unsafe fn prepare_part_swap(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: &SiftScopePairMapC,
-    swap: *const SiftScopePartSwapC,
+    swap: &SiftScopePartSwapC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     stats: *mut sift_abi::HostScopeBuildStats,
     job: &mut crate::cube::abi::RustRefreshJob<'_>,

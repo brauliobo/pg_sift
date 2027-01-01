@@ -310,11 +310,11 @@ pub unsafe fn sift_rs_f2a_scope_monthmap_bucket_granules(
     b: &SiftScopeMonthBucketC,
     out: *mut u32,
     max: u32,
-    n_out: *mut u32,
+    n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     match unsafe { monthmap_bucket_granules_inner(m, r, b, out, max) } {
         Ok(n) => {
-            unsafe { *n_out = n };
+            *n_out = n;
             Ok(())
         }
         Err(e) => Err(e),

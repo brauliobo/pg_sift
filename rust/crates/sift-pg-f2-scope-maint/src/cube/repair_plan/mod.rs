@@ -268,7 +268,7 @@ pub fn sift_dset_gone_dirty(dirty: &SiftScopeDirtyC) -> SiftDsetGoneC {
 }
 unsafe fn sub_cube_dsets_exact(
     dr: &mut SiftScopeCubeAccC,
-    gone: *const SiftDsetGoneC,
+    gone: &SiftDsetGoneC,
     month: i32,
     part_id: u64,
     loss: &mut SiftScopeSubLossC,

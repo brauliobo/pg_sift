@@ -247,8 +247,8 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_presence(
     include_excl: bool,
     meas_mask: SiftMeasMaskC,
     grp_masks: &[SiftMeasMaskC],
-    present_mask_out: *mut SiftMeasMaskC,
-    skip_mask_out: *mut SiftMeasMaskC,
+    present_mask_out: &mut SiftMeasMaskC,
+    skip_mask_out: &mut SiftMeasMaskC,
     any_out: &mut bool,
 ) -> Result<(), SiftError> {
     let ngrps = grp_masks.len() as i32;

@@ -101,7 +101,7 @@ unsafe fn read_topk_batch(
     Ok(())
 }
 unsafe fn shard_copy_to_write(
-    hr: *mut CSiftHandoffReader,
+    hr: &mut CSiftHandoffReader,
     mut off: u64,
     mut len: u64,
     dst: &mut dyn ScopeOut,
@@ -111,7 +111,7 @@ unsafe fn shard_copy_to_write(
     while len > 0 {
         let take = cap.min(len);
         sift_pg_base::pg::check_interrupts()?;
-        unsafe { (*hr).read_at(off, &mut buf[..take as usize]) }?;
+        (*hr).read_at(off, &mut buf[..take as usize])?;
         dst.append(&buf[..take as usize])?;
         off += take;
         len -= take;
@@ -401,7 +401,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                             pr.wide,
                             it.key_lo,
                             it.key_hi,
-                            st_ptr,
+                            &mut *st_ptr,
                             sift_pg_base::pg::context(wcx),
                         );
                     }

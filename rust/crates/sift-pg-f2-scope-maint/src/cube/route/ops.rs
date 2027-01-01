@@ -139,7 +139,7 @@ pub unsafe fn sift_rs_f2a_scope_member_keys(
 }
 pub unsafe fn sift_rs_f2a_scope_member_keys_exact(
     m: &SiftScopeMetaC,
-    exact_out: *mut bool,
+    exact_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !m.pair_ckpt_v2.is_empty() {
@@ -177,7 +177,7 @@ pub unsafe fn sift_rs_f2a_scope_ent_route_gen(
 }
 pub unsafe fn sift_rs_f2a_scope_member_pairmap(
     m: &SiftScopeMetaC,
-    out: *mut *mut SiftScopePairMapC,
+    out: &mut *mut SiftScopePairMapC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = ptr::null_mut();

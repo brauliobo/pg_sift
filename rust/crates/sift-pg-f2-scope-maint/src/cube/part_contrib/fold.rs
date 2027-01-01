@@ -230,7 +230,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
 }
 pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
     job: *const c_void,
-    pcw: *mut SiftPartContribWriterC,
+    pcw: &mut SiftPartContribWriterC,
     pool_limit: u64,
     out_sec: &mut SiftScopeSectionC,
 ) -> Result<(), sift_host::SiftError> {

@@ -192,7 +192,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_fold_node_days_range(
     lo_day: i32,
     hi_day: i32,
     meas_mask: crate::f2::cube::abi::SiftMeasMaskC,
-    days: *mut SiftScopeDayTableC,
+    days: &mut SiftScopeDayTableC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -212,8 +212,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_fold_node_days_range(
                 lo_day,
                 hi_day,
                 meas_mask,
-                ptr::null_mut(),
-                ptr::null_mut(),
+                None,
+                None,
                 days,
             )
             .map(|ok| *ok_out = ok)

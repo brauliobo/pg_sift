@@ -91,7 +91,7 @@ pub(super) unsafe fn apply_node_patch_and_sub(
                 l2_l1_sh,
                 l2_has_time,
                 false,
-                patched,
+                &mut *patched,
                 &mut widened,
                 &mut pok,
             );
@@ -292,7 +292,7 @@ unsafe fn fold_granule(
                 }
             }
             for i in 0..f.ninto {
-                status = sift_rs_f2a_scope_fold_row(f.into[i], rb, r, dl.bin_cut, false);
+                status = sift_rs_f2a_scope_fold_row(&mut *f.into[i], rb, r, dl.bin_cut, false);
                 if !status.is_ok() {
                     break;
                 }
@@ -308,7 +308,7 @@ unsafe fn fold_granule(
             }
             let row_tag = (u64::from(gref.global_granule_idx) << 16) | u64::from(r);
             if !f.give.is_null() && dl.rows[f.taken_from..].binary_search(&row_tag).is_ok() {
-                status = sift_rs_f2a_scope_fold_row(f.give, rb, r, dl.bin_cut, false);
+                status = sift_rs_f2a_scope_fold_row(&mut *f.give, rb, r, dl.bin_cut, false);
                 if !status.is_ok() {
                     break;
                 }

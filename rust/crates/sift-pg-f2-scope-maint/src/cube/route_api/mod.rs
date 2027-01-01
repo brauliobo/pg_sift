@@ -30,12 +30,12 @@ pub(super) unsafe fn rs_out<T: Copy>(init: T, f: impl FnOnce(*mut T) -> Result<(
     out
 }
 pub(crate) unsafe fn sift_scope_member_keys_exact(m: &SiftScopeMetaC) -> bool {
-    unsafe { rs_out(false, |o| sift_rs_f2a_scope_member_keys_exact(m, o)) }
+    unsafe { rs_out(false, |o| sift_rs_f2a_scope_member_keys_exact(m, &mut *o)) }
 }
 pub(crate) unsafe fn sift_scope_member_pairmap(m: &SiftScopeMetaC) -> *mut SiftScopePairMapC {
     unsafe {
         sift_f2a_phase_visit_pairmap();
-        rs_out(ptr::null_mut(), |o| sift_rs_f2a_scope_member_pairmap(m, o))
+        rs_out(ptr::null_mut(), |o| sift_rs_f2a_scope_member_pairmap(m, &mut *o))
     }
 }
 pub(crate) unsafe fn sift_scope_overlay_classify(
@@ -94,7 +94,7 @@ pub(crate) unsafe fn sift_scope_monthmap_bucket_granules(
     out: &mut [u32],
     max: u32,
 ) -> u32 {
-    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_bucket_granules(m, r, b, out.as_mut_ptr(), max, o)) }
+    unsafe { rs_out(0u32, |o| sift_rs_f2a_scope_monthmap_bucket_granules(m, r, b, out.as_mut_ptr(), max, &mut *o)) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_latest(

@@ -412,7 +412,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
             depth[r as usize] = sift_f2a_scope_ring_depth(job.spec, sub_nkeys, r);
         }
         sift_rs_f2a_join_key_stream(
-            st,
+            &mut *st,
             job.spec,
             pl.key,
             &src,

@@ -105,10 +105,10 @@ pub fn sift_ring_count(r: &SiftScopeL2RootC, ring: u32) -> u32 {
     let rr = r;
     if ring == 0 { u32::from(rr.topk_count) } else { u32::from(root_extra(rr).extra_count[(ring - 1) as usize]) }
 }
-pub unsafe fn sift_ring_start(r: *const SiftScopeL2RootC, ring: u32, wide: bool) -> u32 {
+pub unsafe fn sift_ring_start(r: &SiftScopeL2RootC, ring: u32, wide: bool) -> u32 {
     let mut n = 0u32;
     for j in 0..ring {
-        n += unsafe { sift_ring_count(&*r, j) };
+        n += sift_ring_count(&*r, j);
     }
     n * topk_entry_size(wide)
 }

@@ -7,7 +7,7 @@ pub(crate) unsafe fn sift_scope_merge(job: *const SiftScopeMergeJobC) {
         rs_void(|| {
             crate::f2::cube::merge::sift_rs_f2a_scope_merge_with(
                 job,
-                |pass| crate::f2::cube::merge::sift_rs_f2a_merge_keys_serial(job, pass),
+                |pass| crate::f2::cube::merge::sift_rs_f2a_merge_keys_serial(&*job, pass),
                 None,
             )
         });
@@ -74,7 +74,13 @@ pub(crate) unsafe fn sift_scope_par_merge_finish(
 ) {
     unsafe {
         rs_void(|| {
-            crate::f2::cube::merge_par::finish::sift_rs_f2a_scope_par_merge_finish(job, plan, fs.cast(), prefix, shm)
+            crate::f2::cube::merge_par::finish::sift_rs_f2a_scope_par_merge_finish(
+                &*job,
+                &mut *plan,
+                fs.cast(),
+                prefix,
+                shm,
+            )
         })
     };
 }

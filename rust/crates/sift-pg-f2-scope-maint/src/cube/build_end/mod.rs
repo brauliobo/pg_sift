@@ -287,8 +287,8 @@ unsafe fn decode_end_block(
             let res = sift_rs_f2a_l1_excl_fold(
                 bytes.as_ptr().cast(),
                 nd.excl_len,
-                if c_all.is_some() { &raw mut ea } else { ptr::null_mut() },
-                &mut ce.months,
+                c_all.is_some().then_some(&mut ea),
+                Some(&mut ce.months),
                 &mut ce.days,
                 &mut ok,
             );

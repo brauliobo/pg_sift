@@ -269,7 +269,7 @@ pub unsafe fn sift_rs_f2a_spm_patched(
     nm: u32,
     now: *const SiftScopeMemberKeyC,
     nnow: u32,
-    out: *mut *mut SiftScopePairMapC,
+    out: &mut *mut SiftScopePairMapC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (pmr, now_slice) = {

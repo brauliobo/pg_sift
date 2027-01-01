@@ -245,7 +245,7 @@ pub(super) unsafe fn stitch_excl(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (excl_base, year_base, month_base) = ((&*info.excl_pool).len, *info.nexcl_years, *info.nexcl_months);
-        shard_copy_to_write(hr, ft.excl_off, ft.excl_len, &mut *info.excl_pool, io_buf)?;
+        shard_copy_to_write(&mut *hr, ft.excl_off, ft.excl_len, &mut *info.excl_pool, io_buf)?;
         *info.nexcl_keys += stitch_batch_pool::<SiftScopeExclKeyC>(
             hr.cast(),
             ft.excl_key_off,

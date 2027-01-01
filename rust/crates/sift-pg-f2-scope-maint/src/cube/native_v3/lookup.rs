@@ -116,7 +116,7 @@ unsafe fn v3_part_dir_find_at_inner(
 pub unsafe fn sift_rs_f2a_v3_part_dir_find_at(
     m: &crate::cube::abi::SiftScopeMetaC,
     partition_id: u64,
-    pidx_out: *mut u64,
+    pidx_out: &mut u64,
     out: &mut ScopePartitionV3C,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -136,7 +136,7 @@ pub unsafe fn sift_rs_f2a_v3_resolve_local(
     local_granule: u64,
     part_gen: Option<&mut u64>,
     physical_granule: Option<&mut u32>,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(10);

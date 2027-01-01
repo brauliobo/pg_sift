@@ -168,7 +168,7 @@ impl crate::cube::pool::sort::SortRecord for SiftScopePartContribEntryC {
     }
 }
 pub unsafe fn sift_rs_f2a_pcw_init_budget(
-    w: *mut SiftPartContribWriterC,
+    w: &mut SiftPartContribWriterC,
     cx: &HostMemCtx,
     pool_inline: u64,
     mut budget: *mut SiftScopePoolBudgetC,
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_set_borrow_source(
         pools.blob_pool.borrow_source = borrow_source;
     }
 }
-pub unsafe fn sift_rs_f2a_pcw_close(w: *mut SiftPartContribWriterC) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_pcw_close(w: &mut SiftPartContribWriterC) -> Result<(), sift_host::SiftError> {
     unsafe {
         let wr = &mut *w;
         if !wr.inited {

@@ -309,7 +309,7 @@ pub(super) unsafe fn decode_part_to_acc(
     sp: &SiftMemberPostPartC,
     src_pl: &SiftMpostLayoutC,
     msrc: *const c_void,
-    acc: *mut SiftMpostAccC,
+    acc: &mut SiftMpostAccC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_mpost_read(5);

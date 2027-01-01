@@ -13,9 +13,8 @@ unsafe fn coalesce_run(
     cur: &mut NodeLoaded,
     next: &mut NodeLoaded,
     out: &mut SiftKeyNodeRecC,
-    all: *mut SiftScopeCubeAccC,
-    months: *mut SiftScopeMonthTableC,
-    l2_days: *mut SiftScopeDayTableC,
+    all: &mut SiftScopeCubeAccC,
+    months: &mut SiftScopeMonthTableC,
     rec: &mut SiftKeyRecC,
     end_k_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
@@ -80,7 +79,7 @@ unsafe fn coalesce_run(
                 cur.blk_len,
                 if l1_meas { ptr::null_mut() } else { all },
                 if l1_meas { ptr::null_mut() } else { months },
-                if l1_meas { ptr::null_mut() } else { l2_days },
+                if l1_meas { ptr::null_mut() } else { rec.l2_days },
                 if l1_meas { ptr::null_mut() } else { &mut rec.excl },
                 l1_sh,
                 &raw mut c_all,
@@ -172,7 +171,7 @@ unsafe fn coalesce_run(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
-    st: *mut SiftEmitStreamState,
+    st: &mut SiftEmitStreamState,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     key: i64,
     src_ptr: &[SiftJoinSrcC],
@@ -379,9 +378,8 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     &mut cur,
                     &mut next,
                     nr,
-                    &raw mut all,
-                    &raw mut months,
-                    rec.l2_days,
+                    &mut all,
+                    &mut months,
                     rec,
                     &mut next_i,
                 );
@@ -488,7 +486,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             }
             if status.is_ok() && !part_local && months.n > 1 {
                 rec.l2_years = palloc(size_of::<SiftScopeYearTableC>(), true).cast::<SiftScopeYearTableC>();
-                status = sift_rs_f2a_syear_from_months(rec.l2_years, spec_shape, &mut months);
+                status = sift_rs_f2a_syear_from_months(&mut *rec.l2_years, spec_shape, &mut months);
             }
             if status.is_ok() {
                 status = sift_rs_f2a_emit_stream_key_finish(&mut *st, rec);

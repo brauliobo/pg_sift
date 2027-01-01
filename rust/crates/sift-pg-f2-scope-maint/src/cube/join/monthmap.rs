@@ -134,7 +134,7 @@ pub(super) unsafe fn decode_node_block(
                     i32::MIN,
                     i32::MAX,
                     crate::f2::cube::extrema::mm_all(),
-                    direct_dst,
+                    &mut *direct_dst,
                     &mut dok,
                 )?;
                 if !dok {
@@ -181,7 +181,7 @@ pub(super) unsafe fn decode_node_block(
             let mut st = sift_rs_f2a_l1_excl_read(
                 blk.add((nd.excl_off - base) as usize),
                 nd.excl_len,
-                &raw mut ea,
+                &mut ea,
                 &raw mut em,
                 &raw mut ed,
                 &mut eok,

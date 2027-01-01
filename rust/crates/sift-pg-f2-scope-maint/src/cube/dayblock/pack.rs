@@ -50,7 +50,7 @@ pub unsafe fn sift_rs_f2a_smonth_from_days(
     }
 }
 pub unsafe fn sift_rs_f2a_syear_from_months(
-    y: *mut SiftScopeYearTableC,
+    y: &mut SiftScopeYearTableC,
     shape: SiftScopeShapeC,
     months: &mut SiftScopeMonthTableC,
 ) -> Result<(), sift_host::SiftError> {
@@ -87,7 +87,7 @@ pub unsafe fn sift_rs_f2a_syear_from_months(
         Ok(())
     }
 }
-pub unsafe fn sift_syear_free(y: *mut SiftScopeYearTableC) {
+pub unsafe fn sift_syear_free(y: &mut SiftScopeYearTableC) {
     unsafe {
         let yr = &mut *y;
         let e_s = sift_pg_base::guard::opt_slice_mut(yr.e, yr.n as usize);

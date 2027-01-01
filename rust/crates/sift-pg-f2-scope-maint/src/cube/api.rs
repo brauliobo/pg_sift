@@ -15,7 +15,7 @@ pub(crate) unsafe fn sift_pck2_overlay_pairmap(
     unsafe {
         rs_out(ptr::null_mut(), |o| {
             crate::f2::cube::pair_ckpt_cow::write::sift_rs_f2a_pck2_overlay_pairmap(
-                s, edits, changed, nchanged, hint_nkeys, o,
+                s, edits, changed, nchanged, hint_nkeys, &mut *o,
             )
         })
     }

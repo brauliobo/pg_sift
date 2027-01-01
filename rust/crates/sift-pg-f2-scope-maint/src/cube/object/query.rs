@@ -241,7 +241,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_with_root(
     hi_day: i32,
     need: SiftScopeNeedMaskC,
     out: &mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let mr = m;
@@ -304,7 +304,7 @@ pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_stored(
     hi_day: i32,
     need: SiftScopeNeedMaskC,
     out: &mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe { sift_rs_f2a_scope_key_dayrange_cube_mask_with_root(m, None, key_ord, lo_day, hi_day, need, out, ok_out) }
 }
@@ -315,7 +315,7 @@ pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_stored(
     lo_day: i32,
     hi_day: i32,
     out: &mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe { sift_rs_f2a_scope_key_dayrange_cube_mask_stored(m, key_ord, lo_day, hi_day, need_all(), out, ok_out) }
 }

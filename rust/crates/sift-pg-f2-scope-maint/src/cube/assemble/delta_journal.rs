@@ -97,12 +97,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
         }
         let cur_cx = sift_host_current_mcxt();
         let mut delta_pcw: SiftPartContribWriterC = FromZeros::new_zeroed();
-        sift_rs_f2a_pcw_init_budget(
-            &raw mut delta_pcw,
-            sift_pg_base::pg::context(cur_cx),
-            pool_inline,
-            ptr::null_mut(),
-        )?;
+        sift_rs_f2a_pcw_init_budget(&mut delta_pcw, sift_pg_base::pg::context(cur_cx), pool_inline, ptr::null_mut())?;
         let delta_pcw = &mut delta_pcw;
         let mut ov_pcur = ContribCursor::default();
         if let Some(ov_meta) = ov {

@@ -218,7 +218,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
     changed: *const i64,
     nchanged: u32,
     hint_nkeys: u32,
-    out: *mut *mut SiftScopePairMapC,
+    out: &mut *mut SiftScopePairMapC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = ptr::null_mut();

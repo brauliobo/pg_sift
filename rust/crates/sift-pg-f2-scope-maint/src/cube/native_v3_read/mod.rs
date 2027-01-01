@@ -277,7 +277,7 @@ unsafe fn v3_fold_excl_blobs(
                 ExclusionTarget::Months(months) => &mut **months,
                 ExclusionTarget::All(..) => &mut em,
             };
-            let fold_res = l1_excl_fold_inner(eb.as_ptr().cast(), bh.excl_len, &mut ea, mp, &mut ed);
+            let fold_res = l1_excl_fold_inner(eb.as_ptr().cast(), bh.excl_len, Some(&mut ea), Some(mp), &mut ed);
             drop(eb);
             if matches!(target, ExclusionTarget::All(..)) {
                 sift_smonth_free(&mut em);

@@ -232,7 +232,7 @@ pub unsafe fn sift_rs_f2a_l1_days_read_range(
     lo_day: i32,
     hi_day: i32,
     meas_mask: SiftMeasMaskC,
-    dst: *mut SiftScopeDayTableC,
+    dst: &mut SiftScopeDayTableC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -343,9 +343,9 @@ pub(crate) unsafe fn l1_excl_fold_days_range_inner(
     lo_day: i32,
     hi_day: i32,
     meas_mask: SiftMeasMaskC,
-    all: *mut SiftScopeCubeAccC,
-    months: *mut SiftScopeMonthTableC,
-    days: *mut SiftScopeDayTableC,
+    mut all: Option<&mut SiftScopeCubeAccC>,
+    mut months: Option<&mut SiftScopeMonthTableC>,
+    days: &mut SiftScopeDayTableC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (mut raw, mut rlen, mut owned) = (ptr::null_mut(), 0u32, false);
@@ -361,10 +361,10 @@ pub(crate) unsafe fn l1_excl_fold_days_range_inner(
             }
             return Ok(false);
         }
-        if !all.is_null() {
+        if let Some(all) = all.as_deref_mut() {
             let aslice = &c.remaining()[..alen as usize];
             match scube_read_slice(aslice, true, true) {
-                Ok(Some(cube)) => all.write(cube.into_inner()),
+                Ok(Some(cube)) => *all = cube.into_inner(),
                 Ok(None) => {
                     if owned {
                         pfree(raw);
@@ -393,7 +393,7 @@ pub(crate) unsafe fn l1_excl_fold_days_range_inner(
                 c.bad = true;
                 break;
             }
-            if !months.is_null() {
+            if let Some(months) = months.as_deref_mut() {
                 let mslice = &c.remaining()[..clen as usize];
                 match scube_read_slice(mslice, true, true) {
                     Ok(Some(cube)) => {
@@ -429,13 +429,13 @@ pub(crate) unsafe fn l1_excl_fold_days_range_inner(
             pfree(raw);
         }
         if let Err(e) = status {
-            if !all.is_null() {
+            if let Some(all) = all.as_deref_mut() {
                 sift_scube_free(&mut *all);
             }
             return Err(e);
         }
         if c.bad || !c.is_empty() {
-            if !all.is_null() {
+            if let Some(all) = all.as_deref_mut() {
                 sift_scube_free(&mut *all);
             }
             return Ok(false);
@@ -446,8 +446,8 @@ pub(crate) unsafe fn l1_excl_fold_days_range_inner(
 pub(crate) unsafe fn l1_excl_fold_inner(
     bytes: *const c_char,
     len: u32,
-    all: *mut SiftScopeCubeAccC,
-    months: *mut SiftScopeMonthTableC,
+    all: Option<&mut SiftScopeCubeAccC>,
+    months: Option<&mut SiftScopeMonthTableC>,
     days: &mut SiftScopeDayTableC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe { l1_excl_fold_days_range_inner(bytes, len, i32::MIN, i32::MAX, mm_all(), all, months, days) }
@@ -455,8 +455,8 @@ pub(crate) unsafe fn l1_excl_fold_inner(
 pub unsafe fn sift_rs_f2a_l1_excl_fold(
     bytes: *const c_char,
     len: u32,
-    all: *mut SiftScopeCubeAccC,
-    months: *mut SiftScopeMonthTableC,
+    all: Option<&mut SiftScopeCubeAccC>,
+    months: Option<&mut SiftScopeMonthTableC>,
     days: &mut SiftScopeDayTableC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -468,7 +468,7 @@ pub unsafe fn sift_rs_f2a_l1_excl_fold(
 pub unsafe fn sift_rs_f2a_l1_excl_read(
     bytes: *const c_char,
     len: u32,
-    all: *mut SiftScopeCubeAccC,
+    all: &mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
     days: *mut SiftScopeDayTableC,
     ok_out: &mut bool,
@@ -476,7 +476,7 @@ pub unsafe fn sift_rs_f2a_l1_excl_read(
     unsafe {
         months.write(Default::default());
         let days = sift_sday_init(&mut *days.cast());
-        let result = l1_excl_fold_inner(bytes, len, all, months, days);
+        let result = l1_excl_fold_inner(bytes, len, Some(all), Some(&mut *months), days);
         if !matches!(result, Ok(true)) {
             sift_smonth_free(&mut *months);
             sift_sday_free(days);

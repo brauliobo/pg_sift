@@ -124,7 +124,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
 }
 pub unsafe fn sift_rs_f2a_sbld_fold_members(
     b: &mut crate::cube::abi::RustScopeBuild,
-    rows: *const SiftScopeRowsC,
+    rows: &SiftScopeRowsC,
     runs: &[SiftMemberRunC],
     nuniq: u32,
     out: &mut *mut SiftMemberFoldC,
@@ -227,7 +227,7 @@ pub unsafe fn sift_rs_f2a_sbld_free_member_folds(b: &crate::cube::abi::RustScope
 pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
     b: &crate::cube::abi::RustScopeBuild,
     k: &mut KeyAccC,
-    rows: *const SiftScopeRowsC,
+    rows: &SiftScopeRowsC,
     start: u32,
     len: u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -345,7 +345,7 @@ impl MonthAddCursor {
         t: &mut SiftScopeMonthTableC,
         shape: SiftScopeShapeC,
         mid: i32,
-        sr: *const SiftScopeRowsC,
+        sr: &SiftScopeRowsC,
         bin_cut: *const [f64; 2],
     ) -> Result<(), sift_host::SiftError> {
         unsafe {

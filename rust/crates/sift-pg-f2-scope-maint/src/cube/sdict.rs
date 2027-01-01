@@ -12,14 +12,13 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::hash::hash_bytes;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::SectionBytes;
-pub unsafe fn sift_sdict_init(d: *mut SiftScopeDictC, mcxt: &HostMemCtx) {
-    if d.is_null() {
+pub unsafe fn sift_sdict_init(d: Option<&mut SiftScopeDictC>, mcxt: &HostMemCtx) {
+    let Some(d) = d else {
         return;
-    }
-    unsafe {
-        *d = FromZeros::new_zeroed();
-        (&mut *d).mcxt = mcxt.as_ptr();
-    }
+    };
+
+    *d = FromZeros::new_zeroed();
+    (&mut *d).mcxt = mcxt.as_ptr();
 }
 fn sdict_rehash(d: &mut SiftScopeDictC, nslot: u32) {
     let bytes = (nslot as usize) * size_of::<u32>();

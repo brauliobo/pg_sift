@@ -318,7 +318,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
             } else {
                 l1pool_limit.min(u64::from(SIFT_SCOPE_SPILL_BLK))
             };
-            sift_rs_f2a_pcw_init_budget(pcw, sift_pg_base::pg::context(run_cx), plim, pool_budget)?;
+            sift_rs_f2a_pcw_init_budget(&mut *pcw, sift_pg_base::pg::context(run_cx), plim, pool_budget)?;
         }
         let mut buf = pg_bytes(1024)?;
         let excl = k.excl.as_mut().filter(|_| has_excl).map(|e| (&e.all, &mut e.months, None));

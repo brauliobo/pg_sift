@@ -172,17 +172,17 @@ unsafe fn excl_base_bytes(e: Option<&KeyExclAccC>) -> usize {
     };
     size_of::<KeyExclAccC>() - size_of::<SiftScopeCubeAccC>() + unsafe { sift_scube_bytes(&(&*e).all) }
 }
-unsafe fn excl_l2m_bytes(e: *const KeyExclAccC) -> usize {
-    if e.is_null() {
+unsafe fn excl_l2m_bytes(e: Option<&KeyExclAccC>) -> usize {
+    let Some(e) = e else {
         return 0;
-    }
-    unsafe {
+    };
+    {
         let e = &*e;
         sift_smonth_bytes(&e.months) + sift_sday_bytes(&e.days)
     }
 }
-unsafe fn excl_acc_bytes(e: *const KeyExclAccC) -> usize {
-    unsafe { excl_base_bytes(e.as_ref()) + excl_l2m_bytes(e) }
+unsafe fn excl_acc_bytes(e: Option<&KeyExclAccC>) -> usize {
+    unsafe { excl_base_bytes(e) + excl_l2m_bytes(e) }
 }
 pub unsafe fn sift_rs_f2a_sbld_account(
     b: &mut crate::cube::abi::RustScopeBuild,
@@ -198,8 +198,8 @@ pub unsafe fn sift_rs_f2a_sbld_account(
                 + sift_sday_bytes(&k.l1_days)
                 + (k.l1_rows.maxlen as usize)
                 + (k.capmembers as usize) * size_of::<i64>()
-                + excl_acc_bytes(k.l1_excl);
-            let l2m = sift_smonth_bytes(&k.l2_months) + sift_sday_bytes(&k.l2_days) + excl_l2m_bytes(k.excl);
+                + excl_acc_bytes(k.l1_excl.as_ref());
+            let l2m = sift_smonth_bytes(&k.l2_months) + sift_sday_bytes(&k.l2_days) + excl_l2m_bytes(k.excl.as_ref());
             (base, open, l2m)
         };
         b.live = (b.live + base + open + l2m).wrapping_sub(k.est_base).wrapping_sub(k.est_open).wrapping_sub(k.est_l2m);
@@ -408,7 +408,7 @@ pub unsafe fn read_spill_node_days(
                 let days = excl_days.ok_or_else(|| {
                     sift_host::SiftError::invariant("scope build: spilled exclusions without an accumulator")
                 })?;
-                sift_rs_f2a_l1_excl_fold(bytes, d.excl_len, ptr::null_mut(), ptr::null_mut(), days, ok)
+                sift_rs_f2a_l1_excl_fold(bytes, d.excl_len, None, None, days, ok)
             },
         )
     }

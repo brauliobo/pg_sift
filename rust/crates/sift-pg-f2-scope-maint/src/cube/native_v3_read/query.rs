@@ -93,7 +93,7 @@ pub unsafe fn sift_rs_f2a_v3_excl_cube(
     month: i32,
     _distinct: bool,
     out: &mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(19);
@@ -231,7 +231,7 @@ pub unsafe fn sift_rs_f2a_v3_excl_year_cube(
 pub unsafe fn sift_rs_f2a_v3_key_months(
     m: &crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,
-    months_out: *mut *mut i32,
+    months_out: &mut *mut i32,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

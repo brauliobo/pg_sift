@@ -146,7 +146,7 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
             depth_s[r as usize] = sift_rs_f2a_scope_ring_depth(&*spec, pm_nkeys, r);
         }
         b.spec.flags = if nrings > 1 { sp.flags | SIFT_SMETA_MULTI_TOPK } else { sp.flags & !SIFT_SMETA_MULTI_TOPK };
-        sift_sdict_init(&raw mut b.dict, sift_pg_base::pg::context(b.mcxt));
+        sift_sdict_init(Some(&mut b.dict), sift_pg_base::pg::context(b.mcxt));
         b.env_cap = budget as usize;
         b.acc_limit = (budget as usize) / 2;
         b.acc_room = (budget as usize) / 2;
@@ -281,10 +281,7 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_dict(
         sift_rs_f2a_scope_build_seed_strs(b, sp.append_dict, sp.append_dict_len, sp.append_dict_n)
     }
 }
-pub unsafe fn sift_rs_f2a_scope_build_set_mask(
-    b: &mut crate::cube::abi::RustScopeBuild,
-    mask: *const SiftScopeGranMaskC,
-) {
+pub unsafe fn sift_rs_f2a_scope_build_set_mask(b: &mut crate::cube::abi::RustScopeBuild, mask: &SiftScopeGranMaskC) {
     b.mask = mask;
 }
 fn key_takes(v: &crate::cube::abi::RustScopeBuild, sp: &SiftBuildSpecSnapC, ord: u32, gidx: u32) -> bool {

@@ -72,7 +72,8 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
             crate::cube::ensure_key_excl(excl, shape)?;
             let ex = &mut **excl;
             let mut ea: SiftScopeCubeAccC = FromZeros::new_zeroed();
-            let eok = l1_excl_fold_inner(bytes.add(pos), hdr.excl_len, &raw mut ea, &mut ex.months, &mut ex.days)?;
+            let eok =
+                l1_excl_fold_inner(bytes.add(pos), hdr.excl_len, Some(&mut ea), Some(&mut ex.months), &mut ex.days)?;
             if !eok {
                 return Ok(false);
             }
@@ -90,7 +91,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_fold_blob(
     has_time: bool,
     dual_excl: bool,
     all: &mut SiftScopeCubeAccC,
-    months: *mut SiftScopeMonthTableC,
+    months: &mut SiftScopeMonthTableC,
     days: Option<&mut SiftScopeDayTableC>,
     excl: &mut *mut SiftKeyExclC,
     ok_out: &mut bool,

@@ -182,7 +182,7 @@ pub unsafe fn sift_rs_f2a_scube_add_row(
 pub(crate) use self::sift_rs_f2a_scube_add_row as scube_add_row_inner;
 pub unsafe fn sift_rs_f2a_scube_add_rows(
     a: &mut SiftScopeCubeAccC,
-    r: *const SiftScopeRowsC,
+    r: &SiftScopeRowsC,
     sel: *const u32,
     nsel: u32,
     bin_cut: *const [f64; 2],

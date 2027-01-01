@@ -34,7 +34,7 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                 let st = sift_rs_f2a_l1_excl_read(
                     bytes.as_ptr().cast(),
                     nr.excl_len,
-                    &raw mut ea,
+                    &mut ea,
                     &raw mut em,
                     &raw mut ed,
                     &mut ok,
@@ -286,7 +286,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
     q: &SiftScopeQueryNeedsC,
     e: ScopeEntity<'_>,
     out: &mut SiftScopeCubeAccC,
-    st_out: *mut SiftScopeDeltaStatsC,
+    st_out: &mut SiftScopeDeltaStatsC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (rr, qr, str_mut) = {

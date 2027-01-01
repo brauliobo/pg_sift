@@ -49,7 +49,7 @@ pub(super) fn refresh_run_stream_assembly(
         let mut ov_pcur = ContribCursor::default();
         let mut fresh_pcur = ContribCursor::default();
         if track_pcontrib {
-            sift_rs_f2a_pcw_init_budget(&raw mut pcw, cur_cx, pool_inline, ptr::null_mut())?;
+            sift_rs_f2a_pcw_init_budget(&mut pcw, cur_cx, pool_inline, ptr::null_mut())?;
             crate::f2::cube::part_contrib::sift_rs_f2a_pcw_set_borrow_source(
                 Some(&mut pcw),
                 sinfo.output.borrow_source(),

@@ -4,7 +4,7 @@ const fn id_hash(id: i32) -> u32 {
     (id as u32).wrapping_mul(2_654_435_761)
 }
 pub unsafe fn sift_rs_f2a_idix_rebuild(
-    ht: *mut *mut u32,
+    ht: &mut *mut u32,
     cap: &mut u32,
     base: *const u8,
     stride: usize,

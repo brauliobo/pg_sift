@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             return Ok(());
         }
         let mut l2: SiftKeySubStateC = FromZeros::new_zeroed();
-        let lok = sift_rs_f2a_scope_load_l2_state(old, p.old, ord, &raw mut l2)?;
+        let lok = sift_rs_f2a_scope_load_l2_state(old, &*p.old, ord, &raw mut l2)?;
         if !lok {
             return Ok(());
         }
@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                         l2.l1_sh,
                         l2.has_time,
                         l2.dual_excl,
-                        patched.add(i as usize),
+                        &mut *patched.add(i as usize),
                         &mut widened[i as usize],
                         &mut pok,
                     )?;

@@ -95,7 +95,9 @@ pub(crate) unsafe fn sift_spm_patched(
     nnow: u32,
 ) -> *mut SiftScopePairMapC {
     unsafe {
-        rs_out(ptr::null_mut(), |o| crate::f2::cube::pairmap::sift_rs_f2a_spm_patched(&*pm, members, nm, now, nnow, o))
+        rs_out(ptr::null_mut(), |o| {
+            crate::f2::cube::pairmap::sift_rs_f2a_spm_patched(&*pm, members, nm, now, nnow, &mut *o)
+        })
     }
 }
 pub(crate) unsafe fn sift_topk_order_add(o: &mut SiftTopKOrderC, cx: &HostMemCtx, base: u32, rank: u32) {
@@ -109,7 +111,7 @@ pub(crate) unsafe fn sift_v3_key_months(
 ) -> u32 {
     unsafe {
         rs_out(0u32, |o| {
-            crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_key_months(m, key_ord, months_out, &mut *o)
+            crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_key_months(m, key_ord, &mut *months_out, &mut *o)
         })
     }
 }
@@ -136,7 +138,7 @@ pub(crate) unsafe fn sift_v3_resolve_local(
                 local_granule,
                 part_gen,
                 physical_granule,
-                o,
+                &mut *o,
             )
         })
     }

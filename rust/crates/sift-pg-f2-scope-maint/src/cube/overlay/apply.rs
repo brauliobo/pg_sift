@@ -194,7 +194,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
     changed: &[i64],
     nchanged: u32,
     span: SiftScopeSpanC,
-    acc: *mut SiftScopeCubeAccC,
+    acc: &mut SiftScopeCubeAccC,
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
         if span.all {

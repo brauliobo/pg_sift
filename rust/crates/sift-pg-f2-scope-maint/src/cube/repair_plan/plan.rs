@@ -3,7 +3,7 @@ use crate::cube::common::pg_bytes;
 use sift_pg_base::zero::FromZeros;
 unsafe fn sub_months_dsets_exact(
     months: &mut crate::f2::cube::abi::SiftScopeMonthTableC,
-    gone: *const SiftDsetGoneC,
+    gone: &SiftDsetGoneC,
     part_id: u64,
     dsets: u32,
 ) -> Result<u32, sift_host::SiftError> {
@@ -246,7 +246,7 @@ pub unsafe fn sift_rs_f2a_psub_sub_many(
 pub unsafe fn sift_rs_f2a_psub_sub(
     ctx_v: *mut c_void,
     pid: u64,
-    g: *const SiftKeySubStateC,
+    g: &SiftKeySubStateC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_rs_f2a_psub_sub_many(ctx_v, pid, g, 1, ok_out) }

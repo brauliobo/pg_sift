@@ -271,7 +271,7 @@ pub(crate) unsafe fn read_node_block(
 }
 pub unsafe fn sift_rs_f2a_scope_load_l2_state(
     old: &SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     ord: u32,
     l2: *mut SiftKeySubStateC,
 ) -> Result<bool, sift_host::SiftError> {

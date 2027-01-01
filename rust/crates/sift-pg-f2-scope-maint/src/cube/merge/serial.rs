@@ -61,7 +61,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
     wide: bool,
     key_lo: u32,
     key_hi: u32,
-    st: *mut SiftEmitStreamState,
+    st: &mut SiftEmitStreamState,
     root_cx: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -582,7 +582,7 @@ pub struct MergeKeyPass<'a> {
     pub root_cx: *mut HostMemCtx,
 }
 pub unsafe fn sift_rs_f2a_merge_keys_serial(
-    job: *const SiftScopeMergeJobC,
+    job: &SiftScopeMergeJobC,
     pass: MergeKeyPass<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -600,7 +600,7 @@ pub unsafe fn sift_rs_f2a_merge_keys_serial(
             pass.wide,
             0,
             nkeys,
-            pass.st,
+            &mut *pass.st,
             sift_pg_base::pg::context(pass.root_cx),
         )
     }

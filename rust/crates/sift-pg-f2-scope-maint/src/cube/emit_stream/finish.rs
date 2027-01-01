@@ -366,7 +366,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_root(
         status
     }
 }
-pub unsafe fn sift_key_rec_free(rec: *mut SiftKeyRecC, free_node_blocks: bool) {
+pub unsafe fn sift_key_rec_free(rec: &mut SiftKeyRecC, free_node_blocks: bool) {
     unsafe {
         let rr = &mut *rec;
         if !rr.nodes.is_null() {
@@ -384,7 +384,7 @@ pub unsafe fn sift_key_rec_free(rec: *mut SiftKeyRecC, free_node_blocks: bool) {
             pfree(rr.l2block.cast_mut());
         }
         if !rr.l2_years.is_null() {
-            sift_syear_free(rr.l2_years);
+            sift_syear_free(&mut *rr.l2_years);
             pfree(rr.l2_years);
         }
         if !rr.l2_days.is_null() {

@@ -263,7 +263,7 @@ unsafe fn build_end_emit(
                         emit_key_nodes_coalesced_stream(
                             b,
                             &sp,
-                            st,
+                            &mut *st,
                             l1_sec,
                             ev_nodes,
                             ev_n,
@@ -490,7 +490,7 @@ unsafe fn build_end_emit(
             if mp_active {
                 sift_scpool_close(&mut mp_pool);
             }
-            let _ = sift_rs_f2a_pcw_close(&raw mut out_pcw);
+            let _ = sift_rs_f2a_pcw_close(&mut out_pcw);
             let _ = sift_rs_f2a_pcw_close(&mut b.pcw);
             sift_scsort_close(&mut *homes_parts);
             let _ = sift_rs_f2a_mpost_close(&mut b.mpost);

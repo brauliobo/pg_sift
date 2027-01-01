@@ -23,22 +23,20 @@ unsafe fn copy_and_stitch_descs<T>(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let base = (&*t.dst).len;
-        shard_copy_to_write(hr, t.pay.0, t.pay.1, &mut *t.dst, io_buf)?;
+        shard_copy_to_write(&mut *hr, t.pay.0, t.pay.1, &mut *t.dst, io_buf)?;
         stitch_descs::<T>(hr, t.desc.0, t.desc.1, t.desc.2, &mut *t.dst_pool, t.dst_count, key_ord_base, base)
     }
 }
 unsafe fn append_pod_and_inc<T: sift_pg_f2_storage::host::Record>(
     pool: &mut SiftScopePoolC,
     val: &T,
-    count: *mut u32,
+    count: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let res = (*pool).append(record_bytes(core::slice::from_ref(val)));
-        if res.is_ok() {
-            *count += 1;
-        }
-        res
+    let res = (*pool).append(record_bytes(core::slice::from_ref(val)));
+    if res.is_ok() {
+        *count += 1;
     }
+    res
 }
 unsafe fn stitch_opt_shard(
     hr: *mut CSiftHandoffReader,
@@ -150,9 +148,9 @@ unsafe fn stitch_opt_shard(
                             &mut *info.excl_pool,
                             opt,
                         )?;
-                        append_pod_and_inc(&mut *info.excl_month_pool, &em, info.nexcl_months)?;
+                        append_pod_and_inc(&mut *info.excl_month_pool, &em, &mut *info.nexcl_months)?;
                     }
-                    append_pod_and_inc(&mut *info.excl_key_pool, &ek, info.nexcl_keys)?;
+                    append_pod_and_inc(&mut *info.excl_key_pool, &ek, &mut *info.nexcl_keys)?;
                 }
             }
         }
@@ -173,7 +171,7 @@ unsafe fn stitch_opt_shard(
             let mut db_cur = HandoffBatchCursor::<SiftScopeDayBlockEntryC>::new(hr, ft.excl_db_off, ft.nexcl_dbs);
             while let Some(mut db) = db_cur.next()? {
                 let new_off = (&*info.excl_pool).len;
-                shard_copy_to_write(hr, ft.excl_off + db.off, u64::from(db.len), &mut *info.excl_pool, io_buf)?;
+                shard_copy_to_write(&mut *hr, ft.excl_off + db.off, u64::from(db.len), &mut *info.excl_pool, io_buf)?;
                 db.key_ord += key_ord_base;
                 db.off = new_off;
                 (*info.excl_db_pool).append(record_bytes(core::slice::from_ref(&db)))?;
@@ -230,7 +228,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                 wide,
                 0,
                 plan.nkeys,
-                st,
+                &mut *st,
                 sift_pg_base::pg::context(root_cx),
             )?;
         }
@@ -256,7 +254,13 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
             let name = format_shard_name(sift_pg_base::cstr::opt_c_str(ctx.prefix), idx);
             let mut hr = MaybeUninit::<CSiftHandoffReader>::zeroed();
             let sres = (|| -> Result<(), sift_host::SiftError> {
-                sift_f2a_handoff_reader_open(hr.as_mut_ptr(), slot_shm, slen, ctx.fs, name.as_ptr().cast::<c_char>())?;
+                sift_f2a_handoff_reader_open(
+                    &mut *hr.as_mut_ptr(),
+                    slot_shm,
+                    slen,
+                    ctx.fs,
+                    name.as_ptr().cast::<c_char>(),
+                )?;
                 if slen.raw_len < ftsz {
                     return Err(crate::err_of(
                         SiftStatus::ErrInvariant,
@@ -284,7 +288,13 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                         &mut io_buf,
                     )?;
                     let mm_byte_base = (&*info.mm_pool).len;
-                    shard_copy_to_write(hr.as_mut_ptr().cast(), ft.mm_off, ft.mm_len, &mut *info.mm_pool, &mut io_buf)?;
+                    shard_copy_to_write(
+                        &mut *hr.as_mut_ptr().cast(),
+                        ft.mm_off,
+                        ft.mm_len,
+                        &mut *info.mm_pool,
+                        &mut io_buf,
+                    )?;
                     if let Some(opt) = sift_emit_stream_opt(st).as_mut() {
                         stitch_opt_shard(
                             hr.as_mut_ptr().cast(),
@@ -304,7 +314,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                             let out: &mut dyn ScopeOut = &mut *info.l2_pool;
                             out.pad()?;
                             let base = out.len();
-                            shard_copy_to_write(hr.as_mut_ptr().cast(), ft.l2_off, ft.l2_len, out, &mut io_buf)?;
+                            shard_copy_to_write(&mut *hr.as_mut_ptr().cast(), ft.l2_off, ft.l2_len, out, &mut io_buf)?;
                             base
                         } else {
                             (&*info.l2_pool).len
@@ -388,9 +398,14 @@ pub unsafe fn sift_rs_f2a_par_stitch_members(
             };
             let name = format_shard_name(sift_pg_base::cstr::opt_c_str(ctx.prefix), idx);
             let mut hr = MaybeUninit::<CSiftHandoffReader>::zeroed();
-            let sres =
-                sift_f2a_handoff_reader_open(hr.as_mut_ptr(), slot_shm, slen, ctx.fs, name.as_ptr().cast::<c_char>())
-                    .and_then(|()| sift_rs_f2a_em_stitch(&mut eo, Section::shared(hr.as_mut_ptr(), slen.raw_len)));
+            let sres = sift_f2a_handoff_reader_open(
+                &mut *hr.as_mut_ptr(),
+                slot_shm,
+                slen,
+                ctx.fs,
+                name.as_ptr().cast::<c_char>(),
+            )
+            .and_then(|()| sift_rs_f2a_em_stitch(&mut eo, Section::shared(hr.as_mut_ptr(), slen.raw_len)));
             ctx.close_shard(plan, idx, hr.as_mut_ptr(), &name, sres.is_ok());
             sres?;
         }
@@ -398,8 +413,8 @@ pub unsafe fn sift_rs_f2a_par_stitch_members(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_finish(
-    job: *const SiftScopeMergeJobC,
-    plan: *mut SiftScopeParMergePlanC,
+    job: &SiftScopeMergeJobC,
+    plan: &mut SiftScopeParMergePlanC,
     fs: *mut c_void,
     prefix: *const c_char,
     shm: *mut c_char,

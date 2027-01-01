@@ -83,19 +83,19 @@ unsafe fn pck2_out<T: Default + Copy>(f: impl FnOnce(*mut T) -> Result<(), sift_
 unsafe extern "C" fn pck2_pr_lb(arg: *mut c_void, member: i64) -> u32 {
     unsafe {
         let st = box_state(arg).cast();
-        pck2_out(|o| crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_lower_bound(st, member, &mut *o))
+        pck2_out(|o| crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_lower_bound(&mut *st, member, &mut *o))
     }
 }
 unsafe extern "C" fn pck2_pr_mem(arg: *mut c_void, pos: u32) -> SiftScopeMemberSpanC {
     unsafe {
         let st = box_state(arg).cast();
-        pck2_out(|o| crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_member_at(st, pos, o))
+        pck2_out(|o| crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_member_at(&mut *st, pos, &mut *o))
     }
 }
 unsafe extern "C" fn pck2_pr_ord(arg: *mut c_void, pos: u64) -> u32 {
     unsafe {
         let st = box_state(arg).cast();
-        pck2_out(|o| crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_ordinal_at(st, pos, &mut *o))
+        pck2_out(|o| crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_ordinal_at(&mut *st, pos, &mut *o))
     }
 }
 unsafe extern "C" fn pck2_pr_key(arg: *mut c_void, pos: u32) -> i64 {
@@ -116,7 +116,7 @@ unsafe extern "C" fn cow_pr_lookup(arg: *mut c_void, member: i64, first: *mut u6
         let st = box_state(arg);
         rs_out(false, |f| {
             crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_lookup_member(
-                st.cast(),
+                &mut *st.cast(),
                 member,
                 &mut *first,
                 &mut *end,
@@ -161,7 +161,7 @@ pub(crate) unsafe fn try_call_infallible_key_at(
 unsafe extern "C" fn cow_pr_range(arg: *mut c_void, lo: i64, hi: i64) -> bool {
     unsafe {
         let st = box_state(arg);
-        rs_out(false, |h| crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_range_hits(st.cast(), lo, hi, h))
+        rs_out(false, |h| crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_range_hits(&mut *st.cast(), lo, hi, &mut *h))
     }
 }
 unsafe fn cow_pr_scan(

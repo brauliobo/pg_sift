@@ -320,7 +320,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l1_node(
     key_ord: u32,
     nr: &SiftKeyNodeRecC,
     pool: Section<'_>,
-    out_desc: *mut SiftScopeL1NodeC,
+    out_desc: &mut SiftScopeL1NodeC,
     out_hi: &mut u32,
     l1_off64: &mut bool,
 ) -> Result<(), sift_host::SiftError> {

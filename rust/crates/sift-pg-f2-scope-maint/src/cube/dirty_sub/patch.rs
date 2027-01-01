@@ -177,7 +177,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
     l1_sh: SiftScopeShapeC,
     has_time: bool,
     dual_excl: bool,
-    out: *mut SiftKeyNodeRecC,
+    out: &mut SiftKeyNodeRecC,
     time_widened: &mut bool,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {

@@ -129,7 +129,7 @@ pub(crate) unsafe fn em_dm_wire_len_inner(
     *len_out = u32::from(wlen);
     Ok(true)
 }
-pub unsafe fn sift_em_dm_decode(bytes: *const c_char, len: u32, wide: bool, out: *mut SiftEmDayMasksC) -> bool {
+pub unsafe fn sift_em_dm_decode(bytes: *const c_char, len: u32, wide: bool, out: &mut SiftEmDayMasksC) -> bool {
     unsafe {
         {
             *out = sift_pg_base::zero::FromZeros::new_zeroed()
@@ -394,7 +394,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
                         dmbuf.as_ptr().cast::<c_char>(),
                         dm_bytes,
                         e.day_mask_len == SIFT_EM_DM_WIDE_LEN,
-                        &raw mut dm,
+                        &mut dm,
                     )
                 } {
                     {
