@@ -17,7 +17,7 @@ use core::ptr;
 use sift_abi::handles::{SiftCcPolicy, SiftIndexStats};
 use sift_abi::{HostCallInfo, HostRel};
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out, pg_rs_call};
+use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::sys::pg::IndexBulkDeleteResult;
 use sift_pg_core::sys::root::range::SiftBound;
 pub unsafe extern "C" fn sift_col_open_index(indexoid: u32, lock: c_int) -> *mut HostRel {
@@ -205,24 +205,22 @@ pub unsafe extern "C" fn sift_col_merge_segments(
     fa: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(idx, |eb| {
+        pg_result(idx, || {
             let q = pg::maintenance_settings(idx.cast(), 0, 0);
-            sift_rs_maint_merge_segments(
+            let _ = sift_rs_maint_merge_segments(
                 &*idx,
-                if q.8 { ptr::null() } else { sc },
-                pol.cast(),
-                pagg,
-                in_segs,
-                n,
+                if q.8 { None } else { sc.as_ref() },
+                sift_pg_base::pg::borrow::PgRef::from_raw(pol.cast_mut().cast()),
+                pagg.as_ref(),
+                sift_pg_base::guard::opt_slice(in_segs, n.max(0) as usize),
                 fmt,
-                fr,
-                fa,
+                sift_pg_base::pg::borrow::PgRef::from_raw(fr.cast_mut()),
+                sift_pg_base::pg::borrow::PgRef::from_raw(fa),
                 0,
                 1,
-                ptr::null(),
-                ptr::null_mut(),
-                eb,
-            )
+                None,
+            )?;
+            Ok(())
         });
     }
 }
@@ -254,23 +252,21 @@ pub unsafe extern "C" fn sift_col_merge_slice(
 }
 unsafe fn merge_segments_slice(idx: &HostRel, in_segs: &[SiftSegEntry], sl: &MergeSliceC) {
     unsafe {
-        pg_rs_call(idx.as_ptr(), |eb| {
-            sift_rs_maint_merge_segments(
-                &*idx.as_ptr(),
-                ptr::null(),
-                ptr::null(),
-                ptr::null(),
-                in_segs.as_ptr(),
-                in_segs.len() as c_int,
+        pg_result(idx.as_ptr(), || {
+            let _ = sift_rs_maint_merge_segments(
+                idx,
+                None,
+                None,
+                None,
+                in_segs,
                 sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed),
-                ptr::null(),
-                ptr::null_mut(),
+                None,
+                None,
                 0,
                 1,
-                sl,
-                ptr::null_mut(),
-                eb,
-            )
+                Some(sl),
+            )?;
+            Ok(())
         });
     }
 }

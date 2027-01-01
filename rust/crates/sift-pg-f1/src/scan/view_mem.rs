@@ -127,10 +127,7 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
             if seg.kind != SIFT_SEG_WBUF_OPEN && seg.kind != SIFT_SEG_WBUF_SEALED {
                 continue;
             }
-            let mut n: c_int = 0;
-            let mut seg_partial = false;
             let mut stamp: u32 = INVALID_XID;
-            let mut bs: *mut *mut SiftColBatchC = ptr::null_mut();
             let tok_ptr = if own {
                 let p = wtok.add(nwtok as usize);
                 nwtok += 1;
@@ -139,21 +136,15 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
             } else {
                 ptr::null_mut()
             };
-            sift_rs_cwbuf_batches_keys(
-                index,
+            let (n, seg_partial, bs) = sift_rs_cwbuf_batches_keys(
+                &*index,
                 seg,
-                schema,
+                &*schema,
                 dirver,
-                keys.map_or(ptr::null(), ptr::from_ref),
-                {
-                    let _h: *const sift_abi::HostMemCtx = mcxt;
-                    _h.as_ref()
-                },
-                &mut n,
-                tok_ptr,
-                &mut stamp,
-                &mut seg_partial,
-                &mut bs,
+                keys.as_ref(),
+                mcxt.as_ref(),
+                tok_ptr.as_mut(),
+                Some(&mut stamp),
             )?;
             partial |= seg_partial;
             let roots = (seg.flags & SIFT_SEG_ROOTS) != 0;

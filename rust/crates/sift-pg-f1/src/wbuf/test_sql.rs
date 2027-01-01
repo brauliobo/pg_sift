@@ -435,37 +435,11 @@ pub unsafe fn sift_rs_test_wbuf_batches(
             if !is_wbuf(e) {
                 continue;
             }
-            let mut nb: c_int = 0;
-            let mut bs = ptr::null_mut();
-            if shared {
-                sift_rs_cwbuf_batches_shared(
-                    index,
-                    &*e,
-                    sc,
-                    ver,
-                    {
-                        let _h: *const sift_abi::HostMemCtx = mcxt;
-                        _h.as_ref()
-                    },
-                    &mut nb,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    &mut bs,
-                )?;
+            let (nb, bs) = if shared {
+                sift_rs_cwbuf_batches_shared(&*index, e, &*sc, ver, mcxt.as_ref(), None, None)?
             } else {
-                sift_rs_cwbuf_batches(
-                    index,
-                    e,
-                    sc,
-                    {
-                        let _h: *const sift_abi::HostMemCtx = mcxt;
-                        _h.as_ref()
-                    },
-                    &mut nb,
-                    ptr::null_mut(),
-                    &mut bs,
-                )?;
-            }
+                sift_rs_cwbuf_batches(&*index, e, &*sc, mcxt.as_ref(), None)?
+            };
             let mut prev_sb = 0u32;
             for (k, &b) in sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize).iter().enumerate() {
                 let sb = (*b).sb;
@@ -544,24 +518,16 @@ pub unsafe fn sift_rs_test_wbuf_keyed(
             if !is_wbuf(e) {
                 continue;
             }
-            let mut nb: c_int = 0;
-            let (mut partial, mut bs) = (false, ptr::null_mut());
-            (sift_rs_cwbuf_batches_keys(
-                index,
-                &*e,
-                sc,
+            let (nb, partial, bs) = sift_rs_cwbuf_batches_keys(
+                &*index,
+                e,
+                &*sc,
                 snap_ver,
-                if any_range { &keys } else { ptr::null() },
-                {
-                    let _h: *const sift_abi::HostMemCtx = mcxt;
-                    _h.as_ref()
-                },
-                &mut nb,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut partial,
-                &mut bs,
-            ))?;
+                any_range.then_some(&keys),
+                mcxt.as_ref(),
+                None,
+                None,
+            )?;
             let mut values = RowBuf::default();
             for &b in sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize) {
                 let nrows = (*b).nrows;

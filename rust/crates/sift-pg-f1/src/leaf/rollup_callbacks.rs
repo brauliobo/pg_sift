@@ -312,21 +312,19 @@ pub(crate) unsafe fn refresh_segment_op(
             crate::maint::sift_test_col_rollup_panic_armed.store(tq.1 as i32, core::sync::atomic::Ordering::Relaxed);
             crate::maint::sift_test_col_refresh_sleep_armed.store(tq.2 as i32, core::sync::atomic::Ordering::Relaxed);
         }
-        let res = host_result!(crate::maint::merge::exec::sift_rs_maint_merge_segments(
-            &*index.as_ptr(),
-            schema,
-            policy,
-            pagg,
-            entry,
-            1,
+        let res = crate::maint::merge::exec::sift_rs_maint_merge_segments(
+            index,
+            schema.as_ref(),
+            sift_pg_base::pg::borrow::PgRef::from_raw(policy),
+            pagg.as_ref(),
+            core::slice::from_ref(&*entry),
             minor,
-            ptr::null(),
-            ptr::null_mut(),
+            None,
+            None,
             0,
             1,
-            ptr::null(),
-            ptr::null_mut()
-        ));
+            None,
+        );
         #[cfg(feature = "testing")]
         crate::maint::sift_test_col_refresh_sleep_armed.store(0, core::sync::atomic::Ordering::Relaxed);
         res?;

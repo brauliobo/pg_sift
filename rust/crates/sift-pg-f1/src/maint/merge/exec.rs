@@ -15,7 +15,6 @@ use crate::core::batch::sift_cbatch_create;
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::core::xstamp::{SiftXStampC, sift_xstamp_union};
 pub(crate) use crate::dml::leaf::SIFT_SB_PAGES;
-use crate::guard::run_ffi;
 use crate::keycols::report::sift_rs_col_pagg_rewrite;
 use crate::leaf::helpers::create_context;
 #[cfg(feature = "testing")]
@@ -44,7 +43,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr::{self, NonNull};
 use core::sync::atomic::Ordering;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f1_col::merge_plan::merge_by_superblock;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
@@ -498,46 +497,39 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
     }
 }
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_merge_segments(
     index: &HostRel,
-    schema: *const SiftColSchema,
-    policy: *const c_void,
-    pagg: *const SiftCPaggSpecC,
-    in_segs: *const SiftSegEntry,
-    n: c_int,
+    schema: Option<&SiftColSchema>,
+    policy: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
+    pagg: Option<&SiftCPaggSpecC>,
+    in_segs: &[SiftSegEntry],
     format: c_int,
-    freeze: *const c_void,
-    freeze_arg: *mut c_void,
+    freeze: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
+    freeze_arg: Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>>,
     part_bytes: u64,
     window_parts: c_int,
-    slice: *const MergeSliceC,
-    out_n: *mut c_int,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        run_ffi(eb, || {
-            let check = |xmin: u32, cmin: u32| {
-                crate::leaf::pg::call_freeze_cb(freeze.cast_mut(), freeze_arg, u64::from(xmin), u64::from(cmin))
-                    .map(|v| v != 0)
-            };
-            let r = merge_segments_ref(
-                &*index.as_ptr(),
-                opt_slice(in_segs, n.max(0) as usize),
-                MergeExecOpts {
-                    schema_in: schema.as_ref(),
-                    policy_in: policy,
-                    pagg_in: pagg.as_ref(),
-                    format_in: format,
-                    freeze: if freeze.is_null() { None } else { Some(&check) },
-                    part_bytes,
-                    window_parts,
-                    slice: slice.as_ref(),
-                },
-            )?;
-            sift_pg_base::guard::write_opt(out_n, r);
-            Ok(())
-        })
-    }
+    slice: Option<&MergeSliceC>,
+) -> Result<c_int, SiftError> {
+    let check = |xmin: u32, cmin: u32| {
+        let cb = freeze.map_or(ptr::null_mut(), |r| r.as_ptr());
+        let arg = freeze_arg.map_or(ptr::null_mut(), |r| r.as_ptr());
+        unsafe { crate::leaf::pg::call_freeze_cb(cb, arg, u64::from(xmin), u64::from(cmin)) }.map(|v| v != 0)
+    };
+    merge_segments_ref(
+        index,
+        in_segs,
+        MergeExecOpts {
+            schema_in: schema,
+            policy_in: policy.map_or(ptr::null(), |r| r.as_ptr().cast_const()),
+            pagg_in: pagg,
+            format_in: format,
+            freeze: freeze.is_some().then_some(&check),
+            part_bytes,
+            window_parts,
+            slice,
+        },
+    )
 }
 pub(crate) fn roll_write_segments(
     index: &HostRel,
@@ -579,24 +571,21 @@ pub(crate) fn roll_write_segments(
 }
 pub(crate) fn merge_segments_simple(
     index: &HostRel,
-    in_segs: *const SiftSegEntry,
-    n: c_int,
+    in_segs: &[SiftSegEntry],
     part_bytes: u64,
 ) -> Result<c_int, SiftError> {
-    unsafe {
-        merge_segments_ref(
-            index,
-            opt_slice(in_segs, n.max(0) as usize),
-            MergeExecOpts {
-                schema_in: None,
-                policy_in: ptr::null(),
-                pagg_in: None,
-                format_in: sift_col_format_minor.load(Ordering::Relaxed),
-                freeze: None,
-                part_bytes,
-                window_parts: 1,
-                slice: None,
-            },
-        )
-    }
+    merge_segments_ref(
+        index,
+        in_segs,
+        MergeExecOpts {
+            schema_in: None,
+            policy_in: ptr::null(),
+            pagg_in: None,
+            format_in: sift_col_format_minor.load(Ordering::Relaxed),
+            freeze: None,
+            part_bytes,
+            window_parts: 1,
+            slice: None,
+        },
+    )
 }

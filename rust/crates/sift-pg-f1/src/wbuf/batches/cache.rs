@@ -1,19 +1,16 @@
 use super::*;
-pub(crate) unsafe fn sift_rs_cwbuf_batches(
-    index: *mut HostRel,
-    entry: *const SiftSegEntryC,
-    schema: *const SiftColSchema,
+pub(crate) fn sift_rs_cwbuf_batches(
+    index: &HostRel,
+    entry: &SiftSegEntryC,
+    schema: &SiftColSchema,
     mcxt: Option<&HostMemCtx>,
-    n: &mut c_int,
-    stamp: *mut SiftXWaitC,
-    out: &mut *mut *mut SiftColBatchC,
-) -> Result<(), SiftError> {
-    unsafe {
-        let got = batches_read(&*index, &*entry, &*schema, None, mcxt, !stamp.is_null(), false)?;
-        sift_pg_base::guard::write_opt(stamp, got.stamp);
-        (*n, *out) = (got.n, got.batches);
-        Ok(())
+    stamp: Option<&mut SiftXWaitC>,
+) -> Result<(c_int, *mut *mut SiftColBatchC), SiftError> {
+    let got = batches_read(index, entry, schema, None, mcxt, stamp.is_some(), false)?;
+    if let Some(st) = stamp {
+        *st = got.stamp;
     }
+    Ok((got.n, got.batches))
 }
 pub unsafe extern "C" fn set_release_cb(arg: *mut c_void) {
     unsafe {
@@ -403,24 +400,23 @@ fn cwbuf_batches_shared_impl(
 }
 #[cfg(feature = "testing")]
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_cwbuf_batches_shared(
-    index: *mut HostRel,
+pub(crate) fn sift_rs_cwbuf_batches_shared(
+    index: &HostRel,
     entry: &SiftSegEntryC,
-    schema: *const SiftColSchema,
+    schema: &SiftColSchema,
     dirver: u32,
     mcxt: Option<&HostMemCtx>,
-    n: &mut c_int,
-    tok: *mut SiftCWbufTokenC,
-    stamp: *mut u32,
-    out: &mut *mut *mut SiftColBatchC,
-) -> Result<(), SiftError> {
-    unsafe {
-        let got = cwbuf_batches_shared_impl(&*index, entry, &*schema, dirver, mcxt, !stamp.is_null())?;
-        sift_pg_base::guard::write_opt(tok, got.tok);
-        sift_pg_base::guard::write_opt(stamp, got.stamp);
-        (*n, *out) = (got.n, got.batches);
-        Ok(())
+    tok: Option<&mut SiftCWbufTokenC>,
+    stamp: Option<&mut u32>,
+) -> Result<(c_int, *mut *mut SiftColBatchC), SiftError> {
+    let got = cwbuf_batches_shared_impl(index, entry, schema, dirver, mcxt, stamp.is_some())?;
+    if let Some(t) = tok {
+        *t = got.tok;
     }
+    if let Some(st) = stamp {
+        *st = got.stamp;
+    }
+    Ok((got.n, got.batches))
 }
 fn cwbuf_batches_keys_ref(
     index: &HostRel,
@@ -494,26 +490,22 @@ fn cwbuf_batches_keys_ref(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_cwbuf_batches_keys(
-    index: *mut HostRel,
+pub(crate) fn sift_rs_cwbuf_batches_keys(
+    index: &HostRel,
     eref: &SiftSegEntryC,
-    schema: *const SiftColSchema,
+    schema: &SiftColSchema,
     dirver: u32,
-    keys: *const SiftCWbufKeysC,
+    keys: Option<&SiftCWbufKeysC>,
     mcxt: Option<&HostMemCtx>,
-    n: &mut c_int,
-    tok: *mut SiftCWbufTokenC,
-    stamp: *mut u32,
-    partial: &mut bool,
-    out: &mut *mut *mut SiftColBatchC,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (got, is_partial) =
-            cwbuf_batches_keys_ref(&*index, eref, &*schema, dirver, keys.as_ref(), mcxt, !stamp.is_null())?;
-        *partial = is_partial;
-        sift_pg_base::guard::write_opt(tok, got.tok);
-        sift_pg_base::guard::write_opt(stamp, got.stamp);
-        (*n, *out) = (got.n, got.batches);
-        Ok(())
+    tok: Option<&mut SiftCWbufTokenC>,
+    stamp: Option<&mut u32>,
+) -> Result<(c_int, bool, *mut *mut SiftColBatchC), SiftError> {
+    let (got, is_partial) = cwbuf_batches_keys_ref(index, eref, schema, dirver, keys, mcxt, stamp.is_some())?;
+    if let Some(t) = tok {
+        *t = got.tok;
     }
+    if let Some(st) = stamp {
+        *st = got.stamp;
+    }
+    Ok((got.n, is_partial, got.batches))
 }

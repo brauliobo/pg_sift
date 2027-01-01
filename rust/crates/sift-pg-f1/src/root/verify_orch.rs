@@ -262,17 +262,7 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                 cl?;
             } else if ent.kind != SIFT_SEG_TOMB {
                 let _ = sift_rs_cwbuf_verify(index, &*ptr::from_ref(ent).cast(), sc)?;
-                let mut n: c_int = 0;
-                let mut bs = ptr::null_mut();
-                sift_rs_cwbuf_batches(
-                    index_p,
-                    ptr::from_ref(ent).cast(),
-                    sc,
-                    segcx_p.as_ref(),
-                    &mut n,
-                    ptr::null_mut(),
-                    &mut bs,
-                )?;
+                let (n, bs) = sift_rs_cwbuf_batches(index, &*ptr::from_ref(ent).cast(), sc, segcx_p.as_ref(), None)?;
                 for &bj in opt_slice(bs, n.max(0) as usize) {
                     collect_batch(host, index, sc, leaves, columns, &*bj, false, hashes, &mut nscope_cnt)?;
                 }
@@ -353,17 +343,7 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
                     Ok(())
                 })?;
             } else {
-                let mut n: c_int = 0;
-                let mut bs = ptr::null_mut();
-                sift_rs_cwbuf_batches(
-                    index_p,
-                    core::ptr::from_ref(e).cast(),
-                    sc,
-                    segcx_p.as_ref(),
-                    &mut n,
-                    ptr::null_mut(),
-                    &mut bs,
-                )?;
+                let (n, bs) = sift_rs_cwbuf_batches(index, &*core::ptr::from_ref(e).cast(), sc, segcx_p.as_ref(), None)?;
                 for &bj in opt_slice(bs, n.max(0) as usize) {
                     let bjr = &*bj;
                     for &k in opt_slice(bjr.keys, bjr.nrows as usize) {
