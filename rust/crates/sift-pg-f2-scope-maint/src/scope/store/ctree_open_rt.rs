@@ -1,4 +1,3 @@
-use super::CScopeEmSpan;
 use super::SEC_SCOPE_HDR;
 use super::ctree_flip::{sift_rs_f2b_ctree_populate_reader, sift_rs_f2b_ctree_validate_hdr};
 use super::pack_open::sift_rs_f2b_ctree_open;
@@ -10,9 +9,7 @@ use crate::c::sift_host_free;
 use crate::cube::abi::Section;
 use crate::cube::ent_month_read::em_read_header;
 use crate::f2::consts::{SEC_SCOPE_COW_DIR, SEC_SCOPE_ROOT, SIFT_SMETA_OPEN_NO_CACHE_PUT};
-use crate::f2::cube::abi::{
-    SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH, SiftScopeEntityMonthEntryC, SiftScopeMetaC,
-};
+use crate::f2::cube::abi::{SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH, SiftScopeMetaC};
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_open_range;
 use crate::f2::scope::common::{SEC_SCOPE_DELTA_JOURNAL, SIFT_PART_READ_PAGE_SIZE};
 use crate::host::maxalign64 as maxalign;
@@ -30,6 +27,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftManifestScopeRef;
 use sift_abi::{HostRel, SiftStatus};
+use sift_f2_scope_store::chunk_wire::missing_mask_bytes;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use std::ffi::CString;
@@ -124,38 +122,6 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_ref_run(
         Ok(())
     }
 }
-// Before the writer preserved masks, compact spans advanced past cubes but not their masks.
-// Compare the last reconstructed cube end with the next independent offset.
-fn missing_mask_bytes(sec: Section<'_>, spans: &[CScopeEmSpan]) -> Result<bool, sift_host::SiftError> {
-    let mut compact = spans.iter().filter(|s| s.entries != 0).peekable();
-    if compact.peek().is_none() {
-        return Ok(false);
-    }
-    let damaged = || sift_host::SiftError::corrupt_index("damaged entity-month directory");
-    let hdr = em_read_header(sec)?.ok_or_else(damaged)?;
-    let size = size_of::<SiftScopeEntityMonthEntryC>() as u64;
-    let end = hdr.entries_off + u64::from(hdr.nentries) * size;
-    for span in compact {
-        let next = span.raw_off + u64::from(span.raw_len);
-        if span.raw_off < hdr.entries_off || next > end || !(end - next).is_multiple_of(size) {
-            return Err(damaged());
-        }
-        let last: SiftScopeEntityMonthEntryC = sec.read(next - size)?;
-        let at = last.cube_off.checked_add(u64::from(last.cube_len)).ok_or_else(damaged)?;
-        let gap = if next == end {
-            let limit = hdr.fences_off.checked_sub(hdr.cubes_off).ok_or_else(damaged)?;
-            limit.checked_sub(at).ok_or_else(damaged)? > 7
-        } else {
-            let following: SiftScopeEntityMonthEntryC = sec.read(next)?;
-            following.cube_off.checked_sub(at).ok_or_else(damaged)? > 0
-        };
-        if gap {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -282,7 +248,10 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
         let obj = Section::shared(ptr::from_mut(r), r.rawlen);
         if sift_rs_f2a_scope_meta_open_range(m_ptr.cast::<SiftScopeMetaC>(), obj, flags)? {
             let m = &mut *m_ptr.cast::<SiftScopeMetaC>();
-            if m.hdr.flags & SIFT_SMETA_EM_DAY_MASKS != 0 && missing_mask_bytes(m.entity_month.get(), spans)? {
+            let sec = m.entity_month.get();
+            if m.hdr.flags & SIFT_SMETA_EM_DAY_MASKS != 0
+                && missing_mask_bytes(spans, || em_read_header(sec), |at| sec.read(at))?
+            {
                 m.entity_month.set(Section::EMPTY);
                 m.hdr.flags &= !(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
                 ereport_pg(

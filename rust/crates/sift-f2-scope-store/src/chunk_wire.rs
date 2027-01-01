@@ -2,6 +2,8 @@
 //! v2 codecs, and `chunk_em` entity-month span delta-varint codecs matching
 //! `src/col/f2/scope/{chunk_tree.h,chunk_cow.h,chunk_cow.c,chunk_em.c}`.
 
+use crate::store_common_abi_types::CScopeEmSpan;
+use sift_f2_cube::abi_types_io::{SiftScopeEntityMonthEntryC, SiftScopeEntityMonthHeaderC};
 use sift_f2_cube::ent_month::{EM_ENTRY_SIZE, SiftScopeEntityMonthEntry};
 use sift_f2_cube::wire::WireCur;
 use sift_f2_wire::meas_mask::unzigzag;
@@ -135,6 +137,43 @@ pub fn decode_em_span(span: &ScopeEmSpan, encoded: &[u8]) -> Result<Vec<SiftScop
         return Err(corrupt("trailing bytes in delta-varint entity-month span"));
     }
     Ok(out)
+}
+
+// Before the writer preserved masks, compact spans advanced past cubes but not their masks.
+// Compare the last reconstructed cube end with the next independent offset.
+pub fn missing_mask_bytes(
+    spans: &[CScopeEmSpan],
+    header: impl FnOnce() -> Result<Option<SiftScopeEntityMonthHeaderC>, SiftError>,
+    read: impl Fn(u64) -> Result<SiftScopeEntityMonthEntryC, SiftError>,
+) -> Result<bool, SiftError> {
+    let mut compact = spans.iter().filter(|s| s.entries != 0).peekable();
+    if compact.peek().is_none() {
+        return Ok(false);
+    }
+    let damaged = || corrupt("damaged entity-month directory");
+    let hdr = header()?.ok_or_else(damaged)?;
+    let size = size_of::<SiftScopeEntityMonthEntryC>() as u64;
+    let end = hdr.entries_off.checked_add(u64::from(hdr.nentries) * size).ok_or_else(damaged)?;
+    for span in compact {
+        let len = u64::from(span.raw_len);
+        let next = span.raw_off.checked_add(len).ok_or_else(damaged)?;
+        if len < size || span.raw_off < hdr.entries_off || next > end || !(end - next).is_multiple_of(size) {
+            return Err(damaged());
+        }
+        let last = read(next - size)?;
+        let at = last.cube_off.checked_add(u64::from(last.cube_len)).ok_or_else(damaged)?;
+        let gap = if next == end {
+            let limit = hdr.fences_off.checked_sub(hdr.cubes_off).ok_or_else(damaged)?;
+            limit.checked_sub(at).ok_or_else(damaged)? > 7
+        } else {
+            let following = read(next)?;
+            following.cube_off.checked_sub(at).ok_or_else(damaged)? > 0
+        };
+        if gap {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Ordered execution step for parallel opt-sub packing (`pack_opt_subs` / `pack_route_subs`).
