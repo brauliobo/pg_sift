@@ -57,16 +57,6 @@ pub fn join_dim_rel_ok(root: u64, rel: u64, nd: i32) -> Result<bool, SiftError> 
 pub fn join_dim_rel_passes(root: u64, rel: u64, nd: i32, mode: u32, on_pairs: bool) -> Result<bool, SiftError> {
     common::dim_rel_passes(&HOST, root, rel, nd, mode, on_pairs)
 }
-pub fn join_charge_and_lift(
-    fact: u64,
-    out_rel: u64,
-    guess: f64,
-    skew: f64,
-    input_rows: f64,
-    charge: u64,
-) -> Result<f64, SiftError> {
-    common::charge_and_lift(&HOST, fact, out_rel, guess, skew, input_rows, charge)
-}
 pub fn child_resno(tlist: u64, v: u64) -> Result<i32, SiftError> {
     let (varno, varattno, _, _, _, _, _) = pg_var_info(p_u64(v))?;
     sift_col_api::agg_join::rels::child_resno(&HOST, tlist, varno, i32::from(varattno))

@@ -2,7 +2,6 @@ use crate::plan::abi::join::CSiftAggJoinShape;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{bms_from_u32s, bms_num_members, list_make_ptrs, p_u64, pc_u64};
-use crate::plan::join::push;
 use crate::plan::join::search::{HOST, JoinExtCtx, exports};
 use core::ffi::c_void;
 use core::ptr;
@@ -430,19 +429,6 @@ pub(crate) fn handle_shared_ext(
             )?;
         }
         106 => out[0] = join_host::ext::budgets(c as u64)?[2],
-        108 => {
-            let relid = (join_host::structs::relation(p_u64(in_u64[0]))?[0] >> 32) as usize;
-            let (charged, fact_r, out_r) = unsafe {
-                (
-                    &mut *p_u64::<f64>(in_u64[3]).add(relid),
-                    sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(in_u64[0])),
-                    sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(in_u64[1])),
-                )
-            };
-            if let (Some(fr), Some(or)) = (fact_r, out_r) {
-                push::charge_probes(fr, f64::from_bits(in_u64[2]), charged, or)?;
-            }
-        }
         120 => {
             let pcxt = p_u64::<u8>(join_host::structs::planner_costs(a.cast())?[2]);
             join_host::complex::tail::execute_join_cb(pcxt.cast(), a.cast())?;

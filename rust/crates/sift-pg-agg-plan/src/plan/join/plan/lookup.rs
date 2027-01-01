@@ -13,9 +13,9 @@ use crate::plan::join::pg::{
 use crate::plan::join::plan::join_role;
 use crate::plan::join::push::push_small_side;
 use crate::plan::join::search::exports::{
-    date_ts_pair, join_charge_and_lift, join_collect_lateral, join_cut_rels, join_dim_rel_limited, join_dim_rel_ok,
-    join_dim_rel_passes, join_fact_needs_elem, join_placeholder_in_quals, join_prep_test_dim, join_raise_order_ok,
-    join_rows_quiet, join_seed_dims, join_seed_resid, note_try_fact,
+    date_ts_pair, join_collect_lateral, join_cut_rels, join_dim_rel_limited, join_dim_rel_ok, join_dim_rel_passes,
+    join_fact_needs_elem, join_placeholder_in_quals, join_prep_test_dim, join_raise_order_ok, join_rows_quiet,
+    join_seed_dims, join_seed_resid, note_try_fact,
 };
 use crate::plan::join::shape::{
     join_chain_dims, join_demotes_lateral_fact, join_dim_lookup_cost, join_elem_keys_late, join_elem_nest_ok,
@@ -222,11 +222,13 @@ struct JoinStmt<'a> {
     input_rel: PgRef<'a, sys::Node>,
     extra: Option<PgRef<'a, sys::Node>>,
     group_exprs: Option<PgListRef<'a, sys::Node>>,
-    sh: *const CSiftAggJoinShape,
     topk: u32,
-    charge: *mut f64,
-    lift_rows: f64,
     cut: PgSet<'a>,
+}
+struct JoinFact<'a> {
+    stmt: JoinStmt<'a>,
+    sh: &'a CSiftAggJoinShape,
+    lift_rows: f64,
     /// The lookup tables of `sh` that were joined into another one.
     merged: &'a [CSiftAggJoinDim],
     /// Whether `sh` joins only lookup tables: no unnested array, no split and no test with tables of its own.
@@ -320,11 +322,11 @@ fn prune_keys(
     }
     Ok(())
 }
-impl JoinStmt<'_> {
+impl JoinFact<'_> {
     fn compile_tests(&self, p: &mut CAggPlan, allow_tests: bool) -> Result<bool, SiftError> {
         unsafe {
-            let js = self;
-            let sh = &*js.sh;
+            let js = &self.stmt;
+            let sh = self.sh;
             let p3 = join_host::structs::tail::aggregate_flags(ptr::from_mut(p).cast())?;
             p.pg_input = js.input_rel.as_ptr().cast();
             p.check_path_avg = p3[0] & (1 << 5) != 0;
@@ -364,12 +366,12 @@ impl JoinStmt<'_> {
         }
     }
 }
-impl FactPaths for JoinStmt<'_> {
+impl FactPaths for JoinFact<'_> {
     /// A table reads the rows of its tests from the heap, so it tests rows only for what its columns cannot answer.
     fn compile(&self, p: &mut CAggPlan) -> Result<bool, SiftError> {
         let flags = join_host::structs::tail::aggregate_flags(ptr::from_mut(p).cast())?[0];
         let has = |bit: u32| (flags >> bit) & 1 != 0;
-        let allow_tests = star_allow_row_tests(self.topk, p.is_table, has(3), has(4));
+        let allow_tests = star_allow_row_tests(self.stmt.topk, p.is_table, has(3), has(4));
         if allow_tests && p.is_table && self.only_dims {
             let before = *p;
             if self.compile_tests(p, false)? {
@@ -381,8 +383,8 @@ impl FactPaths for JoinStmt<'_> {
     }
     fn add(&self, p: &mut CAggPlan) -> Result<(), SiftError> {
         unsafe {
-            let js = self;
-            let sh = &*js.sh;
+            let js = &self.stmt;
+            let sh = self.sh;
             let p = ptr::from_mut(p).cast::<sift_abi::PgNode>();
             let p0 = join_host::structs::tail::aggregate_plan(p)?;
             let root = crate::pg::node_ptr(p0[0]);
@@ -420,7 +422,7 @@ impl FactPaths for JoinStmt<'_> {
                 }
             }
             if let Some(root_r) = PgRef::from_raw(root.cast()) {
-                for jd in js.merged {
+                for jd in self.merged {
                     for d in sh.dim[..nd].iter().filter(|d| joins_only_matches(d)) {
                         if bms_is_subset(u64_p(jd.rels), u64_p(d.rels))? {
                             prune_keys(root_r, &mut *ap, sh, jd, frelid, Some(d))?;
@@ -454,7 +456,7 @@ impl FactPaths for JoinStmt<'_> {
             };
             let (dead_tot, dead_start) = lookup[..nd].get(dead_dim_idx as usize).copied().unwrap_or_default();
             let plan = &mut *ap;
-            plan.lift_rows = js.lift_rows;
+            plan.lift_rows = self.lift_rows;
             plan.dead_dim_idx = dead_dim_idx;
             plan.dead_dim_startup = dead_start;
             plan.dead_dim_total = dead_tot;
@@ -492,7 +494,8 @@ fn try_fact(
     fact_r: PgRef<'_, sys::Node>,
     elem_r: Option<PgRef<'_, sys::Node>>,
     base_set: PgSet<'_>,
-    stmt: &JoinStmt<'_>,
+    js: &JoinStmt<'_>,
+    charge: Option<&mut [f64]>,
 ) -> Result<(), SiftError> {
     let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
     let output_rel: *mut sift_abi::PgNode = output_rel_r.as_ptr().cast();
@@ -501,7 +504,6 @@ fn try_fact(
     let mut sh: CSiftAggJoinShape = FromZeros::new_zeroed();
     sh.fact = fact.cast();
     sh.elem = elem.cast();
-    let mut js = *stmt;
     note_try_fact();
     if let Some(elem_r) = elem_r {
         let ok_un = crate::plan::unnest::jsonb::unnest_rte_joined_inner(root_r, fact_r, elem_r, &mut sh.rte)?;
@@ -548,18 +550,32 @@ fn try_fact(
     let in_rows = f64::from_bits(join_host::structs::relation_size(js.input_rel.as_ptr().cast())?[0]);
     let guess = join_guessed_keys(root_r, &sh, in_rows)?;
     let skew = join_skew_keys(root_r, &sh, in_rows)?;
-    js.lift_rows = join_charge_and_lift(u64_p(fact), u64_p(output_rel), guess, skew, in_rows, u64_p(js.charge))?;
-    js.sh = &raw const sh;
-    js.merged = &merged;
-    js.only_dims = sh.elem.is_null() && sh.splits.is_null() && sh.test_dims.is_null();
+    if let Some(charge) = charge {
+        let id = (join_host::structs::relation(fact)?[0] >> 32) as usize;
+        let slot = charge.get_mut(id).ok_or_else(|| SiftError::invariant("fact relation outside probe costs"))?;
+        crate::plan::join::push::charge_probes(fact_r, guess.max(skew), slot, output_rel_r)?;
+    }
+    let join = JoinFact {
+        stmt: *js,
+        sh: &sh,
+        merged: &merged,
+        lift_rows: if guess > 1.0 { in_rows * guess } else { 0.0 },
+        only_dims: sh.elem.is_null() && sh.splits.is_null() && sh.test_dims.is_null(),
+    };
     unsafe {
-        fact_paths(PgRef::from_raw(root.cast()), PgRef::from_raw(fact.cast()), PgRef::from_raw(output_rel.cast()), &js)
+        fact_paths(
+            PgRef::from_raw(root.cast()),
+            PgRef::from_raw(fact.cast()),
+            PgRef::from_raw(output_rel.cast()),
+            &join,
+        )
     }
 }
 fn try_facts(
     root_r: PgRef<'_, sys::Node>,
     output_rel_r: PgRef<'_, sys::Node>,
     js: &JoinStmt<'_>,
+    mut charge: Option<&mut [f64]>,
 ) -> Result<(), SiftError> {
     let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
     let base = crate::plan::join::pg::u64_p(crate::plan::pb::core::plan_base_relids_rs(
@@ -595,7 +611,7 @@ fn try_facts(
                     continue;
                 }
                 if !join_fact_needs_elem(u64_p(root), lat_non_subq, f as i32)? {
-                    try_fact(root_r, output_rel_r, fact_r, None, base_set, js)?;
+                    try_fact(root_r, output_rel_r, fact_r, None, base_set, js, charge.as_deref_mut())?;
                 }
                 if plan_ok {
                     for &e in &lat_fn_ids {
@@ -608,7 +624,7 @@ fn try_facts(
                         };
                         let lrels = bms_members(join_host::structs::relation_subquery_ptrs(erel)[1])?;
                         if lrels.len() == 1 && lrels[0] == f {
-                            try_fact(root_r, output_rel_r, fact_r, Some(erel_r), base_set, js)?;
+                            try_fact(root_r, output_rel_r, fact_r, Some(erel_r), base_set, js, charge.as_deref_mut())?;
                         }
                     }
                 }
@@ -627,19 +643,8 @@ pub(crate) fn join_rows_paths(
     k: u32,
     cut: PgSet<'_>,
 ) -> Result<(), SiftError> {
-    let stmt = JoinStmt {
-        input_rel,
-        extra: None,
-        group_exprs: None,
-        sh: ptr::null(),
-        topk: k,
-        charge: ptr::null_mut(),
-        lift_rows: 0.0,
-        cut,
-        merged: &[],
-        only_dims: false,
-    };
-    try_facts(root, output_rel, &stmt)
+    let stmt = JoinStmt { input_rel, extra: None, group_exprs: None, topk: k, cut };
+    try_facts(root, output_rel, &stmt, None)
 }
 pub(crate) fn lookup_paths_impl(
     root: PgRef<'_, sys::PlannerInfo>,
@@ -659,7 +664,7 @@ pub(crate) fn lookup_paths_impl(
     let need = sz.max(1);
     let mut stack_charge = [1.0f64; 64];
     let mut heap_charge = if need > 64 { vec![1.0f64; need] } else { Vec::new() };
-    let charge_ptr = if need > 64 { heap_charge.as_mut_ptr() } else { stack_charge.as_mut_ptr() };
+    let charge = if need > 64 { &mut heap_charge[..] } else { &mut stack_charge[..need] };
     let cut_u = join_cut_rels(u64_p(r), u64_p(out_r))?;
     if crate::plan::pb::core::plan_query_ok_rs(r.cast(), out_r.cast())? {
         let base = crate::plan::join::pg::u64_p(crate::plan::pb::core::plan_base_relids_rs(r.cast(), in_r.cast())?);
@@ -678,19 +683,8 @@ pub(crate) fn lookup_paths_impl(
             )
         };
         if let (Some(rr), Some(ir), Some(or)) = (rr, ir, or) {
-            let stmt = JoinStmt {
-                input_rel: ir,
-                extra,
-                group_exprs: Some(group_exprs),
-                sh: ptr::null(),
-                topk: 0,
-                charge: charge_ptr,
-                lift_rows: 0.0,
-                cut: cut_set,
-                merged: &[],
-                only_dims: false,
-            };
-            try_facts(rr, or, &stmt)?;
+            let stmt = JoinStmt { input_rel: ir, extra, group_exprs: Some(group_exprs), topk: 0, cut: cut_set };
+            try_facts(rr, or, &stmt, Some(charge))?;
         }
     }
     Ok(())

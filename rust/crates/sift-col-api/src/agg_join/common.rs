@@ -48,7 +48,6 @@ pub(crate) const CMN_EXT_RESOLVE_STEP: u32 = 103;
 pub(crate) const CMN_EXT_STAT_INT_SPAN: u32 = 104;
 pub(crate) const CMN_EXT_STAR_DIM_BYTES: u32 = 105;
 pub(crate) const CMN_EXT_STAR_BUDGET: u32 = 106;
-pub(crate) const CMN_EXT_CHARGE_PROBES: u32 = 108;
 
 #[inline]
 pub const fn is_text_oid(t: u32) -> bool {
@@ -367,21 +366,4 @@ pub fn in_target<H: JoinHost>(h: &H, rel: u64, v: u64) -> Result<bool, H::Error>
         }
     }
     Ok(false)
-}
-
-pub fn charge_and_lift<H: JoinHost>(
-    h: &H,
-    fact: u64,
-    output_rel: u64,
-    guess: f64,
-    skew: f64,
-    input_rows: f64,
-    charge_ptr: u64,
-) -> Result<f64, H::Error> {
-    if charge_ptr != 0 {
-        let g = guess.max(skew);
-        let uargs = [fact, output_rel, g.to_bits(), charge_ptr];
-        let _ = h.ext(CMN_EXT_CHARGE_PROBES, 0, 0, 0, &uargs, &[], &mut [])?;
-    }
-    Ok(if guess > 1.0 { input_rows * guess } else { 0.0 })
 }
