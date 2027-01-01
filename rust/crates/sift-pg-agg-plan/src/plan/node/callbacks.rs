@@ -122,7 +122,7 @@ pub unsafe extern "C" fn sift_ca_agg_batch_next(ctx: *mut c_void, out: *mut CSif
             if batch.nrows == 0 {
                 return Ok(false);
             }
-            sift_pipe_batch_finalize(batch);
+            sift_pipe_batch_finalize(batch)?;
             Ok(true)
         })
     }

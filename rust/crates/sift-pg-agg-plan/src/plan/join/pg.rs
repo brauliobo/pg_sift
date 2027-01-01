@@ -104,7 +104,7 @@ where
         if out.nrows == 0 {
             return Ok(0);
         }
-        batch_pipe::sift_pipe_batch_finalize(out);
+        batch_pipe::sift_pipe_batch_finalize(out)?;
         Ok(1)
     }
 }

@@ -577,7 +577,7 @@ pub fn batch_pull(p: &mut CSiftBatchPuller, out: &mut CSiftPipeBatch) -> Result<
         if out.nrows == 0 {
             return Ok(false);
         }
-        sift_pipe_batch_finalize(out);
+        sift_pipe_batch_finalize(out)?;
         p.batches_adapted += 1;
         Ok(true)
     }
@@ -636,7 +636,7 @@ pub fn pipe_batch_free(batch: &mut CSiftPipeBatch) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub fn sift_pipe_batch_finalize(batch: &mut CSiftPipeBatch) {
+pub fn sift_pipe_batch_finalize(batch: &mut CSiftPipeBatch) -> Result<(), SiftError> {
     unsafe {
         let n = batch.nrows;
         let nwords = usize::from(n).div_ceil(64);
@@ -649,18 +649,17 @@ pub fn sift_pipe_batch_finalize(batch: &mut CSiftPipeBatch) {
         sel.n_active = active;
         sel.all_active = active == n;
         sel.has_sel = false;
-        for c in 0..batch.ncols as usize {
-            if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+        for col in &mut batch.col[..batch.ncols as usize] {
+            *col = CSiftVec::from_parts(CSiftVecParts {
                 len: n,
                 dense: true,
                 sel: ptr::null_mut(),
                 all_valid: false,
-                ..batch.col[c].parts()
-            }) {
-                batch.col[c] = v;
-            }
+                ..col.parts()
+            })?;
         }
     }
+    Ok(())
 }
 pub fn batch_puller_free(puller: &mut CSiftBatchPuller) {
     unsafe {

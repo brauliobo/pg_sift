@@ -206,3 +206,28 @@ fn preagg_text_codes_outside_the_dictionary_are_corruption() {
     }
     assert_eq!(lanes.map(|lane| lane.len), [3, 2]);
 }
+
+#[test]
+fn pipe_batch_rejects_a_nonempty_column_without_buffers() {
+    use sift_pg_agg_plan::plan::join::batch_pipe::{CSiftPipeBatch, SIFT_PIPE_MAX_COLS, sift_pipe_batch_finalize};
+
+    let mut sel: CSiftBatchSel = FromZeros::new_zeroed();
+    sel.mask[0] = 1;
+    let mut batch = CSiftPipeBatch {
+        ncols: 1,
+        nrows: 0,
+        _pad0: 0,
+        col: [CSiftVec::empty_typed(SVEC_I32); SIFT_PIPE_MAX_COLS],
+        data: [ptr::null_mut(); SIFT_PIPE_MAX_COLS],
+        valid: ptr::null_mut(),
+        typid: [0; SIFT_PIPE_MAX_COLS],
+        typlen: [0; SIFT_PIPE_MAX_COLS],
+        typbyval: [false; SIFT_PIPE_MAX_COLS],
+        sel: &mut sel,
+        desc: ptr::null_mut(),
+        batch_cx: ptr::null_mut(),
+    };
+    assert!(sift_pipe_batch_finalize(&mut batch).is_ok());
+    batch.nrows = 1;
+    assert!(sift_pipe_batch_finalize(&mut batch).is_err());
+}
