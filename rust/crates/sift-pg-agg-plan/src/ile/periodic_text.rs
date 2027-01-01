@@ -23,13 +23,13 @@ use sift_agg_exec::inset::{periodic_field_window, periodic_to_char_window};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_misc;
-use sift_pg_agg_abi::core_periodic::{CSiftAggRange, CSiftAggRangeSet, PeriodicHostOps};
+use sift_pg_agg_abi::core_periodic::{CSiftAggRange, CSiftAggRangeSet};
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_base::cstr::cstr_bytes;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::build::PgListBuf;
 use sift_pg_base::pg::planning::{Planning, planning};
-use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, exprs, guard, planner};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, PgOwned, exprs, guard, planner};
 use sift_pg_bm25::eval_abi::CSiftPageMatch;
 use sift_pg_bm25::planner_maintenance::plan_match::match_clause;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -84,7 +84,6 @@ struct PeriodicStep<'p> {
     format: PgRef<'p, Const>,
     ttype: u32,
     operand: sys::Datum,
-    calls: *mut PgNode,
 }
 
 impl PeriodicStep<'_> {
@@ -141,53 +140,6 @@ impl PeriodicStep<'_> {
     }
 }
 
-unsafe extern "C" fn per_step_cmp_cb(ctx: *mut c_void, x: i64, out: *mut c_int, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            *out = (*ctx.cast::<PeriodicStep<'_>>()).compare(x)?;
-            Ok(())
-        })
-    }
-}
-unsafe fn per_win_step(
-    s: &PeriodicStep<'_>,
-    win: c_int,
-    val: i64,
-    next: bool,
-    out: &mut i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            *out = s.window(win, val, next)?;
-            Ok(())
-        })
-    }
-}
-unsafe extern "C" fn per_wstart_cb(
-    ctx: *mut c_void,
-    win: c_int,
-    x: i64,
-    out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `sift_agg_periodic_ranges` passes `&PeriodicStep` and writable `out`/`err`.
-    unsafe { per_win_step(&*ctx.cast::<PeriodicStep<'_>>(), win, x, false, &mut *out, &mut *err) }
-}
-unsafe extern "C" fn per_wnext_cb(
-    ctx: *mut c_void,
-    win: c_int,
-    ws: i64,
-    out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `sift_agg_periodic_ranges` passes `&PeriodicStep` and writable `out`/`err`.
-    unsafe { per_win_step(&*ctx.cast::<PeriodicStep<'_>>(), win, ws, true, &mut *out, &mut *err) }
-}
-unsafe extern "C" fn per_reset_cb(ctx: *mut c_void) {
-    let s = unsafe { &*ctx.cast::<PeriodicStep<'_>>() };
-    let _ = leaf::reset_context(s.calls);
-}
 pub unsafe extern "C" fn sift_agg_periodic_ranges(
     keep: *mut sift_abi::HostMemCtx,
     clause: *const c_void,
@@ -298,19 +250,24 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             let ranges_ptr =
                 pg_alloc_in(keep, (256 + 2) * mem::size_of::<CSiftAggRange>(), false)?.cast::<CSiftAggRange>();
             *out = CSiftAggRangeSet { nranges: 0, range: ranges_ptr, periodic: true };
-            let calls_cx = native::reset_ptr(1, 0, 0)?;
-            let mut step = PeriodicStep { function, format, ttype, operand, calls: calls_cx };
-            let hops = PeriodicHostOps {
-                ctx: (&raw mut step).cast::<c_void>(),
-                step_cmp: per_step_cmp_cb,
-                window_start: per_wstart_cb,
-                window_next: per_wnext_cb,
-                reset_calls: per_reset_cb,
-            };
-            let run_res = McxtRef::from_raw(calls_cx.cast())
-                .switch(|| sift_rs_periodic_windows_ranges(&hops, win, slot, min_i64, max_i64, &cuts, &mut *out));
-            let _ = leaf::delete_context(calls_cx);
-            run_res
+            let step = PeriodicStep { function, format, ttype, operand };
+            let calls = PgMemCtx::small(McxtRef::from_raw(ptr::null_mut()), c"sift periodic calendar")?;
+            let cx = calls.mcxt();
+            let (kept, ranges) = cx.switch(|| {
+                sift_rs_periodic_windows_ranges(
+                    |value| step.compare(value),
+                    |value, next| step.window(win, value, next),
+                    || leaf::reset_context(cx.as_ptr().cast()).map(|_| ()),
+                    win,
+                    slot,
+                    min_i64,
+                    max_i64,
+                    &cuts,
+                )
+            })?;
+            ranges_ptr.copy_from_nonoverlapping(ranges.as_ptr(), ranges.len());
+            (*out).nranges = ranges.len() as i32;
+            Ok(kept)
         })
     }
 }
