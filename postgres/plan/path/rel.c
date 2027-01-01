@@ -55,7 +55,7 @@ planner_hook_type cte_prev_planner_hook;
 #define sift_rs_plan_fuse_reg_gone ((void (*)(void *estate)) sift_vtbl_agg_plan_host_pg[352])
 #define sift_rs_plan_jpar_guard_exit ((void (*)(void)) sift_vtbl_agg_plan_host_pg[355])
 #ifdef SIFT_TESTING
-#define sift_rs_star_dict_hash_bytes ((uint64 (*)(bool reset)) sift_vtbl_agg_plan_host_pg[362])
+#define sift_rs_star_dict_hash_bytes ((uint64 (*)(bool reset)) sift_vtbl_agg_plan_host_pg[361])
 #endif
 static uint64 f64_u64(double v) {
 	uint64		b = 0;

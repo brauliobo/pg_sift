@@ -210,3 +210,10 @@ index_columns! {
     key_opfamilies: pg::Oid = opfamily[nkeycolumns];
     key_input_types: pg::Oid = opcintype[nkeycolumns];
 }
+
+#[cfg(feature = "pg17")]
+impl PgRef<'_, pg::IndexOptInfo> {
+    pub fn nullsnotdistinct(self) -> bool {
+        false
+    }
+}

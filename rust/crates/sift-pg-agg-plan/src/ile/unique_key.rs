@@ -1,16 +1,17 @@
+use super::key_rels::{Rel, clauses};
 use super::keys_src::*;
 use super::native;
 use crate::abi::consts::{
-    ACCESS_SHARE_LOCK, INDEX_MAX_KEYS, PARAM_EXTERN, RELKIND_MATVIEW, RELKIND_RELATION, RTE_RELATION, RTE_RESULT,
+    ACCESS_SHARE_LOCK, INDEX_MAX_KEYS, RELKIND_MATVIEW, RELKIND_RELATION, RTE_RELATION, RTE_RESULT,
 };
 use crate::guard::opt_slice;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
-    TAG_CONST, TAG_PARAM, TAG_SCALAR_ARRAY_OP, TAG_VAR, expr_type, index_opt_keys, list_first, list_len, list_nth,
-    node_tag, nodes_equal, opexpr_binary, u64_ptr,
+    TAG_CONST, TAG_VAR, expr_type, list_first, list_len, list_nth, node_tag, nodes_equal, opexpr_binary, u64_ptr,
 };
 use crate::ile_pg_entry;
+use crate::plan::bridge::ast_helpers::plain_var;
 use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
 use core::ffi::{c_int, c_void};
 use core::{mem, ptr};
@@ -18,9 +19,11 @@ use sift_abi::PgList;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
-use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::exprs;
 use sift_pg_base::pg::planner;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg as sys;
 /* ---- 2. unique_key ---- */
 pub fn att_not_null_impl(relid: u32, att: c_int) -> Result<bool, SiftError> {
     native::notnull_bool(u64::from(relid), att as i64 as u64)
@@ -235,95 +238,94 @@ pub fn unique_key_under(relid: u32, varno: u32, keys: &[CSiftAggKey], quals: *co
     unique_index_on(relid, varno, all.len(), 0, &all, quals, INDEX_MAX_KEYS as i32)
 }
 
-pub fn rel_unique_on_impl(rel: *const sift_abi::PgNode, keys: &[CSiftAggKey]) -> Result<bool, SiftError> {
-    let rw = native::rel_info_raw(rel as *mut _)?;
-    let relid = rw[0] as u32;
-    let br = u64_ptr::<c_void>(rw[6]);
-    let clauses = native::clauses_ptr(br as *mut _)?;
-    let mut pinned: Vec<(i16, u32, u32)> = Vec::new();
-    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
-        let cl = u64_ptr::<sift_abi::PgNode>(native::restriction_raw(item)?[0]);
-        let Some((a0, a1, mut opno, ic)) = opexpr_binary(cl.cast_const().cast()) else {
+fn unique_index(index: PgRef<'_, sys::IndexOptInfo>) -> bool {
+    index.unique() && index.immediate() && !index.hypothetical() && index.nkeycolumns() > 0
+}
+
+pub fn rel_unique_on_impl(rel: Rel<'_>, keys: &[CSiftAggKey]) -> Result<bool, SiftError> {
+    let restrictions = rel.baserestrictinfo();
+    let mut pinned = Vec::new();
+    for item in clauses(restrictions) {
+        let Some(op) = item.clause().and_then(PgRef::cast::<sys::OpExpr>) else { continue };
+        let args = op.args();
+        if args.len() != 2 {
+            continue;
+        }
+        let (Some(a), Some(b)) = (args.get(0), args.get(1)) else { continue };
+        let (var, value, opno) = if let Some(var) = plain_var(a) {
+            (var, b, op.opno())
+        } else if let Some(var) = plain_var(b) {
+            (var, a, native_ast::commutator(op.opno())? as u32)
+        } else {
             continue;
         };
-        let mut v = native::plain_var_ptr(a0 as *mut _)?;
-        let mut val = a1;
-        if v.is_null() {
-            v = native::plain_var_ptr(a1 as *mut _)?;
-            val = a0;
-            opno = native_ast::commutator(u32::from(opno))? as u32;
-        }
-        if !v.is_null() && opno != 0 {
-            let vv = pg_fields::var_info(v.cast());
-            let vno = (vv & 0xffff) as u32;
-            let vatt = ((vv >> 16) & 0xffff) as i16;
-            let val_ok = match node_tag(val) {
-                TAG_CONST => (pg_fields::const_info(val.cast()) >> 32) == 0,
-                TAG_PARAM => (native_ast::param(val.cast()) & 0xff) as u32 == PARAM_EXTERN,
-                _ => false,
-            };
-            if vno == relid && vatt > 0 && val_ok {
-                pinned.push((vatt, opno, ic));
-            }
+        if opno != 0
+            && var.varno() as u32 == rel.relid()
+            && var.varattno() > 0
+            && (value.cast::<sys::Const>().is_some_and(|c| !c.constisnull())
+                || value.cast::<sys::Param>().is_some_and(|p| p.paramkind() == sys::ParamKind::PARAM_EXTERN))
+        {
+            pinned.push((var.varattno(), opno, op.inputcollid()));
         }
     }
-    let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
-    let nn_atts = native::rel_facts_raw(rel.cast_mut())?[1];
-    for ix in unsafe { list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) } {
-        let iw = native::index_facts_raw(ix)?;
-        let fl = iw[0];
-        let nk = iw[1] as usize;
-        let pred = u64_ptr::<c_void>(iw[2]);
-        let exprs = u64_ptr::<c_void>(iw[3]);
-        if (fl & 1) == 0 || (fl & 2) == 0 || (fl & 4) != 0 || nk == 0 {
-            continue;
+    let mut actual = None;
+    'indexes: for index in rel.indexlist().of::<sys::IndexOptInfo>().filter(|ix| unique_index(*ix)) {
+        if !index.indpred().is_empty() {
+            let filters = match actual {
+                Some(list) => list,
+                None => {
+                    let items = clauses(restrictions)
+                        .filter(|c| !c.pseudoconstant())
+                        .filter_map(PgRef::clause)
+                        .collect::<Vec<_>>();
+                    let list = exprs::list_of(&items)?;
+                    actual = Some(list);
+                    list
+                }
+            };
+            if !planner::implies(filters, index.indpred())? {
+                continue;
+            }
         }
-        if !pred.is_null()
-            && !unsafe { planner::implies(PgListRef::from_raw(clauses.cast()), PgListRef::from_raw(pred.cast()))? }
-        {
-            continue;
-        }
-        let nnd = (fl & 8) != 0;
-        let ix_rel_id = native::rel_info_raw((iw[6]) as *mut _)?[0] as u32;
-        let (opfs, colls, iks) = unsafe {
-            (opt_slice(u64_ptr::<u32>(iw[4]), nk), opt_slice(u64_ptr::<u32>(iw[5]), nk), index_opt_keys(iw[7], nk))
-        };
-        let (mut ec_idx, mut all_ok) = (0i32, true);
-        for k in 0..nk {
-            let att = iks[k] as i16;
-            let e = if att == 0 { list_nth(exprs.cast_const().cast(), ec_idx) } else { ptr::null_mut() };
-            let mut ok = false;
+        let Some(owner) = index.rel() else { continue };
+        let mut expressions = index.indexprs().iter();
+        let fields = index.key_columns().iter().zip(index.key_opfamilies().iter()).zip(index.key_collations().iter());
+        for ((att, family), coll) in fields {
+            let att = att as i16;
+            let expr = if att == 0 { expressions.next().flatten() } else { None };
+            let mut matched = false;
             for key in keys {
-                if ukey_is(key, ix_rel_id, att, e, opfs[k], colls[k])?
-                    && (!key.null_safe || nnd || (att > 0 && native::bitmap_bool(nn_atts, 1, i64::from(att) as u64)?))
+                if ukey_is(
+                    key,
+                    owner.relid(),
+                    att,
+                    expr.map_or(ptr::null(), |e| e.as_ptr().cast_const().cast()),
+                    family,
+                    coll,
+                )? && (!key.null_safe
+                    || index.nullsnotdistinct()
+                    || (att > 0 && rel.notnullattnums().contains(att as u32)))
                 {
-                    ok = true;
+                    matched = true;
                     break;
                 }
             }
-            if !ok && e.is_null() {
-                for &(patt, pop, pcoll) in &pinned {
-                    if patt == att
-                        && native_ast::strategy(u32::from(pop), (u64::from(opfs[k])) as u32)? as i32
-                            == BTEQUAL_STRATEGY_NUMBER
-                        && (pcoll == 0 || pcoll == colls[k] || native_ast::deterministic(u32::from(pcoll))? != 0)
+            if !matched && expr.is_none() {
+                for &(column, op, collation) in &pinned {
+                    if column == att
+                        && native_ast::strategy(op, family)? as i32 == BTEQUAL_STRATEGY_NUMBER
+                        && (collation == 0 || collation == coll || native_ast::deterministic(collation)? != 0)
                     {
-                        ok = true;
+                        matched = true;
                         break;
                     }
                 }
             }
-            if !ok {
-                all_ok = false;
-                break;
-            }
-            if !e.is_null() {
-                ec_idx += 1;
+            if !matched {
+                continue 'indexes;
             }
         }
-        if all_ok {
-            return Ok(true);
-        }
+        return Ok(true);
     }
     Ok(false)
 }
@@ -333,7 +335,7 @@ pub unsafe fn sift_agg_rel_unique_on(
     keys: *const CSiftAggKey,
 ) -> Result<bool, sift_host::SiftError> {
     let ks = unsafe { opt_slice(keys, n.max(0) as usize) };
-    rel_unique_on_impl(rel.cast(), ks)
+    rel_unique_on_impl(unsafe { planner::live(rel)? }, ks)
 }
 pub fn query_one_row_at_most_impl(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let fl = native_ast::query_flags(q.cast());
@@ -411,63 +413,35 @@ pub unsafe fn sift_agg_rel_unique_in_bound(
     rel: *const c_void,
     max_rows: *mut u32,
 ) -> Result<bool, sift_host::SiftError> {
-    let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
-    let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
-    if br.is_null() || ixs.is_null() {
+    let rel: Rel<'_> = unsafe { planner::live(rel)? };
+    if !rel.indexlist().of::<sys::IndexOptInfo>().any(unique_index) {
         return Ok(false);
     }
-    let (mut ustate, mut found) = (0i32, false);
-    let mut best = u32::MAX;
-    for elem in unsafe { list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
-        let cl = u64_ptr::<c_void>(native::restriction_raw(elem)?[0]);
-        if node_tag(cl.cast_const().cast()) != TAG_SCALAR_ARRAY_OP {
+    let mut best = None;
+    for item in clauses(rel.baserestrictinfo()) {
+        let Some(op) = item.clause().and_then(PgRef::cast::<sys::ScalarArrayOpExpr>) else { continue };
+        let args = op.args();
+        if !op.use_or() || args.len() != 2 {
             continue;
         }
-        let s0 = native_ast::scalar_op(cl.cast());
-        let args = u64_ptr::<sift_abi::PgNode>(native_ast::scalar_args(cl.cast()));
-        if (s0 >> 32) == 0
-            || list_len(args.cast_const().cast()) != 2
-            || node_tag(list_nth(args.cast_const().cast(), 1)) != TAG_CONST
-        {
+        let (Some(left), Some(array)) = (args.get(0), args.get(1).and_then(PgRef::cast::<sys::Const>)) else {
             continue;
-        }
-        if ustate == 0 {
-            ustate = -1;
-            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) } {
-                let iw = native::index_facts_raw(item)?;
-                if (iw[0] & 1) != 0 && (iw[0] & 2) != 0 && (iw[0] & 4) == 0 && iw[1] > 0 {
-                    ustate = 1;
-                    break;
-                }
-            }
-            if ustate < 0 {
-                return Ok(false);
-            }
-        }
-        let key = [CSiftAggKey {
-            expr: list_first(args.cast_const().cast()).cast(),
-            opno: s0 as u32,
-            collid: native_ast::scalar_collation(cl.cast()) as u32,
-            null_safe: false,
-        }];
-        if !rel_unique_on_impl(rel.cast(), &key)? {
+        };
+        let key =
+            CSiftAggKey { expr: left.as_ptr().cast(), opno: op.opno(), collid: op.inputcollid(), null_safe: false };
+        if !rel_unique_on_impl(rel, &[key])? {
             continue;
         }
         if max_rows.is_null() {
             return Ok(true);
         }
-        let c = list_nth(args.cast_const().cast(), 1);
-        let n = if (pg_fields::const_info(c.cast()) >> 32) == 0 {
-            let raw = leaf::constant_value(c)?;
-            unsafe { super::inset::array_count(raw)? as u32 }
-        } else {
-            0
+        let count = match array.value() {
+            Some(value) => unsafe { super::inset::array_count(value as u64)? as u32 },
+            None => 0,
         };
-        best = best.min(n);
-        found = true;
+        best = Some(count.min(best.unwrap_or(u32::MAX)));
     }
-    if found {
-        unsafe { *max_rows = best };
-    }
-    Ok(found)
+    let Some(count) = best else { return Ok(false) };
+    unsafe { *max_rows = count };
+    Ok(true)
 }

@@ -456,7 +456,7 @@ fn has_unique_key(root: Root<'_>, rel: Rel<'_>, have: &RelSet, semi: bool, table
             keys.extend(class_key(root, class, &own, have)?);
         }
     }
-    Ok(!keys.is_empty() && (semi || (table && rel_unique_on_impl(rel.as_ptr().cast(), &keys)?)))
+    Ok(!keys.is_empty() && (semi || (table && rel_unique_on_impl(rel, &keys)?)))
 }
 /// Adds the dimensions that only filter the rows of `found`.
 fn add_filter_dims<'a>(
