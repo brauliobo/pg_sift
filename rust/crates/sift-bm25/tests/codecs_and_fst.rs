@@ -52,3 +52,61 @@ fn galloping_matches_lower_bound_from_every_start() {
         }
     }
 }
+
+fn chunk_of(pages: &[u32], offs: &[u32], ctype: sift_bm25::bitmap::ContainerType) -> Vec<u8> {
+    let mut pm = [0u64; 4];
+    let mut om = vec![0u64; pages.len() * sift_bm25::SIFT_OFFMASK_WORDS];
+    for (i, &pg) in pages.iter().enumerate() {
+        pm[(pg / 64) as usize] |= 1u64 << (pg % 64);
+        for &o in offs {
+            om[i * sift_bm25::SIFT_OFFMASK_WORDS + (o / 64) as usize] |= 1u64 << (o % 64);
+        }
+    }
+    sift_bm25::bitmap::chunk::chunk_encode(&pm, &om, ctype)
+}
+
+#[test]
+fn chunk_roundtrip_check_count_pagemask_offsets() {
+    use sift_bm25::bitmap::chunk::{chunk_count, chunk_offsets, chunk_pagemask};
+    use sift_bm25::bitmap::{ContainerType, chunk_check_cstr};
+    let pages = [0u32, 17, 255];
+    let offs = [0u32, 7, 511];
+    for ctype in [ContainerType::Auto, ContainerType::Bitmap, ContainerType::Array, ContainerType::Packed] {
+        let chunk = chunk_of(&pages, &offs, ctype);
+        assert!(chunk_check_cstr(&chunk).is_none());
+        assert!(chunk_check_cstr(&chunk[..chunk.len() - 1]).is_some());
+        assert_eq!(chunk_count(&chunk), (pages.len() * offs.len()) as u32);
+        let mut pm = [0u64; 4];
+        for &pg in &pages {
+            pm[(pg / 64) as usize] |= 1u64 << (pg % 64);
+        }
+        assert_eq!(chunk_pagemask(&chunk), pm);
+        let mut om = vec![0u64; pages.len() * sift_bm25::SIFT_OFFMASK_WORDS];
+        assert_eq!(chunk_offsets(&chunk, &[!0, !0, !0, !0], &mut om), pages.len());
+    }
+}
+
+#[test]
+fn chunk_edges_and_offset_widths() {
+    use sift_bm25::bitmap::{ContainerType, chunk_check_cstr};
+    let all_pages: Vec<u32> = (0..256).collect();
+    let all_offs: Vec<u32> = (0..512).collect();
+    for ctype in [ContainerType::Auto, ContainerType::Bitmap, ContainerType::Array, ContainerType::Packed] {
+        for chunk in [
+            chunk_of(&[], &[], ctype),
+            chunk_of(&[0], &[0], ctype),
+            chunk_of(&[255], &[511], ctype),
+            chunk_of(&[0, 255], &[0, 511], ctype),
+            chunk_of(&all_pages, &all_offs, ctype),
+        ] {
+            assert!(chunk_check_cstr(&chunk).is_none());
+            if !chunk.is_empty() {
+                assert!(chunk_check_cstr(&chunk[..chunk.len() - 1]).is_some());
+            }
+        }
+        for w in [7u32, 8, 15, 16, 31, 32, 63, 64, 255, 256, 257, 511] {
+            let chunk = chunk_of(&[17], &[0, w], ctype);
+            assert!(chunk_check_cstr(&chunk).is_none());
+        }
+    }
+}

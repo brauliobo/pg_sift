@@ -30,6 +30,8 @@ pub mod blob;
 pub mod bmw128;
 pub mod caches_api;
 pub mod chunk;
+#[cfg(any(feature = "testing", feature = "host-embed"))]
+pub mod chunk_cabi;
 pub mod count;
 pub mod cursor;
 pub mod cursor_list;
