@@ -23,8 +23,9 @@ SELECT m, dec_row_pack('dec_idx', m) FROM generate_series(0, 4) m ORDER BY m;
 -- a wide value: its length is the bytes its extents hold unless they are compressed, and no value is longer than a palloc
 SELECT m, dec_blob('dec_idx', m) FROM generate_series(0, 3) m ORDER BY m;
 
--- the chunks of a granule: a chunk of 100 MiB (a row that wide) opens; strings whose offsets leave their chunk, and a chunk shorter than the validity of its rows, are damage
-SELECT m, dec_chunk(m) FROM generate_series(0, 2) m ORDER BY m;
+-- the chunks of a granule: a chunk of 100 MiB (a row that wide) opens; strings whose offsets leave their chunk, and a chunk shorter than the validity of its rows, are damage;
+-- rewriting the codes of a compressed chunk keeps its validity
+SELECT m, dec_chunk(m) FROM generate_series(0, 3) m ORDER BY m;
 
 -- the address hash: the granule and the row of an entry are the part's
 SELECT m, dec_tid_hash('dec_idx', m) FROM generate_series(0, 2) m ORDER BY m;

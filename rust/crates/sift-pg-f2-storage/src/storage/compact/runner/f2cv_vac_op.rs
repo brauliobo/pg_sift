@@ -80,7 +80,7 @@ static ROOT_CACHE_KIND: OnceLock<SyncCacheKind> = OnceLock::new();
 pub(crate) unsafe fn sift_f2c_stringinfo_init<T>(si: *mut T) {
     unsafe { initStringInfo(si.cast()) };
 }
-pub(crate) unsafe fn sift_f2c_hyb_put_cc_ints(codes: *const i64, n: c_int, alg: c_int, len_out: &mut u64) -> *mut u8 {
+pub unsafe fn sift_f2c_hyb_put_cc_ints(codes: *const i64, n: c_int, alg: c_int, len_out: &mut u64) -> *mut u8 {
     #[repr(C)]
     struct CStringInfo {
         data: *mut u8,

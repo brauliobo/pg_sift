@@ -12,14 +12,16 @@ use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::hybrid::dict::{AdoptedDict, HybridDicts, HybridEpochs};
 use crate::f2::storage::compact::hybrid::emit::{CSiftHybridIn, check_granule_codec_bad_inner};
 use crate::f2::storage::compact::hybrid::ops::CSiftChunkRef;
-use crate::f2::storage::compact::runner::hybrid::dict_api::{hyb_remap_chunk_try, hyb_remap_encode_col_try};
+use crate::f2::storage::compact::runner::hybrid::dict_api::{hyb_remap_chunk_try, remap_dict_chunk};
 use crate::f2::storage::compact::runner::hybrid::init_api::{
     codec_differences, folds_granule, granule_epoch, granule_key_bounds, same_cubes,
 };
+use crate::f2::storage::compact::sink::sift_granule_open_part;
 use crate::f2::storage::part::tid::{
     CTidHashBuild, sift_tid_hash_build_add, sift_tid_hash_build_begin, sift_tid_hash_build_end,
 };
 use crate::guard::opt_slice;
+use crate::storage::compact::runner::pg_try::pg_try;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::SiftErrBuf;
@@ -27,7 +29,9 @@ use sift_f2_compact::dict::CodeMap;
 use sift_f2_compact::hybrid::{HybClassItem, hyb_class_close, sort_class_items};
 use sift_f2_compact::hybrid_ops::{RemapChunkRef, build_remap_granule_layout, hybrid_granule_xid_passable};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::zero::FromZeros;
+use std::borrow::Cow;
 const SIFT_DICT_KIND_SHIFT: u16 = 12;
 /// The granules of the source parts in key order, each marked as copied or rewritten.
 pub(crate) unsafe fn classify_granules(hx: &CSiftHybridCtx) -> Result<Vec<HybClassItem>, sift_host::SiftError> {
@@ -134,6 +138,7 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
         *remapped_out = false;
         let nc = ncols.max(0) as usize;
         let hin = &*in_part;
+        let hx = &*hx_opaque.cast::<CSiftHybridCtx>();
         let changed = |map: &Option<CodeMap>| map.as_ref().is_some_and(|m| !m.identity);
         let col_needs: Vec<bool> = dicts.source(p as usize).iter().map(changed).collect();
         if !col_needs.contains(&true) {
@@ -168,11 +173,11 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
         }
         let orig_gd = *hin.dir.add(g as usize);
         let mut r_refs = Vec::with_capacity(nchunks);
-        let mut heads: Vec<(*const u8, usize)> = Vec::with_capacity(nchunks);
         let mut owned_codes: Vec<(*mut u8, usize)> = vec![(ptr::null_mut(), 0); nchunks];
         let mut remapped_cols = 0u64;
         let mut remapped_codes = 0u64;
         let loop_res = (|| -> Result<(), sift_host::SiftError> {
+            let mut heads: Vec<Cow<'_, [u8]>> = Vec::with_capacity(nchunks);
             for k in 0..nchunks {
                 let mut cr = c_refs[k];
                 let is_remap_col = k > 0
@@ -181,30 +186,25 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
                     && (cr.enc & SIFT_ENC_PART_DICT) != 0
                     && cr.nnonnull > 0;
                 if is_remap_col {
-                    let mut hptr = ptr::null();
-                    let mut hlen = 0u64;
-                    let mut cptr = ptr::null_mut();
-                    let mut clen = 0u64;
-                    let mut nnn = 0u32;
-                    hyb_remap_encode_col_try(
-                        hx_opaque.cast(),
-                        raw_rec,
-                        &orig_gd,
-                        p,
-                        k as i32,
-                        &mut hptr,
-                        &mut hlen,
-                        &mut cptr,
-                        &mut clen,
-                        &mut nnn,
-                    )?;
+                    let mut head = Vec::new();
+                    let codes = pg_try(|| {
+                        let v = sift_granule_open_part(&*hx.rel, hin.part, raw_rec, orig_gd.data_len, &orig_gd);
+                        remap_dict_chunk(&v, k as i32, (*hx.spec).compress_alg, &mut head, |codes| {
+                            pg_result(hx.rel, || {
+                                for code in codes {
+                                    *code = i64::from(dicts.union_code(p as usize, k - 1, *code as u64)?);
+                                }
+                                Ok(())
+                            });
+                        })
+                    })?;
                     cr.flags &= !SIFT_CHUNK_COMPRESSED;
-                    heads.push((hptr, hlen as usize));
-                    owned_codes[k] = (cptr, clen as usize);
+                    heads.push(Cow::Owned(head));
+                    owned_codes[k] = (codes.data, codes.len as usize);
                     remapped_cols += 1;
-                    remapped_codes += u64::from(nnn);
+                    remapped_codes += u64::from(codes.nnonnull);
                 } else {
-                    heads.push((raw_rec.cast::<u8>().add(cr.off as usize), cr.len as usize));
+                    heads.push(Cow::Borrowed(opt_slice(raw_rec.cast::<u8>().add(cr.off as usize), cr.len as usize)));
                 }
                 r_refs.push(RemapChunkRef {
                     off: cr.off,
@@ -216,8 +216,7 @@ pub(crate) unsafe fn sift_rs_hyb_remap_pass_full(
             }
             let mut body_slices = Vec::with_capacity(nchunks);
             for k in 0..nchunks {
-                let (hs, cs) = (opt_slice(heads[k].0, heads[k].1), opt_slice(owned_codes[k].0, owned_codes[k].1));
-                body_slices.push((hs, cs));
+                body_slices.push((&heads[k][..], opt_slice(owned_codes[k].0, owned_codes[k].1)));
             }
             let laid = build_remap_granule_layout(nrows, &r_refs, &body_slices, !rec_out.is_null())
                 .ok_or_else(|| corrupt_err("granule remap layout overflow"))?;

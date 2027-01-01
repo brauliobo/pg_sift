@@ -6,6 +6,7 @@ use crate::f2::storage::abi::base::{
     sift_f2d_part_section,
 };
 use crate::f2::storage::abi::consts::SIFT_FSST_SIZE;
+use crate::f2::storage::abi::granule::CGranuleView;
 use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftPart};
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::compact::exec::CSiftCompactResult;
@@ -27,7 +28,7 @@ use sift_abi::handles::SiftGranuleView;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
+use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_col::host::types::CPartCodecs;
 /// C-ABI mirror of `SiftDictsEntry` (`src/col/granule/part/int.h`, 24 bytes).
 #[repr(C)]
@@ -189,48 +190,40 @@ pub(crate) unsafe fn hyb_remap_chunk_try(
     }
 }
 
-pub(crate) unsafe fn hyb_remap_encode_col_try(
-    hx_p: *const CSiftHybridCtx,
-    raw_rec: *const c_char,
-    gd: *const CGranuleDesc,
-    p: c_int,
+/// The rewritten codes of a dictionary chunk, allocated in the current memory context.
+#[derive(Debug)]
+pub struct RemappedCodes {
+    pub data: *mut u8,
+    pub len: u64,
+    pub nnonnull: u32,
+}
+
+/// Rewrites the codes of chunk `k` with `map` and appends the bytes that precede them to `head`.
+pub unsafe fn remap_dict_chunk(
+    v: &CGranuleView,
     k: c_int,
-    head_out: *mut *const u8,
-    head_len_out: *mut u64,
-    codes_out: *mut *mut u8,
-    codes_len_out: *mut u64,
-    nnonnull_out: *mut u32,
-) -> Result<(), SiftError> {
+    compress_alg: c_int,
+    head: &mut Vec<u8>,
+    map: impl FnOnce(&mut [i64]),
+) -> RemappedCodes {
     unsafe {
-        pg_try_void(move || {
-            let hx = &*hx_p;
-            let inp = &*hx.in_parts.add(p as usize);
-            let v = sift_granule_open_part(&*hx.rel, inp.part, raw_rec, (*gd).data_len, gd);
-            let mut ch: CSiftChunk = sift_pg_base::zero::FromZeros::new_zeroed();
-            sift_chunk_open((&raw const v).cast(), k, &mut ch);
-            let nn = ch.nnonnull;
-            let codes = pg_alloc(ptr::null_mut(), (nn.max(1) as usize) * size_of::<i64>(), false).cast::<i64>();
-            sift_cc_blob_ints(ch.body, ch.body_len, nn, 0, nn as c_int, codes);
-            pg_result(hx.rel, || {
-                for code in opt_slice_mut(codes, nn as usize) {
-                    *code = i64::from(hx.dp.union_code(p as usize, (k - 1) as usize, *code as u64)?);
-                }
-                Ok(())
-            });
-            *head_out = ch.raw.cast();
-            *head_len_out = (ch.body as usize - ch.raw as usize) as u64;
-            let mut clen = 0u64;
-            let cdata = sift_f2c_hyb_put_cc_ints(codes, nn as c_int, (*hx.spec).compress_alg, &mut clen);
-            pg_free(codes);
-            *codes_out = cdata;
-            *codes_len_out = clen;
-            *nnonnull_out = nn;
-            if ch.idx != 0 || ch.owned != 0 {
-                sift_chunk_close((&raw mut ch).cast());
-            }
-        })
+        let mut ch: CSiftChunk = sift_pg_base::zero::FromZeros::new_zeroed();
+        sift_chunk_open(core::ptr::from_ref(v).cast(), k, &mut ch);
+        let nnonnull = ch.nnonnull;
+        let codes = pg_alloc(ptr::null_mut(), (nnonnull.max(1) as usize) * size_of::<i64>(), false).cast::<i64>();
+        sift_cc_blob_ints(ch.body, ch.body_len, nnonnull, 0, nnonnull as c_int, codes);
+        map(opt_slice_mut(codes, nnonnull as usize));
+        head.extend_from_slice(opt_slice(ch.raw.cast(), ch.body.offset_from_unsigned(ch.raw)));
+        let mut len = 0u64;
+        let data = sift_f2c_hyb_put_cc_ints(codes, nnonnull as c_int, compress_alg, &mut len);
+        pg_free(codes);
+        if ch.idx != 0 || ch.owned != 0 {
+            sift_chunk_close((&raw mut ch).cast());
+        }
+        RemappedCodes { data, len, nnonnull }
     }
 }
+
 pub unsafe fn sift_hybrid_encode_col_dcodes(
     d: *const crate::f2::storage::abi::base::CDictEnc,
     sl: *const CColIn,
