@@ -281,6 +281,7 @@ typedef struct SiftF2ScopeLayout
 	int			meas_col[SIFT_SCOPE_MEAS_CAP];
 	int			meas_path[SIFT_SCOPE_MEAS_CAP];
 	char		meas_key[SIFT_SCOPE_MEAS_CAP][64];
+	uint32		entity_month_pages;
 	SiftMeasMask float_meas;
 	SiftMeasMask bin_meas;
 	SiftMeasMask complete_map_meas;

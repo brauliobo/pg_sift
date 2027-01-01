@@ -369,6 +369,7 @@ TESTING_REGRESS += col/f2/scope_map_lookup_distinct_periods
 TESTING_REGRESS += col/f2/scope_maps_buckets_keys
 TESTING_REGRESS += col/f2/scope_member_delete_extremum
 TESTING_REGRESS += col/f2/scope_member_filter_whole_month_map_each
+TESTING_REGRESS += col/f2/scope_member_mask_cost
 TESTING_REGRESS += col/f2/scope_merge_lz4_excl
 TESTING_REGRESS += col/f2/scope_mixed_window
 TESTING_REGRESS += col/f2/scope_merge_ranges

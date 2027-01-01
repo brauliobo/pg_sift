@@ -62,9 +62,7 @@ pub(crate) const JOIN_INNER_EQUI: u8 = sift_pg_base::abi::consts::SAGG_J_INNER_E
 pub const JOIN_SEMI_EQUI: u8 = sift_pg_base::abi::consts_shared::SAGG_J_SEMI_EQUI as u8;
 pub use crate::f2::consts::SAGG_J_RANGE_SMALL;
 pub(crate) const SOURCE_ATTRIBUTE: u8 = sift_pg_base::abi::consts::SAGG_SRC_ATTR as u8;
-pub use sift_f2_wire::store_abi_types::{
-    CQualInfo, CSiftF2Packer, CSiftScopePlanSynopsisKey, CSpecColInfo, CStoreAttrPackInfo, SOURCE_ELEMENT,
-};
+pub use sift_f2_wire::store_abi_types::{CQualInfo, CSiftF2Packer, CSpecColInfo, CStoreAttrPackInfo, SOURCE_ELEMENT};
 pub(crate) const JPATH_MASK_WORDS: usize = 8;
 pub(crate) const JPATH_MAX_LEAF: usize = JPATH_MASK_WORDS * 64;
 pub(crate) const JPATH_CACHE_SLOTS: usize = 64;
@@ -165,7 +163,8 @@ pub struct CSiftScopePlanSynopsis {
     pub derived_state: u8,
     pub _pad1b: [u8; 31],
     pub summary_gen: u64,
-    pub _pad2: [u8; 16],
+    pub covered_base_rows: u64,
+    pub _pad2: [u8; 8],
     pub total_granules: u64,
     pub _pad3: [u8; 8],
     pub median_key_rows: u64,

@@ -152,6 +152,7 @@ typedef struct SiftPlanScopeMap
 	bool		has_em_day_masks;
 	bool		has_dsets;
 	uint64		meta_gen;
+	uint32		entity_month_pages;
 	uint32		schema_hash;
 	SiftScopeMapMeasures maps;
 	bool		has_base_bins;

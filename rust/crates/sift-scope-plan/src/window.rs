@@ -637,8 +637,18 @@ const fn const_bound_to_ts(coltype: u32, b: &WindowBoundItem, upper: bool) -> Bo
     BoundTs::known(base_ts + if plus1 { 1 } else { 0 }, false)
 }
 
-/// Counts period windows whose known bounds do not align to whole calendar-month boundaries.
-pub fn windows_partial_month_count(
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MonthReads {
+    pub partial: usize,
+    pub whole: usize,
+}
+
+fn month_index(ts: i64) -> i64 {
+    let (year, month, _) = pg_days_to_ymd(ts.div_euclid(USECS_PER_DAY));
+    i64::from(year) * 12 + i64::from(month)
+}
+
+pub fn month_reads(
     ranged: bool,
     nperiods: usize,
     nlo: usize,
@@ -646,15 +656,15 @@ pub fn windows_partial_month_count(
     time_type: u32,
     lo_bounds: &[WindowBoundItem],
     hi_bounds: &[WindowBoundItem],
-) -> usize {
+) -> MonthReads {
     if !ranged {
-        return 0;
+        return MonthReads::default();
     }
     let np = nperiods.max(1);
     if lo_bounds.len() < np * nlo || hi_bounds.len() < np * nhi {
-        return np;
+        return MonthReads { partial: np, whole: 0 };
     }
-    let mut partial = 0usize;
+    let mut reads = MonthReads::default();
     for pi in 0..np {
         let mut lo = i64::MIN;
         let mut hi = i64::MAX;
@@ -696,11 +706,17 @@ pub fn windows_partial_month_count(
         if empty || (lo_known && hi_known && !hi_max && lo >= hi) {
             continue;
         }
-        if (lo_known && has_lo && !ts_is_month_start(lo)) || (hi_known && !hi_max && !ts_is_month_start(hi)) {
-            partial += 1;
+        let left = lo_known && has_lo && !ts_is_month_start(lo);
+        let right = hi_known && !hi_max && !ts_is_month_start(hi);
+        let mut edges = usize::from(left) + usize::from(right);
+        if lo_known && hi_known && has_lo && !hi_max {
+            let months = (month_index(hi - 1) - month_index(lo) + 1) as usize;
+            edges = edges.min(months);
+            reads.whole += months - edges;
         }
+        reads.partial += edges;
     }
-    partial
+    reads
 }
 
 /// Checks whether all period windows align to whole month boundaries (`window.c::sift_agg_scope_windows_whole_units`).
@@ -720,7 +736,7 @@ pub fn windows_whole_units(
     if grain != GRAIN_MONTH && grain != GRAIN_QUARTER && grain != GRAIN_YEAR {
         return false;
     }
-    windows_partial_month_count(ranged, nperiods, nlo, nhi, time_type, lo_bounds, hi_bounds) == 0
+    month_reads(ranged, nperiods, nlo, nhi, time_type, lo_bounds, hi_bounds).partial == 0
 }
 
 /// Validates and classifies a `date_trunc` month-group expression (`window.c::sift_agg_scope_month_group`).

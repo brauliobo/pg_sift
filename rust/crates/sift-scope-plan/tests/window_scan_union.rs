@@ -233,3 +233,31 @@ fn union_probe_core_caches_and_costing() {
     assert_eq!(memo.get(1, 0x1000, 8, 2), None);
     assert_eq!(memo.get(2, 0x1000, 7, 2), None);
 }
+
+#[test]
+fn month_reads_count_each_boundary_month_once() {
+    use sift_scope_plan::window::{MonthReads, month_reads};
+    let bound = |(year, month, day), strat| WindowBoundItem {
+        is_const: true,
+        is_null: false,
+        btype: OID_TIMESTAMP,
+        val: pg_ymd_to_days(year, month, day) * USECS_PER_DAY,
+        strat,
+    };
+    for (start, end, partial, whole) in [
+        ((2024, 2, 7), (2024, 2, 7), 0, 0),
+        ((2024, 2, 7), (2024, 2, 9), 1, 0),
+        ((2024, 2, 1), (2024, 3, 1), 0, 1),
+        ((2024, 2, 7), (2024, 4, 1), 1, 1),
+        ((2023, 12, 1), (2024, 3, 7), 1, 3),
+        ((2023, 12, 7), (2024, 3, 7), 2, 2),
+    ] {
+        let lo = bound(start, BT_GREATER_EQUAL);
+        let hi = bound(end, BT_LESS);
+        assert_eq!(
+            month_reads(true, 2, 1, 1, OID_TIMESTAMP, &[lo; 2], &[hi; 2]),
+            MonthReads { partial: partial * 2, whole: whole * 2 },
+            "{start:?}..{end:?}"
+        );
+    }
+}

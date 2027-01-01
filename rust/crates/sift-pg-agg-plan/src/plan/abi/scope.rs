@@ -36,6 +36,7 @@ pub struct CSiftScopeLayout {
     pub meas_col: [c_int; SCOPE_LAYOUT_MEAS],
     pub meas_path: [c_int; SCOPE_LAYOUT_MEAS],
     pub meas_key: [[c_char; 64]; SCOPE_LAYOUT_MEAS],
+    pub entity_month_pages: u32,
     pub float_meas: CSiftMeasMask,
     pub bin_meas: CSiftMeasMask,
     pub complete_map_meas: CSiftMeasMask,

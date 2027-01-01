@@ -14,6 +14,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::handles::{SiftScopeLayout, SiftScopeOps};
 use sift_f2_part::store::ops::{ScopeMemoKey, ScopePlanMemo, merge_scope_time_windows, twohop_dirty_lookup_pages_cost};
+use sift_f2_wire::store_abi_types::ScopeKeyStats;
 use sift_host::SiftError;
 use sift_pg_base::pg::{LockMode, OpenRel, xact};
 use sift_pg_base::zero::FromZeros;
@@ -295,11 +296,11 @@ pub unsafe extern "C" fn sift_rs_scope_key_rows(
     ord: c_int,
     keys: *const i64,
     nkeys: c_int,
-    rows: *mut u64,
+    stats: &mut ScopeKeyStats,
 ) -> bool {
     unsafe {
         run_store(ptr::null_mut(), false, || {
-            rows.write(0);
+            *stats = ScopeKeyStats::default();
             if summary_oid == 0 {
                 return Ok(false);
             }
@@ -307,29 +308,34 @@ pub unsafe extern "C" fn sift_rs_scope_key_rows(
             let mut syn: CSiftScopePlanSynopsis = sift_pg_base::zero::FromZeros::new_zeroed();
             let syn_ref = &mut syn;
             if load_fresh_scope_synopsis(summary_oid, ord, syn_ref)? {
-                let mut total = 0u64;
+                let mut total = ScopeKeyStats::default();
                 for &k in ks {
                     let fk_p = pg_synopsis_find_key(syn_ref, k)?;
                     if !fk_p.is_null() {
-                        total += (*fk_p).row_count;
-                    } else {
-                        if pg_synopsis_may_have_key(syn_ref, k)? {
-                            total += syn_ref.median_key_rows;
-                        }
+                        total.rows += (*fk_p).row_count;
+                        total.members += u64::from((*fk_p).member_count);
+                        total.granules += u64::from((*fk_p).granule_count);
+                    } else if pg_synopsis_may_have_key(syn_ref, k)? {
+                        total.rows += syn_ref.median_key_rows;
                     }
                 }
-                rows.write(total);
+                if syn_ref.covered_base_rows > 0 {
+                    // One L1 node can reference several granules of a clustered key.
+                    let share = (total.rows as f64 / syn_ref.covered_base_rows as f64).min(1.0);
+                    total.granules = total.granules.max((share * syn_ref.total_granules as f64).ceil() as u64);
+                }
+                *stats = total;
                 return Ok(true);
             }
             let stamp = scope_memo_stamp(nkeys)?;
             if let Some((epoch, inval, cid)) = stamp {
                 let mk = memo_key(base_oid, summary_oid, ord, ks);
                 if let Some((ok, r)) = SCOPE_MEMO.with(|m| m.borrow_mut().lookup_rows(epoch, &mk, inval, cid)) {
-                    rows.write(r);
+                    *stats = r;
                     return Ok(ok);
                 }
             }
-            let mut total = 0u64;
+            let mut total = ScopeKeyStats::default();
             let ok = with_scope_meta(base_oid, summary_oid, ord, |owner, meta| {
                 let snap = pg_fresh_snap()?;
                 if snap.is_null() {
@@ -342,7 +348,9 @@ pub unsafe extern "C" fn sift_rs_scope_key_rows(
                     }
                     for &k in ks {
                         if let Some(rc) = pg_scope_l2_find(meta, k)? {
-                            total += rc;
+                            total.rows += rc.rows;
+                            total.members += rc.members;
+                            total.granules += rc.granules;
                         }
                     }
                     Ok(true)
@@ -350,7 +358,7 @@ pub unsafe extern "C" fn sift_rs_scope_key_rows(
                 pg_unreg_snap(snap);
                 res
             })?;
-            rows.write(total);
+            *stats = total;
             if let Some((epoch, inval, cid)) = stamp {
                 let mk = memo_key(base_oid, summary_oid, ord, ks);
                 SCOPE_MEMO.with(|m| m.borrow_mut().store_rows(epoch, mk, inval, cid, ok, total));

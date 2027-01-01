@@ -183,6 +183,7 @@ void f2r_scope_map_key(const SiftPlanScopeMap *map, RootScopeMapKey *out) {
 #define COPY_SCOPE_LAYOUT(dst, src) \
 	do { \
 		(dst)->has_entity_month = (src)->has_entity_month; \
+		(dst)->entity_month_pages = (src)->entity_month_pages; \
 		(dst)->has_dsets = (src)->has_dsets; \
 		(dst)->ndims = (src)->ndims; \
 		memcpy((dst)->dims, (src)->dims, sizeof((src)->dims)); \

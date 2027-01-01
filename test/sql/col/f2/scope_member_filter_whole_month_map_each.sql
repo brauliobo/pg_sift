@@ -124,6 +124,8 @@ BEGIN
     SET LOCAL sift.enable_agg = on;
     SET LOCAL sift.enable_scan = on;
     SET LOCAL sift.enable_col_scan = on;
+    SET LOCAL random_page_cost = 0.01;
+    SET LOCAL cpu_operator_cost = 0.00001;
     EXECUTE 'EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) CREATE TEMP TABLE got_res AS ' || q INTO j;
     SELECT count(*) INTO n_got FROM got_res;
 
