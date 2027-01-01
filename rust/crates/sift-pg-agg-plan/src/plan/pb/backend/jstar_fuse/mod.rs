@@ -94,22 +94,36 @@ pub(crate) fn native_type(type_id: u32) -> Result<bool, sift_host::SiftError> {
     let ti = pg::type_len(type_id)?;
     Ok(datum::type_native(type_id)? || ti > 0)
 }
-pub(crate) fn star_keys(
-    root: *mut sift_abi::PgNode,
-    index: *mut sift_abi::PgNode,
-    keys: *mut sift_abi::PgNode,
-    node: *mut sift_abi::PgNode,
+pub(crate) fn star_keys<'a>(
+    root: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgNode>>,
+    index: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgNode>>,
+    keys: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::ScanKeyData>>,
+    node: Option<sift_pg_base::pg::borrow::PgRef<'a, i32>>,
     mode: u64,
     count: i64,
-) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
-    bridge::tail::star_keys(root, index, keys, node, mode, count)
+) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::ScanKeyData>>, SiftError> {
+    let out = bridge::tail::star_keys(
+        root.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
+        index.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
+        keys.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
+        node.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
+        mode,
+        count,
+    )?;
+    // SAFETY: `star_keys` returns null or a live `ScanKeyData` array.
+    Ok(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(out.cast()) })
 }
 pub(crate) fn series_plan(
-    p: *mut sift_abi::PgNode,
-    sr: *mut sift_abi::PgNode,
-    fn_: *mut sift_abi::PgNode,
+    p: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
+    sr: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
+    fn_: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
     left: bool,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
+    let (p, sr, fn_) = (
+        p.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
+        sr.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
+        fn_.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
+    );
     let args = fd_ptr(fn_, FD_FUNCEXPR_ARGS);
     let rt = fd_get(fn_, FD_FUNCEXPR_FUNCRESULTTYPE);
     let sc = if list_length(args.cast()) == 3 { list_node(args.cast(), 2) } else { ptr::null_mut() };
@@ -182,22 +196,26 @@ pub(crate) fn series_column(p: *mut sift_abi::PgNode, v: *mut sift_abi::PgNode, 
     }
     ok
 }
-pub(crate) fn join_inputs(
-    rt: *mut sift_abi::PgNode,
-    other: *mut sift_abi::HostRelOptInfo,
-    ex: *mut sift_abi::PgNode,
-) -> Result<Option<*mut sift_abi::PgNode>, sift_host::SiftError> {
-    let ot = other.cast::<sift_abi::PgNode>();
+pub(crate) fn join_inputs<'a>(
+    rt: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::PlannerInfo>,
+    other: sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::RelOptInfo>,
+    ex: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgNode>>,
+) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::RelOptInfo>>, SiftError> {
+    let (rt_p, ot, ex_p) = (
+        rt.as_ptr().cast::<sift_abi::PgNode>(),
+        other.as_ptr().cast::<sift_abi::PgNode>(),
+        ex.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
+    );
     let ctp = field_pointer(ot, FD_RELOPTINFO_CHEAPEST_TOTAL_PATH);
-    let sj = field_pointer(ex, FD_JOINPATHEXTRADATA_SJINFO);
+    let sj = field_pointer(ex_p, FD_JOINPATHEXTRADATA_SJINFO);
     let sre = fd_ptr(sj, FD_SPECIALJOININFO_SEMI_RHS_EXPRS);
     let sop = fd_ptr(sj, FD_SPECIALJOININFO_SEMI_OPERATORS);
     let sr = fd_ptr(sj, FD_SPECIALJOININFO_SYN_RIGHTHAND);
     let relids = crate::plan::host::client::bitmap(sr.cast());
     let is_sing = relids.membership() == 1;
     let rid = i64::from(relids.next(-1));
-    let sras = fd_get(rt, FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE);
-    let srels = fd_ptr(rt, FD_PLANNERINFO_SIMPLE_REL_ARRAY);
+    let sras = fd_get(rt_p, FD_PLANNERINFO_SIMPLE_REL_ARRAY_SIZE);
+    let srels = fd_ptr(rt_p, FD_PLANNERINFO_SIMPLE_REL_ARRAY);
     let srel = if is_sing && rid >= 0 && rid < sras as i64 {
         u2p(arr_rw(srels, 8, rid as u64, false, 0))
     } else {
@@ -207,27 +225,36 @@ pub(crate) fn join_inputs(
         return Ok(None);
     }
     let fno = u64::from(sift_abi::pg::FIRST_NORMAL_OID);
-    for (on, e) in unsafe { list_iter_oid(sop.cast()).zip(list_iter_ptr::<sift_abi::PgNode>(sre.cast())) } {
-        let on = u64::from(on);
-        let et = pg::expression_info(e)?;
-        let hc = pg::hash_operators(on)?;
-        let eq = hc.rhs;
-        let tc = pg::type_cache(et.ty, 1)?;
-        let det = et.collation == 0 || pg::deterministic(et.collation as u32)? != 0;
-        if on >= fno || hc.compatible == 0 || eq >= fno || eq != tc.eq || !det {
-            return Ok(None);
+    unsafe {
+        for (on, e) in list_iter_oid(sop.cast()).zip(list_iter_ptr::<sift_abi::PgNode>(sre.cast())) {
+            let on = u64::from(on);
+            let et = pg::expression_info(e)?;
+            let hc = pg::hash_operators(on)?;
+            let eq = hc.rhs;
+            let tc = pg::type_cache(et.ty, 1)?;
+            let det = et.collation == 0 || pg::deterministic(et.collation as u32)? != 0;
+            if on >= fno || hc.compatible == 0 || eq >= fno || eq != tc.eq || !det {
+                return Ok(None);
+            }
         }
+        Ok(sift_pg_base::pg::borrow::PgRef::from_raw(srel.cast()))
     }
-    Ok(Some(srel))
 }
 pub(crate) fn semi_join(
-    rt: *mut sift_abi::PgNode,
-    jr: *mut sift_abi::PgNode,
-    ot: *mut sift_abi::PgNode,
-    rl: *mut sift_abi::PgNode,
-    ex: *mut sift_abi::PgNode,
+    rt: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    jr: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    ot: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    rl: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    ex: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
     join_type: u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
+    let (rt, jr, ot, rl, ex) = (
+        rt.as_ptr().cast::<sift_abi::PgNode>(),
+        jr.as_ptr().cast::<sift_abi::PgNode>(),
+        ot.as_ptr().cast::<sift_abi::PgNode>(),
+        rl.as_ptr().cast::<sift_abi::PgNode>(),
+        ex.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
+    );
     let rlist = fd_ptr(ex, FD_JOINPATHEXTRADATA_RESTRICTLIST);
     let sj = fd_ptr(ex, FD_JOINPATHEXTRADATA_SJINFO);
     let sre = field_pointer(sj, FD_SPECIALJOININFO_SEMI_RHS_EXPRS);
@@ -315,26 +342,31 @@ pub(crate) fn semi_join(
     Ok(())
 }
 pub(crate) fn rte_safety(
-    root: *mut sift_abi::PgNode,
-    relation: *mut sift_abi::PgNode,
-    entry: *mut sift_abi::PgNode,
-    quals: *mut sift_abi::PgNode,
-    context: *mut sift_abi::PgNode,
+    root: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>>,
+    relation: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RangeTblEntry>>,
+    entry: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
+    quals: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>>,
+    context: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Query>>,
     is_subquery: bool,
-) -> Result<bool, sift_host::SiftError> {
-    Ok(safety::rte_raises_itself_impl(relation)?
-        || safety::planned_dim_may_raise_impl(root.cast(), entry)?
+) -> Result<bool, SiftError> {
+    let root_p = root.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
+    let relation_p = relation.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
+    let entry_p = entry.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+    Ok(safety::rte_raises_itself_impl(relation_p)?
+        || safety::planned_dim_may_raise_impl(root_p, entry_p)?
         || (is_subquery
-            && if !quals.is_null() {
-                safety::planned_query_may_raise_impl(quals.cast())?
+            && if let Some(q) = quals {
+                safety::planned_query_may_raise_impl(q.as_ptr().cast())?
             } else {
-                safety::planned_dim_may_raise_impl(root.cast(), context)?
+                safety::planned_dim_may_raise_impl(root_p, context.map_or(ptr::null_mut(), |c| c.as_ptr().cast()))?
             }))
 }
 pub(crate) fn equivalences(
-    rt: *mut sift_abi::PgNode,
-    relation: *mut sift_abi::PgBitmapset,
-) -> Result<bool, sift_host::SiftError> {
+    rt: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>>,
+    relation: sift_pg_base::pg::borrow::PgSet<'_>,
+) -> Result<bool, SiftError> {
+    let rt = rt.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<sift_abi::PgNode>());
+    let relation = relation.as_ptr();
     let ecs = field_pointer(rt, FD_PLANNERINFO_EQ_CLASSES);
     let mut exprs: sift_host::StackVec<*mut sift_abi::PgNode, 32> = sift_host::StackVec::new();
     let mut rz = false;

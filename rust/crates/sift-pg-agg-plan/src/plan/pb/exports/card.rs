@@ -167,7 +167,16 @@ pub unsafe extern "C" fn sift_agg_star_fit_push(
     k: c_int,
     o: *mut sift_abi::PgNode,
 ) -> bool {
-    planner_entry(|| unsafe { crate::plan::pb::join_star::write_star_push(x, d, k, ptr::null(), o) })
+    planner_entry(|| unsafe {
+        let (Some(xd), Some(dim), Some(out)) = (
+            x.cast::<sift_pg_agg_abi::agg::CSiftAggXDim>().as_ref(),
+            d.cast::<sift_pg_agg_abi::plan_star::CSiftStarDim>().as_ref(),
+            o.cast::<crate::plan::abi::star::CSiftStarPush>().as_mut(),
+        ) else {
+            return Ok(false);
+        };
+        crate::plan::pb::join_star::write_star_push(xd, dim, k, None, out)
+    })
 }
 pub unsafe extern "C" fn sift_agg_star_scan_keys(
     r: *mut sift_abi::handles::SiftAggStarRun,
@@ -177,9 +186,16 @@ pub unsafe extern "C" fn sift_agg_star_scan_keys(
     im: u32,
     n: *mut i32,
 ) -> *mut sift_pg_sys::pg::ScanKeyData {
-    planner_entry(|| {
-        crate::plan::pb::backend::jstar_fuse::star_keys(r.cast(), ix.cast(), ks.cast(), n.cast(), im.into(), nk.into())
-            .map(|p| p.cast())
+    planner_entry(|| unsafe {
+        let out = crate::plan::pb::backend::jstar_fuse::star_keys(
+            sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(ix.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(ks),
+            sift_pg_base::pg::borrow::PgRef::from_raw(n),
+            im.into(),
+            nk.into(),
+        )?;
+        Ok(out.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr))
     })
 }
 pub unsafe fn sift_agg_series_column(
@@ -190,7 +206,9 @@ pub unsafe fn sift_agg_series_column(
     Ok(crate::plan::pb::backend::jstar_fuse::series_column(p, v, o))
 }
 pub unsafe fn sift_agg_series_quals(sh: *mut sift_abi::PgNode) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::backend::jstar_fuse::join_inputs::element_column(sh)
+    crate::plan::pb::backend::jstar_fuse::join_inputs::element_column(unsafe {
+        sift_pg_base::pg::borrow::PgRef::from_raw(sh)
+    })
 }
 pub unsafe extern "C" fn sift_agg_semi_paths(
     r: *mut sift_abi::HostPlannerInfo,
@@ -200,7 +218,16 @@ pub unsafe extern "C" fn sift_agg_semi_paths(
     jt: u32,
     ex: *mut sift_pg_sys::pg::JoinPathExtraData,
 ) {
-    planner_entry(|| crate::plan::pb::join_star::semi_paths_rs(r.cast(), j.cast(), o, i, u64::from(jt), ex.cast()))
+    planner_entry(|| unsafe {
+        crate::plan::pb::join_star::semi_paths_rs(
+            sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(j.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(o.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(i.cast()),
+            u64::from(jt),
+            sift_pg_base::pg::borrow::PgRef::from_raw(ex.cast()),
+        )
+    })
 }
 pub unsafe fn sift_agg_cte_root(
     r: *mut sift_abi::PgNode,
@@ -366,12 +393,18 @@ pub unsafe fn sift_agg_series_rte(
     l: *mut sift_abi::HostRelOptInfo,
     fn_: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    match crate::plan::pb::join_star::series_rte_rs(r.cast(), f, l)? {
-        Some(node) => {
-            unsafe { *fn_.cast::<*const sift_abi::PgNode>() = node };
-            Ok(true)
+    unsafe {
+        match crate::plan::pb::join_star::series_rte_rs(
+            sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(f.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(l.cast()),
+        )? {
+            Some(node) => {
+                *fn_.cast::<*const sift_abi::PgNode>() = node.as_ptr().cast_const().cast();
+                Ok(true)
+            }
+            None => Ok(false),
         }
-        None => Ok(false),
     }
 }
 pub unsafe fn sift_agg_series_seed(
@@ -380,7 +413,14 @@ pub unsafe fn sift_agg_series_seed(
     fn_: *mut sift_abi::PgNode,
     lf: bool,
 ) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::backend::jstar_fuse::series_plan(p, l, fn_, lf)
+    unsafe {
+        crate::plan::pb::backend::jstar_fuse::series_plan(
+            sift_pg_base::pg::borrow::PgRef::from_raw(p),
+            sift_pg_base::pg::borrow::PgRef::from_raw(l),
+            sift_pg_base::pg::borrow::PgRef::from_raw(fn_),
+            lf,
+        )
+    }
 }
 pub unsafe fn sift_agg_join_path_always_read_first(
     r: *mut sift_abi::PgNode,
@@ -388,12 +428,25 @@ pub unsafe fn sift_agg_join_path_always_read_first(
     dr: *mut sift_abi::PgBitmapset,
     nb: bool,
 ) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::join_star::join_path_always_read_first_rs(r.cast(), p, dr, nb)
+    unsafe {
+        crate::plan::pb::join_star::join_path_always_read_first_rs(
+            sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(p.cast()),
+            sift_pg_base::pg::borrow::PgSet::from_raw(dr.cast()),
+            nb,
+        )
+    }
 }
 pub unsafe fn sift_agg_join_dim_always_read(
     r: *mut sift_abi::PgNode,
     o: *mut sift_abi::PgNode,
     dr: *mut sift_abi::PgBitmapset,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok(({ crate::plan::pb::join_star::join_dim_always_read_rs(r.cast(), o, dr).map(u64::from) })? != 0)
+    unsafe {
+        crate::plan::pb::join_star::join_dim_always_read_rs(
+            sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(o),
+            sift_pg_base::pg::borrow::PgSet::from_raw(dr.cast()),
+        )
+    }
 }

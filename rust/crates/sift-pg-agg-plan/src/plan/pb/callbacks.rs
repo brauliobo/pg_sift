@@ -116,7 +116,16 @@ pub unsafe extern "C" fn sift_rs_ap_star_fit(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || unsafe {
-        *out = join_star::write_star_push(x, d, k, ps.cast(), result)?;
+        let (Some(xd), Some(dim), Some(res)) = (
+            x.cast::<sift_pg_agg_abi::agg::CSiftAggXDim>().as_ref(),
+            d.cast::<sift_pg_agg_abi::plan_star::CSiftStarDim>().as_ref(),
+            result.cast::<crate::plan::abi::star::CSiftStarPush>().as_mut(),
+        ) else {
+            *out = false;
+            return Ok(());
+        };
+        *out =
+            join_star::write_star_push(xd, dim, k, ps.cast::<crate::plan::abi::star::CSiftStarPush>().as_ref(), res)?;
         Ok(())
     };
     unsafe { crate::guard::run_ffi(err, _f) }

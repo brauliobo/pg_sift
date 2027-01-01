@@ -3,14 +3,26 @@ pub unsafe fn sift_agg_join_fact_probe_quals(
     r: *mut sift_abi::PgNode,
     sh: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
-    crate::plan::pb::backend::jstar_fuse::join_inputs::probe_quals(r, sh)
+    unsafe {
+        let out = crate::plan::pb::backend::jstar_fuse::join_inputs::probe_quals(
+            sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(sh),
+        )?;
+        Ok(out.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr))
+    }
 }
 pub unsafe fn sift_agg_join_dim_raises(
     r: *mut sift_abi::PgNode,
     d: *mut sift_abi::PgNode,
     pq: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::backend::jstar_fuse::join_inputs::dimension_quals(r, d, pq)
+    unsafe {
+        crate::plan::pb::backend::jstar_fuse::join_inputs::dimension_quals(
+            sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(d),
+            sift_pg_base::pg::borrow::PgRef::from_raw(pq),
+        )
+    }
 }
 pub unsafe extern "C" fn sift_agg_fuse_describe(
     ar: *mut sift_abi::handles::SiftAggFuseArm,
@@ -251,32 +263,65 @@ pub unsafe fn sift_agg_join_memoize_params_may_raise(
     r: *mut sift_abi::PgNode,
     sh: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::join_safety::join_memoize_params_may_raise_impl(r.cast(), sh.cast_const().cast())
+    unsafe {
+        crate::plan::pb::join_safety::join_memoize_params_may_raise_impl(
+            sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(sh),
+        )
+    }
 }
 pub unsafe fn sift_agg_tests_split(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
     e: *mut sift_pg_sys::pg::Expr,
 ) -> Result<*mut sift_pg_sys::pg::Expr, sift_host::SiftError> {
-    Ok((crate::plan::pb::join_safety::tests_split_impl(p.cast(), e.cast()))?.cast())
+    unsafe {
+        let out = crate::plan::pb::join_safety::tests_split_impl(
+            sift_pg_base::pg::borrow::PgRef::from_raw(p.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(e.cast()),
+        )?;
+        Ok(out.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr).cast())
+    }
 }
 pub unsafe fn sift_agg_tests_contains_quals(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
     cl: *mut sift_pg_sys::pg::Expr,
     rs: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgList, sift_host::SiftError> {
-    Ok(crate::plan::pb::join_star::tests_contains_quals_rs(p.cast(), cl.cast(), rs.cast())?.cast())
+    unsafe {
+        let mut rest = None;
+        let out = crate::plan::pb::join_star::tests_contains_quals_rs(
+            sift_pg_base::pg::borrow::PgRef::from_raw(p.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(cl.cast()),
+            &mut rest,
+        )?;
+        *rs.cast::<*mut sift_abi::PgNode>() =
+            rest.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+        Ok(out.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr).cast())
+    }
 }
 pub unsafe fn sift_star_lazy_resolve_ios_var(
     ps: *mut sift_pg_sys::pg::PlanState,
     v: *mut sift_pg_sys::pg::Var,
 ) -> Result<*mut sift_pg_sys::pg::Var, sift_host::SiftError> {
-    Ok(crate::plan::pb::backend::jstar_fuse::join_inputs::planned_var(ps.cast(), v.cast()).cast())
+    unsafe {
+        let out = crate::plan::pb::backend::jstar_fuse::join_inputs::planned_var(
+            sift_pg_base::pg::borrow::PgRef::from_raw(ps),
+            sift_pg_base::pg::borrow::PgRef::from_raw(v),
+        );
+        Ok(out.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr))
+    }
 }
 pub unsafe fn sift_star_lazy_rewrite_ios_expr(
     n: *mut sift_abi::PgNode,
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
-    Ok((crate::plan::pb::join_star::star_lazy_rewrite_ios_mut(n.cast(), cx.cast()))?.cast())
+    unsafe {
+        let out = crate::plan::pb::join_star::star_lazy_rewrite_ios_mut(
+            sift_pg_base::pg::borrow::PgRef::from_raw(n.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(cx.cast()),
+        )?;
+        Ok(out.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr))
+    }
 }
 pub unsafe fn sift_star_lazy_match_index_keys_at(
     ix: *mut sift_abi::HostRel,
@@ -288,18 +333,18 @@ pub unsafe fn sift_star_lazy_match_index_keys_at(
     ic: *mut sift_abi::PgNode,
     ep: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok(({
+    unsafe {
         crate::plan::pb::join_star::export_star_lazy_match_keys(
-            ix.cast(),
-            ka.cast(),
-            kt.cast(),
-            kc.cast(),
-            ic.cast(),
-            ep.cast(),
+            sift_pg_base::pg::borrow::PgRef::from_raw(ix.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(ka),
+            sift_pg_base::pg::borrow::PgRef::from_raw(kt),
+            sift_pg_base::pg::borrow::PgRef::from_raw(kc),
+            sift_pg_base::pg::borrow::PgRef::from_raw(ic),
+            sift_pg_base::pg::borrow::PgRef::from_raw(ep),
             of,
             nk,
         )
-    })? != 0)
+    }
 }
 pub unsafe fn sift_star_lazy_match_const_col(
     ix: *mut sift_abi::HostRel,
@@ -309,7 +354,16 @@ pub unsafe fn sift_star_lazy_match_const_col(
     sq: *mut sift_abi::PgList,
     sk: *mut sift_pg_sys::pg::ScanKeyData,
 ) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::join_star::star_lazy_match_const_col_rs(ix.cast(), c, ie.cast(), sr, sq.cast(), sk.cast())
+    unsafe {
+        crate::plan::pb::join_star::star_lazy_match_const_col_rs(
+            sift_pg_base::pg::borrow::PgRef::from_raw(ix.cast()),
+            c,
+            sift_pg_base::pg::borrow::PgRef::from_raw(ie),
+            sr,
+            sift_pg_base::pg::borrow::PgListRef::from_raw(sq.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(sk),
+        )
+    }
 }
 pub unsafe fn sift_star_lazy_set_index(
     lz: *mut sift_abi::handles::SiftStarLazy,
@@ -320,15 +374,17 @@ pub unsafe fn sift_star_lazy_set_index(
     cs: *mut sift_pg_sys::pg::ScanKeyData,
     dr: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    crate::plan::pb::backend::jstar_fuse::join_inputs::lazy_index(
-        lz.cast(),
-        ix.cast(),
-        ic.cast(),
-        ep.cast(),
-        cs.cast(),
-        nc,
-        dr,
-    )
+    unsafe {
+        crate::plan::pb::backend::jstar_fuse::join_inputs::lazy_index(
+            sift_pg_base::pg::borrow::PgRef::from_raw(lz.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(ix.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(ic),
+            sift_pg_base::pg::borrow::PgRef::from_raw(ep),
+            sift_pg_base::pg::borrow::PgRef::from_raw(cs),
+            nc,
+            dr,
+        )
+    }
 }
 pub unsafe fn sift_agg_utc_zone(e: *mut sift_abi::PgNode) -> bool {
     planner_entry(|| {

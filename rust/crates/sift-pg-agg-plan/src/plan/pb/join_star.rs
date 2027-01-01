@@ -1,36 +1,44 @@
 use super::backend;
 use super::backend::query;
-use super::{
-    bms_iter, bms_membership, list_first, list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_expr_mut,
-};
+use super::{pg_copy_object, pg_equal, pg_expr_mut};
 use crate::hooks::{
     SiftRsStarLazyMatchIndexKeysAtArgs, sift_rs_star_lazy_const_op_ok, sift_rs_star_lazy_match_index_keys_at,
 };
 use crate::plan::abi::star::{
     CSiftStarPush, CSiftStarRange, SSC_STR, SSP_EXACT, SSP_NONE, SSP_RANGE, SSP_RANGE_LIST, star_period,
 };
-use crate::plan::consts::{BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RTE_FUNCTION};
 use crate::plan::consts::{BT_EQUAL_STRAT_INT as BT_EQUAL_STRAT, SSC_INT};
-use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR};
 use crate::plan::host::client::fd_ptr;
 use crate::plan::host::pg;
 use crate::plan::pb::core::plan_fact_ok_rs;
 use crate::plan::star::push::star_push;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
-use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
+use sift_pg_base::pg::nodes::OperatorKind;
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_sys::pg as sys;
 use sift_planner::{
     semi_rel_too_small, series_cost_exact as series_cost, star_write_int_keys, truth_apply_op, truth_passes_mask,
 };
+
+type NodeOpt<'a> = Option<PgRef<'a, PgNode>>;
+type RootOpt<'a> = Option<PgRef<'a, sys::PlannerInfo>>;
+
+fn ptr_of<T>(r: Option<PgRef<'_, T>>) -> *mut T {
+    r.map_or(ptr::null_mut(), PgRef::as_ptr)
+}
+
 const F_GEN_SERIES_I4_2: u64 = 1067;
 const F_GEN_SERIES_I4_3: u64 = 1066;
 const F_GEN_SERIES_I8_2: u64 = 1069;
 const F_GEN_SERIES_I8_3: u64 = 1068;
+
 pub fn sift_agg_series_cost(pairs: f64) -> f64 {
     let gc = query::guc_costs();
     series_cost(pairs, gc.operator_cost)
@@ -92,21 +100,20 @@ fn fit_integer_push(
     Ok(())
 }
 
-pub(super) unsafe fn write_star_push(
-    xd: *const sift_abi::PgNode,
-    d: *const sift_abi::PgNode,
+pub(super) fn write_star_push(
+    xd: &CSiftAggXDim,
+    d: &CSiftStarDim,
     k: i32,
-    raw_push: *const sift_abi::PgNode,
-    out: *mut sift_abi::PgNode,
+    raw_push: Option<&CSiftStarPush>,
+    out: &mut CSiftStarPush,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let d = &*d.cast::<CSiftStarDim>();
         let ku = k as usize;
-        let Some(typid) = push_type(&*xd.cast(), d, ku)? else {
+        let Some(typid) = push_type(xd, d, ku)? else {
             return Ok(false);
         };
         let is_int = d.shape.kcls[ku] == SSC_INT;
-        let mut push = match raw_push.cast::<CSiftStarPush>().as_ref() {
+        let mut push = match raw_push {
             Some(&push) => push,
             None => star_push(d, k)?,
         };
@@ -136,63 +143,73 @@ pub(super) unsafe fn write_star_push(
                 ..Default::default()
             };
         }
-        out.cast::<CSiftStarPush>().write(push);
+        *out = push;
         Ok(push.kind != SSP_NONE)
     }
 }
 fn series_bound_ok(
-    root: *mut sift_abi::HostPlannerInfo,
-    fact_relids: *const sift_abi::PgBitmapset,
-    e: *const sift_abi::PgNode,
+    root: PgRef<'_, sys::PlannerInfo>,
+    fact_relids: PgSet<'_>,
+    e: Option<PgRef<'_, sys::Node>>,
 ) -> Result<bool, SiftError> {
-    let ex = backend::run::vars_within(root.cast(), e.cast_mut(), fact_relids.cast_mut())?;
+    let ep = ptr_of(e).cast::<PgNode>();
+    let ex = backend::run::vars_within(root.as_ptr().cast(), ep, fact_relids.as_ptr().cast())?;
     if !ex {
         return Ok(false);
     }
-    Ok(!(pg::ast_volatile(e.cast_mut())? != 0) // !contain_volatile_functions
-        && !(pg::ast_returns_set(e.cast_mut())? != 0) // !expression_returns_set
-        && !(pg::ast_subplans(e.cast_mut())? != 0)) // !contain_subplans
+    Ok(!(pg::ast_volatile(ep)? != 0) && !(pg::ast_returns_set(ep)? != 0) && !(pg::ast_subplans(ep)? != 0))
 }
-fn series_step_of(fn_expr: *const sift_abi::PgNode) -> Option<i64> {
-    let fi = query::tail::op_func_info(fn_expr);
-    if list_len(fi.args) != 3 {
+fn series_step_of(fn_expr: PgRef<'_, sys::FuncExpr>) -> Option<i64> {
+    let args = fn_expr.args();
+    if args.len() != 3 {
         return Some(1);
     }
-    let c = list_nth(fi.args, 2);
-    if node_tag(c) != TAG_CONST {
+    let c = args.get(2)?.cast::<sys::Const>()?;
+    if c.constisnull() {
         return None;
     }
-    let ci = query::const_info(c);
-    if ci.is_null != 0 || ci.integer == 0 { None } else { Some(ci.integer) }
+    let ci = query::const_info(c.as_ptr().cast());
+    (ci.integer != 0).then_some(ci.integer)
 }
-pub(super) fn series_rte_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    fact: *const sift_abi::HostRelOptInfo,
-    rel: *const sift_abi::HostRelOptInfo,
-) -> Result<Option<*const sift_abi::PgNode>, SiftError> {
-    let fri = query::rel_info(fact.cast());
-    let ri = query::rel_info(rel.cast());
-    let rta = query::planner_rt(root, ri.relid);
-    let rti = query::rte_info(rta);
-    if ri.kind != RELOPT_BASEREL || rti.kind != RTE_FUNCTION || (rti.flags & 8) != 0 || list_len(rti.functions) != 1 {
+pub(super) fn series_rte_rs<'a>(
+    root: Option<PgRef<'a, sys::PlannerInfo>>,
+    fact: Option<PgRef<'a, sys::RelOptInfo>>,
+    rel: Option<PgRef<'a, sys::RelOptInfo>>,
+) -> Result<Option<PgRef<'a, sys::FuncExpr>>, SiftError> {
+    let (Some(root), Some(fact), Some(rel)) = (root, fact, rel) else {
         return Ok(None);
-    }
-    if u64::from(
-        crate::plan::host::client::bitmap(ri.lateral_relids).equals(crate::plan::host::client::bitmap(fri.relids)),
-    ) == 0
+    };
+    let Some(rte) = root.rte(rel.relid()) else {
+        return Ok(None);
+    };
+    if rel.reloptkind() != sys::RelOptKind::RELOPT_BASEREL
+        || rte.rtekind() != sys::RTEKind::RTE_FUNCTION
+        || rte.funcordinality()
+        || rte.functions().len() != 1
     {
         return Ok(None);
     }
-    let f = query::node_fields::range_function(list_first(rti.functions));
-    if node_tag(f) != TAG_FUNCEXPR {
+    let fact_relids = fact.relids();
+    if !crate::plan::host::client::bitmap(rel.lateral_relids().as_ptr().cast())
+        .equals(crate::plan::host::client::bitmap(fact_relids.as_ptr().cast()))
+    {
         return Ok(None);
     }
-    let fi = query::tail::op_func_info(f);
-    if !matches!(fi.function, F_GEN_SERIES_I4_2 | F_GEN_SERIES_I4_3 | F_GEN_SERIES_I8_2 | F_GEN_SERIES_I8_3) {
+    let Some(f) = rte
+        .functions()
+        .get(0)
+        .and_then(PgRef::cast::<sys::RangeTblFunction>)
+        .and_then(|rtfunc| rtfunc.funcexpr())
+        .and_then(PgRef::cast::<sys::FuncExpr>)
+    else {
+        return Ok(None);
+    };
+    if !matches!(u64::from(f.funcid()), F_GEN_SERIES_I4_2 | F_GEN_SERIES_I4_3 | F_GEN_SERIES_I8_2 | F_GEN_SERIES_I8_3) {
         return Ok(None);
     }
-    if !series_bound_ok(root, fri.relids, list_first(fi.args))?
-        || !series_bound_ok(root, fri.relids, list_nth(fi.args, 1))?
+    let args = f.args();
+    if !series_bound_ok(root, fact_relids, args.get(0))?
+        || !series_bound_ok(root, fact_relids, args.get(1))?
         || series_step_of(f).is_none()
     {
         return Ok(None);
@@ -200,13 +217,16 @@ pub(super) fn series_rte_rs(
     Ok(Some(f))
 }
 pub(super) fn semi_paths_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    joinrel: *mut sift_abi::HostRelOptInfo,
-    outerrel: *mut sift_abi::HostRelOptInfo,
-    innerrel: *mut sift_abi::HostRelOptInfo,
+    root: Option<PgRef<'_, sys::PlannerInfo>>,
+    joinrel: Option<PgRef<'_, sys::RelOptInfo>>,
+    outerrel: Option<PgRef<'_, sys::RelOptInfo>>,
+    innerrel: Option<PgRef<'_, sys::RelOptInfo>>,
     jointype: u64,
-    extra: *mut sift_abi::PgNode,
+    extra: NodeOpt<'_>,
 ) -> Result<(), SiftError> {
+    let (Some(root), Some(joinrel), Some(outerrel), Some(innerrel)) = (root, joinrel, outerrel, innerrel) else {
+        return Ok(());
+    };
     let (jui, juo) =
         (sift_pg_sys::pg_layout().join_unique_inner as u64, sift_pg_sys::pg_layout().join_unique_outer as u64);
     if jointype != jui && jointype != juo {
@@ -217,60 +237,70 @@ pub(super) fn semi_paths_rs(
         return Ok(());
     }
     let force = (gf.flags & (1 << 4)) != 0;
-    let pi = query::planner_info(root);
-    let qi = query::query_info(pi.parse);
-    if qi.command != CMD_SELECT || !pi.row_marks.is_null() {
+    let Some(parse) = root.parse() else {
+        return Ok(());
+    };
+    if parse.command_type() != sys::CmdType::CMD_SELECT || !root.row_marks().is_empty() {
         return Ok(());
     }
     let other = if jointype == jui { outerrel } else { innerrel };
-    let Some(rel) = backend::jstar_fuse::join_inputs(root.cast(), other, extra)? else {
+    let Some(rel) = backend::jstar_fuse::join_inputs(root, other, extra)? else {
         return Ok(());
     };
-    if !plan_fact_ok_rs(root, rel.cast())? {
+    if !plan_fact_ok_rs(root.as_ptr().cast(), rel.as_ptr().cast())? {
         return Ok(());
     }
-    let ri = query::rel_info(rel);
-    if semi_rel_too_small(force, ri.pages as f64, ri.tuples) {
+    if semi_rel_too_small(force, f64::from(rel.pages()), rel.tuples()) {
         return Ok(());
     }
-    backend::jstar_fuse::semi_join(root.cast(), joinrel.cast(), other.cast(), rel, extra, jointype)
+    backend::jstar_fuse::semi_join(root, joinrel, other, rel, extra, jointype)
 }
 pub(super) use super::join_safety::join_rel_raises_impl as join_rel_raises_rs;
+pub(super) fn join_eclasses_raise_typed(root: RootOpt<'_>, rels: PgSet<'_>) -> Result<bool, SiftError> {
+    backend::jstar_fuse::equivalences(root, rels)
+}
 pub fn join_eclasses_raise_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rels: *mut sift_abi::PgBitmapset,
 ) -> Result<bool, SiftError> {
-    backend::jstar_fuse::equivalences(root.cast(), rels)
+    // SAFETY: `root` and `rels` are live planner objects.
+    unsafe { join_eclasses_raise_typed(PgRef::from_raw(root.cast()), PgSet::from_raw(rels.cast())) }
 }
 pub(crate) fn join_dim_quals_raise_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rels: *mut sift_abi::PgBitmapset,
 ) -> Result<bool, SiftError> {
-    if join_eclasses_raise_rs(root, rels)? {
+    // SAFETY: `root` and `rels` are live planner objects.
+    let (Some(root_r), rels_s) =
+        (unsafe { PgRef::<sys::PlannerInfo>::from_raw(root.cast()) }, unsafe { PgSet::from_raw(rels.cast()) })
+    else {
+        return Ok(false);
+    };
+    if join_eclasses_raise_typed(Some(root_r), rels_s)? {
         return Ok(true);
     }
-    for r in unsafe { bms_iter(rels.cast()) } {
-        let pr = query::planner_rel(root, r as i64);
-        if !pr.is_null() && join_rel_raises_rs(root, pr, rels)? {
+    for r in rels_s.iter() {
+        if let Some(pr) = root_r.rel(r)
+            && join_rel_raises_rs(root, pr.as_ptr().cast(), rels)?
+        {
             return Ok(true);
         }
     }
     Ok(false)
 }
 pub(super) fn join_path_always_read_first_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    p: *mut sift_abi::PgNode,
-    dim_rels: *mut sift_abi::PgBitmapset,
+    root: RootOpt<'_>,
+    p: Option<PgRef<'_, sys::Path>>,
+    dim_rels: PgSet<'_>,
     need_block: bool,
 ) -> Result<bool, SiftError> {
-    if p.is_null() {
+    let Some(p) = p else {
+        return Ok(false);
+    };
+    if p.param_info().is_some() {
         return Ok(false);
     }
-    let pi = query::tail::path_info(p.cast_const());
-    if !pi.params.is_null() {
-        return Ok(false);
-    }
-    match backend::jstar_fuse::join_inputs::blocking_path(root.cast(), p, dim_rels, need_block)? {
+    match backend::jstar_fuse::join_inputs::blocking_path(root, p, dim_rels, need_block)? {
         backend::jstar_fuse::join_inputs::BlockingStep::No => Ok(false),
         backend::jstar_fuse::join_inputs::BlockingStep::Yes => Ok(true),
         backend::jstar_fuse::join_inputs::BlockingStep::Recurse(next, blk) => {
@@ -279,27 +309,27 @@ pub(super) fn join_path_always_read_first_rs(
     }
 }
 pub(super) fn join_dim_always_read_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    out_rel: *mut sift_abi::PgNode,
-    dim_rels: *mut sift_abi::PgBitmapset,
+    root: RootOpt<'_>,
+    out_rel: NodeOpt<'_>,
+    dim_rels: PgSet<'_>,
 ) -> Result<bool, SiftError> {
-    if bms_membership(dim_rels) != BMS_SINGLETON {
+    if dim_rels.iter().next().is_none() || dim_rels.iter().nth(1).is_some() {
         return Ok(false);
     }
-    let (paths, need_block) = backend::jstar_fuse::join_inputs::owned_paths(root.cast(), out_rel)?;
-    if paths.is_null() {
+    let (paths, need_block) = backend::jstar_fuse::join_inputs::owned_paths(root, out_rel)?;
+    if paths.is_empty() {
         return Ok(false);
     }
-    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((paths).cast()) } {
-        if !join_path_always_read_first_rs(root, item, dim_rels, need_block)? {
+    for item in paths.of::<sys::Path>() {
+        if !join_path_always_read_first_rs(root, Some(item), dim_rels, need_block)? {
             return Ok(false);
         }
     }
     Ok(true)
 }
-fn truth_under(n: *const sift_abi::PgNode, v: &mut [u8; 3]) -> Result<*const sift_abi::PgNode, SiftError> {
-    let (inner, present, type_id) = backend::jstar_fuse::join_inputs::coercion(n.cast_mut());
-    if inner.is_null() {
+fn truth_under<'a>(n: NodeOpt<'a>, v: &mut [u8; 3]) -> Result<NodeOpt<'a>, SiftError> {
+    let (inner, present, type_id) = backend::jstar_fuse::join_inputs::coercion(n);
+    if inner.is_none() {
         *v = [0, 1, 2];
         return Ok(n);
     }
@@ -307,99 +337,98 @@ fn truth_under(n: *const sift_abi::PgNode, v: &mut [u8; 3]) -> Result<*const sif
     truth_apply_op(!present, type_id, v);
     Ok(c)
 }
-pub(super) fn tests_contains_quals_rs(
-    p: *mut sift_abi::PgNode,
-    clause: *const sift_abi::PgNode,
-    rest_out: *mut *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub(super) fn tests_contains_quals_rs<'a>(
+    p: NodeOpt<'a>,
+    clause: NodeOpt<'a>,
+    rest_out: &mut NodeOpt<'a>,
+) -> Result<NodeOpt<'a>, SiftError> {
     let mut tv = [0u8; 3];
     let c = truth_under(clause, &mut tv)?;
     let passes = truth_passes_mask(tv);
-    backend::jstar_fuse::join_inputs::join_passes(p, c.cast_mut(), unsafe { &mut *rest_out }, passes)
+    backend::jstar_fuse::join_inputs::join_passes(p, c, rest_out, passes)
 }
-pub(super) fn star_lazy_rewrite_ios_mut(
-    node: *mut sift_abi::PgNode,
-    ctx: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    if node.is_null() {
-        return Ok(ptr::null_mut());
+pub(super) fn star_lazy_rewrite_ios_mut<'a>(
+    node: Option<PgRef<'a, sys::Node>>,
+    ctx: NodeOpt<'a>,
+) -> Result<NodeOpt<'a>, SiftError> {
+    let Some(node) = node else {
+        return Ok(None);
+    };
+    if let Some(v) = node.cast::<sys::Var>()
+        && v.varno() as u32 == (-3i32) as u32
+    {
+        let ex = pg::ast_tle_by_resno(ptr_of(ctx), i64::from(v.varattno()));
+        let copied = if !ex.is_null() {
+            let ti = query::tail::tle_info(ex);
+            pg_copy_object(ti.expr)?
+        } else {
+            pg_copy_object(node.as_ptr().cast())?
+        };
+        return Ok(unsafe { PgRef::from_raw(copied) });
     }
-    if node_tag(node) == TAG_VAR {
-        let vi = query::var_info(node);
-        if vi.varno == u64::from((-3i32) as u32) {
-            let ex = pg::ast_tle_by_resno(ctx, vi.attno);
-            if !ex.is_null() {
-                let ti = query::tail::tle_info(ex);
-                return pg_copy_object(ti.expr);
-            }
-            return pg_copy_object(node);
-        }
-    }
-    pg_expr_mut(node, &mut |child| star_lazy_rewrite_ios_mut(child, ctx))
+    let out = pg_expr_mut(node.as_ptr().cast(), &mut |child| {
+        Ok(ptr_of(star_lazy_rewrite_ios_mut(unsafe { PgRef::from_raw(child.cast()) }, ctx)?))
+    })?;
+    Ok(unsafe { PgRef::from_raw(out) })
 }
 pub(super) fn star_lazy_match_const_col_rs(
-    ix: *mut sift_abi::PgNode,
+    ix: NodeOpt<'_>,
     col: i32,
-    ix_expr: *const sift_abi::PgNode,
+    ix_expr: NodeOpt<'_>,
     scanrelid: u32,
-    static_quals: *mut sift_abi::PgNode,
-    skey_out: *mut sift_abi::PgNode,
+    static_quals: PgListRef<'_, sys::Node>,
+    skey_out: Option<PgRef<'_, sys::ScanKeyData>>,
 ) -> Result<bool, SiftError> {
     let (attno, opfamily, indcoll) = backend::jstar_fuse::join_inputs::index_column(ix, col)?;
-    for q in unsafe { list_iter_ptr::<sift_abi::PgNode>((static_quals).cast()) } {
-        if node_tag(q) != TAG_OPEXPR {
+    for q in static_quals.iter().flatten() {
+        let Some((OperatorKind::Call, oi)) = q.operator() else {
+            continue;
+        };
+        let args = oi.args();
+        if args.len() != 2 {
             continue;
         }
-        let oi = query::tail::op_func_info(q);
-        if list_len(oi.args) != 2 {
-            continue;
-        }
-        let (left, right) = crate::plan::pb::list_pair(oi.args);
+        let (left, right) = (ptr_of(args.get(0)).cast(), ptr_of(args.get(1)).cast());
         for (side, (a, b)) in [(left, right), (right, left)].into_iter().enumerate() {
             let st = backend::sift_range::strip_operands(a, b)?;
-            let lhs = st.left;
-            let rhs = st.right;
-            if lhs.is_null() || rhs.is_null() || node_tag(rhs) != TAG_CONST {
+            let (Some(lhs), Some(rhs)) = (
+                unsafe { PgRef::<sys::Node>::from_raw(st.left.cast()) },
+                unsafe { PgRef::<sys::Node>::from_raw(st.right.cast()) }.and_then(PgRef::cast::<sys::Const>),
+            ) else {
                 continue;
-            }
-            let ci = query::const_info(rhs);
-            if ci.is_null != 0 {
+            };
+            if rhs.constisnull() {
                 continue;
             }
             if attno > 0 {
-                if node_tag(lhs) != TAG_VAR {
+                let Some(v) = lhs.cast::<sys::Var>() else {
                     continue;
-                }
-                let vi = query::var_info(lhs);
-                if vi.varno as u32 != scanrelid || vi.attno as i16 != attno || vi.levelsup != 0 {
+                };
+                if v.varno() as u32 != scanrelid || v.varattno() != attno || v.varlevelsup() != 0 {
                     continue;
                 }
             } else {
-                if ix_expr.is_null() {
+                let Some(ix_expr) = ix_expr else {
                     continue;
-                }
-                let sx = backend::sift_range::strip_operands(ix_expr.cast_mut(), core::ptr::null_mut())?;
-                if !pg_equal(lhs, sx.left)? {
+                };
+                let sx = backend::sift_range::strip_operands(ix_expr.as_ptr(), ptr::null_mut())?;
+                if !pg_equal(lhs.as_ptr().cast(), sx.left)? {
                     continue;
                 }
             }
-            let opno = if side == 0 {
-                oi.op_or_result_type as u32
-            } else {
-                pg::operator_info(oi.op_or_result_type)?.commutator as u32 // get_commutator
-            };
-            let strat = if opno != 0 { pg::operator_strategy(opno as u64, opfamily as u64)? as i32 } else { 0 };
-            let proc = if opno != 0 { pg::operator_info(opno as u64)?.function as u32 } else { 0 };
-            if !sift_rs_star_lazy_const_op_ok(opno, strat, BT_EQUAL_STRAT, indcoll, oi.collation as u32, proc) {
+            let opno = if side == 0 { oi.opno() } else { pg::operator_info(u64::from(oi.opno()))?.commutator as u32 };
+            let strat = if opno != 0 { pg::operator_strategy(u64::from(opno), u64::from(opfamily))? as i32 } else { 0 };
+            let proc = if opno != 0 { pg::operator_info(u64::from(opno))?.function as u32 } else { 0 };
+            if !sift_rs_star_lazy_const_op_ok(opno, strat, BT_EQUAL_STRAT, indcoll, oi.inputcollid(), proc) {
                 continue;
             }
-            if !skey_out.is_null() {
+            if let Some(skey) = skey_out {
                 backend::jstar_fuse::join_inputs::scan_key(
-                    skey_out,
+                    skey,
                     rhs,
                     (col + 1) as i64,
-                    proc as u64,
-                    indcoll as u64,
+                    u64::from(proc),
+                    u64::from(indcoll),
                 )?;
             }
             return Ok(true);
@@ -428,33 +457,33 @@ unsafe fn pb_lazy_resolve_eq_cb(ctx: *mut core::ffi::c_void, ic: c_int, key_typi
     pg::operator_info(eq).map_or(0, |operator| operator.function as u32)
 }
 pub(super) fn export_star_lazy_match_keys(
-    ix: *mut sift_abi::PgNode,
-    ka: *mut sift_abi::PgNode,
-    kt: *mut sift_abi::PgNode,
-    kc: *mut sift_abi::PgNode,
-    ic: *mut sift_abi::PgNode,
-    ep: *mut sift_abi::PgNode,
+    ix: NodeOpt<'_>,
+    ka: NodeOpt<'_>,
+    kt: NodeOpt<'_>,
+    kc: NodeOpt<'_>,
+    ic: NodeOpt<'_>,
+    ep: NodeOpt<'_>,
     of: c_int,
     nk: c_int,
-) -> Result<u64, SiftError> {
+) -> Result<bool, SiftError> {
     let (indnkeyatts, indkey, indcollation) = backend::jstar_fuse::join_inputs::index_metadata(ix)?;
     let ok = unsafe {
         sift_rs_star_lazy_match_index_keys_at(SiftRsStarLazyMatchIndexKeysAtArgs {
             indnkeyatts,
             offset: of,
             nkeys: nk,
-            indkey: indkey.cast(),
-            indcollation: indcollation.cast(),
-            key_attnum: ka.cast(),
-            key_typid: kt.cast(),
-            key_coll: kc.cast(),
-            idx_col_out: ic.cast(),
-            eq_proc_out: ep.cast(),
+            indkey: ptr_of(indkey).cast(),
+            indcollation: ptr_of(indcollation).cast(),
+            key_attnum: ptr_of(ka).cast(),
+            key_typid: ptr_of(kt).cast(),
+            key_coll: ptr_of(kc).cast(),
+            idx_col_out: ptr_of(ic).cast(),
+            eq_proc_out: ptr_of(ep).cast(),
             resolve_eq_cb: Some(pb_lazy_resolve_eq_cb),
-            cb_ctx: ix.cast(),
+            cb_ctx: ptr_of(ix).cast(),
         })
     };
-    Ok(u64::from(ok))
+    Ok(ok)
 }
 fn int_key_type(t: u32) -> bool {
     matches!(t, INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
