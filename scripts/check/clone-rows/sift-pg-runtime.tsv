@@ -114,7 +114,6 @@
 9	fn	sift_try_open_listed
 12	fn	sift_undepend
 4	fn	sift_verify
-3	fn	slot_disc_val
 3	fn	table_const_type
 10	fn	with_scan_leader
 5	fn	write_out_res

@@ -138,8 +138,8 @@ fn tables_have_source(stmt: PgRef<'_, sys::PlannedStmt>, amoid: u32) -> Result<b
         if rte.rtekind() != sys::RTEKind::RTE_RELATION {
             continue;
         }
-        use sift_pg_base::pg::{LockMode, OpenRel, RelFields, TableRel};
-        let table = OpenRel::<TableRel>::open(rte.relid(), LockMode::ACCESS_SHARE)?;
+        use sift_pg_base::pg::{LockMode, OpenRel, RelFields};
+        let table = OpenRel::<sift_abi::HostRel>::open(rte.relid(), LockMode::ACCESS_SHARE)?;
         if table.access_method() == tbl_am
             || backend::run::any_index(&table, |oid| Ok(pg::relation_am(oid.into())? as u32 == amoid))?
         {

@@ -5,6 +5,7 @@
 14	block	sift_rs_par_pin_fold_accs
 7	block	sift_rs_text_union_pick
 1	const	AGGA_SUM_F64_ROW
+1	const	ARM_NAME_TWO_LEVEL
 1	const	BT_GREATER_STRAT
 1	const	BT_LESS_STRAT
 1	const	CAL_DATE_TS_END
@@ -103,6 +104,7 @@
 7	fn	fmix64
 2	fn	fmt
 5	fn	frame_row_cell_mut
+2	fn	from
 3	fn	from
 3	fn	from
 3	fn	from_raw
@@ -148,7 +150,6 @@
 7	fn	seek_key_kind
 4	fn	shutdown_arms
 4	fn	sift_agg_elem_ord_slot
-2	fn	sift_agg_ext_piped
 7	fn	sift_agg_group_update_cells
 8	fn	sift_agg_key_expr_new
 3	fn	sift_agg_par_dist_add
@@ -174,7 +175,7 @@
 3	fn	sift_rs_un_input_of_joins
 10	fn	sift_rs_un_key_leaf
 11	fn	sift_rs_un_seed_object_keys
-14	fn	sift_rs_win_validate_rolling_frame
+6	fn	sift_rs_win_validate_rolling_frame
 3	fn	sift_un_fn_late
 3	fn	slice_bit
 3	fn	slot
@@ -187,7 +188,7 @@
 6	fn	two_hash_next
 12	fn	unwrap_subquery_path
 9	fn	wants_candidate
-6	fn	window_emit_vals_cb
+5	struct	ApWindowInput
 5	struct	CAggDistBatch
 14	struct	CAggDistState
 9	struct	CAggFusedGroup

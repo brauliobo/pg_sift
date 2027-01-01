@@ -441,8 +441,8 @@ fn rel_att_notnull(rte: Option<PgRef<'_, sys::RangeTblEntry>>, att: i16) -> Resu
     Ok(true)
 }
 fn rel_att_unique_notnull(relid: u32, attno: i16) -> Result<bool, SiftError> {
-    use sift_pg_base::pg::{LockMode, OpenRel, RelFields, TableRel};
-    let table = OpenRel::<TableRel>::open(relid, LockMode::ACCESS_SHARE)?;
+    use sift_pg_base::pg::{LockMode, OpenRel, RelFields};
+    let table = OpenRel::<sift_abi::HostRel>::open(relid, LockMode::ACCESS_SHARE)?;
     let att = i64::from(attno);
     if attno <= 0
         || attno as usize > table.column_count()

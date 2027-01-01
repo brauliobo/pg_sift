@@ -187,4 +187,3 @@
 21	struct	SiftTournStats
 6	struct	SortItemSpec
 10	struct	StarPassDim
-11	struct	UnnestCountCodesArgs

@@ -318,6 +318,7 @@
 7	fn	part_buf_append
 5	fn	part_buf_free
 8	fn	part_buf_reserve_cur
+12	fn	part_open_try
 9	fn	part_pd_head
 1	fn	partentry_disk_tail_blk
 22	fn	pdel_has
@@ -452,6 +453,7 @@
 9	fn	sift_r3_part_open
 16	fn	sift_r3_val_setup_par_try
 4	fn	sift_r3_wide_note_disk
+9	fn	sift_rowbuf_rows
 3	fn	sift_rs_cc_max
 6	fn	sift_rs_col_delta_part_map_context
 14	fn	sift_rs_f2_pull_prune_pred_all
@@ -526,7 +528,6 @@
 4	fn	window_forget
 26	fn	wire_layout_buf
 27	fn	with_cached_section
-7	fn	with_open_part
 4	fn	with_victim
 1	sql	Set hot_standby_feedback = on, or keep sift.standby_conflict
 1	sql	Set hot_standby_feedback = on, or keep sift.standby_conflict

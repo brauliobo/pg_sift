@@ -145,7 +145,7 @@
 3	fn	has_u16
 5	fn	hash_u32
 9	fn	ht_put
-5	fn	in_file_set
+4	fn	in_file_set
 3	fn	join_sec_within
 8	fn	kept_gen_cb
 5	fn	l1_can_serve

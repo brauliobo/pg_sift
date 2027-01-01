@@ -109,6 +109,29 @@ INSERT INTO shapes VALUES
 SELECT s.name, s.arm, w.used, w.slug FROM shapes s LEFT JOIN LATERAL (SELECT * FROM sift.explain_why(s.q) WHERE arm = s.arm) w ON true
 WHERE s.name NOT IN ('spine', 'spine rows', 'spine grouping sets') ORDER BY s.ctid;
 
+CREATE EXTENSION file_fdw;
+CREATE SERVER refusal_files FOREIGN DATA WRAPPER file_fdw;
+CREATE FOREIGN TABLE remote_rows (id int) SERVER refusal_files OPTIONS (filename '/dev/null');
+CREATE MATERIALIZED VIEW saved_rows AS SELECT id FROM plain;
+CREATE VIEW visible_rows WITH (security_barrier) AS SELECT id FROM plain WHERE id <= 100;
+\pset format unaligned
+SELECT count(*) AS parent_rows FROM parted;
+SELECT count(*) AS foreign_rows FROM remote_rows;
+SELECT count(*) AS materialized_rows FROM saved_rows;
+SELECT count(*) AS barrier_rows FROM visible_rows;
+WITH wave AS (SELECT id, val FROM parted)
+SELECT g, count(DISTINCT id) FROM (
+  SELECT d.label AS g, w.val, w.id FROM wave w JOIN dims d ON d.id = w.val
+  UNION ALL
+  SELECT 'all', w.val, w.id FROM wave w
+) arms GROUP BY g ORDER BY g LIMIT 1;
+\pset format aligned
+DROP VIEW visible_rows;
+DROP MATERIALIZED VIEW saved_rows;
+DROP FOREIGN TABLE remote_rows;
+DROP SERVER refusal_files;
+DROP EXTENSION file_fdw;
+
 -- a condition on a column the index does not hold names it
 CREATE TABLE narrow (id int, kind text, note int);
 INSERT INTO narrow SELECT i, 'k' || i % 5, i % 7 FROM generate_series(1, 2000) i;

@@ -25,7 +25,6 @@
 2	fn	address
 2	fn	address
 6	fn	column
-2	fn	create
 3	fn	default
 3	fn	default
 7	fn	distinct_items

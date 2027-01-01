@@ -95,7 +95,7 @@
 12	fn	parse_alt
 27	fn	plan_spool_end
 2	fn	postings
-3	fn	push_varint
+2	fn	push_varint
 3	fn	put_u24
 8	fn	record_dict_stat
 6	fn	release

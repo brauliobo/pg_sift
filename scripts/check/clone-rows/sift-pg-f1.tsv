@@ -92,7 +92,7 @@
 3	fn	crun_key
 7	fn	cseg_prune_sets_try
 3	fn	cstr_of
-9	fn	cvals_shrink
+10	fn	cvals_shrink
 2	fn	def_arrlen_head
 2	fn	def_arrlen_head
 4	fn	def_is_shape
@@ -513,6 +513,7 @@
 1	text	missing ReturnSetInfo
 1	text	missing ReturnSetInfo
 1	text	missing ReturnSetInfo
+1	text	missing document leaf
 1	text	missing document leaf
 1	text	missing document leaf
 1	text	missing scope run schema
