@@ -7,7 +7,7 @@ use crate::plan::common::pg_call;
 use crate::plan::host::unnest::node_inspect_hint;
 use crate::plan::unnest::cells::two_dead::coll_det;
 use crate::plan::unnest::host::{
-    TAG_ALTSUBPLAN, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST,
+    SiftUnPgNode, TAG_ALTSUBPLAN, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST,
     UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
     UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
     UNNEST_TAG_VAR as TAG_VAR, cb_finish, get_tle_by_resno, lappend, lappend_int, list_first, list_len, list_member,
@@ -18,72 +18,45 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftAggScanSrc;
 use sift_abi::pg::{BPCHAROID, BTEQUAL_STRATEGY_NUMBER, INT8OID, TEXTOID, VARCHAROID};
-use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_agg_exec::unnest::dead::{BindDeadLookupAttnumsArgs, bind_dead_lookup_attnums, jexpr_injective_col_ok};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXDim, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_KEYS};
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg::PlanState;
-fn target_var(
-    plan: *const sift_pg_sys::pg::Plan,
-    slot: i32,
-) -> Result<Option<crate::plan::unnest::host::SiftUnPgNode>, SiftError> {
-    let pn = node_inspect_hint(plan.cast(), 1)?;
-    let te = get_tle_by_resno(pn.ptrs[0].cast(), slot)?;
+
+fn target_var(tlist: *mut PgList, slot: i32) -> Result<Option<SiftUnPgNode>, SiftError> {
+    let te = get_tle_by_resno(tlist.cast(), slot)?;
     if te.is_null() {
         return Ok(None);
     }
     let e = strip_relabel_const(node_inspect(te.cast())?.ptrs[0].cast())?;
     let en = node_inspect(e.cast())?;
-    if en.tag == TAG_VAR { Ok(Some(en)) } else { Ok(None) }
+    Ok((en.tag == TAG_VAR).then_some(en))
 }
-fn lookup_child(ps: *mut sift_pg_sys::pg::PlanState) -> Result<*mut sift_pg_sys::pg::PlanState, SiftError> {
-    let psn = node_inspect_hint(ps.cast(), 2)?;
-    if psn.i32s[0] == 1 || psn.i32s[0] == 2 { Ok(psn.ptrs[3].cast()) } else { Ok(psn.ptrs[1].cast()) }
-}
-fn lookup_var(
-    mut ps: *mut sift_pg_sys::pg::PlanState,
-    target: *const PgNode,
-    slot: i32,
-) -> Result<Option<crate::plan::unnest::host::SiftUnPgNode>, SiftError> {
-    let mut psn = node_inspect_hint(ps.cast(), 2)?;
-    let mut v = target_var(psn.ptrs[0].cast(), slot)?;
-    while ps.cast_const() != target.cast() {
-        let Some(ref vn) = v else {
-            break;
+
+fn lookup_var(path: &[SiftUnPgNode], mut slot: i32) -> Result<Option<SiftUnPgNode>, SiftError> {
+    let Some((target, ancestors)) = path.split_last() else { return Ok(None) };
+    for plan in ancestors {
+        let Some(v) = target_var(plan.ptrs[0].cast(), slot)? else { return Ok(None) };
+        let expected = match plan.i32s[0] {
+            8 => plan.i32s[1],
+            10 => INDEX_VAR,
+            _ => OUTER_VAR,
         };
-        let pln = node_inspect_hint(psn.ptrs[0].cast_const().cast(), 1)?;
-        if pln.i32s[0] == 8 {
-            if vn.i32s[0] != pln.i32s[1] {
-                return Ok(None);
-            }
-        } else {
-            let expect = if pln.i32s[0] == 10 { INDEX_VAR } else { OUTER_VAR };
-            if vn.i32s[0] != expect {
-                return Ok(None);
-            }
+        if v.i32s[0] != expected {
+            return Ok(None);
         }
-        let next_slot = vn.i32s[1];
-        ps = lookup_child(ps)?;
-        psn = node_inspect_hint(ps.cast(), 2)?;
-        v = target_var(psn.ptrs[0].cast(), next_slot)?;
+        slot = v.i32s[1];
     }
-    if ps.cast_const() == target.cast()
-        && let Some(ref vn) = v
-        && vn.i32s[0] == INDEX_VAR
+    let var = target_var(target.ptrs[0].cast(), slot)?;
+    if target.i32s[0] == 3
+        && let Some(v) = &var
+        && v.i32s[0] == INDEX_VAR
     {
-        let pln = node_inspect_hint(psn.ptrs[0].cast_const().cast(), 1)?;
-        if pln.i32s[0] == 3 {
-            let te = get_tle_by_resno(pln.ptrs[3].cast(), vn.i32s[1])?;
-            if te.is_null() {
-                return Ok(None);
-            }
-            let e = strip_relabel_const(node_inspect(te.cast())?.ptrs[0].cast())?;
-            let en = node_inspect(e.cast())?;
-            return Ok(if en.tag == TAG_VAR { Some(en) } else { None });
-        }
+        return target_var(target.ptrs[3].cast(), v.i32s[1]);
     }
-    Ok(v)
+    Ok(var)
 }
 fn resolve_ios_vars_node(node: NodeOpt<'_>, ctx: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     if node.is_none() {
@@ -116,7 +89,7 @@ unsafe extern "C" fn resolve_ios_vars_cb(
         )
     }
 }
-fn resolve_ios_vars(qual: *mut sift_abi::PgList, indextlist: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+fn resolve_ios_vars(qual: *mut PgList, indextlist: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     resolve_ios_vars_node(unsafe { PgRef::from_raw(qual.cast()) }, indextlist)
 }
 fn foreign_qual(expr: *const PgNode, rel: u32) -> Result<bool, SiftError> {
@@ -138,11 +111,7 @@ fn foreign_qual(expr: *const PgNode, rel: u32) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-fn collect_static_qual(
-    out: &mut CSiftTwoDeadLookupPlan,
-    qual: *mut sift_abi::PgList,
-    rti: u32,
-) -> Result<bool, SiftError> {
+fn collect_static_qual(out: &mut CSiftTwoDeadLookupPlan, qual: *mut PgList, rti: u32) -> Result<bool, SiftError> {
     if foreign_qual(qual.cast(), rti)? || !safety_flag(1, qual.cast(), ptr::null(), 0)? {
         return Ok(false);
     }
@@ -175,22 +144,17 @@ fn key_param(
 }
 fn collect_key_qual(
     out: &mut CSiftTwoDeadLookupPlan,
-    root: *mut sift_abi::HostPlannerInfo,
-    join: *mut sift_pg_sys::pg::PlanState,
-    qual: *const PgNode,
+    path: &[SiftUnPgNode],
+    qual: NodeOpt<'_>,
     rti: u32,
 ) -> Result<bool, SiftError> {
-    let op = node_inspect(qual.cast())?;
+    let op = node_inspect(qual.as_ptr().cast())?;
     if op.tag != TAG_OPEXPR || list_len(op.ptrs[0].cast())? != 2 || !coll_det(op.u32s[3])? {
         return Ok(false);
     }
-    let nest_params = if join.is_null() {
-        ptr::null_mut()
-    } else {
-        let jps = node_inspect_hint(join.cast(), 2)?;
-        node_inspect_hint(jps.ptrs[0].cast_const().cast(), 1)?.ptrs[2]
-    };
-    let root_tlist = node_inspect_hint(node_inspect_hint(root.cast(), 2)?.ptrs[0].cast_const().cast(), 1)?.ptrs[0];
+    let Some(join) = path.last() else { return Ok(false) };
+    let nest_params = join.ptrs[2];
+    let root_tlist = path[0].ptrs[0];
     let (left, right) = crate::plan::unnest::host::list_pair(op.ptrs[0].cast())?;
     for (a, b) in [(left, right), (right, left)] {
         let v = node_inspect(strip_relabel_const(a.cast())?.cast())?;
@@ -210,7 +174,7 @@ fn collect_key_qual(
         }
         for item in crate::plan::unnest::host::list_ptrs(root_tlist.cast()) {
             let te = node_inspect(item)?;
-            let Some(key) = lookup_var(root.cast(), join.cast(), te.i32s[0])? else {
+            let Some(key) = lookup_var(path, te.i32s[0])? else {
                 continue;
             };
             if key.i32s[0] != OUTER_VAR || key.i32s[1] != pval.i32s[1] {
@@ -231,8 +195,8 @@ fn collect_key_qual(
     Ok(false)
 }
 fn inspect_dead_dim_plan(
-    dim_ps: Option<PgRef<'_, sift_pg_sys::pg::PlanState>>,
-    fact: *const sift_abi::handles::SiftAggScanSrc,
+    dim_ps: PgRef<'_, PlanState>,
+    fact: Option<PgRef<'_, SiftAggScanSrc>>,
     out: &mut CSiftTwoDeadLookupPlan,
 ) -> Result<bool, SiftError> {
     *out = CSiftTwoDeadLookupPlan {
@@ -246,26 +210,25 @@ fn inspect_dead_dim_plan(
         has_limit_one: false,
         parameterized: false,
     };
-    if dim_ps.is_none() {
-        return Ok(false);
-    }
-    let mut join: *mut PgNode = ptr::null_mut();
+    let mut path = Vec::new();
+    let mut join = None;
     let mut distinct = None;
     let mut inner = dim_ps.as_ptr();
-    loop {
+    let (ips, pl) = loop {
         let ips = node_inspect_hint(inner.cast(), 2)?;
         let pl = node_inspect_hint(ips.ptrs[0].cast_const().cast(), 1)?;
+        path.push(pl);
         if matches!(pl.i32s[0], 1..=4) {
-            break;
+            break (ips, pl);
         }
         if !pl.ptrs[1].is_null() {
             return Ok(false);
         }
         if pl.i32s[0] == 5 {
-            if !join.is_null() || pl.i32s[1] != JOIN_INNER || !pl.ptrs[3].is_null() {
+            if join.is_some() || pl.i32s[1] != JOIN_INNER || !pl.ptrs[3].is_null() {
                 return Ok(false);
             }
-            join = inner.cast();
+            join = Some(path.len());
             inner = ips.ptrs[2].cast();
             if inner.is_null() {
                 return Ok(false);
@@ -274,7 +237,7 @@ fn inspect_dead_dim_plan(
         }
         if pl.i32s[0] == 6 {
             let cnt = node_inspect(pl.ptrs[2].cast_const().cast())?;
-            if join.is_null()
+            if join.is_none()
                 || out.has_limit_one
                 || !pl.ptrs[3].is_null()
                 || pl.i32s[1] != LIMIT_OPTION_COUNT
@@ -296,21 +259,24 @@ fn inspect_dead_dim_plan(
             if distinct.is_some() {
                 return Ok(false);
             }
-            distinct = Some((inner, info));
+            distinct = Some((path.len(), info));
         } else if pl.i32s[0] != 8 && !(pl.i32s[0] == 9 && !out.has_limit_one) {
             return Ok(false);
         }
-        inner = lookup_child(inner)?;
+        inner = ips.ptrs[if matches!(ips.i32s[0], 1 | 2) { 3 } else { 1 }].cast();
         if inner.is_null() {
             return Ok(false);
         }
-    }
-    out.parameterized = !join.is_null();
-    if safety_flag(14, dim_ps.as_ptr().cast(), fact.cast(), i32::from(out.parameterized))? {
+    };
+    out.parameterized = join.is_some();
+    if safety_flag(
+        14,
+        dim_ps.as_ptr().cast(),
+        fact.map_or(ptr::null(), |f| f.as_ptr().cast()),
+        i32::from(out.parameterized),
+    )? {
         return Ok(false);
     }
-    let ips = node_inspect_hint(inner.cast(), 2)?;
-    let pl = node_inspect_hint(ips.ptrs[0].cast_const().cast(), 1)?;
     let (index_quals, index_pred) = match pl.i32s[0] {
         2 | 3 => (pl.ptrs[2], crate::plan::host::pg::index_predicate(ips.ptrs[5].cast())?),
         4 => {
@@ -328,11 +294,10 @@ fn inspect_dead_dim_plan(
         _ => return Ok(false),
     };
     let scanrelid = pl.i32s[1] as u32;
-    if let Some((distinct_ps, info)) = distinct {
-        if !join.is_null() {
+    if let Some((start, info)) = distinct {
+        if join.is_some() {
             return Ok(false);
         }
-        let dchild = lookup_child(distinct_ps)?;
         let (nkey, katt, keq, kcoll) = info.keys();
         let len = nkey as usize;
         let (atts, ops, colls) = unsafe {
@@ -340,7 +305,7 @@ fn inspect_dead_dim_plan(
         };
         for k in 0..len {
             let (att, eqop, coll) = (atts[k], ops[k], colls[k]);
-            let Some(v) = lookup_var(dchild, inner.cast(), i32::from(att))? else {
+            let Some(v) = lookup_var(&path[start..], i32::from(att))? else {
                 return Ok(false);
             };
             if v.i32s[0] as u32 != scanrelid
@@ -362,7 +327,7 @@ fn inspect_dead_dim_plan(
             } else {
                 qual
             };
-            if !collect_key_qual(out, dim_ps.as_ptr().cast(), join.cast(), q.cast(), scanrelid)?
+            if !collect_key_qual(out, &path[..join.unwrap_or(0)], unsafe { PgRef::from_raw(q.cast()) }, scanrelid)?
                 && !collect_static_qual(out, q.cast(), scanrelid)?
             {
                 return Ok(false);
@@ -374,18 +339,16 @@ fn inspect_dead_dim_plan(
             return Ok(false);
         }
     }
-    let dim_tlist =
-        node_inspect_hint(node_inspect_hint(dim_ps.as_ptr().cast(), 2)?.ptrs[0].cast_const().cast(), 1)?.ptrs[0];
+    let dim_tlist = path[0].ptrs[0];
     let mut npay = 0usize;
     for item in crate::plan::unnest::host::list_ptrs(dim_tlist.cast()) {
         let te = node_inspect(item)?;
-        let mut v = lookup_var(dim_ps.as_ptr(), if !join.is_null() { join.cast() } else { inner.cast() }, te.i32s[0])?;
-        if !join.is_null() {
+        let mut v = lookup_var(&path[..join.unwrap_or(path.len())], te.i32s[0])?;
+        if let Some(start) = join {
             if let Some(ref vn) = v
                 && vn.i32s[0] == INNER_VAR
             {
-                let jinner = node_inspect_hint(join, 2)?.ptrs[2];
-                v = lookup_var(jinner.cast(), inner.cast(), vn.i32s[1])?;
+                v = lookup_var(&path[start..], vn.i32s[1])?;
             } else {
                 continue;
             }
@@ -422,8 +385,8 @@ pub unsafe extern "C" fn sift_two_bind_dead_lookup_plan(
         let mut scan: CSiftTwoDeadLookupPlan = sift_pg_base::zero::FromZeros::new_zeroed();
         let ok = {
             use sift_pg_base::pg::{McxtOps, McxtRef};
-            McxtRef::from_raw(cx)
-                .switch(|| inspect_dead_dim_plan(PgRef::from_raw(ps.cast()), fact.cast(), &mut scan))?
+            let Some(root) = PgRef::from_raw(ps) else { return Ok(()) };
+            McxtRef::from_raw(cx).switch(|| inspect_dead_dim_plan(root, PgRef::from_raw(fact), &mut scan))?
         };
         if !ok {
             return Ok(());
