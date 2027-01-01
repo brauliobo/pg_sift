@@ -8,7 +8,6 @@ use sift_host::SiftError;
 use sift_pg_base::pg::{externs, mcxt, pg_try_call, server};
 use sift_pg_sys as sys;
 type Ptr = *mut sift_abi::PgNode;
-type CPtr = *const sift_abi::PgNode;
 type LeafOutput = [u64; 8];
 
 pub(super) trait HostWord {
@@ -38,10 +37,8 @@ macro_rules! leaf {
         leaf!(@wrap ($ffi, ($($arg: $ty),*) $(, $err)?) $($name -> $result = |$out| $value);*);
     };
     (@accept u64) => { impl HostWord };
-    (@accept CPtr) => { CPtr };
     (@accept $ty:ident) => { $ty };
     (@pass $arg:ident u64) => { $arg.word() };
-    (@pass $arg:ident CPtr) => { $arg.cast_mut() };
     (@pass $arg:ident $ty:ident) => { $arg };
     (@wrap $spec:tt $($name:ident -> $result:ty = |$out:ident| $value:expr);*) => {
         $(leaf!(@one $spec $name -> $result = |$out| $value);)*
@@ -231,16 +228,6 @@ leaf!(
     json_bool -> bool = |out| out[0] != 0;
     json_ptr -> Ptr = |out| out[0] as Ptr;
     json_raw -> LeafOutput = |out| out
-);
-leaf!(sift_ile_json_key(arg0: Ptr), err; json_key_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_json_literal(arg0: Ptr, arg1: Ptr); json_literal_bool -> bool = |out| out[0] != 0);
-leaf!(sift_ile_json_value(arg0: Ptr, arg1: Ptr, arg2: Ptr), err; json_value_bool -> bool = |out| out[0] != 0);
-leaf!(sift_ile_json_vars(arg0: Ptr), err; json_vars_raw -> LeafOutput = |out| out);
-leaf!(
-    sift_ile_jsonpath(arg0: u64, arg1: CPtr, arg2: CPtr, arg3: CPtr), err;
-    jsonpath -> u64 = |out| out[0];
-    jsonpath_bool -> bool = |out| out[0] != 0;
-    jsonpath_raw -> LeafOutput = |out| out
 );
 leaf!(
     sift_ile_make(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: u64, arg6: Ptr, arg7: u64, arg8: Ptr), err;

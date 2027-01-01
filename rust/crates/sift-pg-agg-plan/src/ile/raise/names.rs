@@ -4,7 +4,7 @@ use super::calls::Call;
 use super::{Found, support};
 use crate::abi::consts::{F_JSONB_BUILD_ARRAY_ANY, F_JSONB_BUILD_OBJECT_ANY, F_TIMESTAMPTZ_DATE, UNKNOWNOID};
 use crate::ile::bounds::{Facts, MAX_DAYS, is_constant_in, series_raises};
-use crate::ile::key_rels::{Expr, raw};
+use crate::ile::key_rels::Expr;
 use crate::ile::{jsonb, leaf, native};
 use core::ptr;
 use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, INTERVALOID, JSONBOID, TEXTOID, USECS_PER_DAY, VARCHAROID};
@@ -99,7 +99,7 @@ fn json_path_raises(args: List<'_>) -> Found {
         return Ok(false);
     }
     match constant(path).filter(|path| !path.constisnull()) {
-        Some(_) => jsonb::jsp_raises_const(raw(path)),
+        Some(path) => jsonb::jsp_raises_const(path),
         None => Ok(true),
     }
 }

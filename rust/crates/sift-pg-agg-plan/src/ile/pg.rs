@@ -124,24 +124,7 @@ pub fn node_tag(n: *const sift_abi::PgNode) -> i32 {
 }
 #[inline]
 pub fn expr_type(n: *const sift_abi::PgNode) -> Result<u32, SiftError> {
-    if !n.is_null() {
-        // SAFETY: `n` is a live PostgreSQL `Node` whose first field is `NodeTag`.
-        let ast = unsafe { sift_pg_sys::pg_ap_tags(sift_pg_sys::pg_node_tag(n.cast()))[0] };
-        let fast = match ast {
-            6 => Some(unsafe { sift_pg_sys::pg_var_type(n.cast()) }),
-            7 => Some(unsafe { sift_pg_sys::pg_const_type(n.cast()) }),
-            8 => Some(unsafe { sift_pg_sys::pg_param_type(n.cast()) }),
-            9 => Some(unsafe { sift_pg_sys::pg_op_resulttype(n.cast()) }),
-            10 => Some(unsafe { sift_pg_sys::pg_func_resulttype(n.cast()) }),
-            17 => Some(unsafe { sift_pg_sys::pg_agg_type(n.cast()) }),
-            11 | 12 | 13 | 14 => Some(sift_abi::pg::BOOLOID),
-            _ => None,
-        };
-        if let Some(ty) = fast {
-            return Ok(ty);
-        }
-    }
-    Ok(native_ast::expr_type(n.cast())? as u32)
+    sift_pg_base::pg::exprs::type_of(unsafe { PgRef::from_raw(n.cast()) })
 }
 #[inline]
 pub fn children_of(

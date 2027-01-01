@@ -8,6 +8,7 @@ pub mod exists_split;
 pub mod host_spec;
 pub mod inset;
 pub mod jsonb;
+mod jsonpath;
 pub mod jsonb_exact;
 mod key_rels;
 pub mod keys_src;

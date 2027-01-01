@@ -1,4 +1,7 @@
+use super::jsonpath::Item;
 use super::native;
+use sift_pg_sys::pg as sys;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use super::safety::planned_expr_may_raise_after_impl;
 use crate::abi::consts::{
     ACCESS_SHARE_LOCK, NO_LOCK, RTE_RELATION, SIFT_AGG_JB_VATT, SIFT_AGG_JF8_VATT, SIFT_AGG_JINT_VATT,
@@ -7,8 +10,8 @@ use crate::abi::consts::{
 use crate::hooks::{pg_children_iter, pg_fields};
 use crate::ile::leaf;
 use crate::ile::pg::{
-    MutAction, TAG_COERCE_VIA_IO, TAG_FUNCEXPR, TAG_VAR, copy_object, cstr_ref, list_append, list_append_int, list_len,
-    list_nth, node_tag, nodes_equal, tree_mutate, u64_ptr,
+    MutAction, TAG_COERCE_VIA_IO, TAG_FUNCEXPR, TAG_VAR, copy_object, cstr_ref, list_append, list_append_int,
+    node_tag, nodes_equal, tree_mutate, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::bridge::ast::PgAstBridge;
@@ -44,145 +47,90 @@ pub struct CExactQueryCx {
 use sift_plan_ir::ile_jsonb_records::{
     JPI_AND, JPI_ANY, JPI_ANY_ARRAY, JPI_ANY_KEY, JPI_BOOL, JPI_CURRENT, JPI_EQUAL, JPI_EXISTS, JPI_FILTER, JPI_GE,
     JPI_GREATER, JPI_IS_UNKNOWN, JPI_KEY, JPI_LE, JPI_LESS, JPI_NOT, JPI_NOT_EQUAL, JPI_NULL, JPI_NUMERIC, JPI_OR,
-    JPI_ROOT, JPI_STARTS_WITH, JPI_STRING, JPI_TYPE, JSONPATH_OID,
+    JPI_ROOT, JPI_STARTS_WITH, JPI_STRING, JPI_TYPE,
 };
-fn jpi_raises(v: &mut [u64; 8]) -> Result<bool, SiftError> {
-    let mut a = [0u64; 8];
-    let mut b = [0u64; 8];
-    let ty = native::jsonpath_raw(4, v.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?[0];
-    match ty {
+fn jpi_raises(v: &Item<'_>) -> Result<bool, SiftError> {
+    match v.kind() {
         JPI_ROOT | JPI_CURRENT | JPI_KEY | JPI_ANY_ARRAY | JPI_ANY_KEY | JPI_ANY | JPI_NULL | JPI_STRING
         | JPI_NUMERIC | JPI_BOOL => {}
         JPI_AND | JPI_OR | JPI_EQUAL | JPI_NOT_EQUAL | JPI_LESS | JPI_GREATER | JPI_LE | JPI_GE | JPI_STARTS_WITH => {
-            leaf::json_args(v.as_ptr().cast(), a.as_mut_ptr().cast(), b.as_mut_ptr().cast())?;
-            if jpi_raises(&mut a)? || jpi_raises(&mut b)? {
+            let (left, right) = v.args()?;
+            if jpi_raises(&left)? || jpi_raises(&right)? {
                 return Ok(true);
             }
         }
         JPI_NOT | JPI_IS_UNKNOWN | JPI_EXISTS | JPI_FILTER => {
-            leaf::json_arg(v.as_ptr().cast(), a.as_mut_ptr().cast())?;
-            if jpi_raises(&mut a)? {
+            if jpi_raises(&v.arg()?)? {
                 return Ok(true);
             }
         }
         _ => return Ok(true),
     }
-    Ok(native::jsonpath_bool(1, v.as_ptr().cast(), a.as_mut_ptr().cast(), ptr::null_mut())? && jpi_raises(&mut a)?)
+    v.next()?.as_ref().map_or(Ok(false), jpi_raises)
 }
-pub fn jsp_raises_const(path_const: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let mut v = [0u64; 8];
-    if !native::jsonpath_bool(0, path_const.cast_mut(), v.as_mut_ptr().cast(), ptr::null_mut())? {
-        return Ok(true);
-    }
-    jpi_raises(&mut v)
+pub fn jsp_raises_const(path: PgRef<'_, sys::Const>) -> Result<bool, SiftError> {
+    Item::lax(path)?.as_ref().map_or(Ok(true), jpi_raises)
 }
-fn jpi_str_eq(v: &[u64; 8], want: &[u8]) -> Result<bool, SiftError> {
-    let w = native::jsonpath_raw(4, v.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
-    let len = w[3] as usize;
-    if len != want.len() || w[2] == 0 {
-        return Ok(false);
-    }
-    let bytes = unsafe { crate::guard::opt_slice(u64_ptr::<u8>(w[2]), len) };
-    Ok(bytes == want)
+
+fn current_type(item: &Item<'_>) -> Result<bool, SiftError> {
+    Ok(item.kind() == JPI_CURRENT && item.next()?.is_some_and(|next| next.kind() == JPI_TYPE && !next.has_next()))
 }
-fn jpi_is_current_type(v: &[u64; 8]) -> Result<bool, SiftError> {
-    let w = native::jsonpath_raw(4, v.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
-    if w[0] != JPI_CURRENT {
+
+fn type_cmp(cmp: &Item<'_>, op: u64, want: &[u8]) -> Result<bool, SiftError> {
+    if cmp.kind() != op {
         return Ok(false);
     }
-    let mut nxt = [0u64; 8];
-    if !native::jsonpath_bool(1, v.as_ptr().cast(), nxt.as_mut_ptr().cast(), ptr::null_mut())? {
-        return Ok(false);
-    }
-    let nw = native::jsonpath_raw(4, nxt.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
-    Ok(nw[0] == JPI_TYPE && nw[1] == 0)
-}
-fn jpi_type_cmp(cmp: &[u64; 8], op: u64, want: &[u8]) -> Result<bool, SiftError> {
-    if native::jsonpath_raw(4, cmp.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?[0] != op {
-        return Ok(false);
-    }
-    let mut l = [0u64; 8];
-    let mut r = [0u64; 8];
-    leaf::json_args(cmp.as_ptr().cast(), l.as_mut_ptr().cast(), r.as_mut_ptr().cast())?;
-    let lw = native::jsonpath_raw(4, l.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
-    let rw = native::jsonpath_raw(4, r.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
-    if jpi_is_current_type(&l)? && rw[0] == JPI_STRING && rw[1] == 0 {
-        jpi_str_eq(&r, want)
-    } else if jpi_is_current_type(&r)? && lw[0] == JPI_STRING && lw[1] == 0 {
-        jpi_str_eq(&l, want)
-    } else {
-        Ok(false)
-    }
-}
-pub fn jp_const_numeric_impl(n: *const sift_abi::PgNode, path: *const PgList) -> Result<bool, SiftError> {
-    if n.is_null() || node_tag(n) != crate::ile::pg::TAG_CONST {
-        return Ok(false);
-    }
-    let kv = pg_fields::const_info(n.cast());
-    if (kv >> 32) != 0 || (kv as u32) != JSONPATH_OID {
-        return Ok(false);
-    }
-    let mut v = [0u64; 8];
-    if !native::jsonpath_bool(0, n.cast_mut(), v.as_mut_ptr().cast(), ptr::null_mut())? {
-        return Ok(false);
-    }
-    let plen = list_len(path.cast());
-    let mut matched = 0i32;
-    let mut next = [0u64; 8];
-    let mut more = false;
-    while native::jsonpath_bool(1, v.as_ptr().cast(), next.as_mut_ptr().cast(), ptr::null_mut())? {
-        more = true;
-        let nw = native::jsonpath_raw(4, next.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
-        if nw[0] != JPI_KEY || matched >= plen {
-            break;
+    let (left, right) = cmp.args()?;
+    for (test, value) in [(&left, &right), (&right, &left)] {
+        if current_type(test)? && value.kind() == JPI_STRING && !value.has_next() {
+            return Ok(value.bytes()? == want);
         }
-        let want_p = native::string_value_ptr(list_nth(path.cast(), matched))?.cast();
-        let Some(want) = cstr_ref(want_p) else {
+    }
+    Ok(false)
+}
+
+pub fn jp_const_numeric_impl(expr: Option<PgRef<'_, sys::Node>>, path: PgListRef<'_, sys::Node>) -> Result<bool, SiftError> {
+    let Some(constant) = expr.and_then(PgRef::cast::<sys::Const>) else { return Ok(false) };
+    let Some(mut item) = Item::lax(constant)? else { return Ok(false) };
+    let mut matched = 0;
+    let mut next = loop {
+        let Some(next) = item.next()? else { return Ok(false) };
+        if next.kind() != JPI_KEY || matched == path.len() {
+            break next;
+        }
+        let Some(name) = path.get(matched).and_then(PgRef::cast::<sys::String>).and_then(|s| s.sval()) else {
             return Ok(false);
         };
-        if !jpi_str_eq(&next, want.as_bytes())? {
+        if next.bytes()? != name.to_bytes() {
             return Ok(false);
         }
         matched += 1;
-        v = next;
-        more = false;
-    }
-    if !more {
-        return Ok(false);
-    }
-    let mut nw = native::jsonpath_raw(4, next.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
-    if nw[0] == JPI_ANY_KEY && (matched + 1 == plen || plen == 0) {
-        let cur = next;
-        if !native::jsonpath_bool(1, cur.as_ptr().cast(), next.as_mut_ptr().cast(), ptr::null_mut())? {
-            return Ok(false);
-        }
-        nw = native::jsonpath_raw(4, next.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
-    } else if matched != plen || plen == 0 {
-        return Ok(false);
-    }
-    if nw[0] != JPI_FILTER || nw[1] != 0 {
-        return Ok(false);
-    }
-    let mut flt = [0u64; 8];
-    leaf::json_arg(next.as_ptr().cast(), flt.as_mut_ptr().cast())?;
-    let fty = native::jsonpath_raw(4, flt.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?[0];
-    let (op, node) = if fty == JPI_AND {
-        (JPI_NOT_EQUAL, flt)
-    } else if fty == JPI_NOT {
-        let mut or_nd = [0u64; 8];
-        leaf::json_arg(flt.as_ptr().cast(), or_nd.as_mut_ptr().cast())?;
-        if native::jsonpath_raw(4, or_nd.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?[0] != JPI_OR {
-            return Ok(false);
-        }
-        (JPI_EQUAL, or_nd)
-    } else {
-        return Ok(false);
+        item = next;
     };
-    let mut a = [0u64; 8];
-    let mut b = [0u64; 8];
-    leaf::json_args(node.as_ptr().cast(), a.as_mut_ptr().cast(), b.as_mut_ptr().cast())?;
-    Ok((jpi_type_cmp(&a, op, b"number")? && jpi_type_cmp(&b, op, b"null")?)
-        || (jpi_type_cmp(&a, op, b"null")? && jpi_type_cmp(&b, op, b"number")?))
+    if next.kind() == JPI_ANY_KEY && (matched + 1 == path.len() || path.is_empty()) {
+        let Some(filter) = next.next()? else { return Ok(false) };
+        next = filter;
+    } else if matched != path.len() || path.is_empty() {
+        return Ok(false);
+    }
+    if next.kind() != JPI_FILTER || next.has_next() {
+        return Ok(false);
+    }
+    let filter = next.arg()?;
+    let (op, both) = match filter.kind() {
+        JPI_AND => (JPI_NOT_EQUAL, filter),
+        JPI_NOT => {
+            let either = filter.arg()?;
+            if either.kind() != JPI_OR {
+                return Ok(false);
+            }
+            (JPI_EQUAL, either)
+        }
+        _ => return Ok(false),
+    };
+    let (left, right) = both.args()?;
+    Ok((type_cmp(&left, op, b"number")? && type_cmp(&right, op, b"null")?)
+        || (type_cmp(&left, op, b"null")? && type_cmp(&right, op, b"number")?))
 }
 fn numeric_cast_path(
     p: *mut sift_abi::PgNode,

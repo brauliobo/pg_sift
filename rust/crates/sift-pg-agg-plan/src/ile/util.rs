@@ -1,4 +1,6 @@
-use super::native;
+use super::{jsonpath, native};
+use crate::plan::abi::unnest::CLit;
+use sift_pg_sys::pg as sys;
 use crate::abi::consts::UPPERREL_GROUP_AGG;
 use crate::hooks::{
     pg_fields, sift_agg_forced, sift_rs_gj_bits_open, sift_rs_hash_combine64, sift_rs_live_outer_flags,
@@ -324,24 +326,33 @@ pub fn list_hash_impl(l: *const PgList) -> Result<u64, SiftError> {
     Ok(h)
 }
 /* ---- jsonb/jsonpath literal leaves ---- */
-pub unsafe extern "C" fn jsonb_lit(v: *const sift_abi::PgNode, lit: *mut sift_abi::PgNode) -> bool {
-    ile_pg_entry!(false, { native::json_literal_bool(v as *mut _, lit as *mut _) })
+pub(super) unsafe extern "C" fn jsonb_lit(v: *const sys::JsonbValue, lit: *mut CLit) -> bool {
+    let Some(value) = jsonpath::json_literal(unsafe { &*v }) else { return false };
+    unsafe { *lit = value };
+    true
 }
-pub unsafe extern "C" fn jsonpath_lit(
-    v: *mut sift_abi::PgNode,
-    vars: *const sift_abi::PgNode,
-    lit: *mut sift_abi::PgNode,
+
+pub(super) unsafe extern "C" fn jsonpath_lit(
+    v: *const jsonpath::Header,
+    vars: *mut sys::Jsonb,
+    lit: *mut CLit,
 ) -> bool {
-    ile_pg_entry!(false, { native::json_value_bool(v as *mut _, vars.cast_mut(), lit as *mut _) })
+    ile_pg_entry!(false, {
+        let Some(value) = (unsafe { jsonpath::path_literal(v, vars)? }) else { return Ok(false) };
+        unsafe { *lit = value };
+        Ok(true)
+    })
 }
-pub unsafe extern "C" fn jsonpath_key(v: *mut sift_abi::PgNode) -> *mut c_char {
-    ile_pg_entry!(ptr::null_mut(), { Ok(native::json_key_ptr(v as *mut _)?.cast::<c_char>()) })
+
+pub(super) unsafe extern "C" fn jsonpath_key(v: *const jsonpath::Header) -> *mut c_char {
+    ile_pg_entry!(ptr::null_mut(), { unsafe { jsonpath::path_key(v) } })
 }
-pub unsafe extern "C" fn jsonpath_vars(vars: *mut sift_abi::PgNode, ok: *mut bool) -> *const sift_abi::PgNode {
+
+pub(super) unsafe extern "C" fn jsonpath_vars(vars: *const sys::Node, ok: *mut bool) -> *const sys::Jsonb {
     ile_pg_entry!(ptr::null(), {
-        let w = native::json_vars_raw(vars as *mut _)?;
-        unsafe { *ok = w[0] != 0 };
-        Ok(u64_ptr::<sift_abi::PgNode>(w[1]).cast_const().cast())
+        let object = jsonpath::variables(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(vars) })?;
+        unsafe { *ok = object.is_some() };
+        Ok(object.unwrap_or(ptr::null()))
     })
 }
 /* ---- session_dependent & packed_has_volatile ---- */
