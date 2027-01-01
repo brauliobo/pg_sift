@@ -1,16 +1,12 @@
 //! Integration tests for `sift-maint` live C-ABI FFI exports.
 
-use core::ffi::CStr;
-use core::ptr;
 use core::sync::atomic::AtomicU64;
-use std::ffi::CString;
 
 use sift_maint::horizon_ring::{horizon_ring_lagged, horizon_ring_record};
 use sift_maint::types::{MaintKind, PacerTier};
 use sift_maint::wal_budget::WalRateBucket;
 use sift_pg_runtime::runtime::maint::policy::{
-    CCrashReapEvent, CStandbyHorizon, CStandbyResult, CWalSenderSample, SiftRsCrashBeginArgs,
-    SiftRsCrashReapLeftoversArgs, SiftRsCrashWalkRelArgs, sift_f2_pace_deadline_us, sift_rs_crash_begin,
+    CCrashReapEvent, CStandbyHorizon, CStandbyResult, CWalSenderSample, sift_f2_pace_deadline_us, sift_rs_crash_begin,
     sift_rs_crash_count_delete, sift_rs_crash_end, sift_rs_crash_reap_leftovers, sift_rs_crash_walk_rel,
     sift_rs_f2_pace_units, sift_rs_f2_step_budget, sift_rs_horizon_wraparound_urgent, sift_rs_standby_evaluate,
     sift_rs_vacuum_parallel_defer, sift_rs_vacuum_rewrite_budget, sift_rs_vacuum_rewrite_cap,
@@ -88,86 +84,17 @@ fn maint_pacer_horizon_standby_vacuum_and_crash() {
     // 3. Crash marker & 3-crash quarantine escalation
     let tmp = std::env::temp_dir().join(format!("sift-w5b2-crash-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
-    let Ok(cdir) = CString::new(tmp.to_string_lossy().as_ref()) else {
-        panic!("cstring");
-    };
-    let mut err_buf = [0i8; 256];
-    let mut reason_buf = [0i8; 256];
     let mut evs = [CCrashReapEvent::default(); 8];
-    let mut nev = 0u32;
-    // SAFETY: valid stack buffers and NUL-terminated path.
-    unsafe {
-        for attempt in 1..=3u32 {
-            assert_eq!(
-                sift_rs_crash_begin(SiftRsCrashBeginArgs {
-                    data_dir: cdir.as_ptr(),
-                    worker: 0,
-                    db: 5,
-                    rel: 99,
-                    kind: MaintKind::SlabFlush as u8,
-                    pid: 4242,
-                    err_buf: err_buf.as_mut_ptr(),
-                    err_cap: err_buf.len()
-                }),
-                0
-            );
-            assert_eq!(
-                sift_rs_crash_reap_leftovers(SiftRsCrashReapLeftoversArgs {
-                    data_dir: cdir.as_ptr(),
-                    pid: 4242,
-                    naptime_ms: 1000,
-                    events_out: evs.as_mut_ptr(),
-                    max_events: 8,
-                    count_out: &mut nev,
-                    err_buf: err_buf.as_mut_ptr(),
-                    err_cap: err_buf.len()
-                }),
-                0
-            );
-            assert_eq!(nev, 1);
-            assert_eq!(evs[0].crashes, attempt);
-            assert_eq!(evs[0].escalate, attempt >= 3);
-        }
-        assert_eq!(
-            sift_rs_crash_walk_rel(SiftRsCrashWalkRelArgs {
-                data_dir: cdir.as_ptr(),
-                db: 5,
-                rel: 99,
-                clear: false,
-                reason_buf: reason_buf.as_mut_ptr(),
-                reason_cap: reason_buf.len(),
-                err_buf: err_buf.as_mut_ptr(),
-                err_cap: err_buf.len()
-            }),
-            1
-        );
-        let reason = CStr::from_ptr(reason_buf.as_ptr()).to_str().unwrap_or("");
-        assert!(reason.contains("3 times"));
-        assert_eq!(
-            sift_rs_crash_walk_rel(SiftRsCrashWalkRelArgs {
-                data_dir: cdir.as_ptr(),
-                db: 5,
-                rel: 99,
-                clear: true,
-                reason_buf: ptr::null_mut(),
-                reason_cap: 0,
-                err_buf: err_buf.as_mut_ptr(),
-                err_cap: err_buf.len()
-            }),
-            0
-        );
-        assert_eq!(sift_rs_crash_end(cdir.as_ptr(), 0, err_buf.as_mut_ptr(), err_buf.len()), 0);
-        assert_eq!(
-            sift_rs_crash_count_delete(
-                cdir.as_ptr(),
-                5,
-                99,
-                MaintKind::SlabFlush as u8,
-                err_buf.as_mut_ptr(),
-                err_buf.len()
-            ),
-            0
-        );
+    let kind = MaintKind::SlabFlush as u8;
+    for attempt in 1..=3u32 {
+        assert_eq!(sift_rs_crash_begin(&tmp, 0, 5, 99, kind, 4242), Ok(()));
+        assert_eq!(sift_rs_crash_reap_leftovers(&tmp, 4242, 1000, &mut evs), Ok(1));
+        assert_eq!(evs[0].crashes, attempt);
+        assert_eq!(evs[0].escalate, attempt >= 3);
     }
+    assert_eq!(sift_rs_crash_walk_rel(&tmp, 5, 99, false), Ok(Some("maintenance crashed the server 3 times".into())));
+    assert_eq!(sift_rs_crash_walk_rel(&tmp, 5, 99, true), Ok(None));
+    assert_eq!(sift_rs_crash_end(&tmp, 0), Ok(()));
+    assert_eq!(sift_rs_crash_count_delete(&tmp, 5, 99, kind), Ok(()));
     let _ = std::fs::remove_dir_all(&tmp);
 }

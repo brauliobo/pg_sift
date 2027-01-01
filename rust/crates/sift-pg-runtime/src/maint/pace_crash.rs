@@ -479,50 +479,28 @@ pub extern "C" fn sift_f2_pace_pages(npages: u64) {
     sift_f2_pace_pay();
 }
 /* ---- 3. Crash Tracker Host Bridge ---- */
-fn crash_raise(rc: i32, err: &[c_char]) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::damage_or_log(err.as_ptr(), ptr::null(), i64::from(rc != 2 && rc != -2), 0, 0, 0, 0, 0, 0) }
+fn crash_raise((rc, msg): (i32, String)) -> Result<(), sift_host::SiftError> {
+    let mut err = [0; 512];
+    sift_pg_core::sys::common::copy_cstr(&mut err, &msg);
+    unsafe { pg::damage_or_log(err.as_ptr(), ptr::null(), i64::from(rc != 2), 0, 0, 0, 0, 0, 0) }
+}
+fn data_dir() -> Option<std::path::PathBuf> {
+    unsafe { guard::opt_cstr(maintenance_reads::data_directory()) }.map(std::path::PathBuf::from)
+}
+fn crash_update(f: impl FnOnce(&std::path::Path) -> Result<(), String>) {
+    pg_call(|| match data_dir().ok_or_else(String::new).and_then(|dir| f(&dir)) {
+        Ok(()) => Ok(()),
+        Err(msg) => crash_raise((1, msg)),
+    });
 }
 pub(crate) fn sift_maint_crash_begin(worker: c_int, c: &CMaintClaim) {
-    pg_call(|| {
-        let mut err: [c_char; 512] = [0; 512];
-        let dd = maintenance_reads::data_directory();
-        let rc = sift_rs_crash_begin(sift_pg_core::sys::runtime::maint::policy::SiftRsCrashBeginArgs {
-            data_dir: dd,
-            worker,
-            db: c.db,
-            rel: c.rel,
-            kind: c.kind as u8,
-            pid: my_proc_pid(),
-            err_buf: err.as_mut_ptr(),
-            err_cap: err.len(),
-        });
-        if rc != 0 {
-            return crash_raise(rc, &err);
-        }
-        Ok(())
-    });
+    crash_update(|dir| sift_rs_crash_begin(dir, worker, c.db, c.rel, c.kind as u8, my_proc_pid()));
 }
 pub(crate) fn sift_maint_crash_end(worker: c_int) {
-    pg_call(|| {
-        let mut err: [c_char; 512] = [0; 512];
-        let dd = maintenance_reads::data_directory();
-        let rc = sift_rs_crash_end(dd, worker, err.as_mut_ptr(), err.len());
-        if rc != 0 {
-            return crash_raise(rc, &err);
-        }
-        Ok(())
-    });
+    crash_update(|dir| sift_rs_crash_end(dir, worker));
 }
 pub(crate) fn sift_maint_crash_count_delete(db: u32, rel: u32, kind: u8) {
-    pg_call(|| {
-        let mut err: [c_char; 512] = [0; 512];
-        let dd = maintenance_reads::data_directory();
-        let rc = sift_rs_crash_count_delete(dd, db, rel, kind, err.as_mut_ptr(), err.len());
-        if rc != 0 {
-            return crash_raise(rc, &err);
-        }
-        Ok(())
-    });
+    crash_update(|dir| sift_rs_crash_count_delete(dir, db, rel, kind));
 }
 pub(super) fn sift_maint_crash_reap_leftovers(table: &Table) {
     unsafe {
@@ -533,25 +511,13 @@ pub(super) fn sift_maint_crash_reap_leftovers(table: &Table) {
             let naptime_ms = table.counters().naptime_ms.load(atomic::Ordering::Relaxed);
             let mut evs = [CCrashReapEvent { db: 0, rel: 0, kind: 0, escalate: false, crashes: 0, backoff_us: 0 };
                 SIFT_MAINT_MAX_WORKERS];
-            let mut n = 0u32;
-            let mut err: [c_char; 512] = [0; 512];
             let now = now_ts();
-            let dd = maintenance_reads::data_directory();
-            let rc =
-                sift_rs_crash_reap_leftovers(sift_pg_core::sys::runtime::maint::policy::SiftRsCrashReapLeftoversArgs {
-                    data_dir: dd,
-                    pid: my_proc_pid(),
-                    naptime_ms,
-                    events_out: evs.as_mut_ptr(),
-                    max_events: SIFT_MAINT_MAX_WORKERS as u32,
-                    count_out: &mut n,
-                    err_buf: err.as_mut_ptr(),
-                    err_cap: err.len(),
-                });
-            if rc != 0 {
-                return crash_raise(rc, &err);
-            }
-            for ev in evs.iter().take(n as usize) {
+            let Some(dir) = data_dir() else { return Ok(()) };
+            let n = match sift_rs_crash_reap_leftovers(&dir, my_proc_pid(), naptime_ms, &mut evs) {
+                Ok(n) => n,
+                Err(err) => return crash_raise(err),
+            };
+            for ev in &evs[..n] {
                 if ev.escalate {
                     let qreq = CMaintReq {
                         db: ev.db,
@@ -590,46 +556,28 @@ pub(super) fn sift_maint_crash_reap_leftovers(table: &Table) {
         });
     }
 }
-pub(crate) fn sift_maint_crash_quarantine_reason(db: u32, rel: u32, buf: *mut c_char, sz: usize) -> bool {
+pub(crate) fn sift_maint_crash_quarantine_reason(db: u32, rel: u32, buf: &mut [c_char]) -> bool {
     let mut found = false;
     pg_call(|| {
-        let mut err: [c_char; 512] = [0; 512];
-        let dd = maintenance_reads::data_directory();
-        let rc = sift_rs_crash_walk_rel(sift_pg_core::sys::runtime::maint::policy::SiftRsCrashWalkRelArgs {
-            data_dir: dd,
-            db,
-            rel,
-            clear: false,
-            reason_buf: buf,
-            reason_cap: sz,
-            err_buf: err.as_mut_ptr(),
-            err_cap: err.len(),
-        });
-        if rc < 0 {
-            return crash_raise(rc, &err);
+        let Some(dir) = data_dir() else { return Ok(()) };
+        match sift_rs_crash_walk_rel(&dir, db, rel, false) {
+            Ok(Some(reason)) => {
+                sift_pg_core::sys::common::copy_cstr(buf, &reason);
+                found = true;
+            }
+            Ok(None) => (),
+            Err(err) => return crash_raise(err),
         }
-        found = rc == 1;
         Ok(())
     });
     found
 }
 pub(crate) fn sift_maint_crash_clear_count(db: u32, rel: u32) {
     pg_call(|| {
-        let mut err: [c_char; 512] = [0; 512];
-        let dd = maintenance_reads::data_directory();
-        let rc = sift_rs_crash_walk_rel(sift_pg_core::sys::runtime::maint::policy::SiftRsCrashWalkRelArgs {
-            data_dir: dd,
-            db,
-            rel,
-            clear: true,
-            reason_buf: ptr::null_mut(),
-            reason_cap: 0,
-            err_buf: err.as_mut_ptr(),
-            err_cap: err.len(),
-        });
-        if rc < 0 {
-            return crash_raise(rc, &err);
+        let Some(dir) = data_dir() else { return Ok(()) };
+        match sift_rs_crash_walk_rel(&dir, db, rel, true) {
+            Ok(_) => Ok(()),
+            Err(err) => crash_raise(err),
         }
-        Ok(())
     });
 }
