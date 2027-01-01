@@ -25,7 +25,7 @@ pub unsafe extern "C" fn sift_rank_begin(
     unsafe {
         unwrap_or_raise((|| -> Result<_, SiftError> {
             let rank = rank_begin(plan, k, verify, arg)?;
-            let handle = alloc_typed::<RankHandle>((*plan).mcxt, 1, false, false)?;
+            let handle = alloc_typed::<RankHandle>((*plan).mcxt.as_ref(), 1, false, false)?;
             handle.write(rank);
             Ok(handle)
         })())

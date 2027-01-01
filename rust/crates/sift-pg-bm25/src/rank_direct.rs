@@ -45,8 +45,12 @@ pub(crate) unsafe fn rank_post_block_tf(
     unsafe {
         sift_post_block_tf(pc.cast(), rank, cnt, dst);
         if pg_block_tf_check_on() {
-            let all =
-                crate::host::pg_alloc_res::<u8>(pg_mcxt_current(), (total_n as usize) + SIFT_KERN_PAD, false, false)?;
+            let all = crate::host::pg_alloc_res::<u8>(
+                pg_mcxt_current().as_ref(),
+                (total_n as usize) + SIFT_KERN_PAD,
+                false,
+                false,
+            )?;
             pg_post_stats_push();
             sift_post_group_tf(pc.cast(), all);
             pg_post_stats_pop();
@@ -63,7 +67,7 @@ pub(crate) unsafe fn rank_post_block_tf(
 }
 #[inline]
 pub(crate) unsafe fn rank_post_clone(pc: *mut c_void, mcxt: *mut sift_abi::HostMemCtx) -> *mut c_void {
-    unsafe { sift_post_clone(pc.cast(), mcxt).cast() }
+    unsafe { sift_post_clone(pc.cast(), mcxt.as_ref()).cast() }
 }
 #[inline]
 pub(crate) unsafe fn rank_cur_set_or_kids(orc: *mut SiftCur, kids: *const *mut SiftCur, k: c_int) {

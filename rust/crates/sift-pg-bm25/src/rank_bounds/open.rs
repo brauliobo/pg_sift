@@ -29,17 +29,17 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
         let mcxt = p.mcxt;
         let seg = opt_slice(p.seg, ns)[s];
         let mut rs = RankSeg { s, last: -1, has_live_bounds: rank_has_live_bounds(seg), ..RankSeg::default() };
-        rs.cs.leafpc = alloc_typed::<*mut *mut c_void>(mcxt, nl.max(1), true, false)?;
-        rs.cs.leafor = alloc_typed::<*mut c_void>(mcxt, nl.max(1), true, false)?;
+        rs.cs.leafpc = alloc_typed::<*mut *mut c_void>(mcxt.as_ref(), nl.max(1), true, false)?;
+        rs.cs.leafor = alloc_typed::<*mut c_void>(mcxt.as_ref(), nl.max(1), true, false)?;
         let ic = if p.nphr > 0 && !opt_slice(p.segheap, ns)[s] {
-            let ic_p = alloc_typed::<CIterCurs>(mcxt, 1, false, false)?;
+            let ic_p = alloc_typed::<CIterCurs>(mcxt.as_ref(), 1, false, false)?;
             *ic_p = CIterCurs { leafpc: rs.cs.leafpc, pos: r.phrpos };
             ic_p.cast_const()
         } else {
             ptr::null()
         };
         let mut root = ptr::null_mut();
-        host_result!(sift_rs_r3_seg_rank_cursor(p, s as i32, &raw mut rs.cs, ic, mcxt, &raw mut root))?;
+        host_result!(sift_rs_r3_seg_rank_cursor(p, s as i32, &raw mut rs.cs, ic, mcxt.as_ref(), &raw mut root))?;
         rs.root = root.cast();
         if root.is_null() {
             r.seg[s] = rs;
@@ -50,17 +50,17 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
             let mut cs2 = CSegCurs {
                 posting: rs.cs.posting,
                 ops: rs.cs.ops,
-                leafpc: alloc_typed::<*mut *mut c_void>(mcxt, nl.max(1), true, false)?,
+                leafpc: alloc_typed::<*mut *mut c_void>(mcxt.as_ref(), nl.max(1), true, false)?,
                 leafor: ptr::null_mut(),
             };
-            let ic2_p = alloc_typed::<CIterCurs>(mcxt, 1, false, false)?;
+            let ic2_p = alloc_typed::<CIterCurs>(mcxt.as_ref(), 1, false, false)?;
             *ic2_p = CIterCurs { leafpc: cs2.leafpc, pos: r.phrpos };
             rs.phrase_score = vec![ptr::null_mut(); p.nphr as usize];
             rs.phrase_group = vec![ptr::null(); p.nphr as usize];
             for (i, ph) in opt_slice(p.phr, p.nphr.max(0) as usize).iter().enumerate() {
                 let lf0 = *ph.leaf as usize;
                 if leaves[lf0].optional == i as i32 {
-                    rs.phrase_score[i] = seg_cursor_rs(p, s, ph.node, &raw mut cs2, ic2_p, mcxt)?.cast();
+                    rs.phrase_score[i] = seg_cursor_rs(p, s, ph.node, &raw mut cs2, ic2_p, mcxt.as_ref())?.cast();
                 }
             }
             rs.cs.ops = cs2.ops;
@@ -317,7 +317,7 @@ pub unsafe fn rank_begin(
 ) -> Result<RankHandle, SiftError> {
     unsafe {
         let p = &*plan;
-        let tmpcx = mcxt_create(p.mcxt, c"sift candidate", false)?;
+        let tmpcx = mcxt_create(p.mcxt.as_ref(), c"sift candidate", false)?;
         let mut wk = RankWork::new_boxed();
         for f in 0..(p.nfields as usize) {
             if p.scoring && ((p.fmask >> f) & 1) != 0 {
@@ -326,7 +326,7 @@ pub unsafe fn rank_begin(
         }
         let nl = p.nleaves.max(1) as usize;
         let (rs, drop_handle) = own_box_early(
-            p.mcxt,
+            p.mcxt.as_ref(),
             Ranker {
                 plan,
                 verify,

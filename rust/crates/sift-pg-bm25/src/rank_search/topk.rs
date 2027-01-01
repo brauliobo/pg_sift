@@ -121,7 +121,7 @@ pub(super) unsafe fn rank_spill_head(r: &mut Ranker) -> Result<SiftHit, SiftErro
 unsafe fn spill_hits_slice(r: &mut Ranker, hits: &[SiftHit]) -> Result<bool, SiftError> {
     unsafe {
         if r.spill.is_null() {
-            r.spill = rank_hitspill_begin((*r.plan).mcxt, rank_work_mem_kb() / 2, false)?;
+            r.spill = rank_hitspill_begin(&*(*r.plan).mcxt, rank_work_mem_kb() / 2, false)?;
             if r.spill.is_null() {
                 r.spill_ok = false;
                 return Ok(false);
@@ -233,11 +233,17 @@ unsafe fn rank_candidate(
         let mut tid = sift_key_to_tid(key);
         p.stats.candidates += 1;
         r.verify_seg = seg;
-        let verify_res =
-            crate::count::pages::verify_candidate_in_tmpcx(r.tmpcx, r.verify, r.arg, &mut tid, heap, |doc, ok_ref| {
+        let verify_res = crate::count::pages::verify_candidate_in_tmpcx(
+            r.tmpcx.as_ref(),
+            r.verify,
+            r.arg,
+            &mut tid,
+            heap,
+            |doc, ok_ref| {
                 *ok_ref = rank_doc_pass_score(r.plan, doc, &raw mut score);
                 Ok(())
-            });
+            },
+        );
         r.verify_seg = -1;
         if !verify_res? {
             return Ok(());

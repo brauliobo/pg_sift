@@ -226,7 +226,7 @@ unsafe fn rank_search_once(r: &mut Ranker) -> Result<(), SiftError> {
             let wm_hits = rank_work_mem_kb().max(1) as usize * 1024 / 2 / size_of::<SiftHit>();
             let mut out_sp = ptr::null_mut();
             let use_stream = r.spill_ok && (!r.spill.is_null() || par.needs_stream(wm_hits)) && {
-                out_sp = rank_hitspill_begin((*r.plan).mcxt, rank_work_mem_kb() / 2, true)?;
+                out_sp = rank_hitspill_begin(&*(*r.plan).mcxt, rank_work_mem_kb() / 2, true)?;
                 !out_sp.is_null()
             };
             if use_stream {
