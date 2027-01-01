@@ -75,17 +75,14 @@ pub trait CteJoinPinHost: PgAstRead {
     fn series_nonempty(&mut self, body: PgPtr, outer: &[PgPtr]) -> Result<bool, Self::Error>;
     fn origins_find_or_add_cte(&mut self, origins: PgPtr, cte: PgPtr) -> Result<(i32, bool), Self::Error>;
     fn origins_mark_cte_flag(&mut self, origins: PgPtr, id: i32, raising: bool) -> Result<(), Self::Error>;
-    fn origins_add_scan(
+    fn origins_add_scan(&mut self, origins: PgPtr, rte: PgPtr, cte: PgPtr, cte_id: i32) -> Result<i32, Self::Error>;
+    fn origins_reserve_query(&mut self, origins: PgPtr) -> Result<i32, Self::Error>;
+    fn origins_set_query_scans(
         &mut self,
         origins: PgPtr,
-        rte: PgPtr,
-        cte: PgPtr,
-        cte_owner: PgPtr,
-        cte_ancestors: &[PgPtr],
-        cte_id: i32,
-    ) -> Result<(PgPtr, i32), Self::Error>;
-    fn origins_reserve_query(&mut self, origins: PgPtr) -> Result<i32, Self::Error>;
-    fn origins_set_query_scans(&mut self, origins: PgPtr, id: i32, scans: &[PgPtr]) -> Result<(), Self::Error>;
+        id: i32,
+        scans: Vec<PinOriginSnap>,
+    ) -> Result<(), Self::Error>;
     fn origins_query_scans(&self, origins: PgPtr, id: i32) -> Vec<PinOriginSnap>;
     fn origins_mark_quiet_lookup(&mut self, origins: PgPtr, scan_id: i32) -> Result<(), Self::Error>;
     fn sublink_info(&self, sl: PgPtr) -> PinSublinkInfo;
@@ -215,11 +212,11 @@ fn scan_description<H: CteJoinPinHost>(
     rte: PgPtr,
     origins: PgPtr,
     stack: &[PgPtr],
-) -> Result<PgPtr, H::Error> {
+) -> Result<PinOriginSnap, H::Error> {
     let ri = h.rte_info(rte);
     let mut cte_ptr = PgPtr::default();
     let mut cte_owner = PgPtr::default();
-    let mut cte_ancestors = Vec::new();
+    let mut ancestors_len = 0;
     let mut cte_id = 0i32;
 
     if ri.kind == PG_RTE_CTE && (ri.flags & PG_RTE_SELF_REF) == 0 {
@@ -230,13 +227,13 @@ fn scan_description<H: CteJoinPinHost>(
             if let Some((cte, _)) = find_cte_by_name(h, owner, &ri.ctename) {
                 cte_ptr = cte;
                 cte_owner = owner;
-                cte_ancestors = stack[..=atu].iter().rev().copied().collect();
+                ancestors_len = atu + 1;
                 cte_id = cte_origin(h, origins, cte, atu, stack)?;
             }
         }
     }
-    let (scan_ptr, _) = h.origins_add_scan(origins, rte, cte_ptr, cte_owner, &cte_ancestors, cte_id)?;
-    Ok(scan_ptr)
+    let id = h.origins_add_scan(origins, rte, cte_ptr, cte_id)?;
+    Ok(PinOriginSnap { id, rte, cte_owner, ancestors_len })
 }
 
 fn describe_sublink<H: CteJoinPinHost>(
@@ -303,8 +300,7 @@ fn describe_query<H: CteJoinPinHost>(
         }
     }
     stack.pop();
-    h.origins_set_query_scans(origins, id, &scans)?;
-    Ok(())
+    h.origins_set_query_scans(origins, id, scans)
 }
 
 /// Public entry for `sift_cte_mark_join_origins`.

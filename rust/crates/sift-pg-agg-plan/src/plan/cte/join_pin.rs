@@ -9,8 +9,8 @@ use crate::plan::cte::engines::{
 use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
     FD_ALIAS_COLNAMES, FD_ALIAS_NAME, FD_PSTMT_RTABLE, FD_Q_QUERY_ID, FD_Q_RTABLE, FD_RTE_ALIAS, FD_SL_SUBSELECT,
-    FD_SL_TESTEXPR, FD_SL_TYPE, PG_SL_ANY, ScanOriginRs, cstr_string, fd_set, join_origins_new, join_origins_ref,
-    p_list_free, p_list_slice, with_cstr, with_join_origins_mut,
+    FD_SL_TESTEXPR, FD_SL_TYPE, PG_SL_ANY, ScanOriginRs, cstr_string, fd_set, join_origins_new, p_list_free,
+    p_list_slice, with_cstr, with_join_origins, with_join_origins_mut,
 };
 use crate::plan::cte::tree::body_may_raise;
 use crate::plan::host::client;
@@ -86,32 +86,14 @@ impl CteJoinPinHost for PgCteHost {
         });
         Ok(())
     }
-    fn origins_add_scan(
-        &mut self,
-        origins: PgPtr,
-        rte: PgPtr,
-        cte: PgPtr,
-        cte_owner: PgPtr,
-        cte_ancestors: &[PgPtr],
-        cte_id: i32,
-    ) -> Result<(PgPtr, i32), SiftError> {
+    fn origins_add_scan(&mut self, origins: PgPtr, rte: PgPtr, cte: PgPtr, cte_id: i32) -> Result<i32, SiftError> {
         let orig_alias = super::leaf::child(rte, FD_RTE_ALIAS);
         Ok(with_join_origins_mut(origins, |o| {
             let id = o.scans.len() as i32;
-            let boxed = Box::new(ScanOriginRs {
-                id,
-                cte_id,
-                rte,
-                cte,
-                cte_owner,
-                cte_ancestors: cte_ancestors.to_vec(),
-                orig_alias,
-            });
-            let stable_ptr = ptr::from_ref(boxed.as_ref()) as *mut PgNode;
-            o.scans.push(boxed);
-            (PgPtr::new(stable_ptr), id)
+            o.scans.push(ScanOriginRs { cte_id, rte, cte, orig_alias });
+            id
         })
-        .unwrap_or((PgPtr::default(), 0)))
+        .unwrap_or_default())
     }
     fn origins_reserve_query(&mut self, origins: PgPtr) -> Result<i32, SiftError> {
         Ok(with_join_origins_mut(origins, |o| {
@@ -121,28 +103,16 @@ impl CteJoinPinHost for PgCteHost {
         })
         .unwrap_or(0))
     }
-    fn origins_set_query_scans(&mut self, origins: PgPtr, id: i32, scans: &[PgPtr]) -> Result<(), SiftError> {
+    fn origins_set_query_scans(&mut self, origins: PgPtr, id: i32, scans: Vec<PinOriginSnap>) -> Result<(), SiftError> {
         let _ = with_join_origins_mut(origins, |o| {
             if let Some(slot) = o.queries.get_mut(id as usize) {
-                *slot = scans.to_vec();
+                *slot = scans;
             }
         });
         Ok(())
     }
     fn origins_query_scans(&self, origins: PgPtr, qid: i32) -> Vec<PinOriginSnap> {
-        let Some(o) = join_origins_ref(origins) else {
-            return Vec::new();
-        };
-        let Some(ptrs) = o.queries.get(qid as usize) else {
-            return Vec::new();
-        };
-        ptrs.iter()
-            .filter(|p| !p.is_null())
-            .map(|p| {
-                let so = unsafe { &*(p.cast::<ScanOriginRs>().cast_const()) };
-                PinOriginSnap { id: so.id, rte: so.rte, cte_owner: so.cte_owner, ancestors_len: so.cte_ancestors.len() }
-            })
-            .collect()
+        with_join_origins(origins, |o| o.queries.get(qid as usize).cloned()).flatten().unwrap_or_default()
     }
     fn origins_mark_quiet_lookup(&mut self, origins: PgPtr, id: i32) -> Result<(), SiftError> {
         let _ = with_join_origins_mut(origins, |o| {
@@ -205,11 +175,9 @@ impl CteJoinPinHost for PgCteHost {
         Ok(())
     }
     fn restore_rte_from_origin(&mut self, rte: PgPtr, origins: PgPtr, scan_id: i32) -> Result<(), SiftError> {
-        let Some(o) = join_origins_ref(origins) else {
-            return Ok(());
-        };
-        if let Some(so) = o.scans.get(scan_id as usize) {
-            let cp = expressions::copy_node(so.orig_alias)?.cast::<c_void>();
+        let alias = with_join_origins(origins, |o| o.scans.get(scan_id as usize).map(|s| s.orig_alias));
+        if let Some(alias) = alias.flatten() {
+            let cp = expressions::copy_node(alias)?.cast::<c_void>();
             client::fd_set_ptr(rte.cast(), FD_RTE_ALIAS, cp);
         }
         Ok(())

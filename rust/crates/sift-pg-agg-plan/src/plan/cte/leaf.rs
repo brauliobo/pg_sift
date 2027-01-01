@@ -132,28 +132,25 @@ pub fn with_folded_cache_mut<R>(cache_ptr: PgPtr, f: impl FnOnce(&mut FoldedCach
 
 #[derive(Debug)]
 pub struct ScanOriginRs {
-    pub id: i32,
     pub cte_id: i32,
     pub rte: PgPtr,
     pub cte: PgPtr,
-    pub cte_owner: PgPtr,
-    pub cte_ancestors: Vec<PgPtr>,
     pub orig_alias: PgPtr,
 }
 
 #[derive(Debug, Default)]
 pub struct JoinOriginsRs {
-    pub scans: Vec<Box<ScanOriginRs>>,
+    pub scans: Vec<ScanOriginRs>,
     pub ctes: Vec<PgPtr>,
-    pub queries: Vec<Vec<PgPtr>>,
+    pub queries: Vec<Vec<sift_plan_ir::cte::join_pin_driver::PinOriginSnap>>,
     pub raising_ctes: HashSet<i32>,
     pub nonempty_quiet_ctes: HashSet<i32>,
     pub quiet_lookups: HashSet<i32>,
 }
 
-pub fn join_origins_ref(ptr: PgPtr) -> Option<&'static JoinOriginsRs> {
+pub(super) fn with_join_origins<R>(ptr: PgPtr, f: impl FnOnce(&JoinOriginsRs) -> R) -> Option<R> {
     // SAFETY: `ptr` was created by `join_origins_new` in the active PG memory context.
-    unsafe { ptr.cast::<JoinOriginsRs>().as_ref() }
+    unsafe { ptr.cast::<JoinOriginsRs>().as_ref() }.map(f)
 }
 
 pub fn with_join_origins_mut<R>(ptr: PgPtr, f: impl FnOnce(&mut JoinOriginsRs) -> R) -> Option<R> {
