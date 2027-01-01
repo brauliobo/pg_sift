@@ -419,7 +419,7 @@ typedef struct SiftTblSlot {
 	uint32 pos;
 } SiftTblSlot;
 StaticAssertDecl(sizeof(SiftTblSlot) - offsetof(SiftTblSlot, owned) == 40, "SiftTblSlot tail layout must match Rust");
-StaticAssertDecl(sizeof(SiftTblScan) - offsetof(SiftTblScan, ops) == 4400, "SiftTblScan tail layout must match Rust");
+StaticAssertDecl(sizeof(SiftTblScan) - offsetof(SiftTblScan, ops) == 4392, "SiftTblScan tail layout must match Rust");
 static const size_t f1_pg_off[12] = {
 	offsetof(TableScanDescData, rs_flags), offsetof(TableScanDescData, rs_parallel), offsetof(SiftTblScan, ops), sizeof(SiftTblScan),
 	offsetof(SiftTblParallel, next), offsetof(TupleTableSlot, tts_mcxt), offsetof(TupleTableSlot, tts_tid), offsetof(TupleTableSlot, tts_tableOid),

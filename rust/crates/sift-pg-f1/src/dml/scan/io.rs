@@ -1,5 +1,4 @@
 use crate::dml::am_slot::{slot_is_lazy_rs, slot_store_group_rs, slot_store_tuple_rs};
-use crate::dml::c_prims::mcxt_reset;
 use crate::dml::core::{nvblocks_rs, rec_row, rec_version, store_tuple_free_rs};
 use crate::dml::core_fetch::fetch_row;
 use crate::dml::gscan_exec::{GscanState, gscan_block_rs, gscan_plain_rs, gscan_range_rs};
@@ -238,16 +237,9 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
     }
     fn sample_next_blk(&mut self, cur_blk: u32) -> Result<Option<u32>, Self::Err> {
         let sample_ptr = self.sample_ptr();
-        let chunk_cx = unsafe { crate::table::f2::pg::chunk_context(ptr::from_mut(self.scan).cast()) }?;
-        // SAFETY: `chunk_cx` is the scan's owning memory context.
-        let _prev_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast()) };
         let nb = nvblocks_rs(self.scan.host_rel())? as u32;
         let nxt = crate::table::f2::pg::sample_block(sample_ptr.cast(), nb, cur_blk)?;
-        drop(_prev_mcxt);
         Ok((nxt < nb).then_some(nxt))
-    }
-    fn sample_reset_rowcxt(&mut self) -> Result<(), Self::Err> {
-        mcxt_reset(self.scan.rowcxt)
     }
     fn sample_next_off(&mut self, blk: u32, max_off: u16) -> Result<Option<u16>, Self::Err> {
         let off = crate::table::f2::pg::sample_tuple(self.sample_ptr().cast(), blk, max_off)?;

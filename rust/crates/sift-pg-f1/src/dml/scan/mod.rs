@@ -37,7 +37,7 @@ use core::sync::atomic::AtomicU64;
 use sift_abi::bytes::PageBytes;
 pub use sift_abi::ffi::CItemPointerData;
 #[cfg(feature = "host-pg")]
-use sift_abi::{HostMemCtx, HostRel, HostSlot, HostSnap};
+use sift_abi::{HostRel, HostSlot, HostSnap};
 #[cfg(feature = "host-pg")]
 use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
@@ -131,7 +131,6 @@ pub(crate) struct SiftTblScan<'scan> {
     pub(super) st: &'scan F1TblRel,
     pub(super) rs: *mut PgScanEngine,
     pub(super) rs_box: &'scan F1ScanRsBox<'scan>,
-    pub(super) rowcxt: Option<&'scan HostMemCtx>,
     pub(super) desc: Option<&'scan sift_abi::PgTupleDesc>,
     pub(super) snap_registered: bool,
     pub(super) nseg: c_int,
@@ -159,31 +158,30 @@ pub(crate) struct SiftTblScan<'scan> {
 #[cfg(feature = "host-pg")]
 const _: () = {
     let base = offset_of!(SiftTblScan<'_>, ops);
-    assert!(size_of::<SiftTblScan<'_>>() - base == 4400);
+    assert!(size_of::<SiftTblScan<'_>>() - base == 4392);
     assert!(offset_of!(SiftTblScan<'_>, st) - base == 8);
     assert!(offset_of!(SiftTblScan<'_>, rs) - base == 16);
     assert!(offset_of!(SiftTblScan<'_>, rs_box) - base == 24);
-    assert!(offset_of!(SiftTblScan<'_>, rowcxt) - base == 32);
-    assert!(offset_of!(SiftTblScan<'_>, desc) - base == 40);
-    assert!(offset_of!(SiftTblScan<'_>, snap_registered) - base == 48);
-    assert!(offset_of!(SiftTblScan<'_>, nseg) - base == 52);
-    assert!(offset_of!(SiftTblScan<'_>, seg) - base == 56);
-    assert!(offset_of!(SiftTblScan<'_>, cursor) - base == 64);
-    assert!(offset_of!(SiftTblScan<'_>, map) - base == 112);
-    assert!(offset_of!(SiftTblScan<'_>, ndpages) - base == 4240);
-    assert!(offset_of!(SiftTblScan<'_>, cur) - base == 4248);
-    assert!(offset_of!(SiftTblScan<'_>, curv) - base == 4256);
-    assert!(offset_of!(SiftTblScan<'_>, copy) - base == 4264);
-    assert!(offset_of!(SiftTblScan<'_>, nrows) - base == 4272);
-    assert!(offset_of!(SiftTblScan<'_>, dir) - base == 4288);
-    assert!(offset_of!(SiftTblScan<'_>, g) - base == 4296);
-    assert!(offset_of!(SiftTblScan<'_>, want) - base == 4304);
-    assert!(offset_of!(SiftTblScan<'_>, par) - base == 4312);
-    assert!(offset_of!(SiftTblScan<'_>, an_p) - base == 4320);
-    assert!(offset_of!(SiftTblScan<'_>, an_ranges) - base == 4344);
-    assert!(offset_of!(SiftTblScan<'_>, an_nranges) - base == 4352);
-    assert!(offset_of!(SiftTblScan<'_>, an_keep) - base == 4356);
-    assert!(offset_of!(SiftTblScan<'_>, an_mask) - base == 4360);
+    assert!(offset_of!(SiftTblScan<'_>, desc) - base == 32);
+    assert!(offset_of!(SiftTblScan<'_>, snap_registered) - base == 40);
+    assert!(offset_of!(SiftTblScan<'_>, nseg) - base == 44);
+    assert!(offset_of!(SiftTblScan<'_>, seg) - base == 48);
+    assert!(offset_of!(SiftTblScan<'_>, cursor) - base == 56);
+    assert!(offset_of!(SiftTblScan<'_>, map) - base == 104);
+    assert!(offset_of!(SiftTblScan<'_>, ndpages) - base == 4232);
+    assert!(offset_of!(SiftTblScan<'_>, cur) - base == 4240);
+    assert!(offset_of!(SiftTblScan<'_>, curv) - base == 4248);
+    assert!(offset_of!(SiftTblScan<'_>, copy) - base == 4256);
+    assert!(offset_of!(SiftTblScan<'_>, nrows) - base == 4264);
+    assert!(offset_of!(SiftTblScan<'_>, dir) - base == 4280);
+    assert!(offset_of!(SiftTblScan<'_>, g) - base == 4288);
+    assert!(offset_of!(SiftTblScan<'_>, want) - base == 4296);
+    assert!(offset_of!(SiftTblScan<'_>, par) - base == 4304);
+    assert!(offset_of!(SiftTblScan<'_>, an_p) - base == 4312);
+    assert!(offset_of!(SiftTblScan<'_>, an_ranges) - base == 4336);
+    assert!(offset_of!(SiftTblScan<'_>, an_nranges) - base == 4344);
+    assert!(offset_of!(SiftTblScan<'_>, an_keep) - base == 4348);
+    assert!(offset_of!(SiftTblScan<'_>, an_mask) - base == 4352);
     assert!(size_of::<SiftDirSnapshotC>() == dir_off::SEGS);
     assert!(dir_off::META_NDOCS == 32);
     assert!(dir_off::META_NEXT_VB == 40);

@@ -208,7 +208,6 @@ pub trait F1ScanHost {
     fn store_lazy_block_row(&mut self, row: &F1BlockRowEntry) -> Result<bool, Self::Err>;
     fn fetch_visible_tid(&mut self, key: u64, no_visible: bool) -> Result<bool, Self::Err>;
     fn sample_next_blk(&mut self, cur_blk: u32) -> Result<Option<u32>, Self::Err>;
-    fn sample_reset_rowcxt(&mut self) -> Result<(), Self::Err>;
     fn sample_next_off(&mut self, blk: u32, max_off: u16) -> Result<Option<u16>, Self::Err>;
     fn store_sample_tuple(&mut self, tup_ptr: Self::Tuple) -> Result<(), Self::Err>;
     fn check_interrupts(&mut self) -> Result<(), Self::Err>;
@@ -581,7 +580,6 @@ impl<T> F1ScanEngine<T> {
             return Ok(false);
         };
         self.sample_blk = blk;
-        host.sample_reset_rowcxt()?;
         self.bitmap_page(host, blk, None, false, 50, false)?;
         sift_host::sort::sort_unstable_by_key(&mut self.brows[..], |r| r.off);
         self.sample_max = self.brows.last().map_or(0, |r| r.off);

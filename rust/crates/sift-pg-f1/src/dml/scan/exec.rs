@@ -2,8 +2,7 @@ use crate::abi::engine::PG_ELEVEL_DEBUG1 as PG_DEBUG1;
 use crate::abi::src::SiftDirSnapshotC;
 use crate::dml::am_slot::{slot_is_lazy_rs, slot_store_group_rs};
 use crate::dml::c_prims::{
-    CSiftTblScanState, emit_pg_msg, isolation_is_serializable, mcxt_create_default, mcxt_create_small, mcxt_delete,
-    mcxt_reg_cb, mcxt_reset,
+    CSiftTblScanState, emit_pg_msg, isolation_is_serializable, mcxt_create_small, mcxt_delete, mcxt_reg_cb, mcxt_reset,
 };
 use crate::dml::core::{load_wbuf_rs, rec_row, rec_version, refresh, store_tuple_free_rs};
 use crate::dml::core_orch::{F1TblRel, tbl_rel};
@@ -293,8 +292,6 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
                 crate::table::f2::pg::predicate_lock(rel, snapshot)?;
             }
             crate::table::f2::pg::count_scan(rel)?;
-            let rowcxt = mcxt_create_default(None)?;
-            s.rowcxt = rowcxt.as_ref();
             s.rs = rs;
             scan_open_state_rs(s)?;
             scan_note(host, st)?;
@@ -319,10 +316,7 @@ pub unsafe extern "C" fn sift_tbl_scan_end(scan: *mut sift_abi::handles::SiftAgg
             scan_close_state_rs(s, false)?;
             drop(s.rs_box.state.take());
             s.rs = ptr::null_mut();
-            let (copy, rowcxt) =
-                (ptr::from_mut(s.copy), s.rowcxt.map_or(ptr::null_mut(), sift_abi::HostMemCtx::as_ptr));
-            pfree(copy.cast());
-            mcxt_delete(rowcxt)?;
+            pfree(ptr::from_mut(s.copy).cast());
             pfree(scan.cast());
             Ok(())
         });

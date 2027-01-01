@@ -214,7 +214,6 @@ typedef struct SiftTblScan {
 	SiftTblRel *st;
 	void *rs;
 	F1ScanRsBox *rs_box;
-	MemoryContext rowcxt;
 	TupleDesc desc;
 	bool snap_registered;
 	int nseg;

@@ -49,12 +49,7 @@ pub unsafe extern "C" fn sift_tbl_scan_sample_next_block(
         let s = SiftTblScan::from_raw(scan);
         let rel = s.host_rel().as_ptr();
         tbl_pg_val(rel, || {
-            s.in_context(|s| {
-                let _in_row_context = sift_pg_base::pg::PgMcxtGuard::switch(
-                    s.rowcxt.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr),
-                );
-                s.run_engine(None, scanstate.as_mut(), |eng, host| eng.sample_next_block(host))
-            })
+            s.in_context(|s| s.run_engine(None, scanstate.as_mut(), |eng, host| eng.sample_next_block(host)))
         })
     }
 }
