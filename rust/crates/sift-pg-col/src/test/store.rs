@@ -11,13 +11,13 @@ use crate::pg_prim::{
     sift_cpg_set_fn_extra, sift_cpg_srf_put,
 };
 use crate::shred::abi::CSiftShred;
-use crate::shred::exports::sift_shred_free;
+use crate::shred::abi::OwnedShred;
 use crate::shred::host::JbContainer;
 use crate::shred::pg::sift_rs_shred_jsonb;
 use crate::test::misc::TEST_ROW_EXCL as ROW_EXCL;
 use crate::test::misc::{
-    ACCESS_SHARE, CdictCacheStatsC, CountCacheRs, ParticipantC, SIFT_SB_PAGES, StreamDictStatsC, TestScan, cstr_arg,
-    next_unit, res_row, sift_cdict_cache_stats, sift_col_pre_folds, sift_shred_spec_parse, sift_stream_dict_stats,
+    ACCESS_SHARE, CdictCacheStatsC, ParticipantC, SIFT_SB_PAGES, StreamDictStatsC, TestScan, cstr_arg, next_unit,
+    res_row, sift_cdict_cache_stats, sift_col_pre_folds, sift_shred_spec_parse, sift_stream_dict_stats,
     sift_test_cut_sort_cut, sift_test_cut_sort_disk_kb, sift_test_cut_sort_rows, sift_test_seg_flip_at,
     sift_test_seg_flip_mask, simd_text,
 };
@@ -560,31 +560,34 @@ pub(super) fn shred_count(fcinfo: &sift_abi::HostCallInfo) -> Result<usize, Sift
         let jb = host_out(Default::default(), |jc_res, eb| {
             testing::sift_cm_test_json_arg(fcinfo.as_ptr().cast(), jc_res, eb)
         })?;
-        let stxt_p = cstr_arg(fcinfo, 1)?;
-        let stxt = stxt_p.to_str().unwrap_or("");
-        let extra = sift_cpg_fn_extra(fcinfo.as_ptr()).cast::<CountCacheRs>();
-        let cc = if extra.is_null() || { (*extra).spec != stxt } {
-            let fn_mcxt = sift_cpg_fn_mcxt(fcinfo.as_ptr());
-            let sh = {
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(fn_mcxt);
-                let spec = sift_shred_spec_parse(stxt_p.as_ptr());
-                CSiftShred::create(spec.as_ref(), None, false)?.into_raw()
-            };
-            if extra.is_null() {
-                let b = Box::into_raw(Box::new(CountCacheRs { spec: stxt.to_owned(), sh }));
-                sift_cpg_set_fn_extra(fcinfo.as_ptr(), b.cast());
-                b
-            } else {
-                sift_shred_free((*extra).sh);
-                (*extra).spec = stxt.to_owned();
-                (*extra).sh = sh;
-                extra
-            }
+        use sift_pg_base::pg::{McxtOps, McxtRef};
+        struct CountCache<'a> {
+            spec: &'a [u8],
+            shred: OwnedShred<'a>,
+        }
+        let text = cstr_arg(fcinfo, 1)?;
+        let extra = sift_cpg_fn_extra(fcinfo.as_ptr()).cast::<CountCache<'_>>();
+        let cache = if !extra.is_null() && (*extra).spec == text.to_bytes() {
+            &mut *extra
         } else {
-            extra
+            let cx = McxtRef::from_raw(sift_cpg_fn_mcxt(fcinfo.as_ptr()));
+            let next = cx.switch(|| -> Result<_, SiftError> {
+                let spec = sift_shred_spec_parse(text.as_ptr());
+                let shred = CSiftShred::create(spec.as_ref(), None, false)?;
+                Ok(CountCache { spec: cx.alloc_slice(text.to_bytes())?, shred })
+            })?;
+            if let Some(slot) = extra.as_mut() {
+                *slot = next;
+                slot
+            } else {
+                let slot = cx.boxed(next)?.into_raw();
+                sift_cpg_set_fn_extra(fcinfo.as_ptr(), slot.cast());
+                &mut *slot
+            }
         };
-        sift_rs_shred_jsonb(&mut *(*cc).sh, JbContainer::from_pg_jsonb(PgRef::from_raw(jb.cast()))?)?;
-        Ok(sift_rs_test_shred_count_vals(&*(*cc).sh) as usize)
+        let sh = cache.shred.in_place();
+        sift_rs_shred_jsonb(sh, JbContainer::from_pg_jsonb(PgRef::from_raw(jb.cast()))?)?;
+        Ok(sift_rs_test_shred_count_vals(sh) as usize)
     }
 }
 pub(super) fn fold_result(

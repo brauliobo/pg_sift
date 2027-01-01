@@ -324,13 +324,13 @@ fn point_case_failures(kind: i32, pattern: i32, n: usize, nulls: bool, rs: &mut 
                     n: usize,
                     sn: &mut [bool],
                     fn_arr: &mut [bool],
-                    point_fn: impl FnOnce(*mut T, *mut bool) -> Result<(), SiftError>,
-                    full_fn: impl FnOnce(*mut T, *mut bool) -> Result<(), SiftError>,
+                    point_fn: impl FnOnce(&mut [T], &mut [bool]) -> Result<(), SiftError>,
+                    full_fn: impl FnOnce(&mut [T], &mut [bool]) -> Result<(), SiftError>,
                     eq: impl Fn(T, T) -> bool,
                 ) -> Result<i32, SiftError> {
                     let (mut so, mut fo) = (vec![T::default(); rows.len().max(1)], vec![T::default(); n]);
-                    point_fn(so.as_mut_ptr(), sn.as_mut_ptr())?;
-                    full_fn(fo.as_mut_ptr(), fn_arr.as_mut_ptr())?;
+                    point_fn(&mut so, sn)?;
+                    full_fn(&mut fo, fn_arr)?;
                     let mut fail = 0i32;
                     for (j, &r) in rows.iter().enumerate() {
                         if sn[j] != fn_arr[r as usize] || (!sn[j] && !eq(so[j], fo[r as usize])) {
@@ -340,12 +340,18 @@ fn point_case_failures(kind: i32, pattern: i32, n: usize, nulls: bool, rs: &mut 
                     Ok(fail)
                 }
                 failures += if kind == 1 {
-                    let p = |so, sp| sift_rs_granule_point_f8(v, 0, rows.as_ptr(), k as u16, so, sp);
-                    let f = |fo, fp| sift_rs_granule_f8(v, 0, fo, fp);
+                    let p = |so: &mut [f64], sp: &mut [bool]| {
+                        sift_rs_granule_point_f8(v, 0, rows.as_ptr(), k as u16, so.as_mut_ptr(), sp.as_mut_ptr())
+                    };
+                    let f =
+                        |fo: &mut [f64], fp: &mut [bool]| sift_rs_granule_f8(v, 0, fo.as_mut_ptr(), fp.as_mut_ptr());
                     cmp_points::<f64>(&rows, n, &mut sn, &mut fn_arr, p, f, |a, b| a.to_bits() == b.to_bits())?
                 } else {
-                    let p = |so, sp| sift_rs_granule_point_ints(v, 0, rows.as_ptr(), k as u16, so, sp);
-                    let f = |fo, fp| sift_rs_granule_ints(v, 0, fo, fp);
+                    let p = |so: &mut [i64], sp: &mut [bool]| {
+                        sift_rs_granule_point_ints(v, 0, rows.as_ptr(), k as u16, so.as_mut_ptr(), sp.as_mut_ptr())
+                    };
+                    let f =
+                        |fo: &mut [i64], fp: &mut [bool]| sift_rs_granule_ints(v, 0, fo.as_mut_ptr(), fp.as_mut_ptr());
                     cmp_points::<i64>(&rows, n, &mut sn, &mut fn_arr, p, f, |a, b| a == b)?
                 };
             } else {

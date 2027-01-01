@@ -1,5 +1,6 @@
 use crate::host::f1::{sift_rs_col_read_lanes, sift_rs_test_parse_query};
 pub(super) use crate::host::sys::sift_shred_spec_parse;
+use crate::host::types::{QueryTestCbs, SiftCPaggSpecC, SiftColSchema, SiftKeyRangeC};
 use crate::host::types::{SiftColGroupPredC, SiftColPredC};
 use crate::leaves::testing;
 use crate::settings::{SIFT_CATALOG_MEMO_HITS, SIFT_COL_DEAD_SEGMENTS, SIFT_COL_FOLD_COUNTS, SIFT_COL_HF_BLOCK_HITS};
@@ -32,17 +33,11 @@ use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::CallArgs;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::runtime::cpu_api::sift_simd_level_name;
-use std::sync::atomic::{AtomicUsize, Ordering};
-#[repr(C)]
-pub(super) struct CountCacheRs {
-    pub(super) spec: String,
-    pub(super) sh: *mut crate::shred::abi::CSiftShred,
-}
-use crate::host::types::{QueryTestCbs, SiftCPaggSpecC, SiftColSchema, SiftKeyRangeC};
-use sift_pg_base::pg::borrow::PgRef;
+use std::sync::atomic::{AtomicPtr, Ordering};
 pub(super) struct TestScan<'a> {
     pub(super) src: PgRef<'a, sift_abi::HostColSource>,
     pub(super) schema: PgRef<'a, SiftColSchema>,
@@ -79,11 +74,11 @@ unsafe extern "C" {
     pub(super) static mut sift_test_seg_flip_at: u64;
     pub(super) static mut sift_test_seg_flip_mask: u8;
 }
-pub(super) static WBUF_SCHEMA_CACHE: AtomicUsize = AtomicUsize::new(0);
-pub(super) fn wbuf_test_schema_ptr() -> Result<*mut c_void, SiftError> {
-    let cur = WBUF_SCHEMA_CACHE.load(Ordering::Relaxed);
-    if cur != 0 {
-        return Ok((cur as *mut u8).cast());
+static WBUF_SCHEMA_CACHE: AtomicPtr<SiftColSchema> = AtomicPtr::new(ptr::null_mut());
+pub(super) fn wbuf_test_schema() -> Result<&'static SiftColSchema, SiftError> {
+    // The backend keeps this immutable schema in TopMemoryContext.
+    if let Some(schema) = unsafe { WBUF_SCHEMA_CACHE.load(Ordering::Relaxed).as_ref() } {
+        return Ok(schema);
     }
     let leaves: [(&CStr, i16, u8, u8, u8); 10] = [
         (c"order_id", -1, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT8),
@@ -131,10 +126,10 @@ pub(super) fn wbuf_test_schema_ptr() -> Result<*mut c_void, SiftError> {
         if p.is_null() {
             return Err(sift_pg_base::guard::err_from_buf(sift_abi::SiftStatus::ErrInvalidParam, &eb));
         }
-        p.cast()
+        p
     };
-    WBUF_SCHEMA_CACHE.store(c_res as usize, Ordering::Relaxed);
-    Ok(c_res)
+    WBUF_SCHEMA_CACHE.store(c_res, Ordering::Relaxed);
+    Ok(unsafe { &*c_res })
 }
 pub(super) fn cstr_arg(fcinfo: &sift_abi::HostCallInfo, i: c_int) -> Result<&CStr, SiftError> {
     let p = host_out(ptr::null_mut(), |o, eb| unsafe { sift_cpg_arg_cstr(fcinfo.as_ptr(), i, o, eb) })?;
