@@ -30,7 +30,8 @@ pub fn sift_check_raise(call: SqlCall<'_>) -> Result<(), PgError> {
 
 #[pg_entry(sql)]
 pub fn sift_verify(call: SqlCall<'_>) -> Result<(), PgError> {
-    sift_check_raise(call)
+    let (relid, heapallindexed) = (call.value(0), call.value(1));
+    Ok(call_host(|err| unsafe { sift_rs_r3_check_relation(ptr::null_mut(), relid, heapallindexed, err) })?)
 }
 
 #[pg_entry(sql)]
