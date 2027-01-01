@@ -170,7 +170,7 @@ pub struct CSiftHybridCtx<'a> {
     pub single_out: bool,
     pub bounds_hold: bool,
     pub hc: &'a mut crate::host::CXidHorizonCache,
-    pub mem: *mut c_void,
+    pub mem: &'a mut sift_pg_base::abi::engine::CMemTracker,
     pub slack: u64,
     pub km: sift_f2_wire::key_marks::SiftKeySpec,
     pub in_parts: Vec<crate::f2::storage::compact::hybrid::emit::CSiftHybridIn>,

@@ -9,7 +9,6 @@ use crate::f2::storage::compact::job::{
 };
 use crate::f2::storage::compact::runner::hybrid::api::sift_compact_hybrid_write;
 use crate::f2::storage::compact::runner::par_api::sift_compact_par_run;
-use crate::f2::storage::compact::runner::part_io::sift_compact_output_row_cap;
 use crate::f2::storage::compact::runner::pg_try::{pg_try, pg_try_void, sift_f2c_compact_visit};
 use crate::f2::storage::compact::sink::*;
 use crate::host::sift_mem_delete_release;
@@ -257,8 +256,7 @@ impl WriteHost for PgCompact<'_> {
             bounds_hold: asked.bounds_hold,
             out_level: plan.out_level,
             nsort: spec.nsort,
-            // SAFETY: the tracker is a live one.
-            row_cap: unsafe { sift_compact_output_row_cap(ptr::from_mut(*mem).cast()) },
+            row_cap: super::output_row_cap(budget, crate::storage::l0::rowbuf::sift_r3_rb_row_cap() as i32),
             granule_rows: sift_f2d_granule_rows() as i32,
             input_bytes: plan.input_bytes,
             budget,

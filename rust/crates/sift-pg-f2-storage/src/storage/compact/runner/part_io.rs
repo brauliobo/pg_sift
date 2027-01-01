@@ -1,10 +1,6 @@
 use crate::storage::compact::runner::*;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result_out;
-/* ---- 5. compact/outputs.c ---- */
-pub unsafe fn sift_compact_output_row_cap(mem: *const u8) -> c_int {
-    unsafe { sift_f2d_compact_output_row_cap(mem.cast()) }
-}
 pub(crate) unsafe fn sift_compact_open_input(
     rel: &HostRel,
     d: &CSiftPartDesc,

@@ -40,8 +40,8 @@ pub use pg_try::CSiftCompactDead as CCompactDead;
 const _: () = assert!(core::mem::size_of::<CCompactDead>() == 40);
 use crate::f2::storage::build::compact_hooks::{
     sift_f2d_compact_adopt_dicts_try, sift_f2d_compact_dv_walk_bits_try, sift_f2d_compact_open_input_raw_try,
-    sift_f2d_compact_output_row_cap, sift_f2d_compact_ranges_begin_try, sift_f2d_compact_ranges_end,
-    sift_f2d_compact_ranges_overlap_try, sift_f2d_compact_release_outputs_quiet, sift_f2d_compact_release_outputs_try,
+    sift_f2d_compact_ranges_begin_try, sift_f2d_compact_ranges_end, sift_f2d_compact_ranges_overlap_try,
+    sift_f2d_compact_release_outputs_quiet, sift_f2d_compact_release_outputs_try,
 };
 use crate::f2::storage::build::delta_hooks::{
     sift_f2d_compact_join_outputs_try, sift_f2d_compact_join_scratch_try, sift_f2d_parts_joinable_try,
@@ -191,3 +191,11 @@ pub(crate) unsafe fn sift_compact_read_inputs(
 }
 pub mod part_io;
 pub use crate::storage::compact::runner::part_io::*;
+
+pub fn lookup_dict_budget(mem: &sift_pg_base::abi::engine::CMemTracker) -> u64 {
+    (mem.budget / 4) as u64
+}
+
+pub fn output_row_cap(budget: usize, row_limit: i32) -> i32 {
+    row_limit.min((budget / 64).clamp(1024, i32::MAX as usize) as i32)
+}

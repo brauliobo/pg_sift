@@ -29,9 +29,7 @@ struct CDerivedView {
     _tail: [u8; 24],
 }
 const _: () = assert!(core::mem::size_of::<CDerivedView>() == 280);
-use crate::f2::storage::compact::runner::f2cv_op::{
-    sift_f2c_derived_cubes_fields, sift_f2c_derived_view_nout, sift_f2c_mem_budget,
-};
+use crate::f2::storage::compact::runner::f2cv_op::{sift_f2c_derived_cubes_fields, sift_f2c_derived_view_nout};
 use crate::storage::compact::runner::pg_leaves::sift_f2c_derived_encode_gran;
 pub unsafe extern "C" fn sift_compact_candidates(
     parts: *const CSiftPartDesc,
@@ -197,7 +195,7 @@ pub unsafe fn sift_hybrid_lookup_splice(
         let n_out = sift_f2c_derived_view_nout(h.derived.cast());
         let (mut cube, mut sketches, mut ncubes) = (ptr::null(), ptr::null(), 0);
         sift_f2c_derived_cubes_fields(h.derived_cubes.cast(), &mut cube, &mut sketches, &mut ncubes);
-        let budget = (sift_f2c_mem_budget(h.mem.cast()) / 4) as u64;
+        let budget = super::lookup_dict_budget(h.mem);
         pg_rs_call_out(h.rel.as_ptr(), ptr::null_mut(), |res, eb| {
             sift_rs_hyb_lookup_splice_full(
                 &h.in_parts,

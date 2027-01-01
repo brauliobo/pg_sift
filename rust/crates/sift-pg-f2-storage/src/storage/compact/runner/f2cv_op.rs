@@ -124,10 +124,6 @@ pub fn sift_f2c_adopt_limit() -> c_int {
     crate::c::limit_of(c"compact_adopt_max", crate::f2::storage::compact::runner::pg_try::SIFT_COMPACT_ADOPT_MAX)
         as c_int
 }
-#[inline]
-pub unsafe fn sift_f2c_mem_budget(mem: *const sift_abi::HostMemTracker) -> usize {
-    unsafe { (*mem.cast::<crate::f2::storage::build::compact_hooks::CMemTrackerPrefix>()).budget }
-}
 pub use sift_pg_base::pg::server::lappend_int as sift_f2c_bridge_slot_push;
 #[inline]
 pub fn sift_f2v_rel_indisvalid(rel: &HostRel) -> bool {

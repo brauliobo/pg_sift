@@ -1,4 +1,3 @@
-use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::f2::consts::SIFT_IOS_MAINT_SEQ;
 use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 use crate::f2::storage::abi::base::{
@@ -15,6 +14,8 @@ use crate::f2::storage::l0::delvec::{
 use crate::f2::storage::meta::key_marks::HeldKeyMarks;
 use crate::f2::storage::part::marks::{CKeySpec, sift_f2_part_key_spec};
 use crate::f2::storage::root::entry::{sift_f2_spec_key_sig, sift_rs_f2_part_key_sig};
+use crate::f2::storage::root::stor::sift_f2d_phase_compact_marks_overlap;
+use crate::pg::externs::sift_r3_host_alloc_exact_cx;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -24,15 +25,6 @@ use sift_f2_wire::key_marks::reader::KeyMarks;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::zero::FromZeros;
-const ROWBUF_MAX_ROWS: i64 = 26_843_545;
-#[repr(C)]
-#[allow(missing_debug_implementations)]
-pub struct CMemTrackerPrefix {
-    _cx: *mut sift_abi::HostMemCtx,
-    pub(crate) budget: usize,
-}
-use crate::f2::storage::root::stor::sift_f2d_phase_compact_marks_overlap;
-use crate::pg::externs::sift_r3_host_alloc_exact_cx;
 pub(crate) struct ScratchCx {
     _guard: Option<sift_pg_base::pg::PgMcxtGuard>,
     pub cx: *mut sift_abi::HostMemCtx,
@@ -294,17 +286,6 @@ pub unsafe fn sift_f2d_compact_ranges_overlap_try(
         *out_ov = found;
         Ok(())
     }
-}
-/* ---- Output cap / open / adopt / release ---- */
-pub unsafe fn sift_f2d_compact_output_row_cap(mem: *const CMemTrackerPrefix) -> c_int {
-    let budget = if !mem.is_null() {
-        unsafe { (*mem.cast::<CMemTrackerPrefix>()).budget }
-    } else {
-        crate::host::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1)
-    };
-    let by_batch = (budget / 64).max(1024).min(c_int::MAX as usize) as i32;
-    let row_cap = crate::c::limit_of(c"rowbuf_rows", ROWBUF_MAX_ROWS) as i32;
-    row_cap.min(by_batch)
 }
 pub(crate) unsafe fn open_maint_part(
     rel: *mut HostRel,

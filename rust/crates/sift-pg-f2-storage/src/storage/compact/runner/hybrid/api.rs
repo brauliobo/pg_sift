@@ -68,14 +68,14 @@ unsafe fn decode_rewrites(
         let _gcx_guard = crate::storage::compact::runner::pg_try::McxtOwnedGuard::new(gcx, false);
         let row_cap = rowbuf_row_cap();
         let elem_cap = u64::from(rowbuf_elem_cap());
-        let budget = (*h.mem.cast::<CMemTracker>()).budget;
+        let budget = h.mem.budget;
         let mut seen = 0u64;
         for it in items {
             if !it.rewrite {
                 continue;
             }
             seen += 1;
-            if (seen & 3) == 0 && sift_mem_used(h.mem.cast()) >= (budget * 3) / 4 {
+            if (seen & 3) == 0 && sift_mem_used(h.mem) >= (budget * 3) / 4 {
                 return Ok(false);
             }
             vac_delay_point()?;
@@ -187,7 +187,7 @@ unsafe fn decode_rewrites(
             }
         }
         drop(_gcx_guard);
-        if sift_mem_used(h.mem.cast()) >= (budget * 3) / 4 {
+        if sift_mem_used(h.mem) >= (budget * 3) / 4 {
             return Ok(false);
         }
         pg_try_void(|| {
@@ -317,12 +317,7 @@ unsafe fn interleave_side<'a>(
                 sift_pg_base::guard::copy_opt(tix_src, (&raw mut og.tix).cast::<u8>(), 24);
                 og.key_lo[..kb].copy_from_slice(&it.lo[..kb]);
                 og.key_hi[..kb].copy_from_slice(&it.hi[..kb]);
-                let (has_mem, mem_used, budget) = if !hx.mem.is_null() {
-                    (true, sift_mem_used(hx.mem.cast()), (*hx.mem.cast::<CMemTracker>()).budget)
-                } else {
-                    (false, 0, 0)
-                };
-                let store = hybrid_remap_store_policy(has_mem, mem_used, budget);
+                let store = hybrid_remap_store_policy(true, sift_mem_used(hx.mem), hx.mem.budget);
                 let mut tmp_rec: *mut c_char = ptr::null_mut();
                 let rec_out = match store {
                     HybridRemapStore::CacheInMem => &raw mut og.rec,
@@ -387,7 +382,7 @@ pub(crate) unsafe fn sift_compact_hybrid_write(
     bounds_hold: bool,
     hc: &mut crate::host::CXidHorizonCache,
     slack: u64,
-    mem: *mut CMemTracker,
+    mem: &mut CMemTracker,
     fold: *mut c_void,
     derived: *mut c_void,
     copy_only: bool,
@@ -423,7 +418,7 @@ pub(crate) unsafe fn sift_compact_hybrid_write(
                 single_out: false,
                 bounds_hold,
                 hc,
-                mem: mem.cast(),
+                mem,
                 slack,
                 km: SiftKeySpec::default(),
                 in_parts: Vec::with_capacity(inputs.len()),
