@@ -13,6 +13,8 @@ use crate::core::batch::sift_cbatch_create;
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::core::rows::{RowBatch, Scoped};
 use crate::leaf::helpers::create_context;
+use crate::build::pg::choices_par::sift_colb_peak_note;
+use crate::maint::merge::hooks::same_leaves;
 use crate::maint::maintenance_hooks::segment_bound;
 use crate::maint::merge::exec::roll_write_segments;
 use crate::maint::merge::hooks::seg_spans_rs;
@@ -28,8 +30,7 @@ use crate::pagg::build::sift_cpagg_spec_keep;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::root::verify_orch::SiftDirPartC;
-use crate::scope::fill::ScopeFillState;
-use crate::scope::fill::sift_scope_cut;
+use crate::scope::fill::{ScopeFillState, sift_rs_scope_fill_members, sift_scope_cut, sift_scope_stamp_older};
 use crate::scope::fill_expand::{SiftRsScopeFillExpandArgs, sift_rs_scope_fill_expand};
 use crate::seg::core::cseg_open_impl;
 use crate::seg::core_exports::live_rows;
@@ -47,7 +48,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_SEG_IMMUTABLE};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
@@ -319,8 +320,6 @@ pub(crate) struct MergeOpenInputsSpec<'a> {
 pub(crate) fn maint_merge_open_inputs(
     spec: &MergeOpenInputsSpec<'_>,
     seg_out: &mut [*mut SiftColSegmentC],
-    same_leaves_cb: unsafe extern "C" fn(*const SiftColSchema, *const SiftColSchema, *mut c_void) -> bool,
-    stamp_older_cb: unsafe fn(SiftConnStampC, SiftConnStampC) -> SiftConnStampC,
     carry_sl: &mut [[SiftConnStampC; SIFT_SCOPE_JOURNALS]],
 ) -> Result<(bool, u64, u64, u64), SiftError> {
     unsafe {
@@ -330,7 +329,7 @@ pub(crate) fn maint_merge_open_inputs(
             let src_rel = spec.from.filter(|_| (i as i32) < spec.nfrom).unwrap_or(spec.index);
             let sp = cseg_open_impl(src_rel, ent, sift_pg_base::pg::context(in_cx))?;
             seg_out[i] = core::ptr::from_ref(sp.record()).cast_mut();
-            if !same_leaves_cb((&*sp).schema, spec.schema, spec.index.as_ptr().cast()) {
+            if !same_leaves(&*(&*sp).schema, spec.schema, spec.index) {
                 return Err(SiftError::corrupt_index(format!(
                     "Segment {} was written for another column layout.",
                     ent.seg_gen
@@ -349,7 +348,7 @@ pub(crate) fn maint_merge_open_inputs(
             for (k, carry_row) in carry_sl.iter_mut().enumerate() {
                 for (j, dst) in carry_row.iter_mut().enumerate() {
                     let s_st = sp_ref.scope[k][j];
-                    *dst = if i == 0 { s_st } else { stamp_older_cb(*dst, s_st) };
+                    *dst = if i == 0 { s_st } else { sift_scope_stamp_older(*dst, s_st) };
                 }
             }
         }
@@ -504,9 +503,6 @@ pub(crate) struct ScopeRefillPassSpec<'a> {
 pub(crate) fn maint_scope_refill_pass(
     spec: &ScopeRefillPassSpec<'_>,
     sorters: &mut [MergeSorter<'_>],
-    members_cb: unsafe fn(*mut c_void, c_int, *const SiftColBatchC, *mut *const i64, *mut SiftErrBuf) -> SiftStatus,
-    peak_cb: Option<unsafe fn()>,
-    sample_next_cb: fn(u64, u32) -> u64,
     counts: &mut [u64],
 ) -> Result<u64, SiftError> {
     unsafe {
@@ -559,7 +555,10 @@ pub(crate) fn maint_scope_refill_pass(
                         decode_unit(seg, u, &mut *b, None, None)?;
                     }
                     for (s, mem_slot) in members.iter_mut().enumerate().take(ns) {
-                        host_result!(members_cb(spec.sf, s as i32, b, mem_slot))?;
+                        let fill = ScopeFillState::borrow_mut(&mut *spec.sf.cast());
+                        let mut eb = SiftErrBuf::default();
+                        let status = sift_rs_scope_fill_members(fill, s as i32, &*b, mem_slot, &mut eb);
+                        crate::common::check_host_st(status, &eb)?;
                     }
                     if !spec.is_sample {
                         host_result!(sift_cpg_mem_assert(c"col_scope_refill".as_ptr(), spec.cx.as_ptr(), spec.budget))?;
@@ -601,7 +600,7 @@ pub(crate) fn maint_scope_refill_pass(
                                     }
                                     let (row, key) = (fr + rows_sl[e as usize], keys_sl[e as usize]);
                                     sorter.sample(batch, row, Some(&Scoped { leaf, key, kept }))?;
-                                    e = sample_next_cb(u64::from(e), st) as u32;
+                                    e = sr_sample_next(u64::from(e), st) as u32;
                                 }
                             } else {
                                 for (&row, &key) in rows_sl.iter().zip(keys_sl) {
@@ -610,10 +609,8 @@ pub(crate) fn maint_scope_refill_pass(
                             }
                             counts[s] += u64::from(nn);
                         }
-                        if !spec.is_sample
-                            && let Some(cb) = peak_cb
-                        {
-                            cb();
+                        if !spec.is_sample {
+                            sift_colb_peak_note();
                         }
                     }
                     sampled += u64::from(nrows);
@@ -625,4 +622,7 @@ pub(crate) fn maint_scope_refill_pass(
         }
         Ok(sampled)
     }
+}
+fn sr_sample_next(at: u64, stride: u32) -> u64 {
+    at.wrapping_add(1).wrapping_add(sift_abi::hash::fmix64(at) % (2u64 * u64::from(stride) - 1))
 }

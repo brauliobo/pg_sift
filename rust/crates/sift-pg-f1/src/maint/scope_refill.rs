@@ -2,6 +2,7 @@ use crate::abi::F1SchemaView;
 use crate::abi::bm::SIFT_SEG_IMMUTABLE;
 use crate::bm25::SiftSegEntry;
 use crate::build::pg::choices_par::sift_colb_peak_note;
+use crate::order::UnitWriters;
 use crate::col::pg_prim::{
     sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_log_maint, sift_cpg_mcxt_create, sift_cpg_mcxt_current,
     sift_cpg_mem_budget, sift_cpg_now_ts, sift_cpg_wt_begin, sift_cpg_wt_expect, sift_cpg_wt_finish,
@@ -39,15 +40,12 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr::{self, NonNull};
 use core::sync::atomic::Ordering;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
-fn sr_sample_next(at: u64, stride: u32) -> u64 {
-    at.wrapping_add(1).wrapping_add(sift_abi::hash::fmix64(at) % (2u64 * u64::from(stride) - 1))
-}
 #[allow(missing_debug_implementations)]
 pub struct ScopeRunRs<'a> {
     index: NonNull<HostRel>,
@@ -241,9 +239,11 @@ impl ScopeOutRs<'_> {
             Ok(())
         }
     }
-    fn next_writer(&mut self, w: Option<NonNull<ColSegWriter>>, open: bool) -> Result<*mut ColSegWriter, SiftError> {
+}
+impl UnitWriters for ScopeOutRs<'_> {
+    fn next_writer(&mut self, open: bool) -> Result<*mut ColSegWriter, SiftError> {
         unsafe {
-            if let Some(mut wp) = w {
+            if let Some(mut wp) = self.w {
                 let wr = wp.as_mut();
                 if maint_out_full(wr, self.budget, 0, self.rows_done, self.live_rows, open) {
                     self.rows_done += sift_colw_rows(wr);
@@ -276,19 +276,6 @@ impl ScopeOutRs<'_> {
             Ok(self.w.map_or(ptr::null_mut(), NonNull::as_ptr))
         }
     }
-}
-fn sout_next_rs(arg: *mut c_void, w: *mut ColSegWriter, open: bool) -> Result<*mut ColSegWriter, SiftError> {
-    let o = unsafe { &mut *arg.cast::<ScopeOutRs<'_>>() };
-    o.next_writer(NonNull::new(w), open)
-}
-unsafe fn sr_members_tramp(
-    sf: *mut c_void,
-    s: c_int,
-    b: *const SiftColBatchC,
-    out: *mut *const i64,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_scope_fill_members(ScopeFillState::borrow_mut(&mut *sf.cast()), s, &*b, &mut *out, &mut *eb) }
 }
 pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, SiftError> {
     unsafe {
@@ -354,9 +341,6 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                                 budget: mb,
                             },
                             sorters,
-                            sr_members_tramp,
-                            Some(sift_colb_peak_note),
-                            sr_sample_next,
                             counts,
                         )
                     };
@@ -434,8 +418,7 @@ pub(crate) fn scope_refill_ref(index: &HostRel, report: bool) -> Result<bool, Si
                         urows,
                         (mb / 1024) as u64,
                         &*mcx_raw,
-                        Some(sout_next_rs),
-                        (&raw mut o).cast(),
+                        Some(&mut o),
                         0,
                         1,
                         0,

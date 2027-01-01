@@ -21,7 +21,7 @@ use crate::leaf::helpers::create_context;
 use crate::maint::maint_after_build;
 use crate::maint::merge::driver::merge_switch_impl;
 use crate::maint::merge::orch::{MergeOpenInputsSpec, maint_merge_open_inputs, sift_rs_maint_set_unordered};
-use crate::maint::merge::out::{MergeOutRs, TidInRs, TidMergeRs, out_next_rs};
+use crate::maint::merge::out::{MergeOutRs, TidInRs, TidMergeRs};
 use crate::maint::orch::{sift_rs_mw_begin, sift_rs_mw_context, sift_rs_mw_free};
 use crate::maint::{
     SIFT_COL_UNIT_FLOOR, sift_rs_maint_merge_parts, sift_rs_maint_overlay_rows, sift_rs_maint_rows_sparse,
@@ -32,7 +32,6 @@ use crate::order::merge::colk_merge_rs;
 use crate::order::streams::sift_rs_colk_streams;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::am::sift_col_format_minor;
-use crate::scope::fill::sift_scope_stamp_older;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::cseg_close_impl;
 use crate::seg::core_exports::{column_directory, live_rows};
@@ -103,7 +102,7 @@ impl Default for MergeRelInfoC<'_> {
         }
     }
 }
-pub(crate) use crate::maint::merge::hooks::{sift_cpg_mrg_rel_info, sift_cpg_mrg_same_leaves_cb};
+pub(crate) use crate::maint::merge::hooks::sift_cpg_mrg_rel_info;
 fn seg_xstamp_of(e: &SiftSegEntry) -> SiftXStampC {
     if (e.flags & SIFT_SEG_XSTAMP) != 0 {
         SiftXStampC { next: e.reserved, base: 0, open: 0 }
@@ -292,8 +291,6 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                     in_ents: in_sl,
                 },
                 &mut seg,
-                sift_cpg_mrg_same_leaves_cb,
-                sift_scope_stamp_older,
                 &mut o.carry[..nsc],
             )?;
             let (mt_i, mt_w) =
@@ -413,8 +410,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                         urows,
                         mkb,
                         &*cx_raw,
-                        Some(out_next_rs),
-                        (&raw mut o).cast(),
+                        Some(&mut o),
                         sl_i,
                         sl_n,
                         ubase,

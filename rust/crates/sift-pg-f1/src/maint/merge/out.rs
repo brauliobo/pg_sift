@@ -18,6 +18,7 @@ use crate::maint::merge::orch::{begin_colw_with_fill, maint_out_full};
 use crate::maint::orch::{
     sift_rs_mw_add, sift_rs_mw_discard, sift_rs_mw_peak, sift_rs_mw_rows, sift_rs_mw_take, sift_rs_mw_written,
 };
+use crate::order::UnitWriters;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::seg::SiftColSegmentC;
 use crate::seg::maint::decode_unit;
@@ -203,12 +204,14 @@ impl MergeOutRs<'_> {
             Ok(())
         }
     }
-    fn next_writer(&mut self, w: Option<NonNull<ColSegWriter>>, open: bool) -> Result<*mut ColSegWriter, SiftError> {
+}
+impl UnitWriters for MergeOutRs<'_> {
+    fn next_writer(&mut self, open: bool) -> Result<*mut ColSegWriter, SiftError> {
         #[cfg(feature = "testing")]
         unsafe {
             crate::leaf::pg::run(|eb| crate::leaf::pg::raw::test_inval(self.index.as_ptr().cast(), eb))?;
         }
-        let Some(mut wp) = w else {
+        let Some(mut wp) = self.w else {
             self.begin()?;
             return Ok(self.writer_ptr());
         };
@@ -230,10 +233,6 @@ impl MergeOutRs<'_> {
         }
         Ok(self.writer_ptr())
     }
-}
-pub(crate) fn out_next_rs(arg: *mut c_void, w: *mut ColSegWriter, open: bool) -> Result<*mut ColSegWriter, SiftError> {
-    let o = unsafe { &mut *arg.cast::<MergeOutRs<'_>>() };
-    o.next_writer(NonNull::new(w), open)
 }
 pub(crate) struct TidMergeRs<'a, 'b> {
     pub(crate) win: *mut c_void,
@@ -354,7 +353,7 @@ impl TidInputs for TidMergeRs<'_, '_> {
                 }
                 sift_rs_colw_add(self.o.writer_ptr(), rows)?;
                 sift_rs_mw_written(&mut *self.win.cast());
-                let _ = self.o.next_writer(self.o.w, false)?;
+                let _ = self.o.next_writer(false)?;
                 host_result!(sift_cpg_check_interrupts())?;
             }
             Ok(())

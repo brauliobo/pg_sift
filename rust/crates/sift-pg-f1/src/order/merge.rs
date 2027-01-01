@@ -14,7 +14,7 @@ use crate::seg::segment::Segment;
 use crate::seg_write::ColSegWriter as SiftColSegWriterC;
 use crate::table::col::api::SiftColSchema;
 use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering::Relaxed;
@@ -415,8 +415,7 @@ pub(crate) unsafe fn colk_merge_rs(
     unit_rows: u32,
     memory_kb: u64,
     cx: McxtRef<'_>,
-    cutfn: Option<crate::order::ColCutFnRs>,
-    cutarg: *mut c_void,
+    writers: Option<&mut dyn crate::order::UnitWriters>,
     slice: c_int,
     nslices: c_int,
     unit_base: u32,
@@ -527,7 +526,7 @@ pub(crate) unsafe fn colk_merge_rs(
             hi,
             tracker: inputs,
         };
-        cut_rows(w, super::CutInput::Merge(&mut m), schema, &ctx, unit_rows, cx, cutfn, cutarg, unit_base)
+        cut_rows(w, super::CutInput::Merge(&mut m), schema, &ctx, unit_rows, cx, writers, unit_base)
     }
 }
 #[inline]

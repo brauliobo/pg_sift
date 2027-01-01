@@ -300,7 +300,6 @@ fn make_room_inner(env: &BuildWriterEnvC) -> Result<(), SiftError> {
                     (env.budget / 1024) as u64,
                     sift_pg_base::pg::context(cx),
                     None,
-                    ptr::null_mut(),
                     0,
                     1,
                     0,

@@ -8,9 +8,8 @@ use crate::core::{SIFT_SB_PAGES, SiftColBatchC};
 use crate::seg_write::ColSegWriter as SiftColSegWriterC;
 use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SiftColDef, SiftColSchema};
 use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
-use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtRef, PgMemCtx};
@@ -294,7 +293,10 @@ fn cut_at(ctx: &OrderCtxC, refs: &[RowRefC], unit_rows: usize, slack: usize, spl
     }
     end
 }
-pub(crate) type ColCutFnRs = fn(*mut c_void, *mut SiftColSegWriterC, bool) -> Result<*mut SiftColSegWriterC, SiftError>;
+/// Where cut units go. `open` says that the next unit continues the key run of the last one.
+pub(crate) trait UnitWriters {
+    fn next_writer(&mut self, open: bool) -> Result<*mut SiftColSegWriterC, SiftError>;
+}
 enum CutInput<'a, 'c> {
     Rows(&'a mut [RowRefC]),
     Merge(&'a mut merge::MergeSrc<'c>),
@@ -306,8 +308,7 @@ unsafe fn cut_rows(
     ctx: &OrderCtxC,
     unit_rows: u32,
     cx: McxtRef<'_>,
-    cutfn: Option<ColCutFnRs>,
-    cutarg: *mut c_void,
+    mut writers: Option<&mut dyn UnitWriters>,
     seq0: u32,
 ) -> Result<c_int, SiftError> {
     unsafe {
@@ -357,7 +358,7 @@ unsafe fn cut_rows(
                     }
                     let end = cut_at(ctx, &win[whead..], ur, slack, &mut split);
                     sort_by_tid(&mut win[whead..whead + end], &mut tp, &mut tmp);
-                    if cutfn.is_some() && (win.len() - whead) == end && !eof {
+                    if writers.is_some() && (win.len() - whead) == end && !eof {
                         if let Some(r) = source.next_row()? {
                             win.push(r);
                         } else {
@@ -384,13 +385,13 @@ unsafe fn cut_rows(
             seq += 1;
             sift_pg_base::host_result!(sift_r3_ord_add_scoped_rows(&mut *out, &rows[..end]))?;
             if w.is_null() {
-                if let Some(cf) = cutfn {
-                    w = cf(cutarg, ptr::null_mut(), false)?;
+                if let Some(writers) = writers.as_deref_mut() {
+                    w = writers.next_writer(false)?;
                 }
             }
             sift_r3_ord_colw_add(w, out)?;
-            if let Some(cf) = cutfn {
-                w = cf(cutarg, w, open_after)?;
+            if let Some(writers) = writers.as_deref_mut() {
+                w = writers.next_writer(open_after)?;
             }
             if let CutInput::Merge(source) = &mut input {
                 source.done_rows(&win[whead..whead + end]);
@@ -433,7 +434,7 @@ pub unsafe fn sift_rs_colk_write(
         }
         sort_refs(&mut refs, &ctx);
         let units =
-            cut_rows(w, CutInput::Rows(&mut refs), schema, &ctx, unit_rows, cx, None, ptr::null_mut(), unit_base)?;
+            cut_rows(w, CutInput::Rows(&mut refs), schema, &ctx, unit_rows, cx, None, unit_base)?;
         *out = units;
         Ok(())
     }

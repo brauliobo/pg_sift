@@ -168,27 +168,19 @@ pub(crate) unsafe fn maint_buffer_request_rs(index: &HostRel) -> Result<(), Sift
         pg::run(|eb| pg::raw::maint_register_worker(index.as_ptr().cast(), 3, eb)).map(|_| ())
     }
 }
-pub(crate) unsafe extern "C" fn sift_cpg_mrg_same_leaves_cb(
-    a: *const SiftColSchema,
-    b: *const SiftColSchema,
-    idx: *mut c_void,
-) -> bool {
-    let c;
-    let mut eb = SiftErrBuf::default();
-    unsafe {
-        ({
-            let (status, value) = sift_pg_base::pg::pg_try_eb_or(&mut eb, 0, || {
-                u64::from(sift_pg_table::col_am::rel::sift_cschema_same_leaves(
-                    a.cast(),
-                    b.cast(),
-                    sift_pg_base::sys::pg_relation_desc(idx.cast()).cast(),
-                ))
-            });
-            c = value;
-            status
-        }) == SiftStatus::Ok
-            && c != 0
-    }
+pub(crate) fn same_leaves(old: &SiftColSchema, cur: &SiftColSchema, index: &HostRel) -> bool {
+    // SAFETY: both schemas are live, and the index is open, so its descriptor is.
+    let same = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let desc = sift_pg_base::sys::pg_relation_desc(index.as_ptr().cast()).cast();
+            sift_pg_table::col_am::rel::sift_cschema_same_leaves(
+                ptr::from_ref(old).cast(),
+                ptr::from_ref(cur).cast(),
+                desc,
+            )
+        })
+    };
+    same.unwrap_or(false)
 }
 pub(crate) unsafe fn sift_cpg_mrg_wbuf_decoded_cb(
     idx: &HostRel,
