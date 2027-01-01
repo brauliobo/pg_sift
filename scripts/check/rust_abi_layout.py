@@ -5,13 +5,15 @@ Reported is every struct of ours that lies by value, also through a wrapper such
 
 import re
 from bisect import bisect_right
+from hashlib import blake2s
 from collections import defaultdict
 from pathlib import Path
 
 from lint_file_cache import map_files
+from rust_abi_offsets import check_offsets, new_offsets, rust_reads
 
 _HERE = Path(__file__).resolve().parent
-TOOL_FILES = (_HERE / "rust_abi_layout.py",)
+TOOL_FILES = (_HERE / "rust_abi_layout.py", _HERE / "rust_abi_offsets.py")
 
 ITEM_RE = re.compile(r"^[ \t]*(?:pub(?:\([^)\n]*\))?[ \t]+)?(struct|union|enum)[ \t]+(\w+)", re.M)
 ALIAS_RE = re.compile(r"^[ \t]*(?:pub(?:\([^)\n]*\))?[ \t]+)?type[ \t]+(\w+)", re.M)
@@ -65,7 +67,7 @@ def _scan_layout_file(rel, raw_bytes):
     crate = rel.split("/")[2]
     aliases = [(crate, m[1]) for m in ALIAS_RE.finditer(text)]
     ends = [m.start() for m in re.finditer("\n", text)]
-    items = []
+    items, records = [], []
     for m in ITEM_RE.finditer(text):
         line = bisect_right(ends, m.start())
         above = line - 1
@@ -75,9 +77,15 @@ def _scan_layout_file(rel, raw_bytes):
         shape_s = shape[1] if shape else ""
         at = re.compile(r"[{(;]").search(text, m.end())
         body = text[at.start() + 1:closing(text, at.start())] if at and at[0] != ";" else ""
-        body = re.sub(r"//[^\n]*|#\[[^\]\n]*\]", "", body)
+        declaration = re.sub(r"//[^\n]*", "", body)
+        body = re.sub(r"#\[[^\]\n]*\]", "", declaration)
         fields = [re.sub(r"^\s*(?:pub(?:\([^)]*\))?\s+)?", "", f) for f in split_commas(body)]
         if at and at[0] == "{":
+            if m[1] == "struct":
+                names = {f.split(":", 1)[0].strip() for f in fields if ":" in f and not f.startswith("_")}
+                padded = bool(re.search(r"\b_\w*\s*:\s*\[u8;", body))
+                layout = blake2s("".join((shape_s + declaration).split()).encode(), digest_size=6).hexdigest()
+                records.append((rel, line + 1, m[2], names, padded, layout))
             fields = [f.split(":", 1)[1] for f in fields if ":" in f]
         held = ()
         if m[1] != "enum" and re.search(r"\bC\b", shape_s):
@@ -88,22 +96,27 @@ def _scan_layout_file(rel, raw_bytes):
                     imp_cache[name] = bool(re.search(rf"^\s*(?:pub(?:\([^)]*\))? )?use [^;]*\b{name}\b", text, re.M))
             held = tuple((name, imp_cache[name]) for name in names)
         items.append((m[2], rel, line + 1, m[1], shape_s, held, m[0].lstrip().startswith("pub")))
-    return aliases, items
+    return aliases, items, records, [(rel, *r) for r in rust_reads(text, closing)]
 
 
 def scan(rust_dir, use_cache=True):
     root = Path(rust_dir).parent
     items = [(p.relative_to(root).as_posix(), p) for p in sorted(Path(rust_dir).glob("crates/*/src/**/*.rs"))]
     types, aliases = defaultdict(list), set()
-    for f_aliases, f_items in map_files("rust-abi-layout", TOOL_FILES, items, _scan_layout_file, use_cache=use_cache):
+    records, reads = [], []
+    for f_aliases, f_items, structs, offsets in map_files("rust-abi-layout", TOOL_FILES, items, _scan_layout_file, use_cache=use_cache):
+        records.extend(structs)
+        reads.extend(offsets)
         aliases.update(f_aliases)
         for name, rel, line, kind, shape, held, public in f_items:
             types[name].append((rel, line, kind, shape, held, public))
-    return types, aliases
+    return types, aliases, records, reads
 
 
-def check_layout(rust_dir, use_cache=True):
-    (types, aliases), findings, seen = scan(rust_dir, use_cache=use_cache), [], set()
+def check_layout(rust_dir, use_cache=True, checked=(), c_reads=(), shifts=(), baseline=None):
+    types, aliases, records, reads = scan(rust_dir, use_cache=use_cache)
+    offsets = check_offsets(records, reads + list(c_reads), checked, shifts)
+    findings, seen = list(new_offsets(offsets, baseline)), set()
     crate = lambda file: file.split("/")[2]
     for outer, items in types.items():
         for file, _, kind, shape, held, _ in items:

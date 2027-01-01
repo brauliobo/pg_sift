@@ -43,6 +43,81 @@ def run_selftest(run_check, scratch_dir):
         f, stale, st = run_check(root, use_cache=False, check_sigs=True)
         assert not f and not stale and st["consts"] == 6 and st["structs"] == 2 and st["sigs"] == 3, f"clean failed: {f} {st}"
 
+        offsets = rs.with_name("offsets.rs")
+        offsets.write_text("""
+struct SiftOrderLineItem { count: u64, cost: u64 }
+#[repr(C)]
+struct OrderLineItemHdr { _head: [u8; 24], count: u64 }
+#[repr(C)]
+struct Packet { raw: [u8; 32] }
+fn read(p: *const SiftOrderLineItem, wire: &Packet, good: *const CSiftSmall) {
+    let bytes = p.cast::<u8>();
+    bytes.add(8);
+    p.byte_add(24);
+    read_u64(bytes, 24);
+    p.cast::<u8>().add(COUNT_OFF);
+    u64::from_ne_bytes(wire.raw[8..16].try_into().unwrap());
+    good.byte_add(8);
+    p.add(1);
+    p.byte_add(offset_of!(SiftOrderLineItem, cost));
+    // p.byte_add(33);
+}
+fn other(src: *const u8) { src.byte_add(OFF_OLITEM_COUNT); }
+fn cast(order: &Order) { order.line.cast::<SiftOrderLineItem>(); }
+fn erased(order: &Order) { order.line.cast::<u8>().add(8); }
+fn decode(page: &[u8]) { u64::from_ne_bytes(page[8..16].try_into().unwrap()); }
+""")
+        mirror = root / "src/offsets.c"
+        mirror.write_text("""
+typedef struct SiftOrderLineItem { long count; long cost; } SiftOrderLineItem;
+#define OLI_OFF_COST 8
+long count(SiftOrderLineItem *p) { return p->count; }
+long cost(SiftOrderLineItem *p) { return *(long *)((char *)p + 8); }
+""")
+        f, _, _ = run_check(root, use_cache=False)
+        assert sorted(x["symbol"].removeprefix("read ").removeprefix("other ") for x in f) == sorted([
+            "8", "24", "24", "COUNT_OFF", "8", "OFF_OLITEM_COUNT", "OrderLineItemHdr",
+            "C mirror", "OLI_OFF_COST", "8", "erased 8"]), f
+        mirror.unlink()
+        header = mirror.with_suffix(".h")
+        header.write_text("""
+#include <stdint.h>
+typedef struct SiftSession {
+    uint64_t id;
+#ifdef SIFT_TESTING
+    uint64_t stats;
+#endif
+    uint64_t handle;
+} SiftSession;
+""")
+        offsets.write_text("""
+/// C-ABI mirror of `SiftSession` (`src/offsets.h`).
+#[repr(C)]
+struct SiftSession {
+    id: u64,
+    #[cfg(feature = "testing")]
+    stats: u64,
+    handle: u64,
+}
+fn use_session(session: *const SiftSession) {
+    session.byte_add(16);
+    session.byte_add(16);
+}
+""")
+        baseline = root / "scripts/check/rust-offsets.baseline"
+        baseline.parent.mkdir(parents=True, exist_ok=True)
+        f, _, _ = run_check(root, use_cache=False)
+        assert len(f) == 2 and all(x["kind"] == "fixed_offset" for x in f), f
+        baseline.write_text(f"1\trust/crates/demo/src/offsets.rs\tSiftSession\t{f[0]['layout']}\tuse_session 16\n")
+        f, _, _ = run_check(root, use_cache=False)
+        assert len(f) == 1 and "handle moves" in f[0]["c"], f
+        offsets.write_text(offsets.read_text().replace("stats: u64", "stats: [u64; 2]"))
+        f, _, _ = run_check(root, use_cache=False)
+        assert sorted(x["kind"] for x in f) == ["fixed_offset", "fixed_offset", "testing_layout"], f
+        baseline.unlink()
+        header.unlink()
+        offsets.unlink()
+
         rs.write_text(
             'pub unsafe extern "C" fn demo_slot(x: u64) -> bool { true }\n'
             "pub const SIFT_FLAG_A: u32 = 1 << 6;\npub const SIFT_DEMO_TWO: u32 = 3;\n"
@@ -129,5 +204,5 @@ def run_selftest(run_check, scratch_dir):
             f, _, _ = run_check(root, use_cache=False)
             assert any(want in x["c"] + x["rust"] for x in f), f"missed {want}: {line}: {f}"
 
-    print("rust-abi: selftest passed (consts, enums, structs, asserts, allowlist, sig argc/width/sign/ptr/ret/struct-size, header context, unprobed, trampolines)")
+    print("rust-abi: selftest passed (consts, enums, structs, fixed offsets, testing layouts, asserts, allowlist, sig argc/width/sign/ptr/ret/struct-size, header context, unprobed, trampolines)")
     return 0

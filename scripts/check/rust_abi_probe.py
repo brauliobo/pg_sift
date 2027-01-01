@@ -123,12 +123,15 @@ def probe_pg(pg_syms, pg_inc, pg_cpp, src_dir):
         m = len(chunk) // 2; res = run_chunk(chunk[:m]); res.update(run_chunk(chunk[m:])); return res
     return run_chunk(sorted(pg_syms.items()))
 
-def probe_c_ground_truth(src_dir, header_items, pg_syms, header_bytes, use_cache=True):
+def probe_c_ground_truth(src_dir, header_items, pg_syms, header_bytes, use_cache=True, testing=False):
     pg_inc = subprocess.check_output(["pg_config", "--includedir-server"], text=True).strip()
     pg_cpp = subprocess.check_output(["pg_config", "--cppflags"], text=True).strip().split()
     pg_ver = subprocess.check_output(["pg_config", "--version"], text=True).strip()
     cc_ver = subprocess.check_output(["cc", "--version"], text=True).splitlines()[0].strip()
     h = hashlib.sha256(f"{PROBE_VERSION}\0{cc_ver}\0{pg_ver}\0{pg_inc}\0".encode())
+    if testing:
+        pg_cpp.append("-DSIFT_TESTING")
+        h.update(b"testing\0")
     for hdr, raw in sorted(header_bytes.items()): h.update(hdr.encode() + b"\0" + hashlib.sha256(raw).digest())
     users = scan_includes(src_dir)
     h.update(json.dumps([header_items, pg_syms, users], sort_keys=True).encode())

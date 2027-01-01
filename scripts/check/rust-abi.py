@@ -13,6 +13,7 @@ truth compiled from src/**/*.h, src/**/*.c, and PostgreSQL server headers:
      return type, and parameter ABI class/width/signedness/pointer/struct-size.
   5. Trampoline calls (`tfn`/`try_fn`/`tf!`) vs the C `case` that casts the pointer (rust_abi_tramp.py).
   6. Structs by value inside a `#[repr(C)]` struct: each has a `repr` of its own (rust_abi_layout.py).
+  7. Fixed byte offsets into Rust records without a verified C layout.
 
 A header that does not compile alone is probed after the includes that precede it in the
 files that include it. A C-named constant or struct that still yields no value is a finding.
@@ -28,6 +29,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lint_file_cache import apply_nice, cache_enabled, map_files
 from rust_abi_layout import check_layout
+from rust_abi_offsets import c_reads
 from rust_abi_includes import callback_prototypes, c_header_bases, scan_c_source_files
 from pg_leaves import c_leaves, rust_leaves
 from rust_abi_probe import FLEXIBLE, probe_c_ground_truth
@@ -38,6 +40,7 @@ _HERE = Path(__file__).resolve().parent
 TOOL_FILES = (
     _HERE / "rust-abi.py",
     _HERE / "rust_abi_includes.py",
+    _HERE / "rust_abi_offsets.py",
     _HERE / "rust_abi_layout.py",
     _HERE / "rust_abi_probe.py",
     _HERE / "rust_abi_tramp.py",
@@ -278,10 +281,11 @@ def scan_c_headers(src_dir, use_cache=True):
             structs[sname].append((rel, is_td, is_u, fields))
     return macros, enums, structs, header_bytes
 
-def parse_rs_fields(body):
+def parse_rs_fields(body, testing=False):
     fields = []
     for part in split_top(body):
-        if any(m.group(1) in SKIP_CFG_FEATURES for m in CFG_FEAT_RE.finditer(part)): continue
+        if any(m[1] == "sb-shift-3" or (m[1] == "testing" and not testing) for m in CFG_FEAT_RE.finditer(part)): continue
+        if testing and re.search(r'#\[\s*cfg\(\s*not\(\s*feature\s*=\s*"testing"\s*\)\s*\)\]', part): continue
         part = re.sub(r"#\[(?:[^\[\]]|\[[^\]]*\])*\]", "", part).strip()
         if (m := re.match(r"(?:pub(?:\([^)]*\))?\s+)?(r#[A-Za-z_]\w*|[A-Za-z_]\w*)\s*:\s*(.+)$", part, re.S)):
             fields.append((m.group(1).removeprefix("r#"), re.sub(r"\s+", " ", m.group(2).strip())))
@@ -355,9 +359,12 @@ def _scan_one_rs_abi_file(rel, raw_bytes):
             if (mm := RS_MIRROR_RE.search(doc)): c_name, c_hdr = mm.group(1) or mm.group(2) or mm.group(4), mm.group(3) or mm.group(5)
             if c_hdr is None and (hm := C_HDR_REF_RE.search(doc)): c_hdr = hm.group(1)
             if c_hdr: c_hdr = c_hdr.removeprefix("src/")
-        fields = []
+        fields, testing_fields = [], None
         if opener == "{":
-            if (close := find_balanced(clean, sm.end() - 1)) > 0: fields = parse_rs_fields(clean[sm.end():close])
+            if (close := find_balanced(clean, sm.end() - 1)) > 0:
+                body = clean[sm.end():close]
+                fields = parse_rs_fields(body)
+                if '"testing"' in body: testing_fields = parse_rs_fields(body, testing=True)
         elif (close := clean.find(")", sm.end())) > 0:
             inner = re.sub(r"^(?:pub(?:\([^)]*\))?\s+)", "", clean[sm.end():close].strip()).rstrip(",")
             if inner: fields = [("0", re.sub(r"\s+", " ", inner))]
@@ -365,7 +372,7 @@ def _scan_one_rs_abi_file(rel, raw_bytes):
             "file": rel, "crate": crate, "line": line, "name": name, "vis": vis, "kind": kind,
             "is_transparent": is_tr, "explicit_align": int(am.group(1)) if am else None,
             "packed": int(pm.group(1)) if (pm and pm.group(1)) else (1 if pm else None),
-            "generic": gen, "fields": fields, "c_name": c_name, "c_hdr": c_hdr,
+            "generic": gen, "fields": fields, "testing_fields": testing_fields, "c_name": c_name, "c_hdr": c_hdr,
             "is_prefix": is_pre, "is_submember": is_sub, "hdr_refs": file_refs,
         })
     return consts, aliases, structs, enums, asserts, sigs
@@ -486,7 +493,7 @@ def eval_rust_expr(expr, target_ty, lookup_const, lookup_layout):
     res = ev(tree.body)
     return None if res is None else cast_value(res, target_ty)
 
-def resolve_all_rust(consts, aliases, structs, enums):
+def resolve_all_rust(consts, aliases, structs, enums, known=None):
     c_file, c_crate, c_owner, c_glob = {}, defaultdict(dict), {}, defaultdict(set)
     a_file, a_crate, a_glob = {}, defaultdict(dict), defaultdict(set)
     e_file, e_crate, e_glob = {}, defaultdict(dict), defaultdict(set)
@@ -558,7 +565,9 @@ def resolve_all_rust(consts, aliases, structs, enums):
     for _ in range(8):
         changed = False
         for i, (fl, cr, _, ow, nm, ty, expr, _) in enumerate(consts):
-            if i not in cvals and (v := eval_rust_expr(expr, ty, mk_const(cr, fl), mk_lay(cr, fl))) is not None:
+            if i in cvals: continue
+            v = known.get(i) if known is not None and "size_of" not in expr else eval_rust_expr(expr, ty, mk_const(cr, fl), mk_lay(cr, fl))
+            if v is not None:
                 cvals[i] = v; changed = True
                 if ow: c_owner[(cr, ow, nm)] = v
                 else: c_file[(fl, nm)] = c_crate[cr][nm] = v; c_glob[nm].add(v)
@@ -626,15 +635,16 @@ def _scan_c_sig_file(rel, raw_bytes):
                 if (r := _parse_c_sig_stmt(piece[:-1], False)): stmts.append(r)
             elif piece.endswith("{}"):
                 if (r := _parse_c_sig_stmt(piece, True)): stmts.append(r)
-    return rel, f_enums, f_typedefs, f_structs, stmts
+    return rel, f_enums, f_typedefs, f_structs, stmts, list(c_reads(raw))
 
 
-def scan_c_sigs(src_dir, c_struct_sizes, extra=(), use_cache=True):
+def scan_c_sigs(src_dir, c_struct_sizes, extra=(), use_cache=True, offsets=None):
     c_typedefs, c_enums, c_structs_set = {}, set(), set()
     sources = scan_c_source_files(src_dir)
     items = [(rel, raw.encode("utf-8", errors="ignore")) for rel, raw in (*sources, *extra)]
     parsed = map_files("rust-abi-csigs", TOOL_FILES, items, _scan_c_sig_file, use_cache=use_cache, pool_min=128)
-    for _rel, f_enums, f_typedefs, f_structs, _stmts in parsed:
+    for _rel, f_enums, f_typedefs, f_structs, _stmts, reads in parsed:
+        if offsets is not None: offsets.extend((_rel, *read) for read in reads)
         c_enums.update(f_enums)
         for k, v in f_typedefs: c_typedefs[k] = v
         c_structs_set.update(f_structs)
@@ -659,7 +669,7 @@ def scan_c_sigs(src_dir, c_struct_sizes, extra=(), use_cache=True):
         return c_struct_tag(t) if (t in c_structs_set or t in c_struct_sizes) else f"unknown:{t}"
 
     c_sigs = defaultdict(list)
-    for rel, _fe, _ft, _fs, stmts in parsed:
+    for rel, _fe, _ft, _fs, stmts, _reads in parsed:
         for name, ret_str, params in stmts:
             c_sigs[name].append((rel, classify_c(ret_str, False), [classify_c(p, True) for p in params]))
     return c_sigs
@@ -677,7 +687,8 @@ def check_signatures(src_dir, rs_sigs, rs_meta, c_structs, allow, used_allow, us
     a_file, a_crate, a_glob, er_file, er_crate, er_glob, l_file, l_crate, l_glob = rs_meta
     c_st_sizes = {}
     for (_, sn), (sz, _, _) in c_structs.items(): c_st_sizes.setdefault(sn, sz)
-    c_sigs = scan_c_sigs(src_dir, c_st_sizes, use_cache=use_cache)
+    offsets = []
+    c_sigs = scan_c_sigs(src_dir, c_st_sizes, use_cache=use_cache, offsets=offsets)
 
     def classify_rs(tstr, cr, fl, depth=0):
         if depth > 8: return "unknown"
@@ -736,7 +747,7 @@ def check_signatures(src_dir, rs_sigs, rs_meta, c_structs, allow, used_allow, us
             ek, rv, cv, hdr = best
             if (ek, fl, sym) in allow: used_allow.add((ek, fl, sym)); continue
             sig_findings.append({"kind": ek, "file": fl, "line": ln, "symbol": f"{sym} ({kind})", "rust": rv, "c": cv, "header": hdr})
-    return sig_findings, n_checked
+    return sig_findings, n_checked, offsets
 
 def load_allowlist(path):
     if not (path and path.is_file()): return set()
@@ -760,11 +771,14 @@ def same_field(rust, c):
     """Offset and size agree; a flexible array has no size in C."""
     return rust[0] == c[0] and (rust[1] == c[1] or not c[1])
 
-def run_check(root, allow_path=None, use_cache=True, check_sigs=False):
+def run_check(root, allow_path=None, use_cache=True, check_sigs=False, all_offsets=False):
     src_dir, rust_dir, allow = root / "src", root / "rust", load_allowlist(allow_path)
     c_macros, c_enums, c_st_idx, hdr_bytes = scan_c_headers(src_dir, use_cache=use_cache)
     rs_consts, rs_aliases, rs_structs, rs_enums, rs_asserts, rs_sigs = scan_rust_workspace(rust_dir, use_cache=use_cache)
     cvals, slays, mk_const, mk_lay, rs_meta = resolve_all_rust(rs_consts, rs_aliases, rs_structs, rs_enums)
+    test_structs = [dict(st, fields=st["testing_fields"]) if st["testing_fields"] is not None else st for st in rs_structs]
+    test_lays = resolve_all_rust(rs_consts, rs_aliases, test_structs, rs_enums, cvals)[1] if test_structs != rs_structs else slays
+    variants = {i for i, st in enumerate(rs_structs) if st != test_structs[i] or slays.get(i) != test_lays.get(i)}
     need_m, need_e, need_s, pg_syms = defaultdict(set), defaultdict(set), defaultdict(dict), {}
     for i, (_, _, _, ow, nm, _, _, _) in enumerate(rs_consts):
         if i not in cvals or ow is not None: continue
@@ -807,6 +821,14 @@ def run_check(root, allow_path=None, use_cache=True, check_sigs=False):
                   [(sn, info[0], info[1], sorted(info[2])) for sn, info in sorted(need_s.get(h, {}).items())])
                  for h in all_hdrs]
     c_vals, c_structs = probe_c_ground_truth(src_dir, hdr_items, pg_syms, hdr_bytes, use_cache=use_cache)
+    test_items = defaultdict(dict)
+    for i, st, cn, cdefs, is_pre in matched:
+        if i not in variants or i not in test_lays: continue
+        for hdr, td, union, fields in cdefs:
+            test_items[hdr].setdefault(cn, (td, union, set()))[2].update(test_lays[i][2].keys() & set(fields))
+    test_headers = [(h, [], [], [(n, td, u, sorted(fs)) for n, (td, u, fs) in sorted(items.items())])
+                    for h, items in sorted(test_items.items())]
+    test_c = probe_c_ground_truth(src_dir, test_headers, {}, hdr_bytes, use_cache=use_cache, testing=True)[1] if test_headers else {}
     findings, used_allow, n_consts, n_structs, n_fields = [], set(), 0, 0, 0
 
     def rec(kind, fl, line, sym, rv, cv, hdr):
@@ -830,7 +852,14 @@ def run_check(root, allow_path=None, use_cache=True, check_sigs=False):
         cl = cands[0][1][1] if len(cands) == 1 else "/".join(str(v) for _, (_, v) in cands)
         rec("const", fl, line, nm, rv, cl, f"src/{hl}" if hl != "pg_server" else "pg_server")
 
+    checked = set()
     for i, st, cn, cdefs, is_pre in matched:
+        if i in variants and i in test_lays:
+            size, align, fields = test_lays[i]
+            candidates = [test_c[(d[0], cn)] for d in cdefs if (d[0], cn) in test_c]
+            if not any((is_pre or (size, align) == (sz, al)) and all(same_field(fields[f], co) for f, co in offs.items() if f in fields)
+                       for sz, al, offs in candidates):
+                rec("testing_layout", st["file"], st["line"], st["name"], (size, align), f"check {cn} with SIFT_TESTING", cdefs[0][0])
         if i not in slays: continue
         rs_sz, rs_al, rs_offs = slays[i]
         ccands = [(d[0], c_structs[(d[0], cn)]) for d in cdefs if (d[0], cn) in c_structs]
@@ -838,8 +867,15 @@ def run_check(root, allow_path=None, use_cache=True, check_sigs=False):
             rec("unprobed", st["file"], st["line"], st["name"], f"struct {cn}", "no value", ",".join(f"src/{d[0]}" for d in cdefs))
             continue
         n_structs += 1
-        if any((is_pre or (rs_sz == csz and rs_al == cal)) and all(same_field(rs_offs[f], co) for f, co in cofs.items() if f in rs_offs)
-               for _, (csz, cal, cofs) in ccands): n_fields += len(ccands[0][1][2]); continue
+        matches = [cofs for _, (csz, cal, cofs) in ccands if (is_pre or (rs_sz == csz and rs_al == cal))
+                   and all(same_field(rs_offs[f], co) for f, co in cofs.items() if f in rs_offs)]
+        if matches:
+            n_fields += len(ccands[0][1][2])
+            if not is_pre and any(rs_offs.keys() & cofs.keys() for cofs in matches):
+                checked.update((hdr, cn) for hdr, *_ in cdefs)
+                if i not in variants:
+                    checked.add((st["file"], st["name"]))
+            continue
         hdr, (csz, cal, cofs) = ccands[0]
         if not is_pre:
             if rs_sz != csz: rec("struct_size", st["file"], st["line"], f"{st['name']} (C: {cn})", rs_sz, csz, f"src/{hdr}")
@@ -863,11 +899,13 @@ def run_check(root, allow_path=None, use_cache=True, check_sigs=False):
         elif not is_pre and kind == "align_of" and val != cal: rec("assert_align", fl, line, f"{stn} (C: {cn})", val, cal, f"src/{hdr}")
         elif kind == "offset_of" and fld in cofs and val != cofs[fld][0]: rec("assert_offset", fl, line, f"{stn}.{fld} (C: {cn}.{fld})", val, cofs[fld][0], f"src/{hdr}")
 
-    sig_findings, n_sigs = check_signatures(src_dir, rs_sigs, rs_meta, c_structs, allow, used_allow, use_cache=use_cache)
+    sig_findings, n_sigs, offsets = check_signatures(src_dir, rs_sigs, rs_meta, c_structs, allow, used_allow, use_cache=use_cache)
     if check_sigs: findings.extend(sig_findings)
     tramp_findings, n_tramps = check_trampolines(root, sys.modules[__name__], use_cache=use_cache)
     findings.extend(tramp_findings)
-    findings.extend(check_layout(rust_dir, use_cache=use_cache))
+    shifts = {rs_structs[i]["name"]: (slays[i][2], test_lays[i][2]) for i in variants if i in slays and i in test_lays}
+    baseline = None if all_offsets else root / "scripts/check/rust-offsets.baseline"
+    findings.extend(check_layout(rust_dir, use_cache=use_cache, checked=checked, c_reads=offsets, shifts=shifts, baseline=baseline))
     stale = sorted(k for k in (allow - used_allow) if check_sigs or not k[0].startswith("sig_"))
     return findings, stale, {"consts": n_consts, "structs": n_structs, "fields": n_fields, "headers": len(all_hdrs), "sigs": n_sigs, "sig_mismatches": len(sig_findings), "tramps": n_tramps}
 
@@ -877,11 +915,12 @@ def main():
     for fl, hlp in (("--selftest", "run self-test suite"), ("--no-cache", "ignore disk cache"),
                     ("--sigs", "enforce extern C signature checks"), ("--report", "Markdown table"), ("--json", "JSON output")):
         ap.add_argument(fl, action="store_true", help=hlp)
+    ap.add_argument("--all-offsets", action="store_true", help="include existing fixed-offset readers")
     ap.add_argument("--root", default=None, help="repository root")
     args = ap.parse_args()
     if args.selftest: return run_selftest(run_check, tempfile.gettempdir())
     t0, root = time.monotonic(), Path(args.root).resolve() if args.root else Path(__file__).resolve().parents[2]
-    findings, stale_allow, stats = run_check(root, allow_path=root / ALLOW_FILE, use_cache=not args.no_cache, check_sigs=args.sigs)
+    findings, stale_allow, stats = run_check(root, allow_path=root / ALLOW_FILE, use_cache=not args.no_cache, check_sigs=args.sigs, all_offsets=args.all_offsets)
     elapsed = time.monotonic() - t0
     if args.json: print(json.dumps({"findings": findings, "stale_allow": stale_allow, "stats": stats, "elapsed": round(elapsed, 3)}, indent=2))
     elif args.report:
@@ -889,7 +928,9 @@ def main():
         for x in findings: print(f"| {x['kind']} | `{x['file']}:{x['line']}` | `{x['symbol']}` | `{x['rust']}` | `{x['c']}` | `{x['header']}` |")
         print(f"\nrust-abi: {len(findings)} mismatch(es), {len(stale_allow)} stale allowlist ({stats['consts']} consts, {stats['structs']} structs, {stats['fields']} fields, {stats['sigs']} sigs [{stats['sig_mismatches']} drift], {stats['tramps']} trampoline calls, {stats['headers']} headers, {elapsed:.2f}s)")
     else:
-        for x in findings: print(f"{x['file']}:{x['line']}: [{x['kind']}] {x['symbol']}: rust={x['rust']} != c={x['c']} ({x['header']})")
+        for x in findings:
+            detail = x["c"] if x["kind"] == "fixed_offset" else f"rust={x['rust']} != c={x['c']}"
+            print(f"{x['file']}:{x['line']}: [{x['kind']}] {x['symbol']}: {detail} ({x['header']})")
         for k, fl, sym in stale_allow: print(f"{ALLOW_FILE}: stale allowlist entry: {k}\t{fl}\t{sym}")
         sig_note = f"{stats['sigs']} sigs" if args.sigs else f"{stats['sigs']} sigs ({stats['sig_mismatches']} drift; pass --sigs)"
         print(f"rust-abi: {len(findings)} mismatch(es), {len(stale_allow)} stale allowlist ({stats['consts']} consts, {stats['structs']} structs, {stats['fields']} fields, {sig_note}, {stats['tramps']} trampoline calls, {stats['headers']} headers, {elapsed:.2f}s)")
