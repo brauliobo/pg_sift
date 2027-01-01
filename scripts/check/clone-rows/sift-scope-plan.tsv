@@ -113,11 +113,6 @@
 1	text	a quoted name is not closed or is empty
 1	text	a window of the facts is read from the ring of their time le
 1	text	expected a number from 1 to 1000000 in max_multiplicity(..),
-1	text	has a nondeterministic collation, whose equal values may dif
-1	text	is a char(n) column, whose values are equal when they differ
-1	text	is a citext column, whose values are equal when they differ
-1	text	is a domain: declare the column with its base type, an integ
-1	text	is not an integer, text, varchar or uuid column
 1	text	scope qual in the ON clause of a join that keeps the scanned
 1	text	scope qual under an outer join that can null it
 1	text	the scope key is not bound by an equality or an IN list of c

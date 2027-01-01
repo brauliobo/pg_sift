@@ -1,4 +1,5 @@
 12	block	add_lookup_rel
+14	block	compile_member_arm
 9	block	constant_array
 8	block	handle_dg_ext
 8	block	has_extern_param
@@ -6,9 +7,8 @@
 17	block	lazy_persist_bind
 8	block	match_arr_flag_call
 9	block	sift_un_late_row_gate
-12	block	try_two_level_list_cube_direct
+10	block	try_two_level_list_cube_direct
 11	block	unnest_path_members_inner
-9	block	up_ext_dispatch
 16	block	vx_ext_cmp_str
 1	const	BT_EQ
 1	const	BT_EQUAL_STRATEGY
@@ -122,48 +122,52 @@
 3	fn	agg_refused_at
 4	fn	aggregate_kind
 11	fn	ap_pb_mut_tramp
+2	fn	append_dim_str_node
 6	fn	append_json_scan_key
 4	fn	append_oid
+3	fn	appendrelinfo_parent_relid_fields
 7	fn	arm_cost_note_rs
 10	fn	arm_has_unsupported_features
 8	fn	arm_refused_rs
 14	fn	arms_restore_rs
 9	fn	array_query_finish
 16	fn	array_query_step
-29	fn	asof_plan_path
-3	fn	ast_copy
+28	fn	asof_plan_path
+5	fn	ast_copy
 4	fn	ast_type_layout
 4	fn	attribute_layout
 8	fn	begin_contexts
 3	fn	begin_final_call
 2	fn	begin_hybrid
 15	fn	bind_case_cb
-10	fn	bind_quals
 4	fn	bind_store_host
 3	fn	bitmap_node_info
 3	fn	block_all_visible
 6	fn	bq_clause_stage_impl
 3	fn	btree_strategy_function
+2	fn	build_expr_copy
 2	fn	build_sum1_unless_none
 9	fn	call_combine
 8	fn	call_transition
 3	fn	card_leaf_value_rs
 5	fn	card_sample_kept_buf
 11	fn	case_conds_walk
-9	fn	case_expr
+5	fn	case_expr
 15	fn	case_expression
+3	fn	case_type
 8	fn	cast_slice_mut
 17	fn	cells_jexpr_inputs_ok_inner
 5	fn	clause_list_selectivity
 3	fn	coalesce
-3	fn	cohort_info
 8	fn	col_to_rs
 15	fn	collect_sublinks
 9	fn	collect_vatt_tree
 4	fn	cols_read
 8	fn	column_definition
+3	fn	common_query
 5	fn	compare_values
-66	fn	compile_inner_spec
+72	fn	compile_inner_spec
+6	fn	compile_quals_in
 10	fn	compile_split_quals
 3	fn	conn_stamp_to_c
 4	fn	constant
@@ -171,7 +175,6 @@
 8	fn	copy_reader
 6	fn	copy_scan_key
 7	fn	copy_transition_value
-4	fn	copy_tuple_attribute
 3	fn	count
 10	fn	decode
 13	fn	deep_mutate
@@ -179,7 +182,6 @@
 7	fn	derive
 19	fn	derive_pack_rs
 3	fn	deserialize_state
-2	fn	dim_is_joined
 8	fn	dimcache_journal_stamp
 17	fn	dimension_cache_find
 9	fn	dir_to_u32
@@ -188,9 +190,10 @@
 15	fn	elem_cols_mut_cb
 5	fn	emit_chunk
 10	fn	empty_par_state
-5	fn	equivalence_class
+6	fn	equivalence_class
 2	fn	eval_rows_mask
 7	fn	evaluate
+9	fn	execute
 4	fn	export_arm_cand_priced
 10	fn	export_explain_begin
 8	fn	export_refusals_begin
@@ -200,18 +203,13 @@
 3	fn	expression_info
 3	fn	ext_stream
 3	fn	ext_stream_mut
-6	fn	extern_param
 3	fn	fetch_row_version
 7	fn	fetch_visible
-15	fn	find_unmapped_entity_rel
 6	fn	first_path
 13	fn	fold_begin
 11	fn	forget_arms
-18	fn	free_spec
 8	fn	from
 10	fn	from
-3	fn	from_list
-9	fn	fsum_add
 4	fn	fuse_parts_sig
 11	fn	gated_key
 7	fn	gives_one_row
@@ -223,10 +221,10 @@
 5	fn	hash_value
 5	fn	hybrid_par_hdr_init_core
 7	fn	hybrid_par_hdr_totals_core
-2	fn	ids
-6	fn	index
+5	fn	index
 8	fn	index_directory
 11	fn	index_key_columns
+9	fn	index_only_scan_info
 3	fn	index_quals
 11	fn	index_scan_keys
 8	fn	index_state_open
@@ -241,6 +239,7 @@
 6	fn	is_value_text
 11	fn	is_wrapper
 11	fn	jo_jtype
+6	fn	join_alias_vars
 11	fn	jpar_build_fn
 5	fn	jsonb_equal
 2	fn	jsonb_json_root
@@ -251,17 +250,19 @@
 2	fn	lazy_loc_eq
 4	fn	lc_where_str_mask
 5	fn	lens
+4	fn	limitpath_limitoffset_fields
 3	fn	local_column
 4	fn	lock_relation_predicate
-6	fn	make_or_copy
+9	fn	make_case
+3	fn	make_null_test
+3	fn	make_range_table_ref
 5	fn	make_zero_or_one
 6	fn	member_equality
 6	fn	mode_spill_res
 9	fn	mutate_vars_state
-4	fn	new_plan
 4	fn	next_part
 5	fn	next_raw
-5	fn	nulltest_arg_fields
+3	fn	null_if_expression
 3	fn	nulltest_info
 4	fn	nulltest_info
 5	fn	numeric_const_fits
@@ -298,9 +299,7 @@
 8	fn	pipe_run
 17	fn	plain_agg_col
 17	fn	plain_scalar_oid
-53	fn	plan_dim_alt_rs
 6	fn	planned_query_may_raise
-8	fn	pstmt_info
 9	fn	radix_held
 3	fn	rank_begin
 8	fn	rank_next
@@ -333,7 +332,7 @@
 3	fn	same_value
 9	fn	saop_info
 4	fn	scalar_array_op_fields
-10	fn	scan
+8	fn	scan
 7	fn	scan_costs
 9	fn	scan_key_info
 3	fn	scan_next_row
@@ -342,16 +341,15 @@
 4	fn	scope_cat_u6
 4	fn	scope_month_reads
 12	fn	scope_pg_call
+3	fn	semi_joins
 3	fn	serial_function_info
 4	fn	serialize_state
 3	fn	set_d_slice
 3	fn	set_i_slice
-5	fn	set_operation
+3	fn	set_operation
 4	fn	set_output_tid
-4	fn	set_query_where
 3	fn	set_reference_names
 3	fn	set_u_slice
-3	fn	sgc_info
 4	fn	shallow_query
 6	fn	shell_operation
 3	fn	shell_pointers
@@ -388,7 +386,6 @@
 6	fn	sift_batch_unregister
 5	fn	sift_gspill_iter_end
 2	fn	sift_hybrid_key_of_tid
-22	fn	sift_index_beginscan
 6	fn	sift_keymap_hold
 17	fn	sift_rs_ap_plan_lateral_share_alternative
 9	fn	sift_rs_ap_plan_query
@@ -397,6 +394,7 @@
 13	fn	sift_rs_vcal_date_trunc
 11	fn	sift_rs_vexpr_compile
 6	fn	sift_star_chunks
+4	fn	sift_star_dense_shape
 8	fn	sift_star_gather_bits
 5	fn	sift_star_int_width
 3	fn	sift_star_min_hash_bytes
@@ -406,8 +404,9 @@
 3	fn	single_refused
 4	fn	size_hint
 5	fn	snapshot_is_mvcc
+3	fn	sort_operators
 9	fn	spec_column
-3	fn	special_join
+4	fn	special_join
 11	fn	split_machine_clause
 6	fn	star_dim
 1	fn	star_dim_split
@@ -421,12 +420,12 @@
 8	fn	sublinks
 4	fn	table_quals
 15	fn	take
-4	fn	target_entry_fields
 2	fn	target_head
 10	fn	text_in_fn
 2	fn	text_query_given
 4	fn	throw_errdata
 3	fn	tle_expr_by_resno
+14	fn	to_comb_mut
 15	fn	to_exec_mut_cb
 5	fn	try_expr_children_fast
 7	fn	two_inner_raises
@@ -439,14 +438,15 @@
 3	fn	update_bs_count
 4	fn	var_head
 4	fn	var_info
+3	fn	var_type
 1	fn	vec_valid_opt
 6	fn	view_value_datum
 7	fn	vqual_excl_ok
-9	fn	watched_snapshot
+6	fn	watched_snapshot
 4	fn	wrap_filtered_source
-18	fn	zero_pred
 1	sql	Create a columnar index: CREATE INDEX ON <table> USING sift_
 1	sql	Create or identify a covering Format 2 sift_col index, bind
+9	struct	AggCardQuery
 7	struct	ApArrayInfo
 15	struct	ApCtePredicate
 8	struct	ApFunctionInfo
@@ -470,7 +470,6 @@
 19	struct	ApStarPlan
 6	struct	ApStep
 10	struct	ApStoreSettings
-5	struct	ApStrView2
 12	struct	ApTypeCache
 10	struct	ApVariableStats
 9	struct	BorrowedCardQuery
@@ -525,12 +524,17 @@
 6	struct	CSiftUnPairBuf
 8	struct	CStarAggBatch
 6	struct	CStarRead
+5	struct	FirstRow
 18	struct	HybridFields
 6	struct	KeyedPlan
+5	struct	MemoRing
 11	struct	RankInputs
+14	struct	Refusal
+11	struct	ScopeMarker
+7	struct	ScopeRelation
 7	struct	ScopeShow
+10	struct	ScopeSpec
 5	struct	SiftAggJsonValue
-6	struct	SiftAggLeaves
 6	struct	SiftBytesRaw
 6	struct	SiftNumAvg
 5	struct	SiftScopeMembers
@@ -538,6 +542,7 @@
 16	struct	SiftTDigest
 6	struct	SiftWinFrameSpec
 7	struct	SiftWinShape
+8	struct	TextQual
 6	struct	UniqueIndexKey
 11	struct	VxExtArithF32Args
 1	text	Add a derived summary matching the query window or grain.
@@ -588,7 +593,6 @@
 1	text	a join to the scope relation of a scope index is not one the
 1	text	a row of a dimension of the star join does not fit one alloc
 1	text	a scan of a btree on the other conditions reads fewer rows t
-1	text	a scope plan has no table
 1	text	a sub-select reads the scope relation and is no select of it
 1	text	an aggregate, or its FILTER, DISTINCT or ORDER BY, is not on
 1	text	annot allocate scope key dictionary

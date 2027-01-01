@@ -66,7 +66,7 @@ sift-pg-agg-exec raw_ptr 1942
 sift-pg-agg-plan extern_c 662
 sift-pg-agg-plan many_args 204
 sift-pg-agg-plan out_param 256
-sift-pg-agg-plan raw_ptr 1585
+sift-pg-agg-plan raw_ptr 1550
 sift-pg-agg-plan-cold extern_c 23
 sift-pg-agg-plan-cold many_args 2
 sift-pg-agg-plan-cold out_param 6

@@ -28,7 +28,6 @@
 2	fn	fmt
 2	fn	hist_fences
 12	fn	next
-8	fn	notice_err
 6	fn	pairs_multiset_index
 8	fn	pay_ht_insert
 3	fn	pg_hash_combine

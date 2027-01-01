@@ -466,8 +466,8 @@
 14	fn	sift_rs_plan_cache_retire
 17	fn	sift_rs_scope_build_member_router
 9	fn	sift_rs_scope_layout
-10	fn	sift_rs_scope_route_member
-8	fn	sift_rs_scope_topk_paths
+14	fn	sift_rs_scope_route_member
+16	fn	sift_rs_scope_topk_paths
 3	fn	sift_rs_store_xact_end
 11	fn	sift_scope_base_bins_write
 11	fn	sift_scope_list_meas_write

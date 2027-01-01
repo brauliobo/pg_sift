@@ -85,6 +85,7 @@
 6	struct	SiftScopeReadMask
 10	struct	SiftSecInput
 27	struct	SiftSlabCacheKey
+33	struct	SiftStarLazy
 12	struct	SiftStoreQuals
 9	struct	SiftTblCursor
 28	struct	SiftTblScan
