@@ -3,7 +3,7 @@ use crate::abi::consts::SIFT_SEG_VALRUN;
 use crate::abi::consts::{FIRST_DATA_BLKNO, SIFT_LANES, SIFT_PT_SEGHEADER, SIFT_PT_WBUFDATA};
 use crate::crt::host::io_meta::SnapInfo;
 pub(crate) use crate::crt::host::io_meta::{
-    DirView, Visit, palloc_extents, sift_r3_host_store_removable, sift_r3_host_verify_call_visit,
+    DirView, ExtentVisit, palloc_extents, sift_r3_host_store_removable, sift_r3_host_verify_call_visit,
     sift_r3_host_verify_freelist_walk, sift_r3_host_verify_gate19, sift_r3_host_verify_hwm,
     sift_r3_host_verify_page_in_flight, sift_r3_host_verify_read_seg_extents, sift_r3_host_verify_read_wbuf_lanes,
     sift_r3_host_verify_rel_nblocks, sift_r3_host_verify_wbuf_next, snap_info,
@@ -83,7 +83,7 @@ struct BlockMap<'a> {
     index: &'a HostRel,
     hwm: u32,
     set: BlockBitset,
-    visit: Visit,
+    visit: ExtentVisit,
     pending: bool,
     err: Option<SiftError>,
 }
@@ -172,7 +172,7 @@ fn mark_wbuf(m: &mut BlockMap<'_>, s: &CSegEntry) -> Result<(), SiftError> {
     }
     Ok(())
 }
-fn referenced_blocks(index: &HostRel, info: &SnapInfo<'_>, visit: Visit) -> Result<BlockBitset, SiftError> {
+fn referenced_blocks(index: &HostRel, info: &SnapInfo<'_>, visit: ExtentVisit) -> Result<BlockBitset, SiftError> {
     let hwm = sift_r3_host_verify_hwm(index)?;
     let mut m = BlockMap { index, hwm, set: BlockBitset::new(), visit, pending: false, err: None };
     for s in info.segs {
@@ -231,7 +231,7 @@ pub(crate) unsafe fn sift_rs_r3_store_extent_map(
     unsafe {
         let index = &*index;
         let res = DirView::published(index)
-            .and_then(|view| referenced_blocks(index, &view.info(), Visit { f: visit, arg }).map(|_| ()));
+            .and_then(|view| referenced_blocks(index, &view.info(), ExtentVisit { f: visit, arg }).map(|_| ()));
         match res {
             Ok(()) => SiftStatus::Ok,
             Err(e) => write_error(err, &e),
@@ -257,7 +257,7 @@ pub unsafe fn sift_rs_r3_store_segment_blocks_since(
             index,
             hwm,
             set: BlockBitset::new(),
-            visit: Visit { f: None, arg: core::ptr::null_mut() },
+            visit: ExtentVisit { f: None, arg: core::ptr::null_mut() },
             pending: false,
             err: None,
         };
@@ -308,7 +308,7 @@ fn orphans(index: &HostRel) -> Result<(DirView<'_>, BlockBitset), SiftError> {
     let mut set = BlockBitset::new();
     {
         let info = view.info();
-        let referenced = referenced_blocks(index, &info, Visit { f: None, arg: core::ptr::null_mut() })?;
+        let referenced = referenced_blocks(index, &info, ExtentVisit { f: None, arg: core::ptr::null_mut() })?;
         let buffers: HashSet<u64> =
             info.segs.iter().filter(|s| s.kind != SIFT_SEG_IMMUTABLE).map(|s| s.gen_id).collect();
         for b in FIRST_DATA_BLKNO..info.hwm {
@@ -389,5 +389,5 @@ fn verify_store(index: &HostRel) -> Result<(), SiftError> {
             return Err(SiftError::corrupt_index(format!("Generation {} appears twice in the directory.", s.gen_id)));
         }
     }
-    referenced_blocks(index, &info, Visit { f: None, arg: core::ptr::null_mut() }).map(|_| ())
+    referenced_blocks(index, &info, ExtentVisit { f: None, arg: core::ptr::null_mut() }).map(|_| ())
 }

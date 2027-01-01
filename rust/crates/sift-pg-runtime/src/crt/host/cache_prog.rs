@@ -116,8 +116,16 @@ pub(crate) fn sift_r3_host_phase_visit(which: i32) {
     #[cfg(not(feature = "testing"))]
     let _ = which;
 }
-fn test_setting(read: fn() -> i32) -> i32 {
-    if cfg!(feature = "testing") { read() } else { 0 }
+/// A setting that only test builds have, else 0.
+macro_rules! test_setting {
+    ($name:ident) => {{
+        #[cfg(feature = "testing")]
+        // SAFETY: a setting of this backend.
+        let value = unsafe { super::pg_syms::$name as i32 };
+        #[cfg(not(feature = "testing"))]
+        let value = 0;
+        value
+    }};
 }
 /// A string of a static table of C.
 #[repr(transparent)]
@@ -235,14 +243,14 @@ super::host_fns! {
     pub(crate) fn sift_r3_host_cache_step_lookup() => { unsafe { pg::sift_crt_pg_track_lookup() }; };
     pub(crate) fn sift_r3_host_cache_guc_kb() -> i32 => unsafe { super::pg_syms::sift_backend_cache_kb };
     pub(crate) fn sift_r3_host_cache_max_conns() -> i32 => unsafe { super::pg_syms::MaxConnections };
-    pub(crate) fn sift_r3_host_cache_stress() -> bool => test_setting(|| unsafe { super::pg_syms::sift_cache_stress as i32 }) != 0;
+    pub(crate) fn sift_r3_host_cache_stress() -> bool => test_setting!(sift_cache_stress) != 0;
     pub(crate) fn sift_r3_host_prog_phase_count() -> i32 => unsafe { pg::sift_crt_pg_phase_count() as i32 };
     pub(crate) fn sift_r3_host_prog_resource_count() -> i32 => unsafe { pg::sift_crt_pg_resource_count() as i32 };
     pub(crate) fn sift_r3_host_prog_slots_limit() -> i32 => unsafe { pg::sift_crt_pg_progress_slots() as i32 };
     pub(crate) fn sift_r3_host_prog_table_try() -> *mut CProgressShm => unsafe { sift_dsm_try(PROGRESS_NAME.as_ptr(), PROGRESS_TOTAL, progress_dsm_init).cast() };
     pub(crate) fn sift_r3_host_my_pid() -> i32 => unsafe { sift_fc_host_my_pid() };
     pub(crate) fn sift_r3_host_my_db() -> u32 => unsafe { u64::from(super::pg_syms::MyDatabaseId) as u32 };
-    pub(crate) fn sift_r3_host_prog_test_off() -> bool => test_setting(|| unsafe { super::pg_syms::sift_test_progress_off as i32 }) != 0;
+    pub(crate) fn sift_r3_host_prog_test_off() -> bool => test_setting!(sift_test_progress_off) != 0;
     pub(crate) fn sift_r3_host_prog_resource_phase(res_id: i32) -> i32 => resources().get(res_id as usize).map_or(-1, |r| r.phase);
     pub(crate) fn sift_r3_host_prog_mutant1() -> bool => unsafe { pg::sift_crt_pg_progress_mutant() != 0 };
     pub(crate) fn sift_r3_host_prog_notices_enabled() -> bool => unsafe { pg::sift_crt_pg_notices() != 0 };
@@ -309,7 +317,7 @@ pub(crate) unsafe fn sift_r3_host_prog_copy_row(cx: *mut u8, row: &CProgressRow)
     }
 }
 pub(crate) fn sift_r3_host_prog_gate_check_maint(phase_seq: u64) {
-    let gate = test_setting(|| unsafe { super::pg_syms::sift_test_progress_gate as i32 });
+    let gate = test_setting!(sift_test_progress_gate);
     let is_bgw = vis_dsm::dsm_host_is_bgworker();
     if gate > 0 && gate == phase_seq as i32 && is_bgw {
         sift_rs_r3_progress_set_waiting(true);
@@ -318,7 +326,7 @@ pub(crate) fn sift_r3_host_prog_gate_check_maint(phase_seq: u64) {
     }
 }
 pub(crate) fn sift_r3_host_prog_gate_check_build(key: i32) {
-    let gate = test_setting(|| unsafe { super::pg_syms::sift_test_progress_gate as i32 });
+    let gate = test_setting!(sift_test_progress_gate);
     if gate == 10 {
         sift_rs_r3_progress_set_waiting(true);
         unsafe { pg_global::result(|| pg::sift_crt_pg_test_wait(i64::from(key))) };

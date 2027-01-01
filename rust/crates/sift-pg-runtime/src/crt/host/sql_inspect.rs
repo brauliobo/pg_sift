@@ -330,6 +330,7 @@ pub unsafe extern "C" fn sift_span_fail(what: *const c_char, need: usize, have: 
         pg_global::result(|| pg::sift_crt_pg_filter_build(msg.as_mut_ptr().cast()));
     }
 }
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_filter_build(tbm: *mut c_void, maxbytes: usize, mcxt: *mut HostMemCtx) -> *mut c_void {
     // SAFETY: C passes a bitmap of rows and the context of the filter.
     unsafe {

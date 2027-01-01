@@ -181,12 +181,12 @@ pub(crate) fn sift_r3_host_verify_gate19() -> Result<(), SiftError> {
 }
 /// The function of a C caller that is told of each extent, and its argument.
 #[derive(Clone, Copy)]
-pub(crate) struct Visit {
+pub(crate) struct ExtentVisit {
     pub(crate) f: CExtentVisitFn,
     pub(crate) arg: *mut c_void,
 }
 pub(crate) fn sift_r3_host_verify_call_visit(
-    visit: Visit,
+    visit: ExtentVisit,
     what: &CStr,
     gen_id: u64,
     start: u32,
