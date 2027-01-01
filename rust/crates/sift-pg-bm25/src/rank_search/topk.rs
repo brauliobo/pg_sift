@@ -66,14 +66,14 @@ impl TopKStorage {
         Self { tk, hits, ties: Vec::new(), lazy: Vec::new() }
     }
     pub(super) fn sync_ptrs(&mut self) {
-        fn opt_ptr<T>(v: &mut Vec<T>) -> (*mut T, i64, i64) {
-            let p = if v.is_empty() { ptr::null_mut() } else { v.as_mut_ptr() };
-            (p, v.capacity() as i64, v.len() as i64)
-        }
         self.tk.hit = self.hits.as_mut_ptr();
         self.tk.cap = self.hits.len() as i64;
-        (self.tk.tie, self.tk.tiecap, self.tk.ntie) = opt_ptr(&mut self.ties);
-        (self.tk.lazy, self.tk.lazycap, self.tk.nlazy) = opt_ptr(&mut self.lazy);
+        self.tk.tie = if self.ties.is_empty() { ptr::null_mut() } else { self.ties.as_mut_ptr() };
+        self.tk.tiecap = self.ties.capacity() as i64;
+        self.tk.ntie = self.ties.len() as i64;
+        self.tk.lazy = if self.lazy.is_empty() { ptr::null_mut() } else { self.lazy.as_mut_ptr() };
+        self.tk.lazycap = self.lazy.capacity() as i64;
+        self.tk.nlazy = self.lazy.len() as i64;
     }
 }
 #[inline]
@@ -522,7 +522,8 @@ pub(super) unsafe fn rank_zero_rs(r: &mut Ranker, stg: &mut TopKStorage) -> Resu
                         check_interrupts_err()?;
                         let p2 = &*r.plan;
                         let flt_ok = p2.filter.is_null() || FilterRows::borrow(&*p2.filter.cast()).has(key);
-                        let br_ok = p2.bridge.is_null() || eval_tidbridge_probe_tid(&*p2.bridge, key) != SIFT_TIDPROBE_NO;
+                        let br_ok =
+                            p2.bridge.is_null() || eval_tidbridge_probe_tid(&*p2.bridge, key) != SIFT_TIDPROBE_NO;
                         if flt_ok && br_ok {
                             let sure = ((pm.sure[(off - 1) / 64] >> ((off - 1) % 64)) & 1) != 0;
                             let seg_tag = if pm.recheck && !sure { -1 } else { -2 };

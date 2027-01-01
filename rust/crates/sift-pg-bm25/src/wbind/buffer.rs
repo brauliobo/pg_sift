@@ -16,13 +16,14 @@ use sift_bm25::wbuf_asm::WbufBloom;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const SIFT_MAX_TF: u32 = 255;
-fn eval_bool_children(node: EvalNodeView<'_>, is_and: bool, mut pred: impl FnMut(*const CEvalNode) -> bool) -> bool {
+fn eval_bool_children(node: EvalNodeView<'_>, is_and: bool, mut pred: impl FnMut(&CEvalNode) -> bool) -> bool {
     for &ch in node.children {
+        let child = unsafe { &*ch };
         if is_and {
-            if !pred(ch) {
+            if !pred(child) {
                 return false;
             }
-        } else if pred(ch) {
+        } else if pred(child) {
             return true;
         }
     }
@@ -41,8 +42,8 @@ unsafe fn node_may_match(p: &CSiftPlan, node: &CEvalNode, bloom: WbufBloom<'_>) 
                 !l.m.is_null() || l.gram || bloom.has(l.hash)
             }
             EN_NOT | EN_ALL => true,
-            EN_AND => eval_bool_children(nv, true, |ch| (&*ch).kind == EN_NOT || node_may_match(p, &*ch, bloom)),
-            EN_OR => eval_bool_children(nv, false, |ch| node_may_match(p, &*ch, bloom)),
+            EN_AND => eval_bool_children(nv, true, |ch| ch.kind == EN_NOT || node_may_match(p, ch, bloom)),
+            EN_OR => eval_bool_children(nv, false, |ch| node_may_match(p, ch, bloom)),
             _ => false,
         }
     }
@@ -152,8 +153,8 @@ fn doc_matches(p: &CSiftPlan, node: &CEvalNode, hit: &[bool], ph_ok: Option<&[bo
             EN_ALL => true,
             EN_LEAF => hit[nv.leaf()],
             EN_NOT => !doc_matches(p, &*nv.children[0], hit, ph_ok),
-            EN_AND => eval_bool_children(nv, true, |ch| doc_matches(p, &*ch, hit, ph_ok)),
-            EN_OR => eval_bool_children(nv, false, |ch| doc_matches(p, &*ch, hit, ph_ok)),
+            EN_AND => eval_bool_children(nv, true, |ch| doc_matches(p, ch, hit, ph_ok)),
+            EN_OR => eval_bool_children(nv, false, |ch| doc_matches(p, ch, hit, ph_ok)),
             _ => false,
         }
     }

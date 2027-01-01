@@ -102,8 +102,8 @@ fn indexed_leaf(p: &mut CSiftPlan, n: &CSiftQNode, at: Place) -> Result<*mut CEv
     unsafe {
         if n.kind == SQ_TERM as i32 {
             let word = opt_slice(n.text.cast(), n.textlen.max(0) as usize);
-            let (term, len) = field_term_in(p.mcxt.as_ref(), n.field, word)?;
-            return term_leaf(p, n, term, len, at, ptr::null());
+            let term = field_term_in(p.mcxt.as_ref(), n.field, word)?;
+            return term_leaf(p, n, term.as_mut_ptr().cast(), term.len() as c_int, at, ptr::null());
         }
         let term = pg_alloc_res::<u8>(p.mcxt.as_ref(), cap, false, false)?;
         let term_sl = opt_slice_mut(term, cap);
@@ -146,8 +146,8 @@ fn relax_phrase(
             }
             seen.insert(bytes, i);
             let k = if n.field != 0 {
-                let (term, len) = field_term_in(p.mcxt.as_ref(), n.field, bytes)?;
-                term_leaf(p, n, term, len, at, n)?
+                let term = field_term_in(p.mcxt.as_ref(), n.field, bytes)?;
+                term_leaf(p, n, term.as_mut_ptr().cast(), term.len() as c_int, at, n)?
             } else {
                 term_leaf(p, n, tptr, tlen, at, n)?
             };

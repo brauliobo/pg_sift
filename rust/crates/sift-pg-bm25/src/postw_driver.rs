@@ -7,7 +7,7 @@ use sift_bm25::posting::postw_driver::EmittedTermMeta;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CStreamWriter;
 #[inline]
-pub(crate) fn meta_to_c(m: &EmittedTermMeta, inline_pos: *const u8) -> SiftTermInfo {
+pub(crate) fn meta_to_c(m: &EmittedTermMeta, inline_pos: Option<&[u8]>) -> SiftTermInfo {
     SiftTermInfo {
         df: m.df,
         ldf: 0,
@@ -16,7 +16,7 @@ pub(crate) fn meta_to_c(m: &EmittedTermMeta, inline_pos: *const u8) -> SiftTermI
         codec_len: m.codec_len,
         nnib: m.nnib,
         pos_len: m.pos_len,
-        inline_pos,
+        inline_pos: inline_pos.map_or(core::ptr::null(), |p| p.as_ptr()),
         inline_keys: m.inline_keys,
         inline_tf: m.inline_tf,
         flags: m.flags,

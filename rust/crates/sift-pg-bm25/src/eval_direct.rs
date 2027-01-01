@@ -12,7 +12,7 @@ use crate::posting_tf_api::post_bounds;
 use crate::query_api::{sift_query_analyze, sift_query_parse};
 use crate::seg_abi::{CSiftSegment, seg_sr_release};
 use crate::{SIFT_OR_HEAP_MIN, SiftCur};
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 impl CSiftIndexState {
@@ -36,17 +36,17 @@ impl CSiftIndexState {
 ///
 /// # Safety
 /// `cx` must be a memory context.
-pub(crate) unsafe fn field_term_in(
-    cx: Option<&HostMemCtx>,
+pub(crate) unsafe fn field_term_in<'a>(
+    cx: Option<&'a HostMemCtx>,
     field: u8,
     word: &[u8],
-) -> Result<(*mut c_char, c_int), SiftError> {
+) -> Result<&'a mut [u8], SiftError> {
     let term = field_term(field, word);
     // SAFETY: the allocation holds the whole term.
     unsafe {
         let copy = pg_alloc_res::<u8>(cx, term.len(), false, false)?;
         crate::guard::write_slice(copy, &term);
-        Ok((copy.cast(), term.len() as c_int))
+        Ok(crate::guard::opt_slice_mut(copy, term.len()))
     }
 }
 #[inline]

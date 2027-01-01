@@ -270,8 +270,7 @@ impl PostwHost for PostingHost<'_> {
         let Some(cb) = &mut self.header else {
             return Ok(false);
         };
-        let inl_ptr = inline_pos.map_or(ptr::null(), |s| s.as_ptr());
-        let mut cinfo = meta_to_c(info, inl_ptr);
+        let mut cinfo = meta_to_c(info, inline_pos);
         cb(&mut cinfo)?;
         info.df = cinfo.df;
         info.post_off = cinfo.post_off;
@@ -344,11 +343,8 @@ impl CSiftPostingWriter {
         let mut host = self.output.host();
         host.header = header;
         let meta = self.driver.end_term(&mut host)?;
-        let inline = if meta.flags & (SIFT_TERM_POS | SIFT_TERM_INLINE) == (SIFT_TERM_POS | SIFT_TERM_INLINE) {
-            self.driver.inline_pos_buf.as_ptr()
-        } else {
-            ptr::null()
-        };
+        let inline = (meta.flags & (SIFT_TERM_POS | SIFT_TERM_INLINE) == (SIFT_TERM_POS | SIFT_TERM_INLINE))
+            .then(|| &self.driver.inline_pos_buf[..meta.pos_len as usize]);
         Ok(meta_to_c(&meta, inline))
     }
 
@@ -371,11 +367,8 @@ impl CSiftPostingWriter {
                 blob = dst;
             }
         }
-        let inline = if !has_blob && meta.flags & SIFT_TERM_POS != 0 {
-            self.driver.inline_pos_buf.as_ptr()
-        } else {
-            ptr::null()
-        };
+        let inline = (!has_blob && meta.flags & SIFT_TERM_POS != 0)
+            .then(|| &self.driver.inline_pos_buf[..meta.pos_len as usize]);
         *info = meta_to_c(&meta, inline);
         self.driver.term_done(&mut host);
         Ok(blob)

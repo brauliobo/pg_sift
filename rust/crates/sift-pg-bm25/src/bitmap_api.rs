@@ -21,20 +21,20 @@ use sift_pg_core::sys::runtime::cpu_api::SIFT_SIMD_MAX_C;
 static CUR_ISA: AtomicI32 = AtomicI32::new(SIFT_ISA_SCALAR);
 static REGISTERED: AtomicBool = AtomicBool::new(false);
 #[inline]
-fn kern_for_isa(isa: c_int) -> *const SiftKernels {
+fn kern_for_isa(isa: c_int) -> &'static SiftKernels {
     #[cfg(target_arch = "aarch64")]
     {
         match isa {
-            1 => &raw const sift_pg_core::bm25::simd::sift_kern_neon,
-            _ => &raw const sift_kern_scalar,
+            1 => &sift_pg_core::bm25::simd::sift_kern_neon,
+            _ => &sift_kern_scalar,
         }
     }
     #[cfg(not(target_arch = "aarch64"))]
     {
         match isa {
-            1 => &raw const sift_pg_core::bm25::simd::sift_kern_avx2,
-            2 => &raw const sift_pg_core::bm25::simd::sift_kern_avx512,
-            _ => &raw const sift_kern_scalar,
+            1 => &sift_pg_core::bm25::simd::sift_kern_avx2,
+            2 => &sift_pg_core::bm25::simd::sift_kern_avx512,
+            _ => &sift_kern_scalar,
         }
     }
 }
@@ -44,7 +44,7 @@ unsafe extern "C" fn bitmap_rebind(cpu: *const CSiftCpu) {
     if !(0..SIFT_NISA).contains(&isa) {
         isa = SIFT_ISA_SCALAR;
     }
-    sift_k.store(kern_for_isa(isa).cast_mut(), Ordering::Relaxed);
+    sift_k.store(core::ptr::from_ref(kern_for_isa(isa)).cast_mut(), Ordering::Relaxed);
     CUR_ISA.store(isa, Ordering::Relaxed);
 }
 #[unsafe(no_mangle)]
@@ -53,7 +53,7 @@ pub extern "C" fn sift_set_isa(isa: c_int) -> c_int {
     if !(0..SIFT_NISA).contains(&isa) || isa > detected {
         return 0;
     }
-    sift_k.store(kern_for_isa(isa).cast_mut(), Ordering::Relaxed);
+    sift_k.store(core::ptr::from_ref(kern_for_isa(isa)).cast_mut(), Ordering::Relaxed);
     CUR_ISA.store(isa, Ordering::Relaxed);
     1
 }
