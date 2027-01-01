@@ -17,7 +17,7 @@ use sift_col_am::order_latest::{
     run_grouped_topk, run_topk_limit, run_window_cut,
 };
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::{Const, Node, OpExpr, Query, RangeTblEntry, RowExpr, SortGroupClause, TargetEntry, Var};
 const F_ROW_NUMBER: u32 = 3100;
@@ -581,11 +581,11 @@ impl LatestHost for RsLatestHost {
         Ok(native_ast::sortref(sgc as *const _) as u32)
     }
 }
-pub(crate) fn window_cut_impl(q: *mut PgNode) -> Result<bool, SiftError> {
-    run_window_cut(&mut RsLatestHost, u64_p(q))
+pub(crate) fn window_cut_impl(q: Option<PgRef<'_, sift_pg_sys::pg::Query>>) -> Result<bool, SiftError> {
+    run_window_cut(&mut RsLatestHost, u64_p(q.as_ptr()))
 }
-pub(crate) fn first_value_distinct_impl(q: *mut PgNode) -> Result<bool, SiftError> {
-    run_first_value_distinct(&mut RsLatestHost, u64_p(q))
+pub(crate) fn first_value_distinct_impl(q: Option<PgRef<'_, sift_pg_sys::pg::Query>>) -> Result<bool, SiftError> {
+    run_first_value_distinct(&mut RsLatestHost, u64_p(q.as_ptr()))
 }
 pub(crate) fn topk_limit_impl(s: *mut PgNode) -> Result<(i32, Option<bool>), SiftError> {
     run_topk_limit(&mut RsLatestHost, u64_p(s))
