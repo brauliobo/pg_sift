@@ -192,11 +192,10 @@ pub(crate) unsafe fn read_bin_band_distinct(
             if c.row_count == 0 {
                 return Ok(());
             }
-            if (sp.bin_band_meas as u32) >= u32::from(c.shape.nmeas) {
+            let Some(ml) = crate::scope::exec::map_each::cube_leaf_at(c, meas_idx) else {
                 inexact_local = true;
                 return Ok(());
-            }
-            let ml = unsafe { &*c.leaf.add(meas_idx) };
+            };
             if (ml.zflags & SIFT_SLA_SKIP) != 0 || ((ml.zflags & SIFT_SLA_BINS) == 0 && ml.nnull < c.row_count) {
                 inexact_local = true;
                 return Ok(());
@@ -218,26 +217,9 @@ pub(crate) unsafe fn read_bin_band_distinct(
             }
             Ok(())
         };
-        let mut fb = None;
-        let ok = unsafe {
-            read_member(
-                sc,
-                sp,
-                st.time_grain,
-                w,
-                keys[0],
-                None,
-                None,
-                None,
-                &mut st.keys_read,
-                &mut st.inexact,
-                &mut fb,
-                &mut cb,
-            )?
-        };
-        if let Some(msg) = fb {
-            st.fallback = msg.as_ptr();
-        }
+        let mut read = crate::scope::exec::read::ReadProgress::begin(st);
+        let ok = unsafe { read_member(sc, sp, &mut read, w, keys[0], None, None, None, &mut cb)? };
+        read.finish(st);
         ok
     };
     if inexact_local {

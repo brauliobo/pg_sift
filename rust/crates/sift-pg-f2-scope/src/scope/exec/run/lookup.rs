@@ -4,15 +4,13 @@ use crate::scope::exec::run::exec::{emit_lookup_bucket, emit_zero_row};
 use crate::scope::exec::run::pg::{
     child_next, css_meta, cstring_to_text, datum_copy, list_str, output_attrs, scope_dict_text, slot_col, type_ops,
 };
-use crate::scope::exec::run::time_member::read_member;
 use crate::scope::exec::views::SpecView;
 use crate::scope::store::structs::ScopeHandle;
-use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC};
+use crate::shared::{CScopeSpec, SiftMeasMaskC};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::pg::TEXTOID;
 use sift_f2_agg::scope::merge_lookup::{SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MAP_KEY, SCOPE_LKEY_MEMBER};
-use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard, PgMemCtx};
 
@@ -293,39 +291,5 @@ pub(crate) unsafe fn pg_lookup_emit_bucket(
 ) -> Result<(), SiftError> {
     unsafe {
         emit_lookup_bucket(arg, sp, ext, key, grain, float_meas, grp_rep, bucket, member_id, dv, dn, lv, ln, aggs)
-    }
-}
-
-pub(crate) unsafe fn pg_scope_read_member_cb(
-    sc: &ScopeHandle,
-    sp: &CScopeSpec,
-    grain: u32,
-    w: &ScopeMonthWindowC,
-    key: i64,
-    filter_members: Option<&[i64]>,
-    keys_read: &mut u64,
-    inexact: &mut bool,
-    fallback: &mut Option<&'static core::ffi::CStr>,
-    cb: &mut impl FnMut(&SiftScopeCubeAccC, i64, i32) -> Result<(), SiftError>,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let (mut kr, mut inex) = (*keys_read, *inexact);
-        let res = read_member(
-            sc,
-            sp,
-            grain,
-            w,
-            key,
-            filter_members,
-            None,
-            None,
-            &mut kr,
-            &mut inex,
-            fallback,
-            &mut |cube, key, month, _| cb(cube, key, month),
-        );
-        *keys_read = kr;
-        *inexact |= inex;
-        res
     }
 }

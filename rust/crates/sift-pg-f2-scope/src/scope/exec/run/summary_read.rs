@@ -8,7 +8,7 @@ use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMonthTableC};
 use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::merge::ScopeMerge;
-use crate::scope::exec::read::{AllKeys, SummaryReader};
+use crate::scope::exec::read::{AllKeys, ReadProgress, SummaryReader};
 use crate::scope::exec::run::core::{bucket_datum, bucket_ok, scope_group_kr, scope_key_datum};
 use crate::scope::exec::run::exec::{add_row, dim_push_row};
 use crate::scope::exec::run::pg::{
@@ -191,18 +191,7 @@ pub(super) unsafe fn build_lc_filters(sp: &crate::shared::CScopeSpec, dict: &[&[
 pub(super) struct ListScan<'a> {
     pub sp: &'a crate::shared::CScopeSpec,
     pub derived: Option<super::execution::DerivedDim<'a>>,
-    pub merging: bool,
-    pub time_grain: u32,
-    pub keys_read: u64,
-    pub inexact: bool,
-    pub fallback: Option<&'static core::ffi::CStr>,
-}
-
-impl ListScan<'_> {
-    pub fn reject(&mut self, reason: &'static core::ffi::CStr) {
-        self.inexact = true;
-        self.fallback = Some(reason);
-    }
+    pub read: ReadProgress,
 }
 
 pub unsafe fn list_cube_run(
@@ -219,22 +208,9 @@ pub unsafe fn list_cube_run(
     } else {
         None
     };
-    let mut scan = ListScan {
-        sp,
-        derived,
-        merging: !tail.merge.is_null(),
-        time_grain: tail.time_grain,
-        keys_read: 0,
-        inexact: tail.inexact,
-        fallback: None,
-    };
+    let mut scan = ListScan { sp, derived, read: ReadProgress::begin(tail) };
     let result = scan_list_cube(&mut scan, st_ref, sc, w, keys);
-    let tail = unsafe { state_tail(st_ref) };
-    tail.inexact |= scan.inexact;
-    tail.keys_read += scan.keys_read;
-    if let Some(msg) = scan.fallback {
-        tail.fallback = msg.as_ptr();
-    }
+    scan.read.finish(unsafe { state_tail(st_ref) });
     result
 }
 
@@ -250,26 +226,26 @@ fn scan_list_cube(
         if sp.has_member_rel {
             return super::list_cube_member::list_cube_member_run(st, st_ref, sc, w);
         }
-        if st.merging {
-            st.reject(c"list cube summary has unrefreshed overlay changes");
+        if st.read.merging {
+            st.read.reject(c"list cube summary has unrefreshed overlay changes");
             return Ok(false);
         }
         let clean = crate::f2::scope::store::list::cube::list_cube_clean(sc);
         let Some(reader) = crate::f2::scope::store::list::cube::open_list_cube(sc, false) else {
-            st.reject(c"list cube section is missing or incomplete");
+            st.read.reject(c"list cube section is missing or incomplete");
             return Ok(false);
         };
         if sp.ngroup_dims > 0 {
             return list_cube_dim_run(st, st_ref, &reader, w, keys, clean);
         }
 
-        let setup_opt = prepare_lc_run(sp, &reader, w, &mut st.inexact, &mut st.fallback);
+        let setup_opt = prepare_lc_run(sp, &reader, w, &mut st.read.inexact, &mut st.read.fallback);
         let Some(setup) = setup_opt else {
             return Ok(false);
         };
         let naggs = setup.aggs.len();
         let Ok(base_dict) = reader.read_dict() else {
-            st.inexact = true;
+            st.read.inexact = true;
             return Ok(false);
         };
         let bound = sp.key_given || sp.key_rel;
@@ -282,7 +258,7 @@ fn scan_list_cube(
                         .iter()
                         .any(|a| a.attno == LC_ATT_PF_FACT_COUNT || a.attno == LC_ATT_PF_DISTINCT_MEMBER))
             {
-                st.reject(c"list cube lookup group requires clean summary");
+                st.read.reject(c"list cube lookup group requires clean summary");
                 return Ok(false);
             }
             return super::list_cube_overlay::run_list_cube_overlay(
@@ -309,17 +285,17 @@ fn scan_list_cube(
         let res = (|| -> Result<bool, SiftError> {
             let flts = build_lc_filters(sp, &dict);
             let arm_set = build_lc_arm_set(sp, &reader, &setup, &flts);
-            let env = LcFoldEnv { sp, w, time_grain: st.time_grain, setup: &setup, arms: &arm_set };
+            let env = LcFoldEnv { sp, w, time_grain: st.read.time_grain, setup: &setup, arms: &arm_set };
             let mut tab = ListCubeExecTable::new(naggs.max(1));
             if !w.empty {
                 let niter = if bound { keys.len() } else { reader.hdr.nkeys as usize };
                 for ki in 0..niter {
                     check_interrupts_rs()?;
                     let Some(sk) = next_lc_scope_key(&reader, bound, keys, ki) else {
-                        st.inexact = true;
+                        st.read.inexact = true;
                         return Ok(false);
                     };
-                    st.keys_read += 1;
+                    st.read.keys_read += 1;
                     if !fold_plain_key(st, &reader, &env, &mut tab, sk) {
                         return Ok(false);
                     }
@@ -327,8 +303,8 @@ fn scan_list_cube(
             }
             if sp.by_month {
                 for gk in &tab.keys {
-                    if !bucket_ok(sp, st.time_grain, gk.bucket)? {
-                        st.inexact = true;
+                    if !bucket_ok(sp, st.read.time_grain, gk.bucket)? {
+                        st.read.inexact = true;
                         return Ok(false);
                     }
                 }
@@ -351,10 +327,10 @@ fn scan_list_cube(
             let ok = emit_empty_lc_if_needed(
                 &EmptyLcCtx { sp, w, has_overall: arm_set.arms.iter().any(|&(_, m, _)| m == 0), stride },
                 &seen_buckets,
-                |b| bucket_ok(sp, st.time_grain, b),
+                |b| bucket_ok(sp, st.read.time_grain, b),
                 |gk, zeros| lc_emit_group(st_ref, gk, zeros, 0, true, &dict, LcEmitDims::default()),
             )?;
-            st.inexact |= !ok;
+            st.read.inexact |= !ok;
             Ok(ok)
         })();
         drop(_mcxt);
@@ -400,7 +376,7 @@ pub unsafe fn read_summary(
             return crate::scope::exec::run::gsets::read_bin_band_distinct(st_ref, sp, sc, w, keys);
         }
         if sp.by_member || spec_v.has_member_lookup() {
-            let (grain, mut keys_read, mut inexact) = (st.time_grain, st.keys_read, st.inexact);
+            let mut read = ReadProgress::begin(st);
             if sp.nlookups > 0 {
                 let (dx, ext) = (st.dx, st.dim_ext);
                 let kd = if st.emit_key && !keys.is_empty() {
@@ -412,28 +388,19 @@ pub unsafe fn read_summary(
                 } else {
                     0
                 };
-                let mut fb = None;
                 let ok = crate::f2::scope::exec::lookup_exec::sift_rs_scope_lookup_read_member(
                     sc,
                     sp,
                     Some(&dx),
                     Some(&ext),
-                    grain,
+                    &mut read,
                     w,
                     if keys.is_empty() { 0 } else { keys[0] },
                     kd,
                     keys.len() as u32,
                     st_ref,
-                    &mut keys_read,
-                    &mut inexact,
-                    &mut fb,
                 );
-                let st = state_tail(st_ref);
-                st.keys_read = keys_read;
-                st.inexact |= inexact;
-                if let Some(msg) = fb {
-                    st.fallback = msg.as_ptr();
-                }
+                read.finish(state_tail(st_ref));
                 return ok;
             }
             let mut rollup = SiftScopeCubeAccC::default();
@@ -446,27 +413,18 @@ pub unsafe fn read_summary(
                     *inexact |= state_tail(st_ref).inexact;
                     Ok(())
                 };
-                let mut fb = None;
                 let ok = read_member(
                     sc,
                     sp,
-                    grain,
+                    &mut read,
                     w,
                     keys[0],
                     None,
                     if sp.member_rollup { Some(&mut rollup) } else { None },
                     if sp.member_rollup { Some(&mut has_rollup) } else { None },
-                    &mut keys_read,
-                    &mut inexact,
-                    &mut fb,
                     &mut cb,
                 );
-                let st = state_tail(st_ref);
-                st.keys_read = keys_read;
-                st.inexact |= inexact;
-                if let Some(msg) = fb {
-                    st.fallback = msg.as_ptr();
-                }
+                read.finish(state_tail(st_ref));
                 ok?
             };
             if ok && sp.member_rollup {

@@ -45,6 +45,40 @@ impl<'a> AllKeys<'a> {
     }
 }
 
+/// Values a reader can keep while a row callback reborrows the scan.
+pub(crate) struct ReadProgress {
+    pub merging: bool,
+    pub time_grain: u32,
+    pub keys_read: u64,
+    pub inexact: bool,
+    pub fallback: Option<&'static core::ffi::CStr>,
+}
+
+impl ReadProgress {
+    pub(crate) fn begin(st: &super::run::abi::CScopeStateTail) -> Self {
+        Self {
+            merging: !st.merge.is_null(),
+            time_grain: st.time_grain,
+            keys_read: 0,
+            inexact: st.inexact,
+            fallback: None,
+        }
+    }
+
+    pub(crate) fn finish(self, st: &mut super::run::abi::CScopeStateTail) {
+        st.keys_read = st.keys_read.wrapping_add(self.keys_read);
+        st.inexact |= self.inexact;
+        if let Some(msg) = self.fallback {
+            st.fallback = msg.as_ptr();
+        }
+    }
+
+    pub(crate) fn reject(&mut self, reason: &'static core::ffi::CStr) {
+        self.inexact = true;
+        self.fallback = Some(reason);
+    }
+}
+
 pub(crate) struct SummaryReader<'a> {
     pub sp: &'a crate::shared::CScopeSpec,
     pub sc: &'a ScopeHandle,
@@ -84,10 +118,11 @@ impl SummaryReader<'_> {
     ) -> Result<bool, SiftError> {
         // SAFETY: the caller's promises are passed on.
         unsafe {
-            let mut inexact = false;
-            let done = self.w.empty || self.read_periods(st_ref, root, key, &mut inexact)?;
+            let mut read = ReadProgress::begin(state_tail(st_ref));
+            read.inexact = false;
+            let done = self.w.empty || self.read_periods(st_ref, root, key, &mut read)?;
             let st = state_tail(st_ref);
-            st.inexact |= inexact;
+            read.finish(st);
             Ok(done && !st.inexact)
         }
     }
@@ -97,17 +132,17 @@ impl SummaryReader<'_> {
         st_ref: &mut PgCustomScanState,
         root: Option<&SiftScopeL2RootC>,
         key: i64,
-        inexact: &mut bool,
+        read: &mut ReadProgress,
     ) -> Result<bool, SiftError> {
         // SAFETY: the caller's promises are passed on; each reader fills an empty cube.
         unsafe {
-            let st = state_tail(st_ref);
-            st.keys_read += 1;
+            state_tail(st_ref).keys_read += 1;
             let Self { sp, sc, q, w } = *self;
-            let grain = st.time_grain;
+            let grain = read.time_grain;
 
+            let inexact = &mut read.inexact;
             if grain != GRAIN_MONTH {
-                let splits_days = grain == GRAIN_DAY && !st.merge.is_null() && sp.month_shifted && sp.shift_months != 0;
+                let splits_days = grain == GRAIN_DAY && read.merging && sp.month_shifted && sp.shift_months != 0;
                 let mut add = |cube: &SiftScopeCubeAccC, key: i64, period: i32| add_row(st_ref, cube, key, period);
                 return Ok(!splits_days && read_non_month_grain(sc, sp, grain, root, key, *q, w, inexact, &mut add)?);
             }
@@ -122,9 +157,7 @@ impl SummaryReader<'_> {
                     continue;
                 }
                 if sp.time_type == DATEOID && sp.month_utc && !pg_scope_date_utc_safe(GRAIN_MONTH, month) {
-                    state_tail(st_ref).fallback =
-                        c"the months of the summary are those of UTC, not of the session time zone".as_ptr();
-                    *inexact = true;
+                    read.reject(c"the months of the summary are those of UTC, not of the session time zone");
                     return Ok(false);
                 }
                 let mut cube = OwnedCube::default();

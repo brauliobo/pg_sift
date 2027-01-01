@@ -217,24 +217,23 @@ fn smonth_find_at(tables: &[SiftScopeMonthTableC], mi: usize, mo: i32) -> Option
     }
 }
 
-pub unsafe fn read_member<F>(
+pub(crate) unsafe fn read_member<F>(
     sc: &ScopeHandle,
     sp: &CScopeSpec,
-    grain: u32,
+    read: &mut crate::scope::exec::read::ReadProgress,
     w: &ScopeMonthWindowC,
     key: i64,
     filter_members: Option<&[i64]>,
     mut rollup_out: Option<&mut SiftScopeCubeAccC>,
     mut has_rollup: Option<&mut bool>,
-    keys_read: &mut u64,
-    inexact: &mut bool,
-    fallback: &mut Option<&'static core::ffi::CStr>,
     add_row: &mut F,
 ) -> Result<bool, SiftError>
 where
     F: FnMut(&SiftScopeCubeAccC, i64, i32, &mut bool) -> Result<(), SiftError>,
 {
     unsafe {
+        let grain = read.time_grain;
+        let (inexact, fallback) = (&mut read.inexact, &mut read.fallback);
         if let Some(hr) = has_rollup.as_deref_mut() {
             *hr = false;
         }
@@ -269,7 +268,7 @@ where
             *inexact = true;
             return Ok(false);
         }
-        *keys_read = keys_read.wrapping_add(1);
+        read.keys_read += 1;
         if filter_members.is_some_and(|a| a.is_empty()) {
             return Ok(true);
         }

@@ -448,7 +448,7 @@ pub(super) fn fold_plain_key<S: SlcRangeSource>(
 ) -> bool {
     if env.setup.need_elem {
         let Ok(cells) = reader.read_key(sk, Some(&CAbiHost)) else {
-            st.inexact = true;
+            st.read.inexact = true;
             return false;
         };
         if !cells.is_empty() {
@@ -470,7 +470,7 @@ pub(super) fn fold_plain_key<S: SlcRangeSource>(
     }
     if env.setup.need_pf {
         let Ok(pf_opt) = reader.read_pf_key(sk, Some(&CAbiHost)) else {
-            st.inexact = true;
+            st.read.inexact = true;
             return false;
         };
         if let Some(pk) = pf_opt {
@@ -489,10 +489,10 @@ pub(super) fn fold_plain_key<S: SlcRangeSource>(
                 &env.arms.arm_plans,
                 &env.setup.aggs,
                 env.setup.val_nn_vidx,
-                &mut st.fallback,
+                &mut st.read.fallback,
             );
             if !ok {
-                st.inexact = true;
+                st.read.inexact = true;
                 return false;
             }
         }
@@ -628,33 +628,33 @@ pub(super) fn prepare_lc_dim_target<S: SlcRangeSource>(
     reader: &ListCubeReader<S>,
 ) -> Option<LcDimTarget> {
     let [dg] = SpecView::new(sp).dimensions().groups else {
-        st.reject(c"list cube dim requires a single scope dimension");
+        st.read.reject(c"list cube dim requires a single scope dimension");
         return None;
     };
     if !reader.is_day_bucketed() || !reader.has_dim() {
-        st.reject(c"list cube dim section is unavailable");
+        st.read.reject(c"list cube dim section is unavailable");
         return None;
     }
 
     if dg.join != -1 && dg.join != -2 {
-        st.reject(c"list cube dim join is unsupported");
+        st.read.reject(c"list cube dim join is unsupported");
         return None;
     }
     let Some(dim_desc) = reader.dim_descs().and_then(|ds| ds.iter().find(|d| i32::from(d.dim_idx) == dg.dim)).copied()
     else {
-        st.reject(c"list cube dim descriptor is missing");
+        st.read.reject(c"list cube dim descriptor is missing");
         return None;
     };
     if !dim_desc.is_complete() {
-        st.reject(c"list cube dim descriptor is incomplete");
+        st.read.reject(c"list cube dim descriptor is incomplete");
         return None;
     }
     if dg.join == -2 && st.derived.is_none() {
-        st.reject(c"list cube derived dim state not initialized");
+        st.read.reject(c"list cube derived dim state not initialized");
         return None;
     }
     let Ok(dim_dict_owned) = reader.read_dim_dict() else {
-        st.inexact = true;
+        st.read.inexact = true;
         return None;
     };
     Some(LcDimTarget {
@@ -692,7 +692,7 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
         };
         if env.base.setup.need_elem {
             let Ok(cells) = reader.read_dim_elem_key(sk, Some(&CAbiHost)) else {
-                st.inexact = true;
+                st.read.inexact = true;
                 return Ok(false);
             };
             let mut by_eval: HashMap<usize, Vec<LcCellC>> = HashMap::new();
@@ -723,7 +723,7 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
         }
         if env.base.setup.need_pf {
             let Ok(pf_opt) = reader.read_dim_pf_key(sk, Some(&CAbiHost)) else {
-                st.inexact = true;
+                st.read.inexact = true;
                 return Ok(false);
             };
             if let Some(pk) = pf_opt {
@@ -754,10 +754,10 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
                         &env.base.arms.arm_plans,
                         &env.base.setup.aggs,
                         env.base.setup.val_nn_vidx,
-                        &mut st.fallback,
+                        &mut st.read.fallback,
                     );
                     if !ok {
-                        st.inexact = true;
+                        st.read.inexact = true;
                         return Ok(false);
                     }
                 }
@@ -812,10 +812,10 @@ pub(super) fn prepare_lc_run_and_dict<S: SlcRangeSource>(
     reader: &ListCubeReader<S>,
     w: &ScopeMonthWindowC,
 ) -> Option<(LcRunSetup, Vec<Vec<u8>>)> {
-    let setup_opt = prepare_lc_run(sp, reader, w, &mut st.inexact, &mut st.fallback);
+    let setup_opt = prepare_lc_run(sp, reader, w, &mut st.read.inexact, &mut st.read.fallback);
     let setup = setup_opt?;
     let Ok(dict_owned) = reader.read_dict() else {
-        st.inexact = true;
+        st.read.inexact = true;
         return None;
     };
     Some((setup, dict_owned))
@@ -832,7 +832,7 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
     unsafe {
         let sp = st.sp;
         if !clean && !w.empty {
-            st.reject(c"list cube dim requires clean summary");
+            st.read.reject(c"list cube dim requires clean summary");
             return Ok(false);
         }
         let Some(target) = prepare_lc_dim_target(st, sp, reader) else {
@@ -852,7 +852,7 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
             let flts = build_lc_filters(sp, &dict);
             let arm_set = build_lc_arm_set(sp, reader, &setup, &flts);
             let env = LcDimFoldEnv {
-                base: LcFoldEnv { sp, w, time_grain: st.time_grain, setup: &setup, arms: &arm_set },
+                base: LcFoldEnv { sp, w, time_grain: st.read.time_grain, setup: &setup, arms: &arm_set },
                 target_dim_idx: target.dim_idx,
                 dim_kind: target.dim_kind,
                 dim_dict: &dim_dict,
@@ -864,18 +864,18 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
                 for ki in 0..niter {
                     check_interrupts_rs()?;
                     let Some(sk) = next_lc_scope_key(reader, bound, keys, ki) else {
-                        st.inexact = true;
+                        st.read.inexact = true;
                         return Ok(false);
                     };
-                    st.keys_read += 1;
+                    st.read.keys_read += 1;
                     if !fold_dim_key(st, reader, &env, &mut mapper, &mut tables, sk)? {
                         return Ok(false);
                     }
                 }
             }
             for tab in &tables {
-                if !lc_check_month_buckets(sp.by_month, &tab.keys, |b| bucket_ok(sp, st.time_grain, b))? {
-                    st.inexact = true;
+                if !lc_check_month_buckets(sp.by_month, &tab.keys, |b| bucket_ok(sp, st.read.time_grain, b))? {
+                    st.read.inexact = true;
                     return Ok(false);
                 }
             }
@@ -890,7 +890,7 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
             let ok = emit_empty_lc_if_needed(
                 &EmptyLcCtx { sp, w, has_overall: arm_set.arms.iter().any(|&(_, m, _)| m == 0), stride },
                 &seen_buckets,
-                |b| bucket_ok(sp, st.time_grain, b),
+                |b| bucket_ok(sp, st.read.time_grain, b),
                 |gk, zeros| {
                     lc_emit_group(
                         st_ref,
@@ -903,7 +903,7 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
                     )
                 },
             )?;
-            st.inexact |= !ok;
+            st.read.inexact |= !ok;
             Ok(ok)
         })();
         drop(_mcxt);

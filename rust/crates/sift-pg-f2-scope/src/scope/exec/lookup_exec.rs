@@ -4,7 +4,7 @@ use crate::f2::scope::exec::lookup_dist::{
 };
 use crate::f2::scope::exec::lookup_prep::{
     LookupAccum, LookupBucket, LookupState, SIFT_SCOPE_LAYOUT_MEAS, pg_lookup_emit_bucket, pg_lookup_emit_zero,
-    pg_scope_bucket_ok, pg_scope_ext_lookup_ptr, pg_scope_read_member_cb, pg_scope_work_mem_half,
+    pg_scope_bucket_ok, pg_scope_ext_lookup_ptr, pg_scope_work_mem_half,
 };
 use crate::f2::scope::exec::map_each::{
     DimRecSlices, cube_leaf_at, dim_rec_at, sift_f2_scope_build_slot_groups, sift_f2_scope_map_dim_acc,
@@ -477,33 +477,31 @@ fn collect_inner_member_filter(
     }
     filter
 }
-pub fn sift_rs_scope_lookup_read_member(
+pub(crate) fn sift_rs_scope_lookup_read_member(
     sc: &ScopeHandle,
     sp_ref: &CScopeSpec,
     dx_ref: Option<&CSiftScopeDimExec>,
     ext_ref: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
-    grain: u32,
+    read: &mut super::read::ReadProgress,
     w: &ScopeMonthWindowC,
     key: i64,
     kdatum: Datum,
     nkeys: u32,
     emit_arg: &mut PgCustomScanState,
-    keys_read: &mut u64,
-    inexact: &mut bool,
-    fallback: &mut Option<&'static core::ffi::CStr>,
 ) -> Result<bool, sift_host::SiftError> {
+    let grain = read.time_grain;
     let info = SpecView::new(sp_ref).spec_info(Some(sc));
     let mut inex = false;
     let Some(mut acc) = LookupAccum::new(sp_ref, &info, ext_ref, kdatum, grain, &mut inex) else {
-        *inexact = inex;
+        read.inexact = inex;
         return Ok(false);
     };
     let filter_members =
         pg_scope_ext_lookup_ptr(ext_ref).and_then(|ls| collect_inner_member_filter(&acc.lookup_specs, ls));
     if nkeys > 0 {
-        let mut cb_inex = *inexact;
-        let mut cb_fb: Option<&'static core::ffi::CStr> = *fallback;
-        let mut cb = |cube: &SiftScopeCubeAccC, eid: i64, bucket: i32| {
+        let mut cb_inex = read.inexact;
+        let mut cb_fb: Option<&'static core::ffi::CStr> = read.fallback;
+        let mut cb = |cube: &SiftScopeCubeAccC, eid: i64, bucket: i32, _: &mut bool| {
             let bucket_bad = info.by_month && !pg_scope_bucket_ok(sp_ref, grain, bucket);
             if bucket_bad {
                 cb_fb = Some(c"a bucket of the dates from 294277-01-01 on, which date_trunc raises on");
@@ -513,30 +511,29 @@ pub fn sift_rs_scope_lookup_read_member(
             acc.add_cube(sp_ref, &info, sc, dx_ref, ext_ref, cube, eid, bucket, true, &mut cb_inex)
         };
         let read_ok = unsafe {
-            pg_scope_read_member_cb(
+            super::run::time_member::read_member(
                 sc,
                 sp_ref,
-                grain,
+                read,
                 w,
                 key,
                 filter_members.as_deref(),
-                keys_read,
-                inexact,
-                fallback,
+                None,
+                None,
                 &mut cb,
             )?
         };
-        *inexact |= cb_inex;
+        read.inexact |= cb_inex;
         if let Some(msg) = cb_fb {
-            *fallback = Some(msg);
+            read.fallback = Some(msg);
         }
         if !read_ok {
             return Ok(false);
         }
     }
-    if *inexact {
+    if read.inexact {
         return Ok(false);
     }
     acc.emit_all(sp_ref, ext_ref, emit_arg)?;
-    Ok(!*inexact)
+    Ok(!read.inexact)
 }

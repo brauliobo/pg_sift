@@ -38,14 +38,14 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
             let mut v = Vec::with_capacity(reader.hdr.nkeys as usize);
             for ki in 0..reader.hdr.nkeys {
                 let Ok(ke) = reader.key_entry(ki) else {
-                    st.reject(c"list cube summary has unrefreshed overlay changes");
+                    st.read.reject(c"list cube summary has unrefreshed overlay changes");
                     return Ok(false);
                 };
                 v.push(ke.scope_key);
             }
             v
         } else {
-            st.reject(c"list cube summary has unrefreshed overlay changes");
+            st.read.reject(c"list cube summary has unrefreshed overlay changes");
             return Ok(false);
         };
         let Some(ov) = crate::f2::scope::store::list::cube::list_cube_overlay(
@@ -57,14 +57,14 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
             t_hi,
             is_day,
         ) else {
-            st.reject(c"list cube summary has unrefreshed overlay changes");
+            st.read.reject(c"list cube summary has unrefreshed overlay changes");
             return Ok(false);
         };
         let add_reader = match ov.add_raw.as_deref() {
             Some(b) => match ListCubeReader::open(b) {
                 Ok(r) => Some(r),
                 Err(_) => {
-                    st.inexact = true;
+                    st.read.inexact = true;
                     return Ok(false);
                 }
             },
@@ -74,7 +74,7 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
             Some(b) => match ListCubeReader::open(b) {
                 Ok(r) => Some(r),
                 Err(_) => {
-                    st.inexact = true;
+                    st.read.inexact = true;
                     return Ok(false);
                 }
             },
@@ -86,7 +86,7 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
         };
         let (Some(add_dict), Some(sub_dict)) = (read_opt_dict(add_reader.as_ref()), read_opt_dict(sub_reader.as_ref()))
         else {
-            st.inexact = true;
+            st.read.inexact = true;
             return Ok(false);
         };
         fn extend_opt<'a>(dict: &mut Vec<&'a [u8]>, d: Option<&'a [Vec<u8>]>) -> Option<Vec<i32>> {
@@ -117,7 +117,7 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
                 t_hi,
                 by_key: sp.by_key,
                 by_month: sp.by_month,
-                grain: st.time_grain,
+                grain: st.read.time_grain,
                 is_day,
                 group_strs,
                 filters: &flts,
@@ -133,17 +133,17 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
                 &eff_keys,
                 &params,
                 Some(&CAbiHost),
-                &mut st.keys_read,
+                &mut st.read.keys_read,
                 check_interrupts_rs,
             )?
             else {
-                st.reject(c"list cube summary has unrefreshed overlay changes");
+                st.read.reject(c"list cube summary has unrefreshed overlay changes");
                 return Ok(false);
             };
             if sp.by_month {
                 for (i, gk) in ov_res.keys.iter().enumerate() {
-                    if ov_res.live_rows[i] > 0 && !bucket_ok(sp, st.time_grain, gk.bucket)? {
-                        st.inexact = true;
+                    if ov_res.live_rows[i] > 0 && !bucket_ok(sp, st.read.time_grain, gk.bucket)? {
+                        st.read.inexact = true;
                         return Ok(false);
                     }
                 }

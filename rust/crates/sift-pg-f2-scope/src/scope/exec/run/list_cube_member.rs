@@ -40,7 +40,7 @@ unsafe fn collect_member_groups(
         let mut cm = css_meta(st_ref);
         let layout = crate::scope::exec::run::abi::scope_input_layout(sp, cm.nps, -1);
         let Some(ps) = cm.child(layout.ps_member_rel) else {
-            st.inexact = true;
+            st.read.inexact = true;
             return Ok(None);
         };
         child_rescan(ps)?;
@@ -63,7 +63,7 @@ unsafe fn collect_member_groups(
             }
             total_rows += 1;
             if total_rows > MAX_MEMBER_LC_MEMBERS {
-                st.reject(c"member list cube exceeded member bound");
+                st.read.reject(c"member list cube exceeded member bound");
                 return Ok(None);
             }
             let mid = int_key_of(mtypid, md);
@@ -78,7 +78,7 @@ unsafe fn collect_member_groups(
                 let (d, isnull, typid, typlen, typbyval) = slot_col(sl, (j + 2) as i32)?;
                 if col_ops[j].is_none() && typid != 0 {
                     let (Some(ops), _, _) = type_ops(typid)? else {
-                        st.inexact = true;
+                        st.read.inexact = true;
                         return Ok(None);
                     };
                     col_ops[j] = Some(DimColOps { typlen, typbyval, ops });
@@ -88,7 +88,7 @@ unsafe fn collect_member_groups(
                     0x9e37_79b9_7f4a_7c15u64
                 } else {
                     let Some(info) = col_ops[j].as_ref() else {
-                        st.inexact = true;
+                        st.read.inexact = true;
                         return Ok(None);
                     };
                     let (copied, _) = datum_copy(d, info.typbyval, info.typlen)?;
@@ -109,7 +109,7 @@ unsafe fn collect_member_groups(
                     }
                     if !rnulls[j] {
                         let Some(info) = col_ops[j].as_ref() else {
-                            st.inexact = true;
+                            st.read.inexact = true;
                             return Ok(None);
                         };
                         if !info.ops.equal(0, g.vals[j], rvals[j])? {
@@ -143,16 +143,16 @@ pub(super) fn list_cube_member_run(
 ) -> Result<bool, SiftError> {
     unsafe {
         let sp = st.sp;
-        if st.merging {
-            st.reject(c"member list cube summary has unrefreshed overlay changes");
+        if st.read.merging {
+            st.read.reject(c"member list cube summary has unrefreshed overlay changes");
             return Ok(false);
         }
         if !crate::f2::scope::store::list::cube::list_cube_clean(sc) {
-            st.reject(c"member list cube requires clean summary");
+            st.read.reject(c"member list cube requires clean summary");
             return Ok(false);
         }
         let Some(reader) = crate::f2::scope::store::list::cube::open_list_cube(sc, true) else {
-            st.reject(ERR_MLC_MISSING);
+            st.read.reject(ERR_MLC_MISSING);
             return Ok(false);
         };
         let dim_target = if sp.ngroup_dims > 0 {
@@ -188,7 +188,7 @@ pub(super) fn list_cube_member_run(
             };
             let flts = build_lc_filters(sp, &dict);
             let arm_set = build_lc_arm_set(sp, &reader, &setup, &flts);
-            let base_env = LcFoldEnv { sp, w, time_grain: st.time_grain, setup: &setup, arms: &arm_set };
+            let base_env = LcFoldEnv { sp, w, time_grain: st.read.time_grain, setup: &setup, arms: &arm_set };
             let stride = setup.aggs.len().max(1);
             let mut seen_buckets: Vec<i32> = Vec::new();
             if !w.empty {
@@ -198,7 +198,7 @@ pub(super) fn list_cube_member_run(
                     }
                     if let Some(ref target) = dim_target {
                         let env = LcDimFoldEnv {
-                            base: LcFoldEnv { sp, w, time_grain: st.time_grain, setup: &setup, arms: &arm_set },
+                            base: LcFoldEnv { sp, w, time_grain: st.read.time_grain, setup: &setup, arms: &arm_set },
                             target_dim_idx: target.dim_idx,
                             dim_kind: target.dim_kind,
                             dim_dict: &dim_dict,
@@ -207,14 +207,16 @@ pub(super) fn list_cube_member_run(
                         let mut tables: Vec<ListCubeExecTable> = Vec::new();
                         for &mid in &dg.members {
                             check_interrupts_rs()?;
-                            st.keys_read += 1;
+                            st.read.keys_read += 1;
                             if !fold_dim_key(st, &reader, &env, &mut mapper, &mut tables, mid)? {
                                 return Ok(false);
                             }
                         }
                         for tab in &tables {
-                            if !lc_check_month_buckets(sp.by_month, &tab.keys, |b| bucket_ok(sp, st.time_grain, b))? {
-                                st.inexact = true;
+                            if !lc_check_month_buckets(sp.by_month, &tab.keys, |b| {
+                                bucket_ok(sp, st.read.time_grain, b)
+                            })? {
+                                st.read.inexact = true;
                                 return Ok(false);
                             }
                         }
@@ -229,13 +231,13 @@ pub(super) fn list_cube_member_run(
                         let mut tab = ListCubeExecTable::new(stride);
                         for &mid in &dg.members {
                             check_interrupts_rs()?;
-                            st.keys_read += 1;
+                            st.read.keys_read += 1;
                             if !fold_plain_key(st, &reader, &base_env, &mut tab, mid) {
                                 return Ok(false);
                             }
                         }
-                        if !lc_check_month_buckets(sp.by_month, &tab.keys, |b| bucket_ok(sp, st.time_grain, b))? {
-                            st.inexact = true;
+                        if !lc_check_month_buckets(sp.by_month, &tab.keys, |b| bucket_ok(sp, st.read.time_grain, b))? {
+                            st.read.inexact = true;
                             return Ok(false);
                         }
                         for (i, gk) in tab.keys.iter().enumerate() {
@@ -260,7 +262,7 @@ pub(super) fn list_cube_member_run(
             let ok = emit_empty_lc_if_needed(
                 &EmptyLcCtx { sp, w, has_overall: arm_set.arms.iter().any(|&(_, m, _)| m == 0), stride },
                 &seen_buckets,
-                |b| bucket_ok(sp, st.time_grain, b),
+                |b| bucket_ok(sp, st.read.time_grain, b),
                 |gk, zeros| {
                     lc_emit_group(
                         st_ref,
@@ -273,7 +275,7 @@ pub(super) fn list_cube_member_run(
                     )
                 },
             )?;
-            st.inexact |= !ok;
+            st.read.inexact |= !ok;
             Ok(ok)
         })();
         drop(_mcxt);
