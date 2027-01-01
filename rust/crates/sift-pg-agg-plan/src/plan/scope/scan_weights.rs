@@ -4,7 +4,7 @@ use crate::plan::abi::scope::CSiftScopeWeights;
 use crate::plan::group::driver::group_update_set_run;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{guc_snapshot, scope_pg_call};
-use crate::plan::scope::scan::{scaled_cells, scan_weigh_rows, weight_lookup};
+use crate::plan::scope::scan::{MemberWeights, WeightTable, scaled_cells};
 use core::ffi::c_void;
 use sift_abi::acc::Acc;
 use sift_abi::handles::{SiftAggGroup, SiftVec};
@@ -12,6 +12,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::group::CSiftAggGroup;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
+use sift_pg_agg_exec::views::{SelView, VecView};
 use sift_pg_base::guard::call_host;
 use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::scan::{
@@ -85,7 +86,7 @@ pub unsafe fn sift_agg_scope_weight_i64(wt: &CSiftScopeWeights, key: i64) -> u32
                 23 | 1082 => (key as i32) as i64 as u64, // INT4OID | DATEOID
                 _ => key as u64,
             };
-            weight_lookup(wt, val)
+            WeightTable::borrow(wt).lookup(val)
         })
     }
 }
@@ -95,10 +96,10 @@ struct WeightedRows {
     max: u32,
 }
 impl WeightedRows {
-    unsafe fn new(w: &CSiftScopeWeights, member: &CSiftVec, bs: &CSiftBatchSel) -> Result<Self, SiftError> {
+    fn new(w: MemberWeights<'_>, bs: SelView<'_>) -> Result<Self, SiftError> {
         let mut weight = [0; VEC_LEN];
         let mut active = CSiftBatchSel::new_zeroed();
-        let max = unsafe { scan_weigh_rows(w, member, bs, &mut weight, &mut active)? };
+        let max = w.scan_weigh_rows(bs, &mut weight, &mut active)?;
         active.all_active = active.n_active == active.n_raw;
         Ok(Self { weight, active, max })
     }
@@ -130,7 +131,9 @@ pub unsafe extern "C" fn sift_agg_scope_emit(
             let Some(emit_fn) = emit else {
                 return Ok(());
             };
-            let mut rows = WeightedRows::new(&*w, &*member.cast(), &*bs)?;
+            let bs = SelView::new(&*bs);
+            let member = VecView::with_len(&*member.cast(), bs.n_raw());
+            let mut rows = WeightedRows::new(MemberWeights::bind(&*w, member), bs)?;
             rows.replay(|active| sift_pg_base::pg::pg_try_call(|| emit_fn(arg, active, keys.cast(), args.cast())))
         });
     }
@@ -146,7 +149,9 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
     unsafe {
         scope_pg_call((), || {
             let group = group.cast::<CSiftAggGroup>();
-            let mut rows = WeightedRows::new(&*w, &*member.cast(), &*bs)?;
+            let bs = SelView::new(&*bs);
+            let member = VecView::with_len(&*member.cast(), bs.n_raw());
+            let mut rows = WeightedRows::new(MemberWeights::bind(&*w, member), bs)?;
             let add_rows = |batch: &CSiftBatchSel| group_update_set_run(group, -1, batch, keys.cast(), args.cast());
             if rows.active.n_active != 0 {
                 add_rows(&rows.active)?;

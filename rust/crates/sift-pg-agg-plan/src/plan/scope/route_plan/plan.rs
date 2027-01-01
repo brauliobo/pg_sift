@@ -42,7 +42,7 @@ pub fn card_route_share_pg(relid: u32, is_table: bool, member_col: i32, row_shar
 }
 
 pub fn route_exact_share_memo(
-    ops: *mut PgNode,
+    ops: Option<&CSiftStoreOps>,
     relid: u32,
     is_table: bool,
     summary_oid: u32,
@@ -72,7 +72,8 @@ pub fn route_exact_share_memo(
         let (snapshot, memory) = (snap.cast(), rcx.cast());
         let r = store::build_router(ops, false, rel.cast(), summary.cast(), ord, snapshot, k, memory)?;
         if !r.is_null() {
-            let store::RouterCounts { kept, total, .. } = store::router_counts(ops, r)?;
+            let store::RouterCounts { kept, total, .. } =
+                store::router_counts(ops.map_or(ptr::null(), |ops| ptr::from_ref(ops).cast()), r)?;
             if total > 0 && kept < total {
                 exact = kept as f64 / total as f64;
             }
@@ -88,7 +89,7 @@ pub fn route_exact_share_memo(
 }
 
 pub fn route_share_summary(
-    ops: *const PgNode,
+    ops: Option<&CSiftStoreOps>,
     relid: u32,
     is_table: bool,
     summary_oid: u32,
@@ -99,7 +100,7 @@ pub fn route_share_summary(
 ) -> Result<f64, SiftError> {
     ROUTE_WHY.with(|c| c.set(0));
     ROUTE_USED_JOIN_SHARE.with(|c| c.set(false));
-    let fl = store::capabilities(ops);
+    let fl = ops.map_or(0, |ops| store::capabilities(ptr::from_ref(ops).cast()));
     if (fl & (1 | 2 | 8)) != (1 | 2 | 8) || relid == 0 {
         ROUTE_WHY.with(|c| c.set(1));
         return Ok(1.0);
@@ -183,7 +184,7 @@ pub fn route_share_summary(
         if share >= 1.0 && key_share <= ROUTE_SHARE_MAX && n > 0 && summary_oid != 0 && active_snap {
             let exact = match store::share_estimate(ops, summary_oid, ord, k_slice)? {
                 Some(estimate) => estimate,
-                None => route_exact_share_memo(ops.cast_mut(), relid, is_table, summary_oid, ord, k_slice)?,
+                None => route_exact_share_memo(ops, relid, is_table, summary_oid, ord, k_slice)?,
             };
             if exact <= ROUTE_SHARE_MAX {
                 share = exact;
@@ -228,7 +229,7 @@ pub unsafe extern "C" fn sift_agg_scope_plan_route_share(p: *const PgNode, join_
                 let mut shares = [1.0f64; SIFT_AGG_SCOPE_ROUTES_MAX + 1];
                 let mut ns = 1usize;
                 shares[0] = route_share_summary(
-                    plan.ops.cast(),
+                    plan.ops.cast::<CSiftStoreOps>().as_ref(),
                     plan.relid,
                     plan.is_table,
                     r_mut.summary_oid,
@@ -245,7 +246,7 @@ pub unsafe extern "C" fn sift_agg_scope_plan_route_share(p: *const PgNode, join_
                         nr.share
                     } else {
                         route_share_summary(
-                            plan.ops.cast(),
+                            plan.ops.cast::<CSiftStoreOps>().as_ref(),
                             plan.relid,
                             plan.is_table,
                             nr.summary_oid,
@@ -403,7 +404,7 @@ pub(crate) fn route_attach_impl(p: NodeOpt<'_>) -> Result<(), SiftError> {
                             return Ok(());
                         }
                         let share = route_share_summary(
-                            plan.ops.cast(),
+                            plan.ops.cast::<CSiftStoreOps>().as_ref(),
                             plan.relid,
                             plan.is_table,
                             summary,
@@ -533,7 +534,7 @@ pub(crate) fn route_attach_impl(p: NodeOpt<'_>) -> Result<(), SiftError> {
                         continue;
                     }
                     let Some(fa) = fact_att_of(plan.is_table, index, fatt) else { continue };
-                    let format = store::scope_ops(plan.ops.cast())?;
+                    let format = store::scope_ops(plan.ops.cast::<CSiftStoreOps>().as_ref())?;
                     let mut fact = ScopePlan::new(format, root, fact_rel);
                     fact.index = index;
                     let routes = route_members(&fact, Some(dim), fa, SIFT_AGG_SCOPE_ROUTES_MAX)?;

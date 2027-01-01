@@ -35,99 +35,124 @@ const EMPTY_MEMBERS: CSiftScopeMembers = CSiftScopeMembers { n: 0, member: ptr::
 fn scope_cmp(cmp_finfo: u64, a: u64, b: u64) -> Result<i32, SiftError> {
     Ok(tail::compare_values(cmp_finfo, C_COLLATION_OID, a, b)? as i32)
 }
-unsafe fn weight_slot(
-    w: &CSiftScopeWeights,
+fn weight_slot(
+    hash: crate::pg::NodeOpt<'_>,
+    cmp: u64,
     entries: &[CSiftScopeMemberWeight],
     value: u64,
 ) -> Result<usize, SiftError> {
-    let hash = if w.hash.is_null() {
-        sift_abi::hash::fmix64(value) as u32
-    } else {
-        tail::hash_value(unsafe { PgRef::from_raw(w.hash.cast()) }, value)? as u32
+    let mask = entries.len() - 1;
+    let code = match hash {
+        Some(_) => tail::hash_value(hash, value)?,
+        None => sift_abi::hash::fmix64(value),
     };
-    let mut i = hash & w.mask;
+    let mut i = code as usize & mask;
     loop {
-        let e = &entries[i as usize];
-        if e.count == 0 {
-            return Ok(i as usize);
+        let e = &entries[i];
+        if e.count == 0 || if hash.is_some() { scope_cmp(cmp, e.member, value)? == 0 } else { e.member == value } {
+            return Ok(i);
         }
-        let found =
-            if w.hash.is_null() { e.member == value } else { scope_cmp(w.cmp as usize as u64, e.member, value)? == 0 };
-        if found {
-            return Ok(i as usize);
-        }
-        i = (i + 1) & w.mask;
+        i = (i + 1) & mask;
     }
 }
-pub(super) unsafe fn weight_lookup(w: &CSiftScopeWeights, value: u64) -> Result<u32, SiftError> {
-    unsafe {
-        let entries = guard::opt_slice(w.entries, w.mask as usize + 1);
-        Ok(entries[weight_slot(w, entries, value)?].count)
+#[derive(Debug)]
+pub(super) struct WeightTable<'a> {
+    entries: &'a [CSiftScopeMemberWeight],
+    hash: crate::pg::NodeOpt<'a>,
+    cmp: u64,
+}
+impl<'a> WeightTable<'a> {
+    pub(super) unsafe fn borrow(w: &'a CSiftScopeWeights) -> Self {
+        Self {
+            entries: unsafe { guard::opt_slice(w.entries, w.mask as usize + 1) },
+            hash: unsafe { PgRef::from_raw(w.hash.cast()) },
+            cmp: w.cmp as u64,
+        }
+    }
+    pub(super) fn lookup(&self, value: u64) -> Result<u32, SiftError> {
+        Ok(self.entries[weight_slot(self.hash, self.cmp, self.entries, value)?].count)
     }
 }
 pub unsafe fn sift_agg_scope_weight_str(w: &CSiftScopeWeights, bytes: &[u8]) -> u32 {
     unsafe {
         scope_pg_call(0, || {
             let td = tail::text_with_len(PgRef::from_raw(bytes.as_ptr().cast_mut().cast()), bytes.len() as u64)?;
-            let count = weight_lookup(w, td as usize as u64)?;
+            let count = WeightTable::borrow(w).lookup(td as usize as u64)?;
             pg_free(td)?;
             Ok(count)
         })
     }
 }
-pub unsafe fn row_weight(wt: &CSiftScopeWeights, mv: VecView<'_>, row: u16) -> Result<u32, SiftError> {
-    unsafe {
-        if !wt.sorted.is_null() {
-            if !mv.is_valid(row as usize) {
-                return Ok(0);
-            }
-            let s = guard::opt_slice(wt.sorted, wt.nsorted as usize);
-            return Ok(u32::from(sorted_member_contains(s, mv.int_at(row as usize))));
-        }
-        let (value, is_null) = vec_datum_res(mv.raw(), row, wt.col.typid, 0)?;
-        if is_null {
-            return Ok(0);
-        }
-        let cnt = weight_lookup(wt, value)?;
-        if !wt.byval && mv.ty() != SVEC_DATUM {
-            pg_free(crate::pg::node_ptr(value))?;
-        }
-        Ok(cnt)
-    }
+#[derive(Debug)]
+enum Lookup<'a> {
+    Sorted(&'a [i64]),
+    Table(WeightTable<'a>, u32, bool),
 }
-pub(super) unsafe fn scan_weigh_rows(
-    wt: &CSiftScopeWeights,
-    mv: &CSiftVec,
-    bsel: &CSiftBatchSel,
-    w_sl: &mut [u32; sift_vec::VEC_LEN],
-    active: &mut CSiftBatchSel,
-) -> Result<u32, SiftError> {
-    unsafe {
-        active.n_raw = bsel.n_raw;
-        let mv = VecView::with_len(mv, bsel.n_raw as usize);
-        let rows = SelView::new(bsel).iter_active();
-        if !wt.sorted.is_null() && matches!(mv.ty(), SVEC_I64 | SVEC_I32) {
-            let sorted = guard::opt_slice(wt.sorted, wt.nsorted as usize);
+#[derive(Debug)]
+pub struct MemberWeights<'a> {
+    member: VecView<'a>,
+    lookup: Lookup<'a>,
+}
+impl<'a> MemberWeights<'a> {
+    /// # Safety
+    /// The scan owns the matching column, weight storage and type operators for the entire borrow.
+    pub unsafe fn bind(w: &'a CSiftScopeWeights, member: VecView<'a>) -> Self {
+        let lookup = if w.sorted.is_null() {
+            Lookup::Table(unsafe { WeightTable::borrow(w) }, w.col.typid, w.byval)
+        } else {
+            Lookup::Sorted(unsafe { guard::opt_slice(w.sorted, w.nsorted as usize) })
+        };
+        Self { member, lookup }
+    }
+    pub fn row_weight(&self, row: usize) -> Result<u32, SiftError> {
+        let mv = self.member;
+        assert!(row < mv.len());
+        match &self.lookup {
+            Lookup::Sorted(s) => Ok(u32::from(mv.is_valid(row) && sorted_member_contains(s, mv.int_at(row)))),
+            Lookup::Table(table, typid, byval) => {
+                let (value, is_null) = vec_datum_res(mv.raw(), row as u16, *typid, 0)?;
+                if is_null {
+                    return Ok(0);
+                }
+                let count = table.lookup(value)?;
+                if !byval && mv.ty() != SVEC_DATUM {
+                    pg_free(crate::pg::node_ptr(value))?;
+                }
+                Ok(count)
+            }
+        }
+    }
+    pub(super) fn scan_weigh_rows(
+        &self,
+        bs: SelView<'_>,
+        weights: &mut [u32; sift_vec::VEC_LEN],
+        active: &mut CSiftBatchSel,
+    ) -> Result<u32, SiftError> {
+        active.n_raw = bs.n_raw() as u16;
+        let rows = bs.iter_active();
+        let mv = self.member;
+        if let Lookup::Sorted(sorted) = self.lookup
+            && matches!(mv.ty(), SVEC_I64 | SVEC_I32)
+        {
             let valid = |r| mv.is_valid(r);
             active.n_active = if mv.ty() == SVEC_I64 {
-                weigh_rows_sorted(sorted, rows, valid, mv.i64s(), w_sl, &mut active.mask)
+                weigh_rows_sorted(sorted, rows, valid, mv.i64s(), weights, &mut active.mask)
             } else {
-                weigh_rows_sorted(sorted, rows, valid, mv.i32s(), w_sl, &mut active.mask)
+                weigh_rows_sorted(sorted, rows, valid, mv.i32s(), weights, &mut active.mask)
             };
             return Ok(u32::from(active.n_active != 0));
         }
-        let (mut max_w, mut n_act) = (0u32, 0u16);
+        let mut max = 0;
         for row in rows {
-            let rw = row_weight(wt, mv, row as u16)?;
-            w_sl[row] = rw;
-            if rw != 0 {
+            let count = self.row_weight(row)?;
+            weights[row] = count;
+            if count != 0 {
                 active.mask[row >> 6] |= 1u64 << (row & 63);
-                n_act += 1;
-                max_w = max_w.max(rw);
+                active.n_active += 1;
+                max = max.max(count);
             }
         }
-        active.n_active = n_act;
-        Ok(max_w)
+        Ok(max)
     }
 }
 fn scale_agg_cell(

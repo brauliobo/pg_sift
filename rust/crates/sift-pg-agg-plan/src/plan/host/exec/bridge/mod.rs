@@ -122,10 +122,9 @@ pub struct SiftStarPush {
     ranges: *mut c_void,
     empty: bool,
 }
-use sift_abi::handles::ScopeSpec;
+
 use sift_pg_agg_abi::crt_expr_eval::CSiftAggStep;
 use sift_pg_agg_exec::views::{SelView, VecView};
-use sift_pg_base::pg::borrow::PgRef;
 use sift_plan_ir::{StepRunsGroupArgs, step_runs_group};
 
 pub(crate) fn step_runs(
@@ -442,38 +441,6 @@ pub fn average_numeric(average: NodeOpt<'_>) -> Result<u64, SiftError> {
     let na = unsafe { &*average.as_ptr().cast::<SiftNumAvg>() };
     Ok(crate::plan::node::datum::numeric_from_words(&na.mag, na.neg, na.scale)? as u64)
 }
-pub fn allocate_groups(spec: PgRef<'_, ScopeSpec>, counts: [c_int; 5]) -> Result<[*mut PgNode; 5], SiftError> {
-    let s = spec.as_ptr().cast();
-    let e = |i: usize| counts[i] as usize;
-    let alloc = |i, allocate: fn(u64) -> Result<*mut PgNode, SiftError>, size| {
-        if e(i) == 0 { Ok(ptr::null_mut()) } else { allocate(e(i) as u64 * struct_size(size)) }
-    };
-    let p0 = alloc(0, pg::alloc, SZ_SCOPEKEYGROUP)?;
-    let p1 = alloc(1, pg::alloc, SZ_SCOPETOPKDIM)?;
-    let p2 = alloc(2, pg::alloc, SZ_INTERVAL)?;
-    let p3 = alloc(3, pg::alloc_zero, SZ_SCOPELOOKUPJOIN)?;
-    let p4 = alloc(4, pg::alloc_zero, SZ_SCOPELOOKUPGROUP)?;
-    set_pointers(
-        s,
-        [
-            (FD_SCOPESPEC_KEY_REL_GROUPS, p0),
-            (FD_SCOPESPEC_TOPK_DIMS, p1),
-            (FD_SCOPESPEC_PERIOD_SHIFT, p2),
-            (FD_SCOPESPEC_LOOKUPS, p3),
-        ],
-    );
-    fd_set_ptr(s, FD_SCOPESPEC_LOOKUP_GROUPS, p4);
-    Ok([p0, p1, p2, p3, p4])
-}
-pub fn allocate_columns(spec: PgRef<'_, ScopeSpec>, counts: [c_int; 3]) -> Result<[*mut PgNode; 3], SiftError> {
-    let s = spec.as_ptr().cast();
-    let e = |i: usize| counts[i] as usize;
-    let p0 = if e(0) > 0 { pg::alloc((e(0) * 4) as u64)? } else { ptr::null_mut() };
-    let p1 = if e(1) > 0 { pg::alloc((e(1) * 4) as u64)? } else { ptr::null_mut() };
-    let p2 = pg::alloc((e(2).max(1) as u64) * struct_size(SZ_SIFTAGGCALL))?;
-    set_pointers(s, [(FD_SCOPESPEC_COL, p0), (FD_SCOPESPEC_BOUND_STRAT, p1), (FD_SCOPESPEC_AGG, p2)]);
-    Ok([p0, p1, p2])
-}
 pub fn init_equal_key(
     key: NodeOpt<'_>,
     attribute: i64,
@@ -496,7 +463,4 @@ pub fn init_equal_key(
         })
     }?;
     Ok(())
-}
-pub fn topk_dimension(spec: *mut PgNode, index: i64) -> *mut PgNode {
-    u2p(fd_get(spec, FD_SCOPESPEC_TOPK_DIMS) + index as u64 * struct_size(SZ_SCOPETOPKDIM))
 }

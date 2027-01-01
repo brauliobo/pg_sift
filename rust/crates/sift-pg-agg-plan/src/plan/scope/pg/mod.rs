@@ -437,13 +437,6 @@ pub fn list_append_unique_oid(l: *mut PgNode, v: u32) -> Result<*mut PgNode, Sif
 pub fn list_copy_tail(l: *mut PgNode, nskip: i32) -> Result<*mut PgNode, SiftError> {
     pg::copy_tail(l, i64::from(nskip))
 }
-pub fn list_member_ptr(l: *mut sift_abi::PgList, v: *mut PgNode) -> Result<bool, SiftError> {
-    Ok(!l.is_null() && ap_host::contains_ptr(l.cast_const(), v) != 0)
-}
-pub fn linitial_set(l: u64, v: u64) -> Result<(), SiftError> {
-    ap_host::list_replace(l as *const _, 0, u2p(v));
-    Ok(())
-}
 pub fn bms_intersect(a: u64, b: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64_p(pg::bms_intersect(u2p(a), b)?))
 }

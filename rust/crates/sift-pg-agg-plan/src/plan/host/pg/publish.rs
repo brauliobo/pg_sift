@@ -18,6 +18,19 @@ impl<'a> PathCandidate<'a> {
         // SAFETY: the caller transfers a fresh Path or Path subclass.
         Ok(Self { path: unsafe { sift_pg_base::pg::planner::live(node)? }, partial: false })
     }
+    pub(crate) fn detach(path: PgRef<'a, Path>) -> Result<Self, SiftError> {
+        let rel = path.parent().ok_or_else(|| SiftError::invariant("missing path parent"))?;
+        if !rel.pathlist().iter().flatten().any(|item| item.as_ptr() == path.as_ptr().cast()) {
+            return Err(SiftError::invariant("path is not in its parent relation"));
+        }
+        let remaining = delete_ptr(rel.pathlist().as_ptr().cast(), path.as_ptr().cast())?;
+        crate::plan::host::client::fd_set_ptr(
+            rel.as_ptr().cast(),
+            crate::plan::host::fields::FD_RELOPTINFO_PATHLIST,
+            remaining,
+        );
+        Ok(Self { path, partial: false })
+    }
     pub(crate) fn path(&self) -> PgRef<'_, Path> {
         self.path
     }
@@ -31,6 +44,14 @@ impl<'a> PathCandidate<'a> {
         crate::plan::host::rewrite::set::parallelism(self.path(), partial, safe, workers);
         self.partial = partial;
         self
+    }
+    pub(crate) fn publish_retained(self) -> Result<bool, SiftError> {
+        let rel = self.path.parent().ok_or_else(|| SiftError::invariant("missing path parent"))?;
+        let partial = self.partial;
+        let identity = self.as_ptr().cast();
+        self.publish()?;
+        let paths = if partial { rel.partial_pathlist() } else { rel.pathlist() };
+        Ok(paths.iter().flatten().any(|path| path.as_ptr() == identity))
     }
     pub(crate) fn publish(self) -> Result<(), SiftError> {
         let rel = self.path.parent().ok_or_else(|| SiftError::invariant("missing path parent"))?;

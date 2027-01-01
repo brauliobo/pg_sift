@@ -29,7 +29,7 @@ use crate::plan::ir::emit_cost::sift_agg_plan_read_share;
 use crate::plan::pb::exports::card::{
     sift_agg_card_leaf, sift_agg_cte_root, sift_agg_lead_heap_att, sift_agg_reads_other_score,
 };
-use crate::plan::pb::exports::join::{sift_agg_range_join_list_vals, sift_agg_scope_spec_unpack};
+use crate::plan::pb::exports::join::sift_agg_range_join_list_vals;
 use crate::plan::qual::exports::sift_agg_json_member;
 use crate::plan::scope::pg::store;
 use crate::plan::tail::rows_out::sift_agg_nulled_placeholder;
@@ -97,12 +97,10 @@ pub fn derived_sources(scan: NodeOpt<'_>) -> Result<DerivedSourcesResult, SiftEr
     if (flags & 8) != 0 && !cp.is_null() {
         let scopes = list_node(cp.cast(), 0);
         for i_item in crate::plan::host::client::list_ptrs((scopes).cast()) {
-            let sc = unsafe { pg_try_call(|| (sift_agg_scope_spec_unpack(i_item.cast())).cast::<PgNode>()) }?;
-            if !sc.is_null() {
-                let soid = fd_get(sc, FD_SCOPESPEC_SUMMARY_OID);
-                if soid != 0 {
-                    so = pg::append_oid(so, soid)?;
-                }
+            let packed = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(i_item.cast()) };
+            let soid = crate::plan::pb::range_win::scope_spec_unpack_rs(packed)?.summary_oid;
+            if soid != 0 {
+                so = pg::append_oid(so, soid.into())?;
             }
         }
     }

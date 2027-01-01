@@ -322,7 +322,7 @@ class Source:
         repr_c, no_mangle, export_name, has_inline = False, False, None, False
         crate = self.path.split("/")[2] if len(self.path.split("/")) >= 3 else ""
         planner = crate in ("sift-pg-agg-plan", "sift-pg-agg-plan-cold", "sift-planner", "sift-plan-ir")
-        publishes = self.path.endswith("/plan/host/pg/publish.rs") or "/plan/scope/" in self.path
+        publishes = self.path.endswith("/plan/host/pg/publish.rs")
         is_pg = crate in PG_CRATES
         i = 0
         while i < n:

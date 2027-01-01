@@ -1,6 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::NodeOpt;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set};
+use crate::plan::host::client::{fd_get, fd_ptr};
 use crate::plan::host::fields::*;
 use crate::plan::host::{pg, snapshot};
 use core::ptr;
@@ -71,15 +71,6 @@ pub fn current_context() -> Result<*mut PgNode, SiftError> {
     let settings = snapshot::planner_settings();
     Ok(settings.current_context.cast())
 }
-pub fn clear_spec_relation(a: NodeOpt<'_>) -> Result<(), SiftError> {
-    fd_set(a.as_ptr(), FD_SIFTAGGSPEC_RELID, 0);
-    fd_set(a.as_ptr(), FD_SIFTAGGSPEC_IS_TABLE, 0);
-    Ok(())
-}
-pub fn spec_unnest(a: *mut PgNode) -> Result<u64, SiftError> {
-    let ext = fd_ptr(a, FD_SIFTAGGSPEC_EXT);
-    Ok(fd_get(ext, FD_SIFTAGGEXT_UNNEST))
-}
 pub fn parameters(a: *mut PgNode) -> Result<u64, SiftError> {
     let st = fd_ptr(a, FD_PLANSTATE_STATE);
     Ok(fd_get(st, FD_ESTATE_ES_PARAM_LIST_INFO))
@@ -100,10 +91,6 @@ pub fn slot_desc(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
         out = ap.desc.cast();
     }
     Ok(out.cast())
-}
-pub fn set_aggspec_relid(a: NodeOpt<'_>, value1: u64) -> Result<(), SiftError> {
-    fd_set(a.as_ptr(), FD_SIFTAGGSPEC_RELID, value1);
-    Ok(())
 }
 pub fn pgstat_count_index_scan(a: *mut PgNode) -> Result<(), SiftError> {
     crate::plan::host::inlines::pgstat_count_index_scan(a)?;

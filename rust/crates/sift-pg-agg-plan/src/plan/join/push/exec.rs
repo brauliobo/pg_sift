@@ -22,6 +22,7 @@ use sift_pg_agg_abi::acc::CSiftAggCol;
 use sift_pg_agg_abi::agg::{CSiftAggExplainStats, CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::executor::Executor;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
 pub fn push_plan_path(
@@ -230,7 +231,7 @@ fn small_side(
 fn push_scan(
     node_r: PgRef<'_, sift_pg_sys::pg::Node>,
     st: &mut PushState,
-    estate_r: PgRef<'_, sift_pg_sys::pg::Node>,
+    snapshot: &sift_abi::HostSnap,
     mt: &mut CMemTracker,
     vals: &[i64],
     array: bool,
@@ -272,19 +273,17 @@ fn push_scan(
     }
     #[cfg(not(feature = "testing"))]
     let _ = mt;
-    super::fold::add_rows(st, &mut spec, node_r, estate_r)
+    super::fold::add_rows(st, &mut spec, node_r, snapshot)
 }
 fn push_run(
     node_r: PgRef<'_, sift_pg_sys::pg::Node>,
     st: &mut PushState,
-    estate_r: PgRef<'_, sift_pg_sys::pg::Node>,
+    estate: &sift_abi::PgExecutorState,
 ) -> Result<(), SiftError> {
     let node: *mut PgNode = node_r.as_ptr().cast();
-    let estate: *mut PgNode = estate_r.as_ptr().cast();
     unsafe {
-        let e86 = join_host::structs::tail::executor(estate, 0)?;
-        let qcx = e86.0;
-        let snap = e86.1;
+        let qcx = estate.memory().as_ptr().cast::<PgNode>();
+        let snap = estate.snapshot();
         let _mcxt_q = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
         let slot = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?[0];
         let desc = crate::plan::host::pg::slot_info(slot, 0)?.desc;
@@ -312,7 +311,7 @@ fn push_run(
                     ord,
                     sift_pg_base::pg::planner::live(st.scope_key)?,
                     PgRef::from_raw(ecxt.cast()),
-                    PgRef::from_raw(snap.cast()),
+                    snap,
                     &*st.gcx.cast(),
                 )?;
                 (*route_ptr).router = router.map_or(ptr::null(), |r| r.as_ptr().cast());
@@ -341,15 +340,16 @@ fn push_run(
             )?
             .cast();
             let chunk_cx = join_host::create_child_context(PgRef::from_raw(mt.root_cx.cast()), c"sift agg push chunk")?;
+            let snapshot = || snap.ok_or_else(|| SiftError::invariant("push join has no snapshot"));
             if !use_array {
                 let _mcxt_ch = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast());
-                push_scan(node_r, st, estate_r, &mut mt, &all_vals, false)?;
+                push_scan(node_r, st, snapshot()?, &mut mt, &all_vals, false)?;
             } else {
                 for chunk_vals in all_vals.chunks(chunk.max(1) as usize) {
                     crate::plan::host::pg::ast_check_stack()?;
                     mcxt_reset(PgRef::from_raw(chunk_cx.cast()))?;
                     let _mcxt_ch = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast());
-                    push_scan(node_r, st, estate_r, &mut mt, chunk_vals, true)?;
+                    push_scan(node_r, st, snapshot()?, &mut mt, chunk_vals, true)?;
                 }
             }
             Ok(())
@@ -379,7 +379,7 @@ fn push_next(node_r: PgRef<'_, sys::Node>) -> Result<*mut PgNode, SiftError> {
         let estate = ps82.2;
         let ecxt = u64_p(ps82.3);
         if !st.ran {
-            if let Some(estate_r) = PgRef::from_raw(estate.cast()) {
+            if let Some(estate_r) = estate.cast::<sift_abi::PgExecutorState>().as_ref() {
                 push_run(node_r, st, estate_r)?;
             }
         }

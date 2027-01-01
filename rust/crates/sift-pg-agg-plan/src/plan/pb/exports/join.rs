@@ -159,12 +159,14 @@ pub unsafe extern "C" fn sift_agg_range_join_periods(
         Ok(true)
     })
 }
-pub unsafe fn sift_agg_scope_spec_pack(s: *mut sift_abi::handles::ScopeSpec) -> *mut PgList {
-    planner_entry(|| crate::plan::pb::range_win::scope_spec_pack_rs(s.cast())).cast()
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_spec_unpack(pk: *mut PgList) -> *mut sift_abi::handles::ScopeSpec {
-    planner_entry(|| crate::plan::pb::range_win::scope_spec_unpack_rs(pk.cast_const().cast())).cast()
+    planner_entry(|| {
+        let packed = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(pk.cast()) };
+        let spec = crate::plan::pb::range_win::scope_spec_unpack_rs(packed)?;
+        sift_pg_base::pg::mem::alloc_slice_current(&[spec])
+    })
+    .cast()
 }
 pub unsafe extern "C" fn sift_datebin_raise(s: u32) {
     planner_entry(|| crate::plan::pb::range_win::export_datebin_raise(s))

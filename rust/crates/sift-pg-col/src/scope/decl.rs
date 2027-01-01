@@ -292,19 +292,21 @@ pub unsafe fn sift_rs_scope_alter(heap: &HostRel, index: &HostRel) -> Result<(),
     sift_rs_scope_journal_drop_unused()?;
     unsafe { sift_rs_scope_start(index, false) }
 }
+fn declaration(index: &HostRel, scope: i32) -> Result<(i32, Option<ptr::NonNull<SiftScopeSpec>>), SiftError> {
+    let (count, spec) = sift_pg_base::guard::host_out((0, ptr::null_mut()), |(count, spec), eb| unsafe {
+        super::ffi::sift_sc_spec(index.as_ptr(), scope, count, spec, eb)
+    })?;
+    Ok((count, ptr::NonNull::new(spec)))
+}
 pub(super) fn specs_count(index: &HostRel) -> Result<c_int, SiftError> {
-    sift_pg_base::guard::host_out(0, |output, eb| unsafe {
-        super::ffi::sift_sc_spec(index.as_ptr(), -1, output, &mut ptr::null_mut(), eb)
-    })
+    Ok(declaration(index, -1)?.0)
 }
 /// # Safety
 /// Finish using the declaration before another cache lookup can evict it.
 pub(super) unsafe fn spec_at(index: &HostRel, scope: i32) -> Result<&SiftScopeSpec, SiftError> {
-    let spec = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        super::ffi::sift_sc_spec(index.as_ptr(), scope, &mut 0, output, eb)
-    })?;
+    let spec = declaration(index, scope)?.1.ok_or_else(|| SiftError::invariant("missing scope declaration"))?;
     // SAFETY: the caller limits the borrow to the lifetime of this cache entry.
-    unsafe { spec.as_ref() }.ok_or_else(|| SiftError::invariant("missing scope declaration"))
+    Ok(unsafe { spec.as_ref() })
 }
 pub unsafe fn sift_rs_scope_coded(index: &HostRel) -> Result<bool, SiftError> {
     for c in 0..specs_count(index)? {
@@ -362,6 +364,11 @@ pub unsafe fn sift_rs_scope_leaves(
     }
     Ok((nsp, n))
 }
+pub fn scope_pairs_multiset(index: &HostRel, ord: i32) -> Result<bool, SiftError> {
+    let spec = unsafe { spec_at(index, ord)? };
+    sift_rs_scope_pairs_multiset(index, spec)
+}
+
 pub(super) fn sift_rs_scope_pairs_multiset(index: &HostRel, spec: &SiftScopeSpec) -> Result<bool, SiftError> {
     let mc_has_heap = unsafe { crate::am::relation_access::cm_rel_info(index.as_ptr()) }.heap_oid != 0;
     let mc_joined = super::declaration::read_spec(spec, 0).has_joined;

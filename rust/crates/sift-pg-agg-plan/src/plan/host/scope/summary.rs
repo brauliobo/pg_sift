@@ -1,4 +1,4 @@
-use crate::hooks::{sift_scope_fact_oid, sift_scope_pairs_multiset};
+use crate::hooks::sift_scope_fact_oid;
 use crate::ile::util::sift_agg_force_price;
 use crate::pg::NodeOpt;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_ptr};
@@ -10,8 +10,7 @@ use crate::plan::pb::exports::card::{
     sift_agg_card_group_estimate, sift_agg_scope_index_advice, sift_agg_scope_join_cost,
 };
 use crate::plan::pb::exports::join::{
-    sift_agg_scope_out_float_sum_has_nan, sift_agg_scope_spec_pack, sift_agg_scope_union_key_col,
-    sift_scope_read_indexes,
+    sift_agg_scope_out_float_sum_has_nan, sift_agg_scope_union_key_col, sift_scope_read_indexes,
 };
 use crate::plan::pb::exports::sift_agg_arm_priced;
 use crate::plan::rewrites::offset_sums::distinct_key_of_row_impl;
@@ -23,11 +22,6 @@ use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 unsafe extern "C" {
     static sift_agg_scope_why_subselect: *const core::ffi::c_char;
-}
-pub unsafe fn spec_pairs_multiset(target: &sift_abi::HostRel, value0: u64) -> Result<u64, SiftError> {
-    let ss = (crate::plan::pb::core::scope_specs_rs(target)?).cast::<PgNode>();
-    let sp = crate::pg::node_ptr(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, value0, false, 0));
-    unsafe { pg_try_call(|| sift_scope_pairs_multiset(target, &*sp.cast())) }.map(u64::from)
 }
 pub fn spec_count(target: *mut PgNode) -> Result<u64, SiftError> {
     let ss = (crate::plan::pb::core::scope_specs_rs(unsafe { &*target.cast::<sift_abi::HostRel>() })?).cast::<PgNode>();
@@ -92,9 +86,7 @@ pub fn quals_sel(target: NodeOpt<'_>, value0: NodeOpt<'_>) -> Result<u64, SiftEr
     let (root, quals) = (crate::plan::pb::planner_root(target), crate::plan::pb::node_list(value0));
     Ok(crate::plan::pb::cost_scan::quals_sel_rs(root, quals, 0)?.to_bits())
 }
-pub fn scope_spec_pack(target: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    unsafe { pg_try_call(|| (sift_agg_scope_spec_pack(target as *mut _)).cast::<PgNode>()) }
-}
+pub(crate) use crate::plan::pb::range_win::scope_spec_pack;
 pub fn force_price(target: *mut PgNode) -> Result<(), SiftError> {
     unsafe {
         pg_try_call(|| {

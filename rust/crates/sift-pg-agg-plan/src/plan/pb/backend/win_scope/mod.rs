@@ -1,5 +1,5 @@
 use crate::pg::NodeOpt;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 #[cfg(feature = "host-pg")]
 pub mod range_win;
@@ -13,7 +13,7 @@ use crate::plan::host::pg;
 use crate::plan::node::explain::sift_agg_deparse_planning;
 use crate::plan::pb::exports::join::sift_scope_read_indexes;
 use crate::plan::pb::exports::{sift_scope_legs, sift_scope_specs};
-use crate::plan::scope::dim_map::{pack_dimensions, unpack_dimensions};
+use crate::plan::scope::dim_map::pack_dimensions;
 use core::ffi::{CStr, c_void};
 use core::ptr;
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};

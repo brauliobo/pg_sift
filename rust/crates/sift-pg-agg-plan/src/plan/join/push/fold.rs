@@ -17,10 +17,9 @@ pub(super) fn add_rows(
     st: &mut PushState,
     spec: &mut CSiftAggSpec,
     node: PgRef<'_, sys::Node>,
-    estate: PgRef<'_, sys::Node>,
+    snapshot: &sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
     let ecxt = join_host::structs::tail::plan_state(node.as_ptr().cast())?.3;
-    let snap = join_host::structs::tail::executor(estate.as_ptr().cast(), 0)?.1;
     let mut source = CSiftAggScanSrc::default();
     source.spec = spec;
     source.ops = st.ops.cast();
@@ -49,7 +48,5 @@ pub(super) fn add_rows(
         source.router = unsafe { pg_try_call(|| sift_agg_scope_router(source.spec.cast())) }?.cast();
     }
     let group = NonNull::new(st.group.cast()).ok_or_else(|| SiftError::invariant("push join has no group"))?;
-    let snapshot = unsafe { snap.cast::<sift_abi::HostSnap>().as_ref() }
-        .ok_or_else(|| SiftError::invariant("push join has no snapshot"))?;
     store::scan(&source, group, snapshot, &mut st.stats)
 }

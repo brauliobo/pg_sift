@@ -1,66 +1,29 @@
 use super::*;
-use crate::pg::NodeOpt;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node, list_oids};
+
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, list_node, list_oids};
 use crate::plan::host::inlines::new_node;
 use crate::plan::host::pg;
-use core::ffi::c_void;
+
+use crate::plan::abi::scope::CScopeSpec;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-pub(crate) fn periods(s: *mut PgNode, keys: *mut PgNode, extra: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+use sift_pg_base::pg::borrow::PgRef;
+pub(crate) fn periods(s: &CScopeSpec, keys: *mut PgNode, extra: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let mut ex = ptr::null_mut();
     if !extra.is_null() {
-        let ntd = fd_get(s, FD_SCOPESPEC_NTOPK_DIMS);
-        let lc = fd_get(s, FD_SCOPESPEC_LIST_CUBE);
-        let nbb = fd_get(s, FD_SCOPESPEC_NBIN_BANDS);
-        let tde = fd_ptr(s, FD_SCOPESPEC_TOPK_DIM_EXPRS);
-        let msv = fd_ptr(s, FD_SCOPESPEC_MAP_SLOT_VALS);
-        let bbv = fd_ptr(s, FD_SCOPESPEC_BIN_BAND_VALS);
-        let lfv = fd_ptr(s, FD_SCOPESPEC_LC_FILTER_VALS);
         let mut qs = ptr::null_mut();
-        for k in 0..ntd as i64 {
-            qs = pg::append(qs, field_pointer(bridge::topk_dimension(s, k), FD_SCOPETOPKDIM_QUALS))?;
+        for dim in s.topk_dims() {
+            qs = pg::append(qs, dim.quals.cast())?;
         }
-        let items = if lc != 0 || (nbb as i64) > 0 {
-            pg::list5(extra, qs, tde, msv, bbv)?
+        let (exprs, slots) = (s.topk_dim_exprs.cast(), s.map_slot_vals.cast());
+        let items = if s.list_cube || s.nbin_bands > 0 {
+            pg::list5(extra, qs, exprs, slots, s.bin_band_vals.cast())?
         } else {
-            pg::list4(extra, qs, tde, msv)?
+            pg::list4(extra, qs, exprs, slots)?
         };
-        ex = if lc != 0 { pg::append(items, lfv)? } else { items };
+        ex = if s.list_cube { pg::append(items, s.lc_filter_vals.cast())? } else { items };
     }
-    let mm = fd_ptr(s, FD_SCOPESPEC_MAP_MEAS);
-    let pl = fd_ptr(s, FD_SCOPESPEC_PERIOD_LABELS);
-    let dp = {
-        // SAFETY: the caller gives a complete scope spec.
-        pack_dimensions(unsafe { &*s.cast() })?
-    };
-    pg::list5(keys, mm, dp, pl, ex)
-}
-pub(crate) fn new_spec(pk: *mut sift_abi::PgList) -> Result<*mut PgNode, SiftError> {
-    let sp = pg::alloc_zero(672)?;
-    fd_set_ptr(sp, FD_SCOPESPEC_MAP_MEAS, list_ptr(pk, 1).cast::<c_void>());
-    fd_set_ptr(sp, FD_SCOPESPEC_PERIOD_LABELS, list_ptr(pk, 3).cast::<c_void>());
-    let d = if list_length(pk) >= 3 { list_ptr(pk, 2).cast::<c_void>() } else { core::ptr::null_mut() };
-    // SAFETY: the list is null or part of the plan, and the spec is new.
-    unsafe { unpack_dimensions(PgListRef::from_raw(d.cast()), &mut *sp.cast())? };
-    Ok(sp)
-}
-pub(crate) fn set_periods(s: NodeOpt<'_>, ex: NodeOpt<'_>) -> i64 {
-    let n = list_length(ex.as_ptr().cast());
-    fd_set_ptr(s.as_ptr(), FD_SCOPESPEC_TOPK_DIM_EXPRS, list_ptr(ex.as_ptr().cast(), 2).cast::<c_void>());
-    for (index, field) in
-        [(3, FD_SCOPESPEC_MAP_SLOT_VALS), (4, FD_SCOPESPEC_BIN_BAND_VALS), (5, FD_SCOPESPEC_LC_FILTER_VALS)]
-    {
-        let values =
-            if n > index { list_ptr(ex.as_ptr().cast(), index as i64).cast::<c_void>() } else { core::ptr::null_mut() };
-        fd_set_ptr(s.as_ptr(), field, values);
-    }
-    fd_get(s.as_ptr(), FD_SCOPESPEC_NPERIODS) as i64
-}
-pub(crate) fn window_dimension_quals(spec: NodeOpt<'_>, quals: NodeOpt<'_>, count: i64) {
-    for (k, qual) in crate::plan::host::client::list_ptrs(quals.as_ptr()).take(count as usize).enumerate() {
-        fd_set_ptr(bridge::topk_dimension(spec.as_ptr(), k as i64), FD_SCOPETOPKDIM_QUALS, qual);
-    }
+    pg::list5(keys, s.map_meas.cast(), pack_dimensions(s)?, s.period_labels.cast(), ex)
 }
 pub(crate) fn find_indexes(relation: *mut PgNode, first_am: u64, second_am: u64) -> Result<*mut PgNode, SiftError> {
     let il = pg::relation_indexes(relation)?;

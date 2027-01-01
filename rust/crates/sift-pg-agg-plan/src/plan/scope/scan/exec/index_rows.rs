@@ -21,13 +21,13 @@ pub(super) struct GroupInput<'a> {
     pub source: CSiftAggScanSrc,
     pub group: NonNull<CSiftAggGroup>,
     pub snapshot: &'a HostSnap,
-    pub unnests: bool,
+    pub unnest: Option<sift_pg_agg_exec::abi::win_topn::UnnestRun>,
 }
 
 impl GroupInput<'_> {
     pub fn read(&self, stats: &mut CSiftAggScanStats) -> Result<(), SiftError> {
-        if self.unnests {
-            return store::unnest_run(&self.source, self.group, self.snapshot, stats);
+        if let Some(run) = self.unnest {
+            return store::unnest_run(run, &self.source, self.group, self.snapshot, stats);
         }
         store::scan(&self.source, self.group, self.snapshot, stats)
     }
@@ -41,7 +41,7 @@ impl ScopeScanSource {
         serial_why: Option<&CStr>,
         run: &mut ScopeScanRun,
     ) -> Result<(), SiftError> {
-        let (spec, member) = (self.plan.spec(), self.member_type()?);
+        let (spec, member) = (&self.plan.spec, self.member_type()?);
         let array = if members.hash_filter(self)? {
             ptr::null_mut()
         } else {
@@ -66,7 +66,7 @@ impl ScopeScanSource {
             }?;
             source.nkeys += 1;
         }
-        if input.unnests {
+        if input.unnest.is_some() {
             return input.read(&mut run.stats);
         }
         let mut serial_because: *const c_char = ptr::null();

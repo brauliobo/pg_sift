@@ -213,8 +213,8 @@ pub(crate) fn custom_scan_indexes(scan: NodeOpt<'_>) -> Result<*mut PgNode, Sift
     } else if is_sc && !cp.is_null() {
         let scs = list_node(cp.cast(), 0);
         for i_item in crate::plan::host::client::list_ptrs(scs.cast()) {
-            let us = (crate::plan::pb::range_win::scope_spec_unpack_rs(i_item.cast_const().cast())?).cast::<PgNode>();
-            let rid = fd_get(us, FD_SCOPESPEC_RELID);
+            let packed = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(i_item.cast()) };
+            let rid = u64::from(crate::plan::pb::range_win::scope_spec_unpack_rs(packed)?.relid);
             if rid != 0 {
                 let h = crate::plan::host::pg::index_relation(rid, 0)?;
                 oids = pg::append_oid(oids.cast(), h)?.cast();

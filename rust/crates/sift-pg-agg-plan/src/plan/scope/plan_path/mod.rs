@@ -36,21 +36,20 @@ use crate::plan::scope::periods::cover::{key_state, topk_in_reach};
 use crate::plan::scope::periods::{Periods, is_int_type, period_slot};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg::{cat, exec, nodes, store};
+use crate::plan::scope::pg::{cat, nodes, store};
 use crate::plan::scope::pg_leaf::{
     bms_add_range, bms_count, bms_intersect, bms_is_member, collect_rtis, copy_obj, cost_snapshot, cstr_to_pg, expr_eq,
-    expr_type_mod_coll, guc_snapshot, lappend, linitial_set, list_concat, list_copy_tail, list_first, list_len,
-    list_make1, list_member, list_member_ptr, list_nth, list_nth_int, p2u, pg_alloc_typed, raw, scope_pg_call,
-    strip_relabel, tag, u2p,
+    expr_type_mod_coll, guc_snapshot, lappend, list_concat, list_copy_tail, list_first, list_len, list_make1,
+    list_member, list_nth, list_nth_int, p2u, pg_alloc_typed, raw, scope_pg_call, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
 use crate::plan::scope::route_plan::plan::route_share_summary;
 use crate::plan::scope::{dim_compose::dim_build_join_path, lookup_map::lookup_build_path};
 use core::ffi::{c_char, c_int};
-use core::mem::MaybeUninit;
+
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
+use sift_pg_agg_abi::acc::CSiftAggSpec;
 use sift_scope_plan::plan_core::{rows_counted_ok, summary_shape_ok, topk_shape_ok, validate_topk_tie};
 use sift_scope_plan::spec;
 use sift_vec::scope_plan::path_engine::{
@@ -558,7 +557,7 @@ fn topk_output(pl: &mut ScopePlan<'_>, target: NodeOpt<'_>) -> Result<bool, Sift
         let mut fetch = false;
         let mut dim_needed = vec![false; pl.dim_rels.len()];
         pl.scan_spec = FromZeros::new_zeroed();
-        let _ = exec::set_aggspec_relid(PgRef::from_raw((&raw mut pl.scan_spec).cast()), relid)?;
+        pl.scan_spec.relid = pl.spec.relid;
         pl.scan_spec.is_table = pl.index.is_none();
         let planner = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
         for e in exprs_iter {
@@ -652,11 +651,10 @@ pub fn plan_topk_emit<'p>(
         return Ok(false);
     }
     let root = plan.root().as_ptr();
-    let out_rel = out.as_ptr().cast();
     let lim_tup = f64::from_bits(scope_pg::planner_limits(root.cast())?.1);
     let Some(join) = take_child(out, lim_tup)? else { return Ok(false) };
-    let join_rows = join.rows();
-    let join_cost = join.total_cost();
+    let join_rows = join.path().rows();
+    let join_cost = join.path().total_cost();
     let est_rows =
         if pl.spec.limit > 0 && pl.spec.offset >= 0 { f64::from(pl.spec.limit + pl.spec.offset) } else { join_rows };
     let sort_pks = scope_pg::upper_targets(root.cast())?.3;
@@ -665,7 +663,7 @@ pub fn plan_topk_emit<'p>(
     st += ost;
     tot += otot;
     pl.spec.once = pl.once;
-    let packed = crate::plan::host::scope::summary::scope_spec_pack((&raw const pl.spec).cast())?;
+    let packed = crate::plan::host::scope::summary::scope_spec_pack(&pl.spec)?;
     let expressions = crate::pg::node_ptr(scope_exprs(pl)?);
     let scan = crate::ile::host_spec::spec_pack_impl((&raw const pl.scan_spec).cast())?;
     let list = PgListBuf::<PgRef<'_, sys::Node>>::list_in;
@@ -684,7 +682,7 @@ pub fn plan_topk_emit<'p>(
         )?;
         (private, sift_pg_base::pg::borrow::PgListRef::from_raw(sort_pks.cast()))
     };
-    let inputs = PgListBuf::<PgRef<'_, sys::Path>>::list_in(plan.memory(), &[Some(join)])?;
+    let inputs = PgListBuf::<PgRef<'_, sys::Path>>::list_in(plan.memory(), &[Some(join.path())])?;
     let custom = crate::plan::rewrites::path_build::make_path_impl(
         Some(out),
         cat::scope_methods(),
@@ -707,12 +705,11 @@ pub fn plan_topk_emit<'p>(
             tail::report_candidate(u64::from(pl.spec.summary_oid), scope_am, 0, cp_tot.to_bits(), join_cost.to_bits())?;
     }
     if cp_tot >= join_cost {
-        let _ = cat::add_path(out_rel, join.as_ptr().cast())?;
+        join.publish()?;
         return Ok(false);
     }
-    let _ = cat::add_path(out_rel, cp)?;
-    if !list_member_ptr(crate::pg::u64_ptr::<sift_abi::PgList>(scope_pg::relation_paths(out_rel)?.1), cp)? {
-        let _ = cat::add_path(out_rel, join.as_ptr().cast())?;
+    if !custom.publish_retained()? {
+        join.publish()?;
     }
     Ok(true)
 }

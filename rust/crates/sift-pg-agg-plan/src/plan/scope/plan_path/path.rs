@@ -4,7 +4,7 @@ use crate::plan::host::scope::summary;
 use crate::plan::scope::costs::{SourcePrice, cold_share};
 use crate::plan::scope::facts::compile_facts;
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::{cat, exec, nodes, store};
+use crate::plan::scope::pg::{cat, nodes, store};
 use crate::plan::scope::pg_leaf::raw;
 use sift_f2_wire::store_abi_types::ScopeKeyStats;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
@@ -88,59 +88,37 @@ pub fn scan_price(
     Ok((r.startup_cost, r.total_cost, prices))
 }
 pub fn scope_alike(a: &ScopePlan<'_>, b: &ScopePlan<'_>) -> Result<bool, SiftError> {
-    unsafe {
-        let (pa, pb) = (a, b);
-        let (mut x, mut y) = (pa.spec, pb.spec);
-        x.relid = 0;
-        y.relid = 0;
-        x.summary_oid = 0;
-        y.summary_oid = 0;
-        x.is_table = false;
-        y.is_table = false;
-        x.summary_gen = 0;
-        y.summary_gen = 0;
-        x.ord = 0;
-        y.ord = 0;
-        x.excl_col = 0;
-        y.excl_col = 0;
-        x.member_col = 0;
-        y.member_col = 0;
-        x.bin_band_meas = 0;
-        y.bin_band_meas = 0;
-        let mut xa: Vec<CSiftAggCall> = pa.spec.aggs().to_vec();
-        let mut ya: Vec<CSiftAggCall> = pb.spec.aggs().to_vec();
-        for a in &mut xa {
-            a.arg.attno = 0;
+    fn shape(mut spec: CScopeSpec) -> Result<*mut PgNode, SiftError> {
+        spec.relid = 0;
+        spec.summary_oid = 0;
+        spec.is_table = false;
+        spec.summary_gen = 0;
+        spec.ord = 0;
+        spec.excl_col = 0;
+        spec.member_col = 0;
+        spec.bin_band_meas = 0;
+        let mut calls = spec.aggs().to_vec();
+        for call in &mut calls {
+            call.arg.attno = 0;
         }
-        for a in &mut ya {
-            a.arg.attno = 0;
-        }
-        x.agg = xa.as_mut_ptr();
-        y.agg = ya.as_mut_ptr();
-        let sx = crate::pg::node_ptr(summary::scope_spec_pack((&raw const x).cast())? as usize as u64);
-        let sy = crate::pg::node_ptr(summary::scope_spec_pack((&raw const y).cast())? as usize as u64);
-        if !expr_eq(sx, sy)?
-            || pa.once != pb.once
-            || pa.f8_aggs != pb.f8_aggs
-            || !expr_eq(crate::pg::node_ptr(scope_exprs(pa)?), crate::pg::node_ptr(scope_exprs(pb)?))?
-        {
-            return Ok(false);
-        }
-        if !x.scan {
-            return expr_eq(pa.scan_tlist.as_ptr().cast(), pb.scan_tlist.as_ptr().cast());
-        }
-        let mut sa: Box<MaybeUninit<CSiftAggSpec>> = Box::new(MaybeUninit::uninit());
-        let mut sb: Box<MaybeUninit<CSiftAggSpec>> = Box::new(MaybeUninit::uninit());
-        sift_pg_base::guard::copy_opt(&pa.scan_top, sa.as_mut_ptr(), 1);
-        sift_pg_base::guard::copy_opt(&pb.scan_top, sb.as_mut_ptr(), 1);
-        let _ = exec::clear_spec_relation(PgRef::from_raw(sa.as_mut_ptr().cast()))?;
-        let _ = exec::clear_spec_relation(PgRef::from_raw(sb.as_mut_ptr().cast()))?;
-        Ok(expr_eq(pa.fact_tlist.as_ptr().cast(), pb.fact_tlist.as_ptr().cast())?
-            && expr_eq(
-                crate::pg::node_ptr(crate::ile::host_spec::spec_pack_impl(sa.as_ptr().cast())? as usize as u64),
-                crate::pg::node_ptr(crate::ile::host_spec::spec_pack_impl(sb.as_ptr().cast())? as usize as u64),
-            )?)
+        spec.agg = calls.as_mut_ptr();
+        summary::scope_spec_pack(&spec)
     }
+    fn scan_shape(plan: &ScopePlan<'_>) -> Result<*mut PgNode, SiftError> {
+        let spec = Box::new(CSiftAggSpec { relid: 0, is_table: false, ..plan.scan_top });
+        crate::ile::host_spec::spec_pack_impl(&*spec)
+    }
+    if !expr_eq(shape(a.spec)?, shape(b.spec)?)?
+        || a.once != b.once
+        || a.f8_aggs != b.f8_aggs
+        || !expr_eq(crate::pg::node_ptr(scope_exprs(a)?), crate::pg::node_ptr(scope_exprs(b)?))?
+    {
+        return Ok(false);
+    }
+    if !a.spec.scan {
+        return expr_eq(a.scan_tlist.as_ptr().cast(), b.scan_tlist.as_ptr().cast());
+    }
+    Ok(expr_eq(a.fact_tlist.as_ptr().cast(), b.fact_tlist.as_ptr().cast())? && expr_eq(scan_shape(a)?, scan_shape(b)?)?)
 }
 pub fn compile_scan_fact(
     pl: &mut ScopePlan<'_>,
@@ -231,14 +209,9 @@ pub fn scope_exprs(p: &ScopePlan<'_>) -> Result<u64, SiftError> {
     }
     Ok(l)
 }
-pub fn input_layout(sp: *const CScopeSpec, n_ps: i32, n_exprs: i32) -> Result<CSiftScopeInputLayout, SiftError> {
+pub fn input_layout(s: &CScopeSpec, n_ps: i32, n_exprs: i32) -> Result<CSiftScopeInputLayout, SiftError> {
     unsafe {
-        let (s, mut n_sets) = (&*sp, 0i32);
-        for df in s.dim_filters() {
-            if df.op == 7 {
-                n_sets += 1;
-            }
-        }
+        let n_sets = s.dim_filters().iter().filter(|df| df.op == 7).count() as i32;
         let (mut n_dn, mut n_dfn, mut n_lkn) = (0i32, 0i32, 0i32);
         if !s.topk && !s.scan {
             let dim_joins = s.dim_joins();
@@ -322,7 +295,7 @@ pub unsafe extern "C" fn sift_agg_scope_input_layout(
 ) {
     unsafe {
         scope_pg_call((), || {
-            *out = input_layout(sp, n_ps, n_exprs)?;
+            *out = input_layout(&*sp, n_ps, n_exprs)?;
             Ok(())
         })
     }

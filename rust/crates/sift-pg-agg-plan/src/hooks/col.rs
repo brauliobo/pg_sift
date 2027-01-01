@@ -31,7 +31,7 @@ pub unsafe extern "C" fn sift_scope_legs_find(
         n
     }
 }
-pub use sift_pg_col::scope::tramps::sift_scope_pairs_multiset;
+pub use sift_pg_col::scope::decl::scope_pairs_multiset;
 pub unsafe extern "C" fn sift_scope_take(
     a0: *mut sift_abi::HostRel,
     a1: core::ffi::c_int,

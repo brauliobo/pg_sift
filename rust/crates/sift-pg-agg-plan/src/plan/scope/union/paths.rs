@@ -315,7 +315,7 @@ fn add_probe_path(plan: Planning<'_>, join: &Join<'_>) -> Result<(), SiftError> 
         private.into_list(),
         inputs,
     )?;
-    cat::add_path(join.rel.as_ptr().cast(), path.as_ptr().cast())
+    path.publish()
 }
 
 /// # Safety

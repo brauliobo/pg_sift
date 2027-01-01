@@ -2,6 +2,7 @@ use crate::pg::NodeOpt;
 use crate::pg::node_ptr;
 use crate::plan::host::invoke;
 use sift_abi::PgNode;
+use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::explain::Explain;
 use sift_pg_base::pg::exprs;
@@ -85,7 +86,7 @@ pub unsafe extern "C" fn sift_agg_route_keys(
     }
 }
 fn route_build_one(
-    ops: *mut PgNode,
+    ops: Option<&CSiftStoreOps>,
     index: *mut PgNode,
     summary_oid: u32,
     ord: i32,
@@ -109,13 +110,13 @@ fn route_build_one(
     Ok(router)
 }
 pub(crate) fn build_route<'cx>(
-    ops: &sift_abi::handles::SiftStoreOps,
+    ops: &CSiftStoreOps,
     index: Option<&sift_abi::HostRel>,
     summary_oid: u32,
     ord: i32,
     keys: PgRef<'_, sift_pg_sys::pg::ExprState>,
     econtext: Option<PgRef<'_, sift_abi::PgExprContext>>,
-    snap: Option<PgRef<'_, sift_abi::HostSnap>>,
+    snap: Option<&sift_abi::HostSnap>,
     cx: sift_pg_base::pg::McxtRef<'cx>,
 ) -> Result<Option<PgRef<'cx, sift_abi::handles::SiftScopeRouter>>, SiftError> {
     let ev =
@@ -125,7 +126,7 @@ pub(crate) fn build_route<'cx>(
     }
     let Some(keys) = route_keys_eval(ev.2 as u32, ev.0)? else { return Ok(None) };
     let r = crate::pg::node_ptr(route_build_one(
-        ops.as_ptr().cast(),
+        Some(ops),
         index.map_or(ptr::null_mut(), |v| v.as_ptr().cast()),
         summary_oid,
         ord,
@@ -140,7 +141,7 @@ pub extern "C" fn sift_rs_scope_route_cx_gone(cx: *mut c_void) {
     scope_route_cache_clear_cx(cx as usize);
 }
 fn shared_route_lookup(
-    ops: NodeOpt<'_>,
+    ops: Option<&CSiftStoreOps>,
     index: NodeOpt<'_>,
     r: &CSiftAggScopeRoute,
     by_member: bool,
@@ -160,8 +161,7 @@ fn shared_route_lookup(
     ) {
         return Ok(hit as u64);
     }
-    let router =
-        route_build_one(ops.as_ptr(), index.as_ptr(), r.summary_oid, r.ord, by_member, ks, snap.as_ptr(), cx.as_ptr())?;
+    let router = route_build_one(ops, index.as_ptr(), r.summary_oid, r.ord, by_member, ks, snap.as_ptr(), cx.as_ptr())?;
     if scope_route_cache_put(
         cx.as_ptr() as usize,
         idx_oid,
@@ -214,7 +214,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_begin(spec: *mut c_void, ps: *mut 
                         && let Some(keys) = route_keys_eval(ev.2 as u32, ev.0)?
                     {
                         let router = crate::pg::node_ptr(shared_route_lookup(
-                            PgRef::from_raw(ops),
+                            ops.cast::<CSiftStoreOps>().as_ref(),
                             PgRef::from_raw(index),
                             r,
                             false,
@@ -305,7 +305,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
                     let dr = tail::star_dimension(PgRef::from_raw(star.cast()), r.dim as i32);
                     if dr.0 {
                         let router = crate::pg::node_ptr(shared_route_lookup(
-                            PgRef::from_raw(ops),
+                            ops.cast::<CSiftStoreOps>().as_ref(),
                             PgRef::from_raw(index),
                             r,
                             true,

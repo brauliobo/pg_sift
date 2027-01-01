@@ -191,10 +191,6 @@ pub fn sort_path(
 ) -> Result<*mut PgNode, SiftError> {
     pg::sort_path(a, value0, u2p(value1), value2, -1.0)
 }
-pub fn add_path(a: *mut PgNode, value0: *mut PgNode) -> Result<(), SiftError> {
-    pg::add_path(a, value0)?;
-    Ok(())
-}
 pub fn relation_close(a: *mut PgNode) -> Result<(), SiftError> {
     pg::relation_close(a, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
     Ok(())

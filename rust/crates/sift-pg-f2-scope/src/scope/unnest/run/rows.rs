@@ -16,7 +16,7 @@ use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN};
 use sift_f2_agg::unnest::exec::{count_active_bits, drop_failed_mask, mask_and_any, merge_heap_mask, split_heap_mask};
 use sift_host::SiftError;
 use sift_pg_agg_exec::vexpr::host::equal_by_bytes;
-use sift_pg_agg_plan::plan::scope::scan::row_weight;
+use sift_pg_agg_plan::plan::scope::scan::MemberWeights;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -439,13 +439,14 @@ pub(crate) unsafe fn scope_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result
         let weights = &*(*u.spec).scope_weights;
         let member = &opt_slice(b.col, u.scope_col as usize + 1)[u.scope_col as usize];
         let member = sift_pg_agg_exec::views::VecView::with_len(member, b.n as usize);
+        let weights = MemberWeights::bind(weights, member);
         let mut any = 0;
         for (word, mask) in u.bs.mask[..(b.n as usize).div_ceil(64)].iter_mut().enumerate() {
             let mut bits = *mask;
             while bits != 0 {
                 let bit = bits.trailing_zeros();
                 bits &= bits - 1;
-                if row_weight(weights, member, (word * 64 + bit as usize) as u16)? == 0 {
+                if weights.row_weight(word * 64 + bit as usize)? == 0 {
                     *mask &= !(1u64 << bit);
                 }
             }

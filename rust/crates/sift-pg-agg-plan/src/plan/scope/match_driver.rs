@@ -54,7 +54,7 @@ pub fn open_legs(plan: &ScopePlan<'_>, ord: c_int) -> Result<([CSiftScopeLeg; 2]
     Ok((legs, count))
 }
 pub fn single_pairs(plan: &ScopePlan<'_>, ord: c_int) -> Result<bool, SiftError> {
-    Ok(unsafe { summary::spec_pairs_multiset(plan.owner()?, ord as u64) }? == 0)
+    Ok(!crate::hooks::scope_pairs_multiset(plan.owner()?, ord)?)
 }
 /// Reads scope `ord` as the one that `leg` lists. False when the scope cannot hold keys of that type.
 pub fn bind_leg(plan: &mut ScopePlan<'_>, leg: &CSiftScopeLeg, ord: c_int) -> Result<bool, SiftError> {

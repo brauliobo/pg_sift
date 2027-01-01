@@ -1,4 +1,5 @@
 //! Calls into the operations of a column store.
+use crate::plan::abi::scope::CSiftScopeOpsPrefix;
 use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, field_pointer};
 use crate::plan::host::fields::*;
 use crate::plan::host::{invoke, snapshot};
@@ -10,7 +11,7 @@ use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggScanStats;
 use sift_pg_agg_abi::group::CSiftAggGroup;
-use sift_pg_agg_exec::abi::win_topn::CSiftAggScanSrc;
+use sift_pg_agg_exec::abi::win_topn::{CSiftAggScanSrc, CSiftStoreOps};
 
 const SCOPE_METHODS: [u16; 9] = [
     FD_SIFTSCOPEOPS_BUILD_ROUTER,
@@ -29,9 +30,8 @@ pub fn scope_format(ops: *const PgNode) -> *mut PgNode {
     fd_ptr(ops, FD_SIFTSTOREOPS_SCOPE)
 }
 
-pub fn scope_ops(ops: *const PgNode) -> Result<&'static crate::plan::abi::scope::CSiftScopeOpsPrefix, SiftError> {
-    // SAFETY: registered formats provide a static table of scope operations.
-    unsafe { scope_format(ops).cast::<crate::plan::abi::scope::CSiftScopeOpsPrefix>().as_ref() }
+pub fn scope_ops(ops: Option<&CSiftStoreOps>) -> Result<&CSiftScopeOpsPrefix, SiftError> {
+    ops.and_then(|ops| unsafe { ops.scope.cast::<CSiftScopeOpsPrefix>().as_ref() })
         .ok_or_else(|| SiftError::invariant("store has no scope operations"))
 }
 
@@ -76,7 +76,7 @@ pub fn capabilities(ops: *const PgNode) -> u64 {
 
 /// The router of the parts that hold `keys`, or of the parts that hold them as members.
 pub fn build_router(
-    ops: *const PgNode,
+    ops: Option<&CSiftStoreOps>,
     members: bool,
     index: *mut PgNode,
     summary: *mut PgNode,
@@ -130,7 +130,12 @@ pub fn router_counts(ops: *const PgNode, router: *mut PgNode) -> Result<RouterCo
 }
 
 /// The share of the parts that a router of `keys` would keep, if the summary can tell without building it.
-pub fn share_estimate(ops: *const PgNode, summary_oid: u32, ord: i32, keys: &[i64]) -> Result<Option<f64>, SiftError> {
+pub fn share_estimate(
+    ops: Option<&CSiftStoreOps>,
+    summary_oid: u32,
+    ord: i32,
+    keys: &[i64],
+) -> Result<Option<f64>, SiftError> {
     let Some(estimate) = scope_ops(ops)?.route_share_est else { return Ok(None) };
     let mut share = 1.0;
     let known = sift_pg_base::pg::guard(|| unsafe {
@@ -277,15 +282,12 @@ pub fn scan(
 }
 
 pub fn unnest_run(
+    run: sift_pg_agg_exec::abi::win_topn::UnnestRun,
     source: &CSiftAggScanSrc,
     group: NonNull<CSiftAggGroup>,
     snapshot: &HostSnap,
     stats: &mut CSiftAggScanStats,
 ) -> Result<(), SiftError> {
-    // SAFETY: the registered store owns the operations and the running group holds every argument live.
-    let run = unsafe { source.ops.as_ref().and_then(|ops| ops.jsonb.as_ref()) }
-        .and_then(|json| json.unnest_run)
-        .ok_or_else(|| SiftError::invariant("scope source has no unnest operation"))?;
     Ok(sift_pg_base::pg::guard(|| unsafe {
         run(
             source.spec.cast(),
