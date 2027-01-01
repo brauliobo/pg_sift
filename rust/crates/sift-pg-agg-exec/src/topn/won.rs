@@ -149,7 +149,11 @@ impl Tournament {
 
     fn stats(&self) -> Result<SiftTournStats, SiftError> {
         // SAFETY: the tournament is live, and its counters are copied.
-        Ok(guard(|| unsafe { *sift_tourn_stats(self.0.as_ref()).as_ptr() })?)
+        unsafe {
+            sift_tourn_stats(self.0.as_ref())
+                .map(|stats| *stats.as_ptr())
+                .ok_or_else(|| SiftError::invariant("missing tournament statistics"))
+        }
     }
 
     fn free(self) -> Result<(), SiftError> {

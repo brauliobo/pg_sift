@@ -49,8 +49,8 @@ pub unsafe extern "C" fn sift_tourn_free(t: *mut CSiftTournament) {
         sift_host_free(t);
     }
 }
-pub unsafe fn sift_tourn_stats(t: &CSiftTournament) -> ptr::NonNull<SiftTournStats> {
-    unsafe { ptr::NonNull::from(&mut (*t.rs.as_ptr()).core.st) }
+pub unsafe fn sift_tourn_stats(t: &CSiftTournament) -> Option<sift_pg_base::pg::borrow::PgRef<'_, SiftTournStats>> {
+    unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(&raw mut (*t.rs.as_ptr()).core.st) }
 }
 pub unsafe extern "C" fn sift_tourn_page_frontier(t: &CSiftTournament, capacity: u32) {
     unsafe {

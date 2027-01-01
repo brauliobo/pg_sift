@@ -43,7 +43,10 @@ unsafe fn sift_tourn_theta(t: *const c_void, key0: *mut i64, null0: *mut bool) -
 }
 #[inline]
 unsafe fn sift_tourn_stats(t: *mut c_void) -> *mut CSiftTournStats {
-    unsafe { sift_pg_agg_exec::compat::agg_core_b_ffi::pg_tourn::sift_tourn_stats(&*t.cast()).as_ptr().cast() }
+    unsafe {
+        sift_pg_agg_exec::compat::agg_core_b_ffi::pg_tourn::sift_tourn_stats(&*t.cast())
+            .map_or(ptr::null_mut(), |stats| stats.as_ptr().cast())
+    }
 }
 #[inline]
 fn topn_expand_phase() -> i32 {
