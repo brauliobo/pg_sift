@@ -20,7 +20,7 @@ pub unsafe extern "C" fn sift_plan_bind_bridge(
     unsafe {
         run(core::ptr::null_mut(), || {
             let scope = CallScope::default();
-            let queries = <&[_]>::from_pg(queries, count, &scope)?;
+            let queries = <&[_]>::from_pg(queries.cast::<&CSiftQuery>(), count, &scope)?;
             Ok(sift_pg_bm25::eval_api::sift_plan_bind_bridge(&mut *state, queries, flags, bridge.as_ref())?)
         })
     }
@@ -106,7 +106,10 @@ pub unsafe extern "C" fn sift_rank_ties(a0: *mut core::ffi::c_void) {
 pub use sift_pg_bm25::wbind::scoring::sift_shared_dir;
 pub unsafe fn sift_plan_set_tidbridge(a0: NodeOpt<'_>, a1: NodeOpt<'_>) {
     unsafe {
-        sift_pg_bm25::eval::sift_plan_set_tidbridge(&mut *a0.as_ptr().cast(), a1.as_ptr().cast::<sift_pg_bm25::eval_abi::CSiftTidBridge>().as_ref())
+        sift_pg_bm25::eval::sift_plan_set_tidbridge(
+            &mut *a0.as_ptr().cast(),
+            a1.as_ptr().cast::<sift_pg_bm25::eval_abi::CSiftTidBridge>().as_ref(),
+        )
     }
 }
 pub use sift_pg_bm25::phrase_api::sift_plan_recheck_needed;
