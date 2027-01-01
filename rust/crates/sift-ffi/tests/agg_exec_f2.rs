@@ -314,6 +314,7 @@ fn sip_exact_and_bloom_probe() {
 }
 
 #[test]
+#[cfg(feature = "host-pg")]
 fn packed_group_columns_follow_selection_and_key_order() {
     use sift_pg_agg_exec::abi::vec::CSiftPackSpec;
     use sift_pg_agg_exec::group::fast::{CSiftInlineKey16, sift_pack_batch};
@@ -544,6 +545,7 @@ fn f2_proj_and_gpu() {
 }
 
 #[test]
+#[cfg(feature = "host-pg")]
 fn filter_reach_preserves_active_rows_and_short_circuits_or() {
     use sift_pg_agg_exec::filter_eval::{CSiftClause, FilterBatch};
     use sift_pg_base::abi::consts::{SPK_INT, SPO_GT};
