@@ -354,12 +354,6 @@ sift_f8_inf_nan(void)
 	const double inf = INFINITY;
 	return inf - inf;
 }
-static inline int
-sift_term_cmp(const char *a, int alen, const char *b, int blen)
-{
-	int			c = memcmp(a, b, alen < blen ? alen : blen);
-	return c ? c : (alen > blen) - (alen < blen);
-}
 #define SIFT_BISECT(type, m, lo, hi, below) \
 	do { \
 		while ((lo) < (hi)) \

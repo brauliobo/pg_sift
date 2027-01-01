@@ -186,7 +186,6 @@ typedef struct SiftAttrSrc
 	void		(*close) (void *arg);	/* run by sift_segw_finish: a context callback would drop the slot after the contexts of the slot */
 } SiftAttrSrc;
 extern SiftAttrSrc *sift_attr_src(SiftWriteTarget *wt, MemoryContext mcxt);
-typedef struct SiftSegmentWriter SiftSegmentWriter;
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_segfmt;
 extern PGDLLIMPORT int sift_test_dead_windows;

@@ -348,10 +348,5 @@ typedef struct SiftPageMatch
 	uint64		attr_sure[SIFT_OFFMASK_WORDS];
 	bool		recheck;
 } SiftPageMatch;
-static inline bool
-sift_page_sure(const SiftPageMatch *pm, int off)
-{
-	return pm->sure[(off - 1) / 64] >> ((off - 1) % 64) & 1;
-}
 typedef struct SiftMatchIter SiftMatchIter;
 #endif /* SIFT_QUERY_H */

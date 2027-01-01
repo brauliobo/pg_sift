@@ -538,8 +538,6 @@ typedef struct SiftStreamReader
 extern void sift_sr_init(SiftStreamReader *sr, Relation index, const SiftExtent *extents, int nextents, uint64 gen);
 extern const void *sift_sr_get(SiftStreamReader *sr, uint64 off, size_t len, void *scratch);
 extern void sift_sr_prefetch(SiftStreamReader *sr, uint64 off, uint64 len);
-typedef struct SiftSrRange SiftSrRange;
-extern uint64 sift_sr_read_ranges(const SiftStreamReader *sr, const SiftSrRange *r, int n);
 typedef struct SiftMultiRange
 {
 	const SiftStreamReader *sr;
@@ -577,12 +575,9 @@ extern SiftSegHeaderData *sift_seg_read_header_used(Relation index, const SiftSe
 extern int sift_dir_clear_order(const SiftDirSnapshot *snap, int *order);
 extern void sift_seg_mark_dirty(Relation index, SiftSegEntry *entry);
 extern void sift_live_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint64 nbits, BlockNumber *first, uint32 *npages);
-extern void sift_live_check(const SiftLive *l);
-extern uint8 sift_live_byte_kept(const SiftLive *l, uint64 b, Buffer *pin);
 extern void sift_live_copy(const SiftLive *l, uint64 b, uint64 len, uint8 *out);
 extern void sift_live_dirty(const SiftLive *l, uint8 *out);
 extern uint32 sift_live_ndead(const SiftLive *l);
-extern void sift_live_bits(const SiftLive *l, uint64 rank, uint32 n, uint64 *out, uint32 nwords);
 extern void sift_live_clear(const SiftLive *l, uint32 sbidx, const uint64 *dead, int nd);
 extern void sift_live2_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint32 nslots, SiftSpool *regions, SiftSpool *rows, bool fields, BlockNumber *first, uint32 *npages);
 extern void sift_live2_header(const SiftLive *l, SiftLive2HeaderData *h);

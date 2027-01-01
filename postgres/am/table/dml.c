@@ -739,7 +739,6 @@ SiftStatus sift_pg_f1_segment_error(void *ptr, int64 fmt, SiftErrBuf *err) {
 									   : "REINDEX; segments of a pre-release column format are not read."))));
 }
 SiftStatus sift_pg_f1_dir_copy(void *dir, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_dir_copy(dir)); }
-SiftStatus sift_pg_f1_call_tid_cb(void *fn_ptr, void *arg, uint64 tid, SiftErrBuf *err) { CF_TRY(err, ((void (*)(void *, SiftKey)) fn_ptr)(arg, tid)); }
 SiftStatus sift_pg_f1_call_freeze_cb(void *fn_ptr, void *arg, uint64 xmin, uint64 cmin, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = ((SiftColFreezeFn) fn_ptr)(arg, (uint32) xmin, (uint32) cmin)); }
 SiftStatus sift_pg_f1_key_to_tid(uint64 key, void *fn_ptr, void *arg, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, ItemPointerData tid;
