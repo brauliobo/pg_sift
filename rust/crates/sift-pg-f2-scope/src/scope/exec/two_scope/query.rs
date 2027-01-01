@@ -102,21 +102,20 @@ pub(super) struct Inner<'p> {
     pub(super) spec: &'p CSiftAggSpec,
     pub(super) ext: &'p CSiftAggExt,
     pub(super) route: &'p CSiftAggScopeRoute,
+    key_expr: &'p PgNode,
+    condition: Option<&'p PgNode>,
 }
 
 impl<'p> Inner<'p> {
     /// The query when a summary can answer its form.
     ///
     /// # Safety
-    /// `spec` is null or a planned aggregate that nothing changes for `'p`.
-    pub(super) unsafe fn new(spec: *const CSiftAggSpec) -> Option<Self> {
-        // SAFETY: the caller's promise holds for everything a plan points to.
-        let (s, route, x) = unsafe {
-            let s = spec.as_ref()?;
-            (s, s.route.cast::<CSiftAggScopeRoute>().as_ref()?, s.ext.as_ref()?)
-        };
-        let plain = !route.keys.is_null()
-            && x.unnest
+    /// `s` is a planned aggregate that nothing changes for `'p`.
+    pub(super) unsafe fn new(s: &'p CSiftAggSpec) -> Option<Self> {
+        let route = unsafe { s.route.cast::<CSiftAggScopeRoute>().as_ref() }?;
+        let x = unsafe { s.ext.as_ref() }?;
+        let key_expr = unsafe { route.keys.cast::<PgNode>().as_ref() }?;
+        let plain = x.unnest
             && s.par_strategy == 0
             && !s.rows
             && s.topk == 0
@@ -151,7 +150,16 @@ impl<'p> Inner<'p> {
             && !x.elem.semi
             && sift_agg_preagg_fn_ok(x.elem.r#fn)
             && !sift_agg_preagg_fn_map(x.elem.r#fn);
-        plain.then_some(Self { spec: s, ext: x, route })
+        if !plain {
+            return None;
+        }
+        let conditions = x.elem_where.cast_const().cast();
+        let condition = if unsafe { list_len(conditions) } == 1 {
+            unsafe { list_nth(conditions, 0).cast::<PgNode>().as_ref() }
+        } else {
+            None
+        };
+        Some(Self { spec: s, ext: x, route, key_expr, condition })
     }
     pub(super) fn keys(&self) -> &'p [CSiftAggCol] {
         &self.spec.keys
@@ -166,22 +174,15 @@ impl<'p> Inner<'p> {
     }
     /// The elements' column that has to be present, the only condition on them, and its leaf.
     pub(super) fn value_column(&self) -> Option<(i32, i32)> {
-        let conditions = self.ext.elem_where.cast_const().cast();
-        // SAFETY: the conditions are a list of the plan.
-        let column = unsafe {
-            if list_len(conditions) != 1 {
-                return None;
-            }
-            let condition = list_nth(conditions, 0).cast_const().cast();
-            (0..self.ext.elem.ncols).find(|column| sift_f2_unnest_nn_elem(condition, *column))?
-        };
+        let condition = self.condition?;
+        let column = (0..self.ext.elem.ncols).find(|column| unsafe { sift_f2_unnest_nn_elem(condition, *column) })?;
         self.elem_leaf(column).map(|leaf| (column, leaf))
     }
     /// The scope keys when the plan already has them.
     pub(super) fn planned_keys(&self) -> Result<Option<AskedKeys>, SiftError> {
         // SAFETY: the expression and its value belong to the plan.
         unsafe {
-            let (is_const, typid, value, null) = constant_fields(self.route.keys.cast());
+            let (is_const, typid, value, null) = constant_fields(ptr::from_ref(self.key_expr).cast_mut().cast());
             is_const.then(|| AskedKeys::of(typid, (!null).then_some(value))).transpose()
         }
     }
@@ -265,7 +266,7 @@ impl<'p> Query<'p> {
         unsafe {
             let ext = ext.as_ref().filter(|ext| ext.magic == SIFT_TWO_EXT_MAGIC && ext.base.inner_elem_dims == 0)?;
             let groups = NonNull::new(groups).filter(|_| crate::host::sift_agg_group_takes_cells(groups.cast()))?;
-            let (inner, outer) = (Inner::new(inner)?, outer.as_ref()?);
+            let (inner, outer) = (Inner::new(inner.as_ref()?)?, outer.as_ref()?);
             let (scan_keys, spine) = (opt_slice(keys, nkeys.max(0) as usize), NonNull::new(spine));
             let index = index.as_ref()?;
             let snap = snap.as_ref()?;
@@ -299,14 +300,7 @@ impl<'p> Query<'p> {
     pub(super) fn asked_keys(&self) -> Result<AskedKeys, SiftError> {
         // SAFETY: the expression belongs to the plan of `state`.
         unsafe {
-            let expr = self
-                .inner
-                .route
-                .keys
-                .cast::<sift_abi::PgNode>()
-                .as_ref()
-                .ok_or_else(|| SiftError::invariant("missing scope key expression"))?;
-            let (value, null, typid) = init_and_eval_expr(self.state.as_mut(), expr, None)?;
+            let (value, null, typid) = init_and_eval_expr(self.state.as_mut(), self.inner.key_expr, None)?;
             AskedKeys::of(typid, (!null).then_some(value))
         }
     }

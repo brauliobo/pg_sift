@@ -189,7 +189,7 @@ pub unsafe extern "C" fn sift_agg_two_scope_eligible(inner_spec: *const CSiftAgg
     // SAFETY: the caller's promise, and an entry owns no values when an error leaves it.
     unsafe {
         pg_global::result_out(false, |ok| {
-            let Some(inner) = Inner::new(inner_spec) else { return Ok(()) };
+            let Some(inner) = inner_spec.as_ref().and_then(|spec| Inner::new(spec)) else { return Ok(()) };
             served(eligible(&inner)).map(|answer| *ok = answer)
         })
     }
