@@ -1,1 +1,2 @@
-2668
+2671
++3	a stop during a read by index no longer aborts the server, with its stop fault

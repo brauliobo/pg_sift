@@ -8,6 +8,8 @@ use core::ffi::{c_char, c_int, c_long, c_void};
 use sift_abi::handles::{SiftFfiFrame, SiftRsOwned};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, PgBitmapset, PgDsaArea, SiftErrBuf, SiftStatus};
 use sift_pg_sys::pg::{BufferAccessStrategyData, LWLock};
+/// The signal of a termination request.
+pub const SIGTERM: c_int = 15;
 unsafe extern "C" {
     pub fn clamp_row_est(nrows: f64) -> f64;
     pub fn MemoryContextReset(cx: *mut HostMemCtx);

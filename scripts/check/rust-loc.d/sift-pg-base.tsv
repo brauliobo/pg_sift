@@ -1,4 +1,4 @@
-13032
+13048
 +38	bug fixes of the guard review: arguments and owned values that safe code could keep or swap, and their tests
 +102	a guard costs fewer instructions when nothing fails: its failures moved to functions of their own, and a test counts the instructions
 +32	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -17,3 +17,4 @@
 +82	relations: tell an index, a table and each of our access methods apart
 +1	pg-base: implement Sync for PerWorker<T: Send> and drop int-to-ptr cast in test
 +33	entry: accept typed relation kinds as #[pg_entry] parameters
++16	a stop during a read by index no longer aborts the server, with its stop fault

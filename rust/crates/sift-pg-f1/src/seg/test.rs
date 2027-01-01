@@ -12,11 +12,10 @@ use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::check_interrupts;
-use sift_pg_base::pg::externs::{MyProcPid, kill};
+use sift_pg_base::pg::externs::{MyProcPid, SIGTERM, kill};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 use sift_pg_base::zero::FromZeros;
 /* ---------- test.c (testing feature only) ---------- */
-const SIGTERM: core::ffi::c_int = 15;
 /// A context of one test segment, below the current one.
 fn test_segment(name: &'static CStr) -> Result<PgMemCtx<'static>, SiftError> {
     // SAFETY: the test runs on the backend thread, and the current context outlives it.

@@ -1,5 +1,6 @@
-//! Named panics for tests. `sift.test_callback_fault = 'name'` makes the callback `name` panic; `'?'` writes the path of
-//! every callback that runs to the server log, once for each process.
+//! Named faults for tests. `sift.test_callback_fault = 'name'` makes the callback `name` panic; `'stop:name'` ends the
+//! process there, as a termination request does; `'?'` writes the path of every callback that runs to the server log,
+//! once for each process.
 
 /// Panics here when the test setting names the enclosing function. Release libraries contain nothing of it.
 #[macro_export]
@@ -19,6 +20,8 @@ pub use armed::{SETTING, visit};
 
 #[cfg(feature = "testing")]
 mod armed {
+    use crate::pg::error::check_interrupts;
+    use crate::pg::externs::{MyProcPid, SIGTERM, kill};
     use core::ffi::c_char;
     use core::sync::atomic::{AtomicPtr, Ordering};
     use std::collections::BTreeSet;
@@ -32,10 +35,21 @@ mod armed {
     #[inline]
     pub fn visit(path: &'static str) {
         let name = SETTING.load(Ordering::Relaxed);
-        // SAFETY: null or the text of the setting, which changes only between the statements of the backend.
+        // SAFETY: null or the text of the setting, which changes only between the statements of the backend. A stop
+        // request is what another backend sends, and the interrupt check takes it here.
         unsafe {
             if !name.is_null() && *name != 0 {
-                visit_named(crate::guard::cstr_or_empty(name), path);
+                let name = crate::guard::cstr_or_empty(name);
+                match name.strip_prefix("stop:") {
+                    None => visit_named(name, path),
+                    Some(at) if names(path, at) => {
+                        kill(MyProcPid, SIGTERM);
+                        if let Err(error) = check_interrupts() {
+                            log(&format!("the stop at {at} was not taken: {error}"));
+                        }
+                    }
+                    Some(_) => {}
+                }
             }
         }
     }
@@ -47,11 +61,15 @@ mod armed {
             if SEEN.lock().unwrap_or_else(PoisonError::into_inner).insert(path) {
                 log(&format!("callback {path}"));
             }
-        } else if path.split("::").any(|part| part == name) {
+        } else if names(path, name) {
             let text = format!("injected fault in {name}");
             log(&text);
             std::panic::panic_any(text);
         }
+    }
+
+    fn names(path: &str, name: &str) -> bool {
+        path.split("::").any(|part| part == name)
     }
 
     fn log(text: &str) {

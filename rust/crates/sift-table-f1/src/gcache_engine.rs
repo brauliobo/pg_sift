@@ -164,13 +164,18 @@ impl<S: Copy, G: Clone> F1GroupCache<S, G> {
         self.path_wbuf.retain(|g, _| keep.contains(g));
     }
 
+    /// Whether [`Self::fetch_is_valid`] decides by the live directory version: the scans of an older snapshot.
+    pub fn fetch_wants_live_version(&self, dir_version: u32, tx_xmin: u32) -> bool {
+        tx_xmin != 0 && self.fetch_version == dir_version && self.fetch_xmin != tx_xmin
+    }
+
     /// Checks whether the cached fetch scans stay valid for `(dir_version, tx_xmin)`.
-    pub fn fetch_is_valid(&mut self, dir_version: u32, tx_xmin: u32, live_dir_version: impl FnOnce() -> u32) -> bool {
+    pub fn fetch_is_valid(&mut self, dir_version: u32, tx_xmin: u32, live_dir_version: Option<u32>) -> bool {
         if tx_xmin == 0 || self.fetch_version != dir_version {
             return false;
         }
         if self.fetch_xmin != tx_xmin {
-            if self.fetch_version != live_dir_version() {
+            if live_dir_version != Some(self.fetch_version) {
                 return false;
             }
             self.fetch_xmin = tx_xmin;

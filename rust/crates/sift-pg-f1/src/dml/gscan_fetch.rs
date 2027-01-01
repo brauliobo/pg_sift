@@ -2,7 +2,7 @@ use crate::dml::c_prims::{sift_dir_version, small_mcxt};
 use crate::dml::core_orch::F1TblRel;
 use crate::dml::gcache::{
     CachedGscan, fcache_drain_if_invalid, fcache_evict_slot, fcache_find, fcache_fit, fcache_install,
-    fcache_sweep_dropped, gcache_schema_by_gen, gcache_schema_by_hash, gcache_schema_put,
+    fcache_sweep_dropped, gcache_schema_by_gen, gcache_schema_by_hash, gcache_schema_put, with_cached_scan,
 };
 use crate::dml::gscan_exec::{
     GroupDirectory, ScanPin, find_tid_rs, gscan_begin_rs, gscan_park_rs, row_tuple_rs, unit_load_rs,
@@ -54,8 +54,11 @@ fn fetch_scan_rs(rel: &HostRel, st: &F1TblRel, sb: u32) -> Result<CachedGscan, S
     let dir_ver = st.dir_version();
     // SAFETY: `TransactionXmin` is a plain `u32` PostgreSQL global.
     let tx_xmin = unsafe { TransactionXmin };
-    // SAFETY: `rel` is open.
-    fcache_drain_if_invalid(st, dir_ver, tx_xmin, || unsafe { sift_dir_version(rel_ptr) })?;
+    fcache_drain_if_invalid(st, dir_ver, tx_xmin, || {
+        sift_pg_base::fault_point!();
+        // SAFETY: `rel` is open.
+        unsafe { sift_dir_version(rel_ptr) }
+    })?;
     if let Some(existing) = fcache_find(st, sb) {
         return Ok(existing);
     }
@@ -84,17 +87,18 @@ pub(crate) fn group_locate_rs(
     }
     let sb = tid.block() / SIFT_SB_PAGES;
     let entry = fetch_scan_rs(rel, st, sb)?;
-    let mut scan = entry.try_borrow_mut().map_err(|_| SiftError::invariant("recursive point fetch"))?;
-    let gs = scan.get_mut();
-    let res = (|| -> Result<Option<(u32, u32)>, SiftError> {
-        let Some((k, pos)) = find_tid_rs(gs, tid)? else {
-            return Ok(None);
-        };
-        unit_load_rs(gs, k, sb)?;
-        Ok(Some((gs.token, pos)))
-    })();
-    let _ = gscan_park_rs(gs);
-    Ok(res?.map(|(tok, pos)| (scan.pin(), tok, pos)))
+    with_cached_scan(&entry, |scan| {
+        let gs = scan.get_mut();
+        let res = (|| -> Result<Option<(u32, u32)>, SiftError> {
+            let Some((k, pos)) = find_tid_rs(gs, tid)? else {
+                return Ok(None);
+            };
+            unit_load_rs(gs, k, sb)?;
+            Ok(Some((gs.token, pos)))
+        })();
+        let _ = gscan_park_rs(gs);
+        Ok(res?.map(|(tok, pos)| (scan.pin(), tok, pos)))
+    })?
 }
 pub(crate) fn group_fetch_rs(
     rel: &HostRel,
@@ -108,23 +112,25 @@ pub(crate) fn group_fetch_rs(
     }
     let sb = tid.block() / SIFT_SB_PAGES;
     let entry = fetch_scan_rs(rel, st, sb)?;
-    let mut scan = entry.try_borrow_mut().map_err(|_| SiftError::invariant("recursive point fetch"))?;
-    let gs = scan.get_mut();
-    *rv = CSiftTblRowVer { key: tid_key(tid), ..CSiftTblRowVer::default() };
-    let res = (|| -> Result<bool, SiftError> {
-        let Some((k, pos)) = find_tid_rs(gs, tid)? else {
-            return Ok(false);
-        };
-        if !gs.cu[k].xmin.is_empty() {
-            rv.xmin = gs.cu[k].xmin[pos as usize];
-            rv.cmin = gs.cu[k].cmin[pos as usize];
-        }
-        if !lazy {
-            unit_load_rs(gs, k, sb)?;
-            rv.tuple = Some(row_tuple_rs(gs, pos, key_tid(rv.key))?);
-        }
-        Ok(true)
-    })();
-    let _ = gscan_park_rs(gs);
-    res
+    with_cached_scan(&entry, |scan| {
+        sift_pg_base::fault_point!();
+        let gs = scan.get_mut();
+        *rv = CSiftTblRowVer { key: tid_key(tid), ..CSiftTblRowVer::default() };
+        let res = (|| -> Result<bool, SiftError> {
+            let Some((k, pos)) = find_tid_rs(gs, tid)? else {
+                return Ok(false);
+            };
+            if !gs.cu[k].xmin.is_empty() {
+                rv.xmin = gs.cu[k].xmin[pos as usize];
+                rv.cmin = gs.cu[k].cmin[pos as usize];
+            }
+            if !lazy {
+                unit_load_rs(gs, k, sb)?;
+                rv.tuple = Some(row_tuple_rs(gs, pos, key_tid(rv.key))?);
+            }
+            Ok(true)
+        })();
+        let _ = gscan_park_rs(gs);
+        res
+    })?
 }
