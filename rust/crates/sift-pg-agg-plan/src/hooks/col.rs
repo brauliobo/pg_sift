@@ -23,7 +23,13 @@ pub unsafe extern "C" fn sift_scope_legs_find(
     a1: core::ffi::c_int,
     a2: *mut core::ffi::c_void,
 ) -> core::ffi::c_int {
-    unsafe { sift_pg_col::scope::tramps::sift_scope_legs_find(a0.cast(), a1, a2.cast()) }
+    unsafe {
+        let (legs, n) = sift_pg_col::scope::tramps::sift_scope_legs_find(&*a0.cast(), a1);
+        if n > 0 {
+            core::ptr::copy_nonoverlapping(legs.as_ptr(), a2.cast(), n as usize);
+        }
+        n
+    }
 }
 pub use sift_pg_col::scope::tramps::sift_scope_pairs_multiset;
 pub unsafe extern "C" fn sift_scope_take(

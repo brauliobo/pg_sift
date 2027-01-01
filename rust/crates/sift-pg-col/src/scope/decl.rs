@@ -1,7 +1,6 @@
 use crate::host::f2::{
     sift_rs_f2b_btree_memo_get, sift_rs_f2b_btree_memo_put, sift_rs_f2b_find_dup_hop, sift_rs_f2b_select_pair_btree,
 };
-use crate::pg_prim::sift_cpg_pfree;
 use crate::scope::journal::sift_rs_scope_start;
 use crate::scope::make::{
     sift_rs_scope_hop_journal, sift_rs_scope_journal_drop_unused, sift_rs_scope_journal_index,
@@ -15,13 +14,12 @@ use sift_abi::handles::SiftScopeSpec;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::{OpenRel, RelFields};
-use std::collections::HashSet;
 const BTREE_MEMO_N: u32 = 8;
 pub use crate::abi::consts::SIFT_COL_MAX_COLS;
 use crate::abi::consts::{SIFT_JOURNAL_DEFER, SIFT_JOURNAL_PLAIN};
 /// C-ABI mirror of `SiftScopeLeg` (`src/col/pg.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftScopeLegC {
     pub rel: u32,
     pub member: i16,
@@ -43,7 +41,7 @@ fn leg_predicate(btree: u32) -> Result<*mut sift_abi::PgList, SiftError> {
         super::ffi::sift_sc_predicate(btree, core::ptr::from_mut(output).cast(), eb)
     })
 }
-fn time_leaf(defs: &[SiftColDef]) -> c_int {
+pub(super) fn time_leaf(defs: &[SiftColDef]) -> c_int {
     defs.iter()
         .position(|d| {
             d.parent < 0
@@ -281,7 +279,7 @@ pub unsafe fn sift_rs_scope_resolve(
         })();
         drop(opened);
         work_res?;
-        super::host_a3::sync_edges(index, keep.as_ptr(), keep.len() as u64)?;
+        super::host_a3::sync_edges(index, &keep)?;
         if nscopes > 0 && !sticky && is_col {
             super::host_a3::record_limits(index)?;
         }
@@ -289,24 +287,12 @@ pub unsafe fn sift_rs_scope_resolve(
     }
 }
 pub unsafe fn sift_rs_scope_alter(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
-    let mut has_stamp = false;
-    unsafe { sift_rs_scope_stamp_key(index, &mut has_stamp) }?;
-    if has_stamp {
+    if unsafe { sift_rs_scope_stamp_key(index) }? {
         unsafe { super::host_a3::alter_check_major(index) }?;
     }
     unsafe { sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_PLAIN) }?;
     sift_rs_scope_journal_drop_unused()?;
     unsafe { sift_rs_scope_start(index, false) }
-}
-pub unsafe fn sift_rs_scope_time_leaf(defs: *const SiftColDef, n: c_int, out: *mut c_int) -> Result<(), SiftError> {
-    let cols = unsafe {
-        {
-            let ptr: *const SiftColDef = defs.cast();
-            crate::guard::opt_slice(ptr, n.max(0) as usize)
-        }
-    };
-    unsafe { *out = time_leaf(cols) };
-    Ok(())
 }
 pub(super) fn specs_count(index: &HostRel) -> Result<c_int, SiftError> {
     sift_pg_base::guard::host_out(0, |output, eb| unsafe {
@@ -322,79 +308,49 @@ pub(super) unsafe fn spec_at(index: &HostRel, scope: i32) -> Result<&SiftScopeSp
     // SAFETY: the caller limits the borrow to the lifetime of this cache entry.
     unsafe { spec.as_ref() }.ok_or_else(|| SiftError::invariant("missing scope declaration"))
 }
-pub unsafe fn sift_rs_scope_coded(index: &HostRel, out: &mut bool) -> Result<(), SiftError> {
-    let n = specs_count(index)? as usize;
-    let mut coded = false;
-    for c in 0..n {
-        let (tc_key_text, tc_member_text) = unsafe { super::host_a3::scope_text_columns(index, c as i64) }?;
-        if tc_key_text || tc_member_text {
-            coded = true;
-            break;
+pub unsafe fn sift_rs_scope_coded(index: &HostRel) -> Result<bool, SiftError> {
+    for c in 0..specs_count(index)? {
+        let (key, member) = unsafe { super::host_a3::scope_text_columns(index, i64::from(c)) }?;
+        if key || member {
+            return Ok(true);
         }
     }
-    *out = coded;
-    Ok(())
+    Ok(false)
 }
-pub unsafe fn sift_rs_scope_stamp_key_of(index: &HostRel, ord: c_int, out: *mut bool) -> Result<(), SiftError> {
-    let c_stamp = unsafe { super::host_a3::stamp_key_of(index, i64::from(ord)) }?;
-    unsafe { *out = c_stamp };
-    Ok(())
-}
-pub unsafe fn sift_rs_scope_stamp_key(index: &HostRel, out: *mut bool) -> Result<(), SiftError> {
-    let n = specs_count(index)?;
-    let mut any = false;
-    for ord in 0..n {
+pub unsafe fn sift_rs_scope_stamp_key(index: &HostRel) -> Result<bool, SiftError> {
+    for ord in 0..specs_count(index)? {
         if unsafe { super::host_a3::stamp_key_of(index, i64::from(ord)) }? {
-            any = true;
-            break;
+            return Ok(true);
         }
     }
-    unsafe { *out = any };
-    Ok(())
+    Ok(false)
 }
 pub unsafe fn sift_rs_scope_leaves(
     index: &HostRel,
-    defs: *mut SiftColDef,
-    n_in: c_int,
-    max: c_int,
-    leaf: *mut c_int,
-    kept_flat: *mut bool,
+    defs: &mut [SiftColDef],
+    first: c_int,
+    leaf: &mut [c_int],
+    kept: &mut [[bool; SIFT_COL_MAX_COLS]],
 ) -> Result<(c_int, c_int), SiftError> {
     let nsp = specs_count(index)?;
-    let lim = max.min(SIFT_COL_MAX_COLS as c_int);
-    if nsp > 0 && n_in + nsp > lim {
+    let lim = defs.len().min(SIFT_COL_MAX_COLS) as c_int;
+    if nsp > 0 && first.saturating_add(nsp) > lim {
         super::host_a3::check_max_cols_err(i64::from(lim))?;
     }
-    let first = n_in;
-    let mut n = n_in;
-    for c in 0..nsp {
-        unsafe { super::host_a3::init_scope_leaf(index, defs, i64::from(c), i64::from(n)) }?;
-        unsafe { *leaf.add(c as usize) = n };
+    if first < 0 || nsp as usize > leaf.len().min(kept.len()) || first as usize > defs.len() {
+        return Err(SiftError::invariant("invalid scope leaf count"));
+    }
+    let mut n = first;
+    for (c, slot) in leaf[..nsp as usize].iter_mut().enumerate() {
+        defs[n as usize] = unsafe { super::host_a3::init_scope_leaf(index, c as i64, n) }?;
+        *slot = n;
         n += 1;
     }
-    let cols = unsafe {
-        {
-            let ptr: *const SiftColDef = defs.cast();
-            crate::guard::opt_slice(ptr, n.max(0) as usize)
-        }
-    };
+    let cols = &defs[..n as usize];
     let time = time_leaf(&cols[..first as usize]);
-    for c in 0..(nsp as usize) {
-        let (kc_has_cols, kc_attrs, kc_count) = unsafe { super::host_a3::scope_kept_data(index, c as i64) }?;
-        let row = unsafe { sift_pg_base::guard::opt_slice_mut(kept_flat.add(c * SIFT_COL_MAX_COLS), cols.len()) };
-        if !kc_has_cols {
-            row.fill(true);
-        } else {
-            let natt = kc_count as usize;
-            let att_ptr = kc_attrs.cast::<i16>();
-            let mut atts: HashSet<i16> = HashSet::new();
-            if natt > 0 && !att_ptr.is_null() {
-                for k in 0..natt {
-                    atts.insert(unsafe { *att_ptr.add(k) });
-                }
-                unsafe { sift_cpg_pfree(att_ptr.cast()) };
-            }
-            let own = unsafe { *leaf.add(c) };
+    for (c, &own) in leaf[..nsp as usize].iter().enumerate() {
+        let row = &mut kept[c][..cols.len()];
+        if let Some(atts) = unsafe { super::host_a3::scope_kept_data(index, c as i64) }? {
             for (id, (keep, col)) in row.iter_mut().zip(cols).enumerate() {
                 *keep = if col.flags & SIFT_COLD_SCOPE != 0 {
                     id as c_int == own
@@ -402,6 +358,8 @@ pub unsafe fn sift_rs_scope_leaves(
                     id as c_int == time || atts.contains(&col.attno)
                 };
             }
+        } else {
+            row.fill(true);
         }
     }
     Ok((nsp, n))
@@ -422,12 +380,8 @@ pub(super) fn sift_rs_scope_pairs_multiset(index: &HostRel, spec: &SiftScopeSpec
     let uniq = if bt != 0 { super::host_a3::btree_unique(u64::from(bt))? } else { false };
     Ok(bt == 0 || !uniq)
 }
-pub unsafe fn sift_rs_scope_legs_find(
-    index: &HostRel,
-    scope: c_int,
-    legs: *mut SiftScopeLegC,
-    out_n: *mut c_int,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_scope_legs_find(index: &HostRel, scope: c_int) -> Result<([SiftScopeLegC; 2], c_int), SiftError> {
+    let mut legs = [SiftScopeLegC::default(); 2];
     unsafe {
         let spec = spec_at(index, scope)?;
         let joined = super::declaration::read_spec(spec, 0).has_joined;
@@ -439,7 +393,7 @@ pub unsafe fn sift_rs_scope_legs_find(
                 return Ok(0);
             }
             let (rel, member, key, bt0) = sift_rs_scope_path_index(&heap, index, spec, 0)?;
-            let l0 = &mut *legs;
+            let l0 = &mut legs[0];
             l0.member = member;
             l0.key = key;
             l0.btree = bt0;
@@ -454,7 +408,7 @@ pub unsafe fn sift_rs_scope_legs_find(
             if !joined {
                 return Ok(1);
             }
-            let l1 = &mut *legs.add(1);
+            let l1 = &mut legs[1];
             let (rel1, member, key, bt1) = sift_rs_scope_path_index(&heap, index, spec, 1)?;
             l1.member = member;
             l1.key = key;
@@ -472,9 +426,7 @@ pub unsafe fn sift_rs_scope_legs_find(
             Ok(2)
         })();
         drop(heap);
-        let n = work?;
-        *out_n = n;
-        Ok(())
+        Ok((legs, work?))
     }
 }
 const _: usize = core::mem::size_of::<*const c_char>();

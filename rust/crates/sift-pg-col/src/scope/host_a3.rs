@@ -15,7 +15,6 @@ use crate::scope::declaration::{
 };
 use crate::scope::tramps::sift_scope_is_journal;
 use crate::track::swap::sift_rs_col_swap_origin;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::col::{SIFT_COLD_CODED, SIFT_COLD_SCOPE, SIFT_COLK_SCALAR, SIFT_COLS_INT, SIFT_COLT_INT8};
 use sift_abi::handles::SiftScopeSpec;
@@ -25,6 +24,7 @@ use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use sift_pg_core::abi::SiftColDef;
+use std::collections::HashSet;
 use std::format;
 pub(super) unsafe fn resolve_precheck(
     heap: &sift_abi::HostRel,
@@ -67,15 +67,11 @@ pub(super) unsafe fn resolve_precheck(
         Ok((sp_n, owner, sift_col_is_index(idx.as_ptr())))
     }
 }
-pub(super) unsafe fn sync_edges(
-    rel: &sift_abi::HostRel,
-    arg_keep: *const u32,
-    arg_count: u64,
-) -> Result<(), SiftError> {
+pub(super) unsafe fn sync_edges(rel: &sift_abi::HostRel, arg_keep: &[u32]) -> Result<(), SiftError> {
     unsafe {
         let idx_oid = rel.oid();
         let mut keep = std::vec::Vec::new();
-        for &v in sift_pg_base::guard::opt_slice(arg_keep, arg_count as usize) {
+        for &v in arg_keep {
             if !keep.contains(&v) {
                 keep.push(v);
             }
@@ -199,10 +195,9 @@ pub(super) unsafe fn stamp_key_of(idx: &sift_abi::HostRel, arg_ordinal: i64) -> 
 }
 pub(super) unsafe fn init_scope_leaf(
     idx: &sift_abi::HostRel,
-    defs: *mut SiftColDef,
     arg_ordinal: i64,
-    arg_column: i64,
-) -> Result<(), SiftError> {
+    arg_column: i32,
+) -> Result<SiftColDef, SiftError> {
     unsafe {
         let spec = spec_at(idx, arg_ordinal as i32)?;
         let sv = read_spec(spec, 0);
@@ -227,9 +222,8 @@ pub(super) unsafe fn init_scope_leaf(
         })?;
         sift_pg_base::guard::copy_opt(pstr.as_ptr(), pbuf.cast::<u8>(), pstr.len());
         *pbuf.cast::<u8>().add(pstr.len()) = 0;
-        let n = arg_column as i32;
-        defs.add(n as usize).write(SiftColDef {
-            id: n as i16,
+        Ok(SiftColDef {
+            id: arg_column as i16,
             parent: -1,
             kind: SIFT_COLK_SCALAR,
             store: SIFT_COLS_INT,
@@ -238,52 +232,43 @@ pub(super) unsafe fn init_scope_leaf(
             col_type: SIFT_COLT_INT8,
             path: pbuf.cast(),
             ..SiftColDef::default()
-        });
-        Ok(())
+        })
     }
 }
 pub(super) unsafe fn scope_kept_data(
     idx: &sift_abi::HostRel,
     arg_ordinal: i64,
-) -> Result<(bool, *mut c_void, u64), SiftError> {
+) -> Result<Option<HashSet<i16>>, SiftError> {
     unsafe {
         let spec = spec_at(idx, arg_ordinal as i32)?;
         let sv = read_spec(spec, 0);
         if !sv.has_cols {
-            return Ok((false, ptr::null_mut(), 0));
+            return Ok(None);
         }
         let (mut names, mut count) = (ptr::null_mut(), 0);
         host_result!(ffi::sift_sc_names(sv.cols_list.cast(), &mut names, &mut count))?;
         let nc = count as usize;
-        let res = (|| -> Result<(*mut c_void, u64), SiftError> {
-            let arr_p = host_out(ptr::null_mut(), |o, eb| {
-                sift_cpg_palloc(sift_cpg_mcxt_current().cast(), (nc + 1) * 2, false, o, eb)
-            })?;
-            let atts = arr_p.cast::<i16>();
+        let res = (|| -> Result<_, SiftError> {
             let iinfo = cm_rel_info(idx.as_ptr());
             let mut ic_res: i64 = sift_cpg_get_attnum(iinfo.heap_oid, sv.fk) as i64;
             host_result!(access::sift_cm_index_column(idx.as_ptr().cast(), &mut ic_res))?;
-            let mut natt = 0usize;
-            atts.add(natt).write(ic_res as i16);
-            natt += 1;
+            let mut atts = HashSet::from([ic_res as i16]);
             let natts = iinfo.natts as usize;
             for &nm in sift_pg_base::guard::opt_slice(names, nc) {
                 for a in 1..=natts {
                     let aq = attribute_info(iinfo.desc, a as i16);
                     if sift_pg_base::cstr::cstr_bytes(aq.name) == sift_pg_base::cstr::cstr_bytes(nm) {
-                        atts.add(natt).write(a as i16);
-                        natt += 1;
+                        atts.insert(a as i16);
                         break;
                     }
                 }
             }
-            Ok((arr_p, natt as u64))
+            Ok(Some(atts))
         })();
         if !names.is_null() {
             sift_cpg_pfree(names.cast());
         }
-        let (attrs, out_count) = res?;
-        Ok((true, attrs, out_count))
+        res
     }
 }
 pub(super) unsafe fn pairs_multiset_index(

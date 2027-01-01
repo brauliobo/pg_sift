@@ -178,7 +178,7 @@ pub(crate) unsafe fn sift_f2s_spec_init(
         if sc.shape.ndsets > 0 {
             spec.flags |= SIFT_SMETA_DSETS;
         }
-        if !sc.spec.is_null() && sift_pg_pairs_multiset(rel.cast(), sc.spec.cast()) {
+        if !sc.spec.is_null() && sift_pg_pairs_multiset(&*rel.cast(), &*sc.spec.cast()) {
             spec.flags |= SIFT_SMETA_MULTISET;
         }
     }

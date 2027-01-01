@@ -360,7 +360,7 @@ pub(crate) fn scope_minor_flags(index: &HostRel) -> Result<(bool, bool, bool), S
     let has = !unsafe { pg::scan_scope_specs(index.as_ptr()) }?.is_null();
     let (mut coded, mut two) = (false, false);
     if has {
-        unsafe { sift_rs_scope_coded(index, &mut coded) }?;
+        coded = unsafe { sift_rs_scope_coded(index) }?;
         if !coded {
             two = sift_rs_scope_two_paths(index)?;
         }

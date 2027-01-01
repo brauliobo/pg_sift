@@ -123,7 +123,7 @@ impl<'a> PairReader<'a> {
     fn is_multiset(&self) -> Result<bool, SiftError> {
         let (index, spec) = (self.index.as_ptr(), ptr::from_ref(self.spec));
         // SAFETY: the declaration is one of the index.
-        unsafe { pg_try_copy(|| sift_pg_pairs_multiset(index.cast(), spec.cast())) }
+        unsafe { pg_try_copy(|| sift_pg_pairs_multiset(&*index.cast(), &*spec.cast())) }
     }
     fn relation(&self, hop: i32) -> Result<PairRel, SiftError> {
         // SAFETY: the declaration is one of the index.

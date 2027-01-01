@@ -126,7 +126,7 @@ unsafe fn obj_from_meta(
     unsafe {
         let sc = &*p.sc;
         let ow = if sc.owner.is_null() { p.rel } else { sc.owner.cast() };
-        let ms = sift_pg_pairs_multiset(ow.cast(), sc.spec.cast());
+        let ms = sift_pg_pairs_multiset(&*ow.cast(), &*sc.spec.cast());
         *exact = false;
         if nch == 0 {
             *exact = true;
@@ -250,7 +250,7 @@ unsafe fn object_pairs_in_rdr(
             }
             if p.npair_changed.get() == 0 {
                 cpm
-            } else if p.keys.is_empty() || sift_pg_pairs_multiset(ow.cast(), sc.spec.cast()) {
+            } else if p.keys.is_empty() || sift_pg_pairs_multiset(&*ow.cast(), &*sc.spec.cast()) {
                 read_pairs(p, &mut pr)?
             } else if (*sc.spec).joined.is_null() {
                 reread_changed(p, cpm)?
@@ -375,7 +375,7 @@ unsafe fn object_pairs_in_rdr(
                             sift_host_free(fl_raw);
                             keep_ok = false;
                         } else {
-                            let ms = sift_pg_pairs_multiset(ow.cast(), sc.spec.cast());
+                            let ms = sift_pg_pairs_multiset(&*ow.cast(), &*sc.spec.cast());
                             reb = sift_spm_build(fl, nn, ms);
                             sift_host_free(fl_raw);
                             spm = reb;
@@ -385,7 +385,7 @@ unsafe fn object_pairs_in_rdr(
                         }
                     }
                 }
-                if keep_ok && nunk > 0 && sift_pg_pairs_multiset(ow.cast(), sc.spec.cast()) {
+                if keep_ok && nunk > 0 && sift_pg_pairs_multiset(&*ow.cast(), &*sc.spec.cast()) {
                     keep_ok = false;
                 }
                 let sr = &*spm;

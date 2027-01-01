@@ -147,11 +147,7 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
         r.scope_first = n;
         let (nsp, n_after_scope) = sift_rs_scope_leaves(
             index,
-            defs.cast(),
-            n,
-            max_leaves,
-            r.scope_leaf.as_mut_ptr(),
-            r.scope_cols.as_mut_ptr().cast(),
+            crate::guard::opt_slice_mut(defs, max_leaves as usize), n, &mut r.scope_leaf, &mut r.scope_cols,
         )?;
         r.nscope = nsp;
         n = n_after_scope;

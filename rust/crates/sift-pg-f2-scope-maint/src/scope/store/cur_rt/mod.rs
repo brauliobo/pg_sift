@@ -446,7 +446,7 @@ pub unsafe fn sift_f2s_pair_edits(
             }
             crate::pg_result(rel, || request_refresh_for_edits(&*rel, false));
         }
-        if n > 0 && sift_pg_pairs_multiset(rel.cast(), sift_pg_scope_spec_at(rel, ord).cast()) {
+        if n > 0 && sift_pg_pairs_multiset(&*rel.cast(), &*sift_pg_scope_spec_at(rel, ord).cast()) {
             return false;
         }
         *out = if n > 0 { ch.keys } else { ptr::null_mut() };

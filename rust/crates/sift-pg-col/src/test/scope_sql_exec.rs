@@ -18,7 +18,7 @@ use crate::pg_prim::{
     sift_cpg_table_open, sift_cpg_tomb_append, sift_cpg_tomb_find_seg, sift_cpg_unlock_page, sift_cpg_xact_snap,
     sift_cpg_xid_state,
 };
-use crate::scope::decl::{SiftScopeLegC, sift_rs_scope_legs_find};
+use crate::scope::decl::sift_rs_scope_legs_find;
 use crate::scope::journal::{
     SiftConnKeysC, SiftConnStampC, sift_rs_scope_changed, sift_rs_scope_take, sift_rs_scope_vouch,
 };
@@ -167,28 +167,9 @@ pub(super) fn dispatch_scope_test(w: i32, fcinfo: &HostCallInfo, isnull: &mut bo
             8 => {
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 1)?;
                 let rsi = crate::pg_prim::init_srf(fcinfo.as_ptr())?;
-                let mut legs = [SiftScopeLegC {
-                    rel: 0,
-                    member: 0,
-                    key: 0,
-                    btree: 0,
-                    _pad0: 0,
-                    pred: ptr::null_mut(),
-                    via_rel: 0,
-                    via_join: 0,
-                    via_member: 0,
-                    via_btree: 0,
-                    _pad1: 0,
-                    via_pred: ptr::null_mut(),
-                }; 2];
-                let mut n = 0;
                 let res = (|| -> Result<(), SiftError> {
-                    sift_rs_scope_legs_find(
-                        &*idx.cast::<sift_abi::HostRel>(),
-                        fcinfo.args().value::<i32>(1),
-                        legs.as_mut_ptr(),
-                        &mut n,
-                    )?;
+                    let (legs, n) =
+                        sift_rs_scope_legs_find(&*idx.cast::<sift_abi::HostRel>(), fcinfo.args().value::<i32>(1))?;
                     sift_rs_test_scope_legs_emit(rsi, legs.as_ptr(), n, sift_cpg_f1t_pred_text_cb)
                 })();
                 sift_cpg_index_close(idx.cast(), NO_LOCK);

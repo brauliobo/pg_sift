@@ -285,7 +285,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
                 }
                 tk += 1;
             }
-            let ms = sift_pg_pairs_multiset(ow.cast(), cfg.spec.cast());
+            let ms = sift_pg_pairs_multiset(&*ow.cast(), &*cfg.spec.cast());
             ed = sift_spm_build(fl.as_mut_ptr(), fl.len() as u64, ms);
         }
         let is_rg = d.more || tk < d.n;

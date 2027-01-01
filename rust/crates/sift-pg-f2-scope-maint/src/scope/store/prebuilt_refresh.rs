@@ -127,7 +127,7 @@ pub(crate) unsafe fn sift_f2b_hook_prebuildable_run(
             let mut cfg = CScopeCfgFull::default();
             sift_f2b_hook_cfg_build(rel, st, s, &mut cfg)?;
             let col = (*st.schema).cols.add(cfg.member_leaf as usize);
-            if !sift_f2b_hook_mem_leaf(col) && !sift_pg_pairs_multiset(rel.cast(), cfg.spec.cast()) {
+            if !sift_f2b_hook_mem_leaf(col) && !sift_pg_pairs_multiset(&*rel.cast(), &*cfg.spec.cast()) {
                 *ok_out = true;
                 break;
             }
