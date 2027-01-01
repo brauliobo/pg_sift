@@ -1,7 +1,8 @@
-83533
+83539
 +28	account for non-deferred star-dimension child path costs in two_arm_cost
 +17	agg: parallel: scatter records through one checked radix writer
 +10	unsafe removal: one declaration of AllocSetContextCreateInternal
 +35	Bug fix: propagate aggregate allocation failures before scans lose rows or use null buffers
 +8	bug fix: rerun a parallel grouping in the leader only under a tuple bound
 +33	planner: callbacks: type hybrid and scope invoke
++6	planner: preserve PostgreSQL types across query rewrites and lateral joins

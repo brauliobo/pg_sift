@@ -1,4 +1,4 @@
-6672
+6674
 +19	bug fix: a panic in a callback that yields rows fails the query
 +55	bug fix: a panic of a pool worker stops the job and becomes an error
 +14	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -7,3 +7,4 @@
 +47	the routine of the text index comes here from postgres/rt/hooks.c
 +10	moved from C: the stored column of a facet search and the read order of a table
 +2	test hook for a stop during a unit read
++2	planner: preserve PostgreSQL types across query rewrites and lateral joins

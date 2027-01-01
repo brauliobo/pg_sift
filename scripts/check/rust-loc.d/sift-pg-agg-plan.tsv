@@ -1,4 +1,4 @@
-184281
+185358
 +1362	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +450	by_month all_dates generate_series and 2-col join support in two-level list-cube
 +5	temporary: relation, snapshot and context handles replace the raw pointers of the signatures, the pointer forms go with the conversion of the other crates
@@ -16,3 +16,5 @@
 +1098	planner: keep aggregate plans live and transfer paths on publication
 +32	agg: scope: fold_weight builds a real group with one set
 +53	planner: callbacks: keep each hybrid sink with its own argument
++995	planner: preserve PostgreSQL types across query rewrites and lateral joins
++82	planner: check CTE query and subplan types before accessing their fields
