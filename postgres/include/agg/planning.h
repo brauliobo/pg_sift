@@ -411,6 +411,7 @@ extern const SiftHybridPageFn sift_ap_hyb_iter_page;
 extern const SiftHybridSink sift_ap_hyb_row_sink;
 extern const SiftHybridSink sift_ap_hyb_or_scan;
 extern const SiftHybridSink sift_ap_hyb_or_agg;
+extern SiftHybridSink sift_ap_hyb_sink_of(void *sink);
 extern bool (*const sift_ap_hyb_agg_recheck) (void *arg, uint64 key);
 extern bool (*const sift_ap_hyb_par_sb) (void *arg, uint32 *lo, uint32 *hi);
 extern text *(*const sift_ap_hyb_index_text) (void *arg);

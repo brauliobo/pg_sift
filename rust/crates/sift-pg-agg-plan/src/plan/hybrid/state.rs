@@ -21,12 +21,21 @@ pub use sift_plan_ir::hybrid_state_abi_types::{
 };
 #[repr(C)]
 pub(crate) struct HybridRun {
-    pub dir: i32,
-    pub store: *const (),
-    pub mcxt: *mut (),
-    pub budget: usize,
-    pub br: *mut (),
+    pub direction: i32,
+    pub hybrid_store: *const sift_pg_agg_exec::abi::spec::CSiftHybridStore,
+    pub memory: *mut HostMemCtx,
+    pub budget_bytes: usize,
+    pub bridge: *mut (),
     pub stats: CSiftHybridStats,
+    pub vis_exact: bool,
+    pub quals_exact: bool,
+    pub heap_zero: bool,
+    pub keep_scores: bool,
+    pub hits_per_chunk: u64,
+    pub row_limit: i64,
+    pub heap: Option<sift_pg_agg_abi::sys::hybrid_driver::SiftHybridHeapCheck>,
+    pub batch: Option<sift_pg_agg_abi::sys::hybrid_driver::SiftHybridBatchCheck>,
+    pub check: *mut (),
 }
 use sift_planner::hybrid_scan::{INVALID_BLOCK_NUMBER, SIFT_OFFMASK_WORDS, hybrid_match_page_next};
 pub use sift_planner::hybrid_scan::{SIFT_HYB_BM25_TO_COL, SIFT_HYB_COL_TO_BM25};

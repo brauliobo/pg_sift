@@ -151,6 +151,7 @@ TESTING_REGRESS += agg/hybrid/query_budget
 TESTING_REGRESS += agg/hybrid/tidbridge_bm25
 TESTING_REGRESS += agg/hybrid/wide_keep_row
 TESTING_REGRESS += agg/hybrid_numeric_range_preagg
+TESTING_REGRESS += agg/hybrid_or_agg_sink
 TESTING_REGRESS += agg/hybrid_source_nan
 TESTING_REGRESS += agg/hybrid_table_par_col_delta
 TESTING_REGRESS += agg/iin_key_exact_parity

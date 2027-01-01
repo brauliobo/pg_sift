@@ -25,6 +25,7 @@ unsafe extern "C" {
     static sift_ap_hyb_row_sink: SiftHybridSink;
     static sift_ap_hyb_or_scan: SiftHybridSink;
     static sift_ap_hyb_or_agg: SiftHybridSink;
+    fn sift_ap_hyb_sink_of(sink: *mut c_void) -> SiftHybridSink;
     static sift_ap_hyb_agg_recheck: HybridRecheckFn;
     static sift_ap_hyb_par_sb: HybridParSbFn;
     static sift_ap_hyb_ver_a: HybridVerFn;
@@ -40,26 +41,17 @@ struct HybHostFns {
     ver_rest: HybridVerFn,
     par_sb: HybridParSbFn,
     recheck: HybridRecheckFn,
-    fold: SiftHybridSink,
-    row: SiftHybridSink,
     or_scan: SiftHybridSink,
     or_agg: SiftHybridSink,
 }
 
 fn hyb_host() -> HybHostFns {
     unsafe {
-        HybHostFns {
-            ver_a: sift_ap_hyb_ver_a,
-            ver_b: sift_ap_hyb_ver_b,
-            ver_pt: sift_ap_hyb_ver_pt,
-            ver_rest: sift_ap_hyb_ver_rest,
-            par_sb: sift_ap_hyb_par_sb,
-            recheck: sift_ap_hyb_agg_recheck,
-            fold: sift_ap_hyb_fold_sink,
-            row: sift_ap_hyb_row_sink,
-            or_scan: sift_ap_hyb_or_scan,
-            or_agg: sift_ap_hyb_or_agg,
-        }
+        let (ver_a, ver_b, ver_pt, ver_rest) =
+            (sift_ap_hyb_ver_a, sift_ap_hyb_ver_b, sift_ap_hyb_ver_pt, sift_ap_hyb_ver_rest);
+        let (par_sb, recheck) = (sift_ap_hyb_par_sb, sift_ap_hyb_agg_recheck);
+        let (or_scan, or_agg) = (sift_ap_hyb_or_scan, sift_ap_hyb_or_agg);
+        HybHostFns { ver_a, ver_b, ver_pt, ver_rest, par_sb, recheck, or_scan, or_agg }
     }
 }
 
@@ -295,17 +287,10 @@ fn handle_chunk_scan(a: &mut crate::plan::host::operations::ApStarExec) -> Resul
     Ok(true)
 }
 
-fn hybrid_sink(addr: usize) -> SiftHybridSink {
-    let h = hyb_host();
-    if addr == h.fold as *const () as usize {
-        h.fold
-    } else if addr == h.row as *const () as usize {
-        h.row
-    } else if addr == h.or_scan as *const () as usize {
-        h.or_scan
-    } else {
-        h.or_agg
-    }
+#[derive(Clone, Copy)]
+struct HybSinkArg {
+    sink: SiftHybridSink,
+    arg: *mut c_void,
 }
 
 fn handle_store_quals(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool, SiftError> {
@@ -318,8 +303,8 @@ fn handle_store_quals(a: &mut crate::plan::host::operations::ApStarExec) -> Resu
         let store = invoke::live!(st.cast::<sift_pg_agg_exec::abi::spec::CSiftHybridStore>())
             .ok_or_else(|| sift_host::SiftError::invariant("hybrid store is missing"))?;
         let scan = invoke::need(store.scan_quals, "hybrid store has no scan quals")?;
-        let sink = hyb_or_sink(a.count != 0);
-        invoke::caught!(scan, store.arg, sink, p0.cast())?;
+        let sink = HybSinkArg { sink: hyb_or_sink(a.count != 0), arg: p0.cast() };
+        invoke::caught!(scan, store.arg, sink.sink, sink.arg)?;
         return Ok(true);
     }
     let hy = invoke::live!(a.input.cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>())
@@ -390,7 +375,8 @@ fn handle_store_quals(a: &mut crate::plan::host::operations::ApStarExec) -> Resu
         }
         5 => {
             let scan = invoke::need(hy.scan, "hybrid has no scan")?;
-            invoke::caught!(scan, a.context.cast(), hybrid_sink(p3 as usize), a.slot.cast())?;
+            let sink = HybSinkArg { sink: invoke::caught!(sift_ap_hyb_sink_of, p3.cast())?, arg: a.slot.cast() };
+            invoke::caught!(scan, a.context.cast(), sink.sink, sink.arg)?;
         }
         _ => {
             let preds = invoke::need(hy.table_has_preds, "hybrid has no table preds")?;
