@@ -12,6 +12,7 @@ use sift_abi::ffi::CStringInfoData;
 use sift_abi::handles::{SiftCc, ZstdCDict, ZstdDDict};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::ErrorText;
 use sift_pg_base::string_info;
 use sift_pg_f2_storage::storage::codec::blob::{
     CSiftCcScan, SiftRsCcEncodeStrsArgs, sift_rs_cc_decode_bits, sift_rs_cc_decode_strs_into, sift_rs_cc_encode_bits,
@@ -71,13 +72,15 @@ pub(crate) fn with_decoder<T>(
 }
 #[inline]
 fn errbuf_msg_bytes(eb: &SiftErrBuf) -> &[u8] {
-    if eb.msg[0] != 0 { &eb.msg } else { b"column chunk codec error\0" }
+    let msg = eb.text_bytes()[0];
+    if msg.is_empty() { b"column chunk codec error" } else { msg }
 }
-#[inline]
-fn errbuf_hint_cstr(eb: &SiftErrBuf) -> &CStr {
-    if eb.hint[0] != 0 { CStr::from_bytes_until_nul(&eb.hint).unwrap_or(CC_UPGRADE_HINT) } else { CC_UPGRADE_HINT }
+
+fn errbuf_hint_bytes(eb: &SiftErrBuf) -> &[u8] {
+    let hint = eb.text_bytes()[2];
+    if hint.is_empty() { CC_UPGRADE_HINT.to_bytes() } else { hint }
 }
-#[inline]
+
 pub(crate) fn fill_worker_err(dst: &mut CShmErr, st: SiftStatus, eb: &SiftErrBuf) {
     *dst = CShmErr { code: 0, arg0: 0, arg1: 0, msg: [0; 96], hint: ptr::null() };
     let (code, use_hint) = match st {
@@ -103,11 +106,11 @@ unsafe fn cc_raise(st: SiftStatus, eb: &SiftErrBuf) -> ! {
         let mut out = SiftErrBuf::default();
         let mapped = match st {
             SiftStatus::ErrUnsupported => {
-                out.hint_len = copy_cbytes(&mut out.hint, errbuf_hint_cstr(eb).to_bytes());
+                out.set_hint(errbuf_hint_bytes(eb));
                 SiftStatus::ErrUnsupported
             }
             SiftStatus::ErrLimit => {
-                out.hint_len = copy_cbytes(&mut out.hint, errbuf_hint_cstr(eb).to_bytes());
+                out.set_hint(errbuf_hint_bytes(eb));
                 SiftStatus::ErrLimit
             }
             SiftStatus::ErrInvalidParam => SiftStatus::ErrInvalidParam,
@@ -115,7 +118,7 @@ unsafe fn cc_raise(st: SiftStatus, eb: &SiftErrBuf) -> ! {
             _ => SiftStatus::ErrCorruptData,
         };
         out.status = mapped as u32;
-        out.msg_len = copy_cbytes(&mut out.msg, errbuf_msg_bytes(eb));
+        out.set_msg(errbuf_msg_bytes(eb));
         sift_util_raise(ptr::null_mut(), mapped, &out);
     }
 }

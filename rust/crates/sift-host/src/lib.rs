@@ -376,14 +376,6 @@ impl SiftError {
         }
     }
 
-    /// The error of `eb` with its [`damage_text`](Self::damage_text) as the only text.
-    pub fn damage_of(eb: &SiftErrBuf) -> SiftErrBuf {
-        let status = SiftStatus::from_u32(eb.status);
-        let mut damage = SiftErrBuf::zero();
-        damage.set(status, &Self::from_buf_text(status, eb).damage_text(), "", "");
-        damage
-    }
-
     /// Writes what fits in the text fields. `sift_pg_base::guard::write_error` also hands the report over.
     pub fn write_text_to_buf(&self, eb: &mut SiftErrBuf) {
         eb.set(self.status(), self.message(), self.detail(), self.hint());
@@ -396,8 +388,8 @@ impl SiftError {
 
     /// Reads the text fields. `sift_pg_base::guard::err_from_buf` also takes the report.
     #[cold]
-    pub fn from_buf_text(status: SiftStatus, eb: &SiftErrBuf) -> Self {
-        let msg = eb.msg_str().to_owned();
+    pub fn from_buf_text(status: SiftStatus, eb: &SiftErrBuf, [msg, detail, hint]: [&str; 3]) -> Self {
+        let msg = msg.to_owned();
         Self::new(match status {
             SiftStatus::Ok => SiftErrorKind::Invariant { msg: "converted SiftStatus::Ok into SiftError".to_owned() },
             SiftStatus::ErrCorruptIndex => SiftErrorKind::CorruptIndex { msg },
@@ -428,8 +420,8 @@ impl SiftError {
             SiftStatus::ErrInvariant => SiftErrorKind::Invariant { msg },
             SiftStatus::ErrPanic => SiftErrorKind::Panic { msg },
         })
-        .with_detail(eb.detail_str())
-        .with_hint(eb.hint_str())
+        .with_detail(detail)
+        .with_hint(hint)
     }
 }
 

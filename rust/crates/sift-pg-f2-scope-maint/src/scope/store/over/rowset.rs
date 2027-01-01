@@ -1,7 +1,7 @@
 use crate::c::sift_host_realloc;
 use crate::f2::consts::{SIFT_F2S_SRC_CACHED_SLAB, SIFT_F2S_SRC_PART};
 use crate::f2::cube::abi::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SiftScopeRowsFullC};
-use crate::guard::{err_from_uninit, opt_slice, opt_slice_mut};
+use crate::guard::{err_from_buf, opt_slice, opt_slice_mut};
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::state::alloc_copy_host;
 use crate::scope::store::structs::CScopeRowSet;
@@ -64,7 +64,7 @@ unsafe fn host_repalloc(p: *mut u8, bytes: usize) -> Result<*mut u8, SiftError> 
         let mut eb = SiftErrBuf::uninit_header();
         let next = sift_host_realloc(p, ptr::null_mut(), bytes.max(1), eb.as_mut_ptr());
         if next.is_null() {
-            return Err(err_from_uninit(SiftStatus::ErrOom, &eb));
+            return Err(err_from_buf(SiftStatus::ErrOom, &eb));
         }
         Ok(next)
     }

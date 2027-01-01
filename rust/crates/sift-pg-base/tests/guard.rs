@@ -1,8 +1,9 @@
 #[path = "common/no_server.rs"]
 mod no_server;
+use sift_pg_base::guard::ErrorText;
 
 use sift_abi::SiftErrBuf;
-use sift_host::SiftError;
+use sift_host::{SiftError, corrupt_data, corrupt_index};
 use sift_pg_base::guard::{SiftStatus, call_host, host_out, install_panic_hook, result_out, run_ffi};
 use std::hint::black_box;
 use std::process::Command;
@@ -184,7 +185,7 @@ fn a_panic_in_a_host_call_leaves_no_error_in_other_calls() {
             if level > 1 {
                 descend(level - 1);
             }
-            assert_eq!((eb.arg0, eb.msg_len), (level, 0));
+            assert_eq!((eb.arg0, eb.text_bytes()[0].len()), (level, 0));
             SiftStatus::Ok
         });
         assert!(result.is_ok());
@@ -308,4 +309,71 @@ fn zero_slice_cstring_lossy_and_warn_slots_edge_cases() {
     assert!(sift_pg_base::guard::warn_due_in_slots(&mut slots, 7, 100, 50));
     assert!(!sift_pg_base::guard::warn_due_in_slots(&mut slots, 7, 120, 50));
     assert!(sift_pg_base::guard::warn_due_in_slots(&mut slots, 7, 160, 50));
+}
+
+#[test]
+fn host_callback_can_inspect_the_error_texts() {
+    call_host(|eb| {
+        assert!(eb.text_bytes().into_iter().all(|field| field.is_empty()));
+        eb.set(SiftStatus::ErrSyntax, "first", "second", "third");
+        assert_eq!(eb.texts(), ["first", "second", "third"]);
+        eb.set_msg(b"x\0hidden");
+        eb.set_detail(b"");
+        eb.set_hint(&[0xff]);
+        assert_eq!(eb.text_bytes(), [b"x".as_slice(), b"", &[0xff]]);
+        assert_eq!(eb.texts(), ["x", "", ""]);
+        eb.clear_header();
+        assert_eq!(eb.texts(), ["", "", ""]);
+        let repeated = "é".repeat(300);
+        eb.set(SiftStatus::ErrLimit, &repeated, "detail", "hint");
+        assert_eq!(eb.texts(), [&repeated[..510], "detail", "hint"]);
+        SiftStatus::Ok
+    })
+    .unwrap();
+}
+
+#[test]
+fn error_roundtrips_through_err_buf() {
+    let err = SiftError::limit("too many entries", "Raise work_mem.");
+    let mut eb = SiftErrBuf::default();
+    err.write_text_to_buf(&mut eb);
+    assert_eq!(eb.status, SiftStatus::ErrLimit as u32);
+    let decoded = sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb);
+    assert_eq!(decoded, err);
+
+    let arena = SiftError::arena_full(64, 16);
+    arena.write_text_to_buf(&mut eb);
+    assert_eq!((eb.arg0, eb.arg1), (64, 16));
+    assert_eq!(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb), arena);
+
+    let sql_err = SiftError::host_sqlstate(0x0500_0005, "temporary file size exceeds \"temp_file_limit\" (3072kB)");
+    sql_err.write_text_to_buf(&mut eb);
+    assert_eq!(eb.status, SiftStatus::ErrHostPropagate as u32);
+    assert_eq!(eb.arg0, 0x0500_0005);
+    assert_eq!(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb), sql_err);
+}
+
+#[test]
+fn corruption_errors_preserve_status_message_and_detail() {
+    for err in [corrupt_data("payload"), corrupt_index("index")] {
+        let err = err.with_detail("offset");
+        let mut buf = SiftErrBuf::default();
+        err.write_text_to_buf(&mut buf);
+        let restored = sift_pg_base::guard::err_from_buf(err.status(), &buf);
+        assert_eq!(restored.kind(), err.kind());
+    }
+}
+
+#[test]
+fn a_damage_report_keeps_the_detail_of_the_place_that_found_it() {
+    let named = "sift index \"i\" is corrupted";
+    for (error, text) in [
+        (corrupt_index("bad page"), "bad page"),
+        (corrupt_index("bad page").with_detail("byte 7"), "bad page (byte 7)"),
+        (corrupt_index(named).with_detail("byte 7 of a bad page"), "byte 7 of a bad page"),
+    ] {
+        let mut buf = SiftErrBuf::default();
+        error.write_text_to_buf(&mut buf);
+        assert_eq!((error.damage_text().as_ref(), sift_pg_base::guard::damage_of(&buf).msg_str()), (text, text));
+    }
 }

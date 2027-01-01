@@ -26,7 +26,7 @@ pub mod sorted;
 pub mod varint;
 pub mod xid;
 
-use core::{cell::Cell, fmt, ptr::NonNull};
+use core::{cell::Cell, fmt, mem::MaybeUninit, ptr::NonNull};
 
 pub const SIFT_RS_ABI_VERSION: u32 = 1;
 pub const SIFT_RS_BLCKSZ: usize = 8192;
@@ -236,42 +236,25 @@ pub struct SiftErrBuf {
     pub status: u32,
     pub arg0: u32,
     pub arg1: u32,
-    pub msg_len: u32,
-    pub detail_len: u32,
-    pub hint_len: u32,
-    pub msg: [u8; SIFT_RS_ERR_MSG_CAP],
-    pub detail: [u8; SIFT_RS_ERR_DETAIL_CAP],
-    pub hint: [u8; SIFT_RS_ERR_HINT_CAP],
+    msg_len: u32,
+    detail_len: u32,
+    hint_len: u32,
+    msg: [MaybeUninit<u8>; SIFT_RS_ERR_MSG_CAP],
+    detail: [MaybeUninit<u8>; SIFT_RS_ERR_DETAIL_CAP],
+    hint: [MaybeUninit<u8>; SIFT_RS_ERR_HINT_CAP],
 }
 
-/// Header-only uninitialized-payload backing slot with the exact ABI layout of
-/// [`SiftErrBuf`] (32-byte header and leading NUL sentinels initialized; the
-/// remaining 1,277 payload bytes stay `MaybeUninit<u8>`).
-#[repr(C)]
-pub struct SiftErrBufUninit {
-    report: Cell<*mut PgErrorData>,
-    pub status: u32,
-    pub arg0: u32,
-    pub arg1: u32,
-    pub msg_len: u32,
-    pub detail_len: u32,
-    pub hint_len: u32,
-    pub msg: [core::mem::MaybeUninit<u8>; SIFT_RS_ERR_MSG_CAP],
-    pub detail: [core::mem::MaybeUninit<u8>; SIFT_RS_ERR_DETAIL_CAP],
-    pub hint: [core::mem::MaybeUninit<u8>; SIFT_RS_ERR_HINT_CAP],
-}
-
-impl SiftErrBufUninit {
+impl SiftErrBuf {
     /// Initializes only the 32-byte header and leading NUL bytes, avoiding a
     /// 1,312-byte `memset` on the hot path.
     #[inline]
-    pub const fn new() -> Self {
-        let mut msg = [const { core::mem::MaybeUninit::uninit() }; SIFT_RS_ERR_MSG_CAP];
-        let mut detail = [const { core::mem::MaybeUninit::uninit() }; SIFT_RS_ERR_DETAIL_CAP];
-        let mut hint = [const { core::mem::MaybeUninit::uninit() }; SIFT_RS_ERR_HINT_CAP];
-        msg[0] = core::mem::MaybeUninit::new(0);
-        detail[0] = core::mem::MaybeUninit::new(0);
-        hint[0] = core::mem::MaybeUninit::new(0);
+    pub const fn uninit_header() -> Self {
+        let mut msg = [const { MaybeUninit::uninit() }; SIFT_RS_ERR_MSG_CAP];
+        let mut detail = [const { MaybeUninit::uninit() }; SIFT_RS_ERR_DETAIL_CAP];
+        let mut hint = [const { MaybeUninit::uninit() }; SIFT_RS_ERR_HINT_CAP];
+        msg[0] = MaybeUninit::new(0);
+        detail[0] = MaybeUninit::new(0);
+        hint[0] = MaybeUninit::new(0);
         Self {
             report: Cell::new(core::ptr::null_mut()),
             status: SiftStatus::Ok as u32,
@@ -286,48 +269,11 @@ impl SiftErrBufUninit {
         }
     }
 
-    /// Hands the report over to `full`.
-    pub fn move_report_to(&self, full: &mut SiftErrBuf) {
-        full.report = self.report.replace(core::ptr::null_mut()).into();
+    pub fn as_mut_ptr(&mut self) -> *mut Self {
+        core::ptr::from_mut(self)
     }
 
-    /// Raw `*mut SiftErrBuf` pointer for passing to C host callbacks.
-    #[inline]
-    pub fn as_mut_ptr(&mut self) -> *mut SiftErrBuf {
-        core::ptr::from_mut(self).cast::<SiftErrBuf>()
-    }
-}
-
-impl Default for SiftErrBufUninit {
-    #[inline]
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl fmt::Debug for SiftErrBufUninit {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SiftErrBufUninit")
-            .field("status", &SiftStatus::from_u32(self.status))
-            .field("arg0", &self.arg0)
-            .field("arg1", &self.arg1)
-            .field("msg_len", &self.msg_len)
-            .field("detail_len", &self.detail_len)
-            .field("hint_len", &self.hint_len)
-            .finish()
-    }
-}
-
-impl SiftErrBuf {
-    /// Where the report is. Only code that hands one over may write there.
     pub const REPORT_OFFSET: usize = core::mem::offset_of!(Self, report);
-
-    /// Allocates a header-only uninitialized-payload error buffer slot on the
-    /// stack without zeroing the 1,280-byte text arrays.
-    #[inline]
-    pub const fn uninit_header() -> SiftErrBufUninit {
-        SiftErrBufUninit::new()
-    }
 
     pub const fn zero() -> Self {
         Self {
@@ -338,9 +284,9 @@ impl SiftErrBuf {
             msg_len: 0,
             detail_len: 0,
             hint_len: 0,
-            msg: [0; SIFT_RS_ERR_MSG_CAP],
-            detail: [0; SIFT_RS_ERR_DETAIL_CAP],
-            hint: [0; SIFT_RS_ERR_HINT_CAP],
+            msg: [MaybeUninit::new(0); SIFT_RS_ERR_MSG_CAP],
+            detail: [MaybeUninit::new(0); SIFT_RS_ERR_DETAIL_CAP],
+            hint: [MaybeUninit::new(0); SIFT_RS_ERR_HINT_CAP],
         }
     }
 
@@ -353,9 +299,9 @@ impl SiftErrBuf {
         self.msg_len = 0;
         self.detail_len = 0;
         self.hint_len = 0;
-        self.msg[0] = 0;
-        self.detail[0] = 0;
-        self.hint[0] = 0;
+        self.msg[0].write(0);
+        self.detail[0].write(0);
+        self.hint[0].write(0);
     }
 
     pub fn set(&mut self, status: SiftStatus, msg: &str, detail: &str, hint: &str) {
@@ -383,18 +329,42 @@ impl SiftErrBuf {
         self.arg1 = arg1;
     }
 
-    pub fn msg_str(&self) -> &str {
-        read_c_utf8(&self.msg, self.msg_len)
+    /// Includes space for the NUL that terminates the message for C.
+    pub fn message_buffer(&self) -> &[MaybeUninit<u8>] {
+        &self.msg
     }
 
-    pub fn detail_str(&self) -> &str {
-        read_c_utf8(&self.detail, self.detail_len)
+    /// Each writer initializes the prefix it records. C writers must do the same.
+    pub fn text_prefixes(&self) -> [&[MaybeUninit<u8>]; 3] {
+        [
+            &self.msg[..(self.msg_len as usize).min(self.msg.len() - 1)],
+            &self.detail[..(self.detail_len as usize).min(self.detail.len() - 1)],
+            &self.hint[..(self.hint_len as usize).min(self.hint.len() - 1)],
+        ]
     }
 
-    pub fn hint_str(&self) -> &str {
-        read_c_utf8(&self.hint, self.hint_len)
+    pub fn set_msg(&mut self, bytes: &[u8]) {
+        self.msg_len = write_bytes(&mut self.msg, bytes);
+    }
+
+    pub fn set_detail(&mut self, bytes: &[u8]) {
+        self.detail_len = write_bytes(&mut self.detail, bytes);
+    }
+
+    pub fn set_hint(&mut self, bytes: &[u8]) {
+        self.hint_len = write_bytes(&mut self.hint, bytes);
     }
 }
+
+const _: () = {
+    use core::mem::offset_of;
+    assert!(offset_of!(SiftErrBuf, msg_len) == 20);
+    assert!(offset_of!(SiftErrBuf, detail_len) == 24);
+    assert!(offset_of!(SiftErrBuf, hint_len) == 28);
+    assert!(offset_of!(SiftErrBuf, msg) == 32);
+    assert!(offset_of!(SiftErrBuf, detail) == 32 + SIFT_RS_ERR_MSG_CAP);
+    assert!(offset_of!(SiftErrBuf, hint) == 32 + SIFT_RS_ERR_MSG_CAP + SIFT_RS_ERR_DETAIL_CAP);
+};
 
 impl Default for SiftErrBuf {
     fn default() -> Self {
@@ -408,33 +378,27 @@ impl fmt::Debug for SiftErrBuf {
             .field("status", &SiftStatus::from_u32(self.status))
             .field("arg0", &self.arg0)
             .field("arg1", &self.arg1)
-            .field("msg", &self.msg_str())
-            .field("detail", &self.detail_str())
-            .field("hint", &self.hint_str())
+            .field("msg_len", &self.msg_len)
+            .field("detail_len", &self.detail_len)
+            .field("hint_len", &self.hint_len)
             .finish()
     }
 }
 
-fn write_c_utf8(dst: &mut [u8], src: &str) -> u32 {
-    if dst.is_empty() {
-        return 0;
+fn write_c_utf8(dst: &mut [MaybeUninit<u8>], src: &str) -> u32 {
+    let mut n = src.len().min(dst.len() - 1);
+    while !src.is_char_boundary(n) {
+        n -= 1;
     }
-    let max_bytes = dst.len() - 1;
-    let mut take = src.len().min(max_bytes);
-    while take > 0 && !src.is_char_boundary(take) {
-        take -= 1;
-    }
-    dst[..take].copy_from_slice(&src.as_bytes()[..take]);
-    dst[take] = 0;
-    take as u32
+    write_bytes(dst, &src.as_bytes()[..n])
 }
 
-fn read_c_utf8(buf: &[u8], len: u32) -> &str {
-    let max = buf.len().saturating_sub(1);
-    let n = (len as usize).min(max);
-    let slice = &buf[..n];
-    let nul = slice.iter().position(|&b| b == 0).unwrap_or(n);
-    core::str::from_utf8(&slice[..nul]).unwrap_or("")
+fn write_bytes(dst: &mut [MaybeUninit<u8>], src: &[u8]) -> u32 {
+    let bytes = &src[..src.len().min(dst.len() - 1)];
+    let n = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    dst[..n].write_copy_of_slice(&bytes[..n]);
+    dst[n].write(0);
+    n as u32
 }
 
 /// CPU capabilities snapshot matching `SiftRsCpu` in `src/core/span.h`.

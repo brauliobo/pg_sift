@@ -5,23 +5,14 @@ mod no_server;
 
 #[test]
 fn host_error_reads_only_initialized_prefixes() {
-    use sift_abi::{SiftErrBuf, SiftErrBufUninit, SiftStatus};
+    use sift_abi::{SiftErrBuf, SiftStatus};
     use sift_pg_base::guard;
-    let mut buf = SiftErrBufUninit::new();
-    buf.msg[0].write(b'x');
-    buf.msg_len = 1;
-    buf.detail[0].write(b'y');
-    buf.detail_len = 1;
-    buf.hint[0].write(b'z');
-    buf.hint_len = 1;
+    let mut buf = SiftErrBuf::uninit_header();
     let status = SiftStatus::ErrInvalidParam;
-    buf.status = status as u32;
+    buf.set(status, "x", "y", "z");
     let mut out = SiftErrBuf::zero();
-    // SAFETY: each length describes exactly one initialized byte.
-    unsafe {
-        let error = guard::err_from_uninit(status, &buf);
-        guard::write_error(&mut out, &error);
-    }
+    let error = guard::err_from_buf(status, &buf);
+    guard::write_to(&mut out, &error);
     let mut expected = SiftErrBuf::zero();
     expected.set(status, "x", "y", "z");
     assert_eq!(guard::err_from_buf(status, &expected).kind(), guard::err_from_buf(status, &out).kind());

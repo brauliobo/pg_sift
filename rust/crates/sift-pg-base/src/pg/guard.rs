@@ -140,12 +140,12 @@ unsafe fn guard_raw(body: unsafe extern "C-unwind" fn(*mut u8), arg: *mut u8) ->
     if BACKEND.load(Ordering::Relaxed).is_null() && !LIBRARY_STARTS.load(Ordering::Relaxed) {
         return Err(sift_host::SiftError::invariant("PostgreSQL was called in a process that is not a backend").into());
     }
-    let mut buf = sift_abi::SiftErrBufUninit::new();
+    let mut buf = sift_abi::SiftErrBuf::uninit_header();
     // SAFETY: the caller upholds the contract of `body`, and nothing else runs between the error and its reader.
     unsafe {
         match sift_guard(body, arg, buf.as_mut_ptr()) {
             SiftStatus::Ok => fail_with_kept_panic(Ok(())),
-            status => Err(crate::guard::err_from_uninit(status, &buf).into()),
+            status => Err(crate::guard::err_from_buf(status, &buf).into()),
         }
     }
 }

@@ -185,7 +185,11 @@ pub unsafe fn pg_rs_seg_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(
                 && let Some(rel) = rel
             {
                 let pgen = (*part.cast::<crate::host::CPart>()).hdr().part_gen;
-                sift_host_derived_seg_corrupt(rel.as_ptr(), pgen, SiftError::damage_of(eb).msg.as_ptr().cast());
+                sift_host_derived_seg_corrupt(
+                    rel.as_ptr(),
+                    pgen,
+                    sift_pg_base::guard::damage_of(eb).message_buffer().as_ptr().cast(),
+                );
             }
         };
         sift_pg_base::pg::frame::pg_rs_call_or(

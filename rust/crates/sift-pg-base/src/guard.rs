@@ -11,8 +11,8 @@ use std::sync::Once;
 
 use crate::callback::HostCallback;
 use crate::kept::{self, LAST_PANIC};
+use sift_abi::SiftErrBuf;
 pub use sift_abi::SiftStatus;
-use sift_abi::{SiftErrBuf, SiftErrBufUninit};
 use sift_host::SiftError;
 
 static PANIC_HOOK_ONCE: Once = Once::new();
@@ -191,10 +191,10 @@ unsafe fn settle_try(st: SiftStatus, err: *mut SiftErrBuf, called: bool, returne
 /// # Safety
 /// As [`try_in_frame`].
 pub unsafe fn try_result<T, F: FnOnce() -> T>(enter: TryEntry, f: F) -> Result<T, SiftError> {
-    let mut buf = SiftErrBufUninit::new();
+    let mut buf = SiftErrBuf::uninit_header();
     let err = buf.as_mut_ptr();
     // SAFETY: the caller upholds the contract, and the buffer is used as in `call_host`.
-    unsafe { try_in_frame(enter, err, f, |st| err_from_uninit(st, &*err.cast())) }
+    unsafe { try_in_frame(enter, err, f, |st| err_from_buf(st, &*err)) }
 }
 
 /// Generates compact raw-pointer byte-offset accessor functions for opaque C structs.
@@ -420,7 +420,7 @@ pub(crate) fn last_panic() -> String {
 #[cold]
 #[inline(never)]
 pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
-    let error = SiftError::from_buf_text(st, eb);
+    let error = SiftError::from_buf_text(st, eb, eb.texts());
     #[cfg(feature = "host-pg")]
     if let Some(data) = eb.take_report() {
         // SAFETY: the buffer owned the report.
@@ -429,37 +429,43 @@ pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
     error
 }
 
-/// Materializes a fully-initialized `SiftErrBuf` from a `SiftErrBufUninit` on
-/// the cold error path by copying only the initialized header and written
-/// string prefixes (`0..len`), so uninitialized payload bytes are never read.
-///
-/// # Safety
-/// The C callback that produced a non-`Ok` status must have initialized at
-/// least `eb.msg_len` bytes of `eb.msg`, `eb.detail_len` bytes of `eb.detail`,
-/// and `eb.hint_len` bytes of `eb.hint` (or left the lengths at 0).
-#[cold]
-#[inline(never)]
-pub unsafe fn err_from_uninit(st: SiftStatus, eb: &SiftErrBufUninit) -> SiftError {
-    let mut full = SiftErrBuf::zero();
-    full.status = eb.status;
-    full.arg0 = eb.arg0;
-    full.arg1 = eb.arg1;
-    let copy_part = |dst: &mut [u8], src: &[core::mem::MaybeUninit<u8>], len: u32| -> u32 {
-        let n = (len as usize).min(dst.len().saturating_sub(1));
-        if n > 0 {
-            // SAFETY: caller guarantees `src[..n]` was written by the C error path.
-            unsafe {
-                copy_opt(src.as_ptr().cast::<u8>(), dst.as_mut_ptr(), n);
-            }
-            dst[n] = 0;
-        }
-        n as u32
-    };
-    full.msg_len = copy_part(&mut full.msg, &eb.msg, eb.msg_len);
-    full.detail_len = copy_part(&mut full.detail, &eb.detail, eb.detail_len);
-    full.hint_len = copy_part(&mut full.hint, &eb.hint, eb.hint_len);
-    eb.move_report_to(&mut full);
-    err_from_buf(st, &full)
+/// Only the bytes written by the error producer, without the trailing NUL.
+pub trait ErrorText {
+    fn text_bytes(&self) -> [&[u8]; 3];
+
+    fn texts(&self) -> [&str; 3] {
+        self.text_bytes().map(|bytes| core::str::from_utf8(bytes).unwrap_or(""))
+    }
+
+    fn msg_str(&self) -> &str {
+        self.texts()[0]
+    }
+
+    fn detail_str(&self) -> &str {
+        self.texts()[1]
+    }
+
+    fn hint_str(&self) -> &str {
+        self.texts()[2]
+    }
+}
+
+impl ErrorText for SiftErrBuf {
+    fn text_bytes(&self) -> [&[u8]; 3] {
+        self.text_prefixes().map(|prefix| {
+            // SAFETY: the buffer keeps lengths private and publishes only initialized prefixes.
+            let bytes = unsafe { opt_slice(prefix.as_ptr().cast::<u8>(), prefix.len()) };
+            &bytes[..bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())]
+        })
+    }
+}
+
+/// Keeps the original report in `eb` and supplies just the damage description.
+pub fn damage_of(eb: &SiftErrBuf) -> SiftErrBuf {
+    let status = SiftStatus::from_u32(eb.status);
+    let mut damage = SiftErrBuf::zero();
+    damage.set(status, &SiftError::from_buf_text(status, eb, eb.texts()).damage_text(), "", "");
+    damage
 }
 
 /// For pointer outputs, assign through `*out = ptr` to update the slot.
@@ -494,21 +500,15 @@ macro_rules! host_result {
 /// The buffer lives on the stack with its header set. Its texts are only valid up to their lengths.
 #[inline]
 pub fn call_host(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-    let mut buf = SiftErrBufUninit::new();
-    // SAFETY: the types have one layout, and nothing reads a text past its length.
-    let st = f(unsafe { &mut *buf.as_mut_ptr() });
+    let mut buf = SiftErrBuf::uninit_header();
+    let st = f(&mut buf);
     if st.is_ok() && !kept::any() { Ok(()) } else { settle_host(st, &mut buf) }
 }
 
-/// The error of a failed call, or of a panic that this thread keeps.
 #[cold]
 #[inline(never)]
-fn settle_host(st: SiftStatus, buf: &mut SiftErrBufUninit) -> Result<(), SiftError> {
-    // SAFETY: as in `call_host`, and a failed call has written its error.
-    unsafe {
-        let st = kept::settle(st, buf.as_mut_ptr().as_mut());
-        st.into_result().map_err(|st| err_from_uninit(st, buf))
-    }
+fn settle_host(st: SiftStatus, buf: &mut SiftErrBuf) -> Result<(), SiftError> {
+    check_status(kept::settle(st, Some(buf)), buf)
 }
 
 /// # Safety
@@ -535,16 +535,14 @@ pub(crate) unsafe fn pg_call_with_err_buf(
     data: *mut u8,
     call: unsafe fn(*mut u8, &mut SiftErrBuf) -> SiftStatus,
 ) {
-    let mut buf = SiftErrBufUninit::new();
-    let err = buf.as_mut_ptr();
+    let mut buf = SiftErrBuf::uninit_header();
     // SAFETY: pushes and pops the stack `SiftFfiFrame` around `call`, and an error is raised after `call` has returned.
-    // The buffer is used as in `call_host`.
     unsafe {
         crate::pg::frame::sift_ffi_frame_push(frame, rel);
-        let st = call(data, &mut *err);
+        let st = call(data, &mut buf);
         crate::pg::frame::sift_ffi_frame_pop(frame);
         if !st.is_ok() || kept::any() {
-            pg_call_settle(frame, st, err);
+            pg_call_settle(frame, st, &mut buf);
         }
     }
 }

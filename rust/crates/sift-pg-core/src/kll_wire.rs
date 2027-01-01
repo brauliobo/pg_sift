@@ -2,6 +2,7 @@ use crate::kll::{SiftKll, SiftKllSecIn, SiftKllSpecCol, kll_alloc_in, kll_total_
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_pg_base::guard::ErrorText;
 use sift_simd::agg::crc32c_without_field;
 use sift_sketches::kll::{
     KLL_MAGIC, KLL_MAX_LEVELS, KLL_VERSION, KLL_WIRE_HDR_LEN, Kll, KllSecInput, KllSpecCol, sec_build, sec_check,

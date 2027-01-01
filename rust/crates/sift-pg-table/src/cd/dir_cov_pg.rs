@@ -192,9 +192,7 @@ pub unsafe extern "C" fn sift_cddir_page_append_batch(
         {
             let mut eb = SiftErrBuf::default();
             let msg = b"CDDIR append batch exceeds page bounds";
-            let len = msg.len().min(eb.msg.len() - 1);
-            eb.msg[..len].copy_from_slice(&msg[..len]);
-            eb.msg_len = len as u32;
+            eb.set_msg(msg);
             eb.status = SiftStatus::ErrInvariant as u32;
             sift_pg_raise_status(ptr::null_mut(), SiftStatus::ErrInvariant, &eb);
         }

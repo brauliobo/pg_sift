@@ -16,6 +16,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::sys::crt_entry::*;
 use sift_pg_agg_exec::abi::pg_sys::dsm_find_mapping;
 use sift_pg_base::cstr::cstring_lossy;
+use sift_pg_base::guard::ErrorText;
 use sift_pg_base::pg::guard;
 use sift_pg_sys::pg::{IndexFetchTableData, ReleaseBuffer, dsm_unpin_segment};
 #[cfg(feature = "testing")]
@@ -185,8 +186,7 @@ fn create_segment(name: &CStr, size: usize) -> Result<Room<NonNull<DsmSegment>>,
     let error = sift_pg_base::guard::err_from_buf(st, &eb);
     let sqlstate = error.sqlstate().0;
     if (sqlstate & 0xfff) == ACT_INSUFFICIENT_RESOURCES || sqlstate == ERRCODE_DISK_FULL_CODE {
-        let length = (eb.msg_len as usize).min(eb.msg.len());
-        return Ok(Err(cstring_lossy(&eb.msg[..length])));
+        return Ok(Err(cstring_lossy(eb.text_bytes()[0])));
     }
     Err(error)
 }

@@ -206,7 +206,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(validator_id: c_int, v: *const c_char
                 let mut sp = ptr::null_mut();
                 let mut seb = SiftErrBuf::default();
                 if crate::host::agg::sift_rs_scope_parse(v, &mut sp, &mut seb) != SiftStatus::Ok {
-                    let msg = core::ffi::CStr::from_ptr(seb.msg.as_ptr().cast()).to_bytes();
+                    let msg = sift_pg_base::guard::ErrorText::text_bytes(&seb)[0];
                     e = match host_out(ptr::null_mut(), |out, eb| {
                         sift_cpg_palloc(sift_cpg_mcxt_current().cast(), msg.len() + 1, false, out, eb)
                     }) {

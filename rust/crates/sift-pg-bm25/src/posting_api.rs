@@ -15,7 +15,6 @@ use crate::post_stream::{
 use crate::posting::{SiftPostSidecar, sift_rs_post_attach_parse, sift_rs_post_fmt11_bytes};
 use crate::posting_tf_api::sift_post_rewind;
 use crate::query_api::checked_call;
-use crate::query_api::copy_c_field;
 use crate::seg_abi::CSiftStreamReader;
 use crate::walk_post::{sift_rs_post_blob_len, sift_rs_post_count_blkbound, sift_rs_post_validate_inline};
 use crate::{SiftCur, SiftTermInfo};
@@ -90,7 +89,7 @@ pub(super) unsafe fn raise_corrupt_blob(info: *const SiftTermInfo) -> ! {
     eb.status = SiftStatus::ErrCorruptIndex as u32;
     let off = unsafe { (&*info).post_off };
     let msg = format!("sift: term blob at {off} does not match its dictionary entry");
-    copy_c_field(&mut eb.msg, &mut eb.msg_len, &msg);
+    eb.set_msg(msg.as_bytes());
     drop(msg);
     unsafe { crate::host::bm25_raise(SiftStatus::ErrCorruptIndex, &eb) }
 }
@@ -100,12 +99,12 @@ unsafe fn raise_malformed_blob(info: &SiftTermInfo, detail: *const c_char) -> ! 
         eb.status = SiftStatus::ErrCorruptIndex as u32;
         let off = info.post_off;
         let msg = format!("sift: term blob at {off} is malformed");
-        copy_c_field(&mut eb.msg, &mut eb.msg_len, &msg);
+        eb.set_msg(msg.as_bytes());
         drop(msg);
         if !detail.is_null() {
             if let Ok(ds) = CStr::from_ptr(detail).to_str() {
                 let det = format!("{ds}.");
-                copy_c_field(&mut eb.detail, &mut eb.detail_len, &det);
+                eb.set_detail(det.as_bytes());
                 drop(det);
             }
         }

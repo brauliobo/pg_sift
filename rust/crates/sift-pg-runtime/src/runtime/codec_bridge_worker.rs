@@ -1,12 +1,11 @@
-use crate::runtime::arena::{
-    SIFT_ARENA_ALIGN, arena_bump, arena_bump_zero, copy_cbytes, fill_arena_full, sift_util_raise,
-};
+use crate::runtime::arena::{SIFT_ARENA_ALIGN, arena_bump, arena_bump_zero, fill_arena_full, sift_util_raise};
 use crate::runtime::codec::{CSiftCc, in_worker, in_worker_arena, strs_room, with_decoder};
 use crate::runtime::shm_par::{CShmArena, CShmErr};
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::handles::{SiftCc, ZstdDDict};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::ErrorText;
 use sift_pg_f2_storage::storage::codec::blob::{
     sift_rs_cc_decode_bits, sift_rs_cc_decode_strs_into, sift_rs_cc_strs_bytes,
 };
@@ -231,22 +230,20 @@ unsafe fn shred_spec_parse_common(text: *const c_char, one_level: bool) -> *mut 
         let mut eb = SiftErrBuf::default();
         let st = sift_rs_shred_spec_parse(text, one_level, &mut spec, &mut eb);
         if !st.is_ok() {
-            if eb.msg[0] == 0 {
-                eb.msg_len = copy_cbytes(&mut eb.msg, b"invalid sift shred paths\0");
+            if eb.text_bytes()[0].is_empty() {
+                eb.set_msg(b"invalid sift shred paths\0");
             }
             let mapped = match st {
                 SiftStatus::ErrSyntax | SiftStatus::ErrHostPropagate => st,
                 SiftStatus::ErrLimit => {
-                    if eb.hint[0] == 0 {
-                        eb.hint_len = copy_cbytes(&mut eb.hint, SHRED_LIMIT_HINT.as_bytes());
+                    if eb.text_bytes()[2].is_empty() {
+                        eb.set_hint(SHRED_LIMIT_HINT.as_bytes());
                     }
                     SiftStatus::ErrLimit
                 }
                 _ => {
-                    eb.detail[0] = 0;
-                    eb.detail_len = 0;
-                    eb.hint[0] = 0;
-                    eb.hint_len = 0;
+                    eb.set_detail(&[]);
+                    eb.set_hint(&[]);
                     SiftStatus::ErrInvalidParam
                 }
             };

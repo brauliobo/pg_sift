@@ -1,5 +1,6 @@
 #[path = "common/no_server.rs"]
 mod no_server;
+use sift_pg_base::guard::ErrorText;
 
 use core::ffi::c_char;
 use core::sync::atomic::{AtomicUsize, Ordering};

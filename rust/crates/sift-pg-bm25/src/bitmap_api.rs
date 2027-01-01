@@ -84,7 +84,7 @@ pub extern "C" fn sift_isa_name(isa: c_int) -> *const c_char {
 fn cur_raise(st: SiftStatus, eb: &SiftErrBuf) -> ! {
     unsafe {
         if st == SiftStatus::ErrCorruptData {
-            sift_codec_corrupt(eb.msg.as_ptr().cast::<c_char>());
+            sift_codec_corrupt(eb.message_buffer().as_ptr().cast::<c_char>());
         }
         pg_raise_err(st, eb);
     }

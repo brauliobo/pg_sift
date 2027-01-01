@@ -6,6 +6,7 @@ use sift_f2_wire::daymask::{
     Daymask, DaymaskBuilder, SIFT_DAYMASK_FLAG_USEC, SiftDaymaskGran, SiftDaymaskHdr, concat_daymasks,
 };
 use sift_f2_wire::tags::SiftSectionTag;
+use sift_pg_base::guard::ErrorText;
 /// C-ABI mirror of `SiftDayColIn` in `src/col/granule/granule.h` (prefix fields
 /// needed for daymask extraction).
 #[repr(C)]

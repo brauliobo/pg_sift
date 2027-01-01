@@ -1,5 +1,6 @@
 #[path = "../../sift-pg-base/tests/common/no_server.rs"]
 mod no_server;
+use sift_pg_base::guard::ErrorText;
 
 mod common;
 #[cfg(feature = "host-pg")]

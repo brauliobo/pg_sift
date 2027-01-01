@@ -446,12 +446,8 @@ pub fn scope_parse_rs(text: &CStr) -> Result<Result<*mut sift_abi::PgNode, *cons
     let st = unsafe { sift_rs_scope_parse(text.as_ptr(), &raw mut parsed, &mut eb) };
     let owned = NonNull::new(parsed).map(ScopeParsed);
     let (sift_abi::SiftStatus::Ok, Some(owned)) = (st, owned) else {
-        let msg = if eb.msg[0] != 0 {
-            let len = (eb.msg_len as usize).min(eb.msg.len());
-            core::str::from_utf8(&eb.msg[..len]).unwrap_or("invalid scope option")
-        } else {
-            "invalid scope option"
-        };
+        let msg = sift_pg_base::guard::ErrorText::msg_str(&eb);
+        let msg = if msg.is_empty() { "invalid scope option" } else { msg };
         return Ok(Err(pg_pstrdup(msg)?));
     };
     Ok(Ok(materialize_scope_parsed(&owned)?))

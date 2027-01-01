@@ -254,7 +254,7 @@ pub unsafe fn sift_r3_pin_tidx(
                 (st, eb, sec, len, ng)
             };
             if st != SiftStatus::Ok {
-                return Err(crate::guard::err_from_uninit(st, &eb));
+                return Err(crate::guard::err_from_buf(st, &eb));
             }
             if sec.is_null() || len != ng * 24 {
                 return Err(corrupt_err("The TID index of the part does not hold its granules.".to_string()));

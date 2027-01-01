@@ -203,35 +203,16 @@ pub unsafe extern "C" fn sift_err_rethrow(rel: *mut HostRel, err: *const CShmErr
     unsafe {
         let mut eb = SiftErrBuf::default();
         let e = &*err;
+        eb.set_msg(&e.msg);
+        if matches!(e.code, SIFT_ERR_UNSUPPORTED | SIFT_ERR_LIMIT) && !e.hint.is_null() {
+            eb.set_hint(CStr::from_ptr(e.hint).to_bytes());
+        }
         let st = match e.code {
-            SIFT_ERR_CORRUPT => {
-                eb.msg_len = copy_cbytes(&mut eb.msg, &e.msg);
-                SiftStatus::ErrCorruptData
-            }
-            SIFT_ERR_UNSUPPORTED => {
-                eb.msg_len = copy_cbytes(&mut eb.msg, &e.msg);
-                if !e.hint.is_null() {
-                    let hs = CStr::from_ptr(e.hint).to_bytes();
-                    eb.hint_len = copy_cbytes(&mut eb.hint, hs);
-                }
-                SiftStatus::ErrUnsupported
-            }
-            SIFT_ERR_RANGE => {
-                eb.msg_len = copy_cbytes(&mut eb.msg, &e.msg);
-                SiftStatus::ErrRange
-            }
-            SIFT_ERR_INVALID_PARAM => {
-                eb.msg_len = copy_cbytes(&mut eb.msg, &e.msg);
-                SiftStatus::ErrInvalidParam
-            }
-            SIFT_ERR_LIMIT => {
-                eb.msg_len = copy_cbytes(&mut eb.msg, &e.msg);
-                if !e.hint.is_null() {
-                    let hs = CStr::from_ptr(e.hint).to_bytes();
-                    eb.hint_len = copy_cbytes(&mut eb.hint, hs);
-                }
-                SiftStatus::ErrLimit
-            }
+            SIFT_ERR_CORRUPT => SiftStatus::ErrCorruptData,
+            SIFT_ERR_UNSUPPORTED => SiftStatus::ErrUnsupported,
+            SIFT_ERR_RANGE => SiftStatus::ErrRange,
+            SIFT_ERR_INVALID_PARAM => SiftStatus::ErrInvalidParam,
+            SIFT_ERR_LIMIT => SiftStatus::ErrLimit,
             other => {
                 let mut fmt = StackFmt::<512>::new();
                 let raw_msg = CStr::from_bytes_until_nul(&e.msg).ok().and_then(|c| c.to_str().ok()).unwrap_or("");
@@ -240,7 +221,7 @@ pub unsafe extern "C" fn sift_err_rethrow(rel: *mut HostRel, err: *const CShmErr
                     "sift: the worker error {} is not an error of the statement: {}",
                     other as i32, raw_msg
                 );
-                eb.msg_len = fmt.copy_into(&mut eb.msg) as u32;
+                eb.set_msg(&fmt.buf);
                 SiftStatus::ErrInvariant
             }
         };

@@ -13,8 +13,9 @@ use crate::{SiftBm25Limits, SiftQNode, SiftQuery};
 use core::ffi::{CStr, c_char, c_int};
 use core::fmt::Write as _;
 use core::ptr;
-use sift_abi::{SIFT_RS_ERR_HINT_CAP, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
+use sift_pg_base::guard::ErrorText;
 fn host_limit(name: &CStr, default: i64) -> i64 {
     // SAFETY: the function reads the name.
     unsafe { sift_host_limit_get(name.as_ptr(), default) }
@@ -72,13 +73,6 @@ pub(crate) fn checked_call(call: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) {
 #[inline]
 pub(crate) fn checked_result(call: impl FnOnce() -> Result<(), sift_host::SiftError>) {
     crate::host::unwrap_or_raise(call());
-}
-pub(crate) fn copy_c_field(dst: &mut [u8], len_out: &mut u32, s: &str) {
-    let bytes = s.as_bytes();
-    let n = bytes.len().min(dst.len().saturating_sub(1));
-    dst[..n].copy_from_slice(&bytes[..n]);
-    dst[n] = 0;
-    *len_out = n as u32;
 }
 struct QueryStackFmt<'a> {
     buf: &'a mut [u8],
@@ -165,10 +159,10 @@ pub unsafe extern "C" fn sift_query_analyze(raw: *const SiftQuery, a: *mut RsAna
         let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || sift_rs_query_analyze(raw, a, &lim, &mut q));
         if st != SiftStatus::Ok {
-            if st == SiftStatus::ErrSyntax && eb.msg.starts_with(b"sift query: unknown field ") {
+            let [message, _, _] = eb.text_bytes();
+            if st == SiftStatus::ErrSyntax && message.starts_with(b"sift query: unknown field ") {
                 let hint = "Fields come from the fields option of the sift index; a literal colon is written \\:.";
-                debug_assert!(eb.hint.len() == SIFT_RS_ERR_HINT_CAP);
-                copy_c_field(&mut eb.hint, &mut eb.hint_len, hint);
+                eb.set_hint(hint.as_bytes());
             }
             pg_raise_err(st, &eb);
         }

@@ -25,6 +25,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::sys::crt_entry::EntryResultSet;
 use sift_pg_agg_abi::sys_common::ERRCODE_OBJECT_NOT_IN_PREREQ;
 use sift_pg_base::abi::consts::{PG_ERROR, PG_LOG, PG_WARNING};
+use sift_pg_base::guard::ErrorText;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
@@ -256,11 +257,8 @@ pub unsafe fn quarantine_main_rs(main_arg: u64) {
                     pg_try(|| sift_rs_quar_mark_unflaggable_locked(&file));
                     let log_unflaggable = || {
                         let name = String::from_utf8_lossy(&name_buf[..name_len]);
-                        let why = if eb.detail_len > 0 {
-                            String::from_utf8_lossy(&eb.detail[..eb.detail_len as usize])
-                        } else {
-                            String::from_utf8_lossy(&eb.msg[..eb.msg_len as usize])
-                        };
+                        let [message, detail, _] = eb.text_bytes();
+                        let why = String::from_utf8_lossy(if detail.is_empty() { message } else { detail });
                         let msg = sift_pg_base::cstr::cstring_lossy(format!(
                             "sift index \"{name}\" is out of service in the registry of the server only"
                         ));

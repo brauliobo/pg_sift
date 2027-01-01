@@ -352,7 +352,7 @@ unsafe fn serve(w: &mut WorkerState, s: *mut CSiftGpuSlot, gen_id: u32, stage: *
             let msg_ptr = if !error_message.is_null() {
                 error_message.cast::<c_char>().cast_const()
             } else {
-                eb.msg.as_ptr().cast::<c_char>()
+                eb.message_buffer().as_ptr().cast::<c_char>()
             };
             copy_cstr(sr.error.as_mut_ptr(), sr.error.len(), msg_ptr);
             let cancelled = sr.cancelled.load(Ordering::Acquire) == gen_id;

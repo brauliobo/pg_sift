@@ -156,8 +156,7 @@ fn raise_phrase_invariant(gid: u32) -> ! {
     };
     let mut eb = SiftErrBuf::default();
     eb.status = SiftStatus::ErrInvariant as u32;
-    eb.msg[..len].copy_from_slice(&tmp[..len]);
-    eb.msg_len = len as u32;
+    eb.set_msg(&tmp[..len]);
     unsafe { bm25_raise(SiftStatus::ErrInvariant, &eb) };
 }
 unsafe fn phrase_group(pc: &mut PhraseCur, g_ptr: *const SiftGrp) -> bool {

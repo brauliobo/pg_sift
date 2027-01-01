@@ -8,7 +8,7 @@ pub use sift_abi::pg::BLCKSZ;
 #[cfg(feature = "host-pg")]
 pub use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_OID};
 #[cfg(feature = "host-pg")]
-use sift_abi::{SIFT_RS_ERR_DETAIL_CAP, SIFT_RS_ERR_HINT_CAP, SIFT_RS_ERR_MSG_CAP, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 #[repr(C, align(4096))]
 #[derive(Debug)]
 pub struct AlignedPage(pub [u8; BLCKSZ]);
@@ -114,23 +114,7 @@ pub unsafe fn set_err(
     hint: Option<&str>,
 ) -> SiftStatus {
     if let Some(eb) = unsafe { err.as_mut() } {
-        eb.clear_header();
-        eb.status = st as u32;
-        eb.msg_len = copy_cstr_u8(&mut eb.msg[..SIFT_RS_ERR_MSG_CAP], msg);
-        eb.detail_len = match detail {
-            Some(d) => copy_cstr_u8(&mut eb.detail[..SIFT_RS_ERR_DETAIL_CAP], d),
-            None => {
-                eb.detail[0] = 0;
-                0
-            }
-        };
-        eb.hint_len = match hint {
-            Some(h) => copy_cstr_u8(&mut eb.hint[..SIFT_RS_ERR_HINT_CAP], h),
-            None => {
-                eb.hint[0] = 0;
-                0
-            }
-        };
+        eb.set(st, msg, detail.unwrap_or(""), hint.unwrap_or(""));
     }
     st
 }
