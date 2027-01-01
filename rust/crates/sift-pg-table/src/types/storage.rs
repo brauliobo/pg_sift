@@ -225,19 +225,19 @@ impl CSiftF2Rel {
 
     #[inline]
     fn columns(&self) -> ColumnView<'_> {
-        use sift_pg_base::view::slice_i32;
-        let n = self.ncols;
+        use sift_pg_base::guard::opt_slice;
+        let n = self.ncols();
         // SAFETY: set_arrays and from_store provide n immutable entries per present array.
         unsafe {
             ColumnView {
-                kinds: slice_i32(self.kinds, n),
-                hints: slice_i32(self.hints, n),
-                scales: slice_i32(self.scales, n),
-                parent: slice_i32(self.parent, n),
-                key_leaf: slice_i32(self.key_leaf, n),
-                key_attno: slice_i32(self.key_attno, n),
-                key_len: slice_i32(self.key_len, n),
-                key: slice_i32(self.key, n),
+                kinds: opt_slice(self.kinds, n),
+                hints: opt_slice(self.hints, n),
+                scales: opt_slice(self.scales, n),
+                parent: opt_slice(self.parent, n),
+                key_leaf: opt_slice(self.key_leaf, n),
+                key_attno: opt_slice(self.key_attno, n),
+                key_len: opt_slice(self.key_len, n),
+                key: opt_slice(self.key, n),
             }
         }
     }
@@ -398,10 +398,6 @@ pub struct CSiftF2Store {
     pub eq_opno: *mut u32,
     pub spec: sift_pg_base::abi::sift_types::CSiftPartSpec,
     pub host_data: *mut c_void,
-}
-#[cfg(feature = "host-pg")]
-impl sift_pg_base::pg::Held for CSiftF2Store {
-    const KIND: &'static str = "column store";
 }
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftF2Store>() == 592);

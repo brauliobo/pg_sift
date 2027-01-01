@@ -80,7 +80,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_walk_begin(
         {
             return 0;
         }
-        let lead_key = f.nkey > 0 && i32::from(f.key_cols[0]) == bleaf;
+        let lead_key = f.nkey() > 0 && i32::from(f.key_cols()[0]) == bleaf;
         let sf0 = f.spec.sort_flags[0];
         let tslot = f.spec.time_cols.iter().position(|&col| col == bleaf + 1).map_or(-1, |i| i as c_int);
         *out = CFrontierWalkView {
