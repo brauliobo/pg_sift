@@ -59,9 +59,8 @@ unsafe fn probe_batch(
     one: &mut [bool],
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut scan = SiftConnProbeScanC::default();
         conn_probe_reads_rs(&mut *probe, 0, 0);
-        conn_probe_open_rs(&*probe, &mut scan)?;
+        let mut scan = conn_probe_open_rs(&*probe)?;
         let probed = crate::conn::keys_probe::probe_rows(&*probe, &mut scan, keys, nulls, one);
         let _ = conn_probe_close_rs(&mut scan);
         probed
@@ -272,8 +271,8 @@ pub unsafe extern "C" fn sift_conn_probe_codec(
 pub unsafe extern "C" fn sift_conn_probe_open(p: *mut SiftConnProbeC, s: *mut SiftConnProbeScanC) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            s.write(SiftConnProbeScanC::default());
-            conn_probe_open_rs(&*p, &mut *s)
+            s.write(conn_probe_open_rs(&*p)?);
+            Ok(())
         })
     };
 }

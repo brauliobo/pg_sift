@@ -1,10 +1,11 @@
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::pg::INVALID_BUFFER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSlot, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_core::c::sift_host_free;
+use sift_pg_sys::pg::ScanKeyData;
 const SIFT_DSM_NAME_LEN: usize = 40;
 const NOTES_MAX: usize = 24;
 const NOTE_REASON_LEN: usize = 200;
@@ -35,23 +36,22 @@ pub struct CR3ShmNote {
 }
 /// C-ABI mirror of `SiftIxScan` in `src/col/pg.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CSiftIxScan {
-    pub rel: *mut HostRel,
-    pub ix: *mut sift_abi::HostRel,
-    pub snap: *mut sift_abi::HostSnap,
-    pub nkeys: c_int,
-    pub natts: c_int,
-    pub att: [i16; SIFT_IXSCAN_ATTS],
-    pub pos: [c_int; SIFT_IXSCAN_ATTS],
-    pub ios: bool,
-    pub scan: *mut sift_abi::HostIndexScan,
-    pub slot: *mut sift_abi::HostSlot,
-    pub islot: *mut sift_abi::HostSlot,
-    pub vmbuf: c_int,
+    rel: *mut HostRel,
+    pub(crate) ix: *mut sift_abi::HostRel,
+    snap: *mut sift_abi::HostSnap,
+    pub(crate) nkeys: c_int,
+    natts: c_int,
+    att: [i16; SIFT_IXSCAN_ATTS],
+    pos: [c_int; SIFT_IXSCAN_ATTS],
+    ios: bool,
+    scan: *mut sift_abi::HostIndexScan,
+    slot: *mut sift_abi::HostSlot,
+    islot: *mut sift_abi::HostSlot,
+    vmbuf: c_int,
 }
 const _: () = assert!(core::mem::size_of::<CSiftIxScan>() == 80);
-sift_pg_base::from_zeros!(CSiftIxScan);
 use crate::am::relation_access::{
     sift_r3_cache_kind_next, sift_r3_cache_stats_init, sift_r3_cache_stats_put, sift_r3_ix_att_pos_pg,
     sift_r3_ix_rel_can_ios, sift_r3_ixscan_end_pg, sift_r3_ixscan_fetch_heap, sift_r3_ixscan_index_row,
@@ -234,67 +234,72 @@ pub unsafe fn sift_rs_col_projection_index_sql(
         Ok(dst)
     }
 }
-pub unsafe fn sift_rs_ix_att_pos(ix: &sift_abi::HostRel, att: i16, out: *mut c_int) -> Result<(), SiftError> {
-    unsafe {
-        if att <= 0 {
-            *out = 0;
-            return Ok(());
-        }
-        *out = sift_r3_ix_att_pos_pg(ix, att)?;
-        Ok(())
+pub fn sift_rs_ix_att_pos(ix: &HostRel, att: i16) -> Result<c_int, SiftError> {
+    if att <= 0 {
+        return Ok(0);
     }
+    sift_r3_ix_att_pos_pg(ix, att)
 }
+
+/// # Safety
+/// Keep the relations and snapshot live until the scan ends.
 pub unsafe fn sift_rs_ixscan_init(
-    s: *mut CSiftIxScan,
     rel: &HostRel,
-    ix: *mut c_void,
+    ix: &HostRel,
     snap: &sift_abi::HostSnap,
     nkeys: c_int,
-    atts: &[i16],
-    natts: c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        *s = CSiftIxScan {
-            rel: rel.as_ptr(),
-            ix: ix.cast(),
-            snap: snap.as_ptr(),
-            nkeys,
-            natts,
-            att: [0; SIFT_IXSCAN_ATTS],
-            pos: [0; SIFT_IXSCAN_ATTS],
-            ios: natts != SIFT_IXSCAN_ROW && sift_r3_ix_rel_can_ios(rel.as_ptr(), snap.as_ptr()),
-            scan: ptr::null_mut(),
-            slot: ptr::null_mut(),
-            islot: ptr::null_mut(),
-            vmbuf: INVALID_BUFFER,
-        };
-        let scan = &mut *s;
-        for (i, &a) in atts.iter().enumerate() {
-            scan.att[i] = a;
-            let p = if a > 0 { sift_r3_ix_att_pos_pg(&*ix.cast::<sift_abi::HostRel>(), a)? } else { 0 };
-            scan.pos[i] = p;
-            scan.ios &= p > 0;
-        }
+    attributes: Option<&[i16]>,
+) -> Result<CSiftIxScan, SiftError> {
+    let atts = attributes.unwrap_or_default();
+    if atts.len() > SIFT_IXSCAN_ATTS || nkeys < 0 {
+        return Err(SiftError::invariant("invalid index scan dimensions"));
     }
-    Ok(())
+    let mut scan = CSiftIxScan {
+        rel: rel.as_ptr(),
+        ix: ix.as_ptr(),
+        snap: snap.as_ptr(),
+        nkeys,
+        natts: attributes.map_or(SIFT_IXSCAN_ROW, |a| a.len() as i32),
+        att: [0; SIFT_IXSCAN_ATTS],
+        pos: [0; SIFT_IXSCAN_ATTS],
+        ios: attributes.is_some() && unsafe { sift_r3_ix_rel_can_ios(rel.as_ptr(), snap.as_ptr()) },
+        scan: ptr::null_mut(),
+        slot: ptr::null_mut(),
+        islot: ptr::null_mut(),
+        vmbuf: INVALID_BUFFER,
+    };
+    for (i, &att) in atts.iter().enumerate() {
+        scan.att[i] = att;
+        scan.pos[i] = sift_rs_ix_att_pos(ix, att)?;
+        scan.ios &= scan.pos[i] > 0;
+    }
+    Ok(scan)
 }
-pub unsafe fn sift_rs_ixscan_rescan(s: *mut CSiftIxScan, keys: *mut c_void) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_r3_ixscan_open_and_rescan(s, keys.cast())) }
+/// # Safety
+/// The scan is live and the key arguments last until the next search.
+pub unsafe fn sift_rs_ixscan_rescan(s: &mut CSiftIxScan, keys: &mut [ScanKeyData]) -> Result<(), SiftError> {
+    if keys.len() != s.nkeys as usize {
+        return Err(SiftError::invariant("wrong number of index scan keys"));
+    }
+    let keys = if keys.is_empty() { ptr::null_mut() } else { keys.as_mut_ptr() };
+    unsafe { host_result!(sift_r3_ixscan_open_and_rescan(s, keys)) }
 }
-unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, SiftError> {
+/// # Safety
+/// The scan has been started and has not ended.
+pub unsafe fn sift_rs_ixscan_next_slot(s: &mut CSiftIxScan) -> Result<Option<&HostSlot>, SiftError> {
     unsafe {
-        if !(*s).ios {
+        if !s.ios {
             let slot = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 sift_r3_ixscan_next_non_ios(s, output, eb)
             })?;
-            return Ok(slot.cast());
+            return Ok(slot.as_ref());
         }
         loop {
             let mut has_tid = false;
             let blk =
                 sift_pg_base::guard::host_out(0u32, |output, eb| sift_r3_ixscan_next_tid(s, &mut has_tid, output, eb))?;
             if !has_tid {
-                return Ok(ptr::null_mut());
+                return Ok(None);
             }
             sift_pg_base::pg::check_interrupts()?;
             let vis =
@@ -303,44 +308,28 @@ unsafe fn ixscan_next_slot_impl(s: *mut CSiftIxScan) -> Result<*mut c_void, Sift
                 let slot = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     sift_r3_ixscan_index_row(s, blk, output, eb)
                 })?;
-                return Ok(slot.cast());
+                return Ok(slot.as_ref());
             }
             let found = sift_pg_base::guard::host_out(false, |output, eb| sift_r3_ixscan_fetch_heap(s, output, eb))?;
             if found {
-                return Ok((*s).slot.cast());
+                return Ok(s.slot.as_ref());
             }
         }
     }
 }
-pub unsafe fn sift_rs_ixscan_next_slot(
-    s: *mut CSiftIxScan,
-    slot_out: *mut *mut sift_abi::HostSlot,
-) -> Result<(), SiftError> {
+/// # Safety
+/// The scan is live and projects two attributes.
+pub unsafe fn sift_rs_ixscan_next(s: &mut CSiftIxScan) -> Result<Option<[(usize, bool); 2]>, SiftError> {
+    let [first, second] = s.att;
+    let Some(slot) = (unsafe { sift_rs_ixscan_next_slot(s) })? else { return Ok(None) };
+    let (mut a, mut b, mut na, mut nb) = (0, 0, false, false);
     unsafe {
-        let slot = ixscan_next_slot_impl(s)?;
-        *slot_out = slot.cast();
-        Ok(())
+        host_result!(sift_r3_ixscan_slot_pair(slot.as_ptr(), first, second, &mut a, &mut na, &mut b, &mut nb))?;
     }
+    Ok(Some([(a, na), (b, nb)]))
 }
-pub unsafe fn sift_rs_ixscan_next(
-    s: *mut CSiftIxScan,
-    a: *mut usize,
-    na: *mut bool,
-    b: *mut usize,
-    nb: *mut bool,
-    found_out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let slot = ixscan_next_slot_impl(s)?;
-        if slot.is_null() {
-            *found_out = false;
-            return Ok(());
-        }
-        sift_pg_base::host_result!(sift_r3_ixscan_slot_pair(slot.cast(), (*s).att[0], (*s).att[1], a, na, b, nb))?;
-        *found_out = true;
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_ixscan_end(s: *mut CSiftIxScan) -> Result<(), SiftError> {
+/// # Safety
+/// End a live scan once, before its relations and snapshot are released.
+pub unsafe fn sift_rs_ixscan_end(s: &mut CSiftIxScan) -> Result<(), SiftError> {
     unsafe { host_result!(sift_r3_ixscan_end_pg(s)) }
 }

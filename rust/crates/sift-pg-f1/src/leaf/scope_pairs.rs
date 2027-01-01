@@ -4,8 +4,8 @@ use crate::abi::consts_shared::ERRCODE_UNDEFINED_OBJECT;
 use crate::col::pg_prim::{sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_current, sift_cpg_table_close};
 use crate::conn::keys_probe::sift_conn_keys_sort_unique;
 use crate::conn::pg::dispatch::{
-    SiftConnProbeScanC, conn_probe_begin_on_rs, conn_probe_close_rs, conn_probe_codec_rs, conn_probe_key_rs,
-    conn_probe_open_rs, conn_probe_reads_rs, conn_scan_pairs_rs, conn_slot_code_rs, sift_conn_rows_of,
+    conn_probe_begin_on_rs, conn_probe_close_rs, conn_probe_codec_rs, conn_probe_key_rs, conn_probe_open_rs,
+    conn_probe_reads_rs, conn_scan_pairs_rs, conn_slot_code_rs, sift_conn_rows_of,
 };
 use crate::leaf::pg;
 use crate::scan::point_scope::sift_scope_pairs_distinct;
@@ -95,8 +95,7 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs) -> Result<(), SiftError> {
                 conn_probe_codec_rs(&mut *p, ps.km);
             }
             conn_probe_reads_rs(&mut *p, ps.member, ps.skey);
-            let mut scan = SiftConnProbeScanC::default();
-            conn_probe_open_rs(&*p, &mut scan)?;
+            let mut scan = conn_probe_open_rs(&*p)?;
             if !ps.km.is_null() {
                 if let Err(e) = pg::run(|eb| pg::raw::reader_keymap_release(false, ps.km, eb)) {
                     let _ = conn_probe_close_rs(&mut scan);

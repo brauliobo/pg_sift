@@ -38,11 +38,6 @@ pub struct SiftConnProbeScanC {
     pub idx: *mut HostRel,
     pub ix: sift_pg_col::admin::CSiftIxScan,
 }
-impl Default for SiftConnProbeScanC {
-    fn default() -> Self {
-        Self { heap: ptr::null_mut(), idx: ptr::null_mut(), ix: sift_pg_base::zero::FromZeros::new_zeroed() }
-    }
-}
 const _: () = {
     assert!(size_of::<SiftConnProbeScanC>() == 96);
     assert!(core::mem::offset_of!(SiftConnProbeScanC, heap) == 0);
@@ -233,8 +228,8 @@ pub(crate) unsafe fn sift_r3_scope_probe_open_run(
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let s =
-            crate::root::pg_callbacks::palloc_cur(size_of::<SiftConnProbeScanC>(), true)?.cast::<SiftConnProbeScanC>();
-        conn_probe_open_rs(&*probe.cast(), &mut *s)?;
+            crate::root::pg_callbacks::palloc_cur(size_of::<SiftConnProbeScanC>(), false)?.cast::<SiftConnProbeScanC>();
+        s.write(conn_probe_open_rs(&*probe.cast())?);
         if !km.is_null() {
             pg::run(|err| pg::raw::keymap_hold(km, err))?;
         }

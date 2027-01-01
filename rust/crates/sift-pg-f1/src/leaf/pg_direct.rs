@@ -69,7 +69,10 @@ pub(crate) mod raw_direct {
         pub(crate) col_final_name(ptr: *mut HostRel) -> (*mut c_char, ptr::null_mut()) => crate::build::pg::choices_par::sift_col_final_name(ptr).cast_mut();
         pub(crate) col_ric_origin(ptr: *mut HostRel) -> (u64, 0) => u64::from(sift_pg_col::track::swap::sift_col_ric_origin(ptr));
         pub(crate) colk_slice_bounds(ctx: *const OrderCtx, seg: *const SiftColSegment, nseg: i64) -> ((*mut BoundKey, u64), (ptr::null_mut(), 0)) => { let mut n = 0u64; (crate::store::eng::sift_colk_slice_bounds(ctx.cast(), seg.cast(), nseg as c_int, &mut n).cast(), n) };
-        pub(crate) ixscan_init(ix: *mut SiftIxScan, rel: *mut HostRel, idx: *mut HostRel, snap: *mut HostSnap, num: i64, atts: *const i16, natts: i64) -> ((), ()) => sift_pg_col::am::tramps::sift_ixscan_init(ix.cast(),  &*rel ,  &*idx ,  &*snap , num as c_int, atts.cast_mut(), natts as c_int);
+        pub(crate) ixscan_init(
+            rel: &HostRel, idx: &HostRel, snap: &HostSnap, num: c_int, atts: Option<&[i16]>,
+        ) -> (Option<sift_pg_col::admin::CSiftIxScan>, None) =>
+            Some(sift_pg_col::am::tramps::sift_ixscan_init(rel, idx, snap, num, atts));
         pub(crate) ixscan_rescan(ix: *mut SiftIxScan, ptr: *mut ScanKeyData) -> ((), ()) => sift_pg_col::am::tramps::sift_ixscan_rescan(ix.cast(), ptr);
         pub(crate) ixscan_end(ix: *mut SiftIxScan) -> ((), ()) => sift_pg_col::am::connection_api::sift_ixscan_end(ix.cast());
         pub(crate) col_row_key_unique(parent: *mut HostRel, key: i64) -> (u64, 0) => u64::from(crate::root::rowkey::sift_col_row_key_unique(parent, key as i16));

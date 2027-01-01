@@ -206,10 +206,9 @@ impl<'a, const K: usize> PairScan<'a, K> {
             keys[place] = if by[i] == Side::A { &a } else { &b }.equality(positions[i] as i16)?;
             searched[i] = (by[i], place);
         }
-        let mut scan = CSiftIxScan::new_zeroed();
         let attributes = [a.attnum(), b.attnum()];
         // SAFETY: both relations and the snapshot are live for `'a`, and the function fills the scan.
-        unsafe { sift_rs_ixscan_init(&raw mut scan, rel, index.as_ptr().cast(), snap, K as i32, &attributes, 2) }?;
+        let scan = unsafe { sift_rs_ixscan_init(rel, index, snap, K as i32, Some(&attributes)) }?;
         let arguments = [const { None }; K];
         Ok(Self { scan, a, b, searched, keys, arguments, visits: 0, relations: PhantomData })
     }
@@ -229,9 +228,8 @@ impl<'a, const K: usize> PairScan<'a, K> {
             key.sk_flags = flags;
             key.sk_argument = argument.datum();
         }
-        let keys = if K == 0 { ptr::null_mut() } else { self.keys.as_mut_ptr().cast() };
         // SAFETY: the keys and their arguments are live. The scan reads the arguments until the next search.
-        let restarted = unsafe { sift_rs_ixscan_rescan(&raw mut self.scan, keys) };
+        let restarted = unsafe { sift_rs_ixscan_rescan(&mut self.scan, &mut self.keys) };
         self.arguments = arguments;
         restarted?;
         Ok(PairRows(self))
@@ -260,7 +258,7 @@ impl<'a> PairScan<'a, 1> {
 impl<const K: usize> Drop for PairScan<'_, K> {
     fn drop(&mut self) {
         // SAFETY: `open` has filled the scan. An error here comes after the one that ends the read.
-        let _ = unsafe { sift_rs_ixscan_end(&raw mut self.scan) };
+        let _ = unsafe { sift_rs_ixscan_end(&mut self.scan) };
     }
 }
 
@@ -271,14 +269,10 @@ impl<'a, const K: usize> PairRows<'_, 'a, K> {
     pub(crate) fn next(&mut self) -> Result<Option<PairRow<'_, 'a>>, SiftError> {
         let scan = &mut *self.0;
         loop {
-            let (mut a, mut b, mut a_null, mut b_null, mut found) = (0, 0, false, false, false);
             // SAFETY: the search has started the scan.
-            unsafe {
-                sift_rs_ixscan_next(&raw mut scan.scan, &mut a, &mut a_null, &mut b, &mut b_null, &mut found)?;
-            }
-            if !found {
+            let Some([(a, a_null), (b, b_null)]) = (unsafe { sift_rs_ixscan_next(&mut scan.scan) })? else {
                 return Ok(None);
-            }
+            };
             sift_pg_base::pg::error::check_interrupts()?;
             scan.visits += 1;
             if !a_null && !b_null {
@@ -306,8 +300,5 @@ impl PairRow<'_, '_> {
 
 /// The place of a column in an index, from 1, and 0 for a column that is not in it.
 pub(super) fn index_position(index: &HostRel, attnum: i16) -> Result<i32, SiftError> {
-    let mut position = 0;
-    // SAFETY: the relation is open.
-    unsafe { sift_rs_ix_att_pos(index, attnum, &raw mut position) }?;
-    Ok(position)
+    sift_rs_ix_att_pos(index, attnum)
 }

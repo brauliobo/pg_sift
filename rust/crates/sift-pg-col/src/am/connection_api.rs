@@ -321,7 +321,7 @@ pub unsafe extern "C" fn sift_col_track_ctid(index: *mut HostRel) -> bool {
 }
 pub unsafe extern "C" fn sift_ixscan_end(s: *mut SiftIxScan) {
     unsafe {
-        pg_global::result(|| crate::admin::sift_rs_ixscan_end(s.cast()));
+        pg_global::result(|| crate::admin::sift_rs_ixscan_end(&mut *s.cast()));
     }
 }
 pub unsafe extern "C" fn sift_col_plan_memo(p: *mut u64) -> *mut sift_abi::HostMemCtx {

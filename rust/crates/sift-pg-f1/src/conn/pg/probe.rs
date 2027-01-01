@@ -9,7 +9,6 @@ use sift_abi::pg::{INT2OID, INT4OID, TEXTOID, UUIDOID};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::{TableRow, TableRows, guard_with};
-use sift_pg_base::zero::FromZeros;
 use sift_pg_col::admin::CSiftIxScan;
 const PROBE_IXSCAN_ROW: c_int = -1;
 /// Takes the two keys of a row.
@@ -21,14 +20,15 @@ unsafe fn conn_int_code(typid: u32, datum: u64) -> Result<Option<i64>, SiftError
     let ic = unsafe { pg::run(|eb| pg::raw::col_int_datum(u64::from(typid), datum, eb))? };
     Ok((ic.0 != 0).then_some(ic.1))
 }
-unsafe fn conn_ix_each_slot(ix: *mut c_void, each: SlotFn<'_>) -> Result<(), SiftError> {
-    loop {
-        let sl = unsafe { pg::run(|eb| pg::raw::ixscan_next_slot(ix.cast(), eb))? };
-        if sl.is_null() || !each(sl)? {
-            break;
-        }
-    }
-    Ok(())
+unsafe fn open_scan(
+    rel: &HostRel,
+    idx: &HostRel,
+    snap: &sift_abi::HostSnap,
+    nkeys: c_int,
+    atts: Option<&[i16]>,
+) -> Result<CSiftIxScan, SiftError> {
+    unsafe { pg::run(|eb| pg::raw::ixscan_init(rel, idx, snap, nkeys, atts, eb))? }
+        .ok_or_else(|| SiftError::invariant("index scan initializer returned no scan"))
 }
 fn row_value(row: TableRow<'_>, att: i16) -> Result<Option<(u32, u64)>, SiftError> {
     // SAFETY: the body owns no value.
@@ -98,20 +98,8 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                 let idx = pg::run(|eb| pg::raw::index_open(u64::from(pred_index), eb))?;
                 let atts = [key, key2];
                 let natts = if key2 == 0 { 1 } else { 2 };
-                let mut ix = CSiftIxScan::new_zeroed();
                 let ires = (|| -> Result<(), SiftError> {
-                    pg::run(|eb| {
-                        pg::raw::ixscan_init(
-                            ptr::from_mut(&mut ix).cast(),
-                            rel,
-                            idx,
-                            snap,
-                            0,
-                            atts.as_ptr().cast(),
-                            natts,
-                            eb,
-                        )
-                    })?;
+                    let mut ix = open_scan(&*rel, &*idx, &*snap, 0, Some(&atts[..natts]))?;
                     let sres = (|| -> Result<(), SiftError> {
                         pg::run(|eb| pg::raw::ixscan_rescan(ptr::from_mut(&mut ix).cast(), ptr::null_mut(), eb))?;
                         loop {
@@ -175,24 +163,17 @@ pub(crate) unsafe fn conn_probe_codec_rs(p: &mut SiftConnProbeC, km: *mut sift_p
         p.keytype = if pg::keymap_typid(km) as u32 == UUIDOID { UUIDOID } else { TEXTOID };
     }
 }
-pub(crate) unsafe fn conn_probe_open_rs(pr: &SiftConnProbeC, s: &mut SiftConnProbeScanC) -> Result<(), SiftError> {
+pub(crate) unsafe fn conn_probe_open_rs(pr: &SiftConnProbeC) -> Result<SiftConnProbeScanC, SiftError> {
     unsafe {
+        let reads = if pr.nreads == PROBE_IXSCAN_ROW {
+            None
+        } else {
+            Some(pr.reads.get(..pr.nreads as usize).ok_or_else(|| SiftError::invariant("invalid probe read count"))?)
+        };
         let heap = pg::run(|eb| pg::raw::table_open(u64::from(pr.parent), eb))?;
         let idx = pg::run(|eb| pg::raw::index_open(u64::from(pr.index), eb))?;
-        s.heap = heap.cast();
-        s.idx = idx.cast();
-        pg::run(|eb| {
-            pg::raw::ixscan_init(
-                (&raw mut s.ix).cast(),
-                heap.cast(),
-                idx,
-                pr.snap,
-                1,
-                pr.reads.as_ptr().cast(),
-                i64::from(pr.nreads),
-                eb,
-            )
-        })
+        let ix = open_scan(&*heap, &*idx, &*pr.snap, 1, reads)?;
+        Ok(SiftConnProbeScanC { heap, idx, ix })
     }
 }
 unsafe fn probe_key_datum(p: &SiftConnProbeC, k: i64) -> Result<Option<(u64, u32)>, SiftError> {
@@ -237,7 +218,12 @@ unsafe fn scan_probe_keys(
                 eb,
             )
         })?;
-        conn_ix_each_slot(ix.cast(), each)
+        loop {
+            let sl = pg::run(|eb| pg::raw::ixscan_next_slot(ix.cast(), eb))?;
+            if sl.is_null() || !each(sl)? {
+                return Ok(());
+            }
+        }
     }
 }
 pub(crate) unsafe fn conn_probe_key_rs(

@@ -22,7 +22,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftColFormatOps;
 use sift_abi::pg::JSONBOID;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::sys::pg::ScanKeyData;
@@ -244,22 +244,21 @@ pub unsafe extern "C" fn sift_col_drain_writers(relid: u32, mode: c_int) {
     unsafe { pg_global::call(|eb| sift_rs_col_drain_writers(relid, mode, eb)) };
 }
 pub unsafe extern "C" fn sift_ix_att_pos(ix: *mut sift_abi::HostRel, att: i16) -> c_int {
-    unsafe { pg_result_out(ix.cast(), 0, |out| sift_rs_ix_att_pos(&*ix, att, out)) }
+    unsafe {
+        pg_result_out(ix, 0, |out| {
+            *out = sift_rs_ix_att_pos(&*ix, att)?;
+            Ok(())
+        })
+    }
 }
 pub unsafe fn sift_ixscan_init(
-    s: *mut CSiftIxScan,
     rel: &sift_abi::HostRel,
     ix: &sift_abi::HostRel,
     snap: &sift_abi::HostSnap,
     nkeys: c_int,
-    atts: *const i16,
-    natts: c_int,
-) {
-    unsafe {
-        pg_result(ix.as_ptr().cast(), || {
-            sift_rs_ixscan_init(s, rel, ix.as_ptr().cast(), snap, nkeys, opt_slice(atts, natts.max(0) as usize), natts)
-        })
-    };
+    atts: Option<&[i16]>,
+) -> CSiftIxScan {
+    unsafe { sift_pg_base::pg::entry::run(ix.as_ptr(), || Ok(sift_rs_ixscan_init(rel, ix, snap, nkeys, atts)?)) }
 }
 pub unsafe extern "C" fn sift_ixscan_init2(
     s: *mut CSiftIxScan,
@@ -271,16 +270,22 @@ pub unsafe extern "C" fn sift_ixscan_init2(
     b: i16,
 ) {
     let atts = [a, b];
-    unsafe { sift_ixscan_init(s, &*rel, &*ix, &*snap, nkeys, atts.as_ptr(), 2) };
+    unsafe { s.write(sift_ixscan_init(&*rel, &*ix, &*snap, nkeys, Some(&atts))) };
 }
 pub unsafe extern "C" fn sift_ixscan_rescan(s: *mut CSiftIxScan, keys: *mut ScanKeyData) {
     let ix = unsafe { (*s).ix };
-    unsafe { pg_result(ix.cast(), || sift_rs_ixscan_rescan(s, keys.cast())) };
+    unsafe {
+        let keys = opt_slice_mut(keys, (*s).nkeys as usize);
+        pg_result(ix, || sift_rs_ixscan_rescan(&mut *s, keys))
+    };
 }
 pub unsafe extern "C" fn sift_ixscan_next_slot(s: *mut CSiftIxScan) -> *mut sift_abi::HostSlot {
     unsafe {
         let ix = (*s).ix;
-        pg_result_out(ix.cast(), ptr::null_mut(), |out| sift_rs_ixscan_next_slot(s, out))
+        pg_result_out(ix, ptr::null_mut(), |out| {
+            *out = sift_rs_ixscan_next_slot(&mut *s)?.map_or(ptr::null_mut(), sift_abi::HostSlot::as_ptr);
+            Ok(())
+        })
     }
 }
 pub unsafe extern "C" fn sift_ixscan_next(
@@ -292,7 +297,14 @@ pub unsafe extern "C" fn sift_ixscan_next(
 ) -> bool {
     unsafe {
         let ix = (*s).ix;
-        pg_result_out(ix.cast(), false, |out| sift_rs_ixscan_next(s, a, na, b, nb, out))
+        pg_result_out(ix, false, |out| {
+            if let Some([left, right]) = sift_rs_ixscan_next(&mut *s)? {
+                (*a, *na) = left;
+                (*b, *nb) = right;
+                *out = true;
+            }
+            Ok(())
+        })
     }
 }
 #[unsafe(no_mangle)]

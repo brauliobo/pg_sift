@@ -247,18 +247,17 @@ pub fn sift_r3_proj_source_qualname(source: u32) -> Result<*mut c_char, SiftErro
     })
     .map(|p| p.cast())
 }
-pub unsafe fn sift_r3_ix_att_pos_pg(ix: &sift_abi::HostRel, att: i16) -> Result<c_int, SiftError> {
-    unsafe {
-        let info = cm_rel_info(ix.as_ptr());
-        for i in 0..info.natts as usize {
-            if *info.keys.add(i) == att {
-                let ok =
-                    host_out(false, |o, eb| access::sift_cm_ix_att_pos_pg(ix.as_ptr().cast(), (i + 1) as i64, o, eb))?;
-                return Ok(if ok { (i + 1) as c_int } else { 0 });
-            }
+pub fn sift_r3_ix_att_pos_pg(ix: &sift_abi::HostRel, att: i16) -> Result<c_int, SiftError> {
+    let Some(shape) = ix.index() else { return Ok(0) };
+    for i in 0..shape.columns {
+        if ix.index_attno(i) == Some(att) {
+            let ok = host_out(false, |o, eb| unsafe {
+                access::sift_cm_ix_att_pos_pg(ix.as_ptr().cast(), (i + 1) as i64, o, eb)
+            })?;
+            return Ok(if ok { (i + 1) as c_int } else { 0 });
         }
-        Ok(0)
     }
+    Ok(0)
 }
 pub unsafe fn sift_r3_col_format1_only_try(index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
