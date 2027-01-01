@@ -4,6 +4,7 @@ mod no_server;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 use sift_pg_base::guard::{SiftStatus, call_host, host_out, install_panic_hook, result_out, run_ffi};
+use std::hint::black_box;
 use std::process::Command;
 
 #[test]
@@ -12,19 +13,30 @@ fn a_panic_that_aborts_the_process_is_written_to_stderr() {
     extern "C" fn callback() {
         panic!("state already borrowed");
     }
-    if std::env::var_os("SIFT_ABORT_IN_CALLBACK").is_some() {
+    if let Ok(kind) = std::env::var("SIFT_ABORT_IN_CHILD") {
         install_panic_hook();
-        callback();
+        match kind.as_str() {
+            "callback" => callback(),
+            // SAFETY: none: the compiler's null check aborts the child, which is what the parent reads.
+            _ => unsafe {
+                black_box(&*black_box(core::ptr::null::<u8>()));
+            },
+        }
     }
-    let child = Command::new(std::env::current_exe().expect("test binary"))
-        .args(["a_panic_that_aborts_the_process_is_written_to_stderr", "--exact", "--nocapture"])
-        .env("SIFT_ABORT_IN_CALLBACK", "1")
-        .output()
-        .expect("child test");
-    let text = String::from_utf8_lossy(&child.stderr);
-    assert!(!child.status.success());
-    assert!(text.contains("panic in a function that cannot unwind; the panic before it: "), "{text}");
-    assert!(text.contains("guard.rs:") && text.contains(": state already borrowed"), "{text}");
+    let cases = [
+        ("callback", ["panic in a function that cannot unwind; the panic before it: ", ": state already borrowed"]),
+        ("null", ["sift fatal: ", ": null reference produced"]),
+    ];
+    for (kind, expected) in cases {
+        let child = Command::new(std::env::current_exe().expect("test binary"))
+            .args(["a_panic_that_aborts_the_process_is_written_to_stderr", "--exact", "--nocapture"])
+            .env("SIFT_ABORT_IN_CHILD", kind)
+            .output()
+            .expect("child test");
+        let text = String::from_utf8_lossy(&child.stderr);
+        assert!(!child.status.success(), "{kind}");
+        assert!(expected.iter().all(|part| text.contains(part)) && text.contains("guard.rs:"), "{kind}: {text}");
+    }
 }
 
 #[test]

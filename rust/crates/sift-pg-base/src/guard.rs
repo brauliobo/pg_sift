@@ -18,10 +18,14 @@ use sift_host::SiftError;
 static PANIC_HOOK_ONCE: Once = Once::new();
 
 /// The texts with which `core` panics right before the process aborts: stable Rust cannot ask a hook whether its panic unwinds.
-const ABORTING: [&str; 3] = [
+const ABORTING: [&str; 7] = [
     "panic in a function that cannot unwind",
     "panic in a destructor during cleanup",
     "unsafe precondition(s) violated",
+    "misaligned pointer dereference",
+    "null pointer dereference occurred",
+    "null reference produced",
+    "trying to construct an enum from an invalid value",
 ];
 
 /// Installs the process-wide panic hook once during `sift_rs_init()`.
