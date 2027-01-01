@@ -23,7 +23,7 @@ impl Stemmer {
         if name.is_empty() || is("none") {
             return Some(Self::None);
         }
-        ["en", "english", "english_stem"].into_iter().any(is).then_some(Self::En)
+        ["en", "english", "english_stem"].into_iter().any(is).then(|| Self::En)
     }
 
     pub const fn code(&self) -> u8 {

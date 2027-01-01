@@ -50,7 +50,7 @@ struct VisBufPin(i32);
 
 impl VisBufPin {
     fn new(buffer: i32) -> Option<Self> {
-        (buffer != INVALID_BUFFER).then_some(Self(buffer))
+        (buffer != INVALID_BUFFER).then(|| Self(buffer))
     }
 
     fn into_buffer(self) -> i32 {

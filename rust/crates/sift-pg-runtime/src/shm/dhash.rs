@@ -276,7 +276,7 @@ impl DHashTable {
     unsafe fn of(local: *const CDHashLocal) -> Option<Self> {
         // SAFETY: as the caller promises. The table of an attached area stays mapped.
         let (local, ctrl) = unsafe { (local.as_ref()?, (*local).ctrl.cast::<DHashCtrl>().as_ref()?) };
-        (!local.area.is_null()).then_some(Self { ctrl, area: local.area.cast() })
+        (!local.area.is_null()).then(|| Self { ctrl, area: local.area.cast() })
     }
 
     /// Attaches the area of the table, and makes it when `create` is set. `None` when it cannot be used.

@@ -109,6 +109,7 @@ ZERO_EXTENDED_RE = re.compile(r"\bas i(?:16|32)\)* as u(?:16|32)\)* as (?:u64|us
 IGNORED_RES = (
     (re.compile(r"\blet _ = (?:unsafe \{\s*)?(?:\w+::)*si_(?:append|pad)\(|\bsi_(?:append|pad)\([^;]*\)\.(?:ok|is_ok|is_err)\(\);"), "the bytes are lost when the buffer is full or memory is short: return the error of the append to the caller"),
     (re.compile(r"\blet _ = (?:unsafe \{\s*)?(?:\w+::)*\w*check_interrupts(?:_try)?\(|\bcheck_interrupts(?:_try)?\([^;]*\)\.(?:ok|is_ok|is_err)\(\);"), "the cancel is taken and lost, and the statement goes on: return the error of the interrupt check to the caller"),
+    (re.compile(r"\bthen_some\((?:Self\b|(?:[A-Z][a-z0-9]+)+\))"), "then_some builds the value when the condition is false too, and a guard built so releases what it never took: use then(|| ..)"),
 )
 BAD_FILENAME_RE = re.compile(
     r'(?:_[0-9]+|part[0-9]+|_(?:a|b|c|d|ext|extra|rest|aux|misc|util|utils|common|rs))\.rs$'

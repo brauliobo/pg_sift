@@ -596,7 +596,7 @@ pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
         arg: call.arg(2).unwrap_or_default(),
         raiser: call.arg(3).unwrap_or_default(),
     };
-    let _counted = (case < 90).then_some(Counted);
+    let _counted = (case < 90).then(|| Counted);
     let value = match case {
         0 => DROPS.load(Ordering::Relaxed),
         1 => calls.raise()?,

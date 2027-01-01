@@ -259,7 +259,7 @@ impl Drop for ForegroundPace {
 pub(crate) fn sift_rs_maintain_exec(relid: u32) -> Result<CMaintainResult, SiftError> {
     // SAFETY: these functions take any object id.
     let (pace, is_derived) = unsafe {
-        let pace = sift_sql_host_maintain_fg_pace_enter(relid)?.then_some(ForegroundPace);
+        let pace = sift_sql_host_maintain_fg_pace_enter(relid)?.then(|| ForegroundPace);
         (pace, sift_sql_host_relid_is_derived(relid)?)
     };
     let mut done = CMaintainResult::new_zeroed();

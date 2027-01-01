@@ -336,7 +336,7 @@ pub(crate) struct PageLockGuard {
 impl PageLockGuard {
     pub(crate) unsafe fn acquire(rel: *mut HostRel, blkno: u32, nowait: bool) -> Result<Option<Self>, SiftError> {
         let got = unsafe { pg_try(move || sift_f2c_page_lock(&*rel, blkno, nowait))? };
-        Ok(got.then_some(Self { rel, blkno }))
+        Ok(got.then(|| Self { rel, blkno }))
     }
 }
 impl Drop for PageLockGuard {

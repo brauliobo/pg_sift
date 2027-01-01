@@ -175,6 +175,9 @@ def _run(mod):
         w(b, "fn wait() { let _ = unsafe { host::sift_f2_pg_check_interrupts_try(&mut eb) }; }")
         ok, err = run()
         assert not ok and "the cancel is taken and lost" in err, f"selftest ignored cancel: {err}"
+        w(b, "fn hold(got: bool) -> Option<PageLock> { got.then_some(PageLock) }")
+        ok, err = run()
+        assert not ok and "builds the value when the condition is false" in err, f"selftest eager guard: {err}"
         w(b, short + "#[cfg(test)]\nmod tests {}\n")
         ok, err = run()
         assert not ok and "#[cfg(test)]" in err, f"selftest cfg(test): {err}"
