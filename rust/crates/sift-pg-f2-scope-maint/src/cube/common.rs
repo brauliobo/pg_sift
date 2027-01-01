@@ -76,11 +76,11 @@ pub(crate) unsafe fn pg_bytes<'a>(cap: usize) -> Result<PgBytes<'a>, SiftError> 
 }
 #[inline]
 pub(crate) unsafe fn read_init_opt<T: FromZeros>(
-    init_fn: impl FnOnce(*mut T, *mut bool) -> Result<(), sift_host::SiftError>,
+    init_fn: impl FnOnce(&mut T, &mut bool) -> Result<(), sift_host::SiftError>,
 ) -> Result<Option<T>, sift_host::SiftError> {
     let mut val: T = FromZeros::new_zeroed();
     let mut ok = false;
-    init_fn(&raw mut val, &mut ok)?;
+    init_fn(&mut val, &mut ok)?;
     Ok(ok.then_some(val))
 }
 #[inline]
@@ -123,11 +123,11 @@ pub(crate) unsafe fn resolve_root_ord(
     object::sift_rs_f2a_scope_root_ordinal(m, &*root)
 }
 pub(crate) unsafe fn ensure_key_excl(
-    ex: *mut *mut abi::SiftKeyExclC,
+    ex: &mut *mut abi::SiftKeyExclC,
     shape: abi::SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if !(&*ex).is_null() {
+        if !ex.is_null() {
             return Ok(());
         }
         let p =

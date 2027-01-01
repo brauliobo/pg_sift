@@ -239,7 +239,7 @@ unsafe fn time_never_null(
                     root_ref,
                     q.month,
                     SiftScopeNeedMaskC::default(),
-                    &raw mut c,
+                    &mut c,
                     &mut h,
                 )?;
                 h
@@ -341,13 +341,13 @@ unsafe fn topn_collect_key(
             return Ok(None);
         }
         let mut flat = rows;
-        if sp.tie_col > 0 && !flat.is_empty() && tie_at_cut {
+        if let Some(root) = root.filter(|_| sp.tie_col > 0 && !flat.is_empty() && tie_at_cut) {
             let cut_time = flat[flat.len() - 1].time;
             let mut ties_ptr = ptr::null_mut();
             let mut nties = 0u32;
             crate::f2::cube::topk::sift_rs_f2a_scope_ring_ties(
                 sc.meta(),
-                root.map_or(ptr::null(), ptr::from_ref),
+                root,
                 ring as u32,
                 cut_time,
                 sc.entity(),

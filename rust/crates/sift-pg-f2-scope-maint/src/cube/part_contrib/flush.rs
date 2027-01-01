@@ -100,7 +100,7 @@ unsafe fn pcw_merge_group(
         let mut all: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
         let mut excl: *mut SiftKeyExclC = ptr::null_mut();
-        let st = scube_init_inner(&raw mut all, shape);
+        let st = scube_init_inner(&mut all, shape);
         if !st.is_ok() {
             drop(_mcxt);
             sift_f2a_mcxt_reset(merge_cx.as_ptr());
@@ -135,7 +135,7 @@ unsafe fn pcw_merge_group(
                 dual_excl,
                 all,
                 months,
-                ptr::null_mut(),
+                None,
                 &mut excl,
                 &mut ok,
             );
@@ -295,7 +295,7 @@ pub unsafe fn sift_rs_f2a_pcw_finish(
 }
 pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
     b: *mut crate::cube::abi::RustScopeBuild,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let super::fold::SbldPcontribInfo {
@@ -310,12 +310,11 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
             pcw,
             ..
         } = super::fold::sbld_pcontrib_info(&mut *b);
-        let kr = &mut *k;
-        let has_excl = !kr.excl.is_null() && { (&*kr.excl).all.row_count > 0 };
-        if !track || kr.open_part_id == 0 {
+        let has_excl = !k.excl.is_null() && { (&*k.excl).all.row_count > 0 };
+        if !track || k.open_part_id == 0 {
             return Ok(());
         }
-        if kr.l2_all.row_count == 0 && !has_excl {
+        if k.l2_all.row_count == 0 && !has_excl {
             return Ok(());
         }
         if !(&*pcw).inited {
@@ -326,40 +325,40 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
             };
             sift_rs_f2a_pcw_init_budget(pcw, sift_pg_base::pg::context(run_cx), plim, pool_budget)?;
         }
-        sift_smonth_sort(&kr.l2_months);
+        sift_smonth_sort(&k.l2_months);
         if has_excl {
-            sift_smonth_sort(&(&*kr.excl).months);
+            sift_smonth_sort(&(&*k.excl).months);
         }
         let mut buf = pg_bytes(1024)?;
         let (ex_all, ex_mo) = if has_excl {
-            let ex = &*kr.excl;
+            let ex = &*k.excl;
             (ptr::from_ref(&ex.all), ptr::from_ref(&ex.months))
         } else {
             (ptr::null(), ptr::null())
         };
-        sift_rs_f2a_pcontrib_encode(&kr.l2_all, &kr.l2_months, ptr::null(), ex_all, ex_mo, ptr::null(), &mut buf)?;
+        sift_rs_f2a_pcontrib_encode(&k.l2_all, &k.l2_months, ptr::null(), ex_all, ex_mo, ptr::null(), &mut buf)?;
         let blob = buf.as_slice();
-        sift_rs_f2a_pcw_add_bytes(&mut *pcw, kr.ord, kr.open_part_id, blob.as_ptr().cast(), blob.len() as u32)?;
+        sift_rs_f2a_pcw_add_bytes(&mut *pcw, k.ord, k.open_part_id, blob.as_ptr().cast(), blob.len() as u32)?;
         drop(buf);
-        sift_scube_free(&mut kr.l2_all);
-        scube_init_inner(&mut kr.l2_all, shape)?;
-        sift_smonth_free(&mut kr.l2_months);
-        sift_smonth_init(&mut kr.l2_months);
-        if !kr.excl.is_null() {
-            let ex = &mut *kr.excl;
+        sift_scube_free(&mut k.l2_all);
+        scube_init_inner(&mut k.l2_all, shape)?;
+        sift_smonth_free(&mut k.l2_months);
+        sift_smonth_init(&mut k.l2_months);
+        if !k.excl.is_null() {
+            let ex = &mut *k.excl;
             sift_scube_free(&mut ex.all);
             scube_init_inner(&mut ex.all, shape)?;
             sift_smonth_free(&mut ex.months);
             sift_smonth_init(&mut ex.months);
-            if ex.days.n == 0 && kr.spill_file < 0 {
+            if ex.days.n == 0 && k.spill_file < 0 {
                 sift_scube_free(&mut ex.all);
                 sift_smonth_free(&mut ex.months);
                 sift_sday_free(&mut ex.days);
-                pfree(kr.excl);
-                kr.excl = ptr::null_mut();
+                pfree(k.excl);
+                k.excl = ptr::null_mut();
             }
         }
-        kr.pcontrib_flushed = true;
+        k.pcontrib_flushed = true;
         Ok(())
     }
 }

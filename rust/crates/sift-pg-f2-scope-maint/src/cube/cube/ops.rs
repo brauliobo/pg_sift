@@ -11,7 +11,7 @@ pub(crate) unsafe fn dset_fold(
     }
     Ok(())
 }
-pub unsafe fn sift_scube_copy(dst: *mut SiftScopeCubeAccC, src: &SiftScopeCubeAccC) -> Result<(), SiftError> {
+pub unsafe fn sift_scube_copy(src: &SiftScopeCubeAccC) -> Result<SiftScopeCubeAccC, SiftError> {
     unsafe {
         sift_scube_sort(src);
         let mut copy = SiftScopeCubeAccC {
@@ -27,8 +27,7 @@ pub unsafe fn sift_scube_copy(dst: *mut SiftScopeCubeAccC, src: &SiftScopeCubeAc
             sift_scube_free(&mut copy);
             return Err(e);
         }
-        dst.write(copy);
-        Ok(())
+        Ok(copy)
     }
 }
 unsafe fn copy_tables(dr: &mut SiftScopeCubeAccC, sr: &SiftScopeCubeAccC) -> Result<(), SiftError> {
@@ -182,7 +181,7 @@ pub unsafe fn sift_rs_f2a_scube_add_row(
 }
 pub(crate) use self::sift_rs_f2a_scube_add_row as scube_add_row_inner;
 pub unsafe fn sift_rs_f2a_scube_add_rows(
-    a: *mut SiftScopeCubeAccC,
+    a: &mut SiftScopeCubeAccC,
     r: *const SiftScopeRowsC,
     sel: *const u32,
     nsel: u32,
@@ -219,7 +218,7 @@ pub(super) unsafe fn scube_align<'a>(
             crate::cube::dim::scube_widen_inner(dst, &src.shape)?;
         }
         let aligned = if widen_src {
-            sift_scube_copy(&mut tmp.0, src)?;
+            tmp.0 = sift_scube_copy(src)?;
             crate::cube::dim::scube_widen_inner(&mut tmp.0, &dst.shape)?;
             &tmp.0
         } else {
@@ -230,7 +229,7 @@ pub(super) unsafe fn scube_align<'a>(
         }
         if !dst.shape.dim_bins && aligned.shape.dim_bins {
             if !widen_src {
-                sift_scube_copy(&mut tmp.0, src)?;
+                tmp.0 = sift_scube_copy(src)?;
             }
             sift_scube_drop_dim_bins(&mut tmp.0)?;
             return Ok(&tmp.0);

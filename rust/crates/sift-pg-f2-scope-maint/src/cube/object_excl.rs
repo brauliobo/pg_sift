@@ -117,7 +117,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_cube_mask_stored(
     key_ord: u32,
     month: i32,
     need: SiftScopeNeedMaskC,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -163,7 +163,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_cube(
     key_ord: u32,
     month: i32,
     distinct: bool,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2a_scope_excl_cube_mask(m, key_ord, month, legacy_need(distinct, true), out, ok_out) }
@@ -173,7 +173,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_year_cube_mask_stored(
     key_ord: u32,
     year: i32,
     need: SiftScopeNeedMaskC,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -190,7 +190,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_year_cube(
     key_ord: u32,
     year: i32,
     distinct: bool,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_f2a_scope_excl_year_cube_mask(m, key_ord, year, legacy_need(distinct, true), out, ok_out) }

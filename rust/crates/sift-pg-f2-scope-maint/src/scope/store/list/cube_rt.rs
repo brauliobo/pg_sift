@@ -324,7 +324,7 @@ unsafe fn slc_scan_grp(
                     (&elem_strs, &elem_vals)
                 };
             let mut it = SiftScopeOwnersC::default();
-            sift_rs_f2a_spm_owners(p.pm.get().cast(), mem[r], &mut it)?;
+            sift_rs_f2a_spm_owners(&*p.pm.get().cast(), mem[r], &mut it)?;
             let mut ord = 0u32;
             let mut owned = false;
             loop {

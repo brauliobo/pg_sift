@@ -15,7 +15,7 @@ pub unsafe fn sift_scube_add_rows(
 ) {
     unsafe { rs_void(|| crate::f2::cube::cube::ops::sift_rs_f2a_scube_add_rows(a, r, sel, nsel, bin_cut.as_ptr())) };
 }
-pub unsafe fn sift_scube_init(a: *mut SiftScopeCubeAccC, shape: SiftScopeShapeC) {
+pub unsafe fn sift_scube_init(a: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) {
     unsafe { rs_void(|| crate::f2::cube::cube::sift_rs_f2a_scube_init(a, shape)) };
 }
 pub unsafe extern "C" fn sift_scube_widen(a: *mut SiftScopeCubeAccC, to: *const SiftScopeShapeC) {
@@ -25,7 +25,7 @@ pub unsafe fn sift_scube_write(out: *mut sift_abi::ffi::CStringInfoData, a: *con
     unsafe { rs_void(|| crate::f2::cube::cubewire::sift_rs_f2a_scube_write(PgBytes::from_mut(out.cast()), &*a)) };
 }
 pub(crate) unsafe fn sift_sday_add_rows(
-    t: *mut SiftScopeDayTableC,
+    t: &mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
     r: &SiftScopeRowsC,
     sel: *const u32,
@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_spm_patched(
     nnow: u32,
 ) -> *mut SiftScopePairMapC {
     unsafe {
-        rs_out(ptr::null_mut(), |o| crate::f2::cube::pairmap::sift_rs_f2a_spm_patched(pm, members, nm, now, nnow, o))
+        rs_out(ptr::null_mut(), |o| crate::f2::cube::pairmap::sift_rs_f2a_spm_patched(&*pm, members, nm, now, nnow, o))
     }
 }
 pub(crate) unsafe fn sift_topk_order_add(o: &mut SiftTopKOrderC, cx: &HostMemCtx, base: u32, rank: u32) {

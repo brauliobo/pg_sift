@@ -384,7 +384,7 @@ pub(crate) unsafe fn sift_f2s_member_owned(p: &CScopeParts, member: i64) -> bool
         let mut has = false;
         crate::pg_try_fn(p.rel, || {
             let mut it = SiftScopeOwnersC::default();
-            sift_rs_f2a_spm_owners(p.pm.get().cast(), member, &mut it)?;
+            sift_rs_f2a_spm_owners(&*p.pm.get().cast(), member, &mut it)?;
             let mut ord = 0u32;
             sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has)
         });
@@ -418,7 +418,7 @@ pub(crate) unsafe fn sift_f2s_members_any_owned(
                 have = true;
                 prev = m;
                 let mut it = SiftScopeOwnersC::default();
-                sift_rs_f2a_spm_owners(p.pm.get().cast(), m, &mut it)?;
+                sift_rs_f2a_spm_owners(&*p.pm.get().cast(), m, &mut it)?;
                 let orig = it;
                 let mut ok = it.pos < it.end;
                 if ok && !pm.probe.is_null() && !pm.scope_keys.is_null() {

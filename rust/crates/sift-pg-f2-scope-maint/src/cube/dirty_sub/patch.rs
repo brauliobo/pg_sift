@@ -72,7 +72,7 @@ unsafe fn repair_node_from_days(
                 let mc = &mut me.cube;
                 let mut matched_rows = 0u64;
                 let mut rep: SiftScopeCubeAccC = FromZeros::new_zeroed();
-                scube_init_inner(&raw mut rep, mc.shape)?;
+                scube_init_inner(&mut rep, mc.shape)?;
                 let rep = &mut rep;
                 let mut seen = mm_zero();
                 let n = usize::from(mc.shape.nmeas);

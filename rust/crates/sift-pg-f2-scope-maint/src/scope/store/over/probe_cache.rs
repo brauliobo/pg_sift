@@ -352,7 +352,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
         };
         *result_out = if cb.is_null() { 0 } else { 1 };
         if !cb.is_null() {
-            crate::cube::cube::sift_scube_copy(out, &*cb.cast())?;
+            *out = crate::cube::cube::sift_scube_copy(&*cb.cast())?;
         }
         Ok(true)
     }

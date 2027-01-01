@@ -136,8 +136,8 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
             return st;
         }
         let flags = *buf.cast::<u8>();
-        pr.kept_cube = sift_pg_base::pg::palloc_checked(size_of::<SiftScopeCubeAccC>())?.cast::<SiftScopeCubeAccC>();
-        let st = scube_init_inner(pr.kept_cube, shape);
+        pr.kept_cube = sift_pg_base::pg::palloc0_checked(size_of::<SiftScopeCubeAccC>())?.cast::<SiftScopeCubeAccC>();
+        let st = scube_init_inner(&mut *pr.kept_cube, shape);
         if !st.is_ok() {
             pfree(buf);
             return st;

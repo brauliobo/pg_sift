@@ -30,7 +30,7 @@ unsafe fn em_fill_slots(a: &mut SiftEntityMonthAccC, w: &mut EmRunWriter<'_>) ->
             }
             let slot = em_slot_at(a, i);
             let mut cube = SiftScopeCubeAccC::default();
-            em_slot_to_cube(a, slot, &raw mut cube, leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>())?;
+            em_slot_to_cube(a, slot, &mut cube, leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>())?;
             let mut dm: SiftEmDayMasksC = FromZeros::new_zeroed();
             let (key, dm_ref) = {
                 let hdr = &*slot.cast::<EmSlotHdrC>();
@@ -43,29 +43,27 @@ unsafe fn em_fill_slots(a: &mut SiftEntityMonthAccC, w: &mut EmRunWriter<'_>) ->
     }
 }
 struct EmCursor {
-    acc: Option<core::ptr::NonNull<SiftEntityMonthAccC>>,
     /// The run to read, or `None` for the slots in memory. It goes with its last record.
     run: Option<SpillFile>,
     owns_cube: bool,
     mem_pos: u32,
     rem: u64,
     k: EmKeyC,
-    cube: MaybeUninit<SiftScopeCubeAccC>,
+    cube: SiftScopeCubeAccC,
     dm: SiftEmDayMasksC,
     leaf: *mut SiftScopeLeafAggC,
     in_f: EmFrameIn,
     valid: bool,
 }
 impl EmCursor {
-    fn new(acc: &mut SiftEntityMonthAccC) -> Self {
+    fn new() -> Self {
         Self {
-            acc: Some(core::ptr::NonNull::from(acc)),
             run: None,
             owns_cube: false,
             mem_pos: 0,
             rem: 0,
             k: EmKeyC::default(),
-            cube: core::mem::MaybeUninit::new(FromZeros::new_zeroed()),
+            cube: SiftScopeCubeAccC::default(),
             dm: SiftEmDayMasksC {
                 valid: false,
                 day_mask: 0,
@@ -80,10 +78,10 @@ impl EmCursor {
     fn close_run(&mut self) {
         (self.run, self.in_f) = (None, EmFrameIn::default());
     }
-    unsafe fn next(&mut self) -> Result<(), sift_host::SiftError> {
+    unsafe fn next(&mut self, ar: &mut SiftEntityMonthAccC) -> Result<(), sift_host::SiftError> {
         unsafe {
             if self.valid && self.owns_cube {
-                sift_scube_free(self.cube.as_mut_ptr());
+                sift_scube_free(&mut self.cube);
             }
             self.valid = false;
             if self.rem == 0 {
@@ -92,12 +90,11 @@ impl EmCursor {
             }
             self.rem -= 1;
             let Some(run) = &self.run else {
-                let ar = self.acc.expect("in-memory EmCursor requires acc").as_mut();
                 let idx = self.mem_pos;
                 self.mem_pos += 1;
                 let slot = em_slot_at(ar, idx);
                 self.k = (*slot.cast::<EmSlotHdrC>()).k;
-                em_slot_to_cube(ar, slot, self.cube.as_mut_ptr(), self.leaf)?;
+                em_slot_to_cube(ar, slot, &mut self.cube, self.leaf)?;
                 sift_em_dm_from_slot(
                     &*slot.cast::<EmSlotHdrC>(),
                     em_slot_dmasks(ar, slot),
@@ -122,21 +119,14 @@ impl EmCursor {
             }
             self.in_f.skip(self.in_f.rest().len() - c.avail());
             let clen = (meta >> 4) as u32;
-            if self.acc.is_some_and(|acc| acc.as_ref().drop_part_id) {
+            if ar.drop_part_id {
                 self.k.part_id = 0;
             }
             if self.in_f.rest().len() < clen as usize + usize::from(dmlen) {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: truncated spill cube"));
             }
             let mut ok = false;
-            sift_rs_f2a_scube_read_bytes(
-                self.in_f.rest().as_ptr().cast(),
-                clen,
-                self.cube.as_mut_ptr(),
-                true,
-                true,
-                &mut ok,
-            )?;
+            sift_rs_f2a_scube_read_bytes(self.in_f.rest().as_ptr().cast(), clen, &mut self.cube, true, true, &mut ok)?;
             if !ok {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: damaged spill cube"));
             }
@@ -144,7 +134,7 @@ impl EmCursor {
             if dmlen > 0 {
                 let dok = sift_em_dm_decode(self.in_f.rest().as_ptr().cast(), u32::from(dmlen), dm_wide, &mut self.dm);
                 if !dok {
-                    sift_scube_free(self.cube.as_mut_ptr());
+                    sift_scube_free(&mut self.cube);
                     return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: damaged spill day mask"));
                 }
                 self.in_f.skip(usize::from(dmlen));
@@ -180,7 +170,7 @@ pub(super) unsafe fn em_merge(
         let nruns = (ar.nruns - first) as usize;
         let has_mem = ar.n > 0;
         let nc = nruns + usize::from(has_mem);
-        let mut cur: Vec<EmCursor> = (0..nc).map(|_| EmCursor::new(ar)).collect();
+        let mut cur: Vec<EmCursor> = (0..nc).map(|_| EmCursor::new()).collect();
         let mut heap: Vec<usize> = Vec::with_capacity(nc);
         let mut mem_leaf =
             [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed()); SIFT_SCOPE_MEAS_CAP as usize];
@@ -196,7 +186,7 @@ pub(super) unsafe fn em_merge(
                 break;
             }
             (cur[r].run, cur[r].rem, cur[r].owns_cube) = (run.f, run.n, true);
-            status = cur[r].next();
+            status = cur[r].next(ar);
             if status.is_err() {
                 break;
             }
@@ -210,7 +200,7 @@ pub(super) unsafe fn em_merge(
             cur[mr].rem = u64::from(ar.n);
             cur[mr].leaf =
                 if ar.shape.nmeas > 0 { mem_leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>() } else { ptr::null_mut() };
-            status = cur[mr].next();
+            status = cur[mr].next(ar);
             if status.is_ok() && cur[mr].valid {
                 heap.push(mr);
                 sift_up(&mut heap, |&a, &b| em_before(&cur, a, b));
@@ -227,7 +217,7 @@ pub(super) unsafe fn em_merge(
                 }
             }
             let mut acc = SiftScopeCubeAccC::default();
-            status = scube_init_inner(&raw mut acc, ar.shape);
+            status = scube_init_inner(&mut acc, ar.shape);
             if status.is_err() {
                 break;
             }
@@ -239,13 +229,13 @@ pub(super) unsafe fn em_merge(
             };
             while !heap.is_empty() && em_key_cmp(&cur[heap[0]].k, &best) == Ordering::Equal {
                 let r = heap[0];
-                status = sift_rs_f2a_scube_merge(&mut acc, &*cur[r].cube.as_ptr());
+                status = sift_rs_f2a_scube_merge(&mut acc, &cur[r].cube);
                 if status.is_err() {
                     break;
                 }
-                crate::f2::cube::ent_month_read::em_clear_leaf_top2(&raw mut acc);
+                crate::f2::cube::ent_month_read::em_clear_leaf_top2(&mut acc);
                 sift_em_dm_merge(&mut dm_acc, &cur[r].dm);
-                status = cur[r].next();
+                status = cur[r].next(ar);
                 if status.is_err() {
                     break;
                 }
@@ -275,7 +265,7 @@ pub(super) unsafe fn em_merge(
         }
         for c in &mut cur {
             if c.valid && c.owns_cube {
-                sift_scube_free(c.cube.as_mut_ptr());
+                sift_scube_free(&mut c.cube);
             }
             c.close_run();
         }

@@ -64,7 +64,7 @@ pub use crate::pg::externs::{
 #[inline]
 pub(crate) unsafe fn f2a_fit_cube_if_ok(
     meta: &crate::cube::abi::SiftScopeMetaC,
-    out: *mut crate::cube::abi::SiftScopeCubeAccC,
+    out: &mut crate::cube::abi::SiftScopeCubeAccC,
     ok_out: &mut bool,
     res: Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
@@ -336,7 +336,7 @@ pub struct RustScopeBuild {
     pub ring_order: *const c_void,
     pub mem: CMemTracker,
     pub key_index: KeyIdxTab,
-    pub keys: *mut *mut KeyAccC,
+    pub keys: *mut core::ptr::NonNull<KeyAccC>,
     pub nactive: u32,
     pub capkeys: u32,
     pub open_size: *mut usize,

@@ -378,7 +378,7 @@ unsafe fn read_open_sources(
                     let st = state_tail(st_ref);
                     let scalar = SpecView::new(spec).is_scalar();
                     if dset1_meas != -2 && !st.inexact && st.nrows == 0 && scalar {
-                        emit_row(st_ref, 0, 0, &*scube_none())?;
+                        emit_row(st_ref, 0, 0, scube_none())?;
                     }
                     Ok(!state_tail(st_ref).inexact)
                 })
@@ -621,7 +621,7 @@ unsafe fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &PgExecutorStat
                 if spec.gset_flags != 0 {
                     gsets::emit_grand_total(st_ref, spec, None)?;
                 } else if SpecView::new(spec).is_scalar() {
-                    emit_row(st_ref, 0, 0, &*scube_none())?;
+                    emit_row(st_ref, 0, 0, scube_none())?;
                 }
                 from_summary = !state_tail(st_ref).inexact;
             }

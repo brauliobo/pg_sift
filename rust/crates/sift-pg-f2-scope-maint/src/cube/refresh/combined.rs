@@ -194,44 +194,31 @@ unsafe fn finish_part_swap_job(
                 status = sift_f2a_refresh_rebuild_cost(&*spec, keys, nkeys, cost_granules, live, &mut rebuild);
             }
             if status.is_ok() {
-                if rebuild {
+                let reason = if rebuild {
+                    Some(c"rebuild_cost")
+                } else {
+                    let plans = sift_pg_base::guard::opt_slice(plans, nkeys as usize);
+                    let total_mask: u64 = plans.iter().map(|plan| u64::from(plan.nmask)).sum();
+                    rebuild = sinfo.has_defer_rebuild && sinfo.mem_budget > 0 && total_mask > sinfo.mem_budget / 4;
+                    rebuild.then_some(c"refresh_budget")
+                };
+                if let Some(reason) = reason {
                     status = sift_f2a_refresh_compact_rebuild(
                         old,
                         &*spec,
                         pm,
-                        sift_pg_base::guard::opt_slice(snap.parts, (snap.nparts) as usize),
+                        sift_pg_base::guard::opt_slice(snap.parts, snap.nparts as usize),
                         snap.part_ids,
                         snap.part_phys_first,
                         snap.nparts,
                         src,
                         stats,
-                        c"rebuild_cost".as_ptr(),
+                        reason.as_ptr(),
                     );
                 } else {
-                    let mut total_mask = 0u64;
-                    let plans_s = sift_pg_base::guard::opt_slice(plans, nkeys as usize);
-                    for p in 0..(nkeys as usize) {
-                        total_mask += u64::from(plans_s[p].nmask);
-                    }
-                    if sinfo.has_defer_rebuild && sinfo.mem_budget > 0 && total_mask > sinfo.mem_budget / 4 {
-                        rebuild = true;
-                        status = sift_f2a_refresh_compact_rebuild(
-                            old,
-                            &*spec,
-                            pm,
-                            sift_pg_base::guard::opt_slice(snap.parts, (snap.nparts) as usize),
-                            snap.part_ids,
-                            snap.part_phys_first,
-                            snap.nparts,
-                            src,
-                            stats,
-                            c"refresh_budget".as_ptr(),
-                        );
-                    } else {
-                        status = sift_rs_f2a_refresh_run(job, src, stats);
-                        if status.is_ok() {
-                            sift_f2a_rjob_flush_stats(job, stats);
-                        }
+                    status = sift_rs_f2a_refresh_run(job, src, stats);
+                    if status.is_ok() {
+                        sift_f2a_rjob_flush_stats(job, stats);
                     }
                 }
             }
@@ -298,7 +285,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_parts(
             (snap, old, sift_f2a_rjob_sub_granules_ptr(job))
         };
         let mut touched = Vec::new();
-        let mut status = keys_touched(pm, src, snap.all_lo, snap.all_hi, &mut touched);
+        let mut status = keys_touched(&*pm, src, snap.all_lo, snap.all_hi, &mut touched);
         let cap =
             if retired.is_empty() { touched.len().max(1) } else { ((oldr.hdr.nkeys as usize) + touched.len()).max(1) };
         let plans = palloc(cap * size_of::<SiftCubeKeyPlanC>(), true).cast::<SiftCubeKeyPlanC>();
@@ -433,7 +420,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
         }
         let mut touched = Vec::new();
         if status.is_ok() {
-            status = keys_touched(pm, src, snap.all_lo, snap.all_hi, &mut touched);
+            status = keys_touched(&*pm, src, snap.all_lo, snap.all_hi, &mut touched);
         }
         let cap = ((oldr.hdr.nkeys as usize) + touched.len() + (ndirty as usize)).max(1);
         let plans = palloc(cap * size_of::<SiftCubeKeyPlanC>(), true).cast::<SiftCubeKeyPlanC>();

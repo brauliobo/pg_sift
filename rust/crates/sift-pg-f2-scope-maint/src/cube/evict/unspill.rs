@@ -6,7 +6,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::record_bytes;
 pub unsafe fn sift_rs_f2a_sbld_unspill(
     b: *mut crate::cube::abi::RustScopeBuild,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
     sec: Section<'_>,
     nodes: Section<'_>,
     nnodes: u32,
@@ -19,14 +19,14 @@ pub unsafe fn sift_rs_f2a_sbld_unspill(
             (v, sp)
         };
         loop {
-            if (&*k).spill_file < 0 {
+            if k.spill_file < 0 {
                 break;
             }
             sift_pg_base::pg::check_interrupts()?;
             unspill_months(&v, &sp, k)?;
             sift_rs_f2a_sbld_time_cut(b, k, false)?;
         }
-        let spill_arr = (&*k).spill_arrival;
+        let spill_arr = k.spill_arrival;
         for j in 0..nnodes {
             let mut node: NodeRecC = FromZeros::new_zeroed();
             sbld_node_at(nodes, j, &mut node)?;
@@ -34,13 +34,8 @@ pub unsafe fn sift_rs_f2a_sbld_unspill(
                 continue;
             }
             sift_pg_base::pg::check_interrupts()?;
-            let k_ref = &mut *k;
-            let excl_days = if k_ref.excl.is_null() {
-                ptr::null_mut()
-            } else {
-                &mut (&mut *k_ref.excl).days as *mut SiftScopeDayTableC
-            };
-            read_spill_node_days(sec, &node, &mut k_ref.l2_days, &mut *excl_days)?;
+            let excl_days = k.excl.as_mut().map(|excl| &mut excl.days);
+            read_spill_node_days(sec, &node, &mut k.l2_days, excl_days)?;
             sift_rs_f2a_sbld_time_cut(b, k, false)?;
         }
         Ok(())
@@ -130,40 +125,38 @@ unsafe fn drop_l2(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let track = sbld_track_pcontrib(v, sp);
         let spill = sbld_l1_meas_only(sp) || track;
-        if track && (&*k).open_part_id != 0 {
+        if track && k.open_part_id != 0 {
             sift_rs_f2a_sbld_pcontrib_flush_key(b, k)?;
         }
         let spill_bytes = if spill {
             let mut n = 0usize;
-            spill_l2_months(v, &mut *k, &mut n)?;
+            spill_l2_months(v, k, &mut n)?;
             n
         } else {
-            (&*k).est_l2m
+            k.est_l2m
         };
         sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_L2_SPILLS] += 1;
         sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_L2_SPILL_BYTES] += spill_bytes as u64;
-        let k_ref = &mut *k;
-        k_ref.l2_from_l1 = !spill;
-        sift_smonth_free(&mut k_ref.l2_months);
-        sift_sday_free(&mut k_ref.l2_days);
-        if !k_ref.excl.is_null() {
-            sift_smonth_free(&mut (&mut *k_ref.excl).months);
-            sift_sday_free(&mut (&mut *k_ref.excl).days);
+        k.l2_from_l1 = !spill;
+        sift_smonth_free(&mut k.l2_months);
+        sift_sday_free(&mut k.l2_days);
+        if !k.excl.is_null() {
+            sift_smonth_free(&mut (&mut *k.excl).months);
+            sift_sday_free(&mut (&mut *k.excl).days);
         }
         sift_rs_f2a_sbld_account(&mut *b, k)
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_drop_l2_run(
     b: *mut crate::cube::abi::RustScopeBuild,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let k = &mut *k;
         let (v, sp) = {
             let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
@@ -173,7 +166,7 @@ pub unsafe fn sift_rs_f2a_sbld_drop_l2_run(
             || (sbld_l1_meas_only(&sp) && (shape_needs_pcontrib(&sp.shape) || k.spill_file >= 0));
         if spill {
             let mut _n = 0usize;
-            spill_l2_months(&v, &mut *k, &mut _n)?;
+            spill_l2_months(&v, k, &mut _n)?;
         } else {
             k.l2_from_l1 = true;
         }
@@ -190,7 +183,7 @@ unsafe fn take_evict_key(
     v: &SiftBuildViewC,
     idx: u32,
     did_out: &mut bool,
-) -> Result<Option<*mut KeyAccC>, sift_host::SiftError> {
+) -> Result<Option<core::ptr::NonNull<KeyAccC>>, sift_host::SiftError> {
     if idx == u32::MAX {
         *did_out = false;
         return Ok(None);
@@ -206,10 +199,10 @@ unsafe fn drop_largest_l2(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let idx = (*v.l2m_heap).top();
-        let Some(k) = take_evict_key(v, idx, did_out)? else {
+        let Some(mut k) = take_evict_key(v, idx, did_out)? else {
             return Ok(());
         };
-        drop_l2(b, v, sp, k)?;
+        drop_l2(b, v, sp, k.as_mut())?;
         *did_out = true;
         Ok(())
     }
@@ -224,9 +217,10 @@ unsafe fn flush_largest_open(
         if idx == u32::MAX {
             idx = (*v.open_small).top();
         }
-        let Some(k) = take_evict_key(v, idx, did_out)? else {
+        let Some(mut k) = take_evict_key(v, idx, did_out)? else {
             return Ok(());
         };
+        let k = k.as_mut();
         sift_rs_f2a_sbld_flush_l1(b, k, true)?;
         sift_rs_f2a_sbld_account(&mut *b, k)?;
         sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_EVICTIONS] += 1;
@@ -452,24 +446,18 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
 }
 /* ---- Excl, gran cube folding, member folding, and L1 row materialization ---- */
 pub unsafe fn sift_rs_f2a_sbld_ensure_excl(
-    b: *const crate::cube::abi::RustScopeBuild,
-    k: *mut KeyAccC,
+    b: &crate::cube::abi::RustScopeBuild,
+    k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let k = &mut *k;
         if !k.excl.is_null() {
             return Ok(());
         }
-        let (v, sp) = {
-            let v = bld_view(&mut *b.cast_mut());
-            let sp = bld_spec(&v);
-            (v, sp)
-        };
         let cur = sift_host_current_mcxt();
-        let cx = if cur == v.acc_cx { *v.excl_cx_ptr } else { cur };
+        let cx = if cur == b.acc_cx { b.excl_cx } else { cur };
         let e = palloc_in(sift_pg_base::pg::context(cx), size_of::<KeyExclAccC>(), true).cast::<KeyExclAccC>();
         let e_ref = &mut *e;
-        scube_init_group_inner(&mut e_ref.all, sp.shape)?;
+        scube_init_group_inner(&mut e_ref.all, b.spec.shape)?;
         sift_smonth_init(&mut e_ref.months);
         sift_sday_init(&mut e_ref.days);
         k.excl = e;
@@ -479,9 +467,9 @@ pub unsafe fn sift_rs_f2a_sbld_ensure_excl(
 pub(crate) unsafe fn ensure_l1_excl(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
-    if !unsafe { (&*k).l1_excl.is_null() } {
+    if !k.l1_excl.is_null() {
         return Ok(());
     }
     let e = unsafe { palloc_in(sift_pg_base::pg::context(*v.excl_cx_ptr), size_of::<KeyExclAccC>(), true) }
@@ -491,7 +479,7 @@ pub(crate) unsafe fn ensure_l1_excl(
         scube_init_group_inner(&mut excl.all, sbld_l1_shape(sp))?;
         sift_smonth_init(&mut excl.months);
         sift_sday_init(&mut excl.days);
-        (&mut *k).l1_excl = e;
+        k.l1_excl = e;
     }
     Ok(())
 }
@@ -508,8 +496,7 @@ pub(super) unsafe fn fold_months_leaves(
             let mo = entry.month_id;
             let ms = if mo <= min_mo { i64::MIN } else { sift_scope_month_start(mo) };
             if !only_oob || !sift_day_time_ok(ms) {
-                let mut slot = ptr::null_mut();
-                sift_rs_f2a_smonth_get(&mut *dst, mo, l1_sh, &mut slot)?;
+                let slot = sift_rs_f2a_smonth_get(&mut *dst, mo, l1_sh)?;
                 sift_rs_f2a_scube_merge_leaves(&mut *slot, &entry.cube)?;
             }
         }

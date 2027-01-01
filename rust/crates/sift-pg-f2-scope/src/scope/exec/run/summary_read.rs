@@ -440,7 +440,7 @@ pub unsafe fn read_summary(
                     scube_free(&mut rollup);
                     r
                 } else if sp.nperiods == 0 {
-                    add_row(st_ref, &*scube_none(), 0, 0)
+                    add_row(st_ref, scube_none(), 0, 0)
                 } else {
                     Ok(())
                 };
@@ -522,7 +522,7 @@ pub unsafe fn read_summary(
         if keys_bound {
             if keys.is_empty() {
                 if spec_v.is_scalar() {
-                    add_row(st_ref, &*scube_none(), 0, 0)?;
+                    add_row(st_ref, scube_none(), 0, 0)?;
                 }
                 return Ok(!state_tail(st_ref).inexact);
             }

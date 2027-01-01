@@ -423,27 +423,24 @@ unsafe fn route_want_slots(
 }
 pub(crate) unsafe fn members_cubes_try_em_or_route(
     p: &crate::scope::store::structs::CScopeParts,
-    members: *const i64,
-    n: u32,
+    mems: &[i64],
     span: CSiftScopeSpan,
-    out_ptr: *mut SiftScopeCubeAccC,
-    has: *mut bool,
+    out: &mut [SiftScopeCubeAccC],
+    has: &mut [bool],
     handled_out: &mut bool,
     ws_out: &mut Vec<bool>,
 ) -> Result<bool, sift_host::SiftError> {
     let mut has_ws = false;
     unsafe {
         *handled_out = false;
-        if n > F2B_BM {
+        if mems.len() > F2B_BM as usize {
             return sift_pg_invariant_fail(c"scope entity: batch exceeds limit".as_ptr()).map(|()| false);
         }
-        if n == 0 {
+        if mems.is_empty() {
             *handled_out = true;
             return Ok(has_ws);
         }
         let sc = p.cfg();
-        let out = out_ptr;
-        let mems = sift_pg_base::guard::opt_slice(members, n as usize);
         if !p.any_dirty
             && !p.meta.is_null()
             && ((*p.meta).hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0
@@ -464,11 +461,11 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
             if ok {
                 let ie = p.excl_leaf < 0;
                 for (i, &mem) in mems.iter().enumerate() {
-                    let dst = out.add(i);
+                    let dst = &mut out[i];
                     sift_rs_f2a_scube_init(dst, sc.shape)?;
                     let mut got = false;
                     sift_rs_f2a_scope_entity_month_cube(&*p.meta, mem, m0, m1, true, ie, sc.shape, dst, &mut got)?;
-                    *has.add(i) = got;
+                    has[i] = got;
                     if !got {
                         sift_scube_free(dst);
                     }

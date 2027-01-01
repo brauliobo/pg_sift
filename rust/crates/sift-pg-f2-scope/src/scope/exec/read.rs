@@ -100,7 +100,7 @@ impl SummaryReader<'_> {
             if let Some(cube) = read_cube(self.sc, root, key, *self.q, self.w, &mut st.inexact)? {
                 add_row(st_ref, &cube, key, 0)
             } else if SpecView::new(self.sp).is_scalar() {
-                add_row(st_ref, &*scube_none(), 0, 0)
+                add_row(st_ref, scube_none(), 0, 0)
             } else {
                 Ok(())
             }
@@ -225,7 +225,7 @@ impl SummaryReader<'_> {
             if let Some(all) = all {
                 add_row(st_ref, &all, 0, 0)?;
             } else if scalar {
-                add_row(st_ref, &*scube_none(), 0, 0)?;
+                add_row(st_ref, scube_none(), 0, 0)?;
             }
             let st = state_tail(st_ref);
             st.inexact |= inexact;

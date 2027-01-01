@@ -122,7 +122,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
         let mut r_mo: SiftScopeMonthTableC = FromZeros::new_zeroed();
         let mut r_day: SiftScopeDayTableC = FromZeros::new_zeroed();
         let mut r_ex: SiftKeySubStateC = FromZeros::new_zeroed();
-        scube_init_inner(&raw mut r_all, l2r.l1_sh)?;
+        scube_init_inner(&mut r_all, l2r.l1_sh)?;
         sift_smonth_init(&raw mut r_mo);
         sift_sday_init(&raw mut r_day);
         let st = sift_rs_f2a_scope_sub_state_init(&mut r_ex, l2r.l1_sh, l2r.has_time, l2r.dual_excl, l2r.null_filt);
@@ -166,7 +166,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
                 status = sift_rs_f2a_scube_read_bytes(
                     blk.add(nd.all_cube_off as usize),
                     nd.all_cube_len,
-                    &raw mut n_all,
+                    &mut n_all,
                     true,
                     true,
                     &mut ok,
@@ -457,7 +457,7 @@ impl ColdSource<'_> {
                     sift_rs_f2a_smonth_merge(tables.months, shape, &months)?;
                 }
                 if !tables.days.is_null() {
-                    sift_rs_f2a_sday_merge(tables.days, shape, &days)?;
+                    sift_rs_f2a_sday_merge(&mut *tables.days, shape, &days)?;
                 }
                 if self.dual
                     && let Some(src) = state.excl.as_ref()

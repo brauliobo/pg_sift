@@ -32,6 +32,7 @@ use crate::f2::cube::evict::{
 use crate::f2::cube::heap::sift_topk_offer_excl;
 use crate::f2::cube::mpost::sift_rs_f2a_mpost_init;
 use crate::f2::cube::pairmap::spm_key_of_res;
+use crate::f2::cube::palloc_in;
 use crate::f2::cube::part_contrib::sift_rs_f2a_sbld_pcontrib_flush_key;
 use crate::f2::cube::pool::{
     sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scpool_init_entries,
@@ -39,7 +40,6 @@ use crate::f2::cube::pool::{
 };
 use crate::f2::cube::route::sift_rs_f2a_homes_init;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
-use crate::f2::cube::{palloc, palloc_in};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -247,7 +247,7 @@ impl RustScopeBuild {
             self.keys = try_regrow_in(
                 sift_pg_base::pg::context(ptr::null_mut()),
                 keys,
-                size_of::<*mut KeyAccC>() * count,
+                size_of::<core::ptr::NonNull<KeyAccC>>() * count,
                 false,
             )?
             .as_ptr()
@@ -291,30 +291,34 @@ impl RustScopeBuild {
             }
             let v = bld_view(self);
             let sp = bld_spec(&v);
-            let k = new_key(&v, &sp, ord)?;
+            let mut k = new_key(&v, &sp, ord)?;
             self.nactive = idx + 1;
             self.keys.add(idx as usize).write(k);
-            (*k).idx = idx;
+            k.as_mut().idx = idx;
             if self.nruns > 0 && !sbld_l1_meas_only(&sp) && !sbld_track_pcontrib(&v, &sp) {
-                (*k).l2_from_l1 = true;
+                k.as_mut().l2_from_l1 = true;
             }
             Ok(KeyId(idx))
         }
     }
-    pub(crate) unsafe fn key_mut(&mut self, id: KeyId) -> &mut KeyAccC {
+    pub(crate) unsafe fn key_ptr(&self, id: KeyId) -> core::ptr::NonNull<KeyAccC> {
         unsafe {
             let keys = sift_pg_base::guard::opt_slice(self.keys, self.nactive as usize);
-            &mut *keys[id.0 as usize]
+            keys[id.0 as usize]
         }
     }
 }
-unsafe fn new_key(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC, ord: u32) -> Result<*mut KeyAccC, sift_host::SiftError> {
+unsafe fn new_key(
+    v: &SiftBuildViewC,
+    sp: &SiftBuildSpecSnapC,
+    ord: u32,
+) -> Result<core::ptr::NonNull<KeyAccC>, sift_host::SiftError> {
     unsafe {
         let nrings = (*v.nrings) as usize;
         let (ring_order, mut sk) = (*v.ring_order_ptr, 0i64);
         spm_key_of_res(&*v.pm, ord, &mut sk)?;
-        let k = palloc(size_of::<KeyAccC>(), true).cast::<KeyAccC>();
-        let ring = palloc(size_of::<SiftTopKHeapC>() * nrings, true).cast::<SiftTopKHeapC>();
+        let k = &mut *sift_pg_base::pg::alloc_typed::<KeyAccC>(1, true)?;
+        let ring = sift_pg_base::pg::alloc_typed::<SiftTopKHeapC>(nrings, true)?;
         let ring_s = sift_pg_base::guard::opt_slice_mut(ring, nrings);
         let depth_s = sift_pg_base::guard::opt_slice(v.depth, nrings);
         for q in 0..nrings {
@@ -329,18 +333,17 @@ unsafe fn new_key(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC, ord: u32) -> Resu
                 order: ring_order.cast::<SiftTopKOrderC>(),
             };
         }
-        let k_ref = &mut *k;
-        k_ref.ring = ring;
-        k_ref.ord = ord;
-        k_ref.scope_key = sk;
-        k_ref.spill_file = -1;
-        scube_init_group_inner(&mut k_ref.l1_all, sbld_l1_shape(sp))?;
-        scube_init_group_inner(&mut k_ref.l2_all, sp.shape)?;
-        sift_smonth_init(&mut k_ref.l1_months);
-        sift_smonth_init(&mut k_ref.l2_months);
-        sift_sday_init(&mut k_ref.l1_days);
-        sift_sday_init(&mut k_ref.l2_days);
-        Ok(k)
+        k.ring = ring;
+        k.ord = ord;
+        k.scope_key = sk;
+        k.spill_file = -1;
+        scube_init_group_inner(&mut k.l1_all, sbld_l1_shape(sp))?;
+        scube_init_group_inner(&mut k.l2_all, sp.shape)?;
+        sift_smonth_init(&mut k.l1_months);
+        sift_smonth_init(&mut k.l2_months);
+        sift_sday_init(&mut k.l1_days);
+        sift_sday_init(&mut k.l2_days);
+        Ok(core::ptr::NonNull::from(k))
     }
 }
 pub unsafe fn sift_rs_f2a_scope_ring_depth(spec: &crate::cube::abi::SiftScopeBuildSpecC, nkeys: u32, ring: u32) -> u32 {

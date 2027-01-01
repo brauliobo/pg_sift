@@ -90,7 +90,8 @@ unsafe fn key_pairs(
     unsafe {
         let pmr = &*pm;
         if !pmr.probe.is_null() {
-            return sift_rs_f2a_spm_probed_subset(&*pm, keys.as_ptr(), keys.len() as u32, sub_out);
+            *sub_out = sift_rs_f2a_spm_probed_subset(&*pm, keys)?.as_ptr();
+            return Ok(());
         }
         let nk = pmr.nkeys as usize;
         let mut asked = vec![false; nk.max(1)];

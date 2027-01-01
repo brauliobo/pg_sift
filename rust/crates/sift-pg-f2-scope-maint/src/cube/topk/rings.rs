@@ -332,7 +332,7 @@ pub unsafe fn sift_rs_f2a_scope_latest_ring(
 }
 pub unsafe fn sift_rs_f2a_scope_ring_ties(
     m: &crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
+    rr: &SiftScopeL2RootC,
     ring: u32,
     value: i64,
     e: ScopeEntity<'_>,
@@ -343,7 +343,6 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
         if ring >= m.ntopk_rings {
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope ring: ties of ring out of bounds"));
         }
-        let rr = &*r;
         let mut ties: Vec<SiftScopeNewestC> = Vec::with_capacity(64);
         if ring == 0 {
             let ngranules = monthmap_ngranules_inner(m, rr)?;

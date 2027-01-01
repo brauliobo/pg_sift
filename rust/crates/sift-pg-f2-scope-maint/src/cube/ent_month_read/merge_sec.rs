@@ -169,7 +169,7 @@ pub(crate) unsafe fn em_merge_sections(
         };
         let read_cube_and_dm = |c: &EmSecCur<'_>,
                                 e: &SiftScopeEntityMonthEntryC,
-                                dst_cube: *mut SiftScopeCubeAccC,
+                                dst_cube: &mut SiftScopeCubeAccC,
                                 dst_dm: &mut SiftEmDayMasksC|
          -> Result<bool, SiftError> {
             let dm_bytes = read_dm_len(c, e)?;
@@ -212,20 +212,20 @@ pub(crate) unsafe fn em_merge_sections(
                 }
                 let mut acc = SiftScopeCubeAccC::default();
                 let mut dm_acc: SiftEmDayMasksC = FromZeros::new_zeroed();
-                let mut have = read_cube_and_dm(&cur[s0], &e0, &raw mut acc, &mut dm_acc)?;
+                let mut have = read_cube_and_dm(&cur[s0], &e0, &mut acc, &mut dm_acc)?;
                 let merge_res = (|| -> Result<(), SiftError> {
                     while !heap.is_empty() && em_key_cmp(&cur[heap[0]].k, &best) == Ordering::Equal {
                         let sr = heap[0];
                         let er = cur[sr].cur;
                         let mut cb = SiftScopeCubeAccC::default();
                         let mut dm_r: SiftEmDayMasksC = FromZeros::new_zeroed();
-                        if read_cube_and_dm(&cur[sr], &er, &raw mut cb, &mut dm_r)? {
+                        if read_cube_and_dm(&cur[sr], &er, &mut cb, &mut dm_r)? {
                             if !have {
                                 acc = cb;
                                 dm_acc = dm_r;
                                 have = true;
                             } else {
-                                em_merge_cube(&raw mut acc, &raw mut cb)?;
+                                em_merge_cube(&mut acc, &mut cb)?;
                                 sift_em_dm_merge(&mut dm_acc, &dm_r);
                             }
                         }

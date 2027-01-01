@@ -30,7 +30,7 @@ unsafe fn coalesce_run(
         let l1_sh = if l1_meas { meas_only_shape(spec_shape) } else { spec_shape };
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut c_all = SiftScopeCubeAccC::default();
-        scube_init_inner(&raw mut c_all, l1_sh)?;
+        scube_init_inner(&mut c_all, l1_sh)?;
         let mut c_months = SiftScopeMonthTableC::default();
         let mut c_days = SiftScopeDayTableC::default();
         sift_smonth_init(&raw mut c_months);
@@ -283,7 +283,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         let mut all = SiftScopeCubeAccC::default();
         let all_inited = clean_part_local_meta.is_none();
         if all_inited {
-            scube_init_inner(&raw mut all, spec_shape)?;
+            scube_init_inner(&mut all, spec_shape)?;
         }
         let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
         sift_smonth_init(&raw mut months);

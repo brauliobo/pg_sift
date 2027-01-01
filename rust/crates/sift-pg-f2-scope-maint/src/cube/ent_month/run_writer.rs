@@ -14,7 +14,7 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
         let mut cube = SiftScopeCubeAccC::default();
         let mut leaf =
             [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed()); SIFT_SCOPE_MEAS_CAP as usize];
-        em_slot_to_cube(ar, src_slot, &raw mut cube, leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>())?;
+        em_slot_to_cube(ar, src_slot, &mut cube, leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>())?;
         em_slot_add_cube(ar, dst_slot, &cube, false)?;
         sift_em_dm_merge_slot(
             &mut *dst_slot.cast::<EmSlotHdrC>(),

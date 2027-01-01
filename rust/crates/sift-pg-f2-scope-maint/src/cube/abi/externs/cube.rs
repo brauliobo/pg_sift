@@ -57,7 +57,7 @@ pub unsafe fn sift_f2a_scope_key_cube_mask(
     r: &SiftScopeL2RootC,
     month: i32,
     need: SiftScopeNeedMaskC,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -73,7 +73,7 @@ pub unsafe fn sift_f2a_scope_node_cube_needs(
     month: i32,
     distinct: bool,
     dim_bins: bool,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -89,7 +89,7 @@ pub unsafe fn sift_f2a_scope_slice_cube_needs(
     slice_id: u32,
     distinct: bool,
     dim_bins: bool,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -105,7 +105,7 @@ pub unsafe fn sift_f2a_scope_key_year_cube_mask(
     key_ord: u32,
     year: i32,
     need: SiftScopeNeedMaskC,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

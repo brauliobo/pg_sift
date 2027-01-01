@@ -145,7 +145,7 @@ fn note_push(v: &mut Vec<SiftScopeMemberKeyC>, key: i64, member: i64) -> Result<
 }
 unsafe fn note_pair_changes(
     old: &SiftScopeMetaC,
-    pm: *const SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     member: i64,
     exact_mult: bool,
     c: &mut Vec<SiftScopeMemberKeyC>,
@@ -216,7 +216,7 @@ pub(crate) unsafe fn load_member_keys_vec(old: &SiftScopeMetaC, member: i64) -> 
     }
 }
 unsafe fn note_owners(
-    pm: *const SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     member: i64,
     c: &mut Vec<SiftScopeMemberKeyC>,
 ) -> Result<(), sift_host::SiftError> {
@@ -318,7 +318,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
             let mut exact_mult = false;
             sift_rs_f2a_scope_member_keys_exact(old, &mut exact_mult)?;
             for &m_id in &sorted {
-                note_pair_changes(old, pm, m_id, exact_mult, &mut c)?;
+                note_pair_changes(old, &*pm, m_id, exact_mult, &mut c)?;
             }
         } else {
             for k in 0..oldr.hdr.nkeys {
@@ -336,7 +336,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
                 }
             }
             for &m_id in &sorted {
-                note_owners(pm, m_id, &mut c)?;
+                note_owners(&*pm, m_id, &mut c)?;
             }
         }
         let nedited = c.len();
@@ -344,7 +344,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
             let cur_m = sift_pg_base::guard::opt_slice(held, nh as usize)[i].member;
             let dup = i > 0 && { sift_pg_base::guard::opt_slice(held, nh as usize)[i - 1].member == cur_m };
             if !dup {
-                note_owners(pm, cur_m, &mut h)?;
+                note_owners(&*pm, cur_m, &mut h)?;
             }
         }
         if whole {

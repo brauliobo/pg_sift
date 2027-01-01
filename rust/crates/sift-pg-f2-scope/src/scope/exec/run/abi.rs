@@ -237,7 +237,7 @@ impl CScopeStateTail {
             self.cap_pending = cap as i32;
         }
         // The copy initializes its destination. Only the prefix before idx is readable.
-        unsafe { crate::f2::cube::cube::sift_scube_copy(self.pcubes.add(idx), cube) }?;
+        unsafe { self.pcubes.add(idx).write(crate::f2::cube::cube::sift_scube_copy(cube)?) };
         unsafe { self.pkey.add(idx).write(key) };
         unsafe { self.pmonth.add(idx).write(month) };
         self.npending += 1;

@@ -171,7 +171,7 @@ unsafe fn psub_find_or_load<'c>(
                 ctx.dual_excl,
                 &mut entry.st.all,
                 &mut entry.st.months,
-                &mut entry.st.days,
+                Some(&mut entry.st.days),
                 &mut entry.st.excl,
                 &mut ok,
             );

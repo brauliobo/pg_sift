@@ -288,7 +288,7 @@ unsafe fn nodes_cube(
     q: &SiftScopeQueryNeedsC,
     e: ScopeEntity<'_>,
     ed: &SiftScopeEditC,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let l1_meas = (meta_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
@@ -314,7 +314,7 @@ unsafe fn nodes_cube(
                     scan_node(m, meta_flags, slot_cut, rr, &nd, q, e, ed, out)?;
                 } else {
                     let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();
-                    if sift_f2a_scope_node_gross_cube(m, &nd, q, &raw mut c)? {
+                    if sift_f2a_scope_node_gross_cube(m, &nd, q, &mut c)? {
                         let mres = if l1_meas {
                             sift_rs_f2a_scube_merge_leaves(&mut *out, &c)
                         } else {

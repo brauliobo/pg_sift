@@ -507,7 +507,7 @@ impl<'a> EmCubeReader<'a> {
                     off,
                     e.cube_len,
                     self.need,
-                    &raw mut c,
+                    &mut c,
                     &mut rok,
                 ) {
                     if any {

@@ -30,7 +30,7 @@ use crate::f2::cube::wire::{WireCursor, put_var, wire_unzig, wire_zig};
 use crate::f2::cube::{palloc_huge, palloc_in, pfree, repalloc_huge};
 use core::cmp::Ordering;
 use core::ffi::c_char;
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering as AtomicOrd};
 use sift_abi::{HostMemCtx, SiftStatus};
@@ -198,7 +198,7 @@ fn ci128_add(a: &mut crate::f2::cube::abi::SiftCI128A8, b: crate::f2::cube::abi:
 unsafe fn em_slot_to_cube(
     a: &mut SiftEntityMonthAccC,
     slot: *const c_char,
-    dst: *mut SiftScopeCubeAccC,
+    dst: &mut SiftScopeCubeAccC,
     leaf: *mut SiftScopeLeafAggC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

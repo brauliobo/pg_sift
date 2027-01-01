@@ -506,7 +506,7 @@ pub unsafe fn sift_rs_f2a_dayblock_unpack_to_table(
 ) -> Result<bool, SiftError> {
     unsafe { day_walk_inner(bytes, entry, &mut DayDestination::Table(dst)) }
 }
-pub unsafe fn sift_scube_flatten_leaves(a: *mut SiftScopeCubeAccC) {
+pub unsafe fn sift_scube_flatten_leaves(a: &mut SiftScopeCubeAccC) {
     unsafe {
         let ar = &mut *a;
         if ar.shape.ndims == 0 && ar.shape.nrollups == 0 && ar.shape.ndsets == 0 {
@@ -519,7 +519,7 @@ pub unsafe fn sift_scube_flatten_leaves(a: *mut SiftScopeCubeAccC) {
             minmax: ar.shape.minmax,
             ..SiftScopeShapeC::default()
         };
-        sift_scube_free_tables(a);
+        sift_scube_free_tables(ar);
         ar.shape = flat;
     }
 }

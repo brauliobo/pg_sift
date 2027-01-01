@@ -215,11 +215,11 @@ unsafe fn read_year_stored_into(
         let (mut c, mut got) = (SiftScopeCubeAccC::default(), false);
         if is_excl {
             crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(
-                &*meta, key_ord, bk, need_m, &raw mut c, &mut got,
+                &*meta, key_ord, bk, need_m, &mut c, &mut got,
             )?;
         } else {
             crate::f2::cube::object::sift_rs_f2a_scope_key_year_cube_mask_stored(
-                &*meta, key_ord, bk, need_m, &raw mut c, &mut got,
+                &*meta, key_ord, bk, need_m, &mut c, &mut got,
             )?;
         }
         if got {

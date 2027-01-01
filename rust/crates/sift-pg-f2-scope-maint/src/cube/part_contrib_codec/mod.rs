@@ -126,8 +126,8 @@ impl ColdTables {
         if !self.all.is_null() {
             return Ok(());
         }
-        let ap = unsafe { palloc(size_of::<SiftScopeCubeAccC>(), false) }.cast::<SiftScopeCubeAccC>();
-        if let Err(e) = unsafe { scube_init_inner(ap, shape) } {
+        let ap = sift_pg_base::pg::alloc_typed::<SiftScopeCubeAccC>(1, true)?;
+        if let Err(e) = unsafe { scube_init_inner(&mut *ap, shape) } {
             unsafe { pfree(ap) };
             return Err(e);
         }
@@ -282,7 +282,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
         let (l2_sec, excl_len) = (m.l2.get(), m.excl.len());
         let mut all: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let mut ok = false;
-        sift_f2a_scope_key_cube(m, r, SIFT_SCOPE_NO_MONTH, &raw mut all, &mut ok)?;
+        sift_f2a_scope_key_cube(m, r, SIFT_SCOPE_NO_MONTH, &mut all, &mut ok)?;
         if !ok {
             *ok_out = false;
             return Ok(());
@@ -303,7 +303,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
                 }
                 let mut mc: SiftScopeCubeAccC = FromZeros::new_zeroed();
                 let mut mok = false;
-                let st = sift_f2a_scope_key_cube(m, r, cell.month_id, &raw mut mc, &mut mok);
+                let st = sift_f2a_scope_key_cube(m, r, cell.month_id, &mut mc, &mut mok);
                 if !st.is_ok() || !mok {
                     sift_scube_free(&mut all);
                     sift_smonth_free(&mut months);

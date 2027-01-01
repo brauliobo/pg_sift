@@ -362,7 +362,7 @@ unsafe fn sday_add_leaf_row(
     }
 }
 pub unsafe fn sift_rs_f2a_sday_add_rows(
-    t: *mut SiftScopeDayTableC,
+    t: &mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
     r: &SiftScopeRowsC,
     sel: *const u32,
@@ -494,12 +494,11 @@ pub(crate) fn sday_merge_slices(
     Ok(())
 }
 pub unsafe fn sift_rs_f2a_sday_merge(
-    dst: *mut SiftScopeDayTableC,
+    dst: &mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
     src: &SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
-    let (dst, sr) = unsafe { (&mut *dst, &*src) };
-    sday_merge_slices(dst, shape, sr.shape, sr.entries(), sr.meas_all())
+    sday_merge_slices(dst, shape, src.shape, src.entries(), src.meas_all())
 }
 pub fn sift_sday_bytes(t: &SiftScopeDayTableC) -> usize {
     let tr = &*t;

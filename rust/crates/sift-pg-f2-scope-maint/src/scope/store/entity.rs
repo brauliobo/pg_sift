@@ -86,7 +86,7 @@ impl GranuleSearch<'_> {
         let owns = &mut |member| {
             let mut owns = false;
             // SAFETY: as above.
-            unsafe { sift_rs_f2a_spm_owns_key(pairs, member, self.key, &mut owns) }?;
+            unsafe { sift_rs_f2a_spm_owns_key(&*pairs, member, self.key, &mut owns) }?;
             Ok(owns)
         };
         let found = scan(&columns, owns)?;
@@ -298,7 +298,7 @@ impl<'a> ScopeEntity<'a> {
         }
         let mut owns = false;
         // SAFETY: the pairs are read once and live as long as the scope.
-        self.read(|_| unsafe { sift_rs_f2a_spm_owns_key(pairs.cast(), member, key, &mut owns) })?;
+        self.read(|_| unsafe { sift_rs_f2a_spm_owns_key(&*pairs.cast(), member, key, &mut owns) })?;
         Ok(Some(owns))
     }
     /// The rows the summary counts in a granule, and how many of them no longer count.
@@ -369,8 +369,7 @@ impl<'a> ScopeEntity<'a> {
         let n = members.len();
         let (out, has) = (&mut out[..n], &mut has[..n]);
         has.fill(false);
-        let (out, has) = (out.as_mut_ptr(), has.as_mut_ptr());
-        self.call(|p| unsafe { sift_f2s_members_cubes(p, members, n as u32, span, &mut *out, has) })
+        self.call(|p| unsafe { sift_f2s_members_cubes(p, members, span, out, has) })
     }
     /// The time strides of a granule.
     pub fn strides(self, gidx: u32) -> Result<Vec<CTimeStride>, SiftError> {

@@ -325,7 +325,7 @@ unsafe fn patch_mem_node(
                     break;
                 }
             };
-            status = scube_init_inner(&raw mut slice, dl.spec_shape);
+            status = scube_init_inner(&mut slice, dl.spec_shape);
             if status.is_err() {
                 sift_scope_sub_state_free(&mut g_st);
                 break;
@@ -366,7 +366,7 @@ unsafe fn patch_mem_node(
                 }
                 let mem = sift_pg_base::guard::opt_slice(rb.member, rb.n as usize)[ri];
                 let mut now_owned = false;
-                status = sift_rs_f2a_spm_owns_key(dl.pm, mem, dl.key, &mut now_owned);
+                status = sift_rs_f2a_spm_owns_key(&*dl.pm, mem, dl.key, &mut now_owned);
                 if status.is_err() {
                     break;
                 }
@@ -468,7 +468,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
         }
         for &mem in sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize) {
             let mut owns = false;
-            sift_rs_f2a_spm_owns_key(pm, mem, pr.key, &mut owns)?;
+            sift_rs_f2a_spm_owns_key(&*pm, mem, pr.key, &mut owns)?;
             if owns {
                 return Ok(());
             }

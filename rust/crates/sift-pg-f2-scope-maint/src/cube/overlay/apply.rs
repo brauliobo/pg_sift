@@ -34,7 +34,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
     q: &SiftScopeQueryNeedsC,
     e: ScopeEntity<'_>,
     ed: &SiftScopeEditC,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     exact: &mut bool,
     have_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {

@@ -160,9 +160,35 @@ pub unsafe fn sift_f2a_probe_close(probe: *mut c_void) -> Result<(), sift_host::
         if let Some(f) = pr.close { sift_pg_base::pg::pg_try_call(|| f(pr.arg)) } else { Ok(()) }
     }
 }
-sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_scope_excl_cube_mask(meta: &crate::cube::abi::SiftScopeMetaC, key_ord: u32, month: i32, need: SiftScopeNeedMaskC, out: *mut SiftScopeCubeAccC, ok_out: *mut bool) -> Result<(), sift_host::SiftError> => f2a_fit_cube_if_ok(meta, out, &mut *ok_out, crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube_mask_stored(meta, key_ord, month, need, out, &mut *ok_out,),);
-    pub sift_f2a_scope_excl_year_cube_mask(meta: &crate::cube::abi::SiftScopeMetaC, key_ord: u32, year: i32, need: SiftScopeNeedMaskC, out: *mut SiftScopeCubeAccC, ok_out: *mut bool) -> Result<(), sift_host::SiftError> => f2a_fit_cube_if_ok(meta, out, &mut *ok_out, crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(meta, key_ord, year, need, out, &mut *ok_out,),);
+pub unsafe fn sift_f2a_scope_excl_cube_mask(
+    meta: &crate::cube::abi::SiftScopeMetaC,
+    key_ord: u32,
+    month: i32,
+    need: SiftScopeNeedMaskC,
+    out: &mut SiftScopeCubeAccC,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let st = crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube_mask_stored(
+            meta, key_ord, month, need, out, ok_out,
+        );
+        f2a_fit_cube_if_ok(meta, out, ok_out, st)
+    }
+}
+pub unsafe fn sift_f2a_scope_excl_year_cube_mask(
+    meta: &crate::cube::abi::SiftScopeMetaC,
+    key_ord: u32,
+    year: i32,
+    need: SiftScopeNeedMaskC,
+    out: &mut SiftScopeCubeAccC,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let st = crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube_mask_stored(
+            meta, key_ord, year, need, out, ok_out,
+        );
+        f2a_fit_cube_if_ok(meta, out, ok_out, st)
+    }
 }
 pub unsafe fn sift_f2a_emit_v3_part_dir_inputs(
     em_v: &SiftEmitC,

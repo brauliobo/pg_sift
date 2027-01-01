@@ -164,7 +164,7 @@ unsafe fn em_old_keys(
                 &[]
             };
             if changed.binary_search(&e).is_err() {
-                crate::f2::cube::pairmap::for_each_owner_key(snap.pairs, e, |kv| {
+                crate::f2::cube::pairmap::for_each_owner_key(&*snap.pairs, e, |kv| {
                     keys.push(kv);
                     Ok(())
                 })?;

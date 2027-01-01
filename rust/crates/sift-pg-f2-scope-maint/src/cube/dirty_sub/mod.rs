@@ -192,8 +192,7 @@ unsafe fn add_leaves(
             if !mo.is_null() {
                 let mor = &mut *mo;
                 for ame in sift_pg_base::guard::opt_slice(ag.months.e, ag.months.n as usize) {
-                    let mut c = ptr::null_mut();
-                    smonth_get_inner(&mut *mo, ame.month_id, l1_sh, &mut c)?;
+                    let c = smonth_get_inner(mor, ame.month_id, l1_sh)?;
                     let before = sift_scube_bytes(&*c);
                     sift_rs_f2a_scube_merge_leaves(&mut *c, &ame.cube)?;
                     let after = sift_scube_bytes(&*c);
@@ -201,7 +200,7 @@ unsafe fn add_leaves(
                 }
             }
             if !day.is_null() {
-                sift_rs_f2a_sday_merge(day, l1_sh, &ag.days)?;
+                sift_rs_f2a_sday_merge(&mut *day, l1_sh, &ag.days)?;
             }
         }
         Ok(())
@@ -333,7 +332,7 @@ unsafe fn old_member_owned(
             return Ok(Some(false));
         }
         let mut owns = false;
-        sift_rs_f2a_spm_owns_key(pm, member, key, &mut owns)?;
+        sift_rs_f2a_spm_owns_key(&*pm, member, key, &mut owns)?;
         Ok(Some(owns))
     }
 }
@@ -361,7 +360,7 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
             });
         if has_t {
             { sift_rs_f2a_smonth_add_rows(months, dr.shape, rows, &r, 1, bin_cut) }?;
-            sift_rs_f2a_sday_add_rows(days, dr.l1_sh, &*rows, &r, 1, bin_cut)?;
+            sift_rs_f2a_sday_add_rows(&mut *days, dr.l1_sh, &*rows, &r, 1, bin_cut)?;
         }
         Ok(())
     }

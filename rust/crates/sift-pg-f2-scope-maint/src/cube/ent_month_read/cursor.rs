@@ -52,7 +52,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
     include_live: bool,
     include_excl: bool,
     _shape: SiftScopeShapeC,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -75,7 +75,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
                 }
                 let mut c = SiftScopeCubeAccC::default();
                 let mut rok = false;
-                sift_rs_f2a_scube_read_bytes(bytes, e.cube_len, &raw mut c, true, true, &mut rok)?;
+                sift_rs_f2a_scube_read_bytes(bytes, e.cube_len, &mut c, true, true, &mut rok)?;
                 if !rok {
                     return Err(damaged_cube());
                 }
@@ -83,7 +83,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
                     *out = c;
                     any = true;
                 } else {
-                    em_merge_cube(out, &raw mut c)?;
+                    em_merge_cube(out, &mut c)?;
                 }
                 Ok(())
             };

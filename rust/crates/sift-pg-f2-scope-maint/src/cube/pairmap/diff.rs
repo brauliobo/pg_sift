@@ -29,7 +29,7 @@ impl PairMapSource for FfiPairMapSrc<'_> {
     }
 }
 pub unsafe fn sift_rs_f2a_spm_owners(
-    pm: *const SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     member: i64,
     out: &mut SiftScopeOwnersC,
 ) -> Result<(), sift_host::SiftError> {
@@ -77,7 +77,7 @@ pub unsafe fn sift_rs_f2a_spm_next(
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub unsafe fn sift_rs_f2a_spm_find(
-    pm: *mut SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     member: i64,
     lo: &mut u64,
     hi: &mut u64,
@@ -93,7 +93,7 @@ pub unsafe fn sift_rs_f2a_spm_find(
     Ok(())
 }
 pub unsafe fn sift_rs_f2a_spm_owns_key(
-    pm: *const SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     member: i64,
     key: i64,
     owns_out: &mut bool,
@@ -171,7 +171,7 @@ pub(crate) unsafe fn sift_spm_first_multi(pm: &SiftScopePairMapC, member: &mut i
     false
 }
 pub unsafe fn sift_rs_f2a_spm_primary_key(
-    pm: *mut SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     member: i64,
     mut multi: Option<&mut bool>,
     key_out: &mut i64,

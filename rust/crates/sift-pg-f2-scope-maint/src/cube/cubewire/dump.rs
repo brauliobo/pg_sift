@@ -23,7 +23,7 @@ pub unsafe fn sift_rs_f2a_scube_read_needs(
     len: u32,
     distinct: bool,
     dim_bins: bool,
-    a: *mut SiftScopeCubeAccC,
+    a: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let need = need_with_flags(distinct, dim_bins);
@@ -32,7 +32,7 @@ pub unsafe fn sift_rs_f2a_scube_read_needs(
 pub unsafe fn sift_rs_f2a_scube_read_bytes(
     p: *const c_char,
     len: u32,
-    a: *mut SiftScopeCubeAccC,
+    a: &mut SiftScopeCubeAccC,
     distinct: bool,
     dim_bins: bool,
     ok_out: &mut bool,
@@ -42,7 +42,7 @@ pub unsafe fn sift_rs_f2a_scube_read_bytes(
         let cube = scube_read_slice(sl, distinct, dim_bins)?;
         *ok_out = cube.is_some();
         if let Some(cube) = cube {
-            a.write(cube.into_inner());
+            *a = cube.into_inner();
         }
         Ok(())
     }

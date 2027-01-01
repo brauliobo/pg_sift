@@ -304,14 +304,14 @@ unsafe fn fold_rings(v: &SiftBuildViewC, r: &mut RawRd, k: &mut KeyAccC) -> Resu
     }
 }
 
-unsafe fn fold_mmap(r: &mut RawRd, k: *mut KeyAccC, base: u32) -> Result<(), sift_host::SiftError> {
+unsafe fn fold_mmap(r: &mut RawRd, k: &mut KeyAccC, base: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = rd_u32(r)?;
         for _ in 0..n {
             let (mo_u, nord) = (rd_u32(r)?, rd_u32(r)?);
             for _ in 0..nord {
                 let o = rd_u32(r)?;
-                sift_rs_f2a_mmap_add(&mut (&mut *k).mmap, mo_u as i32, base + o)?;
+                sift_rs_f2a_mmap_add(&mut k.mmap, mo_u as i32, base + o)?;
             }
         }
         Ok(())
@@ -321,7 +321,7 @@ pub(super) unsafe fn fold_key_body(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
     r: &mut RawRd,
     rk: &RawKey,
     run_nodes_out: &mut Section<'_>,
@@ -334,25 +334,23 @@ pub(super) unsafe fn fold_key_body(
         }
         *run_nodes_out = sift_pg_base::guard::opt_slice(r.p.cast::<u8>(), rn_len as usize).into();
         r.p = r.p.add(rn_len as usize);
-        let k_ref = &mut *k;
-        let mut st = fold_tables(sp.shape, r, &mut k_ref.l2_all, &mut k_ref.l2_months, &mut k_ref.l2_days);
+        let mut st = fold_tables(sp.shape, r, &mut k.l2_all, &mut k.l2_months, &mut k.l2_days);
         if st.is_ok() && rk.has_excl != 0 {
-            st = sift_rs_f2a_sbld_ensure_excl(b, k);
+            st = sift_rs_f2a_sbld_ensure_excl(&*b, k);
             if st.is_ok() {
-                let ex = &mut *(&*k).excl;
+                let ex = &mut *k.excl;
                 st = fold_tables(sp.shape, r, &mut ex.all, &mut ex.months, &mut ex.days);
             }
         }
         st?;
-        fold_rings(v, r, &mut *(k))?;
-        let narr = (&*k).narrivals;
+        fold_rings(v, r, k)?;
+        let narr = k.narrivals;
         fold_mmap(r, k, narr)?;
         if r.p != r.end {
             return Err(crate::err_of(SiftStatus::ErrInvariant, "scope build: a run record longer than its key"));
         }
-        let k_ref = &mut *k;
-        k_ref.member_total += rk.member_total;
-        k_ref.has_null_time |= rk.has_null_time != 0;
+        k.member_total += rk.member_total;
+        k.has_null_time |= rk.has_null_time != 0;
         Ok(())
     }
 }
@@ -360,7 +358,7 @@ pub(super) unsafe fn fold_key(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
     r: &mut RawRd,
     l1_sec: Section<'_>,
     nodes: &mut SiftScopePoolC,
@@ -372,24 +370,22 @@ pub(super) unsafe fn fold_key(
         let mut run_nodes = Section::EMPTY;
         fold_key_body(b, v, sp, k, r, &rk, &mut run_nodes)?;
         if rk.spill_file >= 0 {
-            let k_ref = &mut *k;
-            k_ref.spill_file = rk.spill_file;
-            k_ref.spill_off = rk.spill_off;
-            k_ref.spill_arrival = rk.spill_arrival;
+            k.spill_file = rk.spill_file;
+            k.spill_off = rk.spill_off;
+            k.spill_arrival = rk.spill_arrival;
             sift_rs_f2a_sbld_unspill(b, k, l1_sec, run_nodes, rk.nnodes)?;
         }
         if rk.l2_from_l1 != 0 {
             sift_rs_f2a_sbld_l2_from_nodes(b, k, l1_sec, run_nodes, rk.nnodes)?;
         }
-        let k_ref = &mut *k;
-        let narr = k_ref.narrivals;
+        let narr = k.narrivals;
         for j in 0..rk.nnodes {
             let mut node: NodeRecC = FromZeros::new_zeroed();
             sbld_node_at(run_nodes, j, &mut node)?;
             node.first_arrival += narr;
             nodes.append(record_bytes(core::slice::from_ref(&node)))?;
         }
-        k_ref.narrivals += rk.narrivals;
+        k.narrivals += rk.narrivals;
         Ok(())
     }
 }

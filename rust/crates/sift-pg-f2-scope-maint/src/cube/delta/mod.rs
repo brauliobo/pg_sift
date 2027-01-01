@@ -258,7 +258,7 @@ unsafe fn replace_granule(
         let gross = granule_gross(m, r, gref, q, e, shape)?;
         let live = rows_cube(m, r, gref, q, e, RowMode::Live, shape)?;
         let mut work = CubeGuard::default();
-        sift_scube_copy(&mut work.0, acc)?;
+        work.0 = sift_scube_copy(acc)?;
         let mut ok = false;
         sift_rs_f2a_scope_cube_take_out(&mut work.0, &gross.0, q, &mut ok)?;
         if ok {

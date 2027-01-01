@@ -222,7 +222,7 @@ pub fn meta_topk_in_reach_impl(meta: &SiftScopeMetaC, keys: &[i64], hi: i64, wan
                     &rr,
                     b.month_id,
                     SiftScopeNeedMaskC::default(),
-                    &raw mut mc,
+                    &mut mc,
                     &mut has,
                 )
             }?;

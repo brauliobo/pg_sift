@@ -58,7 +58,7 @@ pub(super) unsafe fn collect_granule_contrib(
         if !outr.dual_excl && sliced {
             let mut sl_ok = false;
             let mut sl_cube = SiftScopeCubeAccC::default();
-            sift_f2a_scope_slice_cube_needs(old, gref.slice_id, true, true, &raw mut sl_cube, &mut sl_ok)?;
+            sift_f2a_scope_slice_cube_needs(old, gref.slice_id, true, true, &mut sl_cube, &mut sl_ok)?;
             if sl_ok {
                 sift_scube_free(&mut outr.all);
                 outr.all = sl_cube;

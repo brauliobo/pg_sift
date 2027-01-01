@@ -301,7 +301,7 @@ where
                 sc.meta(),
                 r,
                 &*((&raw const bq).cast()),
-                &raw mut base_all.0,
+                &mut base_all.0,
                 &mut got,
             )?;
             if got {
@@ -517,7 +517,7 @@ where
                                 if *hr {
                                     scube_merge(ro, &acc.0)?;
                                 } else {
-                                    scube_copy(ro, &acc.0)?;
+                                    *ro = scube_copy(&acc.0)?;
                                     *hr = true;
                                 }
                             }

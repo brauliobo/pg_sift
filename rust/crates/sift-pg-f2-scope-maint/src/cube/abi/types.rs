@@ -46,7 +46,7 @@ pub struct SiftBuildViewC {
     pub pm: *mut SiftScopePairMapC,
     pub mask_ptr: *mut *const SiftScopeGranMaskC,
     pub ring_order_ptr: *mut *const c_void,
-    pub keys_ptr: *mut *mut *mut KeyAccC,
+    pub keys_ptr: *mut *mut core::ptr::NonNull<KeyAccC>,
     pub nactive: *mut u32,
     pub capkeys: *mut u32,
     pub open_size_ptr: *mut *mut usize,

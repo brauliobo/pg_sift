@@ -56,7 +56,7 @@ pub(super) unsafe fn spm_iter_next_key(
     }
 }
 pub(crate) unsafe fn for_each_owner_key(
-    pm: *const SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     member: i64,
     mut on_key: impl FnMut(i64) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
@@ -135,21 +135,11 @@ pub(crate) unsafe fn sift_spm_build(pairs: *mut SiftScopeMemberKeyC, n: u64, mul
     }
 }
 pub unsafe fn sift_rs_f2a_spm_probed_subset(
-    pm: &SiftScopePairMapC,
-    keys: *const i64,
-    nkeys: u32,
-    out: &mut *mut SiftScopePairMapC,
-) -> Result<(), sift_host::SiftError> {
+    pmr: &SiftScopePairMapC,
+    key_slice: &[i64],
+) -> Result<core::ptr::NonNull<SiftScopePairMapC>, sift_host::SiftError> {
     unsafe {
-        let (pmr, key_slice, meta) = {
-            let pmr = pm;
-            let ks = if nkeys == 0 || keys.is_null() {
-                &[][..]
-            } else {
-                sift_pg_base::guard::opt_slice(keys, nkeys as usize)
-            };
-            (pmr, ks, probe_meta(pmr.probe))
-        };
+        let meta = probe_meta(pmr.probe);
         let mut kept = Vec::new();
         if meta.lazy_keys {
             kept.extend_from_slice(key_slice);
@@ -162,18 +152,16 @@ pub unsafe fn sift_rs_f2a_spm_probed_subset(
                 }
             }
         }
-        let sub_ptr = palloc(size_of::<SiftScopePairMapC>(), true).cast::<SiftScopePairMapC>();
-        let sub = &mut *sub_ptr;
+        let sub = &mut *sift_pg_base::pg::alloc_typed::<SiftScopePairMapC>(1, true)?;
         sub.probe = pmr.probe;
         sub.from_btree = true;
         sub.nmembers = pmr.nmembers;
         sub.npairs = pmr.npairs;
         let alloc_n = kept.len().max(1);
-        sub.scope_keys = palloc(alloc_n * size_of::<i64>(), false).cast::<i64>();
+        sub.scope_keys = sift_pg_base::pg::alloc_typed::<i64>(alloc_n, false)?;
         sift_pg_base::guard::write_slice(sub.scope_keys, kept.as_ref());
         sub.nkeys = kept.len() as u32;
-        *out = sub_ptr;
-        Ok(())
+        Ok(core::ptr::NonNull::from(sub))
     }
 }
 pub(crate) unsafe fn spm_member_at_res(
@@ -312,7 +300,7 @@ pub unsafe fn sift_rs_f2a_spm_key_ordinal(
     unsafe { spm_key_ordinal_res(pm, key, &mut *out) }
 }
 pub unsafe fn sift_rs_f2a_spm_patched(
-    pm: *const SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     members: *const i64,
     nm: u32,
     now: *const SiftScopeMemberKeyC,
@@ -404,42 +392,41 @@ pub unsafe fn sift_rs_f2a_spm_free(pm: *mut SiftScopePairMapC) -> Result<(), sif
     Ok(())
 }
 pub(crate) unsafe fn spm_owners_res(
-    pm: *const SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     member: i64,
     out: &mut SiftScopeOwnersC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pmr = &*pm;
-        if !pmr.base.is_null() {
-            let tomb = if pmr.ntomb == 0 || pmr.tomb_members.is_null() {
+        if !pm.base.is_null() {
+            let tomb = if pm.ntomb == 0 || pm.tomb_members.is_null() {
                 &[][..]
             } else {
-                sift_pg_base::guard::opt_slice(pmr.tomb_members, pmr.ntomb as usize)
+                sift_pg_base::guard::opt_slice(pm.tomb_members, pm.ntomb as usize)
             };
             if tomb.binary_search(&member).is_err() {
-                return spm_owners_res(pmr.base, member, out);
+                return spm_owners_res(&*pm.base, member, out);
             }
         }
-        if !pmr.probe.is_null() {
+        if !pm.probe.is_null() {
             let has_lookup = {
-                sift_f2a_probe_bump_lookups(pmr.probe);
-                probe_meta(pmr.probe).has_lookup_member
+                sift_f2a_probe_bump_lookups(pm.probe);
+                probe_meta(pm.probe).has_lookup_member
             };
             if has_lookup {
                 let (mut first, mut end, mut found) = (0u64, 0u64, false);
-                sift_f2a_probe_lookup_member(pmr.probe, member, &mut first, &mut end, &mut found)?;
+                sift_f2a_probe_lookup_member(pm.probe, member, &mut first, &mut end, &mut found)?;
                 *out = if found { SiftScopeOwnersC { pm, pos: first, end } } else { crate::f2::cube::empty_owners() };
                 return Ok(());
             }
         }
         let mut at = 0u32;
-        spm_member_lower_bound_res(pmr, member, &mut at)?;
-        if at == pmr.nmembers {
+        spm_member_lower_bound_res(pm, member, &mut at)?;
+        if at == pm.nmembers {
             *out = crate::f2::cube::empty_owners();
             return Ok(());
         }
         let mut span = SiftScopeMemberSpanC::default();
-        spm_member_at_res(pmr, at, &mut span)?;
+        spm_member_at_res(pm, at, &mut span)?;
         *out = if span.id == member {
             SiftScopeOwnersC { pm, pos: span.first, end: span.end }
         } else {
