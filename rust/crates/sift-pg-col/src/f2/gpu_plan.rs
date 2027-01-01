@@ -1,4 +1,3 @@
-use crate::c::sift_host_alloc;
 use crate::f2::prefetch::CGranuleDesc;
 use crate::host::agg::sift_gpu_dead_count;
 use crate::host::types::CZone;
@@ -13,13 +12,14 @@ use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_DV_MASK_WORDS, SIFT_ZONE_NONE};
 use sift_abi::sorted::set_meets_i64;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_gpu::vk_types::{SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS, SIFT_VK_MAXKEYS};
 use sift_host::SiftError;
 use sift_pg_base::abi::agg_types::{
     CSiftAggSpec, CSiftGpuDictQual, CSiftStoreSchemaFull, CSiftVexprProg, CSiftVkTopk, SIFT_GPU_ZONE_TESTS,
     SIFT_VEXPR_MAX_MASKS,
 };
+use sift_pg_base::pg::{McxtOps, McxtRef};
 /// Full C-ABI mirror of `SiftGpuQuery` (`src/agg/ext.h`, size 736).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -293,8 +293,8 @@ fn zone_rules_out(qv: &CR3GpuQueryView, in_sorted: &[Option<Vec<i64>>], pp: &Pla
         false
     }
 }
+use crate::f2::gpu_plan_ops::sift_r3_gpu_dv_mask;
 pub use crate::host::f2_part::sift_r3_gpu_load_granule_view;
-pub use crate::{f2::gpu_plan_ops::sift_r3_gpu_dv_mask, f2::gpu_plan_ops::sift_r3_gpu_stage_has_pending};
 use crate::{
     host::f2_store::sift_r3_gpu_admit_part_pg, host::f2_store::sift_r3_gpu_key_prune_begin,
     host::f2_store::sift_r3_gpu_needs_heap_vet, host::f2_store::sift_r3_gpu_part_spans,
@@ -335,20 +335,16 @@ fn fold_signature(pv: &mut GpuPlanPriv) {
     }
     pv.sig = sig;
 }
-unsafe fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
-    if p.is_null() {
-        return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
-    }
-    Ok(p)
-}
-pub unsafe fn sift_rs_gpu_f2_plan(
-    q: *const c_void,
-    mcxt: *mut HostMemCtx,
-    out: *mut *mut CSiftGpuPlan,
-) -> Result<(), SiftError> {
+sift_pg_base::from_zeros!(CSiftGpuPlan);
+sift_pg_base::from_zeros!(CSiftVkGranule);
+
+/// The query and its relations must stay live until the plan is released.
+pub(super) unsafe fn sift_rs_gpu_f2_plan<'cx>(
+    query: &CSiftGpuQueryFull,
+    mcxt: McxtRef<'cx>,
+) -> Result<&'cx mut CSiftGpuPlan, SiftError> {
     unsafe {
+        let q = ptr::from_ref(query).cast();
         let mut qv = CR3GpuQueryView {
             rel: ptr::null_mut(),
             heap: ptr::null_mut(),
@@ -367,7 +363,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         };
         sift_r3_gpu_query_view(q, &mut qv);
         let ncols = qv.ncols.max(0) as usize;
-        let p_ptr = alloc_in(mcxt, core::mem::size_of::<CSiftGpuPlan>(), true)?.cast::<CSiftGpuPlan>();
+        let p = mcxt.zeroed::<CSiftGpuPlan>()?.leak();
         let pv_box = Box::new(GpuPlanPriv {
             rel: qv.rel,
             loc: qv.loc,
@@ -390,12 +386,12 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         let pv_raw = Box::into_raw(pv_box);
         let (mut plan_cx, mut load_cx) = (ptr::null_mut(), ptr::null_mut());
         let mut eb = SiftErrBuf::default();
-        let st = sift_r3_gpu_plan_cx_create(mcxt, pv_raw.cast(), &mut plan_cx, &mut load_cx, &mut eb);
+        let st = sift_r3_gpu_plan_cx_create(mcxt.as_ptr(), pv_raw.cast(), &mut plan_cx, &mut load_cx, &mut eb);
         if !st.is_ok() {
             sift_pg_base::guard::drop_raw_box(pv_raw);
             return Err(sift_pg_base::guard::err_from_buf(st, &eb));
         }
-        let (p, pv) = (&mut *p_ptr, &mut *pv_raw);
+        let pv = &mut *pv_raw;
         pv.plan_cx = plan_cx;
         pv.load_cx = load_cx;
         p.priv_ = pv_raw.cast();
@@ -417,9 +413,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         let (mut kp, mut kp_possible, mut kp_has_in) = (ptr::null_mut(), false, false);
         let mut kp_nkey = 0;
         sift_r3_gpu_key_prune_begin(q, plan_cx, &mut kp, &mut kp_possible, &mut kp_has_in, &mut kp_nkey)?;
-        let mut has_staged = false;
-        sift_r3_gpu_stage_has_pending(&*qv.rel, &mut has_staged);
-        if has_staged {
+        if crate::host::f2_store::sift_stage_has_pending(qv.rel) {
             copy_why(&mut p.why, b"this transaction has rows or deletes of its own staged");
         } else {
             let mut vet = false;
@@ -431,7 +425,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                 let mut xmin = 0u64;
                 sift_r3_gpu_plan_begin_walk(
                     q,
-                    mcxt,
+                    mcxt.as_ptr(),
                     plan_cx,
                     vet,
                     &mut walk,
@@ -551,9 +545,13 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         }
         let total_ng: usize = pv.parts.iter().map(|pp| pp.ng as usize).sum();
         let alloc_ng = total_ng.max(1);
-        p.gran = alloc_in(plan_cx, alloc_ng * core::mem::size_of::<CSiftVkGranule>(), true)?.cast();
-        p.chunk = alloc_in(plan_cx, alloc_ng * ncols.max(1) * core::mem::size_of::<CSiftVkChunk>(), true)?.cast();
-        p.est_chunk = alloc_in(plan_cx, alloc_ng * core::mem::size_of::<u32>(), true)?.cast();
+        let storage = McxtRef::from_raw(plan_cx);
+        let granules = storage.alloc_zeroed_slice::<CSiftVkGranule>(alloc_ng)?;
+        let chunks = storage.alloc_zeroed_slice::<CSiftVkChunk>(alloc_ng * ncols.max(1))?;
+        let estimates = storage.alloc_zeroed_slice::<u32>(alloc_ng)?;
+        p.gran = granules.as_mut_ptr();
+        p.chunk = chunks.as_mut_ptr();
+        p.est_chunk = estimates.as_mut_ptr();
         pv.part_of = vec![0u32; alloc_ng];
         pv.local = vec![0u32; alloc_ng];
         let mut seen = [false; SIFT_VK_MAXCOLS];
@@ -583,12 +581,11 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                 let gd = &*pv.parts[pi].gdir.add(gl as usize);
                 let pend_ptr =
                     if pv.parts[pi].pend.is_null() { ptr::null() } else { *pv.parts[pi].pend.add(gl as usize) };
-                let mut mask_buf = [0u64; SIFT_DV_MASK_WORDS];
-                let has_dg =
-                    sift_r3_gpu_dv_mask(&*qv.rel, pv.parts[pi].pin, gl, qv.snap.as_ref(), mask_buf.as_mut_ptr())?;
+                let mask = sift_r3_gpu_dv_mask(&*qv.rel, &*pv.parts[pi].pin.cast(), gl, qv.snap.as_ref())?;
                 let mut ndead = 0u32;
                 let mut dead_ptr: *const u32 = ptr::null();
-                if has_dg || !pend_ptr.is_null() {
+                if mask.is_some() || !pend_ptr.is_null() {
+                    let mut mask_buf = mask.unwrap_or([0; SIFT_DV_MASK_WORDS]);
                     if !pend_ptr.is_null() {
                         let pend = sift_pg_base::guard::opt_slice(pend_ptr, SIFT_DV_MASK_WORDS);
                         for w in 0..SIFT_DV_MASK_WORDS {
@@ -597,14 +594,11 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                     }
                     ndead = sift_gpu_dead_count(mask_buf.as_ptr());
                     if ndead > 0 {
-                        let dst =
-                            alloc_in(plan_cx, SIFT_DV_MASK_WORDS * core::mem::size_of::<u64>(), false)?.cast::<u64>();
-                        sift_pg_base::guard::copy_opt(mask_buf.as_ptr(), dst, SIFT_DV_MASK_WORDS);
-                        dead_ptr = dst.cast();
+                        dead_ptr = storage.alloc_slice(&mask_buf)?.as_ptr().cast();
                     }
                 }
                 p.ngran += 1;
-                let g = &mut *p.gran.add(gi);
+                let g = &mut granules[gi];
                 g.id = gi as u32;
                 g.nrows = u32::from(gd.nrows);
                 g.dead = dead_ptr;
@@ -618,9 +612,9 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                 let mut est = 0u32;
                 for c in 0..ncols {
                     let z = &*pv.parts[pi].zone[c].add(gl as usize);
-                    let ch_ptr = p.chunk.add(gi * ncols + c);
-                    g.col[c] = ch_ptr;
-                    (*ch_ptr).key = sift_gpu_chunk_key(
+                    let chunk = &mut chunks[gi * ncols + c];
+                    g.col[c] = ptr::from_ref(chunk);
+                    chunk.key = sift_gpu_chunk_key(
                         &qv.loc,
                         pv.parts[pi].part_id,
                         pv.parts[pi].part_gen,
@@ -630,7 +624,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                     est = est.wrapping_add(width_of(z, qv.kinds[c]) * u32::from(gd.nrows) + u32::from(gd.nrows) / 8);
                     fold_zone(p, c, z, u32::from(gd.nrows), qv.kinds[c], &mut seen);
                 }
-                *p.est_chunk.add(gi) = est;
+                estimates[gi] = est;
             }
             pv.parts[pi].nsel = p.ngran - pv.parts[pi].g0;
         }
@@ -645,8 +639,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         }
         fold_signature(pv);
         pv.loaded_lo = p.ngran;
-        *out = p_ptr;
-        Ok(())
+        Ok(p)
     }
 }
 

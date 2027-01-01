@@ -6,10 +6,12 @@ use crate::{
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_gpu::{SIFT_VK_MAXCOLS, SiftVkKey, SiftVkTabKey, wire_gran_meta};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 unsafe fn plan_private(plan: &CSiftGpuPlan) -> &GpuPlanPriv {
     unsafe { &*plan.priv_.cast() }
 }
@@ -73,36 +75,37 @@ pub unsafe extern "C" fn sift_gpu_f2_dict(p: *const CSiftGpuPlan, i: u32, slot: 
         pv.parts[i as usize].dict[slot as usize]
     }
 }
-pub unsafe fn sift_r3_gpu_stage_has_pending(rel: &HostRel, out: &mut bool) {
-    unsafe { *out = crate::host::f2_store::sift_stage_has_pending(rel.as_ptr()) };
-}
-pub unsafe fn sift_r3_gpu_dv_mask(
+pub(super) unsafe fn sift_r3_gpu_dv_mask(
     rel: &HostRel,
-    pin: *mut c_void,
+    pin: &sift_abi::handles::SiftF2PartPin,
     gl: u32,
     snap: Option<&sift_abi::HostSnap>,
-    mask_out: *mut u64,
-) -> Result<bool, SiftError> {
+) -> Result<Option<[u64; SIFT_DV_MASK_WORDS]>, SiftError> {
     unsafe {
         let mut dg = ptr::null();
-        crate::host::f2_part::sift_r3_pin_dv_granule(rel.as_ptr(), pin, gl, &mut dg)?;
+        crate::host::f2_part::sift_r3_pin_dv_granule(rel.as_ptr(), pin.as_ptr().cast(), gl, &mut dg)?;
         if dg.is_null() {
-            return Ok(false);
+            return Ok(None);
         }
+        let mut mask = [0; SIFT_DV_MASK_WORDS];
         let mut n = 0u16;
         sift_pg_base::host_result!(crate::host::f2_store::sift_r3_dv_mask64(
             dg,
             snap.map_or(ptr::null_mut(), sift_abi::HostSnap::as_ptr),
-            mask_out,
+            mask.as_mut_ptr(),
             &mut n
         ))?;
-        Ok(true)
+        Ok(Some(mask))
     }
 }
-pub unsafe fn sift_gpu_f2_plan(q: *const c_void, mcxt: *mut HostMemCtx) -> *mut CSiftGpuPlan {
+pub unsafe extern "C" fn sift_gpu_f2_plan(q: *const c_void, mcxt: *mut HostMemCtx) -> *mut c_void {
     unsafe {
-        let rel = *q.cast::<*mut c_void>();
-        pg_result_out(rel.cast(), ptr::null_mut(), |out| crate::f2::gpu_plan::sift_rs_gpu_f2_plan(q, mcxt, out))
+        let query = &*q.cast::<super::gpu_plan::CSiftGpuQueryFull>();
+        pg_result_out(query.rel, ptr::null_mut(), |out| {
+            let plan = super::gpu_plan::sift_rs_gpu_f2_plan(query, McxtRef::from_raw(mcxt))?;
+            *out = ptr::from_mut(plan).cast();
+            Ok(())
+        })
     }
 }
 pub unsafe extern "C" fn sift_gpu_f2_load(
