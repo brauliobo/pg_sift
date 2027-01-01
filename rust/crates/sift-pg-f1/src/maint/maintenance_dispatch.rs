@@ -317,7 +317,7 @@ pub(crate) unsafe fn roots_check_commit(
     }
 }
 pub(crate) unsafe fn run_worker_body_rs(
-    arg: &mut WorkerStepArg,
+    arg: Option<&mut WorkerStepArg>,
     cx: &sift_abi::HostMemCtx,
     name_slot: sift_pg_base::pg::borrow::PgRef<'_, c_void>,
     indexoid: u32,
@@ -387,7 +387,7 @@ pub(crate) unsafe fn run_worker_body_rs(
             }
             return Ok(());
         }
-        let ws = &mut *arg;
+        let ws = arg.ok_or_else(|| SiftError::invariant("missing worker step"))?;
         let idx = open_rx()?;
         if !idx.is_null() {
             let qc = pg::index_state(idx.cast());

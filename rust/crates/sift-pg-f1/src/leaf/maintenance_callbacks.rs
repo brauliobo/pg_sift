@@ -9,8 +9,8 @@ use crate::leaf::pg;
 use crate::maint::fold_hooks::fold_dead_cb_rs;
 use crate::maint::inspect_orch::ExtRowC;
 use crate::maint::maintenance_hooks::{
-    DirMutArg, ExtRowsC, NetStepC, SpaceC, col_net_write_rs, maint_adopt_switch_rs, maint_refill_switch_rs,
-    maint_set_roots_rs, maint_stamp_settled_rs, run_worker_body_rs,
+    DirMutArg, ExtRowsC, NetStepC, SpaceC, WorkerStepArg, col_net_write_rs, maint_adopt_switch_rs,
+    maint_refill_switch_rs, maint_set_roots_rs, maint_stamp_settled_rs, run_worker_body_rs,
 };
 use crate::maint::merge::hooks::{maint_buffer_request_rs, mrg_mostly_dead_rs};
 use crate::seg::core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
@@ -104,7 +104,13 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(id: u32, a: *mut c_void, b: *mut c_v
                 pg_global::result(|| {
                     let name_slot = sift_pg_base::pg::borrow::PgRef::from_raw(c)
                         .ok_or_else(|| sift_host::SiftError::invariant("missing name slot"))?;
-                    run_worker_body_rs(&mut *a.cast(), &*b.cast(), name_slot, u0 as u32, u1 as c_int)
+                    run_worker_body_rs(
+                        a.cast::<WorkerStepArg>().as_mut(),
+                        &*b.cast(),
+                        name_slot,
+                        u0 as u32,
+                        u1 as c_int,
+                    )
                 });
             }
         }
