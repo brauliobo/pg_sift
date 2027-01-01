@@ -18,7 +18,7 @@ use sift_bm25::bitmap::ContainerType;
 use sift_bm25::posting::postw_driver::{EmittedTermMeta, PostwDriver, PostwHost, SpoolSlot};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CStreamWriter;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg_leaf;
 
 #[derive(Debug)]
