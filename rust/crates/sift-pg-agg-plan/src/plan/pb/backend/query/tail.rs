@@ -102,7 +102,8 @@ pub struct SgcInfo {
     pub eq_op: u64,
     pub sort_op: u64,
 }
-pub fn sgc_info(p0: *mut PgNode) -> SgcInfo {
+pub fn sgc_info(p0: PgRef<'_, sys::SortGroupClause>) -> SgcInfo {
+    let p0 = p0.as_ptr().cast();
     let sgr = fd_get(p0, FD_SORTGROUPCLAUSE_TLESORTGROUPREF);
     let eo = fd_get(p0, FD_SORTGROUPCLAUSE_EQOP);
     let so = fd_get(p0, FD_SORTGROUPCLAUSE_SORTOP);
@@ -129,8 +130,7 @@ pub fn path_info(p0: Option<PgRef<'_, sys::Path>>) -> PathInfo {
     let rw = fd_get(p0, FD_PATH_ROWS);
     let sc = fd_get(p0, FD_PATH_STARTUP_COST);
     let tc = fd_get(p0, FD_PATH_TOTAL_COST);
-    let fake_tag: u32 = pt as u32;
-    let mapped = map_pb_tag((&raw const fake_tag).cast());
+    let mapped = mapped_tag(pt as i32);
     PathInfo {
         parent: par.cast(),
         params: pi,

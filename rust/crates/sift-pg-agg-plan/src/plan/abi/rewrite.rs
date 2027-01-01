@@ -489,10 +489,9 @@ impl CAggPlan {
         self.jexpr_last_order = 0;
         self.jexpr_unordered = false;
         self.cuts =
-            crate::plan::pb::misc_plan::export_slice_cuts(unsafe { PgRef::from_raw(exprs.as_ptr().cast()) }, unsafe {
-                PgRef::from_raw(having.map_or(ptr::null_mut(), |h| h.as_ptr().cast()))
-            })?
-            .cast();
+            crate::plan::pb::misc::slice_cuts_rs(unsafe { sift_pg_base::pg::context(ptr::null_mut()) }, exprs, having)?
+                .as_ptr()
+                .cast();
         Ok(())
     }
 
@@ -506,8 +505,7 @@ impl CAggPlan {
         unsafe { PgListRef::from_raw(self.dim_rels.cast()) }
     }
 
-    pub(crate) fn cut_list(&self) -> PgListRef<'_, sys::Node> {
-        // SAFETY: export_slice_cuts builds a list of expressions in this planner context.
+    pub(crate) fn cut_list(&self) -> PgListRef<'_, sys::Aggref> {
         unsafe { PgListRef::from_raw(self.cuts.cast()) }
     }
 

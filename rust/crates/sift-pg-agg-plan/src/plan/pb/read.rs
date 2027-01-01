@@ -126,7 +126,7 @@ pub fn native_read_cost_rs(root: RootOpt<'_>, rel: PgRef<'_, sys::RelOptInfo>) -
         0,
         core::ptr::null_mut(),
     )?;
-    pg_list_free(clauses.as_ptr().cast())?;
+    pg_list_free(clauses)?;
     let rows = clamp_row_est(selectivity * tuples);
     let rel_pages = f64::from(rel.pages());
     let pages = pg::pages_fetched(rows, rel_pages, ix_pages, root.as_ptr().cast())?;

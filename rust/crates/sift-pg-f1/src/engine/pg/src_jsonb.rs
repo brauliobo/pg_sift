@@ -7,7 +7,7 @@ use crate::engine::misc_orch::{codes_from_bits, keep_codes, keep_tags, undecided
 pub(crate) use crate::engine::pg::src_docs::sift_cpg_src_fill_heap_rows;
 use crate::engine::pg::src_docs::{
     BOOLOID, Document, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, RELKIND_INDEX, RELKIND_MATVIEW,
-    RELKIND_RELATION, SIFT_SB_PAGES, SIFT_SRC_DICT_ENTRY, SIFT_SRC_JT_PRESENT, SIFT_VEC_LEN, SiftTextQualC, TEXTOID,
+    RELKIND_RELATION, SIFT_SB_PAGES, SIFT_SRC_JT_PRESENT, SIFT_VEC_LEN, SiftTextQualC, TEXTOID,
     fetch_doc, nwords, sift_f1_src_fetch_row, src_bit,
 };
 use crate::engine::{
@@ -299,11 +299,10 @@ pub unsafe fn sift_f1_src_text_pass(s: &mut SiftF1SrcC<'_>) -> bool {
                         );
                         codes_from_bits(&lut, q.negate, opt_slice_mut(pass, d.n as usize));
                     } else {
-                        let mut buf = [0u8; SIFT_SRC_DICT_ENTRY];
+                        let mut buf = None;
                         for c in 0..d.n {
-                            let rs = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 22, p0: v.dict.cast_mut(), u32s_0: c, p1: buf.as_mut_ptr()).try_run()?;
-                            *pass.add(c as usize) =
-                                sift_pg_agg_exec::host::sift_text_qual_holds(s.texts[ti].q, rs.p2.cast(), rs.u32s_1);
+                            let bytes = crate::store_run::batch::srcdict_lookup(d, c, &mut buf)?;
+                            *pass.add(c as usize) = sift_pg_agg_exec::host::sift_text_qual_holds(&*s.texts[ti].q, bytes);
                         }
                     }
                 }

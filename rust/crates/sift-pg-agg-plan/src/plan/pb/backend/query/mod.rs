@@ -103,11 +103,11 @@ const PB_PLAN_MAP: [u8; 49] = {
 };
 
 #[inline]
-pub fn map_pb_tag(p: *const sift_abi::PgNode) -> u64 {
-    if p.is_null() {
-        return 0;
-    }
-    let (_, ast, plan, path, _) = node_tags(p, false);
+pub fn map_pb_tag(p: crate::plan::pb::Expr<'_>) -> u64 {
+    p.map_or(0, |node| mapped_tag(read::node_tag(node.as_ptr()) as i32))
+}
+fn mapped_tag(tag: i32) -> u64 {
+    let [ast, plan, path] = sift_pg_sys::pg_ap_tags(tag);
     if let Some(&v) = PB_AST_MAP.get(ast as usize)
         && v != 0
     {
@@ -272,14 +272,6 @@ pub fn planner_info(root: Option<PgRef<'_, sys::PlannerInfo>>) -> PlannerInfo {
         query_level: ql as i64,
     }
 }
-#[inline]
-pub fn planner_rt(root: Option<PgRef<'_, sys::PlannerInfo>>, u0: u64) -> *mut sift_abi::PgNode {
-    root.filter(|r| !r.simple_rte_array().is_null() && u0 != 0).and_then(|r| r.rte(u0.try_into().ok()?)).as_ptr().cast()
-}
-#[inline]
-pub fn planner_rel(root: Option<PgRef<'_, sys::PlannerInfo>>, i0: i64) -> *mut sift_abi::HostRelOptInfo {
-    root.filter(|_| i0 > 0).and_then(|r| r.rel(i0.try_into().ok()?)).as_ptr().cast()
-}
 #[derive(Clone, Copy, Debug, Default)]
 pub struct QueryInfo {
     pub rtable: *mut PgList,
@@ -434,16 +426,6 @@ pub fn restrict_info(p0: Option<PgRef<'_, sys::RestrictInfo>>) -> RestrictInfo {
     }
 }
 #[derive(Clone, Copy, Debug, Default)]
-pub struct VarInfo {
-    pub nulling_rels: *mut sift_abi::PgNode,
-    pub varno: u64,
-    pub typid: u64,
-    pub levelsup: u64,
-    pub collation: u64,
-    pub attno: i64,
-    pub typmod: i64,
-}
-#[derive(Clone, Copy, Debug, Default)]
 pub struct ConstInfo {
     pub typid: u64,
     pub is_null: u64,
@@ -510,17 +492,5 @@ pub fn query_lists(p0: Option<PgRef<'_, sys::Query>>) -> QueryLists {
         ctes: read::query_cte_list(p0).cast(),
         jointree: read::query_jointree(p0).cast(),
         set_operations: read::query_set_operations(p0).cast(),
-    }
-}
-pub fn var_info(p0: *const sift_abi::PgNode) -> VarInfo {
-    let p0 = p0.cast_mut();
-    VarInfo {
-        nulling_rels: read::var_nulling(p0).cast(),
-        varno: read::var_no(p0),
-        typid: read::var_type(p0),
-        levelsup: read::var_levelsup(p0),
-        collation: read::var_collid(p0),
-        attno: read::var_attno(p0) as i64,
-        typmod: read::var_typmod(p0) as i64,
     }
 }

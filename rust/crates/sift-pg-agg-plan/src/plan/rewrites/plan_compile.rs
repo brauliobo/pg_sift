@@ -503,7 +503,7 @@ pub fn compile_aggs(ap: &mut CAggPlan, e: PgRef<'_, sys::Node>, order: i32) -> R
                 continue;
             }
             if t == TAG_AGGREF {
-                n = crate::plan::pb::misc::cut_find_rs(ap.cut_list().as_ptr().cast(), n)?;
+                n = crate::plan::pb::misc::cut_find_rs(ap.cut_list(), crate::pg::required_node(&n)?)?.as_ptr().cast();
             }
             let Some(n_r) = PgRef::from_raw(n.cast()) else {
                 continue;

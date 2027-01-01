@@ -7,7 +7,7 @@ use super::refuse::{
 use super::{
     PB_TAG_AGG as TAG_AGG, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN, PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN,
     PB_TAG_INDEX_SCAN as TAG_INDEX_SCAN, PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PlanOpt, StmtOpt,
-    TAG_BITMAP_INDEX_SCAN, TAG_EXECUTESTMT, TAG_GROUP, backend, cstr_opt, node_tag, pg_copy_object, pg_lappend, tag_of,
+    TAG_BITMAP_INDEX_SCAN, TAG_EXECUTESTMT, TAG_GROUP, backend, cstr_opt, node_tag, pg_copy_ref, pg_lappend, tag_of,
 };
 use crate::pg::NodeOpt;
 use crate::plan::consts::{
@@ -278,7 +278,7 @@ pub fn explain_why_rs(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
     });
     sync_explain_flag(true);
     let run_res = (|| -> Result<(), SiftError> {
-        if node_tag(stmt.cast()) == TAG_EXECUTESTMT {
+        if node_tag(crate::pg::planner_node(&stmt.cast())) == TAG_EXECUTESTMT {
             let ([eraw, qstr, stmt_list, ptypes, params, cplan, estate], nparams) =
                 unsafe { backend::run::prepared_plan(PgRef::from_raw(stmt), PgRef::from_raw(sql.cast()))? };
             // SAFETY: the prepared plan holds its statement, types and parameters until it is released.
@@ -303,11 +303,10 @@ pub fn explain_why_rs(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
             let released = backend::run::release_plan(cplan, estate);
             inner_res.and(released)
         } else {
-            let again_raw = pg_copy_object(raw.cast())?;
+            let again_raw = pg_copy_ref(unsafe { PgRef::from_raw(raw.cast()) })?;
             let stmts = backend::run::plan_queries(raw.cast(), sql.cast())?;
             // SAFETY: the copy and the statements stay in the planner context.
-            let (again_raw, stmts) =
-                unsafe { (PgRef::from_raw(again_raw), PgListRef::<sys::Node>::from_raw(stmts.cast())) };
+            let stmts = unsafe { PgListRef::<sys::Node>::from_raw(stmts.cast()) };
             for ps in stmts.of::<sys::PlannedStmt>().filter(|ps| ps.command_type() == sys::CmdType::CMD_SELECT) {
                 why_select(again_raw, query, ps, None, 0, None)?;
             }

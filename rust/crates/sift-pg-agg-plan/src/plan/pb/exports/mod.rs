@@ -144,7 +144,11 @@ pub unsafe extern "C" fn sift_agg_note_preagg_used(oid: u32) {
     planner_entry(|| refuse::export_note_preagg_used(oid))
 }
 pub unsafe extern "C" fn sift_agg_cut_desc(b: *mut PgNode, a: *mut PgNode) {
-    planner_entry(|| crate::plan::pb::misc::cut_desc_rs(b.cast(), unsafe { PgRef::from_raw(a.cast_const().cast()) }))
+    planner_entry(|| {
+        crate::plan::pb::misc::cut_desc_rs(unsafe { PgRef::from_raw(b.cast()) }, unsafe {
+            PgRef::from_raw(a.cast_const().cast())
+        })
+    })
 }
 pub(crate) use super::misc::hybrid_par_shape_ok_rs as sift_hybrid_par_shape_ok;
 pub unsafe extern "C" fn sift_text_qual_of(
@@ -168,11 +172,19 @@ pub unsafe extern "C" fn sift_scope_memo_publish(s: *mut PgNode, cx: *mut PgNode
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_memo_oldest(ctx: *mut PgNode) -> u64 {
-    planner_entry(|| misc::scope_memo_oldest_rs(unsafe { PgRef::from_raw(ctx.cast()) }))
+    planner_entry(|| {
+        let ring = unsafe { super::backend::query::node_fields::memo_ring(PgRef::from_raw(ctx)) };
+        Ok(misc::oldest_memo_slot(ring)?.map_or(u64::MAX, |slot| super::backend::query::node_fields::memo_slot(slot).1))
+    })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_memo_evict_oldest(ctx: *mut PgNode) -> bool {
-    planner_entry(|| misc::scope_memo_evict_oldest_rs(unsafe { PgRef::from_raw(ctx.cast()) }))
+    planner_entry(|| {
+        let ring = unsafe { super::backend::query::node_fields::memo_ring(PgRef::from_raw(ctx)) };
+        let Some(slot) = misc::oldest_memo_slot(ring)? else { return Ok(false) };
+        super::backend::run::path_properties::clear_memo(slot)?;
+        Ok(true)
+    })
 }
 pub unsafe extern "C" fn sift_scope_memo_register(reg: *mut PgNode, k: *mut PgNode) {
     planner_entry(|| {
@@ -316,9 +328,9 @@ pub unsafe fn sift_hybrid_par_can_parallel(
         rk,
         k,
         ks,
-        qs.as_ptr().cast(),
-        ql.as_ptr().cast(),
-        cl.as_ptr().cast(),
+        super::node_list(qs),
+        super::node_list(ql),
+        super::node_list(cl),
     )
 }
 pub unsafe fn sift_hybrid_par_add_partial(

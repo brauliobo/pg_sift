@@ -1,6 +1,6 @@
 use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
-use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgNode};
+use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
@@ -27,9 +27,7 @@ use crate::plan::host::client::{
 use crate::plan::host::fields::*;
 use crate::plan::host::{inspect, pg};
 use crate::plan::ir::emit_cost::sift_agg_plan_read_share;
-use crate::plan::pb::exports::card::{
-    sift_agg_card_leaf, sift_agg_cte_root, sift_agg_lead_heap_att, sift_agg_reads_other_score,
-};
+use crate::plan::pb::exports::card::{sift_agg_card_leaf, sift_agg_cte_root, sift_agg_lead_heap_att};
 use crate::plan::pb::exports::join::sift_agg_range_join_list_vals;
 use crate::plan::qual::exports::sift_agg_json_member;
 use crate::plan::scope::pg::store;
@@ -62,15 +60,6 @@ pub fn elem_op(ty: u32, strat: i64) -> Result<u64, SiftError> {
         return Ok(0);
     }
     pg::family_member(tc.btree_family, tc.input_type, tc.input_type, strat)
-}
-pub fn unsafe_relation(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo, relid: u64) -> Result<u64, SiftError> {
-    let hit = crate::ile::safety::query_has_rls_root_impl(planner_node(&root.cast()))?
-        || !crate::ile::safety::rel_security_ok_impl(
-            crate::pg::required_node(&root.cast())?,
-            crate::pg::planner_node(&rel.cast()),
-        )?
-        || unsafe { sift_agg_reads_other_score(PgRef::from_raw(root.cast()), (relid) as u32) }.map(u64::from)? != 0;
-    Ok(u64::from(hit))
 }
 #[derive(Debug, Default)]
 pub struct TextOperatorResult {

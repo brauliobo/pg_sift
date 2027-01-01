@@ -81,14 +81,14 @@ unsafe extern "C" {
     fn sift_ap_release_plan(cached: *mut c_void, estate: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
 }
 pub fn fill_scope_rel(dst: *mut sift_abi::PgNode, v: &ScopeRelDecl) -> Result<(), SiftError> {
-    use crate::plan::pb::pg_pstrdup;
+    use sift_pg_base::pg::gateway::pstrdup_checked;
     let optional = |s: Option<&str>| {
-        s.map(pg_pstrdup).transpose().map(|p| p.unwrap_or(ptr::null_mut()).cast::<sift_abi::PgNode>())
+        s.map(pstrdup_checked).transpose().map(|p| p.unwrap_or(ptr::null_mut()).cast::<sift_abi::PgNode>())
     };
     fd_set_ptr(dst, FD_SIFTSCOPEREL_SCHEMA, optional(v.schema.as_deref())?);
-    fd_set_ptr(dst, FD_SIFTSCOPEREL_NAME, pg_pstrdup(&v.name)?.cast::<sift_abi::PgNode>());
-    fd_set_ptr(dst, FD_SIFTSCOPEREL_A, pg_pstrdup(&v.col_a)?.cast::<sift_abi::PgNode>());
-    fd_set_ptr(dst, FD_SIFTSCOPEREL_B, pg_pstrdup(&v.col_b)?.cast::<sift_abi::PgNode>());
+    fd_set_ptr(dst, FD_SIFTSCOPEREL_NAME, pstrdup_checked(&v.name)?.cast::<sift_abi::PgNode>());
+    fd_set_ptr(dst, FD_SIFTSCOPEREL_A, pstrdup_checked(&v.col_a)?.cast::<sift_abi::PgNode>());
+    fd_set_ptr(dst, FD_SIFTSCOPEREL_B, pstrdup_checked(&v.col_b)?.cast::<sift_abi::PgNode>());
     fd_set_ptr(dst, FD_SIFTSCOPEREL_INDEX_NAME, optional(v.index_name.as_deref())?);
     Ok(())
 }
@@ -259,14 +259,14 @@ pub(crate) fn not_null_indexes(oid: u64, att: i64) -> Result<(*mut PgNode, bool,
     let indexes = if valid { pg::relation_indexes(rel)? } else { ptr::null_mut() };
     Ok((rel, valid, indexes))
 }
-pub(crate) fn literal_bytes(value: PgRef<'_, sys::Const>) -> Result<(*mut u8, u32), SiftError> {
+pub(crate) fn literal_bytes<'a>(
+    cx: sift_pg_base::pg::McxtRef<'a>,
+    value: PgRef<'_, sys::Const>,
+) -> Result<&'a [u8], SiftError> {
+    use sift_pg_base::pg::McxtOps as _;
     let ap = pg::packed_bytes(value.constvalue() as u64)?;
-    let ln = ap.len as u32;
-    let dst = pg::alloc(u64::from(ln.max(1)))?;
-    if ln > 0 {
-        unsafe { sift_pg_base::guard::copy_opt(ap.data.cast::<u8>(), dst.cast::<u8>(), ln as usize) };
-    }
-    Ok((dst.cast(), ln))
+    let bytes = unsafe { crate::guard::opt_slice(ap.data.cast::<u8>(), ap.len as usize) };
+    Ok(cx.alloc_slice(bytes)?)
 }
 pub(crate) fn constant_double(value: PgRef<'_, sys::Const>) -> Result<(bool, f64), SiftError> {
     let number = pg::finite_double(value.constvalue() as *mut PgNode)?;

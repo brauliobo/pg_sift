@@ -1,9 +1,6 @@
 use super::backend::query;
 use super::range::{range_join_clause_vars, range_join_dim_range_consts, range_join_list_vals, range_join_strip_var};
-use super::{
-    PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, backend, list_len, node_tag, opt_abi, pg_equal,
-    sys_ref, walk_query_tree,
-};
+use super::{WalkCtrl, backend, list_len, node_tag, opt_abi, pg_equal, sys_ref, walk_query_tree};
 use crate::hooks::{
     scope_spec_extra_ints, scope_spec_ints, sift_rs_scope_spec_unpack_extra_body,
     sift_rs_scope_spec_unpack_extra_counts, sift_rs_scope_spec_unpack_prim_body, sift_rs_scope_spec_unpack_prim_hdr,
@@ -186,7 +183,7 @@ pub(super) fn range_join_periods_rs(
     Ok((periods.window_days > 0.0 && periods.att > 0).then_some(periods))
 }
 fn win_frame_off_const(n: *const PgNode) -> Option<i64> {
-    if n.is_null() || node_tag(n) != TAG_CONST {
+    if n.is_null() || node_tag(crate::pg::planner_node(&n.cast_mut())) != TAG_CONST {
         return None;
     }
     let ci = query::const_info(planner_node(&n.cast_mut()));
@@ -408,19 +405,21 @@ fn scope_rw_see_table(relid: u32, seen: &mut HashSet<u32>, keys: &mut ScopeKeys)
     }
     Ok(())
 }
-fn scope_rw_tables(
-    n: *mut PgNode,
-    visit: &mut impl FnMut(*mut PgNode) -> Result<bool, SiftError>,
+fn scope_rw_tables<'a>(
+    n: super::Expr<'a>,
+    visit: &mut impl FnMut(PgRef<'a, sys::RangeTblEntry>) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
-    walk_query_tree(n, QTW_EXAMINE_RTES_BEFORE, &mut |node, tag| {
-        if tag != TAG_RTE {
-            return Ok(WalkCtrl::Recurse);
-        }
-        Ok(if visit(node)? { WalkCtrl::Stop } else { WalkCtrl::Skip })
+    walk_query_tree(n, QTW_EXAMINE_RTES_BEFORE, &mut |node, _| {
+        let Some(rte) = node.and_then(PgRef::cast::<sys::RangeTblEntry>) else { return Ok(WalkCtrl::Recurse) };
+        Ok(if visit(rte)? { WalkCtrl::Stop } else { WalkCtrl::Skip })
     })
 }
-fn scope_rw_table(n: *mut PgNode, seen: &mut HashSet<u32>, keys: &mut ScopeKeys) -> Result<bool, SiftError> {
-    let rti = query::rte_info(planner_node(&n));
+fn scope_rw_table(
+    n: PgRef<'_, sys::RangeTblEntry>,
+    seen: &mut HashSet<u32>,
+    keys: &mut ScopeKeys,
+) -> Result<bool, SiftError> {
+    let rti = query::rte_info(Some(n));
     if rti.kind == RTE_RELATION && rti.relkind == RELKIND_RELATION {
         scope_rw_see_table(rti.relid as u32, seen, keys)?;
     } else if rti.kind == RTE_RELATION && rti.relkind == RELKIND_PARTITIONED_TABLE {
@@ -434,26 +433,29 @@ fn scope_rw_table(n: *mut PgNode, seen: &mut HashSet<u32>, keys: &mut ScopeKeys)
     Ok(false)
 }
 impl ScopeRewrite for PgOnlyHost {
-    type Node = PgNode;
-    fn collect_scopes(&self, root: *mut PgNode) -> Result<ScopeKeys, SiftError> {
+    type Query<'a> = PgRef<'a, sys::Query>;
+    fn query_parts(&self, query: Self::Query<'_>) -> (u64, u64) {
+        (query.rtable().as_ptr() as u64, query.jointree().as_ptr() as u64)
+    }
+    fn collect_scopes(&self, root: Self::Query<'_>) -> Result<ScopeKeys, SiftError> {
         let mut seen = HashSet::new();
         let mut keys = ScopeKeys::default();
-        scope_rw_tables(root.cast(), &mut |n| scope_rw_table(n, &mut seen, &mut keys))?;
+        scope_rw_tables(Some(root.node()), &mut |n| scope_rw_table(n, &mut seen, &mut keys))?;
         Ok(keys)
     }
-    fn queries(&self, root: *mut PgNode) -> Result<Vec<*mut PgNode>, SiftError> {
+    fn queries<'a>(&self, root: Self::Query<'a>) -> Result<Vec<Self::Query<'a>>, SiftError> {
         let mut queries = Vec::new();
-        walk_query_tree(root.cast(), 0, &mut |node, tag| {
-            if tag == TAG_QUERY {
-                queries.push(node.cast());
+        walk_query_tree(Some(root.node()), 0, &mut |node, _| {
+            if let Some(q) = node.and_then(PgRef::cast::<sys::Query>) {
+                queries.push(q);
             }
             Ok(WalkCtrl::Recurse)
         })?;
         Ok(queries)
     }
     fn reads_relations(&self, query: u64, relations: &HashSet<u32>) -> Result<bool, SiftError> {
-        scope_rw_tables(query as *mut _, &mut |n| {
-            let rte = query::rte_info(planner_node(&n));
+        scope_rw_tables(planner_node(&crate::pg::node_ptr(query)), &mut |n| {
+            let rte = query::rte_info(Some(n));
             Ok(rte.kind == RTE_RELATION && relations.contains(&(rte.relid as u32)))
         })
     }
@@ -465,7 +467,7 @@ impl ScopeRewrite for PgOnlyHost {
     }
     fn set_quals(&self, jointree: u64, quals: u64) {
         if let Some(tree) = planner_node(&crate::pg::node_ptr(jointree)) {
-            query::node_fields::set_quals(tree, quals as *mut _);
+            query::node_fields::set_quals(tree, crate::pg::planner_node(&(quals as *mut _)));
         }
     }
 }
@@ -534,7 +536,7 @@ pub(super) fn win_datum_rs(s_p: NodeOpt<'_>, f: i32, v_p: NodeOpt<'_>) -> Result
     }
 }
 pub fn scope_rewrite_rs(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, SiftError> {
-    run_scope_rewrite(&PgOnlyHost, q.as_ptr().cast())
+    q.map_or(Ok(false), |q| run_scope_rewrite(&PgOnlyHost, q))
 }
 pub(super) fn export_datebin_raise(s: u32) -> Result<(), SiftError> {
     crate::plan::host::pg::datebin_check(u64::from(s))

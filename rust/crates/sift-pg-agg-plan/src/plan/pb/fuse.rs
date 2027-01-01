@@ -1,5 +1,5 @@
 use super::backend::query;
-use super::{backend, bms_is_member, pg_equal, pg_lappend_ref, pg_mcxt_delete, switch_cx};
+use super::{backend, pg_equal, pg_lappend_ref, pg_mcxt_delete, switch_cx};
 use crate::pg::NodeOpt;
 use crate::plan::consts::{BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR};
 use crate::plan::host::pg;
@@ -147,7 +147,9 @@ pub fn fuse_describe_rs(
     let mut lead = PgListRef::NIL;
     for q in indexqual.iter().flatten() {
         let ex = pg::ast_varattnos(q.as_ptr().cast(), INDEX_VAR as u64)?;
-        if bms_is_member(lead_att - FIRST_LOW_INVALID_HEAP_ATT, ex.cast()) {
+        if unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(ex.cast()) }
+            .contains((lead_att - FIRST_LOW_INVALID_HEAP_ATT) as u32)
+        {
             lead = pg_lappend_ref(lead, Some(q))?;
         }
     }
@@ -227,7 +229,7 @@ pub fn fuse_gates_fit_rs(c: NodeOpt<'_>) -> Result<bool, SiftError> {
         Ok(true)
     })();
     drop(_old_mcxt);
-    let _ = pg_mcxt_delete(cx.as_ptr());
+    let _ = pg_mcxt_delete(cx);
     res
 }
 pub fn fuse_prep_pass_rs<'a>(

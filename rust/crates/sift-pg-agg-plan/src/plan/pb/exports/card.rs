@@ -116,7 +116,7 @@ pub unsafe extern "C" fn sift_agg_index_advice(b: *mut PgNode, s: *mut PgNode) -
         let Some(sql) = crate::plan::pb::gsets::index_advice_rs(PgRef::from_raw(b), sp)? else {
             return Ok(core::ptr::null_mut());
         };
-        Ok(crate::plan::pb::pg_pstrdup(&sql)?.cast())
+        Ok(sift_pg_base::pg::gateway::pstrdup_checked(&sql)?.cast())
     })
 }
 pub unsafe extern "C" fn sift_agg_compile_aggregate(

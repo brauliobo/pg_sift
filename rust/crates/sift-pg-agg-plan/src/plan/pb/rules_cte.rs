@@ -2,8 +2,8 @@ use super::backend::query;
 use super::rules::normal_cost_rs;
 use super::{
     Expr, PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, PB_TAG_JOINEXPR as TAG_JOINEXPR,
-    PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, backend, list_len, pg_check_interrupts, pg_equal,
-    pg_expr_mut, pg_lappend_ref, walk_query_tree,
+    PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, backend, pg_check_interrupts, pg_equal, pg_expr_mut,
+    pg_lappend_ref, walk_query_tree,
 };
 use crate::pg::NodeOpt;
 use crate::pg::planner_node;
@@ -151,8 +151,8 @@ pub fn cte_rewrite_rs(
             }
             if dirty {
                 feats = QueryFeatState::default();
-                walk_query_tree(q.as_ptr().cast(), QTW_EXAMINE_RTES_BEFORE, &mut |n, tag| {
-                    query_features(unsafe { PgRef::from_raw(n) }, tag, &mut feats)
+                walk_query_tree(q.map(PgRef::node), QTW_EXAMINE_RTES_BEFORE, &mut |n, tag| {
+                    query_features(crate::pg::opt_abi(n), tag, &mut feats)
                 })?;
                 dirty = false;
             }
@@ -261,7 +261,8 @@ fn key_bit_of(p: NodeOpt<'_>, ref_id: u32) -> i32 {
     let pi = query::planner_info(planner_node(&api.root.cast()));
     let proc_gc = pi.group_clause;
     let key_bit = api.key_bit.cast::<i32>();
-    for (i, sgc) in list_ptrs(proc_gc.cast()).enumerate() {
+    for (i, sgc) in unsafe { PgListRef::<sys::SortGroupClause>::from_raw(proc_gc.cast()) }.iter().enumerate() {
+        let Some(sgc) = sgc else { continue };
         let si = query::tail::sgc_info(sgc);
         if si.sort_ref as u32 == ref_id {
             return unsafe { *key_bit.add(i) };
@@ -277,21 +278,18 @@ pub(crate) fn const_grouping_ok_rs(p: NodeOpt<'_>, gf: NodeOpt<'_>) -> Result<bo
     }
     let ti = query::tail::tle_info(planner_node(&tm));
     let seen = ti.expr;
-    if super::node_tag(seen) != TAG_GROUPINGFUNC {
+    if super::node_tag(planner_node(&seen)) != TAG_GROUPINGFUNC {
         return Ok(true);
     }
     let s_refs = query::node_fields::grouping_refs(planner_node(&seen));
-    let g_refs = query::node_fields::grouping_refs(planner_node(&gf.as_ptr().cast()));
-    let n = list_len(crate::pg::planner_node(&s_refs));
-    if n != list_len(crate::pg::planner_node(&g_refs)) {
+    let g_refs = query::node_fields::grouping_refs(super::typed(gf));
+    if s_refs.len() != g_refs.len() {
         return Ok(false);
     }
     let sp = query::node_fields::spec_info(api.spec);
     let nsets = sp.sets_count as usize;
     let masks = if nsets > 0 { unsafe { crate::guard::opt_slice(sp.sets, nsets) } } else { &[] };
-    for (sr, gr) in unsafe {
-        sift_pg_base::pg::ast::list_iter_int(s_refs.cast()).zip(sift_pg_base::pg::ast::list_iter_int(g_refs.cast()))
-    } {
+    for (sr, gr) in s_refs.iter().zip(g_refs) {
         let ba = key_bit_of(p, sr as u32);
         let bb = key_bit_of(p, gr as u32);
         if !const_key_same_set_presence(masks, ba, bb) {
@@ -344,7 +342,7 @@ pub(super) fn const_key_groupings_rs<'a>(
         if c.constisnull() || const_key_all_sets_have(masks, kb) {
             continue;
         }
-        let si = query::tail::sgc_info(sgc);
+        let si = query::tail::sgc_info(crate::pg::required_node(&sgc)?);
         let call = grouping_call(c, si.sort_ref as u32)?;
         let mut dup = false;
         for seen in groups.iter() {
@@ -407,7 +405,7 @@ pub(super) fn const_keys_output_rs<'a>(
             phvs.push(copy);
             out_expr = Some(copy);
         }
-        query::node_fields::set_target_expr(crate::pg::required_node(&te.as_ptr().cast())?, out_expr.as_ptr().cast());
+        query::node_fields::set_target_expr(crate::pg::required_node(&te.as_ptr().cast())?, out_expr);
     }
     let qual = phv_mut(qual, &phvs)?;
     Ok((phv_mut(tlist.node(), &phvs)?, qual))

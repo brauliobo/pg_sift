@@ -213,7 +213,7 @@ pub fn sets_groups_rs(
                 total += 1.0;
             } else {
                 let g = est_one(set_exprs);
-                let _ = pg_list_free(set_exprs.as_ptr().cast());
+                let _ = pg_list_free(set_exprs);
                 total += g?;
             }
         }
@@ -351,8 +351,8 @@ fn clause_indexed(
     ri: PgRef<'_, sys::RestrictInfo>,
 ) -> Result<bool, SiftError> {
     let attrs = pg::ast_varattnos(ri.clause().as_ptr().cast(), relid.into())?;
-    for a in crate::plan::pb::bms_members((attrs).cast()) {
-        let att = (a + FIRST_LOW_INVALID_HEAP_ATT) as i16;
+    for a in unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(attrs.cast()) } {
+        let att = (a as i32 + FIRST_LOW_INVALID_HEAP_ATT) as i16;
         if tid_ok && att == SELF_ITEM_POINTER_ATTNO {
             continue;
         }

@@ -54,10 +54,10 @@ fn having_disallowed_walk(n: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftE
     };
     pg_check_interrupts()?;
     let np = n.as_ptr().cast();
-    let tag = node_tag(np);
+    let tag = node_tag(Some(n));
     if tag == TAG_LIST
         && list_len(crate::pg::planner_node(&np)) > 0
-        && node_tag(list_first(crate::pg::planner_list(&np)).as_ptr().cast::<sift_abi::PgNode>()) == TAG_CONST
+        && node_tag(list_first(crate::pg::planner_list(&np))) == TAG_CONST
     {
         return Ok(false);
     }
@@ -424,13 +424,13 @@ fn asked_walk(n: Option<PgRef<'_, sys::Node>>, asked: &mut i32) -> Result<bool, 
         return Ok(false);
     };
     let np = n.as_ptr().cast();
-    let tag = node_tag(np);
+    let tag = node_tag(Some(n));
     if tag == TAG_QUERY {
         return Ok(false);
     }
     if tag == TAG_LIST
         && list_len(crate::pg::planner_node(&np)) > 0
-        && node_tag(list_first(crate::pg::planner_list(&np)).as_ptr().cast::<sift_abi::PgNode>()) == TAG_CONST
+        && node_tag(list_first(crate::pg::planner_list(&np))) == TAG_CONST
     {
         return Ok(false);
     }
@@ -556,11 +556,7 @@ pub fn factor_constants_rs(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, Sif
     let mut changed = false;
     let new_tl = factor_mut(q.target_list().node(), &mut changed)?;
     let new_hq = factor_mut(q.having_qual(), &mut changed)?;
-    query::node_fields::set_targets(
-        crate::pg::opt_abi(Some(q)),
-        new_tl.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
-        new_hq.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
-    );
+    query::node_fields::set_targets(crate::pg::opt_abi(Some(q)), new_tl, new_hq);
     Ok(changed)
 }
 fn other_score_walk(n: NodeOpt<'_>, relid: u32, score_fn: u64, max_score_fn: u64) -> Result<bool, SiftError> {

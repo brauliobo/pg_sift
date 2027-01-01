@@ -30,6 +30,6 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_win_frame(wc: *mut sift_pg_base::sys::pg::WindowClause, rg: *mut core::ffi::c_void, hf: *mut core::ffi::c_void, fr: *mut core::ffi::c_void) -> bool;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_win_rolling_frame(wc: *mut sift_pg_base::sys::pg::WindowClause, o: *mut core::ffi::c_void) -> bool;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_window_open(cx: *mut sift_abi::HostMemCtx, sp: *mut core::ffi::c_void, sr: *mut sift_abi::handles::SiftAggSource, cy: *mut core::ffi::c_void, em: *mut core::ffi::c_void, ea: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_text_qual_holds(q: *const sift_abi::handles::SiftTextQual, p: *const u8, len: u32) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_text_qual_holds(q: &sift_abi::handles::SiftTextQual, bytes: &[u8]) -> bool;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_agg_fetch_cost(is_table: bool) -> f64;
 }

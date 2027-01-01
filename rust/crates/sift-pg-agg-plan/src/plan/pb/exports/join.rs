@@ -60,7 +60,7 @@ pub unsafe extern "C" fn sift_agg_calendar_step(e: *mut PgNode, ri: u32, c: *mut
 pub unsafe extern "C" fn sift_agg_step_text(us: i64) -> *mut core::ffi::c_char {
     planner_entry(|| match qual_fuse::step_text_rs(us) {
         qual_fuse::StepText::Static(s) => Ok(s.as_ptr().cast_mut()),
-        qual_fuse::StepText::Owned(s) => crate::plan::pb::pg_pstrdup(&s),
+        qual_fuse::StepText::Owned(s) => sift_pg_base::pg::gateway::pstrdup_checked(&s),
     })
 }
 pub unsafe extern "C" fn sift_agg_json_exception_read(

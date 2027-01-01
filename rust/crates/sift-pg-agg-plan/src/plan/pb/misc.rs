@@ -1,6 +1,6 @@
 use super::Expr;
 use super::backend::query;
-use super::{backend, pg_equal, pg_expr_walk, pg_lappend, pg_palloc};
+use super::{backend, pg_equal, pg_expr_walk};
 use crate::hooks::sift_like_parse;
 use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
@@ -13,10 +13,10 @@ use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_abi::pg::{INT4OID, TEXTOID, VARCHAROID};
-use sift_abi::{PgList, PgNode};
+
 use sift_host::SiftError;
 use sift_pg_base::pg::PgBox;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::exprs;
 use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape};
 use sift_pg_sys::pg as sys;
@@ -96,33 +96,35 @@ fn cut_rows(uses: &[(PgRef<'_, Aggref>, i32)], a: PgRef<'_, Aggref>) -> Result<i
     }
     Ok(n)
 }
-pub fn cut_find_rs(cuts: *mut PgList, a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    for c in crate::plan::host::client::list_ptrs((cuts).cast()) {
-        if pg_equal(crate::pg::planner_node(&c), crate::pg::planner_node(&a))? {
+pub fn cut_find_rs<'a>(cuts: PgListRef<'a, Aggref>, a: PgRef<'a, Aggref>) -> Result<PgRef<'a, Aggref>, SiftError> {
+    for c in cuts.iter().flatten() {
+        if pg_equal(Some(c.node()), Some(a.node()))? {
             return Ok(c);
         }
     }
     Ok(a)
 }
-pub fn slice_cuts_rs(exprs: *mut PgList, having: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+pub fn slice_cuts_rs<'a>(
+    cx: sift_pg_base::pg::McxtRef<'a>,
+    exprs: PgListRef<'a, sys::Node>,
+    having: Expr<'a>,
+) -> Result<PgListRef<'a, Aggref>, SiftError> {
     let mut uses = Vec::new();
-    let (targets, having) = unsafe { (PgRef::from_raw(exprs.cast()), PgRef::from_raw(having.as_ptr().cast())) };
-    uses_walk(targets, &mut uses)?;
+    uses_walk(exprs.node(), &mut uses)?;
     uses_walk(having, &mut uses)?;
-    let mut cuts = ptr::null_mut::<PgNode>();
+    let mut cuts = sift_pg_base::pg::build::PgListBuf::new_in(cx);
     for &(agg, _) in &uses {
         let n = cut_rows(&uses, agg)?;
-        let ua = agg.as_ptr().cast();
-        if n == 0 || n > SIFT_CUT_MAX || cut_find_rs(cuts.cast(), ua)? != ua {
+        if n == 0 || n > SIFT_CUT_MAX || cut_find_rs(cuts.list(), agg)?.as_ptr() != agg.as_ptr() {
             continue;
         }
         let mut copy = PgBox::copy_of(agg)?;
         copy.location = cut_encode(SIFT_CUT_ROWS, n);
-        cuts = pg_lappend(cuts, copy.share().as_ptr().cast())?;
+        cuts.push(Some(copy.share()))?;
     }
-    Ok(cuts)
+    Ok(cuts.into_list())
 }
-pub fn cut_desc_rs(buf: *mut u8, a: NodeOpt<'_>) -> Result<(), SiftError> {
+pub fn cut_desc_rs(buf: Option<PgRef<'_, sys::StringInfoData>>, a: NodeOpt<'_>) -> Result<(), SiftError> {
     let cut = cut_of_rs(a);
     let s = if cut.kind == SIFT_CUT_ROWS {
         format!("[1:{}]", cut.n)
@@ -132,7 +134,7 @@ pub fn cut_desc_rs(buf: *mut u8, a: NodeOpt<'_>) -> Result<(), SiftError> {
     } else {
         return Ok(());
     };
-    if let Some(buf_ref) = unsafe { PgRef::from_raw(buf.cast()) } {
+    if let Some(buf_ref) = buf {
         backend::run::append_bytes(buf_ref, s.as_bytes())?;
     }
     Ok(())
@@ -173,9 +175,9 @@ pub fn hybrid_par_can_parallel_rs(
     ranked: bool,
     k: i64,
     keyset: NodeOpt<'_>,
-    queries: *mut PgList,
-    quals: *mut PgList,
-    clauses: *mut PgList,
+    queries: PgListRef<'_, sys::Node>,
+    quals: PgListRef<'_, sys::Node>,
+    clauses: PgListRef<'_, sys::Node>,
 ) -> Result<bool, SiftError> {
     let gf = query::guc_flags();
     if gf.format_version < u64::from(SIFT_F2_FMT_2_1) || disjunct || ranked || k > 0 || keyset.is_some() {
@@ -193,9 +195,9 @@ pub fn hybrid_par_can_parallel_rs(
     if has_score {
         return Ok(false);
     }
-    Ok((pg::parallel_safe(root.as_ptr().cast(), queries.cast())? != 0)
-        && (pg::parallel_safe(root.as_ptr().cast(), quals.cast())? != 0)
-        && (pg::parallel_safe(root.as_ptr().cast(), clauses.cast())? != 0)
+    Ok((pg::parallel_safe(root.as_ptr().cast(), queries.as_ptr().cast())? != 0)
+        && (pg::parallel_safe(root.as_ptr().cast(), quals.as_ptr().cast())? != 0)
+        && (pg::parallel_safe(root.as_ptr().cast(), clauses.as_ptr().cast())? != 0)
         && (pg::parallel_safe(root.as_ptr().cast(), reltarget_exprs.cast())? != 0))
 }
 pub fn hybrid_par_add_partial_rs(
@@ -224,9 +226,10 @@ pub fn hybrid_par_add_partial_rs(
     let (srows, sstart, stotal) = hybrid_par_scale(nworkers, leader_part, cost, rows);
     backend::run::path_properties::partial_path(serial, nworkers, srows, sstart, stotal)
 }
-pub fn text_qual_holds_rs(q: *const PgNode, p: *const u8, len: u32) -> bool {
+pub fn sift_text_qual_holds(q: &sift_abi::handles::SiftTextQual, bytes: &[u8]) -> bool {
+    let len = bytes.len() as u32;
     unsafe {
-        let tq = query::node_fields::text_qual_info(PgRef::from_raw(q.cast_mut()));
+        let tq = query::node_fields::text_qual_info(PgRef::from_raw(q.as_ptr().cast()));
         let like = (tq.flags & 1) != 0;
         let negate = (tq.flags & 2) != 0;
         let (shape, qlen) = (tq.shape as u32, tq.len as u32);
@@ -243,19 +246,16 @@ pub fn text_qual_holds_rs(q: *const PgNode, p: *const u8, len: u32) -> bool {
             needle
                 .cast::<sift_pg_core::shred::CSiftLikeNeedle>()
                 .as_ref()
-                .is_some_and(|n| n.view().shape_holds(shape_enum, crate::guard::opt_slice(p, len as usize)))
+                .is_some_and(|n| n.view().shape_holds(shape_enum, bytes))
         } else if len != qlen {
             false
         } else if len == 0 {
             true
         } else {
-            crate::guard::opt_slice(p, len as usize) == crate::guard::opt_slice(qbytes, len as usize)
+            bytes == crate::guard::opt_slice(qbytes, len as usize)
         };
         hit != negate
     }
-}
-pub unsafe fn sift_text_qual_holds(q: *const sift_abi::handles::SiftTextQual, p: *const u8, len: u32) -> bool {
-    text_qual_holds_rs(q.cast(), p, len)
 }
 /// Reads `column op 'text'` into `q`: whether it did, and the column the clause compares with a text.
 pub fn text_qual_of_rs<'a>(clause: Expr<'a>, relid: u32, q: NodeOpt<'_>) -> Result<(bool, Expr<'a>), SiftError> {
@@ -297,61 +297,43 @@ pub fn text_qual_of_rs<'a>(clause: Expr<'a>, relid: u32, q: NodeOpt<'_>) -> Resu
     {
         return Ok((false, left));
     }
-    let (lit_bytes, lit_len) = backend::run::literal_bytes(text)?;
+    use sift_pg_base::pg::McxtOps as _;
+    let cx = unsafe { sift_pg_base::pg::context(ptr::null_mut()) };
+    let bytes = backend::run::literal_bytes(cx, text)?;
     if kind == 1 || kind == 2 {
-        query::node_fields::write_text_qual(q, lit_bytes.cast(), if kind == 2 { 2 } else { 0 }, 0, lit_len as u64);
+        query::node_fields::write_text_qual(q, bytes, if kind == 2 { 2 } else { 0 }, 0);
         return Ok((true, left));
     }
-    let pat = pg_palloc((lit_len as usize).max(1), false)?.cast::<u8>();
+    let pat = cx.alloc_zeroed_slice::<u8>(bytes.len().max(1))?;
     let mut pat_len = 0u32;
-    let shape = unsafe { sift_like_parse(lit_bytes, lit_len, pat, &raw mut pat_len) } as u32;
-    query::node_fields::write_text_qual(q, pat.cast(), 1 | if kind == 4 { 2 } else { 0 }, shape as u64, pat_len as u64);
+    let shape =
+        unsafe { sift_like_parse(bytes.as_ptr(), bytes.len() as u32, pat.as_mut_ptr(), &raw mut pat_len) } as u32;
+    query::node_fields::write_text_qual(q, &pat[..pat_len as usize], 1 | if kind == 4 { 2 } else { 0 }, shape as u64);
     let tq = query::node_fields::text_qual_info(q);
     unsafe {
         if let Some(slot) = tq.needle.cast::<sift_pg_core::shred::CSiftLikeNeedle>().as_mut() {
-            *slot = *SiftLikeNeedle::from_raw(pat, pat_len, false).as_abi();
+            *slot = *SiftLikeNeedle::from_raw(pat.as_ptr(), pat_len, false).as_abi();
         }
     }
     Ok((shape != SIFT_LIKE_OTHER, left))
 }
-fn oldest_memo_slot(ring_ptr: NodeOpt<'_>) -> Result<(*mut PgNode, usize), SiftError> {
-    unsafe {
-        let (base, stride, n) = query::node_fields::memo_ring(ring_ptr);
-        let base = base.cast::<u8>();
-        let mut pop = Vec::with_capacity(n);
-        let mut xact = Vec::with_capacity(n);
-        let mut ticks = Vec::with_capacity(n);
-        for i in 0..n {
-            let slot = (base.add(i * stride)).cast::<u8>();
-            let (context, used) = query::node_fields::memo_slot(slot.cast());
-            let is_pop = !context.is_null();
-            pop.push(is_pop);
-            xact.push(is_pop && query::node_fields::used_in_transaction(used)?);
-            ticks.push(used);
-        }
-        if let Some(i) = memo_ring_oldest_idx(&pop, &xact, &ticks) {
-            Ok(((base.add(i * stride)).cast(), stride))
-        } else {
-            Ok((ptr::null_mut(), stride))
-        }
+pub(super) fn oldest_memo_slot(
+    (ring, stride): (&mut [core::mem::MaybeUninit<u8>], usize),
+) -> Result<Option<&mut [core::mem::MaybeUninit<u8>]>, SiftError> {
+    if ring.is_empty() {
+        return Ok(None);
     }
-}
-pub fn scope_memo_oldest_rs(ctx: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let (slot, _) = oldest_memo_slot(ctx)?;
-    if slot.is_null() {
-        return Ok(u64::MAX);
+    let slots = ring.chunks_exact(stride);
+    let mut pop = Vec::with_capacity(slots.len());
+    let mut xact = Vec::with_capacity(slots.len());
+    let mut ticks = Vec::with_capacity(slots.len());
+    for slot in slots {
+        let (context, used) = query::node_fields::memo_slot(slot);
+        pop.push(context.is_some());
+        xact.push(context.is_some() && query::node_fields::used_in_transaction(used)?);
+        ticks.push(used);
     }
-    let (_, used) = query::node_fields::memo_slot(slot.cast());
-    Ok(used)
-}
-pub fn scope_memo_evict_oldest_rs(ctx: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let (slot, stride) = oldest_memo_slot(ctx)?;
-    if slot.is_null() {
-        return Ok(false);
-    }
-    let slot_bytes = unsafe { sift_pg_base::guard::opt_slice_mut(slot.cast::<u8>(), stride) };
-    backend::run::path_properties::clear_memo(slot_bytes)?;
-    Ok(true)
+    Ok(memo_ring_oldest_idx(&pop, &xact, &ticks).map(|i| &mut ring[i * stride..(i + 1) * stride]))
 }
 pub fn scope_memo_register_rs(registered: &mut bool, kind: NodeOpt<'_>) -> Result<(), SiftError> {
     if *registered {

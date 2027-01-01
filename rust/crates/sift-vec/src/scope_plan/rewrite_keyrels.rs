@@ -18,9 +18,10 @@ pub struct ScopeKeys {
 }
 
 pub trait ScopeRewrite: ScopeHost {
-    type Node;
-    fn collect_scopes(&self, root: *mut Self::Node) -> Result<ScopeKeys, Self::Error>;
-    fn queries(&self, root: *mut Self::Node) -> Result<Vec<*mut Self::Node>, Self::Error>;
+    type Query<'a>: Copy;
+    fn query_parts(&self, query: Self::Query<'_>) -> (u64, u64);
+    fn collect_scopes(&self, root: Self::Query<'_>) -> Result<ScopeKeys, Self::Error>;
+    fn queries<'a>(&self, root: Self::Query<'a>) -> Result<Vec<Self::Query<'a>>, Self::Error>;
     fn reads_relations(&self, query: u64, relations: &HashSet<u32>) -> Result<bool, Self::Error>;
     fn make_in(&self, clause: u64, target: u64) -> Result<u64, Self::Error>;
     fn make_array_test(&self, clause: u64, var: u64) -> Result<u64, Self::Error>;
@@ -61,8 +62,13 @@ fn output_of<H: ScopeHost>(h: &H, q: u64) -> Result<u64, H::Error> {
     Ok(0)
 }
 
-fn key_column<H: ScopeHost>(h: &H, key_pairs: &[(u32, i32)], q: u64, rti: i32, attno: i16) -> Result<bool, H::Error> {
-    let rtable = h.squery(q, 0)?[1];
+fn key_column<H: ScopeHost>(
+    h: &H,
+    key_pairs: &[(u32, i32)],
+    rtable: u64,
+    rti: i32,
+    attno: i16,
+) -> Result<bool, H::Error> {
     let rte = h.slist_nth(rtable, rti - 1)?;
     let ri = h.srte(rte, 0)?;
     let rkind = ri[0] & 0xF;
@@ -88,13 +94,14 @@ fn key_column<H: ScopeHost>(h: &H, key_pairs: &[(u32, i32)], q: u64, rti: i32, a
             let ai = h.srte(arm, 0)?;
             if (ai[0] & 0xF) == 2 && ai[1] != 0 {
                 let arm_q = ai[1];
-                let arm_tl = h.squery(arm_q, 0)?[3];
+                let arm = h.squery(arm_q, 0)?;
+                let arm_tl = arm[3];
                 let te_e = h.snode(h.slist_nth(arm_tl, i32::from(attno) - 1)?, SN_TLE)?[0];
                 if h.stag(te_e)? != ST_VAR {
                     all = false;
                 } else {
                     let vf = h.svar(te_e)?;
-                    if vf[2] != 0 || !key_column(h, key_pairs, arm_q, vf[0] as i32, vf[1] as i16)? {
+                    if vf[2] != 0 || !key_column(h, key_pairs, arm[1], vf[0] as i32, vf[1] as i16)? {
                         all = false;
                     }
                 }
@@ -108,18 +115,17 @@ fn key_column<H: ScopeHost>(h: &H, key_pairs: &[(u32, i32)], q: u64, rti: i32, a
         return Ok(false);
     }
     let vf = h.svar(te_e)?;
-    Ok(vf[2] == 0 && key_column(h, key_pairs, sq, vf[0] as i32, vf[1] as i16)?)
+    Ok(vf[2] == 0 && key_column(h, key_pairs, sqi[1], vf[0] as i32, vf[1] as i16)?)
 }
 
-pub fn run_scope_rewrite<H: ScopeRewrite>(h: &H, root: *mut H::Node) -> Result<bool, H::Error> {
+pub fn run_scope_rewrite<H: ScopeRewrite>(h: &H, root: H::Query<'_>) -> Result<bool, H::Error> {
     let ScopeKeys { columns: key_pairs, relations } = h.collect_scopes(root)?;
     if relations.is_empty() {
         return Ok(false);
     }
     let mut found = 0i32;
     for query in h.queries(root)? {
-        let q = query as u64;
-        let jt = h.squery(q, 0)?[2];
+        let (rtable, jt) = h.query_parts(query);
         if jt == 0 {
             continue;
         }
@@ -163,7 +169,7 @@ pub fn run_scope_rewrite<H: ScopeRewrite>(h: &H, root: *mut H::Node) -> Result<b
                             let vf = h.svar(v)?;
                             if vf[2] == 0
                                 && plain_subselect(h, slf[1])?
-                                && key_column(h, &key_pairs, q, vf[0] as i32, vf[1] as i16)?
+                                && key_column(h, &key_pairs, rtable, vf[0] as i32, vf[1] as i16)?
                             {
                                 let te = output_of(h, slf[1])?;
                                 let te_expr = h.snode(te, SN_TLE)?[0];

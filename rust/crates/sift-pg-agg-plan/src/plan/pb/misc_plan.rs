@@ -1,5 +1,5 @@
 use super::backend::query;
-use super::misc::{slice_cuts_rs, text_qual_of_rs};
+use super::misc::text_qual_of_rs;
 use super::{
     Expr, PB_TAG_AGG as TAG_AGG, PB_TAG_APPEND as TAG_APPEND, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN,
     PB_TAG_LIMIT as TAG_LIMIT, PB_TAG_MATERIAL as TAG_MATERIAL, PB_TAG_MERGE_APPEND as TAG_MERGE_APPEND,
@@ -152,7 +152,7 @@ fn collect_derived_node(
     let kids = match plan.tag() {
         NodeTag::T_CustomScan => {
             let result = scratch.switch(|| collect_derived_scan(opt_abi(Some(plan)), oids, ams));
-            let _ = pg_mcxt_reset(scratch.as_ptr());
+            let _ = pg_mcxt_reset(scratch);
             result?;
             plan_children(plan)
         }
@@ -188,7 +188,7 @@ pub fn stmt_collect_derived_rs(stmt: StmtOpt<'_>) -> Result<(Vec<u32>, Vec<u32>)
         }
         Ok((oids, ams))
     })();
-    let _ = pg_mcxt_delete(scratch.as_ptr());
+    let _ = pg_mcxt_delete(unsafe { PgRef::from_raw(scratch.as_ptr()) });
     result
 }
 pub(super) fn make_date_pli_rs(base: NodeOpt<'_>, shift: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
@@ -278,9 +278,6 @@ pub fn is_agg_scan_rs<T: PgNodeType>(cs: Option<PgRef<'_, T>>) -> bool {
 }
 pub fn plan_arm_rs<T: PgNodeType>(cs: Option<PgRef<'_, T>>) -> u32 {
     inspect::scan_order(opt_abi(cs)) as u32
-}
-pub(crate) fn export_slice_cuts(e: NodeOpt<'_>, h: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    Ok(slice_cuts_rs(e.as_ptr().cast(), h)?)
 }
 pub(crate) fn export_text_qual_of(cl: *mut PgNode, q: *mut PgNode, co: *mut PgNode, ri: u32) -> Result<u64, SiftError> {
     // SAFETY: the clause, the qual to fill and the slot for its column are live for this call.

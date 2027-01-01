@@ -85,7 +85,7 @@ fn cte_keys_clause<'a>(
                 Some(op) => op.args(),
                 None => node.cast::<sys::ScalarArrayOpExpr>().map_or(PgListRef::NIL, |op| op.args()),
             };
-            let fcopy = super::pg_copy_object(fvar.as_ptr())?;
+            let fcopy = super::pg_copy_ref(fvar)?.as_ptr();
             crate::plan::host::client::list_replace(args.as_ptr().cast(), 0, fcopy);
             let copy = Some(copy.share());
             return Ok(copy.map(|copy| (copy, keys)));
@@ -165,7 +165,7 @@ fn off_key_quals(rel: RelOpt<'_>, lead: i16) -> Result<PgListRef<'_, Node>, Sift
     for restriction in rel.baserestrictinfo().of::<sys::RestrictInfo>() {
         let attrs = pg::ast_varattnos(restriction.clause().as_ptr().cast(), rel.relid().into())?;
         let leading = (lead as i32) - FIRST_LOW_INVALID_HEAP_ATT;
-        if lead == 0 || !super::bms_is_member(leading, attrs.cast()) {
+        if lead == 0 || !unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(attrs.cast()) }.contains(leading as u32) {
             rest = pg_lappend_ref(rest, Some(restriction.node()))?;
         }
     }
@@ -191,7 +191,7 @@ pub(crate) fn off_key_sel_rs(
         if restrictions.len() - rest.len() == 1 {
             let lead_restriction = restrictions
                 .of::<sys::RestrictInfo>()
-                .find(|r| !super::list_member_ptr(rest.as_ptr().cast(), r.as_ptr().cast()));
+                .find(|r| !rest.iter().flatten().any(|n| n.as_ptr() == r.as_ptr().cast()));
             let lead_sel = lead_restriction
                 .filter(|r| !r.pseudoconstant())
                 .map(|r| r.norm_selec())

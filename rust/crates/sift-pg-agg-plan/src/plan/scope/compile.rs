@@ -61,8 +61,9 @@ use crate::plan::consts::OID_INT8;
 const SCAN_FACT_FALLBACK_WHY: &str = "the scan of the facts of the members does not compute a condition or an output of the facts (the arm single of the statement over the facts alone names it)";
 #[inline]
 pub(crate) fn unwrap_phv(mut n: *mut PgNode) -> *mut PgNode {
-    while !n.is_null() && crate::plan::pb::node_tag(n) == crate::plan::pb::PB_TAG_PHV {
-        n = crate::plan::pb::backend::query::node_fields::placeholder_expr(n);
+    while !n.is_null() && crate::plan::pb::node_tag(crate::pg::planner_node(&n)) == crate::plan::pb::PB_TAG_PHV {
+        n = crate::plan::pb::backend::query::node_fields::placeholder_expr(crate::pg::planner_node(&n))
+            .map_or(core::ptr::null_mut(), |expr| expr.as_ptr().cast());
     }
     n
 }
@@ -88,12 +89,12 @@ unsafe fn distinct_member_phv(
     }
     let base = unwrap_phv(single_arg.as_ptr());
     if base.is_null()
-        || crate::plan::pb::node_tag(base) != crate::plan::consts::TAG_VAR
+        || crate::plan::pb::node_tag(crate::pg::planner_node(&base)) != crate::plan::consts::TAG_VAR
         || crate::plan::scope::plan_path::index_col(plan, base)? != plan.layout.member_col
     {
         return Ok(false);
     }
-    let vt = crate::plan::pb::backend::query::var_info(base).typid as u32;
+    let vt = crate::pg::required_node::<sift_pg_sys::pg::Var>(&base)?.vartype();
     *g = sift_pg_base::zero::FromZeros::new_zeroed();
     g.kind = SAGG_COUNT_DISTINCT;
     g.arg = plain_agg_col(0, vt, 0);
@@ -401,7 +402,7 @@ fn compile_band_period_gsets(
     let mut period_refs = sift_host::StackVec::<i32, 32>::new();
     for sgc in crate::plan::host::client::list_ptrs(proc_gc.as_ptr().cast()) {
         let g = crate::plan::host::pg::sort_expression(sgc, tlist_ptr.as_ptr())?;
-        let sref = crate::plan::pb::backend::query::tail::sgc_info(sgc).sort_ref as i32;
+        let sref = crate::plan::pb::backend::query::tail::sgc_info(crate::pg::required_node(&sgc)?).sort_ref as i32;
         let g_base = unwrap_phv(g);
         let g_clean = strip_nulling_ptr(g_base)?;
         if let Some(band) = plan.bin_band_expr

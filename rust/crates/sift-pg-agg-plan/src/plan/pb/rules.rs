@@ -3,12 +3,11 @@ use super::card::const_float;
 use super::misc_plan::is_agg_path_rs;
 use super::read::subpath;
 use super::refuse::{arm_cost_note_rs, arms_noted};
-use super::{Expr, PathOpt, backend, bms_membership, pg_lappend_ref, sys_ref};
+use super::{Expr, PathOpt, backend, pg_lappend_ref, sys_ref};
 use crate::pg::{NodeOpt, PlanRelOpt};
 use crate::plan::consts::{
-    AGGKIND_NORMAL, BMS_SINGLETON, F_FLOAT8MUL, F_INT2EQ_WORD as F_INT2EQ, F_INT4EQ_WORD as F_INT4EQ,
-    F_INT8EQ_WORD as F_INT8EQ, F_SUM_FLOAT4, F_SUM_FLOAT8, PG_CATALOG_NAMESPACE, RELOPT_BASEREL,
-    SELF_ITEM_POINTER_ATTNO,
+    AGGKIND_NORMAL, F_FLOAT8MUL, F_INT2EQ_WORD as F_INT2EQ, F_INT4EQ_WORD as F_INT4EQ, F_INT8EQ_WORD as F_INT8EQ,
+    F_SUM_FLOAT4, F_SUM_FLOAT8, PG_CATALOG_NAMESPACE, RELOPT_BASEREL, SELF_ITEM_POINTER_ATTNO,
 };
 use crate::plan::host::pg::RelationPaths;
 use crate::plan::host::{inspect, pg};
@@ -225,7 +224,7 @@ pub fn tid_qual_rs(p: NodeOpt<'_>, ri: NodeOpt<'_>) -> Result<bool, SiftError> {
         xseed_ndims == 0 && batch_ok
     } else {
         let bases = root.map_or(PgSet::EMPTY, |root| root.all_baserels());
-        !xseed.is_null() || bms_membership(bases.as_ptr().cast()) == BMS_SINGLETON
+        !xseed.is_null() || bases.iter().take(2).count() == 1
     };
     let Some(rel) = sys_ref(rel) else {
         return Ok(false);

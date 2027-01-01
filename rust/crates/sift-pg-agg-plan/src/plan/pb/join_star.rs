@@ -1,5 +1,5 @@
 use super::backend::query;
-use super::{Expr, backend, pg_copy_object, pg_expr_mut};
+use super::{Expr, backend, pg_copy_ref, pg_expr_mut};
 use crate::hooks::{
     SiftRsStarLazyMatchIndexKeysAtArgs, sift_rs_star_lazy_const_op_ok, sift_rs_star_lazy_match_index_keys_at,
 };
@@ -351,13 +351,12 @@ pub(super) fn star_lazy_rewrite_ios_mut<'a>(
         && v.varno() as u32 == (-3i32) as u32
     {
         let ex = pg::ast_tle_by_resno(ctx.as_ptr(), i64::from(v.varattno()));
-        let copied = if !ex.is_null() {
+        return if !ex.is_null() {
             let ti = query::tail::tle_info(planner_node(&ex));
-            pg_copy_object(ti.expr)?
+            pg_copy_ref(unsafe { PgRef::from_raw(ti.expr.cast()) })
         } else {
-            pg_copy_object(node.as_ptr().cast())?
+            pg_copy_ref(Some(node))
         };
-        return Ok(unsafe { PgRef::from_raw(copied.cast()) });
     }
     pg_expr_mut(Some(node), &mut |child| star_lazy_rewrite_ios_mut(child, ctx))
 }

@@ -411,7 +411,7 @@ pub fn plan_no_costlier_plain_rs(
         let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast()) };
         let res = plan_equiv_cost_rs(plain, rewritten);
         drop(_old_mcxt);
-        let _ = pg_mcxt_delete(scratch.cast());
+        let _ = pg_mcxt_delete(unsafe { PgRef::from_raw(scratch.cast()) });
         (true, res?)
     } else {
         (false, 0.0)

@@ -1,8 +1,7 @@
 use crate::abi::pg_req::{ParallelJson, ParallelPlanner, RootPage};
 use crate::abi::src::SiftF1SrcC;
 pub(crate) use crate::abi::ws::{
-    JSON_EXTRACT_RAISES, JSON_EXTRACT_VALUE, SIFT_F1_JSON_NUM_MATCH, SIFT_F1_JSON_VALUE, SIFT_SRC_DICT_ENTRY,
-    SiftAggJsonValueC,
+    JSON_EXTRACT_RAISES, JSON_EXTRACT_VALUE, SIFT_F1_JSON_NUM_MATCH, SIFT_F1_JSON_VALUE, SiftAggJsonValueC,
 };
 use crate::abi::ws::{SIFT_AGG_MAX_COLS, SiftAggBatchC};
 use crate::core::store_card::SiftSrcLeafC;

@@ -144,7 +144,10 @@ impl RefusalNote {
                 )
             })
         }?;
-        let cand = crate::plan::pb::pg_pstrdup_c(self.candidate)?;
+        let cand = unsafe { crate::plan::pb::cstr_opt(self.candidate) }
+            .map(sift_pg_base::pg::gateway::pstrdup_checked)
+            .transpose()?
+            .unwrap_or(core::ptr::null_mut());
         let (coid, cam) = (self.oid, self.am);
         let copy_name = |oid,
                          lookup: unsafe extern "C-unwind" fn(u32) -> *mut core::ffi::c_char|
@@ -226,14 +229,14 @@ pub(crate) fn note_candidate(note: *mut PgNode) -> Result<(*mut PgNode, u32), Si
     Ok((sl, co as u32))
 }
 /// Deletes the cache context that the slot owns and empties the slot.
-pub(crate) fn clear_memo(slot: &mut [u8]) -> Result<(), SiftError> {
-    let (context, _) = crate::plan::pb::backend::query::node_fields::memo_slot(slot.as_mut_ptr().cast());
+pub(crate) fn clear_memo(slot: &mut [core::mem::MaybeUninit<u8>]) -> Result<(), SiftError> {
+    let (context, _) = crate::plan::pb::backend::query::node_fields::memo_slot(slot);
     unsafe {
         pg_try_call(|| {
-            sift_cache_delete_context(context.cast());
+            sift_cache_delete_context(context.as_ptr().cast());
         })
     }?;
-    slot.fill(0);
+    slot.fill(core::mem::MaybeUninit::new(0));
     Ok(())
 }
 pub(crate) fn materialize_scope(
@@ -241,11 +244,11 @@ pub(crate) fn materialize_scope(
     vw: &ScopeDecl,
     columns: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    use crate::plan::pb::pg_pstrdup;
+    use sift_pg_base::pg::gateway::pstrdup_checked;
     let sp = pg::alloc_zero(struct_size(SZ_SIFTSCOPESPEC))?;
-    let kn = pg_pstrdup(&vw.key_name)?.cast::<sift_abi::PgNode>();
-    let fk = pg_pstrdup(&vw.fk)?.cast::<sift_abi::PgNode>();
-    let txt = pg_pstrdup(&vw.raw_text)?.cast::<sift_abi::PgNode>();
+    let kn = pstrdup_checked(&vw.key_name)?.cast::<sift_abi::PgNode>();
+    let fk = pstrdup_checked(&vw.fk)?.cast::<sift_abi::PgNode>();
+    let txt = pstrdup_checked(&vw.raw_text)?.cast::<sift_abi::PgNode>();
     fill_scope_rel(fd_addr(sp, FD_SIFTSCOPESPEC_REL), &vw.rel)?;
     let jn = if let Some(rel) = &vw.joined {
         let r = pg::alloc_zero(struct_size(SZ_SIFTSCOPEREL))?;

@@ -1,15 +1,15 @@
 use super::backend::query;
 use super::{
     PB_TAG_LIMIT_PATH as TAG_LIMIT_PATH, PB_TAG_PROJ_PATH as TAG_PROJ_PATH, PB_TAG_SORT_PATH as TAG_SORT_PATH, PathOpt,
-    RelOpt, TAG_MATERIAL_PATH, TAG_SUBQUERY_PATH, TAG_UNIQUE_PATH, backend, bms_membership, node_tag, opt_abi,
-    pg_expr_walk, sys_ref, tag_of,
+    RelOpt, TAG_MATERIAL_PATH, TAG_SUBQUERY_PATH, TAG_UNIQUE_PATH, backend, node_tag, opt_abi, pg_expr_walk, sys_ref,
+    tag_of,
 };
 use crate::pg::planner_node;
 use crate::pg::{PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 pub use crate::plan::abi::rewrite::CSiftAggCostIn;
 use crate::plan::consts::{
-    BMS_SINGLETON, BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR_WORD as INDEX_VAR, SAGG_SRC_ATTR,
-    SAGG_SRC_DIM, SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID, SIFT_OPEN_OPS, SVD_PG_EXPR, TAG_FUNCEXPR, TAG_OPEXPR,
+    BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR_WORD as INDEX_VAR, SAGG_SRC_ATTR, SAGG_SRC_DIM,
+    SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID, SIFT_OPEN_OPS, SVD_PG_EXPR, TAG_FUNCEXPR, TAG_OPEXPR,
 };
 use crate::plan::host::pg;
 use crate::plan::pb::core::{AggSpecExt, AggSpecRef, snapshot_cost_params};
@@ -275,12 +275,11 @@ pub(crate) fn aggs_row_cost_rs(root: PlanRootOpt<'_>, sp: &CSiftAggSpec) -> Resu
 }
 pub(super) fn distinct_sort_cost_rs(root: PlanRootOpt<'_>, group_rows: f64) -> Result<f64, SiftError> {
     let p = PgCostParams::from(snapshot_cost_params());
-    let pi = query::node_fields::aggregate_infos(crate::pg::opt_abi(root));
-    let agginfos = pi;
+    let agginfos = query::node_fields::aggregate_infos(root);
     let mut seen: Vec<i32> = Vec::new();
     let mut cost = 0.0f64;
-    for info in crate::plan::host::client::list_ptrs((agginfos).cast()) {
-        let ai = query::node_fields::aggregate_info(unsafe { PgRef::from_raw(info) });
+    for info in agginfos {
+        let ai = query::node_fields::aggregate_info(info);
         let aref = ai.aggref;
         let transno = ai.transno as i32;
         let gi = query::tail::aggref_info(planner_node(&aref));
@@ -343,7 +342,7 @@ fn row_search_walk(node: super::Expr<'_>, match_op: u64, match_fn: u64, match_id
     if node.is_none() {
         return Ok(false);
     }
-    let tag = node_tag(node.as_ptr().cast());
+    let tag = node_tag(node);
     if tag == TAG_OPEXPR {
         let oi = query::tail::op_func_info(planner_node(&node.as_ptr().cast()));
         if oi.op_or_result_type == match_op {
@@ -386,7 +385,7 @@ pub(crate) fn open_cost_rs(
     let targeted_open = has_route_sum || (query_level > 1 && is_unnest);
     let single_ok = query_level == 1
         && (sp.flags & 32) != 0 // boundParams == NULL && init_plans == NIL
-        && bms_membership(planner.map_or(PgSet::EMPTY, |p| p.all_baserels()).as_ptr().cast()) == BMS_SINGLETON
+        && planner.map_or(PgSet::EMPTY, |p| p.all_baserels()).iter().take(2).count() == 1
         && !parse.is_some_and(|parse| parse.has_sub_links())
         && !has_ext
         && !cheap_native;

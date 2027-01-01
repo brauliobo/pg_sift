@@ -35,7 +35,7 @@ fn stmt_has_dominated_sift_agg(stmt: NodeOpt<'_>) -> Result<bool, SiftError> {
     let mut found = false;
     crate::plan::cte::tree::stmt_walk(stmt, &mut |plan, _| {
         let node = expr_ref(Some(plan));
-        if node_tag(plan.as_ptr()) == super::PB_TAG_CUSTOM_SCAN && super::misc_plan::has_agg_spec_rs(node) {
+        if node_tag(node) == super::PB_TAG_CUSTOM_SCAN && super::misc_plan::has_agg_spec_rs(node) {
             let da = backend::sift_range::derived_sources(Some(plan))?;
             if da.preagg != 0 || da.list_preagg != 0 {
                 found = true;
@@ -62,7 +62,7 @@ fn plan_adaptive_alt<'a>(
     let _ = cte_rewrite_rs(typed(alt_snap), wi.fences as i32, wi.skipped as i32, (wi.flags & 1) != 0)?;
     drop(_acx_guard);
     let res = backend::cte_gsets::cte_dependencies::copy_values(pp, alt_snap, cx, caller, plain, rewritten);
-    let _ = pg_mcxt_delete(acx.as_ptr());
+    let _ = pg_mcxt_delete(acx);
     res
 }
 pub(super) fn plan_cte_alt_rs<'a>(
@@ -358,7 +358,7 @@ pub(super) fn plan_dim_alt_rs<'a>(
         }
     };
     if let Some(pcx) = pcx {
-        pg_mcxt_delete(pcx.as_ptr())?;
+        pg_mcxt_delete(Some(pcx))?;
     }
     Ok(result)
 }
@@ -420,7 +420,7 @@ pub(super) fn plan_lateral_share_alt_rs<'a>(
         CTE_COST_FUZZ,
     ) {
         if let Some(best_cx) = best_cx {
-            pg_mcxt_delete(best_cx.as_ptr())?;
+            pg_mcxt_delete(Some(best_cx))?;
         }
         return Ok(trial.stmt);
     }
@@ -517,7 +517,7 @@ pub(super) fn plan_union_buckets_alt_rs<'a>(
             && (agg_force || plan_no_costlier_plain_rs(typed(trial.stmt), typed(plain), 1.0, Some(&mut plain_cost))?)
         {
             if let Some(pcx) = pcx {
-                pg_mcxt_delete(pcx.as_ptr())?;
+                pg_mcxt_delete(Some(pcx))?;
             }
             return Ok(trial.stmt);
         }
@@ -536,13 +536,13 @@ pub(super) fn plan_union_buckets_alt_rs<'a>(
     let mut plain_cost = stmt_total_cost(plain);
     if plan_no_costlier_plain_rs(typed(trial.stmt), typed(plain), 1.0, Some(&mut plain_cost))? {
         if let Some(pcx) = pcx {
-            pg_mcxt_delete(pcx.as_ptr())?;
+            pg_mcxt_delete(Some(pcx))?;
         }
         return Ok(trial.stmt);
     }
     trial_discard(&mut trial, None, 0, plain_cost)?;
     if let Some(pcx) = pcx {
-        pg_mcxt_delete(pcx.as_ptr())?;
+        pg_mcxt_delete(Some(pcx))?;
     }
     Ok(None)
 }

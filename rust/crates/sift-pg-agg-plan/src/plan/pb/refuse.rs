@@ -3,7 +3,7 @@ use super::refuse_why::report_arm;
 use super::{backend, cstr_opt};
 use crate::pg::NodeOpt;
 use core::cell::RefCell;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use core::ops::{Deref, DerefMut};
 use core::ptr;
 use sift_abi::PgNode;
@@ -173,11 +173,6 @@ fn read_cand(cand_ptr: NodeOpt<'_>) -> (u32, u32, i32, f64, f64) {
     }
     let a = query::node_fields::refuse_cand_info(cand_ptr);
     (a.index_oid as u32, a.am_oid as u32, a.ordinal as i32, a.coverage, a.linked_ratio)
-}
-
-pub fn arm_refused_cstr_rs(arm: &str, why: u32, detail: *const c_char, of_shape: bool) {
-    let det = unsafe { cstr_opt(detail) };
-    let _ = arm_refused_rs(arm, why, det, of_shape, 0.0);
 }
 
 pub fn arm_refused_rs(arm: &str, why: u32, detail: Option<&str>, of_shape: bool, rows: f64) -> Result<(), SiftError> {

@@ -14,7 +14,7 @@ use crate::plan::ir::shape_refuse::{
 use crate::plan::pb::backend::query;
 use crate::plan::pb::card::CardQueryBuf;
 use crate::plan::pb::gsets::reads_other_score_rs;
-use crate::plan::pb::{Expr, backend, pg_expr_walk, pg_lappend, pg_lappend_ref, pg_list_make3, pg_pstrdup, sys_ref};
+use crate::plan::pb::{Expr, backend, pg_expr_walk, pg_lappend, pg_lappend_ref, pg_list_make3, sys_ref};
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -24,6 +24,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::exprs;
+use sift_pg_base::pg::gateway::pstrdup_checked;
 use sift_pg_col::scope_options::checked_scope;
 use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::{Node, NodeTag};
@@ -391,13 +392,13 @@ pub fn scope_parse_rs(text: &CStr) -> Result<Result<*mut sift_abi::PgNode, *cons
     let Some(parsed) = checked_scope(Some(text), &mut eb) else {
         let msg = sift_pg_base::guard::ErrorText::msg_str(&eb);
         let msg = if msg.is_empty() { "invalid scope option" } else { msg };
-        return Ok(Err(pg_pstrdup(msg)?));
+        return Ok(Err(pstrdup_checked(msg)?));
     };
     let all = backend::run::path_properties::new_specs()?;
     for spec in parsed.iter().take(SIFT_SCOPE_MAX) {
         let mut columns = ptr::null_mut();
         for col in &spec.cols {
-            columns = pg_lappend(columns, pg_pstrdup(col)?.cast())?;
+            columns = pg_lappend(columns, pstrdup_checked(col)?.cast())?;
         }
         backend::run::path_properties::materialize_scope(all, spec, columns)?;
     }
@@ -464,7 +465,7 @@ pub fn scope_specs_rs(index: &sift_abi::HostRel) -> Result<*mut PgNode, SiftErro
             return Ok(ptr::null_mut());
         }
     };
-    let kept_text = pg_pstrdup(text_str)?;
+    let kept_text = pstrdup_checked(text_str)?;
     drop(_mcxt);
     backend::run::memos::publish_specs(
         relid,

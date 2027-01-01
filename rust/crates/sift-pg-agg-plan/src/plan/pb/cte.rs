@@ -93,7 +93,7 @@ pub fn trial_discard(
         arms_restore_rs(saved, cost_arm, propagate_mask, sc, normal_cost)?;
     }
     if let Some(cx) = t.cx.take() {
-        pg_mcxt_delete(cx.as_ptr())?;
+        pg_mcxt_delete(Some(cx))?;
     }
     t.stmt = None;
     Ok(())
@@ -304,7 +304,10 @@ pub(super) fn resolve_values_rtes_rs<'a>(
                 let c = copy_node(Some(q))?;
                 let ex = pg::ast_ands_explicit(jq.as_ptr())?;
                 if let Some(cjt) = c.and_then(|c| c.jointree()) {
-                    query::node_fields::set_quals(crate::pg::required_node(&cjt.as_ptr().cast())?, ex);
+                    query::node_fields::set_quals(
+                        crate::pg::required_node(&cjt.as_ptr().cast())?,
+                        crate::pg::planner_node(&ex),
+                    );
                 }
                 copy = c;
             }

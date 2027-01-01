@@ -626,12 +626,15 @@ pub unsafe fn par_quals_apply(sh: &CParShape, ld: &mut CParLoad, sc_r: &mut CSif
                             let cd = dcodes[r] as usize;
                             if memo[cd] == 0 {
                                 let s = par_str_at(cv, r);
-                                memo[cd] = 1 + u8::from(sift_text_qual_holds(q.text.as_ptr().cast(), s.p, s.len));
+                                memo[cd] = 1 + u8::from(sift_text_qual_holds(
+                                    &*q.text.as_ptr().cast(),
+                                    opt_slice(s.p, s.len as usize),
+                                ));
                             }
                             ok = memo[cd] == 2;
                         } else {
                             let s = par_str_at(cv, r);
-                            ok = sift_text_qual_holds(q.text.as_ptr().cast(), s.p, s.len);
+                            ok = sift_text_qual_holds(&*q.text.as_ptr().cast(), opt_slice(s.p, s.len as usize));
                         }
                     }
                     if !ok {

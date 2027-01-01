@@ -4,10 +4,10 @@ use super::card::{
 };
 use super::price::ordering_op_rs;
 use super::range::range_join_rows_rs;
-use super::{backend, bms_membership, pg_lappend_ref, pg_list_free, sys_ref};
+use super::{backend, pg_lappend_ref, pg_list_free, sys_ref};
 use crate::pg::planner_node;
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
-use crate::plan::consts::{BMS_SINGLETON, RELOPT_BASEREL, SIFT_AGG_CARD_TRUST, SIFT_CSTAT_HAS_RANGE};
+use crate::plan::consts::{RELOPT_BASEREL, SIFT_AGG_CARD_TRUST, SIFT_CSTAT_HAS_RANGE};
 use crate::plan::cost::model::SiftCardEst;
 use crate::plan::host::pg;
 use crate::plan::pb::core::{CardStatsExt, CardStatsView, card_estimate_buf, card_sample_kept_buf};
@@ -87,7 +87,7 @@ pub(super) fn card_rel_rs(
     };
     let mut cq = build_card_query(clauses, ri.relid as u32, ix)?;
     let applied = card_rel_apply(root, rel, sv, &mut cq);
-    let _ = pg_list_free(cq.rest.as_ptr().cast());
+    let _ = pg_list_free(cq.rest);
     applied
 }
 fn or_clause_kept(
@@ -148,13 +148,13 @@ pub fn card_prune_rs<'a>(
         }
     }
     if ors.is_empty() {
-        let _ = pg_list_free(plain.as_ptr().cast());
+        let _ = pg_list_free(plain);
         let mut cq = build_card_query(clauses, relid, ix)?;
         let est = card_estimate_buf(sv, &mut cq)?;
         return Ok((if est.g_total > 0.0 { est.g_eff / est.g_total } else { -1.0 }, cq.rest));
     }
     if sv.get().n_sample == 0 {
-        let _ = pg_list_free(plain.as_ptr().cast());
+        let _ = pg_list_free(plain);
         return Ok((-1.0, clauses));
     }
     let ns = sv.get().n_sample as usize;
@@ -182,7 +182,7 @@ pub fn card_prune_rs<'a>(
         }
         wall += w;
     }
-    let _ = pg_list_free(plain.as_ptr().cast());
+    let _ = pg_list_free(plain);
     Ok((if wall > 0.0 { wsurv / wall } else { -1.0 }, rest))
 }
 /// The zone overlap of the column that an ordering comparison bounds.
@@ -196,10 +196,7 @@ fn shape_overlap(
         return Ok(None);
     };
     let args = op.args();
-    if args.len() != 2
-        || !ordering_op_rs(op.opno())?
-        || bms_membership(ri.clause_relids().as_ptr().cast()) != BMS_SINGLETON
-    {
+    if args.len() != 2 || !ordering_op_rs(op.opno())? || ri.clause_relids().iter().take(2).count() != 1 {
         return Ok(None);
     }
     let a0 = int_order_kept(args.get(0));
@@ -279,9 +276,9 @@ pub fn card_undecided_rs(
                 keep[leaf as usize] = 1.0;
             }
         }
-        let _ = pg_list_free(vars.as_ptr().cast());
+        let _ = pg_list_free(vars);
     }
-    let _ = pg_list_free(cq.rest.as_ptr().cast());
+    let _ = pg_list_free(cq.rest);
     Ok(Some(keep))
 }
 fn card_apply_rel(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<(), SiftError> {
@@ -315,7 +312,7 @@ fn card_apply_rel(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<(), Sift
                 applied = card_rel_apply(root, rel, sv, &mut cq)?;
             }
         }
-        let _ = pg_list_free(cq.rest.as_ptr().cast());
+        let _ = pg_list_free(cq.rest);
         if applied {
             return Ok(());
         }

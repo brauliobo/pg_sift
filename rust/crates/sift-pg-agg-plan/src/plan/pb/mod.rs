@@ -37,44 +37,33 @@ pub mod rules;
 pub mod rules_cte;
 pub mod scope;
 use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
+use crate::plan::host::pg;
 pub(crate) use crate::plan::host::pg::{
     append as pg_lappend, list1 as pg_list_make1, list2 as pg_list_make2, list3 as pg_list_make3,
 };
-use crate::plan::host::{client, pg};
 use crate::plan::pb::backend::run;
-use ::core::ffi::{CStr, c_char};
+use ::core::ffi::c_char;
+
 use ::core::ptr;
 pub use backend::query::map_pb_tag as node_tag;
-use sift_abi::{HostMemCtx, PgBitmapset, PgList, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub use sift_pg_base::pg::ast::{bms_iter, list_iter_int, list_iter_oid, list_iter_ptr};
-pub fn pg_list_free(list: *mut PgList) -> Result<(), SiftError> {
-    if !list.is_null() {
-        pg::free_list(list.cast())?;
+pub fn pg_list_free<T>(list: PgListRef<'_, T>) -> Result<(), SiftError> {
+    if !list.is_empty() {
+        pg::free_list(list.as_ptr().cast())?;
     }
     Ok(())
 }
 #[inline]
-pub fn pg_pstrdup_c(p: *const c_char) -> Result<*mut c_char, SiftError> {
-    if p.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    let s = unsafe { CStr::from_ptr(p) }.to_str().unwrap_or("");
-    pg_pstrdup(s)
-}
-#[inline]
-pub fn pg_mcxt_reset(cx: *mut HostMemCtx) -> Result<(), SiftError> {
+pub fn pg_mcxt_reset(cx: sift_pg_base::pg::McxtRef<'_>) -> Result<(), SiftError> {
     crate::plan::host::snapshot::bump_ast_memo_gen();
-    pg::reset_context(cx.cast()).map(|_| ())
+    pg::reset_context(cx.as_ptr().cast()).map(|_| ())
 }
 #[inline]
-pub fn pg_mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> {
+pub fn pg_mcxt_delete(cx: Option<PgRef<'_, HostMemCtx>>) -> Result<(), SiftError> {
     crate::plan::host::snapshot::bump_ast_memo_gen();
-    pg::delete_context(cx.cast()).map(|_| ())
-}
-#[inline]
-pub fn pg_palloc(sz: usize, zero: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
-    if zero { pg::alloc_zero(sz as u64) } else { pg::alloc(sz as u64) }
+    pg::delete_context(cx.as_ptr().cast()).map(|_| ())
 }
 pub use sift_pg_base::guard::opt_cstr as cstr_opt;
 pub(crate) type Expr<'a> = Option<PgRef<'a, sys::Node>>;
@@ -86,26 +75,28 @@ pub(crate) type StmtOpt<'a> = Option<PgRef<'a, sys::PlannedStmt>>;
 struct PlannerCallback<'f, 'a, R> {
     visit: &'f mut dyn FnMut(Expr<'a>) -> Result<R, SiftError>,
 }
-fn walk_query_tree(
-    node: *mut sift_abi::PgNode,
+fn walk_query_tree<'a>(
+    node: Expr<'a>,
     flags: i32,
-    visit: &mut impl FnMut(*mut sift_abi::PgNode, u64) -> Result<WalkCtrl, SiftError>,
+    visit: &mut impl FnMut(Expr<'a>, u64) -> Result<WalkCtrl, SiftError>,
 ) -> Result<bool, SiftError> {
-    fn step(
-        node: *mut sift_abi::PgNode,
+    fn step<'a>(
+        node: Expr<'a>,
         flags: i32,
-        visit: &mut impl FnMut(*mut sift_abi::PgNode, u64) -> Result<WalkCtrl, SiftError>,
+        visit: &mut impl FnMut(Expr<'a>, u64) -> Result<WalkCtrl, SiftError>,
     ) -> Result<WalkCtrl, SiftError> {
-        let tag = node_tag(node.cast_const());
+        let tag = node_tag(node);
         match visit(node, tag)? {
             WalkCtrl::Recurse if tag == PB_TAG_QUERY => {
-                let hit = walk_query(node, flags as u64, false, &mut |child| step(child, flags, visit))?;
+                let hit = walk_query(node.as_ptr().cast(), flags as u64, false, &mut |child| {
+                    step(unsafe { PgRef::from_raw(child.cast()) }, flags, visit)
+                })?;
                 Ok(if hit { WalkCtrl::Stop } else { WalkCtrl::Skip })
             }
             ctrl => Ok(ctrl),
         }
     }
-    walk_expr(node, false, &mut |child| step(child, flags, visit))
+    walk_expr(node.as_ptr().cast(), false, &mut |child| step(unsafe { PgRef::from_raw(child.cast()) }, flags, visit))
 }
 fn pg_expr_walk<'a>(
     node: Expr<'a>,
@@ -154,25 +145,7 @@ pub fn list_pair(list: PgListRef<'_, sys::Node>) -> (Expr<'_>, Expr<'_>) {
 pub fn list_nth_oid(list: sift_pg_base::pg::borrow::PgOidList<'_>, idx: i32) -> u32 {
     list.get(idx as usize).unwrap_or_default()
 }
-pub fn list_member_ptr(list: *const PgList, ptr: *const sift_abi::PgNode) -> bool {
-    client::contains_ptr(list, ptr) != 0
-}
-pub fn bms_is_empty(bms: *const PgBitmapset) -> bool {
-    bms.is_null()
-}
-pub fn bms_membership(bms: *const PgBitmapset) -> u64 {
-    client::bitmap(bms).membership()
-}
-pub fn bms_is_member(x: i32, bms: *const PgBitmapset) -> bool {
-    client::bitmap(bms).member(x)
-}
-pub fn pg_copy_object(node: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::ast_copy(node.cast_mut())
-}
 pub(crate) use sift_pg_base::pg::exprs::equal as pg_equal;
-pub fn pg_pstrdup(s: &str) -> Result<*mut c_char, SiftError> {
-    sift_pg_base::pg::gateway::pstrdup_checked(s)
-}
 pub fn pg_check_interrupts() -> Result<(), SiftError> {
     pg::ast_check_stack().map(|_| ())
 }
@@ -181,14 +154,8 @@ pub(crate) fn switch_cx(cx: Option<PgRef<'_, HostMemCtx>>) -> sift_pg_base::pg::
     // SAFETY: `cx` is null or a live PostgreSQL memory context.
     unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) }
 }
-#[inline]
-pub(crate) fn bms_members<'a>(bms: *const PgBitmapset) -> sift_pg_base::pg::ast::PgBmsIter<'a> {
-    // SAFETY: `bms` is null or a live PostgreSQL `Bitmapset`.
-    unsafe { bms_iter(bms.cast()) }
-}
 pub(crate) fn pg_copy_ref<'a, T>(node: Option<PgRef<'a, T>>) -> Result<Option<PgRef<'a, T>>, SiftError> {
-    let copied = pg_copy_object(node.as_ptr().cast())?;
-    // SAFETY: `pg_copy_object` returns null or a live copy of the same node type `T`.
+    let copied = pg::ast_copy(node.as_ptr().cast())?;
     Ok(unsafe { PgRef::from_raw(copied.cast()) })
 }
 pub(crate) fn pg_lappend_ref<'a>(
@@ -232,7 +199,7 @@ pub(crate) fn expr_ref(node: NodeOpt<'_>) -> Expr<'_> {
 
 /// The folder's code of a node tag, for the tags that the bindings do not name.
 pub(crate) fn tag_of<T: PgNodeType>(node: Option<PgRef<'_, T>>) -> u64 {
-    node_tag(opt_abi(node).as_ptr())
+    node_tag(expr_ref(opt_abi(node)))
 }
 
 /// A PostgreSQL planner struct that the crate also names by an opaque handle.

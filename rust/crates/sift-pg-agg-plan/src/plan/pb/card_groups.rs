@@ -33,10 +33,10 @@ fn own_quals_sel(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>, v_attno: i16) -> Re
         if var.is_some_and(|var| var.varattno() == v_attno) {
             own = pg_lappend_ref(own, Some(restriction.node()))?;
         }
-        let _ = pg_list_free(vars.as_ptr().cast());
+        let _ = pg_list_free(vars);
     }
     let res = pg::clauselist_selectivity(root.as_ptr().cast(), own.as_ptr().cast(), 0, 0, core::ptr::null_mut());
-    let _ = pg_list_free(own.as_ptr().cast());
+    let _ = pg_list_free(own);
     res
 }
 fn leaf_values(cq: &CardQueryBuf<'_>, cs: &SiftColCardStats, leaf: i32) -> f64 {
@@ -125,7 +125,7 @@ fn own_variable<'a>(expr: Expr<'a>, relid: u32) -> Result<Option<(PgRef<'a, sys:
             own = Some(var);
         }
     }
-    let _ = pg_list_free(vars.as_ptr().cast());
+    let _ = pg_list_free(vars);
     Ok(own.filter(|_| ok).map(|var| (var, others)))
 }
 fn calendar_groups(
@@ -275,7 +275,7 @@ fn mstats_pg_fresh(
         }
         let one = pg_list_make1(expr.as_ptr().cast())?;
         let res = pg::estimate_groups(root.as_ptr().cast(), one, rows);
-        let _ = pg_list_free(one.cast());
+        let _ = pg_list_free(crate::pg::planner_list(&one));
         let eg = res?;
         pg_est.push(eg);
     }
@@ -303,7 +303,7 @@ pub fn card_groups_rs(
                 dim_key_rels = pg::bms_add_member(dim_key_rels.cast(), var.varno().into())?.cast();
             }
         }
-        let _ = pg_list_free(vars.as_ptr().cast());
+        let _ = pg_list_free(vars);
     }
     let cq = if let (Some(_), Some(rel)) = (view, sys_ref(rel)) {
         build_card_query(rel.baserestrictinfo(), relid, ix)?
@@ -325,7 +325,7 @@ pub fn card_groups_rs(
     if !dim_key_rels.is_null() {
         let _ = pg::bms_free(dim_key_rels.cast());
     }
-    let _ = pg_list_free(cq.rest.as_ptr().cast());
+    let _ = pg_list_free(cq.rest);
     res?;
     if nge > 0 && known == 0 {
         return Ok(-1.0);
