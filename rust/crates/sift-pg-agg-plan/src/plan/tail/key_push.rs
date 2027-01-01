@@ -67,7 +67,8 @@ fn build_grouped_sub(
         (ptr::null_mut::<sift_abi::PgNode>(), ptr::null_mut::<sift_abi::PgNode>(), 0u64);
     set::query_quals(g.node(), if rest.is_null() { 0 } else { make_ands_explicit(rest.node())? });
     for eq in list_ptrs(eqs.cast()) {
-        let (_, inv, _) = run_key_eq(crate::plan::join::pg::u64_p(eq))?;
+        let inv = run_key_eq(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(eq.cast()) })?
+            .map_or(ptr::null_mut(), |(inner, _)| inner.as_ptr().cast());
         let eo = nodes::operator(eq);
         let e_args = crate::pg::node_ptr(eo[3]);
         let a0 = list_first(e_args)?.cast::<c_void>();

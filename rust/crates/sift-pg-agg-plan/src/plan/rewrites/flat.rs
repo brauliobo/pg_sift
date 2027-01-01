@@ -214,13 +214,13 @@ fn group_by_ties(
     }
     set::query_quals(g, make_ands_explicit(rest)?);
     for &eq in leaf::p_list_slice(eqs) {
-        let (_, inv, _) = run_key_eq(eq as usize as u64)?;
+        let inv = run_key_eq(unsafe { PgRef::from_raw(eq.cast()) })?.map(|pair| pair.0);
         let mut tl = read::query_target_list(g);
         let resno = list_len(tl.cast()) + 1;
         let eo = nodes::operator(eq);
         let a0 = list_first(crate::pg::node_ptr(eo[3]))?.cast::<c_void>();
         let a1 = list_nth(crate::pg::node_ptr(eo[3]), 1)?.cast::<c_void>();
-        let inner_left = throwing::strip_relabel(a0.cast())? == inv;
+        let inner_left = throwing::strip_relabel(a0.cast())? == super::node_ptr(inv);
         let inner = if inner_left { a0 } else { a1 };
         let outer = copy_object(if inner_left { a1.cast() } else { a0.cast() })?;
         let _ = throwing::increment_levels(outer, (-1i64) as u64, 1)?;
@@ -559,14 +559,14 @@ impl FlatRewriteHost for PlIrHost {
         let eq_vec = list_to_vec(eqs.cast())?;
         let mut keys = Vec::with_capacity(eq_vec.len());
         for eq in eq_vec {
-            let (_, inv, _) = run_key_eq(eq)?;
+            let inv = run_key_eq(unsafe { PgRef::from_raw(crate::pg::node_ptr(eq).cast()) })?.map(|pair| pair.0);
             let eo = nodes::operator(crate::pg::node_ptr(eq));
             let coll = (eo[2] >> 32) as u32;
             if !coll_det(coll)? {
                 return Ok(false);
             }
             keys.push(CSiftAggKey {
-                expr: inv.cast_const().cast(),
+                expr: super::node_ptr(inv).cast_const().cast(),
                 opno: eo[0] as u32,
                 collid: coll,
                 null_safe: false,
@@ -794,33 +794,32 @@ impl FlatRewriteHost for PlIrHost {
 
 // ---- Rust-callable helpers + C-ABI entrypoints ----
 
-pub fn run_key_eq(c: u64) -> Result<(bool, *mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
-    let mut host = PlIrHost;
-    Ok(match run_key_equality(&mut host, pg_ptr(c))? {
-        Some((i, o)) => (true, i.cast(), o.cast()),
-        None => (false, ptr::null_mut(), ptr::null_mut()),
-    })
+pub(crate) fn run_key_eq(
+    c: Option<PgRef<'_, sys::Node>>,
+) -> Result<Option<(PgRef<'_, sys::Node>, PgRef<'_, sys::Node>)>, SiftError> {
+    let Some(c) = c else { return Ok(None) };
+    let Some((inner, outer)) = run_key_equality(&mut PlIrHost, PgPtr::new(c.as_ptr()))? else { return Ok(None) };
+    // Both operands belong to the expression tree.
+    Ok(unsafe { PgRef::from_raw(inner.cast()).zip(PgRef::from_raw(outer.cast())) })
 }
 
-pub fn run_one_table_fn(s: *mut PgNode) -> Result<bool, SiftError> {
-    let mut host = PlIrHost;
-    run_one_table(&mut host, PgPtr::new(s))
+pub(crate) fn run_one_table_fn(s: Option<PgRef<'_, sys::Query>>) -> Result<bool, SiftError> {
+    let Some(s) = s else { return Ok(false) };
+    run_one_table(&mut PlIrHost, PgPtr::new(s.as_ptr()))
 }
 
-pub fn run_split_ties_fn(s: *mut PgNode) -> Result<(bool, *mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
-    let mut host = PlIrHost;
-    Ok(match run_split_ties(&mut host, PgPtr::new(s))? {
-        Some((e, r)) => (true, e.cast(), r.cast()),
-        None => (false, ptr::null_mut(), ptr::null_mut()),
-    })
+pub(crate) fn run_split_ties_fn(
+    s: PgRef<'_, sys::Query>,
+) -> Result<Option<(PgListRef<'_, sys::Node>, PgListRef<'_, sys::Node>)>, SiftError> {
+    Ok(run_split_ties(&mut PlIrHost, PgPtr::new(s.as_ptr()))?
+        .map(|(eqs, rest)| unsafe { (PgListRef::from_raw(eqs.cast()), PgListRef::from_raw(rest.cast())) }))
 }
 
 pub unsafe extern "C" fn sift_agg_one_table(s: *const c_void) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe { run_pg(false, || run_one_table_fn(s as *mut sift_abi::PgNode)) }
+    unsafe { run_pg(false, || run_one_table_fn(PgRef::from_raw(s.cast()))) }
 }
 
-pub fn sift_agg_flat_decorrelate(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
-    let mut host = PlIrHost;
-    run_flat_decorrelate(&mut host, PgPtr::new(q), |h, rte| h.rte_info(rte).relid)
+pub fn sift_agg_flat_decorrelate(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, SiftError> {
+    let Some(q) = q else { return Ok(false) };
+    run_flat_decorrelate(&mut PlIrHost, PgPtr::new(q.as_ptr()), |h, rte| h.rte_info(rte).relid)
 }

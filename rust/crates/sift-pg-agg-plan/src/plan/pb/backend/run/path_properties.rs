@@ -343,7 +343,7 @@ pub fn rewrite_pass(pass: u64, query: *mut sift_abi::PgNode) -> Result<bool, Sif
         5 => u64::from(sift_agg_inline_laterals(borrowed)?),
         6 => u64::from(sift_agg_inline_mappings(borrowed)?),
         7 => u64::from(sift_agg_place_dimension_unnests(borrowed)?),
-        8 => u64::from(sift_agg_flat_decorrelate(q.cast())?),
+        8 => u64::from(sift_agg_flat_decorrelate(unsafe { PgRef::from_raw(q.cast()) })?),
         9 => u64::from(sift_agg_mark_join_unnest(q.cast(), true)?),
         10 => u64::from(exists_lookup_rewrite_impl(q)?),
         11 => u64::from(sift_agg_invert_parents(q.cast())?),

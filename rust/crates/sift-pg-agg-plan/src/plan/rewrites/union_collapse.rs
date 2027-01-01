@@ -618,10 +618,11 @@ fn check_unsafe_union_scan(
 }
 /// Whether `parse` changed, the relations whose conditions may raise, and whether every bound is exact.
 pub fn union_cte_collapse(
-    parse: *mut sift_abi::PgNode,
-) -> Result<(bool, *mut sift_abi::PgNode, bool), sift_host::SiftError> {
-    let (changed, rels, exact) = run_union_cte_collapse(&mut PlIrHost, PgPtr::new(parse))?;
-    Ok((changed, rels.cast(), exact))
+    parse: Option<PgRef<'_, sift_abi::PgNode>>,
+) -> Result<(bool, sift_pg_base::pg::borrow::PgOidList<'_>, bool), SiftError> {
+    let (changed, rels, exact) = run_union_cte_collapse(&mut PlIrHost, PgPtr::new(super::node_ptr(parse)))?;
+    // The driver collects relation OIDs in the query context.
+    Ok((changed, unsafe { sift_pg_base::pg::borrow::PgOidList::from_raw(rels.cast()) }, exact))
 }
 pub fn sift_agg_union_scans_safe(stmt: Option<PgRef<'_, sys::Node>>, relations: PgOidList<'_>, baseline: bool) -> bool {
     let Some(stmt) = stmt else {

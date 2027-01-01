@@ -210,15 +210,10 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         })
     }
     fn expr_key_equality(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        Ok({
-            let mut out = [0u64; 4];
-            {
-                let (ok, inv, outv) = run_key_eq(a)?;
-                out[0] = u64::from(ok);
-                out[1] = u64_p(inv);
-                out[2] = u64_p(outv);
-            }
-            out
+        let node = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a).cast()) };
+        Ok(match run_key_eq(node)? {
+            Some((inner, outer)) => [1, u64_p(inner.as_ptr()), u64_p(outer.as_ptr()), 0],
+            None => [0; 4],
         })
     }
     fn expr_misc_contains(&self, a: u64) -> Result<[u64; 4], Self::Error> {
@@ -231,19 +226,15 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         })
     }
     fn expr_one_table_ties(&self, a: u64, b: u64) -> Result<[u64; 4], Self::Error> {
-        Ok({
-            let mut out = [0u64; 4];
-            {
-                if b == 0 {
-                    out[0] = u64::from(run_one_table_fn(crate::pg::node_ptr(a))?);
-                } else {
-                    let (ok, eqs, rest) = run_split_ties_fn(crate::pg::node_ptr(a))?;
-                    out[0] = u64::from(ok);
-                    out[1] = u64_p(eqs);
-                    out[2] = u64_p(rest);
-                }
-            }
-            out
+        let Some(query) = (unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a).cast()) }) else {
+            return Ok([0; 4]);
+        };
+        if b == 0 {
+            return Ok([u64::from(run_one_table_fn(Some(query))?), 0, 0, 0]);
+        }
+        Ok(match run_split_ties_fn(query)? {
+            Some((eqs, rest)) => [1, u64_p(eqs.as_ptr()), u64_p(rest.as_ptr()), 0],
+            None => [0; 4],
         })
     }
     fn expr_opfam_member(&self, a: u64, b: u64, c: u64) -> Result<[u64; 4], Self::Error> {

@@ -127,8 +127,8 @@ pub(crate) fn prepare_filters(query: NodeOpt<'_>, walk: NodeOpt<'_>) -> Result<(
     let walk = ptr_of(walk);
     let km = crate::plan::cte::exports::prepare_filters_impl(query, true)?;
     fd_set_ptr(walk, FD_CTEWALK_KEEP_MATERIALIZED, km);
-    let (collapsed, raising_rels, exact) = crate::plan::rewrites::union_collapse::union_cte_collapse(ptr_of(query))?;
-    fd_set_ptr(walk, FD_CTEWALK_UNION_RAISING_RELS, raising_rels);
+    let (collapsed, raising_rels, exact) = crate::plan::rewrites::union_collapse::union_cte_collapse(query)?;
+    fd_set_ptr(walk, FD_CTEWALK_UNION_RAISING_RELS, raising_rels.as_ptr());
     fd_set(walk, FD_CTEWALK_UNION_EXACT_BOUNDED, u64::from(exact));
     fd_set(walk, FD_CTEWALK_UNION_COLLAPSED, u64::from(collapsed));
     Ok(())
