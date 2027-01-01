@@ -39,7 +39,9 @@ RAISE = re.compile(r"\b(?:ereport|elog|PG_RE_THROW|CHECK_FOR_INTERRUPTS|SIFT_COR
 POINTER = re.compile(r"\(\s*\*\s*\w[\w>.\-\[\]]*\s*\)\s*\(|(?:->|\.)\w+\s*\(|\]\s*\(")
 EXTERN = re.compile(r'\bextern\s+"C(?:-unwind)?"\s*\{')
 DECLARED = re.compile(r'((?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?(?:(safe|unsafe)\s+)?fn\s+(\w+)\s*\(([^;{]*)\)([^;{]*);')
-DEFINED = re.compile(r"\bfn\s+(\w+)[^;{]*\{")
+# A Rust function hides a C declaration only when C can link to it: a plain Rust wrapper may share the name of what it wraps.
+EXPORTED = re.compile(r'''((?:(?:#\[(?:[^\[\]]|\[[^\]]*\])*\]|//[^\n]*\n)\s*)+)(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?extern\s+"C(?:-unwind)?"\s+fn\s+(\w+)''')
+EXPORT_NAME = re.compile(r'export_name\s*=\s*"(\w+)"')
 LINK_NAME = re.compile(r'link_name\s*=\s*"(\w+)"')
 SHIMS, SHIM = "postgres/shim.c", re.compile(r"^[^\n;{}#]*?\b(sift_shim_\w+)\([^;{}]*\)\s*\{", re.M)
 ONE_CALL, BRANCH = re.compile(r"(?:return\s+)?(\w+)\(([^();]*)\);"), re.compile(r"^[ \t]*#[ \t]*(?:else|elif)\b", re.M)
@@ -56,7 +58,9 @@ def closing(text, at, pair="{}"):
 
 def _scan_rs_decls(rel, raw_bytes):
     text = raw_bytes.decode("utf-8")
-    defined = "\0".join(set(DEFINED.findall(text))).encode("utf-8")
+    exports = {(named := EXPORT_NAME.search(attributes)) and named[1] or name
+               for attributes, name in EXPORTED.findall(text) if "no_mangle" in attributes or "export_name" in attributes}
+    defined = "\0".join(exports).encode("utf-8")
     if 'extern "C' not in text and "pg_extern!" not in text and "pg_status!" not in text:
         return defined, (), ()
     text = rust_leaves(text)
@@ -212,7 +216,8 @@ def _run_selftest(root):
         put("postgres/a.c", 'void plain(void *p) {\n\tpfree(p); /* elog(ERROR) */\n}\nint named(void) { return NUMBER; }\nvoid raises(void) { elog(ERROR, "x"); }\nvoid deep(void) { raises(); }\n'
             "void pointer(struct s *s) { s->run(1); }\nvoid hidden(void) { HIDDEN; }\nQUERY(int wrapped(void), return named();)\nQUERY(int wrapped_raise(void), return palloc(1);)\nvoid told(void) { raises(); }\n")
         put("rust/crates/a/src/lib.rs", 'unsafe extern "C" {\n    fn plain(p: *mut u8);\n    safe fn named() -> i32;\n    fn palloc(n: usize) -> *mut u8;\n    #[link_name = "IndexGetRelation"]\n    safe fn heap_of(index: u32) -> u32;\n    fn raises();\n    fn deep();\n    fn pointer(s: *mut u8);\n    fn hidden();\n    fn wrapped() -> i32;\n'
-            '    fn wrapped_raise() -> i32;\n    fn told(err: *mut SiftErrBuf);\n    #[link_name = "pfree"]\n    fn free_it(p: *mut u8);\n    fn of_rust();\n}\nextern "C" fn of_rust() {}\n')
+            '    fn wrapped_raise() -> i32;\n    fn told(err: *mut SiftErrBuf);\n    #[link_name = "pfree"]\n    fn free_it(p: *mut u8);\n    fn of_rust();\n    fn of_export();\n}\n#[unsafe(no_mangle)]\n/// C links to it.\nextern "C" fn of_rust() {}\n'
+            '#[unsafe(export_name = "of_export")]\npub unsafe extern "C" fn renamed() {}\npub fn deep() {}\nextern "C" fn hidden() {}\n')
         assert names() == ["IndexGetRelation", "deep", "hidden", "pointer", "raises", "wrapped_raise"], names()
         put(ALLOW, "IndexGetRelation\ndeep\nhidden\npointer\nraises\nwrapped_raise\n")
         assert not names()
