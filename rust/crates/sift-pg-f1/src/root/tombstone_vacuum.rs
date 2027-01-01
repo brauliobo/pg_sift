@@ -150,7 +150,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
         let (keys_cover, lineage, trim, dvecs) = (r_l.b0, r_l.u64s_0, r_l.u32s_0, r_l.u32s_2);
         let aged = journal_horizon_rs(index, keys_cover, lineage, frozen)?;
         if keys_cover && lineage != 0 {
-            let mut walk = TombKeyWalk::new(log.cast(), SIFT_TOMB_KEYS_KEY)?;
+            let mut walk = TombKeyWalk::new(log.cast::<crate::tomb::abi::CSiftTombLog>().as_ref(), SIFT_TOMB_KEYS_KEY)?;
             let mut old = false;
             while !old && let Some(rec) = walk.next_entry()? {
                 old = (rec.kind == u16::from(SIFT_TOMB_KEYCHG) || rec.kind == u16::from(SIFT_TOMB_KEYADD))
@@ -172,7 +172,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
         };
         let mut d = VacDropCtx { frozen, aged, settle, changed: 0 };
         let body_res = (|| -> Result<(), SiftError> {
-            let mut each = TombEach::new(log.cast())?;
+            let mut each = TombEach::new(log.cast::<crate::tomb::abi::CSiftTombLog>().as_ref())?;
             while d.changed == 0 {
                 let arr = each.next_slice()?;
                 if arr.is_empty() {
@@ -201,7 +201,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
             }
             drop(each);
             if d.changed == 0 && dvecs > 0 {
-                let mut walk = TombWalk::new(log.cast())?;
+                let mut walk = TombWalk::new(log.cast::<crate::tomb::abi::CSiftTombLog>().as_mut())?;
                 while d.changed == 0 {
                     let record = walk.next_record()?;
                     if record.is_empty() {

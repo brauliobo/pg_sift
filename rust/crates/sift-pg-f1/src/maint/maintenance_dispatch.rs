@@ -125,12 +125,12 @@ pub(super) fn committed(xid: u32) -> bool {
 pub(super) fn aborted(xid: u32) -> bool {
     xid >= 3 && xid_state(xid) == SIFT_XID_ABORTED as i32
 }
-impl DvWalkState {
+impl DvWalkState<'_> {
     unsafe fn open(index: &HostRel, log: *mut HostF1Log, hz: u32) -> Result<Self, SiftError> {
         let index = index.as_ptr();
         unsafe {
             let st = dv_settle_begin_rs(&*index)?;
-            match TombWalk::new(log.cast()) {
+            match TombWalk::new(log.cast::<crate::tomb::abi::CSiftTombLog>().as_mut()) {
                 Ok(walk) => Ok(Self { index, log, st, walk, cur: Vec::new(), hz }),
                 Err(e) => {
                     let _ = dv_settle_end_rs(st);

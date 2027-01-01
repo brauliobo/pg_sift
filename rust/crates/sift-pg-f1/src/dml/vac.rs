@@ -34,9 +34,9 @@ impl<'a> VacOracle<'a> {
     pub(crate) fn chain_root(&mut self, key: u64) -> Result<u64, SiftError> {
         self.log().hot_root(key)
     }
-    pub(crate) fn walk(&self) -> Result<TombWalk, SiftError> {
+    pub(crate) fn walk(&self) -> Result<TombWalk<'a>, SiftError> {
         // SAFETY: `self.st` holds a live initialized tombstone log.
-        unsafe { TombWalk::new(self.st.tomb_ptr()) }
+        unsafe { TombWalk::new(self.st.tomb_ptr().as_mut()) }
     }
 }
 impl F1VacOracle for VacOracle<'_> {

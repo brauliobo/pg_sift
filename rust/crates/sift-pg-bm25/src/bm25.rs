@@ -270,7 +270,7 @@ c_unsafe fn sift_store_new_gen(index: *mut sift_abi::HostRel) -> u64;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_lane_extents(index: *mut sift_abi::HostRel, entry: *const CSiftSegEntry, n: *mut c_int) -> *mut CSiftExtent;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_lane_flag_sealed(index: *mut sift_abi::HostRel, entry: *const CSiftSegEntry);
+rs_unsafe fn sift_lane_flag_sealed(index: &sift_abi::HostRel, entry: &CSiftSegEntry, whole: bool);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_lane_refresh(
     index: *mut sift_abi::HostRel,
@@ -287,11 +287,11 @@ rs_unsafe fn sift_lane_refresh(
 );
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_lane_rotate_ex(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     hdrsize: usize,
     format: u16,
     flags: u16,
-    sealed_out: *mut CSiftSegEntry,
+    sealed_out: &mut CSiftSegEntry,
 ) -> u64;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_lane_seal_ex(

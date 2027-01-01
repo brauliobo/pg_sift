@@ -195,7 +195,7 @@ pub unsafe fn sift_lane_bulkdelete(
         live += (all - ndead) as i64;
         try_check_interrupts()?;
     }
-    sift_f1lt_stats_add(stats, live, removed);
+    sift_f1lt_stats_add(unsafe { stats.as_mut() }, live, removed);
     Ok(removed)
 }
 pub(crate) fn lane_step_rs(index: &sift_abi::HostRel, generation: u64, steps: &mut u32) -> Result<(), SiftError> {

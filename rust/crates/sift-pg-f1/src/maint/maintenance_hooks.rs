@@ -94,11 +94,11 @@ pub struct DvSettleC {
     pub(crate) rs: *mut c_void,
     pub(crate) rec: *mut u8,
 }
-pub(super) struct DvWalkState {
+pub(super) struct DvWalkState<'a> {
     pub(crate) index: *mut HostRel,
     pub(crate) log: *mut sift_abi::HostF1Log,
     pub(crate) st: *mut DvSettleC,
-    pub(crate) walk: TombWalk,
+    pub(crate) walk: TombWalk<'a>,
     /// The record that `dv_walk_next` returned last.
     pub(crate) cur: Vec<CSiftTomb>,
     pub(crate) hz: u32,

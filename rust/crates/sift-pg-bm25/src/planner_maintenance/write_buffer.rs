@@ -77,9 +77,9 @@ pub(super) fn seal_lane(
 }
 #[cfg(feature = "testing")]
 pub(super) fn rotate_lane(index: &TextIndex, sealed: &mut SiftSegEntry, format: u16) -> Result<u64, SiftError> {
-    let sealed = ptr::from_mut(sealed).cast();
+    let sealed = ptr::from_mut(sealed).cast::<sift_pg_base::abi::engine::CSiftSegEntry>();
     // SAFETY: as in `seal_lane`.
-    pg_try(|| unsafe { crate::bm25::sift_lane_rotate_ex(index.as_ptr(), hdr_size(format), format, 0, sealed) })
+    pg_try(|| unsafe { crate::bm25::sift_lane_rotate_ex(index, hdr_size(format), format, 0, &mut *sealed) })
 }
 pub(super) fn open_lane(
     index: &TextIndex,

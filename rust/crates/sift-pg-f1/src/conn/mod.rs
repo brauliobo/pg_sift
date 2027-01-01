@@ -101,7 +101,17 @@ pub(crate) unsafe fn conn_changed_impl(
         if why != SIFT_CONN_OK {
             return Ok(why);
         }
-        let mut walk = ConnWalkHandle::open(index, log, stamp.xmin, adds, tags, tagatt)?;
+        use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
+        let cx = PgMemCtx::small(McxtRef::from_raw(sift_r3_mcxt_current()), c"sift key journal walk")?;
+        let mut walk = ConnWalkHandle::open(
+            index,
+            log.cast::<crate::tomb::abi::CSiftTombLog>().as_mut(),
+            stamp.xmin,
+            adds,
+            tags.as_ref(),
+            tagatt,
+            cx.mcxt(),
+        )?;
         let mut map: HashMap<i64, (bool, bool)> = HashMap::with_capacity(64);
         let mut nkept = 0u64;
         let mut last_xid = 0u32;
@@ -158,6 +168,7 @@ pub(crate) unsafe fn conn_changed_impl(
             }
         }
         drop(walk);
+        drop(cx);
         if overflow {
             return Ok(SIFT_CONN_OVERFLOW);
         }

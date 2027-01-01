@@ -237,7 +237,7 @@ pub(super) fn promote(index: &TextIndex, writer: &HostWriteTarget, sealed: &Sift
         // SAFETY: the index is open, and the list of extents lives in `cx`, which is current.
         let (extents, count, bytes) = guard(|| unsafe {
             vacuum_delay_point(false);
-            sift_lane_flag_sealed(index.as_ptr(), entry);
+            sift_lane_flag_sealed(index, &(*sealed).into(), false);
             let mut count = 0;
             let extents = sift_lane_extents(index.as_ptr(), entry, &mut count);
             let blocks = opt_slice(extents, count.max(0) as usize).iter().map(|extent| u64::from(extent.nblocks));

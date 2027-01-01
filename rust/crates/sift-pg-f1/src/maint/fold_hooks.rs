@@ -18,6 +18,7 @@ use crate::seg::core_exports::{sift_rs_col_dir_read, sift_rs_cseg_close, sift_rs
 use crate::seg::maint_exports::clear_keys;
 use crate::seg::segment::Segment;
 use crate::table::col::gorder::StringInfoDataC;
+use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::iter::{TombEach, TombWalk};
 use crate::track::SiftTombC;
 use crate::wbuf::lookup::sift_rs_cwbuf_bulkdelete;
@@ -39,8 +40,8 @@ struct DeadKeys {
     n: usize,
 }
 /// Folds the marks of the log of an index into its segments. It holds the maintenance lock.
-pub(super) struct Fold {
-    walk: Option<TombWalk>,
+pub(super) struct Fold<'a> {
+    walk: Option<TombWalk<'a>>,
     cxt: *mut HostMemCtx,
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -85,20 +86,22 @@ fn oldest_visible_xid() -> Result<u32, SiftError> {
 ///
 /// # Safety
 /// `log` is the live log of an open index.
-pub(super) unsafe fn dv_marks(log: *mut sift_abi::HostF1Log) -> Result<Option<LogMarks<TombEach>>, SiftError> {
+pub(super) unsafe fn dv_marks(log: &CSiftTombLog) -> Result<Option<LogMarks<TombEach<'_>>>, SiftError> {
     let mut ch = crate::track::SiftTombChanC::default();
-    if unsafe { pg::dvecs(log, (&raw mut ch).cast()).0 == 0 || pg::recovery_in_progress() != 0 } {
+    if unsafe {
+        pg::dvecs(ptr::from_ref(log).cast_mut().cast(), (&raw mut ch).cast()).0 == 0 || pg::recovery_in_progress() != 0
+    } {
         return Ok(None);
     }
     // SAFETY: the fold changes the log only after it has read the marks.
-    Ok(Some(LogMarks::new(unsafe { TombEach::new(log.cast()) }?)))
+    Ok(Some(LogMarks::new(TombEach::new(Some(log))?)))
 }
-impl Fold {
+impl<'a> Fold<'a> {
     /// A fold of `index` with the oldest transaction that may still see a row and the most keys of a batch. None when there is nothing to fold or another session maintains the index.
     ///
     /// # Safety
     /// `index` is an open Format 1 index.
-    pub(super) unsafe fn begin(relation: &HostRel) -> Result<Option<(Box<Self>, u32, u32)>, SiftError> {
+    pub(super) unsafe fn begin(relation: &'a HostRel) -> Result<Option<(Box<Self>, u32, u32)>, SiftError> {
         let index = relation.as_ptr();
         unsafe {
             if pg::recovery_in_progress() != 0 || !host_out(false, |o, eb| sift_cpg_maint_lock(index, false, o, eb))? {
@@ -148,7 +151,7 @@ impl Fold {
                 budget: SiftMemTrackerC::default(),
             });
             host_result!(sift_r3_mem_init_sub(&raw mut fold.budget, c"col_fold_keys".as_ptr(), cxt, budget))?;
-            fold.walk = Some(TombWalk::new(log.cast())?);
+            fold.walk = Some(TombWalk::new(log.cast::<CSiftTombLog>().as_mut())?);
             Ok(Some((fold, horizon, most)))
         }
     }
@@ -251,7 +254,7 @@ impl Fold {
         }
     }
 }
-impl MarkSource for Fold {
+impl MarkSource for Fold<'_> {
     fn marks(&mut self, out: &mut [LogMark]) -> Result<usize, SiftError> {
         let Some(walk) = &mut self.walk else { return Ok(0) };
         for (n, slot) in out.iter_mut().enumerate() {
@@ -261,7 +264,7 @@ impl MarkSource for Fold {
         Ok(out.len())
     }
 }
-impl FoldHost for Fold {
+impl FoldHost for Fold<'_> {
     fn item_dead(&mut self, key: u64) -> Result<bool, SiftError> {
         let (block, offset) = (key >> 16, key & 0xFFFF);
         if block >= u64::from(self.nblocks) {
@@ -335,9 +338,9 @@ pub(super) unsafe fn fold_due_probe(relation: &HostRel) -> Result<FoldDue, SiftE
 }
 /// # Safety
 /// `log` is the live log of an open index.
-pub(super) unsafe fn due_marks(log: *mut sift_abi::HostF1Log) -> Result<(LogMarks<TombEach>, u32), SiftError> {
+pub(super) unsafe fn due_marks(log: &CSiftTombLog) -> Result<(LogMarks<TombEach<'_>>, u32), SiftError> {
     let horizon = oldest_visible_xid()?;
-    Ok((LogMarks::new(unsafe { TombEach::new(log.cast()) }?), horizon))
+    Ok((LogMarks::new(TombEach::new(Some(log))?), horizon))
 }
 pub unsafe extern "C" fn sift_col_dv_settle_begin(index: *mut HostRel) -> *mut DvSettleC {
     unsafe {

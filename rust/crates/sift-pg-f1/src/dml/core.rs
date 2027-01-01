@@ -25,7 +25,7 @@ use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
 use crate::table::common::{TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, raise_pg_err};
 use crate::table::f2::leaf::tbl_q;
-use crate::tomb::entry::sift_lane_flag_sealed_pages;
+use crate::tomb::entry::sift_lane_flag_sealed;
 use crate::tomb::runtime::sift_tomb_find_seg;
 use crate::tomb::tomb::CSiftTomb;
 use core::ffi::{c_int, c_void};
@@ -373,7 +373,7 @@ fn create_wbuf(rel: &HostRel, st: &F1TblRel, seen: u64, flags: u16) -> Result<(u
         // SAFETY: `sift_tbl_seal_gate` is a plain `c_int` GUC.
         crate::table::f2::pg::test_gate(unsafe { sift_tbl_seal_gate })?;
         // SAFETY: `rel` is open and `old` is a valid directory segment entry.
-        unsafe { sift_lane_flag_sealed_pages(rel_ptr, &raw const old) };
+        unsafe { sift_lane_flag_sealed(&*rel_ptr, &old, true) };
     }
     refresh(rel, st)?;
     if old_seg.is_some() && f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_INLINE_PROMOTE) && !settle_async(rel, st)? {

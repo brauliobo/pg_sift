@@ -120,8 +120,11 @@ pub(crate) unsafe fn dv_unit_cb_rs(base: *mut ColDvOvC, seg_p: *mut SiftColSegme
                 o.stale = true;
             } else {
                 sift_pg_base::pg::frame::pg_result(seg.index, || {
-                    let mut walk = TombKeyWalk::new(log.cast(), dv_key(seg.entry.seg_gen, u))?;
-                    while walk.next_deletion(o.rec.cast())? {
+                    let mut walk = TombKeyWalk::new(
+                        log.cast::<crate::tomb::abi::CSiftTombLog>().as_ref(),
+                        dv_key(seg.entry.seg_gen, u),
+                    )?;
+                    while walk.next_deletion(&mut *o.rec.cast())? {
                         let r = &*o.rec;
                         if r.generation != seg.entry.seg_gen || r.desc.part != u {
                             continue;

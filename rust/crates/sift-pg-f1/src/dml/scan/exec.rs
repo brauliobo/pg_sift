@@ -191,7 +191,7 @@ fn scan_open_state_rs(s: &mut SiftTblScan<'_>) -> Result<(), SiftError> {
         let dir = par.dir_ptr();
         // SAFETY: the parallel scan keeps the directory and trailing segment map in DSM.
         let image = unsafe {
-            sift_tomb_sync_at(host, &mut *st.tomb_ptr(), dir.cast_mut().cast());
+            sift_tomb_sync_at(host, &mut *st.tomb_ptr(), dir.cast::<crate::store::ops::CSiftDirSnapshot>().as_ref());
             ScanImage::Parallel(&*dir, opt_slice(par.segs_ptr(), par.nsegs.max(0) as usize))
         };
         (image, par.nwbuf as u32, par.nunits, par.nwbuf)
