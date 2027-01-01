@@ -457,7 +457,7 @@ fn enter_lateral<const N: usize>(entry: u32, handles: [u64; N]) -> Result<bool, 
     Ok(out[0] != 0)
 }
 pub fn sift_agg_lateral_union(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, sift_host::SiftError> {
-    if q.is_none() || read::query_command_type(q.as_ptr().cast()) != 1 {
+    if q.is_none_or(|query| query.command_type().0 != 1) {
         return Ok(false);
     }
     enter_lateral(2, [u64_p(q.as_ptr())])

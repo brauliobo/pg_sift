@@ -366,7 +366,7 @@ pub fn sift_agg_cte_lineage_rewrite(q: Option<PgRef<'_, sys::Query>>) -> Result<
     Ok(out[0] != 0)
 }
 pub fn sift_agg_union_partials(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, sift_host::SiftError> {
-    if q.is_none() || read::query_command_type(q.as_ptr().cast()) != 1 {
+    if q.is_none_or(|query| query.command_type().0 != 1) {
         return Ok(false);
     }
     PlanRestHost::run_query_entry(1, &up_ext_dispatch, q.as_ptr().cast())
