@@ -14,7 +14,7 @@ pub(crate) unsafe fn emit_sec_with(
         let mut s = 0u64;
         sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut s)?;
         body(out, s)?;
-        sift_emit_end_section(out, dir, nsec, s);
+        sift_emit_end_section(out, sift_pg_base::guard::opt_slice_mut(dir, (*nsec as usize) + 1), nsec, s);
         Ok(())
     }
 }
@@ -49,7 +49,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         if nkeydir > 0 {
             out.append(opt_slice(keydir.cast(), (u64::from(nkeydir) * 8) as usize))?;
         }
-        sift_emit_end_section(out, dir.as_mut_ptr(), nsec, s);
+        sift_emit_end_section(out, &mut dir[..(*nsec as usize) + 1], nsec, s);
         if emr.ndims_meta > 0 && !emr.dim_desc.is_null() {
             let dmh = SiftScopeDimsMetaHdrC {
                 ndims: emr.ndims_meta,
@@ -68,7 +68,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
                     (u64::from(dmh.nrollups) * (size_of::<SiftScopeRollupDefC>() as u64)) as usize,
                 ))?;
             }
-            sift_emit_end_section(out, dir.as_mut_ptr(), nsec, s);
+            sift_emit_end_section(out, &mut dir[..(*nsec as usize) + 1], nsec, s);
         }
         let mut buf = pg_bytes(1024)?;
         let mut emit_meta_buf =
@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
                 ))?;
             }
         }
-        sift_emit_end_section(out, dir.as_mut_ptr(), nsec, s);
+        sift_emit_end_section(out, &mut dir[..(*nsec as usize) + 1], nsec, s);
         if has_owners {
             sift_rs_f2a_v3_emit_part_dir(out, dir.as_mut_ptr().cast(), nsec, em.cast(), hdr.cast())?;
         }
@@ -156,7 +156,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         } else {
             sift_rs_f2a_scope_stream_range(out, emr.dict.get(), 0, emr.dict.len())?;
         }
-        sift_emit_end_section(out, dir.as_mut_ptr(), nsec, s);
+        sift_emit_end_section(out, &mut dir[..(*nsec as usize) + 1], nsec, s);
         if (hr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && emr.entity_month.len() > 0 {
             emit_stream_sec(&mut *out, dir, nsec, SEC_SCOPE_ENTITY_MONTH, emr.entity_month.get())?;
         }

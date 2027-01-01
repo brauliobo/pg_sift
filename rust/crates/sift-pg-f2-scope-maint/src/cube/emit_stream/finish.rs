@@ -44,7 +44,14 @@ unsafe fn finish_excl_section(out: &mut dyn ScopeOut, s: &mut SiftEmitStreamStat
         unsafe { stream_pool_and_pad(out, pool, flag) }?;
     }
     out.put(&ft)?;
-    unsafe { sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, start) };
+    unsafe {
+        sift_emit_end_section(
+            out,
+            sift_pg_base::guard::opt_slice_mut(s.dir.as_mut_ptr(), (*(&mut s.nsec) as usize) + 1),
+            &mut s.nsec,
+            start,
+        )
+    };
     Ok(())
 }
 unsafe fn finish_desc_section(
@@ -65,7 +72,7 @@ unsafe fn finish_desc_section(
         let pool = out.len() - start;
         stream_and_close_pool(out, desc, has_desc)?;
         write_sec_footer(out, cnt, 0, pool)?;
-        sift_emit_end_section(out, dir.as_mut_ptr(), nsec, start);
+        sift_emit_end_section(out, &mut dir[..(*nsec as usize) + 1], nsec, start);
         Ok(())
     }
 }
@@ -111,18 +118,39 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
         unsafe { sift_scpool_close(&mut s.l1_hi_pool) };
     }
     write_sec_footer(out, s.nnodes, if s.l1_off64 { SIFT_SEC_FOOTER_OFF64 } else { 0 }, pool_l1)?;
-    unsafe { sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, s.l1_start) };
+    unsafe {
+        sift_emit_end_section(
+            out,
+            sift_pg_base::guard::opt_slice_mut(s.dir.as_mut_ptr(), (*(&mut s.nsec) as usize) + 1),
+            &mut s.nsec,
+            s.l1_start,
+        )
+    };
     unsafe { finish_topk_section(out, s) }?;
     let start = unsafe { begin_sec(out, s, SEC_SCOPE_MONTHMAP) }?;
     unsafe { stream_and_close_pool(out, &mut s.mm_pool, &mut s.has_mm_pool) }?;
-    unsafe { sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, start) };
+    unsafe {
+        sift_emit_end_section(
+            out,
+            sift_pg_base::guard::opt_slice_mut(s.dir.as_mut_ptr(), (*(&mut s.nsec) as usize) + 1),
+            &mut s.nsec,
+            start,
+        )
+    };
     let start = unsafe { begin_sec(out, s, SEC_SCOPE_L2) }?;
     unsafe { stream_and_close_pool(out, &mut s.l2_pool, &mut s.has_l2_pool) }?;
     let pool_l2 = out.len() - start;
     out.pad()?;
     unsafe { stream_and_close_pool(out, &mut s.root_pool, &mut s.has_root_pool) }?;
     write_sec_footer(out, s.nkeys, 0, pool_l2)?;
-    unsafe { sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, start) };
+    unsafe {
+        sift_emit_end_section(
+            out,
+            sift_pg_base::guard::opt_slice_mut(s.dir.as_mut_ptr(), (*(&mut s.nsec) as usize) + 1),
+            &mut s.nsec,
+            start,
+        )
+    };
     if s.has_time {
         let time_secs: [(u16, &mut SiftScopePoolC, &mut bool, &mut SiftScopePoolC, &mut bool, u32); 2] = [
             (
