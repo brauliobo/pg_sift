@@ -546,7 +546,6 @@ pub unsafe extern "C" fn sift_fused_add_batch(
             let mut accepted = 0u64;
             let mut split_at = 0usize;
             if fd.bk.is_null() {
-                let mut tab = fd.tab;
                 let mut mask_cap = fd.cap - 1;
                 let mut grow_limit = (fd.cap * 7) / 10;
                 #[cfg(target_arch = "x86_64")]
@@ -554,7 +553,7 @@ pub unsafe extern "C" fn sift_fused_add_batch(
                     let pre = m.min(FUSED_AHEAD);
                     for k in 0..pre {
                         core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(
-                            tab.add((*hashes_ptr.add(k) as usize) & mask_cap).cast(),
+                            fd.tab.add((*hashes_ptr.add(k) as usize) & mask_cap).cast(),
                         );
                     }
                 }
@@ -563,7 +562,7 @@ pub unsafe extern "C" fn sift_fused_add_batch(
                     #[cfg(target_arch = "x86_64")]
                     if i + FUSED_AHEAD < m {
                         core::arch::x86_64::_mm_prefetch::<{ core::arch::x86_64::_MM_HINT_T0 }>(
-                            tab.add((*hashes_ptr.add(i + FUSED_AHEAD) as usize) & mask_cap).cast(),
+                            fd.tab.add((*hashes_ptr.add(i + FUSED_AHEAD) as usize) & mask_cap).cast(),
                         );
                     }
                     let mk = *mp.add(i);
@@ -582,7 +581,6 @@ pub unsafe extern "C" fn sift_fused_add_batch(
                                 split_at = i + 1;
                                 break;
                             }
-                            tab = fd.tab;
                             mask_cap = fd.cap - 1;
                             grow_limit = (fd.cap * 7) / 10;
                         } else {
