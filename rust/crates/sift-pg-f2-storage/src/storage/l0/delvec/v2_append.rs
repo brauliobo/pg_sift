@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::granule::sift_f2d_gran_part_desc_crc;
-use crate::f2::storage::common::{corrupt_err, scope_alloc};
+use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::delvec::{
     CDvAppend, CDvCoverage, CDvDeltaChunkHdr, CDvDeltaChunkHdr32, CDvHeaderData, CDvImage, CDvMark,
     INVALID_BLOCK_NUMBER, MAX_GENERIC_XLOG_PAGES, SIFT_DV_BITMAP_BYTES, SIFT_DV_DELTA_MAGIC, SIFT_DV_DELTA_MAGIC32,
@@ -34,7 +34,7 @@ fn read_cov_pages(rel: &HostRel, first_blk: u32, dv_gen: u64, dst: &mut [u8]) ->
         Ok(())
     }
 }
-fn dv_read_coverage_impl<T>(
+pub(crate) fn dv_read_coverage_impl<T>(
     rel: &HostRel,
     d: &CSiftPartDesc,
     read: impl FnOnce(&[u8], u32) -> Result<T, SiftError>,
@@ -346,35 +346,6 @@ pub unsafe fn sift_r3_dv_prepare_delta(
             }
         }
         Ok(app)
-    }
-}
-pub unsafe fn sift_r3_dv_read_coverage(
-    rel: &HostRel,
-    d: &CSiftPartDesc,
-    bits_out: &mut *mut u64,
-    nwords_out: &mut u32,
-    stream_len_out: &mut u32,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            *bits_out = ptr::null_mut();
-            *nwords_out = 0;
-            *stream_len_out = 0;
-            *ok_out = dv_read_coverage_impl(rel, d, |bits, len| {
-                if !bits.is_empty() {
-                    let dst = scope_alloc(bits.len(), false)?.cast::<u8>();
-                    sift_pg_base::guard::write_slice(dst, bits);
-                    *bits_out = dst.cast();
-                }
-                *nwords_out = (bits.len() / 8) as u32;
-                *stream_len_out = len;
-                Ok(())
-            })?
-            .is_some();
-            Ok(())
-        })
     }
 }
 pub unsafe fn sift_r3_dv_write_delta(

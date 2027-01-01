@@ -144,16 +144,8 @@ pub(super) unsafe fn loc_cb_inner(
                     break;
                 }
                 r = nxt;
-                let dg = sift_pg_base::guard::result_out(ptr::null(), |output| {
-                    crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(
-                        a.rel,
-                        ptr::from_mut(pin_p).cast(),
-                        gran_id,
-                        output,
-                    )
-                })?;
                 let mut dead = false;
-                if !dg.is_null() {
+                if let Some(dg) = crate::storage::l0::gbuf::dv::pin_dv_granule(a.rel, pin_p, gran_id)? {
                     let mut validation = match &a.lookup {
                         super::PointLookup::Validation(state) => Some(state.borrow_mut()),
                         _ => None,

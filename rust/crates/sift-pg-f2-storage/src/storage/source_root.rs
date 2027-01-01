@@ -12,7 +12,7 @@ use sift_f2_agg::f2_root::cache_plan::{
 use sift_f2_agg::f2_root::order_choices::{
     AutoCandSummary, ends_in_id, pick_auto_order_summary, sample_range_blocks, top_k_encodings,
 };
-use sift_f2_agg::f2_root::par_pin_state::{PinWinZoneState, par_part_flags};
+use sift_f2_agg::f2_root::par_pin_state::par_part_flags;
 use sift_f2_manifest::wire::SiftManifestScopeRef;
 
 use crate::guard::opt_slice;
@@ -268,28 +268,4 @@ pub fn sift_f2rs_top_k_encodings(counts: &[u64], enc_out: &mut [u16], cnt_out: &
 
 pub fn sift_f2rs_par_part_flags(inserts_settled: bool, has_dv: bool, has_pend_del: bool, has_col_delta: bool) -> u32 {
     par_part_flags(inserts_settled, has_dv, has_pend_del, has_col_delta)
-}
-
-/// # Safety
-/// `zones_ok`, `zmin`, and `zmax` must be valid writable pointers.
-pub unsafe fn sift_f2rs_pin_win_note_zone(
-    has_zone: bool,
-    min_v: i64,
-    max_v: i64,
-    zones_ok: *mut bool,
-    zmin: *mut i64,
-    zmax: *mut i64,
-) -> bool {
-    if zones_ok.is_null() || zmin.is_null() || zmax.is_null() {
-        return false;
-    }
-    // SAFETY: pointers checked non-null above.
-    unsafe {
-        let mut st = PinWinZoneState { zones_ok: *zones_ok, zmin: *zmin, zmax: *zmax };
-        let job_ok = st.note_zone(has_zone, min_v, max_v);
-        *zones_ok = st.zones_ok;
-        *zmin = st.zmin;
-        *zmax = st.zmax;
-        job_ok
-    }
 }

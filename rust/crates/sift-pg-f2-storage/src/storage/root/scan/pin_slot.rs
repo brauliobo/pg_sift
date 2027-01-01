@@ -19,9 +19,12 @@ pub unsafe fn sift_pin_win_tid(wr: &mut sift_abi::handles::SiftPinWin, jobno: u3
                     }
                     let job = &wr.jobs[jobno as usize];
                     let pt = &wr.parts[job.part as usize];
-                    if !pt.c_part.is_null() {
-                        sift_f2s3_pin_win_read_tids_try(wr.rel, pt, job.granule, &mut wr.tids)?;
-                    }
+                    crate::storage::l0::gbuf::gbuf::sift_r3_pin_granule_tids(
+                        wr.rel,
+                        &*pt.pin,
+                        job.granule,
+                        &mut wr.tids,
+                    )?;
                     wr.tid_job = jobno;
                     Ok(())
                 })

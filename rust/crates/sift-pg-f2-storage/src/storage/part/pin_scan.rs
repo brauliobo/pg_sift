@@ -35,7 +35,7 @@ struct ExcClassEntry {
     pad: u8,
 }
 #[inline]
-fn exc_find_idx(ex: &[CVariantExcSummary], g: u32, col: i32) -> Option<usize> {
+pub(crate) fn exc_find_idx(ex: &[CVariantExcSummary], g: u32, col: i32) -> Option<usize> {
     ex.binary_search_by(|e| e.granule.cmp(&g).then_with(|| i32::from(e.col).cmp(&col))).ok()
 }
 #[inline]

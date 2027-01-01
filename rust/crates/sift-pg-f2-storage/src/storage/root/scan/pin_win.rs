@@ -1,17 +1,18 @@
-use crate::f2::storage::abi::base::CVariantExcSummary;
 use crate::f2::storage::abi::granule::CGranuleView;
+use crate::f2::storage::abi::granule::CZone;
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use crate::f2::storage::common::{err_from_buf, pg_rs_call, pg_rs_call_out};
-use crate::f2::storage::compact::hybrid::ops::CSiftZone;
-use crate::f2::storage::source_root::sift_f2rs_pin_win_note_zone;
 use crate::guard::{opt_slice, run_ffi};
+use crate::storage::abi::base::CColPred;
+use crate::storage::build::scan::types::CPartPreds;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_agg::f2_root::par_pin_state::PinWinZoneState;
 pub(super) use sift_pg_base::abi::agg_types::SIFT_PIN_ACTIVE_WORDS;
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::zero::FromZeros;
 const SIFT_PIN_WIN_SLOTS_MAX: usize = 64;
 pub(super) const SIFT_PIN_RECORD_MAX: usize = 32 << 20;
 const SIFT_PIN_ITEMS_MAX: usize = 1 << 22;
@@ -37,10 +38,7 @@ pub(super) struct PinJob {
     pub(super) part: u32,
     pub(super) granule: u32,
     pub(super) decided: Vec<bool>,
-    pub(super) zone_ok: bool,
-    pub(super) zmin: i64,
-    pub(super) zmax: i64,
-    pub(super) znull: u32,
+    zone: Option<CZone>,
 }
 #[derive(Debug)]
 pub(super) struct PinPartEntry {
@@ -58,8 +56,7 @@ pub struct PinWin<'a> {
     pub(super) scan: *mut c_void,
     pub(super) replay: *const c_void,
     pub(super) replay_arg: *mut c_void,
-    pub(super) tpreds: *const c_void,
-    pub(super) ntpreds: c_int,
+    pub(super) tpreds: &'a [CColPred],
     pub(super) tcf: *mut c_void,
     pub(super) tcf_ok: *mut bool,
     pub(super) tpreds_ok: bool,
@@ -72,21 +69,19 @@ pub struct PinWin<'a> {
     pub(super) refused: u32,
     pub(super) head: u32,
     pub(super) zone_leaf: c_int,
-    pub(super) zones_ok: bool,
-    pub(super) zmin: i64,
-    pub(super) zmax: i64,
+    zones: PinWinZoneState,
     pub(super) tid_job: u32,
     pub(super) tids: Vec<u64>,
     pub(super) nslots: u32,
     pub(super) slots: Box<[CPinSlot; SIFT_PIN_WIN_SLOTS_MAX]>,
 }
 pub(super) use crate::storage::root::scan::prims::{
-    sift_f2s3_pin_slot_decode_view_a, sift_f2s3_pin_slot_err_serial, sift_f2s3_pin_slot_mask_and,
-    sift_f2s3_pin_slot_part_preds, sift_f2s3_pin_win_attach_part_try, sift_f2s3_pin_win_check_gran_try,
-    sift_f2s3_pin_win_drain_batch_try, sift_f2s3_pin_win_feed_try, sift_f2s3_pin_win_gran_len,
-    sift_f2s3_pin_win_init_cx_try, sift_f2s3_pin_win_json_has_kinds, sift_f2s3_pin_win_read_tids_try,
-    sift_f2s3_pin_win_release_part, sift_f2s3_pin_win_replay_try, sift_f2s3_pin_win_scan_cx_swap,
-    sift_f2s3_pin_win_table_preds_try, sift_f2s3_pin_win_take_check_try, sift_f2s3_pin_win_take_table_try,
+    pin_eligible, sift_f2s3_pin_slot_decode_view_a, sift_f2s3_pin_slot_err_serial, sift_f2s3_pin_slot_mask_and,
+    sift_f2s3_pin_slot_part_preds, sift_f2s3_pin_win_attach_part_try, sift_f2s3_pin_win_drain_batch_try,
+    sift_f2s3_pin_win_feed_try, sift_f2s3_pin_win_gran_len, sift_f2s3_pin_win_init_cx_try,
+    sift_f2s3_pin_win_json_has_kinds, sift_f2s3_pin_win_release_part, sift_f2s3_pin_win_replay_try,
+    sift_f2s3_pin_win_scan_cx_swap, sift_f2s3_pin_win_table_preds_try, sift_f2s3_pin_win_take_check_try,
+    sift_f2s3_pin_win_take_table_try,
 };
 unsafe extern "C" fn pin_win_drop_cb(arg: *mut c_void) {
     unsafe {
@@ -128,8 +123,7 @@ pub unsafe extern "C" fn sift_pin_win_new(
                     scan: ptr::null_mut(),
                     replay: ptr::null(),
                     replay_arg: ptr::null_mut(),
-                    tpreds: ptr::null(),
-                    ntpreds: 0,
+                    tpreds: &[],
                     tcf: ptr::null_mut(),
                     tcf_ok: ptr::null_mut(),
                     tpreds_ok: false,
@@ -142,9 +136,7 @@ pub unsafe extern "C" fn sift_pin_win_new(
                     refused: 0,
                     head: 0,
                     zone_leaf: -1,
-                    zones_ok: true,
-                    zmin: i64::MAX,
-                    zmax: i64::MIN,
+                    zones: PinWinZoneState::new(),
                     tid_job: u32::MAX,
                     tids: Vec::new(),
                     nslots,
@@ -200,11 +192,11 @@ pub unsafe fn sift_pin_win_track_zone(w: &mut sift_abi::handles::SiftPinWin, lea
 pub unsafe fn sift_pin_win_job_zone(w: &sift_abi::handles::SiftPinWin, job: u32) -> Option<(i64, i64, bool)> {
     let w = unsafe { &*w.as_ptr().cast::<PinWin<'_>>() };
     let j = &w.jobs[job as usize];
-    j.zone_ok.then_some((j.zmin, j.zmax, j.znull > 0))
+    j.zone.map(|z| (z.min, z.max, z.nnull > 0))
 }
 pub unsafe fn sift_pin_win_zone_range(w: &sift_abi::handles::SiftPinWin) -> Option<(i64, i64)> {
     let w = unsafe { &*w.as_ptr().cast::<PinWin<'_>>() };
-    (w.zones_ok && !w.jobs.is_empty()).then_some((w.zmin, w.zmax))
+    w.zones.range(w.jobs.len() as u32)
 }
 struct GranulePredicates<'a> {
     part: &'a sift_abi::handles::PartPreds,
@@ -223,28 +215,21 @@ unsafe fn list_granule(
     decided: Option<&[bool]>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let mut nrows = 0u16;
-        let mut data_len = 0u32;
-        let mut ok = false;
-        let mut has_zone = false;
-        let mut z = CSiftZone { lo_bits: 0, hi_bits: 0, nnull: 0, flags: SIFT_ZONE_NONE };
-        sift_f2s3_pin_win_check_gran_try(
-            rel,
-            schema,
-            pin,
-            predicates.part,
-            g,
-            &w.want,
-            w.zone_leaf,
-            &mut nrows,
-            &mut data_len,
-            &mut ok,
-            &mut has_zone,
-            &mut z,
-        )?;
-        if !ok || (data_len as usize) > SIFT_PIN_RECORD_MAX || w.jobs.len() >= SIFT_PIN_ITEMS_MAX {
+        let gd = &pin.granules()[g as usize];
+        if gd.data_len as usize > SIFT_PIN_RECORD_MAX
+            || w.jobs.len() >= SIFT_PIN_ITEMS_MAX
+            || !pin_eligible(schema, predicates.part, g, &w.want)
+        {
             return Ok(false);
         }
+        let nrows = gd.nrows;
+        let zone = if w.zone_leaf >= 0 {
+            crate::storage::part::pin_scan::sift_rs_f2_pin_zones(rel, pin, w.zone_leaf)?
+                .map(|zones| zones[g as usize])
+                .filter(|z| z.flags & SIFT_ZONE_NONE == 0)
+        } else {
+            None
+        };
         let mut c_part = ptr::null_mut();
         let mut part_gen = 0u64;
         let mut pp_cf = ptr::null();
@@ -281,29 +266,12 @@ unsafe fn list_granule(
             idx
         };
         let dec = decided.map_or_else(Vec::new, |s| s.to_vec());
-        let mut zone_ok = false;
-        let mut zmin = 0i64;
-        let mut zmax = 0i64;
-        let mut znull = 0u32;
         if w.zone_leaf >= 0 {
-            let z_valid = has_zone && (z.flags & SIFT_ZONE_NONE) == 0;
-            zone_ok = sift_f2rs_pin_win_note_zone(
-                z_valid,
-                if z_valid { z.lo_bits as i64 } else { 0 },
-                if z_valid { z.hi_bits as i64 } else { 0 },
-                &mut w.zones_ok,
-                &mut w.zmin,
-                &mut w.zmax,
-            );
-            if zone_ok {
-                zmin = z.lo_bits as i64;
-                zmax = z.hi_bits as i64;
-                znull = z.nnull;
-            }
+            let (min, max) = zone.map_or((0, 0), |z| (z.min, z.max));
+            w.zones.note_zone(zone.is_some(), min, max);
         }
-        w.jobs.push(PinJob { part: part_idx, granule: g, decided: dec, zone_ok, zmin, zmax, znull });
+        w.jobs.push(PinJob { part: part_idx, granule: g, decided: dec, zone });
         w.rows += u64::from(nrows);
-        let _ = size_of::<CVariantExcSummary>;
         Ok(true)
     }
 }
@@ -382,8 +350,7 @@ pub unsafe extern "C" fn sift_pin_win_table_preds(
 ) {
     unsafe {
         let wr = &mut *w;
-        wr.tpreds = preds;
-        wr.ntpreds = npreds;
+        wr.tpreds = opt_slice(preds.cast(), npreds as usize);
         pg_rs_call(wr.rel.as_ptr(), |eb| {
             sift_f2s3_pin_win_table_preds_try(
                 wr.cx,
@@ -421,7 +388,7 @@ pub unsafe extern "C" fn sift_pin_win_take_table(
         }
         pg_rs_call_out(rel, false, |out, eb| {
             run_ffi(eb, || {
-                let mut pp_buf = [0u8; 256];
+                let mut pp = CPartPreds::new_zeroed();
                 let reuse = wr.parts.last().filter(|p| p.host == host && p.pin == pin);
                 let ok = sift_f2s3_pin_win_take_table_try(
                     McxtRef::from_raw(wr.cx),
@@ -431,12 +398,12 @@ pub unsafe extern "C" fn sift_pin_win_take_table(
                     g,
                     wr,
                     reuse,
-                    &mut pp_buf,
+                    &mut pp,
                 )?;
                 let predicates = GranulePredicates {
-                    part: &*pp_buf.as_ptr().cast(),
-                    preds: wr.tpreds.cast(),
-                    count: wr.ntpreds,
+                    part: &*ptr::from_ref(&pp).cast(),
+                    preds: wr.tpreds.as_ptr().cast(),
+                    count: wr.tpreds.len() as c_int,
                     tids_unneeded: false,
                     host,
                 };
@@ -465,14 +432,8 @@ pub unsafe extern "C" fn sift_pin_win_feed(w: *mut PinWin<'_>, item: u32, jobno:
                 let pt = &wr.parts[job.part as usize];
                 let sl_idx = (item % wr.nslots) as usize;
                 let need = sift_f2s3_pin_win_gran_len(&*pt.pin, job.granule);
-                let new_cap = if wr.slots[sl_idx].slab_cap < need {
-                    sift_f2_agg::f2_root::par_pin_state::pin_win_next_slab_cap(wr.slots[sl_idx].slab_cap, need)
-                } else {
-                    0
-                };
-                if pt.c_part.is_null() {
-                    return Ok(());
-                };
+                let new_cap =
+                    sift_f2_agg::f2_root::par_pin_state::pin_win_next_slab_cap(wr.slots[sl_idx].slab_cap, need);
                 sift_f2s3_pin_win_feed_try(
                     McxtRef::from_raw(wr.cx),
                     wr.rel,

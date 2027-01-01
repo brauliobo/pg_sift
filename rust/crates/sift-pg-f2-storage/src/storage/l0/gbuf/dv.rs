@@ -5,7 +5,7 @@ use crate::f2::storage::l0::delvec::dv::dv_read_stream_impl;
 use crate::f2::storage::l0::delvec::dv_delta::dv_stamp_impl;
 use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
 use crate::f2::storage::l0::delvec::{
-    CDv, CDvGran, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED, sift_r3_dv_read_coverage,
+    CDv, CDvGran, INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED, dv_read_coverage_impl,
 };
 use crate::f2::storage::l0::gbuf::{
     CSiftF2PartPin, sift_cache_adopt_in_raw, sift_cache_delete_cx_raw, sift_f2_pin_uncache,
@@ -104,7 +104,7 @@ fn pin_load_dv(rel: &HostRel, pin: &CSiftF2PartPin, d: &CSiftPartDesc) -> Result
         Ok(())
     }
 }
-fn pin_dv_ensure(rel: &HostRel, pin: &CSiftF2PartPin, have_slen: bool, cur_slen: u32) -> Result<*const CDv, SiftError> {
+fn pin_dv_ensure(rel: &HostRel, pin: &CSiftF2PartPin, cur_slen: Option<u32>) -> Result<*const CDv, SiftError> {
     unsafe {
         let (d, is_cur, p_gen, p_blk, p_len, d_snap) = {
             let d = &*(&raw const pin.desc).cast::<CSiftPartDesc>();
@@ -113,7 +113,10 @@ fn pin_dv_ensure(rel: &HostRel, pin: &CSiftF2PartPin, have_slen: bool, cur_slen:
         if !is_cur {
             let mut need = d_snap.dv_gen != p_gen || d_snap.dv_blk != p_blk;
             if !need && dv_part_takes_delta(&d_snap, SIFT_PART_FLAG_DV_SETTLED as u16) {
-                let slen = if have_slen { cur_slen } else { dv_stamp_impl(rel, d_snap.dv_blk)?.pages };
+                let slen = match cur_slen {
+                    Some(len) => len,
+                    None => dv_stamp_impl(rel, d_snap.dv_blk)?.pages,
+                };
                 need = slen != p_len;
             }
             if need {
@@ -134,8 +137,7 @@ fn pin_dv_cov_clean(
     rel: &HostRel,
     pin: &CSiftF2PartPin,
     g: u32,
-    have_slen: &mut bool,
-    slen_out: &mut u32,
+    stream_len: &mut Option<u32>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let (d, d_snap, has_dv, p_gen, p_blk, p_len, cov_valid, cov_gen, cov_blk, cov_len) = {
@@ -161,8 +163,7 @@ fn pin_dv_cov_clean(
             let mut cur_len = p_len;
             if takes {
                 cur_len = dv_stamp_impl(rel, d_snap.dv_blk)?.pages;
-                *have_slen = true;
-                *slen_out = cur_len;
+                *stream_len = Some(cur_len);
             }
             if cur_len == p_len {
                 let clean = {
@@ -193,41 +194,41 @@ fn pin_dv_cov_clean(
         let mut need_cov =
             !dv_cov_matches(cov_valid, cov_gen, cov_blk, cov_len, d_snap.dv_gen, d_snap.dv_blk, 0, false);
         if !need_cov && takes {
-            let sl = if *have_slen {
-                *slen_out
-            } else {
-                let v = dv_stamp_impl(rel, d_snap.dv_blk)?.pages;
-                *have_slen = true;
-                *slen_out = v;
-                v
+            let len = match *stream_len {
+                Some(len) => len,
+                None => dv_stamp_impl(rel, d_snap.dv_blk)?.pages,
             };
-            need_cov = sl != cov_len;
+            *stream_len = Some(len);
+            need_cov = len != cov_len;
         }
         if need_cov {
-            let (st, eb, ok, slen) = {
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pin.cx.cast());
-                let (mut bits, mut nwords, mut slen, mut ok) = (ptr::null_mut(), 0u32, 0u32, false);
-                let mut eb = SiftErrBuf::default();
-                let st = sift_r3_dv_read_coverage(rel, d, &mut bits, &mut nwords, &mut slen, &mut ok, &mut eb);
-                drop(_mcxt);
-                if st == SiftStatus::Ok {
-                    if !pin.dv_cov_bits.get().is_null() {
-                        scope_free(pin.dv_cov_bits.get());
-                        pin.dv_cov_bits.set(ptr::null_mut());
+            use sift_pg_base::pg::McxtOps;
+            let cx = sift_pg_base::pg::McxtRef::from_raw(pin.cx.cast());
+            let coverage = dv_read_coverage_impl(rel, d, |bits, len| {
+                let words = bits.as_chunks::<8>().0;
+                let data = if words.is_empty() {
+                    ptr::null_mut()
+                } else {
+                    let data = cx.alloc_zeroed_slice::<u64>(words.len())?;
+                    for (dst, word) in data.iter_mut().zip(words) {
+                        *dst = u64::from_ne_bytes(*word);
                     }
-                    pin.dv_cov_valid.set(ok);
-                    pin.dv_cov_bits.set(bits);
-                    pin.dv_cov_nwords.set(nwords);
-                    pin.dv_cov_gen.set(d_snap.dv_gen);
-                    pin.dv_cov_blk.set(d_snap.dv_blk);
-                    pin.dv_cov_len.set(slen);
-                }
-                (st, eb, ok, slen)
-            };
-            sift_pg_base::pg::error::check_status(st, &eb)?;
-            if ok {
-                *have_slen = true;
-                *slen_out = slen;
+                    data.as_mut_ptr()
+                };
+                Ok((data, words.len() as u32, len))
+            })?;
+            if !pin.dv_cov_bits.get().is_null() {
+                scope_free(pin.dv_cov_bits.get());
+            }
+            let (bits, nwords, len) = coverage.unwrap_or_default();
+            pin.dv_cov_valid.set(coverage.is_some());
+            pin.dv_cov_bits.set(bits);
+            pin.dv_cov_nwords.set(nwords);
+            pin.dv_cov_gen.set(d_snap.dv_gen);
+            pin.dv_cov_blk.set(d_snap.dv_blk);
+            pin.dv_cov_len.set(len);
+            if coverage.is_some() {
+                *stream_len = Some(len);
             }
         }
         let clean = if pin.dv_cov_valid.get() {
@@ -247,7 +248,7 @@ pub unsafe fn sift_f2_pin_dv(p_0: &HostRel, p_1: *mut SiftF2PartPin) -> *const C
     unsafe { pg_result_out(p_0.as_ptr(), core::ptr::null(), |out| sift_r3_pin_dv(p_0, p_1.cast(), out)) }
 }
 pub unsafe fn sift_r3_pin_dv(rel: &HostRel, pin_p: *mut c_void, out: *mut *const CDv) -> Result<(), SiftError> {
-    unsafe { *out = pin_dv_ensure(rel, &*pin_p.cast::<CSiftF2PartPin>(), false, 0)? };
+    unsafe { *out = pin_dv_ensure(rel, &*pin_p.cast::<CSiftF2PartPin>(), None)? };
     Ok(())
 }
 pub unsafe extern "C" fn sift_f2_pin_dv_granule(
@@ -267,33 +268,29 @@ pub unsafe fn sift_r3_pin_dv_granule(
     g: u32,
     out: *mut *const CDvGran,
 ) -> Result<(), sift_host::SiftError> {
+    unsafe { *out = pin_dv_granule(rel, &*pin_p.cast(), g)?.map_or(ptr::null(), ptr::from_ref) };
+    Ok(())
+}
+pub(crate) unsafe fn pin_dv_granule<'a>(
+    rel: &HostRel,
+    pin: &'a CSiftF2PartPin,
+    g: u32,
+) -> Result<Option<&'a CDvGran>, SiftError> {
     unsafe {
-        let pin = &*pin_p.cast::<CSiftF2PartPin>();
-        let (mut have_slen, mut cur_slen) = (false, 0u32);
-        let (is_cur, dv_is_null, fast_clean) = {
-            let cur = pin.dv_current.get();
-            let nul = pin.dv.get().is_null();
-            let clean = cur
-                && !nul
-                && pin.dv_cov_valid.get()
-                && dv_cov_granule_clean(raw_slice(pin.dv_cov_bits.get(), pin.dv_cov_nwords.get() as usize), g);
-            (cur, nul, clean)
-        };
-        if !is_cur {
-            if pin_dv_cov_clean(rel, pin, g, &mut have_slen, &mut cur_slen)? {
-                *out = ptr::null();
-                return Ok(());
+        let mut stream_len = None;
+        if !pin.dv_current.get() {
+            if pin_dv_cov_clean(rel, pin, g, &mut stream_len)? {
+                return Ok(None);
             }
-        } else if dv_is_null {
-            *out = ptr::null();
-            return Ok(());
-        } else if fast_clean {
+        } else if pin.dv.get().is_null() {
+            return Ok(None);
+        } else if pin.dv_cov_valid.get()
+            && dv_cov_granule_clean(raw_slice(pin.dv_cov_bits.get(), pin.dv_cov_nwords.get() as usize), g)
+        {
             sift_r3_gb_count_dv_v2_neg_hit();
-            *out = ptr::null();
-            return Ok(());
+            return Ok(None);
         }
-        let dv = pin_dv_ensure(rel, pin, have_slen, cur_slen)?;
-        *out = if dv.is_null() { ptr::null() } else { sift_dv_granule(dv, g) };
-        Ok(())
+        let dv = pin_dv_ensure(rel, pin, stream_len)?;
+        Ok(dv.as_ref().and_then(|v| sift_dv_granule(v, g).as_ref()))
     }
 }
