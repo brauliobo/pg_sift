@@ -9,6 +9,7 @@
 1	const	INT2_LT_OID
 1	const	INT4_LT_OID
 1	const	INT8_LT_OID
+1	const	KEY_WORD_BYTES
 1	const	SAFE_MAX
 1	const	SAFE_MIN
 1	const	SCOPE_FCLAUSE_DIM_EQ_INT

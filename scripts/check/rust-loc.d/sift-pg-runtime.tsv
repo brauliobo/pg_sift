@@ -1,4 +1,4 @@
-38869
+38967
 +19	bug fix: a panic in a callback that yields rows fails the query
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
 +4	bug fix: a panic of a pool worker stops the job and becomes an error
@@ -6,3 +6,4 @@
 +1	shm: registry: return results and take slices in the shared table helpers
 +54	check: report index entries that a deleted row left behind
 +49	bug fix: sift.check reports a btree it cannot compare as a row and goes on
++120	moved from C: the stored column of a facet search and the read order of a table
