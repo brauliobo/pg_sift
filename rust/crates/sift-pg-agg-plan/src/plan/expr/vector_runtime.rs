@@ -197,14 +197,11 @@ pub unsafe extern "C" fn vx_ext_cmp_numeric(
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let nw = words_for_rows(n);
-            let l = {
-                let ptr: *const usize = (*a).data_mut_ptr().cast();
+            let data = |v: *const CSiftVec| {
+                let ptr: *const usize = (*v).data_mut_ptr().cast();
                 opt_slice(ptr, n as usize)
             };
-            let r = {
-                let ptr: *const usize = (*b).data_mut_ptr().cast();
-                opt_slice(ptr, n as usize)
-            };
+            let (l, r) = (data(a), data(b));
             let act_s = opt_slice(act, nw);
             let out_s = opt_slice_mut(true_out, nw);
             let mut host_err = ptr::null_mut();

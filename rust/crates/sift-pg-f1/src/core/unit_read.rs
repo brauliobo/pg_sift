@@ -293,7 +293,7 @@ pub(crate) unsafe fn sift_rs_cunit_page_offmask_at(
                 om[bit / 64] |= 1u64 << (bit % 64);
             }
         } else {
-            let rs = opt_slice(vr.rowstart, vr.npages as usize + 1);
+            let rs = row_starts(vr);
             let cnt = rs[p as usize + 1] - rs[p as usize];
             let sl = page_sparse_len_inner(vr, p);
             if sl > 0 {
@@ -326,8 +326,13 @@ pub unsafe extern "C" fn sift_rs_cunit_page_offmask(
         })
     }
 }
+/// # Safety
+/// The view was parsed and its unit bytes outlive the slice.
+unsafe fn row_starts<'a>(v: &SiftCUnitViewC) -> &'a [u32] {
+    unsafe { opt_slice(v.rowstart, v.npages as usize + 1) }
+}
 fn row_page_inner(v: &SiftCUnitViewC, row: u32) -> u32 {
-    let rs = unsafe { opt_slice(v.rowstart, v.npages as usize + 1) };
+    let rs = unsafe { row_starts(v) };
     let (mut lo, mut hi) = (0u32, v.npages);
     while hi - lo > 1 {
         let mid = (lo + hi) / 2;
@@ -359,7 +364,7 @@ pub unsafe extern "C" fn sift_rs_cunit_row_page(
 }
 pub(crate) unsafe fn sift_cunit_row_page_from(vr: &SiftCUnitViewC, p: u32, row: u32) -> u32 {
     unsafe {
-        let rs = opt_slice(vr.rowstart, vr.npages as usize + 1);
+        let rs = row_starts(vr);
         if row < rs[p as usize + 1] {
             return p;
         }
@@ -391,7 +396,7 @@ pub(crate) unsafe fn unit_keys(vr: &mut SiftCUnitViewC, sb: u32, out: &mut [u64]
         if vr.keyed {
             keyed_load_inner(vr)?;
             let blocks = opt_slice(vr.blocks, vr.npages as usize);
-            let rs = opt_slice(vr.rowstart, vr.npages as usize + 1);
+            let rs = row_starts(vr);
             for p in 0..vr.npages {
                 let ko = keyed_page_offsets_inner(vr, p)?;
                 let blk = u64::from(blocks[p as usize]) << 16;
@@ -402,7 +407,7 @@ pub(crate) unsafe fn unit_keys(vr: &mut SiftCUnitViewC, sb: u32, out: &mut [u64]
             }
             return Ok(());
         }
-        let rs = opt_slice(vr.rowstart, vr.npages as usize + 1);
+        let rs = row_starts(vr);
         let mut bm_off = 0usize;
         let mut offs = [0u16; MAX_HEAP_TUPLES_PER_PAGE as usize];
         for p in 0..vr.npages {
@@ -423,7 +428,7 @@ pub(crate) unsafe fn unit_keys(vr: &mut SiftCUnitViewC, sb: u32, out: &mut [u64]
 fn find_rows_plain(v: &SiftCUnitViewC, sb: u32, keys: &[u64], rows: &mut [u32], mut at: Option<&mut [u64]>) -> u32 {
     unsafe {
         let mo_sl = opt_slice(v.maxoff, v.npages as usize);
-        let rs_sl = opt_slice(v.rowstart, v.npages as usize + 1);
+        let rs_sl = row_starts(v);
         let (mut p, mut soff, mut found) = (0u32, 0usize, 0usize);
         for &key in keys {
             if p >= v.npages {
@@ -538,7 +543,7 @@ pub(crate) unsafe fn sift_rs_cunit_row_keys(
                 None
             };
             let blocks = opt_slice(vr.blocks, vr.npages as usize);
-            let rs = opt_slice(vr.rowstart, vr.npages as usize + 1);
+            let rs = row_starts(vr);
             let (mut k, mut p) = (0usize, 0u32);
             loop {
                 if k >= oslice.len() {
@@ -571,7 +576,7 @@ pub(crate) unsafe fn sift_rs_cunit_row_keys(
             }
             return Ok(());
         }
-        let rs = opt_slice(vr.rowstart, vr.npages as usize + 1);
+        let rs = row_starts(vr);
         let (mut k, mut bm_off) = (0usize, 0usize);
         for p in 0..vr.npages {
             if k >= oslice.len() {

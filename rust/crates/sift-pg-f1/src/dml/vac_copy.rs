@@ -49,8 +49,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                 let mut bulk = BulkWriter::begin(new_table, new_st)?;
                 let mut att = [0i16; SIFT_TBL_KEY_MAX];
                 let mode = if let Some(old_index) = old_index {
-                    if sift_pg_base::pg::RelFields::access_method(old_index)
-                        == sift_pg_base::abi::consts::BTREE_AM_OID
+                    if sift_pg_base::pg::RelFields::access_method(old_index) == sift_pg_base::abi::consts::BTREE_AM_OID
                     {
                         1
                     } else {

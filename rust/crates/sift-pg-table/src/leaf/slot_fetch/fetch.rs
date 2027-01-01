@@ -521,7 +521,8 @@ pub(crate) unsafe fn with_tx_fetch<T>(
                 unsafe { &*sift_f2_pg_top_xact_cx().as_ptr().cast() },
                 c"sift f2 transaction fetch",
             )?;
-            let shell = ft_new(rel, unsafe { sift_pg_base::pg::McxtRef::from_raw(cx.as_ptr().cast()) }, false)?.as_ptr();
+            let shell =
+                ft_new(rel, unsafe { sift_pg_base::pg::McxtRef::from_raw(cx.as_ptr().cast()) }, false)?.as_ptr();
             sift_xact_touch();
             let first = FT_TX.with(|cell| {
                 let mut tx = cell.borrow_mut();

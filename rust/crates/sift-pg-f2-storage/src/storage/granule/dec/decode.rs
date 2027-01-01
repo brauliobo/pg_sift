@@ -19,6 +19,11 @@ fn fill_str_range(
     }
     Ok(())
 }
+/// # Safety
+/// The chunk was parsed from a buffer that outlives the slice.
+unsafe fn chunk_body<'a>(c: &CChunk) -> &'a [u8] {
+    unsafe { sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize) }
+}
 pub(crate) fn chunk_strs_own_impl(
     c: &CChunk,
     k0: c_int,
@@ -49,7 +54,7 @@ pub(crate) fn chunk_strs_own_impl(
                         } else {
                             None
                         };
-                        let body = sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize);
+                        let body = chunk_body(c);
                         let (offs, bytes, _) = block_strs(body, nn as u32, ddict)?;
                         if let Some(own) = own.as_mut() {
                             own.a[0] = offs.cast();
@@ -117,7 +122,7 @@ pub(crate) fn chunk_strs_own_impl(
                     own.a[0] = vals.cast();
                 }
                 let mut tmp = vec![0i64; m];
-                let body = sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize);
+                let body = chunk_body(c);
                 let mut whole = 0u32;
                 let mut lane = cc_blob_open_impl(body, nn as u32, Some(&mut whole))?;
                 for h in 0..2usize {
@@ -155,7 +160,7 @@ pub(crate) fn chunk_block_strs_own_impl(
         } else {
             None
         };
-        let body = sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize);
+        let body = chunk_body(c);
         let (o, b, _) = block_strs(body, c.nnonnull as u32, ddict)?;
         *offs = o;
         *bytes = b;
@@ -184,7 +189,7 @@ pub(crate) fn chunk_fixed16_sel_impl(
             }
             Ok(())
         };
-        let body = sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize);
+        let body = chunk_body(c);
         let mut whole = 0u32;
         let res: Result<(), SiftError> = (|| {
             decode_lane(body, Some(&mut whole), 0)?;
@@ -206,7 +211,7 @@ pub(crate) fn chunk_str_one_impl(c: &CChunk, k: c_int, p: *mut *const c_char, le
         if c.enc == SIFT_CENC_DICT_CODE && (rf.enc & SIFT_ENC_PART_DICT) != 0 {
             {
                 let pd = part_dict(c, SIFT_DICT_KIND_STR as i32)?;
-                let body = sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize);
+                let body = chunk_body(c);
                 let cc = cc_blob_open_impl(body, c.nnonnull as u32, None)?;
                 let mut code = 0i64;
                 let __r = (|| sift_rs_cc_decode_sel(sift_cc_rs_handle(cc.cast()), &uk, 1, &mut code))();

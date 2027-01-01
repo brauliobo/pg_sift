@@ -252,20 +252,24 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                 a.tperm = tperm;
                 sift_rs_eset_seal(vals, Some(&rank))?;
                 sift_rs_eset_seal(nulls, None)?;
-                sift_esrc_open(&mut src, vals, nulls)?;
-                sift_rs_cgord_build_text(SiftRsCgordBuildTextArgs {
-                    src: (&raw mut src).cast(),
-                    read_fn: sift_esrc_read_trampoline,
-                    nvals: a.n,
-                    nnull: a.nn,
-                    d: dict,
-                    collid: w.pagg.gorder_coll[c],
-                    order: order.as_ptr(),
-                    dense,
-                    perm: false,
-                    out: &mut a.ob[slot].tab,
-                })?;
-                sift_esrc_close(&mut src);
+                let mut build_text = |perm: bool, out: &mut SiftBlobC| -> Result<(), SiftError> {
+                    sift_esrc_open(&mut src, vals, nulls)?;
+                    sift_rs_cgord_build_text(SiftRsCgordBuildTextArgs {
+                        src: (&raw mut src).cast(),
+                        read_fn: sift_esrc_read_trampoline,
+                        nvals: a.n,
+                        nnull: a.nn,
+                        d: dict,
+                        collid: w.pagg.gorder_coll[c],
+                        order: order.as_ptr(),
+                        dense,
+                        perm,
+                        out,
+                    })?;
+                    sift_esrc_close(&mut src);
+                    Ok(())
+                };
+                build_text(false, &mut a.ob[slot].tab)?;
                 if a.tperm && segw_dict_uncached(w, c, CDICT_CODES_PCT as i32) {
                     a.tperm = false;
                 }
@@ -279,20 +283,7 @@ fn build_order(w: &mut ColSegWriter, slot: usize, c: usize, grouped: bool) -> Re
                     };
                     let mut codes: SiftBlobC = FromZeros::new_zeroed();
                     blob_init(&mut codes, sift_pg_base::pg::context(scxt), bmem)?;
-                    sift_esrc_open(&mut src, vals, nulls)?;
-                    sift_rs_cgord_build_text(SiftRsCgordBuildTextArgs {
-                        src: (&raw mut src).cast(),
-                        read_fn: sift_esrc_read_trampoline,
-                        nvals: a.n,
-                        nnull: a.nn,
-                        d: dict,
-                        collid: w.pagg.gorder_coll[c],
-                        order: order.as_ptr(),
-                        dense,
-                        perm: true,
-                        out: &mut codes,
-                    })?;
-                    sift_esrc_close(&mut src);
+                    build_text(true, &mut codes)?;
                     if (blob_len(&codes) + (extra as u64)) * 5 <= blob_len(&a.ob[slot].tab) * 4 {
                         blob_free(&mut a.ob[slot].tab);
                         a.ob[slot].tab = codes;

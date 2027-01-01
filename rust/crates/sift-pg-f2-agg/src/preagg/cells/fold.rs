@@ -44,6 +44,11 @@ struct StarFoldCtx<'a> {
     stages: Vec<StarFoldStage>,
     err: Option<SiftError>,
 }
+/// # Safety
+/// `cells` has more than `ci` entries.
+unsafe fn cell_at(cells: *const c_int, ci: usize) -> u32 {
+    unsafe { opt_slice(cells, ci + 1)[ci] as u32 }
+}
 fn kb_gather_star(
     ctx: &StarFoldCtx<'_>,
     dim_rows: &[[u32; VEC_LEN]; SIFT_STAR_MAX_DIMS],
@@ -126,7 +131,7 @@ fn merge_dist_star(
         for (m, &cell_val) in cell_idx.iter().enumerate().take(n as usize) {
             let ci = cell_val as usize;
             sift_pg_base::pg::error::check_interrupts()?;
-            let gcell = opt_slice(ctx.cells, ci + 1)[ci] as u32;
+            let gcell = cell_at(ctx.cells, ci);
             let grp = pag_group(ctx.cd, ctx.v.gran_cells, gcell);
             for &val in &sets.vals[ci] {
                 row_map[*ctx.v.kb_n as usize] = m as u16;
@@ -196,7 +201,7 @@ fn fold_star_stage(
             kb_reset(ctx.v, ctx.pb);
             for (m, &cell_val) in cell_idx.iter().enumerate().take(nu) {
                 let ci = cell_val as usize;
-                let gcell = opt_slice(ctx.cells, ci + 1)[ci] as u32;
+                let gcell = cell_at(ctx.cells, ci);
                 let grp = pag_group(ctx.cd, ctx.v.gran_cells, gcell);
                 kb_put(ctx.pa.cast_const(), ctx.pb, ctx.v, ctx.cd, grp)?;
                 sift_pg_base::guard::copy_opt(
@@ -233,7 +238,7 @@ fn fold_star_stage(
             }
             for r in 0..nu {
                 let ci = cell_idx[r] as usize;
-                let gcell = opt_slice(ctx.cells, ci + 1)[ci] as u32;
+                let gcell = cell_at(ctx.cells, ci);
                 let gr = &*pag_group(ctx.cd, ctx.v.gran_cells, gcell);
                 if ((gr.dim_null_mask >> (d as u32)) & 1) != 0 {
                     continue;
@@ -292,7 +297,7 @@ fn fold_star_stage(
                     let gd = &opt_slice(ctx.v.dict, d + 1)[d].d;
                     for (r, &cell_val) in cell_idx.iter().enumerate().take(nu) {
                         let ci = cell_val as usize;
-                        let gcell = opt_slice(ctx.cells, ci + 1)[ci] as u32;
+                        let gcell = cell_at(ctx.cells, ci);
                         let gr = &*pag_group(ctx.cd, ctx.v.gran_cells, gcell);
                         let is_null = ((gr.dim_null_mask >> (d as u32)) & 1) != 0;
                         if !is_null {
@@ -307,7 +312,7 @@ fn fold_star_stage(
                 } else {
                     for (r, &cell_val) in cell_idx.iter().enumerate().take(nu) {
                         let ci = cell_val as usize;
-                        let gcell = opt_slice(ctx.cells, ci + 1)[ci] as u32;
+                        let gcell = cell_at(ctx.cells, ci);
                         let gr = &*pag_group(ctx.cd, ctx.v.gran_cells, gcell);
                         let is_null = ((gr.dim_null_mask >> (d as u32)) & 1) != 0;
                         if !is_null {

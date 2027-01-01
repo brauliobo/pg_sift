@@ -267,9 +267,11 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_begin(
             let bx = pg_alloc_in(ptr::null_mut(), size_of::<F1ScanRsBox<'_>>(), false)?.cast::<F1ScanRsBox<'_>>();
             let chunk_cx = crate::table::f2::pg::chunk_context(&*raw.cast::<core::mem::MaybeUninit<SiftTblScan<'_>>>());
             bx.write(F1ScanRsBox { state: RefCell::new(Some(F1ScanState::default())), generation: Default::default() });
-            if let Err(err) =
-                sift_pg_base::host_result!(sift_host_mcxt_register_cb(chunk_cx.as_ptr().cast(), scan_rs_drop_cb, bx.cast()))
-            {
+            if let Err(err) = sift_pg_base::host_result!(sift_host_mcxt_register_cb(
+                chunk_cx.as_ptr().cast(),
+                scan_rs_drop_cb,
+                bx.cast()
+            )) {
                 scan_rs_drop_cb(bx.cast());
                 return Err(err);
             }
