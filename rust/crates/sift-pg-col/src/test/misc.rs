@@ -284,8 +284,7 @@ pub(super) fn select_unit(
 ) -> Result<bool, SiftError> {
     unsafe {
         host_result!(sift_rs_col_sel_all(unit, sel))?;
-        let (mut ok, mut used) = (false, false);
-        (sift_rs_col_filter_points(unit, ts.top.as_ptr(), ts.top.len() as i32, sel, &mut used, &mut ok))?;
+        let (ok, _) = sift_rs_col_filter_points(unit, ts.top, sel)?;
         if !ok {
             return Ok(false);
         }

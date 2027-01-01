@@ -149,7 +149,7 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
         let has_bound = bound.has_lo || bound.has_hi || bound.npin > 0;
         let Some(m) = ordm_open_from_impl(
             None,
-            sp.colsource,
+            &mut *sp.colsource,
             sp.leaf,
             sp.rows as i32,
             sp.desc,

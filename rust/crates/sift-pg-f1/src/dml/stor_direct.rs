@@ -20,8 +20,8 @@ use crate::scan::read::ops::{
     sift_rs_col_tids, sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_index, sift_rs_col_unit_index_find,
 };
 use crate::scan::source::ops::{
-    SiftRsColBeginZonesArgs, sift_col_drop_batches, sift_rs_col_add_batches, sift_rs_col_begin_zones,
-    sift_rs_col_close, sift_rs_col_next, sift_rs_col_open_table, sift_rs_col_sel_all,
+    SiftRsColBeginZonesArgs, add_batch, sift_col_drop_batches, sift_rs_col_begin_zones, sift_rs_col_close,
+    sift_rs_col_next, sift_rs_col_open_table, sift_rs_col_sel_all,
 };
 use crate::seg::SiftColLeafStatsC;
 use crate::seg::core::{cseg_close_impl, cseg_live as seg_live, cseg_open_impl};
@@ -228,7 +228,7 @@ stor_fns! {
         })
     };
     pub(super) col_add_batches(src: &F1Source<'_> => src.as_ptr(), batch: &SiftColBatchC) -> () =>
-        sift_pg_base::host_result!(sift_rs_col_add_batches(&mut *src, &ptr::from_ref(batch).cast_mut(), 1));
+        add_batch(&mut *src,batch);
     pub(super) col_row_tids(
         unit: &SiftColUnitC, a: &SiftSrcSelC, rows: &[u32], tids: &mut [CItemPointerData],
     ) -> () => {
@@ -236,7 +236,7 @@ stor_fns! {
             return Err(SiftError::invariant("short row TID buffer"));
         }
         let ords = srcsel_ords(a, rows)?;
-        sift_rs_col_row_tids(unit, ords.as_ptr(), rows.len() as u32, tids.as_mut_ptr())
+        for (dst,tid) in tids.iter_mut().zip(sift_rs_col_row_tids(unit,&ords)?){*dst=tid;}Ok(())
     };
     pub(super) srcsel_live(
         a: &mut SiftSrcSelC, cu: &mut SiftColUnitC,
@@ -267,7 +267,7 @@ stor_fns! {
     ) -> bool => {
         result_out(false, |result| {
             sift_rs_f1_unit_hist(
-                (&raw const part.unit).cast(), dim, def.cast(), cx, part.col.as_ptr(), part.leaf_of_col.as_ptr(), need,
+                &*(&raw const part.unit).cast(), dim, def.cast(), cx, part.col.as_ptr(), part.leaf_of_col.as_ptr(), need,
                 dict, hist, result,
             )
         })
@@ -279,7 +279,7 @@ stor_fns! {
     ) -> bool => {
         result_out(false, |result| {
             sift_rs_f1_unit_rollup(
-                (&raw const part.unit).cast(), col, cx, part.col.as_ptr(), part.leaf_of_col.as_ptr(), need, dict,
+                &*(&raw const part.unit).cast(), col, cx, part.col.as_ptr(), part.leaf_of_col.as_ptr(), need, dict,
                 rollup, result,
             )
         })

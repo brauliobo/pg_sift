@@ -587,7 +587,7 @@ pub(crate) unsafe fn sift_rs_colb_open_take_held(
             for &ba in opt_slice(batches, nbatches.max(0) as usize) {
                 let nr = (*ba).nrows;
                 for r in 0..nr {
-                    let row = RowBatch::of(ba).read(r, &mut values);
+                    let row = RowBatch::of(&*ba).read(r, &mut values);
                     open_take_inner(e, or, row.raw())?;
                 }
                 sift_cbatch_release(ba.as_mut());

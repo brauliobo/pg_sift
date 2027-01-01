@@ -11,17 +11,16 @@ use crate::pagg::types::SiftCHistDimC;
 use crate::scan::prune_point::scan_point_count_impl;
 use crate::scan::view_mem::{col_hf_block_any_impl, col_hf_block_gone_impl};
 use crate::scan::{
-    COLO_TABLE, CSEG_OFF_ENTRY, CSEG_OFF_SCHEMA, ColCursorC, ColInlineC, ColUnitC, DIR_OFF_NSEGS, DIR_OFF_SEGS,
-    DIR_OFF_VERSION, INL_ID_FLAG, SIFT_COLENC_ISTR, SIFT_COLZ_NOSUM, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN,
-    SiftColRangeC, bit_test, cseg_dict_count_try, cseg_dict_counted, cseg_dict_try, cseg_dirty_any_try,
-    cseg_gorder_count_try, cseg_gorder_each_exact_try, cseg_gorder_group, cseg_gorder_info_try,
-    cseg_gorder_strkeys_try, cseg_keyed, cseg_ktab_try, cseg_page_mask_try, cseg_page_masks_try, cseg_super_at,
-    cseg_super_fan, cseg_super_of, cseg_super_range, cseg_unit_fill_try, cseg_unit_sb, cunit_keyed_load_try,
-    dir_read_segs_try, hf_deleted_pg_try, hf_on_pg_try, hf_stamped_pg, jitter, result_to_status, sb_pages, seg_xstamp,
-    status_out, tomb_deleted_in_try, vis_has_heap, vis_sb_mask_try,
+    COLO_TABLE, ColCursorC, ColInlineC, ColUnitC, DIR_OFF_NSEGS, DIR_OFF_SEGS, DIR_OFF_VERSION, INL_ID_FLAG,
+    SIFT_COLENC_ISTR, SIFT_COLZ_NOSUM, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, SiftColRangeC, bit_test,
+    cseg_dict_count_try, cseg_dict_counted, cseg_dict_try, cseg_dirty_any_try, cseg_gorder_count_try,
+    cseg_gorder_each_exact_try, cseg_gorder_group, cseg_gorder_info_try, cseg_gorder_strkeys_try, cseg_keyed,
+    cseg_ktab_try, cseg_page_mask_try, cseg_page_masks_try, cseg_super_at, cseg_super_fan, cseg_super_of,
+    cseg_super_range, cseg_unit_fill_try, cseg_unit_sb, dir_read_segs_try, hf_deleted_pg_try, hf_on_pg_try,
+    hf_stamped_pg, jitter, result_to_status, sb_pages, status_out, tomb_deleted_in_try, vis_has_heap, vis_sb_mask_try,
 };
 use crate::seg::net::{live_dead, net_has};
-use crate::table::col::api::SiftColSchema;
+use crate::seg::segment::Segment;
 use crate::table::col::dict::{SiftCDictC, SiftColValueC, sift_cdict_create};
 use crate::wbuf::SiftSegEntryC;
 use core::ffi::{c_int, c_void};
@@ -39,14 +38,7 @@ use sift_pg_base::pg::{McxtOps, McxtRef};
 pub(crate) const fn col_nwords(n: u32) -> usize {
     (n as usize).div_ceil(512) * 8
 }
-#[inline]
-unsafe fn seg_entry(seg: *const sift_pg_col::host::types::SiftColSegmentC) -> *const SiftSegEntryC {
-    unsafe { (seg as *const u8).add(CSEG_OFF_ENTRY) as *const SiftSegEntryC }
-}
-#[inline]
-unsafe fn seg_schema(seg: *const sift_pg_col::host::types::SiftColSegmentC) -> *const SiftColSchema {
-    unsafe { ptr::read((seg as *const u8).add(CSEG_OFF_SCHEMA) as *const *const SiftColSchema) }
-}
+
 /// Borrowed open unit together with its scan source, allocated apart from each other.
 pub(crate) struct ScanUnit<'a> {
     src: &'a mut SiftColSourceC,
@@ -59,10 +51,10 @@ impl<'a> ScanUnit<'a> {
     /// `unit` must come from an active `sift_rs_col_next` call on a live scan source whose
     /// per-unit arena has not been reset, with no aliasing mutable borrow of the source or unit.
     #[inline]
-    pub(crate) unsafe fn from_unit(unit: *const SiftColUnitC) -> Self {
+    pub(crate) unsafe fn from_unit(unit: &'a SiftColUnitC) -> Self {
         unsafe {
-            let src = &mut *(*unit).src.cast::<SiftColSourceC>();
-            let cu = &mut *(*unit).priv_ptr.cast::<ColUnitC>();
+            let src = &mut *unit.src.cast::<SiftColSourceC>();
+            let cu = &mut *unit.priv_ptr.cast::<ColUnitC>();
             Self { src, cu }
         }
     }
@@ -94,31 +86,34 @@ impl<'a> ScanUnit<'a> {
     pub(in crate::scan) fn parts_mut(&mut self) -> (&mut SiftColSourceC, &mut ColUnitC) {
         (self.src, self.cu)
     }
+    fn segment(&self) -> Option<Segment<'a>> {
+        unsafe { self.cu.seg.as_ref().map(|s| Segment::from_raw(s)) }
+    }
     pub(crate) fn dict_id(&self, col: c_int) -> u64 {
         unsafe {
             if !self.cu.istr.is_null() && !(*self.cu.istr.add(col as usize)).dict.is_null() {
                 return (*self.cu.istr.add(col as usize)).id;
             }
             if !self.cu.seg.is_null() {
-                ((*seg_entry(self.cu.seg)).r#gen << 8) | (col as u64)
+                ((*self.cu.seg).entry.seg_gen << 8) | (col as u64)
             } else {
                 (1u64 << 63) | ((self.cu.memid as u64) << 8) | (col as u64)
             }
         }
     }
-    pub(crate) fn chunk_raw<'u>(&mut self, col: c_int) -> Result<Option<Chunk<'u>>, SiftError> {
+    pub(crate) fn chunk_raw(&mut self, col: c_int) -> Result<Option<Chunk<'a>>, SiftError> {
         unsafe {
             let ci = col as usize;
             if !self.cu.loaded.is_null() && *self.cu.loaded.add(ci) == 0 && *self.cu.v.chunk_len.add(ci) > 0 {
                 host_result!(cseg_unit_fill_try(
-                    self.cu.seg,
+                    Segment::from_raw(self.cu.seg),
                     self.cu.u,
                     *self.cu.v.chunk_off.add(ci),
                     *self.cu.v.chunk_len.add(ci)
                 ))?;
                 *self.cu.loaded.add(ci) = 1;
                 if self.src.chunk_units.is_null() {
-                    let ncols = (*seg_schema(self.cu.seg)).ncols();
+                    let ncols = Segment::from_raw(self.cu.seg).schema().ncols();
                     self.src.chunk_units = alloc_zero_in_typed::<u32>(self.src.mcxt, ncols)?;
                 }
                 *self.src.chunk_units.add(ci) += 1;
@@ -127,7 +122,7 @@ impl<'a> ScanUnit<'a> {
         }
     }
     /// The chunk of a leaf, with codes in the place of inline texts. `rows` are those the caller reads, all for `None`.
-    pub(crate) fn chunk_sel<'u>(&mut self, col: c_int, rows: Option<&[u32]>) -> Result<Option<Chunk<'u>>, SiftError> {
+    pub(crate) fn chunk_sel(&mut self, col: c_int, rows: Option<&[u32]>) -> Result<Option<Chunk<'a>>, SiftError> {
         let Some(chunk) = self.chunk_raw(col)? else {
             return Ok(None);
         };
@@ -157,7 +152,7 @@ impl<'a> ScanUnit<'a> {
             Ok(Some(chunk.with_codes(opt_slice(inl.codes.cast(), chunk.n as usize * size_of::<u32>()))))
         }
     }
-    pub(crate) fn chunk<'u>(&mut self, col: c_int) -> Result<Option<Chunk<'u>>, SiftError> {
+    pub(crate) fn chunk(&mut self, col: c_int) -> Result<Option<Chunk<'a>>, SiftError> {
         self.chunk_sel(col, None)
     }
     pub(crate) fn is_inline(&self, col: c_int) -> Result<bool, SiftError> {
@@ -184,7 +179,7 @@ impl<'a> ScanUnit<'a> {
             }
             if !self.is_inline(col)? {
                 let mut d = ptr::null_mut();
-                host_result!(cseg_dict_try(self.cu.seg, col, &mut d))?;
+                host_result!(cseg_dict_try(Segment::from_raw(self.cu.seg), col, &mut d))?;
                 return Ok(d);
             }
             let _ = self.chunk(col)?;
@@ -193,7 +188,7 @@ impl<'a> ScanUnit<'a> {
     }
     pub(crate) fn hf_unit(&mut self) -> Result<bool, SiftError> {
         unsafe {
-            if self.cu.lane { hf_stamped_impl(self.src, self.cu.xstamp) } else { hf_seg_impl(self.src, self.cu.seg) }
+            if self.cu.lane { hf_stamped_impl(self.src, self.cu.xstamp) } else { hf_seg_impl(self.src, self.segment()) }
         }
     }
     fn allvisible_keyed(&mut self) -> Result<*const u64, SiftError> {
@@ -201,20 +196,26 @@ impl<'a> ScanUnit<'a> {
             if !self.cu.av_ready {
                 let flags = self.src.flags;
                 if !self.cu.lane
-                    && col_range_allvisible_impl(self.src, self.cu.seg, self.cu.v.kblk0, self.cu.v.kblk1)?
+                    && col_range_allvisible_impl(self.src, self.segment(), self.cu.v.kblk0, self.cu.v.kblk1)?
                     && !(!self.cu.seg.is_null() && (flags & COLO_TABLE) == 0 && !segments_current_impl(self.src)?)
                 {
                     self.cu.avk = ptr::null_mut();
                     self.cu.av_ready = true;
                     return Ok(ptr::null());
                 }
-                self.cu.marked = !self.cu.lane && hf_seg_impl(self.src, self.cu.seg)?;
-                host_result!(cunit_keyed_load_try(&self.cu.v))?;
+                self.cu.marked = !self.cu.lane && hf_seg_impl(self.src, self.segment())?;
+                crate::core::unit::keyed_load_inner(&mut self.cu.v)?;
                 let nw = self.cu.v.npages.div_ceil(64).max(1) as usize;
                 let bytes = nw * size_of::<u64>();
                 self.cu.avk = alloc_zero_in_typed::<u64>(self.src.arena, nw)?;
                 if !self.cu.lane && vis_has_heap(self.src) {
-                    col_blocks_allvisible_impl(self.src, self.cu.seg, self.cu.v.blocks, self.cu.v.npages, self.cu.avk)?;
+                    col_blocks_allvisible_impl(
+                        self.src,
+                        self.segment(),
+                        self.cu.v.blocks,
+                        self.cu.v.npages,
+                        self.cu.avk,
+                    )?;
                 }
                 if !self.cu.seg.is_null() && (flags & COLO_TABLE) == 0 && !segments_current_impl(self.src)? {
                     sift_pg_base::zero::zero_slice(self.cu.avk as *mut u8, bytes);
@@ -251,9 +252,9 @@ impl<'a> ScanUnit<'a> {
                 if !self.cu.lane {
                     let vm = self.allvisible_vm()?;
                     sift_pg_base::guard::copy_opt(vm, self.cu.av.as_mut_ptr(), SIFT_PAGEMASK_WORDS);
-                    sb_add_log_impl(self.src, self.cu.seg, self.cu.sb, self.cu.av.as_mut_ptr())?;
+                    sb_add_log_impl(self.src, self.segment(), self.cu.sb, self.cu.av.as_mut_ptr())?;
                     for w in 0..SIFT_PAGEMASK_WORDS {
-                        if (self.cu.v.pagemask[w] & !self.cu.av[w]) != 0 && hf_seg_impl(self.src, self.cu.seg)? {
+                        if (self.cu.v.pagemask[w] & !self.cu.av[w]) != 0 && hf_seg_impl(self.src, self.segment())? {
                             self.cu.marked = true;
                         }
                     }
@@ -286,7 +287,7 @@ impl<'a> ScanUnit<'a> {
                 && !(!self.cu.seg.is_null() && (flags & COLO_TABLE) == 0 && !segments_current_impl(self.src)?)
             {
                 let vm = self.allvisible_vm()?;
-                return col_sb_covers_impl(self.src, self.cu.seg, self.cu.sb, vm, self.cu.v.pagemask.as_ptr());
+                return col_sb_covers_impl(self.src, self.segment(), self.cu.sb, vm, self.cu.v.pagemask.as_ptr());
             }
             let av = self.allvisible()?;
             if self.cu.v.keyed {
@@ -400,16 +401,10 @@ unsafe fn hf_stamped_impl(src: &mut SiftColSourceC, stamp: u32) -> Result<bool, 
         Ok(on)
     }
 }
-unsafe fn hf_seg_impl(
-    src: &mut SiftColSourceC,
-    seg: *const sift_pg_col::host::types::SiftColSegmentC,
-) -> Result<bool, SiftError> {
+unsafe fn hf_seg_impl(src: &mut SiftColSourceC, seg: Option<Segment<'_>>) -> Result<bool, SiftError> {
     unsafe {
-        if seg.is_null() {
-            return Ok(false);
-        }
-        let mut stamp = 0u32;
-        let _ = seg_xstamp(&*seg_entry(seg), &mut stamp);
+        let Some(seg) = seg else { return Ok(false) };
+        let stamp = crate::leaf::maintenance_callbacks::seg_xstamp_get(&seg.entry).unwrap_or(0);
         hf_stamped_impl(src, stamp)
     }
 }
@@ -444,7 +439,7 @@ pub(crate) unsafe fn col_hf_filter_page_impl(
 }
 unsafe fn sb_add_log_impl(
     src: &mut SiftColSourceC,
-    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+    seg: Option<Segment<'_>>,
     sb: u32,
     av: *mut u64,
 ) -> Result<(), SiftError> {
@@ -462,7 +457,7 @@ unsafe fn sb_add_log_impl(
 }
 pub(crate) unsafe fn col_hf_page_clear_impl(
     src: &mut SiftColSourceC,
-    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+    seg: Option<Segment<'_>>,
     blk: u32,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -475,7 +470,7 @@ pub(crate) unsafe fn col_hf_page_clear_impl(
 }
 unsafe fn col_sb_covers_impl(
     src: &mut SiftColSourceC,
-    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+    seg: Option<Segment<'_>>,
     sb: u32,
     vm: *const u64,
     pm: *const u64,
@@ -516,7 +511,7 @@ unsafe fn col_sb_covers_impl(
 }
 unsafe fn col_range_allvisible_impl(
     src: &mut SiftColSourceC,
-    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+    seg: Option<Segment<'_>>,
     lo: u32,
     hi: u32,
 ) -> Result<bool, SiftError> {
@@ -536,7 +531,7 @@ unsafe fn col_range_allvisible_impl(
 }
 pub(crate) unsafe fn col_blocks_allvisible_impl(
     src: &mut SiftColSourceC,
-    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+    seg: Option<Segment<'_>>,
     blocks: *const u32,
     n: u32,
     bits: *mut u64,
@@ -570,11 +565,11 @@ unsafe fn clear_stale_av_mask(
     Ok(())
 }
 /// The visible rows of a unit whose dead rows its segment keeps net sums for, -1 for any other unit.
-pub(crate) unsafe fn unit_net_rows(unit: *const SiftColUnitC) -> Result<c_int, SiftError> {
-    unsafe { ScanUnit::from_unit(unit).net_rows((*unit).nrows) }
+pub(crate) unsafe fn unit_net_rows(unit: &SiftColUnitC) -> Result<c_int, SiftError> {
+    unsafe { ScanUnit::from_unit(unit).net_rows(unit.nrows) }
 }
-pub unsafe fn sift_col_unit_net_dead(unit: *const SiftColUnitC) -> u32 {
-    unsafe { (*(*unit).priv_ptr.cast::<ColUnitC>()).net_dead }
+pub unsafe fn sift_col_unit_net_dead(unit: &SiftColUnitC) -> u32 {
+    unsafe { (*unit.priv_ptr.cast::<ColUnitC>()).net_dead }
 }
 pub mod seg;
 pub use seg::*;

@@ -65,7 +65,7 @@ pub(crate) fn cseg_unit_plan(
     }
     sift_host::sort::sort_unstable_by_key(&mut ranges[..], |r| r.off);
     // SAFETY: `seg` is an open segment and `ranges` is valid.
-    unsafe { sift_r3_sr_read_ranges(seg.as_ptr(), ranges.as_ptr(), ranges.len() as c_int) }
+    unsafe { sift_r3_sr_read_ranges(seg, &ranges) }
 }
 pub unsafe extern "C" fn sift_rs_cseg_unit_view(
     seg: *mut SiftColSegmentC,
@@ -166,9 +166,9 @@ fn dirty_scan(seg: Segment<'_>, first: u32, n: u32, out: Option<&mut [u64]>) -> 
             )));
         }
     }
-    let dst = out.map_or(ptr::null_mut(), |bits| bits[..(end as usize).div_ceil(64)].as_mut_ptr());
+    let dst = out.map(|bits| &mut bits[..(end as usize).div_ceil(64)]).unwrap_or_default();
     // SAFETY: the range is checked and the optional output covers all units through its end.
-    unsafe { sift_r3_live_dirty_scan(seg.as_ptr(), first, n, dst) }
+    unsafe { sift_r3_live_dirty_scan(seg, first, n, dst) }
 }
 pub(crate) fn cseg_dirty_any(seg: Segment<'_>, first: u32, n: u32) -> Result<bool, SiftError> {
     dirty_scan(seg, first, n, None)
@@ -202,7 +202,7 @@ pub(crate) fn page_rows(
         if u32::from(v.page[p as usize]) == pg {
             let mut offmask = [0u64; SIFT_OFFMASK_WORDS];
             // SAFETY: `v` is a parsed unit view and `offmask` holds `SIFT_OFFMASK_WORDS` words.
-            unsafe { host_result!(sift_rs_cunit_page_offmask(&v, p, offmask.as_mut_ptr()))? };
+            unsafe { host_result!(sift_rs_cunit_page_offmask(&raw mut v, p, offmask.as_mut_ptr()))? };
             return Ok(Some((rs[p as usize], offmask)));
         }
     }

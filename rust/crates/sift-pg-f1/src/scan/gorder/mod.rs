@@ -5,21 +5,22 @@ use crate::core::{SIFT_PAGEMASK_WORDS, SiftCUnitViewC};
 use crate::leaf::pg;
 use crate::scan::ggroups_gfree::gord_mem_load_impl;
 use crate::scan::gmem::{gord_mem_batch, gord_mem_impl, gord_mem_rows_impl};
-use crate::scan::unit::{col_blocks_allvisible_impl, col_hf_page_clear_impl, col_nwords, segments_current_impl};
+use crate::scan::unit::{col_blocks_allvisible_impl, col_hf_page_clear_impl, segments_current_impl};
 use crate::scan::view_mem::sift_rs_scan_load_wbuf;
 use crate::scan::{
-    COLO_TABLE, CSEG_OFF_ENTRY, CSEG_OFF_SCHEMA, ColCursorC, ColGOrdMemC, GExactC, GORDBUF_OFF_ADDR, GORDBUF_OFF_AFROM,
-    GORDBUF_OFF_AN, GORDBUF_OFF_AT, GORDBUF_OFF_CM, GORDBUF_OFF_COMPACT, GORDBUF_OFF_KEY, GORDBUF_OFF_KFROM,
-    GORDBUF_OFF_KN, GORDBUF_OFF_ROWS, GORDBUF_OFF_STORED, GOrdPairC, GOrdTextC, SIFT_CGORD_ROWS, SIFT_COLO_NOWBUF,
-    SIFT_CPOINT_TID_MAXOFF, SIFT_GORD_PIN_MAX, SiftCGOrdCutsC, SiftCGOrdWantC, bit_test, cbatch_dead, collate_is_c,
-    cseg_dead_fits, cseg_dirty_units_try, cseg_gorder_before_try, cseg_gorder_collation, cseg_gorder_compact,
+    COLO_TABLE, ColCursorC, ColGOrdMemC, GExactC, GORDBUF_OFF_ADDR, GORDBUF_OFF_AFROM, GORDBUF_OFF_AN, GORDBUF_OFF_AT,
+    GORDBUF_OFF_CM, GORDBUF_OFF_COMPACT, GORDBUF_OFF_KEY, GORDBUF_OFF_KFROM, GORDBUF_OFF_KN, GORDBUF_OFF_ROWS,
+    GORDBUF_OFF_STORED, GOrdPairC, GOrdTextC, SIFT_CGORD_ROWS, SIFT_COLO_NOWBUF, SIFT_CPOINT_TID_MAXOFF,
+    SIFT_GORD_PIN_MAX, SiftCGOrdCutsC, SiftCGOrdWantC, bit_test, cbatch_dead, collate_is_c, cseg_dead_fits,
+    cseg_dirty_any_try, cseg_dirty_units_try, cseg_gorder_before_try, cseg_gorder_collation, cseg_gorder_compact,
     cseg_gorder_ends_try, cseg_gorder_fill_try, cseg_gorder_group, cseg_gorder_group_at_try, cseg_gorder_grouped_by,
     cseg_gorder_has, cseg_gorder_info_try, cseg_gorder_ngroups, cseg_gorder_range_try, cseg_gorder_seek_try,
     cseg_gorder_slot, cseg_gorder_str_try, cseg_gorder_strrank_try, cseg_keyed, cseg_unit_dead_try, cseg_unit_sb,
     cseg_unit_view_try, jitter, result_to_status, sb_pages, status_out, vis_has_heap, vis_sb_mask_try,
 };
+use crate::seg::segment::Segment;
 use crate::table::col::api::SiftColSchema;
-use crate::wbuf::SiftSegEntryC;
+
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -37,14 +38,7 @@ unsafe fn text_order(a: (*const c_char, u32), b: (*const c_char, u32), collation
     })?;
     Ok((order as i64).cmp(&0))
 }
-#[inline]
-unsafe fn seg_entry(seg: *const sift_pg_col::host::types::SiftColSegmentC) -> *const SiftSegEntryC {
-    unsafe { (seg as *const u8).add(CSEG_OFF_ENTRY) as *const SiftSegEntryC }
-}
-#[inline]
-unsafe fn seg_schema(seg: *const sift_pg_col::host::types::SiftColSegmentC) -> *const SiftColSchema {
-    unsafe { ptr::read((seg as *const u8).add(CSEG_OFF_SCHEMA) as *const *const SiftColSchema) }
-}
+
 #[inline]
 fn gord_prefix(s: &[u8]) -> i64 {
     let mut p = 0u64;
@@ -222,7 +216,7 @@ pub(crate) unsafe fn gord_mem_text_impl(
         let (mut nv, mut nn) = (0u32, 0u32);
         let total = src.nmem + src.ngb;
         for i in 0..total {
-            let bv = crate::abi::F1BatchView::from_ref(&*gord_mem_batch(src, i));
+            let bv = crate::abi::F1BatchView::from_ref(gord_mem_batch(src, i));
             let b = bv.raw();
             let col_v = &bv.cols()[leaf as usize];
             let tids = bv.tids();
@@ -318,7 +312,7 @@ fn gorder_mem(src: &SiftColSourceC, j: c_int, v: c_int) -> *mut ColGOrdMemC {
 #[inline]
 unsafe fn gorder_slot(src: &SiftColSourceC, j: c_int, col: c_int) -> c_int {
     unsafe {
-        let seg = (*src.seg.add(j as usize)).seg;
+        let seg = Segment::from_raw((*src.seg.add(j as usize)).seg);
         let galeaf1: c_int = src.galeaf1;
         if galeaf1 > 0 {
             return cseg_gorder_slot(seg, galeaf1 - 1, true);
@@ -344,20 +338,20 @@ pub(crate) unsafe fn gorder_cx_impl(src: &mut SiftColSourceC) -> Result<*mut Hos
 unsafe fn gexact_cx_impl(src: &mut SiftColSourceC) -> Result<*mut HostMemCtx, SiftError> {
     unsafe { ensure_src_cx(src.mcxt, &raw mut src.gxcx, c"sift col unit exactness") }
 }
-unsafe fn gorder_view(cur: *mut ColCursorC, col: c_int, want: *const SiftCGOrdWantC) -> Result<bool, SiftError> {
+unsafe fn gorder_view(cur: &mut ColCursorC, col: c_int, want: *const SiftCGOrdWantC) -> Result<bool, SiftError> {
     unsafe {
-        let seg = (*cur).seg;
+        let seg = Segment::from_raw(cur.seg);
         let (mut entries, mut values, mut head, mut vtotal) = (0u32, 0u32, 0u32, 0u32);
         let mut gends = false;
         cseg_gorder_ends_try(seg, col, &mut entries, &mut values, &mut head, &mut vtotal, &mut gends)?;
-        (*cur).gends = gends;
+        cur.gends = gends;
         if !gends {
             return Ok(true);
         }
         if want.is_null() || (*want).rows > head.max(values - head) {
             return Ok(false);
         }
-        (*cur).gcuts = SiftCGOrdCutsC::default();
+        cur.gcuts = SiftCGOrdCutsC::default();
         if !(*want).desc {
             let at = if (*want).has_lo {
                 let mut a = 0u32;
@@ -369,9 +363,9 @@ unsafe fn gorder_view(cur: *mut ColCursorC, col: c_int, want: *const SiftCGOrdWa
             if at == head {
                 return Ok(false);
             }
-            (*cur).gwin[0] = if at < head { 0 } else { head };
-            (*cur).gwin[1] = if at < head { head } else { values };
-            (*cur).gcuts.hi_cut = at < head;
+            cur.gwin[0] = if at < head { 0 } else { head };
+            cur.gwin[1] = if at < head { head } else { values };
+            cur.gcuts.hi_cut = at < head;
         } else {
             let at = if (*want).has_hi {
                 let mut a = 0u32;
@@ -383,17 +377,17 @@ unsafe fn gorder_view(cur: *mut ColCursorC, col: c_int, want: *const SiftCGOrdWa
             if at == head {
                 return Ok(false);
             }
-            (*cur).gwin[0] = if at < head { 0 } else { head };
-            (*cur).gwin[1] = if at < head { head } else { values };
-            (*cur).gcuts.lo_cut = at > head;
+            cur.gwin[0] = if at < head { 0 } else { head };
+            cur.gwin[1] = if at < head { head } else { values };
+            cur.gcuts.lo_cut = at > head;
         }
-        (*cur).gcuts.lo = (*cur).gwin[0];
-        (*cur).gcuts.hi = (*cur).gwin[1];
-        let nulls = (*seg_entry(seg)).ndocs as u32 - vtotal;
-        (*cur).gwin[2] = values;
+        cur.gcuts.lo = cur.gwin[0];
+        cur.gcuts.hi = cur.gwin[1];
+        let nulls = (*seg).entry.ndocs as u32 - vtotal;
+        cur.gwin[2] = values;
         let bounded = (*want).has_lo || (*want).has_hi;
-        (*cur).gwin[3] = if bounded { values } else { entries };
-        (*cur).gcuts.null_cut = !bounded && (entries - values) < nulls;
+        cur.gwin[3] = if bounded { values } else { entries };
+        cur.gcuts.null_cut = !bounded && (entries - values) < nulls;
         Ok(true)
     }
 }
@@ -420,7 +414,7 @@ unsafe fn gorder_all(
             if (*c).gfree {
                 continue;
             }
-            let seg = (*c).seg;
+            let seg = Segment::from_raw((*c).seg);
             let slot = cseg_gorder_slot(seg, col, grouped);
             if slot < 0 {
                 return Ok(false);
@@ -477,7 +471,7 @@ unsafe fn gorder_by_group(src: &mut SiftColSourceC, col: c_int) -> Result<c_int,
             }
             let mut all = false;
             for cur in segs {
-                let seg = cur.seg;
+                let seg = Segment::from_raw(cur.seg);
                 if !cseg_gorder_has(seg, a) {
                     continue;
                 }
@@ -522,7 +516,7 @@ pub unsafe fn sift_rs_col_gorder_open(
                 let segs: *mut ColCursorC = src.seg;
                 let mut nfree = 0;
                 for i in 0..nseg as usize {
-                    let gf = !cseg_gorder_has((*segs.add(i)).seg, col);
+                    let gf = !cseg_gorder_has(Segment::from_raw((*segs.add(i)).seg), col);
                     (*segs.add(i)).gfree = gf;
                     nfree += c_int::from(gf);
                 }
@@ -557,7 +551,7 @@ pub unsafe fn sift_rs_col_gorder_open(
                     gleaf = -1;
                     nfree = 0;
                     for i in 0..nseg as usize {
-                        let gf = !cseg_gorder_has((*segs.add(i)).seg, a);
+                        let gf = !cseg_gorder_has(Segment::from_raw((*segs.add(i)).seg), a);
                         (*segs.add(i)).gfree = gf;
                         nfree += c_int::from(gf);
                     }
@@ -570,7 +564,8 @@ pub unsafe fn sift_rs_col_gorder_open(
                 }
                 *grouped = gleaf;
                 for i in 0..nseg as usize {
-                    if !(*segs.add(i)).gfree && !gorder_view(segs.add(i), gorder_slot(src, i as i32, col), want)? {
+                    if !(*segs.add(i)).gfree && !gorder_view(&mut *segs.add(i), gorder_slot(src, i as i32, col), want)?
+                    {
                         return Ok(-1);
                     }
                 }

@@ -4,6 +4,7 @@ use crate::core::batch_copy::sift_rs_cbatch_add_scoped_rows;
 use crate::host::{sift_rs_r3_sw_finish, sift_rs_r3_sw_write};
 use crate::leaf::pg;
 use crate::seg::probe::SegmentHeapProbe;
+use crate::seg::segment::Segment;
 use crate::seg::{DictLookC, SiftColSegmentC};
 use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_char, c_int, c_void};
@@ -54,13 +55,6 @@ pub(crate) unsafe fn seg_gen_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(
         }
     }
 }
-#[inline]
-pub(crate) unsafe fn seg_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(seg: *const SiftColSegmentC, f: F) {
-    unsafe {
-        let (rel, seg_gen) = ((*seg).index, (*seg).entry.seg_gen);
-        seg_gen_rs_call(rel.as_ref(), seg_gen, f);
-    }
-}
 pub unsafe extern "C" fn sift_rs_b1_cb_void(id: u32, a: *mut c_void, b: *mut c_void, u0: u32, u1: u32, u2: u32) {
     unsafe {
         match id {
@@ -75,9 +69,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(id: u32, a: *mut c_void, b: *mut c_v
                 pg_global::result(|| crate::conn::pg::dispatch::conn_fill_end_rs(a.cast()));
             }
             3 => {
-                crate::leaf::segment_callbacks::seg_result(a.cast(), || {
-                    crate::seg::core::cseg_unit_fill(crate::seg::segment::Segment::from_raw(a.cast()), u0, u1, u2)
-                });
+                seg_result(Segment::from_raw(a.cast()), |s| crate::seg::core::cseg_unit_fill(s, u0, u1, u2));
             }
             _ => {
                 pg_global::result(|| {
@@ -100,9 +92,9 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             0 => {
                 use sift_pg_base::pg::McxtOps;
                 let mut o = ptr::null_mut();
-                crate::leaf::segment_callbacks::seg_result(a.cast(), || {
+                seg_result(Segment::from_raw(a.cast()), |s| {
                     o = crate::seg::dict::dict_load(
-                        crate::seg::segment::Segment::from_raw(a.cast()),
+                        s,
                         i0 as c_int,
                         sift_pg_base::pg::McxtRef::from_raw(b.cast::<HostMemCtx>().cast_mut()),
                     )?;
@@ -149,8 +141,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             }
             6 | 7 => {
                 let mut o_u64 = 0u64;
-                crate::leaf::segment_callbacks::seg_result(a.cast(), || {
-                    let s = crate::seg::segment::Segment::from_raw(a.cast());
+                seg_result(Segment::from_raw(a.cast()), |s| {
                     let g = &mut *b.cast::<crate::seg::GOrdLeafC>().cast_mut();
                     if id == 6 {
                         o_u64 = u64::from(crate::seg::probe::probe_ok(s, g, i0 as c_int)?);
@@ -273,58 +264,68 @@ pub(crate) unsafe fn sift_r3_fill_scope_stamp(
 pub(crate) unsafe fn sift_r3_first_unit_cb(
     fn_ptr: SiftColFirstUnitFn,
     arg: *mut c_void,
-    batch: *const SiftColBatchC,
+    batch: &SiftColBatchC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let Some(f) = fn_ptr else {
         return SiftStatus::Ok;
     };
-    unsafe { pg::raw::first_unit_cb((f as *mut u8).cast(), arg, batch.cast(), err) }.0
+    unsafe { pg::raw::first_unit_cb((f as *mut u8).cast(), arg, ptr::from_ref(batch).cast(), err) }.0
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_ord_add_scoped_rows(
-    dst: *mut SiftColBatchC,
-    refs: *const crate::order::RowRefC,
-    stride: usize,
-    n: u32,
+    dst: &mut SiftColBatchC,
+    refs: &[crate::order::RowRefC],
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_rs_cbatch_add_scoped_rows(dst, refs.cast(), stride, n, -1, 0, ptr::null(), err) }
+    unsafe {
+        sift_rs_cbatch_add_scoped_rows(
+            dst,
+            refs.as_ptr().cast(),
+            core::mem::size_of::<crate::order::RowRefC>(),
+            refs.len() as u32,
+            -1,
+            0,
+            ptr::null(),
+            err,
+        )
+    }
 }
 pub(crate) use crate::seg_write::sift_rs_colw_add as sift_r3_ord_colw_add;
 pub(crate) unsafe fn sift_r3_ord_batch_add_from(
-    dst: *mut SiftColBatchC,
-    src: *const SiftColBatchC,
+    dst: &mut SiftColBatchC,
+    src: &SiftColBatchC,
     r: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::cbatch_add_from(dst.cast(), src.cast(), u64::from(r)) }
+    unsafe { pg::cbatch_add_from(ptr::from_mut(dst).cast(), ptr::from_ref(src).cast(), u64::from(r)) }
 }
 pub(crate) unsafe fn sift_r3_ord_first_unit(
-    ctx: *const crate::order::OrderCtxC,
-    seg: *mut SiftColSegmentC,
-    lo: *const crate::order::BoundKeyC,
+    ctx: &crate::order::OrderCtxC,
+    seg: Segment<'_>,
+    lo: &crate::order::BoundKeyC,
 ) -> Result<u32, sift_host::SiftError> {
-    let c = unsafe { pg::colk_first_unit(ctx.cast(), seg.cast(), lo.cast()) }?;
+    let c = unsafe { pg::colk_first_unit(ptr::from_ref(ctx).cast(), seg.as_ptr().cast(), ptr::from_ref(lo).cast()) }?;
     Ok(c as u32)
 }
 pub(crate) unsafe fn sift_r3_ord_unit_head(
-    ctx: *const crate::order::OrderCtxC,
-    seg: *mut SiftColSegmentC,
+    ctx: &crate::order::OrderCtxC,
+    seg: Segment<'_>,
     u: u32,
-    bk: *mut crate::order::BoundKeyC,
+    bk: &mut crate::order::BoundKeyC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::colk_unit_head(ctx.cast(), seg.cast(), u64::from(u), bk.cast()) }
+    unsafe {
+        pg::colk_unit_head(ptr::from_ref(ctx).cast(), seg.as_ptr().cast(), u64::from(u), ptr::from_mut(bk).cast())
+    }
 }
 pub(crate) unsafe fn sift_r3_ord_slice_bounds(
-    ctx: *const crate::order::OrderCtxC,
-    seg: *const *mut SiftColSegmentC,
-    nseg: c_int,
+    ctx: &crate::order::OrderCtxC,
+    seg: &[&SiftColSegmentC],
     n_out: &mut u64,
     out: *mut *mut crate::order::BoundKeyC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (st, c) = pg::raw::colk_slice_bounds(ctx.cast(), seg.cast(), i64::from(nseg), err);
+        let (st, c) = pg::raw::colk_slice_bounds(ptr::from_ref(ctx).cast(), seg.as_ptr().cast(), seg.len() as i64, err);
         if st == SiftStatus::Ok {
             *out = c.0 as *mut crate::order::BoundKeyC;
             *n_out = c.1;
@@ -340,15 +341,19 @@ pub(crate) unsafe fn sift_r3_ord_index_cut(
     Ok(c as c_int)
 }
 pub(crate) use crate::leaf::segment_hooks::*;
-pub(crate) unsafe fn seg_result(seg: *const SiftColSegmentC, f: impl FnOnce() -> Result<(), sift_host::SiftError>) {
-    unsafe { seg_rs_call(seg, |eb| crate::guard::run_ffi(eb, f)) }
-}
-pub(crate) unsafe fn seg_result_out<T>(
-    seg: *const SiftColSegmentC,
-    mut out: T,
-    f: impl FnOnce(&mut T) -> Result<(), sift_host::SiftError>,
+pub(crate) unsafe fn seg_result<'s, T: Default>(
+    seg: Segment<'s>,
+    f: impl FnOnce(Segment<'s>) -> Result<T, sift_host::SiftError>,
 ) -> T {
-    unsafe { seg_result(seg, || f(&mut out)) };
+    let mut out = T::default();
+    unsafe {
+        seg_gen_rs_call(seg.index.as_ref(), seg.entry.seg_gen, |eb| {
+            crate::guard::run_ffi(eb, || {
+                out = f(seg)?;
+                Ok(())
+            })
+        })
+    };
     out
 }
 pub(crate) unsafe fn sift_r3_dir_segs_raw_ptr(

@@ -396,7 +396,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                 }
             }
             sift_pg_base::host_result!(sift_rs_cunit_decode(
-                &raw const view,
+                &raw mut view,
                 0,
                 dicts.as_ptr(),
                 ptr::null(),

@@ -76,17 +76,17 @@ unsafe fn hist_of(d: &SiftCHistDimC, leaf_of_col: *const c_int, h: &mut SiftSrcH
         true
     }
 }
-unsafe fn unit_exact(unit: *const SiftColUnitC) -> Result<bool, SiftError> {
+unsafe fn unit_exact(unit: &SiftColUnitC) -> Result<bool, SiftError> {
     host_out(false, |output, err| unsafe { crate::scan::unit::sift_rs_col_unit_allvisible(unit, output, err) })
 }
-pub(crate) unsafe fn f1_unit_rows_impl(unit: *mut SiftColUnitC) -> Result<c_int, SiftError> {
+pub(crate) unsafe fn f1_unit_rows_impl(unit: &SiftColUnitC) -> Result<c_int, SiftError> {
     unsafe {
-        let uref = &*unit;
+        let uref = unit;
         if uref.nsu > 0 {
             return Ok(uref.nrows as i32);
         }
-        let (mut seg, mut u) = (ptr::null_mut(), 0u32);
-        if !sift_col_unit_stored(unit, &mut seg, &mut u) {
+
+        if sift_col_unit_stored(unit).is_none() {
             return Ok(-1);
         }
         if unit_exact(unit)? {
@@ -95,7 +95,7 @@ pub(crate) unsafe fn f1_unit_rows_impl(unit: *mut SiftColUnitC) -> Result<c_int,
         Ok(unit_net_rows(unit)?)
     }
 }
-pub unsafe fn sift_rs_f1_unit_rows(unit: *mut SiftColUnitC, out: &mut c_int) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_f1_unit_rows(unit: &SiftColUnitC, out: &mut c_int) -> Result<(), SiftError> {
     unsafe {
         let r = f1_unit_rows_impl(unit)?;
         *out = r;
@@ -103,18 +103,19 @@ pub unsafe fn sift_rs_f1_unit_rows(unit: *mut SiftColUnitC, out: &mut c_int) -> 
     }
 }
 pub(crate) unsafe fn f1_unit_head_impl(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     desc: bool,
     want: u32,
     out: *mut SiftCHeadEntC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if (*unit).nsu > 0 {
+        if unit.nsu > 0 {
             return Ok(false);
         }
-        let (mut seg, mut u) = (ptr::null_mut(), 0u32);
-        if !sift_col_unit_stored(unit, &mut seg, &mut u) || !unit_exact(unit)? {
+
+        let Some((seg, u)) = sift_col_unit_stored(unit) else { return Ok(false) };
+        if !unit_exact(unit)? {
             return Ok(false);
         }
         let Some((r, at)) = cseg_run_try(seg, col, u)? else {
@@ -129,14 +130,14 @@ pub(crate) unsafe fn f1_unit_head_impl(
             return Ok(false);
         }
         let mut e = [SiftCHeadEntC { key: 0, addr: 0 }; 2 * SIFT_CRUN_HEAD_MAX as usize];
-        cseg_run_heads_try(seg, at, &r, e.as_mut_ptr())?;
+        cseg_run_heads_try(seg, at, &r, &mut e)?;
         let src = if desc { e.as_ptr().add(nlo as usize) } else { e.as_ptr() };
         sift_pg_base::guard::copy_opt(src, out, want as usize);
         Ok(true)
     }
 }
 pub unsafe fn sift_rs_f1_unit_head(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     desc: bool,
     want: u32,
@@ -150,7 +151,7 @@ pub unsafe fn sift_rs_f1_unit_head(
     }
 }
 pub(crate) unsafe fn f1_unit_agg_impl(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     def: &SiftColDef,
     agg: &mut SiftSrcUnitAggC,
@@ -188,7 +189,7 @@ pub(crate) unsafe fn f1_unit_agg_impl(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1_unit_hist_impl(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     def: &SiftColDef,
     mcxt: *mut HostMemCtx,
@@ -217,7 +218,7 @@ pub(crate) unsafe fn f1_unit_hist_impl(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_unit_hist(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     def: *const SiftColDef,
     mcxt: *mut HostMemCtx,
@@ -236,7 +237,7 @@ pub(crate) unsafe fn sift_rs_f1_unit_hist(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1_unit_rollup_impl(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     list: c_int,
     mcxt: *mut HostMemCtx,
     col_of_leaf: *const c_int,
@@ -296,7 +297,7 @@ pub(crate) unsafe fn f1_unit_rollup_impl(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_unit_rollup(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     list: c_int,
     mcxt: *mut HostMemCtx,
     col_of_leaf: *const c_int,
@@ -313,7 +314,7 @@ pub(crate) unsafe fn sift_rs_f1_unit_rollup(
     }
 }
 pub(crate) unsafe fn f1_unit_presence_impl(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     mcxt: *mut HostMemCtx,
     p: *mut SiftSrcPresenceC,
@@ -323,7 +324,7 @@ pub(crate) unsafe fn f1_unit_presence_impl(
     Ok(has)
 }
 pub(crate) unsafe fn f1_seg_hist_impl(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     leaf_of_col: *const c_int,
     h: &mut SiftSrcHistC,

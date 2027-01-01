@@ -133,7 +133,11 @@ pub unsafe extern "C" fn sift_rs_b3_cb_u64(
 ) -> u64 {
     unsafe {
         match id {
-            2 => crate::leaf::scan_visibility::dv_unit_cb_rs(p0.cast(), p1.cast(), a as u32) as usize as u64,
+            2 => crate::leaf::scan_visibility::dv_unit_cb_rs(
+                &mut *p0.cast(),
+                crate::seg::segment::Segment::from_raw(p1.cast()),
+                a as u32,
+            ) as usize as u64,
             3 => u64::from(crate::leaf::predicate_hooks::bound_keys_cb_rs(
                 a as i64 as i32,
                 p0.cast_const().cast(),

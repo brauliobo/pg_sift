@@ -588,7 +588,7 @@ pub(crate) fn maint_scope_refill_pass(
                                     out_n: &mut nn,
                                 })?;
                             }
-                            let (sorter, batch) = (&mut sorters[s], RowBatch::of(b));
+                            let (sorter, batch) = (&mut sorters[s], RowBatch::of(&*b));
                             let (leaf, kept) = (spec.scope_leaf[s] as usize, opt_slice(spec.scope_cols[s], ncols));
                             let rows_sl = opt_slice(row_buf, nn as usize);
                             let keys_sl = opt_slice(key_buf, nn as usize);

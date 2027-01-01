@@ -189,7 +189,9 @@ pub unsafe fn sift_rs_test_unit_run_damage(
         let _f = || {
             let seg = Segment::from_raw(seg);
             let sb_id = seg.units()[u as usize].id;
-            let (_record, uv) = parse_seg_unit_view(seg, u)?;
+            let (_record, mut uv) = parse_seg_unit_view(seg, u)?;
+            let mut addr = vec![0u64; uv.nrows as usize];
+            host_result!(sift_rs_cunit_keys(&raw mut uv, sb_id, addr.as_mut_ptr()))?;
             let d = &mut *d;
             for c in 0..seg.columns().len() {
                 if d.blobs >= max_blobs {
@@ -204,8 +206,7 @@ pub unsafe fn sift_rs_test_unit_run_damage(
                 let mut copy = vec![0u8; len_u];
                 let mut ords = vec![0u32; r.n as usize + 1];
                 let (ch, keys) = decode_unit_chunk_keys(&uv, c)?;
-                let mut addr = vec![0u64; ch.n as usize];
-                host_result!(sift_rs_cunit_keys(&uv, sb_id, addr.as_mut_ptr()))?;
+
                 let pcol = SiftCPaggColC {
                     key: keys.as_ptr(),
                     nulls: stored_bits(ch.nulls),

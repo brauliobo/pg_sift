@@ -319,13 +319,11 @@ host_group! { f1: F1Host {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    fallible sift_rs_col_filter_points(
-        unit: *const crate::host::types::SiftColUnitC,
-        preds: *const crate::host::types::SiftColPredC,
-        npreds: i32,
-        sel: *mut crate::host::types::SiftColSelC,
-        used: *mut bool,
-        out: *mut bool);
+    raw sift_rs_col_filter_points(
+        unit: &crate::host::types::SiftColUnitC,
+        preds: &[crate::host::types::SiftColPredC],
+        sel: &mut crate::host::types::SiftColSelC
+    ) -> Result<(bool,bool),sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_col_vet(
         unit: *const crate::host::types::SiftColUnitC,
@@ -393,11 +391,7 @@ host_group! { f1: F1Host {
         err: *mut SiftErrBuf
     ) -> SiftStatus;
     #[cfg(feature = "host-pg")]
-    raw sift_col_unit_stored(
-        unit: *const crate::host::types::SiftColUnitC,
-        seg: *mut *mut crate::host::types::SiftColSegmentC,
-        u: *mut u32
-    ) -> bool;
+    raw sift_col_unit_stored(unit:&crate::host::types::SiftColUnitC) -> Option<(&crate::host::types::SiftColSegmentC,u32)>;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     fallible sift_rs_scope_fill_begin_rel(
         mcxt: *mut HostMemCtx,

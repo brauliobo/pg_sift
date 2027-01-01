@@ -545,9 +545,8 @@ pub(super) fn next_stored_unit<'a>(
         if !next_unit(ts, &mut unit)? {
             return Ok(None);
         }
-        let mut segment = ptr::null_mut();
-        let mut number = 0;
-        if unsafe { sift_col_unit_stored(&unit, &mut segment, &mut number) } {
+        if let Some((segment, number)) = unsafe { sift_col_unit_stored(&unit) } {
+            let segment = ptr::from_ref(segment).cast_mut().cast();
             return Ok(unsafe { PgRef::from_raw(segment) }.map(|seg| (seg, number)));
         }
     }

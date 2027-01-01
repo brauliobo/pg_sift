@@ -18,21 +18,21 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::pg::{McxtOps, McxtRef};
-pub unsafe fn sift_colw_sel_copy(unit: *const SiftColUnitC, base: *const SiftColSelC) -> *mut SiftColSelC {
+pub unsafe fn sift_colw_sel_copy(unit: &SiftColUnitC, base: &SiftColSelC) -> *mut SiftColSelC {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |o| {
-            let sel = sift_rs_colw_sel_copy(&*unit, &*base)?;
+            let sel = sift_rs_colw_sel_copy(unit, base)?;
             *o = sift_pg_base::pg::mem::alloc_typed::<SiftColSelC>(1, false)?;
             (*o).write(sel);
             Ok(())
         })
     }
 }
-pub unsafe fn sift_colw_ovf_rows(unit: *const SiftColUnitC, col: c_int, sel: *const SiftColSelC, out: *mut u64) {
+pub unsafe fn sift_colw_ovf_rows(unit: &SiftColUnitC, col: c_int, sel: &SiftColSelC, out: *mut u64) {
     unsafe {
         let nw = (*sel).nwords as usize;
         sift_pg_base::zero::zero_slice(out, nw);
-        pg_global::result(|| colw_ovf_rows_impl(&*unit, col, &*sel, sift_pg_base::guard::opt_slice_mut(out, nw)))
+        pg_global::result(|| colw_ovf_rows_impl(unit, col, sel, sift_pg_base::guard::opt_slice_mut(out, nw)))
     };
 }
 pub unsafe extern "C" fn sift_f1_idx_scope_stats(index: *mut HostRel, st: *mut SiftSrcStatsC) -> bool {
@@ -81,8 +81,8 @@ pub unsafe extern "C" fn sift_scope_members(
 pub unsafe extern "C" fn sift_col_read(u: *const SiftColUnitC, c: c_int, s: *const SiftColSelC, v: *mut SiftColVecC) {
     unsafe { pg_global::call(|eb| sift_rs_col_read(u, c, s, v, eb)) };
 }
-pub unsafe fn sift_col_filter(u: *const SiftColUnitC, p: *const SiftColPredC, n: c_int, s: *mut SiftColSelC) -> bool {
-    unsafe { pg_global::call_out(false, |o, eb| sift_rs_col_filter(u, p, n, s, o, eb)) }
+pub unsafe fn sift_col_filter(u: &SiftColUnitC, p: &[SiftColPredC], s: &mut SiftColSelC) -> bool {
+    unsafe { pg_global::result_out(false, |o| sift_rs_col_filter(u, p, s).map(|keep| *o = keep)) }
 }
 pub unsafe extern "C" fn sift_col_rescan(s: *mut crate::abi::src::SiftColSourceC) -> bool {
     unsafe { pg_global::call_out(false, |o, eb| sift_rs_col_rescan(&mut *s, o, eb)) }
@@ -151,7 +151,7 @@ pub unsafe extern "C" fn sift_f1_src_fetch(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |o| {
-            *o = src_fetch_row_try(base.cast(), tag, attnos, n, values, isnull)?;
+            *o = src_fetch_row_try(&mut *base.cast(), tag, attnos, n, values, isnull)?;
             Ok(())
         })
     }

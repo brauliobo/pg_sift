@@ -491,10 +491,10 @@ pub unsafe fn sift_rs_colw_add(w: *mut ColSegWriter, b: *const SiftColBatchC) ->
         let res = if w.fill.is_null() || w.found.is_null() {
             colw_add_inner(w, &*b)
         } else {
-            let view = sift_cfound_view(w.found, b);
-            let fill_res = crate::leaf::pg::batch(w.fill.cast(), view.cast());
-            let add_res = fill_res.and_then(|()| colw_add_inner(w, &*view));
-            sift_cfound_done(w.found);
+            let view = sift_cfound_view(&mut *w.found, &*b);
+            let fill_res = crate::leaf::pg::batch(w.fill.cast(), ptr::from_mut(view).cast());
+            let add_res = fill_res.and_then(|()| colw_add_inner(w, view));
+            sift_cfound_done(&mut *w.found);
             add_res
         };
         drop(_old_mcxt);

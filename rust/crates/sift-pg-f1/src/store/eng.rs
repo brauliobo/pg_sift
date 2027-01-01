@@ -278,7 +278,7 @@ pub unsafe extern "C" fn sift_colk_segment_bound(seg: *mut SiftColSegment, last:
                 pg_leaf!(StoreCatalog; n0: 1, p0: current_mcxt(), p1: c"sift_col segment bound".as_ptr().cast_mut())
                     .try_run()?
                     .p2;
-            let mut ctx = OrderCtxC { schema: schema.cast(), leaf: cut, nleaf: ncut };
+            let ctx = OrderCtxC { schema: schema.cast(), leaf: cut, nleaf: ncut };
             let mut want = vec![false; ncols];
             for &c in opt_slice(cut, ncut.max(0) as usize) {
                 want[c as usize] = true;
@@ -296,7 +296,12 @@ pub unsafe extern "C" fn sift_colk_segment_bound(seg: *mut SiftColSegment, last:
                     res = Err(e);
                     break;
                 }
-                *found = sift_colk_batch_bound(&mut ctx, b, last, out.cast());
+                *found = sift_colk_batch_bound(
+                    &ctx,
+                    b.as_ref(),
+                    last,
+                    out.cast::<crate::core::order_bound::SiftBoundC>().as_mut(),
+                );
             }
             MemoryContextDelete(cx.cast());
             res

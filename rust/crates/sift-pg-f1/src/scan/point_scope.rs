@@ -149,8 +149,8 @@ pub(crate) unsafe fn sift_rs_col_point_next(
                 pstream += 1;
                 continue;
             }
-            let seg = c.seg;
-            let nsb = (*(seg as *const SiftColSegmentC)).nsb;
+            let seg = crate::seg::segment::Segment::from_raw(c.seg);
+            let nsb = seg.nsb;
             let want = (max - n).min(buf.len() as u32);
             let got = match (&mut *c.ps.cast::<crate::seg::points_stream::PointStream<'_>>())
                 .next(&mut buf[..want as usize])
@@ -167,7 +167,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
                 let b = block_sb(key_block(key));
                 if b != sb {
                     sb = b;
-                    let u = crate::seg::core::sift_cseg_unit_of_sb(seg, sb);
+                    let u = crate::seg::core::unit_of_sb(seg, sb);
                     if u == SIFT_CUNIT_UNKNOWN {
                         sp.pstream = pstream;
                         return Err(invariant_err("sift_col: the addresses of a segment cut by key name no unit"));
@@ -176,7 +176,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
                     if !kept {
                         mode = 0;
                     } else {
-                        let dirty = match crate::seg::core::unit_dirty(crate::seg::segment::Segment::from_raw(seg), u) {
+                        let dirty = match crate::seg::core::unit_dirty(seg, u) {
                             Ok(d) => d,
                             Err(e) => {
                                 (*sp).pstream = pstream;
@@ -264,7 +264,7 @@ impl ScanUnit<'_> {
     }
 }
 pub(crate) unsafe fn sift_rs_col_point_narrow(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     sel: &mut SiftColSelC,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = unsafe { ScanUnit::from_unit(unit) };

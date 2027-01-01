@@ -1,12 +1,11 @@
 use crate::abi::bm::SiftMemTrackerC;
-pub(crate) use crate::abi::bm::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_KEYED};
 pub(crate) use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::abi::src::SiftColSourceC;
 use crate::bm25::SiftSegEntry;
 use crate::core::ctest::SiftColPredC;
 use crate::core::misc_state::SiftKeyRangeC;
-use crate::core::unit::sift_rs_cunit_keyed_load;
-use crate::core::{SiftCUnitViewC, SiftColBatchC};
+
+use crate::core::SiftColBatchC;
 use crate::dml::tomb_dv::CSiftDvRec;
 use crate::leaf::pg;
 use crate::leaf::rollup_callbacks::{sift_col_hf_asked, sift_col_hf_taken};
@@ -17,7 +16,6 @@ use crate::scan::{COLO_TABLE, ColCursorC, SiftColDvUnitC, SiftColRangeC, SiftCol
 use crate::seg::core_exports::sift_rs_col_dir_read;
 use crate::seg::gorder::scan::{gorder_count, gorder_each, gorder_strkeys, gorder_tids};
 use crate::seg::segment::Segment;
-pub(crate) use crate::store::eng::SIFT_SEG_XSTAMP;
 use crate::store::ops::CSiftDirSnapshot;
 pub(crate) use crate::table::common::SNAPSHOT_MVCC;
 use crate::tomb::abi::{CSiftTombLog, CSiftTombMemo};
@@ -25,7 +23,6 @@ pub(crate) use crate::track::SIFT_TOMB_DELETE;
 use crate::track::sift_col_track_on;
 use crate::track::track::{sift_rs_col_track_ask, sift_rs_col_track_ok};
 pub(crate) use crate::wbuf::SIFT_COL_UNIT_MAX_ROWS;
-use crate::wbuf::SiftSegEntryC;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -59,7 +56,6 @@ pub(crate) struct ColDvOvC {
 }
 pub(crate) use crate::dml::tomb_dv::sift_dv_or_bits;
 pub(crate) use crate::host::sift_col_marks_note;
-pub(crate) use crate::seg::core::sift_cseg_unit_of_sb;
 unsafe extern "C" {
     static sift_test_no_roots: bool;
 }
@@ -126,11 +122,8 @@ pub(crate) unsafe fn pred_is_bound(p: *const SiftColPredC) -> bool {
     op == 3 || op == 4 || op == 5 || op == 6
 }
 #[inline]
-pub(crate) unsafe fn cbatch_dead(b: *const SiftColBatchC, r: u32) -> bool {
-    unsafe {
-        let br = &*b;
-        br.ndead > 0 && r < br.deadrows && ((*br.dead.add((r >> 6) as usize) >> (r & 63)) & 1) != 0
-    }
+pub(crate) unsafe fn cbatch_dead(br: &SiftColBatchC, r: u32) -> bool {
+    unsafe { br.ndead > 0 && r < br.deadrows && ((*br.dead.add((r >> 6) as usize) >> (r & 63)) & 1) != 0 }
 }
 #[inline]
 pub(crate) unsafe fn collate_is_c(collid: u32) -> bool {
@@ -153,34 +146,18 @@ pub(crate) unsafe fn dir_bytes(dir: *const CSiftDirSnapshot) -> usize {
     let d = unsafe { &*dir };
     size_of::<CSiftDirSnapshot>() + (d.nsegs.max(0) as usize) * size_of::<SiftSegEntry>()
 }
+pub(crate) use crate::seg::pagg_super::seg_keyed as cseg_keyed;
 #[inline]
-pub(crate) unsafe fn seg_xstamp(entry: *const SiftSegEntryC, stamp: &mut u32) -> bool {
-    let e = unsafe { &*entry };
-    if (e.flags & SIFT_SEG_XSTAMP) == 0 {
-        return false;
-    }
-    *stamp = e.reserved;
-    true
+pub(crate) fn cseg_unit_sb(seg: Segment<'_>, u: u32) -> u32 {
+    seg.units()[u as usize].id
 }
 #[inline]
-pub(crate) unsafe fn cseg_keyed(entry: *const SiftSegEntryC) -> bool {
-    let e = unsafe { &*entry };
-    (e.flags & SIFT_SEG_KEYED) != 0 || e.format == SIFT_COL_FORMAT_KEYED
+pub(crate) fn cseg_unit_of_block(seg: Segment<'_>, blk: u32) -> u32 {
+    crate::seg::core::unit_of_sb(seg, crate::wbuf::block_sb(blk))
 }
 #[inline]
-pub(crate) unsafe fn cseg_unit_sb(seg: *const sift_pg_col::host::types::SiftColSegmentC, u: u32) -> u32 {
-    unsafe {
-        let s = &*seg;
-        (*s.sbdir.add(u as usize)).id
-    }
-}
-#[inline]
-pub(crate) unsafe fn cseg_unit_of_block(seg: *mut sift_pg_col::host::types::SiftColSegmentC, blk: u32) -> u32 {
-    unsafe { sift_cseg_unit_of_sb(seg, crate::wbuf::block_sb(blk)) }
-}
-#[inline]
-pub(crate) unsafe fn sr_ahead_attach(seg: *mut sift_pg_col::host::types::SiftColSegmentC, c: *mut ColCursorC) {
-    unsafe { pg::sr_ahead(seg, c.cast()) };
+pub(crate) unsafe fn sr_ahead_attach(seg: Segment<'_>, c: &mut ColCursorC) {
+    unsafe { pg::sr_ahead(seg.as_ptr(), core::ptr::from_mut(c).cast()) };
 }
 #[inline]
 pub(crate) fn gkept_register() {
@@ -225,7 +202,7 @@ pub(crate) unsafe fn dir_read_segs_try(index: &HostRel, out: &mut *mut c_void, e
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cseg_gorder_tids_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    seg: Segment<'_>,
     col: c_int,
     lo: i64,
     hi: i64,
@@ -237,7 +214,7 @@ pub(crate) unsafe fn cseg_gorder_tids_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            match gorder_tids(Segment::from_raw(seg), col, false, (lo, hi), limit)? {
+            match gorder_tids(seg, col, false, (lo, hi), limit)? {
                 Some(items) => {
                     let dst: *mut u64 = crate::table::host_helpers::host_alloc(
                         ptr::null_mut(),
@@ -258,7 +235,7 @@ pub(crate) unsafe fn cseg_gorder_tids_try(
     }
 }
 pub(crate) unsafe fn cseg_gorder_count_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    seg: Segment<'_>,
     col: c_int,
     is_str: bool,
     lo: i64,
@@ -268,7 +245,7 @@ pub(crate) unsafe fn cseg_gorder_count_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            *out = gorder_count(Segment::from_raw(seg), col, is_str, false, lo, hi)?;
+            *out = gorder_count(seg, col, is_str, false, lo, hi)?;
             Ok(())
         })
     }
@@ -399,11 +376,8 @@ pub(crate) unsafe fn tomb_deleted_in_try(
 ) -> SiftStatus {
     unsafe { hf_tomb_call(src, first, nblocks, lacking, false, out, err) }
 }
-pub(crate) unsafe fn cunit_keyed_load_try(v: *const SiftCUnitViewC, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_rs_cunit_keyed_load(v.cast_mut(), err) }
-}
 pub(crate) unsafe fn cseg_gorder_strkeys_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    seg: Segment<'_>,
     col: c_int,
     r: *const SiftColRangeC,
     lo: &mut i64,
@@ -416,7 +390,7 @@ pub(crate) unsafe fn cseg_gorder_strkeys_try(
         crate::guard::run_ffi(err, || {
             let slo = (!rr.slo.is_null()).then(|| (opt_slice(rr.slo.cast::<u8>(), rr.slolen as usize), rr.slo_excl));
             let shi = (!rr.shi.is_null()).then(|| (opt_slice(rr.shi.cast::<u8>(), rr.shilen as usize), rr.shi_excl));
-            match gorder_strkeys(Segment::from_raw(seg), col, rr.collid, slo, shi)? {
+            match gorder_strkeys(seg, col, rr.collid, slo, shi)? {
                 Some((klo, khi)) => {
                     *lo = klo;
                     *hi = khi;
@@ -430,7 +404,7 @@ pub(crate) unsafe fn cseg_gorder_strkeys_try(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cseg_gorder_each_exact_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    seg: Segment<'_>,
     col: c_int,
     is_str: bool,
     lo: i64,
@@ -442,7 +416,7 @@ pub(crate) unsafe fn cseg_gorder_each_exact_try(
 ) -> SiftStatus {
     let mut n = 0u64;
     let st = unsafe {
-        let handle = Segment::from_raw(seg);
+        let handle = seg;
         let exact_sl = opt_slice(exact, handle.nsb as usize);
         crate::guard::run_ffi(err, || {
             *ok_out = gorder_each(handle, col, is_str, (lo, hi), u32::MAX, |tid| {

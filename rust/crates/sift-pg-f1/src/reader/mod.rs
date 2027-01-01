@@ -3,13 +3,12 @@ use crate::abi::ws::{
     SiftAggGranCountsC, SiftCHeadEntC, SiftColVecC, SiftColZoneC, SiftF1IdxC, SiftRsColBeginZonesArgs,
     SiftRsColOpenArgs, SiftSrcBufC, SiftSrcDictC, SiftSrcHistC, SiftSrcLeafBufC, SiftSrcPresenceC, SiftSrcRollupC,
     SiftSrcRollupNeedC, SiftSrcUnitAggC, SiftSrcUnitC, SiftSrcVecC, SiftSrcWideC, SiftSrcZoneC, allocset_create,
-    col_maint_tick_try, col_scan_note_try, col_unit_bridge_may_try, col_unit_split_try, col_view_export_try,
-    def_value_lanes, sift_col_heap_sbs, sift_col_super, sift_col_unit_lazy_dict, sift_col_unit_stored,
-    sift_col_view_size, sift_r3_mcxt_reset, sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_lane_n,
-    sift_rs_col_next, sift_rs_col_open, sift_rs_col_row_tids, sift_rs_col_unit_dict_match, sift_rs_col_unit_except,
-    sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_hll, sift_rs_col_unit_keeps_except,
-    sift_rs_col_unit_seg_count, sift_rs_col_unit_seg_elems, sift_rs_col_unit_seg_range, sift_rs_col_zone,
-    srczone_preds_try,
+    col_maint_tick_try, col_scan_note_try, col_view_export_try, def_value_lanes, sift_col_heap_sbs, sift_col_super,
+    sift_col_unit_lazy_dict, sift_col_unit_stored, sift_col_view_size, sift_r3_mcxt_reset, sift_rs_col_begin_zones,
+    sift_rs_col_close, sift_rs_col_lane_n, sift_rs_col_next, sift_rs_col_open, sift_rs_col_row_tids,
+    sift_rs_col_unit_dict_match, sift_rs_col_unit_except, sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_hll,
+    sift_rs_col_unit_keeps_except, sift_rs_col_unit_seg_count, sift_rs_col_unit_seg_elems, sift_rs_col_unit_seg_range,
+    sift_rs_col_zone, srczone_preds_try,
 };
 use crate::common::host_out;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -84,10 +83,9 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_seg(
     impl_ptr: *mut c_void,
     _unit: *const SiftSrcUnitC,
 ) -> *const sift_pg_col::host::types::SiftColSegmentC {
-    let (mut seg, mut u) = (ptr::null_mut(), 0u32);
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
-        if sift_col_unit_stored(&r.unit, &mut seg, &mut u) { seg } else { ptr::null() }
+        sift_col_unit_stored(&r.unit).map_or(ptr::null(), |(s, _)| s)
     }
 }
 pub(crate) unsafe fn f1_idx_open_keys_impl(
@@ -121,7 +119,7 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
                     err: __err,
                 })
             })?;
-            col_scan_note_try(index, rref.cs)?;
+            col_scan_note_try(index, &mut *rref.cs)?;
             let lay = f1_idx_layout_impl(index)?;
             rref.lay = lay;
             let nleaves = ((*lay).nleaves).max(1) as usize;
@@ -146,13 +144,12 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
         Ok(r.cast())
     }
 }
-pub unsafe fn sift_rs_f1_idx_view_export(impl_ptr: *mut SiftF1IdxC, buf: *mut u8) -> Result<(), SiftError> {
-    unsafe { col_view_export_try(&*(*(impl_ptr as *mut SiftF1IdxC)).cs, buf) };
+pub unsafe fn sift_rs_f1_idx_view_export(r: &SiftF1IdxC, buf: *mut u8) -> Result<(), SiftError> {
+    unsafe { col_view_export_try(&*r.cs, buf) };
     Ok(())
 }
-pub unsafe fn sift_rs_f1_idx_close(impl_ptr: *mut SiftF1IdxC) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_f1_idx_close(r: &mut SiftF1IdxC) -> Result<(), SiftError> {
     unsafe {
-        let r = &mut *(impl_ptr as *mut SiftF1IdxC);
         let dirty_rows = (*crate::scan::source::ops::sift_col_counters(r.cs.cast())).dirty_rows;
         let indexoid = crate::col::pg_prim::sift_cpg_rel_oid(r.index);
         host_result!(sift_rs_col_close(r.cs.cast()))?;
@@ -160,14 +157,13 @@ pub unsafe fn sift_rs_f1_idx_close(impl_ptr: *mut SiftF1IdxC) -> Result<(), Sift
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_begin(
-    impl_ptr: *mut SiftF1IdxC,
+    r: &mut SiftF1IdxC,
     sb_lo: u32,
     sb_hi: u32,
     prune: *const SiftSrcPruneC,
     nprune: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let r = &mut *(impl_ptr as *mut SiftF1IdxC);
         let mut preds: [SiftColPredC; SIFT_SRCZONE_MAX] = FromZeros::new_zeroed();
         let n = srczone_preds_try(&mut r.zones, r.cxt, prune, nprune, preds.as_mut_ptr())?;
         if r.elems.is_null() {
@@ -216,12 +212,11 @@ pub(crate) unsafe fn sift_rs_f1_idx_begin(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_next(
-    impl_ptr: *mut SiftF1IdxC,
-    unit: *mut SiftSrcUnitC,
-    out: *mut bool,
+    r: &mut SiftF1IdxC,
+    unit: &mut SiftSrcUnitC,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let r = &mut *(impl_ptr as *mut SiftF1IdxC);
         r.sel.compact = false;
         let nrow: u32 = loop {
             let got = host_out(false, |output, err| sift_rs_col_next(r.cs.cast(), &mut r.unit, output, err))?;
@@ -238,21 +233,16 @@ pub(crate) unsafe fn sift_rs_f1_idx_next(
                 break nr;
             }
         };
-        (*unit).sb = r.unit.sb;
-        (*unit).nrow = nrow as i32;
-        (*unit).nsu = r.unit.nsu;
-        (*unit).priv_ptr = impl_ptr.cast();
+        unit.sb = r.unit.sb;
+        unit.nrow = nrow as i32;
+        unit.nsu = r.unit.nsu;
+        unit.priv_ptr = ptr::from_mut(r).cast();
         *out = true;
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f1_idx_live(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
-    bits: *mut u64,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_f1_idx_live(r: &mut SiftF1IdxC, bits: *mut u64) -> Result<(), SiftError> {
     unsafe {
-        let r = &*(impl_ptr as *const SiftF1IdxC);
         srcsel_live_impl(
             &r.sel,
             &r.unit,
@@ -260,46 +250,34 @@ pub(crate) unsafe fn sift_rs_f1_idx_live(
         )
     }
 }
-pub(crate) unsafe fn sift_rs_f1_idx_vet(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
-    bits: *mut u64,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_f1_idx_vet(r: &SiftF1IdxC, bits: *mut u64) -> Result<(), SiftError> {
     unsafe {
-        let r = &*(impl_ptr as *const SiftF1IdxC);
         srcsel_vet_impl(&r.sel, &r.unit, sift_pg_base::guard::opt_slice_mut(bits, selection_len(&r.sel, &r.unit)))
     }
 }
-pub(crate) unsafe fn sift_rs_f1_idx_vet_needed(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
-    out: *mut bool,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_f1_idx_vet_needed(r: &SiftF1IdxC, out: &mut bool) -> Result<(), SiftError> {
     unsafe {
-        let r = &*(impl_ptr as *const SiftF1IdxC);
         let need = srcsel_vet_needed_impl(&r.unit)?;
         *out = need;
         Ok(())
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_tids(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
-    rows: *const u32,
-    n: c_int,
-    tids: *mut CItemPointerData,
+    r: &SiftF1IdxC,
+    rows: &[u32],
+    tids: &mut [core::mem::MaybeUninit<CItemPointerData>],
 ) -> Result<(), SiftError> {
-    unsafe {
-        let r = &*(impl_ptr as *const SiftF1IdxC);
-        let cnt = n.max(0) as usize;
-        if r.sel.compact {
-            let ords = srcsel_ords(&r.sel, crate::guard::opt_slice(rows, cnt))?;
-            sift_rs_col_row_tids(&r.unit, ords.as_ptr(), cnt as u32, tids)?;
-        } else {
-            sift_rs_col_row_tids(&r.unit, rows, cnt as u32, tids)?;
-        }
-        Ok(())
+    let ords;
+    let rows = if r.sel.compact {
+        ords = unsafe { srcsel_ords(&r.sel, rows)? };
+        &ords[..]
+    } else {
+        rows
+    };
+    for (dst, tid) in tids.iter_mut().zip(unsafe { sift_rs_col_row_tids(&r.unit, rows)? }) {
+        dst.write(tid);
     }
+    Ok(())
 }
 fn wide_unit(r: &mut SiftF1IdxC, leaf: c_int) -> Result<*const SiftSrcWideC, SiftError> {
     unsafe {

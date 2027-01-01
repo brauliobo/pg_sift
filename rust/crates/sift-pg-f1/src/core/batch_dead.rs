@@ -1,7 +1,7 @@
 use crate::core::batch::sift_cbatch_create;
 use crate::core::{SiftCValsC, SiftColBatchC, words_of};
 use crate::table::col::api::SiftColSchema;
-use crate::table::col::dict::{SiftCDictC, cdict_reset};
+use crate::table::col::dict::SiftCDictC;
 use crate::table::host_helpers::{host_alloc, host_free};
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -94,12 +94,9 @@ pub unsafe fn sift_cfound_create(mcxt: *mut HostMemCtx, schema: *const SiftColSc
         c
     }
 }
-pub unsafe fn sift_cfound_view(c: *mut SiftColFoundViewC, src: *const SiftColBatchC) -> *mut SiftColBatchC {
+#[cfg(feature = "host-pg")]
+pub(crate) unsafe fn sift_cfound_view<'a>(cr: &'a mut SiftColFoundViewC, sr: &SiftColBatchC) -> &'a mut SiftColBatchC {
     unsafe {
-        if c.is_null() || src.is_null() {
-            return ptr::null_mut();
-        }
-        let (cr, sr) = (&mut *c, &*src);
         let ncols = (*sr.schema).ncols();
         cr.view = *sr;
         cr.view.mcxt = (*cr.own).mcxt;
@@ -119,15 +116,12 @@ pub unsafe fn sift_cfound_view(c: *mut SiftColFoundViewC, src: *const SiftColBat
             *cr.vcol.add(i) = *v;
             *cr.vdict.add(i) = od;
         }
-        &raw mut cr.view
+        &mut cr.view
     }
 }
-pub unsafe fn sift_cfound_done(c: *mut SiftColFoundViewC) {
+#[cfg(feature = "host-pg")]
+pub(crate) unsafe fn sift_cfound_done(cr: &mut SiftColFoundViewC) {
     unsafe {
-        if c.is_null() {
-            return;
-        }
-        let cr = &mut *c;
         for i in (cr.first as usize)..(cr.end as usize) {
             *(*cr.own).col.add(i) = *cr.vcol.add(i);
         }

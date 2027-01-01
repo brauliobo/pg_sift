@@ -68,7 +68,7 @@ pub(crate) unsafe fn decode_unit(
         let mut live = vec![0u64; nw];
         cseg_live(seg, u, &mut live)?;
         host_result!(sift_rs_cunit_decode(
-            &v,
+            &raw mut v,
             r.id,
             dicts.as_ptr(),
             if dirty { live.as_ptr() } else { ptr::null() },
@@ -165,15 +165,13 @@ pub(super) unsafe fn unit_live_rows(
     if lo == hi {
         return Ok(0);
     }
-    let mut nr = 0u32;
-    if let Some(idx) = idx
+    let nr = if let Some(idx) = idx
         && v.keyed
     {
-        unsafe { sift_rs_cunit_find_addrs(v, idx, rows.as_mut_ptr(), at.as_mut_ptr(), &mut nr)? };
+        unsafe { sift_rs_cunit_find_addrs(v, idx, rows, at)? }
     } else {
-        let count = (hi - lo) as u32;
-        unsafe { sift_rs_cunit_find_hits(v, r.id, &keys[lo..hi], count, rows, at, &mut nr)? };
-    }
+        unsafe { sift_rs_cunit_find_hits(v, r.id, &keys[lo..hi], rows, at)? }
+    };
     cseg_live(seg, u, live)?;
     let mut nl = 0usize;
     for i in 0..(nr as usize) {

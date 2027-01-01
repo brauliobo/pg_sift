@@ -56,43 +56,47 @@ unsafe fn col_scan_end_impl(so: &mut ColScanOpaqueC, keep: bool) -> Result<(), S
         Ok(())
     }
 }
-unsafe fn col_tomb_keep(
+unsafe fn keep_tids(
     so: &ColScanOpaqueC,
     snap: *mut sift_abi::HostSnap,
-    tids: *mut CItemPointerData,
-    n: u32,
-    unit: *const SiftColUnitC,
-    sel: *mut SiftColSelC,
+    tids: &mut [CItemPointerData],
+) -> Result<u32, SiftError> {
+    if so.log.is_null() {
+        return Ok(tids.len() as u32);
+    }
+    let mut kept = 0;
+    for i in 0..tids.len() {
+        let mut hides = false;
+        unsafe {
+            host_result!(tomb_hides_pg_try(so, snap, &tids[i], &mut hides))?;
+        }
+        if !hides {
+            tids[kept] = tids[i];
+            kept += 1;
+        }
+    }
+    Ok(kept as u32)
+}
+unsafe fn keep_unit(
+    so: &ColScanOpaqueC,
+    snap: *mut sift_abi::HostSnap,
+    unit: &SiftColUnitC,
+    sel: &mut SiftColSelC,
 ) -> Result<u32, SiftError> {
     unsafe {
-        if so.log.is_null() {
-            return Ok(n);
-        }
-        let mut m = 0u32;
-        for i in 0..n {
-            if !unit.is_null() {
-                if !bit_test((*sel).bits, i) {
-                    continue;
-                }
-                let mut tid = <CItemPointerData as FromZeros>::new_zeroed();
-                sift_rs_col_row_tids(unit, &i, 1, &mut tid)?;
-                let mut hides = false;
-                host_result!(tomb_hides_pg_try(so, snap, &tid, &mut hides))?;
-                if hides {
-                    bit_clear((*sel).bits, i);
-                } else {
-                    m += 1;
-                }
+        let mut kept = 0;
+        let rows: Vec<_> = (0..sel.n).filter(|&i| bit_test(sel.bits, i)).collect();
+        let tids = sift_rs_col_row_tids(unit, &rows)?;
+        for (i, tid) in rows.into_iter().zip(tids) {
+            let mut hides = false;
+            host_result!(tomb_hides_pg_try(so, snap, &tid, &mut hides))?;
+            if hides {
+                bit_clear(sel.bits, i);
             } else {
-                let mut hides = false;
-                host_result!(tomb_hides_pg_try(so, snap, tids.add(i as usize), &mut hides))?;
-                if !hides {
-                    *tids.add(m as usize) = *tids.add(i as usize);
-                    m += 1;
-                }
+                kept += 1;
             }
         }
-        Ok(m)
+        Ok(kept)
     }
 }
 unsafe fn col_scan_unit(
@@ -114,14 +118,14 @@ unsafe fn col_scan_unit(
             }
             host_result!(sift_host_check_interrupts())?;
             host_result!(sift_rs_col_sel_all(unit, sel))?;
-            let (mut used, mut kept) = (false, false);
-            host_result!(sift_rs_col_filter_points(unit, so.preds, so.npreds, sel, &mut used, &mut kept))?;
+            let (kept, used) =
+                sift_rs_col_filter_points(unit, crate::guard::opt_slice(so.preds, so.npreds.max(0) as usize), sel)?;
             if !kept || sift_col_sel_count(sel) == 0 {
                 continue;
             }
             if vet {
                 if !so.log.is_null() {
-                    (*sel).count = col_tomb_keep(so, snap, ptr::null_mut(), (*sel).n, unit, sel)?;
+                    (*sel).count = keep_unit(so, snap, unit, sel)?;
                     if (*sel).count == 0 {
                         continue;
                     }
@@ -255,7 +259,7 @@ pub unsafe fn sift_rs_col_getbitmap_inner(
         let body = (|| -> Result<i64, SiftError> {
             host_result!(scan_begin_pg_try(scan, so, false))?;
             let mut ntids = 0i64;
-            so.ndtids = col_tomb_keep(so, snap, so.dtids, so.ndtids, ptr::null(), ptr::null_mut())?;
+            so.ndtids = keep_tids(so, snap, sift_pg_base::guard::opt_slice_mut(so.dtids, so.ndtids as usize))?;
             if so.ndtids > 0 {
                 host_result!(tbm_add_tuples_try(tbm.cast(), so.dtids, so.ndtids as i32, true))?;
                 ntids += so.ndtids as i64;
@@ -274,7 +278,7 @@ pub unsafe fn sift_rs_col_getbitmap_inner(
                     so.tids = np.cast::<CItemPointerData>();
                 }
                 host_result!(sift_rs_col_tids(&unit, &sel, so.tids))?;
-                sel.count = col_tomb_keep(so, snap, so.tids, sel.count, ptr::null(), ptr::null_mut())?;
+                sel.count = keep_tids(so, snap, sift_pg_base::guard::opt_slice_mut(so.tids, sel.count as usize))?;
                 if sel.count == 0 {
                     continue;
                 }

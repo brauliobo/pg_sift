@@ -19,7 +19,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::xid::xid_follows;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard, PgMemCtx};
 const REC_SEQ: usize = size_of::<u64>();
 const REC_TID: usize = REC_SEQ + size_of::<u32>();
 const REC_XMIN: usize = REC_TID + size_of::<CItemPointerData>();
@@ -249,7 +249,7 @@ fn stream_open_ref(
         }
         stream_rewind_impl(&mut s)?;
         if u16::from(s.r.entry.format) < SIFT_COL_FORMAT_KINDS && s.rows > 0 {
-            let b = &mut *cbatch_create_try(cx_raw, s.r.schema())?;
+            let b = cbatch_create_try(McxtRef::from_raw(cx_raw), s.r.schema())?;
             while stream_next_impl(&mut s, b)? {
                 s.kinds_exact &= crate::core::batch_copy::sift_cbatch_kinds_exact(Some(b));
             }
@@ -282,7 +282,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_stream_collect(
         let nb = sref.nbatches.max(0) as usize;
         let arr = pg_alloc(mcxt, nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)? as *mut *mut SiftColBatchC;
         for i in 0..nb {
-            let b = cbatch_create_try(mcxt, sref.r.schema())?;
+            let b = ptr::from_mut(cbatch_create_try(McxtRef::from_raw(mcxt), sref.r.schema())?);
             *arr.add(i) = b;
             if !stream_next_impl(sref, &mut *b)? {
                 let seg_gen = sref.r.entry.r#gen;

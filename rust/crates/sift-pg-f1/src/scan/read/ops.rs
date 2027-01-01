@@ -1,10 +1,11 @@
 use super::*;
 use crate::core::enc::stored_bits;
+use crate::seg::segment::Segment;
 use sift_abi::col::SIFT_COLK_GROUP;
 use sift_abi::ffi::CItemPointerData;
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_rs_col_read_idx(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     idx: *const u32,
     m: u32,
@@ -26,7 +27,7 @@ pub unsafe extern "C" fn sift_rs_col_read(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut r = ScanUnit::from_unit(unit);
+        let mut r = ScanUnit::from_unit(&*unit);
         let arena = McxtRef::from_raw(r.src().arena);
         let sel = (!sel.is_null()).then(|| (opt_slice((*sel).bits, (*sel).nwords as usize), (*sel).n, (*sel).count));
         result_to_status(err, r.read_sel(col, sel, arena, false, &mut *vec))
@@ -36,7 +37,7 @@ pub unsafe fn sift_col_unit_lazy_dict(unit: &SiftColUnitC, on: bool) {
     unsafe { (*((*unit).priv_ptr as *mut ColUnitC)).dict_lazy = on };
 }
 pub unsafe fn sift_rs_col_unit_dict_match(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     op: c_int,
     c: *const SiftColValueC,
@@ -52,7 +53,7 @@ pub unsafe fn sift_rs_col_unit_dict_match(
                     return Ok(false);
                 }
                 let mut d = ptr::null_mut();
-                host_result!(cseg_dict_search_try(r.cu().seg, col, op, &mut d))?;
+                host_result!(cseg_dict_search_try(Segment::from_raw(r.cu().seg), col, op, &mut d))?;
                 if (op as u32) != SIFT_COL_CMP_EQ {
                     host_result!(cdict_match_try(d, op, c, lut))?;
                 } else {
@@ -81,7 +82,7 @@ pub unsafe fn sift_rs_col_unit_dict_match(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_unit_filter_inline_text(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     op: c_int,
     c: *const SiftColValueC,
@@ -112,7 +113,7 @@ pub unsafe fn sift_rs_col_unit_filter_inline_text(
     }
 }
 pub unsafe fn sift_rs_col_read_text(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     sel: *const SiftColSelC,
     vec: *mut SiftColVecC,
@@ -124,7 +125,9 @@ pub unsafe fn sift_rs_col_read_text(
             err,
             (|| -> Result<(), SiftError> {
                 let m = if !sel.is_null() { (*sel).count } else { r.cu().v.nrows };
-                let lazy = !r.cu().seg.is_null() && !r.is_inline(col)? && cseg_dict_lazy(r.cu().seg, col, m);
+                let lazy = !r.cu().seg.is_null()
+                    && !r.is_inline(col)?
+                    && cseg_dict_lazy(Segment::from_raw(r.cu().seg), col, m);
                 let arena_ptr = r.src().arena;
                 let arena = McxtRef::from_raw(arena_ptr);
                 let vo = alloc_zero_in_typed::<u64>(arena_ptr, m as usize + 1)?;
@@ -140,7 +143,14 @@ pub unsafe fn sift_rs_col_read_text(
                     if !(!c.nulls.is_null() && bit_test(c.nulls, k)) {
                         let code = *c.codes.add(k as usize);
                         if lazy {
-                            cseg_dict_get_try(seg, col, code, &mut slen, buf.as_mut_ptr() as *mut c_char, &mut s)?;
+                            cseg_dict_get_try(
+                                Segment::from_raw(seg),
+                                col,
+                                code,
+                                &mut slen,
+                                buf.as_mut_ptr() as *mut c_char,
+                                &mut s,
+                            )?;
                         } else {
                             let d = &*c.dict;
                             let o0 = *d.off.add(code as usize);
@@ -164,7 +174,7 @@ pub unsafe fn sift_rs_col_read_text(
     }
 }
 pub unsafe fn sift_rs_col_leaf_windowed(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     out: *mut bool,
     err: &mut SiftErrBuf,
@@ -190,7 +200,7 @@ pub unsafe fn sift_rs_col_leaf_windowed(
     }
 }
 pub unsafe fn sift_rs_col_read_rows(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     lo: u32,
     m: u32,
@@ -211,7 +221,7 @@ pub unsafe fn sift_rs_col_read_rows(
                 let rows = Some(opt_slice(idx, m as usize));
                 let schema: *const SiftColSchema = r.src().schema;
                 let store = (*(*schema).cols_ptr().add(col as usize)).store;
-                let res = if store == SIFT_COLS_STR && cseg_dict_inplace(r.cu().seg, col) {
+                let res = if store == SIFT_COLS_STR && cseg_dict_inplace(Segment::from_raw(r.cu().seg), col) {
                     r.read_strs_inplace(col, rows, m, cx, &mut *vec)
                 } else {
                     r.read_idx(col, rows, m, cx, false, &mut *vec)
@@ -222,12 +232,7 @@ pub unsafe fn sift_rs_col_read_rows(
         )
     }
 }
-pub unsafe fn sift_rs_col_lane_n(
-    unit: *const SiftColUnitC,
-    col: c_int,
-    out: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_rs_col_lane_n(unit: &SiftColUnitC, col: c_int, out: *mut u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let mut r = ScanUnit::from_unit(unit);
         let schema: *const SiftColSchema = r.src().schema;
@@ -240,7 +245,7 @@ pub unsafe fn sift_rs_col_lane_n(
     }
 }
 pub(crate) unsafe fn sift_rs_col_read_lane(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     lane: c_int,
     dst: *mut u8,
@@ -276,7 +281,7 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
                 if lane == SIFT_COLL_CODE {
                     let mut lazy_ok = false;
                     if !r.cu().seg.is_null() && !r.is_inline(col)? {
-                        cseg_dict_view_lazy_try(r.cu().seg, col, &mut (*info).dict, &mut lazy_ok)?;
+                        cseg_dict_view_lazy_try(Segment::from_raw(r.cu().seg), col, &mut (*info).dict, &mut lazy_ok)?;
                     }
                     if lazy_ok {
                         (*info).dict.id = r.dict_id(col);
@@ -328,7 +333,7 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
     }
 }
 pub unsafe fn sift_rs_col_group_offsets(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     out: *mut *const u32,
     err: &mut SiftErrBuf,
@@ -343,40 +348,20 @@ pub unsafe fn sift_rs_col_group_offsets(
         status_out(r.ensure_group(col).map(|g| (*g).eoff as *const u32), out, err)
     }
 }
-pub unsafe fn sift_col_unit_ref(
-    unit: *const SiftColUnitC,
-    seg: *mut *mut sift_pg_col::host::types::SiftColSegmentC,
-    u: &mut u32,
-) -> bool {
+pub(crate) unsafe fn sift_col_unit_ref(unit: &SiftColUnitC) -> Option<(Segment<'_>, u32)> {
     unsafe {
-        let cu = (*unit).priv_ptr as *const ColUnitC;
-        if (*cu).seg.is_null() {
-            return false;
-        }
-        *seg = (*cu).seg;
-        *u = (*cu).u;
-        true
+        let cu = &*unit.priv_ptr.cast::<ColUnitC>();
+        Some((Segment::from_raw(cu.seg.as_ref()?), cu.u))
     }
 }
-pub unsafe fn sift_rs_col_row_tids(
-    unit: *const SiftColUnitC,
-    ords: *const u32,
-    n: u32,
-    tids: *mut CItemPointerData,
-) -> Result<(), SiftError> {
-    unsafe {
-        let cu = (*unit).priv_ptr.cast::<ColUnitC>();
-        let keys = sift_pg_base::pg::mem::alloc_typed::<u64>(n as usize, false)?;
-        let result =
-            host_result!(crate::core::unit_read::sift_rs_cunit_row_keys(&raw const (*cu).v, (*cu).sb, ords, n, keys));
-        if result.is_ok() {
-            for (i, &key) in crate::guard::opt_slice(keys, n as usize).iter().enumerate() {
-                tids.add(i).write(key_to_tid(key));
-            }
-        }
-        pg_free(keys);
-        result
-    }
+pub(crate) unsafe fn sift_rs_col_row_tids(
+    unit: &SiftColUnitC,
+    ords: &[u32],
+) -> Result<impl Iterator<Item = CItemPointerData> + use<>, SiftError> {
+    let cu = unsafe { &mut *unit.priv_ptr.cast::<ColUnitC>() };
+    let mut keys = vec![0; ords.len()];
+    unsafe { crate::core::unit_read::sift_rs_cunit_row_keys(&mut cu.v, cu.sb, ords, &mut keys)? };
+    Ok(keys.into_iter().map(key_to_tid))
 }
 pub unsafe extern "C" fn sift_rs_col_tids(
     unit: *const SiftColUnitC,
@@ -385,7 +370,7 @@ pub unsafe extern "C" fn sift_rs_col_tids(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut r = ScanUnit::from_unit(unit);
+        let mut r = ScanUnit::from_unit(&*unit);
         let (bits, n, count) = ((*sel).bits, (*sel).n, (*sel).count);
         let rows = || {
             crate::guard::opt_slice(bits, n.div_ceil(64) as usize).iter().enumerate().flat_map(|(w, &word)| {
@@ -397,17 +382,12 @@ pub unsafe extern "C" fn sift_rs_col_tids(
             })
         };
         if r.cu().keys.is_null() && count <= n / 4 {
-            let ords = match palloc_typed::<u32>(count as usize) {
-                Ok(ords) => ords,
-                Err(e) => return crate::guard::write_error(err, &e),
-            };
-            let mut k = 0;
-            for row in rows() {
-                ords.add(k).write(row);
-                k += 1;
-            }
-            let result = sift_rs_col_row_tids(unit, ords, k as u32, tids);
-            pg_free(ords);
+            let ords: Vec<_> = rows().collect();
+            let result = sift_rs_col_row_tids(&*unit, &ords).map(|ids| {
+                for (i, tid) in ids.enumerate() {
+                    tids.add(i).write(tid);
+                }
+            });
             return result_to_status(err, result);
         }
         let keys = match r.unit_keys() {
@@ -415,7 +395,7 @@ pub unsafe extern "C" fn sift_rs_col_tids(
             Err(e) => return crate::guard::write_error(err, &e),
         };
         for (i, row) in rows().enumerate() {
-            tids.add(i).write(key_to_tid(keys.add(row as usize).read()));
+            tids.add(i).write(key_to_tid(keys[row as usize]));
         }
         SiftStatus::Ok
     }
@@ -426,9 +406,9 @@ pub unsafe extern "C" fn sift_rs_col_tids(
 pub struct SiftColUnitIndexC {
     pub v: SiftCUnitViewC,
 }
-pub(crate) unsafe fn sift_rs_col_unit_index(unit: *const SiftColUnitC) -> Result<*mut SiftColUnitIndexC, SiftError> {
+pub(crate) unsafe fn sift_rs_col_unit_index(unit: &SiftColUnitC) -> Result<*mut SiftColUnitIndexC, SiftError> {
     unsafe {
-        let mut v = (*(*unit).priv_ptr.cast::<ColUnitC>()).v;
+        let mut v = (*unit.priv_ptr.cast::<ColUnitC>()).v;
         if v.keyed {
             return Ok(ptr::null_mut());
         }

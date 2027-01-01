@@ -14,11 +14,11 @@ macro_rules! seg_direct_void_fns {
         $(
             #[inline]
             #[allow(clippy::too_many_arguments)]
-            pub unsafe fn $name(
-                seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+            pub(crate) unsafe fn $name(
+                seg: Segment<'_>,
                 $($arg: $ty),*
             ) -> Result<(), SiftError> {
-                unsafe { seg_direct_result(seg, $target(seg, $($arg),*)) }
+                unsafe { seg_direct_result(seg.as_ptr(), $target(seg, $($arg),*)) }
             }
         )*
     };
@@ -34,36 +34,34 @@ unsafe fn copy_to_host<T: Copy>(items: &[T], out_ptr: &mut *mut T, out_len: &mut
         *out_len = items.len() as u32;
     }
 }
-pub unsafe fn cseg_point_stream_open_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+pub(crate) unsafe fn cseg_point_stream_open_try(
+    seg: Segment<'_>,
     col: c_int,
     keys: *const i64,
     nkeys: c_int,
 ) -> Result<*mut c_void, SiftError> {
     // SAFETY: `seg` is an open segment, `keys` has `nkeys` items, and the stream lives in the current context.
     unsafe {
-        let s = Segment::from_raw(seg);
         let mcxt = McxtRef::from_raw(core::ptr::null_mut());
-        let stream = seg_checked(s, |s| point_stream_open(s, col, opt_slice(keys, nkeys.max(0) as usize), mcxt))?;
+        let stream = seg_checked(seg, |s| point_stream_open(s, col, opt_slice(keys, nkeys.max(0) as usize), mcxt))?;
         Ok(stream.map_or(core::ptr::null_mut(), |p| core::ptr::from_mut(p).cast()))
     }
 }
-pub unsafe fn cseg_point_stream_open_places_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+pub(crate) unsafe fn cseg_point_stream_open_places_try(
+    seg: Segment<'_>,
     col: c_int,
     from: u32,
     to: u32,
 ) -> Result<*mut c_void, SiftError> {
     // SAFETY: `seg` is an open segment, and the stream lives in the current context.
     unsafe {
-        let s = Segment::from_raw(seg);
         let mcxt = McxtRef::from_raw(core::ptr::null_mut());
-        let stream = seg_checked(s, |s| point_stream_open_places(s, col, from, to, mcxt))?;
+        let stream = seg_checked(seg, |s| point_stream_open_places(s, col, from, to, mcxt))?;
         Ok(stream.map_or(core::ptr::null_mut(), |p| core::ptr::from_mut(p).cast()))
     }
 }
-pub unsafe fn cseg_point_tids_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+pub(crate) unsafe fn cseg_point_tids_try(
+    seg: Segment<'_>,
     col: c_int,
     keys: *const i64,
     nkeys: c_int,
@@ -73,8 +71,7 @@ pub unsafe fn cseg_point_tids_try(
 ) -> Result<bool, SiftError> {
     // SAFETY: `seg` is an open segment, `keys` has `nkeys` items, and `keep` has a bit for each unit.
     unsafe {
-        let s = Segment::from_raw(seg);
-        let found = seg_checked(s, |s| {
+        let found = seg_checked(seg, |s| {
             point_addresses(
                 s,
                 col,
@@ -91,8 +88,8 @@ pub unsafe fn cseg_point_tids_try(
         }
     }
 }
-pub unsafe fn cseg_point_rows_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+pub(crate) unsafe fn cseg_point_rows_try(
+    seg: Segment<'_>,
     col: c_int,
     keys: *const i64,
     nkeys: c_int,
@@ -101,8 +98,7 @@ pub unsafe fn cseg_point_rows_try(
 ) -> Result<bool, SiftError> {
     // SAFETY: `seg` is an open segment, and `keys` has `nkeys` items.
     unsafe {
-        let s = Segment::from_raw(seg);
-        let found = seg_checked(s, |s| point_rows(s, col, opt_slice(keys, nkeys.max(0) as usize)))?;
+        let found = seg_checked(seg, |s| point_rows(s, col, opt_slice(keys, nkeys.max(0) as usize)))?;
         match found {
             Some(items) => {
                 copy_to_host(&items, rows, nrows);
@@ -112,21 +108,18 @@ pub unsafe fn cseg_point_rows_try(
         }
     }
 }
-pub unsafe fn cseg_dict_codes_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+pub(crate) unsafe fn cseg_dict_codes_try(
+    seg: Segment<'_>,
     col: c_int,
     from: u32,
     to: u32,
     keys: *mut i64,
 ) -> Result<(), SiftError> {
     // SAFETY: `seg` is an open segment, and `keys` has room for `to - from` items.
-    unsafe {
-        let s = Segment::from_raw(seg);
-        seg_checked(s, |s| dict_codes(s, col, from, to, opt_slice_mut(keys, (to - from) as usize)))
-    }
+    unsafe { seg_checked(seg, |s| dict_codes(s, col, from, to, opt_slice_mut(keys, (to - from) as usize))) }
 }
-pub unsafe fn cseg_dict_places_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+pub(crate) unsafe fn cseg_dict_places_try(
+    seg: Segment<'_>,
     col: c_int,
     op: c_int,
     val: *const SiftColValueC,
@@ -135,8 +128,7 @@ pub unsafe fn cseg_dict_places_try(
 ) -> Result<bool, SiftError> {
     // SAFETY: `seg` is an open segment, and `val` is a valid `SiftColValueC`.
     unsafe {
-        let s = Segment::from_raw(seg);
-        match seg_checked(s, |s| crate::seg::dict_search_exports::dict_places_range(s, col, op, &*val))? {
+        match seg_checked(seg, |s| crate::seg::dict_search_exports::dict_places_range(s, col, op, &*val))? {
             Some((f, t)) => {
                 *from = f;
                 *to = t;
@@ -146,8 +138,8 @@ pub unsafe fn cseg_dict_places_try(
         }
     }
 }
-pub unsafe fn cseg_gorder_tids_group_range_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+pub(crate) unsafe fn cseg_gorder_tids_group_range_try(
+    seg: Segment<'_>,
     col: c_int,
     lo: i64,
     hi: i64,
@@ -157,8 +149,7 @@ pub unsafe fn cseg_gorder_tids_group_range_try(
 ) -> Result<bool, SiftError> {
     // SAFETY: `seg` is open and `tids`/`n` are valid out pointers.
     unsafe {
-        let s = Segment::from_raw(seg);
-        match seg_checked(s, |s| crate::seg::gorder::exports::gorder_tids_group_range(s, col, lo, hi, limit))? {
+        match seg_checked(seg, |s| crate::seg::gorder::exports::gorder_tids_group_range(s, col, lo, hi, limit))? {
             Some(items) => {
                 copy_to_host(&items, &mut *tids, &mut *n);
                 Ok(true)
@@ -168,8 +159,8 @@ pub unsafe fn cseg_gorder_tids_group_range_try(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn cseg_gorder_tids_group_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+pub(crate) unsafe fn cseg_gorder_tids_group_try(
+    seg: Segment<'_>,
     col: c_int,
     gcol: c_int,
     group: i64,
@@ -181,9 +172,9 @@ pub unsafe fn cseg_gorder_tids_group_try(
 ) -> Result<bool, SiftError> {
     // SAFETY: `seg` is open.
     unsafe {
-        let s = Segment::from_raw(seg);
-        match seg_checked(s, |s| crate::seg::gorder::exports::gorder_tids_group(s, col, gcol, group, (lo, hi), limit))?
-        {
+        match seg_checked(seg, |s| {
+            crate::seg::gorder::exports::gorder_tids_group(s, col, gcol, group, (lo, hi), limit)
+        })? {
             Some(items) => {
                 copy_to_host(&items, tids, n);
                 Ok(true)
@@ -192,8 +183,8 @@ pub unsafe fn cseg_gorder_tids_group_try(
         }
     }
 }
-pub unsafe fn cseg_gorder_tids_keys_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+pub(crate) unsafe fn cseg_gorder_tids_keys_try(
+    seg: Segment<'_>,
     col: c_int,
     set: *const i64,
     nset: u32,
@@ -203,8 +194,7 @@ pub unsafe fn cseg_gorder_tids_keys_try(
 ) -> Result<bool, SiftError> {
     // SAFETY: `seg` is open, `set` has `nset` keys, and `tids`/`n` are valid out pointers.
     unsafe {
-        let s = Segment::from_raw(seg);
-        match seg_checked(s, |s| {
+        match seg_checked(seg, |s| {
             crate::seg::gorder::scan::gorder_tids_keys(s, col, opt_slice(set, nset as usize), limit)
         })? {
             Some(items) => {
@@ -215,8 +205,8 @@ pub unsafe fn cseg_gorder_tids_keys_try(
         }
     }
 }
-pub unsafe fn cseg_gorder_tids_groups_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+pub(crate) unsafe fn cseg_gorder_tids_groups_try(
+    seg: Segment<'_>,
     col: c_int,
     set: *const i64,
     nset: u32,
@@ -226,8 +216,7 @@ pub unsafe fn cseg_gorder_tids_groups_try(
 ) -> Result<bool, SiftError> {
     // SAFETY: `seg` is open, `set` has `nset` groups, and `tids`/`n` are valid out pointers.
     unsafe {
-        let s = Segment::from_raw(seg);
-        match seg_checked(s, |s| {
+        match seg_checked(seg, |s| {
             crate::seg::gorder::exports::gorder_tids_groups(s, col, opt_slice(set, nset as usize), limit)
         })? {
             Some(items) => {
@@ -240,7 +229,7 @@ pub unsafe fn cseg_gorder_tids_groups_try(
 }
 
 unsafe fn cseg_prune_sets(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    seg: Segment<'_>,
     col: c_int,
     t: &SiftCTestC,
     keep: *mut u64,
@@ -251,12 +240,12 @@ unsafe fn cseg_prune_sets(
     let words = (uhi as usize).div_ceil(64);
     // SAFETY: the segment is open, and both bitmaps have a bit for each unit.
     unsafe {
-        let (seg, keep, setcut) = (Segment::from_raw(seg), opt_slice_mut(keep, words), opt_slice_mut(setcut, words));
+        let (keep, setcut) = (opt_slice_mut(keep, words), opt_slice_mut(setcut, words));
         prune_sets(seg, col, t, keep, ulo, uhi, setcut)
     }
 }
 unsafe fn cseg_prune_full(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    seg: Segment<'_>,
     col: c_int,
     t: &SiftCTestC,
     keep: *mut u64,
@@ -267,10 +256,9 @@ unsafe fn cseg_prune_full(
 ) -> Result<(), SiftError> {
     // SAFETY: the segment is open, and both bitmaps have a bit for each unit.
     unsafe {
-        let s = Segment::from_raw(seg);
-        let words = (uhi.min(s.nsb) as usize).div_ceil(64);
+        let words = (uhi.min(seg.nsb) as usize).div_ceil(64);
         crate::seg::prune::prune_units(
-            s,
+            seg,
             col,
             t,
             opt_slice_mut(keep, words),
@@ -288,8 +276,8 @@ seg_direct_void_fns! {
 }
 
 #[inline]
-pub unsafe fn cseg_unit_fill_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+pub(crate) unsafe fn cseg_unit_fill_try(
+    seg: Segment<'_>,
     u: u32,
     off: u32,
     len: u32,
@@ -297,24 +285,24 @@ pub unsafe fn cseg_unit_fill_try(
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
-            seg,
-            crate::guard::run_ffi(err, || crate::seg::core::cseg_unit_fill(Segment::from_raw(seg), u, off, len)),
+            seg.as_ptr(),
+            crate::guard::run_ffi(err, || crate::seg::core::cseg_unit_fill(seg, u, off, len)),
         )
     }
 }
 
 #[inline]
-pub unsafe fn cseg_dict_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+pub(crate) unsafe fn cseg_dict_try(
+    seg: Segment<'_>,
     col: c_int,
     out: &mut *mut SiftCDictC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
-            seg,
+            seg.as_ptr(),
             crate::guard::run_ffi(err, || {
-                *out = crate::seg::dict::cseg_dict(Segment::from_raw(seg), col)?;
+                *out = crate::seg::dict::cseg_dict(seg, col)?;
                 Ok(())
             }),
         )
@@ -322,8 +310,8 @@ pub unsafe fn cseg_dict_try(
 }
 
 #[inline]
-pub unsafe fn cseg_dict_search_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+pub(crate) unsafe fn cseg_dict_search_try(
+    seg: Segment<'_>,
     col: c_int,
     op: c_int,
     out: &mut *mut SiftCDictC,
@@ -331,9 +319,9 @@ pub unsafe fn cseg_dict_search_try(
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
-            seg,
+            seg.as_ptr(),
             crate::guard::run_ffi(err, || {
-                *out = crate::seg::dict_search_exports::dict_search(Segment::from_raw(seg), col, op)?;
+                *out = crate::seg::dict_search_exports::dict_search(seg, col, op)?;
                 Ok(())
             }),
         )

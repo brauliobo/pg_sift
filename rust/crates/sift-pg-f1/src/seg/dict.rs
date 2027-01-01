@@ -148,7 +148,7 @@ pub(crate) fn cseg_dict(seg: Segment<'_>, col: c_int) -> Result<*mut SiftCDictC,
         return Ok(dict.as_ptr());
     }
     // SAFETY: the backend pins the dictionary until segment close. Searches may update its indexes.
-    let dict = unsafe { sift_r3_dict_cached(seg.as_ptr(), col)?.cast::<Cell<SiftCDictC>>().as_ref() };
+    let dict = unsafe { sift_r3_dict_cached(seg, col)?.cast::<Cell<SiftCDictC>>().as_ref() };
     seg.change_leaf(col, |leaf| leaf.dict = dict);
     Ok(dict.map_or(ptr::null_mut(), Cell::as_ptr))
 }

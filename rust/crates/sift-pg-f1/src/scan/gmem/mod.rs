@@ -97,10 +97,10 @@ sift_pg_base::pg_backend_local! {
     };
 }
 #[inline]
-pub(crate) unsafe fn gord_mem_batch(src: &SiftColSourceC, i: c_int) -> *const SiftColBatchC {
+pub(crate) unsafe fn gord_mem_batch(src: &SiftColSourceC, i: c_int) -> &SiftColBatchC {
     unsafe {
         let nmem: c_int = src.nmem;
-        if i < nmem { (*src.mem.add(i as usize)).b } else { *src.gb.add((i - nmem) as usize) }
+        &*if i < nmem { (*src.mem.add(i as usize)).b } else { *src.gb.add((i - nmem) as usize) }
     }
 }
 pub(crate) unsafe fn gord_mem_rows_impl(src: &SiftColSourceC) -> u64 {
@@ -108,7 +108,7 @@ pub(crate) unsafe fn gord_mem_rows_impl(src: &SiftColSourceC) -> u64 {
         let total = src.nmem + src.ngb;
         let mut n = 0u64;
         for i in 0..total {
-            n += (*gord_mem_batch(src, i)).nrows as u64;
+            n += gord_mem_batch(src, i).nrows as u64;
         }
         n
     }
@@ -130,7 +130,7 @@ unsafe fn gord_collect(
         *nn = 0;
         let total = src.nmem + src.ngb;
         for i in 0..total {
-            let bv = crate::abi::F1BatchView::from_ref(&*gord_mem_batch(src, i));
+            let bv = crate::abi::F1BatchView::from_ref(gord_mem_batch(src, i));
             let b = bv.raw();
             let bcols = bv.cols();
             let v = &bcols[leaf as usize];
@@ -203,10 +203,11 @@ pub(crate) unsafe fn alloc_pair_scratch(nv: usize, nn: usize) -> Result<(*mut GO
         Ok((pv, pn))
     }
 }
-pub(crate) unsafe fn copy_wbuf_cov_and_tokens(
+unsafe fn copy_wbuf_cov_and_tokens(
+    k: &mut GOrdKept,
     src: &SiftColSourceC,
     cx: *mut HostMemCtx,
-) -> Result<(c_int, *mut *const SiftColBatchC, *mut u32, c_int, *mut SiftCWbufTokenC), SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         let nmem: c_int = src.nmem;
         let mem: *const ColMemC = src.mem;
@@ -220,7 +221,11 @@ pub(crate) unsafe fn copy_wbuf_cov_and_tokens(
             *ncn.add(i) = (*b).nrows;
         }
         sift_pg_base::guard::copy_opt(src.wtok, ntok, nwtok.max(0) as usize);
-        Ok((nmem, ncb, ncn, nwtok, ntok))
+        pg_free(k.cb);
+        pg_free(k.cn);
+        pg_free(k.tok);
+        (k.ncov, k.cb, k.cn, k.ntok, k.tok) = (nmem, ncb, ncn, nwtok, ntok);
+        Ok(())
     }
 }
 unsafe fn gord_mem_num(
@@ -470,15 +475,13 @@ unsafe fn gkept_extend_in(src: &mut SiftColSourceC, k: &mut GOrdKept, ncx: *mut 
             sift_pg_base::guard::copy_opt(nulls, ntid.add((*g).nvals as usize + nv as usize), tot_null);
         }
         host_result!(gkept_fail_hook_try())?;
-        let (_, ncb, ncn, _nwtok, ntok) = copy_wbuf_cov_and_tokens(src, ncx)?;
+        copy_wbuf_cov_and_tokens(k, src, ncx)?;
         pg_free((*g).key);
         pg_free((*g).tid);
         pg_free((*g).raw);
         pg_free((*g).bstart);
         pg_free((*g).bdone);
-        pg_free(k.cb);
-        pg_free(k.cn);
-        pg_free(k.tok);
+
         (*g).key = nkey;
         (*g).tid = ntid;
         (*g).raw = nraw;
@@ -486,10 +489,7 @@ unsafe fn gkept_extend_in(src: &mut SiftColSourceC, k: &mut GOrdKept, ncx: *mut 
         (*g).bdone = nbdone;
         (*g).nvals += nv;
         (*g).n = newn;
-        k.cb = ncb;
-        k.cn = ncn;
-        k.ncov = nmem;
-        k.tok = ntok;
+
         sift_cache_adopt_in(ncx, k.cx);
         if !k.ext_cx.is_null() {
             sift_cache_delete_context(k.ext_cx);

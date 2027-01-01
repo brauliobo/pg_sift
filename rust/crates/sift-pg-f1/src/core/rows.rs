@@ -7,9 +7,9 @@ use crate::core::{SiftCValsC, SiftColBatchC};
 use crate::order::crun_key;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
-use core::marker::PhantomData;
+
 use core::ops::{Deref, Range};
-use core::ptr::{self, NonNull};
+use core::ptr;
 use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR, SIFT_COLTAG_UNKNOWN};
 use sift_abi::ffi::CItemPointerData;
 use sift_codec::f8_key;
@@ -190,10 +190,10 @@ pub(crate) struct RowBatch(SiftColBatchC);
 
 impl RowBatch {
     /// # Safety
-    /// `raw` is a batch of `sift_cbatch_create` that lives for `'a`, and nothing changes it for so long.
-    pub(crate) const unsafe fn of<'a>(raw: *const SiftColBatchC) -> &'a Self {
+    /// `raw` is a batch of `sift_cbatch_create` whose buffers stay valid for the borrow.
+    pub(crate) const unsafe fn of(raw: &SiftColBatchC) -> &Self {
         // SAFETY: as promised, and the two types have one layout.
-        unsafe { &*raw.cast() }
+        unsafe { &*ptr::from_ref(raw).cast() }
     }
 
     pub(crate) const fn rows(&self) -> u32 {
@@ -277,24 +277,14 @@ const _: () = assert!(size_of::<RowRef<'_>>() == size_of::<SiftColRowRefC>());
 /// A batch that rows can be added to. It lives in a memory context.
 #[derive(Debug)]
 #[repr(transparent)]
-pub(crate) struct BatchMut<'a> {
-    batch: NonNull<RowBatch>,
-    context: PhantomData<&'a mut SiftColBatchC>,
-}
-
+pub(crate) struct BatchMut<'a>(&'a mut RowBatch);
 impl<'a> BatchMut<'a> {
     /// # Safety
-    /// `raw` is null or a batch of `sift_cbatch_create` that lives for `'a`, and only this value uses it for so long.
-    pub(crate) unsafe fn of(raw: *mut SiftColBatchC) -> Result<Self, SiftError> {
-        let batch =
-            NonNull::new(raw.cast()).ok_or_else(|| SiftError::invariant("no memory for the rows of a batch"))?;
-        Ok(Self { batch, context: PhantomData })
+    /// The batch and its buffers must remain live and exclusively borrowed.
+    pub(crate) unsafe fn of(raw: Option<&'a mut SiftColBatchC>) -> Result<Self, SiftError> {
+        let raw = raw.ok_or_else(|| SiftError::invariant("no memory for the rows of a batch"))?;
+        Ok(Self(unsafe { &mut *ptr::from_mut(raw).cast() }))
     }
-
-    const fn raw(&self) -> *mut SiftColBatchC {
-        self.batch.as_ptr().cast()
-    }
-
     /// Lets the rows come from any superblock and in any order.
     pub(crate) fn any_order(mut self) -> Self {
         self.take_any_order();
@@ -302,14 +292,14 @@ impl<'a> BatchMut<'a> {
     }
 
     pub(crate) fn take_any_order(&mut self) {
-        // SAFETY: only this value uses the batch.
-        unsafe { ((*self.raw()).keyed, (*self.raw()).unsorted) = (true, true) };
+        let batch = &mut self.0.0;
+        (batch.keyed, batch.unsorted) = (true, true);
     }
 
     pub(crate) fn add(&mut self, row: &LeafRow<'_>, version: [u32; 2]) -> Result<(), SiftError> {
         self.columns().check(row)?;
         // SAFETY: only this value uses the batch, and the row has a value for each of its leaves.
-        unsafe { batch_add_row(&mut *self.raw(), row.raw(), version) }
+        unsafe { batch_add_row(&mut self.0.0, row.raw(), version) }
     }
 }
 
@@ -317,7 +307,6 @@ impl Deref for BatchMut<'_> {
     type Target = RowBatch;
 
     fn deref(&self) -> &RowBatch {
-        // SAFETY: the batch is live, and changes only through this value.
-        unsafe { self.batch.as_ref() }
+        self.0
     }
 }

@@ -490,7 +490,7 @@ pub unsafe fn sift_rs_test_wbuf_batches(
                     if batch_dead(&*(b), x) {
                         continue;
                     }
-                    let row = *RowBatch::of(b).read(x, &mut values).raw();
+                    let row = *RowBatch::of(&*b).read(x, &mut values).raw();
                     let id = check_row(&*sc, seed, &row, false)?;
                     put_row(rsinfo.cast(), [e.r#gen as usize, sb as usize, id as usize], [false; 3])?;
                 }
@@ -561,7 +561,7 @@ pub unsafe fn sift_rs_test_wbuf_keyed(
                     if batch_dead(&*(b), x) {
                         continue;
                     }
-                    let row = *RowBatch::of(b).read(x, &mut values).raw();
+                    let row = *RowBatch::of(&*b).read(x, &mut values).raw();
                     let rr = &row;
                     let id = check_row(&*sc, seed, rr, false)?;
                     let kv = &*rr.val.add(key_leaf as usize);

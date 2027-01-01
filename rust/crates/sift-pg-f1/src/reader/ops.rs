@@ -2,13 +2,11 @@ use super::*;
 use crate::common::host_out;
 use sift_pg_base::host_result;
 pub(crate) unsafe fn sift_rs_f1_idx_read(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
+    r: &mut SiftF1IdxC,
     leaf: c_int,
-    vec: *mut SiftSrcVecC,
+    vec: &mut SiftSrcVecC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let r = &mut *(impl_ptr as *mut SiftF1IdxC);
         let lane_n: u32 = host_out(0, |output, err| sift_rs_col_lane_n(&r.unit, leaf, output, err))?;
         let idx = leaf as usize;
         let b = &mut *r.buf.add(idx);
@@ -50,21 +48,18 @@ pub(crate) unsafe fn sift_rs_f1_idx_read(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_dict_match(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
+    r: &SiftF1IdxC,
     leaf: c_int,
     op: c_int,
     c: *const SiftColValueC,
     lut: *mut u64,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        host_out(false, |output, err| sift_rs_col_unit_dict_match(&(*impl_ptr).unit, leaf, op, c, lut, output, err))
-    }
+    unsafe { host_out(false, |output, err| sift_rs_col_unit_dict_match(&r.unit, leaf, op, c, lut, output, err)) }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_idx_filter_text(
-    impl_ptr: *mut SiftF1IdxC,
-    unit: *const SiftSrcUnitC,
+    r: &SiftF1IdxC,
+    unit: &SiftSrcUnitC,
     leaf: c_int,
     op: c_int,
     c: *const SiftColValueC,
@@ -73,7 +68,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_text(
     left: *mut bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let r = &*impl_ptr;
         if r.sel.compact {
             return Ok(false);
         }
@@ -83,20 +77,19 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_text(
         if !handled {
             return Ok(false);
         }
-        *left = sift_srcsel_rows_left(sift_pg_base::guard::opt_slice(bits, ((*unit).nrow as usize).div_ceil(64)));
+        *left = sift_srcsel_rows_left(sift_pg_base::guard::opt_slice(bits, (unit.nrow as usize).div_ceil(64)));
         Ok(true)
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_filter_types(
-    impl_ptr: *mut SiftF1IdxC,
-    unit: *const SiftSrcUnitC,
+    r: &SiftF1IdxC,
+    unit: &SiftSrcUnitC,
     leaf: c_int,
     types: u32,
     bits: *mut u64,
     known: *mut bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let r = &*impl_ptr;
         let l = &*(*r.lay).leaf.add(leaf as usize);
         *known = srcsel_filter_types_impl(
             &r.sel,
@@ -107,26 +100,14 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_types(
             types,
             sift_pg_base::guard::opt_slice_mut(bits, selection_len(&r.sel, &r.unit)),
         )?;
-        Ok(sift_srcsel_rows_left(sift_pg_base::guard::opt_slice(bits, ((*unit).nrow as usize).div_ceil(64))))
+        Ok(sift_srcsel_rows_left(sift_pg_base::guard::opt_slice(bits, (unit.nrow as usize).div_ceil(64))))
     }
 }
-pub(crate) unsafe fn sift_rs_f1_idx_unit_rows(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
-) -> Result<c_int, SiftError> {
-    unsafe {
-        let r = &mut *impl_ptr;
-        if r.sel.compact { Ok(-1) } else { f1_unit_rows_impl(&mut r.unit) }
-    }
+pub(crate) unsafe fn sift_rs_f1_idx_unit_rows(r: &mut SiftF1IdxC) -> Result<c_int, SiftError> {
+    unsafe { if r.sel.compact { Ok(-1) } else { f1_unit_rows_impl(&mut r.unit) } }
 }
-pub(crate) unsafe fn sift_rs_f1_idx_zone(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
-    leaf: c_int,
-    z: *mut SiftSrcZoneC,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_f1_idx_zone(r: &SiftF1IdxC, leaf: c_int, z: &mut SiftSrcZoneC) -> Result<(), SiftError> {
     unsafe {
-        let r = &*impl_ptr;
         let mut cz = SiftColZoneC::default();
         host_result!(sift_rs_col_zone(&r.unit, leaf, &mut cz))?;
         *z = SiftSrcZoneC {
@@ -140,26 +121,20 @@ pub(crate) unsafe fn sift_rs_f1_idx_zone(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_head(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
+    r: &SiftF1IdxC,
     leaf: c_int,
     desc: bool,
     want: u32,
     ent: *mut SiftCHeadEntC,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let r = &*impl_ptr;
-        if r.sel.compact { Ok(false) } else { f1_unit_head_impl(&r.unit, leaf, desc, want, ent) }
-    }
+    unsafe { if r.sel.compact { Ok(false) } else { f1_unit_head_impl(&r.unit, leaf, desc, want, ent) } }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_agg(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
+    r: &mut SiftF1IdxC,
     leaf: c_int,
     agg: &mut SiftSrcUnitAggC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let r = &*impl_ptr;
         let def = &*crate::scan::source::ops::sift_col_def(r.cs.cast(), leaf);
         f1_unit_agg_impl(&r.unit, leaf, def, agg)
     }
@@ -174,92 +149,66 @@ fn unit_cx(r: &mut SiftF1IdxC) -> Result<*mut HostMemCtx, SiftError> {
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_hist(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
+    r: &mut SiftF1IdxC,
     dim: c_int,
     need: *const SiftSrcRollupNeedC,
     h: *mut SiftSrcHistC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let r = &mut *impl_ptr;
         let hcx = unit_cx(r)?;
         let def = &*crate::scan::source::ops::sift_col_def(r.cs.cast(), dim % SIFT_SRC_CAL);
         f1_unit_hist_impl(&r.unit, dim, def, hcx, ptr::null(), ptr::null(), &*need, &mut r.hdict, &mut *h)
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_rollup(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
+    r: &mut SiftF1IdxC,
     list: c_int,
     need: *const SiftSrcRollupNeedC,
     rollup: *mut SiftSrcRollupC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let r = &mut *impl_ptr;
         let hcx = unit_cx(r)?;
         f1_unit_rollup_impl(&r.unit, list, hcx, ptr::null(), ptr::null(), need, r.rdict.as_mut_ptr(), &mut *rollup)
     }
 }
-pub(crate) unsafe fn sift_rs_f1_idx_split(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
-) -> Result<(), SiftError> {
-    unsafe {
-        let r = &*impl_ptr;
-        col_unit_split_try(&mut *r.cs, &r.unit)
-    }
+pub(crate) unsafe fn sift_rs_f1_idx_split(r: &mut SiftF1IdxC) -> Result<(), SiftError> {
+    unsafe { crate::scan::source::ops::sift_col_unit_split(&mut *r.cs, &r.unit) };
+    Ok(())
 }
-pub(crate) unsafe fn sift_rs_f1_idx_unit_except(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
-    leaf: c_int,
-) -> Result<bool, SiftError> {
-    unsafe { sift_pg_base::guard::result_out(false, |o| sift_rs_col_unit_except(&raw mut (*impl_ptr).unit, leaf, o)) }
+pub(crate) unsafe fn sift_rs_f1_idx_unit_except(r: &mut SiftF1IdxC, leaf: c_int) -> Result<bool, SiftError> {
+    unsafe { sift_pg_base::guard::result_out(false, |o| sift_rs_col_unit_except(&raw mut r.unit, leaf, o)) }
 }
-pub(crate) unsafe fn sift_rs_f1_idx_unit_keeps_except(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
-    leaf: c_int,
-) -> Result<bool, SiftError> {
-    unsafe { sift_pg_base::guard::result_out(false, |o| sift_rs_col_unit_keeps_except(&(*impl_ptr).unit, leaf, o)) }
+pub(crate) unsafe fn sift_rs_f1_idx_unit_keeps_except(r: &SiftF1IdxC, leaf: c_int) -> Result<bool, SiftError> {
+    unsafe { sift_pg_base::guard::result_out(false, |o| sift_rs_col_unit_keeps_except(&r.unit, leaf, o)) }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_presence(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
+    r: &mut SiftF1IdxC,
     leaf: c_int,
     p: *mut SiftSrcPresenceC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let r = &mut *impl_ptr;
         let hcx = unit_cx(r)?;
         f1_unit_presence_impl(&r.unit, leaf, hcx, p)
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_unit_hll(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
+    r: &SiftF1IdxC,
     leaf: c_int,
     blob: *mut *const u8,
 ) -> Result<bool, SiftError> {
-    unsafe { sift_pg_base::guard::result_out(false, |o| sift_rs_col_unit_hll(&(*impl_ptr).unit, leaf, blob, o)) }
+    unsafe { sift_pg_base::guard::result_out(false, |o| sift_rs_col_unit_hll(&r.unit, leaf, blob, o)) }
 }
-pub(crate) unsafe fn sift_rs_f1_idx_unit_bridge(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
-    bridge: *const c_void,
-) -> Result<bool, SiftError> {
-    Ok(unsafe { col_unit_bridge_may_try(&(*impl_ptr).unit, bridge) })
+pub(crate) unsafe fn sift_rs_f1_idx_unit_bridge(r: &SiftF1IdxC, bridge: *const c_void) -> Result<bool, SiftError> {
+    Ok(unsafe { crate::scan::filter::sift_col_unit_bridge_may(&r.unit, bridge.cast()) })
 }
 pub(crate) unsafe fn sift_rs_f1_idx_seg_count(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
+    r: &SiftF1IdxC,
     leaf: c_int,
     op: c_int,
     c: *const SiftColValueC,
     rows: *mut u64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let r = &*impl_ptr;
         if r.sel.compact {
             return Ok(false);
         }
@@ -267,13 +216,11 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_count(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_seg_elem_count(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
+    r: &SiftF1IdxC,
     p: *const SiftColPredC,
     rows: *mut u64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let r = &*impl_ptr;
         if r.sel.compact {
             return Ok(false);
         }
@@ -282,8 +229,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_elem_count(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_idx_seg_range_count(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
+    r: &mut SiftF1IdxC,
     leaf: c_int,
     range: *const c_void,
     cx: *mut HostMemCtx,
@@ -291,7 +237,6 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_range_count(
     read: *mut *mut c_void,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let r = &*impl_ptr;
         if r.sel.compact {
             return Ok(false);
         }
@@ -301,13 +246,9 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_range_count(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_idx_seg_hist(
-    impl_ptr: *mut SiftF1IdxC,
-    _unit: *const SiftSrcUnitC,
+    r: &mut SiftF1IdxC,
     dim: c_int,
     h: *mut SiftSrcHistC,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let r = &*impl_ptr;
-        if r.sel.compact { Ok(false) } else { f1_seg_hist_impl(&r.unit, dim, ptr::null(), &mut *h) }
-    }
+    unsafe { if r.sel.compact { Ok(false) } else { f1_seg_hist_impl(&r.unit, dim, ptr::null(), &mut *h) } }
 }

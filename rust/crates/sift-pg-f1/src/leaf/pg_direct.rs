@@ -133,7 +133,6 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) get_top_transaction_id_if_any() -> u64 => pg_externs::GetTopTransactionIdIfAny() as u64;
     pub(crate) get_current_statement_start_timestamp() -> u64 => sift_pg_sys::pg::GetCurrentStatementStartTimestamp() as u64;
     pub(crate) isnull(ptr: *mut HostCallInfo) -> () => pg_sys::pg_set_fcinfo_isnull(ptr.cast(), true);
-    pub(crate) col_unit_bridge_may(unit: *const SiftColUnit, bridge: *const SiftTidBridge) -> u64 => u64::from(crate::scan::filter::sift_col_unit_bridge_may(unit.cast(), bridge));
     pub(crate) cseg_dir_units(plain: *mut SiftDirSnapshot) -> u64 => crate::seg::core_exports::sift_cseg_dir_units(plain);
     pub(crate) datum_get_int16(ty: u64, datum: u64) -> u64 => match ty as u32 { sift_abi::pg::INT2OID => i64::from(datum as i16) as u64, sift_abi::pg::INT4OID => i64::from(datum as i32) as u64, _ => datum };
 }
@@ -165,7 +164,6 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) col_att_expr(ptr: *mut HostRel, attno: i64) -> *mut PgNode => sift_pg_col::am::index_api::sift_col_att_expr( &*ptr , attno as c_int);
     pub(crate) col_maint_tick(indexoid: u64, dirty_rows: i64) -> () => crate::store::eng_tbl::sift_col_maint_tick(indexoid as u32, dirty_rows);
     pub(crate) srczone_preds(zones: *mut SiftSrcZoneTests, mcxt: *mut HostMemCtx, prune: *const SiftSrcPrune, nprune: i64, preds: *mut SiftColPred) -> u64 => crate::core::src_zone::sift_srczone_preds(zones.cast(), mcxt, ptr::null(), ptr::null(), prune.cast(), nprune as c_int, preds.cast()) as i64 as u64;
-    pub(crate) col_unit_split(cs: *mut crate::abi::src::SiftColSourceC, unit: *const SiftColUnit) -> () => crate::scan::source::ops::sift_col_unit_split(&mut *cs, unit.cast());
 
     pub(crate) f1_found_leaf(rel: *mut HostRel, lay: *const SiftSrcLayout, attno: i64) -> *mut SiftSrcLeaf => crate::conn::pg::walk::sift_f1_found_leaf(rel, lay.cast(), attno as c_int).cast::<SiftSrcLeaf>().cast_mut();
     pub(crate) f1_src_bridge_unit(ptr: *mut SiftF1Src) -> u64 => u64::from(crate::store::eng_tbl::sift_f1_src_bridge_unit(&mut *ptr.cast()));

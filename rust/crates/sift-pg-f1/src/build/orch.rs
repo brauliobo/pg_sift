@@ -152,7 +152,7 @@ pub unsafe fn sift_rs_colb_spill_row_bytes(
                 let cur = seen;
                 seen += 1;
                 if cur % stride == 0 {
-                    let row = RowBatch::of(ba).read(r, &mut values);
+                    let row = RowBatch::of(&*ba).read(r, &mut values);
                     f.put(&row, [0, 0], &mut packed)?;
                     taken += 1;
                 }
@@ -215,7 +215,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_batch(
         let mut packed = Vec::new();
         let leaf = gr.leaf as usize;
         for r in 0..nr {
-            let row = RowBatch::of(batch).read(r, &mut values);
+            let row = RowBatch::of(&*batch).read(r, &mut values);
             let i = range_of_val(gr, &opt_slice(row.raw().val, leaf + 1)[leaf]);
             (&mut *files_sl[i].cast::<PackedRowFile<'_>>()).put(&row, [0, 0], &mut packed)?;
             rows_sl[i] += 1;

@@ -170,7 +170,7 @@ pub(crate) fn live_verify(seg: Segment<'_>) -> Result<(), SiftError> {
     };
     if let Some(m) = msg {
         // SAFETY: `seg` is an open segment, and `m` is NUL-terminated.
-        unsafe { sift_r3_live_corrupt_report(seg.as_ptr(), m.as_ptr().cast())? };
+        unsafe { sift_r3_live_corrupt_report(seg, m.as_ptr().cast())? };
     }
     Ok(())
 }

@@ -188,10 +188,7 @@ fn select_unit(
 ) -> Result<bool, SiftError> {
     unsafe {
         sift_pg_base::host_result!(sift_rs_col_sel_all(unit, sel))?;
-        let mut used = false;
-        let ok = host_out(false, |output, err| {
-            sift_rs_col_filter_points(unit, top.as_ptr(), top.len() as c_int, sel, &mut used, output, err)
-        })?;
+        let (ok, _) = sift_rs_col_filter_points(unit, top, sel)?;
         if !ok {
             return Ok(false);
         }
@@ -414,11 +411,9 @@ pub unsafe fn sift_rs_test_col_zone_flags(
         let (mut units, mut jnull) = (0i64, 0i64);
         let mut unit = SiftColUnitC::default();
         while next_unit(src, &mut unit, cb)? {
-            let (mut seg_p, mut u) = (ptr::null_mut(), 0u32);
-            if !(sift_col_unit_stored(&unit, &mut seg_p, &mut u)) {
+            let Some((seg, u)) = sift_col_unit_stored(&unit) else {
                 continue;
-            }
-            let seg = seg_p;
+            };
             units += 1;
             let mut flagged = false;
             for col in 0..ncols {

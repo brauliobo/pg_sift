@@ -5,7 +5,7 @@ use crate::core::batch::{
     vals_put_var_inner, vals_reserve_inner, vals_resize_inner,
 };
 use crate::core::f1_limit;
-use crate::core::unit_read::{sift_rs_cunit_keys, sift_rs_cunit_row_keys, unit_chunk};
+use crate::core::unit_read::{sift_rs_cunit_row_keys, unit_chunk, unit_keys};
 use crate::core::{SIFT_COLENC_ISTR, SiftCUnitViewC, SiftColBatchC, bit_test, intern_text};
 use crate::table::col::dict::{SiftCDictC, cdict_len};
 use crate::table::col::dict_order::sift_cdict_str;
@@ -174,7 +174,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
             if v.is_null() || dst.is_null() {
                 return Ok(());
             }
-            let (vr, dr) = (&*v, &mut *dst);
+            let (vr, dr) = (&mut *v.cast_mut(), &mut *dst);
             let sr = &*vr.schema;
             let ncols = sr.ncols();
             let d_ncols = (*dr.schema).ncols_raw();
@@ -186,21 +186,13 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
             let mut keys = vec![0u64; (vr.nrows as usize).max(1)];
             if !rows.is_null() {
                 let mut some = vec![0u64; (m as usize) + 1];
-                let mut eb = SiftErrBuf::default();
-                let st = sift_rs_cunit_row_keys(v, sb, rows, m, some.as_mut_ptr(), &mut eb);
-                if st != SiftStatus::Ok {
-                    return Err(sift_pg_base::guard::err_from_buf(st, &eb));
-                }
                 let rslice = crate::guard::opt_slice(rows, m as usize);
+                sift_rs_cunit_row_keys(vr, sb, rslice, &mut some)?;
                 for (j, &r) in rslice.iter().enumerate() {
                     keys[r as usize] = some[j];
                 }
             } else {
-                let mut eb = SiftErrBuf::default();
-                let st = sift_rs_cunit_keys(v, sb, keys.as_mut_ptr(), &mut eb);
-                if st != SiftStatus::Ok {
-                    return Err(sift_pg_base::guard::err_from_buf(st, &eb));
-                }
+                unit_keys(vr, sb, &mut keys)?;
             }
             let cols = sr.cols();
             let want_sl = opt_slice(want, ncols);

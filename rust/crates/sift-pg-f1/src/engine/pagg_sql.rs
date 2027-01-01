@@ -33,8 +33,7 @@ fn next_unit(src: *mut crate::abi::src::SiftColSourceC, unit: &mut SiftColUnitC)
     host_out(false, |output, err| unsafe { sift_rs_col_next(src.cast(), unit, output, err) })
 }
 fn unit_stored_seg(unit: &SiftColUnitC) -> Option<(*mut SiftColSegmentC, u32)> {
-    let (mut seg_p, mut u) = (ptr::null_mut(), 0u32);
-    if unsafe { sift_col_unit_stored(unit, &mut seg_p, &mut u) } { Some((seg_p, u)) } else { None }
+    unsafe { sift_col_unit_stored(unit).map(|(s, u)| (ptr::from_ref(s).cast_mut(), u)) }
 }
 pub unsafe fn sift_rs_col_unit_aggs_sql(
     rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,

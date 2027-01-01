@@ -20,7 +20,7 @@ use crate::seg::hooks::seg_checked;
 use crate::seg::segment::Segment;
 use crate::seg::sets::unit_run;
 use crate::seg::sets_exports::{read_run_heads, run_head_count};
-use sift_pg_base::guard::opt_slice_mut;
+
 #[inline]
 pub unsafe fn col_vet_try(cu: *const SiftColUnitC, sel: *mut SiftColSelC, err: &mut SiftErrBuf) -> SiftStatus {
     let mut dummy = false;
@@ -40,7 +40,7 @@ pub unsafe fn col_filter_types_try(
 ) -> SiftStatus {
     let mut dummy = false;
     unsafe {
-        crate::scan::filter::sift_rs_col_filter_types(cu, col, tagmask, deftag, astext, sel, known, &mut dummy, err)
+        crate::scan::filter::sift_rs_col_filter_types(&*cu, col, tagmask, deftag, astext, sel, known, &mut dummy, err)
     }
 }
 pub(crate) use crate::scan::filter::{sift_rs_col_filter, sift_rs_col_filter_lane};
@@ -66,7 +66,7 @@ pub unsafe fn cseg_zone_try(
 /// The sorted run of leaf `col` in unit `u`, and where it is in the stream.
 #[inline]
 pub(crate) unsafe fn cseg_run_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    seg: &sift_pg_col::host::types::SiftColSegmentC,
     col: c_int,
     u: u32,
 ) -> Result<Option<(SiftCRunC, u64)>, sift_host::SiftError> {
@@ -75,12 +75,13 @@ pub(crate) unsafe fn cseg_run_try(
 /// Reads the heads of a run to `e`, which has room for all.
 #[inline]
 pub(crate) unsafe fn cseg_run_heads_try(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    seg: &sift_pg_col::host::types::SiftColSegmentC,
     at: u64,
     run: &SiftCRunC,
-    e: *mut SiftCHeadEntC,
+    e: &mut [SiftCHeadEntC],
 ) -> Result<(), sift_host::SiftError> {
-    let (seg, heads) = unsafe { (Segment::from_raw(seg), opt_slice_mut(e, run_head_count(run))) };
+    let seg = unsafe { Segment::from_raw(seg) };
+    let heads = &mut e[..run_head_count(run)];
     seg_checked(seg, |seg| read_run_heads(seg, at, run, heads))
 }
 pub(crate) use crate::scan::read::ops::{

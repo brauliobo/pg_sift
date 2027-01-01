@@ -382,12 +382,7 @@ unsafe fn cut_rows(
             sift_cbatch_reserve(out.as_mut(), end as u32);
             (*out).keyed = true;
             seq += 1;
-            sift_pg_base::host_result!(sift_r3_ord_add_scoped_rows(
-                out,
-                rows.as_ptr(),
-                size_of::<RowRefC>(),
-                end as u32
-            ))?;
+            sift_pg_base::host_result!(sift_r3_ord_add_scoped_rows(&mut *out, &rows[..end]))?;
             if w.is_null() {
                 if let Some(cf) = cutfn {
                     w = cf(cutarg, ptr::null_mut(), false)?;

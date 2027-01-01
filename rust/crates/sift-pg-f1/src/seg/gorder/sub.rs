@@ -72,7 +72,7 @@ pub(crate) fn gord_leaf(seg: Segment<'_>, col: c_int) -> Result<Option<&RefCell<
     let cx = unsafe { create_context(seg.mcxt, c"sift cache segment order head", true)? };
     let memory = unsafe { McxtRef::from_raw(cx) };
     let raw = memory.alloc_zeroed_slice::<u8>(SIFT_CGORD_HDR as usize)?;
-    unsafe { sift_r3_sr_point(seg.as_ptr()) };
+    unsafe { sift_r3_sr_point(seg) };
     seg.read(gr.at, raw)?;
     let mut h = SiftCGOrdHdrC::default();
     let ncols = seg.columns().len() as c_int;
@@ -104,7 +104,7 @@ pub(crate) unsafe fn gord_dir_read(seg: Segment<'_>, gr: &mut GOrdLeafC, col: c_
         let hd = &mut *gr.head;
         if hd.ents.is_null() {
             let entries = McxtRef::from_raw(hd.cx).alloc_zeroed_slice::<u8>(len)?;
-            sift_r3_sr_point(seg.as_ptr());
+            sift_r3_sr_point(seg);
             seg.read(gr.at + SIFT_CGORD_HDR, entries)?;
             hd.ents = entries.as_mut_ptr();
             if head_cached() {
@@ -132,7 +132,7 @@ pub(crate) unsafe fn gord_dirent(
                 gord_dir_read(seg, gr, col)?;
                 gr.ents.add((c as usize) * SIFT_CGORD_DIRENT as usize) as *const u8
             } else {
-                sift_r3_sr_point(seg.as_ptr());
+                sift_r3_sr_point(seg);
                 seg.read(gr.at + SIFT_CGORD_HDR + u64::from(c) * SIFT_CGORD_DIRENT, &mut one)?;
                 one.as_ptr()
             };
@@ -322,7 +322,7 @@ pub(crate) fn seek_load(
     let m = cgord_chunk_rows(&g.hdr, c);
     if point {
         // SAFETY: `seg` is an open segment.
-        unsafe { sift_r3_sr_point(seg.as_ptr()) };
+        unsafe { sift_r3_sr_point(seg) };
     }
     seg.read(g.at + u64::from(d.off), &mut raw[..kl + al])?;
     // SAFETY: `raw` holds `kl + al + SIFT_COL_PAD` bytes.

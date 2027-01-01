@@ -37,11 +37,10 @@ unsafe fn types_pass(sp: &mut SiftF1SrcC) -> Result<bool, SiftError> {
         let (ntypes, lay, bits) = (sp.ntypes as usize, sp.lay, sp.bits);
         for t in 0..ntypes {
             let tt = sp.types[t];
-            let s = ptr::from_mut(sp);
             let ok = if tt.key {
-                src_filter_key_try(s, &tt, bits)?
+                src_filter_key_try(sp, &tt, bits)?
             } else {
-                src_filter_types_try(s, (*lay).leaf.add(tt.leaf as usize), tt.types, bits)?
+                src_filter_types_try(sp, (*lay).leaf.add(tt.leaf as usize), tt.types, bits)?
             };
             if !ok {
                 return Ok(false);

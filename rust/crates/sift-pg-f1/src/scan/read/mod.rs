@@ -11,9 +11,10 @@ use crate::reader::unit::col_f8_from_key;
 use crate::scan::unit::{ScanUnit, col_nwords};
 use crate::scan::{
     ColGroupC, ColUnitC, SIFT_COLENC_ISTR, bit_test, bits_to_flags, bits_to_idx, cdict_match_try, cseg_dict_get_try,
-    cseg_dict_inplace, cseg_dict_lazy, cseg_dict_search_try, cseg_dict_view_lazy_try, cunit_keys_try,
-    filter_inline_text, host_fail, read_fail_hook_try, result_to_status, set_ones, status_out,
+    cseg_dict_inplace, cseg_dict_lazy, cseg_dict_search_try, cseg_dict_view_lazy_try, filter_inline_text, host_fail,
+    read_fail_hook_try, result_to_status, set_ones, status_out,
 };
+use crate::seg::segment::Segment;
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftColDictC, SiftColValueC};
 use core::ffi::{c_char, c_int};
@@ -144,7 +145,7 @@ impl ScanUnit<'_> {
                         let d = alloc_in_typed::<SiftColDictC>(arena_ptr, 1)?;
                         let mut lazy_ok = false;
                         if self.cu().dict_lazy && !self.cu().seg.is_null() && !self.is_inline(col)? {
-                            cseg_dict_view_lazy_try(self.cu().seg, col, d, &mut lazy_ok)?;
+                            cseg_dict_view_lazy_try(Segment::from_raw(self.cu().seg), col, d, &mut lazy_ok)?;
                         }
                         if lazy_ok {
                             (*d).id = self.dict_id(col);
@@ -294,14 +295,16 @@ impl ScanUnit<'_> {
             self.read_idx(col, rows, m, arena, codes_only, vec)
         }
     }
-    fn unit_keys(&mut self) -> Result<*mut u64, SiftError> {
+    fn unit_keys(&mut self) -> Result<&[u64], SiftError> {
         unsafe {
             let (src, cu) = self.parts_mut();
             if cu.keys.is_null() {
-                cu.keys = alloc_in_typed::<u64>(src.arena, cu.v.nrows as usize + 1)?;
-                host_result!(cunit_keys_try(&cu.v, cu.sb, cu.keys))?;
+                let n = cu.v.nrows as usize;
+                let keys = alloc_zero_in_typed::<u64>(src.arena, n + 1)?;
+                crate::core::unit_read::unit_keys(&mut cu.v, cu.sb, opt_slice_mut(keys, n))?;
+                cu.keys = keys;
             }
-            Ok(cu.keys)
+            Ok(opt_slice(cu.keys, cu.v.nrows as usize))
         }
     }
     fn read_strs_inplace(
@@ -334,7 +337,7 @@ impl ScanUnit<'_> {
                     if i == 0 || (cur >> 32) != (*order.add(i - 1) >> 32) {
                         let (mut slen, mut s) = (0u32, ptr::null());
                         cseg_dict_get_try(
-                            seg,
+                            Segment::from_raw(seg),
                             col,
                             (cur >> 32) as u32,
                             &mut slen,

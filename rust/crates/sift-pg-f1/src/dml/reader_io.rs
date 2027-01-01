@@ -537,8 +537,8 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_unit_seg(
     unsafe {
         let u = &*unit.cast::<SiftSrcUnitC>();
         let p = &*u.priv_ptr.cast::<TblPartRs<'_>>();
-        let (mut seg, mut idx) = (ptr::null_mut(), 0u32);
-        if sift_col_unit_stored(&p.unit, &mut seg, &mut idx) { seg } else { ptr::null() }
+
+        sift_col_unit_stored(&p.unit).map_or(ptr::null(), |(s, _)| s)
     }
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_seg_hist(

@@ -17,7 +17,7 @@ pub(crate) unsafe fn scan_prune_group_tids_impl(
             return Ok(false);
         };
         let (mut tids, mut n) = (ptr::null_mut(), 0u32);
-        if !cseg_gorder_tids_group_try(c.seg, col, gcol, group, lo, hi, limit, &mut tids, &mut n)? {
+        if !cseg_gorder_tids_group_try(Segment::from_raw(c.seg), col, gcol, group, lo, hi, limit, &mut tids, &mut n)? {
             return Ok(false);
         }
         gorder_tids_adopt(src, c, i, keep, tids, n)
@@ -35,7 +35,7 @@ pub(crate) unsafe fn scan_prune_set_tids_impl(
     if nset > SIFT_CORDER_MAX_KEYS {
         return Ok(false);
     }
-    let seg = c.seg;
+    let seg = unsafe { Segment::from_raw(c.seg) };
     unsafe {
         super::prune_gorder_tids_with(
             src,
@@ -49,7 +49,7 @@ pub(crate) unsafe fn scan_prune_set_tids_impl(
 }
 unsafe fn prune_keys(
     src: &mut SiftColSourceC,
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    seg: Segment<'_>,
     c: &mut ColCursorC,
     i: c_int,
     col: c_int,
@@ -85,7 +85,7 @@ unsafe fn prune_keys(
             nrows = m;
         }
         let (nsb, sbdir) = {
-            let sg = &*(seg as *const SiftColSegmentC);
+            let sg = &*seg;
             (sg.nsb, sg.sbdir)
         };
         let nw = col_nwords(nsb as usize);
@@ -121,9 +121,9 @@ pub(crate) unsafe fn scan_prune_places_impl(
     keep: *mut u64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let seg = c.seg;
+        let seg = Segment::from_raw(c.seg);
         let (flags, nsb, sbdir) = {
-            let sg = &*(seg as *const SiftColSegmentC);
+            let sg = &*seg;
             (src.flags, sg.nsb, sg.sbdir)
         };
         let op_ok = (p.op as u32) == SIFT_COL_CMP_PREFIX
@@ -171,7 +171,7 @@ unsafe fn kept_units(nsb: u32, keep: *const u64) -> u32 {
 }
 pub(crate) unsafe fn scan_prune_point_impl(
     src: &mut SiftColSourceC,
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    seg: Segment<'_>,
     c: &mut ColCursorC,
     i: c_int,
     col: c_int,
@@ -180,7 +180,7 @@ pub(crate) unsafe fn scan_prune_point_impl(
 ) -> Result<bool, SiftError> {
     unsafe {
         let (schema, nsb, sbdir, flags) = {
-            let sg = &*(seg as *const SiftColSegmentC);
+            let sg = &*seg;
             (sg.schema, sg.nsb, sg.sbdir, src.flags)
         };
         let parent = ((*schema).cols()[col as usize]).parent;
@@ -217,7 +217,7 @@ pub(crate) unsafe fn scan_prune_point_impl(
 }
 pub(crate) unsafe fn scan_point_count_impl(
     src: &mut SiftColSourceC,
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    seg: Segment<'_>,
     p: &SiftColPredC,
     rows: *mut u64,
 ) -> Result<bool, SiftError> {
@@ -225,7 +225,7 @@ pub(crate) unsafe fn scan_point_count_impl(
         if cseg_point_count(seg, p.col) == 0 || cseg_point_is_tid(seg, p.col) {
             return Ok(false);
         }
-        let schema = (*(seg as *const SiftColSegmentC)).schema;
+        let schema = seg.schema();
         let def = (*schema).cols_ptr().add(p.col as usize);
         let mut t = SiftCTestC::default();
         if (*def).store == SIFT_COLS_STR {

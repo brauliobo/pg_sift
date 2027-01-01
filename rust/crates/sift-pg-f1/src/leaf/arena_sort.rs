@@ -49,24 +49,27 @@ pub(crate) unsafe fn tuplesort_end_try(ts: *mut sift_pg_base::sys::pg::Tuplesort
     // SAFETY: caller passes valid tuplesort handle.
     unsafe { pg::tuplesort_end(ts.cast()) }
 }
-pub(crate) unsafe fn cbatch_create_try(
-    cx: *mut HostMemCtx,
-    schema: *const SiftColSchema,
-) -> Result<*mut SiftColBatchC, SiftError> {
-    // SAFETY: caller passes valid memory context and schema.
-    Ok(unsafe { pg::cbatch_create(cx.cast(), schema.cast()) }? as *mut SiftColBatchC)
+/// # Safety
+/// The schema and its column definitions must outlive the batch.
+pub(crate) unsafe fn cbatch_create_try<'a>(
+    cx: sift_pg_base::pg::McxtRef<'a>,
+    schema: &SiftColSchema,
+) -> Result<&'a mut SiftColBatchC, SiftError> {
+    let raw = unsafe { pg::cbatch_create(cx.as_ptr().cast(), ptr::from_ref(schema).cast())? };
+    unsafe { raw.cast::<SiftColBatchC>().as_mut() }
+        .ok_or_else(|| SiftError::invariant("no memory for the rows of a batch"))
 }
-pub(crate) unsafe fn cbatch_reset_try(b: *mut SiftColBatchC, sb: u32) -> Result<(), SiftError> {
+pub(crate) unsafe fn cbatch_reset_try(b: &mut SiftColBatchC, sb: u32) -> Result<(), SiftError> {
     // SAFETY: caller passes valid batch pointer.
-    unsafe { pg::cbatch_reset(b.cast(), u64::from(sb)) }
+    unsafe { pg::cbatch_reset(ptr::from_mut(b).cast(), u64::from(sb)) }
 }
-pub(crate) unsafe fn cbatch_add_try(b: *mut SiftColBatchC, row: *const SiftColRowC) -> Result<(), SiftError> {
+pub(crate) unsafe fn cbatch_add_try(b: &mut SiftColBatchC, row: &SiftColRowC) -> Result<(), SiftError> {
     // SAFETY: caller passes valid batch and row pointers.
-    unsafe { pg::cbatch_add(b.cast(), row.cast()) }
+    unsafe { pg::cbatch_add(ptr::from_mut(b).cast(), ptr::from_ref(row).cast()) }
 }
-pub(crate) unsafe fn cbatch_mark_dead_try(b: *mut SiftColBatchC, keys: *const u64, n: c_int) -> Result<(), SiftError> {
+pub(crate) unsafe fn cbatch_mark_dead_try(b: &mut SiftColBatchC, keys: &[u64]) -> Result<(), SiftError> {
     // SAFETY: caller passes valid batch and `n` keys.
-    unsafe { pg::cbatch_mark_dead(b.cast(), keys.cast(), i64::from(n)) }
+    unsafe { pg::cbatch_mark_dead(ptr::from_mut(b).cast(), keys.as_ptr().cast(), keys.len() as i64) }
 }
 pub(crate) unsafe fn cache_create_context_try(name: *const c_char) -> Result<*mut HostMemCtx, SiftError> {
     // SAFETY: `name` is a NUL-terminated C string.

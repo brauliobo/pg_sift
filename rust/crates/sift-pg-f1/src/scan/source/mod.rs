@@ -18,6 +18,7 @@ use crate::scan::{
     close_pg_try, cseg_dict_search_try, cseg_live_try, cseg_unit_sb, host_fail, jitter, open_pg_try, open_table_pg_try,
     result_to_status, sb_pages, set_ones, sr_ahead_attach, status_out, test_no_roots,
 };
+use crate::seg::segment::Segment;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_int, c_void};
@@ -46,7 +47,7 @@ pub(crate) fn seg_nsb(seg: &sift_pg_col::host::types::SiftColSegmentC) -> u32 {
 }
 pub(crate) unsafe fn scan_add_mem_impl(
     src: &mut SiftColSourceC,
-    b: *mut SiftColBatchC,
+    b: &SiftColBatchC,
     lane: bool,
     xstamp: u32,
     roots: bool,
@@ -66,7 +67,7 @@ pub(crate) unsafe fn scan_add_mem_impl(
             src.capmem = new_cap;
         }
         src.memseq += 1;
-        *src.mem.add(nmem as usize) = ColMemC { b, id: src.memseq, lane, xstamp, roots };
+        *src.mem.add(nmem as usize) = ColMemC { b: ptr::from_ref(b).cast_mut(), id: src.memseq, lane, xstamp, roots };
         src.nmem = nmem + 1;
         Ok(())
     }
@@ -111,7 +112,7 @@ unsafe fn test_drop(e: *mut ColTestC) {
 }
 unsafe fn test_copy(
     src: &mut SiftColSourceC,
-    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+    seg: Segment<'_>,
     p: *const SiftColPredC,
 ) -> Result<*mut ColTestC, SiftError> {
     unsafe {
@@ -125,7 +126,7 @@ unsafe fn test_copy(
         } else {
             src.ntests += 1;
         }
-        (*e).seg = seg;
+        (*e).seg = seg.as_ptr();
         (*e).pred = *p;
         let mcxt = src.mcxt;
         (*e).vals = alloc_in_typed::<SiftColValueC>(mcxt, (*p).nvals.max(1) as usize)?;
@@ -145,7 +146,7 @@ unsafe fn test_copy(
 }
 pub(crate) unsafe fn seg_test_impl(
     src: &mut SiftColSourceC,
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    seg: Segment<'_>,
     def: *const SiftColDef,
     p: *const SiftColPredC,
     t: &mut SiftCTestC,
@@ -161,7 +162,7 @@ pub(crate) unsafe fn seg_test_impl(
         let mut e: *mut ColTestC = ptr::null_mut();
         for i in 0..ntests as usize {
             let cand = tests.add(i);
-            if (*cand).seg == seg && same_pred(&(*cand).pred, p) {
+            if (*cand).seg == seg.as_ptr() && same_pred(&(*cand).pred, p) {
                 e = cand;
                 break;
             }
@@ -183,29 +184,29 @@ pub(crate) unsafe fn seg_test_impl(
         Ok(())
     }
 }
-unsafe fn next_ahead_unit(c: *const ColCursorC, u: u32) -> u32 {
+unsafe fn next_ahead_unit(c: &ColCursorC, u: u32) -> u32 {
     unsafe {
-        let nsb = seg_nsb(&*(*c).seg);
-        let sbdir = (*(*c).seg).sbdir;
-        let kept: *const u64 = (*c).ahead_kept;
+        let nsb = seg_nsb(&*c.seg);
+        let sbdir = (*c.seg).sbdir;
+        let kept: *const u64 = c.ahead_kept;
         (u..nsb).find(|&x| bit_test(kept, (*sbdir.add(x as usize)).id)).unwrap_or(nsb)
     }
 }
 pub unsafe extern "C" fn sift_rs_cursor_ahead(arg: *mut c_void, off: *mut u64, len: *mut u64) -> bool {
     unsafe {
-        let c = arg as *mut ColCursorC;
-        let seg = (*c).seg;
+        let c = &mut *arg.cast::<ColCursorC>();
+        let seg = c.seg;
         let nsb = seg_nsb(&*seg);
         let sbdir = (*seg).sbdir;
-        if (*c).super_flag {
+        if c.super_flag {
             return false;
         }
-        let mut u = next_ahead_unit(c, (*c).ahead.max((*c).cur));
+        let mut u = next_ahead_unit(c, c.ahead.max(c.cur));
         loop {
             if u >= nsb {
                 break;
             }
-            if u >= (*c).ahead_end {
+            if u >= c.ahead_end {
                 let mut v = u;
                 let u_ref = &*sbdir.add(u as usize);
                 let mut end = u_ref.off + u_ref.len as u64;
@@ -221,19 +222,19 @@ pub unsafe extern "C" fn sift_rs_cursor_ahead(arg: *mut c_void, off: *mut u64, l
                     kept += w_ref.len as u64;
                     w = next_ahead_unit(c, w + 1);
                 }
-                (*c).ahead_end = v + 1;
+                c.ahead_end = v + 1;
                 let span = end - u_ref.off;
-                (*c).ahead_skip = span > AHEAD_CLUSTER && kept * 2 >= span;
+                c.ahead_skip = span > AHEAD_CLUSTER && kept * 2 >= span;
             }
-            if !(*c).ahead_skip {
-                (*off, *len) = crate::seg::core::unit_head_span(crate::seg::segment::Segment::from_raw(seg), u);
-                (*c).ahead = u + 1;
+            if !c.ahead_skip {
+                (*off, *len) = crate::seg::core::unit_head_span(Segment::from_raw(seg), u);
+                c.ahead = u + 1;
                 return true;
             }
-            (*c).ahead = (*c).ahead_end;
-            u = next_ahead_unit(c, (*c).ahead_end);
+            c.ahead = c.ahead_end;
+            u = next_ahead_unit(c, c.ahead_end);
         }
-        (*c).ahead = nsb;
+        c.ahead = nsb;
         false
     }
 }
@@ -262,7 +263,7 @@ unsafe fn best_at_end(src: &SiftColSourceC) -> Result<bool, SiftError> {
         Ok(votes > 0)
     }
 }
-unsafe fn bound_excludes(src: &SiftColSourceC, c: *mut ColCursorC, u: u32) -> Result<bool, SiftError> {
+unsafe fn bound_excludes(src: &SiftColSourceC, c: &ColCursorC, u: u32) -> Result<bool, SiftError> {
     unsafe {
         let bp = src.bound.cast::<SiftF2BoundC>();
         if bp.is_null() || !(*bp).active {
@@ -271,7 +272,7 @@ unsafe fn bound_excludes(src: &SiftColSourceC, c: *mut ColCursorC, u: u32) -> Re
         let b = &*bp;
         let bcol: c_int = src.bound_col;
         let mut z = SiftCZoneC::default();
-        host_result!(cseg_zone_try((*c).seg, bcol, u, &mut z))?;
+        host_result!(cseg_zone_try(c.seg, bcol, u, &mut z))?;
         if (z.flags & SIFT_COLZ_OVERFLOW) != 0 || z.nnull >= z.nvals || (b.nulls_first && z.nnull > 0) {
             return Ok(false);
         }
@@ -282,75 +283,73 @@ unsafe fn bound_excludes(src: &SiftColSourceC, c: *mut ColCursorC, u: u32) -> Re
         }
     }
 }
-unsafe fn cursor_fwd(src: &mut SiftColSourceC, c: *mut ColCursorC) -> bool {
+unsafe fn cursor_fwd(src: &mut SiftColSourceC, c: &mut ColCursorC) -> bool {
     unsafe {
         let counted: u32 = src.counted;
         let sig_gen: u32 = src.sig_gen;
         let count_em = counted == 0 || counted != sig_gen;
-        while (*c).cur < (*c).end {
-            let w = ((*c).cur / 64) as usize;
-            let b = (*c).cur % 64;
-            let kept = *(*c).keep.add(w) >> b;
+        while c.cur < c.end {
+            let w = (c.cur / 64) as usize;
+            let b = c.cur % 64;
+            let kept = *c.keep.add(w) >> b;
             if (kept & 1) != 0 {
                 break;
             }
             let step = if kept != 0 { kept.trailing_zeros() } else { 64 - b };
-            let run = step.min((*c).end - (*c).cur);
+            let run = step.min(c.end - c.cur);
             if count_em {
                 src.cnt.units_pruned += run as u64;
                 let mask = if run == 64 { u64::MAX } else { (1u64 << run) - 1 };
-                src.cnt.units_set += ((*(*c).setcut.add(w) >> b) & mask).count_ones() as u64;
+                src.cnt.units_set += ((*c.setcut.add(w) >> b) & mask).count_ones() as u64;
             }
-            (*c).cur += run;
+            c.cur += run;
         }
-        (*c).cur < (*c).end
+        c.cur < c.end
     }
 }
-unsafe fn cursor_prev(src: &mut SiftColSourceC, c: *mut ColCursorC) -> bool {
+unsafe fn cursor_prev(src: &mut SiftColSourceC, c: &mut ColCursorC) -> bool {
     unsafe {
         let counted: u32 = src.counted;
         let sig_gen: u32 = src.sig_gen;
         let count_em = counted == 0 || counted != sig_gen;
-        while (*c).end > (*c).cur {
-            let u = (*c).end - 1;
-            if bit_test((*c).keep, u) {
+        while c.end > c.cur {
+            let u = c.end - 1;
+            if bit_test(c.keep, u) {
                 break;
             }
             if count_em {
                 src.cnt.units_pruned += 1;
-                src.cnt.units_set += u64::from(bit_test((*c).setcut, u));
+                src.cnt.units_set += u64::from(bit_test(c.setcut, u));
             }
-            (*c).end -= 1;
+            c.end -= 1;
         }
-        (*c).end > (*c).cur
+        c.end > c.cur
     }
 }
 #[inline]
-unsafe fn cursor_unit(src: &SiftColSourceC, c: *const ColCursorC) -> u32 {
-    unsafe { if src.back { (*c).end - 1 } else { (*c).cur } }
+fn cursor_unit(src: &SiftColSourceC, c: &ColCursorC) -> u32 {
+    if src.back { c.end - 1 } else { c.cur }
 }
 #[inline]
-unsafe fn cursor_step(src: &SiftColSourceC, c: *mut ColCursorC) {
-    unsafe {
-        if src.back {
-            (*c).end -= 1;
-        } else {
-            (*c).cur += 1;
-        }
+fn cursor_step(src: &SiftColSourceC, c: &mut ColCursorC) {
+    if src.back {
+        c.end -= 1;
+    } else {
+        c.cur += 1;
     }
 }
 #[inline]
 fn walk_rank(src: &SiftColSourceC, sb: u32) -> u32 {
     if src.back { u32::MAX - 1 - sb } else { sb }
 }
-unsafe fn cursor_head(src: &mut SiftColSourceC, c: *mut ColCursorC, rank: &mut u32) -> bool {
+unsafe fn cursor_head(src: &mut SiftColSourceC, c: &mut ColCursorC, rank: &mut u32) -> bool {
     unsafe {
         let ok = if src.back { cursor_prev(src, c) } else { cursor_fwd(src, c) };
         if !ok {
             return false;
         }
         let u = cursor_unit(src, c);
-        *rank = walk_rank(src, (*(*(*c).seg).sbdir.add(u as usize)).id);
+        *rank = walk_rank(src, (*(*c.seg).sbdir.add(u as usize)).id);
         true
     }
 }
@@ -366,7 +365,7 @@ unsafe fn cursor_heap_top(src: &mut SiftColSourceC) -> Result<(), SiftError> {
         if !src.hvalid {
             src.nchead = 0;
             for i in 0..nseg {
-                if cursor_head(src, segs.add(i as usize), &mut rank) {
+                if cursor_head(src, &mut *segs.add(i as usize), &mut rank) {
                     *chead.add(src.nchead as usize) = ((rank as u64) << 32) | (i as u32 as u64);
                     src.nchead += 1;
                 }
@@ -376,7 +375,7 @@ unsafe fn cursor_heap_top(src: &mut SiftColSourceC) -> Result<(), SiftError> {
             src.hvalid = true;
         } else if src.hstale {
             let i = (*chead as u32) as usize;
-            if cursor_head(src, segs.add(i), &mut rank) {
+            if cursor_head(src, &mut *segs.add(i), &mut rank) {
                 *chead = ((rank as u64) << 32) | (i as u32 as u64);
             } else {
                 src.nchead -= 1;
@@ -388,19 +387,20 @@ unsafe fn cursor_heap_top(src: &mut SiftColSourceC) -> Result<(), SiftError> {
         Ok(())
     }
 }
-unsafe fn cursor_best(src: &mut SiftColSourceC) -> Result<*mut ColCursorC, SiftError> {
+unsafe fn cursor_best(src: &mut SiftColSourceC) -> Result<Option<usize>, SiftError> {
     unsafe {
         let segs: *mut ColCursorC = src.seg;
         loop {
             cursor_heap_top(src)?;
             let nchead: c_int = src.nchead;
             if nchead <= 0 {
-                return Ok(ptr::null_mut());
+                return Ok(None);
             }
             let chead: *const u64 = src.chead;
-            let c = segs.add((*chead as u32) as usize);
+            let idx = (*chead as u32) as usize;
+            let c = &mut *segs.add(idx);
             if !bound_excludes(src, c, cursor_unit(src, c))? {
-                return Ok(c);
+                return Ok(Some(idx));
             }
             src.cnt.units_pruned += 1;
             cursor_step(src, c);
@@ -408,18 +408,18 @@ unsafe fn cursor_best(src: &mut SiftColSourceC) -> Result<*mut ColCursorC, SiftE
         }
     }
 }
-unsafe fn cursor_next_kept(back: bool, c: *const ColCursorC, u: u32) -> u32 {
+unsafe fn cursor_next_kept(back: bool, c: &ColCursorC, u: u32) -> u32 {
     unsafe {
         if back {
-            return ((*c).cur..u).rev().find(|&x| bit_test((*c).keep, x)).unwrap_or(u32::MAX);
+            return (c.cur..u).rev().find(|&x| bit_test(c.keep, x)).unwrap_or(u32::MAX);
         }
         let start = u + 1;
-        if let Some(found) = (start..(*c).end).find(|&x| bit_test((*c).keep, x)) {
+        if let Some(found) = (start..c.end).find(|&x| bit_test(c.keep, x)) {
             return found;
         }
-        if !(*c).ahead_kept.is_null() {
-            let nu = next_ahead_unit(c, start.max((*c).end));
-            if nu < seg_nsb(&*(*c).seg) {
+        if !c.ahead_kept.is_null() {
+            let nu = next_ahead_unit(c, start.max(c.end));
+            if nu < seg_nsb(&*c.seg) {
                 return nu;
             }
         }

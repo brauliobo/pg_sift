@@ -94,7 +94,7 @@ unsafe fn out_first_cb(arg: *mut c_void, b: *const SiftColBatchC) {
     unsafe {
         let o = &mut *arg.cast::<MergeOutRs<'_>>();
         let ctx = OrderCtxC { schema: o.schema, leaf: o.cut.as_ptr(), nleaf: o.ncut };
-        o.first_ok = sift_colk_batch_bound(&ctx, b, false, &mut o.first_lo);
+        o.first_ok = sift_colk_batch_bound(&ctx, b.as_ref(), false, Some(&mut o.first_lo));
     }
 }
 impl MergeOutRs<'_> {

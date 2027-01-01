@@ -264,7 +264,7 @@ unsafe fn ord_next_group(o: *mut ColOrd) -> Result<bool, SiftError> {
         (*o).gsel ^= 1;
         let next = ordm_open_from_impl(
             prev.as_mut(),
-            (*o).src,
+            &mut *(*o).src,
             (*o).kleaf,
             ORD_ROWS,
             (*o).desc,
@@ -359,7 +359,7 @@ unsafe fn ord_open(scan: &HostIndexScan, so: &mut ColScanOpaqueC, desc: bool) ->
             }
             (*o).g = ordm_open_from_impl(
                 None,
-                (*o).src,
+                &mut *(*o).src,
                 *so.first.add(1),
                 ORD_ROWS,
                 (*o).desc,

@@ -2,7 +2,6 @@ use crate::abi::bm::{SIFT_PAGE_PAYLOAD, SiftSegHeaderDataC};
 use crate::bm25::SiftSegEntry;
 use crate::col::compress::{sift_colz_available, sift_colz_decompress};
 use crate::core::SiftCUnitViewC;
-use crate::core::unit_read::sift_rs_cunit_row_keys;
 use crate::host::{
     sift_rs_r3_sr_get, sift_rs_r3_sr_init, sift_rs_r3_sr_read_ranges, sift_sr_point, sift_sr_release, sift_sr_unlock,
 };
@@ -11,7 +10,7 @@ use crate::lane::live2::{live_bits, live_ndead};
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::*;
 use crate::seg::core::SiftSrRangeC;
-use crate::seg::segment::Segment;
+use crate::seg::segment::{Segment, SegmentReader};
 use crate::seg::{DictLookC, SiftColSegmentC};
 use crate::store::abi::dir_read_segs_rs;
 use crate::store::ops::{CSiftDirSnapshot, try_dir_read};
@@ -21,10 +20,10 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::live_audit::live_start;
-use sift_pg_base::guard::opt_slice_mut;
+
 #[inline]
-pub(crate) unsafe fn sift_r3_sr_point(seg: *mut SiftColSegmentC) {
-    unsafe { sift_sr_point((*seg).sr.get().cast()) };
+pub(crate) unsafe fn sift_r3_sr_point(seg: Segment<'_>) {
+    unsafe { sift_sr_point(seg.sr.get().cast()) };
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_f1bm_colz_decompress(
@@ -49,10 +48,10 @@ pub(crate) unsafe fn sift_r3_f1bm_colz_decompress(
     }
 }
 pub(crate) unsafe fn sift_r3_live_corrupt_report(
-    seg: *mut SiftColSegmentC,
+    seg: Segment<'_>,
     detail: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::damage_index(seg.cast(), detail) }
+    unsafe { pg::damage_index(seg.as_ptr().cast(), detail) }
 }
 pub(crate) fn sift_r3_make_stringinfo() -> Result<*mut StringInfoDataC, sift_host::SiftError> {
     let c = unsafe { pg::make_string_info() }?;
@@ -86,24 +85,14 @@ pub(crate) fn sift_r3_rel_locator(seg: Segment<'_>) -> (u32, u32) {
     (db as u32, file as u32)
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_dv_bits(seg: *const SiftColSegmentC, u: u32) -> *const u64 {
-    unsafe { pg::unit(seg.cast(), u64::from(u)) as *const u64 }
+pub(crate) unsafe fn sift_r3_dv_bits(seg: Segment<'_>, u: u32) -> *const u64 {
+    unsafe { pg::unit(seg.as_ptr().cast(), u64::from(u)) as *const u64 }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_dv_has_unit(seg: *const SiftColSegmentC, u: u32) -> bool {
+pub(crate) unsafe fn sift_r3_dv_has_unit(seg: Segment<'_>, u: u32) -> bool {
     !unsafe { sift_r3_dv_bits(seg, u) }.is_null()
 }
-pub(crate) unsafe fn sift_r3_cunit_row_keys(
-    v: &mut SiftCUnitViewC,
-    sb: u32,
-    ords: &[u32],
-    out: &mut [u64],
-) -> Result<(), sift_host::SiftError> {
-    let dst = &mut out[..ords.len()];
-    unsafe {
-        sift_pg_base::host_result!(sift_rs_cunit_row_keys(v, sb, ords.as_ptr(), ords.len() as u32, dst.as_mut_ptr()))
-    }
-}
+pub(crate) use crate::core::unit_read::sift_rs_cunit_row_keys as sift_r3_cunit_row_keys;
 pub(crate) unsafe fn sift_r3_probe_check_heap(
     index: &HostRel,
     attno: i16,
@@ -165,35 +154,30 @@ pub(crate) unsafe fn sift_r3_probe_read_key(
         Ok(ok)
     }
 }
-pub(crate) unsafe fn sift_r3_sr_get_copy(
-    seg: *mut SiftColSegmentC,
+pub(crate) unsafe fn sift_r3_sr_get_copy<const OPEN: bool>(
+    seg: SegmentReader<'_, OPEN>,
     mut off: u64,
-    len: usize,
-    dst: *mut u8,
+    dst: &mut [core::mem::MaybeUninit<u8>],
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid segment and writable destination buffer of `len` bytes.
     unsafe {
-        let (mut p, mut rem) = (dst, len);
-        let sr = (*seg).sr.get().cast();
-        while rem > 0 {
-            let n = rem.min(SIFT_PAGE_PAYLOAD * 8);
+        let sr = seg.sr.get().cast();
+        for chunk in dst.chunks_mut(SIFT_PAGE_PAYLOAD * 8) {
+            let p = chunk.as_mut_ptr().cast::<u8>();
+            let n = chunk.len();
             let mut src = ptr::null();
             sift_pg_base::host_result!(sift_rs_r3_sr_get(sr, off, n, p.cast(), &mut src))?;
             if src != p.cast() {
                 sift_pg_base::guard::copy_opt(src.cast::<u8>(), p, n);
             }
-            p = p.add(n);
             off += n as u64;
-            rem -= n;
         }
         sift_sr_unlock(sr);
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_r3_sr_init(seg: *mut SiftColSegmentC) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_r3_sr_init(s: &SiftColSegmentC) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller passes valid segment with initialized header.
     unsafe {
-        let s = &*seg;
         let hdr = s.hdr;
         let exts = hdr.cast::<u8>().add(crate::abi::bm::SEG_HDR_EXTENTS_OFF);
         sift_pg_base::host_result!(sift_rs_r3_sr_init(
@@ -205,18 +189,14 @@ pub(crate) unsafe fn sift_r3_sr_init(seg: *mut SiftColSegmentC) -> Result<(), si
         ))
     }
 }
-pub(crate) unsafe fn sift_r3_sr_release(seg: *mut SiftColSegmentC) {
+pub(crate) unsafe fn sift_r3_sr_release(seg: &SiftColSegmentC) {
     // SAFETY: caller passes valid segment.
-    unsafe { sift_sr_release((*seg).sr.get().cast()) };
+    unsafe { sift_sr_release(seg.sr.get().cast()) };
 }
-pub(crate) unsafe fn sift_r3_sr_read_ranges(
-    seg: *mut SiftColSegmentC,
-    r: *const SiftSrRangeC,
-    n: c_int,
-) -> Result<u64, sift_host::SiftError> {
+pub(crate) unsafe fn sift_r3_sr_read_ranges(seg: Segment<'_>, r: &[SiftSrRangeC]) -> Result<u64, sift_host::SiftError> {
     // SAFETY: caller passes valid segment and `n` ranges.
     sift_pg_base::guard::host_out(0u64, |out, err| unsafe {
-        sift_rs_r3_sr_read_ranges((*seg).sr.get().cast(), r.cast(), n, out, err)
+        sift_rs_r3_sr_read_ranges(seg.sr.get().cast(), r.as_ptr().cast(), r.len() as c_int, out, err)
     })
 }
 pub(crate) unsafe fn sift_r3_format_error(index: &HostRel, fmt: c_int) -> Result<(), sift_host::SiftError> {
@@ -231,37 +211,28 @@ pub(crate) unsafe fn sift_r3_seg_read_header_used(
     let (u, h) = unsafe { seg_read_header_used_rs(index, &*entry.cast())? };
     Ok((h.cast(), u))
 }
-pub(crate) unsafe fn sift_r3_set_unit_view_fill(v: *mut SiftCUnitViewC, seg: *mut SiftColSegmentC, u: u32) {
+pub(crate) unsafe fn sift_r3_set_unit_view_fill(v: &mut SiftCUnitViewC, seg: Segment<'_>, u: u32) {
     // SAFETY: caller passes valid unit view and segment pointers.
-    unsafe { pg::fill_u(v.cast(), seg.cast(), u64::from(u)) };
+    unsafe { pg::fill_u(ptr::from_mut(v).cast(), seg.as_ptr().cast(), u64::from(u)) };
 }
-pub(crate) unsafe fn sift_r3_live_byte_kept(
-    seg: *mut SiftColSegmentC,
-    byte_off: u32,
-) -> Result<u8, sift_host::SiftError> {
-    // SAFETY: caller passes valid segment with its private state.
-    unsafe {
-        let seg = Segment::from_raw(seg);
-        let pv = seg.state();
-        let mut pin = pv.live_pin.get();
-        let byte = live_byte_kept_rs(&seg.live_pages(), SIFT_LIVE_HDR_BYTES + u64::from(byte_off), &mut pin);
-        pv.live_pin.set(pin);
-        byte
-    }
+pub(crate) fn sift_r3_live_byte_kept(seg: Segment<'_>, byte_off: u32) -> Result<u8, sift_host::SiftError> {
+    let pv = seg.state();
+    let mut pin = pv.live_pin.get();
+    let byte = live_byte_kept_rs(&seg.live_pages(), SIFT_LIVE_HDR_BYTES + u64::from(byte_off), &mut pin);
+    pv.live_pin.set(pin);
+    byte
 }
 pub(crate) unsafe fn sift_r3_live_dirty_scan(
-    seg: *mut SiftColSegmentC,
+    seg: Segment<'_>,
     first: u32,
     n: u32,
-    bits_out: *mut u64,
+    bits_sl: &mut [u64],
 ) -> Result<bool, sift_host::SiftError> {
     // SAFETY: caller passes valid segment and optional output bitset buffer.
     unsafe {
         let (mut buf, mut any) = (0i32, false);
-        let bits_sl = opt_slice_mut(bits_out, (n as usize).div_ceil(64));
         bits_sl.fill(0);
-        let segment = Segment::from_raw(seg);
-        let (sbdir, sb_lo, live) = (segment.units(), segment.header().sb_lo, segment.live_pages());
+        let (sbdir, sb_lo, live) = (seg.units(), seg.header().sb_lo, seg.live_pages());
         for u in first..first + n {
             if bits_sl.is_empty() && any {
                 break;
@@ -293,15 +264,13 @@ pub(crate) unsafe fn sift_r3_live_dirty_scan(
         Ok(any)
     }
 }
-pub(crate) unsafe fn sift_r3_live_bits(
-    seg: *mut SiftColSegmentC,
+pub(crate) fn sift_r3_live_bits(
+    seg: Segment<'_>,
     rank_base: u64,
     nrows: u32,
-    bits: *mut u64,
-    nw: u32,
+    bits: &mut [u64],
 ) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller passes valid segment and bitset buffer.
-    unsafe { live_bits(Segment::from_raw(seg).live_pages(), rank_base, nrows, opt_slice_mut(bits, nw as usize)) }
+    live_bits(seg.live_pages(), rank_base, nrows, bits)
 }
 pub(crate) fn sift_r3_dir_read(
     index: &HostRel,
@@ -331,10 +300,10 @@ pub(crate) unsafe fn sift_r3_dir_set_nsegs(snap: *mut CSiftDirSnapshot, nsegs: c
     unsafe { (&mut *snap).nsegs = nsegs };
 }
 pub(crate) unsafe fn sift_r3_dict_cached(
-    seg: *mut SiftColSegmentC,
+    seg: Segment<'_>,
     col: c_int,
 ) -> Result<*mut SiftCDictC, sift_host::SiftError> {
-    let c = unsafe { pg::cseg_dict_cached(seg.cast(), i64::from(col)) }?;
+    let c = unsafe { pg::cseg_dict_cached(seg.as_ptr().cast(), i64::from(col)) }?;
     Ok(c as *mut SiftCDictC)
 }
 pub(crate) unsafe fn sift_r3_set_dict_look(l: *mut DictLookC<'_>, kind: c_int) {

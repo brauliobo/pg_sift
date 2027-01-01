@@ -3,11 +3,11 @@ use crate::col::pg_prim::sift_cpg_palloc;
 use crate::common::host_out;
 use crate::consts::MAX_HEAP_TUPLES_PER_PAGE;
 use crate::core::unit::{
-    sift_rs_cunit_keyed_load, sift_rs_cunit_keyed_walk_batch, sift_rs_cunit_keyed_walk_begin,
-    sift_rs_cunit_keyed_walk_end, sift_rs_cunit_page_offsets, sift_rs_cunit_page_offsets_all,
+    keyed_load_inner, page_offsets_all_inner, sift_rs_cunit_keyed_walk_batch, sift_rs_cunit_keyed_walk_begin,
+    sift_rs_cunit_keyed_walk_end, sift_rs_cunit_page_offsets,
 };
 use crate::core::unit_read::{
-    sift_cunit_page_sparse_len, sift_cunit_row_page_from, sift_rs_cunit_page_block, sift_rs_cunit_page_offmask_at,
+    page_block, sift_cunit_page_sparse_len, sift_cunit_row_page_from, sift_rs_cunit_page_offmask_at,
 };
 use crate::core::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SiftCKeyedWalkC};
 #[cfg(feature = "testing")]
@@ -76,7 +76,7 @@ fn sel_next(bits: &[u64], from: u32) -> u32 {
     w * 64 + m.trailing_zeros()
 }
 pub(crate) unsafe fn filter_tids_pg_try(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     filter_p: *const SiftFilter,
     sel: *mut SiftColSelC,
     out_b: *mut bool,
@@ -115,7 +115,7 @@ pub(crate) unsafe fn filter_tids_pg_try(
                         *curblk = b;
                         sift_filter_block(filter, fs, b, offs.as_mut_ptr());
                     }
-                    sift_rs_cunit_page_offmask_at(&cur.v, p, soff, um.as_mut_ptr())?;
+                    sift_rs_cunit_page_offmask_at(&cur.v, p, soff, &mut um)?;
                 }
                 let po = &offs[pg % SIFT_BLK_PAGES];
                 if lossy {
@@ -271,9 +271,7 @@ impl VetCursor<'_> {
             self.p = unsafe { sift_cunit_row_page_from(&self.cu.v, self.p, self.r) };
             self.lo = unsafe { *self.cu.v.rowstart.add(self.p as usize) };
             self.hi = unsafe { *self.cu.v.rowstart.add(self.p as usize + 1) };
-            let blk = host_out(0u32, |output, err| unsafe {
-                sift_rs_cunit_page_block(&self.cu.v, self.cu.sb, self.p, output, err)
-            })?;
+            let blk = unsafe { page_block(&self.cu.v, self.cu.sb, self.p)? };
             self.blk = blk;
             let bit_idx = if self.cu.v.keyed { self.p } else { blk & (SIFT_SB_PAGES as u32 - 1) };
             let allvis = !self.av.is_null() && unsafe { bit_test(self.av, bit_idx) };
@@ -320,9 +318,9 @@ impl ScanUnit<'_> {
             }
         }
         unsafe {
-            host_result!(sift_rs_cunit_keyed_load(&self.cu().v))?;
+            keyed_load_inner(&mut self.cu_mut().v)?;
             if scnt >= self.cu().v.nrows / 16 {
-                sift_rs_cunit_page_offsets_all(&self.cu().v)?;
+                page_offsets_all_inner(&self.cu().v)?;
             }
         }
         let (src, cu) = self.parts_mut();
@@ -353,7 +351,7 @@ impl ScanUnit<'_> {
             }
             let dense = !keyed && sift_cunit_page_sparse_len(&cu.v, p) == 0;
             if !dense {
-                unsafe { sift_rs_cunit_page_offsets(&cu.v, p, offs.as_mut_ptr())? };
+                unsafe { sift_rs_cunit_page_offsets(&cu.v, p, &mut offs)? };
                 #[cfg(feature = "testing")]
                 unsafe {
                     sift_col_vet_offsets += i64::from(hi - lo);
@@ -417,7 +415,7 @@ impl ScanUnit<'_> {
     }
 }
 pub(crate) unsafe fn vet_pg_try(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     sel: *mut SiftColSelC,
     out_b: *mut bool,
     err: *mut SiftErrBuf,

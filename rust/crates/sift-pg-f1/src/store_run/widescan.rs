@@ -8,7 +8,6 @@ use crate::abi::ws::{
     numeric_wide_key_try, shape_alternatives, shape_apply_try, shape_test_try, sift_col_sel_count, sift_rs_col_filter,
     sift_rs_col_filter_lane, sift_rs_col_read, sift_rs_col_sel_alloc, sift_rs_col_zone,
 };
-use crate::common::host_out;
 use crate::common::invariant_err;
 use crate::core::SiftCZoneC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
@@ -83,7 +82,7 @@ unsafe fn lane_filter(
             tag: 0,
         };
         let p = SiftColPredC { col: leaf, op, nvals: 1, vals: &v, collid: 0, exc_pass: false };
-        host_out(false, |output, err| sift_rs_col_filter_lane(unit, &p, sel, output, err))?;
+        sift_rs_col_filter_lane(unit, &p, sel)?;
         Ok(())
     }
 }
@@ -163,7 +162,7 @@ unsafe fn colw_apply(unit: &SiftColUnitC, t: &SiftColWTestC, sel: &mut SiftColSe
             collid: 0,
             exc_pass: false,
         };
-        let p: *const SiftColPredC = match t.verdict {
+        let p = match t.verdict {
             SIFT_COLW_NONE => {
                 sift_pg_base::zero::zero_slice(sel.bits, nw);
                 sel.count = 0;
@@ -181,7 +180,7 @@ unsafe fn colw_apply(unit: &SiftColUnitC, t: &SiftColWTestC, sel: &mut SiftColSe
             SIFT_COLW_SHAPE => return shape_apply_try(unit, t, sel),
             _ => &t.pred,
         };
-        let ok = host_out(false, |output, err| sift_rs_col_filter(unit, p, 1, sel, output, err))?;
+        let ok = sift_rs_col_filter(unit, core::slice::from_ref(p), sel)?;
         if !ok {
             sift_pg_base::zero::zero_slice(sel.bits, nw);
         }
@@ -200,7 +199,7 @@ pub(crate) unsafe fn colw_filter_impl(
         let col = p.col;
         let r = match p.op as u32 {
             SIFT_COL_CMP_ISNULL | SIFT_COL_CMP_NOTNULL => {
-                return host_out(false, |output, err| sift_rs_col_filter_lane(unit, p, sel, output, err));
+                return sift_rs_col_filter_lane(unit, p, sel);
             }
             SIFT_COL_CMP_SHAPE => {
                 let wt = &*((*p.vals).v as *const SiftColWTestC);

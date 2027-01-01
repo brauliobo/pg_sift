@@ -114,12 +114,7 @@ unsafe fn gkept_store(
         }
         let g = src.gmem[v];
         let k = gkept_new(src, cx, g, leaf, gleaf, gval, collid)?;
-        let (nmem, cb, cn, nwtok, tok) = copy_wbuf_cov_and_tokens(src, cx)?;
-        (*k).ntok = nwtok;
-        (*k).tok = tok;
-        (*k).ncov = nmem;
-        (*k).cb = cb;
-        (*k).cn = cn;
+        copy_wbuf_cov_and_tokens(&mut *k, src, cx)?;
         gkept_keep(k)?;
         src.gmem[v] = gkept_use_impl(src, k)?;
         Ok(())

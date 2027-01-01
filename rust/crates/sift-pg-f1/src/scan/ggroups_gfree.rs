@@ -13,14 +13,14 @@ use crate::scan::source::seg_nsb;
 use crate::scan::unit::col_nwords;
 use crate::scan::view_mem::sift_rs_scan_load_wbuf;
 use crate::scan::{
-    CSEG_OFF_ENTRY, CSEG_OFF_SCHEMA, ColCursorC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF, SIFT_GORD_PIN_MAX,
-    bit_test, cbatch_dead, cgord_free_cap, cgord_mem_cap, collate_is_c, cseg_decode_unit_leaves_try, cseg_gorder_group,
-    cseg_gorder_group_at_try, cseg_gorder_has, cseg_gorder_info_try, cseg_gorder_ngroups, cseg_gorder_slot,
-    cseg_live_rows_try, cseg_live_try, cseg_unit_fill_try, cseg_unit_view_try, cunit_keys_try, gkept_stat_bump,
-    host_fail, status_out,
+    ColCursorC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF, SIFT_GORD_PIN_MAX, bit_test, cbatch_dead, cgord_free_cap,
+    cgord_mem_cap, collate_is_c, cseg_decode_unit_leaves_try, cseg_gorder_group, cseg_gorder_group_at_try,
+    cseg_gorder_has, cseg_gorder_info_try, cseg_gorder_ngroups, cseg_gorder_slot, cseg_live_rows_try, cseg_live_try,
+    cseg_unit_fill_try, cseg_unit_view_try, gkept_stat_bump, host_fail, status_out,
 };
+use crate::seg::segment::Segment;
 use crate::table::col::api::SiftColSchema;
-use crate::wbuf::{SiftSegEntryC, cbatch_create_try};
+use crate::wbuf::cbatch_create_try;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -29,6 +29,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 const GFREE_HASH: usize = 64;
 #[repr(C)]
@@ -69,14 +70,7 @@ struct GOrdFree {
     hash: [u8; GFREE_HASH],
     slot: [GOrdSlot; SIFT_GORD_PIN_MAX],
 }
-#[inline]
-unsafe fn seg_entry(seg: *const sift_pg_col::host::types::SiftColSegmentC) -> *const SiftSegEntryC {
-    unsafe { (seg as *const u8).add(CSEG_OFF_ENTRY) as *const SiftSegEntryC }
-}
-#[inline]
-unsafe fn seg_schema(seg: *const sift_pg_col::host::types::SiftColSegmentC) -> *const SiftColSchema {
-    unsafe { ptr::read((seg as *const u8).add(CSEG_OFF_SCHEMA) as *const *const SiftColSchema) }
-}
+
 #[inline]
 fn gfree_home(g: i64) -> usize {
     (((g as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15u64)) >> 58) as usize
@@ -110,14 +104,10 @@ fn gfree_slot(f: &GOrdFree, g: i64) -> c_int {
     }
     -1
 }
-pub(crate) unsafe fn open_unit_view(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    u: u32,
-) -> Result<SiftCUnitViewC, SiftError> {
+pub(crate) unsafe fn open_unit_view(seg: Segment<'_>, u: u32) -> Result<SiftCUnitViewC, SiftError> {
     unsafe {
         let mut view = <SiftCUnitViewC as FromZeros>::new_zeroed();
-        let mut ok_view = false;
-        cseg_unit_view_try(seg, u, &mut view, &mut ok_view)?;
+        let ok_view = cseg_unit_view_try(seg, u, &mut view)?;
         if !ok_view {
             return Err(host_fail(|eb| damage_data_try(c"invalid column unit: unit does not parse".as_ptr(), eb)));
         }
@@ -125,7 +115,7 @@ pub(crate) unsafe fn open_unit_view(
     }
 }
 pub(crate) unsafe fn fill_unit_chunk_if_present(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    seg: Segment<'_>,
     u: u32,
     view: &SiftCUnitViewC,
     col: c_int,
@@ -139,7 +129,7 @@ pub(crate) unsafe fn fill_unit_chunk_if_present(
     Ok(())
 }
 pub(crate) unsafe fn seg_gorder_covers_all(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    seg: Segment<'_>,
     col: c_int,
     check_group: impl FnOnce(c_int) -> bool,
 ) -> Result<bool, SiftError> {
@@ -150,18 +140,14 @@ pub(crate) unsafe fn seg_gorder_covers_all(
         }
         let (mut entries, mut values, mut has) = (0u32, 0u32, false);
         cseg_gorder_info_try(seg, slot, &mut entries, &mut values, &mut has)?;
-        Ok(has && entries == (*seg_entry(seg)).ndocs as u32)
+        Ok(has && entries == (*seg).entry.ndocs as u32)
     }
 }
-unsafe fn gord_load_unit(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    u: u32,
-    f: &mut GOrdFree,
-) -> Result<bool, SiftError> {
+unsafe fn gord_load_unit(seg: Segment<'_>, u: u32, f: &mut GOrdFree) -> Result<bool, SiftError> {
     unsafe {
         let ref_u = &*(*seg).sbdir.add(u as usize);
-        let view = open_unit_view(seg, u)?;
-        let ncols = (*seg_schema(seg)).ncols_raw();
+        let mut view = open_unit_view(seg, u)?;
+        let ncols = seg.schema().ncols_raw();
         for col in 0..ncols {
             if col == f.leaf || col == f.gleaf {
                 fill_unit_chunk_if_present(seg, u, &view, col)?;
@@ -169,10 +155,11 @@ unsafe fn gord_load_unit(
         }
         let mut keys = vec![0u64; ref_u.nrows.max(1) as usize];
         let mut live = vec![0u64; col_nwords(ref_u.nrows).max(1)];
+        crate::core::unit_read::unit_keys(&mut view, ref_u.id, &mut keys)?;
         let values = unit_leaf(&view, f.leaf)?;
         let groups = if f.gleaf >= 0 { unit_leaf(&view, f.gleaf)? } else { None };
-        host_result!(cunit_keys_try(&view, ref_u.id, keys.as_mut_ptr()))?;
-        cseg_live_try(seg, u, live.as_mut_ptr())?;
+
+        cseg_live_try(seg, u, &mut live)?;
         let is_ovf = |leaf: &Option<(Chunk<'_>, _)>, r| leaf.as_ref().is_some_and(|(chunk, _)| chunk.ovf.get(r));
         let value = |leaf: &Option<(Chunk<'_>, Vec<i64>)>, r: u32| {
             leaf.as_ref().filter(|(chunk, _)| !chunk.nulls.get(r)).map(|(_, keys)| keys[r as usize])
@@ -215,7 +202,7 @@ unsafe fn gord_load_unit(
     }
 }
 pub(crate) unsafe fn gord_free_group_values_impl(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    seg: Segment<'_>,
     gcol: c_int,
     vals: *mut i64,
     n: &mut u64,
@@ -228,7 +215,7 @@ pub(crate) unsafe fn gord_free_group_values_impl(
             fill_unit_chunk_if_present(seg, u, &view, gcol)?;
             let mut live = vec![0u64; col_nwords(ref_u.nrows).max(1)];
             let leaf = unit_leaf(&view, gcol)?;
-            cseg_live_try(seg, u, live.as_mut_ptr())?;
+            cseg_live_try(seg, u, &mut live)?;
             for r in (0..ref_u.nrows).filter(|r| (live[(r / 64) as usize] >> (r % 64)) & 1 != 0) {
                 let Some((chunk, keys)) = leaf.as_ref().filter(|(chunk, _)| !chunk.nulls.get(r)) else {
                     return Ok(false);
@@ -260,8 +247,8 @@ unsafe fn gfree_open(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Res
             let c = segs.add(i);
             if (*c).gfree {
                 let mut live = 0u64;
-                cseg_live_rows_try((*c).seg, &mut live)?;
-                *tok.add(n as usize) = GFreeTokC { seg_gen: (*seg_entry((*c).seg)).r#gen, live };
+                cseg_live_rows_try(Segment::from_raw((*c).seg), &mut live)?;
+                *tok.add(n as usize) = GFreeTokC { seg_gen: (*(*c).seg).entry.seg_gen, live };
                 n += 1;
             }
         }
@@ -309,7 +296,7 @@ unsafe fn gfree_open(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Res
                 }
                 let nsb = seg_nsb(&*(*c).seg);
                 for u in 0..nsb {
-                    if !gord_load_unit((*c).seg, u, &mut f)? {
+                    if !gord_load_unit(Segment::from_raw((*c).seg), u, &mut f)? {
                         sift_r3_mcxt_delete(tmp);
                         return Ok(false);
                     }
@@ -364,7 +351,7 @@ pub(crate) unsafe fn gord_mem_load_impl(
         for i in 0..nseg as usize {
             let c = segs.add(i);
             if (*c).gfree {
-                free_rows += (*seg_entry((*c).seg)).ndocs;
+                free_rows += (*(*c).seg).entry.ndocs;
                 units += seg_nsb(&*(*c).seg);
             }
         }
@@ -395,8 +382,9 @@ pub(crate) unsafe fn gord_mem_load_impl(
             }
             let nsb = seg_nsb(&*(*c).seg);
             for u in 0..nsb {
-                let b = cbatch_create_try(cx, seg_schema((*c).seg))?;
-                host_result!(cseg_decode_unit_leaves_try((*c).seg, u, want.as_ptr(), b))?;
+                let seg = Segment::from_raw((*c).seg);
+                let b = cbatch_create_try(McxtRef::from_raw(cx), seg.schema())?;
+                host_result!(cseg_decode_unit_leaves_try(seg, u, &want, b))?;
                 *gb.add(ngb) = b;
                 ngb += 1;
             }
@@ -412,7 +400,7 @@ unsafe fn seg_head(c: &mut SiftColGroupsC, s: *mut GroupSegC, j: usize) -> Resul
             let segs = c.cursors;
             let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
             cseg_gorder_group_at_try(
-                (*segs.add(j)).seg,
+                Segment::from_raw((*segs.add(j)).seg),
                 (*s).slot,
                 (*s).at as u32,
                 &mut (*s).head,
@@ -443,10 +431,10 @@ pub unsafe fn sift_rs_col_gorder_groups_open(
                 let segs: *mut ColCursorC = src.seg;
                 let (mut freerows, mut nfree) = (0u64, 0);
                 for j in 0..nseg as usize {
-                    let seg = (*segs.add(j)).seg;
+                    let seg = Segment::from_raw((*segs.add(j)).seg);
                     if !cseg_gorder_has(seg, kcol) {
                         nfree += 1;
-                        freerows += (*seg_entry(seg)).ndocs;
+                        freerows += (*seg).entry.ndocs;
                         continue;
                     }
                     if !seg_gorder_covers_all(seg, kcol, |slot| cseg_gorder_group(seg, slot) == gcol)? {
@@ -483,7 +471,7 @@ pub unsafe fn sift_rs_col_gorder_groups_open(
                 }
                 (*c).seg = alloc_zero_in_typed::<GroupSegC>(cxt, nseg.max(1) as usize)?;
                 for j in 0..nseg as usize {
-                    let seg = (*segs.add(j)).seg;
+                    let seg = Segment::from_raw((*segs.add(j)).seg);
                     if !cseg_gorder_has(seg, kcol) {
                         continue;
                     }
@@ -509,7 +497,7 @@ pub unsafe fn sift_rs_col_gorder_groups_open(
                         }
                     }
                     for cur in sv.segs() {
-                        let seg = cur.seg;
+                        let seg = Segment::from_raw(cur.seg);
                         if !cseg_gorder_has(seg, kcol) && !gord_free_group_values_impl(seg, gcol, mb, &mut m)? {
                             return Ok(ptr::null_mut());
                         }

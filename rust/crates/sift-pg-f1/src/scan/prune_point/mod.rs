@@ -16,8 +16,9 @@ use crate::scan::{
     cseg_unit_of_block, cseg_unit_sb,
 };
 use crate::seg::SiftColSegmentC;
+use crate::seg::segment::Segment;
 use crate::wbuf::core_wbuf::corrupt_index;
-use crate::wbuf::{SiftSegEntryC, block_sb, key_block};
+use crate::wbuf::{block_sb, key_block};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::col::SIFT_COLS_STR;
@@ -132,13 +133,13 @@ unsafe fn point_lazy_adopt(c: &mut ColCursorC, i: c_int, keep: *mut u64) -> Resu
         Ok(())
     }
 }
-unsafe fn listed_unit(seg: *mut sift_pg_col::host::types::SiftColSegmentC, key: u64) -> Result<u32, SiftError> {
+unsafe fn listed_unit(seg: Segment<'_>, key: u64) -> Result<u32, SiftError> {
     unsafe {
         let u = cseg_unit_of_block(seg, key_block(key));
         if u == SIFT_CUNIT_UNKNOWN {
             return Err(invariant_err("sift_col: the addresses of a segment cut by key name no unit"));
         }
-        let sg = &*(seg as *const SiftColSegmentC);
+        let sg = &*seg;
         if u >= sg.nsb {
             let name = sift_pg_base::cstr::cstr_lossy(crate::col::pg_prim::sift_cpg_rel_name(sg.index));
             return Err(corrupt_index(format!(
@@ -157,9 +158,8 @@ unsafe fn emit_tids(
     n: u32,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let seg = c.seg;
-        let (nsb, flags, mut nptid, mut capptid, mut ptid) =
-            ((*(seg as *const SiftColSegmentC)).nsb, src.flags, src.nptid, src.capptid, src.ptid);
+        let seg = Segment::from_raw(c.seg);
+        let (nsb, flags, mut nptid, mut capptid, mut ptid) = (seg.nsb, src.flags, src.nptid, src.capptid, src.ptid);
         let nw = col_nwords(nsb as usize);
         let emit = (flags & SIFT_COLO_POINT_TIDS) != 0;
         c.prun = nptid;
@@ -180,7 +180,7 @@ unsafe fn emit_tids(
             let (u, e) = next_tid_unit_run(seg, tids, n, k, &mut last, &mut has)?;
             let run_len = e - k;
             let clean = if emit && bit_test(keep, u) && !(c.others && run_len > SIFT_CTID_FILTER) {
-                let dirty = crate::seg::core::unit_dirty(crate::seg::segment::Segment::from_raw(seg), u)?;
+                let dirty = crate::seg::core::unit_dirty(seg, u)?;
                 !dirty
             } else {
                 false
@@ -230,9 +230,9 @@ unsafe fn prune_point_tids(
     keep: *mut u64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let seg = c.seg;
+        let seg = Segment::from_raw(c.seg);
         let (nsb, seg_gen, flags, mcxt) = {
-            let sg = &*(seg as *const SiftColSegmentC);
+            let sg = &*seg;
             (sg.nsb, sg.entry.seg_gen, src.flags, src.mcxt)
         };
         let nw = col_nwords(nsb as usize);
@@ -311,8 +311,8 @@ unsafe fn intersect_tids(
     n: u32,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let seg = c.seg;
-        let (nsb, nptid, ptid) = ((*(seg as *const SiftColSegmentC)).nsb, src.nptid, src.ptid);
+        let seg = Segment::from_raw(c.seg);
+        let (nsb, nptid, ptid) = (seg.nsb, src.nptid, src.ptid);
         let nw = col_nwords(nsb as usize);
         let mut has = vec![0u64; nw];
         let mut last = u32::MAX;
@@ -344,7 +344,7 @@ unsafe fn intersect_tids(
     }
 }
 unsafe fn next_tid_unit_run(
-    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    seg: Segment<'_>,
     tids: *const u64,
     n: u32,
     k: u32,
@@ -365,7 +365,7 @@ unsafe fn next_tid_unit_run(
 unsafe fn gorder_tids_ok(src: &SiftColSourceC, c: &ColCursorC, group: bool) -> Option<u32> {
     let (keyed, flags, nptid) = unsafe {
         let sg = c.seg as *const SiftColSegmentC;
-        (cseg_keyed(ptr::addr_of!((*sg).entry).cast::<SiftSegEntryC>()), src.flags, src.nptid)
+        (cseg_keyed(&*sg), src.flags, src.nptid)
     };
     let flag_ok = if group {
         (flags & (SIFT_COLO_POINT_TIDS | SIFT_COLO_POINT_ROWS)) != 0
@@ -423,7 +423,7 @@ pub(crate) unsafe fn scan_prune_range_tids_impl(
     hi: i64,
     keep: *mut u64,
 ) -> Result<bool, SiftError> {
-    let seg = c.seg;
+    let seg = unsafe { Segment::from_raw(c.seg) };
     unsafe {
         prune_gorder_tids_with(
             src,

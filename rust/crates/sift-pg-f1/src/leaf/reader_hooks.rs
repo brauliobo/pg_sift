@@ -138,11 +138,11 @@ pub(crate) unsafe fn shape_test_try(
     unsafe { pg::raw::col_shape_test(def.cast(), u64::from(typid), i64::from(op), d as u64, mcxt, t.cast(), err) }.0
 }
 pub(crate) unsafe fn shape_apply_try(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     t: *const SiftColWTestC,
     sel: *mut crate::abi::ws::SiftColSelC,
 ) -> Result<bool, sift_host::SiftError> {
-    let c = unsafe { pg::col_shape_apply(unit.cast(), t.cast(), sel.cast()) }?;
+    let c = unsafe { pg::col_shape_apply(core::ptr::from_ref(unit).cast(), t.cast(), sel.cast()) }?;
     Ok(c != 0)
 }
 #[inline]
@@ -242,7 +242,7 @@ pub(crate) unsafe fn col_index_meta_try(
 }
 pub(crate) unsafe fn col_scan_note_try(
     index: &HostRel,
-    cs: *mut crate::abi::src::SiftColSourceC,
+    cs: &mut crate::abi::src::SiftColSourceC,
 ) -> Result<(), SiftError> {
     let settings = unsafe { pg::maintenance_settings(index.as_ptr().cast(), 0, 0) };
     if settings.8 && settings.9 {
@@ -265,15 +265,6 @@ pub(crate) unsafe fn srczone_preds_try(
 ) -> Result<c_int, sift_host::SiftError> {
     let c = unsafe { pg::srczone_preds(zones.cast(), mcxt, prune.cast(), i64::from(nprune), preds.cast()) }?;
     Ok(c as i64 as c_int)
-}
-pub(crate) unsafe fn col_unit_split_try(
-    cs: &mut crate::abi::src::SiftColSourceC,
-    unit: *const SiftColUnitC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::col_unit_split(cs, unit.cast()) }
-}
-pub(crate) unsafe fn col_unit_bridge_may_try(unit: *const SiftColUnitC, bridge: *const c_void) -> bool {
-    unsafe { pg::col_unit_bridge_may(unit.cast(), bridge.cast()) != 0 }
 }
 pub(crate) unsafe fn srcfold_bounds_try(
     quals: *const sift_abi::PgList,

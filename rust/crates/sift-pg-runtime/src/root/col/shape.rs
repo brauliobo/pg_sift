@@ -46,12 +46,18 @@ impl<'a> Unit<'a> {
         unsafe { sift_flip7_col_unit_def_shape(ptr::from_ref(self.0).cast(), col) }
     }
     fn filter(self, preds: &[SiftColPred], rows: &mut SiftColSel) -> bool {
-        let (unit, npreds) = (ptr::from_ref(self.0).cast(), preds.len() as c_int);
-        unsafe { b3_exports::sift_col_filter(unit, preds.as_ptr().cast(), npreds, ptr::from_mut(rows).cast()) }
+        let unit = ptr::from_ref(self.0).cast();
+        unsafe {
+            b3_exports::sift_col_filter(
+                &*unit,
+                opt_slice(preds.as_ptr().cast(), preds.len()),
+                &mut *ptr::from_mut(rows).cast(),
+            )
+        }
     }
     fn copy(self, rows: &SiftColSel) -> &'a mut SiftColSel {
         let unit = ptr::from_ref(self.0).cast();
-        unsafe { &mut *b3_exports::sift_colw_sel_copy(unit, ptr::from_ref(rows).cast()).cast() }
+        unsafe { &mut *b3_exports::sift_colw_sel_copy(&*unit, &*ptr::from_ref(rows).cast()).cast() }
     }
     fn empty_copy(self, rows: &SiftColSel) -> &'a mut SiftColSel {
         let copy = self.copy(rows);
@@ -60,7 +66,7 @@ impl<'a> Unit<'a> {
     }
     fn overflow_rows(self, col: c_int, rows: &SiftColSel, out: &mut SiftColSel) {
         let (unit, rows) = (ptr::from_ref(self.0).cast(), ptr::from_ref(rows).cast());
-        unsafe { b3_exports::sift_colw_ovf_rows(unit, col, rows, out.bits) };
+        unsafe { b3_exports::sift_colw_ovf_rows(&*unit, col, &*rows, out.bits) };
     }
     fn integers(self, col: c_int, rows: &SiftColSel) -> &'a [i64] {
         let mut vec = SiftColVecC::default();

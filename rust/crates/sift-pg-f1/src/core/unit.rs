@@ -263,10 +263,10 @@ pub(crate) fn keyed_load_inner(vr: &mut SiftCUnitViewC) -> Result<(), SiftError>
     }
     Ok(())
 }
-pub(crate) unsafe fn keyed_page_offsets_inner<'a>(v: *mut SiftCUnitViewC, p: u32) -> Result<&'a [u16], SiftError> {
+/// # Safety
+/// The keyed directory is loaded. Only the decoder writes to the page cache.
+pub(crate) unsafe fn keyed_page_offsets_inner(vr: &SiftCUnitViewC, p: u32) -> Result<&[u16], SiftError> {
     unsafe {
-        keyed_load_inner(&mut *v)?;
-        let vr = &mut *v;
         let np = vr.npages as usize;
         let rs = opt_slice(vr.rowstart, np + 1);
         let (r0, r1) = (rs[p as usize], rs[p as usize + 1]);
@@ -286,25 +286,24 @@ pub(crate) unsafe fn keyed_page_offsets_inner<'a>(v: *mut SiftCUnitViewC, p: u32
         if !get_packed(slice_bits, r1 - first, bits, &mut off) {
             return Err(keyed_corrupt_err());
         }
-        let koff = opt_slice_mut(vr.koff, vr.nrows as usize);
+        let koff = opt_slice_mut(vr.koff.add(r0 as usize), cnt);
         for r in r0..r1 {
             let o = off[(r - first) as usize];
             if o >= MAX_HEAP_TUPLES_PER_PAGE || (r > r0 && o <= off[(r - first - 1) as usize]) {
                 return Err(keyed_corrupt_err());
             }
-            koff[r as usize] = (o + 1) as u16;
+            koff[(r - r0) as usize] = (o + 1) as u16;
         }
         kdone[p as usize] = true;
         Ok(opt_slice(vr.koff.add(r0 as usize), cnt))
     }
 }
-pub(crate) unsafe fn page_offsets_all_inner(v: *mut SiftCUnitViewC) -> Result<(), SiftError> {
+#[cfg(feature = "host-pg")]
+pub(crate) unsafe fn page_offsets_all_inner(vr: &SiftCUnitViewC) -> Result<(), SiftError> {
     unsafe {
-        let vr = &mut *v;
         if !vr.keyed {
             return Ok(());
         }
-        keyed_load_inner(vr)?;
         let (nrows, npages) = (vr.nrows as usize, vr.npages as usize);
         let bits = (vr.kwidths >> 16) & 0xFF;
         let mut off = vec![0u32; nrows.max(1)];
@@ -314,18 +313,19 @@ pub(crate) unsafe fn page_offsets_all_inner(v: *mut SiftCUnitViewC) -> Result<()
         }
         let kdone = opt_slice_mut(vr.kdone, npages);
         let rs = opt_slice(vr.rowstart, npages + 1);
-        let koff = opt_slice_mut(vr.koff, nrows);
+
         for p in 0..npages {
             if kdone[p] {
                 continue;
             }
             let r0 = rs[p] as usize;
             let r1 = rs[p + 1] as usize;
+            let koff = opt_slice_mut(vr.koff.add(r0), r1 - r0);
             for r in r0..r1 {
                 if off[r] >= MAX_HEAP_TUPLES_PER_PAGE || (r > r0 && off[r] <= off[r - 1]) {
                     return Err(keyed_corrupt_err());
                 }
-                koff[r] = (off[r] + 1) as u16;
+                koff[r - r0] = (off[r] + 1) as u16;
             }
             kdone[p] = true;
         }
@@ -343,21 +343,16 @@ pub unsafe extern "C" fn sift_rs_cunit_keyed_load(v: *const SiftCUnitViewC, err:
         crate::guard::run_ffi(err, _f)
     }
 }
-pub unsafe fn sift_rs_cunit_page_offsets_all(v: *const SiftCUnitViewC) -> Result<(), SiftError> {
-    if v.is_null() {
-        return Ok(());
-    }
-    unsafe { page_offsets_all_inner(v.cast_mut()) }
-}
-pub unsafe fn sift_rs_cunit_page_offsets(v: *const SiftCUnitViewC, p: u32, offs: *mut u16) -> Result<(), SiftError> {
+#[cfg(feature = "host-pg")]
+pub(crate) unsafe fn sift_rs_cunit_page_offsets(
+    vr: &SiftCUnitViewC,
+    p: u32,
+    offs: &mut [u16; MAX_HEAP_TUPLES_PER_PAGE as usize],
+) -> Result<(), SiftError> {
     unsafe {
-        if v.is_null() || offs.is_null() {
-            return Ok(());
-        }
-        let vr = &*v;
         if vr.keyed {
-            let ko = keyed_page_offsets_inner(v.cast_mut(), p)?;
-            sift_pg_base::guard::write_slice(offs, ko.as_ref());
+            let ko = keyed_page_offsets_inner(vr, p)?;
+            offs[..ko.len()].copy_from_slice(ko);
         } else {
             let sl = page_sparse_len_inner(vr, p);
             let bm = if sl > 0 {
@@ -366,8 +361,7 @@ pub unsafe fn sift_rs_cunit_page_offsets(v: *const SiftCUnitViewC, p: u32, offs:
             } else {
                 None
             };
-            let dst = crate::guard::opt_slice_mut(offs, MAX_HEAP_TUPLES_PER_PAGE as usize);
-            page_offsets_plain(vr, p, bm, dst);
+            page_offsets_plain(vr, p, bm, offs);
         }
         Ok(())
     }

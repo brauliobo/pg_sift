@@ -7,7 +7,8 @@ use crate::host::f1::{
     sift_rs_col_open, sift_rs_cseg_unit_view, sift_rs_test_i64_contains, sift_rs_test_page_tombs,
     sift_rs_test_scope_floor_emit, sift_rs_test_sort_tombs_by_seq,
 };
-use crate::host::types::{SIFT_TOMB_DELETE, SiftColSegmentC, SiftColUnitC, SiftTombC};
+    use crate::host::types::{SIFT_TOMB_DELETE, SiftColSegmentC, SiftColUnitC, SiftTombC};
+use crate::host::types::{SIFT_TOMB_DELETE, SiftColSchema, SiftTombC};,
 use crate::leaves::testing;
 use crate::pg_prim::{
     sift_cpg_active_snap, sift_cpg_arg_i64_array, sift_cpg_arg_type, sift_cpg_col_open_index, sift_cpg_dir_read,
@@ -398,12 +399,13 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
                     unsafe { host_result!(sift_rs_col_next(src.cast(), &mut unit, &mut more)) }?;
                     more
                 } {
-                    let (mut seg, mut u) = (ptr::null_mut::<SiftColSegmentC>(), 0u32);
-                    if !unsafe { sift_col_unit_stored(&unit, &mut seg, &mut u) } {
+                    let Some((seg, u)) = (unsafe { sift_col_unit_stored(&unit) }) else {
                         continue;
-                    }
+                    };
                     let mut ok = false;
-                    unsafe { host_result!(sift_rs_cseg_unit_view(seg, u, &mut uv, &mut ok)) }?;
+                    unsafe {
+                        host_result!(sift_rs_cseg_unit_view(ptr::from_ref(seg).cast_mut(), u, &mut uv, &mut ok))
+                    }?;
                     if !ok {
                         continue;
                     }
@@ -437,7 +439,7 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
                         tm += own;
                     }
                     let d = [
-                        unsafe { (*seg).entry.seg_gen } as usize,
+                        seg.entry.seg_gen as usize,
                         unit.sb as usize,
                         usize::from(v_keyed),
                         v_nrows as usize,

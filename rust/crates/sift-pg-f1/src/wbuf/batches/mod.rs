@@ -26,7 +26,7 @@ use sift_abi::xid::{xid_follows, xid_follows_or_equals};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields;
-use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard, PgMemCtx};
 use sift_pg_base::zero::FromZeros;
 const SET_XOPEN: usize = 16;
 const BATCH_SETS: usize = 4;
@@ -390,8 +390,8 @@ fn set_fill(s: &mut BatchSetC, r: &mut SiftCWbufReaderC, f: &Fresh) -> Result<bo
                 }
                 bp
             } else {
-                let bp = cbatch_create_try(s.cx, s.schema)?;
-                cbatch_reset_try(bp, sb)?;
+                let bp = ptr::from_mut(cbatch_create_try(McxtRef::from_raw(s.cx), &*s.schema)?);
+                cbatch_reset_try(&mut *bp, sb)?;
                 if s.n == s.cap {
                     let new_cap = if s.cap > 0 { 2 * s.cap } else { 8 };
                     let bytes = (new_cap as usize) * size_of::<*mut SiftColBatchC>();
@@ -414,7 +414,7 @@ fn set_fill(s: &mut BatchSetC, r: &mut SiftCWbufReaderC, f: &Fresh) -> Result<bo
             set_note(s, h);
             let rec = RawRec { tid: h.tid, xmin: h.xmin, payload: crate::guard::opt_slice(h.payload, h.len as usize) };
             wbuf_decode_row_impl(r, &rec, &mut row)?;
-            cbatch_add_try(b, &row)?;
+            cbatch_add_try(&mut *b, &row)?;
         }
     }
     Ok(true)

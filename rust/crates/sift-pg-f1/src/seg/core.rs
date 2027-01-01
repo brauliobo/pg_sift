@@ -74,7 +74,7 @@ pub(crate) fn seg_read_stream<'a, const OPEN: bool>(
     dst: &'a mut [MaybeUninit<u8>],
 ) -> Result<&'a [u8], SiftError> {
     // SAFETY: `seg` is an open segment, and `dst` is valid for `dst.len()` bytes.
-    unsafe { sift_r3_sr_get_copy(seg.as_ptr(), off, dst.len(), dst.as_mut_ptr().cast())? };
+    unsafe { sift_r3_sr_get_copy(seg, off, dst)? };
     // SAFETY: successful stream reads initialize the entire destination.
     let dst = unsafe { opt_slice_mut::<u8>(dst.as_mut_ptr().cast(), dst.len()) };
     #[cfg(feature = "testing")]
@@ -304,7 +304,7 @@ pub(crate) unsafe fn cseg_open_impl(
                     h.seg_gen, h.ndocs, h.sb_lo, h.sb_hi, h.dictroot_n
                 )));
             }
-            sift_r3_sr_init(seg)?;
+            sift_r3_sr_init(&*seg)?;
             let stream = Stream::from_raw(seg);
             let size = payload_bytes(stream.npages());
             let secs = &h.sections;
@@ -387,7 +387,7 @@ pub(crate) unsafe fn cseg_close_impl(seg: *mut SiftColSegmentC) -> Result<(), Si
         release_buffer((*seg).state().live_pin.replace(INVALID_BUFFER));
         cseg_dict_release(crate::seg::segment::Segment::from_raw(seg))?;
         {
-            sift_r3_sr_release(seg);
+            sift_r3_sr_release(&*seg);
             Ok(())
         }
     }
@@ -530,7 +530,7 @@ pub(crate) fn cseg_unit_view(seg: Segment<'_>, u: u32, v: &mut SiftCUnitViewC) -
         return Ok(false);
     }
     // SAFETY: `v` and `seg` are valid for the unit view lifetime.
-    unsafe { sift_r3_set_unit_view_fill(v, seg.as_ptr(), u) };
+    unsafe { sift_r3_set_unit_view_fill(v, seg, u) };
     Ok(true)
 }
 pub(crate) fn unit_stored_dirty(seg: Segment<'_>, u: u32) -> Result<bool, SiftError> {
@@ -545,12 +545,12 @@ pub(crate) fn unit_stored_dirty(seg: Segment<'_>, u: u32) -> Result<bool, SiftEr
     }
     let idx = dir[u as usize].id - sb_lo;
     // SAFETY: `seg` is an open segment.
-    let b = unsafe { sift_r3_live_byte_kept(seg.as_ptr(), idx / 8)? };
+    let b = sift_r3_live_byte_kept(seg, idx / 8)?;
     Ok(((b >> (idx % 8)) & 1) != 0)
 }
 pub(super) fn scan_bound(seg: Segment<'_>, u: u32) -> bool {
     // SAFETY: the open segment holds the scan's deletion vector.
-    unsafe { sift_r3_dv_has_unit(seg.as_ptr(), u) }
+    unsafe { sift_r3_dv_has_unit(seg, u) }
 }
 pub(crate) fn unit_dirty(seg: Segment<'_>, u: u32) -> Result<bool, SiftError> {
     Ok(scan_bound(seg, u) || unit_stored_dirty(seg, u)?)
@@ -560,14 +560,14 @@ pub(crate) fn cseg_live(seg: Segment<'_>, u: u32, bits: &mut [u64]) -> Result<()
         return Err(seg_corrupt(format!("Unit {u} of {} is not a unit of this segment.", seg.nsb)));
     }
     // SAFETY: `seg` is an open segment.
-    let dv_bits = unsafe { sift_r3_dv_bits(seg.as_ptr(), u) };
+    let dv_bits = unsafe { sift_r3_dv_bits(seg, u) };
     let r = &seg.units()[u as usize];
     let n = r.nrows;
     let nw = crate::seg::net::col_nwords(n);
     let sl = &mut bits[..nw];
     if unit_stored_dirty(seg, u)? {
         // SAFETY: `seg` is open and `bits` has at least `nw` words.
-        unsafe { sift_r3_live_bits(seg.as_ptr(), r.rank_base, n, sl.as_mut_ptr(), nw as u32)? };
+        sift_r3_live_bits(seg, r.rank_base, n, sl)?;
     } else {
         let (live, padding) = sl.split_at_mut((n as usize).div_ceil(64));
         live.fill(u64::MAX);

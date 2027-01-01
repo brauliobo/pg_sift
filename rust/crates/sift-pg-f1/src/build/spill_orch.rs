@@ -342,7 +342,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
                     if unsafe { (*x).nrows } >= urows {
                         break 'outer;
                     }
-                    let row = unsafe { RowBatch::of(src) }.read(r, &mut values);
+                    let row = unsafe { RowBatch::of(&*src) }.read(r, &mut values);
                     if let Err(e) = unsafe { crate::core::batch_copy::batch_add_row(&mut *x, row.raw(), [0, 0]) } {
                         probe_err = Err(e);
                         break 'outer;

@@ -159,7 +159,7 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
             partial |= seg_partial;
             let roots = (seg.flags & SIFT_SEG_ROOTS) != 0;
             for &b in opt_slice(bs, n.max(0) as usize) {
-                scan_add_mem_impl(src, b, true, stamp, roots)?;
+                scan_add_mem_impl(src, &*b, true, stamp, roots)?;
             }
         }
         if partial {
