@@ -677,8 +677,7 @@ pub fn scope_placed(statement: PgRef<'_, PlannedStmt>) -> Result<Option<&'static
         return Ok(None);
     }
     let subplans = statement.subplans();
-    for (i, entry) in subplans.iter().enumerate() {
-        let Some(sub) = entry.and_then(PgRef::cast::<Plan>) else { continue };
+    for (i, sub) in subplans.indexed::<Plan>() {
         let id = (i + 1) as i32;
         if !plan_scans_scope(statement, &rels, sub)? {
             continue;

@@ -88,7 +88,8 @@ pub(super) fn bind_lists(plan: &mut ScopePlan<'_>, mapped: bool, with_facts: boo
     plan.lc_ncols = names.len() as i32;
     plan.lc_col_str.fill(-1);
     plan.lc_col_val.fill(-1);
-    for (at, (name, kind)) in names.of::<PgString>().zip(types).enumerate() {
+    for (at, name) in names.indexed::<PgString>() {
+        let Some(kind) = types.get(at) else { return Ok(None) };
         let name = name.sval().map_or(&[][..], |name| name.to_bytes());
         match kind {
             TEXTOID => plan.lc_col_str[at] = list_leaf(columns, &cube.str_leaf[..usize::from(cube.nstr)], &path, name),

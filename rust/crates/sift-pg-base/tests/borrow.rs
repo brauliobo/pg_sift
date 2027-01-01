@@ -195,3 +195,15 @@ fn callback_reborrows_stack_state() {
     }
     assert_eq!(value, 10);
 }
+
+#[test]
+fn subplan_ids_include_unused_slots() {
+    use sift_pg_base::sys::pg::Plan;
+    let first = node(NodeTag::T_Result, |_: &mut sift_pg_base::sys::pg::Result| {});
+    let last = node(NodeTag::T_Result, |_: &mut sift_pg_base::sys::pg::Result| {});
+    let mut slots = [cell(&*first), ListCell { ptr_value: ptr::null_mut() }, cell(&*last)];
+    let list = cells(NodeTag::T_List, &mut slots);
+    let plans = borrow(&*list).list().unwrap();
+    let ids = plans.indexed::<Plan>().map(|(slot, _)| slot + 1).collect::<Vec<_>>();
+    assert_eq!(ids, [1, 3]);
+}

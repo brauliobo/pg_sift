@@ -139,6 +139,11 @@ impl<'a> PgListRef<'a, Node> {
         self.iter().flatten().filter_map(PgRef::cast)
     }
 
+    /// Original cell positions, including slots occupied by NULL or other node types.
+    pub fn indexed<T: PgNodeType + 'a>(self) -> impl Iterator<Item = (usize, PgRef<'a, T>)> {
+        self.iter().enumerate().filter_map(|(slot, item)| Some((slot, item?.cast()?)))
+    }
+
     /// The list as a node; `None` when it is NIL.
     pub fn node(self) -> Option<PgRef<'a, Node>> {
         // SAFETY: a list that is not NIL begins with a `Node`.
