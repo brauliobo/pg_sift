@@ -79,7 +79,7 @@ pub(crate) unsafe fn lane_entry_rs(p: &SiftColPredC, out: &mut SiftSrcPruneC) ->
     }
 }
 pub(crate) unsafe fn shape_ways_rs(
-    index: *mut HostRel,
+    index: &HostRel,
     lay: *const SiftSrcLayoutC,
     q: *const c_void,
     ways: &mut Vec<SiftSrcPruneC>,
@@ -124,7 +124,9 @@ pub(crate) unsafe fn shape_ways_rs(
         }
         let cols_ptr = index_meta_copy_try(index)?.3;
         let def = cols_ptr.add((*l).id as usize);
-        let sc = pg::run(|err| pg::raw::col_shape_op(def.cast(), u64::from(opno), index.cast(), i64::from(col), err))?;
+        let sc = pg::run(|err| {
+            pg::raw::col_shape_op(def.cast(), u64::from(opno), index.as_ptr().cast(), i64::from(col), err)
+        })?;
         let shop = sc as i64 as c_int;
         if shop == 0 {
             return Ok(false);
@@ -170,7 +172,7 @@ pub(crate) unsafe fn shape_ways_rs(
     }
 }
 pub(crate) unsafe fn shape_qual_try(
-    index: *mut HostRel,
+    index: &HostRel,
     lay: *const SiftSrcLayoutC,
     q: *const c_void,
     out: *mut SiftSrcPruneC,
@@ -256,16 +258,16 @@ pub(crate) unsafe fn f1_rel_open_try(relid: u32, is_table: bool, out: *mut SiftF
 pub(crate) unsafe fn f1_rel_close_try(r: *const SiftF1RelC) -> Result<(), SiftError> {
     unsafe { pg::f1_rel_close(true, r.cast(), 0, false) }.map(|_| ())
 }
-pub(crate) unsafe fn table_relation_size_try(heap: *mut HostRel) -> Result<u64, sift_host::SiftError> {
-    let c = unsafe { pg::table_relation_size(heap) }?;
+pub(crate) unsafe fn table_relation_size_try(heap: &HostRel) -> Result<u64, sift_host::SiftError> {
+    let c = unsafe { pg::table_relation_size(heap.as_ptr()) }?;
     Ok(c)
 }
 pub(crate) unsafe fn f1_found_leaf_try(
-    rel: *mut HostRel,
+    rel: Option<&HostRel>,
     lay: *const SiftSrcLayoutC,
     attno: c_int,
 ) -> Result<*const SiftSrcLeafC, sift_host::SiftError> {
-    let c = unsafe { pg::f1_found_leaf(rel, lay.cast(), i64::from(attno)) }?;
+    let c = unsafe { pg::f1_found_leaf(rel.map_or(ptr::null_mut(), HostRel::as_ptr), lay.cast(), i64::from(attno)) }?;
     Ok(c as *const SiftSrcLeafC)
 }
 pub(crate) unsafe fn delta_next_try(s: *mut SiftF1SrcC) -> Result<bool, sift_host::SiftError> {
@@ -390,7 +392,7 @@ pub(crate) unsafe fn src_open_post_try(
     unsafe { pg::source_bind(s.cast(), scan.cast()) }
 }
 pub(crate) unsafe fn open_reader_key_range_try(
-    index: *mut HostRel,
+    index: &HostRel,
     bounds: *const SiftSrcBoundC,
     nbound: c_int,
     s: *const SiftF1SrcC,
@@ -398,8 +400,9 @@ pub(crate) unsafe fn open_reader_key_range_try(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut k = SrcKeysC { s, bound: bounds, nbound };
-        Ok(pg::run(|err| pg::raw::reader_col_key_range_by(index.cast(), (&raw mut k).cast(), keys_out.cast(), err))?
-            != 0)
+        Ok(pg::run(|err| {
+            pg::raw::reader_col_key_range_by(index.as_ptr().cast(), (&raw mut k).cast(), keys_out.cast(), err)
+        })? != 0)
     }
 }
 #[inline]

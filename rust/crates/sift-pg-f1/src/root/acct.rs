@@ -3,9 +3,7 @@ use crate::abi::pg_req::{RootArgument, RootFormat, RootStats};
 use crate::bm25::SiftSegEntry;
 use crate::common::corrupt_err;
 use crate::core::SiftCUnitViewC;
-use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, ERRCODE_WRONG_OBJECT_TYPE, cur_mcxt, dir_read_snap, pg_error, rel_meta_info,
-};
+use crate::root::pg_callbacks::{ERRCODE_WRONG_OBJECT_TYPE, cur_mcxt, dir_read_snap, pg_error, rel_meta_info};
 use crate::seg::core::{cseg_close_impl, cseg_open_impl, cseg_unit};
 use crate::seg::dict_exports::dict_stored;
 use crate::seg::net_exports::net_pages;
@@ -103,7 +101,7 @@ fn add_segment(seg: Segment<'_>, chunks: &mut [i64], dicts: &mut [i64], s: &mut 
     }
 }
 unsafe fn col_f1_sections_impl(
-    rel: *mut HostRel,
+    rel: &HostRel,
     rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
     cur_mcxt: *mut HostMemCtx,
     only_gen: i64,
@@ -120,7 +118,7 @@ unsafe fn col_f1_sections_impl(
                 if e.kind != SIFT_SEG_IMMUTABLE || (only_gen != 0 && (e.seg_gen as i64) != only_gen) {
                     continue;
                 }
-                let seg = cseg_open_impl(rel, e as *const SiftSegEntry, cur_mcxt)?;
+                let seg = cseg_open_impl(rel.as_ptr(), e as *const SiftSegEntry, cur_mcxt)?;
                 if schema_ptr.is_null() {
                     schema_ptr = (*seg).schema;
                     let nc = (*schema_ptr).ncols();
@@ -139,7 +137,7 @@ unsafe fn col_f1_sections_impl(
                 let ncols = sc.ncols();
                 for c in 0..ncols {
                     let def_ptr = sc.cols_ptr().add(c).cast_mut().cast::<u8>();
-                    let r_ln = pg_leaf!(RootFormat; i32s_0: 6, p0: rel, p2: def_ptr).try_run()?;
+                    let r_ln = pg_leaf!(RootFormat; i32s_0: 6, p0: rel.as_ptr(), p2: def_ptr).try_run()?;
                     let lname = (!r_ln.p1.is_null()).then(|| CStr::from_ptr(r_ln.p1.cast()));
                     emit_row(rsi, &mut total, b"chunks\0", lname, chunks[c])?;
                     if dicts[c] > 0 {
@@ -170,9 +168,9 @@ unsafe fn col_f1_sections_impl(
             if only_gen != 0 {
                 return Ok(());
             }
-            let r_fr = pg_leaf!(RootStats; i32s_0: 0, p0: rel).try_run()?;
+            let r_fr = pg_leaf!(RootStats; i32s_0: 0, p0: rel.as_ptr()).try_run()?;
             let free_blocks = r_fr.i64s_0;
-            let r_nb = pg_leaf!(RootFormat; i32s_0: 14, p0: rel).try_run()?;
+            let r_nb = pg_leaf!(RootFormat; i32s_0: 14, p0: rel.as_ptr()).try_run()?;
             let rel_blocks = i64::from(r_nb.u32s_1);
             emit_row(rsi, &mut total, b"free\0", None, free_blocks * (BLCKSZ as i64))?;
             let size = rel_blocks * (BLCKSZ as i64);
@@ -191,13 +189,13 @@ unsafe fn run_sections_sql(fcinfo: *mut sift_abi::HostCallInfo, has_gen_arg: boo
         let r_arg = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b1: has_gen_arg).try_run()?;
         let relid = r_arg.u32s_0;
         let only_gen = if has_gen_arg { r_arg.i64s_0 } else { 0 };
-        let rel = super::pg_callbacks::relation_open(relid, ACCESS_SHARE_LOCK, true)?;
+        let rel = super::pg_callbacks::relation_open(relid)?;
         let res = (|| -> Result<(), SiftError> {
-            let meta = rel_meta_info(rel.cast())?;
+            let meta = rel_meta_info(&rel)?;
             let ok = if meta.relkind == b'i' as c_char {
                 meta.is_col_index
             } else if meta.relkind == b'r' as c_char {
-                crate::pg::pg_try_call(|| crate::pg::externs::sift_tbl_is_table(rel))?
+                crate::pg::pg_try_call(|| crate::pg::externs::sift_tbl_is_table(rel.as_ptr()))?
             } else {
                 false
             };
@@ -211,19 +209,19 @@ unsafe fn run_sections_sql(fcinfo: *mut sift_abi::HostCallInfo, has_gen_arg: boo
                 );
             }
             if meta.relkind == b'i' as c_char {
-                crate::pg::pg_try_call(|| crate::bm25::bm25::sift_inspect_require_ready(rel))?;
+                crate::pg::pg_try_call(|| crate::bm25::bm25::sift_inspect_require_ready(rel.as_ptr()))?;
             }
             crate::pg::pg_try_call(|| crate::bm25::bm25::sift_check_inspect(meta.oid))?;
             let r_srf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b5: true).try_run()?;
             let rsi = r_srf.p1;
-            let r_nb = pg_leaf!(RootFormat; i32s_0: 14, p0: rel).try_run()?;
+            let r_nb = pg_leaf!(RootFormat; i32s_0: 14, p0: rel.as_ptr()).try_run()?;
             if r_nb.u32s_1 != 0 {
                 let cx = cur_mcxt();
-                col_f1_sections_impl(rel.cast(), rsi.cast(), cx, only_gen)?;
+                col_f1_sections_impl(&rel, rsi.cast(), cx, only_gen)?;
             }
             Ok(())
         })();
-        let _ = super::pg_callbacks::relation_close(rel, ACCESS_SHARE_LOCK);
+        drop(rel);
         res
     }
 }

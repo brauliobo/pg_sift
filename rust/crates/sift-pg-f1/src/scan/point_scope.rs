@@ -1,6 +1,5 @@
 use crate::abi::src::SiftColSourceC;
 use crate::abi::ws::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SiftColSelC, SiftColUnitC, col_nwords};
-use crate::common::host_out;
 use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::ctest::SiftColPredC;
@@ -8,7 +7,7 @@ use crate::core::unit_read::sift_cunit_find_rows;
 use crate::scan::unit::ScanUnit;
 use crate::scan::{
     SIFT_COLO_NOWBUF, SIFT_CUNIT_UNKNOWN, SIFT_CWBUF_LOOKUP_MAX, bit_set, bit_test, scope_columns_try,
-    scope_groups_try, scope_key_pairs_try, scope_members_try, sift_cpg_rel_nblocks,
+    scope_groups_try, scope_key_pairs_try, scope_members_try,
 };
 use crate::seg::SiftColSegmentC;
 use crate::table::col::api::SiftColDef;
@@ -23,6 +22,7 @@ use sift_abi::col::{
 use sift_abi::ffi::{CItemPointerData, CSiftScopePair};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::RelFields;
 pub unsafe fn scan_ptid_merge_runs(a: *mut u64, n: u32) {
     let len = n as usize;
     if len <= 1 {
@@ -78,8 +78,7 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
     unsafe {
         *n_out = 0;
         *out = ptr::null_mut();
-        let (flags, index, heap, schema, src_mcxt, dir) =
-            (src.flags, src.index, src.heap, src.schema, src.mcxt, src.dir);
+        let (flags, index, schema, src_mcxt, dir) = (src.flags, src.storage(), src.schema, src.mcxt, src.dir);
         if (flags & SIFT_COLO_NOWBUF) == 0 {
             return Ok(());
         }
@@ -94,7 +93,7 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
                 continue;
             }
             let (mut m, mut r, mut t) = (0u32, 0u64, ptr::null_mut());
-            sift_rs_cwbuf_lookup(index, &*seg, schema, &*p, src_mcxt, &mut m, &mut r, &mut t)?;
+            sift_rs_cwbuf_lookup(index.as_ptr(), &*seg, schema, &*p, src_mcxt, &mut m, &mut r, &mut t)?;
             rows += r;
             if m > 0 {
                 let sl = crate::guard::opt_slice(t, m as usize);
@@ -106,7 +105,7 @@ pub unsafe fn sift_rs_col_wbuf_lookup(
             return Ok(());
         }
         if !all.is_empty() {
-            let nblocks: u32 = host_out(0, |output, err| sift_cpg_rel_nblocks(heap, output, err))?;
+            let nblocks = src.heap().blocks()?;
             all.retain(|tid| {
                 let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
                 blk < nblocks
@@ -292,7 +291,7 @@ pub fn sift_scope_pairs_distinct(p: &mut [CSiftScopePair], n: u64) -> u64 {
     k as u64
 }
 pub unsafe fn sift_rs_scope_columns(
-    index: *mut HostRel,
+    index: &HostRel,
     key_name: *const c_char,
     kept: *mut c_int,
     all: *mut c_int,
@@ -302,8 +301,8 @@ pub unsafe fn sift_rs_scope_columns(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_groups(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     ord: c_int,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     snap: *mut sift_abi::HostSnap,
@@ -319,8 +318,8 @@ pub unsafe fn sift_rs_scope_groups(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_members(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     key_name: *const c_char,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     snap: *mut sift_abi::HostSnap,
@@ -338,8 +337,8 @@ pub unsafe fn sift_rs_scope_members(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scope_key_pairs(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     key_name: *const c_char,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     snap: *mut sift_abi::HostSnap,

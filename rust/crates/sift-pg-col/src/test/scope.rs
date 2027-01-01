@@ -171,7 +171,7 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
         let idx = open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
         let r = (|| -> Result<(), SiftError> {
             let mut log = ptr::null_mut();
-            unsafe { sift_rs_col_log(idx.cast(), true, &mut log) }?;
+            unsafe { sift_rs_col_log(&*idx.cast(), true, &mut log) }?;
             if log.is_null() {
                 return Ok(());
             }
@@ -330,7 +330,7 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
         let r = (|| -> Result<usize, SiftError> {
             let mut log = ptr::null_mut();
             if unsafe { crate::am::tramps::sift_col_is_index(idx) } {
-                unsafe { sift_rs_col_log(idx, true, &mut log) }?;
+                unsafe { sift_rs_col_log(&*idx, true, &mut log) }?;
             }
             if log.is_null() {
                 let rname = unsafe { (*idx).name() };
@@ -380,7 +380,7 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
         unsafe { host_result!(sift_cpg_table_open(hoid, ACCESS_SHARE, &mut heap)) }?;
         let r = (|| -> Result<(), SiftError> {
             let mut log = ptr::null_mut();
-            unsafe { sift_rs_col_log(idx.cast(), true, &mut log) }?;
+            unsafe { sift_rs_col_log(&*idx.cast(), true, &mut log) }?;
             let test_tomb_info = unsafe { testing::sift_cm_test_tomb_info(log.cast()) };
             let (ents, recent, nents, nrec) = (
                 test_tomb_info.entries.cast(),

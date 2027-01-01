@@ -1,7 +1,7 @@
 use crate::abi::pg_req::{RootPage, RootWriteBuffer};
 use crate::conn::SIFT_TOMB_KEPT;
 use crate::root::am::{batch_hook_impl, stmt_cid_impl};
-use crate::root::pg_callbacks::{NO_LOCK, ROW_EXCLUSIVE_LOCK, rel_meta_info, test_flag, xid_op};
+use crate::root::pg_callbacks::{rel_meta_info, test_flag, xid_op};
 use crate::root::tomblog::col_log_appender_impl;
 use crate::root::tombstone_vacuum::{sup_prep_rs, sup_probe_rs};
 use crate::track::{INVALID_OID, SIFT_TOMB_DELETE, SIFT_TOMB_UPDATE, SiftTombC, tid_to_key};
@@ -82,20 +82,24 @@ fn flush_slot(slot: &mut HeldSlot) -> Result<(), SiftError> {
         }
         let (idx_oid, rn) = (slot.index, slot.relnumber);
         let drained = core::mem::take(&mut slot.ents);
-        let idx = super::pg_callbacks::try_relation_open(idx_oid, ROW_EXCLUSIVE_LOCK)?;
-        if idx.is_null() {
+        let Some(idx) = sift_pg_base::pg::OpenRel::<sift_abi::HostRel>::existing(
+            idx_oid,
+            sift_pg_base::pg::LockMode::ROW_EXCLUSIVE,
+        )?
+        else {
             return Ok(());
-        }
+        };
+        let idx = idx.locked_to_commit();
         let res = (|| -> Result<(), SiftError> {
-            let meta = rel_meta_info(idx.cast())?;
+            let meta = rel_meta_info(&idx)?;
             if meta.relnum == rn {
                 let _r_fl =
-                pg_leaf!(RootWriteBuffer; i32s_0: 5, p0: idx, p1: drained.as_ptr().cast_mut(), i32s_2: drained.len() as i32).try_run()?
+                pg_leaf!(RootWriteBuffer; i32s_0: 5, p0: idx.as_ptr(), p1: drained.as_ptr().cast_mut(), i32s_2: drained.len() as i32).try_run()?
             ;
             }
             Ok(())
         })();
-        let _ = super::pg_callbacks::relation_close(idx, NO_LOCK);
+        drop(idx);
         res
     }
 }
@@ -121,7 +125,7 @@ pub(crate) fn tombs_discard_impl() {
 }
 pub(crate) fn tomb_hold_impl(index: &sift_abi::HostRel, ent: &SiftTombC) -> Result<(), SiftError> {
     unsafe {
-        let meta = rel_meta_info(index.as_ptr())?;
+        let meta = rel_meta_info(index)?;
         if meta.known_out {
             return Ok(());
         }
@@ -170,13 +174,13 @@ fn journal_hold(index: &sift_abi::HostRel, keytype: u32, val: u64) -> Result<(),
         Ok(())
     }
 }
-pub(crate) unsafe fn is_speculative_impl(heap: *mut sift_abi::HostRel, blk: u32, off: u16) -> Result<bool, SiftError> {
-    let r = unsafe { pg_leaf!(RootPage; i32s_0: 0, p0: heap, u32s_0: blk, u32s_1: u32::from(off)).try_run()? };
+pub(crate) unsafe fn is_speculative_impl(heap: &sift_abi::HostRel, blk: u32, off: u16) -> Result<bool, SiftError> {
+    let r = unsafe { pg_leaf!(RootPage; i32s_0: 0, p0: heap.as_ptr(), u32s_0: blk, u32s_1: u32::from(off)).try_run()? };
     Ok(r.b0)
 }
 pub(crate) unsafe fn supersede_impl(
-    index: *mut sift_abi::HostRel,
-    heap: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
     values: *const usize,
     isnull: *const bool,
     new_blk: u32,
@@ -208,8 +212,8 @@ pub(crate) unsafe fn supersede_impl(
                         flags: 0,
                         seq: 0,
                     };
-                    tomb_hold_impl(&*index, &ent)?;
-                    journal_hold(&*index, p.key_typid, *values.add((p.attno - 1) as usize) as u64)?;
+                    tomb_hold_impl(index, &ent)?;
+                    journal_hold(index, p.key_typid, *values.add((p.attno - 1) as usize) as u64)?;
                 }
                 return Ok(());
             }
@@ -217,7 +221,7 @@ pub(crate) unsafe fn supersede_impl(
         let (found, old_blk, old_off) =
             sup_probe_rs(index, heap, p.uoid, p.is_heap_am, p.attno, p.hatt, values, new_blk, new_off, succ)?;
         if found {
-            journal_hold(&*index, p.key_typid, *values.add((p.attno - 1) as usize) as u64)?;
+            journal_hold(index, p.key_typid, *values.add((p.attno - 1) as usize) as u64)?;
         }
         let xid2 = xid_op(1)?;
         let cid2 = stmt_cid_impl()?;

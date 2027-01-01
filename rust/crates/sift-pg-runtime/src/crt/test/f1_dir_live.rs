@@ -95,9 +95,10 @@ pub(super) fn run_live_repair(fc: &HostCallInfo) -> CtResult<()> {
                 srf_put(fc, &v, &n)
             };
             let mut aud = CSiftLiveAudit::default();
+            let pages = crate::f1::lane::live::LivePages::from_index(&idx, &l);
             let run_pass = |repair: bool, stage: &str, dr: i32, aud: &mut CSiftLiveAudit| -> CtResult<()> {
                 let pass = if repair { sift_rs_f1_live_repair } else { sift_rs_f1_live_audit };
-                *aud = pass(&l, &units)?;
+                *aud = pass(&pages, &units)?;
                 if dr >= -1 {
                     put_stage(stage, aud, dr)?;
                 }

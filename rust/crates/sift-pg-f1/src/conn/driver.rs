@@ -49,9 +49,8 @@ pub(crate) fn sift_rs_conn_lifecycle(heap: &HostRel, index: &HostRel, start: boo
 }
 pub(crate) fn alter_connections(index: &HostRel) -> Result<(), SiftError> {
     let heap = cpg::open_table_of(index)?;
-    let step = sift_rs_conn_lifecycle(unsafe { &*heap }, index, false)
-        .and_then(|()| sift_rs_conn_lifecycle(unsafe { &*heap }, index, true));
-    step.and(unsafe { crate::root::pg_callbacks::table_close(heap, crate::abi::consts::NO_LOCK) })
+    sift_rs_conn_lifecycle(&heap, index, false)?;
+    sift_rs_conn_lifecycle(&heap, index, true)
 }
 pub unsafe fn sift_rs_conn_leaves(
     index: &HostRel,
@@ -234,7 +233,7 @@ pub(crate) fn sift_rs_conn_fill_srf(index: &HostRel, fc: &sift_abi::HostCallInfo
     let mut filled = [0i64; SIFT_CONN_MAX_CONNECTIONS];
     if nspecs > 0 {
         let (_, segs, nsegs, _, _, _, _, _, _) =
-            unsafe { crate::root::pg_callbacks::dir_read_snap(index.as_ptr(), 0, false, false)? };
+            unsafe { crate::root::pg_callbacks::dir_read_snap(index, 0, false, false)? };
         let mcxt = unsafe { crate::root::pg_callbacks::cur_mcxt() };
         for e in unsafe { opt_slice(segs, nsegs.max(0) as usize) } {
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_UNIT) != 0 {

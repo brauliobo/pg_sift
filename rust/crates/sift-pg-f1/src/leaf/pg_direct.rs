@@ -19,7 +19,7 @@ use sift_abi::{
 use sift_host::SiftError;
 use sift_pg_base::pg::{ast, buf, externs as pg_externs, server as pg_server};
 use sift_pg_base::sys as pg_sys;
-use sift_pg_sys::pg::{BoolExpr, Const, Expr, FromExpr, IndexPath, Path, ScanKeyData, TIDBitmap, Tuplestorestate};
+use sift_pg_sys::pg::{BoolExpr, Const, Expr, FromExpr, IndexPath, Path, ScanKeyData, TIDBitmap};
 
 pub(crate) mod raw_direct {
     use super::*;
@@ -50,8 +50,6 @@ pub(crate) mod raw_direct {
         pub(crate) f1_src_put_f8_int(ptr: *mut SiftF1Src, num: i64, num2: i64, value: f64) -> ((), ()) => crate::engine::pg::src_docs::sift_f1_src_put_f8_int(ptr.cast::<crate::abi::src::SiftF1SrcC>().as_mut(), num as c_int, num2 as c_int, value);
         pub(crate) f1_att_leaf(lay: *const SiftSrcLayout, col: i64) -> (*mut SiftSrcLeaf, ptr::null_mut()) => crate::store_run::sift_f1_att_leaf(lay.cast(), col as c_int).cast::<sift_abi::handles::SiftSrcLeaf>().cast_mut();
         pub(crate) col_choices_say(ptr: *mut HostRel) -> ((), ()) => crate::build::pg::choices_par::sift_col_choices_say(&*ptr);
-        pub(crate) col_pagg_hash(ptr: *mut HostRel) -> (u64, 0) => u64::from(crate::root::rel::sift_col_pagg_hash(ptr));
-        pub(crate) col_log(src: *mut HostRel) -> (*mut HostF1Log, ptr::null_mut()) => crate::root::tomblog::sift_col_log(src).cast();
         pub(crate) cdict_match(ptr: *mut SiftCDict, op: i64, c_val: *const SiftColValue, lut: *mut u64) -> ((), ()) => { sift_pg_table::col::dict_order::sift_cdict_match(ptr.cast(), op as c_int, c_val.cast(), 1, lut); };
         pub(crate) cgord_str_order(ptr: *const c_char, alen: u64, ptr2: *const c_char, blen: u64, collid: u64) -> (u64, 0) => sift_pg_table::col::gorder::meta::sift_cgord_str_order(ptr, alen as u32, ptr2, blen as u32, collid as u32) as i64 as u64;
         pub(crate) cseg_decode_unit_leaves(seg: *mut sift_pg_col::host::types::SiftColSegmentC, value: u64, want: *const bool, ptr: *mut SiftColBatch) -> ((), ()) => crate::leaf::segment_exports::sift_cseg_decode_unit_leaves(seg.cast(), value as u32, want, ptr.cast());
@@ -78,7 +76,6 @@ pub(crate) mod raw_direct {
         pub(crate) conn_keyset_has_one(fc: *mut SiftConnKeySet, num: i64) -> (u64, 0) => u64::from(crate::conn::keys_probe::sift_conn_keyset_has_one(fc, num));
         pub(crate) keymap_hold(km: *mut sift_pg_base::abi::engine::CSiftKeyMap) -> ((), ()) => crate::host::sift_keymap_hold(km);
         pub(crate) keymap_release(km: *mut sift_pg_base::abi::engine::CSiftKeyMap) -> ((), ()) => crate::host::sift_keymap_release(km);
-        pub(crate) col_log_header(flag: bool, ptr: *mut HostRel) -> (*mut HostF1Log, ptr::null_mut()) => if flag { crate::root::tomblog::sift_col_log_header(ptr).cast() } else { crate::root::tomblog::sift_col_log(ptr).cast() };
         pub(crate) tomb_find_seg(snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot, ptr: *mut HostRel) -> (u64, 0) => if !crate::tomb::runtime::sift_tomb_find_seg(snap.cast()).is_null() { crate::tomb::page_access::sift_tomb_entries(ptr, snap) } else { 0 };
         pub(crate) tomb_set_format(ptr: *mut HostRel, fmt: u64) -> ((), ()) => { crate::tomb::page_access::sift_tomb_set_format(ptr, fmt as u8); pg_externs::CacheInvalidateRelcache(ptr); };
         pub(crate) col_stmt_cid() -> (u64, 0) => u64::from(crate::root::am::sift_col_stmt_cid());
@@ -180,9 +177,7 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) f1_src_tid_narrow(ptr: *mut SiftF1Src, ptr2: *mut SiftAggBatch) -> u64 => u64::from(crate::engine::pg::src_jsonb::sift_f1_src_tid_narrow(&mut *ptr.cast(), &mut *ptr2.cast()));
     pub(crate) f1_src_bridge_begin(ptr: *mut SiftF1Src, bridge: *const SiftTidBridge) -> () => crate::store::eng_tbl::sift_f1_src_bridge_begin(&mut *ptr.cast(), bridge.as_ref());
     pub(crate) parallel_quals(ptr: *mut HostRel, keys: *const ScanKeyData, nkeys: i64) -> *mut PgList => sift_pg_col::fold_driver::sift_srcfold_scankey_quals(ptr, keys.cast_mut(), nkeys as c_int);
-    pub(crate) col_log_create(ptr: *mut HostRel) -> () => crate::root::tomblog::sift_col_log_create(ptr);
     pub(crate) col_track_index_live(indexoid: u64) -> u64 => u64::from(sift_pg_col::am::connection_api::sift_col_track_index_live(indexoid as u32));
-    pub(crate) col_track_old_keys(ptr: *mut HostRel, heap: *mut HostRel, old_rel: *mut HostRel, old_rows: *mut Tuplestorestate, tombstone: bool) -> () => crate::root::rowkey::sift_col_track_old_keys(ptr, heap, old_rel, old_rows, tombstone);
     pub(crate) ktab_spec(schema: *const SiftColSchema, spec: *mut SiftCPaggSpec) -> () => sift_pg_table::col::ktab::sift_ktab_spec(&*schema.cast(), &mut *spec.cast());
     pub(crate) colk_first_unit(ctx: *const OrderCtx, seg: *mut SiftColSegment, lo: *const BoundKey) -> u64 => u64::from(crate::store::eng::sift_colk_first_unit(&*ctx.cast(), &*seg, &*lo.cast()));
     pub(crate) colk_unit_head(ctx: *const OrderCtx, seg: *mut SiftColSegment, value: u64, bk: *mut BoundKey) -> () => crate::store::eng::sift_colk_unit_head(&*ctx.cast(), &*seg, value as u32, &mut *bk.cast());
@@ -203,18 +198,6 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) operator_name(operator_oid: u32) -> *mut c_char => sift_pg_agg_exec::abi::pg_sys::get_opname(operator_oid);
     pub(crate) bms_copy(ptr2: *mut PgBitmapset) -> *mut PgBitmapset => sift_pg_agg_exec::shared::externs::bms_copy(ptr2);
     pub(crate) bms_del_member(fk: *mut PgBitmapset, num: i32) -> *mut PgBitmapset => sift_pg_agg_exec::shared::externs::bms_del_member(fk, num);
-}
-
-#[inline]
-pub(crate) unsafe fn relation_locator(loc: *mut c_void, ptr: *const HostRel) -> (u64, *mut CRelFileLocator) {
-    unsafe {
-        let l = pg_sys::pg_layout();
-        let out = loc.cast::<CRelFileLocator>();
-        (*out).spc_oid = ptr.byte_add(l.relation_spc).cast::<u32>().read_unaligned();
-        (*out).db_oid = ptr.byte_add(l.relation_db).cast::<u32>().read_unaligned();
-        (*out).rel_number = ptr.byte_add(l.relation_number).cast::<u32>().read_unaligned();
-        (0, out)
-    }
 }
 
 pub(crate) unsafe fn inspect_node(

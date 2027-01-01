@@ -260,7 +260,7 @@ pub unsafe fn sift_rs_test_seg_inspect(
 }
 pub unsafe fn sift_rs_test_part_bounds(
     rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
-    index: *mut HostRel,
+    index: &HostRel,
     mcxt: *mut HostMemCtx,
     segs: *const SiftSegEntry,
     parts: *const SiftDirPartC,
@@ -287,7 +287,7 @@ pub unsafe fn sift_rs_test_part_bounds(
             }
             let (mut from_lo, mut below_next) = (true, true);
             for e in pk.first..(pk.first + pk.n) {
-                with_open_seg(index, segs.add(e as usize), mcxt, |seg| {
+                with_open_seg(index.as_ptr(), segs.add(e as usize), mcxt, |seg| {
                     let mut ok2 = false;
                     let ok1 = host_out(false, |ok1, eb| rows_within(seg.as_ptr(), &lo, ptr::null(), ok1, eb))?;
                     (host_result!(rows_within(

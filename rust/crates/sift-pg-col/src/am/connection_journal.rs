@@ -65,7 +65,7 @@ pub unsafe fn sift_r3_conn_jrnl_covers_info_try(heap: &HostRel, index: &HostRel)
         out.format_major = major;
         out.track_ctid = tctid;
         if major != COL_FORMAT2_MAJOR && !tctid {
-            let key = crate::host::f1::row_key_attno_impl(index.as_ptr(), heap.as_ptr())?;
+            let key = crate::host::f1::row_key_attno_impl(index, heap)?;
             if key > 0 && attribute_info(cm_rel_info(heap.as_ptr()).desc, key).not_null {
                 out.key_not_null_validated =
                     host_out(false, |o, eb| access::sift_cm_not_null(u64::from(heap.oid()), i64::from(key), o, eb))?;

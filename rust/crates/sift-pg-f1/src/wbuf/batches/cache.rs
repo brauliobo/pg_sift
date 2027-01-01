@@ -1,5 +1,4 @@
 use super::*;
-use sift_abi::ffi::CRelFileLocator;
 pub(crate) unsafe fn sift_rs_cwbuf_batches(
     index: *mut HostRel,
     entry: *const SiftSegEntryC,
@@ -97,8 +96,7 @@ fn set_new(
     unsafe {
         let cx = allocset_cache_try(ptr::null_mut(), c"sift cache write buffer batch set".as_ptr())?;
         let s_ptr = pg_alloc(cx, size_of::<BatchSetC>(), 8, true)? as *mut BatchSetC;
-        let mut loc = CRelFileLocator::default();
-        rel_locator(index.as_ptr().cast(), &mut loc);
+        let loc = index.locator();
         let sr = &mut *s_ptr;
         sr.cx = cx;
         sr.schema = schema;
@@ -165,7 +163,7 @@ fn set_settle(s: &mut BatchSetC, index: &HostRel) -> Result<bool, SiftError> {
             let (hs, cx) = (sl.hs, sl.cx.as_ref());
             let stamps = crate::guard::opt_slice_mut(sl.p, sl.n.max(0) as usize);
             for st in stamps {
-                let lsn = read_wbuf_page_try(index.as_ptr(), st.blk, s.seg_gen, page.as_mut_ptr())?;
+                let lsn = read_wbuf_page_try(index, st.blk, s.seg_gen, page.as_mut_ptr())?;
                 let ok =
                     if stamp_same(index, hs, &page, st)? { true } else { stamp_new_dead(&page, st, hs, cx, &mut dk)? };
                 st.lsn = lsn;
@@ -207,8 +205,7 @@ fn set_settle(s: &mut BatchSetC, index: &HostRel) -> Result<bool, SiftError> {
 }
 fn set_kept_for(index: &HostRel, entry: &SiftSegEntryC) -> Option<NonNull<BatchSetC>> {
     unsafe {
-        let mut loc = CRelFileLocator::default();
-        rel_locator(index.as_ptr().cast(), &mut loc);
+        let loc = index.locator();
         BCACHE.with(|cell| {
             cell.borrow().sets.iter().flatten().copied().find(|&s| {
                 let sr = s.as_ref();
@@ -220,8 +217,7 @@ fn set_kept_for(index: &HostRel, entry: &SiftSegEntryC) -> Option<NonNull<BatchS
 pub unsafe fn sift_cwbuf_batches_forget(index: *mut HostRel) {
     let to_drop: Vec<_> = unsafe {
         let Some(idx) = index.as_ref() else { return };
-        let mut loc = CRelFileLocator::default();
-        rel_locator(idx.as_ptr().cast(), &mut loc);
+        let loc = idx.locator();
         BCACHE.with(|cell| {
             cell.borrow()
                 .sets
@@ -436,8 +432,7 @@ fn cwbuf_batches_keys_ref(
     want_stamp: bool,
 ) -> Result<(SharedBatchesOut, bool), SiftError> {
     unsafe {
-        let mut loc = CRelFileLocator::default();
-        rel_locator(index.as_ptr().cast(), &mut loc);
+        let loc = index.locator();
         let mut read_whole = keys.is_none()
             || u16::from(eref.format) < SIFT_COL_FORMAT_WBUFKEY as u16
             || set_kept_for(index, eref).is_some()

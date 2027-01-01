@@ -156,7 +156,7 @@ pub(crate) unsafe fn sift_rs_f1_par_zones(
     unsafe {
         let Some(index) = s.index.as_ref() else { return Ok(false) };
         let rd = super::reader_for(false);
-        let leaf = col_rel_first_att(index.as_ptr(), attno);
+        let leaf = col_rel_first_att(index, attno);
         if rd.zone.is_none() || leaf < 0 {
             return Ok(false);
         }

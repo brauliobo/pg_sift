@@ -61,9 +61,9 @@ impl RsKeyStore {
     ///
     /// # Safety
     /// `rel` and `view_cx` must be non-null and remain alive for the lifetime of the `RsKeyStore`.
-    pub(super) unsafe fn new(rel: *mut HostRel, view_cx: *mut HostMemCtx, epoch: u64) -> Self {
+    pub(super) unsafe fn new(rel: &HostRel, view_cx: *mut HostMemCtx, epoch: u64) -> Self {
         Self {
-            rel,
+            rel: rel.as_ptr(),
             view_cx,
             epoch,
             runs: Vec::new(),
@@ -80,10 +80,6 @@ impl RsKeyStore {
     pub(super) fn rel(&self) -> &HostRel {
         // SAFETY: `RsKeyStore::new` guarantees `self.rel` is a live open relation.
         unsafe { &*self.rel }
-    }
-    #[inline]
-    pub(super) fn rel_ptr(&self) -> *mut HostRel {
-        self.rel
     }
     #[inline]
     pub(super) fn view_cx(&self) -> *mut HostMemCtx {

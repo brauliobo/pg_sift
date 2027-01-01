@@ -85,7 +85,7 @@ unsafe fn gkept_new(
 ) -> Result<*mut GOrdKept, SiftError> {
     unsafe {
         let k = alloc_zero_in_typed::<GOrdKept>(cx, 1)?;
-        let loc = (*src.index).locator();
+        let loc = src.storage().locator();
         (*k).cx = cx;
         (*k).db = loc.db_oid;
         (*k).rel = loc.rel_number;
@@ -137,7 +137,7 @@ pub(crate) unsafe fn gkept_find_free_impl(
         if !src.dvov.is_null() {
             return ptr::null_mut();
         }
-        let loc = (*src.index).locator();
+        let loc = src.storage().locator();
         let want = crate::guard::opt_slice(tok, n.max(0) as usize);
         for slot in &GKEPT {
             let k = slot.load(Ordering::Relaxed);
@@ -193,14 +193,14 @@ unsafe fn gdirect_tok(src: &SiftColSourceC) -> u64 {
     }
 }
 unsafe fn gdirect_same(src: &SiftColSourceC, leaf: c_int, gleaf: c_int) -> bool {
-    let (loc, tok) = unsafe { ((*src.index).locator(), gdirect_tok(src)) };
+    let (loc, tok) = unsafe { (src.storage().locator(), gdirect_tok(src)) };
     let gd = GDIRECT.with(Cell::get);
     gd.db == loc.db_oid && gd.rel == loc.rel_number && gd.leaf == leaf && gd.gleaf == gleaf && gd.tok == tok
 }
 unsafe fn gdirect_count(src: &SiftColSourceC, leaf: c_int, gleaf: c_int) {
     unsafe {
         if !gdirect_same(src, leaf, gleaf) {
-            let (loc, tok) = ((*src.index).locator(), gdirect_tok(src));
+            let (loc, tok) = (src.storage().locator(), gdirect_tok(src));
             GDIRECT.with(|g| {
                 g.set(GDirect { db: loc.db_oid, rel: loc.rel_number, leaf, gleaf, tok, n: 0 });
             });
@@ -236,7 +236,7 @@ unsafe fn gpart_build(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Re
             let row = alloc_in_typed::<u32>(cx, n + 1)?;
             let cv = alloc_zero_in_typed::<u32>(cx, n + 2)?;
             let cn = alloc_zero_in_typed::<u32>(cx, n + 2)?;
-            let loc = (*src.index).locator();
+            let loc = src.storage().locator();
             (*p).cx = cx;
             (*p).db = loc.db_oid;
             (*p).rel = loc.rel_number;
@@ -354,7 +354,7 @@ unsafe fn gpart_get(src: &mut SiftColSourceC, leaf: c_int, gleaf: c_int) -> Resu
             return Ok(ptr::null_mut());
         }
         let p = GPART.load(Ordering::Relaxed);
-        let loc = (*src.index).locator();
+        let loc = src.storage().locator();
         let nwtok: c_int = src.nwtok;
         let wtok: *const SiftCWbufTokenC = src.wtok;
         if !p.is_null()

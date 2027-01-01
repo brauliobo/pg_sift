@@ -2,7 +2,7 @@ use crate::abi::consts::{
     XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE,
 };
 use crate::abi::pg_req::{RootCallbacks, RootFormat, RootQuery, RootWriteBuffer};
-use crate::root::pg_callbacks::{NO_LOCK, ROW_EXCLUSIVE_LOCK, list_free, list_member_oid, xid_op};
+use crate::root::pg_callbacks::{list_free, list_member_oid, xid_op};
 use crate::root::relation_access::{aminsert_exec_rs, load_in_copy_rs, stmt_note_pg_rs};
 use crate::root::supersede::{tombs_discard_impl, tombs_end_impl, tombs_flush_impl};
 use crate::track::INVALID_OID;
@@ -82,12 +82,14 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
                 break;
             }
             let oid = r_p.u32s_0;
-            let idx = super::pg_callbacks::relation_open(oid, ROW_EXCLUSIVE_LOCK, false)?;
+            let idx =
+                sift_pg_base::pg::OpenRel::<sift_abi::HostRel>::open(oid, sift_pg_base::pg::LockMode::ROW_EXCLUSIVE)?
+                    .locked_to_commit();
             let qres = {
-                let mut r_q = pg_leaf!(RootWriteBuffer; i32s_0: 1, p0: idx, p1: idx, i32s_2: 0);
+                let mut r_q = pg_leaf!(RootWriteBuffer; i32s_0: 1, p0: idx.as_ptr(), p1: idx.as_ptr(), i32s_2: 0);
                 r_q.try_call().map(|()| r_q.b0)
             };
-            let _ = super::pg_callbacks::relation_close(idx, NO_LOCK);
+            drop(idx);
             if !qres? {
                 crate::wbuf::pending::sift_cwbuf_discard(oid);
             }
@@ -240,11 +242,11 @@ fn ends_rows_impl(heapoid: u32) -> Result<bool, SiftError> {
     }
 }
 unsafe fn aminsert_impl(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     values: *mut usize,
     isnull: *mut bool,
     heap_tid: *mut c_void,
-    heap: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
 ) -> Result<(), SiftError> {
     unsafe {
         let (seen, stmts, updates, blind, blind_copy) = {
@@ -341,7 +343,7 @@ pub unsafe extern "C" fn sift_col_aminsert(
     _index_info: *mut sift_abi::PgIndexInfo,
 ) -> bool {
     unsafe {
-        pg_global::result(|| aminsert_impl(index, values, isnull, heap_tid, heap));
+        pg_global::result(|| aminsert_impl(&*index, values, isnull, heap_tid, &*heap));
     }
     false
 }

@@ -2,6 +2,7 @@ use crate::abi::F1SchemaView;
 use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::pg_req::ParallelWorker;
 use crate::bm25::SiftSegEntry;
+use sift_pg_base::pg::{LockMode, OpenRel, TableRel};
 
 use crate::build::orch::sift_rs_colb_copy_row;
 use crate::build::pg::btree::{BtPlan, colb_btree_scan};
@@ -30,8 +31,7 @@ use crate::leaf::pg;
 use crate::order::sift_rs_colk_write;
 use crate::pagg::build::sift_cpagg_spec_keep;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, cur_mcxt, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, palloc_cur,
-    rel_meta_info, repalloc, table_close, table_open,
+    cur_mcxt, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, palloc_cur, rel_meta_info, repalloc,
 };
 use crate::root::rowkey::sift_col_track_on;
 use crate::scope::fill::ScopeFillState;
@@ -353,20 +353,20 @@ unsafe fn colb_alloc(
             }
         };
         let batch = sift_cbatch_create(if !heldcxt.is_null() { heldcxt } else { cxt }, r.schema);
-        let im = rel_meta_info(index.as_ptr())?;
-        let heap = table_open(im.indrelid, ACCESS_SHARE_LOCK)?;
-        let hm = rel_meta_info(heap);
+        let im = rel_meta_info(index)?;
+        let heap = OpenRel::<TableRel>::open(im.indrelid, LockMode::ACCESS_SHARE)?.locked_to_commit();
+        let hm = rel_meta_info(&heap);
         let est = hm.and_then(|m| {
             if m.is_heap_am {
-                let pages = pg_rel_nblocks(&*heap)?;
-                let tuples = heap_tuples_est(&*heap, pages)?;
+                let pages = pg_rel_nblocks(&heap)?;
+                let tuples = heap_tuples_est(&heap, pages)?;
                 Ok((pages, tuples))
             } else {
-                let re = pg::scan_table_relation_estimate_size(heap)?;
+                let re = pg::scan_table_relation_estimate_size(heap.as_ptr())?;
                 Ok((re.0, re.1))
             }
         });
-        let _ = table_close(heap, NO_LOCK);
+        drop(heap);
         let (pages, tuples) = match est {
             Ok(v) => v,
             Err(e) => {

@@ -145,11 +145,11 @@ fn live_units(seg: Segment<'_>) -> Vec<CSiftLiveUnit> {
 }
 pub(crate) fn live_audit(seg: Segment<'_>) -> Result<CSiftLiveAudit, SiftError> {
     let units = live_units(seg);
-    sift_rs_f1_live_audit(&seg.state().live.get(), &units)
+    sift_rs_f1_live_audit(&seg.live_pages(), &units)
 }
 pub(crate) fn live_repair(seg: Segment<'_>) -> Result<CSiftLiveAudit, SiftError> {
     let units = live_units(seg);
-    sift_rs_f1_live_repair(&seg.state().live.get(), &units)
+    sift_rs_f1_live_repair(&seg.live_pages(), &units)
 }
 pub(crate) fn live_verify(seg: Segment<'_>) -> Result<(), SiftError> {
     let a = live_audit(seg)?;

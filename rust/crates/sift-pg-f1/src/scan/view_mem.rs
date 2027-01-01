@@ -11,9 +11,7 @@ use crate::core::misc_state::SiftKeyRangeC;
 use crate::guard::call_host;
 use crate::scan::source::scan_add_mem_impl;
 use crate::scan::unit::col_hf_deleted_impl;
-use crate::scan::{
-    COLO_TABLE, SIFT_COLO_NOWBUF, dir_bytes, dir_copy_try, dir_read_try, dvec_open_try, sift_cpg_rel_nblocks,
-};
+use crate::scan::{COLO_TABLE, SIFT_COLO_NOWBUF, dir_bytes, dir_copy_try, dir_read_try, dvec_open_try};
 use crate::tomb::abi::{CSiftTombLog, CSiftTombMemo};
 use crate::wbuf::batches::sift_rs_cwbuf_batches_keys;
 use crate::wbuf::core_wbuf::sift_cwbuf_key_leaf;
@@ -27,6 +25,7 @@ use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::INVALID_XID;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::RelFields;
 use sift_pg_col::settings::SIFT_COL_HF_BLOCK_HITS;
 const COLVIEW_DIR_OFF: usize = size_of::<ColViewHdrC>();
 #[repr(C)]
@@ -69,7 +68,7 @@ const fn hash_u32(mut x: u32) -> u32 {
 }
 pub(crate) unsafe fn scan_view_load_impl(
     src: &mut SiftColSourceC,
-    heap: *mut HostRel,
+    heap: &HostRel,
     view: *const ColViewHdrC,
     keys: *const SiftKeyRangeC,
 ) -> Result<bool, SiftError> {
@@ -81,9 +80,9 @@ pub(crate) unsafe fn scan_view_load_impl(
             src.heap_sbs = hdr.heap_sbs;
             return Ok(hdr.ends);
         }
-        let (index, flags) = (src.index, src.flags);
-        let _ = cwbuf_flush_impl(&*index)?;
-        let nblocks: u32 = host_out(0, |output, err| sift_cpg_rel_nblocks(heap, output, err))?;
+        let (index, flags) = (src.storage(), src.flags);
+        let _ = cwbuf_flush_impl(index)?;
+        let nblocks = heap.blocks()?;
         let scope = (flags & crate::scan::SIFT_COLO_SCOPE) != 0;
         let dir: *mut c_void = host_out(ptr::null_mut(), |output, err| dir_read_try(index, scope, keys, output, err))?;
         src.dir = dir.cast::<SiftDirSnapshotC>();
@@ -93,18 +92,6 @@ pub(crate) unsafe fn scan_view_load_impl(
         }
         Ok(false)
     }
-}
-pub unsafe fn sift_rs_scan_view_load(
-    src: &mut SiftColSourceC,
-    heap: *mut HostRel,
-    view: *const c_void,
-    keys: *const SiftKeyRangeC,
-    out: &mut bool,
-) -> Result<(), SiftError> {
-    let ends = unsafe { scan_view_load_impl(src, heap, view.cast(), keys)? };
-
-    *out = ends;
-    Ok(())
 }
 pub unsafe fn sift_col_view_size(src: &SiftColSourceC) -> usize {
     unsafe {
@@ -126,7 +113,8 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
     keys: *const SiftCWbufKeysC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (index, mcxt, schema, dir, own) = { (src.index, src.mcxt, src.schema, src.dir, src.nwtok >= 0) };
+        let (index, mcxt, schema, dir, own) =
+            { (src.storage().as_ptr(), src.mcxt, src.schema, src.dir, src.nwtok >= 0) };
         let (nsegs, dirver, segs) = {
             let d = &*dir;
             (d.nsegs as usize, d.version, d.segs_ptr())
@@ -193,14 +181,14 @@ pub unsafe fn scan_load_mem_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let (flags, index, mem_partial, mem_loaded, mem_keys) =
-            { (src.flags, src.index, src.mem_partial, src.mem_loaded, src.mem_keys) };
+            { (src.flags, src.storage(), src.mem_partial, src.mem_loaded, src.mem_keys) };
         if (flags & SIFT_COLO_NOWBUF) != 0 {
             return Ok(());
         }
         let mut keys = SiftCWbufKeysC { leaf: -1, lo: i64::MIN, hi: i64::MAX };
         let mut has_keys = false;
         if (flags & COLO_TABLE) == 0 {
-            let leaf = sift_cwbuf_key_leaf(index);
+            let leaf = sift_cwbuf_key_leaf(index.as_ptr());
             if leaf >= 0 {
                 keys.leaf = leaf;
                 for p in opt_slice(preds, npreds.max(0) as usize) {
@@ -399,7 +387,7 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
         let (log, memo) =
             (&mut *src.hflog.cast::<CSiftTombLog>(), (&raw mut src.hfmemo).cast::<CSiftTombMemo>().as_mut());
         let mask = opt_slice_mut(gone, SIFT_OFFMASK_WORDS);
-        let ok = log.deleted_offsets(&*src.index, &*src.snap, blk, 4096, mask, memo)?;
+        let ok = log.deleted_offsets(src.storage(), &*src.snap, blk, 4096, mask, memo)?;
         if !b.is_null() {
             let br = &mut *b;
             br.have |= HF_GONE;

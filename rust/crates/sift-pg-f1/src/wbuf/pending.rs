@@ -9,8 +9,8 @@ use crate::wbuf::core_wbuf::{
 use crate::wbuf::{
     SIFT_COL_FORMAT_WBUFKEY, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES, SiftCWbufHintC, SiftSegEntryC, WbufKeyC,
     lane_flag_sealed_try, lane_page_head, lane_rotate_try, lane_seal_try, pend_check_slots_try, pend_page_room,
-    pend_write_batch_try, recsize, rel_locator, rel_schema_and_hint, rel_set_hint, rel_tablespace,
-    relid_by_filenumber_try, reloid_exists_try, seal_limit_try, wbuf_hs, wbuf_rec_flags, wbuf_room,
+    pend_write_batch_try, recsize, rel_schema_and_hint, rel_set_hint, rel_tablespace, relid_by_filenumber_try,
+    reloid_exists_try, seal_limit_try, wbuf_hs, wbuf_rec_flags, wbuf_room,
 };
 use core::cell::RefCell;
 use core::ptr;
@@ -19,6 +19,7 @@ use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::zero::FromZeros;
 const PEND_SLOTS: usize = 8;
 const PEND_HEAD: usize = size_of::<CItemPointerData>() + size_of::<u32>();
@@ -113,12 +114,7 @@ pub unsafe fn sift_rs_cwbuf_pending(index: *mut u32, out: *mut bool) -> Result<(
     Ok(())
 }
 fn rel_loc_oid_spc(index: &HostRel) -> (CRelFileLocator, u32, u32) {
-    let mut loc = CRelFileLocator::default();
-    let (oid, spc) = unsafe {
-        rel_locator(index.as_ptr().cast(), &mut loc);
-        (crate::col::pg_prim::sift_cpg_rel_oid(index.as_ptr()), rel_tablespace(index.as_ptr().cast()))
-    };
-    (loc, oid, spc)
+    (index.locator(), index.oid(), unsafe { rel_tablespace(index) })
 }
 fn pend_find(index: &HostRel) -> Result<Option<usize>, SiftError> {
     let (loc, oid, spc) = rel_loc_oid_spc(index);
@@ -169,7 +165,7 @@ fn parse_pend_rec(
 fn pend_flush_slot(index: &HostRel, slot_idx: usize) -> Result<bool, SiftError> {
     unsafe {
         let mut h: SiftCWbufHintC = FromZeros::new_zeroed();
-        let schema = &*rel_schema_and_hint(index.as_ptr(), &mut h)?;
+        let schema = &*rel_schema_and_hint(index, &mut h)?;
         let keyleaf = wbuf_key_leaf_ref(index);
         let (rows, ovf, jnull, has_ref) = PEND.with(|cell| {
             let mut st = cell.borrow_mut();
@@ -178,7 +174,7 @@ fn pend_flush_slot(index: &HostRel, slot_idx: usize) -> Result<bool, SiftError> 
             slot_clear(&mut st, slot_idx);
             res
         });
-        pend_check_slots_try(index.as_ptr(), rows.as_ptr(), rows.len())?;
+        pend_check_slots_try(index, rows.as_ptr(), rows.len())?;
         wbuf_flag_overflow_impl(index, &mut h, ovf, jnull)?;
         let (mut cur, total, mut crossed) = (0usize, rows.len(), false);
         let mut next_rec: Option<(u64, PendRec)> = None;
@@ -254,7 +250,7 @@ fn pend_flush_slot(index: &HostRel, slot_idx: usize) -> Result<bool, SiftError> 
                     end += PEND_HEAD + r.stored;
                 }
                 let tail = pend_write_batch_try(
-                    index.as_ptr(),
+                    index,
                     tailbuf,
                     wbuf_hs(h.format),
                     batch_tids.as_ptr(),
@@ -269,7 +265,7 @@ fn pend_flush_slot(index: &HostRel, slot_idx: usize) -> Result<bool, SiftError> 
                 cur = end;
             }
         }
-        rel_set_hint(index.as_ptr(), &h);
+        rel_set_hint(index, &h);
         Ok(crossed)
     }
 }
@@ -367,9 +363,9 @@ fn cwbuf_pend_ref(
     let mut crossed = false;
     if need_flush {
         unsafe {
-            rel_set_hint(index.as_ptr(), href);
+            rel_set_hint(index, href);
             crossed = pend_flush_slot(index, slot_idx)?;
-            let _ = rel_schema_and_hint(index.as_ptr(), href)?;
+            let _ = rel_schema_and_hint(index, href)?;
         }
     }
     Ok((true, crossed))
@@ -402,11 +398,11 @@ pub(crate) fn wbuf_count_rows_impl(index: &HostRel, entry: &SiftSegEntryC, first
     let hs = wbuf_hs(u16::from(entry.format));
     unsafe {
         let cs = &*ptr::from_ref(entry).cast::<CSiftSegEntry>();
-        let mut lanes = sift_lane_open(index.as_ptr(), cs)?;
+        let mut lanes = sift_lane_open(index, cs)?;
         let mut page: PageBytes = [0; BLCKSZ];
         let mut n = 0u64;
         while !first_only || n == 0 {
-            if sift_lane_next(index.as_ptr(), cs.generation, &mut lanes, &mut page, hs, None)?.is_none() {
+            if sift_lane_next(index, cs.generation, &mut lanes, &mut page, hs, None)?.is_none() {
                 break;
             }
             n += u64::from(lane_page_head(&page).nrecs);
@@ -432,15 +428,15 @@ pub unsafe fn sift_rs_cwbuf_seal(index: *mut HostRel, force: bool, out: *mut u64
     unsafe {
         let idx = &*index;
         let (format, hs) = prepare_wbuf_op(idx)?;
-        let limit = seal_limit_try(index, wbuf_limit_pages(idx))?;
-        sift_pg_base::guard::write_opt(out, lane_seal_try(index, force, hs, format, limit, false)?);
+        let limit = seal_limit_try(idx, wbuf_limit_pages(idx))?;
+        sift_pg_base::guard::write_opt(out, lane_seal_try(idx, force, hs, format, limit, false)?);
         Ok(())
     }
 }
 pub unsafe fn sift_rs_cwbuf_rotate(index: *mut HostRel, out: *mut u64) -> Result<(), SiftError> {
     unsafe {
         let (format, hs) = prepare_wbuf_op(&*index)?;
-        sift_pg_base::guard::write_opt(out, lane_rotate_try(index, hs, format)?);
+        sift_pg_base::guard::write_opt(out, lane_rotate_try(&*index, hs, format)?);
         Ok(())
     }
 }
@@ -449,9 +445,9 @@ pub unsafe fn sift_rs_cwbuf_seal_vacuum(index: *mut HostRel, out: *mut u64) -> R
         let idx = &*index;
         let (format, hs) = prepare_wbuf_op(idx)?;
         let lim = (wbuf_limit_pages(idx) / 4).max((2 * SIFT_LANES) as u32);
-        let mut seg_gen = lane_seal_try(index, false, hs, format, lim, false)?;
+        let mut seg_gen = lane_seal_try(idx, false, hs, format, lim, false)?;
         if seg_gen == 0 {
-            seg_gen = lane_seal_try(index, true, hs, format, 0, true)?;
+            seg_gen = lane_seal_try(idx, true, hs, format, 0, true)?;
         }
         sift_pg_base::guard::write_opt(out, seg_gen);
         Ok(())
@@ -462,5 +458,5 @@ pub unsafe fn sift_rs_cwbuf_flag_sealed(
     entry: *const SiftSegEntryC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || lane_flag_sealed_try(index, entry)) }
+    unsafe { crate::guard::run_ffi(err, || lane_flag_sealed_try(&*index, entry)) }
 }

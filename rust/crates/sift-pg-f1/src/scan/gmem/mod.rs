@@ -352,7 +352,7 @@ unsafe fn gkept_find(src: &SiftColSourceC, leaf: c_int, gleaf: c_int, gval: i64,
         if !gkept_named(src) {
             return ptr::null_mut();
         }
-        let loc = (*src.index).locator();
+        let loc = src.storage().locator();
         let nwtok: c_int = src.nwtok;
         let wtok: *const SiftCWbufTokenC = src.wtok;
         for slot in &GKEPT {

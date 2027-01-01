@@ -206,7 +206,7 @@ pub unsafe fn sift_rs_colk_recorded(
     unsafe {
         let _f = || {
             let mut cut = [0; SIFT_COL_CUT_MAX];
-            let ncut = sift_r3_ord_index_cut(index, cut.as_mut_ptr())?;
+            let ncut = sift_r3_ord_index_cut(&*index, cut.as_mut_ptr())?;
             let cur = sift_r3_mcxt_current();
             let cx = PgMemCtx::small(McxtRef::from_raw(cur), c"sift_col merge cut")?;
             let cut_sl = &cut[..(ncut as usize)];

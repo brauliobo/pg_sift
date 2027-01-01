@@ -273,7 +273,7 @@ pub(crate) unsafe fn cseg_open_impl(
             return Err(seg_corrupt("The segment is not immutable."));
         }
         if i32::from(er.format) < SIFT_COL_FORMAT_MIN_READ || i32::from(er.format) > SIFT_COL_FORMAT_MAX_READ {
-            sift_r3_format_error(index, i32::from(er.format))?;
+            sift_r3_format_error(&*index, i32::from(er.format))?;
         }
         let memory = McxtRef::from_raw(mcxt);
         memory.switch(|| {
@@ -284,7 +284,7 @@ pub(crate) unsafe fn cseg_open_impl(
             sr.entry = er;
             sr.mcxt = mcxt;
             sr.set_state(pvr);
-            let (hdr, used) = sift_r3_seg_read_header_used(index, entry)?;
+            let (hdr, used) = sift_r3_seg_read_header_used(&*index, entry)?;
             sr.hdr = hdr;
             let h = &*hdr;
             if h.seg_gen != er.seg_gen
@@ -373,7 +373,7 @@ pub(crate) unsafe fn cseg_open_impl(
                 _pad: 0,
                 nbits: h.ndocs,
             });
-            live_check(&pvr.live.get())?;
+            live_check(crate::lane::live::LivePages::open(&pvr.live.get()))?;
             let nterms = h.nterms as usize;
             pvr.leaves.set(as_cells(memory.alloc_slice(&vec![SegLeaf::default(); nterms])?));
             Ok(seg)

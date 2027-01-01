@@ -398,7 +398,7 @@ pub unsafe fn sift_f1_found_leaf(index: *mut HostRel, lay: *const SiftSrcLayoutC
             let c = ra.i32s_3;
             let cr = conn_rel_info(index.as_ref())?;
             if c < 0 || c >= cr.i32s_4 {
-                let im = rel_meta_info(index)?;
+                let im = rel_meta_info(&*index)?;
                 return Err(SiftError::invariant(format!(
                     "index {} has no connection {c} to read the found flag of",
                     im.oid

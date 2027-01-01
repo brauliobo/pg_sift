@@ -8,15 +8,15 @@ use crate::store::dir_edit::{DirEdit, update_dir};
 use crate::store::host::{InspectLimits, StoreCallback, StoreWal};
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
-fn lock_active_read_dir(index: *mut sift_abi::HostRel) -> Result<*mut CSiftDirSnapshot, SiftError> {
-    try_lock_page(unsafe { &*index }, SIFT_ACTIVE_LOCK_BLKNO as u32, true)?;
-    try_dir_read(unsafe { &*index }, true, None)
+fn lock_active_read_dir(index: &sift_abi::HostRel) -> Result<*mut CSiftDirSnapshot, SiftError> {
+    try_lock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true)?;
+    try_dir_read(index, true, None)
         .map(|dir| dir.into_raw())
-        .inspect_err(|_| unlock_page(unsafe { &*index }, SIFT_ACTIVE_LOCK_BLKNO as u32, true))
+        .inspect_err(|_| unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true))
 }
 #[allow(clippy::too_many_arguments)]
 fn publish_wbuf_swap(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     snap: *mut CSiftDirSnapshot,
     hdrsize: usize,
     format: u16,
@@ -26,10 +26,10 @@ fn publish_wbuf_swap(
     unsafe {
         let res = (|| -> Result<(), SiftError> {
             let fresh = new_wbuf_seg_rs(index, hdrsize, format, flags)?;
-            update_dir(&*index, 1, |dir| edit(dir, fresh))
+            update_dir(index, 1, |dir| edit(dir, fresh))
         })();
         if res.is_err() {
-            unlock_page(&*index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
+            unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
             sift_dir_free(snap);
         }
         res
@@ -37,7 +37,7 @@ fn publish_wbuf_swap(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1lt_seal_open_rs(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     rotate: bool,
     force: bool,
     hdrsize: usize,
@@ -54,7 +54,7 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
             let hdr = match lane_read_header_rs(index, &act) {
                 Ok(h) => h,
                 Err(e) => {
-                    unlock_page(&*index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
+                    unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
                     sift_dir_free(snap);
                     return Err(e);
                 }
@@ -62,12 +62,12 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
             let should_seal = if rotate {
                 true
             } else if force || sift_lane_npages(&hdr) >= limit {
-                match pg_leaf!(StoreCallback; n0: 5, p0: has_records.cast_mut(), p1: index, p2: ptr::from_ref(&act).cast_mut())
+                match pg_leaf!(StoreCallback; n0: 5, p0: has_records.cast_mut(), p1: index.as_ptr(), p2: ptr::from_ref(&act).cast_mut())
                     .try_run()
                 {
                     Ok(a) => a.b0,
                     Err(e) => {
-                        unlock_page(&*index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
+                        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
                         sift_dir_free(snap);
                         return Err(e);
                     }
@@ -83,10 +83,10 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
                     publish_wbuf_swap(index, snap, hdrsize, format, flags, |dir, fresh| {
                         dir.swap_active(act.generation, fresh);
                     })?;
-                } else if force && sift_warn_due(index, SIFT_WARN_BUFFER_OPEN as i32) {
+                } else if force && sift_warn_due(index.as_ptr(), SIFT_WARN_BUFFER_OPEN as i32) {
                     let why = last_failure_str(snap);
-                    let rname = rel_name_string(&*index);
-                    let qident = try_quote_ident(&*index, false).unwrap_or_default();
+                    let rname = rel_name_string(index);
+                    let qident = try_quote_ident(index, false).unwrap_or_default();
                     let msg =
                         format!("sift index \"{rname}\": it has {nsegs} segments and its write buffer stays open");
                     let det = why.map(|w| format!("The last maintenance step failed: {w}"));
@@ -96,7 +96,7 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
                 }
             }
         }
-        unlock_page(&*index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
+        unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
         if sealed.generation != 0 {
             if let Err(e) = f1lt_flag_chains_rs(index, &sealed, false) {
                 sift_dir_free(snap);
@@ -113,7 +113,7 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1lt_lane_refresh_rs(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     hash: u32,
     what: *const c_char,
     hdrsize: usize,
@@ -128,7 +128,7 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
     unsafe {
         loop {
             try_check_interrupts()?;
-            let snap = try_dir_read(&*index, true, None)?.into_raw();
+            let snap = try_dir_read(index, true, None)?.into_raw();
             let (meta_hash, has_layout) = {
                 let s = &*snap;
                 let mh = u32::from_ne_bytes(
@@ -138,7 +138,7 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
             };
             if has_layout && meta_hash != hash {
                 sift_dir_free(snap);
-                let rname = rel_name_string(&*index);
+                let rname = rel_name_string(index);
                 let what_s = sift_pg_base::cstr::cstr_lossy(what);
                 return try_raise_ereport(
                     PG_ELEVEL_ERROR,
@@ -176,16 +176,16 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
                     })?;
                 }
             }
-            unlock_page(&*index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
+            unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
             sift_dir_free(s2);
             if !room {
-                let made = pg_leaf!(StoreCallback; n0: 6, p0: make_room.cast_mut(), p1: index).try_run()?.b0;
+                let made = pg_leaf!(StoreCallback; n0: 6, p0: make_room.cast_mut(), p1: index.as_ptr()).try_run()?.b0;
                 if !made {
-                    let s3 = try_dir_read(&*index, true, None)?.into_raw();
+                    let s3 = try_dir_read(index, true, None)?.into_raw();
                     let why = last_failure_str(s3);
                     let n3 = (*s3).nsegs;
                     sift_dir_free(s3);
-                    let rname = rel_name_string(&*index);
+                    let rname = rel_name_string(index);
                     let msg = format!("sift index \"{rname}\" has {n3} segments that cannot be merged");
                     let det = match why {
                         Some(w) => format!("The last maintenance step failed: {w}"),
@@ -218,7 +218,7 @@ pub(crate) fn open_tail_page(buf: i32, generation: u64) -> bool {
     }
 }
 pub(crate) unsafe fn lane_lock_tail_rs(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     generation: u64,
     tail: *const u32,
     nlanes: i32,
@@ -232,7 +232,7 @@ pub(crate) unsafe fn lane_lock_tail_rs(
         for i in 0..=nl {
             let l = (start + i) % nl;
             let blk = *tail.add(l);
-            let (mut buf, _) = try_read_buf(&*index, blk, 0, 0)?;
+            let (mut buf, _) = try_read_buf(index, blk, 0, 0)?;
             loop {
                 if nl == 1 || i == nl {
                     if let Err(e) = try_lock_buf(buf, PG_BUF_EXCL) {
@@ -278,7 +278,7 @@ pub(crate) unsafe fn lane_lock_tail_rs(
                     if nx == INVALID_BLOCK_NUMBER {
                         break;
                     }
-                    let (nb, _, _) = try_read_buf_full(Some(&*index), nx, 4, buf, 0)?;
+                    let (nb, _, _) = try_read_buf_full(Some(index), nx, 4, buf, 0)?;
                     buf = nb;
                 }
             }
@@ -295,27 +295,25 @@ pub(crate) unsafe fn lane_lock_tail_rs(
         Ok(INVALID_BUFFER)
     }
 }
-unsafe fn alloc_lane_page_and_hdr(
-    index: *mut sift_abi::HostRel,
+fn alloc_lane_page_and_hdr(
+    index: &sift_abi::HostRel,
     generation: u64,
     hdr_blk: u32,
     cond_lock: bool,
 ) -> Result<(i32, i32, bool), SiftError> {
-    unsafe {
-        let nb = try_alloc_page(&*index, SIFT_PT_WBUFDATA, generation)?;
-        let nb_guard = LockedBuf::new(nb, ptr::null_mut());
-        let (hb, counted) = if cond_lock {
-            let (b, _, c) = try_read_buf_full(Some(&*index), hdr_blk, 0, INVALID_BUFFER, PG_BUF_COND)?;
-            (b, c)
-        } else {
-            (try_lane_read_locked(index, hdr_blk, PG_BUF_EXCL as i32)?.0, false)
-        };
-        Ok((nb_guard.into_raw().0, hb, counted))
-    }
+    let nb = try_alloc_page(index, SIFT_PT_WBUFDATA, generation)?;
+    let nb_guard = LockedBuf::new(nb, ptr::null_mut());
+    let (hb, counted) = if cond_lock {
+        let (b, _, c) = try_read_buf_full(Some(index), hdr_blk, 0, INVALID_BUFFER, PG_BUF_COND)?;
+        (b, c)
+    } else {
+        (try_lane_read_locked(index, hdr_blk, PG_BUF_EXCL as i32)?.0, false)
+    };
+    Ok((nb_guard.into_raw().0, hb, counted))
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn lane_grow_rs(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     generation: u64,
     hdr_blk: u32,
     lane: i32,
@@ -330,9 +328,9 @@ pub(crate) unsafe fn lane_grow_rs(
         let (nb, hb, _) = alloc_lane_page_and_hdr(index, generation, hdr_blk, false)?;
         let nb_guard = LockedBuf::new(nb, ptr::null_mut());
         let hb_guard = LockedBuf::new(hb, ptr::null_mut());
-        try_check_page(&*index, cur, SIFT_PT_WBUFDATA, generation)?;
-        try_check_page(&*index, hb, SIFT_PT_WBUFHEADER, generation)?;
-        let res = pg_leaf!(StoreWal; u1: 0, u0: hdrsize as u64, n2: limit, n1: lane as u32, n0: 8, i2: i64::from(hb), i1: i64::from(nb), i0: i64::from(cur), p2: arg, p1: fill.cast_mut(), p0: index)
+        try_check_page(index, cur, SIFT_PT_WBUFDATA, generation)?;
+        try_check_page(index, hb, SIFT_PT_WBUFHEADER, generation)?;
+        let res = pg_leaf!(StoreWal; u1: 0, u0: hdrsize as u64, n2: limit, n1: lane as u32, n0: 8, i2: i64::from(hb), i1: i64::from(nb), i0: i64::from(cur), p2: arg, p1: fill.cast_mut(), p0: index.as_ptr())
             .try_run();
         drop(hb_guard);
         UnlockReleaseBuffer(cur);
@@ -342,7 +340,7 @@ pub(crate) unsafe fn lane_grow_rs(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn lane_link_rs(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     generation: u64,
     hdr_blk: u32,
     lane: i32,
@@ -364,7 +362,7 @@ pub(crate) unsafe fn lane_link_rs(
             }
         };
         let step = (|| -> Result<bool, SiftError> {
-            let mut xs = try_xlog_start(&*index)?;
+            let mut xs = try_xlog_start(index)?;
             let cp = try_xlog_register(&mut xs, cur, 0)?;
             let np = try_xlog_register(&mut xs, nb, 0)?;
             let nb_blk = buf_page_info(nb).blk;
@@ -399,7 +397,7 @@ pub(crate) unsafe fn lane_link_rs(
 pub unsafe extern "C" fn sift_lane_read_locked(index: *mut sift_abi::HostRel, blk: u32, mode: c_int) -> i32 {
     unsafe {
         pg_result_out(index, INVALID_BUFFER, |out| {
-            *out = try_lane_read_locked(index, blk, mode)?.0;
+            *out = try_lane_read_locked(&*index, blk, mode)?.0;
             Ok(())
         })
     }
@@ -412,7 +410,7 @@ pub unsafe extern "C" fn sift_lane_read_header(
     unsafe {
         let seg = *e;
         *hdr = pg_result_out(index, CSiftWbufHeaderData::default(), |out| {
-            *out = lane_read_header_rs(index, &seg)?;
+            *out = lane_read_header_rs(&*index, &seg)?;
             Ok(())
         });
     }
@@ -441,7 +439,7 @@ pub unsafe extern "C" fn sift_lane_lock_tail(
 ) -> i32 {
     unsafe {
         pg_result_out(index, INVALID_BUFFER, |out| {
-            *out = lane_lock_tail_rs(index, generation, tail, nlanes, lane)?;
+            *out = lane_lock_tail_rs(&*index, generation, tail, nlanes, lane)?;
             Ok(())
         })
     }
@@ -460,14 +458,14 @@ pub unsafe extern "C" fn sift_lane_grow(
 ) -> i32 {
     unsafe {
         pg_result_out(index, INVALID_BUFFER, |out| {
-            *out = lane_grow_rs(index, generation, hdr_blk, lane, cur, hdrsize, limit, fill, arg, crossed)?;
+            *out = lane_grow_rs(&*index, generation, hdr_blk, lane, cur, hdrsize, limit, fill, arg, crossed)?;
             Ok(())
         })
     }
 }
 #[derive(Debug)]
-pub struct SiftLaneLinkArgs {
-    pub index: *mut sift_abi::HostRel,
+pub struct SiftLaneLinkArgs<'a> {
+    pub index: &'a sift_abi::HostRel,
     pub generation: u64,
     pub hdr_blk: u32,
     pub lane: c_int,
@@ -479,10 +477,12 @@ pub struct SiftLaneLinkArgs {
     pub crossed: *mut bool,
 }
 pub unsafe fn sift_lane_link(
-    SiftLaneLinkArgs { index, generation, hdr_blk, lane, cur, hdrsize, limit, fill, arg, crossed }: SiftLaneLinkArgs,
+    SiftLaneLinkArgs { index, generation, hdr_blk, lane, cur, hdrsize, limit, fill, arg, crossed }: SiftLaneLinkArgs<
+        '_,
+    >,
 ) -> i32 {
     unsafe {
-        pg_result_out(index, INVALID_BUFFER, |out| {
+        pg_result_out(index.as_ptr(), INVALID_BUFFER, |out| {
             *out = lane_link_rs(index, generation, hdr_blk, lane, cur, hdrsize, limit, fill, arg, crossed)?;
             Ok(())
         })

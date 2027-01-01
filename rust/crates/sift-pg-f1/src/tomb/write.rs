@@ -73,7 +73,7 @@ fn rewrite_dv_inner(
         }
         drop(walk);
         let fresh = rewrite.finish(t, &old, kept, &page_ents)?;
-        let (mut nb2, bl) = unsafe { crate::lane::lane::try_lane_blocks(rel.as_ptr(), &old)? };
+        let (mut nb2, bl) = unsafe { crate::lane::lane::try_lane_blocks(rel, &old)? };
         let last_seen = t.last;
         if last_seen == INVALID_BLOCK_NUMBER {
             nb2 = 0;

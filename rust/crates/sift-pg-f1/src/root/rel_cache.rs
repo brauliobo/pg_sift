@@ -95,9 +95,9 @@ pub(super) unsafe fn sift_col_plan_memo(out_plan: *mut u64) -> *mut HostMemCtx {
 }
 pub(super) unsafe fn rc_index_info(index: &HostRel) -> Result<(u32, u32, c_int, u32), SiftError> {
     unsafe {
-        let meta = rel_meta_info(index.as_ptr())?;
+        let meta = rel_meta_info(index)?;
         let r_df = pg_leaf!(RootOptions; i32s_0: 3, p0: index.as_ptr()).try_run()?;
-        let ph = relops_pagg_hash_rs(index.as_ptr())?;
+        let ph = relops_pagg_hash_rs(index)?;
         Ok((meta.oid, meta.relnum, r_df.i32s_2, ph))
     }
 }
@@ -307,7 +307,7 @@ pub(crate) fn leaf_cache_entry(
     let cached_dirver =
         with_cache_state(|st| st.entries.get(&key).filter(|e| e.base == base && e.ncols == ncols).map(|e| e.dirver));
     if let Some(e_dirver) = cached_dirver {
-        let dirver = if let Some(sv) = snap_ver { sv } else { unsafe { dir_version(index.as_ptr())? } };
+        let dirver = if let Some(sv) = snap_ver { sv } else { unsafe { dir_version(index)? } };
         if e_dirver == dirver {
             let tick = crate::host::sift_cache_tick();
             if let Some(ptrs) = with_cache_state(|st| {
@@ -323,14 +323,14 @@ pub(crate) fn leaf_cache_entry(
     }
     unsafe { crate::store::host::sift_stat_add(SIFT_STAT_LEAF_DIR_READ, 1) };
     let (own, sdir, dirver, segs0, n0, segs1, n1) = if let Some(sp) = snap {
-        let (sd, s1, c1, _, _, _, _, _, _) = unsafe { dir_read_snap(index.as_ptr(), 3, true, false)? };
+        let (sd, s1, c1, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 3, true, false)? };
         (ptr::null_mut(), sd, sp.version, unsafe { sp.segs_ptr().cast::<SiftSegEntry>() }, sp.nsegs, s1, c1)
     } else {
         let mut p1 = ptr::null_mut();
         let mut p2 = ptr::null_mut();
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
-                crate::leaf::segment_exports::sift_col_dir_read_families(index.as_ptr(), &mut p1, &mut p2)
+                crate::leaf::segment_exports::sift_col_dir_read_families(index, &mut p1, &mut p2)
             })?;
             let s0 = &*p1.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>();
             let s1 = &*p2.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>();
@@ -378,7 +378,7 @@ pub(crate) fn leaf_cache_entry(
             unsafe { crate::host::sift_cache_delete_context(old.cx) };
         }
         let has_scope = n1 > 0;
-        let (cx, st0, z0, st1, z1) = unsafe { rc_create_entry_cx_rs(index.as_ptr(), ncols, has_scope)? };
+        let (cx, st0, z0, st1, z1) = unsafe { rc_create_entry_cx_rs(index, ncols, has_scope)? };
         let fold_res = (|| {
             fold_segments(index, unsafe { crate::guard::opt_slice(segs0, n0.max(0) as usize) }, unsafe {
                 FoldTarget::Leaf(crate::guard::opt_slice_mut(st0, ncols.max(0) as usize), &mut *z0.cast())

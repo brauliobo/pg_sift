@@ -203,7 +203,7 @@ pub(crate) unsafe fn sift_rs_src_def_leaf(
 ) -> Result<(), SiftError> {
     unsafe { src_def_leaf_impl(cols, i, desc, &mut *l) }
 }
-unsafe fn idx_layout_build(index: *mut sift_abi::HostRel) -> Result<*mut SiftSrcLayoutC, SiftError> {
+unsafe fn idx_layout_build(index: &sift_abi::HostRel) -> Result<*mut SiftSrcLayoutC, SiftError> {
     unsafe {
         let (heapoid, natts, ncols, cols, tupdesc) = index_meta_copy_try(index)?;
         let lay = pg_alloc(ptr::null_mut(), size_of::<SiftSrcLayoutC>(), 8, true)? as *mut SiftSrcLayoutC;
@@ -225,14 +225,14 @@ unsafe fn idx_layout_build(index: *mut sift_abi::HostRel) -> Result<*mut SiftSrc
         Ok(lay)
     }
 }
-pub(crate) unsafe fn f1_idx_layout_impl(index: *mut sift_abi::HostRel) -> Result<*mut SiftSrcLayoutC, SiftError> {
+pub(crate) unsafe fn f1_idx_layout_impl(index: &sift_abi::HostRel) -> Result<*mut SiftSrcLayoutC, SiftError> {
     unsafe {
         let mut plan = 0u64;
         let cx = sift_col_plan_memo(&mut plan);
         if cx.is_null() {
             return idx_layout_build(index);
         }
-        let oid = crate::col::pg_prim::sift_cpg_rel_oid(index);
+        let oid = crate::col::pg_prim::sift_cpg_rel_oid(index.as_ptr());
         let inval = inval_counter();
         if let Some(hit) = LAYOUT_MEMO.with(|cell| {
             let mut cache = cell.borrow_mut();
@@ -258,16 +258,6 @@ pub(crate) unsafe fn f1_idx_layout_impl(index: *mut sift_abi::HostRel) -> Result
             cache.entries.insert(oid, (inval, lay));
         });
         Ok(lay)
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_idx_layout(
-    index: *mut sift_abi::HostRel,
-    out: *mut *mut SiftSrcLayoutC,
-) -> Result<(), SiftError> {
-    unsafe {
-        let lay = f1_idx_layout_impl(index)?;
-        *out = lay;
-        Ok(())
     }
 }
 #[inline]
@@ -361,14 +351,14 @@ pub unsafe fn sift_src_leaf_stats(
     }
 }
 unsafe fn fetch_col_index_meta(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
 ) -> Result<(SiftColLeafMemoC, c_int, *const SiftColDef, SiftColIndexStatsC), SiftError> {
     let mut memo = SiftColLeafMemoC { leaves: ptr::null(), scope_leaves: ptr::null() };
     let mut stats = SiftColIndexStatsC::default();
     let (ncols, cols) = unsafe { col_index_meta_try(index, &mut memo, (&raw mut stats).cast::<[u8; 80]>())? };
     Ok((memo, ncols, cols, stats))
 }
-pub(crate) unsafe fn f1_idx_stats_impl(index: *mut sift_abi::HostRel, st: *mut SiftSrcStatsC) -> Result<(), SiftError> {
+pub(crate) unsafe fn f1_idx_stats_impl(index: &sift_abi::HostRel, st: *mut SiftSrcStatsC) -> Result<(), SiftError> {
     unsafe {
         let (memo, ncols, cols, stats) = fetch_col_index_meta(index)?;
         sift_pg_base::zero::zero_slice(st, 1);
@@ -400,7 +390,7 @@ pub(crate) unsafe fn f1_idx_stats_impl(index: *mut sift_abi::HostRel, st: *mut S
 }
 pub(crate) use self::f1_idx_stats_impl as sift_rs_f1_idx_stats;
 pub(crate) unsafe fn sift_rs_f1_idx_scope_stats(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     st: *mut SiftSrcStatsC,
     out: *mut bool,
 ) -> Result<(), SiftError> {

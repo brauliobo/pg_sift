@@ -31,6 +31,7 @@ use core::mem::size_of;
 use core::ptr;
 pub(crate) use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub(crate) const B3_TOMB_DELETES: i32 = 1;
 pub(crate) const SIFT_TOMB_UNKNOWN: i32 = 2;
@@ -199,7 +200,7 @@ pub(crate) unsafe fn dir_copy_try(dir: *const c_void) -> Result<*mut c_void, sif
     Ok(c.cast())
 }
 pub(crate) unsafe fn dir_read_try(
-    index: *mut HostRel,
+    index: &HostRel,
     scope: bool,
     keys: *const SiftKeyRangeC,
     out: *mut *mut c_void,
@@ -207,16 +208,16 @@ pub(crate) unsafe fn dir_read_try(
 ) -> SiftStatus {
     unsafe {
         if keys.is_null() {
-            sift_rs_col_dir_read(index, 0, scope, ptr::null(), out, err)
+            sift_rs_col_dir_read(index.as_ptr(), 0, scope, ptr::null(), out, err)
         } else {
-            sift_rs_col_dir_read(index, 2, scope, keys.cast(), out, err)
+            sift_rs_col_dir_read(index.as_ptr(), 2, scope, keys.cast(), out, err)
         }
     }
 }
-pub(crate) unsafe fn dir_read_segs_try(index: *mut HostRel, out: &mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn dir_read_segs_try(index: &HostRel, out: &mut *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
     let st = unsafe {
         crate::guard::run_ffi(err, || {
-            *out = crate::store::abi::dir_read_segs_rs(&*index)?.into_raw().cast();
+            *out = crate::store::abi::dir_read_segs_rs(index)?.into_raw().cast();
             Ok(())
         })
     };
@@ -272,7 +273,7 @@ pub(crate) unsafe fn cseg_gorder_count_try(
         })
     }
 }
-pub(crate) unsafe fn hf_open_pg_try(src: &mut SiftColSourceC, err: *mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn hf_open_pg_try(src: &mut SiftColSourceC) -> Result<(), SiftError> {
     src.hflog = ptr::null_mut();
     src.hf = 0;
     unsafe { sift_pg_base::zero::zero_slice(&raw mut src.hfmemo, 1) };
@@ -280,16 +281,16 @@ pub(crate) unsafe fn hf_open_pg_try(src: &mut SiftColSourceC, err: *mut SiftErrB
     let is_ser = tq.0 != 0;
     let skip = tq.1;
     if skip || (src.flags & COLO_TABLE) != 0 || is_ser {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     let sq = unsafe { pg::reader_xmin(src.snap) };
     let xmin = sq.0 as u32;
     let snap_type = sq.1;
-    if snap_type == i64::from(SNAPSHOT_MVCC) && xid_is_normal(xmin) && unsafe { sift_col_track_on(src.index) } {
-        let (st, log) = unsafe { pg::raw::col_log(src.index.cast(), err) };
-        if st != SiftStatus::Ok {
-            return st;
-        }
+    if snap_type == i64::from(SNAPSHOT_MVCC)
+        && xid_is_normal(xmin)
+        && unsafe { sift_col_track_on(src.storage().as_ptr()) }
+    {
+        let log = crate::root::tomblog::col_log_impl(src.storage(), true)?.cast();
         src.hflog = log;
         if !log.is_null() {
             let mut ch = [0u8; 64];
@@ -297,7 +298,7 @@ pub(crate) unsafe fn hf_open_pg_try(src: &mut SiftColSourceC, err: *mut SiftErrB
             src.hfgen = lq.2;
         }
     }
-    SiftStatus::Ok
+    Ok(())
 }
 pub(crate) unsafe fn hf_deleted_pg_try(
     src: &mut SiftColSourceC,
@@ -348,13 +349,13 @@ pub(crate) unsafe fn hf_on_pg_try(src: &mut SiftColSourceC, out: &mut bool, err:
         }
         if src.hf == 0 {
             let mut ok = false;
-            let st = sift_rs_col_track_ok(src.index, src.heap, src.snap, &mut ok, &mut *err);
+            let st = sift_rs_col_track_ok(src.storage().as_ptr(), src.heap().as_ptr(), src.snap, &mut ok, &mut *err);
             if st != SiftStatus::Ok {
                 return st;
             }
             src.hf = if ok { 1 } else { -1 };
             if src.hf < 0 {
-                let st = sift_rs_col_track_ask(src.index, src.heap, &mut *err);
+                let st = sift_rs_col_track_ask(src.storage().as_ptr(), src.heap().as_ptr(), &mut *err);
                 if st != SiftStatus::Ok {
                     return st;
                 }

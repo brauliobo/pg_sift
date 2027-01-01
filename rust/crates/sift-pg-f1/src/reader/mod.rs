@@ -91,8 +91,8 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_seg(
     }
 }
 pub(crate) unsafe fn f1_idx_open_keys_impl(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     snapshot: *mut sift_abi::HostSnap,
     mcxt: *mut HostMemCtx,
     view: *const c_void,
@@ -104,8 +104,8 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
         let res = (|| -> Result<(), SiftError> {
             let rref = &mut *r;
             rref.cxt = mcxt;
-            rref.heap = heap;
-            rref.index = index;
+            rref.heap = heap.as_ptr();
+            rref.index = index.as_ptr();
             rref.snapshot = snapshot;
             let flags = SIFT_COLO_NOACL | SIFT_COLO_POINTS | SIFT_COLO_POINT_ROWS;
             sift_pg_base::guard::call_host(|__err| {
@@ -134,27 +134,16 @@ pub(crate) unsafe fn f1_idx_open_keys_impl(
             rref.wide = alloc_leaf_array::<SiftSrcWideC>(nleaves)?;
             rref.wgen = alloc_leaf_array::<u64>(nleaves)?;
             rref.ugen = 1;
-            sift_srcsel_init(&mut rref.sel, McxtRef::from_raw(mcxt), crate::col::pg_prim::sift_cpg_rel_oid(heap));
+            sift_srcsel_init(
+                &mut rref.sel,
+                McxtRef::from_raw(mcxt),
+                crate::col::pg_prim::sift_cpg_rel_oid(heap.as_ptr()),
+            );
             Ok(())
         })();
         drop(_old_mcxt);
         res?;
         Ok(r.cast())
-    }
-}
-pub unsafe fn sift_rs_f1_idx_open_keys(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
-    snapshot: *mut sift_abi::HostSnap,
-    mcxt: *mut HostMemCtx,
-    view: *const c_void,
-    keys: *const SiftKeyRangeC,
-    out: *mut *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        let p = f1_idx_open_keys_impl(heap, index, snapshot, mcxt, view, keys)?;
-        *out = p;
-        Ok(())
     }
 }
 pub unsafe fn sift_rs_f1_idx_view_export(impl_ptr: *mut SiftF1IdxC, buf: *mut u8) -> Result<(), SiftError> {

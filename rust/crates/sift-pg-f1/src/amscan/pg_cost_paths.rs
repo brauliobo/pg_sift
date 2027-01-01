@@ -10,9 +10,7 @@ use crate::common::check_host_st;
 use crate::consts::{BT_EQUAL, BT_GREATER, BT_GREATER_EQUAL, BT_LESS, BT_LESS_EQUAL};
 use crate::leaf::pg;
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, index_close, index_open, list_at, list_free, list_len, list_pair, opt_str, palloc_cur,
-};
+use crate::root::pg_callbacks::{list_at, list_free, list_len, list_pair, opt_str, palloc_cur};
 use crate::root::rel_cache::leaf_cache_entry;
 use crate::table::col_am::preds::sift_rs_col_handed_sel;
 use crate::table::col_am::rel::sift_rs_col_plan_memo;
@@ -25,6 +23,7 @@ use sift_abi::{HostRel, SiftErrBuf};
 use sift_col_am::preds::COL_STRAT_LIKE;
 use sift_host::SiftError;
 use sift_pg_base::guard::cstr_or_empty;
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
 use sift_pg_base::pg_leaf;
 const COL_STRAT_STARTS_WITH: i32 = 8;
 const SIFT_COST_COL_US_PER_UNIT: f64 = 1.75;
@@ -75,10 +74,10 @@ pub(super) fn cost_env() -> CostEnv {
         col_am_oid: r.7,
     }
 }
-pub(super) unsafe fn is_scope_journal_rel(rel: *mut HostRel) -> Result<bool, SiftError> {
+pub(super) unsafe fn is_scope_journal_rel(rel: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         let rk = opt_str(rel, 0);
-        let rc = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: rel).try_run()?;
+        let rc = pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: rel.as_ptr()).try_run()?;
         let conn = rc.p1.cast::<c_char>();
         Ok(sift_col_am::am_orch::is_scope_journal_opts(cstr_or_empty(rk), cstr_or_empty(conn)))
     }
@@ -321,186 +320,160 @@ pub(crate) unsafe fn sift_cpg_amcost_extract(
         let rii = pg::index_info(rp.0, false, false);
         let rrel = pg::scan_relation_info(rii.0, false, core::ptr::null_mut());
         let indexoid = rii.7;
-        let irel = index_open(indexoid, ACCESS_SHARE_LOCK)?;
-        let close_on_err = |irel: *mut c_void| {
-            let _ = index_close(irel.cast(), ACCESS_SHARE_LOCK);
-        };
-        let mut rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: irel);
-        let cr_check = (|| -> Result<bool, SiftError> {
-            if is_scope_journal_rel(irel)? || scope_journal_managed(indexoid)? {
-                return Ok(true);
-            }
-            rcr.try_call()?;
-            Ok(rcr.b4)
-        })();
-        match cr_check {
-            Err(e) => {
-                close_on_err(irel.cast());
-                return Err(e);
-            }
-            Ok(true) => {
-                index_close(irel, ACCESS_SHARE_LOCK)?;
-                (*out).skip_stale = true;
-                return Ok(());
-            }
-            Ok(false) => {}
+        let irel = OpenRel::<IndexRel>::open(indexoid, LockMode::ACCESS_SHARE)?;
+        let mut rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: irel.as_ptr());
+        if is_scope_journal_rel(&irel)? || scope_journal_managed(indexoid)? {
+            (*out).skip_stale = true;
+            return Ok(());
         }
-        let mut irel_open = true;
-        let inner = (|| -> Result<(), SiftError> {
-            let rgc = pg::genericcostestimate(root, path.cast(), loop_count)?;
-            let mut num_index_tuples = rgc.0;
-            let mut index_sel = rgc.1;
-            let num_sa_scans = rgc.2;
-            let mut handed = 0.0f64;
-            let mut eb = SiftErrBuf::default();
-            let st = sift_rs_col_handed_sel(root.cast(), path, false, &mut handed, &mut eb);
-            check_host_st(st, &eb)?;
-            if index_sel > 0.0 {
-                num_index_tuples *= handed / index_sel;
-            }
-            index_sel = handed;
-            let scale = env.cpu_operator_cost / 0.0025 / SIFT_COST_COL_US_PER_UNIT;
-            let o = &mut *out;
-            o.scale = scale;
-            o.num_index_tuples = num_index_tuples;
-            o.index_selectivity = index_sel;
-            o.num_sa_scans = num_sa_scans;
-            o.rel_pages = rrel.8;
-            o.rel_tuples = rrel.9;
-            o.index_pages = rii.11;
-            o.seq_page_cost = env.seq_page_cost;
-            o.cpu_tuple_cost = env.cpu_tuple_cost;
-            o.cpu_index_tuple_cost = env.cpu_index_tuple_cost;
-            o.nkeycolumns = rii.9;
-            o.is_index_scan = rp.6;
-            o.is_index_only = rp.7;
-            let scandir = rp.8;
-            let pathkeys = rp.4;
-            if scandir != 0 && !pathkeys.is_null() {
-                let mut pair = false;
-                let mut te0_expr = ptr::null_mut();
-                if !rii.1.is_null() {
-                    let te0 = list_at(rii.1.cast(), 0);
-                    let rte = pg::resname(te0);
-                    te0_expr = rte.0;
-                    if !rte.1.is_null() {
-                        let nm = CStr::from_ptr(rte.1.cast());
-                        pair = nm.to_bytes() == b"sift_ordered_pair_scan";
-                    }
-                }
-                let first_ptr = rcr.p7.cast::<c_int>();
-                let leaf = *first_ptr.add(1);
-                let pagg = rcr.p4.cast::<SiftCPaggSpecC>();
-                o.is_ordered = true;
-                o.ordered_whole =
-                    pair || (leaf >= 0 && !pagg.is_null() && (*pagg).glayout[leaf as usize] == F1_CGORD_OL_WHOLE);
-                o.ordered_groups = if pair && !rp.1.is_null() {
-                    1.0
-                } else if pair {
-                    let rng = pg::group_count(root, te0_expr.cast(), rrel.9.max(1.0))?;
-                    rng.min(num_index_tuples)
-                } else {
-                    0.0
-                };
-                index_close(irel, ACCESS_SHARE_LOCK)?;
-                irel_open = false;
-                return Ok(());
-            }
-            let nk = rii.9 as usize;
-            let first_copy = palloc_cur((nk + 1) * size_of::<c_int>(), false)?.cast::<c_int>();
-            sift_pg_base::guard::copy_opt(rcr.p7.cast::<c_int>(), first_copy, nk + 1);
-            o.first = first_copy;
-            o.nleaves = rcr.i32s_5;
-            let (ls0, z0, _, _) = leaf_cache_entry(&*irel, None)?;
-            o.ls = ls0;
-            o.z = z0.cast();
-            index_close(irel, ACCESS_SHARE_LOCK)?;
-            irel_open = false;
-            o.ios_var_cols = if o.is_index_only { ios_var_columns(&rii, &rrel)? } else { 0 };
-            let rroot = pg::query_info(root);
-            let ic_list = rp.1;
-            if rroot.7 {
-                for ic in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ic_list.cast()) {
-                    let ric = pg::indexquals(ic);
-                    for ri in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ric.1.cast()) {
-                        let rri = pg::pseudoconstant(ri);
-                        if pg::f1a1_exec_param_of_parent(rri.0.cast(), root)? {
-                            o.rescan = 0.9 * (rrel.8 * env.seq_page_cost + rrel.9 * env.cpu_tuple_cost);
-                        }
-                    }
+        rcr.try_call()?;
+        if rcr.b4 {
+            (*out).skip_stale = true;
+            return Ok(());
+        }
+        let rgc = pg::genericcostestimate(root, path.cast(), loop_count)?;
+        let mut num_index_tuples = rgc.0;
+        let mut index_sel = rgc.1;
+        let num_sa_scans = rgc.2;
+        let mut handed = 0.0f64;
+        let mut eb = SiftErrBuf::default();
+        let st = sift_rs_col_handed_sel(root.cast(), path, false, &mut handed, &mut eb);
+        check_host_st(st, &eb)?;
+        if index_sel > 0.0 {
+            num_index_tuples *= handed / index_sel;
+        }
+        index_sel = handed;
+        let scale = env.cpu_operator_cost / 0.0025 / SIFT_COST_COL_US_PER_UNIT;
+        let o = &mut *out;
+        o.scale = scale;
+        o.num_index_tuples = num_index_tuples;
+        o.index_selectivity = index_sel;
+        o.num_sa_scans = num_sa_scans;
+        o.rel_pages = rrel.8;
+        o.rel_tuples = rrel.9;
+        o.index_pages = rii.11;
+        o.seq_page_cost = env.seq_page_cost;
+        o.cpu_tuple_cost = env.cpu_tuple_cost;
+        o.cpu_index_tuple_cost = env.cpu_index_tuple_cost;
+        o.nkeycolumns = rii.9;
+        o.is_index_scan = rp.6;
+        o.is_index_only = rp.7;
+        let scandir = rp.8;
+        let pathkeys = rp.4;
+        if scandir != 0 && !pathkeys.is_null() {
+            let mut pair = false;
+            let mut te0_expr = ptr::null_mut();
+            if !rii.1.is_null() {
+                let te0 = list_at(rii.1.cast(), 0);
+                let rte = pg::resname(te0);
+                te0_expr = rte.0;
+                if !rte.1.is_null() {
+                    let nm = CStr::from_ptr(rte.1.cast());
+                    pair = nm.to_bytes() == b"sift_ordered_pair_scan";
                 }
             }
-            let mut total_q = 0usize;
-            for ic in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ic_list.cast()) {
-                let ric = pg::indexquals(ic);
-                total_q += list_len(ric.1.cast()).max(0) as usize;
-            }
-            let qs = if total_q > 0 {
-                palloc_cur(total_q * size_of::<CostQualC>(), true)?.cast::<CostQualC>()
+            let first_ptr = rcr.p7.cast::<c_int>();
+            let leaf = *first_ptr.add(1);
+            let pagg = rcr.p4.cast::<SiftCPaggSpecC>();
+            o.is_ordered = true;
+            o.ordered_whole =
+                pair || (leaf >= 0 && !pagg.is_null() && (*pagg).glayout[leaf as usize] == F1_CGORD_OL_WHOLE);
+            o.ordered_groups = if pair && !rp.1.is_null() {
+                1.0
+            } else if pair {
+                let rng = pg::group_count(root, te0_expr.cast(), rrel.9.max(1.0))?;
+                rng.min(num_index_tuples)
             } else {
-                ptr::null_mut()
+                0.0
             };
-            let opfams = rii.2.cast::<u32>();
-            let mut qi = 0usize;
+            return Ok(());
+        }
+        let nk = rii.9 as usize;
+        let first_copy = palloc_cur((nk + 1) * size_of::<c_int>(), false)?.cast::<c_int>();
+        sift_pg_base::guard::copy_opt(rcr.p7.cast::<c_int>(), first_copy, nk + 1);
+        o.first = first_copy;
+        o.nleaves = rcr.i32s_5;
+        let (ls0, z0, _, _) = leaf_cache_entry(&irel, None)?;
+        o.ls = ls0;
+        o.z = z0.cast();
+        drop(irel);
+        o.ios_var_cols = if o.is_index_only { ios_var_columns(&rii, &rrel)? } else { 0 };
+        let rroot = pg::query_info(root);
+        let ic_list = rp.1;
+        if rroot.7 {
             for ic in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ic_list.cast()) {
                 let ric = pg::indexquals(ic);
-                let col = ric.0;
-                let leaf = *first_copy.add((col + 1) as usize);
-                let opf = *opfams.add(col as usize);
                 for ri in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ric.1.cast()) {
                     let rri = pg::pseudoconstant(ri);
-                    let cl = rri.0;
-                    let ci = node_inspect(cl.cast());
-                    let tag = ci.0;
-                    let opno = if tag == TAG_OPER_EXPR || tag == TAG_SAO_EXPR { ci.1 } else { 0 };
-                    let q = &mut *qs.add(qi);
-                    qi += 1;
-                    q.col = col;
-                    q.leaf = leaf;
-                    q.ri_ptr = ri;
-                    q.is_op = tag == TAG_OPER_EXPR;
-                    q.is_sao = tag == TAG_SAO_EXPR;
-                    q.is_nulltest = tag == TAG_NULL_TEST;
-                    q.use_or = q.is_sao && ci.4;
-                    q.strategy = if opno != 0 { pg::get_op_opfamily_strategy(opno, opf)? as i32 } else { 0 };
-                    q.is_prefix = q.is_op && prefix_clause(ci.3.cast(), q.strategy)?;
-                    let rcs = pg::clause_selectivity(root, ri.cast(), rrel.6)?;
-                    q.sel = rcs;
-                    q.arr_len = if q.is_sao {
-                        let snd = list_at(ci.3.cast(), 1);
-                        pg::array_length(root, snd.cast())?
-                    } else {
-                        1.0
-                    };
-                    if !o.z.is_null() {
-                        let zref = &*o.z;
-                        if leaf >= 0 && leaf < zref.ncols && !(*zref.lo.add(leaf as usize)).is_null() {
-                            let mut set_p = ptr::null();
-                            q.has_range =
-                                clause_range(root, opf, cl.cast(), &mut q.lo, &mut q.hi, &mut set_p, &mut q.nset)?;
-                            q.set = set_p;
-                            if !q.has_range && q.is_op && list_len(ci.3.cast()) == 2 && q.strategy == BT_EQUAL {
-                                let (p0, p1) = list_pair(ci.3.cast());
-                                let a0 = node_inspect(p0.cast());
-                                let a1 = node_inspect(p1.cast());
-                                if a0.0 != TAG_CONST && a1.0 != TAG_CONST {
-                                    q.is_param_eq = true;
-                                }
+                    if pg::f1a1_exec_param_of_parent(rri.0.cast(), root)? {
+                        o.rescan = 0.9 * (rrel.8 * env.seq_page_cost + rrel.9 * env.cpu_tuple_cost);
+                    }
+                }
+            }
+        }
+        let mut total_q = 0usize;
+        for ic in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ic_list.cast()) {
+            let ric = pg::indexquals(ic);
+            total_q += list_len(ric.1.cast()).max(0) as usize;
+        }
+        let qs = if total_q > 0 {
+            palloc_cur(total_q * size_of::<CostQualC>(), true)?.cast::<CostQualC>()
+        } else {
+            ptr::null_mut()
+        };
+        let opfams = rii.2.cast::<u32>();
+        let mut qi = 0usize;
+        for ic in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ic_list.cast()) {
+            let ric = pg::indexquals(ic);
+            let col = ric.0;
+            let leaf = *first_copy.add((col + 1) as usize);
+            let opf = *opfams.add(col as usize);
+            for ri in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ric.1.cast()) {
+                let rri = pg::pseudoconstant(ri);
+                let cl = rri.0;
+                let ci = node_inspect(cl.cast());
+                let tag = ci.0;
+                let opno = if tag == TAG_OPER_EXPR || tag == TAG_SAO_EXPR { ci.1 } else { 0 };
+                let q = &mut *qs.add(qi);
+                qi += 1;
+                q.col = col;
+                q.leaf = leaf;
+                q.ri_ptr = ri;
+                q.is_op = tag == TAG_OPER_EXPR;
+                q.is_sao = tag == TAG_SAO_EXPR;
+                q.is_nulltest = tag == TAG_NULL_TEST;
+                q.use_or = q.is_sao && ci.4;
+                q.strategy = if opno != 0 { pg::get_op_opfamily_strategy(opno, opf)? as i32 } else { 0 };
+                q.is_prefix = q.is_op && prefix_clause(ci.3.cast(), q.strategy)?;
+                let rcs = pg::clause_selectivity(root, ri.cast(), rrel.6)?;
+                q.sel = rcs;
+                q.arr_len = if q.is_sao {
+                    let snd = list_at(ci.3.cast(), 1);
+                    pg::array_length(root, snd.cast())?
+                } else {
+                    1.0
+                };
+                if !o.z.is_null() {
+                    let zref = &*o.z;
+                    if leaf >= 0 && leaf < zref.ncols && !(*zref.lo.add(leaf as usize)).is_null() {
+                        let mut set_p = ptr::null();
+                        q.has_range =
+                            clause_range(root, opf, cl.cast(), &mut q.lo, &mut q.hi, &mut set_p, &mut q.nset)?;
+                        q.set = set_p;
+                        if !q.has_range && q.is_op && list_len(ci.3.cast()) == 2 && q.strategy == BT_EQUAL {
+                            let (p0, p1) = list_pair(ci.3.cast());
+                            let a0 = node_inspect(p0.cast());
+                            let a1 = node_inspect(p1.cast());
+                            if a0.0 != TAG_CONST && a1.0 != TAG_CONST {
+                                q.is_param_eq = true;
                             }
                         }
                     }
                 }
             }
-            o.quals = qs;
-            o.nquals = qi as i32;
-            Ok(())
-        })();
-        if let Err(e) = inner {
-            if irel_open {
-                close_on_err(irel.cast());
-            }
-            return Err(e);
         }
+        o.quals = qs;
+        o.nquals = qi as i32;
         Ok(())
     }
 }

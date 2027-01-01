@@ -188,7 +188,7 @@ fn merge_runs(ks: &mut RsKeyStore, pol: KsPolicyRef, snap: &KeyDirectory) -> Res
 }
 fn merge_when_idle(ks: &mut RsKeyStore, pol: KsPolicyRef) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let got = host_out(false, |output, err| sift_ks_try_merge_lock_try(ks.rel_ptr(), output, err))?;
+        let got = host_out(false, |output, err| sift_ks_try_merge_lock_try(ks.rel().as_ptr(), output, err))?;
         if !got {
             refresh_view(ks)?;
             return Ok(());
@@ -375,7 +375,7 @@ pub unsafe fn sift_rs_ks_intern(
             *appended_out = 0;
             return Ok(());
         }
-        host_result!(sift_ks_lock_extend_try(ks.rel_ptr()))?;
+        host_result!(sift_ks_lock_extend_try(ks.rel().as_ptr()))?;
         let appended_res = (|| -> Result<u32, sift_host::SiftError> {
             refresh_view(ks)?;
             if ks.total != total {
@@ -383,7 +383,7 @@ pub unsafe fn sift_rs_ks_intern(
             }
             if missing > 0 { append_missing(ks, batch, binfo.n, pol, map) } else { Ok(0) }
         })();
-        sift_extension_unlock(ks.rel_ptr());
+        sift_extension_unlock(ks.rel().as_ptr());
         let appended = appended_res?;
         if appended > 0 {
             merge_when_idle(ks, pol)?;

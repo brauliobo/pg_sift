@@ -313,7 +313,7 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
         return st;
     }
     let index = core::ptr::with_exposed_provenance_mut::<c_void>(oc as usize);
-    let CpgDirRead { snap, segs, nsegs, .. } = match unsafe { cpg_dir_read(index.cast()) } {
+    let CpgDirRead { snap, segs, nsegs, .. } = match unsafe { cpg_dir_read(&*index.cast()) } {
         Ok(d) => d,
         Err(e) => {
             unsafe { sift_cpg_index_close(index.cast(), 0) };

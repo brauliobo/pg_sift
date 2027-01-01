@@ -550,7 +550,7 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                     let mcxt = sift_cpg_mcxt_current();
                     sift_rs_test_part_bounds(
                         pc_p2.cast(),
-                        index.cast(),
+                        &*index.cast(),
                         mcxt,
                         pc_p3.cast(),
                         pc_p4.cast(),

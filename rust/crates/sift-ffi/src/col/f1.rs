@@ -227,8 +227,8 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     #[cfg(feature = "host-pg")]
     sift_rs_col_open: |heap, index, snapshot, mcxt, flags, view, keys, out, err| unsafe {
         crate::f1::scan::source::ops::sift_rs_col_open(crate::f1::scan::source::ops::SiftRsColOpenArgs {
-            heap,
-            index,
+            heap: &*heap,
+            index: &*index,
             snapshot,
             mcxt,
             flags,

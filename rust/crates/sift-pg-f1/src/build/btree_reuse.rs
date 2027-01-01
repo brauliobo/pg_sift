@@ -52,7 +52,7 @@ unsafe fn replaced_locator(index: &HostRel) -> Result<Option<(u32, u32, u32)>, S
         let mut vers: Vec<ClsVer> = Vec::new();
         let r = (pg::reindex_is_processing_index(index.as_ptr().cast(), true, ptr::from_mut(&mut vers).cast()))?;
         let (my_spc, my_db) = (r.1, r.2);
-        let im = rel_meta_info(index.as_ptr())?;
+        let im = rel_meta_info(index)?;
         let mut cur_idx = match vers.iter().position(|v| v.self_tid == v.next_tid) {
             Some(i) if vers[i].file == im.relnum => i,
             _ => {
@@ -96,7 +96,7 @@ pub(super) unsafe fn open_old_index(
     if !rre.0 {
         return Ok(None);
     }
-    let im = unsafe { rel_meta_info(index.as_ptr())? };
+    let im = unsafe { rel_meta_info(index)? };
     let rh = unsafe { pg::get_heapam_table_am_routine(heap.as_ptr()) };
     if !im.indisvalid || !im.is_ready || !rh.2 {
         return Ok(None);
@@ -123,7 +123,7 @@ pub(super) unsafe fn open_old_index(
         } else if rpk.0 != SIFT_FMT_KNOWN as i32 || rpk.1 != u32::from(SIFT_FORMAT_MAJOR) {
             o.why = Some("the replaced index is not Format 1");
         } else {
-            let (snap, segs, nsegs, _, _, _, _, _, _) = unsafe { dir_read_snap(view.cast(), 1, false, false)? };
+            let (snap, segs, nsegs, _, _, _, _, _, _) = unsafe { dir_read_snap(&*view.cast(), 1, false, false)? };
             let cx = unsafe { mcxt_create(cur_mcxt(), c"sift_col from-index check", true)? };
             let chk_res = (|| -> Result<(), SiftError> {
                 let seg_cx =
@@ -270,7 +270,7 @@ pub(crate) unsafe fn begin_rebuild(
 impl ColOld {
     pub(super) fn sequential_cost(&self, index: &HostRel) -> Result<f64, SiftError> {
         if let Some(why_s) = self.why {
-            let im = unsafe { rel_meta_info(index.as_ptr())? };
+            let im = unsafe { rel_meta_info(index)? };
             let inm = unsafe { sift_pg_base::guard::cstr_or_empty(im.name) };
             let cm = cstr_of(&format!("sift_col index \"{inm}\" is built from the heap: {why_s}"));
             let _ = unsafe { pg::build_log(false, cm.as_ptr().cast()) };

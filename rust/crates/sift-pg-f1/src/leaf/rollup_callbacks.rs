@@ -1,9 +1,8 @@
 use crate::abi::bm::SIFT_COL_FORMAT_TAGS;
 use crate::abi::consts::{ERRCODE_INVALID_PARAMETER_VALUE, ROW_EXCLUSIVE_LOCK, SIFT_JOB_ROLLUP};
 use crate::col::pg_prim::{
-    sift_cpg_arg_i32, sift_cpg_arg_isnull, sift_cpg_arg_oid, sift_cpg_dir_free, sift_cpg_index_close,
-    sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_now_ts, sift_cpg_rel_oid, sift_cpg_result_row,
-    sift_cpg_srf_init, sift_cpg_srf_put,
+    sift_cpg_arg_i32, sift_cpg_arg_isnull, sift_cpg_arg_oid, sift_cpg_dir_free, sift_cpg_maint_lock,
+    sift_cpg_maint_unlock, sift_cpg_now_ts, sift_cpg_rel_oid, sift_cpg_result_row, sift_cpg_srf_init, sift_cpg_srf_put,
 };
 use crate::common::host_out;
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
@@ -29,6 +28,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::{LockMode, OpenRel};
 const ROLLUP_QUEUE: usize = 64;
 const ROLLUP_DONE: usize = 256;
 const ROLLUP_WORKERS: usize = 8;
@@ -222,38 +222,31 @@ pub(crate) unsafe fn begin_refresh(
     hash: u32,
     name_slot: *mut *const c_char,
     rcx: *mut c_void,
-) -> Result<(*mut HostRel, bool, i64), SiftError> {
+) -> Result<Option<(OpenRel, i64)>, SiftError> {
     unsafe {
         pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
-        let index = pg::run(|eb| pg::raw::try_open_index(u64::from(index_oid), i64::from(ROW_EXCLUSIVE_LOCK), eb))?;
-        let mut ok = false;
-        if !index.is_null() {
-            let q = pg::index_state(index);
-            let minor = sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
-            if q.1 && pg::recovery_in_progress() == 0 && minor >= i32::from(SIFT_COL_FORMAT_TAGS) {
-                ok = (pg::run(|eb| pg::raw::col_pagg_hash(index, eb))? as u32) == hash;
-            }
+        let raw = pg::run(|eb| pg::raw::try_open_index(u64::from(index_oid), i64::from(ROW_EXCLUSIVE_LOCK), eb))?;
+        let Some(index) = OpenRel::from_raw(raw, LockMode::ROW_EXCLUSIVE) else {
+            return Ok(None);
+        };
+        let state = pg::index_state(index.as_ptr());
+        let minor = sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
+        if !state.1
+            || pg::recovery_in_progress() != 0
+            || minor < i32::from(SIFT_COL_FORMAT_TAGS)
+            || crate::root::relation_access::relops_pagg_hash_rs(&index)? != hash
+        {
+            return Ok(None);
         }
-        let mut start = 0i64;
-        if ok {
-            start = sift_cpg_now_ts();
-            let q = pg::index_state(index);
-            let sc = pg::run(|eb| pg::raw::memory_context_strdup(rcx.cast(), q.3, eb))?;
-            *name_slot = core::ptr::with_exposed_provenance::<c_char>(sc as usize);
-        }
-        Ok((index, ok, start))
+        let start = sift_cpg_now_ts();
+        let name = pg::index_state(index.as_ptr()).3;
+        let sc = pg::run(|eb| pg::raw::memory_context_strdup(rcx.cast(), name, eb))?;
+        *name_slot = core::ptr::with_exposed_provenance::<c_char>(sc as usize);
+        Ok(Some((index, start)))
     }
 }
-pub(crate) unsafe fn finish_refresh(index: *mut HostRel, ok: bool, start: i64) -> Result<(), SiftError> {
-    unsafe {
-        if ok {
-            pg::run(|eb| pg::raw::worker_ok(index.cast(), i64::from(SIFT_JOB_ROLLUP), start, eb))?;
-        }
-        if !index.is_null() {
-            sift_cpg_index_close(index, ROW_EXCLUSIVE_LOCK);
-        }
-        pg::run(|eb| pg::raw::commit_transaction_command(eb))
-    }
+pub(crate) unsafe fn finish_refresh(index: &HostRel, start: i64) -> Result<(), SiftError> {
+    unsafe { pg::run(|eb| pg::raw::worker_ok(index.as_ptr().cast(), i64::from(SIFT_JOB_ROLLUP), start, eb)) }
 }
 pub(crate) struct RollupSnapshot {
     pub(crate) schema: *mut crate::table::col::api::SiftColSchema,
@@ -265,17 +258,17 @@ pub(crate) struct RollupSnapshot {
     pub(crate) minor: c_int,
 }
 pub(crate) unsafe fn read_snapshot(
-    index: *mut HostRel,
+    index: &HostRel,
     private_rel: bool,
     refresh: bool,
 ) -> Result<RollupSnapshot, SiftError> {
     unsafe {
         if refresh {
-            host_result!(sift_cpg_maint_lock(index, true, ptr::null_mut()))?;
+            host_result!(sift_cpg_maint_lock(index.as_ptr(), true, ptr::null_mut()))?;
         }
         let rc = pg::run(|eb| {
             pg::raw::private_relation(
-                index.cast(),
+                index.as_ptr().cast(),
                 refresh || private_rel,
                 crate::col::pg_prim::sift_cpg_mcxt_current().cast(),
                 eb,
@@ -295,7 +288,7 @@ pub(crate) unsafe fn read_snapshot(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn refresh_segment_op(
-    index: *mut HostRel,
+    index: &HostRel,
     schema: *mut crate::table::col::api::SiftColSchema,
     policy: *mut c_void,
     pagg: *mut crate::pagg::types::SiftCPaggSpecC,
@@ -311,7 +304,7 @@ pub(crate) unsafe fn refresh_segment_op(
             crate::maint::sift_test_col_refresh_sleep_armed.store(tq.2 as i32, core::sync::atomic::Ordering::Relaxed);
         }
         let res = host_result!(crate::maint::merge::exec::sift_rs_maint_merge_segments(
-            index,
+            index.as_ptr(),
             schema,
             policy,
             pagg,
@@ -337,10 +330,10 @@ pub(crate) unsafe fn refresh_segment_op(
     }
 }
 pub(crate) unsafe fn unlock_snapshot(
-    index: *mut HostRel,
+    index: &HostRel,
     snap: *mut sift_abi::handles::SiftDirSnapshot,
 ) -> Result<(), SiftError> {
-    let res = unsafe { host_result!(sift_cpg_maint_unlock(index)) };
+    let res = unsafe { host_result!(sift_cpg_maint_unlock(index.as_ptr())) };
     unsafe { sift_cpg_dir_free(snap) };
     res
 }
@@ -348,7 +341,7 @@ pub(crate) unsafe fn open_index_for_rollup(
     fn_name: &'static core::ffi::CStr,
     index_oid: u32,
     check_limit: Option<i32>,
-) -> Result<(*mut HostRel, u32, u32, u32), SiftError> {
+) -> Result<(OpenRel, u32, u32, u32), SiftError> {
     unsafe {
         pg::run(|eb| pg::raw::require_writable(fn_name.as_ptr().cast(), eb))?;
         if let Some(lim) = check_limit
@@ -368,20 +361,13 @@ pub(crate) unsafe fn open_index_for_rollup(
         let index = host_out(ptr::null_mut(), |o, eb| {
             crate::col::pg_prim::sift_cpg_col_open_index(index_oid, ROW_EXCLUSIVE_LOCK, o, eb)
         })?;
-        let relid = sift_cpg_rel_oid(index);
+        let index = OpenRel::from_raw(index, LockMode::ROW_EXCLUSIVE)
+            .ok_or_else(|| SiftError::invariant("rollup index did not open"))?;
+        let relid = sift_cpg_rel_oid(index.as_ptr());
         pg::run(|eb| pg::raw::check_maintain(u64::from(relid), eb))?;
         let db = pg::worker_env().0 as u32;
-        let hc = pg::run(|eb| pg::raw::col_pagg_hash(index.cast(), eb))? as u32;
+        let hc = crate::root::relation_access::relops_pagg_hash_rs(&index)?;
         Ok((index, db, hc, relid))
-    }
-}
-pub(crate) unsafe fn close_index_for_rollup(index: *mut HostRel, say_choices: bool) -> Result<(), SiftError> {
-    unsafe {
-        if say_choices {
-            pg::run(|eb| pg::raw::col_choices_say(index.cast(), eb))?;
-        }
-        sift_cpg_index_close(index, ROW_EXCLUSIVE_LOCK);
-        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_rs_b3_rollup_counters_sql(
@@ -493,19 +479,21 @@ pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
 pub unsafe extern "C" fn sift_col_rollup_worker_main(_main_arg: usize) {
     unsafe { pg_global::result(|| sift_rs_col_rollup_worker_main()) };
 }
-unsafe fn leaf_label_rs_cb(index: *mut HostRel, d: *const crate::table::col::api::SiftColDef) -> *const c_char {
+unsafe fn leaf_label_rs_cb(index: &HostRel, d: *const crate::table::col::api::SiftColDef) -> *const c_char {
     let dr = unsafe { &*d };
     if !dr.path.is_null() && unsafe { *dr.path } != 0 {
         return dr.path;
     }
-    unsafe { crate::keycols::pg::sift_r3_kc_leaf_name(&*index, dr.attno) }
+    unsafe { crate::keycols::pg::sift_r3_kc_leaf_name(index, dr.attno) }
 }
-unsafe fn rollup_is_done_rs_cb(index: *mut HostRel, seg_gen: u64, hash: u32) -> bool {
-    unsafe { sift_rs_b3_cb_u64(5, index.cast(), ptr::null_mut(), ptr::null_mut(), seg_gen, u64::from(hash)) != 0 }
+unsafe fn rollup_is_done_rs_cb(index: &HostRel, seg_gen: u64, hash: u32) -> bool {
+    unsafe {
+        sift_rs_b3_cb_u64(5, index.as_ptr().cast(), ptr::null_mut(), ptr::null_mut(), seg_gen, u64::from(hash)) != 0
+    }
 }
 pub unsafe extern "C" fn sift_col_caps(index: *mut HostRel, add: crate::root::rollup_orch::ChoiceFn, ctx: *mut c_void) {
     unsafe {
-        pg_result(index, || sift_rs_col_caps_entry(index, leaf_label_rs_cb, add, ctx));
+        pg_result(index, || sift_rs_col_caps_entry(&*index, leaf_label_rs_cb, add, ctx));
     }
 }
 #[unsafe(no_mangle)]

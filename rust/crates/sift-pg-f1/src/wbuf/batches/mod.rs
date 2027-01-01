@@ -14,17 +14,18 @@ use crate::wbuf::{
     SiftSegEntryC, SiftWbufSetStatsC, WbufLaneC, XST_ABORTED, XST_COMMITTED, XST_NONE, XST_OPEN, allocset_cache_try,
     block_sb, cache_commit_try, cache_create_context_try, cache_register_sets, cbatch_add_try, cbatch_create_try,
     cbatch_mark_dead_try, cbatch_reset_try, gen_context_create_try, key_block, key_from_tid, mcxt_mem_allocated,
-    page_lsn, read_wbuf_page_try, rel_locator, rel_needs_wal, wbuf_xst_of, xid_advance,
+    page_lsn, read_wbuf_page_try, rel_needs_wal, wbuf_xst_of, xid_advance,
 };
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr::{self, NonNull};
 use sift_abi::bytes::PageBytes;
-use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
+use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 use sift_abi::xid::{xid_follows, xid_follows_or_equals};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
 use sift_pg_base::zero::FromZeros;
 const SET_XOPEN: usize = 16;
@@ -155,8 +156,7 @@ pub fn sift_cwbuf_key_reads_reset() {
     });
 }
 pub(crate) fn wbuf_note_written_impl(index: &HostRel, seg_gen: u64) {
-    let mut loc = CRelFileLocator::default();
-    unsafe { rel_locator(index.as_ptr().cast(), &mut loc) };
+    let loc = index.locator();
     let w = WrittenEntry { db: loc.db_oid, rel: loc.rel_number, seg_gen };
     BCACHE.with(|cell| {
         let mut c = cell.borrow_mut();
@@ -175,7 +175,7 @@ pub(crate) fn wbuf_note_written_impl(index: &HostRel, seg_gen: u64) {
     });
 }
 fn stamp_same(index: &HostRel, hs: usize, page: &PageBytes, st: &PageStampC) -> Result<bool, SiftError> {
-    if unsafe { page_lsn(page.as_ptr().cast_mut()) == st.lsn && rel_needs_wal(index.as_ptr().cast()) } {
+    if unsafe { page_lsn(page.as_ptr().cast_mut()) == st.lsn && rel_needs_wal(index) } {
         return Ok(true);
     }
     Ok(wbuf_page_dead_list_impl(hs, page, 0, st.used, None)? == st.dead)

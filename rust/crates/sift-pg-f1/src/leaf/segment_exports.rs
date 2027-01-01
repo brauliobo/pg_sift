@@ -66,7 +66,7 @@ pub unsafe extern "C" fn sift_cseg_open(
     let mut out = ptr::null_mut();
     let seg_gen = unsafe { (*entry).seg_gen };
     unsafe {
-        seg_gen_rs_call(index, seg_gen, |eb| {
+        seg_gen_rs_call(index.as_ref(), seg_gen, |eb| {
             crate::seg::core_exports::sift_rs_cseg_open(index, entry, mcxt, &mut out, eb)
         });
     }
@@ -77,27 +77,27 @@ pub unsafe extern "C" fn sift_cseg_close(seg: *mut SiftColSegmentC) {
         seg_rs_call(seg, |eb| crate::seg::core_exports::sift_rs_cseg_close(seg, eb));
     }
 }
-unsafe fn col_dir_read_mode(index: *mut HostRel, mode: c_int, scope: bool) -> *mut c_void {
+unsafe fn col_dir_read_mode(index: &HostRel, mode: c_int, scope: bool) -> *mut c_void {
     unsafe {
-        pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
-            crate::seg::core_exports::sift_rs_col_dir_read(index, mode, scope, ptr::null(), out, eb)
+        pg_rs_call_out(index.as_ptr(), ptr::null_mut(), |out, eb| {
+            crate::seg::core_exports::sift_rs_col_dir_read(index.as_ptr(), mode, scope, ptr::null(), out, eb)
         })
     }
 }
-pub unsafe fn sift_col_dir_read(index: *mut HostRel, scope: bool) -> *mut SiftDirSnapshot {
+pub unsafe fn sift_col_dir_read(index: &HostRel, scope: bool) -> *mut SiftDirSnapshot {
     unsafe { col_dir_read_mode(index, 0, scope).cast() }
 }
-pub unsafe fn sift_col_dir_read_segs(index: *mut HostRel, scope: bool) -> *mut SiftDirSnapshot {
+pub unsafe fn sift_col_dir_read_segs(index: &HostRel, scope: bool) -> *mut SiftDirSnapshot {
     unsafe { col_dir_read_mode(index, 1, scope).cast() }
 }
 pub unsafe fn sift_col_dir_read_families(
-    index: *mut HostRel,
+    index: &HostRel,
     entity: *mut *mut SiftDirSnapshot,
     scope: *mut *mut SiftDirSnapshot,
 ) {
     unsafe {
-        pg_result(index, || {
-            crate::seg::core_exports::sift_rs_col_dir_read_families(index, entity.cast(), scope.cast())
+        pg_result(index.as_ptr(), || {
+            crate::seg::core_exports::sift_rs_col_dir_read_families(index.as_ptr(), entity.cast(), scope.cast())
         });
     }
 }

@@ -5,10 +5,9 @@ use crate::abi::ws::{
 };
 use crate::abi::ws::{par_end_try, par_morsel_begin_try, par_morsel_try, par_unmatched_try};
 use crate::core::ctest::SiftColPredC;
-use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
-use crate::reader::meta::{sift_rs_f1_idx_layout, sift_rs_f1_idx_stats};
+use crate::reader::meta::{f1_idx_layout_impl, sift_rs_f1_idx_stats};
 use crate::reader::ops::{
     sift_rs_f1_idx_dict_match, sift_rs_f1_idx_filter_text, sift_rs_f1_idx_filter_types, sift_rs_f1_idx_read,
     sift_rs_f1_idx_seg_count, sift_rs_f1_idx_seg_elem_count, sift_rs_f1_idx_seg_hist, sift_rs_f1_idx_seg_range_count,
@@ -17,8 +16,8 @@ use crate::reader::ops::{
     sift_rs_f1_idx_unit_presence, sift_rs_f1_idx_unit_rollup, sift_rs_f1_idx_unit_rows, sift_rs_f1_idx_zone,
 };
 use crate::reader::{
-    sift_rs_f1_idx_begin, sift_rs_f1_idx_close, sift_rs_f1_idx_elems, sift_rs_f1_idx_live, sift_rs_f1_idx_next,
-    sift_rs_f1_idx_nsb, sift_rs_f1_idx_open_keys, sift_rs_f1_idx_pruned, sift_rs_f1_idx_select,
+    f1_idx_open_keys_impl, sift_rs_f1_idx_begin, sift_rs_f1_idx_close, sift_rs_f1_idx_elems, sift_rs_f1_idx_live,
+    sift_rs_f1_idx_next, sift_rs_f1_idx_nsb, sift_rs_f1_idx_pruned, sift_rs_f1_idx_select,
     sift_rs_f1_idx_source_layout, sift_rs_f1_idx_super, sift_rs_f1_idx_tids, sift_rs_f1_idx_unit_seg,
     sift_rs_f1_idx_vet, sift_rs_f1_idx_vet_needed, sift_rs_f1_idx_view_export, sift_rs_f1_idx_view_size,
 };
@@ -41,24 +40,15 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out, pg_rs_call_out};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 pub unsafe extern "C" fn sift_f1_idx_layout(index: *mut HostRel) -> *mut SiftSrcLayoutC {
-    unsafe { pg_result_out(index, ptr::null_mut(), |out| sift_rs_f1_idx_layout(index, out)) }
-}
-pub unsafe extern "C" fn sift_f1_idx_stats(index: *mut HostRel, st: *mut SiftSrcStatsC) {
-    unsafe { pg_result(index, || sift_rs_f1_idx_stats(index, st)) };
-}
-pub unsafe fn sift_f1_idx_open_keys(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snapshot: *mut sift_abi::HostSnap,
-    mcxt: *mut HostMemCtx,
-    view: *const c_void,
-    keys: *const SiftKeyRangeC,
-) -> *mut c_void {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |out| {
-            sift_rs_f1_idx_open_keys(heap, index, snapshot, mcxt, view, keys, out)
+            *out = f1_idx_layout_impl(&*index)?;
+            Ok(())
         })
     }
+}
+pub unsafe extern "C" fn sift_f1_idx_stats(index: *mut HostRel, st: *mut SiftSrcStatsC) {
+    unsafe { pg_result(index, || sift_rs_f1_idx_stats(&*index, st)) };
 }
 pub(crate) unsafe extern "C" fn sift_b3_idx_open(
     heap: *mut HostRel,
@@ -67,7 +57,12 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_open(
     mcxt: *mut HostMemCtx,
     view: *const c_void,
 ) -> *mut c_void {
-    unsafe { sift_f1_idx_open_keys(heap.cast(), index.cast(), snapshot.cast(), mcxt.cast(), view, ptr::null()) }
+    unsafe {
+        pg_result_out(index, ptr::null_mut(), |out| {
+            *out = f1_idx_open_keys_impl(&*heap, &*index, snapshot, mcxt, view, ptr::null())?;
+            Ok(())
+        })
+    }
 }
 macro_rules! b3_idx_tramp {
     ($($name:ident($($arg:ident: $ty:ty),* $(,)?) => $body:expr;)*) => {

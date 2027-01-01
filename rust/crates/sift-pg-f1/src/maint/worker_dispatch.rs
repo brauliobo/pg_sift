@@ -160,7 +160,7 @@ impl InspectedIndex {
         unsafe {
             let heapoid = sift_cpg_rel_indrelid(self.index);
             let heap = host_out(ptr::null_mut(), |o, eb| sift_cpg_rel_open(heapoid, ACCESS_SHARE_LOCK, o, eb))?;
-            let read = cpg_dir_read(self.index).map(|CpgDirRead { snap, meta, .. }| {
+            let read = cpg_dir_read(&*self.index).map(|CpgDirRead { snap, meta, .. }| {
                 let mut eb = SiftErrBuf::default();
                 let (_, name) = pg::raw::col_index_ref(self.index.cast(), &mut eb);
                 let (_, table) = pg::raw::pgstat_fetch_stat_tabentry(heap.cast(), &mut eb);
@@ -277,13 +277,13 @@ impl InspectedIndex {
     }
 }
 pub(super) unsafe fn prepare_promotion(
-    index: &HostRel,
+    relation: &HostRel,
     snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
     pending: &[usize],
     sealed: Option<usize>,
     pp: *mut PromotePrepC,
 ) -> Result<(), SiftError> {
-    let index = index.as_ptr();
+    let index = relation.as_ptr();
     unsafe {
         let mut nsegs = 0;
         let segs = sift_r3_dir_segs(snap.cast(), &mut nsegs);
@@ -343,13 +343,13 @@ pub(super) unsafe fn prepare_promotion(
         if ps.nb > 0 {
             ps.wt = host_out(ptr::null_mut(), |out, eb| sift_cpg_wt_begin(index, 1, out, eb))?;
             let rows = sift_cwbuf_stream_rows(&*ps.st);
-            let (fill, sf) = crate::maint::merge::hooks::maint_scope_fill_begin_rs(&*index, cx, rows)?;
+            let (fill, sf) = crate::maint::merge::hooks::maint_scope_fill_begin_rs(relation, cx, rows)?;
             ps.fill = fill;
             ps.sf = sf;
         }
-        let ufloor = maint_floor_rows_rs(&*index).unwrap_or(0);
+        let ufloor = maint_floor_rows_rs(relation).unwrap_or(0);
         let ac = pg::run(|eb| pg::raw::colk_aim_rows(index.cast(), eb)).unwrap_or(0);
-        let qc = crate::leaf::helpers::maintenance_index_info(index);
+        let qc = crate::leaf::helpers::maintenance_index_info(relation);
         let ps_ptr = Box::into_raw(ps);
         let ps_r = &mut *ps_ptr;
         *pp = PromotePrepC {
@@ -614,10 +614,10 @@ impl WorkerDirectory {
         unsafe { name_of(self.blocked_name) }.unwrap_or_default()
     }
 }
-pub(super) unsafe fn directory_segments(index: &HostRel, column: bool) -> Result<CpgDirRead, SiftError> {
-    let index = index.as_ptr();
+pub(super) unsafe fn directory_segments(relation: &HostRel, column: bool) -> Result<CpgDirRead, SiftError> {
+    let index = relation.as_ptr();
     if !column {
-        return unsafe { cpg_dir_read(index) };
+        return unsafe { cpg_dir_read(relation) };
     }
     let mut dir = CpgDirRead::default();
     unsafe {
@@ -630,8 +630,8 @@ pub(super) unsafe fn directory_segments(index: &HostRel, column: bool) -> Result
 pub(super) unsafe fn read_directory(index: &HostRel, col_dir: bool) -> Result<WorkerDirectory, SiftError> {
     unsafe {
         let CpgDirRead { snap, segs, nsegs, .. } = directory_segments(index, col_dir)?;
-        let index = index.as_ptr();
         let q = crate::leaf::helpers::maintenance_index_info(index);
+        let index = index.as_ptr();
         let mut sc_ptr = ptr::null_mut();
         let mut ncols = 0u64;
         if q.8 {

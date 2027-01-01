@@ -3,9 +3,7 @@ use crate::abi::pg_req::{RootCache, RootDescriptor, RootOptions, RootPage};
 use crate::conn::pg::io::SIFT_TOMB_KEYS_KEY;
 use crate::conn::{SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
 use crate::root::am::stmt_cid_impl;
-use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, dir_read_snap, list_free, list_member_oid, rel_meta_info, test_flag, xid_op,
-};
+use crate::root::pg_callbacks::{dir_read_snap, list_free, list_member_oid, rel_meta_info, test_flag, xid_op};
 use crate::root::rowkey::{row_key_notnull_impl, row_key_unique_impl};
 use crate::root::supersede::{SupPrepC, is_speculative_impl, tomb_hold_impl};
 use crate::root::tomblog::{SiftTombChanC, drop_keep_entry_impl, fold_stamp_horizon_impl, should_freeze_chan_impl};
@@ -37,7 +35,7 @@ pub(super) unsafe fn drop_dv_cb_rs(rs_ctx: *mut VacDropCtx, slots: *mut c_void, 
     Ok(!r.b0)
 }
 unsafe fn journal_horizon_rs(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     keys_cover: bool,
     lineage: u64,
     frozen: u32,
@@ -66,16 +64,19 @@ unsafe fn journal_horizon_rs(
         let mut found = false;
         let mut ok_all = true;
         for uoid in sift_pg_base::pg::ast::list_iter_oid(users.cast()) {
-            let u = match super::pg_callbacks::index_open(uoid, ACCESS_SHARE_LOCK) {
+            let u = match sift_pg_base::pg::OpenRel::<sift_pg_base::pg::IndexRel>::open(
+                uoid,
+                sift_pg_base::pg::LockMode::ACCESS_SHARE,
+            ) {
                 Ok(u) => u,
                 Err(e) => {
                     list_free(users.cast());
-                    return Err(e);
+                    return Err(e.into());
                 }
             };
             let mut ok = true;
             let u_res = (|| -> Result<(), SiftError> {
-                let r_sp = pg_leaf!(RootCache; i32s_0: 6, p0: u, i32s_2: 0).try_run()?;
+                let r_sp = pg_leaf!(RootCache; i32s_0: 6, p0: u.as_ptr(), i32s_2: 0).try_run()?;
                 if !r_sp.b0 {
                     ok = false;
                     return Ok(());
@@ -89,8 +90,9 @@ unsafe fn journal_horizon_rs(
                             break;
                         }
                         let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-                        let r_f2 = pg_leaf!(RootCache; i32s_0: 6, p0: u, p1: st.as_mut_ptr(), i32s_2: s, b1: true)
-                            .try_run()?;
+                        let r_f2 =
+                            pg_leaf!(RootCache; i32s_0: 6, p0: u.as_ptr(), p1: st.as_mut_ptr(), i32s_2: s, b1: true)
+                                .try_run()?;
                         ok = r_f2.b2
                             && fold_stamp_horizon_impl(
                                 &st[..r_f2.i32s_4.max(0) as usize],
@@ -101,12 +103,12 @@ unsafe fn journal_horizon_rs(
                     }
                 } else if kind == 1 {
                     let mut st = [SiftConnStampC::default(); SIFT_SCOPE_JOURNALS];
-                    let (dir, _, _, _, _, _, _, _, meta_p) = dir_read_snap(u.cast(), 0, false, false)?;
+                    let (dir, _, _, _, _, _, _, _, meta_p) = dir_read_snap(&u, 0, false, false)?;
                     for s in 0..nscopes {
                         if !ok {
                             break;
                         }
-                        let r_fl = pg_leaf!(RootCache; i32s_0: 6, p0: u, p1: st.as_mut_ptr(), p2: meta_p.cast_mut(), i32s_2: s, b2: true).try_run()?;
+                        let r_fl = pg_leaf!(RootCache; i32s_0: 6, p0: u.as_ptr(), p1: st.as_mut_ptr(), p2: meta_p.cast_mut(), i32s_2: s, b2: true).try_run()?;
                         ok = fold_stamp_horizon_impl(
                             &st[..r_fl.i32s_4.max(0) as usize],
                             lineage,
@@ -118,7 +120,7 @@ unsafe fn journal_horizon_rs(
                 }
                 Ok(())
             })();
-            let _ = super::pg_callbacks::index_close(u, ACCESS_SHARE_LOCK);
+            drop(u);
             if let Err(e) = u_res {
                 list_free(users.cast());
                 return Err(e);
@@ -136,7 +138,7 @@ unsafe fn journal_horizon_rs(
     }
 }
 pub(crate) unsafe fn tl_vacuum_exec_rs(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     log: *mut c_void,
     cb: *const c_void,
     cb_state: *mut c_void,
@@ -157,13 +159,13 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
             if old {
                 let new_trim = if trim < 3 || xid_precedes(trim, aged) { aged } else { trim };
 
-                pg_leaf!(RootCache; i32s_0: 3, p0: index, p1: log, u32s_0: new_trim, b0: true).try_run()?;
+                pg_leaf!(RootCache; i32s_0: 3, p0: index.as_ptr(), p1: log, u32s_0: new_trim, b0: true).try_run()?;
             }
         }
-        let _r_df =
-            pg_leaf!(RootCache; i32s_0: 8, i32s_2: 0, p0: index, p1: log, p2: stats, u32s_0: frozen).try_run()?;
+        let _r_df = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 0, p0: index.as_ptr(), p1: log, p2: stats, u32s_0: frozen)
+            .try_run()?;
         let settle = if dvecs > 0 {
-            let r_sb = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 1, p0: index).try_run()?;
+            let r_sb = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 1, p0: index.as_ptr()).try_run()?;
             r_sb.p3
         } else {
             ptr::null_mut()
@@ -211,7 +213,7 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
                 }
             }
             if d.changed != 0 {
-                let _r_rw = pg_leaf!(RootCache; i32s_0: 7, b0: true, p0: index, p1: log, p2: cb.cast_mut(), p3: cb_state, p4: (&raw mut d)).try_run()?;
+                let _r_rw = pg_leaf!(RootCache; i32s_0: 7, b0: true, p0: index.as_ptr(), p1: log, p2: cb.cast_mut(), p3: cb_state, p4: (&raw mut d)).try_run()?;
             }
             Ok(())
         })();
@@ -224,14 +226,14 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
         let r_l2 = pg_leaf!(RootCache; i32s_0: 2, p0: log).try_run()?;
         let chan = SiftTombChanC { flags: r_l2.u32s_4, base_xid: r_l2.u32s_3, witness: [0, 0] };
         if should_freeze_chan_impl(&chan, frozen) {
-            let _r_sc = pg_leaf!(RootCache; i32s_0: 3, p0: index, p1: log).try_run()?;
+            let _r_sc = pg_leaf!(RootCache; i32s_0: 3, p0: index.as_ptr(), p1: log).try_run()?;
         }
         Ok(())
     }
 }
 pub(crate) unsafe fn sup_prep_rs(
-    index: *mut sift_abi::HostRel,
-    heap: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
     isnull: *const bool,
     new_blk: u32,
     new_off: u16,
@@ -243,7 +245,7 @@ pub(crate) unsafe fn sup_prep_rs(
             out.skip = true;
             return Ok(out);
         }
-        let r_cr = pg_leaf!(RootOptions; i32s_0: 2, p0: index).try_run()?;
+        let r_cr = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr()).try_run()?;
         let attno = r_cr.i32s_2;
         let imeta = rel_meta_info(index)?;
         let (hatt, is_null) = (*imeta.indkey.add((attno - 1) as usize), *isnull.add((attno - 1) as usize));
@@ -255,7 +257,7 @@ pub(crate) unsafe fn sup_prep_rs(
             return Ok(out);
         }
         let hmeta = rel_meta_info(heap)?;
-        let r_att = pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: heap).try_run()?;
+        let r_att = pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: heap.as_ptr()).try_run()?;
         out.is_heap_am = hmeta.is_heap_am;
         out.heap_oid = hmeta.oid;
         out.attno = attno;
@@ -294,7 +296,7 @@ unsafe fn find_replaced_rs(
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn tomb_replaced_rs(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     slot: *mut sift_abi::HostSlot,
     hatt: i16,
     coll: u32,
@@ -324,13 +326,13 @@ unsafe fn tomb_replaced_rs(
         flags: 0,
         seq: 0,
     };
-    tomb_hold_impl(unsafe { &*index }, &ent)?;
+    tomb_hold_impl(index, &ent)?;
     Ok(true)
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sup_probe_rs(
-    index: *mut sift_abi::HostRel,
-    heap: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
     uoid: u32,
     is_heap_am: bool,
     attno: c_int,
@@ -342,7 +344,7 @@ pub(crate) unsafe fn sup_probe_rs(
 ) -> Result<(bool, u32, u16), SiftError> {
     unsafe {
         let key = (*values.add((attno - 1) as usize)) as u64;
-        let r_att = pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: heap).try_run()?;
+        let r_att = pg_leaf!(RootDescriptor; i32s_0: i32::from(hatt), p0: heap.as_ptr()).try_run()?;
         let typid = r_att.u32s_0;
         let coll = r_att.u32s_1;
         let r_tc = pg_leaf!(RootPage; i32s_0: 2, u32s_0: typid).try_run()?;
@@ -362,9 +364,9 @@ pub(crate) unsafe fn sup_probe_rs(
         let res = (|| -> Result<(), SiftError> {
             if uoid != INVALID_OID {
                 let (uidx, _, coll0, eq) = super::rowkey_checks::open_unique_index(uoid)?;
-                let r_sl = pg_leaf!(RootPage; i32s_0: 8, p0: heap, b1: true).try_run()?;
+                let r_sl = pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr(), b1: true).try_run()?;
                 let slot = r_sl.p1;
-                let (scan, heapfetch) = super::rowkey_checks::begin_unique_scan(heap, uidx, snap.cast())?;
+                let (scan, heapfetch) = super::rowkey_checks::begin_unique_scan(heap, &uidx, snap.cast())?;
                 let scan_res = (|| -> Result<(), SiftError> {
                     let _r_rs = pg_leaf!(RootPage; i32s_0: 5, p0: scan, i32s_2: 0, i32s_3: 1, u32s_0: INVALID_OID, u32s_1: coll0, u32s_2: eq, u64s_0: key).try_run()?;
                     let cur_xid = xid_op(1)?;
@@ -400,10 +402,11 @@ pub(crate) unsafe fn sup_probe_rs(
 
                 let _ = r_ds.try_call();
 
-                let _ = super::pg_callbacks::index_close(uidx.cast(), NO_LOCK);
+                drop(uidx);
                 scan_res?;
             } else {
-                let r_bs = pg_leaf!(RootPage; i32s_0: 4, p0: heap, p1: index, p2: snap, i32s_2: 1).try_run()?;
+                let r_bs = pg_leaf!(RootPage; i32s_0: 4, p0: heap.as_ptr(), p1: index.as_ptr(), p2: snap, i32s_2: 1)
+                    .try_run()?;
                 let scan = r_bs.p3;
                 let mut cands: Vec<(u32, u16)> = Vec::new();
                 let sres = (|| -> Result<(), SiftError> {
@@ -423,9 +426,9 @@ pub(crate) unsafe fn sup_probe_rs(
 
                 sres?;
                 if !cands.is_empty() {
-                    let r_sl = pg_leaf!(RootPage; i32s_0: 8, p0: heap, b1: true).try_run()?;
+                    let r_sl = pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr(), b1: true).try_run()?;
                     let slot = r_sl.p1;
-                    let r_fb = pg_leaf!(RootPage; i32s_0: 8, p0: heap).try_run()?;
+                    let r_fb = pg_leaf!(RootPage; i32s_0: 8, p0: heap.as_ptr()).try_run()?;
                     let fetch = r_fb.p1;
                     let fres = (|| -> Result<(), SiftError> {
                         for (eblk, eoff) in cands {

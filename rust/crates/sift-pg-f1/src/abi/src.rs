@@ -17,11 +17,13 @@ use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftColValueC;
 use crate::wbuf::{SiftCWbufKeysC, SiftCWbufTokenC, SiftSegEntryC};
 use core::ffi::{c_int, c_void};
+use core::mem::{offset_of, size_of};
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 pub use sift_f1_store::abi_src_abi_types::{SIFT_F1_MAX_TEXT_TESTS, ScanKeyDataC, SiftColIndexStatsC, SiftRingC};
 pub use sift_pg_agg_exec::shared::f1_abi_src::{SiftAggInColC, SiftAggInputC};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 pub const SIFT_TOMB_MEMO: usize = 4;
 pub const SIFT_F1_MAX_READ: usize =
     SIFT_AGG_MAX_COLS + SIFT_AGG_MAX_MASKS + SIFT_F1_MAX_ELEM_ARRAYS * (SIFT_F1_MAX_ELEM_COLS + 1);
@@ -187,8 +189,8 @@ pub struct SiftTombMemoC {
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftColSourceC {
-    pub heap: *mut HostRel,
-    pub index: *mut HostRel,
+    heap: *mut HostRel,
+    index: *mut HostRel,
     pub mcxt: *mut HostMemCtx,
     pub arena: *mut HostMemCtx,
     pub scan: *mut HostMemCtx,
@@ -275,6 +277,42 @@ pub struct SiftColSourceC {
     pub gper: c_int,
     pub gmem: [*mut ColGOrdMemC; SIFT_GORD_PIN_MAX],
     pub tests: [core::mem::MaybeUninit<ColTestC>; COL_TEST_CACHE],
+}
+impl SiftColSourceC {
+    /// # Safety
+    /// The context, schema and both open relations must outlive the source.
+    /// A table scan supplies its heap as the storage relation.
+    pub(crate) unsafe fn allocate(
+        heap: &HostRel,
+        index: &HostRel,
+        schema: *const SiftColSchema,
+        mcxt: *mut HostMemCtx,
+        flags: u32,
+    ) -> Result<*mut Self, sift_host::SiftError> {
+        // SAFETY: the context is alive, the new block has room for a source, and its zeroed fields are valid.
+        unsafe {
+            let parent = McxtRef::from_raw(mcxt);
+            let src = crate::common::pg_alloc_aligned(mcxt, size_of::<Self>(), 128, false)?;
+            sift_pg_base::zero::zero_slice(src, offset_of!(Self, tests));
+            let src = src.cast::<Self>();
+            (*src).heap = heap.as_ptr();
+            (*src).index = index.as_ptr();
+            (*src).mcxt = mcxt;
+            (*src).flags = flags;
+            (*src).schema = schema;
+            (*src).arena = PgMemCtx::growing(parent, c"sift_col arena")?.into_raw();
+            (*src).scan = PgMemCtx::growing(parent, c"sift_col scan")?.into_raw();
+            Ok(src)
+        }
+    }
+
+    pub(crate) fn storage(&self) -> &HostRel {
+        unsafe { &*self.index }
+    }
+
+    pub(crate) fn heap(&self) -> &HostRel {
+        unsafe { &*self.heap }
+    }
 }
 const _: () = {
     assert!(core::mem::size_of::<ScanKeyDataC>() == 72);

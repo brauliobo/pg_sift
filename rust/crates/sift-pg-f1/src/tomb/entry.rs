@@ -18,10 +18,10 @@ use sift_pg_base::pg::frame::{pg_result, pg_rs_call_out};
 use sift_pg_base::pg::pg_entry;
 /* ---- F1 Lane entrypoints ---- */
 pub unsafe fn sift_lane_flag_sealed(index: *mut sift_abi::HostRel, entry: *const CSiftSegEntry) {
-    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_f1_lane_flag_chains(index, entry, false)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_f1_lane_flag_chains(&*index, entry, false)) };
 }
 pub unsafe fn sift_lane_flag_sealed_pages(index: *mut sift_abi::HostRel, entry: *const CSiftSegEntry) {
-    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_f1_lane_flag_chains(index, entry, true)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(index, || sift_rs_f1_lane_flag_chains(&*index, entry, true)) };
 }
 pub unsafe extern "C" fn sift_lane_seal(
     index: *mut sift_abi::HostRel,
@@ -35,7 +35,7 @@ pub unsafe extern "C" fn sift_lane_seal(
     unsafe {
         pg_rs_call_out(index, 0u64, |g, eb| {
             sift_rs_f1_lane_seal_open(
-                index,
+                &*index,
                 false,
                 force,
                 hdrsize,
@@ -67,7 +67,7 @@ pub unsafe fn sift_lane_seal_ex(
     unsafe {
         pg_rs_call_out(index, 0u64, |g, eb| {
             sift_rs_f1_lane_seal_open(
-                index,
+                &*index,
                 false,
                 force,
                 hdrsize,
@@ -90,7 +90,19 @@ pub unsafe extern "C" fn sift_lane_rotate(
 ) -> u64 {
     unsafe {
         pg_rs_call_out(index, 0u64, |g, eb| {
-            sift_rs_f1_lane_seal_open(index, true, true, hdrsize, format, flags, 0, ptr::null(), ptr::null_mut(), g, eb)
+            sift_rs_f1_lane_seal_open(
+                &*index,
+                true,
+                true,
+                hdrsize,
+                format,
+                flags,
+                0,
+                ptr::null(),
+                ptr::null_mut(),
+                g,
+                eb,
+            )
         })
     }
 }
@@ -103,7 +115,7 @@ pub unsafe fn sift_lane_rotate_ex(
 ) -> u64 {
     unsafe {
         pg_rs_call_out(index, 0u64, |g, eb| {
-            sift_rs_f1_lane_seal_open(index, true, true, hdrsize, format, flags, 0, ptr::null(), sealed_out, g, eb)
+            sift_rs_f1_lane_seal_open(&*index, true, true, hdrsize, format, flags, 0, ptr::null(), sealed_out, g, eb)
         })
     }
 }
@@ -139,7 +151,7 @@ pub unsafe fn sift_lane_refresh(
     unsafe {
         pg_rs_call(index, |eb| {
             sift_rs_f1_lane_refresh(
-                index,
+                &*index,
                 hash,
                 what,
                 hdrsize,
@@ -160,7 +172,7 @@ pub unsafe extern "C" fn sift_lane_blocks(
     entry: *const CSiftSegEntry,
     n: *mut c_int,
 ) -> *mut u32 {
-    unsafe { pg_rs_call_out(index, ptr::null_mut(), |b, eb| sift_rs_f1_lane_blocks(index, entry, n, b, eb)) }
+    unsafe { pg_rs_call_out(index, ptr::null_mut(), |b, eb| sift_rs_f1_lane_blocks(&*index, entry, n, b, eb)) }
 }
 pub unsafe extern "C" fn sift_lane_extents(
     index: *mut sift_abi::HostRel,
@@ -170,7 +182,7 @@ pub unsafe extern "C" fn sift_lane_extents(
     unsafe {
         let (mut nb, mut blks, mut ext) = (0, ptr::null_mut(), ptr::null_mut());
         let hdr = (*entry).header_blk;
-        pg_rs_call(index, |eb| sift_rs_f1_lane_blocks(index, entry, &mut nb, &mut blks, eb));
+        pg_rs_call(index, |eb| sift_rs_f1_lane_blocks(&*index, entry, &mut nb, &mut blks, eb));
         pg_global::result(|| sift_rs_f1_blocks_to_extents(blks, nb, hdr, n, &mut ext));
         ext
     }

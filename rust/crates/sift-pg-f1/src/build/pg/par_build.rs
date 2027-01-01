@@ -20,9 +20,7 @@ use crate::build::sift_r3_bld_init_meta;
 use crate::keycols::point_auto::sift_rs_col_build_gap;
 use crate::leaf::pg;
 use crate::root::c_logic_exports::{sift_rs_col_merge_slice_room, sift_rs_col_par_participants};
-use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, f1_limit_get, index_close, index_open, opt_str, palloc_cur, pg_error, rel_meta_info,
-};
+use crate::root::pg_callbacks::{f1_limit_get, opt_str, palloc_cur, pg_error, rel_meta_info};
 use crate::root::rowkey::sift_col_track_on;
 use crate::store::freelist_ops::sift_rs_f1_alloc_extent;
 use core::ffi::{c_int, c_void};
@@ -34,6 +32,7 @@ use sift_abi::{HostRel, HostSnap, PgIndexInfo};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
 use sift_pg_base::pg_leaf;
 const PAR_MAX_WORKERS: i64 = 15;
 const PAR_BUILD_ROWS: i64 = 150_000;
@@ -214,7 +213,7 @@ unsafe fn colp_merge_impl(
             return Ok(false);
         }
         let (sh, out) = (rsup.p3, rsup.p4.cast::<SiftSegEntry>());
-        let im = rel_meta_info(index.as_ptr())?;
+        let im = rel_meta_info(index)?;
         let rinit =
         pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 1, p0: sh, u32s_0: im.oid, i32s_3: n, i32s_4: nslices, i32s_5: nworkers + 1, u64s_0: nmax as u64, b0: true).try_run()?
     ;
@@ -280,8 +279,8 @@ pub(crate) unsafe fn sift_colp_build_impl(
                 let cap = (tuples / (limit as f64 * scale)).min(f64::from(max_w)) as i32 - 1;
                 nworkers = nworkers.min(cap);
             } else {
-                let im = rel_meta_info(index.as_ptr())?;
-                let pt = opt_str(index.as_ptr(), 1);
+                let im = rel_meta_info(index)?;
+                let pt = opt_str(index, 1);
                 let has_pt = !pt.is_null() && *pt != 0;
                 nworkers = sift_rs_col_par_participants(tuples, im.natts, has_pt, nworkers.min(max_w) + 1) - 1;
             }
@@ -300,7 +299,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
         let Some((sh, parts, ldr_snap)) = setup_build(rsup)? else {
             return Ok(ptr::null_mut());
         };
-        let im = rel_meta_info(index.as_ptr())?;
+        let im = rel_meta_info(index)?;
         let rinit =
         pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 0, p0: sh, u32s_0: im.indrelid, u32s_1: im.oid, u32s_2: nblocks, u32s_3: nsbs, i32s_3: nworkers + 1, i32s_4: segcap, u64s_0:  sift_rs_colb_budget(nworkers + 1)  as u64, b0: true, b1: is_conc).try_run()?
     ;
@@ -479,10 +478,10 @@ pub(crate) unsafe fn colb_btree_build_par(
     nworkers: c_int,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let bt = index_open(plan.btree, ACCESS_SHARE_LOCK)?;
-        let mut rtd = pg_leaf!(RootDescriptor; i32s_0: 1, p0: bt);
+        let bt = OpenRel::<IndexRel>::open(plan.btree, LockMode::ACCESS_SHARE)?.locked_to_commit();
+        let mut rtd = pg_leaf!(RootDescriptor; i32s_0: 1, p0: bt.as_ptr());
         let td_res = rtd.try_call();
-        let _ = index_close(bt, NO_LOCK);
+        drop(bt);
         td_res?;
         let (attlen, attbyval) = (rtd.i32s_3, rtd.b3);
         if plan.bound.len() < 2 {
@@ -508,8 +507,8 @@ pub(crate) unsafe fn colb_btree_build_par(
         let Some((sh, parts, ldr_snap)) = setup_build(rsup)? else {
             return Ok(ptr::null_mut());
         };
-        let hm = rel_meta_info(heap.as_ptr())?;
-        let im = rel_meta_info(index.as_ptr())?;
+        let hm = rel_meta_info(heap)?;
+        let im = rel_meta_info(index)?;
         let nb = plan.bound.len().min((nworkers as usize + 1) * 4 - 1);
         let mut rinit = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 8, i32s_2: 2, p0: sh, u32s_0: hm.oid, u32s_1: im.oid, u32s_2: plan.btree, b0: true, b1: is_conc, u64s_0: ( sift_rs_colb_budget(nworkers + 1) ) as u64, i32s_3: segcap, i32s_4: nworkers + 1, i32s_5: (nb + 2) as i32, u64s_1: nb as u64);
         rinit.try_call()?;

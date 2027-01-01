@@ -98,14 +98,14 @@ impl Fold {
     ///
     /// # Safety
     /// `index` is an open Format 1 index.
-    pub(super) unsafe fn begin(index: &HostRel) -> Result<Option<(Box<Self>, u32, u32)>, SiftError> {
-        let index = index.as_ptr();
+    pub(super) unsafe fn begin(relation: &HostRel) -> Result<Option<(Box<Self>, u32, u32)>, SiftError> {
+        let index = relation.as_ptr();
         unsafe {
             if pg::recovery_in_progress() != 0 || !host_out(false, |o, eb| sift_cpg_maint_lock(index, false, o, eb))? {
                 return Ok(None);
             }
-            let log = match pg::run(|eb| pg::raw::col_log_header(false, index.cast(), eb)) {
-                Ok(lc) => core::ptr::with_exposed_provenance_mut::<sift_abi::HostF1Log>(lc as usize),
+            let log = match crate::root::tomblog::col_log_impl(relation, true) {
+                Ok(lc) => lc.cast::<sift_abi::HostF1Log>(),
                 Err(e) => {
                     let _ = host_result!(sift_cpg_maint_unlock(index));
                     return Err(e);
@@ -171,7 +171,7 @@ impl Fold {
     pub(super) fn clear(&mut self, n: u32) -> Result<(), SiftError> {
         unsafe {
             host_result!(sift_r3_mem_assert_within(&mut self.budget))?;
-            let CpgDirRead { snap, segs, nsegs, .. } = cpg_dir_read(self.index)?;
+            let CpgDirRead { snap, segs, nsegs, .. } = cpg_dir_read(&*self.index)?;
             let mut order = vec![0; nsegs.max(1) as usize];
             let listed = crate::table::col::live::sift_rs_dir_clear_order(segs.cast(), nsegs, order.as_mut_ptr());
             order.truncate(listed.max(0) as usize);
@@ -311,10 +311,10 @@ impl FoldHost for Fold {
 }
 /// # Safety
 /// `index` is an open Format 1 index.
-pub(super) unsafe fn fold_due_probe(index: &HostRel) -> Result<FoldDue, SiftError> {
-    let index = index.as_ptr();
+pub(super) unsafe fn fold_due_probe(relation: &HostRel) -> Result<FoldDue, SiftError> {
+    let index = relation.as_ptr();
     unsafe {
-        let log = pg::run(|eb| pg::raw::col_log_header(false, index.cast(), eb))?;
+        let log = crate::root::tomblog::col_log_impl(relation, true)?.cast::<sift_abi::HostF1Log>();
         if log.is_null() {
             return Ok(FoldDue::No);
         }

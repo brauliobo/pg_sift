@@ -24,7 +24,7 @@ pub(crate) fn wbuf_arena_put_impl(
     let stored_len = vals.map_or(ARENA_GONE, <[u8]>::len);
     let need = align8(size_of::<ArenaRowC>() + payload_len);
     unsafe {
-        if rel_uses_local_bufs(index.as_ptr().cast()) {
+        if rel_uses_local_bufs(index) {
             return Ok(ARENA_NOT_STORED);
         }
         if (*a.as_ptr()).slots_max == 0 || need > ARENA_PAGE {
@@ -242,7 +242,7 @@ pub(crate) fn wbuf_arena_rebuild_enter_impl(index: &HostRel, seg_gen: u64) -> Re
     let (loc, indexoid) = rel_loc_and_oid(index);
     let me = my_proc_number();
     unsafe {
-        if rel_uses_local_bufs(index.as_ptr().cast()) {
+        if rel_uses_local_bufs(index) {
             return Ok((ARENA_REBUILD_NO_SLOT, -1));
         }
         let reg = ALOCAL.with(|c| {

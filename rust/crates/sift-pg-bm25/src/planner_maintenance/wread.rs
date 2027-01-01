@@ -135,17 +135,8 @@ impl WbufPageHost for WbufPages<'_> {
         loop {
             let mut skip =
                 |page: &PageBytes| Ok(WbufBloom::of_page(page_data(page)).is_some_and(|bloom| !filter(bloom)));
-            // SAFETY: the index stays open while the reader exists.
-            let read = unsafe {
-                sift_lane_next(
-                    self.index.as_ptr(),
-                    self.entry.seg_gen,
-                    &mut self.lanes,
-                    &mut self.page,
-                    hs,
-                    Some(&mut skip),
-                )
-            }?;
+            let read =
+                sift_lane_next(self.index, self.entry.seg_gen, &mut self.lanes, &mut self.page, hs, Some(&mut skip))?;
             let Some(skipped) = read else {
                 return Ok(None);
             };
@@ -169,8 +160,7 @@ impl WbufPageHost for WbufPages<'_> {
 }
 impl<'r> WbufReader<'r> {
     pub(crate) fn open(index: &'r TextIndex, entry: &SiftSegEntry, need_pos: bool) -> Result<Self, SiftError> {
-        // SAFETY: the index is open.
-        let lanes = unsafe { sift_lane_open(index.as_ptr(), &(*entry).into()) }?;
+        let lanes = sift_lane_open(index, &(*entry).into())?;
         let page = Box::new([0; BLCKSZ]);
         let pages = WbufPages { index, entry: *entry, lanes, page, used: 0 };
         Ok(Self { pages, docs: WbufReaderDriver::new(entry.seg_gen, need_pos) })
@@ -224,7 +214,7 @@ pub(crate) unsafe fn wbuf_bulkdelete(
     let hs = hdr_size(u16::from(entry.format));
     let mut records = |page: &PageBytes, docs: &mut Vec<_>| live_docs(page, hs, docs);
     // SAFETY: the caller's.
-    unsafe { sift_lane_bulkdelete(index.as_ptr(), &(*entry).into(), hs, &mut records, flag_deleted, dead, stats) }
+    unsafe { sift_lane_bulkdelete(index, &(*entry).into(), hs, &mut records, flag_deleted, dead, stats) }
 }
 /// Checks every page and returns the number of live documents.
 pub(crate) fn wbuf_verify(index: &TextIndex, entry: &SiftSegEntry) -> Result<u64, SiftError> {
@@ -235,8 +225,7 @@ pub(crate) fn wbuf_verify(index: &TextIndex, entry: &SiftSegEntry) -> Result<u64
         live += docs.map_err(SiftError::corrupt_index)?;
         Ok(())
     };
-    // SAFETY: the index is open.
-    unsafe { sift_lane_verify(index.as_ptr(), &(*entry).into(), hs, &mut check) }?;
+    sift_lane_verify(index, &(*entry).into(), hs, &mut check)?;
     Ok(live)
 }
 /// The number of documents and the sum of their lengths, from the page headers.

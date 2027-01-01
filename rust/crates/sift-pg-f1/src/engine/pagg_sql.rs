@@ -208,14 +208,14 @@ pub unsafe fn sift_rs_col_unit_pagg_sql(fcinfo: &sift_abi::HostCallInfo, is_hist
         let work = (|| -> Result<(), SiftError> {
             let index = &*index;
             let Some(sc) = preagg_schema(index)? else {
-                return host_result!(sift_rs_col_check_access(heap, 0));
+                return host_result!(sift_rs_col_check_access(&*heap, 0));
             };
             let snap = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| sift_cpg_active_snap(output, eb))?;
             let mcxt = sift_cpg_mcxt_current();
             let src = host_out(ptr::null_mut(), |output, err| {
                 sift_rs_col_open(SiftRsColOpenArgs {
-                    heap,
-                    index: index.as_ptr(),
+                    heap: &*heap,
+                    index,
                     snapshot: snap.cast(),
                     mcxt,
                     flags: 0,

@@ -90,7 +90,7 @@ pub(crate) unsafe fn sift_r3_kc_est_index_bytes(heap: &HostRel, index: &HostRel)
         let info = pg::keycols_info(index.as_ptr())?;
         let mut bytes = 0.0f64;
         for i in 0..info.indnatts {
-            let (_, q) = index_attribute(index.as_ptr(), i64::from(i));
+            let (_, q) = index_attribute(index, i64::from(i));
             let (hatt, attlen, attbyval) = (q.1 as i16, q.2 as i16, q.3);
             if let Some((d, _corr, width)) = kc_col_stats_or_none(heap, hatt)? {
                 let hr = sift_r3_kc_heap_rows(heap)?;
@@ -122,7 +122,7 @@ unsafe fn quoted(lookup: impl FnOnce() -> *const c_char) -> Result<String, SiftE
 }
 pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        let (_, q) = index_attribute(index.as_ptr(), 0);
+        let (_, q) = index_attribute(index, 0);
         let (hatt0, indnatts) = (q.1 as i16, q.6 as i32);
         if hatt0 == 0
             || !can_analyze(heap.as_ptr().cast(), index.as_ptr().cast(), hatt0)?
@@ -136,7 +136,7 @@ pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(heap: &HostRel, index: &HostR
         let mut cmd = format!("ANALYZE {ns}.{rel} (");
         let mut sep = "";
         for i in 0..indnatts {
-            let (_, qi) = index_attribute(index.as_ptr(), i64::from(i));
+            let (_, qi) = index_attribute(index, i64::from(i));
             let att = qi.1 as i16;
             if att == 0 {
                 continue;
@@ -204,12 +204,12 @@ pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
     cap: usize,
 ) -> Result<usize, SiftError> {
     unsafe {
-        let (_, q0) = index_attribute(index.as_ptr(), 0);
+        let (_, q0) = index_attribute(index, 0);
         let indnkeyatts = q0.7 as i32;
         let mut spec = Vec::<u8>::new();
         let (mut ncols, mut ngroups) = (0, 0);
         for i in 0..indnkeyatts {
-            let (typid, q) = index_attribute(index.as_ptr(), i64::from(i));
+            let (typid, q) = index_attribute(index, i64::from(i));
             let hatt = q.1 as i16;
             if typid != JSONBOID || hatt == 0 {
                 continue;
@@ -249,9 +249,9 @@ pub(crate) unsafe fn sift_r3_kc_heap_nblocks(heap: &HostRel) -> Result<u32, Sift
 }
 pub(crate) unsafe fn sift_r3_kc_arrlen_has_array(index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
-        let (_, q0) = index_attribute(index.as_ptr(), 0);
+        let (_, q0) = index_attribute(index, 0);
         for i in 0..(q0.7 as i32) {
-            if guard(|| sift_flip7_types_is_array(index_attribute(index.as_ptr(), i64::from(i)).0))? {
+            if guard(|| sift_flip7_types_is_array(index_attribute(index, i64::from(i)).0))? {
                 return Ok(true);
             }
         }
@@ -320,7 +320,7 @@ pub(crate) unsafe fn sift_r3_kc_point_base_bytes(heap: &HostRel, index: &HostRel
         let info = pg::keycols_info(index.as_ptr())?;
         let (sr, mut bytes) = (&*info.schema, 0.4f64);
         for i in 0..info.indnatts {
-            let (typid, q) = index_attribute(index.as_ptr(), i64::from(i));
+            let (typid, q) = index_attribute(index, i64::from(i));
             let (hatt, attlen, attbyval, mut paths) = (q.1 as i16, q.2 as i16, q.3, 0i32);
             if typid == JSONBOID {
                 for c_idx in 0..(sr.ncols()) {

@@ -3,8 +3,8 @@ use crate::abi::ws::SK_SEARCHARRAY;
 use crate::conn::SIFT_TOMB_KEY_WITNESS;
 use crate::consts::BT_EQUAL as BTEQUAL_STRAT;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, ERRCODE_INVALID_PARAM, ERRCODE_UNDEFINED_COLUMN, NO_LOCK, cstr_of, list_free, mcxt_create,
-    mcxt_delete, mcxt_reset, opt_str, pg_error, pg_notice, rel_meta_info, xid_is_current,
+    ERRCODE_INVALID_PARAM, ERRCODE_UNDEFINED_COLUMN, cstr_of, list_free, mcxt_create, mcxt_delete, mcxt_reset, opt_str,
+    pg_error, pg_notice, rel_meta_info, xid_is_current,
 };
 use crate::root::rowkey::{
     dead_share_begin_impl, dead_share_finish_impl, dead_share_get_impl, dead_share_push_impl, dead_share_reset_impl,
@@ -19,8 +19,8 @@ use sift_host::SiftError;
 use sift_pg_base::pg_leaf;
 pub(super) const DEAD_KEYS_CHUNK: usize = 8192;
 pub(crate) unsafe fn rk_check_column_rs(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     name: *const c_char,
     build: bool,
     repack: bool,
@@ -61,7 +61,7 @@ pub(crate) unsafe fn rk_check_column_rs(
             }
             if row_key_unique_impl(heap, att)? == INVALID_OID {
                 if build {
-                    let r_ref = pg_leaf!(RootFormat; i32s_0: 5, p0: index).try_run()?;
+                    let r_ref = pg_leaf!(RootFormat; i32s_0: 5, p0: index.as_ptr()).try_run()?;
                     let iref = sift_pg_base::guard::cstr_or_empty(r_ref.p1.cast());
                     pg_notice(
                         &format!(
@@ -89,7 +89,7 @@ pub(crate) unsafe fn rk_check_column_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn rk_add_point_tid_rs(index: *mut sift_abi::HostRel, rk: *const c_char) -> Result<(), SiftError> {
+pub(crate) unsafe fn rk_add_point_tid_rs(index: &sift_abi::HostRel, rk: *const c_char) -> Result<(), SiftError> {
     unsafe {
         let tid = opt_str(index, 1);
         if crate::keycols::sift_col_list_has(tid, rk) {
@@ -105,7 +105,7 @@ pub(crate) unsafe fn rk_add_point_tid_rs(index: *mut sift_abi::HostRel, rk: *con
             format!("{tid_s}, {rk_s}")
         };
         let cnext = cstr_of(&next);
-        let mut r_set = pg_leaf!(RootFormat; i32s_0: 16, p0: index, p2: c"point_tid_columns".as_ptr().cast_mut(), p3: cnext.as_ptr().cast_mut());
+        let mut r_set = pg_leaf!(RootFormat; i32s_0: 16, p0: index.as_ptr(), p2: c"point_tid_columns".as_ptr().cast_mut(), p3: cnext.as_ptr().cast_mut());
         r_set.try_call()
     }
 }
@@ -123,15 +123,11 @@ unsafe fn own_tomb_entry(log: *mut c_void, key: u64) -> Result<bool, SiftError> 
     let log = unsafe { &mut *log.cast::<crate::tomb::abi::CSiftTombLog>() };
     Ok(log.find(key)?.iter().any(|e| xid_is_current(e.xid)))
 }
-unsafe fn other_tracker_rs(
-    index: *mut sift_abi::HostRel,
-    heap: *mut sift_abi::HostRel,
-    hatt: i16,
-) -> Result<bool, SiftError> {
+unsafe fn other_tracker_rs(index: &sift_abi::HostRel, heap: &sift_abi::HostRel, hatt: i16) -> Result<bool, SiftError> {
     unsafe {
         let imeta = rel_meta_info(index)?;
         let hmeta = rel_meta_info(heap)?;
-        let r_il = pg_leaf!(RootFormat; i32s_0: 7, p0: heap).try_run()?;
+        let r_il = pg_leaf!(RootFormat; i32s_0: 7, p0: heap.as_ptr()).try_run()?;
         let oids = r_il.p1;
         let mut found = false;
         for oid in sift_pg_base::pg::ast::list_iter_oid(oids.cast()) {
@@ -144,14 +140,14 @@ unsafe fn other_tracker_rs(
                 return Err(e);
             }
             let other = r_po.p1;
-            let ometa = rel_meta_info(other.cast());
+            let ometa = rel_meta_info(&*other.cast());
             let same = match ometa {
                 Ok(om)
                     if om.is_ready
                         && om.is_col_index
                         && super::rowkey::row_key_on_impl(&*other.cast::<sift_abi::HostRel>()) =>
                 {
-                    let rk = opt_str(other.cast(), 0);
+                    let rk = opt_str(&*other.cast(), 0);
                     let mut r_an = pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hmeta.oid, p0: rk.cast_mut());
 
                     let _ = r_an.try_call();
@@ -178,14 +174,14 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
         let dk = &*(arg.cast::<DeadKeysReq>());
         let r_cr = pg_leaf!(RootOptions; i32s_0: 2, p0: dk.index).try_run()?;
         let rk_att = r_cr.i32s_2;
-        let imeta = rel_meta_info(dk.index)?;
+        let imeta = rel_meta_info(&*dk.index)?;
         let hatt = *imeta.indkey.add((rk_att - 1) as usize);
-        let oatt = row_key_attno_impl(dk.index, dk.old_rel.cast())?;
+        let oatt = row_key_attno_impl(&*dk.index, &*dk.old_rel.cast())?;
         let r_fl = pg_leaf!(RootWriteBuffer; i32s_0: 4, p0: dk.index).try_run()?;
         let journal = r_fl.b2;
         let write = dk.tombstone || journal;
-        let uoid = if write { row_key_unique_impl(dk.heap, hatt)? } else { INVALID_OID };
-        if !(row_key_notnull_impl(dk.heap, hatt)?) || (write && uoid == INVALID_OID) {
+        let uoid = if write { row_key_unique_impl(&*dk.heap, hatt)? } else { INVALID_OID };
+        if !(row_key_notnull_impl(&*dk.heap, hatt)?) || (write && uoid == INVALID_OID) {
             let log = col_log_impl(&*dk.index, true)?;
             if !log.is_null() {
                 let r_l = pg_leaf!(RootCache; i32s_0: 2, p0: log).try_run()?;
@@ -252,7 +248,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
             let r_db = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 4, p0: dk.index, p1: log, p2: dk.old_rel).try_run()?;
             dead = r_db.p3;
         }
-        let hmeta = rel_meta_info(dk.heap)?;
+        let hmeta = rel_meta_info(&*dk.heap)?;
         if !dead.is_null() {
             let mut shared_keys = ptr::null();
             let mut nshared = 0;
@@ -265,7 +261,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
                 return Ok(());
             }
         }
-        let mut keep = !dead.is_null() && (other_tracker_rs(dk.index, dk.heap, hatt)?);
+        let mut keep = !dead.is_null() && (other_tracker_rs(&*dk.index, &*dk.heap, hatt)?);
         if keep {
             dead_share_begin_impl()?;
         }
@@ -277,7 +273,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
             let r_sn = pg_leaf!(RootPage; i32s_0: 3, u32s_0: dk.cid, b0: true).try_run()?;
             snap = r_sn.p1;
         }
-        let (scan, _) = begin_unique_scan(dk.heap, uidx, snap.cast())?;
+        let (scan, _) = begin_unique_scan(&*dk.heap, &uidx, snap.cast())?;
         let fetch = if !dead.is_null() {
             let r_fb = pg_leaf!(RootPage; i32s_0: 8, p0: dk.heap).try_run()?;
             r_fb.p1
@@ -398,7 +394,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
         if !snap.is_null() {
             release(pg_leaf!(RootPage; i32s_0: 3, p0: snap, b1: true));
         }
-        let _ = super::pg_callbacks::index_close(uidx.cast(), NO_LOCK);
+        drop(uidx);
         loop_res
     }
 }
@@ -410,21 +406,26 @@ unsafe fn add_dead_key(log: *mut c_void, dead: *mut c_void, kk: u64) -> Result<(
         Ok(())
     }
 }
-pub(super) fn open_unique_index(uoid: u32) -> Result<(*mut c_void, u32, u32, u32), SiftError> {
-    let uidx = unsafe { super::pg_callbacks::index_open(uoid, ACCESS_SHARE_LOCK)? };
-    let umeta = unsafe { rel_meta_info(uidx.cast())? };
+pub(super) fn open_unique_index(
+    uoid: u32,
+) -> Result<(sift_pg_base::pg::OpenRel<sift_pg_base::pg::IndexRel>, u32, u32, u32), SiftError> {
+    let uidx =
+        sift_pg_base::pg::OpenRel::<sift_pg_base::pg::IndexRel>::open(uoid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?
+            .locked_to_commit();
+    let umeta = unsafe { rel_meta_info(&uidx)? };
     let intype = umeta.opcintype0;
     let (opf0, coll0) = unsafe { (*umeta.opfamily, *umeta.indcollation) };
     let r_opc =
         unsafe { pg_leaf!(RootFormat; i32s_0: 13, u32s_0: opf0, u32s_2: intype, i32s_2: BTEQUAL_STRAT).try_run()? };
     let eq = r_opc.u32s_1;
-    Ok((uidx.cast(), intype, coll0, eq))
+    Ok((uidx, intype, coll0, eq))
 }
 pub(super) unsafe fn begin_unique_scan(
-    heap: *mut sift_abi::HostRel,
-    uidx: *mut c_void,
+    heap: &sift_abi::HostRel,
+    uidx: &sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    let r_bs = unsafe { pg_leaf!(RootPage; i32s_0: 4, p0: heap, p1: uidx, p2: snap, i32s_2: 1).try_run()? };
+    let r_bs =
+        unsafe { pg_leaf!(RootPage; i32s_0: 4, p0: heap.as_ptr(), p1: uidx.as_ptr(), p2: snap, i32s_2: 1).try_run()? };
     Ok((r_bs.p3.cast(), r_bs.p4.cast()))
 }

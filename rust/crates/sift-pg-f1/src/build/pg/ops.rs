@@ -318,7 +318,7 @@ pub(crate) unsafe fn colb_scan_report(index: &HostRel, acc: *mut c_void) -> Resu
         }) else {
             return Ok(());
         };
-        let rm = rel_meta_info(index.as_ptr())?;
+        let rm = rel_meta_info(index)?;
         let inm = sift_pg_base::guard::cstr_or_empty(rm.name);
         let tot = nlz4 + nkept;
         let pl = if tot == 1 { "" } else { "s" };

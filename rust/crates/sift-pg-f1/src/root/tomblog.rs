@@ -223,7 +223,7 @@ fn reap_stale(keep: u32) {
 }
 unsafe fn refresh_dir_slot(index: &HostRel, cxt: *mut HostMemCtx, dir_slot: *mut *mut c_void) -> Result<(), SiftError> {
     let cur = unsafe { *dir_slot };
-    let dv = unsafe { dir_version(index.as_ptr())? };
+    let dv = unsafe { dir_version(index)? };
     if !cur.is_null() && unsafe { snap_version(cur.cast()) } == dv {
         return Ok(());
     }
@@ -234,7 +234,7 @@ unsafe fn refresh_dir_slot(index: &HostRel, cxt: *mut HostMemCtx, dir_slot: *mut
         }
     }
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt) };
-    let dr = unsafe { dir_read_snap(index.as_ptr(), 3, false, true) };
+    let dr = unsafe { dir_read_snap(index, 3, false, true) };
     drop(_old_mcxt);
     let (snap, _, _, _, _, _, _, _, _) = dr?;
     unsafe { *dir_slot = snap };
@@ -242,7 +242,7 @@ unsafe fn refresh_dir_slot(index: &HostRel, cxt: *mut HostMemCtx, dir_slot: *mut
 }
 fn log_ent_prepare(index: &HostRel) -> Result<u32, SiftError> {
     unsafe {
-        let meta = rel_meta_info(index.as_ptr())?;
+        let meta = rel_meta_info(index)?;
         let (relid, relnum, hash) = (meta.oid, meta.relnum, meta.syshash);
         if !with_log_state(|st| st.registered) {
             let _r_rg = pg_leaf!(RootCallbacks; i32s_0: 1).try_run()?;
@@ -318,7 +318,7 @@ unsafe fn check_seg_fmt(index: &HostRel, dir_slot: *mut c_void, max_read: c_int)
     }
     let (fmt, seg_gen) = unsafe { ((*seg).format, (*seg).generation) };
     if c_int::from(fmt) > max_read {
-        let meta = unsafe { rel_meta_info(index.as_ptr())? };
+        let meta = unsafe { rel_meta_info(index)? };
         let nm = unsafe { sift_pg_base::guard::cstr_or_empty(meta.name) };
         {
             pg_error(
@@ -360,7 +360,7 @@ fn check_prepared_seg_format(index: &HostRel, max_read: c_int) -> Result<(u32, b
 }
 pub(crate) fn col_log_appender_impl(index: &HostRel) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let meta = rel_meta_info(index.as_ptr())?;
+        let meta = rel_meta_info(index)?;
         if let Some(log) = with_log_state(|st| {
             if !st.inval_all
                 && let Some(e) = st.entries.get(&meta.oid)
@@ -467,12 +467,12 @@ pub(crate) fn should_freeze_chan_impl(c: &SiftTombChanC, frozen: u32) -> bool {
         && xid_state(c.base_xid) == SIFT_XID_COMMITTED
 }
 pub(crate) unsafe fn maint_bulkdelete_tomb_impl(
-    index: *mut HostRel,
+    index: &HostRel,
     cb: *const c_void,
     cb_state: *mut c_void,
     stats: *mut sift_abi::handles::SiftAggScanStats,
 ) -> Result<(), SiftError> {
-    let log = col_log_impl(unsafe { &*index }, true)?;
+    let log = col_log_impl(index, true)?;
     if log.is_null() {
         return Ok(());
     }
@@ -480,16 +480,16 @@ pub(crate) unsafe fn maint_bulkdelete_tomb_impl(
 }
 /* ---- Rust-internal wrappers still used by `col_ffi::test_f1_sql_b_exec` ---- */
 pub unsafe fn sift_rs_col_log(
-    index: *mut HostRel,
+    index: &HostRel,
     entries: bool,
     out_log: *mut *mut sift_abi::HostF1Log,
 ) -> Result<(), SiftError> {
-    let log = col_log_impl(unsafe { &*index }, entries)?;
+    let log = col_log_impl(index, entries)?;
     unsafe { *out_log = log.cast() };
     Ok(())
 }
-pub unsafe fn sift_rs_col_log_create(index: *mut HostRel, eb: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(eb, || col_log_create_impl(&*index)) }
+pub unsafe fn sift_rs_col_log_create(index: &HostRel, eb: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { crate::guard::run_ffi(eb, || col_log_create_impl(index)) }
 }
 pub unsafe fn sift_rs_col_log_cache_stats(entries_out: *mut i64, bytes_out: *mut i64) {
     unsafe {
@@ -503,26 +503,6 @@ pub unsafe fn sift_rs_col_log_cache_stats(entries_out: *mut i64, bytes_out: *mut
     }
 }
 /* ---- Direct PostgreSQL C-ABI entrypoints ---- */
-pub unsafe fn sift_col_log(index: *mut HostRel) -> *mut SiftTombLog {
-    let mut out = ptr::null_mut();
-    unsafe {
-        pg_global::result(|| {
-            out = col_log_impl(&*index, true)?;
-            Ok(())
-        });
-    }
-    out.cast()
-}
-pub unsafe fn sift_col_log_header(index: *mut HostRel) -> *mut SiftTombLog {
-    let mut out = ptr::null_mut();
-    unsafe {
-        pg_global::result(|| {
-            out = col_log_impl(&*index, false)?;
-            Ok(())
-        });
-    }
-    out.cast()
-}
 pub unsafe extern "C" fn sift_col_log_appender(index: *mut HostRel) -> *mut SiftTombLog {
     let mut out = ptr::null_mut();
     unsafe {
@@ -533,9 +513,6 @@ pub unsafe extern "C" fn sift_col_log_appender(index: *mut HostRel) -> *mut Sift
     }
     out.cast()
 }
-pub unsafe fn sift_col_log_create(index: *mut HostRel) {
-    unsafe { pg_global::result(|| col_log_create_impl(&*index)) };
-}
 pub unsafe extern "C" fn maint_bulkdelete_tomb(
     index: *mut HostRel,
     _e: *const sift_abi::handles::SiftSegEntry,
@@ -544,14 +521,14 @@ pub unsafe extern "C" fn maint_bulkdelete_tomb(
     stats: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult,
 ) {
     unsafe {
-        pg_global::result(|| maint_bulkdelete_tomb_impl(index, cb, cb_state, stats.cast()));
+        pg_global::result(|| maint_bulkdelete_tomb_impl(&*index, cb, cb_state, stats.cast()));
     }
 }
 pub unsafe extern "C" fn maint_vacuum_log(info: *mut sift_pg_base::sys::pg::IndexVacuumInfo) {
     unsafe {
         pg_global::result(|| {
             let r_v = pg_leaf!(RootCache; i32s_0: 4, p0: info).try_run()?;
-            maint_bulkdelete_tomb_impl(r_v.p1.cast(), ptr::null(), ptr::null_mut(), ptr::null_mut())
+            maint_bulkdelete_tomb_impl(&*r_v.p1.cast(), ptr::null(), ptr::null_mut(), ptr::null_mut())
         });
     }
 }

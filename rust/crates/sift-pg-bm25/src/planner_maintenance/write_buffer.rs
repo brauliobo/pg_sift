@@ -138,7 +138,7 @@ pub(super) fn link_lane(
     pg_try(|| unsafe {
         LinkLane {
             buffer: i64::from(sift_lane_link(
-                index.as_ptr(),
+                index,
                 generation,
                 header as u32,
                 lane as c_int,

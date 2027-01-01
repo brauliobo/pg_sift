@@ -14,9 +14,7 @@ use crate::amscan::{COL_LAZY_MAX, ColScanOpaqueC, INDEX_MAX_KEYS, key_to_tid_d, 
 use crate::core::ctest::SiftColPredC;
 use crate::host::{sift_errctx_pop, sift_errctx_push, sift_index_known_out};
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, mcxt_reset, palloc_cur, pfree, rel_meta_info, repalloc, table_open,
-};
+use crate::root::pg_callbacks::{mcxt_reset, palloc_cur, pfree, rel_meta_info, repalloc};
 use crate::root::tomblog::sift_rs_col_log;
 use crate::scan::point_scope::{
     sift_col_point_lazy, sift_col_point_tids, sift_col_wbuf_lookup_ok, sift_rs_col_wbuf_lookup,
@@ -52,7 +50,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_col::types::{sift_flip7_types_key_numeric, sift_flip7_types_nan_numeric};
 unsafe fn am_scan_source(
     so: &mut ColScanOpaqueC,
-    idx: *mut HostRel,
+    idx: &HostRel,
     snap: *mut sift_abi::HostSnap,
     flags: u32,
     has_keys: bool,
@@ -75,7 +73,7 @@ unsafe fn am_scan_source(
             let mut out = ptr::null_mut();
             let mut eb = SiftErrBuf::default();
             let st = sift_rs_col_open(SiftRsColOpenArgs {
-                heap: so.heap,
+                heap: so.heap()?,
                 index: idx,
                 snapshot: snap,
                 mcxt: so.scx,
@@ -119,11 +117,16 @@ pub(crate) unsafe fn scan_begin_pg_try(
                 so.defs = defs_dst;
                 let preds_bytes = sift_pg_base::pg::mem::checked_array_bytes::<SiftColPredC>(nkeys.max(1) as usize)?;
                 so.preds = palloc_cur(preds_bytes, false)?.cast::<SiftColPredC>();
-                if so.heap.is_null() {
-                    so.heap = table_open(rm.indrelid, ACCESS_SHARE_LOCK)?;
-                }
-                pg::invalidate(idx)?;
-                let rp = pg::scan_preds(so.defs.cast(), ncols, so.first.cast(), idx, scan.as_ptr(), so.preds.cast())?;
+                so.open_heap(rm.indrelid)?;
+                pg::invalidate(idx.as_ptr())?;
+                let rp = pg::scan_preds(
+                    so.defs.cast(),
+                    ncols,
+                    so.first.cast(),
+                    idx.as_ptr(),
+                    scan.as_ptr(),
+                    so.preds.cast(),
+                )?;
                 let sat = rp.0;
                 let mut recheck = rp.1;
                 so.npreds = if sat { sift_col_preds_keep(so.preds.cast(), nkeys) } else { 0 };
@@ -142,7 +145,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
                 so.log = ptr::null_mut();
                 if !pg::no_hide() && rowkey && is_mvcc {
                     let mut log_p = ptr::null_mut();
-                    sift_rs_col_log(idx.cast(), true, &mut log_p)?;
+                    sift_rs_col_log(idx, true, &mut log_p)?;
                     if !log_p.is_null() && !sift_tomb_empty(&*log_p.cast()) && !sift_rs_col_track_own(log_p) {
                         (*so).log = log_p;
                     }
@@ -151,8 +154,8 @@ pub(crate) unsafe fn scan_begin_pg_try(
                     | SIFT_COLO_POINTS
                     | if wl >= 0 { SIFT_COLO_NOWBUF } else { 0 }
                     | if want_itup { 0 } else { SIFT_COLO_POINT_TIDS | if lazy { SIFT_COLO_POINT_LAZY } else { 0 } };
-                let has_kr =
-                    sat && sift_col_key_range(idx, so.preds.cast(), so.npreds, ptr::addr_of_mut!(so.keys).cast());
+                let has_kr = sat
+                    && sift_col_key_range(idx.as_ptr(), so.preds.cast(), so.npreds, ptr::addr_of_mut!(so.keys).cast());
                 am_scan_source(so, idx, snap, flags, has_kr)?;
                 if sat {
                     let mut wt = ptr::null_mut();
@@ -205,7 +208,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
         })();
         drop(_old_mcxt);
         body?;
-        unsafe { pg::pgstat_count_index_scan(idx, so.src, scan.as_ptr()) }?;
+        unsafe { pg::pgstat_count_index_scan(idx.as_ptr(), so.src, scan.as_ptr()) }?;
         Ok(())
     })();
     status_from_res(res, err)
@@ -247,7 +250,7 @@ pub(crate) unsafe fn returns_str_pg(desc: *const sift_abi::PgTupleDesc, a: c_int
     !json && nleaves == 1 && (t == TEXTOID || t == VARCHAROID || t == UUIDOID)
 }
 pub(crate) unsafe fn amcanreturn_pg_try(
-    index: *mut HostRel,
+    index: &HostRel,
     attno: c_int,
     out: *mut bool,
     err: &mut SiftErrBuf,
@@ -255,7 +258,7 @@ pub(crate) unsafe fn amcanreturn_pg_try(
     unsafe {
         let res = (|| -> Result<(), SiftError> {
             let mut ans = false;
-            if !sift_index_known_out(index) {
+            if !sift_index_known_out(index.as_ptr()) {
                 let (cols, first, nleaves, name, ret, _, _, _) = col_rel_scan_info(index)?;
                 let a = attno as usize;
                 let (nl, is_name, is_ret, def) = {
@@ -379,7 +382,7 @@ unsafe fn am_fast_put(dst: *mut u8, def: &SiftColDef, v: &SiftColVecC, k: usize)
 unsafe fn bms_member(bms: *mut sift_abi::PgBitmapset, x: i32) -> bool {
     unsafe { pg::bms_is_member(x, bms.cast()) }
 }
-unsafe fn am_can_return_bool(index: *mut HostRel, attno: c_int) -> Result<bool, SiftError> {
+unsafe fn am_can_return_bool(index: &HostRel, attno: c_int) -> Result<bool, SiftError> {
     let mut ans = false;
     let mut eb = SiftErrBuf::default();
     let st = unsafe { amcanreturn_pg_try(index, attno, &mut ans, &mut eb) };
@@ -619,7 +622,7 @@ pub unsafe extern "C" fn sift_col_amendscan(scan: *mut HostIndexScan) {
     unsafe { pg_global::call(|eb| sift_rs_col_amendscan(&*scan, eb)) };
 }
 pub unsafe extern "C" fn sift_col_amcanreturn(index: *mut HostRel, attno: c_int) -> bool {
-    unsafe { pg_global::call_out(false, |out, eb| crate::amscan::amcanreturn_pg_try(index, attno, out, eb)) }
+    unsafe { pg_global::call_out(false, |out, eb| crate::amscan::amcanreturn_pg_try(&*index, attno, out, eb)) }
 }
 pub unsafe extern "C" fn sift_col_ammarkpos(scan: *mut HostIndexScan) {
     unsafe { pg_global::call(|eb| sift_rs_col_ammarkpos(&*scan, eb)) };
@@ -629,7 +632,7 @@ pub unsafe extern "C" fn sift_col_amrestrpos(scan: *mut HostIndexScan) {
 }
 unsafe fn scan_with_context(scan: &HostIndexScan, run: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) {
     unsafe {
-        let mut relation = pg_leaf!(RootRelation; p0: ord_index_rel(scan));
+        let mut relation = pg_leaf!(RootRelation; p0: ord_index_rel(scan).as_ptr());
         let _ = relation.try_call();
         let mut ctx: CErrCtx = FromZeros::new_zeroed();
         sift_errctx_push(&mut ctx, relation.u32s_0);

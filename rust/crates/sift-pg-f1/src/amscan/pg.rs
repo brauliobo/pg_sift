@@ -4,7 +4,7 @@ pub(super) use crate::abi::ws::{BT_EQUAL_STRATEGY, SK_ISNULL};
 use crate::amscan::ordered::sift_col_ordered_type;
 use crate::amscan::{ColScanOpaqueC, INDEX_MAX_KEYS, key_to_tid_d};
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{ACCESS_SHARE_LOCK, NO_LOCK, palloc_cur, rel_meta_info, table_close, table_open};
+use crate::root::pg_callbacks::{palloc_cur, rel_meta_info};
 pub(super) use crate::scan::{
     SIFT_COLO_NOCHECKS, SIFT_COLO_NOWBUF, SIFT_COLO_POINT_LAZY, SIFT_COLO_POINT_TIDS, SIFT_COLO_POINTS,
 };
@@ -32,9 +32,9 @@ pub(super) fn inv_err(msg: &str) -> SiftError {
 #[inline]
 pub(super) fn scan_fields(
     scan: &HostIndexScan,
-) -> (*mut ColScanOpaqueC, *mut HostRel, *mut sift_abi::HostSnap, *mut sift_abi::PgTupleDesc, i32, bool, bool) {
+) -> (*mut ColScanOpaqueC, &HostRel, *mut sift_abi::HostSnap, *mut sift_abi::PgTupleDesc, i32, bool, bool) {
     let r = unsafe { pg::scan_fields(scan.as_ptr()) };
-    (r.0.cast(), r.1, r.2, r.3, r.5, r.6, r.7)
+    (r.0.cast(), unsafe { &*r.1 }, r.2, r.3, r.5, r.6, r.7)
 }
 #[inline]
 pub(super) unsafe fn tdesc_attr(
@@ -79,9 +79,9 @@ unsafe fn ord_key_put(otype: u32, dst: *mut u8, key: i64) {
 }
 #[inline]
 pub(super) unsafe fn col_rel_scan_info(
-    index: *mut HostRel,
+    index: &HostRel,
 ) -> Result<(*const SiftColDef, *const c_int, *const c_int, *const bool, *const bool, c_int, c_int, bool), SiftError> {
-    let r = unsafe { pg_leaf!(RootOptions; i32s_0: 4, p0: index).try_run()? };
+    let r = unsafe { pg_leaf!(RootOptions; i32s_0: 4, p0: index.as_ptr()).try_run()? };
     Ok((r.p1.cast(), r.p2.cast(), r.p3.cast(), r.p4.cast(), r.p5.cast(), r.i32s_2, r.i32s_3, r.b0))
 }
 pub(crate) fn gbuf_register() {
@@ -163,9 +163,7 @@ pub(crate) unsafe fn ord_open_heap_first_pg_try(
     unsafe {
         let (_, idx, _, _, _, _, _) = scan_fields(scan);
         let rm = rel_meta_info(idx)?;
-        if so.heap.is_null() {
-            so.heap = table_open(rm.indrelid, ACCESS_SHARE_LOCK)?;
-        }
+        so.open_heap(rm.indrelid)?;
         if so.first.is_null() {
             let (_, first, _, _, _, natts, _, _) = col_rel_scan_info(idx)?;
             let n = (natts + 1) as usize;
@@ -188,9 +186,9 @@ pub(super) unsafe fn fetch_heap_tuple(
         if so.fetch.is_null() {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(so.cxt);
             let res = (|| -> Result<(), SiftError> {
-                let rf = pg_leaf!(RootPage; i32s_0: 8, p0: so.heap).try_run()?;
+                let rf = pg_leaf!(RootPage; i32s_0: 8, p0: so.heap()?.as_ptr()).try_run()?;
                 so.fetch = rf.p1;
-                let rs = pg_leaf!(RootPage; i32s_0: 8, p0: so.heap, b1: true).try_run()?;
+                let rs = pg_leaf!(RootPage; i32s_0: 8, p0: so.heap()?.as_ptr(), b1: true).try_run()?;
                 so.slot = rs.p1.cast();
                 Ok(())
             })();
@@ -385,7 +383,7 @@ pub(crate) unsafe fn ord_fill_pg(
 pub(crate) fn ord_want_itup(scan: &HostIndexScan) -> bool {
     scan_fields(scan).5
 }
-pub(crate) fn ord_index_rel(scan: &HostIndexScan) -> *mut HostRel {
+pub(crate) fn ord_index_rel(scan: &HostIndexScan) -> &HostRel {
     scan_fields(scan).1
 }
 pub(crate) fn ord_snapshot(scan: &HostIndexScan) -> *mut sift_abi::HostSnap {
@@ -412,7 +410,7 @@ pub(crate) unsafe fn amrescan_copy_keys(scan: &HostIndexScan, keys: *const c_voi
 }
 pub(crate) unsafe fn amendscan_finish_pg_try(
     scan: &HostIndexScan,
-    so: &ColScanOpaqueC,
+    so: &mut ColScanOpaqueC,
     dirty_rows: i64,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -420,9 +418,7 @@ pub(crate) unsafe fn amendscan_finish_pg_try(
         let rm = rel_meta_info(idx)?;
         {
             let (scx, cxt) = (so.scx, so.cxt);
-            if !so.heap.is_null() {
-                table_close(so.heap, NO_LOCK)?;
-            }
+            so.close_heap();
             crate::root::pg_callbacks::mcxt_delete(scx);
             crate::root::pg_callbacks::mcxt_delete(cxt);
             sift_col_maint_tick(rm.oid, dirty_rows);

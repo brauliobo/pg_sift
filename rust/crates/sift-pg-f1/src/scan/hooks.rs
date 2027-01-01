@@ -12,8 +12,8 @@ pub(crate) use crate::leaf::scan_visibility::{
     cseg_gorder_each_exact_try, cseg_gorder_strkeys_try, cseg_gorder_tids_try, cseg_keyed, cseg_unit_of_block,
     cseg_unit_sb, cunit_keyed_load_try, cunit_keys_try, dir_bytes, dir_copy_try, dir_read_segs_try, dir_read_try,
     dvec_open_try, gkept_fail_hook_try, gkept_register, gkept_stat_bump, hf_deleted_pg_try, hf_on_pg_try,
-    hf_open_pg_try, hf_stamped_pg, jitter, mcxt_parent, open_pg_try, open_table_pg_try, pred_is_bound,
-    read_fail_hook_try, seg_xstamp, sr_ahead_attach, test_no_roots, tomb_deleted_in_try, vis_has_heap, vis_sb_mask_try,
+    hf_stamped_pg, jitter, mcxt_parent, open_pg_try, open_table_pg_try, pred_is_bound, read_fail_hook_try, seg_xstamp,
+    sr_ahead_attach, test_no_roots, tomb_deleted_in_try, vis_has_heap, vis_sb_mask_try,
 };
 pub(crate) use crate::leaf::scope_pairs::{
     scope_columns_try, scope_groups_try, scope_key_pairs_try, scope_members_try,
@@ -22,4 +22,3 @@ pub(crate) use crate::leaf::scope_pairs::{
 pub unsafe fn tidbridge_probe_sb(bridge: *const c_void, sb: u32) -> bool {
     !unsafe { sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_sb(bridge.cast(), sb) }.is_null()
 }
-pub use crate::col::pg_prim::sift_cpg_rel_nblocks;

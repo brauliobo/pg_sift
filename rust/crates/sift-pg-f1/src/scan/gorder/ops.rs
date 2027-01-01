@@ -1,6 +1,7 @@
 use super::*;
 use crate::scan::source::seg_nsb;
 use sift_abi::col::SIFT_COLS_INT;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_rs_col_gorder_str(
     src: &SiftColSourceC,
@@ -334,8 +335,7 @@ unsafe fn gorder_clean_impl(src: &mut SiftColSourceC, c: *mut ColCursorC) -> Res
         }
         pg_free(dirty);
         res?;
-        let mut nblocks = 0u32;
-        host_result!(sift_cpg_rel_nblocks(src.heap, &mut nblocks))?;
+        let nblocks = src.heap().blocks()?;
         let vis = &raw const src.visibility;
         let mut av = [0u64; SIFT_PAGEMASK_WORDS];
         let sp = sb_pages() as u64;

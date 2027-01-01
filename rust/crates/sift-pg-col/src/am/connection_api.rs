@@ -128,7 +128,7 @@ pub unsafe fn sift_col_alter_check(index: &HostRel, before: usize) {
     }
 }
 pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
-    unsafe { sift_col_row_key_check(index) };
+    unsafe { sift_col_row_key_check(&*index) };
     unsafe {
         pg_result(index, || {
             let ops = cm_col_ops(&*index)?;

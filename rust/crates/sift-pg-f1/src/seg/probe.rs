@@ -1,8 +1,6 @@
 //! Probes the heap relation for exact keys of compact global-order entries.
 use crate::abi::bm::SIFT_SEG_DIRTY;
-use crate::leaf::segment_callbacks::{
-    sift_r3_probe_check_heap, sift_r3_probe_close_rel, sift_r3_probe_open_rel, sift_r3_probe_read_key,
-};
+use crate::leaf::segment_callbacks::{sift_r3_probe_check_heap, sift_r3_probe_open_rel, sift_r3_probe_read_key};
 use crate::seg::core::{seg_is_keyed, unit_of_sb};
 use crate::seg::dead::{SegmentDeadRows, dead_fits};
 use crate::seg::segment::Segment;
@@ -41,7 +39,7 @@ pub(crate) fn probe_ok(seg: Segment<'_>, g: &mut GOrdLeafC, col: c_int) -> Resul
         return Ok(false);
     }
     // SAFETY: `seg.index` is open.
-    let (hatt, hrel, ok) = unsafe { sift_r3_probe_check_heap(seg.index, d.attno, d.col_type)? };
+    let (hatt, hrel, ok) = unsafe { sift_r3_probe_check_heap(&*seg.index, d.attno, d.col_type)? };
     if hatt > 0 {
         g.hatt = hatt;
         g.hrel = hrel;
@@ -93,13 +91,12 @@ impl<'s> SegmentHeapProbe<'s> {
             &[]
         };
         // SAFETY: the checked heap stays open until the probe is consumed.
-        let (rel, nblocks) = unsafe { sift_r3_probe_open_rel(gr.hrel)? };
-        let Some(rel) = (unsafe { OpenRel::from_open(rel) }) else { return Ok(None) };
+        let Some((rel, nblocks)) = (unsafe { sift_r3_probe_open_rel(gr.hrel)? }) else { return Ok(None) };
         Ok(Some(Self { rel, seg, dead, nblocks, att: gr.hatt, wide, two }))
     }
     pub(crate) fn close(self) -> Result<(), SiftError> {
         // SAFETY: consuming the probe releases its one relation pin.
-        unsafe { sift_r3_probe_close_rel(self.rel.into_raw()) }
+        unsafe { crate::leaf::pg::relation_close(self.rel.into_raw()) }
     }
     pub(crate) fn key(&self, addr: u64) -> Result<Option<i64>, SiftError> {
         let blk = (addr >> 16) as u32;
@@ -108,9 +105,8 @@ impl<'s> SegmentHeapProbe<'s> {
         }
         let mut key = 0;
         // SAFETY: the probe holds the relation pin and the checked attribute.
-        let found = unsafe {
-            sift_r3_probe_read_key(self.rel.as_ptr(), blk, addr as u16, self.att, self.wide, self.two, &mut key)?
-        };
+        let found =
+            unsafe { sift_r3_probe_read_key(&self.rel, blk, addr as u16, self.att, self.wide, self.two, &mut key)? };
         Ok(found.then_some(key))
     }
 }

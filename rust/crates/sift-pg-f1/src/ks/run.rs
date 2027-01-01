@@ -54,7 +54,7 @@ pub(crate) fn is_uninitialized(ks: &RsKeyStore) -> Result<bool, sift_host::SiftE
     if ks.total != 0 {
         return Ok(false);
     }
-    host_out(false, |output, err| unsafe { sift_ks_rel_uninitialized_try(ks.rel_ptr(), output, err) })
+    host_out(false, |output, err| unsafe { sift_ks_rel_uninitialized_try(ks.rel().as_ptr(), output, err) })
 }
 pub(crate) fn refresh_view(ks: &mut RsKeyStore) -> Result<KeyDirectory, sift_host::SiftError> {
     unsafe {
@@ -87,7 +87,7 @@ pub(crate) fn load_run(ks: &mut RsKeyStore, e: &CSiftSegEntry) -> Result<*mut c_
         let mut info = CDictInfo { mcxt: ptr::null_mut(), n: 0, stored_order: false, nbytes: 0 };
         let admitted = host_out(false, |output, err| {
             sift_ks_read_run_try(
-                ks.rel_ptr(),
+                ks.rel().as_ptr(),
                 e,
                 ks.view_cx(),
                 &mut vhead_bytes,
@@ -147,7 +147,7 @@ pub unsafe fn sift_rs_ks_open_epoch(
             let mut rel = ptr::null_mut();
             let view_cx: *mut HostMemCtx =
                 host_out(ptr::null_mut(), |output, err| sift_ks_open_rel_try(store, lock, &mut rel, output, err))?;
-            let ks = Box::into_raw(Box::new(RsKeyStore::new(rel, view_cx, epoch))).cast();
+            let ks = Box::into_raw(Box::new(RsKeyStore::new(&*rel, view_cx, epoch))).cast();
             let mut eb2 = SiftErrBuf::default();
             let st2 = sift_pg_col::pg_prim::sift_cpg_mcxt_register_drop(
                 view_cx,
@@ -175,7 +175,7 @@ pub unsafe fn sift_rs_ks_close(ks_ptr: *mut c_void) -> Result<(), sift_host::Sif
         }
         let (rel, view_cx) = {
             let ks = &*ks_ptr.cast::<RsKeyStore>();
-            (ks.rel_ptr(), ks.view_cx())
+            (ks.rel().as_ptr(), ks.view_cx())
         };
         host_result!(sift_ks_close_rel_try(rel, view_cx))
     }

@@ -11,9 +11,7 @@ use crate::engine::pg::gorder_op::rows_shape;
 use crate::engine::sift_rs_eng_walk_rows_est;
 use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, index_close, index_open, list_len, mcxt_delete, rel_meta_info, table_close, table_open,
-};
+use crate::root::pg_callbacks::{list_len, mcxt_delete, rel_meta_info};
 use crate::store_run::sift_f1_att_leaf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -25,6 +23,7 @@ use sift_pg_agg_exec::compat::agg_pwt_ffi::abi_wt::{
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, TableRel};
 use sift_pg_base::pg_leaf;
 /* ---- Public gorder entrypoints + `f1_order_ops` callbacks ---- */
 unsafe fn pinned_leaf(lay: *const SiftSrcLayoutC, q: *mut sift_abi::PgNode) -> Result<c_int, SiftError> {
@@ -182,7 +181,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_walk_rows(spec_p: *const CSiftAggSpec, s
 /* ---- Top-N source (`order_topn_open`) ---- */
 struct TopNSrc {
     cx: *mut HostMemCtx,
-    heap: *mut HostRel,
+    heap: OpenRel<TableRel>,
     /// The type and the heap column of each key.
     keys: Vec<(u32, i16)>,
     winners: Winners,
@@ -278,7 +277,7 @@ unsafe extern "C" fn topn_close_tramp(src: *mut c_void) {
             };
             let TopNSrc { cx, heap, reader, slot, .. } = *s;
             drop((reader, slot));
-            table_close(heap, NO_LOCK)?;
+            drop(heap);
             mcxt_delete(cx);
             Ok(())
         });
@@ -312,13 +311,13 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let qcx: *mut HostMemCtx = res_es.p1.cast();
             let snap = res_es.p2;
             let cx = crate::root::pg_callbacks::mcxt_create_mem(qcx, c"sift f1 topn")?;
-            let index = index_open(spec.indexoid, ACCESS_SHARE_LOCK)?;
-            let im = rel_meta_info(index)?;
-            let heap = table_open(im.indrelid, ACCESS_SHARE_LOCK)?;
-            let gw_res = sift_rs_f1_gwalk_exec(cx, &sh, &*heap, &*index, snap.cast(), None);
+            let index = OpenRel::<IndexRel>::open(spec.indexoid, LockMode::ACCESS_SHARE)?.locked_to_commit();
+            let im = rel_meta_info(&index)?;
+            let heap = OpenRel::<TableRel>::open(im.indrelid, LockMode::ACCESS_SHARE)?.locked_to_commit();
+            let gw_res = sift_rs_f1_gwalk_exec(cx, &sh, &heap, &index, snap.cast(), None);
             let Ok((true, winners)) = gw_res else {
-                let _ = table_close(heap, NO_LOCK);
-                let _ = index_close(index, NO_LOCK);
+                drop(heap);
+                drop(index);
                 mcxt_delete(cx);
                 gw_res?;
                 ok = false;
@@ -328,9 +327,9 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let indkey = opt_slice(im.indkey, im.natts as usize);
             let keys = sh.keys.iter().map(|key| (key.typid, indkey[(key.attno - 1) as usize])).collect();
             let (skipped, fetched) = (winners.skipped, winners.fetched);
-            let (reader, slot) = (RowReader::open(&*heap, snap.cast())?, HeapRowSlot::for_table(&*heap)?);
+            let (reader, slot) = (RowReader::open(&heap, snap.cast())?, HeapRowSlot::for_table(&heap)?);
             let s = Box::new(TopNSrc { cx, heap, keys, winners, fetched, reader, slot });
-            index_close(index, NO_LOCK)?;
+            drop(index);
             let raw = Box::into_raw(s);
             *dst = CSiftAggTopNSource {
                 ops: CSiftTournOps {

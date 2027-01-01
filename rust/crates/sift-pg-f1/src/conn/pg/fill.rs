@@ -15,7 +15,7 @@ use sift_abi::handles::SiftConnPred;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
-use sift_pg_base::pg::guard;
+use sift_pg_base::pg::{LockMode, OpenRel, TableRel, guard};
 use sift_pg_sys::pg::{GetActiveSnapshot, GetTransactionSnapshot, IsInParallelMode, RegisterSnapshot};
 pub(crate) unsafe fn conn_fill_batch_rs(hook: *mut SiftColFillC, view: *mut SiftColBatchC) -> Result<(), SiftError> {
     let (f, nrows) = unsafe { (&mut *hook.cast::<SiftConnFillC>(), (*view).nrows as usize) };
@@ -91,22 +91,16 @@ unsafe fn conn_probe_oid(key: i16, parent: *mut c_void) -> Result<u32, SiftError
 ///
 /// # Safety
 /// The backend is in a transaction.
-unsafe fn open_child(indrelid: u32, register: bool) -> Result<(*mut c_void, *mut HostSnap, bool), SiftError> {
-    let heap = unsafe { crate::leaf::helpers::b1_open_rel(indrelid) }?;
+unsafe fn open_child(indrelid: u32, register: bool) -> Result<(OpenRel<TableRel>, *mut HostSnap, bool), SiftError> {
+    let heap = OpenRel::<TableRel>::open(indrelid, LockMode::ACCESS_SHARE)?.locked_to_commit();
     // SAFETY: the backend is in a transaction, and the body owns no value.
-    let snapshot = guard(|| unsafe {
+    let (snapshot, given) = guard(|| unsafe {
         let parallel = IsInParallelMode();
         let snapshot = if parallel { GetActiveSnapshot() } else { GetTransactionSnapshot() };
         let snapshot = if register && !parallel { RegisterSnapshot(snapshot) } else { snapshot };
         (snapshot.cast(), register && parallel)
-    });
-    match snapshot {
-        Ok((snapshot, given)) => Ok((heap, snapshot, given)),
-        Err(err) => {
-            unsafe { crate::leaf::helpers::b1_close_heap(heap.cast()) };
-            Err(err.into())
-        }
-    }
+    })?;
+    Ok((heap, snapshot, given))
 }
 pub(crate) unsafe fn conn_fill_begin_rs(
     index: *mut HostRel,
@@ -130,9 +124,10 @@ pub(crate) unsafe fn conn_fill_begin_rs(
     let res = (|| -> Result<(), SiftError> {
         for i in 0..(nconn as usize) {
             let rc = pg::run(|err| unsafe {
-                pg::raw::conn_index_column(heap.cast(), index.cast(), rel_p, specs, i as i64, err)
+                pg::raw::conn_index_column(heap.as_ptr(), index.cast(), rel_p, specs, i as i64, err)
             })?;
-            let (pidx, parent) = (rc.0 as u32, rc.1);
+            let pidx = rc.0 as u32;
+            let parent = unsafe { OpenRel::from_open(rc.1.cast()) };
             let fc = unsafe { &mut (*f).c[i] };
             fc.found = rc.2 as c_int;
             fc.fk_leaf = rc.3 as c_int;
@@ -140,18 +135,28 @@ pub(crate) unsafe fn conn_fill_begin_rs(
                 if pidx == 0 {
                     return Ok(());
                 }
+                let parent = parent.as_deref().ok_or_else(|| SiftError::invariant("serving index has no parent"))?;
                 let (key, parent_rows) = (rc.4 as i16, rc.5);
                 let pindex = pg::run(|err| unsafe { pg::raw::index_open(u64::from(pidx), err) })?;
                 let inner = (|| -> Result<(), SiftError> {
                     let no_hz = pg::run(|err| unsafe { pg::raw::col_test_inval(index.cast(), err) })? != 0;
                     let filled = unsafe {
-                        fill_connection(mcxt, rows, parent.cast(), pindex.cast(), snap, key, parent_rows, no_hz)?
+                        fill_connection(
+                            mcxt,
+                            rows,
+                            parent.as_ptr().cast(),
+                            pindex.cast(),
+                            snap,
+                            key,
+                            parent_rows,
+                            no_hz,
+                        )?
                     };
                     let Some((stamp, keys)) = filled else { return Ok(()) };
                     (fc.stamp, fc.keys) = (stamp, keys);
                     if keys.is_null() {
-                        let u0 = unsafe { conn_probe_oid(key, parent.cast())? };
-                        fc.probe = unsafe { conn_probe_begin_on_rs(mcxt, parent.cast(), u0, key, snap)? };
+                        let u0 = unsafe { conn_probe_oid(key, parent.as_ptr().cast())? };
+                        fc.probe = unsafe { conn_probe_begin_on_rs(mcxt, parent.as_ptr().cast(), u0, key, snap)? };
                         probing = true;
                     }
                     Ok(())
@@ -160,7 +165,7 @@ pub(crate) unsafe fn conn_fill_begin_rs(
                 unsafe { pg::raw::index_close(pindex.cast(), &mut eb2) };
                 inner
             })();
-            unsafe { crate::leaf::helpers::b1_close_heap(parent.cast()) };
+            drop(parent);
             step?;
         }
         Ok(())
@@ -172,7 +177,7 @@ pub(crate) unsafe fn conn_fill_begin_rs(
     } else {
         let _ = unsafe { sift_r3_scope_snap_end(snap) };
     }
-    unsafe { crate::leaf::helpers::b1_close_heap(heap.cast()) };
+    drop(heap);
     res?;
     Ok(f.cast())
 }
@@ -190,13 +195,13 @@ impl StaleParents {
         let parents = (0..c.0 as c_int)
             .map(|i| {
                 let rc = pg::run(|err| unsafe {
-                    pg::raw::conn_route_serving(index, heap.cast(), c.2, i64::from(i), snap, err)
+                    pg::raw::conn_route_serving(index, heap.as_ptr(), c.2, i64::from(i), snap, err)
                 })?;
                 let (heap, index, vouches) = (rc.1.cast(), rc.2.cast(), rc.0 != 0);
                 Ok(StaleParent { heap, index, vouches, lineage: rc.3, horizon: rc.4 as u32, rows: rc.5 })
             })
             .collect::<Result<_, SiftError>>();
-        unsafe { crate::leaf::helpers::b1_close_heap(heap.cast()) };
+        drop(heap);
         Ok(Some(Box::new(Self { snap, parents: parents? })))
     }
     /// Whether so many keys of a parent changed since `segment` was written that its found flags are worth a rewrite.

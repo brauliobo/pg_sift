@@ -130,7 +130,7 @@ fn track_install_ref(heap: &HostRel, index: &HostRel, concurrent: bool) -> Resul
     let (log_p, cur_chan) = match trk_log_get(index, false)? {
         Some(v) => v,
         None => {
-            unsafe { crate::leaf::pg::col_log_create(index.as_ptr().cast())? };
+            crate::root::tomblog::col_log_create_impl(index)?;
             trk_log_get(index, false)?.ok_or_else(|| SiftError::invariant("col_log_create left no log"))?
         }
     };

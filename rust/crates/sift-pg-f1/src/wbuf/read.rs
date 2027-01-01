@@ -49,7 +49,7 @@ pub(crate) fn wbuf_open_lazy_impl(
 }
 pub(crate) fn wbuf_load_heads_impl(r: &mut SiftCWbufReaderC) -> Result<(), SiftError> {
     // SAFETY: the relation stays open while the reader exists, and the two entries share layout.
-    r.it = unsafe { sift_lane_open(r.index().as_ptr(), &*(&raw const r.entry).cast()) }?;
+    r.it = unsafe { sift_lane_open(r.index(), &*(&raw const r.entry).cast()) }?;
     Ok(())
 }
 pub(crate) fn wbuf_open_impl(
@@ -108,8 +108,7 @@ fn next_lane_page(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
         Ok(skip)
     };
     let skip: Option<LaneSkip<'_>> = keys.as_ref().map(|_| &mut misses as LaneSkip<'_>);
-    let idx_ptr = r.index.as_ptr();
-    let read = unsafe { sift_lane_next(idx_ptr, r.entry.r#gen, &mut r.it, &mut r.page, r.hs, skip) }?;
+    let read = sift_lane_next(unsafe { r.index.as_ref() }, r.entry.r#gen, &mut r.it, &mut r.page, r.hs, skip)?;
     r.skipped = read == Some(true);
     Ok(read.is_some())
 }

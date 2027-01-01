@@ -337,9 +337,10 @@ unsafe fn ord_open(scan: &HostIndexScan, so: &mut ColScanOpaqueC, desc: bool) ->
                 &mut (*o).goff,
                 &mut (*o).goffn,
             )?;
+            let heap = so.heap()?;
             call_host(|err| {
                 sift_rs_col_open(crate::scan::source::ops::SiftRsColOpenArgs {
-                    heap: so.heap,
+                    heap,
                     index: ord_index_rel(scan),
                     snapshot: ord_snapshot(scan),
                     mcxt: (*o).cxt,

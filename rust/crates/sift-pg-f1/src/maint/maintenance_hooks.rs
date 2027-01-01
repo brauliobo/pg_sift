@@ -242,11 +242,11 @@ pub(crate) unsafe fn maint_use_partitions_rs(snap: *mut sift_pg_base::abi::engin
         );
     }
 }
-pub(crate) unsafe fn maint_floor_rows_rs(index: &HostRel) -> Result<u32, SiftError> {
-    let index = index.as_ptr();
+pub(crate) unsafe fn maint_floor_rows_rs(relation: &HostRel) -> Result<u32, SiftError> {
+    let index = relation.as_ptr();
     unsafe {
         let floor = SIFT_COL_UNIT_FLOOR.load(core::sync::atomic::Ordering::Relaxed);
-        let qc = crate::leaf::helpers::maintenance_index_info(index);
+        let qc = crate::leaf::helpers::maintenance_index_info(relation);
         if floor == 0
             || !qc.8
             || qc.9
@@ -259,8 +259,8 @@ pub(crate) unsafe fn maint_floor_rows_rs(index: &HostRel) -> Result<u32, SiftErr
         Ok((if aim > 0 { aim.min(fl) } else { fl }).max(64))
     }
 }
-pub(crate) unsafe fn dv_settle_begin_rs(index: &HostRel) -> Result<*mut DvSettleC, SiftError> {
-    let index = index.as_ptr();
+pub(crate) unsafe fn dv_settle_begin_rs(relation: &HostRel) -> Result<*mut DvSettleC, SiftError> {
+    let index = relation.as_ptr();
     unsafe {
         let cur = sift_cpg_mcxt_current();
         let cxt = host_out(ptr::null_mut(), |out, eb| {
@@ -272,9 +272,9 @@ pub(crate) unsafe fn dv_settle_begin_rs(index: &HostRel) -> Result<*mut DvSettle
         })?;
         let CpgDirRead { segs, nsegs, .. } = {
             let _old_mcxt = PgMcxtGuard::switch(cxt);
-            cpg_dir_read(index)?
+            cpg_dir_read(relation)?
         };
-        let rs = sift_rs_dv_settle_new(&*index, cxt, segcx, segs, nsegs);
+        let rs = sift_rs_dv_settle_new(relation, cxt, segcx, segs, nsegs);
         let rec = crate::common::pg_alloc_aligned(cxt, SIFT_DV_REC_BYTES, 8, true)?;
         *st_p = DvSettleC { index, cxt, segcx, rs, rec };
         Ok(st_p)

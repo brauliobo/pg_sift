@@ -29,7 +29,7 @@ pub unsafe fn sift_colw_ovf_rows(unit: *const SiftColUnitC, col: c_int, sel: *co
     };
 }
 pub unsafe extern "C" fn sift_f1_idx_scope_stats(index: *mut HostRel, st: *mut SiftSrcStatsC) -> bool {
-    unsafe { pg_result_out(index, false, |o| sift_rs_f1_idx_scope_stats(index, st, o)) }
+    unsafe { pg_result_out(index, false, |o| sift_rs_f1_idx_scope_stats(&*index, st, o)) }
 }
 pub unsafe extern "C" fn sift_scope_columns(
     i: *mut sift_abi::HostRel,
@@ -37,7 +37,7 @@ pub unsafe extern "C" fn sift_scope_columns(
     k: *mut c_int,
     a: *mut c_int,
 ) {
-    unsafe { pg_global::result(|| sift_rs_scope_columns(i.cast(), kn, k, a)) };
+    unsafe { pg_global::result(|| sift_rs_scope_columns(&*i.cast::<sift_abi::HostRel>(), kn, k, a)) };
 }
 pub unsafe extern "C" fn sift_scope_groups(
     h: *mut sift_abi::HostRel,
@@ -50,7 +50,9 @@ pub unsafe extern "C" fn sift_scope_groups(
     n: *mut u32,
 ) -> *mut i64 {
     unsafe {
-        pg_global::result_out(ptr::null_mut(), |o| sift_rs_scope_groups(h.cast(), i.cast(), ord, km, sn, k, nk, n, o))
+        pg_global::result_out(ptr::null_mut(), |o| {
+            sift_rs_scope_groups(&*h.cast(), &*i.cast(), ord, km, sn, k, nk, n, o)
+        })
     }
 }
 pub unsafe extern "C" fn sift_scope_members(
@@ -64,7 +66,9 @@ pub unsafe extern "C" fn sift_scope_members(
     n: *mut u32,
 ) -> *mut i64 {
     unsafe {
-        pg_global::result_out(ptr::null_mut(), |o| sift_rs_scope_members(h.cast(), i.cast(), kn, km, sn, k, nk, n, o))
+        pg_global::result_out(ptr::null_mut(), |o| {
+            sift_rs_scope_members(&*h.cast(), &*i.cast(), kn, km, sn, k, nk, n, o)
+        })
     }
 }
 pub unsafe extern "C" fn sift_col_read(u: *const SiftColUnitC, c: c_int, s: *const SiftColSelC, v: *mut SiftColVecC) {

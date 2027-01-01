@@ -134,13 +134,13 @@ pub(crate) struct OrdMerge {
 }
 /// C-ABI mirror of `ColScanOpaque` (3,376 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct ColScanOpaqueC {
     pub hdr_ops: *const c_void,
     pub cxt: *mut HostMemCtx,
     pub batch: *mut HostMemCtx,
     pub scx: *mut HostMemCtx,
-    pub heap: *mut HostRel,
+    heap: *mut HostRel,
     pub dirty_rows: i64,
     pub src: *mut crate::abi::src::SiftColSourceC,
     pub ssnap: *mut sift_abi::HostSnap,
@@ -181,6 +181,27 @@ pub struct ColScanOpaqueC {
     pub ord: *mut c_void,
     pub log: *mut sift_abi::HostF1Log,
 }
+impl ColScanOpaqueC {
+    fn open_heap(&mut self, oid: u32) -> Result<(), sift_host::SiftError> {
+        use sift_pg_base::pg::{LockMode, OpenRel, TableRel};
+        if self.heap.is_null() {
+            self.heap = OpenRel::<TableRel>::open(oid, LockMode::ACCESS_SHARE)?.into_raw();
+        }
+        Ok(())
+    }
+
+    fn heap(&self) -> Result<&HostRel, sift_host::SiftError> {
+        // SAFETY: only open_heap sets this field, and close_heap consumes the open.
+        unsafe { self.heap.as_ref() }.ok_or_else(|| sift_host::SiftError::invariant("scan heap is not open"))
+    }
+
+    fn close_heap(&mut self) {
+        let raw = ::core::mem::replace(&mut self.heap, ::core::ptr::null_mut());
+        // SAFETY: the scan owns this open and keeps its lock until transaction end.
+        drop(unsafe { sift_pg_base::pg::OpenRel::from_open(raw) });
+    }
+}
+
 #[inline]
 pub fn key_to_tid_d(k: u64) -> CItemPointerData {
     let blk = (k >> 16) as u32;

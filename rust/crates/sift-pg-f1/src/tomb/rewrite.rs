@@ -111,10 +111,10 @@ pub(crate) unsafe fn tomb_prep_rs(
 ) -> Result<CSiftTombAppend, SiftError> {
     unsafe {
         if tail == INVALID_BLOCK_NUMBER {
-            tail = lane_read_header_rs(rel.as_ptr(), e)?.lanes[0].tail;
+            tail = lane_read_header_rs(rel, e)?.lanes[0].tail;
         }
         let mut lane = 0i32;
-        let tb_raw = lane_lock_tail_rs(rel.as_ptr(), e.generation, &tail, 1, &mut lane)?;
+        let tb_raw = lane_lock_tail_rs(rel, e.generation, &tail, 1, &mut lane)?;
         if tb_raw == INVALID_BUFFER {
             tomb_corrupt_rs(rel, "The tombstone segment is sealed.")?;
         }
@@ -136,7 +136,7 @@ pub(crate) unsafe fn tomb_prep_rs(
             let mut cr = false;
             let old_tb = tail_buf.into_raw().0;
             let new_buf = lane_grow_rs(
-                rel.as_ptr(),
+                rel,
                 e.generation,
                 e.header_blk,
                 lane,
@@ -329,7 +329,7 @@ pub(super) fn drain_and_publish(
         let mut tb = t.last;
         let mut from = t.lastcnt;
         if tb == INVALID_BLOCK_NUMBER {
-            tb = lane_read_header_rs(rel.as_ptr(), old_seg)?.lanes[0].head;
+            tb = lane_read_header_rs(rel, old_seg)?.lanes[0].head;
             from = 0;
         }
         let mut ttail = INVALID_BLOCK_NUMBER;
@@ -363,7 +363,7 @@ pub(super) fn drain_and_publish(
             from = 0;
         }
         visit_phase(7);
-        let hdr2 = lane_read_header_rs(rel.as_ptr(), old_seg)?;
+        let hdr2 = lane_read_header_rs(rel, old_seg)?;
         let mut db2 = hdr2.lanes[SIFT_TOMB_DIR_LANE].head;
         if db2 != INVALID_BLOCK_NUMBER {
             let cap2 = text.len() + hdr2.lanes[SIFT_TOMB_DIR_LANE].npages as usize;

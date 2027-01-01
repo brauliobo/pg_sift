@@ -1,4 +1,3 @@
-pub(crate) use crate::abi::consts::ROW_EXCLUSIVE_LOCK;
 pub use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
 pub use crate::abi::pg_req::{ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, ERRCODE_WRONG_OBJECT_TYPE};
 pub(crate) use crate::abi::pg_req::{ERRCODE_OBJ_NOT_IN_PREREQ, ERRCODE_UNDEFINED_COLUMN};
@@ -8,6 +7,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::{LockMode, OpenRel};
 use sift_pg_base::pg_leaf;
 use std::ffi::CString;
 pub fn cstr_of(s: &str) -> CString {
@@ -37,9 +37,9 @@ pub(crate) fn pg_notice(msg: &str, detail: Option<&str>, hint: Option<&str>) -> 
 pub fn pg_error(code: u32, msg: &str, detail: Option<&str>, hint: Option<&str>) -> Result<(), SiftError> {
     pg_emit_msg(true, code, msg, detail, hint)
 }
-pub(crate) unsafe fn pg_corrupt(index: *mut HostRel, msg: &str) -> Result<(), SiftError> {
+pub(crate) unsafe fn pg_corrupt(index: &HostRel, msg: &str) -> Result<(), SiftError> {
     let cm = cstr_of(msg);
-    let mut r = pg_leaf!(RootLimit; i32s_0: 3, p0: index, p1: cm.as_ptr().cast_mut(), b0: true);
+    let mut r = pg_leaf!(RootLimit; i32s_0: 3, p0: index.as_ptr(), p1: cm.as_ptr().cast_mut(), b0: true);
     unsafe { r.try_call() }
 }
 pub(crate) unsafe fn pg_option_err(
@@ -73,8 +73,8 @@ pub struct RelMetaInfo {
     pub is_ready: bool,
     pub relam: u32,
 }
-pub unsafe fn rel_meta_info(rel: *mut HostRel) -> Result<RelMetaInfo, SiftError> {
-    let r = unsafe { pg_leaf!(RootRelation; p0: rel).try_run()? };
+pub unsafe fn rel_meta_info(rel: &HostRel) -> Result<RelMetaInfo, SiftError> {
+    let r = unsafe { pg_leaf!(RootRelation; p0: rel.as_ptr()).try_run()? };
     Ok(RelMetaInfo {
         oid: r.u32s_0,
         relnum: r.u32s_1,
@@ -101,26 +101,26 @@ pub unsafe fn rel_meta_info(rel: *mut HostRel) -> Result<RelMetaInfo, SiftError>
 pub(crate) fn rel_exists(oid: u32) -> bool {
     unsafe { crate::leaf::pg::search_sys_cache_exists1(u64::from(oid)).unwrap_or(0) != 0 }
 }
-pub(crate) unsafe fn opt_str(rel: *mut HostRel, which: i32) -> *const c_char {
-    let mut r = pg_leaf!(RootOptions; i32s_0: 1, p0: rel, i32s_2: which);
+pub(crate) unsafe fn opt_str(rel: &HostRel, which: i32) -> *const c_char {
+    let mut r = pg_leaf!(RootOptions; i32s_0: 1, p0: rel.as_ptr(), i32s_2: which);
     unsafe {
         let _ = r.try_call();
     };
     r.p1.cast()
 }
 pub(crate) unsafe fn dir_read_snap(
-    rel: *mut HostRel,
+    rel: &HostRel,
     kind: i32,
     scope: bool,
     plain_segs: bool,
 ) -> Result<(*mut c_void, *const SiftSegEntry, c_int, u32, u32, u64, c_int, u32, *const c_void), SiftError> {
     let snap = unsafe {
         sift_pg_base::pg::pg_try_call(|| match kind {
-            0 => crate::store::abi::sift_dir_read(rel),
+            0 => crate::store::abi::sift_dir_read(rel.as_ptr()),
             1 => crate::leaf::segment_exports::sift_col_dir_read(rel, scope).cast(),
             3 => {
                 if plain_segs {
-                    crate::store::abi::sift_dir_read_segs(rel)
+                    crate::store::abi::sift_dir_read_segs(rel.as_ptr())
                 } else {
                     crate::leaf::segment_exports::sift_col_dir_read_segs(rel, scope).cast()
                 }
@@ -145,8 +145,8 @@ pub(crate) unsafe fn dir_read_snap(
         s.meta.as_ptr().cast(),
     ))
 }
-pub(crate) unsafe fn dir_version(index: *mut HostRel) -> Result<u32, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::store::abi::sift_dir_version(index)) }
+pub(crate) unsafe fn dir_version(index: &HostRel) -> Result<u32, SiftError> {
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::store::abi::sift_dir_version(index.as_ptr())) }
 }
 pub(crate) unsafe fn snap_version(snap: *const sift_abi::HostSnap) -> u32 {
     unsafe { (*snap.cast::<sift_pg_base::abi::engine::CSiftDirSnapshot>()).version }
@@ -253,34 +253,17 @@ pub(crate) fn test_flag(which: i32) -> bool {
     };
     r.b0
 }
-pub unsafe fn table_open(oid: u32, lock: i32) -> Result<*mut HostRel, SiftError> {
-    unsafe { crate::pg::pg_try_call(|| crate::pg::server::table_open(oid, lock)) }
+pub(crate) fn relation_open(oid: u32) -> Result<OpenRel, SiftError> {
+    let oid =
+        crate::common::host_out(0u32, |o, eb| unsafe { sift_pg_col::pg_prim::sift_cpg_rel_must_exist(oid, o, eb) })?;
+    Ok(OpenRel::open(oid, LockMode::ACCESS_SHARE)?)
 }
-pub unsafe fn table_close(rel: *mut HostRel, lock: i32) -> Result<(), SiftError> {
-    unsafe { crate::pg::pg_try_call(|| crate::pg::externs::table_close(rel, lock)) }
-}
-pub unsafe fn index_open(oid: u32, lock: i32) -> Result<*mut HostRel, SiftError> {
-    unsafe { crate::pg::pg_try_call(|| crate::pg::server::index_open(oid, lock)) }
-}
-pub unsafe fn index_close(rel: *mut HostRel, lock: i32) -> Result<(), SiftError> {
-    unsafe { crate::pg::pg_try_call(|| crate::pg::externs::index_close(rel, lock)) }
-}
-pub unsafe fn relation_close(rel: *mut HostRel, lock: i32) -> Result<(), SiftError> {
-    unsafe { crate::pg::pg_try_call(|| crate::pg::externs::relation_close(rel, lock)) }
-}
-pub(crate) unsafe fn relation_open(oid: u32, lock: i32, must_exist: bool) -> Result<*mut HostRel, SiftError> {
-    let oid = if must_exist {
-        crate::common::host_out(0u32, |o, eb| unsafe { sift_pg_col::pg_prim::sift_cpg_rel_must_exist(oid, o, eb) })?
-    } else {
-        oid
+pub(crate) unsafe fn col_open_inspect(oid: u32) -> Result<OpenRel, SiftError> {
+    let index = unsafe {
+        crate::pg::pg_try_call(|| crate::maint::maintenance_exports::sift_col_open_inspect(oid, ptr::null_mut()))?
     };
-    unsafe { crate::pg::pg_try_call(|| crate::pg::server::relation_open(oid, lock)) }
-}
-pub(crate) unsafe fn try_relation_open(oid: u32, lock: i32) -> Result<*mut HostRel, SiftError> {
-    unsafe { crate::pg::pg_try_call(|| crate::pg::externs::try_relation_open(oid, lock)) }
-}
-pub(crate) unsafe fn col_open_inspect(oid: u32) -> Result<*mut HostRel, SiftError> {
-    unsafe { crate::pg::pg_try_call(|| crate::maint::maintenance_exports::sift_col_open_inspect(oid, ptr::null_mut())) }
+    unsafe { OpenRel::from_raw(index, LockMode::ACCESS_SHARE) }
+        .ok_or_else(|| SiftError::invariant("inspection index did not open"))
 }
 pub unsafe fn palloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();

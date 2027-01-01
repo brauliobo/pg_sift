@@ -24,9 +24,10 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
             nbound = srcfold_bounds_try(sp.quals.cast(), bounds.as_mut_ptr())?;
         }
         let mut keys: SiftKeyRangeC = sift_pg_base::zero::FromZeros::new_zeroed();
-        let has_keys = nbound > 0 && open_reader_key_range_try(rels.rel, bounds.as_ptr(), nbound, sp, &mut keys)?;
+        let index = &*rels.rel;
+        let has_keys = nbound > 0 && open_reader_key_range_try(index, bounds.as_ptr(), nbound, sp, &mut keys)?;
         let keys_ptr = if has_keys { ptr::from_ref(&keys) } else { ptr::null() };
-        *out = f1_idx_open_keys_impl(rels.heap, rels.rel, snap, cx, view, keys_ptr)?;
+        *out = f1_idx_open_keys_impl(&*rels.heap, index, snap, cx, view, keys_ptr)?;
         Ok(())
     }
 }
@@ -195,7 +196,7 @@ unsafe fn bind_columns(sp: &mut SiftF1SrcC) -> Result<(), SiftError> {
             };
             if l.is_null() {
                 if attno_found(attno) >= 0 {
-                    l = f1_found_leaf_try(rels.rel, lay, attno)?;
+                    l = f1_found_leaf_try(rels.rel.as_ref(), lay, attno)?;
                 } else {
                     l = input_leaf(sp, att, vec_class(col_type))?;
                 }

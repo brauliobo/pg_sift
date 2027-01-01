@@ -51,8 +51,8 @@ pub(crate) struct AdoptPrepOut {
     pub(crate) oid: u32,
     pub(crate) ver: u64,
 }
-pub(crate) unsafe fn adopt_prep(index: &HostRel, tried_idx: u32, tried_ver: u64) -> Result<AdoptPrepOut, SiftError> {
-    let index = index.as_ptr();
+pub(crate) unsafe fn adopt_prep(relation: &HostRel, tried_idx: u32, tried_ver: u64) -> Result<AdoptPrepOut, SiftError> {
+    let index = relation.as_ptr();
     unsafe {
         let cur = sift_cpg_mcxt_current();
         let cx = crate::leaf::helpers::create_context(cur, c"sift_col adopt partitions", true)?;
@@ -68,7 +68,7 @@ pub(crate) unsafe fn adopt_prep(index: &HostRel, tried_idx: u32, tried_ver: u64)
             oid: 0,
             ver: 0,
         };
-        let q = crate::leaf::helpers::maintenance_index_info(index);
+        let q = crate::leaf::helpers::maintenance_index_info(relation);
         if q.8 && q.9 && pg::rows_test_no_track().3 {
             let snap = host_out(ptr::null_mut(), |o, eb| sift_rs_col_dir_read(index, 0, false, ptr::null(), o, eb))?;
             maint_use_partitions_rs(snap.cast());
@@ -175,7 +175,7 @@ impl DvWalkState {
         old.sort_unstable();
         let log = unsafe {
             host_result!(sift_cpg_lock_page(index.as_ptr(), SIFT_TOMB_LOCK_BLKNO, EXCLUSIVE_LOCK))?;
-            let log: *mut HostF1Log = pg::run(|eb| pg::raw::col_log_header(false, index.as_ptr().cast(), eb))?;
+            let log: *mut HostF1Log = crate::root::tomblog::col_log_impl(index, true)?.cast();
             let mut ch = crate::track::SiftTombChanC::default();
             if log.is_null() || pg::dvecs(log, (&raw mut ch).cast()).0 == 0 {
                 return Ok(());
@@ -246,23 +246,23 @@ impl DvWalkState {
     }
 }
 pub(crate) unsafe fn net_refresh_begin(
-    index: &HostRel,
+    relation: &HostRel,
 ) -> Result<Option<(*mut HostMemCtx, *mut SiftSegEntry, c_int, *mut sift_abi::handles::SiftDirSnapshot)>, SiftError> {
-    let index = index.as_ptr();
+    let index = relation.as_ptr();
     unsafe {
         if pg::recovery_in_progress() != 0 || pg::relpersistence(index.cast()) != 0 || !pg::rows_test_no_track().4 {
             return Ok(None);
         }
-        let CpgDirRead { snap, segs, nsegs, .. } = cpg_dir_read(index)?;
+        let CpgDirRead { snap, segs, nsegs, .. } = cpg_dir_read(relation)?;
         let cxc = pg::run(|eb| pg::raw::maint_segment_cx(eb))?;
         Ok(Some((cxc.cast(), segs, nsegs, snap)))
     }
 }
 pub(crate) unsafe fn reap_overflow_begin(
-    index: &HostRel,
+    relation: &HostRel,
     heap: &HostRel,
 ) -> Result<Option<(*mut HostMemCtx, *mut SiftSegEntry, *mut c_int, c_int, *mut c_void, *mut c_void)>, SiftError> {
-    let (index, heap) = (index.as_ptr(), heap.as_ptr());
+    let (index, heap) = (relation.as_ptr(), heap.as_ptr());
     unsafe {
         if pg::run(|eb| pg::raw::col_leaf_stats(index.cast(), eb))? == 0 {
             return Ok(None);
@@ -271,7 +271,7 @@ pub(crate) unsafe fn reap_overflow_begin(
         let scan = ptr::with_exposed_provenance_mut(fc.0 as usize);
         let slot = host_out(ptr::null_mut(), |o, eb| crate::col::pg_prim::sift_cpg_slot_create(heap, o, eb))?;
         let nblocks = host_out(0u32, |o, eb| sift_cpg_rel_nblocks(heap, o, eb))?;
-        let CpgDirRead { snap, segs, nsegs, .. } = cpg_dir_read(index)?;
+        let CpgDirRead { snap, segs, nsegs, .. } = cpg_dir_read(relation)?;
         let ord_p = host_out(ptr::null_mut(), |o, eb| {
             sift_cpg_palloc(ptr::null_mut(), (nsegs.max(1) as usize) * size_of::<c_int>(), false, o, eb)
         })?;

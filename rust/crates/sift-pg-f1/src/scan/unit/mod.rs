@@ -17,8 +17,8 @@ use crate::scan::{
     cseg_gorder_count_try, cseg_gorder_each_exact_try, cseg_gorder_group, cseg_gorder_info_try,
     cseg_gorder_strkeys_try, cseg_keyed, cseg_ktab_try, cseg_page_mask_try, cseg_page_masks_try, cseg_super_at,
     cseg_super_fan, cseg_super_of, cseg_super_range, cseg_unit_fill_try, cseg_unit_sb, cunit_keyed_load_try,
-    dir_read_segs_try, hf_deleted_pg_try, hf_on_pg_try, hf_open_pg_try, hf_stamped_pg, jitter, result_to_status,
-    sb_pages, seg_xstamp, status_out, tomb_deleted_in_try, vis_has_heap, vis_sb_mask_try,
+    dir_read_segs_try, hf_deleted_pg_try, hf_on_pg_try, hf_stamped_pg, jitter, result_to_status, sb_pages, seg_xstamp,
+    status_out, tomb_deleted_in_try, vis_has_heap, vis_sb_mask_try,
 };
 use crate::seg::net::{live_dead, net_has};
 use crate::table::col::api::SiftColSchema;
@@ -29,7 +29,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::chunk::Chunk;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -359,7 +359,7 @@ pub(crate) unsafe fn segments_current_impl(src: &mut SiftColSourceC) -> Result<b
         let v = crate::store::directory_exports::sift_dir_version_peek(dirbuf);
         let checked: u32 = src.dir_checked;
         if v != checked {
-            let index: *mut HostRel = src.index;
+            let index = src.storage();
             let mut now = ptr::null_mut();
             host_result!(dir_read_segs_try(index, &mut now))?;
             let dir = src.dir.cast::<u8>();
@@ -385,7 +385,7 @@ pub(crate) unsafe fn segments_pin_impl(src: &mut SiftColSourceC, flags: u32) -> 
         src.dir_checked = ver;
         src.dir_current = true;
         let dirbuf =
-            if (flags & COLO_TABLE) != 0 { 0 } else { crate::store::directory_exports::dir_pin_rs(&*src.index)? };
+            if (flags & COLO_TABLE) != 0 { 0 } else { crate::store::directory_exports::dir_pin_rs(src.storage())? };
         src.dirbuf = dirbuf;
         Ok(())
     }

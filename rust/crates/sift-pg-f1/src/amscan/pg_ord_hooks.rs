@@ -20,15 +20,14 @@ use crate::consts::{BT_EQUAL, BT_GREATER, BT_LESS};
 use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::keycols::sift_col_list_has;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, index_close, index_open, list_at, list_len, list_pair, opt_str, pstrdup,
-};
+use crate::root::pg_callbacks::{list_at, list_len, list_pair, opt_str, pstrdup};
 use crate::root::rel_cache::leaf_cache_entry;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostPlannerInfo, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
 use sift_pg_base::pg_leaf;
 fn column_not_null(relid: u32, attno: i32) -> Result<bool, SiftError> {
     let r = unsafe { pg_leaf!(RootCatalog; i32s_0: attno, u32s_0: relid, b3: true).try_run()? };
@@ -36,22 +35,18 @@ fn column_not_null(relid: u32, attno: i32) -> Result<bool, SiftError> {
 }
 fn ordered_pair_mode(indexoid: u32, tuples: f64) -> Result<bool, SiftError> {
     unsafe {
-        let irel = index_open(indexoid, ACCESS_SHARE_LOCK)?;
-        let res = (|| -> Result<bool, SiftError> {
-            let (ls, _, _, _) = leaf_cache_entry(&*irel, None)?;
-            let rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: irel).try_run()?;
-            let first = rcr.p7.cast::<c_int>();
-            let (f1, f2) = (*first.add(1), *first.add(2));
-            let ok = if !ls.is_null() && f1 >= 0 && f2 >= 0 {
-                let s2 = &*ls.add(f2 as usize);
-                s2.gord_gcol == f1 && s2.gord_grp_rows >= tuples.max(1.0) * 0.95 && s2.gord_compact_blocks <= 0.0
-            } else {
-                false
-            };
-            Ok(ok)
-        })();
-        let _ = index_close(irel, NO_LOCK);
-        res
+        let irel = OpenRel::<IndexRel>::open(indexoid, LockMode::ACCESS_SHARE)?.locked_to_commit();
+        let (ls, _, _, _) = leaf_cache_entry(&irel, None)?;
+        let rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: irel.as_ptr()).try_run()?;
+        let first = rcr.p7.cast::<c_int>();
+        let (f1, f2) = (*first.add(1), *first.add(2));
+        let ok = if !ls.is_null() && f1 >= 0 && f2 >= 0 {
+            let s2 = &*ls.add(f2 as usize);
+            s2.gord_gcol == f1 && s2.gord_grp_rows >= tuples.max(1.0) * 0.95 && s2.gord_compact_blocks <= 0.0
+        } else {
+            false
+        };
+        Ok(ok)
     }
 }
 unsafe fn group_equality(
@@ -414,32 +409,28 @@ unsafe fn point_lookup_only(
         if root_r.3.is_null() || root_r.5.is_null() || list_len(root_r.6.cast()) != 1 || !root_r.9 {
             return Ok(false);
         }
-        let idx = index_open(ii_r.7, ACCESS_SHARE_LOCK)?;
-        let res = (|| -> Result<bool, SiftError> {
-            let tid_cols = pstrdup(opt_str(idx, 1))?;
-            let ord_raw = opt_str(idx, 11);
-            let ord_cols = pstrdup(if ord_raw.is_null() { c"".as_ptr() } else { ord_raw })?;
-            let _ = pg::invalidate(idx.cast());
-            let qn = root_r.5;
-            let qni = node_inspect(qn.cast());
-            let quals = if qni.0 == TAG_BOOL_EXPR && qni.4 {
-                qni.3
-            } else if qni.0 == TAG_LIST {
-                qn.cast()
-            } else {
-                pg::list_make1(qn.cast())?.cast()
-            };
-            let rrte = pg::planner_rt_fetch(rel_r.6, root);
-            let heapid = rrte.0;
-            for qual in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {
-                if !point_lookup_qual(qual.cast(), ii_r, rel_r, heapid, tid_cols, ord_cols)? {
-                    return Ok(false);
-                }
+        let idx = OpenRel::<IndexRel>::open(ii_r.7, LockMode::ACCESS_SHARE)?.locked_to_commit();
+        let tid_cols = pstrdup(opt_str(&idx, 1))?;
+        let ord_raw = opt_str(&idx, 11);
+        let ord_cols = pstrdup(if ord_raw.is_null() { c"".as_ptr() } else { ord_raw })?;
+        let _ = pg::invalidate(idx.as_ptr().cast());
+        let qn = root_r.5;
+        let qni = node_inspect(qn.cast());
+        let quals = if qni.0 == TAG_BOOL_EXPR && qni.4 {
+            qni.3
+        } else if qni.0 == TAG_LIST {
+            qn.cast()
+        } else {
+            pg::list_make1(qn.cast())?.cast()
+        };
+        let rrte = pg::planner_rt_fetch(rel_r.6, root);
+        let heapid = rrte.0;
+        for qual in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {
+            if !point_lookup_qual(qual.cast(), ii_r, rel_r, heapid, tid_cols, ord_cols)? {
+                return Ok(false);
             }
-            Ok(true)
-        })();
-        let _ = index_close(idx, NO_LOCK);
-        res
+        }
+        Ok(true)
     }
 }
 unsafe fn plain_index_for_rows_only(
@@ -497,9 +488,9 @@ pub(crate) unsafe fn adjust_indexes_impl(root: *mut HostPlannerInfo, rel: *mut H
         let rii = unsafe { pg::index_info(ii.cast(), false, false) };
         if rii.8 == env.col_am_oid {
             if !rii.12 {
-                let idx = unsafe { index_open(rii.7, NO_LOCK)? };
-                let jres = unsafe { is_scope_journal_rel(idx) };
-                let _ = unsafe { index_close(idx, NO_LOCK) };
+                let idx = OpenRel::<IndexRel>::open(rii.7, LockMode::NO_LOCK)?;
+                let jres = unsafe { is_scope_journal_rel(&idx) };
+                drop(idx);
                 if jres? {
                     list = unsafe { pg::list_delete_nth_cell(list, i) }?;
                     let _ = unsafe { pg::scan_relation_info(rel.cast(), true, list.cast()) };

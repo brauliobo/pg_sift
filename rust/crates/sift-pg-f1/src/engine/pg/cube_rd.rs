@@ -161,7 +161,7 @@ pub(crate) fn sift_cpg_f1_sink_offer(s: &SiftF1UnitSinkC, u: &UnitReader<'_>) ->
 
 pub(crate) fn rows_per_unit_share(index: &HostRel) -> Result<f64, SiftError> {
     unsafe {
-        let stats = col_pre_stats_impl(index.as_ptr(), false)?.cast::<crate::root::relation_access::SiftColPreStatsC>();
+        let stats = col_pre_stats_impl(index, false)?.cast::<crate::root::relation_access::SiftColPreStatsC>();
         Ok(((*stats).rows / (*stats).units.max(1.0)).min(1.0))
     }
 }

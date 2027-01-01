@@ -164,7 +164,7 @@ stor_fns! {
     };
     pub(super) cseg_close(seg: Segment<'_>) -> () => cseg_close_impl(seg.as_ptr());
     pub(super) col_open_table<'a>(
-        rel: &'a HostRel => rel.as_ptr(), schema: &'a SiftColSchema => ptr::from_ref(schema),
+        rel: &'a HostRel, schema: &'a SiftColSchema => ptr::from_ref(schema),
         dir: &'a SiftDirSnapshotC => ptr::from_ref(dir).cast_mut().cast(),
         layouts: &[Option<&SiftColSchema>] => layouts.as_ptr(), vis: &CSiftColVisibility => ptr::from_ref(vis),
         mcxt: &'a HostMemCtx => mcxt.as_ptr(), heap_sbs: u64,

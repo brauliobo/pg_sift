@@ -31,8 +31,8 @@ pub(crate) unsafe fn allocset_create(
     unsafe { sift_cpg_mcxt_create(parent, name, false, out, err) }
 }
 #[inline]
-pub(crate) unsafe fn rel_tuples(rel: *const sift_abi::HostRel) -> f64 {
-    unsafe { pg::reltuples(rel) }
+pub(crate) unsafe fn rel_tuples(rel: &HostRel) -> f64 {
+    unsafe { pg::reltuples(rel.as_ptr()) }
 }
 #[inline]
 pub(crate) fn dict_full_cb() -> unsafe extern "C" fn(gctx: *const c_void, self_ptr: *mut SiftSrcDictC) {
@@ -228,13 +228,13 @@ pub(crate) unsafe fn list_append_ptr_try(
     Ok(c.cast())
 }
 pub(crate) unsafe fn index_meta_copy_try(
-    index: *mut HostRel,
+    index: &HostRel,
 ) -> Result<(u32, c_int, c_int, *const SiftColDef, *const PgTupleDesc), SiftError> {
-    let c = pg::run(|err| unsafe { pg::raw::col_index_defs(index.cast(), err) })?;
+    let c = pg::run(|err| unsafe { pg::raw::col_index_defs(index.as_ptr().cast(), err) })?;
     Ok((c.0 as u32, c.1 as c_int, c.2 as c_int, c.3.cast(), c.4.cast()))
 }
-pub(crate) unsafe fn col_att_expr_try(index: *mut HostRel, attno: c_int) -> Result<*mut c_void, sift_host::SiftError> {
-    let c = unsafe { pg::col_att_expr(index.cast(), i64::from(attno)) }?;
+pub(crate) unsafe fn col_att_expr_try(index: &HostRel, attno: c_int) -> Result<*mut c_void, sift_host::SiftError> {
+    let c = unsafe { pg::col_att_expr(index.as_ptr().cast(), i64::from(attno)) }?;
     Ok(c.cast())
 }
 #[inline]
@@ -242,20 +242,21 @@ pub(crate) fn inval_counter() -> u64 {
     unsafe { pg::a_inval_counter() }
 }
 pub(crate) unsafe fn col_index_meta_try(
-    index: *mut HostRel,
+    index: &HostRel,
     memo: *mut SiftColLeafMemoC,
     stats_out: *mut [u8; 80],
 ) -> Result<(c_int, *const SiftColDef), SiftError> {
-    let c = pg::run(|err| unsafe { pg::raw::col_index_meta(index.cast(), memo.cast(), stats_out.cast(), err) })?;
+    let c =
+        pg::run(|err| unsafe { pg::raw::col_index_meta(index.as_ptr().cast(), memo.cast(), stats_out.cast(), err) })?;
     Ok((c.0 as c_int, c.1.cast()))
 }
 pub(crate) unsafe fn col_scan_note_try(
-    index: *mut HostRel,
+    index: &HostRel,
     cs: *mut crate::abi::src::SiftColSourceC,
 ) -> Result<(), SiftError> {
-    let settings = unsafe { pg::maintenance_settings(index.cast(), 0, 0) };
+    let settings = unsafe { pg::maintenance_settings(index.as_ptr().cast(), 0, 0) };
     if settings.8 && settings.9 {
-        pg::run(|err| unsafe { pg::raw::scans_note(index.cast(), cs, err) })?;
+        pg::run(|err| unsafe { pg::raw::scans_note(index.as_ptr().cast(), cs, err) })?;
     }
     Ok(())
 }

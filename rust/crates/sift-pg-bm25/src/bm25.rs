@@ -212,7 +212,7 @@ c_unsafe fn sift_seg_mark_dirty(index: *mut sift_abi::HostRel, entry: *mut CSift
 c_unsafe fn sift_seg_read_header(index: *mut sift_abi::HostRel, entry: *const CSiftSegEntry) -> *mut SiftSegHeaderData;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_lane_link(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     generation: u64,
     hdr_blk: u32,
     lane: c_int,
@@ -305,10 +305,10 @@ rs_unsafe fn sift_lane_seal_ex(
     sealed_out: *mut CSiftSegEntry,
 ) -> u64;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_lane_open(index: *mut sift_abi::HostRel, entry: &CSiftSegEntry) -> Result<LaneCursor, SiftError>;
+rs_safe fn sift_lane_open(index: &sift_abi::HostRel, entry: &CSiftSegEntry) -> Result<LaneCursor, SiftError>;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_lane_next(
-    index: *mut sift_abi::HostRel,
+rs_safe fn sift_lane_next(
+    index: &sift_abi::HostRel,
     generation: u64,
     cursor: &mut LaneCursor,
     page: &mut PageBytes,
@@ -317,7 +317,7 @@ rs_unsafe fn sift_lane_next(
 ) -> Result<Option<bool>, SiftError>;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_lane_bulkdelete(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     entry: &CSiftSegEntry,
     hdrsize: usize,
     records: LaneRecords<'_>,
@@ -326,8 +326,8 @@ rs_unsafe fn sift_lane_bulkdelete(
     stats: *mut sift_abi::handles::SiftAggScanStats,
 ) -> Result<i64, SiftError>;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_lane_verify(
-    index: *mut sift_abi::HostRel,
+rs_safe fn sift_lane_verify(
+    index: &sift_abi::HostRel,
     entry: &CSiftSegEntry,
     hdrsize: usize,
     check: LaneCheck<'_>,

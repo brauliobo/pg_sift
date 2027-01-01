@@ -1,11 +1,11 @@
 use super::*;
 use sift_abi::handles::SiftMetaPageData;
-pub unsafe fn sift_rs_col_check_access(heap: *mut sift_abi::HostRel, flags: u32, err: &mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_check_access(heap: &sift_abi::HostRel, flags: u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { check_access_try(heap, flags, err) }
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_open_table(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     schema: *const SiftColSchema,
     dir: *mut c_void,
     layouts: *const *const SiftColSchema,
@@ -18,9 +18,9 @@ pub unsafe fn sift_rs_col_open_table(
     unsafe { open_table_pg_try(rel, schema, dir, layouts, vis, heap_sbs, mcxt, out, err) }
 }
 #[derive(Debug)]
-pub struct SiftRsColOpenArgs {
-    pub heap: *mut sift_abi::HostRel,
-    pub index: *mut sift_abi::HostRel,
+pub struct SiftRsColOpenArgs<'a> {
+    pub heap: &'a sift_abi::HostRel,
+    pub index: &'a sift_abi::HostRel,
     pub snapshot: *mut sift_abi::HostSnap,
     pub mcxt: *mut HostMemCtx,
     pub flags: u32,
@@ -30,7 +30,7 @@ pub struct SiftRsColOpenArgs {
     pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_rs_col_open(
-    SiftRsColOpenArgs { heap, index, snapshot, mcxt, flags, view, keys, out, err }: SiftRsColOpenArgs,
+    SiftRsColOpenArgs { heap, index, snapshot, mcxt, flags, view, keys, out, err }: SiftRsColOpenArgs<'_>,
 ) -> SiftStatus {
     unsafe { open_pg_try(heap, index, snapshot, mcxt, flags, view, keys, out.cast(), &mut *err) }
 }

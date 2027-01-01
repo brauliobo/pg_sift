@@ -28,17 +28,24 @@ pub(crate) unsafe fn pg_prng_seed(state: *mut u64, seed: u64) {
 pub(crate) unsafe fn pg_prng_uint64_range(state: *mut u64, lo: u64, hi: u64) -> u64 {
     unsafe { pg::pg_prng_uint64_range(state.cast(), lo, hi) }
 }
-pub(crate) unsafe fn seg_gen_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(rel: *mut HostRel, seg_gen: u64, f: F) {
+pub(crate) unsafe fn seg_gen_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(
+    rel: Option<&HostRel>,
+    seg_gen: u64,
+    f: F,
+) {
     unsafe {
         let mut frame = CSiftFfiFrame::default();
         let mut eb = SiftErrBuf::default();
-        sift_ffi_frame_push(&mut frame, rel);
+        sift_ffi_frame_push(&mut frame, rel.map_or(core::ptr::null_mut(), HostRel::as_ptr));
         let st = f(&mut eb);
         sift_ffi_frame_pop(&mut frame);
         if st != SiftStatus::Ok {
-            if st == SiftStatus::ErrCorruptIndex && !eb.has_report() && !rel.is_null() {
+            if st == SiftStatus::ErrCorruptIndex
+                && !eb.has_report()
+                && let Some(rel) = rel
+            {
                 sift_f1b1_seg_corrupt_raise(
-                    rel,
+                    rel.as_ptr(),
                     seg_gen,
                     sift_pg_base::guard::damage_of(&eb).message_buffer().as_ptr().cast(),
                 );
@@ -51,7 +58,7 @@ pub(crate) unsafe fn seg_gen_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(r
 pub(crate) unsafe fn seg_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(seg: *const SiftColSegmentC, f: F) {
     unsafe {
         let (rel, seg_gen) = ((*seg).index, (*seg).entry.seg_gen);
-        seg_gen_rs_call(rel, seg_gen, f);
+        seg_gen_rs_call(rel.as_ref(), seg_gen, f);
     }
 }
 pub unsafe extern "C" fn sift_rs_b1_cb_void(id: u32, a: *mut c_void, b: *mut c_void, u0: u32, u1: u32, u2: u32) {
@@ -326,10 +333,10 @@ pub(crate) unsafe fn sift_r3_ord_slice_bounds(
     }
 }
 pub(crate) unsafe fn sift_r3_ord_index_cut(
-    index: *mut HostRel,
+    index: &HostRel,
     cut_out: *mut c_int,
 ) -> Result<c_int, sift_host::SiftError> {
-    let c = unsafe { pg::col_rel(index.cast(), cut_out.cast()) }?;
+    let c = unsafe { pg::col_rel(index.as_ptr().cast(), cut_out.cast()) }?;
     Ok(c as c_int)
 }
 pub(crate) use crate::leaf::segment_hooks::*;

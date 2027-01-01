@@ -176,7 +176,7 @@ pub(super) fn tomb_pjdir_head(rel: &HostRel) -> CtResult<u32> {
             return Ok(INVALID_BLOCK_NUMBER);
         };
         let (mut hb, mut hp) = (INVALID_BUFFER, ptr::null_mut());
-        host_result!(lane_read_locked_rs(rel.as_ptr(), hblk, PG_BUF_SHARE as i32, &mut hb, &mut hp,))?;
+        host_result!(lane_read_locked_rs(rel, hblk, PG_BUF_SHARE as i32, &mut hb, &mut hp,))?;
         let dh = (*lane_hdr_ptr(hp)).lanes[SIFT_TOMB_DIR_LANE].head;
         UnlockReleaseBuffer(hb);
         Ok(dh)
@@ -274,14 +274,8 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             if nblks > 0 {
                 let mut b = INVALID_BUFFER;
                 let mut p = ptr::null_mut();
-                if host_result!(lane_read_locked_rs(
-                    rel.as_ptr(),
-                    SIFT_METAPAGE_BLKNO,
-                    PG_BUF_SHARE as i32,
-                    &mut b,
-                    &mut p,
-                ))
-                .is_ok()
+                if host_result!(lane_read_locked_rs(&rel, SIFT_METAPAGE_BLKNO, PG_BUF_SHARE as i32, &mut b, &mut p,))
+                    .is_ok()
                 {
                     unsafe {
                         let d = p.add(SIFT_PAGE_DATA_OFFSET);
@@ -298,7 +292,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             if dh != INVALID_BLOCK_NUMBER {
                 let mut db = INVALID_BUFFER;
                 let mut p = ptr::null_mut();
-                if host_result!(lane_read_locked_rs(rel.as_ptr(), dh, PG_BUF_SHARE as i32, &mut db, &mut p,)).is_ok() {
+                if host_result!(lane_read_locked_rs(&rel, dh, PG_BUF_SHARE as i32, &mut db, &mut p,)).is_ok() {
                     let page: &PageBytes = unsafe { &*p.cast() };
                     nr = u16_at(page, SIFT_PAGE_DATA_OFFSET + 4);
                     mg = u32_at(page, SIFT_PAGE_DATA_OFFSET + 8);
@@ -318,7 +312,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
             if dh != INVALID_BLOCK_NUMBER {
                 let mut db = INVALID_BUFFER;
                 let mut p = ptr::null_mut();
-                if host_result!(lane_read_locked_rs(rel.as_ptr(), dh, PG_BUF_EXCL as i32, &mut db, &mut p,)).is_ok() {
+                if host_result!(lane_read_locked_rs(&rel, dh, PG_BUF_EXCL as i32, &mut db, &mut p,)).is_ok() {
                     if Pjdir::read(unsafe { &*p.cast() }).is_ok_and(|dir| dir.v2) {
                         let mut xs = CSiftXlog::default();
                         let mut wp = ptr::null_mut();

@@ -333,9 +333,9 @@ pub(crate) use crate::leaf::write_buffer_hooks::{
     def_has_kinds, flag_overflow_try, flag_ref_try, gen_context_create_try, invalidate_plans_try, lane_bulkdelete_try,
     lane_extents_try, lane_flag_sealed_try, lane_lock_tail_try, lane_npages_try, lane_refresh_try, lane_rotate_try,
     lane_seal_try, lane_verify_try, mcxt_mem_allocated, my_database_id, my_proc_number, page_lsn, pend_check_slots_try,
-    pend_page_room, pend_write_batch_try, read_wbuf_page_try, ref_fetch_try, ref_rebuild_gate_try, rel_locator,
-    rel_needs_wal, rel_schema_and_hint, rel_set_hint, rel_tablespace, rel_uses_local_bufs, relid_by_filenumber_try,
-    reloid_exists_try, seal_limit_try, shm_log_grow_refused, ts_diff_exceeds, tuplesort_begin_try, tuplesort_end_try,
-    tuplesort_get_try, tuplesort_put_try, tuplesort_rescan_try, tuplesort_sort_try, wbuf_key_leaf_pg, write_row_try,
+    pend_page_room, pend_write_batch_try, read_wbuf_page_try, ref_fetch_try, ref_rebuild_gate_try, rel_needs_wal,
+    rel_schema_and_hint, rel_set_hint, rel_tablespace, rel_uses_local_bufs, relid_by_filenumber_try, reloid_exists_try,
+    seal_limit_try, shm_log_grow_refused, ts_diff_exceeds, tuplesort_begin_try, tuplesort_end_try, tuplesort_get_try,
+    tuplesort_put_try, tuplesort_rescan_try, tuplesort_sort_try, wbuf_key_leaf_pg, write_row_try,
 };
 pub use crate::store::eng_tbl::wbuf_xst_of;

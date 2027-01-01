@@ -52,7 +52,7 @@ pub(crate) fn heap_att_leaf_impl<'a>(
     att: c_int,
 ) -> Result<Option<&'a SiftSrcLeafC>, SiftError> {
     unsafe {
-        let im = rel_meta_info(index.as_ptr())?;
+        let im = rel_meta_info(index)?;
         for (i, &k) in opt_slice(im.indkey, im.natts as usize).iter().enumerate() {
             if i32::from(k) == att {
                 return Ok(sift_f1_att_leaf(lay, (i + 1) as c_int).as_ref());
@@ -67,7 +67,7 @@ fn pred_qual_leaf<'a>(
     att: c_int,
 ) -> Result<Option<&'a SiftSrcLeafC>, SiftError> {
     unsafe {
-        let hm = rel_meta_info(host.as_ptr())?;
+        let hm = rel_meta_info(host)?;
         if hm.indrelid == 0 {
             if att <= hm.natts { Ok(sift_f1_att_leaf(lay, att).as_ref()) } else { Ok(None) }
         } else {

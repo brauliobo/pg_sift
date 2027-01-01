@@ -39,7 +39,7 @@ unsafe fn with_locked_tomb_hdr(
     unsafe {
         pg_result(rel.as_ptr(), || {
             let seg = tomb_lock_seg_rs(rel, t)?;
-            let res = try_lane_read_locked(rel.as_ptr(), seg.header_blk, PG_BUF_EXCL as i32)
+            let res = try_lane_read_locked(rel, seg.header_blk, PG_BUF_EXCL as i32)
                 .and_then(|(hb, hp)| f(t, &LockedBuf::new(hb, hp)));
             unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
             res

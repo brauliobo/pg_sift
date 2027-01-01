@@ -163,9 +163,9 @@ impl ArrayColumn {
 unsafe fn array_columns(index: &HostRel) -> Result<Vec<ArrayColumn>, SiftError> {
     let mut columns = Vec::new();
     unsafe {
-        let (_, first) = crate::leaf::helpers::index_attribute(index.as_ptr(), 0);
+        let (_, first) = crate::leaf::helpers::index_attribute(index, 0);
         for idx in 0..first.7 as i32 {
-            let (type_id, attribute) = crate::leaf::helpers::index_attribute(index.as_ptr(), i64::from(idx));
+            let (type_id, attribute) = crate::leaf::helpers::index_attribute(index, i64::from(idx));
             let hatt = attribute.1 as i16;
             if hatt == 0 || columns.len() == ARR_COLUMNS {
                 continue;

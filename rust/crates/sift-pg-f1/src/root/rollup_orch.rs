@@ -25,11 +25,11 @@ use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub type ChoiceFn = unsafe extern "C" fn(ctx: *mut c_void, id: *const c_char, val: *const c_char);
-pub type LeafLabelFn = unsafe fn(index: *mut sift_abi::HostRel, d: *const SiftColDef) -> *const c_char;
-pub type IsDoneFn = unsafe fn(index: *mut sift_abi::HostRel, seg_gen: u64, hash: u32) -> bool;
+pub type LeafLabelFn = unsafe fn(index: &sift_abi::HostRel, d: *const SiftColDef) -> *const c_char;
+pub type IsDoneFn = unsafe fn(index: &sift_abi::HostRel, seg_gen: u64, hash: u32) -> bool;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     spec: *const SiftCPaggSpecC,
     segs: *const SiftSegEntry,
     nsegs: c_int,
@@ -55,7 +55,7 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
                 if is_done_fn(index, e.seg_gen, opt_hash) {
                     continue;
                 }
-                let seg = cseg_open_impl(index, e, cx)?;
+                let seg = cseg_open_impl(index.as_ptr(), e, cx)?;
                 let handle = Segment::from_raw(seg);
                 let step = pre_census(handle, &*spec, format_minor, 0)
                     .and_then(|c| pre_stale(handle, &*spec, format_minor, &c));
@@ -80,7 +80,7 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_col_caps_run(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     sc: *const SiftColSchema,
     spec: *const SiftCPaggSpecC,
     segs: *const SiftSegEntry,
@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                 if e.kind != SIFT_SEG_IMMUTABLE {
                     continue;
                 }
-                let step = crate::seg::with_open_seg(index, e, cx, |seg| {
+                let step = crate::seg::with_open_seg(index.as_ptr(), e, cx, |seg| {
                     let exact_kinds = kinds_exact(seg)?;
                     let sets_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_SETS as i32;
                     let pres_ok = exact_kinds && format_minor >= SIFT_COL_FORMAT_PRESENCE;

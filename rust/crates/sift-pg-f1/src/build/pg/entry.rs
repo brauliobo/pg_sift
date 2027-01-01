@@ -52,7 +52,7 @@ impl F1IndexBuild {
         index: &HostRel,
         info: &sift_abi::PgIndexInfo,
     ) -> Result<(), SiftError> {
-        let im = unsafe { rel_meta_info(index.as_ptr())? };
+        let im = unsafe { rel_meta_info(index)? };
         let rh = unsafe { pg::get_heapam_table_am_routine(heap.as_ptr()) };
         #[cfg(feature = "testing")]
         {
@@ -100,7 +100,7 @@ impl F1IndexBuild {
             sift_rs_col_auto_rows(heap, index)?;
             sift_rs_col_auto_keys(heap, index, &mut chosen)?;
             sift_rs_col_auto_gorder(heap, index, true)?;
-            row_key_prepare_impl(heap.as_ptr(), index.as_ptr())?;
+            row_key_prepare_impl(heap, index)?;
             sift_rs_col_track_check(heap.as_ptr(), index.as_ptr())?;
             sift_rs_col_auto_point(heap, index)?;
         }
@@ -135,7 +135,7 @@ impl F1IndexBuild {
         }
         if unsafe { sift_col_track_on(index.as_ptr()) } {
             unsafe {
-                check_host_st(sift_rs_col_log_create(index.as_ptr(), &mut eb2), &eb2)?;
+                check_host_st(sift_rs_col_log_create(index, &mut eb2), &eb2)?;
                 sift_rs_col_track_install(heap.as_ptr(), index.as_ptr(), self.concurrent)?;
                 conn_build_impl(heap, index)?;
             }

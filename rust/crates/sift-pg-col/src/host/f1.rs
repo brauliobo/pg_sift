@@ -194,20 +194,20 @@ host_group! { f1: F1Host {
     raw_c sift_cpagg_syntax(opt: *const c_char) -> *const c_char;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw col_leaf_fold_check_impl(
-        index: *mut sift_abi::HostRel
+        index: &sift_abi::HostRel
     ) -> core::result::Result<(i32, i32, bool), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw col_pre_stats_impl(
-        index: *mut sift_abi::HostRel,
+        index: &sift_abi::HostRel,
         scope: bool
     ) -> core::result::Result<*const c_void, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw row_key_attno_impl(
-        index: *mut sift_abi::HostRel,
-        rel: *mut sift_abi::HostRel
+        index: &sift_abi::HostRel,
+        rel: &sift_abi::HostRel
     ) -> core::result::Result<i16, sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_col_row_key_check(index: *mut sift_abi::HostRel);
+    raw sift_col_row_key_check(index: &sift_abi::HostRel);
     #[cfg(feature = "host-pg")]
     raw_c sift_col_row_key_on(index: *mut sift_abi::HostRel) -> bool;
     #[cfg(feature = "host-pg")]
@@ -280,7 +280,7 @@ host_group! { f1: F1Host {
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     raw sift_rs_test_part_bounds(
         rsi: *mut sift_pg_base::sys::pg::ReturnSetInfo,
-        index: *mut sift_abi::HostRel,
+        index: &sift_abi::HostRel,
         mcxt: *mut HostMemCtx,
         segs: *const crate::host::types::agg::SiftSegEntry,
         parts: *const crate::host::types::SiftDirPartC,
@@ -303,13 +303,13 @@ host_group! { f1: F1Host {
     raw sift_rs_test_sort_tombs_by_seq(all: *mut crate::host::types::SiftTombC, n: u32);
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_log(
-        index: *mut sift_abi::HostRel,
+        index: &sift_abi::HostRel,
         entries: bool,
         out_log: *mut *mut sift_abi::HostF1Log) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_log_cache_stats(entries_out: *mut i64, bytes_out: *mut i64);
     #[cfg(feature = "host-pg")]
-    fallible sift_rs_col_log_create(index: *mut sift_abi::HostRel);
+    fallible sift_rs_col_log_create(index: &sift_abi::HostRel);
     #[cfg(feature = "host-pg")]
     raw_c sift_rs_col_filter_group(
         unit: *const crate::host::types::SiftColUnitC,

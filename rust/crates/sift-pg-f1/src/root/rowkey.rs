@@ -1,7 +1,7 @@
 use crate::abi::bm::SIFT_COL_FORMAT_PRESENCE;
 use crate::abi::pg_req::{RootCallbacks, RootCatalog, RootDescriptor, RootFormat, RootOptions, RootWriteBuffer};
 use crate::root::am::{sift_col_format_minor, stmt_cid_impl};
-use crate::root::pg_callbacks::{NO_LOCK, list_free, opt_str, pg_notice, rel_meta_info, xid_op};
+use crate::root::pg_callbacks::{list_free, opt_str, pg_notice, rel_meta_info, xid_op};
 use crate::root::tombstone_vacuum::{DeadKeysReq, rk_add_point_tid_rs, rk_check_column_rs};
 use crate::track::{INVALID_OID, sift_col_track_ctid};
 use core::ffi::{c_char, c_int, c_void};
@@ -45,7 +45,7 @@ impl DeadShareState {
 }
 static DEAD_SHARE: PgBackendRaw<DeadShareState> = PgBackendRaw::new(DeadShareState::new());
 pub(crate) fn row_key_on_impl(index: &sift_abi::HostRel) -> bool {
-    let b = unsafe { cstr_bytes(opt_str(index.as_ptr(), 0)) };
+    let b = unsafe { cstr_bytes(opt_str(index, 0)) };
     !b.is_empty() && b != b"off" && b != b"auto" && b != b"ctid"
 }
 fn parse_u32_decimal(bytes: &[u8]) -> Option<u32> {
@@ -69,13 +69,13 @@ pub(crate) fn unique_key_att_impl(index_oid: u32) -> Result<(i16, bool), SiftErr
     Ok((r.i32s_2 as i16, r.b2))
 }
 pub(crate) unsafe fn unique_on_impl(
-    heap: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
     att: i16,
     primary_only: bool,
     pk_out: &mut i16,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let r_il = pg_leaf!(RootFormat; i32s_0: 7, p0: heap).try_run()?;
+        let r_il = pg_leaf!(RootFormat; i32s_0: 7, p0: heap.as_ptr()).try_run()?;
         let oids = r_il.p1;
         let mut found = INVALID_OID;
         let res = (|| -> Result<(), SiftError> {
@@ -98,11 +98,11 @@ pub(crate) unsafe fn unique_on_impl(
         Ok(found)
     }
 }
-pub(crate) unsafe fn row_key_notnull_impl(heap: *mut sift_abi::HostRel, att: i16) -> Result<bool, SiftError> {
-    let r = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(att), p0: heap).try_run()? };
+pub(crate) unsafe fn row_key_notnull_impl(heap: &sift_abi::HostRel, att: i16) -> Result<bool, SiftError> {
+    let r = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(att), p0: heap.as_ptr()).try_run()? };
     Ok(r.b0)
 }
-pub(crate) unsafe fn row_key_unique_impl(heap: *mut sift_abi::HostRel, att: i16) -> Result<u32, SiftError> {
+pub(crate) unsafe fn row_key_unique_impl(heap: &sift_abi::HostRel, att: i16) -> Result<u32, SiftError> {
     let mut pk = 0i16;
     unsafe { unique_on_impl(heap, att, false, &mut pk) }
 }
@@ -114,7 +114,7 @@ fn repack_namespace(oid: u32) -> Result<bool, SiftError> {
 }
 fn repack_copy_impl(heap: &sift_abi::HostRel) -> Result<bool, SiftError> {
     unsafe {
-        let meta = rel_meta_info(heap.as_ptr())?;
+        let meta = rel_meta_info(heap)?;
         let name = cstr_bytes(meta.name);
         if name.starts_with(b"table_") && repack_namespace(meta.nsp)? {
             return Ok(true);
@@ -138,11 +138,11 @@ pub(crate) fn row_key_why_impl(
 ) -> Result<*const c_char, SiftError> {
     unsafe {
         *pk_out = 0;
-        let _ = unique_on_impl(heap.as_ptr(), 0, true, pk_out)?;
+        let _ = unique_on_impl(heap, 0, true, pk_out)?;
         if *pk_out == 0 {
             return Ok(c"the table has no one-column primary key".as_ptr());
         }
-        let imeta = rel_meta_info(index.as_ptr())?;
+        let imeta = rel_meta_info(index)?;
         let mut holds = false;
         for i in 0..(imeta.nkeyatts.max(0) as usize) {
             if *imeta.indkey.add(i) == *pk_out {
@@ -153,7 +153,7 @@ pub(crate) fn row_key_why_impl(
         if !holds {
             return Ok(c"the index lacks the primary key column".as_ptr());
         }
-        if cstr_bytes(opt_str(index.as_ptr(), 1)) == b"off" {
+        if cstr_bytes(opt_str(index, 1)) == b"off" {
             return Ok(c"point_tid_columns is off".as_ptr());
         }
         let r_df = pg_leaf!(RootFormat; i32s_0: 2, p0: heap.as_ptr()).try_run()?;
@@ -172,9 +172,9 @@ pub(crate) fn row_key_why_impl(
     }
 }
 pub(crate) unsafe fn index_attno_in_impl(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     att: c_int,
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
 ) -> Result<i16, SiftError> {
     unsafe {
         let imeta = rel_meta_info(index)?;
@@ -189,9 +189,9 @@ pub(crate) unsafe fn index_attno_in_impl(
         Ok(r_an.i32s_2 as i16)
     }
 }
-pub unsafe fn row_key_attno_impl(index: *mut sift_abi::HostRel, rel: *mut sift_abi::HostRel) -> Result<i16, SiftError> {
+pub unsafe fn row_key_attno_impl(index: &sift_abi::HostRel, rel: &sift_abi::HostRel) -> Result<i16, SiftError> {
     unsafe {
-        let r_cr = pg_leaf!(RootOptions; i32s_0: 2, p0: index).try_run()?;
+        let r_cr = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr()).try_run()?;
         index_attno_in_impl(index, r_cr.i32s_2, rel)
     }
 }
@@ -276,7 +276,7 @@ pub unsafe extern "C" fn sift_col_row_key_notnull(heap: *mut sift_abi::HostRel, 
     let mut ok = false;
     unsafe {
         pg_global::result(|| {
-            ok = row_key_notnull_impl(heap, att)?;
+            ok = row_key_notnull_impl(&*heap, att)?;
             Ok(())
         });
     }
@@ -286,7 +286,7 @@ pub unsafe extern "C" fn sift_col_row_key_unique(heap: *mut sift_abi::HostRel, a
     let mut oid = INVALID_OID;
     unsafe {
         pg_global::result(|| {
-            oid = row_key_unique_impl(heap, att)?;
+            oid = row_key_unique_impl(&*heap, att)?;
             Ok(())
         });
     }
@@ -297,7 +297,7 @@ pub unsafe extern "C" fn sift_col_primary_key(heap: *mut sift_abi::HostRel, pk: 
     unsafe {
         pg_global::result(|| {
             let mut p = 0i16;
-            oid = unique_on_impl(heap, 0, true, &mut p)?;
+            oid = unique_on_impl(&*heap, 0, true, &mut p)?;
             sift_pg_base::guard::write_opt(pk, p);
             Ok(())
         });
@@ -305,7 +305,7 @@ pub unsafe extern "C" fn sift_col_primary_key(heap: *mut sift_abi::HostRel, pk: 
     oid
 }
 pub(crate) unsafe fn sift_rs_col_repack_origin(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     out: &mut u32,
     eb: &mut sift_abi::SiftErrBuf,
 ) -> sift_abi::SiftStatus {
@@ -325,30 +325,31 @@ pub(crate) unsafe fn sift_rs_col_repack_origin(
         crate::guard::run_ffi(eb, _f)
     }
 }
-pub unsafe fn sift_col_row_key_check(index: *mut sift_abi::HostRel) {
+pub unsafe fn sift_col_row_key_check(index: &sift_abi::HostRel) {
     unsafe {
         pg_global::result(|| {
-            if !row_key_on_impl(&*index) {
+            if !row_key_on_impl(index) {
                 return Ok(());
             }
             let r_hb =
-                pg_leaf!(RootFormat; i32s_0: 3, p0: index, p2: c"check its track_changes column".as_ptr().cast_mut())
+                pg_leaf!(RootFormat; i32s_0: 3, p0: index.as_ptr(), p2: c"check its track_changes column".as_ptr().cast_mut())
                     .try_run()?;
-            let heap = r_hb.p1;
+            let heap = sift_pg_base::pg::OpenRel::from_open(r_hb.p1.cast())
+                .ok_or_else(|| sift_host::SiftError::invariant("row key heap did not open"))?;
             let res = (|| -> Result<(), SiftError> {
                 let mut rk_vec = cstr_bytes(opt_str(index, 0)).to_vec();
                 rk_vec.push(0);
-                let repack = repack_copy_impl(&*heap.cast::<sift_abi::HostRel>())?;
-                rk_check_column_rs(heap.cast(), index, rk_vec.as_ptr().cast(), false, repack)
+                let repack = repack_copy_impl(&heap)?;
+                rk_check_column_rs(&heap, index, rk_vec.as_ptr().cast(), false, repack)
             })();
-            let _ = super::pg_callbacks::table_close(heap.cast(), NO_LOCK);
+            drop(heap);
             res
         });
     }
 }
 pub(crate) unsafe fn row_key_prepare_impl(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
 ) -> Result<(), SiftError> {
     unsafe {
         let rk_orig = cstr_bytes(opt_str(index, 0)).to_vec();
@@ -359,14 +360,14 @@ pub(crate) unsafe fn row_key_prepare_impl(
         rk_cstr.push(0);
         if rk_orig == b"auto" {
             let mut pk = 0i16;
-            if !row_key_why_impl(&*heap, &*index, &mut pk)?.is_null() {
+            if !row_key_why_impl(heap, index, &mut pk)?.is_null() {
                 return Ok(());
             }
             let hmeta = rel_meta_info(heap)?;
             let r_nm =
                 pg_leaf!(RootFormat; i32s_0: 1, u32s_0: hmeta.oid, i32s_2: i32::from(pk), b0: false).try_run()?;
             let _r_set =
-                pg_leaf!(RootFormat; i32s_0: 16, p0: index, p2: c"track_changes".as_ptr().cast_mut(), p3: r_nm.p1)
+                pg_leaf!(RootFormat; i32s_0: 16, p0: index.as_ptr(), p2: c"track_changes".as_ptr().cast_mut(), p3: r_nm.p1)
                     .try_run()?;
             rk_cstr = cstr_bytes(opt_str(index, 0)).to_vec();
             rk_cstr.push(0);
@@ -380,13 +381,13 @@ pub(crate) unsafe fn row_key_prepare_impl(
                     "Raise sift.col_format_minor to 15 or more to track changes, or write WITH (track_changes = 'off').",
                 ),
             )?;
-            let mut r_set = pg_leaf!(RootFormat; i32s_0: 16, p0: index, p2: c"track_changes".as_ptr().cast_mut(), p3: c"off".as_ptr().cast_mut());
+            let mut r_set = pg_leaf!(RootFormat; i32s_0: 16, p0: index.as_ptr(), p2: c"track_changes".as_ptr().cast_mut(), p3: c"off".as_ptr().cast_mut());
             return r_set.try_call();
         }
         if rk_cstr.as_slice() == b"ctid\0" {
             return Ok(());
         }
-        let repack = repack_copy_impl(&*heap)?;
+        let repack = repack_copy_impl(heap)?;
         rk_check_column_rs(heap, index, rk_cstr.as_ptr().cast(), true, repack)?;
         rk_add_point_tid_rs(index, rk_cstr.as_ptr().cast())
     }
@@ -399,7 +400,7 @@ pub unsafe extern "C" fn sift_col_index_attno_in(
     let mut out = 0i16;
     unsafe {
         pg_global::result(|| {
-            out = index_attno_in_impl(index, att, rel)?;
+            out = index_attno_in_impl(&*index, att, &*rel)?;
             Ok(())
         });
     }
@@ -409,32 +410,30 @@ pub unsafe extern "C" fn sift_col_row_key_attno(index: *mut sift_abi::HostRel, r
     let mut out = 0i16;
     unsafe {
         pg_global::result(|| {
-            out = row_key_attno_impl(index, rel)?;
+            out = row_key_attno_impl(&*index, &*rel)?;
             Ok(())
         });
     }
     out
 }
-pub unsafe fn sift_col_track_old_keys(
-    index: *mut sift_abi::HostRel,
-    heap: *mut sift_abi::HostRel,
-    old_rel: *mut sift_abi::HostRel,
+pub(crate) unsafe fn sift_col_track_old_keys(
+    index: &sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    old_rel: &sift_abi::HostRel,
     old_rows: *mut Tuplestorestate,
     tombstone: bool,
-) {
+) -> Result<(), SiftError> {
     unsafe {
-        pg_global::result(|| {
-            let mut dk = DeadKeysReq {
-                index,
-                heap,
-                old_rel: old_rel.cast(),
-                old_rows: old_rows.cast(),
-                cid: stmt_cid_impl()?,
-                sub: xid_op(2)?,
-                tombstone,
-            };
-            let mut r_q = pg_leaf!(RootWriteBuffer; i32s_0: 1, p0: index, p1: (&raw mut dk), i32s_2: 1);
-            r_q.try_call()
-        });
+        let mut dk = DeadKeysReq {
+            index: index.as_ptr(),
+            heap: heap.as_ptr(),
+            old_rel: old_rel.as_ptr().cast(),
+            old_rows: old_rows.cast(),
+            cid: stmt_cid_impl()?,
+            sub: xid_op(2)?,
+            tombstone,
+        };
+        let mut r_q = pg_leaf!(RootWriteBuffer; i32s_0: 1, p0: index.as_ptr(), p1: (&raw mut dk), i32s_2: 1);
+        r_q.try_call()
     }
 }

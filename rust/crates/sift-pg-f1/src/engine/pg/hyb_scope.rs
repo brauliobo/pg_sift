@@ -84,7 +84,7 @@ impl HybridSource {
         unsafe {
             let is_table = s.index.is_null();
             let host = if is_table { s.heap } else { s.index };
-            let hm = rel_meta_info(host)?;
+            let hm = rel_meta_info(&*host)?;
             let relation = palloc_cur(size_of::<SiftF1RelC>(), true)?.cast::<SiftF1RelC>();
             pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 2, p0: relation, u32s_0: hm.oid, b0: true, b1: is_table)
                 .try_run()?;
@@ -262,7 +262,7 @@ pub(crate) unsafe fn open_row_fold(
     unsafe {
         let is_table = index.is_null();
         let host = if is_table { heap } else { index };
-        let hm = rel_meta_info(host)?;
+        let hm = rel_meta_info(&*host)?;
         with_f1_rel(hm.oid, is_table, |rel| {
             let lay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.as_ptr(), b0: is_table)
                 .try_run()?
@@ -327,7 +327,7 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_survey_entry(s_p: *const HybridScan) -> 
             let s = &*s_p;
             let is_t = s.index.is_null();
             let host = if is_t { s.heap } else { s.index };
-            let hm = rel_meta_info(host)?;
+            let hm = rel_meta_info(&*host)?;
             let st = with_f1_rel(hm.oid, is_t, |rel| {
                 let mut st: SiftSrcStatsC = sift_pg_base::zero::FromZeros::new_zeroed();
                 let _rst = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: rel.as_ptr(), p3: ptr::from_mut(&mut st), b0: is_t).try_run()?;
@@ -401,7 +401,7 @@ pub(crate) unsafe fn scope_key_pairs<'a>(
         let (mut pairs, mut n): (*const SiftScopePairC, u32) = (ptr::null(), 0);
         let (first, count) = (codes.as_ptr(), codes.len() as c_int);
         let out = (&raw mut pairs).cast();
-        sift_rs_scope_key_pairs(heap, rel, key, ptr::null_mut(), snap, first, count, &mut n, out)?;
+        sift_rs_scope_key_pairs(&*heap, &*rel, key, ptr::null_mut(), snap, first, count, &mut n, out)?;
         Ok(opt_slice(pairs, n as usize))
     }
 }
@@ -417,7 +417,7 @@ pub unsafe extern "C" fn sift_rs_f1_scp_readable(rel: *mut HostRel) -> bool {
     let mut out = false;
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let rm = rel_meta_info(rel)?;
+            let rm = rel_meta_info(&*rel)?;
             if rm.relkind as u32 == RELKIND_INDEX {
                 let rsp = pg::scan_scope_specs(rel)?;
                 out = !rsp.is_null();
@@ -442,7 +442,7 @@ pub unsafe extern "C" fn sift_rs_f1_scp_member_col(rel: *mut HostRel, ord: c_int
     let mut col = 0;
     unsafe {
         pg_result(ptr::null_mut(), || {
-            let rm = rel_meta_info(rel)?;
+            let rm = rel_meta_info(&*rel)?;
             let rsp = pg::scan_scope_specs(rel)?;
             let sp = &*rsp.cast::<SiftScopeSpecsHeadC>();
             let fk_nm = (*sp.s[ord as usize]).fk;

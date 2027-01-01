@@ -218,22 +218,22 @@ pub(crate) fn wbuf_flag_overflow_impl(
     if (mask & !h.ovf_known) == 0 && (jmask & !h.jnull_known) == 0 {
         return Ok(());
     }
-    unsafe { flag_overflow_try(index.as_ptr(), h.seg_gen, mask, jmask, &mut h.ovf_known, &mut h.jnull_known) }?;
+    unsafe { flag_overflow_try(index, h.seg_gen, mask, jmask, &mut h.ovf_known, &mut h.jnull_known) }?;
     Ok(())
 }
 pub(crate) fn wbuf_flag_ref_impl(index: &HostRel, h: &mut SiftCWbufHintC) -> Result<(), SiftError> {
     if h.ref_gen == h.seg_gen {
         return Ok(());
     }
-    unsafe { flag_ref_try(index.as_ptr(), h.seg_gen)? };
+    unsafe { flag_ref_try(index, h.seg_gen)? };
     h.ref_gen = h.seg_gen;
     Ok(())
 }
 pub(crate) fn wbuf_key_leaf_ref(index: &HostRel) -> c_int {
-    unsafe { wbuf_key_leaf_pg(index.as_ptr()) }
+    unsafe { wbuf_key_leaf_pg(index) }
 }
 pub unsafe fn sift_cwbuf_key_leaf(index: *mut HostRel) -> c_int {
-    unsafe { wbuf_key_leaf_pg(index) }
+    unsafe { wbuf_key_leaf_pg(&*index) }
 }
 pub(crate) fn wbuf_new_format(index: &HostRel) -> u16 {
     if wbuf_key_leaf_ref(index) >= 0 { SIFT_COL_FORMAT_WBUFKEY as u16 } else { SIFT_COL_FORMAT_KINDS }
@@ -244,7 +244,7 @@ pub(crate) fn wbuf_refresh_impl(
     h: &mut SiftCWbufHintC,
 ) -> Result<(), SiftError> {
     let format = wbuf_new_format(index);
-    unsafe { sift_pg_base::host_result!(lane_refresh_try(index.as_ptr(), schema.hash, wbuf_hs(format), format, h))? };
+    unsafe { sift_pg_base::host_result!(lane_refresh_try(index, schema.hash, wbuf_hs(format), format, h))? };
     wbuf_note_written_impl(index, h.seg_gen);
     Ok(())
 }
@@ -313,7 +313,7 @@ pub(crate) fn wbuf_write_row_impl(
     let key_ptr = spec.key.map_or(ptr::null(), ptr::from_ref);
     let crossed = host_out(false, |output, err| unsafe {
         write_row_try(
-            index.as_ptr(),
+            index,
             h,
             spec.lane,
             spec.cur_buf,
@@ -338,7 +338,7 @@ pub(super) fn lock_lane_tail_ref(
     if has_ref {
         wbuf_flag_ref_impl(index, href)?;
     }
-    let (l, b) = unsafe { lane_lock_tail_try(index.as_ptr(), href.seg_gen, href.tail.as_ptr())? };
+    let (l, b) = unsafe { lane_lock_tail_try(index, href.seg_gen, href.tail.as_ptr())? };
     if b != 0 {
         return Ok(Some((l, b)));
     }

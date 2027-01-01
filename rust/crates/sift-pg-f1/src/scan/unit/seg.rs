@@ -158,9 +158,6 @@ pub(crate) unsafe fn col_super_take_impl(
 pub unsafe fn sift_rs_segments_pin(src: &mut SiftColSourceC, flags: u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { result_to_status(err, segments_pin_impl(src, flags)) }
 }
-pub unsafe fn sift_rs_col_hf_open(src: &mut SiftColSourceC, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { hf_open_pg_try(src, err) }
-}
 pub(crate) unsafe fn sift_rs_col_zone(
     unit: *const SiftColUnitC,
     col: c_int,

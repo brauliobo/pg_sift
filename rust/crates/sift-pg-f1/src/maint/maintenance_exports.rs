@@ -167,7 +167,7 @@ pub unsafe extern "C" fn sift_col_stats(index: *mut HostRel, st: *mut SiftIndexS
     unsafe { pg_global::result(|| crate::maint::sql_worker::col_stats_impl(&*index, &mut *st.cast())) };
 }
 pub unsafe extern "C" fn sift_col_scan_note(index: *mut HostRel, src: *const crate::abi::src::SiftColSourceC) {
-    unsafe { sift_pg_base::pg::frame::global::result(|| col_scan_note_try(index, src.cast_mut())) };
+    unsafe { sift_pg_base::pg::frame::global::result(|| col_scan_note_try(&*index, src.cast_mut())) };
 }
 pub unsafe extern "C" fn sift_col_reads_flush(index: *mut HostRel) {
     unsafe { pg_result(index, || pg::run(|eb| pg::raw::reads_flush(index.cast(), eb))) };

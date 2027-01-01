@@ -88,7 +88,7 @@ impl DeriveState<'_> {
             _ => 8,
         };
         unsafe {
-            let p = crate::root::pg_callbacks::opt_str(self.index.as_ptr(), w);
+            let p = crate::root::pg_callbacks::opt_str(self.index, w);
             if p.is_null() { c"" } else { CStr::from_ptr(p) }
         }
     }
@@ -218,7 +218,7 @@ fn derive_all(
             d.add(c"sift-col-index-does-not-track-changes", to_cstring(cstr_or_empty(rk_why)), None)?;
         }
         if heap.is_some() {
-            let note = crate::root::cluster::col_key_cut_note_impl(index.as_ptr())?;
+            let note = crate::root::cluster::col_key_cut_note_impl(index)?;
             if !note.is_null() {
                 d.add(c"key-cut-advised", to_cstring(cstr_or_empty(note)), None)?;
             }
@@ -339,28 +339,19 @@ pub(crate) fn choices_say_impl(heap: Option<&HostRel>, index: &HostRel, kinds: c
 }
 pub(crate) fn index_choices_impl(fc: &HostCallInfo) -> Result<(), SiftError> {
     let (index, heap, qname) = choices_par::open_choices_srf(fc)?;
-    let res = (|| -> Result<(), SiftError> {
-        let (found, _, _) = unsafe { derive_all(Some(&*heap), &*index, SIFT_CHOICE_ALL)? };
-        for f in &found {
-            unsafe {
-                choices_par::write_choice_row(
-                    fc,
-                    &f.row,
-                    f.value.as_ptr(),
-                    f.cost.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
-                    qname,
-                )?;
-            }
+    let (found, _, _) = derive_all(Some(&heap), &index, SIFT_CHOICE_ALL)?;
+    for f in &found {
+        unsafe {
+            choices_par::write_choice_row(
+                fc,
+                &f.row,
+                f.value.as_ptr(),
+                f.cost.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+                qname,
+            )?;
         }
-        Ok(())
-    })();
-    let cl_res = unsafe {
-        let r1 = crate::root::pg_callbacks::table_close(heap, crate::abi::consts::ACCESS_SHARE_LOCK);
-        let r2 = crate::root::pg_callbacks::index_close(index, crate::abi::consts::ACCESS_SHARE_LOCK);
-        r1.and(r2)
-    };
-    res?;
-    cl_res
+    }
+    Ok(())
 }
 pub(crate) fn help_impl(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
     let (rsi, rows_ptr, nrows, all, slug) = choices_par::explain_options_srf(fcinfo)?;

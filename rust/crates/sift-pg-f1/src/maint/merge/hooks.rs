@@ -53,7 +53,7 @@ pub(crate) unsafe fn maint_scope_fill_begin_rs(
 }
 pub(crate) unsafe fn seg_spans_rs(seg: *mut SiftColSegmentC, out: *mut SbSpansC) -> Result<(), SiftError> {
     let idx = unsafe { (*seg).index };
-    let q = unsafe { crate::leaf::helpers::maintenance_index_info(idx) };
+    let q = unsafe { crate::leaf::helpers::maintenance_index_info(&*idx) };
     if !(q.8 && q.9) {
         let spans = sb_spans(unsafe { Segment::from_raw(seg) })?;
         let e = unsafe { &(*seg).entry };
@@ -69,11 +69,11 @@ pub(crate) unsafe fn seg_spans_rs(seg: *mut SiftColSegmentC, out: *mut SbSpansC)
     Ok(())
 }
 pub(crate) unsafe fn view_open_rs(
-    index: &HostRel,
+    relation: &HostRel,
     snap: *const sift_pg_base::abi::engine::CSiftDirSnapshot,
     cx: *mut HostMemCtx,
 ) -> Result<*mut RewriteViewC, SiftError> {
-    let index = index.as_ptr();
+    let index = relation.as_ptr();
     let alloc_z = |bytes: usize| -> Result<*mut c_void, SiftError> {
         host_out(ptr::null_mut(), |p, eb| unsafe { sift_cpg_palloc(cx, bytes, true, p, eb) })
     };
@@ -81,7 +81,7 @@ pub(crate) unsafe fn view_open_rs(
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs(snap.cast(), &mut nsegs) };
     let room = nsegs.max(1) as usize;
-    let q = unsafe { crate::leaf::helpers::maintenance_index_info(index) };
+    let q = unsafe { crate::leaf::helpers::maintenance_index_info(relation) };
     let kc = q.8 && q.9;
     let conn = unsafe { StaleParents::open(index, cx)? };
     let scope = pg::run(|eb| unsafe { pg::raw::scope_stale_begin(index.cast(), cx.cast(), eb) })?;
@@ -123,7 +123,7 @@ pub(crate) unsafe fn view_open_rs(
     }
     let res = unsafe {
         sift_rs_maint_view_open_segs(
-            &*index,
+            relation,
             cx,
             opt_slice(segs, nsegs.max(0) as usize),
             v,
@@ -211,13 +211,13 @@ pub(crate) unsafe fn sift_cpg_mrg_mostly_dead_cb(idx: *mut c_void, e: *const Sif
     unsafe { mrg_mostly_dead_rs(idx.cast(), e) }.unwrap_or(false)
 }
 pub(crate) unsafe fn sift_cpg_mrg_rel_info<'a>(
-    idx: &HostRel,
+    relation: &HostRel,
     cx: *mut HostMemCtx,
 ) -> Result<MergeRelInfoC<'a>, SiftError> {
-    let idx = idx.as_ptr();
+    let idx = relation.as_ptr();
     unsafe {
         let mut o = MergeRelInfoC::default();
-        let q = crate::leaf::helpers::maintenance_index_info(idx);
+        let q = crate::leaf::helpers::maintenance_index_info(relation);
         if !q.8 {
             return Ok(o);
         }

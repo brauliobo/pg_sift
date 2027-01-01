@@ -16,8 +16,7 @@ use crate::host::{sift_catalog, sift_col_int_datum, sift_keymap_column_refusal, 
 use crate::leaf::pg;
 use crate::root::am::sift_col_stmt_cid;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, cstr_of, dir_read_snap, index_close, index_open, list_free, pfree, pg_error, pstrdup,
-    rel_meta_info, xid_op,
+    NO_LOCK, cstr_of, dir_read_snap, list_free, pfree, pg_error, pstrdup, rel_meta_info, xid_op,
 };
 use crate::root::rowkey::sift_col_track_on;
 use crate::root::supersede::tomb_hold_impl;
@@ -32,6 +31,7 @@ use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
 use sift_pg_base::pg_leaf;
 pub(crate) const SIFT_TOMB_KEYS_KEY: u64 = 1u64 << 48;
 pub(crate) const SIFT_TOMB_KEYS_TAGATT_SHIFT: u32 = 16;
@@ -128,7 +128,7 @@ fn journal_row(
     mut flags: u16,
 ) -> Result<(), SiftError> {
     unsafe {
-        let im = rel_meta_info(index.as_ptr())?;
+        let im = rel_meta_info(index)?;
         let att = (*im.indkey) as i32;
         let r = conn_rel_info(Some(index))?;
         let tagatt = r.i32s_3;
@@ -154,7 +154,7 @@ pub(crate) fn journal_make(index: &HostRel, trim: u32, tag_att: i16) -> Result<u
         let mut log_p = col_log_impl(index, true)?;
         if log_p.is_null() {
             let mut eb = SiftErrBuf::default();
-            check_host_st(sift_rs_col_log_create(index_p, &mut eb), &eb)?;
+            check_host_st(sift_rs_col_log_create(index, &mut eb), &eb)?;
             log_p = col_log_impl(index, true)?;
         }
         let log = &*log_p.cast::<CSiftTombLog>();
@@ -191,7 +191,7 @@ pub(crate) fn journal_make(index: &HostRel, trim: u32, tag_att: i16) -> Result<u
 pub(crate) fn check_key(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let index_p = index.as_ptr();
-        let im = rel_meta_info(index_p)?;
+        let im = rel_meta_info(&*index_p)?;
         let inm = sift_pg_base::guard::cstr_or_empty(im.name);
         let ctid = sift_col_track_ctid(index_p);
         let att0 = *im.indkey;
@@ -243,7 +243,7 @@ pub(crate) fn conn_specs_impl(child_index: &HostRel) -> Result<*mut SiftConnSpec
     Ok(s)
 }
 pub(crate) fn conn_index_column_impl(index: &HostRel, heap_att: i16) -> Result<i16, SiftError> {
-    let im = unsafe { rel_meta_info(index.as_ptr())? };
+    let im = unsafe { rel_meta_info(index)? };
     for i in 0..im.nkeyatts as usize {
         if unsafe { *im.indkey.add(i) } == heap_att {
             return Ok((i + 1) as i16);
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn sift_conn_build_children(
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
-            let im = rel_meta_info(index)?;
+            let im = rel_meta_info(&*index)?;
             let mut origin = im.oid;
             let mut v = conn_children_vec(origin)?;
             if v.is_empty() {
@@ -442,10 +442,8 @@ pub(super) fn has_sift_index(table: &HostRel) -> Result<bool, SiftError> {
     let ril = unsafe { pg_leaf!(RootFormat; i32s_0: 7, p0: table.as_ptr()).try_run()? };
     let mut found = false;
     for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(ril.p1.cast()) } {
-        let idx = unsafe { index_open(oid, ACCESS_SHARE_LOCK)? };
-        let is_col = unsafe { rel_meta_info(idx) }.map(|m| m.is_col_index);
-        let _ = unsafe { index_close(idx, ACCESS_SHARE_LOCK) };
-        found |= is_col?;
+        let idx = OpenRel::<IndexRel>::open(oid, LockMode::ACCESS_SHARE)?;
+        found |= unsafe { rel_meta_info(&idx)? }.is_col_index;
     }
     Ok(found)
 }
@@ -474,7 +472,7 @@ pub unsafe extern "C" fn sift_conn_ended_row(
     unsafe {
         pg_global::result(|| {
             let (index_r, heap_r) = (&*index, &*heap);
-            let im = rel_meta_info(index)?;
+            let im = rel_meta_info(&*index)?;
             let att0 = i32::from(*im.indkey);
             let rk =
                 pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 1, i32s_2: 0, p0: old, p1: heap, i32s_3: att0).try_run()?;
@@ -513,7 +511,7 @@ pub unsafe extern "C" fn sift_conn_added_row(
             let _ = journal_lineage(index_r)?;
             let cr = conn_rel_info(Some(index_r))?;
             let tagatt = cr.i32s_3 as i16;
-            let im = rel_meta_info(index)?;
+            let im = rel_meta_info(&*index)?;
             let (mut tag, mut tagnull) = (0usize, true);
             if tagatt != 0 {
                 for i in 0..im.natts as usize {
@@ -565,7 +563,7 @@ pub unsafe extern "C" fn sift_conn_parent_key(child_index: *mut sift_abi::HostRe
         pg_global::result(|| {
             let specs = conn_specs_impl(&*child_index)?;
             if !specs.is_null() {
-                let im = rel_meta_info(child_index.cast())?;
+                let im = rel_meta_info(&*child_index.cast())?;
                 let n = (*specs).n as usize;
                 for i in 0..n {
                     let s = &*(*specs).c[i];
@@ -598,15 +596,14 @@ pub unsafe extern "C" fn sift_conn_is_consumer_edge(e: *const SiftDependEdgeC, p
 pub unsafe extern "C" fn sift_conn_depend(child_index: *mut sift_abi::HostRel, parent_index: *mut sift_abi::HostRel) {
     unsafe {
         pg_global::result(|| {
-            let cm = rel_meta_info(child_index.cast())?;
-            let pm = rel_meta_info(parent_index.cast())?;
+            let cm = rel_meta_info(&*child_index.cast())?;
+            let pm = rel_meta_info(&*parent_index.cast())?;
             conn_depend_impl(cm.oid, pm.oid)
         });
     }
 }
 pub(crate) fn peek_keys(index: &HostRel) -> Result<(CSiftTombKeys, u64, bool), SiftError> {
-    let index_p = index.as_ptr();
-    let (snap, _, _, _, _, _, _, _, _) = unsafe { dir_read_snap(index_p, 0, false, false)? };
+    let (snap, _, _, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 0, false, false)? };
     let res = unsafe { tomb_peek_keys_rs(index, snap.cast::<CSiftDirSnapshot>().as_ref()) };
     if !snap.is_null() {
         unsafe { crate::execution_kernels::sift_dir_free(snap.cast()) };

@@ -309,7 +309,7 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
         match w {
             0 => {
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), i64::from(SHARE_UPDATE_EXCL_I), 0)?;
-                let r = sift_rs_col_log_create(idx.cast());
+                let r = sift_rs_col_log_create(&*idx.cast());
                 sift_cpg_index_close(idx.cast(), NO_LOCK);
                 r?;
                 Ok(0)
@@ -332,7 +332,7 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), ACCESS_SHARE, 0)?;
                 let r = (|| -> Result<usize, SiftError> {
                     let mut log = ptr::null_mut();
-                    sift_rs_col_log(idx.cast(), true, &mut log)?;
+                    sift_rs_col_log(&*idx.cast(), true, &mut log)?;
                     let (_, _, _, _, meta) = dir_read_all(&*idx.cast::<sift_abi::HostRel>())?;
                     if log.is_null() {
                         return Ok(0);
@@ -355,7 +355,7 @@ pub(super) fn dispatch_tomb_conn_test(w: i32, fcinfo: &HostCallInfo) -> Result<u
                 let idx = f1t_open_col(fcinfo.args().value::<u32>(0), ROW_EXCL, 0)?;
                 let r = (|| -> Result<(), SiftError> {
                     let mut log = ptr::null_mut();
-                    sift_rs_col_log(idx.cast(), true, &mut log)?;
+                    sift_rs_col_log(&*idx.cast(), true, &mut log)?;
                     if log.is_null() {
                         let name = (*idx.cast::<sift_abi::HostRel>()).name();
                         let msg = format!("index \"{name}\" has no tombstone log\0");

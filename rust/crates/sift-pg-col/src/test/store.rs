@@ -498,7 +498,7 @@ pub(super) fn leaf_stats(fcinfo: &sift_abi::HostCallInfo, sub: i64) -> Result<us
         let rsi = unsafe { crate::pg_prim::init_srf(fcinfo) }?;
         let idx = crate::test::scope::open_col(unsafe { sift_cpg_arg_oid(fcinfo.as_ptr(), 0) }, ACCESS_SHARE, 0)?;
         let r = (|| -> Result<(), SiftError> {
-            let pre_p = unsafe { col_pre_stats_impl(idx.cast(), false) }?;
+            let pre_p = unsafe { col_pre_stats_impl(&*idx.cast(), false) }?;
             let pre = unsafe { &*pre_p.cast::<crate::host::types::SiftColPreStatsC>() };
             let nc_res = unsafe {
                 sift_pg_base::pg::pg_try_call(|| {
@@ -525,7 +525,7 @@ pub(super) fn leaf_stats(fcinfo: &sift_abi::HostCallInfo, sub: i64) -> Result<us
         r
     } else if sub == 1 {
         let oc_res = crate::test::scope::open_col(unsafe { sift_cpg_arg_oid(fcinfo.as_ptr(), 0) }, ACCESS_SHARE, 0)?;
-        let r = unsafe { col_leaf_fold_check_impl(oc_res.cast()) };
+        let r = unsafe { col_leaf_fold_check_impl(&*oc_res.cast()) };
         unsafe { sift_cpg_index_close(oc_res.cast(), ACCESS_SHARE) };
         let (inc, full, same) = r?;
         result = res_row(fcinfo, &[inc as u32 as usize, full as u32 as usize, usize::from(same)], &[false; 3])? as u64;

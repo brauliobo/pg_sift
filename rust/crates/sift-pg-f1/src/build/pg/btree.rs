@@ -14,8 +14,7 @@ use crate::core::batch::{SiftColRowC, sift_cbatch_create};
 use crate::dml::leaf::SIFT_SB_PAGES;
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, f1_limit_get, index_close, index_open, mcxt_allocated, mcxt_create, mcxt_delete,
-    mcxt_reset, pg_error, rel_meta_info,
+    f1_limit_get, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, pg_error, rel_meta_info,
 };
 use crate::store::eng::sift_colk_aim_rows;
 use crate::wbuf::SIFT_COL_UNIT_MAX_ROWS;
@@ -29,6 +28,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_f1_col::build_choose::{PickSim, price_files};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
 use sift_pg_base::pg_leaf;
 pub(crate) struct BtBound {
     pub key: usize,
@@ -193,9 +193,9 @@ pub(crate) unsafe fn colb_btree_best(
             let env = build_env_info();
             let mut best: Option<Box<BtPlan>> = None;
             for &bt_oid in cands {
-                let bt = index_open(bt_oid, ACCESS_SHARE_LOCK)?;
+                let bt = OpenRel::<IndexRel>::open(bt_oid, LockMode::ACCESS_SHARE)?.locked_to_commit();
                 let one = (|| -> Result<(), SiftError> {
-                    let bt_blks = pg_rel_nblocks(&*bt)?;
+                    let bt_blks = pg_rel_nblocks(&bt)?;
                     if bt_blks <= (heap_blks / 8).max(4096) {
                         if !price.costed {
                             price.cost = colb_btree_costs(heap)?;
@@ -211,18 +211,18 @@ pub(crate) unsafe fn colb_btree_best(
                                 if ov >= 0 { ov as u32 } else { cblks }
                             };
                             let mut sim = PickSim::new(cblks);
-                            let rproc = pg::index_getprocinfo(bt.cast())?;
+                            let rproc = pg::index_getprocinfo(bt.as_ptr().cast())?;
                             let cmp = rproc;
-                            let btm = rel_meta_info(bt)?;
+                            let btm = rel_meta_info(&bt)?;
                             let coll0 = *btm.indcollation;
-                            let rdesc = pg_leaf!(RootDescriptor; i32s_0: 1, p0: bt).try_run()?;
+                            let rdesc = pg_leaf!(RootDescriptor; i32s_0: 1, p0: bt.as_ptr()).try_run()?;
                             let (attlen, attbyval) = (rdesc.i32s_3, rdesc.b3);
                             let step = (tuples / 256).max(1);
                             let mut next_sample = 0u64;
                             let mut bound: Vec<BtBound> = Vec::with_capacity(512);
                             let rstr = pg::bulk_strategy()?;
                             let strat = rstr;
-                            let rbuf = pg::bt_get_endpoint(true, bt.cast(), 0, core::ptr::null_mut())?;
+                            let rbuf = pg::bt_get_endpoint(true, bt.as_ptr().cast(), 0, core::ptr::null_mut())?;
                             let (mut cur_buf, mut valid, mut pg) = (rbuf.0, rbuf.1, rbuf.2);
                             let (mut next_blk, mut is_leaf) = (rbuf.3, rbuf.4);
                             let (mut first_off, mut max_off) = (rbuf.5, rbuf.6);
@@ -231,7 +231,7 @@ pub(crate) unsafe fn colb_btree_best(
                                     for off in first_off..=max_off {
                                         let ent = sim.entries();
                                         let want_key = ent >= next_sample;
-                                        let rit = pg::page_get_item_id(pg, off, want_key, bt.cast());
+                                        let rit = pg::page_get_item_id(pg, off, want_key, bt.as_ptr().cast());
                                         if rit.0 {
                                             continue;
                                         }
@@ -276,7 +276,7 @@ pub(crate) unsafe fn colb_btree_best(
                                 if next_blk == 0 {
                                     break;
                                 }
-                                let rnx = pg::bt_get_endpoint(false, bt.cast(), next_blk, strat)?;
+                                let rnx = pg::bt_get_endpoint(false, bt.as_ptr().cast(), next_blk, strat)?;
                                 cur_buf = rnx.0;
                                 valid = rnx.1;
                                 pg = rnx.2;
@@ -339,7 +339,7 @@ pub(crate) unsafe fn colb_btree_best(
                     }
                     Ok(())
                 })();
-                let _ = index_close(bt, NO_LOCK);
+                drop(bt);
                 one?;
             }
             if let Some(ref mut b) = best {
@@ -380,7 +380,7 @@ pub(crate) unsafe fn colb_btree_candidates(
             return Ok(Vec::new());
         }
         let def = &(*cr.schema).cols()[leaf as usize];
-        let im = rel_meta_info(index.as_ptr())?;
+        let im = rel_meta_info(index)?;
         let attno = *im.indkey.add((def.attno - 1) as usize);
         let plain = (def.path.is_null() || (*def.path == 0)) && (def.flags & SIFT_COLD_DERIVED) == 0;
         let typid = if attno > 0 {
@@ -399,8 +399,8 @@ pub(crate) unsafe fn colb_btree_candidates(
         let ril = pg_leaf!(RootFormat; i32s_0: 7, p0: heap.as_ptr()).try_run()?;
         let mut found = Vec::new();
         for oid in sift_pg_base::pg::ast::list_iter_oid(ril.p1.cast()) {
-            let bt = index_open(oid, ACCESS_SHARE_LOCK)?;
-            let rbt = pg::scan_get_base_type(bt.cast(), 0, false)?;
+            let bt = OpenRel::<IndexRel>::open(oid, LockMode::ACCESS_SHARE)?;
+            let rbt = pg::scan_get_base_type(bt.as_ptr().cast(), 0, false)?;
             #[cfg(feature = "testing")]
             let gate_open = crate::build::sift_test_col_btree_gate_open.load(Ordering::Relaxed);
             #[cfg(not(feature = "testing"))]
@@ -410,7 +410,9 @@ pub(crate) unsafe fn colb_btree_candidates(
             if keep {
                 found.push(oid);
             }
-            let _ = index_close(bt, if keep { NO_LOCK } else { ACCESS_SHARE_LOCK });
+            if keep {
+                bt.keep_lock();
+            }
         }
         Ok(found)
     }
@@ -475,7 +477,7 @@ pub(crate) unsafe fn colb_btree_scan(
     rg: Option<&BtRange>,
 ) -> Result<f64, SiftError> {
     unsafe {
-        let bt = index_open(btree, ACCESS_SHARE_LOCK)?;
+        let bt = OpenRel::<IndexRel>::open(btree, LockMode::ACCESS_SHARE)?.locked_to_commit();
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.cxt);
         let rsz = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 7).try_run()?;
         let btrun_sz = rsz.u64s_5 as usize;
@@ -488,7 +490,7 @@ pub(crate) unsafe fn colb_btree_scan(
             let res_st = pg::create_executor_state(slot.cast())?;
             let (estate, ec) = (res_st.0, res_st.1);
             let rsc = pg::scan_scan_key_entry_initialize(
-                bt.cast(),
+                bt.as_ptr().cast(),
                 rg.is_some_and(|r| r.nulls),
                 rg.is_some_and(|r| r.has_lo),
                 rg.map_or(0, |r| r.lo as u64),
@@ -661,7 +663,7 @@ pub(crate) unsafe fn colb_btree_scan(
             colb_report_rows(b);
             Ok(tuples)
         })();
-        let _ = index_close(bt, NO_LOCK);
+        drop(bt);
         drop(_old_mcxt);
         res
     }

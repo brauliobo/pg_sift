@@ -312,7 +312,11 @@ impl ScanUnit<'_> {
         if !few && self.cu().marked {
             let source = self.src();
             unsafe {
-                sift_col_marks_note(source.index, source.hfgen, (f64::from(scnt) * COL_MARK_ROW_PRICE) as u64);
+                sift_col_marks_note(
+                    source.storage().as_ptr(),
+                    source.hfgen,
+                    (f64::from(scnt) * COL_MARK_ROW_PRICE) as u64,
+                );
             }
         }
         unsafe {

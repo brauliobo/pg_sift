@@ -124,7 +124,7 @@ pub unsafe fn sift_rs_col_dir_read(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let snap = sift_r3_dir_read(index, kind, keys)?;
+            let snap = sift_r3_dir_read(&*index, kind, keys)?;
             if kind != 2 {
                 sift_cdict_retire(index.cast(), snap.cast());
             }
@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_col_dir_read_families(
     scope: *mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ent = sift_r3_dir_read(index, 1, ptr::null())?;
+        let ent = sift_r3_dir_read(&*index, 1, ptr::null())?;
         sift_cdict_retire(index.cast(), ent.cast());
         let scp = sift_r3_dir_copy(ent.cast())?;
         sift_col_dir_family(ent.cast(), false);

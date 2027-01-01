@@ -160,8 +160,8 @@ pub(crate) unsafe fn rd_elems(rd: &SiftF1ReaderOpsC, src: *mut u8, elems: *const
     }
 }
 #[inline]
-pub(crate) unsafe fn col_rel_first_att(index: *mut HostRel, attno: i16) -> c_int {
-    unsafe { pg::reader_col_rel(index.cast(), i64::from(attno)) as i64 as c_int }
+pub(crate) unsafe fn col_rel_first_att(index: &HostRel, attno: i16) -> c_int {
+    unsafe { pg::reader_col_rel(index.as_ptr().cast(), i64::from(attno)) as i64 as c_int }
 }
 pub(crate) unsafe fn par_morsel_begin_try(s: *mut F1ParScan, view: *const u64, nview: u32) -> Result<(), SiftError> {
     pg::run(|err| unsafe { pg::raw::fold_begin(s, u64::from(nview), view.cast(), err) })
@@ -181,11 +181,11 @@ pub(crate) unsafe fn par_end_try(s: *mut F1ParScan) -> Result<(), SiftError> {
     pg::run(|err| unsafe { pg::raw::fold_close(s, err) })
 }
 pub(crate) unsafe fn zone_compile_quals_try(
-    heap: *mut HostRel,
+    heap: &HostRel,
     indexqual: *mut sift_abi::PgList,
     cx: *mut HostMemCtx,
 ) -> Result<*mut SiftStoreQuals, SiftError> {
-    pg::run(|err| unsafe { pg::raw::parallel_open(cx.cast(), heap, indexqual, err) })
+    pg::run(|err| unsafe { pg::raw::parallel_open(cx.cast(), heap.as_ptr(), indexqual, err) })
 }
 #[inline]
 pub(crate) unsafe fn zone_bind_quals(q: *mut SiftStoreQuals, econtext: *mut sift_abi::PgExprContext) {
@@ -195,7 +195,7 @@ pub(crate) unsafe fn zone_bind_quals(q: *mut SiftStoreQuals, econtext: *mut sift
 pub(crate) unsafe fn zone_fold_run_try(
     spec: *const SiftAggSpec,
     g: *mut SiftAggGroup,
-    host: *mut HostRel,
+    host: &HostRel,
     is_table: bool,
     quals_list: *mut sift_abi::PgList,
     estate: *mut sift_abi::PgExecutorState,
@@ -209,7 +209,7 @@ pub(crate) unsafe fn zone_fold_run_try(
     let mut args: [*mut c_void; 11] = [
         spec.cast::<core::ffi::c_void>().cast_mut(),
         g.cast(),
-        host.cast(),
+        host.as_ptr().cast(),
         quals_list.cast(),
         estate.cast(),
         stats.cast(),
@@ -222,11 +222,11 @@ pub(crate) unsafe fn zone_fold_run_try(
     pg::run(|err| unsafe { pg::raw::parallel_context(args.as_mut_ptr().cast(), is_table, err) })
 }
 pub(crate) unsafe fn zone_scankey_quals_try(
-    index: *mut HostRel,
+    index: &HostRel,
     keys: *const sift_pg_base::sys::pg::ScanKeyData,
     nkeys: c_int,
 ) -> Result<*mut sift_abi::PgList, sift_host::SiftError> {
-    unsafe { pg::parallel_quals(index.cast(), keys, i64::from(nkeys)) }
+    unsafe { pg::parallel_quals(index.as_ptr().cast(), keys, i64::from(nkeys)) }
 }
 #[inline]
 pub(crate) unsafe fn zone_table_quals(
@@ -239,8 +239,8 @@ pub(crate) unsafe fn zone_table_quals(
 pub(crate) unsafe fn zone_scan_arms_try(
     cohort: *mut SiftAggFuseCohort,
     arms: *const SiftAggScanArm,
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: Option<&HostRel>,
+    index: Option<&HostRel>,
     keys: *const sift_pg_base::sys::pg::ScanKeyData,
     nkeys: c_int,
     snap: *mut sift_abi::HostSnap,
@@ -252,8 +252,8 @@ pub(crate) unsafe fn zone_scan_arms_try(
             scan.cast(),
             cohort,
             arms,
-            index.cast(),
-            heap,
+            index.map_or(core::ptr::null_mut(), HostRel::as_ptr).cast(),
+            heap.map_or(core::ptr::null_mut(), HostRel::as_ptr),
             keys as usize as u64,
             i64::from(nkeys),
         )

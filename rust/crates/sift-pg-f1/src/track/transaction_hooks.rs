@@ -108,7 +108,7 @@ pub(super) fn trk_log_get(
     index: &HostRel,
     header_only: bool,
 ) -> Result<Option<(*mut HostF1Log, SiftTombChanC)>, SiftError> {
-    let log = unsafe { pg::run(|eb| pg::raw::col_log_header(header_only, index.as_ptr().cast(), eb))? };
+    let log = crate::root::tomblog::col_log_impl(index, !header_only)?.cast::<HostF1Log>();
     let Some(log_r) = (unsafe { log.as_ref() }) else {
         return Ok(None);
     };
@@ -176,10 +176,8 @@ pub(super) fn trk_baseline(index: &HostRel, heap: &HostRel, log: &HostF1Log) -> 
 }
 pub(super) fn trk_repack_witness(heap: &HostRel, index: &HostRel, witness: &mut [u32; 2]) -> Result<(), SiftError> {
     unsafe {
-        let oheap =
-            host_out(INVALID_OID, |o, eb| crate::root::rowkey::sift_rs_col_repack_origin(heap.as_ptr(), o, eb))?;
-        let oindex =
-            host_out(INVALID_OID, |o, eb| crate::root::rowkey::sift_rs_col_repack_origin(index.as_ptr(), o, eb))?;
+        let oheap = host_out(INVALID_OID, |o, eb| crate::root::rowkey::sift_rs_col_repack_origin(heap, o, eb))?;
+        let oindex = host_out(INVALID_OID, |o, eb| crate::root::rowkey::sift_rs_col_repack_origin(index, o, eb))?;
         if !oid_is_valid(oheap) || !oid_is_valid(oindex) {
             return Ok(());
         }

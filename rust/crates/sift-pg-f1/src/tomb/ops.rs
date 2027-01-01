@@ -100,7 +100,7 @@ pub(crate) fn store_meta_minor_rs(idx: &sift_abi::HostRel) -> Result<u16, SiftEr
     if try_rel_nblocks(idx)? == 0 {
         return Ok(0);
     }
-    let (b, p) = try_lane_read_locked(idx.as_ptr(), SIFT_METAPAGE_BLKNO, PG_BUF_SHARE as i32)?;
+    let (b, p) = try_lane_read_locked(idx, SIFT_METAPAGE_BLKNO, PG_BUF_SHARE as i32)?;
     let _guard = LockedBuf::new(b, p);
     unsafe {
         let d = p.add(SIFT_PAGE_DATA_OFFSET);
@@ -276,7 +276,7 @@ pub(crate) fn f1lt_jdir_read_page_rs(
     from_pos: u16,
     out: &mut [PairJournalSummary],
 ) -> Result<Pjdir, SiftError> {
-    let (b, p) = try_lane_read_locked(rel.as_ptr(), blk, PG_BUF_SHARE as i32)?;
+    let (b, p) = try_lane_read_locked(rel, blk, PG_BUF_SHARE as i32)?;
     let page = LockedBuf::new(b, p);
     let dir = jdir_checked(rel, &page, generation, blk)?;
     let from = dir.entries(page.bytes()).skip(usize::from(from_pos));

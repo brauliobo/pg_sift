@@ -34,7 +34,7 @@ unsafe fn keep_reader(
     snap: *mut sift_abi::HostSnap,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let im = rel_meta_info(index.as_ptr())?;
+        let im = rel_meta_info(index)?;
         if !k.reader.is_null() && k.index == im.oid && k.snapshot == snap {
             let rcs = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 7, p0: k.reader).try_run()?;
             let rre = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 8, p0: rcs.p3).try_run()?;
@@ -166,7 +166,7 @@ pub(crate) unsafe fn begin_walk<'a>(
     let Some((lay, leaf, heap_att, collid)) = (unsafe { walk_shape_init(sh, index)? }) else {
         return Ok(None);
     };
-    let im = unsafe { rel_meta_info(index.as_ptr())? };
+    let im = unsafe { rel_meta_info(index)? };
     let indkey_sl = unsafe { opt_slice(im.indkey, im.natts as usize) };
     let nblocks = unsafe { pg_leaf!(RootFormat; i32s_0: 14, p0: heap.as_ptr()).try_run()? }.u32s_1;
     let mut p = Box::new(WalkHost {

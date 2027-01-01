@@ -2,8 +2,8 @@ use crate::wbuf::{
     ARENA_FULL, ARENA_GONE, ARENA_NOT_STORED, ARENA_REBUILD_NO_SLOT, ARENA_REBUILD_OWN, ARENA_REBUILD_WAITED,
     ARENA_STORED, RefRowC, StringInfoDataC, arena_cv_broadcast, arena_cv_prepare, arena_cv_sleep_try,
     arena_gc_seal_try, arena_get_try, arena_register_exit, arena_seg_map_try, arena_seg_unmap, arena_slot_alive_try,
-    arena_spin_acquire, arena_spin_release, db_exists_try, my_database_id, my_proc_number, rel_locator,
-    rel_uses_local_bufs, shm_log_grow_refused, ts_diff_exceeds,
+    arena_spin_acquire, arena_spin_release, db_exists_try, my_database_id, my_proc_number, rel_uses_local_bufs,
+    shm_log_grow_refused, ts_diff_exceeds,
 };
 use core::cell::RefCell;
 use core::ffi::c_int;
@@ -12,6 +12,7 @@ use core::ptr::{self, NonNull};
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields;
 pub const ARENA_SLOTS: usize = 256;
 pub const ARENA_PAGE_SHIFT: usize = 14;
 pub const ARENA_PAGE: usize = 1 << ARENA_PAGE_SHIFT;
@@ -526,12 +527,7 @@ fn not_stored(a: ArenaHandle) -> c_int {
     ARENA_NOT_STORED
 }
 fn rel_loc_and_oid(index: &HostRel) -> (CRelFileLocator, u32) {
-    let mut loc = CRelFileLocator::default();
-    let oid = unsafe {
-        rel_locator(index.as_ptr().cast(), &mut loc);
-        crate::col::pg_prim::sift_cpg_rel_oid(index.as_ptr())
-    };
-    (loc, oid)
+    (index.locator(), index.oid())
 }
 pub mod ops;
 pub use ops::*;

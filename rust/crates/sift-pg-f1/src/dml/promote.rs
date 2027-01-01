@@ -39,7 +39,6 @@ struct SealedBuffer<'a> {
 }
 /// Promotes the sealed write buffers whose rows are settled; returns how many.
 pub(crate) fn promote_sealed(rel: &HostRel, st: &F1TblRel, oldest: u32, vacuum: bool) -> Result<i32, SiftError> {
-    let rel_ptr = rel.as_ptr();
     let horizon = Horizon { oldest, vacuum, pressure: st.dir_pressure() };
     let segs = st.dir_segs_copy();
     let mut promoted = 0;
@@ -47,7 +46,7 @@ pub(crate) fn promote_sealed(rel: &HostRel, st: &F1TblRel, oldest: u32, vacuum: 
         if entry.kind != SIFT_SEG_WBUF_SEALED || u32::from(entry.flags) & SIFT_TBL_SEG_WBUF as u32 == 0 {
             continue;
         }
-        f1lt_flag_chains_rs(rel_ptr, entry, true)?;
+        f1lt_flag_chains_rs(rel, entry, true)?;
         let seg = CSiftTblSeg {
             gen_id: entry.generation,
             hdr: entry.header_blk,

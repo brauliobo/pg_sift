@@ -1,7 +1,7 @@
 use crate::abi::bm::SIFT_SCOPE_MAX;
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK, SIFT_COL_MAX_COLS};
 use crate::abi::consts_shared::ERRCODE_UNDEFINED_OBJECT;
-use crate::col::pg_prim::{sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_current, sift_cpg_table_close};
+use crate::col::pg_prim::{sift_cpg_index_close, sift_cpg_index_open, sift_cpg_mcxt_current};
 use crate::conn::keys_probe::sift_conn_keys_sort_unique;
 use crate::conn::pg::dispatch::{
     conn_probe_begin_on_rs, conn_probe_close_rs, conn_probe_codec_rs, conn_probe_key_rs, conn_probe_open_rs,
@@ -25,7 +25,6 @@ struct SiftScopeSpecsC {
     s: [*mut c_void; SIFT_SCOPE_MAX],
 }
 struct PairScanRs {
-    rel: *mut HostRel,
     btree: u32,
     member: i16,
     skey: i16,
@@ -39,7 +38,6 @@ struct PairScanRs {
 impl PairScanRs {
     fn new(snap: *mut sift_abi::HostSnap, keys: &[i64], has_keys: bool) -> Self {
         Self {
-            rel: ptr::null_mut(),
             btree: 0,
             member: 0,
             skey: 0,
@@ -76,21 +74,21 @@ unsafe fn sc_leads(bt: u32, att: i16) -> Result<bool, SiftError> {
     unsafe {
         let rel =
             crate::common::host_out(ptr::null_mut(), |out, err| sift_cpg_index_open(bt, ACCESS_SHARE_LOCK, out, err))?;
-        let (_, kq) = crate::leaf::helpers::index_attribute(rel, 0);
+        let (_, kq) = crate::leaf::helpers::index_attribute(&*rel, 0);
         let first_att = kq.1 as i16;
         sift_cpg_index_close(rel, NO_LOCK);
         Ok(first_att == att)
     }
 }
-unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs) -> Result<(), SiftError> {
+unsafe fn sc_pairs_of_keys(rel: &HostRel, ps: &mut PairScanRs) -> Result<(), SiftError> {
     unsafe {
         let use_probe = if ps.has_keys {
-            sc_leads(ps.btree, ps.skey)? && (ps.keys.len() as f64) * 3500.0 < sift_conn_rows_of(ps.rel) * 130.0
+            sc_leads(ps.btree, ps.skey)? && (ps.keys.len() as f64) * 3500.0 < sift_conn_rows_of(rel.as_ptr()) * 130.0
         } else {
             false
         };
         if use_probe {
-            let p = conn_probe_begin_on_rs(sift_cpg_mcxt_current(), ps.rel.cast(), ps.btree, ps.skey, ps.snap)?;
+            let p = conn_probe_begin_on_rs(sift_cpg_mcxt_current(), rel.as_ptr().cast(), ps.btree, ps.skey, ps.snap)?;
             if !ps.km.is_null() {
                 conn_probe_codec_rs(&mut *p, ps.km);
             }
@@ -128,7 +126,7 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs) -> Result<(), SiftError> {
                 }
                 Ok(())
             };
-            conn_scan_pairs_rs(ps.rel, ps.btree, ps.member, ps.kma, ps.skey, ps.km, ps.snap, &mut add)?;
+            conn_scan_pairs_rs(rel.as_ptr(), ps.btree, ps.member, ps.kma, ps.skey, ps.km, ps.snap, &mut add)?;
         }
         let n = ps.out.len() as c_int;
         if n > 0 {
@@ -141,28 +139,35 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs) -> Result<(), SiftError> {
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn sc_hop(
-    heap: *mut HostRel,
-    idx: *mut HostRel,
+    heap: &HostRel,
+    idx: &HostRel,
     spec: *mut sift_abi::handles::SiftAggSpec,
     hop: c_int,
     ps: &mut PairScanRs,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     mm: *mut sift_pg_base::abi::engine::CSiftKeyMap,
 ) -> Result<(), SiftError> {
-    let c =
-        pg::run(|err| unsafe { pg::raw::scope_relation_index(i64::from(hop), heap, idx.cast(), spec.cast(), err) })?;
+    let c = pg::run(|err| unsafe {
+        pg::raw::scope_relation_index(i64::from(hop), heap.as_ptr(), idx.as_ptr().cast(), spec.cast(), err)
+    })?;
     ps.btree = c.0 as u32;
-    ps.rel = c.1.cast();
-    if hop == 1 {
+    let rel = unsafe { sift_pg_base::pg::OpenRel::from_open(c.1.cast()) }
+        .ok_or_else(|| SiftError::invariant("scope scan did not open its relation"))?;
+    if hop == 0 || hop == 1 {
         ps.member = c.2 as i16;
         ps.skey = c.3 as i16;
         ps.km = km;
+        if hop == 0 {
+            ps.kma =
+                pg::run(|err| unsafe { pg::raw::keymap_transient(rel.as_ptr().cast(), i64::from(ps.member), err) })?
+                    .cast();
+        }
     } else {
         ps.skey = c.2 as i16;
         ps.member = c.3 as i16;
         ps.kma = mm;
     }
-    Ok(())
+    unsafe { sc_pairs_of_keys(&rel, ps) }
 }
 unsafe fn sc_pair_vals_palloc(pairs: &[CSiftScopePair], key: bool) -> Result<(*mut i64, u32), SiftError> {
     unsafe {
@@ -178,8 +183,8 @@ unsafe fn sc_pair_vals_palloc(pairs: &[CSiftScopePair], key: bool) -> Result<(*m
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn sc_key_pairs(
-    heap: *mut HostRel,
-    idx: *mut HostRel,
+    heap: &HostRel,
+    idx: &HostRel,
     kn: *const c_char,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     snap: *mut sift_abi::HostSnap,
@@ -187,11 +192,11 @@ unsafe fn sc_key_pairs(
     nkeys: c_int,
 ) -> Result<Vec<CSiftScopePair>, SiftError> {
     unsafe {
-        let sc = pg::run(|err| pg::raw::scope_specs(idx.cast(), err))?;
+        let sc = pg::run(|err| pg::raw::scope_specs(idx.as_ptr().cast(), err))?;
         let sp = sc as *const SiftScopeSpecsC;
         let ord = sc_ord(sp, kn);
         if ord < 0 {
-            let rq = pg::index_state(idx.cast());
+            let rq = pg::index_state(idx.as_ptr().cast());
             let rname = sift_pg_base::cstr::cstr_lossy(rq.3.cast());
             let kname = sift_pg_base::cstr::cstr_lossy(kn);
             let msg = CString::new(format!("index \"{rname}\" has no scope \"{kname}\"")).unwrap_or_default();
@@ -218,30 +223,11 @@ unsafe fn sc_key_pairs(
             sorted.dedup();
         }
         let mut ps = PairScanRs::new(snap, &sorted, has_keys);
-        let rc = pg::run(|err| pg::raw::scope_relation_index(0, heap, idx.cast(), spec.cast(), err))?;
-        ps.btree = rc.0 as u32;
-        ps.rel = rc.1.cast();
-        ps.member = rc.2 as i16;
-        ps.skey = rc.3 as i16;
-        ps.km = km;
-        let tc = match pg::run(|err| pg::raw::keymap_transient(ps.rel.cast(), i64::from(ps.member), err)) {
-            Ok(tc) => tc,
-            Err(e) => {
-                sift_cpg_table_close(ps.rel, NO_LOCK);
-                return Err(e);
-            }
-        };
-        ps.kma = tc as *mut sift_pg_base::abi::engine::CSiftKeyMap;
-        let res = sc_pairs_of_keys(&mut ps);
-        sift_cpg_table_close(ps.rel, NO_LOCK);
-        res?;
+        sc_hop(heap, idx, spec.cast(), 0, &mut ps, km, ptr::null_mut())?;
         let joined = *(spec.byte_add(SCOPE_SPEC_JOINED_OFF).cast::<*mut c_void>());
         if !joined.is_null() {
             let run_hop = |hop: i32, scan: &mut PairScanRs| -> Result<(), SiftError> {
-                sc_hop(heap, idx, spec.cast(), hop, scan, km, ps.kma)?;
-                let res = sc_pairs_of_keys(scan);
-                sift_cpg_table_close(scan.rel, NO_LOCK);
-                res
+                sc_hop(heap, idx, spec.cast(), hop, scan, km, ps.kma)
             };
             let mut g = PairScanRs::new(snap, &sorted, has_keys);
             run_hop(1, &mut g)?;
@@ -268,7 +254,7 @@ unsafe fn sc_key_pairs(
 }
 const SCOPE_SPEC_JOINED_OFF: usize = 56;
 pub(crate) unsafe fn scope_columns_try(
-    index: *mut HostRel,
+    index: &HostRel,
     key_name: *const c_char,
     kept: *mut c_int,
     all: *mut c_int,
@@ -276,12 +262,12 @@ pub(crate) unsafe fn scope_columns_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let sc = pg::run(|eb| pg::raw::scope_specs(index.cast(), eb))?;
+            let sc = pg::run(|eb| pg::raw::scope_specs(index.as_ptr().cast(), eb))?;
             let sp = sc as *const SiftScopeSpecsC;
             let scope = sc_ord(sp, key_name);
             let (_, nq) = crate::leaf::helpers::index_attribute(index, 0);
             let natts = nq.6 as c_int;
-            let rc = pg::run(|eb| pg::raw::private_relation(index.cast(), false, core::ptr::null_mut(), eb))?;
+            let rc = pg::run(|eb| pg::raw::private_relation(index.as_ptr().cast(), false, core::ptr::null_mut(), eb))?;
             let schema = crate::abi::views::F1SchemaView::from_ref(&*rc.2);
             let scope_cols = core::ptr::with_exposed_provenance::<[bool; SIFT_COL_MAX_COLS]>(rc.0 as usize);
             let mut k = 0;
@@ -304,8 +290,8 @@ pub(crate) unsafe fn scope_columns_try(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scope_groups_try(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     ord: c_int,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     snap: *mut sift_abi::HostSnap,
@@ -317,15 +303,12 @@ pub(crate) unsafe fn scope_groups_try(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let sc = pg::run(|eb| pg::raw::scope_specs(index.cast(), eb))?;
+            let sc = pg::run(|eb| pg::raw::scope_specs(index.as_ptr().cast(), eb))?;
             let sp = sc as *const SiftScopeSpecsC;
             let spec = (*sp).s[ord as usize];
             let ks = if keys.is_null() { &[] } else { crate::guard::opt_slice(keys, nkeys as usize) };
             let mut g = PairScanRs::new(snap, ks, !keys.is_null());
             sc_hop(heap, index, spec.cast(), 1, &mut g, km, ptr::null_mut())?;
-            let res = sc_pairs_of_keys(&mut g);
-            sift_cpg_table_close(g.rel, NO_LOCK);
-            res?;
             let (p, uniq) = sc_pair_vals_palloc(&g.out, false)?;
             *n = uniq;
             *out = p;
@@ -335,8 +318,8 @@ pub(crate) unsafe fn scope_groups_try(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scope_members_try(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     key_name: *const c_char,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     snap: *mut sift_abi::HostSnap,
@@ -358,8 +341,8 @@ pub(crate) unsafe fn scope_members_try(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scope_key_pairs_try(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     key_name: *const c_char,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     snap: *mut sift_abi::HostSnap,

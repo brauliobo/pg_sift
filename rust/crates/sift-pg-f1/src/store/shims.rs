@@ -215,7 +215,7 @@ pub(crate) unsafe fn sift_f1s_lane_extents_try(
     unsafe {
         let (mut nb, mut blks, mut ext, mut n) = (0, ptr::null_mut(), ptr::null_mut(), 0i32);
         let hdr = e.header_blk;
-        sift_pg_base::guard::call_host(|eb| sift_rs_f1_lane_blocks(rel.as_ptr(), e, &mut nb, &mut blks, eb))?;
+        sift_pg_base::guard::call_host(|eb| sift_rs_f1_lane_blocks(rel, e, &mut nb, &mut blks, eb))?;
         sift_rs_f1_blocks_to_extents(blks, nb, hdr, &mut n, &mut ext)?;
         Ok((ext, n))
     }

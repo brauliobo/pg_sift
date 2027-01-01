@@ -417,8 +417,9 @@ pub(crate) unsafe fn sift_rs_f1_stats(
             let mut st_src: SiftSrcStatsC = FromZeros::new_zeroed();
             let rd = reader_for(is_table);
             rd_stats_try(rd, r.rel, &mut st_src)?;
-            let reltuples = rel_tuples(r.heap.cast());
-            let stored_bytes = if is_table { table_relation_size_try(r.heap)? } else { st_src.bytes as u64 };
+            let heap = &*r.heap;
+            let reltuples = rel_tuples(heap);
+            let stored_bytes = if is_table { table_relation_size_try(heap)? } else { st_src.bytes as u64 };
             *out = SiftStoreStatsC {
                 live_rows: if reltuples >= 0.0 { reltuples } else { st_src.nrows },
                 stored_bytes,

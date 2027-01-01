@@ -174,7 +174,6 @@ pub(crate) fn f1c_dir_has_page_rs(
     ptype: u16,
     blk: u32,
 ) -> Result<bool, SiftError> {
-    let rel = index.as_ptr();
     let snap = Directory::read_segments(index)?;
     let mut found = false;
     for s in snap.segments() {
@@ -188,7 +187,7 @@ pub(crate) fn f1c_dir_has_page_rs(
         {
             found = true;
         } else {
-            let (_used, hdr_ptr) = seg_read_header_used_rs(rel, s)?;
+            let (_used, hdr_ptr) = seg_read_header_used_rs(index, s)?;
             unsafe {
                 let live_first = ptr::read_unaligned(hdr_ptr.add(44).cast::<u32>());
                 let live_npages = ptr::read_unaligned(hdr_ptr.add(48).cast::<u32>());

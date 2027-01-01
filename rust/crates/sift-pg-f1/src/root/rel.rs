@@ -10,7 +10,7 @@ use crate::root::pg_callbacks::{
 };
 use crate::root::relation_access::{
     relops_alter_check_rs, relops_check_build_features_rs, relops_init_prepare_rs, relops_init_specs_part2_rs,
-    relops_pagg_hash_rs, relops_parse_key_cut_rs,
+    relops_parse_key_cut_rs,
 };
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::table::col::api::{SIFT_COLS_STR, SIFT_COLT_TEXT, SiftColDef, SiftColSchema};
@@ -73,7 +73,7 @@ pub unsafe extern "C" fn sift_f1_derived_leaves(
     out
 }
 unsafe fn f1_init_rel_impl(
-    index: *mut HostRel,
+    index: &HostRel,
     r: *mut c_void,
     defs: *const SiftColDef,
     names: *mut *mut c_char,
@@ -162,7 +162,7 @@ unsafe fn f1_init_rel_impl(
             }
             let attno = (*defs.add(i)).attno;
             let col_name = sift_pg_base::guard::cstr_or_empty(*names.add(i));
-            let r_at = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: index).try_run()?;
+            let r_at = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: index.as_ptr()).try_run()?;
             let (typid, det_coll) = (r_at.u32s_0, r_at.b1);
             let ok_type = matches!(
                 typid,
@@ -229,7 +229,7 @@ pub unsafe extern "C" fn sift_f1_init_rel(
     defs: *const SiftColDef,
     names: *mut *mut c_char,
 ) {
-    unsafe { pg_global::result(|| f1_init_rel_impl(index, r.cast(), defs, names)) };
+    unsafe { pg_global::result(|| f1_init_rel_impl(&*index, r.cast(), defs, names)) };
 }
 pub unsafe extern "C" fn sift_f1_stored_layout(index: *mut HostRel, hash: *mut u32, flags: *mut u32) -> bool {
     let mut ok = false;
@@ -245,7 +245,7 @@ pub unsafe extern "C" fn sift_f1_stored_layout(index: *mut HostRel, hash: *mut u
     ok
 }
 unsafe fn f1_rekey_layout_impl(
-    index: *mut HostRel,
+    index: &HostRel,
     schema: *const SiftColSchema,
     cur_mcxt: *mut HostMemCtx,
 ) -> Result<bool, SiftError> {
@@ -259,9 +259,9 @@ unsafe fn f1_rekey_layout_impl(
                     break;
                 }
                 if e.kind == SIFT_SEG_IMMUTABLE {
-                    let seg = cseg_open_impl(index, e as *const SiftSegEntry, cur_mcxt)?;
+                    let seg = cseg_open_impl(index.as_ptr(), e as *const SiftSegEntry, cur_mcxt)?;
                     let sl_res = crate::pg::pg_try_call(|| {
-                        let desc = sift_pg_base::sys::pg_relation_desc(index.cast());
+                        let desc = sift_pg_base::sys::pg_relation_desc(index.as_ptr().cast());
                         sift_pg_table::col_am::rel::sift_cschema_same_leaves(
                             (*seg).schema.cast(),
                             schema.cast(),
@@ -282,7 +282,7 @@ unsafe fn f1_rekey_layout_impl(
             return Ok(false);
         }
         let hash = (*schema).hash;
-        let _r_rk = pg_leaf!(RootStats; i32s_0: 2, p0: index, u32s_0: hash).try_run()?;
+        let _r_rk = pg_leaf!(RootStats; i32s_0: 2, p0: index.as_ptr(), u32s_0: hash).try_run()?;
         Ok(true)
     }
 }
@@ -297,27 +297,17 @@ pub unsafe extern "C" fn sift_f1_rekey_layout(
     let mut ok = false;
     unsafe {
         pg_global::result(|| {
-            ok = f1_rekey_layout_impl(index, schema, cur_mcxt())?;
+            ok = f1_rekey_layout_impl(&*index, schema, cur_mcxt())?;
             Ok(())
         });
     }
     ok
 }
 pub unsafe extern "C" fn sift_f1_alter_check(index: *mut HostRel, _before: u64) {
-    unsafe { pg_global::result(|| relops_alter_check_rs(index)) };
+    unsafe { pg_global::result(|| relops_alter_check_rs(&*index)) };
 }
 pub unsafe extern "C" fn sift_f1_check_build_features(heap: *mut HostRel, index: *mut HostRel) {
     unsafe {
-        pg_global::result(|| relops_check_build_features_rs(heap, index));
+        pg_global::result(|| relops_check_build_features_rs(heap.as_ref(), &*index));
     }
-}
-pub unsafe fn sift_col_pagg_hash(index: *mut HostRel) -> u32 {
-    let mut h = 0u32;
-    unsafe {
-        pg_global::result(|| {
-            h = relops_pagg_hash_rs(index)?;
-            Ok(())
-        });
-    }
-    h
 }

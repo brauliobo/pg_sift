@@ -40,7 +40,7 @@ pub struct VfyHostCbs {
     pub put_row: unsafe fn(cv: *mut c_void, rh: *const RowHashC, err: *mut SiftErrBuf) -> SiftStatus,
     pub next_row: unsafe fn(cv: *mut c_void, rh: *mut RowHashC, more: *mut bool, err: *mut SiftErrBuf) -> SiftStatus,
     pub check_shape_wide: unsafe fn(
-        index: *mut HostRel,
+        index: &HostRel,
         def: *const SiftColDef,
         row: *const SiftColRowC,
         col: c_int,
@@ -88,7 +88,7 @@ fn check_wide(index: &HostRel, sc: &SiftColSchema, row: &SiftColRowC, cbs: &VfyH
                 continue;
             }
             if (cbs.def_is_shape)(def) {
-                sift_pg_base::host_result!((cbs.check_shape_wide)(index.as_ptr(), def, row, c as i32))?;
+                sift_pg_base::host_result!((cbs.check_shape_wide)(index, def, row, c as i32))?;
                 continue;
             }
             for lk in &vals[c + 1..c + lanes.min(SIFT_COL_MAX_LANES)] {
@@ -200,7 +200,7 @@ pub(crate) unsafe fn vfy_step_part_bounds_impl(parts: &[SiftDirPartC], ncut: c_i
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn vfy_step_segment_impl(
     cv: *mut c_void,
-    index: *mut HostRel,
+    index: &HostRel,
     sc: *const SiftColSchema,
     leaves: &[c_int],
     columns: &[&[bool]],
@@ -219,12 +219,12 @@ pub(crate) unsafe fn vfy_step_segment_impl(
         let (ent, cb) = (&*e, &*cbs);
         let put_key = |key| sift_pg_base::host_result!((cb.put_key)(cv, key));
         let put_row = |row: &RowHashC| sift_pg_base::host_result!((cb.put_row)(cv, row));
-        sift_pg_base::host_result!(sift_cpg_lock_page(index, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK))?;
+        sift_pg_base::host_result!(sift_cpg_lock_page(index.as_ptr(), SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK))?;
         let res = (|| -> Result<(), SiftError> {
             host_mcxt_reset(segcx)?;
             let mut nscope_cnt = *nscope_io;
             if ent.kind == SIFT_SEG_IMMUTABLE {
-                let seg = cseg_open_impl(index, e, segcx)?;
+                let seg = cseg_open_impl(index.as_ptr(), e, segcx)?;
                 let step = (|| -> Result<(), SiftError> {
                     let live = verify_segment(Segment::from_raw(seg))?;
                     let live_rows = live_rows(Segment::from_raw(seg))?;
@@ -281,7 +281,7 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                         collect_batch(
                             put_key,
                             put_row,
-                            &*index,
+                            index,
                             &*sc,
                             leaves,
                             columns,
@@ -298,15 +298,15 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                 step?;
                 cl?;
             } else if ent.kind != SIFT_SEG_TOMB {
-                (sift_rs_cwbuf_verify(index, e.cast(), sc, &mut 0u64))?;
+                (sift_rs_cwbuf_verify(index.as_ptr(), e.cast(), sc, &mut 0u64))?;
                 let mut n: c_int = 0;
                 let mut bs = ptr::null_mut();
-                (sift_rs_cwbuf_batches(index, e.cast(), sc, segcx, &mut n, ptr::null_mut(), &mut bs))?;
+                (sift_rs_cwbuf_batches(index.as_ptr(), e.cast(), sc, segcx, &mut n, ptr::null_mut(), &mut bs))?;
                 for &bj in opt_slice(bs, n.max(0) as usize) {
                     collect_batch(
                         put_key,
                         put_row,
-                        &*index,
+                        index,
                         &*sc,
                         leaves,
                         columns,
@@ -321,7 +321,7 @@ pub(crate) unsafe fn vfy_step_segment_impl(
             *nscope_io = nscope_cnt;
             host_mcxt_reset(segcx)
         })();
-        sift_cpg_unlock_page(index, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK);
+        sift_cpg_unlock_page(index.as_ptr(), SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK);
         res
     }
 }
@@ -374,7 +374,7 @@ pub(crate) unsafe fn vfy_step_scope_impl(
 }
 pub(crate) unsafe fn vfy_collect_all_keys_impl(
     cv: *mut c_void,
-    index: *mut HostRel,
+    index: &HostRel,
     sc: *const SiftColSchema,
     segcx: *mut HostMemCtx,
     batch: *mut SiftColBatchC,
@@ -389,7 +389,7 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
             }
             host_mcxt_reset(segcx)?;
             if e.kind == SIFT_SEG_IMMUTABLE {
-                crate::seg::with_open_seg(index, e, segcx, |seg| {
+                crate::seg::with_open_seg(index.as_ptr(), e, segcx, |seg| {
                     let nsb = seg.nsb;
                     for u in 0..nsb {
                         decode_unit_full(seg.as_ptr(), u, batch)?;
@@ -404,7 +404,7 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
                 let mut n: c_int = 0;
                 let mut bs = ptr::null_mut();
                 sift_rs_cwbuf_batches(
-                    index,
+                    index.as_ptr(),
                     core::ptr::from_ref(e).cast(),
                     sc,
                     segcx,

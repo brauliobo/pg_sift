@@ -115,13 +115,7 @@ fn track_old_rows_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
         superseded = false;
     }
     unsafe {
-        crate::leaf::pg::col_track_old_keys(
-            index.rel().as_ptr().cast(),
-            heap.as_ptr().cast(),
-            tg_rel.as_ptr().cast(),
-            ev.tg_oldtable().cast(),
-            !superseded,
-        )
+        crate::root::rowkey::sift_col_track_old_keys(index.rel(), heap, tg_rel, ev.tg_oldtable().cast(), !superseded)
     }
 }
 pub unsafe extern "C" fn sift_col_f1_track_old_rows(fcinfo: *mut HostCallInfo) -> u64 {

@@ -63,7 +63,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_compile_quals(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            *out = zone_compile_quals_try(heap, indexqual.cast(), cx.as_ptr())?.cast();
+            *out = zone_compile_quals_try(&*heap, indexqual.cast(), cx.as_ptr())?.cast();
             Ok(())
         })
     }
@@ -168,9 +168,7 @@ pub(crate) unsafe fn f1_key_scan_impl(
         }
         if let Some(sp) = spec.filter(|_| nprune > 0) {
             for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sp.vqual.cast()).take(nprune) {
-                if host_out(false, |output, err| {
-                    shape_qual_try(index.as_ptr(), lay, q, &mut prunes[used], output, err)
-                })? {
+                if host_out(false, |output, err| shape_qual_try(index, lay, q, &mut prunes[used], output, err))? {
                     used += 1;
                 }
             }
@@ -239,7 +237,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_table(
         zone_fold_run_try(
             spec,
             g,
-            rel.cast(),
+            &*rel,
             true,
             clauses,
             estate,
@@ -281,11 +279,11 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
             spec.cast::<CSiftAggSpec>().as_ref(),
             star.cast::<SiftAggStarRun>().as_ref(),
         )?;
-        let quals = zone_scankey_quals_try(index, keys, nkeys)?;
+        let quals = zone_scankey_quals_try(&*index, keys, nkeys)?;
         zone_fold_run_try(
             spec,
             g,
-            index.cast(),
+            &*index,
             false,
             quals,
             ptr::null_mut(),
@@ -314,6 +312,6 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_arms(
         } else {
             FromZeros::new_zeroed()
         };
-        zone_scan_arms_try(cohort, arms, heap, index, keys, nkeys, snap, &scan)
+        zone_scan_arms_try(cohort, arms, heap.as_ref(), index.as_ref(), keys, nkeys, snap, &scan)
     }
 }
