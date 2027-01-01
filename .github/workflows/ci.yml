@@ -769,6 +769,9 @@ jobs:
         with:
           artifacts: sqlite|scalar
 
+      - name: Install the standard library sources for ThreadSanitizer
+        run: rustup component add rust-src
+
       - name: Cache the compiler
         id: ccache
         uses: actions/cache/restore@v5

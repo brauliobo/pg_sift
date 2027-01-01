@@ -149,7 +149,7 @@ asan:
 	$(MAKE) B=build-asan EXTRA="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined -fno-sanitize=nonnull-attribute" OPT=-O1 build-asan/sift.so build-asan/stress
 
 tsan:
-	$(MAKE) B=build-tsan EXTRA="-fsanitize=thread -fno-omit-frame-pointer" OPT=-O1 build-tsan/stress
+	$(MAKE) B=build-tsan SIFT_RUST_TSAN=1 EXTRA="-fsanitize=thread -fno-omit-frame-pointer" OPT=-O1 build-tsan/stress
 
 # the stress test on the TSan build: separate connections, one shared connection, with and without parallel scans (2 at a time)
 tsan-run: tsan
