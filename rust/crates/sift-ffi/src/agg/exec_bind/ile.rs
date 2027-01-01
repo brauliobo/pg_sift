@@ -69,7 +69,18 @@ pub const ILE: IleHooks = IleHooks {
     #[cfg(feature = "host-pg")]
     agg_planned_expr_may_raise: sift_pg_agg_plan::ile::safety::agg_planned_expr_may_raise,
     #[cfg(feature = "host-pg")]
-    sift_agg_var_nonnull: sift_pg_agg_plan::ile::unique_key::sift_agg_var_nonnull,
+    sift_agg_var_nonnull: |root, rel, var| unsafe {
+        use sift_pg_base::pg::{borrow::PgRef, planner};
+        let Some(var) = PgRef::from_raw(var) else { return false };
+        sift_pg_base::pg::frame::global::result_out(false, |out| {
+            *out = sift_pg_agg_plan::ile::unique_key::sift_agg_var_nonnull(
+                planner::live(root)?,
+                PgRef::from_raw(rel.cast()),
+                var,
+            )?;
+            Ok(())
+        })
+    },
     #[cfg(feature = "host-pg")]
     sift_agg_force_price: sift_pg_agg_plan::ile::util::sift_agg_force_price,
     #[cfg(feature = "host-pg")]

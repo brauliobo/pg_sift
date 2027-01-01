@@ -1,4 +1,4 @@
-use super::key_rels::{Rel, clauses};
+use super::key_rels::{Rel, Root, clauses, raw_root};
 use super::keys_src::*;
 use super::native;
 use crate::abi::consts::{
@@ -26,49 +26,31 @@ use sift_pg_sys::pg as sys;
 pub fn att_not_null_impl(relid: u32, att: c_int) -> Result<bool, SiftError> {
     native::notnull_bool(u64::from(relid), att as i64 as u64)
 }
-pub unsafe fn sift_agg_var_nonnull(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const sift_abi::HostRel,
-    v: *const sift_pg_sys::pg::Var,
-) -> bool {
-    let rel: *const PgNode = rel.cast();
-    let v: *const PgNode = v.cast();
-    ile_pg_entry!(false, {
-        if v.is_null() {
-            return Ok(false);
-        }
-        let vv = pg_fields::var_info(v.cast());
-        let vno = (vv & 0xffff) as u32;
-        let vatt = ((vv >> 16) & 0xffff) as i16;
-        let vlup = ((vv >> 32) & 0xffff) as u32;
-        let nul_empty = (vv >> 48) != 0;
-        if vlup != 0 || vatt <= 0 || !nul_empty {
-            return Ok(false);
-        }
-        let rte = native::rte_ptr(root as *mut _, u64::from(vno))?;
-        let rfl = native_ast::rte_flags(rte.cast())?;
-        let relid = pg_fields::relid(rte.cast()) as u32;
-        if (rfl & 0xff) as u32 == RTE_RELATION
-            && ((rfl >> 16) & 1) == 0
-            && matches!(((rfl >> 8) & 0xff) as u32, RELKIND_RELATION | RELKIND_MATVIEW)
-            && att_not_null_impl(relid, c_int::from(vatt))?
-            && native::relation_bool(11, u64::from(relid), i64::from(vatt) as u64)?
-        {
-            return Ok(true);
-        }
-        if !rel.is_null() {
-            let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
-            for item in crate::plan::host::client::list_ptrs(br.cast()) {
-                let cl = native::restriction_raw(item)?[0];
-                // SAFETY: the restriction keeps its clause.
-                let nnv = planner::strict_vars(unsafe { planner::live(crate::pg::node_ptr(cl))? })?;
-                if native::change_bool(nnv, 6, v.cast_mut(), 0)? {
-                    return Ok(true);
-                }
+pub fn sift_agg_var_nonnull(root: Root<'_>, rel: Option<Rel<'_>>, var: PgRef<'_, sys::Var>) -> Result<bool, SiftError> {
+    let vatt = var.varattno();
+    if var.varlevelsup() != 0 || vatt <= 0 || !var.varnullingrels().is_empty() {
+        return Ok(false);
+    }
+    let rte = native::rte_ptr(raw_root(root).cast(), var.varno() as u64)?;
+    let rfl = native_ast::rte_flags(rte.cast())?;
+    let relid = pg_fields::relid(rte.cast()) as u32;
+    if (rfl & 0xff) as u32 == RTE_RELATION
+        && ((rfl >> 16) & 1) == 0
+        && matches!(((rfl >> 8) & 0xff) as u32, RELKIND_RELATION | RELKIND_MATVIEW)
+        && att_not_null_impl(relid, c_int::from(vatt))?
+        && native::relation_bool(11, u64::from(relid), i64::from(vatt) as u64)?
+    {
+        return Ok(true);
+    }
+    if let Some(rel) = rel {
+        for clause in rel.baserestrictinfo().of::<sys::RestrictInfo>().filter_map(PgRef::clause) {
+            let nnv = planner::strict_vars(clause)?;
+            if native::change_bool(nnv, 6, var.as_ptr(), 0)? {
+                return Ok(true);
             }
         }
-        Ok(false)
-    })
+    }
+    Ok(false)
 }
 fn ukey_is(
     key: &CSiftAggKey,
@@ -335,7 +317,8 @@ pub unsafe fn sift_agg_rel_unique_on(
     let ks = unsafe { opt_slice(keys, n.max(0) as usize) };
     rel_unique_on_impl(unsafe { planner::live(rel)? }, ks)
 }
-pub fn query_one_row_at_most_impl(q: *const PgNode) -> Result<bool, SiftError> {
+pub fn query_one_row_at_most_impl(query: PgRef<'_, sys::Query>) -> Result<bool, SiftError> {
+    let q = query.as_ptr();
     let fl = native_ast::query_flags(q.cast());
     if ((fl >> 9) & 1) != 0
         || ((fl >> 7) & 1) != 0
@@ -407,13 +390,9 @@ pub fn query_one_row_at_most_impl(q: *const PgNode) -> Result<bool, SiftError> {
     }
     Ok(!keys.is_empty() && unique_index_on(relid, 1, keys.len(), 0, &keys, ptr::null(), INDEX_MAX_KEYS as i32)?)
 }
-pub unsafe fn sift_agg_rel_unique_in_bound(
-    rel: *const c_void,
-    max_rows: *mut u32,
-) -> Result<bool, sift_host::SiftError> {
-    let rel: Rel<'_> = unsafe { planner::live(rel)? };
+pub(crate) fn unique_row_bound(rel: Rel<'_>) -> Result<Option<u32>, SiftError> {
     if !rel.indexlist().of::<sys::IndexOptInfo>().any(unique_index) {
-        return Ok(false);
+        return Ok(None);
     }
     let mut best = None;
     for item in clauses(rel.baserestrictinfo()) {
@@ -430,16 +409,12 @@ pub unsafe fn sift_agg_rel_unique_in_bound(
         if !rel_unique_on_impl(rel, &[key])? {
             continue;
         }
-        if max_rows.is_null() {
-            return Ok(true);
-        }
         let count = match array.value() {
+            // SAFETY: the planner keeps the constant array.
             Some(value) => unsafe { super::inset::array_count(value as u64)? as u32 },
             None => 0,
         };
         best = Some(count.min(best.unwrap_or(u32::MAX)));
     }
-    let Some(count) = best else { return Ok(false) };
-    unsafe { *max_rows = count };
-    Ok(true)
+    Ok(best)
 }

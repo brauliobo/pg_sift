@@ -554,7 +554,7 @@ pub(super) fn init_plan_is_quiet(root: Root<'_>, plan: Plan<'_>) -> Found {
     match plan.sub_link_type() {
         SubLinkType::ARRAY_SUBLINK => Ok(!accumulates_arrays(SubLinkType::ARRAY_SUBLINK, plan.first_col_type())?),
         SubLinkType::EXPR_SUBLINK => {
-            planned_as(root, plan).map_or(Ok(false), |(_, query)| query_one_row_at_most_impl(query.as_ptr().cast()))
+            planned_as(root, plan).map_or(Ok(false), |(_, query)| query_one_row_at_most_impl(query))
         }
         _ => Ok(false),
     }

@@ -14,7 +14,7 @@ use crate::hooks::{
     store_ops_for_oid,
 };
 use crate::ile::keys_src::sift_agg_table_lead;
-use crate::ile::unique_key::sift_agg_rel_unique_in_bound;
+use crate::ile::unique_key::unique_row_bound;
 use crate::ile::util::{sift_agg_index_addr_frac, sift_agg_rel_card_view};
 use crate::ile::{host_spec, safety};
 use crate::plan::bridge::pt;
@@ -388,16 +388,15 @@ pub struct UniqueRowsResult {
     pub rows: u64,
 }
 pub fn unique_rows(rel: PlanRelOpt<'_>) -> Result<UniqueRowsResult, SiftError> {
-    let mut mr = 0u32;
-    let bounded = unique_bound(rel, &mut mr)?;
-    let rows = u64::from(mr);
+    let bound = unique_row_bound(unsafe { sift_pg_base::pg::planner::live(rel.as_ptr())? })?;
+    let bounded = u64::from(bound.is_some());
+    let rows = u64::from(bound.unwrap_or(0));
     Ok(UniqueRowsResult { bounded, rows })
 }
 pub fn unique_relation(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>, rows: f64) -> Result<u64, SiftError> {
-    let mut mr = 0u32;
     Ok(u64::from(
         crate::plan::host::inlines::sift_rel_unique_bound(root, rel)?
-            || (rows > 0.0 && unique_bound(rel, &mut mr)? != 0),
+            || (rows > 0.0 && unique_row_bound(unsafe { sift_pg_base::pg::planner::live(rel.as_ptr())? })?.is_some()),
     ))
 }
 pub fn c_collation(collation: u64) -> Result<u64, SiftError> {
@@ -420,8 +419,4 @@ pub fn nulled_placeholder(placeholder: NodeOpt<'_>, root: PlanRootOpt<'_>) -> Re
 }
 pub fn refused_at(plan: NodeOpt<'_>, expr: NodeOpt<'_>, reason: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::agg_refused_at(plan, reason, expr)))
-}
-fn unique_bound(rel: PlanRelOpt<'_>, rows: &mut u32) -> Result<u64, SiftError> {
-    unsafe { sift_agg_rel_unique_in_bound((rel.as_ptr()).cast_const().cast(), (ptr::from_mut(rows)).cast()) }
-        .map(u64::from)
 }
