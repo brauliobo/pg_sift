@@ -125,16 +125,14 @@ pub unsafe fn sift_flip7_types_numeric_wide_key(
     scale: c_int,
     value: usize,
     round: c_int,
-    hi: *mut i64,
-    lo: *mut i64,
-) -> Result<c_int, SiftError> {
-    // SAFETY: caller guarantees `value` is a valid `Numeric` datum and `hi`/`lo` are writable.
+) -> Result<(c_int, Option<[i64; 2]>), SiftError> {
+    // SAFETY: the caller supplies a valid Numeric datum.
     unsafe {
         let c_res = host_out(ptr::null_mut(), |o, eb| {
             values::sift_cm_types_numeric_wide_key(value as u64, i64::from(scale), i64::from(round), o, eb)
         })?;
         if c_res.is_null() {
-            return Ok(2);
+            return Ok((2, None));
         }
         let txt = c_res.cast::<c_char>();
         let mut v = SiftW128C::default();
@@ -145,12 +143,11 @@ pub unsafe fn sift_flip7_types_numeric_wide_key(
             -1 => SiftW128C::from_i128(i128::MIN),
             _ => v,
         };
-        *hi = val.hi;
-        *lo = (val.lo ^ (1u64 << 63)) as i64;
-        Ok(match st {
+        let status = match st {
             0 | 1 | -1 => st,
             _ => 2,
-        })
+        };
+        Ok((status, Some([val.hi, (val.lo ^ (1u64 << 63)) as i64])))
     }
 }
 
@@ -168,24 +165,18 @@ pub fn sift_flip7_types_w128_numeric(hi: i64, lo: i64, scale: c_int) -> Result<u
     }
 }
 
-pub unsafe fn sift_flip7_types_numeric_image(
-    value: usize,
-    len: *mut u32,
-    dscale: *mut i32,
-) -> Result<*mut u8, SiftError> {
-    // SAFETY: caller guarantees `value` is a valid `Numeric` datum and `len`/`dscale` are writable.
+pub unsafe fn sift_flip7_types_numeric_image(value: usize, cx: McxtRef<'_>) -> Result<(&mut [u8], i32), SiftError> {
+    // SAFETY: the caller supplies a valid Numeric datum.
     unsafe {
         let mut c_p0 = ptr::null_mut();
         call_host(|eb| values::sift_cm_types_numeric_image(value as u64, &mut c_p0, eb))?;
         let txt = c_p0.cast::<c_char>();
         let max_len = sift_pg_base::cstr::cstr_bytes(txt).len() + 16;
-        let img = McxtRef::from_raw(ptr::null_mut()).alloc_zeroed_slice::<u8>(max_len)?.as_mut_ptr();
+        let img = cx.alloc_zeroed_slice::<u8>(max_len)?;
         let mut dsc = 0i32;
-        let n = sift_col_numimg_from_text(txt, img, &mut dsc);
+        let n = sift_col_numimg_from_text(txt, img.as_mut_ptr(), &mut dsc);
         sift_cpg_pfree(txt.cast());
-        *len = n;
-        *dscale = dsc;
-        Ok(img)
+        Ok((&mut img[..n as usize], dsc))
     }
 }
 
@@ -195,19 +186,18 @@ pub fn sift_flip7_types_nan_numeric() -> Result<usize, SiftError> {
         .map(|d| d as usize)
 }
 
+/// The input and the current detoast context must stay live for the borrow.
 pub unsafe fn sift_flip7_types_numeric_datum_detoast(
-    d: usize,
-    out_ptr: &mut *const c_char,
-    out_len: &mut u32,
-) -> Result<usize, SiftError> {
-    let (mut c_p0, mut c_u1, mut c_u2) = (ptr::null_mut(), 0u64, 0u64);
-    // SAFETY: caller guarantees `d` is a valid `Numeric` datum.
-    call_host(|eb| unsafe {
-        values::sift_cm_types_numeric_datum_detoast(d as u64, &mut c_p0, &mut c_u1, &mut c_u2, eb)
-    })?;
-    *out_ptr = c_p0.cast();
-    *out_len = c_u1 as u32;
-    Ok(c_u2 as usize)
+    d: &sift_abi::handles::Varlena,
+) -> Result<(usize, &[u8]), SiftError> {
+    let (mut data, mut len, mut datum) = (ptr::null_mut(), 0u64, 0u64);
+    // SAFETY: the caller supplies a Numeric and keeps both possible owners live.
+    unsafe {
+        call_host(|eb| {
+            values::sift_cm_types_numeric_datum_detoast(ptr::from_ref(d) as u64, &mut data, &mut len, &mut datum, eb)
+        })?;
+        Ok((datum as usize, sift_pg_base::guard::opt_slice(data.cast(), len as usize)))
+    }
 }
 
 pub unsafe fn sift_flip7_types_numeric_wide_datum(

@@ -409,7 +409,11 @@ pub unsafe extern "C" fn sift_col_numeric_wide_key(
 ) -> c_int {
     unsafe {
         pg_global::result_out(0, |out| {
-            *out = sift_flip7_types_numeric_wide_key(scale, value, round, hi, lo)?;
+            let (status, lanes) = sift_flip7_types_numeric_wide_key(scale, value, round)?;
+            if let Some(pair) = lanes {
+                [*hi, *lo] = pair;
+            }
+            *out = status;
             Ok(())
         })
     }
@@ -427,7 +431,11 @@ pub extern "C" fn sift_col_w128_numeric(v: i128, scale: c_int) -> usize {
 pub unsafe extern "C" fn sift_col_numeric_image(value: usize, len: *mut u32, dscale: *mut i32) -> *mut u8 {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = sift_flip7_types_numeric_image(value, len, dscale)?;
+            use sift_pg_base::pg::{McxtOps, McxtRef};
+            let (img, scale) = sift_flip7_types_numeric_image(value, McxtRef::from_raw(ptr::null_mut()))?;
+            *out = img.as_mut_ptr();
+            *len = img.len() as u32;
+            *dscale = scale;
             Ok(())
         })
     }
@@ -529,13 +537,13 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
         pg_global::result(|| {
             match dref.col_type {
                 SIFT_COLT_NUMERIC => {
-                    let (mut ptr_out, mut len_out) = (ptr::null(), 0u32);
-                    let nd = sift_flip7_types_numeric_datum_detoast(d, &mut ptr_out, &mut len_out)?;
+                    use sift_pg_base::pg::{McxtOps, McxtRef};
+                    let (nd, bytes) =
+                        sift_flip7_types_numeric_datum_detoast(&*(d as *const sift_abi::handles::Varlena))?;
                     let stored = if dref.store == SIFT_COLS_STR {
-                        let (mut dscale, mut len) = (0i32, 0u32);
-                        let img = sift_flip7_types_numeric_image(nd, &mut len, &mut dscale)?;
-                        vals[0].v.s = img.cast::<c_char>();
-                        vals[0].len = len;
+                        let (img, dscale) = sift_flip7_types_numeric_image(nd, McxtRef::from_raw(ptr::null_mut()))?;
+                        vals[0].v.s = img.as_ptr().cast();
+                        vals[0].len = img.len() as u32;
                         vals[1].v.i = dscale as i64;
                         true
                     } else if lanes == 1 {
@@ -562,8 +570,8 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
                             && let Some(first) = vals.first_mut()
                         {
                             first.tag = SIFT_COLTAG_NUMBER;
-                            first.xp = ptr_out;
-                            first.xplen = len_out;
+                            first.xp = bytes.as_ptr().cast();
+                            first.xplen = bytes.len() as u32;
                         }
                     }
                 }
