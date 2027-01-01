@@ -94,9 +94,6 @@ unsafe extern "C" fn resolve_ios_vars_cb(
         )
     }
 }
-fn resolve_ios_vars<'un>(qual: NodeList<'un>, indextlist: NodeOpt<'un>) -> PlanResult<NodeOpt<'un>> {
-    resolve_ios_vars_node(unsafe { PgRef::from_raw(qual.as_ptr().cast()) }, indextlist)
-}
 fn foreign_qual(expr: NodeOpt<'_>, rel: u32) -> PlanResult<bool> {
     if expr.is_none() {
         return Ok(false);
@@ -116,13 +113,11 @@ fn foreign_qual(expr: NodeOpt<'_>, rel: u32) -> PlanResult<bool> {
     }
     Ok(false)
 }
-fn collect_static_qual(out: &mut CSiftTwoDeadLookupPlan, qual: NodeList<'_>, rti: u32) -> PlanResult<bool> {
-    if foreign_qual(unsafe { PgRef::from_raw(qual.as_ptr().cast()) }, rti)?
-        || !node_quiet_impl(crate::pg::planner_node(&qual.as_ptr().cast()))?
-    {
+fn collect_static_qual(out: &mut CSiftTwoDeadLookupPlan, qual: NodeOpt<'_>, rti: u32) -> PlanResult<bool> {
+    if foreign_qual(qual, rti)? || !node_quiet_impl(crate::pg::tagged(qual))? {
         return Ok(false);
     }
-    let copy = pg_copy(unsafe { PgRef::from_raw(qual.as_ptr().cast()) })?.as_ptr();
+    let copy = pg_copy(qual)?.as_ptr();
     crate::plan::host::pg::ast_change_vars(copy, u64::from(rti), 1, 0)?;
     crate::plan::host::pg::ast_fix_ops(copy)?;
     if !list_member(unsafe { PgRef::from_raw(out.static_quals.cast()) }, unsafe { PgRef::from_raw(copy) })? {
@@ -318,21 +313,17 @@ fn inspect_dead_dim_plan(
     }
     let is_ios = pl.i32s[0] == 3;
     for qlist in [pl.ptrs[1], index_quals] {
-        for qual in list_ptrs(qlist.cast()) {
-            let q = if is_ios {
-                resolve_ios_vars(unsafe { PgListRef::from_raw(qual.cast()) }, pl.child(3))?.as_ptr()
-            } else {
-                qual
-            };
-            if !collect_key_qual(out, &path[..join.unwrap_or(0)], unsafe { PgRef::from_raw(q.cast()) }, scanrelid)?
-                && !collect_static_qual(out, unsafe { PgListRef::from_raw(q.cast()) }, scanrelid)?
+        for qual in unsafe { NodeList::from_raw(qlist.cast()) } {
+            let q = if is_ios { resolve_ios_vars_node(qual, pl.child(3))? } else { qual };
+            if !collect_key_qual(out, &path[..join.unwrap_or(0)], q, scanrelid)?
+                && !collect_static_qual(out, q, scanrelid)?
             {
                 return Ok(false);
             }
         }
     }
-    for item in list_ptrs(index_pred.cast()) {
-        if !collect_static_qual(out, unsafe { PgListRef::from_raw(item.cast()) }, 1)? {
+    for qual in unsafe { NodeList::from_raw(index_pred.cast()) } {
+        if !collect_static_qual(out, qual, 1)? {
             return Ok(false);
         }
     }
