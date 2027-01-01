@@ -280,8 +280,9 @@ impl ExprNumHost for CNumHost<'_> {
         self.unless_none(count, Some(self.filtered_of(a, cond, val, false)?), zero)
     }
     fn build_count_null_diff(&self, a: u64, v: u64, rest: u64) -> Result<u64, SiftError> {
-        let count = self.count_star_of(a, Some(unsafe { PgRef::from_raw(nptr(rest)) }))?;
-        let values = self.count_arg_of(a, v, Some(self.copy_expression(rest)?))?;
+        let filter = unsafe { PgRef::from_raw(nptr(rest)) };
+        let count = self.count_star_of(a, Some(filter))?;
+        let values = self.count_arg_of(a, v, filter.map(|_| self.copy_expression(rest)).transpose()?)?;
         pg_make_op(crate::plan::s1::host::PgMakeOpArgs {
             opno: 0,
             restype: INT8OID,
