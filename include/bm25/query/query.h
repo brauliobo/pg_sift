@@ -137,37 +137,17 @@ void sift_cur_tids(sift_cur *c, const sift_tid *t, uint32_t n, uint8_t *buf);
 void sift_cur_and(sift_cur *c, sift_cur **kid, int k, uint8_t *buf);
 void sift_cur_or(sift_cur *c, sift_cur **kid, int k, uint8_t *buf);
 #define SIFT_OR_HEAP_MIN 8
-void sift_cur_or_heap(sift_cur *c, sift_cur **hp);
 void sift_cur_andnot(sift_cur *c, sift_cur **kid, uint8_t *buf);   /* kid[0] AND NOT kid[1] */
 static inline const sift_grp *sift_seek(sift_cur *c, uint32_t gid) { return c->seek(c, gid); }
-const sift_grp *sift_seek_eq(sift_cur *c, uint32_t gid);
 static inline const sift_grp *sift_next(sift_cur *c) { return c->seek(c, c->state ? c->g.gid + 1 : 0); }
 uint64_t sift_cur_count(sift_cur *c);                  /* 2-way AND/OR use count kernels, no materialization */
 size_t sift_tids(sift_cur *c, sift_tid *out);      /* all tids in heap order */
-uint64_t sift_grp_count(const sift_grp *g);
-uint64_t sift_grp_count_mask(const sift_grp *g, const uint64_t mask[4]);
-uint32_t sift_grp_tids(const sift_grp *g, const uint64_t *mask, sift_tid *out);  /* mask may be NULL */
-uint64_t sift_grp_and_count(const sift_grp *a, const sift_grp *b);
-uint32_t sift_grp_ranks(const sift_grp *src, const sift_grp *sub, uint32_t *rank);
-static inline uint32_t sift_tf_at(const sift_cur *c, uint32_t rank) { return c->tf.ptr[rank >> 1] >> ((rank & 1) * 4) & 15; }
-static inline uint32_t sift_grp_ub(const sift_cur *c) { return c->ub.ptr ? c->ub.ptr[c->gr.i] : c->ub1; }
 #ifndef SIFT_PAGEMASK_WORDS		/* core/sift.h defines it too, as SIFT_SB_PAGES / 64 */
 #define SIFT_PAGEMASK_WORDS 4
 #endif
 #define SIFT_OFFMASK_WORDS  8
-size_t sift_chunk_bound(uint32_t npages);   /* for SIFT_CT_AUTO / SIFT_CT_BITMAP */
-size_t sift_chunk_encode(const uint64_t pagemask[4], const uint64_t *offmasks, int ctype, uint8_t *out);
-const char *sift_chunk_check(const uint8_t *chunk, uint32_t len);   /* NULL, or what is wrong; the readers below take no length: check first */
-uint32_t sift_chunk_count(const uint8_t *chunk);
-void sift_chunk_pagemask(const uint8_t *chunk, uint64_t pagemask[4]);
-uint32_t sift_chunk_offsets(const uint8_t *chunk, const uint64_t pagesel[4], uint64_t *offmasks);  /* returns pages written */
-void sift_chunk_grp(const uint8_t *chunk, uint32_t gid, sift_grp *g, uint8_t *buf);              /* zero-copy for bitmaps */
 size_t sift_keylist_encode(const sift_tid *t, uint32_t n, uint8_t *out);                          /* a LIST blob */
 uint32_t sift_keylist_decode(const uint8_t *blob, size_t len, sift_tid *out);
-void sift_offmask_and(uint64_t *o, const uint64_t *a, const uint64_t *b, size_t npages);
-void sift_offmask_or(uint64_t *o, const uint64_t *a, const uint64_t *b, size_t npages);
-void sift_offmask_andnot(uint64_t *o, const uint64_t *a, const uint64_t *b, size_t npages);
-uint64_t sift_offmask_popcount(const uint64_t *a, size_t npages);
 typedef struct {
 	uint64_t (*popcount)(const uint8_t *p, size_t n);
 	void (*and2)(const sift_grp *a, const sift_grp *b, const uint64_t *mask, sift_grp *o, uint8_t *buf);

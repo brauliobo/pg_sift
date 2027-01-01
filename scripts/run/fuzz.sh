@@ -88,7 +88,11 @@ prep() {
 
 codec() { "$BIN/lf/tools/codec-test" "${FZ_CODEC_ITERS:-$((300 * SCALE))}"; }
 
-blob() { "$BIN/lf/tools/codec-fuzz" -s "$SEED" -n $((2000 * SCALE)); }
+blob() {
+	local driver="$BIN/lf/tools/codec-fuzz"
+	"$driver" -s 1 -i 10 | grep -F '0 accepted, 1 rejected, 0 failures'
+	"$driver" -s "$SEED" -n $((2000 * SCALE))
+}
 
 kernels() { "$BIN/lf/tools/kernels-test" "${FZ_KERNELS_MILLIONS:-$(awk -v s="$SCALE" 'BEGIN { print s / 5 }')}" "${FZ_GRID_STRIDE:-1}"; }
 

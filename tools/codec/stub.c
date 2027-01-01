@@ -34,3 +34,31 @@ sift_bm25_host_try(void (*fn) (void *), void *arg, SiftErrBuf *err pg_attribute_
 	fn(arg);
 	return SIFT_STATUS_OK;
 }
+
+#ifndef SIFT_RS_SHIM_HOST_PG
+const void *
+sift_sr_get(SiftStreamReader *sr pg_attribute_unused(), uint64 off pg_attribute_unused(),
+            size_t len pg_attribute_unused(), void *scratch pg_attribute_unused())
+{
+	abort();
+}
+
+void
+sift_sr_unlock(SiftStreamReader *sr pg_attribute_unused())
+{
+	abort();
+}
+
+SiftStatus
+sift_bm25_pg_limits(int64 op pg_attribute_unused(), int64 *i1 pg_attribute_unused(),
+                    int64 *i2 pg_attribute_unused(), int64 *i3 pg_attribute_unused(),
+                    int64 *i4 pg_attribute_unused(), int64 *i5 pg_attribute_unused(),
+                    int64 *i6 pg_attribute_unused(), uint64 *u0 pg_attribute_unused(),
+                    bool *flag pg_attribute_unused(), uint64 *u1 pg_attribute_unused(),
+                    uint64 *u2 pg_attribute_unused(), uint64 *u3 pg_attribute_unused(),
+                    uint64 *u4 pg_attribute_unused(), uint64 *u5 pg_attribute_unused(),
+                    SiftErrBuf *err pg_attribute_unused())
+{
+	abort();
+}
+#endif

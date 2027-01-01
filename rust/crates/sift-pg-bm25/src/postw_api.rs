@@ -392,36 +392,3 @@ impl CSiftPostingWriter {
         unsafe { ContextBox::new(Some(mcxt), Self { driver, output }) }
     }
 }
-
-/// Seed encoder for `test/fuzz/c/bm25.c` (testing builds only).
-#[cfg(feature = "testing")]
-#[repr(C)]
-#[derive(Debug)]
-pub struct FuzzPostwReq {
-    pub ref_p: *const CSiftScoreRef,
-    pub mcxt: *mut HostMemCtx,
-    pub keys: *const u64,
-    pub tf: *const u8,
-    pub dl: *const u16,
-    pub n: usize,
-    pub pos_bytes: usize,
-    pub pos: *const u8,
-    pub poslen: *const u32,
-    pub info: *mut SiftTermInfo,
-}
-
-/// Encodes one posting list into memory for the BM25 fuzz seed generator.
-#[cfg(feature = "testing")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_fuzz_postw_encode(req: *const FuzzPostwReq) -> *const u8 {
-    // SAFETY: `req` and its buffers are valid for the duration of the call in `test/fuzz/c/bm25.c`.
-    unsafe {
-        use crate::host::unwrap_or_raise;
-        use sift_pg_base::guard::opt_slice;
-        let r = &*req;
-        let mut w = unwrap_or_raise(CSiftPostingWriter::begin(None, &*r.ref_p, &*r.mcxt));
-        let positions = (!r.pos.is_null()).then(|| (opt_slice(r.pos, r.pos_bytes), opt_slice(r.poslen, r.n)));
-        unwrap_or_raise(w.add(opt_slice(r.keys, r.n), opt_slice(r.tf, r.n), opt_slice(r.dl, r.n), positions));
-        unwrap_or_raise(w.end_term_mem(&mut *r.info, r.mcxt.as_ref())).map_or(ptr::null(), <[u8]>::as_ptr)
-    }
-}

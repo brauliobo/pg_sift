@@ -30,8 +30,6 @@ pub mod blob;
 pub mod bmw128;
 pub mod caches_api;
 pub mod chunk;
-#[cfg(any(feature = "testing", feature = "host-embed"))]
-pub mod chunk_cabi;
 pub mod count;
 pub mod cursor;
 pub mod cursor_list;
@@ -44,6 +42,9 @@ pub mod eval_abi;
 pub mod eval_api;
 pub mod fielddl_api;
 pub mod fst_api;
+#[cfg(feature = "codec-harness")]
+#[path = "../tests/codec/mod.rs"]
+mod harness;
 pub mod host;
 #[cfg(feature = "host-pg")]
 pub mod index_access;

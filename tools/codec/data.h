@@ -18,7 +18,7 @@ typedef struct {
 	char scen[32];
 } corpus;
 
-static void *load_file(const char *dir, const char *name, size_t *len)
+static void *corpus_file(const char *dir, const char *name, size_t *len)
 {
 	char path[4096];
 	snprintf(path, sizeof path, "%s/%s", dir, name);
@@ -37,7 +37,7 @@ static void *load_file(const char *dir, const char *name, size_t *len)
 static void corpus_load(corpus *c, const char *dir, unsigned tpp)
 {
 	size_t len;
-	uint8_t *d = load_file(dir, "docs.bin", &len), *p = load_file(dir, "post.bin", &len);
+	uint8_t *d = corpus_file(dir, "docs.bin", &len), *p = corpus_file(dir, "post.bin", &len);
 	memcpy(&c->nd, d, 8);
 	c->tid = (uint64_t *)(d + 8);
 	if (tpp)

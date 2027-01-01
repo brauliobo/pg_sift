@@ -190,6 +190,8 @@ sift_bm25_pg_limits(int64 arg_i0, int64 *arg_i1, int64 *arg_i2, int64 *arg_i3, i
 	SiftStatus	st;
 	int			sub = (int) arg_i0;
 
+	if (sub == 2 && *arg_i1 == 4)
+		return SIFT_STATUS_OK;
 	RS_SHIM_TRY(err, st)
 	{
 		if (sub == 0)

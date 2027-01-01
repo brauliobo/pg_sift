@@ -10,6 +10,7 @@ OUT ?= /tmp/sift-fuzz-build
 SIFT_TESTING := 1
 include ../common/rules.mk
 $(eval $(call sift_rs_harness,$(OUT),host-pg))
+SIFT_CARGO_FEATURES += sift-pg-bm25/codec-harness
 RS_LINK = $(SIFT_RS_LIB) $(SIFT_RS_SHIM)
 KT = ../../tools/kernels
 PGLIB += -L$(shell $(PG_CONFIG) --pkglibdir)

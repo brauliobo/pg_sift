@@ -24,7 +24,7 @@
 #include "roaring.h"
 #endif
 
-static double now(void)
+static double bench_now(void)
 {
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -394,12 +394,12 @@ static double time_set(int r, int q, int op, double secs, uint64_t *res)
 	double best = 1e30;
 	for (int trial = 0; trial < 9; trial++) {
 		uint64_t iters = 0;
-		double t0 = now(), t1;
+		double t0 = bench_now(), t1;
 		do {
 			*res = 0;
 			for (int p = 0; p < NPAIR; p++) *res += run_query(r, q, p, op);
 			iters++;
-		} while ((t1 = now()) - t0 < secs / 9);
+		} while ((t1 = bench_now()) - t0 < secs / 9);
 		if ((t1 - t0) / iters < best) best = (t1 - t0) / iters;
 	}
 	return best;
@@ -438,74 +438,19 @@ static void ops(double secs)
 		}
 }
 
-typedef struct { uint32_t ng, *gid; uint8_t **chunk; } chunked;
-
-static void chunk_term(uint32_t t, chunked *c)
-{
-	static uint64_t om[SIFT_GROUP_PAGES * 8];
-	uint32_t n = C.df[t];
-	corpus_tids(&C, t, T);
-	c->ng = 0, c->gid = malloc(n * 4), c->chunk = malloc(n * sizeof(uint8_t *));
-	for (uint32_t i = 0; i < n;) {
-		uint32_t j = i, gid = SIFT_GID(T[i]), np = 0, last = UINT32_MAX;
-		uint64_t pm[4] = { 0 };
-		memset(om, 0, sizeof om);
-		for (; j < n && SIFT_GID(T[j]) == gid; j++) {
-			uint32_t pg = SIFT_BLK(T[j]) & 255, o = SIFT_OFF(T[j]) - 1;
-			if (pg != last) np++, last = pg, pm[pg >> 6] |= 1ull << (pg & 63);
-			om[(np - 1) * 8 + o / 64] |= 1ull << (o & 63);
-		}
-		size_t len = sift_chunk_encode(pm, om, SIFT_CT_BITMAP, NULL);
-		c->chunk[c->ng] = aligned_alloc(64, (len + 63) & ~(size_t)63);
-		sift_chunk_encode(pm, om, SIFT_CT_BITMAP, c->chunk[c->ng]);
-		c->gid[c->ng++] = gid;
-		i = j;
-	}
-}
+extern void sift_codec_canon(const uint64_t *a, size_t na, const uint64_t *b, size_t nb);
 
 static void canon_bench(void)
 {
-	static uint64_t oa[SIFT_GROUP_PAGES * 8] __attribute__((aligned(64))), ob[SIFT_GROUP_PAGES * 8] __attribute__((aligned(64)));
-	static uint8_t gb[2][SIFT_GRP_BYTES];
-	printf("[%s] AND count of two df>=64K terms, chunk form, in cache: Mpostings/s (best of 7)\n%-7s %10s %10s %10s\n", C.scen, "isa", "packed", "canon512", "ratio");
 	uint32_t ta = pick(65536, ~0u), tb = pick(65536, ~0u);
-	chunked a, b;
-	chunk_term(ta, &a), chunk_term(tb, &b);
-	for (int isa = 0; isa < SIFT_NISA; isa++) {
-		if (!sift_set_isa(isa)) continue;
-		double best[2] = { 1e30, 1e30 };
-		uint64_t res[2] = { 0, 0 };
-		for (int trial = 0; trial < 7; trial++)
-			for (int m = 0; m < 2; m++) {
-				double t0 = now();
-				for (int it = 0; it < 10; it++) {
-					res[m] = 0;
-					for (uint32_t i = 0, j = 0; i < a.ng && j < b.ng;) {
-						if (a.gid[i] != b.gid[j]) { a.gid[i] < b.gid[j] ? i++ : j++; continue; }
-						if (m == 0) {
-							sift_grp ga, gb_;
-							sift_chunk_grp(a.chunk[i], a.gid[i], &ga, gb[0]);
-							sift_chunk_grp(b.chunk[j], b.gid[j], &gb_, gb[1]);
-							res[m] += sift_grp_and_count(&ga, &gb_);
-						} else {
-							uint64_t pa[4], pb[4], sel[4];
-							sift_chunk_pagemask(a.chunk[i], pa), sift_chunk_pagemask(b.chunk[j], pb);
-							for (int w = 0; w < 4; w++) sel[w] = pa[w] & pb[w];
-							uint32_t np = sift_chunk_offsets(a.chunk[i], sel, oa);
-							sift_chunk_offsets(b.chunk[j], sel, ob);
-							sift_offmask_and(oa, oa, ob, np);
-							res[m] += sift_offmask_popcount(oa, np);
-						}
-						i++, j++;
-					}
-				}
-				double d = (now() - t0) / 10;
-				if (d < best[m]) best[m] = d;
-			}
-		double inp = (double)C.df[ta] + C.df[tb];
-		printf("%-7s %10.0f %10.0f %9.2fx%s\n", sift_isa_name(isa), inp / best[0] / 1e6, inp / best[1] / 1e6, best[1] / best[0],
-		       res[0] == res[1] ? "" : "  MISMATCH");
-	}
+	sift_tid *a = malloc(C.df[ta] * sizeof(*a));
+
+	corpus_tids(&C, ta, a);
+	corpus_tids(&C, tb, T);
+	printf("[%s] AND count of two df>=64K terms, chunk form, in cache: Mpostings/s (best of 7)\n%-7s %10s %10s %10s\n", C.scen, "isa", "packed", "canon512", "ratio");
+	fflush(stdout);
+	sift_codec_canon(a, C.df[ta], T, C.df[tb]);
+	free(a);
 }
 
 int main(int argc, char **argv)

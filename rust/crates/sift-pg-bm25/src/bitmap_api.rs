@@ -1,5 +1,4 @@
 use super::blob::sift_rs_blob_n;
-use super::chunk::mask_writer;
 use super::cursor_list::{sift_rs_cur_blob_init, sift_rs_cur_gid_span, sift_rs_cur_gids, sift_rs_cur_tids_init};
 use super::cursor_ops::{self, Op, init_op};
 use super::{SiftCur, sift_k};
@@ -120,24 +119,6 @@ pub unsafe extern "C" fn sift_blob_n(blob: *const u8) -> u32 {
     cur_call(|| sift_rs_blob_n(unsafe { opt_slice(blob, 16) }).map_err(cursor_ops::damage))
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_chunk_grp(chunk: *const u8, gid: u32, g: *mut SiftGrp, buf: *mut u8) {
-    cur_call(|| unsafe {
-        let h = crate::ld32(opt_slice(chunk, 4));
-        let (w, n) = (h & 0x7f, h >> 8);
-        let (pages, off) = if h & 0x80 == 0 {
-            (sift_bm25::bitmap::chunk_pagemask(opt_slice(chunk, 36)), chunk.add(36))
-        } else {
-            let entries = opt_slice(chunk.add(4), n as usize * if w <= 32 { 2 } else { 4 });
-            let dst = opt_slice_mut(buf.cast(), sift_bm25::posting::tf::group_scratch_bytes(n));
-            let pages = sift_bm25::bitmap::chunk_decode_array_into(entries, w as usize, mask_writer(dst))
-                .map_err(cursor_ops::damage)?;
-            (pages, buf.cast_const())
-        };
-        g.write(SiftGrp { gid, w, base: 0, n, pages, off });
-        Ok(())
-    })
-}
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_keylist_decode(blob: *const u8, len: usize, out: *mut u64) -> u32 {
     cur_call(|| unsafe {
         let tids = sift_bm25::bitmap::decode_keylist_cstr(opt_slice(blob, len)).map_err(cursor_ops::damage)?;
@@ -186,10 +167,6 @@ pub(crate) unsafe fn cur_next(c: &mut SiftCur) -> Option<&SiftGrp> {
 pub(crate) unsafe fn cur_seek(c: &mut SiftCur, target: u32) -> Option<&SiftGrp> {
     unsafe { c.seek?(c, target).as_ref() }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_seek_eq(c: *mut SiftCur, gid: u32) -> *const SiftGrp {
-    unsafe { cur_seek_eq(&mut *c, gid) }.map_or(ptr::null(), ptr::from_ref)
-}
 pub(super) unsafe fn cur_seek_eq(c: &mut SiftCur, gid: u32) -> Option<&SiftGrp> {
     cur_call(|| unsafe { cursor_ops::seek_group(c, gid, CurKind::Other) })
 }
@@ -205,17 +182,6 @@ pub unsafe extern "C" fn sift_cur_or(c: *mut SiftCur, kid: *mut *mut SiftCur, k:
     unsafe {
         (*c).buf = cursor_ops::CursorScratch::bind(opt_slice_mut(buf.cast(), crate::consts::SIFT_CUR_BUF));
         init_op(&mut *c, opt_slice_mut(kid.cast(), k.max(0) as usize), Op::Or);
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_cur_or_heap(c: *mut SiftCur, hp: *mut *mut SiftCur) {
-    unsafe {
-        let op = &mut (*c).u.op;
-        op.heap = if hp.is_null() {
-            Default::default()
-        } else {
-            cursor_ops::CursorSlots::bind(opt_slice_mut(hp.cast(), op.kids.entries().len()))
-        };
     }
 }
 #[unsafe(no_mangle)]

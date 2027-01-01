@@ -7,6 +7,7 @@ LIB      =
 HDR      = $(INC)/bm25/query/query.h
 OUT     ?= /tmp/sift-codec
 $(eval $(call sift_rs_harness,$(OUT)))
+SIFT_CARGO_FEATURES += sift-pg-bm25/codec-harness
 OBJ      = $(OUT)/obj/stub.o $(OUT)/obj/cpushim.o
 RS_LINK  = $(SIFT_RS_LIB) $(SIFT_RS_SHIM)
 CFLAGS  += $(GC_CFLAGS)
@@ -46,7 +47,7 @@ $(OUT)/fuzz: fuzz.c $(OBJ) $(RS_LINK) $(HDR)
 	$(CC) $(CFLAGS) -o $@ fuzz.c $(OBJ) $(RS_LINK) $(SIFT_RS_LINK_FLAGS) -lm -lpthread
 
 $(OUT)/corpus: corpus.c
-	$(CC) $(CFLAGS) -o $@ $<
+	$(CC) $(CFLAGS) -o $@ $< $(PGLIBS)
 
 $(OUT)/stats: stats.c data.h
 	$(CC) $(CFLAGS) -o $@ $<

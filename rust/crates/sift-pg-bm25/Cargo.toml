@@ -11,6 +11,7 @@ test = false
 
 [features]
 default = []
+codec-harness = []
 host-pg = ["sift-host/host-pg", "sift-pg-base/host-pg", "sift-pg-core/host-pg"]
 host-embed = ["sift-host/host-embed", "sift-pg-base/host-embed", "sift-pg-core/host-embed"]
 testing = ["sift-pg-base/testing", "sift-pg-core/testing"]
