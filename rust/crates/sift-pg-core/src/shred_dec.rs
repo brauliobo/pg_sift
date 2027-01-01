@@ -37,15 +37,11 @@ pub unsafe extern "C" fn sift_shred_dec_parse(s: *const c_char, len: c_int, d: *
         let Some(parsed) = ShredDec::parse(bytes) else {
             return false;
         };
-        let base = bytes.as_ptr() as usize;
-        let ip_off = parsed.int_digits.as_ptr() as usize - base;
-        let fp_off = parsed.frac_digits.as_ptr() as usize - base;
-
         *d = SiftShredDec {
             neg: parsed.neg,
-            ip: s.add(ip_off),
+            ip: parsed.int_digits.as_ptr().cast(),
             nint: parsed.int_digits.len() as i32,
-            fp: s.add(fp_off),
+            fp: parsed.frac_digits.as_ptr().cast(),
             nfrac: parsed.frac_digits.len() as i32,
             ex: parsed.exp,
         };
@@ -53,23 +49,8 @@ pub unsafe extern "C" fn sift_shred_dec_parse(s: *const c_char, len: c_int, d: *
         true
     }
 }
-pub unsafe fn sift_shred_dec_integral(d: *const SiftShredDec, mag: *mut u64) -> bool {
-    unsafe {
-        if d.is_null() || mag.is_null() {
-            return false;
-        }
-        let dec = to_shred_dec(&*d);
-        match dec.to_integral_mag() {
-            Some(m) => {
-                *mag = m;
-                true
-            }
-            None => {
-                *mag = 0;
-                false
-            }
-        }
-    }
+pub unsafe fn sift_shred_dec_integral(d: &SiftShredDec) -> Option<u64> {
+    unsafe { to_shred_dec(d) }.to_integral_mag()
 }
 pub unsafe extern "C" fn sift_shred_dec_float(
     d: *const SiftShredDec,

@@ -121,9 +121,7 @@ mod x86 {
             (_mm256_set1_epi8((b'A' as i16 - 128) as i8), _mm256_set1_epi8((-128 + 26) as i8), _mm256_set1_epi8(0x20));
         unsafe {
             fold_ascii_chunked::<32, _>(
-                src,
-                dst,
-                len,
+                crate::shred::fold_buffer!(src, dst, len),
                 _mm256_setzero_si256(),
                 |any_hi, s, d| {
                     let v = load256(s);
@@ -198,9 +196,7 @@ mod neon {
         let (va, vz, b20) = (vdupq_n_u8(b'A'), vdupq_n_u8(b'Z'), vdupq_n_u8(0x20));
         unsafe {
             fold_ascii_chunked::<16, _>(
-                src,
-                dst,
-                len,
+                crate::shred::fold_buffer!(src, dst, len),
                 vdupq_n_u8(0),
                 |any_hi, s, d| {
                     let v = load_u8(s);

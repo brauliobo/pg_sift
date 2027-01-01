@@ -376,10 +376,10 @@ pub unsafe extern "C" fn sift_sbbf_probe_batch_at(
         left as u16
     }
 }
-unsafe fn sbbf_probe_groups(ops: &SiftSbbfOps, blocks: *const c_void, nblocks: u32, hashes: &[u64], all: bool) -> bool {
-    for chunk in hashes.chunks(64) {
-        let full = if chunk.len() == 64 { u64::MAX } else { (1u64 << chunk.len()) - 1 };
-        let hit = unsafe { (ops.probe_word)(blocks, nblocks, chunk.as_ptr(), full) };
+fn sbbf_probe_groups(hashes: &[u64], all: bool, probe: impl Fn(&[u64], u64) -> u64) -> bool {
+    for group in hashes.chunks(64) {
+        let full = u64::MAX >> (64 - group.len());
+        let hit = probe(group, full);
         if if all { hit != full } else { hit != 0 } {
             return !all;
         }
@@ -387,10 +387,20 @@ unsafe fn sbbf_probe_groups(ops: &SiftSbbfOps, blocks: *const c_void, nblocks: u
     all
 }
 pub unsafe extern "C" fn sift_sbbf_probe_any(blocks: *const c_void, nblocks: u32, hashes: *const u64, n: u32) -> bool {
-    unsafe { sbbf_probe_groups(sbbf_active_ops(), blocks, nblocks, opt_slice(hashes, n as usize), false) }
+    let probe = sbbf_active_ops().probe_word;
+    unsafe {
+        sbbf_probe_groups(sift_pg_base::guard::opt_slice(hashes, n as usize), false, |group, mask| {
+            probe(blocks, nblocks, group.as_ptr(), mask)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_sbbf_probe_all(blocks: *const c_void, nblocks: u32, hashes: *const u64, n: u32) -> bool {
-    unsafe { sbbf_probe_groups(sbbf_active_ops(), blocks, nblocks, opt_slice(hashes, n as usize), true) }
+    let probe = sbbf_active_ops().probe_word;
+    unsafe {
+        sbbf_probe_groups(sift_pg_base::guard::opt_slice(hashes, n as usize), true, |group, mask| {
+            probe(blocks, nblocks, group.as_ptr(), mask)
+        })
+    }
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_sbbf_nblocks(ndistinct: u32, bits_per_key: u32) -> u32 {

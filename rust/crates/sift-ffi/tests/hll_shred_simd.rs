@@ -176,8 +176,7 @@ fn policy_and_shred_dec_ffi_roundtrip() {
         let mut dec = MaybeUninit::<SiftShredDec>::uninit();
         assert!(sift_shred_dec_parse(txt.as_ptr().cast::<c_char>(), txt.len() as i32, dec.as_mut_ptr(),));
         let d = dec.assume_init();
-        let mut mag = 0u64;
-        assert!(!sift_shred_dec_integral(&d, &mut mag));
+        assert_eq!(sift_shred_dec_integral(&d), None);
         let mut fv = 0.0f64;
         assert!(sift_shred_dec_float(&d, txt.as_ptr().cast(), txt.len() as i32, false, &mut fv));
         assert_eq!(fv, -42.5);

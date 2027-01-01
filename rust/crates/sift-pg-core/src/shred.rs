@@ -2,7 +2,7 @@
 use crate::shred_simd::{sift_like_find_avx2, sift_like_fold_ascii_avx2, sift_like_has_high_avx2};
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use crate::shred_simd::{sift_like_find_neon, sift_like_fold_ascii_neon, sift_like_has_high_neon};
-use core::ptr;
+use core::{mem::MaybeUninit, ptr};
 use sift_abi::{SIFT_CPU_AVX2, SIFT_CPU_NEON, SIFT_SIMD_AVX2, SIFT_SIMD_NEON};
 pub use sift_host::shred_wire_types::{SiftLikeShape, SiftLikeVerdict};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -317,42 +317,39 @@ fn fold_tail_inplace(rem: &mut [u8], mut hi: bool) -> bool {
     hi
 }
 #[inline(never)]
-fn fold_tail_copy(src: &[u8], dst: &mut [u8], mut hi: bool) -> bool {
+fn fold_tail_copy(src: &[u8], dst: &mut [MaybeUninit<u8>], mut hi: bool) -> bool {
     for (&s, d) in src.iter().zip(dst) {
-        *d = fold_byte(s, &mut hi);
+        d.write(fold_byte(s, &mut hi));
     }
     hi
 }
 #[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
 #[inline(always)]
-pub(crate) unsafe fn fold_ascii_chunked<const N: usize, S>(
-    src: *const u8,
-    dst: *mut u8,
-    len: usize,
+pub(crate) fn fold_ascii_chunked<const N: usize, S>(
+    dst: FoldBuffer<'_>,
     mut state: S,
     mut block: impl FnMut(&mut S, &[u8; N], &mut [u8; N]),
     finish: impl FnOnce(S) -> bool,
 ) -> bool {
-    if len == 0 || src.is_null() || dst.is_null() {
-        return false;
-    }
-    if src == dst.cast_const() {
-        let rem = unsafe { opt_slice_mut(dst, len) };
-        let (chunks, tail) = rem.as_chunks_mut::<N>();
-        for b in chunks {
-            let copy = *b;
-            block(&mut state, &copy, b);
+    match dst {
+        FoldBuffer::InPlace(buf) => {
+            let (chunks, tail) = buf.as_chunks_mut::<N>();
+            for b in chunks {
+                let copy = *b;
+                block(&mut state, &copy, b);
+            }
+            fold_tail_inplace(tail, finish(state))
         }
-        let hi = finish(state);
-        if tail.is_empty() { hi } else { fold_tail_inplace(tail, hi) }
-    } else {
-        let (s_rem, d_rem) = unsafe { (opt_slice(src, len), opt_slice_mut(dst, len)) };
-        let ((s_chunks, s_tail), (d_chunks, d_tail)) = (s_rem.as_chunks::<N>(), d_rem.as_chunks_mut::<N>());
-        for (s, d) in s_chunks.iter().zip(d_chunks) {
-            block(&mut state, s, d);
+        FoldBuffer::Copy(src, dst) => {
+            let (s_chunks, s_tail) = src.as_chunks::<N>();
+            let (d_chunks, d_tail) = dst.as_chunks_mut::<N>();
+            for (s, d) in s_chunks.iter().zip(d_chunks) {
+                let mut out = [0; N];
+                block(&mut state, s, &mut out);
+                d.write_copy_of_slice(&out);
+            }
+            fold_tail_copy(s_tail, d_tail, finish(state))
         }
-        let hi = finish(state);
-        if s_tail.is_empty() { hi } else { fold_tail_copy(s_tail, d_tail, hi) }
     }
 }
 #[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -361,16 +358,32 @@ pub(crate) fn has_high_chunked<const N: usize>(bytes: &[u8], mut hit: impl FnMut
     let (blocks, rest) = bytes.as_chunks::<N>();
     blocks.iter().any(&mut hit) || rest.iter().any(|&b| (b & 0x80) != 0)
 }
-pub(crate) unsafe extern "C" fn like_fold_ascii_scalar(src: *const u8, dst: *mut u8, len: usize) -> bool {
-    if len == 0 || src.is_null() || dst.is_null() {
-        return false;
-    }
-    unsafe {
-        if src == dst.cast_const() {
-            fold_tail_inplace(opt_slice_mut(dst, len), false)
-        } else {
-            fold_tail_copy(opt_slice(src, len), opt_slice_mut(dst, len), false)
+pub(crate) enum FoldBuffer<'a> {
+    InPlace(&'a mut [u8]),
+    Copy(&'a [u8], &'a mut [MaybeUninit<u8>]),
+}
+
+macro_rules! fold_buffer {
+    ($src:ident, $dst:ident, $len:ident) => {{
+        if $len == 0 || $src.is_null() || $dst.is_null() {
+            return false;
         }
+        if $src == $dst.cast_const() {
+            $crate::shred::FoldBuffer::InPlace(sift_pg_base::guard::opt_slice_mut($dst, $len))
+        } else {
+            $crate::shred::FoldBuffer::Copy(
+                sift_pg_base::guard::opt_slice($src, $len),
+                sift_pg_base::guard::opt_slice_mut($dst.cast(), $len),
+            )
+        }
+    }};
+}
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
+pub(crate) use fold_buffer;
+pub(crate) unsafe extern "C" fn like_fold_ascii_scalar(src: *const u8, dst: *mut u8, len: usize) -> bool {
+    match unsafe { fold_buffer!(src, dst, len) } {
+        FoldBuffer::InPlace(buf) => fold_tail_inplace(buf, false),
+        FoldBuffer::Copy(src, dst) => fold_tail_copy(src, dst, false),
     }
 }
 static LIKE_SIMD_SCALAR: SiftLikeSimdOps =
