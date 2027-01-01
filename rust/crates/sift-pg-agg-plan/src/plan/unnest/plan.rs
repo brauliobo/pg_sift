@@ -220,7 +220,11 @@ pub unsafe fn where_order_unsafe_inner(p: &mut CAggPlan, rinfos: PgListRef<'_, p
                     where_test = true;
                 } else {
                     let stripped = strip_safe_json_casts(ptr::from_mut(p).cast(), clause.as_ptr().cast())?;
-                    if planned_expr_may_raise_after_impl(p.root.cast(), stripped, ptr::null_mut())? {
+                    if planned_expr_may_raise_after_impl(
+                        crate::pg::required_node(&p.root.cast())?,
+                        crate::pg::planner_node(&stripped),
+                        None,
+                    )? {
                         nontest_raises = true;
                         late_nontest |= where_test;
                     }
@@ -253,7 +257,11 @@ pub unsafe fn unnest_where_inner(p: &mut CAggPlan) -> Result<bool, SiftError> {
         }
         let test_dims_vqual_raises = !p.test_dims.is_null()
             && !p.spec.vqual.is_null()
-            && planned_virtual_opt_impl(p.root.cast(), p.spec.vqual.cast(), false)?;
+            && planned_virtual_opt_impl(
+                crate::pg::planner_node(&p.root.cast()),
+                crate::pg::planner_node(&p.spec.vqual.cast()),
+                false,
+            )?;
         if p.spec.indexqual.is_null() {
             return if test_dims_vqual_raises { agg_refuse_where(p) } else { Ok(true) };
         }

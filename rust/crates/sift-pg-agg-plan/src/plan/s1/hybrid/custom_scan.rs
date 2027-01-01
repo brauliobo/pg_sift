@@ -166,7 +166,7 @@ pub fn query_has_extern_param(a0: *mut PgNode) -> Result<(u64, u64), SiftError> 
     let mut out = [0u64; 4];
 
     out[0] = {
-        out[1] = u64::from(safety::query_has_extern_param_impl(a0)?);
+        out[1] = u64::from(safety::query_has_extern_param_impl(crate::pg::planner_node(&a0))?);
         let g6 = snapshot::path_settings();
         let ct = fd_get(a0, FD_QUERY_COMMANDTYPE);
         let hsl = fd_get(a0, FD_QUERY_HASSUBLINKS);

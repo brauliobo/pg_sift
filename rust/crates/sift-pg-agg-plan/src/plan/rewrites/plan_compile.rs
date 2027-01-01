@@ -345,9 +345,9 @@ pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg_r: PgRef<'_, sys::Node>) -
                 .map(u64::from)?
                     != 0;
             let arg_raises = if let Some(root) = ap.inputs().planner {
-                safety::planned_expr_may_raise_impl(root.as_ptr().cast(), arg)?
+                safety::planned_expression_raises(root, crate::pg::planner_node(&arg))?
             } else {
-                safety::node_may_raise_impl(arg)?
+                safety::node_may_raise_impl(crate::pg::planner_node(&arg))?
             };
             let derived_ok =
                 !two && !agg_kind_valued(g.kind) && !(g.fclause != 0 && ap.seed().is_some_and(piped) && arg_raises);
@@ -417,8 +417,8 @@ fn compile_agg_gen(ap: &mut CAggPlan, a_r: PgRef<'_, sys::Node>) -> Result<bool,
         && (ap.derive_raises
             || (!xseed_jexpr.is_null()
                 && safety::planned_virtual_opt_impl(
-                    super::node_ptr(ap.inputs().planner).cast(),
-                    xseed_jexpr.cast(),
+                    crate::pg::planner_node(&super::node_ptr(ap.inputs().planner).cast()),
+                    crate::pg::planner_node(&xseed_jexpr.cast()),
                     false,
                 )?)
             || cols_api::gen_raises_rs(ap.spec.gen_written.cast())?);

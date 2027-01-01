@@ -400,7 +400,8 @@ unsafe fn elem_reads_mut_node(n: NodeOpt<'_>, c: &mut ElemReadsCtx<'_>) -> Resul
     if n.is_none() || node_inspect(n.as_ptr().cast())?.tag == TAG_VAR {
         return Ok(n.as_ptr().cast());
     }
-    let skip = c.in_short > 0 && !c.p.in_filter_case && agg_node_may_raise(n.as_ptr().cast())?;
+    let skip =
+        c.in_short > 0 && !c.p.in_filter_case && agg_node_may_raise(crate::pg::planner_node(&n.as_ptr().cast()))?;
     // SAFETY: `c.p` is a live `CAggPlan` during unnest planning.
     if !skip
         && let Some(col) = unsafe { unnest_column_inner(c.p, n)? }

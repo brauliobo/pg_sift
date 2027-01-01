@@ -320,7 +320,7 @@ fn sip_try_join(
     if !stored
         || inh
         || has_ts
-        || root_rte_has_rls_impl(crate::pg::planner_node(&root.cast()), rte.cast())?
+        || root_rte_has_rls_impl(crate::pg::planner_node(&root.cast()), crate::pg::planner_node(&rte.cast()))?
         || dim.rows() > SIFT_AGG_SIP_DIM_ROWS
     {
         return Ok(false);
@@ -395,7 +395,7 @@ pub(crate) fn sip_rel_paths_impl<'p>(
     if pg_globals()?.planning_without_sift_agg
         || fact.reloptkind() != sys::RelOptKind::RELOPT_BASEREL
         || !base_rel_ok_impl(planner, fact)?
-        || rinfos_may_raise_impl(raw_list(fact.baserestrictinfo()))?
+        || rinfos_may_raise_impl(crate::pg::planner_list(&raw_list(fact.baserestrictinfo()).cast()))?
     {
         return Ok(());
     }
@@ -441,7 +441,9 @@ fn sip_rel_paths_body(root: Root<'_>, fact: Rel<'_>) -> Result<(), SiftError> {
         if class.ec_relids().iter().take(2).count() < 2 {
             continue;
         }
-        if !join_std_ec_ops(class) || rinfos_may_raise_impl(raw_list(class.ec_sources()))? {
+        if !join_std_ec_ops(class)
+            || rinfos_may_raise_impl(crate::pg::planner_list(&raw_list(class.ec_sources()).cast()))?
+        {
             return Ok(());
         }
         for member in class.ec_members().of::<sys::EquivalenceMember>().filter(|member| !member.em_is_child()) {

@@ -93,7 +93,7 @@ impl PairCtx<'_> {
             {
                 return Ok(None);
             }
-            if self.in_short.get() > 0 && crate::ile::safety::node_may_raise_impl(src.as_ptr().cast())? {
+            if self.in_short.get() > 0 && crate::ile::safety::node_may_raise_impl(Some(src))? {
                 return Ok(None);
             }
         }

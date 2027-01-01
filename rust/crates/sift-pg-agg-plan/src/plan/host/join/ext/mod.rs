@@ -27,7 +27,7 @@ pub use crate::ile::keys_src::{
     sift_agg_plan_scan_quals, sift_agg_rescan_child, sift_agg_source_enter, sift_agg_table_spec_cost,
 };
 pub use crate::ile::safety::agg_type_user_compared;
-pub use crate::ile::safety::{agg_node_may_raise, agg_node_null_on_null, agg_planned_expr_may_raise, initplan_of};
+pub use crate::ile::safety::{agg_node_may_raise, agg_node_null_on_null, agg_planned_expr_may_raise};
 pub use crate::ile::safety::{
     agg_planned_qual_may_raise, agg_planned_rinfos_may_raise, agg_query_has_rls, agg_rel_security_ok, agg_sort_raises,
 };

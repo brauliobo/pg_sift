@@ -159,7 +159,7 @@ impl<'a> IleExHost<'a> {
     fn in_root(&self, ri: Clause<'a>) -> Result<Option<Clause<'a>>, SiftError> {
         let Some(expr) = ri.clause() else { return Ok(None) };
         let Some(cl) = subst_subplan(expr, self.sp, &self.map)? else { return Ok(None) };
-        if ri.has_clone() || ri.is_clone() || node_may_raise_impl(cl.as_ptr().cast())? {
+        if ri.has_clone() || ri.is_clone() || node_may_raise_impl(Some(cl))? {
             return Ok(None);
         }
         let c = native::change_ptr(raw_root(self.root), 8, cl.as_ptr(), 0)?;
@@ -418,7 +418,7 @@ impl ExistsPlanHost for IleExHost<'_> {
                 return Ok(1);
             }
             let br = relation.baserestrictinfo().as_ptr();
-            if rinfos_may_raise_impl(br.cast())? {
+            if rinfos_may_raise_impl(crate::pg::planner_list(&br.cast()))? {
                 return Ok(2);
             }
             let at = self.sh.nd - 1;
@@ -457,7 +457,7 @@ impl ExistsPlanHost for IleExHost<'_> {
                 );
             }
             let subroot = u64_ptr::<PgNode>(fields::relation((rel).cast())[2]);
-            if !subroot.is_null() && planned_query_may_raise_impl(subroot.cast())? {
+            if !subroot.is_null() && planned_query_may_raise_impl(crate::pg::required_node(&subroot.cast())?)? {
                 return Ok(3);
             }
             if !lateral_join_dim_impl(
@@ -477,7 +477,8 @@ impl ExistsPlanHost for IleExHost<'_> {
             }
             let jd = &self.sh.dim[at as usize];
             let jd_sr = u64_ptr::<PgNode>(fields::relation((jd.rel).cast())[2]);
-            if !jd.probed && !jd_sr.is_null() && planned_query_may_raise_impl(jd_sr.cast())? {
+            if !jd.probed && !jd_sr.is_null() && planned_query_may_raise_impl(crate::pg::required_node(&jd_sr.cast())?)?
+            {
                 return Ok(5);
             }
             if !join_dim_rel_ok(self.root, sift_pg_base::pg::planner::live(jd.rel)?, ndims as i32)? {
@@ -498,7 +499,7 @@ impl ExistsPlanHost for IleExHost<'_> {
             )
         };
         let usable = |expr: PgRef<'_, Node>| -> Result<bool, SiftError> {
-            Ok(!node_may_raise_impl(raw(Some(expr)))?
+            Ok(!node_may_raise_impl(Some(expr))?
                 && !planner::is_volatile(Some(expr))?
                 && pgexpr_plan_ok(raw_root(self.root), expr.as_ptr().cast())?)
         };

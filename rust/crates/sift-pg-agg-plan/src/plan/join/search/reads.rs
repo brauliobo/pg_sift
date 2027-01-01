@@ -45,7 +45,7 @@ fn may_vary(root: Root<'_>, nested: bool) -> Found {
         level = if nested { None } else { current.parent_root() };
     }
     if !root.plan_params().is_empty()
-        || safety::planned_query_has_outer_refs_impl(root.as_ptr().cast())?
+        || safety::planned_query_has_outer_refs_impl(root)?
         || planner::is_volatile(Some(query.node()))?
     {
         return Ok(true);
@@ -175,7 +175,7 @@ impl FactReads<'_> {
             && outer
             && let Some(info) = o.param_info()
         {
-            st.o_ppi_may_raise = safety::rinfos_may_raise_impl(info.ppi_clauses().as_ptr().cast())?;
+            st.o_ppi_may_raise = safety::rinfos_may_raise_impl(info.ppi_clauses())?;
         }
         if self.probe.is_none() && st.o_param_null {
             let root = u64_p(self.root.as_ptr());

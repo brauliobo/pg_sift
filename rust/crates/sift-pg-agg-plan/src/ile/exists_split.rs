@@ -240,7 +240,7 @@ impl<'a> Split<'a> {
                         return Ok(true);
                     }
                     self.inner = Some(node);
-                    return Ok(!node_quiet_impl(expr.as_ptr().cast())?);
+                    return Ok(!node_quiet_impl(Some(expr))?);
                 }
             }
         }
@@ -329,7 +329,7 @@ fn raises_beside_exists(expr: Expr<'_>) -> Result<bool, SiftError> {
             }
             Ok(MutAction::Recurse)
         })?;
-        node_may_raise_impl(stripped).map(Some)
+        node_may_raise_impl(crate::pg::planner_node(&stripped)).map(Some)
     })
 }
 fn late_argument(expr: PgRef<'_, Node>) -> Result<bool, SiftError> {

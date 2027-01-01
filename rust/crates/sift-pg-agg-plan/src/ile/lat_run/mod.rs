@@ -120,12 +120,12 @@ impl LatPlanHost for IleLatHost<'_> {
             let jt = crate::pg::node_ptr(fields::query((q).cast())[3]);
             stored
                 && ((rfl >> 18) & 1) == 0
-                && !rte_has_rls_impl(q, rte, false)?
+                && !rte_has_rls_impl(crate::pg::required_node(&q)?, crate::pg::planner_node(&rte), false)?
                 && native::children_ptr(relid)?.is_null()
                 && native_ast::volatile(tl.cast_const())? == 0
                 && native_ast::volatile(jt.cast_const())? == 0
-                && !node_may_raise_impl(tl.cast())?
-                && !node_may_raise_impl(jt.cast())?
+                && !node_may_raise_impl(crate::pg::planner_node(&tl.cast()))?
+                && !node_may_raise_impl(crate::pg::planner_node(&jt.cast()))?
         } else {
             false
         };
@@ -289,13 +289,14 @@ impl LatPlanHost for IleLatHost<'_> {
         for ri in self.lateral.joininfo().of::<sys::RestrictInfo>() {
             let item = ri.as_ptr().cast::<PgNode>();
             let cl = crate::pg::node_ptr(native::restriction_raw(item)?[0]);
-            jb |= node_may_raise_impl(cl.cast())? || native_ast::volatile(cl.cast_const())? != 0;
+            jb |= node_may_raise_impl(crate::pg::planner_node(&cl.cast()))?
+                || native_ast::volatile(cl.cast_const())? != 0;
         }
         let subroot = u64_ptr::<PgNode>(fields::relation(self.lateral.as_ptr().cast())[2]);
         let sb = if !any_v && !jb && mode == (SAGG_J_LEFT_EQUI as i32) {
             native_ast::volatile(subq.cast())? != 0
-                || agg_planned_dim_may_raise(self.home.as_ptr().cast(), subq)
-                || (!subroot.is_null() && planned_query_may_raise_impl(subroot.cast())?)
+                || agg_planned_dim_may_raise(self.home, crate::pg::planner_node(&subq))
+                || (!subroot.is_null() && planned_query_may_raise_impl(crate::pg::required_node(&subroot.cast())?)?)
         } else {
             false
         };
@@ -568,7 +569,7 @@ impl LatPlanHost for IleLatHost<'_> {
         for item in crate::plan::host::client::list_ptrs(self.sh.resid.cast()) {
             let riw = native::restriction_raw(item)?;
             if (riw[6] & 1) == 0
-                && !node_may_raise_impl(u64_ptr(riw[0]))?
+                && !node_may_raise_impl(crate::pg::planner_node(&u64_ptr(riw[0])))?
                 && native_ast::volatile((riw[0]) as *const _)? == 0
             {
                 kquals = native::change_ptr(kquals, 7, riw[0], 0)?.cast();
@@ -622,7 +623,7 @@ impl LatPlanHost for IleLatHost<'_> {
     fn unkeyed_raises(&mut self) -> Result<bool, SiftError> {
         let rel = self.used_dim(false).rel;
         let subroot = u64_ptr::<PgNode>(fields::relation((rel).cast())[2]);
-        Ok(!subroot.is_null() && planned_query_may_raise_impl(subroot.cast())?)
+        Ok(!subroot.is_null() && planned_query_may_raise_impl(crate::pg::required_node(&subroot.cast())?)?)
     }
     fn gate_roles(&mut self, probed: bool) -> Result<(bool, bool, Vec<bool>, Vec<i32>), SiftError> {
         let has_gates = !self.dims[0].gates.is_null();

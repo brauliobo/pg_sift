@@ -81,8 +81,8 @@ fn rewrite_in_sublink(
     let q = query.as_ptr().cast();
     if query_outer_refs_impl(crate::pg::opt_abi(Some(query)))?
         || contain_volatile(q)?
-        || query_expr_may_raise_impl(sub.as_ptr().cast(), q)?
-        || query_reads_rls_impl(q)?
+        || query_expr_may_raise_impl(sub, crate::pg::planner_node(&q))?
+        || query_reads_rls_impl(crate::pg::planner_node(&q))?
         || query_has_tablesample(query, None)?
     {
         return Ok(ptr::null_mut());
@@ -174,10 +174,10 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
     let filter = jt.quals().map_or(ptr::null_mut(), |n| n.as_ptr().cast());
     let on = join.quals().map_or(ptr::null_mut(), |n| n.as_ptr().cast());
     if !lk_rte_ok(q, rte)?
-        || query_qual_may_raise_impl(q.as_ptr().cast(), filter)?
+        || query_qual_may_raise_impl(q, crate::pg::planner_node(&filter))?
         || i32::from(rte.relkind() as u8) == RELKIND_PARTITIONED_TABLE
         || (rte.inh() && crate::plan::host::pg::has_subclass(u64::from(rte.relid()))? != 0)
-        || !node_quiet_impl(on)?
+        || !node_quiet_impl(crate::pg::planner_node(&on))?
         || f.funcid() != F_JSONB_ARRAY_ELEMENTS
     {
         return Ok(false);
@@ -285,9 +285,9 @@ fn rewrite_exists_sublink(query: PgRef<'_, pg::Query>) -> Result<bool, SiftError
     }
     let tl = query.target_list().as_ptr().cast();
     if crate::plan::host::pg::ast_sublink(tl)? != 0
-        || outer_refs_node_impl(tl, 1)?
+        || outer_refs_node_impl(crate::pg::planner_node(&tl), 1)?
         || contain_volatile(tl)?
-        || query_expr_may_raise_impl(query.as_ptr().cast(), tl)?
+        || query_expr_may_raise_impl(query, crate::pg::planner_node(&tl))?
     {
         return Ok(false);
     }
@@ -361,9 +361,9 @@ fn adopt_initplan_ok(
     plan: PgRef<'_, pg::SubPlan>,
 ) -> Result<bool, SiftError> {
     let Some((sub, query)) = planned_as(root, plan) else { return Ok(false) };
-    Ok(initplan_ok_impl(root.as_ptr().cast(), crate::pg::planner_node(&param.as_ptr().cast()))?
+    Ok(initplan_ok_impl(root, crate::pg::planner_node(&param.as_ptr().cast()))?
         && plan.sub_link_type() == pg::SubLinkType::ARRAY_SUBLINK
-        && !query_reads_rls_impl(query.as_ptr().cast())?
+        && !query_reads_rls_impl(Some(query))?
         && !query_has_tablesample(query, Some(sub))?)
 }
 pub(super) struct InitPlans<'a> {

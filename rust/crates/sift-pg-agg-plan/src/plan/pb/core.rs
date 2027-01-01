@@ -268,7 +268,10 @@ pub fn plan_fact_ok_rs(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<boo
         return Ok(false);
     }
     if query_has_rls_root_impl(crate::pg::planner_node(&root.as_ptr().cast()))?
-        || !rel_security_ok_impl(root.as_ptr(), rel.as_ptr())?
+        || !rel_security_ok_impl(
+            crate::pg::required_node(&root.as_ptr().cast())?,
+            crate::pg::planner_node(&rel.as_ptr().cast()),
+        )?
         || reads_other_score_rs(sys_ref(root), fact.relid())?
     {
         return Ok(false);
@@ -320,7 +323,10 @@ pub fn plan_shape_rs(
     if entry.rtekind() != sys::RTEKind::RTE_RELATION || entry.tablesample().is_some() {
         return Ok(false);
     }
-    if !rel_security_ok_impl(root.as_ptr(), input_rel.as_ptr())? {
+    if !rel_security_ok_impl(
+        crate::pg::required_node(&root.as_ptr().cast())?,
+        crate::pg::planner_node(&input_rel.as_ptr().cast()),
+    )? {
         return Ok(false);
     }
     let partitioned = u64::from(entry.relkind() as u8) == RELKIND_PARTITIONED_TABLE;

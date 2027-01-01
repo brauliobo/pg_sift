@@ -807,7 +807,7 @@ impl<'pg> FlatRewriteHost for PgCteHost<'pg> {
         crate::plan::host::pg::nonjunk_count(tlist.cast()).map_or(0, |n| n as usize)
     }
     fn node_may_raise(&mut self, n: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        Ok(safety::node_may_raise_impl(n.cast())?)
+        Ok(safety::node_may_raise_impl(crate::pg::planner_node(&n.cast()))?)
     }
     fn contain_vars_lvl1(&mut self, n: NodeOpt<'pg>) -> Result<bool, SiftError> {
         Ok(crate::plan::host::pg::ast_vars_at_level((n.node()).cast(), 1)? != 0)

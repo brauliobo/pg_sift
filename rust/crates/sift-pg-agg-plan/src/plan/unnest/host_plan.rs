@@ -155,7 +155,7 @@ pub(crate) use crate::ile::safety::node_may_raise_impl as agg_node_may_raise;
 pub fn elem_where_may_raise(ew: PgListRef<'_, sift_pg_sys::pg::Node>) -> Result<bool, SiftError> {
     for q in crate::plan::unnest::host::list_ptrs(ew.as_ptr().cast()) {
         let target = if node_inspect(q)?.tag == TAG_LIST { list_first(q.cast())? } else { q };
-        if agg_node_may_raise(target.cast())? {
+        if agg_node_may_raise(crate::pg::planner_node(&target.cast()))? {
             return Ok(true);
         }
     }

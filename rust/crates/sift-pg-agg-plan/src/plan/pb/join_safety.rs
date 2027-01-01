@@ -56,11 +56,7 @@ fn rinfos_memoize_may_raise(root: Root<'_>, rinfos: PgListRef<'_, sys::Node>) ->
             && let Some(cl) = ri.clause()
             && cl.cast::<sys::SubPlan>().is_none()
         {
-            if crate::ile::safety::planned_expr_may_raise_after_impl(
-                root.as_ptr().cast(),
-                cl.as_ptr().cast(),
-                ptr::null_mut(),
-            )? {
+            if crate::ile::safety::planned_expr_may_raise_after_impl(root, Some(cl), None)? {
                 return Ok(true);
             }
         }

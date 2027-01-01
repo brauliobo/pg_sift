@@ -47,7 +47,7 @@ pub fn varnos(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
     Ok(u64_p(pg::ast_varnos(pb.cast(), a)?))
 }
 pub fn query_reads_rls(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::query_reads_rls_impl(a)?))
+    Ok(u64::from(safety::query_reads_rls_impl(crate::pg::planner_node(&a))?))
 }
 pub fn planned_query_may_raise(a: *mut PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
@@ -56,7 +56,10 @@ pub fn planned_query_may_raise(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(ap.action)
 }
 pub fn planned_rinfos_may_raise(a: NodeOpt<'_>, b: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::planned_rinfos_may_raise_impl(a.as_ptr().cast(), b.cast())?))
+    Ok(u64::from(safety::planned_clauses_raise(
+        crate::pg::required_node(&a.as_ptr().cast())?,
+        crate::pg::planner_list(&b.cast()),
+    )?))
 }
 pub fn rel_has_placeholder(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
@@ -509,13 +512,13 @@ pub fn collation_deterministic(a: u64) -> Result<u64, SiftError> {
     scope_cat_u6(a, 13)
 }
 pub fn node_quiet(a: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::node_quiet_impl(p_u64::<PgNode>(a))?))
+    Ok(u64::from(safety::node_quiet_impl(crate::pg::planner_node(&p_u64::<PgNode>(a)))?))
 }
 pub fn operator_strategy(a: u64, b: u64) -> Result<u64, SiftError> {
     pg::operator_strategy(a, b)
 }
 pub fn node_alone(a: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::node_alone_impl(p_u64::<PgNode>(a))?))
+    Ok(u64::from(safety::node_alone_impl(crate::pg::planner_node(&p_u64::<PgNode>(a)))?))
 }
 pub fn deterministic(a: u64) -> Result<u64, SiftError> {
     pg::deterministic(a as u32)

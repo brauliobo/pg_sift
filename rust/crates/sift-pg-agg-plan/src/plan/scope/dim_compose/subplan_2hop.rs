@@ -45,10 +45,13 @@ pub fn expr_quiet_or_lookup_subplan(root: *mut PgNode, n: *mut PgNode) -> Result
     if n.is_null() {
         return Ok(true);
     }
-    if node_quiet_impl(n)? {
+    if node_quiet_impl(crate::pg::planner_node(&n))? {
         return Ok(true);
     }
-    if root.is_null() || host_pg::ast_volatile(n)? != 0 || planned_dim_may_raise_impl(root.cast(), n)? {
+    if root.is_null()
+        || host_pg::ast_volatile(n)? != 0
+        || planned_dim_may_raise_impl(crate::pg::required_node(&root.cast())?, crate::pg::planner_node(&n))?
+    {
         return Ok(false);
     }
     unsafe { lookup_subplans_ok(sift_pg_base::pg::planner::live(root)?, sift_pg_base::pg::planner::live(n)?) }

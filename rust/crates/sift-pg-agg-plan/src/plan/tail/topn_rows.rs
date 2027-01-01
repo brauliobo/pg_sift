@@ -5,7 +5,7 @@ use crate::hooks::projection_scan_offered;
 use crate::hooks::{sift_agg_topn_bound, sift_agg_topn_explain, sift_is_score_expr};
 use crate::ile::jsonb::strip_safe_json_casts;
 use crate::ile::keys_src::{sift_agg_table_qual_cost, source_price};
-use crate::ile::safety::{planned_expr_may_raise_after_impl, planned_expr_may_raise_impl};
+use crate::ile::safety::{planned_expr_may_raise_after_impl, planned_expression_raises};
 use crate::ile::util::rel_row_frac_impl;
 use crate::pg::borrow_node;
 use crate::pg::{planner_node, required_node};
@@ -185,9 +185,16 @@ fn rows_quiet(ap: &mut CAggPlan) -> Result<bool, SiftError> {
                 11 => {
                     let node = crate::pg::node_ptr(a);
                     out[0] = u64::from(if b == 1 {
-                        planned_expr_may_raise_after_impl(ap_ro.root.cast(), node, ptr::null_mut())?
+                        planned_expr_may_raise_after_impl(
+                            crate::pg::required_node(&ap_ro.root.cast())?,
+                            crate::pg::planner_node(&node),
+                            None,
+                        )?
                     } else {
-                        planned_expr_may_raise_impl(ap_ro.root.cast(), node)?
+                        planned_expression_raises(
+                            crate::pg::required_node(&ap_ro.root.cast())?,
+                            crate::pg::planner_node(&node),
+                        )?
                     });
                 }
                 12 => {

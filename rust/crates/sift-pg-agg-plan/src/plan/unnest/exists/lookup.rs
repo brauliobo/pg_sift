@@ -122,7 +122,7 @@ pub fn fn_rte_ok(rte: PgRef<'_, pg::RangeTblEntry>) -> Result<bool, SiftError> {
     };
     let Some(arg) = f.args().get(0) else { return Ok(false) };
     let arg = arg.as_ptr().cast();
-    if crate::plan::host::pg::ast_sublink(arg)? != 0 || outer_refs_node_impl(arg, 1)? {
+    if crate::plan::host::pg::ast_sublink(arg)? != 0 || outer_refs_node_impl(crate::pg::planner_node(&arg), 1)? {
         return Ok(false);
     }
     Ok(pull_varnos_of_level(None, unsafe { PgRef::from_raw(arg.cast()) }, 0)?.is_null())
@@ -133,7 +133,7 @@ pub fn lk_rte_ok(sub: PgRef<'_, pg::Query>, rte: PgRef<'_, pg::RangeTblEntry>) -
         && rte.tablesample().is_none()
         && !rte.security_barrier()
         && rte.security_quals().is_empty()
-        && !rte_has_rls_impl(sub.as_ptr().cast(), rte.as_ptr().cast(), false)?)
+        && !rte_has_rls_impl(sub, Some(rte), false)?)
 }
 #[repr(C)]
 struct StripNullingCtx {
@@ -312,8 +312,8 @@ fn match_join_eq(c: PgRef<'_, Node>, fn_rti: u32, lk_rti: u32) -> Result<Option<
     let args = op.args();
     if args.len() != 2
         || crate::plan::host::pg::ast_sublink(c.as_ptr().cast())? != 0
-        || outer_refs_node_impl(c.as_ptr().cast(), 0)?
-        || !node_quiet_impl(c.as_ptr().cast())?
+        || outer_refs_node_impl(Some(c), 0)?
+        || !node_quiet_impl(Some(c))?
     {
         return Ok(None);
     }
@@ -404,7 +404,7 @@ pub fn try_rewrite_join(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) 
         }
         let mut used = RelUse::default();
         used.walk(clause, fn_rti, lk_rti, join_rti)?;
-        if used.join || outer_refs_node_impl(c, 1)? {
+        if used.join || outer_refs_node_impl(crate::pg::planner_node(&c), 1)? {
             return Ok(false);
         }
         if used.lookup {
@@ -417,9 +417,9 @@ pub fn try_rewrite_join(sub: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExpr>) 
                     return Ok(false);
                 }
             } else {
-                if outer_refs_node_impl(c, 0)?
+                if outer_refs_node_impl(crate::pg::planner_node(&c), 0)?
                     || contain_volatile(c)?
-                    || query_qual_may_raise_impl(sub.as_ptr().cast(), c)?
+                    || query_qual_may_raise_impl(sub, crate::pg::planner_node(&c))?
                 {
                     return Ok(false);
                 }

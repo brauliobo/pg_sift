@@ -134,14 +134,22 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             25 => return join_host::structs::restriction(sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(a)), 0),
             26 => {
                 out[0] = u64::from(crate::ile::safety::planned_expr_may_raise_after_impl(
-                    p_u64(a),
-                    crate::pg::node_ptr(b),
-                    core::ptr::null_mut(),
+                    crate::pg::required_node(&p_u64(a))?,
+                    crate::pg::planner_node(&crate::pg::node_ptr(b)),
+                    None,
                 )?)
             }
-            27 => out[0] = u64::from(crate::ile::safety::planned_expr_may_raise_impl(p_u64(a), p_u64(b))?),
+            27 => {
+                out[0] = u64::from(crate::ile::safety::planned_expression_raises(
+                    crate::pg::required_node(&p_u64(a))?,
+                    crate::pg::planner_node(&p_u64(b)),
+                )?)
+            }
             28 => {
-                out[0] = u64::from(crate::ile::safety::planned_rinfos_may_raise_impl(crate::pg::u64_ptr(a), p_u64(b))?)
+                out[0] = u64::from(crate::ile::safety::planned_clauses_raise(
+                    crate::pg::required_node(&crate::pg::u64_ptr(a))?,
+                    crate::pg::planner_list(&p_u64(b)),
+                )?)
             }
             29 => {
                 out[0] = u64::from(crate::plan::pb::join_star::join_dim_quals_raise_rs(
@@ -221,12 +229,12 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             34 => {
                 out[0] = if a != 0 {
                     u64::from(crate::ile::safety::planned_expr_may_raise_after_impl(
-                        p_u64(a),
-                        p_u64(b),
-                        ptr::null_mut(),
+                        crate::pg::required_node(&p_u64(a))?,
+                        crate::pg::planner_node(&p_u64(b)),
+                        None,
                     )?)
                 } else {
-                    u64::from(crate::ile::safety::node_may_raise_impl(p_u64(b))?)
+                    u64::from(crate::ile::safety::node_may_raise_impl(crate::pg::planner_node(&p_u64(b)))?)
                 };
             }
             36 => {

@@ -150,7 +150,11 @@ fn expression(p: &mut CAggPlan, sh: &Shape, d: usize, k: usize, probe: Node<'_>)
         q = list_concat(q, join::actual_clauses(crate::pg::opt_abi(fact.baserestrictinfo().node()))?)?;
     }
     let quals = if q == 0 { ptr::null_mut() } else { pg::ast_ands_explicit(p_u64(q))? };
-    p.kexpr_raises |= crate::ile::safety::planned_expr_may_raise_after_impl(p.root, probe.as_ptr().cast(), quals)?;
+    p.kexpr_raises |= crate::ile::safety::planned_expr_may_raise_after_impl(
+        crate::pg::required_node(&p.root.cast())?,
+        Some(probe),
+        crate::pg::planner_node(&quals),
+    )?;
     Ok(true)
 }
 fn probe_key(p: &mut CAggPlan, sh: &Shape, d: usize, k: usize, probe: Node<'_>) -> Found {
@@ -270,7 +274,7 @@ fn seed_series(p: &mut CAggPlan, sh: &Shape, series: PgRef<'_, sys::FuncExpr>) -
         }
         p.kexpr_raises |= match p.inputs().planner {
             Some(root) => crate::ile::safety::planned_expression_raises(root, Some(bound))?,
-            None => crate::ile::safety::node_may_raise_impl(e.as_ptr().cast())?,
+            None => crate::ile::safety::node_may_raise_impl(Some(e))?,
         };
     }
     Ok(true)

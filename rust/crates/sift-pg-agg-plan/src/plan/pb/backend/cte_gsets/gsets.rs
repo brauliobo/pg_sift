@@ -465,7 +465,10 @@ fn new_plan<'a>(group: &GroupPlan<'a>, members: bool, mode: u16, option: u16) ->
 }
 pub(crate) fn can_raise(query: NodeOpt<'_>, aggregate: NodeOpt<'_>, args: NodeOpt<'_>) -> Result<bool, SiftError> {
     Ok(unsafe { pg_try_call(|| u64::from(agg_aggref_raises(aggregate.as_ptr().cast()))) }? != 0
-        || safety::query_expr_may_raise_impl(query.as_ptr(), args.as_ptr())?)
+        || safety::query_expr_may_raise_impl(
+            crate::pg::required_node(&query.as_ptr().cast())?,
+            crate::pg::planner_node(&args.as_ptr().cast()),
+        )?)
 }
 pub(crate) fn is_score(expr: NodeOpt<'_>, relation: u64) -> Result<bool, SiftError> {
     Ok(unsafe {

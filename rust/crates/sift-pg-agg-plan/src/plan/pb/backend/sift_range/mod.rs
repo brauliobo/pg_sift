@@ -65,7 +65,10 @@ pub fn elem_op(ty: u32, strat: i64) -> Result<u64, SiftError> {
 }
 pub fn unsafe_relation(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo, relid: u64) -> Result<u64, SiftError> {
     let hit = crate::ile::safety::query_has_rls_root_impl(planner_node(&root.cast()))?
-        || !crate::ile::safety::rel_security_ok_impl(root, rel)?
+        || !crate::ile::safety::rel_security_ok_impl(
+            crate::pg::required_node(&root.cast())?,
+            crate::pg::planner_node(&rel.cast()),
+        )?
         || unsafe { sift_agg_reads_other_score(PgRef::from_raw(root.cast()), (relid) as u32) }.map(u64::from)? != 0;
     Ok(u64::from(hit))
 }

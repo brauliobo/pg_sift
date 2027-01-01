@@ -66,7 +66,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
     fn spine_fold_blocked(&mut self, n: Self::Node, depth: i32) -> Result<bool, SiftError> {
         let p = n.as_ptr();
         Ok(planner_replaces(p.cast())?
-            || safety::outer_refs_node_impl(p, depth)?
+            || safety::outer_refs_node_impl(crate::pg::planner_node(&p), depth)?
             || self.contain_volatile(n)?
             || !no_sql_func(Some(n))?)
     }
@@ -271,7 +271,12 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         for rte in self.cells(self.query_info(check.query).rtable).flatten() {
             for fld in [FD_RTE_FUNCS, FD_RTE_VALUES, FD_RTE_SEC_QUALS, FD_RTE_TABLESAMPLE, FD_RTE_TABLEFUNC] {
                 let v = fd_ptr(rte.as_ptr(), fld);
-                if !v.is_null() && safety::query_expr_may_raise_impl(check.no_quals.as_ptr(), v)? {
+                if !v.is_null()
+                    && safety::query_expr_may_raise_impl(
+                        crate::pg::required_node(&check.no_quals.as_ptr().cast())?,
+                        crate::pg::planner_node(&v),
+                    )?
+                {
                     return Ok(true);
                 }
             }
@@ -300,7 +305,9 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         }
         let lc = super::leaf::child(Some(check.query), FD_Q_LIMIT_CNT);
         let lo = super::leaf::child(Some(check.query), FD_Q_LIMIT_OFF);
-        if safety::limit_raises_impl(lc.node())? || safety::limit_raises_impl(lo.node())? {
+        if safety::limit_raises_impl(crate::pg::planner_node(&lc.node()))?
+            || safety::limit_raises_impl(crate::pg::planner_node(&lo.node()))?
+        {
             return Ok(true);
         }
         let l5 = crate::plan::bridge::pg_ast::pg_list_from([
@@ -310,7 +317,8 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
             lo,
             lc,
         ])?;
-        let qr = safety::query_qual_may_raise_impl(chk, l5.node())?;
+        let qr =
+            safety::query_qual_may_raise_impl(crate::pg::required_node(&chk)?, crate::pg::planner_node(&l5.node()))?;
         p_list_free(l5.node());
         Ok(qr)
     }
@@ -322,7 +330,7 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         float_fold: bool,
     ) -> Result<bool, SiftError> {
         let chk = check.query.as_ptr();
-        if !skip_tlist && safety::query_sorts_raise_impl(chk)? {
+        if !skip_tlist && safety::sorts_raise(crate::pg::required_node(&chk)?)? {
             return Ok(true);
         }
         postagg_raises(Some(check.query), skip_tlist, rest_only, float_fold)

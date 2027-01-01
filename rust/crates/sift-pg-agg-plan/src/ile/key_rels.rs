@@ -105,21 +105,21 @@ pub(super) fn raw_root(root: Root<'_>) -> *mut HostPlannerInfo {
     root.as_ptr().cast()
 }
 pub(super) fn may_raise(expr: Expr<'_>) -> Result<bool, SiftError> {
-    node_may_raise_impl(raw(expr))
+    node_may_raise_impl(expr)
 }
 /// Raises no error, and gives the same result each time.
 pub(super) fn is_steady(expr: Expr<'_>) -> Result<bool, SiftError> {
     Ok(!may_raise(expr)? && !planner::is_volatile(expr)?)
 }
 fn is_closed(expr: Expr<'_>) -> Result<bool, SiftError> {
-    Ok(!planner::has_subplans(expr)? && !has_any_param_impl(raw(expr))?)
+    Ok(!planner::has_subplans(expr)? && !has_any_param_impl(expr)?)
 }
 /// Reads only columns of relations that `map` gives a new index.
 pub(super) fn is_mapped(expr: Expr<'_>, map: &[u32]) -> Result<bool, SiftError> {
     Ok(remap_columns_impl(expr, map)?.1)
 }
 pub(super) fn has_rls(root: Root<'_>, entry: PgRef<'_, sys::RangeTblEntry>) -> Result<bool, SiftError> {
-    root_rte_has_rls_impl(crate::pg::planner_node(&raw_root(root).cast()), entry.as_ptr().cast())
+    root_rte_has_rls_impl(Some(root), Some(entry))
 }
 pub(super) fn clauses<'a>(list: PgListRef<'a, Node>) -> impl Iterator<Item = Clause<'a>> {
     list.of::<sys::RestrictInfo>()
@@ -193,7 +193,7 @@ fn is_steady_filter(root: Root<'_>, rel: Rel<'_>) -> Result<bool, SiftError> {
         _ => false,
     };
     let filters = rel.baserestrictinfo();
-    Ok(source && !rinfos_may_raise_impl(filters.as_ptr().cast())? && !planner::is_volatile(filters.node())?)
+    Ok(source && !rinfos_may_raise_impl(filters)? && !planner::is_volatile(filters.node())?)
 }
 
 fn ties_scope(clause: Clause<'_>, all: &RelSet, rel: Rel<'_>) -> Result<bool, SiftError> {
@@ -230,7 +230,7 @@ fn is_steady_scope(root: Root<'_>, rel: Rel<'_>) -> Result<bool, SiftError> {
         sys::RTEKind::RTE_VALUES => is_steady_values(entry, 0)?,
         _ => false,
     };
-    if !source || rinfos_may_raise_impl(rel.baserestrictinfo().as_ptr().cast())? {
+    if !source || rinfos_may_raise_impl(rel.baserestrictinfo())? {
         return Ok(false);
     }
     for clause in clauses(rel.baserestrictinfo()) {

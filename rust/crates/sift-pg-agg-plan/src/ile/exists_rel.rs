@@ -292,7 +292,7 @@ pub(super) fn exists_plain_rel_dim_impl<'a>(
     // SAFETY: the planner state, the new query and the entry it is named after are live.
     let planned = unsafe { planner::plan_subquery(root, planner::live(dq)?, planner::entry_name(rte)?)? };
     let sub: *mut sift_abi::PgNode = planned.as_ptr().cast();
-    if planned_query_may_raise_impl(sub.cast())? {
+    if planned_query_may_raise_impl(crate::pg::required_node(&sub.cast())?)? {
         single_refused(AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "plain relation lookup subquery may raise")?;
         return Ok(PlainRelDim::Refused);
     }

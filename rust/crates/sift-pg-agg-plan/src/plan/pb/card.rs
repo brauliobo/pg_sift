@@ -378,7 +378,7 @@ pub fn may_leak(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<bool, Sift
         return Ok(true);
     }
     let rte = planner.zip(sys_ref(rel)).and_then(|(p, rel)| p.rte(rel.relid()));
-    Ok(root_rte_has_rls_impl(planner_node(&root.as_ptr().cast()), rte.as_ptr().cast())?)
+    Ok(root_rte_has_rls_impl(planner_node(&root.as_ptr().cast()), rte)?)
 }
 fn zero_pred() -> SiftCardPred {
     SiftCardPred {

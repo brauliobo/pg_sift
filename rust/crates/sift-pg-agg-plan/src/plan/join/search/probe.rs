@@ -40,11 +40,7 @@ fn nest(root: Root<'_>, jp: PgRef<'_, sys::JoinPath>, mut inner: Path<'_>, fact:
         let Some(clause) = ri.clause() else { return Ok(false) };
         return Ok(clause.tag() == sys::NodeTag::T_OpExpr
             && ri.clause_relids().contains(fact)
-            && safety::planned_expr_may_raise_after_impl(
-                root.as_ptr().cast(),
-                clause.as_ptr().cast(),
-                core::ptr::null_mut(),
-            )?);
+            && safety::planned_expr_may_raise_after_impl(root, Some(clause), None)?);
     }
     let scan = inner.cast::<sys::MaterialPath>().and_then(|m| m.subpath()).unwrap_or(inner);
     let clauses = jp.joinrestrictinfo();

@@ -487,12 +487,7 @@ fn place_other(
         .clause()
         .and_then(|cl| cl.cast::<sys::Const>())
         .is_some_and(|c| c.consttype() == OID_BOOL && !c.constisnull() && c.constvalue() != 0);
-    let pd_raises = is_pd
-        && crate::ile::safety::planned_expr_may_raise_after_impl(
-            root.as_ptr().cast(),
-            ri_r.clause().map_or(ptr::null_mut(), |n| n.as_ptr().cast()),
-            ptr::null_mut(),
-        )?;
+    let pd_raises = is_pd && crate::ile::safety::planned_expr_may_raise_after_impl(root, ri_r.clause(), None)?;
     let req_m = bms_relmask(ri_r.required_relids());
     let cl_m = bms_relmask(ri_r.clause_relids());
     let ou_m = bms_relmask(ri_r.outer_relids());
@@ -581,7 +576,7 @@ pub fn join_clauses(
                 let r0 = join_host::structs::restriction(sift_pg_base::pg::borrow::PgRef::from_raw(ri.cast()), 0)?;
                 if ri != sq.cast()
                     && ((r0[1] >> 3) & 1) == 0
-                    && crate::ile::safety::node_may_raise_impl(crate::pg::node_ptr(r0[0]))?
+                    && crate::ile::safety::node_may_raise_impl(crate::pg::planner_node(&crate::pg::node_ptr(r0[0])))?
                 {
                     let cc = crate::plan::host::pg::qual_cost(crate::pg::node_ptr(r0[0]), root, i64::from(1 == 0))?;
                     if !join_subqual_cost_ok(sqc.startup, sqc.per_tuple, cc.startup, cc.per_tuple) {
@@ -601,9 +596,9 @@ pub fn join_clauses(
                         .and_then(join_host::ext::exists_subplan)
                         .is_none()
                     && crate::ile::safety::planned_expr_may_raise_after_impl(
-                        root.cast(),
-                        crate::pg::node_ptr(r0[0]),
-                        core::ptr::null_mut(),
+                        crate::pg::required_node(&root.cast())?,
+                        crate::pg::planner_node(&crate::pg::node_ptr(r0[0])),
+                        None,
                     )?
                 {
                     return Ok(false);

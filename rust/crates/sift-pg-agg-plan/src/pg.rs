@@ -69,3 +69,8 @@ pub(crate) fn required_node<T: nodes::PgNodeType>(
 pub(crate) fn planner_operator(node: &*mut sift_abi::PgNode) -> Option<borrow::PgRef<'_, sift_pg_sys::pg::OpExpr>> {
     planner_node::<sift_pg_sys::pg::Node>(node)?.operator().map(|(_, op)| op)
 }
+
+#[cfg(feature = "host-pg")]
+pub(crate) fn planner_list(node: &*mut sift_abi::PgNode) -> borrow::PgListRef<'_, sift_pg_sys::Node> {
+    planner_node::<sift_pg_sys::Node>(node).and_then(borrow::PgRef::list).unwrap_or(borrow::PgListRef::NIL)
+}

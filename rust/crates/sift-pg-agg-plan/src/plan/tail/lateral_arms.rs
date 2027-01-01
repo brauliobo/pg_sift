@@ -452,7 +452,7 @@ fn lu_ext_dispatch(
             let masked =
                 mask_uncond_mut(crate::plan::host::cte::expressions::copy_node(a_opt)?, unsafe { borrow_node(uc) })?
                     .node();
-            out[0] = u64::from(crate::ile::safety::node_may_raise_impl(masked)?);
+            out[0] = u64::from(crate::ile::safety::node_may_raise_impl(crate::pg::planner_node(&masked))?);
             list_free(uc)?;
         }
         218 => {

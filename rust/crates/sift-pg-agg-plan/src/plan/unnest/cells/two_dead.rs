@@ -103,7 +103,7 @@ unsafe fn expr_false_when_mapped(
             return expr_true_when_mapped(PgRef::from_raw(ni.ptrs[0].cast()), x, mapped_rcol_io);
         }
         if !exact && ni.tag == TAG_BOOLEXPR && ni.i32s[0] == AND_EXPR {
-            if agg_node_may_raise(s.cast())? || contain_volatile(s.cast())? {
+            if agg_node_may_raise(crate::pg::planner_node(&s.cast()))? || contain_volatile(s.cast())? {
                 return Ok(false);
             }
             for item in crate::plan::unnest::host::list_ptrs(ni.ptrs[0].cast()) {
@@ -154,14 +154,14 @@ fn dead_left_ok(x: &CSiftAggExt, d: usize, mapped_rcol_io: &mut c_int) -> Result
     if xd.mode != SAGG_J_LEFT_EQUI || xd.nkeys < 1 {
         return Ok(false);
     }
-    if agg_node_may_raise(x.on[d].cast())? || contain_volatile(x.on[d].cast_const().cast())? {
+    if agg_node_may_raise(crate::pg::planner_node(&x.on[d].cast()))? || contain_volatile(x.on[d].cast_const().cast())? {
         return Ok(false);
     }
     let klen = list_len(x.kexpr.cast())?;
     for k in 0..xd.nkeys as usize {
         if xd.kx[k] > 0 && xd.kx[k] <= klen {
             let ke = list_nth(x.kexpr.cast(), xd.kx[k] - 1)?;
-            if agg_node_may_raise(ke.cast())? || contain_volatile(ke)? {
+            if agg_node_may_raise(crate::pg::planner_node(&ke.cast()))? || contain_volatile(ke)? {
                 return Ok(false);
             }
         }

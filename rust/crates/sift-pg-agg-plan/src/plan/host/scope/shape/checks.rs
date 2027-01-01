@@ -10,7 +10,7 @@ use crate::plan::qual::jsonb;
 use crate::plan::tail::rows_out;
 use core::ptr;
 use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::pg_try_call;
 
 pub(crate) fn type_class(node: u64) -> Result<u64, SiftError> {
@@ -25,25 +25,35 @@ pub(crate) fn type_class(node: u64) -> Result<u64, SiftError> {
 }
 
 pub(crate) fn query_expr_raises(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::query_expr_may_raise_impl(node.cast(), other.cast())?))
+    Ok(u64::from(safety::query_expr_may_raise_impl(
+        crate::pg::required_node(&node.cast())?,
+        crate::pg::planner_node(&other.cast()),
+    )?))
 }
 pub(crate) fn query_qual_raises(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::query_qual_may_raise_impl(node.cast(), other.cast())?))
+    Ok(u64::from(safety::query_qual_may_raise_impl(
+        crate::pg::required_node(&node.cast())?,
+        crate::pg::planner_node(&other.cast()),
+    )?))
 }
 pub(crate) fn sorts_raise(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::query_sorts_raise_impl(node.cast())?))
+    Ok(u64::from(safety::sorts_raise(crate::pg::required_node(&node.cast())?)?))
 }
 pub(crate) fn query_reads_rls(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::query_reads_rls_impl(node.cast())?))
+    Ok(u64::from(safety::query_reads_rls_impl(crate::pg::planner_node(&node.cast()))?))
 }
 pub(crate) fn rte_has_rls(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::rte_has_rls_impl(node.cast(), other.cast(), false)?))
+    Ok(u64::from(safety::rte_has_rls_impl(
+        crate::pg::required_node(&node.cast())?,
+        crate::pg::planner_node(&other.cast()),
+        false,
+    )?))
 }
 pub(crate) fn query_one_row(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::query_one_row_impl(node.cast())?))
+    Ok(u64::from(safety::query_one_row_impl(crate::pg::required_node(&node.cast())?)?))
 }
 pub(crate) fn query_extern_param(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::query_has_extern_param_impl(node.cast())?))
+    Ok(u64::from(safety::query_has_extern_param_impl(crate::pg::planner_node(&node.cast()))?))
 }
 pub(crate) fn body_raises(
     node: NodeOpt<'_>,
@@ -53,44 +63,54 @@ pub(crate) fn body_raises(
     fifth: u64,
 ) -> Result<u64, SiftError> {
     Ok(u64::from(safety::cte_body_expr_may_raise_stack_impl(
-        node.cast(),
-        other.cast(),
-        third.cast(),
-        fourth.cast(),
+        crate::pg::planner_list(&node.cast()),
+        crate::pg::planner_node(&other.cast()),
+        crate::pg::planner_node(&third.cast()),
+        crate::pg::planner_list(&fourth.cast()),
         fifth != 0,
     )?))
 }
 pub(crate) fn agg_raises(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::safety::aggref_raises_impl(node.node())?))
+    Ok(u64::from(crate::ile::safety::aggref_raises_impl(crate::pg::planner_node(&node.node()))?))
 }
 pub(crate) fn limit_raises(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::limit_raises_impl(node.cast())?))
+    Ok(u64::from(safety::limit_raises_impl(crate::pg::planner_node(&node.cast()))?))
 }
 pub(crate) fn rte_raises(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::rte_raises_itself_impl(node.cast())?))
+    Ok(u64::from(safety::rte_raises_itself_impl(crate::pg::planner_node(&node.cast()))?))
 }
 
 pub(crate) fn node_quiet(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::node_quiet_impl(node.node())?))
+    Ok(u64::from(safety::node_quiet_impl(crate::pg::planner_node(&node.node()))?))
 }
 
 pub(crate) fn has_param(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::has_any_param_impl(node.cast())?))
+    Ok(u64::from(safety::has_any_param_impl(crate::pg::planner_node(&node.cast()))?))
 }
 pub(crate) fn exec_param(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::node_has_exec_param_impl(node.cast())?))
+    Ok(u64::from(safety::node_has_exec_param_impl(crate::pg::planner_node(&node.cast()))?))
 }
 pub(crate) fn user_compared(node: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::type_user_compared_impl(node as u32)?))
 }
 pub(crate) fn sort_raises(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::sort_raises_impl(node.cast(), other.cast())?))
+    Ok(u64::from(safety::sort_raises(
+        crate::pg::planner_list(&node.cast()),
+        crate::pg::planner_list(&other.cast()),
+    )?))
 }
 pub(crate) fn planned_raises(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::planned_expr_may_raise_impl(node.cast(), other.cast())?))
+    Ok(u64::from(safety::planned_expression_raises(
+        crate::pg::required_node(&node.cast())?,
+        crate::pg::planner_node(&other.cast()),
+    )?))
 }
 pub(crate) fn virtual_opt(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::planned_virtual_opt_impl(node.cast(), other.cast(), false)?))
+    Ok(u64::from(safety::planned_virtual_opt_impl(
+        crate::pg::planner_node(&node.cast()),
+        crate::pg::planner_node(&other.cast()),
+        false,
+    )?))
 }
 pub(crate) fn has_jsonb(node: u64) -> Result<u64, SiftError> {
     Ok(u64::from(jsonb::expr_has_jsonb(node)?))
@@ -99,13 +119,13 @@ pub(crate) fn number_cast(node: u64) -> Result<u64, SiftError> {
     Ok(u64::from(sift_agg_jsonb_number_cast(node as u32)))
 }
 pub(crate) fn outer_refs(node: NodeOpt<'_>, other: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::safety::outer_refs_node_impl(node.cast(), other as i32)?))
+    Ok(u64::from(crate::ile::safety::outer_refs_node_impl(crate::pg::planner_node(&node.cast()), other as i32)?))
 }
 pub(crate) fn may_raise(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::node_may_raise_impl(node.cast())?))
+    Ok(u64::from(safety::node_may_raise_impl(crate::pg::planner_node(&node.cast()))?))
 }
 pub(crate) fn nonstrict(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::safety::node_nonstrict_impl(node.cast())?))
+    Ok(u64::from(crate::ile::safety::node_nonstrict_impl(crate::pg::planner_node(&node.cast()))?))
 }
 pub(crate) fn type_support(node: u64) -> Result<u64, SiftError> {
     Ok(u64::from(datum::type_native(node as u32)?)
@@ -120,7 +140,7 @@ pub(crate) fn store_ops(node: u64, other: u64) -> Result<*mut PgNode, SiftError>
     Ok(store_ops_for_oid(node as u32, other != 0)?.cast_mut().cast::<PgNode>())
 }
 pub(crate) fn derives_raising(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::safety::query_derives_raising_impl(node.node())?))
+    Ok(u64::from(crate::ile::safety::query_derives_raising_impl(crate::pg::required_node(&node.node())?)?))
 }
 pub(crate) fn dropped_raises(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(unsafe { agg_query_dropped_may_raise(node, other) }.map(u64::from)?)
@@ -132,13 +152,13 @@ pub(crate) fn query_raises(node: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(safety::cte_query_may_raise_impl(node)?))
 }
 pub(crate) fn query_raises_except(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::cte_query_may_raise_except_impl(node, other.as_ptr().cast())?))
+    Ok(u64::from(safety::cte_query_may_raise_except_impl(node, crate::pg::planner_list(&other.as_ptr()))?))
 }
 pub(crate) fn transition_raises(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(unsafe { agg_aggref_trans_raises(node.node().cast_const().cast()) }.map(u64::from)?)
+    Ok(agg_aggref_trans_raises(crate::pg::tagged(node)).map(u64::from)?)
 }
 pub(crate) fn unplanned_raises(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::unplanned_node_may_raise_impl(node.node())?))
+    Ok(u64::from(safety::unplanned_node_may_raise_impl(crate::pg::planner_node(&node.node()))?))
 }
 pub(crate) fn plain_var(node: *mut PgNode) -> Result<u64, SiftError> {
     Ok((ast_helpers::plain_var_impl(node)) as usize as u64)

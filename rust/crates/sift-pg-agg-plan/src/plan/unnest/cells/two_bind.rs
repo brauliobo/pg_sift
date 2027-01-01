@@ -114,7 +114,7 @@ fn foreign_qual(expr: *const PgNode, rel: u32) -> Result<bool, SiftError> {
     Ok(false)
 }
 fn collect_static_qual(out: &mut CSiftTwoDeadLookupPlan, qual: *mut PgList, rti: u32) -> Result<bool, SiftError> {
-    if foreign_qual(qual.cast(), rti)? || !node_quiet_impl(qual.cast())? {
+    if foreign_qual(qual.cast(), rti)? || !node_quiet_impl(crate::pg::planner_node(&qual.cast()))? {
         return Ok(false);
     }
     let copy = pg_copy(qual.cast())?;

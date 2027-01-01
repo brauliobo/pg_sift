@@ -198,7 +198,11 @@ pub fn sift_agg_dim_path(
             let nd = planner::known_distinct_values(root_ref, var.node(), true)?;
             if nd > 0.0 && f64::from(count) <= nd * 0.5 {
                 conds = list_append(conds, cond)?;
-            } else if nd == 0.0 && g.enable_indexscan && d2[5] == 0 && rel_security_ok_impl(root, dim)? {
+            } else if nd == 0.0
+                && g.enable_indexscan
+                && d2[5] == 0
+                && rel_security_ok_impl(crate::pg::required_node(&root.cast())?, crate::pg::planner_node(&dim.cast()))?
+            {
                 let relid = pg_fields::relid(rte.cast()) as u32;
                 let cutoff = sift_rs_dim_sample_cutoff(f64::from_bits(dw[4]));
                 let ixs = u64_ptr::<c_void>(native::rel_paths_raw(dim as *mut _)?[0]);

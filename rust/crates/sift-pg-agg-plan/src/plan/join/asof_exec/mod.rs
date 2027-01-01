@@ -263,10 +263,7 @@ pub fn sift_agg_asof_paths(
         };
         let ok_shape = describe(unsafe { PgRef::from_raw(or.cast()) }, subq, &mut id)?
             && sift_shape_asof(&id.shape, &mut spec) == 0
-            && !crate::ile::safety::root_rte_has_rls_impl(
-                planner_node(&subroot),
-                dim_entry.map_or(core::ptr::null_mut(), |r| r.as_ptr().cast()),
-            )?
+            && !crate::ile::safety::root_rte_has_rls_impl(planner_node(&subroot), dim_entry)?
             && has(id.fact_k)?
             && has(id.fact_ts)?;
         if !ok_shape {
@@ -342,10 +339,7 @@ pub fn sift_agg_asof_paths(
         let lookahead = (or0[0] & 0xff) == 0 && or0[2] == 0 && {
             let outer = join_host::complex::tail::planner_entry(planner, or_id);
             crate::plan::host::inlines::sift_agg_rte_stored(outer)
-                && !crate::ile::safety::root_rte_has_rls_impl(
-                    planner_node(&r.cast()),
-                    outer.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
-                )?
+                && !crate::ile::safety::root_rte_has_rls_impl(planner_node(&r.cast()), outer)?
         };
         let head = list_make_ints(&[
             spec.dir,

@@ -358,7 +358,7 @@ pub fn filter_batch(
     Ok(op_d(10, ap)?.action)
 }
 pub fn node_has_param(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::safety::has_any_param_impl(a0.as_ptr())?))
+    Ok(u64::from(crate::ile::safety::has_any_param_impl(crate::pg::planner_node(&a0.as_ptr().cast()))?))
 }
 pub fn aggsplitquals_text(a0: u64) -> Result<*mut PgNode, SiftError> {
     Ok(fd_ptr(u2p(a0), FD_SIFTAGGSPLITQUALS_TEXT))

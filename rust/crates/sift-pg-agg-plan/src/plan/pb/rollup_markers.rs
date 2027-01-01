@@ -111,7 +111,7 @@ pub fn scope_shape_why_rs(
                     if pg::ast_subplans(cl.as_ptr().cast())? != 0 {
                         return Ok(Some(shape_reason(5)));
                     }
-                    if crate::ile::safety::node_may_raise_impl(cl.as_ptr().cast())? {
+                    if crate::ile::safety::node_may_raise_impl(Some(cl))? {
                         return Ok(Some(shape_reason(5)));
                     }
                 }

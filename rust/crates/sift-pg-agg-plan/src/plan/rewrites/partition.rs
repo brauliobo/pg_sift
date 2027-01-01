@@ -73,8 +73,7 @@ impl<'a> QueryPartitions<'a> {
 
     fn partition_kind(&self, parent: Rel<'a>, rel: Rel<'a>) -> Result<Partition<Rel<'a>>, SiftError> {
         let rte = self.entry(rel.relid())?;
-        let rls =
-            safety::root_rte_has_rls_impl(crate::pg::planner_node(&self.root.as_ptr().cast()), rte.as_ptr().cast())?;
+        let rls = safety::root_rte_has_rls_impl(crate::pg::planner_node(&self.root.as_ptr().cast()), Some(rte))?;
         if rls || self.append_info(rel)?.parent_relid() != parent.relid() {
             return Ok(Partition::Unsupported);
         }
@@ -613,7 +612,7 @@ pub fn partitioned_rel_ok_impl(
         && root.rte(rel.relid()).is_some_and(parent)
         && rel.lateral_relids().iter().next().is_none()
         && !safety::query_has_rls_root_impl(crate::pg::planner_node(&root.as_ptr().cast()))?
-        && safety::rel_security_ok_impl(root.as_ptr().cast(), rel.as_ptr().cast())?
+        && safety::rel_security_ok_impl(root, Some(rel))?
         && !crate::plan::pb::gsets::reads_other_score_rs(Some(root), rel.relid())?)
 }
 

@@ -349,9 +349,9 @@ pub(crate) fn handle_dg_ext(
                     };
                     let call_safe = |func: u32, inputs: *mut u8, result: u32| -> Result<bool, SiftError> {
                         Ok(!crate::ile::safety::planned_support_call_may_raise_impl(
-                            p_u64(a),
+                            crate::pg::required_node(&p_u64(a))?,
                             func,
-                            inputs.cast(),
+                            crate::pg::planner_list(&inputs.cast()),
                             result,
                             coll,
                         )?)

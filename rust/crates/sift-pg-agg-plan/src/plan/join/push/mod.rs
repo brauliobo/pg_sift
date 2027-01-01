@@ -60,7 +60,10 @@ fn plain_table(root_r: PgRef<'_, sys::Node>, rel_r: PgRef<'_, sys::Node>) -> Res
     let entry = join_host::complex::tail::planner_entry(root_r.cast(), u64::from(relid));
     Ok(crate::plan::host::inlines::sift_agg_rte_stored(entry)
         && entry.is_some_and(|r| !r.inh() && r.tablesample().is_none())
-        && crate::ile::safety::rel_security_ok_impl(root.cast(), rel.cast())?)
+        && crate::ile::safety::rel_security_ok_impl(
+            crate::pg::required_node(&root.cast())?,
+            crate::pg::planner_node(&rel.cast()),
+        )?)
 }
 fn join_vars(a_r: PgRef<'_, sys::Node>, b_r: PgRef<'_, sys::Node>, j: &mut PushJoin) -> Result<bool, SiftError> {
     let (a, b): (*mut PgNode, *mut PgNode) = (a_r.as_ptr().cast(), b_r.as_ptr().cast());
@@ -731,15 +734,15 @@ fn fact_rinfos_may_raise(
         }
         let clause = r48[0];
         if crate::ile::safety::planned_expr_may_raise_after_impl(
-            root.cast(),
-            crate::pg::node_ptr(clause),
-            core::ptr::null_mut(),
+            crate::pg::required_node(&root.cast())?,
+            crate::pg::planner_node(&crate::pg::node_ptr(clause)),
+            None,
         )? {
             let stripped = ctx.step(clause)?;
             if crate::ile::safety::planned_expr_may_raise_after_impl(
-                root.cast(),
-                crate::pg::node_ptr(stripped),
-                core::ptr::null_mut(),
+                crate::pg::required_node(&root.cast())?,
+                crate::pg::planner_node(&crate::pg::node_ptr(stripped)),
+                None,
             )? {
                 return Ok(true);
             }

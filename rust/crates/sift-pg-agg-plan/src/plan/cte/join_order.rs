@@ -336,7 +336,7 @@ impl<'p> CteJoinOrderHost for JoinPlans<'p> {
         let rte = rte.as_ptr().cast::<PgNode>();
         let relid = read::rte_relid(crate::pg::planner_node(&rte));
         let relam = pg::relation_am(relid)?;
-        if relam != PG_HEAP_AM_OID || rte_raises_itself_impl(rte)? {
+        if relam != PG_HEAP_AM_OID || rte_raises_itself_impl(crate::pg::planner_node(&rte))? {
             return Ok(false);
         }
         if index_oid != 0 {
@@ -376,7 +376,7 @@ impl<'p> CteJoinOrderHost for JoinPlans<'p> {
     }
     fn rte_raises_itself(&mut self, rte: Node<'p>) -> Result<bool, SiftError> {
         let Some(rte) = rte else { return Ok(false) };
-        rte_raises_itself_impl(rte.as_ptr())
+        rte_raises_itself_impl(crate::pg::planner_node(&rte.as_ptr().cast()))
     }
     fn subplan_is_quiet(&mut self, stmt: Node<'p>, subplan: Node<'p>) -> Result<bool, SiftError> {
         Ok(checks::quiet_subplan(stmt, subplan)? != 0)

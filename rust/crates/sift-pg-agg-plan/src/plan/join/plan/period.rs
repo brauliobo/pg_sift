@@ -82,7 +82,7 @@ fn bound_dimension(root: Root<'_>, shape: &Shape, value: Node<'_>) -> Result<Opt
     {
         quals = pg::ast_actual_clauses(r.baserestrictinfo().as_ptr().cast(), 0)?;
     }
-    let raises = safety::planned_expr_may_raise_after_impl(root.as_ptr().cast(), value.as_ptr().cast(), quals.cast())?;
+    let raises = safety::planned_expr_may_raise_after_impl(root, Some(value), crate::pg::planner_node(&quals.cast()))?;
     if !quals.is_null() {
         list_free(u64_p(quals))?
     }

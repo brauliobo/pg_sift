@@ -578,7 +578,9 @@ pub unsafe fn two_inner_ok(
                 && !covered_jexprs.contains(&c.slot)
             {
                 let e = list_nth(x.jexpr.cast(), c.slot)?;
-                if node_alone_impl(e)? && !agg_node_may_raise(e.cast())? {
+                if node_alone_impl(crate::pg::planner_node(&e))?
+                    && !agg_node_may_raise(crate::pg::planner_node(&e.cast()))?
+                {
                     covered_jexprs.insert(c.slot);
                 }
             }

@@ -262,16 +262,14 @@ pub(crate) fn rte_safety(
     context: Option<PgRef<'_, sys::Query>>,
     is_subquery: bool,
 ) -> Result<bool, SiftError> {
-    let root_p = root.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
-    let relation_p = relation.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
-    let entry_p = entry.map_or(ptr::null_mut(), PgRef::as_ptr);
-    Ok(safety::rte_raises_itself_impl(relation_p)?
-        || safety::planned_dim_may_raise_impl(root_p, entry_p)?
+    let root = root.ok_or_else(|| SiftError::invariant("missing planner for entry"))?;
+    Ok(safety::rte_raises_itself_impl(relation)?
+        || safety::planned_dim_may_raise_impl(root, crate::pg::tagged(entry))?
         || (is_subquery
             && if let Some(q) = quals {
-                safety::planned_query_may_raise_impl(q.as_ptr().cast())?
+                safety::planned_query_may_raise_impl(q)?
             } else {
-                safety::planned_dim_may_raise_impl(root_p, context.map_or(ptr::null_mut(), |c| c.as_ptr().cast()))?
+                safety::planned_dim_may_raise_impl(root, context.map(PgRef::node))?
             }))
 }
 pub(crate) fn equivalences(
@@ -351,7 +349,8 @@ pub(crate) fn equivalences(
     }
     if !rz {
         for &ex in exprs.as_slice() {
-            if safety::planned_dim_may_raise_impl(rt.cast(), ex)? {
+            if safety::planned_dim_may_raise_impl(crate::pg::required_node(&rt.cast())?, crate::pg::planner_node(&ex))?
+            {
                 rz = true;
                 break;
             }

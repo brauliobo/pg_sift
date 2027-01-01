@@ -370,7 +370,7 @@ pub fn keys_order(
                     && native_ast::strategy(u32::from(opno), (u64::from(sopfs[c])) as u32)? as i32
                         == BTEQUAL_STRATEGY_NUMBER
                     && !native::operand_bool(2, rhs, 0, 0, ptr::null_mut())?
-                    && !outer_refs_node_impl(rhs, 0)?
+                    && !outer_refs_node_impl(crate::pg::planner_node(&rhs), 0)?
                     && unsafe { agg_node_alone(rhs.cast()) }
                 {
                     fixed = true;

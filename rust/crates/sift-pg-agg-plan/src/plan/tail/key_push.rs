@@ -164,7 +164,7 @@ impl<'pg> MarkHost for PgCteHost<'pg> {
         Ok(crate::plan::host::pg::ast_vars_at_level(n.node(), 0)? != 0)
     }
     fn reads_rls(&self, q: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        crate::ile::safety::query_reads_rls_impl(q.cast())
+        crate::ile::safety::query_reads_rls_impl(crate::pg::planner_node(&q.cast()))
     }
     fn implicit_ands(&self, n: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
         expressions::implicit_and_list(n)

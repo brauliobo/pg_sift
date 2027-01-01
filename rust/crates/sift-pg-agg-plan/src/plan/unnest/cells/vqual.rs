@@ -134,7 +134,7 @@ fn vqual_param_array_ok(clause: NodeOpt<'_>) -> Result<bool, SiftError> {
         || list_len(cn.ptrs[0].cast())? != 2
         || contain_volatile(clause.as_ptr().cast())?
         || contain_subplans(clause.as_ptr().cast())?
-        || agg_node_may_raise(clause.as_ptr().cast())?
+        || agg_node_may_raise(crate::pg::planner_node(&clause.as_ptr().cast()))?
     {
         return Ok(false);
     }
@@ -181,7 +181,7 @@ pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> Result<b
             }
             if !contain_volatile(clause)?
                 && !contain_subplans(clause.cast())?
-                && !agg_node_may_raise(clause.cast())?
+                && !agg_node_may_raise(crate::pg::planner_node(&clause.cast()))?
                 && vqual_excl_ok(PgRef::from_raw(clause.cast()))?
             {
                 continue;
@@ -192,7 +192,7 @@ pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> Result<b
             let cn = node_inspect(clause)?;
             ok = !contain_volatile(clause)?
                 && !contain_subplans(clause.cast())?
-                && !agg_node_may_raise(clause.cast())?
+                && !agg_node_may_raise(crate::pg::planner_node(&clause.cast()))?
                 && cn.tag == TAG_BOOLEXPR
                 && cn.i32s[0] == OR_EXPR
                 && !cn.ptrs[0].is_null();

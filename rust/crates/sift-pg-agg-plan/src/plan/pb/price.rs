@@ -372,7 +372,7 @@ fn param_zone_clause(ri: PgRef<'_, sys::RestrictInfo>) -> Result<bool, SiftError
     if t == 0 || t == TEXTOID || t == VARCHAROID || t == BPCHAROID {
         return Ok(false);
     }
-    Ok(has_any_param_impl(ri.clause().as_ptr().cast())?)
+    Ok(has_any_param_impl(ri.clause())?)
 }
 pub fn f_prune(
     root: PlanRootOpt<'_>,

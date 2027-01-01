@@ -229,7 +229,7 @@ pub fn emit_collapsed_body_impl<'pg>(
         let iq = agg_inner_quals(PgRef::from_raw(
             (make_from_expr(first_fl.cast(), make_ands_explicit(quals.cast())?)?).cast(),
         ))
-        .map(|p| p.cast::<PgNode>())?;
+        .map(|p| p.map_or(ptr::null_mut(), |n| n.as_ptr().cast::<PgNode>()))?;
         let guard = make_and_qual(range_qual, iq)?;
         let mut bid_var = ptr::null_mut::<PgNode>();
         let mut outputs = ptr::null_mut::<PgNode>();

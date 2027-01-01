@@ -67,7 +67,7 @@ impl Hoist {
     }
 
     fn subplan(&mut self, sp: Node) -> Result<Option<Node>, SiftError> {
-        if !subplan_ok_impl(self.root.cast(), planner_node(&sp))? {
+        if !subplan_ok_impl(crate::pg::required_node(&self.root.cast())?, planner_node(&sp))? {
             return Ok(self.refuse());
         }
         let outer = self.subparams.len();
@@ -82,7 +82,7 @@ impl Hoist {
         let info = native_ast::param(n);
         let kind = info & 0xff;
         let id = i32::from(((info >> 8) & 0xffff) as i16);
-        let initplan = kind == 1 && initplan_ok_impl(self.root.cast(), planner_node(&n))?;
+        let initplan = kind == 1 && initplan_ok_impl(crate::pg::required_node(&self.root.cast())?, planner_node(&n))?;
         Ok(star_hoist_param_ok(kind == 0, kind == 1, self.subparams.contains(&id), initplan))
     }
 
@@ -93,7 +93,7 @@ impl Hoist {
         match pg_fields::tag(n) {
             TAG_ALT_SUBPLAN => {
                 for sp in list_ptrs(fd_ptr(n, FD_ALTERNATIVESUBPLAN_SUBPLANS)) {
-                    if subplan_ok_impl(self.root.cast(), planner_node(&sp))? {
+                    if subplan_ok_impl(crate::pg::required_node(&self.root.cast())?, planner_node(&sp))? {
                         return self.subplan(pg::ast_copy(sp)?);
                     }
                 }
@@ -170,7 +170,8 @@ fn hoisted_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Result<Option<
     let Some(resolved) = hoist(root.cast(), placeholder_above_join(e)?.as_ptr())? else {
         return Ok(None);
     };
-    if safety::planned_expr_may_raise_impl(root, resolved)? {
+    if safety::planned_expression_raises(crate::pg::required_node(&root.cast())?, crate::pg::planner_node(&resolved))?
+    {
         return Ok(None);
     }
     // SAFETY: hoist returns an expression in the planner context.
@@ -238,7 +239,11 @@ fn add_payload(p: &mut CAggPlan, d: usize, attno: i16, typid: u32, varno: u32, e
 }
 
 fn joined_expr_may_raise(p: &CAggPlan, e: Node) -> Result<bool, SiftError> {
-    if p.root.is_null() { safety::node_may_raise_impl(e) } else { safety::planned_virtual_opt_impl(p.root, e, false) }
+    if p.root.is_null() {
+        safety::node_may_raise_impl(crate::pg::planner_node(&e))
+    } else {
+        safety::planned_virtual_opt_impl(crate::pg::planner_node(&p.root.cast()), crate::pg::planner_node(&e), false)
+    }
 }
 
 pub(crate) fn joined_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Result<Option<CSiftAggCol>, SiftError> {

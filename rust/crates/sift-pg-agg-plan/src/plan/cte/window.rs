@@ -21,7 +21,7 @@ impl CteWindowHost for PlannerTree<'_> {
         path_properties::window_target(tlist, resno)
     }
     fn has_outer_ref(&mut self, n: Self::Node) -> Result<bool, SiftError> {
-        crate::ile::safety::outer_refs_node_impl(n.as_ptr(), 0)
+        crate::ile::safety::outer_refs_node_impl(crate::pg::planner_node(&n.as_ptr().cast()), 0)
     }
     fn planner_replaces(&mut self, n: Self::Node) -> Result<bool, SiftError> {
         sift_cte_planner_replaces(Some(n))

@@ -15,7 +15,7 @@ type Found = Result<bool, SiftError>;
 fn null_on_null(node: Node<'_>) -> Found {
     if let Some((OperatorKind::NullIf, op)) = node.operator() {
         let (Some(left), Some(right)) = (op.args().get(0), op.args().get(1)) else { return Ok(false) };
-        return Ok(null_on_null(left)? && !safety::node_nonstrict_impl(right.as_ptr().cast())?);
+        return Ok(null_on_null(left)? && !safety::node_nonstrict_impl(Some(right))?);
     }
     safety::node_null_on_null_impl(crate::pg::planner_node(&node.as_ptr().cast()))
 }

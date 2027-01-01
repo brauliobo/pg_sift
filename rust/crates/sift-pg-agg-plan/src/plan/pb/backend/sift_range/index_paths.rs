@@ -66,8 +66,8 @@ pub fn open_flags(root: *mut PgNode, spec: *mut PgNode) -> Result<OpenFlagsResul
     let ok = np == 0
         && mk.is_null()
         && ti == 0
-        && !safety::node_has_exec_param_impl(iq)?
-        && !safety::node_has_exec_param_impl(vq)?;
+        && !safety::node_has_exec_param_impl(crate::pg::planner_node(&iq))?
+        && !safety::node_has_exec_param_impl(crate::pg::planner_node(&vq))?;
     let sb = fd_get(field_pointer(rt, FD_PLANNERINFO_GLOB), FD_PLANNERGLOBAL_BOUNDPARAMS) == 0
         && fd_ptr(rt, FD_PLANNERINFO_INIT_PLANS).is_null();
     let (un, each) = if !ext.is_null() {

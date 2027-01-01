@@ -71,7 +71,7 @@ pub(super) struct RaiseWalk<'a> {
 }
 
 /// The conditions that hold for each row of a FROM clause.
-pub(super) fn inner_quals<'a>(from: Expr<'a>) -> Result<Expr<'a>, SiftError> {
+pub(crate) fn inner_quals<'a>(from: Expr<'a>) -> Result<Expr<'a>, SiftError> {
     fn add<'a>(node: Expr<'a>, quals: &mut Vec<Item<'a>>) {
         let Some(node) = node else { return };
         if let Some(from) = node.cast::<sys::FromExpr>() {

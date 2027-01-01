@@ -108,12 +108,18 @@ pub(super) fn post_join_safe(plan: &CAggPlan, sh: &CSiftAggJoinShape) -> Found {
     if safety::planned_expression_raises(root, first)?
         || spec_gen_raises(sp)?
         || plan.derive_raises
-        || safety::planned_expr_may_raise_impl(plan.root, sp.filter.cast())?
+        || safety::planned_expression_raises(
+            crate::pg::required_node(&plan.root.cast())?,
+            crate::pg::planner_node(&sp.filter.cast()),
+        )?
         || safety::planned_expression_raises(root, query.having_qual())?
         || sp.derive.iter().take(sp.nderive as usize).any(|d| matches!(d.kind, SVD_ARITH | SVD_NUM_EXPR))
     {
         return Ok(false);
     }
     let stripped = CoveredArms { root, filter }.step(u64_p(query.target_list().as_ptr()))?;
-    Ok(!safety::planned_expr_may_raise_impl(plan.root, p_u64(stripped))?)
+    Ok(!safety::planned_expression_raises(
+        crate::pg::required_node(&plan.root.cast())?,
+        crate::pg::planner_node(&p_u64(stripped)),
+    )?)
 }

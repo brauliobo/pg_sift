@@ -209,7 +209,11 @@ pub unsafe fn sift_agg_fact_numeric_paths(p: *mut c_void) -> Result<*mut c_void,
                     let riw = native::restriction_raw(item)?;
                     if (riw[6] & 1) != 0
                         || native_ast::volatile((riw[0]) as *const _)? != 0
-                        || planned_expr_may_raise_after_impl(root.cast(), u64_ptr(riw[0]), ptr::null_mut())?
+                        || planned_expr_may_raise_after_impl(
+                            crate::pg::required_node(&root.cast())?,
+                            crate::pg::planner_node(&u64_ptr(riw[0])),
+                            None,
+                        )?
                         || !nodes_equal(u64_ptr(riw[0]), pred)?
                     {
                         continue;

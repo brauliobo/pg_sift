@@ -97,11 +97,7 @@ pub(crate) fn probes_raise(
     quals: Option<PgRef<'_, sys::Node>>,
 ) -> Result<bool, SiftError> {
     for probe in dim.probe.iter().take(dim.nkeys as usize) {
-        if safety::planned_expr_may_raise_after_impl(
-            root.as_ptr().cast(),
-            probe.cast_mut().cast(),
-            quals.as_ptr().cast(),
-        )? {
+        if safety::planned_expr_may_raise_after_impl(root, crate::pg::planner_node(&probe.cast_mut().cast()), quals)? {
             return Ok(true);
         }
     }
@@ -112,8 +108,8 @@ pub(crate) fn dimension_quals(
     dim: &crate::plan::abi::join::CSiftAggJoinDim,
     quals: Option<PgRef<'_, sys::Node>>,
 ) -> Result<bool, SiftError> {
-    Ok((rinfos_may_raise_impl(dim.on.cast())?
-        && safety::planned_rinfos_may_raise_impl(root.as_ptr().cast(), dim.on.cast())?)
+    Ok((rinfos_may_raise_impl(crate::pg::planner_list(&dim.on.cast()))?
+        && safety::planned_clauses_raise(root, crate::pg::planner_list(&dim.on.cast()))?)
         || probes_raise(root, dim, quals)?)
 }
 pub(crate) fn element_column(shape: NodeOpt<'_>) -> Result<bool, SiftError> {

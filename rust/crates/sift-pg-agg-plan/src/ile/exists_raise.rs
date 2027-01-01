@@ -4,7 +4,7 @@ use super::key_rels::{
     rels, same,
 };
 use super::native;
-use super::safety::{planned_expr_may_raise_impl, planned_query_may_raise_impl};
+use super::safety::{planned_expression_raises, planned_query_may_raise_impl};
 use crate::abi::consts::SAGG_E_RECORDSET;
 use crate::ile::pg::{cstr_ref, nodes_equal};
 use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
@@ -361,11 +361,10 @@ fn address<T>(node: PgRef<'_, T>) -> u64 {
     u64_p(node.as_ptr())
 }
 fn query_raises(root: Root<'_>) -> Result<bool, SiftError> {
-    planned_query_may_raise_impl(raw_root(root))
+    planned_query_may_raise_impl(root)
 }
 fn expr_raises(root: Root<'_>, expr: Expr<'_>) -> Result<bool, SiftError> {
-    let expr = expr.map_or(core::ptr::null_mut(), |expr| expr.as_ptr().cast());
-    planned_expr_may_raise_impl(raw_root(root), expr)
+    planned_expression_raises(root, expr)
 }
 fn mark_outer_covered(shape: &mut CSiftAggJoinShape) {
     match last_test(shape) {

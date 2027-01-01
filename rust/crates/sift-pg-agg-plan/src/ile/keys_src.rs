@@ -97,7 +97,7 @@ pub fn base_rel_ok_impl(root: Root<'_>, rel: Rel<'_>) -> Result<bool, SiftError>
         || rw[1] != 0
         || r2[5] != 0
         || query_has_rls_root_impl(planner_node(&root.cast()))?
-        || !rel_security_ok_impl(root, rel)?
+        || !rel_security_ok_impl(crate::pg::required_node(&root.cast())?, crate::pg::planner_node(&rel.cast()))?
     {
         return Ok(false);
     }

@@ -143,7 +143,7 @@ fn safe_subplan_walk(n: *const PgNode, own_params: NodeOpt<'_>, bad: &mut bool) 
             || !ni.ptrs[1].is_null()
             || !ni.ptrs[2].is_null()
             || !ni.ptrs[3].is_null()
-            || agg_node_may_raise(ni.ptrs[0].cast())?
+            || agg_node_may_raise(crate::pg::planner_node(&ni.ptrs[0].cast()))?
         {
             *bad = true;
             return Ok(true);
@@ -196,7 +196,7 @@ pub fn cells_pgexpr_ok_inner(e: NodeOpt<'_>) -> Result<bool, SiftError> {
     er.i32s[0] = 7;
     er.arg0 = e.as_ptr();
     if er.execute()?.u64s[0] == 0 {
-        return Ok(!agg_node_may_raise(e.as_ptr().cast())?);
+        return Ok(!agg_node_may_raise(crate::pg::planner_node(&e.as_ptr().cast()))?);
     }
     let mut bad = false;
     let _ = safe_subplan_walk(e.as_ptr().cast(), None, &mut bad)?;
@@ -204,7 +204,7 @@ pub fn cells_pgexpr_ok_inner(e: NodeOpt<'_>) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let stripped = strip_subplans_node(e)?;
-    Ok(!agg_node_may_raise(stripped.cast())?)
+    Ok(!agg_node_may_raise(crate::pg::planner_node(&stripped.cast()))?)
 }
 pub unsafe extern "C" fn sift_agg_cells_pgexpr_ok(e: *const PgNode) -> bool {
     pg_call_ret(false, || cells_pgexpr_ok_inner(unsafe { PgRef::from_raw(e.cast()) }))

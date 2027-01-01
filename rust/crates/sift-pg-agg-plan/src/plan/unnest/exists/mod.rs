@@ -1,6 +1,6 @@
 use crate::ile::exists_split::{exists_test_dim_of_impl, test_dim_of_sp_impl};
 use crate::ile::exists_split::{sift_agg_exists_filters_late, sift_agg_exists_split_values};
-use crate::ile::safety::planned_rinfos_may_raise_impl;
+use crate::ile::safety::planned_clauses_raise;
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::cte::cols_api::plan_column_rs;
@@ -408,7 +408,7 @@ unsafe fn exists_unnest(
     let Some(sp) = expr.cast::<pg::SubPlan>() else { return Ok(false) };
     let Some(sub) = exists_subplan(root, sp) else { return Ok(false) };
     let Some(rel) = sub_rel(sub) else { return Ok(false) };
-    *raises = planned_rinfos_may_raise_impl(sub.as_ptr().cast(), rel.baserestrictinfo().as_ptr().cast())?;
+    *raises = planned_clauses_raise(sub, rel.baserestrictinfo())?;
     let Some(rte) = sub.rte(rel.relid()) else { return Ok(false) };
     unnest_exists_rte_inner(rte, sp, one)
 }

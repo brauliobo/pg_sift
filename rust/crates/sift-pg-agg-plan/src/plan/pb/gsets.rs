@@ -426,7 +426,7 @@ fn asked_walk(n: Option<PgRef<'_, sys::Node>>, asked: &mut i32) -> Result<bool, 
     }
     if let Some(link) = n.cast::<sys::SubLink>() {
         if link.sub_link_type() != sys::SubLinkType::EXPR_SUBLINK
-            || !crate::ile::safety::query_one_row_impl(link.subselect().as_ptr().cast())?
+            || !crate::ile::safety::query_one_row_impl(crate::pg::required_node(&link.subselect().as_ptr().cast())?)?
         {
             return Ok(true);
         }
@@ -446,7 +446,7 @@ fn same_for_every_row(n: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftError
     if (pg::ast_vars_at_level(np, 0)? != 0) || (pg::ast_aggs_at_level(np, 0)? != 0) || (pg::ast_volatile(np)? != 0) {
         return Ok(false);
     }
-    Ok(!crate::ile::safety::node_may_raise_impl(np)?)
+    Ok(!crate::ile::safety::node_may_raise_impl(crate::pg::planner_node(&np))?)
 }
 fn bounded_column(n: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftError> {
     let Some(v) = n.and_then(PgRef::cast::<sys::Var>) else {

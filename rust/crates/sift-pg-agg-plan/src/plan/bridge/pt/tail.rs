@@ -297,10 +297,16 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok({
             let mut out = [0u64; 4];
             if b != 0 {
-                out[0] = u64::from(safety::query_qual_may_raise_impl(a as *mut _, b as *mut _)?);
-                out[1] = u64::from(safety::query_expr_may_raise_impl(a as *mut _, b as *mut _)?);
+                out[0] = u64::from(safety::query_qual_may_raise_impl(
+                    crate::pg::required_node(&crate::pg::node_ptr(a))?,
+                    crate::pg::planner_node(&crate::pg::node_ptr(b)),
+                )?);
+                out[1] = u64::from(safety::query_expr_may_raise_impl(
+                    crate::pg::required_node(&crate::pg::node_ptr(a))?,
+                    crate::pg::planner_node(&crate::pg::node_ptr(b)),
+                )?);
             }
-            out[2] = u64::from(safety::query_sorts_raise_impl(u2p(a))?);
+            out[2] = u64::from(safety::sorts_raise(crate::pg::required_node(&u2p(a))?)?);
             out
         })
     }
@@ -316,10 +322,14 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok({
             let mut out = [0u64; 4];
             if b != 0 {
-                out[0] = u64::from(safety::rte_has_rls_impl(u2p(a), u2p(b), false)?);
-                out[2] = u64::from(safety::rte_raises_itself_impl(u2p(b))?);
+                out[0] = u64::from(safety::rte_has_rls_impl(
+                    crate::pg::required_node(&u2p(a))?,
+                    crate::pg::planner_node(&u2p(b)),
+                    false,
+                )?);
+                out[2] = u64::from(safety::rte_raises_itself_impl(crate::pg::planner_node(&u2p(b)))?);
             } else {
-                out[1] = u64::from(safety::query_reads_rls_impl(u2p(a))?);
+                out[1] = u64::from(safety::query_reads_rls_impl(crate::pg::planner_node(&u2p(a)))?);
             }
             out
         })
@@ -572,13 +582,13 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(u64::from(query_is_simple_arm_impl(crate::pg::node_ptr(a), b != 0, c != 0)))
     }
     fn expr_may_raise(&self, a: u64) -> Result<u64, Self::Error> {
-        Ok(u64::from(safety::node_may_raise_impl(a as *mut _)?))
+        Ok(u64::from(safety::node_may_raise_impl(crate::pg::planner_node(&crate::pg::node_ptr(a)))?))
     }
     fn expr_nonnullable(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(throwing::nonnullable(a)?))
     }
     fn expr_nonstrict(&self, a: u64) -> Result<u64, Self::Error> {
-        Ok(u64::from(safety::node_nonstrict_impl(u2p(a))?))
+        Ok(u64::from(safety::node_nonstrict_impl(crate::pg::planner_node(&u2p(a)))?))
     }
     fn expr_not_clause(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(

@@ -267,8 +267,15 @@ fn lp_ext_dispatch(
                     kept = lappend(kept.cast(), te_u)?.cast();
                 }
             }
-            let r1 = safety::query_qual_may_raise_impl(ap, inputs)?;
-            let r2 = safety::cte_body_expr_may_raise_stack_impl(parents, bp, kept.cast(), ptr::null_mut(), true)?;
+            let r1 =
+                safety::query_qual_may_raise_impl(crate::pg::required_node(&ap)?, crate::pg::planner_node(&inputs))?;
+            let r2 = safety::cte_body_expr_may_raise_stack_impl(
+                crate::pg::planner_list(&parents.cast()),
+                crate::pg::planner_node(&bp),
+                crate::pg::planner_node(&kept.cast()),
+                sift_pg_base::pg::borrow::PgListRef::NIL,
+                true,
+            )?;
             list_free(parents.cast())?;
             list_free(kept.cast())?;
             bms_free(read.node())?;

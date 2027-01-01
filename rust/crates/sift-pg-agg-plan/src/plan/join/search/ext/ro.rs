@@ -74,12 +74,12 @@ fn virtual_expr_may_raise_after(
     };
     Ok(if !plan.root.is_null() {
         safety::planned_virtual_expr_may_raise_after_impl(
-            plan.root,
+            crate::pg::planner_node(&plan.root.cast()),
             crate::pg::opt_abi(Some(expr)),
-            quals.map_or(ptr::null_mut(), |q| q.as_ptr().cast()),
+            quals,
         )?
     } else {
-        crate::ile::safety::node_may_raise_impl(expr.as_ptr().cast())?
+        crate::ile::safety::node_may_raise_impl(Some(expr))?
     })
 }
 fn pre_derive_raises(
@@ -147,7 +147,10 @@ fn piped_raises(
         let residual = unsafe { PgRef::from_raw(seed.resid.cast()) };
         if generated
             || join_raises
-            || safety::planned_rinfos_may_raise_impl(plan.root, shape.resid.cast())?
+            || safety::planned_clauses_raise(
+                crate::pg::required_node(&plan.root.cast())?,
+                crate::pg::planner_list(&shape.resid.cast()),
+            )?
             || virtual_expr_may_raise_after(plan, residual, None)?
         {
             return Ok(true);
@@ -399,15 +402,17 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     } else {
                         (ptr::null_mut::<c_void>(), 0)
                     };
-                    if crate::ile::safety::planned_expr_may_raise_impl(a.cast(), expr)?
-                        && (kind.is_null()
-                            || !crate::ile::jsonb::planned_expr_typeof_checked(
-                                PgRef::from_raw(a.cast()),
-                                PgRef::from_raw(sh.fact.cast()),
-                                frelid as u32,
-                                arg0,
-                                crate::guard::cstr_or_empty(kind.cast()),
-                            )?)
+                    if crate::ile::safety::planned_expression_raises(
+                        crate::pg::required_node(&a.cast())?,
+                        crate::pg::planner_node(&expr),
+                    )? && (kind.is_null()
+                        || !crate::ile::jsonb::planned_expr_typeof_checked(
+                            PgRef::from_raw(a.cast()),
+                            PgRef::from_raw(sh.fact.cast()),
+                            frelid as u32,
+                            arg0,
+                            crate::guard::cstr_or_empty(kind.cast()),
+                        )?)
                     {
                         out[0] = 1;
                         break;
@@ -452,16 +457,16 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                         )? {
                             tests |= crate::plan::host::pg::ast_subplans(crate::pg::node_ptr(r0[0]))? != 0
                                 || crate::ile::safety::planned_expr_may_raise_after_impl(
-                                    p_u64(p0[0]),
-                                    crate::pg::node_ptr(r0[0]),
-                                    core::ptr::null_mut(),
+                                    crate::pg::required_node(&p_u64(p0[0]))?,
+                                    crate::pg::planner_node(&crate::pg::node_ptr(r0[0])),
+                                    None,
                                 )?;
                         } else if crate::ile::safety::planned_expr_may_raise_after_impl(
-                            p_u64(p0[0]),
-                            crate::pg::node_ptr(crate::plan::join::pg::u64_p(
+                            crate::pg::required_node(&p_u64(p0[0]))?,
+                            crate::pg::planner_node(&crate::pg::node_ptr(crate::plan::join::pg::u64_p(
                                 crate::ile::jsonb::strip_safe_json_casts(a.cast(), p_u64(r0[0]))?,
-                            )),
-                            core::ptr::null_mut(),
+                            ))),
+                            None,
                         )? {
                             nontest = true;
                         }
@@ -471,11 +476,11 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     }
                     let iq_safe = sp.indexqual.is_null()
                         || !crate::ile::safety::planned_expr_may_raise_after_impl(
-                            p_u64(p0[0]),
-                            crate::pg::node_ptr(crate::plan::join::pg::u64_p(
+                            crate::pg::required_node(&p_u64(p0[0]))?,
+                            crate::pg::planner_node(&crate::pg::node_ptr(crate::plan::join::pg::u64_p(
                                 crate::ile::jsonb::strip_safe_json_casts(a.cast(), sp.indexqual.cast())?,
-                            )),
-                            core::ptr::null_mut(),
+                            ))),
+                            None,
                         )?;
                     let dns_ok = if p0[3] != 0 {
                         let m = (&*pc_u64::<CSiftAggExt>(p0[3])).dim_null_skips_fact;
@@ -636,15 +641,20 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                 0 => out[0] = u64_p((&*a.cast::<CSiftAggJoinShape>()).elem_nest),
                 1 => {
                     out[0] = u64::from(crate::ile::safety::planned_expr_may_raise_after_impl(
-                        a.cast(),
-                        p_u64(b),
-                        p_u64(in_u64[0]),
+                        crate::pg::required_node(&a.cast())?,
+                        crate::pg::planner_node(&p_u64(b)),
+                        crate::pg::planner_node(&p_u64(in_u64[0])),
                     )?)
                 }
                 2 => {
                     out[0] = u64::from(crate::ile::safety::query_expr_may_raise_impl(
-                        p_u64(join_host::structs::planner(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?[0]),
-                        p_u64(b),
+                        crate::pg::required_node(
+                            &p_u64::<sift_abi::PgNode>(
+                                join_host::structs::planner(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()))?[0],
+                            )
+                            .cast(),
+                        )?,
+                        crate::pg::planner_node(&p_u64(b)),
                     )?)
                 }
                 3 => {
@@ -691,7 +701,10 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                     let fbri = p_u64::<u8>(
                         join_host::structs::relation(sift_pg_base::pg::borrow::PgRef::from_raw(sh.fact.cast()))?[2],
                     );
-                    let fr = crate::ile::safety::planned_rinfos_may_raise_impl(crate::pg::u64_ptr(p0[0]), fbri.cast())?;
+                    let fr = crate::ile::safety::planned_clauses_raise(
+                        crate::pg::required_node(&crate::pg::u64_ptr(p0[0]))?,
+                        crate::pg::planner_list(&fbri.cast()),
+                    )?;
                     let lat_safe = super::super::arms::post_join_safe(&*a.cast(), sh)?;
                     out[0] = u64::from(has_pc) | (u64::from(fr) << 1) | (u64::from(lat_safe) << 2);
                     out[1] = if !sh.elem.is_null() {

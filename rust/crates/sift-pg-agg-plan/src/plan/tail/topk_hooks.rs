@@ -2,7 +2,7 @@
 use crate::abi::consts::INDEX_MAX_KEYS;
 use crate::hooks::{sift_agg_forced, sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
 use crate::ile::host_spec;
-use crate::ile::safety::query_aggs_may_raise_impl;
+use crate::ile::safety::query_aggregates_raise;
 use crate::ile::unique_key::{UniqueIndexKey, unique_index_on};
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
@@ -123,7 +123,7 @@ pub fn limit_of_impl(q: NodeOpt<'_>) -> Result<u32, SiftError> {
         || b(5)
         || b(8)
         || b(17)
-        || query_aggs_may_raise_impl(q.as_ptr().cast())?
+        || query_aggregates_raise(crate::pg::required_node(&q.as_ptr().cast())?)?
     {
         return Ok(0);
     }

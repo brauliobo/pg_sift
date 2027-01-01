@@ -202,10 +202,7 @@ fn unsafe_initplan_walk(
                     .of::<sift_pg_sys::pg::SubPlan>()
                     .any(|plan| plan.set_param().iter().any(|id| id == pid))
                 {
-                    return Ok(!crate::ile::safety::initplan_ok_impl(
-                        planner.as_ptr().cast(),
-                        crate::pg::planner_node(&n),
-                    )?);
+                    return Ok(!crate::ile::safety::initplan_ok_impl(planner, crate::pg::planner_node(&n))?);
                 }
             }
             for planner in ancestors.skip(1) {
@@ -301,8 +298,12 @@ fn ql_ext_tail(
                 let rf = nodes::restriction(b);
                 let rf0 = crate::pg::node_ptr(rf[0]);
                 let pc = (rf[1] & 1) != 0;
-                let rs =
-                    !pc && crate::ile::safety::planned_expr_may_raise_after_impl(ap.root, rf0.cast(), ptr::null_mut())?;
+                let rs = !pc
+                    && crate::ile::safety::planned_expr_may_raise_after_impl(
+                        crate::pg::required_node(&ap.root.cast())?,
+                        crate::pg::planner_node(&rf0.cast()),
+                        None,
+                    )?;
                 let ct = tag_of(rf0);
                 let ar = if ct == TAG_OPER_EXPR {
                     read::op_args(rf0).cast::<PgList>()
@@ -414,7 +415,7 @@ fn ql_ext_tail(
                 let hd = ap.is_table
                     && is_u
                     && throwing::subplans(b_p)? == 0
-                    && !crate::ile::safety::has_any_param_impl(b_p.cast())?;
+                    && !crate::ile::safety::has_any_param_impl(crate::pg::planner_node(&b_p.cast()))?;
                 let tjson = !ap.ops.is_null() && ((nodes::features(ap.ops.cast())[0] >> 2) & 1) != 0;
                 let skip = c == 4 || hd || (ap.is_table && !tjson) || crate::plan::cte::cols::plan_unnest_keys_rs(a_p)?;
                 if !skip {
@@ -727,9 +728,9 @@ pub fn ql_ext_dispatch(
         911 => {
             if c == 2 {
                 out[0] = u64::from(crate::ile::safety::planned_expr_may_raise_after_impl(
-                    a_p.cast(),
-                    b_p.cast(),
-                    ptr::null_mut(),
+                    crate::pg::required_node(&a_p.cast())?,
+                    crate::pg::planner_node(&b_p.cast()),
+                    None,
                 )?);
             } else {
                 let ri = nodes::restriction(a);
@@ -778,7 +779,13 @@ pub fn ql_ext_dispatch(
             ap.spec.vqual_ordered = false;
             ap.spec.vqual_prune_n = 0;
             ap.batch_quals = ptr::null_mut();
-            if gt && crate::ile::safety::planned_expr_may_raise_after_impl(root.cast(), cl.cast(), ptr::null_mut())? {
+            if gt
+                && crate::ile::safety::planned_expr_may_raise_after_impl(
+                    crate::pg::required_node(&root.cast())?,
+                    crate::pg::planner_node(&cl.cast()),
+                    None,
+                )?
+            {
                 ap.why = AGG_REFUSE_WHERE;
             } else {
                 let inputs = ap.inputs();

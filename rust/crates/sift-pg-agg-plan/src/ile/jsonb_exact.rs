@@ -1,6 +1,6 @@
 use super::native;
 use super::safety::{
-    aggref_raises_impl, node_may_raise_impl, node_raises_itself_impl, planned_expr_may_raise_impl,
+    aggref_raises_impl, node_may_raise_impl, node_raises_itself_impl, planned_expression_raises,
     query_expr_may_raise_impl, query_qual_may_raise_impl,
 };
 use crate::abi::consts::{
@@ -79,7 +79,9 @@ fn indpred_checked_before(
     let preds = native::relation_ptr(3, ir, 0)?;
     let qlist = u64_ptr::<PgNode>(native_ast::implicit(quals.cast())?);
     for c in crate::plan::host::client::list_ptrs(qlist.cast()) {
-        if query_expr_may_raise_impl(q.cast_mut(), c)? && !has_non_zero_cost(c)? {
+        if query_expr_may_raise_impl(crate::pg::required_node(&q.cast_mut())?, crate::pg::planner_node(&c))?
+            && !has_non_zero_cost(c)?
+        {
             return Ok(false);
         }
     }
@@ -93,7 +95,7 @@ fn indpred_checked_before(
         for c in crate::plan::host::client::list_ptrs(qlist.cast()) {
             if matches!(node_tag(c), TAG_NULLTEST | JSONB_EXACT_TAG_BOOLEANTEST | TAG_VAR)
                 && native_ast::volatile(c.cast())? == 0
-                && !query_expr_may_raise_impl(q.cast_mut(), c)?
+                && !query_expr_may_raise_impl(crate::pg::required_node(&q.cast_mut())?, crate::pg::planner_node(&c))?
                 && nodes_equal(c, pred)?
             {
                 matched = true;
@@ -407,7 +409,8 @@ pub unsafe fn sift_agg_unnest_tests_exact_safe(p: *const c_void) -> Result<bool,
     }
     for tq in crate::plan::host::client::list_ptrs(x.test_quals.cast()) {
         for part in crate::plan::host::client::list_ptrs(tq.cast()).take(3) {
-            if planned_expr_may_raise_impl(u64_ptr(pw[0]), part)? {
+            if planned_expression_raises(crate::pg::required_node(&u64_ptr(pw[0]))?, crate::pg::planner_node(&part))?
+            {
                 return Ok(false);
             }
         }
@@ -504,7 +507,7 @@ fn shallow_call_raises(n: *mut PgNode) -> Result<bool, SiftError> {
                 client::list_replace(args.cast(), i as i64, prm);
             }
         }
-        return node_may_raise_impl(copy);
+        return node_may_raise_impl(crate::pg::planner_node(&copy));
     }
     node_raises_itself_impl(planner_node(&n))
 }
@@ -568,7 +571,7 @@ impl JsonbExactHost for IleExactBridge<'_> {
         Ok(pg_fields::agg_info(n as *const _) as u32)
     }
     fn aggref_raises(&mut self, a: PgPtr, q: PgPtr) -> Result<bool, SiftError> {
-        Ok(aggref_raises_impl(u64_ptr(a))? && !native::relation_bool(18, a, q)?)
+        Ok(aggref_raises_impl(crate::pg::planner_node(&u64_ptr(a)))? && !native::relation_bool(18, a, q)?)
     }
     fn coalesce_args(&mut self, n: PgPtr) -> Result<PgPtr, SiftError> {
         Ok(native_ast::coalesce_args(n as *const _))
@@ -580,7 +583,7 @@ impl JsonbExactHost for IleExactBridge<'_> {
         Ok(native::catalog_raw()?[2] as u32)
     }
     fn node_may_raise(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        node_may_raise_impl(u64_ptr(n))
+        node_may_raise_impl(crate::pg::planner_node(&u64_ptr(n)))
     }
     fn node_raises_itself(&mut self, n: PgPtr) -> Result<bool, SiftError> {
         node_raises_itself_impl(planner_node(&u64_ptr(n)))
@@ -589,10 +592,10 @@ impl JsonbExactHost for IleExactBridge<'_> {
         shallow_call_raises(u64_ptr(n))
     }
     fn query_expr_may_raise(&mut self, q: PgPtr, n: PgPtr) -> Result<bool, SiftError> {
-        query_expr_may_raise_impl(u64_ptr(q), u64_ptr(n))
+        query_expr_may_raise_impl(crate::pg::required_node(&u64_ptr(q))?, crate::pg::planner_node(&u64_ptr(n)))
     }
     fn query_qual_may_raise(&mut self, q: PgPtr, quals: PgPtr) -> Result<bool, SiftError> {
-        query_qual_may_raise_impl(u64_ptr(q), u64_ptr(quals))
+        query_qual_may_raise_impl(crate::pg::required_node(&u64_ptr(q))?, crate::pg::planner_node(&u64_ptr(quals)))
     }
     fn query_jointree_quals(&mut self, q: PgPtr) -> Result<PgPtr, SiftError> {
         Ok(native_ast::quals(q as *const _))
