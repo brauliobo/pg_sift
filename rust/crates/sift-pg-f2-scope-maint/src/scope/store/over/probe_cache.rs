@@ -130,15 +130,11 @@ impl crate::scope::store::caches::LocalPool for GoneProbeCacheState {
     }
 }
 fn gone_ensure_registered() -> Result<(), sift_host::SiftError> {
-    let counts = with_gone(|st| {
-        (!st.registered).then(|| {
-            st.registered = true;
-            ptr::from_mut(&mut st.counts)
-        })
-    });
+    let counts =
+        with_gone(|st| crate::scope::store::hot_cache::registration_counts(&mut st.registered, &mut st.counts));
     // SAFETY: the backend state lives until the backend ends.
     crate::scope::store::caches::register_local_pool::<GoneProbeCacheState>(
-        counts.map(|c| unsafe { &mut *c }),
+        counts.map(|mut counts| unsafe { counts.as_mut() }),
         c"scope_exclusions",
         None,
     )
