@@ -5,6 +5,7 @@ use crate::cd::fold_orch::trail_page_at_cb;
 use crate::host::pg_mcxt_delete;
 use crate::leaf::cd_fold::*;
 use core::marker::PhantomData;
+#[cfg(feature = "testing")]
 use sift_abi::pg::BLCKSZ;
 use sift_pg_base::pg::McxtOps;
 pub fn cd_rel_is_index(rel: &sift_abi::HostRel) -> bool {

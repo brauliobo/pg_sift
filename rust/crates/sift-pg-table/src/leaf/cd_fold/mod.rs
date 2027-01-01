@@ -20,10 +20,10 @@ use crate::cd::orch::CarryChain;
 use crate::cd::point::CSiftColDeltaTarget;
 use crate::cd::trail::sift_rs_trail_extents;
 use crate::cd::xlog::CSiftColDeltaAnchor;
+#[cfg(feature = "testing")]
+use crate::common::SIFT_PAGE_HDR_SIZE;
 use crate::common::pg_alloc_in;
-use crate::common::{
-    INVALID_BLOCK_NUMBER, SEC_TID_HASH, SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_KIND_MASK, SIFT_PAGE_HDR_SIZE, SNAPSHOT_MVCC,
-};
+use crate::common::{INVALID_BLOCK_NUMBER, SEC_TID_HASH, SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_KIND_MASK, SNAPSHOT_MVCC};
 use crate::f2::api_ddl::sift_tbl_blob_release_ref;
 use crate::host::{
     pg_mcxt_reset, sift_cache_commit, sift_cache_register, sift_cache_tick, sift_cache_used_in_xact,
