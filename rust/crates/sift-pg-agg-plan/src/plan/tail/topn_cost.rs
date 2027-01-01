@@ -286,14 +286,9 @@ pub fn rows_add_impl(
     dims_startup: f64,
     dims_total: f64,
 ) -> Result<(), SiftError> {
-    let mut passes = 1.0f64;
     let (ext, out_rel, dims_list) =
         unsafe { (ap.spec.ext.as_ref(), ap.out, sift_pg_base::pg::borrow::PgListRef::from_raw(dims.cast())) };
-    let extra = if let Some(ext) = ext {
-        crate::plan::ir::emit_cost::star_pass_cost_impl(ext, dims_list, scan, &mut passes)?
-    } else {
-        0.0
-    };
+    let (_, extra) = crate::plan::ir::emit_cost::star_pass_cost_impl(ext, dims_list, scan)?;
     if extra >= 0.0 {
         let rp = rows_path(ap, k, offered, scan, fed, PgPtr::new(dims), dims_startup + extra, dims_total + extra)?;
         let _ = catalog::add_path(out_rel.cast(), rp.node())?;

@@ -338,11 +338,11 @@ pub unsafe fn sift_agg_star_reads(ext: &CSiftAggExt, d: c_int, rows: f64, width:
     result
 }
 pub(crate) fn star_pass_cost_impl(
-    ext: &CSiftAggExt,
+    ext: Option<&CSiftAggExt>,
     children: PgListRef<'_, sys::Node>,
     scan: f64,
-    passes: &mut f64,
-) -> Result<f64, SiftError> {
+) -> Result<(f64, f64), SiftError> {
+    let Some(ext) = ext else { return Ok((1.0, 0.0)) };
     let n = children.len();
     let mut dims = [SiftRsStarDimPassIn { reads: 0.0, parts: 0.0, bytes: 0.0, reread_cost: 0.0 }; SIFT_STAR_MAX_DIMS];
     for (d, (slot, child)) in dims.iter_mut().zip(children.iter().flatten()).enumerate() {
@@ -357,11 +357,11 @@ pub(crate) fn star_pass_cost_impl(
         *slot = SiftRsStarDimPassIn { reads, parts, bytes, reread_cost: f64::from_bits(reread_bits) };
     }
     let seq_cost = f64::from_bits(page_cost_or_alignment(1usize as *const sift_abi::PgNode));
-    let mut cost = 0.0f64;
-    if unsafe { sift_rs_star_pass_cost(dims.as_ptr(), n as u32, scan, seq_cost, passes, &mut cost) } {
-        Ok(cost)
+    let (mut passes, mut cost) = (1.0, 0.0);
+    if unsafe { sift_rs_star_pass_cost(dims.as_ptr(), n as u32, scan, seq_cost, &mut passes, &mut cost) } {
+        Ok((passes, cost))
     } else {
-        Ok(-1.0)
+        Ok((passes, -1.0))
     }
 }
 /* ---- 4. Rank Sort Plan Rewriter ---- */

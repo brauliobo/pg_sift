@@ -280,17 +280,11 @@ pub fn add_join_path_impl(
             }
         }
         let aggs_rc = sift_agg_aggs_row_cost((root).cast(), ((&raw const ap.spec).cast_mut()).cast())?;
-        let mut passes = 1.0f64;
-        let passes_extra = if let Some(ext) = ap.spec.ext.as_ref() {
-            crate::plan::ir::emit_cost::star_pass_cost_impl(
-                ext,
-                sift_pg_base::pg::borrow::PgListRef::from_raw(child_paths.cast()),
-                f64::from_bits(cp1[2]) + aggs_rc * agg_rows,
-                &mut passes,
-            )?
-        } else {
-            -1.0
-        };
+        let (passes, passes_extra) = crate::plan::ir::emit_cost::star_pass_cost_impl(
+            ap.spec.ext.as_ref(),
+            child_paths_r,
+            f64::from_bits(cp1[2]) + aggs_rc * agg_rows,
+        )?;
         if passes_extra < 0.0 {
             return Ok(());
         }
