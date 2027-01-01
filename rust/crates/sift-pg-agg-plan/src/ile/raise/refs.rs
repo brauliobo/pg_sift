@@ -1,11 +1,12 @@
 //! What an expression reads: parameters, columns, outer queries and expressions of an index.
 
 use super::{Found, Item, PlanMemo, Query, address};
-use crate::ile::key_rels::{Expr, Root, raw};
+use crate::ile::key_rels::{Expr, Root};
 use crate::ile::native;
 use crate::ile::pg::{MutAction, own_column, tree_mutate};
 use core::cell::RefCell;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::tree::{OuterRefs, any_child, finds};
 use sift_pg_base::pg::{exprs, planner};
 use sift_pg_sys::pg::{self as sys, NodeTag, ParamKind, RTEKind};
@@ -95,7 +96,7 @@ pub(super) fn is_indexed(node: Item<'_>, queries: &[Query<'_>], virtual_top: boo
     if reads.nulled && is_nonstrict(Some(node))? {
         return Ok(false);
     }
-    let local = tree_mutate(raw(Some(node)), false, 0, |part| {
+    let local = tree_mutate(Some(node), false, 0, |part| {
         let Some(mut column) = own_column(part)? else {
             return Ok(MutAction::Recurse);
         };
@@ -104,5 +105,5 @@ pub(super) fn is_indexed(node: Item<'_>, queries: &[Query<'_>], virtual_top: boo
         column.varlevelsup = 0;
         Ok(MutAction::put(column))
     })?;
-    native::indexes_bool(u64::from(entry.relid()), u64::from(entry.inh()), local.cast())
+    native::indexes_bool(u64::from(entry.relid()), u64::from(entry.inh()), local.as_ptr().cast())
 }

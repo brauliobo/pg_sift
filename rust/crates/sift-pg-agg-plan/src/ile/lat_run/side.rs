@@ -1,28 +1,22 @@
-use super::super::key_rels::{Expr, raw};
+use super::super::key_rels::Expr;
 use super::*;
-use crate::hooks::pg_fields;
+use crate::plan::bridge::ast_helpers::plain_var;
 use crate::plan::join::search::exports::join_key_types_agree;
-use sift_abi::PgNode;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 impl IleLatHost<'_> {
-    pub(super) fn pack_side(
+    pub(super) fn pack_side<'a>(
         &self,
-        inner: Expr<'_>,
-        outer: Expr<'_>,
+        inner: Expr<'a>,
+        outer: Expr<'a>,
         icoll: u32,
-    ) -> Result<(LatSideIr, *const PgNode, *mut PgNode), SiftError> {
-        let key = native::plain_var_ptr(raw(inner))?;
+    ) -> Result<(LatSideIr, Expr<'a>, Expr<'a>), SiftError> {
+        let key = inner.and_then(plain_var);
         let r = lat_levels_of_impl(outer)?;
-        let vol = native_ast::volatile(raw(outer))? != 0;
+        let vol = native_ast::volatile(outer.as_ptr().cast::<sift_abi::PgNode>())? != 0;
         let (mut lok, mut agr) = (false, false);
-        let mut probe: *mut PgNode = ptr::null_mut();
-        let (kno, katt, kty) = if !key.is_null() {
-            let vv = pg_fields::var_info(key.cast());
-            ((vv & 0xffff) as u32, ((vv >> 16) & 0xffff) as i16, pg_fields::var_type(key.cast()) as u32)
-        } else {
-            (0, 0, 0)
-        };
-        if !key.is_null()
+        let mut probe = None;
+        let (kno, katt, kty) = key.map_or((0, 0, 0), |v| (v.varno() as u32, v.varattno(), v.vartype()));
+        if key.is_some()
             && kno == 1
             && katt > 0
             && (r.up1 || r.up2)
@@ -32,14 +26,13 @@ impl IleLatHost<'_> {
             && !vol
         {
             let (p, ok) = lat_lift_columns_impl(outer, self.map)?;
-            let pv = native::plain_var_ptr(p as *mut _)?;
-            probe = if !pv.is_null() { pv } else { p };
+            probe = p.and_then(plain_var).map(PgRef::node).or(p);
             lok = ok;
-            agr = ok && join_key_types_agree(expr_type(crate::pg::planner_node(&probe))?, kty, icoll)?;
+            agr = ok && join_key_types_agree(expr_type(probe)?, kty, icoll)?;
         }
         Ok((
             LatSideIr {
-                inner_var: !key.is_null(),
+                inner_var: key.is_some(),
                 outer_local: r.local,
                 outer_up1: r.up1,
                 outer_up2: r.up2,
@@ -50,7 +43,7 @@ impl IleLatHost<'_> {
                 inner_varno: kno,
                 inner_attno: katt,
             },
-            key.cast_const(),
+            key.map(PgRef::node),
             probe,
         ))
     }

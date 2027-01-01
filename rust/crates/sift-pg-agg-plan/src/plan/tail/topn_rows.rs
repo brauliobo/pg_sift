@@ -4,7 +4,7 @@ use super::topn_cost::{heap_fetch_cost, leading_attribute, offset_rows, rows_pat
 use crate::hooks::projection_scan_offered;
 use crate::hooks::{sift_agg_topn_bound, sift_agg_topn_explain, sift_is_score_expr};
 use crate::ile::jsonb::strip_safe_json_casts;
-use crate::ile::keys_src::{sift_agg_table_qual_cost, source_price};
+use crate::ile::keys_src::{source_price, table_qual_cost_impl};
 use crate::ile::safety::{planned_expr_may_raise_after_impl, planned_expression_raises};
 use crate::ile::util::rel_row_frac_impl;
 use crate::pg::borrow_node;
@@ -18,7 +18,7 @@ use crate::plan::bridge::pg::{
     bms_membership, bms_singleton_member, expr_type_mod_coll, lappend, list_copy_head, list_first, list_len, list_nth,
     list_ptrs, run_pg, tag_of,
 };
-use crate::plan::bridge::pg_ast::NodePtr;
+
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::host::pg::PathCandidate;
 use crate::plan::host::pg::RelationPaths;
@@ -79,8 +79,12 @@ fn rows_keys(ap: &mut CAggPlan) -> Result<bool, SiftError> {
                 return Ok(ap.spec.topk_ties);
             }
             let idx = ap.spec.ntopk as usize;
-            ap.spec.topk_item[idx] =
-                CSiftAggTopKItem { pos: ap.spec.keys.count(), sortop, collid: expr_type_mod_coll(e)?.2, nulls_first };
+            ap.spec.topk_item[idx] = CSiftAggTopKItem {
+                pos: ap.spec.keys.count(),
+                sortop,
+                collid: expr_type_mod_coll(sift_pg_base::pg::borrow::PgRef::from_raw(e))?.2,
+                nulls_first,
+            };
             sift_pg_base::pg::mcxt::with_current(|planner| ap.spec.keys.push(planner, key))?;
             ap.spec.ntopk += 1;
         }
@@ -180,7 +184,10 @@ fn rows_quiet(ap: &mut CAggPlan) -> Result<bool, SiftError> {
                     out[0] = u64::from(ok && !is_max);
                 }
                 10 => {
-                    out[0] = strip_safe_json_casts(ptr::from_ref(ap_ro).cast(), crate::pg::node_ptr(a))? as usize as u64
+                    out[0] = crate::pg::p2u(sift_pg_base::pg::borrow::PgRefOpt::as_ptr(strip_safe_json_casts(
+                        Some(ap_ro),
+                        crate::pg::planner_node(&crate::pg::node_ptr(a)),
+                    )?))
                 }
                 11 => {
                     let node = crate::pg::node_ptr(a);
@@ -214,7 +221,12 @@ fn rows_quiet(ap: &mut CAggPlan) -> Result<bool, SiftError> {
                 14 => {
                     let q = crate::pg::node_ptr(nodes::planner(ap_ro.inputs().planner)[0]);
                     let lead = ap_ro.spec.keys[ap_ro.spec.topk_item[0].pos as usize];
-                    let sorted = list_copy_head(read::query_sort_clause(planner_node(&q)).cast(), ap_ro.spec.ntopk)?;
+                    let sorted = list_copy_head(
+                        unsafe {
+                            sift_pg_base::pg::borrow::PgRef::from_raw(read::query_sort_clause(planner_node(&q)).cast())
+                        },
+                        ap_ro.spec.ntopk,
+                    )?;
                     let r0 = nodes::relation(ap_ro.inputs().base);
                     // SAFETY: `ap_ro.spec.ext` is null or a live `CSiftAggExt`.
                     let jrow = unsafe { ap_ro.spec.ext.as_ref() }.is_some_and(|x| x.jexpr_row);
@@ -227,8 +239,10 @@ fn rows_quiet(ap: &mut CAggPlan) -> Result<bool, SiftError> {
                         | (u64::from(lead.derive == 0 && lead.src != SAGG_SRC_DIM) << 33)
                         | (u64::from(jrow) << 34)
                         | ((ap_ro.spec.ntopk as u64) << 40);
-                    out[3] = (throwing::sort_expressions(sorted, read::query_target_list(planner_node(&q)).cast())?)
-                        as usize as u64;
+                    out[3] = (throwing::sort_expressions(
+                        (sorted).as_ptr(),
+                        read::query_target_list(planner_node(&q)).cast(),
+                    )?) as usize as u64;
                 }
                 _ => {}
             }
@@ -245,7 +259,7 @@ pub fn rows_compile_impl(ap: &mut CAggPlan, k: u32) -> Result<bool, SiftError> {
     ap.reset_spec()?;
     ap.spec.rows = true;
     ap.spec.topk = k;
-    ap.spec.topk_count = rows_count_of_impl(unsafe { borrow_node(parse) })?.cast();
+    ap.spec.topk_count = rows_count_of_impl(unsafe { borrow_node(parse) })?.as_ptr().cast();
     ap.reset_registry()?;
     Ok(!ap.ops.is_null()
         && index_complete_impl(ap)?
@@ -317,17 +331,13 @@ fn rows_table_scan(ap: &mut CAggPlan, relid: u32, k: u32, scan: &mut f64) -> Res
     let cpu_op = snapshot::planner_settings().operator_cost;
     let in_c = CSiftAggCostIn {
         open: SIFT_OPEN_OPS * cpu_op,
-        qual_row: f64::from_bits(
-            // SAFETY: `root` and `ap.spec.vqual` are live planner pointers.
-            unsafe {
-                sift_agg_table_qual_cost(
-                    PgRef::from_raw((root).cast()),
-                    (u64::from(relid)) as u32,
-                    (ap.spec.vqual).cast_const().cast(),
-                )
-            }
-            .map(f64::to_bits)?,
-        ),
+        qual_row: unsafe {
+            table_qual_cost_impl(
+                sift_pg_base::pg::planner::live(root)?,
+                relid as u32,
+                sift_pg_base::pg::borrow::PgListRef::from_raw(ap.spec.vqual.cast()),
+            )?
+        },
         tuples: f64::from_bits(r3[1]),
         rows: f64::from_bits(r3[0]),
         pages: rel.map_or(0.0, |r| f64::from(r.pages())),
@@ -509,9 +519,10 @@ pub unsafe extern "C" fn sift_agg_rows_explain(es: *mut sift_abi::PgExplainState
             let mut aggs = ptr::null_mut::<PgNode>();
             for agg in list_ptrs(sp.agg_desc.cast()) {
                 aggs = (lappend(
-                    aggs.cast(),
+                    sift_pg_base::pg::borrow::PgListRef::from_raw((aggs.cast::<sift_abi::PgList>()).cast()),
                     (nodes::string_value(sift_pg_base::pg::borrow::PgRef::from_raw(agg.cast()))[0]) as usize as u64,
                 )?)
+                .as_ptr()
                 .cast();
             }
             if !aggs.is_null() {

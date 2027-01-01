@@ -7,7 +7,7 @@
 use crate::pg::NodeOpt;
 use crate::pg::PlanRootOpt;
 use crate::pg::borrow_node;
-use crate::plan::bridge::pg_ast::NodePtr;
+
 use crate::plan::cte::{cols_api, tree};
 use crate::plan::host::fields;
 use crate::plan::host::rewrite::{catalog, set, throwing};
@@ -53,11 +53,13 @@ fn window_aggref<'pg>(wf: u64) -> Result<NodeOpt<'pg>, SiftError> {
     let (mut args, mut argtypes) = (ptr::null_mut::<PgNode>(), 0u64);
     for (i, arg) in list_ptrs(crate::pg::u64_const::<PgNode>(w0[2])).enumerate() {
         args = (lappend(
-            args.cast(),
-            make_tlist_entry(crate::plan::join::pg::u64_p(arg), (i + 1) as i16, ptr::null_mut(), false)?,
+            unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw((args.cast::<sift_abi::PgList>()).cast()) },
+            make_tlist_entry(crate::plan::join::pg::u64_p(arg), (i + 1) as i16, None, false)?,
         )?)
+        .as_ptr()
         .cast();
-        argtypes = lappend_oid(argtypes, expr_type_mod_coll(arg)?.0)?;
+        argtypes =
+            lappend_oid(argtypes, expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(arg) })?.0)?;
     }
     let agg = crate::pg::required_node(&a)?;
     set::agg_function(agg, w0[0] & 0xFFFF_FFFF, w0[0] >> 32);
@@ -74,9 +76,9 @@ fn push_out(ap: &mut CAggPlan, ro: CSiftAggRowOut, entry: u64) -> Result<bool, S
     // SAFETY: `ap.spec.out` has capacity for `ap.spec.nout`.
     unsafe { *ap.spec.out.add(ap.spec.nout as usize) = ro };
     ap.spec.nout += 1;
-    let mut tl = ap.scan_tlist;
-    tlist_add(&mut tl, entry, ptr::null_mut(), false)?;
-    ap.scan_tlist = tl;
+    let mut list = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(ap.scan_tlist.cast()) };
+    tlist_add(&mut list, entry, None, false)?;
+    ap.scan_tlist = list.as_ptr().cast();
     Ok(true)
 }
 
@@ -160,7 +162,7 @@ fn rows_out_ext(
     let mut out = [0u64; 4];
     let mut col = zero_col();
     match d {
-        1 => out[0] = window_aggref(a)?.node() as usize as u64,
+        1 => out[0] = window_aggref(a)?.as_ptr() as usize as u64,
         2 => {
             let Some(ap) = ap_opt.as_deref_mut() else {
                 return Ok(out);
@@ -174,19 +176,19 @@ fn rows_out_ext(
             if ((w0[1] >> 32) & 1) == 0 {
                 return topn_refused(
                     unsafe {
-                        sift_pg_base::guard::opt_cstr(catalog::format_string(function_name(fnoid)?.node())?.cast())
+                        sift_pg_base::guard::opt_cstr(catalog::format_string(function_name(fnoid)?.as_ptr())?.cast())
                     },
                     AGG_REFUSE_TOPN_SHAPE,
                 );
             }
-            let ag = window_aggref(a)?.node();
+            let ag = window_aggref(a)?.as_ptr();
             let (expr, root) =
                 unsafe { (PgRef::from_raw(ag.cast()), PgRef::<sift_pg_sys::PlannerInfo>::from_raw(ap.root.cast())) };
             if !expr.map_or(Ok(false), |ar| compile_agg_native_impl(ap, ar))? {
                 return topn_refused(
                     unsafe {
                         sift_pg_base::guard::opt_cstr(
-                            catalog::pg_try_cat_format_string(function_name(fnoid)?.node())?.cast(),
+                            catalog::pg_try_cat_format_string(function_name(fnoid)?.as_ptr())?.cast(),
                         )
                     },
                     AGG_REFUSE_AGGREGATE,
@@ -195,7 +197,7 @@ fn rows_out_ext(
             let rel0 = nodes::relation(ap.inputs().base);
             let relid = crate::plan::host::join::complex::tail::planner_entry(root, rel0[0] & 0xFFFF)
                 .map_or(0, |r| u64::from(r.relid()));
-            let named = crate::pg::node_ptr(copy_object(ag)?);
+            let named = crate::pg::node_ptr(copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ag) })?);
             let vnos = throwing::varnos(ap.root.cast(), ag, u64::MAX)?;
             let (vnos_set, rel_set) = unsafe {
                 (
@@ -215,7 +217,14 @@ fn rows_out_ext(
                 crate::plan::host::pg::deparse(named, relid, 1, 0)?
             };
             let snode = throwing::make_string(desc)?;
-            ap.spec.agg_desc = lappend(ap.spec.agg_desc.cast(), snode)?.cast();
+            ap.spec.agg_desc = lappend(
+                unsafe {
+                    sift_pg_base::pg::borrow::PgListRef::from_raw((ap.spec.agg_desc.cast::<sift_abi::PgList>()).cast())
+                },
+                snode,
+            )?
+            .as_ptr()
+            .cast();
             let at = ap.spec.calls.count() - 1;
             out[0] = u64::from(push_out(ap, CSiftAggRowOut { from: SAGG_OUT_TOTAL, at }, c)?);
         }
@@ -289,7 +298,8 @@ fn rows_out_ext(
             if let Some(ap) = ap_opt.as_deref_mut() {
                 if in_i32[0] == 0 {
                     ap.scan_tlist = ptr::null_mut();
-                    ap.spec.out = palloc((a as i32).max(1) as usize * mem::size_of::<CSiftAggRowOut>())?.cast();
+                    ap.spec.out =
+                        palloc((a as i32).max(1) as usize * mem::size_of::<CSiftAggRowOut>())?.as_ptr().cast();
                 } else if in_i32[0] == 1 {
                     out[0] = u64::from(push_out(ap, CSiftAggRowOut { from: SAGG_OUT_HEAP, at: 0 }, a)?);
                 } else {
@@ -322,8 +332,8 @@ pub fn rows_outputs_impl(ap: &mut CAggPlan) -> Result<bool, SiftError> {
 
 fn join_quals_for_oj(jt: NodeOpt<'_>, oj: u32) -> NodeOpt<'_> {
     use crate::plan::cte::leaf::{self, child, node_list};
-    match tag_of(crate::pg::planner_node(&jt.node())) {
-        TAG_JOIN_EXPR if leaf::fd_get(jt.node(), leaf::FD_JOIN_RTI) as u32 == oj => child(jt, leaf::FD_JOIN_QUALS),
+    match tag_of(crate::pg::planner_node(&jt.as_ptr())) {
+        TAG_JOIN_EXPR if leaf::fd_get(jt.as_ptr(), leaf::FD_JOIN_RTI) as u32 == oj => child(jt, leaf::FD_JOIN_QUALS),
         TAG_JOIN_EXPR => join_quals_for_oj(child(jt, leaf::FD_JOIN_LARG), oj)
             .or_else(|| join_quals_for_oj(child(jt, leaf::FD_JOIN_RARG), oj)),
         TAG_FROM_EXPR => node_list(child(jt, leaf::FD_FROM_LIST)).iter().find_map(|item| join_quals_for_oj(item, oj)),
@@ -351,7 +361,7 @@ fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
         {
             let strict = if sj_jt == 1 {
                 throwing::nonnullable(crate::plan::join::pg::u64_p(
-                    join_quals_for_oj(unsafe { borrow_node(jt) }, sj_oj).node(),
+                    join_quals_for_oj(unsafe { borrow_node(jt) }, sj_oj).as_ptr(),
                 ))?
             } else {
                 ptr::null_mut()
@@ -368,10 +378,10 @@ fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
             }
             let tbl_oid = ap.inputs().planner.and_then(|r| r.rte(relid)).map_or(0, |e| u64::from(e.relid()));
             // SAFETY: `atts` is a live PG `Bitmapset` allocated by `bms_copy`/`bms_add_member`.
-            for att in unsafe { sift_pg_base::pg::ast::bms_iter(atts.cast()) }.filter(|&a| a > 0) {
+            for att in unsafe { sift_pg_base::pg::ast::bms_iter(atts.as_ptr().cast()) }.filter(|&a| a > 0) {
                 let t = catalog::attribute_layout(tbl_oid, att as u64)?;
                 let v = make_var(relid, att as i16, t.0 as u32, t.1 as i64 as i32, t.2 as u32, 0)?;
-                set::var_nulling(v, bms_make_singleton(oj as i32)?);
+                set::var_nulling(v, (bms_make_singleton(oj as i32)?).as_ptr());
                 let mut col = zero_col();
                 if cols_api::read_of_rs(ptr::from_ref(ap).cast_mut().cast(), crate::pg::node_ptr(v), true, &mut col)? {
                     return Ok(v);
@@ -456,9 +466,9 @@ fn ph_ext(ap_opt: Option<&CAggPlan>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u
             }
         }
         10 => {
-            let bj = copy_node(ap)?;
-            set::placeholder(crate::pg::required_node(&bj)?, 0, b);
-            out[0] = crate::plan::join::pg::u64_p(bj);
+            let bj = copy_node(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ap) })?;
+            set::placeholder(crate::pg::required_node(&crate::pg::node_raw(bj))?, 0, b);
+            out[0] = crate::plan::join::pg::u64_p((bj).as_ptr());
         }
         _ => {}
     }
@@ -469,7 +479,7 @@ fn has_phv_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
     if n.is_none() {
         return Ok(false);
     }
-    if tag_of(crate::pg::planner_node(&n.node())) == TAG_PHV {
+    if tag_of(crate::pg::planner_node(&n.as_ptr())) == TAG_PHV {
         return Ok(true);
     }
     super::any_expr_kid(n, &mut has_phv_walk)
@@ -502,44 +512,34 @@ fn nonstrict_below_join_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
     super::any_expr_kid(n, &mut nonstrict_below_join_walk)
 }
 
-pub fn placeholder_values_impl(ap: Option<&CAggPlan>, n: u64) -> Result<(bool, u64), SiftError> {
-    let np = crate::pg::node_ptr(n);
-    let Some(ap) = ap else {
-        return Ok((true, copy_object(np)?));
+fn rewrite_placeholder<'pg>(
+    ap: Option<&CAggPlan>,
+    n: NodeOpt<'pg>,
+    entry: u32,
+) -> Result<(bool, NodeOpt<'pg>, bool), SiftError> {
+    let Some(ap) = ap.filter(|ap| ap.inputs().planner.is_some_and(|root| !root.placeholder_list().is_empty())) else {
+        return Ok((true, copy_node(n)?, false));
     };
-    if np.is_null()
-        || ap.root.is_null()
-        || ap.inputs().planner.is_none_or(|root| root.placeholder_list().is_empty())
-        || !has_phv_walk(unsafe { borrow_node(np) })?
-    {
-        return Ok((true, copy_object(np)?));
+    if n.is_none() || !has_phv_walk(n)? {
+        return Ok((true, copy_node(n)?, false));
     }
-    let _ext = PtRestHost::bind(|_, a, b, c, d, u, _| ph_ext(Some(ap), a, b, c, d, u));
-    let host = PtRestHost::new(&_ext);
-    let mut out = [0u64; 2];
-    run_plan_tail_entry(22, &host, &[n], &mut out)?;
-    Ok((out[0] != 0, out[1]))
+    let ext = PtRestHost::bind(|_, a, b, c, d, u, _| ph_ext(Some(ap), a, b, c, d, u));
+    let host = PtRestHost::new(&ext);
+    let mut out = [0u64; 3];
+    run_plan_tail_entry(entry, &host, &[u64_p(n.as_ptr())], &mut out)?;
+    Ok((out[0] != 0, unsafe { borrow_node(crate::pg::node_ptr(out[1])) }, out[2] != 0))
+}
+
+pub fn placeholder_values_impl(ap: Option<&CAggPlan>, n: u64) -> Result<(bool, u64), SiftError> {
+    let (ok, value, _) = rewrite_placeholder(ap, unsafe { borrow_node(crate::pg::node_ptr(n)) }, 22)?;
+    Ok((ok, u64_p(value.as_ptr())))
 }
 
 pub fn placeholder_key_impl<'pg>(
     ap: Option<&CAggPlan>,
     n: NodeOpt<'pg>,
-) -> Result<(bool, crate::pg::NodeOpt<'pg>, bool), SiftError> {
-    let Some(ap) = ap else {
-        return Ok((true, unsafe { crate::pg::borrow_node(crate::pg::node_ptr(copy_object(n.as_ptr())?)) }, false));
-    };
-    if n.is_none()
-        || ap.root.is_null()
-        || ap.inputs().planner.is_none_or(|root| root.placeholder_list().is_empty())
-        || !has_phv_walk(n)?
-    {
-        return Ok((true, unsafe { crate::pg::borrow_node(crate::pg::node_ptr(copy_object(n.as_ptr())?)) }, false));
-    }
-    let _ext = PtRestHost::bind(|_, a, b, c, d, u, _| ph_ext(Some(ap), a, b, c, d, u));
-    let host = PtRestHost::new(&_ext);
-    let mut out = [0u64; 3];
-    run_plan_tail_entry(23, &host, &[n.as_ptr() as usize as u64], &mut out)?;
-    Ok((out[0] != 0, unsafe { crate::pg::borrow_node(crate::pg::node_ptr(out[1])) }, out[2] != 0))
+) -> Result<(bool, NodeOpt<'pg>, bool), SiftError> {
+    rewrite_placeholder(ap, n, 23)
 }
 
 // ---- Exported C-ABI entrypoints ----
@@ -591,7 +591,7 @@ pub(crate) fn placeholder_above_join(n: NodeOpt<'_>) -> Result<NodeOpt<'_>, Sift
     }
     let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
     let mut out = [0u64; 2];
-    run_plan_tail_entry(24, &host, &[n.node() as usize as u64], &mut out)?;
+    run_plan_tail_entry(24, &host, &[n.as_ptr() as usize as u64], &mut out)?;
     Ok(unsafe { borrow_node(crate::pg::node_ptr(out[0])) })
 }
 

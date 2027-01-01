@@ -1,4 +1,3 @@
-use crate::plan::bridge::support::host_free_ptr;
 use core::cell::RefCell;
 use core::ffi::CStr;
 use core::ptr;
@@ -20,7 +19,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_free(mut r: *mut CSiftAggScopeRout
     unsafe {
         while let Some(route) = r.as_ref() {
             let next = route.next;
-            host_free_ptr(r);
+            crate::c::sift_host_free(r);
             r = next;
         }
     }

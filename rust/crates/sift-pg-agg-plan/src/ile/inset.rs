@@ -1,14 +1,13 @@
-use super::key_rels::{Expr, raw};
+use super::key_rels::Expr;
 use crate::guard::opt_slice;
-use crate::hooks::{pg_fields, sift_rs_agg_inset_index, sift_rs_agg_inset_sort_dedup, sift_rs_agg_inset_types_ok};
+use crate::hooks::{pg_fields, sift_rs_agg_inset_index, sift_rs_agg_inset_types_ok};
 use crate::ile::pg::{
-    TAG_RESTRICTINFO, TAG_SCALAR_ARRAY_OP, TAG_VAR, cstr_ref, expr_type, list_first, list_len, list_nth, node_tag,
-    pg_alloc_in, pg_free, u64_ptr,
+    TAG_RESTRICTINFO, TAG_SCALAR_ARRAY_OP, TAG_VAR, expr_type, list_first, list_len, list_nth, node_tag, u64_ptr,
 };
 use crate::ile::{leaf, native};
 use crate::ile_pg_entry;
 use core::ffi::{c_char, c_int, c_void};
-use core::{mem, ptr};
+use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_inset::CSiftAggInSet;
@@ -31,7 +30,7 @@ pub(super) unsafe fn array_count(value: u64) -> Result<i32, SiftError> {
     let array = unsafe { array(value)? };
     let count = planner::array_len(array)?;
     if array.as_ptr() != sys::DatumGetPointer(value as usize) {
-        pg_free(array.as_ptr().cast())?;
+        leaf::free(array.as_ptr().cast())?;
     }
     Ok(count)
 }
@@ -93,46 +92,51 @@ pub(super) fn binding(
     })
 }
 
-unsafe fn array_ints_impl(
-    keep: McxtRef<'_>,
+unsafe fn array_ints_impl<'a>(
+    keep: McxtRef<'a>,
     arr: Expr<'_>,
     vartype: u32,
     params: Option<PgRef<'_, sys::ParamListInfoData>>,
     estate: Option<PgRef<'_, sys::EState>>,
     allow_unbound: bool,
-) -> Result<Option<(*const i64, c_int)>, SiftError> {
+) -> Result<Option<&'a [i64]>, SiftError> {
     // SAFETY: caller provides live `keep`, `arr`, `params`, and `estate` handles.
     unsafe {
-        let et = expr_type(crate::pg::planner_node(&raw(arr)))?;
+        let et = expr_type(arr)?;
         let t = native_ast::element_type(u32::from(et))? as u32;
         if t == 0 || !sift_rs_agg_inset_types_ok(t, vartype) {
             return Ok(None);
         }
-        let d = match binding(planner::live(raw(arr))?, params, estate)? {
+        let d = match binding(arr.ok_or_else(|| SiftError::invariant("expected an array expression"))?, params, estate)?
+        {
             Binding::Value(value) => value as u64,
-            Binding::Null => return Ok(Some((ptr::null(), 0))),
-            Binding::Unbound if allow_unbound => return Ok(Some((ptr::null(), 0))),
+            Binding::Null => return Ok(Some(&[])),
+            Binding::Unbound if allow_unbound => return Ok(Some(&[])),
             _ => return Ok(None),
         };
         let array = array(d)?;
         let planner::ArrayValues { values: el, nulls: nl, count: cnt, .. } = planner::deconstruct(array)?;
-        let v = pg_alloc_in(Some(keep), (cnt.max(1) as usize) * mem::size_of::<i64>(), false)?.cast::<i64>();
+        let v = keep.alloc_zeroed_slice::<i64>(cnt as usize)?;
         let mut out = 0usize;
         let (el_s, nl_s) = (opt_slice(el, cnt.max(0) as usize), opt_slice(nl, cnt.max(0) as usize));
         for (&item, &is_null) in el_s.iter().zip(nl_s) {
             if !is_null {
                 let k = leaf::integer_key(t, item as u64)? as i64;
-                *v.add(out) = k;
+                v[out] = k;
                 out += 1;
             }
         }
-        pg_free(el.cast())?;
-        pg_free(nl.cast())?;
-        if array.as_ptr() != sys::DatumGetPointer(d as usize) {
-            pg_free(array.as_ptr().cast())?;
+        if !el.is_null() {
+            leaf::free(el.cast())?;
         }
-        let n_out = sift_rs_agg_inset_sort_dedup(v, out as c_int);
-        Ok(Some((v, n_out)))
+        if !nl.is_null() {
+            leaf::free(nl.cast())?;
+        }
+        if array.as_ptr() != sys::DatumGetPointer(d as usize) {
+            leaf::free(array.as_ptr().cast())?;
+        }
+        let n = sift_agg_exec::inset::inset_sort_dedup(&mut v[..out]);
+        Ok(Some(&v[..n]))
     }
 }
 pub unsafe extern "C" fn sift_agg_array_ints(
@@ -148,7 +152,7 @@ pub unsafe extern "C" fn sift_agg_array_ints(
     ile_pg_entry!(false, {
         // SAFETY: C caller provides live handles and writable `vals`/`n`.
         unsafe {
-            let Some((v, cnt)) = array_ints_impl(
+            let Some(v) = array_ints_impl(
                 McxtRef::from_raw(keep),
                 PgRef::from_raw(arr.cast()),
                 vartype,
@@ -159,8 +163,8 @@ pub unsafe extern "C" fn sift_agg_array_ints(
             else {
                 return Ok(false);
             };
-            *vals = v;
-            *n = cnt;
+            *vals = if v.is_empty() { ptr::null() } else { v.as_ptr() };
+            *n = v.len() as c_int;
             Ok(true)
         }
     })
@@ -191,7 +195,7 @@ pub unsafe extern "C" fn sift_agg_inset_of(
                 return Ok(false);
             }
             let opname = native::opname_ptr(u64::from(opno))?.cast::<c_char>();
-            if cstr_ref(opname) != Some("=") {
+            if crate::guard::opt_cstr(opname) != Some("=") {
                 return Ok(false);
             }
             let operands = args.cast();
@@ -209,7 +213,7 @@ pub unsafe extern "C" fn sift_agg_inset_of(
                 return Ok(false);
             }
             let estate = (*inp).estate;
-            let Some((vals, n)) = array_ints_impl(
+            let Some(vals) = array_ints_impl(
                 McxtRef::from_raw(keep),
                 list_nth(crate::pg::planner_list(&operands), 1),
                 vtype,
@@ -225,8 +229,8 @@ pub unsafe extern "C" fn sift_agg_inset_of(
                 return Ok(false);
             }
             (*out).slot = slot;
-            (*out).vals = vals;
-            (*out).n = n;
+            (*out).vals = if vals.is_empty() { ptr::null() } else { vals.as_ptr() };
+            (*out).n = vals.len() as c_int;
             host_result!(sift_rs_agg_inset_index(keep, out))?;
             Ok(true)
         })
@@ -241,9 +245,9 @@ pub unsafe extern "C" fn sift_agg_text_cost(
     touch: *mut f64,
 ) -> f64 {
     ile_pg_entry!(0.0, {
-        let mut queries: *mut PgList = ptr::null_mut();
+        let mut queries = PgListRef::NIL;
         for arm in crate::plan::host::client::list_ptrs(arms.cast()).map(|p| p.cast::<PgList>()) {
-            queries = crate::ile::pg::list_concat(queries, arm)?;
+            queries = crate::ile::pg::list_concat(queries, unsafe { PgListRef::from_raw(arm.cast()) })?;
         }
         let rw = native::rel_info_raw(rel as *mut _)?;
         let tuples = f64::from_bits(rw[4]);
@@ -251,7 +255,7 @@ pub unsafe extern "C" fn sift_agg_text_cost(
         // SAFETY: the planner state and its clauses are live.
         let sel =
             unsafe { planner::selectivity(planner::live(root)?, PgListRef::from_raw(quals.cast()), rw[0] as u32)? };
-        let dc = dict_cost(text as *mut _, queries as *mut _)?;
+        let dc = dict_cost(text as *mut _, queries.as_ptr().cast())?;
         let (cost, touched) =
             sift_agg_exec::inset::text_bridge_cost(tuples, g.granule_rows, sel, dc, g.cpu_operator_cost);
         unsafe { sift_pg_base::guard::write_opt(touch, touched) };

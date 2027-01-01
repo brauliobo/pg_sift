@@ -11,7 +11,6 @@ use crate::plan::abi::star::{
 };
 use crate::plan::join::search::exports::join_key_op;
 use sift_abi::pg::{BTEQUAL_STRATEGY_NUMBER, FIRST_NORMAL_OID};
-use sift_abi::{HostPlannerInfo, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_base::pg::{PgBox, planner};
@@ -98,12 +97,7 @@ pub(super) fn rels(set: PgSet<'_>) -> RelSet {
 pub(super) fn same<T>(a: PgRef<'_, T>, b: PgRef<'_, T>) -> bool {
     core::ptr::eq(a.as_ptr(), b.as_ptr())
 }
-pub(super) fn raw(expr: Expr<'_>) -> *mut PgNode {
-    expr.map_or(core::ptr::null_mut(), |expr| expr.as_ptr().cast())
-}
-pub(super) fn raw_root(root: Root<'_>) -> *mut HostPlannerInfo {
-    root.as_ptr().cast()
-}
+
 pub(super) fn may_raise(expr: Expr<'_>) -> Result<bool, SiftError> {
     node_may_raise_impl(expr)
 }
@@ -398,10 +392,7 @@ fn class_key<'a>(
     let (Some(probe), Some(key)) = (probe, key) else {
         return Ok(None);
     };
-    let (left, right) = (
-        u64::from(expr_type(crate::pg::planner_node(&raw(Some(probe))))?),
-        u64::from(expr_type(crate::pg::planner_node(&raw(Some(key))))?),
-    );
+    let (left, right) = (u64::from(expr_type(Some(probe))?), u64::from(expr_type(Some(key))?));
     let mut equality = 0;
     for family in class.ec_opfamilies().iter().filter(|&family| family < FIRST_NORMAL_OID) {
         equality = leaf::family_member(u64::from(family), left, right, BTEQUAL_STRATEGY_NUMBER as u64)? as u32;

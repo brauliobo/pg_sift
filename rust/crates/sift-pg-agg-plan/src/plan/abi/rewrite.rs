@@ -374,8 +374,7 @@ impl CAggPlan {
 
     pub(crate) fn choose_numeric_path(&mut self) -> Result<(), SiftError> {
         // SAFETY: the fact planner receives the current plan for this call.
-        self.spec.exact_numeric_paths =
-            unsafe { crate::ile::jsonb::sift_agg_fact_numeric_paths(ptr::from_mut(self).cast())? }.cast();
+        self.spec.exact_numeric_paths = crate::ile::jsonb::sift_agg_fact_numeric_paths(self)?.as_ptr().cast();
         self.numeric_fallback = if self.spec.exact_numeric_paths.is_null() {
             ptr::null_mut()
         } else {
@@ -412,8 +411,8 @@ impl CAggPlan {
                 let cp = crate::plan::host::pg::make_or_copy(25, ix.as_ptr().cast())?;
                 set::index_expressions(
                     PgRef::from_raw(cp),
-                    copy_object(ix.indpred().as_ptr().cast())?,
-                    copy_object(ix.indexprs().as_ptr().cast())?,
+                    copy_object(sift_pg_base::pg::borrow::PgRef::from_raw(ix.indpred().as_ptr().cast()))?,
+                    copy_object(sift_pg_base::pg::borrow::PgRef::from_raw(ix.indexprs().as_ptr().cast()))?,
                 );
                 let keys = ix.key_columns();
                 let dst = cx.alloc_zeroed_slice::<i32>(keys.len())?;
@@ -487,7 +486,14 @@ impl CAggPlan {
     }
 
     pub(crate) fn append_target(&mut self, expr: PgRef<'_, sys::Node>) -> Result<(), SiftError> {
-        tlist_add(&mut self.scan_tlist, copy_object(expr.as_ptr().cast())?, ptr::null_mut(), false)?;
+        let mut list = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(self.scan_tlist.cast()) };
+        tlist_add(
+            &mut list,
+            copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(expr.as_ptr().cast()) })?,
+            None,
+            false,
+        )?;
+        self.scan_tlist = list.as_ptr().cast();
         Ok(())
     }
 

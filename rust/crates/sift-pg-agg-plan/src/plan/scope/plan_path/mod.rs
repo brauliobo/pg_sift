@@ -667,7 +667,9 @@ pub fn plan_topk_emit<'p>(
     pl.spec.once = pl.once;
     let packed = crate::plan::host::scope::summary::scope_spec_pack(plan.memory(), &pl.spec)?;
     let expressions = crate::pg::node_ptr(scope_exprs(pl)?);
-    let scan = crate::ile::host_spec::spec_pack_impl((&raw const pl.scan_spec).cast())?;
+    let scan = crate::ile::host_spec::pack_spec(unsafe { &*(&raw const pl.scan_spec).cast() })?
+        .as_ptr()
+        .cast::<sift_abi::PgNode>();
     let list = PgListBuf::<PgRef<'_, sys::Node>>::list_in;
     // SAFETY: packed specs, lists and path keys belong to this planning context.
     let (private, keys) = unsafe {

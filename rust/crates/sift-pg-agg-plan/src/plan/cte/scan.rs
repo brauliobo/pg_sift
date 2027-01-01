@@ -1,7 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
-use crate::plan::bridge::pg_ast::NodePtr;
+
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
 use crate::plan::cte::engines::resolve_values_rtes_rs;
 use crate::plan::cte::leaf::{
@@ -42,7 +42,7 @@ pub fn enter_proof_cx_rs(w: *mut PgNode) -> Result<sift_pg_base::pg::PgMcxtGuard
         fd_set_ptr(w, FD_CW_PROOF_CX, new_cx);
         let guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(new_cx.cast()) };
         let fc = folded_cache_new()?;
-        fd_set_ptr(w, FD_CW_FOLDED_CACHE, fc.cast::<PgNode>());
+        fd_set_ptr(w, FD_CW_FOLDED_CACHE, fc.as_ptr().cast::<PgNode>());
         Ok(guard)
     } else {
         Ok(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pcx.cast()) })
@@ -137,12 +137,12 @@ pub fn tuplestore_cost_rs(
 }
 impl<'pg> CteScanHost for PgCteHost<'pg> {
     fn register_ctes(&mut self, memo: NodeOpt<'pg>, q: NodeOpt<'pg>) -> Result<(), SiftError> {
-        if client::fd_ptr(memo.node(), FD_SCANMEMO_CTES).is_null() {
+        if client::fd_ptr(memo.as_ptr(), FD_SCANMEMO_CTES).is_null() {
             host_pg::cte_memo_tables(memo)?;
         }
-        let wq = p_lappend(client::fd_ptr(memo.node(), FD_MEMO_WITHQ), q.node())?;
-        client::fd_set_ptr(memo.node(), FD_MEMO_WITHQ, wq);
-        for &cte in p_list_slice(client::fd_ptr(q.node(), FD_Q_CTES)) {
+        let wq = p_lappend(client::fd_ptr(memo.as_ptr(), FD_MEMO_WITHQ), q.as_ptr())?;
+        client::fd_set_ptr(memo.as_ptr(), FD_MEMO_WITHQ, wq);
+        for &cte in p_list_slice(client::fd_ptr(q.as_ptr(), FD_Q_CTES)) {
             let nm = client::fd_ptr(cte, FD_CTE_NAME);
             run::register_cte_name(memo, q, nm.cast(), cte.cast_const().cast())?;
         }
@@ -163,13 +163,13 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         }
         ScanCteReadSnap {
             ptr: read,
-            scannable: client::fd_get(read.cast(), FD_CR_SCANNABLE) != 0,
-            mat_agg_producer: client::fd_get(read.cast(), FD_CR_MAT_AGG) != 0,
-            inlined: client::fd_get(read.cast(), FD_CR_INLINED) != 0,
-            raises_below: client::fd_get(read.cast(), FD_CR_RAISES_BELOW) != 0,
-            raises: client::fd_get(read.cast(), FD_CR_RAISES) != 0,
-            copies: client::fd_get(read.cast(), FD_CR_COPIES) as i32,
-            expanded_copies: client::fd_get(read.cast(), FD_CR_EXP_COPIES) as i32,
+            scannable: client::fd_get(read.as_ptr().cast(), FD_CR_SCANNABLE) != 0,
+            mat_agg_producer: client::fd_get(read.as_ptr().cast(), FD_CR_MAT_AGG) != 0,
+            inlined: client::fd_get(read.as_ptr().cast(), FD_CR_INLINED) != 0,
+            raises_below: client::fd_get(read.as_ptr().cast(), FD_CR_RAISES_BELOW) != 0,
+            raises: client::fd_get(read.as_ptr().cast(), FD_CR_RAISES) != 0,
+            copies: client::fd_get(read.as_ptr().cast(), FD_CR_COPIES) as i32,
+            expanded_copies: client::fd_get(read.as_ptr().cast(), FD_CR_EXP_COPIES) as i32,
             deps: super::leaf::child(read, FD_CR_DEPS),
         }
     }
@@ -188,11 +188,11 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         target_read: NodeOpt<'pg>,
         copies: i32,
     ) -> Result<(), SiftError> {
-        run::add_cte_copies(body_read, target_read.node(), copies.into())?;
+        run::add_cte_copies(body_read, target_read.as_ptr(), copies.into())?;
         Ok(())
     }
     fn add_body_copies(&mut self, body_read: NodeOpt<'pg>, src_read: NodeOpt<'pg>) -> Result<(), SiftError> {
-        for &entry in p_list_slice(client::fd_ptr(src_read.node(), FD_CR_BODY_COPIES)) {
+        for &entry in p_list_slice(client::fd_ptr(src_read.as_ptr(), FD_CR_BODY_COPIES)) {
             let tg = client::fd_ptr(entry, FD_CC_READ);
             let cp = fd_get(entry, FD_CC_COPIES);
             run::add_cte_copies(body_read, tg.cast(), cp as i64)?;
@@ -205,7 +205,7 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         let lp = expressions::implicit_ands(quals)?;
         let mut out = Vec::new();
         for q_node in lp.iter() {
-            let q = q_node.node();
+            let q = q_node.as_ptr();
             if node_tags(q).1 == NK_SUBLINK && run_sublink_hoistable(self, q_node, false, owner, cte)? {
                 out.push(q_node);
             }
@@ -225,35 +225,35 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         raises_below: bool,
         deps: &[NodeOpt<'pg>],
     ) -> Result<(), SiftError> {
-        let deps_list = pg_list_from(deps.iter().copied())?.cast::<PgNode>();
-        client::fd_set(read.cast(), FD_CR_SCANNABLE, u64::from(scannable));
-        client::fd_set(read.cast(), FD_CR_MAT_AGG, u64::from(mat_agg_producer));
-        client::fd_set(read.cast(), FD_CR_COPIES, copies as i64 as u64);
-        client::fd_set(read.cast(), FD_CR_RAISES_BELOW, u64::from(raises_below));
-        client::fd_set_ptr(read.cast(), FD_CR_DEPS, deps_list);
-        let rw = client::fd_ptr(walk.cast(), FD_SW_REWRITE);
+        let deps_list = pg_list_from(deps.iter().copied())?.as_ptr().cast::<PgNode>();
+        client::fd_set(read.as_ptr().cast(), FD_CR_SCANNABLE, u64::from(scannable));
+        client::fd_set(read.as_ptr().cast(), FD_CR_MAT_AGG, u64::from(mat_agg_producer));
+        client::fd_set(read.as_ptr().cast(), FD_CR_COPIES, copies as i64 as u64);
+        client::fd_set(read.as_ptr().cast(), FD_CR_RAISES_BELOW, u64::from(raises_below));
+        client::fd_set_ptr(read.as_ptr().cast(), FD_CR_DEPS, deps_list);
+        let rw = client::fd_ptr(walk.as_ptr().cast(), FD_SW_REWRITE);
         let _proof_mcxt = (!rw.is_null()).then(|| enter_proof_cx_rs(rw)).transpose()?;
         let cteq = super::leaf::child(cte, FD_CTE_QUERY);
-        let raises = if node_tags(cteq.node()).1 == NK_QUERY {
+        let raises = if node_tags(cteq.as_ptr()).1 == NK_QUERY {
             let parents = pg_list_from(outer.iter().rev().copied())?;
             let chk = resolve_values_rtes_rs(cteq, parents)?;
             let r = body_may_raise(chk)?;
-            p_list_free(parents.node());
+            p_list_free(parents.as_ptr());
             r
         } else {
             checks::query_raises(cteq)? != 0
         };
-        client::fd_set(read.cast(), FD_CR_RAISES, u64::from(raises));
+        client::fd_set(read.as_ptr().cast(), FD_CR_RAISES, u64::from(raises));
         drop(_proof_mcxt);
         host_pg::cte_mark(walk, owner, cte, read)?;
-        if client::fd_get(read.cast(), FD_CR_INLINED) == 0 {
-            let is_agg = node_tags(cteq.node()).1 == NK_QUERY
-                && (fd_get(cteq.node(), FD_Q_HAS_AGGS) != 0
-                    || !fd_ptr(cteq.node(), FD_Q_GCLAUSE).is_null()
-                    || fd_get(cteq.node(), FD_Q_GSETS) != 0);
-            let sc =
-                client::fd_get(read.cast(), FD_CR_SCANNABLE) != 0 || client::fd_get(read.cast(), FD_CR_MAT_AGG) != 0;
-            client::fd_set(read.cast(), FD_CR_MAT_AGG, u64::from(sc && is_agg));
+        if client::fd_get(read.as_ptr().cast(), FD_CR_INLINED) == 0 {
+            let is_agg = node_tags(cteq.as_ptr()).1 == NK_QUERY
+                && (fd_get(cteq.as_ptr(), FD_Q_HAS_AGGS) != 0
+                    || !fd_ptr(cteq.as_ptr(), FD_Q_GCLAUSE).is_null()
+                    || fd_get(cteq.as_ptr(), FD_Q_GSETS) != 0);
+            let sc = client::fd_get(read.as_ptr().cast(), FD_CR_SCANNABLE) != 0
+                || client::fd_get(read.as_ptr().cast(), FD_CR_MAT_AGG) != 0;
+            client::fd_set(read.as_ptr().cast(), FD_CR_MAT_AGG, u64::from(sc && is_agg));
         }
         Ok(())
     }
@@ -279,25 +279,25 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         (super::leaf::child(sl, FD_SL_SUBSELECT), super::leaf::child(sl, FD_SL_TESTEXPR))
     }
     fn move_reader_inline_cte(&mut self, rte: NodeOpt<'pg>, cte: NodeOpt<'pg>) -> Result<(), SiftError> {
-        let lvl = client::fd_get(rte.cast(), FD_RTE_CTE_LVL);
-        let cq = client::fd_ptr(cte.cast(), FD_CTE_QUERY);
+        let lvl = client::fd_get(rte.as_ptr().cast(), FD_RTE_CTE_LVL);
+        let cq = client::fd_ptr(cte.as_ptr().cast(), FD_CTE_QUERY);
         if lvl > 0 {
             pg::ast_increment_levels(cq, i64::from(lvl as i32), i64::from(1))?;
         }
-        client::fd_set(rte.cast(), FD_RTE_KIND, PG_RTE_SUBQUERY);
-        client::fd_set_ptr(rte.cast(), FD_RTE_SUBQUERY, cq);
-        client::fd_set(rte.cast(), FD_RTE_SEC_BARRIER, 0);
+        client::fd_set(rte.as_ptr().cast(), FD_RTE_KIND, PG_RTE_SUBQUERY);
+        client::fd_set_ptr(rte.as_ptr().cast(), FD_RTE_SUBQUERY, cq);
+        client::fd_set(rte.as_ptr().cast(), FD_RTE_SEC_BARRIER, 0);
         for field in
             [FD_RTE_CTENAME, FD_RTE_CTE_LVL, FD_RTE_SELF_REF, FD_RTE_COLTYPES, FD_RTE_COLTYPMODS, FD_RTE_COLCOLLS]
         {
-            client::fd_set(rte.cast(), field, 0);
+            client::fd_set(rte.as_ptr().cast(), field, 0);
         }
         Ok(())
     }
     fn set_query_ctes(&mut self, q: NodeOpt<'pg>, kept: &[NodeOpt<'pg>]) -> Result<(), SiftError> {
-        let nl = pg_list_from(kept.iter().copied())?.cast::<PgNode>();
-        p_list_free(client::fd_ptr(q.cast(), FD_Q_CTES));
-        client::fd_set_ptr(q.cast(), FD_Q_CTES, nl);
+        let nl = pg_list_from(kept.iter().copied())?.as_ptr().cast::<PgNode>();
+        p_list_free(client::fd_ptr(q.as_ptr().cast(), FD_Q_CTES));
+        client::fd_set_ptr(q.as_ptr().cast(), FD_Q_CTES, nl);
         Ok(())
     }
     fn cte_targetlist_may_raise(&mut self, body: NodeOpt<'pg>) -> Result<bool, SiftError> {
@@ -309,7 +309,7 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         Ok(r)
     }
     fn query_has_recursive(&self, q: NodeOpt<'pg>) -> bool {
-        client::fd_get(q.cast(), FD_Q_HAS_REC) != 0
+        client::fd_get(q.as_ptr().cast(), FD_Q_HAS_REC) != 0
     }
     fn rte_is_tablefunc(&self, rte: NodeOpt<'pg>) -> bool {
         read::rte_kind(crate::pg::tagged(rte).and_then(|node| node.cast())) == PG_RTE_TABLEFUNC
@@ -321,3 +321,5 @@ impl<'pg> CteScanHost for PgCteHost<'pg> {
         run::rel_scannable_memo(memo, relid)
     }
 }
+
+use sift_pg_base::pg::borrow::PgRefOpt;

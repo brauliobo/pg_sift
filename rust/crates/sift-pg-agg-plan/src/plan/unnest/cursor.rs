@@ -1,4 +1,4 @@
-use crate::plan::bridge::support::{CSiftArrayLayout, opt_slice};
+use crate::plan::bridge::support::CSiftArrayLayout;
 use crate::plan::common::c_slice;
 
 pub use sift_pg_agg_exec::shared::plan::unnest_cursor::CSiftUnnestIn;
@@ -27,10 +27,10 @@ unsafe fn borrow_unnest_in(inp: &CSiftUnnestIn) -> UnnestSlices<'_> {
             n_parents: lay.n_parents,
             left: inp.left,
             offsets,
-            pmask: opt_slice(inp.parent_mask, pwords),
-            emask: opt_slice(inp.elem_mask, ewords),
-            poison: opt_slice(inp.poison, pwords),
-            dvalid: opt_slice(inp.doc_valid, pwords),
+            pmask: (!inp.parent_mask.is_null()).then(|| crate::guard::opt_slice(inp.parent_mask, pwords)),
+            emask: (!inp.elem_mask.is_null()).then(|| crate::guard::opt_slice(inp.elem_mask, ewords)),
+            poison: (!inp.poison.is_null()).then(|| crate::guard::opt_slice(inp.poison, pwords)),
+            dvalid: (!inp.doc_valid.is_null()).then(|| crate::guard::opt_slice(inp.doc_valid, pwords)),
         }
     }
 }
@@ -64,7 +64,7 @@ pub unsafe fn sift_unnest_weights(input: &CSiftUnnestIn, weight: &mut [u32], fal
 }
 pub unsafe fn sift_unnest_elem_mask(input: &CSiftUnnestIn, out: &mut [u64]) -> (u32, u32, u32) {
     let u = unsafe { borrow_unnest_in(input) };
-    let elems = unsafe { opt_slice(input.elem_mask, out.len()) };
+    let elems = unsafe { (!input.elem_mask.is_null()).then(|| crate::guard::opt_slice(input.elem_mask, out.len())) };
     unnest_elem_mask(u.n_parents, u.offsets, u.pmask, elems, u.poison, u.dvalid, out)
 }
 pub unsafe fn sift_unnest_semi(input: &CSiftUnnestIn, hits: &mut [u64], fallback: Option<&mut [u64]>) -> u32 {

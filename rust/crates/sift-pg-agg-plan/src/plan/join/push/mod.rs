@@ -418,8 +418,8 @@ fn add_push_path(
         );
         let rhs = crate::plan::host::pg::null_const(dim_arr_ty, -1, 0)?;
         let q = join_host::complex::make_or_copy(u64::from(j.opno), PgRef::from_raw(lhs), PgRef::from_raw(rhs))?;
-        let spec_packed = crate::ile::host_spec::spec_pack_impl((&raw const spec).cast())?;
-        let dvar_cp = crate::plan::bridge::pg::copy_object(j.dim_var)?;
+        let spec_packed = crate::ile::host_spec::pack_spec(&spec)?.as_ptr().cast::<PgNode>();
+        let dvar_cp = crate::plan::bridge::pg::copy_object(sift_pg_base::pg::borrow::PgRef::from_raw(j.dim_var))?;
         let semi_node = join_host::boolean_node(u64::from(j.semi))?;
         let join_priv = join_host::complex::make_list(&[u64_p(q), dvar_cp, u64_p(semi_node)])?[0];
         let cpriv =
@@ -860,12 +860,14 @@ pub(crate) fn join_push_paths_impl(
             continue;
         }
         let mode = if j.semi { SAGG_J_SEMI_EQUI } else { SAGG_J_INNER_EQUI };
-        j.dim_path = unsafe {
+        unsafe {
             use sift_pg_base::pg::planner::live;
             let keys = [(j.fact_attno, PgRef::from_raw(j.dim_var.cast()))];
-            crate::ile::dim_keys::sift_agg_dim_path(live(r)?, live(fact)?, live(dim)?, mode, &keys)?
+            crate::ile::dim_keys::sift_agg_dim_path(live(r)?, live(fact)?, live(dim)?, mode, &keys, |path| {
+                j.dim_path = path.as_ptr().cast()
+            })?
         }
-        .cast();
+
         let mut charged = 1.0;
         // SAFETY: the planner state, the fact relation and the dimension are live.
         let (planner_root, fact_rel, lookup) =

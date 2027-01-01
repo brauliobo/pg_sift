@@ -639,11 +639,12 @@ pub(crate) fn alloc_column_sources<'a>(
     root: PgRef<'a, HostPlannerInfo>,
     rel: PgRef<'a, RelOptInfo>,
 ) -> Result<&'a [CSiftAggRelSource], SiftError> {
-    let mut nsrc: c_int = 0;
-    let srcs = unsafe {
-        c_try(|| crate::host::sift_agg_rel_sources_alloc(root.as_ptr().cast(), rel.as_ptr().cast(), &raw mut nsrc))?
-    };
-    Ok(unsafe { opt_slice(srcs, nsrc.max(0) as usize) })
+    unsafe {
+        crate::host::sift_agg_rel_sources_alloc((
+            sift_pg_base::pg::planner::live(root.as_ptr())?,
+            sift_pg_base::pg::planner::live(rel.as_ptr())?,
+        ))
+    }
 }
 pub(crate) fn check_column_clauses(
     vexpr_clauses: PgListRef<'_, c_void>,

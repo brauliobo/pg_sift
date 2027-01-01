@@ -321,7 +321,7 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
             extra,
         };
         for src in sources {
-            if sift_agg_source_usable(src) && sift_agg_rel_ordered(src.reloid, src.is_table) {
+            if sift_agg_source_usable(src)? && sift_agg_rel_ordered(src.reloid, src.is_table) {
                 stream_try_source_rs(&plan, src, groups)?;
             }
         }

@@ -65,7 +65,7 @@ fn initialize(p: &mut CAggPlan, sh: &Shape, extra: Option<Node<'_>>, allow: bool
                 if !sh.test_dims.is_null() {
                     return Ok(false);
                 }
-                p.xseed = crate::ile::host_spec::ext_new_impl()?.cast();
+                p.xseed = crate::ile::host_spec::ext_new_impl()?.as_ptr().cast();
             }
         }
         p.use_seed();
@@ -247,7 +247,7 @@ fn seed_series(p: &mut CAggPlan, sh: &Shape, series: PgRef<'_, sys::FuncExpr>) -
     let args = series.args();
     let step = if args.len() == 3 { exprs::integer(args.get(2)).unwrap_or(0) } else { 1 };
     if p.xseed.is_null() {
-        p.xseed = crate::ile::host_spec::ext_new_impl()?.cast();
+        p.xseed = crate::ile::host_spec::ext_new_impl()?.as_ptr().cast();
     }
     p.series_rel = sh.elem.cast();
     let x = p.seed_mut()?;

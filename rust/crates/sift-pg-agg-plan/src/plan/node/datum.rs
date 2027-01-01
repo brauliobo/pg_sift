@@ -1,5 +1,4 @@
 //! Live C-ABI cutover for `src/agg/ffi.h` (replaces `src/host_pg/agg_exec_datum.c`).
-use crate::plan::bridge::support::{initialized_slot, output_slots};
 use sift_pg_base::pg::McxtOps as _;
 
 use crate::plan::node::ca;
@@ -114,11 +113,11 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                 numeric_scaled(x as u64, if x < 0 { -1 } else { 0 }, scale)
             }
             SVEC_NUM128 => {
-                let x = *initialized_slot(v.data_mut_ptr().cast::<CSiftI128>(), idx);
+                let x = *v.data_mut_ptr().cast::<CSiftI128>().add(idx);
                 numeric_scaled(x.lo, x.hi, scale)
             }
             SVEC_STRVIEW => {
-                let sv = initialized_slot(v.data_mut_ptr().cast::<CSiftStrView>(), idx);
+                let sv = &*v.data_mut_ptr().cast::<CSiftStrView>().add(idx);
                 let bytes = sv.as_bytes();
                 if typid == BYTEAOID {
                     let total = 4 + bytes.len();
@@ -138,7 +137,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                 }
             }
             SVEC_UUID => {
-                let u = *initialized_slot(v.data_mut_ptr().cast::<CSiftUuid16>(), idx);
+                let u = *v.data_mut_ptr().cast::<CSiftUuid16>().add(idx);
                 let out = pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), 16, 4, false)?
                     .into_raw()
                     .cast::<u8>();
@@ -149,7 +148,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                 Ok(out as usize)
             }
             SVEC_INTERVAL => {
-                let iv = *initialized_slot(v.data_mut_ptr().cast::<CSiftInterval16>(), idx);
+                let iv = *v.data_mut_ptr().cast::<CSiftInterval16>().add(idx);
                 let out = pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), 16, 8, false)?
                     .into_raw()
                     .cast::<CSiftInterval16>();
@@ -168,9 +167,19 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
     }
 }
 
-pub(crate) fn result_put_res(typid: u32, d: usize, data: *mut u8, r: u16) -> Result<(), SiftError> {
-    let cell = |width| -> &mut [core::mem::MaybeUninit<u8>] {
-        unsafe { crate::guard::opt_slice_mut(data.byte_add(usize::from(r) * width).cast(), width) }
+pub(crate) fn result_width(typid: u32) -> usize {
+    match typid {
+        INT2OID | INT4OID | DATEOID | BOOLOID | INT8OID | TIMESTAMPOID | TIMESTAMPTZOID | FLOAT8OID | FLOAT4OID => {
+            size_of::<u64>()
+        }
+        _ => size_of::<CSiftStrView>(),
+    }
+}
+
+pub(crate) fn result_put_res(typid: u32, d: usize, data: &mut [u8], r: u16) -> Result<(), SiftError> {
+    let mut cell = |width| -> &mut [core::mem::MaybeUninit<u8>] {
+        let at = usize::from(r) * width;
+        unsafe { crate::guard::opt_slice_mut(data[at..].as_mut_ptr().cast(), width) }
     };
     let bits = match typid {
         INT2OID => i64::from(d as i16) as u64,
@@ -317,7 +326,7 @@ pub unsafe extern "C" fn sift_agg_vec_put_datum(v: *mut CSiftVec, n: u32, typid:
             match vec.ty() {
                 SVEC_STRVIEW => {
                     let cp = datum_copy_cur(d, false, -1)?;
-                    output_slots(vec.data_mut_ptr().cast::<CSiftStrView>(), idx + 1)[idx].write(detoast_packed(cp)?);
+                    vec.data_mut_ptr().cast::<CSiftStrView>().add(idx).write(detoast_packed(cp)?);
                 }
                 SVEC_I32 => {
                     let val = if bt == INT2OID { i32::from(d as i16) } else { d as i32 };
@@ -328,7 +337,7 @@ pub unsafe extern "C" fn sift_agg_vec_put_datum(v: *mut CSiftVec, n: u32, typid:
                     ptr::write_unaligned(vec.data_mut_ptr().cast::<f64>().add(idx), val);
                 }
                 SVEC_BOOL => {
-                    output_slots(vec.data_mut_ptr().cast::<u8>(), idx + 1)[idx].write(u8::from((d & 0xff) != 0));
+                    vec.data_mut_ptr().cast::<u8>().add(idx).write(u8::from((d & 0xff) != 0));
                 }
                 SVEC_DATUM => {
                     let cp = datum_copy_cur(d, vec.typbyval, vec.typlen)?;
@@ -368,7 +377,10 @@ pub extern "C" fn sift_agg_result_vec_type(typid: u32) -> u32 {
 /// `data` must point to a writable array of the appropriate element type covering row `r`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_result_put(typid: u32, data: *mut c_void, r: u16, d: usize) {
-    rs_void(|| result_put_res(typid, d, data.cast(), r));
+    rs_void(|| {
+        let width = result_width(typid);
+        result_put_res(typid, d, unsafe { crate::guard::opt_slice_mut(data.cast(), (usize::from(r) + 1) * width) }, r)
+    });
 }
 fn f4_datum_wide(d: usize) -> f64 {
     sift_pg_base::pg::float4::wide(f32::from_bits(d as u32))

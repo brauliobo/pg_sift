@@ -16,7 +16,7 @@ pub const PLAN_REWRITES: PlanRewritesHooks = {
             sift_agg_explain_index: crate::agg::plan::rewrites::path_build::sift_agg_explain_index,
             sift_agg_make_parallel_path: crate::agg::plan::rewrites::path_build::sift_agg_make_parallel_path,
             sift_agg_make_path: crate::agg::plan::rewrites::path_build::sift_agg_make_path,
-            sift_agg_collect_params: crate::agg::plan::rewrites::path_build::collect_params_impl,
+            sift_agg_collect_params: |node, out| crate::agg::plan::rewrites::path_build::collect_params_impl(node, out),
             sift_agg_plan_scan: crate::agg::plan::rewrites::path_build::sift_agg_plan_scan,
             sift_agg_postgres_serial_path: |a0, a1, a2, a3, a4, a5| {
                 crate::agg::plan::rewrites::path_build::sift_agg_postgres_serial_path(

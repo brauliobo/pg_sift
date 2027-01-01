@@ -6,7 +6,6 @@ use crate::plan::host::inlines::pack;
 use crate::plan::host::{inspect, operations, pg, snapshot};
 use crate::plan::s1::{RelationKind, ScanRelation};
 use core::ffi::c_void;
-use core::ptr;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 pub fn index_open(a0: u64) -> Result<(ScanRelation, bool), SiftError> {
@@ -54,7 +53,7 @@ pub fn table_open<'pg>(
 ) -> Result<(ScanRelation, NodeOpt<'pg>), SiftError> {
     let relation = ScanRelation::open(a0, if a1 != 0 { RelationKind::Table } else { RelationKind::Index })?;
     let snap = fd_ptr(a2.as_ptr(), FD_ESTATE_ES_SNAPSHOT);
-    source_enter_impl(relation.node().as_ptr().cast(), a1 != 0, snap.cast())?;
+    unsafe { source_enter_impl(&*relation.node().as_ptr().cast(), a1 != 0, &*snap.cast())? };
     let reader = unsafe {
         crate::pg::opt_abi(rel_open_impl(
             sift_pg_base::pg::planner::live(a2.as_ptr())?,
@@ -245,16 +244,7 @@ pub fn star_intersect_pushes(
     let src = 2u64;
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            sift_star_intersect_pushes(
-                a0.as_ptr().cast(),
-                src as u32,
-                false,
-                a2.as_ptr().cast(),
-                ptr::null_mut(),
-                a3.as_ptr().cast(),
-                a4.as_ptr().cast(),
-                a5.as_ptr().cast(),
-            )
+            sift_star_intersect_pushes(&*a0.as_ptr().cast(), src as u32, false, a2, None, a3, a4, a5)
         })
     }
     .map(|v| v as u64)
@@ -280,14 +270,14 @@ pub fn intersect_pushes(
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
                 sift_star_intersect_pushes(
-                    a0.as_ptr().cast(),
+                    &*a0.as_ptr().cast(),
                     0,
                     true,
-                    a2.as_ptr().cast(),
-                    a3.as_ptr().cast(),
-                    a4.as_ptr().cast(),
-                    a5.as_ptr().cast(),
-                    crate::pg::node_ptr(i2 as u64).cast(),
+                    a2,
+                    a3,
+                    a4,
+                    a5,
+                    PgRef::from_raw(crate::pg::node_ptr(i2 as u64)),
                 )
             })
         }

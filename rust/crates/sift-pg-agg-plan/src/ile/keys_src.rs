@@ -1,4 +1,4 @@
-use super::key_rels::{Rel, Root, raw_root};
+use super::key_rels::{Rel, Root};
 use super::native;
 use super::safety::{index_complete_impl, query_has_rls_root_impl, rel_security_ok_impl};
 use super::util::{rel_owned_impl, rel_row_frac_impl};
@@ -7,15 +7,12 @@ use crate::abi::consts::{
 };
 use crate::hooks::{pg_fields, sift_rs_table_spec_prune_adjust};
 use crate::ile::leaf;
-use crate::ile::pg::{
-    TAG_INDEX_ONLY_SCAN, TAG_INDEX_SCAN, TAG_SEQ_SCAN, list_len, node_tag, pg_alloc_in, pg_globals, u64_ptr,
-};
+use crate::ile::pg::{TAG_INDEX_ONLY_SCAN, TAG_INDEX_SCAN, TAG_SEQ_SCAN, list_len, node_tag, pg_globals, u64_ptr};
 use crate::ile_pg_entry;
+use crate::pg::NodeOpt;
 use crate::pg::planner_node;
-use crate::pg::{NodeOpt, PlanRootOpt};
 use crate::plan::abi::rewrite::CSiftAggCostIn;
 use crate::plan::consts::SIFT_OPEN_OPS;
-use crate::plan::host::client::bitmap;
 use crate::plan::pb::cost_scan::{open_cost_rs, scan_cost, spec_ncols_read_rs};
 use crate::plan::pb::cost_share::off_key_sel_rs;
 use crate::plan::pb::host_ref;
@@ -25,15 +22,15 @@ use crate::plan::pb::range::range_join_prune_rs;
 use crate::plan::qual::batch::bq_runs_pg;
 use crate::plan::rewrites::plan::index_owned_impl;
 use core::ffi::{c_int, c_void};
-use core::{mem, ptr};
-use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
+use core::ptr;
+use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_agg_exec::shared::fields;
 pub use sift_pg_agg_exec::shared::ile_keys_src::CSiftAggRelSource;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_base::pg::{pg_try_call, planner};
+use sift_pg_base::pg::{McxtOps, borrow::PgSet, pg_try_call, planner};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::Node;
@@ -71,26 +68,24 @@ pub(crate) fn rel_scannable_impl(relid: u32) -> Result<bool, SiftError> {
     leaf::close_relation(rel)?;
     Ok(found)
 }
-fn rel_is_tbl(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) -> Result<bool, SiftError> {
-    let rti = native::rel_info_raw(rel as *mut _)?[0];
-    let rte = native::rte_ptr(root as *mut _, rti)?;
-    let oid = pg_fields::relid(rte.cast()) as u32;
-    rel_owned_impl(oid, true)
+fn rel_is_tbl(root: Root<'_>, rel: Rel<'_>) -> Result<bool, SiftError> {
+    let Some(rte) = root.rte(rel.relid()) else { return Ok(false) };
+    rel_owned_impl(rte.relid(), true)
 }
-pub fn rel_has_source_impl(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) -> Result<bool, SiftError> {
+pub fn rel_has_source_impl(root: Root<'_>, rel: Rel<'_>) -> Result<bool, SiftError> {
     if rel_is_tbl(root, rel)? {
         return Ok(true);
     }
-    let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
-    for item in crate::plan::host::client::list_ptrs(ixs.cast()) {
-        if index_owned_impl(unsafe { PgRef::from_raw(item.cast()) })? {
+    for index in rel.indexlist().of::<sys::IndexOptInfo>() {
+        if index_owned_impl(Some(index))? {
             return Ok(true);
         }
     }
     Ok(false)
 }
-pub fn base_rel_ok_impl(root: Root<'_>, rel: Rel<'_>) -> Result<bool, SiftError> {
-    let (root, rel) = (raw_root(root), rel.as_ptr().cast::<HostRelOptInfo>());
+pub fn base_rel_ok_impl(planner: Root<'_>, relation: Rel<'_>) -> Result<bool, SiftError> {
+    let (root, rel) =
+        (planner.as_ptr().cast::<sift_abi::HostPlannerInfo>(), relation.as_ptr().cast::<HostRelOptInfo>());
     let rw = fields::relation((rel).cast());
     let r2 = native::rel_facts_raw(rel)?;
     if rw[0] != 0
@@ -108,16 +103,14 @@ pub fn base_rel_ok_impl(root: Root<'_>, rel: Rel<'_>) -> Result<bool, SiftError>
         (rfl & 0xff) as u32 == RTE_RELATION && matches!(((rfl >> 8) & 0xff) as u32, RELKIND_RELATION | RELKIND_MATVIEW);
     let inh = ((rfl >> 16) & 1) != 0;
     let has_ts = ((rfl >> 18) & 1) != 0;
-    Ok(stored && !inh && !has_ts && rel_has_source_impl(root, rel)?)
+    Ok(stored && !inh && !has_ts && rel_has_source_impl(planner, relation)?)
 }
 pub unsafe extern "C" fn sift_agg_base_rel_ok(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) -> bool {
     // SAFETY: C caller provides the live planner and relation.
     ile_pg_entry!(false, { base_rel_ok_impl(unsafe { planner::live(root)? }, unsafe { planner::live(rel)? }) })
 }
-pub unsafe fn sift_agg_source_usable(s: *const CSiftAggRelSource) -> bool {
-    ile_pg_entry!(false, { source_usable(unsafe { &*s }) })
-}
-fn qual_cols(rel: Rel<'_>, key: i16) -> Result<*mut PgNode, SiftError> {
+
+fn qual_cols(rel: Rel<'_>, key: i16, filter_only: bool) -> Result<PgSet<'_>, SiftError> {
     let fl_low = native::constants_raw()?[0] as i64 as i32;
     let mut cols =
         if key > 0 { native::change_ptr((i32::from(key) - fl_low) as i64 as u64, 1, 0, 0)? } else { ptr::null_mut() };
@@ -125,7 +118,11 @@ fn qual_cols(rel: Rel<'_>, key: i16) -> Result<*mut PgNode, SiftError> {
         let clause = clause.clause().map_or(ptr::null_mut(), |clause| clause.as_ptr().cast());
         cols = native::attributes_ptr(clause, u64::from(rel.relid()), cols as *mut _)?;
     }
-    Ok(cols)
+    if !filter_only {
+        let exprs = crate::pg::node_ptr(native::rel_paths_raw(rel.as_ptr().cast())?[1]);
+        cols = native::attributes_ptr(exprs, u64::from(rel.relid()), cols)?;
+    }
+    Ok(unsafe { PgSet::from_raw(cols.cast()) })
 }
 pub unsafe extern "C" fn sift_agg_table_lead(relid: u32) -> i16 {
     ile_pg_entry!(0, { table_lead_impl(relid) })
@@ -159,12 +156,7 @@ pub(crate) fn source_price(
     filter_only: bool,
 ) -> Result<(f64, f64), SiftError> {
     if sr.is_table {
-        let mut cols = qual_cols(rel, key)?;
-        if !filter_only {
-            let exprs = crate::pg::node_ptr(native::rel_paths_raw(rel.as_ptr().cast::<PgNode>())?[1]);
-            cols = native::attributes_ptr(exprs, u64::from(rel.relid()), cols as *mut _)?;
-        }
-        tbl_scan_price(root, rel, sr.reloid, bitmap(cols.cast()).count() as i32)
+        tbl_scan_price(root, rel, sr.reloid, qual_cols(rel, key, filter_only)?.iter().count() as i32)
     } else {
         let price = |rel: Rel<'_>| {
             // SAFETY: the index of a source stays live while the source is priced.
@@ -193,7 +185,7 @@ pub unsafe extern "C" fn sift_agg_source_scan_price(
         Ok(())
     })
 }
-fn table_qual_cost_impl(
+pub(crate) fn table_qual_cost_impl(
     root: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
     relid: u32,
     clauses: PgListRef<'_, Node>,
@@ -222,7 +214,7 @@ pub(crate) fn table_spec_cost_impl(
     sp: &CSiftAggSpec,
     groups: f64,
 ) -> Result<(f64, f64), SiftError> {
-    let (root, rel) = (raw_root(planner_info), relation.as_ptr().cast::<PgNode>());
+    let (root, rel) = (planner_info.as_ptr().cast::<sift_abi::HostPlannerInfo>(), relation.as_ptr().cast::<PgNode>());
     // SAFETY: the spec holds its lists and extension as long as it lives.
     unsafe {
         let lead = table_lead_impl(relid)?;
@@ -285,27 +277,17 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
         Ok(())
     })
 }
-pub unsafe fn sift_agg_rel_sources_alloc(
-    root: *mut HostPlannerInfo,
-    rel: *mut HostRelOptInfo,
-    n_out: *mut c_int,
-) -> *mut CSiftAggRelSource {
-    ile_pg_entry!(ptr::null_mut(), {
-        // SAFETY: C caller provides the live planner and relation.
-        let (sources, count) = rel_sources(unsafe { planner::live(root)? }, unsafe { planner::live(rel)? })?;
-        unsafe { *n_out = count as i32 };
-        Ok(sources)
-    })
-}
-pub(crate) fn rel_sources_vec(root: Root<'_>, rel: Rel<'_>) -> Result<Vec<CSiftAggRelSource>, SiftError> {
-    let (root, rel) = (raw_root(root), rel.as_ptr().cast::<HostRelOptInfo>());
+
+pub(crate) fn rel_sources_vec(planner: Root<'_>, relation: Rel<'_>) -> Result<Vec<CSiftAggRelSource>, SiftError> {
+    let (root, rel) =
+        (planner.as_ptr().cast::<sift_abi::HostPlannerInfo>(), relation.as_ptr().cast::<HostRelOptInfo>());
     let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
     let cap = (1 + list_len(crate::pg::planner_node(&ixs.cast()))).max(1) as usize;
     let mut out = Vec::with_capacity(cap);
     let rti = native::rel_info_raw(rel as *mut _)?[0] as u32;
     let rte = native::rte_ptr(root as *mut _, u64::from(rti))?;
     let heapoid = pg_fields::relid(rte.cast()) as u32;
-    if rel_is_tbl(root, rel)? {
+    if rel_is_tbl(planner, relation)? {
         let heap = native::close_ptr(0, u64::from(heapoid), ACCESS_SHARE_LOCK as u64)?;
         let mut dst = CSiftAggRelSource {
             reloid: heapoid,
@@ -343,15 +325,10 @@ pub(crate) fn rel_sources_vec(root: Root<'_>, rel: Rel<'_>) -> Result<Vec<CSiftA
     }
     Ok(out)
 }
-pub(crate) fn rel_sources(root: Root<'_>, rel: Rel<'_>) -> Result<(*mut CSiftAggRelSource, usize), SiftError> {
+pub fn rel_sources<'pg>((root, rel): (Root<'pg>, Rel<'pg>)) -> Result<&'pg [CSiftAggRelSource], SiftError> {
     let sources = rel_sources_vec(root, rel)?;
-    let n = sources.len();
-    let out = pg_alloc_in(None, n.max(1) * mem::size_of::<CSiftAggRelSource>(), true)?.cast::<CSiftAggRelSource>();
-    if n > 0 {
-        // SAFETY: `out` was just allocated with room for `n` `CSiftAggRelSource` elements.
-        unsafe { sift_pg_base::guard::opt_slice_mut(out, n).copy_from_slice(&sources) };
-    }
-    Ok((out, n))
+    let context = unsafe { sift_pg_base::pg::context(ptr::null_mut()) };
+    Ok(context.alloc_slice(&sources)?)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_source_open(
@@ -388,11 +365,11 @@ pub unsafe extern "C" fn sift_agg_source_close(rel: *mut sift_abi::HostRel, is_t
     })
 }
 pub(crate) fn source_enter_impl(
-    source: *mut sift_abi::HostRel,
+    source: &sift_abi::HostRel,
     is_table: bool,
-    snap: *mut sift_abi::HostSnap,
+    snap: &sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
-    let source: *mut PgNode = source.cast();
+    let source: *mut PgNode = source.as_ptr().cast();
     native::visibility(
         4,
         if is_table { 3 } else { 4 },
@@ -425,7 +402,7 @@ pub(crate) fn source_enter_impl(
         let indrelid = native::relation_raw(14, source, 0)?[3];
         native::close_ptr(0, indrelid, NO_LOCK as u64)?
     };
-    leaf::predicate_lock(heap, snap)?;
+    leaf::predicate_lock(heap, snap.as_ptr())?;
     if !is_table {
         leaf::close_table(heap, NO_LOCK as u64)?;
     }
@@ -437,7 +414,11 @@ pub unsafe extern "C" fn sift_agg_source_enter(
     is_table: bool,
     snap: *mut sift_abi::HostSnap,
 ) {
-    ile_pg_entry!((), { source_enter_impl(source, is_table, snap) })
+    ile_pg_entry!((), {
+        let source = unsafe { source.as_ref() }.ok_or_else(|| SiftError::invariant("scan has no relation"))?;
+        let snap = unsafe { snap.as_ref() }.ok_or_else(|| SiftError::invariant("scan has no snapshot"))?;
+        source_enter_impl(source, is_table, snap)
+    })
 }
 pub unsafe extern "C" fn sift_agg_plan_scan_quals(
     ps: *const PgNode,
@@ -499,7 +480,7 @@ pub unsafe extern "C" fn sift_agg_rescan_propagate(node: *mut PgNode) {
 }
 pub use super::unique_key::*;
 pub use crate::abi::sift_types::CSiftAggKey;
-pub(super) fn source_usable(source: &CSiftAggRelSource) -> Result<bool, SiftError> {
+pub fn source_usable(source: &CSiftAggRelSource) -> Result<bool, SiftError> {
     Ok(source.is_table || index_complete_impl(planner_node(&source.ix.cast()))?)
 }
 pub(crate) fn table_lead_impl(relid: u32) -> Result<i16, SiftError> {
@@ -507,27 +488,11 @@ pub(crate) fn table_lead_impl(relid: u32) -> Result<i16, SiftError> {
     // SAFETY: the operation takes the oid of any table of its store.
     unsafe { pg_try_call(|| lead(relid, true) as i16) }
 }
-pub(crate) fn plan_bind_impl(p: NodeOpt<'_>, s: *const CSiftAggRelSource, rel: NodeOpt<'_>) -> Result<bool, SiftError> {
-    native::json_bool(9, p.as_ptr(), s as *mut PgNode, rel.as_ptr(), 0, 0, 0)
+pub(crate) fn plan_bind_impl(p: NodeOpt<'_>, s: &CSiftAggRelSource, rel: NodeOpt<'_>) -> Result<bool, SiftError> {
+    native::json_bool(9, p.as_ptr(), ptr::from_ref(s), rel.as_ptr(), 0, 0, 0)
 }
 fn prune_fraction(root: Root<'_>, relation: &[u64; 8], lead: i16) -> Result<f64, SiftError> {
     // SAFETY: the facts of the relation name its restrictions.
     let clauses = unsafe { PgListRef::from_raw(u64_ptr(relation[6])) };
     table_prune_rs(host_ref(Some(root)), relation[0] as u32, clauses, lead)
-}
-pub unsafe fn sift_agg_table_qual_cost(
-    root: PlanRootOpt<'_>,
-    relid: u32,
-    vqual: *const PgList,
-) -> Result<f64, sift_host::SiftError> {
-    // SAFETY: caller provides live `root` and `vqual`.
-    let (root_ref, clauses) = unsafe { (planner::live(root.as_ptr())?, PgListRef::from_raw(vqual.cast())) };
-    table_qual_cost_impl(root_ref, relid, clauses)
-}
-pub unsafe fn sift_agg_plan_bind(
-    p: NodeOpt<'_>,
-    s: *const CSiftAggRelSource,
-    rel: NodeOpt<'_>,
-) -> Result<bool, sift_host::SiftError> {
-    plan_bind_impl(p, s, rel)
 }

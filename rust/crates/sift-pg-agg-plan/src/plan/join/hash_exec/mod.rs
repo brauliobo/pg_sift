@@ -77,8 +77,16 @@ pub fn join_plan_path<'pg>(
         ints = list_concat(ints, quad)?;
         let mut orm = JoinRemap { outer: otl, inner: PgListRef::NIL };
         let mut irm = JoinRemap { outer: PgListRef::NIL, inner: itl };
-        let oe = if ores == 0 { orm.step(crate::plan::bridge::pg::copy_object(ok)?)? } else { 0 };
-        let ie = if ires == 0 { irm.step(crate::plan::bridge::pg::copy_object(ik)?)? } else { 0 };
+        let oe = if ores == 0 {
+            orm.step(crate::plan::bridge::pg::copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ok) })?)?
+        } else {
+            0
+        };
+        let ie = if ires == 0 {
+            irm.step(crate::plan::bridge::pg::copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ik) })?)?
+        } else {
+            0
+        };
         oexprs = list_append(oexprs, oe)?;
         iexprs = list_append(iexprs, ie)?;
     }
@@ -95,7 +103,8 @@ pub fn join_plan_path<'pg>(
         let mut rm = JoinRemap { outer: otl, inner: itl };
         for (input, output) in [(resid_in, &mut resid_out), (post_in, &mut post_out)] {
             for item in client::list_ptrs(input.cast()) {
-                let q = crate::plan::bridge::pg::copy_object(item)?;
+                let q =
+                    crate::plan::bridge::pg::copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(item) })?;
                 *output = list_append(*output, rm.step(q)?)?;
             }
         }
@@ -416,6 +425,7 @@ fn join_start(st: &mut AggJoinState, estate: PgRef<'_, sift_pg_sys::pg::Node>) -
             mem_budget,
             st.est_build_bytes,
         )?
+        .as_ptr()
         .cast();
         super::grace::sift_rs_gjoin_set_has_filter(
             &mut *(*st.gj.cast::<CSiftGraceJoin>()).rs,
@@ -449,7 +459,7 @@ fn join_probe_done(st: &mut AggJoinState) -> Result<(), SiftError> {
                 st.is_builder,
             );
         }
-        join_host::ext::sift_gjoin_free(st.gj.cast());
+        join_host::ext::sift_gjoin_free(PgRef::from_raw(st.gj.cast()));
         st.gj = ptr::null_mut();
         sift_dkey_free(&mut st.kb);
         Ok(())
@@ -564,7 +574,7 @@ pub(crate) fn cb_join_batch_next(st: &mut AggJoinState, out: &mut CSiftPipeBatch
 }
 fn join_reset(st: &mut AggJoinState) -> Result<(), SiftError> {
     if !st.gj.is_null() {
-        unsafe { join_host::ext::sift_gjoin_free(st.gj.cast()) };
+        unsafe { join_host::ext::sift_gjoin_free(PgRef::from_raw(st.gj.cast())) };
         st.gj = ptr::null_mut();
     }
     if !st.cx.is_null() {
@@ -777,7 +787,7 @@ pub fn join_cscan_exec<'pg>(
                 sift_batch_unregister(PgRef::from_raw(estate), Some(node_r));
                 cscan_end_owned::<AggJoinState, _>(node_r, |_, st| {
                     if !st.gj.is_null() {
-                        join_host::ext::sift_gjoin_free(st.gj.cast());
+                        join_host::ext::sift_gjoin_free(PgRef::from_raw(st.gj.cast()));
                         st.gj = ptr::null_mut();
                     }
                     if !st.cx.is_null() {

@@ -1,4 +1,3 @@
-use crate::plan::bridge::support::{initialized_slot, output_slots};
 use crate::plan::node::datum::{
     CSiftBatchIter, datum_numeric_nan_res, native_datum_res, toast_raw_size, vec_cell_size, vec_nan_at,
 };
@@ -79,12 +78,12 @@ impl core::fmt::Debug for RsAggGenKeys {
     }
 }
 #[inline]
-unsafe fn key_datum_image<'a>(g: &RsAggGenKeys, k: usize, datum: &'a usize) -> Option<&'a [u8]> {
+unsafe fn key_datum_image<'a>(g: &RsAggGenKeys, k: usize, datum: &'a [u8; size_of::<usize>()]) -> Option<&'a [u8]> {
     unsafe {
         if g.typbyval[k] {
-            return Some(crate::guard::opt_slice(ptr::from_ref(datum).cast(), size_of::<usize>()));
+            return Some(datum);
         }
-        let p = *datum as *const u8;
+        let p = usize::from_ne_bytes(*datum) as *const u8;
         if g.typlen[k] > 0 {
             return Some(crate::guard::opt_slice(p, g.typlen[k] as usize));
         }
@@ -112,10 +111,10 @@ fn key_raw_bytes<'a>(g: &RsAggGenKeys, k: usize, v: &'a CSiftVec, r: u16) -> Opt
     unsafe {
         let idx = usize::from(r);
         if v.ty() == SVEC_DATUM {
-            return key_datum_image(g, k, initialized_slot(v.data_mut_ptr().cast::<usize>(), idx));
+            return key_datum_image(g, k, &*v.data_mut_ptr().cast::<[u8; size_of::<usize>()]>().add(idx));
         }
         if v.ty() == SVEC_STRVIEW {
-            let sv = initialized_slot(v.data_mut_ptr().cast::<CSiftStrView>(), idx);
+            let sv = &*v.data_mut_ptr().cast::<CSiftStrView>().add(idx);
             let bs = sv.as_bytes();
             return Some(bs);
         }
@@ -352,7 +351,7 @@ pub fn genkeys_apply_res<'a>(
                             continue;
                         }
                         let code = key_row_code(g, i, v, r, insert)?;
-                        output_slots(g.codes[i], SIFT_VEC_LEN)[usize::from(r)].write(i64::from(code));
+                        g.codes[i].add(usize::from(r)).write(i64::from(code));
                         g.valid[i][usize::from(r) >> 6] |= 1u64 << (r & 63);
                     }
                 }
@@ -407,7 +406,7 @@ pub unsafe fn sift_agg_genkeys_vec_hash(g: &RsAggGenKeys, k: c_int, v: &CSiftVec
                 sift_r3_mcxt_reset(g.scratch);
                 return res;
             }
-            let code = *initialized_slot(g.codes[ki], idx);
+            let code = *g.codes[ki].add(idx);
             if code != 0 {
                 return Ok(g.key(ki)?.table().code_hash(code as u32));
             }

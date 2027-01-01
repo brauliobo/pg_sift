@@ -341,8 +341,8 @@ impl GjFrame {
     pub unsafe fn free_part(&mut self) {
         unsafe {
             self.t.free_all();
-            if !self.bits.is_null() {
-                sift_agg2_gj_bits_close(self.bits);
+            if let Ok(bits) = sift_pg_base::pg::PgOwned::from_opaque(self.bits.cast()) {
+                sift_agg2_gj_bits_close(bits);
                 self.bits = ptr::null_mut();
             }
         }

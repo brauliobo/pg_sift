@@ -7,7 +7,7 @@ use super::leaf::{
     FD_FE_ARGS, FD_OPER_ARGS, FD_Q_CTES, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_RTABLE, FD_Q_SCLAUSE, FD_Q_SETOPS,
     FD_Q_TLIST, FD_TE_EXPR, FD_VAR_NULLING, child, node_list,
 };
-use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost, pg_list_from};
+use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
 use crate::plan::cte::fold::fold_expression;
 use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
 use crate::plan::cte::leaf::{
@@ -52,7 +52,7 @@ use sift_vec::cte_plan::series_engine::{
     run_resolve_rte_values_rows, run_series_column_ref, run_series_multi_ok, run_values_query_inspect,
 };
 pub(super) fn pack_qflags_rs(q: NodeOpt<'_>) -> u64 {
-    let q = q.node();
+    let q = q.as_ptr();
     let query = crate::pg::planner_node(&q);
     if q.is_null() {
         return 0;
@@ -115,7 +115,7 @@ pub(super) fn pack_qflags_rs(q: NodeOpt<'_>) -> u64 {
 }
 pub(super) fn rewrite_tag(node: NodeOpt<'_>, strip: bool) -> Result<NodeInfo<NodeOpt<'_>>, SiftError> {
     let current = if strip { unwrap_relabel(node) } else { node };
-    let n = current.node();
+    let n = current.as_ptr();
     if n.is_null() {
         return Ok(NodeInfo::default());
     }
@@ -159,7 +159,7 @@ pub(super) fn query_tail(q: NodeOpt<'_>) -> QueryTail<NodeOpt<'_>> {
     }
 }
 pub(super) fn rewrite_rte(rte: NodeOpt<'_>) -> RteHead<NodeOpt<'_>> {
-    let a = rte.node();
+    let a = rte.as_ptr();
     let kind = match read::rte_kind(crate::pg::planner_node(&a)) {
         PG_RTE_VALUES => 1,
         PG_RTE_SUBQUERY => 2,
@@ -186,7 +186,7 @@ pub(super) fn rewrite_rte(rte: NodeOpt<'_>) -> RteHead<NodeOpt<'_>> {
     RteHead { kind, flags, payload: child(rte, payload), ctelevelsup, node: rte }
 }
 pub(super) fn rewrite_join(join: NodeOpt<'_>) -> JoinHead<NodeOpt<'_>> {
-    let kind = match fd_get(join.node(), FD_JOIN_TYPE) {
+    let kind = match fd_get(join.as_ptr(), FD_JOIN_TYPE) {
         PG_JOIN_INNER => 0,
         PG_JOIN_LEFT => 1,
         PG_JOIN_FULL => 2,
@@ -197,7 +197,7 @@ pub(super) fn rewrite_join(join: NodeOpt<'_>) -> JoinHead<NodeOpt<'_>> {
     JoinHead { kind, larg, rarg, quals }
 }
 pub(super) fn rewrite_const(node: NodeOpt<'_>) -> ConstHead {
-    let a = node.node();
+    let a = node.as_ptr();
     let constant = crate::pg::planner_node(&a);
     let is_null = read::const_isnull(constant) != 0;
     let typid = read::const_type(constant) as u32;
@@ -205,7 +205,7 @@ pub(super) fn rewrite_const(node: NodeOpt<'_>) -> ConstHead {
     ConstHead { is_null, typid, datum, is_true: !is_null && typid == BOOLOID && datum != 0 }
 }
 pub(super) fn target_head(target: NodeOpt<'_>) -> TleHead<NodeOpt<'_>> {
-    let a = target.node();
+    let a = target.as_ptr();
     let typed_a = crate::pg::planner_node(&a);
     TleHead {
         expr: child(target, FD_TE_EXPR),
@@ -215,7 +215,7 @@ pub(super) fn target_head(target: NodeOpt<'_>) -> TleHead<NodeOpt<'_>> {
     }
 }
 pub(super) fn var_head(var: NodeOpt<'_>) -> VarHead<NodeOpt<'_>> {
-    let a = var.node();
+    let a = var.as_ptr();
     VarHead {
         varno: read::var_no(a) as u32,
         attno: read::var_attno(a) as i16,
@@ -226,7 +226,7 @@ pub(super) fn var_head(var: NodeOpt<'_>) -> VarHead<NodeOpt<'_>> {
 pub(super) fn rewrite_operator(node: NodeOpt<'_>) -> Result<OpHead<NodeOpt<'_>>, SiftError> {
     let args = child(node, FD_OPER_ARGS);
     let cells = node_list(args);
-    let opno = read::op_no(node.node()) as u32;
+    let opno = read::op_no(node.as_ptr()) as u32;
     let hashjoin = cells.len() == 2 && {
         let t0 = expressions::expression_info(cells.get(0))?[0];
         (cte::operator_flags(u64::from(opno), t0)? & 2) != 0
@@ -238,7 +238,7 @@ pub(super) fn rewrite_function(node: NodeOpt<'_>) -> Result<FuncHead<NodeOpt<'_>
     Ok(FuncHead {
         args: child(node, FD_FE_ARGS),
         funcid,
-        retset: fd_get(node.node(), FD_FE_RETSET) != 0,
+        retset: fd_get(node.as_ptr(), FD_FE_RETSET) != 0,
         jsonb_srf: is_jsonb_srf_oid_rs(funcid)?,
     })
 }
@@ -260,7 +260,7 @@ fn series_step<'pg>(
     temporal: i64,
     [start, stop, step]: [NodeOpt<'pg>; 3],
 ) -> Result<Option<(i32, NodeOpt<'pg>)>, SiftError> {
-    let r = pg::evaluate_step(flags, temporal, start.node(), stop.node(), step.node())?;
+    let r = pg::evaluate_step(flags, temporal, start.as_ptr(), stop.as_ptr(), step.as_ptr())?;
     // SAFETY: a successful step returns a constant built in the planner context.
     Ok((r.ok != 0).then(|| (r.comparison as i32, unsafe { borrow_node(r.node) })))
 }
@@ -271,11 +271,11 @@ impl<'pg> SeriesExt for SeriesHost<'pg> {
             if bad {
                 return Ok(WalkCtrl::Stop);
             }
-            if k == NK_QUERY || (k == NK_OP && fd_get(n.node(), FD_OPER_RETSET) != 0) {
+            if k == NK_QUERY || (k == NK_OP && fd_get(n.as_ptr(), FD_OPER_RETSET) != 0) {
                 bad = true;
                 return Ok(WalkCtrl::Stop);
             }
-            if k == NK_FUNC && fd_get(n.node(), FD_FE_RETSET) != 0 {
+            if k == NK_FUNC && fd_get(n.as_ptr(), FD_FE_RETSET) != 0 {
                 let na = node_list(child(n, FD_FE_ARGS)).len();
                 let id = read::func_id(crate::pg::tagged(n).and_then(|node| node.cast())) as u32;
                 let ok = (na == 2
@@ -315,7 +315,7 @@ impl<'pg> SeriesExt for SeriesHost<'pg> {
             if !ok {
                 return Ok(Some(None));
             }
-            let a = n.node();
+            let a = n.as_ptr();
             if node_tags(a).1 != NK_VAR {
                 return Ok(None);
             }
@@ -341,9 +341,9 @@ impl<'pg> SeriesExt for SeriesHost<'pg> {
     }
     fn case_test(&self, call: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
         let ct = expressions::new_case_test()?;
-        fd_set(ct.node(), FD_CTEST_TYPID, fd_get(call.node(), FD_FE_RETTYPE));
-        fd_set(ct.node(), FD_CTEST_TYPMOD, (-1i32) as i64 as u64);
-        fd_set(ct.node(), FD_CTEST_COLL, fd_get(call.node(), FD_FE_COLLID));
+        fd_set(ct.as_ptr(), FD_CTEST_TYPID, fd_get(call.as_ptr(), FD_FE_RETTYPE));
+        fd_set(ct.as_ptr(), FD_CTEST_TYPMOD, (-1i32) as i64 as u64);
+        fd_set(ct.as_ptr(), FD_CTEST_COLL, fd_get(call.as_ptr(), FD_FE_COLLID));
         Ok(ct)
     }
     fn series_kind(&self, funcid: u32) -> Result<u64, SiftError> {
@@ -362,9 +362,9 @@ impl<'pg> SeriesExt for SeriesHost<'pg> {
         stop: NodeOpt<'pg>,
         step: NodeOpt<'pg>,
     ) -> Result<(bool, i32, i32), SiftError> {
-        let f0 = pg::constant_value(start.node(), 0)?.finite != 0;
-        let f1 = pg::constant_value(stop.node(), 0)?.finite != 0;
-        let f2 = step.is_none() || pg::constant_value(step.node(), 0)?.finite != 0;
+        let f0 = pg::constant_value(start.as_ptr(), 0)?.finite != 0;
+        let f1 = pg::constant_value(stop.as_ptr(), 0)?.finite != 0;
+        let f2 = step.is_none() || pg::constant_value(step.as_ptr(), 0)?.finite != 0;
         if !(f0 && f1 && f2) {
             return Ok((true, 1, 0));
         }
@@ -379,9 +379,9 @@ impl<'pg> SeriesExt for SeriesHost<'pg> {
         stop: NodeOpt<'pg>,
         step: NodeOpt<'pg>,
     ) -> Result<SeriesInterval, SiftError> {
-        let i0 = pg::constant_value(start.node(), 0)?;
-        let i1 = pg::constant_value(stop.node(), 0)?;
-        let i2 = pg::constant_value(step.node(), 0)?;
+        let i0 = pg::constant_value(start.as_ptr(), 0)?;
+        let i1 = pg::constant_value(stop.as_ptr(), 0)?;
+        let i2 = pg::constant_value(step.as_ptr(), 0)?;
         let not_finite = i0.finite == 0 || i1.finite == 0 || i2.finite == 0;
         Ok(SeriesInterval {
             not_finite,
@@ -510,7 +510,7 @@ pub fn run_series_nonempty_direct<'pg>(
 ) -> Result<bool, SiftError> {
     let outer = pg_list_from(outer.iter().copied())?;
     let ok = run_series_nonempty_ex(host, q, outer, SPINE_NONEMPTY, None)?;
-    p_list_free(outer.node());
+    p_list_free(outer.as_ptr());
     Ok(ok)
 }
 pub fn run_series_column_ref_rs<'pg>(
@@ -545,3 +545,5 @@ pub fn run_series_multi_ok_rs<'pg>(
 }
 pub use crate::plan::cte::left::*;
 pub use crate::plan::cte::read::*;
+
+use sift_pg_base::pg::borrow::PgRefOpt;

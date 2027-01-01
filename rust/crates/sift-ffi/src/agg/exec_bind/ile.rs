@@ -9,7 +9,7 @@ pub const ILE: IleHooks = IleHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_base_rel_ok: sift_pg_agg_plan::ile::keys_src::sift_agg_base_rel_ok,
     #[cfg(feature = "host-pg")]
-    sift_agg_rel_sources_alloc: sift_pg_agg_plan::ile::keys_src::sift_agg_rel_sources_alloc,
+    sift_agg_rel_sources_alloc: sift_pg_agg_plan::ile::keys_src::rel_sources,
     #[cfg(feature = "host-pg")]
     sift_agg_rescan_child: sift_pg_agg_plan::ile::keys_src::sift_agg_rescan_child,
     #[cfg(feature = "host-pg")]
@@ -21,7 +21,7 @@ pub const ILE: IleHooks = IleHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_source_scan_price: sift_pg_agg_plan::ile::keys_src::sift_agg_source_scan_price,
     #[cfg(feature = "host-pg")]
-    sift_agg_source_usable: sift_pg_agg_plan::ile::keys_src::sift_agg_source_usable,
+    sift_agg_source_usable: sift_pg_agg_plan::ile::keys_src::source_usable,
     #[cfg(feature = "host-pg")]
     sift_agg_table_lead: sift_pg_agg_plan::ile::keys_src::sift_agg_table_lead,
     #[cfg(feature = "host-pg")]

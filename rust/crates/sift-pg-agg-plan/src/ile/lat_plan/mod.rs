@@ -8,8 +8,8 @@ use crate::abi::consts::TIDOID;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
-    TAG_CONST, TAG_VAR, add_named_target, add_target, copy_object, index_opt_keys, list_append, list_concat, list_copy,
-    list_len, node_tag, own_column, pg_globals, remap_var, set_join_quals, u64_ptr,
+    TAG_CONST, TAG_VAR, add_named_target, index_opt_keys, list_append, list_concat, list_copy, node_tag, own_column,
+    pg_globals, remap_var, set_join_quals, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::abi::join::CSiftAggLateralDim;
@@ -25,9 +25,10 @@ use crate::plan::join::pg::u64_p;
 use crate::plan::node::ca::register_dim;
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::{BTGREATER_STRATEGY_NUMBER, BTLESSEQUAL_STRATEGY_NUMBER, INT8OID};
-use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_sys::pg as sys;
 
 use sift_pg_base::pg::PgBox;
@@ -75,22 +76,19 @@ pub fn count_of(n: Expr<'_>) -> Result<i64, SiftError> {
 pub fn needed_column(attrs: PgSet<'_>, attno: i16, fl_low: i32) -> bool {
     attrs.contains((i32::from(attno) - fl_low) as u32) || attrs.contains((-fl_low) as u32)
 }
-pub fn visible_outputs(
+fn visible_outputs<'a>(
     attrs: PgSet<'_>,
-    query: PgRef<'_, Query>,
+    targets: PgListRef<'a, sys::Node>,
     fl_low: i32,
-) -> Result<(*mut PgNode, *mut PgList), SiftError> {
-    let mut visible: *mut PgList = ptr::null_mut();
-    let mut junk: *mut PgList = ptr::null_mut();
-    for target in query.target_list().of::<sys::TargetEntry>() {
-        let te = target.as_ptr().cast::<PgNode>();
-        let meta = pg_fields::target_info(te.cast());
-        if (meta & 1) != 0 {
-            junk = list_append(junk, te)?;
+) -> Result<(PgListRef<'a, sys::Node>, PgListRef<'a, sys::Node>), SiftError> {
+    let mut visible = Vec::new();
+    let mut junk = Vec::new();
+    for target in targets.of::<sys::TargetEntry>() {
+        if target.resjunk() {
+            junk.push(target.node());
         } else {
-            let sgref = ((meta >> 1) & 0xffff_ffff) as u32;
-            let resno = ((meta >> 33) & 0xffff) as i16;
-            if sgref == 0 && !needed_column(attrs, resno, fl_low) {
+            if target.ressortgroupref() == 0 && !needed_column(attrs, target.resno(), fl_low) {
+                let te = target.as_ptr().cast::<PgNode>();
                 let ex = pg_fields::target_expr(te.cast());
                 let nul = native::operand_ptr(
                     16,
@@ -101,10 +99,10 @@ pub fn visible_outputs(
                 )?;
                 fd_set_ptr(te, FD_TARGETENTRY_EXPR, nul);
             }
-            visible = list_append(visible, te)?;
+            visible.push(target.node());
         }
     }
-    Ok((visible.cast(), junk))
+    Ok((exprs::list_of(&visible)?, exprs::list_of(&junk)?))
 }
 pub fn scan_of(mut path: PgRef<'_, sys::Path>) -> Option<PgRef<'_, sys::Path>> {
     loop {
@@ -128,12 +126,13 @@ pub fn native_scan(lateral: Rel<'_>) -> Result<Option<PgRef<'_, sys::Path>>, Sif
     }
     Ok(best.and_then(scan_of))
 }
-pub fn add_sort_clause(q: *mut PgNode, te: *mut PgNode, out: &mut *mut PgList) -> Result<bool, SiftError> {
-    let sgc = sort_clause_impl(q, te)?;
-    if sgc.is_null() {
-        return Ok(false);
-    }
-    *out = list_append(*out, sgc)?;
+fn add_sort_clause<'a>(
+    q: PgRef<'_, Query>,
+    te: PgRef<'a, sys::TargetEntry>,
+    out: &mut PgListRef<'a, sys::Node>,
+) -> Result<bool, SiftError> {
+    let Some(sgc) = sort_clause_impl(q, crate::pg::opt_abi(Some(te)))? else { return Ok(false) };
+    *out = list_append(*out, crate::pg::tagged(Some(sgc)))?;
     Ok(true)
 }
 pub fn init_dim_query<'a>(
@@ -141,27 +140,27 @@ pub fn init_dim_query<'a>(
     sub: PgRef<'a, Query>,
     t: &Ties<'_>,
     fl_low: i32,
-) -> Result<(PgBox<'a, Query>, *mut PgList, Vec<*mut PgNode>), SiftError> {
+) -> Result<(PgBox<'a, Query>, PgListRef<'a, sys::Node>, Vec<PgRef<'a, sys::TargetEntry>>), SiftError> {
     let mut query = PgBox::copy_of(sub)?;
-    let (vis, junk) = visible_outputs(attrs, query.view(), fl_low)?;
+    let (vis, junk) = visible_outputs(attrs, unsafe { PgListRef::from_raw(query.targetList) }, fl_low)?;
     let mut tl = vis;
     let rq = if t.rest.is_empty() {
         ptr::null_mut()
     } else {
-        u64_ptr::<c_void>(native_ast::explicit((copy_object(t.rest.as_ptr().cast())?) as *const _)?)
+        u64_ptr::<c_void>(native_ast::explicit(crate::plan::pb::pg_copy_ref(t.rest.node())?.as_ptr().cast())?)
     };
-    set_join_quals(ptr::from_mut(&mut *query).cast(), rq.cast());
+    set_join_quals(query.view(), unsafe { PgRef::from_raw(rq.cast()) });
     query.limitCount = ptr::null_mut();
     let mut keys = Vec::with_capacity(t.keys.len());
     for (i, tie) in t.keys.iter().enumerate() {
-        keys.push(add_named_target(&mut tl, exprs::copy(tie.key)?.as_ptr().cast(), &format!("sift_key{}", i + 1))?);
+        keys.push(add_named_target(&mut tl, Some(exprs::copy(tie.key)?), &format!("sift_key{}", i + 1))?);
     }
-    query.targetList = tl.cast();
+    query.targetList = tl.as_ptr();
     Ok((query, junk, keys))
 }
-fn make_tid_te() -> Result<*mut PgNode, SiftError> {
+fn make_tid_te<'a>() -> Result<PgRef<'a, sys::TargetEntry>, SiftError> {
     let tid_v = native::var_ptr(1, SELF_ITEM_PTR_ATTNO as u64, u64::from(TIDOID), -1i32 as i64 as u64, 0, 0)?;
-    native::state_ptr(tid_v, 8, 0, c"sift_tid".as_ptr() as *mut PgNode, 1)
+    unsafe { planner::live(native::state_ptr(tid_v, 8, 0, c"sift_tid".as_ptr() as *mut PgNode, 1)?) }
 }
 pub fn dimension_query<'a>(
     attrs: PgSet<'_>,
@@ -173,13 +172,13 @@ pub fn dimension_query<'a>(
 ) -> Result<Option<PgRef<'a, Query>>, SiftError> {
     let (mut query, junk, keys) = init_dim_query(attrs, sub, t, fl_low)?;
     let q = ptr::from_mut(&mut *query).cast::<PgNode>();
-    let mut tl = pg_fields::targets(q.cast());
+    let mut tl = unsafe { PgListRef::from_raw(query.targetList) };
     if unique {
         query.sortClause = ptr::null_mut();
     } else {
-        tl = list_concat(tl.cast(), junk)?.cast();
-        query.targetList = tl.cast();
-        let mut order = ptr::null_mut();
+        tl = list_concat(tl, junk)?;
+        query.targetList = tl.as_ptr();
+        let mut order = PgListRef::NIL;
         if let Some(ix) = ix {
             let ix5 = native::index_facts_raw(ix.as_ptr())?;
             let nk = ix5[1] as usize;
@@ -189,7 +188,7 @@ pub fn dimension_query<'a>(
             for &ik in iks {
                 let ik16 = ik as i16;
                 let mut found: *mut PgNode = ptr::null_mut();
-                for o in crate::plan::host::client::list_ptrs(tl.cast()) {
+                for o in crate::plan::host::client::list_ptrs(tl.as_ptr().cast()) {
                     let ex = pg_fields::target_expr(o.cast()).cast::<PgNode>();
                     if node_tag(crate::pg::planner_node(&ex)) == TAG_VAR {
                         let vv = pg_fields::var_info(ex.cast());
@@ -203,35 +202,35 @@ pub fn dimension_query<'a>(
                     let aw = native::atttype_raw(relid, i64::from(ik16) as u64)?;
                     let mv = native::var_ptr(1, i64::from(ik16) as u64, aw[0], aw[1], aw[2], 0)?;
                     found = native::state_ptr(mv, 8, 0, c"sift_order".as_ptr() as *mut PgNode, 1)?;
-                    tl = list_append(tl.cast(), found)?.cast();
-                    query.targetList = tl.cast();
+                    tl = list_append(tl, unsafe { PgRef::from_raw(found.cast()) })?;
+                    query.targetList = tl.as_ptr();
                 }
-                if !add_sort_clause(q, found, &mut order)? {
+                if !add_sort_clause(query.view(), unsafe { planner::live(found)? }, &mut order)? {
                     return Ok(None);
                 }
             }
-            let dcl = native::operand_ptr(6, order, keys.len() as u64, 0, ptr::null_mut())?;
+            let dcl = native::operand_ptr(6, order.as_ptr(), keys.len() as u64, 0, ptr::null_mut())?;
             query.distinctClause = dcl.cast();
-            query.sortClause = order.cast();
+            query.sortClause = order.as_ptr();
         } else {
             let tid = make_tid_te()?;
-            tl = list_append(tl.cast(), tid)?.cast();
-            query.targetList = tl.cast();
+            tl = list_append(tl, Some(tid.node()))?;
+            query.targetList = tl.as_ptr();
             for &key in &keys {
-                if !add_sort_clause(q, key, &mut order)? {
+                if !add_sort_clause(query.view(), key, &mut order)? {
                     return Ok(None);
                 }
             }
-            query.distinctClause = list_copy(order)?.cast();
-            let mut sc = list_concat(order, pg_fields::sort(q.cast()))?;
-            if !add_sort_clause(q, tid, &mut sc)? {
+            query.distinctClause = list_copy(order)?.as_ptr();
+            let mut sc = list_concat(order, query.view().sort_clause())?;
+            if !add_sort_clause(query.view(), tid, &mut sc)? {
                 return Ok(None);
             }
-            query.sortClause = sc.cast();
+            query.sortClause = sc.as_ptr();
         }
         query.hasDistinctOn = true;
     }
-    for (i, te) in crate::plan::host::client::list_ptrs(tl.cast()).enumerate() {
+    for (i, te) in crate::plan::host::client::list_ptrs(tl.as_ptr().cast()).enumerate() {
         fd_set(te, FD_TARGETENTRY_RESNO, (i + 1) as u64);
     }
     Ok(Some(query.share()))
@@ -257,35 +256,48 @@ pub fn ranked_query<'a>(
     let rank = u64_ptr::<c_void>(wfw[1]);
     let tid = make_tid_te()?;
     let r_te = native::state_ptr(rank.cast(), 8, 0, c"sift_rank".as_ptr() as *mut PgNode, 0)?;
-    let mut in_tl = pg_fields::targets(inn.cast());
-    in_tl = list_append(list_concat(list_append(in_tl.cast(), r_te)?, junk)?, tid)?.cast();
-    query.targetList = in_tl.cast();
-    let mut part = ptr::null_mut();
+    let mut in_tl =
+        list_append(unsafe { PgListRef::from_raw(query.targetList) }, unsafe { PgRef::from_raw(r_te.cast()) })?;
+    in_tl = list_append(list_concat(in_tl, junk)?, Some(tid.node()))?;
+    query.targetList = in_tl.as_ptr();
+    let mut part = PgListRef::NIL;
     for key in keys {
-        if !add_sort_clause(inn, key, &mut part)? {
+        if !add_sort_clause(query.view(), key, &mut part)? {
             return Ok(None);
         }
     }
-    let mut ord = list_copy(pg_fields::sort(inn.cast()))?;
-    if !add_sort_clause(inn, tid, &mut ord)? {
+    let mut ord = list_copy(query.view().sort_clause())?;
+    if !add_sort_clause(query.view(), tid, &mut ord)? {
         return Ok(None);
     }
-    let wc2 = crate::pg::node_ptr(native::make_raw(8, 3, part, ord, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[0]);
+    let wc2 = crate::pg::node_ptr(
+        native::make_raw(8, 3, part.as_ptr(), ord.as_ptr(), 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[0],
+    );
     let _ = wc;
-    native::make(6, inn, 11, list_append(ptr::null_mut(), wc2)?, 1, 0, ptr::null_mut(), 0, ptr::null_mut())?;
+    native::make(
+        6,
+        inn,
+        11,
+        list_append(PgListRef::NIL, unsafe { PgRef::from_raw(wc2.cast()) })?.as_ptr(),
+        1,
+        0,
+        ptr::null_mut(),
+        0,
+        ptr::null_mut(),
+    )?;
     query.sortClause = ptr::null_mut();
     let inn = query.into_raw().cast::<PgNode>();
-    let mut cols: *mut PgList = ptr::null_mut();
-    let mut tlist: *mut PgNode = ptr::null_mut();
-    for (i, te) in crate::plan::host::client::list_ptrs(in_tl.cast()).enumerate() {
+    let mut cols = PgListRef::NIL;
+    let mut tlist = PgListRef::NIL;
+    for (i, te) in crate::plan::host::client::list_ptrs(in_tl.as_ptr().cast()).enumerate() {
         fd_set(te, FD_TARGETENTRY_RESNO, (i + 1) as u64);
         if (pg_fields::target_info(te.cast()) & 1) == 0 {
             let rn = native::make_ptr(7, te, 2, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
-            let cn = if rn.is_null() { c"c".as_ptr() as *mut PgNode } else { rn };
-            cols = list_append(cols, native::string_ptr(cn)?)?;
+            let cn = if rn.is_null() { c"c" } else { unsafe { core::ffi::CStr::from_ptr(rn.cast()) } };
+            cols = list_append(cols, unsafe { PgRef::from_raw(native::string_ptr(cn)?.cast()) })?;
             if pg_fields::target_expr(te.cast()).cast::<PgNode>() != rank.cast() {
                 let v = native::operand_ptr(20, 1, te, 0, ptr::null_mut())?;
-                add_target(&mut tlist, v, rn)?;
+                crate::plan::bridge::pg::tlist_add(&mut tlist, u64_p(v), unsafe { PgRef::from_raw(rn) }, false)?;
             }
         }
     }
@@ -295,19 +307,12 @@ pub fn ranked_query<'a>(
         inn,
         0,
         c"sift_ranked".as_ptr() as *mut PgNode,
-        cols,
+        cols.as_ptr(),
         ptr::null_mut(),
         0,
         ptr::null_mut(),
     )?;
-    let rv = native::var_ptr(
-        1,
-        (list_len(crate::pg::planner_node(&tlist.cast())) + 1) as u64,
-        u64::from(INT8OID),
-        -1i32 as i64 as u64,
-        0,
-        0,
-    )?;
+    let rv = native::var_ptr(1, (tlist.len() + 1) as u64, u64::from(INT8OID), -1i32 as i64 as u64, 0, 0)?;
     let gt_op = leaf::family_member(
         INTEGER_BTREE_FAM_OID,
         u64::from(INT8OID),
@@ -322,31 +327,38 @@ pub fn ranked_query<'a>(
     )?;
     let c_from = native::constant_ptr(u64::from(INT8OID), -1i32 as i64 as u64, 0, 8, from as u64, 0, 1)?;
     let c_to = native::constant_ptr(u64::from(INT8OID), -1i32 as i64 as u64, 0, 8, to as u64, 0, 1)?;
-    let b1 = native::operand_ptr(21, gt_op, 16, copy_object(rv)?, c_from as *mut _)?;
-    let b2 = native::operand_ptr(21, le_op, 16, copy_object(rv)?, c_to as *mut _)?;
+    let b1 = native::operand_ptr(21, gt_op, 16, crate::plan::host::pg::ast_copy(rv)?, c_from as *mut _)?;
+    let b2 = native::operand_ptr(21, le_op, 16, crate::plan::host::pg::ast_copy(rv)?, c_to as *mut _)?;
     let qual = u64_ptr::<PgNode>(native_ast::conjunction(b1.cast(), b2.cast())?);
-    let ranked = single_rel_query_impl(rte, ptr::null_mut(), u64_p(qual), tlist)?;
+    let ranked =
+        single_rel_query_impl(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(rte) }, None, u64_p(qual), tlist)?;
     // SAFETY: the builder made this query in the planner context.
-    Ok(Some(unsafe { planner::live(ranked)? }))
+    Ok(Some(ranked))
 }
-pub fn keyed_query(
+pub fn keyed_query<'a>(
     attrs: PgSet<'_>,
-    sub: PgRef<'_, Query>,
+    sub: PgRef<'a, Query>,
     keys: PgRef<'_, Query>,
     t: &Ties<'_>,
     cols: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::Node>,
     fl_low: i32,
-) -> Result<*mut PgNode, SiftError> {
+) -> Result<PgRef<'a, Query>, SiftError> {
     let s = key_cols_query_impl(sub, cols)?;
     let rtes = native::expression_ptr(
-        subquery_rte_impl(keys, c"sift_keys", false)?,
+        subquery_rte_impl(keys, c"sift_keys", false)?.as_ptr().cast(),
         13,
-        subquery_rte_impl(unsafe { planner::live(s)? }, c"sift_probe", true)?,
+        subquery_rte_impl(s, c"sift_probe", true)?.as_ptr(),
     )?;
     let from = native::expression_ptr(planner::range_ref(1)?.cast(), 13, planner::range_ref(2)?)?;
-    let q = make_query_impl(rtes.cast(), 0, from, 0, ptr::null_mut())?;
-    let mut tl: *mut PgNode = ptr::null_mut();
-    let stl = pg_fields::targets(s.cast());
+    let q = make_query_impl(
+        unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(rtes.cast()) },
+        0,
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(from) },
+        0,
+        sift_pg_base::pg::borrow::PgListRef::NIL,
+    )?;
+    let mut tl = PgListRef::NIL;
+    let stl = s.target_list().as_ptr();
     for te in crate::plan::host::client::list_ptrs(stl.cast()) {
         let meta = pg_fields::target_info(te.cast());
         if (meta & 1) == 0 {
@@ -364,17 +376,17 @@ pub fn keyed_query(
                 )?
             };
             let rn = fd_ptr(te, FD_TARGETENTRY_RESNAME);
-            add_target(&mut tl, ex, rn.cast())?;
+            crate::plan::bridge::pg::tlist_add(&mut tl, u64_p(ex), unsafe { PgRef::from_raw(rn.cast()) }, false)?;
         }
     }
     for (i, tie) in t.keys.iter().enumerate() {
         add_named_target(&mut tl, key_cols_impl(tie.probe, cols)?, &format!("sift_key{}", i + 1))?;
     }
-    fd_set_ptr(q, FD_QUERY_TARGETLIST, tl);
+    fd_set_ptr(q.as_ptr().cast(), FD_QUERY_TARGETLIST, tl.as_ptr().cast::<PgNode>());
     Ok(q)
 }
-pub fn dimension_rel(
-    root: super::key_rels::Root<'_>,
+pub fn dimension_rel<'a>(
+    root: Root<'a>,
     lateral: super::key_rels::Rel<'_>,
     relid: u32,
     sub: super::key_rels::Root<'_>,
@@ -383,9 +395,9 @@ pub fn dimension_rel(
     map: Option<&[u32]>,
     out: &mut CSiftAggLateralDim,
     fl_low: i32,
-) -> Result<*mut PgNode, SiftError> {
+) -> Result<Option<Rel<'a>>, SiftError> {
     if needed_column(attrs, 0, fl_low) {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let ptl =
         u64_ptr::<c_void>(native::make_raw(11, sub.as_ptr(), 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[2]);
@@ -400,7 +412,7 @@ pub fn dimension_rel(
     let add_column = |column| planner::add_to_target(target, unsafe { planner::live(column)? });
     for expr in lateral.reltarget().into_iter().flat_map(|target| target.exprs().iter().flatten()) {
         let Some(mut column) = own_column(Some(expr))?.filter(|column| column.varattno > 0) else {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         };
         remap_var(&mut column, Some(relid), None, None);
         add_column(column.into_raw().cast())?;
@@ -410,7 +422,7 @@ pub fn dimension_rel(
         let attno = (nvis - out.nkeys + (k as i32) + 1) as i16;
         let kte = native::expression_ptr(ptl.cast(), 15, i64::from(attno) as u64)?;
         if kte.is_null() {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let kex = pg_fields::target_expr(kte.cast());
         let ktype = native_ast::expr_type(kex.cast_const())? as u32;
@@ -433,7 +445,7 @@ pub fn dimension_rel(
             let eq = native::type_cache_raw(u64::from(ktype))?[5] as u32;
             out.op[k] = eq;
             if eq == 0 {
-                return Ok(ptr::null_mut());
+                return Ok(None);
             }
         }
     }
@@ -444,40 +456,40 @@ pub fn dimension_rel(
         let c = if let Some(map) = map {
             let (rem, ok) = remap_columns_impl(restriction.clause(), map)?;
             qok &= ok;
-            native::make_ptr(8, 8, ri, rem, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?
+            native::make_ptr(8, 8, ri, rem.as_ptr(), 0, 0, ptr::null_mut(), 0, ptr::null_mut())?
         } else {
             ri
         };
-        leaf::append_restriction(dim, c)?;
+        leaf::append_restriction(dim.as_ptr().cast(), c)?;
     }
-    Ok(if qok { dim } else { ptr::null_mut() })
+    Ok(qok.then_some(dim))
 }
 pub fn attach_dim_path(dim: Rel<'_>, subpath: PgRef<'_, sys::Path>) -> Result<(), SiftError> {
     let tot = subpath.total_cost() + pg_globals()?.cpu_tuple_cost * subpath.rows();
     leaf::subquery_path(dim.as_ptr().cast(), subpath.as_ptr().cast(), tot)?;
     Ok(())
 }
-pub fn ungated_sub(
-    sub: PgRef<'_, Query>,
+pub fn ungated_sub<'a>(
+    sub: PgRef<'a, Query>,
     t: &Ties<'_>,
     attrs: PgSet<'_>,
     map: Option<&[u32]>,
     fl_low: i32,
-) -> Result<*mut PgNode, SiftError> {
+) -> Result<Option<PgRef<'a, Query>>, SiftError> {
     let mut query = PgBox::copy_of(sub)?;
     let conjs = u64_ptr::<c_void>(native_ast::implicit((native_ast::quals(sub.as_ptr().cast())) as *const _)?);
-    let mut quals: *mut PgList = ptr::null_mut();
+    let mut quals = PgListRef::NIL;
     for ql in crate::plan::host::client::list_ptrs(conjs.cast()) {
         if !t.gate_quals.iter().any(|gate| gate.as_ptr().cast() == ql) {
-            quals = list_append(quals, copy_object(ql)?)?;
+            quals = list_append(quals, Some(exprs::copy(unsafe { planner::live(ql)? })?))?;
         }
     }
-    let qn = u64_ptr::<PgNode>(native_ast::explicit(quals.cast())?);
-    set_join_quals(ptr::from_mut(&mut *query).cast(), qn.cast());
-    let (vis, junk) = visible_outputs(attrs, query.view(), fl_low)?;
-    query.targetList = list_concat(vis.cast(), junk)?.cast();
+    let qn = u64_ptr::<PgNode>(native_ast::explicit(quals.as_ptr().cast())?);
+    set_join_quals(query.view(), unsafe { PgRef::from_raw(qn.cast()) });
+    let (vis, junk) = visible_outputs(attrs, unsafe { PgListRef::from_raw(query.targetList) }, fl_low)?;
+    query.targetList = list_concat(vis, junk)?.as_ptr();
     let query = query.share();
-    map.map_or(Ok(query.as_ptr().cast()), |map| lift_outer_cols_impl(query, map))
+    map.map_or(Ok(Some(query)), |map| lift_outer_cols_impl(query, map))
 }
 #[derive(Debug)]
 pub struct DimSup<'a> {
@@ -511,11 +523,10 @@ pub unsafe extern "C" fn keyed_sup_cb(attrs: *const PgNode, arg: *mut PgNode) ->
     ile_pg_entry!(ptr::null_mut(), {
         // SAFETY: `keyed_sup_cb` is invoked with `&KeyedSup` holding a live `cols` PG list.
         let (c, attrs) = unsafe { (&*arg.cast::<KeyedSup<'_>>(), PgSet::from_raw(attrs.cast())) };
-        let sub = ungated_sub(c.sub, c.t, attrs, c.map, c.fl_low)?;
-        if sub.is_null() {
+        let Some(sub) = ungated_sub(c.sub, c.t, attrs, c.map, c.fl_low)? else {
             return Ok(ptr::null_mut());
-        }
-        keyed_query(attrs, unsafe { planner::live(sub)? }, c.keys, c.t, c.cols, c.fl_low)
+        };
+        Ok(keyed_query(attrs, sub, c.keys, c.t, c.cols, c.fl_low)?.as_ptr().cast())
     })
 }
 pub use super::lat_run::*;

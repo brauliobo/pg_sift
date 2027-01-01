@@ -611,8 +611,8 @@ pub unsafe extern "C" fn sift_agg_row_tests_eval_mask(
             let words = lay.n_parents.div_ceil(64) as usize;
             let yes_k = &mut (&mut *yes.add(k))[..words];
             let known_k = &mut (&mut *known.add(k))[..words];
-            let parents = crate::plan::bridge::support::opt_slice(rows, words);
-            let valid = crate::plan::bridge::support::opt_slice(st_in.doc_valid, words);
+            let parents = (!rows.is_null()).then(|| crate::guard::opt_slice(rows, words));
+            let valid = (!st_in.doc_valid.is_null()).then(|| crate::guard::opt_slice(st_in.doc_valid, words));
             if lo == hi {
                 sift_unnest_any(&lay, None, parents, valid, yes_k, known_k);
                 continue;

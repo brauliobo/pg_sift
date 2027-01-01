@@ -204,22 +204,14 @@ pub unsafe extern "C" fn sift_rs_plan_fuse_visit_deps_node(ps: *mut c_void, ctx:
                 return Ok(());
             };
             let psi = two_input_states(ps_ref);
-            if !psi[0].is_null() {
-                let inputs = psi[1];
-                for input in
-                    crate::pg::planner_list(&inputs.cast()).iter().map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
-                {
-                    (&mut *walk_ptr).set_scope(key, child_nested);
-                    let _ = sift_rs_plan_fuse_visit_deps_node(input.cast(), ctx);
-                }
+            for input in psi.inputs.iter().flatten() {
+                (&mut *walk_ptr).set_scope(key, child_nested);
+                let _ = sift_rs_plan_fuse_visit_deps_node(input.as_ptr().cast(), ctx);
             }
-            if !psi[2].is_null() {
-                child_nested = true;
-            }
-            let cte_ps = psi[3].cast::<c_void>();
-            if !cte_ps.is_null() {
+            child_nested |= psi.aggregate;
+            if let Some(cte) = psi.cte {
                 (&mut *walk_ptr).set_scope(saved_scope, child_nested || saved_scope != 0);
-                let _ = sift_rs_plan_fuse_visit_deps_node(cte_ps, ctx);
+                let _ = sift_rs_plan_fuse_visit_deps_node(cte.as_ptr().cast(), ctx);
             }
             (&mut *walk_ptr).set_scope(saved_scope, child_nested);
             let mut out = 0;

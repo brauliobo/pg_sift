@@ -35,7 +35,6 @@ unsafe extern "C" {
     fn sift_ap_relation_info(p: *const c_void) -> ApRelation;
     fn sift_ap_features(p: *const c_void) -> ApStoreFeatures;
     fn sift_ap_interval(p: *const c_void) -> ApInterval;
-    fn sift_ap_source(p: *const c_void, idx: i64) -> u64;
     #[link_name = "sift_ap_tid"]
     pub(crate) safe fn tid(p: PgRef<'_, sys::Const>) -> u64;
     #[link_name = "sift_ap_group_path"]
@@ -118,9 +117,7 @@ pub(crate) fn features(p: *const PgNode) -> ApStoreFeatures {
 pub(crate) fn interval(p: *const PgNode) -> ApInterval {
     unsafe { sift_ap_interval(p.cast()) }
 }
-pub(crate) fn source(p: *const PgNode, idx: i64) -> *mut PgNode {
-    unsafe { crate::pg::node_ptr(sift_ap_source(p.cast(), idx)) }
-}
+
 pub(crate) fn agg_path(p: NodeOpt<'_>) -> u64 {
     unsafe { sift_ap_agg_path(p.as_ptr().cast()) }
 }

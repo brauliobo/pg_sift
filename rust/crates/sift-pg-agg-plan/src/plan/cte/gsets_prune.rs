@@ -1,6 +1,6 @@
 #![cfg(feature = "host-pg")]
 use super::leaf::{child, node_list};
-use crate::plan::bridge::pg_ast::NodePtr;
+
 use crate::plan::bridge::pg_ast::{node_kind, pg_contain_volatile, pg_equal};
 use crate::plan::bridge::query_tree::PlannerTree;
 use crate::plan::cte::leaf::{
@@ -63,7 +63,7 @@ pub fn window_isolates_key_rs(
         }
         let mut matched = false;
         for sgc in parts.iter() {
-            if fd_get(sgc.node(), FD_SGC_REF) as u32 == tref {
+            if fd_get(sgc.as_ptr(), FD_SGC_REF) as u32 == tref {
                 matched = true;
                 break;
             }
@@ -108,8 +108,8 @@ fn strip_nulling_field(
 ) -> Result<(), SiftError> {
     if fd_get(node.as_ptr(), lvl_fd) as i32 == depth {
         let nr = child(Some(node), null_fd);
-        if p_bms_member(nr.node(), group_rti) {
-            let del = expressions::bitmap_delete(expressions::bitmap_copy(nr)?, group_rti as u64)?.node();
+        if p_bms_member(nr.as_ptr(), group_rti) {
+            let del = expressions::bitmap_delete(expressions::bitmap_copy(nr)?, group_rti as u64)?.as_ptr();
             fd_set_ptr(node.as_ptr(), null_fd, del);
         }
     }
@@ -195,11 +195,11 @@ impl GsetHost for PlannerTree<'_> {
         {
             let chk_copy = expressions::shallow_query(Some(q))?;
             let chk = chk_copy.as_ptr();
-            fd_set_ptr(chk, FD_Q_TLIST, checks::strip_arithmetic(Some(q), tl)?.node());
+            fd_set_ptr(chk, FD_Q_TLIST, checks::strip_arithmetic(Some(q), tl)?.as_ptr());
             fd_set_ptr(
                 chk,
                 FD_Q_HAVING,
-                expressions::copy_node(super::leaf::child(Some(q), FD_Q_HAVING))?.cast::<PgNode>(),
+                expressions::copy_node(super::leaf::child(Some(q), FD_Q_HAVING))?.as_ptr().cast::<PgNode>(),
             );
             pe = !postagg_raises(Some(chk_copy), false, false, true)?;
             pg::free(chk)?;
@@ -300,7 +300,7 @@ impl GsetHost for PlannerTree<'_> {
         }
         let expr = child(Some(te), super::leaf::FD_TE_EXPR);
         if want_plain {
-            let v = crate::pg::node_ptr(checks::plain_var(expr.node())?);
+            let v = crate::pg::node_ptr(checks::plain_var(expr.as_ptr())?);
             if !v.is_null() {
                 let att = read::var_attno(v) as i16;
                 if att > 0 {
@@ -315,7 +315,7 @@ impl GsetHost for PlannerTree<'_> {
             let tl = child(Some(q), FD_Q_TLIST);
             let mut mref = 0u32;
             for sgc in node_list(child(Some(q), FD_Q_GCLAUSE)).iter() {
-                let r = fd_get(sgc.node(), FD_SGC_REF) as u32;
+                let r = fd_get(sgc.as_ptr(), FD_SGC_REF) as u32;
                 if (sgref != 0 && r == sgref)
                     || pg_equal(ku, checks::ungroup_expr(Some(q), expressions::sort_expression(sgc, tl)?)?)?
                 {
@@ -330,7 +330,7 @@ impl GsetHost for PlannerTree<'_> {
         Ok(out)
     }
     fn window_plain_var(&mut self, q: Self::Node, sgc: Self::Node) -> Result<(u32, i16), SiftError> {
-        let ex = expressions::sort_expression(Some(sgc), child(Some(q), FD_Q_TLIST))?.cast::<PgNode>();
+        let ex = expressions::sort_expression(Some(sgc), child(Some(q), FD_Q_TLIST))?.as_ptr().cast::<PgNode>();
         let v = crate::pg::node_ptr(checks::plain_var(ex)?);
         if !v.is_null() {
             let att = read::var_attno(v) as i16;
@@ -382,8 +382,10 @@ impl GsetHost for PlannerTree<'_> {
         if kept_indices.len() != 1 {
             out = expressions::append(None, expressions::grouping_set(PG_GSET_SETS, out)?)?;
         }
-        client::fd_set_ptr(q.as_ptr(), FD_Q_GSETS, out.node());
+        client::fd_set_ptr(q.as_ptr(), FD_Q_GSETS, out.as_ptr());
         client::fd_set(q.as_ptr(), FD_Q_GDISTINCT, 0);
         Ok(())
     }
 }
+
+use sift_pg_base::pg::borrow::PgRefOpt;

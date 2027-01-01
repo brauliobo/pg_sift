@@ -56,7 +56,7 @@ impl ExprMutate for PgExprFactMap<'_> {
         let Some(n) = crate::pg::planner_node::<sys::Node>(&raw) else { return Ok(0) };
         let Some(var) = n.cast::<sys::Var>() else { return join_host::mutate_expr(node, self) };
         use crate::plan::host::rewrite::set;
-        let copy = crate::plan::bridge::pg::copy_object(n.as_ptr().cast())?;
+        let copy = crate::plan::bridge::pg::copy_object(crate::pg::opt_abi(Some(n)))?;
         if let Some(attno) = self.attribute(var) {
             let rel = u64::from(self.fact.relid());
             set::var_source(copy, rel, attno as u64);
@@ -476,23 +476,25 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
                                 )?;
                         } else if crate::ile::safety::planned_expr_may_raise_after_impl(
                             crate::pg::required_node(&p_u64(p0[0]))?,
-                            crate::pg::planner_node(&crate::pg::node_ptr(crate::plan::join::pg::u64_p(
-                                crate::ile::jsonb::strip_safe_json_casts(a.cast(), p_u64(r0[0]))?,
-                            ))),
+                            crate::ile::jsonb::strip_safe_json_casts(
+                                a.cast::<crate::plan::abi::rewrite::CAggPlan>().as_ref(),
+                                sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(r0[0])),
+                            )?,
                             None,
                         )? {
                             nontest = true;
                         }
                     }
-                    if tests && crate::ile::jsonb_exact::sift_agg_unnest_tests_exact_safe(a.cast())? {
+                    if tests && crate::ile::jsonb_exact::sift_agg_unnest_tests_exact_safe(&*a.cast())? {
                         tests = false;
                     }
                     let iq_safe = sp.indexqual.is_null()
                         || !crate::ile::safety::planned_expr_may_raise_after_impl(
                             crate::pg::required_node(&p_u64(p0[0]))?,
-                            crate::pg::planner_node(&crate::pg::node_ptr(crate::plan::join::pg::u64_p(
-                                crate::ile::jsonb::strip_safe_json_casts(a.cast(), sp.indexqual.cast())?,
-                            ))),
+                            crate::ile::jsonb::strip_safe_json_casts(
+                                a.cast::<crate::plan::abi::rewrite::CAggPlan>().as_ref(),
+                                sift_pg_base::pg::borrow::PgRef::from_raw(sp.indexqual.cast()),
+                            )?,
                             None,
                         )?;
                     let dns_ok = if p0[3] != 0 {

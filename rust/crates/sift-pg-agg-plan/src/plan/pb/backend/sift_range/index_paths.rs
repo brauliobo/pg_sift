@@ -115,7 +115,12 @@ pub fn dimension_paths(path: NodeOpt<'_>) -> Result<DimensionPathsResult<'_>, Si
     let cps = fd_ptr(cp, FD_CUSTOMPATH_CUSTOM_PATHS);
     let cpr = fd_ptr(cp, FD_CUSTOMPATH_CUSTOM_PRIVATE);
     let sp = if is_g && !cps.is_null() && !cpr.is_null() {
-        host_spec::spec_unpack_impl(list_ptr(cpr.cast(), 0), core::ptr::null_mut())?.cast::<c_void>()
+        host_spec::unpack_spec(
+            unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(list_ptr(cpr.cast(), 0).cast()) },
+            None,
+        )?
+        .as_ptr()
+        .cast::<c_void>()
     } else {
         ptr::null_mut()
     };

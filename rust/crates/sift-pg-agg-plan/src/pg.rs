@@ -24,6 +24,13 @@ pub fn node_ptr(word: u64) -> *mut sift_abi::PgNode {
 #[cfg(feature = "host-pg")]
 pub(crate) type NodeOpt<'a> = Option<borrow::PgRef<'a, sift_abi::PgNode>>;
 #[cfg(feature = "host-pg")]
+pub(crate) fn node_raw(n: NodeOpt<'_>) -> *mut sift_abi::PgNode {
+    match n {
+        Some(n) => n.as_ptr(),
+        None => core::ptr::null_mut(),
+    }
+}
+#[cfg(feature = "host-pg")]
 pub(crate) type PlanRootOpt<'a> = Option<borrow::PgRef<'a, sift_abi::HostPlannerInfo>>;
 #[cfg(feature = "host-pg")]
 pub(crate) type PlanRelOpt<'a> = Option<borrow::PgRef<'a, sift_abi::HostRelOptInfo>>;

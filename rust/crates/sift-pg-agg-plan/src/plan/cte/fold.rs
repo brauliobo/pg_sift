@@ -2,7 +2,7 @@
 use super::leaf::FoldedCache;
 use crate::ile::{jsonb, safety};
 use crate::pg::NodeOpt;
-use crate::plan::bridge::pg_ast::NodePtr;
+
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::bridge::query_tree::PlannerTree;
 use crate::plan::cte::leaf::{
@@ -236,11 +236,11 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
                 .map(|n| n.map_or(ptr::null_mut(), PgRef::as_ptr))
                 .try_fold(ptr::null_mut(), p_lappend)?;
             jsonb::strip_srfs(
-                c,
-                tail,
-                ctx.owner.map_or(ptr::null_mut(), PgRef::as_ptr),
-                ctx.body.map_or(ptr::null_mut(), PgRef::as_ptr),
-                ctx.name.map_or(ptr::null_mut(), PgRef::as_ptr).cast(),
+                Some(copied),
+                unsafe { PgRef::from_raw(tail) },
+                ctx.owner,
+                ctx.body,
+                crate::pg::opt_abi(ctx.name),
             )?;
             fd_set_ptr(c, FD_Q_CTES, ptr::null_mut::<PgNode>());
             strip_sublinks(Some(copied), true)?;
@@ -305,8 +305,8 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         }
         let lc = super::leaf::child(Some(check.query), FD_Q_LIMIT_CNT);
         let lo = super::leaf::child(Some(check.query), FD_Q_LIMIT_OFF);
-        if safety::limit_raises_impl(crate::pg::planner_node(&lc.node()))?
-            || safety::limit_raises_impl(crate::pg::planner_node(&lo.node()))?
+        if safety::limit_raises_impl(crate::pg::planner_node(&lc.as_ptr()))?
+            || safety::limit_raises_impl(crate::pg::planner_node(&lo.as_ptr()))?
         {
             return Ok(true);
         }
@@ -318,8 +318,8 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
             lc,
         ])?;
         let qr =
-            safety::query_qual_may_raise_impl(crate::pg::required_node(&chk)?, crate::pg::planner_node(&l5.node()))?;
-        p_list_free(l5.node());
+            safety::query_qual_may_raise_impl(crate::pg::required_node(&chk)?, crate::pg::planner_node(&l5.as_ptr()))?;
+        p_list_free(l5.as_ptr());
         Ok(qr)
     }
     fn own_raises_post_scan(
@@ -346,3 +346,5 @@ impl<'p> CteFoldHost for PlannerTree<'p> {
         Ok(())
     }
 }
+
+use sift_pg_base::pg::borrow::PgRefOpt;

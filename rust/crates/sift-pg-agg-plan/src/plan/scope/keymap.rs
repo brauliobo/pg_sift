@@ -41,7 +41,9 @@ fn with_value_bytes<T>(
         call_host(|err| unsafe { planner::sift_pg_plan_datum_get_uuidp(&mut data, datum as u64, err) })?;
         (data, ptr::null_mut(), UUID_LEN)
     } else {
-        planner::detoast_packed(datum as u64)?
+        let packed = crate::plan::host::pg::packed_bytes(datum as u64)?;
+        let owned = if packed.packed == datum as *mut PgNode { ptr::null_mut() } else { packed.packed };
+        (packed.data, owned, packed.len as u32)
     };
     let result = read(unsafe { crate::guard::opt_slice(data.cast(), len as usize) });
     unsafe { sift_pg_base::guard::free_opt(owned) };
@@ -167,8 +169,8 @@ pub unsafe extern "C" fn sift_keymap_open(rel: *mut c_void, att: i16, write: boo
                 return Ok(());
             }
             if store == 0 {
-                let an = sift_pg_base::cstr::cstr_lossy(an_p.cast());
-                let rn = sift_pg_base::cstr::cstr_lossy(rn_p.cast());
+                let an = an_p.to_string_lossy();
+                let rn = rn_p.to_string_lossy();
                 return Err(err_sqlstate(
                     b"42704",
                     format!("column \"{an}\" of \"{rn}\" has no scope key store for the codes of a scope key"),
@@ -178,7 +180,7 @@ pub unsafe extern "C" fn sift_keymap_open(rel: *mut c_void, att: i16, write: boo
             }
             let m = pg_alloc_cur(size_of::<CSiftKeyMap>(), true)?.cast::<CSiftKeyMap>();
             let km = &mut *m;
-            km.cx = cur_mcxt().cast();
+            km.cx = cur_mcxt().as_ptr().cast();
             km.store = store;
             km.typid = typid;
             km.collation = coll;
@@ -203,7 +205,7 @@ pub unsafe extern "C" fn sift_keymap_transient(rel: *mut c_void, att: i16) -> *m
         }
         let m = pg_alloc_cur(size_of::<CSiftKeyMap>(), true)?.cast::<CSiftKeyMap>();
         let km = unsafe { &mut *m };
-        km.cx = cur_mcxt().cast();
+        km.cx = cur_mcxt().as_ptr().cast();
         km.typid = typid;
         km.collation = coll;
         out = m;
@@ -257,8 +259,12 @@ pub unsafe extern "C" fn sift_keymap_collect_end(m: *mut CSiftKeyMap, keep_codes
             let batch = km.pending;
             let (bn, bmcxt) = ((*batch).n, (*batch).mcxt);
             let codes = if bn > 0 {
-                pg_alloc_in(if keep_codes { cur_mcxt() } else { bmcxt }, (bn as usize) * size_of::<u32>(), true)?
-                    .cast::<u32>()
+                pg_alloc_in(
+                    if keep_codes { cur_mcxt().as_ptr() } else { bmcxt },
+                    (bn as usize) * size_of::<u32>(),
+                    true,
+                )?
+                .cast::<u32>()
             } else {
                 ptr::null_mut()
             };
@@ -305,7 +311,7 @@ fn km_code_bytes(m: &mut CSiftKeyMap, bytes: &[u8]) -> Result<i64, SiftError> {
             return Ok(-1 - i64::from(intern_bytes(pending, bytes)?));
         }
         if m.write {
-            let one = unsafe { sift_cdict_create(cur_mcxt()).as_mut() }
+            let one = unsafe { sift_cdict_create(cur_mcxt().as_ptr()).as_mut() }
                 .ok_or_else(|| err_internal("cannot allocate scope key dictionary"))?;
             intern_bytes(one, bytes)?;
             let mut code = 0u32;
@@ -428,6 +434,7 @@ pub unsafe extern "C" fn sift_scope_keystore_needs(
             if column_is_keymap_type(rel_ref, att) {
                 keys =
                     planner::keystore_need(unsafe { PgListRef::<pg_sys::Node>::from_raw(keys.cast()) }, rel_ref, att)?
+                        .as_ptr()
                         .cast();
             }
         }
@@ -437,7 +444,8 @@ pub unsafe extern "C" fn sift_scope_keystore_needs(
 }
 pub unsafe extern "C" fn sift_scope_keystores(heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel) {
     crate::plan::bridge::support::pg_call(|| {
-        let specs = planner::scope_specs(unsafe { &*index })?.cast::<c_int>();
+        let specs = crate::plan::pb::core::scope_specs_rs(unsafe { &*index })?
+            .map_or(ptr::null_mut(), |v| v.as_ptr().cast::<c_int>());
         let n = if specs.is_null() { 0 } else { unsafe { *specs } };
         let mut keys: *mut sift_abi::PgList = ptr::null_mut();
         let mut opened: Vec<*mut PgNode> = Vec::with_capacity(n.max(0) as usize);
@@ -463,7 +471,9 @@ pub unsafe extern "C" fn sift_scope_keystores(heap: *mut sift_abi::HostRel, inde
                         unsafe { PgListRef::<pg_sys::Node>::from_raw(keys.cast()) },
                         rel_ref,
                         att,
-                    )?;
+                    )?
+                    .as_ptr()
+                    .cast();
                 }
             }
             opened.push(rel);

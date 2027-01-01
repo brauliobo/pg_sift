@@ -72,7 +72,7 @@ impl ExprMutate for SubstCx {
                     cx.ok = false;
                     return Ok(0);
                 }
-                return crate::plan::bridge::pg::copy_object(val.cast());
+                return crate::plan::bridge::pg::copy_object(sift_pg_base::pg::borrow::PgRef::from_raw(val.cast()));
             }
             join_host::mutate_expr(n, cx)
         }

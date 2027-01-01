@@ -10,7 +10,7 @@ use crate::plan::host::{client, fields};
 use crate::plan::join::pg::u64_p;
 use sift_planner::plan_rewrites::{ConstHead, JoinHead, NT_NOT, QueryHead, QueryTail, RteHead, TleHead, VarHead};
 fn word(node: NodeOpt<'_>) -> u64 {
-    u64_p(node.node())
+    u64_p(node.as_ptr())
 }
 fn tag_of_word<'pg>(node: u64) -> Result<NodeInfo<NodeOpt<'pg>>, SiftError> {
     // SAFETY: the rewrite engine passes back a node it read from this query, or null.
@@ -205,3 +205,5 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         (self.ext_fn)(op, a, b, c, in_u64, in_i32, io_u8)
     }
 }
+
+use sift_pg_base::pg::borrow::PgRefOpt;

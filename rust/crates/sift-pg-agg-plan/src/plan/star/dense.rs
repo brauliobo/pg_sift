@@ -3,7 +3,6 @@ use crate::plan::abi::star::{
     CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_MAX_PAY, SSC_STR, star_bitmap_bytes, star_dense_has, star_dense_row,
     star_period,
 };
-use crate::plan::bridge::support::{host_alloc_in, host_free_ptr, host_realloc_ptr, output_slots};
 use crate::plan::common::c_slice;
 use crate::plan::consts::SSC_INT;
 use core::mem::MaybeUninit;
@@ -14,6 +13,7 @@ use sift_cost::star::dim_cost::{
 };
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_core::sys::root::host_alloc_in;
 #[inline]
 fn set_bit(bits: &mut [u64], s: u64, on: bool) {
     if on {
@@ -36,14 +36,26 @@ fn extend_grid(d: &mut CSiftStarDim, cap: u64) {
         let old = star_bitmap_bytes(old_cap) as usize;
         let new = star_bitmap_bytes(cap) as usize;
         for bits in core::iter::once(&mut d.dhas).chain(&mut d.dnull[..d.shape.npay as usize]) {
-            *bits = host_realloc_ptr((*bits).cast(), new).cast();
-            output_slots((*bits).cast::<u8>(), new)[old..].fill(MaybeUninit::new(0));
+            *bits = crate::c::sift_host_realloc((*bits).cast(), ptr::null_mut(), (new).max(1), ptr::null_mut()).cast();
+            (*bits).cast::<u8>().add(old).write_bytes(0, new - old);
         }
         for c in 0..(d.shape.npay as usize) {
             let w = d.shape.pay_width(c) as usize;
-            d.dpay[c] = (host_realloc_ptr(d.dpay[c].cast(), (cap as usize) * w)).cast();
+            d.dpay[c] = (crate::c::sift_host_realloc(
+                d.dpay[c].cast(),
+                ptr::null_mut(),
+                ((cap as usize) * w).max(1),
+                ptr::null_mut(),
+            ))
+            .cast();
             if !d.dlen[c].is_null() {
-                d.dlen[c] = host_realloc_ptr(d.dlen[c].cast(), (cap as usize) * 4).cast();
+                d.dlen[c] = crate::c::sift_host_realloc(
+                    d.dlen[c].cast(),
+                    core::ptr::null_mut(),
+                    ((cap as usize) * 4).max(1),
+                    core::ptr::null_mut(),
+                )
+                .cast();
             }
         }
     }
@@ -57,13 +69,13 @@ fn regrid(d: &mut CSiftStarDim, base: i64, cap: u64) {
         let mut nul: [*mut u64; SIFT_STAR_MAX_PAY] = [ptr::null_mut(); SIFT_STAR_MAX_PAY];
         let mut len: [*mut u32; SIFT_STAR_MAX_PAY] = [ptr::null_mut(); SIFT_STAR_MAX_PAY];
         let has = {
-            let h = host_alloc_in(ptr::null_mut(), bbytes, true).cast::<u64>();
+            let h = host_alloc_in(ptr::null_mut(), bbytes, 8, true).cast::<u64>();
             for c in 0..(sh.npay as usize) {
                 let w = sh.pay_width(c) as usize;
-                pay[c] = (host_alloc_in(ptr::null_mut(), (cap as usize) * w, false)).cast();
-                nul[c] = host_alloc_in(ptr::null_mut(), bbytes, true).cast::<u64>();
+                pay[c] = host_alloc_in(ptr::null_mut(), (cap as usize) * w, 8, false).cast();
+                nul[c] = host_alloc_in(ptr::null_mut(), bbytes, 8, true).cast::<u64>();
                 if sh.pcls[c] == SSC_STR {
-                    len[c] = host_alloc_in(ptr::null_mut(), (cap as usize) * 4, false).cast();
+                    len[c] = host_alloc_in(ptr::null_mut(), (cap as usize) * 4, 8, false).cast();
                 }
             }
             h
@@ -118,11 +130,17 @@ fn widen_payload(d: &mut CSiftStarDim, shape: &CSiftStarShape) {
             let new_w = usize::from(shape.pwidth[c]);
             let len = d.dcap as usize * new_w;
             unsafe {
-                d.dpay[c] = (host_realloc_ptr(d.dpay[c].cast(), len)).cast();
+                d.dpay[c] = crate::c::sift_host_realloc(
+                    d.dpay[c].cast(),
+                    core::ptr::null_mut(),
+                    len.max(1),
+                    core::ptr::null_mut(),
+                )
+                .cast();
                 for s in (0..d.dcap).rev() {
                     if star_dense_has(d, u64::from(s)) {
                         let v = d.rows().dense_bits(c, s as usize);
-                        put_value(output_slots(d.dpay[c], len), new_w, s as usize, v);
+                        put_value(crate::guard::opt_slice_mut(d.dpay[c].cast(), len), new_w, s as usize, v);
                     }
                 }
             }
@@ -204,7 +222,7 @@ pub unsafe fn sift_star_dense_put(d: &mut CSiftStarDim, row: &CSiftStarRow) {
             set_bit(opt_slice_mut(d.dnull[c], words), s, isnull);
             let width = sh.pay_width(c) as usize;
             put_value(
-                output_slots(d.dpay[c], d.dcap as usize * width),
+                crate::guard::opt_slice_mut(d.dpay[c].cast(), d.dcap as usize * width),
                 width,
                 s as usize,
                 if isnull { 0 } else { row.pay_i[c] as u64 },
@@ -222,12 +240,12 @@ pub unsafe fn sift_star_dense_put(d: &mut CSiftStarDim, row: &CSiftStarRow) {
 }
 pub unsafe fn sift_star_dense_free(d: &mut CSiftStarDim) {
     unsafe {
-        host_free_ptr(d.dhas);
+        crate::c::sift_host_free(d.dhas);
         d.dhas = ptr::null_mut();
         for c in 0..(d.shape.npay as usize) {
-            host_free_ptr(d.dpay[c]);
-            host_free_ptr(d.dnull[c]);
-            host_free_ptr(d.dlen[c]);
+            crate::c::sift_host_free(d.dpay[c]);
+            crate::c::sift_host_free(d.dnull[c]);
+            crate::c::sift_host_free(d.dlen[c]);
             d.dpay[c] = ptr::null_mut();
             d.dnull[c] = ptr::null_mut();
             d.dlen[c] = ptr::null_mut();

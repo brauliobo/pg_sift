@@ -1,7 +1,7 @@
 use crate::plan::abi::star::{
     CSiftStarProbe, CSiftStarRow, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY, SSC_STR, star_hash_bytes64, star_mix64,
 };
-use crate::plan::bridge::support::{bit_at, host_alloc_in, host_free_ptr, host_realloc_ptr};
+use crate::plan::bridge::support::bit_at;
 use crate::plan::star::exec::{sift_rs_star_dim_free_buffers, sift_star_dim_init};
 use crate::plan::star::probe::sift_star_dict_hash;
 use core::cmp::Ordering;
@@ -13,6 +13,7 @@ use sift_abi::agg::{SVEC_DICT32, SVEC_I32, SVEC_I64};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_core::sys::root::host_alloc_in;
 use sift_planner::runtime_layout::{lazy_grow_exceeds_budget, lazy_range_can_extend, lazy_should_reset_budget};
 use sift_vec::VEC_LEN;
 pub const LAZY_MEMO_INIT: u32 = 64;
@@ -141,9 +142,14 @@ impl Arena {
             if cur_used + len as u64 > cur_cap {
                 let ncap = (cur_cap * 2).max(cur_used + len as u64);
                 let np = if (*arena).is_null() {
-                    host_alloc_in(cx, ncap as usize, false)
+                    host_alloc_in(cx, ncap as usize, 8, false)
                 } else {
-                    host_realloc_ptr((*arena).cast(), ncap as usize)
+                    crate::c::sift_host_realloc(
+                        (*arena).cast(),
+                        ptr::null_mut(),
+                        (ncap as usize).max(1),
+                        ptr::null_mut(),
+                    )
                 };
                 *arena = np.cast();
                 *cap = ncap;
@@ -168,7 +174,7 @@ unsafe fn grow_open_table<E: Copy>(
     unsafe {
         let old_cap = *cap_ptr;
         let (ncap, src) = (old_cap * 2, *table_ptr);
-        let dst = host_alloc_in(cx, ncap as usize * size_of::<E>(), true).cast::<E>();
+        let dst = host_alloc_in(cx, ncap as usize * size_of::<E>(), 8, true).cast::<E>();
         let mask = ncap - 1;
         for &e in sift_pg_base::guard::opt_slice(src, old_cap as usize) {
             if is_used(&e) {
@@ -182,7 +188,7 @@ unsafe fn grow_open_table<E: Copy>(
                 *dst.add(at as usize) = e;
             }
         }
-        host_free_ptr(src);
+        crate::c::sift_host_free(src);
         *table_ptr = dst;
         *cap_ptr = ncap;
     }
@@ -199,9 +205,9 @@ unsafe fn memo_reset(v: &CLazyProbeView, d: &mut CSiftStarDim) {
         d.finished = true;
         d.lazy = v.lz_raw;
         if *v.memo_cap > LAZY_MEMO_INIT {
-            let nm = host_alloc_in(v.cx, LAZY_MEMO_INIT as usize * size_of::<CLazyMemoEntry>(), true)
+            let nm = host_alloc_in(v.cx, LAZY_MEMO_INIT as usize * size_of::<CLazyMemoEntry>(), 8, true)
                 .cast::<CLazyMemoEntry>();
-            host_free_ptr(*v.memo);
+            crate::c::sift_host_free(*v.memo);
             *v.memo_cap = LAZY_MEMO_INIT;
             *v.memo = nm;
         } else {
@@ -212,8 +218,8 @@ unsafe fn memo_reset(v: &CLazyProbeView, d: &mut CSiftStarDim) {
             .fill(0);
         }
         if *v.memo_arena_cap > 1024 {
-            let na = host_alloc_in(v.cx, 1024, false).cast::<c_char>();
-            host_free_ptr(*v.memo_arena);
+            let na = host_alloc_in(v.cx, 1024, 8, false).cast::<c_char>();
+            crate::c::sift_host_free(*v.memo_arena);
             *v.memo_arena_cap = 1024;
             *v.memo_arena = na;
         }
@@ -385,7 +391,10 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
         }
         for (r, matched) in (base..).zip(match_out) {
             let matched = matched.write(0);
-            if !bit_at(probe.active, r) {
+            if !bit_at(
+                (!probe.active.is_null()).then(|| crate::guard::opt_slice(probe.active, ((r) as usize >> 6) + 1)),
+                r,
+            ) {
                 continue;
             }
             let mut keys = LazyKeys::default();

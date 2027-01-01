@@ -62,7 +62,7 @@ fn split(p: &mut CAggPlan, sx: &CSiftAggExistsSplit) -> Found {
             join::update_expression(arm.as_ptr().cast(), p_u64(var), 0)?;
         }
         let default = crate::ile::exists_split::split_else_impl(sx)?;
-        let Some(var) = flag(PgRef::from_raw(default.cast()))? else { return Ok(false) };
+        let Some(var) = flag(default)? else { return Ok(false) };
         let result = join::complex::build_expr_copy(PgRef::from_raw(cx), var)?;
         append(p, planner::live(result)?, None)
     }

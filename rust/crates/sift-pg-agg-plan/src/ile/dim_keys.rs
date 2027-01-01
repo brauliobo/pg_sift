@@ -1,4 +1,4 @@
-use super::key_rels::{Expr, Rel, Root, raw, raw_root};
+use super::key_rels::{Expr, Rel, Root};
 use super::native;
 use super::safety::{index_complete_impl, rel_security_ok_impl};
 use crate::abi::consts::{
@@ -11,8 +11,8 @@ use crate::hooks::{
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_ALT_SUBPLAN, TAG_CONST, TAG_INDEX_ONLY_SCAN, TAG_INDEX_PATH, TAG_INDEX_SCAN, TAG_PARAM, TAG_PLACEHOLDER_VAR,
-    TAG_SEQ_SCAN, TAG_SUBPLAN, TAG_VAR, copy_object, expr_type, list_append, list_first, list_nth, node_tag,
-    nodes_equal, opexpr_binary, pg_globals, u64_ptr,
+    TAG_SEQ_SCAN, TAG_SUBPLAN, TAG_VAR, expr_type, list_append, list_first, list_nth, node_tag, nodes_equal,
+    opexpr_binary, pg_globals, u64_ptr,
 };
 use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
 use crate::plan::abi::star::SAGG_J_ANTI_EQUI;
@@ -23,8 +23,8 @@ use crate::plan::host::pg::RelationPaths;
 use crate::plan::pb::read_plan::enabled_dim_price;
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
-use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_base::abi::consts::SAGG_J_SEMI_EQUI;
@@ -78,12 +78,13 @@ fn serial_plan(p: PgRef<'_, sys::Path>) -> Result<bool, SiftError> {
     let pw = native::path_facts_raw(p.as_ptr())?;
     Ok((pw[0] & 3) == 0)
 }
-fn cheapest_index_path(
+fn cheapest_index_path<'a>(
     root: PgRef<'_, sys::PlannerInfo>,
-    rel: PgRef<'_, sys::RelOptInfo>,
-    best: PgRef<'_, sys::Path>,
+    rel: PgRef<'a, sys::RelOptInfo>,
+    best: PgRef<'a, sys::Path>,
     extra: f64,
-) -> Result<*mut PgNode, SiftError> {
+    choose: impl FnOnce(PgRef<'_, sys::Path>),
+) -> Result<(), SiftError> {
     let bw = native::path_facts_raw(best.as_ptr())?;
     let mut cost = f64::from_bits(bw[4]);
     let g = pg_globals()?;
@@ -115,7 +116,8 @@ fn cheapest_index_path(
             tc += extra;
             planner::set_costs(found, sc, tc);
         }
-        Ok(found.as_ptr().cast())
+        choose(found);
+        Ok(())
     })
 }
 fn indexed_tbl(root: Root<'_>, rel: Rel<'_>) -> bool {
@@ -123,14 +125,15 @@ fn indexed_tbl(root: Root<'_>, rel: Rel<'_>) -> bool {
         && !rel.indexlist().is_empty()
         && root.rte(rel.relid()).is_some_and(|rte| rte.rtekind() == sys::RTEKind::RTE_RELATION && !rte.inh())
 }
-pub fn sift_agg_dim_path(
+pub fn sift_agg_dim_path<'a>(
     root_ref: Root<'_>,
     fact: Rel<'_>,
-    dim_ref: Rel<'_>,
+    dim_ref: Rel<'a>,
     mode: u32,
     keys: &[(i16, Expr<'_>)],
-) -> Result<*mut c_void, SiftError> {
-    let root = raw_root(root_ref);
+    choose: impl FnOnce(PgRef<'_, sys::Path>),
+) -> Result<(), SiftError> {
+    let root = root_ref.as_ptr().cast::<sift_abi::HostPlannerInfo>();
     let dim: *mut sift_abi::HostRelOptInfo = dim_ref.as_ptr().cast();
     unsafe {
         let d2 = native::rel_facts_raw(dim)?;
@@ -138,16 +141,16 @@ pub fn sift_agg_dim_path(
         let dw = native::rel_info_raw(dim as *mut _)?;
         let rte = native::rte_ptr(root as *mut _, dw[0])?;
         let rfl = native_ast::rte_flags(rte.cast())?;
-        let mut best = RelationPaths::inspect(dim_ref, |lists| -> Result<_, SiftError> {
+        RelationPaths::inspect(dim_ref, |lists| -> Result<_, SiftError> {
             let mut cheapest = cheapest;
             for p in lists.paths().of::<sys::Path>() {
                 if serial_plan(p)? && (!serial_plan(cheapest)? || p.total_cost() < cheapest.total_cost()) {
                     cheapest = p;
                 }
             }
-            let mut best = cheapest.as_ptr().cast::<c_void>();
+            let mut best = cheapest;
 
-            if node_tag(crate::pg::planner_node(&best.cast())) == TAG_INDEX_PATH
+            if node_tag(Some(best.node())) == TAG_INDEX_PATH
                 && (dw[3] & 1) != 0
                 && (rfl & 0xff) as u32 == RTE_RELATION
                 && ((rfl >> 16) & 1) == 0
@@ -157,115 +160,132 @@ pub fn sift_agg_dim_path(
             {
                 let seq = planner::seqscan_path(root_ref, dim_ref)?;
                 if planner::costs_less(planner::live(seq)?, cheapest)? {
-                    best = seq.cast();
+                    best = planner::live(seq)?;
                 }
             }
-            Ok(best)
-        })?;
-        if bm25_scans_only(best.cast())?
-            || !indexed_tbl(root_ref, dim_ref)
-            || !matches!(mode, SAGG_J_INNER_EQUI | SAGG_J_LEFT_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI)
-        {
-            return Ok(best);
-        }
-        let g = pg_globals()?;
-        let mut conds: *mut PgList = ptr::null_mut();
-        for &(pa, key) in keys {
-            if pa == 0 {
-                continue;
-            }
-            let Some(var) = key.and_then(PgRef::cast::<sys::Var>) else {
-                continue;
-            };
-            let kk = raw(Some(var.node())).cast_const();
-            let sa = raw(fact_key_list(fact, pa)?).cast_const();
-            if sa.is_null() {
-                continue;
-            }
-            let sa_args = u64_ptr::<PgNode>(native_ast::scalar_args(sa.cast()));
-            let col = list_first(crate::pg::planner_list(&sa_args.cast())).as_ptr().cast::<sift_abi::PgNode>();
-            let arr_node = list_nth(crate::pg::planner_list(&sa_args.cast()), 1).as_ptr().cast::<sift_abi::PgNode>();
-            if pg_fields::var_type(kk.cast()) != pg_fields::var_type(col.cast())
-                || pg_fields::var_collation(kk.cast()) != pg_fields::var_collation(col.cast())
+
+            if bm25_scans_only(best.as_ptr().cast())?
+                || !indexed_tbl(root_ref, dim_ref)
+                || !matches!(mode, SAGG_J_INNER_EQUI | SAGG_J_LEFT_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_ANTI_EQUI)
             {
-                continue;
+                choose(best);
+                return Ok(());
             }
-            let pair = native::expression_ptr(copy_object(kk.cast())?, 13, arr_node)?;
-            let c = native::copy_index_ptr(sa.cast_mut(), 0, pair, ptr::null_mut(), 0)?;
-            let cond = native::change_ptr(root, 8, c, 0)?;
-            if node_tag(crate::pg::planner_node(&arr_node)) == TAG_PARAM {
-                conds = list_append(conds, cond)?;
-                continue;
-            }
-            let arr_d = leaf::constant_value(arr_node)?;
-            let keys = super::inset::array(arr_d)?;
-            let count = planner::array_len(keys)?;
-            let nd = planner::known_distinct_values(root_ref, var.node(), true)?;
-            if nd > 0.0 && f64::from(count) <= nd * 0.5 {
-                conds = list_append(conds, cond)?;
-            } else if nd == 0.0
-                && g.enable_indexscan
-                && d2[5] == 0
-                && rel_security_ok_impl(crate::pg::required_node(&root.cast())?, crate::pg::planner_node(&dim.cast()))?
-            {
-                let relid = pg_fields::relid(rte.cast()) as u32;
-                let cutoff = sift_rs_dim_sample_cutoff(f64::from_bits(dw[4]));
-                let ixs = u64_ptr::<c_void>(native::rel_paths_raw(dim as *mut _)?[0]);
-                let kk_att = ((pg_fields::var_info(kk.cast()) >> 16) & 0xffff) as i16;
-                let kk_coll = pg_fields::var_collation(kk.cast()) as u32;
-                let sa_opno = native_ast::scalar_op(sa.cast()) as u32;
-                let sa_coll = native_ast::scalar_collation(sa.cast()) as u32;
-                for ix in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>((ixs).cast()) {
-                    let ix3 = native::index_info_raw(ix as *mut _)?;
-                    let ix5 = native::index_facts_raw(ix)?;
-                    if ix3[0] != u64::from(BTREE_AM_OID) || !index_complete_impl(crate::pg::planner_node(&ix))? {
-                        continue;
-                    }
-                    let (ic0, opf0) = (*u64_ptr::<u32>(ix5[5]), *u64_ptr::<u32>(ix5[4]));
-                    if (ix3[3] as i64 as i16) != kk_att
-                        || ic0 != kk_coll
-                        || native_ast::strategy(u32::from(sa_opno), u32::from(opf0))? as i32 != BTEQUAL_STRATEGY_NUMBER
-                    {
-                        continue;
-                    }
-                    let is_uniq_1 = (ix5[0] & 1) != 0 && ix5[1] == 1;
-                    let entries = if count > 0 && !is_uniq_1 {
-                        let (mut samples, mut lim) = (0i32, 0.0f64);
-                        sift_rs_dim_sample_params(count, cutoff, &mut samples, &mut lim);
-                        planner::sampled_entries(relid, ix3[1] as u32, keys, sa_opno, sa_coll, cutoff, samples, lim)?
-                    } else {
-                        f64::from(count)
-                    };
-                    if entries < cutoff {
-                        let ipw = native::copy_index_raw(ix, 4, cond, root.cast(), entries.to_bits())?;
-                        let ip = u64_ptr::<c_void>(ipw[0]);
-                        let per_tup = f64::from_bits(ipw[1]);
-                        let pinfo = native::path_facts_raw(ip)?;
-                        let ix_rel_pages = native::rel_info_raw((ix5[6]) as *mut _)?[1] as u32;
-                        let cold =
-                            crate::plan::pb::core::sift_agg_cold_share(f64::from(ix_rel_pages + (ix3[2] as u32)));
-                        let new_tot = sift_rs_dim_key_path_cost(
-                            f64::from_bits(pinfo[1]),
-                            f64::from_bits(pinfo[4]),
-                            entries,
-                            g.cpu_tuple_cost,
-                            per_tup,
-                            cold,
-                        );
-                        planner::set_costs(planner::live(ip)?, f64::from_bits(pinfo[1]), new_tot);
-                        let path = PgRef::from_raw(best.cast());
-                        if new_tot < enabled_dim_price(Some(root_ref), path, false, 0, None)? {
-                            best = ip;
+            let g = pg_globals()?;
+            let mut conds = PgListRef::NIL;
+            for &(pa, key) in keys {
+                if pa == 0 {
+                    continue;
+                }
+                let Some(var) = key.and_then(PgRef::cast::<sys::Var>) else {
+                    continue;
+                };
+                let kk = var.node().as_ptr().cast::<sift_abi::PgNode>().cast_const();
+                let sa = fact_key_list(fact, pa)?.as_ptr().cast::<sift_abi::PgNode>().cast_const();
+                if sa.is_null() {
+                    continue;
+                }
+                let sa_args = u64_ptr::<PgNode>(native_ast::scalar_args(sa.cast()));
+                let col = list_first(crate::pg::planner_list(&sa_args.cast())).as_ptr().cast::<sift_abi::PgNode>();
+                let arr_node =
+                    list_nth(crate::pg::planner_list(&sa_args.cast()), 1).as_ptr().cast::<sift_abi::PgNode>();
+                if pg_fields::var_type(kk.cast()) != pg_fields::var_type(col.cast())
+                    || pg_fields::var_collation(kk.cast()) != pg_fields::var_collation(col.cast())
+                {
+                    continue;
+                }
+                let pair =
+                    native::expression_ptr(sift_pg_base::pg::exprs::copy(var.node())?.as_ptr().cast(), 13, arr_node)?;
+                let c = native::copy_index_ptr(sa.cast_mut(), 0, pair, ptr::null_mut(), 0)?;
+                let cond = native::change_ptr(root, 8, c, 0)?;
+                if node_tag(crate::pg::planner_node(&arr_node)) == TAG_PARAM {
+                    conds = list_append(conds, PgRef::from_raw(cond.cast()))?;
+                    continue;
+                }
+                let arr_d = leaf::constant_value(arr_node)?;
+                let keys = super::inset::array(arr_d)?;
+                let count = planner::array_len(keys)?;
+                let nd = planner::known_distinct_values(root_ref, var.node(), true)?;
+                if nd > 0.0 && f64::from(count) <= nd * 0.5 {
+                    conds = list_append(conds, PgRef::from_raw(cond.cast()))?;
+                } else if nd == 0.0
+                    && g.enable_indexscan
+                    && d2[5] == 0
+                    && rel_security_ok_impl(
+                        crate::pg::required_node(&root.cast())?,
+                        crate::pg::planner_node(&dim.cast()),
+                    )?
+                {
+                    let relid = pg_fields::relid(rte.cast()) as u32;
+                    let cutoff = sift_rs_dim_sample_cutoff(f64::from_bits(dw[4]));
+                    let ixs = u64_ptr::<c_void>(native::rel_paths_raw(dim as *mut _)?[0]);
+                    let kk_att = ((pg_fields::var_info(kk.cast()) >> 16) & 0xffff) as i16;
+                    let kk_coll = pg_fields::var_collation(kk.cast()) as u32;
+                    let sa_opno = native_ast::scalar_op(sa.cast()) as u32;
+                    let sa_coll = native_ast::scalar_collation(sa.cast()) as u32;
+                    for ix in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>((ixs).cast()) {
+                        let ix3 = native::index_info_raw(ix as *mut _)?;
+                        let ix5 = native::index_facts_raw(ix)?;
+                        if ix3[0] != u64::from(BTREE_AM_OID) || !index_complete_impl(crate::pg::planner_node(&ix))? {
+                            continue;
+                        }
+                        let (ic0, opf0) = (*u64_ptr::<u32>(ix5[5]), *u64_ptr::<u32>(ix5[4]));
+                        if (ix3[3] as i64 as i16) != kk_att
+                            || ic0 != kk_coll
+                            || native_ast::strategy(u32::from(sa_opno), u32::from(opf0))? as i32
+                                != BTEQUAL_STRATEGY_NUMBER
+                        {
+                            continue;
+                        }
+                        let is_uniq_1 = (ix5[0] & 1) != 0 && ix5[1] == 1;
+                        let entries = if count > 0 && !is_uniq_1 {
+                            let (mut samples, mut lim) = (0i32, 0.0f64);
+                            sift_rs_dim_sample_params(count, cutoff, &mut samples, &mut lim);
+                            planner::sampled_entries(
+                                relid,
+                                ix3[1] as u32,
+                                keys,
+                                sa_opno,
+                                sa_coll,
+                                cutoff,
+                                samples,
+                                lim,
+                            )?
+                        } else {
+                            f64::from(count)
+                        };
+                        if entries < cutoff {
+                            let ipw = native::copy_index_raw(ix, 4, cond, root.cast(), entries.to_bits())?;
+                            let ip = u64_ptr::<c_void>(ipw[0]);
+                            let per_tup = f64::from_bits(ipw[1]);
+                            let pinfo = native::path_facts_raw(ip)?;
+                            let ix_rel_pages = native::rel_info_raw((ix5[6]) as *mut _)?[1] as u32;
+                            let cold =
+                                crate::plan::pb::core::sift_agg_cold_share(f64::from(ix_rel_pages + (ix3[2] as u32)));
+                            let new_tot = sift_rs_dim_key_path_cost(
+                                f64::from_bits(pinfo[1]),
+                                f64::from_bits(pinfo[4]),
+                                entries,
+                                g.cpu_tuple_cost,
+                                per_tup,
+                                cold,
+                            );
+                            planner::set_costs(planner::live(ip)?, f64::from_bits(pinfo[1]), new_tot);
+                            let path = Some(best);
+                            if new_tot < enabled_dim_price(Some(root_ref), path, false, 0, None)? {
+                                best = planner::live(ip)?;
+                            }
                         }
                     }
                 }
             }
-        }
-        if conds.is_null() {
-            return Ok(best);
-        }
-        let rr = native::copy_index_ptr(dim, 3, conds, root.cast(), 0)?;
-        cheapest_index_path(root_ref, planner::live(rr)?, planner::live(best)?, 0.0).map(|p| p.cast())
+            if conds.is_empty() {
+                choose(best);
+                return Ok(());
+            }
+            let rr = native::copy_index_ptr(dim, 3, conds.as_ptr(), root.cast(), 0)?;
+            cheapest_index_path(root_ref, planner::live(rr)?, best, 0.0, choose)
+        })
     }
 }
 fn foreign_walk(n: PgRef<'_, sift_pg_sys::Node>) -> Result<bool, SiftError> {
@@ -276,22 +296,23 @@ fn foreign_walk(n: PgRef<'_, sift_pg_sys::Node>) -> Result<bool, SiftError> {
     }
     sift_pg_base::pg::tree::any_child(n, foreign_walk)
 }
-fn keyed_dim(sh: &CSiftAggJoinShape, jd: &CSiftAggJoinDim) -> Result<bool, SiftError> {
+fn keyed_attribute(sh: &CSiftAggJoinShape, jd: &CSiftAggJoinDim) -> Result<Option<i16>, SiftError> {
     if jd.nkeys != 1 || jd.null_safe[0] || !jd.kexpr[0].is_null() || jd.lateral {
-        return Ok(false);
+        return Ok(None);
     }
     if bitmap(jd.rels).membership() != BMS_SINGLETON {
-        return Ok(false);
+        return Ok(None);
     }
     if (native::rel_info_raw(jd.rel as *mut _)?[3] & 1) == 0 {
-        return Ok(false);
+        return Ok(None);
     }
-    let v = native::plain_var_ptr(jd.probe[0].cast())?;
-    if v.is_null() {
-        return Ok(false);
-    }
+    let Some(var) =
+        unsafe { PgRef::from_raw(jd.probe[0].cast()) }.and_then(crate::plan::bridge::ast_helpers::plain_var)
+    else {
+        return Ok(None);
+    };
     let fact_id = native::rel_info_raw(sh.fact as *mut _)?[0] as u32;
-    Ok((pg_fields::var_info(v.cast()) & 0xffff) as u32 == fact_id)
+    Ok((var.varno() as u32 == fact_id).then(|| var.varattno()))
 }
 pub(crate) fn dimension_paths<'a>(
     root: PgRef<'a, sys::PlannerInfo>,
@@ -321,7 +342,7 @@ pub(crate) fn dimension_paths<'a>(
     Ok((candidates, native))
 }
 pub unsafe fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinShape) -> Result<(), SiftError> {
-    let root = raw_root(live_root);
+    let root = live_root.as_ptr().cast::<sift_abi::HostPlannerInfo>();
     if !s.elem.is_null() {
         return Ok(());
     }
@@ -333,15 +354,14 @@ pub unsafe fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinSh
     }
     for d in 0..nd {
         let jd = s.dim[d];
-        if !keyed_dim(s, &jd)?
-            || crate::pg::node_ptr(native::path_facts_raw(jd.path)?[7]) != jd.rel.cast()
+        let Some(probe_att) = keyed_attribute(s, &jd)? else { continue };
+        if crate::pg::node_ptr(native::path_facts_raw(jd.path)?[7]) != jd.rel.cast()
             || bm25_scans_only(jd.path.cast())?
             || !indexed_tbl(live_root, unsafe { planner::live(jd.rel)? })
         {
             continue;
         }
-        let probe = native::plain_var_ptr(jd.probe[0].cast())?;
-        let probe_att = ((pg_fields::var_info(probe.cast()) >> 16) & 0xffff) as i16;
+
         let mut best_e: Option<usize> = None;
         let mut best_rows = 0.0f64;
         for e in 0..nd {
@@ -349,9 +369,9 @@ pub unsafe fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinSh
                 continue;
             }
             let je = &s.dim[e];
-            if (je.mode == SAGG_J_INNER_EQUI || je.mode == SAGG_J_SEMI_EQUI) && keyed_dim(s, je)? {
-                let ep = native::plain_var_ptr(je.probe[0].cast())?;
-                let e_att = ((pg_fields::var_info(ep.cast()) >> 16) & 0xffff) as i16;
+            if (je.mode == SAGG_J_INNER_EQUI || je.mode == SAGG_J_SEMI_EQUI)
+                && let Some(e_att) = keyed_attribute(s, je)?
+            {
                 let erows = f64::from_bits(native::rel_info_raw(je.rel as *mut _)?[5]);
                 if e_att == probe_att && (best_e.is_none() || erows < best_rows) {
                     best_e = Some(e);
@@ -384,17 +404,17 @@ pub unsafe fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinSh
             continue;
         }
         let fbr = u64_ptr::<c_void>(fw[6]);
-        let mut quals: *mut PgList = ptr::null_mut();
+        let mut quals = PgListRef::NIL;
         let mut ok = true;
         for item in crate::plan::host::client::list_ptrs(fbr.cast()) {
             let cl = u64_ptr::<c_void>(native::restriction_raw(item)?[0]);
-            let c = copy_object(cl.cast_const().cast())?;
+            let c = crate::plan::host::pg::ast_copy(cl.cast())?;
             if foreign_walk(unsafe { planner::live(c)? })? || native_ast::volatile(c.cast())? != 0 {
                 ok = false;
                 break;
             }
             leaf::change_vars(c, fw[0], 1)?;
-            quals = list_append(quals, c)?;
+            quals = list_append(quals, unsafe { PgRef::from_raw(c.cast()) })?;
         }
         if !ok {
             continue;
@@ -403,35 +423,41 @@ pub unsafe fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinSh
         let fk_tm = native_ast::typmod(fk.cast())?;
         let mv = native::var_ptr(1, i64::from(fk_att) as u64, u64::from(fk_t), fk_tm, u64::from(fk_c), 0)?;
         let te = native::state_ptr(mv, 8, 1, c"key".as_ptr() as *mut PgNode, 0)?;
-        let qn = if quals.is_null() { 0 } else { native_ast::explicit(quals.cast())? };
-        let tl = list_append(ptr::null_mut(), te)?;
+        let qn = if quals.is_empty() { 0 } else { native_ast::explicit(quals.as_ptr().cast())? };
+        let tl = list_append(PgListRef::NIL, unsafe { PgRef::from_raw(te.cast()) })?;
         let perms = planner::copied_permissions(live_root, own.view())?;
         if !perms.is_null() {
             own.perminfoindex = 1;
         }
         let rte = own.into_raw().cast::<PgNode>();
-        let q = single_rel_query_impl(rte, perms.cast(), qn, tl.cast())?;
-        let sub = planner::plan_subquery(live_root, unsafe { planner::live(q)? }, c"keys")?;
+        let q = single_rel_query_impl(
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(rte) },
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(perms.cast()) },
+            qn,
+            tl,
+        )?;
+        let sub = planner::plan_subquery(live_root, q, c"keys")?;
         let kp = planner::final_path(sub, false)?.map_or(ptr::null_mut(), |path| path.as_ptr());
         let kpw = native::path_facts_raw(kp)?;
         let kp_tot = f64::from_bits(kpw[4]);
         let kp_rows = f64::from_bits(kpw[5]);
         let eq_opr = crate::pg::node_ptr(native::type_cache_raw(u64::from(dk_t))?[5]);
         let prm = planner::output_param(live_root, arr, dk_c)?;
-        let sa_args = native::expression_ptr(copy_object(dk.cast())?, 13, prm)?;
+        let sa_args = native::expression_ptr(crate::plan::host::pg::ast_copy(dk.cast_mut().cast())?, 13, prm)?;
         let sa = native::copy_index_ptr(eq_opr, 2, u64::from(dk_c), sa_args, 0)?;
-        let cond = list_append(ptr::null_mut(), native::change_ptr(root, 8, sa, 0)?)?;
-        let rr = native::copy_index_ptr(jd.rel, 3, cond, root.cast(), 0)?;
+        let cond = list_append(PgListRef::NIL, unsafe { PgRef::from_raw(native::change_ptr(root, 8, sa, 0)?.cast()) })?;
+        let rr = native::copy_index_ptr(jd.rel, 3, cond.as_ptr(), root.cast(), 0)?;
         let jd_rows = f64::from_bits(native::rel_info_raw(jd.rel as *mut _)?[5]);
         let est = native::clamp_rows(jd_rows.min(kp_rows * jd_rows / ndist));
         // SAFETY: the planner state and relation copy are live.
         let (keyed, path) = unsafe { (planner::live(rr)?, planner::live(jd.path)?) };
         planner::set_rows(keyed, est);
-        let p = cheapest_index_path(live_root, keyed, path, kp_tot)?;
-        if p != jd.path.cast() {
-            planner::set_subroot(keyed, sub);
-            s.dim[d].path = p.cast();
-        }
+        cheapest_index_path(live_root, keyed, path, kp_tot, |p| {
+            if p.as_ptr() != jd.path.cast() {
+                planner::set_subroot(keyed, sub);
+                s.dim[d].path = p.as_ptr().cast();
+            }
+        })?;
     }
     Ok(())
 }
@@ -464,7 +490,7 @@ fn find_tlist_expr(plan: PgRef<'_, sys::Plan>, e: Expr<'_>) -> Result<Option<i32
         let Some(te) = te.and_then(PgRef::cast::<sys::TargetEntry>) else {
             continue;
         };
-        if nodes_equal(crate::pg::planner_node(&raw(te.expr())), crate::pg::planner_node(&raw(e)))? {
+        if nodes_equal(te.expr(), e)? {
             return Ok(Some(i as i32 + 1));
         }
     }
@@ -486,7 +512,7 @@ fn push_key_to_leaves(
         return Ok(false);
     };
     let expr = tle.expr();
-    let tle_ex = raw(expr);
+    let tle_ex = expr.as_ptr().cast::<sift_abi::PgNode>();
     let plan = p.as_ptr().cast();
     let (lt, rt) = (p.lefttree(), p.righttree());
     match node_tag(crate::pg::planner_node(&plan)) {
@@ -537,15 +563,15 @@ fn push_key_to_leaves(
             let dt = expr_type(crate::pg::planner_node(&tle_ex.cast()))?;
             let dc = native_ast::collation(tle_ex.cast())? as u32;
             let mut ex: *mut PgNode = ptr::null_mut();
-            let sa = raw(fact_key_list(fact, fatt)?).cast_const();
+            let sa = fact_key_list(fact, fatt)?.as_ptr().cast::<sift_abi::PgNode>().cast_const();
             if !sa.is_null() {
                 let sa_args = u64_ptr::<PgNode>(native_ast::scalar_args(sa.cast()));
                 let a0 = list_first(crate::pg::planner_list(&sa_args.cast())).as_ptr().cast::<sift_abi::PgNode>();
                 if dt == pg_fields::var_type(a0.cast()) as u32 && dc == pg_fields::var_collation(a0.cast()) as u32 {
                     let pair = native::expression_ptr(
-                        copy_object(tle_ex.cast_const().cast())?,
+                        crate::plan::pb::pg_copy_ref(expr)?.as_ptr().cast(),
                         13,
-                        copy_object(
+                        crate::plan::host::pg::ast_copy(
                             list_nth(crate::pg::planner_list(&sa_args.cast()), 1).as_ptr().cast::<sift_abi::PgNode>(),
                         )?,
                     )?;
@@ -559,7 +585,7 @@ fn push_key_to_leaves(
                         continue;
                     };
                     let (l, r) = (l.as_ptr().cast(), r.as_ptr().cast());
-                    let cl = raw(item.clause());
+                    let cl = item.clause().as_ptr().cast::<sift_abi::PgNode>();
                     let (v, k) = if node_tag(crate::pg::planner_node(&l)) == TAG_VAR
                         && node_tag(crate::pg::planner_node(&r)) == TAG_CONST
                     {
@@ -585,7 +611,11 @@ fn push_key_to_leaves(
                     {
                         continue;
                     }
-                    let pair = native::expression_ptr(copy_object(tle_ex.cast_const().cast())?, 13, copy_object(k)?)?;
+                    let pair = native::expression_ptr(
+                        crate::plan::pb::pg_copy_ref(expr)?.as_ptr().cast(),
+                        13,
+                        crate::plan::host::pg::ast_copy(k)?,
+                    )?;
                     ex = native::copy_index_ptr(cl, 1, pair, ptr::null_mut(), 0)?;
                     break;
                 }

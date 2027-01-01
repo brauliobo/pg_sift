@@ -416,7 +416,12 @@ fn reads_scope_cscan(cs: PgRef<'_, CustomScan>) -> Result<bool, SiftError> {
     if is_push || flags & 4 != 0 {
         let private = cs.custom_private().map_or(ptr::null_mut(), |p| p.as_ptr().cast());
         let src = if is_push { crate::pg::node_ptr(list_first(p2u(private))?) } else { private };
-        let spec = crate::ile::host_spec::spec_unpack_impl(src.cast(), ptr::null_mut())?.cast();
+        let spec = crate::ile::host_spec::unpack_spec(
+            unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(src.cast()) },
+            None,
+        )?
+        .as_ptr()
+        .cast();
         let sp = tail::spec_route_fields(unsafe { PgRef::from_raw(spec) })?;
         let ok = sp.0 != 0 && !unsafe { (*u2p::<CSiftAggScopeRoute>(sp.0)).keys }.is_null();
         let _ = crate::plan::host::scope::summary::free_spec(spec)?;
@@ -492,10 +497,11 @@ fn plan_scans_scope(statement: PgRef<'_, PlannedStmt>, rels: &[u32], root: PgRef
         if let Some(cs) = node.cast::<CustomScan>() {
             let flags = crate::plan::host::inspect::scan_flags(cs.as_ptr().cast());
             if flags & 4 != 0 {
-                let spec = crate::ile::host_spec::spec_unpack_impl(
-                    (cs.custom_private().map_or(ptr::null_mut(), |p| p.as_ptr())).cast(),
-                    core::ptr::null_mut(),
+                let spec = crate::ile::host_spec::unpack_spec(
+                    cs.custom_private().and_then(|n| n.list()).unwrap_or_default(),
+                    None,
                 )?
+                .as_ptr()
                 .cast();
                 let sp = tail::spec_route_fields(unsafe { PgRef::from_raw(spec) })?;
                 let is_tab = (sp.2 >> 32) != 0;

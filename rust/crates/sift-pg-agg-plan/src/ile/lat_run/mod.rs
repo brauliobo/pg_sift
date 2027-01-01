@@ -3,7 +3,7 @@ use crate::plan::host::pg::RelationPaths;
 use sift_pg_base::pg::borrow::PgRefOpt as _;
 mod side;
 use super::exists_raise::keyed_dim_may_raise;
-use super::key_rels::{Expr, KeyShape, Rel, Root, key_rels, key_rows, key_ties, keys_query, raw};
+use super::key_rels::{Expr, KeyShape, Rel, Root, key_rels, key_rows, key_ties, keys_query};
 use super::keys_src::unique_index_on;
 use super::lat_keys::{gated_probe_impl, keys_order, outer_cols_impl, outer_cols_match};
 use super::lat_memo::{
@@ -17,8 +17,8 @@ use crate::abi::consts::{RELKIND_MATVIEW, RELKIND_RELATION, RTE_RELATION, RTE_SU
 use crate::guard::opt_slice;
 use crate::hooks::pg_fields;
 use crate::ile::pg::{
-    TAG_BITMAP_HEAP_PATH, TAG_INDEX_PATH, TAG_RANGETBLREF, TAG_VAR, copy_object, expr_type, index_opt_keys,
-    list_append, list_concat, list_first, list_len, node_tag, pg_globals, set_join_quals, u64_ptr,
+    TAG_BITMAP_HEAP_PATH, TAG_INDEX_PATH, TAG_RANGETBLREF, TAG_VAR, expr_type, index_opt_keys, list_append,
+    list_concat, list_first, list_len, node_tag, pg_globals, set_join_quals, u64_ptr,
 };
 use crate::plan::abi::join::{CSiftAggJoinShape, CSiftAggLateralDim};
 use crate::plan::consts::FORWARD_SCAN;
@@ -65,12 +65,12 @@ struct IleLatHost<'a> {
     dims: [CSiftAggLateralDim; 2],
     fl_low: i32,
 }
-fn build_dim_rel(
-    h: &IleLatHost<'_>,
+fn build_dim_rel<'a>(
+    h: &IleLatHost<'a>,
     sub: Root<'_>,
     out: &mut CSiftAggLateralDim,
-) -> Result<*mut sift_abi::HostRelOptInfo, SiftError> {
-    Ok(dimension_rel(h.root, h.lateral, h.relid, sub, &h.t, h.attrs, h.map, out, h.fl_low)?.cast())
+) -> Result<Option<Rel<'a>>, SiftError> {
+    dimension_rel(h.root, h.lateral, h.relid, sub, &h.t, h.attrs, h.map, out, h.fl_low)
 }
 impl LatPlanHost for IleLatHost<'_> {
     fn precheck_and_shape(&mut self) -> Result<Option<LatShapeIn>, SiftError> {
@@ -188,16 +188,10 @@ impl LatPlanHost for IleLatHost<'_> {
                     inner_attno: 0,
                 },
             );
-            let (mut k0, mut p0, mut k1, mut p1) = (ptr::null(), ptr::null_mut(), ptr::null(), ptr::null_mut());
+            let (mut k0, mut p0, mut k1, mut p1) = (None, None, None, None);
             if is_op && nargs == 2 && opno < FIRST_NORMAL_OID && (r.up1 || r.up2) && !r.deeper {
                 let (a0, a1) = call.map_or((None, None), |call| (call.args().get(0), call.args().get(1)));
-                hj = native::operand_bool(
-                    22,
-                    u64::from(opno),
-                    u64::from(expr_type(crate::pg::planner_node(&raw(a0)))?),
-                    0,
-                    ptr::null_mut(),
-                )?;
+                hj = native::operand_bool(22, u64::from(opno), u64::from(expr_type(a0)?), 0, ptr::null_mut())?;
                 if hj {
                     (s0, k0, p0) = self.pack_side(a0, a1, icoll)?;
                     (s1, k1, p1) = self.pack_side(a1, a0, icoll)?;
@@ -205,9 +199,9 @@ impl LatPlanHost for IleLatHost<'_> {
             }
             let mut qv = false;
             let mut glok = false;
-            let mut gl: *mut PgNode = ptr::null_mut();
+            let mut gl = None;
             if !r.local && !r.deeper && (r.up1 || r.up2) && !(r.up2 && self.map.is_none()) {
-                qv = native_ast::volatile(raw(Some(qual)))? != 0;
+                qv = native_ast::volatile(qual.as_ptr().cast::<sift_abi::PgNode>())? != 0;
                 if !qv {
                     (gl, glok) = lat_lift_columns_impl(Some(qual), self.map)?;
                 }
@@ -232,11 +226,11 @@ impl LatPlanHost for IleLatHost<'_> {
                 opno,
                 collid: icoll,
                 null_safe: ns,
-                key0: LatPtr(u64_p(k0)),
-                probe0: LatPtr(u64_p(p0)),
-                key1: LatPtr(u64_p(k1)),
-                probe1: LatPtr(u64_p(p1)),
-                gate_lifted: LatPtr(u64_p(gl)),
+                key0: LatPtr(u64_p(k0.as_ptr())),
+                probe0: LatPtr(u64_p(p0.as_ptr())),
+                key1: LatPtr(u64_p(k1.as_ptr())),
+                probe1: LatPtr(u64_p(p1.as_ptr())),
+                gate_lifted: LatPtr(u64_p(gl.as_ptr())),
             });
         }
         Ok(out)
@@ -451,7 +445,7 @@ impl LatPlanHost for IleLatHost<'_> {
         if strat != 1 {
             if unread {
                 let f = native::operand_ptr(17, 0, 0, 0, ptr::null_mut())?;
-                set_join_quals(dq.as_ptr().cast(), f);
+                set_join_quals(dq, unsafe { PgRef::from_raw(f.cast()) });
             }
             lat_levels_query(dq, &mut r)?;
         }
@@ -467,7 +461,7 @@ impl LatPlanHost for IleLatHost<'_> {
             hit
         } else {
             // SAFETY: copyObject preserves the query type and allocates in this context.
-            let dqk = unsafe { planner::live(copy_object(dq.as_ptr().cast())?)? };
+            let dqk = sift_pg_base::pg::PgBox::copy_of(dq)?.share();
             #[cfg(feature = "testing")]
             crate::plan::dim::lateral_memo::sift_agg_lateral_memo_note_dim_plan();
             let planned = planner::plan_subquery(self.root, dq, planner::entry_name(self.lrte)?)?;
@@ -520,7 +514,7 @@ impl LatPlanHost for IleLatHost<'_> {
         let mut ld = self.dims[0];
         ld.ranked = strat == 1;
         ld.gates = self.t.gates.as_ptr().cast();
-        ld.rel = build_dim_rel(self, plan.sub, &mut ld)?;
+        ld.rel = build_dim_rel(self, plan.sub, &mut ld)?.as_ptr().cast();
         self.dims[0] = ld;
         if ld.rel.is_null() {
             return Ok(false);
@@ -566,12 +560,9 @@ impl LatPlanHost for IleLatHost<'_> {
             return Ok(None);
         }
         let subq = self.lrte.subquery().ok_or_else(|| SiftError::invariant("missing lateral subquery"))?;
-        let sub = ungated_sub(subq, &self.t, self.attrs, self.map, self.fl_low)?;
-        if sub.is_null() {
-            return Ok(None);
-        }
-        // SAFETY: the planner keeps the ungated query, root and shape live.
-        let (root, shape, query) = unsafe { (self.root, KeyShape::read(self.sh)?, planner::live(sub)?) };
+        let Some(query) = ungated_sub(subq, &self.t, self.attrs, self.map, self.fl_low)? else { return Ok(None) };
+        let root = self.root;
+        let shape = unsafe { KeyShape::read(self.sh)? };
         let columns = outer_cols_impl(query)?;
         if !outer_cols_match(columns, &self.t.keys) {
             return Ok(None);
@@ -579,21 +570,21 @@ impl LatPlanHost for IleLatHost<'_> {
         let Some(among) = key_rels(root, &shape, self.at, columns)? else {
             return Ok(None);
         };
-        let mut kquals = ptr::null_mut();
+        let mut kquals = PgListRef::NIL;
         for tie in key_ties(root, &among)? {
-            kquals = list_append(kquals, tie.as_ptr().cast())?;
+            kquals = list_append(kquals, Some(tie.node()))?;
         }
-        kquals = list_concat(kquals, self.t.gates.as_ptr().cast())?;
+        kquals = list_concat(kquals, self.t.gates)?;
         for item in crate::plan::host::client::list_ptrs(self.sh.resid.cast()) {
             let riw = native::restriction_raw(item)?;
             if (riw[6] & 1) == 0
                 && !node_may_raise_impl(crate::pg::planner_node(&u64_ptr(riw[0])))?
                 && native_ast::volatile((riw[0]) as *const _)? == 0
             {
-                kquals = native::change_ptr(kquals, 7, riw[0], 0)?.cast();
+                kquals = unsafe { PgListRef::from_raw(native::change_ptr(kquals.as_ptr(), 7, riw[0], 0)?.cast()) };
             }
         }
-        let Some(keys) = keys_query(root, &among, unsafe { PgListRef::from_raw(kquals.cast()) }, columns)? else {
+        let Some(keys) = keys_query(root, &among, kquals, columns)? else {
             return Ok(None);
         };
         if !self.sh.elem.is_null() {
@@ -601,13 +592,12 @@ impl LatPlanHost for IleLatHost<'_> {
         }
         let kq = keyed_query(self.attrs, query, keys, &self.t, columns, self.fl_low)?;
         let mut sup = KeyedSup { sub: subq, map: self.map, keys, t: &self.t, cols: columns, fl_low: self.fl_low };
-        // SAFETY: keyed_query builds a fresh Query in the current context.
-        let kq = unsafe { planner::live(kq)? };
+
         let Some(kp) = lateral_memo_plan_keyed_impl(self.root, kq, self.attrs, self.lrte, &mut sup)? else {
             return Ok(None);
         };
         let mut kld = self.dims[1];
-        kld.rel = build_dim_rel(self, kp.planned, &mut kld)?;
+        kld.rel = build_dim_rel(self, kp.planned, &mut kld)?.as_ptr().cast();
         self.dims[1] = kld;
         if kld.rel.is_null() {
             return Ok(None);
@@ -661,7 +651,8 @@ impl LatPlanHost for IleLatHost<'_> {
     fn apply_gate(&mut self, probed: bool, gk: i32) -> Result<(), SiftError> {
         let gates = self.t.gates;
         let u = &mut self.dims[usize::from(probed)];
-        u.probe[gk as usize] = gated_probe_impl(unsafe { planner::live(u.probe[gk as usize])? }, gates)?.cast();
+        u.probe[gk as usize] =
+            gated_probe_impl(unsafe { planner::live(u.probe[gk as usize])? }, gates)?.as_ptr().cast();
         Ok(())
     }
     fn dim_key_checks(&mut self, probed: bool) -> Result<(Vec<i32>, Vec<bool>, Vec<bool>), SiftError> {

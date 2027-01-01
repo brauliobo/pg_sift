@@ -1,4 +1,4 @@
-use crate::ile::keys_src::{rel_sources, sift_agg_plan_bind};
+use crate::ile::keys_src::{plan_bind_impl, rel_sources};
 use crate::ile::unique_key::{UniqueIndexKey, rel_unique_on_impl};
 use crate::plan::unnest::host::{TAG_LIST, list_first, list_len, list_ptrs, mcxt_pfree, node_inspect, requests};
 use crate::plan::unnest::{NodeList, PlanResult};
@@ -9,9 +9,9 @@ use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::star::CSiftStarProbe;
 use crate::plan::abi::unnest::{CSiftAggKey, CSiftAggPgIn, CSiftAggPgItem, SVD_PG_EXPR, pgexpr_item_zero};
 
-use crate::plan::host::client::{fd_get, fd_set_ptr, field_pointer, struct_size};
+use crate::plan::host::client::{fd_set_ptr, field_pointer, struct_size};
 use crate::plan::host::fields::*;
-use crate::plan::host::{inspect, pg};
+use crate::plan::host::pg;
 use crate::plan::pb::core::plan_fact_ok_rs;
 use crate::plan::rewrites::plan_paths::add_join_path_impl;
 use core::ffi::{c_int, c_void};
@@ -83,15 +83,10 @@ pub fn plan_add_path(
     add_join_path_impl(p, groups, crate::pg::tagged(having), PgListRef::NIL, startup, total, rows)
 }
 pub(crate) struct ScanSource {
-    ptr: *mut PgNode,
     relid: u32,
     pub is_table: bool,
 }
-fn source_at(sources: NodeOpt<'_>, index: c_int) -> ScanSource {
-    let ptr = inspect::source(sources.as_ptr(), index.into());
-    let relid = fd_get(ptr, FD_SIFTAGGRELSOURCE_RELOID) as u32;
-    ScanSource { ptr, relid, is_table: fd_get(ptr, FD_SIFTAGGRELSOURCE_IS_TABLE) != 0 }
-}
+
 fn new_plan<'un>(
     root: PlanRootOpt<'un>,
     fact: NodeOpt<'un>,
@@ -117,11 +112,11 @@ where
     F: FnMut(&mut CAggPlan, &ScanSource, NodeOpt<'_>) -> PlanResult<bool>,
 {
     // SAFETY: `root` and `fact` are live planner inputs for this hook.
-    let (sources, nsources) = unsafe {
-        rel_sources(sift_pg_base::pg::planner::live(root.as_ptr())?, sift_pg_base::pg::planner::live(fact.as_ptr())?)
-    }?;
-    for i in 0..nsources as c_int {
-        let info = source_at(unsafe { PgRef::from_raw(sources.cast()) }, i);
+    let sources = unsafe {
+        rel_sources((sift_pg_base::pg::planner::live(root.as_ptr())?, sift_pg_base::pg::planner::live(fact.as_ptr())?))?
+    };
+    for entry in sources {
+        let info = ScanSource { relid: entry.reloid, is_table: entry.is_table };
         if !precheck(&info)? {
             continue;
         }
@@ -129,9 +124,7 @@ where
         let source: *mut PgNode = pg::open_scan_source(info.relid, info.is_table)?;
         let step = (|| -> PlanResult<bool> {
             // SAFETY: `p`, the entry of `sources` and the opened `source` are live for this step.
-            let bound = unsafe {
-                sift_agg_plan_bind(PgRef::from_raw(p.as_ptr().cast()), info.ptr.cast(), PgRef::from_raw(source.cast()))
-            }?;
+            let bound = unsafe { plan_bind_impl(crate::pg::opt_abi(Some(p)), entry, PgRef::from_raw(source)) }?;
             if bound {
                 // SAFETY: `p` is the plan allocated above, used by nothing else here.
                 return f(unsafe { &mut *p.as_ptr() }, &info, unsafe { PgRef::from_raw(source) });

@@ -507,10 +507,11 @@ where
     F: FnMut(&'a CSiftAggRelSource, i32) -> Result<bool, SiftError>,
 {
     unsafe {
-        let mut nsrc = 0i32;
-        let srcs = c_try(|| sift_agg_rel_sources_alloc(root.as_ptr(), input_rel.as_ptr(), &raw mut nsrc))?;
-        for s in sift_pg_base::guard::opt_slice(srcs, nsrc.max(0) as usize) {
-            if !c_try(|| sift_agg_source_usable(s))? {
+        for s in sift_agg_rel_sources_alloc((
+            sift_pg_base::pg::planner::live(root.as_ptr())?,
+            sift_pg_base::pg::planner::live(input_rel.as_ptr())?,
+        ))? {
+            if !sift_agg_source_usable(s)? {
                 continue;
             }
             for mode in WIN_EXACT..=WIN_REGROUP {

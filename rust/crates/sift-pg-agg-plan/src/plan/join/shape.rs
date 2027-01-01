@@ -198,9 +198,11 @@ fn fill_probe_atts(
     for d in 0..nd {
         let jd = &sh.dim[d];
         let p = if jd.nkeys == 1 && jd.kexpr[0].is_null() {
-            crate::plan::bridge::ast_helpers::plain_var_impl(jd.probe[0].cast_mut().cast())
+            crate::plan::bridge::ast_helpers::plain_var_impl(unsafe {
+                sift_pg_base::pg::borrow::PgRef::from_raw(jd.probe[0].cast_mut().cast())
+            })
         } else {
-            ptr::null_mut()
+            None
         };
         modes[d] = jd.mode;
         nkeys[d] = jd.nkeys;
@@ -210,8 +212,8 @@ fn fill_probe_atts(
             kv[d] = vno;
             ka[d] = vatt;
         }
-        if !p.is_null() {
-            let (vno, vatt, _, _, _, _, _) = pg_var_info(crate::pg::planner_node(&p))?;
+        if p.is_some() {
+            let (vno, vatt, _, _, _, _, _) = pg_var_info(crate::pg::tagged(p).and_then(PgRef::cast))?;
             pv[d] = vno;
             pa[d] = vatt;
             pr[d] = crate::plan::join::plan::join_role(sh, vno)?;
@@ -486,9 +488,12 @@ pub fn join_chain_dims(
                     if !ok {
                         break;
                     }
-                    let v = crate::plan::bridge::ast_helpers::plain_var_impl(de.probe[i].cast_mut().cast());
-                    let in_d = !v.is_null()
-                        && client::bitmap(dd.rels).member(pg_var_info(crate::pg::planner_node(&v))?.0 as i32);
+                    let v = crate::plan::bridge::ast_helpers::plain_var_impl(unsafe {
+                        sift_pg_base::pg::borrow::PgRef::from_raw(de.probe[i].cast_mut().cast())
+                    });
+                    let in_d = !v.is_none()
+                        && client::bitmap(dd.rels)
+                            .member(pg_var_info(crate::pg::tagged(v).and_then(PgRef::cast))?.0 as i32);
                     reached &= in_d;
                     let mut found = in_d;
                     for k in 0..dd.nkeys.max(0) as usize {
@@ -705,10 +710,13 @@ fn rows_dim_ok(root: PgRef<'_, sys::Node>, sh: &CSiftAggJoinShape, d: &CSiftAggJ
     }
     let mut of_fact = d.nkeys > 0 && (client::bitmap(d.rels).count() as usize) == 1;
     for k in 0..d.nkeys.max(0) as usize {
-        let probe = crate::plan::bridge::ast_helpers::plain_var_impl(d.probe[k].cast_mut().cast());
+        let probe = crate::plan::bridge::ast_helpers::plain_var_impl(unsafe {
+            sift_pg_base::pg::borrow::PgRef::from_raw(d.probe[k].cast_mut().cast())
+        });
         of_fact &= d.kexpr[k].is_null()
-            && !probe.is_null()
-            && crate::plan::join::plan::join_role(sh, pg_var_info(crate::pg::planner_node(&probe))?.0)? == ROLE_FACT;
+            && !probe.is_none()
+            && crate::plan::join::plan::join_role(sh, pg_var_info(crate::pg::tagged(probe).and_then(PgRef::cast))?.0)?
+                == ROLE_FACT;
     }
     let unique = || crate::plan::join::plan::unique_on_keys(root, d);
     Ok(of_fact || (d.key_relid != 0 && unique()?))

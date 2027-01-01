@@ -1,4 +1,3 @@
-use crate::c::{sift_host_free, sift_host_realloc};
 pub use crate::ile::util::sift_agg_rel_card_view;
 use crate::pg::NodeOpt;
 use crate::plan::abi::ir;
@@ -13,51 +12,11 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::frame::global as pg_global;
-#[inline]
-pub(crate) unsafe fn initialized_slot<'a, T>(ptr: *const T, index: usize) -> &'a T {
-    unsafe { &crate::guard::opt_slice(ptr.add(index), 1)[0] }
-}
-#[inline]
-pub(crate) unsafe fn output_slots<'a, T>(ptr: *mut T, len: usize) -> &'a mut [core::mem::MaybeUninit<T>] {
-    unsafe { crate::guard::opt_slice_mut(ptr.cast(), len) }
-}
-#[cfg_attr(feature = "testing", track_caller)]
-pub unsafe fn opt_slice<'a, T>(p: *const T, len: usize) -> Option<&'a [T]> {
-    if p.is_null() {
-        None
-    } else if len == 0 {
-        Some(&[])
-    } else {
-        Some(unsafe { crate::guard::opt_slice(p, len) })
-    }
-}
-#[inline]
-#[cfg_attr(feature = "testing", track_caller)]
-pub unsafe fn opt_slice_mut<'a, T>(p: *mut T, len: usize) -> Option<&'a mut [T]> {
-    if p.is_null() {
-        None
-    } else if len == 0 {
-        Some(&mut [])
-    } else {
-        Some(unsafe { crate::guard::opt_slice_mut(p, len) })
-    }
-}
+
 pub use sift_abi::ffi::CSiftArrayLayout;
 #[inline]
-pub unsafe fn bit_at(m: *const u64, i: u32) -> bool {
-    if m.is_null() {
-        return true;
-    }
-    sift_pg_agg_exec::win::stream_abi::slice_bit(
-        unsafe { crate::guard::opt_slice(m, (i as usize >> 6) + 1) },
-        i as usize,
-    )
-}
-#[inline]
-pub unsafe fn host_free_ptr<T>(p: *mut T) {
-    if !p.is_null() {
-        unsafe { sift_host_free(p) };
-    }
+pub fn bit_at(m: Option<&[u64]>, i: u32) -> bool {
+    m.is_none_or(|m| sift_pg_agg_exec::win::stream_abi::slice_bit(m, i as usize))
 }
 use crate::plan::abi::star::{
     SAGG_J_RANGE_ANTI, SAGG_J_RANGE_LEFT, SAGG_J_RANGE_SEMI, star_filters, star_keeps_fact, star_period,
@@ -206,8 +165,12 @@ pub fn sift_star_chunks(mode: u32, on_pairs: bool) -> bool {
         && mode != SAGG_J_RANGE_LEFT
         && !(on_pairs && (star_filters(mode) || star_keeps_fact(mode)))
 }
-pub fn cur_mcxt() -> *mut HostMemCtx {
-    crate::pg::u64_ptr::<HostMemCtx>(current_context())
+pub fn cur_mcxt() -> sift_pg_base::pg::McxtRef<'static> {
+    unsafe {
+        <sift_pg_base::pg::McxtRef<'static> as sift_pg_base::pg::McxtOps>::from_raw(crate::pg::u64_ptr::<HostMemCtx>(
+            current_context(),
+        ))
+    }
 }
 pub fn list_len(l: PgListRef<'_, pg_sys::Node>) -> c_int {
     l.len() as c_int
@@ -226,8 +189,4 @@ pub fn err_sqlstate(code: &[u8; 5], msg: String, detail: &str, hint: &str) -> Si
 }
 pub unsafe fn sift_agg_scope_route_same(a: NodeOpt<'_>, b: NodeOpt<'_>) -> bool {
     unsafe { crate::plan::scope::route_plan::sift_agg_scope_route_same(a.as_ptr().cast(), b.as_ptr().cast()) }
-}
-pub use super::host_alloc_in;
-pub unsafe fn host_realloc_ptr(p: *mut sift_abi::PgNode, new_bytes: usize) -> *mut sift_abi::PgNode {
-    unsafe { sift_host_realloc(p.cast(), ptr::null_mut(), new_bytes.max(1), ptr::null_mut()).cast() }
 }

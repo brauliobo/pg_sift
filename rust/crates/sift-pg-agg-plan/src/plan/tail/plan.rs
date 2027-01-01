@@ -5,6 +5,7 @@ use sift_abi::pg::INT8OID;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim, SIFT_AGG_MAX_FCOLS, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_agg_exec::abi::spec::agg_col_same;
 use sift_planner::plan_tail::{
     DimKeyId, plan_date_shift_keys, plan_dim_wide_ref_slot, relkind_notnull_eligible, upsert_bounded_slot,
     upsert_dim_key_slot, upsert_unbinned_col_key,
@@ -50,7 +51,7 @@ pub fn upsert_fcol_rs(sp: &mut CSiftAggSpec, c: &CSiftAggCol) -> c_int {
         return 0;
     }
     let n = sp.nfcols as usize;
-    let existing = sp.fcol[..n].iter().position(|f| col_same(f, c));
+    let existing = sp.fcol[..n].iter().position(|f| agg_col_same(f, c));
     let Some((idx, is_new)) = upsert_bounded_slot(n, SIFT_AGG_MAX_FCOLS, existing) else {
         return 0;
     };
@@ -96,7 +97,8 @@ pub fn rows_upsert_col_key_rs(sp: &mut CSiftAggSpec, c: &CSiftAggCol, allow_inse
     for (i, dst) in binned.iter_mut().enumerate().take(nb) {
         *dst = sp.bin[i].key;
     }
-    let plan = upsert_unbinned_col_key(n, SIFT_AGG_MAX_KEYS, &binned[..nb], allow_insert, |k| col_same(&sp.keys[k], c));
+    let plan =
+        upsert_unbinned_col_key(n, SIFT_AGG_MAX_KEYS, &binned[..nb], allow_insert, |k| agg_col_same(&sp.keys[k], c));
     commit_spec_key_slot(sp, c, plan)
 }
 pub(super) fn rows_dim_wide_ref_slot_rs(d: &mut CSiftAggXDim, varattno: i16, typlen: i16) -> Option<(usize, bool)> {
@@ -124,19 +126,6 @@ pub(super) fn rows_dim_wide_ref_slot_rs(d: &mut CSiftAggXDim, varattno: i16, typ
         d.npay = (slot + 1) as i32;
     }
     Some((slot, is_new))
-}
-fn col_same(a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
-    a.attno == b.attno
-        && a.typid == b.typid
-        && a.jleaf == b.jleaf
-        && a.jmember == b.jmember
-        && a.jtype == b.jtype
-        && a.jsonb_cast == b.jsonb_cast
-        && a.jint == b.jint
-        && a.src == b.src
-        && a.dim == b.dim
-        && a.slot == b.slot
-        && a.derive == b.derive
 }
 pub fn sift_rs_pt_notnull_relkind_ok(relkind: c_char, catt: i16) -> bool {
     guard_or(false, || relkind_notnull_eligible(relkind as u8, catt))

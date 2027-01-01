@@ -23,6 +23,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_exec::shared::ile_keys_src::CSiftAggRelSource;
 use sift_pg_base::abi::agg_types::CSiftAggPart;
 use sift_pg_base::abi::counted::CountedArray;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::mcxt::with_current;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, pg_try_call, planner};
@@ -100,7 +101,7 @@ fn var_to_top<'a>(
         && var.varno() as u32 == leaf.relid()
         && var.varlevelsup() == 0
     {
-        let v = copy_object(n)?;
+        let v = copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(n) })?;
         let att = part::top_attno_of(tree, leaf, top, var.varattno())?;
         set::var_source(v, u64::from(top), i64::from(att) as u64);
         set::var_syntax(v, u64::from(top), i64::from(att) as u64);
@@ -112,7 +113,7 @@ fn var_to_top<'a>(
     for k in kids {
         nkids.push(var_to_top(tree, k, leaf, top, ok)?);
     }
-    expr_replace_kids(n, &mut nkids)
+    expr_replace_kids(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(n) }, &mut nkids)
 }
 
 impl<'a> PartTree for QueryPartitions<'a> {
@@ -189,7 +190,7 @@ impl<'a> PartTree for QueryPartitions<'a> {
             return Ok(None);
         }
         let columns: Vec<i32> = keys.iter().map(|&key| i32::from(key)).collect();
-        let dst = palloc(columns.len() * 4)?.cast::<i32>();
+        let dst = crate::pg::node_raw(palloc(columns.len() * 4)?).cast::<i32>();
         // SAFETY: `dst` has room for the columns, and the copy is a new index in the planner context.
         unsafe {
             sift_pg_base::guard::write_slice(dst, &columns);
@@ -225,10 +226,8 @@ fn with_bound<R>(
 ) -> Result<R, SiftError> {
     let rel = crate::plan::host::pg::open_scan_source(source.reloid, source.is_table)?;
     let relation = unsafe { PgRef::from_raw(rel) };
-    let mut read = *source;
     // SAFETY: the plan and the open relation live until the relation is closed below; binding copies the source.
-    let bound =
-        unsafe { plan_bind_impl(PgRef::from_raw(ptr::from_mut(plan).cast()), ptr::from_mut(&mut read), relation) };
+    let bound = unsafe { plan_bind_impl(PgRef::from_raw(ptr::from_mut(plan).cast()), source, relation) };
     let result = bound.and_then(|bound| body(plan, bound, relation));
     crate::plan::host::pg::close_scan_source(rel, source.is_table)?;
     result
@@ -301,7 +300,7 @@ impl<'a, 'cx> PartTemplate for Template<'a, '_, 'cx> {
 
     fn copy_keys(&mut self, keys: [Nodes<'a>; 2]) -> Result<[Nodes<'a>; 2], SiftError> {
         let copy = |list: Nodes<'a>| -> Result<Nodes<'a>, SiftError> {
-            let copied = copy_object(list.as_ptr().cast())?;
+            let copied = copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(list.as_ptr().cast()) })?;
             // SAFETY: the copy of a list is a list in the current context of the planner.
             Ok(unsafe { PgListRef::from_raw(crate::pg::node_ptr(copied).cast()) })
         };
@@ -339,10 +338,10 @@ impl<'a, 'cx> PartTemplate for Template<'a, '_, 'cx> {
         let mut spec = plan.spec;
         spec.relid = 0;
         spec.is_table = false;
-        let packed = crate::ile::host_spec::spec_pack_impl(&raw const spec)?;
+        let packed = crate::ile::host_spec::pack_spec(&spec)?.as_ptr().cast::<sift_abi::PgNode>();
         let layout = list_make2(packed as u64, plan.scan_targets().as_ptr() as u64)?;
         // SAFETY: the new list is in the memory of the planner.
-        Ok(unsafe { PgRef::from_raw(layout.cast()) })
+        Ok(unsafe { PgRef::from_raw(layout.as_ptr().cast()) })
     }
 
     fn same_layout(&self, a: Self::Layout, b: Self::Layout) -> Result<bool, SiftError> {
@@ -420,7 +419,12 @@ fn compile_leaves<'a>(
 }
 
 fn rel_list<'a, T>(rels: &[Rel<'a>]) -> Result<PgListRef<'a, T>, SiftError> {
-    let list = rels.iter().try_fold(ptr::null_mut(), |list, rel| lappend(list, rel.as_ptr() as u64))?;
+    let list = rels.iter().try_fold(ptr::null_mut::<sift_abi::PgNode>(), |list, rel| {
+        Ok::<_, SiftError>(crate::pg::node_raw(lappend(
+            unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(list.cast()) },
+            rel.as_ptr() as u64,
+        )?))
+    })?;
     // SAFETY: the new list is in the memory of the planner.
     Ok(unsafe { PgListRef::from_raw(list.cast()) })
 }
@@ -444,7 +448,8 @@ fn groups_by_partition_key<'a>(root: Root<'a>, parent: Rel<'a>) -> Result<bool, 
                 crate::pg::planner_node(&expr.as_ptr().cast()),
             )? && crate::plan::host::pg::in_family(u64::from(clause.eqop()), key.family)? != 0
             {
-                let collation = expr_type_mod_coll(group.cast())?.2;
+                let collation =
+                    expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(group.cast()) })?.2;
                 grouped = u64::from(collation) == key.collation || coll_det(collation)?;
                 if grouped {
                     break;

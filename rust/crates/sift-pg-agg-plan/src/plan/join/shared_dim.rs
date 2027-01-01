@@ -140,7 +140,9 @@ impl ExprMutate for RewriteCtx {
                 };
                 let matched = if c.mode == 3 { va.3 == 0 && va.0 == c.rti } else { va.0 == INNER_VAR };
                 if !matched {
-                    return crate::plan::bridge::pg::copy_object(crate::pg::node_ptr(n));
+                    return crate::plan::bridge::pg::copy_object(unsafe {
+                        sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(n))
+                    });
                 }
                 let tlen = client::list_length(tl.cast()) as i32;
                 if va.1 < 1 || i32::from(va.1) > tlen {
@@ -150,7 +152,9 @@ impl ExprMutate for RewriteCtx {
                 let te = client::list_node(tl.cast(), (va.1 - 1) as usize as i64).cast::<PgNode>();
                 let res = join_host::structs::target_fields(planner_node(&te)).0;
                 if c.mode == 3 {
-                    return crate::plan::bridge::pg::copy_object(res);
+                    return crate::plan::bridge::pg::copy_object(unsafe {
+                        sift_pg_base::pg::borrow::PgRef::from_raw(res)
+                    });
                 }
                 let (inner_r, res_r) = unsafe { (PgRef::from_raw(c.inner.cast()), PgRef::from_raw(res.cast())) };
                 let (res2, base) = resolve_subquery(inner_r, res_r)?;
@@ -222,7 +226,7 @@ fn resolve_subquery<'pg>(
     e_r: Option<PgRef<'pg, sys::Node>>,
 ) -> Result<(crate::pg::NodeOpt<'pg>, Option<PgRef<'pg, sys::Node>>), SiftError> {
     let mut cur = match e_r {
-        Some(e) => crate::plan::bridge::pg::copy_object(e.as_ptr().cast())?,
+        Some(e) => crate::plan::bridge::pg::copy_object(crate::pg::opt_abi(Some(e)))?,
         None => 0,
     };
     while let Some(pr) = ps_r {

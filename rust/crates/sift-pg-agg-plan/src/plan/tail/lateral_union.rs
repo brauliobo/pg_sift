@@ -11,10 +11,10 @@ use crate::plan::bridge::ast_helpers::{add_sort_clause_impl, group_entry, ungrou
 use crate::plan::bridge::pg::{
     bms_free, bms_is_member, copy_node, copy_object, cstr_eq, expr_type_mod_coll, lappend, lappend_int, list_concat,
     list_copy, list_copy_head, list_first, list_free, list_len, list_make1, list_make1_oid, list_member, list_nth,
-    list_nth_oid, list_ptrs, make_ands_explicit, make_ands_implicit, make_arg_list, make_tlist_entry, pg_equal,
-    pstrdup_bytes, rt_fetch, tag_of, tlist_add, vec_to_list,
+    list_nth_oid, list_ptrs, make_ands_explicit, make_ands_implicit, make_arg_list, pg_equal, pstrdup_bytes, rt_fetch,
+    tag_of, tlist_add, vec_to_list,
 };
-use crate::plan::bridge::pg_ast::NodePtr;
+
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
@@ -38,25 +38,8 @@ use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::RTEKind;
 
 fn pullable_sub(s: NodeOpt<'_>) -> Result<bool, SiftError> {
-    if s.is_none() {
-        return Ok(false);
-    }
-    let f = nodes::query(unsafe { PgRef::from_raw(s.node().cast()) })[0];
-    let b = |bit: u32| ((f >> bit) & 1) != 0;
-    Ok(b(0)
-        && !b(1)
-        && !b(9)
-        && !b(10)
-        && !b(11)
-        && !b(3)
-        && !b(4)
-        && !b(12)
-        && !b(14)
-        && !b(15)
-        && !b(8)
-        && !b(17)
-        && !b(6)
-        && throwing::volatile(s.node())? == 0)
+    let Some(q) = crate::pg::tagged(s).and_then(PgRef::cast::<sys::Query>) else { return Ok(false) };
+    Ok(crate::plan::bridge::ast_helpers::simple_select(q) && !q.has_aggs() && throwing::volatile(s.as_ptr())? == 0)
 }
 fn deep_mutator<'pg>(
     n: NodeOpt<'pg>,
@@ -64,10 +47,10 @@ fn deep_mutator<'pg>(
     unsafe_flag: &mut bool,
 ) -> Result<NodeOpt<'pg>, SiftError> {
     let _ = crate::plan::host::pg::ast_check_stack()?;
-    if n.is_none() || tag_of(crate::pg::planner_node(&n.node())) == TAG_QUERY {
+    if n.is_none() || tag_of(crate::pg::planner_node(&n.as_ptr())) == TAG_QUERY {
         return Ok(n);
     }
-    if tag_of(crate::pg::planner_node(&n.node())) == TAG_VAR {
+    if tag_of(crate::pg::planner_node(&n.as_ptr())) == TAG_VAR {
         let v0 = nodes::var(crate::pg::tagged(n).and_then(|node| node.cast()));
         let lvl = v0[2] as u32 as usize;
         if lvl < levels.len() {
@@ -98,13 +81,15 @@ fn deep_mutator<'pg>(
                 if let Some(&top_q) = new_levels.last() {
                     let cname = crate::pg::node_ptr(nodes::rte_source(entry)[1]);
                     for cte in node_list(child(top_q, leaf::FD_Q_CTES)).iter() {
-                        let ct = nodes::cte(u64_p(cte.node()));
+                        let ct = nodes::cte(u64_p(cte.as_ptr()));
                         let mat = ct[2] & 0xFF;
                         let rec = ((ct[2] >> 8) & 1) != 0;
                         let rc = ct[3] as i64 as i32;
                         let csub = child(cte, leaf::FD_CTE_QUERY);
-                        if cstr_eq(crate::pg::node_ptr(ct[0]), cname)
-                            && !rec
+                        if cstr_eq(
+                            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(ct[0])) },
+                            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(cname) },
+                        ) && !rec
                             && (mat == 2 || (rc == 1 && mat != 1))
                             && pullable_sub(csub)?
                         {
@@ -151,16 +136,16 @@ fn lp_walk<'pg>(
         return Ok(false);
     }
     let _ = crate::plan::host::pg::ast_check_stack()?;
-    if throwing::is_const_list(n.node()) {
+    if throwing::is_const_list(n.as_ptr()) {
         return Ok(false);
     }
-    let t = tag_of(crate::pg::planner_node(&n.node()));
+    let t = tag_of(crate::pg::planner_node(&n.as_ptr()));
     if mode == 3 {
         if t == TAG_AGGREF {
             *aggs = expressions::append(*aggs, n)?;
             return Ok(false);
         }
-        if list_member(from.node(), n.node())? {
+        if list_member(from, n)? {
             return Ok(false);
         }
         if t == TAG_VAR {
@@ -192,7 +177,7 @@ fn lp_mut<'pg>(
     if n.is_none() {
         return Ok(None);
     }
-    let t = tag_of(crate::pg::planner_node(&n.node()));
+    let t = tag_of(crate::pg::planner_node(&n.as_ptr()));
     if mode == 0 && t == TAG_VAR {
         let v0 = nodes::var(crate::pg::tagged(n).and_then(|node| node.cast()));
         if (v0[2] as u32) == 0 && (v0[0] as u32) == rti {
@@ -212,14 +197,14 @@ fn lp_mut<'pg>(
             return Ok(n);
         }
         for (i, &k) in from.iter().enumerate() {
-            if pg_equal(crate::pg::planner_node(&n.node()), crate::pg::planner_node(&k.node()))? {
+            if pg_equal(crate::pg::planner_node(&n.as_ptr()), crate::pg::planner_node(&k.as_ptr()))? {
                 return expressions::copy_node(to[i]);
             }
         }
     }
     if mode == 3 && t == TAG_AGGREF {
         for (i, &k) in from.iter().enumerate() {
-            if k == n || pg_equal(crate::pg::planner_node(&k.node()), crate::pg::planner_node(&n.node()))? {
+            if k == n || pg_equal(crate::pg::planner_node(&k.as_ptr()), crate::pg::planner_node(&n.as_ptr()))? {
                 return expressions::copy_node(to[i]);
             }
         }
@@ -246,7 +231,7 @@ fn lp_ext_dispatch(
                 crate::pg::node_ptr(b),
                 read::query_target_list(crate::pg::planner_node(&ap)).cast(),
             )?;
-            out[0] = ungroup_expr_impl(ap, ge)?;
+            out[0] = u64_p(ungroup_expr_impl(node, unsafe { PgRef::from_raw(ge) })?.as_ptr());
         }
         302 => {
             let table = unsafe { PgListRef::from_raw(read::query_rtable(crate::pg::planner_node(&ap)).cast()) };
@@ -266,9 +251,18 @@ fn lp_ext_dispatch(
                 let rn = t[1] as i64 as i32;
                 let kept_col = all
                     || (read.is_some()
-                        && bms_is_member(rn, unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(read.cast()) })?);
+                        && bms_is_member(rn, unsafe {
+                            sift_pg_base::pg::borrow::PgSet::from_raw(read.as_ptr().cast())
+                        })?);
                 if (t[2] >> 32) != 0 || kept_col || throwing::sublink(crate::pg::node_ptr(t[0]))? != 0 {
-                    kept = lappend(kept.cast(), te_u)?.cast();
+                    kept = lappend(
+                        unsafe {
+                            sift_pg_base::pg::borrow::PgListRef::from_raw((kept.cast::<sift_abi::PgList>()).cast())
+                        },
+                        te_u,
+                    )?
+                    .as_ptr()
+                    .cast();
                 }
             }
             let r1 =
@@ -280,9 +274,9 @@ fn lp_ext_dispatch(
                 sift_pg_base::pg::borrow::PgListRef::NIL,
                 true,
             )?;
-            list_free(parents.cast())?;
-            list_free(kept.cast())?;
-            bms_free(read.node())?;
+            list_free(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(parents.cast()) })?;
+            list_free(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(kept.cast()) })?;
+            bms_free(read)?;
             out[0] = u64::from(r1 || r2);
         }
         304 => {
@@ -293,7 +287,7 @@ fn lp_ext_dispatch(
             let mut levels = vec![node];
             let mut unsf = false;
             let e = deep_mutator(unsafe { borrow_node(bp) }, &mut levels, &mut unsf)?;
-            out[0] = if unsf { 0 } else { u64_p(e.node()) };
+            out[0] = if unsf { 0 } else { u64_p(e.as_ptr()) };
         }
         306 => {
             if tag_of(crate::pg::planner_node(&ap)) == TAG_OPER_EXPR {
@@ -328,19 +322,18 @@ fn lp_ext_dispatch(
             }
         }
         307 => {
-            let from = unsafe { borrow_node(vec_to_list(in_u64)?) };
+            let from = vec_to_list(in_u64)?;
             let mut aggs = None;
-            let query = unsafe { PgRef::from_raw(ap.cast()) };
-            let (q0, q1) = (nodes::query(query), nodes::grouping(query));
-            let jt_q = leaf::child(leaf::child(node, leaf::FD_Q_JOINTREE), leaf::FD_FROM_QUALS);
-            let ug_tl = unsafe { borrow_node(crate::pg::node_ptr(ungroup_expr_impl(ap, crate::pg::node_ptr(q0[3]))?)) };
-            let ug_h = unsafe { borrow_node(crate::pg::node_ptr(ungroup_expr_impl(ap, crate::pg::node_ptr(q1[2]))?)) };
+            let query = crate::pg::required_node::<sift_pg_sys::pg::Query>(&ap)?;
+            let jt_q = crate::pg::opt_abi(query.jointree().and_then(|jt| jt.quals()));
+            let ug_tl = ungroup_expr_impl(node, crate::pg::opt_abi(query.target_list().node()))?;
+            let ug_h = ungroup_expr_impl(node, crate::pg::opt_abi(query.having_qual()))?;
             if !lp_walk(jt_q, b as u32, c as u32, 3, from, &mut aggs)?
                 && !lp_walk(ug_tl, b as u32, c as u32, 3, from, &mut aggs)?
                 && !lp_walk(ug_h, b as u32, c as u32, 3, from, &mut aggs)?
             {
                 out[0] = 1;
-                out[1] = u64_p(aggs.node());
+                out[1] = u64_p(aggs.as_ptr());
             }
         }
         308 => {
@@ -418,30 +411,42 @@ fn lp_ext_dispatch(
         312 => match c {
             2 => {
                 let ag = crate::plan::host::pg::make_or_copy(20, ptr::null_mut())?;
-                let (et, _, ec) = expr_type_mod_coll(ap)?;
+                let (et, _, ec) = expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ap) })?;
                 let agg = crate::pg::required_node(&ag)?;
                 set::agg_function(agg, in_u64[0], in_u64[1]);
                 set::agg_collations(agg, u64::from(ec), u64::from(ec));
                 set::agg_types(agg, list_make1_oid(et)?, 0);
-                set::agg_args(agg, make_arg_list(a)?);
+                set::agg_args(agg, (make_arg_list(a)?).as_ptr());
                 set::agg_filter(agg, b);
                 set::agg_location(agg, 0, (-1i64) as u64);
                 set::agg_numbers(agg, (-1i64) as u64, (-1i64) as u64);
                 out[0] = u64_p(ag);
             }
-            3 => out[0] = u64_p(lp_mut(unsafe { borrow_node(copy_node(ap)?) }, b as u32, 1, &[], &[], None)?.node()),
+            3 => {
+                out[0] = u64_p(
+                    lp_mut(
+                        unsafe { borrow_node((copy_node(sift_pg_base::pg::borrow::PgRef::from_raw(ap))?).as_ptr()) },
+                        b as u32,
+                        1,
+                        &[],
+                        &[],
+                        None,
+                    )?
+                    .as_ptr(),
+                )
+            }
             4 => {
                 out[0] =
                     crate::plan::bridge::pg::make_named_binop(true, b"/\0", NUMERICOID, NUMERICOID, NUMERICOID, a, b)?;
             }
             5 => {
-                let cp = copy_node(ap)?;
+                let cp = copy_node(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ap) })?;
                 set::agg_location(
-                    crate::pg::required_node(&cp)?,
-                    nodes::aggregate_options(crate::pg::planner_node(&cp))[3] & 0xFFFF,
+                    crate::pg::required_node(&crate::pg::node_raw(cp))?,
+                    nodes::aggregate_options(crate::pg::planner_node(&crate::pg::node_raw(cp)))[3] & 0xFFFF,
                     (-1i64) as u64,
                 );
-                out[0] = u64_p(cp);
+                out[0] = u64_p((cp).as_ptr());
             }
             _ => {
                 let &[
@@ -484,12 +489,12 @@ fn lp_ext_dispatch(
                 let jrte = jrte_entry.as_ptr().cast::<c_void>();
                 if let Some((_, entry, expr)) = group_entry(Some(query)) {
                     let ge = crate::pg::opt_abi(expr);
-                    set::group_exprs(entry, u64_p(lp_mut(ge, 0, 2, &gm_from, &gm_to, None)?.node()));
+                    set::group_exprs(entry, u64_p(lp_mut(ge, 0, 2, &gm_from, &gm_to, None)?.as_ptr()));
                 }
                 let none = None;
                 let remap = |tree: NodeOpt<'_>| {
                     let grouped = lp_mut(tree, 0, 2, &gm_from, &gm_to, none)?;
-                    lp_mut(grouped, 0, 3, &am_from, &am_to, none).map(|v| u64_p(v.node()))
+                    lp_mut(grouped, 0, 3, &am_from, &am_to, none).map(|v| u64_p(v.as_ptr()))
                 };
                 let ntl = crate::pg::node_ptr(remap(child(q, leaf::FD_Q_TLIST))?);
                 let nh = remap(child(q, leaf::FD_Q_HAVING))?;
@@ -499,8 +504,8 @@ fn lp_ext_dispatch(
                     let tie = node_list(ties).get(0);
                     let args = node_list(child(tie, leaf::FD_OPER_ARGS));
                     let a0 = args.get(0);
-                    let lv = if read::var_no(a0.node()) == u64::from(rti) { args.get(1) } else { a0 };
-                    let lno = read::var_no(lv.node()) as u32;
+                    let lv = if read::var_no(a0.as_ptr()) == u64::from(rti) { args.get(1) } else { a0 };
+                    let lno = read::var_no(lv.as_ptr()) as u32;
                     let quals = child(child(q, leaf::FD_Q_JOINTREE), leaf::FD_FROM_QUALS);
                     let dc = expressions::concat(
                         expressions::copy_list(restrictions)?,
@@ -513,82 +518,121 @@ fn lp_ext_dispatch(
                         &read::query_jointree(crate::pg::tagged(sub).and_then(|node| node.cast())).cast(),
                     ));
                     set::query_quals(
-                        crate::pg::required_node(&sub.node().cast())?,
-                        make_ands_explicit(lappend(make_ands_implicit(sq.cast())?, sl)?)?,
+                        crate::pg::required_node(&sub.as_ptr().cast())?,
+                        make_ands_explicit(lappend(
+                            unsafe {
+                                sift_pg_base::pg::borrow::PgListRef::from_raw((make_ands_implicit(sq.cast())?).cast())
+                            },
+                            sl,
+                        )?)?,
                     );
-                    set::has_sublinks(crate::pg::required_node(&sub.node())?, 1);
+                    set::has_sublinks(crate::pg::required_node(&sub.as_ptr())?, 1);
                 }
-                let mut tl = ptr::null_mut::<PgList>();
+                let mut tl = PgListRef::NIL;
                 let mut resno = 0i16;
                 let sub_orig_tl =
                     read::query_target_list(crate::pg::tagged(sub).and_then(|node| node.cast())).cast::<c_void>();
-                for rv in list_ptrs(kvs.cast()) {
+                for rv in list_ptrs(kvs.as_ptr().cast()) {
                     let att = read::var_attno(rv);
                     let te_orig = crate::plan::host::pg::ast_tle_by_resno(sub_orig_tl.cast(), att as i64);
                     resno += 1;
+
                     let te = tlist_add(
                         &mut tl,
-                        copy_object((read::tle_expr(crate::pg::planner_node(&te_orig))).cast())?,
+                        copy_object(unsafe {
+                            sift_pg_base::pg::borrow::PgRef::from_raw(
+                                (read::tle_expr(crate::pg::planner_node(&te_orig))).cast(),
+                            )
+                        })?,
                         pstrdup_bytes(format!("k{resno}").as_bytes())?,
                         false,
                     )?;
+
                     let gc = lappend(
-                        read::query_group_clause(crate::pg::tagged(sub).and_then(|node| node.cast())).cast(),
-                        add_sort_clause_impl(te, tl.cast(), false)?,
+                        unsafe {
+                            sift_pg_base::pg::borrow::PgListRef::from_raw(
+                                read::query_group_clause(crate::pg::tagged(sub).and_then(|node| node.cast())).cast(),
+                            )
+                        },
+                        add_sort_clause_impl(te, tl, false)?,
                     )?;
-                    set::group_clause(crate::pg::required_node(&sub.node())?, gc);
+                    set::group_clause(crate::pg::required_node(&sub.as_ptr())?, (gc).as_ptr());
                     set::var_source(u64_p(rv), read::var_no(rv), i64::from(resno) as u64);
                 }
-                for (&e, gcl) in gm_from.iter().zip(list_ptrs(gclauses.node())) {
-                    let g = copy_node(gcl)?;
+                for (&e, gcl) in gm_from.iter().zip(list_ptrs(gclauses.as_ptr())) {
+                    let g = copy_node(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(gcl) })?;
                     resno += 1;
-                    let te = make_tlist_entry(
-                        u64_p(lp_mut(e, rti, 0, &[], &[], sub)?.node()),
-                        resno,
+                    let te = tlist_add(
+                        &mut tl,
+                        u64_p(lp_mut(e, rti, 0, &[], &[], sub)?.as_ptr()),
                         pstrdup_bytes(format!("g{resno}").as_bytes())?,
                         false,
                     )?;
-                    tl = lappend(tl.cast(), te)?.cast();
-                    let sref = throwing::assign_group_ref(crate::pg::node_ptr(te), tl.cast())?;
-                    let g0 = nodes::sort_group(u64_p(g));
-                    set::sort_operators(crate::pg::required_node(&g)?, sref, (g0[1] & 0xFFFF_FFFF) | (g0[2] << 32));
+                    let sref = throwing::assign_group_ref(te.as_ptr(), tl.as_ptr().cast())?;
+                    let g0 = nodes::sort_group(u64_p((g).as_ptr()));
+                    set::sort_operators(
+                        crate::pg::required_node(&crate::pg::node_raw(g))?,
+                        sref,
+                        (g0[1] & 0xFFFF_FFFF) | (g0[2] << 32),
+                    );
                     let gc = lappend(
-                        read::query_group_clause(crate::pg::tagged(sub).and_then(|node| node.cast())).cast(),
-                        u64_p(g),
+                        unsafe {
+                            sift_pg_base::pg::borrow::PgListRef::from_raw(
+                                read::query_group_clause(crate::pg::tagged(sub).and_then(|node| node.cast())).cast(),
+                            )
+                        },
+                        u64_p((g).as_ptr()),
                     )?;
-                    set::group_clause(crate::pg::required_node(&sub.node())?, gc);
+                    set::group_clause(crate::pg::required_node(&sub.as_ptr())?, (gc).as_ptr());
                 }
                 for pa in node_list(partials).iter() {
                     resno += 1;
-                    let te = make_tlist_entry(
-                        u64_p(lp_mut(pa, rti, 0, &[], &[], sub)?.node()),
-                        resno,
+                    tlist_add(
+                        &mut tl,
+                        u64_p(lp_mut(pa, rti, 0, &[], &[], sub)?.as_ptr()),
                         pstrdup_bytes(format!("p{resno}").as_bytes())?,
                         false,
                     )?;
-                    tl = lappend(tl.cast(), te)?.cast();
                 }
                 for pc in node_list(pushed).iter() {
                     let sq = read::from_quals(crate::pg::planner_node(
                         &read::query_jointree(crate::pg::tagged(sub).and_then(|node| node.cast())).cast(),
                     ));
                     let nq = make_ands_explicit(lappend(
-                        make_ands_implicit(sq.cast())?,
-                        u64_p(lp_mut(pc, rti, 0, &[], &[], sub)?.node()),
+                        unsafe {
+                            sift_pg_base::pg::borrow::PgListRef::from_raw((make_ands_implicit(sq.cast())?).cast())
+                        },
+                        u64_p(lp_mut(pc, rti, 0, &[], &[], sub)?.as_ptr()),
                     )?)?;
-                    set::query_quals(crate::pg::required_node(&sub.node().cast())?, nq);
+                    set::query_quals(crate::pg::required_node(&sub.as_ptr().cast())?, nq);
                 }
-                set::target_list(crate::pg::required_node(&sub.node())?, tl.cast());
-                set::has_aggs(crate::pg::required_node(&sub.node())?, 1);
+                set::target_list(crate::pg::required_node(&sub.as_ptr())?, tl.as_ptr().cast());
+                set::has_aggs(crate::pg::required_node(&sub.as_ptr())?, 1);
                 let nleft = jrte_entry.joinleftcols().len() as i32;
-                let mut aliases = list_copy_head(jrte_entry.joinaliasvars().as_ptr().cast(), nleft)?;
-                let jnames = list_copy_head(nodes::column_names(Some(jrte_entry)).as_ptr().cast(), nleft)?;
-                let (mut names, mut right) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
-                for te in list_ptrs(tl.cast()) {
+                let mut aliases = list_copy_head(
+                    unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(jrte_entry.joinaliasvars().as_ptr().cast()) },
+                    nleft,
+                )?;
+                let jnames = list_copy_head(
+                    unsafe {
+                        sift_pg_base::pg::borrow::PgRef::from_raw(nodes::column_names(Some(jrte_entry)).as_ptr().cast())
+                    },
+                    nleft,
+                )?;
+                let (mut names, mut right) = (ptr::null_mut::<PgNode>(), PgIntList::NIL);
+                for te in list_ptrs(tl.as_ptr().cast()) {
                     let t = nodes::target_entry(u64_p(te));
-                    names = (lappend(names.cast(), throwing::make_string(crate::pg::node_ptr(t[3]))?)?).cast();
-                    right = (lappend_int(right.cast(), t[1] as i64 as i32)?).cast();
-                    aliases = lappend(aliases, throwing::var_from_entry(u64::from(rti), te)?)?;
+                    names = (lappend(
+                        unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(names.cast()) },
+                        throwing::make_string(crate::pg::node_ptr(t[3]))?,
+                    )?)
+                    .as_ptr()
+                    .cast();
+                    right = lappend_int(right, t[1] as i32)?;
+                    aliases = lappend(
+                        unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(aliases.as_ptr().cast()) },
+                        throwing::var_from_entry(u64::from(rti), te)?,
+                    )?;
                 }
                 if !cte.is_null() {
                     set::cte_list(
@@ -599,7 +643,7 @@ fn lp_ext_dispatch(
                         )?,
                     );
                     set::rte_kind(rte_entry, RTEKind::RTE_SUBQUERY);
-                    set::subquery(crate::pg::required_node(&rte.cast())?, sub.node());
+                    set::subquery(crate::pg::required_node(&rte.cast())?, sub.as_ptr());
                     set::cte_name(crate::pg::required_node(&rte.cast())?, ptr::null_mut());
                     set::column_types(rte_entry, PgOidList::NIL, PgIntList::NIL);
                     set::column_values(rte_entry, PgOidList::NIL, rte_entry.values_lists());
@@ -611,11 +655,7 @@ fn lp_ext_dispatch(
                 set::eref(crate::pg::required_node(&rte.cast())?, throwing::make_alias(r_aname, names.cast())?);
                 set::clear_alias_columns(rte_entry);
                 unsafe {
-                    set::join_alias_vars(
-                        jrte_entry,
-                        PgListRef::from_raw(aliases.cast()),
-                        Some(PgIntList::from_raw(right.cast())),
-                    );
+                    set::join_alias_vars(jrte_entry, PgListRef::from_raw(aliases.as_ptr().cast()), Some(right));
                 }
                 let j_aname = jrte_entry
                     .eref()
@@ -623,12 +663,15 @@ fn lp_ext_dispatch(
                     .map_or(ptr::null_mut(), |n| n.as_ptr().cast_mut().cast());
                 set::eref(
                     crate::pg::required_node(&jrte.cast())?,
-                    throwing::make_alias(j_aname, list_concat(jnames, names.cast())?)?,
+                    throwing::make_alias(j_aname, list_concat((jnames).as_ptr(), names.cast())?)?,
                 );
                 set::clear_alias_columns(jrte_entry);
                 let jq = make_ands_implicit(read::join_quals(crate::pg::planner_node(&join)).cast())?;
-                let rem = crate::plan::host::pg::difference(jq, pushed.node())?;
-                set::join_quals(crate::pg::required_node(&join)?, make_ands_explicit(rem)?);
+                let rem = crate::plan::host::pg::difference(jq, pushed.as_ptr())?;
+                set::join_quals(
+                    crate::pg::required_node(&join)?,
+                    make_ands_explicit(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(rem) })?,
+                );
             }
         },
         _ => {}
@@ -636,8 +679,6 @@ fn lp_ext_dispatch(
     Ok(out)
 }
 pub fn sift_agg_left_join_partials(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, sift_host::SiftError> {
-    if q.is_none() {
-        return Ok(false);
-    }
-    PlanRestHost::run_query_entry(5, &lp_ext_dispatch, q.as_ptr().cast())
+    let Some(q) = q else { return Ok(false) };
+    PlanRestHost::run_query_entry(5, &lp_ext_dispatch, q)
 }

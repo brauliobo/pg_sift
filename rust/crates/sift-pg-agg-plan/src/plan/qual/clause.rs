@@ -299,7 +299,7 @@ impl FBuild<'_> {
             };
             let elements = sift_pg_base::guard::opt_slice(el_ptr, n);
             let nulls = sift_pg_base::guard::opt_slice(nl_ptr, n);
-            let values = crate::plan::bridge::support::output_slots(vals_ptr, n);
+            let values = crate::guard::opt_slice_mut(vals_ptr.cast::<core::mem::MaybeUninit<_>>(), n);
             for (&ev, &is_nl) in elements.iter().zip(nulls) {
                 if is_nl && !use_or {
                     Self::set_no_row(p);

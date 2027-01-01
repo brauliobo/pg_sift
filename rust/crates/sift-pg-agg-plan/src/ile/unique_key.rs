@@ -1,4 +1,4 @@
-use super::key_rels::{Expr, Rel, Root, clauses, raw, raw_root};
+use super::key_rels::{Expr, Rel, Root, clauses};
 use super::keys_src::*;
 use super::native;
 use crate::abi::consts::{
@@ -32,7 +32,7 @@ pub fn sift_agg_var_nonnull(root: Root<'_>, rel: Option<Rel<'_>>, var: PgRef<'_,
     if var.varlevelsup() != 0 || vatt <= 0 || !var.varnullingrels().is_empty() {
         return Ok(false);
     }
-    let rte = native::rte_ptr(raw_root(root).cast(), var.varno() as u64)?;
+    let rte = native::rte_ptr(root.as_ptr().cast::<sift_abi::HostPlannerInfo>().cast(), var.varno() as u64)?;
     let rfl = native_ast::rte_flags(rte.cast())?;
     let relid = pg_fields::relid(rte.cast()) as u32;
     if (rfl & 0xff) as u32 == RTE_RELATION
@@ -81,7 +81,7 @@ fn ukey_is(
     opf: u32,
     coll: u32,
 ) -> Result<bool, SiftError> {
-    let e = pg_fields::strip(raw(key.expr));
+    let e = pg_fields::strip(key.expr.as_ptr().cast::<sift_abi::PgNode>());
     if e.is_null() {
         return Ok(false);
     }
@@ -93,7 +93,7 @@ fn ukey_is(
             (vv & 0xffff) as u32 == varno && ((vv >> 16) & 0xffff) as i16 == attno
         }
     } else {
-        let pe = pg_fields::strip(raw(expr));
+        let pe = pg_fields::strip(expr.as_ptr().cast::<sift_abi::PgNode>());
         node_tag(crate::pg::planner_node(&e)) != TAG_VAR
             && nodes_equal(crate::pg::planner_node(&e), crate::pg::planner_node(&pe))?
     };

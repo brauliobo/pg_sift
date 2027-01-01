@@ -2,7 +2,6 @@ pub use self::{
     qual_promote_op_ok as sift_rs_qual_promote_op_ok, qual_promote_saop_ok as sift_rs_qual_promote_saop_ok,
 };
 use crate::pg::NodeOpt;
-use crate::plan::bridge::support::initialized_slot;
 use crate::plan::pb::misc::sift_text_qual_holds;
 use sift_abi::agg::SVEC_DICT32;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
@@ -58,7 +57,7 @@ pub unsafe fn apply_bq_text_qual(q: NodeOpt<'_>, vec_r: &CSiftVec, sel: &mut CSi
                     let bytes = sift_pg_agg_exec::views::DictView::new(d).entry(c);
                     sift_text_qual_holds(&*q.as_ptr().cast(), bytes)
                 } else {
-                    let sv = initialized_slot(vec_r.data_mut_ptr().cast::<CSiftStrView>(), row);
+                    let sv = &*vec_r.data_mut_ptr().cast::<CSiftStrView>().add(row);
                     let bytes = sv.as_bytes();
                     sift_text_qual_holds(&*q.as_ptr().cast(), bytes)
                 };

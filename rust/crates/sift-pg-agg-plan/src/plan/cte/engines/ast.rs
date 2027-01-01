@@ -42,10 +42,10 @@ impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
     fn cte_fields(&self, cte: NodeOpt<'pg>, rte: NodeOpt<'pg>) -> Result<CteHead<NodeOpt<'pg>>, SiftError> {
         let query = child(cte, FD_CTE_QUERY);
         let name_eq = rte.is_some() && leaf::cstr_eq_ref(leaf::node_name(cte), leaf::node_name(rte));
-        let flags = u64::from(fd_get(cte.node(), FD_CTE_REC) == 0)
-            | (u64::from(node_tags(query.node()).1 == NK_QUERY) << 1)
+        let flags = u64::from(fd_get(cte.as_ptr(), FD_CTE_REC) == 0)
+            | (u64::from(node_tags(query.as_ptr()).1 == NK_QUERY) << 1)
             | (u64::from(name_eq) << 3);
-        let refcount = fd_get(cte.node(), FD_CTE_REFCOUNT);
+        let refcount = fd_get(cte.as_ptr(), FD_CTE_REFCOUNT);
         Ok(CteHead { flags, query, refcount, name: child(cte, FD_CTE_NAME) })
     }
     fn from_fields(&self, from: NodeOpt<'pg>) -> Result<FromHead<NodeOpt<'pg>>, SiftError> {
@@ -62,7 +62,7 @@ impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
         Ok(expressions::bitmap_next(set, member))
     }
     fn bitmap_has(&self, set: NodeOpt<'pg>, member: i32) -> Result<bool, SiftError> {
-        Ok(p_bms_member(set.node(), member))
+        Ok(p_bms_member(set.as_ptr(), member))
     }
     fn bitmap_overlap(&self, a: NodeOpt<'pg>, b: NodeOpt<'pg>) -> Result<bool, SiftError> {
         Ok(expressions::bitmap_overlap(a, b)? != 0)
@@ -77,12 +77,12 @@ impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
         Ok(rewrite_join(join))
     }
     fn set_fields(&self, setop: NodeOpt<'pg>) -> Result<SetHead<NodeOpt<'pg>>, SiftError> {
-        let union_all = fd_get(setop.node(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
-            && fd_get(setop.node(), FD_SET_COMBINE_ALL) != 0;
+        let union_all = fd_get(setop.as_ptr(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
+            && fd_get(setop.as_ptr(), FD_SET_COMBINE_ALL) != 0;
         Ok(SetHead { union_all, larg: child(setop, FD_SET_COMBINE_LARG), rarg: child(setop, FD_SET_COMBINE_RARG) })
     }
     fn join_alias(&self, join: NodeOpt<'pg>) -> Result<JoinAlias, SiftError> {
-        let a = join.node();
+        let a = join.as_ptr();
         let unaliased = fd_get(a, FD_JOIN_ALIAS) == 0 && fd_get(a, FD_JOIN_USING) == 0;
         Ok(JoinAlias { rtindex: read::join_index(crate::pg::planner_node(&a)) as u32, unaliased })
     }
@@ -111,7 +111,7 @@ impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
         Ok(expressions::volatile(node)? != 0)
     }
     fn replaces(&self, node: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        planner_replaces(node.node())
+        planner_replaces(node.as_ptr())
     }
     fn outer_ref(&self, node: NodeOpt<'pg>) -> Result<bool, SiftError> {
         Ok(checks::outer_refs(node, 0)? != 0)
@@ -150,11 +150,13 @@ impl<'pg> sift_plan_ir::query::reader::NodeReader for PgCteHost<'pg> {
         run_cte_inlined(&mut PgCteHost::default(), cte)
     }
     fn free_list(&self, list: NodeOpt<'pg>) -> Result<(), SiftError> {
-        p_list_free(list.node());
+        p_list_free(list.as_ptr());
         Ok(())
     }
     fn free_bitmap(&self, set: NodeOpt<'pg>) -> Result<(), SiftError> {
-        p_bms_free(set.node());
+        p_bms_free(set.as_ptr());
         Ok(())
     }
 }
+
+use sift_pg_base::pg::borrow::PgRefOpt;

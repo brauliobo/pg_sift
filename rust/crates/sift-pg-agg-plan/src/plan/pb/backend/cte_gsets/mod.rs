@@ -1,4 +1,3 @@
-use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::cte::leaf::child;
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::borrow::PgRef;
@@ -11,7 +10,7 @@ pub mod gsets;
 use super::bridge;
 use crate::guard;
 use crate::hooks::{sift_derived_predicate_ok, sift_is_score_expr, sift_stats_index_advice, store_ops_for_oid};
-use crate::ile::keys_src::{sift_agg_plan_bind, sift_agg_source_close, sift_agg_source_open};
+use crate::ile::keys_src::{plan_bind_impl, sift_agg_source_close, sift_agg_source_open};
 use crate::ile::periodic_text::text_branches;
 use crate::ile::safety::agg_aggref_raises;
 use crate::plan::cte::exports::{
@@ -215,7 +214,7 @@ pub(crate) fn read_cte<'a>(
 ) -> Result<Option<ReadCteResult<'a>>, SiftError> {
     let cte_ref = cte;
     let top = child(wk, FD_CTEWALK_TOP);
-    let (cte, rd, wk) = (cte.node(), rd.node(), wk.node());
+    let (cte, rd, wk) = (cte.as_ptr(), rd.as_ptr(), wk.as_ptr());
     if crate::plan::host::client::contains_ptr(field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED).cast(), cte) != 0 {
         return Ok(None);
     }
@@ -265,7 +264,7 @@ pub(crate) fn inline_cte(
     let d_r = child(rd, FD_CTEREAD_DEPS);
     let t_r = child(wk, FD_CTEWALK_TOP);
     let sq_r = child(wk, FD_CTEWALK_SAFE_QUERIES);
-    let (cte, rd, wk, body) = (cte.node(), rd.node(), wk.node(), b_r.node());
+    let (cte, rd, wk, body) = (cte.as_ptr(), rd.as_ptr(), wk.as_ptr(), b_r.as_ptr());
     let rec = fd_get(cte, FD_COMMONTABLEEXPR_CTERECURSIVE);
     let mat_m = fd_get(cte, FD_COMMONTABLEEXPR_CTEMATERIALIZED);
     let rcnt = fd_get(cte, FD_COMMONTABLEEXPR_CTEREFCOUNT);
@@ -364,7 +363,7 @@ pub(crate) fn inline_cte(
         if sh && ns {
             fd_set(wk, FD_CTEWALK_SERIAL_APPEND_NEEDED, 1);
         }
-        let _ = pg::free_list(es.cast())?;
+        let _ = pg::free_list(es.as_ptr().cast())?;
     }
     if !sh && r_sc == 0 {
         let _oc = scan::enter_proof_cx_rs(wk)?;
@@ -404,9 +403,9 @@ pub(crate) fn inline_cte(
         fd_set(cte, FD_COMMONTABLEEXPR_CTEMATERIALIZED, 2);
         if sh {
             let sq2 = pg::append(field_pointer(wk, FD_CTEWALK_SAFE_QUERIES), body)?;
-            let km2 = pg::concat_unique(field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED), bar.cast())?;
-            let fr2 = pg::concat_unique(field_pointer(wk, FD_CTEWALK_FENCE_RTES), fences.cast())?;
-            let df2 = pg::concat_unique(field_pointer(wk, FD_CTEWALK_DEFERRED_FENCE_RTES), deferred.cast())?;
+            let km2 = pg::concat_unique(field_pointer(wk, FD_CTEWALK_KEEP_MATERIALIZED), bar.as_ptr().cast())?;
+            let fr2 = pg::concat_unique(field_pointer(wk, FD_CTEWALK_FENCE_RTES), fences.as_ptr().cast())?;
+            let df2 = pg::concat_unique(field_pointer(wk, FD_CTEWALK_DEFERRED_FENCE_RTES), deferred.as_ptr().cast())?;
             let hr2 = pg::append(field_pointer(wk, FD_CTEWALK_HOIST_READS), rd)?;
             set_pointers(
                 wk,
@@ -466,8 +465,10 @@ pub(crate) fn inline_cte(
             }
         }
     }
-    let _ = pg::free_list(bar.cast())?;
-    let _ = pg::free_list(fences.cast())?;
-    let _ = pg::free_list(deferred.cast())?;
+    let _ = pg::free_list(bar.as_ptr().cast())?;
+    let _ = pg::free_list(fences.as_ptr().cast())?;
+    let _ = pg::free_list(deferred.as_ptr().cast())?;
     Ok(rf)
 }
+
+use sift_pg_base::pg::borrow::PgRefOpt;

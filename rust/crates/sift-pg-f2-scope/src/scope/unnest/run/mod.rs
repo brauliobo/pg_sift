@@ -253,7 +253,7 @@ pub(super) unsafe fn expand_unnest_loop(
     un_in: &CSiftUnnestIn,
     fact: *const CSiftVec,
     elems: *const CSiftVec,
-    fallback: *mut u64,
+    fallback: &mut [u64],
     check_reject: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -265,10 +265,7 @@ pub(super) unsafe fn expand_unnest_loop(
                 &mut cur,
                 crate::guard::opt_slice_mut(u.pidx, n),
                 crate::guard::opt_slice_mut(u.eidx, n),
-                sift_pg_agg_plan::plan::bridge::support::opt_slice_mut(
-                    fallback,
-                    (*un_in.lay).n_parents.div_ceil(64) as usize,
-                ),
+                Some(&mut fallback[..(*un_in.lay).n_parents.div_ceil(64) as usize]),
             );
             crate::f2::scope::common::check_interrupts_rs()?;
             if m > 0 {
@@ -499,7 +496,7 @@ pub(crate) unsafe fn unnest_batch_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> 
                 doc_valid: es0.doc_valid,
                 left: (*u.x).elem.left,
             };
-            expand_unnest_loop(u, &un_in, u.fv, ev.as_ptr(), fallback.as_mut_ptr(), true)?;
+            expand_unnest_loop(u, &un_in, u.fv, ev.as_ptr(), &mut fallback, true)?;
             if !u.stream_rejected.is_null() && *u.stream_rejected {
                 return Ok(());
             }

@@ -1,15 +1,12 @@
 use super::exists_rel::{PlainRelDim, exists_plain_rel_dim_impl};
-use super::key_rels::{Clause, Rel, Root, clauses, raw, raw_root};
+use super::key_rels::{Clause, Rel, Root, clauses};
 use super::keys_src::unique_index_on;
 use super::lat_plan::lateral_join_dim_impl;
 use super::native;
 use super::safety::{node_may_raise_impl, planned_query_may_raise_impl, rinfos_may_raise_impl};
 use crate::abi::consts::{RTE_FUNCTION, RTE_RESULT, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI};
 use crate::ile::leaf;
-use crate::ile::pg::{
-    MutAction, copy_object, list_append, list_copy, list_len, own_column, pg_alloc_in, remap_var, reset_subquery,
-    tree_mutate, u64_ptr,
-};
+use crate::ile::pg::{MutAction, list_copy, list_len, reset_subquery, tree_mutate, u64_ptr};
 use crate::ile::unique_key::UniqueIndexKey;
 use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::abi::rewrite::AGG_REFUSE_JSON_ORDER;
@@ -23,7 +20,7 @@ use crate::plan::join::shape::join_add_dim;
 use crate::plan::pb::refuse::single_refused;
 use crate::plan::unnest::exists::inits::exists_has_subplan_param_inner;
 use crate::plan::unnest::jsonb::{unnest_array_ok_inner, unnest_exists_rte_inner};
-use core::{mem, ptr};
+use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_ht::exists_driver::{
@@ -59,29 +56,23 @@ pub(super) fn subst_subplan<'a>(
     map: &[u32],
 ) -> Result<Option<PgRef<'a, Node>>, SiftError> {
     let mut valid = true;
-    let expr = tree_mutate(node.as_ptr().cast(), false, 0, |part| {
+    let expr = tree_mutate(Some(node), false, 0, |part| {
         let Some(current) = part else { return Err(SiftError::invariant("the mutator visits a node")) };
-        let n = raw(Some(current));
+
         if !map.is_empty()
-            && let Some(mut var) = own_column(part)?
+            && let Some(action) = super::lat_keys::remap_column(part, map, &mut valid)?
         {
-            let mapped = map.get(var.varno as usize).copied().unwrap_or(0);
-            valid &= var.varlevelsup == 0 && mapped != 0;
-            if !valid {
-                return Ok(MutAction::replace(n));
-            }
-            remap_var(&mut var, Some(mapped), None, None);
-            return Ok(MutAction::put(var));
+            return Ok(action);
         }
         if let Some(param) = current.cast::<sys::Param>() {
             if param.paramkind() == sys::ParamKind::PARAM_EXTERN {
-                return Ok(MutAction::replace(copy_object(n)?));
+                return Ok(MutAction::Replace(Some(sift_pg_base::pg::exprs::copy(current)?)));
             }
             if let Some(arg) = subplan_arg(sp, param) {
-                return Ok(MutAction::replace(copy_object(arg.as_ptr().cast())?));
+                return Ok(MutAction::Replace(Some(sift_pg_base::pg::exprs::copy(arg)?)));
             }
             valid &= map.is_empty();
-            return Ok(MutAction::replace(n));
+            return Ok(MutAction::Replace(part));
         }
         if !map.is_empty()
             && matches!(
@@ -90,12 +81,11 @@ pub(super) fn subst_subplan<'a>(
             )
         {
             valid = false;
-            return Ok(MutAction::replace(n));
+            return Ok(MutAction::Replace(part));
         }
         Ok(MutAction::Recurse)
     })?;
-    // SAFETY: the mutated expression lives alongside the input in the planner context.
-    Ok(if valid { unsafe { PgRef::from_raw(expr.cast()) } } else { None })
+    Ok(if valid { expr } else { None })
 }
 #[derive(Debug)]
 pub struct IleExHost<'a> {
@@ -150,7 +140,7 @@ impl<'a> IleExHost<'a> {
                 ptr::null_mut(),
             )
         };
-        let rti = leaf::append_rte(raw_root(self.root), rte)?;
+        let rti = leaf::append_rte(self.root.as_ptr().cast::<sift_abi::HostPlannerInfo>(), rte)?;
         let target = planner::empty_target()?.as_ptr();
         let new = native::make_ptr(8, 6, 0, rti, kind, target, ptr::null_mut(), lateral, rel.as_ptr().cast())?;
         // SAFETY: the planner allocated a relation for the new range table entry.
@@ -162,7 +152,7 @@ impl<'a> IleExHost<'a> {
         if ri.has_clone() || ri.is_clone() || node_may_raise_impl(Some(cl))? {
             return Ok(None);
         }
-        let c = native::change_ptr(raw_root(self.root), 8, cl.as_ptr(), 0)?;
+        let c = native::change_ptr(self.root.as_ptr().cast::<sift_abi::HostPlannerInfo>(), 8, cl.as_ptr(), 0)?;
         leaf::restriction_flags(c, ri.is_pushed_down().into(), ri.pseudoconstant().into())?;
         // SAFETY: make_simple_restrictinfo returns a new restriction in the root context.
         unsafe { planner::live(c).map(Some) }
@@ -281,8 +271,7 @@ impl ExistsPlanHost for IleExHost<'_> {
             let erel = erel.as_ptr();
             let s = &mut *self.sh;
             if is_td {
-                let tdp =
-                    pg_alloc_in(None, mem::size_of::<CSiftAggExistsTestDim>(), true)?.cast::<CSiftAggExistsTestDim>();
+                let tdp = sift_pg_base::pg::alloc_typed::<CSiftAggExistsTestDim>(1, true)?;
                 *tdp = CSiftAggExistsTestDim {
                     ri: self.ri.map_or(ptr::null(), |ri| ri.as_ptr()),
                     sp: self.sp.as_ptr(),
@@ -301,7 +290,10 @@ impl ExistsPlanHost for IleExHost<'_> {
                 if s.test_dims.is_null() {
                     s.nmain = s.nd;
                 }
-                s.test_dims = list_append(list_copy(s.test_dims)?, tdp.cast())?;
+                let dims = list_copy(sift_pg_base::pg::borrow::PgListRef::<CSiftAggExistsTestDim>::from_raw(
+                    s.test_dims.cast(),
+                ))?;
+                s.test_dims = crate::plan::host::pg::append(dims.as_ptr().cast(), tdp.cast())?.cast();
             } else {
                 s.rte = rte;
                 s.elem = erel.cast();
@@ -311,8 +303,10 @@ impl ExistsPlanHost for IleExHost<'_> {
             for &lid in lat_ids {
                 let entry = sub.rte(lid).ok_or_else(|| SiftError::invariant("the subquery has no such entry"))?;
                 let mut own = PgBox::copy_of(entry)?;
-                reset_subquery(ptr::from_mut(&mut *own).cast());
-                self.map[lid as usize] = leaf::append_rte(raw_root(self.root), own.into_raw().cast())? as u32;
+                reset_subquery(&mut own);
+                self.map[lid as usize] =
+                    leaf::append_rte(self.root.as_ptr().cast::<sift_abi::HostPlannerInfo>(), own.into_raw().cast())?
+                        as u32;
             }
             self.outer_resid_len = list_len(crate::pg::planner_node(&s.resid.cast()));
             Ok(true)
@@ -330,9 +324,9 @@ impl ExistsPlanHost for IleExHost<'_> {
                 if planner::varnos(Some(self.root), expr)?.iter().all(|r| eout_relids.contains(r)) {
                     leaf::append_restriction(eout.cast(), c)?;
                 } else if is_td {
-                    (*self.td).resid = list_append((*self.td).resid, c)?;
+                    (*self.td).resid = crate::plan::host::pg::append(((*self.td).resid).cast(), c)?.cast();
                 } else {
-                    self.sh.resid = list_append(self.sh.resid, c)?;
+                    self.sh.resid = crate::plan::host::pg::append((self.sh.resid).cast(), c)?.cast();
                 }
             }
             Ok(true)
@@ -364,9 +358,9 @@ impl ExistsPlanHost for IleExHost<'_> {
         let Some(clause) = self.in_root(source)? else { return Ok(false) };
         let c = clause.as_ptr().cast();
         if is_td {
-            unsafe { (*self.td).resid = list_append((*self.td).resid, c)? };
+            unsafe { (*self.td).resid = crate::plan::host::pg::append(((*self.td).resid).cast(), c)?.cast() };
         } else {
-            self.sh.resid = list_append(self.sh.resid, c)?;
+            self.sh.resid = crate::plan::host::pg::append((self.sh.resid).cast(), c)?.cast();
         }
         Ok(true)
     }
@@ -450,7 +444,7 @@ impl ExistsPlanHost for IleExHost<'_> {
                         PlainRelDim::Joined => 0,
                         PlainRelDim::Anti(test) => {
                             let resid = if is_td { &mut (*self.td).resid } else { &mut self.sh.resid };
-                            *resid = list_append(*resid, test.as_ptr().cast())?;
+                            *resid = crate::plan::host::pg::append((*resid).cast(), test.as_ptr().cast())?.cast();
                             0
                         }
                     },
@@ -501,7 +495,7 @@ impl ExistsPlanHost for IleExHost<'_> {
         let usable = |expr: PgRef<'_, Node>| -> Result<bool, SiftError> {
             Ok(!node_may_raise_impl(Some(expr))?
                 && !planner::is_volatile(Some(expr))?
-                && pgexpr_plan_ok(raw_root(self.root), expr.as_ptr().cast())?)
+                && pgexpr_plan_ok(self.root.as_ptr().cast::<sift_abi::HostPlannerInfo>(), expr.as_ptr().cast())?)
         };
         let td_dim = td.dim;
         let ndims = td.ndims.clamp(0, 16) as usize;
@@ -545,7 +539,10 @@ impl ExistsPlanHost for IleExHost<'_> {
                     } else {
                         let ok = !native::operand_bool(3, expr.as_ptr(), 0, 0, ptr::null_mut())?
                             && !native::operand_bool(4, expr.as_ptr(), 0, 0, ptr::null_mut())?
-                            && pgexpr_plan_ok(raw_root(self.root), expr.as_ptr().cast())?;
+                            && pgexpr_plan_ok(
+                                self.root.as_ptr().cast::<sift_abi::HostPlannerInfo>(),
+                                expr.as_ptr().cast(),
+                            )?;
                         for var in planner::vars(expr)?.of::<sys::Var>() {
                             record(var)?;
                         }

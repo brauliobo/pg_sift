@@ -39,9 +39,9 @@ fn children(
     let items = if let Some(flags) = query_flags
         && tag_of(crate::pg::planner_node(&p)) == crate::plan::abi::rewrite::REWRITE_TAG_QUERY
     {
-        query_kids(p, mutate, flags)?
+        query_kids(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(p) }, mutate, flags)?
     } else {
-        expr_kids(p, mutate)?
+        expr_kids(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(p) }, mutate)?
     };
     // SAFETY: these children belong to the borrowed tree and share its planner context.
     Ok(items.map(|p| unsafe { PgRef::from_raw(p.cast()) }))

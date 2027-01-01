@@ -19,11 +19,8 @@ pub use crate::ile::host_spec::{
     sift_agg_ext_resolve, sift_agg_spec_pack, sift_agg_spec_renames, sift_agg_spec_unpack,
 };
 pub use crate::ile::jsonb::{sift_agg_fact_numeric_paths, sift_agg_strip_safe_json_casts};
-pub use crate::ile::jsonb_exact::sift_agg_rel_exact_bounded;
-pub use crate::ile::keys_src::{
-    sift_agg_base_rel_ok, sift_agg_plan_bind, sift_agg_rel_sources_alloc, sift_agg_source_scan_price,
-    sift_agg_table_qual_cost,
-};
+
+pub use crate::ile::keys_src::{sift_agg_base_rel_ok, sift_agg_source_scan_price};
 pub use crate::ile::lat_plan::sift_agg_lateral_adopt;
 
 pub use crate::ile::safety::agg_rte_raises_itself;

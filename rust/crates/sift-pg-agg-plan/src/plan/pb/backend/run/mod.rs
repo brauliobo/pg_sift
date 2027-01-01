@@ -176,7 +176,9 @@ pub(crate) fn grouped_key<'a>(grouping: Expr<'a>, key: Expr<'a>) -> Result<Expr<
         let zero = pg::make_const(23, -1, 0, 4, 0, 0, 1)?;
         let h = pg::make_op(96, 16, 0, grouping.as_ptr().cast(), zero, 0, 0, 1)?;
         let cp = pg::ast_copy(key.as_ptr().cast())?;
-        u2p(crate::plan::bridge::ast_helpers::case_when_impl((h) as usize as u64, cp)?)
+        u2p(crate::plan::bridge::ast_helpers::case_when_impl((h) as usize as u64, unsafe {
+            sift_pg_base::pg::borrow::PgRef::from_raw(cp)
+        })?)
     };
     // SAFETY: the new expression lives in the planner context, as its parts.
     Ok(unsafe { PgRef::from_raw(keyed.cast()) })

@@ -1,6 +1,5 @@
 use crate::agg::exec_bind::plan::unnest::PLAN_UNNEST;
 use sift_pg_agg_plan::plan::{
-    bridge::support::{opt_slice, opt_slice_mut},
     common::{c_slice, c_slice_mut},
     unnest::cursor,
 };
@@ -39,11 +38,11 @@ pub(super) const AGG_HOST: AggHost = AggHost {
         let groups = code0[lo as usize..].iter().copied().max().unwrap_or(0) as usize + 2;
         cursor::unnest_count_codes(cursor::UnnestCountCodesArgs {
             code0,
-            valid0: opt_slice(valid0, words),
-            code1: opt_slice(code1, hi as usize),
-            valid1: opt_slice(valid1, words),
+            valid0: (!valid0.is_null()).then(|| c_slice(valid0, words)),
+            code1: (!code1.is_null()).then(|| c_slice(code1, hi as usize)),
+            valid1: (!valid1.is_null()).then(|| c_slice(valid1, words)),
             ncodes1,
-            sel: opt_slice(sel, words),
+            sel: (!sel.is_null()).then(|| c_slice(sel, words)),
             lo,
             hi,
             cells: c_slice_mut(cells, groups.saturating_mul(stride)),
@@ -61,11 +60,15 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_unnest_expand: PLAN_UNNEST.sift_unnest_expand,
     sift_unnest_semi: |input, out, fb| unsafe {
         let words = (*(*input).lay).n_parents.div_ceil(64) as usize;
-        cursor::sift_unnest_semi(&*input, c_slice_mut(out, words), opt_slice_mut(fb, words))
+        cursor::sift_unnest_semi(&*input, c_slice_mut(out, words), (!fb.is_null()).then(|| c_slice_mut(fb, words)))
     },
     sift_unnest_weights: |input, out, fb| unsafe {
         let n = (*(*input).lay).n_parents as usize;
-        cursor::sift_unnest_weights(&*input, c_slice_mut(out, n), opt_slice_mut(fb, n.div_ceil(64)))
+        cursor::sift_unnest_weights(
+            &*input,
+            c_slice_mut(out, n),
+            (!fb.is_null()).then(|| c_slice_mut(fb, n.div_ceil(64))),
+        )
     },
     sift_agg_elem_eval_open: sift_pg_agg_plan::plan::unnest::test_eval::sift_agg_elem_eval_open,
     sift_pg_map_granule_rows: crate::f2::agg::leaf::ops::map_a::sift_pg_map_granule_rows,

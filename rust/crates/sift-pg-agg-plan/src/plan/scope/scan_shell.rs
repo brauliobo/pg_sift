@@ -396,9 +396,9 @@ pub fn put_cell_impl(
                 *len_out = c.typlen as u32;
             }
         } else if c.cls == SSC_STR {
-            let (p1, _, len) = planner::detoast_packed(v as u64)?;
-            *p_out = p1.cast();
-            *len_out = len;
+            let packed = crate::plan::host::pg::packed_bytes(v as u64)?;
+            *p_out = packed.data.cast();
+            *len_out = packed.len as u32;
         } else if c.cls == SSC_F64 {
             let f = if c.typid == FLOAT4OID { sift_f4_datum_wide(v) } else { f64::from_bits(v as u64) };
             let bits = if is_key { sift_distinct_f64_bits(f) } else { f.to_bits() };

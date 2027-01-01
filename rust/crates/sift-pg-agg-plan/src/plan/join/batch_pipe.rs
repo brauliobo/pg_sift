@@ -1,5 +1,4 @@
 use crate::pg::planner_node;
-use crate::plan::bridge::support::host_free_ptr;
 use crate::plan::consts::OUTER_VAR;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
@@ -638,10 +637,10 @@ pub fn pipe_batch_free(batch: &mut CSiftPipeBatch) -> Result<(), SiftError> {
     unsafe {
         mcxt_delete(PgRef::from_raw(batch.batch_cx))?;
         for c in 0..batch.ncols as usize {
-            host_free_ptr(batch.data[c]);
+            crate::c::sift_host_free(batch.data[c]);
         }
-        host_free_ptr(batch.valid);
-        host_free_ptr(batch.sel);
+        crate::c::sift_host_free(batch.valid);
+        crate::c::sift_host_free(batch.sel);
         *batch = sift_pg_base::zero::FromZeros::new_zeroed();
         Ok(())
     }
@@ -677,10 +676,10 @@ pub fn batch_puller_free(puller: &mut CSiftBatchPuller) {
             for &arm in guard::opt_slice(puller.arm_pullers, puller.narms.max(0) as usize) {
                 if !arm.is_null() {
                     batch_puller_free(&mut *arm);
-                    host_free_ptr(arm);
+                    crate::c::sift_host_free(arm);
                 }
             }
-            host_free_ptr(puller.arm_pullers);
+            crate::c::sift_host_free(puller.arm_pullers);
         }
         *puller = sift_pg_base::zero::FromZeros::new_zeroed();
     }

@@ -124,7 +124,7 @@ pub unsafe fn add_parallel_path(
     let l = |i| list_node(ls.cast(), i).cast();
     let ni = pg::make_integer((a5 >> 32) as i32 as i64)?;
     let l5 = pg::list2(l(3), ni)?;
-    let pk = host_spec::spec_pack_impl(ps_buf.cast())?;
+    let pk = host_spec::pack_spec(unsafe { &*ps_buf.cast() })?.as_ptr().cast::<sift_abi::PgNode>();
     let mut priv_ = pg::list2(l(0), l(1))?;
     priv_ = pg::append(priv_, pk)?;
     priv_ = pg::append(priv_, l(2))?;
@@ -328,7 +328,7 @@ pub fn add_aggregate_path(
     if serial {
         let part = |index| list_node(parts.as_ptr().cast(), index).cast();
         let shape = pg::list2(part(3), pg::make_integer(ngroup)?)?;
-        let packed = host_spec::spec_pack_impl(spec.as_ptr().cast())?;
+        let packed = host_spec::pack_spec(unsafe { &*spec.as_ptr().cast() })?.as_ptr().cast();
         let mut private = pg::list2(part(0), part(1))?;
         for item in [packed, part(2), shape] {
             private = pg::append(private, item)?;

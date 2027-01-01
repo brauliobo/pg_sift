@@ -119,7 +119,7 @@ fn compile_agg_arg(plan: &mut ScopePlan<'_>, arg: *const PgNode, g: &mut CSiftAg
     if measure < 0 {
         return Ok(false);
     }
-    let typid = expr_type_mod_coll(arg)?.0;
+    let typid = expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(arg) })?.0;
     let float_class = nodes::type_class(u64::from(typid))?[0] == 3;
     g.arg = plain_agg_col(measure, typid, i32::from(plan.layout.meas_scale[measure as usize]));
     if g.kind != SAGG_COUNT && stored_float {
@@ -323,7 +323,7 @@ fn compile_groups<'a>(plan: &mut ScopePlan<'a>, periods: &mut Periods<'a>) -> Re
                 sift_rs_scope_plan_add_col(plan, PgRef::from_raw(g), SCOPE_COL_MONTH)?;
             } else if !plan.spec.by_member
                 && member_var(plan, PgRef::from_raw(g))?
-                && is_int_oid(expr_type_mod_coll(g)?.0)
+                && is_int_oid(expr_type_mod_coll(sift_pg_base::pg::borrow::PgRef::from_raw(g))?.0)
             {
                 plan.spec.by_member = true;
                 sift_rs_scope_plan_add_col(plan, PgRef::from_raw(g), SCOPE_COL_MEMBER)?;
@@ -369,7 +369,7 @@ fn compile_groups<'a>(plan: &mut ScopePlan<'a>, periods: &mut Periods<'a>) -> Re
             let kgs = pg_alloc_typed::<CScopeKeyGroup>(nkr as usize, false)?;
             let dst = opt_slice_mut(kgs, nkr.max(0) as usize);
             for (slot, ke) in dst.iter_mut().zip(kr_iter) {
-                let (ty, _, coll) = expr_type_mod_coll(ke.as_ptr().cast())?;
+                let (ty, _, coll) = expr_type_mod_coll(sift_pg_base::pg::borrow::PgRef::from_raw(ke.as_ptr().cast()))?;
                 *slot = CScopeKeyGroup { r#type: ty, coll };
             }
             plan.spec.key_rel_groups = kgs;

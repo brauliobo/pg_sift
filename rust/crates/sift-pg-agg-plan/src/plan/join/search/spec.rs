@@ -44,7 +44,7 @@ pub(crate) fn prepare_seed(plan: &mut CAggPlan) -> Result<(), SiftError> {
     let reads = |probe| FactReads { root, fact: fact.relid(), elements, probe };
     let tests = !plan.test_dims.is_null();
     // SAFETY: the exact-key check reads this plan and its live seed.
-    let skip_tests = tests && unsafe { jsonb_exact::sift_agg_test_dim_keys_exact_safe(ptr::from_ref(plan).cast())? };
+    let skip_tests = tests && jsonb_exact::sift_agg_test_dim_keys_exact_safe(plan)?;
     let all_main = !seed.elem.semi && !tests;
     let nmain = if all_main { seed.ndims } else { seed.nmain };
     let quals_first = safety::planned_clauses_raise(root, fact.baserestrictinfo())?;

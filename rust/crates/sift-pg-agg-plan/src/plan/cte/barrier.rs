@@ -1,7 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::NodeOpt;
 
-use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::pg_list_from;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::fold::fold_expression;
@@ -31,7 +30,7 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
         Ok(out)
     }
     fn op_info(&mut self, expr: NodeOpt<'pg>) -> Result<BarrierOpInfo<NodeOpt<'pg>>, SiftError> {
-        let p = expr.node();
+        let p = expr.as_ptr();
         let is_sa = node_tags(p).1 == NK_SAOP;
         let opno = fd_get(p, if is_sa { FD_SCALAR_ARR_OPNO } else { FD_OPER_NO }) as u32;
         let args =
@@ -46,13 +45,13 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
         let t0 = expressions::expression_info(a0)?[0] as u32;
         let t1 = expressions::expression_info(a1)?[0] as u32;
         let op_fl = cte::operator_flags(u64::from(opno), u64::from(t0))?;
-        let u0_const = node_tags(u0.cast()).1 == NK_CONST;
-        let u1_const = node_tags(u1.cast()).1 == NK_CONST;
+        let u0_const = node_tags(u0.as_ptr().cast()).1 == NK_CONST;
+        let u1_const = node_tags(u1.as_ptr().cast()).1 == NK_CONST;
         let u0_null = u0_const && read::const_isnull(crate::pg::tagged(u0).and_then(|node| node.cast())) != 0;
         let u1_null = u1_const && read::const_isnull(crate::pg::tagged(u1).and_then(|node| node.cast())) != 0;
         let (mut rhs_elem_valid, mut same_elem_type, mut rhs_array_nonempty) = (false, false, false);
         if u1_const && !u1_null && is_sa {
-            let ci = pg::constant_value(u1.cast(), 2)?;
+            let ci = pg::constant_value(u1.as_ptr().cast(), 2)?;
             let et = ci.value as u32;
             if et != 0 {
                 rhs_elem_valid = true;
@@ -70,8 +69,8 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
             same_elem_type,
             rhs_elem_valid,
             rhs_array_nonempty,
-            a0_relabel_const: node_tags(a0.cast()).1 == NK_RELABEL && u0_const,
-            a1_relabel_const: node_tags(a1.cast()).1 == NK_RELABEL && u1_const,
+            a0_relabel_const: node_tags(a0.as_ptr().cast()).1 == NK_RELABEL && u0_const,
+            a1_relabel_const: node_tags(a1.as_ptr().cast()).1 == NK_RELABEL && u1_const,
             u0_is_const: u0_const,
             u1_is_const: u1_const,
             u0_const_isnull: u0_null,
@@ -83,7 +82,7 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
         })
     }
     fn expr_flags(&mut self, expr: NodeOpt<'pg>) -> Result<u32, SiftError> {
-        let p = expr.node();
+        let p = expr.as_ptr();
         let has_const = walk_expr(p, false, &mut |n| {
             Ok(if node_tags(n).1 == NK_CONST { WalkCtrl::Stop } else { WalkCtrl::Recurse })
         })?;
@@ -137,7 +136,7 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
     fn predicate_refuted(&mut self, mapped: NodeOpt<'pg>, filters: &[NodeOpt<'pg>]) -> Result<bool, SiftError> {
         let fl = pg_list_from(filters.iter().copied())?;
         let res = expressions::refuted(mapped, fl)? != 0;
-        p_list_free(fl.cast());
+        p_list_free(fl.as_ptr().cast());
         Ok(res)
     }
     fn pull_varnos(&mut self, quals: NodeOpt<'pg>) -> Result<BTreeSet<u32>, SiftError> {
@@ -146,7 +145,7 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
         Ok(self.bms_members(bms_node).into_iter().collect())
     }
     fn nulltest_info(&self, nt: NodeOpt<'pg>) -> (bool, NodeOpt<'pg>) {
-        (client::fd_get(nt.cast(), FD_NTEST_ISROW) != 0, super::leaf::child(nt, FD_NTEST_ARG))
+        (client::fd_get(nt.as_ptr().cast(), FD_NTEST_ISROW) != 0, super::leaf::child(nt, FD_NTEST_ARG))
     }
     fn unwrap_relabel(&self, n: NodeOpt<'pg>) -> NodeOpt<'pg> {
         unwrap_relabel(n)
@@ -160,3 +159,5 @@ impl<'pg> CteBarrierHost for PgCteHost<'pg> {
         remap_reader_expr(clause, q, rti, 0, false)
     }
 }
+
+use sift_pg_base::pg::borrow::PgRefOpt;

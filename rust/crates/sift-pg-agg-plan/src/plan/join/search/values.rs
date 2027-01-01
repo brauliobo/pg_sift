@@ -36,7 +36,7 @@ impl ExprMutate for ValuesSubstitution<'_> {
             && id == self.rti
             && let Some(value) = cell(self.row, att)
         {
-            return crate::plan::bridge::pg::copy_object(value.as_ptr().cast());
+            return crate::plan::bridge::pg::copy_object(crate::pg::opt_abi(Some(value)));
         }
         self.ok = false;
         Ok(0)
@@ -51,7 +51,7 @@ fn range_cell<'a>(
 ) -> Result<Option<Constant<'a>>, SiftError> {
     let Some(key) = key else { return Ok(cell(row, att)) };
     let mut vars = ValuesSubstitution { rti, row, ok: true };
-    let sub = vars.step(crate::plan::bridge::pg::copy_object(key.as_ptr().cast())?)?;
+    let sub = vars.step(crate::plan::bridge::pg::copy_object(crate::pg::opt_abi(Some(key)))?)?;
     if !vars.ok {
         return Ok(None);
     }

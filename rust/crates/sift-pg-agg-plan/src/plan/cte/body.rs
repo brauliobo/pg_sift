@@ -8,7 +8,7 @@ use crate::ile::bounds::Facts;
 use crate::ile::jsonb;
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
-use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost, pg_equal};
+use crate::plan::bridge::pg_ast::{PgCteHost, pg_equal};
 use crate::plan::cte::leaf::{
     F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP, F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_TIMESTAMP_DATE,
     F_TIMESTAMPTZ_DATE, FD_ACOERCE_ARG, FD_AGG_DIRECTARGS, FD_AGG_FILTER, FD_AGG_LVLSUP, FD_BOOL_ARGS, FD_BTEST_ARG,
@@ -55,21 +55,21 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
         let resolved = resolve_values_rtes_rs(body, ancestors)?;
         let chk_body = if checks::jsonb_srf(resolved)? != 0 {
             let c = expressions::copy_node(resolved)?;
-            let name = client::fd_ptr(cte.cast(), FD_CTE_NAME);
-            jsonb::strip_srfs(c.cast(), ancestors.cast(), owner.cast(), body.node(), name)?;
+            let name = client::fd_ptr(cte.as_ptr().cast(), FD_CTE_NAME);
+            jsonb::strip_srfs(c, ancestors, owner, body, unsafe { PgRef::from_raw(name) })?;
             c
         } else {
             resolved
         };
         let rest_node = expressions::copy_node(chk_body)?;
-        let rest = rest_node.node();
+        let rest = rest_node.as_ptr();
         strip_sublinks(rest_node, false)?;
         for &f in &[FD_Q_TLIST, FD_Q_WCLAUSE, FD_Q_GCLAUSE, FD_Q_DCLAUSE, FD_Q_SCLAUSE, FD_Q_HAVING] {
             fd_set(rest, f, 0);
         }
         let cjt = child(chk_body, FD_Q_JOINTREE);
         if !fd_ptr(rest, FD_Q_JOINTREE).is_null() && cjt.is_some() {
-            let fr = expressions::from_expr(child(cjt, FD_FROM_LIST), Default::default())?.node();
+            let fr = expressions::from_expr(child(cjt, FD_FROM_LIST), Default::default())?.as_ptr();
             fd_set_ptr(rest, FD_Q_JOINTREE, fr);
         }
         Ok((chk_body, rest_node))
@@ -91,34 +91,34 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
         };
         let r = checks::body_raises(p_list, q, expr, safe_queries, u64::from(skip_aggs))? != 0;
         if extra_parent.is_some() {
-            p_list_free(p_list.node());
+            p_list_free(p_list.as_ptr());
         }
         Ok(r)
     }
 
     fn clear_arm_quals(&mut self, arm: NodeOpt<'pg>) -> Result<(), SiftError> {
         let jt = child(arm, FD_Q_JOINTREE);
-        let fr = expressions::from_expr(child(jt, FD_FROM_LIST), Default::default())?.node();
-        client::fd_set_ptr(arm.node(), FD_Q_JOINTREE, fr);
+        let fr = expressions::from_expr(child(jt, FD_FROM_LIST), Default::default())?.as_ptr();
+        client::fd_set_ptr(arm.as_ptr(), FD_Q_JOINTREE, fr);
         Ok(())
     }
 
     fn folds_safe_inputs(&mut self, body: NodeOpt<'pg>, expr: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        if client::node_tags(expr.node(), false).1 == NK_AGGREF && client::fd_get(expr.node(), FD_AGG_LVLSUP) == 0 {
+        if client::node_tags(expr.as_ptr(), false).1 == NK_AGGREF && client::fd_get(expr.as_ptr(), FD_AGG_LVLSUP) == 0 {
             let l3 = crate::plan::bridge::pg_ast::pg_list_from([
                 crate::plan::cte::leaf::child(expr, FD_AGG_DIRECTARGS),
                 super::leaf::child(expr, crate::plan::host::fields::FD_AGGREF_ARGS),
                 crate::plan::cte::leaf::child(expr, FD_AGG_FILTER),
             ])?;
             let raises = checks::query_expr_raises(body, l3)? != 0;
-            p_list_free(l3.node());
+            p_list_free(l3.as_ptr());
             return Ok(!raises);
         }
         Ok(false)
     }
 
     fn tle_info(&self, te: NodeOpt<'pg>) -> (i16, bool, u32, NodeOpt<'pg>) {
-        let p = te.node();
+        let p = te.as_ptr();
         (
             read::tle_resno(crate::pg::planner_node(&p)) as i16,
             read::tle_resjunk(crate::pg::planner_node(&p)) != 0,
@@ -206,7 +206,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
     }
 
     fn eval_col_step(&self, n: NodeOpt<'pg>, need_agg: bool, rti: u32, col: i16) -> EvalColStep<NodeOpt<'pg>> {
-        let p = n.node();
+        let p = n.as_ptr();
         let (_, k, _) = node_tags(p);
         let step = |action, next| EvalColStep { action, next };
         let field = |id| super::leaf::child(n, id);
@@ -254,7 +254,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
     }
 
     fn cal_endpoint_step(&mut self, n: NodeOpt<'pg>) -> Result<CalEndpointStep<NodeOpt<'pg>>, SiftError> {
-        let p = n.node();
+        let p = n.as_ptr();
         let (_, k, _) = node_tags(p);
         let mut out = CalEndpointStep::default();
         if k == NK_CONST {
@@ -273,7 +273,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
             let opno = read::op_no(p);
             let args = super::leaf::node_list(child(n, super::leaf::FD_OPER_ARGS));
             if expressions::operator_function(opno)? as u32 == F_DATE_PL_INTERVAL && args.len() == 2 {
-                let a1 = args.get(1).node();
+                let a1 = args.get(1).as_ptr();
                 if node_tags(a1).1 == NK_CONST && read::const_isnull(crate::pg::planner_node(&a1)) == 0 {
                     // SAFETY: the interval belongs to the query, which is live.
                     let interval = unsafe { PgRef::from_raw(a1.cast_const().cast()) };
@@ -303,7 +303,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
     }
 
     fn sub_qual_clause_info(&self, clause: NodeOpt<'pg>) -> (bool, bool, NodeOpt<'pg>) {
-        let p = clause.node();
+        let p = clause.as_ptr();
         let (_, k, _) = node_tags(p);
         if k == NK_CONST {
             let is_true = cte::is_true(p);
@@ -339,7 +339,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
             if groups.is_some() && checks::query_expr_raises(no_quals, groups)? != 0 {
                 lists.push(groups);
             } else if groups.is_some() {
-                p_list_free(groups.node());
+                p_list_free(groups.as_ptr());
             }
             Ok((true, lists))
         }
@@ -375,7 +375,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
                 }
                 Ok(None)
             })?;
-            client::fd_set_ptr(chk.node(), field, stripped.node());
+            client::fd_set_ptr(chk.as_ptr(), field, stripped.as_ptr());
         }
         Ok(())
     }
@@ -421,7 +421,7 @@ impl<'pg> CteBodyHost for PgCteHost<'pg> {
         run_reader_conds(self, q)
     }
     fn planner_replaces(&mut self, n: NodeOpt<'pg>) -> Result<bool, SiftError> {
-        planner_replaces(n.cast())
+        planner_replaces(n.as_ptr().cast())
     }
     fn conds_on_folded(&mut self, conds: NodeOpt<'pg>, rti: u32, folded: NodeOpt<'pg>) -> Result<bool, SiftError> {
         run_conds_on_folded(self, conds, rti, folded)
@@ -446,6 +446,8 @@ pub(crate) fn take_members<'pg, C: FromIterator<T>, T>(
     convert: impl Fn(u32) -> T,
 ) -> C {
     let taken = host.bms_members(members).into_iter().map(convert).collect();
-    p_bms_free(members.node());
+    p_bms_free(members.as_ptr());
     taken
 }
+
+use sift_pg_base::pg::borrow::PgRefOpt;

@@ -2,7 +2,6 @@ use crate::guard::opt_slice;
 use crate::pg::NodeOpt;
 use crate::plan::abi::star::{CSiftStarProbe, CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SSP_NONE};
 use crate::plan::bridge::pg::planner;
-use crate::plan::bridge::support::output_slots;
 use crate::plan::join::grace::GraceJoinHandle;
 use crate::plan::star::exec::{sift_rs_star_dim_finish, sift_rs_star_dim_free_buffers};
 use crate::plan::star::intersect::{
@@ -37,9 +36,9 @@ pub use crate::plan::abi::join::CSiftAggElemRte;
 pub use sift_pg_agg_exec::abi::spec::CSiftAggXElem;
 pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;
 /* ---- Direct Rust spill / gj_bits / numeric-wire leaf helpers (replaces host_spill externs) ---- */
-type GjBits = Box<sift_pg_agg_exec::group::gj_bits::RsGjBits>;
-pub unsafe fn gj_bits_open(cx: McxtRef<'_>) -> Result<*mut PgNode, SiftError> {
-    cx.switch(|| Ok(cx.own(crate::hooks::sift_rs_gj_bits_open()?)?.as_opaque().cast()))
+pub(crate) type GjBits = Box<sift_pg_agg_exec::group::gj_bits::RsGjBits>;
+pub fn gj_bits_open(cx: McxtRef<'_>) -> Result<PgOwned<'_, GjBits>, SiftError> {
+    cx.switch(|| cx.own(crate::hooks::sift_rs_gj_bits_open()?))
 }
 pub unsafe fn gj_bits_get(b: NodeOpt<'_>, ord: u64) -> Result<bool, SiftError> {
     // SAFETY: the frame keeps the owner live and serializes access to it.
@@ -51,11 +50,9 @@ pub unsafe fn gj_bits_set(b: NodeOpt<'_>, ord: u64) -> Result<(), SiftError> {
     let mut owned = unsafe { PgOwned::<GjBits>::from_opaque(b.as_ptr().cast()) }?;
     owned.get().ok_or_else(|| SiftError::invariant("gj_bits already closed"))?.set(ord)
 }
-pub unsafe fn gj_bits_close(b: *mut PgNode) {
+pub fn gj_bits_close(b: PgOwned<'_, GjBits>) {
     // SAFETY: the frame releases the owner once, after the final probe.
-    if let Ok(owned) = unsafe { PgOwned::<GjBits>::from_opaque(b.cast()) } {
-        drop(owned.take());
-    }
+    drop(b.take());
 }
 /* ---- Star join engine shells ---- */
 pub unsafe extern "C" fn sift_star_dim_finish(d: *mut CSiftStarDim) {
@@ -121,27 +118,22 @@ pub unsafe fn sift_star_intersect_empty(input: &CSiftStarIntersectIn) -> bool {
     unsafe { with_intersect(input, |inp| sift_rs_star_intersect_empty(inp)) }
 }
 pub unsafe fn sift_star_intersect_pushes(
-    in_p: *const CSiftStarIntersectIn,
+    inp: &CSiftStarIntersectIn,
     src: u32,
     fit: bool,
-    slot: *mut c_int,
-    xdim: *mut *const CSiftAggXDim,
-    dim: *mut *const CSiftStarDim,
-    key: *mut c_int,
-    push: *mut CSiftStarPush,
+    slot: NodeOpt<'_>,
+    xdim: NodeOpt<'_>,
+    dim: NodeOpt<'_>,
+    key: NodeOpt<'_>,
+    push: NodeOpt<'_>,
 ) -> c_int {
     unsafe {
         let mut count = 0;
         crate::plan::bridge::support::pg_call(|| {
             let mut raw: [CSiftStarIntersectOut; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS] = FromZeros::new_zeroed();
-            let inp = &*in_p;
             let nraw = with_intersect(inp, |input| sift_rs_star_intersect_pushes(input, src, fit, &mut raw));
             let capacity = nraw.max(0) as usize;
-            let slots = output_slots(slot, capacity);
-            let dims = output_slots(dim, capacity);
-            let keys = output_slots(key, capacity);
-            let pushes = output_slots(push, capacity);
-            let xdims = output_slots(xdim, capacity);
+
             let mut n = 0usize;
             for item in raw.iter().take(capacity) {
                 let di = item.dim_idx as usize;
@@ -182,13 +174,13 @@ pub unsafe fn sift_star_intersect_pushes(
                 } else if out_p.kind == SSP_NONE {
                     continue;
                 }
-                slots[n].write(if src == SAGG_SRC_ATTR { xd.fatt[k] } else { xd.fslot[k] });
-                if !xdims.is_empty() {
-                    xdims[n].write(xd);
+                slot.as_ptr().cast::<c_int>().add(n).write(if src == SAGG_SRC_ATTR { xd.fatt[k] } else { xd.fslot[k] });
+                if let Some(xdim) = xdim {
+                    xdim.as_ptr().cast::<*const CSiftAggXDim>().add(n).write(xd);
                 }
-                dims[n].write(dm);
-                keys[n].write(item.key_idx);
-                pushes[n].write(out_p);
+                dim.as_ptr().cast::<*const CSiftStarDim>().add(n).write(dm);
+                key.as_ptr().cast::<c_int>().add(n).write(item.key_idx);
+                push.as_ptr().cast::<CSiftStarPush>().add(n).write(out_p);
                 n += 1;
             }
             count = n as c_int;

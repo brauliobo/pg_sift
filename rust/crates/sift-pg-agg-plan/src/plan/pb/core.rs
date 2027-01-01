@@ -249,7 +249,7 @@ pub fn plan_fact_ok_rs(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<boo
     let Some(entry) = planner.rte(fact.relid()).filter(|entry| !entry.inh() && entry.tablesample().is_none()) else {
         return Ok(false);
     };
-    Ok(stored_entry(entry) && crate::ile::keys_src::rel_has_source_impl(root.as_ptr(), rel.as_ptr())?)
+    Ok(stored_entry(entry) && crate::ile::keys_src::rel_has_source_impl(planner, fact)?)
 }
 fn stored_entry(entry: PgRef<'_, sys::RangeTblEntry>) -> bool {
     stored_relation(u64::from(entry.rtekind().0), u64::from(entry.relkind() as u8))

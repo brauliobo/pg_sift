@@ -150,7 +150,7 @@ pub unsafe fn unnest_seed_inner(
     left: bool,
 ) -> PlanResult<bool> {
     unsafe {
-        let x = ext_new_impl()?;
+        let x = ext_new_impl()?.as_ptr();
         let seed = &mut *x;
         if !unnest_elem_seed_inner(
             p,

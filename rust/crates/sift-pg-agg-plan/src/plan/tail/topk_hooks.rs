@@ -17,7 +17,7 @@ use crate::plan::bridge::pg::{
     list_make1, list_make1_oid, list_make3, list_nth, list_ptrs, make_ands_explicit, make_int4_const, make_int8_const,
     make_null_test, make_opclause, make_tlist_entry, pg_equal, run_pg, tag_of,
 };
-use crate::plan::bridge::pg_ast::{NodePtr, pg_list_from};
+use crate::plan::bridge::pg_ast::pg_list_from;
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::consts::F_COUNT_ANY;
 use crate::plan::cte::leaf::{FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_SCLAUSE, child, node_list};
@@ -41,11 +41,11 @@ use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 
 fn limit_plus_offset(q: NodeOpt<'_>, max_k: i64, with_ties: bool) -> Result<u32, SiftError> {
-    let f = nodes::query(unsafe { PgRef::from_raw(q.node().cast()) })[0];
+    let f = nodes::query(crate::pg::tagged(q).and_then(PgRef::cast))[0];
     let limit_count = child(q, FD_Q_LIMIT_CNT);
     let offset_count = child(q, FD_Q_LIMIT_OFF);
     let b = |bit: u32| ((f >> bit) & 1) != 0;
-    let (lim_p, off_p) = (limit_count.node(), offset_count.node());
+    let (lim_p, off_p) = (limit_count.as_ptr(), offset_count.as_ptr());
     if b(12)
         || b(4)
         || (!with_ties && !b(18))
@@ -71,7 +71,7 @@ fn not_given_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
     if n.is_none() {
         return Ok(false);
     }
-    let t = tag_of(crate::pg::planner_node(&n.node()));
+    let t = tag_of(crate::pg::planner_node(&n.as_ptr()));
     if t == TAG_PARAM {
         return Ok(nodes::parameter(crate::pg::tagged(n).and_then(|node| node.cast()))[0] != 0);
     }
@@ -82,11 +82,11 @@ fn not_given_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
 }
 fn given_count(n: NodeOpt<'_>) -> Result<bool, SiftError> {
     Ok(n.is_none()
-        || tag_of(crate::pg::planner_node(&n.node())) == TAG_CONST
-        || (!not_given_walk(n)? && throwing::volatile(n.node())? == 0))
+        || tag_of(crate::pg::planner_node(&n.as_ptr())) == TAG_CONST
+        || (!not_given_walk(n)? && throwing::volatile(n.as_ptr())? == 0))
 }
 pub(crate) fn rows_count_of_impl<'pg>(q: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-    let f = nodes::query(unsafe { PgRef::from_raw(q.node().cast()) })[0];
+    let f = nodes::query(crate::pg::tagged(q).and_then(PgRef::cast))[0];
     let limit_count = child(q, FD_Q_LIMIT_CNT);
     let offset_count = child(q, FD_Q_LIMIT_OFF);
     let b = |bit: u32| ((f >> bit) & 1) != 0;
@@ -103,7 +103,7 @@ pub(crate) fn rows_count_of_impl<'pg>(q: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, S
     Ok(pair)
 }
 pub(crate) fn topk_of_impl(q: NodeOpt<'_>) -> Result<u32, SiftError> {
-    let f = nodes::query(unsafe { PgRef::from_raw(q.node().cast()) })[0];
+    let f = nodes::query(crate::pg::tagged(q).and_then(PgRef::cast))[0];
     if ((f >> 13) & 1) == 0 || ((f >> 3) & 1) != 0 {
         return Ok(0);
     }
@@ -112,12 +112,12 @@ pub(crate) fn topk_of_impl(q: NodeOpt<'_>) -> Result<u32, SiftError> {
     Ok(if k == 0 && !rows_count_of_impl(q)?.is_none() { SIFT_AGG_PARAM_ROWS } else { k })
 }
 pub(crate) fn rows_k_of_impl(q: NodeOpt<'_>) -> Result<u32, SiftError> {
-    let f = nodes::query(unsafe { PgRef::from_raw(q.node().cast()) })[0];
+    let f = nodes::query(crate::pg::tagged(q).and_then(PgRef::cast))[0];
     let k = if ((f >> 13) & 1) == 0 { 0 } else { limit_plus_offset(q, i64::from(SIFT_AGG_ROWS_ALL - 1), true)? };
     Ok(if k == 0 && !rows_count_of_impl(q)?.is_none() { SIFT_AGG_PARAM_ROWS } else { k })
 }
 pub fn limit_of_impl(q: NodeOpt<'_>) -> Result<u32, SiftError> {
-    let f = nodes::query(unsafe { PgRef::from_raw(q.as_ptr().cast()) })[0];
+    let f = nodes::query(crate::pg::tagged(q).and_then(PgRef::cast))[0];
     let b = |bit: u32| ((f >> bit) & 1) != 0;
     if b(13)
         || b(3)
@@ -141,11 +141,11 @@ pub(crate) fn order_items_impl(
     sp: &mut CSiftAggSpec,
 ) -> Result<bool, SiftError> {
     let max_items = snapshot::expression_limits().topk_items as i32;
-    if list_len(crate::pg::planner_node(&clauses.node())) > max_items {
+    if list_len(crate::pg::planner_node(&clauses.as_ptr())) > max_items {
         return Ok(false);
     }
     let tl = read::query_target_list(crate::pg::tagged(q).and_then(|node| node.cast())).cast::<c_void>();
-    for sgc in list_ptrs(clauses.cast()) {
+    for sgc in list_ptrs(clauses.as_ptr().cast()) {
         let sgc_u = crate::plan::join::pg::u64_p(sgc);
         let e = crate::plan::host::pg::sort_expression(crate::pg::node_ptr(sgc_u), tl.cast())?;
         let et = tag_of(crate::pg::planner_node(&e));
@@ -156,9 +156,16 @@ pub(crate) fn order_items_impl(
         } else {
             ptr::null_mut()
         };
-        let ce = if !arg.is_null() && expr_type_mod_coll(arg)?.0 == expr_type_mod_coll(e)?.0 { arg } else { e };
+        let ce = if !arg.is_null()
+            && expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(arg) })?.0
+                == expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(e) })?.0
+        {
+            arg
+        } else {
+            e
+        };
         let mut pos = -1i32;
-        for (i, te) in list_ptrs(scan_tlist.cast()).enumerate() {
+        for (i, te) in list_ptrs(scan_tlist.as_ptr().cast()).enumerate() {
             if pg_equal(
                 crate::pg::planner_node(&(read::tle_expr(crate::pg::planner_node(&te))).cast()),
                 crate::pg::planner_node(&ce),
@@ -176,8 +183,12 @@ pub(crate) fn order_items_impl(
             return Ok(false);
         }
         let idx = sp.ntopk as usize;
-        sp.topk_item[idx] =
-            CSiftAggTopKItem { pos, sortop, collid: expr_type_mod_coll(e)?.2, nulls_first: (sg[3] & 1) != 0 };
+        sp.topk_item[idx] = CSiftAggTopKItem {
+            pos,
+            sortop,
+            collid: expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(e) })?.2,
+            nulls_first: (sg[3] & 1) != 0,
+        };
         sp.ntopk += 1;
     }
     Ok(true)
@@ -229,8 +240,9 @@ pub fn topk_paths_impl(
             continue;
         }
         let cpriv = node_list(crate::pg::opt_abi(cp.custom_private()));
-        let Some(mut sp) =
-            OwnedAggSpec::unpack(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(cpriv.get(0).cast()) })?
+        let Some(mut sp) = OwnedAggSpec::unpack(unsafe {
+            sift_pg_base::pg::borrow::PgListRef::from_raw(cpriv.get(0).as_ptr().cast())
+        })?
         else {
             continue;
         };
@@ -247,7 +259,7 @@ pub fn topk_paths_impl(
             && order_items_impl(parse, sort_clause, cpriv.get(1), &mut sp)?
         {
             sp.topk = k;
-            sp.topk_count = rows_count_of_impl(parse)?.cast();
+            sp.topk_count = rows_count_of_impl(parse)?.as_ptr().cast();
             sp.having = cpriv.get(2).is_some();
             let top = catalog::copy_custom(path)?;
             // SAFETY: copy_custom returns a live path for this planner's ordered relation.
@@ -259,8 +271,8 @@ pub fn topk_paths_impl(
             set::path_keys(base, sort_pks.cast(), clamped.min(f64::from(k)).to_bits());
             let new_tc = tc + sift_agg_forced(0.0001 * rows_in);
             sift_pg_base::pg::planner::set_costs(base, f64::from_bits(p1[1]), new_tc);
-            let pk = host_spec::spec_pack_impl(&*sp)?;
-            let priv_l = list_make3(pk, cpriv.get(1).cast(), cpriv.get(2).cast())?;
+            let pk = host_spec::pack_spec(&*sp)?.as_ptr().cast();
+            let priv_l = list_make3(pk, cpriv.get(1).as_ptr().cast(), cpriv.get(2).as_ptr().cast())?;
             set::custom_private(crate::pg::required_node(&top)?, priv_l);
             // SAFETY: only this batch owns the freshly copied path.
             to_add.push(unsafe { PathCandidate::new(top)? });
@@ -353,12 +365,12 @@ fn pg_hooks_ext(
         9 => {
             let (cnt, eqc, ckey, prest, crest) = (
                 in_u64[0],
-                copy_node(crate::pg::node_ptr(in_u64[1]))?,
+                copy_node(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(in_u64[1])) })?,
                 crate::pg::node_ptr(in_u64[2]),
                 crate::pg::node_ptr(in_u64[3]),
                 crate::pg::node_ptr(in_u64[4]),
             );
-            let e_args = (read::op_args(eqc)).cast::<c_void>();
+            let e_args = (read::op_args((eqc).as_ptr())).cast::<c_void>();
             let l = crate::plan::host::pg::ast_strip_relabel(
                 list_first(crate::pg::planner_list(&e_args.cast())).as_ptr().cast(),
             );
@@ -373,26 +385,58 @@ fn pg_hooks_ext(
             let (q0, q3, q4) = (nodes::query(query), nodes::dependencies(query), nodes::statement(query));
             let can_set_tag = (q0[0] >> 21) & 1;
             let parents = make_query_impl(
-                copy_node(crate::pg::node_ptr(q0[1]))?,
-                copy_object(crate::pg::node_ptr(q3[2]))?,
-                copy_node((read::from_list(crate::pg::planner_node(&crate::pg::node_ptr(q0[2])))).cast())?,
-                make_ands_explicit(lcons(eqc, copy_object(prest)?)?)?,
-                list_make1(crate::pg::node_ptr(make_tlist_entry(make_int4_const(1)?, 1, ptr::null_mut(), false)?))?,
+                unsafe {
+                    sift_pg_base::pg::borrow::PgListRef::from_raw(
+                        (copy_node(sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(q0[1])))?)
+                            .as_ptr()
+                            .cast(),
+                    )
+                },
+                copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(q3[2])) })?,
+                copy_node(unsafe {
+                    sift_pg_base::pg::borrow::PgRef::from_raw(
+                        (read::from_list(crate::pg::planner_node(&crate::pg::node_ptr(q0[2])))).cast(),
+                    )
+                })?,
+                make_ands_explicit(lcons(
+                    eqc,
+                    copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(prest) })?,
+                )?)?,
+                unsafe {
+                    sift_pg_base::pg::borrow::PgListRef::from_raw(
+                        list_make1(crate::pg::node_ptr(make_tlist_entry(
+                            make_int4_const(1)?,
+                            1,
+                            sift_pg_base::pg::borrow::PgRef::from_raw(ptr::null_mut()),
+                            false,
+                        )?))?
+                        .cast(),
+                    )
+                },
             )?;
-            set::can_set_tag(crate::pg::required_node(&parents)?, can_set_tag);
+            set::can_set_tag(parents, can_set_tag);
             let esl = (crate::plan::host::pg::make_or_copy(19, ptr::null_mut())?) as usize as u64;
             set::sublink_type(esl, 0);
-            set::sublink_body(esl, parents, 0);
+            set::sublink_body(esl, parents.as_ptr().cast(), 0);
             set::sublink_location(esl, (-1i64) as u64);
             let cd = crate::plan::host::pg::make_or_copy(20, ptr::null_mut())?;
-            let arg = crate::pg::node_ptr(make_tlist_entry(copy_object(ckey)?, 1, ptr::null_mut(), false)?);
+            let arg = crate::pg::node_ptr(make_tlist_entry(
+                copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ckey) })?,
+                1,
+                None,
+                false,
+            )?);
             let args = list_make1(arg)?;
             let ctype = (nodes::var(crate::pg::planner_node(&ckey))[2] >> 32) as u32;
             set::agg_function(crate::pg::required_node(&cd)?, u64::from(F_COUNT_ANY), u64::from(INT8OID));
             set::agg_types(
                 crate::pg::required_node(&cd)?,
                 list_make1_oid(ctype)?,
-                (list_make1(crate::pg::node_ptr(add_sort_clause_impl(arg, args, true)?))?) as usize as u64,
+                (list_make1(crate::pg::node_ptr(add_sort_clause_impl(
+                    unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(arg) },
+                    unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(args.cast()) },
+                    true,
+                )?))?) as usize as u64,
             );
             let agg = crate::pg::required_node(&cd)?;
             set::agg_args(agg, args);
@@ -402,20 +446,43 @@ fn pg_hooks_ext(
             let (s0, s3) = (nodes::query(query), nodes::dependencies(query));
             let cnt_t = nodes::target_entry(cnt);
             let keys = make_query_impl(
-                copy_node(crate::pg::node_ptr(s0[1]))?,
-                copy_object(crate::pg::node_ptr(s3[2]))?,
-                copy_node((read::from_list(crate::pg::planner_node(&crate::pg::node_ptr(s0[2])))).cast())?,
-                make_ands_explicit(lappend(copy_node(crest)?, esl)?)?,
-                list_make1(crate::pg::node_ptr(make_tlist_entry(
-                    cd as usize as u64,
-                    1,
-                    crate::pg::node_ptr(cnt_t[3]),
-                    false,
-                )?))?,
+                unsafe {
+                    sift_pg_base::pg::borrow::PgListRef::from_raw(
+                        crate::pg::node_raw(copy_node(sift_pg_base::pg::borrow::PgRef::from_raw(
+                            crate::pg::node_ptr(s0[1]),
+                        ))?)
+                        .cast(),
+                    )
+                },
+                copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(s3[2])) })?,
+                copy_node(unsafe {
+                    sift_pg_base::pg::borrow::PgRef::from_raw(
+                        (read::from_list(crate::pg::planner_node(&crate::pg::node_ptr(s0[2])))).cast(),
+                    )
+                })?,
+                make_ands_explicit(lappend(
+                    unsafe {
+                        sift_pg_base::pg::borrow::PgListRef::from_raw(
+                            crate::pg::node_raw(copy_node(sift_pg_base::pg::borrow::PgRef::from_raw(crest))?).cast(),
+                        )
+                    },
+                    esl,
+                )?)?,
+                unsafe {
+                    sift_pg_base::pg::borrow::PgListRef::from_raw(
+                        list_make1(crate::pg::node_ptr(make_tlist_entry(
+                            cd as usize as u64,
+                            1,
+                            sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(cnt_t[3])),
+                            false,
+                        )?))?
+                        .cast(),
+                    )
+                },
             )?;
-            set::can_set_tag(crate::pg::required_node(&keys)?, can_set_tag);
-            set::has_aggs(crate::pg::required_node(&keys)?, 1);
-            set::has_sublinks(crate::pg::required_node(&keys)?, 1);
+            set::can_set_tag(keys, can_set_tag);
+            set::has_aggs(keys, 1);
+            set::has_sublinks(keys, 1);
             if c != 0 {
                 let minus = crate::plan::host::pg::lookup_operator(
                     u64::from(INT8OID),
@@ -425,15 +492,18 @@ fn pg_hooks_ext(
                 )? as u32;
                 let xsl = (crate::plan::host::pg::make_or_copy(19, ptr::null_mut())?) as usize as u64;
                 set::sublink_type(xsl, 3);
-                set::sublink_body(xsl, keys, 0);
+                set::sublink_body(xsl, keys.as_ptr().cast(), 0);
                 set::sublink_location(xsl, (-1i64) as u64);
                 let ne = make_opclause(minus, INT8OID, cnt_t[0], xsl, 0)?;
                 set::operator_function(ne, catalog::operator_info(u64::from(minus))?[0]);
                 set::target_expr(crate::pg::required_node(&crate::pg::node_ptr(cnt))?, ne);
-                set::query_quals(crate::pg::required_node(&ap)?, make_ands_explicit(prest)?);
+                set::query_quals(
+                    crate::pg::required_node(&ap)?,
+                    make_ands_explicit(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(prest) })?,
+                );
             } else {
-                set::statement(crate::pg::required_node(&keys)?, q3[3], (q4[1] & 0xFFFF_FFFF) | (q4[2] << 32));
-                set::replace_query(crate::pg::required_node(&ap)?, keys);
+                set::statement(keys, q3[3], (q4[1] & 0xFFFF_FFFF) | (q4[2] << 32));
+                set::replace_query(crate::pg::required_node(&ap)?, keys.as_ptr().cast());
             }
             out[0] = 1;
         }
@@ -445,31 +515,34 @@ fn pg_hooks_ext(
         11 => {
             let a0 = nodes::aggregate(crate::pg::planner_node(&ap));
             let loc = nodes::aggregate_position(crate::pg::planner_node(&ap))[1] as i64 as i32;
-            let gt = expr_type_mod_coll(bp)?.0;
+            let gt = expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(bp) })?.0;
             let is_row = catalog::type_base(u64::from(gt))?.3 != 0;
             if a0[3] == 0 && !is_row {
-                let nt = make_null_test(copy_object(bp)?, false, loc)?;
+                let nt =
+                    make_null_test(copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(bp) })?, false, loc)?;
                 out[0] = make_zero_or_one(nt, loc)?;
             } else {
-                let cnt = copy_node(ap)?;
+                let cnt = copy_node(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ap) })?;
                 set::agg_types(
-                    crate::pg::required_node(&cnt)?,
-                    nodes::aggregate_options(crate::pg::planner_node(&cnt))[0],
+                    crate::pg::required_node(&crate::pg::node_raw(cnt))?,
+                    nodes::aggregate_options(crate::pg::planner_node(&crate::pg::node_raw(cnt)))[0],
                     0,
                 );
-                let te = list_first(crate::pg::planner_list(&(read::agg_args(crate::pg::planner_node(&cnt))).cast()))
-                    .as_ptr()
-                    .cast::<c_void>();
+                let te = list_first(crate::pg::planner_list(
+                    &(read::agg_args(crate::pg::planner_node(&crate::pg::node_raw(cnt)))).cast(),
+                ))
+                .as_ptr()
+                .cast::<c_void>();
                 let rn = read::tle_resno(crate::pg::planner_node(&te.cast()));
                 set::target_position(te as usize as u64, rn, 0);
-                set::agg_numbers(crate::pg::required_node(&cnt)?, (-1i64) as u64, (-1i64) as u64);
+                set::agg_numbers(crate::pg::required_node(&crate::pg::node_raw(cnt))?, (-1i64) as u64, (-1i64) as u64);
                 let iz = crate::plan::bridge::pg::make_named_binop(
                     false,
                     b"=\0",
                     INT8OID,
                     INT8OID,
                     BOOLOID,
-                    crate::plan::join::pg::u64_p(cnt),
+                    crate::plan::join::pg::u64_p((cnt).as_ptr()),
                     make_int8_const(0)?,
                 )?;
                 out[0] = make_zero_or_one(iz, loc)?;
@@ -535,7 +608,8 @@ pub fn sift_agg_subquery_ordered(root: PgRef<'_, sys::PlannerInfo>, rel: PgRef<'
                     let copy = crate::plan::host::pg::make_or_copy(24, scan.as_ptr().cast())?;
                     set::path_keys(
                         sift_pg_base::pg::planner::live(copy)?,
-                        list_copy_head(qpks.as_ptr().cast(), n as i32)?,
+                        (list_copy_head(sift_pg_base::pg::borrow::PgRef::from_raw(qpks.as_ptr().cast()), n as i32)?)
+                            .as_ptr(),
                         0,
                     );
                     pending.push(PathCandidate::new(copy)?);

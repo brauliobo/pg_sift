@@ -218,11 +218,12 @@ pub(super) fn stream_relation_sources<'a>(
     root: PlanRoot<'a>,
     rel: PlanRel<'a>,
 ) -> Result<&'a [CSiftAggRelSource], SiftError> {
-    let mut ns: c_int = 0;
-    let srcs = unsafe {
-        c_try(|| crate::host::sift_agg_rel_sources_alloc(root.as_ptr().cast(), rel.as_ptr().cast(), &raw mut ns))?
-    };
-    Ok(unsafe { crate::guard::opt_slice(srcs, ns.max(0) as usize) })
+    unsafe {
+        crate::host::sift_agg_rel_sources_alloc((
+            sift_pg_base::pg::planner::live(root.as_ptr())?,
+            sift_pg_base::pg::planner::live(rel.as_ptr())?,
+        ))
+    }
 }
 
 pub(super) fn stream_relation_owned(rel: PlanRel<'_>) -> Result<bool, SiftError> {

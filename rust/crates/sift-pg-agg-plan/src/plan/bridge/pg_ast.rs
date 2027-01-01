@@ -17,12 +17,9 @@ use core::ffi::c_void;
 use crate::plan::cte::leaf::small_cstr_ref;
 use sift_host::SiftError;
 use sift_plan_ir::pg_ast::{PgAstRead, PgCteInfo, PgJoinInfo, PgQueryInfo, PgRteInfo, PgVarInfo};
-pub unsafe fn req_mut<'a, T>(ptr: *mut T, name: &str) -> Result<&'a mut T, SiftError> {
-    unsafe { ptr.as_mut() }.ok_or_else(|| SiftError::invalid(format!("null {name}")))
-}
 #[inline]
 pub fn node_kind(node: NodeOpt<'_>) -> u8 {
-    let k = client::node_tags(node.cast(), false).1;
+    let k = client::node_tags(node.as_ptr().cast(), false).1;
     if k <= 23 { k } else { 24 }
 }
 fn enc_jtype_u8(jt: u64) -> u8 {
@@ -63,7 +60,7 @@ pub fn query_flags(q: NodeOpt<'_>) -> u32 {
         | b(read::query_has_distinct_on(query) != 0, 5)
         | b(read::query_has_modifying_cte(query) != 0, 6)
         | b(read::query_has_row_security(query) != 0, 7)
-        | b(fd_get(q.cast(), FD_Q_HAS_GROUP_RTE) != 0, 8)
+        | b(fd_get(q.as_ptr().cast(), FD_Q_HAS_GROUP_RTE) != 0, 8)
         | b(!read::query_grouping_sets(query).is_null(), 9)
         | b(!read::query_group_clause(query).is_null(), 10)
         | b(!read::query_distinct_clause(query).is_null(), 11)
@@ -103,7 +100,7 @@ pub(super) fn join_fields(node: NodeOpt<'_>) -> PgJoinInfo<NodeOpt<'_>> {
     }
     let k = node_kind(node);
     out.kind = k;
-    let p = node.cast::<c_void>();
+    let p = node.as_ptr().cast::<c_void>();
     match k {
         NK_RTR => out.rti = read::range_index(planner_node(&p.cast())) as i32,
         NK_FROM => {
@@ -168,7 +165,7 @@ pub(super) fn cte_fields(cte: NodeOpt<'_>) -> PgCteInfo<NodeOpt<'_>> {
     if cte.is_none() {
         return PgCteInfo::default();
     }
-    let p = cte.cast::<c_void>();
+    let p = cte.as_ptr().cast::<c_void>();
     let m = fd_get(p.cast(), FD_CTE_MAT);
     PgCteInfo {
         mat: if m == PG_CTE_MAT_ALWAYS {
@@ -211,7 +208,7 @@ pub fn collect_sublink_queries<'pg>(q: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>
         }
         if kind == NK_SUBLINK {
             let sub = child(n, FD_SL_SUBSELECT);
-            if sub.is_some() && node_tags(sub.cast()).1 == NK_QUERY {
+            if sub.is_some() && node_tags(sub.as_ptr().cast()).1 == NK_QUERY {
                 out.push(sub);
             }
         }
@@ -220,7 +217,7 @@ pub fn collect_sublink_queries<'pg>(q: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>
     Ok(out)
 }
 pub fn bms_members(bms: NodeOpt<'_>) -> Vec<u32> {
-    let set = client::bitmap(bms.cast());
+    let set = client::bitmap(bms.as_ptr().cast());
     let mut members = Vec::new();
     let mut x = set.next(-1);
     while x >= 0 {
@@ -259,16 +256,16 @@ impl<'pg> PgAstRead for PgCteHost<'pg> {
         node_kind(n)
     }
     fn list_len(&self, list: NodeOpt<'pg>) -> usize {
-        client::list_length(list.cast()) as usize
+        client::list_length(list.as_ptr().cast()) as usize
     }
     fn list_nth(&self, list: NodeOpt<'pg>, idx: usize) -> NodeOpt<'pg> {
         leaf::node_list(list).get(idx)
     }
     fn list_nth_int(&self, list: NodeOpt<'pg>, idx: usize) -> i32 {
-        client::list_int(list.cast(), idx as i64) as i32
+        client::list_int(list.as_ptr().cast(), idx as i64) as i32
     }
     fn list_nth_oid(&self, list: NodeOpt<'pg>, idx: usize) -> u32 {
-        client::list_oid(list.cast(), idx as i64) as u32
+        client::list_oid(list.as_ptr().cast(), idx as i64) as u32
     }
     fn bms_member(&self, bms: NodeOpt<'pg>, x: i32) -> bool {
         bms_member(bms, x)
@@ -280,7 +277,7 @@ impl<'pg> PgAstRead for PgCteHost<'pg> {
         bms_members(bms)
     }
     fn sgc_ref(&self, sgc: NodeOpt<'pg>) -> u32 {
-        client::fd_get(sgc.cast(), FD_SGC_REF) as u32
+        client::fd_get(sgc.as_ptr().cast(), FD_SGC_REF) as u32
     }
     fn wc_partition(&self, wc: NodeOpt<'pg>) -> NodeOpt<'pg> {
         crate::plan::cte::leaf::child(wc, FD_WC_PART)
@@ -307,29 +304,17 @@ impl<'pg> PgAstRead for PgCteHost<'pg> {
         collect_sublink_queries(q)
     }
 }
-pub trait NodePtr: Copy {
-    fn cast<T>(self) -> *mut T {
-        self.node().cast()
-    }
-    fn node(self) -> *mut sift_abi::PgNode;
-}
-
-impl NodePtr for NodeOpt<'_> {
-    #[inline(always)]
-    fn node(self) -> *mut sift_abi::PgNode {
-        sift_pg_base::pg::borrow::PgRefOpt::as_ptr(self)
-    }
-}
-
 pub fn pg_equal(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<bool, SiftError> {
-    Ok(pg::ast_equal(a.node(), b.node())? != 0)
+    Ok(pg::ast_equal(a.as_ptr(), b.as_ptr())? != 0)
 }
 pub fn pg_contain_volatile(node: NodeOpt<'_>) -> Result<bool, SiftError> {
-    Ok(pg::ast_volatile(node.node())? != 0)
+    Ok(pg::ast_volatile(node.as_ptr())? != 0)
 }
 pub fn bms_member(bms: NodeOpt<'_>, x: i32) -> bool {
-    x >= 0 && client::bitmap(bms.cast()).member(x)
+    x >= 0 && client::bitmap(bms.as_ptr().cast()).member(x)
 }
 pub fn check_stack_and_int() -> Result<(), SiftError> {
     pg::ast_check_stack()
 }
+
+use sift_pg_base::pg::borrow::PgRefOpt;

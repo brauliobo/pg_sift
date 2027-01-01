@@ -150,9 +150,10 @@ pub(crate) fn scope_advice(p: NodeOpt<'_>, dm: RelOpt<'_>, fa: i64, mb: i64) -> 
             if let Some(parse) = rt.parse() {
                 for clause in parse.group_clause().iter().flatten() {
                     let ga = pg::sort_expression(clause.as_ptr().cast(), ptl)?;
-                    let Some(v) = PgRef::<sys::Node>::from_raw(ast_helpers::plain_var_impl(ga).cast())
-                        .and_then(PgRef::cast::<sys::Var>)
-                    else {
+                    let Some(v) = PgRef::<sys::Node>::from_raw(
+                        ast_helpers::plain_var_impl(sift_pg_base::pg::borrow::PgRef::from_raw(ga)).as_ptr().cast(),
+                    )
+                    .and_then(PgRef::cast::<sys::Var>) else {
                         continue;
                     };
                     let va = i64::from(v.varattno());
@@ -233,11 +234,7 @@ pub(crate) fn compile_path<'a>(
     let p_ref = new_plan(group, members, FD_AGGPLAN_BATCH_OK, FD_AGGPLAN_NUMERIC_PATHS)?;
     let p = p_ref.as_ptr();
     if unsafe {
-        sift_agg_plan_bind(
-            PgRef::from_raw(p.cast()),
-            source.as_ptr().cast_const().cast(),
-            PgRef::from_raw(relation.as_ptr().cast()),
-        )
+        plan_bind_impl(PgRef::from_raw(p.cast()), &*source.as_ptr().cast(), PgRef::from_raw(relation.as_ptr().cast()))
     }
     .map(u64::from)?
         == 0
@@ -286,9 +283,9 @@ pub(crate) fn offer_group(
         fd_set(pp, FD_AGGPLAN_NO_REWRITE, 1);
         fd_set(pp, FD_AGGPLAN_PAR_ONLY, 1);
         if unsafe {
-            sift_agg_plan_bind(
+            plan_bind_impl(
                 PgRef::from_raw(pp.cast()),
-                source.as_ptr().cast_const().cast(),
+                &*source.as_ptr().cast(),
                 PgRef::from_raw(relation.as_ptr().cast()),
             )
         }

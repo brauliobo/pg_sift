@@ -3,7 +3,8 @@ use crate::hooks::{sift_conn_keys_free, sift_conn_why_name};
 use crate::pg::planner_node;
 use crate::plan::abi::join::SIFT_STAR_MAX_DIMS;
 use crate::plan::abi::star::{SAGG_J_ANTI_EQUI, maxalign};
-use crate::plan::bridge::support::host_alloc_in;
+use sift_pg_core::sys::root::host_alloc_in;
+
 use crate::plan::consts::OID_BOOL;
 use crate::plan::host::client;
 use crate::plan::host::join as join_host;
@@ -142,7 +143,7 @@ pub unsafe fn sift_agg_found_flat_map<'pg>(
     unsafe {
         let h = ptr::read_unaligned(src.cast::<CFoundFlat>());
         let keys = src.add(maxalign(size_of::<CFoundFlat>() as u64) as usize).cast::<i64>().cast_mut();
-        let f = host_alloc_in(cx, size_of::<CSiftAggFound>(), true).cast::<CSiftAggFound>();
+        let f = host_alloc_in(cx, size_of::<CSiftAggFound>(), 8, true).cast::<CSiftAggFound>();
         let f = &mut *f;
         f.conn = h.conn;
         f.mode = h.mode;

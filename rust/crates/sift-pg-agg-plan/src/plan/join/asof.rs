@@ -1,4 +1,4 @@
-use crate::plan::bridge::support::opt_slice;
+use crate::guard::opt_slice;
 use crate::plan::common::c_slice;
 use core::ffi::c_int;
 pub use sift_planner::join::exec::{
@@ -96,8 +96,8 @@ pub fn sift_rs_asof_probe_step(
             c_slice(s.b.key, n),
             c_slice(s.b.ts, n),
             c_slice(s.b.tag, n),
-            opt_slice(s.b.key_valid, words),
-            opt_slice(s.b.ts_valid, words),
+            (!s.b.key_valid.is_null()).then(|| opt_slice(s.b.key_valid, words)),
+            (!s.b.ts_valid.is_null()).then(|| opt_slice(s.b.ts_valid, words)),
         )
     };
     let mut cur = s.cursor();

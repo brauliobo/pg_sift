@@ -1,7 +1,7 @@
 use crate::guard;
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
-use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost, pg_list_from};
+use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
 use crate::plan::bridge::query_tree::PlannerTree;
 use crate::plan::cte::adaptive_keys::{
     adaptive_branch_rs, probe_once_begin_rs, probe_once_end_rs, probe_once_open_rs, try_adaptive_key_plan_rs,
@@ -128,7 +128,7 @@ pub fn sift_cte_fold_consts(n: NodeOpt<'_>) -> Result<(bool, *mut PgNode), SiftE
     Ok((ok, value.map_or(core::ptr::null_mut(), PgRef::as_ptr)))
 }
 pub unsafe extern "C" fn sift_cte_folded_cache() -> *mut PgNode {
-    planner_entry(|| folded_cache_new().map(NodePtr::node))
+    planner_entry(|| folded_cache_new().map(sift_pg_base::pg::borrow::PgRefOpt::as_ptr))
 }
 pub fn func_series_nonempty(series: NodeOpt<'_>) -> Result<bool, SiftError> {
     run_func_series_nonempty(&mut PgCteHost::default(), series)
@@ -146,7 +146,10 @@ pub unsafe fn sift_cte_join_needs_deferred_fence(r: *mut PgNode) -> bool {
     planner_entry(|| run_join_needs_deferred_fence(&mut PgCteHost::default(), unsafe { PgRef::from_raw(r) }))
 }
 pub unsafe extern "C" fn sift_cte_mark_join_origins(q: *mut PgNode) -> *mut PgNode {
-    planner_entry(|| run_mark_join_origins(&mut PgCteHost::default(), unsafe { PgRef::from_raw(q) }).map(NodePtr::node))
+    planner_entry(|| {
+        run_mark_join_origins(&mut PgCteHost::default(), unsafe { PgRef::from_raw(q) })
+            .map(sift_pg_base::pg::borrow::PgRefOpt::as_ptr)
+    })
 }
 pub fn sift_cte_needs_materialization(b: NodeOpt<'_>, d: NodeOpt<'_>, sm: bool) -> Result<bool, SiftError> {
     run_needs_materialization(&mut PgCteHost::default(), b, d, sm)
@@ -162,7 +165,7 @@ pub fn sift_cte_planner_replaces(n: NodeOpt<'_>) -> Result<bool, SiftError> {
 }
 pub(crate) fn prepare_filters_impl(q: NodeOpt<'_>, pr: bool) -> Result<*mut PgNode, SiftError> {
     let filters = run_prepare_filters(&mut PgCteHost::default(), q, pr)?;
-    pg_list_from(filters).map(NodePtr::node)
+    pg_list_from(filters).map(sift_pg_base::pg::borrow::PgRefOpt::as_ptr)
 }
 pub unsafe extern "C" fn sift_cte_probe_once_end(ob: bool) {
     planner_entry(|| probe_once_end_rs(ob))
@@ -215,11 +218,11 @@ pub unsafe extern "C" fn sift_cte_readers_raise_alike(
                 if let Some(full_join) = fj.cast::<bool>().as_mut() {
                     *full_join |= res.full_join_order;
                 }
-                sift_pg_base::guard::write_opt(fr.cast(), res.fence_rtes.cast::<PgList>());
-                sift_pg_base::guard::write_opt(dr.cast(), res.deferred_fence_rtes.cast::<PgList>());
+                sift_pg_base::guard::write_opt(fr.cast(), res.fence_rtes.as_ptr().cast::<PgList>());
+                sift_pg_base::guard::write_opt(dr.cast(), res.deferred_fence_rtes.as_ptr().cast::<PgList>());
             }
             if res.keep_mat {
-                sift_pg_base::guard::write_opt(mb.cast(), res.mat_barriers.cast::<PgList>());
+                sift_pg_base::guard::write_opt(mb.cast(), res.mat_barriers.as_ptr().cast::<PgList>());
             }
         }
         Ok(res.ok)

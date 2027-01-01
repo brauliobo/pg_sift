@@ -1,4 +1,4 @@
-use super::key_rels::{Expr, Rel, Root, raw};
+use super::key_rels::{Expr, Rel, Root};
 use super::{jsonpath, native};
 use crate::abi::consts::UPPERREL_GROUP_AGG;
 use crate::hooks::{pg_fields, sift_agg_forced, sift_rs_hash_combine64, sift_rs_live_outer_flags, sift_rs_store_attno};
@@ -63,10 +63,17 @@ pub fn live_paths(root: Root<'_>, stage: c_int, input: Rel<'_>, output: Rel<'_>,
             if outer {
                 let _ = crate::plan::rewrites::plan_paths::subquery_scope_upper_paths(root, input, output, extra);
             }
-            native::hooks(u64::from(outer), planner, stage as i64 as u64, left, right, raw(extra))?;
+            native::hooks(
+                u64::from(outer),
+                planner,
+                stage as i64 as u64,
+                left,
+                right,
+                extra.as_ptr().cast::<sift_abi::PgNode>(),
+            )?;
         }
         if flags & 2 != 0 {
-            native::hooks(2, planner, left, right, raw(extra), ptr::null_mut())?;
+            native::hooks(2, planner, left, right, extra.as_ptr().cast::<sift_abi::PgNode>(), ptr::null_mut())?;
         }
         Ok(())
     })
@@ -194,7 +201,7 @@ pub fn rel_par_plan_impl(
 /* ---- node_hash & list_hash ---- */
 pub fn node_hash_impl(expr: Expr<'_>) -> Result<u64, SiftError> {
     let Some(node) = expr else { return Ok(0) };
-    let n = raw(expr);
+    let n = expr.as_ptr().cast::<sift_abi::PgNode>();
     let tag = node_tag(crate::pg::planner_node(&n));
     let mut h = tag as u64;
     match tag {
@@ -262,21 +269,21 @@ pub(super) unsafe extern "C" fn jsonpath_lit(
     lit: *mut CLit,
 ) -> bool {
     ile_pg_entry!(false, {
-        let Some(value) = (unsafe { jsonpath::path_literal(v, vars)? }) else { return Ok(false) };
+        let Some(value) = (unsafe { jsonpath::path_literal(&*v, PgRef::from_raw(vars))? }) else { return Ok(false) };
         unsafe { *lit = value };
         Ok(true)
     })
 }
 
 pub(super) unsafe extern "C" fn jsonpath_key(v: *const sys::JsonPathItem) -> *mut c_char {
-    ile_pg_entry!(ptr::null_mut(), { unsafe { jsonpath::path_key(v) } })
+    ile_pg_entry!(ptr::null_mut(), { jsonpath::path_key(unsafe { &*v }).map(PgRefOpt::as_ptr) })
 }
 
 pub(super) unsafe extern "C" fn jsonpath_vars(vars: *const sys::Node, ok: *mut bool) -> *const sys::Jsonb {
     ile_pg_entry!(ptr::null(), {
         let object = jsonpath::variables(unsafe { PgRef::from_raw(vars) })?;
         unsafe { *ok = object.is_some() };
-        Ok(object.unwrap_or(ptr::null()))
+        Ok(object.flatten().as_ptr().cast_const())
     })
 }
 /* ---- session_dependent & packed_has_volatile ---- */

@@ -2,7 +2,7 @@ use crate::plan::abi::star::{
     CSiftStarCursor, CSiftStarProbe, SIFT_STAR_MAX_KEYS, SIFT_STAR_NULL_KEY_HASH, SSC_STR, star_date_to_ts_key,
     star_hash_bytes64, star_is_left, star_mix64, star_period,
 };
-use crate::plan::bridge::support::{bit_at, host_alloc_in, host_free_ptr};
+use crate::plan::bridge::support::bit_at;
 use crate::plan::star::probe::{
     DICT_CACHE_MAX, ProbeCell, dict_cache_valid, dict_hash_in_cache, free_cells, hash_first, key_slot, probe_cell,
     sift_star_probe_i64, slot_first, with_star_cache,
@@ -13,6 +13,7 @@ use sift_abi::agg::{SVEC_BOOL, SVEC_DICT32, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::CSiftStrView;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_core::sys::root::host_alloc_in;
 const PROBE_AHEAD: usize = 16;
 const PROBE_MEMO_SLOTS: usize = 256;
 const PROBE_MEMO_WORDS: usize = PROBE_MEMO_SLOTS / 64;
@@ -94,14 +95,14 @@ pub unsafe extern "C" fn sift_star_cursor_init(d_ptr: *const CSiftStarDim, cur_p
         let cur = &mut *cur_ptr;
         if d.nrng > 0 {
             cur.hit_cap = if d.rng_disjoint { 1 } else { d.nrng };
-            cur.hit = host_alloc_in(ptr::null_mut(), (cur.hit_cap as usize) * 4, false).cast();
+            cur.hit = host_alloc_in(ptr::null_mut(), (cur.hit_cap as usize) * 4, 8, false).cast();
         }
     }
 }
 pub unsafe extern "C" fn sift_star_cursor_free(cur_ptr: *mut CSiftStarCursor) {
     unsafe {
         let cur = &mut *cur_ptr;
-        host_free_ptr(cur.hit);
+        crate::c::sift_host_free(cur.hit);
         cur.hit = ptr::null_mut();
     }
 }
@@ -119,7 +120,8 @@ unsafe fn probe_hashed<const N: usize>(
             let m = (n - r0).min(PROBE_AHEAD as u32) as usize;
             for i in 0..m {
                 let r = r0 + i as u32;
-                if bit_at(p.active, r) {
+                if bit_at((!p.active.is_null()).then(|| crate::guard::opt_slice(p.active, ((r) as usize >> 6) + 1)), r)
+                {
                     if let Some(sl) = key_slot(d, p, r, &mut k[i]) {
                         #[cfg(target_arch = "x86_64")]
                         {
@@ -356,8 +358,10 @@ unsafe fn probe_memo_loop<const N: usize, const W: usize, const ALL_VALID: bool>
                 let mut nmiss = 0usize;
                 for i in 0..m {
                     let r = r0 + i as u32;
-                    if !bit_at(p.active, r)
-                        || !probe_memo_key_fast::<N, W, ALL_VALID>(cols, null_safe, count, r as usize, &mut key)
+                    if !bit_at(
+                        (!p.active.is_null()).then(|| crate::guard::opt_slice(p.active, ((r) as usize >> 6) + 1)),
+                        r,
+                    ) || !probe_memo_key_fast::<N, W, ALL_VALID>(cols, null_safe, count, r as usize, &mut key)
                     {
                         match_out[r as usize].write(0);
                         continue;
@@ -488,7 +492,8 @@ unsafe fn probe_dict_single(
             }
             let (mut hits, mask) = (0u32, d.ht_cap - 1);
             for r in 0..u32::from(p.n) {
-                if !bit_at(p.active, r) {
+                if !bit_at((!p.active.is_null()).then(|| crate::guard::opt_slice(p.active, ((r) as usize >> 6) + 1)), r)
+                {
                     match_out[r as usize].write(0);
                     continue;
                 }
@@ -543,7 +548,12 @@ unsafe fn probe_single_int<T: Copy>(
             }
         } else {
             for r in 0..n {
-                let row = if !all_active && !bit_at(p.active, r as u32) {
+                let row = if !all_active
+                    && !bit_at(
+                        (!p.active.is_null())
+                            .then(|| crate::guard::opt_slice(p.active, ((r as u32) as usize >> 6) + 1)),
+                        r as u32,
+                    ) {
                     0
                 } else if !all_valid && !v.valid_at(r) {
                     sift_star_probe_i64(d, 0, false)
@@ -617,7 +627,13 @@ pub unsafe fn sift_rs_star_probe(
         };
         let mut hits = 0u32;
         for r in 0..u32::from(p.n) {
-            let m = first_match(d, p, bit_at(p.active, r), r, &mut cur);
+            let m = first_match(
+                d,
+                p,
+                bit_at((!p.active.is_null()).then(|| crate::guard::opt_slice(p.active, ((r) as usize >> 6) + 1)), r),
+                r,
+                &mut cur,
+            );
             match_out[r as usize].write(m);
             hits += u32::from(m != 0);
         }
@@ -638,12 +654,18 @@ pub unsafe extern "C" fn sift_star_expand(
         let (n, mut out) = (u32::from(p.n), 0u32);
         while cur.row < n && out < cap {
             let r = cur.row;
-            if !bit_at(p.active, r) {
+            if !bit_at((!p.active.is_null()).then(|| crate::guard::opt_slice(p.active, ((r) as usize >> 6) + 1)), r) {
                 cur.row += 1;
                 continue;
             }
             if !cur.in_row {
-                cur.chain = first_match(d, p, bit_at(gate, r), r, cur);
+                cur.chain = first_match(
+                    d,
+                    p,
+                    bit_at((!gate.is_null()).then(|| crate::guard::opt_slice(gate, ((r) as usize >> 6) + 1)), r),
+                    r,
+                    cur,
+                );
                 cur.in_row = true;
                 if cur.chain == 0 {
                     if star_is_left(&d.shape) {

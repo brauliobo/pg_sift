@@ -4,7 +4,6 @@ use crate::plan::abi::star::{
     SSC_F64, SSP_EXACT, SSP_NONE, SSP_RANGE, SSP_RANGE_LIST, star_anti, star_exact_max, star_keeps_fact, star_period,
     star_range_list_max,
 };
-use crate::plan::bridge::support::output_slots;
 use crate::plan::consts::SSC_INT;
 use crate::plan::star::dense::star_dense_slots;
 use core::ffi::c_int;
@@ -171,7 +170,7 @@ fn period_push(ranges: &[(i64, i64)]) -> Result<CSiftStarPush, SiftError> {
     let out =
         crate::plan::host::pg::alloc((nr * core::mem::size_of::<CSiftStarRange>()) as u64)?.cast::<CSiftStarRange>();
     // SAFETY: the checked allocation above supplies nr fresh, aligned range slots.
-    let slots = unsafe { output_slots(out, nr) };
+    let slots = unsafe { crate::guard::opt_slice_mut(out.cast::<core::mem::MaybeUninit<CSiftStarRange>>(), nr) };
     for (slot, &(lo, hi)) in slots.iter_mut().zip(ranges) {
         slot.write(CSiftStarRange { lo, hi });
     }

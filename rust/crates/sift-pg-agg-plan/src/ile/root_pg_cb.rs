@@ -6,7 +6,7 @@ use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{TAG_FUNCEXPR, TAG_OPEXPR, TAG_QUERY, list_first, list_len, node_tag, u64_ptr};
 use crate::pg::planner_node;
-use crate::plan::bridge::ast_helpers::collect_subqueries_impl;
+use crate::plan::bridge::ast_helpers::subqueries;
 use crate::plan::host::client::{bitmap, fd_get, fd_set_ptr};
 use crate::plan::host::fields::{FD_RANGETBLENTRY_FUNCTIONS, FD_RANGETBLENTRY_JOINALIASVARS};
 use crate::plan::host::pg::bms_free;
@@ -98,7 +98,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             }
             36 => {
                 let expr = PgRef::from_raw(u64_ptr(a));
-                out[0] = u64::from(super::jsonpath::variables(expr)?.is_some_and(|vars| vars.is_null()));
+                out[0] = u64::from(super::jsonpath::variables(expr)?.is_some_and(|vars| vars.is_none()));
             }
             38 => {
                 out[0] = u64::from(a != 0 && b != 0 && cstr_or_empty(u64_ptr(a)) == cstr_or_empty(u64_ptr(b)));
@@ -164,7 +164,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             }
             61 => out[0] = leaf::check_constraints(a)?,
             62 => out[0] = leaf::fetch_rte(crate::pg::node_ptr(a), b)?,
-            63 => out[0] = u64_p(collect_subqueries_impl(PgRef::from_raw(crate::pg::node_ptr(a)))?),
+            63 => out[0] = u64_p(subqueries(PgRef::from_raw(crate::pg::node_ptr(a)), true)?.as_ptr()),
             77 => match c {
                 1 => out[0] = u64::from(bitmap(u64_ptr(b)).member(a as i32)),
                 2 => out[0] = leaf::bitmap_subset(crate::pg::node_ptr(a), b)?,

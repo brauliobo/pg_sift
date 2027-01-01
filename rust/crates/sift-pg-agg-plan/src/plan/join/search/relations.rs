@@ -218,10 +218,8 @@ pub(crate) fn batch_path_rows(path: PgRef<'_, sys::Path>) -> Result<f64, SiftErr
         let (mask, cp) = host::ext::tail::custom_path(path.node())?;
         if mask & 1 != 0 {
             let packed = cp.custom_private().and_then(|node| node.list()).and_then(|list| list.get(0));
-            let spec = crate::ile::host_spec::spec_unpack_impl(
-                packed.map_or(core::ptr::null_mut(), |n| n.as_ptr().cast()),
-                core::ptr::null_mut(),
-            )?;
+            let spec =
+                crate::ile::host_spec::unpack_spec(packed.and_then(|n| n.list()).unwrap_or_default(), None)?.as_ptr();
             // SAFETY: unpack owns the spec until the matching free.
             let numeric = crate::hooks::sift_agg_has_numeric_paths(unsafe { spec.as_ref() });
             crate::plan::host::inlines::sift_agg_spec_free(spec.cast())?;

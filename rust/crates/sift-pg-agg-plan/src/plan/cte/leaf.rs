@@ -6,7 +6,6 @@ use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
 pub use sift_plan_ir::cte_leaf_consts::*;
 
-use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::host::{pg, snapshot};
 use core::ffi::c_char;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -113,7 +112,7 @@ pub struct FoldedCache<'pg> {
 
 pub fn with_folded_cache_mut<'pg, R>(cache_ptr: NodeOpt<'pg>, f: impl FnOnce(&mut FoldedCache<'pg>) -> R) -> Option<R> {
     // SAFETY: `cache_ptr` was created by `folded_cache_new` in the active PG memory context.
-    unsafe { cache_ptr.cast::<FoldedCache<'pg>>().as_mut() }.map(f)
+    unsafe { cache_ptr.as_ptr().cast::<FoldedCache<'pg>>().as_mut() }.map(f)
 }
 
 #[derive(Debug)]
@@ -136,12 +135,12 @@ pub struct JoinOriginsRs<'pg> {
 
 pub(super) fn with_join_origins<'pg, R>(ptr: NodeOpt<'pg>, f: impl FnOnce(&JoinOriginsRs<'pg>) -> R) -> Option<R> {
     // SAFETY: `ptr` was created by `join_origins_new` in the active PG memory context.
-    unsafe { ptr.cast::<JoinOriginsRs<'pg>>().as_ref() }.map(f)
+    unsafe { ptr.as_ptr().cast::<JoinOriginsRs<'pg>>().as_ref() }.map(f)
 }
 
 pub fn with_join_origins_mut<'pg, R>(ptr: NodeOpt<'pg>, f: impl FnOnce(&mut JoinOriginsRs<'pg>) -> R) -> Option<R> {
     // SAFETY: `ptr` was created by `join_origins_new` in the active PG memory context.
-    unsafe { ptr.cast::<JoinOriginsRs<'pg>>().as_mut() }.map(f)
+    unsafe { ptr.as_ptr().cast::<JoinOriginsRs<'pg>>().as_mut() }.map(f)
 }
 
 // =========================================================================
@@ -194,7 +193,7 @@ pub fn p_list_slice<'a>(l: *const PgNode) -> &'a [*mut PgNode] {
 }
 
 pub fn child<'pg>(node: NodeOpt<'pg>, field: u16) -> NodeOpt<'pg> {
-    unsafe { borrow_node(ap_host::field_pointer(node.node(), field)) }
+    unsafe { borrow_node(ap_host::field_pointer(node.as_ptr(), field)) }
 }
 pub fn is_adaptive_routing_active() -> bool {
     ADAPTIVE_ROUTING_ACTIVE.load(Ordering::Relaxed)
@@ -235,7 +234,7 @@ pub fn p_list_nth_oid(l: *const PgNode, i: usize) -> u32 {
     crate::plan::host::client::list_oid(l.cast(), i as i64) as u32
 }
 pub fn p_list_member_ptr(l: NodeOpt<'_>, v: NodeOpt<'_>) -> bool {
-    ap_host::contains_ptr(l.cast(), v.node()) != 0
+    ap_host::contains_ptr(l.as_ptr().cast(), v.as_ptr()) != 0
 }
 pub fn p_bms_member(b: *const PgNode, x: i32) -> bool {
     x >= 0 && ap_host::bitmap(b.cast_mut().cast()).member(x)
@@ -251,9 +250,11 @@ pub(crate) fn node_list(node: NodeOpt<'_>) -> sift_pg_base::pg::borrow::PgListRe
     if let Some(list) = node {
         assert_eq!(node_tags(list.as_ptr()).0, sift_pg_sys::pg::NodeTag::T_List.0 as u32);
     }
-    unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(node.cast()) }
+    unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(node.as_ptr().cast()) }
 }
 
 pub fn p_list_vec<'pg>(l: NodeOpt<'pg>) -> Vec<NodeOpt<'pg>> {
     node_list(l).iter().collect()
 }
+
+use sift_pg_base::pg::borrow::PgRefOpt;

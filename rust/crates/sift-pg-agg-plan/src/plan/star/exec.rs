@@ -4,7 +4,8 @@ use crate::plan::abi::star::{
     CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_NULL_KEY_HASH, SSC_F64, SSC_STR, maxalign, star_dense_shape, star_mix64,
     star_period, star_preserves_dim,
 };
-use crate::plan::bridge::support::{host_alloc_in, host_free_ptr, host_realloc_ptr};
+use sift_pg_core::sys::root::host_alloc_in;
+
 use crate::plan::consts::{MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE, SSC_INT};
 use crate::plan::star::dense::{
     arena_grown_of, sift_star_dense_free, sift_star_dense_put, sift_star_dense_reserve, star_dense_slots,
@@ -123,9 +124,9 @@ impl<T> StarColumn for *mut T {
         let bytes = count * size_of::<T>();
         unsafe {
             *self = if self.is_null() {
-                host_alloc_in(ptr::null_mut(), bytes, false)
+                host_alloc_in(ptr::null_mut(), bytes, 8, false)
             } else {
-                host_realloc_ptr(self.cast(), bytes)
+                crate::c::sift_host_realloc(self.cast(), ptr::null_mut(), (bytes).max(1), ptr::null_mut())
             }
             .cast();
         }
@@ -138,9 +139,15 @@ unsafe fn arena_put(d: &mut CSiftStarDim, bytes: &[u8]) -> u64 {
         let cap = arena_grown_of(d, u64::from(len));
         if cap != d.arena_cap {
             d.arena = if d.arena.is_null() {
-                host_alloc_in(ptr::null_mut(), cap as usize, false).cast()
+                host_alloc_in(ptr::null_mut(), cap as usize, 8, false).cast()
             } else {
-                host_realloc_ptr(d.arena.cast(), cap as usize).cast()
+                crate::c::sift_host_realloc(
+                    d.arena.cast(),
+                    core::ptr::null_mut(),
+                    (cap as usize).max(1),
+                    core::ptr::null_mut(),
+                )
+                .cast()
             };
             d.arena_cap = cap;
         }
@@ -338,10 +345,10 @@ fn range_index(d: &mut CSiftStarDim) {
         let rng_size = nrng.max(1).next_power_of_two();
         d.rng_size = rng_size;
         let n_alloc = (nrng as usize).max(1);
-        d.rng_ord = host_alloc_in(ptr::null_mut(), n_alloc * 4, false).cast();
-        d.rng_lo = host_alloc_in(ptr::null_mut(), n_alloc * 8, false).cast();
-        d.rng_hi = host_alloc_in(ptr::null_mut(), n_alloc * 8, false).cast();
-        d.rng_max = host_alloc_in(ptr::null_mut(), 2 * (rng_size as usize) * 8, false).cast();
+        d.rng_ord = host_alloc_in(ptr::null_mut(), n_alloc * 4, 8, false).cast();
+        d.rng_lo = host_alloc_in(ptr::null_mut(), n_alloc * 8, 8, false).cast();
+        d.rng_hi = host_alloc_in(ptr::null_mut(), n_alloc * 8, 8, false).cast();
+        d.rng_max = host_alloc_in(ptr::null_mut(), 2 * (rng_size as usize) * 8, 8, false).cast();
         d.rng_disjoint = true;
         for i in 0..(rng_size as usize) {
             let v = if i < ps.len() { ps[i].hi } else { i64::MIN };
@@ -378,10 +385,10 @@ fn key_index_room_n(d: &mut CSiftStarDim, need_rows: u32, rehash_n: u32) {
             (u64::from(d.ht_cap) * 2).max(16)
         }
         .max(min_cap.next_power_of_two());
-        host_free_ptr(d.head);
+        crate::c::sift_host_free(d.head);
         d.head = ptr::null_mut();
         d.ht_cap = cap as u32;
-        d.head = host_alloc_in(ptr::null_mut(), (d.ht_cap as usize) * 4, true).cast();
+        d.head = host_alloc_in(ptr::null_mut(), (d.ht_cap as usize) * 4, 8, true).cast();
         d.bytes = table_bytes(&d.shape, d.cap, d.nrows, d.arena_cap, d.ht_cap);
         d.peak_bytes = d.peak_bytes.max(d.bytes);
         let mask = d.ht_cap - 1;
@@ -550,7 +557,7 @@ pub unsafe fn sift_rs_star_dim_finish(d: &mut CSiftStarDim) -> Result<(), SiftEr
     unsafe {
         if star_preserves_dim(d.shape.mode) {
             let mb = (d.nrows as usize).div_ceil(64) * 8;
-            d.matched = host_alloc_in(ptr::null_mut(), mb, true).cast();
+            d.matched = host_alloc_in(ptr::null_mut(), mb, 8, true).cast();
         }
         if !d.dense && star_period(d.shape.mode) {
             range_index(d);
@@ -564,8 +571,8 @@ pub unsafe fn sift_rs_star_dim_finish(d: &mut CSiftStarDim) -> Result<(), SiftEr
         } else {
             let ht_cap = (2 * d.nrows).max(16).next_power_of_two();
             d.ht_cap = ht_cap;
-            d.head = host_alloc_in(ptr::null_mut(), (ht_cap as usize) * 4, true).cast();
-            d.next = host_alloc_in(ptr::null_mut(), (d.nrows as usize).max(1) * 4, true).cast();
+            d.head = host_alloc_in(ptr::null_mut(), (ht_cap as usize) * 4, 8, true).cast();
+            d.next = host_alloc_in(ptr::null_mut(), (d.nrows as usize).max(1) * 4, 8, true).cast();
             let (mask, mut inserted) = (ht_cap - 1, 0u32);
             for i in (0..d.nrows).rev() {
                 if (i & 1023) == 0 && sift_host_interrupt_pending() {
@@ -626,24 +633,24 @@ pub unsafe extern "C" fn sift_star_dim_view(
 pub unsafe fn sift_rs_star_dim_free_buffers(d: &mut CSiftStarDim) {
     unsafe {
         for c in 0..ncols_of(&d.shape) {
-            host_free_ptr(d.col[c]);
-            host_free_ptr(d.null[c]);
-            host_free_ptr(d.len[c]);
+            crate::c::sift_host_free(d.col[c]);
+            crate::c::sift_host_free(d.null[c]);
+            crate::c::sift_host_free(d.len[c]);
         }
-        host_free_ptr(d.arena);
-        host_free_ptr(d.lo);
-        host_free_ptr(d.hi);
-        host_free_ptr(d.period_ok);
+        crate::c::sift_host_free(d.arena);
+        crate::c::sift_host_free(d.lo);
+        crate::c::sift_host_free(d.hi);
+        crate::c::sift_host_free(d.period_ok);
         if !d.rng_ord.is_null() {
-            host_free_ptr(d.rng_ord);
-            host_free_ptr(d.rng_lo);
-            host_free_ptr(d.rng_hi);
-            host_free_ptr(d.rng_max);
+            crate::c::sift_host_free(d.rng_ord);
+            crate::c::sift_host_free(d.rng_lo);
+            crate::c::sift_host_free(d.rng_hi);
+            crate::c::sift_host_free(d.rng_max);
         }
-        host_free_ptr(d.head);
-        host_free_ptr(d.next);
-        host_free_ptr(d.exact);
-        host_free_ptr(d.matched);
+        crate::c::sift_host_free(d.head);
+        crate::c::sift_host_free(d.next);
+        crate::c::sift_host_free(d.exact);
+        crate::c::sift_host_free(d.matched);
         sift_star_dense_free(d);
         *d = sift_pg_base::zero::FromZeros::new_zeroed();
     }

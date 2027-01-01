@@ -82,7 +82,11 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             9 => return join_host::structs::operator(sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(a))),
             10 => out[0] = join_host::structs::expression_type(sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(a)))?[0],
             11 => out[0] = join_host::variables(p_u64(a), p_u64(b), 0)?[0],
-            12 => out[0] = u64_p(crate::plan::bridge::ast_helpers::plain_var_impl(p_u64(a))),
+            12 => {
+                out[0] = u64_p(crate::pg::node_raw(crate::plan::bridge::ast_helpers::plain_var_impl(
+                    sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(a)),
+                )))
+            }
             13 => out[0] = u64_p(crate::plan::host::inlines::sift_strip_relabel_const(p_u64(a))),
             14 => out[0] = crate::plan::host::pg::ast_volatile(crate::pg::node_ptr(a))?,
             15 => out[0] = crate::plan::host::pg::ast_has_vars(crate::pg::node_ptr(a))?,

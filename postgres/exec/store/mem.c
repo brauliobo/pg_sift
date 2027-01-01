@@ -464,28 +464,6 @@ static inline uint64 ile_stmt(int k, void *p) {
 	return 0;
 }
 static const SiftHybridStore agg_text_store = {.host = SIFT_HYB_HOST_TABLE};
-SiftStatus sift_ile_alloc(MemoryContext ctx, uint64 size, bool zero, uint64 *out, SiftErrBuf *err)
-{
-	SiftStatus	status;
-	MemoryContext mcx = ctx ? ctx : CurrentMemoryContext;
-
-	if (likely(size <= MaxAllocSize))
-	{
-		void	   *p = sift_host_alloc((HostMemCtx *) mcx, NULL, size, 0, zero, err);
-
-		if (likely(p != NULL))
-		{
-			out[0] = U(p);
-			return SIFT_STATUS_OK;
-		}
-	}
-	SIFT_HOST_TRY(err, status)
-	{
-		out[0] = U(MemoryContextAllocExtended(mcx, size, zero ? MCXT_ALLOC_ZERO : 0));
-	}
-	SIFT_HOST_CATCH();
-	return status;
-}
 
 SiftStatus
 sift_ile_free(void *arg0, uint64 *out, SiftErrBuf *err)

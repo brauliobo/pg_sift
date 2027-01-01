@@ -5,7 +5,6 @@ use crate::hooks::{fold_ext_row, group_sum_f64_batch, sift_rs_group_ext_plain};
 use crate::hooks::{
     group_dist_tiers, group_filter_take, sift_rs_group_dist_fused_plain, sift_rs_group_dist_plain, vec_int_at,
 };
-use crate::plan::bridge::support::initialized_slot;
 use crate::plan::node::ca;
 use core::ptr;
 use sift_abi::acc::{Acc, FoldErr};
@@ -46,7 +45,7 @@ fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
 fn argext_cmp_key(cmp: &CSiftVec, r: usize) -> u64 {
     unsafe {
         match cmp.ty() {
-            SVEC_BOOL => ord_u64_of_i64(i64::from(*initialized_slot(cmp.data_mut_ptr().cast::<u8>(), r) != 0)),
+            SVEC_BOOL => ord_u64_of_i64(i64::from(*cmp.data_mut_ptr().cast::<u8>().add(r) != 0)),
             SVEC_I32 => {
                 let v = core::ptr::read_unaligned(cmp.data_mut_ptr().cast::<i32>().add(r));
                 ord_u64_of_i64(i64::from(v))
@@ -66,11 +65,11 @@ fn wide_row_inner(acc: &mut Acc, v: &CSiftVec, r: usize) -> Result<(), SiftError
     unsafe {
         let res = match v.ty() {
             SVEC_NUM256 => {
-                let limbs = initialized_slot(v.data_mut_ptr().cast::<[u64; 4]>(), r);
+                let limbs = &*v.data_mut_ptr().cast::<[u64; 4]>().add(r);
                 acc.add_wide([limbs[0], limbs[1], limbs[2]])
             }
             SVEC_NUM128 => {
-                let s = *initialized_slot(v.data_mut_ptr().cast::<sift_abi::ffi::CSiftI128>(), r);
+                let s = *v.data_mut_ptr().cast::<sift_abi::ffi::CSiftI128>().add(r);
                 acc.add_wide_int((i128::from(s.hi) << 64) | i128::from(s.lo))
             }
             _ => acc.add_wide_int(i128::from(vec_int_at(v, r))),
@@ -288,7 +287,7 @@ pub unsafe fn plain_batch_inner(
                             acc_c.set_f64(sum);
                         } else if !group_sum_f64_batch(acc_c, values, mk, n_raw) {
                             for_each_set_row(selected, n_raw, |r| {
-                                acc_c.add_f64(*initialized_slot(values, r), nan);
+                                acc_c.add_f64(*values.add(r), nan);
                                 Ok(())
                             })?;
                         }

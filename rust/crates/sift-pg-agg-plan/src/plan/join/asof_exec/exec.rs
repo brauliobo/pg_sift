@@ -194,7 +194,7 @@ fn merge_open(st: &mut AggAsofState, estate_r: PgRef<'_, sift_pg_sys::pg::Node>)
     let ist = st.hdr[5] != 0;
     let rel = join_host::open_table_or_index(u64::from(ioid), u64::from(!ist))?;
     let snap = join_host::structs::tail::executor(crate::pg::planner_node(&estate), 0)?.1;
-    crate::ile::keys_src::source_enter_impl(rel.cast(), ist, snap.cast())?;
+    crate::ile::keys_src::source_enter_impl(unsafe { &*rel.cast() }, ist, unsafe { &*snap.cast() })?;
     unsafe {
         if ist {
             sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_input_init_table(&raw mut inp, rel.cast()))?;

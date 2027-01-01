@@ -18,7 +18,6 @@ use crate::plan::abi::star::{
     CSiftStarProbe, CSiftStarRow, SIFT_STAR_MAX_KEYS, SIFT_STAR_NULL_KEY_HASH, SSC_F64, SSC_STR, star_anti,
     star_date_to_ts_key, star_hash_bytes64, star_keeps_fact, star_mix64, star_period,
 };
-use crate::plan::bridge::support::host_free_ptr;
 use crate::plan::star::exec::sift_star_row_hash;
 use crate::plan::views::StarDimView;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
@@ -209,7 +208,7 @@ impl Default for ProbeCell {
 pub unsafe fn free_cells(cells: &mut [ProbeCell], n: usize) {
     for c in cells.iter_mut().take(n) {
         // SAFETY: frees wire if non-null.
-        unsafe { host_free_ptr(c.wire) };
+        unsafe { crate::c::sift_host_free(c.wire) };
         c.wire = ptr::null_mut();
     }
 }
@@ -610,7 +609,7 @@ pub unsafe fn sift_star_probe_part(sh: &CSiftStarShape, p: &CSiftStarProbe, r: u
                 hash_probe_cell(&*p.key[k], r, sh.kcls[k], &c)
             };
             if !c.wire.is_null() {
-                host_free_ptr(c.wire);
+                crate::c::sift_host_free(c.wire);
             }
             h = star_mix64(h.wrapping_mul(31).wrapping_add(kh));
         }

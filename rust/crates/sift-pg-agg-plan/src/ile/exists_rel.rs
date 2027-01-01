@@ -1,11 +1,9 @@
-use super::key_rels::{Clause, Expr, Rel, Root, may_raise, raw, raw_root};
+use super::key_rels::{Clause, Expr, Rel, Root, may_raise};
 use super::native;
 use super::safety::planned_query_may_raise_impl;
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
 use crate::ile::leaf;
-use crate::ile::pg::{
-    MutAction, copy_object, list_append, own_column, pg_globals, remap_var, reset_subquery, tree_mutate,
-};
+use crate::ile::pg::{MutAction, list_append, own_column, pg_globals, remap_var, reset_subquery, tree_mutate};
 use crate::plan::abi::join::CSiftAggJoinShape;
 use crate::plan::abi::rewrite::AGG_REFUSE_JSON_ORDER;
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
@@ -18,9 +16,10 @@ use crate::plan::join::search::exports::join_dim_rel_ok;
 use crate::plan::pb::refuse::single_refused;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::PgNode;
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
-use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::{
     PgBox,
     borrow::{PgListRef, PgRef},
@@ -38,9 +37,9 @@ fn local_column(var: PgRef<'_, pg::Var>, relid: u32) -> bool {
 }
 fn remap_single_var(node: PgRef<'_, Node>, from: u32) -> Result<Expr<'_>, SiftError> {
     let mut valid = true;
-    let out = tree_mutate(raw(Some(node)), false, 0, |cur| {
+    let out = tree_mutate(Some(node), false, 0, |cur| {
         let Some(expr) = cur else { return Err(SiftError::invariant("the mutator visits a node")) };
-        let cur = raw(Some(expr));
+
         if let Some(var) = expr.cast::<pg::Var>() {
             if local_column(var, from) {
                 let mut copy = PgBox::copy_of(var)?;
@@ -49,7 +48,7 @@ fn remap_single_var(node: PgRef<'_, Node>, from: u32) -> Result<Expr<'_>, SiftEr
             }
         } else if let Some(param) = expr.cast::<pg::Param>() {
             if param.paramkind() == pg::ParamKind::PARAM_EXTERN {
-                return Ok(MutAction::replace(copy_object(cur)?));
+                return Ok(MutAction::Replace(Some(sift_pg_base::pg::exprs::copy(expr)?)));
             }
         } else if !matches!(
             expr.tag(),
@@ -58,10 +57,9 @@ fn remap_single_var(node: PgRef<'_, Node>, from: u32) -> Result<Expr<'_>, SiftEr
             return Ok(MutAction::Recurse);
         }
         valid = false;
-        Ok(MutAction::replace(ptr::null_mut()))
+        Ok(MutAction::Replace(None))
     })?;
-    // SAFETY: the copied expression lives in the planner context.
-    Ok(if valid { unsafe { PgRef::from_raw(out.cast()) } } else { None })
+    Ok(if valid { out } else { None })
 }
 fn only_relation(root: Root<'_>, node: PgRef<'_, Node>, relid: u32) -> Result<bool, SiftError> {
     let rels = planner::varnos(Some(root), node)?;
@@ -90,7 +88,7 @@ fn rel_key_side<'a>(
     }
     if may_raise(Some(side))?
         || planner::is_volatile(Some(side))?
-        || !pgexpr_plan_ok(raw_root(root), side.as_ptr().cast())?
+        || !pgexpr_plan_ok(root.as_ptr().cast::<sift_abi::HostPlannerInfo>(), side.as_ptr().cast())?
     {
         return Ok(None);
     }
@@ -172,10 +170,10 @@ fn add_rel_equi_keys<'a>(
         if matches!(action, EXISTS_REL_ACT_EQUI_A | EXISTS_REL_ACT_EQUI_B) {
             let key = key.ok_or_else(|| SiftError::invariant("missing equality key"))?;
             let eff_op = if key.left { opno } else { native_ast::commutator(opno)? as u32 };
-            let probe = raw(Some(key.probe));
+            let probe = key.probe.as_ptr();
             let role = expr_role_impl(sh, Some(key.probe), false)?;
             let plain = key.probe.tag() == pg::NodeTag::T_Var;
-            let usable = plain || pgexpr_plan_ok(raw_root(root), probe.cast())?;
+            let usable = plain || pgexpr_plan_ok(root.as_ptr().cast::<sift_abi::HostPlannerInfo>(), probe.cast())?;
             if exists_rel_probe_ok(eff_op, role, at, plain, usable)
                 && add_key_expr_mode(
                     &mut sh.dim[dim],
@@ -198,16 +196,24 @@ fn add_rel_equi_keys<'a>(
         }
         match action {
             EXISTS_REL_ACT_PUSH_BASE => {
-                let copy = tree_mutate(raw(Some(cl)), false, 0, |part| {
+                let copy = tree_mutate(Some(cl), false, 0, |part| {
                     let Some(mut var) = own_column(part)? else { return Ok(MutAction::Recurse) };
                     remap_var(&mut var, Some(sub_relid), None, None);
                     Ok(MutAction::put(var))
                 })?;
-                let ri = native::change_ptr(raw_root(root), 8, copy, 0)?;
+                let ri = native::change_ptr(
+                    root.as_ptr().cast::<sift_abi::HostPlannerInfo>(),
+                    8,
+                    copy.as_ptr().cast::<sift_abi::PgNode>(),
+                    0,
+                )?;
                 // SAFETY: make_simple_restrictinfo returns a new planner restriction.
                 base.push(unsafe { planner::live(ri)? });
             }
-            EXISTS_REL_ACT_ADD_ON => sh.dim[dim].on = list_append(sh.dim[dim].on, raw(Some(restriction.node())))?,
+            EXISTS_REL_ACT_ADD_ON => {
+                sh.dim[dim].on =
+                    crate::plan::host::pg::append(sh.dim[dim].on.cast(), restriction.as_ptr().cast())?.cast()
+            }
             EXISTS_REL_ACT_SKIP_LATER_DIM => {}
             _ => return Ok(false),
         }
@@ -262,7 +268,7 @@ pub(super) fn exists_plain_rel_dim_impl<'a>(
     let natts = tw[1] as i32;
     let desc = crate::pg::node_ptr(tw[2]);
     let mut first_not_null = None;
-    let mut tlist: *mut PgList = ptr::null_mut();
+    let mut tlist = sift_pg_base::pg::borrow::PgListRef::NIL;
     for att in 1..=natts {
         let aw = native::close_raw(5, desc, att as u64)?;
         let ex = if aw[1] != 0 {
@@ -280,7 +286,7 @@ pub(super) fn exists_plain_rel_dim_impl<'a>(
             (leaf::attribute_name(desc, att as u64)?).cast()
         };
         let te = native::state_ptr(ex, 8, att as u64, aname.cast(), 0)?;
-        tlist = list_append(tlist, te)?;
+        tlist = list_append(tlist, unsafe { PgRef::from_raw(te.cast()) })?;
     }
     leaf::close_table(tbl, NO_LOCK as u64)?;
     let mut own = PgBox::copy_of(rte)?;
@@ -288,9 +294,14 @@ pub(super) fn exists_plain_rel_dim_impl<'a>(
     own.perminfoindex = u32::from(rte.perminfoindex() > 0);
     let perms = planner::copied_permissions(sub_home, rte)?;
     let qrte = own.into_raw().cast::<PgNode>();
-    let dq = single_rel_query_impl(qrte, perms.cast(), u64_p(raw(quals)), tlist.cast())?;
+    let dq = single_rel_query_impl(
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(qrte) },
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(perms.cast()) },
+        u64_p(quals.as_ptr().cast::<sift_abi::PgNode>()),
+        tlist,
+    )?;
     // SAFETY: the planner state, the new query and the entry it is named after are live.
-    let planned = unsafe { planner::plan_subquery(root, planner::live(dq)?, planner::entry_name(rte)?)? };
+    let planned = planner::plan_subquery(root, dq, planner::entry_name(rte)?)?;
     let sub: *mut sift_abi::PgNode = planned.as_ptr().cast();
     if planned_query_may_raise_impl(crate::pg::required_node(&sub.cast())?)? {
         single_refused(AGG_REFUSE_JSON_ORDER, SAGG_RCAT_EVAL_ORDER, "plain relation lookup subquery may raise")?;
@@ -357,19 +368,19 @@ pub(super) fn exists_plain_rel_dim_impl<'a>(
         };
         planner::add_new_to_target(target, exprs::copy(anti_var)?)?;
         let nt = native::make_ptr(8, 1, anti_var.as_ptr(), 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
-        let ri = native::change_ptr(raw_root(root), 8, nt, 0)?;
+        let ri = native::change_ptr(root.as_ptr().cast::<sift_abi::HostPlannerInfo>(), 8, nt, 0)?;
         // SAFETY: the new restriction belongs to the root planner.
         joined = PlainRelDim::Anti(unsafe { planner::live(ri)? });
     }
     let dim = crate::ile::pg::make_subquery_dim_rel(root, rel, relid, target, planned)?;
     let g = pg_globals()?;
     let tot = exists_rel_subquery_cost(subpath.total_cost(), subpath.rows(), g.cpu_tuple_cost);
-    leaf::subquery_path(dim, subpath.as_ptr().cast(), tot)?;
+    leaf::subquery_path(dim.as_ptr().cast(), subpath.as_ptr().cast(), tot)?;
     let rrte = native::rte_ptr(root.as_ptr().cast(), u64::from(relid))?;
-    reset_subquery(rrte);
-    jd.rel = dim.cast();
+    reset_subquery(unsafe { &mut *rrte.cast() });
+    jd.rel = dim.as_ptr().cast();
     jd.lateral = false;
-    if !join_dim_rel_ok(root, unsafe { sift_pg_base::pg::planner::live(dim)? }, ndims as i32)? {
+    if !join_dim_rel_ok(root, dim, ndims as i32)? {
         single_refused(AGG_REFUSE_JOIN, SAGG_RCAT_BUDGET, "plain relation lookup dimension exceeds memory budget")?;
         return Ok(PlainRelDim::Refused);
     }

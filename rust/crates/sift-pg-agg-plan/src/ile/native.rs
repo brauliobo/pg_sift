@@ -65,12 +65,6 @@ macro_rules! leaf {
     };
 }
 
-leaf!(sift_ile_alloc(arg0: Ptr, arg1: u64, arg2: bool), err; alloc_ptr -> Ptr = |out| out[0] as Ptr);
-#[inline]
-pub(crate) fn append_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
-    // SAFETY: `arg0` is a PG `List*` (or null) and `arg1` is a list element pointer.
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend(arg0.cast(), arg1.cast()).cast()) }
-}
 #[inline]
 pub(super) fn append_int_ptr(arg0: NodeOpt<'_>, arg1: impl HostWord) -> Result<Ptr, SiftError> {
     unsafe { pg_try_call(|| server::lappend_int(arg0.as_ptr().cast(), arg1.word() as c_int).cast()) }
@@ -427,10 +421,13 @@ pub(super) fn clauses_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
     host_pg::ast_actual_clauses(arg0, 0)
 }
 pub(super) fn cons_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
-    crate::plan::bridge::pg::lcons(arg0, u64_p(arg1))
+    Ok(crate::pg::node_raw(crate::plan::bridge::pg::lcons(
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(arg0) },
+        u64_p(arg1),
+    )?))
 }
-pub(super) fn string_ptr(arg0: *const sift_abi::PgNode) -> Result<Ptr, SiftError> {
-    host_pg::make_string(arg0.cast_mut(), 1)
+pub(super) fn string_ptr(arg0: &core::ffi::CStr) -> Result<Ptr, SiftError> {
+    host_pg::make_string(arg0.as_ptr().cast_mut().cast(), 1)
 }
 pub(super) fn varnos_ptr(arg0: NodeOpt<'_>, arg1: NodeOpt<'_>) -> Result<Ptr, SiftError> {
     host_pg::ast_varnos(arg1.as_ptr(), arg0.as_ptr())
@@ -450,9 +447,7 @@ pub(super) fn copy_list_ptr(arg0: NodeOpt<'_>) -> Result<Ptr, SiftError> {
 pub(super) fn current() -> Result<Ptr, SiftError> {
     Ok(unsafe { mcxt::mcxt_current().cast() })
 }
-pub(super) fn plain_var_ptr(arg0: *const sift_abi::PgNode) -> Result<Ptr, SiftError> {
-    Ok(crate::plan::bridge::ast_helpers::plain_var_impl(arg0.cast_mut()))
-}
+
 pub(super) fn string_value_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
     Ok(unsafe { sys::pg_str_value(arg0.cast()).cast() })
 }

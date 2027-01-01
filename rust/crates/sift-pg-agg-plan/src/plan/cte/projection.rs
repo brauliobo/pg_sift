@@ -2,7 +2,7 @@
 use super::leaf::child;
 use crate::pg::NodeOpt;
 
-use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost, pg_contain_volatile};
+use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::leaf::{
     FD_COALESCE_ARGS, FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_TLIST, FD_Q_WCLAUSE, FD_RTE_FUNCS, FD_RTE_GROUPEXPRS,
     FD_RTE_TABLEFUNC, FD_RTE_VALUES, FD_SET_COMBINE_OP, FD_SL_SUBSELECT, FD_SL_TESTEXPR, FD_SL_TYPE, FD_TE_EXPR,
@@ -26,13 +26,13 @@ use sift_plan_ir::pg_ast::PgAstRead;
 use std::collections::BTreeSet;
 impl<'pg> CteProjectionHost for PgCteHost<'pg> {
     fn tle_info(&self, te: NodeOpt<'pg>) -> ProjTleInfo<NodeOpt<'pg>> {
-        let p = te.cast::<c_void>();
+        let p = te.as_ptr().cast::<c_void>();
         let expr = child(te, FD_TE_EXPR);
         ProjTleInfo {
             resno: read::tle_resno(crate::pg::planner_node(&p.cast())) as i16,
             resjunk: read::tle_resjunk(crate::pg::planner_node(&p.cast())) != 0,
             ressortgroupref: fd_get(p.cast(), FD_TE_SGREF) as u32,
-            is_const: node_tags(expr.cast()).1 == NK_CONST,
+            is_const: node_tags(expr.as_ptr().cast()).1 == NK_CONST,
             expr,
         }
     }
@@ -41,7 +41,7 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
         (te.is_some(), te.and_then(|entry| child(Some(entry), FD_TE_EXPR)))
     }
     fn rte_extra_exprs(&self, rte: NodeOpt<'pg>) -> (NodeOpt<'pg>, NodeOpt<'pg>, NodeOpt<'pg>, NodeOpt<'pg>, bool) {
-        let p = rte.cast::<c_void>();
+        let p = rte.as_ptr().cast::<c_void>();
         let rk = read::rte_kind(crate::pg::planner_node(&p.cast()));
         let g = if pg_is_18_plus() && rk == PG_RTE_GROUP { child(rte, FD_RTE_GROUPEXPRS) } else { None };
         let is_other = matches!(rk, PG_RTE_TABLEFUNC | PG_RTE_RESULT | PG_RTE_NAMEDTUPLESTORE);
@@ -58,7 +58,7 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
     fn join_eq_info(&mut self, clause: NodeOpt<'pg>) -> Result<ProjJoinEqInfo<NodeOpt<'pg>>, SiftError> {
         let ns = expressions::is_not(clause)? != 0;
         let inner = if ns { expressions::not_arg(clause)? } else { clause };
-        let (_, k, _) = node_tags(inner.cast());
+        let (_, k, _) = node_tags(inner.as_ptr().cast());
         let is_eq = if ns { k == NK_DISTINCT } else { k == NK_OP };
         if !is_eq {
             return Ok(ProjJoinEqInfo::default());
@@ -69,9 +69,12 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
         }
         let a0 = args.get(0);
         let a1 = args.get(1);
-        let opno = read::op_no(inner.node()) as u32;
+        let opno = read::op_no(inner.as_ptr()) as u32;
         let mut hbv = false;
-        if opno < PL_FIRST_NORMAL_OID && node_tags(a0.cast()).1 == NK_VAR && node_tags(a1.cast()).1 == NK_VAR {
+        if opno < PL_FIRST_NORMAL_OID
+            && node_tags(a0.as_ptr().cast()).1 == NK_VAR
+            && node_tags(a1.as_ptr().cast()).1 == NK_VAR
+        {
             let t0 = expressions::expression_info(a0)?[0];
             hbv = (cte::operator_flags(u64::from(opno), t0)? & 2) != 0;
         }
@@ -124,7 +127,7 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
                 if self.list_len(args) == 2 {
                     let a0 = self.list_nth(args, 0);
                     let a1 = self.list_nth(args, 1);
-                    if node_tags(a0.node()).1 == NK_VAR && node_tags(a1.node()).1 == NK_VAR {
+                    if node_tags(a0.as_ptr()).1 == NK_VAR && node_tags(a1.as_ptr()).1 == NK_VAR {
                         coalesce_pairs.push((a0, a1));
                         return Ok(WalkCtrl::Skip);
                     }
@@ -160,7 +163,7 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
     }
     fn replace_te_with_null(&mut self, te: NodeOpt<'pg>) -> Result<(), SiftError> {
         let nc = make_null_const_like(child(te, FD_TE_EXPR))?;
-        client::fd_set_ptr(te.cast(), FD_TE_EXPR, nc);
+        client::fd_set_ptr(te.as_ptr().cast(), FD_TE_EXPR, nc);
         Ok(())
     }
     fn collect_query_sublinks_and_joins(
@@ -172,7 +175,7 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
         super::tree::query_parts(q, |node, kind| {
             if kind == NK_SUBLINK {
                 sublinks.push((
-                    fd_get(node.node(), FD_SL_TYPE) == PG_SL_ANY,
+                    fd_get(node.as_ptr(), FD_SL_TYPE) == PG_SL_ANY,
                     child(node, FD_SL_SUBSELECT),
                     child(node, FD_SL_TESTEXPR),
                 ));
@@ -183,10 +186,10 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
         Ok(QueryFilterItems { sublinks, joins })
     }
     fn setop_is_union(&self, setop: NodeOpt<'pg>) -> bool {
-        client::fd_get(setop.cast(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
+        client::fd_get(setop.as_ptr().cast(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
     }
     fn var_nulling_has(&self, var: NodeOpt<'pg>, rti: u32) -> bool {
-        p_bms_member(read::var_nulling(var.node()).cast(), rti as i32)
+        p_bms_member(read::var_nulling(var.as_ptr()).cast(), rti as i32)
     }
     fn expr_has_sublink(&mut self, n: NodeOpt<'pg>) -> Result<bool, SiftError> {
         Ok(expressions::has_sublink(n)? != 0)
@@ -201,3 +204,5 @@ impl<'pg> CteProjectionHost for PgCteHost<'pg> {
         Ok(checks::query_reads_rls(root)? != 0)
     }
 }
+
+use sift_pg_base::pg::borrow::PgRefOpt;

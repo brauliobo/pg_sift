@@ -107,7 +107,7 @@ pub fn scope_alike(a: &ScopePlan<'_>, b: &ScopePlan<'_>) -> Result<bool, SiftErr
     }
     fn scan_shape(plan: &ScopePlan<'_>) -> Result<*mut PgNode, SiftError> {
         let spec = Box::new(CSiftAggSpec { relid: 0, is_table: false, ..plan.scan_top });
-        crate::ile::host_spec::spec_pack_impl(&*spec)
+        crate::ile::host_spec::pack_spec(&spec).map(|l| l.as_ptr().cast())
     }
     if !expr_eq(shape(a.spec)?, shape(b.spec)?)?
         || a.once != b.once

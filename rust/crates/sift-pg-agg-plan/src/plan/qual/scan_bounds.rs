@@ -382,7 +382,7 @@ pub fn table_elems_seed(
                 xe.col_leaf[c] = -1;
                 xe.col_type[c] = t;
                 let sval = snode.and_then(PgRef::cast::<pg_sys::String>).and_then(PgRef::sval).unwrap_or(c"");
-                *names = PgListRef::from_raw(planner::lappend_str(*names, sval)?.cast());
+                *names = planner::lappend_str(*names, sval)?;
                 ncols = (c + 1) as i32;
             }
             xe.ncols = ncols;
@@ -392,7 +392,7 @@ pub fn table_elems_seed(
             xe.col_type[0] = TEXTOID;
             xe.ncols = 1;
             let lbl = if r.r#fn == SAGG_E_OBJECT_KEYS { c"jsonb_object_keys" } else { c"value" };
-            *names = PgListRef::from_raw(planner::lappend_str(PgListRef::NIL, lbl)?.cast());
+            *names = planner::lappend_str(PgListRef::NIL, lbl)?;
             return Ok(true);
         }
         if kind == 5 {

@@ -288,23 +288,6 @@ SiftStatus sift_pg_plan_pg_detoast_datum(void **p_1, uint64 u_0, uint64 *u_1, Si
 			(*u_1) = VARSIZE(t);
 		}
 	); }
-SiftStatus sift_pg_plan_pg_detoast_datum_packed(void **p_1, void **p_2, uint64 u_0, uint64 *u_1, SiftErrBuf *err) {
-	struct varlena *plain = sift_varlena_packed(u_0);
-	if (likely(plain != NULL)) {
-		(*p_1) = VARDATA_ANY(plain);
-		(*u_1) = VARSIZE_ANY_EXHDR(plain);
-		(*p_2) = NULL;
-		return SIFT_STATUS_OK;
-	}
-	SIFT_LEAF_TRY(
-		Datum		v = (Datum) u_0;
-		{
-			struct varlena *t = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(v));
-			(*p_1) = VARDATA_ANY(t);
-			(*u_1) = VARSIZE_ANY_EXHDR(t);
-			(*p_2) = (Pointer) t != DatumGetPointer(v) ? t : NULL;
-		}
-	); }
 SiftStatus sift_pg_plan_datum_get_uuidp(void **p_1, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Datum		v = (Datum) u_0;
 		(*p_1) = DatumGetUUIDP(v)->data;

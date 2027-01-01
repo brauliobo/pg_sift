@@ -188,9 +188,11 @@ fn plan_dims(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result
         let mut probe_attno = [0i16; SIFT_STAR_MAX_KEYS];
         let mut has_kexpr = false;
         for k in 0..jd.nkeys.max(0) as usize {
-            let v = crate::plan::bridge::ast_helpers::plain_var_impl(jd.probe[k].cast_mut().cast());
-            if !v.is_null() && jd.kexpr[k].is_null() {
-                let (vno, vatt, _, _, _, _, _) = pg_var_info(crate::pg::planner_node(&v))?;
+            let v = crate::plan::bridge::ast_helpers::plain_var_impl(unsafe {
+                sift_pg_base::pg::borrow::PgRef::from_raw(jd.probe[k].cast_mut().cast())
+            });
+            if !v.is_none() && jd.kexpr[k].is_null() {
+                let (vno, vatt, _, _, _, _, _) = pg_var_info(crate::pg::tagged(v).and_then(PgRef::cast))?;
                 if vno == frelid {
                     probe_attno[k] = vatt;
                 }
@@ -198,7 +200,7 @@ fn plan_dims(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result
             has_kexpr |= !jd.kexpr[k].is_null();
         }
         if (client::bitmap(jd.rels).count() as usize) == 1 && !jd.lateral {
-            jd.path = unsafe {
+            unsafe {
                 use sift_pg_base::pg::planner::live;
                 let keys = probe_attno
                     .iter()
@@ -206,9 +208,15 @@ fn plan_dims(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result
                     .take(jd.nkeys.max(0) as usize)
                     .map(|(&att, &key)| (att, PgRef::from_raw(key.cast())))
                     .collect::<Vec<_>>();
-                crate::ile::dim_keys::sift_agg_dim_path(live(root)?, live(sh.fact)?, live(jd.rel)?, jd.mode, &keys)?
+                crate::ile::dim_keys::sift_agg_dim_path(
+                    live(root)?,
+                    live(sh.fact)?,
+                    live(jd.rel)?,
+                    jd.mode,
+                    &keys,
+                    |path| jd.path = path.as_ptr().cast(),
+                )?
             }
-            .cast();
         } else if jd.path.is_null() {
             jd.path = join_host::structs::relation_paths_ptrs(planner_node(&jd.rel.cast()))[2].cast();
         }
@@ -294,8 +302,11 @@ fn prune_keys(
         return Ok(());
     }
     for k in (0..jd.nkeys.max(0) as usize).filter(|&k| jd.kexpr[k].is_null() && !jd.key[k].is_null()) {
-        let pv = crate::plan::bridge::ast_helpers::plain_var_impl(jd.probe[k].cast_mut().cast());
-        let column = fact_column(unsafe { PgRef::from_raw(pv.cast()) }, fact, through)?.as_ptr().cast::<PgNode>();
+        let pv = crate::plan::bridge::ast_helpers::plain_var_impl(unsafe {
+            sift_pg_base::pg::borrow::PgRef::from_raw(jd.probe[k].cast_mut().cast())
+        });
+        let column =
+            fact_column(unsafe { PgRef::from_raw(pv.as_ptr().cast()) }, fact, through)?.as_ptr().cast::<PgNode>();
         if !column.is_null()
             && client::bitmap(jd.rels)
                 .member(pg_var_info(crate::pg::planner_node(&jd.key[k].cast_mut().cast()))?.0 as i32)

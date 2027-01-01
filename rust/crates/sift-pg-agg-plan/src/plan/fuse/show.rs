@@ -55,7 +55,8 @@ pub unsafe extern "C" fn sift_agg_scope_show(
                 rel
             };
             let body = (|| -> Result<(), SiftError> {
-                let specs = planner::scope_specs(&*summary.cast::<HostRel>())?.cast::<CScopeSpecsHead>();
+                let specs = crate::plan::pb::core::scope_specs_rs(&*summary.cast::<HostRel>())?
+                    .map_or(core::ptr::null_mut(), |s| s.as_ptr().cast::<CScopeSpecsHead>());
                 let name = if let Some(specs) = specs.as_ref()
                     && ord >= 0
                     && ord < specs.n

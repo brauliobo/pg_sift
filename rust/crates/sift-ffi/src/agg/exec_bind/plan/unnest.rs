@@ -1,6 +1,5 @@
 #[cfg(feature = "host-pg")]
 use crate::agg::plan::{
-    bridge::support::{opt_slice, opt_slice_mut},
     common::{c_slice, c_slice_mut},
     unnest::cursor,
 };
@@ -16,9 +15,9 @@ pub const PLAN_UNNEST: PlanUnnestHooks = PlanUnnestHooks {
         let words = lay.n_parents.div_ceil(64) as usize;
         cursor::sift_unnest_any(
             lay,
-            opt_slice(hits, lay.n_elems.div_ceil(64) as usize),
-            opt_slice(parents, words),
-            opt_slice(valid, words),
+            (!hits.is_null()).then(|| c_slice(hits, lay.n_elems.div_ceil(64) as usize)),
+            (!parents.is_null()).then(|| c_slice(parents, words)),
+            (!valid.is_null()).then(|| c_slice(valid, words)),
             c_slice_mut(truth, words),
             c_slice_mut(known, words),
         )
@@ -33,7 +32,7 @@ pub const PLAN_UNNEST: PlanUnnestHooks = PlanUnnestHooks {
             &mut *cur,
             c_slice_mut(parents, cap as usize),
             c_slice_mut(elems, cap as usize),
-            opt_slice_mut(fb, words),
+            (!fb.is_null()).then(|| c_slice_mut(fb, words)),
         )
     },
     #[cfg(feature = "host-pg")]

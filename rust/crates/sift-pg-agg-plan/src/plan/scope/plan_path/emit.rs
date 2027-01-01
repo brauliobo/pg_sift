@@ -473,7 +473,9 @@ pub fn add_path_parts(
                 tot_cost += pt;
                 scans = lappend(
                     scans,
-                    crate::ile::host_spec::spec_pack_impl((&raw const part.scan_spec).cast())? as usize as u64,
+                    crate::ile::host_spec::pack_spec(&*(&raw const part.scan_spec).cast())?
+                        .as_ptr()
+                        .cast::<sift_abi::PgNode>() as usize as u64,
                 )?;
                 prices = lappend(prices, sp)?;
             } else {

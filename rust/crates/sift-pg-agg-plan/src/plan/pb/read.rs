@@ -32,7 +32,7 @@ pub fn rel_read_cost_rs(rel: PgRef<'_, sys::RelOptInfo>) -> Result<f64, SiftErro
     Ok(rel_read_cost(pages, tc.sequential, restrict.startup, tuples, restrict.per_tuple, &p))
 }
 /// The input of a path that only passes its rows on.
-pub(super) fn subpath(path: PgRef<'_, sys::Path>) -> PathOpt<'_> {
+pub(crate) fn subpath(path: PgRef<'_, sys::Path>) -> PathOpt<'_> {
     let node = path.node();
     match path.tag() {
         NodeTag::T_ProjectionPath => node.cast::<sys::ProjectionPath>()?.subpath(),
@@ -192,7 +192,7 @@ fn passed_on(child: PgRef<'_, sys::Path>) -> PathOpt<'_> {
     );
     subpath(child).filter(|_| wrapper)
 }
-fn join_sides(path: PgRef<'_, sys::Path>) -> Option<(PathOpt<'_>, PathOpt<'_>)> {
+pub(crate) fn join_sides(path: PgRef<'_, sys::Path>) -> Option<(PathOpt<'_>, PathOpt<'_>)> {
     let node = path.node();
     let join = match path.tag() {
         NodeTag::T_NestPath => node.cast::<sys::NestPath>()?.jpath(),

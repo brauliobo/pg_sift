@@ -411,16 +411,14 @@ pub unsafe extern "C" fn sift_agg_topn_upper_paths(
                 return Ok(());
             }
             c_try(|| sift_agg_stage_target(root, stage as u32, output_rel))?;
-            let mut nsrc = 0i32;
-            let srcs = c_try(|| sift_agg_rel_sources_alloc(root, input_rel, &raw mut nsrc))?;
-            if nsrc == 0 {
+            let srcs = sift_agg_rel_sources_alloc((live(root)?, live(input_rel)?))?;
+            if srcs.is_empty() {
                 sift_agg_refuse("topn", AGG_REFUSE_NO_SOURCE, None, 0.0, -1.0)?;
             }
             let qf = node_fields::query_properties(live(u64_p::<u8>(rtf[0]))?);
             let nsort = list_len(u64_p::<PgList>(qf[3]).as_ref());
-            for i in 0..(nsrc as usize) {
-                let s = srcs.add(i);
-                if !c_try(|| sift_agg_source_usable(s))?
+            for s in srcs {
+                if !sift_agg_source_usable(s)?
                     || (!(*s).is_table && !c_try(|| sift_agg_rel_ordered((*s).reloid, false))?)
                 {
                     continue;

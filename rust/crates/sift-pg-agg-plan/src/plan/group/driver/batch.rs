@@ -8,7 +8,6 @@ use crate::hooks::{
     sift_rs_group_rows_split, sift_rs_group_wide_row_bytes, sift_str_batch_upsert, sift_tlht_bytes,
     sift_tlht_upsert_batch, sift_wide_batch_init, vec_int_at,
 };
-use crate::plan::bridge::support::{initialized_slot, output_slots};
 use crate::plan::group::genkeys::genkeys_apply_res;
 use crate::plan::node::{ca, pg_alloc_cx, reset_expr};
 use core::ffi::c_int;
@@ -105,11 +104,11 @@ unsafe fn code_slots_inner(grp: &mut CSiftAggGroup, set: &mut CAggSet, kv: &CSif
                         &mut false,
                     )
                 })?;
-                output_slots(slots, ncodes as usize)[ci].write(CAggCodeSlot { slot, hash });
+                slots.add(ci).write(CAggCodeSlot { slot, hash });
                 epochs[ci] = new_epoch;
             }
             // An epoch is published only after the slot is initialized.
-            let cs = initialized_slot(slots, ci);
+            let cs = &*slots.add(ci);
             grp.slots[k] = cs.slot;
             grp.hash[k] = cs.hash;
         }

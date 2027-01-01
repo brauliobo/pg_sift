@@ -25,7 +25,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 fn rows_sorted<'a>(
     planner: PgRef<'_, sys::PlannerInfo>,
@@ -182,13 +182,22 @@ pub fn rows_path<'a>(
         let tl = query.target_list().as_ptr();
         let spks = planner.sort_pathkeys().as_ptr();
         let order = if (ap.spec.ntopk as usize) < sc.len() {
-            catalog::sort_pathkeys(root.cast(), list_copy_head(sc.as_ptr().cast(), ap.spec.ntopk)?, tl.cast())?
+            catalog::sort_pathkeys(
+                root.cast(),
+                (list_copy_head(sift_pg_base::pg::borrow::PgRef::from_raw(sc.as_ptr().cast()), ap.spec.ntopk)?)
+                    .as_ptr(),
+                tl.cast(),
+            )?
         } else {
             spks.cast()
         };
         let mut est_groups = 1.0f64;
         if ap.spec.topk_ties {
-            let exprs = throwing::sort_expressions(list_copy_head(sc.as_ptr().cast(), ap.spec.ntopk)?, tl.cast())?;
+            let exprs = throwing::sort_expressions(
+                (list_copy_head(sift_pg_base::pg::borrow::PgRef::from_raw(sc.as_ptr().cast()), ap.spec.ntopk)?)
+                    .as_ptr(),
+                tl.cast(),
+            )?;
             est_groups = f64::from_bits(catalog::estimate_groups(
                 PgRef::from_raw(root.cast()),
                 PgRef::from_raw(exprs.cast()),
@@ -261,7 +270,7 @@ pub fn rows_path<'a>(
             pg_try_call(|| sift_agg_par_rows_serial_why(root.cast(), ap.rel.cast(), !dims.is_empty()))?.cast()
         };
         crate::ile::util::force_price_impl(sift_pg_base::pg::planner::live(path)?)?;
-        let pk = host_spec::spec_pack_impl(&raw const ap.spec)?;
+        let pk = host_spec::pack_spec(&ap.spec)?.as_ptr().cast::<sift_abi::PgNode>();
         set::custom_private(
             sift_pg_base::pg::planner::live(path)?,
             list_make3(pk, ap.scan_targets().as_ptr().cast(), ptr::null_mut())?,
@@ -313,7 +322,11 @@ pub fn rows_scan_target(
             }
         }
         let relid = rel.relid() & 0xffff;
-        exprs = lappend(exprs, make_var(relid, heap_att as i16, INT4OID, -1, 0, 0)?)?;
+        exprs = (lappend(
+            unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw((exprs).cast()) },
+            make_var(relid, heap_att as i16, INT4OID, -1, 0, 0)?,
+        )?)
+        .as_ptr();
         Ok(())
     };
     for i in 0..sp.keys.len() {

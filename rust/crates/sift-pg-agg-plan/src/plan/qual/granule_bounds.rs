@@ -357,8 +357,7 @@ fn range_add(out: &mut CSiftAggRangeSet, r: &CSiftAggRange) -> bool {
         };
     }
     if !agg_range_is_empty(&tmp[..nb]) {
-        let ranges = unsafe { crate::plan::bridge::support::output_slots(out.range, SIFT_AGG_MAX_RANGES) };
-        ranges[out.nranges as usize].write(*r);
+        unsafe { out.range.add(out.nranges as usize).write(*r) };
         out.nranges += 1;
     }
     true

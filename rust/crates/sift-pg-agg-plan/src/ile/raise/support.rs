@@ -2,7 +2,7 @@
 
 use super::{Found, Item, Query, RaiseWalk};
 use crate::abi::consts::{BTEQUAL_STRATEGY, BTORDER_PROC, INT4ARRAYOID, INT8ARRAYOID, TEXTARRAYOID, TIDOID};
-use crate::ile::key_rels::{Expr, raw};
+use crate::ile::key_rels::Expr;
 use crate::ile::{leaf, native};
 use crate::plan::consts::{
     F_FLOAT8_FLOAT4_OID as F_FLOAT8_FLOAT4, F_INT4_INT2_OID as F_INT4_INT2, F_INT8_INT2_OID as F_INT8_INT2,
@@ -15,6 +15,7 @@ use sift_abi::pg::{
     TIMESTAMPTZOID, TIMETZOID, UUIDOID, VARCHAROID,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::exprs;
 use sift_pg_base::pg::tree::any_child;
@@ -153,7 +154,12 @@ pub(super) fn is_constant_match(function: &str, args: List<'_>, collation: u32) 
         return Ok(false);
     };
     Ok(native_ast::deterministic(collation)? != 0
-        && (text.constisnull() || native::regex_bool(raw(pattern), u64::from(kind >= 4), u64::from(collation))?))
+        && (text.constisnull()
+            || native::regex_bool(
+                pattern.as_ptr().cast::<sift_abi::PgNode>(),
+                u64::from(kind >= 4),
+                u64::from(collation),
+            )?))
 }
 
 /// Whether the planner has yet to compute the call, which then may raise. A cast that widens a constant never does.

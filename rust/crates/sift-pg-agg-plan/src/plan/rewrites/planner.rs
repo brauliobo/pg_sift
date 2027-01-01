@@ -1,5 +1,6 @@
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::plan::bridge::support::host_alloc_in;
+use sift_pg_core::sys::root::host_alloc_in;
+
 use crate::plan::expr::numeric::sift_vn_derive_restore;
 use core::ffi::c_int;
 use core::ptr;
@@ -111,7 +112,7 @@ pub fn derive_unpack_rs(sp: &mut CSiftAggSpec, slice: &[i32]) -> Result<(), Sift
         }
         sp.nout = dps.outs.len() as i32;
         let out_bytes = dps.outs.len().max(1) * core::mem::size_of::<CSiftAggRowOut>();
-        let out_ptr = host_alloc_in(ptr::null_mut(), out_bytes, false) as *mut CSiftAggRowOut;
+        let out_ptr = host_alloc_in(ptr::null_mut(), out_bytes, 8, false) as *mut CSiftAggRowOut;
         sp.out = out_ptr;
         if !out_ptr.is_null() {
             let outs = opt_slice_mut(out_ptr, dps.outs.len());

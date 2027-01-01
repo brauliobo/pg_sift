@@ -407,8 +407,8 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(n: *mut c_void, ctx: 
             if w.in_sublink == 0 && distinct_scope_ok(q)? {
                 w.found = true;
                 if let Some(dcl) = q.distinct_clause().node() {
-                    let cpy = planner::copy_object(dcl)?;
-                    group_by_distinct(q, PgListRef::from_raw(cpy.cast()));
+                    let cpy = crate::plan::pb::pg_copy_ref(Some(dcl))?;
+                    group_by_distinct(q, cpy.and_then(|n| n.list()).unwrap_or_default());
                 }
             }
             for cte in q.cte_list().of::<sys::CommonTableExpr>() {

@@ -207,6 +207,8 @@ impl GraceJoin {
                     self.cx.cast(),
                 ))
             }?
+            .as_opaque()
+            .cast()
         };
         f.step = GjStep::ChunkLoad;
         Ok(())

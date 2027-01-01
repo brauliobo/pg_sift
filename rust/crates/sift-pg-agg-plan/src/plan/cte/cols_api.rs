@@ -4,7 +4,6 @@ use crate::pg::borrow_node;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::host::pg as host_pg;
 
-use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::cte::cols::{col_mut_rs, host_att, store_att, zero_col};
 use crate::plan::cte::leaf::{
     FD_AP_COLREL, FD_AP_ELEM_REL, FD_AP_INDEX, FD_AP_IS_TABLE, FD_AP_OPS, FD_AP_PAIR_DOC, FD_AP_REL, FD_AP_SCH,
@@ -35,19 +34,19 @@ use sift_pg_sys::pg::Node;
 
 use super::cols::{self, ColumnKind};
 fn fast_plain_var_col(p: NodeOpt<'_>, e: NodeOpt<'_>, dst: &mut CSiftAggCol) -> Result<bool, SiftError> {
-    if e.is_none() || node_tags(e.node()).1 != NK_VAR || fd_ptr(p.node(), FD_AP_OPS).is_null() {
+    if e.is_none() || node_tags(e.as_ptr()).1 != NK_VAR || fd_ptr(p.as_ptr(), FD_AP_OPS).is_null() {
         return Ok(false);
     }
-    let relid = fd_get(fd_ptr(p.node(), FD_AP_REL), FD_REL_RELID) as u32;
-    let attno = read::var_attno(e.node()) as i16;
-    if read::var_no(e.node()) as u32 != relid
-        || read::var_levelsup(e.node()) != 0
+    let relid = fd_get(fd_ptr(p.as_ptr(), FD_AP_REL), FD_REL_RELID) as u32;
+    let attno = read::var_attno(e.as_ptr()) as i16;
+    if read::var_no(e.as_ptr()) as u32 != relid
+        || read::var_levelsup(e.as_ptr()) != 0
         || attno <= 0
         || attno > PL_MAX_TUPLE_ATTR
     {
         return Ok(false);
     }
-    let typid = read::var_type(e.node()) as u32;
+    let typid = read::var_type(e.as_ptr()) as u32;
     if !matches!(
         typid,
         INT2OID
@@ -63,10 +62,10 @@ fn fast_plain_var_col(p: NodeOpt<'_>, e: NodeOpt<'_>, dst: &mut CSiftAggCol) -> 
     ) {
         return Ok(false);
     }
-    let att = host_att(p.node(), attno);
+    let att = host_att(p.as_ptr(), attno);
     let cls = checks::type_class(u64::from(typid))?;
-    let satt = if att > 0 { store_att(p.node(), att) } else { 0 };
-    if att <= 0 || satt <= 0 || run::leaf_holds(p.node(), satt as u64, cls)? == 0 {
+    let satt = if att > 0 { store_att(p.as_ptr(), att) } else { 0 };
+    if att <= 0 || satt <= 0 || run::leaf_holds(p.as_ptr(), satt as u64, cls)? == 0 {
         return Ok(false);
     }
     *dst = CSiftAggCol { attno: att, typid, scale: 0, ..zero_col() };
@@ -108,7 +107,7 @@ pub fn member_vatt_rs(plan: NodeOpt<'_>, expr: NodeOpt<'_>) -> Result<(i32, u32)
 }
 pub fn plan_json_vars_or_test_rs(p: *mut PgNode, e: u64, values: bool, is_test: bool) -> Result<u64, SiftError> {
     let (plan, expr) = unsafe { (borrow_node(p), borrow_node(crate::pg::node_ptr(e))) };
-    Ok(u64_p(json_expression(plan, expr, values, is_test)?.node()))
+    Ok(u64_p(json_expression(plan, expr, values, is_test)?.as_ptr()))
 }
 pub(crate) fn json_expression<'a>(
     plan: NodeOpt<'_>,
@@ -116,7 +115,7 @@ pub(crate) fn json_expression<'a>(
     values: bool,
     is_test: bool,
 ) -> Result<NodeOpt<'a>, SiftError> {
-    if expr.is_none() || checks::has_jsonb(u64_p(expr.node()))? == 0 {
+    if expr.is_none() || checks::has_jsonb(u64_p(expr.as_ptr()))? == 0 {
         return expressions::copy_node(expr);
     }
     // SAFETY: the rewritten expression lives in the input expression's planner context.
@@ -129,7 +128,7 @@ pub fn doc_nulls_as_presence_rs(p: *mut PgNode, e: u64) -> Result<u64, SiftError
     } else {
         col_mut_rs(plan, expr, 2)?
     };
-    Ok(u64_p(result.node()))
+    Ok(u64_p(result.as_ptr()))
 }
 pub fn plan_rows_notnull_rs(p: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let x = fd_ptr(p, FD_AP_XSEED);
@@ -150,7 +149,7 @@ pub fn plan_rows_notnull_rs(p: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let pair_doc = fd_get(p, FD_AP_PAIR_DOC) as i32;
     let mut nn = fd_ptr(fd_ptr(p, FD_AP_REL), FD_REL_NOTNULL).cast::<PgNode>();
     if att > 0 || pair_doc > 0 {
-        nn = expressions::bitmap_copy(unsafe { borrow_node(nn) })?.node();
+        nn = expressions::bitmap_copy(unsafe { borrow_node(nn) })?.as_ptr();
     }
     if att > 0 {
         nn = p_bms_add(nn, att)?;
@@ -294,7 +293,7 @@ pub fn resolve_column_rs(
     if datum
         && (cols::column(p, e, ColumnKind::Datum, co)?
             || (e.is_some()
-                && checks::has_jsonb(u64_p(e.node()))? != 0
+                && checks::has_jsonb(u64_p(e.as_ptr()))? != 0
                 && cols::column(p, e, ColumnKind::Document, co)?))
     {
         return Ok(true);
@@ -326,3 +325,5 @@ pub fn pg_derived_col_rs(p: *mut PgNode, e: *mut PgNode, key: bool, co: &mut CSi
 pub fn single_refused_rs(p: *mut PgNode) -> Result<(), SiftError> {
     cols::refused(unsafe { borrow_node(p) })
 }
+
+use sift_pg_base::pg::borrow::PgRefOpt;

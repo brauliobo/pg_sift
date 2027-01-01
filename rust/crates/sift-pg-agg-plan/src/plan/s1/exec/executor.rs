@@ -82,7 +82,13 @@ pub fn put_result(
         results
     };
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(context.cast()) };
-    result_put_res(typid as u32, value as usize, vector.as_ptr().cast(), row as u16)
+    let width = crate::plan::node::datum::result_width(typid as u32);
+    result_put_res(
+        typid as u32,
+        value as usize,
+        unsafe { crate::guard::opt_slice_mut(vector.as_ptr().cast(), (row as usize + 1) * width) },
+        row as u16,
+    )
 }
 pub fn numeric_nan() -> Result<u64, SiftError> {
     Ok(datum_numeric_nan_res()? as u64)

@@ -273,7 +273,7 @@ pub fn plan_statement_impl<'pg>(
         let has_sub_links = q.has_sub_links();
         let has_gsets = !q.grouping_sets().is_empty();
         let rtable = q.rtable();
-        let caller = cur_mcxt();
+        let caller = cur_mcxt().as_ptr();
         let mut memo = CScanMemo::default();
         let mut rels_u = 0;
         planner::call_host(|e| planner::sift_pg_plan_cte_scan_memo_table(&mut rels_u, e))?;
@@ -305,9 +305,7 @@ pub fn plan_statement_impl<'pg>(
                 dw.join_origins = jo;
                 if !jo.is_null() {
                     postgres = parse.as_ptr();
-                    if let Some(copied) = PgRef::from_raw(planner::copy_object(
-                        PgRef::from_raw(parse.as_ptr().cast()).unwrap_or(q.node()),
-                    )?) {
+                    if let Some(copied) = crate::plan::pb::pg_copy_ref(Some(parse))? {
                         parse = copied;
                     }
                 }
@@ -421,7 +419,7 @@ pub fn plan_statement_impl<'pg>(
                 .cast();
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(lcx.cast());
                 planner::call_host(|e| planner::sift_pg_plan_sift_plan_count(e))?;
-                lat = planner::copy_object(PgRef::from_raw(parse.as_ptr().cast()).unwrap_or(q.node()))?;
+                lat = crate::plan::pb::pg_copy_ref(Some(parse))?.map_or(ptr::null_mut(), PgRef::as_ptr);
             }
             let mut plain = saved.stmt.as_ptr().cast::<PgNode>();
             let mut plain_cx = saved.context.as_ptr();

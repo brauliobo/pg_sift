@@ -101,7 +101,7 @@ impl OrderBridge<'_> {
         if r < 0 {
             return Ok(r);
         }
-        let safe = crate::ile::jsonb::json_check_safe_impl(ptr::from_ref(self.1).cast(), c)?;
+        let safe = crate::ile::jsonb::json_check_safe_impl(self.1, c)?;
         Ok(if safe { -1 } else { r })
     }
     fn plan_has_json_work(&mut self, p: PgPtr) -> Result<bool, SiftError> {

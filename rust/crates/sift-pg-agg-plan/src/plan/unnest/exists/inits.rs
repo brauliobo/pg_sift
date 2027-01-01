@@ -268,7 +268,14 @@ fn rewrite_unique_left_lookup(q: PgRef<'_, pg::Query>, jt: PgRef<'_, pg::FromExp
         tlist = lappend(tlist, crate::plan::host::pg::target_entry(col, (i + 1) as i64, name, 0, 0)?)?;
     }
     let probe_q = lookup_probe_qual_node(unsafe { PgRef::from_raw(on) }, &mut lookup)?.as_ptr();
-    let subq: *mut PgNode = single_rel_query_impl(inner, perms, probe_q as u64, tlist)?.cast();
+    let subq: *mut PgNode = single_rel_query_impl(
+        unsafe { PgRef::from_raw(inner) },
+        unsafe { PgRef::from_raw(perms) },
+        probe_q as u64,
+        crate::pg::planner_list(&tlist),
+    )?
+    .as_ptr()
+    .cast();
     let lim1 = make_const(INT8OID, -1, 0, 8, 1, false, true)?.as_ptr();
     set_query_limit(required_node(&subq)?, lim1);
     let alias = rte.alias().map_or(ptr::null_mut(), |n| n.as_ptr().cast());

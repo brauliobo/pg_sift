@@ -20,31 +20,26 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
             .map(|p| u64_p(p))
     }
     fn inspect_tag(&self, a: u64, b: u64) -> Result<(u64, u64), Self::Error> {
-        let mut n = crate::pg::node_ptr(a);
+        let raw = crate::pg::node_ptr(a);
         if b == 1 || b == 4 {
-            let (raw_tag, _, _, _, stripped) = node_tags(n, true);
+            let (raw_tag, _, _, _, stripped) = node_tags(raw, true);
             let code = if stripped.is_null() { 0 } else { sift_pg_sys::pg_rewrite_tag_code(raw_tag as usize) };
             return Ok((code, u64_p(stripped)));
         }
+        let mut node = planner_node::<sift_pg_sys::Node>(&raw);
         if b == 2 || b == 3 {
-            while !n.is_null() && tag_of(crate::pg::planner_node(&n)) == TAG_RELABEL {
-                let rl = nodes::relabel(planner_node(&n));
-                let arg = crate::pg::node_ptr(rl[0]);
-                if b == 2 {
-                    let (at, atm, _) = expr_type_mod_coll(arg)?;
-                    if rl[1] as u32 != at || (rl[2] as i64 as i32) != atm {
-                        break;
-                    }
-                } else if b == 3 {
-                    let (_, _, ac) = expr_type_mod_coll(arg)?;
-                    if rl[3] as u32 != ac {
-                        break;
-                    }
+            while let Some(relabel) = node.and_then(PgRef::cast::<sift_pg_sys::pg::RelabelType>) {
+                let arg = relabel.arg();
+                let (ty, typmod, coll) = expr_type_mod_coll(crate::pg::opt_abi(arg))?;
+                if (b == 2 && (relabel.resulttype() != ty || relabel.resulttypmod() != typmod))
+                    || (b == 3 && relabel.resultcollid() != coll)
+                {
+                    break;
                 }
-                n = arg;
+                node = arg;
             }
         }
-        Ok((tag_of(crate::pg::planner_node(&n)), n as usize as u64))
+        Ok((tag_of(node), u64_p(node.as_ptr())))
     }
     fn walk_children(&self, a: u64, d: i32, b: u64) -> Result<impl ExactSizeIterator<Item = u64>, Self::Error> {
         let ptr = crate::pg::node_ptr(a);
@@ -94,7 +89,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
             let ce = pg::make_or_copy(13, ptr::null_mut())?;
             let node = required_node(&ce)?;
             set::coalesce_type(node, u64::from(INT8OID), 0);
-            set::coalesce_args(node, list_make2(a, make_int8_const(0)?)?);
+            set::coalesce_args(node, (list_make2(a, make_int8_const(0)?)?).as_ptr());
             u64_p(ce)
         })
     }
@@ -129,7 +124,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
     }
     fn build_tle(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
         Ok({
-            let nm = if c == 1 { pstrdup_bytes(format!("_a{}", b as i32).as_bytes())? } else { ptr::null_mut() };
+            let nm = if c == 1 { pstrdup_bytes(format!("_a{}", b as i32).as_bytes())? } else { None };
             make_tlist_entry(a, b as i16, nm, false)?
         })
     }
@@ -187,7 +182,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
                 };
                 out[1] = fi.1;
                 if !nm.is_null() {
-                    pfree(nm)?;
+                    pfree(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(nm) })?;
                 }
             }
             out
@@ -294,21 +289,17 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         })
     }
     fn expr_query_raises(&self, a: u64, b: u64) -> Result<[u64; 4], Self::Error> {
-        Ok({
-            let mut out = [0u64; 4];
-            if b != 0 {
-                out[0] = u64::from(safety::query_qual_may_raise_impl(
-                    crate::pg::required_node(&crate::pg::node_ptr(a))?,
-                    crate::pg::planner_node(&crate::pg::node_ptr(b)),
-                )?);
-                out[1] = u64::from(safety::query_expr_may_raise_impl(
-                    crate::pg::required_node(&crate::pg::node_ptr(a))?,
-                    crate::pg::planner_node(&crate::pg::node_ptr(b)),
-                )?);
-            }
-            out[2] = u64::from(safety::sorts_raise(crate::pg::required_node(&u2p(a))?)?);
-            out
-        })
+        let query = crate::pg::node_ptr(a);
+        let expr = crate::pg::node_ptr(b);
+        let query = required_node(&query)?;
+        let mut out = [0; 4];
+        if b != 0 {
+            let expr = planner_node(&expr);
+            out[0] = u64::from(safety::query_qual_may_raise_impl(query, expr)?);
+            out[1] = u64::from(safety::query_expr_may_raise_impl(query, expr)?);
+        }
+        out[2] = u64::from(safety::sorts_raise(query)?);
+        Ok(out)
     }
     fn expr_rel_props(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok({
@@ -319,20 +310,17 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         })
     }
     fn expr_rpg_list_props(&self, a: u64, b: u64) -> Result<[u64; 4], Self::Error> {
-        Ok({
-            let mut out = [0u64; 4];
-            if b != 0 {
-                out[0] = u64::from(safety::rte_has_rls_impl(
-                    crate::pg::required_node(&u2p(a))?,
-                    crate::pg::planner_node(&u2p(b)),
-                    false,
-                )?);
-                out[2] = u64::from(safety::rte_raises_itself_impl(crate::pg::planner_node(&u2p(b)))?);
-            } else {
-                out[1] = u64::from(safety::query_reads_rls_impl(crate::pg::planner_node(&u2p(a)))?);
-            }
-            out
-        })
+        let query = crate::pg::node_ptr(a);
+        let mut out = [0; 4];
+        if b != 0 {
+            let entry = crate::pg::node_ptr(b);
+            let entry = planner_node(&entry);
+            out[0] = u64::from(safety::rte_has_rls_impl(required_node(&query)?, entry, false)?);
+            out[2] = u64::from(safety::rte_raises_itself_impl(entry)?);
+        } else {
+            out[1] = u64::from(safety::query_reads_rls_impl(planner_node(&query))?);
+        }
+        Ok(out)
     }
     fn expr_typecache(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok({
@@ -359,7 +347,8 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         })
     }
     fn expr_type_info(&self, a: u64) -> Result<(u64, i32, u64), Self::Error> {
-        let (ty, tm, coll) = expr_type_mod_coll(crate::pg::node_ptr(a))?;
+        let (ty, tm, coll) =
+            expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a)) })?;
         Ok((ty.into(), tm, coll.into()))
     }
     fn expr_win_isolates_key(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
@@ -388,7 +377,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(if c == 1 {
             set::agg_numbers(required_node(&crate::pg::node_ptr(a).cast())?, (-1i64) as u64, (-1i64) as u64);
         } else {
-            set::agg_args(required_node(&crate::pg::node_ptr(a).cast())?, make_arg_list(b)?);
+            set::agg_args(required_node(&crate::pg::node_ptr(a).cast())?, (make_arg_list(b)?).as_ptr());
         })
     }
     fn set_join_quals(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
@@ -437,7 +426,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         (self.ext_fn)(op, a, b, c, d, u, i)
     }
     fn mutate_children(&self, node: u64, kids: &mut [u64]) -> Result<u64, SiftError> {
-        expr_replace_kids(crate::pg::node_ptr(node), kids)
+        expr_replace_kids(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(node)) }, kids)
     }
     fn read_query(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok(nodes::query(unsafe { PgRef::from_raw(crate::pg::node_ptr(a).cast()) }))
@@ -464,7 +453,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok((crate::plan::host::pg::bool_expr(a.min(2) as i64, crate::pg::node_ptr(b), -1)?) as usize as u64)
     }
     fn build_case_when(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(case_when_impl(a, crate::pg::node_ptr(b))?)
+        Ok(case_when_impl(a, crate::plan::bridge::ir::pg_ptr(b))?)
     }
     fn build_coerce(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
         Ok(throwing::coerce(a, b, c, (-1i64) as u64, 1)?)
@@ -498,13 +487,15 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(crate::plan::host::pg::ast_aggs_at_level(crate::pg::node_ptr(a), b as i64)?)
     }
     fn expr_ands_explicit(&self, a: u64) -> Result<u64, Self::Error> {
-        Ok(make_ands_explicit(crate::pg::node_ptr(a))?)
+        Ok(make_ands_explicit(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a)) })?)
     }
     fn expr_ands_implicit(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(make_ands_implicit(crate::pg::node_ptr(a))?))
     }
     fn expr_and_qual(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(make_and_qual(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?)
+        Ok(make_and_qual(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a)) }, unsafe {
+            sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(b))
+        })?)
     }
     fn bitmap_empty(&self, a: u64) -> Result<bool, Self::Error> {
         Ok(a == 0)
@@ -549,7 +540,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(u64_p(conjuncts_impl(crate::pg::planner_node(&crate::pg::node_ptr(a)))?.as_ptr()))
     }
     fn expr_copy(&self, a: u64) -> Result<u64, Self::Error> {
-        Ok(copy_object(crate::pg::node_ptr(a))?)
+        Ok(copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a)) })?)
     }
     fn expr_date_op_kind(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(pt_date_op_kind(a as u32))
@@ -567,7 +558,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(u64_p(crate::plan::host::pg::ast_eval_const(crate::pg::node_ptr(b), crate::pg::node_ptr(a))?))
     }
     fn expr_has_outer_vars(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(u64::from(has_outer_vars_impl(crate::pg::node_ptr(a), b as i32)?))
+        Ok(u64::from(has_outer_vars_impl(crate::plan::bridge::ir::pg_ptr(a), b as i32)?))
     }
     fn expr_has_sublink(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(throwing::sublink(crate::pg::node_ptr(a))?)
@@ -579,10 +570,10 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(throwing::not_argument(crate::pg::node_ptr(a))?)
     }
     fn expr_is_pg_count(&self, a: u64) -> Result<u64, Self::Error> {
-        Ok(u64::from(is_pg_count_agg_impl(crate::pg::node_ptr(a))?))
+        Ok(u64::from(is_pg_count_agg_impl(crate::plan::bridge::ir::pg_ptr(a))?))
     }
     fn expr_is_simple_arm(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
-        Ok(u64::from(query_is_simple_arm_impl(crate::pg::node_ptr(a), b != 0, c != 0)))
+        Ok(u64::from(query_is_simple_arm_impl(crate::plan::bridge::ir::pg_ptr(a), b != 0, c != 0)))
     }
     fn expr_may_raise(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(u64::from(safety::node_may_raise_impl(crate::pg::planner_node(&crate::pg::node_ptr(a)))?))
@@ -602,9 +593,9 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         ))
     }
     fn expr_or_clause(&self, a: u64) -> Result<u64, Self::Error> {
-        Ok(u64_p(make_orclause(unsafe {
+        Ok(u64_p(crate::pg::node_raw(make_orclause(unsafe {
             sift_pg_base::pg::borrow::PgListRef::from_raw(crate::pg::node_ptr(a).cast())
-        })?))
+        })?)))
     }
     fn expr_pull_varnos(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(throwing::varnos(crate::pg::node_ptr(a), crate::pg::node_ptr(b), c)?))
@@ -616,7 +607,9 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(u64_p(crate::plan::host::pg::sort_expression(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?))
     }
     fn expr_str_eq(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(u64::from(cstr_eq(crate::pg::node_ptr(a), crate::pg::node_ptr(b))))
+        Ok(u64::from(cstr_eq(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a)) }, unsafe {
+            sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(b))
+        })))
     }
     fn expr_tle_by_resno(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(crate::plan::host::pg::ast_tle_by_resno(crate::pg::node_ptr(a), b as i64)))
@@ -625,7 +618,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(u64_p(crate::plan::host::pg::target_member(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?))
     }
     fn expr_ungroup(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(ungroup_expr_impl(crate::pg::node_ptr(a), crate::pg::node_ptr(b))?)
+        Ok(u64_p(ungroup_expr_impl(crate::plan::bridge::ir::pg_ptr(a), crate::plan::bridge::ir::pg_ptr(b))?.as_ptr()))
     }
     fn expr_vars_lvl(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(crate::plan::host::pg::ast_vars_at_level(crate::pg::node_ptr(a), b as i64)?)
@@ -634,7 +627,10 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(throwing::volatile(crate::pg::node_ptr(a))?)
     }
     fn pg_list_append(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(u64_p(lappend(crate::pg::node_ptr(a), b)?))
+        Ok(u64_p(
+            (lappend(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw((crate::pg::node_ptr(a)).cast()) }, b)?)
+                .as_ptr(),
+        ))
     }
     fn pg_list_concat(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(pg::concat(u2p(a), u2p(b))?))
@@ -652,7 +648,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(u64_p(list_make1(crate::pg::node_ptr(a))?))
     }
     fn pg_list_make2(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(u64_p(list_make2(a, b)?))
+        Ok(u64_p((list_make2(a, b)?).as_ptr()))
     }
     fn pg_list_make3(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(crate::plan::bridge::pg::list_make3(

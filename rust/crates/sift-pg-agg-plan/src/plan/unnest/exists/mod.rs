@@ -169,14 +169,16 @@ unsafe fn cand_of(
     test_dims: NodeList<'_>,
 ) -> PlanResult<Option<TestCand>> {
     let mut c = TestCand { r#where: r#where.as_ptr().cast(), ..Default::default() };
-    c.node = test_node(root, clause, table, &mut c.negated)?.as_ptr().cast();
-    let td = if !r#where.as_ptr().is_null() {
-        exists_test_dim_of_impl(test_dims.as_ptr().cast::<PgList>().cast_const(), r#where.as_ptr().cast())?
-    } else if !c.node.is_null() && node_inspect(unsafe { PgRef::from_raw(c.node.cast()) })?.tag == TAG_SUBPLAN {
-        test_dim_of_sp_impl(test_dims.as_ptr().cast::<PgList>().cast_const(), c.node.cast())?
+    let node = test_node(root, clause, table, &mut c.negated)?;
+    c.node = node.as_ptr().cast();
+    let tests = unsafe { PgListRef::from_raw(test_dims.as_ptr()) };
+    let td = if let Some(clause) = r#where {
+        exists_test_dim_of_impl(tests, clause)
     } else {
-        ptr::null()
-    };
+        crate::pg::tagged(node).and_then(|n| n.cast()).and_then(|plan| test_dim_of_sp_impl(tests, plan))
+    }
+    .as_ptr()
+    .cast_const();
     c.td = td;
     // SAFETY: `td` returned by the dim lookup points to a live `CSiftAggExistsTestDim` in `test_dims`.
     if let Some(td_ref) = unsafe { td.as_ref() } {
@@ -361,15 +363,15 @@ unsafe fn split_cands(
         for item in list_ptrs(splits.as_ptr().cast()) {
             let sx_ptr = item.cast::<CSiftAggExistsSplit>();
             let sx = &*sx_ptr;
-            let vals = sift_agg_exists_split_values(sx_ptr.cast_const().cast())?;
-            for value in list_ptrs(vals.cast()) {
+            let vals = sift_agg_exists_split_values(sx)?;
+            for value in vals.iter() {
                 let Some(mut c) =
                     cand_of(root, PgRef::from_raw(sx.sp.cast()), table, None, aggplan_for_pres, PgListRef::NIL)?
                 else {
                     return Ok(false);
                 };
                 c.bind = sx.inner;
-                c.value = value.cast();
+                c.value = value.as_ptr().cast();
                 cands.push(c);
             }
         }
@@ -390,7 +392,11 @@ unsafe fn exists_unnest(
         return Ok(false);
     }
     if node_inspect(unsafe { PgRef::from_raw(n.cast()) })?.tag == TAG_SUBPLAN {
-        let td = test_dim_of_sp_impl(test_dims.as_ptr().cast::<PgList>().cast_const(), n.cast())?;
+        let td = test_dim_of_sp_impl(
+            unsafe { PgListRef::from_raw(test_dims.as_ptr()) },
+            crate::pg::required_node(&n.cast())?,
+        )
+        .as_ptr();
         // SAFETY: `td` returned by the dim lookup points to a live `CSiftAggExistsTestDim`.
         if let Some(td_ref) = unsafe { td.as_ref() } {
             *one = td_ref.rte;
@@ -453,7 +459,8 @@ unsafe fn filter_exists_ordered(
     test_dims: NodeList<'_>,
 ) -> PlanResult<bool> {
     // SAFETY: `filters` and `exprs` are live planner lists.
-    let late = unsafe { sift_agg_exists_filters_late(filters.as_ptr().cast(), exprs.as_ptr().cast()) }?;
+    let late =
+        sift_agg_exists_filters_late(unsafe { PgRef::from_raw(filters.as_ptr().cast()) }, crate::pg::tagged(exprs))?;
     let mut ordered = !late;
     for f in list_ptrs(filters.as_ptr().cast()) {
         // SAFETY: `root` and `test_dims` are live planner handles.

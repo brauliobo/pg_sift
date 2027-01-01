@@ -98,11 +98,20 @@ pub(crate) fn make_subquery_scan_path(
     sub_rti: u64,
     rte_kind_subquery: u64,
     outer_pt: u64,
-    subroot: *mut sift_abi::PgNode,
+    subroot: key_rels::Root<'_>,
     proj: u64,
     proj_cost: u64,
 ) -> Result<u64, sift_host::SiftError> {
-    let dim_rel =
-        native::make_raw(8, 6, 0, sub_rti, rte_kind_subquery, outer_pt, subroot, 0, core::ptr::null_mut())?[0];
+    let dim_rel = native::make_raw(
+        8,
+        6,
+        0,
+        sub_rti,
+        rte_kind_subquery,
+        outer_pt,
+        subroot.as_ptr().cast(),
+        0,
+        core::ptr::null_mut(),
+    )?[0];
     Ok(native::make_raw(8, 7, dim_rel, proj, proj_cost, 0, core::ptr::null_mut(), 0, core::ptr::null_mut())?[0])
 }

@@ -99,8 +99,12 @@ impl SourcePlan {
         let missing = || SiftError::invariant("a scope scan has no source");
         let spec = crate::plan::pb::range_win::scope_spec_unpack_rs(packed)?;
         let params = crate::pg::node_ptr(exec::parameters(state)?);
-        let scan: *mut CSiftAggSpec =
-            crate::ile::host_spec::spec_unpack_impl(crate::pg::node_ptr(scan).cast(), params)?.cast();
+        let scan: *mut CSiftAggSpec = crate::ile::host_spec::unpack_spec(
+            unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(crate::pg::node_ptr(scan).cast()) },
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(params.cast()) },
+        )?
+        .as_ptr()
+        .cast();
         let scan = NonNull::new(scan).ok_or_else(missing)?;
         unsafe { pg_try_call(|| sift_agg_exec_begin(scan.as_ptr(), state.cast())) }?;
         let prices = Prices::read(prices)?;
@@ -182,7 +186,7 @@ impl ScopeScanSource {
         let is_table = self.plan.spec.is_table;
         let expressions = node.expressions()?.as_ptr().cast::<PgNode>();
         let rel = self.relation().as_ptr();
-        crate::ile::keys_src::source_enter_impl(rel, is_table, snapshot(node)?.as_ptr())?;
+        crate::ile::keys_src::source_enter_impl(self.relation(), is_table, snapshot(node)?)?;
         if is_table {
             store::bind_quals(self.scan.ops.cast(), rel.cast(), self.scan.quals.cast(), expressions)?;
         } else if self.scan.nrt > 0 {

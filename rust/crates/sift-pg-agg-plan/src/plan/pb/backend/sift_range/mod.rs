@@ -84,7 +84,9 @@ pub fn derived_sources(scan: NodeOpt<'_>) -> Result<DerivedSourcesResult, SiftEr
         }
     }
     if (flags & 4) != 0 && !cp.is_null() {
-        let sp = host_spec::spec_unpack_impl(cp.cast(), ptr::null_mut())?.cast::<c_void>();
+        let sp = host_spec::unpack_spec(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(cp.cast()) }, None)?
+            .as_ptr()
+            .cast::<c_void>();
         if !sp.is_null() {
             let p_ = fd_get(sp.cast_const().cast(), FD_SIFTAGGSPEC_DERIVED_PREAGG);
             let l_ = fd_get(sp.cast_const().cast(), FD_SIFTAGGSPEC_DERIVED_LIST_PREAGG);
@@ -104,7 +106,9 @@ pub fn format_one_index(index_id: u64) -> Result<u64, SiftError> {
 pub fn scan_fraction(scan: PgRef<'_, sys::Plan>) -> Result<f64, SiftError> {
     let cp = fd_ptr(scan.as_ptr().cast(), FD_CUSTOMSCAN_CUSTOM_PRIVATE).cast::<sift_abi::PgList>();
     let sp = if !cp.is_null() {
-        host_spec::spec_unpack_impl(cp, ptr::null_mut())?.cast::<c_void>()
+        host_spec::unpack_spec(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(cp.cast()) }, None)?
+            .as_ptr()
+            .cast::<c_void>()
     } else {
         ptr::null_mut()
     };

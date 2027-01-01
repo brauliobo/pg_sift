@@ -322,8 +322,11 @@ fn build_array_saop<'un>(
     };
     let te = crate::plan::host::pg::target_entry(target, 1, c"k".as_ptr() as *mut PgNode, 0, 0)?;
     let quals = make_ands_explicit(quals.cast())? as u64;
-    let arr_q = single_rel_query_impl(lk_copy, perms, quals, list_make1(te)?)?;
-    make_array_saop(e_var, eq_opno, inputcollid, unsafe { PgRef::from_raw(arr_q.cast()) }, -1)
+    let arr_q =
+        single_rel_query_impl(unsafe { PgRef::from_raw(lk_copy) }, unsafe { PgRef::from_raw(perms) }, quals, unsafe {
+            PgListRef::from_raw(list_make1(te)?.cast())
+        })?;
+    make_array_saop(e_var, eq_opno, inputcollid, Some(arr_q), -1)
 }
 struct JoinEq<'a> {
     element: PgRef<'a, pg::Var>,

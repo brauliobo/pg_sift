@@ -129,7 +129,7 @@ pub(crate) unsafe fn par_fold_slot(u: &mut CUnRun, sl: &UnParSlotFull) -> Result
         };
         let mut none = [0u64; VEC_WORDS];
         u.parent_match_mask = 0;
-        expand_unnest_loop(u, &un_in, sl.base.col.as_ptr(), sl.base.elem.as_ptr(), none.as_mut_ptr(), false)
+        expand_unnest_loop(u, &un_in, sl.base.col.as_ptr(), sl.base.elem.as_ptr(), &mut none, false)
     }
 }
 

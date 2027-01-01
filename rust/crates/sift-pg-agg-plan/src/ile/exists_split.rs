@@ -1,17 +1,18 @@
-use super::key_rels::{Clause, Expr, Rel, Root, clauses, raw};
+use super::key_rels::{Clause, Expr, Rel, Root, clauses};
 use super::native;
 use super::safety::{node_may_raise_impl, node_quiet_impl};
-use crate::ile::pg::{MutAction, TAG_SUBPLAN, list_append, node_tag, nodes_equal, pg_alloc_in, tree_mutate, u64_ptr};
+use crate::ile::pg::{MutAction, TAG_SUBPLAN, node_tag, nodes_equal, tree_mutate, u64_ptr};
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoinShape};
 use crate::plan::abi::star::star_preserves_dim;
 use crate::plan::qual::filter::guarded_qual_impl;
-use core::{mem, ptr};
-use sift_abi::{PgList, PgNode};
+use core::ptr;
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_ht::exists_driver::{ex_run_extend, main_dims_unique};
 use sift_ht::exists_plan::ex_star_preserves_dim;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::{
-    borrow::{PgRef, PgSet},
+    borrow::{PgListRef, PgRef, PgSet},
     planner, tree,
 };
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -83,33 +84,22 @@ fn apply_test(
     }
     Ok(ok)
 }
-pub(crate) fn exists_test_dim_of_impl(
-    test_dims: *const PgList,
-    r#where: *const PgNode,
-) -> Result<*const CSiftAggExistsTestDim, SiftError> {
-    for &item in crate::plan::host::client::ptr_list_slice(test_dims) {
-        let td = crate::pg::u64_const::<CSiftAggExistsTestDim>(item);
-        if unsafe { !(*td).ri.is_null() && (*td).ri == r#where.cast() } {
-            return Ok(td);
-        }
-    }
-    Ok(ptr::null())
+pub(crate) fn exists_test_dim_of_impl<'a>(
+    tests: PgListRef<'a, CSiftAggExistsTestDim>,
+    clause: Clause<'_>,
+) -> Option<PgRef<'a, CSiftAggExistsTestDim>> {
+    tests.iter().flatten().find(|td| unsafe { ptr::eq((*td.as_ptr()).ri, clause.as_ptr()) })
 }
 fn closing_dimension(shape: &CSiftAggJoinShape) -> i32 {
     let main = if shape.semi || !shape.test_dims.is_null() { shape.nmain } else { shape.nd };
     let keeps = |dim: &CSiftAggJoinDim| dim.closing && star_preserves_dim(dim.mode);
     shape.dim[..main.max(0) as usize].iter().rposition(keeps).map_or(-1, |at| at as i32)
 }
-pub(crate) fn test_dim_of_sp_impl(
-    test_dims: *const PgList,
-    sp: *const PgNode,
-) -> Result<*const CSiftAggExistsTestDim, SiftError> {
-    for td in crate::plan::host::client::list_ptrs(test_dims.cast()).map(|p| p.cast::<CSiftAggExistsTestDim>()) {
-        if unsafe { (*td).sp == sp.cast() } {
-            return Ok(td.cast_const());
-        }
-    }
-    Ok(ptr::null())
+pub(crate) fn test_dim_of_sp_impl<'a>(
+    tests: PgListRef<'a, CSiftAggExistsTestDim>,
+    plan: PgRef<'_, pg::SubPlan>,
+) -> Option<PgRef<'a, CSiftAggExistsTestDim>> {
+    tests.iter().flatten().find(|td| unsafe { ptr::eq((*td.as_ptr()).sp, plan.as_ptr()) })
 }
 fn contains_exists(expr: Expr<'_>) -> Result<bool, SiftError> {
     tree::finds(expr, false, &mut |node| Ok(exists_plan(node).map(|_| true)))
@@ -165,7 +155,7 @@ fn collect_disjunction(
             collect_clause_filter_dims(root, sh, mode, item)?;
         }
     } else if let Some(plan) = test_plan(node)
-        && test_dim_of_sp_impl(sh.test_dims, raw(Some(plan.node())))?.is_null()
+        && test_dim_of_sp_impl(unsafe { PgListRef::from_raw(sh.test_dims.cast()) }, plan).is_none()
     {
         apply_test(root, sh, None, plan, mode)?;
     }
@@ -287,36 +277,38 @@ pub unsafe fn sift_agg_exists_split<'a>(
     }
     let Some(inner) = split.inner else { return Ok(false) };
     let cx = split.substitute(inner)?;
-    let sx = pg_alloc_in(None, mem::size_of::<CSiftAggExistsSplit>(), false)?.cast::<CSiftAggExistsSplit>();
+    let sx = sift_pg_base::pg::alloc_typed::<CSiftAggExistsSplit>(1, false)?;
     // SAFETY: sx is freshly allocated for exactly one split.
     unsafe {
         sx.write(CSiftAggExistsSplit { sp: sp.as_ptr().cast(), inner: inner.as_ptr().cast(), cx: cx.as_ptr().cast() })
     };
-    sh.splits = list_append(sh.splits, sx.cast())?;
+    sh.splits = crate::plan::host::pg::append(sh.splits.cast(), sx.cast())?.cast();
     Ok(true)
 }
-pub(crate) fn split_else_impl(sx: &CSiftAggExistsSplit) -> Result<*const PgNode, SiftError> {
+pub(crate) fn split_else_impl(sx: &CSiftAggExistsSplit) -> Result<Expr<'_>, SiftError> {
     let cx = sx.cx;
     let def = u64_ptr::<PgNode>(native_ast::case_default(cx.cast()));
     if !def.is_null() {
-        return Ok(def.cast_const().cast());
+        return Ok(unsafe { PgRef::from_raw(def.cast()) });
     }
     let tc = native_ast::case_type(cx.cast());
-    Ok(native::operand_ptr(16, tc & 0xffff_ffff, -1i32 as i64 as u64, tc >> 32, ptr::null_mut())?.cast_const())
+    let expr = native::operand_ptr(16, tc & 0xffff_ffff, -1i32 as i64 as u64, tc >> 32, ptr::null_mut())?;
+    Ok(unsafe { PgRef::from_raw(expr.cast()) })
 }
 pub unsafe fn sift_agg_exists_split_values(
-    sx: *const CSiftAggExistsSplit,
-) -> Result<*mut PgNode, sift_host::SiftError> {
+    sx: &CSiftAggExistsSplit,
+) -> Result<PgListRef<'_, Node>, sift_host::SiftError> {
     unsafe {
-        let cx = (*sx).cx;
+        let cx = sx.cx;
         let whens = u64_ptr::<PgNode>(native_ast::case_arms(cx.cast()));
         let mut out: *mut PgNode = ptr::null_mut();
         for item in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>((whens).cast()) {
             let res = native_ast::when_result((item) as *const _);
             out = native::operand_ptr(8, out, res, 0, ptr::null_mut())?;
         }
-        let el = split_else_impl(&*(sx))?;
-        native::operand_ptr(8, out, el.cast_mut(), 0, ptr::null_mut())
+        let el = split_else_impl(sx)?;
+        let list = native::operand_ptr(8, out, el.as_ptr().cast::<sift_abi::PgNode>(), 0, ptr::null_mut())?;
+        Ok(PgListRef::from_raw(list.cast()))
     }
 }
 fn raises_beside_exists(expr: Expr<'_>) -> Result<bool, SiftError> {
@@ -324,13 +316,15 @@ fn raises_beside_exists(expr: Expr<'_>) -> Result<bool, SiftError> {
         if node.tag() != pg::NodeTag::T_Aggref && native::operand_bool(3, node.as_ptr(), 0, 0, ptr::null_mut())? {
             return Ok(None);
         }
-        let stripped = tree_mutate(raw(Some(node)), false, 0, |cur| {
-            if node_tag(crate::pg::planner_node(&raw(cur))) == TAG_SUBPLAN {
-                return Ok(MutAction::replace(native::operand_ptr(17, 0, 0, 0, ptr::null_mut())?));
+        let stripped = tree_mutate(Some(node), false, 0, |cur| {
+            if node_tag(cur) == TAG_SUBPLAN {
+                return Ok(MutAction::Replace(Some(unsafe {
+                    planner::live(native::operand_ptr(17, 0, 0, 0, ptr::null_mut())?)?
+                })));
             }
             Ok(MutAction::Recurse)
         })?;
-        node_may_raise_impl(crate::pg::planner_node(&stripped)).map(Some)
+        node_may_raise_impl(stripped).map(Some)
     })
 }
 fn late_argument(expr: PgRef<'_, Node>) -> Result<bool, SiftError> {
@@ -380,7 +374,7 @@ pub fn sift_agg_exists_join(
     clause: Clause<'_>,
 ) -> Result<bool, sift_host::SiftError> {
     let mut trial = *sh;
-    trial.resid = crate::ile::pg::list_copy(trial.resid)?;
+    trial.resid = crate::ile::pg::list_copy(crate::pg::planner_list(&trial.resid.cast()))?.as_ptr().cast();
     let Some(sp) = guarded(root, &trial, clause)?.and_then(exists_plan) else { return Ok(false) };
     let ok = extend(root, &mut trial, Some(clause), sp, None)?;
     let outer_empty = clause.outer_relids().is_empty();
@@ -415,11 +409,6 @@ pub unsafe fn sift_agg_exists_join_clause(
     };
     Ok(sift_ht::exists_plan::ex_join_clause_ok(has_sp, pushed, is_clone, outer_empty, closing))
 }
-pub unsafe fn sift_agg_exists_filters_late(
-    filters: *const PgNode,
-    exprs: *mut PgList,
-) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: both inputs are nullable planner expression trees.
-    let (filters, exprs) = unsafe { (PgRef::from_raw(filters.cast()), PgRef::from_raw(exprs.cast())) };
+pub fn sift_agg_exists_filters_late(filters: Expr<'_>, exprs: Expr<'_>) -> Result<bool, SiftError> {
     Ok(planner::has_subplans(filters)? && (raises_beside_exists(exprs)? || case_late(exprs)?))
 }

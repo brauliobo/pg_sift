@@ -187,7 +187,6 @@ postgres/exec/agg/state.c	allocate loop*2	sift_ca_shape
 postgres/exec/agg/state.c	callback	ca_shape_init
 postgres/exec/agg/state.c	loop	sift_ca_expression
 postgres/exec/agg/state.c	sql	sift_approx_combine sift_approx_final
-postgres/exec/store/mem.c	allocate	sift_ile_alloc
 postgres/exec/store/mem.c	allocate*2 loop	sift_ile_close
 postgres/exec/agg/gpu.c	loop	sift_agg_preagg_reads_for_aggs sift_preagg_inputs_att_bloom
 postgres/exec/agg/derived.c	allocate	sift_plan_limit

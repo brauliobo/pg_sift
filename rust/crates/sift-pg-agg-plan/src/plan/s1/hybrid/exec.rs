@@ -41,7 +41,11 @@ pub fn integer_value(
         out[1] = (td) as usize as u64;
         let es = fd_ptr(a0.node().as_ptr(), FD_PLANSTATE_STATE);
         let pl = fd_ptr(es, FD_ESTATE_ES_PARAM_LIST_INFO);
-        let sp = host_spec::spec_unpack_impl(a2.as_ptr(), pl)?.cast::<c_void>();
+        let sp = host_spec::unpack_spec(crate::pg::planner_list(&a2.as_ptr().cast()), unsafe {
+            PgRef::from_raw(pl.cast())
+        })?
+        .as_ptr()
+        .cast::<c_void>();
         let rs = u64::from(crate::plan::host::inlines::sift_agg_spec_reads_score(sp.cast_const().cast()));
         let pw = fd_get(sp.cast_const().cast(), FD_SIFTAGGSPEC_PAR_WORKERS);
         let ps = fd_get(sp.cast_const().cast(), FD_SIFTAGGSPEC_PAR_STRATEGY);

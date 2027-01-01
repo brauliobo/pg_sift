@@ -1,6 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::NodeOpt;
-use crate::plan::bridge::pg_ast::{NodePtr, PgCteHost, pg_contain_volatile, pg_list_from};
+use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile, pg_list_from};
 use crate::plan::cte::engines::{
     run_series_nonempty_direct, run_target_series_nonempty_direct, run_values_query_quiet_direct,
 };
@@ -23,7 +23,7 @@ use sift_plan_ir::cte::props_driver::run_series_query_safe;
 
 impl<'pg> CteJoinPinHost for PgCteHost<'pg> {
     fn set_query_id(&mut self, q: NodeOpt<'pg>, qid: i64) -> Result<(), SiftError> {
-        client::fd_set(q.cast(), FD_Q_QUERY_ID, qid as u64);
+        client::fd_set(q.as_ptr().cast(), FD_Q_QUERY_ID, qid as u64);
         Ok(())
     }
     fn body_raises_non_union(&mut self, q: NodeOpt<'pg>, ancestors: &[NodeOpt<'pg>]) -> Result<bool, SiftError> {
@@ -32,7 +32,7 @@ impl<'pg> CteJoinPinHost for PgCteHost<'pg> {
         let raises = body_may_raise(resolved)?
             && !run_values_query_quiet_direct(q, ancestors)?
             && !run_series_query_safe(self, q, anc_list)?;
-        p_list_free(anc_list.cast());
+        p_list_free(anc_list.as_ptr().cast());
         Ok(raises)
     }
     fn union_shell_raises(&mut self, q: NodeOpt<'pg>) -> Result<bool, SiftError> {
@@ -51,7 +51,7 @@ impl<'pg> CteJoinPinHost for PgCteHost<'pg> {
     ) -> Result<bool, SiftError> {
         let stk = pg_list_from(parents_top.iter().copied())?;
         let ok = checks::exact_bounded(top, stk, cte)? != 0;
-        p_list_free(stk.cast());
+        p_list_free(stk.as_ptr().cast());
         Ok(ok)
     }
     fn series_nonempty(&mut self, body: NodeOpt<'pg>, outer: &[NodeOpt<'pg>]) -> Result<bool, SiftError> {
@@ -130,7 +130,7 @@ impl<'pg> CteJoinPinHost for PgCteHost<'pg> {
             return PinSublinkInfo::default();
         }
         PinSublinkInfo {
-            is_any: client::fd_get(sl.cast(), FD_SL_TYPE) == PG_SL_ANY,
+            is_any: client::fd_get(sl.as_ptr().cast(), FD_SL_TYPE) == PG_SL_ANY,
             subselect: super::leaf::child(sl, FD_SL_SUBSELECT),
             testexpr: super::leaf::child(sl, FD_SL_TESTEXPR),
         }
@@ -145,7 +145,7 @@ impl<'pg> CteJoinPinHost for PgCteHost<'pg> {
         }
         let stk = pg_list_from(stack.iter().copied())?;
         let raises = checks::body_raises(stk, Default::default(), sl, Default::default(), 0)? != 0;
-        p_list_free(stk.cast());
+        p_list_free(stk.as_ptr().cast());
         Ok(!raises)
     }
     fn rte_alias_info(&self, rte: NodeOpt<'pg>) -> PinRteAliasInfo<NodeOpt<'pg>> {
@@ -160,8 +160,8 @@ impl<'pg> CteJoinPinHost for PgCteHost<'pg> {
     fn set_rte_origin_tag(&mut self, rte: NodeOpt<'pg>, name: &str) -> Result<(), SiftError> {
         let old = super::leaf::child(rte, FD_RTE_ALIAS);
         let colnames = old.and_then(|alias| super::leaf::child(Some(alias), FD_ALIAS_COLNAMES));
-        let al = with_cstr(name, |s| expressions::make_alias(s, colnames))?.node();
-        client::fd_set_ptr(rte.cast(), FD_RTE_ALIAS, al);
+        let al = with_cstr(name, |s| expressions::make_alias(s, colnames))?.as_ptr();
+        client::fd_set_ptr(rte.as_ptr().cast(), FD_RTE_ALIAS, al);
         Ok(())
     }
     fn restore_rte_from_origin(
@@ -172,13 +172,13 @@ impl<'pg> CteJoinPinHost for PgCteHost<'pg> {
     ) -> Result<(), SiftError> {
         let alias = with_join_origins(origins, |o| o.scans.get(scan_id as usize).map(|s| s.orig_alias));
         if let Some(alias) = alias.flatten() {
-            let cp = expressions::copy_node(alias)?.cast::<c_void>();
-            client::fd_set_ptr(rte.cast(), FD_RTE_ALIAS, cp);
+            let cp = expressions::copy_node(alias)?.as_ptr().cast::<c_void>();
+            client::fd_set_ptr(rte.as_ptr().cast(), FD_RTE_ALIAS, cp);
         }
         Ok(())
     }
     fn query_id(&self, q: NodeOpt<'pg>) -> i64 {
-        client::fd_get(q.cast(), FD_Q_QUERY_ID) as i64
+        client::fd_get(q.as_ptr().cast(), FD_Q_QUERY_ID) as i64
     }
     fn stmt_rtable(&self, stmt: NodeOpt<'pg>) -> NodeOpt<'pg> {
         super::leaf::child(stmt, FD_PSTMT_RTABLE)
@@ -193,3 +193,5 @@ pub fn scan_origin_id_rs(rte: Option<PgRef<'_, sift_pg_sys::pg::RangeTblEntry>>)
     };
     parse_scan_origin_id(nm)
 }
+
+use sift_pg_base::pg::borrow::PgRefOpt;

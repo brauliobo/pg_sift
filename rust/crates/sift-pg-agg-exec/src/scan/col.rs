@@ -238,7 +238,7 @@ pub fn sift_agg_col_scan_rel_paths(
         }
         let srcs = alloc_column_sources(root, rel)?;
         for src in srcs {
-            if src.is_table || !sift_agg_source_usable(ptr::from_ref(src)) {
+            if src.is_table || !sift_agg_source_usable(src)? {
                 continue;
             }
             let mut test_in = src.input;

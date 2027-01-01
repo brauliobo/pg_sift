@@ -113,7 +113,7 @@ fn compile_distinct_row(ap: &mut CAggPlan, row: PgRef<'_, sys::Node>, g: &mut CS
         if !cols_api::plan_column_rs(ptr::from_mut(ap).cast(), e, true, col)?
             || !crate::plan::pb::rules::agg_kind_takes_rs(SAGG_COUNT_DISTINCT, col.typid)?
             || !{
-                let arg1 = expr_type_mod_coll(e)?.2;
+                let arg1 = expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(e) })?.2;
                 unsafe { pg_try_call(|| sift_agg_col_order_ok(col.typid, arg1, false)) }?
             }
         {
@@ -198,7 +198,7 @@ fn distinct_counts_rows(
                     .is_some_and(|refs| refs.iter().any(|r| r as u32 == clause.tle_sort_group_ref()))
             })
             && clause.eqop() != 0
-            && coll_det(expr_type_mod_coll(e.as_ptr().cast())?.2)?
+            && coll_det(expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(e.as_ptr().cast()) })?.2)?
         {
             return Ok(true);
         }
@@ -234,7 +234,8 @@ fn agg_kind_of(ap: &CAggPlan, unfiltered_r: PgRef<'_, sys::Aggref>, g: &mut CSif
                 .cast(),
         ))
         .cast::<c_void>();
-        let bt = base_type_oid(expr_type_mod_coll(a0_e.cast())?.0)?;
+        let bt =
+            base_type_oid(expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(a0_e.cast()) })?.0)?;
         if crate::plan::pb::rules::agg_kind_takes_rs(SAGG_COUNT_ROWS, bt)? {
             g.kind = SAGG_COUNT_ROWS;
         }
@@ -243,7 +244,6 @@ fn agg_kind_of(ap: &CAggPlan, unfiltered_r: PgRef<'_, sys::Aggref>, g: &mut CSif
 }
 
 fn distinct_case_as_filter<'pg>(a_r: PgRef<'pg, sys::Node>) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
-    let a: *mut PgNode = a_r.as_ptr().cast();
     let Some(agg) = a_r.cast::<sys::Aggref>() else { return Ok(crate::pg::opt_abi(Some(a_r))) };
     if agg.aggfilter().is_some() || agg.aggdistinct().is_empty() || agg.args().len() != 1 || !agg.aggorder().is_empty()
     {
@@ -262,12 +262,12 @@ fn distinct_case_as_filter<'pg>(a_r: PgRef<'pg, sys::Node>) -> Result<crate::pg:
     if !test.is_some_and(|t| !t.argisrow() && t.nulltesttype() == sys::NullTestType::IS_NOT_NULL) {
         return Ok(crate::pg::opt_abi(Some(a_r)));
     }
-    let out = crate::pg::node_ptr(copy_object(a)?);
-    set::agg_filter(crate::pg::required_node(&out)?, copy_object(crate::pg::opt_abi(arm.expr()).as_ptr())?);
+    let out = crate::pg::node_ptr(copy_object(crate::pg::opt_abi(Some(a_r)))?);
+    set::agg_filter(crate::pg::required_node(&out)?, copy_object(crate::pg::opt_abi(arm.expr()))?);
     let te = list_first(crate::pg::planner_list(&read::agg_args(crate::pg::planner_node(&out)).cast()))
         .as_ptr()
         .cast::<sift_abi::PgList>();
-    set::target_expr(crate::pg::required_node(&te.cast())?, copy_object(crate::pg::opt_abi(arm.result()).as_ptr())?);
+    set::target_expr(crate::pg::required_node(&te.cast())?, copy_object(crate::pg::opt_abi(arm.result()))?);
     Ok(unsafe { crate::pg::borrow_node(out) })
 }
 
@@ -283,7 +283,7 @@ pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg_r: PgRef<'_, sys::Node>) -
         let a0 = nodes::aggregate(sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()));
         let mut g: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
         g.restype = (a0[0] >> 32) as u32;
-        let unfiltered = crate::pg::node_ptr(copy_object(a)?);
+        let unfiltered = crate::pg::node_ptr(copy_object(sift_pg_base::pg::borrow::PgRef::from_raw(a))?);
         set::agg_filter(crate::pg::required_node(&unfiltered)?, 0);
         let (ph_ok, new_args) = placeholder_values_impl(Some(ap), a0[2])?;
         set::agg_args(sift_pg_base::pg::planner::live(unfiltered)?, crate::pg::node_ptr(new_args));
@@ -381,7 +381,7 @@ pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg_r: PgRef<'_, sys::Node>) -
                 true
             };
             let coll_ok = if arg_ok && !string_agg {
-                let coll = expr_type_mod_coll(expr(0).as_ptr().cast::<sift_abi::PgNode>())?.2;
+                let coll = expr_type_mod_coll(crate::pg::opt_abi(expr(0)))?.2;
                 pg_try_call(|| sift_agg_col_order_ok(g.arg.typid, coll, g.kind == SAGG_MIN || g.kind == SAGG_MAX))?
             } else {
                 true
@@ -416,7 +416,7 @@ pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg_r: PgRef<'_, sys::Node>) -
 fn compile_agg_gen(ap: &mut CAggPlan, a_r: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
     let a: *mut PgNode = a_r.as_ptr().cast();
     let mut g: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
-    let unfiltered = crate::pg::node_ptr(copy_object(a)?);
+    let unfiltered = crate::pg::node_ptr(copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(a) })?);
     set::agg_filter(crate::pg::required_node(&unfiltered)?, 0);
     let seed = ap.seed();
     let xseed_jexpr = seed.map_or(ptr::null_mut(), |x| x.jexpr);
@@ -553,7 +553,7 @@ fn compile_bin(ap: &mut CAggPlan, e_r: PgRef<'_, sys::Node>, k: &mut CSiftAggCol
             stride_us: trunc_us,
             origin: 0,
             date_source,
-            out_date: expr_type_mod_coll(e)?.0 == DATEOID,
+            out_date: expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(e) })?.0 == DATEOID,
             status: 0,
         };
         ap.spec.nbins += 1;
@@ -664,7 +664,8 @@ pub fn compile_sort_key_impl(
     let mut value = source;
     while tag_of(crate::pg::planner_node(&value)) == TAG_RELABEL {
         let rl = nodes::relabel(crate::pg::planner_node(&value));
-        let (at, atm, _) = expr_type_mod_coll(crate::pg::node_ptr(rl[0]))?;
+        let (at, atm, _) =
+            expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(rl[0])) })?;
         if rl[1] as u32 != at || (rl[2] as i64 as i32) != atm {
             break;
         }
@@ -701,12 +702,13 @@ pub fn compile_sort_key_impl(
             || e_r.map_or(Ok(false), |er| compile_bin(ap, er, k))?
             || cols_api::derived_col_rs(ap, e_r, true, k)?
             || cols_api::pg_derived_col_rs(ptr::from_mut(ap).cast(), e, true, k)?
-            || (base_type_oid(expr_type_mod_coll(e)?.0)? == NUMERICOID
+            || (base_type_oid(expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(e) })?.0)?
+                == NUMERICOID
                 && cols_api::plan_column_rs(ptr::from_mut(ap).cast(), e, true, k)?)
     };
     if ok {
         let cs = if value != source { source } else { e };
-        k.collid = expr_type_mod_coll(cs)?.2;
+        k.collid = expr_type_mod_coll(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(cs) })?.2;
         return Ok(true);
     }
     Ok(false)

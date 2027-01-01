@@ -264,7 +264,6 @@ sift_ap_interval(const Const *p)
 	const Interval *iv = DatumGetIntervalP(p->constvalue);
 	return (ApInterval) {INTERVAL_NOT_FINITE(iv), (uint64) (int64) iv->month, (uint64) (int64) iv->day, (uint64) iv->time};
 }
-uint64 sift_ap_source(const SiftAggRelSource *p, int64 idx) { return SIFT_U64_PTR(&p[idx]); }
 uint64 sift_ap_tid(const Const *p) {
 	const Const *c = p;
 	return !c->constisnull && c->consttype == TIDOID ? (((uint64) ItemPointerGetBlockNumberNoCheck(DatumGetItemPointer(c->constvalue)) << 16) | ItemPointerGetOffsetNumberNoCheck(DatumGetItemPointer(c->constvalue))) : 0;

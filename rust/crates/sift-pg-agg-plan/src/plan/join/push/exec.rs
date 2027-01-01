@@ -45,7 +45,7 @@ pub fn push_plan_path<'pg>(
         let scan_tlist = client::list_node(cpriv.cast(), 1).cast::<PgNode>();
         let having = client::list_node(cpriv.cast(), 2).cast::<PgNode>();
         let join = client::list_node(cpriv.cast(), 3).cast::<PgNode>();
-        let spec_ptr = crate::ile::host_spec::spec_unpack_impl(spec_pack.cast(), ptr::null_mut())?;
+        let spec_ptr = crate::ile::host_spec::unpack_spec(crate::pg::planner_list(&spec_pack.cast()), None)?.as_ptr();
         let dim_var = client::list_node(join.cast(), 1).cast::<PgNode>();
         let dv = pg_var_info(crate::pg::planner_node(&dim_var.cast()))?;
         let resno = child_resno(child_targets(custom_plans_r, 0)?, dv.0, dv.1);
@@ -65,9 +65,12 @@ pub fn push_plan_path<'pg>(
             u64_p(client::list_node(join.cast(), 2)),
         ])?[0];
         let sp = &*spec_ptr;
-        let mut custom_exprs = ptr::null_mut();
+        let mut custom_exprs = ptr::null_mut::<sift_abi::PgNode>();
         crate::plan::rewrites::path_build::spec_collect_params_impl(sp, &mut |v| {
-            custom_exprs = crate::plan::bridge::pg::lappend(custom_exprs, u64_p(v.as_ptr()))?;
+            custom_exprs = crate::pg::node_raw(crate::plan::bridge::pg::lappend(
+                sift_pg_base::pg::borrow::PgListRef::from_raw((custom_exprs).cast()),
+                u64_p(v.as_ptr()),
+            )?);
             Ok(())
         })?;
         let plan = join_host::complex::tail::custom_scan_plan(
@@ -126,9 +129,13 @@ fn push_begin(
         let cpriv = cs80.3;
         let e86 = join_host::structs::tail::executor(sift_pg_base::pg::borrow::PgRef::from_raw(estate.cast()), 0)?;
         let qcx = e86.0.cast();
-        let snap = u64_p(e86.1);
+        let snap = e86.1.cast::<sift_abi::HostSnap>();
         let param_info = e86.2;
-        let spec = crate::ile::host_spec::spec_unpack_impl(client::list_node(cpriv.cast(), 0).cast(), param_info)?;
+        let spec = crate::ile::host_spec::unpack_spec(
+            crate::pg::planner_list(&client::list_node(cpriv.cast(), 0).cast()),
+            PgRef::from_raw(param_info.cast()),
+        )?
+        .as_ptr();
         sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_exec_begin(spec.cast(), node.cast()))?;
         let join = client::list_node(cpriv.cast(), 1).cast::<PgNode>();
         let key = client::list_node(join.cast(), 0).cast::<PgNode>();
@@ -143,22 +150,20 @@ fn push_begin(
         let scope_key =
             if !route_keys.is_null() { join_host::init_expr(route_keys.cast(), node)? } else { ptr::null_mut() };
         let ops = crate::plan::host::pg::store_ops(u64::from(relid), is_table)?;
-        let index = if is_table {
-            ptr::null_mut::<PgNode>()
+        let (index, heap_oid) = if is_table {
+            (None, u64::from(relid))
         } else {
-            crate::plan::host::pg::index_open(u64::from(relid), sift_pg_base::pg::LockMode::ACCESS_SHARE)?.cast()
-        };
-        let heap_oid = if is_table {
-            u64::from(relid)
-        } else {
-            join_host::structs::tail::relation_info(sift_pg_base::pg::borrow::PgRef::from_raw(index.cast()))?[2]
+            let index = crate::plan::host::pg::index_open(u64::from(relid), sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
+            let index = sift_pg_base::pg::planner::live(index)?;
+            (Some(index), join_host::structs::tail::relation_info(Some(index))?[2])
         };
         let heap = crate::plan::host::pg::table_open(heap_oid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         if (eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
+            let source = index.map_or(heap, |i| i.as_ptr().cast()).cast::<sift_abi::HostRel>();
             crate::ile::keys_src::source_enter_impl(
-                if is_table { heap.cast() } else { index.cast() },
+                source.as_ref().ok_or_else(|| SiftError::invariant("push join has no relation"))?,
                 is_table,
-                crate::pg::u64_ptr(snap),
+                snap.as_ref().ok_or_else(|| SiftError::invariant("push join has no snapshot"))?,
             )?;
         }
         let mut cps = 0u64;
@@ -179,7 +184,7 @@ fn push_begin(
                 scope_key,
                 ops,
                 heap,
-                index: index.cast(),
+                index: index.as_ptr().cast(),
                 gcx: ptr::null_mut(),
                 group: ptr::null_mut(),
                 order: ptr::null_mut(),
@@ -250,7 +255,7 @@ fn push_scan(
     weights.byval = true;
     let mut spec: CSiftAggSpec = unsafe { *st.spec.cast::<CSiftAggSpec>() };
     if array {
-        let q = crate::plan::bridge::pg::copy_object(st.key)?;
+        let q = crate::plan::bridge::pg::copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(st.key) })?;
         let mut datums: Vec<u64> = Vec::with_capacity(vals.len());
         for &val in vals {
             datums.push(join_host::ext::int_key_datum(u64::from(st.elemtype), val as u64)?);

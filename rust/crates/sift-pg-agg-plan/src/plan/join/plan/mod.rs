@@ -311,10 +311,10 @@ pub fn equivalence_keys(
                 let Some(e_r) = PgRef::from_raw(e.cast()) else {
                     continue;
                 };
-                let pv = crate::plan::bridge::ast_helpers::plain_var_impl(e);
+                let pv = crate::plan::bridge::ast_helpers::plain_var(e_r);
                 let vr =
                     crate::pg::node_ptr(bms_intersect(join_host::variables(root, e, 0)?[0], base.as_ptr().cast())?);
-                let mx = if !pv.is_null() { pv } else { e };
+                let mx = pv.map(PgRef::node).unwrap_or(e_r);
                 let role = if (client::bitmap(vr.cast()).count() as usize) == 0 {
                     ROLE_NONE
                 } else {
@@ -326,7 +326,7 @@ pub fn equivalence_keys(
                 if role != ROLE_NONE && best.is_none_or(|(_, br)| role < br) {
                     best = Some((idx, role));
                 }
-                mexprs.push(PgRef::<sys::Node>::from_raw(mx.cast()));
+                mexprs.push(Some(mx));
                 mkeys.push(mkey);
                 mkexprs.push(mkex);
                 mems.push(EcMemberIr {
@@ -334,8 +334,9 @@ pub fn equivalence_keys(
                     role,
                     dim_key_role: dkr,
                     single_role: sr,
-                    is_plain_var: !pv.is_null(),
-                    probe_pgexpr_ok: !pv.is_null() || crate::plan::expr::compile::pgexpr_plan_ok(ptr::null_mut(), mx)?,
+                    is_plain_var: pv.is_some(),
+                    probe_pgexpr_ok: pv.is_some()
+                        || crate::plan::expr::compile::pgexpr_plan_ok(ptr::null_mut(), mx.as_ptr().cast())?,
                     matches_probe_later: false,
                 });
             }
@@ -413,8 +414,10 @@ fn place_key(
         sift_pg_base::pg::borrow::PgRefOpt::as_ptr(crate::plan::tail::rows_out::below_join_strip_mut(unsafe {
             crate::pg::borrow_node(crate::pg::node_ptr(arg))
         })?);
-    let col = crate::plan::bridge::ast_helpers::plain_var_impl(stripped);
-    let probe = if !col.is_null() { col } else { stripped };
+    let col = crate::plan::bridge::ast_helpers::plain_var_impl(crate::pg::opt_abi(
+        crate::pg::planner_node::<sys::Node>(&stripped),
+    ));
+    let probe = if col.is_some() { col.as_ptr() } else { stripped };
     let other_s =
         sift_pg_base::pg::borrow::PgRefOpt::as_ptr(crate::plan::tail::rows_out::below_join_strip_mut(unsafe {
             crate::pg::borrow_node(crate::pg::node_ptr(other))
@@ -433,7 +436,7 @@ fn place_key(
     let (d, key, kexpr) = dim_key_of(sh, other_r)?;
     let probe_r = planner_node(&probe);
     let prole = expr_role_impl(sh, probe_r, false)?;
-    let p_ok = !col.is_null() || crate::plan::expr::compile::pgexpr_plan_ok(ptr::null_mut(), probe)?;
+    let p_ok = col.is_some() || crate::plan::expr::compile::pgexpr_plan_ok(ptr::null_mut(), probe)?;
     if !join_can_place_key(&ir, ((r0[1] >> 2) & 1) != 0, &req, &cl, &ou, prole, p_ok, d) {
         return Ok(false);
     }
@@ -617,7 +620,11 @@ pub fn join_clauses(
             for ri in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(fbri.cast()) {
                 let r0 = join_host::structs::restriction(sift_pg_base::pg::borrow::PgRef::from_raw(ri.cast()), 0)?;
                 if ((r0[1] >> 3) & 1) == 0
-                    && exists_test_dim_of_impl(sh.test_dims.cast(), ri)?.is_null()
+                    && exists_test_dim_of_impl(
+                        sift_pg_base::pg::borrow::PgListRef::from_raw(sh.test_dims.cast()),
+                        sift_pg_base::pg::planner::live(ri)?,
+                    )
+                    .is_none()
                     && PgRef::from_raw(crate::pg::u64_const::<sys::Node>(r0[0]))
                         .and_then(join_host::ext::exists_subplan)
                         .is_none()

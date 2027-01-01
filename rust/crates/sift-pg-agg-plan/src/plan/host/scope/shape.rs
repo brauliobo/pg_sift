@@ -1,7 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::hooks::sift_dkey_datum_type;
 use crate::hooks::store_ops_for_oid;
-use crate::ile::jsonb::{sift_agg_has_jsonb_srf, sift_agg_quiet_param};
+use crate::ile::jsonb::{quiet_param_impl, sift_agg_has_jsonb_srf};
 use crate::ile::jsonb_exact::sift_agg_cte_body_exact_bounded;
 use crate::ile::safety::agg_aggref_trans_raises;
 use crate::ile::{host_spec, safety};
@@ -195,7 +195,9 @@ pub(crate) fn custom_scan_indexes(scan: NodeOpt<'_>) -> Result<*mut PgNode, Sift
     let cp = field_pointer(cs, FD_CUSTOMSCAN_CUSTOM_PRIVATE);
     let mut oids = ptr::null_mut::<PgNode>();
     if has_spec {
-        let sp = host_spec::spec_unpack_impl(cp.cast(), ptr::null_mut::<PgNode>())?.cast();
+        let sp = host_spec::unpack_spec(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(cp.cast()) }, None)?
+            .as_ptr()
+            .cast();
         let rid = fd_get(sp, FD_SIFTAGGSPEC_RELID);
         if rid != 0 {
             let h = crate::plan::host::pg::index_relation(rid, 0)?;

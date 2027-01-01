@@ -1,16 +1,16 @@
 use crate::guard::run_ffi;
 use crate::hooks::pg_fields;
-use crate::ile::{leaf, native};
+use crate::ile::native;
 use crate::pg::NodeOpt;
 use crate::plan::host::client;
-use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
+use crate::plan::host::client::{fd_ptr, fd_set_ptr};
 use crate::plan::join::pg::u64_p;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
+use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::inline::sift_f2_granule_rows;
-use sift_pg_base::pg::borrow::{PgOidList, PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgCell, PgCells, PgIntList, PgListRef, PgOidList, PgRef, PgRefOpt};
 use sift_pg_base::pg::{PgBox, guard, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
@@ -37,30 +37,25 @@ unsafe extern "C" {
 pub use crate::pg::p2u as ptr_u64;
 pub use crate::pg::u64_ptr;
 #[derive(Debug)]
-pub enum MutAction {
-    Replace(ptr::NonNull<sys::Node>),
-    Remove,
+pub enum MutAction<'a> {
+    Replace(super::key_rels::Expr<'a>),
     Recurse,
 }
-impl MutAction {
-    pub(crate) fn replace(node: *mut PgNode) -> Self {
-        ptr::NonNull::new(node.cast()).map_or(Self::Remove, Self::Replace)
-    }
-    /// Hands a node of our own to the tree.
-    pub(super) fn put<T>(node: PgBox<'_, T>) -> Self {
-        Self::replace(node.into_raw().cast())
+impl<'a> MutAction<'a> {
+    pub(super) fn put(node: PgBox<'a, sys::Var>) -> Self {
+        Self::Replace(Some(node.share().node()))
     }
 }
-pub(crate) fn tree_mutate<F>(
-    node: *mut PgNode,
+pub(crate) fn tree_mutate<'a, F>(
+    node: super::key_rels::Expr<'a>,
     is_query: bool,
     flags: c_int,
     mut f: F,
-) -> Result<*mut PgNode, SiftError>
+) -> Result<super::key_rels::Expr<'a>, SiftError>
 where
-    F: FnMut(super::key_rels::Expr<'_>) -> Result<MutAction, SiftError>,
+    F: FnMut(super::key_rels::Expr<'a>) -> Result<MutAction<'a>, SiftError>,
 {
-    unsafe extern "C" fn tramp<F>(
+    unsafe extern "C" fn tramp<'a, F>(
         node: *mut PgNode,
         ctx: *mut PgNode,
         res_out: *mut *mut PgNode,
@@ -68,7 +63,7 @@ where
         err: *mut SiftErrBuf,
     ) -> SiftStatus
     where
-        F: FnMut(super::key_rels::Expr<'_>) -> Result<MutAction, SiftError>,
+        F: FnMut(super::key_rels::Expr<'a>) -> Result<MutAction<'a>, SiftError>,
     {
         unsafe {
             run_ffi(err, || {
@@ -77,7 +72,7 @@ where
                 *recurse_out = matches!(action, MutAction::Recurse);
                 *res_out = match action {
                     MutAction::Replace(node) => node.as_ptr().cast(),
-                    MutAction::Remove | MutAction::Recurse => ptr::null_mut(),
+                    MutAction::Recurse => ptr::null_mut(),
                 };
                 Ok(())
             })
@@ -85,9 +80,9 @@ where
     }
     let f_ptr = (&raw mut f).cast::<PgNode>();
     let out = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
-        sift_ile_tree_mutate(node, is_query, flags, tramp::<F>, f_ptr, out, eb)
+        sift_ile_tree_mutate(node.as_ptr().cast(), is_query, flags, tramp::<F>, f_ptr, out, eb)
     })?;
-    Ok(out)
+    Ok(unsafe { PgRef::from_raw(out.cast()) })
 }
 /* ---- Shared AST / List / Catalog convenience wrappers ---- */
 #[inline]
@@ -138,17 +133,7 @@ pub fn children_of(n: NodeOpt<'_>, kind: c_int, flags: c_int) -> Result<sift_hos
         Ok(sift_host::StackVec::from_slice(items))
     })
 }
-#[inline]
-pub fn cstr_ref<'a>(p: *const c_char) -> Option<&'a str> {
-    if p.is_null() { None } else { unsafe { CStr::from_ptr(p) }.to_str().ok() }
-}
-#[inline]
-pub fn pg_free(p: *mut PgNode) -> Result<(), SiftError> {
-    if !p.is_null() {
-        leaf::free(p)?;
-    }
-    Ok(())
-}
+
 #[inline]
 pub fn pg_globals() -> Result<PgGlobals, SiftError> {
     // SAFETY: only this backend writes its settings.
@@ -189,16 +174,16 @@ pub(super) fn opexpr_binary(n: super::key_rels::Expr<'_>) -> Option<(Operand<'_>
     }
     Some((args.get(0)?, args.get(1)?, op.opno(), op.inputcollid()))
 }
-pub fn make_subquery_dim_rel(
-    root: PgRef<'_, sys::PlannerInfo>,
+pub fn make_subquery_dim_rel<'a>(
+    root: PgRef<'a, sys::PlannerInfo>,
     template: super::key_rels::Rel<'_>,
     relid: u32,
     target: PgRef<'_, sys::PathTarget>,
     sub: super::key_rels::Root<'_>,
-) -> Result<*mut PgNode, SiftError> {
+) -> Result<super::key_rels::Rel<'a>, SiftError> {
     planner::cost_target(root, target)?;
     let target = target.as_ptr().cast::<PgNode>();
-    native::make_ptr(
+    let relation = native::make_ptr(
         8,
         6,
         template.as_ptr(),
@@ -208,7 +193,8 @@ pub fn make_subquery_dim_rel(
         sub.as_ptr().cast(),
         0,
         core::ptr::null_mut(),
-    )
+    )?;
+    unsafe { planner::live(relation) }
 }
 #[inline]
 pub unsafe fn index_opt_keys<'a>(ptr: u64, len: usize) -> &'a [i32] {
@@ -236,43 +222,39 @@ pub(super) fn remap_var(var: &mut sys::Var, relation: Option<u32>, attribute: Op
     }
     var.varnullingrels = ptr::null_mut();
 }
-pub(super) fn reset_subquery(rte: *mut PgNode) {
-    fd_set(rte, FD_RANGETBLENTRY_RTEKIND, crate::plan::consts::RTE_SUBQUERY_WORD);
-    fd_set(rte, FD_RANGETBLENTRY_RELID, 0);
-    fd_set(rte, FD_RANGETBLENTRY_PERMINFOINDEX, 0);
-    fd_set_ptr(rte, FD_RANGETBLENTRY_SUBQUERY, core::ptr::null_mut::<c_void>());
-    fd_set(rte, FD_RANGETBLENTRY_LATERAL, 0);
+pub(super) fn reset_subquery(rte: &mut sys::RangeTblEntry) {
+    rte.rtekind = sys::RTEKind::RTE_SUBQUERY;
+    rte.relid = 0;
+    rte.perminfoindex = 0;
+    rte.subquery = ptr::null_mut();
+    rte.lateral = false;
 }
 pub fn list_nth_oid(l: PgOidList<'_>, idx: i32) -> u32 {
     client::list_oid(l.as_ptr().cast(), i64::from(idx)) as u32
 }
-pub fn list_copy(l: *const PgList) -> Result<*mut PgList, SiftError> {
-    Ok(native::copy_list_ptr(unsafe { PgRef::from_raw(l as *mut _) })?.cast())
+pub fn list_copy<C: PgCell>(l: PgCells<'_, C>) -> Result<PgCells<'_, C>, SiftError> {
+    let copy = native::copy_list_ptr(unsafe { PgRef::from_raw(l.as_ptr().cast()) })?;
+    Ok(unsafe { PgCells::from_raw(copy.cast()) })
 }
-pub fn copy_object(n: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(u64_ptr(native_ast::copy(n.cast())?))
-}
+
 pub(crate) use sift_pg_base::pg::exprs::equal as nodes_equal;
 pub fn get_base_type(oid: u32) -> Result<u32, SiftError> {
     Ok(native_ast::base_type(u32::from(oid))? as u32)
 }
-pub fn list_append(l: *mut PgList, item: *mut PgNode) -> Result<*mut PgList, SiftError> {
-    Ok(native::append_ptr(l as *mut _, item as *mut _)?.cast())
+pub(crate) use crate::plan::pb::pg_lappend_ref as list_append;
+pub fn list_append_int(l: PgIntList<'_>, v: i32) -> Result<PgIntList<'_>, SiftError> {
+    let next = native::append_int_ptr(unsafe { PgRef::from_raw(l.as_ptr().cast()) }, v as i64 as u64)?;
+    Ok(unsafe { PgIntList::from_raw(next.cast()) })
 }
-pub fn list_append_int(l: *mut PgList, v: i32) -> Result<*mut PgList, SiftError> {
-    Ok(native::append_int_ptr(unsafe { PgRef::from_raw(l as *mut _) }, v as i64 as u64)?.cast())
+pub fn list_concat<'a>(
+    a: PgListRef<'a, sys::Node>,
+    b: PgListRef<'_, sys::Node>,
+) -> Result<PgListRef<'a, sys::Node>, SiftError> {
+    let list = native::concat_ptr(a.as_ptr().cast(), b.as_ptr().cast())?;
+    Ok(unsafe { PgListRef::from_raw(list.cast()) })
 }
-pub fn list_concat(a: *mut PgList, b: *const PgList) -> Result<*mut PgList, SiftError> {
-    Ok(native::concat_ptr(a as *mut _, b as *mut _)?.cast())
-}
-pub fn pg_alloc_in(cx: Option<sift_pg_base::pg::McxtRef<'_>>, sz: usize, zero: bool) -> Result<*mut PgNode, SiftError> {
-    native::alloc_ptr(cx.map_or(ptr::null_mut(), |cx| cx.as_ptr().cast()), sz.max(1) as u64, zero)
-}
-pub(super) fn raise_cte_level(rte: *mut PgNode, by: u64) {
-    fd_set(rte, FD_RANGETBLENTRY_CTELEVELSUP, fd_get(rte, FD_RANGETBLENTRY_CTELEVELSUP) + by);
-}
-pub(super) fn set_join_quals(query: *mut PgNode, quals: *mut PgNode) {
-    fd_set_ptr(fd_ptr(query, FD_QUERY_JOINTREE), FD_FROMEXPR_QUALS, quals);
+pub(super) fn set_join_quals(query: PgRef<'_, sys::Query>, quals: super::key_rels::Expr<'_>) {
+    fd_set_ptr(fd_ptr(query.as_ptr().cast(), FD_QUERY_JOINTREE), FD_FROMEXPR_QUALS, quals.as_ptr().cast::<PgNode>());
 }
 pub const TAG_VAR: i32 = sift_pg_base::abi::consts::TAG_VAR_WORD as i32;
 pub const TAG_CONST: i32 = sift_pg_base::abi::consts::TAG_CONST_WORD as i32;
@@ -283,17 +265,19 @@ pub const TAG_BOOLEXPR: i32 = sift_pg_base::abi::consts::TAG_BOOLEXPR_WORD as i3
 pub const TAG_NULLTEST: i32 = sift_pg_base::abi::consts::TAG_NULLTEST_WORD as i32;
 pub const TAG_AGGREF: i32 = sift_pg_base::abi::consts::TAG_AGGREF_WORD as i32;
 pub const TAG_COALESCE: i32 = sift_pg_base::abi::consts::TAG_COALESCE_WORD as i32;
-/// Appends `expr` as the next column; `name` is null or a string that lives as long as the list.
-pub fn add_target(targets: &mut *mut PgNode, expr: *mut PgNode, name: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    crate::plan::host::inlines::sift_agg_tlist_add(targets, expr, name, false)
-}
-pub fn add_named_target(targets: &mut *mut PgNode, expr: *mut PgNode, name: &str) -> Result<*mut PgNode, SiftError> {
-    // SAFETY: the name is a live string of this length.
+pub fn add_named_target<'a>(
+    targets: &mut PgListRef<'a, sys::Node>,
+    expr: super::key_rels::Expr<'_>,
+    name: &str,
+) -> Result<PgRef<'a, sys::TargetEntry>, SiftError> {
     let name = guard(|| unsafe { sys::pnstrdup(name.as_ptr().cast(), name.len()) })?;
-    add_target(targets, expr, name.cast())
-}
-
-/// Erase an optional backend handle only when calling an ILE leaf.
-pub(super) fn leaf_ptr<T>(handle: Option<core::ptr::NonNull<T>>) -> *mut PgNode {
-    handle.map_or(core::ptr::null_mut(), |p| p.as_ptr().cast())
+    let te = crate::plan::bridge::pg::tlist_add(
+        targets,
+        ptr_u64(expr.as_ptr()),
+        unsafe { PgRef::from_raw(name.cast()) },
+        false,
+    )?;
+    crate::pg::tagged(te)
+        .and_then(PgRef::cast)
+        .ok_or_else(|| SiftError::invariant("target list append returns a target entry"))
 }

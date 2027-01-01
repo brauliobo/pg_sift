@@ -1,4 +1,3 @@
-use super::pg_ast::NodePtr;
 use crate::pg::{NodeOpt, borrow_node};
 use crate::plan::bridge::rewrite::u2p;
 use core::ffi::c_char;
@@ -13,5 +12,7 @@ pub fn pg_ptr<'pg>(u: u64) -> NodeOpt<'pg> {
     unsafe { borrow_node(u as *mut PgNode) }
 }
 pub fn ptr_u(p: NodeOpt<'_>) -> u64 {
-    p.node() as u64
+    p.as_ptr() as u64
 }
+
+use sift_pg_base::pg::borrow::PgRefOpt;

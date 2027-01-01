@@ -6,9 +6,12 @@ pub(super) use native::skip_join_aliases as skip_aliases;
 pub(super) use native::{examine_rtes, opfamily_member as family_member};
 use sift_abi::PgList;
 use sift_host::SiftError;
-pub(super) fn node_parts(kind: u64, node: *mut sift_abi::PgNode) -> Result<[u64; 8], SiftError> {
+pub(super) fn node_parts(
+    kind: u64,
+    node: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::Node>,
+) -> Result<[u64; 8], SiftError> {
     let none = core::ptr::null_mut();
-    native::make_raw(kind, node, 0, 0, 0, 0, none, 0, none)
+    native::make_raw(kind, node.as_ptr(), 0, 0, 0, 0, none, 0, none)
 }
 
 macro_rules! ile_leaves {

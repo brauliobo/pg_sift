@@ -4,7 +4,7 @@
 
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
-use crate::plan::bridge::pg_ast::NodePtr;
+
 use crate::plan::cte::leaf::{NK_QUERY, NK_RTE};
 use crate::plan::host::pg;
 use core::ptr;
@@ -39,7 +39,7 @@ where
 {
     #[inline(always)]
     fn visit(&mut self, node: crate::pg::NodeOpt<'_>) -> Result<WalkCtrl, SiftError> {
-        (self.0)(node.node())
+        (self.0)(node.as_ptr())
     }
 }
 
@@ -83,7 +83,7 @@ fn deep_expr_fallback(
     err: &mut Option<SiftError>,
 ) -> bool {
     let mut dcx = DynVisitor { f, err: None };
-    let res = pg::deep_expr_children(node.node(), visit_dyn, (&raw mut dcx).cast(), skip_const_list, target);
+    let res = pg::deep_expr_children(node.as_ptr(), visit_dyn, (&raw mut dcx).cast(), skip_const_list, target);
     let hit = match res {
         Ok(v) => v,
         Err(e) => {
@@ -105,8 +105,8 @@ fn deep_walk_rs<V: WalkVisitor>(node: NodeOpt<'_>, depth: u32, cx: &mut DeepWalk
     if node.is_none() {
         return false;
     }
-    let (raw_tag, ast, _, _, _) = crate::plan::host::client::node_tags(node.node(), false);
-    if ast == 46 && cx.skip_const_list && crate::plan::host::rewrite::throwing::is_const_list(node.node()) {
+    let (raw_tag, ast, _, _, _) = crate::plan::host::client::node_tags(node.as_ptr(), false);
+    if ast == 46 && cx.skip_const_list && crate::plan::host::rewrite::throwing::is_const_list(node.as_ptr()) {
         return false;
     }
     let should_visit = if cx.target == 0 || ast == NK_QUERY || ast == NK_RTE {
@@ -132,7 +132,7 @@ fn deep_walk_rs<V: WalkVisitor>(node: NodeOpt<'_>, depth: u32, cx: &mut DeepWalk
     if depth <= 64 {
         let next = depth + 1;
         if let Ok(Some(hit)) = crate::plan::host::client::try_visit_expr_children::<core::convert::Infallible>(
-            node.node(),
+            node.as_ptr(),
             false,
             |child| Ok(deep_walk_rs(unsafe { borrow_node(child) }, next, cx)),
         ) {
@@ -146,7 +146,7 @@ fn deep_walk_rs<V: WalkVisitor>(node: NodeOpt<'_>, depth: u32, cx: &mut DeepWalk
 /// Pure-Rust equivalent of PostgreSQL `query_tree_walker_impl` + `range_table_walker_impl`
 /// for `CMD_SELECT` queries without `GROUP` RTEs (falling back to C for DML/DDL/GROUP RTE).
 fn walk_query_rs<V: WalkVisitor>(q: NodeOpt<'_>, flags: i32, cx: &mut DeepWalkState<V>) -> Option<bool> {
-    let q = q.node();
+    let q = q.as_ptr();
     use crate::plan::consts::{
         QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES_INT, QTW_IGNORE_JOINALIASES_INT, QTW_IGNORE_RANGE_TABLE_INT,
         QTW_IGNORE_RT_SUBQUERIES_INT,
@@ -250,7 +250,7 @@ fn deep_query_fallback(
     f: WalkFn<'_>,
 ) -> Result<bool, SiftError> {
     let mut dcx = DynVisitor { f, err: None };
-    let hit = pg::deep_query(node.node(), visit_dyn, (&raw mut dcx).cast(), skip_const_list, target, flags)?;
+    let hit = pg::deep_query(node.as_ptr(), visit_dyn, (&raw mut dcx).cast(), skip_const_list, target, flags)?;
     match dcx.err {
         Some(e) => Err(e),
         None => Ok(hit != 0),
@@ -361,3 +361,5 @@ where
         None => Ok(out),
     }
 }
+
+use sift_pg_base::pg::borrow::PgRefOpt;

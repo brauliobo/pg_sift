@@ -240,12 +240,22 @@ pub(crate) fn agg_plan_seed_fields(p: &CAggPlan) -> [u64; 11] {
     }
     out
 }
-pub(crate) fn two_input_states(ps: PgRef<'_, pg_sys::PlanState>) -> [*mut sift_abi::PgList; 4] {
-    let mut out: [*mut sift_abi::PgList; 4] = [ptr::null_mut(); 4];
+pub(crate) struct InputStates<'a> {
+    pub inputs: PgListRef<'a, pg_sys::PlanState>,
+    pub aggregate: bool,
+    pub cte: Option<PgRef<'a, pg_sys::PlanState>>,
+}
+pub(crate) fn two_input_states(ps: PgRef<'_, pg_sys::PlanState>) -> InputStates<'_> {
+    let mut out = [0u64; 4];
     unsafe {
-        let _ = sift_pg_plan_read_agg_two_input_states(ps.as_ptr().cast(), out.as_mut_ptr().cast());
+        sift_pg_plan_read_agg_two_input_states(ps.as_ptr().cast(), out.as_mut_ptr().cast());
+        let [_, inputs, aggregate, cte] = out;
+        InputStates {
+            inputs: PgListRef::from_raw(crate::pg::u64_ptr(inputs)),
+            aggregate: aggregate != 0,
+            cte: PgRef::from_raw(crate::pg::u64_ptr(cte)),
+        }
     }
-    out
 }
 pub(crate) fn bind_relation_leaves(rel: &crate::plan::abi::rewrite::CSiftAggRel, leaves: &mut CSiftAggLeaves) -> bool {
     unsafe { sift_pg_plan_read_table(ptr::from_ref(rel).cast(), ptr::from_mut(leaves).cast()) != 0 }

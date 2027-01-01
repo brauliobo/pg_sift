@@ -5,7 +5,7 @@ use super::key_rels::{
 use super::native;
 use super::safety::{planned_expression_raises, planned_query_may_raise_impl};
 use crate::abi::consts::SAGG_E_RECORDSET;
-use crate::ile::pg::{cstr_ref, nodes_equal};
+use crate::ile::pg::nodes_equal;
 use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::abi::star::{SAGG_J_RANGE_SMALL, SAGG_J_RIGHT_EQUI, star_anti, star_keeps_fact, star_preserves_dim};
 use crate::plan::bridge::ast::PgAstBridge;
@@ -42,10 +42,10 @@ fn returns_same_elements(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Re
         list_iter_ptr::<PgNode>(rte.names.cast()).zip(list_iter_oid(rte.types.cast()))
     };
     for (name, kind) in columns(inner).filter(|&(_, kind)| kind != TEXTOID && kind != JSONBOID) {
-        let name = cstr_ref(native::string_value_ptr(name)?.cast());
+        let name = unsafe { crate::guard::opt_cstr(native::string_value_ptr(name)?.cast()) };
         let mut found = false;
         for (other, _) in columns(outer).filter(|&(_, other)| other == kind) {
-            found = found || cstr_ref(native::string_value_ptr(other)?.cast()) == name;
+            found = found || unsafe { crate::guard::opt_cstr(native::string_value_ptr(other)?.cast()) } == name;
         }
         if !found {
             return Ok(false);
@@ -54,12 +54,12 @@ fn returns_same_elements(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Re
     Ok(true)
 }
 /// The last test of a join that is not a semijoin.
-fn last_test(shape: &CSiftAggJoinShape) -> Option<*mut CSiftAggExistsTestDim> {
-    // SAFETY: the shape keeps the list of its tests.
-    crate::plan::host::client::list_ptrs(shape.test_dims.cast())
-        .map(|p| p.cast::<CSiftAggExistsTestDim>())
-        .last()
-        .filter(|_| !shape.semi)
+fn last_test(shape: &CSiftAggJoinShape) -> Option<PgRef<'_, CSiftAggExistsTestDim>> {
+    if shape.semi {
+        return None;
+    }
+    let tests = unsafe { PgListRef::from_raw(shape.test_dims.cast()) };
+    tests.get(tests.len().checked_sub(1)?)
 }
 /// Whether the last test reads the elements that the join itself reads.
 fn repeats_elements(root: Root<'_>, shape: &CSiftAggJoinShape, own: &KeyShape<'_>) -> Result<bool, SiftError> {
@@ -67,7 +67,7 @@ fn repeats_elements(root: Root<'_>, shape: &CSiftAggJoinShape, own: &KeyShape<'_
         return Ok(false);
     };
     // SAFETY: the shape keeps its tests.
-    let (rel, elements) = unsafe { (PgRef::from_raw((*test).elem_rel.cast()), &(*test).rte) };
+    let (rel, elements) = unsafe { (PgRef::from_raw((*test.as_ptr()).elem_rel.cast()), &(*test.as_ptr()).rte) };
     let function = |rel: Rel<'_>| root.rte(rel.relid()).filter(|e| e.rtekind() == sys::RTEKind::RTE_FUNCTION);
     let (Some(outer), Some(inner)) = (function(elem), rel.and_then(function)) else {
         return Ok(false);
@@ -373,7 +373,7 @@ fn expr_raises(root: Root<'_>, expr: Expr<'_>) -> Result<bool, SiftError> {
 fn mark_outer_covered(shape: &mut CSiftAggJoinShape) {
     match last_test(shape) {
         // SAFETY: the shape keeps its tests, and nothing else holds a reference to this one.
-        Some(test) => unsafe { (*test).outer_covered = true },
+        Some(test) => unsafe { (*test.as_ptr()).outer_covered = true },
         None => shape.outer_covered = true,
     }
 }

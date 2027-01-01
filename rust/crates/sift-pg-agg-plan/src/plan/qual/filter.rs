@@ -50,7 +50,10 @@ pub fn index_complete_impl(ap: &CAggPlan) -> Result<bool, SiftError> {
             crate::pg::u64_const::<PgList>(nodes::relation(ap.inputs().base)[3]).cast(),
         )
     } {
-        cl = lappend(cl.cast(), nodes::restriction(crate::plan::join::pg::u64_p(ri))[0])?.cast();
+        cl = crate::pg::node_raw(lappend(
+            unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw((cl.cast::<sift_abi::PgList>()).cast()) },
+            nodes::restriction(crate::plan::join::pg::u64_p(ri))[0],
+        )?);
     }
     Ok(crate::plan::host::pg::ast_implied(indpred, cl.cast(), 0)? != 0)
 }
@@ -145,9 +148,13 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
         if ap.is_table && !unsafe { store_table_operand_exact(col.typid, strat as i32, kc.cast(), true) }? {
             return Ok(false);
         }
-        let q = copy_object(crate::pg::node_ptr(rf[0]))?;
+        let q = copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(rf[0])) })?;
         let args = if swapped {
-            list_make2(copy_object(v.cast())?, copy_object(kc.cast())?)?.cast::<PgList>()
+            crate::pg::node_raw(list_make2(
+                copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(v.cast()) })?,
+                copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(kc.cast()) })?,
+            )?)
+            .cast::<PgList>()
         } else {
             read::op_args(crate::pg::node_ptr(q))
         };
@@ -155,14 +162,25 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
         crate::plan::host::client::list_replace(args, 0, iv);
         set::operator_args(q, args.cast(), u64::from(eff_op));
         set::operator_function(q, catalog::operator_info(u64::from(eff_op))?[0]);
-        iqs = lappend(iqs.cast(), q)?.cast();
+        iqs = crate::pg::node_raw(lappend(
+            unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw((iqs.cast::<sift_abi::PgList>()).cast()) },
+            q,
+        )?);
         if !ap.index.is_null() {
             let nk = ((nodes::index(crate::pg::planner_node(&ap.index.cast()))[1] >> 16) & 0xFFFF) as i32;
             if col.attno >= 1 && col.attno <= nk {
-                kqs = lappend(kqs.cast(), crate::plan::join::pg::u64_p(ri))?.cast();
+                kqs = crate::pg::node_raw(lappend(
+                    unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(kqs.cast()) },
+                    crate::plan::join::pg::u64_p(ri),
+                )?)
+                .cast();
             }
         }
-        fqs = (lappend(fqs.cast(), copy_object(crate::pg::node_ptr(rf[0]))?)?).cast();
+        fqs = (lappend(
+            unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(fqs.cast()) },
+            copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(rf[0])) })?,
+        )?)
+        .as_ptr();
     }
     let _ = crate::plan::host::pg::ast_change_vars(fqs.cast(), u64::from(relid), 1, 0)?;
     ap.spec.fact_quals = fqs.cast();

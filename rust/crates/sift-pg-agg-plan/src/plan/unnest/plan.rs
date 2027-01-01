@@ -220,12 +220,8 @@ pub unsafe fn where_order_unsafe_inner(p: &mut CAggPlan, rinfos: PgListRef<'_, p
                 if unnest_test_ri_inner(p, crate::pg::opt_abi(Some(ri)))? {
                     where_test = true;
                 } else {
-                    let stripped = strip_safe_json_casts(ptr::from_mut(p).cast(), clause.as_ptr().cast())?;
-                    if planned_expr_may_raise_after_impl(
-                        crate::pg::required_node(&p.root.cast())?,
-                        crate::pg::planner_node(&stripped),
-                        None,
-                    )? {
+                    let stripped = strip_safe_json_casts(Some(p), Some(clause))?;
+                    if planned_expr_may_raise_after_impl(crate::pg::required_node(&p.root.cast())?, stripped, None)? {
                         nontest_raises = true;
                         late_nontest |= where_test;
                     }

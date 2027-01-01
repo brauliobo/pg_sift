@@ -129,7 +129,7 @@ pub fn unnest_rte_function_inner(
     match call.funcid() {
         F_JSONB_ARRAY_ELEMENTS_TEXT => {
             // SAFETY: `rtf` and `v` are live nodes and `out` is writable for this call.
-            Ok(unsafe { pg_try_call(|| sift_agg_elems_rte(rtf.as_ptr().cast(), v.as_ptr().cast(), out)) }?)
+            Ok(unsafe { pg_try_call(|| sift_agg_elems_rte(rtf, v, out)) }?)
         }
         F_JSONB_OBJECT_KEYS => {
             out.r#fn = SAGG_E_OBJECT_KEYS;
@@ -216,17 +216,16 @@ pub fn unnest_exists_rte_inner(
     };
     let Some(arg) = call.args().get(0) else { return Ok(false) };
     let mut ok = true;
-    let array = tree_mutate(arg.as_ptr().cast(), false, 0, |n| {
+    let array = tree_mutate(Some(arg), false, 0, |n| {
         let Some(node) = n else { return Err(SiftError::invariant("the mutator visits a node")) };
         let Some(param) = node.cast::<pg::Param>() else { return Ok(MutAction::Recurse) };
         if let Some(value) = crate::ile::exists_plan::subplan_arg(sp, param) {
-            return Ok(MutAction::replace(exprs::copy(value)?.as_ptr().cast()));
+            return Ok(MutAction::Replace(Some(exprs::copy(value)?)));
         }
         ok = false;
-        Ok(MutAction::replace(node.as_ptr().cast()))
+        Ok(MutAction::Replace(n))
     })?;
-    // SAFETY: the new expression belongs to the current planner context.
-    Ok(ok && unnest_rte_function_inner(rtf, unsafe { PgRef::from_raw(array.cast()) }, out)?)
+    Ok(ok && unnest_rte_function_inner(rtf, array, out)?)
 }
 pub unsafe fn seed_recordset<'un>(
     p: &CAggPlan,

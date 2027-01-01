@@ -98,7 +98,9 @@ fn path_build_ext(_op: u32, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64], _i: 
                 a_p,
                 b_p,
                 crate::pg::node_ptr(in_u64[0]),
-                crate::pg::node_ptr(copy_object(crate::pg::node_ptr(in_u64[1]))?),
+                crate::pg::node_ptr(copy_object(unsafe {
+                    sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(in_u64[1]))
+                })?),
                 g2[1],
                 crate::pg::node_ptr(g2[2]),
             )?;
@@ -146,9 +148,9 @@ fn path_build_ext(_op: u32, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64], _i: 
     Ok(out)
 }
 
-pub fn collect_params_impl(
-    n: Option<PgRef<'_, sys::Node>>,
-    out: &mut dyn FnMut(PgRef<'_, sys::Node>) -> Result<(), SiftError>,
+pub fn collect_params_impl<'a>(
+    n: Option<PgRef<'a, sys::Node>>,
+    out: &mut dyn FnMut(PgRef<'a, sys::Node>) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     let Some(node) = n else { return Ok(()) };
     let n = node.as_ptr().cast();
@@ -163,9 +165,9 @@ pub fn collect_params_impl(
     Ok(())
 }
 
-pub fn spec_collect_params_impl(
-    sp: &CSiftAggSpec,
-    out: &mut impl FnMut(PgRef<'_, sys::Node>) -> Result<(), SiftError>,
+pub fn spec_collect_params_impl<'a>(
+    sp: &'a CSiftAggSpec,
+    out: &mut impl FnMut(PgRef<'a, sys::Node>) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     // The spec owns the expression trees and both lists of lists for this traversal.
     let (exprs, pgexpr, ext) = unsafe {
@@ -211,7 +213,7 @@ fn renumber_aggs_walk(n: Option<PgRef<'_, sys::Node>>, seen: &mut Vec<PgRef<'_, 
     let n = node.as_ptr().cast::<PgNode>();
     if tag_of(crate::pg::planner_node(&n)) == TAG_AGGREF {
         if (nodes::aggregate_options(crate::pg::planner_node(&n))[3] as u16) == 0 {
-            let key = crate::pg::node_ptr(copy_object(n)?);
+            let key = crate::pg::node_ptr(copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(n) })?);
             set::agg_numbers(crate::pg::required_node(&key)?, (-1i64) as u64, (-1i64) as u64);
             let mut idx = -1i32;
             for (i, &s) in seen.iter().enumerate() {
@@ -295,8 +297,10 @@ pub fn postgres_path_for<'pg>(
         return Ok(None);
     }
     let agg_target = catalog::copy_target(target)?;
-    let agg_having = crate::pg::node_ptr(copy_object(having)?);
-    let tex = copy_object((read::target_exprs(crate::pg::planner_node(&target))).cast())?;
+    let agg_having = crate::pg::node_ptr(copy_object(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(having) })?);
+    let tex = copy_object(unsafe {
+        sift_pg_base::pg::borrow::PgRef::from_raw((read::target_exprs(crate::pg::planner_node(&target))).cast())
+    })?;
     set::target_exprs(crate::pg::required_node(&agg_target)?, tex);
     let mut seen = Vec::new();
     let roots = unsafe { [PgRef::from_raw(crate::pg::node_ptr(tex).cast()), PgRef::from_raw(agg_having.cast())] };
@@ -519,7 +523,8 @@ pub unsafe extern "C" fn sift_agg_plan_scan(
                 let targets = list_nth(crate::pg::planner_list(&private), 1).as_ptr().cast::<sift_abi::PgList>();
                 let mut ce = ptr::null_mut::<PgNode>();
                 collect_params_impl(plan.given(exprs.cast()), &mut |v| {
-                    ce = lappend(ce, v.as_ptr() as u64)?;
+                    ce = (lappend(sift_pg_base::pg::borrow::PgListRef::from_raw((ce).cast()), v.as_ptr() as u64)?)
+                        .as_ptr();
                     Ok(())
                 })?;
                 scan.data(
@@ -557,11 +562,16 @@ pub unsafe extern "C" fn sift_agg_scan_tlist(exprs: *const PgList, relid: u32, e
                     if bms_is_member(bit, sift_pg_base::pg::borrow::PgSet::from_raw(seen_vars.cast()))? {
                         continue;
                     }
-                    seen_vars = bms_add_member(seen_vars.cast(), bit)?.cast();
+                    seen_vars = crate::pg::node_raw(bms_add_member(
+                        sift_pg_base::pg::borrow::PgRef::from_raw(seen_vars.cast()),
+                        bit,
+                    )?);
                 } else if !crate::plan::host::pg::target_member(n.cast(), tlist.cast())?.is_null() {
                     continue;
                 }
-                tlist_add(&mut tlist, copy_object(n)?, ptr::null_mut(), false)?;
+                let mut list = sift_pg_base::pg::borrow::PgListRef::from_raw(tlist.cast());
+                tlist_add(&mut list, copy_object(sift_pg_base::pg::borrow::PgRef::from_raw(n))?, None, false)?;
+                tlist = list.as_ptr().cast();
             }
             Ok(tlist.cast())
         })
