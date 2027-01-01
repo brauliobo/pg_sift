@@ -195,37 +195,31 @@ roundtrip(const SiftColBatch *b, const SiftCcPolicy *pol, const char *name)
 	StringInfoData out;
 	Size		start;
 	SiftCUnitView v;
-	SiftCChunk	c;
-	int64	   *dst = calloc(NROWS + SIFT_COL_PAD, sizeof(int64));
+	SiftColBatch *decoded = sift_cbatch_create(CurrentMemoryContext, b->schema);
 
 	initStringInfo(&out);
 	sift_cunit_encode(b, NULL, NULL, pol, false, false, NULL, &out, &start, NULL);
 	check(sift_cunit_parse((const uint8 *) out.data + start, out.len - start, b->schema, &v), name);
 	check(v.nrows == NROWS, "nrows");
+	sift_cbatch_reset(decoded, b->sb);
+	sift_cunit_decode(&v, b->sb, b->dict, NULL, NULL, decoded);
 	for (int col = 0; col < 2; col++)
-	{
-		check(sift_cunit_chunk(&v, col, &c) && c.n == NROWS, "chunk");
-		sift_cchunk_decode(&c, dst);
 		for (uint32 i = 0; i < NROWS; i++)
 		{
-			SiftColValue val;
+			SiftColValue val,
+						got;
 
 			sift_cbatch_value(b, col, i, &val);
+			sift_cbatch_value(decoded, col, i, &got);
+			check(got.isnull == val.isnull, "null");
 			if (val.isnull)
-				check((c.nulls[i >> 6] >> (i & 63) & 1) != 0, "null bit");
-			else if (col == 0)
-				check(dst[i] == val.v.i, "int value");
+				continue;
+			if (col == 0)
+				check(got.v.i == val.v.i, "int value");
 			else
-			{
-				uint32		len;
-				const char *s = sift_cdict_str(b->dict[1], (uint32) dst[i], &len);
-
-				check(len == val.len && memcmp(s, val.v.s, len) == 0, "string value");
-			}
+				check(got.len == val.len && memcmp(got.v.s, val.v.s, got.len) == 0, "string value");
 		}
-	}
 	printf("col-smoke: %s ok, unit %d bytes for %d rows\n", name, (int) (out.len - start), NROWS);
-	free(dst);
 }
 
 /* rowid -> key mapping of a host (docs/COL-PORTS.md section 4): block = rowid >> shift, offset = (rowid & mask) + 1. Dense rowids, one unit per superblock */
