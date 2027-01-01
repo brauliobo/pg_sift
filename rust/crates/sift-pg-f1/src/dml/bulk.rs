@@ -78,7 +78,7 @@ impl<'r> BulkWriter<'r> {
         refresh(old, ost)?;
         let segs = ost.dir_segs_copy();
         // SAFETY: `old` is open and nothing else touches `ost`'s write buffers during the copy.
-        let (wbufs, pages) = unsafe { (ost.wbufs_mut().to_vec(), f1_pages(old.as_ptr())) };
+        let (wbufs, pages) = (ost.wbufs_copy(), unsafe { f1_pages(old.as_ptr()) });
         if !self.same_columns(old, ost, &segs)? {
             return Ok(false);
         }

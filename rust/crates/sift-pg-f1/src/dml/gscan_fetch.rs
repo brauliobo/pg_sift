@@ -27,13 +27,16 @@ pub(crate) fn schema_of_rs<'a>(
     }
     let cx = small_mcxt(c"sift_table segment layout")?;
     let seg = crate::dml::segment::OpenSegment::open(rel, seg_entry, Some(cx.mcxt()))?;
-    let seg_sc = seg.get().schema().raw();
-    let hash = u64::from(seg_sc.hash);
+    let seg_sc = seg.get().schema();
+    let hash = u64::from(seg_sc.raw().hash);
     let sc = match gcache_schema_by_hash(st, hash) {
         Some(sc) => sc,
         None => {
-            let raw =
-                crate::table::f2::pg::schema_create(st.context().as_ptr().cast(), seg_sc.cols.cast(), seg_sc.ncols)?;
+            let raw = crate::table::f2::pg::schema_create(
+                st.context().as_ptr().cast(),
+                seg_sc.cols().as_ptr().cast_mut().cast(),
+                seg_sc.ncols() as i32,
+            )?;
             // SAFETY: `schema_create` allocates a live `SiftColSchema` in `st.cxt`.
             unsafe { raw.cast::<SiftColSchema>().as_ref() }
                 .ok_or_else(|| SiftError::invariant("schema_create returned null"))?

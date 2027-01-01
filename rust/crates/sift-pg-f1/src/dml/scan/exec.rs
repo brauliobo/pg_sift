@@ -627,15 +627,14 @@ pub unsafe extern "C" fn sift_tbl_filter_page(
                 } else {
                     f.cxt = mcxt_create_small(f.parent, c"sift_table fetch state")?;
                 }
-                let dir = st.dir_ref();
-                let nw = st.nwbuf.get();
+
                 let wb = st.copy_wbufs_in(&*f.cxt)?;
                 f.ss = CSiftTblScanState {
                     st: f.st.cast(),
-                    wbuf: wb.cast(),
-                    nwbuf: nw,
+                    wbuf: wb.as_mut_ptr().cast(),
+                    nwbuf: wb.len() as i32,
                     _pad: 0,
-                    vers: SegmentVersions::build(&*rel, st, dir, &*f.cxt)?.cast(),
+                    vers: SegmentVersions::build(&*rel, st, &st.dir_segs_copy(), &*f.cxt)?.cast(),
                     snapshot: snap,
                 };
                 f.vend = if st.initialized.get() { st.dir_next_vb() as u32 } else { 0 };

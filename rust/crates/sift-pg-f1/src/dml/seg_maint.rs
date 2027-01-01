@@ -1,4 +1,3 @@
-use crate::abi::src::SiftDirSnapshotC;
 use crate::bm25::merge::sift_merge_pick;
 use crate::consts::SIFT_MERGE_FANIN;
 use crate::dml::c_prims::{default_mcxt, window_mcxt};
@@ -27,7 +26,7 @@ use core::ptr;
 use sift_abi::xid::xid_precedes;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+
 use sift_pg_base::zero::FromZeros;
 
 use sift_pg_sys::pg::IndexBulkDeleteResult;
@@ -43,14 +42,6 @@ struct CMergePolicy {
 }
 unsafe extern "C" fn no_dead_cb(_rel: *mut c_void, _e: *const CSiftSegEntry) -> bool {
     false
-}
-pub(crate) fn segs_of(dir: &SiftDirSnapshotC) -> &[CSiftSegEntry] {
-    // SAFETY: `dir` is a live `SiftDirSnapshotC` followed by `nsegs` `CSiftSegEntry` items.
-    unsafe {
-        let d = ptr::from_ref(dir);
-        let segs: *const CSiftSegEntry = d.add(1).cast();
-        opt_slice(segs, dir.nsegs.max(0) as usize)
-    }
 }
 pub(crate) fn drop_dead_groups_rs(rel: &HostRel, st: &F1TblRel) -> Result<c_int, SiftError> {
     let rel_ptr = rel.as_ptr();

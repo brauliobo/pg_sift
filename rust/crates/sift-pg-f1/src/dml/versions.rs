@@ -1,12 +1,12 @@
 //! The insert versions of rows in segments that are not frozen yet.
-use crate::abi::src::SiftDirSnapshotC;
+
 use crate::dml::c_prims::small_mcxt;
 use crate::dml::core_orch::F1TblRel;
 use crate::dml::gcache::{gcache_insert_ver_group, gcache_retain_ver_groups, gcache_ver_group};
 use crate::dml::leaf::SIFT_SB_PAGES;
 use crate::dml::mvcc::unit_inserts;
 use crate::dml::seg_layout::seg_is_unfrozen;
-use crate::dml::seg_maint::segs_of;
+
 use crate::dml::segment::OpenSegment;
 use crate::store::types::CSiftSegEntry;
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
@@ -50,10 +50,10 @@ impl<'a> SegmentVersions<'a> {
     pub(crate) unsafe fn build(
         rel: &'a HostRel,
         st: &F1TblRel,
-        dir: &SiftDirSnapshotC,
+        segs: &[CSiftSegEntry],
         cxt: &'a HostMemCtx,
     ) -> Result<*mut Self, SiftError> {
-        let (segs, current) = (segs_of(dir), st.dir_segs_copy());
+        let current = st.dir_segs_copy();
         let mut groups = Vec::new();
         for entry in segs.iter().filter(|s| is_unfrozen(s)) {
             let units = match gcache_ver_group(st, entry.generation) {

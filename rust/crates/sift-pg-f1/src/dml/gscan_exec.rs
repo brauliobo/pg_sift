@@ -397,7 +397,8 @@ pub(crate) unsafe fn gscan_begin_rs(
         // SAFETY: `own` is a live `SiftDirSnapshotC` and `cxt` is the live `GscanState` context.
         let (own_segs, vers) = unsafe {
             let own_ref = &*own;
-            (crate::dml::seg_maint::segs_of(own_ref), SegmentVersions::build(rel, st, own_ref, &*cxt.cast())?.cast())
+            let entries = opt_slice(own_ref.segs_ptr().cast(), own_ref.nsegs.max(0) as usize);
+            (entries, SegmentVersions::build(rel, st, entries, &*cxt.cast())?.cast())
         };
         let mut vis_arg = Box::new(VisArg {
             rel: rel_ptr,

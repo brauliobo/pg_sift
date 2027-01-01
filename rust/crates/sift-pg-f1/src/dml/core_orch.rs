@@ -46,7 +46,7 @@ pub(crate) struct F1TblRel {
     pub(crate) initialized: Cell<bool>,
     pub(crate) invalid: Cell<bool>,
     dir: Cell<*mut SiftDirSnapshotC>,
-    pub(crate) nwbuf: Cell<c_int>,
+    nwbuf: Cell<c_int>,
     wbuf: Cell<*mut CSiftTblSeg>,
     pub(crate) wbuf_version: Cell<u32>,
     pub(crate) tomb: UnsafeCell<CSiftTombLog>,
@@ -133,7 +133,9 @@ impl F1TblRel {
     }
     #[inline]
     fn dir_segs(&self) -> &[CSiftSegEntry] {
-        super::seg_maint::segs_of(self.dir_ref())
+        let dir = self.dir_ref();
+        // SAFETY: the cache allocation includes every segment following the header.
+        unsafe { opt_slice(dir.segs_ptr().cast(), dir.nsegs.max(0) as usize) }
     }
     #[inline]
     pub(crate) fn dir_nsegs(&self) -> c_int {
@@ -162,7 +164,8 @@ impl F1TblRel {
         unsafe { self.dir_meta_ptr().cast::<u8>().add(dir_off::META_READS).cast() }
     }
     #[inline]
-    pub(crate) fn clear_dir_nsegs(&self) {
+    pub(crate) fn clear_directory(&self) {
+        self.nwbuf.set(0);
         // SAFETY: `self.dir` points to this state's mutable `SiftDirSnapshotC`.
         unsafe { (*self.dir.get()).nsegs = 0 };
     }
@@ -190,8 +193,11 @@ impl F1TblRel {
         // SAFETY: `self.wbuf` holds `self.nwbuf.max(0)` initialized `CSiftTblSeg` entries.
         unsafe { opt_slice(self.wbuf.get(), self.nwbuf.get().max(0) as usize) }
     }
-    pub(super) fn copy_wbufs_in(&self, cx: &HostMemCtx) -> Result<*mut CSiftTblSeg, SiftError> {
-        Self::allocate_wbufs(cx, self.wbufs())
+    pub(super) fn copy_wbufs_in<'a>(&self, cx: &'a HostMemCtx) -> Result<&'a mut [CSiftTblSeg], SiftError> {
+        let entries = self.wbufs();
+        let copy = Self::allocate_wbufs(cx, entries)?;
+        // SAFETY: the context owns this independent copy.
+        Ok(unsafe { opt_slice_mut(copy, entries.len()) })
     }
     fn allocate_wbufs(cx: &HostMemCtx, entries: &[CSiftTblSeg]) -> Result<*mut CSiftTblSeg, SiftError> {
         let out =

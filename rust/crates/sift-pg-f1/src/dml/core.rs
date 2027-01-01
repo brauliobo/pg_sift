@@ -150,8 +150,7 @@ pub(crate) fn refresh_full(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError
     let rel_ptr = rel.as_ptr();
     if (crate::table::f2::pg::blocks(rel_ptr)? as u64) <= u64::from(SIFT_DIRECTORY_BLKNO) {
         st.initialized.set(false);
-        st.clear_dir_nsegs();
-        st.nwbuf.set(0);
+        st.clear_directory();
         return Ok(());
     }
     let old_wbufs = st.wbufs_copy();

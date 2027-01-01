@@ -266,7 +266,9 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                     }
                     (d, wb)
                 };
-                let vers: *mut c_void = SegmentVersions::build(host, st, &*dir, &*mcxt)?.cast();
+                let nsegs = (*dir).nsegs.max(0) as usize;
+                let entries: &[CSiftSegEntry] = opt_slice((*dir).segs_ptr().cast(), nsegs);
+                let vers: *mut c_void = SegmentVersions::build(host, st, entries, &*mcxt)?.cast();
                 let (mut wbuf_lo, mut wbuf_hi) = (u32::MAX, 0u32);
                 for s in &wbuf {
                     if s.npages > 0 {
@@ -352,10 +354,8 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                 };
                 let sbs = ((*dir).meta[5] / u64::from(SIFT_SB_PAGES) + 1) as u32;
                 let cur_sv = layout_of_rs(host, st)?.view().schema;
-                let nsegs = (*dir).nsegs.max(0) as usize;
-                let dir_segs: *const CSiftSegEntry = dir.add(1).cast();
                 let mut layouts = vec![None; nsegs.max(1)];
-                for (i, ds) in opt_slice(dir_segs, nsegs).iter().enumerate() {
+                for (i, ds) in entries.iter().enumerate() {
                     if ds.kind == SIFT_SEG_IMMUTABLE {
                         layouts[i] = Some(schema_of_rs(host, st, ds)?);
                     }
