@@ -121,8 +121,7 @@ pub fn sift_tbl_check(ck: Option<&sift_abi::handles::SiftCheck>, relid: u32) {
             let st = crate::f2::pg::meta_status(r.cast())?;
             let res = if st != SIFT_FMT_EMPTY as i32 {
                 let ops = crate::f2::pg::format_ops(r.cast())?;
-                crate::f2::pg::check(ops, ck.map_or(ptr::null_mut(), sift_abi::handles::SiftCheck::as_ptr), r.cast())
-                    .map(|_| ())
+                crate::f2::pg::check(ops, ck, r.cast()).map(|_| ())
             } else {
                 Ok(())
             };

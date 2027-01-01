@@ -156,7 +156,7 @@ pg_call!(option_default(
 ) -> *mut core::ffi::c_char => sift_table_pg_option_default);
 pg_call!(paths_changed(in_ops: *mut SiftTableFormatOps, in_relation: *mut sift_abi::HostRel) => sift_table_pg_paths_changed);
 pg_call!(dropping(in_ops: *mut SiftTableFormatOps, in_oid: u32) => sift_table_pg_dropping);
-pg_call!(check(in_ops: *mut SiftTableFormatOps, in_check: *mut SiftCheck, in_relation: *mut sift_abi::HostRel) => sift_table_pg_check);
+pg_call!(check(in_ops: *mut SiftTableFormatOps, in_check: Option<&SiftCheck>, in_relation: *mut sift_abi::HostRel) => sift_table_pg_check);
 pg_call!(ddl_before(
     in_ops: *mut SiftTableFormatOps,
     in_relation: *mut sift_abi::HostRel,
