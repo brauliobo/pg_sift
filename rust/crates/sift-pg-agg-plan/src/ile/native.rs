@@ -265,7 +265,6 @@ leaf!(
     opfamily_member -> u64 = |out| out[0]
 );
 leaf!(sift_ile_opname(arg0: u64), err; opname_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_param(arg0: Ptr, arg1: Ptr, arg2: Ptr), err; param_raw -> LeafOutput = |out| out);
 leaf!(
     sift_ile_parameter(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64), err;
     parameter_ptr -> Ptr = |out| out[0] as Ptr

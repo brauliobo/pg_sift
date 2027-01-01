@@ -709,31 +709,3 @@ SiftStatus sift_ile_json_vars(Node *arg0, uint64 *out, SiftErrBuf *err) { SIFT_L
 			(jb ? p2(out, JB_ROOT_IS_OBJECT(jb), JB_ROOT_IS_OBJECT(jb) && JB_ROOT_COUNT(jb) > 0 ? U(jb) : 0)
 				: p2(out, 0, 0));
 	); }
-
-SiftStatus sift_ile_param(const Param *arg0, void *arg1, void *arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
-			const Param *p = arg0;
-			Datum val = 0;
-			bool nl = false;
-			if (p->paramkind == PARAM_EXTERN) {
-				out[0] = (arg1 == 0 ? 1
-						  : !sift_agg_param_value(P(ParamListInfoData, arg1), p, &val, &nl)
-							  ? 0
-							  : ((out[1] = (uint64)val), nl ? 2 : 3));
-				goto done;
-			}
-			if (p->paramkind != PARAM_EXEC || arg2 == 0 || !P(EState, arg2)->es_param_exec_vals) {
-				out[0] = (p->paramkind == PARAM_EXEC && arg2 == 0);
-				goto done;
-			}
-			if (P(EState, arg2)->es_param_exec_vals[p->paramid].execPlan)
-				ExecSetParamPlan(P(EState, arg2)->es_param_exec_vals[p->paramid].execPlan,
-								 GetPerTupleExprContext(P(EState, arg2)));
-			{
-				out[0] = ((out[1] = (uint64)P(EState, arg2)->es_param_exec_vals[p->paramid].value),
-						  P(EState, arg2)->es_param_exec_vals[p->paramid].isnull ? 2 : 3);
-				goto done;
-			}
-		}
-	done:
-		(void)0;
-	); }

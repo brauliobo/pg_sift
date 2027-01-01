@@ -2,7 +2,7 @@ use super::native;
 use crate::abi::consts::{SAGG_SRC_ATTR, SIFT_AGG_BQ_RELID, SIFT_AGG_SCALE_DATUM};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::ile::leaf;
-use crate::ile::pg::{MutAction, copy_object, list_append, list_copy, pg_alloc_in, tree_mutate, u64_ptr};
+use crate::ile::pg::{MutAction, copy_object, list_append, list_copy, pg_alloc_in, tree_mutate};
 use crate::ile_pg_entry;
 use crate::plan::bridge::ast_helpers::plain_var_impl;
 use crate::plan::consts::SIFT_AGG_PGX_INTS_INT as SIFT_AGG_PGX_INTS;

@@ -241,14 +241,8 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             if native_ast::strategy(op.opno(), opf as u32)? != BT_EQUAL_STRATEGY {
                 return Ok(false);
             }
-            let operand = if let Some(value) = other.cast::<Const>() {
-                let Some(value) = value.value() else { return Ok(false) };
-                value
-            } else if other.cast::<Param>().is_some() {
-                let pw = native::param_raw(other.as_ptr().cast(), params.cast(), ptr::null_mut())?;
-                if pw[0] != 3 { return Ok(false) }
-                pw[1] as usize
-            } else {
+            let super::inset::Binding::Value(operand) = super::inset::binding(other, PgRef::from_raw(params.cast()), None)?
+            else {
                 return Ok(false);
             };
             if exprs::type_of(Some(other))? != res_t {

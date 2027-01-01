@@ -1,7 +1,7 @@
 use crate::guard::opt_slice;
 use crate::hooks::{pg_fields, sift_rs_agg_inset_index, sift_rs_agg_inset_sort_dedup, sift_rs_agg_inset_types_ok};
 use crate::ile::pg::{
-    TAG_CONST, TAG_PARAM, TAG_RESTRICTINFO, TAG_SCALAR_ARRAY_OP, TAG_VAR, cstr_ref, expr_type, list_first, list_len,
+    TAG_RESTRICTINFO, TAG_SCALAR_ARRAY_OP, TAG_VAR, cstr_ref, expr_type, list_first, list_len,
     list_nth, node_tag, pg_alloc_in, pg_free, u64_ptr,
 };
 use crate::ile::{leaf, native};
@@ -64,25 +64,43 @@ pub unsafe extern "C" fn sift_agg_array_elems(
         unsafe { deconstruct(planner::live(a)?, &mut *elems, &mut *nulls, &mut *n) }
     })
 }
-fn array_datum_of(
-    e: *const sift_abi::PgNode,
-    params: *mut sift_abi::PgNode,
-    estate: *mut sift_abi::PgExecutorState,
-) -> Result<(i32, u64), SiftError> {
-    match node_tag(e) {
-        TAG_CONST => {
-            let kv = pg_fields::const_info(e.cast());
-            let nul = (kv >> 32) != 0;
-            let raw = leaf::constant_value(e.cast_mut())?;
-            Ok((if nul { 2 } else { 3 }, raw))
-        }
-        TAG_PARAM => {
-            let w = native::param_raw(e as *mut _, params, estate.cast())?;
-            Ok((w[0] as i32, w[1]))
-        }
-        _ => Ok((0, 0)),
-    }
+pub(super) enum Binding {
+    Unknown,
+    Unbound,
+    Null,
+    Value(sys::Datum),
 }
+
+pub(super) fn binding(
+    expr: PgRef<'_, sys::Node>,
+    params: Option<PgRef<'_, sys::ParamListInfoData>>,
+    estate: Option<PgRef<'_, sys::EState>>,
+) -> Result<Binding, SiftError> {
+    if let Some(constant) = expr.cast::<sys::Const>() {
+        return Ok(constant.value().map_or(Binding::Null, Binding::Value));
+    }
+    let Some(param) = expr.cast::<sys::Param>() else { return Ok(Binding::Unknown) };
+    match param.paramkind() {
+        sys::ParamKind::PARAM_EXTERN if params.is_none() => return Ok(Binding::Unbound),
+        sys::ParamKind::PARAM_EXEC => {
+            let Some(state) = estate else { return Ok(Binding::Unbound) };
+            if state.es_param_exec_vals().is_null() {
+                return Ok(Binding::Unknown);
+            }
+        }
+        sys::ParamKind::PARAM_EXTERN => {}
+        _ => return Ok(Binding::Unknown),
+    }
+    let (found, null, value) = unsafe {
+        crate::plan::expr::lower::vx_param_eval(
+            planner::live(param.as_ptr())?,
+            params.and_then(|p| PgRef::from_raw(p.as_ptr().cast())),
+            estate.and_then(|e| PgRef::from_raw(e.as_ptr().cast())),
+        )?
+    };
+    Ok(if !found { Binding::Unknown } else if null { Binding::Null } else { Binding::Value(value as usize) })
+}
+
 unsafe fn array_ints_impl(
     keep: *mut sift_abi::HostMemCtx,
     arr: *const sift_abi::PgNode,
@@ -98,10 +116,12 @@ unsafe fn array_ints_impl(
         if t == 0 || !sift_rs_agg_inset_types_ok(t, vartype) {
             return Ok(None);
         }
-        let (res, d) = array_datum_of(arr, params, estate)?;
-        if res != 3 {
-            return Ok((res == 2 || (res == 1 && allow_unbound)).then_some((ptr::null(), 0)));
-        }
+        let d = match binding(planner::live(arr)?, PgRef::from_raw(params.cast()), PgRef::from_raw(estate.cast()))? {
+            Binding::Value(value) => value as u64,
+            Binding::Null => return Ok(Some((ptr::null(), 0))),
+            Binding::Unbound if allow_unbound => return Ok(Some((ptr::null(), 0))),
+            _ => return Ok(None),
+        };
         let array = array(d)?;
         let (mut el, mut nl, mut cnt) = (ptr::null_mut(), ptr::null_mut(), 0);
         deconstruct(array, &mut el, &mut nl, &mut cnt)?;
