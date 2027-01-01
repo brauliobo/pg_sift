@@ -390,8 +390,6 @@ struct SiftKeyDict;
 struct SiftPreaggReads;
 #define sift_preagg_elem_live_subtract ((bool (*)(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const struct SiftKeyDict *dicts, const struct SiftPreaggReads *reads_in, uint64 rel_att_bloom, const Bitmapset *rel_inputs, SiftPreaggGran *gran)) sift_vtbl_f2_agg_host[46])
 struct SiftScopeRouter;
-typedef bool (*SiftPreaggPartFoldFn) (void *arg, const SiftF2GranOffer *o);
-#define sift_preagg_cover_parts ((const SiftPlanSnapshot *(*)(Relation heap, Relation base, Snapshot snap, const struct SiftScopeRouter *router, List *stored, const uint64 **skip_out, int *nskip_out, SiftPreaggPartFoldFn fold_fn, void *arg)) sift_vtbl_f2_agg_host[45])
 extern bool sift_preagg_gran_live_dirty(SiftPreaggStored *stored, const SiftDerivedRecord *record, const SiftF2GranOffer *o, uint64 att_bloom, const Bitmapset *inputs);
 extern void sift_preagg_stored_scan(SiftPreaggStored *stored);
 struct SiftPredSet;

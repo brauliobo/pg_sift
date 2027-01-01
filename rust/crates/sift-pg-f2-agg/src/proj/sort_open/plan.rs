@@ -427,7 +427,7 @@ unsafe fn add_projection_paths(
         let Some(sh) = shape else {
             if pg_env().arms_noted {
                 for ix in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(indexes.cast()) {
-                    let (oid, am, _, _, _) = pg_ix_info(ix);
+                    let (oid, am, _, _, _) = pg_ix_info(&*ix.cast())?;
                     let cand = new_refusal_cand(oid, am);
                     let nm = pp_get_rel_name(oid)?;
                     refuse_proj_cand(&cand, AGG_REFUSE_DERIVED_SHAPE, nm.cast(), true)?;
@@ -463,7 +463,13 @@ unsafe fn add_projection_paths(
             };
             let mut loop_res: Result<(), SiftError> = Ok(());
             for ix in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(indexes.cast()) {
-                let (oid, am, _, _, _) = pg_ix_info(ix);
+                let (oid, am, _, _, _) = match pg_ix_info(&*ix.cast()) {
+                    Ok(info) => info,
+                    Err(e) => {
+                        loop_res = Err(e);
+                        break;
+                    }
+                };
                 let cand = new_refusal_cand(oid, am);
                 match pp_index_open(oid, NO_LOCK) {
                     Ok(d) => ctx.derived = d.cast(),

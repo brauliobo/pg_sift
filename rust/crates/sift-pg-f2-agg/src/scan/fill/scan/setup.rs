@@ -527,10 +527,7 @@ pub(crate) unsafe fn scan_setup_impl<'a>(
             false
         };
         let spec = &*sr.spec;
-        let cx = mcxt_create_exact_rs(None, c"sift agg scan")?;
-        if cx.is_null() {
-            return Err(SiftError::invariant("aggregate scan context was not created"));
-        }
+        let cx = mcxt_create_exact_rs(None, c"sift agg scan")?.as_ptr();
         sr.cx = PgMemCtx::from_owned(cx);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         sr.schema = schema;

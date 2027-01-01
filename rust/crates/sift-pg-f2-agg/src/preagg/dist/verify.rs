@@ -1,18 +1,18 @@
 use super::bind::{cal_value_inner, vqual_cell_verdict};
 use super::*;
-use crate::preagg::cells::view::StoredCell;
+use crate::preagg::cells::view::{PreaggCells, StoredCell};
 use crate::preagg::elem::range::{MatchRows, PeriodMatch, match_periods};
 use crate::preagg::elem::{CSiftPreaggPredBind, cell_preds_pass_inner, dim_passes_inner, sift_agg_preagg_find_dim};
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::source::pred::CSiftPredSet;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::plan::abi_star::CSiftStarDim;
-use sift_pg_agg_plan::plan::abi::star::CSiftStarPush;
+
 use sift_pg_agg_plan::plan::star::push::star_push;
 use sift_pg_agg_plan::plan::views::StarDimView;
 use sift_pg_base::abi::consts::SSP_EXACT;
@@ -21,7 +21,6 @@ use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
 use sift_pg_f2_storage::consts::SIFT_POINT_MAX_VALUES;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone, ZoneVerdict};
-use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 fn vq_pred_col_ok(o: &GranuleOffer<'_>, pbind: &CSiftPreaggPredBind, dim: c_int, col: c_int) -> bool {
     unsafe {
         let phys = o.leaf(col);
@@ -100,12 +99,12 @@ pub(crate) unsafe fn cell_mode(
             } else {
                 let exc = sift_f2_exc_has(pbind.exc.cast(), pbind.nexc, or.g(), vq.leaf);
                 if !eb.vq_zones_done {
-                    eb.vq_zones = sift_agg_preagg_read_zones(or, vq.leaf);
+                    eb.vq_zones = sift_agg_preagg_read_zones(or, vq.leaf)?.map_or(core::ptr::null(), <[_]>::as_ptr);
                     eb.vq_zones_done = true;
                 }
-                let zone = if eb.vq_zones.is_null() { ptr::null() } else { eb.vq_zones.add(or.g() as usize) };
-                let nrows = or.granule_rows() as u16;
-                match sift_agg_preagg_vqual_zone(eb.vq, zone, nrows, exc) {
+                let zone = sift_pg_base::guard::some_slice(eb.vq_zones, (*or.part()).hdr().ngranules as usize)
+                    .and_then(|zones| zones.get(or.g() as usize));
+                match sift_agg_preagg_vqual_zone(vq, zone, exc) {
                     ZoneVerdict::ZNone => return Ok(Some(CellMode { pruned: true, ..mode })),
                     ZoneVerdict::ZMaybe if eb.vq_month_dim < 0 => return Ok(None),
                     ZoneVerdict::ZMaybe => mode.vq_cells = true,
@@ -116,11 +115,9 @@ pub(crate) unsafe fn cell_mode(
         if !vq_preds_ok(or, pbind, eb) {
             return Ok(None);
         }
-        let (mut has_const, mut month) = (false, 0);
-        if !sift_agg_preagg_elem_cal_ok(or, month_leaf, pbind, eb, &mut has_const, &mut month) {
+        if !sift_agg_preagg_elem_cal_ok(or, month_leaf, pbind, eb, &mut mode.const_month)? {
             return Ok(None);
         }
-        mode.const_month = has_const.then_some(month);
         if let Some(dim) = rdim {
             let date = eb.range_month_dim;
             match match_periods(or, cx, dim, range_leaf, cube, date, pbind, distinct, rows)? {
@@ -132,109 +129,71 @@ pub(crate) unsafe fn cell_mode(
         Ok(Some(mode))
     }
 }
-pub unsafe fn sift_agg_preagg_add_filter_dim(
-    dim: *const c_void,
-    raw_leaf: c_int,
-    fdims: *mut CSiftPreaggFilterDim,
-    nfdims: *mut c_int,
-) -> bool {
-    unsafe {
-        if dim.is_null() || fdims.is_null() || nfdims.is_null() {
-            return false;
-        }
-        let n = *nfdims;
-        if (n as usize) >= SIFT_STAR_MAX_DIMS {
-            return false;
-        }
-        let star = &*dim.cast::<CSiftStarDim>();
-        let push = crate::preagg::core::host::run_pg_res(CSiftStarPush::default(), || star_push(star, 0));
-        if star.shape.null_safe != 0
-            || push.kind != SSP_EXACT
-            || i64::from(push.nkeys) <= sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES)
-        {
-            return false;
-        }
-        *fdims.add(n as usize) = CSiftPreaggFilterDim { dim, raw_leaf };
-        *nfdims = n + 1;
-        true
-    }
-}
-pub unsafe fn sift_agg_preagg_dim_keys_ok(dim: *const c_void, fslots: *const c_int, slot: c_int) -> bool {
-    if dim.is_null() || fslots.is_null() {
-        return false;
-    }
-    use sift_pg_agg_plan::plan::abi::star::{CSiftStarDim, SSC_INT};
-    let dim = unsafe { &*dim.cast::<CSiftStarDim>() };
-    if dim.shape.nkeys < 1 || dim.shape.kcls[0] != SSC_INT {
-        return false;
-    }
-    for k in 1..(dim.shape.nkeys as usize) {
-        if unsafe { *fslots.add(k) } != slot || dim.shape.kcls[k] != SSC_INT {
-            return false;
-        }
-    }
-    true
+pub fn sift_agg_preagg_dim_keys_ok(dim: &CSiftStarDim, fslots: &[c_int], slot: c_int) -> bool {
+    use sift_pg_agg_plan::plan::abi::star::SSC_INT;
+    let n = dim.shape.nkeys as usize;
+    n > 0
+        && n <= fslots.len()
+        && dim.shape.kcls[..n].iter().all(|&k| k == SSC_INT)
+        && fslots[1..n].iter().all(|&s| s == slot)
 }
 pub unsafe fn sift_agg_preagg_dim_filter_ok(
-    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    fslots: &[c_int],
-    slot: c_int,
+    dim: &CSiftStarDim,
     raw_leaf: c_int,
     preds: &[SiftColPred],
     allow_eq: bool,
-    fdims: *mut CSiftPreaggFilterDim,
-    nfdims: *mut c_int,
-) -> bool {
+    fdims: &mut [CSiftPreaggFilterDim],
+    nfdims: &mut c_int,
+) -> Result<bool, SiftError> {
     unsafe {
-        if !sift_agg_preagg_dim_keys_ok(dim.cast(), fslots.as_ptr(), slot) {
-            return false;
-        }
         for pr in preds {
-            if pr.col == raw_leaf && (pr.op == SIFT_COL_CMP_IN || (allow_eq && pr.op == SIFT_COL_CMP_EQ)) {
-                if sift_f2_unnest_in_dim_keys(Some(pr), dim.cast()) {
-                    return true;
-                }
+            if pr.col == raw_leaf
+                && (pr.op == SIFT_COL_CMP_IN || (allow_eq && pr.op == SIFT_COL_CMP_EQ))
+                && sift_f2_unnest_in_dim_keys(Some(pr), ptr::from_ref(dim).cast())
+            {
+                return Ok(true);
             }
         }
-        sift_agg_preagg_add_filter_dim(dim.cast(), raw_leaf, fdims, nfdims)
+        let Some(out) = fdims.get_mut(*nfdims as usize) else { return Ok(false) };
+        let push = star_push(dim, 0)?;
+        if dim.shape.null_safe != 0
+            || push.kind != SSP_EXACT
+            || i64::from(push.nkeys) <= sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES)
+        {
+            return Ok(false);
+        }
+        *out = CSiftPreaggFilterDim { dim: ptr::from_ref(dim).cast(), raw_leaf };
+        *nfdims += 1;
+        Ok(true)
     }
 }
-pub unsafe fn sift_agg_preagg_elem_bind_fdims(
+pub fn sift_agg_preagg_elem_bind_fdims(
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
-    fdims: *const CSiftPreaggFilterDim,
-    nfdims: c_int,
-    eb: *mut CSiftPreaggElemBind,
+    fdims: &[CSiftPreaggFilterDim],
+    eb: &mut CSiftPreaggElemBind,
 ) -> bool {
-    unsafe {
-        if eb.is_null() {
+    eb.fdims = fdims.as_ptr();
+    eb.nfdims = fdims.len() as c_int;
+    for (i, f) in fdims.iter().enumerate() {
+        let phys = o.leaf(f.raw_leaf);
+        let fd = if phys >= 0 { sift_agg_preagg_find_dim(cd, phys) } else { -1 };
+        if fd < 0 {
             return false;
         }
-        let (or, ebr) = (o, &mut *eb);
-        ebr.fdims = fdims;
-        ebr.nfdims = nfdims;
-        for i in 0..nfdims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize {
-            let raw_leaf = (*fdims.add(i)).raw_leaf;
-            let phys = or.leaf(raw_leaf);
-            let fd = if phys >= 0 { sift_agg_preagg_find_dim(cd, phys) } else { -1 };
-            if fd < 0 {
-                return false;
-            }
-            ebr.fdim_cube[i] = fd;
-        }
-        true
+        eb.fdim_cube[i] = fd;
     }
+    true
 }
 #[cold]
 unsafe fn elem_cell_vq_passes(
     cd: &CSiftPreaggCubeDesc,
     dicts: &[CSiftKeyDict],
-    grp: *const CSiftPreaggGroupHdr,
-    eb: *const CSiftPreaggElemBind,
+    gr: &CSiftPreaggGroupHdr,
+    ebr: &CSiftPreaggElemBind,
     use_vq_cells: bool,
 ) -> Result<bool, SiftError> {
     Ok(unsafe {
-        let (gr, ebr) = (&*grp, &*eb);
         let vqr = &*ebr.vq;
         let nexcl = vqr.nexcl;
         if nexcl > 0 {
@@ -242,7 +201,7 @@ unsafe fn elem_cell_vq_passes(
                 let d = ebr.excl_dim[k];
                 if d >= 0 {
                     let ps = if ebr.excl_psets.is_null() { ptr::null_mut() } else { ebr.excl_psets.add(k) };
-                    if !dim_passes_inner(cd, dicts.as_ptr(), grp, d, &vqr.excl[k], ps)? {
+                    if !dim_passes_inner(cd, dicts, gr, d, &vqr.excl[k], ps.as_mut())? {
                         return Ok(false);
                     }
                 }
@@ -290,162 +249,174 @@ unsafe fn elem_cell_vq_passes(
         true
     })
 }
-pub(crate) unsafe fn elem_cell_passes_inner(
-    o: &GranuleOffer<'_>,
-    preds: &[SiftColPred],
-    cd: &CSiftPreaggCubeDesc,
-    dicts: &[CSiftKeyDict],
-    grp: *const CSiftPreaggGroupHdr,
-    pbind: *const CSiftPreaggPredBind,
-    eb: *const CSiftPreaggElemBind,
-    psets: *mut CSiftPredSet,
+pub(crate) struct CellFilter<'a> {
+    preds: &'a [SiftColPred],
+    dicts: &'a [CSiftKeyDict],
+    pbind: &'a CSiftPreaggPredBind,
+    eb: &'a CSiftPreaggElemBind,
+    psets: &'a mut [CSiftPredSet],
     key_dim: c_int,
     is_per_fact: bool,
     use_vq_cells: bool,
-) -> Result<bool, SiftError> {
-    Ok(unsafe {
-        if grp.is_null() || pbind.is_null() || eb.is_null() {
-            return Ok(false);
-        }
-        let (gr, pbr, ebr) = (&*grp, &*pbind, &*eb);
-        if is_per_fact {
-            let fc = core::ptr::read_unaligned(grp.byte_add(cd.fact_offset()).cast::<u64>());
-            if fc == 0 {
-                return Ok(false);
-            }
-        } else if key_dim >= 0 && ((gr.dim_null_mask >> (key_dim as u32)) & 1) != 0 {
-            return Ok(false);
-        }
-        if pbr.nf_dim >= 0 {
-            let nf_idx = pbr.nf_dim as usize;
-            if pbr.nf_want > 1 || (gr.keys[nf_idx] != 0) != (pbr.nf_want == 1) {
-                return Ok(false);
-            }
-        }
-        let nfdims = ebr.nfdims;
-        if nfdims > 0 {
-            for i in 0..(nfdims as usize).min(SIFT_STAR_MAX_DIMS) {
-                let fd = ebr.fdim_cube[i];
-                if fd < 0 || ((gr.dim_null_mask >> (fd as u32)) & 1) != 0 {
-                    return Ok(false);
-                }
-                let fdim = (*ebr.fdims.add(i)).dim;
-                if !fdim
-                    .cast::<sift_pg_agg_abi::plan_star::CSiftStarDim>()
-                    .as_ref()
-                    .map(StarDimView::new)
-                    .is_some_and(|dim| crate::map::dim::dim_has(dim, gr.keys[fd as usize]))
-                {
-                    return Ok(false);
-                }
-            }
-        }
-        if !preds.is_empty()
-            && !cell_preds_pass_inner(
-                o,
-                preds,
-                cd,
-                dicts,
-                grp,
-                sift_pg_base::guard::opt_slice(ebr.pred_dim, preds.len()),
-                psets,
-            )?
-        {
-            return Ok(false);
-        }
-        if !ebr.vq.is_null() {
-            return Ok(elem_cell_vq_passes(cd, dicts, grp, eb, use_vq_cells)?);
-        }
-        true
-    })
 }
-pub unsafe fn sift_agg_preagg_elem_verify_cells(
-    o: &GranuleOffer<'_>,
-    preds: &[SiftColPred],
-    cd: &CSiftPreaggCubeDesc,
-    dicts: &[CSiftKeyDict],
-    gran: *const CPreaggGran,
-    pbind: *const CSiftPreaggPredBind,
-    eb: *const CSiftPreaggElemBind,
-    psets: *mut CSiftPredSet,
-    key_dim: c_int,
-    is_per_fact: bool,
-    use_vq_cells: bool,
-    check_month_tz: bool,
-) -> Result<bool, SiftError> {
-    Ok(unsafe {
-        if !use_vq_cells && !check_month_tz {
-            return Ok(true);
+impl<'a> CellFilter<'a> {
+    pub(crate) unsafe fn mapped(m: &'a crate::map::abi::CMapPreagg<'_>, preds: &'a [SiftColPred]) -> Self {
+        Self {
+            preds,
+            dicts: &m.pb.dict,
+            pbind: &m.pb.pbind,
+            eb: &m.pb.eb,
+            psets: unsafe { sift_pg_base::guard::opt_slice_mut(m.psets.cast(), preds.len()) },
+            key_dim: m.pb.key_dim,
+            is_per_fact: m.pb.is_per_fact,
+            use_vq_cells: m.use_vq_cells,
         }
-        if gran.is_null() || eb.is_null() {
-            return Ok(false);
+    }
+    pub(crate) unsafe fn two(ctx: &'a crate::two::core::abi::CTwoPreaggCtx, preds: &'a [SiftColPred]) -> Self {
+        Self {
+            preds,
+            dicts: &ctx.pb.dict,
+            pbind: &ctx.pb.pbind,
+            eb: &ctx.pb.eb,
+            psets: unsafe { sift_pg_base::guard::opt_slice_mut(ctx.psets.cast(), preds.len()) },
+            key_dim: ctx.pb.key_dim,
+            is_per_fact: ctx.pb.is_list,
+            use_vq_cells: ctx.use_vq_cells,
         }
-        let (granr, ebr) = (&*gran, &*eb);
-        let csize = cd.cell_size();
-        let mut grp_ptr = granr.cells.cast::<u8>();
-        let mut last_ok_cal_key: Option<i64> = None;
-        for _ in 0..granr.ncells as usize {
-            let grp = grp_ptr.cast::<CSiftPreaggGroupHdr>();
-            grp_ptr = grp_ptr.add(csize);
-            let empty = (*grp).row_count == 0;
-            if empty
-                || !elem_cell_passes_inner(o, preds, cd, dicts, grp, pbind, eb, psets, key_dim, is_per_fact, false)?
-            {
-                continue;
-            }
-            let gr = &*grp;
-            if use_vq_cells && !ebr.vq.is_null() {
-                if ebr.vq_month_dim < 0 || ((gr.dim_null_mask >> (ebr.vq_month_dim as u32)) & 1) != 0 {
-                    continue;
-                }
-                let mv = vqual_cell_verdict(&*ebr.vq, cd, gr, ebr.vq_month_dim);
-                if mv == ZoneVerdict::ZMaybe {
+    }
+    pub(crate) unsafe fn passes(&mut self, o: &GranuleOffer<'_>, cell: StoredCell<'_>) -> Result<bool, SiftError> {
+        unsafe { self.check(o, cell, self.use_vq_cells) }
+    }
+    unsafe fn check(
+        &mut self,
+        o: &GranuleOffer<'_>,
+        cell: StoredCell<'_>,
+        use_vq_cells: bool,
+    ) -> Result<bool, SiftError> {
+        Ok(unsafe {
+            let (gr, cd, pbr, ebr) = (cell.header(), cell.cube(), self.pbind, self.eb);
+            let (is_per_fact, key_dim, preds, dicts) = (self.is_per_fact, self.key_dim, self.preds, self.dicts);
+            if is_per_fact {
+                if cell.fact_count() == 0 {
                     return Ok(false);
                 }
-                if mv != ZoneVerdict::ZAll {
-                    continue;
+            } else if key_dim >= 0 && ((gr.dim_null_mask >> (key_dim as u32)) & 1) != 0 {
+                return Ok(false);
+            }
+            if pbr.nf_dim >= 0 {
+                let nf_idx = pbr.nf_dim as usize;
+                if pbr.nf_want > 1 || (gr.keys[nf_idx] != 0) != (pbr.nf_want == 1) {
+                    return Ok(false);
                 }
             }
-            if check_month_tz && ebr.month_key_dim >= 0 && ((gr.dim_null_mask >> (ebr.month_key_dim as u32)) & 1) == 0 {
-                let cal_key = gr.keys[ebr.month_key_dim as usize];
-                if last_ok_cal_key != Some(cal_key) {
-                    let mut dummy = 0i64;
-                    let date_src = if ebr.cal_stride != 0 { ebr.cal_date_source } else { true };
-                    if !cal_value_inner(
-                        cd,
-                        grp,
-                        ebr.month_key_dim,
-                        ebr.cal_stride,
-                        ebr.cal_typid,
-                        date_src,
-                        true,
-                        &mut dummy,
-                    ) {
+            let nfdims = ebr.nfdims;
+            if nfdims > 0 {
+                for i in 0..(nfdims as usize).min(SIFT_STAR_MAX_DIMS) {
+                    let fd = ebr.fdim_cube[i];
+                    if fd < 0 || ((gr.dim_null_mask >> (fd as u32)) & 1) != 0 {
                         return Ok(false);
                     }
-                    last_ok_cal_key = Some(cal_key);
+                    let fdim = (*ebr.fdims.add(i)).dim;
+                    if !StarDimView::from_raw(fdim.cast())
+                        .is_some_and(|dim| crate::map::dim::dim_has(dim, gr.keys[fd as usize]))
+                    {
+                        return Ok(false);
+                    }
                 }
             }
-        }
-        true
-    })
-}
-pub unsafe fn sift_agg_preagg_dist_dvals_grow(
-    cx: &HostMemCtx,
-    dvals: &mut *mut i64,
-    cap: &mut u32,
-    need: u32,
-) -> Result<(), SiftError> {
-    if need > *cap {
-        *dvals = if dvals.is_null() {
-            sift_pg_base::pg::mem::alloc_typed_in(cx.as_ptr(), need as usize, false)?
-        } else {
-            unsafe { sift_pg_base::pg::gateway::repalloc_checked(dvals.cast(), need as usize * size_of::<i64>())? }
-                .cast()
-        };
-        *cap = need;
+            if !preds.is_empty()
+                && !cell_preds_pass_inner(
+                    o,
+                    preds,
+                    cd,
+                    dicts,
+                    gr,
+                    sift_pg_base::guard::opt_slice(ebr.pred_dim, preds.len()),
+                    self.psets,
+                )?
+            {
+                return Ok(false);
+            }
+            if !ebr.vq.is_null() {
+                return Ok(elem_cell_vq_passes(cd, dicts, gr, ebr, use_vq_cells)?);
+            }
+            true
+        })
     }
-    Ok(())
+    pub(crate) unsafe fn verify(
+        &mut self,
+        o: &GranuleOffer<'_>,
+        cells: PreaggCells<'_>,
+        check_month_tz: bool,
+    ) -> Result<bool, SiftError> {
+        Ok(unsafe {
+            if !self.use_vq_cells && !check_month_tz {
+                return Ok(true);
+            }
+            let (cd, ebr) = (cells.cube(), self.eb);
+            let mut last_ok_cal_key = None;
+            for cell in cells.iter() {
+                let gr = cell.header();
+                if gr.row_count == 0 || !self.check(o, cell, false)? {
+                    continue;
+                }
+                if self.use_vq_cells && !ebr.vq.is_null() {
+                    if ebr.vq_month_dim < 0 || ((gr.dim_null_mask >> (ebr.vq_month_dim as u32)) & 1) != 0 {
+                        continue;
+                    }
+                    let mv = vqual_cell_verdict(&*ebr.vq, cd, gr, ebr.vq_month_dim);
+                    if mv == ZoneVerdict::ZMaybe {
+                        return Ok(false);
+                    }
+                    if mv != ZoneVerdict::ZAll {
+                        continue;
+                    }
+                }
+                if check_month_tz
+                    && ebr.month_key_dim >= 0
+                    && ((gr.dim_null_mask >> (ebr.month_key_dim as u32)) & 1) == 0
+                {
+                    let cal_key = gr.keys[ebr.month_key_dim as usize];
+                    if last_ok_cal_key != Some(cal_key) {
+                        let mut dummy = 0i64;
+                        let date_src = if ebr.cal_stride != 0 { ebr.cal_date_source } else { true };
+                        if !cal_value_inner(
+                            cd,
+                            gr,
+                            ebr.month_key_dim,
+                            ebr.cal_stride,
+                            ebr.cal_typid,
+                            date_src,
+                            true,
+                            &mut dummy,
+                        ) {
+                            return Ok(false);
+                        }
+                        last_ok_cal_key = Some(cal_key);
+                    }
+                }
+            }
+            true
+        })
+    }
+}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug)]
+pub struct DistValues(pub(crate) *mut i64);
+sift_pg_base::from_zeros!(DistValues);
+impl DistValues {
+    pub(crate) unsafe fn grow(&mut self, cx: &HostMemCtx, cap: &mut u32, need: u32) -> Result<(), SiftError> {
+        if need > *cap {
+            self.0 = if self.0.is_null() {
+                sift_pg_base::pg::mem::alloc_typed_in(cx.as_ptr(), need as usize, false)?
+            } else {
+                unsafe { sift_pg_base::pg::gateway::repalloc_checked(self.0.cast(), need as usize * size_of::<i64>())? }
+                    .cast()
+            };
+            *cap = need;
+        }
+        Ok(())
+    }
 }
 /// The start of the period that a cell is grouped by, or `None` when it has none.
 pub(crate) fn cell_period_start(cell: StoredCell<'_>, eb: &CSiftPreaggElemBind) -> Option<i64> {
@@ -455,29 +426,21 @@ pub(crate) fn cell_period_start(cell: StoredCell<'_>, eb: &CSiftPreaggElemBind) 
     }
     let date_source = eb.cal_stride == 0 || eb.cal_date_source;
     let mut start = 0;
-    // SAFETY: a stored cell belongs to its cube.
-    let known = unsafe {
-        cal_value_inner(cell.cube(), cell.as_ptr(), dim, eb.cal_stride, eb.cal_typid, date_source, false, &mut start)
-    };
+    let known =
+        cal_value_inner(cell.cube(), cell.header(), dim, eb.cal_stride, eb.cal_typid, date_source, false, &mut start);
     known.then_some(start)
 }
-pub unsafe fn sift_agg_preagg_pred_bind_alloc(
-    pbind: *mut CSiftPreaggPredBind,
+pub fn sift_agg_preagg_pred_bind_alloc(
+    pbr: &mut CSiftPreaggPredBind,
     npred: c_int,
     zones: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        if pbind.is_null() {
-            return Ok(());
-        }
-        let pbr = &mut *pbind;
-        let n = npred.max(1) as usize;
-        pbr.pred_nf_dim = alloc_typed::<c_int>(n, false)?;
-        pbr.pred_nf_want = palloc_aligned_in_checked(ptr::null_mut(), n, 1, false)?.cast::<u8>();
-        if zones {
-            pbr.pred_zones = alloc_typed::<*const SiftZone>(n, true)?;
-            pbr.pred_zones_done = palloc_aligned_in_checked(ptr::null_mut(), n, 1, true)?.cast::<bool>();
-        }
-    };
+    let n = npred.max(1) as usize;
+    pbr.pred_nf_dim = alloc_typed::<c_int>(n, false)?;
+    pbr.pred_nf_want = palloc_aligned_in_checked(ptr::null_mut(), n, 1, false)?.cast::<u8>();
+    if zones {
+        pbr.pred_zones = alloc_typed::<*const SiftZone>(n, true)?;
+        pbr.pred_zones_done = palloc_aligned_in_checked(ptr::null_mut(), n, 1, true)?.cast::<bool>();
+    }
     Ok(())
 }

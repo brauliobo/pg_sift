@@ -18,7 +18,6 @@ extern void (*const sift_vtbl_f1_store[])(void);
 extern void (*const sift_vtbl_f1_tomb[])(void);
 extern void (*const sift_vtbl_f2_agg_host[])(void);
 extern void (*const sift_vtbl_f2_agg_leaf[])(void);
-extern void (*const sift_vtbl_f2_agg_preagg_cells_acc[])(void);
 extern void (*const sift_vtbl_f2_agg_preagg_core[])(void);
 extern void (*const sift_vtbl_f2_agg_proj[])(void);
 extern void (*const sift_vtbl_f2_agg_stats[])(void);
@@ -233,13 +232,11 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_agg_preagg_index_cover ((const struct SiftPlanSnapshot * (*)(SiftAggPreagg *pa, Relation heap, Relation index, Snapshot snap, const struct SiftScopeRouter *router, const ScanKeyData *keys, int nkeys, const uint64 **skip, int *nskip)) sift_vtbl_f2_agg_preagg_core[16])
 #define sift_agg_preagg_map_injective ((bool (*)(const SiftAggSpec *spec, struct SiftUnEmit *em, struct SiftAggElemEval *eev, const struct SiftAggPipe *pipe, const SiftGranuleDict *dict, MemoryContext pcx, uint64 *keep)) sift_vtbl_f2_agg_leaf[5])
 #define sift_agg_preagg_map_vqual_bind ((bool (*)(SiftPreaggElemBind *eb, const SiftAggSpec *spec, const SiftF2GranOffer *o, const struct SiftStarDim *rdim, int range_leaf, int npred, const List *vqual_exact, MemoryContext pcx)) sift_vtbl_f2_agg_preagg_core[2])
-#define sift_agg_preagg_merge_cells ((void (*)(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGran *gran, const int *cells, int ncells, const AggAcc *acc)) sift_vtbl_f2_agg_preagg_cells_acc[0])
 #define sift_agg_preagg_scope_cell_mult ((uint32 (*)(const SiftPreaggScopeBind *sb, const SiftPreaggCubeDesc *cd, const SiftKeyDict *dicts, const SiftPreaggGroupHdr *grp)) sift_vtbl_f2_agg_host[6])
 #define sift_agg_preagg_scope_scale_cell ((bool (*)(const SiftPreaggScopeBind *sb, const SiftAggSpec *spec, AggAcc *acc, uint32 mult)) sift_vtbl_f2_agg_host[7])
 #define sift_agg_preagg_set_group ((void (*)(SiftAggPreagg *pa, SiftAggGroup *g)) sift_vtbl_f2_agg_host[8])
 #define sift_agg_preagg_set_star ((void (*)(SiftAggPreagg *pa, const struct SiftAggStarRun *star)) sift_vtbl_f2_agg_host[9])
 #define sift_agg_preagg_star_ok ((bool (*)(const SiftAggSpec *spec)) sift_vtbl_agg_plan_host_pg[189])
-#define sift_agg_preagg_try_meas_acc ((bool (*)(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggAcc *out)) sift_vtbl_f2_agg_preagg_cells_acc[1])
 #define sift_agg_preagg_try_part ((bool (*)(SiftAggPreagg *pa, const SiftPartDesc *part, const struct SiftColSchema *schema, bool visible)) sift_vtbl_f2_agg_preagg_core[17])
 #define sift_agg_preagg_vqual_absence ((ZoneVerdict (*)(const SiftPreaggVqual *vq, const SiftF2GranOffer *o)) sift_vtbl_f2_agg_preagg_core[3])
 #define sift_agg_qual_plan_optional ((bool (*)(const struct SiftAggSpec *spec, Relation index, List **indexqual_out, List **vqual_out, int *prune_n_out)) sift_vtbl_agg_plan_host_pg[191])

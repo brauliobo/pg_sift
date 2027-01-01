@@ -1,122 +1,65 @@
-//! Direct C-ABI FFI cutover for `late_stats.c` plus `sift_preagg_fallback_slug`
-//! and `sift_preagg_cube_has_cal_leaf` (`preagg_source.c`).
-
 #[cfg(feature = "testing")]
 use core::ffi::c_void;
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_int};
+#[cfg(feature = "testing")]
 use core::ptr;
 #[cfg(feature = "testing")]
+use core::sync::atomic::Ordering;
+#[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicBool, AtomicPtr};
-use core::sync::atomic::{AtomicU64, Ordering};
 
-use sift_f2_agg::preagg::source_rank::{LateStatsBank, SIFT_EL_COUNT, cube_has_cal_leaf};
+use sift_f2_agg::preagg::source_rank::cube_has_cal_leaf;
+#[cfg(feature = "testing")]
+use sift_f2_agg::preagg::source_rank::{LateStatsBank, SIFT_EL_COUNT};
 
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
-use sift_pg_base::guard::opt_slice_mut;
-
-static LOCAL_LATE_STATS: LateStatsBank = LateStatsBank::new();
-
-/// # Safety
-/// `shared` must point to at least `SIFT_EL_COUNT` writable `u64`s when non-null.
-pub unsafe fn sift_f2rs_late_stats_init(shared: *mut u64) {
-    if shared.is_null() {
-        return;
-    }
-    // SAFETY: `shared` covers `SIFT_EL_COUNT` aligned `u64` entries in DSM.
-    let sl = unsafe { opt_slice_mut(shared, SIFT_EL_COUNT) };
-    sl.fill(0);
-}
-
-/// # Safety
-/// `shared` must be null or point to `SIFT_EL_COUNT` aligned `u64` entries in DSM.
-pub unsafe fn sift_f2rs_late_stats_add(shared: *mut u64, id: i32, n: u64) {
-    if n == 0 || id < 0 || (id as usize) >= SIFT_EL_COUNT {
-        return;
-    }
-    if !shared.is_null() {
-        // SAFETY: `shared + id` points to an initialized DSM `pg_atomic_uint64`.
-        let atom = unsafe { AtomicU64::from_ptr(shared.add(id as usize)) };
-        atom.fetch_add(n, Ordering::Relaxed);
-    } else {
-        LOCAL_LATE_STATS.add(id, n);
-    }
-}
-
-/// # Safety
-/// `shared` may be null or cover `SIFT_EL_COUNT` DSM `u64`s; `out` must cover `SIFT_EL_COUNT` `u64`s.
-pub unsafe fn sift_f2rs_late_stats_read(shared: *mut u64, reset: bool, out: *mut u64) {
-    if out.is_null() {
-        return;
-    }
-    // SAFETY: `out` covers `SIFT_EL_COUNT` writable entries.
-    let dst = unsafe { opt_slice_mut(out, SIFT_EL_COUNT) };
-    if !shared.is_null() {
-        for (i, slot) in dst.iter_mut().enumerate() {
-            // SAFETY: `shared + i` points to a DSM `pg_atomic_uint64`.
-            let atom = unsafe { AtomicU64::from_ptr(shared.add(i)) };
-            *slot = if reset { atom.swap(0, Ordering::Relaxed) } else { atom.load(Ordering::Relaxed) };
-        }
-    } else {
-        dst.copy_from_slice(&LOCAL_LATE_STATS.snapshot(reset));
-    }
-}
 
 #[cfg(feature = "testing")]
-static LATE_STATS_SHARED: AtomicPtr<u64> = AtomicPtr::new(ptr::null_mut());
+static LOCAL_LATE_STATS: LateStatsBank = LateStatsBank::new();
+
+#[cfg(feature = "testing")]
+static LATE_STATS_SHARED: AtomicPtr<LateStatsBank> = AtomicPtr::new(ptr::null_mut());
 #[cfg(feature = "testing")]
 static LATE_STATS_UNAVAILABLE: AtomicBool = AtomicBool::new(false);
 
 #[cfg(feature = "testing")]
-#[cfg(feature = "testing")]
 unsafe extern "C" fn exec_late_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
     // SAFETY: `ptr` points to DSM allocation of `SIFT_EL_COUNT * 8` bytes.
-    unsafe { sift_f2rs_late_stats_init(ptr.cast::<u64>()) };
+    unsafe { ptr.cast::<LateStatsBank>().write(LateStatsBank::new()) };
 }
 
 #[cfg(feature = "testing")]
-fn exec_late_shared() -> *mut u64 {
+fn exec_late_shared() -> &'static LateStatsBank {
     let cur = LATE_STATS_SHARED.load(Ordering::Acquire);
     if !cur.is_null() || LATE_STATS_UNAVAILABLE.load(Ordering::Acquire) {
-        return cur;
+        return unsafe { cur.as_ref() }.unwrap_or(&LOCAL_LATE_STATS);
     }
     // SAFETY: requests process-shared DSM segment for `SIFT_EL_COUNT` u64 counters.
     let p = unsafe {
-        (crate::host().sift_dsm_try)(
-            c"sift_exec_late_stats_1".as_ptr(),
-            SIFT_EL_COUNT * core::mem::size_of::<u64>(),
-            exec_late_dsm_init,
-        )
-        .cast::<u64>()
+        (crate::host().sift_dsm_try)(c"sift_exec_late_stats_1".as_ptr(), size_of::<LateStatsBank>(), exec_late_dsm_init)
+            .cast::<LateStatsBank>()
     };
     if p.is_null() {
         LATE_STATS_UNAVAILABLE.store(true, Ordering::Release);
     } else {
         LATE_STATS_SHARED.store(p, Ordering::Release);
     }
-    p
+    unsafe { p.as_ref() }.unwrap_or(&LOCAL_LATE_STATS)
 }
 
-/// Increments a test-only late execution counter (`sift_exec_late_stat_add`).
 #[cfg(feature = "testing")]
 pub extern "C" fn sift_exec_late_stat_add(id: c_int, n: u64) {
-    let shared = exec_late_shared();
-    // SAFETY: `shared` is null or points to `SIFT_EL_COUNT` DSM u64s.
-    unsafe { sift_f2rs_late_stats_add(shared, id, n) };
+    exec_late_shared().add(id, n);
 }
 
-/// Reads and optionally resets all `SIFT_EL_COUNT` late execution counters (`sift_exec_late_stats_read_all`).
-///
-/// # Safety
-/// `out` must point to at least `SIFT_EL_COUNT` writable `i64` entries.
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn sift_exec_late_stats_read_all(reset: bool, out: *mut i64) {
-    let shared = exec_late_shared();
-    // SAFETY: `shared` is null or DSM segment; `out` has `SIFT_EL_COUNT` writable `i64`s.
-    unsafe { sift_f2rs_late_stats_read(shared, reset, out.cast::<u64>()) };
+    if !out.is_null() {
+        unsafe { out.cast::<[u64; SIFT_EL_COUNT]>().write(exec_late_shared().snapshot(reset)) };
+    }
 }
 
-/// Direct C-ABI export replacing `sift_preagg_fallback_slug` in `preagg_source.c`.
-pub(crate) fn sift_preagg_fallback_slug(reason: u32) -> *const c_char {
+pub(crate) fn sift_preagg_fallback_slug(reason: u32) -> Option<&'static CStr> {
     const SLUGS: [&CStr; 20] = [
         c"",
         c"pending_delete",
@@ -140,9 +83,9 @@ pub(crate) fn sift_preagg_fallback_slug(reason: u32) -> *const c_char {
         c"stored_quals_unusable",
     ];
     if reason == 0 {
-        return ptr::null();
+        return None;
     }
-    SLUGS.get(reason as usize).copied().unwrap_or(c"unknown").as_ptr()
+    Some(SLUGS.get(reason as usize).copied().unwrap_or(c"unknown"))
 }
 
 pub fn sift_preagg_cube_has_cal_leaf(

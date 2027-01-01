@@ -1,131 +1,117 @@
-pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_bind_map_aggs, sift_f2e_pg_map_match_cell, sift_f2e_pg_pb_map_fold_view, sift_f2e_pg_pb_set_map_dim,
-    sift_f2e_pg_preagg_merge_cells,
-};
-use crate::preagg::core::pred::sift_agg_preagg_cell_passes;
+use crate::consts::ASRC_MEAS;
+use crate::preagg::cells::{sift_agg_preagg_try_meas_acc, view::StoredCell};
+use crate::preagg::core::abi::CPartBind;
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_DICT32};
-use crate::preagg::scope::CSiftPreaggGroupHdr;
-use core::ffi::{c_int, c_void};
-use core::ptr;
+use core::ffi::CStr;
 use sift_abi::acc::Acc;
+use sift_abi::agg::SAGG_COUNT_STAR;
 use sift_abi::format::SIFT_PCUBE_LIST;
 use sift_host::SiftError;
-use sift_pg_base::pg::mem::alloc_typed;
+use sift_pg_base::abi::agg_types::CSiftAggSpec;
+use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::host::GranuleOffer;
-use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
-fn map_key_matches(o: &GranuleOffer<'_>, leaf: c_int, parent: c_int) -> bool {
-    unsafe {
-        if o.schema().is_none() {
-            return false;
-        }
-        for (c, d) in o.columns().iter().enumerate() {
-            if i32::from(d.parent) == parent {
-                if o.leaf(c as i32) == leaf {
-                    let bytes = d.path_bytes();
-                    return bytes.len() > 4 && bytes.ends_with(b"#key");
-                }
-            }
-        }
-        false
-    }
-}
-pub unsafe fn sift_agg_preagg_bind_map(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    agg_leaf: *const c_int,
+use sift_pg_f2_storage::storage::leaf::{self, pg_list_free, pg_list_len, pg_list_nth};
+
+pub(crate) unsafe fn sift_agg_preagg_bind_map(
+    spec: &CSiftAggSpec,
+    leaves: &[i32],
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
-    pb: *mut c_void,
-) -> bool {
-    unsafe {
-        if spec.is_null() || agg_leaf.is_null() || pb.is_null() {
-            return false;
-        }
-        let or = o;
-        if (cd.flags & SIFT_PCUBE_LIST) != 0 || cd.ndims < 1 || cd.ndims > 2 {
-            return false;
-        }
-        let dim = (cd.ndims - 1) as usize;
-        if cd.dim_kind[dim] != SIFT_PDIM_DICT32 {
-            return false;
-        }
-        let mut parent = -1i32;
-        if !sift_f2e_pg_bind_map_aggs(spec.cast(), agg_leaf, o, pb, &mut parent) || parent < 0 {
-            return false;
-        }
-        if !map_key_matches(or, c_int::from(cd.dim_leaf[dim]), parent) {
-            return false;
-        }
-        sift_f2e_pg_pb_set_map_dim(pb, dim as i32);
-        true
-    }
-}
-pub(crate) unsafe fn sift_agg_preagg_fold_map(
-    pa: *mut c_void,
-    spec: *const sift_abi::handles::SiftAggSpec,
-    pb: *const sift_abi::HostPreaggBlock,
-    o: &GranuleOffer<'_>,
-    gran: *const CPreaggGran,
+    pb: &mut CPartBind,
 ) -> Result<bool, SiftError> {
+    if cd.flags & SIFT_PCUBE_LIST != 0 || !(1..=2).contains(&cd.ndims) {
+        return Ok(false);
+    }
+    let dim = usize::from(cd.ndims - 1);
+    if cd.dim_kind[dim] != SIFT_PDIM_DICT32 {
+        return Ok(false);
+    }
+    let mut parent = None;
     unsafe {
-        if pa.is_null() || spec.is_null() || pb.is_null() || gran.is_null() {
-            return Ok(false);
-        }
-        let mut cd = ptr::null();
-        let mut dict_ptr = ptr::null();
-        let mut dim = -1i32;
-        let mut naggs = 0i32;
-        sift_f2e_pg_pb_map_fold_view(pb, spec.cast(), &mut cd, &mut dict_ptr, &mut dim, &mut naggs);
-        if cd.is_null() || dict_ptr.is_null() || dim < 0 || naggs <= 0 {
-            return Ok(false);
-        }
-        let cdr = &*cd;
-        let dict = &(*dict_ptr).d;
-        let (gr, or) = (&*gran, o);
-        let plan = &*spec.cast::<sift_pg_base::abi::agg_types::CSiftAggSpec>();
-        let na = plan.calls.len();
-        let cap = (gr.ncells as usize) + 1;
-        let cells = alloc_typed::<c_int>(cap, false)?;
-        let acc = alloc_typed::<Acc>(cap * na, true)?;
-
-        let csize = cdr.cell_size();
-        let base = gr.cells.cast::<u8>();
-        let mut ncells = 0usize;
-        for i in 0..gr.ncells as usize {
-            let grp = base.add(i * csize).cast::<CSiftPreaggGroupHdr>();
-            let grph = &*grp;
-            if grph.row_count == 0 || !sift_agg_preagg_cell_passes(&*pb, cdr, o, grp)? {
+        for (j, ac) in spec.calls.iter().enumerate() {
+            if ac.kind == SAGG_COUNT_STAR {
                 continue;
             }
-            let is_rows = ((grph.dim_null_mask >> (dim as u32)) & 1) != 0;
-            let out = acc.add(ncells * na);
-            if is_rows {
-                if dim == 0 {
-                    return Ok(false);
-                }
-                crate::abi_readers::map_counts(plan, grph.row_count, sift_pg_base::guard::opt_slice_mut(out, na));
-            } else {
-                let Some((sptr, slen)) = crate::common::dict_lookup_str(dict, grph.keys[dim as usize]) else {
-                    return Ok(false);
-                };
-                let matched = sift_f2e_pg_map_match_cell(spec.cast(), pb, cd, grp, sptr, slen, out)?;
-                if !matched {
-                    continue;
-                }
+            let Some(col) = o.columns().get(leaves[j] as usize) else { return Ok(false) };
+            let agg = &mut *pb.agg.add(j);
+            if ac.arg.jmember == 0
+                || agg.src != ASRC_MEAS
+                || i32::from(col.parent) < 0
+                || parent.is_some_and(|p| p != col.parent)
+            {
+                return Ok(false);
             }
-            *cells.add(ncells) = i as i32;
-            ncells += 1;
-        }
-        if dim == 0 {
-            let nrows = or.granule_rows();
-            crate::abi_readers::map_counts(
-                plan,
-                u64::from(nrows),
-                sift_pg_base::guard::opt_slice_mut(acc.add(ncells * na), na),
+            parent = Some(col.parent);
+            let mut member = leaf::preaggregate::AggMemberPath::new(
+                i32::from(ac.arg.jmember),
+                core::ptr::from_ref(spec).cast_mut().cast(),
             );
-            *cells.add(ncells) = -1;
-            ncells += 1;
+            pg_try(|eb| member.call(eb))?;
+            let path = member.arg0.cast::<sift_abi::PgList>();
+            let n = pg_list_len(path.as_ref());
+            if n == 0 {
+                pg_list_free(path);
+                return Ok(false);
+            }
+            let mut value = leaf::primitives::StrVal::new(pg_list_nth(path.as_ref(), n - 1).cast());
+            let result = pg_try(|eb| value.call(eb));
+            pg_list_free(path);
+            result?;
+            agg.member = value.arg0.cast();
         }
-        sift_f2e_pg_preagg_merge_cells(pa, pb, gran, cells, ncells as i32, acc)?;
+        let Some(parent) = parent else { return Ok(false) };
+        let Some((_, key)) = o
+            .columns()
+            .iter()
+            .enumerate()
+            .find(|(i, d)| d.parent == parent && o.leaf(*i as i32) == i32::from(cd.dim_leaf[dim]))
+        else {
+            return Ok(false);
+        };
+        let path = key.path_bytes();
+        if path.len() <= 4 || !path.ends_with(b"#key") {
+            return Ok(false);
+        }
+        pb.map_dim = dim as i32;
         Ok(true)
+    }
+}
+
+pub(crate) enum MapCell {
+    Invalid,
+    Skip,
+    Matched,
+}
+pub(crate) unsafe fn map_cell(
+    spec: &CSiftAggSpec,
+    pb: &CPartBind,
+    cell: StoredCell<'_>,
+    out: &mut [Acc],
+) -> Result<MapCell, SiftError> {
+    if cell.is_null(pb.map_dim) {
+        if pb.map_dim == 0 {
+            return Ok(MapCell::Invalid);
+        }
+        crate::abi_readers::map_counts(spec, cell.row_count, out);
+        return Ok(MapCell::Matched);
+    }
+    let dim = pb.map_dim as usize;
+    let Some((data, len)) = crate::common::dict_lookup_str(&pb.dict[dim].d, cell.keys[dim]) else {
+        return Ok(MapCell::Invalid);
+    };
+    unsafe {
+        let key = sift_pg_base::guard::opt_slice(data.cast::<u8>(), len as usize);
+        let mut matched = false;
+        for (j, (call, slot)) in spec.calls.iter().zip(out).enumerate() {
+            let agg = &*pb.agg.add(j);
+            if agg.member.is_null() || CStr::from_ptr(agg.member).to_bytes() != key {
+                continue;
+            }
+            if !sift_agg_preagg_try_meas_acc(call, cell.measure(agg.idx), slot) {
+                crate::leaf::ops::sift_pg_map_float_overflow()?;
+            }
+            matched = true;
+        }
+        Ok(if matched { MapCell::Matched } else { MapCell::Skip })
     }
 }

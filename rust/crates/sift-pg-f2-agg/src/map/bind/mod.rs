@@ -262,14 +262,7 @@ pub(crate) unsafe fn bind_dims_rs(
                 return Ok(None);
             }
         }
-        sift_agg_preagg_bind_nullflag_preds(
-            o,
-            cdr,
-            mr.run.preds(),
-            nf_dim,
-            ptr::addr_of_mut!(pb.pbind).cast(),
-            &mut nf_covered,
-        );
+        sift_agg_preagg_bind_nullflag_preds(o, cdr, mr.run.preds(), nf_dim, &mut pb.pbind, &mut nf_covered);
         Ok((pb.pbind.nf_dim < 0 || pb.pbind.nf_want != 2).then_some((nf_covered, dim_score)))
     }
 }

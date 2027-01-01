@@ -1,15 +1,16 @@
 use super::abi::{
     CInterval, CSiftTwoBinPred, CTwoCompIndex, CTwoLookupKey, CTwoPartBind, CTwoPreaggCtx, TWO_MAX_AGGS, TWO_MUNIT_DAY,
     TWO_MUNIT_MONTH, TWO_PDIM_DATE_DAY, TWO_PG_DATEOID, TWO_STAR_MAX_DIMS, TWO_ZONE_KEY_ALL_PRESENT,
-    TWO_ZONE_KEY_EXACT, cell_day, pag_group, pag_measure, stored_slot, zone_has_int_range,
+    TWO_ZONE_KEY_EXACT, cell_day, stored_slot, zone_has_int_range,
 };
 use super::comp::*;
 use super::pg::sift_f2pg_two_set_covers_i64;
 use crate::map::cohort_kmap::two_preagg_pair_verify_null_sub;
 use crate::preagg::cells::CSiftPreaggMeasure;
+use crate::preagg::cells::view::PreaggCells;
 use crate::preagg::dist::{sift_agg_preagg_cal_value, sift_agg_preagg_read_zones};
 use crate::preagg::elem::range::cell_rows;
-use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS, sift_agg_preagg_cal_start_date};
+use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS, cal_start_date_inner};
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::two::shared::cache::two_preagg_shared_comp_get;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggReadSpec;
@@ -38,34 +39,34 @@ pub(crate) unsafe fn zone_key_ok(
     zones: &mut *const CSiftZone,
     done: &mut bool,
     membership: *const CSiftStarDim,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if o.gd().is_none() {
-            return false;
+            return Ok(false);
         }
         if !*done {
-            *zones = sift_agg_preagg_read_zones(o, phys).cast::<CSiftZone>();
+            *zones = sift_agg_preagg_read_zones(o, phys)?.map_or(core::ptr::null(), <[_]>::as_ptr).cast::<CSiftZone>();
             *done = true;
         }
         let Some(z) = opt_slice(*zones, (o.g() as usize) + 1).get(o.g() as usize) else {
-            return false;
+            return Ok(false);
         };
         let nrows = o.granule_rows();
         if z.nnull == nrows {
-            return true;
+            return Ok(true);
         }
         if z.nnull != 0 || !zone_has_int_range(z) {
-            return false;
+            return Ok(false);
         }
         let (zmin, zmax) = (z.lo_bits as i64, z.hi_bits as i64);
         if zmin == zmax {
-            return true;
+            return Ok(true);
         }
         if membership.as_ref().is_some_and(|m| m.shape.nkeys == 1) {
             let push = sift_star_push(membership, 0);
-            return push.kind == SSP_EXACT && sift_f2pg_two_set_covers_i64(push.keys, push.nkeys, zmin, zmax);
+            return Ok(push.kind == SSP_EXACT && sift_f2pg_two_set_covers_i64(push.keys, push.nkeys, zmin, zmax));
         }
-        false
+        Ok(false)
     }
 }
 unsafe fn lookup_key_gran_ok(
@@ -73,13 +74,13 @@ unsafe fn lookup_key_gran_ok(
     o: &GranuleOffer<'_>,
     k: &mut CTwoLookupKey,
     membership: *const CSiftStarDim,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if k.zleaf < 0 {
-            return true;
+            return Ok(true);
         }
-        !sift_f2_exc_has(ctx.pb.pbind.exc.cast(), ctx.pb.pbind.nexc, o.g(), k.zleaf)
-            && zone_key_ok(o, k.zleaf, &mut k.zones, &mut k.zones_done, membership)
+        Ok(!sift_f2_exc_has(ctx.pb.pbind.exc.cast(), ctx.pb.pbind.nexc, o.g(), k.zleaf)
+            && zone_key_ok(o, k.zleaf, &mut k.zones, &mut k.zones_done, membership)?)
     }
 }
 pub(crate) unsafe fn two_preagg_build_comp_index(
@@ -164,18 +165,22 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
     unsafe {
         let (ext, offer, cdr) = (&*ctx.ext, o, &*cd);
         let check_shift = ext.has_month && ext.month_shifted;
-        let check_zleaf = |ctx: &mut CTwoPreaggCtx, zl: c_int, z: &mut *const CSiftZone, zd: &mut bool| -> bool {
+        let check_zleaf = |ctx: &mut CTwoPreaggCtx,
+                           zl: c_int,
+                           z: &mut *const CSiftZone,
+                           zd: &mut bool|
+         -> Result<bool, sift_host::SiftError> {
             if zl < 0 {
-                return true;
+                return Ok(true);
             }
-            !sift_f2_exc_has(ctx.pb.pbind.exc.cast(), ctx.pb.pbind.nexc, offer.g(), zl)
-                && zone_key_ok(o, zl, z, zd, ptr::null())
+            Ok(!sift_f2_exc_has(ctx.pb.pbind.exc.cast(), ctx.pb.pbind.nexc, offer.g(), zl)
+                && zone_key_ok(o, zl, z, zd, ptr::null())?)
         };
         let nkeys = (&*ctx.outer_spec).keys.len();
         for i in 0..nkeys {
             let mut z = ctx.pb.attr_zones[i];
             let mut zd = ctx.pb.attr_zones_done[i];
-            let ok = check_zleaf(ctx, ctx.pb.attr_zleaf[i], &mut z, &mut zd);
+            let ok = check_zleaf(ctx, ctx.pb.attr_zleaf[i], &mut z, &mut zd)?;
             ctx.pb.attr_zones[i] = z;
             ctx.pb.attr_zones_done[i] = zd;
             if !ok {
@@ -185,7 +190,7 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
         for s in 0..(ext.n_spine_keys.max(0) as usize) {
             let mut z = ctx.pb.spine_attr_zones[s];
             let mut zd = ctx.pb.spine_attr_zones_done[s];
-            let ok = check_zleaf(ctx, ctx.pb.spine_attr_zleaf[s], &mut z, &mut zd);
+            let ok = check_zleaf(ctx, ctx.pb.spine_attr_zleaf[s], &mut z, &mut zd)?;
             ctx.pb.spine_attr_zones[s] = z;
             ctx.pb.spine_attr_zones_done[s] = zd;
             if !ok {
@@ -198,14 +203,14 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
             m &= m - 1;
             if ctx.sp.lookup_leaf[d] >= 0 {
                 let kp = &raw mut ctx.pb.lookup[d];
-                if !lookup_key_gran_ok(ctx, o, &mut *kp, ptr::null()) {
+                if !lookup_key_gran_ok(ctx, o, &mut *kp, ptr::null())? {
                     return Ok(false);
                 }
             }
         }
         let ekp = &raw mut ctx.pb.entity_key;
         let estar = ctx.sp.entity_star;
-        if !lookup_key_gran_ok(ctx, o, &mut *ekp, estar) {
+        if !lookup_key_gran_ok(ctx, o, &mut *ekp, estar)? {
             return Ok(false);
         }
         if ctx.pb.mapped_zleaf >= 0 {
@@ -213,7 +218,9 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
                 return Ok(false);
             }
             if !ctx.pb.mapped_zones_done {
-                ctx.pb.mapped_zones = sift_agg_preagg_read_zones(o, ctx.pb.mapped_zleaf).cast::<CSiftZone>();
+                ctx.pb.mapped_zones = sift_agg_preagg_read_zones(o, ctx.pb.mapped_zleaf)?
+                    .map_or(core::ptr::null(), <[_]>::as_ptr)
+                    .cast::<CSiftZone>();
                 ctx.pb.mapped_zones_done = true;
             }
             let Some(mz) = opt_slice(ctx.pb.mapped_zones, (offer.g() as usize) + 1).get(offer.g() as usize) else {
@@ -256,9 +263,9 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
         let mut has_null_sub = false;
         if sub_dim >= 0 || need_nn_elems || check_shift {
             let sel_s = opt_slice(sel, nsel as usize);
-            let cells = gran.cells;
+            let cells = PreaggCells::new(gran, cdr);
             for &c in sel_s {
-                let grp = pag_group(cdr, cells, c);
+                let grp = cells.get(c).header;
                 let grpr = &*grp;
                 if sub_dim >= 0 && ((grpr.dim_null_mask >> (sub_dim as u32)) & 1) != 0 {
                     if !ext.pair_rollup_ok {
@@ -267,7 +274,7 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
                     }
                     has_null_sub = true;
                 }
-                if need_nn_elems && (&*pag_measure(grp, ctx.pb.nn_meas)).count_nonnull != grpr.row_count {
+                if need_nn_elems && cells.get(c).measure(ctx.pb.nn_meas).count_nonnull != grpr.row_count {
                     return Ok(false);
                 }
                 if check_shift {
@@ -278,7 +285,7 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
                         continue;
                     } else if !sift_agg_preagg_cal_value(
                         cdr,
-                        grp,
+                        grpr,
                         ctx.pb.eb.month_key_dim,
                         sift_agg_month_unit_stride(ext.month_unit),
                         TWO_PG_DATEOID,
@@ -373,9 +380,12 @@ unsafe fn lookup_head(
         sift_star_probe_i64(&*dim, key, valid)
     }
 }
-pub(crate) unsafe fn two_preagg_entity_gran_ok(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>) -> bool {
+pub(crate) unsafe fn two_preagg_entity_gran_ok(
+    ctx: &mut CTwoPreaggCtx,
+    o: &GranuleOffer<'_>,
+) -> Result<bool, sift_host::SiftError> {
     if ctx.sp.entity_star.is_null() || ctx.sp.entity_raw_leaf < 0 {
-        return true;
+        return Ok(true);
     }
     let ekp = &raw mut ctx.pb.entity_key;
     let estar = ctx.sp.entity_star;
@@ -546,15 +556,11 @@ pub(crate) unsafe fn two_preagg_verify_month_unit(
         let stride = sift_agg_month_unit_stride(ext.month_unit);
         let cdr = &*cd;
         let sel_s = sel;
-        let cells = gran.cells;
+        let cells = PreaggCells::new(gran, cdr);
         for &c in sel_s {
-            let grp = pag_group(cdr, cells, c);
+            let grp = cells.get(c).header;
             let d0 = if ctx.has_const_month {
-                let mut ok = false;
-                let d = sift_agg_preagg_cal_start_date(ctx.const_month as i32, stride, &mut ok);
-                if !ok {
-                    return false;
-                }
+                let Some(d) = cal_start_date_inner(ctx.const_month as i32, stride) else { return false };
                 d
             } else if (((&*grp).dim_null_mask >> (ctx.pb.eb.month_key_dim as u32)) & 1) != 0 {
                 continue;
@@ -562,7 +568,7 @@ pub(crate) unsafe fn two_preagg_verify_month_unit(
                 let mut val = 0i64;
                 if !sift_agg_preagg_cal_value(
                     cdr,
-                    grp,
+                    &*grp,
                     ctx.pb.eb.month_key_dim,
                     stride,
                     TWO_PG_DATEOID,

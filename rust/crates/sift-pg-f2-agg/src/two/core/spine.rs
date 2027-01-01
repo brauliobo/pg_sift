@@ -104,16 +104,16 @@ pub(crate) unsafe fn two_preagg_joins_ok(
     u: *const CTwoUnRun,
     plan: *const CSiftTwoCellsPlan,
     ext: *const CSiftTwoExtPlan,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     if ctx.is_null() || u.is_null() {
-        return false;
+        return Ok(false);
     }
     unsafe {
         let cr = &mut *ctx;
         let ur = &*u;
         let (p, x) = (&*ur.pipe, &*ur.x);
         if x.ndims > 0 && !ur.where_preds {
-            return false;
+            return Ok(false);
         }
         let ext_r = ext.as_ref();
         let ucols = opt_slice(ur.cols, ur.ncols.max(0) as usize);
@@ -124,17 +124,17 @@ pub(crate) unsafe fn two_preagg_joins_ok(
                 continue;
             }
             if dim.is_null() || !p.found[d].is_null() || p.nparts[d] > 1 {
-                return false;
+                return Ok(false);
             }
             let dr = &*dim;
             if dr.shape.nkeys == 0 {
                 if !two_join_zero_key_ok(dr.shape.mode, dr.shape.on, dr.nrows, x.dim[d].npay) {
-                    return false;
+                    return Ok(false);
                 }
                 continue;
             }
             let Some(uc) = usize::try_from(slot).ok().and_then(|s| ucols.get(s)) else {
-                return false;
+                return Ok(false);
             };
             if !crate::map_helpers::dim_keys_plain_slot_ok(
                 dim,
@@ -143,7 +143,7 @@ pub(crate) unsafe fn two_preagg_joins_ok(
                 ur.ncols,
                 uc.mask > 0 || uc.member || uc.json || uc.month,
             ) {
-                return false;
+                return Ok(false);
             }
             if let Some(e) = ext_r
                 && (((e.lookup_dims >> (d as u32)) & 1) != 0 || (d as i32) == e.mapping_entity_dim)
@@ -152,7 +152,7 @@ pub(crate) unsafe fn two_preagg_joins_ok(
                     || dr.shape.on
                     || ((d as i32) == e.mapping_entity_dim && !dr.unique_keys)
                 {
-                    return false;
+                    return Ok(false);
                 }
                 continue;
             }
@@ -163,22 +163,20 @@ pub(crate) unsafe fn two_preagg_joins_ok(
                 || dr.shape.mode == TWO_SAGG_J_SEMI_EQUI
                 || (dr.shape.mode == TWO_SAGG_J_INNER_EQUI && !dr.shape.on && plan_mult_invariant(plan.as_ref())))
             {
-                return false;
+                return Ok(false);
             }
             if !sift_agg_preagg_dim_filter_ok(
-                dim,
-                &p.fslot[d],
-                slot,
+                dr,
                 uc.leaf,
                 sift_pg_base::guard::opt_slice(ur.ps.pred, ur.ps.npred.max(0) as usize),
                 true,
-                cr.fdims.as_mut_ptr(),
+                &mut cr.fdims,
                 &mut cr.nfdims,
-            ) {
-                return false;
+            )? {
+                return Ok(false);
             }
         }
-        true
+        Ok(true)
     }
 }
 pub(crate) unsafe fn two_preagg_find_month_leaf(u: Option<&CTwoUnRun>, ext: *const CSiftTwoExtPlan) -> c_int {

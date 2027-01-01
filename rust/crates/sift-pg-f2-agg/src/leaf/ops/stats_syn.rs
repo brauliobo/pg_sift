@@ -1,21 +1,13 @@
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
-use crate::preagg::patch::{CPatchCheckView, CRepatchView};
 use crate::stats::card_shm::{CCardShmKey, CCardShmViewExport, CCardShmViewImport};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::HostRel;
-use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::ffi::{CRelFileLocator, CSiftCardZone};
 use sift_host::SiftError;
-use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-use sift_pg_base::abi::{SAGG_SRC_ATTR, SIFT_CDCOL_IS_NULL};
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::host::GranuleOffer;
-use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaPatchIter;
-use sift_pg_f2_storage::manifest::col_delta_types::CSiftColDeltaPatch;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
 
@@ -191,139 +183,6 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_export_view(fv: *const c_void, out: &m
             col_loaded: rd.arg5.cast(),
             col_zones: rd.arg6.cast(),
         };
-    }
-}
-
-pub(crate) unsafe fn sift_f2e_pg_patch_agg_at(
-    pa: *const c_void,
-    pb: *const c_void,
-    j: c_int,
-    src_out: &mut u32,
-    idx_out: &mut c_int,
-    jleaf_out: &mut c_int,
-) {
-    let a = unsafe { leaf::preaggregate::AggClass::new(3, j, pa.cast_mut(), pb.cast_mut()).query() };
-    *src_out = a.oid1;
-    *idx_out = a.index3;
-    *jleaf_out = a.index1;
-}
-
-pub(crate) unsafe fn sift_f2e_pg_patch_check_view(
-    pa: *const c_void,
-    pb: *const c_void,
-    o: &GranuleOffer<'_>,
-    out: &mut CPatchCheckView,
-) {
-    unsafe {
-        opt_slice_mut((&raw mut *out).cast::<u8>(), size_of::<CPatchCheckView>()).fill(0);
-    }
-    let a0 = unsafe { leaf::preaggregate::Spec::new(pa.cast_mut(), pb.cast_mut()).query() };
-    let a1 = unsafe { leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), pb.cast_mut()).query() };
-    let a2 = unsafe { leaf::preaggregate::Vec::new(pa.cast_mut()).query() };
-    let oa = unsafe { leaf::preaggregate::Rel1064::new(4, crate::common::host_arg(o)).query() };
-    let sp = unsafe { &*a0.arg0.cast::<CSiftAggSpec>() };
-    let first: *const c_int = a2.arg9.cast();
-    let fcol_dim: *const c_int = a1.arg7.cast();
-    out.patch_attnum_bloom = oa.value0;
-    out.patch_attno = oa.arg4.cast();
-    out.nkeys = sp.keys.count();
-    out.key_leaf = core::ptr::with_exposed_provenance::<c_int>(a2.value0 as usize);
-    out.naggs = sp.calls.count();
-    out.agg_leaf = core::ptr::with_exposed_provenance::<c_int>(a2.value1 as usize);
-    out.cd = a0.arg4.cast();
-    out.reads_minmax = a1.oid1;
-    if a0.flag0 {
-        let ext = unsafe { &*sp.ext };
-        for dim in 0..ext.ndims as usize {
-            for k in 0..ext.dim[dim].nkeys as usize {
-                if out.star_leaves_n >= 64 {
-                    break;
-                }
-                let att = ext.dim[dim].fatt[k] as usize;
-                out.star_leaves[out.star_leaves_n as usize] = unsafe { opt_slice(first, att + 1)[att] };
-                out.star_leaves_n += 1;
-            }
-        }
-    }
-    let has_cond = a1.flag2;
-    let has_res = a1.value1 != 0;
-    let fcol_dims = unsafe { opt_slice(fcol_dim, if fcol_dim.is_null() { 0 } else { sp.nfcols as usize }) };
-    for (c, fc) in sp.fcol[..sp.nfcols as usize].iter().enumerate() {
-        if out.fcol_leaves_n >= 64 {
-            break;
-        }
-        let fdim = fcol_dims.get(c).copied().unwrap_or(-1);
-        if fc.src == SAGG_SRC_ATTR && (fdim >= 0 || has_cond || has_res) {
-            let leaf = if fc.jleaf > 0 {
-                fc.jleaf - 1
-            } else {
-                let att = fc.attno as usize;
-                unsafe { opt_slice(first, att + 1)[att] }
-            };
-            out.fcol_leaves[out.fcol_leaves_n as usize] = leaf;
-            out.fcol_leaves_n += 1;
-        }
-    }
-}
-
-pub(crate) unsafe fn sift_f2e_pg_repatch_view(
-    pa: *const c_void,
-    pb: *const c_void,
-    o: &GranuleOffer<'_>,
-    out: &mut CRepatchView,
-) {
-    let a0 = unsafe { leaf::preaggregate::Spec::new(pa.cast_mut(), pb.cast_mut()).query() };
-    let a2 = unsafe { leaf::preaggregate::Vec::new(pa.cast_mut()).query() };
-    let oa = unsafe { leaf::preaggregate::Rel1064::new(4, crate::common::host_arg(o)).query() };
-    *out = CRepatchView {
-        cd: a0.arg4.cast(),
-        naggs: a0.index0,
-        agg_leaf: core::ptr::with_exposed_provenance::<c_int>(a2.value1 as usize),
-        nrows: oa.oid1,
-        part_ncols: oa.oid2,
-        patch_attnum_bloom: oa.value0,
-        patch_attno: oa.arg4.cast(),
-    };
-}
-
-pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
-    o: &GranuleOffer<'_>,
-    attno: i16,
-    dead: &[u16],
-    rows: &mut [u16],
-    values: &mut [i64],
-    isnull: &mut [bool],
-    n_out: &mut u16,
-) -> bool {
-    unsafe {
-        let oa = leaf::preaggregate::Rel1064::new(4, crate::common::host_arg(o)).query();
-        let mut it: CSiftColDeltaPatchIter = sift_pg_base::zero::FromZeros::new_zeroed();
-        let _init = leaf::preaggregate::ColDeltaPatchesOf::new(i32::from(attno), (&raw mut it).cast(), oa.arg3).query();
-        let mut n = 0u16;
-        let dead_slice = dead;
-        let mut d = 0usize;
-        loop {
-            let nx = leaf::preaggregate::ColDeltaPatchNext::new((&raw mut it).cast()).query();
-            let Some(p) = nx.arg0.cast::<CSiftColDeltaPatch>().as_ref() else {
-                break;
-            };
-            d += dead_slice[d..].partition_point(|&row| row < p.row_ordinal);
-            if dead_slice.get(d) == Some(&p.row_ordinal) {
-                continue;
-            }
-            let is_nl = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
-            let kind = u32::from((p.flags >> 1) & 0x07);
-            if !is_nl && kind != SIFT_CELL_INT {
-                *n_out = n;
-                return false;
-            }
-            rows[usize::from(n)] = p.row_ordinal;
-            values[usize::from(n)] = p.val_bits as i64;
-            isnull[usize::from(n)] = is_nl;
-            n += 1;
-        }
-        *n_out = n;
-        true
     }
 }
 

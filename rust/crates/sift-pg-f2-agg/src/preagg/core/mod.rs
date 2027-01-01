@@ -37,7 +37,8 @@ use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
-pub(crate) use granule::{preagg_bind_part_inner, preagg_granule_visible_inner, preagg_matches_inner};
+use granule::preagg_matches_inner;
+pub(crate) use granule::{preagg_bind_part_inner, preagg_granule_visible_inner};
 use host::{
     alloc_aligned_rs, mcxt_create_exact_rs, pg_alloc_cur, pg_list_len, pp_agg_key_bin, pp_index_advice, pp_stat_add,
     run_pg_res, sift_agg_agg_linear, sift_agg_spec_cubeable, sift_agg_star_dim_try, sift_host_current_mcxt,
@@ -103,11 +104,8 @@ pub(crate) const fn vec_cell_size(t: u32) -> usize {
         _ => 8,
     }
 }
-pub unsafe fn sift_agg_preagg_row_dim(d: *const SiftColDef) -> bool {
-    if d.is_null() {
-        return false;
-    }
-    preagg_row_dim(unsafe { col_def_info(&*d) })
+pub fn sift_agg_preagg_row_dim(d: &SiftColDef) -> bool {
+    preagg_row_dim(col_def_info(d))
 }
 pub(crate) fn sift_agg_preagg_path_count(a: &CSiftAggCol, d: &SiftColDef) -> bool {
     preagg_path_count(a.typid, a.jtype, a.jsonb_cast, a.jint, col_def_info(d))
@@ -116,19 +114,24 @@ pub fn sift_agg_dict_gen(host: Option<&sift_abi::HostRel>, part_gen: u64) -> u64
     let Some(host) = host.filter(|_| part_gen != 0) else { return 0 };
     preagg_dict_gen(host.oid(), part_gen)
 }
-pub(crate) unsafe fn preagg_begin_inner(
-    spec: *const CSiftAggSpec,
-    g: *mut c_void,
-    first: *const c_int,
-    vet: *mut c_void,
-    vis: *mut c_void,
-    stats: *mut CSiftAggScanStats,
-) -> Result<*mut CSiftAggPreagg, SiftError> {
+pub(super) unsafe fn preagg_begin_inner(
+    sr: &CSiftAggSpec,
+    group: Option<ptr::NonNull<SiftAggGroup>>,
+    first: Option<ptr::NonNull<c_int>>,
+    vet: Option<ptr::NonNull<SiftAggVet>>,
+    vis: Option<ptr::NonNull<AggVisMap>>,
+    stats: Option<ptr::NonNull<CSiftAggScanStats>>,
+) -> Result<Option<ptr::NonNull<CSiftAggPreagg>>, SiftError> {
     unsafe {
-        let sr = &*spec;
-        let cubeable = sift_agg_spec_cubeable(spec.cast(), sr.derived_preagg != 0, true, true);
-        if !cubeable || !sift_agg_preagg_fcols_cubeable(spec.cast()) {
-            return Ok(ptr::null_mut());
+        let spec = ptr::from_ref(sr);
+        let g = group.map_or(ptr::null_mut(), ptr::NonNull::as_ptr).cast();
+        let vet = vet.map_or(ptr::null_mut(), ptr::NonNull::as_ptr).cast::<c_void>();
+        let vis = vis.map_or(ptr::null_mut(), ptr::NonNull::as_ptr).cast();
+        let stats = stats.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
+        let first = first.map_or(ptr::null(), |f| f.as_ptr().cast_const());
+        let cubeable = sift_agg_spec_cubeable(sr, sr.derived_preagg != 0, true, true);
+        if !cubeable || !sift_agg_preagg_fcols_cubeable(sr) {
+            return Ok(None);
         }
         let nquals =
             if sr.derived_quals_implied { 0 } else { pg_list_len(sr.vqual.cast::<sift_abi::PgList>().as_ref()) };
@@ -139,7 +142,11 @@ pub(crate) unsafe fn preagg_begin_inner(
             for (i, vq) in
                 sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sr.vqual.cast()).take(nquals as usize).enumerate()
             {
-                let ok = match compile_qual_inner(vq.cast(), quals.add(i), &mut nqual_leaves) {
+                let ok = match compile_qual_inner(
+                    vq.cast::<sift_abi::PgNode>().as_ref(),
+                    &mut *quals.add(i),
+                    &mut nqual_leaves,
+                ) {
                     Ok(v) => v,
                     Err(e) => {
                         host_free_ptr(quals);
@@ -150,7 +157,7 @@ pub(crate) unsafe fn preagg_begin_inner(
                     host_free_ptr(quals);
                     quals = ptr::null_mut();
                     if sr.derived_preagg == 0 {
-                        return Ok(ptr::null_mut());
+                        return Ok(None);
                     }
                     quals_unusable = true;
                     break;
@@ -168,7 +175,7 @@ pub(crate) unsafe fn preagg_begin_inner(
         par.stored_nquals = par.nquals;
         par.stored_nqual_leaves = par.nqual_leaves;
         par.stored_quals_unusable = par.quals_unusable;
-        par.fc = sift_agg_preagg_fcols_begin(spec.cast())?.cast();
+        par.fc = sift_agg_preagg_fcols_begin(sr)?.map_or(ptr::null_mut(), |f| f.as_ptr().cast());
         par.first = first;
         par.spec = spec;
         par.group = g;
@@ -210,25 +217,25 @@ pub(crate) unsafe fn preagg_begin_inner(
             dist |= a.kind == SAGG_COUNT_DISTINCT;
         }
         let cur_cx = sift_host_current_mcxt().as_ref();
-        par.pcx = mcxt_create_exact_rs(cur_cx, c"sift agg preagg part")?;
-        par.gcx = mcxt_create_exact_rs(cur_cx, c"sift agg preagg granule")?;
+        par.pcx = mcxt_create_exact_rs(cur_cx, c"sift agg preagg part")?.as_ptr();
+        par.gcx = mcxt_create_exact_rs(cur_cx, c"sift agg preagg granule")?.as_ptr();
         let kb = &mut *pg_alloc_cur(size_of::<abi::CKeyBatch>(), true)?.cast::<abi::CKeyBatch>();
         par.kb = ptr::from_mut(kb).cast();
         for i in 0..sr.keys.len() {
             let sz = SIFT_VEC_LEN * vec_cell_size(par.key_type[i]) + SIFT_VEC_PAD;
-            kb.data[i] = alloc_aligned_rs(sz, SIFT_VEC_ALIGN)?.cast();
+            kb.data[i] = alloc_aligned_rs(sz, SIFT_VEC_ALIGN)?.as_ptr().cast();
             let bin = pp_agg_key_bin(spec.cast(), i as u64)?;
             if !bin.is_null() {
                 par.bin_out[i] =
-                    alloc_aligned_rs(SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN)?.cast();
+                    alloc_aligned_rs(SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN)?.as_ptr().cast();
             }
         }
         if dist {
-            par.ddata = alloc_aligned_rs(SIFT_VEC_LEN * 16 + SIFT_VEC_PAD, SIFT_VEC_ALIGN)?;
+            par.ddata = alloc_aligned_rs(SIFT_VEC_LEN * 16 + SIFT_VEC_PAD, SIFT_VEC_ALIGN)?.as_ptr();
             par.scratch = pg_alloc_cur(SIFT_PAG_DIST_BM_BITS * size_of::<i64>(), false)?.cast();
         }
         par.totals = sift_agg_totals_begin(spec.cast(), g, first, vet, vis, stats.cast())?.cast();
-        Ok(pa)
+        Ok(ptr::NonNull::new(pa))
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_begin(
@@ -239,7 +246,19 @@ pub unsafe extern "C" fn sift_agg_preagg_begin(
     vis: *mut AggVisMap,
     stats: *mut CSiftAggScanStats,
 ) -> *mut CSiftAggPreagg {
-    unsafe { run_pg_res(ptr::null_mut(), || preagg_begin_inner(spec, g.cast(), first, vet.cast(), vis.cast(), stats)) }
+    unsafe {
+        run_pg_res(ptr::null_mut(), || {
+            Ok(preagg_begin_inner(
+                &*spec,
+                ptr::NonNull::new(g),
+                ptr::NonNull::new(first.cast_mut()),
+                ptr::NonNull::new(vet),
+                ptr::NonNull::new(vis),
+                ptr::NonNull::new(stats),
+            )?
+            .map_or(ptr::null_mut(), ptr::NonNull::as_ptr))
+        })
+    }
 }
 pub unsafe extern "C" fn sift_agg_preagg_set_group(pa: *mut CSiftAggPreagg, g: *mut SiftAggGroup) {
     unsafe {
@@ -270,13 +289,12 @@ unsafe fn report_and_advise(par: &CSiftAggPreagg) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg) -> Result<(), SiftError> {
+pub(crate) unsafe fn preagg_end_inner(par: &mut CSiftAggPreagg) -> Result<(), SiftError> {
     unsafe {
-        let par = &mut *pa;
         let reported = report_and_advise(par);
         let totals = sift_agg_totals_end(par.totals.cast());
         par.totals = ptr::null_mut();
-        let stored = close_stored_inner(pa);
+        let stored = close_stored_inner(par);
         let mut first_err = reported.and(totals).and(stored).err();
         for cx in [par.pcx_alt, par.pcx, par.gcx] {
             if !cx.is_null()
@@ -292,9 +310,6 @@ pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg) -> Result<(), Sif
         }
     }
 }
-pub unsafe fn sift_agg_preagg_end(pa: *mut CSiftAggPreagg) {
-    unsafe { run_pg_res((), || preagg_end_inner(pa)) }
-}
 pub unsafe extern "C" fn sift_agg_preagg_finish(
     pa: *mut CSiftAggPreagg,
     spec: *const CSiftAggSpec,
@@ -304,14 +319,14 @@ pub unsafe extern "C" fn sift_agg_preagg_finish(
 ) {
     unsafe {
         run_pg_res((), || {
-            if !pa.is_null() {
-                return preagg_end_inner(pa);
+            if let Some(par) = pa.as_mut() {
+                return preagg_end_inner(par);
             }
             if !elig || index.is_null() || scanned == 0 || spec.is_null() {
                 return Ok(());
             }
             let sr = &*spec;
-            let cubeable = sift_agg_spec_cubeable(spec.cast(), sr.derived_preagg != 0, true, true);
+            let cubeable = sift_agg_spec_cubeable(sr, sr.derived_preagg != 0, true, true);
             let slug = preagg_finish_slug(sr.tid_range, sr.nfilters, cubeable);
             sift_stats_rollup_miss((*index).oid(), Some(slug), false, 1, scanned as i64);
             pp_stat_add(SIFT_STAT_UNITS_NO_ROLLUP, scanned)
@@ -319,17 +334,15 @@ pub unsafe extern "C" fn sift_agg_preagg_finish(
     }
 }
 pub(crate) unsafe fn bind_cube(
-    pa: *const CSiftAggPreagg,
+    par: &CSiftAggPreagg,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
-    sketches: *const CSiftPreaggSketchSpec,
+    sketches: &[CSiftPreaggSketchSpec],
     allow_residual: bool,
-    pb: *mut CPartBind,
+    pbr: &mut CPartBind,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let par = &*pa;
         let (sr, or) = (&*par.spec, o);
-        let pbr = &mut *pb;
         let cols = or.columns();
         let ncols = cols.len();
         let (ndims, nmeas) = (usize::from(cd.ndims), usize::from(cd.nmeasures));
@@ -348,9 +361,10 @@ pub(crate) unsafe fn bind_cube(
         } else {
             -1
         };
-        if !sift_agg_preagg_scope_bind(weights, o, cd, sleaf, pbr.scope.as_mut_ptr().cast()) {
+        let Some(scope) = sift_agg_preagg_scope_bind(weights, o, cd, sleaf) else {
             return Ok(-1);
-        }
+        };
+        pbr.scope = scope;
         for i in 0..sr.keys.len() {
             let key = &sr.keys[i];
             if key.src == SAGG_SRC_DIM {
@@ -433,71 +447,67 @@ pub(crate) unsafe fn bind_cube(
         let mut sk_leaves = [0u16; 16];
         let mut sk_kinds = [0u8; 16];
         let nsk_c = nsk.min(16);
-        if !sketches.is_null() {
-            for k in 0..nsk_c {
-                let sk = &*sketches.add(k);
-                sk_leaves[k] = sk.leaf;
-                sk_kinds[k] = sk.kind as u8;
-            }
+        for (k, sk) in sketches.iter().take(nsk_c).enumerate() {
+            sk_leaves[k] = sk.leaf;
+            sk_kinds[k] = sk.kind as u8;
         }
         for j in 0..sr.calls.len() {
             let a = &sr.calls[j];
             let out_ptr = pbr.agg.add(j);
-            let bound =
-                if !elements && sift_agg_preagg_bind_cond_agg(pa.cast(), o, &*pb.cast(), j as c_int, out_ptr.cast())? {
+            let bound = if !elements && sift_agg_preagg_bind_cond_agg(par, o, pbr, j)? {
+                true
+            } else {
+                let today = *par.agg_leaf.add(j);
+                let leaf = if today < 0 { today } else { or.leaf(today) };
+                let (cinfo, dk) = if today >= 0 && (today as usize) < ncols {
+                    let cd_col = &cols[today as usize];
+                    (Some(col_def_info(cd_col)), sift_preagg_dimension_kind(ptr::from_ref(cd_col)) as u8)
+                } else {
+                    (None, 0)
+                };
+                let dist_idx = if leaf >= 0 { sift_agg_preagg_find_dist(cd, leaf) } else { -1 };
+                let inp = PreaggBindAggInput {
+                    agg_kind: a.kind,
+                    arg_typid: a.arg.typid,
+                    arg_scale: a.arg.scale,
+                    arg_jleaf: a.arg.jleaf,
+                    arg_jtype: a.arg.jtype,
+                    arg_jsonb_cast: a.arg.jsonb_cast,
+                    arg_jint: a.arg.jint,
+                    arg_derive: a.arg.derive,
+                    phys_leaf: leaf,
+                    col_def: cinfo,
+                    dim_kind_for_col: dk,
+                    dist_idx,
+                    cube_flags: cd.flags,
+                    dim_leaf: &cd.dim_leaf[..ndims],
+                    dim_kind: &cd.dim_kind[..ndims],
+                    meas_leaf: &cd.meas_leaf[..nmeas],
+                    meas_kind: &cd.meas_kind[..nmeas],
+                    sketch_leaves: &sk_leaves[..nsk_c],
+                    sketch_kinds: &sk_kinds[..nsk_c],
+                    exact_float,
+                };
+                if let Some(dec) = bind_preagg_agg_core(&inp) {
+                    out_ptr.write(CPaAggBind::default());
+                    let out = &mut *out_ptr;
+                    out.src = dec.src;
+                    out.idx = dec.idx;
+                    out.leaf = dec.leaf;
+                    out.dist_kind = u32::from(dec.dist_kind);
+                    if dec.check_linear {
+                        let linear = sift_agg_agg_linear(sr, a);
+                        out.linear = linear.is_some();
+                        if let Some(linear) = linear {
+                            ptr::write_unaligned(out.lin.as_mut_ptr().cast(), linear);
+                        }
+                    }
                     true
                 } else {
-                    let today = *par.agg_leaf.add(j);
-                    let leaf = if today < 0 { today } else { or.leaf(today) };
-                    let (cinfo, dk) = if today >= 0 && (today as usize) < ncols {
-                        let cd_col = &cols[today as usize];
-                        (Some(col_def_info(cd_col)), sift_preagg_dimension_kind(ptr::from_ref(cd_col)) as u8)
-                    } else {
-                        (None, 0)
-                    };
-                    let dist_idx = if leaf >= 0 { sift_agg_preagg_find_dist(cd, leaf) } else { -1 };
-                    let inp = PreaggBindAggInput {
-                        agg_kind: a.kind,
-                        arg_typid: a.arg.typid,
-                        arg_scale: a.arg.scale,
-                        arg_jleaf: a.arg.jleaf,
-                        arg_jtype: a.arg.jtype,
-                        arg_jsonb_cast: a.arg.jsonb_cast,
-                        arg_jint: a.arg.jint,
-                        arg_derive: a.arg.derive,
-                        phys_leaf: leaf,
-                        col_def: cinfo,
-                        dim_kind_for_col: dk,
-                        dist_idx,
-                        cube_flags: cd.flags,
-                        dim_leaf: &cd.dim_leaf[..ndims],
-                        dim_kind: &cd.dim_kind[..ndims],
-                        meas_leaf: &cd.meas_leaf[..nmeas],
-                        meas_kind: &cd.meas_kind[..nmeas],
-                        sketch_leaves: &sk_leaves[..nsk_c],
-                        sketch_kinds: &sk_kinds[..nsk_c],
-                        exact_float,
-                    };
-                    if let Some(dec) = bind_preagg_agg_core(&inp) {
-                        sift_pg_base::guard::opt_slice_mut(out_ptr.cast::<u8>(), size_of::<CPaAggBind>()).fill(0);
-                        let out = &mut *out_ptr;
-                        out.src = dec.src;
-                        out.idx = dec.idx;
-                        out.leaf = dec.leaf;
-                        out.dist_kind = u32::from(dec.dist_kind);
-                        if dec.check_linear {
-                            let linear = sift_agg_agg_linear(&*par.spec.cast(), &*ptr::from_ref(a).cast());
-                            out.linear = linear.is_some();
-                            if let Some(linear) = linear {
-                                ptr::write_unaligned(out.lin.as_mut_ptr().cast(), linear);
-                            }
-                        }
-                        true
-                    } else {
-                        false
-                    }
-                };
-            if !sift_agg_preagg_bind_agg_filter(pa.cast(), o, cd, &*pb.cast(), j as c_int, bound, allow_residual) {
+                    false
+                }
+            };
+            if !sift_agg_preagg_bind_agg_filter(par, o, cd, pbr, j, bound, allow_residual)? {
                 return Ok(-1);
             }
             let out = &*out_ptr;
@@ -519,10 +529,12 @@ pub(crate) unsafe fn bind_cube(
                 }
             }
         }
-        if elements && !sift_agg_preagg_bind_map(par.spec.cast(), par.agg_leaf, o, cd, pb.cast()) {
+        if elements
+            && !sift_agg_preagg_bind_map(sr, sift_pg_base::guard::opt_slice(par.agg_leaf, sr.calls.len()), o, cd, pbr)?
+        {
             return Ok(-1);
         }
-        let preds = sift_agg_preagg_bind_preds(o, cd, pb)?;
+        let preds = sift_agg_preagg_bind_preds(o, cd, pbr)?;
         Ok(if preds < 0 { -1 } else { c_int::from(cd.ndims) + preds })
     }
 }

@@ -222,3 +222,36 @@ fn preagg_cube_calendar_and_zone_bounds() {
         assert_eq!(unsafe { sift_f2_zone_verdict(&col, pred, &zone, 100, false, ptr::null_mut()) }, ZoneVerdict::ZAll);
     }
 }
+
+#[test]
+fn preagg_measures_keep_cell_and_fact_boundaries() {
+    use sift_abi::format::SIFT_PCUBE_PER_FACT;
+    use sift_pg_f2_agg::preagg::cells::view::PreaggCells;
+    use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
+
+    for bin_meas in [0, 1] {
+        let cube = CSiftPreaggCubeDesc { nmeasures: 2, bin_meas, flags: SIFT_PCUBE_PER_FACT, ..Default::default() };
+        let mut words = vec![0u64; 2 * cube.cell_size() / 8];
+        for (i, cell) in words.chunks_exact_mut(cube.cell_size() / 8).enumerate() {
+            let base = i as u64 * 100;
+            cell[0] = base + 50;
+            cell[18] = base + 20;
+            cell[24] = base + 10;
+            let fact = if bin_meas == 0 { 30 } else { 33 };
+            cell[fact] = base + 8;
+            cell[fact + 1] = base + 7;
+            cell[fact + 7] = base + 6;
+        }
+        let gran = CPreaggGran { cells: words.as_mut_ptr().cast(), ncells: 2, ..Default::default() };
+        let cells = unsafe { PreaggCells::new(&gran, &cube) };
+        for (i, cell) in cells.iter().enumerate() {
+            let base = i as u64 * 100;
+            assert_eq!(cell.row_count, base + 50);
+            assert_eq!(cell.aggregate_measure(0, false).count_nonnull, base + 20);
+            assert_eq!(cell.aggregate_measure(1, false).count_nonnull, base + 10);
+            assert_eq!(cell.fact_count(), base + 8);
+            assert_eq!(cell.aggregate_measure(0, true).count_nonnull, base + 7);
+            assert_eq!(cell.aggregate_measure(1, true).count_nonnull, base + 6);
+        }
+    }
+}

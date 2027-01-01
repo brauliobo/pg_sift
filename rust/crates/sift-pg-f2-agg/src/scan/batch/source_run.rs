@@ -200,7 +200,7 @@ unsafe fn put_col(
         let defs: *const SiftColDef = schema.cols_ptr().cast();
         if ic.r#type == SVEC_DATUM {
             let datum = f2_table_datum_err(
-                defs.add(leaf).cast(),
+                &*defs.add(leaf).cast(),
                 ic.typid,
                 s.typlen[i],
                 s.bare[i],

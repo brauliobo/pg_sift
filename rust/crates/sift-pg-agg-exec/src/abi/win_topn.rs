@@ -127,7 +127,6 @@ pub struct CSiftZoneOps {
 }
 pub type PageFn = unsafe extern "C" fn(*mut c_void, *const CSiftParPlan);
 pub type StagedDeadFn = unsafe extern "C" fn(*mut c_void, u64) -> bool;
-pub type CdViewFn = unsafe extern "C" fn(*mut c_void, u32, *mut HostMemCtx) -> *mut c_void;
 pub type ScanEmit = unsafe extern "C" fn(*mut c_void, *const CSiftBatchSel, *const *mut CSiftVec, *const *mut CSiftVec);
 pub type ZoneScanTable = crate::c_callback!(
     *const CSiftAggSpec,
@@ -217,8 +216,9 @@ pub struct CSiftStoreParOps {
     >,
     pub morsel_begin_stream:
         Option<unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan, Option<StagedDeadFn>, *mut c_void)>,
-    pub morsel_set_cdview:
-        Option<unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan, Option<CdViewFn>, *mut c_void)>,
+    pub morsel_set_cdview: Option<
+        unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan, core::ptr::NonNull<sift_abi::handles::SiftSpool>),
+    >,
 }
 const _: () = assert!(core::mem::size_of::<CSiftStoreParOps>() == 12 * core::mem::size_of::<usize>());
 /// Aggregates a relation joined with the elements of its rows into a group.

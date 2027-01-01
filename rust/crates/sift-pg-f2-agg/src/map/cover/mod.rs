@@ -1,4 +1,4 @@
-use crate::leaf::ops::{sift_pg_map_cover_parts, sift_pg_map_inline_ok, sift_pg_map_rel_has_embedded_preagg};
+use crate::leaf::ops::{sift_pg_map_inline_ok, sift_pg_map_rel_has_embedded_preagg};
 pub(crate) use crate::preagg::core::misses::Miss;
 use sift_abi::HostRel;
 use sift_pg_base::zero::FromZeros;
@@ -417,6 +417,53 @@ unsafe fn bind_granule_rs(
         Ok(false)
     }
 }
+unsafe fn try_granule(mr: &mut CMapPreagg<'_>, o: &GranuleOffer<'_>) -> Result<bool, sift_host::SiftError> {
+    unsafe {
+        let ok;
+        let grp = mr.run.group();
+        if grp.is_null() || !sift_agg_group_takes_cells(grp.cast()) {
+            return Ok(false);
+        }
+        let Some(desc) = o.desc() else {
+            return Ok(false);
+        };
+        let part_gen = desc.part_gen;
+        if mr.permanent_no_cube || (mr.bound && mr.part_gen == part_gen && mr.part_no_cube && o.gd().is_some()) {
+            mr.misses.note(o.rel().cast::<HostRel>().as_ref(), Miss::fixable(SLUG_NO_MATCHING_CUBE));
+            return Ok(false);
+        }
+        let has_lazy = sift_pg_base::pg::ast::list_iter_ptr::<CMapLazyStored>(mr.lazy_stored.cast()).any(|cand_ptr| {
+            let cand = &*cand_ptr;
+            !cand.opened && cand.rej_part_gen != part_gen
+        });
+        let ext_flags = desc.ext_flags;
+        let gflags = o.gd().map_or(0, |gd| gd.flags);
+        if mr.stored.is_null()
+            && !has_lazy
+            && ((ext_flags & SIFT_PART_EXT_PREAGG) == 0 || o.gd().is_none() || (gflags & SIFT_GDESC_HAS_PREAGG) == 0)
+        {
+            if !mr.run.spec().derived_list_veto.is_null()
+                && sift_pg_map_veto_has_cost_exceeds(mr.run.spec().derived_list_veto)
+            {
+                mr.run.note_reason(SLUG_COST_EXCEEDS);
+            }
+            let slug = if desc.level == 0 { SLUG_L0_PART } else { SLUG_NO_PREAGG };
+            mr.misses.note(o.rel().cast::<HostRel>().as_ref(), Miss::fixable(slug));
+            return Ok(false);
+        }
+        let mut miss = None;
+        if !mr.bound || mr.part_gen != part_gen || !mr.stored.is_null() || has_lazy || o.gd().is_none() {
+            ok = bind_granule_rs(mr, o, &mut miss)?;
+        } else {
+            mr.preds_checked = false;
+            ok = map_try_bound_rs(mr, o, ptr::null_mut(), &mut miss)?;
+        }
+        if !ok {
+            map_note_miss_rs(mr, o, miss);
+        }
+        Ok(ok)
+    }
+}
 pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
     map: *mut sift_abi::handles::SiftAggMapPreagg,
     o: &GranuleOffer<'_>,
@@ -426,62 +473,12 @@ pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
     let m = map.cast::<CMapPreagg<'_>>();
     unsafe {
         let mut ok = false;
-        let _f = || {
-            if m.is_null() {
-                return Ok(());
-            }
-            {
-                let mr = &mut *m;
-                let or = o;
-                let grp = mr.run.group();
-                if grp.is_null() || !sift_agg_group_takes_cells(grp.cast()) {
-                    return Ok(());
-                }
-                let Some(desc) = o.desc() else {
-                    return Ok(());
-                };
-                let part_gen = desc.part_gen;
-                if mr.permanent_no_cube || (mr.bound && mr.part_gen == part_gen && mr.part_no_cube && o.gd().is_some())
-                {
-                    mr.misses.note(or.rel().cast::<HostRel>().as_ref(), Miss::fixable(SLUG_NO_MATCHING_CUBE));
-                    return Ok(());
-                }
-                let has_lazy =
-                    sift_pg_base::pg::ast::list_iter_ptr::<CMapLazyStored>(mr.lazy_stored.cast()).any(|cand_ptr| {
-                        let cand = &*cand_ptr;
-                        !cand.opened && cand.rej_part_gen != part_gen
-                    });
-                let ext_flags = desc.ext_flags;
-                let gflags = o.gd().map_or(0, |gd| gd.flags);
-                if mr.stored.is_null()
-                    && !has_lazy
-                    && ((ext_flags & SIFT_PART_EXT_PREAGG) == 0
-                        || o.gd().is_none()
-                        || (gflags & SIFT_GDESC_HAS_PREAGG) == 0)
-                {
-                    if !mr.run.spec().derived_list_veto.is_null()
-                        && sift_pg_map_veto_has_cost_exceeds(mr.run.spec().derived_list_veto)
-                    {
-                        mr.run.note_reason(SLUG_COST_EXCEEDS);
-                    }
-                    let slug = if desc.level == 0 { SLUG_L0_PART } else { SLUG_NO_PREAGG };
-                    mr.misses.note(or.rel().cast::<HostRel>().as_ref(), Miss::fixable(slug));
-                    return Ok(());
-                }
-                let mut miss = None;
-                if !mr.bound || mr.part_gen != part_gen || !mr.stored.is_null() || has_lazy || or.gd().is_none() {
-                    ok = bind_granule_rs(mr, or, &mut miss)?;
-                } else {
-                    mr.preds_checked = false;
-                    ok = map_try_bound_rs(mr, or, ptr::null_mut(), &mut miss)?;
-                }
-                if !ok {
-                    map_note_miss_rs(mr, or, miss);
-                }
+        let st = run_ffi(err, || {
+            if let Some(mr) = m.as_mut() {
+                ok = try_granule(mr, o)?;
             }
             Ok(())
-        };
-        let st = run_ffi(err, _f);
+        });
         finish_out(out, st, ok)
     }
 }
@@ -492,23 +489,19 @@ pub unsafe fn sift_rs_map_preagg_cover(
     let m = map.cast::<CMapPreagg<'_>>();
     unsafe {
         let empty = (ptr::null(), 0, ptr::null());
-        let Some(mr) = m.as_ref() else { return Ok(empty) };
+        let Some(mr) = m.as_mut() else { return Ok(empty) };
         if mr.stored.is_null() || !sift_agg_group_takes_cells(mr.run.group().cast()) {
             return Ok(empty);
         }
         let u = mr.run;
-        let (mut skip, mut nskip) = (ptr::null(), 0);
-        let plan = sift_pg_map_cover_parts(
-            u.heap().cast(),
+        crate::two::preagg::sift_r3_pg_preagg_cover_parts(
+            u.heap().cast::<HostRel>().as_ref(),
             u.host().cast(),
-            snap,
+            snap.as_ref(),
             (*u.raw()).ps.router,
             mr.stored,
-            &mut skip,
-            &mut nskip,
-            m,
-        )?;
-        Ok((skip, nskip, plan))
+            |offer| try_granule(mr, offer),
+        )
     }
 }
 pub use sift_rs_map_preagg_try_granule as sift_rs_mc_try_granule;

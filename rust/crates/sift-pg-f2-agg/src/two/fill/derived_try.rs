@@ -2,15 +2,16 @@ use super::derived::*;
 use super::derived_bind::bind_cubes;
 use crate::common::call_eb;
 use crate::preagg::dist::{sift_agg_preagg_elem_cal_ok, sift_agg_preagg_pred_bind_alloc};
+use crate::preagg::elem::PredicatePass;
 use crate::preagg::elem::{
-    sift_agg_preagg_preds_pass_or_partial, sift_agg_preagg_preds_unusable_in_part_ex, sift_agg_preagg_rebind_list_dicts,
+    sift_agg_preagg_preds_pass_or_partial, sift_agg_preagg_preds_unusable_in_part, sift_agg_preagg_rebind_list_dicts,
 };
 use crate::preagg::elem_month::{
     CSiftPreaggCubeDesc, CSiftPreaggMonthDaySplit, SIFT_PREAGG_MAX_DIMS, sift_agg_preagg_cube_is_day_for_leaf,
     sift_agg_preagg_cube_is_month_for_leaf, sift_agg_preagg_find_date_span,
 };
 use crate::two::core::abi::{
-    CSiftPreaggStored, CTwoPreaggCtx, TWO_DERIVED_BASE_DICT_REF, TWO_DERIVED_PART_ID, TWO_PPASS_NONE, TWO_XELEM_COLS,
+    CSiftPreaggStored, CTwoPreaggCtx, TWO_DERIVED_BASE_DICT_REF, TWO_DERIVED_PART_ID, TWO_XELEM_COLS,
     gran_nulls_none_have_mask, pg_list_ptrs, record_covers_offer, stored_slot,
 };
 use crate::two::core::pg::{
@@ -151,7 +152,9 @@ unsafe fn bind_payload(
                 c.record = record;
                 c.derived = derived;
                 let cd = &(*pp).cube[c.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
-                sift_agg_preagg_rebind_list_dicts(&*cd, &mut c.dict, derived.cast::<c_void>());
+                if let Some(derived) = derived.as_ref() {
+                    sift_agg_preagg_rebind_list_dicts(&*cd, &mut c.dict, derived);
+                }
                 cand = c.next;
             }
         } else {
@@ -260,23 +263,14 @@ unsafe fn bind_payload_cb(
                 o,
                 McxtRef::from_raw(ctx.pcx),
                 sift_pg_base::guard::opt_slice(u_pred, u_npred.max(0) as usize),
-                ctx.psets.cast(),
-                cand.eb.pred_dim,
+                sift_pg_base::guard::opt_slice_mut(ctx.psets.cast(), u_npred.max(0) as usize),
+                sift_pg_base::guard::opt_slice(cand.eb.pred_dim, u_npred.max(0) as usize),
                 cd.as_ref(),
                 &mut cand.pbind,
                 allow_partial,
-                ptr::null_mut(),
-                ptr::null_mut(),
             )?;
-            if ppass != TWO_PPASS_NONE
-                && sift_agg_preagg_elem_cal_ok(
-                    o,
-                    ctx.month_leaf,
-                    &mut cand.pbind,
-                    &mut cand.eb,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                )
+            if ppass != PredicatePass::Rejected
+                && sift_agg_preagg_elem_cal_ok(o, ctx.month_leaf, &cand.pbind, &mut cand.eb, &mut None)?
             {
                 if cand.reads_lookup && !derived_list_granule_current_rs(&mut *ctx.list_bind, ctx.pb.derived, o, rec)? {
                     if try_fn.is_some() {
@@ -304,7 +298,7 @@ unsafe fn bind_payload_cb(
             let cdr = &*cd;
             let nd = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
             let month_phys = if ctx.month_leaf >= 0 { offer.leaf(ctx.month_leaf) } else { -1 };
-            let cal_un = (offer.gd().is_none() || ppass != TWO_PPASS_NONE)
+            let cal_un = (offer.gd().is_none() || ppass != PredicatePass::Rejected)
                 && cal_grain_unusable(
                     ctx.month_leaf,
                     month_phys,
@@ -313,11 +307,11 @@ unsafe fn bind_payload_cb(
                     &cdr.dim_leaf[..nd],
                     &cdr.dim_kind[..nd],
                 );
-            let pred_un = sift_agg_preagg_preds_unusable_in_part_ex(
+            let pred_un = sift_agg_preagg_preds_unusable_in_part(
                 o,
                 sift_pg_base::guard::opt_slice(u_pred, u_npred.max(0) as usize),
-                ctx.psets.cast(),
-                cand.eb.pred_dim,
+                sift_pg_base::guard::opt_slice_mut(ctx.psets.cast(), u_npred.max(0) as usize),
+                sift_pg_base::guard::opt_slice(cand.eb.pred_dim, u_npred.max(0) as usize),
                 cd.as_ref(),
                 &mut cand.pbind,
                 allow_partial,

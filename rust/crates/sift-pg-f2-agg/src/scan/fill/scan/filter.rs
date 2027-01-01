@@ -43,17 +43,8 @@ unsafe fn pred_zone_all_true(
     pred: &CSiftPred,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let mut leaf: c_int = 0;
         let defs = s.schema.defs();
-        if !filter_pred_leaf(
-            core::ptr::from_ref(s.spec).cast(),
-            |att| s.schema.first_leaf(att),
-            defs,
-            ptr::from_ref(pred).cast(),
-            &mut leaf,
-        ) {
-            return Ok(false);
-        }
+        let Some(leaf) = filter_pred_leaf(s.spec, |att| s.schema.first_leaf(att), defs, pred) else { return Ok(false) };
         let b = batch.raw;
         let Some(f) = b.leaf_zone else {
             return Ok(false);
@@ -65,7 +56,7 @@ unsafe fn pred_zone_all_true(
         if !matched {
             return Ok(false);
         }
-        Ok(sift_agg_filter_pred_zone_match(&defs[leaf as usize], leaf, ptr::from_ref(pred).cast(), &z, nrows, true))
+        Ok(sift_agg_filter_pred_zone_match(&defs[leaf as usize], leaf, pred, &z, nrows, true))
     }
 }
 unsafe fn clause_zone_all_true(
@@ -123,15 +114,9 @@ pub(crate) unsafe fn filter_proof_setup_impl(sr: &mut CAggScan<'_>) -> Result<()
                 let mut groups = [0i32; SIFT_CLAUSE_MAX_PREDS];
                 let mut ok = [false; SIFT_CLAUSE_MAX_PREDS];
                 for p in 0..np {
-                    let mut leaf: c_int = 0;
                     groups[p] = cl.pred[p].group;
-                    ok[p] = filter_pred_leaf(
-                        core::ptr::from_ref(sr.spec).cast(),
-                        |att| sr.schema.first_leaf(att),
-                        sr.schema.defs(),
-                        ptr::addr_of!(cl.pred[p]).cast(),
-                        &mut leaf,
-                    );
+                    ok[p] = filter_pred_leaf(sr.spec, |att| sr.schema.first_leaf(att), sr.schema.defs(), &cl.pred[p])
+                        .is_some();
                 }
                 provable = clause_groups_all_true(&groups[..np], &ok[..np]);
             }

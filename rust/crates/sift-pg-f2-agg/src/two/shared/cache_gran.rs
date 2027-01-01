@@ -1,5 +1,6 @@
 use super::cache::*;
 use crate::map::cohort_kmap::two_preagg_filter_cells;
+use crate::preagg::cells::view::PreaggCells;
 use crate::preagg::elem::range::whole_months;
 use crate::preagg::elem_month::{
     CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS, sift_agg_preagg_cube_has_month_dim,
@@ -10,8 +11,7 @@ use crate::two::core::abi::{
     CInterval, CSiftPreaggStored, CTwoCompIndex, CTwoKeyValue, CTwoPartBind, CTwoPreaggCtx, TWO_DATEBIN_MONTH,
     TWO_KEY_ATTR, TWO_KEY_ELEM, TWO_KEY_MONTH, TWO_KEY_SHIFTED_MONTH, TWO_MUNIT_MONTH, TWO_PDIM_DATE_DAY,
     TWO_PDIST_EMPTY, TWO_PDIST_MODE_MASK, TWO_PG_BLCKSZ, TWO_PG_MAX_ALLOC, TWO_PREAGG_PART, TWO_SVEC_I32,
-    TWO_SVEC_STRVIEW, cell_day, is_any_month_dim, pag_dist_ref, pag_group, pg_list_ptrs, preagg_span_ref,
-    resolve_key_kind,
+    TWO_SVEC_STRVIEW, cell_day, is_any_month_dim, pag_dist_ref, pg_list_ptrs, preagg_span_ref, resolve_key_kind,
 };
 use crate::two::core::comp::two_preagg_build_comp_index;
 use crate::two::core::pg::{
@@ -66,7 +66,13 @@ pub(crate) unsafe fn two_preagg_shared_sel_get(
         let nc = gran.ncells as usize;
         let mut pass = vec![false; nc];
         let mut sel = vec![0u32; nc];
-        let nsel = two_preagg_filter_cells(ctx, o, &*cd, gran.cells, gran.ncells, pass.as_mut_ptr(), sel.as_mut_ptr())?;
+        let nsel = two_preagg_filter_cells(
+            ctx,
+            o,
+            crate::preagg::cells::view::PreaggCells::new(gran, &*cd),
+            pass.as_mut_ptr(),
+            sel.as_mut_ptr(),
+        )?;
         let s = Box::into_raw(Box::new(TwoSharedSel { refs: 1, nsel, pass, sel }));
         sh.caches.sel_put(sk, s as usize);
         Ok(s)
@@ -203,7 +209,7 @@ unsafe fn two_preagg_shared_dim_get(
         for si in 0..(sselr.nsel as usize) {
             let c = sselr.sel[si];
             let cu = c as usize;
-            let grp = &*pag_group(cdr, gran.cells, c);
+            let grp = PreaggCells::new(gran, cdr).get(c).header();
             if ((grp.dim_null_mask >> (du as u32)) & 1) != 0 {
                 continue;
             }
@@ -275,7 +281,7 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
         let mut lo = u64::MAX;
         let (mut hi, mut used, mut nvalues) = (0u64, 0u64, 0u64);
         for si in 0..(sselr.nsel as usize) {
-            let grp = pag_group(cdr, gran.cells, sselr.sel[si]);
+            let grp = PreaggCells::new(gran, cdr).get(sselr.sel[si]).header;
             let dref = &*pag_dist_ref(cdr, grp, c_int::from(dim), c_int::from(bin));
             if (dref.mode & TWO_PDIST_MODE_MASK) == TWO_PDIST_EMPTY {
                 continue;
@@ -307,7 +313,7 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
         let mut off = 0u32;
         for si in 0..(sselr.nsel as usize) {
             let c = sselr.sel[si];
-            let grp = pag_group(cdr, gran.cells, c);
+            let grp = PreaggCells::new(gran, cdr).get(c).header;
             let dref = &*pag_dist_ref(cdr, grp, c_int::from(dim), c_int::from(bin));
             decode_dist_ref_set(dref, bytes, lo, cap, values.as_mut_ptr(), &mut sets[c as usize], &mut off);
         }

@@ -32,11 +32,18 @@ impl MatchRows {
     ///
     /// # Safety
     /// `cx` is valid, and the caller puts `EMPTY` here when it resets or deletes the context.
-    pub(crate) unsafe fn reserve(&mut self, cx: *mut HostMemCtx, need: usize) -> Result<(), SiftError> {
+    pub(crate) unsafe fn reserve(&mut self, cx: Option<&HostMemCtx>, need: usize) -> Result<(), SiftError> {
         if need > self.cap as usize {
             // SAFETY: the caller promises the context.
             let rows = call_eb(|eb| unsafe {
-                sift_host_alloc(cx, ptr::null_mut(), need * size_of::<u32>(), align_of::<u32>(), true, eb)
+                sift_host_alloc(
+                    sift_pg_base::pg::mem::context_ptr(cx),
+                    ptr::null_mut(),
+                    need * size_of::<u32>(),
+                    align_of::<u32>(),
+                    true,
+                    eb,
+                )
             })?;
             *self = Self { rows: rows.cast(), cap: need as u32 };
         }
@@ -45,9 +52,6 @@ impl MatchRows {
     pub(crate) fn slots(&mut self) -> &mut [u32] {
         // SAFETY: `reserve` allocated `cap` zeroed rows, and only this value reaches them.
         unsafe { opt_slice_mut(self.rows, self.cap as usize) }
-    }
-    pub(crate) const fn as_ptr(&self) -> *mut u32 {
-        self.rows
     }
     pub(crate) fn row(&self, i: u32) -> u32 {
         self.first(i + 1)[i as usize]
@@ -139,69 +143,41 @@ pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(dim: *const CSiftSt
 pub unsafe fn sift_agg_preagg_load_range_zone(
     o: &GranuleOffer<'_>,
     phys: c_int,
-    pb: *mut CSiftPreaggPredBind,
-    part_z: *mut SiftZone,
-    z_out: &mut *const SiftZone,
-    empty_out: &mut bool,
-) -> bool {
+    pb: &mut CSiftPreaggPredBind,
+) -> Result<Option<SiftZone>, SiftError> {
     unsafe {
-        *empty_out = false;
-        if pb.is_null() || part_z.is_null() {
-            return false;
+        if !pb.range_zones_done {
+            pb.range_zones =
+                crate::preagg::dist::sift_agg_preagg_read_zones(o, phys)?.map_or(ptr::null(), <[_]>::as_ptr);
+            pb.range_zones_done = true;
         }
-        let (or, pbr) = (o, &mut *pb);
-        if !pbr.range_zones_done {
-            pbr.range_zones = crate::preagg::dist::sift_agg_preagg_read_zones(o, phys);
-            pbr.range_zones_done = true;
+        let Some(zones) = sift_pg_base::guard::some_slice(pb.range_zones, (*o.part()).hdr().ngranules as usize) else {
+            return Ok(None);
+        };
+        let has_exc = |g| sift_f2_exc_has(pb.exc.cast(), pb.nexc, g, phys);
+        if o.gd().is_some() {
+            return Ok(if has_exc(o.g()) { None } else { zones.get(o.g() as usize).copied() });
         }
-        if pbr.range_zones.is_null() {
-            return false;
-        }
-        if or.gd().is_none() {
-            let ng = or.ngranules();
-            let zones_sl = opt_slice(pbr.range_zones, ng as usize);
-            let (mut any, mut acc) = (false, SiftZone::default());
-            for (gu, gz) in zones_sl.iter().enumerate() {
-                if sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, gu as u32, phys) {
-                    return false;
-                }
-                if (gz.flags & SIFT_ZONE_NONE) != 0 {
-                    continue;
-                }
-                if !zone_has_int_range(gz) {
-                    return false;
-                }
-                if !any {
-                    acc = *gz;
-                    any = true;
-                } else {
-                    if (gz.min_bits as i64) < (acc.min_bits as i64) {
-                        acc.min_bits = gz.min_bits;
-                    }
-                    if (gz.max_bits as i64) > (acc.max_bits as i64) {
-                        acc.max_bits = gz.max_bits;
-                    }
-                    acc.nnull |= gz.nnull;
-                }
+        let mut acc = SiftZone { flags: SIFT_ZONE_NONE, ..Default::default() };
+        for (g, z) in zones.iter().enumerate() {
+            if has_exc(g as u32) {
+                return Ok(None);
             }
-            if !any {
-                *empty_out = true;
-                return true;
+            if z.flags & SIFT_ZONE_NONE != 0 {
+                continue;
             }
-            *part_z = acc;
-            *z_out = part_z;
-            return true;
+            if !zone_has_int_range(z) {
+                return Ok(None);
+            }
+            if acc.flags & SIFT_ZONE_NONE != 0 {
+                acc = *z;
+            } else {
+                acc.min_bits = (acc.min_bits as i64).min(z.min_bits as i64) as u64;
+                acc.max_bits = (acc.max_bits as i64).max(z.max_bits as i64) as u64;
+                acc.nnull |= z.nnull;
+            }
         }
-        if sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, or.g(), phys) {
-            return false;
-        }
-        let zg = pbr.range_zones.add(or.g() as usize);
-        let zg_ref = &*zg;
-        *z_out = zg;
-        if (zg_ref.flags & SIFT_ZONE_NONE) != 0 {
-            *empty_out = true;
-        }
-        true
+        Ok(Some(acc))
     }
 }
 /// Whether two periods that share a day of the span fall into different groups.
@@ -248,21 +224,13 @@ pub(crate) unsafe fn match_periods(
     if dim.nperiods() == 0 {
         return Ok(Some(PeriodMatch::Rows(0)));
     }
-    let (mut part_z, mut z, mut empty) = (SiftZone::default(), ptr::null(), false);
-    // SAFETY: as the caller promises.
-    let zone = unsafe {
-        if !sift_agg_preagg_load_range_zone(or, phys, pb, &mut part_z, &mut z, &mut empty) {
-            return Ok(None);
-        }
-        rows.reserve(sift_pg_base::pg::mem::context_ptr(cx), dim.nperiods())?;
-        z.as_ref()
-    };
-    if empty {
+    let Some(zone) = (unsafe { sift_agg_preagg_load_range_zone(or, phys, pb)? }) else { return Ok(None) };
+    if zone.flags & SIFT_ZONE_NONE != 0 {
         return Ok(Some(PeriodMatch::Rows(0)));
     }
-    let Some(zone) = zone else {
-        return Ok(None);
-    };
+    unsafe {
+        rows.reserve(cx, dim.nperiods())?;
+    }
     let (zmin, zmax) = (zone.min_bits as i64, zone.max_bits as i64);
     let mut touching = dim.periods().filter(|p| p.overlaps(zmin, zmax));
     if touching.all(|p| zone.nnull == 0 && p.covers(zmin, zmax)) {
@@ -300,35 +268,20 @@ pub(crate) unsafe fn match_periods(
     }
     Ok(Some(PeriodMatch::PerCell))
 }
-pub unsafe fn sift_agg_preagg_mapped_masks_pass(
-    cdim: *const c_int,
+pub fn sift_agg_preagg_mapped_masks_pass(
+    cdim: &[c_int],
     notnull_mask: u64,
     null_mask: u64,
-    grp: *const CSiftPreaggGroupHdr,
+    grp: &CSiftPreaggGroupHdr,
 ) -> bool {
-    unsafe {
-        if cdim.is_null() || grp.is_null() {
+    let mut mask = notnull_mask | null_mask;
+    while mask != 0 {
+        let c = mask.trailing_zeros() as usize;
+        mask &= mask - 1;
+        let d = cdim[c];
+        if d < 0 || (grp.dim_null_mask & (1 << d) != 0) != (null_mask & (1 << c) != 0) {
             return false;
         }
-        let gr = &*grp;
-        let (dmask, mut m) = (gr.dim_null_mask, notnull_mask);
-        while m != 0 {
-            let c = m.trailing_zeros() as usize;
-            m &= m - 1;
-            let d = opt_slice(cdim, c + 1)[c];
-            if d < 0 || ((dmask >> d) & 1) != 0 {
-                return false;
-            }
-        }
-        let mut m = null_mask;
-        while m != 0 {
-            let c = m.trailing_zeros() as usize;
-            m &= m - 1;
-            let d = opt_slice(cdim, c + 1)[c];
-            if d < 0 || ((dmask >> d) & 1) == 0 {
-                return false;
-            }
-        }
-        true
     }
+    notnull_mask & null_mask == 0
 }

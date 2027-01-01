@@ -9,9 +9,7 @@ use sift_abi::acc::Acc;
 use sift_abi::{HostMemCtx, PgList};
 use sift_f2_agg::bound_agg::BoundAgg;
 pub use sift_f2_agg::two_abi_consts::*;
-pub use sift_f2_agg::two_abi_types::{
-    CSiftPreaggElemEnum, CSiftPreaggFamilyCubeMeta, CTwoKeyValue, CTwoPullProgress, CTwoReqAttr, CTwoUnCol,
-};
+pub use sift_f2_agg::two_abi_types::{CSiftPreaggElemEnum, CTwoKeyValue, CTwoPullProgress, CTwoReqAttr, CTwoUnCol};
 pub use sift_f2_agg::two_preagg::comp_exec::NullSubBinOverride;
 use sift_pg_agg_exec::CSiftVec;
 pub use sift_pg_agg_exec::abi::par::CMemoryContextCallback;
@@ -109,7 +107,7 @@ pub struct CTwoPartBind {
     pub _pad6: [u8; 3],
     pub filter_code: [i64; TWO_MAX_AGGS],
     pub aggs: [BoundAgg; TWO_MAX_AGGS],
-    pub dist_zones: [*const SiftZone; TWO_MAX_AGGS],
+    pub dist_zones: [Option<core::ptr::NonNull<SiftZone>>; TWO_MAX_AGGS],
     pub dist_zones_done: [bool; TWO_MAX_AGGS],
     pub pbind: CSiftPreaggPredBind,
     pub eb: CSiftPreaggElemBind,
@@ -211,7 +209,6 @@ pub struct CTwoPreaggCtx {
     pub lookup_mult: u64,
     pub rpay: [c_int; TWO_MAX_KEYS],
     pub rvec: [CSiftVec; TWO_MAX_KEYS],
-    pub rvalid: [*mut u64; TWO_MAX_KEYS],
     pub psets: *mut c_void,
     pub match_rows: MatchRows,
     pub ev: [CSiftVec; TWO_XELEM_COLS],
@@ -219,7 +216,7 @@ pub struct CTwoPreaggCtx {
     pub keyvec: [*mut CSiftVec; TWO_MAX_KEYS],
     pub dv: CSiftVec,
     pub argvec: *mut *mut CSiftVec,
-    pub dvals: *mut i64,
+    pub dvals: crate::preagg::dist::verify::DistValues,
     pub dvals_cap: u32,
     pub _pad4: [u8; 4],
     pub acc: *mut Acc,
@@ -434,17 +431,8 @@ pub struct CSiftPreaggIndexSpecPrefix {
     pub _pad: u32,
     pub plan: CSiftPreaggPlanPrefix,
 }
-pub use sift_pg_f2_storage::storage::abi::base::CPartDict as CSiftPartDict;
-#[repr(C, align(8))]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPreaggFamilyMeta {
-    pub _pad0: [u8; 6],
-    pub ncubes: u16,
-    pub _pad1: [u64; 3],
-    pub cube: [CSiftPreaggFamilyCubeMeta; TWO_MAX_CUBES],
-}
-sift_pg_base::from_zeros!(CSiftPreaggFamilyMeta);
 pub use super::abi_ops::*;
+pub use sift_pg_f2_storage::storage::abi::base::CPartDict as CSiftPartDict;
 impl CTwoPreaggCtx {
     /// The payloads of the range table that the keys read, by key.
     pub(crate) fn period_pays(&self) -> &[c_int] {

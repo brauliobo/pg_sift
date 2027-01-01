@@ -131,7 +131,7 @@ pub(crate) unsafe fn sift_agg_map_apply_exact_spans(
         None => keys,
     };
     let (lo, hi) = keys.first().zip(keys.last()).map_or((1, 0), |(&lo, &hi)| (lo, hi));
-    unsafe { sift_agg_preagg_tighten_bound(spec, d, false, true, true, lo, true, hi) };
+    sift_agg_preagg_tighten_bound(spec, d, false, true, true, lo, true, hi);
     let db = &mut spec.dim_bound[d as usize];
     if keys.len() > 1 && keys.len() <= VEC_LEN && db.nspans == 0 {
         db.nspans = keys.len() as u16;
@@ -281,7 +281,8 @@ pub(crate) unsafe fn map_dim_gran_ok_rs(
                 };
                 let phys = mr.pb.db.req[i].phys_leaf;
                 if !rzd[i] {
-                    let zs = crate::preagg::dist::sift_agg_preagg_read_zones(or, phys);
+                    let zs = crate::preagg::dist::sift_agg_preagg_read_zones(or, phys)?
+                        .map_or(core::ptr::null(), <[_]>::as_ptr);
                     rz[i] = zs;
                     rzd[i] = true;
                 }
@@ -332,7 +333,7 @@ pub(crate) unsafe fn sift_agg_map_month_start_of_cell(
     }
     let stride = sift_agg_month_unit_stride(mr.dim_ctx.month_unit);
     let mut day = 0i64;
-    unsafe { sift_agg_preagg_cal_value(cell.cube(), cell.as_ptr(), mkd, stride, DATEOID, true, false, &mut day) }
+    sift_agg_preagg_cal_value(cell.cube(), cell.header(), mkd, stride, DATEOID, true, false, &mut day)
         .then_some(Some(day as i32))
 }
 /// Puts the rows of the periods that cover the month or the day of a cell into `match_rows`; `None` when there are none.

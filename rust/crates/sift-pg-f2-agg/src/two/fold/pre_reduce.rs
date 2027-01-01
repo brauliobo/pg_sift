@@ -1,12 +1,13 @@
 use super::par::{two_preagg_cell_accs_with_descs, two_preagg_scale_accs};
 use super::pre_reduce_acc::accumulate_cell_direct;
 use super::try_gran::RsTwoFoldHost;
+use crate::preagg::cells::view::PreaggCells;
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::two::core::abi::{
     CTwoPartBind, CTwoPreaggCtx, TWO_AGGA_SUM_F64_ROW, TWO_KEY_ATTR, TWO_KEY_CONST, TWO_KEY_DERIVE, TWO_KEY_DIM,
     TWO_KEY_ELEM, TWO_KEY_JEXPR, TWO_KEY_MONTH, TWO_KEY_RDIM_PAY, TWO_KEY_SHIFTED_MONTH, TWO_KEY_SPINE, TWO_MAX_AGGS,
-    TWO_MAX_COLS, TWO_PDIM_DATE_DAY, TWO_STAR_MAX_DIMS, cell_day, pag_group,
+    TWO_MAX_COLS, TWO_PDIM_DATE_DAY, TWO_STAR_MAX_DIMS, cell_day,
 };
 use crate::two::core::jexpr_memo::{lookup_init_mult_cached, lookup_next_cached};
 use crate::two::core::pg::sift_f2pg_two_agg_par_meta;
@@ -545,7 +546,7 @@ unsafe fn run_pre_reduce_with_table(
             if !*f.pass.add(c as usize) {
                 continue;
             }
-            let grp_p = pag_group(cd, f.gran.cells, c);
+            let grp_p = PreaggCells::new(&f.gran, cd).get(c).header;
             let grp = &*grp_p;
             let (rows_ptr, cmatch) = if !f.month_count.is_null() {
                 let cm = *f.month_count.add(c as usize);
@@ -577,14 +578,14 @@ unsafe fn run_pre_reduce_with_table(
                         last_rm_key = rk;
                         last_rm_cmatch = cm;
                         sift_pg_base::guard::copy_opt(
-                            host.ctx.match_rows.as_ptr(),
+                            host.ctx.match_rows.first(cm).as_ptr(),
                             last_rm_rows.as_mut_ptr(),
                             cm as usize,
                         );
                         (last_rm_rows.as_ptr(), cm)
                     } else {
                         has_last_rm = false;
-                        (host.ctx.match_rows.as_ptr().cast_const(), cm)
+                        (host.ctx.match_rows.first(cm).as_ptr(), cm)
                     }
                 }
             } else if host.ctx.range_dim >= 0 && f.nmatch > 0 {
@@ -604,7 +605,7 @@ unsafe fn run_pre_reduce_with_table(
             let mut fused_valid = 0u32;
             if !host.fused_dist.is_empty() {
                 for (fi, fg) in host.fused_dist.iter_mut().enumerate() {
-                    fg.prep_cell(host.ctx, cd, grp_p);
+                    fg.prep_cell(host.ctx, PreaggCells::new(&f.gran, cd).get(c));
                     if fg.cur_valid {
                         fused_valid |= 1u32 << (fi as u32);
                     }
@@ -641,8 +642,7 @@ unsafe fn run_pre_reduce_with_table(
                     host.ctx,
                     &host.ctx.pb,
                     &host.ctx.comp_ix,
-                    &*host.cd,
-                    grp_p,
+                    PreaggCells::new(&f.gran, cd).get(c),
                     c,
                     zm,
                     overrides,
@@ -662,8 +662,7 @@ unsafe fn run_pre_reduce_with_table(
                         host.ctx,
                         &host.ctx.pb,
                         &host.ctx.comp_ix,
-                        host.cd.as_ref(),
-                        grp_p,
+                        PreaggCells::new(&f.gran, cd).get(c),
                         c,
                         zm,
                         overrides,
@@ -735,7 +734,7 @@ unsafe fn run_pre_reduce_with_table(
 
         for b in 0..nb {
             let c = tbl.rep_cell[b];
-            let grp_p = pag_group(cd, f.gran.cells, c);
+            let grp_p = PreaggCells::new(&f.gran, cd).get(c).header;
             let grp = &*grp_p;
             host.first = tbl.rep_first[b];
             if !host.fused_dist.is_empty() {

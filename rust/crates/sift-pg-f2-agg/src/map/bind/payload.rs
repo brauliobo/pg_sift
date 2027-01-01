@@ -32,7 +32,7 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_DERIVED_BASE_DICT_REF;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
+
 use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
 unsafe fn bind_cubes_rs(
     mr: &mut CMapPreagg<'_>,
@@ -110,7 +110,7 @@ unsafe fn bind_cubes_rs(
             try_pb.eb = eb;
             try_pb.db = mr.pb.db;
             aggs.fill(BoundAgg::default());
-            sift_agg_preagg_pred_bind_alloc(ptr::addr_of_mut!(try_pb.pbind).cast(), u.npred(), false)?;
+            sift_agg_preagg_pred_bind_alloc(&mut try_pb.pbind, u.npred(), false)?;
             try_pb.eb.pred_dim =
                 palloc_aligned_in_checked(ptr::null_mut::<HostMemCtx>(), npred_alloc * 4, 4, false)?.cast::<c_int>();
             let Some((nf_covered, mut fb)) = bind_dims_rs(mr, or, cd, &mut try_pb, &mut aggs)? else {
@@ -118,9 +118,10 @@ unsafe fn bind_cubes_rs(
             };
             if let Some(weights) = mr_spec.scope_weights.as_ref() {
                 let raw = u.scope_leaf();
-                if !sift_agg_preagg_scope_bind(Some(weights), or, cd, raw, ptr::addr_of_mut!(try_pb.scope)) {
+                let Some(scope) = sift_agg_preagg_scope_bind(Some(weights), or, cd, raw) else {
                     continue;
-                }
+                };
+                try_pb.scope = scope;
             }
             try_pb.eb.range_day_only = range_day_only;
             try_pb.eb.cal_stride = mr.cal_stride;
@@ -130,19 +131,13 @@ unsafe fn bind_cubes_rs(
                 or,
                 cd,
                 u.preds(),
-                ptr::addr_of_mut!(try_pb.pbind).cast(),
+                &try_pb.pbind,
                 mr.range_leaf,
                 mr.month_leaf,
-                ptr::addr_of_mut!(try_pb.eb).cast(),
+                &mut try_pb.eb,
                 &mut fb,
             );
-            if !sift_agg_preagg_elem_bind_fdims(
-                or,
-                cd,
-                mr.fdims.as_ptr().cast(),
-                mr.nfdims,
-                ptr::addr_of_mut!(try_pb.eb).cast(),
-            ) {
+            if !sift_agg_preagg_elem_bind_fdims(or, cd, &mr.fdims[..mr.nfdims as usize], &mut try_pb.eb) {
                 continue;
             }
             let cand_miss = (n_nf_preds - nf_covered) + fb;
@@ -167,7 +162,7 @@ unsafe fn bind_cubes_rs(
                 && bind_bins_rs(mr, or, cd, &mut try_pb, &mut aggs)?
             {
                 schema_ok = true;
-                let dicts_ok = sift_agg_preagg_dim_dicts(dict, cd, &mut try_pb.dict, derived.cast())?;
+                let dicts_ok = sift_agg_preagg_dim_dicts(dict, cd, &mut try_pb.dict, derived.as_ref())?;
                 let inj_ok = if !dicts_ok {
                     false
                 } else if !mr.has_count_rows || mr.dim_ctx.kdim >= 0 {
@@ -373,13 +368,12 @@ pub(crate) unsafe fn map_bind_payload_rs(
             mr.pb.key_dim = -1;
             mr.pb.pbind = mr.part_preds;
             let naggs = mr.run.spec().calls.len().max(1);
-            mr.pb.dist_zones =
-                palloc_aligned_in_checked(ptr::null_mut::<HostMemCtx>(), naggs * 8, 8, true)?.cast::<*const SiftZone>();
+            mr.pb.dist_zones = palloc_aligned_in_checked(ptr::null_mut::<HostMemCtx>(), naggs * 8, 8, true)?.cast();
             mr.pb.dist_zones_done =
                 palloc_aligned_in_checked(ptr::null_mut::<HostMemCtx>(), naggs, 1, true)?.cast::<bool>();
             let u = mr.run;
             let npred = u.npred();
-            sift_agg_preagg_pred_bind_alloc(ptr::addr_of_mut!(mr.pb.pbind).cast(), npred, true)?;
+            sift_agg_preagg_pred_bind_alloc(&mut mr.pb.pbind, npred, true)?;
             sift_agg_map_dim_part_init(mr)?;
             let n_nf_preds = opt_slice(u.preds().as_ptr(), npred.max(0) as usize)
                 .iter()
@@ -444,8 +438,8 @@ pub(crate) unsafe fn map_bind_payload_rs(
             drop(_bind_old_mcxt.take());
         }
         if let Some(pp) = pp.filter(|_| mr.pb.usable) {
-            if !need_rebind && !derived.is_null() {
-                sift_agg_preagg_rebind_list_dicts(&pp.cube[mr.pb.cube as usize], &mut mr.pb.dict, derived.cast());
+            if !need_rebind && let Some(derived) = derived.as_ref() {
+                sift_agg_preagg_rebind_list_dicts(&pp.cube[mr.pb.cube as usize], &mut mr.pb.dict, derived);
             }
             resolve_key_eq_rs(mr, pp)?;
         }

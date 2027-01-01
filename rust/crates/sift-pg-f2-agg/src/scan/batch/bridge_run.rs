@@ -270,13 +270,15 @@ pub(super) unsafe fn fill_rows(
             let ic = &s.in_r.col[i];
             if ic.r#type == SVEC_DATUM {
                 let valid_s = opt_slice_mut(s.valid[i], VEC_WORDS);
+                let def = &*defs.add(s.leaf[i] as usize).cast();
+                let cols = opt_slice(v, crate::preagg::ord::sift_col_def_value_lanes_rs(def).min(8));
                 for j in 0..(n as usize) {
                     let datum = f2_index_datum_err(
-                        defs.add(s.leaf[i] as usize).cast(),
+                        def,
                         ic.typid,
                         s.typlen[i],
                         s.typbyval[i],
-                        v,
+                        cols,
                         r0 + j as i32,
                         s.batch_cx.as_ref(),
                     )?;

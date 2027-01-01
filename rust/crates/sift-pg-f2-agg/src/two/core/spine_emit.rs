@@ -72,7 +72,7 @@ pub(crate) unsafe fn two_preagg_put_attr_val(
                 return Ok(());
             }
             if v.ty() == TWO_SVEC_STRVIEW {
-                sift_agg_preagg_dict_str_vec(v, &pb.dict[du], grp.keys[du], n)?;
+                sift_agg_preagg_dict_str_vec(v, Some(&pb.dict[du]), grp.keys[du], n)?;
                 set_valid_bit(v.valid_mut_ptr(), n);
             } else {
                 let cd = &*(&(&*pb.pp).cube[pb.cube as usize] as *const _ as *const CSiftPreaggCubeDesc);
@@ -138,7 +138,7 @@ pub(crate) unsafe fn two_preagg_bind_jexpr_part(
     cd: *const CSiftPreaggCubeDesc,
     pb: &mut CTwoPartBind,
     score_io: &mut c_int,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         for i in 0..(ctx.sp.njattr.max(0) as usize) {
             let raw = ctx.sp.jattr[i].raw_leaf;
@@ -155,17 +155,20 @@ pub(crate) unsafe fn two_preagg_bind_jexpr_part(
             pb.jattr_zleaf[i] = -1;
             if d >= 0 {
                 pb.jattr_dim[i] = d;
-            } else if !is_str && sift_agg_preagg_zone_const_part_ok(o, raw, phys) {
+            } else if !is_str && sift_agg_preagg_zone_const_part_ok(o, raw, phys)? {
                 pb.jattr_zleaf[i] = phys;
                 *score_io += 50;
             } else {
-                return false;
+                return Ok(false);
             }
         }
-        true
+        Ok(true)
     }
 }
-pub(crate) unsafe fn two_preagg_verify_jexpr_gran(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>) -> bool {
+pub(crate) unsafe fn two_preagg_verify_jexpr_gran(
+    ctx: &mut CTwoPreaggCtx,
+    o: &GranuleOffer<'_>,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         for i in 0..(ctx.sp.njattr.max(0) as usize) {
             let phys = ctx.pb.jattr_zleaf[i];
@@ -173,24 +176,25 @@ pub(crate) unsafe fn two_preagg_verify_jexpr_gran(ctx: &mut CTwoPreaggCtx, o: &G
                 continue;
             }
             if o.gd().is_none() {
-                return false;
+                return Ok(false);
             }
             if sift_f2_exc_has(ctx.pb.pbind.exc.cast(), ctx.pb.pbind.nexc, o.g(), phys) {
-                return false;
+                return Ok(false);
             }
             if !ctx.pb.jattr_zones_done[i] {
-                ctx.pb.jattr_zones[i] = sift_agg_preagg_read_zones(o, phys).cast::<CSiftZone>();
+                ctx.pb.jattr_zones[i] =
+                    sift_agg_preagg_read_zones(o, phys)?.map_or(core::ptr::null(), <[_]>::as_ptr).cast::<CSiftZone>();
                 ctx.pb.jattr_zones_done[i] = true;
             }
             let Some(z) = opt_slice(ctx.pb.jattr_zones[i], (o.g() as usize) + 1).get(o.g() as usize) else {
-                return false;
+                return Ok(false);
             };
             let nrows = o.granule_rows();
             if z.nnull != nrows && (z.nnull != 0 || !zone_has_int_range(z) || z.lo_bits != z.hi_bits) {
-                return false;
+                return Ok(false);
             }
         }
-        true
+        Ok(true)
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -429,7 +433,7 @@ pub(crate) unsafe fn two_preagg_put_ext_keys(
         if ctx.has_period_row && !skip_period {
             if let Some(dim) = ctx.range_table() {
                 let (pays, lane) = (&ctx.rpay[..outer.keys.len()], n as usize);
-                set_period(dim, ctx.period_row, pays, &mut ctx.rvec, &ctx.rvalid, lane..lane + 1)?;
+                set_period(dim, ctx.period_row, pays, &mut ctx.rvec, lane..lane + 1)?;
             }
         }
         Ok(())
@@ -497,7 +501,7 @@ fn extract_spine_key(
                 if d >= 0 && ((grp.dim_null_mask >> (d as u32)) & 1) == 0 {
                     let du = d as usize;
                     if vtype == TWO_SVEC_STRVIEW {
-                        sift_agg_preagg_dict_str_vec(&tmp, &ctx.pb.dict[du], grp.keys[du], 0)?;
+                        sift_agg_preagg_dict_str_vec(&tmp, Some(&ctx.pb.dict[du]), grp.keys[du], 0)?;
                     } else if vtype == TWO_SVEC_I32 {
                         val.words[0] = u64::from(grp.keys[du] as u32);
                     } else if vtype == TWO_SVEC_BOOL {

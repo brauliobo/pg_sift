@@ -91,7 +91,7 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_store_prefetch_morsel: crate::f2::agg::leaf::trampolines_ext::sift_store_prefetch_morsel,
     sift_store_prefetch_window: crate::f2::agg::leaf::trampolines_ext::sift_store_prefetch_window,
     sift_agg_derived_preagg_share: crate::f2::agg::preagg::core::cost_memo::sift_agg_derived_preagg_share,
-    sift_agg_preagg_compile_qual: crate::f2::agg::preagg::core::pred::sift_agg_preagg_compile_qual,
+    sift_agg_preagg_compile_qual: crate::f2::agg::preagg::core::pred::compile_qual_inner,
     sift_agg_preagg_row_dim: crate::f2::agg::preagg::core::sift_agg_preagg_row_dim,
     sift_agg_preagg_find_cal_dim: crate::f2::agg::preagg::dist::bind::sift_agg_preagg_find_cal_dim,
     sift_agg_preagg_find_dim_kind: crate::f2::agg::preagg::dist::sift_agg_preagg_find_dim_kind,

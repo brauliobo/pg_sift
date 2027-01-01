@@ -2,7 +2,7 @@ use sift_pg_base::pg::mem::alloc_typed;
 
 use crate::consts::{PQ_AND, PQ_PRED, PREAGG_QUAL_MAX_LEAVES};
 use crate::preagg::core::abi::CPartBind;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LT};
@@ -19,15 +19,7 @@ const _: () = {
     assert!(size_of::<CSiftPreaggQual>() == 144);
 };
 use crate::preagg::core::pred::sift_agg_preagg_qual_col;
-unsafe fn init_bound_pred(
-    q: *mut CSiftPreaggQual,
-    leaf_id: c_int,
-    tb: &CSiftTimeBound,
-    op: u32,
-    val: i64,
-    nvals: c_int,
-) {
-    let qr = unsafe { &mut *q };
+fn init_bound_pred(qr: &mut CSiftPreaggQual, leaf_id: c_int, tb: &CSiftTimeBound, op: u32, val: i64, nvals: c_int) {
     qr.kind = PQ_PRED;
     qr.leaf_id = leaf_id;
     qr.r#type = tb.vartype;
@@ -56,21 +48,17 @@ unsafe fn init_bound_pred(
     qr.safe_hi = tb.safe_hi;
 }
 pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
-    clause: *const sift_abi::PgNode,
-    q: *mut CSiftPreaggQual,
-    nleaves: *mut c_int,
+    clause: &sift_abi::PgNode,
+    q: &mut CSiftPreaggQual,
+    nl: &mut c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let Some(clause) = sift_pg_base::pg::borrow::PgRef::from_raw(clause.cast()) else {
+        let Some(clause) = sift_pg_base::pg::borrow::PgRef::from_raw(ptr::from_ref(clause).cast()) else {
             return Ok(false);
         };
-        if q.is_null() || nleaves.is_null() {
-            return Ok(false);
-        }
         let Some(tb) = time_bound_of(clause, SIFT_AGG_BQ_RELID, None)?.filter(|tb| tb.exact) else {
             return Ok(false);
         };
-        let nl = &mut *nleaves;
         if tb.empty {
             if *nl >= PREAGG_QUAL_MAX_LEAVES {
                 return Ok(false);
@@ -86,14 +74,14 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
             }
             let kids = alloc_typed::<CSiftPreaggQual>(2, true)?;
 
-            (*q).kind = PQ_AND;
-            (*q).nkids = 2;
-            (*q).kids = kids;
+            q.kind = PQ_AND;
+            q.nkids = 2;
+            q.kids = kids;
             let l0 = *nl;
             let l1 = *nl + 1;
             *nl += 2;
-            init_bound_pred(kids, l0, &tb, SIFT_COL_CMP_GE, tb.lo, 1);
-            init_bound_pred(kids.add(1), l1, &tb, SIFT_COL_CMP_LT, tb.hi, 1);
+            init_bound_pred(&mut *kids, l0, &tb, SIFT_COL_CMP_GE, tb.lo, 1);
+            init_bound_pred(&mut *kids.add(1), l1, &tb, SIFT_COL_CMP_LT, tb.hi, 1);
             return Ok(true);
         }
         if tb.has_lo || tb.has_hi {
@@ -110,27 +98,20 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
         Ok(false)
     }
 }
-unsafe fn qual_pred_safe(
-    pb: *const CPartBind,
-    o: &GranuleOffer<'_>,
-    q: *const CSiftPreaggQual,
-    exc: *const c_void,
-    nexc: c_int,
-) -> Result<bool, SiftError> {
+unsafe fn qual_pred_safe(pb: &CPartBind, o: &GranuleOffer<'_>, qr: &CSiftPreaggQual) -> Result<bool, SiftError> {
     unsafe {
-        let qr = &*q;
         if !qr.may_raise {
             return Ok(true);
         }
         if o.gd().is_none() || o.part().is_null() {
             return Ok(false);
         }
-        let col = if qr.attno <= 0 { -1 } else { sift_agg_preagg_qual_col(pb.cast(), o, q)? };
+        let col = if qr.attno <= 0 { -1 } else { sift_agg_preagg_qual_col(pb, o, qr)? };
         if col < 0 {
             return Ok(false);
         }
         let phys = o.leaf(col);
-        if phys < 0 || sift_f2_exc_has(exc.cast(), nexc, o.g(), phys) {
+        if phys < 0 || sift_f2_exc_has(pb.exc.cast(), pb.nexc, o.g(), phys) {
             return Ok(false);
         }
         let Some(section) = sift_pg_f2_storage::storage::abi::PartViewRef::from_ptr(o.part())
@@ -155,30 +136,6 @@ unsafe fn qual_pred_safe(
         ))
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_quals_safe(pb: *const CPartBind, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
-    unsafe {
-        if pb.is_null() {
-            return Ok(false);
-        }
-        let &CPartBind { quals, nquals, exc, nexc, .. } = &*pb;
-        for k in 0..nquals.max(0) as usize {
-            let q = quals.add(k);
-            let qr = &*q;
-            if qr.kind == PQ_PRED {
-                if !qual_pred_safe(pb, o, q, exc, nexc)? {
-                    return Ok(false);
-                }
-            } else {
-                for i in 0..qr.nkids.max(0) as usize {
-                    let kid = qr.kids.add(i);
-                    if (*kid).kind == PQ_PRED {
-                        if !qual_pred_safe(pb, o, kid, exc, nexc)? {
-                            return Ok(false);
-                        }
-                    }
-                }
-            }
-        }
-        Ok(true)
-    }
+pub(crate) unsafe fn sift_agg_preagg_quals_safe(pb: &CPartBind, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
+    unsafe { crate::preagg::core::pred::all_qual_leaves(pb.qualifiers(), &mut |q| qual_pred_safe(pb, o, q)) }
 }

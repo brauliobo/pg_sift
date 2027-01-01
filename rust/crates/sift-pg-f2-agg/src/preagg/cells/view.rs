@@ -45,7 +45,7 @@ impl<'a> PreaggCells<'a> {
 /// One stored cell: the header, then the measures, bins, fact values and distinct sets that its cube describes.
 #[derive(Copy, Clone, Debug)]
 pub struct StoredCell<'a> {
-    header: *const CSiftPreaggGroupHdr,
+    pub(crate) header: *const CSiftPreaggGroupHdr,
     cube: &'a CSiftPreaggCubeDesc,
     cells: PhantomData<&'a CSiftPreaggGroupHdr>,
 }
@@ -62,8 +62,12 @@ impl<'a> StoredCell<'a> {
         self.cube
     }
     /// The address of the whole cell, for the readers that take the cube beside it.
-    pub fn as_ptr(self) -> *const CSiftPreaggGroupHdr {
-        self.header
+    pub fn header(self) -> &'a CSiftPreaggGroupHdr {
+        unsafe { &*self.header }
+    }
+    pub(crate) fn sketch(self, slot: usize) -> &'a super::SiftPreaggSketchRef {
+        assert!(slot < usize::from(self.cube.nsketches));
+        unsafe { &*self.header.byte_add(self.cube.refs_offset()).cast::<super::SiftPreaggSketchRef>().add(slot) }
     }
     #[inline]
     pub fn is_null(self, dim: c_int) -> bool {
@@ -74,6 +78,24 @@ impl<'a> StoredCell<'a> {
         assert!((m as usize) < usize::from(self.cube.nmeasures), "a measure past the measures of its cube");
         // SAFETY: the cell holds `nmeasures` measures after its header.
         unsafe { &*self.header.add(1).cast::<CSiftPreaggMeasure>().add(m as usize) }
+    }
+    #[inline]
+    pub fn aggregate_measure(self, m: c_int, per_fact: bool) -> &'a CSiftPreaggMeasure {
+        if !per_fact {
+            return self.measure(m);
+        }
+        assert!(self.stores(0) && (m as usize) < usize::from(self.cube.nmeasures));
+        unsafe {
+            &*self
+                .header
+                .byte_add(self.cube.fact_offset() + size_of::<u64>())
+                .cast::<CSiftPreaggMeasure>()
+                .add(m as usize)
+        }
+    }
+    #[inline]
+    pub fn fact_count(self) -> u64 {
+        self.read(self.stores(0), self.cube.fact_offset())
     }
     #[inline]
     pub fn bins(self) -> [u32; 5] {
@@ -124,6 +146,7 @@ pub struct StoredValues {
 /// Any bytes are a value of the type.
 unsafe trait Plain: Copy {}
 // SAFETY: integers without padding.
+unsafe impl Plain for u64 {}
 unsafe impl Plain for [u32; 4] {}
 // SAFETY: integers without padding.
 unsafe impl Plain for [u32; 5] {}

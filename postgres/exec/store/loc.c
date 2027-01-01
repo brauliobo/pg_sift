@@ -38,7 +38,7 @@ static inline bool sift_part_has_col_delta(Relation rel, const SiftPartitionEntr
 	sift_part_tail_read(rel, e, &tv);
 	return tv.has_col_delta;
 }
-#define sift_rs_map_preagg_try_granule ((SiftStatus (*)(SiftAggMapPreagg *m, const SiftF2GranOffer *o, bool *out, SiftErrBuf *err)) sift_vtbl_f2_agg_host[64])
+#define sift_rs_map_preagg_try_granule ((SiftStatus (*)(SiftAggMapPreagg *m, const SiftF2GranOffer *o, bool *out, SiftErrBuf *err)) sift_vtbl_f2_agg_host[3])
 #define sift_rs_agg_scan_run_ext ((SiftStatus (*)(const SiftAggSpec *, SiftAggGroup *, Relation, Relation, ScanKey, int, Snapshot, const uint64 *, int, const SiftScopeRouter *, SiftAggScanStats *, SiftAggStarRun *, SiftAggChunkFn, void *, SiftErrBuf *)) sift_vtbl_f2_agg_host[56])
 #define F2B_BOOL_TRAMP(rel, call) do { bool _ok = false; SIFT_RS_CALL((rel), (call)); return _ok; } while (0)
 SiftStatus sift_pg_f2store_changes(void **p_0, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_f2_delta_ops.changes(((SiftDeltaReader *) (*p_0))->source, (uint32) u_0))); }
@@ -341,7 +341,6 @@ SiftStatus sift_f2_sink_verdict(const F2Scan *s, Verdict v, uint64 *live, uint64
 		maybe[r >> 6] |= (uint64) (v == V_MAYBE) << (r & 63);
 	);
 }
-void sift_agg_preagg_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggAcc *out) { !sift_agg_preagg_try_meas_acc(a, pm, out) ? float_overflow_error() : (void) 0; }
 bool sift_agg_map_preagg_try_granule(void *a, const SiftF2GranOffer *o) { F2B_BOOL_TRAMP(NULL, sift_rs_map_preagg_try_granule((SiftAggMapPreagg *) a, o, &_ok, &_sift_eb)); }
 void sift_r3_raw_note_source_view_visit(void) { sift_phase_visit(sift_resource_id(col_lookup_raw_copy, source_view_visits, count)); }
 bool sift_f2e_pg_pdel_idx_has(const void *px, uint64 tid) { return sift_pdel_idx_has((const SiftPendDelIndex *) px, tid); }

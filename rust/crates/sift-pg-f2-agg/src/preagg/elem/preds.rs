@@ -1,5 +1,4 @@
 use super::*;
-use crate::common::host_free_ptr;
 use crate::preagg::elem_month::{
     CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN, SIFT_PDIM_DATE_DAY,
     SIFT_PDIM_DATE_MONTH, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, pag_floor_div,
@@ -40,8 +39,8 @@ pub(super) const fn trunc_boundary_aligned(kind: u8, op: u32, mut b: i64) -> boo
     preagg_trunc_aligned(tk, b)
 }
 #[inline]
-unsafe fn valid_row_dim(d: &SiftColDef) -> bool {
-    unsafe { sift_agg_preagg_row_dim(d) && d.lane == 0 && d.lanes <= 1 }
+fn valid_row_dim(d: &SiftColDef) -> bool {
+    sift_agg_preagg_row_dim(d) && d.lane == 0 && d.lanes <= 1
 }
 pub(crate) unsafe fn sift_agg_preagg_pred_on_dim(dr: &SiftColDef, pr: &SiftColPred, kind: u32) -> bool {
     unsafe {
@@ -115,7 +114,7 @@ pub(crate) unsafe fn sift_agg_preagg_pred_on_dim(dr: &SiftColDef, pr: &SiftColPr
     }
 }
 #[inline(always)]
-unsafe fn int_dim_pred(ps: *mut CSiftPredSet, p: &SiftColPred, x: i64) -> Result<bool, SiftError> {
+unsafe fn int_dim_pred(ps: Option<&mut CSiftPredSet>, p: &SiftColPred, x: i64) -> Result<bool, SiftError> {
     Ok(unsafe {
         match p.op {
             SIFT_COL_CMP_EQ | SIFT_COL_CMP_NE | SIFT_COL_CMP_LT | SIFT_COL_CMP_LE | SIFT_COL_CMP_GT
@@ -132,7 +131,7 @@ unsafe fn int_dim_pred(ps: *mut CSiftPredSet, p: &SiftColPred, x: i64) -> Result
                 }
             }
             _ => {
-                let found = pred_in_i64_inner(ps.as_mut(), p, x)?;
+                let found = pred_in_i64_inner(ps, p, x)?;
                 found == (p.op == SIFT_COL_CMP_IN)
             }
         }
@@ -141,18 +140,18 @@ unsafe fn int_dim_pred(ps: *mut CSiftPredSet, p: &SiftColPred, x: i64) -> Result
 #[inline(always)]
 pub(crate) unsafe fn dim_passes_inner(
     cd: &CSiftPreaggCubeDesc,
-    dicts: *const CSiftKeyDict,
-    grp: *const CSiftPreaggGroupHdr,
+    dicts: &[CSiftKeyDict],
+    grp: &CSiftPreaggGroupHdr,
     d: c_int,
     p: &SiftColPred,
-    ps: *mut CSiftPredSet,
+    ps: Option<&mut CSiftPredSet>,
 ) -> Result<bool, SiftError> {
     Ok(unsafe {
-        if grp.is_null() || d < 0 {
+        if d < 0 {
             return Ok(false);
         }
         let dim = d as usize;
-        let gr = &*grp;
+        let gr = grp;
         let kind = cd.dim_kind[dim];
         let is_null = if kind == SIFT_PDIM_NULLFLAG { gr.keys[dim] == 0 } else { ((gr.dim_null_mask >> dim) & 1) != 0 };
         if p.op == SIFT_COL_CMP_ISNULL || p.op == SIFT_COL_CMP_NOTNULL {
@@ -177,15 +176,17 @@ pub(crate) unsafe fn dim_passes_inner(
             return Ok(int_dim_pred(ps, p, day)?);
         }
         if kind == SIFT_PDIM_MONTH {
-            let m = sift_agg_preagg_cell_month(cd, &*grp, d);
+            let m = sift_agg_preagg_cell_month(cd, grp, d);
             return Ok(sift_agg_preagg_month_pred_verdict(p, m) == ZoneVerdict::ZAll);
         }
-        if kind == SIFT_PDIM_DICT32 && !dicts.is_null() {
-            let dict = &opt_slice(dicts, dim + 1)[dim].d;
+        if kind == SIFT_PDIM_DICT32
+            && let Some(kd) = dicts.get(dim)
+        {
+            let dict = &kd.d;
             let Some((sptr, slen)) = crate::common::dict_lookup_str(dict, gr.keys[dim]) else {
                 return Ok(false);
             };
-            return Ok(str_pred_in_inner(ps.as_mut(), Some(p), sptr, slen)?);
+            return Ok(str_pred_in_inner(ps, Some(p), sptr, slen)?);
         }
         false
     })
@@ -196,8 +197,7 @@ unsafe fn pred_dim_exc_ok(
     d: &SiftColDef,
     phys: c_int,
     kind: u8,
-    hdr: &mut *const c_void,
-    rec: &mut *mut c_void,
+    hdr: &mut GranuleHeader,
 ) -> Result<bool, SiftError> {
     unsafe {
         if o.gd().is_none() || (d.flags & SIFT_COLD_ASTEXT) == 0 || kind != SIFT_PDIM_DICT32 {
@@ -206,21 +206,21 @@ unsafe fn pred_dim_exc_ok(
         if !def_has_kinds(d) {
             return Ok(false);
         }
-        sift_f2e_pg_gran_hdr_chunk_no_overflow(o, phys, hdr, rec)
+        hdr.no_overflow(o, phys)
     }
 }
 unsafe fn classify_pred(
     o: &GranuleOffer<'_>,
     p: &SiftColPred,
     k: usize,
-    ps: *mut CSiftPredSet,
+    ps: Option<&mut CSiftPredSet>,
     pdim: c_int,
     cd: Option<&CSiftPreaggCubeDesc>,
     pb: &mut CSiftPreaggPredBind,
-    hdr: &mut *const c_void,
-    rec: &mut *mut c_void,
+    hdr: &mut GranuleHeader,
 ) -> Result<u8, SiftError> {
     unsafe {
+        let ps = ps.map_or(ptr::null_mut(), ptr::from_mut);
         let phys = o.leaf(p.col);
         if sift_f2e_pg_bms_is_member(k as i32, pb.implied) {
             return Ok(SIFT_PPRED_IMPLIED);
@@ -248,7 +248,7 @@ unsafe fn classify_pred(
             let exc_ok = if !exc {
                 true
             } else if let Some(cdr) = cd {
-                pred_dim_exc_ok(o, d, phys, cdr.dim_kind[pdim as usize], hdr, rec)?
+                pred_dim_exc_ok(o, d, phys, cdr.dim_kind[pdim as usize], hdr)?
             } else {
                 false
             };
@@ -284,7 +284,7 @@ unsafe fn classify_pred(
         let zones_done = opt_slice_mut(pb.pred_zones_done, k + 1);
         let pred_zones = opt_slice_mut(pb.pred_zones, k + 1);
         if !zones_done[k] {
-            let zs = crate::preagg::dist::sift_agg_preagg_read_zones(o, phys);
+            let zs = crate::preagg::dist::sift_agg_preagg_read_zones(o, phys)?.map_or(core::ptr::null(), <[_]>::as_ptr);
             pred_zones[k] = zs;
             zones_done[k] = true;
         }
@@ -366,117 +366,78 @@ pub unsafe fn sift_agg_preagg_preds_pass_or_partial(
     o: &GranuleOffer<'_>,
     pcx: &HostMemCtx,
     preds: &[SiftColPred],
-    psets: *mut CSiftPredSet,
-    pred_dim: *const c_int,
+    psets: &mut [CSiftPredSet],
+    pred_dim: &[c_int],
     cd: Option<&CSiftPreaggCubeDesc>,
-    pb: *mut CSiftPreaggPredBind,
+    pbr: &mut CSiftPreaggPredBind,
     allow_partial: bool,
-    month_dim_out: *mut c_int,
-    date_leaf_out: *mut c_int,
-) -> Result<u32, SiftError> {
+) -> Result<PredicatePass, SiftError> {
     unsafe {
-        sift_pg_base::guard::write_opt(month_dim_out, -1);
-        sift_pg_base::guard::write_opt(date_leaf_out, -1);
-        if pb.is_null() {
-            return Ok(SIFT_PPASS_NONE);
-        }
         if preds.is_empty() || o.rows_pass() {
-            return Ok(SIFT_PPASS_FULL);
+            return Ok(PredicatePass::Full);
         }
-        let pbr = &mut *pb;
         let np = preds.len();
         if pbr.pred_class.is_null() {
             pbr.pred_class = palloc_aligned_in_checked(pcx.as_ptr(), np.max(1), 1, true)?;
         }
-        let (mut hdr, mut rec) = (ptr::null(), ptr::null_mut());
-        let mut res = SIFT_PPASS_FULL;
-        let (mut mdim, mut dleaf) = (-1i32, -1i32);
-        let pred_dim_sl = opt_slice(pred_dim, np);
+        let mut hdr = GranuleHeader::default();
+        let mut res = PredicatePass::Full;
         for (k, pk) in preds.iter().enumerate() {
-            let psk = if psets.is_null() { ptr::null_mut() } else { psets.add(k) };
-            let pdim = pred_dim_sl.get(k).copied().unwrap_or(-1);
-            let cls = classify_pred(o, pk, k, psk, pdim, cd, pbr, &mut hdr, &mut rec)?;
+            let psk = psets.get_mut(k);
+            let pdim = pred_dim.get(k).copied().unwrap_or(-1);
+            let cls = classify_pred(o, pk, k, psk, pdim, cd, pbr, &mut hdr)?;
             opt_slice_mut(pbr.pred_class, np)[k] = cls;
             if cls == SIFT_PPRED_UNRESOLVED {
                 let d = if allow_partial { find_partial_month_dim(o, cd, pk, pbr) } else { -1 };
 
                 let pcol = pk.col;
-                if d < 0 || (dleaf >= 0 && dleaf != pcol) {
-                    res = SIFT_PPASS_NONE;
-                    break;
+                if d < 0 || matches!(res, PredicatePass::PartialMonth {leaf, ..} if leaf != pcol) {
+                    return Ok(PredicatePass::Rejected);
                 }
-                mdim = d;
-                dleaf = pcol;
-                res = SIFT_PPASS_PARTIAL_MONTH;
+                res = PredicatePass::PartialMonth { dim: d, leaf: pcol };
             }
-        }
-        if !rec.is_null() {
-            host_free_ptr(rec);
-        }
-        if res == SIFT_PPASS_PARTIAL_MONTH {
-            sift_pg_base::guard::write_opt(month_dim_out, mdim);
-            sift_pg_base::guard::write_opt(date_leaf_out, dleaf);
         }
         Ok(res)
     }
 }
-pub unsafe fn sift_agg_preagg_preds_pass_dims(
-    o: &GranuleOffer<'_>,
-    pcx: &HostMemCtx,
-    preds: &[SiftColPred],
-    psets: *mut CSiftPredSet,
-    pred_dim: *const c_int,
-    cd: Option<&CSiftPreaggCubeDesc>,
-    pb: *mut CSiftPreaggPredBind,
-) -> Result<bool, SiftError> {
-    unsafe {
-        Ok(sift_agg_preagg_preds_pass_or_partial(
-            o,
-            pcx,
-            preds,
-            psets,
-            pred_dim,
-            cd,
-            pb,
-            false,
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )? == SIFT_PPASS_FULL)
-    }
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum PredicatePass {
+    Rejected,
+    Full,
+    PartialMonth { dim: c_int, leaf: c_int },
 }
-pub unsafe fn sift_agg_preagg_preds_unusable_in_part_ex(
+pub unsafe fn sift_agg_preagg_preds_unusable_in_part(
     o: &GranuleOffer<'_>,
     preds: &[SiftColPred],
-    psets: *mut CSiftPredSet,
-    pred_dim: *const c_int,
+    psets: &mut [CSiftPredSet],
+    pred_dim: &[c_int],
     cd: Option<&CSiftPreaggCubeDesc>,
-    pb: *mut CSiftPreaggPredBind,
+    pbr: &mut CSiftPreaggPredBind,
     allow_partial: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if pb.is_null() || preds.is_empty() {
+        if preds.is_empty() {
             return Ok(false);
         }
-        let (or, pbr) = (o, &mut *pb);
+        let or = o;
         if or.gd().is_none() || or.is_remapped() || or.rows_pass() || pbr.pred_class.is_null() {
             return Ok(false);
         }
         let mut dir: *const c_void = ptr::null();
-        let mut hdr: *const c_void = ptr::null();
-        let (mut rec, mut unusable) = (ptr::null_mut(), false);
+        let mut hdr = GranuleHeader::default();
+        let mut unusable = false;
         let ng = or.ngranules();
         let np = preds.len();
-        let pred_dim_sl = opt_slice(pred_dim, np);
         for (k, p) in preds.iter().enumerate() {
             let pcol = p.col;
             let phys = or.leaf(pcol);
-            let psk = if psets.is_null() { ptr::null_mut() } else { psets.add(k) };
+            let mut psk = psets.get_mut(k);
             let zones_done = opt_slice(pbr.pred_zones_done, np).get(k).copied().unwrap_or(false);
             let cls = if zones_done {
                 opt_slice(pbr.pred_class, np)[k]
             } else {
-                let pdim = pred_dim_sl.get(k).copied().unwrap_or(-1);
-                classify_pred(o, p, k, psk, pdim, cd, pbr, &mut hdr, &mut rec)?
+                let pdim = pred_dim.get(k).copied().unwrap_or(-1);
+                classify_pred(o, p, k, psk.as_deref_mut(), pdim, cd, pbr, &mut hdr)?
             };
             if cls != SIFT_PPRED_UNRESOLVED {
                 continue;
@@ -490,7 +451,8 @@ pub unsafe fn sift_agg_preagg_preds_unusable_in_part_ex(
                 let cur_z = opt_slice(pbr.pred_zones, np)[k];
                 let cur_done = opt_slice(pbr.pred_zones_done, np)[k];
                 if cur_z.is_null() && !cur_done {
-                    let zs = crate::preagg::dist::sift_agg_preagg_read_zones(o, phys);
+                    let zs = crate::preagg::dist::sift_agg_preagg_read_zones(o, phys)?
+                        .map_or(core::ptr::null(), <[_]>::as_ptr);
                     opt_slice_mut(pbr.pred_zones, np)[k] = zs;
                     opt_slice_mut(pbr.pred_zones_done, np)[k] = true;
                 }
@@ -506,7 +468,14 @@ pub unsafe fn sift_agg_preagg_preds_unusable_in_part_ex(
                 let nrows = sift_f2e_pg_part_gran_nrows(or.rel(), or.part().cast(), &mut dir, g)?;
                 let exc = if phys >= 0 { sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, g, phys) } else { false };
                 let zg = kz.add(g as usize);
-                let v = sift_f2_zone_verdict(def, p, zg, nrows, exc, psk.cast());
+                let v = sift_f2_zone_verdict(
+                    def,
+                    p,
+                    zg,
+                    nrows,
+                    exc,
+                    psk.as_deref_mut().map_or(ptr::null_mut(), ptr::from_mut).cast(),
+                );
                 if v == ZoneVerdict::ZAll {
                     any_all = true;
                     break;
@@ -520,21 +489,8 @@ pub unsafe fn sift_agg_preagg_preds_unusable_in_part_ex(
                 break;
             }
         }
-        if !rec.is_null() {
-            host_free_ptr(rec);
-        }
         Ok(unusable)
     }
-}
-pub unsafe fn sift_agg_preagg_preds_unusable_in_part(
-    o: &GranuleOffer<'_>,
-    preds: &[SiftColPred],
-    psets: *mut CSiftPredSet,
-    pred_dim: *const c_int,
-    cd: Option<&CSiftPreaggCubeDesc>,
-    pb: *mut CSiftPreaggPredBind,
-) -> Result<bool, SiftError> {
-    unsafe { sift_agg_preagg_preds_unusable_in_part_ex(o, preds, psets, pred_dim, cd, pb, false) }
 }
 pub(crate) struct CellRanges {
     bounds: [(usize, i64, u64); SIFT_PREAGG_MAX_DIMS],
@@ -604,9 +560,9 @@ pub(crate) unsafe fn cell_preds_pass_inner(
     preds: &[SiftColPred],
     cd: &CSiftPreaggCubeDesc,
     dicts: &[CSiftKeyDict],
-    grp: *const CSiftPreaggGroupHdr,
+    grp: &CSiftPreaggGroupHdr,
     pred_dim: &[c_int],
-    psets: *mut CSiftPredSet,
+    psets: &mut [CSiftPredSet],
 ) -> Result<bool, SiftError> {
     Ok(unsafe {
         if o.rows_pass() {
@@ -614,8 +570,7 @@ pub(crate) unsafe fn cell_preds_pass_inner(
         }
         for (k, &d) in pred_dim.iter().enumerate() {
             if d >= 0 {
-                let ps = if psets.is_null() { ptr::null_mut() } else { psets.add(k) };
-                if !dim_passes_inner(cd, dicts.as_ptr(), grp, d, &preds[k], ps)? {
+                if !dim_passes_inner(cd, dicts, grp, d, &preds[k], psets.get_mut(k))? {
                     return Ok(false);
                 }
             }

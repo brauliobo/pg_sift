@@ -21,7 +21,7 @@ use core::ptr;
 use sift_abi::agg::SAGG_C_TEXT;
 use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID};
-use sift_abi::{HostRel, HostSnap, PgList, PgNode, PgTupleDesc, SiftStatus};
+use sift_abi::{HostRel, HostSnap, PgList, PgNode, PgTupleDesc};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_f2_agg::two_scope::DaySpan;
 use sift_host::SiftError;
@@ -395,12 +395,9 @@ impl<'p> Query<'p> {
         offer.rel = self.index.as_ptr().cast();
         offer.schema = ptr::from_ref(schema).cast_mut().cast();
         // SAFETY: the plan and the offer are borrowed for the call.
-        let compiled = call_host_init(ptr::null_mut(), |out, err| unsafe {
-            *out = vqual_compile_inner(spec, &crate::shared::GranuleOffer::new(offer), err);
-            SiftStatus::from_u32((*err).status)
-        })?;
-        // SAFETY: what was compiled lives in the current context.
-        let days = unsafe { compiled.as_ref() }.ok_or(Refusal::Unserved)?;
+        let compiled =
+            unsafe { vqual_compile_inner(spec, &crate::shared::GranuleOffer::new(offer)) }?.ok_or(Refusal::Unserved)?;
+        let days = unsafe { compiled.as_ref() };
         needs(days.nexcl == 0 && days.ndpred == 0)?;
         if days.always_true {
             return Ok(None);

@@ -3,7 +3,6 @@ use crate::leaf::pg_req::{
     cbs_main, cbs_main2, expr, f2_cur_mcxt, f2_rel_close, f2_rel_fields, scan, sift_f2as_consume,
     sift_f2as_filter_action, sift_f2as_recheck, sift_f2as_slot_attr, sift_f2as_stat_add,
 };
-use crate::preagg::filter::zone::sift_agg_filter_pred_zone_leaf;
 use crate::scan::fill::CAggScan;
 
 use crate::scan::layout::{ScanState, scan_state};
@@ -175,7 +174,9 @@ pub unsafe fn sift_f2as_pg_agg_scan_end(s: *mut CAggScan<'_>, star: *mut c_void,
         }
         if !preagg.is_null() {
             let _ = crate::leaf::pg_req::try_pg_err(err, || {
-                crate::preagg::core::sift_agg_preagg_end(preagg.cast());
+                crate::preagg::core::host::run_pg_res((), || {
+                    crate::preagg::core::preagg_end_inner(&mut *preagg.cast())
+                });
             });
         }
         let _ = crate::leaf::pg_req::try_pg_err(err, || {
@@ -252,23 +253,29 @@ pub unsafe fn sift_f2as_pg_agg_preagg_setup(
             if scan::sift_pg_f2scan_agg_preagg_attach(pa.cast(), open, open, err) != SiftStatus::Ok {
                 return ptr::null_mut();
             }
-            if cover && (star.is_null() || sift_agg_preagg_star_ok(spec.cast())) {
-                let mut cr_index2: i32 = *nskip_io;
-                let (cst, plan_res) = crate::leaf::pg_req::try_pg_err(err, || {
-                    crate::preagg::core::stored::sift_agg_preagg_cover(
-                        pa,
-                        open,
-                        open,
-                        snap.as_ref(),
-                        router.cast(),
-                        sift_pg_base::guard::opt_slice(preds.cast(), npreds.max(0) as usize),
-                        skip_io,
-                        &raw mut cr_index2,
-                    )
-                });
-                if let (SiftStatus::Ok, Some(plan)) = (cst, plan_res) {
-                    *nskip_io = cr_index2;
-                    *plan_out = plan.cast();
+            if cover
+                && *nskip_io == 0
+                && let Some(par) = pa.as_mut()
+                && (star.is_null() || sift_agg_preagg_star_ok(spec.cast()))
+            {
+                match crate::preagg::core::stored::preagg_cover_inner(
+                    par,
+                    open,
+                    open,
+                    snap.as_ref(),
+                    router.cast::<sift_abi::handles::SiftScopeRouter>().as_ref(),
+                    sift_pg_base::guard::opt_slice(preds.cast(), npreds.max(0) as usize),
+                ) {
+                    Ok(Some(coverage)) => {
+                        *skip_io = coverage.skip.as_ptr();
+                        *nskip_io = coverage.count;
+                        *plan_out = coverage.plan.as_ptr().cast();
+                    }
+                    Ok(None) => *plan_out = ptr::null(),
+                    Err(e) => {
+                        sift_pg_base::guard::write_error(err, &e);
+                        return ptr::null_mut();
+                    }
                 }
             }
         }
@@ -325,18 +332,6 @@ pub unsafe fn sift_f2as_pg_call_chunk_fn(
         ..Default::default()
     };
     unsafe { sift_f2as_filter_action(&mut r, err) == SiftStatus::Ok && r.accepted }
-}
-pub unsafe fn sift_f2as_pg_filter_pred_zone_leaf(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    first: *const c_int,
-    schema: *const CSiftColSchema,
-    pred: *const c_void,
-    leaf_out: &mut c_int,
-) -> bool {
-    unsafe {
-        let defs = crate::leaf::ops::schema_defs(schema.cast());
-        sift_agg_filter_pred_zone_leaf(spec.cast(), first, defs, pred, leaf_out)
-    }
 }
 pub unsafe fn sift_f2as_pg_agg_recheck_row(
     fn_ptr: sift_pg_agg_exec::abi::spec::HybridRecheck,

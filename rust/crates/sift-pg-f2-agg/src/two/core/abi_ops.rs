@@ -1,6 +1,6 @@
 use super::abi::*;
 use crate::preagg::cells::CSiftPreaggMeasure;
-pub(crate) use crate::preagg::cells::{pag_group, pag_measure};
+use crate::preagg::cells::view::StoredCell;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use core::ffi::{c_int, c_void};
@@ -33,7 +33,7 @@ pub unsafe fn pag_fact_meas(
 }
 #[inline]
 pub unsafe fn pag_bins(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr) -> *const [u32; 5] {
-    unsafe { pag_measure(grp, c_int::from(cd.nmeasures)).cast::<[u32; 5]>() }
+    unsafe { grp.add(1).cast::<CSiftPreaggMeasure>().add(cd.nmeasures as usize).cast::<[u32; 5]>() }
 }
 #[inline]
 pub unsafe fn pag_fact_bins(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr) -> *const [u32; 5] {
@@ -60,22 +60,11 @@ pub unsafe fn pag_dist_ref(
     unsafe { grp.byte_add(base).cast::<SiftPreaggDistRef>().add(slot) }
 }
 #[inline]
-pub unsafe fn two_preagg_cell_fcnt(
-    cd: &CSiftPreaggCubeDesc,
-    pb: &CTwoPartBind,
-    grp: *const CSiftPreaggGroupHdr,
-) -> u64 {
-    unsafe {
-        if pb.nn_meas >= 0 {
-            let m = if pb.is_list { pag_fact_meas(cd, grp, pb.nn_meas) } else { pag_measure(grp, pb.nn_meas) };
-            return (&*m).count_nonnull;
-        }
-        let grpr = &*grp;
-        if pb.is_list && (cd.flags & SIFT_PCUBE_PER_FACT) == 0 {
-            return grpr.row_count;
-        }
-        if pb.is_list { pag_fact_count(cd, grp) } else { grpr.row_count }
+pub fn two_preagg_cell_fcnt(pb: &CTwoPartBind, cell: StoredCell<'_>) -> u64 {
+    if pb.nn_meas >= 0 {
+        return cell.aggregate_measure(pb.nn_meas, pb.is_list).count_nonnull;
     }
+    if pb.is_list && (cell.cube().flags & SIFT_PCUBE_PER_FACT) != 0 { cell.fact_count() } else { cell.row_count }
 }
 #[inline]
 pub const fn agg_class(typid: u32) -> u32 {
@@ -352,7 +341,7 @@ pub fn reads_for_aggs(
         float_sum: 0,
         dist: if has_dist { u32::MAX } else { 0 },
         per_fact,
-        _pad0: [0; 31],
+        ..Default::default()
     };
     for (a, m) in aggs.iter().zip(meas_idx) {
         if (0..TWO_MAX_MEAS as c_int).contains(&m) {
@@ -475,7 +464,7 @@ unsafe fn two_cd_filter_rs(
             return Ok(());
         }
         let (cdr, u) = (&*cd, &*ctx.u);
-        let reads_sketches = (&*ptr::from_ref(reads).cast::<crate::preagg::live::CLiveReads>()).sketches;
+        let reads_sketches = reads.sketches;
         if st.inputs.is_null()
             || st.binding.store.is_null()
             || st.has_lookup
@@ -546,10 +535,11 @@ unsafe fn two_cd_filter_rs(
     }
 }
 pub unsafe fn call_elem_live_subtract(
-    ctx: &CTwoPreaggCtx,
+    ctx: &mut CTwoPreaggCtx,
+    rollup_dicts: Option<&mut [CSiftKeyDict]>,
     o: &GranuleOffer<'_>,
     cd: *const CSiftPreaggCubeDesc,
-    dicts: &[CSiftKeyDict],
+
     reads: &crate::preagg::core::CSiftPreaggReads,
     gran: &mut sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran,
 ) -> Result<bool, sift_host::SiftError> {
@@ -559,15 +549,15 @@ pub unsafe fn call_elem_live_subtract(
         two_cd_filter_rs(ctx, o, cd, reads, &mut att_bloom, &mut inputs)?;
         let subtracted = crate::preagg::live::elem::elem_live_subtract_rs(
             ctx.pb.stored.as_mut(),
-            ctx.pb.record,
+            ctx.pb.record.as_ref(),
             o,
             cd.as_ref(),
-            dicts.as_ptr(),
+            rollup_dicts.unwrap_or(&mut ctx.pb.dict),
             ctx.part_cx.as_ref(),
-            ptr::from_ref(reads).cast(),
+            reads,
             att_bloom,
-            inputs.cast(),
-            ptr::from_mut(gran).cast(),
+            inputs.as_ref(),
+            gran,
         );
         if !inputs.is_null() && ctx.pb.stored.as_ref().is_none_or(|st| inputs != st.inputs) {
             crate::preagg::core::host::pg_bms_free(inputs.cast_mut());

@@ -627,9 +627,8 @@ pub(crate) unsafe fn fill_one_col_impl(
             let cr = &mut sr.cols[iu];
             let buf = ensure_col_buf(cx, cr)?;
             cr.vec = CSiftVec::from_parts(CSiftVecParts { data: buf.as_ptr().cast(), len: 0, ..cr.vec.parts() })?;
-            if let Some(head) = views.get(cr.leaf as usize).map(|v| &*v.as_ptr()) {
-                let words = mask;
-                fill_datum(cr, head, off, n, batch_cx.as_ref(), words)?;
+            if let Some(cols) = views.get(cr.leaf as usize..).filter(|cols| !cols.is_empty()) {
+                fill_datum(cr, cols, off, n, batch_cx.as_ref(), mask)?;
             }
         } else {
             let rows = if sr.cols[iu].jmember > 0 {

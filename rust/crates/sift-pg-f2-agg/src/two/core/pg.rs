@@ -1,4 +1,4 @@
-pub(crate) use crate::common::{sift_f2agg_mcxt_create, two_preagg_try_granule};
+pub(crate) use crate::common::sift_f2agg_mcxt_create;
 pub(crate) use crate::leaf::ops::{
     sift_f2pg_two_agg_force, sift_f2pg_two_agg_par_meta, sift_f2pg_two_bind_filter_clause, sift_f2pg_two_cache_close,
     sift_f2pg_two_chunk_cx, sift_f2pg_two_col_def_is_wide, sift_f2pg_two_derived_meta,
@@ -29,7 +29,6 @@ use sift_pg_f2_storage::host::GranuleOffer;
 pub(crate) use sift_pg_f2_storage::storage::build::hooks::sift_f2d_granule_rows;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
 sift_pg_base::pg_extern! {
-    pub(crate) fn sift_f2pg_two_shared_try_whole_cb(arg: *mut c_void, o: &GranuleOffer<'_>) -> bool;
     pub(crate) fn sift_f2pg_two_shared_try_gran_cb(arg: *mut c_void, o: &GranuleOffer<'_>) -> bool;
     pub(crate) fn sift_f2pg_two_shared_flush_all_cb(arg: *mut c_void);
 }
@@ -75,7 +74,12 @@ pub(crate) unsafe fn sift_preagg_bind_same_layout(layout: &CSiftPreaggBindLayout
 }
 #[inline]
 pub(crate) unsafe fn sift_preagg_bind_save_layout(layout: *mut CSiftPreaggBindLayout, pp: *const CPreaggPart) {
-    unsafe { crate::preagg::core::source::sift_preagg_bind_save_layout(layout, pp.cast()) };
+    unsafe {
+        crate::preagg::core::source::sift_preagg_bind_save_layout(
+            &mut *layout,
+            pp.cast::<crate::preagg::core::abi::CSiftPreaggPart>().as_ref(),
+        )
+    };
 }
 #[inline]
 pub(crate) unsafe fn sift_part_open_desc(

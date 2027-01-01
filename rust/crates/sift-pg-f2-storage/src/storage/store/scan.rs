@@ -16,7 +16,7 @@ use super::types::{
     SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SIFT_PARTENTRY_HAS_COL_DELTA, cd_att_bit, pg_alloc, pg_alloc0,
     pg_check_interrupts, pg_free, pin_gdir, run_store,
 };
-use super::types_scan::{BatchSink, DeltaReader, Flush, PendingLookup};
+use super::types_scan::{BatchSink, Flush, PendingLookup};
 use crate::f2::manifest::mf::io::CSiftSourcePage;
 use crate::f2::manifest::mf::rt_parts::{sift_source_begin, source_next_inner};
 use crate::f2::storage::abi::base::CColPred;
@@ -242,15 +242,14 @@ unsafe fn morsel_part(s: &mut CSiftStoreScan, refp: &CSiftParPartRef) -> Result<
             let (cd_buf, cd_off) = if refp.cd_view_off != 0 {
                 if !m.view.is_null() {
                     (m.view.cast_mut().cast(), refp.cd_view_off)
-                } else if m.cdview.function.is_some() {
-                    if !m.cdview_buf.is_null() {
-                        pg_free(m.cdview_buf);
-                        m.cdview_buf = ptr::null_mut();
+                } else if let Some(spool) = m.cdview {
+                    if let Some(buf) = m.cdview_buf.take() {
+                        pg_free(buf.as_ptr().cast());
                     }
-                    let rd_view =
-                        super::op_dispatch_scan::read_delta(m.cdview, &*(*s_ptr).cx, u64::from(refp.cd_view_off))?;
-                    m.cdview_buf = rd_view;
-                    (m.cdview_buf, 0)
+                    let buf =
+                        crate::storage::root::scan::par_host::read_cdview(spool, refp.cd_view_off, &*(*s_ptr).cx)?;
+                    m.cdview_buf = Some(buf);
+                    (buf.as_ptr().cast(), 0)
                 } else {
                     (ptr::null_mut(), 0)
                 }
@@ -505,12 +504,13 @@ pub unsafe fn sift_f2_store_scan_sink(oref: &CSiftStoreScanOpts, sink: BatchSink
         });
     }
 }
-pub unsafe fn sift_f2_store_morsel_set_cdview(scan: &mut CSiftStoreScan, reader: DeltaReader) {
-    unsafe {
-        if let Some(m) = scan.morsel.as_mut() {
-            m.cdview = reader;
-        }
-    }
+pub unsafe fn sift_f2_store_morsel_set_cdview(
+    scan: &mut CSiftStoreScan,
+    spool: ptr::NonNull<sift_abi::handles::SiftSpool>,
+) -> Result<(), SiftError> {
+    let m = unsafe { scan.morsel.as_mut() }.ok_or_else(|| SiftError::invariant("missing table morsel"))?;
+    m.cdview = Some(spool);
+    Ok(())
 }
 pub unsafe fn sift_f2_store_morsel_stream(s: &mut CSiftStoreScan, lookup: PendingLookup) {
     unsafe {

@@ -5,8 +5,8 @@ use crate::preagg::cost_hdr::{
 };
 use crate::preagg::elem_month::SIFT_PREAGG_MAX_DIMS;
 use crate::two::core::abi::{
-    CSiftAggBound, CSiftPreaggFamilyMeta, CSiftPreaggIndexSpecPrefix, TWO_CFAM_CAL_DAY, TWO_CFAM_CAL_MONTH,
-    TWO_F24_CUBE_FAMILY_META, TWO_MAX_CUBES, TWO_PG_BLCKSZ, TWO_PG_DATEOID, TWO_PG_TIMESTAMPOID, TWO_PG_TIMESTAMPTZOID,
+    CSiftAggBound, CSiftPreaggIndexSpecPrefix, TWO_CFAM_CAL_DAY, TWO_CFAM_CAL_MONTH, TWO_F24_CUBE_FAMILY_META,
+    TWO_MAX_CUBES, TWO_PG_BLCKSZ, TWO_PG_DATEOID, TWO_PG_TIMESTAMPOID, TWO_PG_TIMESTAMPTZOID,
 };
 use crate::two::core::pg::{
     sift_f2pg_two_agg_force, sift_f2pg_two_derived_meta, sift_f2pg_two_list_copy, sift_f2pg_two_list_free,
@@ -176,15 +176,15 @@ unsafe fn arm_best_stored_candidate(
     arm_pages: &mut f64,
     arm_month_only: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut meta = [0u8; 432];
-    let mut syn = [0u8; 3176];
+    let mut meta: crate::preagg::core::abi::CSiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
+    let mut syn: sift_pg_f2_scope::preagg::corr::SiftPreaggCostSynopsisC = sift_pg_base::zero::FromZeros::new_zeroed();
     let (mut has_syn, mut guarded, mut total_blocks) = (false, false, 0.0);
     let (mut meta_slab_end, mut compat_flags) = (0.0, 0u64);
     unsafe {
         sift_f2pg_two_derived_meta(
             drel,
-            meta.as_mut_ptr().cast(),
-            syn.as_mut_ptr().cast::<c_void>(),
+            ptr::from_mut(&mut meta).cast(),
+            ptr::from_mut(&mut syn).cast::<c_void>(),
             &mut has_syn,
             &mut guarded,
             &mut total_blocks,
@@ -193,30 +193,15 @@ unsafe fn arm_best_stored_candidate(
         )?;
         let mut header = SiftDerivedLinkHeader::default();
         let mut cubes: CPreaggCubeStatsCache = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut hit = false;
         let mut month_only = false;
         let res = (|| -> Result<(), sift_host::SiftError> {
-            sift_rs_agg_preagg_cached_header(
-                &*drel.cast(),
-                meta.as_ptr().cast(),
-                if has_syn { syn.as_ptr().cast() } else { ptr::null() },
-                (&raw mut header).cast(),
-                &mut cubes,
-                &mut hit,
-            )?;
+            sift_rs_agg_preagg_cached_header(&*drel.cast(), &meta, has_syn.then_some(&syn), &mut header, &mut cubes)?;
             if (compat_flags & TWO_F24_CUBE_FAMILY_META) != 0 {
-                let mut fm: CSiftPreaggFamilyMeta = sift_pg_base::zero::FromZeros::new_zeroed();
-                let mut has_fm = false;
-                sift_rs_agg_preagg_cached_family_meta(
-                    &*drel.cast(),
-                    meta.as_ptr().cast(),
-                    false,
-                    (&raw mut fm).cast(),
-                    &mut has_fm,
-                )?;
-                if has_fm {
+                let mut fm: sift_pg_f2_scope::preagg::meta::SiftPreaggFamilyMeta =
+                    sift_pg_base::zero::FromZeros::new_zeroed();
+                if sift_rs_agg_preagg_cached_family_meta(&*drel.cast(), &meta, false, &mut fm)? {
                     let (mut saw_m, mut has_d) = (false, false);
-                    let nc = usize::from(fm.ncubes).min(TWO_MAX_CUBES);
+                    let nc = usize::from(fm.hdr.ncubes).min(TWO_MAX_CUBES);
                     for k in 0..nc {
                         if (fm.cube[k].cal_transforms & TWO_CFAM_CAL_DAY) != 0 {
                             has_d = true;
@@ -416,11 +401,12 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                         if route_share > 0.0 && route_share < 1.0 { range_share.max(route_share) } else { range_share };
                     let mut stream_blocks = (sift_f2pg_two_rel_nblocks(base)? * block_share).max(1.0);
                     if let Some(index) = index {
-                        let mut meta = [0u8; 432];
+                        let mut meta: crate::preagg::core::abi::CSiftColMetaPageData =
+                            sift_pg_base::zero::FromZeros::new_zeroed();
                         let (mut btotal, mut slab_end) = (0.0f64, 0.0f64);
                         sift_f2pg_two_derived_meta(
                             index.as_ptr().cast(),
-                            meta.as_mut_ptr().cast(),
+                            ptr::from_mut(&mut meta).cast(),
                             ptr::null_mut(),
                             ptr::null_mut(),
                             ptr::null_mut(),

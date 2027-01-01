@@ -3,14 +3,14 @@ use super::par_batch::{two_preagg_batch_acquire_cx, two_preagg_batch_return_cx};
 use crate::common::{call_eb, finish_out};
 use crate::map::cohort_kmap::two_preagg_filter_cells;
 use crate::preagg::cells::view::PreaggCells;
-use crate::preagg::dist::{cell_mode, dist_zones_ok, sift_agg_preagg_elem_cal_ok, sift_agg_preagg_elem_verify_cells};
+use crate::preagg::dist::{CellFilter, cell_mode, dist_zones_ok, sift_agg_preagg_elem_cal_ok};
+use crate::preagg::elem::PredicatePass;
 use crate::preagg::elem::dicts::dist_sets_ok;
 use crate::preagg::elem::sift_agg_preagg_preds_pass_or_partial;
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, CSiftPreaggMonthPlan, sift_agg_preagg_partial_months};
 use crate::two::core::abi::{
-    CTwoPreaggCtx, TWO_DERIVED_BATCH_CD, TWO_GDESC_HAS_PREAGG, TWO_MAX_AGGS, TWO_PAG_WIRE_SOA, TWO_PPASS_FULL,
-    TWO_PPASS_NONE, TWO_PREAGG_DEAD_MAX, TWO_SEC_DERIVED_LIST, dead_baked, gran_nulls_all_have,
-    gran_nulls_none_have_mask, reads_for_aggs, stored_slot,
+    CTwoPreaggCtx, TWO_DERIVED_BATCH_CD, TWO_GDESC_HAS_PREAGG, TWO_MAX_AGGS, TWO_PAG_WIRE_SOA, TWO_PREAGG_DEAD_MAX,
+    TWO_SEC_DERIVED_LIST, dead_baked, gran_nulls_all_have, gran_nulls_none_have_mask, reads_for_aggs, stored_slot,
 };
 use crate::two::core::comp::{
     two_preagg_entity_gran_ok, two_preagg_pair_gran_ok, two_preagg_pair_note_gran, two_preagg_verify_ext_gran,
@@ -48,28 +48,24 @@ unsafe fn prep_partial_months(
     date_leaf: c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if !sift_agg_preagg_elem_cal_ok(
-            o,
-            ctx.month_leaf,
-            &mut ctx.pb.pbind,
-            &mut ctx.pb.eb,
-            &mut ctx.has_const_month,
-            &mut ctx.const_month,
-        ) {
+        let mut month = None;
+        if !sift_agg_preagg_elem_cal_ok(o, ctx.month_leaf, &ctx.pb.pbind, &mut ctx.pb.eb, &mut month)? {
             return Ok(false);
         }
+        ctx.has_const_month = month.is_some();
+        ctx.const_month = month.unwrap_or_default();
         let u = &*ctx.u;
         if !sift_agg_preagg_partial_months(
             o,
             McxtRef::from_raw(ctx.pcx),
             &*cd,
             sift_pg_base::guard::opt_slice(u.ps.pred, u.ps.npred.max(0) as usize),
-            ctx.pb.eb.pred_dim,
+            sift_pg_base::guard::opt_slice(ctx.pb.eb.pred_dim, u.ps.npred.max(0) as usize),
             ctx.range_table(),
             ctx.range_leaf,
             &ctx.rpay[..(&*ctx.outer_spec).keys.len()],
-            (&raw mut ctx.pb.pbind).cast(),
-            (&raw const ctx.pb.eb).cast(),
+            &mut ctx.pb.pbind,
+            &ctx.pb.eb,
             month_dim,
             date_leaf,
             &mut ctx.match_rows,
@@ -101,21 +97,17 @@ unsafe fn two_preagg_try_cube(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry
             let u = &*ctx.u;
             (u.ps.pred, u.ps.npred)
         };
-        let mut pm_dim = -1;
-        let mut pm_leaf = -1;
         let ppass = sift_agg_preagg_preds_pass_or_partial(
             o,
             McxtRef::from_raw(ctx.pcx),
             sift_pg_base::guard::opt_slice(u_pred, u_npred.max(0) as usize),
-            ctx.psets.cast(),
-            ctx.pb.eb.pred_dim,
+            sift_pg_base::guard::opt_slice_mut(ctx.psets.cast(), u_npred.max(0) as usize),
+            sift_pg_base::guard::opt_slice(ctx.pb.eb.pred_dim, u_npred.max(0) as usize),
             cd.as_ref(),
             &mut ctx.pb.pbind,
             allow_partial,
-            &mut pm_dim,
-            &mut pm_leaf,
         )?;
-        if ppass == TWO_PPASS_NONE {
+        if ppass == PredicatePass::Rejected {
             return Ok(false);
         }
         let (vet_p, vis_p) = {
@@ -135,7 +127,7 @@ unsafe fn two_preagg_try_cube(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry
         }
         let mut pruned = false;
         let nmatch;
-        if ppass == TWO_PPASS_FULL {
+        if ppass == PredicatePass::Full {
             let (dim, pays) = (ctx.range_table(), &ctx.rpay[..(&*ctx.outer_spec).keys.len()]);
             let (pb, eb, rows) = (&mut ctx.pb.pbind, &mut ctx.pb.eb, &mut ctx.match_rows);
             let mode =
@@ -157,6 +149,7 @@ unsafe fn two_preagg_try_cube(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry
                 nmatch = 0;
             }
         } else {
+            let PredicatePass::PartialMonth { dim: pm_dim, leaf: pm_leaf } = ppass else { return Ok(false) };
             if !prep_partial_months(ctx, o, cd, pm_dim, pm_leaf)? {
                 return Ok(false);
             }
@@ -274,7 +267,7 @@ unsafe fn two_preagg_try_cube(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry
                     ctx.pb.has_dist,
                     (cdr.flags & SIFT_PCUBE_PER_FACT) != 0,
                 );
-                if !crate::two::core::abi::call_elem_live_subtract(ctx, o, cd, &ctx.pb.dict, &reads, &mut gran)? {
+                if !crate::two::core::abi::call_elem_live_subtract(ctx, None, o, cd, &reads, &mut gran)? {
                     gran.ncells = 0;
                 }
             }
@@ -282,19 +275,10 @@ unsafe fn two_preagg_try_cube(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry
                 return Ok(false);
             }
             let has_month = ctx.ext.as_ref().map_or(plan.month_key_idx >= 0, |e| e.has_month);
-            if !two_preagg_entity_gran_ok(ctx, o)
-                || !sift_agg_preagg_elem_verify_cells(
+            if !two_preagg_entity_gran_ok(ctx, o)?
+                || !CellFilter::two(ctx, sift_pg_base::guard::opt_slice(u_pred, u_npred.max(0) as usize)).verify(
                     o,
-                    sift_pg_base::guard::opt_slice(u_pred, u_npred.max(0) as usize),
-                    &*cd,
-                    &ctx.pb.dict,
-                    (&raw const gran).cast(),
-                    &mut ctx.pb.pbind,
-                    &mut ctx.pb.eb,
-                    ctx.psets.cast(),
-                    ctx.pb.key_dim,
-                    ctx.pb.is_list,
-                    ctx.use_vq_cells,
+                    PreaggCells::new(&gran, &*cd),
                     has_month && !ctx.has_const_month,
                 )?
             {
@@ -319,18 +303,18 @@ unsafe fn two_preagg_try_cube(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry
                     })?
                     .cast::<u32>();
                 }
-                let ns = two_preagg_filter_cells(ctx, o, &*cd, gran.cells, gran.ncells, p, s)?;
+                let ns = two_preagg_filter_cells(ctx, o, PreaggCells::new(&gran, &*cd), p, s)?;
                 (p, s, ns)
             };
             let dist_ok = !ctx.pb.has_dist || {
                 let (na, sel) = (plan.naggs.max(0) as usize, (!sel.is_null()).then(|| opt_slice(sel, nsel as usize)));
                 let (pb, stored) = (&mut ctx.pb, PreaggCells::new(&gran, &*cd));
-                dist_zones_ok(&*o, &pb.aggs[..na], &pb.pbind, &mut pb.dist_zones, &mut pb.dist_zones_done)
+                dist_zones_ok(&*o, &pb.aggs[..na], &pb.pbind, &mut pb.dist_zones, &mut pb.dist_zones_done)?
                     && dist_sets_ok(stored, sel, &pb.aggs[..na], true)
             };
             if !dist_ok
                 || !two_preagg_verify_ext_gran(ctx, o, cd, &gran, nmatch, sel, nsel, subtract, star)?
-                || !two_preagg_verify_jexpr_gran(ctx, o)
+                || !two_preagg_verify_jexpr_gran(ctx, o)?
                 || !two_preagg_verify_month_unit(
                     ctx,
                     cd,

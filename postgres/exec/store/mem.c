@@ -203,21 +203,6 @@ SiftStatus sift_pg_f2store_fold_cells(void *p_0, void *p_2, void *p_3, uint32 w_
 		SiftAggPreagg *pa = (SiftAggPreagg *) p_0;
 		(pa->fold_cells = (int *) p_2, pa->fold_acc = (AggAcc *) p_3, (void) (pa->fold_cap = w_1));
 	); }
-SiftStatus sift_pg_f2store_builtin_ctzll(void *p_1, uint64 u_0, uint32 w_1, int32 s_1, bool b_0, bool b_1, bool b_2, bool b_3, SiftErrBuf *err) { SIFT_LEAF_TRY(PartBind *pb = (PartBind *) p_1;
-				  pb->has_cond_stream |= b_0,
-				  b_1 ? (pb->agg[s_1] = (AggBind){.src = ASRC_RESIDUAL, .idx = __builtin_ctzll(u_0), .leaf = -1}, 0)
-					  : 0,
-				  b_2 ? (pb->eval_fclause_mask |= u_0) : 0, b_3 ? (pb->residual_fclause_mask |= u_0) : 0,
-				  pb->agg_cell_mode[s_1] = (uint8) w_1;
-	); }
-SiftStatus sift_pg_f2store_map_dim(void *p_1, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		PartBind   *pb = (PartBind *) p_1;
-		(void) (pb->map_dim = s_1);
-	); }
-SiftStatus sift_pg_f2store_agg(void *p_1, void *p_2, int32 s_1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		PartBind   *pb = (PartBind *) p_1;
-		(void) (pb->agg[s_1].member = (const char *) p_2);
-	); }
 SiftStatus sift_pg_f2store_star_key_dim(void **p_0, void **p_1, uint32 *w_0, int32 *s_0, int32 *s_1, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(SiftAggPreagg *pa = (SiftAggPreagg *) (*p_0);
 	PartBind *pb = (PartBind *) (*p_1);
@@ -340,10 +325,6 @@ SiftStatus sift_pg_f2store_kind(void **p_0, void **p_1, int64 *i_0, uint32 *w_0,
 											  (void) 0;
 										  })));
 }
-SiftStatus sift_pg_f2store_set(void *p_0, void *p_1, uint32 w_1, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY(memset(p_1, 0, sizeof(SiftColValue)),
-				  b_0 ? (void) (((SiftColValue *) p_1)->v.i = ((const SiftPred *) p_0)->set.values[w_1].i)
-					  : (void) (((SiftColValue *) p_1)->v.f = ((const SiftPred *) p_0)->set.values[w_1].f));
-}
 SiftStatus sift_pg_f2store_col_def_is_wide(void **p_0, bool *b_0, bool *b_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (({
 		bool result_b0 = sift_col_def_is_wide((const SiftColDef *) (*p_0));
 		bool result_b1 = sift_col_def_has_path((const SiftColDef *) (*p_0));
@@ -418,9 +399,6 @@ SiftStatus sift_pg_f2store_agg_key_bin_107_0(void **p_0, uint64 u_0, SiftErrBuf 
 SiftStatus sift_pg_f2store_agg_correction_view_107_0(void *p_0, void *p_1, void **p_2, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (*(SiftGranuleView *) (*p_2) = sift_agg_correction_view((const SiftF2GranOffer *) p_0, (const bool *) p_1))); }
 SiftStatus sift_pg_f2store_preagg_cond_open(void **p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_preagg_cond_open((Relation) (*p_0), (const SiftPart *) p_1))); }
 SiftStatus sift_pg_f2store_preagg_cd_read(void **p_0, void *p_1, void *p_2, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_preagg_cd_read((Relation) (*p_0), (const SiftDerivedRecord *) p_1, (const SiftPart *) p_2))); }
-SiftStatus sift_pg_f2store_preagg_cd_granule_digest(void *p_0, void *p_1, void *p_2, void **p_3, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) (*(SiftPreaggCdDigest *) (*p_3) = sift_preagg_cd_granule_digest(
-							  p_0, u_0, (const Bitmapset *) p_1, (const SiftF2Store *) p_2)));
-}
 SiftStatus sift_pg_f2store_preagg_packed_dv(void **p_0, void *p_1, void *p_2, void *p_3, uint64 u_0, uint64 u_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_preagg_packed_dv((*p_0), p_1, p_2, (uint32) u_0, u_1,
 																  (const SiftGranuleDesc *) p_3)));
 }

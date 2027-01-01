@@ -230,7 +230,7 @@ unsafe fn flush_direct_batch(
     }
     let (mr, g, set0) = (&mut *ctx.mr, ctx.g, ctx.set0);
     unsafe {
-        put_dict_vals(&mr.dv, dict, &ctx.pending, 0)?;
+        put_dict_vals(&mr.dv, dict.as_ref(), &ctx.pending, 0)?;
         ctx.pending.clear();
         if ctx.rc.nk > 0 {
             let group = &mut *g;
@@ -447,10 +447,10 @@ impl<'a> DistDirectCtx<'a, '_> {
                 self.fused_buf.prep_arms(arms);
                 for ri in 0..self.active_cis.len() {
                     let ci = self.active_cis[ri];
-                    let nv = dist_values_buf_rs(self.refs[ri], self.bufs[ri], self.mr.dvals, cap)?;
+                    let nv = dist_values_buf_rs(self.refs[ri], self.bufs[ri], self.mr.dvals.0, cap)?;
                     let s0 = self.rc.cell_off[ci] as usize;
                     let s1 = self.rc.cell_off[ci + 1] as usize;
-                    let vals = opt_slice(self.mr.dvals, nv as usize);
+                    let vals = opt_slice(self.mr.dvals.0, nv as usize);
                     for &slot in &self.rc.slots[s0..s1] {
                         let gid = (*slot).ext_idx;
                         let mut rest = vals;
@@ -484,8 +484,8 @@ impl<'a> DistDirectCtx<'a, '_> {
             }
             for ri in 0..self.active_cis.len() {
                 let ci = self.active_cis[ri];
-                let nv = dist_values_buf_rs(self.refs[ri], self.bufs[ri], self.mr.dvals, cap)?;
-                let vals = opt_slice(self.mr.dvals, nv as usize);
+                let nv = dist_values_buf_rs(self.refs[ri], self.bufs[ri], self.mr.dvals.0, cap)?;
+                let vals = opt_slice(self.mr.dvals.0, nv as usize);
                 push_direct_vals(self, aggs, dict, vals, ci)?;
             }
             Ok(())

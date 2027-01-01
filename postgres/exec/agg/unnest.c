@@ -53,9 +53,8 @@ static inline void sift_batch_iter_init(SiftBatchIter *it, const SiftBatchSel *b
 #define sift_rs_agg_spec_range_days ((SiftStatus (*)(PlannerInfo *, RelOptInfo *, Relation, Relation, const SiftAggSpec *, double *, double *, double *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[58])
 #define sift_rs_derived_list_bind_part ((SiftStatus (*)(SiftDerivedListBindCtx *, const SiftF2GranOffer *, Relation, const SiftPart *, const SiftPreaggStored *, const SiftDerivedRecord *, SiftDerivedListPart **, SiftErrBuf *)) sift_vtbl_f2_agg_host[62])
 #define sift_rs_derived_list_granule_current ((SiftStatus (*)(SiftDerivedListBindCtx *, SiftDerivedListPart *, const SiftF2GranOffer *, const SiftDerivedRecord *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[63])
-#define sift_rs_two_preagg_try_granule ((SiftStatus (*)(void *, const SiftF2GranOffer *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[66])
-#define sift_rs_two_preagg_batch_flush ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_f2_agg_host[65])
-#define sift_rs_two_shared_try_whole_cb ((SiftStatus (*)(void *, const SiftF2GranOffer *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[54])
+#define sift_rs_two_preagg_try_granule ((SiftStatus (*)(void *, const SiftF2GranOffer *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[54])
+#define sift_rs_two_preagg_batch_flush ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_f2_agg_host[45])
 #define sift_rs_two_shared_try_gran_cb ((SiftStatus (*)(void *, const SiftF2GranOffer *, bool *, SiftErrBuf *)) sift_vtbl_f2_agg_host[55])
 #define sift_rs_two_shared_flush_all_cb ((SiftStatus (*)(void *, SiftErrBuf *)) sift_vtbl_f2_agg_host[57])
 #define sift_rs_unnest_open_run ((SiftStatus (*)(UnRun *, const SiftAggSpec *, SiftAggGroup *, SiftAggRows *, Relation, Relation, ScanKey, int32, Snapshot, SiftAggScanStats *, SiftAggStarRun *, SiftErrBuf *)) sift_vtbl_f2_scope_host_pg[113])
@@ -311,7 +310,6 @@ bool sift_agg_spec_range_days(PlannerInfo *rt, RelOptInfo *rl, Relation h, Relat
 }
 bool sift_derived_list_granule_current(SiftDerivedListBindCtx *l, SiftDerivedListPart *lk, const SiftF2GranOffer *o, const SiftDerivedRecord *r) { F2C_BOOL_TRAMP(NULL, sift_rs_derived_list_granule_current(l, lk, o, r, &_ok, &_sift_eb)); }
 bool two_preagg_try_granule(void *a, const SiftF2GranOffer *o) { F2C_BOOL_TRAMP(NULL, sift_rs_two_preagg_try_granule(a, o, &_ok, &_sift_eb)); }
-bool sift_f2pg_two_shared_try_whole_cb(void *a, const SiftF2GranOffer *o) { F2C_BOOL_TRAMP(NULL, sift_rs_two_shared_try_whole_cb(a, o, &_ok, &_sift_eb)); }
 bool sift_f2pg_two_shared_try_gran_cb(void *a, const SiftF2GranOffer *o) { F2C_BOOL_TRAMP(NULL, sift_rs_two_shared_try_gran_cb(a, o, &_ok, &_sift_eb)); }
 void two_preagg_batch_flush(void *a) { SIFT_RS_CALL(NULL, sift_rs_two_preagg_batch_flush(a, &_sift_eb)); }
 void sift_f2pg_two_shared_flush_all_cb(void *a) { SIFT_RS_CALL(NULL, sift_rs_two_shared_flush_all_cb(a, &_sift_eb)); }

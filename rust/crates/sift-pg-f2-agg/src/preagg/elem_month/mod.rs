@@ -119,7 +119,7 @@ use crate::preagg::elem::is_month_dim;
 const fn is_any_month_dim(kind: u8) -> bool {
     kind == SIFT_PDIM_MONTH || kind == SIFT_PDIM_DATE_MONTH || kind == SIFT_PDIM_TS_MONTH
 }
-use crate::preagg::dist::{is_date_day_dim, trunc_is_date};
+use crate::preagg::dist::is_date_day_dim;
 #[inline]
 pub(crate) const fn day_is_month_start(day: i64) -> bool {
     day >= SIFT_PAG_MONTH_DAY_MIN
@@ -168,7 +168,7 @@ pub unsafe fn sift_agg_preagg_find_date_span(
     lo_idx_out: &mut c_int,
     hi_idx_out: &mut c_int,
     date_leaf_out: &mut c_int,
-    split_out: *mut CSiftPreaggMonthDaySplit,
+    split_out: &mut CSiftPreaggMonthDaySplit,
 ) -> bool {
     unsafe {
         let Some(schema) = schema.filter(|_| preds.len() >= 2) else {

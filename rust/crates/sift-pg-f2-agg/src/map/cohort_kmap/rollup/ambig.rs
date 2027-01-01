@@ -8,8 +8,9 @@ use crate::consts::{
 };
 use crate::leaf::pg::{CSiftLazyGranule, key_row_present};
 use crate::leaf::pg_context::{sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open};
+use crate::preagg::cells::view::PreaggCells;
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
-use crate::two::core::abi::{CTwoPreaggCtx, NullSubBinOverride, TWO_MAX_AGGS, pag_group};
+use crate::two::core::abi::{CTwoPreaggCtx, NullSubBinOverride, TWO_MAX_AGGS};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::HostLookupCache;
@@ -197,7 +198,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
         let mut cell_scalar_targets: Vec<Vec<TargetVal<'_>>> = Vec::with_capacity(ambig.len());
         let mut cell_elem_targets: Vec<Vec<TargetVal<'_>>> = Vec::with_capacity(ambig.len());
         for ac in ambig {
-            let grp = &*pag_group(cdr, gr.cells, ac.cell);
+            let grp = PreaggCells::new(gr, cdr).get(ac.cell).header();
             let mut st = Vec::with_capacity(scalar_plans.len());
             for &sp in &scalar_plans {
                 let Some(tv) = resolve_target(sp.dim(), sp.is_str(), grp, &ctx.pb.dict) else {

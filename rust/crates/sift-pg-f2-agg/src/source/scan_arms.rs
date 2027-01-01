@@ -4,7 +4,7 @@ use crate::leaf::pg::{
     CF2Batch, CSiftStoreScanOpts, sift_f2as_pg_agg_arms_scan_run, sift_f2as_pg_agg_clause_eval,
     sift_f2as_pg_agg_fuse_dispatch, sift_f2as_pg_agg_scan_end, sift_f2as_pg_agg_scan_set_bound,
     sift_f2as_pg_agg_scope_router, sift_f2as_pg_agg_store_key_preds, sift_f2as_pg_arms_sink_fn, sift_f2as_pg_err_raise,
-    sift_f2as_pg_filter_pred_zone_leaf, sift_f2as_pg_store_open, sift_f2as_pg_store_scan_sink,
+    sift_f2as_pg_store_open, sift_f2as_pg_store_scan_sink,
 };
 use crate::preagg::core::abi::CSiftStoreQuals;
 use crate::scan::fill::ScanSchema;
@@ -210,10 +210,14 @@ unsafe fn gate_pred_to_col(
     out: &mut CColPred,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut leaf = -1i32;
-        if !sift_f2as_pg_filter_pred_zone_leaf(spec, first, schema, ptr::from_ref(pred).cast(), &mut leaf) {
+        let Some(leaf) = crate::preagg::filter::zone::filter_pred_leaf(
+            &*ptr::from_ref(spec).cast(),
+            |att| Some(*first.offset(att as isize)),
+            crate::leaf::ops::schema_defs(ptr::from_ref(schema).cast()),
+            pred,
+        ) else {
             return Ok(false);
-        }
+        };
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         out.col = leaf;
         match pred.op {

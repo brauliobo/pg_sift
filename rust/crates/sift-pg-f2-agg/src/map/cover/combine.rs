@@ -15,7 +15,9 @@ use crate::map::month_day::{
 use crate::map_helpers::{map_date_day_dim, map_ensure_part_exc, map_month_dim};
 use crate::preagg::dist::bind::sift_agg_preagg_elem_cal_ok;
 use crate::preagg::dist::sift_agg_preagg_zone_const_part_ok;
-use crate::preagg::elem::preds::{sift_agg_preagg_preds_pass_dims, sift_agg_preagg_preds_unusable_in_part};
+use crate::preagg::elem::preds::{
+    PredicatePass, sift_agg_preagg_preds_pass_or_partial, sift_agg_preagg_preds_unusable_in_part,
+};
 use crate::preagg::elem::range::{match_periods, sift_agg_preagg_load_range_zone};
 use crate::preagg::elem_month::{
     CSiftPreaggMonthDaySplit, sift_agg_preagg_cube_is_day_for_leaf, sift_agg_preagg_cube_is_month_for_leaf,
@@ -81,30 +83,26 @@ pub(super) unsafe fn bind_payload_cb_rs(
         let pp = &*mr.pb.pp;
         let cd = &pp.cube[mr.pb.cube as usize];
         let preds = mr_u.preds();
-        let (psets, pred_dim) = (mr.psets.cast(), mr.pb.eb.pred_dim);
-        let (bcx, pbind) = (mr.bcx, ptr::addr_of_mut!(mr.pb.pbind).cast());
-        let verdict =
-            sift_agg_preagg_preds_pass_dims(o, McxtRef::from_raw(bcx), preds, psets, pred_dim, Some(cd), pbind)
-                .and_then(|pass| {
-                    let unusable =
-                        !pass && sift_agg_preagg_preds_unusable_in_part(o, preds, psets, pred_dim, Some(cd), pbind)?;
-                    Ok((pass, unusable))
-                });
-        let (pass, unusable) = verdict?;
+        let psets = sift_pg_base::guard::opt_slice_mut(mr.psets.cast(), preds.len());
+        let pred_dim = sift_pg_base::guard::opt_slice(mr.pb.eb.pred_dim, preds.len());
+        let pbind = &mut mr.pb.pbind;
+        let pass = sift_agg_preagg_preds_pass_or_partial(
+            o,
+            McxtRef::from_raw(mr.bcx),
+            preds,
+            psets,
+            pred_dim,
+            Some(cd),
+            pbind,
+            false,
+        )? == PredicatePass::Full;
         if !pass {
-            if unusable {
+            if sift_agg_preagg_preds_unusable_in_part(o, preds, psets, pred_dim, Some(cd), pbind, false)? {
                 mark_stored_part_rejected(mr, stored);
             }
             return Ok(false);
         }
-        if !sift_agg_preagg_elem_cal_ok(
-            o,
-            mr.month_leaf,
-            ptr::addr_of_mut!(mr.pb.pbind).cast(),
-            ptr::addr_of_mut!(mr.pb.eb).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        ) {
+        if !sift_agg_preagg_elem_cal_ok(o, mr.month_leaf, &mr.pb.pbind, &mut mr.pb.eb, &mut None)? {
             return Ok(false);
         }
         let mut pruned = false;
@@ -112,7 +110,7 @@ pub(super) unsafe fn bind_payload_cb_rs(
         if !dim_ok {
             for i in 0..(mr.dim_ctx.nreq.max(0) as usize) {
                 if mr.pb.db.req[i].dim < 0
-                    && !sift_agg_preagg_zone_const_part_ok(o, mr.dim_ctx.req[i].raw_leaf, mr.pb.db.req[i].phys_leaf)
+                    && !sift_agg_preagg_zone_const_part_ok(o, mr.dim_ctx.req[i].raw_leaf, mr.pb.db.req[i].phys_leaf)?
                 {
                     mark_stored_part_rejected(mr, stored);
                     break;
@@ -196,22 +194,11 @@ unsafe fn load_range_zone_rs(
             return Ok(false);
         }
         map_ensure_part_exc(mr, o)?;
-        let mut part_z = SiftZone::default();
-        let (mut z, mut empty) = (ptr::null(), false);
-        if !sift_agg_preagg_load_range_zone(
-            o,
-            phys,
-            ptr::addr_of_mut!(mr.part_preds).cast(),
-            &mut part_z,
-            &mut z,
-            &mut empty,
-        ) || empty
-            || z.is_null()
-            || !zone_has_int_range(&*z)
-        {
+        let Some(zone) = sift_agg_preagg_load_range_zone(o, phys, &mut mr.part_preds)? else { return Ok(false) };
+        if zone.flags & sift_abi::format::SIFT_ZONE_NONE != 0 || !zone_has_int_range(&zone) {
             return Ok(false);
         }
-        *z_out = *z;
+        *z_out = zone;
         Ok(true)
     }
 }

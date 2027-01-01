@@ -274,7 +274,13 @@ pub(crate) unsafe fn map_sort_stored_rs(
             cal_date_source: mr.cal_date_source,
             _pad2: [0; 7],
         };
-        stored_sort(mr.stored.cast(), map_preagg_preferred(mr.run.spec()), Some(heap), base.cast(), &req)
+        stored_sort(
+            mr.stored.cast::<sift_abi::PgList>().as_mut(),
+            map_preagg_preferred(mr.run.spec()),
+            Some(heap),
+            base.cast::<sift_abi::HostRel>().as_ref(),
+            &req,
+        )
     }
 }
 pub(crate) unsafe fn map_bind_part_rs(

@@ -9,13 +9,14 @@ pub use sift_abi::agg::SIFT_VEC_LEN;
 pub use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_DV_SETTLED};
 pub use sift_f2_agg::preagg_abi_types::{
     CPgEnvState, CSiftDerivedPreaggCost, CSiftMapCubeCoverage, CSiftPreaggCostInput, CSiftPreaggCubeStats,
-    CSiftPreaggReads, CSiftRefusalCandidate,
+    CSiftRefusalCandidate,
 };
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{
     CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
 pub use sift_pg_agg_exec::shared::f2::preagg::CSiftAggPgItem;
+pub use sift_pg_f2_scope::preagg::delta::SiftPreaggReadsC as CSiftPreaggReads;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::meta::SiftPreaggFamilyMeta;
 pub use sift_pg_f2_storage::consts::{
@@ -30,7 +31,6 @@ pub use sift_pg_f2_storage::storage::abi::consts::{
 };
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
-use sift_pg_table::col::api::SiftColSchema;
 pub const SIFT_F24_CUBE_FAMILY_META: u64 = 1u64 << 43;
 pub const SIFT_F24_SOA_PAG2: u64 = 1u64 << 46;
 pub use crate::consts::SIFT_AM_PREAGG;
@@ -65,7 +65,7 @@ pub use sift_pg_f2_storage::consts::SIFT_PAG_DIST_BM_BITS;
 pub use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 pub use sift_pg_f2_storage::storage::compact::hybrid::splice::CSiftPreaggSketchSpec;
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CPaAggBind {
     pub src: u32,
     pub idx: c_int,
@@ -108,7 +108,7 @@ pub struct CPartBind {
     pub has_dist: bool,
     pub _pad2: [u8; 3],
     pub map_dim: c_int,
-    pub scope: [u8; 16],
+    pub scope: crate::preagg::scope::CSiftPreaggScopeBind,
     pub family_meta: SiftPreaggFamilyMeta,
     pub cond_streams: *const c_void,
     pub ncond_streams: c_int,
@@ -296,19 +296,19 @@ impl CSiftAggProjHost {
         heap: Option<&sift_abi::HostRel>,
         rel: &sift_abi::HostRel,
         snap: Option<&sift_abi::HostSnap>,
-        store: *mut sift_pg_table::types::CSiftF2Store,
+        store: Option<core::ptr::NonNull<sift_pg_table::types::CSiftF2Store>>,
         preagg_inputs: u64,
-        filter: *const c_void,
+        filter: Option<&sift_pg_f2_storage::host::GranuleOffer<'_>>,
         live: bool,
     ) -> Self {
         Self {
             derived: core::ptr::null_mut(),
             preagg_inputs,
-            filter,
+            filter: filter.map_or(core::ptr::null(), |o| core::ptr::from_ref(o.record()).cast()),
             live,
             _pad0: [0; 7],
             rel: rel.as_ptr(),
-            store,
+            store: store.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr),
             heap: heap.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr),
             snap: snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr),
             keys: core::ptr::null_mut(),
@@ -337,20 +337,6 @@ pub struct CSiftColMetaPageData {
     pub _pad4: [u8; 320],
 }
 sift_pg_base::from_zeros!(CSiftColMetaPageData);
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftF2StoreView {
-    pub _pad0: [u8; 136],
-    pub schema: *const SiftColSchema,
-    pub _pad1: [u8; 48],
-    pub att_first: *const c_int,
-    pub leaf_attno: *const i16,
-    pub kinds: *const u32,
-    pub _pad2: [u8; 60],
-    pub key_cols: [u16; 8],
-    pub nkey: c_int,
-    pub _pad3: [u8; 296],
-}
 pub use crate::preagg::elem_month::CSiftPreaggMonthDaySplit;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -475,10 +461,6 @@ const _: () = {
     assert!(offset_of!(CSiftPartTailView, has_col_delta) == 217);
     assert!(size_of::<CSiftColMetaPageData>() == 432);
     assert!(offset_of!(CSiftColMetaPageData, total_rows) == 88);
-    assert!(size_of::<CSiftF2StoreView>() == 592);
-    assert!(offset_of!(CSiftF2StoreView, schema) == 136);
-    assert!(offset_of!(CSiftF2StoreView, att_first) == 192);
-    assert!(offset_of!(CSiftF2StoreView, nkey) == 292);
     assert!(size_of::<CPreaggGran>() == 96);
     assert!(offset_of!(CPreaggGran, soa) == 88);
     assert!(size_of::<CSiftPreaggMonthDaySplit>() == 40);

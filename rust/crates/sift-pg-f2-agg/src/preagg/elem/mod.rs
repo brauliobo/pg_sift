@@ -1,7 +1,4 @@
-pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_bms_is_member, sift_f2e_pg_gran_hdr_chunk_no_overflow, sift_f2e_pg_part_gran_nrows,
-};
-use sift_pg_f2_scope::preagg::lookup::orch::sift_derived_list_dict;
+pub(crate) use crate::leaf::ops::{GranuleHeader, sift_f2e_pg_bms_is_member, sift_f2e_pg_part_gran_nrows};
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDistRef;
 pub mod dicts;
 pub(crate) mod preds;
@@ -33,9 +30,6 @@ use crate::consts::{SIFT_PDIST_MODE_MASK, SIFT_PDIST_U32_LIST, SIFT_PPRED_UNRESO
 const SIFT_PPRED_IMPLIED: u8 = 1;
 const SIFT_PPRED_CELL: u8 = 2;
 const SIFT_PPRED_ZONE: u8 = 3;
-const SIFT_PPASS_NONE: u32 = 0;
-const SIFT_PPASS_FULL: u32 = 1;
-const SIFT_PPASS_PARTIAL_MONTH: u32 = 2;
 use crate::consts::{SSC_F64, SSC_STR};
 
 pub use crate::map::abi::CSiftPreaggPredBind;

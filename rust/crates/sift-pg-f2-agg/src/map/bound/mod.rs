@@ -19,8 +19,8 @@ use crate::map::fold::{map_build_cell_plan_rs, sift_agg_map_dist_gran_ok};
 use crate::map::kmap::map_dim_kmap_gran_injective_rs;
 use crate::map_helpers::map_stored_slot;
 use crate::preagg::core::misses::Miss;
-use crate::preagg::dist::verify::{cell_mode, sift_agg_preagg_elem_verify_cells};
-use crate::preagg::elem::preds::sift_agg_preagg_preds_pass_dims;
+use crate::preagg::dist::verify::{CellFilter, cell_mode};
+use crate::preagg::elem::{PredicatePass, sift_agg_preagg_preds_pass_or_partial};
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::elem_month::plan::set_period;
 pub(crate) use cd::map_cd_filter_rs;
@@ -93,16 +93,17 @@ unsafe fn pre_checks_rs(
             }
         }
         if !mr.preds_checked {
-            let pass = sift_agg_preagg_preds_pass_dims(
+            let pass = sift_agg_preagg_preds_pass_or_partial(
                 o,
                 sift_pg_base::pg::McxtRef::from_raw(mr.bcx),
                 mr.run.preds(),
-                mr.psets.cast(),
-                pb.eb.pred_dim,
+                sift_pg_base::guard::opt_slice_mut(mr.psets.cast(), mr.run.preds().len()),
+                sift_pg_base::guard::opt_slice(pb.eb.pred_dim, mr.run.preds().len()),
                 Some(cd),
-                ptr::addr_of_mut!(pb.pbind).cast(),
+                &mut pb.pbind,
+                false,
             )?;
-            if !pass {
+            if pass != PredicatePass::Full {
                 return Ok(3);
             }
         }
@@ -216,21 +217,7 @@ unsafe fn verify_and_plan_rs(
     plan_out: &mut CMapCellPlan,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
-        let (cd, gran) = (cells.cube(), cells.gran());
-        if !sift_agg_preagg_elem_verify_cells(
-            o,
-            mr.run.preds(),
-            cd,
-            &mr.pb.dict,
-            ptr::from_ref(gran).cast(),
-            ptr::addr_of!(mr.pb.pbind).cast(),
-            ptr::addr_of!(mr.pb.eb).cast(),
-            mr.psets.cast(),
-            mr.pb.key_dim,
-            mr.pb.is_per_fact,
-            mr.use_vq_cells,
-            mr.month_key_idx >= 0 && !mr.has_const_month,
-        )? {
+        if !CellFilter::mapped(mr, mr.run.preds()).verify(o, cells, mr.month_key_idx >= 0 && !mr.has_const_month)? {
             return Ok(1);
         }
         if !map_dim_verify_shift_rs(mr, o, cells, nmatch)? {
@@ -252,7 +239,7 @@ unsafe fn fold_with_ctx_rs(
     o: &GranuleOffer<'_>,
     cells: PreaggCells<'_>,
     plan: &CMapCellPlan,
-    match_rows: *const u32,
+    saved: Option<&[u32]>,
     nmatch: u32,
     switch_gcx: bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -266,10 +253,10 @@ unsafe fn fold_with_ctx_rs(
         } else {
             let rdim = mr.run.dim(mr.range_dim);
             for p in 0..nmatch {
-                let pr = *match_rows.add(p as usize);
+                let pr = saved.map_or_else(|| mr.match_rows.row(p), |rows| rows[p as usize]);
                 mr.period_row = pr;
                 let pays = &mr.rpay[..mr.run.nkeys()];
-                set_period(rdim, pr, pays, &mut mr.rvec, &mr.rvalid, 0..sift_vec::VEC_LEN)?;
+                set_period(rdim, pr, pays, &mut mr.rvec, 0..sift_vec::VEC_LEN)?;
                 crate::map::fold::map_fold_cells_rs(mr, cells, plan)?;
                 if mr.pb.has_dist {
                     crate::map::fold::sift_rs_map_fold_dist_cells(mr, o, cells, plan)?;
@@ -306,7 +293,8 @@ pub(crate) unsafe fn map_apply_bound_rs(
                 mr.member_rows_read += o.nrows();
             }
             if !spr.gran.pruned_all && spr.gran.ncells > 0 {
-                let rows = if !spr.match_rows.is_null() { spr.match_rows } else { mr.match_rows.as_ptr() };
+                let rows = (!spr.match_rows.is_null())
+                    .then(|| sift_pg_base::guard::opt_slice(spr.match_rows, spr.nmatch as usize));
                 fold_with_ctx_rs(mr, o, cells, &spr.plan, rows, spr.nmatch, true)?;
             }
             sift_agg_map_release_bound(mr, spr);
@@ -435,7 +423,8 @@ pub(crate) unsafe fn map_try_bound_rs(
                     3 => *miss = Some(Miss::lasting(SLUG_SCOPE_UNSCALABLE)),
                     0 => {
                         let sel = opt_slice(plan.cells, plan.ncells as usize);
-                        if mr.pb.has_dist && !sift_agg_map_dist_gran_ok(mr, o, PreaggCells::new(&gran, cd), Some(sel)) {
+                        if mr.pb.has_dist && !sift_agg_map_dist_gran_ok(mr, o, PreaggCells::new(&gran, cd), Some(sel))?
+                        {
                             *miss = Some(Miss::lasting(SLUG_DIST_OVERFLOW));
                         } else if !sp.is_null() {
                             let match_rows = if mr.range_dim >= 0 && !mr.use_month_cells && nmatch > 0 {
@@ -443,7 +432,7 @@ pub(crate) unsafe fn map_try_bound_rs(
                                     .inspect_err(|_| mr.run.release(plan.reserved))?
                                     .cast::<u32>();
 
-                                sift_pg_base::guard::copy_opt(mr.match_rows.as_ptr(), p, nmatch as usize);
+                                sift_pg_base::guard::copy_opt(mr.match_rows.first(nmatch).as_ptr(), p, nmatch as usize);
                                 p
                             } else {
                                 ptr::null_mut()
@@ -460,15 +449,7 @@ pub(crate) unsafe fn map_try_bound_rs(
                             preagg_span_ref(spr.gran.span.as_mut());
                             done = true;
                         } else {
-                            fold_with_ctx_rs(
-                                mr,
-                                o,
-                                PreaggCells::new(&gran, cd),
-                                &plan,
-                                mr.match_rows.as_ptr(),
-                                nmatch,
-                                false,
-                            )?;
+                            fold_with_ctx_rs(mr, o, PreaggCells::new(&gran, cd), &plan, None, nmatch, false)?;
                             done = true;
                         }
                         if sp.is_null() || !done {

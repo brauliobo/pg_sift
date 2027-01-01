@@ -50,7 +50,7 @@ impl ZoneCache {
                 return Ok(None);
             }
             let i = self.loaded.min(self.zones.len() - 1);
-            self.zones[i] = sift_agg_preagg_read_zones(o, phys);
+            self.zones[i] = sift_agg_preagg_read_zones(o, phys)?.map_or(core::ptr::null(), <[_]>::as_ptr);
             self.leaf[i] = phys;
             self.loaded = i + 1;
             Ok(self.at(i, g))

@@ -1,5 +1,6 @@
 use crate::consts::{AGG_DCAP_DIST, SIFT_COL_ARRLEN_LANES};
-use crate::leaf::pg::{CF2Batch, sift_f2as_pg_datum_one, sift_f2as_pg_hybrid_scan, sift_f2as_pg_hybrid_survey};
+use crate::leaf::pg::{CF2Batch, sift_f2as_pg_hybrid_scan, sift_f2as_pg_hybrid_survey};
+use crate::preagg::ord::{f2_index_datum_err, f2_table_datum_err, jsonb_datum, sift_col_def_value_lanes_rs};
 use crate::scan::fill::array::ScanArray;
 use crate::scan::fill::{CAggCol, CAggScan, col_dict_ok};
 use crate::source::pred::CColView;
@@ -134,40 +135,43 @@ fn mask_rows(mask: &[u64], n: usize) -> impl Iterator<Item = (usize, usize, usiz
 }
 pub(crate) unsafe fn fill_datum(
     c: &mut CAggCol,
-    head: &CColView,
+    views: crate::views::ColumnViews<'_>,
     off: c_int,
     n: c_int,
     cx: Option<&HostMemCtx>,
     mask: &[u64],
 ) -> Result<(), SiftError> {
     unsafe {
-        if fill_native_key(c, head, off, n, mask)? {
+        if fill_native_key(c, &*views[0].as_ptr(), off, n, mask)? {
             return Ok(());
         }
         let v = &mut c.vec;
         let out = v.data_mut_ptr().cast::<usize>();
-        let kind: c_int = if c.is_table {
-            1
-        } else if c.json && c.typid == JSONBOID {
-            2
+        let json = !c.is_table && c.json && c.typid == JSONBOID;
+        let def = if json {
+            None
         } else {
-            0
+            Some(
+                c.def
+                    .cast::<sift_pg_table::types::CColDef>()
+                    .as_ref()
+                    .ok_or_else(|| SiftError::invariant("missing datum definition"))?,
+            )
         };
+        let lanes = if c.is_table { 1 } else { def.map_or(1, sift_col_def_value_lanes_rs).min(8) };
+        let views = views.get(..lanes).ok_or_else(|| SiftError::invariant("missing aggregate datum lanes"))?;
+        let cols = sift_pg_base::guard::opt_slice(views.as_ptr().cast(), lanes);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_base::pg::mem::context_ptr(cx));
         c.valid.fill(0);
         let nu = n.max(0) as usize;
         for (w, b, i) in mask_rows(mask, nu) {
             let r = off + (i as i32);
-            if let Some(value) = sift_f2as_pg_datum_one(
-                kind,
-                c.def,
-                c.typid,
-                c.typlen,
-                if c.is_table { c.bare } else { c.typbyval },
-                head,
-                r,
-                cx,
-            )? {
+            let datum = match def {
+                None => jsonb_datum(&cols[0], r),
+                Some(d) if c.is_table => f2_table_datum_err(d, c.typid, c.typlen, c.bare, &cols[0], r, cx),
+                Some(d) => f2_index_datum_err(d, c.typid, c.typlen, c.typbyval, cols, r, cx),
+            }?;
+            if let Some(value) = datum {
                 out.add(i).write(value);
                 c.valid[w] |= 1u64 << b;
             }

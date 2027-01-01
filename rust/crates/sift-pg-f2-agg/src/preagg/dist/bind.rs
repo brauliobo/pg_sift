@@ -12,28 +12,22 @@ use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, ZoneVerdict};
 pub unsafe fn sift_agg_preagg_elem_bind_init(
-    eb: *mut CSiftPreaggElemBind,
-    spec: *const sift_abi::handles::SiftAggSpec,
+    ebr: &mut CSiftPreaggElemBind,
+    spec: &sift_pg_agg_exec::abi::spec::CSiftAggSpec,
     o: &GranuleOffer<'_>,
-    rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+    rdim: Option<&sift_pg_agg_plan::plan::abi::star::CSiftStarDim>,
     range_leaf: c_int,
     npred: c_int,
 ) -> Result<bool, sift_host::SiftError> {
     Ok(unsafe {
-        if eb.is_null() {
-            return Ok(false);
-        }
-        *eb = sift_pg_base::zero::FromZeros::new_zeroed();
-        (*eb).vq_month_dim = -1;
-        (*eb).range_month_dim = -1;
-        (*eb).month_key_dim = -1;
-        let ebr = &mut *eb;
+        *ebr = sift_pg_base::zero::FromZeros::new_zeroed();
+        ebr.vq_month_dim = -1;
+        ebr.range_month_dim = -1;
+        ebr.month_key_dim = -1;
+        let Some(vq) = sift_agg_preagg_vqual_compile(spec, o)? else { return Ok(false) };
         ebr.pred_dim = alloc_typed::<c_int>(npred.max(1) as usize, false)?;
-        ebr.vq = sift_agg_preagg_vqual_compile(spec.cast(), o);
-        if ebr.vq.is_null() {
-            return Ok(false);
-        }
-        let vqr = &*ebr.vq;
+        ebr.vq = vq.as_ptr();
+        let vqr = vq.as_ref();
         if vqr.nexcl > 0 {
             ebr.excl_psets = crate::source::pred::sift_f2_pred_sets_new(ptr::null_mut(), vqr.nexcl);
         }
@@ -41,9 +35,11 @@ pub unsafe fn sift_agg_preagg_elem_bind_init(
         if ndpred > 0 {
             ebr.dpred_masks = alloc_typed::<CSiftPreaggDictMask>(ndpred, true)?;
         }
-        if !rdim.is_null() && !vqr.always_true {
+        if let Some(rdim) = rdim
+            && !vqr.always_true
+        {
             let rphys = o.leaf(range_leaf);
-            ebr.vq_implied = if rphys >= 0 { sift_agg_preagg_vqual_implied(ebr.vq, rdim.cast(), rphys) } else { false };
+            ebr.vq_implied = rphys >= 0 && sift_agg_preagg_vqual_implied(vqr, rdim, rphys);
         }
         true
     })
@@ -59,9 +55,9 @@ pub fn sift_agg_preagg_cell_month(cd: &CSiftPreaggCubeDesc, grp: &CSiftPreaggGro
         pag_date_month(pag_floor_div(key, SIFT_DATEBIN_DAY) as i32)
     }
 }
-pub unsafe fn cal_value_inner(
+pub fn cal_value_inner(
     cd: &CSiftPreaggCubeDesc,
-    grp: *const CSiftPreaggGroupHdr,
+    grp: &CSiftPreaggGroupHdr,
     dim: c_int,
     mut stride: i64,
     mut typid: u32,
@@ -69,45 +65,43 @@ pub unsafe fn cal_value_inner(
     check_tz: bool,
     out: &mut i64,
 ) -> bool {
-    unsafe {
-        if grp.is_null() || dim < 0 {
-            return false;
-        }
-        let d = dim as usize;
-        let (kind, key) = (cd.dim_kind[d], (*grp).keys[d]);
-        if stride == 0 {
-            stride = SIFT_DATEBIN_MONTH;
-        }
-        if typid == 0 {
-            typid = DATEOID;
-        }
-        let ts = if kind == SIFT_PDIM_MONTH {
-            calendar_date_ts(i64::from(pag_month_first_day(key as i32)))
-        } else if kind == SIFT_PDIM_INT64 && date_source {
-            calendar_date_ts(key)
-        } else {
-            Some(key)
-        };
-        let Some(trunc_ts) = ts.and_then(|ts| sift_f2_preagg::spec::calendar_trunc_cached(ts, stride)) else {
-            return false;
-        };
-        if typid == DATEOID {
-            if !ts_finite(trunc_ts) {
-                return false;
-            }
-            let mut d0 = pag_floor_div(trunc_ts, SIFT_DATEBIN_DAY) as i32;
-            if check_tz {
-                let Some(checked) = cal_start_date_inner(d0, stride) else {
-                    return false;
-                };
-                d0 = checked;
-            }
-            *out = i64::from(d0);
-            return true;
-        }
-        *out = trunc_ts;
-        true
+    if dim < 0 {
+        return false;
     }
+    let d = dim as usize;
+    let (kind, key) = (cd.dim_kind[d], grp.keys[d]);
+    if stride == 0 {
+        stride = SIFT_DATEBIN_MONTH;
+    }
+    if typid == 0 {
+        typid = DATEOID;
+    }
+    let ts = if kind == SIFT_PDIM_MONTH {
+        calendar_date_ts(i64::from(pag_month_first_day(key as i32)))
+    } else if kind == SIFT_PDIM_INT64 && date_source {
+        calendar_date_ts(key)
+    } else {
+        Some(key)
+    };
+    let Some(trunc_ts) = ts.and_then(|ts| sift_f2_preagg::spec::calendar_trunc_cached(ts, stride)) else {
+        return false;
+    };
+    if typid == DATEOID {
+        if !ts_finite(trunc_ts) {
+            return false;
+        }
+        let mut d0 = pag_floor_div(trunc_ts, SIFT_DATEBIN_DAY) as i32;
+        if check_tz {
+            let Some(checked) = cal_start_date_inner(d0, stride) else {
+                return false;
+            };
+            d0 = checked;
+        }
+        *out = i64::from(d0);
+        return true;
+    }
+    *out = trunc_ts;
+    true
 }
 pub use self::cal_value_inner as sift_agg_preagg_cal_value;
 pub(crate) unsafe fn sift_agg_preagg_month_pred_verdict(p: &SiftColPred, month_id: i32) -> ZoneVerdict {
@@ -226,23 +220,20 @@ pub(super) fn vqual_cell_verdict(
         return ZoneVerdict::ZMaybe;
     }
     let mid = sift_agg_preagg_cell_month(cd, grp, dim);
-    unsafe { sift_agg_preagg_vqual_month(ptr::from_ref(vq).cast(), mid) }
+    sift_agg_preagg_vqual_month(vq, mid)
 }
 pub unsafe fn sift_agg_preagg_elem_bind_cube(
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
     preds: &[SiftColPred],
-    pbind: *const CSiftPreaggPredBind,
+    pbr: &CSiftPreaggPredBind,
     range_leaf: c_int,
     month_leaf: c_int,
-    eb: *mut CSiftPreaggElemBind,
+    ebr: &mut CSiftPreaggElemBind,
     score_io: &mut c_int,
 ) {
     unsafe {
-        if pbind.is_null() || eb.is_null() {
-            return;
-        }
-        let (or, pbr, ebr) = (o, &*pbind, &mut *eb);
+        let or = o;
         let score = &mut *score_io;
         let target_stride = if ebr.cal_stride != 0 { ebr.cal_stride } else { SIFT_DATEBIN_MONTH };
         let date_source = if ebr.cal_stride != 0 { ebr.cal_date_source } else { true };
@@ -367,36 +358,32 @@ pub unsafe fn sift_agg_preagg_elem_bind_cube(
 pub unsafe fn sift_agg_preagg_elem_cal_ok(
     o: &GranuleOffer<'_>,
     month_leaf: c_int,
-    pbind: *const CSiftPreaggPredBind,
-    eb: *mut CSiftPreaggElemBind,
-    has_const_month: *mut bool,
-    const_month: *mut i64,
-) -> bool {
+    pbr: &CSiftPreaggPredBind,
+    ebr: &mut CSiftPreaggElemBind,
+    constant: &mut Option<i64>,
+) -> Result<bool, SiftError> {
     unsafe {
-        if pbind.is_null() || eb.is_null() {
-            return false;
-        }
-        let (or, pbr, ebr) = (o, &*pbind, &mut *eb);
+        let or = o;
         if month_leaf < 0 || ebr.month_key_dim >= 0 {
-            return true;
+            return Ok(true);
         }
         if or.gd().is_none() {
-            return false;
+            return Ok(false);
         }
         let phys = or.leaf(month_leaf);
         if !ebr.month_zones_done {
-            ebr.month_zones = sift_agg_preagg_read_zones(o, phys);
+            ebr.month_zones = sift_agg_preagg_read_zones(o, phys)?.map_or(core::ptr::null(), <[_]>::as_ptr);
             ebr.month_zones_done = true;
         }
         if phys < 0 || ebr.month_zones.is_null() {
-            return false;
+            return Ok(false);
         }
         if sift_f2_exc_has(pbr.exc.cast(), pbr.nexc, or.g(), phys) {
-            return false;
+            return Ok(false);
         }
         let z = &*ebr.month_zones.add(or.g() as usize);
         if z.nnull != 0 || !zone_has_int_range(z) {
-            return false;
+            return Ok(false);
         }
         let stride = if ebr.cal_stride != 0 { ebr.cal_stride } else { SIFT_DATEBIN_MONTH };
         let typid = if ebr.cal_typid != 0 { ebr.cal_typid } else { DATEOID };
@@ -404,34 +391,33 @@ pub unsafe fn sift_agg_preagg_elem_cal_ok(
         let (zmin, zmax) = (z.min_bits as i64, z.max_bits as i64);
         let (ts0, ts1) = if date_source {
             if zmin < SIFT_PAG_MONTH_DAY_MIN || zmax > SIFT_PAG_MONTH_DAY_MAX {
-                return false;
+                return Ok(false);
             }
             let (Some(a), Some(b)) = (calendar_date_ts(zmin), calendar_date_ts(zmax)) else {
-                return false;
+                return Ok(false);
             };
             (a, b)
         } else {
             (zmin, zmax)
         };
         let (Some(t0), Some(t1)) = (calendar_trunc(ts0, stride), calendar_trunc(ts1, stride)) else {
-            return false;
+            return Ok(false);
         };
         if t0 != t1 {
-            return false;
+            return Ok(false);
         }
         let val = if typid == DATEOID {
             if !ts_finite(t0) {
-                return false;
+                return Ok(false);
             }
             let Some(d0) = cal_start_date_inner(pag_floor_div(t0, SIFT_DATEBIN_DAY) as i32, stride) else {
-                return false;
+                return Ok(false);
             };
             i64::from(d0)
         } else {
             t0
         };
-        sift_pg_base::guard::write_opt(const_month, val);
-        sift_pg_base::guard::write_opt(has_const_month, true);
-        true
+        *constant = Some(val);
+        Ok(true)
     }
 }

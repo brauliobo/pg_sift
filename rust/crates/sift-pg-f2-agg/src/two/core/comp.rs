@@ -161,7 +161,7 @@ unsafe fn bind_attr_key(
     dim_out: &mut c_int,
     zleaf_out: &mut c_int,
     score_io: Option<&mut c_int>,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let phys = o.leaf(raw_leaf);
         let is_str = agg_class(typid) == TWO_SAGG_C_TEXT;
@@ -176,11 +176,11 @@ unsafe fn bind_attr_key(
         *zleaf_out = -1;
         if d >= 0 {
             *dim_out = d;
-            return true;
+            return Ok(true);
         }
         if !is_str {
             let zok = if require_const {
-                sift_agg_preagg_zone_const_part_ok(o, raw_leaf, phys)
+                sift_agg_preagg_zone_const_part_ok(o, raw_leaf, phys)?
             } else {
                 sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys)
             };
@@ -189,10 +189,10 @@ unsafe fn bind_attr_key(
                     *sc += 50;
                 }
                 *zleaf_out = phys;
-                return true;
+                return Ok(true);
             }
         }
-        false
+        Ok(false)
     }
 }
 fn match_companion_cube(
@@ -302,7 +302,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                     &mut pb.attr_dim[i],
                     &mut pb.attr_zleaf[i],
                     Some(score_io),
-                )
+                )?
             {
                 return Ok(false);
             }
@@ -319,7 +319,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                     &mut pb.spine_attr_dim[s],
                     &mut pb.spine_attr_zleaf[s],
                     Some(score_io),
-                ) {
+                )? {
                     return Ok(false);
                 }
             }
@@ -340,7 +340,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                     &mut pb.lookup[d].dim,
                     &mut pb.lookup[d].zleaf,
                     Some(score_io),
-                )
+                )?
             {
                 return Ok(false);
             }
@@ -356,7 +356,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                 &mut pb.entity_key.dim,
                 &mut pb.entity_key.zleaf,
                 Some(score_io),
-            )
+            )?
         {
             return Ok(false);
         }

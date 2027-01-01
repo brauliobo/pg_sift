@@ -166,7 +166,7 @@ pub unsafe fn sift_r3_pg_live_elem_meas_add_f8(
     facts: Option<&mut LiveFacts>,
 ) {
     unsafe {
-        let pm = &mut *pag_measure(grp, m).cast_mut().cast::<PreaggMeasure>();
+        let pm = &mut *grp.add(1).cast::<PreaggMeasure>().add(m as usize);
         measure_add_f8_exact(pm, fv, is_f4, nan_next_table());
         let b = pag_bin_f8((*cd).bin_cut, fv);
         live_note_bin(cd, grp, m, b, eslot);
@@ -188,7 +188,7 @@ pub unsafe fn sift_r3_pg_live_elem_meas_add_i64(
     facts: Option<&mut LiveFacts>,
 ) {
     unsafe {
-        let pm = &mut *pag_measure(grp, m).cast_mut().cast::<PreaggMeasure>();
+        let pm = &mut *grp.add(1).cast::<PreaggMeasure>().add(m as usize);
         pm.add_i64(iv);
         if is_num64 {
             pm.flags |= 32u32; // SIFT_PM_IS_NUM64 == (1 << 5)

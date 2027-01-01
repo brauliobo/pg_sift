@@ -444,11 +444,11 @@ pub(crate) unsafe fn two_preagg_batch_add(
         let lookup = ctx.ext.as_ref().is_some_and(|e| e.lookup_dims != 0);
         if ctx.range_dim >= 0 && !ctx.use_month_cells {
             if sync_only {
-                f.matches = ctx.match_rows.as_ptr();
+                f.matches = ctx.match_rows.slots().as_mut_ptr();
             } else {
                 f.matches = sift_pg_base::pg::mem::alloc_typed::<u32>(nmatch as usize, false)?;
                 if nmatch > 0 {
-                    sift_pg_base::guard::copy_opt(ctx.match_rows.as_ptr(), f.matches, nmatch as usize);
+                    sift_pg_base::guard::copy_opt(ctx.match_rows.first(nmatch).as_ptr(), f.matches, nmatch as usize);
                 }
             }
         }

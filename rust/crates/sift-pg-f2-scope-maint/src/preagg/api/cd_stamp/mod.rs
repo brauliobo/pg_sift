@@ -141,7 +141,7 @@ pub unsafe extern "C" fn sift_preagg_cd_read(
 }
 
 /// The digest of the changes that the summary of a granule was made with.
-pub(super) fn stamp_at(stamps: Option<GranuleStates<'_>>, slot: u32) -> CdDigest {
+pub fn stamp_at(stamps: Option<GranuleStates<'_>>, slot: u32) -> CdDigest {
     f2c_phase_visit(F2C_PV_CD_SLOT);
     let state = stamps.and_then(|stamps| stamps.find(slot)).filter(|state| state.flags & SIFT_GSTATE_HAS_DELTA != 0);
     state.map_or_else(CdDigest::default, |state| CdDigest {
@@ -150,11 +150,6 @@ pub(super) fn stamp_at(stamps: Option<GranuleStates<'_>>, slot: u32) -> CdDigest
         h1: state.hash_hi,
     })
 }
-pub unsafe fn sift_preagg_cd_slot(sec: *const c_void, slot: u32) -> CdDigest {
-    // SAFETY: the caller passes a section that `sift_preagg_cd_read` returned, or null.
-    stamp_at(unsafe { GranuleStates::from_section(sec) }, slot)
-}
-
 /// Makes the stamps of some granules of a base part, and says whether one is about changed columns.
 /// Returns `None` when the granules have neither changed columns nor deletes.
 ///

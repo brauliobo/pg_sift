@@ -438,15 +438,6 @@ pub(super) unsafe fn offer_dicts(
         })
     }
 }
-pub(super) unsafe fn read_delta(
-    reader: super::types_scan::DeltaReader,
-    cx: McxtRef<'_>,
-    offset: u64,
-) -> Result<*mut c_void, SiftError> {
-    let cx = cx.as_ptr();
-    let read = sift_pg_base::guard::require_cb(reader.function, "column delta reader")?;
-    pg_try(move || unsafe { read(reader.argument, offset as u32, cx.cast()) })
-}
 pub(super) unsafe fn lookup_index(
     lookup: super::types_scan::PendingLookup,
 ) -> Result<*mut sift_abi::HostPendingIndex, SiftError> {
@@ -537,14 +528,7 @@ pub(super) unsafe fn granule_spans(
     );
     unsafe {
         pg_try(move || {
-            crate::f2::storage::part::prune::sift_f2_granule_spans(rel,
-                part,
-                format,
-                keys,
-                plan,
-                spans,
-                context,
-            )
+            crate::f2::storage::part::prune::sift_f2_granule_spans(rel, part, format, keys, plan, spans, context)
         })
     }
 }

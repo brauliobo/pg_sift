@@ -13,7 +13,7 @@ use crate::map::kmap::sift_agg_map_dim_kdim_first;
 pub(crate) use crate::map::kmap::sift_agg_map_dim_kdim_next;
 pub(crate) use crate::preagg::cells::view::{PreaggCells, StoredCell};
 use crate::preagg::dist::dist_zones_ok;
-use crate::preagg::dist::verify::elem_cell_passes_inner;
+use crate::preagg::dist::verify::CellFilter;
 use crate::preagg::elem::dicts::dist_sets_ok;
 pub(crate) use crate::preagg::elem::range::sift_agg_preagg_mapped_masks_pass;
 use crate::preagg::elem_where::sift_agg_preagg_elem_where_passes;
@@ -47,13 +47,13 @@ pub(crate) unsafe fn sift_agg_map_dist_gran_ok(
     o: &GranuleOffer<'_>,
     cells: PreaggCells<'_>,
     sel: Option<&[u32]>,
-) -> bool {
+) -> Result<bool, SiftError> {
     let bound = mr.pb.aggs;
     let aggs = bound.as_slice();
     unsafe {
         let zones = opt_slice_mut(mr.pb.dist_zones, aggs.len());
         let loaded = opt_slice_mut(mr.pb.dist_zones_done, aggs.len());
-        dist_zones_ok(o, aggs, &mr.pb.pbind, zones, loaded) && dist_sets_ok(cells, sel, aggs, mr.pb.bin_direct)
+        Ok(dist_zones_ok(o, aggs, &mr.pb.pbind, zones, loaded)? && dist_sets_ok(cells, sel, aggs, mr.pb.bin_direct))
     }
 }
 pub(crate) unsafe fn sift_agg_map_cell_passes(
@@ -78,20 +78,17 @@ unsafe fn mapped_elem_passes(mr: &CMapPreagg<'_>, cell: StoredCell<'_>) -> Resul
         let Some(le) = mr.list_ext.as_ref() else {
             return Ok(true);
         };
-        let cdim = mr.pb.cdim.as_ptr();
+        let cdim = &mr.pb.cdim;
         if !sift_agg_preagg_mapped_masks_pass(
             cdim,
             le.mapped_notnull_elem_mask,
             le.mapped_null_elem_mask,
-            cell.as_ptr(),
+            cell.header(),
         ) {
             return Ok(false);
         }
-        if mr.mapped_eev.is_null() {
-            return Ok(true);
-        }
-        let (dict, ev) = (mr.pb.dict.as_ptr(), mr.ev.as_ptr());
-        sift_agg_preagg_elem_where_passes(cell.as_ptr(), cdim, dict, ev, mr.mapped_eev, mr.mapped_eev_cols)
+        let Some(eev) = ptr::NonNull::new(mr.mapped_eev) else { return Ok(true) };
+        sift_agg_preagg_elem_where_passes(cell.header(), cdim, &mr.pb.dict, &mr.ev, eev, mr.mapped_eev_cols)
     }
 }
 #[inline(always)]
@@ -106,27 +103,9 @@ unsafe fn map_cell_weight(mr: &CMapPreagg<'_>, o: &GranuleOffer<'_>, cell: Store
         let weight = if mr.pb.scope.mode == SIFT_PSCOPE_NONE {
             1
         } else {
-            sift_agg_preagg_scope_cell_mult(ptr::addr_of!(mr.pb.scope), cell.cube(), mr.pb.dict.as_ptr(), cell.as_ptr())
+            sift_agg_preagg_scope_cell_mult(ptr::addr_of!(mr.pb.scope), cell.cube(), mr.pb.dict.as_ptr(), cell.header())
         };
-        if weight != 0
-            && elem_cell_passes_inner(
-                o,
-                mr.run.preds(),
-                cell.cube(),
-                &mr.pb.dict,
-                cell.as_ptr(),
-                ptr::addr_of!(mr.pb.pbind).cast(),
-                ptr::addr_of!(mr.pb.eb).cast(),
-                mr.psets.cast(),
-                mr.pb.key_dim,
-                mr.pb.is_per_fact,
-                mr.use_vq_cells,
-            )?
-        {
-            Ok(weight)
-        } else {
-            Ok(0)
-        }
+        if weight != 0 && CellFilter::mapped(mr, mr.run.preds()).passes(o, cell)? { Ok(weight) } else { Ok(0) }
     }
 }
 pub(crate) unsafe fn batch_reset_impl(mr: &mut CMapPreagg<'_>) {
@@ -144,7 +123,7 @@ pub(crate) unsafe fn batch_reset_impl(mr: &mut CMapPreagg<'_>) {
             for i in 0..nkeys.min(SIFT_AGG_MAX_KEYS) {
                 if mr.rpay[i] >= 0 {
                     mr.rvec[i].all_valid = false;
-                    sift_pg_base::guard::opt_slice_mut(mr.rvalid[i], VEC_WORDS).fill(0);
+                    sift_pg_base::guard::opt_slice_mut(mr.rvec[i].valid_mut_ptr(), VEC_WORDS).fill(0);
                 }
             }
         }
@@ -189,7 +168,7 @@ unsafe fn cell_acc_impl(
             ar.n = if cell.is_null(dim) { 0 } else { n as i64 };
         } else if whole {
             let pm = cell.measure(meas);
-            if !crate::preagg::cells::sift_agg_preagg_try_meas_acc(ptr::from_ref(agg).cast(), pm, out) {
+            if !crate::preagg::cells::sift_agg_preagg_try_meas_acc(agg, pm, ar) {
                 sift_pg_map_float_overflow()?;
                 return Ok(());
             }

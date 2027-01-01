@@ -9,6 +9,7 @@ use core::sync::atomic::{AtomicU64, Ordering as AtomicOrd};
 pub const SIFT_EL_COUNT: usize = 9;
 
 /// Thread-safe bank of `SIFT_EL_COUNT` `AtomicU64` counters (`late_stats.c`).
+#[repr(transparent)]
 #[derive(Debug)]
 pub struct LateStatsBank {
     vals: [AtomicU64; SIFT_EL_COUNT],

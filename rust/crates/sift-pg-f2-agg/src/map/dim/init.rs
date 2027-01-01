@@ -147,7 +147,7 @@ unsafe fn dim_ok(
     ldim_out: &mut c_int,
     kdim_out: &mut c_int,
     mdim_out: &mut c_int,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let p = &*u.pipe();
         let ux = u.ext();
@@ -155,11 +155,11 @@ unsafe fn dim_ok(
         let xd = &ux.dim[d];
         let slot = p.fslot[d][0];
         if dim_p.is_null() || !p.found[d].is_null() || p.nparts[d] > 1 || !sift_pg_map_on_const_true(ux.on[d].cast()) {
-            return false;
+            return Ok(false);
         }
         let dim = &*dim_p.cast::<CSiftStarDim>();
         if dim.shape.null_safe != 0 || dim.shape.date_to_ts_mask != 0 || dim.shape.dim_date_to_ts_mask != 0 {
-            return false;
+            return Ok(false);
         }
         if !mr.list_ext.is_null()
             && d as i32 == (*mr.list_ext).mapping_entity_dim
@@ -167,47 +167,38 @@ unsafe fn dim_ok(
             && dim.shape.nkeys == 0
             && dim.nrows == 1
         {
-            return true;
+            return Ok(true);
         }
         if xd.mode == SAGG_J_LEFT_EQUI && xd.npay > 0 && !xd.first_row && !xd.probed {
-            return dim_kdim_ok(u, d, kdim_out);
+            return Ok(dim_kdim_ok(u, d, kdim_out));
         }
         let Some(uc) = u.col(slot) else {
-            return false;
+            return Ok(false);
         };
         let special = uc.mask > 0 || uc.member || uc.json || uc.month;
         if !crate::map_helpers::dim_keys_plain_slot_ok(dim_p, &p.fslot[d], slot, u.cols().len() as c_int, special) {
-            return false;
+            return Ok(false);
         }
         if dim.shape.mode == SAGG_J_RANGE_SMALL {
-            return true;
+            return Ok(true);
         }
         if xd.mode == SAGG_J_INNER_EQUI && (xd.npay > 0 || !dim.unique_keys) {
             if *ldim_out >= 0 {
-                return false;
+                return Ok(false);
             }
             *ldim_out = d as i32;
-            return true;
+            return Ok(true);
         }
         if xd.npay != 0 || !(dim.unique_keys || dim.shape.mode == SAGG_J_SEMI_EQUI) {
-            return false;
+            return Ok(false);
         }
-        if !sift_agg_preagg_dim_filter_ok(
-            dim_p,
-            &p.fslot[d],
-            slot,
-            uc.leaf,
-            u.preds(),
-            false,
-            mr.fdims.as_mut_ptr().cast(),
-            &mut mr.nfdims,
-        ) {
-            return false;
+        if !sift_agg_preagg_dim_filter_ok(dim, uc.leaf, u.preds(), false, &mut mr.fdims, &mut mr.nfdims)? {
+            return Ok(false);
         }
         if *mdim_out < 0 {
             *mdim_out = d as i32;
         }
-        true
+        Ok(true)
     }
 }
 fn rdim_intervals_finite(dim: StarDimView<'_>, pay: c_int) -> bool {
@@ -314,7 +305,7 @@ pub(crate) unsafe fn map_dim_init_rs(mr: &mut CMapPreagg<'_>) -> Result<bool, si
                 continue;
             }
             let (mut ldim, mut kdim) = (mr.dim_ctx.ldim, mr.dim_ctx.kdim);
-            let ok = dim_ok(mr, u, d, &mut ldim, &mut kdim, &mut mdim);
+            let ok = dim_ok(mr, u, d, &mut ldim, &mut kdim, &mut mdim)?;
             mr.dim_ctx.ldim = ldim;
             mr.dim_ctx.kdim = kdim;
             if !ok {

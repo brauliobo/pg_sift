@@ -3,7 +3,7 @@ use crate::preagg::dist::CSiftPreaggElemBind;
 use crate::preagg::elem::CSiftPreaggPredBind;
 use crate::preagg::elem::range::{MatchRows, month_days, span_rows};
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{MaybeUninit, size_of};
 use core::ops::Range;
 use core::ptr;
@@ -15,72 +15,39 @@ use sift_pg_agg_plan::plan::views::StarDimView;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_f2_storage::host::GranuleOffer;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone, ZoneVerdict};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, ZoneVerdict};
 use sift_vec::VEC_LEN;
-pub unsafe fn sift_agg_preagg_date_span_to_dim(
-    kind: u32,
-    dlo: i64,
-    dhi: i64,
-    lo_out: &mut i64,
-    hi_out: &mut i64,
-) -> bool {
-    unsafe {
-        let kind = kind as u8;
-        if kind == SIFT_PDIM_INT64 {
-            *lo_out = dlo;
-            *hi_out = dhi;
-            return true;
-        }
-        if trunc_is_date(kind) {
-            if kind == SIFT_PDIM_DATE_DAY {
-                let (Some(tlo), Some(thi)) = (calendar_date_timestamp(dlo), calendar_date_timestamp(dhi)) else {
-                    return false;
-                };
-                *lo_out = tlo;
-                *hi_out = thi;
-                return true;
+pub(crate) fn date_span_to_dim(kind: u8, lo: i64, hi: i64) -> Option<(i64, i64)> {
+    let convert = |day: i64| match kind {
+        SIFT_PDIM_INT64 => Some(day),
+        SIFT_PDIM_DATE_DAY => calendar_date_timestamp(day),
+        SIFT_PDIM_MONTH | SIFT_PDIM_DATE_MONTH if (SIFT_PAG_MONTH_DAY_MIN..=SIFT_PAG_MONTH_DAY_MAX).contains(&day) => {
+            let month = pag_date_month(day as i32);
+            if kind == SIFT_PDIM_MONTH {
+                Some(i64::from(month))
+            } else {
+                calendar_date_timestamp(i64::from(sift_agg_preagg_month_start_date(month)?))
             }
-            if kind == SIFT_PDIM_DATE_MONTH && dlo >= SIFT_PAG_MONTH_DAY_MIN && dhi <= SIFT_PAG_MONTH_DAY_MAX {
-                let (mut ok1, mut ok2) = (false, false);
-                let mlo = sift_agg_preagg_month_start_date(pag_date_month(dlo as i32), &mut ok1);
-                let mhi = sift_agg_preagg_month_start_date(pag_date_month(dhi as i32), &mut ok2);
-                if !ok1 || !ok2 {
-                    return false;
-                }
-                let (Some(tlo), Some(thi)) =
-                    (calendar_date_timestamp(i64::from(mlo)), calendar_date_timestamp(i64::from(mhi)))
-                else {
-                    return false;
-                };
-                *lo_out = tlo;
-                *hi_out = thi;
-                return true;
-            }
-            return false;
         }
-        if kind == SIFT_PDIM_MONTH && dlo >= SIFT_PAG_MONTH_DAY_MIN && dhi <= SIFT_PAG_MONTH_DAY_MAX {
-            *lo_out = i64::from(pag_date_month(dlo as i32));
-            *hi_out = i64::from(pag_date_month(dhi as i32));
-            return true;
-        }
-        false
-    }
+        _ => None,
+    };
+    Some((convert(lo)?, convert(hi)?))
 }
 pub unsafe fn sift_agg_preagg_partial_months(
     o: &GranuleOffer<'_>,
     pcx: &HostMemCtx,
     cd: &CSiftPreaggCubeDesc,
     preds: &[SiftColPred],
-    pred_dim: *const c_int,
+    pred_dim: &[c_int],
     rdim: Option<StarDimView<'_>>,
     range_leaf: c_int,
     pays: &[c_int],
-    pb: *mut CSiftPreaggPredBind,
-    eb: *const CSiftPreaggElemBind,
+    pb: &mut CSiftPreaggPredBind,
+    eb: &CSiftPreaggElemBind,
     month_dim: c_int,
     date_leaf: c_int,
     rows: &mut MatchRows,
-    out: *mut CSiftPreaggMonthPlan,
+    out: &mut CSiftPreaggMonthPlan,
 ) -> Result<bool, SiftError> {
     unsafe {
         *out = CSiftPreaggMonthPlan {
@@ -118,14 +85,8 @@ pub unsafe fn sift_agg_preagg_partial_months(
         if def_has_kinds(def) {
             return Ok(false);
         }
-        let mut part_z = SiftZone::default();
-        let (mut z, mut empty) = (ptr::null(), false);
-        if !sift_agg_preagg_load_range_zone(o, phys, pb.cast(), &mut part_z, &mut z, &mut empty) || empty || z.is_null()
-        {
-            return Ok(false);
-        }
-        let zr = &*z;
-        if !zone_has_int_range(zr) {
+        let Some(zr) = sift_agg_preagg_load_range_zone(o, phys, pb)? else { return Ok(false) };
+        if zr.flags & sift_abi::format::SIFT_ZONE_NONE != 0 || !zone_has_int_range(&zr) {
             return Ok(false);
         }
         let (zmin, zmax) = (zr.min_bits as i64, zr.max_bits as i64);
@@ -138,20 +99,17 @@ pub unsafe fn sift_agg_preagg_partial_months(
             return Ok(false);
         }
         if let Some(rdim) = rdim {
-            rows.reserve(pcx.as_ptr(), rdim.nperiods())?;
+            rows.reserve(Some(pcx), rdim.nperiods())?;
         }
-        let pred_class = pb.as_ref().map_or(ptr::null_mut(), |bind| bind.pred_class);
-        let active_vq: *const c_void = eb
-            .as_ref()
-            .filter(|bind| !bind.vq_implied && bind.vq.as_ref().is_some_and(|vq| !vq.always_true))
-            .map_or(ptr::null(), |bind| bind.vq.cast_const().cast());
+        let pred_class = pb.pred_class;
+        let active_vq = eb.vq.as_ref().filter(|vq| !eb.vq_implied && !vq.always_true);
         let mut months: *mut i32 = ptr::null_mut();
         let mut nmonths = 0i32;
         for m in z_mlo..=z_mhi {
             let (mut m_empty, mut boundary) = (false, false);
             for k in 0..preds.len() {
                 let cls = if pred_class.is_null() { SIFT_PPRED_UNRESOLVED } else { *pred_class.add(k) };
-                let has_pdim = if pred_dim.is_null() { false } else { *pred_dim.add(k) >= 0 };
+                let has_pdim = pred_dim.get(k).is_some_and(|&d| d >= 0);
                 if cls != SIFT_PPRED_UNRESOLVED || has_pdim {
                     continue;
                 }
@@ -174,8 +132,8 @@ pub unsafe fn sift_agg_preagg_partial_months(
                     None => boundary = true,
                 }
             }
-            if !boundary && !active_vq.is_null() {
-                let vv = sift_agg_preagg_vqual_month(active_vq.cast(), m);
+            if !boundary && let Some(vq) = active_vq {
+                let vv = sift_agg_preagg_vqual_month(vq, m);
                 if vv == ZoneVerdict::ZNone {
                     continue;
                 }
@@ -184,7 +142,7 @@ pub unsafe fn sift_agg_preagg_partial_months(
                 }
             }
             if boundary {
-                (*out).any_boundary = true;
+                out.any_boundary = true;
                 continue;
             }
             if months.is_null() {
@@ -197,11 +155,11 @@ pub unsafe fn sift_agg_preagg_partial_months(
         if nmonths == 0 {
             return Ok(false);
         }
-        (*out).partial = true;
-        (*out).month_dim = month_dim;
-        (*out).date_leaf = dleaf;
-        (*out).nmonths = nmonths;
-        (*out).months = months;
+        out.partial = true;
+        out.month_dim = month_dim;
+        out.date_leaf = dleaf;
+        out.nmonths = nmonths;
+        out.months = months;
         Ok(true)
     }
 }
@@ -260,32 +218,8 @@ pub(crate) fn cal_start_date_inner(d0: i32, stride: i64) -> Option<i32> {
     }
     cal_start_date_slow(tz, slot, d0, stride).then_some(d0)
 }
-pub fn sift_agg_preagg_cal_start_date(d0: i32, stride: i64, ok: &mut bool) -> i32 {
-    match cal_start_date_inner(d0, stride) {
-        Some(v) => {
-            *ok = true;
-            v
-        }
-        None => {
-            *ok = false;
-            0
-        }
-    }
-}
-pub unsafe fn sift_agg_preagg_month_start_date(month_id: i32, ok: *mut bool) -> i32 {
-    unsafe {
-        let d0 = pag_month_first_day(month_id);
-        match cal_start_date_inner(d0, SIFT_DATEBIN_MONTH) {
-            Some(v) => {
-                *ok = true;
-                v
-            }
-            None => {
-                *ok = false;
-                0
-            }
-        }
-    }
+pub fn sift_agg_preagg_month_start_date(month_id: i32) -> Option<i32> {
+    cal_start_date_inner(pag_month_first_day(month_id), SIFT_DATEBIN_MONTH)
 }
 pub(crate) fn pay_str(dim: StarDimView<'_>, pay: usize, row: u32) -> Option<CSiftStrView> {
     dim.text(pay, row).map(|text| crate::map::abi::make_str_view(text.as_ptr(), text.len() as u32))
@@ -293,13 +227,12 @@ pub(crate) fn pay_str(dim: StarDimView<'_>, pay: usize, row: u32) -> Option<CSif
 /// Puts the payloads of the period `row` into `lanes` of the vectors of the keys that read them.
 ///
 /// # Safety
-/// A vector whose key reads a payload has room for `lanes`, and so has its validity in `valid`.
+/// A vector whose key reads a payload has room for `lanes`, and so has its validity bitmap.
 pub(crate) unsafe fn set_period(
     dim: StarDimView<'_>,
     row: u32,
     pays: &[c_int],
     vecs: &mut [CSiftVec],
-    valid: &[*mut u64],
     lanes: Range<usize>,
 ) -> Result<(), SiftError> {
     for (i, &pay) in pays.iter().enumerate() {
@@ -327,7 +260,7 @@ pub(crate) unsafe fn set_period(
             _ => return Err(SiftError::invariant("invalid period vector")),
         };
         // SAFETY: as above.
-        let words = unsafe { opt_slice_mut(valid[i], lanes.end.div_ceil(64)) };
+        let words = unsafe { opt_slice_mut(v.valid_mut_ptr(), lanes.end.div_ceil(64)) };
         if lanes.len() == VEC_LEN {
             v.all_valid = set;
             words.fill(if set { u64::MAX } else { 0 });

@@ -425,7 +425,7 @@ pub unsafe extern "C" fn sift_r3_rs_cb_dispatch(
     unsafe {
         match id {
             0 => crate::proj::host::f2as_excl_rest_sink_rs(a.cast(), b.cast()),
-            1 => crate::preagg::ord::f2as_hybrid_sink_rs(a.cast(), b.cast()),
+            1 => crate::preagg::ord::f2as_hybrid_sink_rs(&mut *a.cast(), &*b.cast()),
             2 => crate::proj::host::f2as_excl_store_unit_rs(a, b, c, d, core::ptr::with_exposed_provenance(u as usize)),
             3 => crate::preagg::ord::f2as_ord_release_rs(&mut *a.cast::<OrderedScan>()),
             4 => crate::preagg::ord::f2as_pin_slot_release_rs(&mut *a.cast::<CF2AggPart>()),

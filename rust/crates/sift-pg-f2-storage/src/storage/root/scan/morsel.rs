@@ -29,8 +29,7 @@ struct MorselCxRs {
     staged_px: *const c_void,
     px: *mut c_void,
     view: *const c_void,
-    cdview_read: *const c_void,
-    cdview_arg: *mut c_void,
+    cdview: Option<ptr::NonNull<sift_abi::handles::SiftSpool>>,
 }
 impl MorselCxRs {
     unsafe fn release_pin(&mut self) {
@@ -77,8 +76,7 @@ pub(super) unsafe fn par_morsel_begin_rs(
             staged_px: staged.map_or(ptr::null(), |p| ptr::from_ref(p).cast()),
             px: ptr::null_mut(),
             view: ptr::null(),
-            cdview_read: ptr::null(),
-            cdview_arg: ptr::null_mut(),
+            cdview: None,
         });
         let raw = Box::into_raw(m);
         let mut recheck_out = false;
@@ -129,13 +127,13 @@ pub unsafe fn sift_f2_scan_morsel_set_view(scan: &sift_abi::HostIndexScan, view:
         }
     }
 }
-pub(super) unsafe fn par_morsel_set_cdview_rs(scan: &sift_abi::HostIndexScan, cb: HostCallback) {
-    unsafe {
-        if let Some(m) = get_morsel(scan) {
-            m.cdview_read = cb.function;
-            m.cdview_arg = cb.argument;
-        }
-    }
+pub unsafe fn sift_f2_scan_morsel_set_cdview(
+    scan: &sift_abi::HostIndexScan,
+    spool: ptr::NonNull<sift_abi::handles::SiftSpool>,
+) -> Result<(), sift_host::SiftError> {
+    let m = unsafe { get_morsel(scan) }.ok_or_else(|| sift_host::SiftError::invariant("missing index morsel"))?;
+    m.cdview = Some(spool);
+    Ok(())
 }
 pub(super) unsafe fn par_morsel_set_tids_unneeded_rs(scan: &sift_abi::HostIndexScan, tids_unneeded: bool) {
     unsafe {
@@ -190,11 +188,8 @@ pub(super) unsafe fn par_morsel_run_rs(
             if r.cd_view_off != 0 {
                 let base = if !m.view.is_null() {
                     m.view
-                } else if !m.cdview_read.is_null() {
-                    let data_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                        f2e_morsel_delta(m.cdview_read.cast_mut(), m.cdview_arg, m.part_cx, r.cd_view_off, output, eb)
-                    })?;
-                    data_out
+                } else if let Some(spool) = m.cdview {
+                    super::par_host::read_cdview(spool, r.cd_view_off, &*m.part_cx)?.as_ptr().cast()
                 } else {
                     ptr::null()
                 };
@@ -257,7 +252,6 @@ unsafe extern "C" {
 sift_pg_base::pg_status! {
     fn f2e_morsel_span(scan: *mut sift_abi::HostIndexScan, pin: *mut c_void, part: *mut sift_pg_col::host::types::CSiftPart, pending: *mut c_void, first: u32, count: u32, opened: bool, tids_unneeded: bool);
     fn f2e_morsel_open(scan: *mut sift_abi::HostIndexScan, desc: *mut sift_abi::PgTupleDesc, slot: *mut sift_abi::HostSlot, cx: *mut sift_abi::HostMemCtx, entry: *mut c_void, tail: *mut c_void, part: *mut sift_pg_col::host::types::CSiftPart, part_id: u32, version: u64, held: *mut c_void, opened: *mut bool);
-    fn f2e_morsel_delta(read: *mut c_void, arg: *mut c_void, cx: *mut sift_abi::HostMemCtx, offset: u32, data: *mut *mut c_void);
     fn f2e_morsel_slab(scan: *mut sift_abi::HostIndexScan, entry: *mut c_void, pending: *mut c_void, head: u32);
     fn f2e_morsel_pending(scan: *mut sift_abi::HostIndexScan, part_id: u64, head: u32, staged: *mut c_void, pending: *mut *mut c_void);
 }

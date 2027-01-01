@@ -3,7 +3,6 @@ use crate::consts::{SIFT_DERIVED_READY, SIFT_PAR_PART_L0_SLAB, SIFT_PSYN_HAS_CUB
 use crate::preagg::cost_hdr::CPreaggCubeStatsCache;
 use crate::scan::unit_zones::{CSiftUnitZone, sift_rs_unit_zone_apply_patch, sift_rs_unit_zone_from_granule};
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::col::SIFT_COLS_INT;
@@ -24,19 +23,21 @@ use sift_pg_f2_storage::storage::leaf::pg_mcxt_current;
 use sift_pg_table::col::api::SiftColSchema;
 
 pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
-    index: *mut HostRel,
-    meta: *const c_void,
-    syn: *const c_void,
-    hdr_out: &mut [u8],
+    index: &HostRel,
+    meta: &crate::preagg::core::abi::CSiftColMetaPageData,
+    syn: Option<&sift_pg_f2_scope::preagg::corr::SiftPreaggCostSynopsisC>,
+    hdr_out: &mut SiftDerivedLinkHeader,
     stats_out: &mut CPreaggCubeStatsCache,
     syn_flags_out: &mut u32,
-    fm_out: &mut [u8],
+    fm_out: &mut sift_pg_f2_scope::preagg::meta::SiftPreaggFamilyMeta,
 ) -> Result<(), SiftError> {
     unsafe {
-        let hdr_ptr = hdr_out.as_mut_ptr();
-        let fm_ptr = fm_out.as_mut_ptr();
-        if !syn.is_null() {
-            let syn_m = syn.cast_mut();
+        let hdr_ptr = ptr::from_mut(hdr_out);
+        let fm_ptr = ptr::from_mut(fm_out).cast::<u8>();
+        let index = index.as_ptr();
+        let meta = ptr::from_ref(meta).cast::<c_void>();
+        if let Some(syn) = syn {
+            let syn_m = ptr::from_ref(syn).cast_mut();
             let mut sa = leaf::preaggregate::Hdr::new(1, syn_m.cast(), hdr_ptr.cast());
             pg_try(|eb| sa.call(eb))?;
             let flags = sa.oid0;
@@ -72,11 +73,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
             arg2: (&raw mut ledger).cast(),
         };
         pg_try(|eb| la.call(eb))?;
-        sift_pg_base::guard::copy_opt(
-            (&raw const ledger.header).cast::<u8>(),
-            hdr_ptr,
-            size_of::<SiftDerivedLinkHeader>(),
-        );
+        *hdr_out = ledger.header;
         let nlinks = leaf::preaggregate::LinkInfo::new(meta_m.cast()).query().links;
         if u32::from(ledger.header.derived_state) != SIFT_DERIVED_READY as u32
             || ledger.header.total_linked_rows == 0
@@ -203,13 +200,15 @@ unsafe fn accum_part_family_meta(
 }
 
 pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
-    index: *mut HostRel,
-    meta: *const c_void,
+    index: &HostRel,
+    meta: &crate::preagg::core::abi::CSiftColMetaPageData,
     is_global: bool,
-    fm_out: &mut [u8],
+    fm_out: &mut sift_pg_f2_scope::preagg::meta::SiftPreaggFamilyMeta,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let fm_ptr = fm_out.as_mut_ptr();
+        let fm_ptr = ptr::from_mut(fm_out).cast::<u8>();
+        let index = index.as_ptr();
+        let meta = ptr::from_ref(meta).cast::<c_void>();
         let meta_m = meta.cast_mut();
         let nlinks = leaf::preaggregate::LinkInfo::new(meta_m.cast()).query().links;
         if nlinks == 0 {

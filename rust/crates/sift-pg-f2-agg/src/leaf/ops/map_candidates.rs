@@ -132,8 +132,8 @@ pub(crate) unsafe fn sift_pg_map_filter_inputs_bms<S>(
     let mut cp = leaf::primitives::BmsCopy::new(si_m.cast());
     pg_try(|eb| unsafe { cp.call(eb) })?;
     let mut rel = cp.arg0;
-    let st = unsafe { &*store.cast::<crate::preagg::core::abi::CSiftF2StoreView>() };
-    let sc = unsafe { &*st.schema };
+    let st = unsafe { &*store.cast::<sift_pg_table::types::CSiftF2Store>() };
+    let sc = unsafe { &*st.schema.cast::<sift_pg_table::col::api::SiftColSchema>() };
     let cols = sc.cols();
     let leaf_attno = unsafe { opt_slice(st.leaf_attno, sc.ncols()) };
     let used_sl = used_bits;

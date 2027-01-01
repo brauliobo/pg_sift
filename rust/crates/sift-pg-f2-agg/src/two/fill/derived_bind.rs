@@ -244,11 +244,12 @@ pub(super) unsafe fn bind_cubes(
     unsafe {
         let u = &*ctx.u;
         let plan = &*ctx.plan;
-        let rdim = if ctx.range_dim >= 0 { (&*u.pipe).dim[ctx.range_dim as usize].cast() } else { ptr::null() };
+        let rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim =
+            if ctx.range_dim >= 0 { (&*u.pipe).dim[ctx.range_dim as usize].cast() } else { ptr::null() };
         let spec = if let Some(st) = stored.as_ref() {
-            crate::preagg::core::source_ledger::stored_residual_inner(st, ctx.inner_spec)?
+            crate::preagg::core::source_ledger::stored_residual_inner(st, &*ctx.inner_spec)?
         } else {
-            ctx.inner_spec
+            &*ctx.inner_spec
         };
         let mut implied = ptr::null_mut();
         if !stored.is_null() {
@@ -260,7 +261,7 @@ pub(super) unsafe fn bind_cubes(
             )?;
         }
         let mut eb = FromZeros::new_zeroed();
-        if !sift_agg_preagg_elem_bind_init(&mut eb, spec.cast(), o, rdim, ctx.range_leaf, u.ps.npred)? {
+        if !sift_agg_preagg_elem_bind_init(&mut eb, spec, o, rdim.as_ref(), ctx.range_leaf, u.ps.npred)? {
             return Ok(false);
         }
         let npred = u.ps.npred;
@@ -312,11 +313,11 @@ pub(super) unsafe fn bind_cubes(
                 &mut cand.eb,
                 &mut fb,
             );
-            if !sift_agg_preagg_elem_bind_fdims(o, &*cd, ctx.fdims.as_ptr(), ctx.nfdims, &mut cand.eb) {
+            if !sift_agg_preagg_elem_bind_fdims(o, &*cd, &ctx.fdims[..ctx.nfdims as usize], &mut cand.eb) {
                 continue;
             }
             if !two_preagg_bind_ext_part(ctx, o, cd, &mut cand, &mut fb)?
-                || !two_preagg_bind_jexpr_part(ctx, o, cd, &mut cand, &mut fb)
+                || !two_preagg_bind_jexpr_part(ctx, o, cd, &mut cand, &mut fb)?
             {
                 continue;
             }
@@ -341,7 +342,7 @@ pub(super) unsafe fn bind_cubes(
             let dscore = dist_score(&cand.aggs[..plan.naggs.max(0) as usize]);
             cand.score += fallback_work(0, false, dscore, gran_rows);
             if (derived.is_null() && two_part_bind_worse(&cand, &ctx.pb))
-                || !sift_agg_preagg_dim_dicts(dict, &*cd, &mut cand.dict, derived.cast())?
+                || !sift_agg_preagg_dim_dicts(dict, &*cd, &mut cand.dict, derived.as_ref())?
             {
                 continue;
             }

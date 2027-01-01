@@ -6,7 +6,7 @@ use super::spec::{FilterKey, StoredColumn};
 use crate::consts::{BT_EQUAL_STRATEGY, SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL};
 use crate::preagg::core::abi::CPgNodeView;
 use crate::preagg::core::host::{
-    pg_bms_free, pg_bms_next, pg_list_append_ptr, pg_list_len, pg_list_nth, pp_expr_commutator, pp_expr_element_type,
+    bms_iter, pg_bms_free, pg_lappend, pg_list_len, pg_list_nth, pp_expr_commutator, pp_expr_element_type,
     pp_relation_get_descr, sift_host_current_mcxt, sift_pg_pp_node_view,
 };
 use crate::proj::ctx_key::sift_r3_rs_proj_pred_of_key;
@@ -185,7 +185,7 @@ impl SortPlanCtx<'_> {
                 }
                 if !accepted {
                     if !ps_pred_implied_by(self.derived, self.ix, ri)? {
-                        residual = pg_list_append_ptr(residual.cast(), ri).cast();
+                        residual = pg_lappend(residual.cast(), ri.cast())?.cast();
                     }
                 }
             }
@@ -228,13 +228,8 @@ impl SortPlanCtx<'_> {
             let (_, att_first, _, schema) = store_fields(self.store);
             let cols = (*schema).cols_ptr();
             let mut stored = Vec::new();
-            let mut att = -1;
             let mut ok = true;
-            loop {
-                att = pg_bms_next(need, att);
-                if att < 0 {
-                    break;
-                }
+            for att in bms_iter(need.cast()) {
                 let ha = (att + FIRST_LOW_INVALID_HEAP_ATT) as i16;
                 let sa = if ha > 0 { self.store_att(ha) } else { 0 };
                 let leaf = if sa > 0 { *att_first.add(sa as usize) } else { -1 };

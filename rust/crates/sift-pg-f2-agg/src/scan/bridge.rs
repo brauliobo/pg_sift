@@ -127,7 +127,7 @@ pub unsafe fn sift_f2_scan_bridge_probe(
         if !patches.is_null() {
             sift_rs_cdi_remap_tids(patches, tids, n)?;
         }
-        let any_dead = !dg.is_null() && read_dv_mask64(dg, snap.as_ref(), &mut *dead.cast())? > 0;
+        let any_dead = !dg.is_null() && read_dv_mask64(&*dg.cast(), snap.as_ref(), &mut *dead.cast())? > 0;
         sift_pg_base::guard::write_opt(any_dead_out, any_dead);
         sift_pg_base::guard::write_opt(dv_done_out, true);
         let bscores = alloc_typed::<f32>(nalloc, false)?;

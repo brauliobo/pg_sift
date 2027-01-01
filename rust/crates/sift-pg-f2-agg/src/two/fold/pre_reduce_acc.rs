@@ -1,9 +1,5 @@
 use super::par::{SIFT_PM_SPECIAL_MASK, cell_bin_count_sum, group_acc_of_f64_sum_finite, two_try_meas_acc};
-use crate::preagg::elem_month::CSiftPreaggCubeDesc;
-use crate::preagg::scope::CSiftPreaggGroupHdr;
-use crate::two::core::abi::{
-    CTwoCompIndex, CTwoPartBind, CTwoPreaggCtx, NullSubBinOverride, pag_fact_meas, pag_measure, two_preagg_cell_fcnt,
-};
+use crate::two::core::abi::{CTwoCompIndex, CTwoPartBind, CTwoPreaggCtx, NullSubBinOverride, two_preagg_cell_fcnt};
 use crate::two::core::comp::two_preagg_comp_count;
 use core::ffi::c_int;
 use core::ptr;
@@ -95,8 +91,7 @@ pub(super) unsafe fn accumulate_cell_direct(
     ctx: &CTwoPreaggCtx,
     pb: &CTwoPartBind,
     comp: &CTwoCompIndex,
-    cdr: &CSiftPreaggCubeDesc,
-    grp: *const CSiftPreaggGroupHdr,
+    stored: crate::preagg::cells::view::StoredCell<'_>,
     cell: u32,
     zero_mask: u64,
     null_sub_overrides: &[NullSubBinOverride],
@@ -109,11 +104,9 @@ pub(super) unsafe fn accumulate_cell_direct(
     dst: &mut [Acc],
 ) -> Result<(), FoldErr> {
     unsafe {
-        let grpr = &*grp;
-        let fcnt = two_preagg_cell_fcnt(cdr, pb, grp);
-        let meas_ptr = |m: c_int| {
-            if pb.is_list { pag_fact_meas(cdr, grp, m) } else { pag_measure(grp, m) }
-        };
+        let (grp, grpr, cdr) = (stored.header, stored.header(), stored.cube());
+        let fcnt = two_preagg_cell_fcnt(pb, stored);
+        let meas_ptr = |m: c_int| ptr::from_ref(stored.aggregate_measure(m, pb.is_list));
         let mut bins_cached: *const [u32; 5] = ptr::null();
         for &aj in active_aggs {
             let j = aj as usize;
@@ -143,14 +136,14 @@ pub(super) unsafe fn accumulate_cell_direct(
                     let cnt = if desc.fclause > 0 {
                         two_preagg_comp_count(pb, comp, grp, j)
                     } else if pb.nn_meas >= 0 {
-                        (*pag_measure(grp, pb.nn_meas)).count_nonnull
+                        stored.measure(pb.nn_meas).count_nonnull
                     } else {
                         grpr.row_count
                     };
                     add_sum_or_count(d, cnt, fcnt, true, is_dist_id, op, nan, is_new)?;
                 }
                 STWO_AGG_ELEM_CNT_COL => {
-                    let cnt = (*pag_measure(grp, desc.meas)).count_nonnull;
+                    let cnt = stored.measure(desc.meas).count_nonnull;
                     add_sum_or_count(d, cnt, fcnt, true, is_dist_id, op, nan, is_new)?;
                 }
                 STWO_AGG_BIN_COUNT => {
@@ -168,8 +161,11 @@ pub(super) unsafe fn accumulate_cell_direct(
                     add_sum_or_count(d, sum, fcnt, desc.outer_kind == SAGG_SUM, is_dist_id, op, nan, is_new)?;
                 }
                 STWO_AGG_FACT_AVG | STWO_AGG_ELEM_SUM | STWO_AGG_ELEM_MINMAX | STWO_AGG_ELEM_SUM_AVG => {
-                    let pm =
-                        if desc.src == STWO_AGG_FACT_AVG { meas_ptr(desc.meas) } else { pag_measure(grp, desc.meas) };
+                    let pm = if desc.src == STWO_AGG_FACT_AVG {
+                        meas_ptr(desc.meas)
+                    } else {
+                        ptr::from_ref(stored.measure(desc.meas))
+                    };
                     let pmr = &*pm;
                     if desc.arg_cls == SAGG_C_F64
                         && !exact_float

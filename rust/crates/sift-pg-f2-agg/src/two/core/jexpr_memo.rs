@@ -455,7 +455,7 @@ impl PeriodRowCache {
                 m &= m - 1;
                 let v = &mut ctx.rvec[i];
                 SvecMut::from_raw(v.ty(), v.data_mut_ptr(), nu + 1)?.write_key(nu, self.vals[i].words)?;
-                *ctx.rvalid[i].add(nu >> 6) |= bit;
+                *v.valid_mut_ptr().add(nu >> 6) |= bit;
             }
         }
         Ok(())

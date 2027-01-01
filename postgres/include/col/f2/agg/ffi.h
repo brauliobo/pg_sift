@@ -61,8 +61,6 @@ extern bool sift_agg_preagg_try_part(SiftAggPreagg *pa, const SiftPartDesc *part
 extern void sift_agg_preagg_set_group(SiftAggPreagg *pa, SiftAggGroup *g);
 extern void sift_agg_preagg_finish(SiftAggPreagg *pa, const SiftAggSpec *spec, Relation index, bool elig, uint64 scanned);
 extern bool sift_agg_preagg_rows_known(const SiftAggVet *vet, AggVisMap *vis, const SiftF2GranOffer *o);
-extern bool sift_agg_preagg_try_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggAcc *out);
-extern void sift_agg_preagg_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggAcc *out);
 struct SiftUnEmit;
 struct SiftAggElemEval;
 struct SiftAggPipe;
@@ -506,8 +504,6 @@ struct SiftAggPreagg
 	uint32		fold_cap;
 	struct SiftAggTotals *totals;
 };
-#define sift_agg_preagg_cells_to ((void (*)(SiftAggGroup *g, SiftPreaggFcols *f, const PartBind *pb, SiftVec *const *keys, const AggAcc *acc, uint16 n)) sift_vtbl_f2_agg_host[3])
-extern void sift_agg_preagg_merge_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggGran *gran, const int *cells, int ncells, const AggAcc *acc);
 bool sift_preagg_elem_patch_matches_group(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftColDeltaPatch *p);
 typedef struct SiftScopeMerge SiftScopeMerge;
 typedef struct SiftScopeMonthWindow

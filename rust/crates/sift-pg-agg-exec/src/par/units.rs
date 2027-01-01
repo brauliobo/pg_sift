@@ -1,8 +1,8 @@
 use crate::abi::par::{CSiftAggParNode, CSiftParPartHdr, CSiftParPlan, SAGG_P_ROWS, SIFT_CMP_GT, SharedBytes};
 use crate::abi::pg_leaves::{
-    BLCKSZ, FileSetDeleteAll, FileSetInit, c_try, ereport_err, invariant_check, mcxt_alloc, ordering_op_properties,
-    palloc, palloc0, phase_visit, pwt_pg_entry, sift_mem_fits, sift_spool_arena_init, sift_spool_delete,
-    sift_spool_export, sift_spool_open, sift_spool_shared,
+    BLCKSZ, FileSetDeleteAll, FileSetInit, c_try, ereport_err, invariant_check, ordering_op_properties, palloc,
+    palloc0, phase_visit, pwt_pg_entry, sift_mem_fits, sift_spool_arena_init, sift_spool_delete, sift_spool_export,
+    sift_spool_open, sift_spool_shared,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::{CSiftF2Bound, CSiftSpoolArena, CSiftSpoolRef, CSiftStoreParOps};
@@ -16,7 +16,6 @@ use core::ffi::{CStr, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
-use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -396,30 +395,6 @@ pub unsafe fn par_reader_close(reader: Option<CSiftAggParReader>) -> Result<(), 
         })
     }
 }
-unsafe extern "C" fn read_cdview_cb(arg: *mut c_void, off: u32, mcxt: *mut HostMemCtx) -> *mut c_void {
-    unsafe {
-        pwt_pg_entry(|| {
-            phase_visit(10);
-            let cdv = arg.cast::<sift_abi::handles::SiftSpool>();
-            if cdv.is_null() || off == 0 {
-                return Ok(ptr::null_mut());
-            }
-            let mut hdr = [0u32; 4];
-            c_try(|| {
-                sift_spool_seek(&mut *cdv.cast(), u64::from(off));
-                sift_spool_read(cdv, hdr.as_mut_ptr().cast(), size_of::<[u32; 4]>());
-            })?;
-            let body = (hdr[1] as usize) * 32 + (hdr[2] as usize) * 24;
-            let buf = mcxt_alloc(&*mcxt.cast(), size_of::<[u32; 4]>() + body)?.cast::<u8>();
-            sift_pg_base::guard::copy_opt(hdr.as_ptr().cast::<u8>(), buf, size_of::<[u32; 4]>());
-            if body != 0 {
-                let dst = buf.add(size_of::<[u32; 4]>());
-                c_try(|| sift_spool_read(cdv, dst.cast(), body))?;
-            }
-            Ok(buf.cast())
-        })
-    }
-}
 unsafe extern "C" fn contains_dead_cb(arg: *mut c_void, id: u64) -> bool {
     unsafe {
         pwt_pg_entry(|| {
@@ -460,7 +435,9 @@ pub unsafe fn par_begin_unit(
         let cb = (s0 != s1).then_some(contains_dead_cb as unsafe extern "C" fn(*mut c_void, u64) -> bool);
         c_try(|| mbs(sc, cb, m.cast()))?;
         if let Some(set_cdv) = ops_r.morsel_set_cdview {
-            c_try(|| set_cdv(sc, Some(read_cdview_cb), r.cdview.cast()))?;
+            let spool =
+                ptr::NonNull::new(r.cdview).ok_or_else(|| SiftError::invariant("missing column delta spool"))?;
+            c_try(|| set_cdv(sc, spool))?;
         }
         Ok(())
     }

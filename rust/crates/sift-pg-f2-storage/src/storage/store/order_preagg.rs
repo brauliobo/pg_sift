@@ -88,9 +88,10 @@ impl CubeMatch<'_> {
             else {
                 return Ok(false);
             };
-            let d = core::ptr::from_ref(dref);
+
             let has_path = !dref.path.is_null() && unsafe { *dref.path != 0 };
-            let row_dim = unsafe { (crate::host::bindings().agg.sift_agg_preagg_row_dim)(d.cast()) };
+            let row_dim =
+                (crate::host::bindings().agg.sift_agg_preagg_row_dim)(unsafe { &*core::ptr::from_ref(dref).cast() });
             let cls = agg_class(q.vartype);
             let type_ok =
                 if cls == SAGG_C_TEXT as c_int { dref.r#type == SIFT_COLT_TEXT } else { dref.store == SIFT_COLS_INT };

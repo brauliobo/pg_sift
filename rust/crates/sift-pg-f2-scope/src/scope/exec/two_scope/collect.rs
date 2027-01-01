@@ -188,11 +188,9 @@ impl Collector<'_, '_> {
             while let Some(&month) = self.months.get(next).filter(|&&month| !bounded || month <= w.last) {
                 next += 1;
                 let days = DaySpan { lo: month_day(month), hi: scope_month_first(month + 1) / USECS_PER_DAY - 1 };
-                let mut valid = days.lo >= SIFT_PAG_MONTH_DAY_MIN && days.hi <= SIFT_PAG_MONTH_DAY_MAX;
-                if valid {
-                    // SAFETY: the flag is borrowed for the call.
-                    unsafe { crate::host::sift_agg_preagg_month_start_date(month, &mut valid) };
-                }
+                let valid = days.lo >= SIFT_PAG_MONTH_DAY_MIN
+                    && days.hi <= SIFT_PAG_MONTH_DAY_MAX
+                    && crate::host::sift_agg_preagg_month_start_date(month).is_some();
                 let Some(days) = intersect_day_spans(spans, &[days], SIFT_PREAGG_VQUAL_MAX_SPANS).filter(|_| valid)
                 else {
                     return Ok(false);

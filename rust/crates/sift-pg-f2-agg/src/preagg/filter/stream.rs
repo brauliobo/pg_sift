@@ -1,54 +1,31 @@
 use super::*;
+use crate::preagg::cells::CPreaggCellsView;
+use crate::preagg::core::abi::CPartBind;
 use crate::preagg::elem_month::{
     CSiftPreaggCubeDesc, SIFT_DATEBIN_DAY, SIFT_PDIM_DATE_DAY, SIFT_PDIM_DICT32, SIFT_TS_END_VALID, SIFT_TS_MIN_VALID,
     pag_floor_div,
 };
-use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
-use core::ffi::{c_int, c_void};
+use crate::preagg::scope::CSiftPreaggGroupHdr;
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostPreaggBlock;
 use sift_abi::acc::Acc;
 use sift_host::SiftError;
-use sift_pg_agg_exec::{CSiftVec, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
+use sift_pg_agg_exec::{SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
 use sift_vec::{VEC_LEN, VEC_WORDS};
-struct PbFcolsInfo {
-    cd: *const CSiftPreaggCubeDesc,
-    fcol_dim: *const c_int,
-    dict: *const CSiftKeyDict,
-    eval_mask: u64,
-    _res_mask: u64,
-    agg_mode: *const u8,
-}
-unsafe fn read_pb_fcols_info(pb: &HostPreaggBlock) -> PbFcolsInfo {
-    let mut info = PbFcolsInfo {
-        cd: ptr::null(),
-        fcol_dim: ptr::null(),
-        dict: ptr::null(),
-        eval_mask: 0,
-        _res_mask: 0,
-        agg_mode: ptr::null(),
-    };
-    unsafe {
-        sift_f2e_pg_pb_fcols_info(
-            pb.as_ptr(),
-            &mut info.cd,
-            &mut info.fcol_dim,
-            &mut info.dict,
-            &mut info.eval_mask,
-            &mut info._res_mask,
-            &mut info.agg_mode,
-        );
+impl CPartBind {
+    unsafe fn filter_cube(&self) -> &CSiftPreaggCubeDesc {
+        unsafe { &(*self.pp).cube[self.cube as usize] }
     }
-    info
 }
 pub unsafe fn sift_agg_preagg_fcols_reset(
     fr: &mut SiftPreaggFcols,
     pb: &HostPreaggBlock,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let info = read_pb_fcols_info(pb);
+        let pb = &*pb.as_ptr().cast::<CPartBind>();
         sift_pg_base::guard::opt_slice_mut(fr.valid, (fr.nfcols as usize) * VEC_WORDS).fill(0);
-        let (cd, fcol_dim) = (&*info.cd, info.fcol_dim);
+        let (cd, fcol_dim) = (pb.filter_cube(), pb.fcol_dim);
         for (c, &d) in sift_pg_base::guard::opt_slice(fcol_dim, fr.nfcols as usize).iter().enumerate() {
             if d == -1 {
                 continue;
@@ -84,9 +61,9 @@ pub unsafe fn sift_agg_preagg_fcols_put(
     r: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let info = read_pb_fcols_info(pb);
-        let cd = &*info.cd;
-        let (fcol_dim, dict, ru) = (info.fcol_dim, info.dict, r as usize);
+        let pb = &*pb.as_ptr().cast::<CPartBind>();
+        let cd = pb.filter_cube();
+        let (fcol_dim, dict, ru) = (pb.fcol_dim, pb.dict.as_ptr(), r as usize);
         for (c, &d) in sift_pg_base::guard::opt_slice(fcol_dim, fr.nfcols as usize).iter().enumerate() {
             if d < 0 || ((gr.dim_null_mask >> (d as u32)) & 1) != 0 {
                 continue;
@@ -117,36 +94,32 @@ pub unsafe fn sift_agg_preagg_fcols_put(
                     };
                     *(*vp).data_mut_ptr().cast::<i64>().add(ru) = day;
                 } else {
-                    sift_agg_preagg_dict_str_vec(&*vp, dict.add(du), gr.keys[du], ru as u32)?;
+                    sift_agg_preagg_dict_str_vec(&*vp, dict.add(du).as_ref(), gr.keys[du], ru as u32)?;
                 }
             }
         }
         Ok(())
     }
 }
-pub unsafe fn sift_agg_preagg_fcols_gather_star(
-    f: *mut SiftPreaggFcols,
+pub(crate) unsafe fn sift_agg_preagg_fcols_gather_star<'a>(
+    fr: &mut SiftPreaggFcols,
     pb: &HostPreaggBlock,
-    dims: *const *const c_void,
-    dim_rows: *const [u32; VEC_LEN],
+    dim: impl Fn(usize) -> &'a sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+    dim_rows: &[[u32; VEC_LEN]],
     n: u16,
 ) -> Result<(), SiftError> {
     unsafe {
-        if f.is_null() {
-            return Ok(());
-        }
-        let fr = &mut *f;
-        let fcol_dim = read_pb_fcols_info(pb).fcol_dim;
+        let fcol_dim = (*pb.as_ptr().cast::<CPartBind>()).fcol_dim;
         for c in 0..(fr.nfcols as usize) {
             if *fcol_dim.add(c) != -2 {
                 continue;
             }
             let fc = &(*fr.spec.cast::<CSiftAggSpec>()).fcol[c as usize];
             let vp = fr.vec.add(c);
-            let rows = &(&*dim_rows.add(fc.dim as usize))[..n as usize];
+            let rows = &dim_rows[fc.dim as usize][..n as usize];
             let data = sift_pg_agg_abi::svec_typed::SvecMut::from_raw((*vp).ty(), (*vp).data_mut_ptr(), rows.len())?;
             crate::abi_readers::star_gather_col(
-                &*(*dims.add(fc.dim as usize)).cast(),
+                dim(fc.dim as usize),
                 fc.slot,
                 rows,
                 data,
@@ -156,81 +129,43 @@ pub unsafe fn sift_agg_preagg_fcols_gather_star(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_cells_to(
-    g: *mut sift_abi::handles::SiftAggGroup,
-    f: *mut SiftPreaggFcols,
-    pb: *const HostPreaggBlock,
-    keys: *const *mut CSiftVec,
-    acc: *const Acc,
-    n: u16,
-) {
-    unsafe { crate::preagg::core::host::run_pg_res((), || cells_to(g, f, pb, keys, acc, n)) }
-}
-pub(crate) unsafe fn cells_to(
-    g: *mut sift_abi::handles::SiftAggGroup,
-    f: *mut SiftPreaggFcols,
-    pb: *const HostPreaggBlock,
-    keys: *const *mut CSiftVec,
-    acc: *const Acc,
-    n: u16,
-) -> Result<(), SiftError> {
+unsafe fn prepare_filters(v: &CPreaggCellsView, n: u16) -> Result<Option<&SiftPreaggFcols>, SiftError> {
+    if v.eval_fclause_mask == 0 {
+        return Ok(None);
+    }
     unsafe {
-        let (mut eval_mask, agg_mode) = if !pb.is_null() {
-            let info = read_pb_fcols_info(&*pb);
-            (info.eval_mask, info.agg_mode)
-        } else {
-            (0u64, ptr::null())
-        };
-        if f.is_null() {
-            eval_mask = 0;
+        let f = v.fc.as_ref().ok_or_else(|| SiftError::invariant("missing columns for aggregate filter"))?;
+        for col in sift_pg_base::guard::opt_slice_mut(f.vec, f.nfcols as usize) {
+            crate::common::set_batch_rows(col, u32::from(n))?;
         }
-        let argvec = if eval_mask != 0 {
-            let fr = &mut *f;
-            for c in 0..(fr.nfcols as usize) {
-                let v = &mut *fr.vec.add(c);
-                crate::common::set_batch_rows(v, u32::from(n))?;
-            }
-            fr.argvec as *const *mut CSiftVec
-        } else {
-            ptr::null()
-        };
-        sift_f2e_pg_group_update_cells_prov(g.cast(), n, keys, argvec, acc, eval_mask, agg_mode)
+        Ok(Some(f))
     }
 }
-pub unsafe fn sift_agg_preagg_dist_to(
-    g: *mut c_void,
-    f: *mut SiftPreaggFcols,
-    pb: *const HostPreaggBlock,
-    agg: c_int,
-    keys: *const *mut CSiftVec,
-    v: *mut CSiftVec,
+pub(crate) unsafe fn cells_to(
+    v: &CPreaggCellsView,
+    pb: &HostPreaggBlock,
+    acc: &[Acc],
     n: u16,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eval_mask = 0u64;
-        if !f.is_null() && !pb.is_null() {
-            let (mut cd, mut fcol_dim, mut dict, mut res_mask) = (ptr::null(), ptr::null(), ptr::null(), 0u64);
-            let mut agg_mode = ptr::null();
-            sift_f2e_pg_pb_fcols_info(
-                pb,
-                &mut cd,
-                &mut fcol_dim,
-                &mut dict,
-                &mut eval_mask,
-                &mut res_mask,
-                &mut agg_mode,
-            );
-        }
-        let argvec = if eval_mask != 0 {
-            let fr = &mut *f;
-            for c in 0..(fr.nfcols as usize) {
-                let v = &mut *fr.vec.add(c);
-                crate::common::set_batch_rows(v, u32::from(n))?;
-            }
-            fr.argvec
-        } else {
-            ptr::null_mut()
-        };
-        sift_f2e_pg_group_dist_cells_prov(g, agg, n, keys, v, argvec, eval_mask)
+        let pb = &*pb.as_ptr().cast::<CPartBind>();
+        let f = prepare_filters(v, n)?;
+        let args = f.map_or(ptr::null_mut(), |fr| fr.argvec);
+        sift_f2e_pg_group_update_cells_prov(
+            v.group,
+            n,
+            v.kb_vp,
+            args,
+            acc.as_ptr(),
+            v.eval_fclause_mask,
+            pb.agg_cell_mode,
+        )
+    }
+}
+pub(crate) unsafe fn sift_agg_preagg_dist_to(v: &CPreaggCellsView, agg: c_int, n: u16) -> Result<(), SiftError> {
+    unsafe {
+        let f = prepare_filters(v, n)?;
+        let args = f.map_or(ptr::null_mut(), |fr| fr.argvec);
+        sift_f2e_pg_group_dist_cells_prov(v.group, agg, n, v.kb_vp, v.dvec, args, v.eval_fclause_mask)
     }
 }

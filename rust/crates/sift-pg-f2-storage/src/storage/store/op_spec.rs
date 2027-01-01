@@ -209,7 +209,7 @@ impl PreaggSpec<'_> {
             }
             let ok = pg_try(move || {
                 (crate::host::bindings().agg.sift_agg_spec_cubeable)(self.spec, false, true, true)
-                    && (crate::host::bindings().agg.sift_agg_preagg_fcols_cubeable)(sp_ptr.cast())
+                    && (crate::host::bindings().agg.sift_agg_preagg_fcols_cubeable)(self.spec)
             })?;
             if !ok {
                 return Ok((ok, 0, 0));
@@ -222,18 +222,17 @@ impl PreaggSpec<'_> {
             if quals.is_empty() {
                 return Ok((ok, 0, 0));
             }
-            let quals = quals.as_slice();
-            let compiled = pg_try(move || {
-                for qual in quals {
-                    let mut q: crate::host::CSiftPreaggQual = FromZeros::new_zeroed();
-                    let mut nl: c_int = 0;
-                    if !(crate::host::bindings().agg.sift_agg_preagg_compile_qual)((*qual).cast(), &mut q, &mut nl) {
-                        return false;
-                    }
+            for qual in quals.as_slice() {
+                let mut q: crate::host::CSiftPreaggQual = FromZeros::new_zeroed();
+                if !(crate::host::bindings().agg.sift_agg_preagg_compile_qual)(
+                    (*qual).cast::<sift_abi::PgNode>().as_ref(),
+                    &mut q,
+                    &mut 0,
+                )? {
+                    return Ok((false, 0, 0));
                 }
-                true
-            })?;
-            Ok((compiled, 0, 0))
+            }
+            Ok((true, 0, 0))
         }
     }
     pub(super) fn range_prune(&self) -> Result<f64, SiftError> {

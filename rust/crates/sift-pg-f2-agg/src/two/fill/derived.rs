@@ -262,10 +262,10 @@ pub(crate) unsafe fn sort_stored(cr: &CTwoPreaggCtx) -> Result<(), SiftError> {
             _pad2: [0; 7],
         };
         stored_sort(
-            cr.stored,
+            cr.stored.as_mut(),
             spec.derived_list_preagg,
             u.vet_heap.cast::<sift_abi::HostRel>().as_ref(),
-            u.host.cast(),
+            u.host.cast::<sift_abi::HostRel>().as_ref(),
             &req,
         )
     }

@@ -92,7 +92,7 @@ pub struct CMapBind {
     pub key_dim: c_int,
     pub cdim: [c_int; F2_XELEM_COLS],
     pub aggs: BoundAggs,
-    pub dist_zones: *mut *const SiftZone,
+    pub dist_zones: *mut Option<core::ptr::NonNull<SiftZone>>,
     pub dist_zones_done: *mut bool,
     pub pbind: CSiftPreaggPredBind,
     pub eb: CSiftPreaggElemBind,

@@ -111,19 +111,19 @@ pub(crate) unsafe fn map_dim_cell(
                 if cell.is_null(d) {
                     continue;
                 }
-                let mut dict: *mut c_void = core::ptr::null_mut();
+                let mut dict = None;
                 let key = if is_month {
                     let mon = sift_agg_preagg_cell_month(cd, &cell, d);
                     i64::from(month_first_day(mon))
                 } else {
-                    dict = (&raw mut state.pb.dict[d as usize]).cast();
+                    dict = Some(&state.pb.dict[d as usize]);
                     if cd.dim_kind[d as usize] == SIFT_PDIM_DATE_DAY {
                         i64::from(cell_day(cd, &cell, d as usize))
                     } else {
                         cell.keys[d as usize]
                     }
                 };
-                crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(&*out.vec(slot), dict.cast(), key, n)?;
+                crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(&*out.vec(slot), dict, key, n)?;
                 out.mark_valid(slot, nu);
             } else if !state.req_const_null[req_idx] {
                 let cv = state.req_const_val[req_idx];

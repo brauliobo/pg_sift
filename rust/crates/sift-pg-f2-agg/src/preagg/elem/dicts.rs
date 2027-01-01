@@ -4,13 +4,14 @@ use crate::preagg::cells::view::{PreaggCells, StoredCell};
 use crate::preagg::cells::{code_past_dictionary, dict_code};
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::scope::CSiftKeyDict;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_f2_agg::bound_agg::{BoundAgg, DistSource};
 use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::host::GranuleOffer;
+use sift_pg_f2_storage::host::SiftDerivedListPart;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 pub fn sift_agg_preagg_fn_map(fn_id: u32) -> bool {
     fn_id >= SAGG_E_EACH
@@ -44,31 +45,18 @@ fn make_key_dict(o: &GranuleOffer<'_>, pd: &CSiftPartDict) -> CSiftKeyDict {
         CSiftKeyDict { d: CSiftGranuleDict { n: pd.n, off: pd.off, bytes: pd.bytes, part: true, gcx_gen: 0 }, gen_id }
     }
 }
-unsafe fn make_list_dict(derived: *const c_void, leaf: u16) -> CSiftKeyDict {
-    unsafe {
-        let pd = sift_derived_list_dict(derived.cast(), c_int::from(leaf - SIFT_DERIVED_LEAF_BASE));
-        if pd.is_null() {
-            return CSiftKeyDict::zero();
-        }
-        let pdr = &*pd;
-        CSiftKeyDict {
-            d: CSiftGranuleDict { n: pdr.n, off: pdr.off, bytes: pdr.bytes, part: true, gcx_gen: 0 },
-            gen_id: 0,
-        }
-    }
+fn make_list_dict(derived: &SiftDerivedListPart, leaf: u16) -> CSiftKeyDict {
+    let pd = &derived.dict[usize::from(leaf - SIFT_DERIVED_LEAF_BASE)];
+    CSiftKeyDict { d: CSiftGranuleDict { n: pd.n, off: pd.off, bytes: pd.bytes, part: true, gcx_gen: 0 }, gen_id: 0 }
 }
-pub unsafe fn sift_agg_preagg_rebind_list_dicts(
+pub fn sift_agg_preagg_rebind_list_dicts(
     cd: &CSiftPreaggCubeDesc,
     dict: &mut [CSiftKeyDict],
-    derived: *const c_void,
+    derived: &SiftDerivedListPart,
 ) {
-    unsafe {
-        let nd = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
-        let dict_sl = &mut dict[..nd];
-        for d in 0..nd {
-            if cd.dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE {
-                dict_sl[d] = make_list_dict(derived, cd.dim_leaf[d]);
-            }
+    for (dst, &leaf) in dict[..usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS)].iter_mut().zip(&cd.dim_leaf) {
+        if leaf >= SIFT_DERIVED_LEAF_BASE {
+            *dst = make_list_dict(derived, leaf);
         }
     }
 }
@@ -76,7 +64,7 @@ pub unsafe fn sift_agg_preagg_dim_dicts(
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
     dict: &mut [CSiftKeyDict],
-    derived: *const c_void,
+    derived: Option<&SiftDerivedListPart>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let or = o;
@@ -88,7 +76,9 @@ pub unsafe fn sift_agg_preagg_dim_dicts(
                 continue;
             }
             let leaf = cd.dim_leaf[d];
-            if !derived.is_null() && leaf >= SIFT_DERIVED_LEAF_BASE {
+            if let Some(derived) = derived
+                && leaf >= SIFT_DERIVED_LEAF_BASE
+            {
                 dict_sl[d] = make_list_dict(derived, leaf);
                 continue;
             }
@@ -110,13 +100,10 @@ pub(crate) unsafe fn sift_agg_preagg_dist_dict(
     o: &GranuleOffer<'_>,
     leaf: c_int,
     kind: u32,
-    out: *mut CSiftKeyDict,
+    out: &mut CSiftKeyDict,
 ) -> Result<bool, SiftError> {
     unsafe {
         let kind = kind as u8;
-        if out.is_null() {
-            return Ok(false);
-        }
         let pd = sift_f2pg_two_part_dict_load(o.rel().cast(), o.part().cast(), leaf, SIFT_DICT_KIND_STR as u8)?;
         if kind != SIFT_PDIM_IMAGE32 && (kind == SIFT_PDIM_DICT32) != !pd.is_null() {
             return Ok(false);
@@ -129,7 +116,7 @@ pub(crate) unsafe fn sift_agg_preagg_dist_dict(
 }
 pub unsafe fn sift_agg_preagg_dict_str_vec(
     v: &CSiftVec,
-    dict: *const CSiftKeyDict,
+    dict: Option<&CSiftKeyDict>,
     code_key: i64,
     n: u32,
 ) -> Result<(), SiftError> {
@@ -138,7 +125,7 @@ pub unsafe fn sift_agg_preagg_dict_str_vec(
 #[inline]
 pub(crate) unsafe fn put_dict_vals(
     v: &CSiftVec,
-    dict: *const CSiftKeyDict,
+    dict: Option<&CSiftKeyDict>,
     vals: &[i64],
     row: usize,
 ) -> Result<(), SiftError> {
@@ -146,7 +133,6 @@ pub(crate) unsafe fn put_dict_vals(
         match SvecMut::from_raw(v.ty(), v.data_mut_ptr(), row + vals.len())? {
             SvecMut::StrView(xs) => {
                 let d = dict
-                    .as_ref()
                     .map(|kd| &kd.d)
                     .filter(|d| !d.off.is_null() && !d.bytes.is_null())
                     .ok_or_else(code_past_dictionary)?;
@@ -203,15 +189,12 @@ pub unsafe fn sift_agg_preagg_bind_nullflag_preds(
     cd: &CSiftPreaggCubeDesc,
     preds: &[SiftColPred],
     nf_dim: c_int,
-    pb: *mut CSiftPreaggPredBind,
+    pbr: &mut CSiftPreaggPredBind,
     nf_covered: &mut c_int,
 ) {
     unsafe {
         *nf_covered = 0;
-        if pb.is_null() {
-            return;
-        }
-        let (or, pbr) = (o, &mut *pb);
+        let or = o;
         pbr.nf_dim = nf_dim;
         pbr.nf_want = 2;
         let np = preds.len();

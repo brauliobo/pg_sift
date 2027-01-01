@@ -22,7 +22,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_agg::scan::PrefetchSpans;
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::par::CSiftParPlan;
-use sift_pg_agg_exec::abi::win_topn::{CdViewFn, PageFn, StagedDeadFn};
+use sift_pg_agg_exec::abi::win_topn::{PageFn, StagedDeadFn};
 use sift_pg_agg_exec::shared::f2::scan_unit_zones::CSiftUnitZone;
 use sift_pg_agg_exec::shared::plan::expr_lower::CSiftAggInput;
 use sift_pg_agg_exec::store_scan::{ParUnit, ScanArgs, ScanCallback, StoreScan, StoreScans, UnitZones};
@@ -471,26 +471,17 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
             }
         }
     }
-    fn set_cdview(&mut self, read: ScanCallback<'a, CdViewFn>) -> Result<(), SiftError> {
-        let (read, arg) = read.parts();
-        let function = (read as *const ()).cast();
+    fn set_cdview(&mut self, spool: ptr::NonNull<sift_abi::handles::SiftSpool>) -> Result<(), SiftError> {
         unsafe {
             sift_f2as_pg_phase(2);
             if let Some(index) = self.scan {
-                par::sift_f2_scan_morsel_set_cdview(
-                    index,
-                    sift_pg_f2_storage::storage::root::HostCallback::from_raw(function, arg),
-                );
+                par::sift_f2_scan_morsel_set_cdview(index, spool)
             } else {
                 let store =
                     self.store_scan.ok_or_else(|| SiftError::invariant("missing store for aggregate stream"))?;
-                table::sift_f2_store_morsel_set_cdview(
-                    &mut *store.as_ptr().cast(),
-                    sift_pg_f2_storage::storage::store::types_scan::DeltaReader::from_raw(function, arg),
-                );
+                table::sift_f2_store_morsel_set_cdview(&mut *store.as_ptr().cast(), spool)
             }
         }
-        Ok(())
     }
     fn unit(
         &mut self,
@@ -617,11 +608,9 @@ unsafe extern "C" fn sift_agg_scan_morsel_stream(s: *mut SiftAggScan, lookup: Op
         pg_global::result(|| (*s.cast::<CAggScan<'_>>()).unit_begin_stream(lookup.map(|f| ScanCallback::new(f, arg))))
     }
 }
-unsafe extern "C" fn sift_agg_scan_morsel_set_cdview(s: *mut SiftAggScan, read: Option<CdViewFn>, arg: *mut c_void) {
-    unsafe {
-        pg_global::result(|| {
-            let read = sift_pg_base::guard::require_cb(read, "morsel_set_cdview")?;
-            (*s.cast::<CAggScan<'_>>()).set_cdview(ScanCallback::new(read, arg))
-        })
-    }
+unsafe extern "C" fn sift_agg_scan_morsel_set_cdview(
+    s: *mut SiftAggScan,
+    spool: ptr::NonNull<sift_abi::handles::SiftSpool>,
+) {
+    unsafe { pg_global::result(|| (*s.cast::<CAggScan<'_>>()).set_cdview(spool)) }
 }

@@ -1,9 +1,7 @@
 pub(crate) use crate::leaf::ops::{
-    schema_defs, sift_f2e_pg_bind_cond_stream, sift_f2e_pg_clause_npred, sift_f2e_pg_clause_pred_at,
-    sift_f2e_pg_col_def_flags, sift_f2e_pg_fcols_alloc_init, sift_f2e_pg_filter_agg_info,
-    sift_f2e_pg_group_dist_cells_prov, sift_f2e_pg_group_update_cells_prov, sift_f2e_pg_pb_fcols_info,
-    sift_f2e_pg_pb_set_agg_filter_state, sift_f2e_pg_pred_info, sift_f2e_pg_pred_set_val,
-    sift_f2e_pg_residual_part_zone_check, sift_f2e_pg_residual_sample_frac,
+    sift_f2e_pg_bind_cond_stream, sift_f2e_pg_col_def_flags, sift_f2e_pg_fcols_alloc_init,
+    sift_f2e_pg_group_dist_cells_prov, sift_f2e_pg_group_update_cells_prov, sift_f2e_pg_residual_part_zone_check,
+    sift_f2e_pg_residual_sample_frac,
 };
 use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_f2_storage::host::GranuleOffer;
@@ -13,7 +11,7 @@ use crate::consts::{ASRC_COND_STREAM, SAGG_SRC_DIM};
 use crate::preagg::core::sift_agg_preagg_row_dim;
 use crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec;
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_DATE_DAY};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::{
     SAGG_AVG, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX,
@@ -30,6 +28,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::agg1_exec_ffi::agg_class_of_oid;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
+use sift_pg_agg_exec::filter_eval::{CSiftClause, CSiftPred};
 use sift_pg_base::abi::SAGG_SRC_ATTR;
 use sift_pg_base::abi::agg_types::CSiftAggCol;
 use sift_pg_f2_scope::preagg::path::sift_preagg_dimension_kind;
@@ -47,41 +46,16 @@ use sift_pg_f2_storage::consts::{SPO_GE, SPO_LE, SPO_LT};
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftPreaggFcols {
-    pub spec: *const c_void,
+    pub spec: *const CSiftAggSpec,
     pub nfcols: c_int,
     pub nfilters: c_int,
     pub vec: *mut CSiftVec,
     pub valid: *mut u64,
     pub argvec: *mut *mut CSiftVec,
-    pub clauses: *mut sift_abi::PgList,
+    pub clauses: *mut CSiftClause,
     pub clause_ok: *mut bool,
 }
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CFilterPredInfo {
-    pub op: u32,
-    pub kind: u32,
-    pub group: c_int,
-    pub vec: c_int,
-    pub i: i64,
-    pub f: f64,
-    pub empty_array: bool,
-    pub set_empty: bool,
-    pub set_has_nan: bool,
-    pub set_n: u32,
-}
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CFilterAggBindInfo {
-    pub agg_kind: u32,
-    pub fclause: c_int,
-    pub arg_jleaf: c_int,
-    pub arg_derive: c_int,
-    pub agg_leaf: c_int,
-    pub pb_src: u32,
-    pub has_cond_streams: bool,
-    pub fc: *mut SiftPreaggFcols,
-    pub first: *const c_int,
-    pub fcol_dim: *mut c_int,
-}
+use crate::preagg::core::abi::{CPaAggBind, CPartBind, CSiftAggPreagg};
 #[inline]
 pub(crate) fn sift_cd_att_bit(attnum: i16) -> u64 {
     1u64 << ((attnum as i32 as u32) & 63)
@@ -109,41 +83,35 @@ fn fcol_dim(star_ok: bool, fc: &CSiftAggCol, ndims: c_int) -> bool {
     }
     (fc.attno as i16) > 0 && (scalar_ok || fc.typid == UUIDOID || fc.typid == BYTEAOID)
 }
-pub unsafe fn sift_agg_preagg_fcols_cubeable(spec: *const sift_abi::handles::SiftAggSpec) -> bool {
-    let plan = unsafe { &*spec.cast::<CSiftAggSpec>() };
+pub unsafe fn sift_agg_preagg_fcols_cubeable(plan: &CSiftAggSpec) -> bool {
     let ndims = unsafe { plan.ext.as_ref() }.map_or(0, |e| e.ndims);
     plan.fcol[..plan.nfcols.max(0) as usize].iter().all(|fc| {
-        let star = fc.src == SAGG_SRC_DIM
-            && unsafe {
-                sift_pg_agg_exec::cube_approx::agg_preagg_star_ok_inner(
-                    spec.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec>().as_ref(),
-                )
-            };
+        let star =
+            fc.src == SAGG_SRC_DIM && unsafe { sift_pg_agg_exec::cube_approx::agg_preagg_star_ok_inner(Some(plan)) };
         fcol_dim(star, fc, ndims)
     })
 }
 pub(crate) unsafe fn sift_agg_preagg_fcols_begin(
-    spec: *const sift_abi::handles::SiftAggSpec,
-) -> Result<*mut SiftPreaggFcols, SiftError> {
+    plan: &CSiftAggSpec,
+) -> Result<Option<ptr::NonNull<SiftPreaggFcols>>, SiftError> {
     unsafe {
-        let plan = &*spec.cast::<CSiftAggSpec>();
         let (nfcols, nfilters) = (plan.nfcols, plan.nfilters);
         if nfilters == 0 {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let f = alloc_typed::<SiftPreaggFcols>(1, true)?;
 
         let fr = &mut *f;
-        fr.spec = spec.cast();
+        fr.spec = plan;
         fr.nfcols = nfcols;
         fr.nfilters = nfilters;
-        sift_f2e_pg_fcols_alloc_init(spec, f)?;
-        Ok(f)
+        sift_f2e_pg_fcols_alloc_init(ptr::from_ref(plan).cast(), f)?;
+        Ok(ptr::NonNull::new(f))
     }
 }
 unsafe fn bind_one_fcol(
     fc: &CSiftAggCol,
-    first: *const c_int,
+    first: impl Fn(c_int) -> Option<c_int>,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
 ) -> Option<c_int> {
@@ -151,7 +119,7 @@ unsafe fn bind_one_fcol(
         if fc.src == SAGG_SRC_DIM {
             return Some(-2);
         }
-        let fleaf = if fc.jleaf > 0 { fc.jleaf - 1 } else { *first.offset(fc.attno as i16 as isize) };
+        let fleaf = if fc.jleaf > 0 { fc.jleaf - 1 } else { first(i32::from(fc.attno as i16))? };
         let d = o.columns().get(usize::try_from(fleaf).ok()?)?;
         let kind = sift_preagg_dimension_kind(ptr::from_ref(d)) as u8;
         let is_row_dim = sift_agg_preagg_row_dim(d);
@@ -173,131 +141,118 @@ unsafe fn bind_one_fcol(
         None
     }
 }
-pub(crate) unsafe fn checked_fclause<'a>(
-    f: *const SiftPreaggFcols,
-    fclause: c_int,
-) -> Option<(&'a SiftPreaggFcols, c_int)> {
-    unsafe {
-        let fr = f.as_ref()?;
-        if fclause < 1 || fclause > fr.nfilters {
+impl SiftPreaggFcols {
+    unsafe fn clause(&self, idx: c_int) -> Option<&[CSiftPred]> {
+        let i = usize::try_from(idx).ok()?;
+        if idx >= self.nfilters || !unsafe { *self.clause_ok.add(i) } {
             return None;
         }
-        let fidx = fclause - 1;
-        if !*fr.clause_ok.add(fidx as usize) {
-            return None;
-        }
-        Some((fr, fidx))
+        Some(unsafe { &*self.clauses.add(i) }.predicates())
     }
 }
-pub unsafe fn sift_agg_preagg_fcols_bind_clause(
-    f: *const SiftPreaggFcols,
-    first: *const c_int,
+unsafe fn bind_clause(
+    fr: &SiftPreaggFcols,
+    first: impl Fn(c_int) -> Option<c_int>,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
-    fclause: c_int,
-    fcol_dim_of: *mut c_int,
+    preds: &[CSiftPred],
+    fcol_dim_of: &mut [c_int],
 ) -> bool {
     unsafe {
-        let Some((fr, fidx)) = checked_fclause(f, fclause) else {
-            return false;
-        };
-        let npred = sift_f2e_pg_clause_npred(fr.clauses, fidx);
         let mut bound = [0i32; SIFT_CLAUSE_MAX_PREDS];
-        let mut vecs = [0i32; SIFT_CLAUSE_MAX_PREDS];
-        let (oref, cdref) = (o, cd);
-        for p in 0..npred {
-            let mut pred_ptr = ptr::null();
-            let mut _grp: c_int = 0;
-            let mut c: c_int = -1;
-            sift_f2e_pg_clause_pred_at(fr.clauses, fidx, p, &mut pred_ptr, &mut _grp, &mut c);
+        for (p, pred) in preds.iter().enumerate() {
+            let c = pred.vec;
             if c < 0 || c >= fr.nfcols {
                 return false;
             }
-            vecs[p as usize] = c;
-            let cur = *fcol_dim_of.add(c as usize);
-            if cur != -1 {
-                bound[p as usize] = cur;
-                continue;
-            }
-            let fc = &(*fr.spec.cast::<CSiftAggSpec>()).fcol[c as usize];
-            let Some(dim) = bind_one_fcol(fc, first, oref, cdref) else {
+            let cur = fcol_dim_of[c as usize];
+            let fc = &(*fr.spec).fcol[c as usize];
+            bound[p] = if cur != -1 {
+                cur
+            } else if let Some(dim) = bind_one_fcol(fc, &first, o, cd) {
+                dim
+            } else {
                 return false;
             };
-            bound[p as usize] = dim;
         }
-        for p in 0..npred {
-            *fcol_dim_of.add(vecs[p as usize] as usize) = bound[p as usize];
+        for (pred, dim) in preds.iter().zip(bound) {
+            fcol_dim_of[pred.vec as usize] = dim;
         }
         true
     }
 }
-pub unsafe fn sift_agg_preagg_bind_cond_agg(
-    pa: *const c_void,
+pub(crate) unsafe fn sift_agg_preagg_bind_cond_agg(
+    pa: &CSiftAggPreagg,
     o: &GranuleOffer<'_>,
-    pb: &sift_abi::HostPreaggBlock,
-    j: c_int,
-    out: *mut c_void,
+    pb: &CPartBind,
+    j: usize,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut info = CFilterAggBindInfo::default();
-        sift_f2e_pg_filter_agg_info(pa, pb.as_ptr(), j, &mut info);
-        if info.fclause <= 0 || !info.has_cond_streams {
-            return Ok(false);
-        }
-        let is_count_star = info.agg_kind == SAGG_COUNT_STAR;
-        if !is_count_star
-            && info.agg_kind != SAGG_COUNT
-            && info.agg_kind != SAGG_SUM
-            && info.agg_kind != SAGG_AVG
-            && info.agg_kind != SAGG_MIN
-            && info.agg_kind != SAGG_MAX
+        let a = &(&*pa.spec).calls[j];
+        if a.fclause <= 0
+            || pb.cond_streams.is_null()
+            || pb.ncond_streams <= 0
+            || !matches!(a.kind, SAGG_COUNT_STAR | SAGG_COUNT | SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX)
         {
             return Ok(false);
         }
-        let oref = o;
-        let leaf = if info.agg_leaf < 0 { info.agg_leaf } else { oref.leaf(info.agg_leaf) };
-        if !is_count_star && (leaf < 0 || info.arg_jleaf > 0 || info.arg_derive != 0) {
+        let raw = *pa.agg_leaf.add(j);
+        let leaf = if raw < 0 { raw } else { o.leaf(raw) };
+        let star = a.kind == SAGG_COUNT_STAR;
+        if !star && (leaf < 0 || a.arg.jleaf > 0 || a.arg.derive != 0) {
             return Ok(false);
         }
-        sift_f2e_pg_bind_cond_stream(pa, o, pb.as_ptr(), info.fclause, leaf, is_count_star, out)
+        sift_f2e_pg_bind_cond_stream(
+            ptr::from_ref(pa).cast(),
+            o,
+            ptr::from_ref(pb).cast(),
+            a.fclause,
+            leaf,
+            star,
+            pb.agg.add(j).cast(),
+        )
     }
 }
-pub unsafe fn sift_agg_preagg_bind_agg_filter(
-    pa: *const c_void,
+pub(crate) unsafe fn sift_agg_preagg_bind_agg_filter(
+    pa: &CSiftAggPreagg,
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
-    pb: &sift_abi::HostPreaggBlock,
-    j: c_int,
+    pb: &mut CPartBind,
+    j: usize,
     bound: bool,
     allow_residual: bool,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
-        let mut info = CFilterAggBindInfo::default();
-        sift_f2e_pg_filter_agg_info(pa, pb.as_ptr(), j, &mut info);
-        if bound && info.pb_src == ASRC_COND_STREAM {
-            sift_f2e_pg_pb_set_agg_filter_state(pb.as_ptr(), j, true, false, 0, false, false, SIFT_CELL_AGG_DIRECT);
-            return true;
+        let mode = &mut *pb.agg_cell_mode.add(j);
+        let fclause = (&*pa.spec).calls[j].fclause;
+        let agg = pb.agg.add(j);
+        if bound && (*agg).src == ASRC_COND_STREAM {
+            pb.has_cond_stream = true;
+            *mode = SIFT_CELL_AGG_DIRECT;
+            return Ok(true);
         }
-        if info.fclause == 0 {
-            sift_f2e_pg_pb_set_agg_filter_state(pb.as_ptr(), j, false, false, 0, false, false, SIFT_CELL_AGG_DIRECT);
-            return bound;
+        if fclause == 0 {
+            *mode = SIFT_CELL_AGG_DIRECT;
+            return Ok(bound);
         }
-        let bit = 1u64 << ((info.fclause - 1) as u32);
-        let bound_fcols = bound
-            && !info.fc.is_null()
-            && sift_agg_preagg_fcols_bind_clause(info.fc, info.first, o, cd, info.fclause, info.fcol_dim);
-        if bound_fcols {
-            sift_f2e_pg_pb_set_agg_filter_state(pb.as_ptr(), j, false, false, bit, true, false, CELL_FILTER);
-            return true;
+        let Some(fr) = pa.fc.cast::<SiftPreaggFcols>().as_ref() else { return Ok(false) };
+        let idx = fclause - 1;
+        let Some(preds) = fr.clause(idx) else { return Ok(false) };
+        let bit = 1u64 << idx;
+        let first = |att: i32| (!pa.first.is_null()).then(|| *pa.first.offset(att as isize));
+        if bound
+            && bind_clause(fr, first, o, cd, preds, sift_pg_base::guard::opt_slice_mut(pb.fcol_dim, fr.nfcols as usize))
+        {
+            pb.eval_fclause_mask |= bit;
+            *mode = CELL_FILTER;
+            return Ok(true);
         }
-
-        let zone_ok = allow_residual
-            && !info.fc.is_null()
-            && sift_agg_preagg_clause_zone_provable(info.fc, info.first, o.columns(), info.fclause);
-        if zone_ok {
-            sift_f2e_pg_pb_set_agg_filter_state(pb.as_ptr(), j, false, true, bit, false, true, CELL_SKIP);
-            return true;
+        if allow_residual && zone::clause_provable(&*fr.spec, first, o.columns(), preds)? {
+            agg.write(CPaAggBind { src: crate::consts::ASRC_RESIDUAL, idx, leaf: -1, ..Default::default() });
+            pb.residual_fclause_mask |= bit;
+            *mode = CELL_SKIP;
+            return Ok(true);
         }
-        false
+        Ok(false)
     }
 }

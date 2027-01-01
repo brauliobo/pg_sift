@@ -135,7 +135,7 @@ pub unsafe fn sift_rs_map_preagg_begin(
                 if let Ok(pay) = usize::try_from(mr.rpay[i]) {
                     let vt = dim.pay_vec_type(pay);
                     let w = sift_pg_agg_exec::gather::sift_gather_width(vt);
-                    mr.rvalid[i] =
+                    let valid =
                         palloc_aligned_in_checked(ptr::null_mut::<HostMemCtx>(), VEC_WORDS * 8, 8, true)?.cast::<u64>();
                     let data = palloc_aligned_in_checked(
                         ptr::null_mut::<HostMemCtx>(),
@@ -143,8 +143,7 @@ pub unsafe fn sift_rs_map_preagg_begin(
                         SIFT_VEC_ALIGN,
                         false,
                     )?;
-                    mr.rvec[i] =
-                        crate::common::make_sift_vec(data.cast(), mr.rvalid[i], 0, false, true, vt, ptr::null())?;
+                    mr.rvec[i] = crate::common::make_sift_vec(data.cast(), valid, 0, false, true, vt, ptr::null())?;
                 }
             }
         }

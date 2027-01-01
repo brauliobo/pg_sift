@@ -116,10 +116,10 @@ fn preagg_dict_str_vec_narrow_widths_no_overflow() {
     };
     // SAFETY: `bvec` points to a 16-byte buffer; writing 4 SVEC_BOOL lanes must only touch bytes 0..4.
     unsafe {
-        sift_agg_preagg_dict_str_vec(&mut bvec, ptr::null(), 1, 0).unwrap();
-        sift_agg_preagg_dict_str_vec(&mut bvec, ptr::null(), 0, 1).unwrap();
-        sift_agg_preagg_dict_str_vec(&mut bvec, ptr::null(), 7, 2).unwrap();
-        sift_agg_preagg_dict_str_vec(&mut bvec, ptr::null(), 0, 3).unwrap();
+        sift_agg_preagg_dict_str_vec(&mut bvec, None, 1, 0).unwrap();
+        sift_agg_preagg_dict_str_vec(&mut bvec, None, 0, 1).unwrap();
+        sift_agg_preagg_dict_str_vec(&mut bvec, None, 7, 2).unwrap();
+        sift_agg_preagg_dict_str_vec(&mut bvec, None, 0, 3).unwrap();
     }
     assert_eq!(&bool_buf[..4], &[1, 0, 1, 0]);
     assert_eq!(&bool_buf[4..], &[0xAA; 12]);
@@ -139,8 +139,8 @@ fn preagg_dict_str_vec_narrow_widths_no_overflow() {
     };
     // SAFETY: `dvec` points to 4 u32 lanes; writing 2 SVEC_DICT32 lanes must only touch lanes 0..2.
     unsafe {
-        sift_agg_preagg_dict_str_vec(&mut dvec, ptr::null(), 42, 0).unwrap();
-        sift_agg_preagg_dict_str_vec(&mut dvec, ptr::null(), 99, 1).unwrap();
+        sift_agg_preagg_dict_str_vec(&mut dvec, None, 42, 0).unwrap();
+        sift_agg_preagg_dict_str_vec(&mut dvec, None, 99, 1).unwrap();
     }
     assert_eq!(d32_buf, [42, 99, 0xDEAD_BEEF, 0xDEAD_BEEF]);
 }
@@ -159,7 +159,7 @@ fn preagg_dict_str_vec_rejects_layouts_it_cannot_write() {
         let mut v =
             unsafe { CSiftVec::from_parts(CSiftVecParts { data, len: 0, r#type: tag, ..Default::default() }) }.unwrap();
         // SAFETY: every layout is rejected before the vector storage is touched.
-        assert!(unsafe { sift_agg_preagg_dict_str_vec(&mut v, ptr::null(), 7, 0) }.is_err());
+        assert!(unsafe { sift_agg_preagg_dict_str_vec(&mut v, None, 7, 0) }.is_err());
     }
     assert_eq!(words, [0; 4]);
 }
@@ -196,13 +196,13 @@ fn preagg_text_codes_outside_the_dictionary_are_corruption() {
     };
     // SAFETY: `v` covers two text lanes, and every dictionary outlives the calls.
     unsafe {
-        for (keys, code) in [(&raw const dict, 2), (&raw const dict, -1), (&raw const empty, 0), (ptr::null(), 0)] {
+        for (keys, code) in [(Some(&dict), 2), (Some(&dict), -1), (Some(&empty), 0), (None, 0)] {
             let error = sift_agg_preagg_dict_str_vec(&mut v, keys, code, 1).unwrap_err();
             assert_eq!(error.status(), SiftStatus::ErrCorruptData);
             assert!(error.to_string().contains("a dictionary code is past its dictionary"));
         }
-        sift_agg_preagg_dict_str_vec(&mut v, &raw const dict, 0, 0).unwrap();
-        sift_agg_preagg_dict_str_vec(&mut v, &raw const dict, 1, 1).unwrap();
+        sift_agg_preagg_dict_str_vec(&mut v, Some(&dict), 0, 0).unwrap();
+        sift_agg_preagg_dict_str_vec(&mut v, Some(&dict), 1, 1).unwrap();
     }
     assert_eq!(lanes.map(|lane| lane.len), [3, 2]);
 }

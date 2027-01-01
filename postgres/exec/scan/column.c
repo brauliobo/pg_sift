@@ -456,7 +456,6 @@ void f2e_morsel_detach(SiftF2PartPin *pin, SiftF2PinSlot *slot) {
 	sift_f2_pin_slot_detach(slot);
 	pin->ext_holds--;
 }
-SiftStatus f2e_morsel_delta(SiftParCdViewRead read, void *arg, MemoryContext cx, uint32 offset, void **data, SiftErrBuf *err) { SIFT_LEAF_TRY(*data = read(arg, offset, cx)); }
 typedef struct MorselContext {
 	MemoryContext previous;
 	SiftErrCtx error;

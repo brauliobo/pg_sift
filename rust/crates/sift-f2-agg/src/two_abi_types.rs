@@ -47,11 +47,3 @@ pub struct CSiftPreaggElemEnum {
     pub hash: [u64; 4],
     pub cnt: [u32; 4],
 }
-
-#[repr(C, align(8))]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPreaggFamilyCubeMeta {
-    pub _pad0: [u8; 6],
-    pub cal_transforms: u16,
-    pub _pad1: [u64; 8],
-}

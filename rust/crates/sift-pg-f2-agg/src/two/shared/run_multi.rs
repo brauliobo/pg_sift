@@ -17,8 +17,7 @@ use crate::two::core::comp::{two_preagg_gran_set_add, two_preagg_gran_set_new, t
 use crate::two::core::pg::{
     sift_f2agg_mcxt_create, sift_f2pg_two_list_copy, sift_f2pg_two_list_lappend, sift_f2pg_two_mcxt_alloc,
     sift_f2pg_two_mcxt_current, sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rstat_inc,
-    sift_f2pg_two_shared_flush_all_cb, sift_f2pg_two_shared_try_gran_cb, sift_f2pg_two_shared_try_whole_cb,
-    sift_f2pg_two_stored_open_shared,
+    sift_f2pg_two_shared_flush_all_cb, sift_f2pg_two_shared_try_gran_cb, sift_f2pg_two_stored_open_shared,
 };
 use crate::two::fold::par::two_preagg_batch_flush_rs;
 use crate::two::fold::try_gran::two_preagg_try_granule_rs;
@@ -519,22 +518,16 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     .get(sh.lead_idx as usize)
                     .is_some_and(|c| c.ext.as_ref().is_some_and(|e| e.dead_left_dim < 0));
                 if !active_stored.is_null() && ((&*lead).star.is_null() || lead_ext_ok) {
-                    let (vet_heap, host, router, skip_p, nskip_p) = {
-                        let lm = &mut *lead;
-                        (lm.vet_heap, lm.host, lm.ps.router, &raw mut lm.ps.skip_gens, &raw mut lm.ps.nskip_gens)
-                    };
-                    let plan = sift_r3_pg_preagg_cover_parts(
-                        vet_heap.cast::<sift_abi::HostRel>().as_ref(),
-                        host.cast(),
+                    let (skip, nskip, plan) = sift_r3_pg_preagg_cover_parts(
+                        (*lead).vet_heap.cast::<sift_abi::HostRel>().as_ref(),
+                        (*lead).host.cast(),
                         snap.as_ref(),
-                        router,
+                        (*lead).ps.router,
                         active_stored.cast(),
-                        skip_p,
-                        nskip_p,
-                        (sift_f2pg_two_shared_try_whole_cb as *const u8).cast(),
-                        sh_raw,
+                        |offer| super::run::try_whole(&mut sh, offer),
                     )?;
-                    (&mut *lead).ps.plan = plan;
+                    let ps = &mut (*lead).ps;
+                    (ps.skip_gens, ps.nskip_gens, ps.plan) = (skip, nskip, plan);
                 }
                 if sh.bailed_all {
                     for a in opt_slice_mut(arms, n) {

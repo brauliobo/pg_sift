@@ -386,7 +386,7 @@ pub(crate) unsafe fn two_preagg_star_read_spec(
                 if d < 0 {
                     continue;
                 }
-                sift_agg_preagg_apply_pred_bound(Some(cdr), ctx.pb.dict.as_ptr(), d, p, spec);
+                sift_agg_preagg_apply_pred_bound(cdr, &ctx.pb.dict, d, p, spr);
                 let du = d as usize;
                 let b = &mut spr.dim_bound[du];
                 if p.op == SIFT_COL_CMP_IN

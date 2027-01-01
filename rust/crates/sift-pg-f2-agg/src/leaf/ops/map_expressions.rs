@@ -248,27 +248,3 @@ pub(crate) unsafe fn sift_pg_map_mem_init_validation(
     let mut a = leaf::primitives::MemInit::new(tr.cast(), name_m.cast(), true, SIFT_BUDGET_WORK_MEM, 1, 1);
     pg_try(|eb| unsafe { a.call(eb) })
 }
-pub(crate) unsafe fn sift_pg_map_cover_parts<M>(
-    heap: *mut HostRel,
-    host: *mut c_void,
-    snap: *mut sift_abi::HostSnap,
-    rtr: *const c_void,
-    st: *mut c_void,
-    sk: *mut *const u64,
-    nsk: *mut c_int,
-    m: *mut M,
-) -> Result<*const c_void, SiftError> {
-    let rtr_m = rtr.cast_mut();
-    let mut a = leaf::preaggregate::PreaggCoverParts {
-        arg0: heap.cast(),
-        arg1: host.cast(),
-        arg2: snap.cast(),
-        arg3: rtr_m.cast(),
-        arg4: st.cast(),
-        arg5: sk.cast(),
-        arg6: nsk.cast(),
-        arg7: m.cast(),
-    };
-    pg_try(|eb| unsafe { a.call(eb) })?;
-    Ok(a.arg0.cast())
-}

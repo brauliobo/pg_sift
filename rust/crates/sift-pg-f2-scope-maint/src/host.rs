@@ -333,8 +333,8 @@ F2ScopeHost;
 rs_unsafe fn sift_agg_pgexpr_item(s: *const CSiftAggSpec, d: *const CSiftAggDerive, out: *mut CSiftAggPgItem);
 rs_safe fn sift_agg_preagg_fn_map(fn_id: u32) -> bool;
 rs_safe fn sift_agg_preagg_fn_ok(fn_id: u32) -> bool;
-rs_unsafe fn sift_agg_preagg_month_start_date(month_id: i32, ok: *mut bool) -> i32;
-rs_unsafe fn sift_agg_preagg_visible_parts(heap: *mut HostRel, base: *mut sift_abi::HostRel, snap: *mut HostSnap, plan_p: *mut *const CSiftPlanSnapshot, att_bloom: u64) -> CSiftPreaggVisibleParts;
+rs_safe fn sift_agg_preagg_month_start_date(month_id: i32) -> Option<i32>;
+rs_unsafe fn sift_agg_preagg_visible_parts(heap: &HostRel, base: &HostRel, snap: Option<&HostSnap>, plan: Option<core::ptr::NonNull<sift_pg_f2_storage::storage::root::cache::CSiftPlanSnapshot>>, att_bloom: u64) -> Result<(CSiftPreaggVisibleParts, Option<core::ptr::NonNull<sift_pg_f2_storage::storage::root::cache::CSiftPlanSnapshot>>), sift_host::SiftError>;
 c_unsafe fn sift_agg_vis_free(m: *mut AggVisMap);
 rs_unsafe fn sift_agg_vis_open(m: *mut sift_abi::handles::AggVisMap, v: *mut sift_abi::handles::SiftAggVet, index: Option<&HostRel>);
 rs_unsafe fn sift_agg_vis_part(m: *mut AggVisMap, d: *const sift_pg_base::abi::CSiftPartDesc);
@@ -478,5 +478,5 @@ c_safe fn sift_worker_paced() -> bool;
 c_unsafe fn sift_xid_cache_init(c: *mut CXidCache, snap: *mut HostSnap);
 c_unsafe fn sift_xid_horizon_init(c: *mut CXidHorizonCache, horizon: sift_pg_core::sys::common::CFullTransactionId);
 c_unsafe fn sift_xid_horizon_status(c: *mut CXidHorizonCache, xid: u32) -> i32;
-rs_unsafe fn vqual_compile_inner(spec: *const CSiftAggSpec, o: &GranuleOffer<'_>, err: *mut SiftErrBuf) -> *mut CSiftPreaggVqual;
+rs_unsafe fn vqual_compile_inner(spec: &CSiftAggSpec, o: &GranuleOffer<'_>) -> Result<Option<core::ptr::NonNull<CSiftPreaggVqual>>, sift_host::SiftError>;
 }

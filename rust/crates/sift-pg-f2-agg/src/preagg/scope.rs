@@ -38,42 +38,32 @@ pub unsafe fn sift_agg_preagg_scope_bind(
     o: &GranuleOffer<'_>,
     cd: &CSiftPreaggCubeDesc,
     raw_leaf: c_int,
-    out: *mut CSiftPreaggScopeBind,
-) -> bool {
-    unsafe {
-        if out.is_null() {
-            return false;
-        }
-        *out = CSiftPreaggScopeBind { mode: SIFT_PSCOPE_NONE, scope_dim: -1, weights: ptr::null() };
-        let Some(weights) = weights else {
-            return true;
-        };
-        let ncols = o.columns().len() as c_int;
-        if raw_leaf < 0 || raw_leaf >= ncols {
-            return false;
-        }
-        let sd = &o.columns()[raw_leaf as usize];
-        if !sift_agg_preagg_row_dim(sd) {
-            return false;
-        }
-        let skind = sift_preagg_dimension_kind(sd);
-        if skind != u32::from(SIFT_PDIM_INT64) && skind != u32::from(SIFT_PDIM_DICT32) {
-            return false;
-        }
-        let phys = o.leaf(raw_leaf);
-        if phys < 0 {
-            return false;
-        }
-        let dim = sift_agg_preagg_find_dim_kind(cd, phys, skind);
-        if dim < 0 {
-            return false;
-        }
-        let unit = sift_f2_agg_unit_weights(weights);
-        (*out).mode = if unit { SIFT_PSCOPE_MEMBERSHIP } else { SIFT_PSCOPE_MULTIPLICITY };
-        (*out).scope_dim = dim;
-        (*out).weights = weights;
-        true
+) -> Option<CSiftPreaggScopeBind> {
+    let Some(weights) = weights else {
+        return Some(CSiftPreaggScopeBind { mode: SIFT_PSCOPE_NONE, scope_dim: -1, weights: ptr::null() });
+    };
+    let sd = o.columns().get(raw_leaf as usize)?;
+    if !sift_agg_preagg_row_dim(sd) {
+        return None;
     }
+    let skind = unsafe { sift_preagg_dimension_kind(sd) };
+    if skind != u32::from(SIFT_PDIM_INT64) && skind != u32::from(SIFT_PDIM_DICT32) {
+        return None;
+    }
+    let phys = o.leaf(raw_leaf);
+    if phys < 0 {
+        return None;
+    }
+    let scope_dim = sift_agg_preagg_find_dim_kind(cd, phys, skind);
+    if scope_dim < 0 {
+        return None;
+    }
+    let unit = unsafe { sift_f2_agg_unit_weights(weights) };
+    Some(CSiftPreaggScopeBind {
+        mode: if unit { SIFT_PSCOPE_MEMBERSHIP } else { SIFT_PSCOPE_MULTIPLICITY },
+        scope_dim,
+        weights: ptr::from_ref(weights).cast(),
+    })
 }
 pub unsafe extern "C" fn sift_agg_preagg_scope_cell_mult(
     sb: *const CSiftPreaggScopeBind,

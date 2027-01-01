@@ -1,5 +1,6 @@
 use crate::common::call_eb;
 use crate::consts::SIFT_PART_READ_PAGE_SZ;
+use crate::preagg::cells::view::PreaggCells;
 use sift_f2_agg::bound_agg::DistSource;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDistRef;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggReadSpec;
@@ -12,7 +13,7 @@ use crate::two::core::abi::{
     CSiftPreaggStored, CSiftTwoCoverage, CTwoCompIndex, CTwoKeyValue, CTwoPartBind, CTwoPreaggCtx, TWO_DERIVED_PART_ID,
     TWO_DIST_BINS, TWO_MAX_AGGS, TWO_MAX_DIST, TWO_PAG_DIST_LIST_MAX, TWO_PAG_DIST_PACKED_MAX, TWO_PDIST_EMPTY,
     TWO_PDIST_MODE_MASK, TWO_PG_BLCKSZ, TWO_PG_MAX_ALLOC, TWO_SEC_VARIANT_EXC, check_derived_mvcc, pag_dist_ref,
-    pag_group, pg_list_ptrs, preagg_span_ref, preagg_span_unref,
+    pg_list_ptrs, preagg_span_ref, preagg_span_unref,
 };
 use crate::two::core::pg::{
     sift_f2e_pg_read_sec_in_cx, sift_f2pg_two_chunk_cx, sift_f2pg_two_derived_open_query, sift_f2pg_two_mcxt_alloc,
@@ -261,7 +262,7 @@ pub(crate) unsafe fn two_preagg_read_dist(
     unsafe {
         if f.nsets != 0 {
             for &c in opt_slice(f.sel, f.nsel as usize) {
-                let grp = pag_group(cd, f.gran.cells, c);
+                let grp = PreaggCells::new(&f.gran, cd).get(c).header;
                 for k in 0..(f.nsets as usize) {
                     if !f.shared_dist[k].is_null() {
                         continue;

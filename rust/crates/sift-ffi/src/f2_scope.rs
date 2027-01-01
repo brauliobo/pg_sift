@@ -4,15 +4,7 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_agg_preagg_fn_map: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_map,
     sift_agg_preagg_fn_ok: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_ok,
     sift_agg_preagg_month_start_date: crate::f2::agg::preagg::elem_month::plan::sift_agg_preagg_month_start_date,
-    sift_agg_preagg_visible_parts: |heap, base, snap, plan_p, att_bloom| unsafe {
-        crate::f2::agg::preagg::core::source::sift_agg_preagg_visible_parts(
-            &*heap,
-            &*base,
-            snap,
-            plan_p.cast(),
-            att_bloom,
-        )
-    },
+    sift_agg_preagg_visible_parts: crate::f2::agg::preagg::core::source::sift_agg_preagg_visible_parts,
     sift_agg_vis_free: crate::f2::agg::stats::vis::sift_agg_vis_free,
     sift_agg_vis_open: crate::f2::agg::stats::vis::sift_agg_vis_open,
     sift_agg_vis_part: crate::f2::agg::stats::vis::sift_agg_vis_part,
@@ -171,15 +163,7 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_xid_cache_init: sift_pg_runtime::crt::xid_cache::sift_xid_cache_init,
     sift_xid_horizon_init: sift_pg_runtime::crt::xid_cache::sift_xid_horizon_init,
     sift_xid_horizon_status: sift_pg_runtime::crt::xid_cache::sift_xid_horizon_status,
-    vqual_compile_inner: |spec, o, err| unsafe {
-        match crate::f2::agg::preagg::core::pred_vqual::vqual_compile_inner(spec.cast(), o) {
-            Ok(v) => v.cast(),
-            Err(e) => {
-                let _ = sift_pg_base::guard::write_error(err, &e);
-                core::ptr::null_mut()
-            }
-        }
-    },
+    vqual_compile_inner: crate::f2::agg::preagg::core::pred_vqual::sift_agg_preagg_vqual_compile,
 };
 pub(crate) fn register() {
     register_host(&TABLE);

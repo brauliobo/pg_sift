@@ -105,20 +105,21 @@ pub(crate) unsafe fn pp_agg_key_bin(spec: *const u8, u0: u64) -> Result<*const u
 }
 
 pub(crate) unsafe fn pp_agg_correction_view(
-    offer: *const u8,
-    want: *mut u8,
-    mut view_out: *mut u8,
-) -> Result<(), SiftError> {
+    offer: &sift_pg_f2_storage::host::GranuleOffer<'_>,
+    want: &[bool],
+) -> Result<sift_pg_f2_storage::storage::abi::granule::CGranuleView, SiftError> {
+    let mut view: sift_pg_f2_storage::storage::abi::granule::CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
+    let mut out = core::ptr::from_mut(&mut view).cast();
     pg_try(|eb| unsafe {
         leaf::preaggregate::agg_correction_view_107_0(
             crate::common::host_arg(offer),
-            want.cast(),
-            (&raw mut view_out).cast(),
+            want.as_ptr().cast_mut().cast(),
+            &mut out,
             eb,
         )
-    })
+    })?;
+    Ok(view)
 }
-
 pub(crate) unsafe fn pp_preagg_cond_open(rel: *mut u8, part: *const u8) -> Result<*mut u8, SiftError> {
     let mut result = rel;
     pg_try(|eb| unsafe {
@@ -144,25 +145,6 @@ pub(crate) unsafe fn pp_preagg_cd_read(
 ) -> Result<*const u8, SiftError> {
     rel_out_ptr(index, |r, eb| unsafe {
         leaf::preaggregate::preagg_cd_read(r, crate::common::host_arg(record), crate::common::host_arg(part), eb)
-    })
-}
-
-pub(crate) unsafe fn pp_preagg_cd_granule_digest(
-    patch: *const u8,
-    inputs: *const u8,
-    store: *mut u8,
-    mut out: *mut u8,
-    u0: u64,
-) -> Result<(), SiftError> {
-    pg_try(|eb| unsafe {
-        leaf::preaggregate::preagg_cd_granule_digest(
-            crate::common::host_arg(patch),
-            crate::common::host_arg(inputs),
-            store.cast(),
-            (&raw mut out).cast(),
-            u0,
-            eb,
-        )
     })
 }
 

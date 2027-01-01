@@ -18,7 +18,6 @@ pub(super) use crate::storage::root::scan::slab::slab_locate_rs as sift_f2s3_sla
 pub(super) fn sift_f2s3_slab_tail_head(snap: &CSiftPlanSnapshot, idx: c_int) -> u32 {
     snap.tails().get(idx as usize).map_or(sift_abi::pg::INVALID_BLOCK_NUMBER, |tv| tv.l0_head)
 }
-pub(super) use super::morsel::par_morsel_set_cdview_rs as sift_f2s3_par_morsel_set_cdview;
 pub(super) use crate::storage::root::scan::morsel::par_morsel_begin_rs as sift_f2s3_par_morsel_begin_try;
 pub(super) use crate::storage::root::scan::par_host::par_plan_build_rs as sift_f2s3_par_plan_build_try;
 pub(super) use crate::storage::root::scan::par_host::par_plan_stream_rs as sift_f2s3_par_plan_stream_try;

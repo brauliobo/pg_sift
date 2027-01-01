@@ -11,7 +11,7 @@ pub(crate) use crate::map::abi::cube_info;
 use crate::map::abi::{CMapBind, CMapPreagg, SIFT_PREAGG_VQUAL_MAX_SPANS};
 use crate::map::dim::exact_keys;
 pub(crate) use crate::map::dim::sift_agg_map_apply_exact_spans;
-use crate::preagg::elem_month::plan::sift_agg_preagg_date_span_to_dim;
+use crate::preagg::elem_month::plan::date_span_to_dim;
 use crate::preagg::soa::sift_agg_preagg_apply_pred_bound;
 pub(crate) use crate::preagg::soa::sift_agg_preagg_tighten_bound;
 
@@ -173,15 +173,12 @@ fn apply_time_spans_impl(
     if d < 0 || ns == 0 || ns > SIFT_PREAGG_VQUAL_MAX_SPANS {
         return;
     }
-    let kind = u32::from(cd.dim_kind[d as usize]);
+    let kind = cd.dim_kind[d as usize];
     let mut all_lo = i64::MAX;
     let mut all_hi = i64::MIN;
-    unsafe {
+    {
         for s in 0..ns {
-            let (mut lo, mut hi) = (0i64, 0i64);
-            if !sift_agg_preagg_date_span_to_dim(kind, src_lo[s], src_hi[s], &mut lo, &mut hi) {
-                return;
-            }
+            let Some((lo, hi)) = date_span_to_dim(kind, src_lo[s], src_hi[s]) else { return };
             m.span_lo[s] = lo;
             m.span_hi[s] = hi;
             all_lo = all_lo.min(lo);
@@ -336,7 +333,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                     sp.dim_mask |= 1u16 << (d as u32);
                     if !or.rows_pass() {
                         let p = &u.preds()[k];
-                        sift_agg_preagg_apply_pred_bound(Some(cdr), mr.pb.dict.as_ptr(), d, p, sp);
+                        sift_agg_preagg_apply_pred_bound(cdr, &mr.pb.dict, d, p, sp);
                         if p.op == SIFT_COL_CMP_IN && cdr.dim_kind[d as usize] == SIFT_PDIM_INT64 {
                             let zone = mr.zones.zone(or, c_int::from(cdr.dim_leaf[d as usize]), or.g())?;
                             if k as i32 == mr.dim_ctx.mem_in_pred
@@ -392,7 +389,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                             sift_agg_map_apply_exact_spans(sp, ld, keys, zone.as_ref());
                         } else if mr.dim_ctx.ldim_has_bounds {
                             sift_agg_preagg_tighten_bound(
-                                spec,
+                                sp,
                                 ld,
                                 false,
                                 true,
@@ -402,7 +399,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                                 mr.dim_ctx.ldim_max,
                             );
                         } else {
-                            sift_agg_preagg_tighten_bound(spec, ld, false, true, true, 1, true, 0);
+                            sift_agg_preagg_tighten_bound(sp, ld, false, true, true, 1, true, 0);
                         }
                     }
                 }
@@ -414,12 +411,12 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                     } else {
                         (1, 0)
                     };
-                    sift_agg_preagg_tighten_bound(spec, kd, true, true, true, lo, true, hi);
+                    sift_agg_preagg_tighten_bound(sp, kd, true, true, true, lo, true, hi);
                 } else if (0..16).contains(&kd) && cdr.dim_kind[kd as usize] == SIFT_PDIM_DICT32 && !mr.eev.is_null() {
                     let text = sift_pg_map_where_eq_str(mr.eev, 0)?;
                     let codes = text.and_then(|text| map_key_eq_dict_bound_for_dim(mr, &cdr.dim_kind, kd, text));
                     if let Some((lo, hi)) = codes {
-                        sift_agg_preagg_tighten_bound(spec, kd, true, true, true, lo, true, hi);
+                        sift_agg_preagg_tighten_bound(sp, kd, true, true, true, lo, true, hi);
                     }
                 }
                 let (dm, mm, dsm, nb, nf) = map_read_spec_agg_masks(

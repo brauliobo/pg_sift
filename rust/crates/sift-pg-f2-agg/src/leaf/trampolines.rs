@@ -80,7 +80,11 @@ pub unsafe extern "C" fn sift_preagg_elem_patch_matches_group(
     let mut r = false;
     unsafe {
         pg_global::result(|| {
-            r = elem_patch_matches_group_rs(o, cd.as_ref(), p.cast())?;
+            r = elem_patch_matches_group_rs(
+                o,
+                cd.as_ref(),
+                p.cast::<sift_pg_base::abi::sift_types::CSiftColDeltaPatch>().as_ref(),
+            )?;
             Ok(())
         });
     }

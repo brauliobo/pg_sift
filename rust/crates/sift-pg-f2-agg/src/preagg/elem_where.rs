@@ -18,10 +18,9 @@ pub(crate) struct ElemWhereCache {
 }
 
 impl ElemWhereCache {
-    pub(crate) unsafe fn new(cdim: *const c_int, eev_cols: u64) -> Self {
-        let single_dim = if !cdim.is_null() && eev_cols.count_ones() == 1 {
-            let c = eev_cols.trailing_zeros() as usize;
-            if c < SIFT_AGG_XELEM_COLS { unsafe { *cdim.add(c) } } else { -1 }
+    pub(crate) fn new(cdim: &[c_int], eev_cols: u64) -> Self {
+        let single_dim = if eev_cols.count_ones() == 1 {
+            cdim.get(eev_cols.trailing_zeros() as usize).copied().unwrap_or(-1)
         } else {
             -1
         };
@@ -30,73 +29,53 @@ impl ElemWhereCache {
 
     pub(crate) unsafe fn passes(
         &mut self,
-        grp: *const CSiftPreaggGroupHdr,
-        cdim: *const c_int,
-        dict: *const CSiftKeyDict,
-        ev: *const CSiftVec,
-        eev: *mut sift_abi::handles::SiftAggElemEval,
+        grp: &CSiftPreaggGroupHdr,
+        cdim: &[c_int],
+        dict: &[CSiftKeyDict],
+        ev: &[CSiftVec],
+        eev: ptr::NonNull<sift_abi::handles::SiftAggElemEval>,
         eev_cols: u64,
     ) -> Result<bool, SiftError> {
         unsafe {
-            if self.single_dim < 0 || grp.is_null() {
-                return sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols);
+            let eval = || sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols);
+            if self.single_dim < 0 {
+                return eval();
             }
-            {
-                let gr = &*grp;
-                let du = self.single_dim as usize;
-                if ((gr.dim_null_mask >> du) & 1) != 0 {
-                    if self.null_state != 0 {
-                        return Ok(self.null_state == 2);
-                    }
-                    let ok = sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols)?;
-                    self.null_state = if ok { 2 } else { 1 };
-                    return Ok(ok);
+            let dim = self.single_dim as usize;
+            let state = if grp.dim_null_mask & (1 << dim) != 0 {
+                &mut self.null_state
+            } else {
+                let code = grp.keys[dim] as usize;
+                if code >= ELEM_WHERE_MAX_CODES {
+                    return eval();
                 }
-                let code = gr.keys[du];
-                if code >= 0 && (code as usize) < ELEM_WHERE_INLINE_CODES {
-                    let idx = code as usize;
-                    let st = self.inline[idx];
-                    if st != 0 {
-                        return Ok(st == 2);
+                if code < ELEM_WHERE_INLINE_CODES {
+                    &mut self.inline[code]
+                } else {
+                    let i = code - ELEM_WHERE_INLINE_CODES;
+                    if self.overflow.len() <= i {
+                        self.overflow.resize(i + 1, 0);
                     }
-                    let ok = sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols)?;
-                    self.inline[idx] = if ok { 2 } else { 1 };
-                    return Ok(ok);
+                    &mut self.overflow[i]
                 }
-                if code >= 0 && (code as usize) < ELEM_WHERE_MAX_CODES {
-                    let idx = (code as usize) - ELEM_WHERE_INLINE_CODES;
-                    if idx < self.overflow.len() {
-                        let st = self.overflow[idx];
-                        if st != 0 {
-                            return Ok(st == 2);
-                        }
-                    }
-                    let ok = sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols)?;
-                    if self.overflow.len() <= idx {
-                        self.overflow.resize(idx + 1, 0);
-                    }
-                    self.overflow[idx] = if ok { 2 } else { 1 };
-                    return Ok(ok);
-                }
-                sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols)
+            };
+            if *state == 0 {
+                *state = 1 + u8::from(eval()?);
             }
+            Ok(*state == 2)
         }
     }
 }
-
 pub unsafe fn sift_agg_preagg_elem_where_passes(
-    grp: *const CSiftPreaggGroupHdr,
-    cdim: *const c_int,
-    dict: *const CSiftKeyDict,
-    ev: *const CSiftVec,
-    eev: *mut sift_abi::handles::SiftAggElemEval,
+    grp: &CSiftPreaggGroupHdr,
+    cdim: &[c_int],
+    dict: &[CSiftKeyDict],
+    ev: &[CSiftVec],
+    eev: ptr::NonNull<sift_abi::handles::SiftAggElemEval>,
     eev_cols: u64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if grp.is_null() || cdim.is_null() || ev.is_null() || eev.is_null() {
-            return Ok(false);
-        }
-        let gr = &*grp;
+        let gr = grp;
         let mut ev1 = [CSiftVec::default(); SIFT_AGG_XELEM_COLS];
         let mut buf1 = [CSiftStrView::empty(); SIFT_AGG_XELEM_COLS];
         let mut valid1 = [0u64; SIFT_AGG_XELEM_COLS];
@@ -108,11 +87,11 @@ pub unsafe fn sift_agg_preagg_elem_where_passes(
             if c >= SIFT_AGG_XELEM_COLS {
                 return Ok(false);
             }
-            let d = *cdim.add(c);
+            let d = cdim[c];
             if d < 0 {
                 return Ok(false);
             }
-            let ev_ty = (*ev.add(c)).ty();
+            let ev_ty = ev[c].ty();
             ev1[c] = crate::common::make_sift_vec(
                 ptr::addr_of_mut!(buf1[c]).cast(),
                 ptr::addr_of_mut!(valid1[c]),
@@ -124,11 +103,11 @@ pub unsafe fn sift_agg_preagg_elem_where_passes(
             )?;
             let du = d as usize;
             if ((gr.dim_null_mask >> du) & 1) == 0 {
-                sift_agg_preagg_dict_str_vec(&mut ev1[c], dict.add(du), gr.keys[du], 0)?;
+                sift_agg_preagg_dict_str_vec(&mut ev1[c], dict.get(du), gr.keys[du], 0)?;
                 valid1[c] = 1;
             }
         }
-        sift_f2e_pg_elem_eval_one(eev, ev1.as_ptr(), &mut keep)?;
+        sift_f2e_pg_elem_eval_one(eev.as_ptr(), ev1.as_ptr(), &mut keep)?;
         Ok((keep[0] & 1) != 0)
     }
 }

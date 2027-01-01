@@ -1,132 +1,55 @@
-use sift_abi::handles::{SiftAggStarRun, SiftDerivedCursor, SiftPreaggIndexSpec};
 pub(crate) use sift_pg_f2_scope::preagg::pdl::derived_am::sift_derived_part_id;
 #[inline]
 pub(crate) fn sift_derived_kind(amoid: u32) -> u32 {
     unsafe { (sift_pg_f2_scope::preagg::pdl::derived_bind::sift_derived_kind(amoid)) as _ }
 }
-use super::abi::{
-    CPgEnvState, CPgNodeView, CPgPlanRelInfo, CPgRelInfo, CSiftDerivedBase, CSiftF2StoreView, CSiftPreaggCubeStats,
-    CSiftPreaggPart,
-};
+use super::abi::{CPgEnvState, CPgNodeView, CPgPlanRelInfo, CPgRelInfo, CSiftDerivedBase, CSiftPreaggPart};
 use crate::common::call_eb;
 pub(crate) use crate::leaf::ops::{
-    copy_predicate, copy_relname, pp_agg_correction_view, pp_agg_key_bin, pp_agg_note_preagg_used, pp_agg_pgexpr_vars,
-    pp_agg_qual_plan_optional, pp_agg_qual_scankeys, pp_delta_changes, pp_delta_close, pp_delta_open,
-    pp_derived_base_close, pp_derived_base_of, pp_derived_bind, pp_derived_bound, pp_derived_cursor_open,
-    pp_derived_identity, pp_derived_ledger_read, pp_derived_meta_has_dir, pp_derived_note_unusable,
-    pp_derived_plan_base_oid, pp_dvd_horizon_open, pp_expr_array_values, pp_expr_btree_strategy, pp_expr_commutator,
-    pp_expr_element_type, pp_expr_pred_key_value, pp_expr_predicate_implied_by, pp_expr_replace_rhs_placeholder,
-    pp_expr_vqual_absent_leaf, pp_expr_vqual_dict_pred, pp_f2_deletes_heard, pp_f2_pin_dv_granule, pp_f2_pin_hold,
-    pp_f2_store_open, pp_f2_store_open_owner, pp_get_rel_name, pp_index_advice, pp_index_close, pp_index_open,
-    pp_lookup_relid, pp_plan_cache_get, pp_preagg_cd_granule_digest, pp_preagg_cd_prior_granule, pp_preagg_cd_read,
-    pp_preagg_cond_open, pp_preagg_cost_synopsis_read_meta, pp_preagg_cost_synopsis_read_meta_2,
-    pp_preagg_family_meta_read, pp_preagg_index_granularity, pp_preagg_index_prepare, pp_preagg_packed_dv,
-    pp_preagg_rows_known, pp_preagg_v2_subtract, pp_pred_ctx_begin, pp_pred_ctx_eval, pp_rel_attno, pp_rel_index_list,
-    pp_rel_unique_bound, pp_relation_get_descr, pp_relid_relam, pp_serializable_conflict_out_needed, pp_stage_flush,
-    pp_stat_add, pp_table_close, pp_table_open, pp_try_index_open_nowait, sift_f2e_pg_bms_is_member,
-    sift_f2e_pg_gran_hdr_chunk_no_overflow, sift_pg_pp_collect_query_rels, sift_pg_pp_env, sift_pg_pp_node_view,
-    sift_pg_pp_note_stat, sift_pg_pp_rel_info, sift_preagg_stored_oid_allowed, veto_append,
+    GranuleHeader, copy_predicate, copy_relname, pp_agg_correction_view, pp_agg_key_bin, pp_agg_note_preagg_used,
+    pp_agg_pgexpr_vars, pp_agg_qual_plan_optional, pp_agg_qual_scankeys, pp_delta_changes, pp_delta_close,
+    pp_delta_open, pp_derived_base_close, pp_derived_base_of, pp_derived_bind, pp_derived_bound,
+    pp_derived_cursor_open, pp_derived_identity, pp_derived_ledger_read, pp_derived_meta_has_dir,
+    pp_derived_note_unusable, pp_derived_plan_base_oid, pp_dvd_horizon_open, pp_expr_array_values,
+    pp_expr_btree_strategy, pp_expr_commutator, pp_expr_element_type, pp_expr_pred_key_value,
+    pp_expr_predicate_implied_by, pp_expr_replace_rhs_placeholder, pp_expr_vqual_absent_leaf, pp_expr_vqual_dict_pred,
+    pp_f2_deletes_heard, pp_f2_pin_dv_granule, pp_f2_pin_hold, pp_f2_store_open, pp_f2_store_open_owner,
+    pp_get_rel_name, pp_index_advice, pp_index_close, pp_index_open, pp_lookup_relid, pp_plan_cache_get,
+    pp_preagg_cd_prior_granule, pp_preagg_cd_read, pp_preagg_cond_open, pp_preagg_cost_synopsis_read_meta,
+    pp_preagg_cost_synopsis_read_meta_2, pp_preagg_family_meta_read, pp_preagg_index_granularity,
+    pp_preagg_index_prepare, pp_preagg_packed_dv, pp_preagg_rows_known, pp_preagg_v2_subtract, pp_pred_ctx_begin,
+    pp_pred_ctx_eval, pp_rel_attno, pp_rel_index_list, pp_rel_unique_bound, pp_relation_get_descr, pp_relid_relam,
+    pp_serializable_conflict_out_needed, pp_stage_flush, pp_stat_add, pp_table_close, pp_table_open,
+    pp_try_index_open_nowait, sift_f2e_pg_bms_is_member, sift_pg_pp_collect_query_rels, sift_pg_pp_env,
+    sift_pg_pp_node_view, sift_pg_pp_note_stat, sift_pg_pp_rel_info, sift_preagg_stored_oid_allowed, veto_append,
 };
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, PgBitmapset, PgList, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, PgList, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::pg::error::pg_try;
-use sift_pg_f2_scope::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_f2_storage::storage::leaf;
 pub(crate) use sift_pg_f2_storage::storage::leaf::{pg_list_free, pg_list_len, pg_list_nth};
 use sift_pg_table::col::api::SiftColSchema;
 pub(crate) const PG_SNAPSHOT_MVCC: u32 = 0;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub(crate) struct CSiftPreaggCdDigest {
-    pub delta_cut: u64,
-    pub h0: u64,
-    pub h1: u64,
-}
-pub(crate) use crate::leaf::pg_context::bms_free;
+pub(crate) use crate::leaf::pg_context::bms_free as pg_bms_free;
 pub(crate) use crate::leaf::pg_context::sift_r3_pg_count_index_scan;
+pub(crate) use crate::leaf::scan_setup::sift_agg_preagg_star_ok;
+pub(crate) use crate::map::cohort_kmap::sift_preagg_plan_is_month_only;
 pub(crate) use sift_pg_agg_exec::compat::agg_core_b_ffi::sql_exec::sift_stats_rollup_miss;
-pub(crate) use sift_pg_agg_plan::plan::node::misc::sift_agg_agg_linear;
+pub(crate) use sift_pg_agg_plan::plan::node::misc::{sift_agg_agg_linear, sift_agg_spec_cubeable};
+pub(crate) use sift_pg_agg_plan::plan::star::run_exports::sift_agg_star_dim_try;
+pub(crate) use sift_pg_agg_plan::plan::unnest::cells::two_dead::sift_agg_two_filter_dims_ok;
+pub(crate) use sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined;
 pub(crate) use sift_pg_base::c::sift_host_check_interrupts;
 pub(crate) use sift_pg_base::pg::externs::MemoryContextMemAllocated;
 pub(crate) use sift_pg_base::pg::externs::sift_f2agg_mcxt_create;
-pub(crate) use sift_pg_f2_storage::storage::root::stor::{sift_derived_proj_orderable, sift_f2_pin_unhold};
-#[inline]
-pub(crate) unsafe fn sift_agg_star_dim_try(
-    spec: *const SiftAggStarRun,
-    dim: c_int,
-) -> *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim {
-    unsafe { sift_pg_agg_plan::plan::star::run_exports::sift_agg_star_dim_try(spec.cast(), dim) }
-}
-#[inline]
-pub(crate) unsafe fn sift_derived_cursor_find(
-    cur: *mut SiftDerivedCursor,
-    ledger: *const SiftDerivedLedger,
-    r#gen: u64,
-    g: u32,
-    gran_only: bool,
-) -> *const SiftDerivedRecord {
-    unsafe {
-        sift_pg_f2_scope::preagg::derived_ledger_api::dir::sift_derived_cursor_find(
-            cur.cast(),
-            ledger,
-            r#gen,
-            g,
-            gran_only,
-        )
-    }
-}
+
+pub(crate) use sift_pg_f2_scope::preagg::derived_ledger_api::dir::sift_derived_cursor_find;
 pub(crate) use sift_pg_f2_scope::preagg::derived_ledger_api::{sift_derived_granule_record, sift_derived_record};
-#[inline]
-pub(crate) unsafe fn sift_derived_get(
-    ledger: *const SiftDerivedLedger,
-    idx: c_int,
-    out: *mut SiftDerivedRecord,
-) -> *const SiftDerivedRecord {
-    (unsafe { sift_pg_f2_scope::preagg::derived_ledger_api::sift_derived_get(ledger, idx, out) }).cast_const()
-}
-#[inline]
-pub(crate) unsafe fn sift_agg_spec_cubeable(spec: *const c_void, sketches: bool, paths: bool, sets: bool) -> bool {
-    unsafe { sift_pg_agg_plan::plan::node::misc::sift_agg_spec_cubeable(&*spec.cast(), sketches, paths, sets) }
-}
-pub(crate) use crate::leaf::scan_setup::sift_agg_preagg_star_ok;
-#[inline]
-pub(crate) unsafe fn sift_preagg_cd_slot(cd: *const c_void, g: u32) -> CSiftPreaggCdDigest {
-    unsafe {
-        {
-            let _r = sift_pg_f2_scope::preagg::api::cd_stamp::sift_preagg_cd_slot(cd, g);
-            core::ptr::read((&raw const _r).cast())
-        }
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_agg_two_filter_dims_ok(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    slot: c_int,
-    ext: *mut c_void,
-    ld: *mut u32,
-    m_out: *mut c_int,
-    mr_out: *mut c_int,
-) -> bool {
-    unsafe {
-        sift_pg_agg_plan::plan::unnest::cells::two_dead::sift_agg_two_filter_dims_ok(
-            &*spec.cast(),
-            slot,
-            &mut *ext.cast(),
-            &mut *ld,
-            &mut *m_out,
-            &mut *mr_out,
-        )
-    }
-}
-pub(crate) use sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined;
-#[inline]
-pub(crate) unsafe fn sift_preagg_plan_is_month_only(def: *const SiftPreaggIndexSpec) -> bool {
-    unsafe { crate::map::cohort_kmap::sift_preagg_plan_is_month_only(def.cast()) }
-}
+pub(crate) use sift_pg_f2_storage::storage::root::stor::{sift_derived_proj_orderable, sift_f2_pin_unhold};
 #[inline]
 pub(crate) fn part_cube_bytes(pp: &CSiftPreaggPart, k: usize) -> u64 {
     let start = pp.cube[k].cells_off;
@@ -219,12 +142,12 @@ pub(crate) fn rel_info(rel: Option<&HostRel>, read_nblocks: bool) -> Result<CPgR
 }
 #[inline]
 pub(crate) unsafe fn plan_rel_info(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: &sift_abi::HostPlannerInfo,
     rel: Option<&sift_abi::HostRelOptInfo>,
 ) -> Result<CPgPlanRelInfo, SiftError> {
     let mut a = sift_pg_f2_storage::storage::leaf::preaggregate::AggLimitOf::new(
         1,
-        root.cast(),
+        root.as_ptr().cast(),
         rel.map_or(ptr::null_mut(), sift_abi::HostRelOptInfo::as_ptr).cast(),
     );
     pg_try(|eb| unsafe { a.call(eb) })?;
@@ -243,44 +166,62 @@ pub(crate) unsafe fn plan_rel_info(
         indexlist: a.arg4.cast(),
     })
 }
-pub(crate) unsafe fn rel_schema(
-    heap: Option<&HostRel>,
-    base: *mut HostRel,
-) -> Result<(*const SiftColSchema, *const c_int, c_int, *const u16, bool), SiftError> {
+#[derive(Default)]
+pub(super) struct RelSchema<'a> {
+    pub schema: Option<&'a SiftColSchema>,
+    pub first: Option<ptr::NonNull<c_int>>,
+    pub keys: &'a [u16],
+    stale: bool,
+}
+pub(super) unsafe fn rel_schema<'a>(heap: Option<&HostRel>, base: &'a HostRel) -> Result<RelSchema<'a>, SiftError> {
     unsafe {
-        if heap.is_some_and(|h| h.as_ptr() == base.cast()) {
-            let p = pp_f2_store_open_owner(base.cast())?;
-            if p.is_null() {
-                return Ok((ptr::null(), ptr::null(), 0, ptr::null(), false));
-            }
-            let st = &*p.cast::<CSiftF2StoreView>();
-            Ok((st.schema, st.att_first, st.nkey, st.key_cols.as_ptr(), false))
+        if heap.is_some_and(|h| ptr::eq(h, base)) {
+            let Some(p) = store_open(base)? else { return Ok(RelSchema::default()) };
+            let st = p.as_ref();
+            Ok(RelSchema {
+                schema: st.schema.cast::<SiftColSchema>().as_ref(),
+                first: ptr::NonNull::new(st.att_first),
+                keys: &st.key_cols[..st.nkey as usize],
+                stale: false,
+            })
         } else {
-            let (ptrs, ints) = pp_f2_store_open(base.cast())?;
-            Ok((ptrs[0].cast(), ptrs[1].cast(), ints[0], ptrs[2].cast(), ints[1] != 0))
+            let (ptrs, ints) = pp_f2_store_open(base.as_ptr().cast())?;
+            Ok(RelSchema {
+                schema: ptrs[0].cast::<SiftColSchema>().as_ref(),
+                first: ptr::NonNull::new(ptrs[1].cast_mut().cast()),
+                keys: sift_pg_base::guard::opt_slice(ptrs[2].cast(), ints[0].max(0) as usize),
+                stale: ints[1] != 0,
+            })
         }
     }
 }
 #[inline]
-pub(crate) unsafe fn store_open(rel: &HostRel) -> Result<*mut sift_pg_table::types::CSiftF2Store, SiftError> {
-    Ok(unsafe { pp_f2_store_open_owner(rel.as_ptr().cast()) }?.cast())
+pub(crate) unsafe fn store_open(
+    rel: &HostRel,
+) -> Result<Option<ptr::NonNull<sift_pg_table::types::CSiftF2Store>>, SiftError> {
+    Ok(ptr::NonNull::new(unsafe { pp_f2_store_open_owner(rel.as_ptr().cast()) }?.cast()))
 }
 #[inline]
 pub(crate) unsafe fn plan_cache_get(
     rel: &HostRel,
-    snap: *mut sift_pg_table::types::CSiftF2Store,
+    snap: Option<ptr::NonNull<sift_pg_table::types::CSiftF2Store>>,
     plan_only: bool,
     slab_view: bool,
-) -> Result<*const super::abi::CSiftPlanSnapshot, SiftError> {
-    Ok(unsafe { pp_plan_cache_get(rel.as_ptr().cast(), snap.cast(), plan_only, slab_view) }?.cast())
+) -> Result<Option<ptr::NonNull<super::abi::CSiftPlanSnapshot>>, SiftError> {
+    let snap = snap.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
+    Ok(ptr::NonNull::new(
+        unsafe { pp_plan_cache_get(rel.as_ptr().cast(), snap.cast(), plan_only, slab_view) }?.cast_mut().cast(),
+    ))
 }
 #[inline]
-pub(crate) unsafe fn pred_implied(
-    pred: *mut c_void,
-    clauses: *mut PgList,
-    single_clause: bool,
-) -> Result<bool, SiftError> {
-    unsafe { pp_expr_predicate_implied_by(single_clause, pred, clauses) }
+pub(crate) unsafe fn pred_implied(pred: Option<&PgList>, clauses: Option<&PgList>) -> Result<bool, SiftError> {
+    unsafe {
+        pp_expr_predicate_implied_by(
+            false,
+            pred.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut().cast()),
+            clauses.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut()),
+        )
+    }
 }
 #[inline]
 pub(crate) unsafe fn rel_base_ok_rs(heap: &HostRel, base: &HostRel) -> Result<bool, SiftError> {
@@ -288,33 +229,30 @@ pub(crate) unsafe fn rel_base_ok_rs(heap: &HostRel, base: &HostRel) -> Result<bo
         return Ok(true);
     }
     let bi = rel_info(Some(base), false)?;
-    let (_, _, _, _, stale) = unsafe { rel_schema(Some(heap), base.as_ptr().cast())? };
+    let stale = unsafe { rel_schema(Some(heap), base)?.stale };
     Ok(bi.indisvalid && bi.indisready && !stale)
 }
 #[inline]
 pub(crate) unsafe fn mcxt_create_exact_rs(
     parent: Option<&HostMemCtx>,
     name: &'static core::ffi::CStr,
-) -> Result<*mut HostMemCtx, SiftError> {
+) -> Result<ptr::NonNull<HostMemCtx>, SiftError> {
     let mut context = parent.map_or(ptr::null_mut(), HostMemCtx::as_ptr);
     pg_try(|eb| unsafe {
         leaf::primitives::mem_allocset_exact_create((&raw mut context).cast(), name.as_ptr().cast_mut(), eb)
     })?;
-    Ok(context)
+    ptr::NonNull::new(context).ok_or_else(|| SiftError::invariant("missing preaggregate memory context"))
 }
 #[inline]
-pub(crate) unsafe fn list_append_oid_rs(l: *mut PgList, oid: u32) -> Result<*mut PgList, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend_oid(l.cast(), oid).cast()) }
-}
-#[inline]
-pub(crate) unsafe fn alloc_aligned_rs(sz: usize, align: usize) -> Result<*mut c_void, SiftError> {
-    call_eb(|eb| unsafe { leaf::pg_mcxt_alloc(None, sz, align, false, Some(eb)) })
+pub(crate) unsafe fn alloc_aligned_rs(sz: usize, align: usize) -> Result<ptr::NonNull<c_void>, SiftError> {
+    let p = call_eb(|eb| unsafe { leaf::pg_mcxt_alloc(None, sz, align, false, Some(eb)) })?;
+    ptr::NonNull::new(p).ok_or_else(|| SiftError::invariant("missing aligned aggregate buffer"))
 }
 #[inline]
 pub(crate) unsafe fn refuse_preagg_cand_rs(
     cand: &super::abi::CSiftRefusalCandidate,
     why: u32,
-    relname: *const c_char,
+    relname: Option<ptr::NonNull<c_char>>,
     is_shape: bool,
 ) -> Result<(), SiftError> {
     pg_try(|eb| unsafe {
@@ -322,7 +260,7 @@ pub(crate) unsafe fn refuse_preagg_cand_rs(
             ptr::null_mut(),
             crate::common::host_arg(ptr::from_ref(cand)),
             core::ptr::with_exposed_provenance_mut(why as usize),
-            relname.cast_mut(),
+            relname.map_or(ptr::null_mut(), ptr::NonNull::as_ptr),
             if is_shape { 1.0 } else { 0.0 },
             eb,
         )
@@ -330,18 +268,18 @@ pub(crate) unsafe fn refuse_preagg_cand_rs(
 }
 #[inline]
 pub(crate) unsafe fn spec_range_days_rs(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: &sift_abi::HostPlannerInfo,
     rel: &sift_abi::HostRelOptInfo,
     heap: &HostRel,
-    base: *mut u8,
-    spec: *const sift_abi::handles::SiftAggSpec,
+    base: Option<&HostRel>,
+    spec: &sift_pg_agg_exec::abi::spec::CSiftAggSpec,
 ) -> Result<(bool, [f64; 3]), SiftError> {
     let mut a = sift_pg_f2_storage::storage::leaf::preaggregate::AggSpecRangeDays {
-        arg0: root.cast(),
+        arg0: root.as_ptr().cast(),
         arg1: rel.as_ptr().cast(),
         arg2: heap.as_ptr().cast(),
-        arg3: base.cast(),
-        arg4: spec.cast_mut(),
+        arg3: base.map_or(ptr::null_mut(), HostRel::as_ptr).cast(),
+        arg4: crate::common::host_arg(spec),
         ..Default::default()
     };
     pg_try(|eb| unsafe { a.call(eb) })?;
@@ -351,17 +289,17 @@ pub(crate) unsafe fn spec_range_days_rs(
 pub(crate) unsafe fn derived_base_of_store(
     heap: &HostRel,
     index: &HostRel,
-    base: *mut c_void,
-    store: *mut sift_pg_table::types::CSiftF2Store,
+    base: &HostRel,
+    store: Option<ptr::NonNull<sift_pg_table::types::CSiftF2Store>>,
 ) -> Result<CSiftDerivedBase, SiftError> {
     let mut b = CSiftDerivedBase::default();
     unsafe {
         pp_derived_base_of(
             heap.as_ptr().cast(),
             index.as_ptr().cast(),
-            base.cast(),
+            base.as_ptr().cast(),
             (&raw mut b).cast(),
-            store as usize as u64,
+            store.map_or(0, |s| s.as_ptr() as usize as u64),
         )
     }?;
     Ok(b)
@@ -384,67 +322,32 @@ pub(crate) fn pg_env() -> CPgEnvState {
     st
 }
 
-#[inline]
-pub(crate) unsafe fn pg_list_set_ptr(l: *mut c_void, i: c_int, p: *mut c_void) {
-    sift_pg_agg_plan::plan::host::client::list_replace(l.cast(), i64::from(i), p.cast());
-}
-#[inline]
-pub(crate) unsafe fn pg_list_member_ptr(l: *const PgList, p: *const c_void) -> bool {
-    sift_pg_agg_plan::plan::unnest::host::list_member(
-        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(l.cast()) },
-        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(p.cast()) },
-    )
-    .unwrap_or(false)
-}
-#[inline]
-pub(crate) unsafe fn pg_bms_next(a: *const sift_abi::PgBitmapset, prev: i32) -> i32 {
-    unsafe { sift_pg_base::pg::ast::bms_iter(a.cast()) }.find(|&x| x > prev).unwrap_or(-1)
-}
-#[inline]
-pub(crate) unsafe fn pg_bms_free(bms: *mut PgBitmapset) {
-    if !bms.is_null() {
-        unsafe { bms_free(bms) };
-    }
-}
-#[inline]
-pub(crate) unsafe fn pg_list_append_ptr(l: *mut PgList, p: *mut c_void) -> *mut PgList {
-    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend(l.cast(), p).cast()) }
-        .unwrap_or(ptr::null_mut())
-}
 pub use crate::leaf::pg_context::sift_r3_pg_mcxt_parent as pg_mcxt_parent;
+pub(crate) use sift_pg_agg_plan::plan::host::client::list_replace;
+pub(crate) unsafe fn pg_lappend(list: *mut PgList, value: *mut c_void) -> Result<*mut PgList, SiftError> {
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend(list, value)) }
+}
+pub(crate) use sift_pg_agg_plan::plan::unnest::host::list_member;
+pub(crate) use sift_pg_base::pg::ast::bms_iter;
 pub(crate) use sift_pg_base::pg::mcxt::pg_alloc_cur;
 #[inline]
 pub(crate) unsafe fn pg_mcxt_mem(cx: &HostMemCtx) -> usize {
     unsafe { MemoryContextMemAllocated(cx.as_ptr(), true) }
 }
 #[inline]
-pub(crate) unsafe fn pg_ix_info(ix: *const c_void) -> (u32, u32, bool, bool, bool) {
-    let (mut keys, mut index) = (ptr::null_mut(), ix.cast_mut());
-    let (mut first, mut second, mut third, mut count) = (1u32, 0u32, 0u32, 1i32);
-    if unsafe {
+pub(crate) unsafe fn pg_ix_info(ix: &sift_abi::HostIndexOptInfo) -> Result<(u32, u32, bool, bool, bool), SiftError> {
+    let (mut keys, mut index) = (ptr::null_mut(), ptr::from_ref(ix).cast_mut().cast());
+    let (mut oid, mut am, mut flags, mut count) = (1u32, 0u32, 0u32, 1i32);
+    pg_try(|eb| unsafe {
         sift_pg_f2_storage::storage::leaf::preaggregate::indexkeys(
-            &mut keys,
-            &mut index,
-            &mut first,
-            &mut second,
-            &mut third,
-            &mut count,
-            ptr::null_mut(),
+            &mut keys, &mut index, &mut oid, &mut am, &mut flags, &mut count, eb,
         )
-    } == SiftStatus::Ok
-    {
-        (first, second, (third & 1) != 0, (third & 2) != 0, (third & 4) != 0)
-    } else {
-        (0, 0, false, false, false)
-    }
+    })?;
+    Ok((oid, am, flags & 1 != 0, flags & 2 != 0, flags & 4 != 0))
 }
 #[inline]
 pub(crate) unsafe fn pg_snapshot_is_mvcc(snap: Option<&sift_abi::HostSnap>) -> bool {
     snap.is_some_and(|snap| unsafe { core::ptr::read_unaligned(snap.as_ptr().cast::<u32>()) == PG_SNAPSHOT_MVCC })
-}
-#[inline]
-pub(crate) unsafe fn cube_stat_at(stats: *const CSiftPreaggCubeStats, k: usize) -> Option<CSiftPreaggCubeStats> {
-    if stats.is_null() { None } else { Some(unsafe { *stats.add(k) }) }
 }
 #[inline]
 pub(crate) fn pg_node_view(n: Option<&sift_abi::PgNode>, strip: bool) -> CPgNodeView {

@@ -1,216 +1,146 @@
+use crate::abi_readers::part_hdr_dims;
 use crate::consts::{ASRC_MEAS, ASRC_RESIDUAL, SIFT_PMEAS_INT64};
-pub(crate) use crate::leaf::ops::{
-    sift_f2e_pg_patch_agg_at, sift_f2e_pg_patch_check_view, sift_f2e_pg_patch_collect_int_meas,
-    sift_f2e_pg_repatch_apply, sift_f2e_pg_repatch_view,
-};
-use crate::preagg::elem_month::CSiftPreaggCubeDesc;
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_host::SiftError;
-use sift_pg_f2_storage::host::GranuleOffer;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPatchCheckView {
-    pub patch_attnum_bloom: u64,
-    pub patch_attno: *const i16,
-    pub nkeys: c_int,
-    pub key_leaf: *const c_int,
-    pub naggs: c_int,
-    pub agg_leaf: *const c_int,
-    pub cd: *const CSiftPreaggCubeDesc,
-    pub reads_minmax: u32,
-    pub star_leaves_n: c_int,
-    pub star_leaves: [c_int; 64],
-    pub fcol_leaves_n: c_int,
-    pub fcol_leaves: [c_int; 64],
-}
-impl Default for CPatchCheckView {
-    fn default() -> Self {
-        Self {
-            patch_attnum_bloom: 0,
-            patch_attno: ptr::null(),
-            nkeys: 0,
-            key_leaf: ptr::null(),
-            naggs: 0,
-            agg_leaf: ptr::null(),
-            cd: ptr::null(),
-            reads_minmax: 0,
-            star_leaves_n: 0,
-            star_leaves: [0; 64],
-            fcol_leaves_n: 0,
-            fcol_leaves: [0; 64],
-        }
-    }
-}
-#[derive(Copy, Clone, Debug)]
-pub struct CRepatchView {
-    pub cd: *const CSiftPreaggCubeDesc,
-    pub naggs: c_int,
-    pub agg_leaf: *const c_int,
-    pub nrows: u32,
-    pub part_ncols: u32,
-    pub patch_attnum_bloom: u64,
-    pub patch_attno: *const i16,
-}
-impl Default for CRepatchView {
-    fn default() -> Self {
-        Self {
-            cd: ptr::null(),
-            naggs: 0,
-            agg_leaf: ptr::null(),
-            nrows: 0,
-            part_ncols: 0,
-            patch_attnum_bloom: 0,
-            patch_attno: ptr::null(),
-        }
-    }
-}
+use crate::leaf::ops::sift_f2e_pg_repatch_apply;
+use crate::preagg::core::abi::CSiftAggPreagg;
 use crate::preagg::core::pred::sift_agg_preagg_quals_patched;
 use crate::preagg::filter::sift_cd_att_bit;
-#[inline]
-unsafe fn leaf_patched(bloom: u64, patch_attno: *const i16, leaf: c_int) -> bool {
-    if leaf < 0 {
-        return false;
-    }
-    if patch_attno.is_null() {
-        return true;
-    }
-    let att = unsafe { *patch_attno.add(leaf as usize) };
-    (bloom & sift_cd_att_bit(att)) != 0
-}
-pub unsafe fn sift_agg_preagg_patch_answerable(
-    pa: *const c_void,
-    pb: *const c_void,
+use sift_abi::agg::SIFT_CELL_INT;
+use sift_host::SiftError;
+use sift_pg_base::abi::{SAGG_SRC_ATTR, SIFT_CDCOL_IS_NULL};
+use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::host::GranuleOffer;
+use sift_pg_f2_storage::manifest::col_delta_idx::patch_next;
+use sift_pg_f2_storage::manifest::col_delta_overlay::{CSiftColDeltaPatchIter, sift_col_delta_patches_of};
+use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
+
+pub(crate) unsafe fn sift_agg_preagg_patch_answerable(
+    pa: &CSiftAggPreagg,
     o: &GranuleOffer<'_>,
 ) -> Result<bool, SiftError> {
+    if !o.has_patch() {
+        return Ok(true);
+    }
+    if !o.knows_attnos() {
+        return Ok(false);
+    }
+    let bloom = o.patch_attnum_bloom();
+    let patched = |leaf| leaf >= 0 && o.attno(leaf).is_none_or(|att| bloom & sift_cd_att_bit(att) != 0);
     unsafe {
-        if !o.has_patch() {
-            return Ok(true);
-        }
-        if !o.knows_attnos() {
+        let sp = &*pa.spec;
+        let pb = &pa.pb;
+        if pa.key_leaf[..sp.keys.len()].iter().copied().any(patched)
+            || o.preds().iter().any(|p| patched(p.col))
+            || !sift_agg_preagg_quals_patched(pb, o)?
+        {
             return Ok(false);
         }
-        let mut v = CPatchCheckView::default();
-        sift_f2e_pg_patch_check_view(pa, pb, o, &mut v);
-        for i in 0..v.nkeys {
-            let patched = {
-                let kl = *v.key_leaf.add(i as usize);
-                kl >= 0 && leaf_patched(v.patch_attnum_bloom, v.patch_attno, kl)
-            };
-            if patched {
-                return Ok(false);
-            }
-        }
-        for i in 0..(v.star_leaves_n as usize) {
-            if leaf_patched(v.patch_attnum_bloom, v.patch_attno, v.star_leaves[i]) {
-                return Ok(false);
-            }
-        }
-        for pred in o.preds() {
-            if leaf_patched(v.patch_attnum_bloom, v.patch_attno, pred.col) {
-                return Ok(false);
-            }
-        }
-        if !sift_agg_preagg_quals_patched(pb.cast(), o)? {
-            return Ok(false);
-        }
-        let cd = &*v.cd;
-        for j in 0..v.naggs {
-            let mut src = 0u32;
-            let mut idx: c_int = 0;
-            let mut jleaf: c_int = 0;
-            let is_patched = {
-                sift_f2e_pg_patch_agg_at(pa, pb, j, &mut src, &mut idx, &mut jleaf);
-                let leaf = *v.agg_leaf.add(j as usize);
-                leaf_patched(v.patch_attnum_bloom, v.patch_attno, leaf)
-            };
-            if src != ASRC_RESIDUAL && is_patched {
-                let repatchable = src == ASRC_MEAS
-                    && idx >= 0
-                    && cd.meas_kind[idx as usize] == SIFT_PMEAS_INT64
-                    && ((v.reads_minmax >> (idx as u32)) & 1) == 0;
-                if jleaf > 0 || !repatchable {
+        if let Some(ext) = sp.ext.as_ref() {
+            for dim in &ext.dim[..ext.ndims as usize] {
+                if dim.fatt[..dim.nkeys as usize].iter().any(|&att| patched(*pa.first.add(att as usize))) {
                     return Ok(false);
                 }
             }
         }
-        for i in 0..(v.fcol_leaves_n as usize) {
-            if leaf_patched(v.patch_attnum_bloom, v.patch_attno, v.fcol_leaves[i]) {
+        let cd = &(*pb.pp).cube[pb.cube as usize];
+        for j in 0..sp.calls.len() {
+            let a = &*pb.agg.add(j);
+            if a.src == ASRC_RESIDUAL || !patched(*pa.agg_leaf.add(j)) {
+                continue;
+            }
+            if a.src != ASRC_MEAS
+                || sp.calls[j].arg.jleaf > 0
+                || a.idx < 0
+                || a.idx >= i32::from(cd.nmeasures)
+                || cd.meas_kind[a.idx as usize] != SIFT_PMEAS_INT64
+                || pb.reads.minmax & (1 << a.idx) != 0
+            {
                 return Ok(false);
+            }
+        }
+        for (i, fc) in sp.fcol[..sp.nfcols as usize].iter().enumerate() {
+            if fc.src == SAGG_SRC_ATTR
+                && (pb.has_cond_stream
+                    || pb.residual_fclause_mask != 0
+                    || (!pb.fcol_dim.is_null() && *pb.fcol_dim.add(i) >= 0))
+            {
+                let leaf = if fc.jleaf > 0 { fc.jleaf - 1 } else { *pa.first.add(fc.attno as usize) };
+                if patched(leaf) {
+                    return Ok(false);
+                }
             }
         }
         Ok(true)
     }
 }
 pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
-    pa: *const c_void,
-    pb: *const c_void,
+    pa: &CSiftAggPreagg,
     o: &GranuleOffer<'_>,
-    gran: *mut c_void,
+    gran: &mut CPreaggGran,
     dead: &[u16],
-    ndead: c_int,
 ) -> Result<bool, SiftError> {
+    let Some(patch) = o.patch() else { return Ok(true) };
     unsafe {
-        let mut v = CRepatchView::default();
-        sift_f2e_pg_repatch_view(pa, pb, o, &mut v);
-        let (cd, nrows) = (&*v.cd, v.nrows as usize);
-        let mut rows = vec![0u16; nrows.max(1)];
-        let mut values = vec![0i64; nrows.max(1)];
-        let mut isnull = vec![false; nrows.max(1)];
-        let mut want = vec![false; (v.part_ncols as usize).max(1)];
+        let pb = &pa.pb;
+        let cd = &(*pb.pp).cube[pb.cube as usize];
+        let nrows = o.granule_rows() as usize;
+        let mut rows = Vec::with_capacity(nrows);
+        let mut values = Vec::with_capacity(nrows);
+        let mut isnull = Vec::with_capacity(nrows);
+        let (ncols, _) = part_hdr_dims(&*o.part().cast());
+        let mut want = vec![false; ncols as usize];
         let mut done = 0u32;
-        for j in 0..v.naggs {
-            let mut _src = 0u32;
-            let mut m: c_int = 0;
-            let mut _jleaf: c_int = 0;
-            let (leaf, is_patched) = {
-                sift_f2e_pg_patch_agg_at(pa, pb, j, &mut _src, &mut m, &mut _jleaf);
-                let leaf = *v.agg_leaf.add(j as usize);
-                let is_patched = leaf_patched(v.patch_attnum_bloom, v.patch_attno, leaf);
-                (leaf, is_patched)
-            };
-            if !is_patched || ((done >> (m as u32)) & 1) != 0 {
+        for j in 0..(&*pa.spec).calls.len() {
+            let a = &*pb.agg.add(j);
+            if a.src != ASRC_MEAS {
                 continue;
             }
-            done |= 1u32 << (m as u32);
-            let attno = *v.patch_attno.add(leaf as usize);
-            let mut n = 0u16;
-            let ok = sift_f2e_pg_patch_collect_int_meas(
-                o,
-                attno,
-                &dead[..ndead.max(0) as usize],
-                &mut rows,
-                &mut values,
-                &mut isnull,
-                &mut n,
-            );
-            if !ok {
-                return Ok(false);
+            let Some(attno) = o.attno(*pa.agg_leaf.add(j)) else { continue };
+            if patch.attnum_bloom & sift_cd_att_bit(attno) == 0 {
+                continue;
             }
-            if n == 0 {
+            let m = a.idx;
+            if done & (1 << m) != 0 {
+                continue;
+            }
+            done |= 1 << m;
+            rows.clear();
+            values.clear();
+            isnull.clear();
+            let mut it = CSiftColDeltaPatchIter::new_zeroed();
+            sift_col_delta_patches_of(&mut it, patch, attno);
+            let mut d = 0;
+            while let Some(p) = patch_next(&mut it).as_ref() {
+                d += dead[d..].partition_point(|&row| row < p.row_ordinal);
+                if dead.get(d) == Some(&p.row_ordinal) {
+                    continue;
+                }
+                let null = p.flags & SIFT_CDCOL_IS_NULL != 0;
+                if !null && u32::from((p.flags >> 1) & 7) != SIFT_CELL_INT {
+                    return Ok(false);
+                }
+                rows.push(p.row_ordinal);
+                values.push(p.val_bits as i64);
+                isnull.push(null);
+            }
+            if rows.is_empty() {
                 continue;
             }
             want.fill(false);
-            for d in 0..(cd.ndims as usize) {
-                let dl = cd.dim_leaf[d] as usize;
-                if dl < want.len() {
-                    want[dl] = true;
+            for &leaf in cd.dim_leaf[..cd.ndims as usize].iter().chain([&cd.meas_leaf[m as usize]]) {
+                if let Some(slot) = want.get_mut(leaf as usize) {
+                    *slot = true
                 }
             }
-            let ml = cd.meas_leaf[m as usize] as usize;
-            if ml < want.len() {
-                want[ml] = true;
-            }
             if !sift_f2e_pg_repatch_apply(
-                v.cd,
+                cd,
                 o,
-                gran,
+                core::ptr::from_mut(gran).cast(),
                 want.as_ptr(),
                 m,
                 rows.as_ptr(),
                 values.as_ptr(),
                 isnull.as_ptr(),
-                n,
+                rows.len() as u16,
             )? {
                 return Ok(false);
             }

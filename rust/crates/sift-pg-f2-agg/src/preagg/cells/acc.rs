@@ -1,5 +1,5 @@
 use super::*;
-use crate::preagg::core::host::run_pg_res;
+
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PDIM_MONTH, pag_month_first_day};
 use crate::preagg::filter::{
     cells_to, sift_agg_preagg_dist_to, sift_agg_preagg_fcols_put, sift_agg_preagg_fcols_reset,
@@ -46,11 +46,11 @@ fn float_sum_lost(agg_kind: u32, is_float: bool, pm: &CSiftPreaggMeasure) -> boo
     float_sum_overflowed(agg_kind, true, float_meas_input(pm))
 }
 #[inline]
-unsafe fn write_meas_result(res: MeasAccResult, out: *mut Acc) -> bool {
+unsafe fn write_meas_result(res: MeasAccResult, out: &mut Acc) -> bool {
     unsafe {
         match res {
             MeasAccResult::Direct { n, v0, v1 } => {
-                let o = &mut *out;
+                let o = out;
                 o.n = n;
                 o.v0 = v0;
                 o.v1 = v1;
@@ -64,7 +64,7 @@ unsafe fn write_meas_result(res: MeasAccResult, out: *mut Acc) -> bool {
         }
     }
 }
-unsafe fn try_meas_acc_inner(kind: u32, is_float: bool, pm: &CSiftPreaggMeasure, out: *mut Acc) -> bool {
+pub(crate) unsafe fn try_meas_acc_inner(kind: u32, is_float: bool, pm: &CSiftPreaggMeasure, out: &mut Acc) -> bool {
     unsafe {
         let res = if !is_float {
             let im = pm.u.i;
@@ -92,33 +92,25 @@ unsafe fn try_meas_acc_inner(kind: u32, is_float: bool, pm: &CSiftPreaggMeasure,
         write_meas_result(res, out)
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_try_meas_acc(
-    a: *const sift_abi::handles::SiftAggCall,
-    pm: *const CSiftPreaggMeasure,
-    out: *mut Acc,
+pub(crate) unsafe fn sift_agg_preagg_try_meas_acc(
+    a: &sift_pg_base::abi::agg_types::CSiftAggCall,
+    pm: &CSiftPreaggMeasure,
+    out: &mut Acc,
 ) -> bool {
-    unsafe {
-        let a = &*a.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggCall>();
-        let is_float =
-            sift_pg_agg_exec::compat::agg1_exec_ffi::agg_class_of_oid(a.arg.typid) == sift_abi::agg::SAGG_C_F64;
-        try_meas_acc_inner(a.kind, is_float, &*pm, out)
-    }
+    let is_float = sift_pg_agg_exec::compat::agg1_exec_ffi::agg_class_of_oid(a.arg.typid) == SAGG_C_F64;
+    unsafe { try_meas_acc_inner(a.kind, is_float, pm, out) }
 }
 pub(super) unsafe fn cell_acc(
     pa: &SiftAggPreagg,
     pb: &HostPreaggBlock,
     cd: &CSiftPreaggCubeDesc,
-    gran: *const CPreaggGran,
+    gran: &CPreaggGran,
     granule: u32,
     cell_idx: u32,
-    grp: *const CSiftPreaggGroupHdr,
-    naggs: c_int,
-    out: *mut Acc,
+    gr: StoredCell<'_>,
+    out_sl: &mut [MaybeUninit<Acc>],
 ) -> Result<bool, SiftError> {
     unsafe {
-        let gr = &*grp;
-        let out_mu: *mut MaybeUninit<Acc> = out.cast();
-        let out_sl = opt_slice_mut(out_mu, naggs.max(0) as usize);
         for (ju, slot) in out_sl.iter_mut().enumerate() {
             let j = ju as c_int;
             let mut ai = CCellsAggInfo::default();
@@ -140,7 +132,7 @@ pub(super) unsafe fn cell_acc(
                     }
                 }
                 ASRC_MEAS => {
-                    let pm = &*pag_measure(grp, ai.idx);
+                    let pm = gr.measure(ai.idx);
                     let ok = if ai.linear {
                         sift_f2e_pg_cells_line_acc(pb.as_ptr(), j, pm, dst)
                     } else {
@@ -151,9 +143,9 @@ pub(super) unsafe fn cell_acc(
                     }
                 }
                 ASRC_HLL => {
-                    let sk_ref = &*pag_sketch(cd, grp, ai.idx);
+                    let sk_ref = gr.sketch(ai.idx as usize);
                     if sk_ref.len != 0 {
-                        let blob = PreaggSection::new(sift_pg_base::pg::held((*gran).rel), &*(*gran).pp)
+                        let blob = PreaggSection::new(sift_pg_base::pg::held(gran.rel), &*gran.pp)
                             .values(u64::from(sk_ref.off), u64::from(sk_ref.len))?;
                         if !sift_hll_check(blob, sk_ref.len) {
                             return Ok(false);
@@ -256,16 +248,15 @@ pub(super) unsafe fn kb_reset(v: &CPreaggCellsView, pb: &HostPreaggBlock) -> Res
     Ok(())
 }
 pub(super) unsafe fn kb_put(
-    pa: &SiftAggPreagg,
     pb: &HostPreaggBlock,
     v: &CPreaggCellsView,
     cd: &CSiftPreaggCubeDesc,
-    grp: *const CSiftPreaggGroupHdr,
+    grp: &CSiftPreaggGroupHdr,
 ) -> Result<(), SiftError> {
     unsafe {
         let r = *v.kb_n as usize;
         *v.kb_n += 1;
-        let gr = &*grp;
+        let gr = grp;
         let nkeys = v.nkeys.max(0) as usize;
         let (key_types, kb_datas) = (opt_slice(v.key_type, nkeys), opt_slice(v.kb_data, nkeys));
         let (kb_valids, kb_any_nulls, kb_vecs) =
@@ -285,9 +276,7 @@ pub(super) unsafe fn kb_put(
                     let dict = &opt_slice(v.dict, du + 1)[du].d;
                     put_image(&mut kb_vecs[i], dict, dict_code(gr.keys[du], dict)?, r)?;
                 } else {
-                    let val = if sift_f2e_pg_cells_has_bin_out(pa.as_ptr().cast(), i as i32)
-                        && cd.dim_kind[du] == SIFT_PDIM_MONTH
-                    {
+                    let val = if !v.bin_out[i].is_null() && cd.dim_kind[du] == SIFT_PDIM_MONTH {
                         i64::from(pag_month_first_day(gr.keys[du] as i32))
                     } else {
                         gr.keys[du]
@@ -308,11 +297,7 @@ pub(super) unsafe fn kb_put(
         Ok(())
     }
 }
-unsafe fn kb_finish(
-    pa: &SiftAggPreagg,
-    pb: &HostPreaggBlock,
-    v: &CPreaggCellsView,
-) -> Result<*const *mut CSiftVec, SiftError> {
+unsafe fn kb_finish(pa: &SiftAggPreagg, pb: &HostPreaggBlock, v: &CPreaggCellsView) -> Result<(), SiftError> {
     unsafe {
         let n = *v.kb_n as u16;
         let nkeys = v.nkeys.max(0) as usize;
@@ -327,67 +312,49 @@ unsafe fn kb_finish(
                 valid: if any_null { kb_valids[i].as_mut_ptr() } else { ptr::null_mut() },
                 ..vp.parts()
             })?;
-            if sift_f2e_pg_cells_has_bin_out(pa.as_ptr().cast(), i as i32) {
+            if !v.bin_out[i].is_null() {
                 sift_f2e_pg_cells_kb_bin_key(pa.as_ptr().cast(), pb.as_ptr(), i as i32, vp)?;
             }
         }
     }
-    Ok(v.kb_vp as *const *mut CSiftVec)
+    Ok(())
 }
 pub(super) unsafe fn cells_flush(
     pa: &SiftAggPreagg,
     pb: &HostPreaggBlock,
     v: &CPreaggCellsView,
-    acc: *const Acc,
+    acc: &[Acc],
 ) -> Result<(), SiftError> {
     unsafe {
-        let keys = kb_finish(pa, pb, v)?;
+        kb_finish(pa, pb, v)?;
         let n = *v.kb_n as u16;
-        let fc = if v.eval_fclause_mask != 0 { v.fc } else { ptr::null_mut() };
-        cells_to(v.group.cast(), fc, pb.as_ptr(), keys, acc, n)?;
+        cells_to(v, pb, acc, n)?;
         kb_reset(v, pb)?;
         Ok(())
-    }
-}
-pub unsafe extern "C" fn sift_agg_preagg_merge_cells(
-    pa: *mut SiftAggPreagg,
-    pb: *const HostPreaggBlock,
-    gran: *const CPreaggGran,
-    cells: *const c_int,
-    ncells: c_int,
-    acc: *const Acc,
-) {
-    unsafe {
-        run_pg_res((), || {
-            merge_cells(&*pa, &*pb, gran, sift_pg_base::guard::opt_slice(cells, ncells.max(0) as usize), ncells, acc)
-        })
     }
 }
 pub(super) unsafe fn merge_cells(
     pa: &SiftAggPreagg,
     pb: &HostPreaggBlock,
-    gran: *const CPreaggGran,
+    v: &CPreaggCellsView,
+    stored: PreaggCells<'_>,
     cells: &[c_int],
-    ncells: c_int,
-    acc: *const Acc,
+    acc: &[Acc],
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut v = CPreaggCellsView::default();
-        sift_f2e_pg_cells_view(pa.as_ptr().cast(), pb.as_ptr(), gran.cast(), &mut v);
-        let cd = &*v.cd;
-        kb_reset(&v, pb)?;
+        let cd = stored.cube();
+        kb_reset(v, pb)?;
         for (iu, &ci) in cells.iter().enumerate() {
             let i = iu as c_int;
             if ci >= 0 {
-                let grp = pag_group(cd, v.gran_cells, ci as u32);
-                kb_put(pa, pb, &v, cd, grp)?;
+                kb_put(pb, v, cd, stored.get(ci as u32).header())?;
             } else {
                 *v.kb_n += 1;
             }
             let kbn = *v.kb_n;
-            if kbn == (VEC_LEN as i32) || i == ncells - 1 {
+            if kbn == (VEC_LEN as i32) || iu + 1 == cells.len() {
                 let start = ((i + 1 - kbn) as usize) * (v.naggs as usize);
-                cells_flush(pa, pb, &v, acc.add(start))?;
+                cells_flush(pa, pb, v, &acc[start..])?;
             }
         }
         Ok(())
@@ -400,22 +367,20 @@ pub(super) unsafe fn read_dist(
     pa: &SiftAggPreagg,
     pb: &HostPreaggBlock,
     v: &CPreaggCellsView,
-    cd: &CSiftPreaggCubeDesc,
-    gran: *const CPreaggGran,
+    stored: PreaggCells<'_>,
     cells: &[c_int],
-    ncells: c_int,
     j: c_int,
 ) -> Result<Option<DistSetVec>, SiftError> {
     unsafe {
         let mut ai = CCellsAggInfo::default();
         sift_f2e_pg_cells_agg_info(pa.as_ptr().cast(), pb.as_ptr(), j, &mut ai);
-        let nc = ncells.max(0) as usize;
+        let nc = cells.len();
         let cells_sl = cells;
         let mut vals = Vec::with_capacity(nc);
         if ai.src == ASRC_DIM_DIST {
             let d = ai.idx as usize;
             for &cell in cells_sl {
-                let gr = &*pag_group(cd, v.gran_cells, cell as u32);
+                let gr = stored.get(cell as u32);
                 if ((gr.dim_null_mask >> (d as u32)) & 1) != 0 {
                     vals.push(Vec::new());
                 } else {
@@ -428,19 +393,17 @@ pub(super) unsafe fn read_dist(
         let mut refs: Vec<*const SiftPreaggDistRef> = Vec::with_capacity(nc.max(1));
         let mut payloads: Vec<*const u8> = vec![ptr::null(); nc.max(1)];
         for &cell in cells_sl {
-            let grp = pag_group(cd, v.gran_cells, cell as u32);
-            let r = pag_dist(cd, grp, ai.idx);
-            let r_ref = &*r;
+            let r_ref = stored.get(cell as u32).dist(ai.idx as usize);
             let mode = r_ref.mode & SIFT_PDIST_MODE_MASK;
             if mode == SIFT_PDIST_OVERFLOW
                 || (mode != SIFT_PDIST_EMPTY && sift_f2_preagg::merge_exec::is_int_dist_mode(mode) == by_dict)
             {
                 return Ok(None);
             }
-            refs.push(r);
+            refs.push(r_ref);
         }
         if nc > 0 {
-            distinct_values_batch(&*gran, &refs, &mut payloads[..nc])?;
+            distinct_values_batch(stored.gran(), &refs, &mut payloads[..nc])?;
         }
         for i in 0..nc {
             let n = sift_preagg_dist_values(refs[i].cast(), payloads[i], v.scratch, SIFT_PAG_DIST_BM_BITS as u32);
@@ -460,7 +423,7 @@ pub(super) unsafe fn dist_flush(
     j: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let keys = kb_finish(pa, pb, v)?;
+        kb_finish(pa, pb, v)?;
         let n = *v.kb_n as u16;
         let dv = &mut *v.dvec;
         *dv = CSiftVec::from_parts(CSiftVecParts {
@@ -470,39 +433,37 @@ pub(super) unsafe fn dist_flush(
             dense: true,
             ..dv.parts()
         })?;
-        let fc = if v.eval_fclause_mask != 0 { v.fc } else { ptr::null_mut() };
-        sift_agg_preagg_dist_to(v.group, fc, pb.as_ptr(), j, keys, v.dvec, n)?;
+        sift_agg_preagg_dist_to(v, j, n)?;
         kb_reset(v, pb)?;
         Ok(())
     }
 }
 #[inline]
 pub(super) unsafe fn dist_put_val(
-    pa: &SiftAggPreagg,
     pb: &HostPreaggBlock,
     v: &CPreaggCellsView,
     cd: &CSiftPreaggCubeDesc,
-    kd: *const CSiftKeyDict,
+    kd: Option<&CSiftKeyDict>,
     kind: u8,
     val: i64,
-    grp: *const CSiftPreaggGroupHdr,
+    grp: &CSiftPreaggGroupHdr,
 ) -> Result<(), SiftError> {
     unsafe {
         let r = *v.kb_n as usize;
         if kind == SIFT_PDIM_IMAGE32 {
-            let dict = &(*kd).d;
+            let dict = &kd.ok_or_else(|| SiftError::invariant("missing distinct image dictionary"))?.d;
             put_image(&mut *v.dvec, dict, dict_code(val, dict)?, r)?;
         } else {
             sift_agg_preagg_dict_str_vec(&*v.dvec, kd, val, r as u32)?;
         }
-        kb_put(pa, pb, v, cd, grp)
+        kb_put(pb, v, cd, grp)
     }
 }
 pub(super) unsafe fn merge_dist(
     pa: &SiftAggPreagg,
     pb: &HostPreaggBlock,
     v: &CPreaggCellsView,
-    cd: &CSiftPreaggCubeDesc,
+    stored: PreaggCells<'_>,
     cells: &[c_int],
     j: c_int,
     sets: &DistSetVec,
@@ -522,9 +483,9 @@ pub(super) unsafe fn merge_dist(
         kb_reset(v, pb)?;
         for (i, &cell) in cells.iter().enumerate() {
             sift_pg_base::pg::error::check_interrupts()?;
-            let grp = pag_group(cd, v.gran_cells, cell as u32);
+            let grp = stored.get(cell as u32);
             for &val in &sets.vals[i] {
-                dist_put_val(pa, pb, v, cd, kd, ai.dist_kind, val, grp)?;
+                dist_put_val(pb, v, stored.cube(), kd.as_ref(), ai.dist_kind, val, &grp)?;
                 if *v.kb_n == (VEC_LEN as i32) {
                     dist_flush(pa, pb, v, j)?;
                 }
@@ -536,6 +497,3 @@ pub(super) unsafe fn merge_dist(
         Ok(())
     }
 }
-#[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_preagg_cells_acc: sift_pg_base::FnTable<2> =
-    sift_pg_base::FnTable([sift_agg_preagg_merge_cells as *const (), sift_agg_preagg_try_meas_acc as *const ()]);

@@ -1,7 +1,5 @@
 use crate::consts::SEC_ZONES;
-use crate::preagg::elem_month::CSiftPreaggCubeDesc;
-use crate::preagg::filter::{CFilterAggBindInfo, CFilterPredInfo, SiftPreaggFcols};
-use crate::preagg::scope::CSiftKeyDict;
+use crate::preagg::filter::SiftPreaggFcols;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -18,7 +16,7 @@ use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColValue, SiftZone};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{pg_mcxt_alloc, pg_mcxt_current};
 use sift_pg_table::col::api::SiftColSchema;
@@ -36,7 +34,7 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
         let nflt = a9.index1 as usize;
         let nvec = a9.index2.max(1) as usize;
         let fvec = a9.index3 as usize;
-        let clause_sz = a9.value0 as usize;
+        let clause_sz = size_of::<sift_pg_agg_exec::filter_eval::CSiftClause>();
         let filter_list = a9.arg1;
         let nf = nfcols.max(1) as usize;
         let alloc = |bytes: usize, align: usize, zero: bool| {
@@ -76,48 +74,6 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
     }
 }
 
-pub(crate) unsafe fn sift_f2e_pg_clause_npred(clauses: *const sift_abi::PgList, fidx: c_int) -> c_int {
-    let a = unsafe { leaf::preaggregate::Kind::new(1, 2, fidx, -1, crate::common::host_arg(clauses)).query() };
-    a.index0
-}
-
-pub(crate) unsafe fn sift_f2e_pg_clause_pred_at(
-    clauses: *const sift_abi::PgList,
-    fidx: c_int,
-    p: c_int,
-    pred_ptr_out: &mut *const c_void,
-    group_out: &mut c_int,
-    vec_out: &mut c_int,
-) {
-    let a = unsafe { leaf::preaggregate::Kind::new(1, 2, fidx, p, crate::common::host_arg(clauses)).query() };
-    *pred_ptr_out = a.arg0;
-    *group_out = a.index1;
-    *vec_out = a.index2;
-}
-
-pub(crate) unsafe fn sift_f2e_pg_pred_info(pred: *const c_void, out: &mut CFilterPredInfo) {
-    let a = unsafe {
-        leaf::preaggregate::Kind { oid0: 1, index0: 2, flag0: true, arg0: pred.cast_mut(), ..Default::default() }
-            .query()
-    };
-    *out = CFilterPredInfo {
-        op: a.oid0,
-        kind: a.oid1,
-        group: a.index1,
-        vec: a.index2,
-        i: a.number0,
-        f: a.cost0,
-        empty_array: a.flag0,
-        set_empty: a.flag1,
-        set_has_nan: a.flag2,
-        set_n: a.oid2,
-    };
-}
-
-pub(crate) unsafe fn sift_f2e_pg_pred_set_val(pred: *const c_void, idx: u32, is_int: bool, out: *mut SiftColValue) {
-    let _a = unsafe { leaf::preaggregate::Set::new(idx, is_int, crate::common::host_arg(pred), out.cast()).query() };
-}
-
 /// The columns of a schema.
 ///
 /// # Safety
@@ -130,33 +86,6 @@ pub(crate) unsafe fn sift_f2e_pg_col_def_flags(d: *const SiftColDef, is_wide_out
     let a = unsafe { leaf::preaggregate::ColDefIsWide::new(crate::common::host_arg(d)).query() };
     *is_wide_out = a.flag0;
     *has_path_out = a.flag1;
-}
-
-pub(crate) unsafe fn sift_f2e_pg_filter_agg_info(
-    pa: *const c_void,
-    pb: *const sift_abi::HostPreaggBlock,
-    j: c_int,
-    out: &mut CFilterAggBindInfo,
-) {
-    let (pa_m, pb_m) = (pa.cast_mut(), pb.cast_mut());
-    let a0 = unsafe { leaf::preaggregate::Spec::new(pa_m, pb_m.cast()).query() };
-    let a2 = unsafe { leaf::preaggregate::Vec::new(pa_m).query() };
-    let mut info = CFilterAggBindInfo { fc: a0.arg2.cast(), first: a2.arg9.cast(), ..Default::default() };
-    if !pb.is_null() {
-        let a1 = unsafe { leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), pb_m.cast()).query() };
-        info.has_cond_streams = a1.flag0;
-        info.fcol_dim = a1.arg7.cast();
-    }
-    if j >= 0 && j < a0.index0 {
-        let aj = unsafe { leaf::preaggregate::AggClass::new(3, j, pa_m, pb_m.cast()).query() };
-        info.agg_kind = aj.oid0;
-        info.fclause = aj.index0;
-        info.arg_jleaf = aj.index1;
-        info.arg_derive = aj.index2;
-        info.agg_leaf = aj.value0 as c_int;
-        info.pb_src = aj.oid1;
-    }
-    *out = info;
 }
 
 pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
@@ -179,50 +108,6 @@ pub(crate) unsafe fn sift_f2e_pg_bind_cond_stream(
     );
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0)
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_f2e_pg_pb_set_agg_filter_state(
-    pb: *mut sift_abi::HostPreaggBlock,
-    j: c_int,
-    set_has_cond: bool,
-    set_res_bind: bool,
-    bit: u64,
-    is_eval: bool,
-    is_res: bool,
-    mode: u8,
-) {
-    let _a = unsafe {
-        leaf::preaggregate::builtin_ctzll(
-            pb.cast(),
-            bit,
-            u32::from(mode),
-            j,
-            set_has_cond,
-            set_res_bind,
-            is_eval,
-            is_res,
-            ptr::null_mut(),
-        )
-    };
-}
-
-pub(crate) unsafe fn sift_f2e_pg_pb_fcols_info(
-    pb: *const sift_abi::HostPreaggBlock,
-    cd: &mut *const CSiftPreaggCubeDesc,
-    fcol_dim: &mut *const c_int,
-    dict: &mut *const CSiftKeyDict,
-    eval_mask: &mut u64,
-    res_mask: &mut u64,
-    agg_mode: &mut *const u8,
-) {
-    let a1 = unsafe { leaf::preaggregate::KeyDim::new(1, ptr::null_mut(), crate::common::host_arg(pb)).query() };
-    *cd = core::ptr::with_exposed_provenance::<CSiftPreaggCubeDesc>(a1.value2 as usize);
-    *fcol_dim = a1.arg7.cast();
-    *dict = a1.arg2.cast();
-    *eval_mask = a1.value0;
-    *res_mask = a1.value1;
-    *agg_mode = a1.arg8.cast();
 }
 
 pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
@@ -261,27 +146,21 @@ pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
     Ok(true)
 }
 
-type F2eClauseEmptyCb = unsafe fn(
-    *const SiftPreaggFcols,
-    *const c_int,
-    *const c_void,
-    &HostRel,
-    *const c_void,
-    *const c_void,
-    u32,
-    u32,
-    c_int,
-) -> Result<bool, SiftError>;
-
 pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
-    f: *const SiftPreaggFcols,
-    first: *const c_int,
-    heap: *mut HostRel,
-    base: *mut u8,
-    store: *const sift_pg_table::types::CSiftF2Store,
+    heap: &HostRel,
+    base: &HostRel,
+    store: &sift_pg_table::types::CSiftF2Store,
     res_mask: u64,
-    check_fn: F2eClauseEmptyCb,
+    check: impl Fn(
+        &[SiftColDef],
+        sift_pg_f2_storage::storage::abi::PartSection<'_>,
+        u32,
+        u32,
+        c_int,
+    ) -> Result<bool, SiftError>,
 ) -> Result<f64, SiftError> {
+    let heap = heap.as_ptr();
+    let base = base.as_ptr();
     let old = unsafe { pg_mcxt_current() };
     let mut ca = leaf::primitives::AllocSetContextCreateInternal::new(
         old.cast(),
@@ -310,8 +189,8 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
         } {
             let mut sm = leaf::primitives::F2StoreOpen { flag0: true, arg0: base.cast(), ..Default::default() };
             pg_try(|eb| unsafe { sm.call(eb) })?;
-            let schema = sm.arg1;
-            let store_m = store.cast_mut();
+            let defs = unsafe { schema_defs(sm.arg1.cast()) };
+            let store_m = ptr::from_ref(store).cast_mut();
             for (p, part_e) in plan.partitions().iter().enumerate() {
                 if sampled >= 64 {
                     break;
@@ -336,12 +215,11 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
                     if part.is_null() {
                         return Ok(core::ops::ControlFlow::Continue(()));
                     }
-                    let mut sa = leaf::preaggregate::PartSection::new(SEC_ZONES as u32, part.cast());
-                    pg_try(|eb| unsafe { sa.call(eb) })?;
-                    if sa.arg0.is_null() {
+                    let Some(section) = unsafe { sift_pg_f2_storage::storage::abi::PartViewRef::from_ptr(part.cast()) }
+                        .and_then(crate::abi_readers::zone_section)
+                    else {
                         return Ok(core::ops::ControlFlow::Continue(()));
-                    }
-                    let zs = sa.arg0;
+                    };
                     let mut gd = leaf::preaggregate::PartGranuleDir::new(base.cast(), part.cast());
                     pg_try(|eb| unsafe { gd.call(eb) })?;
                     if gd.arg0.is_null() {
@@ -361,9 +239,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
                             let fidx = mask.trailing_zeros() as c_int;
                             mask &= mask - 1;
                             let nrows = u32::from(gdirs[g as usize].nrows);
-                            if !unsafe {
-                                check_fn(f, first, schema.cast(), &*base.cast(), part.cast(), zs, g, nrows, fidx)?
-                            } {
+                            if !check(defs, section, g, nrows, fidx)? {
                                 all_empty = false;
                                 break;
                             }

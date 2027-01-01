@@ -67,7 +67,6 @@ pub struct StoreScanCallback<F> {
     pub(super) argument: *mut c_void,
 }
 pub type BatchSink = StoreScanCallback<unsafe extern "C" fn(*mut c_void, *const c_void)>;
-pub type DeltaReader = StoreScanCallback<unsafe extern "C" fn(*mut c_void, u32, *mut c_void) -> *mut c_void>;
 pub type PendingLookup = StoreScanCallback<unsafe extern "C" fn(*mut c_void, u64) -> bool>;
 pub(super) type Flush = StoreScanCallback<unsafe extern "C" fn(*mut c_void)>;
 macro_rules! scan_callback {
@@ -80,7 +79,6 @@ macro_rules! scan_callback {
     };
 }
 scan_callback!(BatchSink);
-scan_callback!(DeltaReader);
 scan_callback!(PendingLookup);
 scan_callback!(Flush);
 #[repr(C)]
@@ -218,8 +216,8 @@ const _: () = assert!(offset_of!(CSiftParPartRef, cd_view_off) == 452);
 pub struct CMorselPart {
     pub part: *mut CSiftStorePart,
     pub view: *const u64,
-    pub cdview: DeltaReader,
-    pub cdview_buf: *mut c_void,
+    pub cdview: Option<core::ptr::NonNull<sift_abi::handles::SiftSpool>>,
+    pub cdview_buf: Option<core::ptr::NonNull<sift_table_f2::col_delta_abi::CSiftParCdViewHdr>>,
     pub e: CSiftPartitionEntry,
     pub px: *mut sift_abi::HostPendingIndex,
     pub have_px: bool,

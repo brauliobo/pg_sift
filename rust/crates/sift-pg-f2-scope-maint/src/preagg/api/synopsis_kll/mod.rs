@@ -649,13 +649,16 @@ unsafe fn fold_quantile(
             }
             let identity = sift_derived_identity(base, index.as_ptr());
             let meta = sift_col_meta_read(index.as_ptr());
-            let visible: CPreaggVisibleParts = pod_cast(crate::host::sift_agg_preagg_visible_parts(
-                heap.as_ptr(),
-                base.rel.cast(),
-                snap.as_ptr(),
-                (&raw mut plan).cast(),
-                u64::MAX,
-            ));
+            let (visible, _) = crate::pg_result_val(Some(index), || {
+                crate::host::sift_agg_preagg_visible_parts(
+                    heap,
+                    &*base.rel,
+                    Some(snap),
+                    core::ptr::NonNull::new(plan.cast_mut().cast()),
+                    u64::MAX,
+                )
+            });
+            let visible: CPreaggVisibleParts = pod_cast(visible);
             if visible.nclean != visible.nparts {
                 break 'done;
             }

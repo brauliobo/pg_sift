@@ -155,7 +155,9 @@ pub struct SiftStoreParOpsC {
     pub plan_window: Option<unsafe extern "C" fn() -> usize>,
     pub plan_stream: Option<unsafe extern "C" fn(*mut c_void, *const c_void, usize, *const c_void, *mut c_void)>,
     pub morsel_begin_stream: Option<unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void)>,
-    pub morsel_set_cdview: Option<unsafe extern "C" fn(*mut c_void, *const c_void, *mut c_void)>,
+    pub morsel_set_cdview: Option<
+        unsafe extern "C" fn(*mut sift_abi::handles::SiftAggScan, core::ptr::NonNull<sift_abi::handles::SiftSpool>),
+    >,
 }
 unsafe impl Sync for SiftStoreParOpsC {}
 #[unsafe(no_mangle)]

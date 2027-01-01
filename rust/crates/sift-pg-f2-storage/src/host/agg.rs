@@ -151,10 +151,8 @@ pub struct AggHost {
         (&sift_abi::HostRel, &sift_abi::HostRel, &sift_abi::HostRel),
         Result<f64, sift_host::SiftError>
     ),
-    pub sift_agg_preagg_compile_qual:
-        sift_pg_base::host_type!(rs_unsafe, (*const sift_abi::PgNode, *mut CSiftPreaggQual, *mut c_int), bool),
-    pub sift_agg_preagg_row_dim:
-        sift_pg_base::host_type!(rs_unsafe, (*const sift_pg_base::abi::sift_types::SiftColDef), bool),
+    pub sift_agg_preagg_compile_qual: sift_pg_base::host_type!(rs_unsafe, (Option<&sift_abi::PgNode>, &mut CSiftPreaggQual, &mut c_int), Result<bool, sift_host::SiftError>),
+    pub sift_agg_preagg_row_dim: sift_pg_base::host_type!(rs_safe, (&sift_pg_base::abi::sift_types::SiftColDef), bool),
     pub sift_agg_preagg_find_cal_dim: sift_pg_base::host_type!(
         rs_safe,
         (&GranuleOffer<'_>, &crate::storage::preagg::types::SiftPreaggCubeDesc, c_int, c_int, i64, i64, bool),
@@ -170,8 +168,7 @@ pub struct AggHost {
         sift_pg_base::host_type!(rs_safe, (&crate::storage::preagg::types::SiftPreaggCubeDesc, c_int), c_int),
     pub sift_agg_preagg_fn_map: sift_pg_base::host_type!(rs_safe, (u32), bool),
     pub sift_agg_preagg_fn_ok: sift_pg_base::host_type!(rs_safe, (u32), bool),
-    pub sift_agg_preagg_fcols_cubeable:
-        sift_pg_base::host_type!(rs_unsafe, (*const sift_abi::handles::SiftAggSpec), bool),
+    pub sift_agg_preagg_fcols_cubeable: sift_pg_base::host_type!(rs_unsafe, (&CSiftAggSpec), bool),
     pub sift_agg_colstat_forget: sift_pg_base::host_type!(c_unsafe, (*const sift_abi::ffi::CRelFileLocator), ()),
     pub sift_f2_call_part_sink: sift_pg_base::host_type!(
         c_unsafe,

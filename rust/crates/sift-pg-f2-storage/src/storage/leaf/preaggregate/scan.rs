@@ -1,13 +1,11 @@
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {
-    pub fn sift_pg_f2store_builtin_ctzll(p_1: *mut c_void, u_0: u64, w_1: u32, s_1: i32, b_0: bool, b_1: bool, b_2: bool, b_3: bool);
     pub fn sift_pg_f2store_check_for_serializable_conflict_out_needed(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostSnap, b_0: *mut bool);
     pub fn sift_pg_f2store_agg_key_bin_107_0(p_0: *mut *mut c_void, u_0: u64);
     pub fn sift_pg_f2store_agg_correction_view_107_0(p_0: *mut c_void, p_1: *mut bool, p_2: *mut *mut c_void);
     pub fn sift_pg_f2store_preagg_cond_open(p_0: *mut *mut sift_abi::HostRel, p_1: *mut c_void);
     pub fn sift_pg_f2store_preagg_cd_read(p_0: *mut *mut sift_abi::HostRel, p_1: *mut c_void, p_2: *mut c_void);
-    pub fn sift_pg_f2store_preagg_cd_granule_digest(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut c_void, p_3: *mut *mut c_void, u_0: u64);
     pub fn sift_pg_f2store_preagg_packed_dv(p_0: *mut *mut c_void, p_1: *mut c_void, p_2: *mut c_void, p_3: *mut c_void, u_0: u64, u_1: u64);
     pub fn sift_pg_f2store_f2_deletes_heard(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::HostRel, p_2: *mut sift_abi::HostSnap, b_0: *mut bool);
     #[link_name = "sift_pg_f2scan_stage_flush"]

@@ -295,7 +295,7 @@ pub fn sift_clause_reads(c: &CSiftClause, vec: c_int) -> bool {
     c.predicates().iter().any(|p| p.vec == vec)
 }
 impl CSiftClause {
-    fn predicates(&self) -> &[CSiftPred] {
+    pub fn predicates(&self) -> &[CSiftPred] {
         &self.pred[..(self.npred.max(0) as usize).min(self.pred.len())]
     }
 }

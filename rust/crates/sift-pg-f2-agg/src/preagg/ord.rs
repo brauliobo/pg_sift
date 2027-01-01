@@ -27,7 +27,7 @@ use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 use sift_pg_table::types::CSiftF2Store;
 #[inline]
-fn sift_col_def_value_lanes_rs(d: &CColDef) -> usize {
+pub(crate) fn sift_col_def_value_lanes_rs(d: &CColDef) -> usize {
     let arrlen_head = d.r#type == SIFT_COLT_VARLENA && d.lanes == 2 && (d.flags & 0x0004) == 0;
     let has_shape = d.lane == 0 && d.r#type == SIFT_COLT_VARLENA && (d.flags & 0x0004) != 0;
     if arrlen_head || has_shape || d.lanes < 2 { 1 } else { usize::from(d.lanes) }
@@ -55,15 +55,14 @@ unsafe fn f2as_leaf_val_rs(cv: &CColView, r: usize) -> SiftColValue {
 }
 #[inline]
 unsafe fn f2_num_exc_datum_err(
-    def: *const CColDef,
-    cv: *const CColView,
+    def: &CColDef,
+    cv: &CColView,
     r: c_int,
     cx: Option<&HostMemCtx>,
 ) -> Result<Option<usize>, SiftError> {
     unsafe {
-        let (dr, hr) = (&*def, &*cv);
         let ru = r as usize;
-        if dr.r#type != SIFT_COLT_NUMERIC || opt_slice(hr.tag, ru + 1).get(ru).copied().unwrap_or(0) == 0 {
+        if def.r#type != SIFT_COLT_NUMERIC || opt_slice(cv.tag, ru + 1).get(ru).copied().unwrap_or(0) == 0 {
             return Ok(None);
         }
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_base::pg::mem::context_ptr(cx).cast());
@@ -75,22 +74,22 @@ unsafe fn f2_num_exc_datum_err(
 }
 #[inline]
 pub(crate) unsafe fn f2_index_datum_err(
-    def: *const CColDef,
+    def: &CColDef,
     typid: u32,
     typlen: i16,
     typbyval: bool,
-    head: *const CColView,
+    cols: &[CColView],
     r: c_int,
     cx: Option<&HostMemCtx>,
 ) -> Result<Option<usize>, SiftError> {
     unsafe {
         let mut vals = [SiftColValue::zero(); 8];
-        let lanes = sift_col_def_value_lanes_rs(&*def).min(vals.len());
-        for (out, col) in vals.iter_mut().zip(sift_pg_base::guard::opt_slice(head, lanes)) {
+
+        for (out, col) in vals.iter_mut().zip(cols) {
             *out = f2as_leaf_val_rs(col, r as usize);
         }
         if vals[0].isnull {
-            return f2_num_exc_datum_err(&*(def), head, r, cx);
+            return f2_num_exc_datum_err(def, &cols[0], r, cx);
         }
         let mut req = expr::F2AsValuesDatum {
             type_id: typid,
@@ -107,26 +106,26 @@ pub(crate) unsafe fn f2_index_datum_err(
     }
 }
 pub(crate) unsafe fn f2_table_datum_err(
-    def: *const CColDef,
+    def: &CColDef,
     typid: u32,
     typlen: i16,
     bare: bool,
-    cv: *const CColView,
+    cv: &CColView,
     r: c_int,
     cx: Option<&HostMemCtx>,
 ) -> Result<Option<usize>, SiftError> {
     let context = sift_pg_base::pg::mem::context_ptr(cx);
     unsafe {
-        let (dr, c) = (&*def, &*cv);
+        let c = cv;
         let ru = r as usize;
         if opt_slice(c.isnull, ru + 1)[ru] {
             return f2_num_exc_datum_err(def, cv, r, cx);
         }
         let datum = if c.kind == SIFT_CELL_INT {
             let iv = opt_slice(c.i, ru + 1)[ru];
-            if dr.r#type == SIFT_COLT_NUMERIC {
+            if def.r#type == SIFT_COLT_NUMERIC {
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(context.cast());
-                let mut req = expr::F2AsKeyNumeric { scale: i32::from(dr.scale), key: iv, ..Default::default() };
+                let mut req = expr::F2AsKeyNumeric { scale: i32::from(def.scale), key: iv, ..Default::default() };
                 pg_try(|eb| sift_f2as_key_numeric(&mut req, eb))?;
 
                 req.datum as usize
@@ -171,7 +170,15 @@ pub unsafe extern "C" fn sift_f2_index_datum(
     let mut ok = false;
     unsafe {
         sift_pg_base::pg::frame::global::result(|| {
-            if let Some(value) = f2_index_datum_err(def, typid, typlen, typbyval, head, r, cx.as_ref())? {
+            if let Some(value) = f2_index_datum_err(
+                &*def,
+                typid,
+                typlen,
+                typbyval,
+                opt_slice(head, sift_col_def_value_lanes_rs(&*def).min(8)),
+                r,
+                cx.as_ref(),
+            )? {
                 *d = value;
                 ok = true;
             }
@@ -194,7 +201,7 @@ pub unsafe extern "C" fn sift_f2_table_datum(
     let mut ok = false;
     unsafe {
         sift_pg_base::pg::frame::global::result(|| {
-            if let Some(value) = f2_table_datum_err(def, typid, typlen, bare, cv, r, cx.as_ref())? {
+            if let Some(value) = f2_table_datum_err(&*def, typid, typlen, bare, &*cv, r, cx.as_ref())? {
                 *d = value;
                 ok = true;
             }
@@ -203,30 +210,14 @@ pub unsafe extern "C" fn sift_f2_table_datum(
     }
     ok
 }
-pub unsafe fn sift_f2as_pg_datum_one(
-    kind: c_int,
-    def: *const sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef,
-    typid: u32,
-    typlen: i16,
-    flag: bool,
-    cv: *const CColView,
-    r: c_int,
-    cx: Option<&HostMemCtx>,
-) -> Result<Option<usize>, SiftError> {
+pub(crate) unsafe fn jsonb_datum(c: &CColView, r: c_int) -> Result<Option<usize>, SiftError> {
     unsafe {
-        if kind == 0 {
-            return f2_index_datum_err(def.cast(), typid, typlen, flag, cv, r, cx);
-        }
-        if kind == 1 {
-            return f2_table_datum_err(def.cast(), typid, typlen, flag, cv, r, cx);
-        }
-        let c = &*cv;
         let ru = r as usize;
         let xp = opt_slice(c.xpay, ru + 1).get(ru).copied().unwrap_or(ptr::null());
         if !opt_slice(c.isnull, ru + 1)[ru] {
             let mut req = expr::F2AsJsonbDatum {
                 is_string: true,
-                view: crate::common::host_arg(cv),
+                view: crate::common::host_arg(c),
                 row: r,
                 ..Default::default()
             };
@@ -256,10 +247,8 @@ pub(crate) struct F2AsHybridArg {
     table: bool,
     vis: VisMap,
 }
-pub(crate) unsafe fn f2as_hybrid_sink_rs(arg: *mut F2AsHybridArg, batch: *const CF2Batch) {
+pub(crate) unsafe fn f2as_hybrid_sink_rs(a: &mut F2AsHybridArg, b: &CF2Batch) {
     unsafe {
-        let a = &mut *arg;
-        let b = &*batch;
         let mut hb = CSiftHybridBatch {
             tid: b.tid,
             live: b.live,
@@ -302,8 +291,8 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                 heap,
                 index,
                 snap,
-                keys,
-                nkeys,
+                keys: _,
+                nkeys: _,
                 leaves,
                 nleaves,
                 bridge,
@@ -377,8 +366,8 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                     scan::sift_pg_f2scan_f2_manifest_meta(index.cast(), false, &raw mut mr_value0, eb)
                 });
                 a.vis.fence(&*index, snap.as_ref(), mr_value0);
-                let scan = begin_index_scan(&*heap, &*index, snap.as_ref(), keys, nkeys);
-                let state = scan_state(&*scan);
+                let scan = begin_index_scan(&*s);
+                let state = scan_state(scan);
                 if n_ext_preds > 0 || !bridge.is_null() {
                     state.ext_preds.set(ext_preds.cast());
                     state.n_ext_preds.set(n_ext_preds);
@@ -390,8 +379,8 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
                     state.bridge_skipped.set(g_skip);
                     state.heap_decide.set(state.heap_decide.get() | heap_decide);
                 }
-                sift_f2_scan_sink_maybe(scan.cast(), hybrid_cb, (&raw mut a).cast(), leaves, nleaves);
-                pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_index_endscan(scan.cast(), eb));
+                sift_f2_scan_sink_maybe(scan.as_ptr().cast(), hybrid_cb, (&raw mut a).cast(), leaves, nleaves);
+                pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_index_endscan(scan.as_ptr().cast(), eb));
                 crate::preagg::core::host::run_pg_res((), || a.vis.close());
             }
         }
@@ -399,17 +388,17 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
 }
 pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_survey(s: *const CSiftHybridScan) -> u64 {
     unsafe {
-        let CSiftHybridScan { heap, index, snap, keys, nkeys, ext_preds, n_ext_preds, .. } = *s;
+        let CSiftHybridScan { ext_preds, n_ext_preds, .. } = *s;
         {
-            let scan = begin_index_scan(&*heap, &*index, snap.as_ref(), keys, nkeys);
+            let scan = begin_index_scan(&*s);
             if n_ext_preds > 0 {
-                let state = scan_state(&*scan);
+                let state = scan_state(scan);
                 state.ext_preds.set(ext_preds.cast());
                 state.n_ext_preds.set(n_ext_preds);
                 state.bridge_parts_skipped.set(ptr::null_mut());
             }
-            let n = sift_f2_scan_survey(scan.cast());
-            pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_index_endscan(scan.cast(), eb));
+            let n = sift_f2_scan_survey(scan.as_ptr().cast());
+            pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_index_endscan(scan.as_ptr().cast(), eb));
             n
         }
     }
@@ -447,27 +436,13 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_zone_bind_quals_tramp(
         sift_f2_store_bind_quals(heap.cast(), sr_ptr1.cast(), q.cast(), econtext.cast());
     }
 }
-unsafe fn begin_index_scan(
-    heap: &HostRel,
-    index: &HostRel,
-    snap: Option<&sift_abi::HostSnap>,
-    keys: *mut sift_pg_sys::pg::ScanKeyData,
-    nkeys: c_int,
-) -> *mut sift_abi::HostIndexScan {
+unsafe fn begin_index_scan(s: &CSiftHybridScan) -> &sift_abi::HostIndexScan {
     let mut scan = ptr::null_mut();
     unsafe {
-        let (heap, index) = (heap.as_ptr().cast(), index.as_ptr().cast());
         pg_rs_call(ptr::null_mut(), |eb| {
-            scan::sift_pg_f2scan_index_beginscan(
-                heap,
-                index,
-                snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr).cast(),
-                &mut scan,
-                nkeys,
-                eb,
-            )
+            scan::sift_pg_f2scan_index_beginscan(s.heap.cast(), s.index.cast(), s.snap.cast(), &mut scan, s.nkeys, eb)
         });
-        pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_index_rescan(scan, keys, nkeys, eb));
+        pg_rs_call(ptr::null_mut(), |eb| scan::sift_pg_f2scan_index_rescan(scan, s.keys, s.nkeys, eb));
+        &*scan
     }
-    scan
 }

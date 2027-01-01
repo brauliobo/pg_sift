@@ -3,7 +3,7 @@
 use crate::abi::par::{CSiftParPartHdr, CSiftParPlan};
 
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
-use crate::abi::win_topn::{CdViewFn, PageFn, ScanEmit, StagedDeadFn};
+use crate::abi::win_topn::{PageFn, ScanEmit, StagedDeadFn};
 use crate::group::abi::CSiftAggGroup;
 use crate::shared::f2::scan_unit_zones::CSiftUnitZone;
 use crate::shared::plan::expr_lower::CSiftAggInput;
@@ -83,7 +83,7 @@ pub trait StoreScan<'a>: UnitZones + core::fmt::Debug {
     }
 
     /// Lets a format that keeps column deltas read those of the listing.
-    fn set_cdview(&mut self, _read: ScanCallback<'a, CdViewFn>) -> Result<(), SiftError> {
+    fn set_cdview(&mut self, _spool: core::ptr::NonNull<sift_abi::handles::SiftSpool>) -> Result<(), SiftError> {
         Ok(())
     }
 

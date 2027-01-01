@@ -52,7 +52,7 @@ pub(crate) unsafe fn map_cell_dims_rs(
                 }
                 crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(
                     &mut mr.ev[c],
-                    &mr.pb.dict[d],
+                    Some(&mr.pb.dict[d]),
                     cell.keys[d],
                     n,
                 )?;
@@ -68,7 +68,7 @@ pub(crate) unsafe fn map_cell_dims_rs(
         }
         if mr.has_period_row {
             let (dim, pays, lane) = (mr.run.dim(mr.range_dim), &mr.rpay[..mr.run.nkeys()], n as usize);
-            set_period(dim, mr.period_row, pays, &mut mr.rvec, &mr.rvalid, lane..lane + 1)?;
+            set_period(dim, mr.period_row, pays, &mut mr.rvec, lane..lane + 1)?;
         }
         crate::map::dpred::map_dim_cell(mr, cell, n)
     }
@@ -125,7 +125,7 @@ pub(crate) unsafe fn dim_keys_plain_slot_ok(
     if slot < 0 || slot >= ncols || has_special {
         return false;
     }
-    unsafe { crate::preagg::dist::sift_agg_preagg_dim_keys_ok(dim.cast(), fslot.as_ptr(), slot) }
+    unsafe { dim.as_ref() }.is_some_and(|dim| crate::preagg::dist::sift_agg_preagg_dim_keys_ok(dim, fslot, slot))
 }
 #[cfg(feature = "host-pg")]
 #[inline]
