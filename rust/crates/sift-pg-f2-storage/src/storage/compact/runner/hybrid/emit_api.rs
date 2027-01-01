@@ -106,7 +106,7 @@ unsafe fn emit_subpart(
         let mut tstrides: CPartBuf = FromZeros::new_zeroed();
         let mut vers: CPartBuf = FromZeros::new_zeroed();
         let mut pointsec: CPartBuf = FromZeros::new_zeroed();
-        pg_result(h.rel, || {
+        let allow_compact = sift_pg_base::pg::entry::run(h.rel, || {
             sift_rs_hyb_emit_assemble_meta(
                 h.in_parts,
                 h.ngens,
@@ -120,7 +120,14 @@ unsafe fn emit_subpart(
                 &mut tstride_off,
                 &mut tstrides,
                 &mut vers,
-            )
+            )?;
+            if vers.len == 0 {
+                return Ok(false);
+            }
+            if h.rel.is_null() {
+                return Ok(sift_f2d_format_version() >= c_int::from(SIFT_F2_FMT_2_4));
+            }
+            Ok(sift_f2_compact::hybrid::supports_format_24(sift_f2d_meta_read_f2(h.rel))?)
         });
         let mut secs: [CCrcSecInput; 30] = FromZeros::new_zeroed();
         let mut nsec: c_int = 0;
@@ -194,14 +201,6 @@ unsafe fn emit_subpart(
         }
         let mut fmt21_flags = 0u32;
         if vers.len > 0 {
-            let allow_compact = if !h.rel.is_null() {
-                matches!(
-                    sift_f2d_meta_read_f2(h.rel),
-                    Ok(Some((fm, _, _))) if fm >= SIFT_F2_FMT_2_4
-                )
-            } else {
-                sift_f2d_format_version() >= c_int::from(SIFT_F2_FMT_2_4)
-            };
             sift_vers_v2_maybe_compact(allow_compact, (&raw mut vers).cast(), &mut fmt21_flags);
             sift_part_add_section(
                 secs.as_mut_ptr().cast(),

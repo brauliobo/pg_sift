@@ -71,3 +71,22 @@ fn failure_counters_saturate_and_keep_first_or_quarantined_message() {
     assert_eq!(m.maint_failed_at, 4);
     assert_eq!(m.failures_consec, u32::MAX - 1);
 }
+
+#[test]
+fn copy_trigger_distinguishes_a_damaged_page_from_another_trigger() {
+    use sift_f2_manifest::meta::edit::copies_trigger;
+    use sift_f2_wire::caps::{SIFT_FORMAT2_MAJOR, SIFT_MAGIC};
+    use sift_f2_wire::page::{BLCKSZ, PageWriter, SiftPageType};
+    let mut meta = SiftColMetaPageData { next_vblock: 41, ..Default::default() };
+    meta.common.magic = SIFT_MAGIC;
+    meta.common.format_major = SIFT_FORMAT2_MAJOR;
+    let mut page = [0; BLCKSZ];
+    let mut writer = PageWriter::init(&mut page, SiftPageType::Meta, 0, 0);
+    let mut data = [0; SiftColMetaPageData::WIRE_SIZE];
+    meta.encode(&mut data).unwrap();
+    writer.write_payload_at(0, &data).unwrap();
+    assert!(copies_trigger(&page, 41).unwrap());
+    assert!(!copies_trigger(&page, 42).unwrap());
+    page.fill(0);
+    assert!(copies_trigger(&page, 41).is_err());
+}

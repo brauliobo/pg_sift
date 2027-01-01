@@ -24,7 +24,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
-use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_abi::handles::{SiftPreaggBuild, SiftPreaggPlan};
 pub(crate) use sift_abi::hash::tid_block_bit;
 use sift_pg_base::guard::opt_slice;
@@ -194,24 +193,19 @@ pub unsafe fn sift_hybrid_encode_slice(
         let ogr = &mut *og;
         ogr.epoch_id = epoch_id;
         let mut xinfo = CHybXidOut::default();
-        pg_result(h.rel, || {
+        let format_24 = sift_pg_base::pg::entry::run(h.rel, || {
             sift_rs_hyb_classify_xids(
                 rows.xmin.add(from as usize),
                 rows.cmin.add(from as usize),
                 cnt,
                 &mut xinfo,
                 (&raw mut ogr.vers).cast(),
-            )
-        });
-        let (meta_ok, fmt_minor) = if !h.rel.is_null() {
-            match sift_f2d_meta_read_f2(h.rel) {
-                Ok(Some((fm, _, _))) => (true, fm),
-                Ok(None) => (true, 0),
-                Err(_) => (false, 0),
+            )?;
+            if h.rel.is_null() {
+                return Ok(false);
             }
-        } else {
-            (false, 0)
-        };
+            Ok(sift_f2_compact::hybrid::supports_format_24(sift_f2d_meta_read_f2(h.rel))?)
+        });
         let codecs = h.dp.codecs;
         let gi = CSiftGranuleIn {
             nrows: cnt,
@@ -230,10 +224,7 @@ pub unsafe fn sift_hybrid_encode_slice(
             part_fsst: if codecs.is_null() { ptr::null() } else { (*codecs).fsst.cast() },
             part_cdict: if codecs.is_null() { ptr::null() } else { (*codecs).cdict },
             framed: rows.ncol_ids > 0,
-            framed_large: rows.ncol_ids == 0
-                && meta_ok
-                && fmt_minor >= SIFT_F2_FMT_2_4
-                && cnt >= GRANULE_FRAME_ROWS as i32 * 2,
+            framed_large: rows.ncol_ids == 0 && format_24 && cnt >= GRANULE_FRAME_ROWS as i32 * 2,
             _pad2: [0; 6],
         };
         if !h.draft.is_null() && sift_col_lineage_write_allowed(&*h.rel) {

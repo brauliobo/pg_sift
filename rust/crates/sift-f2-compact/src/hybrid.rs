@@ -218,3 +218,9 @@ pub fn hyb_class_close(items: &mut [HybClassItem], kb: usize) {
         }
     }
 }
+
+pub fn supports_format_24(
+    meta: Result<Option<(u16, u64, bool)>, sift_host::SiftError>,
+) -> Result<bool, sift_host::SiftError> {
+    Ok(meta?.is_some_and(|(minor, _, _)| minor >= sift_abi::format::SIFT_F2_FMT_2_4))
+}

@@ -2,7 +2,6 @@ use crate::f2::manifest::edit::{Lock, PgBuf, PgXlog, edit_index_meta};
 use crate::f2::manifest::mf::io::CSiftStructRead;
 use crate::f2::manifest::mf::rt_read::{sift_struct_read_meta, struct_read_end_inner, struct_read_push_inner};
 use crate::f2::manifest::pg_io::{pg_call_res, sift_f2_pg_buf_page, sift_f2_pg_buf_unlock_release};
-use crate::f2::storage::abi::consts::SIFT_MAGIC;
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::meta::plan::{
     sift_col_meta_plan_get_inline, sift_col_meta_plan_get_meta, sift_col_meta_plan_put_page,
@@ -10,14 +9,13 @@ use crate::f2::storage::meta::plan::{
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::rel::meta_api::{BuildPagesArg, build_pages, copy_inline_inner};
 use core::ffi::c_int;
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_f2_manifest::meta::edit::MetaEdit;
 use sift_f2_manifest::wire::{SIFT_FIRST_SLAB_BLKNO, SIFT_FIRST_SLAB_BLOCKS, SiftColMetaPageData};
-use sift_f2_wire::caps::{SIFT_COMPAT_PACK_OWNERS, SIFT_FORMAT2_MAJOR};
-use sift_f2_wire::page::{PageReader, SIFT_FSM_BLKNO, SIFT_PAGE_DATA_OFFSET, SiftPageType};
+use sift_f2_wire::caps::SIFT_COMPAT_PACK_OWNERS;
+use sift_f2_wire::page::{SIFT_FSM_BLKNO, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields as _;
 const SIFT_META_OK_BURST_US: i64 = 5_000_000;
@@ -170,14 +168,7 @@ pub(crate) fn meta_upgrade_apply_inner(rel: &HostRel, target_minor: u16, add_com
 }
 pub(crate) fn meta_copies_trigger_inner(rel: &HostRel, trigger: u32) -> Result<bool, SiftError> {
     let buf = PgBuf::read(rel, 0, Lock::Share)?;
-    let Ok(pv) = PageReader::open(buf.page()) else {
-        return Ok(false);
-    };
-    if pv.page_type() != Some(SiftPageType::Meta) || pv.payload().len() < size_of::<SiftColMetaPageData>() {
-        return Ok(false);
-    }
-    let m = buf.page().index_meta();
-    Ok(m.common.magic == SIFT_MAGIC && m.common.format_major == SIFT_FORMAT2_MAJOR && (m.next_vblock as u32) == trigger)
+    sift_f2_manifest::meta::edit::copies_trigger(buf.page(), trigger)
 }
 pub(crate) unsafe fn meta_edit_inner(rel: &HostRel, edit: MetaEdit<'_>) -> Result<bool, SiftError> {
     unsafe {

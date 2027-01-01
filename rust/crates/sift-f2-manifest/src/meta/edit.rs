@@ -65,3 +65,14 @@ impl MetaEdit<'_> {
         }
     }
 }
+
+pub fn copies_trigger(page: &[u8; sift_f2_wire::page::BLCKSZ], trigger: u32) -> Result<bool, sift_host::SiftError> {
+    use sift_f2_wire::caps::{SIFT_FORMAT2_MAJOR, SIFT_MAGIC};
+    use sift_f2_wire::page::{PageReader, SiftPageType};
+    let pv = PageReader::open(page)?;
+    if pv.page_type() != Some(SiftPageType::Meta) || pv.payload().len() < SiftColMetaPageData::WIRE_SIZE {
+        return Ok(false);
+    }
+    let m = SiftColMetaPageData::decode(pv.payload())?;
+    Ok(m.common.magic == SIFT_MAGIC && m.common.format_major == SIFT_FORMAT2_MAJOR && (m.next_vblock as u32) == trigger)
+}

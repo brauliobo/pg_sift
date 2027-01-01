@@ -187,3 +187,12 @@ fn many_granules_that_overlap_close_fast() {
     let nested = (0..=N).map(|g| granule(0, g, g % 7, usize::from(u16::MAX) - g % 5));
     assert_eq!(close_many(nested.collect()), 0);
 }
+
+#[test]
+fn hybrid_format_distinguishes_failed_reads_from_old_formats() {
+    use sift_f2_compact::hybrid::supports_format_24;
+    assert!(!supports_format_24(Ok(None)).unwrap());
+    assert!(!supports_format_24(Ok(Some((3, 0, false)))).unwrap());
+    assert!(supports_format_24(Ok(Some((4, 0, false)))).unwrap());
+    assert!(supports_format_24(Err(sift_host::SiftError::corrupt_index("broken metadata"))).is_err());
+}
