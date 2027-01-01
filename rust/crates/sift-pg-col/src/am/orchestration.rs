@@ -8,8 +8,8 @@ use sift_pg_base::guard::cstr_or_empty;
 pub extern "C" fn sift_rs_col_sqlstate_for_tag(tag: c_int) -> c_int {
     sqlstate_for_tag(tag)
 }
-pub unsafe fn sift_rs_col_track_ctid(tracks_addresses: bool, rk: *const c_char) -> bool {
-    track_ctid_for_row_key(tracks_addresses, unsafe { cstr_or_empty(rk) })
+pub fn sift_rs_col_track_ctid(tracks_addresses: bool, rk: &core::ffi::CStr) -> bool {
+    track_ctid_for_row_key(tracks_addresses, rk.to_str().unwrap_or_default())
 }
 pub unsafe fn sift_rs_col_is_scope_journal(rk: *const c_char, conn: *const c_char) -> bool {
     unsafe { is_scope_journal_opts(cstr_or_empty(rk), cstr_or_empty(conn)) }

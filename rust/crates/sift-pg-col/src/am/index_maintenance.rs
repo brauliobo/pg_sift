@@ -1,6 +1,6 @@
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, NO_LOCK, ROW_EXCLUSIVE_LOCK, SHARE_LOCK, cm_rel_info, sift_cpg_get_attnum, sift_cpg_index_close,
-    sift_cpg_index_open, sift_cpg_mcxt_current, sift_cpg_palloc, sift_cpg_pfree, sift_cpg_rel_close,
+    sift_cpg_index_open, sift_cpg_pfree, sift_cpg_rel_close,
 };
 use crate::host::f1::{sift_conn_parse, sift_conn_specs_free};
 use crate::host::table::sift_rs_col_ops_for_build;
@@ -15,13 +15,8 @@ use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::PgSlice;
 use sift_pg_base::sys::pg::{IndexBulkDeleteResult, IndexStmt, IndexVacuumInfo};
-pub unsafe fn sift_r3_col_vacuum_stats_try(
-    stats: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult,
-) -> Result<*mut c_void, SiftError> {
-    if !stats.is_null() {
-        return Ok(stats.cast());
-    }
-    host_out(ptr::null_mut(), |out, eb| unsafe { sift_cpg_palloc(sift_cpg_mcxt_current().cast(), 128, true, out, eb) })
+pub fn sift_r3_col_vacuum_stats_try() -> Result<*mut IndexBulkDeleteResult, SiftError> {
+    sift_pg_base::pg::mcxt::pg_alloc_cur(core::mem::size_of::<IndexBulkDeleteResult>(), true).map(|p| p.cast())
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe extern "C" fn route_amcostestimate(
@@ -52,8 +47,8 @@ pub(super) unsafe extern "C" fn route_amcostestimate(
         });
     }
 }
-pub unsafe fn sift_r3_col_ops_first_build_phase(ops: *const c_void) -> i64 {
-    let format_flags = unsafe { access::sift_cm_format_flags((ops as *mut u8).cast()) };
+pub unsafe fn sift_r3_col_ops_first_build_phase(ops: &sift_abi::handles::SiftColFormatOps) -> i64 {
+    let format_flags = unsafe { access::sift_cm_format_flags(ptr::from_ref(ops).cast_mut().cast()) };
     format_flags.phase
 }
 #[derive(Debug)]

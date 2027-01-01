@@ -248,10 +248,7 @@ fn serving_parent_impl(
     want_major: u16,
 ) -> Result<(OpenRel, i16, u32), sift_host::SiftError> {
     unsafe {
-        let mut raw = ptr::null_mut();
-        let mut key = 0;
-        let err_kind = sift_r3_conn_resolve_parent_rel_try(heap, index, spec, &mut raw, &mut key)?;
-        let parent = OpenRel::from_open(raw);
+        let (err_kind, parent, key) = sift_r3_conn_resolve_parent_rel_try(heap, index, spec)?;
         let (fk, ptable, pkey) = (cstr_str(spec.fk), cstr_str(spec.parent_table), cstr_str(spec.parent_key));
         match err_kind {
             1 => {

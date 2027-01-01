@@ -3,7 +3,7 @@ use crate::admin::{
     sift_rs_ixscan_rescan,
 };
 pub use crate::am::connection_api::{col_track_entry_try, sift_col_track_ctid};
-pub use crate::am::index_api::{sift_col_am_oid, sift_col_is_index, sift_col_is_index_oid, sift_col_rekey};
+pub use crate::am::index_api::{sift_col_am_oid, sift_col_is_index, sift_col_is_index_oid};
 pub(super) use crate::am::index_options::SIFT_KLL_COLUMNS_PER_PART;
 use crate::am::relation_access::{attribute_info, cm_rel_info, option_text};
 use crate::host::agg::sift_rs_col_is_scope_journal;

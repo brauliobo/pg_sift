@@ -271,7 +271,7 @@ pub unsafe fn col_shred_create_try<'a>(
         if paths.is_null() {
             return Ok(None);
         }
-        let dup = cm_pstrdup(paths)?;
+        let dup = cm_pstrdup(CStr::from_ptr(paths))?;
         if dup.is_null() || desc.is_null() {
             return Err(SiftError::invariant("missing shred paths or descriptor"));
         }

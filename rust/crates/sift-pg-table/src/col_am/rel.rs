@@ -90,7 +90,7 @@ pub unsafe fn sift_cschema_same_leaves(
             let (ap, bp) = (cstr_bytes(a.path), cstr_bytes(b.path));
             if ap != bp {
                 let name: &[u8] =
-                    if b.attno > 0 { cstr_bytes(sift_r3_rel_desc_attname(desc, c_int::from(b.attno))) } else { b"" };
+                    if b.attno > 0 { sift_r3_rel_desc_attname(&*desc, c_int::from(b.attno)).to_bytes() } else { b"" };
                 if !bp.starts_with(name) {
                     return false;
                 }
@@ -143,7 +143,8 @@ pub unsafe fn sift_rs_col_rekey(
     out_rekeyed: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *out_rekeyed = sift_r3_rel_rekey_run_try(&*index, attno, from, to)?;
+        *out_rekeyed =
+            sift_r3_rel_rekey_run_try(&*index, attno, core::ffi::CStr::from_ptr(from), core::ffi::CStr::from_ptr(to))?;
         Ok(())
     }
 }
@@ -254,9 +255,9 @@ pub unsafe fn sift_rs_col_plan_cache_memo(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let (mut inval, mut cid, mut xmin, mut xmax) = (0u64, 0u32, 0u32, 0u32);
-            let mut xcnt = 0u32;
-            sift_r3_rel_cache_snap_state(&mut inval, &mut cid, &mut xmin, &mut xmax, &mut xcnt);
+            let snap = sift_r3_rel_cache_snap_state();
+            let (inval, cid) = (snap.invalidation, snap.command as u32);
+            let (xmin, xmax, xcnt) = (snap.xmin as u32, snap.xmax as u32, snap.count as u32);
             let QuarState { local: local_quar, generation: quar_gen, .. } = quarantine_state()?;
             let in_plan = am_leaf_plan.load(Ordering::Relaxed) != 0;
             let (mut cx, need_reset, use_plan_fallback) = PLAN_STATE.with(|cell| {
@@ -327,9 +328,8 @@ pub unsafe fn sift_rs_col_plan_rel(
     unsafe {
         let (oid, inval, cid) = {
             let oid = sift_cpg_rel_oid(index);
-            let (mut inval, mut cid, mut dummy) = (0u64, 0u32, 0u32);
-            sift_r3_rel_cache_snap_state(&mut inval, &mut cid, &mut dummy, &mut dummy, &mut dummy);
-            (oid, inval, cid)
+            let snap = sift_r3_rel_cache_snap_state();
+            (oid, snap.invalidation, snap.command as u32)
         };
         let QuarState { active: quar_active, generation: quar_gen, .. } = quarantine_state()?;
         let index_quar = quar_active && sift_pg_col::host::agg::sift_index_quarantined(index);

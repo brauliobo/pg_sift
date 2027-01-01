@@ -182,7 +182,12 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
             5 => {
                 a.action = u64::from(unsafe {
                     pg_try_call(|| {
-                        sift_col_eq_pred(a.attribute as i32, a.root.cast(), a.relation.cast(), a.input.cast())
+                        sift_col_eq_pred(
+                            a.attribute as i32,
+                            &*a.root.cast(),
+                            &mut *a.relation.cast(),
+                            &mut *a.input.cast(),
+                        )
                     })
                 }?)
             }

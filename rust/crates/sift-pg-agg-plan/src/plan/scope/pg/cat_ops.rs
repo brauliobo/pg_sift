@@ -78,7 +78,7 @@ pub fn col_plan_memo() -> Result<[u64; 4], SiftError> {
     let (mut pl, mut ep) = (0u64, 0u64);
     let ok = !unsafe { pg_try_call(|| sift_col_plan_memo((&raw mut pl).cast())) }?.is_null();
     if ok {
-        unsafe { pg_try_call(|| sift_col_plan_cache_memo((&raw mut ep).cast())) }?.cast::<sift_abi::PgNode>();
+        ep = unsafe { pg_try_call(|| sift_col_plan_cache_memo()) }?;
     }
     Ok([u64::from(ok), if ok { pl } else { 0 }, if ok { ep } else { 0 }, 0])
 }

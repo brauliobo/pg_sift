@@ -5,7 +5,7 @@ use crate::am::relation_access::{
 };
 use crate::host::table::{
     sift_rs_col_build_rel, sift_rs_col_eq_pred, sift_rs_col_handed_sel, sift_rs_col_key_preds, sift_rs_col_key_value,
-    sift_rs_col_oid_format, sift_rs_col_plan_cache_memo, sift_rs_col_plan_end, sift_rs_col_plan_rel, sift_rs_col_rekey,
+    sift_rs_col_oid_format, sift_rs_col_plan_cache_memo, sift_rs_col_plan_end, sift_rs_col_plan_rel,
     sift_rs_conn_parents, sift_rs_conn_route_serving, sift_rs_jrnl_changed, sift_rs_jrnl_covers_rows,
     sift_rs_jrnl_inserted_rows, sift_rs_jrnl_on, sift_rs_jrnl_take, sift_rs_jrnl_unchanged, sift_rs_jrnl_vouches,
     sift_rs_scope_journal_read_stamp,
@@ -84,9 +84,7 @@ pub unsafe extern "C" fn sift_col_format_major(idx: *mut HostRel) -> u16 {
 pub unsafe extern "C" fn sift_col_index_oid_engine(oid: u32) -> u16 {
     unsafe { pg_global::result_out(0, |out| sift_rs_col_oid_format(oid, true, out)) }
 }
-pub unsafe fn sift_col_rekey(idx: *mut HostRel, attno: c_int, from: *const c_char, to: *const c_char) -> bool {
-    unsafe { sift_pg_base::pg::frame::pg_result_out(idx, false, |out| sift_rs_col_rekey(idx, attno, from, to, out)) }
-}
+
 pub unsafe extern "C" fn sift_col_index_stale(oid: u32) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
@@ -109,11 +107,12 @@ pub unsafe extern "C" fn sift_col_index_stale(oid: u32) -> bool {
         })
     }
 }
-pub unsafe fn sift_col_rel_file_view(idx: &HostRel, loc: *const c_void) -> *mut sift_abi::HostRel {
+pub unsafe fn sift_col_rel_file_view(idx: &HostRel, loc: &sift_abi::ffi::CRelFileLocator) -> *mut sift_abi::HostRel {
     unsafe {
         pg_rs_call_out(idx.as_ptr(), ptr::null_mut(), |out, eb| {
             let mut c_res = ptr::null_mut();
-            let st = access::sift_cm_file_view(idx.as_ptr().cast(), (loc as *mut u8).cast(), &mut c_res, eb);
+            let st =
+                access::sift_cm_file_view(idx.as_ptr().cast(), ptr::from_ref(loc).cast_mut().cast(), &mut c_res, eb);
             if st == SiftStatus::Ok {
                 *out = c_res.cast();
             }
@@ -228,17 +227,8 @@ pub unsafe fn sift_col_att_expr(idx: &HostRel, attno: c_int) -> *mut sift_abi::P
 pub unsafe extern "C" fn sift_col_plan_end(started: bool) {
     unsafe { pg_global::result(|| sift_rs_col_plan_end(started)) };
 }
-pub unsafe fn sift_col_plan_cache_memo(epoch: *mut u64) -> *mut sift_abi::HostMemCtx {
-    unsafe {
-        pg_global::call_out(ptr::null_mut(), |out, eb| {
-            let mut cx = ptr::null_mut();
-            let st = sift_rs_col_plan_cache_memo(epoch, &mut cx, eb);
-            if st == SiftStatus::Ok {
-                *out = cx.cast();
-            }
-            st
-        })
-    }
+pub unsafe fn sift_col_plan_cache_memo() -> u64 {
+    unsafe { pg_global::call_out(0, |epoch, eb| sift_rs_col_plan_cache_memo(epoch, &mut ptr::null_mut(), eb)) }
 }
 pub unsafe extern "C" fn sift_col_plan_rel(idx: *mut HostRel) -> *const c_void {
     unsafe { sift_pg_base::pg::frame::pg_result_out(idx, ptr::null(), |out| sift_rs_col_plan_rel(idx, out)) }
@@ -275,11 +265,15 @@ pub unsafe extern "C" fn sift_col_handed_sel(
 }
 pub unsafe fn sift_col_eq_pred(
     leaf: c_int,
-    eq: *const sift_pg_base::sys::pg::OpExpr,
-    p: *mut SiftColPred,
-    v: *mut SiftColValue,
+    eq: &sift_pg_base::sys::pg::OpExpr,
+    p: &mut core::mem::MaybeUninit<SiftColPred>,
+    v: &mut core::mem::MaybeUninit<SiftColValue>,
 ) -> bool {
-    unsafe { pg_global::result_out(false, |out| sift_rs_col_eq_pred(leaf, eq.cast(), p.cast(), v, out)) }
+    unsafe {
+        pg_global::result_out(false, |out| {
+            sift_rs_col_eq_pred(leaf, ptr::from_ref(eq).cast(), p.as_mut_ptr().cast(), v.as_mut_ptr(), out)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_col_key_preds(
     keys: *const sift_pg_base::sys::pg::ScanKeyData,

@@ -27,8 +27,8 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_base::pg::{McxtOps, McxtRef, RelFields};
 use sift_pg_core::abi::SiftColDef;
-unsafe fn raise_jsonb_needs_paths(att_name: *const c_char) -> Result<(), SiftError> {
-    let nm = unsafe { sift_pg_base::cstr::cstr_lossy(att_name) };
+fn raise_jsonb_needs_paths(att_name: &core::ffi::CStr) -> Result<(), SiftError> {
+    let nm = att_name.to_string_lossy();
     crate::common::raise_err_with_hint(
         1,
         &format!("the jsonb column \"{nm}\" of a sift_col index needs paths"),
@@ -96,7 +96,7 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
             ) {
                 sift_col_am::am_orch::RelAttLeafOutcome::Ok { final_k, paths_pending, .. } => (final_k, paths_pending),
                 sift_col_am::am_orch::RelAttLeafOutcome::NeedJsonbPaths => {
-                    return raise_jsonb_needs_paths(att_name).map(|()| None);
+                    return raise_jsonb_needs_paths(core::ffi::CStr::from_ptr(att_name)).map(|()| None);
                 }
                 sift_col_am::am_orch::RelAttLeafOutcome::TooManyCols { total } => {
                     let nm = sift_pg_base::cstr::cstr_lossy(att_name);
@@ -159,13 +159,13 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
         }
         for a in 1..=natts {
             if *r.ret.add(a as usize) && *info.keys.add((a - 1) as usize) == 0 {
-                let nm = sift_pg_base::cstr::cstr_lossy(sift_r3_rel_desc_attname(desc, a));
+                let nm = sift_r3_rel_desc_attname(&*desc,a).to_string_lossy();
                 let why = sift_pg_base::cstr::cstring_lossy(format!("\"{nm}\" is an expression, not a column"));
                 host_result!(sift_rs_col_option_error(c"return_columns".as_ptr(), ret_opt, why.as_ptr()))?;
             }
         }
         if n == 0 {
-            raise_jsonb_needs_paths(sift_r3_rel_desc_attname(desc, 1))?;
+            raise_jsonb_needs_paths(sift_r3_rel_desc_attname(&*desc, 1))?;
         }
         let mut eb = SiftErrBuf::default();
         let schema = sift_rs_cschema_create(mcxt.as_ptr(), defs, n, &mut eb);
@@ -176,9 +176,9 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
         let names: *mut *mut c_char = palloc_cur_res(n as usize, false)?;
         for (i, d) in sift_pg_base::guard::opt_slice(defs, n.max(0) as usize).iter().enumerate() {
             let src = if !d.path.is_null() && *d.path != 0 {
-                d.path
+                core::ffi::CStr::from_ptr(d.path)
             } else {
-                sift_r3_rel_desc_attname(desc, c_int::from(d.attno))
+                sift_r3_rel_desc_attname(&*desc, c_int::from(d.attno))
             };
             names.add(i).write(cm_pstrdup(src)?);
         }
@@ -205,7 +205,7 @@ fn build_rel_with_rs<'a>(index: &HostRel, mcxt: McxtRef<'a>, present: u32) -> Re
             }
             r.rowkey = true;
         }
-        r.track = r.rowkey || sift_rs_col_track_ctid(format_flags.tracks_addresses, rk.as_ptr());
+        r.track = r.rowkey || sift_rs_col_track_ctid(format_flags.tracks_addresses, rk);
         r.meta = CSiftColIndexMeta {
             indexoid: index.oid(),
             heapoid: info.heap_oid,
@@ -266,8 +266,8 @@ pub fn sift_r3_rel_set_status_flags(rel: BuiltRelation<'_>, stale: bool, out_fla
 pub unsafe fn sift_r3_rel_rekey_run_try(
     index: &HostRel,
     attno: c_int,
-    from: *const c_char,
-    to: *const c_char,
+    from: &core::ffi::CStr,
+    to: &core::ffi::CStr,
 ) -> Result<bool, SiftError> {
     unsafe {
         let cx = crate::am::relation_access::create_cur_mcxt(c"sift col rekey")?;
@@ -303,8 +303,8 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
                         s_ptr.cast(),
                         u64::from(hash),
                         i64::from(attno),
-                        from as *mut _,
-                        to as *mut _,
+                        from.as_ptr().cast_mut().cast(),
+                        to.as_ptr().cast_mut().cast(),
                         o,
                         eb,
                     )
@@ -363,21 +363,8 @@ pub fn sift_r3_rel_create_cache_memo_try() -> Result<*mut HostMemCtx, SiftError>
     })
     .map(|p| p.cast())
 }
-pub unsafe fn sift_r3_rel_cache_snap_state(
-    inval_out: &mut u64,
-    cid_out: &mut u32,
-    xmin_out: *mut u32,
-    xmax_out: *mut u32,
-    xcnt_out: *mut u32,
-) {
-    unsafe {
-        let snap = access::sift_cm_snapshot(ptr::null_mut());
-        *inval_out = snap.invalidation;
-        *cid_out = snap.command as u32;
-        *xmin_out = snap.xmin as u32;
-        *xmax_out = snap.xmax as u32;
-        *xcnt_out = snap.count as u32;
-    }
+pub fn sift_r3_rel_cache_snap_state() -> access::CmSnapshot {
+    unsafe { access::sift_cm_snapshot(ptr::null_mut()) }
 }
 /// # Safety
 /// The open index must use the column access method.

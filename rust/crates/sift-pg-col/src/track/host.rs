@@ -31,8 +31,7 @@ pub unsafe fn th_tracks_addresses(index: &HostRel) -> Result<bool, SiftError> {
 pub unsafe fn th_track_ctid(index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         let addrs = th_tracks_addresses(index)?;
-        let (rk_p, _) = crate::am::relation_access::cm_opt_str_raw(index, 21);
-        let rk = if rk_p.is_null() { c"auto".as_ptr() } else { rk_p };
+        let rk = crate::am::relation_access::option_text(index, 21).0.unwrap_or(c"auto");
         Ok(crate::host::agg::sift_rs_col_track_ctid(addrs, rk))
     }
 }

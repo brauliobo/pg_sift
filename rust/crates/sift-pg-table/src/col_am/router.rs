@@ -170,7 +170,13 @@ unsafe fn route_vacuum_common(
 ) -> Result<*mut IndexBulkDeleteResult, sift_host::SiftError> {
     let mut skip = false;
     unsafe { sift_r3_col_quarantine_skips_try(&*index, SIFT_SKIP_VACUUM as c_int, &mut skip) };
-    if skip { unsafe { sift_r3_col_vacuum_stats_try(stats).map(|p| p.cast()) } } else { run() }
+    if !skip {
+        run()
+    } else if stats.is_null() {
+        sift_r3_col_vacuum_stats_try()
+    } else {
+        Ok(stats)
+    }
 }
 pub unsafe fn sift_rs_col_route_ambulkdelete(
     index: *mut HostRel,
@@ -210,7 +216,7 @@ pub unsafe fn sift_rs_col_route_ambuildphasename(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         for &(_, ops) in col_format_ops_table().iter().rev() {
-            if phase >= sift_r3_col_ops_first_build_phase(ops) {
+            if phase >= sift_r3_col_ops_first_build_phase(&*ops.cast()) {
                 let name = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     sift_r3_col_ops_buildphasename_try(ops.cast(), phase, output, eb)
                 })?;

@@ -9,7 +9,6 @@ pub use crate::am::connection_journal::{
     sift_r3_conn_jrnl_unchanged_try, sift_r3_conn_jrnl_vouches_try, sift_r3_conn_major_of_try,
     sift_r3_conn_rel_is_f1_index_try, sift_r3_conn_rel_name_try, sift_r3_conn_resolve_parent_rel_try,
     sift_r3_conn_route_format1_precheck_try, sift_r3_conn_snap_xmin, sift_r3_conn_specs_try,
-    sift_r3_conn_table_close_nolock_try,
 };
 pub use crate::am::index_maintenance::{
     cm_peek_format, sift_r3_col_ambeginscan_run_try, sift_r3_col_ambulkdelete_run_try, sift_r3_col_amcanreturn_run_try,
@@ -35,6 +34,8 @@ use sift_pg_base::pg::RelFields;
 use sift_pg_sys::pg::{IndexBuildResult, ScanKeyData};
 pub const COL_FORMAT2_MAJOR: u16 = 2;
 pub use crate::host::table::sift_r3_raise_err_try;
+pub use crate::pg_prim::sift_cpg_mcxt_create;
+pub use crate::pg_prim::sift_cpg_palloc;
 pub use crate::pg_prim::{
     sift_cpg_arg_bool, sift_cpg_arg_cstr, sift_cpg_arg_isnull, sift_cpg_arg_oid, sift_cpg_cstr_to_text,
     sift_cpg_get_attnum, sift_cpg_index_close, sift_cpg_index_open, sift_cpg_pfree, sift_cpg_rel_close,
@@ -42,17 +43,6 @@ pub use crate::pg_prim::{
     sift_cpg_rel_open, sift_cpg_result_row, sift_cpg_srf_init, sift_cpg_srf_put, sift_cpg_table_close,
     sift_cpg_table_open,
 };
-#[inline]
-pub unsafe fn sift_cpg_palloc(
-    cx: *mut sift_abi::HostMemCtx,
-    sz: usize,
-    zero: bool,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::pg_prim::sift_cpg_palloc(cx, sz, zero, out, err) }
-}
-pub use crate::pg_prim::sift_cpg_mcxt_create;
 #[inline]
 pub(crate) fn create_cur_mcxt(name: &core::ffi::CStr) -> Result<*mut HostMemCtx, SiftError> {
     host_out(ptr::null_mut(), |o, eb| unsafe {
@@ -108,20 +98,16 @@ pub unsafe fn cm_opt_str_raw(index: &HostRel, field_id: i64) -> (*const c_char, 
     }
 }
 /// The field must name a string and the index options must stay unchanged while borrowed.
-pub(super) unsafe fn option_text(index: &HostRel, field: i64) -> (Option<&core::ffi::CStr>, i64) {
+pub(crate) unsafe fn option_text(index: &HostRel, field: i64) -> (Option<&core::ffi::CStr>, i64) {
     let (p, off) = unsafe { cm_opt_str_raw(index, field) };
     ((!p.is_null()).then(|| unsafe { core::ffi::CStr::from_ptr(p) }), off)
 }
 #[inline]
-pub unsafe fn cm_pstrdup(s: *const c_char) -> Result<*mut c_char, SiftError> {
-    unsafe {
-        let len = sift_pg_base::cstr::cstr_bytes(s).len();
-        let dst = host_out(ptr::null_mut(), |out, eb| {
-            sift_cpg_palloc(sift_cpg_mcxt_current().cast(), len + 1, false, out, eb)
-        })?;
-        sift_pg_base::guard::copy_opt(s.cast::<u8>(), dst.cast::<u8>(), len + 1);
-        Ok(dst.cast())
-    }
+pub fn cm_pstrdup(s: &core::ffi::CStr) -> Result<*mut c_char, SiftError> {
+    let bytes = s.to_bytes_with_nul();
+    let dst = sift_pg_base::pg::mcxt::pg_alloc_cur(bytes.len(), false)?;
+    unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len()) };
+    Ok(dst.cast())
 }
 pub unsafe fn sift_r3_cache_stats_init(fcinfo: &HostCallInfo) -> Result<(), SiftError> {
     unsafe {

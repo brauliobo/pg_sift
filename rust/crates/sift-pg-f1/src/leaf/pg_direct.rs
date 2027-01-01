@@ -202,7 +202,7 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) col_merge_slice(idx: *mut HostRel, inputs: *mut SiftSegEntry, n: i32, slice: u32, nslices: i32, npart: i32, nmax: i32, dst: *mut SiftSegEntry) -> () => crate::maint::maintenance_exports::sift_col_merge_slice(idx, inputs.cast(), n, slice as c_int, nslices, npart, nmax, dst.cast());
     pub(crate) col_merge_switch(idx: *mut HostRel, inputs: *const SiftSegEntry, n: i32, dst: *mut SiftSegEntry, nout: i32, start: i64, npart: i32) -> () => crate::maint::maintenance_exports::sift_col_merge_switch(idx, inputs.cast(), n, dst.cast(), nout, start, 0, npart, ptr::null(), ptr::null());
     pub(crate) col_merge_writer_budget(workers: i32) -> u64 => crate::maint::maintenance_exports::sift_col_merge_writer_budget(workers) as u64;
-    pub(crate) col_rel_file_view(ptr: *mut HostRel, spc: u32, db: u32, relnum: u32) -> *mut HostRel => { let loc = CRelFileLocator { spc_oid: spc, db_oid: db, rel_number: relnum }; sift_pg_col::am::index_api::sift_col_rel_file_view( &*ptr , (&raw const loc).cast()) };
+    pub(crate) col_rel_file_view(ptr: *mut HostRel, spc: u32, db: u32, relnum: u32) -> *mut HostRel => { let loc = CRelFileLocator { spc_oid: spc, db_oid: db, rel_number: relnum }; sift_pg_col::am::index_api::sift_col_rel_file_view(&*ptr,&loc) };
     pub(crate) col_rel_file_view_close(ptr: *mut HostRel) -> () => sift_pg_col::am::index_api::sift_col_rel_file_view_close( &*ptr );
     pub(crate) reader_view_export(ptr: *const SiftF1ReaderOps, src: *mut c_void, buf: *mut c_void) -> () => ((*ptr.cast::<SiftF1ReaderOpsC>()).view_export)(src, buf);
     pub(crate) reader_close(ptr: *const SiftF1ReaderOps, src: *mut u8) -> () => ((*ptr.cast::<SiftF1ReaderOpsC>()).close)(src.cast());

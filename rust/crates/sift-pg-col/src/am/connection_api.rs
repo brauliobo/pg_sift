@@ -170,14 +170,14 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
         });
     }
 }
-pub unsafe fn sift_col_check(ck: *mut SiftCheck, indexoid: u32, heapallindexed: bool) {
+pub unsafe fn sift_col_check(ck: &mut SiftCheck, indexoid: u32, heapallindexed: bool) {
     unsafe {
         pg_global::call(|eb| {
             access::sift_cm_check_relation(
                 indexoid as u64,
                 c"sift_col".as_ptr() as *mut _,
                 true,
-                ck.cast(),
+                ptr::from_mut(ck).cast(),
                 heapallindexed,
                 eb,
             )

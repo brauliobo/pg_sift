@@ -4,7 +4,7 @@ use crate::host::agg::sift_rs_col_bpchar_pad_spaces;
 use crate::host::sys::sift_col_present_attrs;
 use crate::host::types::CScanKeyView;
 use crate::leaves::{access, values};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::pg::{
     BOOLOID, BPCHAROID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID,
@@ -96,7 +96,7 @@ pub unsafe fn sift_r3_pred_numeric_key_try(scale: c_int, val: usize, round: c_in
     }
 }
 pub unsafe fn sift_r3_pred_shape_test_try(
-    def: *const SiftColDef,
+    def: &SiftColDef,
     coltype: u32,
     op: c_int,
     arg: usize,
@@ -147,18 +147,9 @@ pub(super) unsafe fn or_constants(q: &sift_abi::PgNode) -> Result<Option<OrConst
         Ok(Some(OrConstants { var, opno: op as u32, values }))
     }
 }
-pub unsafe fn sift_r3_pred_key_leaf_try(
-    func: unsafe extern "C" fn(*const c_void, c_int, *const c_char, c_int) -> c_int,
-    arg: *const c_void,
-    attno: c_int,
-    key: *const c_char,
-    len: c_int,
-) -> Result<c_int, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| func(arg, attno, key, len)) }
-}
-pub unsafe fn sift_r3_rel_desc_attname(desc: *mut sift_abi::PgTupleDesc, attno: c_int) -> *const c_char {
-    let aq = unsafe { attribute_info(desc, attno as i16) };
-    aq.name
+pub unsafe fn sift_r3_rel_desc_attname(desc: &sift_abi::PgTupleDesc, attno: c_int) -> &core::ffi::CStr {
+    let aq = unsafe { attribute_info(desc.as_ptr(), attno as i16) };
+    if aq.name.is_null() { c"" } else { unsafe { core::ffi::CStr::from_ptr(aq.name) } }
 }
 pub fn sift_r3_rel_present_layouts_try(index: &HostRel) -> [u32; 3] {
     unsafe {

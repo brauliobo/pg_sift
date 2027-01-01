@@ -30,7 +30,7 @@ use sift_pg_base::abi::consts_shared::SIFT_COLW_R_CONTAINS;
 const SIFT_COLW_N_EQ: c_int = 31;
 const SIFT_COLW_N_SUB: c_int = 25;
 use sift_pg_col::am::predicate_values::{
-    sift_r3_pred_eq_info_try, sift_r3_pred_extract_scankey_try, sift_r3_pred_handed_sel_try, sift_r3_pred_key_leaf_try,
+    sift_r3_pred_eq_info_try, sift_r3_pred_extract_scankey_try, sift_r3_pred_handed_sel_try,
     sift_r3_pred_key_value_try, sift_r3_pred_shape_test_try, sift_r3_pred_text_datum_bytes_try,
 };
 pub extern "C" fn xtime_pair(coltype: u32, argtype: u32) -> bool {
@@ -229,13 +229,9 @@ pub unsafe fn sift_rs_col_key_preds(
                     let (name_ptr, name_len) = sift_r3_pred_text_datum_bytes_try(kv.sk_argument)?;
                     let col_id = match k.key_leaf {
                         None => -1,
-                        Some(func) => sift_r3_pred_key_leaf_try(
-                            func,
-                            k.key_leaf_arg,
-                            c_int::from(kv.sk_attno),
-                            name_ptr,
-                            name_len,
-                        )?,
+                        Some(func) => sift_pg_base::pg::pg_try_call(|| {
+                            func(k.key_leaf_arg, c_int::from(kv.sk_attno), name_ptr, name_len)
+                        })?,
                     };
                     *p = SiftColPred {
                         col: col_id,
@@ -329,8 +325,7 @@ pub unsafe fn sift_rs_col_key_preds(
                         continue;
                     }
                     let op = sift_col_shape_op(def, kv.sk_strategy);
-                    let test_ptr =
-                        sift_r3_pred_shape_test_try(core::ptr::from_ref(def), kv.coltype, op, kv.sk_argument)?;
+                    let test_ptr = sift_r3_pred_shape_test_try(def, kv.coltype, op, kv.sk_argument)?;
                     let v = pg_alloc_in(ptr::null_mut(), size_of::<SiftColValue>(), true)?.cast::<SiftColValue>();
                     (*v).v.s = test_ptr;
                     p.op = SIFT_COL_CMP_SHAPE;
