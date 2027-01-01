@@ -26,7 +26,7 @@ pub unsafe fn iter_filter_sb(it: *const CSiftMatchIter) -> *const CSiftFilterSB 
     // SAFETY: caller guarantees `it` and its `plan` are valid.
     unsafe {
         let it = &*it;
-        let Some(fv) = FilterView::from_raw((&*it.plan).filter) else {
+        let Some(fv) = FilterView::from_raw((&*it.plan).filter.as_ref()) else {
             return ptr::null();
         };
         fv.sbs.get(it.flt_pos as usize).map_or(ptr::null(), ptr::from_ref)
@@ -35,7 +35,7 @@ pub unsafe fn iter_filter_sb(it: *const CSiftMatchIter) -> *const CSiftFilterSB 
 pub unsafe fn filter_page_mask(f: *const CSiftFilter, fs_ref: &CSiftFilterSB, page: c_int, mask: *mut u64) -> bool {
     // SAFETY: caller guarantees `f` and `mask` (at least `SIFT_OFFMASK_WORDS` u64s) are valid.
     unsafe {
-        let Some(fv) = FilterView::from_raw(f) else {
+        let Some(fv) = FilterView::from_raw(f.as_ref()) else {
             return false;
         };
         let mask_ref = &mut *mask.cast::<OffsetMask>();

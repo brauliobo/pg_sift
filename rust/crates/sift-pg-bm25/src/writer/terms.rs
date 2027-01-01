@@ -216,11 +216,10 @@ pub unsafe fn sift_segw_adopt_range(
     Ok(())
 }
 pub unsafe fn sift_rs_r3_segw_finish(
-    w: *mut CSiftSegmentWriter<'_>,
-    entry: *mut SiftSegEntry,
+    w: &mut CSiftSegmentWriter<'_>,
+    entry: &mut SiftSegEntry,
 ) -> Result<(), SiftError> {
     unsafe {
-        let w = &mut *w;
         if w.postings_writer.is_none() {
             start_terms(w)?;
         }

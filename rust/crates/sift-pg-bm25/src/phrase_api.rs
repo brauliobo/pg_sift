@@ -251,7 +251,7 @@ unsafe fn doc_leaf_score(l: &CEvalLeaf, d: &mut RsDoc, kn: f32) -> f32 {
         if !l.wide.is_null() {
             let tf = sift_doc_leaf_tf(d, &*l.node.cast::<SiftQNode>());
             if tf > 0 {
-                let w = (&*leaf_weighed(l, opt_slice(l.wide, l.widelen.max(0) as usize))).w;
+                let w = leaf_weighed(l, opt_slice(l.wide, l.widelen.max(0) as usize)).expect("weighed leaf").w;
                 return kern_bm25(w, tf.min(c_int::from(SIFT_MAX_TF)) as u8, kn);
             }
             return 0.0;

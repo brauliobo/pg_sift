@@ -30,7 +30,7 @@ struct Later<'a> {
 fn scan(state: &IndexState<'_>, mut visit: impl FnMut(u64, &[u8]) -> Result<(), SiftError>) -> Result<(), SiftError> {
     for entry in state.segments().iter().filter(|entry| entry.kind != SIFT_SEG_IMMUTABLE) {
         // SAFETY: the state keeps its index open.
-        let index = unsafe { TextIndex::from_raw(state.get().index) };
+        let index = unsafe { TextIndex::from_rel(&*state.get().index) };
         let mut docs = WbufReader::open(index, entry, false)?;
         while let Some(doc) = docs.next()? {
             check_interrupts()?;

@@ -268,14 +268,14 @@ pub unsafe extern "C" fn sift_state_close(st: *mut CSiftIndexState) {
         }
     }
 }
-pub fn sift_plan_stats(plan: &CSiftPlan) -> *const CSiftPlanStats {
-    &raw const (plan).stats
+pub fn sift_plan_stats(plan: &CSiftPlan) -> &CSiftPlanStats {
+    &plan.stats
 }
-pub unsafe fn sift_plan_set_filter(plan: &mut CSiftPlan, filter: *const crate::eval_abi::CSiftFilter) {
-    (&mut *plan).filter = filter;
+pub fn sift_plan_set_filter(plan: &mut CSiftPlan, filter: Option<&crate::eval_abi::CSiftFilter>) {
+    plan.filter = filter.map_or(core::ptr::null(), core::ptr::from_ref);
 }
-pub unsafe fn sift_plan_set_tidbridge(plan: *mut CSiftPlan, bridge: *const CSiftTidBridge) {
-    unsafe { (&mut *plan).bridge = bridge };
+pub fn sift_plan_set_tidbridge(plan: &mut CSiftPlan, bridge: Option<&CSiftTidBridge>) {
+    plan.bridge = bridge.map_or(core::ptr::null(), core::ptr::from_ref);
 }
 pub unsafe fn sift_plan_set_attrs(plan: &mut CSiftPlan, tests: &[CSiftAttrTest]) {
     plan.attrs = tests.as_ptr();

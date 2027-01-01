@@ -264,7 +264,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
             }
             let entry = &entries[wi as usize];
             let filtered = !fields || u16::from(entry.format) >= SIFT_WBUF_FORMAT_FIELDS;
-            let mut docs = WbufReader::open(TextIndex::from_raw(index), entry, p.nphr > 0)?;
+            let mut docs = WbufReader::open(TextIndex::from_rel(&*index), entry, p.nphr > 0)?;
             let mut seen = 0u64;
             loop {
                 let Some(doc) = docs.next_in(&mut |bloom| !filtered || page_wanted(p, bloom))? else {

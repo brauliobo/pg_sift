@@ -16,15 +16,15 @@ impl TextIndex {
     /// # Safety
     /// `index` must be a text index that stays open for `'a`.
     #[inline]
-    pub(crate) const unsafe fn from_raw<'a>(index: *mut HostRel) -> &'a Self {
-        // SAFETY: the caller's; the layouts are equal.
-        unsafe { &*index.cast::<Self>() }
+    pub(crate) const fn from_rel(index: &HostRel) -> &Self {
+        // SAFETY: the layouts are equal.
+        unsafe { &*core::ptr::from_ref(index).cast::<Self>() }
     }
 
     /// `None` when `index` has another access method.
     pub(crate) fn of(index: &HostRel) -> Result<Option<&Self>, SiftError> {
         // SAFETY: the index has this access method, and is open for as long as the reference lives.
-        Ok(index_info(index)?.is_sift_am.then(|| unsafe { Self::from_raw(index.as_ptr()) }))
+        Ok(index_info(index)?.is_sift_am.then(|| Self::from_rel(index)))
     }
 }
 

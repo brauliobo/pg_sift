@@ -100,7 +100,7 @@ pub(crate) unsafe fn seg_cursor_rs(
     // SAFETY: caller guarantees `p`, `n`, `cs`, `ic`, and `cx` are valid.
     unsafe {
         check_stack_err()?;
-        let Some(nv) = EvalNodeView::from_raw(n) else {
+        let Some(nv) = EvalNodeView::from_raw(n.as_ref()) else {
             return Ok(ptr::null_mut());
         };
         if nv.kind() == EN_NOTHING {

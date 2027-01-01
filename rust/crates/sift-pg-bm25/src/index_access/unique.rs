@@ -240,7 +240,7 @@ fn scan_candidates(
     }
     let (mut found, mut cur_gens) = (Vec::new(), HashSet::new());
     // SAFETY: `p.index` is an open text index for the lifetime of `p`.
-    let text_index = unsafe { TextIndex::from_raw(p.index().as_ptr()) };
+    let text_index = unsafe { TextIndex::from_rel(&*p.index().as_ptr()) };
     for (i, e) in entries[..nsegs].iter().enumerate() {
         if e.kind == SIFT_SEG_IMMUTABLE {
             cur_gens.insert(e.seg_gen);

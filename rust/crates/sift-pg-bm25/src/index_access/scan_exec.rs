@@ -146,7 +146,7 @@ pub(crate) unsafe fn cscan_start_op_rs(
                 } else {
                     (*h).filter = csc_op20(0, |a| a.scan = pg_handles.as_ptr().cast()).state.cast();
                     let filter = (*h).filter.cast::<CSiftFilter>();
-                    if let (Some(par), Some(view)) = (par, FilterView::from_raw(filter)) {
+                    if let (Some(par), Some(view)) = (par, FilterView::from_raw(filter.as_ref())) {
                         unwrap_or_raise(par.publish_filter(&*filter, &view));
                     }
                 }
@@ -194,7 +194,7 @@ pub(crate) unsafe fn cscan_start_op_rs(
                     *need_heap_out = (*h).ncols > 0 || !(*h).quals.is_null() || sift_plan_recheck_needed((*h).plan);
                     if mode == SIFT_MODE_RANKED && nkeys == 0 {
                         if !(*h).filter.is_null() {
-                            sift_plan_set_filter(&mut *((*h).plan), (*h).filter.cast());
+                            sift_plan_set_filter(&mut *((*h).plan), (*h).filter.cast::<CSiftFilter>().as_ref());
                         }
                         (*h).rank = sift_rank_begin((*h).plan, k, (*h).vcb, (*h).varg);
                         if ties {
@@ -217,7 +217,7 @@ pub(crate) unsafe fn cscan_start_op_rs(
                     }
                 });
             } else if op == 5 {
-                let ps = if !(*h).plan.is_null() { sift_plan_stats(&*((*h).plan)) } else { ptr::null() };
+                let ps = if !(*h).plan.is_null() { Some(sift_plan_stats(&*((*h).plan))) } else { None };
                 let (hchecks, hpages) = if (*h).vis_open {
                     let v = &*(*h).vis_ptr.cast::<sift_pg_base::abi::engine::CSiftVis>();
                     let r = (v.heap_checks, v.heap_pages);
@@ -227,13 +227,13 @@ pub(crate) unsafe fn cscan_start_op_rs(
                     (0, 0)
                 };
                 *stats_out = Bm25aScanStats {
-                    has_plan: !ps.is_null(),
-                    searches: if !ps.is_null() { (*ps).searches } else { 0 },
-                    sb_scanned: if !ps.is_null() { (*ps).sb_scanned } else { 0 },
-                    blocks_scored: if !ps.is_null() { (*ps).blocks_scored } else { 0 },
-                    blocks_skipped: if !ps.is_null() { (*ps).blocks_skipped } else { 0 },
-                    candidates: if !ps.is_null() { (*ps).candidates } else { 0 },
-                    verified: if !ps.is_null() { (*ps).verified } else { 0 },
+                    has_plan: ps.is_some(),
+                    searches: ps.map_or(0, |s| s.searches),
+                    sb_scanned: ps.map_or(0, |s| s.sb_scanned),
+                    blocks_scored: ps.map_or(0, |s| s.blocks_scored),
+                    blocks_skipped: ps.map_or(0, |s| s.blocks_skipped),
+                    candidates: ps.map_or(0, |s| s.candidates),
+                    verified: ps.map_or(0, |s| s.verified),
                     heap_checks: hchecks,
                     heap_pages: hpages,
                     has_filter: !(*h).filter.is_null(),
@@ -552,7 +552,7 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
                         let cx = &*(*h).kcx;
                         (*h).kties = cx.boxed(hitspill_begin(cx, rank_work_mem_kb() / 2, false)?)?.into_raw();
                     }
-                    sift_plan_set_filter(&mut *((*h).plan), (*h).kfilter.cast());
+                    sift_plan_set_filter(&mut *((*h).plan), (*h).kfilter.cast::<CSiftFilter>().as_ref());
                     (*h).rank = sift_rank_begin((*h).plan, 0, Some(bm25a_csc_verify_kept), pg_handles.as_ptr().cast());
                 } else if op == 11 {
                     let mut tid = CItemPointerData::new(0, 0);
@@ -568,7 +568,7 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
                 } else if op == 13 {
                     sift_rank_end((*h).rank);
                     (*h).rank = ptr::null_mut();
-                    sift_plan_set_filter(&mut *((*h).plan), ptr::null_mut());
+                    sift_plan_set_filter(&mut *((*h).plan), None);
                     if let Some(ties) = (*h).kties.as_mut() {
                         ties.finish()?;
                     }

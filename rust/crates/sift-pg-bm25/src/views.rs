@@ -40,12 +40,8 @@ impl<'a> FilterView<'a> {
     /// If non-null, `f` must point to an initialized `CSiftFilter` whose `sb` and `row`
     /// arrays remain valid for `nsb` and `nrow` elements respectively for `'a`.
     #[inline]
-    pub unsafe fn from_raw(f: *const CSiftFilter) -> Option<Self> {
-        if f.is_null() {
-            return None;
-        }
-        // SAFETY: caller guarantees `f` is non-null and initialized for `'a`.
-        let r = unsafe { &*f };
+    pub unsafe fn from_raw(f: Option<&CSiftFilter>) -> Option<Self> {
+        let r = f?;
         Some(Self {
             // SAFETY: caller guarantees `sb` is valid for `nsb` elements for `'a`.
             sbs: unsafe { opt_slice(r.sb, r.nsb.max(0) as usize) },
@@ -108,13 +104,8 @@ impl<'a> EvalNodeView<'a> {
     /// # Safety
     /// If non-null, `node` must be initialized and its `child` slice valid for `'a`.
     #[inline]
-    pub unsafe fn from_raw(node: *const CEvalNode) -> Option<Self> {
-        if node.is_null() {
-            None
-        } else {
-            // SAFETY: caller guarantees `node` is valid for `'a`.
-            Some(unsafe { Self::from_ref(&*node) })
-        }
+    pub unsafe fn from_raw(node: Option<&'a CEvalNode>) -> Option<Self> {
+        node.map(|n| unsafe { Self::from_ref(n) })
     }
 
     #[inline]
@@ -323,7 +314,7 @@ impl<'a> Bm25PlanView<'a> {
             // SAFETY: caller guarantees `sure` is null or valid for `'a`.
             sure: unsafe { plan.sure.as_ref() },
             // SAFETY: caller guarantees `filter` is null or valid for `'a`.
-            filter: unsafe { FilterView::from_raw(plan.filter) },
+            filter: unsafe { FilterView::from_raw(plan.filter.as_ref()) },
         }
     }
 

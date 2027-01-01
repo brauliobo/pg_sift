@@ -10,7 +10,6 @@ use crate::dispatch::pos_text_slice;
 use crate::entry::cache_api::{sift_semi_cache_get, sift_semi_cache_put};
 use crate::eval::sift_plan_stats;
 use crate::eval_abi::CSiftPlan;
-use crate::eval_abi::CSiftPlanStats;
 use crate::guard::opt_slice;
 use crate::host::pg_mcxt_reset;
 use crate::host::unwrap_or_raise;
@@ -137,7 +136,7 @@ pub(crate) unsafe fn cscan_explain_rs(
         if es_analyze && !secure {
             let mut tt = *tot;
             if !plan_p.is_null() {
-                let ps: &CSiftPlanStats = &*sift_plan_stats(&*plan_p.cast::<CSiftPlan>());
+                let ps = sift_plan_stats(&*plan_p.cast::<CSiftPlan>());
                 tt.searches += ps.searches;
                 tt.sb_scanned += ps.sb_scanned;
                 tt.blocks_scored += ps.blocks_scored;

@@ -144,13 +144,13 @@ pub(crate) fn score_wbuf_rs(p: &mut CSiftPlan) {
 pub unsafe extern "C" fn sift_shared_dir(shared: *const c_void) -> *const SiftDirSnapshot {
     unsafe { shared.byte_add(size_of::<CSharedBind>()).cast() }
 }
-pub unsafe fn leaf_weighed(leaf: &CEvalLeaf, term: &[c_char]) -> *const CLeafTerm {
+pub unsafe fn leaf_weighed<'a>(leaf: &'a CEvalLeaf, term: &[c_char]) -> Option<&'a CLeafTerm> {
     // SAFETY: caller guarantees `leaf.uniq` entries and their term pointers are valid.
     unsafe {
         let uniq = opt_slice(leaf.uniq, leaf.nuniq.max(0) as usize);
         let key = opt_slice(term.as_ptr().cast::<u8>(), term.len());
         let idx = uniq.binary_search_by(|&lt| leaf_term_bytes(&*lt).cmp(key)).unwrap_or(0);
-        uniq.get(idx).copied().unwrap_or(ptr::null_mut())
+        uniq.get(idx).map(|&lt| &*lt)
     }
 }
 pub(crate) unsafe fn export_bind<'a>(

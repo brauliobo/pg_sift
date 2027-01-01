@@ -8,6 +8,7 @@ use super::{hook_dispatch, host};
 use crate::consts::{SIFT_BIND_SCORE, SIFT_SEG_WBUF_OPEN, SIFT_TBR_EXACT};
 use crate::dispatch::{pg_check_interrupts, pg_mcxt_current, pg_pfree};
 use crate::eval::{bind_plan, sift_plan_set_tidbridge, sift_state_close};
+use crate::eval_abi::CSiftTidBridge;
 use crate::guard::opt_slice;
 use crate::index_access::in_context;
 use crate::index_access::shared_build::BuildShare;
@@ -347,7 +348,7 @@ fn search_listed(
         let found = (|| {
             let query = ptr::from_mut(state.query(&args.query)).cast();
             let plan = bind_plan(state, &[query], SIFT_BIND_SCORE, None, None)?;
-            sift_plan_set_tidbridge(plan, bridge.cast());
+            sift_plan_set_tidbridge(plan, bridge.cast::<CSiftTidBridge>().as_ref());
             let listed = ptr::from_ref(&keys).cast_mut().cast();
             let mut rank = rank_begin(plan, args.limit, Some(row_is_listed), listed)?;
             let ranked = put_ranked(&mut rank, args.limit, rows);
