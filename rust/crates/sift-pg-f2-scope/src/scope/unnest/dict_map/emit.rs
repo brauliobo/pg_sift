@@ -4,9 +4,9 @@ use crate::f2::scope::unnest::dict_map::{
 };
 use crate::f2::scope::unnest::run::abi::*;
 use crate::host::{
-    sift_f2rs_unnest_dict_pair_finish, sift_f2rs_unnest_dict_pair_lookup, sift_f2rs_unnest_gather_1key,
-    sift_f2rs_unnest_gather_u32, sift_gather_width, sift_rs_mask_has_nan, sift_rs_pipe_is_pure, sift_rs_pipe_run_pg,
-    sift_rs_pipe_run_pure, sift_rs_star_probe, sift_un_emit_row_numbers, sift_vec_gather, sift_vec_gather_nan,
+    pipe_is_pure, pipe_run_host, sift_f2rs_unnest_dict_pair_finish, sift_f2rs_unnest_dict_pair_lookup,
+    sift_f2rs_unnest_gather_1key, sift_f2rs_unnest_gather_u32, sift_gather_width, sift_rs_mask_has_nan,
+    sift_rs_star_probe, sift_un_emit_row_numbers, sift_vec_gather, sift_vec_gather_nan,
 };
 use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch, CSiftStrView, CSiftVec, CSiftVecParts};
 use core::mem::size_of;
@@ -506,14 +506,11 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
                 pipe.pre_match[d] = pre_match[d];
             }
         }
-        let res = if sift_rs_pipe_is_pure(u.pipe, ptr::null()) {
-            sift_rs_pipe_run_pure(u.pipe, u.em.out.cast(), (&raw mut u.obs).cast());
-            Ok(())
-        } else {
-            crate::call_host_ptr(|err| {
-                crate::guard::run_ffi(err, || sift_rs_pipe_run_pg(u.pipe, u.em.out.cast(), (&raw mut u.obs).cast()))
-            })
-        };
+        let res =
+            sift_pg_agg_exec::pipe::exec::PipeInput::from_raw(u.pipe, u.em.out, &raw mut u.obs).and_then(|input| {
+                let pure = pipe_is_pure(input.pipe, (*u.pipe).gate.is_null());
+                pipe_run_host(input, pure)
+            });
         if pre_mask != 0 {
             (&mut *u.pipe).pre_mask = 0;
         }

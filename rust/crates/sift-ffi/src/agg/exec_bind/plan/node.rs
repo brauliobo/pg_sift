@@ -118,15 +118,11 @@ pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
     #[cfg(feature = "host-pg")]
     sift_agg_fifo_close: |a0| unsafe { crate::agg::plan::node::misc::sift_agg_fifo_close(a0.cast()) },
     #[cfg(feature = "host-pg")]
-    pipe_is_pure: |a0, a1| crate::agg::plan::node::pipe::exports::pipe_is_pure(a0, a1.cast()),
+    pipe_is_pure: crate::agg::plan::node::pipe::exports::pipe_is_pure,
     #[cfg(feature = "host-pg")]
     sift_agg_vec_col: crate::agg::plan::node::pipe::exports::sift_agg_vec_col,
     #[cfg(feature = "host-pg")]
     sift_agg_vec_fclause: crate::agg::plan::node::pipe::exports::sift_agg_vec_fclause,
-    #[cfg(feature = "host-pg")]
-    sift_rs_pipe_run_pure: |a0, a1, a2| unsafe {
-        crate::agg::plan::node::pipe::exports::sift_rs_pipe_run_pure(a0, a1.cast(), a2.cast())
-    },
     #[cfg(feature = "host-pg")]
     sift_rs_stream_build_spec: |a0, a1| unsafe {
         crate::agg::plan::node::stream::sift_rs_stream_build_spec(a0.cast(), a1)

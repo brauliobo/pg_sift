@@ -9,12 +9,12 @@ use crate::common::{pg_alloc_in, pg_base_type, pg_list_len, pg_list_nth, pg_run_
 use crate::filter::eval::{sift_clause_eval, sift_clause_pred_reach};
 use crate::host::{
     pipe_is_pure, pipe_run_host, pipe_run_host_finish, pipe_run_host_unmatched, sift_agg_result_vec_type,
-    sift_agg_type_native, sift_agg_vec_fclause, sift_rs_pipe_run_pure, sift_series_expand, sift_series_in,
+    sift_agg_type_native, sift_agg_vec_fclause, sift_series_expand, sift_series_in,
 };
 use crate::pipe::payload::sift_agg_pipe_pairs_of;
 use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
+use crate::shared::plan::abi_star::CSiftStarDim;
 use crate::shared::plan::join_series::CSiftSeriesIn;
-use crate::shared::plan::node_pipe::CPipePgArgs;
 use crate::views::{PipeView, SelView};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -26,6 +26,7 @@ use sift_agg_vexpr::pipe::{
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 use sift_planner::join::exec::CSiftSeriesCursor;
@@ -53,66 +54,51 @@ static NO_GATE: SyncGate = SyncGate(CSiftAggPipeGate {
     joined_off: ptr::null(),
     derive_on: ptr::null(),
 });
-#[repr(C)]
-struct PipeSeriesCur {
-    r#in: CSiftSeriesIn,
+type Pipe<'a> = PgRef<'a, CSiftAggPipe>;
+type Batch<'a> = PgRef<'a, CSiftAggPipeBatch>;
+#[derive(Debug)]
+pub struct PipeSeriesCur<'a> {
+    pipe: Pipe<'a>,
+    source: Batch<'a>,
+    input: CSiftSeriesIn,
     cur: CSiftSeriesCursor,
-    nb: *mut CSiftAggPipeBatch,
+    output: Batch<'a>,
 }
-const _: () = assert!(core::mem::size_of::<PipeSeriesCur>() <= 16 * 8);
-pub unsafe fn pipe_series_begin(a: &mut CPipePgArgs) -> Result<(), SiftError> {
-    let p = a.pipe.cast::<CSiftAggPipe>();
-    unsafe {
-        let xs = &(*(*(*p).spec).ext).series;
-        let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
-        let sc = &mut *a.ptr_b.cast::<PipeSeriesCur>();
-        if (*p).series_b.is_null() {
-            (*p).series_b = crate::pipe::payload::batch_new(p, 0)?;
+impl<'a> PipeSeriesCur<'a> {
+    pub fn begin(pipe: Pipe<'a>, source: Batch<'a>) -> Result<Self, SiftError> {
+        let (p, b) = (pipe.as_ptr(), source.as_ptr());
+        unsafe {
+            let ext = (*p).spec.as_ref().and_then(|s| s.ext.as_ref());
+            let Some(ext) = ext.filter(|_| !(*p).series_lo.is_null() && !(*p).series_hi.is_null()) else {
+                return Err(SiftError::invariant("missing series bounds"));
+            };
+            let xs = &ext.series;
+            if (*p).series_b.is_null() {
+                (*p).series_b = crate::pipe::payload::batch_new(p, 0)?;
+            }
+            let output = PgRef::from_raw((*p).series_b).ok_or_else(|| SiftError::invariant("missing series batch"))?;
+            let mut input = sift_series_in(xs.r#type, xs.step, xs.left);
+            input.lo = direct::key_expr_derive(p, (*p).series_lo.cast(), b, (*b).bs)?;
+            input.hi = direct::key_expr_derive(p, (*p).series_hi.cast(), b, (*b).bs)?;
+            input.active = (*(*b).bs).mask.as_ptr();
+            input.n = (*(*b).bs).n_raw;
+            Ok(Self { pipe, source, input, cur: CSiftSeriesCursor::default(), output })
         }
-        sc.nb = (*p).series_b;
-        sc.cur = CSiftSeriesCursor::default();
-        sc.r#in = sift_series_in(xs.r#type, xs.step, xs.left);
-        sc.r#in.lo = direct::key_expr_derive(p, (*p).series_lo.cast(), b, (*b).bs)?;
-        sc.r#in.hi = direct::key_expr_derive(p, (*p).series_hi.cast(), b, (*b).bs)?;
-        sc.r#in.active = (*(*b).bs).mask.as_ptr();
-        sc.r#in.n = (*(*b).bs).n_raw;
-        Ok(())
     }
-}
-pub unsafe fn pipe_reach_groups(a: &mut CPipePgArgs) -> Result<(), SiftError> {
-    let p = a.pipe.cast::<CSiftAggPipe>();
-    unsafe { pg_reach_groups_rs(p, a.ptr_a.cast::<CSiftAggPipeBatch>(), a.flag_a) }
-}
-pub unsafe fn pipe_evaluate_key(a: &mut CPipePgArgs) -> Result<(), SiftError> {
-    let p = a.pipe.cast::<CSiftAggPipe>();
-    unsafe {
-        let b = a.ptr_b.cast::<CSiftAggPipeBatch>();
-        a.ptr_c = direct::key_expr_derive(p, a.ptr_a.cast(), b, (*b).bs)?.cast::<c_void>();
-        Ok(())
-    }
-}
-pub unsafe fn pipe_free_residuals(a: &mut CPipePgArgs) -> Result<(), SiftError> {
-    let p = a.pipe.cast::<CSiftAggPipe>();
-    unsafe { direct::resid_free(&mut *p) }
-}
-pub unsafe fn pipe_series_next(a: &mut CPipePgArgs) -> Result<(), SiftError> {
-    let p = a.pipe.cast::<CSiftAggPipe>();
-    unsafe {
-        {
-            let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
-            let sc = &mut *a.ptr_b.cast::<PipeSeriesCur>();
+    pub fn next_batch(&mut self) -> Result<Option<Batch<'a>>, SiftError> {
+        let (p, b) = (self.pipe.as_ptr(), self.source.as_ptr());
+        unsafe {
             let s = (*p).pay_slot[PIPE_SERIES_DIM] as usize;
-            let nb = &mut *sc.nb;
+            let nb = &mut *self.output.as_ptr();
             let valid_ptr = nb.valid.add(s * VEC_WORDS);
             let m = sift_series_expand(
-                &sc.r#in,
-                &mut sc.cur,
+                &self.input,
+                &mut self.cur,
                 (*p).series_row,
                 (*nb.data.add(s)).cast::<i64>(),
                 valid_ptr,
                 VEC_LEN as u32,
             );
-            a.ptr_c = ptr::null_mut();
             if m > 0 {
                 check_interrupts()?;
                 sift_agg_pipe_pairs_of(p, nb, b, (*p).nfact, (*p).series_row, m);
@@ -131,70 +117,74 @@ pub unsafe fn pipe_series_next(a: &mut CPipePgArgs) -> Result<(), SiftError> {
                     typlen: 0,
                     typbyval: false,
                 })?;
-                a.ptr_c = sc.nb.cast::<c_void>();
+                return Ok(Some(self.output));
             }
-            Ok(())
+            Ok(None)
         }
     }
 }
-pub unsafe fn pipe_filter_residual_head(a: &mut CPipePgArgs) -> Result<(), SiftError> {
-    let p = a.pipe.cast::<CSiftAggPipe>();
+pub fn pipe_filter_residual(
+    pipe: Pipe<'_>,
+    batch: Batch<'_>,
+    slot: i32,
+    limit: Option<i32>,
+    copy: bool,
+) -> Result<u16, SiftError> {
+    let b = batch.as_ptr();
     unsafe {
-        let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
         let mut reach: CSiftBatchSel = FromZeros::new_zeroed();
-        let target = if true && a.flag_a {
+        let target = if copy {
             reach.mask = (*(*b).bs).mask;
             reach.n_raw = (*(*b).bs).n_raw;
             &raw mut reach
         } else {
             (*b).bs
         };
-        direct::resid_filter(p, b, target, a.i32_a, a.i32_b, true)?;
+        direct::resid_filter(pipe.as_ptr(), b, target, slot, limit.unwrap_or(0), limit.is_some())?;
         let target = &mut *target;
         let (act, all) = sift_agg_vexpr::pipe::count_active(&target.mask, target.n_raw);
         target.n_active = act;
         target.all_active = all;
         target.has_sel = false;
-        a.u32_a = u32::from(act);
-        Ok(())
+        Ok(act)
     }
 }
-pub unsafe fn pipe_filter_residual(a: &mut CPipePgArgs) -> Result<(), SiftError> {
-    let p = a.pipe.cast::<CSiftAggPipe>();
+#[derive(Debug)]
+pub enum Gate<'a> {
+    Column(i32),
+    Expression(Batch<'a>),
+    LateRow,
+    Exists,
+}
+pub fn pipe_raise_gate(pipe: Pipe<'_>, gate: Gate<'_>) -> Result<(), SiftError> {
+    let p = pipe.as_ptr();
     unsafe {
-        let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
-        let target = (*b).bs;
-        direct::resid_filter(p, b, target, a.i32_a, a.i32_b, false)?;
-        let target = &mut *target;
-        let (act, all) = sift_agg_vexpr::pipe::count_active(&target.mask, target.n_raw);
-        target.n_active = act;
-        target.all_active = all;
-        target.has_sel = false;
-        a.u32_a = u32::from(act);
-        Ok(())
+        match gate {
+            Gate::Column(col) => direct::gate_raise(p, col),
+            Gate::Expression(batch) => direct::gate_raise_expression(p, batch.as_ptr().cast()),
+            Gate::LateRow => direct::gate_raise_late_row(p),
+            Gate::Exists => direct::gate_raise_exists(p),
+        }
     }
 }
-pub unsafe fn pipe_raise_gate(a: &mut CPipePgArgs) -> Result<(), SiftError> {
-    let p = a.pipe.cast::<CSiftAggPipe>();
-    unsafe { direct::gate_raise(p, a.i32_a) }
+pub fn pipe_evaluate_key<'a>(
+    pipe: Pipe<'a>,
+    batch: Batch<'a>,
+    d: usize,
+    k: usize,
+) -> Result<Option<PgRef<'a, CSiftVec>>, SiftError> {
+    let (p, b) = (pipe.as_ptr(), batch.as_ptr());
+    unsafe {
+        let key = (*p).kexpr[d][k];
+        if key.is_null() {
+            return Ok(None);
+        }
+        Ok(PgRef::from_raw(direct::key_expr_derive(p, key.cast(), b, (*b).bs)?))
+    }
 }
-pub unsafe fn pipe_raise_expression_gate(a: &mut CPipePgArgs) -> Result<(), SiftError> {
-    let p = a.pipe.cast::<CSiftAggPipe>();
-    unsafe { direct::gate_raise_expression(p, a.ptr_a.cast()) }
+pub fn pipe_free_residuals(pipe: Pipe<'_>) -> Result<(), SiftError> {
+    unsafe { direct::resid_free(&mut *pipe.as_ptr()) }
 }
-pub unsafe fn pipe_raise_late_row(a: &mut CPipePgArgs) -> Result<(), SiftError> {
-    let p = a.pipe.cast::<CSiftAggPipe>();
-    unsafe { direct::gate_raise_late_row(p) }
-}
-pub unsafe fn pipe_raise_exists(a: &mut CPipePgArgs) -> Result<(), SiftError> {
-    let p = a.pipe.cast::<CSiftAggPipe>();
-    unsafe { direct::gate_raise_exists(p) }
-}
-pub unsafe fn pipe_check_filter_raises(a: &mut CPipePgArgs) -> Result<(), SiftError> {
-    let p = a.pipe.cast::<CSiftAggPipe>();
-    unsafe { pg_check_filter_raises_rs(p, a.ptr_a.cast::<CSiftAggPipeBatch>()) }
-}
-
 #[inline]
 pub unsafe fn bind_batch_vecs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch) {
     unsafe {
@@ -259,7 +249,8 @@ fn init_null_joined_vec(
         Ok(())
     }
 }
-pub unsafe fn pg_check_filter_raises_rs(p: *mut CSiftAggPipe, b: *mut CSiftAggPipeBatch) -> Result<(), SiftError> {
+pub fn pipe_check_filter_raises(pipe: Pipe<'_>, batch: Batch<'_>) -> Result<(), SiftError> {
+    let (p, b) = (pipe.as_ptr(), batch.as_ptr());
     unsafe {
         let Some(sp) = (*p).spec.as_ref() else {
             return Ok(());
@@ -329,11 +320,8 @@ pub unsafe fn pg_check_filter_raises_rs(p: *mut CSiftAggPipe, b: *mut CSiftAggPi
         Ok(())
     }
 }
-pub unsafe fn pg_reach_groups_rs(
-    p: *mut CSiftAggPipe,
-    b: *mut CSiftAggPipeBatch,
-    rowwise: bool,
-) -> Result<(), SiftError> {
+pub fn pipe_reach_groups(pipe: Pipe<'_>, batch: Batch<'_>, rowwise: bool) -> Result<(), SiftError> {
+    let (p, b) = (pipe.as_ptr(), batch.as_ptr());
     unsafe {
         let bs = &*(*b).bs;
         let sel = SelView::new(bs);
@@ -633,33 +621,62 @@ pub unsafe extern "C" fn sift_agg_pipe_eval_expr(p: *mut CSiftAggPipe, b: *mut C
         del_res
     });
 }
+#[derive(Clone, Copy, Debug)]
+pub struct PipeInput<'a> {
+    pub pipe: PgRef<'a, CSiftAggPipe>,
+    pub fact: &'a [Option<PgRef<'a, CSiftVec>>],
+    pub selection: PgRef<'a, CSiftBatchSel>,
+}
+impl<'a> PipeInput<'a> {
+    /// # Safety
+    /// The live pipe, its nfact readable vector slots and writable selection belong to this run.
+    pub unsafe fn from_raw(
+        p: *mut CSiftAggPipe,
+        fact: *const *mut CSiftVec,
+        bs: *mut CSiftBatchSel,
+    ) -> Result<Self, SiftError> {
+        unsafe {
+            let pipe = PgRef::from_raw(p).ok_or_else(|| SiftError::invariant("missing pipe"))?;
+            let selection = PgRef::from_raw(bs).ok_or_else(|| SiftError::invariant("missing pipe selection"))?;
+            let fact = opt_slice(fact.cast::<Option<PgRef<'a, CSiftVec>>>(), (*p).nfact.max(0) as usize);
+            Ok(Self { pipe, fact, selection })
+        }
+    }
+}
 pub unsafe fn pipe_run_inner(
     p: *mut CSiftAggPipe,
     fact: *const *mut CSiftVec,
     bs: *mut CSiftBatchSel,
 ) -> Result<(), SiftError> {
     unsafe {
-        let pure = pipe_is_pure(&*p, (&raw const NO_GATE.0).cast::<c_void>());
-        if pure {
-            sift_rs_pipe_run_pure(p, fact.cast::<c_void>(), bs.cast::<c_void>());
-            Ok(())
-        } else {
-            pipe_run_host(p, fact as usize, bs as usize)
-        }
+        let input = PipeInput::from_raw(p, fact, bs)?;
+        let pure = pipe_is_pure(input.pipe, ptr::eq((*p).gate, &raw const NO_GATE.0));
+        pipe_run_host(input, pure)
     }
 }
 pub unsafe extern "C" fn sift_agg_pipe_run(p: *mut CSiftAggPipe, fact: *const *mut CSiftVec, bs: *mut CSiftBatchSel) {
     unsafe {
-        if pipe_is_pure(&*p, (&raw const NO_GATE.0).cast::<c_void>()) {
-            sift_rs_pipe_run_pure(p, fact.cast::<c_void>(), bs.cast::<c_void>());
+        let input = PipeInput::from_raw(p, fact, bs);
+        if let Ok(input) = &input
+            && pipe_is_pure(input.pipe, ptr::eq((*p).gate, &raw const NO_GATE.0))
+        {
+            let _ = pipe_run_host(*input, true);
             return;
         }
-        pg_run_void(|| pipe_run_host(p, fact as usize, bs as usize));
+        pg_run_void(|| pipe_run_host(input?, false));
     }
 }
 pub unsafe extern "C" fn sift_agg_pipe_unmatched(p: *mut CSiftAggPipe, d: c_int, dim: *const c_void) {
-    pg_run_void(|| pipe_run_host_unmatched(p, d.max(0) as usize, dim as usize));
+    pg_run_void(|| unsafe {
+        let pipe = PgRef::from_raw(p).ok_or_else(|| SiftError::invariant("missing pipe"))?;
+        let dim = PgRef::from_raw(dim.cast::<CSiftStarDim>())
+            .ok_or_else(|| SiftError::invariant("missing unmatched dimension"))?;
+        pipe_run_host_unmatched(pipe, d.max(0) as usize, dim)
+    });
 }
 pub unsafe extern "C" fn sift_agg_pipe_finish(p: *mut CSiftAggPipe) {
-    pg_run_void(|| pipe_run_host_finish(p));
+    pg_run_void(|| {
+        let pipe = unsafe { PgRef::from_raw(p) }.ok_or_else(|| SiftError::invariant("missing pipe"))?;
+        pipe_run_host_finish(pipe)
+    });
 }

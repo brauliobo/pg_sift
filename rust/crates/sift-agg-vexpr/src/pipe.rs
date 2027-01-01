@@ -285,7 +285,6 @@ pub struct DimMeta {
     pub gate_key_col: i32,
     pub gate_first_on: u32,
     pub gate_first_col_on: i32,
-    pub dim_ptr: usize,
 }
 
 /// Abstract host for running the star-join execution pipeline in safe Rust.
@@ -293,65 +292,85 @@ pub struct DimMeta {
 /// thread-safe cloned compute-thread execution (no `PG_TRY`, no `palloc`).
 pub trait PipeHost {
     type Err;
+    type Batch: Copy;
+    type Dimension: Copy;
+    type Input;
+    type Cursor;
+    type Series;
+
+    fn dimension(&self, d: usize) -> Option<Self::Dimension>;
 
     fn pipe_meta(&self) -> PipeMeta;
     fn dim_meta(&self, d: usize) -> DimMeta;
-    fn batch_n_active(&self, b: usize) -> u16;
-    fn batch_n_raw(&self, b: usize) -> u16;
-    fn batch_is_lvl0(&self, b: usize) -> bool;
+    fn batch_n_active(&self, b: Self::Batch) -> u16;
+    fn batch_n_raw(&self, b: Self::Batch) -> u16;
 
-    fn init_lvl0_fact(&mut self, fact: usize, bs: usize) -> Result<usize, Self::Err>;
-    fn series_begin(&mut self, b: usize) -> Result<usize, Self::Err>;
-    fn series_next(&mut self, b: usize, cur: usize) -> Result<usize, Self::Err>;
-    fn series_end(&mut self, cur: usize);
+    fn init_lvl0_fact(&mut self, input: Self::Input) -> Result<Self::Batch, Self::Err>;
+    fn series_begin(&mut self, b: Self::Batch) -> Result<Self::Series, Self::Err>;
+    fn series_next(&mut self, series: &mut Self::Series) -> Result<Option<Self::Batch>, Self::Err>;
 
     fn resid_has(&self, slot: i32) -> bool;
-    fn resid_filter_head(&mut self, slot: i32, limit: i32, b: usize, reach_copy_only: bool) -> Result<u16, Self::Err>;
-    fn resid_filter(&mut self, slot: i32, b: usize) -> Result<u16, Self::Err>;
+    fn resid_filter_head(
+        &mut self,
+        slot: i32,
+        limit: i32,
+        b: Self::Batch,
+        reach_copy_only: bool,
+    ) -> Result<u16, Self::Err>;
+    fn resid_filter(&mut self, slot: i32, b: Self::Batch) -> Result<u16, Self::Err>;
 
     fn gate_raise(&mut self, col: i32) -> Result<(), Self::Err>;
-    fn gate_raise_jexpr(&mut self, b: usize) -> Result<(), Self::Err>;
+    fn gate_raise_jexpr(&mut self, b: Self::Batch) -> Result<(), Self::Err>;
     fn throw_late_row(&mut self) -> Result<(), Self::Err>;
     fn throw_exists_err(&mut self) -> Result<(), Self::Err>;
 
-    fn semi_once(&mut self, b: usize) -> u16;
-    fn check_filter_raises(&mut self, b: usize) -> Result<(), Self::Err>;
-    fn reach_groups_eval_and_update(&mut self, b: usize, rowwise: bool) -> Result<(), Self::Err>;
+    fn semi_once(&mut self, b: Self::Batch) -> u16;
+    fn check_filter_raises(&mut self, b: Self::Batch) -> Result<(), Self::Err>;
+    fn reach_groups_eval_and_update(&mut self, b: Self::Batch, rowwise: bool) -> Result<(), Self::Err>;
 
-    fn found_apply(&mut self, d: usize, b: usize) -> u16;
-    fn null_payload(&mut self, d: usize, b: usize);
+    fn found_apply(&mut self, d: usize, b: Self::Batch) -> u16;
+    fn null_payload(&mut self, d: usize, b: Self::Batch);
 
     /// Evaluates key expressions (if any), fills `SiftStarProbe`, and runs `restrict_part` if `nparts > 1`.
-    /// Returns `(probe_token, active_count)`.
-    fn probe_prepare(&mut self, d: usize, b: usize) -> Result<(usize, u16), Self::Err>;
-    fn probe_release(&mut self, probe_tok: usize);
+    fn probe_prepare(&mut self, d: usize, b: Self::Batch) -> Result<u16, Self::Err>;
 
     /// Runs direct probe + apply + mark + count_active + payload gather for unique/filtering dim.
     /// `use_pre` uses `gather_pre_match` instead of `sift_star_probe`.
     /// Returns `true` if `stage(d + 1, b)` should proceed.
-    fn probe_direct(&mut self, d: usize, b: usize, probe_tok: usize, use_pre: bool) -> bool;
+    fn probe_direct(&mut self, d: usize, b: Self::Batch, use_pre: bool) -> bool;
 
     /// Multi-match / ON-condition expansion cursor lifecycle.
-    fn expand_begin(&mut self, d: usize, probe_tok: usize) -> usize;
+    fn expand_begin(&mut self, d: usize) -> Self::Cursor;
     fn expand_next(
         &mut self,
         d: usize,
-        b: usize,
-        probe_tok: usize,
-        cur_tok: usize,
+        b: Self::Batch,
+        cur: &mut Self::Cursor,
         mark_and_skip: bool,
         dst_idx: &mut [u32; VEC_LEN],
-    ) -> (u32, usize);
-    fn expand_end(&mut self, cur_tok: usize);
+    ) -> Option<(u32, Self::Batch)>;
 
     /// Accumulates `hit[idx[i]] |= (nb->own.mask bit i)` and marks matched dim rows if requested.
-    fn expand_on_record_hits(&mut self, d: usize, nb: usize, m: u32, idx: &[u32], hit: &mut [u8], mark_matched: bool);
+    fn expand_on_record_hits(
+        &mut self,
+        d: usize,
+        nb: Self::Batch,
+        m: u32,
+        idx: &[u32],
+        hit: &mut [u8],
+        mark_matched: bool,
+    );
     /// Applies SEMI/ANTI filter from `hit` to `b->bs` and returns new `n_active`.
-    fn expand_on_filter_rows(&mut self, b: usize, n: u32, hit: &[u8], want: bool) -> u16;
+    fn expand_on_filter_rows(&mut self, b: Self::Batch, n: u32, hit: &[u8], want: bool) -> u16;
     /// Builds pairs batch for unmatched fact rows of LEFT/FULL ON-condition join.
-    fn expand_on_unmatched_batch(&mut self, d: usize, b: usize, probe_tok: usize, hit: &[u8]) -> usize;
+    fn expand_on_unmatched_batch(&mut self, d: usize, b: Self::Batch, hit: &[u8]) -> Option<Self::Batch>;
 
-    fn unmatched_next(&mut self, d: usize, dim_ptr: usize, next_pos: &mut u32) -> usize;
+    fn unmatched_next(
+        &mut self,
+        d: usize,
+        dim: Self::Dimension,
+        next_pos: &mut u32,
+    ) -> Result<Option<Self::Batch>, Self::Err>;
     fn finish_free_resid(&mut self) -> Result<(), Self::Err>;
 }
 
@@ -361,7 +380,7 @@ fn reach_raising<H: PipeHost>(
     slot: i32,
     first: u32,
     first_col: i32,
-    b: usize,
+    b: H::Batch,
 ) -> Result<(), H::Err> {
     if !pm.has_gate_raise || h.batch_n_active(b) == 0 || first == 0 {
         return Ok(());
@@ -373,7 +392,7 @@ fn reach_raising<H: PipeHost>(
     Ok(())
 }
 
-fn pairs_pass<H: PipeHost>(h: &mut H, pm: &PipeMeta, b: usize) -> Result<bool, H::Err> {
+fn pairs_pass<H: PipeHost>(h: &mut H, pm: &PipeMeta, b: H::Batch) -> Result<bool, H::Err> {
     if h.resid_has(PIPE_RESID_JOIN) {
         reach_raising(h, pm, PIPE_RESID_JOIN, pm.gate_first_join, pm.gate_first_col_join, b)?;
         let _ = h.resid_filter(PIPE_RESID_JOIN, b)?;
@@ -387,7 +406,7 @@ fn pairs_pass<H: PipeHost>(h: &mut H, pm: &PipeMeta, b: usize) -> Result<bool, H
     Ok(h.batch_n_active(b) > 0)
 }
 
-fn pairs_reach<H: PipeHost>(h: &mut H, pm: &PipeMeta, dm: &DimMeta, b: usize) -> Result<bool, H::Err> {
+fn pairs_reach<H: PipeHost>(h: &mut H, pm: &PipeMeta, dm: &DimMeta, b: H::Batch) -> Result<bool, H::Err> {
     if dm.resid_below == 0 {
         return Ok(true);
     }
@@ -398,7 +417,7 @@ fn pairs_reach<H: PipeHost>(h: &mut H, pm: &PipeMeta, dm: &DimMeta, b: usize) ->
     Ok(active > 0)
 }
 
-fn reach_groups<H: PipeHost>(h: &mut H, pm: &PipeMeta, b: usize) -> Result<(), H::Err> {
+fn reach_groups<H: PipeHost>(h: &mut H, pm: &PipeMeta, b: H::Batch) -> Result<(), H::Err> {
     if pm.has_gate_raise_jexpr {
         h.gate_raise_jexpr(b)?;
     }
@@ -415,75 +434,32 @@ fn reach_groups<H: PipeHost>(h: &mut H, pm: &PipeMeta, b: usize) -> Result<(), H
     h.reach_groups_eval_and_update(b, rowwise)
 }
 
-fn expand_plain<H: PipeHost>(
-    h: &mut H,
-    pm: &PipeMeta,
-    d: usize,
-    dm: &DimMeta,
-    b: usize,
-    probe_tok: usize,
-) -> Result<(), H::Err> {
-    let cur = h.expand_begin(d, probe_tok);
+fn expand_plain<H: PipeHost>(h: &mut H, pm: &PipeMeta, d: usize, b: H::Batch) -> Result<(), H::Err> {
+    let mut cur = h.expand_begin(d);
     let mut idx = [0u32; VEC_LEN];
-    let mut res = Ok(());
-    loop {
-        let (m, nb) = h.expand_next(d, b, probe_tok, cur, true, &mut idx);
-        if m == 0 {
-            break;
-        }
-        if nb != 0
-            && let Err(e) = stage(h, pm, d + 1, nb)
-        {
-            res = Err(e);
-            break;
-        }
+    while let Some((_, nb)) = h.expand_next(d, b, &mut cur, true, &mut idx) {
+        stage(h, pm, d + 1, nb)?;
     }
-    h.expand_end(cur);
-    let _ = dm;
-    res
+    Ok(())
 }
 
-fn expand_on<H: PipeHost>(
-    h: &mut H,
-    pm: &PipeMeta,
-    d: usize,
-    dm: &DimMeta,
-    b: usize,
-    probe_tok: usize,
-) -> Result<(), H::Err> {
+fn expand_on<H: PipeHost>(h: &mut H, pm: &PipeMeta, d: usize, dm: &DimMeta, b: H::Batch) -> Result<(), H::Err> {
     let filters = mode_filters(dm.mode);
     let only_marks = mode_only_marks(dm.mode);
     let n_raw = h.batch_n_raw(b) as usize;
     let mut hit = vec![0u8; n_raw];
     let mut idx = [0u32; VEC_LEN];
-    let cur = h.expand_begin(d, probe_tok);
-    let mut loop_res = Ok(());
-
-    loop {
-        let (m, nb) = h.expand_next(d, b, probe_tok, cur, false, &mut idx);
-        if m == 0 {
-            break;
-        }
-        if let Err(e) = reach_raising(h, pm, d as i32, dm.gate_first_on, dm.gate_first_col_on, nb) {
-            loop_res = Err(e);
-            break;
-        }
-        if let Err(e) = h.resid_filter(d as i32, nb) {
-            loop_res = Err(e);
-            break;
-        }
-        h.expand_on_record_hits(d, nb, m, &idx[..m as usize], &mut hit, dm.has_matched);
-        if !filters
-            && !only_marks
-            && let Err(e) = stage(h, pm, d + 1, nb)
-        {
-            loop_res = Err(e);
-            break;
+    {
+        let mut cur = h.expand_begin(d);
+        while let Some((m, nb)) = h.expand_next(d, b, &mut cur, false, &mut idx) {
+            reach_raising(h, pm, d as i32, dm.gate_first_on, dm.gate_first_col_on, nb)?;
+            h.resid_filter(d as i32, nb)?;
+            h.expand_on_record_hits(d, nb, m, &idx[..m as usize], &mut hit, dm.has_matched);
+            if !filters && !only_marks {
+                stage(h, pm, d + 1, nb)?;
+            }
         }
     }
-    h.expand_end(cur);
-    loop_res?;
-
     if filters {
         let want = dm.mode == JMODE_SEMI_EQUI;
         let active = h.expand_on_filter_rows(b, n_raw as u32, &hit, want);
@@ -494,15 +470,14 @@ fn expand_on<H: PipeHost>(
         return Ok(());
     }
     if mode_keeps_fact(dm.mode) {
-        let nb = h.expand_on_unmatched_batch(d, b, probe_tok, &hit);
-        if nb != 0 {
+        if let Some(nb) = h.expand_on_unmatched_batch(d, b, &hit) {
             stage(h, pm, d + 1, nb)?;
         }
     }
     Ok(())
 }
 
-pub(crate) fn stage<H: PipeHost>(h: &mut H, pm: &PipeMeta, d: usize, b: usize) -> Result<(), H::Err> {
+pub(crate) fn stage<H: PipeHost>(h: &mut H, pm: &PipeMeta, d: usize, b: H::Batch) -> Result<(), H::Err> {
     if h.batch_n_active(b) == 0 {
         return Ok(());
     }
@@ -556,71 +531,49 @@ pub(crate) fn stage<H: PipeHost>(h: &mut H, pm: &PipeMeta, d: usize, b: usize) -
     }
 
     if ((pm.pre_mask >> d) & 1) != 0 {
-        if h.probe_direct(d, b, 0, true) {
+        if h.probe_direct(d, b, true) {
             stage(h, pm, d + 1, b)?;
         }
         return Ok(());
     }
 
-    let (probe_tok, active) = h.probe_prepare(d, b)?;
-    if active == 0 {
-        h.probe_release(probe_tok);
+    if h.probe_prepare(d, b)? == 0 {
         return Ok(());
     }
-    let res = if h.resid_has(d as i32) {
-        expand_on(h, pm, d, &dm, b, probe_tok)
+    if h.resid_has(d as i32) {
+        expand_on(h, pm, d, &dm, b)
     } else if !dm.unique_keys && !mode_filters(dm.mode) {
-        expand_plain(h, pm, d, &dm, b, probe_tok)
-    } else if h.probe_direct(d, b, probe_tok, false) {
+        expand_plain(h, pm, d, b)
+    } else if h.probe_direct(d, b, false) {
         stage(h, pm, d + 1, b)
     } else {
         Ok(())
-    };
-    h.probe_release(probe_tok);
-    res
+    }
 }
 
 /// Entrypoint for `sift_agg_pipe_run`.
-pub fn run_pipe<H: PipeHost>(h: &mut H, fact: usize, bs: usize) -> Result<(), H::Err> {
+pub fn run_pipe<H: PipeHost>(h: &mut H, input: H::Input) -> Result<(), H::Err> {
     let pm = h.pipe_meta();
-    let b = h.init_lvl0_fact(fact, bs)?;
+    let b = h.init_lvl0_fact(input)?;
     if pm.has_series {
         if h.batch_n_active(b) == 0 {
             return Ok(());
         }
-        let cur = h.series_begin(b)?;
-        let mut res = Ok(());
-        loop {
-            match h.series_next(b, cur) {
-                Ok(nb) if nb != 0 => {
-                    if let Err(e) = stage(h, &pm, 0, nb) {
-                        res = Err(e);
-                        break;
-                    }
-                }
-                Ok(_) => break,
-                Err(e) => {
-                    res = Err(e);
-                    break;
-                }
-            }
+        let mut series = h.series_begin(b)?;
+        while let Some(nb) = h.series_next(&mut series)? {
+            stage(h, &pm, 0, nb)?;
         }
-        h.series_end(cur);
-        res
+        Ok(())
     } else {
         stage(h, &pm, 0, b)
     }
 }
 
 /// Entrypoint for `sift_agg_pipe_unmatched`.
-pub fn run_unmatched<H: PipeHost>(h: &mut H, d: usize, dim_ptr: usize) -> Result<(), H::Err> {
+pub fn run_unmatched<H: PipeHost>(h: &mut H, d: usize, dim: H::Dimension) -> Result<(), H::Err> {
     let pm = h.pipe_meta();
     let mut next_pos = 0u32;
-    loop {
-        let nb = h.unmatched_next(d, dim_ptr, &mut next_pos);
-        if nb == 0 {
-            break;
-        }
+    while let Some(nb) = h.unmatched_next(d, dim, &mut next_pos)? {
         stage(h, &pm, d + 1, nb)?;
     }
     Ok(())
@@ -631,8 +584,11 @@ pub fn run_finish<H: PipeHost>(h: &mut H) -> Result<(), H::Err> {
     let pm = h.pipe_meta();
     for d in 0..pm.stop_dim {
         let dm = h.dim_meta(d);
-        if dm.has_matched && ((pm.held_mask >> d) & 1) == 0 {
-            run_unmatched(h, d, dm.dim_ptr)?;
+        if dm.has_matched
+            && ((pm.held_mask >> d) & 1) == 0
+            && let Some(dim) = h.dimension(d)
+        {
+            run_unmatched(h, d, dim)?;
         }
     }
     h.finish_free_resid()

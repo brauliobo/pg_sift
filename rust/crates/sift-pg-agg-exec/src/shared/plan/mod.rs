@@ -23,7 +23,6 @@ pub mod node_exec;
 #[cfg(feature = "host-pg")]
 pub mod node_gpu;
 #[cfg(feature = "host-pg")]
-pub mod node_pipe;
 #[cfg(feature = "host-pg")]
 pub mod node_stream;
 #[cfg(feature = "host-pg")]

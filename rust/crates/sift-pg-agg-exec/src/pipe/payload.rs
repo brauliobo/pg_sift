@@ -8,11 +8,11 @@ use crate::shared::plan::abi_star::CSiftStarDim;
 use crate::views::PipeView;
 use core::mem::{align_of, size_of};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SSC_STR;
 use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) unsafe fn batch_new(p: *mut CSiftAggPipe, own_from: i32) -> Result<*mut CSiftAggPipeBatch, SiftError> {
     unsafe {
@@ -47,13 +47,10 @@ pub(crate) unsafe fn level_of(p: *mut CSiftAggPipe, l: i32) -> Result<*mut CSift
         Ok(p.lvl[idx])
     }
 }
-pub unsafe fn sift_rs_agg_pipe_level_of(
-    p: *mut CSiftAggPipe,
-    l: i32,
-    out: *mut *mut CSiftAggPipeBatch,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::common::status(level_of(p, l).map(|batch| *out = batch), err) }
+pub fn pipe_level(pipe: PgRef<'_, CSiftAggPipe>, level: i32) -> Result<PgRef<'_, CSiftAggPipeBatch>, SiftError> {
+    unsafe {
+        PgRef::from_raw(level_of(pipe.as_ptr(), level)?).ok_or_else(|| SiftError::invariant("missing pipe batch"))
+    }
 }
 pub unsafe fn sift_agg_pipe_gather_payload(
     p: *mut CSiftAggPipe,

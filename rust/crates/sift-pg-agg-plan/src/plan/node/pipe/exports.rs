@@ -1,11 +1,14 @@
+use super::CSiftStarDim;
 use super::{PipeBridge, SAGG_ARG_MAX, SAGG_ARG_MIN, agg_is_gen, agg_kind_reads_col, stop_dim_of};
 use crate::plan::abi::star::SIFT_STAR_MAX_KEYS;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_vexpr::pipe::{PIPE_MAX_DIMS, run_finish, run_pipe};
+use sift_agg_vexpr::pipe::{PIPE_MAX_DIMS, run_finish, run_pipe, run_unmatched};
+use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggPipe, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_agg_exec::pipe::exec::PipeInput;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_vec::VEC_WORDS;
 pub unsafe extern "C" fn sift_agg_pipe_dim_slot(p: *const CSiftAggPipe, dim: c_int, pay: c_int) -> c_int {
     unsafe { (&*p).pay_slot[dim as usize] + pay }
@@ -96,39 +99,37 @@ pub unsafe extern "C" fn sift_agg_vec_fclause(spec: *const CSiftAggSpec, v: c_in
         0
     }
 }
-pub unsafe fn sift_rs_pipe_run_pure(pipe: *mut CSiftAggPipe, fact: *const sift_abi::PgNode, bs: *mut sift_abi::PgNode) {
-    let mut host = PipeBridge::new(pipe, false);
-    let _ = run_pipe(&mut host, fact as usize, bs as usize);
-}
-pub unsafe fn sift_rs_pipe_run_pg(
-    pipe: *mut CSiftAggPipe,
-    fact: *const sift_abi::PgNode,
-    bs: *mut sift_abi::PgNode,
-) -> Result<(), sift_host::SiftError> {
-    let mut host = PipeBridge::new(pipe, true);
-    run_pipe(&mut host, fact as usize, bs as usize)
-}
-pub unsafe fn sift_rs_pipe_finish(pipe: *mut CSiftAggPipe, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut host = PipeBridge::new(pipe, true);
-            run_finish(&mut host)
-        })
+pub fn pipe_run_host(input: PipeInput<'_>, pure: bool) -> Result<(), SiftError> {
+    let host = &mut PipeBridge::new(input.pipe, !pure);
+    if input.fact.len() != host.p().nfact.max(0) as usize {
+        return Err(SiftError::invariant("pipe fact width mismatch"));
     }
+    run_pipe(host, (input.fact, input.selection))
+}
+pub fn pipe_run_host_finish(pipe: PgRef<'_, CSiftAggPipe>) -> Result<(), SiftError> {
+    run_finish(&mut PipeBridge::new(pipe, true))
+}
+pub fn pipe_run_host_unmatched(
+    pipe: PgRef<'_, CSiftAggPipe>,
+    d: usize,
+    dim: PgRef<'_, CSiftStarDim>,
+) -> Result<(), SiftError> {
+    run_unmatched(&mut PipeBridge::new(pipe, true), d, dim)
 }
 #[inline]
-pub fn pipe_is_pure(p: &CSiftAggPipe, no_gate_ptr: *const sift_abi::PgNode) -> bool {
+pub fn pipe_is_pure(pipe: PgRef<'_, CSiftAggPipe>, no_gate: bool) -> bool {
+    let p = unsafe { &*pipe.as_ptr() };
     if p.sink.is_null()
         || !p.group.is_null()
         || !p.rows.is_null()
         || !p.resid.is_null()
         || p.njoined > 0
         || !p.series_lo.is_null()
-        || !ptr::eq(p.gate.cast(), no_gate_ptr)
+        || !no_gate
     {
         return false;
     }
-    let sd = stop_dim_of(p);
+    let sd = stop_dim_of(pipe);
     for d in 0..sd.min(PIPE_MAX_DIMS) {
         for k in 0..SIFT_STAR_MAX_KEYS {
             if !p.kexpr[d][k].is_null() {
@@ -137,7 +138,4 @@ pub fn pipe_is_pure(p: &CSiftAggPipe, no_gate_ptr: *const sift_abi::PgNode) -> b
         }
     }
     true
-}
-pub unsafe fn sift_rs_pipe_is_pure(p: *const CSiftAggPipe, no_gate: *const sift_abi::PgNode) -> bool {
-    unsafe { p.as_ref() }.is_some_and(|pr| pipe_is_pure(pr, no_gate))
 }

@@ -2,7 +2,7 @@ use crate::f2::scope::unnest::dict_map::dict_close_inner;
 use crate::f2::scope::unnest::format1::column_index;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::rows::xtest_close_inner;
-use crate::host::{path_recheck_rows, sift_agg_vec_col, sift_rs_pipe_finish};
+use crate::host::{path_recheck_rows, pipe_run_host_finish, sift_agg_vec_col};
 use crate::shared::{CColDef, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftVec, CSiftVecParts};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -367,8 +367,8 @@ pub unsafe fn sift_f2_unnest_close(u_ptr: *mut UnRun) {
         }
         if !u.star.is_null() {
             sift_agg_star_scan_end(u.star.cast(), u.pipe.cast());
-        } else if !u.pipe.is_null() {
-            let _ = crate::call_host_ptr(|eb| sift_rs_pipe_finish(u.pipe, eb));
+        } else if let Some(pipe) = sift_pg_base::pg::borrow::PgRef::from_raw(u.pipe) {
+            let _ = pipe_run_host_finish(pipe);
         }
         sift_agg_vet_end((&raw mut u.vet).cast());
         crate::host::sift_agg_vis_free(u.vis.as_mut_ptr().cast());

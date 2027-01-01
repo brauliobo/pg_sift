@@ -42,10 +42,9 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_gpu_zone_domain(typid: u32) -> bool;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_agg_linear(spec_ptr: *const crate::abi::spec::CSiftAggSpec, a_ptr: *const crate::abi::spec::CSiftAggCall, lin_ptr: *mut crate::group::cube_approx::CSiftAggLinear) -> bool;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_fifo_close(f: *mut core::ffi::c_void);
-    #[cfg(feature = "host-pg")] [] safe fn pipe_is_pure(p: &crate::abi::spec::CSiftAggPipe, no_gate_ptr: *const core::ffi::c_void) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn pipe_is_pure(p: sift_pg_base::pg::borrow::PgRef<'_, crate::abi::spec::CSiftAggPipe>, no_gate: bool) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_vec_col(spec: *const crate::abi::spec::CSiftAggSpec, v: core::ffi::c_int) -> *const crate::shared::exec_vexpr_expr_str::CSiftAggCol;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_vec_fclause(spec: *const crate::abi::spec::CSiftAggSpec, v: core::ffi::c_int) -> core::ffi::c_int;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_rs_pipe_run_pure(pipe: *mut crate::abi::spec::CSiftAggPipe, fact: *const core::ffi::c_void, bs: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_stream_build_spec(ctx: *mut core::ffi::c_void, ok_out: *mut bool) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_stream_upper_paths(ctx: *mut core::ffi::c_void) -> Result<(), sift_host::SiftError>;
 }

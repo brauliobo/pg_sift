@@ -297,8 +297,7 @@ pub use sift_pg_agg_plan::plan::node::datum::{
     native_datum_res, sift_agg_key_generic, sift_agg_native_datum, sift_agg_result_vec_type, sift_agg_type_native,
 };
 pub use sift_pg_agg_plan::plan::node::pipe::exports::{
-    sift_agg_pipe_semi_reset, sift_agg_vec_col, sift_rs_pipe_finish, sift_rs_pipe_is_pure, sift_rs_pipe_run_pg,
-    sift_rs_pipe_run_pure,
+    pipe_is_pure, pipe_run_host, pipe_run_host_finish, sift_agg_pipe_semi_reset, sift_agg_vec_col,
 };
 pub use sift_pg_agg_plan::plan::order::bsort::{
     sift_bsort_bytes_cmp, sift_bsort_end, sift_bsort_spilled, sift_bsort_spilled_bytes,
