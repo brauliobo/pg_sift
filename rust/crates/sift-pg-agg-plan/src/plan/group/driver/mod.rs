@@ -10,8 +10,8 @@ use crate::plan::group::driver::batch::update_slice_inner;
 use crate::plan::group::driver::fold::fold_row_inner;
 use crate::plan::group::genkeys::genkeys_slice_res;
 use crate::plan::node::datum::CSiftBatchIter;
-use crate::plan::node::{ca, direct, hbytes_put};
-use core::ffi::{c_char, c_int};
+use crate::plan::node::{ca, direct};
+use core::ffi::c_int;
 use sift_abi::acc::{Acc, FoldErr};
 use sift_abi::float::NanRule;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
@@ -21,7 +21,6 @@ use sift_agg_vexpr::group::{
     spec_count_only, wide_slice_cap,
 };
 use sift_host::SiftError;
-use sift_pg_agg_abi::acc::CSiftHugeBytes;
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup, SiftAggDistPutFn};
 use sift_pg_agg_abi::pwt_pg_leaves::c_try;
@@ -83,12 +82,6 @@ pub unsafe fn group_group_hash(set: *const CAggSet, key: *const sift_abi::PgNode
         let x = i64::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]]);
         hash1(x as u64)
     }
-}
-unsafe fn append_key_str(buf: &mut CSiftHugeBytes, bytes: &[u8]) -> Result<(), SiftError> {
-    let len = bytes.len() as u32;
-    let buf = core::ptr::from_mut(buf).cast();
-    hbytes_put(buf, (&raw const len).cast(), 4)?;
-    hbytes_put(buf, bytes.as_ptr().cast(), len)
 }
 pub unsafe fn group_update_set_run(
     g: *mut CSiftAggGroup,
@@ -181,17 +174,6 @@ pub unsafe fn sift_rs_group_fold_row(
 ) -> SiftStatus {
     unsafe {
         let _f = || fold_row_inner(g, a, acc, v, v2, r);
-        sift_pg_base::guard::run_ffi(err, _f)
-    }
-}
-pub unsafe fn sift_rs_group_append_key_str(
-    g: *mut CSiftAggGroup,
-    p: *const c_char,
-    len: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || append_key_str(&mut (*g).kbuf, opt_slice(p.cast(), len as usize));
         sift_pg_base::guard::run_ffi(err, _f)
     }
 }

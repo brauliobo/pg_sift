@@ -1,5 +1,5 @@
+use super::SIFT_PACK_MAX_KEYS;
 use super::fold::{plain_batch_inner, vec_valid_at};
-use super::{SIFT_PACK_MAX_KEYS, append_key_str};
 use crate::hooks::agg_hash_bytes;
 use crate::hooks::{
     GroupHashes, group_batch_chunk_cap as sift_rs_group_batch_chunk_cap, group_presize_room as sift_rs_group_presize_room,
@@ -92,7 +92,11 @@ unsafe fn code_slots_inner(grp: &mut CSiftAggGroup, set: &mut CAggSet, kv: &CSif
                 let buf = &mut grp.kbuf;
                 buf.len = 0;
                 if !null {
-                    append_key_str(buf, sift_pg_agg_exec::views::DictView::new(d).entry(ci))?;
+                    let key = sift_pg_agg_exec::views::DictView::new(d).entry(ci);
+                    let len = (key.len() as u32).to_ne_bytes();
+                    for bytes in [len.as_slice(), key] {
+                        c_try(|| crate::hooks::sift_hbytes_put(buf, bytes.as_ptr().cast(), bytes.len()))?;
+                    }
                 }
                 let bytes = crate::guard::opt_slice(buf.buf, buf.len as usize);
                 let hash = hash1(agg_hash_bytes(bytes) ^ u64::from(null));

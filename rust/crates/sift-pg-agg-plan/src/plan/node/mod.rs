@@ -57,10 +57,6 @@ pub use sift_pg_agg_exec::consts::{SIFT_AGG_MAX_KEYS, SSO_SCAN};
 use std::ffi::CString;
 pub mod ca;
 #[inline]
-pub fn hbytes_put(buf: *mut sift_abi::PgNode, src: *const sift_abi::PgNode, len: u32) -> Result<(), SiftError> {
-    direct::hbytes_put_raw(buf, src, len)
-}
-#[inline]
 pub fn exec_slot_meta(
     estate: &sift_abi::PgExecutorState,
     scan_slot: &sift_abi::HostSlot,

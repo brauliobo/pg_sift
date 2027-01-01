@@ -10,6 +10,7 @@ use sift_col_am::osa::{ModeHost, ModeTable, OsaShipState, mode_canonical_f8, mod
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftHugeBytes;
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
+use sift_pg_agg_abi::pwt_pg_leaves::c_try;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, SpillFile, SpillPos};
 const F_MODE: u32 = 3984;
@@ -290,17 +291,19 @@ pub unsafe fn agg_osa_put(
         }
         h.pairs.seek(SpillPos { part: file, at: off })?;
         let mut npairs = 0u32;
-        crate::plan::node::direct::hbytes_put_raw(buf.cast(), npairs.to_ne_bytes().as_ptr().cast(), 4)?;
+        let append =
+            move |bytes: &[u8]| c_try(|| crate::hooks::sift_hbytes_put(buf, bytes.as_ptr().cast(), bytes.len()));
+        append(&npairs.to_ne_bytes())?;
         loop {
             sift_pg_base::pg::check_interrupts()?;
             let PairHead { count, len } = h.pairs.read_one()?;
-            for (ptr_v, sz) in [((&raw const count).cast::<u8>(), 8u32), ((&raw const len).cast(), 4u32)] {
-                crate::plan::node::hbytes_put(buf.cast(), ptr_v.cast(), sz)?;
-            }
-            let room = crate::plan::node::direct::hbytes_room_raw(buf.cast(), u64::from(len))?;
-            sift_pg_base::zero::zero_slice(room.cast::<u8>(), len as usize);
-            h.pairs.read(sift_pg_base::guard::opt_slice_mut(room.cast::<u8>(), len as usize))?;
-            (&mut *buf).len += len as usize;
+            append(&count.to_ne_bytes())?;
+            append(&len.to_ne_bytes())?;
+            let len = len as usize;
+            let room = c_try(|| crate::hooks::sift_hbytes_room(buf, len))?;
+            sift_pg_base::zero::zero_slice(room, len);
+            h.pairs.read(sift_pg_base::guard::opt_slice_mut(room, len))?;
+            (*buf).len += len;
             npairs += 1;
             left -= 1;
             if left == 0 || ((*buf).len - header) >= OSA_RECORD_BYTES {
@@ -310,7 +313,7 @@ pub unsafe fn agg_osa_put(
         let pos = h.pairs.position()?;
         h.rs.set_pos(sid, pos.part, pos.at, Some(left));
         let dst = (*buf).buf.add(header);
-        sift_pg_base::guard::copy_opt(npairs.to_ne_bytes().as_ptr(), dst, 4);
+        sift_pg_base::guard::write_slice(dst, &npairs.to_ne_bytes());
         (*out).v1 = 1;
         Ok(left > 0)
     }

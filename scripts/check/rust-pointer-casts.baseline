@@ -93,7 +93,6 @@ rust/crates/sift-pg-agg-plan/src/plan/join/batch_agg/mod.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/join/lookup_found.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/join/pg.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/join/push/exec.rs	2
-rust/crates/sift-pg-agg-plan/src/plan/node/direct.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/order/jsonb.rs	11
 rust/crates/sift-pg-agg-plan/src/plan/order/latest.rs	13
 rust/crates/sift-pg-agg-plan/src/plan/pb/backend/cte_gsets/gsets.rs	2

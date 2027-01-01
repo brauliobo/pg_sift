@@ -33,8 +33,9 @@ unsafe extern "C" {
 }
 
 #[inline]
-pub(crate) fn cstring_to_text(ptr: Ptr, len: u32) -> Result<u64, SiftError> {
-    Ok(unsafe { c_try(|| cstring_to_text_with_len(ptr.cast(), len as i32))? } as usize as u64)
+pub(crate) fn cstring_to_text(bytes: &[u8]) -> Result<usize, SiftError> {
+    let len = i32::try_from(bytes.len()).map_err(|_| SiftError::invariant("text exceeds PostgreSQL length"))?;
+    Ok(unsafe { c_try(|| cstring_to_text_with_len(bytes.as_ptr().cast(), len))? } as usize)
 }
 
 #[inline]
@@ -221,16 +222,6 @@ pub(crate) fn radix_held(shape: Ptr) -> Result<u64, SiftError> {
         }
         Ok(0)
     }
-}
-
-#[inline]
-pub(crate) fn hbytes_put_raw(buf: Ptr, src: *const sift_abi::PgNode, len: u32) -> Result<(), SiftError> {
-    unsafe { c_try(|| crate::hooks::sift_hbytes_put(buf.cast(), src.cast(), len as usize)) }
-}
-
-#[inline]
-pub(crate) fn hbytes_room_raw(buf: Ptr, len: u64) -> Result<Ptr, SiftError> {
-    Ok(unsafe { c_try(|| crate::hooks::sift_hbytes_room(buf.cast(), len as usize))? }.cast())
 }
 
 #[inline]

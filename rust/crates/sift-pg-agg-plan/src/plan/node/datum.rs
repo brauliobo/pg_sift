@@ -56,10 +56,6 @@ fn numeric_scaled(lo: u64, hi: i64, scale: i32) -> Result<usize, SiftError> {
     Ok(super::direct::scaled_numeric(lo, hi, scale)? as usize)
 }
 
-fn cstring_text_datum(ptr: *const u8, len: u32) -> Result<usize, SiftError> {
-    Ok(super::direct::cstring_to_text(ptr as *mut sift_abi::PgNode, len)? as usize)
-}
-
 fn numeric_wire(digits: &[u16], weight: i32, sign: u16, scale: i32) -> Result<usize, SiftError> {
     Ok(ca::numeric_datum(digits, weight as u16 as u32, u32::from(sign), scale as u16 as u32)? as usize)
 }
@@ -135,7 +131,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
 
                     Ok(b as usize)
                 } else {
-                    cstring_text_datum(bytes.as_ptr(), bytes.len() as u32)
+                    super::direct::cstring_to_text(bytes.as_ref())
                 }
             }
             SVEC_UUID => {
@@ -158,7 +154,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                 let d = &*v.dict_ptr().cast::<CSiftGranuleDict>();
                 let code = ptr::read_unaligned(v.data_mut_ptr().cast::<u32>().add(idx)) as usize;
                 let bytes = DictView::new(d).entry(code);
-                cstring_text_datum(bytes.as_ptr(), bytes.len() as u32)
+                super::direct::cstring_to_text(bytes)
             }
             _ => Err(SiftError::invariant("a vector of a numeric product past 128 bits is not turned into datums")),
         }

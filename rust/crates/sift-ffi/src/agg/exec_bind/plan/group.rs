@@ -24,8 +24,6 @@ pub const PLAN_GROUP: PlanGroupHooks = PlanGroupHooks {
     #[cfg(feature = "host-pg")]
     nan_rule: crate::agg::plan::group::driver::nan_rule,
     #[cfg(feature = "host-pg")]
-    sift_rs_group_append_key_str: crate::agg::plan::group::driver::sift_rs_group_append_key_str,
-    #[cfg(feature = "host-pg")]
     sift_rs_group_fold_row: crate::agg::plan::group::driver::sift_rs_group_fold_row,
     #[cfg(feature = "host-pg")]
     sift_rs_group_merge_acc: crate::agg::plan::group::driver::sift_rs_group_merge_acc,
