@@ -123,8 +123,7 @@ impl Pull {
                 )
             })?;
             let nrows = u32::from(self.granule.lazy.gd.nrows);
-            let any_dead =
-                !dg.is_null() && call_eb(|eb| sift_f2as_pg_dv_mask64(dg, self.snap, dead.as_mut_ptr(), eb))? > 0;
+            let any_dead = !dg.is_null() && call_eb(|eb| sift_f2as_pg_dv_mask64(dg, self.snap, &mut dead, eb))? > 0;
             self.granule.n = nrows;
             self.granule.next = 0;
             if any_dead {

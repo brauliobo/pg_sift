@@ -1,5 +1,6 @@
 use super::derived::*;
 use crate::common::call_eb;
+use crate::map::dpred::sift_r3_pg_preagg_stored_implied_preds;
 use crate::preagg::dist::{
     bind_dist_source, sift_agg_preagg_elem_bind_cube, sift_agg_preagg_elem_bind_fdims, sift_agg_preagg_elem_bind_init,
     sift_agg_preagg_pred_bind_alloc, sift_agg_preagg_row_dim_leaf,
@@ -7,15 +8,12 @@ use crate::preagg::dist::{
 use crate::preagg::elem::range::whole_months;
 use crate::preagg::elem::{sift_agg_preagg_bind_nullflag_preds, sift_agg_preagg_dim_dicts, sift_agg_preagg_fn_map};
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
-use crate::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
 use crate::two::core::abi::{
     CSiftPreaggCubeStats, CSiftPreaggStored, CTwoPartBind, CTwoPreaggCtx, TWO_COL_CMP_ISNULL, TWO_COL_CMP_NOTNULL,
     TWO_MAX_CUBES, TWO_MAX_MEAS, TWO_XELEM_COLS, agg_class, fallback_work, physical_cost,
 };
 use crate::two::core::comp::{two_preagg_bind_ext_part, two_preagg_compile_bin_mask};
-use crate::two::core::pg::{
-    sift_f2d_granule_rows, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_part_cube_stats, sift_f2pg_two_stored_residual,
-};
+use crate::two::core::pg::{sift_f2d_granule_rows, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_part_cube_stats};
 use crate::two::core::spine::two_preagg_bind_jexpr_part;
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -94,7 +92,7 @@ unsafe fn bind_dims(
         let mut elem_leaves = [0i32; TWO_XELEM_COLS];
         let mut elem_vtypes = [0u32; TWO_XELEM_COLS];
         for c in 0..nel {
-            elem_leaves[c] = sift_derived_list_elem_leaf(ctx.u, ctx.ext, o, pb.derived, c as i32);
+            elem_leaves[c] = sift_derived_list_elem_leaf(ctx.u.as_ref(), ctx.ext, o, pb.derived, c as i32);
             elem_vtypes[c] = ctx.ev[c].ty();
         }
         let ext_opt = ctx.ext.as_ref();
@@ -126,7 +124,14 @@ unsafe fn bind_dims(
         pb.gran_nn_mask = res.gran_nn_mask;
         pb.nn_check_cube = res.nn_check_cube;
         pb.nn_check_dim_mask = res.nn_check_dim_mask;
-        sift_agg_preagg_bind_nullflag_preds(o, cd, u.ps.pred, u.ps.npred, res.nf_dim, &mut pb.pbind, nf_covered);
+        sift_agg_preagg_bind_nullflag_preds(
+            o,
+            cdr,
+            sift_pg_base::guard::opt_slice(u.ps.pred, u.ps.npred.max(0) as usize),
+            res.nf_dim,
+            &mut pb.pbind,
+            nf_covered,
+        );
         pb.pbind.nf_dim < 0 || pb.pbind.nf_want != 2
     }
 }
@@ -240,21 +245,19 @@ pub(super) unsafe fn bind_cubes(
         let u = &*ctx.u;
         let plan = &*ctx.plan;
         let rdim = if ctx.range_dim >= 0 { (&*u.pipe).dim[ctx.range_dim as usize].cast() } else { ptr::null() };
-        let spec =
-            if !stored.is_null() { sift_f2pg_two_stored_residual(stored, ctx.inner_spec) } else { ctx.inner_spec };
+        let spec = if let Some(st) = stored.as_ref() {
+            crate::preagg::core::source_ledger::stored_residual_inner(st, ctx.inner_spec)?
+        } else {
+            ctx.inner_spec
+        };
         let mut implied = ptr::null_mut();
         if !stored.is_null() {
-            call_eb(|eb| {
-                sift_r3_rs_preagg_stored_implied_preds(
-                    stored.cast(),
-                    o.rel().cast(),
-                    o.schema_ptr(),
-                    u.ps.pred.cast(),
-                    u.ps.npred,
-                    &mut implied,
-                    &mut *eb,
-                );
-            })?;
+            implied = sift_r3_pg_preagg_stored_implied_preds(
+                stored.cast(),
+                o.rel().cast(),
+                o.columns(),
+                sift_pg_base::guard::opt_slice(u.ps.pred, u.ps.npred.max(0) as usize),
+            )?;
         }
         let mut eb = FromZeros::new_zeroed();
         if !sift_agg_preagg_elem_bind_init(&mut eb, spec.cast(), o, rdim, ctx.range_leaf, u.ps.npred)? {
@@ -301,19 +304,18 @@ pub(super) unsafe fn bind_cubes(
             cand.eb.cal_date_source = ctx.cal_date_source;
             sift_agg_preagg_elem_bind_cube(
                 o,
-                cd,
-                u.ps.pred,
-                npred,
+                &*cd,
+                sift_pg_base::guard::opt_slice(u.ps.pred, npred.max(0) as usize),
                 &mut cand.pbind,
                 ctx.range_leaf,
                 ctx.month_leaf,
                 &mut cand.eb,
                 &mut fb,
             );
-            if !sift_agg_preagg_elem_bind_fdims(o, cd, ctx.fdims.as_ptr(), ctx.nfdims, &mut cand.eb) {
+            if !sift_agg_preagg_elem_bind_fdims(o, &*cd, ctx.fdims.as_ptr(), ctx.nfdims, &mut cand.eb) {
                 continue;
             }
-            if !call_eb(|eb| two_preagg_bind_ext_part(ctx, o, cd, &mut cand, &mut fb, &mut *eb))?
+            if !two_preagg_bind_ext_part(ctx, o, cd, &mut cand, &mut fb)?
                 || !two_preagg_bind_jexpr_part(ctx, o, cd, &mut cand, &mut fb)
             {
                 continue;
@@ -339,7 +341,7 @@ pub(super) unsafe fn bind_cubes(
             let dscore = dist_score(&cand.aggs[..plan.naggs.max(0) as usize]);
             cand.score += fallback_work(0, false, dscore, gran_rows);
             if (derived.is_null() && two_part_bind_worse(&cand, &ctx.pb))
-                || !sift_agg_preagg_dim_dicts(dict, cd, cand.dict.as_mut_ptr(), derived.cast())?
+                || !sift_agg_preagg_dim_dicts(dict, &*cd, &mut cand.dict, derived.cast())?
             {
                 continue;
             }

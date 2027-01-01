@@ -33,26 +33,26 @@ pub unsafe fn sift_agg_preagg_bind_map(
     spec: *const sift_abi::handles::SiftAggSpec,
     agg_leaf: *const c_int,
     o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     pb: *mut c_void,
 ) -> bool {
     unsafe {
-        if spec.is_null() || agg_leaf.is_null() || cd.is_null() || pb.is_null() {
+        if spec.is_null() || agg_leaf.is_null() || pb.is_null() {
             return false;
         }
-        let (cdr, or) = (&*cd, o);
-        if (cdr.flags & SIFT_PCUBE_LIST) != 0 || cdr.ndims < 1 || cdr.ndims > 2 {
+        let or = o;
+        if (cd.flags & SIFT_PCUBE_LIST) != 0 || cd.ndims < 1 || cd.ndims > 2 {
             return false;
         }
-        let dim = (cdr.ndims - 1) as usize;
-        if cdr.dim_kind[dim] != SIFT_PDIM_DICT32 {
+        let dim = (cd.ndims - 1) as usize;
+        if cd.dim_kind[dim] != SIFT_PDIM_DICT32 {
             return false;
         }
         let mut parent = -1i32;
         if !sift_f2e_pg_bind_map_aggs(spec.cast(), agg_leaf, o, pb, &mut parent) || parent < 0 {
             return false;
         }
-        if !map_key_matches(or, c_int::from(cdr.dim_leaf[dim]), parent) {
+        if !map_key_matches(or, c_int::from(cd.dim_leaf[dim]), parent) {
             return false;
         }
         sift_f2e_pg_pb_set_map_dim(pb, dim as i32);
@@ -81,7 +81,8 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
         let cdr = &*cd;
         let dict = &(*dict_ptr).d;
         let (gr, or) = (&*gran, o);
-        let na = naggs as usize;
+        let plan = &*spec.cast::<sift_pg_base::abi::agg_types::CSiftAggSpec>();
+        let na = plan.calls.len();
         let cap = (gr.ncells as usize) + 1;
         let cells = alloc_typed::<c_int>(cap, false)?;
         let acc = alloc_typed::<Acc>(cap * na, true)?;
@@ -92,7 +93,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
         for i in 0..gr.ncells as usize {
             let grp = base.add(i * csize).cast::<CSiftPreaggGroupHdr>();
             let grph = &*grp;
-            if grph.row_count == 0 || !sift_agg_preagg_cell_passes(pb, cdr, o, grp)? {
+            if grph.row_count == 0 || !sift_agg_preagg_cell_passes(&*pb, cdr, o, grp)? {
                 continue;
             }
             let is_rows = ((grph.dim_null_mask >> (dim as u32)) & 1) != 0;
@@ -101,7 +102,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
                 if dim == 0 {
                     return Ok(false);
                 }
-                crate::abi_readers::map_counts(spec.cast(), grph.row_count, out);
+                crate::abi_readers::map_counts(plan, grph.row_count, sift_pg_base::guard::opt_slice_mut(out, na));
             } else {
                 let Some((sptr, slen)) = crate::common::dict_lookup_str(dict, grph.keys[dim as usize]) else {
                     return Ok(false);
@@ -116,7 +117,11 @@ pub(crate) unsafe fn sift_agg_preagg_fold_map(
         }
         if dim == 0 {
             let nrows = or.granule_rows();
-            crate::abi_readers::map_counts(spec.cast(), u64::from(nrows), acc.add(ncells * na));
+            crate::abi_readers::map_counts(
+                plan,
+                u64::from(nrows),
+                sift_pg_base::guard::opt_slice_mut(acc.add(ncells * na), na),
+            );
             *cells.add(ncells) = -1;
             ncells += 1;
         }

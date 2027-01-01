@@ -4,14 +4,15 @@ use crate::preagg::elem_month::CSiftF2GranOffer;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
 use sift_abi::col::{SIFT_COLD_LOSSY, SIFT_COLS_INT, SIFT_COLT_NUMERIC};
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_agg_exec::group::cells::sift_rs_cells_update;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
@@ -24,7 +25,7 @@ const SIFT_AGGTOT_INT: u8 = 1;
 const SIFT_AGGTOT_NUM64: u8 = 2;
 const SIFT_AGGTOT_F_OVERFLOW: u8 = 1 << 2;
 use crate::consts::SIFT_GVIS_HEAP;
-pub use sift_f2_agg::source_totals_abi_types::{CSiftAggTotalsCol, CSiftGranSum, CTotalsAggInfo};
+pub use sift_f2_agg::source_totals_abi_types::{CSiftAggTotalsCol, CSiftGranSum};
 use sift_pg_f2_storage::consts::{SIFT_GVIS_SETTLED, SIFT_PART_DESC_VARIANT_EXC};
 use sift_pg_f2_storage::storage::abi::consts::SIFT_PART_DESC_AGG_TOTALS;
 #[repr(C)]
@@ -74,14 +75,7 @@ unsafe extern "C" {
         o: *const CSiftF2GranOffer,
     ) -> bool;
 }
-#[inline]
-unsafe fn sift_f2agg_mcxt_create(
-    parent: *mut HostMemCtx,
-    name: *const core::ffi::c_char,
-    err: *mut SiftErrBuf,
-) -> *mut HostMemCtx {
-    unsafe { crate::common::sift_f2agg_mcxt_create(parent, name, err) }
-}
+use crate::common::sift_f2agg_mcxt_create;
 use crate::leaf::scan_api::sift_f2e_pg_part_read_sec;
 pub(crate) use crate::map_helpers::sift_f2e_pg_read_sec_in_cx;
 #[cfg(feature = "testing")]
@@ -89,27 +83,27 @@ use crate::proj::merge::proj_phase_visit as totals_phase_visit;
 #[cfg(not(feature = "testing"))]
 #[inline]
 fn totals_phase_visit(_which: c_int) {}
-fn agg_eligible(a: &CTotalsAggInfo) -> Option<(u8, i32)> {
+fn agg_eligible(a: &CSiftAggCall) -> Option<(u8, i32)> {
     if a.fclause != 0 || a.nxcols != 0 {
         return None;
     }
     if a.kind == SAGG_COUNT_STAR {
         return Some((0, 0));
     }
-    if a.derive != 0 || a.jleaf != 0 || a.attno <= 0 {
+    if a.arg.derive != 0 || a.arg.jleaf != 0 || (a.arg.attno as i16) <= 0 {
         return None;
     }
     if matches!(a.kind, SAGG_COUNT | SAGG_SUM | SAGG_AVG | SAGG_MIN | SAGG_MAX) {
-        if matches!(a.typid, INT2OID | INT4OID | INT8OID) && a.scale == 0 {
+        if matches!(a.arg.typid, INT2OID | INT4OID | INT8OID) && a.arg.scale == 0 {
             return Some((SIFT_AGGTOT_INT, 0));
         }
-        if a.typid == NUMERICOID && a.scale >= 0 {
-            return Some((SIFT_AGGTOT_NUM64, a.scale));
+        if a.arg.typid == NUMERICOID && a.arg.scale >= 0 {
+            return Some((SIFT_AGGTOT_NUM64, a.arg.scale));
         }
     }
     if matches!(a.kind, SAGG_COUNT | SAGG_MIN | SAGG_MAX)
-        && matches!(a.typid, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
-        && a.scale == 0
+        && matches!(a.arg.typid, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)
+        && a.arg.scale == 0
     {
         return Some((SIFT_AGGTOT_INT, 0));
     }
@@ -129,17 +123,14 @@ pub unsafe fn sift_agg_totals_begin(
         if spec.is_null() || first.is_null() {
             return Ok(ptr::null_mut());
         }
-        let mut naggs = 0i32;
-        let mut constant_groups = false;
-        if !crate::abi_readers::totals_spec_header(spec.cast(), &mut naggs, &mut constant_groups) || naggs <= 0 {
+        let plan = &*spec.cast::<CSiftAggSpec>();
+        if !crate::abi_readers::plain_aggregate(plan) || !plan.scope_weights.is_null() {
             return Ok(ptr::null_mut());
         }
-        let na = naggs as usize;
+        let na = plan.calls.len();
         let mut infos = Vec::with_capacity(na);
-        for j in 0..na {
-            let mut info = CTotalsAggInfo::default();
-            crate::abi_readers::totals_spec_agg(spec.cast(), j as c_int, &mut info);
-            let Some((kind, scale)) = agg_eligible(&info) else {
+        for info in &*plan.calls {
+            let Some((kind, scale)) = agg_eligible(info) else {
                 return Ok(ptr::null_mut());
             };
             infos.push((info, kind, scale));
@@ -153,8 +144,8 @@ pub unsafe fn sift_agg_totals_begin(
             tr.vet = vet;
             tr.vis = vis;
             tr.stats = stats.cast();
-            tr.naggs = naggs;
-            tr.constant_groups = constant_groups;
+            tr.naggs = plan.calls.count();
+            tr.constant_groups = plan.constant_groups;
             tr.agg_kinds = alloc_typed(na, false)?;
             tr.leaf = alloc_typed(na, false)?;
             tr.at = alloc_typed(na, false)?;
@@ -167,7 +158,7 @@ pub unsafe fn sift_agg_totals_begin(
                     *tr.at.add(j) = -1;
                     continue;
                 }
-                let lf = *first.add(info.attno as usize);
+                let lf = *first.add(info.arg.attno as i16 as usize);
                 if lf < 0 {
                     return Ok(false);
                 }
@@ -220,7 +211,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &GranuleOffer<'_>) -> Result<bool
         if (sec_flags & SIFT_PART_DESC_AGG_TOTALS) == 0 {
             return Ok(false);
         }
-        let (part_ncols, ng) = crate::abi_readers::part_hdr_dims(or.part().cast());
+        let (part_ncols, ng) = crate::abi_readers::part_hdr_dims(&*or.part().cast());
         if ng == 0 {
             return Ok(false);
         }
@@ -247,7 +238,8 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &GranuleOffer<'_>) -> Result<bool
         };
         let zsz = size_of::<SiftZone>() as u64;
         if nl > 0
-            && (zs.is_null() || crate::abi_readers::sec_len(zs.cast()) != u64::from(part_ncols) * u64::from(ng) * zsz)
+            && (zs.is_null()
+                || (*zs.cast::<sift_abi::ffi::CSiftSecDirEntry>()).len != u64::from(part_ncols) * u64::from(ng) * zsz)
         {
             return Ok(false);
         }

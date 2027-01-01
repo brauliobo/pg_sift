@@ -18,7 +18,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec};
 use sift_pg_base::abi::consts_shared::SIFT_MEM_HARD;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::consts::SIFT_AGG_MAX_KEYS;
 use sift_pg_f2_storage::host::GranuleOffer;
@@ -80,10 +80,10 @@ pub(crate) unsafe fn sift_f2e_pg_part_gran_nrows(
 pub(crate) unsafe fn sift_f2e_pg_elem_eval_one(
     eev: *mut sift_abi::handles::SiftAggElemEval,
     ev1: *const CSiftVec,
-    keep: *mut u64,
+    keep: &mut [u64],
 ) -> Result<(), SiftError> {
     let ev1_m = ev1.cast_mut();
-    let mut a = leaf::preaggregate::AggElemEval::new(1, eev.cast(), ev1_m.cast(), keep.cast());
+    let mut a = leaf::preaggregate::AggElemEval::new(1, eev.cast(), ev1_m.cast(), keep.as_mut_ptr().cast());
     pg_try(|eb| unsafe { a.call(eb) })
 }
 pub(crate) unsafe fn sift_f2e_pg_group_merge_count(group: *mut c_void, count: u32) -> Result<(), SiftError> {
@@ -136,8 +136,8 @@ pub(crate) unsafe fn sift_f2e_pg_pin_range_zone(
     leaf: c_int,
     range_type: u32,
     nvalues_out: &mut u32,
-    min_out: *mut i64,
-    max_out: *mut i64,
+    min_out: &mut [i64],
+    max_out: &mut [i64],
 ) -> Result<bool, SiftError> {
     let mut a = leaf::preaggregate::F2PinRangeZone::new(7, g, range_type, leaf, rel.cast(), pin.cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
@@ -145,11 +145,11 @@ pub(crate) unsafe fn sift_f2e_pg_pin_range_zone(
         return Ok(false);
     }
     *nvalues_out = a.oid0;
-    unsafe {
-        let min_sl = opt_slice_mut(min_out, 2);
+    {
+        let min_sl = &mut *min_out;
         min_sl[0] = a.number0;
         min_sl[1] = a.number1;
-        let max_sl = opt_slice_mut(max_out, 2);
+        let max_sl = &mut *max_out;
         max_sl[0] = a.number2;
         max_sl[1] = a.number3;
     }
@@ -227,8 +227,8 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
     spec_p: *const CSiftAggSpec,
     total_live_out: &mut u64,
     nkeys_out: &mut c_int,
-    leaves_out: *mut u16,
-    ndvs_out: *mut f64,
+    leaves_out: &mut [u16],
+    ndvs_out: &mut [f64],
     n_out: &mut c_int,
     joints_out: &mut *const CSiftCardJoint,
     njoints_out: &mut u32,
@@ -248,8 +248,8 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
     }
     let ix_m = ix_p.cast_mut();
     let view_m = view_p.cast_mut();
-    let leaves_sl = unsafe { opt_slice_mut(leaves_out, SIFT_CARD_MAX_PREDS) };
-    let ndvs_sl = unsafe { opt_slice_mut(ndvs_out, SIFT_CARD_MAX_PREDS) };
+    let leaves_sl = &mut *leaves_out;
+    let ndvs_sl = &mut *ndvs_out;
     let keys_sp = &*sp.keys;
     let mut nk = 0usize;
     for key in keys_sp {

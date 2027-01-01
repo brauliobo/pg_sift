@@ -19,8 +19,14 @@ pub(crate) unsafe fn sift_agg_preagg_count(
         if o.vis() != SIFT_GVIS_SETTLED || o.has_dead() || o.pend_hit() || o.has_patch() || o.preds().len() > 1 {
             return Ok(false);
         }
-        let mut constant_groups = false;
-        if !crate::abi_readers::spec_count_star_simple(spec.cast(), &mut constant_groups) {
+        let plan = &*spec.cast::<sift_pg_agg_exec::abi::spec::CSiftAggSpec>();
+        let [call] = &*plan.calls else { return Ok(false) };
+        if !plan.keys.is_empty()
+            || !plan.vqual.is_null()
+            || !plan.ext.is_null()
+            || call.kind != sift_abi::agg::SAGG_COUNT_STAR
+            || call.fclause != 0
+        {
             return Ok(false);
         }
         let total = u32::from(gd.nrows);
@@ -39,7 +45,7 @@ pub(crate) unsafe fn sift_agg_preagg_count(
                 count = if op == SIFT_COL_CMP_ISNULL { nnull } else { total.saturating_sub(nnull) };
             }
         }
-        if count > 0 || !constant_groups {
+        if count > 0 || !plan.constant_groups {
             sift_f2e_pg_group_merge_count(group, count)?;
         }
         Ok(true)

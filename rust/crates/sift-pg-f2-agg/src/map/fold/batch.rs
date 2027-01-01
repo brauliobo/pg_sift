@@ -1,3 +1,4 @@
+use crate::common::set_batch_rows;
 use crate::consts::SVD_PG_EXPR;
 pub(crate) use crate::leaf::ops::{
     sift_pg_map_chunk_cx, sift_pg_map_dist_values, sift_pg_map_elem_eval, sift_pg_map_float_overflow,
@@ -6,7 +7,6 @@ pub(crate) use crate::leaf::ops::{
 };
 use crate::map::abi::CMapPreagg;
 use crate::map::emit::{sift_agg_map_dim_build_keys, sift_agg_map_dim_emit_prep};
-use crate::map::out_cols::set_batch_rows;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDistRef;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::distinct_values;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
@@ -34,7 +34,7 @@ pub(crate) unsafe fn prep_batch_rs(
             && !mr.pb.enum_where
             && !mr.pb.key_eq_exact
         {
-            sift_pg_map_elem_eval(mr.eev, mr.ev.as_ptr(), n, mr.keep.as_mut_ptr())?;
+            sift_pg_map_elem_eval(mr.eev, mr.ev.as_ptr(), n, &mut mr.keep)?;
         } else {
             for i in 0..(n as usize) {
                 mr.keep[i >> 6] |= 1u64 << (i & 63);
@@ -70,7 +70,7 @@ pub(crate) unsafe fn prep_batch_rs(
             return Ok(());
         }
         if mr.dim_ctx.nresid > 0 {
-            crate::source::qual_dim::sift_r3_rs_map_dim_eval_resid(mr, bs)?;
+            crate::source::qual_dim::sift_r3_rs_map_dim_eval_resid(mr, &mut *bs)?;
             if (*bs).n_active == 0 {
                 return Ok(());
             }
@@ -93,7 +93,7 @@ pub(crate) unsafe fn prep_batch_rs(
         if (*bs).n_active == 0 {
             return Ok(());
         }
-        super::jexpr_memo::eval_jexpr_memo_rs(mr, bs)?;
+        super::jexpr_memo::eval_jexpr_memo_rs(mr, &*bs)?;
         sift_agg_map_dim_build_keys(mr, n)?;
         Ok(())
     }

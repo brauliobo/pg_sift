@@ -14,7 +14,6 @@ use super::host::{
     sift_agg_preagg_star_ok, sift_preagg_elem_cube_per_cell, sift_preagg_elem_raw_budget, sift_preagg_physical_cost,
     sift_preagg_plan_is_month_only, sift_preagg_stored_read_work, spec_range_days_rs, store_open,
 };
-use crate::common::call_eb;
 use crate::preagg::elem::dicts::sift_agg_preagg_find_dim;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::source_preds::SIFT_PREAGG_MAX_CUBES;
@@ -30,6 +29,7 @@ use sift_f2_agg::preagg::cost_model::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
+use sift_pg_base::pg::RelFields;
 use sift_pg_f2_scope::preagg::meta::{SiftPreaggCubeMeta, SiftPreaggRouteInput, sift_preagg_cube_route_cost};
 fn scale_cube_stats(
     facts: &PreaggCostMemo,
@@ -95,7 +95,7 @@ fn cm_row_elems(cm: &SiftPreaggCubeMeta) -> f64 {
     }
 }
 unsafe fn price_matched_cube(
-    index: *mut HostRel,
+    index: &HostRel,
     facts: &PreaggCostMemo,
     def: &CSiftPreaggIndexSpec,
     scaled: &[CSiftPreaggCubeStats; SIFT_PREAGG_MAX_CUBES],
@@ -133,7 +133,7 @@ unsafe fn price_matched_cube(
         cost.cube_ordinal = matched_cube;
         cost.linked_ratio = pb.linked_ratio;
         cost.coverage = pb.coverage;
-        let ri = rel_info(index, false)?;
+        let ri = rel_info(Some(index), false)?;
         if env.serializable && def.granularity != SIFT_PREAGG_GRANULE {
             return refuse_preagg_cand_rs(cand, AGG_REFUSE_SERIALIZABLE, ri.relname, false);
         }
@@ -200,9 +200,8 @@ struct PreaggCostWork {
     pre_matched: bool,
     can_prune: bool,
 }
-unsafe fn init_work(index: *mut HostRel, rows: f64) -> Result<PreaggCostWork, SiftError> {
-    let ri = unsafe { rel_info(index, false)? };
-    Ok(PreaggCostWork {
+fn init_work(index: &HostRel, rows: f64) -> PreaggCostWork {
+    PreaggCostWork {
         local: PreaggCostMemo::default(),
         cost: CSiftDerivedPreaggCost {
             rows,
@@ -218,8 +217,8 @@ unsafe fn init_work(index: *mut HostRel, rows: f64) -> Result<PreaggCostWork, Si
         scaled: [CSiftPreaggCubeStats { bytes: 0, est_cells: 0.0, cell_size: 0, ndims: 0, _pad0: [0; 3] };
             SIFT_PREAGG_MAX_CUBES],
         cand: CSiftRefusalCandidate {
-            indexoid: ri.oid,
-            amoid: ri.am,
+            indexoid: index.oid(),
+            amoid: index.access_method(),
             cube_ordinal: -1,
             _pad0: 0,
             coverage: -1.0,
@@ -228,12 +227,12 @@ unsafe fn init_work(index: *mut HostRel, rows: f64) -> Result<PreaggCostWork, Si
         covered: false,
         pre_matched: false,
         can_prune: false,
-    })
+    }
 }
 unsafe fn load_ready_scaled(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    base: *mut sift_abi::HostRel,
+    heap: &HostRel,
+    index: &HostRel,
+    base: &sift_abi::HostRel,
     w: &mut PreaggCostWork,
     selectivity: f64,
     route_part: bool,
@@ -252,9 +251,9 @@ unsafe fn load_ready_scaled(
     }
 }
 unsafe fn prepare_and_match(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    base: *mut sift_abi::HostRel,
+    heap: &HostRel,
+    index: &HostRel,
+    base: &sift_abi::HostRel,
     spec: &CSiftAggSpec,
     selectivity: f64,
     is_map: bool,
@@ -266,29 +265,23 @@ unsafe fn prepare_and_match(
 ) -> Result<Option<PreaggCostMemo>, SiftError> {
     unsafe {
         let spec_ptr = ptr::from_ref(spec);
-        let store = store_open(base.cast())?;
-        let (def, covered) = catalog_definition(heap, index, base.cast(), store, &mut w.local)?;
+        let store = store_open(base)?;
+        let (def, covered) = catalog_definition(heap, index, base.as_ptr().cast(), store, &mut w.local)?;
         w.covered = covered;
-        let ri = rel_info(index, false)?;
+        let ri = rel_info(Some(index), false)?;
         let refuse_why = |mc: *mut CSiftMapCubeCoverage| -> u32 {
             mc.as_ref().filter(|m| is_map && m.refuse != AGG_REFUSE_NONE).map_or(AGG_REFUSE_DERIVED_SHAPE, |m| m.refuse)
         };
         if w.covered && !def.is_null() {
             let ok = if is_map {
-                let mut ok_m = false;
-                call_eb(|eb| {
-                    crate::map::contract::plan::sift_rs_map_preagg_plan_match(
-                        spec_ptr.cast(),
-                        base.cast(),
-                        def.cast(),
-                        ptr::null_mut(),
-                        matched_cube,
-                        map_cov.cast(),
-                        &mut ok_m,
-                        eb,
-                    )
-                })? == sift_abi::SiftStatus::Ok
-                    && ok_m
+                crate::map::contract::plan::sift_rs_map_preagg_plan_match(
+                    spec_ptr.cast(),
+                    base.as_ptr().cast(),
+                    def.cast(),
+                    ptr::null_mut(),
+                    matched_cube,
+                    map_cov.cast(),
+                )?
             } else {
                 let star_ok = spec.ext.is_null()
                     || ((*def).granularity != SIFT_PREAGG_GLOBAL as u32 && sift_agg_preagg_star_ok(spec_ptr.cast()));
@@ -296,7 +289,7 @@ unsafe fn prepare_and_match(
                     && bindable_quals(
                         heap,
                         index,
-                        base.cast(),
+                        base.as_ptr().cast(),
                         store,
                         spec_ptr,
                         def,
@@ -329,25 +322,19 @@ unsafe fn prepare_and_match(
             return Ok(Some(facts));
         }
         let ok = if is_map {
-            let mut ok_m = false;
-            call_eb(|eb| {
-                crate::map::contract::plan::sift_rs_map_preagg_plan_match(
-                    spec_ptr.cast(),
-                    base.cast(),
-                    ptr::from_ref(def).cast(),
-                    w.scaled.as_ptr().cast(),
-                    matched_cube,
-                    map_cov.cast(),
-                    &mut ok_m,
-                    eb,
-                )
-            })? == sift_abi::SiftStatus::Ok
-                && ok_m
+            crate::map::contract::plan::sift_rs_map_preagg_plan_match(
+                spec_ptr.cast(),
+                base.as_ptr().cast(),
+                ptr::from_ref(def).cast(),
+                w.scaled.as_ptr().cast(),
+                matched_cube,
+                map_cov.cast(),
+            )?
         } else {
             bindable_quals(
                 heap,
                 index,
-                base.cast(),
+                base.as_ptr().cast(),
                 store,
                 spec_ptr,
                 def,
@@ -366,18 +353,18 @@ unsafe fn prepare_and_match(
     }
 }
 pub(crate) unsafe fn derived_preagg_list_cost_inner(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut HostRel,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    base: *mut sift_abi::HostRel,
+    root: &sift_abi::HostPlannerInfo,
+    rel: &sift_abi::HostRelOptInfo,
+    heap: &HostRel,
+    index: &HostRel,
+    base: &sift_abi::HostRel,
     spec: &CSiftAggSpec,
     groups: f64,
     rows: f64,
     selectivity: f64,
 ) -> Result<CSiftDerivedPreaggCost, SiftError> {
     unsafe {
-        let mut w = init_work(index, rows)?;
+        let mut w = init_work(index, rows);
         let Some(facts) = load_ready_scaled(heap, index, base, &mut w, selectivity, false)? else {
             return Ok(w.cost);
         };
@@ -387,7 +374,8 @@ pub(crate) unsafe fn derived_preagg_list_cost_inner(
         }
         let mut cal_uncov = 0.0;
         if sift_preagg_plan_is_month_only(ptr::from_ref(def).cast()) {
-            let (ok_d, days) = spec_range_days_rs(root.cast(), rel, heap, base.cast(), ptr::from_ref(spec).cast())?;
+            let (ok_d, days) =
+                spec_range_days_rs(root.as_ptr().cast(), rel, heap, base.as_ptr().cast(), ptr::from_ref(spec).cast())?;
             if ok_d && days[1] > 0.0 {
                 if days[0] <= 0.0 {
                     return Ok(w.cost);
@@ -415,16 +403,16 @@ pub(crate) unsafe fn derived_preagg_list_cost_inner(
     }
 }
 pub(crate) unsafe fn derived_preagg_cost_inner(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    base: *mut sift_abi::HostRel,
+    heap: &HostRel,
+    index: &HostRel,
+    base: &sift_abi::HostRel,
     spec: &CSiftAggSpec,
     groups: f64,
     rows: f64,
     selectivity: f64,
 ) -> Result<CSiftDerivedPreaggCost, SiftError> {
     unsafe {
-        let mut w = init_work(index, rows)?;
+        let mut w = init_work(index, rows);
         let (mut hybrid_used, mut matched_cube, mut residual_frac) = (false, 0, 0.0);
         if let Some(facts) = prepare_and_match(
             heap,
@@ -460,7 +448,12 @@ pub(crate) unsafe fn derived_preagg_cost_inner(
         Ok(w.cost)
     }
 }
-unsafe fn qual_node_constrains_leaf(q: *const c_void, first: *const c_int, natt: c_int, target_leaf: c_int) -> bool {
+unsafe fn qual_node_constrains_leaf(
+    q: *const sift_abi::PgNode,
+    first: *const c_int,
+    natt: c_int,
+    target_leaf: c_int,
+) -> bool {
     if q.is_null() {
         return false;
     }
@@ -471,7 +464,7 @@ unsafe fn qual_node_constrains_leaf(q: *const c_void, first: *const c_int, natt:
             if qv.subkind == 0 {
                 return (0..n).any(|i| {
                     qual_node_constrains_leaf(
-                        pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), i),
+                        pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), i).cast(),
                         first,
                         natt,
                         target_leaf,
@@ -481,7 +474,7 @@ unsafe fn qual_node_constrains_leaf(q: *const c_void, first: *const c_int, natt:
             if qv.subkind == 1 && n > 0 {
                 return (0..n).all(|i| {
                     qual_node_constrains_leaf(
-                        pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), i),
+                        pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), i).cast(),
                         first,
                         natt,
                         target_leaf,
@@ -550,7 +543,7 @@ unsafe fn map_qual_constrains_leaf(spec: &CSiftAggSpec, first: *const c_int, nat
         };
         for quals in [ext.r#where.cast_const(), spec.vqual.cast_const().cast()] {
             for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {
-                if qual_node_constrains_leaf(q, first, natt, target_leaf) {
+                if qual_node_constrains_leaf(q.cast(), first, natt, target_leaf) {
                     return true;
                 }
             }
@@ -559,16 +552,16 @@ unsafe fn map_qual_constrains_leaf(spec: &CSiftAggSpec, first: *const c_int, nat
     }
 }
 pub(crate) unsafe fn derived_map_preagg_cost_inner(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    base: *mut sift_abi::HostRel,
+    heap: &HostRel,
+    index: &HostRel,
+    base: &sift_abi::HostRel,
     spec: &CSiftAggSpec,
     groups: f64,
     rows: f64,
     selectivity: f64,
 ) -> Result<CSiftDerivedPreaggCost, SiftError> {
     unsafe {
-        let mut w = init_work(index, rows)?;
+        let mut w = init_work(index, rows);
         let mut map_cov =
             CSiftMapCubeCoverage { dim_direct: true, cal_aligned: true, _pad0: [0; 2], refuse: AGG_REFUSE_NONE };
         let mut matched_cube = -1;
@@ -590,10 +583,9 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
         };
         let def = &*(facts.definition as *const CSiftPreaggIndexSpec);
         let cube = &def.plan.cube[matched_cube as usize];
-        let (_, first, base_nkey, base_keys, _) =
-            rel_schema(if spec.is_table { base.cast() } else { ptr::null_mut() }, base.cast())?;
-        let bi = rel_info(base, false)?;
-        let ri = rel_info(index, false)?;
+        let (_, first, base_nkey, base_keys, _) = rel_schema(spec.is_table.then_some(base), base.as_ptr().cast())?;
+        let bi = rel_info(Some(base), false)?;
+        let ri = rel_info(Some(index), false)?;
         let natt = bi.natts;
         let base_lead = if base_nkey > 0 { c_int::from(*base_keys) } else { -1 };
         let base_key2 = if base_nkey > 1 { c_int::from(*base_keys.add(1)) } else { -1 };

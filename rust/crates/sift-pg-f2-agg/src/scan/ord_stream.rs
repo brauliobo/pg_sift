@@ -1,5 +1,5 @@
 use super::layout::{OrderedCursor, OrderedScan, ScanState};
-use crate::common::{call_eb, err_status, result_to_status};
+use crate::common::call_eb;
 use crate::leaf::pg::{
     sift_f2as_pg_err_raise, sift_f2as_pg_ord_check_interrupts, sift_f2as_pg_ord_native_order_matches,
     sift_f2as_pg_ord_sort_begin, sift_f2as_pg_phase, sift_f2as_pg_scan_errctx, sift_f2as_pg_tuplesort_op,
@@ -16,12 +16,11 @@ use crate::scan::ord_exec::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostF2Scan;
 use sift_abi::heap::{heapify, sift_down};
-use sift_abi::{HostF2Scan, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::ord_fan_in_window;
 use sift_host::SiftError;
-use sift_pg_base::pg::gateway::repalloc_checked;
-use sift_pg_base::pg::mem::palloc_aligned_in_checked;
+use sift_pg_base::pg::gateway::palloc_aligned_in_checked;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct COrdMark {
@@ -78,7 +77,7 @@ unsafe fn ord_fill(ordered: &mut OrderedScan) -> Result<bool, SiftError> {
             if ordered.nheap != 0 {
                 return Ok(true);
             }
-            call_eb(|eb| sift_f2as_pg_ord_check_interrupts(&mut *eb))?;
+            call_eb(|eb| sift_f2as_pg_ord_check_interrupts(eb))?;
             let part = ordered.part + if ordered.fwd { 1 } else { -1 };
             ordered.part = part;
             if part < ordered.plo || part > ordered.phi {
@@ -91,7 +90,7 @@ unsafe fn ord_fill(ordered: &mut OrderedScan) -> Result<bool, SiftError> {
         }
     }
 }
-unsafe fn ord_next(scan: *mut HostF2Scan, ordered: &mut OrderedScan) -> Result<bool, SiftError> {
+unsafe fn ord_next(scan: &HostF2Scan, ordered: &mut OrderedScan) -> Result<bool, SiftError> {
     unsafe {
         if ordered.ended || !ord_fill(ordered)? {
             return Ok(false);
@@ -104,7 +103,7 @@ unsafe fn ord_next(scan: *mut HostF2Scan, ordered: &mut OrderedScan) -> Result<b
             let header = ord_row_at(cursor, ordered.stride, cursor.head);
             (header, (*header).tid, (*header).maybe != 0)
         };
-        ord_emit_row_impl(scan, ordered, top_u, header_ptr.cast(), tid, maybe)?;
+        ord_emit_row_impl(scan, ordered, top_u, &*header_ptr.cast(), tid, maybe)?;
         ordered.last = top;
         let fwd = ordered.fwd;
         {
@@ -165,11 +164,11 @@ unsafe fn order_inputs(ordered: &mut OrderedScan) -> Result<(), SiftError> {
             state.sink_leaves.set(ordered.all_leaves.as_ptr());
             state.nsink_leaves.set(ordered.nall_leaves);
         }
-        call_eb(|eb| sift_f2as_pg_ord_sort_begin(s, ptr::from_mut(ordered).cast(), &mut *eb))?;
+        call_eb(|eb| sift_f2as_pg_ord_sort_begin(s, ptr::from_mut(ordered).cast(), eb))?;
         for i in ordered.plo..=ordered.phi {
             let n = ordered.plan_nparts(i);
             for p in 0..n.max(1) {
-                call_eb(|eb| sift_f2as_pg_ord_check_interrupts(&mut *eb))?;
+                call_eb(|eb| sift_f2as_pg_ord_check_interrupts(eb))?;
                 ord_part_cursors_impl(ordered, i, p, (p + 1).min(n))?;
                 for k in 0..ordered.ncur as usize {
                     ord_cur_sort_impl(ordered, k)?;
@@ -182,26 +181,20 @@ unsafe fn order_inputs(ordered: &mut OrderedScan) -> Result<(), SiftError> {
     }
 }
 pub(crate) unsafe fn sift_r3_rs_f2_ord_gettuple(
-    scan: *mut HostF2Scan,
+    scan: &HostF2Scan,
     state: &ScanState,
     dir: c_int,
-    err: *mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         if state.ord.get().is_null() && !state.ord_off.get() {
-            match call_eb(|eb| sift_f2as_pg_ord_native_order_matches(scan.cast(), &mut *eb)) {
-                Ok(matches) => state.ord_off.set(!matches),
-                Err(e) => {
-                    let _ = result_to_status(err, Err(e));
-                    return false;
-                }
-            }
+            let matches = call_eb(|eb| sift_f2as_pg_ord_native_order_matches(scan.as_ptr().cast(), eb))?;
+            state.ord_off.set(!matches);
         }
         if state.ord_off.get() || dir == 0 {
-            return scan_amgettuple_impl(scan, dir, err);
+            return scan_amgettuple_impl(scan, dir);
         }
         let mut errctx = [0u64; 32];
-        sift_f2as_pg_scan_errctx(scan.cast(), errctx.as_mut_ptr().cast(), true);
+        sift_f2as_pg_scan_errctx(scan.as_ptr().cast(), errctx.as_mut_ptr().cast(), true);
         let res = (|| -> Result<bool, SiftError> {
             if state.ord.get().is_null() {
                 let os = ord_begin_init_impl(scan, dir > 0)?;
@@ -223,84 +216,81 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_gettuple(
             }
         })();
         sift_f2as_pg_scan_errctx(ptr::null_mut(), errctx.as_mut_ptr().cast(), false);
-        crate::common::or_err(err, res, false)
+        res
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2_ord_markpos(state: &ScanState, err: &mut SiftErrBuf) {
+pub(crate) unsafe fn sift_r3_rs_f2_ord_markpos(state: &ScanState) -> Result<(), SiftError> {
     unsafe {
-        let res = (|| -> Result<(), SiftError> {
-            let os = state.ord.get();
-            if os.is_null() {
-                return call_eb(|eb| {
-                    sift_f2as_pg_err_raise(
-                        0,
-                        ptr::null_mut(),
-                        0,
-                        c"sift_col ordered scan cannot mark position before the first tuple".as_ptr(),
-                        c"".as_ptr(),
-                        eb,
-                    );
-                });
-            }
-            if !state.sort.get().is_null() {
-                return call_eb(|eb| sift_f2as_pg_tuplesort_op(state.sort.get(), 2, eb));
-            }
-            let ordered = &mut *os.cast::<OrderedScan>();
-            let ncur = ordered.ncur;
-            let need = (ncur.max(1) as usize) * size_of::<COrdPos>();
-            let pos_ptr = if ordered.mark.pos.is_null() {
-                palloc_aligned_in_checked(state.cx.get(), need, 8, false)?.cast::<COrdPos>()
-            } else {
-                repalloc_checked(ordered.mark.pos.cast(), need)?.cast::<COrdPos>()
-            };
-            ordered.mark = COrdMark {
-                valid: true,
-                fwd: ordered.fwd,
-                ended: ordered.ended,
-                part: ordered.part,
-                last: ordered.last,
-                ncur,
-                pos: pos_ptr,
-            };
-            for (i, cursor) in ordered.cursors().iter().enumerate() {
-                let marked = !cursor.slab_sort.is_null();
-                if marked && cursor.slab_cursor >= 0 {
-                    call_eb(|eb| sift_f2as_pg_tuplesort_op(cursor.slab_sort, 2, eb))?;
-                }
-                ptr::write(
-                    pos_ptr.add(i),
-                    COrdPos {
-                        loaded: cursor.loaded,
-                        win: cursor.win,
-                        pos: cursor.pos,
-                        slab_pos: cursor.slab_pos,
-                        slab_cursor: cursor.slab_cursor,
-                        slab_marked: marked,
-                    },
+        let os = state.ord.get();
+        if os.is_null() {
+            return call_eb(|eb| {
+                sift_f2as_pg_err_raise(
+                    0,
+                    ptr::null_mut(),
+                    0,
+                    c"sift_col ordered scan cannot mark position before the first tuple".as_ptr(),
+                    c"".as_ptr(),
+                    eb,
                 );
+            });
+        }
+        if !state.sort.get().is_null() {
+            return call_eb(|eb| sift_f2as_pg_tuplesort_op(state.sort.get(), 2, eb));
+        }
+        let ordered = &mut *os.cast::<OrderedScan>();
+        let ncur = ordered.ncur;
+        let need = (ncur.max(1) as usize) * size_of::<COrdPos>();
+        let pos_ptr = if ordered.mark.pos.is_null() {
+            palloc_aligned_in_checked(state.cx.get(), need, 8, false)?.cast::<COrdPos>()
+        } else {
+            sift_pg_base::pg::gateway::repalloc_checked(ordered.mark.pos.cast(), need)?.cast::<COrdPos>()
+        };
+        ordered.mark = COrdMark {
+            valid: true,
+            fwd: ordered.fwd,
+            ended: ordered.ended,
+            part: ordered.part,
+            last: ordered.last,
+            ncur,
+            pos: pos_ptr,
+        };
+        for (i, cursor) in ordered.cursors().iter().enumerate() {
+            let marked = !cursor.slab_sort.is_null();
+            if marked && cursor.slab_cursor >= 0 {
+                call_eb(|eb| sift_f2as_pg_tuplesort_op(cursor.slab_sort, 2, eb))?;
             }
-            Ok(())
-        })();
-        let _ = result_to_status(err, res);
+            ptr::write(
+                pos_ptr.add(i),
+                COrdPos {
+                    loaded: cursor.loaded,
+                    win: cursor.win,
+                    pos: cursor.pos,
+                    slab_pos: cursor.slab_pos,
+                    slab_cursor: cursor.slab_cursor,
+                    slab_marked: marked,
+                },
+            );
+        }
+        Ok(())
     }
 }
-pub(crate) unsafe fn sift_r3_rs_f2_ord_restrpos(scan: *mut HostF2Scan, state: &ScanState, err: &mut SiftErrBuf) {
+pub(crate) unsafe fn sift_r3_rs_f2_ord_restrpos(scan: &HostF2Scan, state: &ScanState) -> Result<(), SiftError> {
     unsafe {
         let os = state.ord.get();
         if !os.is_null() && !state.sort.get().is_null() {
-            let _ = result_to_status(err, call_eb(|eb| sift_f2as_pg_tuplesort_op(state.sort.get(), 3, eb)));
-            return;
+            return call_eb(|eb| sift_f2as_pg_tuplesort_op(state.sort.get(), 3, eb));
         }
         if os.is_null() || !(*os.cast::<OrderedScan>()).mark.valid {
-            sift_f2as_pg_err_raise(
-                2,
-                ptr::null_mut(),
-                0,
-                c"ordered scan restored without a mark".as_ptr(),
-                ptr::null(),
-                err,
-            );
-            return;
+            return call_eb(|eb| {
+                sift_f2as_pg_err_raise(
+                    2,
+                    ptr::null_mut(),
+                    0,
+                    c"ordered scan restored without a mark".as_ptr(),
+                    ptr::null(),
+                    eb,
+                )
+            });
         }
         let ordered = &mut *os.cast::<OrderedScan>();
         let mark = ordered.mark;
@@ -310,10 +300,10 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_restrpos(scan: *mut HostF2Scan, state: &S
             ordered.part = mark.part;
             ordered.nheap = 0;
             ordered.last = -1;
-            return;
+            return Ok(());
         }
         let mut errctx = [0u64; 32];
-        sift_f2as_pg_scan_errctx(scan.cast(), errctx.as_mut_ptr().cast(), true);
+        sift_f2as_pg_scan_errctx(scan.as_ptr().cast(), errctx.as_mut_ptr().cast(), true);
         let res = (|| -> Result<(), SiftError> {
             let same_part = ordered.part == mark.part && ordered.ncur > 0;
             if !same_part {
@@ -340,24 +330,16 @@ pub(crate) unsafe fn sift_r3_rs_f2_ord_restrpos(scan: *mut HostF2Scan, state: &S
             heap_prime(ordered)
         })();
         sift_f2as_pg_scan_errctx(ptr::null_mut(), errctx.as_mut_ptr().cast(), false);
-        let _ = result_to_status(err, res);
+        res
     }
 }
 pub(crate) unsafe fn sift_r3_rs_f2_scan_sort_put(
     s: *mut c_void,
-    schema: *const sift_abi::handles::SiftColSchema,
+    schema: &sift_pg_f2_storage::storage::abi::structs::CSiftColSchema,
     tid: u64,
     maybe: bool,
-    views: *const c_void,
+    views: *const crate::source::pred::CColView,
     r: c_int,
-    err: &mut SiftErrBuf,
-) {
-    unsafe {
-        let _ = result_to_status(err, scan_sort_put_impl(ScanState::of(s), schema, tid, maybe, views, r));
-    }
-}
-use crate::proj::ord::sift_r3_pg_scan_col_keys;
-pub unsafe fn sift_r3_rs_f2_scan_col_keys(index: *mut HostRel, out: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_r3_pg_scan_col_keys(index, out.cast(), err) };
-    err_status(err)
+) -> Result<(), SiftError> {
+    unsafe { scan_sort_put_impl(ScanState::of(s), schema, tid, maybe, views, r) }
 }

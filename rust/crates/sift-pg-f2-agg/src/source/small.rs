@@ -1,5 +1,6 @@
-use crate::common::{err_failed, err_status, finish_out};
-use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
+use crate::common::call_eb;
+use sift_host::SiftError;
+use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_f2_scope::preagg::pdl::abi::CPdlDerivedListHdr;
 use sift_pg_f2_storage::host::SiftDerivedListPart;
 fn locator([spc_oid, db_oid, rel_number]: [u32; 3]) -> CRelFileLocator {
@@ -7,9 +8,8 @@ fn locator([spc_oid, db_oid, rel_number]: [u32; 3]) -> CRelFileLocator {
 }
 use crate::preagg::cost_hdr::CRelFileLocator;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_f2_agg::two_preagg::{
     MvccEntryVerdict, SlabPullColKey, eval_mvcc_cache_entry, find_slab_pull_col, find_slab_pull_mask, mvcc_from_xid,
     xid_precedes,
@@ -85,11 +85,10 @@ pub struct CPullSpecHeader {
 }
 use crate::leaf::scan_api::{
     sift_f2as_pg_cpu_operator_cost, sift_f2as_pg_dlp_mvcc_ok, sift_f2as_pg_dlp_unlock, sift_f2as_pg_phase,
-    sift_f2as_pg_price_preagg_setup, sift_f2as_pg_two_fanout_arm, sift_r3_pg_list_append_in,
-    sift_r3_pg_preagg_probe_first_granule, sift_r3_pg_unlock_rel_oid,
+    sift_f2as_pg_price_preagg_setup, sift_f2as_pg_two_fanout_arm, sift_r3_pg_list_append_in, sift_r3_pg_unlock_rel_oid,
 };
 #[inline]
-unsafe fn read_two_ctx_pull_spec(ctxs: *const c_void, idx: c_int) -> CPullSpecHeader {
+unsafe fn read_two_ctx_pull_spec(ctxs: *const crate::two::core::abi::CTwoPreaggCtx, idx: c_int) -> CPullSpecHeader {
     unsafe {
         let ctx = ctxs.cast::<crate::two::core::abi::CTwoPreaggCtx>().add(idx as usize);
         let ps = (&raw const (*(*ctx).u).ps).cast::<CPullSpecHeader>();
@@ -97,14 +96,14 @@ unsafe fn read_two_ctx_pull_spec(ctxs: *const c_void, idx: c_int) -> CPullSpecHe
     }
 }
 #[inline]
-unsafe fn read_dlp_mvcc_info(dlp: *const c_void, snap: *const sift_abi::HostSnap) -> DlpMvccInfo {
+unsafe fn read_dlp_mvcc_info(dlp: &SiftDerivedListPart, snap: &sift_abi::HostSnap) -> DlpMvccInfo {
     unsafe {
-        let part = dlp.cast::<SiftDerivedListPart>();
+        let part = dlp;
         let h = (&raw const (*part).hdr).cast::<CPdlDerivedListHdr>();
         DlpMvccInfo {
             hdr: h.read(),
             where_ptr: (*part).where_str,
-            snap_xmin: (*snap.cast::<sift_pg_sys::pg::SnapshotData>()).xmin,
+            snap_xmin: (*snap.as_ptr().cast::<sift_pg_sys::pg::SnapshotData>()).xmin,
         }
     }
 }
@@ -115,63 +114,64 @@ pub unsafe fn sift_agg_preagg_open_cost(rel: *const sift_abi::HostRel, open_cost
     PART_OPEN_COST * cpu_op + extra
 }
 pub(crate) unsafe fn sift_r3_rs_agg_price_preagg(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
+    root: &mut sift_abi::HostPlannerInfo,
+    rel: &mut sift_abi::HostRelOptInfo,
     base: u32,
-    spec: *mut sift_abi::handles::SiftAggSpec,
-    scan: *const sift_abi::handles::SiftAggScan,
+    spec: &mut sift_abi::handles::SiftAggSpec,
+    scan: &sift_abi::handles::SiftAggScan,
     groups: f64,
     input_rows: f64,
-    path: *mut sift_pg_sys::pg::Path,
+    path: &mut sift_pg_sys::pg::Path,
     scale_out: *mut f64,
-    out: &mut f64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<f64, SiftError> {
     unsafe {
         sift_pg_base::guard::write_opt(scale_out, 1.0);
         let (mut rows, mut scan_rows, mut has_derived) = (0.0f64, 1.0f64, false);
         let (mut open_cost, mut startup, mut emit) = (0.0f64, 0.0f64, 0.0f64);
-        sift_f2as_pg_price_preagg_setup(
-            root.cast(),
-            rel.cast(),
-            base,
-            spec.cast(),
-            scan.cast(),
-            groups,
-            path.cast(),
-            &mut rows,
-            &mut scan_rows,
-            &mut has_derived,
-            &mut open_cost,
-            &mut startup,
-            &mut emit,
-            err,
-        );
-        if err_failed(err) || !has_derived {
-            return finish_out(out, err, input_rows);
+        call_eb(|eb| {
+            sift_f2as_pg_price_preagg_setup(
+                core::ptr::from_mut(root).cast(),
+                core::ptr::from_mut(rel).cast(),
+                base,
+                core::ptr::from_mut(spec).cast(),
+                core::ptr::from_ref(scan).cast(),
+                groups,
+                core::ptr::from_mut(path).cast(),
+                &mut rows,
+                &mut scan_rows,
+                &mut has_derived,
+                &mut open_cost,
+                &mut startup,
+                &mut emit,
+                eb,
+            )
+        })?;
+        if !has_derived {
+            return Ok(input_rows);
         }
         let scale = rows / scan_rows;
         let scan_work = (startup - open_cost).max(0.0);
-        let new_startup = sift_agg_preagg_open_cost(rel.cast(), open_cost) + scan_work * scale;
+        let new_startup = sift_agg_preagg_open_cost(core::ptr::from_mut(rel).cast(), open_cost) + scan_work * scale;
         let new_total = new_startup + emit;
-        sift_pg_sys::pg_path_set_costs(path.cast(), new_startup, new_total);
+        sift_pg_sys::pg_path_set_costs(core::ptr::from_mut(path).cast(), new_startup, new_total);
         sift_pg_base::guard::write_opt(scale_out, scale);
-        finish_out(out, err, input_rows.min(rows).min((input_rows * scale).max(groups)))
+        Ok(input_rows.min(rows).min((input_rows * scale).max(groups)))
     }
 }
-fn slab_arm_buffers<T>(cx: *mut HostMemCtx, n: usize) -> Result<(*mut c_int, *mut T), sift_host::SiftError> {
-    Ok((alloc_typed_in(cx, n, false)?, alloc_typed_in(cx, n, true)?))
+fn slab_arm_buffers<T>(cx: Option<&HostMemCtx>, n: usize) -> Result<(*mut c_int, *mut T), SiftError> {
+    let context = sift_pg_base::pg::mem::context_ptr(cx);
+    Ok((alloc_typed_in(context, n, false)?, alloc_typed_in(context, n, true)?))
 }
 pub(crate) unsafe fn two_preagg_prepare_slab_fanout(
-    ctxs: *const c_void,
+    ctxs: *const crate::two::core::abi::CTwoPreaggCtx,
     active: *const bool,
     narms: c_int,
     lead_idx: c_int,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     lead_ps: *mut CPullSpecHeader,
     smap: *mut CTwoSlabArmMap,
     slab_shared: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         if ctxs.is_null() || active.is_null() || lead_ps.is_null() || smap.is_null() || slab_shared.is_null() {
             return Ok(());
@@ -192,20 +192,8 @@ pub(crate) unsafe fn two_preagg_prepare_slab_fanout(
         }
         let mut col_keys: Vec<SlabPullColKey> = Vec::with_capacity(max_cols);
         let mut mask_leaves: Vec<i32> = Vec::with_capacity(max_masks);
-        let widened =
-            widen_pull_array(cx, &mut lps.col, lps.ncols.max(0) as usize, max_cols, 8, &mut col_keys, |c| c.key())?
-                && widen_pull_array(
-                    cx,
-                    &mut lps.mask,
-                    lps.nmasks.max(0) as usize,
-                    max_masks,
-                    4,
-                    &mut mask_leaves,
-                    |m| m.leaf,
-                )?;
-        if !widened {
-            return Ok(());
-        }
+        widen_pull_array(cx, &mut lps.col, lps.ncols.max(0) as usize, max_cols, &mut col_keys, |c| c.key())?;
+        widen_pull_array(cx, &mut lps.mask, lps.nmasks.max(0) as usize, max_masks, &mut mask_leaves, |m| m.leaf)?;
         for i in 0..narms.max(0) {
             if i == lead_idx || !*active.add(i as usize) {
                 continue;
@@ -253,27 +241,26 @@ pub(crate) unsafe fn two_preagg_prepare_slab_fanout(
     Ok(())
 }
 unsafe fn widen_pull_array<T: Copy, K>(
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     old_ptr: &mut *mut T,
     old_n: usize,
     max_n: usize,
-    align: usize,
     keys: &mut Vec<K>,
     key_of: impl Fn(&T) -> K,
-) -> Result<bool, sift_host::SiftError> {
-    Ok(unsafe {
+) -> Result<(), SiftError> {
+    unsafe {
         if max_n == 0 {
-            return Ok(true);
+            return Ok(());
         }
-        let dst = palloc_aligned_in_checked(cx, max_n * size_of::<T>(), align, false)?.cast::<T>();
+        let dst = alloc_typed_in(sift_pg_base::pg::mem::context_ptr(cx), max_n, false)?;
         if old_n > 0 {
             sift_pg_base::guard::copy_opt(*old_ptr, dst, old_n);
             let entries = sift_pg_base::guard::opt_slice(dst, old_n);
             keys.extend(entries.iter().map(key_of));
         }
         *old_ptr = dst;
-        true
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_r3_rs_two_fanout_slab_batch(
     ctxs: *mut c_void,
@@ -283,18 +270,17 @@ pub(crate) unsafe fn sift_r3_rs_two_fanout_slab_batch(
     smap: *const CTwoSlabArmMap,
     slab_shared: *const bool,
     b: &CSiftF2ExtBatch,
-    err: &mut SiftErrBuf,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         if ctxs.is_null() || smap.is_null() || slab_shared.is_null() {
-            return;
+            return Ok(());
         }
         let batch = *b;
         for i in 0..narms.max(0) {
             if !*slab_shared.add(i as usize) {
                 continue;
             }
-            let hdr = read_two_ctx_pull_spec(ctxs, i);
+            let hdr = read_two_ctx_pull_spec(ctxs.cast(), i);
             let am = &*smap.add(i as usize);
             for j in 0..hdr.ncols.max(0) as usize {
                 {
@@ -311,26 +297,24 @@ pub(crate) unsafe fn sift_r3_rs_two_fanout_slab_batch(
             let mut view = batch;
             view.col = am.col;
             view.masks = am.masks;
-            sift_f2as_pg_two_fanout_arm(ctxs, i, lead_idx, arms, am.col_idx, &view, err);
-            if err_failed(err) {
-                return;
-            }
+            call_eb(|eb| sift_f2as_pg_two_fanout_arm(ctxs, i, lead_idx, arms.cast(), am.col_idx, &view, eb))?;
         }
+        Ok(())
     }
 }
 #[inline]
 const fn rfl_eq(a: CRelFileLocator, b: CRelFileLocator) -> bool {
     a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
 }
-unsafe fn cstr_opt_eq(a: *const c_char, b: *const c_char) -> bool {
-    if a.is_null() || b.is_null() {
-        return a.is_null() == b.is_null();
+unsafe fn cstr_opt_eq(a: Option<&core::ffi::CStr>, b: *const c_char) -> bool {
+    if a.is_none() || b.is_null() {
+        return a.is_none() == b.is_null();
     }
-    unsafe { CStr::from_ptr(a) == CStr::from_ptr(b) }
+    unsafe { a.unwrap_or_default() == CStr::from_ptr(b) }
 }
-unsafe fn mvcc_entry_matches(e: &CTwoMvccCacheEntry, info: &DlpMvccInfo, snap: *mut sift_abi::HostSnap) -> bool {
+unsafe fn mvcc_entry_matches(e: &CTwoMvccCacheEntry, info: &DlpMvccInfo, snap: &sift_abi::HostSnap) -> bool {
     let bypass_only = (info.hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0;
-    if e.snap != snap || e.bypass_only != bypass_only {
+    if e.snap != snap.as_ptr() || e.bypass_only != bypass_only {
         return false;
     }
     if !e.entity.matches(&info.entity(), bypass_only)
@@ -348,24 +332,24 @@ unsafe fn mvcc_entry_matches(e: &CTwoMvccCacheEntry, info: &DlpMvccInfo, snap: *
         return false;
     }
 
-    unsafe { cstr_opt_eq(e.where_ptr, info.where_ptr) }
+    unsafe { cstr_opt_eq(sift_pg_base::cstr::opt_c_str(e.where_ptr), info.where_ptr) }
 }
 pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
-    cache: &mut *mut c_void,
-    cache_cx: *mut HostMemCtx,
+    cache: &mut *mut sift_abi::PgList,
+    cache_cx: Option<&HostMemCtx>,
     dlp: *mut c_void,
-    snap: *mut sift_abi::HostSnap,
-    out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    snap: Option<&sift_abi::HostSnap>,
+) -> Result<bool, SiftError> {
+    let cache_context = sift_pg_base::pg::mem::context_ptr(cache_cx);
     let list_part = dlp.cast::<SiftDerivedListPart>();
 
     unsafe {
         sift_f2as_pg_phase(5);
-        if dlp.is_null() || snap.is_null() {
-            return finish_out(out, err, false);
+        let Some(snap) = snap else { return Ok(false) };
+        if dlp.is_null() {
+            return Ok(false);
         }
-        let info = read_dlp_mvcc_info(dlp, snap);
+        let info = read_dlp_mvcc_info(&*dlp.cast(), snap);
         let bypass_only = (info.hdr.flags & SIFT_DERIVED_LIST_BYPASS_ONLY) != 0;
         let entity_from = if bypass_only { 0 } else { mvcc_from_xid(info.snap_xmin, info.hdr.entity_stamp.xmin) };
         let lookup_from = if bypass_only { 0 } else { mvcc_from_xid(info.snap_xmin, info.hdr.lookup_stamp.xmin) };
@@ -384,19 +368,16 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
             match eval_mvcc_cache_entry(e.ok, bypass_only, e.entity_from, e.lookup_from, entity_from, lookup_from) {
                 MvccEntryVerdict::HitValid => {
                     (*list_part).mvcc_cached.set(true);
-                    return finish_out(out, err, true);
+                    return Ok(true);
                 }
-                MvccEntryVerdict::HitInvalid => return finish_out(out, err, false),
+                MvccEntryVerdict::HitInvalid => return Ok(false),
                 MvccEntryVerdict::UpgradeCandidate => {
                     existing_ok = e_ptr;
                 }
                 MvccEntryVerdict::NoMatch => {}
             }
         }
-        let ok = sift_f2as_pg_dlp_mvcc_ok(dlp, snap, &mut *err);
-        if err_failed(err) {
-            return finish_out(out, err, false);
-        }
+        let ok = call_eb(|eb| sift_f2as_pg_dlp_mvcc_ok(dlp, snap.as_ptr(), eb))?;
         if ok && !existing_ok.is_null() {
             let ex = &mut *existing_ok;
             if !bypass_only {
@@ -407,60 +388,48 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_mvcc_cached(
                     ex.lookup_from = lookup_from;
                 }
             }
-            sift_f2as_pg_dlp_unlock(dlp, &mut *err);
+            call_eb(|eb| sift_f2as_pg_dlp_unlock(dlp, eb))?;
             (*list_part).mvcc_cached.set(true);
-            return finish_out(out, err, !err_failed(err));
+            return Ok(true);
         }
         if len < TWO_MVCC_CACHE_MAX {
-            let ent_ptr =
-                crate::common::or_err(err, alloc_typed_in::<CTwoMvccCacheEntry>(cache_cx, 1, true), ptr::null_mut());
-            if !ent_ptr.is_null() {
-                let where_copy = if !info.where_ptr.is_null() {
-                    let bytes = CStr::from_ptr(info.where_ptr).to_bytes_with_nul();
-                    let dst = match alloc_typed_in::<c_char>(cache_cx, bytes.len(), false) {
-                        Ok(p) => p,
-                        Err(e) => return sift_pg_base::guard::write_error(err, &e),
-                    };
-                    {
-                        sift_pg_base::guard::copy_opt(info.where_ptr, dst, bytes.len());
-                    }
-                    dst
-                } else {
-                    ptr::null_mut()
-                };
-                *ent_ptr = CTwoMvccCacheEntry {
-                    entity: info.entity(),
-                    entity_from,
-                    entity_pk_attnum: info.hdr.entity_pk_attnum,
-                    entity_attr_attnum: info.hdr.entity_attr_attnum,
-                    lookup: info.lookup(),
-                    lookup_from,
-                    lk_attr_attnum: info.hdr.lk_attr_attnum,
-                    lk_key_attnum: info.hdr.lk_key_attnum,
-                    out_attnum: info.hdr.out_attnum,
-                    n_out: info.hdr.n_out as u8,
-                    bypass_only,
-                    where_ptr: where_copy,
-                    snap,
-                    ok,
-                };
-                *cache = sift_r3_pg_list_append_in(cache_cx, list.cast(), ent_ptr.cast(), err).cast();
-                if !err_failed(err) && ok {
-                    (*list_part).mvcc_cached.set(true);
-                }
+            let ent_ptr = alloc_typed_in::<CTwoMvccCacheEntry>(cache_context, 1, true)?;
+            let where_copy = if !info.where_ptr.is_null() {
+                let bytes = CStr::from_ptr(info.where_ptr).to_bytes_with_nul();
+                let dst = alloc_typed_in::<c_char>(cache_context, bytes.len(), false)?;
+                sift_pg_base::guard::copy_opt(info.where_ptr, dst, bytes.len());
+                dst
+            } else {
+                ptr::null_mut()
+            };
+            *ent_ptr = CTwoMvccCacheEntry {
+                entity: info.entity(),
+                entity_from,
+                entity_pk_attnum: info.hdr.entity_pk_attnum,
+                entity_attr_attnum: info.hdr.entity_attr_attnum,
+                lookup: info.lookup(),
+                lookup_from,
+                lk_attr_attnum: info.hdr.lk_attr_attnum,
+                lk_key_attnum: info.hdr.lk_key_attnum,
+                out_attnum: info.hdr.out_attnum,
+                n_out: info.hdr.n_out as u8,
+                bypass_only,
+                where_ptr: where_copy,
+                snap: snap.as_ptr(),
+                ok,
+            };
+            *cache = call_eb(|eb| sift_r3_pg_list_append_in(cache_context, list.cast(), ent_ptr.cast(), eb))?.cast();
+            if ok {
+                (*list_part).mvcc_cached.set(true);
             }
         }
-        finish_out(out, err, ok)
+        Ok(ok)
     }
 }
 pub(crate) unsafe fn sift_r3_rs_derived_list_close_mvcc_cache(
     mvcc_cache: *mut sift_abi::PgList,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        if mvcc_cache.is_null() {
-            return err_status(err);
-        }
         for e_ptr in
             sift_pg_base::pg::ast::list_iter_ptr::<CTwoMvccCacheEntry>(mvcc_cache.cast()).take(TWO_MVCC_CACHE_MAX)
         {
@@ -471,39 +440,12 @@ pub(crate) unsafe fn sift_r3_rs_derived_list_close_mvcc_cache(
             if !e.ok {
                 continue;
             }
-            sift_r3_pg_unlock_rel_oid(e.lookup.jrnl_oid, err);
-            if err_failed(err) {
-                return err_status(err);
-            }
-            sift_r3_pg_unlock_rel_oid(e.lookup.relid, err);
-            if err_failed(err) {
-                return err_status(err);
-            }
-            sift_r3_pg_unlock_rel_oid(e.entity.jrnl_oid, err);
-            if err_failed(err) {
-                return err_status(err);
-            }
-            sift_r3_pg_unlock_rel_oid(e.entity.relid, err);
-            if err_failed(err) {
-                return err_status(err);
+            for oid in [e.lookup.jrnl_oid, e.lookup.relid, e.entity.jrnl_oid, e.entity.relid] {
+                call_eb(|eb| sift_r3_pg_unlock_rel_oid(oid, eb))?;
             }
         }
-        err_status(err)
+        Ok(())
     }
-}
-pub unsafe fn sift_r3_rs_preagg_probe_first_granule(
-    heap: *mut HostRel,
-    base: *mut c_void,
-    snap: *mut sift_abi::HostSnap,
-    probe_fn: unsafe extern "C" fn(
-        *mut c_void,
-        &sift_pg_f2_storage::host::GranuleOffer<'_>,
-        *mut SiftErrBuf,
-    ) -> SiftStatus,
-    arg: *mut c_void,
-    err: *mut SiftErrBuf,
-) {
-    unsafe { sift_r3_pg_preagg_probe_first_granule(heap, base.cast(), snap, probe_fn, arg, err) };
 }
 
 impl DlpMvccInfo {

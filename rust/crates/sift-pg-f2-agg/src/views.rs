@@ -29,14 +29,9 @@ pub struct F2PlanView<'a> {
 pub type PlanView<'a> = F2PlanView<'a>;
 
 impl<'a> F2PlanView<'a> {
-    /// Parses a nullable raw `CSiftPlanSnapshot` pointer into a borrowed `PlanView`.
-    ///
-    /// # Safety
-    /// If non-null, `ptr` and its `partitions`, `partlists`, and `tails` arrays
-    /// must remain valid and immutable for `'a` for `npartitions` elements (when non-null).
     #[inline]
-    pub unsafe fn from_raw(ptr: *const CSiftPlanSnapshot) -> Option<Self> {
-        unsafe { ptr.as_ref().map(|raw| Self::from_ref(raw)) }
+    pub unsafe fn from_optional(plan: Option<&'a CSiftPlanSnapshot>) -> Option<Self> {
+        plan.map(|plan| unsafe { Self::from_ref(plan) })
     }
 
     /// Parses a `CSiftPlanSnapshot` reference into a borrowed `PlanView`.
@@ -52,11 +47,6 @@ impl<'a> F2PlanView<'a> {
     #[inline]
     pub const fn raw(&self) -> &'a CSiftPlanSnapshot {
         self.raw
-    }
-
-    #[inline]
-    pub const fn as_ptr(&self) -> *const CSiftPlanSnapshot {
-        ptr::from_ref(self.raw)
     }
 
     #[inline]
@@ -152,16 +142,6 @@ pub struct ParView<'a> {
 }
 
 impl<'a> ParView<'a> {
-    /// Parses a nullable raw `CSiftAggPreagg` pointer into a borrowed `ParView`.
-    ///
-    /// # Safety
-    /// If non-null, `ptr` and its referenced `spec`, `vet`, `agg_leaf`, `quals`, and
-    /// `stored_quals` allocations must remain valid for `'a`.
-    #[inline]
-    pub unsafe fn from_raw(ptr: *const CSiftAggPreagg) -> Option<Self> {
-        unsafe { ptr.as_ref().map(|raw| Self::from_ref(raw)) }
-    }
-
     /// Parses a `CSiftAggPreagg` reference into a borrowed `ParView`.
     ///
     /// # Safety
@@ -190,11 +170,6 @@ impl<'a> ParView<'a> {
     }
 
     #[inline]
-    pub const fn as_ptr(&self) -> *const CSiftAggPreagg {
-        ptr::from_ref(self.raw)
-    }
-
-    #[inline]
     pub const fn spec(&self) -> Option<&'a CSiftAggSpec> {
         self.spec
     }
@@ -212,15 +187,6 @@ impl<'a> ParView<'a> {
     #[inline]
     pub const fn month_stored(&self) -> &'a CSiftPreaggStored {
         &self.raw.month_stored
-    }
-
-    /// Returns the heap relation from `vet` when present, falling back to `stored.heap`.
-    #[inline]
-    pub const fn heap_rel(&self) -> *mut HostRel {
-        match self.vet {
-            Some(v) => v.heap,
-            None => self.raw.stored.heap,
-        }
     }
 
     #[inline]
@@ -250,12 +216,13 @@ impl<'a> ParView<'a> {
     }
 }
 
+pub(crate) type ColumnViews<'a> = &'a [core::cell::Cell<CColView>];
+
 /// Borrowed boundary view of an `F2ScanBatch` (or `CF2Batch`) with pre-validated slices.
 #[derive(Copy, Clone, Debug)]
 pub struct ScanBatchView<'a> {
-    raw: Option<&'a F2ScanBatch>,
-    views: &'a [CColView],
-    views_ptr: *const CColView,
+    pub(crate) raw: &'a F2ScanBatch,
+    views: ColumnViews<'a>,
     tids: &'a [u64],
     live: &'a [u64],
     maybe: &'a [u64],
@@ -266,30 +233,19 @@ pub struct ScanBatchView<'a> {
 }
 
 impl<'a> ScanBatchView<'a> {
-    /// Parses a nullable raw `F2ScanBatch` pointer into a borrowed `ScanBatchView`.
-    ///
-    /// # Safety
-    /// If non-null, `ptr` and its `tid`, `live`, `maybe`, `scores`, and `part` pointers
-    /// must remain valid for `'a` (`n` rows, `n.div_ceil(64)` bitmap words).
-    #[inline]
-    pub unsafe fn from_raw(ptr: *const F2ScanBatch) -> Option<Self> {
-        unsafe { ptr.as_ref().map(|raw| Self::from_ref(raw)) }
-    }
-
     /// Parses an `F2ScanBatch` reference into a borrowed `ScanBatchView`.
     ///
     /// # Safety
-    /// Non-null pointer fields in `batch` must be valid for `'a`.
+    /// The batch owns `ncols` writable column descriptors and valid row buffers for `'a`.
     #[inline]
-    pub unsafe fn from_ref(batch: &'a F2ScanBatch) -> Self {
+    pub unsafe fn from_ref(batch: &'a F2ScanBatch, ncols: usize) -> Self {
         let n = batch.n.max(0) as usize;
         let words = n.div_ceil(64);
         // SAFETY: caller guarantees pointer validity for `'a`.
         unsafe {
             Self {
-                raw: Some(batch),
-                views: &[],
-                views_ptr: batch.views,
+                raw: batch,
+                views: batch.columns(ncols),
                 tids: opt_slice(batch.tid, n),
                 live: opt_slice(batch.live, words),
                 maybe: opt_slice(batch.maybe, words),
@@ -301,43 +257,8 @@ impl<'a> ScanBatchView<'a> {
         }
     }
 
-    /// Parses a `CF2Batch` reference with a known column count `ncols` into a `ScanBatchView`.
-    ///
-    /// # Safety
-    /// Non-null pointer fields in `batch` must be valid for `'a`, and `batch.views`
-    /// must have at least `ncols` valid `CColView` elements when non-null.
-    #[inline]
-    pub unsafe fn from_cf2_with_cols(batch: &'a CF2Batch, ncols: usize) -> Self {
-        let n = batch.n.max(0) as usize;
-        let words = n.div_ceil(64);
-        // SAFETY: caller guarantees pointer validity for `'a`.
-        unsafe {
-            Self {
-                raw: None,
-                views: {
-                    let ptr: *const CColView = batch.views.cast();
-                    opt_slice(ptr, ncols)
-                },
-                views_ptr: batch.views.cast::<CColView>(),
-                tids: opt_slice(batch.tid, n),
-                live: opt_slice(batch.live, words),
-                maybe: opt_slice(batch.maybe, words),
-                scores: opt_slice(batch.scores, n),
-                part: batch.part.as_ref(),
-                n,
-                batch_flags: batch.batch_flags,
-            }
-        }
-    }
-
-    #[inline]
-    pub const fn raw(&self) -> Option<&'a F2ScanBatch> {
-        self.raw
-    }
-
-    #[inline]
-    pub fn as_ptr(&self) -> *const F2ScanBatch {
-        self.raw.map_or(ptr::null(), ptr::from_ref)
+    pub(crate) unsafe fn from_cf2(batch: &'a CF2Batch, ncols: usize) -> Self {
+        unsafe { Self::from_ref(&*ptr::from_ref(batch).cast(), ncols) }
     }
 
     #[inline]
@@ -346,13 +267,12 @@ impl<'a> ScanBatchView<'a> {
     }
 
     #[inline]
-    pub const fn views(&self) -> &'a [CColView] {
-        self.views
+    pub fn column(&self, leaf: usize) -> Option<CColView> {
+        self.views.get(leaf).map(core::cell::Cell::get)
     }
 
-    #[inline]
-    pub const fn views_ptr(&self) -> *const CColView {
-        self.views_ptr
+    pub(crate) const fn views(&self) -> ColumnViews<'a> {
+        self.views
     }
 
     #[inline]

@@ -3,7 +3,6 @@
 use core::ffi::c_int;
 
 pub const AGG_DCAP_BLOCK: u8 = 1 << 7;
-pub const AGG_SCAN_SIZE: usize = 6208;
 pub const BTEQUAL: u16 = 3;
 pub const BTGREATER: u16 = 5;
 pub const BTGREATEREQUAL: u16 = 4;

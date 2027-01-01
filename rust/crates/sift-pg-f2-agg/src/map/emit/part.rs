@@ -72,39 +72,33 @@ pub(crate) unsafe fn part_cache_drop_derived_rs(ce: *mut CMapStoredPartCache) {
 pub(super) unsafe fn preopen_prep_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
-    stored_arg: *mut CSiftPreaggStored,
-    ce: *mut CMapStoredPartCache,
-    rec: *const SiftDerivedRecord,
-    need_live_out: &mut bool,
-    slot_out: &mut u32,
-    cubes_out: &mut *const CSiftPreaggCubeDesc,
-    ncubes_out: &mut c_int,
-) -> Result<bool, sift_host::SiftError> {
+    stored: &mut CSiftPreaggStored,
+    cer: &mut CMapStoredPartCache,
+    rec: &SiftDerivedRecord,
+) -> Result<Option<(bool, u32)>, sift_host::SiftError> {
     unsafe {
-        let stored = &mut *stored_arg;
-        let cer = &mut *ce;
-        let dgen = (*rec).link.derived_gen;
+        let dgen = rec.link.derived_gen;
         let (cd_bloom, cd_inputs) =
             if !or.has_patch() { (stored.att_bloom, stored.inputs) } else { map_cd_filter_rs(mr, or, stored, None)? };
-        let nl = sift_pg_map_gran_live_dirty(stored_arg, rec, or, cd_bloom, cd_inputs)?;
+        let live = sift_pg_map_gran_live_dirty(ptr::from_mut(stored), rec, or, cd_bloom, cd_inputs);
         if cd_inputs != stored.inputs {
             sift_pg_map_bms_free(cd_inputs.cast_mut());
         }
-        *need_live_out = nl;
+        let nl = live?;
         if sift_pg_map_force_agg()
             || !mr.dim_ctx.has_mem_filter
             || dgen == 0
             || stored.plan_layout.ncubes <= 0
-            || !sift_pg_map_record_covers_offer(stored_arg, rec, or)
+            || !sift_pg_map_record_covers_offer(stored, rec, or)
             || (cer.derived_gen == dgen && cer.part_gen_cached != dgen)
         {
-            return Ok(false);
+            return Ok(None);
         }
         if cer.part_gen_cached != dgen {
-            part_cache_drop_derived_rs(ce);
+            part_cache_drop_derived_rs(cer);
             sift_pg_map_mcxt_reset(cer.cx.cast(), false);
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cer.cx.cast());
-            let part = sift_pg_map_part_open_desc(stored.index, ptr::addr_of!((*rec).part).cast())?;
+            let part = sift_pg_map_part_open_desc(stored.index, ptr::addr_of!(rec.part).cast())?;
             let counts = sift_pg_map_cell_counts_read(stored.index, part.cast())?;
             drop(_old_mcxt);
             cer.part = part;
@@ -116,16 +110,13 @@ pub(super) unsafe fn preopen_prep_rs(
         if !cer.counts.is_null() {
             let hdr = &*cer.counts.cast::<CMapCellCountsHdr>();
             if c_int::from(hdr.ncubes) == stored.plan_layout.ncubes {
-                let slot = map_stored_slot(rec.as_ref(), or.g());
+                let slot = map_stored_slot(Some(rec), or.g());
                 if slot < hdr.ngranules {
-                    *slot_out = slot;
-                    *cubes_out = stored.plan_layout.cube.as_ptr();
-                    *ncubes_out = stored.plan_layout.ncubes;
-                    return Ok(true);
+                    return Ok(Some((nl, slot)));
                 }
             }
         }
-        Ok(false)
+        Ok(None)
     }
 }
 pub(crate) unsafe fn map_plan_calendar_ok_rs(
@@ -148,8 +139,8 @@ pub(crate) unsafe fn map_plan_calendar_ok_rs(
         }
         map_ensure_part_exc(mr, or)?;
         let distinct = mr.has_count_rows.then(|| &mr.dist_rpay[..mr.run.nkeys()]);
-        let (cx, pb, rows) = (mr.pcx.cast(), &mut mr.part_preds, &mut mr.match_rows);
-        Ok(match_periods(or, cx, rdim, mr.range_leaf, cd, rmd, pb, distinct, rows)?.is_some())
+        let (cx, pb, rows) = (mr.pcx.cast::<sift_abi::HostMemCtx>(), &mut mr.part_preds, &mut mr.match_rows);
+        Ok(match_periods(or, cx.as_ref(), rdim, mr.range_leaf, cd, rmd, pb, distinct, rows)?.is_some())
     }
 }
 pub(crate) unsafe fn map_plan_layout_preds_ok_rs(
@@ -191,10 +182,9 @@ pub(crate) unsafe fn map_plan_layout_preds_ok_rs(
 pub(crate) unsafe fn map_stored_plan_preds_ok_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
-    stored_v: *const CSiftPreaggStored,
+    stored: &CSiftPreaggStored,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let stored = &*stored_v;
         if stored.plan_layout.ncubes <= 0 {
             return Ok(false);
         }
@@ -206,7 +196,7 @@ pub(crate) unsafe fn map_stored_plan_preds_ok_rs(
         let (npred, preds) = (mr.run.npred(), mr.run.preds().as_ptr());
         let mut implied: *mut sift_abi::PgBitmapset = ptr::null_mut();
         if npred > 0 && !or.rows_pass() && sift_pg_map_index_has_pred(stored.index) {
-            implied = sift_pg_map_stored_implied_preds(stored_v, or.rel(), or.schema_ptr(), preds.cast(), npred)?;
+            implied = sift_pg_map_stored_implied_preds(stored, or.rel(), or.schema_ptr(), preds.cast(), npred)?;
         }
         let ok = map_plan_layout_preds_ok_rs(mr, or, &stored.plan_layout, implied, want_kind, false)?;
         if !implied.is_null() {
@@ -248,7 +238,7 @@ pub(crate) unsafe fn map_part_cache_at_rs(
 }
 pub(crate) unsafe fn map_sort_stored_rs(
     mr: &mut CMapPreagg<'_>,
-    heap: *mut HostRel,
+    heap: &HostRel,
     base: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -284,7 +274,7 @@ pub(crate) unsafe fn map_sort_stored_rs(
             cal_date_source: mr.cal_date_source,
             _pad2: [0; 7],
         };
-        stored_sort(mr.stored.cast(), map_preagg_preferred(mr.run.spec()), heap, base.cast(), &req)
+        stored_sort(mr.stored.cast(), map_preagg_preferred(mr.run.spec()), Some(heap), base.cast(), &req)
     }
 }
 pub(crate) unsafe fn map_bind_part_rs(
@@ -295,7 +285,7 @@ pub(crate) unsafe fn map_bind_part_rs(
         let nstored = sift_pg_map_list_len(mr.stored.cast::<sift_abi::PgList>().as_ref())
             + sift_pg_map_list_len(mr.lazy_stored.cast::<sift_abi::PgList>().as_ref());
         sift_pg_map_mcxt_reset(mr.pcx.cast(), true);
-        sift_pg_map_mcxt_reset(mr.bcx, false);
+        sift_pg_map_mcxt_reset(mr.bcx.cast(), false);
         if nstored > 0 {
             let bytes = (nstored as usize) * core::mem::size_of::<CMapStoredPartCache>();
             mr.part_cache = palloc_aligned_in_checked(mr.pcx.cast(), bytes, 8, true)?.cast::<CMapStoredPartCache>();

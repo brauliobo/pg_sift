@@ -71,6 +71,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_scope::preagg::delta::SiftPreaggReadsC;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_pending_mask;
 pub(crate) use sift_pg_f2_storage::storage::abi::consts::SIFT_PMEAS_F4;
@@ -266,9 +267,10 @@ const _: () = {
 pub(crate) unsafe fn extend_key_dict(
     kd: &mut CSiftKeyDict,
     val: &[u8],
-    alloc_cx: *mut sift_abi::HostMemCtx,
+    alloc_cx: Option<&sift_abi::HostMemCtx>,
 ) -> Result<Option<i64>, SiftError> {
-    if alloc_cx.is_null() || kd.d.off.is_null() || kd.d.bytes.is_null() {
+    let Some(alloc_cx) = alloc_cx else { return Ok(None) };
+    if kd.d.off.is_null() || kd.d.bytes.is_null() {
         return Ok(None);
     }
     Ok(unsafe {
@@ -281,8 +283,10 @@ pub(crate) unsafe fn extend_key_dict(
         if new_blen > (u32::MAX as usize) {
             return Ok(None);
         }
-        let new_off = alloc_typed_in::<u32>(alloc_cx, old_n + 2, false)?;
-        let new_bytes = palloc_aligned_in_checked(alloc_cx, new_blen.max(1), 1, false)?.cast::<u8>();
+        let new_off = alloc_typed_in::<u32>(alloc_cx.as_ptr(), old_n + 2, false)?;
+
+        let new_bytes = palloc_aligned_in_checked(alloc_cx.as_ptr(), new_blen.max(1), 1, false)?.cast::<u8>();
+
         sift_pg_base::guard::copy_opt(kd.d.off, new_off, old_n + 1);
         *new_off.add(old_n + 1) = new_blen as u32;
         if old_blen > 0 {
@@ -351,22 +355,18 @@ pub(crate) unsafe fn live_patch_same(a: *const CLivePatch, b: *const CLivePatch)
 pub(crate) unsafe fn live_dv_masks(
     baseline: *const c_void,
     o: &GranuleOffer<'_>,
-    prior: *mut u64,
-    dead: *mut u64,
+    prior: &mut [u64],
+    dead: &mut [u64],
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut dummy = 0u16;
         if !baseline.is_null() {
-            call_eb(|eb| {
-                let _ = sift_r3_dv_mask64(baseline.cast(), None, prior, &mut dummy, eb);
-            })?;
+            pg_try(|eb| sift_r3_dv_mask64(baseline.cast(), None, prior.as_mut_ptr(), &mut dummy, eb))?;
         }
         if o.has_dead() {
-            call_eb(|eb| {
-                let _ = sift_r3_dv_mask64(o.dead(), o.snap().as_ref(), dead, &mut dummy, eb);
-            })?;
+            pg_try(|eb| sift_r3_dv_mask64(o.dead(), o.snap().as_ref(), dead.as_mut_ptr(), &mut dummy, eb))?;
         }
-        Ok(sift_preagg_pending_mask(o.as_ptr().cast(), dead))
+        Ok(sift_preagg_pending_mask(o.as_ptr().cast(), dead.as_mut_ptr()))
     }
 }
 pub(crate) unsafe fn live_changed_rows(
@@ -436,7 +436,7 @@ pub(crate) unsafe fn live_open_view(
     view_out: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (ncols, _) = part_hdr_dims(o.part().cast());
+        let (ncols, _) = part_hdr_dims(&*o.part().cast());
         let want = pg_alloc_cur(ncols as usize, true)?.cast::<bool>();
         mark_subtract_cols(cd, &(&*reads.cast::<SiftPreaggReadsC>()).into(), opt_slice_mut(want, ncols as usize));
         if !partial_inputs.is_null() {

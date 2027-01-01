@@ -97,8 +97,7 @@ pub unsafe fn sift_agg_preagg_elem_where_passes(
             return Ok(false);
         }
         let gr = &*grp;
-        let mut ev1 = [crate::common::make_sift_vec(ptr::null_mut(), ptr::null_mut(), 0, false, false, 0, ptr::null());
-            SIFT_AGG_XELEM_COLS];
+        let mut ev1 = [CSiftVec::default(); SIFT_AGG_XELEM_COLS];
         let mut buf1 = [CSiftStrView::empty(); SIFT_AGG_XELEM_COLS];
         let mut valid1 = [0u64; SIFT_AGG_XELEM_COLS];
         let mut keep = [0u64; VEC_WORDS];
@@ -122,14 +121,14 @@ pub unsafe fn sift_agg_preagg_elem_where_passes(
                 true,
                 ev_ty,
                 ptr::null(),
-            );
+            )?;
             let du = d as usize;
             if ((gr.dim_null_mask >> du) & 1) == 0 {
                 sift_agg_preagg_dict_str_vec(&mut ev1[c], dict.add(du), gr.keys[du], 0)?;
                 valid1[c] = 1;
             }
         }
-        sift_f2e_pg_elem_eval_one(eev, ev1.as_ptr(), keep.as_mut_ptr())?;
+        sift_f2e_pg_elem_eval_one(eev, ev1.as_ptr(), &mut keep)?;
         Ok((keep[0] & 1) != 0)
     }
 }

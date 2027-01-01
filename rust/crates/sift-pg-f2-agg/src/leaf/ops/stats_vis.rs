@@ -257,14 +257,14 @@ pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
 pub(crate) unsafe fn sift_f2e_pg_syn_publish_wire(
     rel: *mut HostRel,
     target_ver: u64,
-    wire: *mut u8,
+    wire: &mut [u8],
     syn_bytes: usize,
     crc_off: usize,
     crc_from: usize,
 ) -> Result<(), SiftError> {
     let mut a = leaf::preaggregate::ManifestPublishLock::new(
         rel.cast(),
-        wire.cast(),
+        wire.as_mut_ptr().cast(),
         target_ver,
         syn_bytes as u64,
         crc_off as u64,

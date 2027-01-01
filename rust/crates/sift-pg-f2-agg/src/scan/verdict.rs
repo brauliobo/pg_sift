@@ -15,18 +15,18 @@ pub struct CSiftF2RowWin {
     pub end: u16,
 }
 pub unsafe fn sift_f2_row_verdict(
-    schema: *const SiftColSchema,
+    schema: &SiftColSchema,
     s: *const sift_abi::HostF2Scan,
     views: *const CColView,
     decided: *const bool,
     r: c_int,
 ) -> Result<u32, sift_host::SiftError> {
     Ok(unsafe {
-        if schema.is_null() || s.is_null() || views.is_null() || decided.is_null() {
+        if s.is_null() || views.is_null() || decided.is_null() {
             return Ok(V_MAYBE);
         }
         let state = ScanState::of(s);
-        let cols = (*schema).cols_ptr();
+        let cols = schema.cols_ptr();
         let mut all = V_YES;
         for k in 0..state.npred.get().max(0) as usize {
             if *decided.add(k) {

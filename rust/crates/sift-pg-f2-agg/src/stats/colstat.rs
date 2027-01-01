@@ -16,8 +16,10 @@ use sift_f2_agg::colstat::{
     ColTotalsAcc, STAT_SLOTS, count_live_words, dedup_agg_leaves, is_minmax_only_agg, is_totals_agg_eligible,
     stat_slot_index,
 };
-pub use sift_f2_agg::stats_colstat_wire_types::{CColstatAggInfo, CColstatSpecInfo, ColstatPartInfo};
-use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
+pub use sift_f2_agg::stats_colstat_wire_types::ColstatPartInfo;
+use sift_host::SiftError;
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggSpec};
+use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -64,23 +66,18 @@ static STAT_CX: AtomicPtr<sift_abi::HostMemCtx> = AtomicPtr::new(ptr::null_mut()
 static STAT_TICK: AtomicU64 = AtomicU64::new(0);
 static STAT_REGISTERED: AtomicBool = AtomicBool::new(false);
 #[inline]
-fn totals_of(a: &CColstatAggInfo) -> bool {
-    is_totals_agg_eligible(a.kind, a.fclause, a.nxcols, a.derive, a.jleaf, a.scale, a.typid)
+fn totals_of(a: &CSiftAggCall) -> bool {
+    let arg = &a.arg;
+    is_totals_agg_eligible(a.kind, a.fclause as u32, a.nxcols, arg.derive, arg.jleaf, arg.scale, arg.typid)
 }
-pub(crate) unsafe fn spec_minmax_only_impl(spec: *const sift_abi::handles::SiftAggSpec) -> bool {
-    let mut si = CColstatSpecInfo::default();
-    unsafe { crate::abi_readers::colstat_spec_info(spec.cast(), &mut si) };
-    if !si.plain {
-        return false;
-    }
-    for j in 0..si.naggs {
-        let mut a = CColstatAggInfo::default();
-        unsafe { crate::abi_readers::colstat_agg_info(spec.cast(), j, &mut a) };
-        if !is_minmax_only_agg(a.kind, a.fclause, a.jleaf, a.scale, a.agg_class, a.typid) {
-            return false;
-        }
-    }
-    true
+pub(crate) fn spec_minmax_only_impl(spec: &CSiftAggSpec) -> bool {
+    crate::abi_readers::plain_aggregate(spec)
+        && !spec.constant_groups
+        && spec.calls.iter().all(|a| {
+            let arg = &a.arg;
+            let class = sift_pg_agg_exec::compat::agg1_exec_ffi::agg_class_of_oid(arg.typid);
+            is_minmax_only_agg(a.kind, a.fclause as u32, arg.jleaf, arg.scale, class, arg.typid)
+        })
 }
 unsafe extern "C" fn stat_oldest(_ctx: *mut c_void) -> u64 {
     if !STAT_SLOTS_PTR.load(Ordering::Relaxed).is_null() { STAT_TICK.load(Ordering::Relaxed) } else { u64::MAX }
@@ -96,16 +93,14 @@ unsafe extern "C" fn stat_evict_one(_ctx: *mut c_void) -> bool {
     }
     true
 }
-fn stat_slot(rel: &CRelFileLocator, part_gen: u64, leaf: c_int) -> *mut StatEnt {
+fn stat_slot(rel: &CRelFileLocator, part_gen: u64, leaf: c_int) -> Result<*mut StatEnt, SiftError> {
     unsafe {
         let slot_idx = stat_slot_index(rel.rel_number, part_gen, leaf);
         let mut base = STAT_SLOTS_PTR.load(Ordering::Relaxed);
         if base.is_null() {
-            let Ok((p, cx)) = sift_f2e_pg_colstat_alloc_slots(STAT_SLOTS * size_of::<StatEnt>()) else {
-                return ptr::null_mut();
-            };
+            let (p, cx) = sift_f2e_pg_colstat_alloc_slots(STAT_SLOTS * size_of::<StatEnt>())?;
             if p.is_null() {
-                return ptr::null_mut();
+                return Ok(ptr::null_mut());
             }
             base = p.cast::<StatEnt>();
             STAT_CX.store(cx, Ordering::Relaxed);
@@ -115,7 +110,7 @@ fn stat_slot(rel: &CRelFileLocator, part_gen: u64, leaf: c_int) -> *mut StatEnt 
             }
         }
         STAT_TICK.store((crate::host().sift_cache_tick)(), Ordering::Relaxed);
-        base.add(slot_idx)
+        Ok(base.add(slot_idx))
     }
 }
 #[inline]
@@ -140,53 +135,50 @@ pub unsafe extern "C" fn sift_agg_colstat_forget(rel: *const CRelFileLocator) {
     }
 }
 pub(crate) unsafe fn colstat_begin_impl(
-    spec: *const sift_abi::handles::SiftAggSpec,
+    spec: &CSiftAggSpec,
     g: *mut c_void,
-    index: *mut HostRel,
+    index: &HostRel,
     first: *const c_int,
-    cx: *mut sift_abi::HostMemCtx,
-) -> Result<*mut AggColStat, sift_host::SiftError> {
-    let mut si = CColstatSpecInfo::default();
-    unsafe { crate::abi_readers::colstat_spec_info(spec.cast(), &mut si) };
-    if !si.plain || si.count_only {
+    cx: &sift_abi::HostMemCtx,
+) -> Result<*mut AggColStat, SiftError> {
+    if !crate::abi_readers::plain_aggregate(spec)
+        || spec.constant_groups
+        || spec.calls.iter().all(|a| a.kind == SAGG_COUNT_STAR)
+    {
         return Ok(ptr::null_mut());
     }
-    let naggs = si.naggs.max(0) as usize;
+    let naggs = spec.calls.len();
     let mut raw_leaves = Vec::with_capacity(naggs);
     let mut kinds = Vec::with_capacity(naggs);
-    for j in 0..si.naggs {
-        let mut a = CColstatAggInfo::default();
-        unsafe { crate::abi_readers::colstat_agg_info(spec.cast(), j, &mut a) };
-        if !totals_of(&a) {
+    for a in &*spec.calls {
+        if !totals_of(a) {
             return Ok(ptr::null_mut());
         }
         kinds.push(a.kind);
-        let lf = if a.kind == SAGG_COUNT_STAR { -1 } else { unsafe { *first.offset(a.attno as isize) } };
+        let lf = if a.kind == SAGG_COUNT_STAR { -1 } else { unsafe { *first.offset(a.arg.attno as i16 as isize) } };
         raw_leaves.push(lf);
     }
     let n = naggs.max(1);
-    Ok(unsafe {
-        let cs = alloc_typed_in::<AggColStat>(cx.cast(), 1, true)?;
-        #[inline]
-        unsafe fn alloc_arr<T>(
-            cx: *mut sift_abi::HostMemCtx,
-            n: usize,
-            align: usize,
-        ) -> Result<*mut T, sift_host::SiftError> {
-            Ok(palloc_aligned_in_checked(cx.cast(), n * size_of::<T>(), align, false)?.cast::<T>())
-        }
-        let leaf = alloc_arr::<c_int>(cx, n, 8)?;
-        let at = alloc_arr::<c_int>(cx, n, 8)?;
-        let agg_kinds = alloc_arr::<u32>(cx, n, 8)?;
-        let tot = alloc_arr::<ColTotals>(cx, n, 32)?;
-        let known = alloc_arr::<ColTotals>(cx, n, 32)?;
-        let at_disk = (*index.cast::<sift_pg_sys::pg::RelationData>()).rd_locator;
+    unsafe {
+        let cx = cx.as_ptr();
+        let cs = alloc_typed_in::<AggColStat>(cx, 1, true)?;
+        let leaf = alloc_typed_in::<c_int>(cx, n, false)?;
+        let at = alloc_typed_in::<c_int>(cx, n, false)?;
+        let agg_kinds = alloc_typed_in::<u32>(cx, n, false)?;
+        let totals = || {
+            sift_pg_base::pg::mem::alloc_typed_with::<ColTotals>(n, |bytes, _| {
+                sift_pg_base::pg::gateway::palloc_aligned_in_checked(cx, bytes, 32, false)
+            })
+        };
+        let tot = totals()?;
+        let known = totals()?;
+        let at_disk = (*index.as_ptr().cast::<sift_pg_sys::pg::RelationData>()).rd_locator;
         let loc = CRelFileLocator { spc_oid: at_disk.spcOid, db_oid: at_disk.dbOid, rel_number: at_disk.relNumber };
         let cs_ref = &mut *cs;
-        cs_ref.spec = spec.cast();
+        cs_ref.spec = ptr::from_ref(spec).cast();
         cs_ref.group = g;
         cs_ref.rel = loc;
-        cs_ref.naggs = si.naggs;
+        cs_ref.naggs = spec.calls.count();
         cs_ref.leaf = leaf;
         cs_ref.at = at;
         cs_ref.agg_kinds = agg_kinds;
@@ -197,8 +189,8 @@ pub(crate) unsafe fn colstat_begin_impl(
         let leaf_sl = slice_from_raw_mut_opt(leaf, naggs);
         let at_sl = slice_from_raw_mut_opt(at, naggs);
         cs_ref.nleaf = dedup_agg_leaves(&raw_leaves, leaf_sl, at_sl) as c_int;
-        cs
-    })
+        Ok(cs)
+    }
 }
 unsafe fn fold_totals(cs: &AggColStat, nrows: u64, tots: &[ColTotals]) {
     unsafe {
@@ -216,22 +208,22 @@ unsafe fn fold_totals(cs: &AggColStat, nrows: u64, tots: &[ColTotals]) {
         }
     }
 }
-fn keep_part(cs: &mut AggColStat) {
+fn keep_part(cs: &mut AggColStat) -> Result<(), SiftError> {
     unsafe {
         if !cs.whole {
-            return;
+            return Ok(());
         }
         let nleaf = cs.nleaf.max(0) as usize;
         fold_totals(cs, cs.rows, slice_from_raw_opt(cs.tot.cast_const(), nleaf));
         if cs.rows != cs.part_nrows {
-            return;
+            return Ok(());
         }
         let (leaves, tots) =
             (slice_from_raw_opt(cs.leaf.cast_const(), nleaf), slice_from_raw_opt(cs.tot.cast_const(), nleaf));
         for (&lf, &tot) in leaves.iter().zip(tots.iter()) {
-            let e = stat_slot(&cs.rel, cs.part_gen, lf);
+            let e = stat_slot(&cs.rel, cs.part_gen, lf)?;
             if e.is_null() {
-                return;
+                return Ok(());
             }
             *e = StatEnt {
                 rel: cs.rel,
@@ -247,14 +239,15 @@ fn keep_part(cs: &mut AggColStat) {
             let _ = stat_evict_one(ptr::null_mut());
         }
     }
+    Ok(())
 }
 pub(crate) unsafe fn colstat_offer_impl(
     cs: &mut AggColStat,
     pd: &sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc,
     whole: bool,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
-        keep_part(cs);
+        keep_part(cs)?;
         let pi = ColstatPartInfo {
             part_gen: pd.part_gen,
             nrows: pd.nrows,
@@ -274,7 +267,7 @@ pub(crate) unsafe fn colstat_offer_impl(
             if !known {
                 break;
             }
-            let e = stat_slot(&cs.rel, pi.part_gen, lf);
+            let e = stat_slot(&cs.rel, pi.part_gen, lf)?;
             if e.is_null() {
                 known = false;
                 break;
@@ -288,7 +281,7 @@ pub(crate) unsafe fn colstat_offer_impl(
         }
         if known {
             fold_totals(cs, pi.nrows, slice_from_raw_opt(cs.known.cast_const(), nleaf));
-            return true;
+            return Ok(true);
         }
         cs.part_gen = pi.part_gen;
         cs.part_nrows = pi.nrows;
@@ -299,7 +292,7 @@ pub(crate) unsafe fn colstat_offer_impl(
         for t in tots {
             *t = ColTotals { nn: empty.nn, sum_lo: empty.sum_lo, sum_hi: empty.sum_hi, min: empty.min, max: empty.max };
         }
-        false
+        Ok(false)
     }
 }
 pub(crate) unsafe fn sift_agg_colstat_note(cs: &mut AggColStat, b: &CF2Batch) -> u64 {
@@ -340,7 +333,8 @@ pub(crate) unsafe fn sift_agg_colstat_note(cs: &mut AggColStat, b: &CF2Batch) ->
         live
     }
 }
-pub(crate) fn colstat_end_impl(cs: &mut AggColStat) {
-    keep_part(cs);
+pub(crate) fn colstat_end_impl(cs: &mut AggColStat) -> Result<(), SiftError> {
+    keep_part(cs)?;
     cs.whole = false;
+    Ok(())
 }

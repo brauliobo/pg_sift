@@ -273,7 +273,7 @@ pub unsafe extern "C" fn sift_f2_in_i64(ps: *mut CSiftPredSet, p: *const SiftCol
     }
 }
 pub unsafe fn sift_f2_in_f8(
-    ps: *mut CSiftPredSet,
+    mut ps: Option<&mut CSiftPredSet>,
     p: Option<&SiftColPred>,
     v: f64,
 ) -> Result<bool, sift_host::SiftError> {
@@ -281,7 +281,15 @@ pub unsafe fn sift_f2_in_f8(
         let Some(pr) = p else {
             return Ok(false);
         };
-        pred_set_contains(ps.as_mut(), pr, ValKind::F8, v.is_nan(), None, || f8_hash(v), |vj| pg_f8_cmp(v, vj.v.f) == 0)
+        pred_set_contains(
+            ps.as_deref_mut(),
+            pr,
+            ValKind::F8,
+            v.is_nan(),
+            None,
+            || f8_hash(v),
+            |vj| pg_f8_cmp(v, vj.v.f) == 0,
+        )
     }
 }
 #[inline(always)]
@@ -353,11 +361,11 @@ unsafe fn str_icontains(ps: Option<&mut CSiftPredSet>, p: &SiftColPred, bytes: &
     }
 }
 pub unsafe fn sift_f2_str_pred(p: *const SiftColPred, s: *const c_char, len: u32) -> bool {
-    unsafe { sift_pg_base::pg::error::callback_result(sift_f2_str_pred_in(ptr::null_mut(), p.as_ref(), s, len)) }
+    unsafe { sift_pg_base::pg::error::callback_result(sift_f2_str_pred_in(None, p.as_ref(), s, len)) }
 }
 #[inline(always)]
 pub unsafe fn str_pred_in_inner(
-    ps: *mut CSiftPredSet,
+    mut ps: Option<&mut CSiftPredSet>,
     p: Option<&SiftColPred>,
     s: *const c_char,
     len: u32,
@@ -398,17 +406,20 @@ pub unsafe fn str_pred_in_inner(
                 sa == sb
             }
             SIFT_COL_CMP_CONTAINS => {
-                str_contains(ps.as_mut(), pr, sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize))
+                str_contains(ps.as_deref_mut(), pr, sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize))
             }
             SIFT_COL_CMP_ICONTAINS => {
-                str_icontains(ps.as_mut(), pr, sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize))
+                str_icontains(ps.as_deref_mut(), pr, sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize))
             }
             SIFT_COL_CMP_NOTCONTAINS => {
-                !str_contains(ps.as_mut(), pr, sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize))
+                !str_contains(ps.as_deref_mut(), pr, sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize))
             }
             SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN => {
-                let found =
-                    pred_in_str_inner(ps.as_mut(), pr, sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize))?;
+                let found = pred_in_str_inner(
+                    ps.as_deref_mut(),
+                    pr,
+                    sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize),
+                )?;
                 found == (pr.op == SIFT_COL_CMP_IN)
             }
             _ => {

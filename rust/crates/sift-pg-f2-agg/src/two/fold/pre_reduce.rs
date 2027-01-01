@@ -1,7 +1,6 @@
 use super::par::{two_preagg_cell_accs_with_descs, two_preagg_scale_accs};
 use super::pre_reduce_acc::accumulate_cell_direct;
 use super::try_gran::RsTwoFoldHost;
-use crate::common::err_failed;
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::two::core::abi::{
@@ -13,9 +12,9 @@ use crate::two::core::jexpr_memo::{lookup_init_mult_cached, lookup_next_cached};
 use crate::two::core::pg::sift_f2pg_two_agg_par_meta;
 use crate::two::shared::cache::two_preagg_month_matches;
 use core::ptr;
-use sift_abi::SiftStatus;
 use sift_abi::acc::{Acc, FoldErr};
 use sift_f2_agg::two_preagg::fold_engine::TwoFoldHost;
+use sift_host::SiftError;
 use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::{fold_error, sift_agg_acc_combine};
 use sift_pg_agg_plan::plan::star::probe::sift_star_probe_i64;
 use sift_pg_f2_storage::host::GranuleOffer;
@@ -476,7 +475,7 @@ impl LocalAggTable {
     }
 
     #[allow(clippy::too_many_arguments)]
-    unsafe fn upsert(
+    fn upsert(
         &mut self,
         key: &[u64],
         cell: u32,
@@ -502,19 +501,20 @@ impl LocalAggTable {
     }
 }
 
-pub(super) fn try_pre_reduce_fold_cells(host: &mut RsTwoFoldHost<'_>, sel: &[u32], has_period: bool) -> bool {
+pub(super) fn try_pre_reduce_fold_cells(
+    host: &mut RsTwoFoldHost<'_>,
+    sel: &[u32],
+    has_period: bool,
+) -> Result<bool, SiftError> {
     let Some(plan) = (unsafe { build_pre_reduce_plan(host, sel.len(), has_period) }) else {
-        return false;
+        return Ok(false);
     };
     let est = (sel.len() / 4).clamp(32, 2048);
     let mut tbl = core::mem::take(&mut host.memo.get_mut().pre_reduce_tbl);
     tbl.reset(plan.key_words, host.naggs, est);
     let res = unsafe { run_pre_reduce_with_table(host, &plan, sel, has_period, &mut tbl) };
     host.memo.get_mut().pre_reduce_tbl = tbl;
-    res.unwrap_or_else(|e| {
-        unsafe { sift_pg_base::guard::write_error(host.err, &fold_error(e)) };
-        true
-    })
+    res
 }
 
 unsafe fn run_pre_reduce_with_table(
@@ -523,7 +523,7 @@ unsafe fn run_pre_reduce_with_table(
     sel: &[u32],
     has_period: bool,
     tbl: &mut LocalAggTable,
-) -> Result<bool, FoldErr> {
+) -> Result<bool, SiftError> {
     unsafe {
         let f = &*host.f;
         let cd = &*host.cd;
@@ -641,7 +641,7 @@ unsafe fn run_pre_reduce_with_table(
                     host.ctx,
                     &host.ctx.pb,
                     &host.ctx.comp_ix,
-                    host.cd,
+                    &*host.cd,
                     grp_p,
                     c,
                     zm,
@@ -653,7 +653,8 @@ unsafe fn run_pre_reduce_with_table(
                     &plan.agg_nan[..naggs],
                     is_new,
                     dst,
-                )?;
+                )
+                .map_err(fold_error)?;
             } else {
                 let acc_slice: &[Acc] = if f.acc.is_null() {
                     let zm = if f.null_sub_zero_mask.is_null() { 0 } else { *f.null_sub_zero_mask.add(c as usize) };
@@ -661,7 +662,7 @@ unsafe fn run_pre_reduce_with_table(
                         host.ctx,
                         &host.ctx.pb,
                         &host.ctx.comp_ix,
-                        host.cd,
+                        host.cd.as_ref(),
                         grp_p,
                         c,
                         zm,
@@ -671,13 +672,13 @@ unsafe fn run_pre_reduce_with_table(
                         &host.agg_descs[..naggs],
                         acc_buf.as_mut_ptr(),
                     ) {
-                        return Err(FoldErr::FloatOverflow);
+                        return Err(fold_error(FoldErr::FloatOverflow));
                     }
                     &acc_buf[..naggs]
                 } else if *f.acc_ok.add(c as usize) {
                     sift_pg_base::guard::opt_slice(f.acc.add((c as usize) * naggs), naggs)
                 } else {
-                    return Err(FoldErr::FloatOverflow);
+                    return Err(fold_error(FoldErr::FloatOverflow));
                 };
 
                 if plan.per_cell_period {
@@ -694,7 +695,8 @@ unsafe fn run_pre_reduce_with_table(
                             active_aggs,
                             &plan.agg_op[..naggs],
                             &plan.agg_nan[..naggs],
-                        )?;
+                        )
+                        .map_err(fold_error)?;
                     }
                 } else {
                     tbl.upsert(
@@ -707,7 +709,8 @@ unsafe fn run_pre_reduce_with_table(
                         active_aggs,
                         &plan.agg_op[..naggs],
                         &plan.agg_nan[..naggs],
-                    )?;
+                    )
+                    .map_err(fold_error)?;
                 }
             }
 
@@ -724,16 +727,13 @@ unsafe fn run_pre_reduce_with_table(
         }
 
         let mut n = 0u32;
-        host.batch_reset_impl();
+        host.batch_reset_impl()?;
         let const_periods = if !plan.per_cell_period && has_period && host.ctx.range_dim >= 0 { f.nmatch } else { 1 };
 
         let has_spine = host.has_spine;
         let spine_depends_expand = has_spine && host.spine_depends_expand;
 
         for b in 0..nb {
-            if err_failed(host.err) {
-                break;
-            }
             let c = tbl.rep_cell[b];
             let grp_p = pag_group(cd, f.gran.cells, c);
             let grp = &*grp_p;
@@ -752,54 +752,42 @@ unsafe fn run_pre_reduce_with_table(
                 host.ctx.has_period_row = true;
                 host.ctx.period_row = tbl.rep_period[b];
             }
-            let pre_cached = if has_spine && !spine_depends_expand { host.spine_probe_cached(c) } else { None };
+            let pre_cached = if has_spine && !spine_depends_expand { host.spine_probe_cached(c)? } else { None };
             if matches!(pre_cached, Some(0)) {
                 continue;
             }
 
             for p in 0..const_periods {
-                if err_failed(host.err) {
-                    break;
-                }
                 if !plan.per_cell_period && has_period && host.ctx.range_dim >= 0 && f.nmatch > 0 {
                     host.ctx.has_period_row = true;
                     host.ctx.period_row = *f.matches.add(p as usize);
                 }
                 lookup_init_mult_cached(host.memo.get_mut(), host.ctx, &host.first);
                 loop {
-                    if err_failed(host.err) {
-                        break;
-                    }
                     if !has_spine {
-                        n = emit_reduced_row(host, grp, c, b_acc, naggs, false, u32::MAX, n);
+                        n = emit_reduced_row(host, grp, c, b_acc, naggs, false, u32::MAX, n)?;
                     } else if let Some(pre_n) = pre_cached {
                         for m in 0..pre_n {
-                            n = emit_reduced_row(host, grp, c, b_acc, naggs, true, m, n);
-                            if err_failed(host.err) {
-                                break;
-                            }
+                            n = emit_reduced_row(host, grp, c, b_acc, naggs, true, m, n)?;
                         }
-                    } else if let Some(mn) = host.spine_probe_cached(c) {
+                    } else if let Some(mn) = host.spine_probe_cached(c)? {
                         for m in 0..mn {
-                            n = emit_reduced_row(host, grp, c, b_acc, naggs, true, m, n);
-                            if err_failed(host.err) {
-                                break;
-                            }
+                            n = emit_reduced_row(host, grp, c, b_acc, naggs, true, m, n)?;
                         }
                     } else {
-                        host.spine_probe_begin(c);
-                        while !err_failed(host.err) && host.spine_probe_next() {
-                            n = emit_reduced_row(host, grp, c, b_acc, naggs, true, u32::MAX, n);
+                        host.spine_probe_begin(c)?;
+                        while host.spine_probe_next()? {
+                            n = emit_reduced_row(host, grp, c, b_acc, naggs, true, u32::MAX, n)?;
                         }
                     }
-                    if err_failed(host.err) || !lookup_next_cached(host.memo.get_mut(), host.ctx, &host.first) {
+                    if !lookup_next_cached(host.memo.get_mut(), host.ctx, &host.first) {
                         break;
                     }
                 }
             }
         }
-        if n > 0 && !err_failed(host.err) {
-            host.emit_cells(n);
+        if n > 0 {
+            host.emit_cells(n)?;
         }
         if has_period {
             host.clear_period_row();
@@ -819,35 +807,25 @@ unsafe fn emit_reduced_row(
     has_spine: bool,
     sp_idx: u32,
     mut n: u32,
-) -> u32 {
+) -> Result<u32, SiftError> {
     unsafe {
         let sp_slot = if has_spine { host.slot_for(sp_idx) } else { ptr::null_mut() };
         let put = host.cell_dims(grp, c, sp_slot, n);
-        if crate::common::result_to_status(host.err, put) != SiftStatus::Ok || err_failed(host.err) {
-            return n;
-        }
+        put?;
         let dst = host.ctx.acc.add((n as usize) * naggs);
         sift_pg_base::guard::copy_opt(b_acc, dst, naggs);
         if host.ctx.lookup_mult > 1 {
-            two_preagg_scale_accs(host.ctx, dst, host.ctx.lookup_mult, host.err);
-            if err_failed(host.err) {
-                return n;
-            }
+            two_preagg_scale_accs(host.ctx, dst, host.ctx.lookup_mult)?;
         }
         for fg in &mut host.fused_dist {
-            if crate::common::result_to_status(host.err, fg.push_row(n)) != SiftStatus::Ok {
-                return n;
-            }
+            fg.push_row(n)?;
         }
         n += 1;
         if n == VEC_LEN {
-            host.emit_cells(n);
-            if err_failed(host.err) {
-                return 0;
-            }
-            host.batch_reset_impl();
+            host.emit_cells(n)?;
+            host.batch_reset_impl()?;
             n = 0;
         }
-        n
+        Ok(n)
     }
 }

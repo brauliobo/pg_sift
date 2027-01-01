@@ -213,7 +213,7 @@ fn jexpr_single_lookup_row(ctx: &CTwoPreaggCtx, jidx: usize) -> Option<usize> {
 }
 
 #[inline(always)]
-pub(crate) unsafe fn write_key_val(v: *mut CSiftVec, n: u32, val: &CTwoKeyValue) -> Result<(), SiftError> {
+pub(crate) unsafe fn write_key_val(v: &mut CSiftVec, n: u32, val: &CTwoKeyValue) -> Result<(), SiftError> {
     unsafe {
         let nu = n as usize;
         let vr = &mut *v;
@@ -242,7 +242,7 @@ pub(crate) unsafe fn eval_two_jexpr_memo_in(
         let Some(row1) = jexpr_single_lookup_row(ctx, jidx) else {
             let mut isnull = false;
             let bcx = ctx.sp.batch_cx;
-            eval_two_jexpr(ctx, o, grp, jidx, bcx, v, n, typid, &mut isnull)?;
+            eval_two_jexpr(ctx, o, grp, jidx, bcx.as_ref(), v, n, typid, &mut isnull)?;
             return Ok(());
         };
         if let Some(slots) = memo.keys.get(key_idx)
@@ -250,7 +250,7 @@ pub(crate) unsafe fn eval_two_jexpr_memo_in(
             && slot.state != 0
         {
             if slot.state == 2 {
-                write_key_val(v, n, &slot.val)?;
+                write_key_val(&mut *v, n, &slot.val)?;
             }
             return Ok(());
         }
@@ -262,11 +262,10 @@ pub(crate) unsafe fn eval_two_jexpr_memo_in(
             len: 1,
             all_valid: false,
             ..(*v).parts()
-        })
-        .unwrap_or(*v);
+        })?;
         let mut isnull = false;
         let gcx = ctx.gcx;
-        eval_two_jexpr(ctx, o, grp, jidx, gcx, &raw mut tmp_vec, 0, typid, &mut isnull)?;
+        eval_two_jexpr(ctx, o, grp, jidx, gcx.as_ref(), &raw mut tmp_vec, 0, typid, &mut isnull)?;
         let is_valid = !isnull && (valid[0] & 1) != 0;
         let slot = JexprMemoSlot { state: if is_valid { 2 } else { 1 }, val };
         if memo.keys.len() <= key_idx {
@@ -278,7 +277,7 @@ pub(crate) unsafe fn eval_two_jexpr_memo_in(
         }
         slots[row1] = slot;
         if is_valid {
-            write_key_val(v, n, &val)?;
+            write_key_val(&mut *v, n, &val)?;
         }
         Ok(())
     }
@@ -327,7 +326,7 @@ pub(crate) unsafe fn lookup_init_mult_cached(
     }
 }
 
-pub(crate) unsafe fn lookup_next_cached(
+pub(crate) fn lookup_next_cached(
     memo: &mut CtxJexprMemo,
     ctx: &mut CTwoPreaggCtx,
     first: &[u32; TWO_STAR_MAX_DIMS],

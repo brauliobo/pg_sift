@@ -112,12 +112,17 @@ impl ProjectionScan {
                 keys.as_ptr().cast(),
                 nkeys,
                 size_of::<ScanKeyData>(),
-                memory.as_ptr(),
+                memory,
             )?;
             let Some(preds) = preds else {
                 return Ok(None);
             };
-            let query = build_sort_query(&self.spec, limit, self.store, preds);
+            let query = build_sort_query(
+                &self.spec,
+                limit,
+                self.store,
+                sift_pg_base::guard::opt_slice(preds, (&self.spec).keys.len()),
+            );
             let host = memory.alloc(CSiftAggProjHost {
                 derived: self.derived.cast(),
                 rel: owner.cast(),
@@ -387,7 +392,7 @@ impl CustomNode for ProjectionScan {
         };
         let parts = if out.analyze() { stats.nparts } else { -1 };
         // SAFETY: the node holds the projection open, and the guard catches an error.
-        guard(|| unsafe { super::am::sift_agg_proj_am_explain(self.derived.cast::<HostRel>(), out, parts) })?;
+        guard(|| unsafe { super::am::sift_agg_proj_am_explain(&*self.derived.cast::<HostRel>(), out, parts) })?;
         // SAFETY: the relation cache keeps the name while the relation is open.
         out.text(c"Projection", unsafe { CStr::from_ptr((*(*self.derived).rd_rel).relname.data.as_ptr()) })?;
         if self.spec.stored.is_some() {

@@ -154,27 +154,6 @@ request!(F2AsCompare, matched: bool, callback: *mut u8, context: *mut sift_abi::
 request!(F2AsLookup, result: *mut u8, callback: *mut u8, context: *mut sift_abi::HostMemCtx, key: u64, index: u32);
 request!(F2AsUnit, callback: *mut u8, scan: *mut u8, relation: *mut sift_abi::HostRel, entry: *mut u8, descriptor: *mut sift_abi::PgTupleDesc, pending: *mut u8, tail: *mut u8, manifest_version: u64, argument: *mut c_void);
 request!(F2AsRow, callback: *mut u8, context: *mut sift_abi::HostMemCtx, tid: u64, row: *mut c_void);
-pub(crate) unsafe fn read_index_info(
-    index: *mut sift_abi::HostRel,
-    err: *mut SiftErrBuf,
-) -> (SiftStatus, F2AsIndexInfo) {
-    let mut request = F2AsIndexInfo { index, ..Default::default() };
-    let status = unsafe { super::sift_f2as_index_info(&mut request, err) };
-    (status, request)
-}
-pub(crate) unsafe fn read_rel_info(
-    relation: *mut sift_abi::HostRel,
-    err: *mut SiftErrBuf,
-) -> (SiftStatus, F2AsRelInfo) {
-    let mut request = F2AsRelInfo { relation, ..Default::default() };
-    let status = unsafe { super::sift_f2as_rel_info(&mut request, err) };
-    (status, request)
-}
-pub(crate) unsafe fn read_node_info(node: *mut sift_abi::PgNode, err: *mut SiftErrBuf) -> (SiftStatus, F2AsNodeInfo) {
-    let mut request = F2AsNodeInfo { node, ..Default::default() };
-    let status = unsafe { super::sift_f2as_node_info(&mut request, err) };
-    (status, request)
-}
 pub(crate) unsafe fn matches_entry_time(entry: *mut u8, window: *mut u8, err: *mut SiftErrBuf) -> bool {
     let mut request = F2AsEntryTime { entry, window, ..Default::default() };
     unsafe { super::sift_f2as_entry_time(&mut request, err) == SiftStatus::Ok && request.matches }

@@ -1,5 +1,5 @@
+use crate::common::set_batch_rows;
 pub(crate) use crate::leaf::ops::{sift_pg_map_cell_count_get, sift_pg_map_eval_jexpr};
-use crate::map::out_cols::set_batch_rows;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use sift_f2_agg::map_preagg::kmap::i64_zone_slice;
 use sift_pg_base::zero::FromZeros;
@@ -134,7 +134,7 @@ pub unsafe fn sift_agg_map_dim_batch_reset(mr: &mut CMapPreagg<'_>) {
 }
 pub(crate) unsafe fn map_dim_eval_jexpr_rs(
     mr: &mut CMapPreagg<'_>,
-    bs: *const CSiftBatchSel,
+    bs: &CSiftBatchSel,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         {
@@ -335,8 +335,8 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                     }
                     sp.dim_mask |= 1u16 << (d as u32);
                     if !or.rows_pass() {
-                        let p = &*u.preds().as_ptr().add(k);
-                        sift_agg_preagg_apply_pred_bound(cdr, mr.pb.dict.as_ptr(), d, p, sp);
+                        let p = &u.preds()[k];
+                        sift_agg_preagg_apply_pred_bound(Some(cdr), mr.pb.dict.as_ptr(), d, p, sp);
                         if p.op == SIFT_COL_CMP_IN && cdr.dim_kind[d as usize] == SIFT_PDIM_INT64 {
                             let zone = mr.zones.zone(or, c_int::from(cdr.dim_leaf[d as usize]), or.g())?;
                             if k as i32 == mr.dim_ctx.mem_in_pred

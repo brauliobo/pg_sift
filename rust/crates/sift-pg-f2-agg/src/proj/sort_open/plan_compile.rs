@@ -23,8 +23,8 @@ use sift_pg_agg_plan::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::leaf;
 #[inline]
-pub(super) unsafe fn rel_descr(rel: *mut HostRel) -> Result<*const c_void, SiftError> {
-    Ok(unsafe { pp_relation_get_descr(rel.cast()) }?.cast())
+pub(super) unsafe fn rel_descr(rel: &HostRel) -> Result<*const c_void, SiftError> {
+    Ok(unsafe { pp_relation_get_descr(rel.as_ptr().cast()) }?.cast())
 }
 #[inline]
 unsafe fn ps_node(n: *const c_void, strip: bool) -> CPgNodeView {
@@ -159,7 +159,7 @@ impl SortPlanCtx<'_> {
     pub(super) unsafe fn compile_quals(&mut self) -> Result<bool, SiftError> {
         unsafe {
             let (_, att_first, _, _) = store_fields(self.store);
-            let owner_td = rel_descr(self.owner.cast())?;
+            let owner_td = rel_descr(&*self.owner.cast())?;
             let mut residual: *mut c_void = ptr::null_mut();
             for ri in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(self.sh.baserestrictinfo.cast()) {
                 let mut accepted = false;
@@ -175,7 +175,7 @@ impl SortPlanCtx<'_> {
                                 owner_td.cast(),
                                 (&raw const scan_key).cast(),
                                 &mut CSiftProjPred::default(),
-                                sift_host_current_mcxt(),
+                                &*sift_host_current_mcxt(),
                             )?;
                             if accepted {
                                 self.spec.keys.push(key);
@@ -272,7 +272,12 @@ impl SortPlanCtx<'_> {
     }
     pub(super) unsafe fn pick_projection(&self, preds: *const CSiftProjPred) -> bool {
         unsafe {
-            let query = build_sort_query(&self.spec, self.limit, self.store, preds);
+            let query = build_sort_query(
+                &self.spec,
+                self.limit,
+                self.store,
+                sift_pg_base::guard::opt_slice(preds, (&self.spec).keys.len()),
+            );
             if self.spec.stored_columns().iter().any(|column| !self.kept[column.leaf as usize]) {
                 return false;
             }

@@ -1,5 +1,7 @@
+use crate::views::ColumnViews;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_col::shred::exports::{kept_jsonb_int, kept_jsonb_len};
 mod abi;
 pub(crate) mod array;
@@ -8,7 +10,7 @@ mod member_map;
 pub(crate) mod pg_scan;
 mod prepare;
 pub(crate) mod scan;
-use crate::common::{call_eb, result_to_status};
+use crate::common::result_to_status;
 use crate::consts::SAGG_JX_RAISES;
 use crate::map::abi::make_str_view;
 use crate::preagg::core::sift_agg_dict_gen;
@@ -18,7 +20,7 @@ use crate::scan::fill::pg_scan::{
     sift_pg_sf_quals_read, sift_pg_sf_stat_op,
 };
 pub use crate::scan::fill::scan::morsel::*;
-use crate::source::datum_sink::sift_r3_rs_f2_agg_fill_datum;
+use crate::source::datum_sink::fill_datum;
 use crate::source::pred::CColView;
 pub use abi::*;
 use core::ffi::c_int;
@@ -46,7 +48,7 @@ const TRUE_BYTES: &[u8] = b"true";
 const FALSE_BYTES: &[u8] = b"false";
 #[inline]
 unsafe fn fill_typed_vec<T: Copy>(
-    cx: *mut sift_abi::HostMemCtx,
+    cx: &sift_abi::HostMemCtx,
     cr: &mut CAggCol,
     src: *const T,
     n: usize,
@@ -63,7 +65,7 @@ unsafe fn fill_typed_vec<T: Copy>(
             return Ok(());
         }
         cr.vec = CSiftVec::from_parts(CSiftVecParts { r#type: vtype, len: 0, ..cr.vec.parts() })?;
-        let buf = call_eb(|eb| ensure_col_buf(cx, cr, &mut *eb))?;
+        let buf = ensure_col_buf(cx, cr)?;
         cr.vec = CSiftVec::from_parts(CSiftVecParts { data: buf.cast(), ..cr.vec.parts() })?;
         sift_pg_base::guard::copy_opt(src, buf.cast::<T>(), n);
         Ok(())
@@ -99,7 +101,7 @@ pub unsafe extern "C" fn sift_f2_agg_text_view(cv: *const CColView, row: c_int, 
     }
     unsafe { text_view_at(&*cv, row as usize, table) }
 }
-pub unsafe fn sift_f2_agg_dict_leaves(s: *const CAggScan) -> Result<*mut bool, SiftError> {
+pub unsafe fn sift_f2_agg_dict_leaves(s: *const CAggScan<'_>) -> Result<*mut bool, SiftError> {
     if s.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -125,21 +127,21 @@ fn is_exception(cv: &CColView, r: usize) -> bool {
     }
 }
 unsafe fn fill_exceptions_impl(
-    s: &mut CAggScan,
+    s: &mut CAggScan<'_>,
     col_idx: usize,
     cv: &CColView,
     off: usize,
     n: usize,
-    mask: *const u64,
+    mask: &[u64],
 ) -> Result<*mut u64, SiftError> {
     if cv.xpay.is_null() {
         return Ok(ptr::null_mut());
     }
     unsafe {
-        let batch_cx = s.batch_cx;
+        let batch_cx = s.batch_cx_ptr();
         let read_again = &mut s.read_again;
         let cr = &mut s.cols[col_idx];
-        let ms = opt_slice(mask, n.div_ceil(64));
+        let ms = mask;
         let xpays = opt_slice(cv.xpay.add(off), n);
         let xplens = opt_slice(cv.xplen.add(off), n);
         if cr.cls == SAGG_C_I64 && !cr.jint {
@@ -183,7 +185,7 @@ unsafe fn fill_exceptions_impl(
                 &mut sv,
             )?;
             if res == SAGG_JX_RAISES as i32 {
-                mark_raise_bit(batch_cx, &mut raises, i)?;
+                mark_raise_bit(McxtRef::from_raw(batch_cx), &mut raises, i)?;
             }
             if res != SAGG_JX_VALUE {
                 continue;
@@ -203,9 +205,9 @@ unsafe fn fill_exceptions_impl(
     }
 }
 pub(crate) unsafe fn raise_row_impl(
-    s: &mut CAggScan,
+    s: &mut CAggScan<'_>,
     col_idx: usize,
-    views: *const CColView,
+    views: ColumnViews<'_>,
     tid: *const u64,
     r: c_int,
 ) -> Result<(), SiftError> {
@@ -214,17 +216,17 @@ pub(crate) unsafe fn raise_row_impl(
             return member_raise_impl(s, col_idx, views, tid, r);
         }
         let cr = &s.cols[col_idx];
-        let Some(v) = opt_slice(views, (cr.leaf as usize) + 1).last() else {
+        let Some(v) = views.get(cr.leaf as usize).map(|v| &*v.as_ptr()) else {
             return Ok(());
         };
         let ru = r as usize;
         let xpay = opt_slice(v.xpay, ru + 1).last().copied().unwrap_or(ptr::null());
         let xplen = opt_slice(v.xplen, ru + 1).last().copied().unwrap_or(0);
-        sf_json_exception_raise(cr.typid, cr.jsonb_cast, xpay, xplen, s.batch_cx)
+        sf_json_exception_raise(cr.typid, cr.jsonb_cast, xpay, xplen, s.batch_cx_ptr())
     }
 }
 unsafe fn fill_col_impl(
-    cx: *mut sift_abi::HostMemCtx,
+    cx: &sift_abi::HostMemCtx,
     cr: &mut CAggCol,
     cv: &CColView,
     off: usize,
@@ -264,7 +266,7 @@ unsafe fn fill_col_impl(
                     }
                     fill_typed_vec(cx, cr, cv.dcode.add(off), n, SVEC_DICT32, can_borrow)?;
                 } else {
-                    let buf = call_eb(|eb| ensure_col_buf(cx, cr, &mut *eb))?;
+                    let buf = ensure_col_buf(cx, cr)?;
                     cr.vec = CSiftVec::from_parts(CSiftVecParts {
                         r#type: SVEC_STRVIEW,
                         data: buf.cast(),
@@ -317,7 +319,7 @@ unsafe fn fill_col_impl(
         Ok(())
     }
 }
-fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) {
+fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) -> Result<(), SiftError> {
     unsafe {
         if c.cls == SAGG_C_BOOL {
             let keyp = if cv.keyp.is_null() { None } else { Some(opt_slice(cv.keyp.add(off), n)) };
@@ -328,7 +330,7 @@ fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) {
                 opt_slice_mut(ptr, n)
             };
             fill_key_presence_i64(keyp, isnull, tag, SIFT_COLTAG_NONE, out);
-            if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+            c.vec = CSiftVec::from_parts(CSiftVecParts {
                 r#type: SVEC_I64,
                 valid: ptr::null_mut(),
                 nan: ptr::null(),
@@ -337,10 +339,8 @@ fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) {
                 dense: true,
                 sel: ptr::null_mut(),
                 ..c.vec.parts()
-            }) {
-                c.vec = v;
-            }
-            return;
+            })?;
+            return Ok(());
         }
         let nw = n.div_ceil(64).min(VEC_WORDS);
         c.valid[..nw].fill(0);
@@ -361,7 +361,7 @@ fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) {
                 all = false;
             }
         }
-        if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+        c.vec = CSiftVec::from_parts(CSiftVecParts {
             r#type: SVEC_STRVIEW,
             valid: if all { ptr::null_mut() } else { c.valid.as_mut_ptr() },
             nan: ptr::null(),
@@ -370,16 +370,15 @@ fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) {
             dense: true,
             sel: ptr::null_mut(),
             ..c.vec.parts()
-        }) {
-            c.vec = v;
-        }
+        })?;
     }
+    Ok(())
 }
 #[inline]
-fn cast_rows_mask<'a>(s: &CAggScan, c: &CAggCol, r: &'a CAggRaises) -> &'a [u64; VEC_WORDS] {
-    if s.bq.is_null() || unsafe { sift_pg_sf_quals_read(s, c) } { &r.uncast.mask } else { &r.kept.mask }
+fn cast_rows_mask<'a>(s: &CAggScan<'_>, c: &CAggCol, r: &'a CAggRaises) -> &'a [u64; VEC_WORDS] {
+    if s.bq.is_none() || unsafe { sift_pg_sf_quals_read(s, c) } { &r.uncast.mask } else { &r.kept.mask }
 }
-pub(crate) unsafe fn col_raises_impl(sr: &CAggScan, rr: &CAggRaises, k: c_int, i: c_int) -> bool {
+pub(crate) unsafe fn col_raises_impl(sr: &CAggScan<'_>, rr: &CAggRaises, k: c_int, i: c_int) -> bool {
     if k < 0 || i < 0 {
         return false;
     }
@@ -401,8 +400,8 @@ pub(crate) unsafe fn col_raises_impl(sr: &CAggScan, rr: &CAggRaises, k: c_int, i
     }
 }
 pub(crate) unsafe fn raise_at_impl(
-    sr: &mut CAggScan,
-    views: *const CColView,
+    sr: &mut CAggScan<'_>,
+    views: ColumnViews<'_>,
     tid: *const u64,
     rr: &CAggRaises,
     off: c_int,
@@ -415,7 +414,7 @@ pub(crate) unsafe fn raise_at_impl(
         let found = {
             let cols = &*sr.cols;
             find_first_raising_col(cols.len(), i as usize, |k, ri| {
-                let is_w = !sr.bq.is_null() && sift_pg_sf_quals_read(sr, &cols[k]);
+                let is_w = sr.bq.is_some() && sift_pg_sf_quals_read(sr, &cols[k]);
                 (is_w, col_raises_impl(sr, rr, k as c_int, ri as c_int))
             })
         };
@@ -432,7 +431,7 @@ pub(crate) unsafe fn raise_at_impl(
 pub(crate) unsafe fn visit_source_columns(
     cols: &mut [CAggCol],
     derived: &[CAggDerived],
-    v: *const CSiftVec,
+    v: &CSiftVec,
     visit: &mut dyn FnMut(&mut CAggCol),
 ) {
     if let Some(col) = cols.iter_mut().find(|col| ptr::eq(&col.vec, v)) {
@@ -443,23 +442,25 @@ pub(crate) unsafe fn visit_source_columns(
     };
     // SAFETY: the caller answers for what a derived value points to; its prefix is another item of `derived`.
     unsafe {
-        visit_source_columns(cols, derived, dv.src, visit);
+        visit_source_columns(cols, derived, &*dv.src, visit);
         if let Some(prefix) = dv.prefix.as_ref() {
-            visit_source_columns(cols, derived, &raw const prefix.out_vec, visit);
+            visit_source_columns(cols, derived, &prefix.out_vec, visit);
         }
         let conditions = (*dv.d.cast::<CSiftAggDerive>()).ncond.clamp(0, 4) as usize;
         let inputs = if dv.pg.is_null() { 0 } else { ptr::read_unaligned(dv.pg.add(64).cast::<c_int>()).clamp(0, 256) };
         for &input in dv.cond[..conditions].iter().chain(&dv.pgin[..inputs as usize]) {
-            visit_source_columns(cols, derived, input, visit);
+            visit_source_columns(cols, derived, &*input, visit);
         }
     }
 }
-pub(crate) unsafe fn cols_setup_impl(sr: &mut CAggScan) -> Result<(), SiftError> {
+pub(crate) unsafe fn cols_setup_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
     unsafe {
         let spec = &*sr.spec;
         let filters = sr.argvec.iter().skip(spec.filter_vec());
         for v in sr.keyvec.iter().chain(filters).map(|v| v.cast_const()).chain([sr.scope_member]) {
-            visit_source_columns(&mut sr.cols, &sr.derived, v, &mut |c| c.stage = c.stage.min(SAGG_STAGE_GROUP_FILTER));
+            visit_source_columns(&mut sr.cols, &sr.derived, &*v, &mut |c| {
+                c.stage = c.stage.min(SAGG_STAGE_GROUP_FILTER)
+            });
         }
         let (mut any_only, mut any_gated, mut prev_stage) = (false, false, 0u8);
         for (k, c) in sr.cols.iter_mut().enumerate() {
@@ -487,7 +488,7 @@ pub(crate) unsafe fn cols_setup_impl(sr: &mut CAggScan) -> Result<(), SiftError>
     }
 }
 pub(crate) unsafe fn ensure_col_leaves_impl(
-    sr: &CAggScan,
+    sr: &CAggScan<'_>,
     i: c_int,
     mask: *const u64,
     count_payload: bool,
@@ -532,8 +533,9 @@ pub(crate) unsafe fn ensure_col_leaves_impl(
             c.jtype,
             &lane_leaves[..nlanes],
             |lf, need_xpay| {
-                opt_slice(b.views, (lf as usize) + 1)
-                    .last()
+                b.columns(sr.schema.ncols())
+                    .get(lf as usize)
+                    .map(|v| v.get())
                     .is_some_and(|v| (v.isnull.is_null() && v.keyp.is_null()) || (need_xpay && v.xpay.is_null()))
             },
             &mut leaves,
@@ -555,18 +557,23 @@ pub(crate) unsafe fn ensure_col_leaves_impl(
         Ok(())
     }
 }
-pub unsafe fn sift_f2_agg_ensure_col_leaves(s: *mut CAggScan, i: c_int, mask: *const u64, count_payload: bool) {
+pub unsafe fn sift_f2_agg_ensure_col_leaves(
+    s: Option<&mut CAggScan<'_>>,
+    i: c_int,
+    mask: *const u64,
+    count_payload: bool,
+) {
     unsafe {
-        let Some(sr) = s.as_ref() else {
+        let Some(sr) = s else {
             return;
         };
         pg_global::call(|eb| result_to_status(eb, ensure_col_leaves_impl(sr, i, mask, count_payload)));
     }
 }
 pub(crate) unsafe fn fill_one_col_impl(
-    sr: &mut CAggScan,
+    sr: &mut CAggScan<'_>,
     i: c_int,
-    views: *const CColView,
+    views: ColumnViews<'_>,
     tid: *const u64,
     score: *const f32,
     part_gen: u64,
@@ -581,14 +588,14 @@ pub(crate) unsafe fn fill_one_col_impl(
     }
     unsafe {
         let iu = i as usize;
-        let (cx, batch_cx, host) = (sr.cx, sr.batch_cx, sr.host);
+        let (cx, batch_cx, host) = (McxtRef::from_raw(sr.cx_ptr()), sr.batch_cx_ptr(), opt_ptr(sr.host));
         if sr.cols[iu].stage == SAGG_STAGE_ARG {
             sift_pg_sf_stat_op(0, SIFT_EL_PAYLOAD_COL_FILLS, 1, 0);
         }
         let (nu, offu) = (n as usize, off as usize);
         if sr.cols[iu].attno == SIFT_AGG_SCORE_ATTNO {
             let cr = &mut sr.cols[iu];
-            let buf = call_eb(|eb| ensure_col_buf(cx, cr, &mut *eb))?;
+            let buf = ensure_col_buf(cx, cr)?;
             let dst_ptr: *mut f64 = buf.cast();
             widen_scores_f32_to_f64(opt_slice(score.add(offu), nu), opt_slice_mut(dst_ptr, nu));
             cr.vec = CSiftVec::from_parts(CSiftVecParts {
@@ -604,34 +611,38 @@ pub(crate) unsafe fn fill_one_col_impl(
             })?;
         } else if sr.cols[iu].jtype {
             let cr = &mut sr.cols[iu];
-            let buf = call_eb(|eb| ensure_col_buf(cx, cr, &mut *eb))?;
+            let buf = ensure_col_buf(cx, cr)?;
             cr.vec = CSiftVec::from_parts(CSiftVecParts { data: buf.cast(), len: 0, ..cr.vec.parts() })?;
-            if let Some(cv) = opt_slice(views, (cr.leaf as usize) + 1).last() {
-                fill_type_impl(cr, cv, offu, nu);
+            if let Some(cv) = views.get(cr.leaf as usize).map(|v| &*v.as_ptr()) {
+                fill_type_impl(cr, cv, offu, nu)?;
             }
         } else if sr.cols[iu].cls == SAGG_C_DATUM && sr.cols[iu].jmember == 0 {
             let cr = &mut sr.cols[iu];
-            let buf = call_eb(|eb| ensure_col_buf(cx, cr, &mut *eb))?;
+            let buf = ensure_col_buf(cx, cr)?;
             cr.vec = CSiftVec::from_parts(CSiftVecParts { data: buf.cast(), len: 0, ..cr.vec.parts() })?;
-            if let Some(head) = opt_slice(views, (cr.leaf as usize) + 1).last() {
+            if let Some(head) = views.get(cr.leaf as usize).map(|v| &*v.as_ptr()) {
                 let words = opt_slice(mask, nu.div_ceil(64));
-                call_eb(|eb| sift_r3_rs_f2_agg_fill_datum(cr, head, off, n, batch_cx, words, eb))?;
+                fill_datum(cr, head, off, n, batch_cx.as_ref(), words)?;
             }
         } else {
             let rows = if sr.cols[iu].jmember > 0 {
                 let cr = &mut sr.cols[iu];
-                let buf = call_eb(|eb| ensure_col_buf(cx, cr, &mut *eb))?;
+                let buf = ensure_col_buf(cx, cr)?;
                 cr.vec = CSiftVec::from_parts(CSiftVecParts { data: buf.cast(), len: 0, ..cr.vec.parts() })?;
                 fill_member_impl(sr, iu, views, tid, off, n, mask)?
-            } else if let Some(cv) = opt_slice(views, (sr.cols[iu].leaf as usize) + 1).last() {
-                let dgen = sift_agg_dict_gen(host, part_gen);
+            } else if let Some(cv) = views.get(sr.cols[iu].leaf as usize).map(|v| &*v.as_ptr()) {
+                let dgen = sift_agg_dict_gen(host.as_ref(), part_gen);
                 let eff_mask = if active * 2 < n { mask } else { ptr::null() };
                 let is_json = {
                     let cr = &mut sr.cols[iu];
                     fill_col_impl(cx, cr, cv, offu, nu, dgen, eff_mask, part_gen != 0 && cv.xpay.is_null())?;
                     cr.json
                 };
-                if is_json { fill_exceptions_impl(sr, iu, cv, offu, nu, mask)? } else { ptr::null_mut() }
+                if is_json {
+                    fill_exceptions_impl(sr, iu, cv, offu, nu, sift_pg_base::guard::opt_slice(mask, nu.div_ceil(64)))?
+                } else {
+                    ptr::null_mut()
+                }
             } else {
                 ptr::null_mut()
             };
@@ -648,7 +659,7 @@ pub(crate) unsafe fn fill_one_col_impl(
     }
 }
 pub unsafe fn sift_f2_agg_fill_one_col(
-    s: *mut CAggScan,
+    s: Option<&mut CAggScan<'_>>,
     i: c_int,
     views: *const CColView,
     tid: *const u64,
@@ -661,11 +672,12 @@ pub unsafe fn sift_f2_agg_fill_one_col(
     raises: *mut *mut *mut u64,
 ) {
     unsafe {
-        let Some(sr) = s.as_mut() else {
+        let Some(sr) = s else {
             return;
         };
         let mut dummy = ptr::null_mut();
         let rslot = raises.as_mut().unwrap_or(&mut dummy);
+        let views = sr.columns(views);
         pg_global::call(|eb| {
             result_to_status(eb, fill_one_col_impl(sr, i, views, tid, score, part_gen, off, n, mask, active, rslot))
         });

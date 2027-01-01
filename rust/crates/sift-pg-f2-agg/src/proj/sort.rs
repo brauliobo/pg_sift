@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_ctx_alloc_open(
     unsafe {
         let ctx_ptr = call_eb(|eb| f2_palloc_in(ptr::null_mut(), 152, true, eb))?.cast::<CSiftAggProjCtx>();
         let ctx = &mut *ctx_ptr;
-        if !crate::proj::ctx_key::sift_r3_rs_proj_ctx_open(ctx, ptr::from_ref(host).cast(), true)? {
+        if !crate::proj::ctx_key::sift_r3_rs_proj_ctx_open(ctx, host, true)? {
             return Ok(None);
         }
         let mut choice = sift_pg_agg_exec::f2_proj::CSiftAggProjChoice::default();
@@ -195,7 +195,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_part_dead_new(
     unsafe {
         let d_ptr = call_eb(|eb| f2_palloc_in(ptr::null_mut(), size_of::<PartDead>(), true, eb))?.cast::<PartDead>();
         let d = &mut *d_ptr;
-        let h = &*proj_ctx.h.cast::<CSiftAggProjHost>();
+        let h = &*proj_ctx.h;
         let base = &proj_ctx.base;
         let seg = (*base.part_seg.add(i as usize)) as usize;
         let (px, part_i) = (*base.seg_pdel.add(seg), base.part.add(i as usize));
@@ -209,14 +209,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_part_dead_new(
                 ptr::null()
             };
             if !sift_proj_dv_unchanged(&*part_i.cast(), (!link.is_null()).then(|| &*link.cast())) {
-                d.dv_dead = call_eb(|eb| {
-                    crate::proj::host::sift_r3_pg_host_dv_dead(
-                        proj_ctx.h.cast(),
-                        (&raw const proj_ctx.base).cast(),
-                        i,
-                        eb,
-                    )
-                })?;
+                d.dv_dead = crate::proj::host::sift_r3_pg_host_dv_dead(&*proj_ctx.h, &proj_ctx.base, i)?;
             }
         }
         Ok((d_ptr, &raw mut d.guard))
@@ -239,7 +232,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_cursor_on_seek(
     pps: &CSiftProjPartSpec,
     spec: &sift_pg_agg_exec::f2_proj::CSiftProjSpec,
     preds: &[sift_pg_agg_exec::f2_proj::CSiftProjPred],
-    seek_cx: *mut HostMemCtx,
+    seek_cx: Option<&HostMemCtx>,
 ) -> Result<(*mut c_void, bool), SiftError> {
     unsafe {
         let mut cr = expr::F2AsCursorOpen {
@@ -249,7 +242,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_cursor_on_seek(
         };
         pg_try(|eb| sift_f2as_cursor_open(&mut cr, eb))?;
         let cur = cr.cursor;
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(seek_cx.cast());
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_base::pg::mem::context_ptr(seek_cx).cast());
         let seek_res = (|| -> Result<bool, SiftError> {
             let mut seek: ProjectionSeek = sift_pg_base::zero::FromZeros::new_zeroed();
             let ks_p = &raw mut seek.keys;
@@ -286,7 +279,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_cursor_on_seek(
             Ok(skr.found)
         })();
         drop(_old_mcxt);
-        MemoryContextReset(seek_cx);
+        MemoryContextReset(sift_pg_base::pg::mem::context_ptr(seek_cx));
         match seek_res {
             Ok(seeked) => Ok((cur.cast(), seeked)),
             Err(e) if cur.is_null() => Err(e),
@@ -295,32 +288,26 @@ pub(crate) unsafe fn sift_r3_pg_sort_cursor_on_seek(
     }
 }
 pub(crate) unsafe fn sift_r3_pg_sort_scan_rest(
-    h: *const c_void,
+    h: &CSiftAggProjHost,
     plan: *const sift_pg_sys::pg::Plan,
     skip: *const u64,
     nskip: c_int,
-    leaves: *const c_int,
+    leaves: &[c_int],
     nleaves: c_int,
     cb: unsafe extern "C" fn(*mut c_void, u64, *const CSiftCell),
     cb_arg: *mut c_void,
-) -> Result<bool, SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         pg_try(|eb| sift_f2as_scan_gate(eb))?;
-        let mut ok = false;
-        pg_try(|eb| {
-            crate::proj::host_store::sift_r3_rs_agg_host_scan_rest(
-                h,
-                plan,
-                skip,
-                nskip,
-                leaves,
-                nleaves,
-                crate::common::host_arg(cb as *const ()),
-                cb_arg,
-                &mut ok,
-                eb,
-            )
-        })?;
-        Ok(ok)
+        super::host::f2as_excl_scan_rest(
+            h,
+            plan,
+            skip,
+            nskip,
+            leaves,
+            nleaves,
+            crate::common::host_arg(cb as *const ()),
+            cb_arg,
+        )
     }
 }

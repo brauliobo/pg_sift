@@ -122,11 +122,8 @@ unsafe fn scatter_out_vec(out: &mut CSiftVec, bs: &CSiftBatchSel, dup_src: &[u16
 
 pub(super) unsafe fn eval_jexpr_memo_rs(
     mr: &mut CMapPreagg<'_>,
-    bs: *const CSiftBatchSel,
+    bs: &CSiftBatchSel,
 ) -> Result<(), sift_host::SiftError> {
-    if bs.is_null() {
-        return Ok(());
-    }
     unsafe {
         let run = mr.run;
         let dc = &mut mr.dim_ctx;
@@ -134,7 +131,7 @@ pub(super) unsafe fn eval_jexpr_memo_rs(
         if nj == 0 {
             return Ok(());
         }
-        let bsr = &*bs;
+        let bsr = bs;
         let (n_active, n_raw) = (usize::from(bsr.n_active), usize::from(bsr.n_raw));
         if n_active < 4 {
             crate::map::emit::map_dim_eval_jexpr_rs(mr, bs)?;

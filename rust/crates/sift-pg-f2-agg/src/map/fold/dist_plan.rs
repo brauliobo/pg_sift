@@ -24,6 +24,7 @@ use sift_f2_agg::bound_agg::{BoundAgg, DistSource, group_aggs};
 use sift_f2_agg::map_preagg::fold_cover::{map_bin_direct_counts, map_bin_mask_sum};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_vec::VEC_LEN;
 pub(crate) unsafe fn map_build_cell_plan_rs(
@@ -68,7 +69,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
         let scalable = !has_weights || sift_agg_scope_spec_scalable(spec, exact_float_guc()?);
         let (mut mcap, mut mlen) = (0u32, 0u32);
         let dims = if o.rows_pass() { &[] } else { opt_slice(mr.pb.eb.pred_dim, u.preds().len()) };
-        let Some(ranges) = crate::preagg::elem::CellRanges::bind(cdr, u.preds().as_ptr(), dims) else {
+        let Some(ranges) = crate::preagg::elem::CellRanges::bind(cdr, u.preds(), dims) else {
             if !pl.moff.is_null() {
                 *pl.moff = 0;
             }
@@ -174,10 +175,9 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                 }
             } else if !elem_cell_passes_inner(
                 o,
-                mr.run.preds().as_ptr(),
-                ranges.remaining,
+                &mr.run.preds()[..ranges.remaining as usize],
                 cdr,
-                mr.pb.dict.as_ptr(),
+                &mr.pb.dict,
                 cell.as_ptr(),
                 ptr::addr_of!(mr.pb.pbind).cast(),
                 ptr::addr_of!(mr.pb.eb).cast(),
@@ -375,7 +375,12 @@ pub(super) unsafe fn next_dist_group(
                 SIFT_PAG_DIST_PACKED_MAX
             };
             let m_cx = sift_pg_map_chunk_cx(ptr::from_mut(mr).cast());
-            crate::preagg::dist::verify::sift_agg_preagg_dist_dvals_grow(m_cx, &mut mr.dvals, &mut mr.dvals_cap, cap)?;
+            crate::preagg::dist::verify::sift_agg_preagg_dist_dvals_grow(
+                McxtRef::from_raw(m_cx),
+                &mut mr.dvals,
+                &mut mr.dvals_cap,
+                cap,
+            )?;
         }
         let dict = match agg.dist {
             DistSource::Dim(d) if agg.is_text() => ptr::addr_of!(mr.pb.dict[d as usize]),

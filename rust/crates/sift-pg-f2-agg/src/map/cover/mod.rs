@@ -74,7 +74,7 @@ unsafe fn stored_rec_and_budget_rs(
         if rej1 {
             return Ok(2);
         }
-        let rej2 = map_preopen_budget_rejects_rs(mr, o, st, ce, rec)?;
+        let rej2 = map_preopen_budget_rejects_rs(mr, o, &mut *st, ce.as_mut(), rec.as_ref())?;
         Ok(if rej2 { 2 } else { 1 })
     }
 }
@@ -241,7 +241,7 @@ pub(crate) unsafe fn try_combine_month_day_rs(
             let folded = if raw_span[s] {
                 fold_raw_span_rs(mr, or, lo_idx, hi_idx, slo[s], shi[s])
             } else {
-                map_apply_bound_rs(mr, or, &mut saved[s])
+                map_apply_bound_rs(mr, or, Some(&mut saved[s]))
             };
             if folded.is_err() {
                 for rem in saved.iter_mut().take(nspans).skip(s + 1) {
@@ -301,7 +301,10 @@ unsafe fn bind_granule_rs(
                 } else {
                     false
                 };
-                let fast_is_month = stored_is_month_for_leaf_rs(mr.pb.stored.cast_const().cast(), span_leaf);
+                let fast_is_month = stored_is_month_for_leaf_rs(
+                    mr.pb.stored.cast_const().cast::<CSiftPreaggStored>().as_ref(),
+                    span_leaf,
+                );
                 if map_can_try_fast_stored(
                     mr.bound,
                     mr.pb.usable,
@@ -310,7 +313,7 @@ unsafe fn bind_granule_rs(
                     skip_month,
                     prefer_month,
                     fast_is_month,
-                ) && map_stored_plan_preds_ok_rs(mr, or, mr.pb.stored)?
+                ) && map_stored_plan_preds_ok_rs(mr, or, &*mr.pb.stored)?
                 {
                     fast_tried = true;
                 }
@@ -338,7 +341,7 @@ unsafe fn bind_granule_rs(
                         continue;
                     }
                     let rej = (*st).rejected;
-                    let is_month = (prefer_month || skip_month) && stored_is_month_for_leaf_rs(st, span_leaf);
+                    let is_month = (prefer_month || skip_month) && stored_is_month_for_leaf_rs(st.as_ref(), span_leaf);
                     if prefer_month && ((pass == 0) != is_month) {
                         continue;
                     }
@@ -353,7 +356,7 @@ unsafe fn bind_granule_rs(
                     ) {
                         continue;
                     }
-                    if !map_stored_plan_preds_ok_rs(mr, or, st)? {
+                    if !map_stored_plan_preds_ok_rs(mr, or, &*st)? {
                         continue;
                     }
                     if sift_agg_map_budget_dominated(mr, &*st) {
@@ -483,48 +486,34 @@ pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
             }
             Ok(())
         };
-        let _ = run_ffi(err, _f);
-        finish_out(out, err, ok)
+        let st = run_ffi(err, _f);
+        finish_out(out, st, ok)
     }
 }
 pub unsafe fn sift_rs_map_preagg_cover(
     map: *mut sift_abi::handles::SiftAggMapPreagg,
     snap: *mut sift_abi::HostSnap,
-    skip: *mut *const u64,
-    nskip: *mut c_int,
-    ret_out: *mut *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(*const u64, c_int, *const c_void), sift_host::SiftError> {
     let m = map.cast::<CMapPreagg<'_>>();
     unsafe {
-        let mut out = ptr::null();
-        let _ = {
-            let _f = || {
-                if m.is_null() {
-                    return Ok(());
-                }
-                {
-                    let mr = &*m;
-                    if mr.stored.is_null() || !sift_agg_group_takes_cells(mr.run.group().cast()) {
-                        return Ok(());
-                    }
-                    let u = mr.run;
-                    out = sift_pg_map_cover_parts(
-                        u.heap().cast(),
-                        u.host().cast(),
-                        snap,
-                        (*u.raw()).ps.router,
-                        mr.stored,
-                        skip,
-                        nskip,
-                        m,
-                    )?;
-                }
-                Ok(())
-            };
-            run_ffi(err, _f)
-        };
-        finish_out(ret_out, err, out)
+        let empty = (ptr::null(), 0, ptr::null());
+        let Some(mr) = m.as_ref() else { return Ok(empty) };
+        if mr.stored.is_null() || !sift_agg_group_takes_cells(mr.run.group().cast()) {
+            return Ok(empty);
+        }
+        let u = mr.run;
+        let (mut skip, mut nskip) = (ptr::null(), 0);
+        let plan = sift_pg_map_cover_parts(
+            u.heap().cast(),
+            u.host().cast(),
+            snap,
+            (*u.raw()).ps.router,
+            mr.stored,
+            &mut skip,
+            &mut nskip,
+            m,
+        )?;
+        Ok((skip, nskip, plan))
     }
 }
 pub use sift_rs_map_preagg_try_granule as sift_rs_mc_try_granule;

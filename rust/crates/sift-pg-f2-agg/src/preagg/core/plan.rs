@@ -42,7 +42,7 @@ pub unsafe extern "C" fn sift_agg_preagg_base_scan_rows(
                 pg_try(|eb| a.call(eb))?;
                 prune = a.cost0;
             }
-            let ri = plan_rel_info(root.cast(), rel.cast())?;
+            let ri = plan_rel_info(root.cast(), rel.as_ref())?;
             let rows_in_units = scan.as_ref().map_or(0.0, |s| s.rows_in_units);
             Ok(preagg_base_scan_rows(
                 sr.is_table,
@@ -69,9 +69,9 @@ unsafe fn refuse_oid_by_name(
 }
 unsafe fn check_month_only_refuse(
     root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-    heap: *mut sift_abi::HostRel,
-    base: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRelOptInfo,
+    heap: &sift_abi::HostRel,
+    base: &sift_abi::HostRel,
     spec: &CSiftAggSpec,
     range_days: &mut Option<(bool, [f64; 3])>,
 ) -> Result<bool, SiftError> {
@@ -79,14 +79,8 @@ unsafe fn check_month_only_refuse(
         let (ok_d, days) = match *range_days {
             Some(v) => v,
             None => {
-                let base_idx = if spec.is_table { ptr::null_mut() } else { base };
-                let v = spec_range_days_rs(
-                    root.cast(),
-                    rel.cast(),
-                    heap.cast(),
-                    base_idx.cast(),
-                    ptr::from_ref(spec).cast(),
-                )?;
+                let base_idx = if spec.is_table { ptr::null_mut() } else { base.as_ptr() };
+                let v = spec_range_days_rs(root.cast(), rel, heap, base_idx.cast(), ptr::from_ref(spec).cast())?;
                 *range_days = Some(v);
                 v
             }
@@ -138,7 +132,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
             if !env.enable_scan || am == 0 {
                 return Ok(rows);
             }
-            let rinfo = plan_rel_info(root.cast(), rel.cast())?;
+            let rinfo = plan_rel_info(root.cast(), rel.as_ref())?;
             let mut indexes: *mut c_void = ptr::null_mut();
             let mut ix_vec: Vec<(*mut c_void, u32, bool, bool)> = Vec::new();
             for ix in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(rinfo.indexlist.cast()) {
@@ -163,7 +157,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 if elem_unnest {
                     for &(_, ix_oid, _, _) in &ix_vec {
                         let idx = pp_index_open(ix_oid, ACCESS_SHARE_LOCK)?;
-                        let info = rel_info(idx.cast(), false);
+                        let info = rel_info(idx.cast::<sift_abi::HostRel>().as_ref(), false);
                         if closed(info, pp_index_close(idx.cast(), ACCESS_SHARE_LOCK))?.has_list_lookup {
                             sr.derived_list_veto =
                                 veto_append(sr.derived_list_veto, ix_oid, c"derived_shape".as_ptr())?;
@@ -211,16 +205,10 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 let mut best_lookup_cost = f64::MAX;
                 let old_cx = sift_host_current_mcxt();
                 let single_key_gl = if !elem_unnest {
-                    let sc = rel_schema(heap.cast(), base.cast())?.0;
+                    let sc = rel_schema(heap.as_ref(), base.cast())?.0;
                     if !sc.is_null() {
-                        call_eb(|eb| {
-                            crate::common::or_err(
-                                eb,
-                                crate::map::contract::plan::detect_single_key_map_spec(spec, sc.cast()),
-                                None,
-                            )
-                        })?
-                        .map_or(-1, |sk| sk.group_leaf)
+                        crate::map::contract::plan::detect_single_key_map_spec(spec, &*sc.cast())?
+                            .map_or(-1, |sk| sk.group_leaf)
                     } else {
                         -1
                     }
@@ -231,9 +219,9 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 let mut range_days: Option<(bool, [f64; 3])> = None;
                 for &(_, ix_oid, has_pred, pred_ok) in &ix_vec {
                     let (mut pc, slot_opt, key, use_memo, plan_epoch) = plan_cand_get(
-                        root.cast(),
-                        heap.cast(),
-                        base.cast(),
+                        &*root.cast(),
+                        &*heap.cast(),
+                        &*base.cast(),
                         ix_oid,
                         has_pred,
                         elem_unnest || single_key_gl >= 0,
@@ -304,21 +292,21 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                         if pc.is_list_lookup {
                             let index = pp_index_open(ix_oid, ACCESS_SHARE_LOCK)?;
                             let list_res = (|| -> Result<Option<CSiftDerivedPreaggCost>, SiftError> {
-                                load_cand_lookup(&mut pc, heap.cast(), base.cast(), index.cast())?;
+                                load_cand_lookup(&mut pc, &*heap.cast(), &*base.cast(), &*index.cast())?;
                                 save_cand(use_memo, plan_epoch, slot_opt, key, &pc);
                                 if pc.lookup_ready && pc.group_leaf == query_gl {
                                     let rels_ok = (pc.has_overall_rollup && spec_uses_no_lookup_elem_keys(sr, &pc)?)
-                                        || lookup_rels_match(root.cast(), pc.lookup_relid[0], pc.lookup_relid[1])?;
+                                        || lookup_rels_match(&*root.cast(), pc.lookup_relid[0], pc.lookup_relid[1])?;
                                     if rels_ok {
-                                        let sc = rel_schema(heap.cast(), base.cast())?.0;
-                                        if lookup_dims_cover(sr, &pc, sc)? {
+                                        let sc = rel_schema(heap.as_ref(), base.cast())?.0;
+                                        if lookup_dims_cover(sr, &pc, sc.as_ref())? {
                                             let sel = (rinfo.rows / rinfo.tuples.max(1.0)).min(1.0);
                                             let cost = derived_preagg_list_cost_inner(
-                                                root.cast(),
-                                                rel.cast(),
-                                                heap.cast(),
-                                                index.cast(),
-                                                base.cast(),
+                                                &*root.cast(),
+                                                &*rel,
+                                                &*heap.cast(),
+                                                &*index.cast(),
+                                                &*base.cast(),
                                                 sr,
                                                 groups,
                                                 rows,
@@ -379,7 +367,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                     }
                     if !env.agg_force && pc.month_only_checked && pc.is_month_only {
                         let refuse_mo =
-                            check_month_only_refuse(root, rel, heap.cast(), base.cast(), sr, &mut range_days);
+                            check_month_only_refuse(root, &*rel, &*heap.cast(), &*base.cast(), sr, &mut range_days);
                         drop(scratch_mcxt.take());
                         if refuse_mo? {
                             refuse_month_only_cand(sr, elem_unnest, ix_oid, &cand, pc.relname)?;
@@ -390,13 +378,20 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                     let index = pp_index_open(ix_oid, ACCESS_SHARE_LOCK)?;
                     let eval_res = (|| -> Result<Option<CSiftDerivedPreaggCost>, SiftError> {
                         if !env.agg_force && !pc.month_only_checked {
-                            let def = catalog_def_inner(heap.cast(), index.cast(), base.cast())?;
+                            let def = catalog_def_inner(&*heap.cast(), &*index.cast(), &*base.cast())?;
                             let is_mo = !def.is_null() && sift_preagg_plan_is_month_only(def.cast());
                             pc.month_only_checked = true;
                             pc.is_month_only = is_mo;
                             save_cand(use_memo, plan_epoch, slot_opt, key, &pc);
                             if is_mo
-                                && check_month_only_refuse(root, rel, heap.cast(), base.cast(), sr, &mut range_days)?
+                                && check_month_only_refuse(
+                                    root,
+                                    &*rel,
+                                    &*heap.cast(),
+                                    &*base.cast(),
+                                    sr,
+                                    &mut range_days,
+                                )?
                             {
                                 return Ok(None);
                             }
@@ -416,9 +411,9 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                         let use_map_cost = elem_unnest || (pc.has_unnest && single_key_gl >= 0);
                         let cost = if use_map_cost {
                             derived_map_preagg_cost_inner(
-                                heap.cast(),
-                                index.cast(),
-                                base.cast(),
+                                &*heap.cast(),
+                                &*index.cast(),
+                                &*base.cast(),
                                 &probe,
                                 groups,
                                 rows,
@@ -426,9 +421,9 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                             )?
                         } else {
                             derived_preagg_cost_inner(
-                                heap.cast(),
-                                index.cast(),
-                                base.cast(),
+                                &*heap.cast(),
+                                &*index.cast(),
+                                &*base.cast(),
                                 &probe,
                                 groups,
                                 rows,

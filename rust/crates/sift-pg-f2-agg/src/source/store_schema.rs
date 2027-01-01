@@ -1,4 +1,3 @@
-use crate::common::{err_failed, finish_out};
 use crate::leaf::pg::{sift_f2as_pg_col_def_datum_ok, sift_f2as_pg_max_scale, sift_f2as_pg_store_from_oid};
 use core::ffi::{c_int, c_void};
 use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
@@ -6,7 +5,6 @@ use sift_abi::col::{
     SIFT_COLD_DERIVED, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
 };
 use sift_abi::pg::{BPCHAROID, BYTEAOID, NUMERICOID, TEXTOID, UUIDOID, VARCHAROID};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{attr_num64_scale, store_attr_leaves};
 use sift_pg_base::abi::consts_shared::SIFT_F2_HOST_INDEX;
 use sift_pg_base::sys::pg_layout;
@@ -102,54 +100,52 @@ pub(crate) unsafe fn sift_r3_rs_ops_leaf_holds(
     is_table: bool,
     att: c_int,
     cls: c_int,
-    err: &mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut trusted = true;
-        let st = sift_f2as_pg_store_from_oid(relid, is_table, false, &mut trusted, err);
-        if err_failed(err) || st.is_null() {
-            return false;
+        let st = crate::common::call_eb(|eb| sift_f2as_pg_store_from_oid(relid, is_table, false, &mut trusted, eb))?;
+        if st.is_null() {
+            return Ok(false);
         }
         let st = &*st.cast::<CSiftF2Store>();
         let clsu = cls as u32;
         if clsu == SAGG_C_DATUM {
-            return datum_leaf(st, att);
+            return Ok(datum_leaf(st, att));
         }
         let host_kind = (*st.host).host_kind as u32;
         if host_kind != SIFT_F2_HOST_INDEX as u32 && clsu == SAGG_C_TEXT {
             if !datum_leaf(st, att) {
-                return false;
+                return Ok(false);
             }
             let d = first_column(st, att);
-            return (d.flags & SIFT_COLD_LOSSY) == 0;
+            return Ok((d.flags & SIFT_COLD_LOSSY) == 0);
         }
         let Some(d) = scalar_leaf(st, att) else {
-            return false;
+            return Ok(false);
         };
-        match clsu {
+        Ok(match clsu {
             SAGG_C_I32 | SAGG_C_I64 | SAGG_C_BOOL => d.store == SIFT_COLS_INT,
             SAGG_C_F64 => d.store == SIFT_COLS_F4 || d.store == SIFT_COLS_F8,
             SAGG_C_TEXT => d.store == SIFT_COLS_STR,
             _ => false,
-        }
+        })
     }
 }
 pub(crate) unsafe fn sift_r3_rs_ops_sorted_by(
     relid: u32,
     is_table: bool,
     atts: &[c_int],
-    err: &mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut trusted = true;
-        let st = sift_f2as_pg_store_from_oid(relid, is_table, is_table, &mut trusted, err);
-        if err_failed(err) || st.is_null() {
-            return false;
+        let st = crate::common::call_eb(|eb| sift_f2as_pg_store_from_oid(relid, is_table, is_table, &mut trusted, eb))?;
+        if st.is_null() {
+            return Ok(false);
         }
         let st = &*st.cast::<CSiftF2Store>();
         let nkey = st.nkey;
         if atts.len() > nkey.max(0) as usize || !trusted {
-            return false;
+            return Ok(false);
         }
         let att_first: *const c_int = st.att_first;
         for (i, &a) in atts.iter().enumerate() {
@@ -157,64 +153,9 @@ pub(crate) unsafe fn sift_r3_rs_ops_sorted_by(
                 || *att_first.add(a as usize) != c_int::from(st.key_cols[i] as i16)
                 || st.spec.sort_flags[i] != 0
             {
-                return false;
+                return Ok(false);
             }
         }
-        true
+        Ok(true)
     }
-}
-use crate::proj::qual_store::{
-    sift_r3_pg_proj_am_base_index, sift_r3_pg_proj_am_indexes, sift_r3_pg_proj_am_pick, sift_r3_pg_proj_index_advice,
-    sift_r3_pg_store_num64_datum,
-};
-pub unsafe fn sift_r3_rs_num64_datum(key: i64, scale: u8, out: *mut u64, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        let res = sift_r3_pg_store_num64_datum(key, scale, &mut *err);
-        finish_out(out, err, res)
-    }
-}
-pub unsafe fn sift_r3_rs_proj_am_base_index(
-    rel: *const sift_abi::HostRel,
-    heap: *mut HostRel,
-    base: *mut c_void,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) {
-    unsafe {
-        let res = if base.is_null() || base == heap.cast() {
-            core::ptr::null_mut()
-        } else {
-            sift_r3_pg_proj_am_base_index(rel.cast(), heap.cast(), base.cast(), err)
-        };
-        crate::common::write_out(out, err, res)
-    }
-}
-pub unsafe fn sift_r3_rs_proj_am_indexes(rel: *const sift_abi::HostRel, out: *mut *mut c_void, err: &mut SiftErrBuf) {
-    unsafe {
-        let res = sift_r3_pg_proj_am_indexes(rel.cast(), err);
-        crate::common::write_out(out, err, res)
-    }
-}
-pub unsafe fn sift_r3_rs_proj_am_pick(
-    index: *mut HostRel,
-    base: *const c_void,
-    cols: *const c_void,
-    spec: *mut sift_abi::handles::SiftAggSpec,
-    all: f64,
-    rest: *mut f64,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) {
-    unsafe {
-        let res = sift_r3_pg_proj_am_pick(index, base.cast(), cols, spec, all, rest, err);
-        crate::common::write_out(out, err, res)
-    }
-}
-pub unsafe fn sift_r3_rs_proj_index_advice(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRel,
-    table: u32,
-    err: &mut SiftErrBuf,
-) {
-    unsafe { sift_r3_pg_proj_index_advice(root.cast(), rel, table, err) };
 }

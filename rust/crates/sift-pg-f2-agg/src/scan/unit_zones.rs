@@ -5,10 +5,7 @@ pub use sift_pg_agg_exec::shared::f2::scan_unit_zones::CSiftUnitZone;
 use sift_pg_base::abi::SIFT_CDCOL_IS_NULL;
 use sift_pg_f2_storage::consts::SIFT_CDCOL_KEY_ABSENT;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
-pub(crate) unsafe fn sift_rs_unit_zone_from_granule(z: *const SiftZone, rows: u32, exc: bool) -> CSiftUnitZone {
-    unit_zone(unsafe { z.as_ref() }, rows, exc)
-}
-fn unit_zone(zone: Option<&SiftZone>, rows: u32, exc: bool) -> CSiftUnitZone {
+pub(crate) fn sift_rs_unit_zone_from_granule(zone: Option<&SiftZone>, rows: u32, exc: bool) -> CSiftUnitZone {
     let nnull = zone.map_or(0, |z| z.nnull.min(rows));
     let exact = !exc && zone.is_some_and(|z| z.flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT) == 0 || nnull == rows);
     let values = zone.filter(|_| exact && nnull < rows);
@@ -24,8 +21,8 @@ fn unit_zone(zone: Option<&SiftZone>, rows: u32, exc: bool) -> CSiftUnitZone {
         vals: values.is_some(),
     }
 }
-pub(crate) unsafe fn sift_rs_unit_zone_apply_patch(u: *mut CSiftUnitZone, flags: u8, val_i: i64) {
-    if let Some(zone) = unsafe { u.as_mut() } {
+pub(crate) fn sift_rs_unit_zone_apply_patch(u: Option<&mut CSiftUnitZone>, flags: u8, val_i: i64) {
+    if let Some(zone) = u {
         apply_patch(zone, flags, val_i);
     }
 }

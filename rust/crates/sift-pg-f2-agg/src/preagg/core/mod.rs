@@ -1,5 +1,6 @@
 use sift_abi::handles::{AggVisMap, SiftAggGroup, SiftAggStarRun, SiftAggVet};
 use sift_pg_agg_plan::plan::views::StarDimView;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_f2_storage::host::GranuleOffer;
 pub mod abi;
@@ -38,9 +39,9 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 pub(crate) use granule::{preagg_bind_part_inner, preagg_granule_visible_inner, preagg_matches_inner};
 use host::{
-    alloc_aligned_rs, mcxt_create_exact_rs, pg_alloc_cur, pg_list_len, pg_rel_oid, pp_agg_key_bin, pp_index_advice,
-    pp_stat_add, run_pg_res, sift_agg_agg_linear, sift_agg_spec_cubeable, sift_agg_star_dim_try,
-    sift_host_current_mcxt, sift_stats_rollup_miss,
+    alloc_aligned_rs, mcxt_create_exact_rs, pg_alloc_cur, pg_list_len, pp_agg_key_bin, pp_index_advice, pp_stat_add,
+    run_pg_res, sift_agg_agg_linear, sift_agg_spec_cubeable, sift_agg_star_dim_try, sift_host_current_mcxt,
+    sift_stats_rollup_miss,
 };
 use misses::Misses;
 use pred::{compile_qual_inner, sift_agg_preagg_bind_preds};
@@ -108,20 +109,12 @@ pub unsafe fn sift_agg_preagg_row_dim(d: *const SiftColDef) -> bool {
     }
     preagg_row_dim(unsafe { col_def_info(&*d) })
 }
-pub(crate) unsafe fn sift_agg_preagg_path_count(arg: &CSiftAggCol, d: *const SiftColDef) -> bool {
-    if d.is_null() {
-        return false;
-    }
-    unsafe {
-        let a = &*arg;
-        preagg_path_count(a.typid, a.jtype, a.jsonb_cast, a.jint, col_def_info(&*d))
-    }
+pub(crate) fn sift_agg_preagg_path_count(a: &CSiftAggCol, d: &SiftColDef) -> bool {
+    preagg_path_count(a.typid, a.jtype, a.jsonb_cast, a.jint, col_def_info(d))
 }
-pub unsafe fn sift_agg_dict_gen(host: *const sift_abi::HostRel, part_gen: u64) -> u64 {
-    if part_gen == 0 || host.is_null() {
-        return 0;
-    }
-    preagg_dict_gen(unsafe { pg_rel_oid(host.cast()) }, part_gen)
+pub fn sift_agg_dict_gen(host: Option<&sift_abi::HostRel>, part_gen: u64) -> u64 {
+    let Some(host) = host.filter(|_| part_gen != 0) else { return 0 };
+    preagg_dict_gen(host.oid(), part_gen)
 }
 pub(crate) unsafe fn preagg_begin_inner(
     spec: *const CSiftAggSpec,
@@ -216,9 +209,9 @@ pub(crate) unsafe fn preagg_begin_inner(
             };
             dist |= a.kind == SAGG_COUNT_DISTINCT;
         }
-        let cur_cx = sift_host_current_mcxt();
-        par.pcx = mcxt_create_exact_rs(cur_cx, c"sift agg preagg part".as_ptr())?;
-        par.gcx = mcxt_create_exact_rs(cur_cx, c"sift agg preagg granule".as_ptr())?;
+        let cur_cx = sift_host_current_mcxt().as_ref();
+        par.pcx = mcxt_create_exact_rs(cur_cx, c"sift agg preagg part")?;
+        par.gcx = mcxt_create_exact_rs(cur_cx, c"sift agg preagg granule")?;
         let kb = &mut *pg_alloc_cur(size_of::<abi::CKeyBatch>(), true)?.cast::<abi::CKeyBatch>();
         par.kb = ptr::from_mut(kb).cast();
         for i in 0..sr.keys.len() {
@@ -319,7 +312,7 @@ pub unsafe extern "C" fn sift_agg_preagg_finish(
             let sr = &*spec;
             let cubeable = sift_agg_spec_cubeable(spec.cast(), sr.derived_preagg != 0, true, true);
             let slug = preagg_finish_slug(sr.tid_range, sr.nfilters, cubeable);
-            sift_stats_rollup_miss(pg_rel_oid(index), Some(slug), false, 1, scanned as i64);
+            sift_stats_rollup_miss((*index).oid(), Some(slug), false, 1, scanned as i64);
             pp_stat_add(SIFT_STAT_UNITS_NO_ROLLUP, scanned)
         });
     }
@@ -327,19 +320,19 @@ pub unsafe extern "C" fn sift_agg_preagg_finish(
 pub(crate) unsafe fn bind_cube(
     pa: *const CSiftAggPreagg,
     o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     sketches: *const CSiftPreaggSketchSpec,
     allow_residual: bool,
     pb: *mut CPartBind,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let par = &*pa;
-        let (sr, or, cdr) = (&*par.spec, o, &*cd);
+        let (sr, or) = (&*par.spec, o);
         let pbr = &mut *pb;
         let cols = or.columns();
         let ncols = cols.len();
-        let (ndims, nmeas) = (usize::from(cdr.ndims), usize::from(cdr.nmeasures));
-        let nsk = usize::from(cdr.nsketches);
+        let (ndims, nmeas) = (usize::from(cd.ndims), usize::from(cd.nmeasures));
+        let nsk = usize::from(cd.nsketches);
         pbr.map_dim = -1;
         pbr.eval_fclause_mask = 0;
         pbr.residual_fclause_mask = 0;
@@ -369,7 +362,7 @@ pub(crate) unsafe fn bind_cube(
             let dinfo = col_def_info(d);
             let kind = sift_preagg_dimension_kind(ptr::from_ref(d)) as u8;
             let leaf = or.leaf(kl);
-            let mut kd = find_cube_dim(&cdr.dim_leaf[..ndims], &cdr.dim_kind[..ndims], leaf, kind);
+            let mut kd = find_cube_dim(&cd.dim_leaf[..ndims], &cd.dim_kind[..ndims], leaf, kind);
             if kd < 0 {
                 let b = pp_agg_key_bin(par.spec.cast(), i as u64)?;
                 if !b.is_null() {
@@ -414,7 +407,7 @@ pub(crate) unsafe fn bind_cube(
                         return Ok(-1);
                     }
                     let leaf = or.leaf(fleaf);
-                    let mut sd = find_cube_dim(&cdr.dim_leaf[..ndims], &cdr.dim_kind[..ndims], leaf, kind);
+                    let mut sd = find_cube_dim(&cd.dim_leaf[..ndims], &cd.dim_kind[..ndims], leaf, kind);
                     if sd < 0 && xd.mode == SAGG_J_RANGE_SMALL && xd.ftype[k] == DATEOID {
                         if !par.star.is_null() {
                             let sdim = StarDimView::from_raw(sift_agg_star_dim_try(par.star.cast(), dim as c_int));
@@ -422,7 +415,7 @@ pub(crate) unsafe fn bind_cube(
                                 return Ok(-1);
                             }
                         }
-                        sd = find_cube_dim(&cdr.dim_leaf[..ndims], &cdr.dim_kind[..ndims], leaf, SIFT_PDIM_DATE_MONTH);
+                        sd = find_cube_dim(&cd.dim_leaf[..ndims], &cd.dim_kind[..ndims], leaf, SIFT_PDIM_DATE_MONTH);
                     }
                     if sd < 0 {
                         return Ok(-1);
@@ -434,7 +427,7 @@ pub(crate) unsafe fn bind_cube(
         pbr.reads = CSiftPreaggReads::default();
         pbr.has_dist = false;
         let exact_float = sift_agg_exact_float.load(Ordering::Relaxed);
-        let elements = (cdr.flags & SIFT_PCUBE_ELEMENTS) != 0;
+        let elements = (cd.flags & SIFT_PCUBE_ELEMENTS) != 0;
         let mut sk_leaves = [0u16; 16];
         let mut sk_kinds = [0u8; 16];
         let nsk_c = nsk.min(16);
@@ -449,7 +442,7 @@ pub(crate) unsafe fn bind_cube(
             let a = &sr.calls[j];
             let out_ptr = pbr.agg.add(j);
             let bound = if !elements
-                && sift_agg_preagg_bind_cond_agg(pa.cast(), o, pb.cast(), j as c_int, out_ptr.cast())?
+                && sift_agg_preagg_bind_cond_agg(pa.cast(), o, &*pb.cast(), j as c_int, out_ptr.cast())?
             {
                 true
             } else {
@@ -475,11 +468,11 @@ pub(crate) unsafe fn bind_cube(
                     col_def: cinfo,
                     dim_kind_for_col: dk,
                     dist_idx,
-                    cube_flags: cdr.flags,
-                    dim_leaf: &cdr.dim_leaf[..ndims],
-                    dim_kind: &cdr.dim_kind[..ndims],
-                    meas_leaf: &cdr.meas_leaf[..nmeas],
-                    meas_kind: &cdr.meas_kind[..nmeas],
+                    cube_flags: cd.flags,
+                    dim_leaf: &cd.dim_leaf[..ndims],
+                    dim_kind: &cd.dim_kind[..ndims],
+                    meas_leaf: &cd.meas_leaf[..nmeas],
+                    meas_kind: &cd.meas_kind[..nmeas],
                     sketch_leaves: &sk_leaves[..nsk_c],
                     sketch_kinds: &sk_kinds[..nsk_c],
                     exact_float,
@@ -500,7 +493,7 @@ pub(crate) unsafe fn bind_cube(
                     false
                 }
             };
-            if !sift_agg_preagg_bind_agg_filter(pa.cast(), o, &*cd, pb.cast(), j as c_int, bound, allow_residual) {
+            if !sift_agg_preagg_bind_agg_filter(pa.cast(), o, cd, &*pb.cast(), j as c_int, bound, allow_residual) {
                 return Ok(-1);
             }
             let out = &*out_ptr;
@@ -526,7 +519,7 @@ pub(crate) unsafe fn bind_cube(
             return Ok(-1);
         }
         let preds = sift_agg_preagg_bind_preds(o, cd, pb)?;
-        Ok(if preds < 0 { -1 } else { c_int::from(cdr.ndims) + preds })
+        Ok(if preds < 0 { -1 } else { c_int::from(cd.ndims) + preds })
     }
 }
 #[unsafe(no_mangle)]

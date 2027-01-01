@@ -153,7 +153,7 @@ pub(crate) unsafe fn sift_pg_map_injective(
     pipe: *const c_void,
     dict: *const c_void,
     bcx: *mut c_void,
-    keep: *mut u64,
+    keep: &mut [u64],
 ) -> Result<bool, SiftError> {
     let (spec_m, em_m, eev_m, pipe_m, dict_m) =
         (spec.cast_mut(), em.cast_mut(), eev.cast_mut(), pipe.cast_mut(), dict.cast_mut());
@@ -164,7 +164,7 @@ pub(crate) unsafe fn sift_pg_map_injective(
         pipe_m.cast(),
         dict_m.cast(),
         bcx.cast(),
-        keep.cast(),
+        keep.as_mut_ptr().cast(),
     );
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0)

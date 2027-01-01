@@ -289,11 +289,10 @@ pub(crate) unsafe fn sift_f2e_pg_repatch_view(
 pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
     o: &GranuleOffer<'_>,
     attno: i16,
-    dead: *const u16,
-    ndead: c_int,
-    rows: *mut u16,
-    values: *mut i64,
-    isnull: *mut bool,
+    dead: &[u16],
+    rows: &mut [u16],
+    values: &mut [i64],
+    isnull: &mut [bool],
     n_out: &mut u16,
 ) -> bool {
     unsafe {
@@ -301,7 +300,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
         let mut it: CSiftColDeltaPatchIter = sift_pg_base::zero::FromZeros::new_zeroed();
         let _init = leaf::preaggregate::ColDeltaPatchesOf::new(i32::from(attno), (&raw mut it).cast(), oa.arg3).query();
         let mut n = 0u16;
-        let dead_slice = opt_slice(dead, ndead.max(0) as usize);
+        let dead_slice = dead;
         let mut d = 0usize;
         loop {
             let nx = leaf::preaggregate::ColDeltaPatchNext::new((&raw mut it).cast()).query();
@@ -318,9 +317,9 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
                 *n_out = n;
                 return false;
             }
-            *rows.add(usize::from(n)) = p.row_ordinal;
-            *values.add(usize::from(n)) = p.val_bits as i64;
-            *isnull.add(usize::from(n)) = is_nl;
+            rows[usize::from(n)] = p.row_ordinal;
+            values[usize::from(n)] = p.val_bits as i64;
+            isnull[usize::from(n)] = is_nl;
             n += 1;
         }
         *n_out = n;

@@ -8,7 +8,6 @@ use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 pub(crate) mod plan;
 pub(crate) mod single_key;
-use crate::common::err_failed;
 use crate::map::abi::{CMapBind, CMapPreagg, cube_info};
 use crate::map::dim::sift_agg_map_budget_note_reject;
 use crate::map::emit::part::{sift_pg_map_cell_counts_read, sift_pg_map_force_agg};
@@ -18,11 +17,11 @@ use crate::map::emit::{
 use crate::map_helpers::map_stored_slot;
 use crate::preagg::elem::dicts::sift_agg_preagg_find_meas;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
+use sift_pg_base::pg::mem::alloc_typed;
 
 use core::ffi::c_int;
 use core::ptr;
 pub(crate) use plan::*;
-use sift_abi::SiftErrBuf;
 use sift_abi::agg::SVEC_STRVIEW;
 use sift_f2_agg::bound_agg::BoundAgg;
 use sift_f2_agg::map_preagg::contract_emit::{
@@ -58,7 +57,7 @@ unsafe fn load_enum_dict<'a>(
     }
 }
 unsafe fn map_plan_match_cubes_rs(
-    actx: &PlanAstCtx,
+    actx: &PlanAstCtx<'_>,
     cubes: &[CSiftPreaggCubeDesc],
     ncubes: c_int,
     want_kind: u8,
@@ -131,7 +130,7 @@ pub(crate) unsafe fn map_read_soa_gran_rs(
         let rel = if !pb.stored.is_null() { (*pb.stored).index } else { or.rel() };
         let slot = map_stored_slot(pb.record.as_ref(), or.g());
         let part_nbytes = pb.record.as_ref().map_or(0, |r| r.part.nbytes);
-        let dir_rej = map_budget_dir_rejects_rs(ce, rel, pb.pp.cast(), pb.cube, slot, &rspec)?;
+        let dir_rej = map_budget_dir_rejects_rs(ce, &*rel, pb.pp.cast(), pb.cube, slot, &rspec)?;
         if dir_rej {
             return Ok(false);
         }
@@ -144,7 +143,15 @@ pub(crate) unsafe fn map_read_soa_gran_rs(
         let read = PreaggSection::new(rel, pb.pp.cast()).granule(pb.cube, slot, true, Some(&rspec));
         *gran = read?;
         if budget_exceeded {
-            sift_agg_map_budget_note_reject(ce, part_nbytes, wlen, work, rspec.bound_mask, all_blocks, pb.has_dist);
+            sift_agg_map_budget_note_reject(
+                ce.as_mut(),
+                part_nbytes,
+                wlen,
+                work,
+                rspec.bound_mask,
+                all_blocks,
+                pb.has_dist,
+            );
             return Ok(false);
         }
         Ok(true)
@@ -209,7 +216,7 @@ pub(crate) unsafe fn map_live_budget_rejects_rs(
         }
         let rel = if !pb.stored.is_null() { (*pb.stored).index } else { or.rel() };
         let slot = map_stored_slot(pb.record.as_ref(), or.g());
-        let dir_rej = map_budget_dir_rejects_rs(mr.cur_cache, rel, pb.pp.cast(), pb.cube, slot, &rspec)?;
+        let dir_rej = map_budget_dir_rejects_rs(mr.cur_cache, &*rel, pb.pp.cast(), pb.cube, slot, &rspec)?;
         if dir_rej {
             return Ok(true);
         }
@@ -228,7 +235,7 @@ pub(crate) unsafe fn map_live_budget_rejects_rs(
         }
         if work >= rspec.max_stored_work && rspec.bound_mask == 0 {
             let part_nbytes = pb.record.as_ref().map_or(0, |r| r.part.nbytes);
-            sift_agg_map_budget_note_reject(mr.cur_cache, part_nbytes, wlen, work, 0, true, pb.has_dist);
+            sift_agg_map_budget_note_reject(mr.cur_cache.as_mut(), part_nbytes, wlen, work, 0, true, pb.has_dist);
         }
         Ok(true)
     }
@@ -245,7 +252,7 @@ unsafe fn enum_needs_measure(
         return None;
     }
     let nn_meas = if mr.nn_col >= 0 {
-        unsafe { sift_agg_preagg_find_meas(cd, o.leaf(mr.run.ext().elem.col_leaf[mr.nn_col as usize])) }
+        sift_agg_preagg_find_meas(cd, o.leaf(mr.run.ext().elem.col_leaf[mr.nn_col as usize]))
     } else {
         -1
     };
@@ -387,39 +394,6 @@ fn elem_val_col(typid: u32) -> sift_pg_agg_exec::expr_str::CSiftAggCol {
     }
 }
 
-unsafe fn single_key_member_bytes(
-    spec: *const sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec,
-    jmember: c_int,
-) -> Option<Vec<u8>> {
-    if jmember <= 0 {
-        return None;
-    }
-    unsafe {
-        let mp =
-            sift_pg_f2_storage::storage::leaf::preaggregate::AggMemberPath::new(jmember, crate::common::host_arg(spec))
-                .query();
-        let path = mp.arg0;
-        if path.is_null() {
-            return None;
-        }
-        let plen = crate::map::emit::part::sift_pg_map_list_len(path.cast::<sift_abi::PgList>().as_ref());
-        let out = if plen == 1 {
-            let elem = crate::map::dim::init::sift_pg_map_list_nth(path.cast::<sift_abi::PgList>().as_ref(), 0);
-            let sv = sift_pg_f2_storage::storage::leaf::primitives::StrVal::new(elem.cast()).query();
-            if sv.arg0.is_null() {
-                None
-            } else {
-                let bytes = core::ffi::CStr::from_ptr(sv.arg0.cast()).to_bytes();
-                (!bytes.is_empty()).then(|| bytes.to_vec())
-            }
-        } else {
-            None
-        };
-        crate::map::dim::sift_pg_map_list_free(path.cast());
-        out
-    }
-}
-
 /// Execution-time bridge for a non-unnest `SingleKeyMapSpec` query whose planner selected a
 /// matching `unnest = 'col.*'` map preagg (e.g., Q09 `ratings ->> 'overall'` on
 /// `reviews_ratings_day_preagg`). Synthesizes an equivalent `SAGG_E_EACH_TEXT` spec with
@@ -429,7 +403,7 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
     spec: *const sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec,
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
-) -> *const sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec {
+) -> Result<*const sift_pg_agg_exec::abi::spec::CSiftAggSpec, sift_host::SiftError> {
     use sift_abi::agg::{SAGG_V_RAW, SCMP_EQ};
     use sift_abi::pg::{JSONBOID, TEXTOID};
     use sift_pg_agg_exec::abi::spec::{CSiftAggExt, CSiftAggSpec, CSiftAggXElem};
@@ -439,46 +413,33 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
     use sift_pg_agg_plan::plan::unnest::path_filter::unnest_cmp_pred_inner;
 
     if spec.is_null() || heap.is_null() || index.is_null() {
-        return ptr::null();
+        return Ok(ptr::null());
     }
     unsafe {
         let sr = &*spec;
         if sr.derived_preagg == 0 || sr.jmembers.is_null() || (!sr.ext.is_null() && (*sr.ext).unnest) {
-            return ptr::null();
+            return Ok(ptr::null());
         }
-        let mut err = SiftErrBuf::zero();
         let mut first = ptr::null();
-        let schema = crate::common::or_err(
-            &mut err,
-            crate::map::dim::init::sift_pg_map_host_schema(index.cast(), false, false, &mut first),
-            ptr::null(),
-        );
-        if err_failed(&err) || schema.is_null() {
-            return ptr::null();
-        }
-        let Some(sk) = crate::common::or_err(&mut err, detect_single_key_map_spec(spec, schema), None) else {
-            return ptr::null();
+        let schema = crate::map::dim::init::sift_pg_map_host_schema(index.cast(), false, false, &mut first)?;
+        let Some(schema) = schema.as_ref() else {
+            return Ok(ptr::null());
         };
-        if err_failed(&err) {
-            return ptr::null();
+        let Some(sk) = detect_single_key_map_spec(spec, schema)? else {
+            return Ok(ptr::null());
+        };
+        if !crate::map::bind::map_preagg_oid_matches_group_leaf(
+            &*heap,
+            &*index,
+            sr.derived_preagg,
+            sr.fact_quals,
+            schema,
+            sk.group_leaf,
+        )? {
+            return Ok(ptr::null());
         }
-        if !crate::common::or_err(
-            &mut err,
-            crate::map::bind::map_preagg_oid_matches_group_leaf(
-                heap,
-                index,
-                sr.derived_preagg,
-                sr.fact_quals,
-                schema,
-                sk.group_leaf,
-            ),
-            false,
-        ) || err_failed(&err)
-        {
-            return ptr::null();
-        }
-        let Some(key_bytes) = single_key_member_bytes(spec, sk.jmember) else {
-            return ptr::null();
+        let Some(key_bytes) = single_key::jmember_single_key(&*spec, sk.jmember) else {
+            return Ok(ptr::null());
         };
         let val_jleaf = sk.value_leaf + 1;
         let nfcols = (sr.nfcols.max(0) as usize).min(sr.fcol.len());
@@ -497,51 +458,37 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
         };
         for a in &*sr.calls {
             if !collect_ref(&a.arg) {
-                return ptr::null();
+                return Ok(ptr::null());
             }
         }
         for fc in &sr.fcol[..nfcols] {
             if !collect_ref(fc) {
-                return ptr::null();
+                return Ok(ptr::null());
             }
         }
         for k in &*sr.keys {
             if !collect_ref(k) {
-                return ptr::null();
+                return Ok(ptr::null());
             }
         }
         if val_attno <= 0 {
-            return ptr::null();
+            return Ok(ptr::null());
         }
         let Some(val_typid) = single_key_map_resolve_val_type(&ref_typids, TEXTOID) else {
-            return ptr::null();
+            return Ok(ptr::null());
         };
         let mut td = sift_pg_f2_storage::storage::leaf::primitives::CstringToText::new(
             key_bytes.len() as c_int,
             crate::common::host_arg(key_bytes.as_ptr()),
         );
-        if td.call(&mut err) != sift_abi::SiftStatus::Ok || err_failed(&err) {
-            return ptr::null();
+        sift_pg_base::pg::error::pg_try(|eb| td.call(eb))?;
+        let pred = unnest_cmp_pred_inner(0, TEXTOID, SCMP_EQ, td.value0)?;
+        let elem_where = crate::leaf::ops::sift_pg_map_list_append(ptr::null_mut(), pred.cast())?;
+        if elem_where.is_null() {
+            return Ok(ptr::null());
         }
-        let text_datum = td.value0;
-        let Ok(pred) = unnest_cmp_pred_inner(0, TEXTOID, SCMP_EQ, text_datum) else {
-            return ptr::null();
-        };
-        let elem_where = crate::common::or_err(
-            &mut err,
-            crate::leaf::ops::sift_pg_map_list_append(ptr::null_mut(), pred.cast()),
-            ptr::null_mut(),
-        );
-        if err_failed(&err) || elem_where.is_null() {
-            return ptr::null();
-        }
-
-        use sift_pg_base::pg::{error::callback_result, mem::alloc_typed};
-        let new_ext = callback_result(alloc_typed::<CSiftAggExt>(1, true));
-        let new_spec = callback_result(alloc_typed::<CSiftAggSpec>(1, true));
-        if new_ext.is_null() || new_spec.is_null() {
-            return ptr::null();
-        }
+        let new_ext = alloc_typed::<CSiftAggExt>(1, true)?;
+        let new_spec = alloc_typed::<CSiftAggSpec>(1, true)?;
         let (ne, ns) = (&mut *new_ext, &mut *new_spec);
         if !sr.ext.is_null() {
             *ne = *sr.ext;
@@ -565,30 +512,21 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
         ns.jmembers = ptr::null_mut();
 
         let context = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
-        let Ok(new_calls) = context.alloc_slice(&sr.calls) else {
-            return ptr::null();
-        };
+        let new_calls = context.alloc_slice(&sr.calls)?;
         for a in &mut *new_calls {
             if col_is_single_key_val(&a.arg, val_jleaf, sk.jmember) {
                 a.arg = elem_val_col(a.arg.typid);
             }
         }
-        let Ok(new_calls) = sift_pg_base::abi::counted::CountedArray::from_raw(new_calls.as_ptr(), new_calls.len())
-        else {
-            return ptr::null();
-        };
+        let new_calls = sift_pg_base::abi::counted::CountedArray::from_raw(new_calls.as_ptr(), new_calls.len())?;
         ns.calls = new_calls;
-        let Ok(new_keys) = context.alloc_slice(&sr.keys) else {
-            return ptr::null();
-        };
+        let new_keys = context.alloc_slice(&sr.keys)?;
         for k in &mut *new_keys {
             if col_is_single_key_val(k, val_jleaf, sk.jmember) {
                 *k = elem_val_col(k.typid);
             }
         }
-        let Ok(new_keys) = sift_pg_base::abi::counted::CountedArray::from_raw(new_keys.as_ptr(), new_keys.len()) else {
-            return ptr::null();
-        };
+        let new_keys = sift_pg_base::abi::counted::CountedArray::from_raw(new_keys.as_ptr(), new_keys.len())?;
         ns.keys = new_keys;
         for fc in &mut ns.fcol[..nfcols] {
             if col_is_single_key_val(fc, val_jleaf, sk.jmember) {
@@ -597,7 +535,7 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
         }
         if !ns.indexqual.is_null() {
             let mut cl: sift_pg_agg_exec::filter_eval::CSiftClause = FromZeros::new_zeroed();
-            let cx = sift_pg_agg_plan::plan::unnest::host::mcxt_current().map(|p| p.cast()).unwrap_or(ptr::null_mut());
+            let cx = sift_pg_agg_plan::plan::unnest::host::mcxt_current()?.cast();
             let clause_bound = sift_pg_agg_plan::plan::s1::exports::sift_agg_clause_make(
                 PgRef::from_raw(cx),
                 PgRef::from_raw(ns.indexqual.cast()),
@@ -629,13 +567,13 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
                 }
                 Ok(false) => {}
                 Err(()) => {
-                    return ptr::null();
+                    return Ok(ptr::null());
                 }
             }
         }
         if sr.nfilters > 0 && !sr.filter.is_null() {
             use sift_pg_agg_plan::plan::unnest::host::{UNNEST_TAG_VAR, make_var, node_inspect};
-            let filter = sift_pg_agg_plan::plan::cte::tree::mutate_expr(sr.filter.cast(), &mut |node| {
+            let new_filter = sift_pg_agg_plan::plan::cte::tree::mutate_expr(sr.filter.cast(), &mut |node| {
                 let ni = node_inspect(node)?;
                 if ni.tag != UNNEST_TAG_VAR {
                     return Ok(None);
@@ -654,23 +592,17 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
                     ni.i32s[2] as u32,
                 )
                 .map(Some)
-            });
-            let new_filter = crate::common::or_err(&mut err, filter, ptr::null_mut());
+            })?;
             if new_filter.is_null() {
-                return ptr::null();
+                return Ok(ptr::null());
             }
             ns.filter = new_filter.cast();
         }
 
-        let eev = crate::common::or_err(&mut err, sift_pg_map_elem_eval_open(ne.elem_where.cast()), ptr::null_mut());
-        if err_failed(&err) || eev.is_null() {
-            return ptr::null();
+        let eev = sift_pg_map_elem_eval_open(ne.elem_where.cast())?;
+        if eev.is_null() || !map_preagg_spec_ok_rs(&*new_spec, eev, &mut 0)? {
+            return Ok(ptr::null());
         }
-        let mut dims = 0u64;
-        if !crate::common::or_err(&mut err, map_preagg_spec_ok_rs(new_spec, eev, &mut dims), false) || err_failed(&err)
-        {
-            return ptr::null();
-        }
-        new_spec
+        Ok(new_spec)
     }
 }

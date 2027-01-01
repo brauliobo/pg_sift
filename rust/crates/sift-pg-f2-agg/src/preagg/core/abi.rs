@@ -293,9 +293,9 @@ pub struct CSiftAggProjHost {
 sift_pg_base::from_zeros!(CSiftAggProjHost);
 impl CSiftAggProjHost {
     pub fn for_base(
-        heap: *mut sift_abi::HostRel,
-        rel: *mut sift_abi::HostRel,
-        snap: *mut sift_abi::HostSnap,
+        heap: Option<&sift_abi::HostRel>,
+        rel: &sift_abi::HostRel,
+        snap: Option<&sift_abi::HostSnap>,
         store: *mut sift_pg_table::types::CSiftF2Store,
         preagg_inputs: u64,
         filter: *const c_void,
@@ -307,10 +307,10 @@ impl CSiftAggProjHost {
             filter,
             live,
             _pad0: [0; 7],
-            rel,
+            rel: rel.as_ptr(),
             store,
-            heap,
-            snap,
+            heap: heap.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr),
+            snap: snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr),
             keys: core::ptr::null_mut(),
             nkeys: 0,
             _pad1: 0,
@@ -362,7 +362,7 @@ pub struct CSiftDerivedPredicate {
     pub attrs: *mut sift_abi::PgBitmapset,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CPgRelInfo {
     pub oid: u32,
     pub am: u32,

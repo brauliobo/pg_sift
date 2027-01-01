@@ -1,4 +1,3 @@
-use crate::common::err_status;
 use crate::preagg::core::host::run_pg_ret;
 use crate::scan::am_exec::{
     pa_deferred_leaf_zone_impl, pa_deferred_load_elems_impl, pa_part_dicts_answer_impl, pa_prefetch_window_impl,
@@ -10,7 +9,7 @@ use crate::scan::frontier::{
     sift_r3_rs_walk_units_frontier,
 };
 use crate::scan::frontier_pin::sift_r3_rs_scan_pinned_frontier;
-use crate::scan::layout::{ScanState, scan_state};
+use crate::scan::layout::{PartPin, ScanState, scan_state};
 use crate::scan::ord_stream::{
     sift_r3_rs_f2_ord_gettuple, sift_r3_rs_f2_ord_markpos, sift_r3_rs_f2_ord_restrpos, sift_r3_rs_f2_scan_sort_put,
 };
@@ -40,11 +39,7 @@ pub unsafe extern "C" fn sift_f2_ambeginscan(
     nkeys: c_int,
     norderbys: c_int,
 ) -> *mut c_void {
-    unsafe {
-        run_pg_ret(ptr::null_mut(), ptr::null_mut(), |eb| {
-            crate::leaf::pg::sift_f2as_pg_am_beginscan(index, nkeys, norderbys, eb)
-        })
-    }
+    unsafe { run_pg_ret(ptr::null_mut(), |eb| crate::leaf::pg::sift_f2as_pg_am_beginscan(index, nkeys, norderbys, eb)) }
 }
 pub unsafe extern "C" fn sift_f2_amrescan(
     scan: *mut c_void,
@@ -54,10 +49,7 @@ pub unsafe extern "C" fn sift_f2_amrescan(
     norderbys: c_int,
 ) {
     unsafe {
-        pg_global::call(|eb| {
-            scan_amrescan_impl(scan.cast(), scankey, nscankeys, orderbys, norderbys, eb);
-            err_status(eb)
-        });
+        pg_global::result(|| scan_amrescan_impl(&*scan.cast(), scankey, nscankeys, orderbys, norderbys));
     }
 }
 pub unsafe extern "C" fn sift_f2_scan_sink(
@@ -68,10 +60,7 @@ pub unsafe extern "C" fn sift_f2_scan_sink(
     nleaves: c_int,
 ) {
     unsafe {
-        pg_global::call(|eb| {
-            scan_sink_run_impl(scan, sink, arg, leaves, nleaves, false, eb);
-            err_status(eb)
-        });
+        pg_global::result(|| scan_sink_run_impl(&*scan, sink, arg, leaves, nleaves, false));
     }
 }
 pub unsafe fn sift_f2_scan_sink_maybe(
@@ -82,21 +71,20 @@ pub unsafe fn sift_f2_scan_sink_maybe(
     nleaves: c_int,
 ) {
     unsafe {
-        pg_global::call(|eb| {
-            scan_sink_run_impl(scan, sink, arg, leaves, nleaves, true, eb);
-            err_status(eb)
-        });
+        pg_global::result(|| scan_sink_run_impl(&*scan, sink, arg, leaves, nleaves, true));
     }
 }
 pub unsafe extern "C" fn sift_f2_amgetbitmap(scan: *mut sift_abi::HostF2Scan, tbm: *mut c_void) -> i64 {
-    unsafe { run_pg_ret(ptr::null_mut(), 0, |eb| scan_amgetbitmap_impl(scan, tbm, eb)) }
+    unsafe {
+        pg_global::result_out(0, |out| {
+            *out = scan_amgetbitmap_impl(&*scan, tbm)?;
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_f2_amendscan(scan: *mut c_void) {
     unsafe {
-        pg_global::call(|eb| {
-            scan_amendscan_impl(scan.cast(), eb);
-            err_status(eb)
-        });
+        pg_global::result(|| scan_amendscan_impl(&*scan.cast()));
     }
 }
 pub unsafe extern "C" fn sift_f2_deferred_leaf_zone(
@@ -105,14 +93,20 @@ pub unsafe extern "C" fn sift_f2_deferred_leaf_zone(
     z: *mut SiftZone,
     nr: *mut u32,
 ) -> bool {
-    unsafe { run_pg_ret(ptr::null_mut(), false, |eb| pa_deferred_leaf_zone_impl(ctx, leaf, z, nr, eb)) }
+    unsafe {
+        pg_global::result_out(false, |out| {
+            if let Some((zone, rows)) = pa_deferred_leaf_zone_impl(&*ctx.cast(), leaf)? {
+                z.write(zone);
+                nr.write(rows);
+                *out = true;
+            }
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_f2_deferred_load_elems(ctx: *mut c_void, leaf: c_int, elems: *const u16, nelems: c_int) {
     unsafe {
-        pg_global::call(|eb| {
-            pa_deferred_load_elems_impl(ctx, leaf, elems, nelems, eb);
-            err_status(eb)
-        });
+        pg_global::result(|| pa_deferred_load_elems_impl(&mut *ctx.cast(), leaf, elems, nelems));
     }
 }
 #[derive(Debug)]
@@ -132,6 +126,9 @@ pub struct SiftF2PrefetchWindowArgs {
     pub oz: *mut *const SiftZone,
     pub oe: *mut bool,
     pub px: *const sift_abi::HostPendingIndex,
+}
+unsafe fn held_pin(pin: *mut CSiftF2PartPin) -> PartPin {
+    unsafe { PartPin::new_unchecked(pin) }
 }
 pub unsafe fn sift_f2_prefetch_window(
     SiftF2PrefetchWindowArgs {
@@ -153,26 +150,24 @@ pub unsafe fn sift_f2_prefetch_window(
     }: SiftF2PrefetchWindowArgs,
 ) {
     unsafe {
-        pg_global::call(|eb| {
+        pg_global::result(|| {
             pa_prefetch_window_impl(
-                rel,
+                &*rel,
                 ScanState::of(s),
-                pin.cast(),
-                pp,
-                schema.cast(),
+                held_pin(pin),
+                &*pp.cast(),
+                &*schema.cast(),
                 dir.cast(),
                 zones,
                 bz,
                 g0,
-                w,
+                &mut *w.cast(),
                 tix.cast(),
-                snap,
+                snap.as_ref(),
                 oz,
                 oe,
-                px,
-                eb,
-            );
-            err_status(eb)
+                px.as_ref(),
+            )
         });
     }
 }
@@ -185,8 +180,9 @@ pub unsafe fn sift_f2_part_dicts_answer(
     px: *const sift_abi::HostPendingIndex,
 ) -> bool {
     unsafe {
-        run_pg_ret(ptr::null_mut(), false, |eb| {
-            pa_part_dicts_answer_impl(rel, ScanState::of(s), hcd, pin.cast(), px, eb)
+        pg_global::result_out(false, |out| {
+            *out = pa_part_dicts_answer_impl(&*rel, ScanState::of(s), hcd, held_pin(pin), px)?;
+            Ok(())
         })
     }
 }
@@ -200,31 +196,31 @@ pub unsafe fn sift_f2_zones_answer(
     px: *const sift_abi::HostPendingIndex,
 ) -> bool {
     unsafe {
-        run_pg_ret(ptr::null_mut(), false, |eb| pa_zones_answer_impl(rel, ScanState::of(s), pin.cast(), hcd, d, px, eb))
+        pg_global::result_out(false, |out| {
+            *out = pa_zones_answer_impl(&*rel, ScanState::of(s), held_pin(pin), hcd, &*d, px.as_ref())?;
+            Ok(())
+        })
     }
 }
 pub unsafe extern "C" fn sift_f2_ord_gettuple(scan: *mut sift_abi::HostF2Scan, dir: c_int) -> bool {
     unsafe {
-        let state = scan_state(scan.cast());
-        run_pg_ret(ptr::null_mut(), false, |eb| sift_r3_rs_f2_ord_gettuple(scan, state, dir, eb))
+        let state = scan_state(&*scan.cast());
+        pg_global::result_out(false, |out| {
+            *out = sift_r3_rs_f2_ord_gettuple(&*scan, state, dir)?;
+            Ok(())
+        })
     }
 }
 pub unsafe extern "C" fn sift_f2_ord_markpos(scan: *mut c_void) {
     unsafe {
-        let state = scan_state(scan.cast());
-        pg_global::call(|eb| {
-            sift_r3_rs_f2_ord_markpos(state, eb);
-            err_status(eb)
-        });
+        let state = scan_state(&*scan.cast());
+        pg_global::result(|| sift_r3_rs_f2_ord_markpos(state));
     }
 }
 pub unsafe extern "C" fn sift_f2_ord_restrpos(scan: *mut sift_abi::HostF2Scan) {
     unsafe {
-        let state = scan_state(scan.cast());
-        pg_global::call(|eb| {
-            sift_r3_rs_f2_ord_restrpos(scan, state, eb);
-            err_status(eb)
-        });
+        let state = scan_state(&*scan.cast());
+        pg_global::result(|| sift_r3_rs_f2_ord_restrpos(&*scan, state));
     }
 }
 pub unsafe extern "C" fn sift_f2_scan_sort_put(
@@ -236,10 +232,7 @@ pub unsafe extern "C" fn sift_f2_scan_sort_put(
     r: c_int,
 ) {
     unsafe {
-        pg_global::call(|eb| {
-            sift_r3_rs_f2_scan_sort_put(s, sc.cast(), tid, maybe, v.cast(), r, eb);
-            err_status(eb)
-        });
+        pg_global::result(|| sift_r3_rs_f2_scan_sort_put(s, &*sc, tid, maybe, v.cast(), r));
     }
 }
 /* ---- agg_table_arms / agg_scan_arms / scan_frontier / store_ops_prefetch ---- */
@@ -257,8 +250,20 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_table(
     ca: *mut c_void,
 ) {
     unsafe {
-        pg_global::call(|eb| {
-            sift_r3_rs_agg_scan_table(sp.cast(), g, rel, q.cast(), sn.cast(), sk, nsk, stats.cast(), st, nc, ca, eb)
+        pg_global::result(|| {
+            sift_r3_rs_agg_scan_table(
+                sp.cast(),
+                g,
+                &*rel,
+                &*q.cast(),
+                sn.cast::<sift_abi::HostSnap>().as_ref(),
+                sk,
+                nsk,
+                stats.cast(),
+                st,
+                nc,
+                ca,
+            )
         });
     }
 }
@@ -274,7 +279,10 @@ pub(crate) unsafe extern "C" fn sift_agg_fold_begin(
 ) -> *mut sift_abi::handles::SiftAggScan {
     let mut f = ptr::null_mut();
     unsafe {
-        pg_global::call(|eb| sift_r3_rs_agg_fold_begin(sp.cast(), g.cast(), h, idx, sn, st.cast(), rc, ra, &mut f, eb));
+        pg_global::result(|| {
+            f = sift_r3_rs_agg_fold_begin(sp.cast(), g.cast(), h.as_ref(), idx, sn.as_ref(), st.cast(), rc, ra)?;
+            Ok(())
+        });
     }
     f.cast()
 }
@@ -290,11 +298,11 @@ pub(crate) unsafe extern "C" fn sift_agg_fold_batch_scored(
     va: *mut c_void,
 ) {
     unsafe {
-        pg_global::call(|eb| sift_r3_rs_agg_fold_batch_scored(s.cast(), t, l, m, v, sc, tot, vt, va, eb));
+        pg_global::result(|| sift_r3_rs_agg_fold_batch_scored(&mut *s.cast(), t, l, m, v.cast(), sc, tot, vt, va));
     }
 }
 pub(crate) unsafe extern "C" fn sift_agg_fold_end(s: *mut sift_abi::handles::SiftAggScan) {
-    unsafe { pg_global::call(|eb| sift_r3_rs_agg_fold_end(s.cast(), eb)) };
+    unsafe { pg_global::result(|| sift_r3_rs_agg_fold_end(&mut *s.cast())) };
 }
 pub(crate) unsafe extern "C" fn sift_agg_scan_run_arms(
     c: *mut c_void,
@@ -306,13 +314,18 @@ pub(crate) unsafe extern "C" fn sift_agg_scan_run_arms(
     sn: *mut sift_abi::HostSnap,
 ) {
     unsafe {
-        pg_global::call(|eb| sift_r3_rs_agg_scan_run_arms(c, a, h.cast(), idx, k, nk, sn, eb));
+        pg_global::result(|| {
+            sift_r3_rs_agg_scan_run_arms(c, a, h.cast::<sift_abi::HostRel>().as_ref(), idx, k, nk, sn.as_ref())
+        });
     }
 }
 pub(crate) unsafe fn sift_f2_scan_survey(scan: *mut sift_abi::HostF2Scan) -> u64 {
     let mut r = 0u64;
     unsafe {
-        pg_global::call(|eb| sift_r3_rs_scan_survey(scan, &mut r, eb));
+        pg_global::result(|| {
+            r = sift_r3_rs_scan_survey(scan)?;
+            Ok(())
+        });
     }
     r
 }
@@ -323,7 +336,7 @@ pub unsafe fn sift_f2_scan_stride_begin(
     pp: *mut c_void,
 ) {
     unsafe {
-        pg_global::call(|eb| sift_r3_rs_scan_stride_begin(rel, ScanState::of(s), pin.cast(), pp, eb));
+        pg_global::result(|| sift_r3_rs_scan_stride_begin(&*rel, ScanState::of(s), held_pin(pin), &mut *pp.cast()));
     }
 }
 pub unsafe fn sift_f2_scan_stride_mask(
@@ -335,7 +348,16 @@ pub unsafe fn sift_f2_scan_stride_mask(
     active: *mut u64,
 ) {
     unsafe {
-        pg_global::call(|eb| sift_r3_rs_scan_stride_mask(rel, part.cast(), pp, g, nrows, active, eb));
+        pg_global::result(|| {
+            sift_r3_rs_scan_stride_mask(
+                &*rel,
+                &*part.cast(),
+                &*pp.cast(),
+                g,
+                nrows,
+                sift_pg_base::guard::opt_slice_mut(active, (nrows.max(0) as usize).div_ceil(64)),
+            )
+        });
     }
 }
 pub unsafe fn sift_f2_scan_point(
@@ -348,8 +370,16 @@ pub unsafe fn sift_f2_scan_point(
 ) -> *mut c_void {
     let mut r = ptr::null_mut();
     unsafe {
-        pg_global::call(|eb| {
-            sift_r3_rs_scan_point(rel, ScanState::of(s), schema.cast(), pin.cast(), patched, cands, &mut r, eb)
+        pg_global::result(|| {
+            r = sift_r3_rs_scan_point(
+                &*rel,
+                ScanState::of(s),
+                schema.cast::<sift_pg_table::col::api::SiftColSchema>().as_ref(),
+                held_pin(pin),
+                patched,
+                cands,
+            )?;
+            Ok(())
         });
     }
     r
@@ -369,9 +399,7 @@ pub unsafe fn sift_f2_walk_units_frontier(
     SiftF2WalkUnitsFrontierArgs { rel, s, plan, snap, staged, nstaged, fn_cb, arg }: SiftF2WalkUnitsFrontierArgs,
 ) {
     unsafe {
-        pg_global::call(|eb| {
-            sift_r3_rs_walk_units_frontier(rel, s, plan.cast(), snap, staged, nstaged, fn_cb, arg, eb)
-        });
+        pg_global::result(|| sift_r3_rs_walk_units_frontier(&*rel, s, plan.cast(), snap, staged, nstaged, fn_cb, arg));
     }
 }
 #[derive(Debug)]
@@ -390,42 +418,39 @@ pub unsafe fn sift_f2_scan_pinned_frontier(
     SiftF2ScanPinnedFrontierArgs { rel, s, schema, pin, pp, spans, nspans, px, snap }: SiftF2ScanPinnedFrontierArgs,
 ) {
     unsafe {
-        pg_global::call(|eb| {
-            sift_r3_rs_scan_pinned_frontier(rel, ScanState::of(s), schema, pin.cast(), pp, spans, nspans, px, snap, eb);
-            err_status(eb)
+        pg_global::result(|| {
+            sift_r3_rs_scan_pinned_frontier(
+                &*rel,
+                ScanState::of(s),
+                schema.as_ref(),
+                held_pin(pin),
+                pp,
+                spans,
+                nspans,
+                px.as_ref(),
+                snap.as_ref(),
+            )
         });
     }
 }
 pub unsafe fn sift_store_prefetch_window(p: *mut c_void, cur_g: u32) {
     unsafe {
-        pg_global::call(|eb| {
-            sift_r3_rs_store_prefetch_window(p, cur_g, eb);
-            err_status(eb)
-        });
+        pg_global::result(|| sift_r3_rs_store_prefetch_window(p.cast(), cur_g));
     }
 }
 pub unsafe fn sift_store_prefetch_morsel(p: *mut c_void, g_lo: u32, g_hi: u32) {
     unsafe {
-        pg_global::call(|eb| {
-            sift_r3_rs_store_prefetch_morsel(p, g_lo, g_hi, eb);
-            err_status(eb)
-        });
+        pg_global::result(|| sift_r3_rs_store_prefetch_morsel(p.cast(), g_lo, g_hi));
     }
 }
 pub unsafe fn sift_store_prefetch_advance(p: *mut c_void, cur_g: u32) {
     unsafe {
-        pg_global::call(|eb| {
-            sift_r3_rs_store_prefetch_advance(p, cur_g, eb);
-            err_status(eb)
-        });
+        pg_global::result(|| sift_r3_rs_store_prefetch_advance(p.cast(), cur_g));
     }
 }
 pub unsafe fn sift_store_prefetch_close(p: *mut c_void) {
     unsafe {
-        pg_global::call(|eb| {
-            sift_r3_rs_store_prefetch_close(p, eb);
-            err_status(eb)
-        });
+        pg_global::result(|| sift_r3_rs_store_prefetch_close(p.cast()));
     }
 }
 /* ---- sink_ext / agg_read / store_schema_ops ---- */
@@ -434,28 +459,32 @@ pub unsafe extern "C" fn sift_f2_pull_begin(
     snap: *mut sift_abi::HostSnap,
     spec: *const c_void,
 ) -> *mut c_void {
-    let mut r = ptr::null_mut();
     unsafe {
-        pg_global::call(|eb| sift_r3_rs_pull_begin(rel, snap, spec.cast(), &mut r, eb));
+        pg_global::result_out(ptr::null_mut(), |out| {
+            *out = sift_r3_rs_pull_begin(&*rel, snap, &*spec.cast())?;
+            Ok(())
+        })
     }
-    r
 }
 pub unsafe extern "C" fn sift_f2_pull_end(p: *mut c_void) {
-    unsafe { pg_global::call(|eb| sift_r3_rs_pull_end(p, eb)) };
+    unsafe { pg_global::result(|| sift_r3_rs_pull_end(p)) }
 }
 pub unsafe extern "C" fn sift_f2_pull_next(p: *mut c_void) -> *const c_void {
-    let mut r = ptr::null();
-    unsafe { pg_global::call(|eb| sift_r3_rs_pull_next(p, &mut r, eb)) };
-    r.cast()
+    unsafe {
+        pg_global::result_out(ptr::null(), |out| {
+            *out = sift_r3_rs_pull_next(p)?.cast();
+            Ok(())
+        })
+    }
 }
 pub unsafe extern "C" fn sift_f2_ops_leaf_holds(r: u32, t: bool, a: c_int, c: c_int) -> bool {
-    unsafe { run_pg_ret(ptr::null_mut(), false, |eb| sift_r3_rs_ops_leaf_holds(r, t, a, c, eb)) }
+    unsafe { crate::preagg::core::host::run_pg_res(false, || sift_r3_rs_ops_leaf_holds(r, t, a, c)) }
 }
 pub unsafe extern "C" fn sift_f2_ops_sorted_by(r: u32, t: bool, a: *const c_int, n: c_int) -> bool {
     unsafe {
-        run_pg_ret(ptr::null_mut(), false, |eb| {
+        crate::preagg::core::host::run_pg_res(false, || {
             let atts = sift_pg_base::guard::opt_slice(a, n.max(0) as usize);
-            sift_r3_rs_ops_sorted_by(r, t, atts, eb)
+            sift_r3_rs_ops_sorted_by(r, t, atts)
         })
     }
 }

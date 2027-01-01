@@ -179,7 +179,7 @@ impl Pull {
         true
     }
 
-    fn own_valid(&mut self, idx: usize, cnt: u16) {
+    fn own_valid(&mut self, idx: usize, cnt: u16) -> Result<(), SiftError> {
         let pv = self.columns[idx].valid;
         let v = &mut self.vec[idx];
         // SAFETY: `pv` holds `VEC_WORDS` u64s and `v.valid` covers `cnt` rows when `!all_valid`.
@@ -192,9 +192,8 @@ impl Pull {
             }
         }
         // SAFETY: `pv` lives in `cx`.
-        if let Ok(next) = unsafe { CSiftVec::from_parts(CSiftVecParts { valid: pv, all_valid: false, ..v.parts() }) } {
-            *v = next;
-        }
+        *v = unsafe { CSiftVec::from_parts(CSiftVecParts { valid: pv, all_valid: false, ..v.parts() }) }?;
+        Ok(())
     }
 
     fn put_patch(&mut self, idx: usize, j: u16, isnull: bool, tag: u8, cell: &CSiftCell) -> Result<(), SiftError> {
@@ -212,7 +211,7 @@ impl Pull {
             }
             return Ok(());
         }
-        self.put_nan(idx, u32::from(j), isnull, tag);
+        self.put_nan(idx, u32::from(j), isnull, tag)?;
         let has_nan = !self.columns[idx].nan.is_null();
         if tag != 0 && tag != SIFT_COLTAG_JNULL && !(has_nan && tag == SIFT_COLTAG_UNSURE) {
             self.unholdable()?;
@@ -243,14 +242,14 @@ impl Pull {
                         return Ok(());
                     }
                     if self.vec[idx].all_valid || self.vec[idx].valid_mut_ptr() != self.columns[idx].valid {
-                        self.own_valid(idx, cnt);
+                        self.own_valid(idx, cnt)?;
                     }
                     self.put_patch(idx, j, cl.isnull, cl.tag, cl)
                 })
             })?;
             for_each_cd_patch(gm, Some((leaf + 1) as i16), false, off, end, |pd| {
                 if self.vec[idx].all_valid || self.vec[idx].valid_mut_ptr() != self.columns[idx].valid {
-                    self.own_valid(idx, cnt);
+                    self.own_valid(idx, cnt)?;
                 }
                 let isnull = (pd.flags & SIFT_CDCOL_IS_NULL) != 0;
                 let tag = if (pd.flags & SIFT_CDCOL_HAS_TAG) != 0 { pd.tag } else { 0 };

@@ -1,4 +1,4 @@
-use super::layout::{OrderedCursor, OrderedScan, ScanState, scan_state};
+use super::layout::{OrderedCursor, OrderedScan, PartPin, ScanState, scan_state};
 use super::verdict::CSiftF2RowWin;
 use crate::common::call_eb;
 use crate::consts::OFF_ORDROW_RET;
@@ -35,14 +35,14 @@ fn leaf_add_arr(leaves: &mut [c_int], nleaves: &mut c_int, leaf: c_int) {
     push_unique_leaf(leaves, &mut n, leaf);
     *nleaves = n as i32;
 }
-pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch) -> Result<(), SiftError> {
+pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: &CF2Batch) -> Result<(), SiftError> {
     unsafe {
         let c = arg;
         let cursor = &mut *c.cast::<OrderedCursor>();
         let os = cursor.os;
         let ordered = &*os.cast::<OrderedScan>();
-        let (s, b) = (ordered.s, &*b_ptr);
-        let bv = crate::views::ScanBatchView::from_cf2_with_cols(b, 0);
+        let (s, b) = (ordered.s, b_ptr);
+        let bv = crate::views::ScanBatchView::from_cf2(b, 0);
         let state = ScanState::of(s);
         let (sort_ptr, slab_sorting) = (state.sort.get(), cursor.slab_sorting);
         let to_sort = !sort_ptr.is_null() || slab_sorting;
@@ -125,17 +125,13 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch) -> 
                 }
                 if !sort_ptr.is_null() {
                     sift_f2as_pg_phase(9);
-                    let res = call_eb(|eb| {
-                        sift_f2as_pg_ord_sort_slot_put(ordered, cursor, false, o_ptr.cast(), b_ptr, r as i32, &mut *eb);
-                    });
+                    let res = sift_f2as_pg_ord_sort_slot_put(ordered, cursor, false, o_ptr.cast(), b_ptr, r as i32);
                     cursor.nrows = 0;
                     res?;
                     continue;
                 }
                 if slab_sorting {
-                    let res = call_eb(|eb| {
-                        sift_f2as_pg_ord_sort_slot_put(ordered, cursor, true, o_ptr.cast(), b_ptr, r as i32, &mut *eb);
-                    });
+                    let res = sift_f2as_pg_ord_sort_slot_put(ordered, cursor, true, o_ptr.cast(), b_ptr, r as i32);
                     cursor.slab_nrows += 1;
                     cursor.nrows = 0;
                     res?;
@@ -155,7 +151,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch) -> 
                                 ret_arr.add(slot as usize),
                                 state.itupdesc.get().cast(),
                                 att - 1,
-                                &mut *eb,
+                                eb,
                             )
                         })?;
                         if !ok {
@@ -189,8 +185,7 @@ pub(crate) unsafe fn ord_cur_load_impl(
         cursor.loaded = true;
         state.sink_arg.set(c);
         state.part.set(cursor.d);
-        let pin = cursor.pin.cast::<c_void>();
-        if pin.is_null() {
+        let Some(pin) = PartPin::new(cursor.pin) else {
             let win_rows = ordered.window_rows as u64;
             let use_slab_sort = state.sort.get().is_null()
                 && (!ordered.itup_ok || (!cursor.tv.is_null() && (*cursor.tv).l0_rows > win_rows));
@@ -243,23 +238,22 @@ pub(crate) unsafe fn ord_cur_load_impl(
                     sift_f2as_pg_ord_qsort_rows(cursor.rows.cast(), cursor.nrows as usize, ordered.stride, os);
                 }
             }
-        } else if cursor.cached {
+            return Ok(());
+        };
+        if cursor.cached {
             let g = ord_cur_granule(cursor, gi);
-            call_eb(|eb| {
-                rescan_granule_impl(
-                    ordered.rel.cast(),
-                    s,
-                    ordered.rc,
-                    ordered.schema.cast(),
-                    pin,
-                    cursor.tv.cast(),
-                    cursor.manifest_ver,
-                    g,
-                    cursor.px,
-                    ordered.snap,
-                    &mut *eb,
-                );
-            })?;
+            rescan_granule_impl(
+                &*ordered.rel.cast(),
+                &*s,
+                ordered.rc,
+                &*ordered.schema.cast(),
+                pin,
+                cursor.tv.cast(),
+                cursor.manifest_ver,
+                g,
+                cursor.px,
+                ordered.snap.as_ref(),
+            )?;
         } else {
             let g = ord_cur_granule(cursor, gi);
             let pp = (&raw mut cursor.pcx_pp).cast::<c_void>();
@@ -270,7 +264,7 @@ pub(crate) unsafe fn ord_cur_load_impl(
                     ordered.rel.cast(),
                     s,
                     ordered.schema.cast(),
-                    pin,
+                    pin.as_ptr().cast(),
                     pp,
                     g,
                     g + 1,
@@ -302,7 +296,7 @@ pub(crate) unsafe fn ord_slab_seek_impl(ordered: &mut OrderedScan, idx: usize, w
     unsafe {
         let cursor = &mut *ordered.cur.add(idx);
         if cursor.slab_cursor != want || !cursor.slab_slot_valid {
-            call_eb(|eb| sift_f2as_pg_ord_slab_seek(ordered, cursor, want, &mut *eb))?;
+            sift_f2as_pg_ord_slab_seek(ordered, cursor, want)?;
         }
         Ok(())
     }
@@ -313,7 +307,7 @@ pub(crate) unsafe fn ord_end_slabs_impl(ordered: &mut OrderedScan) -> Result<(),
             let ssort = cursor.slab_sort;
             if !ssort.is_null() {
                 let res = call_eb(|eb| {
-                    sift_f2as_pg_scan_sort_end_pg(ssort, cursor.slab_put, cursor.slab_get, &mut *eb);
+                    sift_f2as_pg_scan_sort_end_pg(ssort, cursor.slab_put, cursor.slab_get, eb);
                 });
                 cursor.slab_sort = ptr::null_mut();
                 res?;
@@ -341,7 +335,9 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         ordered.last = -1;
         let s = ordered.s;
         let state = ScanState::of(s);
-        let Some(plan) = crate::views::PlanView::from_raw(ordered.plan.cast()) else {
+        let Some(plan) = crate::views::PlanView::from_optional(
+            ordered.plan.cast::<crate::preagg::core::abi::CSiftPlanSnapshot>().as_ref(),
+        ) else {
             return Ok(());
         };
         let iu = idx as usize;
@@ -367,7 +363,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         call_eb(|eb| crate::leaf::pg::sift_f2as_pg_ord_reg_release(pcx, os, eb))?;
         let want_slab = first == 0
             && !ScanState::of(s).survey.get()
-            && call_eb(|eb| sift_f2as_pg_slab_wanted(rel.cast(), s, e, tv, &mut *eb))?;
+            && call_eb(|eb| sift_f2as_pg_slab_wanted(rel.cast(), s, e, tv, eb))?;
         if in_window || want_slab {
             let px = call_eb(|eb| sift_f2as_pg_pending_head(rel.cast(), part_id, pd_head, snap, staged_px, eb))?;
             let ordered = os.cast::<OrderedScan>();
@@ -375,7 +371,7 @@ pub(crate) unsafe fn ord_part_cursors_impl(
             if want_slab {
                 let ncur = (*ordered).ncur;
                 let cursor = cur_base.add(ncur as usize);
-                ord_cur_init(ordered, cursor, e, ptr::null(), tv, mver, px);
+                ord_cur_init(&mut *ordered, cursor, e, ptr::null(), tv, mver, px.as_ref());
                 (*cursor).l0_head = l0_head;
                 (*ordered).ncur = ncur + 1;
             }
@@ -405,35 +401,30 @@ pub(crate) unsafe fn ord_part_cursors_impl(
                 }
                 let ncur = (*ordered).ncur;
                 let cursor = cur_base.add(ncur as usize);
-                ord_cur_init(ordered, cursor, e, d.cast(), tv, mver, px);
+                ord_cur_init(&mut *ordered, cursor, e, d.cast(), tv, mver, px.as_ref());
                 (*ordered).ncur = ncur + 1;
                 let pin = call_eb(|eb| sift_f2as_pg_pin_open(rel.cast(), d, part_id as u32, true, false, eb))?;
-                if pin.is_null() {
-                    break;
-                }
-                let nspans = call_eb(|eb| sift_f2as_pg_ord_part_open(os, cursor.cast(), pin, d, pcx, &mut *eb))?;
+                let Some(pin) = PartPin::new(pin) else { break };
+                let nspans = call_eb(|eb| sift_f2as_pg_ord_part_open(os, cursor.cast(), pin.as_ptr(), d, pcx, eb))?;
                 let cached = nspans > 0
                     && win_rows >= u64::from((*d).nrows)
                     && !rc.is_null()
-                    && call_eb(|eb| {
-                        rescan_part_ok_impl(
-                            rel.cast(),
-                            e.cast(),
-                            tv.cast(),
-                            mver,
-                            pin.cast(),
-                            rc,
-                            (*ordered).schema.cast(),
-                            snap,
-                            &mut *eb,
-                        )
-                    })?;
+                    && rescan_part_ok_impl(
+                        &*rel.cast(),
+                        &*e.cast(),
+                        tv.cast(),
+                        mver,
+                        pin,
+                        rc.as_ref(),
+                        (*ordered).schema.cast::<sift_pg_table::col::api::SiftColSchema>().as_ref(),
+                        snap,
+                    )?;
                 (*cursor).cached = cached;
                 let mut ngran = 0u32;
                 let open_ok = nspans > 0
                     && (cached
                         || call_eb(|eb| {
-                            crate::leaf::pg::sift_f2as_pg_ord_part_slot_open(os, cursor.cast(), e, tv, mver, &mut *eb)
+                            crate::leaf::pg::sift_f2as_pg_ord_part_slot_open(os, cursor.cast(), e, tv, mver, eb)
                         })?);
                 if open_ok {
                     let cursor = &mut *cursor;
@@ -464,18 +455,18 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         Ok(())
     }
 }
-pub(crate) unsafe fn ord_begin_init_impl(scan: *mut sift_abi::HostF2Scan, fwd: bool) -> Result<*mut c_void, SiftError> {
+pub(crate) unsafe fn ord_begin_init_impl(scan: &sift_abi::HostF2Scan, fwd: bool) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let index_scan = &*scan.cast::<IndexScanDescData>();
-        let state = scan_state(scan.cast());
+        let index_scan = &*scan.as_ptr().cast::<IndexScanDescData>();
+        let state = scan_state(&*scan.as_ptr().cast());
         let rel = index_scan.indexRelation;
         let scx = state.cx.get();
         let os = alloc_typed_in::<OrderedScan>(scx, 1, true)?;
         let ordered = &mut *os.cast::<OrderedScan>();
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
-        call_eb(|eb| sift_f2as_pg_scan_count(scan.cast(), eb))?;
+        call_eb(|eb| sift_f2as_pg_scan_count(scan.as_ptr().cast(), eb))?;
         if !state.prepared.get() {
-            call_eb(|eb| sift_f2as_pg_scan_prepare_run(scan.cast(), state.raw(), eb))?;
+            call_eb(|eb| sift_f2as_pg_scan_prepare_run(scan.as_ptr().cast(), state.raw(), eb))?;
         }
         let f = call_eb(|eb| sift_f2as_pg_f2_rel(rel.cast(), eb))?;
         let cr = call_eb(|eb| sift_f2as_pg_col_rel(rel.cast(), false, ptr::null_mut(), eb))?;
@@ -533,7 +524,7 @@ pub(crate) unsafe fn ord_begin_init_impl(scan: *mut sift_abi::HostF2Scan, fwd: b
             ordered.mat_cx = call_eb(|eb| sift_f2agg_mcxt_create(scx, c"sift f2 ordered mat".as_ptr(), eb))?;
         }
         let stride = OFF_ORDROW_RET + (nret_byval as usize) * size_of::<u64>();
-        scan.byte_add(sift_pg_base::sys::pg_layout().iscan_itupdesc).cast::<*mut c_void>().write(itupdesc);
+        scan.as_ptr().byte_add(sift_pg_base::sys::pg_layout().iscan_itupdesc).cast::<*mut c_void>().write(itupdesc);
         ordered.stride = stride;
         state.sink.set(sift_f2as_pg_ord_sink_fn());
         state.sink_leaves.set(ordered.leaves.as_ptr());
@@ -550,7 +541,8 @@ pub(crate) unsafe fn ord_begin_init_impl(scan: *mut sift_abi::HostF2Scan, fwd: b
             if !state.compiled.get() {
                 call_eb(|eb| crate::leaf::pg::sift_f2as_pg_compile_preds(state.raw(), schema, eb))?;
             }
-            ordered.rc = call_eb(|eb| rescan_begin_impl(state, f.cast(), schema.cast(), eb))?;
+            ordered.rc =
+                rescan_begin_impl(state, f.cast(), schema.cast::<sift_pg_table::col::api::SiftColSchema>().as_ref())?;
             let (mut plo, mut phi) = (0i32, -1i32);
             let plan = call_eb(|eb| sift_f2as_pg_scan_plan_get(rel.cast(), state.raw(), &mut plo, &mut phi, eb))?;
             ordered.plan = plan.cast();

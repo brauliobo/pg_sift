@@ -3,8 +3,9 @@ use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JVIRT_VATT, SIFT_COL_A
 pub(crate) use crate::consts::{SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SVD_PG_EXPR};
 use crate::scan::fill::array::ScanArray;
 use crate::scan::fill::member::{member_end_impl, member_new_impl};
+use crate::scan::fill::opt_ptr;
 use crate::scan::fill::pg_scan::{
-    get_typlenbyval_pg, pg_mcxt_create_exact, scan_open_bq, sift_f2agg_mcxt_create, sift_pg_scan_rel_meta,
+    get_typlenbyval_pg, mcxt_create_exact_rs, scan_open_bq, sift_f2agg_mcxt_create, sift_pg_scan_rel_meta,
 };
 use crate::scan::fill::scan::filter::filter_proof_setup_impl;
 use crate::scan::fill::scan::pipe_setup::{planned_col_slots, setup_derived, setup_pipe};
@@ -33,15 +34,14 @@ use sift_pg_agg_plan::plan::node::pipe::exports::{sift_agg_pipe_dim_slot, sift_a
 pub(crate) use sift_pg_base::abi::SAGG_SRC_ATTR;
 use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_table::col::api::SiftColSchema;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) const SIZEOF_SIFT_I256: usize = 32;
 pub(crate) struct SyncVec(pub CSiftVec);
@@ -83,7 +83,7 @@ pub(crate) fn spec_distinct(spec: &CSiftAggSpec) -> bool {
     (&*spec.calls).iter().any(|a| a.kind == SAGG_COUNT_DISTINCT)
 }
 #[inline]
-unsafe fn sourceless(s: &CAggScan, c: &CSiftAggCol) -> Result<bool, SiftError> {
+unsafe fn sourceless(s: &CAggScan<'_>, c: &CSiftAggCol) -> Result<bool, SiftError> {
     if c.derive <= 0 {
         return Ok(false);
     }
@@ -114,7 +114,7 @@ fn col_gate(cr: &mut CAggCol, gate: c_int) {
     }
 }
 fn col_init(
-    sr: &mut CAggScan,
+    sr: &mut CAggScan<'_>,
     leaf: c_int,
     c: &CSiftAggCol,
     key: bool,
@@ -143,7 +143,7 @@ fn col_init(
     n.bare = is_tbl && headerless && f2_type_bare_bytes(c.typid);
     Ok(())
 }
-fn lane_cols(sr: &mut CAggScan, head: c_int, headerless: bool) -> Result<(), SiftError> {
+fn lane_cols(sr: &mut CAggScan<'_>, head: c_int, headerless: bool) -> Result<(), SiftError> {
     let lanes = if sr.is_table { 1 } else { sr.schema.def(head).map_or(1, col_def_value_lanes) };
     for k in 1..lanes {
         let prev_attno = sr.cols.last().map_or(0, |c| c.attno);
@@ -155,9 +155,14 @@ fn lane_cols(sr: &mut CAggScan, head: c_int, headerless: bool) -> Result<(), Sif
     }
     Ok(())
 }
-unsafe fn member_cols(sr: &mut CAggScan, col_idx: usize, c: &CSiftAggCol, headerless: bool) -> Result<(), SiftError> {
+unsafe fn member_cols(
+    sr: &mut CAggScan<'_>,
+    col_idx: usize,
+    c: &CSiftAggCol,
+    headerless: bool,
+) -> Result<(), SiftError> {
     unsafe {
-        let m_ptr = member_new_impl(sr, c)?;
+        let m_ptr = member_new_impl(sr, &*c)?;
         let Some(m) = m_ptr.as_ref() else {
             return Ok(());
         };
@@ -174,7 +179,7 @@ unsafe fn member_cols(sr: &mut CAggScan, col_idx: usize, c: &CSiftAggCol, header
     }
 }
 fn init_member_lane_col(
-    sr: &mut CAggScan,
+    sr: &mut CAggScan<'_>,
     leaf: c_int,
     attno: c_int,
     typid: u32,
@@ -192,7 +197,7 @@ fn init_member_lane_col(
     Ok(())
 }
 pub(crate) unsafe fn col_for(
-    sr: &mut CAggScan,
+    sr: &mut CAggScan<'_>,
     first: *const c_int,
     mut c: CSiftAggCol,
     key: bool,
@@ -258,14 +263,14 @@ pub(crate) unsafe fn col_for(
             let nr = &mut sr.cols[idx];
             nr.nan_ok = true;
             nr.def = def;
-            call_eb(|eb| get_typlenbyval_pg(c.typid, &mut nr.typlen, &mut nr.typbyval, eb))?;
+            (nr.typlen, nr.typbyval) = get_typlenbyval_pg(c.typid)?;
             lane_cols(sr, leaf, headerless)?;
         }
         Ok(idx)
     }
 }
 pub(crate) unsafe fn slot_of(
-    sr: &mut CAggScan,
+    sr: &mut CAggScan<'_>,
     first: *const c_int,
     c: &CSiftAggCol,
     takes_nan: bool,
@@ -282,14 +287,14 @@ pub(crate) unsafe fn slot_of(
         Ok(idx as c_int)
     }
 }
-struct BqColsCtx {
-    s: *mut CAggScan,
+struct BqColsCtx<'a> {
+    s: *mut CAggScan<'a>,
     first: *const c_int,
     stage: u8,
     headerless: bool,
     err: Option<SiftError>,
 }
-unsafe fn input_col_cb(b: &mut BqColsCtx, c: &CSiftAggInCol, takes_nan: bool) -> *const CSiftVec {
+unsafe fn input_col_cb(b: &mut BqColsCtx<'_>, c: &CSiftAggInCol, takes_nan: bool) -> *const CSiftVec {
     unsafe {
         if b.err.is_some() {
             return ptr::null();
@@ -317,12 +322,12 @@ unsafe fn input_col_cb(b: &mut BqColsCtx, c: &CSiftAggInCol, takes_nan: bool) ->
     }
 }
 unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *const CSiftVec {
-    unsafe { input_col_cb(&mut *arg.cast::<BqColsCtx>(), &*c, false) }
+    unsafe { input_col_cb(&mut *arg.cast::<BqColsCtx<'_>>(), &*c, false) }
 }
 unsafe extern "C" fn pg_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *const CSiftVec {
-    unsafe { input_col_cb(&mut *arg.cast::<BqColsCtx>(), &*c, true) }
+    unsafe { input_col_cb(&mut *arg.cast::<BqColsCtx<'_>>(), &*c, true) }
 }
-unsafe fn setup_spec(sr: &mut CAggScan, first: *const c_int, headerless: bool) -> Result<(), SiftError> {
+unsafe fn setup_spec(sr: &mut CAggScan<'_>, first: *const c_int, headerless: bool) -> Result<(), SiftError> {
     unsafe {
         let spec_ptr = sr.spec;
         let spec = &*spec_ptr;
@@ -444,7 +449,7 @@ unsafe fn setup_spec(sr: &mut CAggScan, first: *const c_int, headerless: bool) -
             }
         }
         let nb = spec.nbins.max(0) as usize;
-        sr.bins = ScanArray::with_capacity_in(McxtRef::from_raw(sr.cx), nb)?;
+        sr.bins = ScanArray::with_capacity_in(McxtRef::from_raw(sr.cx_ptr()), nb)?;
         for sb in &spec.bin[..nb] {
             let bn = sr.bins.push(CAggBin { key: sb.key, ..FromZeros::new_zeroed() })?;
             let mut dst: *mut c_void = bn.bin.as_mut_ptr().cast();
@@ -464,7 +469,7 @@ unsafe fn setup_spec(sr: &mut CAggScan, first: *const c_int, headerless: bool) -
         Ok(())
     }
 }
-pub(crate) unsafe fn col_slots(s: &CAggScan, first: *const c_int, c: &CSiftAggCol) -> Result<c_int, SiftError> {
+pub(crate) unsafe fn col_slots(s: &CAggScan<'_>, first: *const c_int, c: &CSiftAggCol) -> Result<c_int, SiftError> {
     unsafe {
         if !reads_fact(c) || sourceless(s, c)? {
             return Ok(0);
@@ -485,27 +490,26 @@ pub(crate) unsafe fn col_slots(s: &CAggScan, first: *const c_int, c: &CSiftAggCo
     }
 }
 pub(crate) unsafe fn scan_setup_impl(
-    sr: &mut CAggScan,
-    schema: *const SiftColSchema,
+    sr: &mut CAggScan<'_>,
+    schema: ScanSchema,
     first: *const c_int,
     star: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let headerless = if sr.is_table && !sr.host.is_null() {
-            sift_pg_scan_rel_meta(sr.host.cast(), true)?.headerless
+        let headerless = if sr.is_table && sr.host.is_some() {
+            sift_pg_scan_rel_meta(opt_ptr(sr.host).cast(), true)?.headerless
         } else {
             false
         };
         let spec = &*sr.spec;
-        let cx = call_eb(|eb| pg_mcxt_create_exact(ptr::null_mut(), c"sift agg scan".as_ptr(), &mut *eb))?
-            .cast::<sift_abi::HostMemCtx>();
+        let cx = mcxt_create_exact_rs(None, c"sift agg scan")?;
         if cx.is_null() {
             return Ok(());
         }
-        sr.cx = cx;
+        sr.cx = PgMemCtx::from_owned(cx);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        sr.schema = ScanSchema::new(schema);
-        sr.star = star;
+        sr.schema = schema;
+        sr.star = star.cast::<sift_abi::handles::SiftAggStarRun>().as_ref();
         sr.grans0 = sr.stats.as_ref().map_or(0, |st| st.grans);
         sr.first = first;
         sr.cols = ScanArray::with_capacity_in(McxtRef::from_raw(cx), planned_col_slots(sr, first)? as usize)?;
@@ -516,9 +520,9 @@ pub(crate) unsafe fn scan_setup_impl(
             let idx = col_for(sr, first, sw.col, false, AGG_DCAP_BLOCK, false, 0, headerless)?;
             sr.scope_member = ptr::from_ref(&sr.cols[idx].vec);
         }
-        if sr.batch_cx.is_null() && sr.cols.iter().any(|ci| ci.json || ci.cls == SAGG_C_DATUM) {
-            sr.batch_cx =
-                call_eb(|eb| sift_f2agg_mcxt_create(ptr::null_mut(), c"sift agg json exceptions".as_ptr(), eb))?;
+        if sr.batch_cx.is_none() && sr.cols.iter().any(|ci| ci.json || ci.cls == SAGG_C_DATUM) {
+            let cx = call_eb(|eb| sift_f2agg_mcxt_create(ptr::null_mut(), c"sift agg json exceptions".as_ptr(), eb))?;
+            sr.batch_cx = PgMemCtx::from_owned(cx);
         }
         cols_setup_impl(sr)?;
         if !spec.ext.is_null() {
@@ -530,18 +534,18 @@ pub(crate) unsafe fn scan_setup_impl(
         filter_proof_setup_impl(sr)
     }
 }
-pub(crate) unsafe fn scan_end_impl(sr: &mut CAggScan) -> Result<(), SiftError> {
+pub(crate) unsafe fn scan_end_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
     unsafe {
         member_end_impl(sr)?;
-        if !sr.cx.is_null() {
-            host_mcxt_delete(sr.cx)?;
-        }
+        sr.map_lay_cx = None;
+        sr.batch_cx = None;
+        sr.cx = None;
         Ok(())
     }
 }
-pub unsafe fn sift_f2_agg_scan_end(s: *mut CAggScan) {
+pub unsafe fn sift_f2_agg_scan_end(s: Option<&mut CAggScan<'_>>) {
     unsafe {
-        if let Some(sr) = s.as_mut() {
+        if let Some(sr) = s {
             pg_global::result(|| scan_end_impl(sr));
         }
     }

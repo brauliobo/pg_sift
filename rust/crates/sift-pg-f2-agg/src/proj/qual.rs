@@ -1,4 +1,4 @@
-use crate::common::pfree;
+use crate::common::{call_eb, closed};
 use crate::consts::{
     DATERANGEOID, F_LOWER_ANYRANGE, F_RANGE_CONTAINED_BY, F_RANGE_CONTAINS, F_RANGE_OVERLAPS, F_UPPER_ANYRANGE,
     RANGE_CONTAINS_ELEM_OID, SIFT_AGG_MAX_SETS, SIFT_COLW_R_CONTAINED, SIFT_COLW_R_CONTAINS, SIFT_COLW_R_ELEM,
@@ -19,15 +19,15 @@ use sift_abi::col::{
     SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COLD_LOSSY, SIFT_COLS_INT,
 };
 use sift_abi::pg::DATEOID;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::range_bound_limits;
+use sift_host::SiftError;
 use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
 use sift_pg_agg_plan::plan::consts::SIFT_AGG_BQ_RELID;
 use sift_pg_agg_plan::plan::{
     cost::model::SiftCardStatsView, expr::lower::CSiftAggInput, qual::time_bounds::CSiftTimeBound,
 };
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::storage::abi::base::{CColDef, CColPred, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 /* ---- 1. agg/range_qual.c ---- */
@@ -58,18 +58,17 @@ unsafe fn f2as_range_col(
     schema: &CSiftColSchema,
     first: *const c_int,
     n: *const c_void,
-    err: &mut SiftErrBuf,
-) -> *const CColDef {
+) -> Result<*const CColDef, SiftError> {
     unsafe {
-        let (st, nr) = expr::read_node_info(crate::common::host_arg(n), err);
-        if st != SiftStatus::Ok || nr.kind != 3 {
-            return ptr::null();
+        let nr = crate::scan::zones_dyn::read_node(crate::common::host_arg(n))?;
+        if nr.kind != 3 {
+            return Ok(ptr::null());
         }
         if nr.identifier != SIFT_AGG_BQ_RELID
             || nr.metadata != 0
             || !matches!(nr.type_id, DATERANGEOID | TSRANGEOID | TSTZRANGEOID)
         {
-            return ptr::null();
+            return Ok(ptr::null());
         }
         let is_table = agg_input.is_table;
         for a in 0..agg_input.nkeys.max(0) as usize {
@@ -77,112 +76,101 @@ unsafe fn f2as_range_col(
             let fa = *first.add(a + 1);
             if ka == nr.attribute && fa >= 0 {
                 let d = schema.cols_ptr().add(fa as usize);
-                return if is_table || col_def_is_range_shape(&*d) { d } else { ptr::null() };
+                return Ok(if is_table || col_def_is_range_shape(&*d) { d } else { ptr::null() });
             }
         }
-        ptr::null()
+        Ok(ptr::null())
     }
 }
-unsafe fn fill_bounds(preds: *mut CColPred, vals: *mut CColValue, col: i32, bounds: &[(i64, u32)]) {
-    unsafe {
-        let preds = crate::guard::opt_slice_mut(preds, bounds.len());
-        let vals = crate::guard::opt_slice_mut(vals, bounds.len());
-        for ((pred, val), &(value, op)) in preds.iter_mut().zip(vals).zip(bounds) {
-            val.v_bits = value as u64;
-            pred.col = col;
-            pred.op = op as i32;
-            pred.nvals = 1;
-            pred.vals = val;
-        }
+fn fill_bounds(preds: &mut [CColPred], vals: &mut [CColValue], col: i32, bounds: &[(i64, u32)]) {
+    let preds = &mut *preds;
+    let vals = &mut *vals;
+    for ((pred, val), &(value, op)) in preds.iter_mut().zip(vals).zip(bounds) {
+        val.v_bits = value as u64;
+        pred.col = col;
+        pred.op = op as i32;
+        pred.nvals = 1;
+        pred.vals = val;
     }
 }
 pub unsafe fn sift_r3_pg_agg_range_test(
-    in_p: *const c_void,
-    schema: *const sift_abi::handles::SiftColSchema,
+    agg_input: &CSiftAggInput,
+    schema: &CSiftColSchema,
     first: *const c_int,
     q: *const c_void,
-    out: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> bool {
+    out_ref: &mut CSiftColPrune,
+) -> Result<bool, SiftError> {
     unsafe {
-        let agg_input = &*in_p.cast::<CSiftAggInput>();
-        let col_schema = &*schema.cast::<CSiftColSchema>();
-        let out_ref = &mut *out.cast::<CSiftColPrune>();
-        let (st, qr) = expr::read_node_info(crate::common::host_arg(q), err);
-        if st != SiftStatus::Ok {
-            return false;
-        }
+        let qr = crate::scan::zones_dyn::read_node(crate::common::host_arg(q))?;
         if qr.kind == 1 {
             let args = qr.arguments;
             if sift_r3_pg_list_len(args.cast::<sift_abi::PgList>().as_ref()) != 2 {
-                return false;
+                return Ok(false);
             }
             let mut opno = qr.identifier;
             let mut arg = sift_r3_pg_list_nth(args.cast::<sift_abi::PgList>().as_ref(), 0);
             let mut c = sift_r3_pg_list_nth(args.cast::<sift_abi::PgList>().as_ref(), 1);
-            let (st, mut ar) = expr::read_node_info(arg.cast(), err);
-            if st != SiftStatus::Ok {
-                return false;
-            }
+            let mut ar = crate::scan::zones_dyn::read_node(arg.cast())?;
             if ar.kind == 4 {
                 core::mem::swap(&mut arg, &mut c);
-                opno = f2_type_oid(2, opno, ptr::null_mut(), err);
+                opno = call_eb(|eb| f2_type_oid(2, opno, ptr::null_mut(), eb))?;
             }
             if opno == 0 {
-                return false;
+                return Ok(false);
             }
-            let (st, cr) = expr::read_node_info(c.cast(), err);
-            if st != SiftStatus::Ok || cr.kind != 4 || cr.is_null {
-                return false;
+            let cr = crate::scan::zones_dyn::read_node(c.cast())?;
+            if cr.kind != 4 || cr.is_null {
+                return Ok(false);
             }
-            let (st, ar2) = expr::read_node_info(arg.cast(), err);
-            if st != SiftStatus::Ok {
-                return false;
-            }
+            let ar2 = crate::scan::zones_dyn::read_node(arg.cast())?;
             ar = ar2;
             let is_table = agg_input.is_table;
             if ar.kind == 2 {
                 if (ar.identifier != F_LOWER_ANYRANGE && ar.identifier != F_UPPER_ANYRANGE)
                     || ar.metadata != cr.identifier
                 {
-                    return false;
+                    return Ok(false);
                 }
                 let farg0 = sift_r3_pg_list_nth(ar.arguments.cast::<sift_abi::PgList>().as_ref(), 0);
-                let Some(d) = f2as_range_col(agg_input, col_schema, first, farg0, err).as_ref() else {
-                    return false;
+                let Some(d) = f2as_range_col(agg_input, schema, first, farg0)?.as_ref() else {
+                    return Ok(false);
                 };
                 let upper = ar.identifier == F_UPPER_ANYRANGE;
                 let mut tcr = expr::F2AsTypeCache { type_id: cr.identifier, ..Default::default() };
-                let _ = sift_f2as_type_cache(&mut tcr, err);
-                let sr_st = f2_op_strat(opno, tcr.family, err);
+                pg_try(|eb| sift_f2as_type_cache(&mut tcr, eb))?;
+                let sr_st = call_eb(|eb| f2_op_strat(opno, tcr.family, eb))?;
                 let v = if cr.identifier == DATEOID { i64::from(cr.datum as i32) } else { cr.datum as i64 };
                 let Some((lv, hv, ls, hs)) = range_bound_limits(v, upper, sr_st) else {
-                    return false;
+                    return Ok(false);
                 };
-                let values = f2_palloc_in(ptr::null_mut(), size_of::<[CColValue; 2]>(), true, err).cast::<CColValue>();
-                let p = f2_palloc_in(ptr::null_mut(), size_of::<[CColPred; 2]>(), true, err).cast::<CColPred>();
-                if crate::common::err_failed(err) {
-                    return false;
-                }
+                let values = call_eb(|eb| f2_palloc_in(ptr::null_mut(), size_of::<[CColValue; 2]>(), true, eb))?
+                    .cast::<CColValue>();
+                let p = call_eb(|eb| f2_palloc_in(ptr::null_mut(), size_of::<[CColPred; 2]>(), true, eb))?
+                    .cast::<CColPred>();
                 let lane = i32::from(d.id) + if upper { 2 } else { 1 };
-                let range_type = f2_type_oid(1, 0, farg0.cast(), err);
+                let range_type = call_eb(|eb| f2_type_oid(1, 0, farg0.cast(), eb))?;
                 let bounds = [
                     (lv, if ls { SIFT_COL_CMP_GT } else { SIFT_COL_CMP_GE }),
                     (hv, if hs { SIFT_COL_CMP_LT } else { SIFT_COL_CMP_LE }),
                 ];
-                fill_bounds(p, values, lane, &bounds);
+                fill_bounds(
+                    sift_pg_base::guard::opt_slice_mut(p, (&bounds).len()),
+                    sift_pg_base::guard::opt_slice_mut(values, (&bounds).len()),
+                    lane,
+                    &bounds,
+                );
                 *out_ref = sift_pg_base::zero::FromZeros::new_zeroed();
                 out_ref.preds = p;
                 out_ref.npreds = 2;
                 out_ref.range_head = if is_table { i32::from(d.id) + 1 } else { 0 };
                 out_ref.range_type = range_type;
-                return true;
+                return Ok(true);
             }
-            let d_ptr = f2as_range_col(agg_input, col_schema, first, arg, err);
+            let d_ptr = f2as_range_col(agg_input, schema, first, arg)?;
             let Some(d) = d_ptr.as_ref() else {
-                return false;
+                return Ok(false);
             };
-            let fn_oid = f2_type_oid(4, opno, ptr::null_mut(), err);
+            let fn_oid = call_eb(|eb| f2_type_oid(4, opno, ptr::null_mut(), eb))?;
             let kind = match fn_oid {
                 F_RANGE_OVERLAPS => SIFT_COLW_R_OVERLAPS,
                 RANGE_CONTAINS_ELEM_OID => SIFT_COLW_R_ELEM,
@@ -191,7 +179,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 _ => 0,
             };
             if kind != 0 {
-                let range_type = f2_type_oid(1, 0, arg.cast(), err);
+                let range_type = call_eb(|eb| f2_type_oid(1, 0, arg.cast(), eb))?;
                 let mut str_r = expr::F2AsShapeTest {
                     column: crate::common::host_arg(d_ptr),
                     type_id: range_type,
@@ -199,33 +187,32 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                     datum: cr.datum,
                     ..Default::default()
                 };
-                if sift_f2as_shape_test(&mut str_r, err) == SiftStatus::Ok && str_r.alternatives == 1 && str_r.count > 0
-                {
+                pg_try(|eb| sift_f2as_shape_test(&mut str_r, eb))?;
+                if str_r.alternatives == 1 && str_r.count > 0 {
                     *out_ref = sift_pg_base::zero::FromZeros::new_zeroed();
                     out_ref.preds = str_r.predicates.cast();
                     out_ref.npreds = str_r.count;
                     out_ref.range_head = if is_table { i32::from(d.id) + 1 } else { 0 };
                     out_ref.range_type = range_type;
-                    return true;
+                    return Ok(true);
                 }
             }
-            return false;
+            return Ok(false);
         }
         if qr.kind == 5 || qr.kind == 6 {
             let any = qr.kind == 5;
             let args = qr.arguments;
             let nargs = sift_r3_pg_list_len(args.cast::<sift_abi::PgList>().as_ref());
-            let kids = f2_palloc_in(ptr::null_mut(), nargs.max(1) as usize * size_of::<CSiftColPrune>(), false, err)
-                .cast::<CSiftColPrune>();
-            if crate::common::err_failed(err) {
-                return false;
-            }
+            let kids = call_eb(|eb| {
+                f2_palloc_in(ptr::null_mut(), nargs.max(1) as usize * size_of::<CSiftColPrune>(), true, eb)
+            })?
+            .cast::<CSiftColPrune>();
             let mut n = 0;
             for a in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(args.cast()).take(nargs.max(0) as usize) {
-                if sift_r3_pg_agg_range_test(in_p, schema, first, a, kids.add(n as usize).cast(), err) {
+                if sift_r3_pg_agg_range_test(agg_input, schema, first, a, &mut *kids.add(n as usize))? {
                     n += 1;
-                } else if any || crate::common::err_failed(err) {
-                    return false;
+                } else if any {
+                    return Ok(false);
                 }
             }
             if n > 0 {
@@ -233,10 +220,10 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 out_ref.any = any;
                 out_ref.kids = kids.cast();
                 out_ref.nkids = n;
-                return true;
+                return Ok(true);
             }
         }
-        false
+        Ok(false)
     }
 }
 unsafe fn f2as_sample_admits(
@@ -244,8 +231,7 @@ unsafe fn f2as_sample_admits(
     schema: &CSiftColSchema,
     test: &CSiftColPrune,
     g: u32,
-    err: &mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         for pred in opt_slice(test.preds, test.npreds.max(0) as usize) {
             let col = pred.col;
@@ -259,89 +245,84 @@ unsafe fn f2as_sample_admits(
                 spec: crate::common::host_arg(core::ptr::from_ref(pred)),
                 ..Default::default()
             };
-            if sift_f2as_zone_empty(&mut r, err) != SiftStatus::Ok || r.empty {
-                return false;
+            pg_try(|eb| sift_f2as_zone_empty(&mut r, eb))?;
+            if r.empty {
+                return Ok(false);
             }
         }
         for kid in opt_slice(test.kids, test.nkids.max(0) as usize) {
-            if f2as_sample_admits(view, schema, kid, g, err) == test.any {
-                return test.any;
+            if f2as_sample_admits(view, schema, kid, g)? == test.any {
+                return Ok(test.any);
             }
         }
-        !test.any
+        Ok(!test.any)
     }
 }
 pub unsafe extern "C" fn sift_f2_agg_range_prune(indexoid: u32, quals: *const sift_abi::PgList) -> f64 {
-    let mut share = 1.0f64;
     unsafe {
-        pg_global::call(|eb| {
-            let Some((rel, r_rel)) = crate::leaf::pg_req::f2_open_relation_with(
-                indexoid,
-                crate::leaf::pg_req::scan::sift_pg_f2scan_col_plan_rel,
-                eb,
-            ) else {
-                return crate::common::err_status(eb);
-            };
-            let rel_prefix = &*r_rel.cast::<CSiftColRelPrefix>();
-            let schema = &*rel_prefix.schema.cast::<CSiftColSchema>();
-            let first = rel_prefix.first;
-            let in_buf = f2_palloc_in(ptr::null_mut(), 10_632, true, eb);
-            if crate::common::err_failed(eb) {
-                return crate::common::err_status(eb);
-            }
-            let mut ir = expr::F2AsInitInput { input: in_buf.cast(), relation: rel.cast() };
-            let _ = sift_f2as_init_input(&mut ir, eb);
-            let mut tests: [CSiftColPrune; SIFT_AGG_MAX_SETS] = sift_pg_base::zero::FromZeros::new_zeroed();
-            let mut n = 0;
-            for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {
-                if n >= SIFT_AGG_MAX_SETS {
-                    break;
-                }
-                if sift_r3_pg_agg_range_test(
-                    in_buf,
-                    ptr::from_ref(schema).cast(),
-                    first,
-                    q,
-                    (&raw mut tests[n]).cast(),
+        crate::preagg::core::host::run_pg_res(1.0, || {
+            let Some((rel, r_rel)) = call_eb(|eb| {
+                crate::leaf::pg_req::f2_open_relation_with(
+                    indexoid,
+                    crate::leaf::pg_req::scan::sift_pg_f2scan_col_plan_rel,
                     eb,
-                ) {
-                    n += 1;
-                }
-            }
-            if n > 0 && !crate::common::err_failed(eb) {
-                let mut cv = expr::F2AsCardView { relid: indexoid, required: false, ..Default::default() };
-                if sift_f2as_card_view(&mut cv, eb) == SiftStatus::Ok && !cv.view.is_null() {
-                    let ns: u32 = (*cv.view.cast::<SiftCardStatsView>()).n_sample;
-                    if ns > 0 {
-                        let mut keep = 0u32;
-                        for g in 0..ns {
-                            if tests[..n].iter().all(|t| f2as_sample_admits(cv.view.cast(), schema, t, g, eb)) {
-                                keep += 1;
-                            }
-                        }
-                        share = f64::from(keep.max(1)) / f64::from(ns);
+                )
+            })?
+            else {
+                return Ok(1.0);
+            };
+            let sampled = (|| {
+                let rel_prefix = &*r_rel.cast::<CSiftColRelPrefix>();
+                let schema = &*rel_prefix.schema.cast::<CSiftColSchema>();
+                let first = rel_prefix.first;
+                let mut input = Box::<CSiftAggInput>::new(sift_pg_base::zero::FromZeros::new_zeroed());
+                let mut ir = expr::F2AsInitInput { input: ptr::from_mut(input.as_mut()).cast(), relation: rel.cast() };
+                pg_try(|eb| sift_f2as_init_input(&mut ir, eb))?;
+                let mut tests: [CSiftColPrune; SIFT_AGG_MAX_SETS] = sift_pg_base::zero::FromZeros::new_zeroed();
+                let mut n = 0;
+                for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()) {
+                    if n >= SIFT_AGG_MAX_SETS {
+                        break;
+                    }
+                    if sift_r3_pg_agg_range_test(&input, schema, first, q, &mut tests[n])? {
+                        n += 1;
                     }
                 }
-            }
-            pfree(in_buf.cast());
-            f2_rel_close(0, rel.cast(), 1, eb)
-        });
+                if n == 0 {
+                    return Ok(1.0);
+                }
+                let mut cv = expr::F2AsCardView { relid: indexoid, required: false, ..Default::default() };
+                pg_try(|eb| sift_f2as_card_view(&mut cv, eb))?;
+                let Some(view) = cv.view.cast::<SiftCardStatsView>().as_ref() else { return Ok(1.0) };
+                let ns = view.n_sample;
+                if ns == 0 {
+                    return Ok(1.0);
+                }
+                let mut keep = 0u32;
+                'sample: for g in 0..ns {
+                    for t in &tests[..n] {
+                        if !f2as_sample_admits(cv.view.cast(), schema, t, g)? {
+                            continue 'sample;
+                        }
+                    }
+                    keep += 1;
+                }
+                Ok(f64::from(keep.max(1)) / f64::from(ns))
+            })();
+            closed(sampled, pg_try(|eb| f2_rel_close(0, rel.cast(), 1, eb)))
+        })
     }
-    share
 }
 pub unsafe fn sift_r3_pg_agg_time_bound_zones(
     spec: *const sift_abi::handles::SiftAggSpec,
-    in_p: *const c_void,
-    schema: *const CSiftColSchema,
+    agg_input: &CSiftAggInput,
+    col_schema: &CSiftColSchema,
     first: *const c_int,
     params: *mut c_void,
-    zones: *mut c_void,
+    zones: *mut CSiftColPrune,
     n_io: *mut c_int,
-    err: &mut SiftErrBuf,
-) {
+) -> Result<(), SiftError> {
     unsafe {
-        let agg_input = &*in_p.cast::<CSiftAggInput>();
-        let col_schema = &*schema;
         let agg_spec = &*spec.cast::<CSiftAggSpec>();
         let vqual = agg_spec.vqual;
         let vqual_prune_n: c_int = agg_spec.vqual_prune_n;
@@ -364,9 +345,7 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
                 bound: (&raw mut tb).cast(),
                 ..Default::default()
             };
-            if sift_f2as_time_bound(&mut tr, err) != SiftStatus::Ok {
-                return;
-            }
+            pg_try(|eb| sift_f2as_time_bound(&mut tr, eb))?;
             if !tr.valid {
                 if i >= vqual_prune_n {
                     break;
@@ -428,24 +407,26 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
             }
             let mut zone: CSiftColPrune = sift_pg_base::zero::FromZeros::new_zeroed();
             if tb.empty {
-                let p = f2_palloc_in(ptr::null_mut(), size_of::<CColPred>(), true, err).cast::<CColPred>();
-                if crate::common::err_failed(err) {
-                    return;
-                }
+                let p =
+                    call_eb(|eb| f2_palloc_in(ptr::null_mut(), size_of::<CColPred>(), true, eb))?.cast::<CColPred>();
                 let pred = &mut *p;
                 pred.col = leaf;
                 pred.op = SIFT_COL_CMP_IN as i32;
                 zone.preds = p;
                 zone.npreds = 1;
             } else if tb.has_lo || tb.has_hi {
-                let preds = f2_palloc_in(ptr::null_mut(), size_of::<[CColPred; 2]>(), true, err).cast::<CColPred>();
-                let vals = f2_palloc_in(ptr::null_mut(), size_of::<[CColValue; 2]>(), true, err).cast::<CColValue>();
-                if crate::common::err_failed(err) {
-                    return;
-                }
+                let preds = call_eb(|eb| f2_palloc_in(ptr::null_mut(), size_of::<[CColPred; 2]>(), true, eb))?
+                    .cast::<CColPred>();
+                let vals = call_eb(|eb| f2_palloc_in(ptr::null_mut(), size_of::<[CColValue; 2]>(), true, eb))?
+                    .cast::<CColValue>();
                 let bounds = [(tb.lo, SIFT_COL_CMP_GE), (tb.hi, SIFT_COL_CMP_LT)];
                 let bounds = &bounds[usize::from(!tb.has_lo)..=usize::from(tb.has_hi)];
-                fill_bounds(preds, vals, leaf, bounds);
+                fill_bounds(
+                    sift_pg_base::guard::opt_slice_mut(preds, bounds.len()),
+                    sift_pg_base::guard::opt_slice_mut(vals, bounds.len()),
+                    leaf,
+                    bounds,
+                );
                 zone.preds = preds;
                 zone.npreds = bounds.len() as c_int;
             } else {
@@ -460,8 +441,9 @@ pub unsafe fn sift_r3_pg_agg_time_bound_zones(
                     (tb.vartype, tb.safe_allow_inf, tb.safe_lo, tb.safe_hi)
                 };
             }
-            zones.cast::<CSiftColPrune>().add(*n_io as usize).write_unaligned(zone);
+            zones.add(*n_io as usize).write_unaligned(zone);
             *n_io += 1;
         }
     }
+    Ok(())
 }

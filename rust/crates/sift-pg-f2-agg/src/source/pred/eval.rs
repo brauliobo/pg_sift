@@ -51,11 +51,11 @@ unsafe fn str_verdict_in(
             SIFT_COL_CMP_IIN => {
                 if let Some(psr) = ps {
                     if psr.iin.is_null() {
-                        psr.iin = iin_set_new_in(psr.cx, pr)?;
+                        psr.iin = iin_set_new_in(psr.cx.as_ref(), pr)?;
                     }
                     sift_f2_iin_test(psr.iin, s, len)
                 } else {
-                    let set = iin_set_new_in(ptr::null_mut(), pr)?;
+                    let set = iin_set_new_in(None, pr)?;
                     let v = sift_f2_iin_test(set, s, len);
                     sift_f2_iin_set_free(set);
                     v
@@ -66,8 +66,11 @@ unsafe fn str_verdict_in(
                 sift_f2_arr_match(aq, s.cast::<u8>(), len, pr.op == SIFT_COL_CMP_ARR_CONTAINS)
             }
             _ => {
-                let ps_ptr = ps.map_or(ptr::null_mut(), ptr::from_mut);
-                if sift_f2_str_pred_in(ps_ptr, Some(pr), s, len)? { SIFT_LIKE_YES } else { SIFT_LIKE_NO }
+                if sift_f2_str_pred_in(ps, Some(pr), s, len)? {
+                    SIFT_LIKE_YES
+                } else {
+                    SIFT_LIKE_NO
+                }
             }
         }
     })
@@ -248,8 +251,7 @@ unsafe fn str_row(
         };
         let op = pr.op;
         if op == SIFT_COL_CMP_IN || op == SIFT_COL_CMP_NOTIN {
-            let ps_ptr = ps.map_or(ptr::null_mut(), ptr::from_mut);
-            return Ok(if sift_f2_str_pred_in(ps_ptr, Some(pr), s, len)? { V_YES } else { V_NO });
+            return Ok(if sift_f2_str_pred_in(ps, Some(pr), s, len)? { V_YES } else { V_NO });
         }
         str_verdict_in(ps, pr, s, len)?
     })
@@ -293,7 +295,7 @@ pub unsafe fn sift_f2_pred_row(
             let hit = if cvr.kind == SIFT_CELL_INT {
                 pred_in_i64_inner(ps.as_mut(), pr, *cvr.i.add(idx))?
             } else {
-                sift_f2_in_f8(ps, p.as_ref(), *cvr.f.add(idx))?
+                sift_f2_in_f8(ps.as_mut(), p.as_ref(), *cvr.f.add(idx))?
             };
             return Ok(if hit == (pr.op == SIFT_COL_CMP_IN) { V_YES } else { V_NO });
         }

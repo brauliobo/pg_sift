@@ -9,7 +9,6 @@ use crate::source::pred::CColView;
 use crate::stats::vis::part_settled;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 use sift_pg_agg_exec::scan::vet::{SIFT_VET_L0_SLAB, SIFT_VET_UNSETTLED};
 use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in, palloc_aligned_in_checked};
@@ -19,15 +18,15 @@ const SIFT_VET_COL_DELTA: c_int = 5;
 use crate::source::read::read_live_rows_impl;
 use sift_abi::format::SIFT_ZONE_NONE;
 pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
-    c: *mut CF2AggCtx,
-    e: *const CSiftPartitionEntry,
+    c: &mut CF2AggCtx,
+    e: &CSiftPartitionEntry,
     l0_head: u32,
     px: *const sift_abi::HostPendingIndex,
     sorted: bool,
     leaves: &[c_int],
 ) -> Result<Option<CF2AggGran>, SiftError> {
     unsafe {
-        let ctx = &*c;
+        let ctx = c;
         let f = &*ctx.f;
         let schema = &*ctx.schema.cast::<CSiftColSchema>();
         let ncols = f.ncols().max(1);
@@ -48,7 +47,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
         call_eb(|eb| {
             sift_f2as_pg_l0_slab_read(
                 ctx.index,
-                (*e).part_id,
+                e.part_id,
                 e,
                 l0_head,
                 &mut rb,
@@ -84,7 +83,14 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
         let r = &*rb;
         let words = rn.div_ceil(64) + 1;
         let live = alloc_typed::<u64>(words, false)?;
-        read_live_rows_impl(live, r.n, ptr::null(), px, r.tid, !px.is_null());
+        read_live_rows_impl(
+            sift_pg_base::guard::opt_slice_mut(live, ((r.n).max(0) as usize).div_ceil(64)),
+            r.n,
+            None,
+            px,
+            r.tid,
+            !px.is_null(),
+        );
         Ok(Some(CF2AggGran { n: r.n, views, tid: r.tid, live }))
     }
 }
@@ -115,42 +121,39 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_zones(
     }
 }
 pub(crate) unsafe fn sift_r3_rs_f2agg_vet(
-    c: *mut CF2AggCtx,
+    c: &mut CF2AggCtx,
     tid: *const u64,
     n: c_int,
     why: c_int,
     mask: *mut u64,
 ) -> Result<u16, SiftError> {
     unsafe {
-        let vet = (&raw mut (*c).vet).cast();
+        let vet = (&raw mut c.vet).cast();
         call_eb(|eb| sift_f2as_pg_vet_mask(vet, tid, n, why, mask, eb))
     }
 }
-pub(crate) unsafe fn f2agg_part_why(c: *mut CF2AggCtx, p: *const CF2AggPart) -> c_int {
+pub(crate) unsafe fn f2agg_part_why(c: &mut CF2AggCtx, p: Option<&CF2AggPart>) -> c_int {
     unsafe {
-        let Some(part) = p.as_ref() else {
+        let Some(part) = p else {
             return SIFT_VET_L0_SLAB as i32;
         };
         let (d, cd) = (part.d, part.cd);
-        if part_settled(&(*c).vet, d.cast::<sift_pg_base::abi::CSiftPartDesc>().as_ref()) {
+        if part_settled(&c.vet, d.cast::<sift_pg_base::abi::CSiftPartDesc>().as_ref()) {
             return SIFT_VET_NONE;
         }
         if !cd.is_null() { SIFT_VET_COL_DELTA } else { SIFT_VET_UNSETTLED as i32 }
     }
 }
 pub(crate) unsafe fn sift_r3_rs_f2agg_fetch(
-    c: *mut CF2AggCtx,
+    c: &mut CF2AggCtx,
     addr: u64,
     attnos: *const i16,
     n: c_int,
     values: *mut u64,
     isnull: *mut bool,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) {
+) -> Result<bool, SiftError> {
     unsafe {
-        let vet = (&raw mut (*c).vet).cast();
-        let ok = sift_f2as_pg_vet_fetch(vet, addr, attnos, n, values, isnull, err);
-        crate::common::write_out(out, err, ok)
+        let vet = (&raw mut c.vet).cast();
+        crate::common::call_eb(|eb| sift_f2as_pg_vet_fetch(vet, addr, attnos, n, values, isnull, eb))
     }
 }

@@ -295,6 +295,7 @@ impl RelFields for HostRel {
 ///
 /// It belongs to the current transaction. The functions that end a transaction are `unsafe`, and their
 /// caller promises that no such value is left.
+#[repr(C)]
 #[derive(Debug)]
 pub struct OpenRel<R: RelKind = HostRel> {
     rel: NonNull<HostRel>,

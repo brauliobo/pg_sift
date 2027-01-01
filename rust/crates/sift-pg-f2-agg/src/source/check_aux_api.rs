@@ -5,10 +5,18 @@ unsafe fn sift_lookup_raw_decode(
     sec: *const c_void,
     len: u64,
     ncols: c_int,
-    h: *mut CSiftLookupRawHdr,
-    dict: *mut CPartDict,
+    h: &mut CSiftLookupRawHdr,
+    dict: &mut CPartDict,
 ) -> *const c_char {
-    unsafe { sift_pg_f2_scope::preagg::pdl::lookup::sift_lookup_raw_decode(sec, len, ncols, h.cast(), dict.cast()) }
+    unsafe {
+        sift_pg_f2_scope::preagg::pdl::lookup::sift_lookup_raw_decode(
+            sec,
+            len,
+            ncols,
+            &mut *core::ptr::from_mut(h).cast(),
+            &mut *core::ptr::from_mut(dict).cast(),
+        )
+    }
 }
 use crate::source::check_sections::{
     F2RsAuxHooksC, F2RsAuxPartC, F2RsAuxSchemaOutC, sift_f2rs_aux_check_absent, sift_f2rs_aux_check_builtin,
@@ -224,7 +232,15 @@ unsafe fn check_derived_preagg(
         pag.derived_n[i] = d.n;
     }
     let pc = aux_part_c(&pag);
-    unsafe { sift_f2rs_aux_check_builtin(&pc, SEC_PREAGG, sec.add(off as usize), len, &AUX_HOOKS) }
+    unsafe {
+        sift_f2rs_aux_check_builtin(
+            &pc,
+            SEC_PREAGG,
+            sift_pg_base::guard::opt_slice(sec.add(off as usize), len as usize),
+            len,
+            Some(&AUX_HOOKS),
+        )
+    }
 }
 pub unsafe extern "C" fn sift_aux_schema(
     p: *const CSiftAuxPart,
@@ -235,7 +251,7 @@ pub unsafe extern "C" fn sift_aux_schema(
     let mut out =
         F2RsAuxSchemaOutC { ncols: 0, nsort: 0, sort_cols: [0; 8], sort_flags: [0; 8], has_ids: false, ids_off: 0 };
     unsafe {
-        let err = sift_f2rs_aux_schema((*p).ncols, sec, len, &mut out);
+        let err = sift_f2rs_aux_schema((*p).ncols, sift_pg_base::guard::opt_slice(sec, len as usize), Some(&mut out));
         if !err.is_null() {
             return err;
         }
@@ -253,7 +269,7 @@ pub extern "C" fn sift_aux_checked(tag: u16) -> bool {
 pub unsafe extern "C" fn sift_aux_check_absent(p: *const CSiftAuxPart, tag: u16) -> *const c_char {
     unsafe {
         let pc = aux_part_c(&*p);
-        sift_f2rs_aux_check_absent(&pc, tag)
+        sift_f2rs_aux_check_absent(Some(&pc), tag)
     }
 }
 pub unsafe extern "C" fn sift_aux_check(
@@ -269,7 +285,13 @@ pub unsafe extern "C" fn sift_aux_check(
             SEC_DICTS | SEC_VERS | SEC_TID_INDEX | SEC_TID_OFFSETS | SEC_ZONES | SEC_PREAGG | SEC_RANGE_ZONES
             | SEC_VARIANT_EXC | SEC_POINT => {
                 let pc = aux_part_c(part);
-                sift_f2rs_aux_check_builtin(&pc, tag, bytes, len, &AUX_HOOKS)
+                sift_f2rs_aux_check_builtin(
+                    &pc,
+                    tag,
+                    sift_pg_base::guard::opt_slice(bytes, len as usize),
+                    len,
+                    Some(&AUX_HOOKS),
+                )
             }
             SEC_PREAGG_CELL_COUNTS => {
                 let ok = sift_preagg_cell_counts_validate(sec.cast(), len, ptr::null_mut(), 0);
@@ -311,8 +333,8 @@ pub unsafe extern "C" fn sift_aux_check(
                         sec,
                         len,
                         c_int::from(part.ncols),
-                        &raw mut h,
-                        (&raw mut dict).cast::<CPartDict>(),
+                        &mut h,
+                        &mut *(&raw mut dict).cast::<CPartDict>(),
                     );
                     if !err.is_null() {
                         return err;

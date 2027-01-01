@@ -81,7 +81,17 @@ pub unsafe fn sift_f2_scan_decode_pred_views(
             for c in col..(col + nleaves) {
                 let vc = views.add(c);
                 if (*vc).isnull.is_null() {
-                    decode_view_and_count(cols.add(c), v, c as i32, n, false, rows, nrows, vc, state.grans.get())?;
+                    decode_view_and_count(
+                        cols.add(c),
+                        v,
+                        c as i32,
+                        n,
+                        false,
+                        rows,
+                        nrows,
+                        vc,
+                        state.grans.get().as_mut(),
+                    )?;
                 }
             }
         }
@@ -97,11 +107,11 @@ unsafe fn decode_view_and_count(
     rows: *const u16,
     nrows: c_int,
     vc: *mut CColView,
-    grans: *mut CSiftF2GranCounts,
+    grans: Option<&mut CSiftF2GranCounts>,
 ) -> Result<(), SiftError> {
     unsafe {
         sift_f2e_pg_decode_view(def, v, leaf, n, as_dict, rows, nrows, vc)?;
-        if let Some(grans) = grans.as_mut() {
+        if let Some(grans) = grans {
             grans.bytes_decoded += sift_f2_colview_decoded_bytes(vc, n, rows, nrows);
         }
         Ok(())
@@ -109,7 +119,7 @@ unsafe fn decode_view_and_count(
 }
 pub unsafe fn sift_f2_scan_decode_payload_views(
     s: *const sift_abi::HostF2Scan,
-    schema: *const SiftColSchema,
+    schema: &SiftColSchema,
     v: *const c_void,
     n: c_int,
     rows: *const u16,
@@ -117,17 +127,27 @@ pub unsafe fn sift_f2_scan_decode_payload_views(
     views: *mut CColView,
 ) -> Result<(), SiftError> {
     unsafe {
-        if s.is_null() || schema.is_null() || views.is_null() {
+        if s.is_null() || views.is_null() {
             return Ok(());
         }
         let state = ScanState::of(s);
-        let cols = (*schema).cols_ptr();
+        let cols = schema.cols_ptr();
         if state.sink.get().is_null() {
             for leaf in state.ret_leaf[..state.nret.get().max(0) as usize].iter().map(Cell::get) {
                 let lu = leaf as usize;
                 let vl = views.add(lu);
                 if (*vl).isnull.is_null() {
-                    decode_view_and_count(cols.add(lu), v, leaf, n, false, rows, nrows, vl, state.grans.get())?;
+                    decode_view_and_count(
+                        cols.add(lu),
+                        v,
+                        leaf,
+                        n,
+                        false,
+                        rows,
+                        nrows,
+                        vl,
+                        state.grans.get().as_mut(),
+                    )?;
                 }
             }
         }
@@ -141,7 +161,17 @@ pub unsafe fn sift_f2_scan_decode_payload_views(
                 let vl = views.add(lu);
                 if (*vl).isnull.is_null() {
                     let as_dict = if state.sink_dict.get().is_null() { false } else { *state.sink_dict.get().add(j) };
-                    decode_view_and_count(cols.add(lu), v, leaf, n, as_dict, rows, nrows, vl, state.grans.get())?;
+                    decode_view_and_count(
+                        cols.add(lu),
+                        v,
+                        leaf,
+                        n,
+                        as_dict,
+                        rows,
+                        nrows,
+                        vl,
+                        state.grans.get().as_mut(),
+                    )?;
                 }
                 let has_path = !(*cols.add(lu)).path_bytes().is_empty();
                 if has_path && (*vl).xpay.is_null() {

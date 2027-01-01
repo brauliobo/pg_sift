@@ -207,8 +207,8 @@ impl ScanState {
 /// # Safety
 /// `scan` is such a scan.
 #[inline]
-pub(crate) unsafe fn scan_state<'a>(scan: *const sift_abi::HostIndexScan) -> &'a ScanState {
-    unsafe { ScanState::of((*scan.cast::<sift_pg_sys::pg::IndexScanDescData>()).opaque) }
+pub(crate) unsafe fn scan_state(scan: &sift_abi::HostIndexScan) -> &ScanState {
+    unsafe { ScanState::of((*scan.as_ptr().cast::<sift_pg_sys::pg::IndexScanDescData>()).opaque) }
 }
 #[repr(C)]
 pub(crate) struct OrderedScan {
@@ -274,7 +274,11 @@ impl OrderedScan {
     #[inline]
     pub(crate) fn plan_nparts(&self, part_idx: i32) -> i32 {
         // SAFETY: `plan` is either null or a valid `CPlanSnapshot` owned by the scan context.
-        let Some(plan) = (unsafe { crate::views::PlanView::from_raw(self.plan.cast()) }) else {
+        let Some(plan) = (unsafe {
+            crate::views::PlanView::from_optional(
+                self.plan.cast::<crate::preagg::core::abi::CSiftPlanSnapshot>().as_ref(),
+            )
+        }) else {
             return 0;
         };
         plan.partition_nparts(part_idx as usize) as i32
@@ -389,3 +393,5 @@ const _: () = {
     assert!(offset_of!(CSiftBatchSel, n_active) == 4370);
     assert!(offset_of!(CSiftBatchSel, all_active) == 4372);
 };
+
+pub(crate) type PartPin = core::ptr::NonNull<CSiftF2PartPin>;

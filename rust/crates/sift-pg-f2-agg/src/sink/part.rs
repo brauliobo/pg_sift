@@ -34,10 +34,10 @@ pub fn plan_next_entry(plan: Option<&CSiftPlanSnapshot>, ent: c_int) -> Option<(
 }
 
 #[inline]
-pub(crate) unsafe fn pull_col_schema(rel: *mut HostRel) -> Result<*const SiftColSchema, SiftError> {
+pub(crate) unsafe fn pull_col_schema(rel: &HostRel) -> Result<*const SiftColSchema, SiftError> {
     // SAFETY: `rel` is a live relation.
     unsafe {
-        let cr = call_eb(|eb| sift_f2as_pg_col_rel(rel, false, ptr::null_mut(), eb))?;
+        let cr = call_eb(|eb| sift_f2as_pg_col_rel(rel.as_ptr(), false, ptr::null_mut(), eb))?;
         if cr.is_null() {
             return Ok(ptr::null());
         }
@@ -50,7 +50,7 @@ impl Pull {
     pub(crate) unsafe fn begin_index(
         &mut self,
         units_only: bool,
-        staged_in: *const HostPendingIndex,
+        staged_in: Option<&HostPendingIndex>,
     ) -> Result<(), SiftError> {
         // SAFETY: `self.rel` is a live index relation and `self` is already at its final address.
         unsafe {
@@ -67,7 +67,7 @@ impl Pull {
                 &*ptr::from_ref(&self.spec).cast(),
             )?;
             if units_only {
-                self.place.staged_px = staged_in;
+                self.place.staged_px = staged_in.map_or(core::ptr::null_mut(), |h| h.as_ptr());
                 self.place.plan = ptr::null();
             } else {
                 let mut staged_px = ptr::null();
@@ -303,7 +303,7 @@ impl Pull {
                     excs_vec[k] = has_exc || has_pat;
                 }
             }
-            let schema = pull_col_schema(self.rel)?;
+            let schema = pull_col_schema(&*self.rel)?;
             let px = self.place.entry.px;
             let pend_hit =
                 !px.is_null() && !self.place.tix.is_null() && pdel_may_hit(px, self.place.tix.add(g as usize));
@@ -343,7 +343,7 @@ impl Pull {
             let mut want = vec![false; ncols];
             let npred = self.prune.npred;
             if npred > 0 {
-                let schema = pull_col_schema(self.rel)?;
+                let schema = pull_col_schema(&*self.rel)?;
                 if schema.is_null() {
                     return Ok(0);
                 }
@@ -401,7 +401,7 @@ impl Pull {
                     self.rel,
                     self.place.part,
                     self.place.dir,
-                    spans.as_ptr(),
+                    spans,
                     spans.len() as c_int,
                     want.as_ptr(),
                     true,

@@ -2,25 +2,25 @@ use crate::leaf::pg::CF2Batch;
 pub use crate::leaf::scan_callbacks::*;
 use crate::preagg::core::abi::CSiftAggProjHost;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
-use crate::preagg::live_elem::sift_r3_rs_preagg_elem_patch_matches_group;
-use crate::proj::ctx_key::sift_r3_rs_proj_plan_rest_rows;
-use crate::proj::host_store::{
-    sift_r3_rs_f2_store_bind_quals, sift_r3_rs_f2_store_compile_quals, sift_r3_rs_f2_store_par_stream,
-};
+use crate::preagg::live_elem::elem_patch_matches_group_rs;
+use crate::proj::ctx::sift_r3_pg_proj_plan_rest_rows;
 use crate::source::datum_sink::sift_r3_rs_f2_agg_sink;
 use crate::source::plan_injective::{
     sift_r3_rs_agg_preagg_map_injective, sift_r3_rs_agg_scan_morsel_begin, sift_r3_rs_agg_scan_morsel_set_cdview,
     sift_r3_rs_agg_scan_morsel_stream, sift_r3_rs_agg_scan_plan, sift_r3_rs_agg_scan_plan_stream,
 };
-use crate::source::small::{sift_r3_rs_agg_price_preagg, sift_r3_rs_derived_list_close_mvcc_cache};
+use crate::source::small::sift_r3_rs_agg_price_preagg;
+use crate::source::store_plan::{
+    sift_r3_pg_store_bind_quals, sift_r3_pg_store_compile_quals, sift_r3_pg_store_par_stream,
+};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::handles::{SiftAggElemEval, SiftAggPipe, SiftAggSpec, SiftCardStatsView, SiftStoreQuals, SiftUnEmit};
 use sift_pg_agg_exec::CSiftGranuleDict;
 use sift_pg_agg_exec::abi::par::CSiftParPlan;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::host::GranuleOffer;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
 /* ---- agg_small / agg_datum_sink / agg_plan_injective / preagg_live_elem ---- */
 pub unsafe extern "C" fn sift_agg_price_preagg(
     root: *mut sift_abi::HostPlannerInfo,
@@ -33,33 +33,24 @@ pub unsafe extern "C" fn sift_agg_price_preagg(
     path: *mut c_void,
     scale_out: *mut f64,
 ) -> f64 {
-    let mut r = 0.0f64;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        crate::preagg::core::host::run_pg_res(0.0, || {
             sift_r3_rs_agg_price_preagg(
-                root,
-                rel,
+                &mut *root,
+                &mut *rel,
                 base,
-                spec,
-                scan,
+                &mut *spec,
+                &*scan,
                 groups,
                 input_rows,
-                path.cast(),
+                &mut *path.cast(),
                 scale_out,
-                &mut r,
-                eb,
             )
-        });
-    }
-    r
-}
-pub(crate) unsafe fn sift_derived_list_close_mvcc_cache(mvcc_cache: *mut sift_abi::PgList) {
-    unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_derived_list_close_mvcc_cache(mvcc_cache.cast(), eb));
+        })
     }
 }
 pub unsafe extern "C" fn sift_f2_agg_sink(arg: *mut c_void, b: *const CF2Batch) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_f2_agg_sink(arg, b, eb)) };
+    unsafe { pg_global::result(|| sift_r3_rs_f2_agg_sink(arg, &*b)) };
 }
 pub unsafe extern "C" fn sift_agg_scan_plan_stream(
     s: *mut sift_abi::handles::SiftAggScan,
@@ -69,14 +60,13 @@ pub unsafe extern "C" fn sift_agg_scan_plan_stream(
     a: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        pg_global::result(|| {
             sift_r3_rs_agg_scan_plan_stream(
-                s.cast(),
+                &mut *s.cast(),
                 r.cast(),
                 b,
                 e.map_or(ptr::null(), |emit| (emit as *const u8).cast()),
                 a,
-                eb,
             )
         });
     }
@@ -87,7 +77,7 @@ pub unsafe extern "C" fn sift_agg_scan_morsel_stream(
     a: *mut c_void,
 ) {
     let cb = l.map_or(ptr::null(), |lookup| (lookup as *const u8).cast());
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_agg_scan_morsel_stream(s.cast(), cb, a, eb)) };
+    unsafe { pg_global::result(|| sift_r3_rs_agg_scan_morsel_stream(&mut *s.cast(), cb, a)) };
 }
 pub unsafe extern "C" fn sift_agg_scan_morsel_set_cdview(
     s: *mut sift_abi::handles::SiftAggScan,
@@ -95,7 +85,7 @@ pub unsafe extern "C" fn sift_agg_scan_morsel_set_cdview(
     a: *mut c_void,
 ) {
     let cb = rf.map_or(ptr::null(), |read| (read as *const u8).cast());
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_agg_scan_morsel_set_cdview(s.cast(), cb, a, eb)) };
+    unsafe { pg_global::result(|| sift_r3_rs_agg_scan_morsel_set_cdview(&mut *s.cast(), cb, a)) };
 }
 pub unsafe extern "C" fn sift_agg_scan_plan(
     s: *mut sift_abi::handles::SiftAggScan,
@@ -103,12 +93,12 @@ pub unsafe extern "C" fn sift_agg_scan_plan(
     o: *mut CSiftParPlan,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_agg_scan_plan(s.cast(), r.cast(), o.cast(), eb));
+        pg_global::result(|| sift_r3_rs_agg_scan_plan(&mut *s.cast(), r.cast(), o.cast()));
     }
 }
 pub unsafe extern "C" fn sift_agg_scan_morsel_begin(s: *mut sift_abi::handles::SiftAggScan, d: *const u64, n: u32) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_agg_scan_morsel_begin(s.cast(), d, n, eb));
+        pg_global::result(|| sift_r3_rs_agg_scan_morsel_begin(&mut *s.cast(), d, n));
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_map_injective(
@@ -122,18 +112,17 @@ pub unsafe extern "C" fn sift_agg_preagg_map_injective(
 ) -> bool {
     let mut r = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_agg_preagg_map_injective(
-                spec.cast(),
+        pg_global::result(|| {
+            r = sift_r3_rs_agg_preagg_map_injective(
+                &*spec.cast(),
                 em.cast(),
                 eev.cast(),
                 pipe.cast(),
-                dict,
-                pcx,
+                &*dict,
+                pcx.as_ref(),
                 keep,
-                &mut r,
-                eb,
-            )
+            )?;
+            Ok(())
         });
     }
     r
@@ -145,7 +134,10 @@ pub unsafe extern "C" fn sift_preagg_elem_patch_matches_group(
 ) -> bool {
     let mut r = false;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_preagg_elem_patch_matches_group(o, cd, p.cast(), &mut r, eb));
+        pg_global::result(|| {
+            r = elem_patch_matches_group_rs(o, cd.as_ref(), p.cast())?;
+            Ok(())
+        });
     }
     r
 }
@@ -153,7 +145,10 @@ pub unsafe extern "C" fn sift_preagg_elem_patch_matches_group(
 pub unsafe fn sift_f2_store_par_stream(s: *mut c_void, bytes: usize, emit: *const c_void, arg: *mut c_void) -> usize {
     let mut r = 0usize;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_f2_store_par_stream(s, bytes, emit, arg, &mut r, eb));
+        pg_global::result(|| {
+            r = sift_r3_pg_store_par_stream(&mut *s.cast(), bytes, emit, arg)?;
+            Ok(())
+        });
     }
     r
 }
@@ -166,25 +161,26 @@ pub unsafe extern "C" fn sift_f2_store_compile_quals(
     out: *mut SiftStoreQuals,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            sift_r3_rs_f2_store_compile_quals(r, st, q.cast(), jq.cast(), cx, out.cast(), eb)
-        });
+        pg_global::result(|| sift_r3_pg_store_compile_quals(r, st, q.cast(), jq.cast(), cx, out.cast()));
     }
 }
 pub(crate) unsafe fn sift_f2_store_bind_quals(
-    r: *mut c_void,
+    r: *mut sift_abi::HostRel,
     st: *const sift_pg_table::types::CSiftF2Store,
-    q: *mut c_void,
-    ec: *mut c_void,
+    q: *mut sift_pg_f2_scope::shared::CSiftStoreQuals,
+    ec: *mut sift_abi::PgExprContext,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_f2_store_bind_quals(r.cast(), st, q.cast(), ec.cast(), eb));
+        pg_global::result(|| sift_r3_pg_store_bind_quals(r.cast(), st, q.cast(), ec.cast()));
     }
 }
 pub(crate) unsafe fn sift_agg_proj_plan_rest_rows(h: CSiftAggProjHost, name: *const c_char, all: f64) -> f64 {
     let mut r = 0.0f64;
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| sift_r3_rs_proj_plan_rest_rows((&raw const h).cast(), name, all, &mut r, eb));
+        pg_global::result(|| {
+            r = sift_r3_pg_proj_plan_rest_rows(&h, name, all)?;
+            Ok(())
+        });
     }
     r
 }

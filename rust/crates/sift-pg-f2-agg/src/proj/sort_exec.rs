@@ -303,7 +303,8 @@ impl SortScan {
                 let kept = McxtRef::from_raw(ptr::null_mut()).alloc_slice(&kept)?;
                 own_preds = CountedArray::from_raw(kept.as_ptr(), kept.len())?;
             }
-            let (cursor, seeked) = sift_r3_pg_sort_cursor_on_seek(read, &*self.pps, spec, &preds, self.seek_cx)?;
+            let (cursor, seeked) =
+                sift_r3_pg_sort_cursor_on_seek(read, &*self.pps, spec, &preds, self.seek_cx.as_ref())?;
             self.stats.nseeked += c_int::from(seeked);
             if self.backward {
                 sift_proj_cursor_reverse(cursor.cast());
@@ -332,7 +333,7 @@ impl SortScan {
     }
 
     unsafe fn prepare(
-        host: *const CSiftAggProjHost,
+        host: &CSiftAggProjHost,
         wanted: &CSiftAggProjQuery,
         test_all: bool,
         memory: McxtRef<'_>,
@@ -379,7 +380,7 @@ impl SortScan {
     /// # Safety
     /// `host` must be complete and outlive the scan.
     pub(crate) unsafe fn open(
-        host: *const CSiftAggProjHost,
+        host: &CSiftAggProjHost,
         wanted: &CSiftAggProjQuery,
         test_all: bool,
         heap: &mut HeapRows,

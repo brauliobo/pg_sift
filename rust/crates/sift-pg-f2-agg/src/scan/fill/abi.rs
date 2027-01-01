@@ -1,17 +1,19 @@
 use super::array::ScanArray;
 use crate::preagg::scope::CSiftKeyDict;
 use crate::source::pred::CColView;
+use crate::views::ColumnViews;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
+use sift_abi::HostMemCtx;
 use sift_abi::agg::{SAGG_C_DATUM, SAGG_C_TEXT};
 use sift_abi::ffi::CSiftArrayLayout;
-use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::vet::CSiftAggVet;
 use sift_pg_agg_exec::filter_eval::CSiftClause;
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftStrView, CSiftVec, CSiftVecParts};
 pub(crate) use sift_pg_base::abi::consts::SIFT_AGG_SCORE_ATTNO;
-use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
+use sift_pg_base::pg::PgMemCtx;
+use sift_pg_base::pg::gateway::palloc_aligned_in_checked;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_table::col::api::SiftColSchema;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -113,7 +115,7 @@ pub struct CAggRaises {
 }
 pub use sift_pg_f2_storage::storage::build::scan::types::SIFT_BATCH_HAS_COL_DELTA;
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct F2ScanBatch {
     pub views: *const CColView,
     pub tid: *const u64,
@@ -128,6 +130,11 @@ pub struct F2ScanBatch {
     pub leaf_zone: Option<unsafe fn(*mut c_void, c_int, *mut SiftZone, *mut u32) -> bool>,
     pub load_ctx: *mut c_void,
 }
+impl F2ScanBatch {
+    pub(crate) unsafe fn columns(&self, ncols: usize) -> ColumnViews<'_> {
+        unsafe { sift_pg_base::guard::opt_slice(self.views.cast(), ncols) }
+    }
+}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CAggDerived {
@@ -140,11 +147,9 @@ pub struct CAggDerived {
     pub out_vec: CSiftVec,
     pub _pad_out: [u8; 520],
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CAggSliceFill {
-    pub s: *mut CAggScan,
-    pub views: *const CColView,
+pub(super) struct CAggSliceFill<'a> {
+    pub s: *mut CAggScan<'a>,
+    pub views: ColumnViews<'a>,
     pub score: *const f32,
     pub tid: *const u64,
     pub part_gen: u64,
@@ -152,6 +157,16 @@ pub struct CAggSliceFill {
     pub n: c_int,
     pub cx: *mut HostMemCtx,
 }
+/// A column as the fold of another executor reads it: `CSiftAggFoldCol`.
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CFoldCol {
+    pub attno: c_int,
+    pub leaf: c_int,
+    pub cls: c_int,
+    pub scale: c_int,
+}
+sift_pg_base::from_zeros!(CFoldCol);
 /// The columns of the index or table a scan reads, by leaf.
 #[repr(transparent)]
 #[derive(Debug)]
@@ -169,23 +184,26 @@ impl ScanSchema {
     pub fn def(&self, leaf: c_int) -> Option<&SiftColDef> {
         self.defs().get(usize::try_from(leaf).ok()?)
     }
+    pub fn ncols(&self) -> usize {
+        self.defs().len()
+    }
 }
-#[repr(C, align(64))]
+#[repr(align(64))]
 #[derive(Debug)]
-pub struct CAggScan {
-    pub spec: *const CSiftAggSpec,
-    pub group: *mut c_void,
-    pub rows: *mut c_void,
+pub struct CAggScan<'a> {
+    pub spec: &'a CSiftAggSpec,
+    pub group: Option<&'a sift_abi::handles::SiftAggGroup>,
+    pub rows: Option<&'a sift_abi::handles::SiftAggRows>,
     pub emit: Option<unsafe extern "C" fn(*mut c_void, *const CSiftBatchSel, *const *mut c_void, *const *mut c_void)>,
     pub emit_arg: *mut c_void,
-    pub into: *mut c_void,
+    pub into: Option<&'a sift_abi::handles::SiftAggGroup>,
     pub stats: *mut CSiftAggScanStats,
     pub vet: CSiftAggVet,
-    pub rows_rel: *mut sift_abi::HostRel,
-    pub rows_snap: *mut sift_abi::HostSnap,
+    pub rows_rel: Option<&'a sift_abi::HostRel>,
+    pub rows_snap: Option<&'a sift_abi::HostSnap>,
     pub reread: CSiftAggVet,
     pub members: bool,
-    pub preagg: *mut c_void,
+    pub preagg: Option<&'a sift_abi::handles::SiftAggPreagg>,
     pub cols: ScanArray<CAggCol>,
     pub scope_member: *const CSiftVec,
     pub keyvec: ScanArray<*mut CSiftVec>,
@@ -193,40 +211,35 @@ pub struct CAggScan {
     pub bins: ScanArray<CAggBin>,
     pub derived: ScanArray<CAggDerived>,
     pub is_table: bool,
-    pub host: *mut sift_abi::HostRel,
-    pub bq: *mut c_void,
-    pub bq_uncast: *mut c_void,
-    pub _pad3: [u8; 16],
+    pub host: Option<&'a sift_abi::HostRel>,
+    pub bq: Option<&'a sift_abi::handles::SiftAggBoolQual>,
+    pub bq_uncast: Option<&'a sift_abi::handles::SiftAggBoolQual>,
     pub bs: CSiftBatchSel,
     pub read_again: [u64; VEC_WORDS],
-    pub cx: *mut HostMemCtx,
-    pub batch_cx: *mut HostMemCtx,
     pub shortcuts: u32,
     pub count_only: bool,
     pub minmax_only: bool,
     pub visible_part: *const c_void,
     pub vis: crate::stats::vis::VisMap,
-    pub stat: *mut c_void,
+    pub(crate) stat: Option<&'a mut crate::stats::colstat::AggColStat>,
     pub schema: ScanSchema,
-    pub star: *mut c_void,
+    pub star: Option<&'a sift_abi::handles::SiftAggStarRun>,
     pub pipe: *mut c_void,
     pub first: *const c_int,
     pub fact: ScanArray<*const CSiftVec>,
     pub tidvec: CSiftVec,
-    pub gate: *const c_void,
+    pub gate: Option<&'a CSiftClause>,
     pub shared_batch: bool,
-    pub router: *const c_void,
+    pub router: Option<&'a sift_abi::handles::SiftScopeRouter>,
     pub all_visible: bool,
     pub plan_fenced: bool,
-    pub scan: *mut sift_abi::HostIndexScan,
-    pub store_scan: *mut c_void,
+    pub scan: Option<&'a sift_abi::HostIndexScan>,
+    pub store_scan: Option<&'a sift_abi::handles::SiftStoreScan>,
     pub unsatisfiable: bool,
-    pub leaves: *mut c_int,
-    pub nleaves: c_int,
+    pub leaves: ScanArray<c_int>,
     pub recheck: sift_pg_agg_exec::abi::spec::HybridRecheck,
     pub recheck_arg: *mut c_void,
-    pub nstore: c_int,
-    pub fold_cols: *const c_void,
+    pub fold_cols: ScanArray<CFoldCol>,
     pub gate_clause: ScanArray<CSiftClause>,
     pub has_gated_args: bool,
     pub fclause_provable: u64,
@@ -241,20 +254,77 @@ pub struct CAggScan {
     pub map_lay_views: *const CColView,
     pub map_lay_n: c_int,
     pub map_lay: [CAggMapLayout; SIFT_AGG_MAX_MAP_LAYOUTS],
-    pub map_lay_cx: *mut HostMemCtx,
-    pub par: *mut c_void,
-    pub pin: *mut c_void,
+    pub par: Option<&'a sift_abi::handles::SiftAggParScan>,
+    pub pin: Option<&'a sift_abi::handles::SiftAggPinRun>,
     pub grans: sift_pg_table::types::CSiftF2GranCounts,
     pub grans0: u64,
-    pub _pad_tail: [u8; 24],
+    // Children of `cx` come first: a context is deleted before its parent.
+    pub map_lay_cx: Option<PgMemCtx<'a>>,
+    pub batch_cx: Option<PgMemCtx<'a>>,
+    pub cx: Option<PgMemCtx<'a>>,
 }
-impl CAggScan {
+fn context_ptr(cx: &Option<PgMemCtx<'_>>) -> *mut HostMemCtx {
+    cx.as_ref().map_or(core::ptr::null_mut(), |cx| cx.mcxt().as_ptr())
+}
+/// An opaque handle as PostgreSQL and C take it, null when there is none.
+pub fn opt_ptr<T>(handle: Option<&T>) -> *mut T {
+    handle.map_or(core::ptr::null_mut(), |handle| core::ptr::from_ref(handle).cast_mut())
+}
+impl<'a> CAggScan<'a> {
+    /// A scan of `spec` that has read nothing, in memory that the caller owns.
+    ///
+    /// # Safety
+    /// `at` is valid for one scan and aligned, and holds none.
+    pub unsafe fn init_at<'m>(at: *mut Self, spec: &'a CSiftAggSpec) -> &'m mut Self {
+        // SAFETY: besides `spec`, a field of a scan is a number, a flag, a raw pointer, an `Option` or a record of those.
+        unsafe {
+            at.write_bytes(0, 1);
+            (&raw mut (*at).spec).write(spec);
+            &mut *at
+        }
+    }
+    /// Reads the spec without its scope weights from here on, and returns the spec as it was.
+    ///
+    /// # Safety
+    /// The current memory context outlives the reads of the new spec.
+    pub(crate) unsafe fn drop_scope_weights(&mut self) -> Result<&'a CSiftAggSpec, sift_host::SiftError> {
+        let mut unit = *self.spec;
+        unit.scope_weights = core::ptr::null();
+        let copy = sift_pg_base::pg::mem::alloc_typed::<CSiftAggSpec>(1, false)?;
+        // SAFETY: a new allocation for one spec, which the caller keeps.
+        let unit = unsafe {
+            copy.write(unit);
+            &*copy
+        };
+        Ok(core::mem::replace(&mut self.spec, unit))
+    }
+    pub(crate) fn index_scan(&self) -> Result<&'a sift_abi::HostIndexScan, sift_host::SiftError> {
+        self.scan.ok_or_else(|| sift_host::SiftError::invariant("this scan reads no index"))
+    }
+    pub(crate) fn host(&self) -> Result<&'a sift_abi::HostRel, sift_host::SiftError> {
+        self.host.ok_or_else(|| sift_host::SiftError::invariant("this scan has no relation"))
+    }
+    /// The context of the scan for PostgreSQL and C, which take null as the current one.
+    pub(crate) fn cx_ptr(&self) -> *mut HostMemCtx {
+        context_ptr(&self.cx)
+    }
+    pub(crate) fn batch_cx_ptr(&self) -> *mut HostMemCtx {
+        context_ptr(&self.batch_cx)
+    }
+    pub(crate) fn map_lay_cx_ptr(&self) -> *mut HostMemCtx {
+        context_ptr(&self.map_lay_cx)
+    }
+    pub(super) unsafe fn columns<'v>(&self, views: *const CColView) -> ColumnViews<'v> {
+        unsafe {
+            let n = self.schema.ncols();
+            sift_pg_base::guard::opt_slice(views.cast(), n)
+        }
+    }
     /// The vectors of the columns that the FILTER clauses read, after `filter_vec` others.
     pub fn filter_vectors(&self, filter_vec: usize) -> &[*mut CSiftVec] {
         self.argvec.get(filter_vec..).unwrap_or_default()
     }
 }
-sift_pg_base::from_zeros!(CAggScan);
 sift_pg_base::from_zeros!(CAggBin, CAggDerived);
 const _: () = {
     assert!(size_of::<CAggMember>() == 56);
@@ -264,7 +334,6 @@ const _: () = {
     assert!(offset_of!(CAggBin, vec) == 56);
     assert!(size_of::<CAggMapLayout>() == 48);
     assert!(size_of::<CAggDocCacheEntry>() == 24);
-    assert!(size_of::<CAggSliceFill>() == 56);
     assert!(size_of::<CAggCol>() == 760);
     assert!(offset_of!(CAggCol, vec) == 32);
     assert!(offset_of!(CAggCol, valid) == 104);
@@ -279,38 +348,12 @@ const _: () = {
     assert!(offset_of!(CAggRaises, r#where) == 9152);
     assert!(size_of::<F2ScanBatch>() == 88);
     assert!(offset_of!(F2ScanBatch, n) == 48);
+    assert!(offset_of!(F2ScanBatch, batch_flags) == 52);
     assert!(offset_of!(F2ScanBatch, load_leaves) == 56);
     assert!(offset_of!(F2ScanBatch, leaf_zone) == 72);
     assert!(offset_of!(F2ScanBatch, load_ctx) == 80);
     assert!(size_of::<CAggDerived>() == 2696);
     assert!(offset_of!(CAggDerived, out_vec) == 2112);
-    assert!(size_of::<CAggScan>() == 6208);
-    assert!(offset_of!(CAggScan, vet) == 56);
-    assert!(offset_of!(CAggScan, reread) == 152);
-    assert!(offset_of!(CAggScan, cols) == 248);
-    assert!(offset_of!(CAggScan, bins) == 304);
-    assert!(offset_of!(CAggScan, bq) == 352);
-    assert!(offset_of!(CAggScan, bs) == 384);
-    assert!(offset_of!(CAggScan, read_again) == 4800);
-    assert!(offset_of!(CAggScan, batch_cx) == 5064);
-    assert!(offset_of!(CAggScan, vis) == 5088);
-    assert!(offset_of!(CAggScan, pipe) == 5264);
-    assert!(offset_of!(CAggScan, tidvec) == 5296);
-    assert!(offset_of!(CAggScan, shared_batch) == 5368);
-    assert!(offset_of!(CAggScan, recheck) == 5432);
-    assert!(offset_of!(CAggScan, recheck_arg) == 5440);
-    assert!(offset_of!(CAggScan, nstore) == 5448);
-    assert!(offset_of!(CAggScan, fold_cols) == 5456);
-    assert!(offset_of!(CAggScan, gate_clause) == 5464);
-    assert!(offset_of!(CAggScan, fclause_provable) == 5488);
-    assert!(offset_of!(CAggScan, batch_filter_all_true) == 5496);
-    assert!(offset_of!(CAggScan, cur_batch) == 5504);
-    assert!(offset_of!(CAggScan, doc_cache) == 5520);
-    assert!(offset_of!(CAggScan, doc_cache_has_tid) == 5544);
-    assert!(offset_of!(CAggScan, map_lay) == 5568);
-    assert!(offset_of!(CAggScan, par) == 5960);
-    assert!(offset_of!(CAggScan, grans) == 5976);
-    assert!(offset_of!(CAggScan, grans0) == 6176);
 };
 #[inline]
 pub(crate) const fn col_dict_ok(c: &CAggCol) -> bool {
@@ -320,49 +363,48 @@ pub(crate) const fn col_dict_ok(c: &CAggCol) -> bool {
         && (c.dict_caps & AGG_DCAP_BLOCK) == 0
 }
 #[inline]
-pub(crate) unsafe fn ensure_col_buf(cx: *mut HostMemCtx, c: &mut CAggCol, err: &mut SiftErrBuf) -> *mut c_void {
-    unsafe {
-        if c.buf.is_null() {
-            let elem_sz = if c.cls == SAGG_C_TEXT || c.cls == SAGG_C_DATUM || c.json {
-                size_of::<CSiftStrView>()
-            } else {
-                size_of::<i64>()
-            };
-            let bytes = VEC_LEN * elem_sz + SIFT_VEC_PAD;
-            c.buf = match palloc_aligned_in_checked(cx, bytes, SIFT_VEC_ALIGN, false) {
-                Ok(p) => p.cast(),
-                Err(e) => return crate::common::or_err(err, Err(e), core::ptr::null_mut()),
-            };
-        }
-        c.buf.cast()
+pub(crate) fn ensure_col_buf(cx: &HostMemCtx, c: &mut CAggCol) -> Result<*mut c_void, sift_host::SiftError> {
+    if c.buf.is_null() {
+        let elem_sz = if c.cls == SAGG_C_TEXT || c.cls == SAGG_C_DATUM || c.json {
+            size_of::<CSiftStrView>()
+        } else {
+            size_of::<i64>()
+        };
+        let bytes = VEC_LEN * elem_sz + SIFT_VEC_PAD;
+        c.buf = palloc_aligned_in_checked(cx.as_ptr(), bytes, SIFT_VEC_ALIGN, false)?.cast();
     }
+    Ok(c.buf.cast())
 }
 #[inline]
 pub(crate) unsafe fn mark_raise_bit(
-    batch_cx: *mut HostMemCtx,
+    batch_cx: &HostMemCtx,
     raises: &mut *mut u64,
     i: usize,
 ) -> Result<(), sift_host::SiftError> {
+    if raises.is_null() {
+        *raises = sift_pg_base::pg::mem::alloc_typed_in(batch_cx.as_ptr(), VEC_WORDS, true)?;
+    }
     unsafe {
-        if raises.is_null() {
-            *raises = alloc_typed_in(batch_cx, VEC_WORDS, true)?;
-        }
         *(*raises).add(i >> 6) |= 1u64 << (i & 63);
     }
     Ok(())
 }
 #[inline]
-pub(crate) unsafe fn fill_scan_tidvec(s: &mut CAggScan, tid: *const u64, off: usize, n: usize) {
+pub(crate) unsafe fn fill_scan_tidvec(
+    s: &mut CAggScan<'_>,
+    tid: *const u64,
+    off: usize,
+    n: usize,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_base::guard::copy_opt(tid.add(off), s.tidvec.data_mut_ptr().cast::<u64>(), n);
-        if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
+        s.tidvec = CSiftVec::from_parts(CSiftVecParts {
             len: n as u16,
             all_valid: true,
             dense: true,
             r#type: sift_abi::agg::SVEC_I64,
             ..s.tidvec.parts()
-        }) {
-            s.tidvec = v;
-        }
+        })?;
     }
+    Ok(())
 }

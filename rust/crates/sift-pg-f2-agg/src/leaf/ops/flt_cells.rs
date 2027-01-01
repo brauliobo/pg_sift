@@ -265,7 +265,7 @@ type F2eClauseEmptyCb = unsafe fn(
     *const SiftPreaggFcols,
     *const c_int,
     *const c_void,
-    *mut HostRel,
+    &HostRel,
     *const c_void,
     *const c_void,
     u32,
@@ -303,7 +303,11 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
             pg_try(|eb| unsafe { sv.call(eb) })?;
             plan_ptr = sv.arg0;
         }
-        if let Some(plan) = unsafe { crate::views::PlanView::from_raw(plan_ptr.cast()) } {
+        if let Some(plan) = unsafe {
+            crate::views::PlanView::from_optional(
+                plan_ptr.cast::<crate::preagg::core::abi::CSiftPlanSnapshot>().as_ref(),
+            )
+        } {
             let mut sm = leaf::primitives::F2StoreOpen { flag0: true, arg0: base.cast(), ..Default::default() };
             pg_try(|eb| unsafe { sm.call(eb) })?;
             let schema = sm.arg1;
@@ -358,7 +362,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
                             mask &= mask - 1;
                             let nrows = u32::from(gdirs[g as usize].nrows);
                             if !unsafe {
-                                check_fn(f, first, schema.cast(), base.cast(), part.cast(), zs, g, nrows, fidx)?
+                                check_fn(f, first, schema.cast(), &*base.cast(), part.cast(), zs, g, nrows, fidx)?
                             } {
                                 all_empty = false;
                                 break;

@@ -65,8 +65,8 @@ pub(crate) unsafe fn sift_agg_map_bind_notnull(
         if mr.nn_col >= 0 {
             let raw = (*mr.run.spec().ext).elem.col_leaf[mr.nn_col as usize];
             let leaf = o.leaf(raw);
-            pbr.nn_dim = sift_agg_preagg_find_dim(cd, leaf);
-            pbr.nn_meas = sift_agg_preagg_find_meas(cd, leaf);
+            pbr.nn_dim = sift_agg_preagg_find_dim(&*cd, leaf);
+            pbr.nn_meas = sift_agg_preagg_find_meas(&*cd, leaf);
             return pbr.nn_dim >= 0 || pbr.nn_meas >= 0;
         }
         true
@@ -79,8 +79,8 @@ pub(crate) fn sift_agg_map_cell_notnull(pb: &CMapBind, cell: StoredCell<'_>) -> 
         pb.nn_meas < 0 || cell.measure(pb.nn_meas).count_nonnull != 0
     }
 }
-pub(crate) unsafe fn sift_agg_map_budget_note_reject(
-    ce: *mut CMapStoredPartCache,
+pub(crate) fn sift_agg_map_budget_note_reject(
+    ce: Option<&mut CMapStoredPartCache>,
     part_nbytes: u64,
     wlen: u64,
     work: f64,
@@ -88,10 +88,13 @@ pub(crate) unsafe fn sift_agg_map_budget_note_reject(
     all_blocks: bool,
     has_dist: bool,
 ) {
-    if ce.is_null() || wlen == 0 || work <= 0.0 {
+    let Some(ce) = ce else {
+        return;
+    };
+    if wlen == 0 || work <= 0.0 {
         return;
     }
-    unsafe {
+    {
         let c = &mut *ce;
         c.has_budget_rej = true;
         c.rej_part_nbytes = part_nbytes;
@@ -229,13 +232,13 @@ pub(crate) unsafe fn sift_agg_map_dim_bind_cube(
             let raw = dc.req[i].raw_leaf;
             let phys = or.leaf(raw);
             let want = if dc.req[i].is_str { u32::from(SIFT_PDIM_DICT32) } else { u32::from(SIFT_PDIM_INT64) };
-            let mut d = sift_agg_preagg_find_dim_kind(cd, phys, want);
+            let mut d = sift_agg_preagg_find_dim_kind(&*cd, phys, want);
             let mut is_month = false;
             let col_ty = if raw >= 0 { or.columns()[raw as usize].col_type } else { 0 };
             if d < 0 && !dc.req[i].is_str && raw >= 0 {
                 let day_kind = crate::map_helpers::preagg_day_dim_for_col(col_ty);
                 if day_kind != 0 {
-                    d = sift_agg_preagg_find_dim_kind(cd, phys, day_kind);
+                    d = sift_agg_preagg_find_dim_kind(&*cd, phys, day_kind);
                 }
             }
             if d < 0 && dc.req[i].month_inv {
@@ -278,7 +281,7 @@ pub(crate) unsafe fn map_dim_gran_ok_rs(
                 };
                 let phys = mr.pb.db.req[i].phys_leaf;
                 if !rzd[i] {
-                    let zs = crate::preagg::dist::sift_agg_preagg_read_zones(or, mr.bcx, phys);
+                    let zs = crate::preagg::dist::sift_agg_preagg_read_zones(or, phys);
                     rz[i] = zs;
                     rzd[i] = true;
                 }

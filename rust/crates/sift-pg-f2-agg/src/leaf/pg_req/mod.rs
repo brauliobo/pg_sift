@@ -1,4 +1,7 @@
 pub(crate) mod scan;
+use crate::scan::batch::bridge::CF2AggPart;
+use crate::scan::fill::CAggScan;
+use crate::scan::layout::OrderedScan;
 use crate::scan::layout::ScanState;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -427,14 +430,14 @@ pub unsafe extern "C" fn sift_r3_rs_cb_dispatch(
     unsafe {
         match id {
             0 => crate::proj::host::f2as_excl_rest_sink_rs(a.cast(), b.cast()),
-            1 => crate::preagg::ord::f2as_hybrid_sink_rs(a, b.cast()),
+            1 => crate::preagg::ord::f2as_hybrid_sink_rs(a.cast(), b.cast()),
             2 => crate::proj::host::f2as_excl_store_unit_rs(a, b, c, d, core::ptr::with_exposed_provenance(u as usize)),
-            3 => crate::preagg::ord::f2as_ord_release_rs(a),
-            4 => crate::preagg::ord::f2as_pin_slot_release_rs(a),
-            5 => crate::preagg::ord::f2as_table_par_done_rs(a),
+            3 => crate::preagg::ord::f2as_ord_release_rs(&mut *a.cast::<OrderedScan>()),
+            4 => crate::preagg::ord::f2as_pin_slot_release_rs(&mut *a.cast::<CF2AggPart>()),
+            5 => crate::preagg::ord::f2as_table_par_done_rs(&mut *a.cast::<CAggScan<'_>>()),
             6 => crate::preagg::ord::f2as_sort_put_key_rs(ScanState::of(a), u),
-            7 => crate::proj::qual_store::f2as_proj_pick_cb_rs(a),
-            8 => crate::proj::qual_store::f2as_proj_src_cb_rs(a),
+            7 => crate::proj::qual_store::f2as_proj_pick_cb_rs(a.cast()),
+            8 => crate::proj::qual_store::f2as_proj_src_cb_rs(a.cast()),
             _ => {}
         }
     }

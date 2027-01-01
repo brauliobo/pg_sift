@@ -1,47 +1,18 @@
-use crate::preagg::filter;
-use crate::source::totals;
-use crate::stats::colstat;
-use core::ffi::c_void;
-#[cfg(feature = "host-pg")]
-use sift_abi::ffi::{CSiftGranuleDesc, CSiftSecDirEntry};
+use sift_abi::acc::Acc;
+use sift_abi::ffi::CSiftSecDirEntry;
 use sift_abi::handles::SiftPart;
 use sift_abi::{HostRel, SiftErrBuf};
-#[cfg(feature = "host-pg")]
 use sift_host::SiftError;
-use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggSpec};
-#[cfg(feature = "host-pg")]
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
+use sift_pg_f2_storage::consts::SEC_ZONES;
 use sift_pg_f2_storage::host::GranuleOffer;
-#[cfg(feature = "host-pg")]
 use sift_pg_f2_storage::storage::abi::base::CPartHeaderData;
-#[cfg(feature = "host-pg")]
-use sift_pg_f2_storage::storage::abi::structs::CSiftPartitionEntry;
-#[cfg(feature = "host-pg")]
+use sift_pg_f2_storage::storage::abi::{PartSection, PartViewRef, SiftZone};
 #[inline]
-pub(crate) unsafe fn gds_nrows(gds: *const CSiftGranuleDesc, idx: u32) -> u32 {
-    unsafe { (*gds.cast::<sift_abi::ffi::CSiftGranuleDesc>().add(idx as usize)).nrows as u32 }
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn sec_len(zs: *const CSiftSecDirEntry) -> u64 {
-    unsafe { (*zs.cast::<sift_abi::ffi::CSiftSecDirEntry>()).len }
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn part_hdr_dims(part: *const CPartHeaderData) -> (u32, u32) {
-    let hdr = unsafe { &*part.cast::<sift_pg_f2_storage::storage::abi::base::CPartHeaderData>() };
+pub(crate) fn part_hdr_dims(hdr: &CPartHeaderData) -> (u32, u32) {
     (hdr.ncols as u32, hdr.ngranules)
 }
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn entry_key_bounds(e: *const CSiftPartitionEntry, lo: *mut u8, hi: *mut u8) {
-    unsafe {
-        let ent = &*e.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPartitionEntry>();
-        sift_pg_base::guard::copy_opt(ent.key_lo.as_ptr(), lo, ent.key_lo.len());
-        sift_pg_base::guard::copy_opt(ent.key_hi.as_ptr(), hi, ent.key_hi.len());
-    }
-}
-#[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn time_bound_zone_safe(
     safe_type: u32,
@@ -53,61 +24,10 @@ pub(crate) fn time_bound_zone_safe(
 ) -> bool {
     sift_plan_ir::agg2_time_bounds::time_bound_zone_safe(safe_type, true, safe_allow_inf, safe_lo, safe_hi, zmin, zmax)
 }
-#[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) const fn partentry_l0_blk(e: &sift_pg_f2_storage::storage::abi::structs::CSiftPartitionEntry) -> u32 {
     if (e.flags & sift_f2_manifest::SIFT_PARTENTRY_TAIL_BACKED) != 0 { e.pend_del_blk } else { e.l0_slab_blk }
 }
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn rdim_init_sub(
-    orig: *const CSiftStarDim,
-    sub_out: *mut CSiftStarDim,
-    nrng: u32,
-    sz: u32,
-    ord_buf: *mut u32,
-    lo_buf: *mut i64,
-    hi_buf: *mut i64,
-    max_buf: *mut i64,
-    disjoint: bool,
-    hull_min: i64,
-    hull_max: i64,
-) {
-    use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
-    unsafe {
-        let dst = &mut *sub_out.cast::<CSiftStarDim>();
-        *dst = *orig.cast::<CSiftStarDim>();
-        dst.shape.lo_inc = true;
-        dst.shape.hi_inc = true;
-        dst.nrng = nrng;
-        dst.rng_size = sz;
-        dst.rng_ord = ord_buf;
-        dst.rng_lo = lo_buf;
-        dst.rng_hi = hi_buf;
-        dst.rng_max = max_buf;
-        dst.rng_disjoint = disjoint;
-        dst.hull_min = hull_min;
-        dst.hull_max = hull_max;
-    }
-}
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn star_dim_int_keys_ok(
-    dim_p: *const CSiftStarDim,
-    fslots: *const core::ffi::c_int,
-    slot: core::ffi::c_int,
-) -> bool {
-    use sift_pg_agg_plan::plan::abi::star::{CSiftStarDim, SSC_INT};
-    let dim = unsafe { &*dim_p.cast::<CSiftStarDim>() };
-    if dim.shape.nkeys < 1 || dim.shape.kcls[0] != SSC_INT {
-        return false;
-    }
-    for k in 1..(dim.shape.nkeys as usize) {
-        if unsafe { *fslots.add(k) } != slot || dim.shape.kcls[k] != SSC_INT {
-            return false;
-        }
-    }
-    true
-}
-#[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub(crate) fn sift_f2e_pg_part_read_sec(
         rel: *mut HostRel,
@@ -119,258 +39,83 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> bool;
 }
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn read_zone_at(
-    rel: *mut HostRel,
-    part: *const sift_abi::handles::SiftPart,
-    zs: *const c_void,
-    leaf: core::ffi::c_int,
+pub(crate) fn zone_section(part: PartViewRef<'_>) -> Option<PartSection<'_>> {
+    let section = part.section(SEC_ZONES)?;
+    let bytes = u64::from(part.ncols()) * u64::from(part.ngranules()) * size_of::<SiftZone>() as u64;
+    (section.entry().len == bytes).then_some(section)
+}
+pub(crate) fn read_zone_at(
+    rel: &HostRel,
+    section: PartSection<'_>,
+    leaf: i32,
     g: u32,
-    out: *mut sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone,
-) -> Result<bool, SiftError> {
-    unsafe {
-        if zs.is_null() || leaf < 0 {
-            return Ok(false);
-        }
-        let (ncols, ng) = part_hdr_dims(part.cast());
-        let zsz = core::mem::size_of::<sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone>() as u64;
-        if (leaf as u32) >= ncols || g >= ng {
-            return Ok(false);
-        }
-        if sec_len(zs.cast()) != u64::from(ncols) * u64::from(ng) * zsz {
-            return Ok(false);
-        }
-        let off = (u64::from(leaf as u32) * u64::from(ng) + u64::from(g)) * zsz;
-        crate::common::call_eb(|eb| sift_f2e_pg_part_read_sec(rel, part.cast(), zs.cast(), off, zsz, out.cast(), eb))
+) -> Result<Option<SiftZone>, SiftError> {
+    let part = section.part();
+    if leaf as u32 >= u32::from(part.ncols()) || g >= part.ngranules() {
+        return Ok(None);
     }
+    let off = (u64::from(leaf as u32) * u64::from(part.ngranules()) + u64::from(g)) * size_of::<SiftZone>() as u64;
+    let mut raw = [0u8; size_of::<SiftZone>()];
+    section.read_at(rel, off, &mut raw)?;
+    Ok(Some(SiftZone {
+        min_bits: sift_abi::bytes::u64_at(&raw, 0),
+        max_bits: sift_abi::bytes::u64_at(&raw, 8),
+        nnull: sift_abi::bytes::u32_at(&raw, 16),
+        flags: sift_abi::bytes::u32_at(&raw, 20),
+    }))
 }
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn part_read_gran_zone(
-    or: &GranuleOffer<'_>,
-    phys: core::ffi::c_int,
-    zv_out: &mut sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone,
-) -> Result<bool, SiftError> {
-    unsafe {
-        use sift_pg_f2_storage::consts::SEC_ZONES;
-        let zs = sift_pg_f2_storage::storage::part::base::api::sift_part_section(or.part(), SEC_ZONES);
-        read_zone_at(or.rel(), or.part().cast(), zs.cast(), phys, or.g(), zv_out)
-    }
-}
-#[cfg(feature = "host-pg")]
 pub(crate) unsafe fn residual_has_zones_sec(or: &GranuleOffer<'_>) -> bool {
-    unsafe {
-        use sift_pg_f2_storage::consts::SEC_ZONES;
-        let zs = sift_pg_f2_storage::storage::part::base::api::sift_part_section(or.part(), SEC_ZONES);
-        if zs.is_null() {
-            return false;
-        }
-        let (ncols, ng) = part_hdr_dims(or.part().cast());
-        let zsz = core::mem::size_of::<sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone>() as u64;
-        sec_len(zs.cast()) == u64::from(ncols) * u64::from(ng) * zsz
-    }
+    unsafe { PartViewRef::from_ptr(or.part()) }.and_then(zone_section).is_some()
 }
-#[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn spec_count_star_simple(spec_p: *const CSiftAggSpec, constant_groups_out: &mut bool) -> bool {
-    use sift_abi::agg::SAGG_COUNT_STAR;
-    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-    let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
-    *constant_groups_out = s.constant_groups;
-    if s.keys.count() != 0 || s.calls.count() != 1 || !s.vqual.is_null() || !s.ext.is_null() {
-        return false;
-    }
-    let a0 = &s.calls[0];
-    a0.kind == SAGG_COUNT_STAR && a0.fclause == 0
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn totals_spec_header(
-    spec_p: *const CSiftAggSpec,
-    naggs_out: &mut core::ffi::c_int,
-    constant_groups_out: &mut bool,
-) -> bool {
-    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-    let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
-    *naggs_out = s.calls.count();
-    *constant_groups_out = s.constant_groups;
-    s.calls.count() > 0
+pub(crate) fn plain_aggregate(s: &CSiftAggSpec) -> bool {
+    !s.calls.is_empty()
         && s.vqual.is_null()
-        && s.keys.count() == 0
-        && s.sets.count() == 0
+        && s.keys.is_empty()
+        && s.sets.is_empty()
         && s.nbins == 0
         && s.nfilters == 0
         && s.nderive == 0
         && !s.affine
         && s.ext.is_null()
-        && s.scope_weights.is_null()
 }
-#[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn totals_spec_agg(
-    spec_p: *const CSiftAggSpec,
-    j: core::ffi::c_int,
-    out: &mut totals::CTotalsAggInfo,
-) {
-    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-    let a = unsafe { &(&*spec_p.cast::<CSiftAggSpec>()).calls[j as usize] };
-    *out = totals::CTotalsAggInfo {
-        kind: a.kind,
-        fclause: a.fclause as u32,
-        nxcols: a.nxcols,
-        derive: a.arg.derive,
-        jleaf: a.arg.jleaf,
-        attno: a.arg.attno as i16,
-        typid: a.arg.typid,
-        scale: a.arg.scale,
-    };
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn colstat_spec_info(spec_p: *const CSiftAggSpec, out: &mut colstat::CColstatSpecInfo) {
-    use sift_abi::agg::SAGG_COUNT_STAR;
-    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-    let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
-    let plain = s.calls.count() > 0
-        && s.vqual.is_null()
-        && s.keys.count() == 0
-        && s.sets.count() == 0
-        && s.nbins == 0
-        && s.nfilters == 0
-        && s.nderive == 0
-        && !s.affine
-        && s.ext.is_null()
-        && !s.constant_groups;
-    let mut count_only = true;
-    for a in &*s.calls {
-        if a.kind != SAGG_COUNT_STAR {
-            count_only = false;
-            break;
-        }
-    }
-    *out = colstat::CColstatSpecInfo { plain, naggs: s.calls.count(), count_only };
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn colstat_agg_info(
-    spec_p: *const CSiftAggSpec,
-    j: core::ffi::c_int,
-    out: &mut colstat::CColstatAggInfo,
-) {
-    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-    let a = unsafe { &(&*spec_p.cast::<CSiftAggSpec>()).calls[j as usize] };
-    *out = colstat::CColstatAggInfo {
-        kind: a.kind,
-        fclause: a.fclause as u32,
-        nxcols: a.nxcols,
-        derive: a.arg.derive,
-        jleaf: a.arg.jleaf,
-        scale: a.arg.scale,
-        typid: a.arg.typid,
-        attno: a.arg.attno as i16,
-        agg_class: sift_pg_agg_exec::compat::agg1_exec_ffi::agg_class_of_oid(a.arg.typid),
-    };
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn fcol_spec_counts(
-    spec_p: *const CSiftAggSpec,
-    nfcols: &mut core::ffi::c_int,
-    nfilters: &mut core::ffi::c_int,
-    ndims: &mut core::ffi::c_int,
-) {
-    unsafe {
-        use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-        let s = &*spec_p.cast::<CSiftAggSpec>();
-        *nfcols = s.nfcols;
-        *nfilters = s.nfilters;
-        *ndims = if !s.ext.is_null() { (*s.ext).ndims } else { 0 };
-    }
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn fcol_at(spec_p: *const CSiftAggSpec, c: core::ffi::c_int, out: &mut filter::CFcolInfo) {
-    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-    let fc = unsafe { &(*spec_p.cast::<CSiftAggSpec>()).fcol[c as usize] };
-    *out = filter::CFcolInfo {
-        src: fc.src,
-        derive: fc.derive,
-        jleaf: fc.jleaf,
-        jmember: fc.jmember,
-        jtype: fc.jtype,
-        attno: fc.attno as i16,
-        dim: fc.dim,
-        slot: fc.slot,
-        typid: fc.typid,
-        agg_class: sift_pg_agg_exec::compat::agg1_exec_ffi::agg_class_of_oid(fc.typid),
-    };
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn cells_call_info(a_p: *const CSiftAggCall, kind_out: &mut u32, is_float_out: &mut bool) {
-    use sift_abi::agg::SAGG_C_F64;
-    use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggCall;
-    let a = unsafe { &*a_p.cast::<CSiftAggCall>() };
-    *kind_out = a.kind;
-    *is_float_out = sift_pg_agg_exec::compat::agg1_exec_ffi::agg_class_of_oid(a.arg.typid) == SAGG_C_F64;
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn cells_star_key_info(
-    pa_p: *const c_void,
-    i: core::ffi::c_int,
-    dim_out: &mut core::ffi::c_int,
-    slot_out: &mut core::ffi::c_int,
-) {
-    unsafe {
-        use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-        let spec = *pa_p.cast::<*const CSiftAggSpec>();
-        let k = &(&*spec).keys[i as usize];
-        *dim_out = k.dim;
-        *slot_out = k.slot;
-    }
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn map_counts(spec_p: *const CSiftAggSpec, rows: u64, acc: *mut sift_abi::acc::Acc) {
-    unsafe {
-        use sift_abi::agg::SAGG_COUNT_STAR;
-        use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-        let s = &*spec_p.cast::<CSiftAggSpec>();
-        for j in 0..s.calls.len() {
-            if s.calls[j].kind == SAGG_COUNT_STAR {
-                (*acc.add(j)).n = rows as i64;
-            }
+pub(crate) fn map_counts(spec: &CSiftAggSpec, rows: u64, acc: &mut [Acc]) {
+    for (call, out) in spec.calls.iter().zip(acc) {
+        if call.kind == sift_abi::agg::SAGG_COUNT_STAR {
+            out.n = rows as i64;
         }
     }
 }
-#[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn star_gather_col(
-    dim: *const c_void,
-    slot: core::ffi::c_int,
-    is_str: bool,
-    rows: *const u32,
-    n: u16,
-    data: *mut u8,
-    valid: *mut u64,
-) {
+    dim: &CSiftStarDim,
+    slot: i32,
+    rows: &[u32],
+    data: sift_pg_agg_abi::svec_typed::SvecMut<'_>,
+    valid: &mut [u64; sift_vec::VEC_WORDS],
+) -> Result<(), SiftError> {
+    use sift_pg_agg_abi::svec_typed::SvecMut;
+    use sift_pg_agg_plan::plan::star::probe::{sift_star_gather_bits, sift_star_gather_str};
+    valid.fill(0);
     unsafe {
-        if is_str {
-            sift_pg_agg_plan::plan::star::probe::sift_star_gather_str(
-                &*dim.cast(),
+        match data {
+            SvecMut::StrView(out) => sift_star_gather_str(
+                dim,
                 slot,
-                sift_pg_base::guard::opt_slice(rows, usize::from(n)),
-                sift_pg_base::guard::opt_slice_mut(data.cast(), usize::from(n)),
-                sift_pg_base::guard::opt_slice_mut(valid, sift_abi::agg::SIFT_VEC_WORDS),
-            );
-        } else {
-            sift_pg_agg_plan::plan::star::probe::sift_star_gather_bits(
-                &*dim.cast(),
+                rows,
+                sift_pg_base::guard::opt_slice_mut(out.as_mut_ptr().cast(), out.len()),
+                valid,
+            ),
+            SvecMut::I64(out) => sift_star_gather_bits(
+                dim,
                 slot,
-                sift_pg_base::guard::opt_slice(rows, usize::from(n)),
-                sift_pg_base::guard::opt_slice_mut(data.cast(), usize::from(n)),
-                sift_pg_base::guard::opt_slice_mut(valid, sift_abi::agg::SIFT_VEC_WORDS),
-            );
+                rows,
+                sift_pg_base::guard::opt_slice_mut(out.as_mut_ptr().cast(), out.len()),
+                valid,
+            ),
+            _ => return Err(SiftError::invariant("invalid star gather output type")),
         }
     }
+    Ok(())
 }

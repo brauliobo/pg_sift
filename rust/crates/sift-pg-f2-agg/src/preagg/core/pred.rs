@@ -296,13 +296,13 @@ pub unsafe fn sift_agg_preagg_compile_qual(
         })
     }
 }
-unsafe fn pred_dim(o: &GranuleOffer<'_>, cd: *const CSiftPreaggCubeDesc, p: *const SiftColPred, col: c_int) -> c_int {
+unsafe fn pred_dim(o: &GranuleOffer<'_>, cd: &CSiftPreaggCubeDesc, p: &SiftColPred, col: c_int) -> c_int {
     unsafe {
         let leaf = o.leaf(col);
         let d = &o.columns()[col as usize];
-        let cdr = &*cd;
-        for i in 0..usize::from(cdr.ndims) {
-            if c_int::from(cdr.dim_leaf[i]) == leaf && sift_agg_preagg_pred_on_dim(d, p, u32::from(cdr.dim_kind[i])) {
+
+        for i in 0..usize::from(cd.ndims) {
+            if c_int::from(cd.dim_leaf[i]) == leaf && sift_agg_preagg_pred_on_dim(d, p, u32::from(cd.dim_kind[i])) {
                 return i as i32;
             }
         }
@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_agg_preagg_qual_col(
 }
 unsafe fn bind_qual_node(
     o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     pb: *mut CPartBind,
     q: *const CSiftPreaggQual,
 ) -> Result<bool, SiftError> {
@@ -372,15 +372,15 @@ unsafe fn bind_qual_node(
 }
 pub(crate) unsafe fn sift_agg_preagg_bind_preds(
     o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     pb: *mut CPartBind,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let pbr = &mut *pb;
         let mut score: c_int = 0;
         for k in 0..o.preds().len() {
-            let p = &raw const o.preds()[k];
-            let d = pred_dim(o, cd, p, (*p).col);
+            let p = &o.preds()[k];
+            let d = pred_dim(o, cd, p, p.col);
             *pbr.pred_dim.add(k) = d;
             if d < 0 {
                 score += 1000;
@@ -550,7 +550,7 @@ pub(crate) unsafe fn sift_agg_preagg_quals_patched(
 }
 unsafe fn qual_passes(
     pb: &CPartBind,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
     qr: &CSiftPreaggQual,
 ) -> Result<bool, sift_host::SiftError> {
@@ -582,25 +582,18 @@ unsafe fn qual_passes(
     })
 }
 pub(crate) unsafe fn sift_agg_preagg_cell_passes(
-    pb: *const sift_abi::HostPreaggBlock,
-    cd: *const CSiftPreaggCubeDesc,
+    pb: &sift_abi::HostPreaggBlock,
+    cd: &CSiftPreaggCubeDesc,
     or: &GranuleOffer<'_>,
     grp: *const CSiftPreaggGroupHdr,
 ) -> Result<bool, sift_host::SiftError> {
     Ok(unsafe {
-        let pbr = &*pb.cast::<CPartBind>();
+        let pbr = &*pb.as_ptr().cast::<CPartBind>();
         for k in 0..or.preds().len() {
             let dim = *pbr.pred_dim.add(k);
             if dim >= 0
                 && !or.is_decided(k)
-                && !sift_agg_preagg_dim_passes(
-                    cd,
-                    pbr.dict.as_ptr(),
-                    grp,
-                    dim,
-                    &raw const or.preds()[k],
-                    or.pred_set(k),
-                )?
+                && !sift_agg_preagg_dim_passes(cd, pbr.dict.as_ptr(), grp, dim, &or.preds()[k], or.pred_set(k))?
             {
                 return Ok(false);
             }

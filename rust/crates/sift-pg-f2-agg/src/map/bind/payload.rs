@@ -13,6 +13,7 @@ use crate::map::emit::part::{
     sift_pg_map_part_open_desc, sift_pg_map_record_covers_offer, sift_pg_map_stored_implied_preds,
 };
 use crate::map_helpers::{map_bind_same_layout, map_bind_save_layout, map_ensure_part_exc, part_cubes};
+use crate::preagg::core::{source_ledger::stored_residual_inner, source_live::sift_preagg_record_section};
 use crate::preagg::dist::bind::sift_agg_preagg_elem_bind_cube;
 use crate::preagg::dist::verify::{sift_agg_preagg_elem_bind_fdims, sift_agg_preagg_pred_bind_alloc};
 use crate::preagg::elem::dicts::{sift_agg_preagg_dim_dicts, sift_agg_preagg_rebind_list_dicts};
@@ -24,7 +25,6 @@ use sift_abi::HostMemCtx;
 use sift_abi::col::{SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL};
 use sift_f2_agg::bound_agg::{BoundAgg, dist_score};
 use sift_f2_agg::map_preagg::contract_emit::{SIFT_PDIM_DICT32, map_key_eq_dict_bound};
-use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -34,21 +34,6 @@ use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_DERIVED_BASE_DICT_REF;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
-#[inline]
-unsafe fn sift_preagg_stored_residual(
-    stored: *const CSiftPreaggStored,
-    spec: *const CSiftAggSpec,
-) -> *const CSiftAggSpec {
-    unsafe { crate::preagg::core::source_ledger::sift_preagg_stored_residual(stored.cast(), spec) }
-}
-#[inline]
-unsafe fn sift_preagg_record_section(
-    stored: *const CSiftPreaggStored,
-    record: *const SiftDerivedRecord,
-    o: &GranuleOffer<'_>,
-) -> u16 {
-    unsafe { crate::preagg::core::source_live::sift_preagg_record_section(stored.cast(), record, o) }
-}
 unsafe fn bind_cubes_rs(
     mr: &mut CMapPreagg<'_>,
     or: &GranuleOffer<'_>,
@@ -57,7 +42,7 @@ unsafe fn bind_cubes_rs(
     stored: *mut CSiftPreaggStored,
     dict: &GranuleOffer<'_>,
     n_nf_preds: c_int,
-    bind_cx: *mut HostMemCtx,
+    bind_cx: Option<&HostMemCtx>,
 ) -> Result<bool, sift_host::SiftError> {
     if cubes.is_null() {
         return Ok(false);
@@ -66,7 +51,7 @@ unsafe fn bind_cubes_rs(
         let u = mr.run;
         let cr = &*cubes;
         let mr_spec = mr.run.spec();
-        let spec = if !stored.is_null() { sift_preagg_stored_residual(stored, mr.run.spec()) } else { mr.run.spec() };
+        let spec = if let Some(st) = stored.as_ref() { stored_residual_inner(st, mr_spec)? } else { mr_spec };
         let rdim = if mr.range_dim >= 0 { ptr::from_ref(u.dim(mr.range_dim).as_raw()).cast() } else { ptr::null() };
         let implied = if !stored.is_null() {
             let imp = sift_pg_map_stored_implied_preds(
@@ -89,7 +74,7 @@ unsafe fn bind_cubes_rs(
             mr.range_leaf,
             u.npred(),
             (*u.raw()).vqual_exact,
-            bind_cx.cast(),
+            sift_pg_base::pg::mem::context_ptr(bind_cx).cast(),
         )? {
             return Ok(false);
         }
@@ -146,8 +131,7 @@ unsafe fn bind_cubes_rs(
             sift_agg_preagg_elem_bind_cube(
                 or,
                 cd,
-                u.preds().as_ptr(),
-                u.npred(),
+                u.preds(),
                 ptr::addr_of_mut!(try_pb.pbind).cast(),
                 mr.range_leaf,
                 mr.month_leaf,
@@ -185,7 +169,7 @@ unsafe fn bind_cubes_rs(
                 && bind_bins_rs(mr, or, cd, &mut try_pb, &mut aggs)?
             {
                 schema_ok = true;
-                let dicts_ok = sift_agg_preagg_dim_dicts(dict, cd, try_pb.dict.as_mut_ptr(), derived.cast())?;
+                let dicts_ok = sift_agg_preagg_dim_dicts(dict, cd, &mut try_pb.dict, derived.cast())?;
                 let inj_ok = if !dicts_ok {
                     false
                 } else if !mr.has_count_rows || mr.dim_ctx.kdim >= 0 {
@@ -197,8 +181,8 @@ unsafe fn bind_cubes_rs(
                         (*u.raw()).eev,
                         u.pipe().cast(),
                         ptr::addr_of!(try_pb.dict[try_pb.key_dim as usize].d).cast(),
-                        bind_cx.cast(),
-                        mr.keep.as_mut_ptr(),
+                        sift_pg_base::pg::mem::context_ptr(bind_cx).cast(),
+                        &mut mr.keep,
                     )?;
                     ok
                 };
@@ -281,7 +265,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
         let rec_in = record_in.as_ref();
         let dgen = rec_in.map_or(0, |r| r.link.derived_gen);
         let dict_gen = rec_in.map_or(0, |r| if (r.link.flags & SIFT_DERIVED_BASE_DICT_REF) == 0 { dgen } else { 0 });
-        let want_tag = sift_preagg_record_section(stored, record_in, or);
+        let want_tag = sift_preagg_record_section(stored.as_ref(), rec_in, or);
         let mut dict = *or;
         let rel = if !stored.is_null() { (*stored).index } else { or.rel() };
         let ce = if !stored.is_null() && rec_in.is_some() && dgen != 0 {
@@ -381,7 +365,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             || !map_bind_same_layout(&mr.layout, pp.as_ref());
         if need_rebind {
             if ce.is_null() {
-                sift_pg_map_mcxt_reset(mr.bcx, false);
+                sift_pg_map_mcxt_reset(mr.bcx.cast(), false);
                 mr.match_rows = MatchRows::EMPTY;
                 mr.pb.aggs = BoundAggs::EMPTY;
             }
@@ -405,10 +389,19 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 .iter()
                 .filter(|p| p.op == SIFT_COL_CMP_ISNULL || p.op == SIFT_COL_CMP_NOTNULL)
                 .count() as i32;
-            let schema_ok = bind_cubes_rs(mr, or, pp, derived, stored, &dict, n_nf_preds, bind_cx.cast())?;
+            let schema_ok = bind_cubes_rs(
+                mr,
+                or,
+                pp,
+                derived,
+                stored,
+                &dict,
+                n_nf_preds,
+                bind_cx.cast::<sift_abi::HostMemCtx>().as_ref(),
+            )?;
             if mr.pb.usable && !stored.is_null() {
                 let cd = &(*pp).cube[mr.pb.cube as usize];
-                (mr.pb.cd_att_bloom, mr.pb.cd_inputs) = map_cd_filter_rs(mr, or, stored, Some((cd, &mr.pb)))?;
+                (mr.pb.cd_att_bloom, mr.pb.cd_inputs) = map_cd_filter_rs(mr, or, &*stored, Some((cd, &mr.pb)))?;
             }
             if !schema_incompat.is_null()
                 && pp.as_ref().is_some_and(|p| p.hdr.ncubes > 0)
@@ -452,11 +445,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             }
             drop(_bind_old_mcxt.take());
         } else if !derived.is_null() && mr.pb.usable {
-            sift_agg_preagg_rebind_list_dicts(
-                ptr::addr_of!((*pp).cube[mr.pb.cube as usize]),
-                mr.pb.dict.as_mut_ptr(),
-                derived.cast(),
-            );
+            sift_agg_preagg_rebind_list_dicts(&(*pp).cube[mr.pb.cube as usize], &mut mr.pb.dict, derived.cast());
         }
         if mr.pb.usable && !pp.is_null() {
             resolve_key_eq_rs(mr, pp)?;

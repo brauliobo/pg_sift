@@ -104,7 +104,7 @@ pub(crate) fn mark_cube(used: &mut [u64], store: &CSiftF2Store, cd: &CSiftPreagg
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cd_mark_quals_and_filter(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     fact_quals: *mut sift_abi::PgList,
     stored_inputs: *const sift_abi::PgBitmapset,
     stored_att_bloom: u64,
@@ -116,7 +116,8 @@ pub(crate) unsafe fn cd_mark_quals_and_filter(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut attnos = [0i32; 256];
-        let natt = sift_pg_map_pull_quals_attnos(index, fact_quals.cast(), attnos.as_mut_ptr(), attnos.len() as i32)?;
+        let natt =
+            sift_pg_map_pull_quals_attnos(index.as_ptr(), fact_quals.cast(), attnos.as_mut_ptr(), attnos.len() as i32)?;
         if natt < 0 {
             return Ok(());
         }
@@ -135,8 +136,7 @@ pub(crate) unsafe fn cd_mark_quals_and_filter(
             }
         }
         let mut new_bloom = stored_att_bloom;
-        let filtered =
-            sift_pg_map_filter_inputs_bms(stored_inputs, store, used.as_ptr(), used.len() as i32, &mut new_bloom)?;
+        let filtered = sift_pg_map_filter_inputs_bms(stored_inputs, store, used, &mut new_bloom)?;
         *att_bloom_out = new_bloom;
         *inputs_out = filtered;
         Ok(())
@@ -145,13 +145,10 @@ pub(crate) unsafe fn cd_mark_quals_and_filter(
 pub(crate) unsafe fn map_cd_filter_rs(
     mr: &CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
-    stored: *const CSiftPreaggStored,
+    st: &CSiftPreaggStored,
     bound: Option<(&CSiftPreaggCubeDesc, &CMapBind)>,
 ) -> Result<(u64, *const sift_abi::PgBitmapset), sift_host::SiftError> {
     unsafe {
-        let Some(st) = stored.as_ref() else {
-            return Ok((0, ptr::null()));
-        };
         let unfiltered = (st.att_bloom, st.inputs);
         let u = mr.run;
         if st.inputs.is_null()
@@ -231,7 +228,7 @@ pub(crate) unsafe fn map_cd_filter_rs(
         }
         let (mut att_bloom, mut inputs) = unfiltered;
         cd_mark_quals_and_filter(
-            st.index,
+            &*st.index,
             mr.run.spec().fact_quals.cast(),
             st.inputs,
             st.att_bloom,

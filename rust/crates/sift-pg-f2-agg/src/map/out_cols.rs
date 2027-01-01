@@ -1,3 +1,4 @@
+use crate::common::set_batch_rows;
 use core::cell::Cell;
 use core::ffi::c_int;
 use sift_host::SiftError;
@@ -103,9 +104,4 @@ impl<'r> OutCols<'r> {
         unsafe { self.data[slot as usize].cast::<i64>().add(row).write_unaligned(value) }
         self.mark_valid(slot, row);
     }
-}
-pub(crate) unsafe fn set_batch_rows(vec: &mut CSiftVec, n: u32) -> Result<(), SiftError> {
-    assert!(n as usize <= VEC_LEN);
-    *vec = unsafe { CSiftVec::from_parts(CSiftVecParts { len: n as u16, ..vec.parts() }) }?;
-    Ok(())
 }

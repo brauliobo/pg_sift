@@ -147,7 +147,7 @@ pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
     pb: *const c_void,
     o: &GranuleOffer<'_>,
     gran: *mut c_void,
-    dead: *const u16,
+    dead: &[u16],
     ndead: c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -178,11 +178,10 @@ pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
             let ok = sift_f2e_pg_patch_collect_int_meas(
                 o,
                 attno,
-                dead,
-                ndead,
-                rows.as_mut_ptr(),
-                values.as_mut_ptr(),
-                isnull.as_mut_ptr(),
+                &dead[..ndead.max(0) as usize],
+                &mut rows,
+                &mut values,
+                &mut isnull,
                 &mut n,
             );
             if !ok {

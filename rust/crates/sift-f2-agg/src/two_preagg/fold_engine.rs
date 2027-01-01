@@ -7,6 +7,7 @@
 
 use crate::bound_agg::{BoundAgg, DistSource, group_aggs};
 use crate::two_preagg::par_reduce::{scale_f64_acc, scale_i128_parts};
+use sift_host::SiftError;
 
 pub(crate) const VEC_LEN: u32 = sift_vec::VEC_LEN as u32;
 
@@ -37,26 +38,24 @@ pub struct TwoAggDesc {
 
 /// Host callbacks provided by the C/FFI bridge for `two_preagg.c` / `two_preagg_par.c`.
 pub trait TwoFoldHost {
-    fn has_err(&self) -> bool;
-
     // ---- Batch lifecycle ----
-    fn batch_reset(&mut self);
-    fn emit_cells(&mut self, n: u32);
-    fn emit_dist_batch(&mut self, aggs: &[i32], n: u32);
+    fn batch_reset(&mut self) -> Result<(), SiftError>;
+    fn emit_cells(&mut self, n: u32) -> Result<(), SiftError>;
+    fn emit_dist_batch(&mut self, aggs: &[i32], n: u32) -> Result<(), SiftError>;
     fn clear_period_row(&mut self);
 
     // ---- Reduced group emission ----
-    fn copy_reduced_group(&mut self, g: u32, n: u32);
+    fn copy_reduced_group(&mut self, g: u32, n: u32) -> Result<(), SiftError>;
 
     // ---- Cell matching & expansion ----
     /// Matches cell `c`: sets `first_out` and returns `Some(cmatch)` if the cell survives.
     fn match_cell(&mut self, c: u32) -> Option<u32>;
     /// Attempts cached spine probe; returns `Some(count)` if cache hit, `None` if uncached.
-    fn spine_probe_cached(&mut self, c: u32) -> Option<u32>;
+    fn spine_probe_cached(&mut self, c: u32) -> Result<Option<u32>, SiftError>;
     /// Begins uncached spine probe for current cell/period/lookup state.
-    fn spine_probe_begin(&mut self, c: u32);
+    fn spine_probe_begin(&mut self, c: u32) -> Result<(), SiftError>;
     /// Advances uncached spine probe; returns `true` while a spine slot is active.
-    fn spine_probe_next(&mut self) -> bool;
+    fn spine_probe_next(&mut self) -> Result<bool, SiftError>;
     /// Sets current period row index `p` (0..cmatch).
     fn set_period_idx(&mut self, p: u32);
     /// Advances lookup iterator for the current cell; returns `true` if another lookup combo exists.
@@ -67,42 +66,37 @@ pub trait TwoFoldHost {
     // ---- Cell push operations ----
     /// Writes dimensions + accumulator (with lookup scaling) for cell `c` at batch slot `n`
     /// using cached spine match `spine_idx` (`u32::MAX` for uncached/no spine).
-    fn push_cell_row(&mut self, c: u32, spine_idx: u32, n: u32);
+    fn push_cell_row(&mut self, c: u32, spine_idx: u32, n: u32) -> Result<(), SiftError>;
     /// Writes `take` distinct values starting at `val_off` for cell `c` at batch slot `n`.
-    fn push_dist_chunk(&mut self, c: u32, spine_idx: u32, n: u32, val_off: u32, take: u32);
+    fn push_dist_chunk(&mut self, c: u32, spine_idx: u32, n: u32, val_off: u32, take: u32) -> Result<(), SiftError>;
 
     // ---- Distinct-fold helpers ----
-    fn dist_set_vtype(&mut self, vtype: u32);
+    fn dist_set_vtype(&mut self, vtype: u32) -> Result<(), SiftError>;
     fn dist_zone_const(&mut self, agg_j: usize) -> Option<i64>;
-    fn dist_prepare_list(&mut self, agg_j: usize) -> u32;
+    fn dist_prepare_list(&mut self, agg_j: usize) -> Result<u32, SiftError>;
     /// Prepares single dim/zone value for cell `c`; returns `false` if cell is skipped.
     fn dist_prep_scalar_cell(&mut self, c: u32, agg: &BoundAgg, has_bin: bool, zval: i64) -> bool;
     /// Prepares list values for `(cell c, dim d, bin b, cap)`; returns count of decoded values (0 = skip).
-    fn dist_prep_list_cell(&mut self, c: u32, d: i32, bin: i32, is_str: bool, cap: u32) -> u32;
+    fn dist_prep_list_cell(&mut self, c: u32, d: i32, bin: i32, is_str: bool, cap: u32) -> Result<u32, SiftError>;
 }
 
 /// Emits worker-reduced groups in `VEC_LEN`-sized batches (`two_preagg_emit_reduced`).
-pub fn run_emit_reduced<H: TwoFoldHost>(host: &mut H, ngroups: u32) {
+pub fn run_emit_reduced<H: TwoFoldHost>(host: &mut H, ngroups: u32) -> Result<(), SiftError> {
     let mut n = 0u32;
-    host.batch_reset();
+    host.batch_reset()?;
     for g in 0..ngroups {
-        if host.has_err() {
-            return;
-        }
-        host.copy_reduced_group(g, n);
+        host.copy_reduced_group(g, n)?;
         n += 1;
         if n == VEC_LEN {
-            host.emit_cells(n);
-            if host.has_err() {
-                return;
-            }
-            host.batch_reset();
+            host.emit_cells(n)?;
+            host.batch_reset()?;
             n = 0;
         }
     }
-    if n > 0 && !host.has_err() {
-        host.emit_cells(n);
+    if n > 0 {
+        host.emit_cells(n)?;
     }
+    Ok(())
 }
 
 /// Expands one matched cell across period rows, lookup chains, and spine matches,
@@ -115,127 +109,102 @@ fn expand_cell_matches<H: TwoFoldHost>(
     c: u32,
     cmatch: u32,
     mut n: u32,
-    mut push_one: impl FnMut(&mut H, u32, u32) -> u32,
-) -> u32 {
+    mut push_one: impl FnMut(&mut H, u32, u32) -> Result<u32, SiftError>,
+) -> Result<u32, SiftError> {
     if !has_spine {
         for p in 0..cmatch {
-            if host.has_err() {
-                return n;
-            }
             host.set_period_idx(p);
             loop {
-                if host.has_err() {
-                    return n;
-                }
-                n = push_one(host, u32::MAX, n);
-                if host.has_err() || !host.lookup_next() {
+                n = push_one(host, u32::MAX, n)?;
+                if !host.lookup_next() {
                     break;
                 }
             }
         }
-        return n;
+        return Ok(n);
     }
-    let pre_cached = if !spine_depends_expand { host.spine_probe_cached(c) } else { None };
+    let pre_cached = if !spine_depends_expand { host.spine_probe_cached(c)? } else { None };
     if let Some(0) = pre_cached {
-        return n;
+        return Ok(n);
     }
     for p in 0..cmatch {
-        if host.has_err() {
-            return n;
-        }
         host.set_period_idx(p);
         loop {
-            if host.has_err() {
-                return n;
-            }
             if let Some(pre_n) = pre_cached {
                 for m in 0..pre_n {
-                    n = push_one(host, m, n);
-                    if host.has_err() {
-                        return n;
-                    }
+                    n = push_one(host, m, n)?;
                 }
-            } else if let Some(mn) = host.spine_probe_cached(c) {
+            } else if let Some(mn) = host.spine_probe_cached(c)? {
                 for m in 0..mn {
-                    n = push_one(host, m, n);
-                    if host.has_err() {
-                        return n;
-                    }
+                    n = push_one(host, m, n)?;
                 }
             } else {
-                host.spine_probe_begin(c);
-                while !host.has_err() && host.spine_probe_next() {
-                    n = push_one(host, u32::MAX, n);
+                host.spine_probe_begin(c)?;
+                while host.spine_probe_next()? {
+                    n = push_one(host, u32::MAX, n)?;
                 }
             }
-            if host.has_err() || !host.lookup_next() {
+            if !host.lookup_next() {
                 break;
             }
         }
     }
-    n
+    Ok(n)
 }
 
 /// Folds all selected cells of a granule into `outer_group` (`two_preagg_fold_cells`).
-pub fn run_fold_cells<H: TwoFoldHost>(host: &mut H, sel: &[u32], has_period: bool) {
+pub fn run_fold_cells<H: TwoFoldHost>(host: &mut H, sel: &[u32], has_period: bool) -> Result<(), SiftError> {
     let mut n = 0u32;
     let has_spine = host.has_spine();
     let spine_depends_expand = has_spine && host.spine_depends_expand();
-    host.batch_reset();
+    host.batch_reset()?;
     for &c in sel {
-        if host.has_err() {
-            return;
-        }
         let Some(cmatch) = host.match_cell(c) else {
             continue;
         };
         n = expand_cell_matches(host, has_spine, spine_depends_expand, c, cmatch, n, |h, sp_idx, mut cur_n| {
-            h.push_cell_row(c, sp_idx, cur_n);
-            if h.has_err() {
-                return cur_n;
-            }
+            h.push_cell_row(c, sp_idx, cur_n)?;
             cur_n += 1;
             if cur_n == VEC_LEN {
-                h.emit_cells(cur_n);
-                if h.has_err() {
-                    return 0;
-                }
-                h.batch_reset();
+                h.emit_cells(cur_n)?;
+                h.batch_reset()?;
                 cur_n = 0;
             }
-            cur_n
-        });
+            Ok(cur_n)
+        })?;
     }
-    if n > 0 && !host.has_err() {
-        host.emit_cells(n);
+    if n > 0 {
+        host.emit_cells(n)?;
     }
     if has_period {
         host.clear_period_row();
     }
+    Ok(())
 }
 
-fn push_dist_values<H: TwoFoldHost>(host: &mut H, c: u32, sp_idx: u32, aggs: &[i32], nv: u32, mut n: u32) -> u32 {
+fn push_dist_values<H: TwoFoldHost>(
+    host: &mut H,
+    c: u32,
+    sp_idx: u32,
+    aggs: &[i32],
+    nv: u32,
+    mut n: u32,
+) -> Result<u32, SiftError> {
     let mut off = 0u32;
     let mut rem = nv;
-    while rem > 0 && !host.has_err() {
+    while rem > 0 {
         let take = rem.min(VEC_LEN - n);
-        host.push_dist_chunk(c, sp_idx, n, off, take);
-        if host.has_err() {
-            return n;
-        }
+        host.push_dist_chunk(c, sp_idx, n, off, take)?;
         off += take;
         rem -= take;
         n += take;
         if n == VEC_LEN {
-            host.emit_dist_batch(aggs, n);
-            if host.has_err() {
-                return 0;
-            }
-            host.batch_reset();
+            host.emit_dist_batch(aggs, n)?;
+            host.batch_reset()?;
             n = 0;
         }
     }
-    n
+    Ok(n)
 }
 
 /// Folds all `COUNT(DISTINCT)` aggregates of a granule (`two_preagg_fold_dist`).
@@ -247,7 +216,7 @@ pub fn run_fold_dist<H: TwoFoldHost>(
     has_period: bool,
     aggs: &[BoundAgg],
     has_bins: &[bool],
-) {
+) -> Result<(), SiftError> {
     let naggs = aggs.len();
     let has_spine = host.has_spine();
     let spine_depends_expand = has_spine && host.spine_depends_expand();
@@ -256,9 +225,6 @@ pub fn run_fold_dist<H: TwoFoldHost>(
     let mut bin_aggs = Vec::with_capacity(naggs);
 
     for j in 0..naggs {
-        if host.has_err() {
-            return;
-        }
         let agg = &aggs[j];
         if agg.dist == DistSource::None || seen[j] {
             continue;
@@ -271,18 +237,15 @@ pub fn run_fold_dist<H: TwoFoldHost>(
         } else {
             0
         };
-        host.dist_set_vtype(agg.vtype);
+        host.dist_set_vtype(agg.vtype)?;
         let same_bins = |k: usize| has_bins[k] == has_bins[j] && (!has_bins[j] || aggs[k].bin_mask == agg.bin_mask);
         let ngrp = group_aggs(j, &mut seen, &mut grp_aggs, |k| {
             aggs[k].same_values(agg) && (!agg.dist.is_scalar() || same_bins(k))
         });
         let DistSource::List(d) = agg.dist else {
-            host.batch_reset();
+            host.batch_reset()?;
             let mut n = 0u32;
             for &c in sel {
-                if host.has_err() {
-                    return;
-                }
                 let Some(cmatch) = host.match_cell(c) else {
                     continue;
                 };
@@ -291,48 +254,43 @@ pub fn run_fold_dist<H: TwoFoldHost>(
                 }
                 n = expand_cell_matches(host, has_spine, spine_depends_expand, c, cmatch, n, |h, sp_idx, cur_n| {
                     push_dist_values(h, c, sp_idx, &grp_aggs[..ngrp], 1, cur_n)
-                });
+                })?;
             }
-            if n > 0 && !host.has_err() {
-                host.emit_dist_batch(&grp_aggs[..ngrp], n);
+            if n > 0 {
+                host.emit_dist_batch(&grp_aggs[..ngrp], n)?;
             }
             continue;
         };
-        let cap = host.dist_prepare_list(j);
-        if host.has_err() {
-            return;
-        }
+        let cap = host.dist_prepare_list(j)?;
         for b in 0..nbins {
             bin_aggs.clear();
             bin_aggs.extend(grp_aggs[..ngrp].iter().filter(|&&k| bin_meas == 0 || aggs[k as usize].reads_bin(b)));
             if bin_aggs.is_empty() {
                 continue;
             }
-            host.batch_reset();
+            host.batch_reset()?;
             let mut n = 0u32;
             for &c in sel {
-                if host.has_err() {
-                    return;
-                }
                 let Some(cmatch) = host.match_cell(c) else {
                     continue;
                 };
-                let nv = host.dist_prep_list_cell(c, d, b as i32, agg.is_text(), cap);
-                if host.has_err() || nv == 0 {
+                let nv = host.dist_prep_list_cell(c, d, b as i32, agg.is_text(), cap)?;
+                if nv == 0 {
                     continue;
                 }
                 n = expand_cell_matches(host, has_spine, spine_depends_expand, c, cmatch, n, |h, sp_idx, cur_n| {
                     push_dist_values(h, c, sp_idx, &bin_aggs, nv, cur_n)
-                });
+                })?;
             }
-            if n > 0 && !host.has_err() {
-                host.emit_dist_batch(&bin_aggs, n);
+            if n > 0 {
+                host.emit_dist_batch(&bin_aggs, n)?;
             }
         }
     }
     if has_period {
         host.clear_period_row();
     }
+    Ok(())
 }
 
 /// Scales a slice of `TwoAcc` accumulators by lookup multiplicity `mult` (`two_preagg_scale_accs`).

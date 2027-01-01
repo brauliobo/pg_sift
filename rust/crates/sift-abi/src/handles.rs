@@ -96,6 +96,8 @@ opaque_handle!(
     SiftAggPipeBatch,
     SiftAggPipeGate,
     SiftAggPreagg,
+    SiftAggBoolQual,
+    SiftAggPinRun,
     SiftAggRangeSet,
     SiftAggRecFn,
     SiftAggRel,

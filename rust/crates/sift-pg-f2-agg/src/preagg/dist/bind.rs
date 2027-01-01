@@ -6,7 +6,7 @@ use crate::preagg::elem_month::{
     cal_start_date_inner, pag_date_month, pag_floor_div, pag_month_first_day,
 };
 use crate::preagg::scope::CSiftPreaggGroupHdr;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_f2_storage::host::GranuleOffer;
@@ -15,7 +15,7 @@ pub unsafe fn sift_agg_preagg_elem_bind_init(
     eb: *mut CSiftPreaggElemBind,
     spec: *const sift_abi::handles::SiftAggSpec,
     o: &GranuleOffer<'_>,
-    rdim: *const c_void,
+    rdim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     range_leaf: c_int,
     npred: c_int,
 ) -> Result<bool, sift_host::SiftError> {
@@ -37,6 +37,10 @@ pub unsafe fn sift_agg_preagg_elem_bind_init(
         if vqr.nexcl > 0 {
             ebr.excl_psets = crate::source::pred::sift_f2_pred_sets_new(ptr::null_mut(), vqr.nexcl);
         }
+        let ndpred = vqr.ndpred.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize;
+        if ndpred > 0 {
+            ebr.dpred_masks = alloc_typed::<CSiftPreaggDictMask>(ndpred, true)?;
+        }
         if !rdim.is_null() && !vqr.always_true {
             let rphys = o.leaf(range_leaf);
             ebr.vq_implied = if rphys >= 0 { sift_agg_preagg_vqual_implied(ebr.vq, rdim.cast(), rphys) } else { false };
@@ -56,7 +60,7 @@ pub fn sift_agg_preagg_cell_month(cd: &CSiftPreaggCubeDesc, grp: &CSiftPreaggGro
     }
 }
 pub unsafe fn cal_value_inner(
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
     dim: c_int,
     mut stride: i64,
@@ -66,11 +70,11 @@ pub unsafe fn cal_value_inner(
     out: &mut i64,
 ) -> bool {
     unsafe {
-        if cd.is_null() || grp.is_null() || dim < 0 {
+        if grp.is_null() || dim < 0 {
             return false;
         }
         let d = dim as usize;
-        let (kind, key) = ((*cd).dim_kind[d], (*grp).keys[d]);
+        let (kind, key) = (cd.dim_kind[d], (*grp).keys[d]);
         if stride == 0 {
             stride = SIFT_DATEBIN_MONTH;
         }
@@ -106,15 +110,12 @@ pub unsafe fn cal_value_inner(
     }
 }
 pub use self::cal_value_inner as sift_agg_preagg_cal_value;
-pub(crate) unsafe fn sift_agg_preagg_month_pred_verdict(p: *const SiftColPred, month_id: i32) -> ZoneVerdict {
-    if p.is_null() {
-        return ZoneVerdict::ZMaybe;
-    }
+pub(crate) unsafe fn sift_agg_preagg_month_pred_verdict(p: &SiftColPred, month_id: i32) -> ZoneVerdict {
     let lo = i64::from(pag_month_first_day(month_id));
     let hi = i64::from(pag_month_first_day(month_id + 1)) - 1;
-    let pr = unsafe { &*p };
-    let c = if pr.nvals > 0 && !pr.vals.is_null() { unsafe { (*pr.vals).v.i } } else { 0 };
-    match pr.op {
+
+    let c = if p.nvals > 0 && !p.vals.is_null() { unsafe { (*p.vals).v.i } } else { 0 };
+    match p.op {
         SIFT_COL_CMP_LT => {
             if hi < c {
                 ZoneVerdict::ZAll
@@ -154,54 +155,48 @@ pub(crate) unsafe fn sift_agg_preagg_month_pred_verdict(p: *const SiftColPred, m
         _ => ZoneVerdict::ZMaybe,
     }
 }
-pub unsafe fn sift_agg_preagg_find_cal_dim(
+pub fn sift_agg_preagg_find_cal_dim(
     o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     raw_leaf: c_int,
     phys_leaf: c_int,
     target_stride: i64,
     origin: i64,
     date_source: bool,
 ) -> c_int {
-    unsafe {
-        if cd.is_null() || phys_leaf < 0 {
-            return -1;
-        }
-        let cdr = &*cd;
-        let (mut best, mut best_rank) = (-1i32, 99i32);
-        for d in 0..usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS) {
-            let kind = cdr.dim_kind[d];
-            let rank = cal_dim_rank(kind);
-            if c_int::from(cdr.dim_leaf[d]) != phys_leaf || rank >= best_rank {
-                continue;
-            }
-            let ok = if kind == SIFT_PDIM_INT64 {
-                if raw_leaf >= 0 {
-                    let t = o.columns()[raw_leaf as usize].col_type;
-                    if date_source {
-                        t == SIFT_COLT_DATE
-                    } else {
-                        t == SIFT_COLT_TIMESTAMP || t == SIFT_COLT_TIMESTAMPTZ
-                    }
-                } else {
-                    date_source
-                }
-            } else if kind == SIFT_PDIM_MONTH {
-                date_source && origin == 0 && trunc_refines(SIFT_DATEBIN_MONTH, target_stride)
-            } else {
-                let stride = trunc_stride(kind);
-                stride != 0
-                    && trunc_is_date(kind) == date_source
-                    && trunc_refines(stride, target_stride)
-                    && (origin == 0 || (stride > 0 && target_stride > 0 && origin % stride == 0))
-            };
-            if ok {
-                best = d as i32;
-                best_rank = rank;
-            }
-        }
-        best
+    if phys_leaf < 0 {
+        return -1;
     }
+
+    let (mut best, mut best_rank) = (-1i32, 99i32);
+    for d in 0..usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS) {
+        let kind = cd.dim_kind[d];
+        let rank = cal_dim_rank(kind);
+        if c_int::from(cd.dim_leaf[d]) != phys_leaf || rank >= best_rank {
+            continue;
+        }
+        let ok = if kind == SIFT_PDIM_INT64 {
+            if raw_leaf >= 0 {
+                let t = o.columns()[raw_leaf as usize].col_type;
+                if date_source { t == SIFT_COLT_DATE } else { t == SIFT_COLT_TIMESTAMP || t == SIFT_COLT_TIMESTAMPTZ }
+            } else {
+                date_source
+            }
+        } else if kind == SIFT_PDIM_MONTH {
+            date_source && origin == 0 && trunc_refines(SIFT_DATEBIN_MONTH, target_stride)
+        } else {
+            let stride = trunc_stride(kind);
+            stride != 0
+                && trunc_is_date(kind) == date_source
+                && trunc_refines(stride, target_stride)
+                && (origin == 0 || (stride > 0 && target_stride > 0 && origin % stride == 0))
+        };
+        if ok {
+            best = d as i32;
+            best_rank = rank;
+        }
+    }
+    best
 }
 pub(super) fn vqual_cell_verdict(
     vq: &CSiftPreaggVqual,
@@ -235,9 +230,8 @@ pub(super) fn vqual_cell_verdict(
 }
 pub unsafe fn sift_agg_preagg_elem_bind_cube(
     o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
-    preds: *const SiftColPred,
-    npred: c_int,
+    cd: &CSiftPreaggCubeDesc,
+    preds: &[SiftColPred],
     pbind: *const CSiftPreaggPredBind,
     range_leaf: c_int,
     month_leaf: c_int,
@@ -245,32 +239,31 @@ pub unsafe fn sift_agg_preagg_elem_bind_cube(
     score_io: &mut c_int,
 ) {
     unsafe {
-        if cd.is_null() || pbind.is_null() || eb.is_null() {
+        if pbind.is_null() || eb.is_null() {
             return;
         }
-        let (or, cdr, pbr, ebr) = (o, &*cd, &*pbind, &mut *eb);
+        let (or, pbr, ebr) = (o, &*pbind, &mut *eb);
         let score = &mut *score_io;
         let target_stride = if ebr.cal_stride != 0 { ebr.cal_stride } else { SIFT_DATEBIN_MONTH };
         let date_source = if ebr.cal_stride != 0 { ebr.cal_date_source } else { true };
-        let ndims = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
-        let cols = or.columns().as_ptr();
-        for k in 0..npred.max(0) as usize {
+        let ndims = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
+        let cols = or.columns();
+        for (k, pk) in preds.iter().enumerate() {
             *ebr.pred_dim.add(k) = -1;
             let nf_set = *pbr.pred_nf_dim.add(k) >= 0;
             let implied = sift_f2e_pg_bms_is_member(k as c_int, pbr.implied);
             if nf_set || implied {
                 continue;
             }
-            let pk = preds.add(k);
-            let pcol = (*pk).col;
+            let pcol = pk.col;
             let leaf = or.leaf(pcol);
             let mut best_rank = 99i32;
             if leaf >= 0 {
-                let def = cols.add(pcol as usize);
+                let def = &cols[pcol as usize];
                 for d in 0..ndims {
-                    if c_int::from(cdr.dim_leaf[d]) == leaf {
-                        if sift_agg_preagg_pred_on_dim(def, pk, u32::from(cdr.dim_kind[d])) {
-                            let rank = cal_dim_rank(cdr.dim_kind[d]);
+                    if c_int::from(cd.dim_leaf[d]) == leaf {
+                        if sift_agg_preagg_pred_on_dim(def, pk, u32::from(cd.dim_kind[d])) {
+                            let rank = cal_dim_rank(cd.dim_kind[d]);
                             let cur = *ebr.pred_dim.add(k);
                             if cur < 0 || rank < best_rank {
                                 *ebr.pred_dim.add(k) = d as c_int;
@@ -283,17 +276,17 @@ pub unsafe fn sift_agg_preagg_elem_bind_cube(
             if *ebr.pred_dim.add(k) < 0 {
                 let mut partial_month = false;
                 if leaf >= 0 {
-                    let def = cols.add(pcol as usize);
+                    let def = &cols[pcol as usize];
                     for d in 0..ndims {
-                        if c_int::from(cdr.dim_leaf[d]) == leaf {
-                            if sift_agg_preagg_pred_partial_month_dim(def, pk, u32::from(cdr.dim_kind[d])) {
+                        if c_int::from(cd.dim_leaf[d]) == leaf {
+                            if sift_agg_preagg_pred_partial_month_dim(def, pk, u32::from(cd.dim_kind[d])) {
                                 partial_month = true;
                                 break;
                             }
                         }
                     }
                 }
-                let op = (*pk).op;
+                let op = pk.op;
                 *score += if partial_month {
                     50
                 } else if op == SIFT_COL_CMP_ISNULL || op == SIFT_COL_CMP_NOTNULL {
@@ -311,7 +304,7 @@ pub unsafe fn sift_agg_preagg_elem_bind_cube(
         };
         if range_leaf >= 0
             && (ebr.range_month_dim < 0
-                || (ebr.range_day_only && !is_date_day_dim(cdr.dim_kind[ebr.range_month_dim as usize])))
+                || (ebr.range_day_only && !is_date_day_dim(cd.dim_kind[ebr.range_month_dim as usize])))
         {
             *score += 50;
         }
@@ -340,11 +333,11 @@ pub unsafe fn sift_agg_preagg_elem_bind_cube(
                 let mut best_rank = 99i32;
                 ebr.excl_dim[k] = -1;
                 if leaf >= 0 {
-                    let def = cols.add(ep.col as usize);
+                    let def = &cols[ep.col as usize];
                     for d in 0..ndims {
-                        if c_int::from(cdr.dim_leaf[d]) == leaf {
-                            if sift_agg_preagg_pred_on_dim(def, ep, u32::from(cdr.dim_kind[d])) {
-                                let rank = cal_dim_rank(cdr.dim_kind[d]);
+                        if c_int::from(cd.dim_leaf[d]) == leaf {
+                            if sift_agg_preagg_pred_on_dim(def, ep, u32::from(cd.dim_kind[d])) {
+                                let rank = cal_dim_rank(cd.dim_kind[d]);
                                 if ebr.excl_dim[k] < 0 || rank < best_rank {
                                     ebr.excl_dim[k] = d as c_int;
                                     best_rank = rank;
@@ -373,7 +366,6 @@ pub unsafe fn sift_agg_preagg_elem_bind_cube(
 }
 pub unsafe fn sift_agg_preagg_elem_cal_ok(
     o: &GranuleOffer<'_>,
-    pcx: *mut HostMemCtx,
     month_leaf: c_int,
     pbind: *const CSiftPreaggPredBind,
     eb: *mut CSiftPreaggElemBind,
@@ -393,7 +385,7 @@ pub unsafe fn sift_agg_preagg_elem_cal_ok(
         }
         let phys = or.leaf(month_leaf);
         if !ebr.month_zones_done {
-            ebr.month_zones = sift_agg_preagg_read_zones(o, pcx, phys);
+            ebr.month_zones = sift_agg_preagg_read_zones(o, phys);
             ebr.month_zones_done = true;
         }
         if phys < 0 || ebr.month_zones.is_null() {

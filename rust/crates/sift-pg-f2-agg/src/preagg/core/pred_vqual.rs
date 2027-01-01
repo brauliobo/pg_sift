@@ -70,7 +70,7 @@ unsafe fn vq_arm_span(arm: *const CSiftPreaggQual, attno: &mut c_int, vartype: &
 unsafe fn vq_find_leaf(o: &GranuleOffer<'_>, attno: c_int, col_out: Option<&mut c_int>) -> Result<c_int, SiftError> {
     unsafe {
         let (or, mut idx_att) = (o, attno);
-        if rel_info(or.rel(), false)?.is_index {
+        if rel_info(or.rel().as_ref(), false)?.is_index {
             let found = pp_rel_attno(or.rel(), attno)?;
             if found < 0 {
                 return Ok(-1);
@@ -153,7 +153,7 @@ unsafe fn vq_compile_span_clause(
         Ok(true)
     }
 }
-unsafe fn vqual_compile_res(
+pub unsafe fn vqual_compile_inner(
     spec: *const CSiftAggSpec,
     o: &GranuleOffer<'_>,
 ) -> Result<*mut CSiftPreaggVqual, SiftError> {
@@ -242,17 +242,10 @@ unsafe fn vqual_compile_res(
         Ok(if lf < 0 { ptr::null_mut() } else { vq })
     }
 }
-pub unsafe fn vqual_compile_inner(
-    spec: *const CSiftAggSpec,
-    o: &GranuleOffer<'_>,
-    err: *mut sift_abi::SiftErrBuf,
-) -> *mut CSiftPreaggVqual {
-    unsafe { crate::common::or_err(err, vqual_compile_res(spec, o), ptr::null_mut()) }
-}
 pub unsafe fn sift_agg_preagg_vqual_compile(spec: *const CSiftAggSpec, o: &GranuleOffer<'_>) -> *mut CSiftPreaggVqual {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = vqual_compile_res(spec, o)?;
+            *out = vqual_compile_inner(spec, o)?;
             Ok(())
         })
     }
@@ -287,7 +280,7 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
     range_leaf: c_int,
     npred: c_int,
     vqual_exact: *const sift_abi::PgList,
-    pcx: *mut sift_abi::HostMemCtx,
+    _pcx: *mut sift_abi::HostMemCtx,
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
@@ -314,7 +307,7 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
                     if leaf < 0 {
                         return Ok(());
                     }
-                    let zones = sift_agg_preagg_read_zones(o, pcx.cast(), leaf);
+                    let zones = sift_agg_preagg_read_zones(o, leaf);
                     absent = pg_list_append_ptr(absent.cast(), crate::common::host_arg(zones)).cast();
                 }
             }

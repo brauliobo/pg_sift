@@ -4,7 +4,7 @@ use super::topn::{
     STOK_KEY_FRONTIER, STOK_PARTITION, TOP_OPS, TOPN_L0_SLAB, TopSrc, expand_partition, f64_order_i64, part_close,
     part_of, pending, push_granule,
 };
-use crate::common::{err_status, result_to_status};
+use crate::common::result_to_status;
 use crate::scan::fill::pg_scan::sift_pg_topn_phase_and_cap;
 use crate::source::table_arms::{
     f2agg_part_why, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_granule_begin,
@@ -21,7 +21,7 @@ use sift_f2_agg::agg_topn::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::CSiftTopNWinRow;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_base::pg::mem::alloc_typed_in;
@@ -82,7 +82,7 @@ pub(super) unsafe extern "C" fn top_expand_cb(src: *mut c_void, t: *mut c_void, 
                         })?;
                     }
                 }
-                part_close(s, stats)
+                part_close(s, &mut *stats)
             })();
             result_to_status(eb, res)
         });
@@ -111,7 +111,7 @@ pub(super) unsafe extern "C" fn top_frontier_next_cb(src: *mut c_void, t: *mut c
         });
     }
 }
-unsafe fn drop_worse_than_theta(s: &TopSrc, t: *mut c_void, g: &CF2AggGran, cand: *mut u64) -> u32 {
+unsafe fn drop_worse_than_theta(s: &TopSrc, t: *mut c_void, g: &CF2AggGran, cand: &mut [u64]) -> u32 {
     unsafe {
         let (mut th, mut th_null) = (0i64, false);
         if !sift_tourn_theta(t, &mut th, &mut th_null) {
@@ -121,7 +121,7 @@ unsafe fn drop_worse_than_theta(s: &TopSrc, t: *mut c_void, g: &CF2AggGran, cand
         let o = s.spec.order[0];
         let strict = s.spec.nkeys == 1 && !s.spec.with_ties;
         let nu = g.n.max(0) as usize;
-        let csl = opt_slice_mut(cand, nu.div_ceil(64));
+        let csl = &mut *cand;
         let nsl = opt_slice(v.isnull, nu);
         let pruned = if th_null {
             drop_worse_than_theta_null(csl, nsl, nu, o.nulls_first, strict)
@@ -135,14 +135,14 @@ unsafe fn drop_worse_than_theta(s: &TopSrc, t: *mut c_void, g: &CF2AggGran, cand
     }
 }
 unsafe fn vet_granule(
-    c: *mut CF2AggCtx,
-    p: *const CF2AggPart,
+    c: &mut CF2AggCtx,
+    p: &CF2AggPart,
     tid: *const u64,
     n: c_int,
     mask: *mut u64,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let why = f2agg_part_why(c, p);
+        let why = f2agg_part_why(c, Some(p));
         let mut total = 0u32;
         if why == SIFT_VET_NONE {
             return Ok(crate::guard::opt_slice(mask, (n.max(0) as usize).div_ceil(64))
@@ -235,7 +235,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                 let mut g = CF2AggGran::default();
                 let mut pass: *mut u64 = ptr::null_mut();
                 if c_int::from(tk.kind) == TOPN_L0_SLAB {
-                    let Some(plan) = crate::views::PlanView::from_raw((*s.c).plan) else {
+                    let Some(plan) = crate::views::PlanView::from_optional((*s.c).plan.as_ref()) else {
                         return Ok(());
                     };
                     let slot = tk.part_slot as usize;
@@ -243,8 +243,8 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                     let px = pending(s, slot)?;
                     if let Some(part_e) = plan.partition(slot) {
                         if let Some(gran) = sift_r3_rs_f2agg_slab(
-                            s.c,
-                            ptr::from_ref(part_e),
+                            &mut *s.c,
+                            &part_e,
                             l0_head,
                             px,
                             false,
@@ -253,11 +253,22 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                             g = gran;
                         }
                     }
-                    let _ = drop_worse_than_theta(s, t, &g, g.live);
+                    let _ = drop_worse_than_theta(
+                        s,
+                        t,
+                        &g,
+                        sift_pg_base::guard::opt_slice_mut(g.live, ((&g).n.max(0) as usize).div_ceil(64)),
+                    );
                     let nu = g.n.max(0) as usize;
                     if live_rows_collect(opt_slice(g.live, nu.div_ceil(64)), nu, None, SIFT_POINT_ROWS_MAX) > 0 {
                         pass = alloc_typed_in::<u64>(s.gcx, nu.div_ceil(64).max(1), false)?.cast();
-                        if eval_rows_impl(&mut *s.ev, &g, g.live, pass)? == 0 {
+                        if eval_rows_impl(
+                            &mut *s.ev,
+                            &g,
+                            sift_pg_base::guard::opt_slice(g.live, ((&g).n.max(0) as usize).div_ceil(64)),
+                            sift_pg_base::guard::opt_slice_mut(pass, ((&g).n.max(0) as usize).div_ceil(64)),
+                        )? == 0
+                        {
                             pass = ptr::null_mut();
                         }
                     }
@@ -274,7 +285,15 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                     let (mut th, mut th_null) = (0i64, false);
                     if nlive > 0 && sift_tourn_theta(t, &mut th, &mut th_null) {
                         sift_r3_rs_f2agg_granule_views_rows(&*s.c, &mut st, &s.key_leaf[..1], ptr::null(), 0)?;
-                        nlive -= drop_worse_than_theta(s, t, &st.gran, st.gran.live);
+                        nlive -= drop_worse_than_theta(
+                            s,
+                            t,
+                            &st.gran,
+                            sift_pg_base::guard::opt_slice_mut(
+                                st.gran.live,
+                                ((&st.gran).n.max(0) as usize).div_ceil(64),
+                            ),
+                        );
                     }
                     if nlive > 0 {
                         let mut arows = [0u16; SIFT_POINT_ROWS_MAX];
@@ -289,11 +308,16 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
                             )?;
                         }
                         pass = alloc_typed_in::<u64>(s.gcx, nu.div_ceil(64).max(1), false)?.cast();
-                        let mut npass = eval_rows_impl(&mut *s.ev, &st.gran, st.gran.live, pass)?;
+                        let mut npass = eval_rows_impl(
+                            &mut *s.ev,
+                            &st.gran,
+                            sift_pg_base::guard::opt_slice(st.gran.live, ((&st.gran).n.max(0) as usize).div_ceil(64)),
+                            sift_pg_base::guard::opt_slice_mut(pass, ((&st.gran).n.max(0) as usize).div_ceil(64)),
+                        )?;
                         if npass > 0 && !had_tid {
                             let (rptr, rcnt, _) = sparse_rows(pass, nu, npass, &mut arows);
                             sift_r3_rs_f2agg_granule_tids_rows(&*s.c, &mut st, rptr, rcnt)?;
-                            npass = vet_granule(s.c, s.current.part, st.gran.tid, st.gran.n, pass)?;
+                            npass = vet_granule(&mut *s.c, &*s.current.part, st.gran.tid, st.gran.n, pass)?;
                         }
                         if npass > 0 {
                             let (rptr, rcnt, sp) = sparse_rows(pass, nu, npass, &mut arows);
@@ -343,9 +367,9 @@ pub(super) unsafe extern "C" fn top_fetch_cb(
     let mut ok = false;
     unsafe {
         let s = src.cast::<TopSrc>();
-        pg_global::call(|eb| {
-            sift_r3_rs_f2agg_fetch((*s).c.cast(), (*w).tid, attnos, n, values, isnull, &mut ok, eb);
-            err_status(eb)
+        pg_global::result(|| {
+            ok = sift_r3_rs_f2agg_fetch(&mut *(*s).c.cast(), (*w).tid, attnos, n, values, isnull)?;
+            Ok(())
         });
     }
     ok
@@ -353,10 +377,11 @@ pub(super) unsafe extern "C" fn top_fetch_cb(
 pub(super) unsafe extern "C" fn top_close_cb(src: *mut c_void) {
     unsafe {
         let s = src.cast::<TopSrc>();
-        pg_global::call(|eb| {
-            sift_r3_rs_f2agg_end((*s).c.cast(), eb);
-            crate::leaf::pg_context::sift_f2as_pg_mcxt_delete((*s).cx, eb);
-            err_status(eb)
+        pg_global::result(|| {
+            crate::common::closed(
+                sift_r3_rs_f2agg_end(&mut *(*s).c.cast()),
+                crate::common::call_eb(|eb| crate::leaf::pg_context::sift_f2as_pg_mcxt_delete((*s).cx, eb)),
+            )
         });
     }
 }

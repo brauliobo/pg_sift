@@ -2,21 +2,21 @@ use super::decode::{
     ColPlan, DecodedCol, DecodedElem, ElemPlan, TargetVal, build_col_plan, col_matches, decode_col,
     get_or_open_lookup_cache, read_col_nulls, resolve_target, str_cell_bytes,
 };
-use crate::common::{err_failed, sift_f2agg_mcxt_create};
+use crate::common::sift_f2agg_mcxt_create;
 use crate::consts::{
     SIFT_DERIVED_LEAF_BASE, SIFT_GVIS_HEAP, SIFT_GVIS_SETTLED, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64,
 };
 use crate::leaf::pg::{CSiftLazyGranule, key_row_present};
 use crate::leaf::pg_context::{sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open};
 use crate::preagg::elem_month::{CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
-use crate::two::core::abi::{CTwoPreaggCtx, NullSubBinOverride, TWO_MAX_AGGS, alloc_typed_mcxt, pag_group};
+use crate::two::core::abi::{CTwoPreaggCtx, NullSubBinOverride, TWO_MAX_AGGS, pag_group};
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_abi::HostLookupCache;
 use sift_abi::col::{
     SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_NOTNULL, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
 };
 use sift_abi::ffi::CSiftArrayLayout;
-use sift_abi::{HostLookupCache, SiftErrBuf};
 use sift_f2_agg::preagg::live_engine::SIFT_PDIM_DICT32;
 use sift_f2_agg::two_preagg::comp_exec::{
     NullSubFactAvg, NullSubOverrideDisposition, classify_null_sub_exact_count, null_sub_review_in_a_minus_b,
@@ -55,21 +55,17 @@ pub(super) struct ResolveAmbiguousArgs<'a0, 'a1> {
     pub(super) subtract: bool,
     pub(super) ambig: &'a1 [AmbigCell],
     pub(super) zmask: *mut u64,
-    pub(super) err: *mut SiftErrBuf,
 }
 
 pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
-    ResolveAmbiguousArgs { ctx, o: offer, cd, gran, sub_dim, subtract, ambig, zmask, err }: ResolveAmbiguousArgs<
-        '_,
-        '_,
-    >,
-) -> bool {
+    ResolveAmbiguousArgs { ctx, o: offer, cd, gran, sub_dim, subtract, ambig, zmask }: ResolveAmbiguousArgs<'_, '_>,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if subtract || ambig.is_empty() {
-            return false;
+            return Ok(false);
         }
         let (Some(gd), Some(sch)) = (offer.gd(), offer.schema()) else {
-            return false;
+            return Ok(false);
         };
         if offer.rel().is_null()
             || offer.part().is_null()
@@ -79,18 +75,18 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             || offer.has_patch()
             || offer.is_remapped()
         {
-            return false;
+            return Ok(false);
         }
         let cdr = &*cd;
         if cdr.bin_meas == 0 || usize::from(cdr.bin_meas) > usize::from(cdr.nmeasures) {
-            return false;
+            return Ok(false);
         }
         let bin_m = usize::from(cdr.bin_meas) - 1;
         let require_nonnull = if ctx.pb.nn_meas >= 0 {
             if ctx.pb.nn_meas as usize == bin_m {
                 true
             } else {
-                return false;
+                return Ok(false);
             }
         } else {
             false
@@ -99,7 +95,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
         let is_float_meas = mk == SIFT_PMEAS_F4 || mk == SIFT_PMEAS_F8;
         let is_int_meas = mk == SIFT_PMEAS_INT64 || mk == SIFT_PMEAS_NUM64;
         if !is_float_meas && !is_int_meas {
-            return false;
+            return Ok(false);
         }
         let meas_leaf = c_int::from(cdr.meas_leaf[bin_m]);
         let dlp = ctx.pb.derived;
@@ -117,7 +113,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             || sift_f2_exc_has(ctx.pb.pbind.exc.cast(), ctx.pb.pbind.nexc, offer.g(), group_leaf)
             || sift_f2_exc_has(ctx.pb.pbind.exc.cast(), ctx.pb.pbind.nexc, offer.g(), meas_leaf)
         {
-            return false;
+            return Ok(false);
         }
 
         let cnd = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
@@ -131,11 +127,11 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             let dk = cdr.dim_kind[d];
             if dleaf >= SIFT_DERIVED_LEAF_BASE {
                 if dlp.is_null() || dk != SIFT_PDIM_DICT32 {
-                    return false;
+                    return Ok(false);
                 }
                 let out_idx = usize::from(dleaf - SIFT_DERIVED_LEAF_BASE);
                 if out_idx >= 2 {
-                    return false;
+                    return Ok(false);
                 }
                 has_derived_dims = true;
                 if d == sub_dim {
@@ -146,11 +142,11 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             }
             let leaf = c_int::from(dleaf);
             if leaf < 0 || leaf >= sch.ncols_raw() {
-                return false;
+                return Ok(false);
             }
             let col_def = &*sch.cols_ptr().add(leaf as usize);
             let Some(plan) = build_col_plan(d, leaf, dk, col_def.store) else {
-                return false;
+                return Ok(false);
             };
             if i32::from(col_def.parent) == group_leaf {
                 if d == sub_dim {
@@ -159,13 +155,13 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                 elem_plans.push(ElemPlan::Col(plan));
             } else {
                 if d == sub_dim {
-                    return false;
+                    return Ok(false);
                 }
                 scalar_plans.push(plan);
             }
         }
         let Some(sub_elem_pos) = sub_elem_idx else {
-            return false;
+            return Ok(false);
         };
 
         let (fk_leaf, bypass_leaf, bypass_store, raw_leaves, n_out, lk_relid, lk_key1) = if has_derived_dims {
@@ -189,7 +185,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                 || (raw[1] >= 0 && exc_has(raw[1]))
                 || (byp >= 0 && exc_has(byp))
             {
-                return false;
+                return Ok(false);
             }
             let bstore = if byp >= 0 { (*sch.cols_ptr().add(byp as usize)).store } else { 0 };
             (fk, byp, bstore, raw, nout, lrel, key1)
@@ -205,7 +201,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             let mut st = Vec::with_capacity(scalar_plans.len());
             for &sp in &scalar_plans {
                 let Some(tv) = resolve_target(sp.dim(), sp.is_str(), grp, &ctx.pb.dict) else {
-                    return false;
+                    return Ok(false);
                 };
                 st.push(tv);
             }
@@ -222,7 +218,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                     ElemPlan::DerivedStr { dim, .. } => (dim, true),
                 };
                 let Some(tv) = resolve_target(dim, is_str, grp, &ctx.pb.dict) else {
-                    return false;
+                    return Ok(false);
                 };
                 et.push(tv);
             }
@@ -262,19 +258,25 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
 
         let list_bind = ctx.list_bind;
         let bin_masks = ctx.pb.aggs.map(|agg| agg.bin_mask);
-        let tmp_cx = sift_f2agg_mcxt_create(ptr::null_mut(), c"sift null sub resolve".as_ptr(), err);
-        if tmp_cx.is_null() || err_failed(err) {
-            return false;
-        }
+        let tmp_cx = crate::common::call_eb(|eb| {
+            sift_f2agg_mcxt_create(ptr::null_mut(), c"sift null sub resolve".as_ptr(), eb)
+        })?;
         let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp_cx);
         let mut out_overrides: Vec<NullSubBinOverride> = Vec::new();
-        let ok = (|| -> bool {
+        let ok = (|| -> Result<bool, sift_host::SiftError> {
             let mut lg = CSiftLazyGranule::default();
             let mut gv = [0u8; 64];
-            sift_f2as_pg_lazy_gran_open(offer.rel(), offer.part(), offer.g(), gd, &mut lg, gv.as_mut_ptr().cast(), err);
-            if err_failed(err) {
-                return false;
-            }
+            crate::common::call_eb(|eb| {
+                sift_f2as_pg_lazy_gran_open(
+                    offer.rel(),
+                    offer.part(),
+                    offer.g(),
+                    gd,
+                    &mut lg,
+                    gv.as_mut_ptr().cast(),
+                    eb,
+                )
+            })?;
             let mut chunks: Vec<c_int> = Vec::with_capacity(16);
             chunks.push(group_leaf + 1);
             chunks.push(meas_leaf + 1);
@@ -301,36 +303,33 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             }
             chunks.sort_unstable();
             chunks.dedup();
-            sift_f2as_pg_lazy_gran_load(offer.rel(), &mut lg, chunks.as_ptr(), chunks.len() as c_int, err);
-            if err_failed(err) {
-                return false;
-            }
+            crate::common::call_eb(|eb| {
+                sift_f2as_pg_lazy_gran_load(offer.rel(), &mut lg, chunks.as_ptr(), chunks.len() as c_int, eb)
+            })?;
             let nrows = usize::from(lg.gd.nrows);
             if nrows == 0 {
-                return false;
+                return Ok(false);
             }
 
             let mut layout = CSiftArrayLayout::default();
             let mut layout_ok = false;
-            if sift_r3_granule_array_layout_valid(
+            sift_r3_granule_array_layout_valid(
                 gv.as_ptr().cast(),
                 group_leaf,
                 ptr::addr_of_mut!(layout).cast(),
                 ptr::null_mut(),
                 &mut layout_ok,
-            )
-            .is_err()
-                || !layout_ok
-            {
-                return false;
+            )?;
+            if !layout_ok {
+                return Ok(false);
             }
             let n_elems = layout.n_elems as usize;
             let offsets = opt_slice(layout.offsets, nrows + 1);
 
             let mut decoded_scalars: Vec<DecodedCol> = Vec::with_capacity(scalar_plans.len());
             for &sp in &scalar_plans {
-                let Some(dc) = decode_col(gv.as_ptr(), sp, nrows, false) else {
-                    return false;
+                let Some(dc) = decode_col(&gv, sp, nrows, false)? else {
+                    return Ok(false);
                 };
                 decoded_scalars.push(dc);
             }
@@ -338,8 +337,8 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             let mut decoded_null_preds: Vec<(Vec<bool>, bool)> = Vec::with_capacity(null_pred_plans.len());
             for &(leaf, store, want_null) in &null_pred_plans {
                 let mut isnull = vec![false; nrows];
-                if !read_col_nulls(gv.as_ptr(), leaf, store, nrows, &mut isnull) {
-                    return false;
+                if !read_col_nulls(&gv, leaf, store, nrows, &mut isnull)? {
+                    return Ok(false);
                 }
                 decoded_null_preds.push((isnull, want_null));
             }
@@ -363,32 +362,23 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             }
             let total_matched_rows: usize = cell_rows.iter().map(Vec::len).sum();
             if !any_row_matched || n_elems == 0 || total_matched_rows > MAX_AMBIG_ROWS {
-                return false;
+                return Ok(false);
             }
 
             let mut meas_len = 0i32;
-            if sift_rs_granule_chunk_len(gv.as_ptr().cast(), meas_leaf, &mut meas_len).is_err()
-                || meas_len as usize != n_elems
-            {
-                return false;
+            sift_rs_granule_chunk_len(gv.as_ptr().cast(), meas_leaf, &mut meas_len)?;
+            if meas_len as usize != n_elems {
+                return Ok(false);
             }
             let mut meas_f8: Vec<f64> = Vec::new();
             let mut meas_i64: Vec<i64> = Vec::new();
             let mut meas_null = vec![false; n_elems];
             if is_float_meas {
                 meas_f8.resize(n_elems, 0.0);
-                if sift_rs_granule_f8(gv.as_ptr().cast(), meas_leaf, meas_f8.as_mut_ptr(), meas_null.as_mut_ptr())
-                    .is_err()
-                {
-                    return false;
-                }
+                sift_rs_granule_f8(gv.as_ptr().cast(), meas_leaf, meas_f8.as_mut_ptr(), meas_null.as_mut_ptr())?;
             } else {
                 meas_i64.resize(n_elems, 0);
-                if sift_rs_granule_ints(gv.as_ptr().cast(), meas_leaf, meas_i64.as_mut_ptr(), meas_null.as_mut_ptr())
-                    .is_err()
-                {
-                    return false;
-                }
+                sift_rs_granule_ints(gv.as_ptr().cast(), meas_leaf, meas_i64.as_mut_ptr(), meas_null.as_mut_ptr())?;
             }
 
             let mut decoded_elems: Vec<DecodedElem> = Vec::with_capacity(elem_plans.len());
@@ -398,8 +388,8 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                         decoded_elems.push(DecodedElem::Derived(out_idx));
                     }
                     ElemPlan::Col(cp) => {
-                        let Some(dc) = decode_col(gv.as_ptr(), cp, n_elems, true) else {
-                            return false;
+                        let Some(dc) = decode_col(&gv, cp, n_elems, true)? else {
+                            return Ok(false);
                         };
                         decoded_elems.push(DecodedElem::Col(dc));
                     }
@@ -413,22 +403,17 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             if has_derived_dims {
                 fk_vals.resize(nrows, 0);
                 fk_null.resize(nrows, false);
-                if sift_rs_granule_ints(gv.as_ptr().cast(), fk_leaf, fk_vals.as_mut_ptr(), fk_null.as_mut_ptr())
-                    .is_err()
-                {
-                    return false;
-                }
+                sift_rs_granule_ints(gv.as_ptr().cast(), fk_leaf, fk_vals.as_mut_ptr(), fk_null.as_mut_ptr())?;
                 if bypass_leaf >= 0 {
                     let mut bnull = vec![false; nrows];
-                    if !read_col_nulls(gv.as_ptr(), bypass_leaf, bypass_store, nrows, &mut bnull) {
-                        return false;
+                    if !read_col_nulls(&gv, bypass_leaf, bypass_store, nrows, &mut bnull)? {
+                        return Ok(false);
                     }
                     let mut btags = vec![0u8; nrows];
                     let mut ntags = 0i32;
-                    if sift_rs_granule_tags(gv.as_ptr().cast(), bypass_leaf, btags.as_mut_ptr(), &mut ntags).is_err()
-                        || ntags as usize != nrows
-                    {
-                        return false;
+                    sift_rs_granule_tags(gv.as_ptr().cast(), bypass_leaf, btags.as_mut_ptr(), &mut ntags)?;
+                    if ntags as usize != nrows {
+                        return Ok(false);
                     }
                     row_bypass = bnull.iter().zip(btags.iter()).map(|(&nul, &tg)| key_row_present(nul, tg)).collect();
                 }
@@ -437,9 +422,9 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                         continue;
                     }
                     let Some(DecodedCol::Str(cells)) =
-                        decode_col(gv.as_ptr(), ColPlan::Str { dim: 0, leaf: rl }, n_elems, true)
+                        decode_col(&gv, ColPlan::Str { dim: 0, leaf: rl }, n_elems, true)?
                     else {
-                        return false;
+                        return Ok(false);
                     };
                     raw_cols[i] = cells;
                 }
@@ -466,9 +451,9 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                     let mut attr_len: u32 = 0;
                     if has_derived_dims && !bypass && lk_relid != 0 && !fk_null[row] {
                         if lookup_cache.is_null() {
-                            lookup_cache = get_or_open_lookup_cache(list_bind, dlp, offer, &mut *err);
-                            if lookup_cache.is_null() || err_failed(err) {
-                                return false;
+                            lookup_cache = get_or_open_lookup_cache(list_bind, dlp, offer)?;
+                            if lookup_cache.is_null() {
+                                return Ok(false);
                             }
                         }
                         let mut attr_ptr = ptr::null();
@@ -477,7 +462,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                             fk_vals[row],
                             &mut attr_ptr,
                         ) {
-                            return false;
+                            return Ok(false);
                         }
                         if !attr_ptr.is_null() {
                             let hdr = attr_ptr.cast::<DerivedStrHdr>();
@@ -509,9 +494,9 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                                 }
                             } else if !attr_p.is_null() && !r0.isnull && (lk_key1 == 0 || !r1.isnull) {
                                 if lookup_cache.is_null() {
-                                    lookup_cache = get_or_open_lookup_cache(list_bind, dlp, offer, &mut *err);
-                                    if lookup_cache.is_null() || err_failed(err) {
-                                        return false;
+                                    lookup_cache = get_or_open_lookup_cache(list_bind, dlp, offer)?;
+                                    if lookup_cache.is_null() {
+                                        return Ok(false);
                                     }
                                 }
                                 let lkey = CPdlLookupKey {
@@ -536,7 +521,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                                 );
                                 if !entry.is_null() {
                                     if (*entry).invalid {
-                                        return false;
+                                        return Ok(false);
                                     }
                                     for (oi, slot) in derived_out.iter_mut().enumerate().take(n_out.min(2)) {
                                         let op = (*entry).out[oi];
@@ -626,7 +611,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                 }
 
                 if check_fcnt0 != ac.fcnt0 || check_bins0 != ac.bins0 || check_n1 != ac.n1 || check_bins1 != ac.bins1 {
-                    return false;
+                    return Ok(false);
                 }
 
                 let mut zm_add = 0u64;
@@ -656,24 +641,18 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             for (cell, zm_add) in zmask_updates {
                 *zmask.add(cell as usize) |= zm_add;
             }
-            true
+            Ok(true)
         })();
-
         drop(_old_cx_mcxt);
-        crate::leaf::pg_context::sift_f2as_pg_mcxt_delete(tmp_cx, err);
-        if !ok || err_failed(err) {
-            return false;
+        if !crate::common::closed(ok, sift_pg_base::pg::mcxt::host_mcxt_delete(tmp_cx))? {
+            return Ok(false);
         }
         if !out_overrides.is_empty() {
-            let ov_ptr =
-                alloc_typed_mcxt::<NullSubBinOverride>(ptr::null_mut(), out_overrides.len(), 0, false, &mut *err);
-            if ov_ptr.is_null() || err_failed(err) {
-                return false;
-            }
+            let ov_ptr = sift_pg_base::pg::mem::alloc_typed::<NullSubBinOverride>(out_overrides.len(), false)?;
             sift_pg_base::guard::copy_opt(out_overrides.as_ptr(), ov_ptr, out_overrides.len());
             ctx.null_sub_overrides = ov_ptr;
             ctx.null_sub_noverrides = out_overrides.len() as u32;
         }
-        true
+        Ok(true)
     }
 }

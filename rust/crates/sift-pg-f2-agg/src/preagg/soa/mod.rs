@@ -123,21 +123,22 @@ unsafe fn dict_lookup_code(d: &CSiftGranuleDict, s: *const c_char, slen: u32) ->
     }
 }
 pub unsafe fn sift_agg_preagg_apply_pred_bound(
-    cd: *const CSiftPreaggCubeDesc,
+    cd: Option<&CSiftPreaggCubeDesc>,
     dicts: *const CSiftKeyDict,
     d: c_int,
-    p: *const SiftColPred,
+    p: &SiftColPred,
     spec: *mut SiftPreaggReadSpec,
 ) {
-    if cd.is_null() || p.is_null() || spec.is_null() || d < 0 || (d as usize) >= SIFT_PREAGG_MAX_DIMS {
+    let Some(cd) = cd else { return };
+    if spec.is_null() || d < 0 || (d as usize) >= SIFT_PREAGG_MAX_DIMS {
         return;
     }
     let du = d as usize;
-    let (cdr, pr, spr) = unsafe { (&*cd, &*p, &mut *spec) };
-    let kind = cdr.dim_kind[du];
+    let spr = unsafe { &mut *spec };
+    let kind = cd.dim_kind[du];
     let uns = pag_dim_unsigned(kind);
     let b = &mut spr.dim_bound[du];
-    if pr.op == SIFT_COL_CMP_ISNULL {
+    if p.op == SIFT_COL_CMP_ISNULL {
         spr.bound_mask |= 1u16 << du;
         if kind == SIFT_PDIM_NULLFLAG {
             tighten_bound(b, true, true, 0, true, 0);
@@ -146,7 +147,7 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
         }
         return;
     }
-    if pr.op == SIFT_COL_CMP_NOTNULL {
+    if p.op == SIFT_COL_CMP_NOTNULL {
         spr.bound_mask |= 1u16 << du;
         if kind == SIFT_PDIM_NULLFLAG {
             tighten_bound(b, true, true, 1, true, 1);
@@ -156,21 +157,21 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
         return;
     }
     if kind == SIFT_PDIM_INT64 || (trunc_stride(kind) != 0 && !trunc_is_date(kind)) {
-        match pr.op {
-            SIFT_COL_CMP_EQ if pr.nvals >= 1 => {
-                let v = unsafe { (*pr.vals).v.i };
+        match p.op {
+            SIFT_COL_CMP_EQ if p.nvals >= 1 => {
+                let v = unsafe { (*p.vals).v.i };
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 tighten_bound(b, false, true, v, true, v);
             }
-            SIFT_COL_CMP_GE if pr.nvals >= 1 => {
-                let v = unsafe { (*pr.vals).v.i };
+            SIFT_COL_CMP_GE if p.nvals >= 1 => {
+                let v = unsafe { (*p.vals).v.i };
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 tighten_bound(b, false, true, v, false, 0);
             }
-            SIFT_COL_CMP_GT if pr.nvals >= 1 => {
-                let v = unsafe { (*pr.vals).v.i };
+            SIFT_COL_CMP_GT if p.nvals >= 1 => {
+                let v = unsafe { (*p.vals).v.i };
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 if v < i64::MAX {
@@ -179,14 +180,14 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
                     tighten_bound(b, false, true, 1, true, 0);
                 }
             }
-            SIFT_COL_CMP_LE if pr.nvals >= 1 => {
-                let v = unsafe { (*pr.vals).v.i };
+            SIFT_COL_CMP_LE if p.nvals >= 1 => {
+                let v = unsafe { (*p.vals).v.i };
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 tighten_bound(b, false, false, 0, true, v);
             }
-            SIFT_COL_CMP_LT if pr.nvals >= 1 => {
-                let v = unsafe { (*pr.vals).v.i };
+            SIFT_COL_CMP_LT if p.nvals >= 1 => {
+                let v = unsafe { (*p.vals).v.i };
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 if v > i64::MIN {
@@ -198,10 +199,10 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
             SIFT_COL_CMP_IN => {
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
-                if pr.nvals <= 0 || pr.vals.is_null() {
+                if p.nvals <= 0 || p.vals.is_null() {
                     tighten_bound(b, false, true, 1, true, 0);
                 } else {
-                    let vals = unsafe { sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) };
+                    let vals = unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize) };
                     let mut lo = unsafe { vals[0].v.i };
                     let mut hi = lo;
                     for v in &vals[1..] {
@@ -217,33 +218,33 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
         return;
     }
     if trunc_is_date(kind) {
-        if pr.op == SIFT_COL_CMP_EQ && pr.nvals >= 1 {
-            if let Some(ts) = calendar_date_ts(unsafe { (*pr.vals).v.i }) {
+        if p.op == SIFT_COL_CMP_EQ && p.nvals >= 1 {
+            if let Some(ts) = calendar_date_ts(unsafe { (*p.vals).v.i }) {
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 tighten_bound(b, false, true, ts, true, ts);
             }
-        } else if (pr.op == SIFT_COL_CMP_GE || pr.op == SIFT_COL_CMP_GT) && pr.nvals >= 1 {
-            let day = unsafe { (*pr.vals).v.i } + i64::from(pr.op == SIFT_COL_CMP_GT);
+        } else if (p.op == SIFT_COL_CMP_GE || p.op == SIFT_COL_CMP_GT) && p.nvals >= 1 {
+            let day = unsafe { (*p.vals).v.i } + i64::from(p.op == SIFT_COL_CMP_GT);
             if let Some(ts) = calendar_date_ts(day) {
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 tighten_bound(b, false, true, ts, false, 0);
             }
-        } else if (pr.op == SIFT_COL_CMP_LE || pr.op == SIFT_COL_CMP_LT) && pr.nvals >= 1 {
-            let day = unsafe { (*pr.vals).v.i } - i64::from(pr.op == SIFT_COL_CMP_LT);
+        } else if (p.op == SIFT_COL_CMP_LE || p.op == SIFT_COL_CMP_LT) && p.nvals >= 1 {
+            let day = unsafe { (*p.vals).v.i } - i64::from(p.op == SIFT_COL_CMP_LT);
             if let Some(ts) = calendar_date_ts(day) {
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 tighten_bound(b, false, false, 0, true, ts);
             }
-        } else if pr.op == SIFT_COL_CMP_IN {
+        } else if p.op == SIFT_COL_CMP_IN {
             spr.bound_mask |= 1u16 << du;
             b.require_nonnull = true;
-            if pr.nvals <= 0 || pr.vals.is_null() {
+            if p.nvals <= 0 || p.vals.is_null() {
                 tighten_bound(b, false, true, 1, true, 0);
             } else {
-                let vals = unsafe { sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) };
+                let vals = unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize) };
                 let mut lo = i64::MAX;
                 let mut hi = i64::MIN;
                 let mut any = false;
@@ -268,17 +269,17 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
         return;
     }
     if kind == SIFT_PDIM_MONTH {
-        if pr.nvals >= 1
-            && matches!(pr.op, SIFT_COL_CMP_EQ | SIFT_COL_CMP_GE | SIFT_COL_CMP_GT | SIFT_COL_CMP_LE | SIFT_COL_CMP_LT)
+        if p.nvals >= 1
+            && matches!(p.op, SIFT_COL_CMP_EQ | SIFT_COL_CMP_GE | SIFT_COL_CMP_GT | SIFT_COL_CMP_LE | SIFT_COL_CMP_LT)
         {
-            let vi = unsafe { (*pr.vals).v.i };
+            let vi = unsafe { (*p.vals).v.i };
             if (SIFT_PAG_MONTH_DAY_MIN..=SIFT_PAG_MONTH_DAY_MAX).contains(&vi) {
                 let m = i64::from(pag_date_month(vi as i32));
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
-                if pr.op == SIFT_COL_CMP_EQ {
+                if p.op == SIFT_COL_CMP_EQ {
                     tighten_bound(b, false, true, m, true, m);
-                } else if pr.op == SIFT_COL_CMP_GE || pr.op == SIFT_COL_CMP_GT {
+                } else if p.op == SIFT_COL_CMP_GE || p.op == SIFT_COL_CMP_GT {
                     tighten_bound(b, false, true, m, false, 0);
                 } else {
                     tighten_bound(b, false, false, 0, true, m);
@@ -290,23 +291,23 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
     if kind == SIFT_PDIM_DICT32 && !dicts.is_null() {
         let dict = unsafe { &(*dicts.add(du)).d };
         if dict.n > 0 {
-            if pr.op == SIFT_COL_CMP_EQ && pr.nvals >= 1 {
+            if p.op == SIFT_COL_CMP_EQ && p.nvals >= 1 {
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
-                let v0 = unsafe { &*pr.vals };
+                let v0 = unsafe { &*p.vals };
                 if let Some(code) = unsafe { dict_lookup_code(dict, v0.v.s, v0.len) } {
                     tighten_bound(b, uns, true, i64::from(code), true, i64::from(code));
                 } else {
                     tighten_bound(b, uns, true, 1, true, 0);
                 }
-            } else if pr.op == SIFT_COL_CMP_IN {
+            } else if p.op == SIFT_COL_CMP_IN {
                 spr.bound_mask |= 1u16 << du;
                 b.require_nonnull = true;
                 let mut lo = u32::MAX;
                 let mut hi = 0u32;
                 let mut any = false;
-                if pr.nvals > 0 && !pr.vals.is_null() {
-                    let vals = unsafe { sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) };
+                if p.nvals > 0 && !p.vals.is_null() {
+                    let vals = unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize) };
                     for vj in vals {
                         if let Some(code) = unsafe { dict_lookup_code(dict, vj.v.s, vj.len) } {
                             if !any || code < lo {
@@ -360,7 +361,7 @@ fn coalesce_spans(spans: &mut Vec<(i64, i64)>, uns: bool) {
 }
 
 unsafe fn apply_qual_bounds(
-    cd: *const CSiftPreaggCubeDesc,
+    cd: Option<&CSiftPreaggCubeDesc>,
     dict: *const CSiftKeyDict,
     qual_dim: *const c_int,
     q: *const CSiftPreaggQual,
@@ -395,7 +396,7 @@ unsafe fn apply_qual_bounds(
             if common_mask == 0 {
                 return;
             }
-            let cdr = &*cd;
+            let Some(cdr) = cd else { return };
             let ndims = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
             for d in 0..ndims {
                 if (common_mask & (1u16 << d)) == 0 {
@@ -477,11 +478,12 @@ pub(crate) unsafe fn sift_agg_preagg_build_read_spec(
             &mut nquals,
             &mut qual_dim,
         );
+        let cd = cd.as_ref();
         for (k, &d) in sift_pg_base::guard::opt_slice(pred_dim, o.preds().len()).iter().enumerate() {
             let dec = o.is_decided(k);
             if d >= 0 && !dec {
                 (*spec).dim_mask |= 1u16 << (d as u32);
-                sift_agg_preagg_apply_pred_bound(cd, dict, d, &raw const o.preds()[k], spec);
+                sift_agg_preagg_apply_pred_bound(cd, dict, d, &o.preds()[k], spec);
             }
         }
         for k in 0..nquals.max(0) as usize {

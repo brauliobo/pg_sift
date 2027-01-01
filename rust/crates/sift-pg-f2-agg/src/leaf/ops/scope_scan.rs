@@ -203,7 +203,7 @@ unsafe extern "C" fn scope_next_cb(ss: *mut c_void) -> *mut c_void {
         sv.arg0.cast()
     }
 }
-unsafe fn join_next(plans: *mut c_void, slot: *mut sift_abi::HostSlot) -> *mut c_void {
+unsafe fn join_next(plans: *mut sift_abi::PgList, slot: *mut sift_abi::HostSlot) -> *mut c_void {
     unsafe {
         sift_pg_base::pg::frame::pg_rs_call_out(ptr::null_mut(), ptr::null_mut(), |out, err| {
             let mut next =

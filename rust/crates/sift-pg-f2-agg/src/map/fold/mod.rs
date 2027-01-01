@@ -69,7 +69,7 @@ pub(crate) unsafe fn sift_agg_map_cell_passes(
                 return Ok(false);
             }
         }
-        Ok(map_cell_weight(mr, o, cell, mr.run.npred())? != 0)
+        Ok(map_cell_weight(mr, o, cell)? != 0)
     }
 }
 #[inline(always)]
@@ -95,12 +95,7 @@ unsafe fn mapped_elem_passes(mr: &CMapPreagg<'_>, cell: StoredCell<'_>) -> Resul
     }
 }
 #[inline(always)]
-unsafe fn map_cell_weight(
-    mr: &CMapPreagg<'_>,
-    o: &GranuleOffer<'_>,
-    cell: StoredCell<'_>,
-    npred: c_int,
-) -> Result<u32, SiftError> {
+unsafe fn map_cell_weight(mr: &CMapPreagg<'_>, o: &GranuleOffer<'_>, cell: StoredCell<'_>) -> Result<u32, SiftError> {
     unsafe {
         if !mapped_elem_passes(mr, cell)? {
             return Ok(0);
@@ -116,10 +111,9 @@ unsafe fn map_cell_weight(
         if weight != 0
             && elem_cell_passes_inner(
                 o,
-                mr.run.preds().as_ptr(),
-                npred,
+                mr.run.preds(),
                 cell.cube(),
-                mr.pb.dict.as_ptr(),
+                &mr.pb.dict,
                 cell.as_ptr(),
                 ptr::addr_of!(mr.pb.pbind).cast(),
                 ptr::addr_of!(mr.pb.eb).cast(),
@@ -157,6 +151,7 @@ pub(crate) unsafe fn batch_reset_impl(mr: &mut CMapPreagg<'_>) {
         sift_agg_map_dim_batch_reset(mr);
     }
 }
+#[inline]
 unsafe fn cell_acc_impl(
     mr: &mut CMapPreagg<'_>,
     cell: StoredCell<'_>,

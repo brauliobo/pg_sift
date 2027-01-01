@@ -117,7 +117,7 @@ pub(crate) use crate::two::core::abi_ops::stored_slot as map_stored_slot;
 #[inline]
 pub(crate) unsafe fn dim_keys_plain_slot_ok(
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
-    fslot: *const core::ffi::c_int,
+    fslot: &[core::ffi::c_int],
     slot: core::ffi::c_int,
     ncols: core::ffi::c_int,
     has_special: bool,
@@ -125,7 +125,7 @@ pub(crate) unsafe fn dim_keys_plain_slot_ok(
     if slot < 0 || slot >= ncols || has_special {
         return false;
     }
-    unsafe { crate::preagg::dist::sift_agg_preagg_dim_keys_ok(dim.cast(), fslot, slot) }
+    unsafe { crate::preagg::dist::sift_agg_preagg_dim_keys_ok(dim.cast(), fslot.as_ptr(), slot) }
 }
 #[cfg(feature = "host-pg")]
 #[inline]

@@ -229,7 +229,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_dim_info(
     d: c_int,
     mode: &mut u32,
     nk: &mut c_int,
-    kd: *mut c_int,
+    kd: &mut [c_int],
 ) {
     unsafe {
         let pb_m = pb.cast_mut();
@@ -238,7 +238,7 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_dim_info(
         *nk = a.index0;
         let n = a.index0.max(0) as usize;
         let src: *const c_int = a.arg0.cast();
-        opt_slice_mut(kd, n).copy_from_slice(opt_slice(src, n));
+        kd[..n].copy_from_slice(opt_slice(src, n));
     }
 }
 pub(crate) unsafe fn sift_f2e_pg_cells_star_expand_all(

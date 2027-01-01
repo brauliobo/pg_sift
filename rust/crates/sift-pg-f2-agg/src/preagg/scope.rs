@@ -36,7 +36,7 @@ const _: () = {
 pub unsafe fn sift_agg_preagg_scope_bind(
     weights: Option<&CSiftScopeWeights>,
     o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: &CSiftPreaggCubeDesc,
     raw_leaf: c_int,
     out: *mut CSiftPreaggScopeBind,
 ) -> bool {
@@ -48,9 +48,6 @@ pub unsafe fn sift_agg_preagg_scope_bind(
         let Some(weights) = weights else {
             return true;
         };
-        if cd.is_null() {
-            return false;
-        }
         let ncols = o.columns().len() as c_int;
         if raw_leaf < 0 || raw_leaf >= ncols {
             return false;
@@ -71,7 +68,7 @@ pub unsafe fn sift_agg_preagg_scope_bind(
         if dim < 0 {
             return false;
         }
-        let unit = sift_f2_agg_unit_weights(weights);
+        let unit = sift_f2_agg_unit_weights(weights.cast());
         (*out).mode = if unit { SIFT_PSCOPE_MEMBERSHIP } else { SIFT_PSCOPE_MULTIPLICITY };
         (*out).scope_dim = dim;
         (*out).weights = weights;

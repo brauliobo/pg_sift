@@ -278,7 +278,7 @@ pub(crate) unsafe fn sift_f2pg_two_open_eev(
 pub(crate) unsafe fn sift_f2pg_two_drop_slot_cx(
     slot: *mut sift_abi::HostSlot,
     cx: *mut sift_abi::PgExprContext,
-    pg: *mut c_void,
+    pg: *mut CSiftAggPgExpr,
 ) -> Result<(), SiftError> {
     if !pg.is_null() {
         unsafe { super::map_candidates::sift_pg_map_close_owned_pgexpr(pg) };
@@ -305,7 +305,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
     ne: &mut bool,
     hei: &mut bool,
     nin: &mut c_int,
-    ridxs: *mut c_int,
+    ridxs: &mut [c_int],
     vars_out: &mut *mut PgList,
     it_out: *mut CSiftAggPgItem,
 ) -> Result<bool, SiftError> {
@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
         let vars_iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vars.cast()) };
         let n = vars_iter.len() as c_int;
         *nin = n;
-        let rsl = unsafe { opt_slice_mut(ridxs, n.max(0) as usize) };
+        let rsl = &mut ridxs[..n.max(0) as usize];
         for (slot, var) in rsl.iter_mut().zip(vars_iter) {
             let vu = unsafe { node_view(var.cast::<sift_abi::PgNode>().as_ref(), false) };
             *slot = vu.attno - 1;

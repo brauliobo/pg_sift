@@ -46,7 +46,7 @@ pub(crate) unsafe fn sift_pg_map_cells_attr_input_ok(col: &CSiftAggCol) -> bool 
     sift_agg_cells_attr_input_ok(col)
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_map_cells_month_key_ok(spec: *const CSiftAggSpec, idx: c_int) -> bool {
+pub(crate) unsafe fn sift_pg_map_cells_month_key_ok(spec: &CSiftAggSpec, idx: c_int) -> bool {
     unsafe { sift_agg_cells_month_key_ok(spec, idx) }
 }
 #[inline]
@@ -176,13 +176,7 @@ unsafe fn dim_ok(
             return false;
         };
         let special = uc.mask > 0 || uc.member || uc.json || uc.month;
-        if !crate::map_helpers::dim_keys_plain_slot_ok(
-            dim_p,
-            p.fslot[d].as_ptr(),
-            slot,
-            u.cols().len() as c_int,
-            special,
-        ) {
+        if !crate::map_helpers::dim_keys_plain_slot_ok(dim_p, &p.fslot[d], slot, u.cols().len() as c_int, special) {
             return false;
         }
         if dim.shape.mode == SAGG_J_RANGE_SMALL {
@@ -200,11 +194,10 @@ unsafe fn dim_ok(
         }
         if !sift_agg_preagg_dim_filter_ok(
             dim_p,
-            p.fslot[d].as_ptr(),
+            &p.fslot[d],
             slot,
             uc.leaf,
-            u.preds().as_ptr(),
-            u.npred(),
+            u.preds(),
             false,
             mr.fdims.as_mut_ptr().cast(),
             &mut mr.nfdims,
@@ -253,7 +246,7 @@ unsafe fn init_dim_vecs(
                 SIFT_VEC_ALIGN,
                 false,
             )?;
-            let mut v = crate::common::make_sift_vec(data.cast(), valids[p], 0, false, true, vt, ptr::null());
+            let mut v = crate::common::make_sift_vec(data.cast(), valids[p], 0, false, true, vt, ptr::null())?;
             if vt == SVEC_DATUM {
                 v.typid = x.dim[dim_idx as usize].ptype[p];
                 v.typlen = *pipe.typlen.add(ps);
@@ -436,7 +429,7 @@ pub(crate) unsafe fn map_dim_init_rs(mr: &mut CMapPreagg<'_>) -> Result<bool, si
                 true,
                 SVEC_I64,
                 ptr::null(),
-            );
+            )?;
         }
         for (i, k) in spec.keys[..nkeys].iter().enumerate() {
             if k.derive == 0

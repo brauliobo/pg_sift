@@ -37,14 +37,7 @@ fn add_u64_to_i128(dst: &mut Acc, v: u64, n_add: i64) {
 }
 
 #[inline(always)]
-unsafe fn add_count_or_dist(
-    d: &mut Acc,
-    val: u64,
-    is_dist_id: bool,
-    op: u8,
-    nan: u8,
-    is_new: bool,
-) -> Result<(), FoldErr> {
+fn add_count_or_dist(d: &mut Acc, val: u64, is_dist_id: bool, op: u8, nan: u8, is_new: bool) -> Result<(), FoldErr> {
     if is_dist_id && op == 2 {
         d.v0 = d.v0.wrapping_add(val);
     } else if op == 1 {
@@ -62,7 +55,7 @@ unsafe fn add_count_or_dist(
 
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
-unsafe fn add_sum_or_count(
+fn add_sum_or_count(
     d: &mut Acc,
     sum_val: u64,
     fcnt: u64,
@@ -102,7 +95,7 @@ pub(super) unsafe fn accumulate_cell_direct(
     ctx: &CTwoPreaggCtx,
     pb: &CTwoPartBind,
     comp: &CTwoCompIndex,
-    cd: *const CSiftPreaggCubeDesc,
+    cdr: &CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
     cell: u32,
     zero_mask: u64,
@@ -116,7 +109,6 @@ pub(super) unsafe fn accumulate_cell_direct(
     dst: &mut [Acc],
 ) -> Result<(), FoldErr> {
     unsafe {
-        let cdr = &*cd;
         let grpr = &*grp;
         let fcnt = two_preagg_cell_fcnt(cdr, pb, grp);
         let meas_ptr = |m: c_int| {

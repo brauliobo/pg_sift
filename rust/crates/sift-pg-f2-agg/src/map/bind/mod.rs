@@ -1,4 +1,5 @@
 pub(crate) use crate::leaf::ops::{sift_pg_map_bind_filter_clause, sift_pg_map_where_bin_mask};
+use crate::two::core::abi::CTwoUnRun;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::GranuleOffer;
 pub(crate) mod payload;
@@ -46,7 +47,7 @@ unsafe fn col_dim_rs(
 ) -> c_int {
     unsafe {
         let leaf = crate::two::fill::derived::sift_derived_list_elem_leaf(
-            m.run.raw().cast(),
+            m.run.raw().cast::<CTwoUnRun>().as_ref(),
             m.list_ext.cast(),
             o,
             pb.derived.cast(),
@@ -148,7 +149,7 @@ pub(crate) unsafe fn bind_aggs_rs(
             } else if d >= 0 {
                 -2 - d
             } else {
-                let mi = sift_agg_preagg_find_meas(cd, o.leaf(e.col_leaf[a.arg.slot as usize]));
+                let mi = sift_agg_preagg_find_meas(&*cd, o.leaf(e.col_leaf[a.arg.slot as usize]));
                 if mi < 0
                     || (a.kind != SAGG_COUNT
                         && (cd.meas_kind[mi as usize] >= SIFT_PMEAS_F4)
@@ -264,8 +265,7 @@ pub(crate) unsafe fn bind_dims_rs(
         sift_agg_preagg_bind_nullflag_preds(
             o,
             cdr,
-            mr.run.preds().as_ptr(),
-            mr.run.npred(),
+            mr.run.preds(),
             nf_dim,
             ptr::addr_of_mut!(pb.pbind).cast(),
             &mut nf_covered,

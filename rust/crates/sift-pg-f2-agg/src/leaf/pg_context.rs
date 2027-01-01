@@ -482,10 +482,10 @@ pub unsafe fn sift_f2as_pg_gran_exc_payload(
 pub unsafe fn sift_f2as_pg_dv_mask64(
     dg: *const c_void,
     snap: *mut sift_abi::HostSnap,
-    dead: *mut u64,
+    dead: &mut [u64],
     err: *mut SiftErrBuf,
 ) -> c_int {
-    unsafe { try_pg_or(err, 0, || c_int::from(sift_dv_mask64(dg.cast(), snap, dead))) }
+    unsafe { try_pg_or(err, 0, || c_int::from(sift_dv_mask64(dg.cast(), snap, dead.as_mut_ptr()))) }
 }
 pub unsafe fn sift_f2as_pg_dv_granule(dv: *const c_void, g: u32) -> *const c_void {
     unsafe { sift_dv_granule(dv.cast(), g).cast() }
@@ -618,8 +618,8 @@ pub unsafe fn sift_f2as_pg_prefetch_cols(
     rel: *mut HostRel,
     part: *const CSiftPart,
     dir: *const CGranuleDesc,
-    spans: *const [u32; 2],
-    ns: c_int,
+    spans: &[[u32; 2]],
+    _ns: c_int,
     want: *const bool,
     want_tids: bool,
     err: *mut SiftErrBuf,
@@ -629,7 +629,6 @@ pub unsafe fn sift_f2as_pg_prefetch_cols(
         try_pg_or(err, 0, || {
             let part = &*part;
             let directory = opt_slice(dir, part.hdr().ngranules as usize);
-            let spans = opt_slice(spans, ns.max(0) as usize);
             let want = (!want.is_null()).then(|| opt_slice(want, usize::from(part.hdr().ncols)));
             sift_f2_prefetch_cols(&*rel, part, directory, spans, want, want_tids)
         })

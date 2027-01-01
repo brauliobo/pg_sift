@@ -5,7 +5,6 @@ use sift_f2_agg::f2_root::check_sections::{
     SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_VERS, SEC_ZONES, aux_check_absent, check_dicts, check_point, check_preagg,
     check_range_zones, check_schema, check_tid_index, check_tid_offsets, check_variant_exc, check_vers, check_zones,
 };
-use sift_pg_base::guard::opt_slice;
 const GRAN_DESC_BYTES: usize = 64;
 #[repr(C)]
 #[derive(Debug)]
@@ -105,13 +104,11 @@ fn load_gran_descs(p: &F2RsAuxPartC) -> Vec<AuxGranDesc> {
     }
     out
 }
-pub unsafe fn sift_f2rs_aux_check_absent(p: *const F2RsAuxPartC, tag: u16) -> *const c_char {
-    let (p, dir) = unsafe {
-        let Some(p) = p.as_ref() else {
-            return ptr::null();
-        };
-        (p, load_gran_descs(p))
+pub fn sift_f2rs_aux_check_absent(p: Option<&F2RsAuxPartC>, tag: u16) -> *const c_char {
+    let Some(p) = p else {
+        return ptr::null();
     };
+    let dir = load_gran_descs(p);
     let view = AuxPartView {
         ngranules: p.ngranules,
         ncols: p.ncols,
@@ -127,18 +124,18 @@ pub unsafe fn sift_f2rs_aux_check_absent(p: *const F2RsAuxPartC, tag: u16) -> *c
 pub unsafe fn sift_f2rs_aux_check_builtin(
     p: *const F2RsAuxPartC,
     tag: u16,
-    sec: *const u8,
+    sec: &[u8],
     len: u64,
-    hooks: *const F2RsAuxHooksC,
+    hooks: Option<&F2RsAuxHooksC>,
 ) -> *const c_char {
     let (p, h, dir, dict_n, sec_bytes) = unsafe {
-        let (Some(p), Some(h)) = (p.as_ref(), hooks.as_ref()) else {
+        let (Some(p), Some(h)) = (p.as_ref(), hooks) else {
             return ptr::null();
         };
         let dir = load_gran_descs(p);
         let dict_n =
             if p.dict_n.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(p.dict_n, p.ncols as usize)) };
-        (p, h, dir, dict_n, opt_slice(sec, len as usize))
+        (p, h, dir, dict_n, sec)
     };
     let view = AuxPartView {
         ngranules: p.ngranules,
@@ -175,14 +172,11 @@ pub unsafe fn sift_f2rs_aux_check_builtin(
     };
     res.map_or(ptr::null(), CStr::as_ptr)
 }
-pub unsafe fn sift_f2rs_aux_schema(ncols: u16, sec: *const u8, len: u64, out: *mut F2RsAuxSchemaOutC) -> *const c_char {
-    let (o, sec_bytes) = unsafe {
-        let Some(o) = out.as_mut() else {
-            return ptr::null();
-        };
-        (o, opt_slice(sec, len as usize))
+pub fn sift_f2rs_aux_schema(ncols: u16, sec: &[u8], out: Option<&mut F2RsAuxSchemaOutC>) -> *const c_char {
+    let Some(o) = out else {
+        return ptr::null();
     };
-    match check_schema(ncols, sec_bytes) {
+    match check_schema(ncols, sec) {
         Ok(s) => {
             o.ncols = s.ncols;
             o.nsort = s.nsort;

@@ -1,5 +1,4 @@
 use super::{CMapCubeCoverage, map_plan_match_cubes_rs};
-use crate::common::{err_failed, finish_out};
 use crate::consts::{
     SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM, SIFT_DATEBIN_DAY, SIFT_DATEBIN_MONTH, SIFT_DATEBIN_QUARTER,
     SIFT_DATEBIN_WEEK, SIFT_DATEBIN_YEAR, SVD_PG_EXPR,
@@ -30,7 +29,6 @@ use sift_abi::agg::{SAGG_C_TEXT, SAGG_COUNT_DISTINCT};
 use sift_abi::col::{SIFT_COLD_LOSSY, SIFT_COLS_INT, SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ};
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::map_preagg::contract_emit::{PlanMapAgg, SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_KIND, agg_class_for_oid};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
@@ -39,27 +37,18 @@ use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
 use sift_pg_base::abi::{SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR};
 use sift_pg_f2_storage::consts::{SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART, SIFT_PREAGG_RAW_ROW_ELEMS};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 const SIFT_DATEBIN_HOUR: i64 = 3_600_000_000;
 const SIFT_DATEBIN_MINUTE: i64 = 60_000_000;
 #[inline]
-unsafe fn sift_agg_elem_filter_only(spec: *const CSiftAggSpec, eev: *const sift_abi::handles::SiftAggElemEval) -> u64 {
+pub(crate) unsafe fn sift_pg_map_elem_filter_only(
+    spec: &CSiftAggSpec,
+    eev: *const sift_abi::handles::SiftAggElemEval,
+) -> u64 {
     unsafe { sift_pg_agg_plan::plan::unnest::cells::vqual::sift_agg_elem_filter_only(spec, eev) }
 }
 #[inline]
-unsafe fn sift_agg_dist_notnull_elem(spec: *const CSiftAggSpec, fclause: c_int) -> c_int {
-    unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_dist_notnull_elem(&*spec, fclause) }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_map_elem_filter_only(
-    spec: *const CSiftAggSpec,
-    eev: *const sift_abi::handles::SiftAggElemEval,
-) -> u64 {
-    unsafe { sift_agg_elem_filter_only(spec, eev) }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_map_dist_notnull_elem(spec: *const CSiftAggSpec, fclause: c_int) -> c_int {
-    unsafe { sift_agg_dist_notnull_elem(spec, fclause) }
+pub(crate) unsafe fn sift_pg_map_dist_notnull_elem(spec: &CSiftAggSpec, fclause: c_int) -> c_int {
+    unsafe { sift_pg_agg_plan::plan::unnest::cells::sift_agg_dist_notnull_elem(spec, fclause) }
 }
 #[inline]
 pub(crate) fn map_physical_cost(
@@ -86,56 +75,43 @@ pub(crate) fn map_fallback_work(
         + if elem_only { gran_rows * 0.5 } else { 0.0 }
         + f64::from(extra_checks) * (gran_rows * 0.02)
 }
-pub(crate) unsafe fn map_cube_time_grain(cd: &CSiftPreaggCubeDesc, schema: *const CSiftColSchema) -> u8 {
-    unsafe {
-        let mut finest = 0u8;
-        for d in 0..(cd.ndims as usize) {
-            let kind = cd.dim_kind[d];
-            let g = if kind == 4 {
-                3
-            } else if kind == SIFT_PDIM_INT64 && !schema.is_null() {
-                let sr = &*schema;
-                if c_int::from(cd.dim_leaf[d]) < sr.ncols_raw() {
-                    let ct = (*sr.cols_ptr().cast::<SiftColDef>().add(cd.dim_leaf[d] as usize)).col_type;
-                    if ct == SIFT_COLT_DATE {
-                        5
-                    } else if ct == SIFT_COLT_TIMESTAMP || ct == SIFT_COLT_TIMESTAMPTZ {
-                        8
-                    } else {
-                        0
-                    }
-                } else {
-                    0
-                }
-            } else {
-                match crate::common::preagg_trunc_stride(kind) {
-                    SIFT_DATEBIN_YEAR => 1,
-                    SIFT_DATEBIN_QUARTER => 2,
-                    SIFT_DATEBIN_MONTH => 3,
-                    SIFT_DATEBIN_WEEK => 4,
-                    SIFT_DATEBIN_DAY => 5,
-                    SIFT_DATEBIN_HOUR => 6,
-                    SIFT_DATEBIN_MINUTE => 7,
-                    _ => 0,
-                }
-            };
-            if g > finest {
-                finest = g;
+pub(crate) fn map_cube_time_grain(cd: &CSiftPreaggCubeDesc, schema: &CSiftColSchema) -> u8 {
+    let mut finest = 0u8;
+    for d in 0..(cd.ndims as usize) {
+        let kind = cd.dim_kind[d];
+        let g = if kind == 4 {
+            3
+        } else if kind == SIFT_PDIM_INT64 {
+            match schema.cols().get(cd.dim_leaf[d] as usize).map(|col| col.r#type) {
+                Some(SIFT_COLT_DATE) => 5,
+                Some(SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ) => 8,
+                _ => 0,
             }
+        } else {
+            match crate::common::preagg_trunc_stride(kind) {
+                SIFT_DATEBIN_YEAR => 1,
+                SIFT_DATEBIN_QUARTER => 2,
+                SIFT_DATEBIN_MONTH => 3,
+                SIFT_DATEBIN_WEEK => 4,
+                SIFT_DATEBIN_DAY => 5,
+                SIFT_DATEBIN_HOUR => 6,
+                SIFT_DATEBIN_MINUTE => 7,
+                _ => 0,
+            }
+        };
+        if g > finest {
+            finest = g;
         }
-        finest
     }
+    finest
 }
 pub(crate) unsafe fn map_preagg_spec_ok_rs(
-    spec: *const CSiftAggSpec,
+    spec: &CSiftAggSpec,
     eev: *const sift_abi::handles::SiftAggElemEval,
     dims_out: *mut u64,
 ) -> Result<bool, sift_host::SiftError> {
-    if spec.is_null() {
-        return Ok(false);
-    }
     unsafe {
-        let sr = &*spec;
+        let sr = spec;
         if sr.ext.is_null() || !(*sr.ext).unnest {
             return Ok(false);
         }
@@ -187,16 +163,9 @@ unsafe fn attno_leaf(schema: &CSiftColSchema, first: *const c_int, attno: c_int)
     }
     -1
 }
-unsafe fn schema_zone_const_col_ok(schema: *const CSiftColSchema, leaf: c_int) -> bool {
-    if schema.is_null() || leaf < 0 {
-        return false;
-    }
+unsafe fn schema_zone_const_col_ok(sr: &CSiftColSchema, leaf: c_int) -> bool {
     unsafe {
-        let sr = &*schema;
-        if leaf >= sr.ncols_raw() {
-            return false;
-        }
-        let d = &*sr.cols_ptr().cast::<SiftColDef>().add(leaf as usize);
+        let d = &sr.cols()[leaf as usize];
         d.parent < 0
             && d.lane == 0
             && d.lanes <= 1
@@ -212,7 +181,7 @@ fn cube_has_day_or_month_dim(
     day_ok: bool,
     month_ok: bool,
 ) -> bool {
-    let ct = unsafe { (*schema.cols_ptr().cast::<SiftColDef>().add(leaf as usize)).col_type };
+    let ct = schema.cols()[leaf as usize].r#type;
     let day_kind = if day_ok { preagg_day_dim_for_col(ct) as u8 } else { 0 };
     for d in 0..(cd.ndims as usize) {
         if c_int::from(cd.dim_leaf[d]) != leaf {
@@ -227,25 +196,24 @@ fn cube_has_day_or_month_dim(
 }
 unsafe fn cube_req_leaf_ok(
     cd: &CSiftPreaggCubeDesc,
-    schema: *const CSiftColSchema,
+    schema: &CSiftColSchema,
     leaf: c_int,
     is_str: bool,
     month_inv: bool,
     direct_out: *mut bool,
 ) -> bool {
     let want = if is_str { u32::from(SIFT_PDIM_DICT32) } else { u32::from(SIFT_PDIM_INT64) };
-    if leaf < 0 || schema.is_null() {
+    if leaf < 0 {
         return false;
     }
     unsafe {
-        let sr = &*schema;
-        if leaf >= sr.ncols_raw() {
+        if leaf >= schema.ncols_raw() {
             return false;
         }
         if sift_agg_preagg_find_dim_kind(cd, leaf, want) >= 0 {
             return true;
         }
-        if (!is_str || month_inv) && cube_has_day_or_month_dim(cd, sr, leaf, !is_str, month_inv) {
+        if (!is_str || month_inv) && cube_has_day_or_month_dim(cd, schema, leaf, !is_str, month_inv) {
             return true;
         }
         if !is_str && schema_zone_const_col_ok(schema, leaf) {
@@ -260,7 +228,7 @@ unsafe fn rcol_expr_req_dims_ok(
     schema: &CSiftColSchema,
     first: *const c_int,
     cd: &CSiftPreaggCubeDesc,
-    e: *const c_void,
+    e: *const sift_abi::PgNode,
     direct: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
     let mut vars = ptr::null_mut();
@@ -289,7 +257,7 @@ unsafe fn rcol_expr_req_dims_ok(
 }
 pub(crate) unsafe fn map_cube_req_dims_ok_rs(
     spec: *const CSiftAggSpec,
-    schema: *const CSiftColSchema,
+    schema: &CSiftColSchema,
     first: *const c_int,
     cd: &CSiftPreaggCubeDesc,
     dim_direct_out: *mut bool,
@@ -297,10 +265,10 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
     let mut direct = true;
     unsafe {
         sift_pg_base::guard::write_opt(dim_direct_out, true);
-        if spec.is_null() || schema.is_null() {
+        if spec.is_null() {
             return Ok(true);
         }
-        let (sr, sch) = (&*spec, &*schema);
+        let (sr, sch) = (&*spec, schema);
         let mut range_dim: c_int = -1;
         let mut shift_derive: c_int = -1;
         let mut shift_jexpr: c_int = -1;
@@ -360,7 +328,7 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
             }
         }
         for (i, k) in sr.keys.iter().enumerate() {
-            if k.derive == 0 && k.src == SAGG_SRC_ATTR && !sift_pg_map_cells_month_key_ok(spec, i as c_int) {
+            if k.derive == 0 && k.src == SAGG_SRC_ATTR && !sift_pg_map_cells_month_key_ok(&*spec, i as c_int) {
                 let leaf = spec_col_leaf(sr, sch, first, k);
                 let is_str = agg_class_for_oid(k.typid) == SAGG_C_TEXT;
                 if !cube_req_leaf_ok(cd, schema, leaf, is_str, false, &mut direct) {
@@ -374,12 +342,12 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
                 if ji as c_int == shift_jexpr {
                     continue;
                 }
-                if !rcol_expr_req_dims_ok(sr, sch, first, cd, je, &mut direct)? {
+                if !rcol_expr_req_dims_ok(sr, sch, first, cd, je.cast(), &mut direct)? {
                     return Ok(false);
                 }
             }
             for re in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.resid.cast()) {
-                if !rcol_expr_req_dims_ok(sr, sch, first, cd, re, &mut direct)? {
+                if !rcol_expr_req_dims_ok(sr, sch, first, cd, re.cast(), &mut direct)? {
                     return Ok(false);
                 }
             }
@@ -409,12 +377,12 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
 pub(crate) unsafe fn map_layout_req_dims_ok_rs(
     spec: *const CSiftAggSpec,
     base: *mut u8,
-    schema: *const CSiftColSchema,
+    schema: Option<&CSiftColSchema>,
     layout: &CSiftPreaggBindLayout,
 ) -> Result<bool, sift_host::SiftError> {
-    if spec.is_null() || schema.is_null() {
+    let Some(schema) = schema.filter(|_| !spec.is_null()) else {
         return Ok(true);
-    }
+    };
     unsafe {
         let lr = &*layout;
         if lr.ncubes <= 0 {
@@ -441,7 +409,7 @@ unsafe fn leaf_cal_aligned(
         return Ok(true);
     }
     unsafe {
-        let ct = (*schema.cols_ptr().cast::<SiftColDef>().add(leaf as usize)).col_type;
+        let ct = schema.cols()[leaf as usize].r#type;
         if ct != SIFT_COLT_DATE {
             return Ok(true);
         }
@@ -511,8 +479,13 @@ unsafe fn plan_cube_covers_map_quals(
                 continue;
             }
             let is_fact_idx = p == 0 && !spec.is_table && !base.is_null();
-            let n =
-                sift_pg_map_quals_varattnos(lst, is_fact_idx, base.cast(), attnos.as_mut_ptr(), attnos.len() as c_int)?;
+            let n = sift_pg_map_quals_varattnos(
+                lst,
+                is_fact_idx,
+                base.cast(),
+                sift_pg_base::guard::opt_slice_mut(attnos.as_mut_ptr(), attnos.len()),
+                attnos.len() as c_int,
+            )?;
             if n < 0 {
                 return Ok(false);
             }
@@ -528,15 +501,15 @@ unsafe fn plan_cube_covers_map_quals(
         Ok(true)
     }
 }
-pub(crate) struct PlanAstCtx {
+pub(crate) struct PlanAstCtx<'a> {
     pub(super) spec: *const CSiftAggSpec,
     pub(super) base: *mut u8,
-    pub(super) schema: *const CSiftColSchema,
+    pub(super) schema: &'a CSiftColSchema,
     pub(super) first: *const c_int,
     pub(super) cube_stats: *const CMapPreaggCubeStats,
 }
 pub(super) unsafe fn plan_cube_ast_ok_rs(
-    c: &PlanAstCtx,
+    c: &PlanAstCtx<'_>,
     cd: &CSiftPreaggCubeDesc,
     is_map: bool,
     dim_direct_out: &mut bool,
@@ -548,11 +521,11 @@ pub(super) unsafe fn plan_cube_ast_ok_rs(
         if !is_map {
             return Ok(true);
         }
-        Ok(plan_cube_cal_aligned(&*c.spec, &*c.schema, c.first, cd)?
-            && plan_cube_covers_map_quals(&*c.spec, c.base, &*c.schema, c.first, cd)?)
+        Ok(plan_cube_cal_aligned(&*c.spec, c.schema, c.first, cd)?
+            && plan_cube_covers_map_quals(&*c.spec, c.base, c.schema, c.first, cd)?)
     }
 }
-pub(super) fn plan_cube_score_rs(c: &PlanAstCtx, k: usize, cd: &CSiftPreaggCubeDesc) -> (u8, f64) {
+pub(super) fn plan_cube_score_rs(c: &PlanAstCtx<'_>, k: usize, cd: &CSiftPreaggCubeDesc) -> (u8, f64) {
     unsafe {
         let grain = map_cube_time_grain(cd, c.schema);
         let cost = if !c.cube_stats.is_null() {
@@ -574,178 +547,146 @@ pub(crate) unsafe fn sift_rs_map_preagg_plan_match(
     cube_stats: *const CMapPreaggCubeStats,
     matched_cube: *mut c_int,
     cov_out: *mut CMapCubeCoverage,
-    out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut ok = false;
-    let _ = {
-        let _f = || {
-            if spec.is_null() || definition.is_null() {
-                return Ok(());
+) -> Result<bool, sift_host::SiftError> {
+    if spec.is_null() || definition.is_null() {
+        return Ok(false);
+    }
+    unsafe {
+        let sr = &*spec;
+        let def = &*definition;
+        let is_elem_unnest = !sr.ext.is_null() && (*sr.ext).unnest;
+        if !def.lookup_decl.is_null() || (def.granularity != SIFT_PREAGG_GRANULE && def.granularity != SIFT_PREAGG_PART)
+        {
+            return Ok(false);
+        }
+        if !is_elem_unnest {
+            let mut first = ptr::null();
+            let Some(schema) = sift_pg_map_host_schema(base.cast(), sr.is_table, true, &mut first)?.as_ref() else {
+                return Ok(false);
+            };
+            let Some(sk) = detect_single_key_map_spec(spec, schema)? else {
+                return Ok(false);
+            };
+            if def.group_leaf != sk.group_leaf {
+                return Ok(false);
             }
-            unsafe {
-                let sr = &*spec;
-                let def = &*definition;
-                let is_elem_unnest = !sr.ext.is_null() && (*sr.ext).unnest;
-                if !def.lookup_decl.is_null()
-                    || (def.granularity != SIFT_PREAGG_GRANULE && def.granularity != SIFT_PREAGG_PART)
-                {
-                    return Ok(());
-                }
-                if !is_elem_unnest {
-                    let mut first = ptr::null();
-                    let schema = sift_pg_map_host_schema(base.cast(), sr.is_table, true, &mut first)?;
-                    if schema.is_null() {
-                        return Ok(());
-                    }
-                    let Some(sk) = crate::common::or_err(err, detect_single_key_map_spec(spec, schema), None) else {
-                        return Ok(());
-                    };
-                    if err_failed(err) || def.group_leaf != sk.group_leaf {
-                        return Ok(());
-                    }
-                    let elem_leaves = [sk.key_leaf, sk.value_leaf];
-                    let has_val_fcol = sr.fcol[..(sr.nfcols.max(0) as usize).min(sr.fcol.len())].iter().any(|fc| {
-                        fc.src == SAGG_SRC_ATTR
-                            && fc.derive == 0
-                            && !fc.jtype
-                            && fc.jleaf == sk.value_leaf + 1
-                            && fc.jmember == sk.jmember
-                    });
-                    let val_in_group_key = sr.keys.iter().any(|k| {
-                        k.src == SAGG_SRC_ATTR
-                            && k.derive == 0
-                            && !k.jtype
-                            && k.jleaf == sk.value_leaf + 1
-                            && k.jmember == sk.jmember
-                    });
-                    let dims = 1u64 | if has_val_fcol || val_in_group_key { 2u64 } else { 0u64 };
-                    let fonly = if has_val_fcol && !val_in_group_key { 2u64 } else { 0u64 };
-                    let naggs = sr.calls.len();
-                    let mut plan_aggs = Vec::with_capacity(naggs);
-                    for a in &sr.calls[..naggs] {
-                        let is_val_arg = a.arg.src == SAGG_SRC_ATTR
-                            && a.arg.derive == 0
-                            && !a.arg.jtype
-                            && a.arg.jleaf == sk.value_leaf + 1
-                            && a.arg.jmember == sk.jmember;
-                        let dist_nn_slot = if a.kind == SAGG_COUNT_DISTINCT && a.fclause > 0 {
-                            let imp = crate::common::or_err(
-                                err,
-                                clause_implies_val_notnull(spec, a.fclause - 1, sk.value_leaf + 1, sk.jmember),
-                                false,
-                            );
-                            if err_failed(err) {
-                                return Ok(());
-                            }
-                            if imp { 1 } else { -1 }
-                        } else {
-                            -1
-                        };
-                        plan_aggs.push(PlanMapAgg {
-                            kind: a.kind,
-                            arg_src: if is_val_arg { SAGG_SRC_ELEM } else { a.arg.src },
-                            arg_slot: if is_val_arg { 1 } else { a.arg.slot },
-                            arg_cls: agg_class_for_oid(a.arg.typid),
-                            dist_leaf: if a.kind == SAGG_COUNT_DISTINCT {
-                                spec_col_leaf(sr, &*schema, first, &a.arg)
-                            } else {
-                                -1
-                            },
-                            fclause: a.fclause,
-                            dist_nn_slot,
-                        });
-                    }
-                    let actx = PlanAstCtx { spec, base, schema, first, cube_stats };
-                    let nc = (def.plan.ncubes.max(0) as usize).min(def.plan.cube.len());
-                    ok = crate::common::or_err(
-                        err,
-                        map_plan_match_cubes_rs(
-                            &actx,
-                            &def.plan.cube[..nc],
-                            def.plan.ncubes,
-                            SIFT_PCUBE_ELEMENTS,
-                            &elem_leaves,
-                            2,
-                            dims,
-                            fonly,
-                            -1,
-                            &plan_aggs,
-                            matched_cube,
-                            cov_out,
-                        ),
-                        false,
-                    );
-                    return Ok(());
-                }
-                if def.group_leaf != (*sr.ext).elem.group_leaf {
-                    return Ok(());
-                }
-                let nn_col = map_notnull_col_rs(&*spec);
-                let mut eev = ptr::null_mut();
-                if nn_col < 0 && !(*sr.ext).elem_where.is_null() {
-                    eev = sift_pg_map_elem_eval_open((*sr.ext).elem_where.cast())?;
-                }
-                let mut dims = 0u64;
-                if !crate::common::or_err(err, map_preagg_spec_ok_rs(spec, eev, &mut dims), false) || err_failed(err) {
-                    return Ok(());
-                }
-                let mut first = ptr::null();
-                let schema = sift_pg_map_host_schema(base.cast(), sr.is_table, true, &mut first)?;
-                if schema.is_null() {
-                    return Ok(());
-                }
-                let naggs = sr.calls.len();
-                let mut plan_aggs = Vec::with_capacity(naggs);
-                for a in &sr.calls[..naggs] {
-                    plan_aggs.push(PlanMapAgg {
-                        kind: a.kind,
-                        arg_src: a.arg.src,
-                        arg_slot: a.arg.slot,
-                        arg_cls: agg_class_for_oid(a.arg.typid),
-                        dist_leaf: if a.kind == SAGG_COUNT_DISTINCT {
-                            spec_col_leaf(sr, &*schema, first, &a.arg)
-                        } else {
-                            -1
-                        },
-                        fclause: a.fclause,
-                        dist_nn_slot: if a.kind == SAGG_COUNT_DISTINCT && a.fclause > 0 {
-                            sift_pg_map_dist_notnull_elem(spec, a.fclause)
-                        } else {
-                            -1
-                        },
-                    });
-                }
-                let actx = PlanAstCtx { spec, base, schema, first, cube_stats };
-                let el = &(*sr.ext).elem;
-                let want_kind = if sift_agg_preagg_fn_map(el.r#fn) { SIFT_PCUBE_ELEMENTS } else { SIFT_PCUBE_KIND };
-                let fonly = sift_pg_map_elem_filter_only(spec, eev);
-                let nc = (def.plan.ncubes.max(0) as usize).min(def.plan.cube.len());
-                let ne = (el.ncols.max(0) as usize).min(el.col_leaf.len());
-                ok = crate::common::or_err(
-                    err,
-                    map_plan_match_cubes_rs(
-                        &actx,
-                        &def.plan.cube[..nc],
-                        def.plan.ncubes,
-                        want_kind,
-                        &el.col_leaf[..ne],
-                        el.ncols,
-                        dims,
-                        fonly,
-                        nn_col,
-                        &plan_aggs,
-                        matched_cube,
-                        cov_out,
-                    ),
-                    false,
-                );
+            let elem_leaves = [sk.key_leaf, sk.value_leaf];
+            let has_val_fcol = sr.fcol[..(sr.nfcols.max(0) as usize).min(sr.fcol.len())].iter().any(|fc| {
+                fc.src == SAGG_SRC_ATTR
+                    && fc.derive == 0
+                    && !fc.jtype
+                    && fc.jleaf == sk.value_leaf + 1
+                    && fc.jmember == sk.jmember
+            });
+            let val_in_group_key = sr.keys.iter().any(|k| {
+                k.src == SAGG_SRC_ATTR
+                    && k.derive == 0
+                    && !k.jtype
+                    && k.jleaf == sk.value_leaf + 1
+                    && k.jmember == sk.jmember
+            });
+            let dims = 1u64 | if has_val_fcol || val_in_group_key { 2u64 } else { 0u64 };
+            let fonly = if has_val_fcol && !val_in_group_key { 2u64 } else { 0u64 };
+            let naggs = sr.calls.len();
+            let mut plan_aggs = Vec::with_capacity(naggs);
+            for a in &sr.calls[..naggs] {
+                let is_val_arg = a.arg.src == SAGG_SRC_ATTR
+                    && a.arg.derive == 0
+                    && !a.arg.jtype
+                    && a.arg.jleaf == sk.value_leaf + 1
+                    && a.arg.jmember == sk.jmember;
+                let dist_nn_slot = if a.kind == SAGG_COUNT_DISTINCT && a.fclause > 0 {
+                    let imp = clause_implies_val_notnull(&*spec, a.fclause - 1, sk.value_leaf + 1, sk.jmember)?;
+
+                    if imp { 1 } else { -1 }
+                } else {
+                    -1
+                };
+                plan_aggs.push(PlanMapAgg {
+                    kind: a.kind,
+                    arg_src: if is_val_arg { SAGG_SRC_ELEM } else { a.arg.src },
+                    arg_slot: if is_val_arg { 1 } else { a.arg.slot },
+                    arg_cls: agg_class_for_oid(a.arg.typid),
+                    dist_leaf: if a.kind == SAGG_COUNT_DISTINCT {
+                        spec_col_leaf(sr, schema, first, &a.arg)
+                    } else {
+                        -1
+                    },
+                    fclause: a.fclause,
+                    dist_nn_slot,
+                });
             }
-            Ok(())
+            let actx = PlanAstCtx { spec, base, schema, first, cube_stats };
+            let nc = (def.plan.ncubes.max(0) as usize).min(def.plan.cube.len());
+            return map_plan_match_cubes_rs(
+                &actx,
+                &def.plan.cube[..nc],
+                def.plan.ncubes,
+                SIFT_PCUBE_ELEMENTS,
+                &elem_leaves,
+                2,
+                dims,
+                fonly,
+                -1,
+                &plan_aggs,
+                matched_cube,
+                cov_out,
+            );
+        }
+        if def.group_leaf != (*sr.ext).elem.group_leaf {
+            return Ok(false);
+        }
+        let nn_col = map_notnull_col_rs(&*spec);
+        let mut eev = ptr::null_mut();
+        if nn_col < 0 && !(*sr.ext).elem_where.is_null() {
+            eev = sift_pg_map_elem_eval_open((*sr.ext).elem_where.cast())?;
+        }
+        let mut dims = 0u64;
+        if !map_preagg_spec_ok_rs(&*spec, eev, &mut dims)? {
+            return Ok(false);
+        }
+        let mut first = ptr::null();
+        let Some(schema) = sift_pg_map_host_schema(base.cast(), sr.is_table, true, &mut first)?.as_ref() else {
+            return Ok(false);
         };
-        unsafe { crate::guard::run_ffi(err, _f) }
-    };
-    unsafe { finish_out(out, err, ok) }
+        let naggs = sr.calls.len();
+        let mut plan_aggs = Vec::with_capacity(naggs);
+        for a in &sr.calls[..naggs] {
+            plan_aggs.push(PlanMapAgg {
+                kind: a.kind,
+                arg_src: a.arg.src,
+                arg_slot: a.arg.slot,
+                arg_cls: agg_class_for_oid(a.arg.typid),
+                dist_leaf: if a.kind == SAGG_COUNT_DISTINCT { spec_col_leaf(sr, schema, first, &a.arg) } else { -1 },
+                fclause: a.fclause,
+                dist_nn_slot: if a.kind == SAGG_COUNT_DISTINCT && a.fclause > 0 {
+                    sift_pg_map_dist_notnull_elem(&*spec, a.fclause)
+                } else {
+                    -1
+                },
+            });
+        }
+        let actx = PlanAstCtx { spec, base, schema, first, cube_stats };
+        let el = &(*sr.ext).elem;
+        let want_kind = if sift_agg_preagg_fn_map(el.r#fn) { SIFT_PCUBE_ELEMENTS } else { SIFT_PCUBE_KIND };
+        let fonly = sift_pg_map_elem_filter_only(&*spec, eev);
+        let nc = (def.plan.ncubes.max(0) as usize).min(def.plan.cube.len());
+        let ne = (el.ncols.max(0) as usize).min(el.col_leaf.len());
+        return map_plan_match_cubes_rs(
+            &actx,
+            &def.plan.cube[..nc],
+            def.plan.ncubes,
+            want_kind,
+            &el.col_leaf[..ne],
+            el.ncols,
+            dims,
+            fonly,
+            nn_col,
+            &plan_aggs,
+            matched_cube,
+            cov_out,
+        );
+    }
 }
 pub(crate) unsafe fn map_row_elems_for_cache_rs(
     mr: &CMapPreagg<'_>,

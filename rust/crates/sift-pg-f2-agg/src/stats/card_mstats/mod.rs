@@ -311,15 +311,12 @@ pub(crate) unsafe fn card_fold_mstats_joints_impl(
     ncols: c_int,
     read_rows: u64,
     total_rows: u64,
-    out: *mut CSiftCardJoint,
+    out: &mut [CSiftCardJoint],
 ) -> u32 {
     unsafe {
-        if out.is_null() {
-            return 0;
-        }
         let src_slice =
             if nparts <= 0 || srcs.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(srcs, nparts as usize) };
-        let out_slice = sift_pg_base::guard::opt_slice_mut(out, SIFT_CARD_JOINT_MAX);
+        let out_slice = &mut out[..SIFT_CARD_JOINT_MAX];
         let mut jndvs = [SiftMStatsNdv::default(); SIFT_CARD_JOINT_MAX];
         let mut nj = 0usize;
         for s in src_slice {
@@ -390,8 +387,8 @@ pub unsafe extern "C" fn sift_agg_preagg_granule_cells(
                 spec.cast(),
                 &mut total_live,
                 &mut spec_nkeys,
-                leaves.as_mut_ptr(),
-                ndvs.as_mut_ptr(),
+                &mut leaves[..SIFT_CARD_MAX_PREDS],
+                &mut ndvs[..SIFT_CARD_MAX_PREDS],
                 &mut nk,
                 &mut joints,
                 &mut njoints,

@@ -109,7 +109,7 @@ pub(crate) unsafe fn source_fill_mask_rust(
     }
 }
 pub(crate) unsafe fn source_ruled_out_rust(
-    bounds: *const CSiftAggBound,
+    bounds: &[CSiftAggBound],
     nbounds: c_int,
     zones: *const *const SiftZone,
     g: u32,
@@ -117,7 +117,7 @@ pub(crate) unsafe fn source_ruled_out_rust(
 ) -> bool {
     let n = nbounds as usize;
     unsafe {
-        view(bounds, n).iter().zip(view(zones, n)).any(|(b, &z)| {
+        bounds[..n].iter().zip(view(zones, n)).any(|(b, &z)| {
             if z.is_null() {
                 return false;
             }
@@ -171,43 +171,42 @@ pub(crate) unsafe fn source_cmp_rows_rust(
             .map_or(0, |o| o as c_int)
     }
 }
-pub(crate) unsafe fn bound_preds_rust(
-    bounds: *const CSiftAggBound,
-    cols: *const c_int,
-    nbounds: c_int,
-    preds: *mut SiftColPred,
-    vals: *mut SiftColValue,
-) -> c_int {
+pub(crate) fn bound_preds_rust(
+    bounds: &[CSiftAggBound],
+    cols: &[c_int],
+    vals: &mut [SiftColValue],
+    mut emit: impl FnMut(usize, SiftColPred),
+) -> usize {
     let mut n = 0usize;
-    unsafe {
-        let bounds = view(bounds, nbounds as usize);
-        for (b, &col) in bounds.iter().zip(view(cols, nbounds as usize)) {
-            let lo = b.has_lo.then_some(b.lo);
-            let hi = b.has_hi.then_some(b.hi);
-            for test in bound_tests(b.isnull, lo, hi) {
-                let (op, value) = match test {
-                    BoundTest::IsNull => (SIFT_COL_CMP_ISNULL, None),
-                    BoundTest::AtLeast(v) => (SIFT_COL_CMP_GE, Some(v)),
-                    BoundTest::AtMost(v) => (SIFT_COL_CMP_LE, Some(v)),
-                };
-                let val = value.map(|i| {
-                    let val = vals.add(n);
-                    (*val).v = SiftColValUnion { i };
-                    val.cast_const()
-                });
-                preds.add(n).write(SiftColPred {
+    for (b, &col) in bounds.iter().zip(cols) {
+        let lo = b.has_lo.then_some(b.lo);
+        let hi = b.has_hi.then_some(b.hi);
+        for test in bound_tests(b.isnull, lo, hi) {
+            let (op, value) = match test {
+                BoundTest::IsNull => (SIFT_COL_CMP_ISNULL, None),
+                BoundTest::AtLeast(v) => (SIFT_COL_CMP_GE, Some(v)),
+                BoundTest::AtMost(v) => (SIFT_COL_CMP_LE, Some(v)),
+            };
+            let val = value.map(|i| {
+                let val = &mut vals[n];
+                val.v = SiftColValUnion { i };
+                core::ptr::from_ref(val)
+            });
+            emit(
+                n,
+                SiftColPred {
                     col,
                     op,
                     nvals: c_int::from(val.is_some()),
                     vals: val.unwrap_or(core::ptr::null()),
                     collid: 0,
                     exc_pass: false,
-                });
-                n += 1;
-            }
+                },
+            );
+            n += 1;
         }
     }
-    n as c_int
+    n
 }
 pub(crate) unsafe fn dict_code_rust(d: &CSiftGranuleDict, name: *const u8, len: u32) -> u32 {
     unsafe {
@@ -229,9 +228,9 @@ pub(crate) unsafe fn member_match_rust(
     len: u32,
     code: u32,
     collect: bool,
-    elem: *mut u32,
-    lost: *mut bool,
-    elems: *mut u16,
+    elem: &mut [u32],
+    lost: &mut [bool],
+    elems: &mut [u16],
     any: &mut bool,
 ) -> c_int {
     let (nparents, n) = (nparents as usize, n as usize);
@@ -242,7 +241,11 @@ pub(crate) unsafe fn member_match_rust(
             offsets: view(offsets, nparents + 1),
             key_null: view(keys.isnull, nelems as usize),
         };
-        let mut out = MapSlice { elem: view_mut(elem, n), lost: view_mut(lost, n), elems: view_mut(elems, n) };
+        let mut out = MapSlice {
+            elem: view_mut(elem.as_mut_ptr(), n),
+            lost: view_mut(lost.as_mut_ptr(), n),
+            elems: view_mut(elems.as_mut_ptr(), n),
+        };
         let name = view(name, len as usize);
         let by_code = !keys.dcode.is_null() && !keys.dict.is_null();
         let found = rows.match_keys(off as usize, view(mask, n.div_ceil(64)), collect, &mut out, |e| {

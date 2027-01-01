@@ -1,9 +1,10 @@
 use super::SIFT_STAT_UNITS_NO_ROLLUP;
-use super::host::{pg_rel_oid, pp_stat_add};
+use super::host::pp_stat_add;
 use core::ffi::CStr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_agg_exec::pipe::sql::sift_stats_rollup_miss;
+use sift_pg_base::pg::RelFields;
 
 /// Why stored cells did not answer a unit.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -38,7 +39,7 @@ impl Misses {
     pub fn note(&mut self, rel: Option<&HostRel>, miss: Miss) {
         if self.relid == 0 {
             // SAFETY: an open relation.
-            self.relid = rel.map_or(0, |rel| unsafe { pg_rel_oid(rel) });
+            self.relid = rel.map_or(0, RelFields::oid);
         }
         if let Some(slot) = self.seen.iter_mut().find(|slot| slot.is_none_or(|(seen, _)| seen == miss)) {
             slot.get_or_insert((miss, 0)).1 += 1;

@@ -1,5 +1,6 @@
 use crate::consts::{F_JSONB_ARRAY_LENGTH, SAGG_JX_VALUE};
 use crate::scan::fill::array::ScanArray;
+use crate::scan::fill::opt_ptr;
 use crate::scan::fill::pg_scan::CF2ScanRelMeta;
 use crate::scan::fill::{CAggCol, CAggMember, CAggScan};
 use core::ffi::{c_char, c_int, c_void};
@@ -39,14 +40,14 @@ pub(crate) unsafe fn sift_pg_scan_rel_meta(rel: *mut HostRel, is_table: bool) ->
     })
 }
 
-pub(crate) unsafe fn sift_pg_sf_quals_read(s: *const CAggScan, c: *const CAggCol) -> bool {
+pub(crate) unsafe fn sift_pg_sf_quals_read(s: *const CAggScan<'_>, c: *const CAggCol) -> bool {
     let a = unsafe {
         leaf::preaggregate::AggMemberVatt::new(crate::common::host_arg(s), crate::common::host_arg(c)).query()
     };
     a.flag0
 }
 
-pub(crate) unsafe fn sift_pg_sf_bind_gates(sr: &mut CAggScan, any_only: bool) -> Result<bool, SiftError> {
+pub(crate) unsafe fn sift_pg_sf_bind_gates(sr: &mut CAggScan<'_>, any_only: bool) -> Result<bool, SiftError> {
     let mut a9 = leaf::preaggregate::AggSpecNvec::new(
         9,
         ptr::null_mut(),
@@ -194,11 +195,11 @@ pub(crate) unsafe fn sf_json_float_int_raise(typid: u32, fval: f64) -> Result<()
 }
 
 pub(crate) unsafe fn sift_pg_mem_init_info(
-    sr: &CAggScan,
+    sr: &CAggScan<'_>,
     cr: &CSiftAggCol,
     mr: &mut CAggMember,
 ) -> Result<(), SiftError> {
-    let spec_p = sr.spec.cast_mut();
+    let spec_p = core::ptr::from_ref(sr.spec).cast_mut();
     let mut mp = leaf::preaggregate::AggMemberPath::new(i32::from(cr.jmember), spec_p.cast());
     pg_try(|eb| unsafe { mp.call(eb) })?;
     let path = mp.arg0;
@@ -208,7 +209,7 @@ pub(crate) unsafe fn sift_pg_mem_init_info(
     mr.doc_att = if sr.is_table {
         cr.attno as i16
     } else {
-        let mut ik = leaf::primitives::RdIndex::new(i32::from(cr.attno), sr.host.cast());
+        let mut ik = leaf::primitives::RdIndex::new(i32::from(cr.attno), opt_ptr(sr.host).cast());
         pg_try(|eb| unsafe { ik.call(eb) })?;
         ik.index1 as i16
     };

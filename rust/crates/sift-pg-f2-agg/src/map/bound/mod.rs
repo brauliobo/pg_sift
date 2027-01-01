@@ -4,6 +4,7 @@ use crate::leaf::ops::{
 };
 pub(crate) use crate::preagg::cells::view::PreaggCells;
 use crate::two::core::abi_ops::{preagg_span_ref, preagg_span_unref};
+use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
@@ -94,12 +95,11 @@ unsafe fn pre_checks_rs(
         if !mr.preds_checked {
             let pass = sift_agg_preagg_preds_pass_dims(
                 o,
-                mr.bcx,
-                mr.run.preds().as_ptr(),
-                mr.run.npred(),
+                sift_pg_base::pg::McxtRef::from_raw(mr.bcx),
+                mr.run.preds(),
                 mr.psets.cast(),
                 pb.eb.pred_dim,
-                cd,
+                Some(cd),
                 ptr::addr_of_mut!(pb.pbind).cast(),
             )?;
             if !pass {
@@ -144,7 +144,7 @@ unsafe fn pre_checks_rs(
             let rdim = (mr.range_dim >= 0).then(|| mr.run.dim(mr.range_dim));
             let distinct = mr.has_count_rows.then(|| &mr.dist_rpay[..mr.run.nkeys()]);
             let (pb, eb, rows) = (&mut mr.pb.pbind, &mut mr.pb.eb, &mut mr.match_rows);
-            let mode = cell_mode(o, mr.bcx, cd, rdim, mr.range_leaf, mr.month_leaf, distinct, pb, eb, rows)?;
+            let mode = cell_mode(o, mr.bcx.as_ref(), cd, rdim, mr.range_leaf, mr.month_leaf, distinct, pb, eb, rows)?;
             let answers = mode.is_some();
             let mode = mode.unwrap_or_default();
             (mr.use_vq_cells, mr.use_month_cells) = (mode.vq_cells, mode.month_cells);
@@ -219,10 +219,9 @@ unsafe fn verify_and_plan_rs(
         let (cd, gran) = (cells.cube(), cells.gran());
         if !sift_agg_preagg_elem_verify_cells(
             o,
-            mr.run.preds().as_ptr(),
-            mr.run.npred(),
+            mr.run.preds(),
             cd,
-            mr.pb.dict.as_ptr(),
+            &mr.pb.dict,
             ptr::from_ref(gran).cast(),
             ptr::addr_of!(mr.pb.pbind).cast(),
             ptr::addr_of!(mr.pb.eb).cast(),
@@ -283,12 +282,12 @@ unsafe fn fold_with_ctx_rs(
 pub(crate) unsafe fn map_apply_bound_rs(
     mr: &mut CMapPreagg<'_>,
     o: &GranuleOffer<'_>,
-    sp: *mut CMapCombineSpan,
+    sp: Option<&mut CMapCombineSpan>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if sp.is_null() {
+        let Some(sp) = sp else {
             return Ok(());
-        }
+        };
         {
             let spr = &mut *sp;
             mr.pb = spr.pb;
@@ -458,7 +457,7 @@ pub(crate) unsafe fn map_try_bound_rs(
                             spr.whole = whole;
                             spr.has_plan = true;
                             spr.match_rows = match_rows;
-                            preagg_span_ref(spr.gran.span);
+                            preagg_span_ref(spr.gran.span.as_mut());
                             done = true;
                         } else {
                             fold_with_ctx_rs(

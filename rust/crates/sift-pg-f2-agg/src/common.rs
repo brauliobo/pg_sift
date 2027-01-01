@@ -1,5 +1,4 @@
 use core::ffi::{c_char, c_void};
-use core::ptr;
 use sift_abi::handles::SiftAggParScan;
 pub use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -39,25 +38,19 @@ pub(crate) unsafe fn make_sift_vec(
     dense: bool,
     r#type: u32,
     dict: *const c_void,
-) -> sift_pg_agg_exec::CSiftVec {
+) -> Result<sift_pg_agg_exec::CSiftVec, sift_host::SiftError> {
     // SAFETY: caller provides backing buffers valid for `len` lanes of `r#type`.
     unsafe {
         sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
             data: data.cast(),
             valid,
-            sel: ptr::null_mut(),
             len,
             all_valid,
             dense,
             r#type,
-            scale: 0,
-            nan: ptr::null(),
             dict,
-            typid: 0,
-            typlen: 0,
-            typbyval: false,
+            ..Default::default()
         })
-        .unwrap_or_else(|_| sift_pg_agg_exec::CSiftVec::empty_typed(r#type))
     }
 }
 #[inline]
@@ -91,7 +84,7 @@ pub(crate) fn call_eb<T>(f: impl FnOnce(&mut SiftErrBuf) -> T) -> Result<T, sift
     let mut out = None;
     sift_pg_base::pg::error::pg_try(|eb| {
         out = Some(f(eb));
-        err_status(eb)
+        SiftStatus::from_u32(eb.status)
     })?;
     out.ok_or_else(|| sift_host::SiftError::invariant("call_eb completed without output"))
 }
@@ -104,35 +97,11 @@ pub(crate) fn closed<T>(
     close?;
     Ok(value)
 }
+pub(crate) use sift_pg_base::guard::result_to_status;
 #[inline]
-pub(crate) unsafe fn result_to_status(err: *mut SiftErrBuf, res: Result<(), sift_host::SiftError>) -> SiftStatus {
-    match res {
-        Ok(()) => SiftStatus::Ok,
-        Err(e) => unsafe { sift_pg_base::guard::write_error(err, &e) },
-    }
-}
-#[inline]
-pub(crate) fn err_status(err: *const SiftErrBuf) -> SiftStatus {
-    if err.is_null() {
-        return SiftStatus::Ok;
-    }
-    SiftStatus::from_u32(unsafe { (*err).status })
-}
-#[inline]
-pub(crate) fn err_failed(err: *const SiftErrBuf) -> bool {
-    !err_status(err).is_ok()
-}
-#[inline]
-pub(crate) unsafe fn write_out<T>(out: *mut T, err: *const SiftErrBuf, val: T) {
-    if !err_failed(err) && !out.is_null() {
-        unsafe { *out = val };
-    }
-}
-#[inline]
-pub(crate) unsafe fn finish_out<T>(out: *mut T, err: *const SiftErrBuf, val: T) -> SiftStatus {
-    let st = err_status(err);
-    if st.is_ok() && !out.is_null() {
-        unsafe { *out = val };
+pub(crate) unsafe fn finish_out<T>(out: *mut T, st: SiftStatus, val: T) -> SiftStatus {
+    if st.is_ok() {
+        unsafe { sift_pg_base::guard::write_opt(out, val) };
     }
     st
 }
@@ -158,16 +127,6 @@ pub(crate) unsafe fn sift_agg_par_end(par: *mut SiftAggParScan) {
     unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_threads_run::sift_agg_par_end(par.cast()) }
 }
 pub(crate) use sift_pg_base::pg::externs::MemoryContextReset;
-#[inline]
-pub(crate) unsafe fn or_err<T>(err: *mut SiftErrBuf, res: Result<T, sift_host::SiftError>, default: T) -> T {
-    match res {
-        Ok(v) => v,
-        Err(e) => {
-            let _ = unsafe { crate::guard::run_ffi(err, || Err(e)) };
-            default
-        }
-    }
-}
 #[inline]
 pub(crate) const fn host_arg<T, U>(value: *const T) -> *mut U {
     value.cast::<U>().cast_mut()
@@ -231,4 +190,22 @@ impl Drop for DateBounds {
             unsafe { slot.write(pred) };
         }
     }
+}
+
+pub(crate) unsafe fn set_batch_rows(vec: &mut sift_pg_agg_exec::CSiftVec, n: u32) -> Result<(), sift_host::SiftError> {
+    assert!(n as usize <= sift_vec::VEC_LEN);
+    *vec = unsafe {
+        sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts { len: n as u16, ..vec.parts() })
+    }?;
+    Ok(())
+}
+
+pub(crate) unsafe fn relation_fields(
+    rel: &sift_abi::HostRel,
+) -> Result<sift_pg_f2_storage::host::ScanRelationFields, sift_host::SiftError> {
+    sift_pg_base::guard::host_out(Default::default(), |out, eb| unsafe {
+        let (status, fields) = crate::leaf::pg_req::f2_rel_fields(rel.as_ptr(), false, eb);
+        *out = fields;
+        status
+    })
 }

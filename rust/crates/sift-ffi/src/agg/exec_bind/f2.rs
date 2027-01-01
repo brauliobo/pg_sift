@@ -3,7 +3,11 @@ pub const F2: F2Hooks = F2Hooks {
     #[cfg(feature = "host-pg")]
     sift_agg_pgexpr_item: crate::f2::agg::map::kmap::sift_agg_pgexpr_item,
     #[cfg(feature = "host-pg")]
-    sift_pg_map_single_key_bridge_spec: crate::f2::agg::map::contract::sift_pg_map_single_key_bridge_spec,
+    sift_pg_map_single_key_bridge_spec: |spec, heap, index| unsafe {
+        sift_pg_base::pg::error::callback_result(crate::f2::agg::map::contract::sift_pg_map_single_key_bridge_spec(
+            spec, heap, index,
+        ))
+    },
     #[cfg(feature = "host-pg")]
     sift_pin_slot_filter_a: crate::f2::storage::root::scan::pin_slot::sift_pin_slot_filter_a,
     #[cfg(feature = "host-pg")]

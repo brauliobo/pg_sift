@@ -93,41 +93,28 @@ unsafe extern "C" fn match_group_cb(
 }
 pub(crate) unsafe fn elem_patch_matches_group_rs(
     o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: Option<&CSiftPreaggCubeDesc>,
     p: *const c_void,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if cd.is_null() || p.is_null() {
+        let Some(cd) = cd else { return Ok(false) };
+        if p.is_null() {
             return Ok(false);
         }
-        if !sift_r3_pg_live_elem_is_group_replace(p) {
+        if !sift_r3_pg_live_elem_is_group_replace(p.cast()) {
             return Ok(false);
         }
         let cols = o.columns();
-        let parent = elem_cube_parent(cols, &*cd);
+        let parent = elem_cube_parent(cols, cd);
         if parent < 0 {
             return Ok(false);
         }
         let mut mc = MatchGroupCtx { cols, parent, matched: false };
-        call_eb(|eb| sift_r3_pg_live_elem_walk_group(p, match_group_cb, ptr::addr_of_mut!(mc).cast(), &mut *eb))?;
+        call_eb(|eb| sift_r3_pg_live_elem_walk_group(p, match_group_cb, ptr::addr_of_mut!(mc).cast(), eb))?;
         Ok(mc.matched)
     }
 }
-pub(crate) unsafe fn sift_r3_rs_preagg_elem_patch_matches_group(
-    o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
-    p: *const c_void,
-    out: &mut bool,
-    err: &mut sift_abi::SiftErrBuf,
-) -> sift_abi::SiftStatus {
-    match unsafe { elem_patch_matches_group_rs(o, cd, p) } {
-        Ok(v) => {
-            *out = v;
-            sift_abi::SiftStatus::Ok
-        }
-        Err(e) => unsafe { crate::common::result_to_status(err, Err(e)) },
-    }
-}
+
 unsafe extern "C" fn collect_row_cb(
     leaf_idx: u16,
     kind: u32,
@@ -220,9 +207,9 @@ unsafe fn dict_code(
     kd: *const CSiftKeyDict,
     bytes: *const c_char,
     len: u32,
-    dict_cx: *mut HostMemCtx,
-) -> Result<Option<i64>, SiftError> {
-    unsafe {
+    dict_cx: Option<&HostMemCtx>,
+) -> Result<Option<i64>, sift_host::SiftError> {
+    Ok(unsafe {
         if kd.is_null() {
             return Ok(None);
         }
@@ -241,8 +228,8 @@ unsafe fn dict_code(
                 }
             }
         }
-        extend_key_dict(&mut *kd.cast_mut(), needle, dict_cx)
-    }
+        extend_key_dict(&mut *kd.cast_mut(), needle, dict_cx)?
+    })
 }
 impl CSiftPreaggGroupHdr {
     pub fn init_live_cell(
@@ -271,7 +258,7 @@ unsafe fn find_or_add_group(
     search_start: usize,
     nullmask: u16,
     key: &[i64; SIFT_PREAGG_MAX_DIMS],
-) -> Result<(*mut CSiftPreaggGroupHdr, u32, bool), SiftError> {
+) -> Result<(*mut CSiftPreaggGroupHdr, u32, bool), sift_host::SiftError> {
     Ok(unsafe {
         let nd = usize::from(cd.ndims);
         for c in search_start..gran.ncells as usize {
@@ -450,16 +437,16 @@ unsafe fn load_base_elem_leaves(
 pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
     o: &GranuleOffer<'_>,
     v: *const c_void,
-    cd_ptr: *const CSiftPreaggCubeDesc,
+    cd_ptr: &CSiftPreaggCubeDesc,
     dicts: *const CSiftKeyDict,
-    dict_cx: *mut HostMemCtx,
+    dict_cx: Option<&HostMemCtx>,
     reads_dist: u32,
     gran: &mut CPreaggGran,
     cap: &mut u32,
     row: u16,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let (offer, cd) = (o, &*cd_ptr);
+        let (offer, cd) = (o, cd_ptr);
         let ncols = sift_r3_pg_live_elem_part_ncols(offer).max(0) as usize;
         let per_fact = (cd.flags & SIFT_PCUBE_PER_FACT) != 0;
         let cols = offer.columns();
@@ -627,7 +614,14 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                         have = true;
                     }
                 }
-                if have && !sift_r3_pg_live_elem_enum_add(cd, grp, ep, elen, &mut eslot) {
+                if have
+                    && !sift_r3_pg_live_elem_enum_add(
+                        cd,
+                        grp,
+                        sift_pg_base::guard::opt_slice(ep.cast(), elen as usize),
+                        &mut eslot,
+                    )
+                {
                     return Ok(false);
                 }
             }

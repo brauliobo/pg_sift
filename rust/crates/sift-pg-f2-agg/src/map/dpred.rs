@@ -1,14 +1,14 @@
-use crate::common::call_eb;
+use crate::common::{call_eb, closed};
 use crate::common::{pfree, sift_agg_pgexpr_exec};
 use crate::consts::MJ_SRC_ELEM0;
 use crate::consts::{SIFT_AGG_MAX_KEYS, SIFT_PDIM_DATE_DAY};
-use crate::leaf::pg_context::{sift_f2as_pg_mcxt_delete, sift_r3_pg_bms_add};
+use crate::leaf::pg_context::sift_r3_pg_bms_add;
 use crate::leaf::pg_req::{
-    expr, f2_cur_mcxt, f2_mcxt_create, f2_palloc_in, f2_type_oid, scan, sift_f2as_array_make, sift_f2as_attr_type,
-    sift_f2as_bool_not, sift_f2as_create_context, sift_f2as_eval_expr, sift_f2as_family_member, sift_f2as_implied,
-    sift_f2as_init_expr, sift_f2as_make_const, sift_f2as_make_var, sift_f2as_mutate, sift_f2as_null_test,
-    sift_f2as_op_clause, sift_f2as_relabel, sift_f2as_reset_context, sift_f2as_scalar_array, sift_f2as_set_param,
-    sift_f2as_text_datum, sift_f2as_type_cache, sift_f2as_type_layout, sift_f2as_type_oid,
+    expr, f2_cur_mcxt, f2_palloc_in, f2_type_oid, scan, sift_f2as_array_make, sift_f2as_attr_type, sift_f2as_bool_not,
+    sift_f2as_create_context, sift_f2as_eval_expr, sift_f2as_family_member, sift_f2as_implied, sift_f2as_init_expr,
+    sift_f2as_make_const, sift_f2as_make_var, sift_f2as_mutate, sift_f2as_null_test, sift_f2as_op_clause,
+    sift_f2as_relabel, sift_f2as_reset_context, sift_f2as_scalar_array, sift_f2as_set_param, sift_f2as_text_datum,
+    sift_f2as_type_cache, sift_f2as_type_layout, sift_f2as_type_oid,
 };
 use crate::map::abi::CMapAggPgIn;
 use crate::map::abi::{CMapPreagg, CSiftAggExec, CSiftPreaggStored};
@@ -16,6 +16,7 @@ use crate::map::dim::init::sift_pg_map_pgexpr_vars;
 use crate::map::dim::jexpr::open_rcol_expr;
 use crate::preagg::cells::view::StoredCell;
 use crate::preagg::dist::bind::sift_agg_preagg_cell_month;
+use crate::preagg::dist::{CSiftPreaggDictMask, CSiftPreaggDictPred};
 use crate::preagg::elem_month::pay_str;
 use crate::two::core::abi_ops::cell_day;
 use core::ffi::{c_int, c_void};
@@ -30,7 +31,6 @@ use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
     VARCHAROID,
 };
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
@@ -39,10 +39,13 @@ use sift_pg_agg_plan::plan::consts::SSC_STR;
 use sift_pg_agg_plan::plan::views::StarDimView;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
-use sift_pg_core::sys::root::col::abi::SiftColValue;
-use sift_pg_f2_storage::storage::abi::base::{CColDef, CColPred, CColValue};
-use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
-use sift_pg_f2_storage::storage::common::pg_rs_call;
+use sift_pg_base::pg::{
+    PgMcxtGuard,
+    mcxt::{host_mcxt_delete, mcxt_create_small_here},
+    mem::alloc_typed,
+};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftColValue};
+use sift_pg_table::col::api::SiftColSchema;
 /* ---- 3. map_preagg_dim_cell / preagg_source_pred / preagg_pred_dpred ---- */
 unsafe fn f2as_gather_pay(
     dim: StarDimView<'_>,
@@ -120,7 +123,7 @@ pub(crate) unsafe fn map_dim_cell(
                         cell.keys[d as usize]
                     }
                 };
-                crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(out.vec(slot), dict.cast(), key, n)?;
+                crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(&*out.vec(slot), dict.cast(), key, n)?;
                 out.mark_valid(slot, nu);
             } else if !state.req_const_null[req_idx] {
                 let cv = state.req_const_val[req_idx];
@@ -256,11 +259,10 @@ pub(crate) unsafe fn map_dim_init_resid(state: &mut CMapPreagg<'_>) -> Result<bo
         Ok(true)
     }
 }
-unsafe fn f2as_pred_val_datum(d: &CColDef, typ: u32, v: *const CColValue, out: &mut u64, err: *mut SiftErrBuf) -> bool {
+unsafe fn f2as_pred_val_datum(d: &SiftColDef, typ: u32, vr: &SiftColValue, out: &mut u64) -> Result<bool, SiftError> {
     unsafe {
-        let vr = &*v.cast::<SiftColValue>();
         if vr.isnull || vr.overflow {
-            return false;
+            return Ok(false);
         }
         if d.store == SIFT_COLS_INT {
             let iv = vr.v.i;
@@ -268,60 +270,46 @@ unsafe fn f2as_pred_val_datum(d: &CColDef, typ: u32, v: *const CColValue, out: &
                 BOOLOID | INT2OID | INT4OID | DATEOID | INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => {
                     sift_abi::datum::from_int(typ, iv) as u64
                 }
-                _ => return false,
+                _ => return Ok(false),
             };
             *out = val;
-            return true;
+            return Ok(true);
         }
         if d.store == SIFT_COLS_F4 && typ == FLOAT4OID {
             *out = sift_pg_base::pg::float4::datum(vr.v.f) as u64;
-            return true;
+            return Ok(true);
         }
         if d.store == SIFT_COLS_F8 && typ == FLOAT8OID {
             *out = vr.v.f.to_bits();
-            return true;
+            return Ok(true);
         }
         if d.store == SIFT_COLS_STR && (typ == TEXTOID || typ == VARCHAROID) {
             let s_m = vr.v.s.cast_mut();
             let mut r = expr::F2AsTextDatum { data: s_m.cast(), length: vr.len as c_int, ..Default::default() };
-            if sift_f2as_text_datum(&mut r, err) != SiftStatus::Ok {
-                return false;
-            }
+            pg_try(|eb| sift_f2as_text_datum(&mut r, eb))?;
             *out = r.datum;
-            return true;
+            return Ok(true);
         }
-        false
+        Ok(false)
     }
 }
 pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
-    stored: *const c_void,
+    stored: *const CSiftPreaggStored,
     base: *mut u8,
-    schema: *const CSiftColSchema,
-    pred: *const c_void,
-    npred: c_int,
-    err: *mut SiftErrBuf,
-) -> *mut sift_abi::PgBitmapset {
+    cols: &[SiftColDef],
+    preds: &[SiftColPred],
+) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
     unsafe {
-        let sidx: *mut c_void = (&*stored.cast::<CSiftPreaggStored>()).index.cast();
-        let (status, stored_fields) = crate::leaf::pg_req::f2_rel_fields(sidx.cast(), false, err);
-        if status != SiftStatus::Ok {
-            return ptr::null_mut();
-        }
-        let (status, base_fields) = crate::leaf::pg_req::f2_rel_fields(base.cast(), false, err);
-        if status != SiftStatus::Ok {
-            return ptr::null_mut();
-        }
+        let sidx: *mut c_void = (&*stored).index.cast();
+        let stored_fields = crate::common::relation_fields(&*sidx.cast())?;
+        let base_fields = crate::common::relation_fields(&*base.cast())?;
         let predicate = stored_fields.predicate;
         if predicate.is_null() {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
-        let sch = &*schema;
-        let cols = sch.cols();
         let mut implied: *mut sift_abi::PgBitmapset = ptr::null_mut();
         const ST_TBL: [c_int; 6] = [3, 0, 1, 2, 5, 4];
-        for k in 0..npred.max(0) as usize {
-            let p = pred.cast::<u8>().add(k * 32);
-            let p_ref = &*p.cast::<CColPred>();
+        for (k, p_ref) in preds.iter().enumerate() {
             let (col, op, nvals, vals) = (p_ref.col, p_ref.op, p_ref.nvals, p_ref.vals);
             let d = &cols[col as usize];
             if d.parent >= 0 || d.lane != 0 || (!d.path.is_null() && (*d.path) != 0) || d.attno <= 0 {
@@ -336,9 +324,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
             }
             let mut atr =
                 expr::F2AsAttrType { relation: stored_fields.heap_oid, number: i32::from(att), ..Default::default() };
-            if sift_f2as_attr_type(&mut atr, err) != SiftStatus::Ok {
-                return implied;
-            }
+            pg_try(|eb| sift_f2as_attr_type(&mut atr, eb))?;
             let (typ, tm, coll) = (atr.type_id, atr.typmod, atr.collation);
             let mut vr = expr::F2AsMakeVar {
                 attribute: i32::from(att),
@@ -347,22 +333,20 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                 collation: coll,
                 ..Default::default()
             };
-            if sift_f2as_make_var(&mut vr, err) != SiftStatus::Ok {
-                return implied;
-            }
+            pg_try(|eb| sift_f2as_make_var(&mut vr, eb))?;
             let var = vr.variable;
             let mut imp = false;
-            if op as u32 == SIFT_COL_CMP_ISNULL || op as u32 == SIFT_COL_CMP_NOTNULL {
+            if op == SIFT_COL_CMP_ISNULL || op == SIFT_COL_CMP_NOTNULL {
                 let mut ntr = expr::F2AsNullTest {
-                    is_null: op as u32 == SIFT_COL_CMP_ISNULL,
+                    is_null: op == SIFT_COL_CMP_ISNULL,
                     argument: (var).cast(),
                     ..Default::default()
                 };
-                let _ = sift_f2as_null_test(&mut ntr, err);
-                imp = predicate_implied(ntr.test, predicate.cast(), err);
+                pg_try(|eb| sift_f2as_null_test(&mut ntr, eb))?;
+                imp = predicate_implied(ntr.test, predicate.cast())?;
             } else {
                 let mut tcr = expr::F2AsTypeCache { type_id: typ, ..Default::default() };
-                let _ = sift_f2as_type_cache(&mut tcr, err);
+                pg_try(|eb| sift_f2as_type_cache(&mut tcr, eb))?;
                 let (opf, opintype, eq_opr) = (tcr.family, tcr.input_type, tcr.equality);
                 if opf != 0 && opintype != 0 {
                     let lhs = if opintype == typ {
@@ -374,31 +358,31 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                             argument: (var).cast(),
                             ..Default::default()
                         };
-                        let _ = sift_f2as_relabel(&mut rr, err);
+                        pg_try(|eb| sift_f2as_relabel(&mut rr, eb))?;
                         rr.result.cast()
                     };
                     let mut tlr = expr::F2AsTypeLayout { type_id: opintype, ..Default::default() };
-                    let _ = sift_f2as_type_layout(&mut tlr, err);
+                    pg_try(|eb| sift_f2as_type_layout(&mut tlr, eb))?;
                     let (el, eb_b, ea) = (tlr.length, tlr.by_value, tlr.alignment);
-                    if (SIFT_COL_CMP_EQ as c_int..=SIFT_COL_CMP_GE as c_int).contains(&op) && nvals == 1 {
-                        let opno = if op as u32 == SIFT_COL_CMP_NE {
+                    if (SIFT_COL_CMP_EQ..=SIFT_COL_CMP_GE).contains(&op) && nvals == 1 {
+                        let opno = if op == SIFT_COL_CMP_NE {
                             let mut nr = expr::F2AsTypeOid { kind: 3, oid: eq_opr, ..Default::default() };
-                            let _ = sift_f2as_type_oid(&mut nr, err);
+                            pg_try(|eb| sift_f2as_type_oid(&mut nr, eb))?;
                             nr.result
                         } else {
                             let mut mr = expr::F2AsFamilyMember {
                                 family: opf,
                                 left_type: opintype,
                                 right_type: opintype,
-                                strategy: ST_TBL[(op - SIFT_COL_CMP_EQ as c_int) as usize],
+                                strategy: ST_TBL[(op - SIFT_COL_CMP_EQ) as usize],
                                 ..Default::default()
                             };
-                            let _ = sift_f2as_family_member(&mut mr, err);
+                            pg_try(|eb| sift_f2as_family_member(&mut mr, eb))?;
                             mr.operator
                         };
                         let mut val = 0u64;
-                        if opno != 0 && f2as_pred_val_datum(d, typ, vals, &mut val, err) {
-                            let rhs = sift_f2as_make_const(opintype, coll, el, val, eb_b, err);
+                        if opno != 0 && f2as_pred_val_datum(d, typ, &*vals, &mut val)? {
+                            let rhs = call_eb(|eb| sift_f2as_make_const(opintype, coll, el, val, eb_b, eb))?;
                             let mut opr = expr::F2AsOpClause {
                                 operator: opno,
                                 collation: coll,
@@ -406,33 +390,29 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                                 right: (rhs).cast(),
                                 ..Default::default()
                             };
-                            let _ = sift_f2as_op_clause(&mut opr, err);
-                            imp = predicate_implied(opr.clause, predicate.cast(), err);
-                            if !imp && typ == BOOLOID && (op as u32 == SIFT_COL_CMP_EQ || op as u32 == SIFT_COL_CMP_NE)
-                            {
-                                let wt = (core::ptr::read_unaligned(vals.cast::<i64>()) != 0)
-                                    == (op as u32 == SIFT_COL_CMP_EQ);
+                            pg_try(|eb| sift_f2as_op_clause(&mut opr, eb))?;
+                            imp = predicate_implied(opr.clause, predicate.cast())?;
+                            if !imp && typ == BOOLOID && (op == SIFT_COL_CMP_EQ || op == SIFT_COL_CMP_NE) {
+                                let wt = ((*vals).v.i != 0) == (op == SIFT_COL_CMP_EQ);
                                 let clause = if wt {
                                     var
                                 } else {
                                     let mut br = expr::F2AsBoolNot { expression: (var).cast(), ..Default::default() };
-                                    let _ = sift_f2as_bool_not(&mut br, err);
+                                    pg_try(|eb| sift_f2as_bool_not(&mut br, eb))?;
                                     br.result.cast()
                                 };
-                                imp = predicate_implied(clause, predicate.cast(), err);
+                                imp = predicate_implied(clause, predicate.cast())?;
                             }
                         }
-                    } else if (op as u32 == SIFT_COL_CMP_IN || op as u32 == SIFT_COL_CMP_NOTIN)
-                        && (1..=256).contains(&nvals)
-                    {
-                        let opno = if op as u32 == SIFT_COL_CMP_IN {
+                    } else if (op == SIFT_COL_CMP_IN || op == SIFT_COL_CMP_NOTIN) && (1..=256).contains(&nvals) {
+                        let opno = if op == SIFT_COL_CMP_IN {
                             eq_opr
                         } else {
-                            let nr_oid = f2_type_oid(3, eq_opr, ptr::null_mut(), err);
+                            let nr_oid = call_eb(|eb| f2_type_oid(3, eq_opr, ptr::null_mut(), eb))?;
                             nr_oid
                         };
                         let mut ar = expr::F2AsTypeOid { kind: 10, oid: opintype, ..Default::default() };
-                        let _ = sift_f2as_type_oid(&mut ar, err);
+                        pg_try(|eb| sift_f2as_type_oid(&mut ar, eb))?;
                         let arrtype = ar.result;
                         let mut elems = [0u64; 256];
                         let mut aok = opno != 0 && arrtype != 0;
@@ -440,7 +420,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                             if !aok {
                                 break;
                             }
-                            aok = f2as_pred_val_datum(d, typ, vals.add(j), &mut elems[j], err);
+                            aok = f2as_pred_val_datum(d, typ, &*vals.add(j), &mut elems[j])?;
                         }
                         if aok {
                             let mut car = expr::F2AsArrayMake {
@@ -452,27 +432,28 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                                 alignment: ea,
                                 ..Default::default()
                             };
-                            let _ = sift_f2as_array_make(&mut car, err);
-                            let rhs = sift_f2as_make_const(arrtype, coll, -1, car.array as u64, false, err);
+                            pg_try(|eb| sift_f2as_array_make(&mut car, eb))?;
+                            let rhs =
+                                call_eb(|eb| sift_f2as_make_const(arrtype, coll, -1, car.array as u64, false, eb))?;
                             let mut sar = expr::F2AsScalarArray {
                                 operator: opno,
                                 collation: coll,
-                                use_or: op as u32 == SIFT_COL_CMP_IN,
+                                use_or: op == SIFT_COL_CMP_IN,
                                 left: (lhs).cast(),
                                 right: (rhs).cast(),
                                 ..Default::default()
                             };
-                            let _ = sift_f2as_scalar_array(&mut sar, err);
-                            imp = predicate_implied(sar.expression.cast(), predicate.cast(), err);
+                            pg_try(|eb| sift_f2as_scalar_array(&mut sar, eb))?;
+                            imp = predicate_implied(sar.expression.cast(), predicate.cast())?;
                         }
                     }
                 }
             }
             if imp {
-                implied = sift_r3_pg_bms_add(ptr::null_mut(), implied, k as c_int, &mut *err);
+                implied = call_eb(|eb| sift_r3_pg_bms_add(ptr::null_mut(), implied, k as c_int, eb))?;
             }
         }
-        implied
+        Ok(implied)
     }
 }
 pub unsafe extern "C" fn sift_preagg_stored_implied_preds(
@@ -482,54 +463,28 @@ pub unsafe extern "C" fn sift_preagg_stored_implied_preds(
     pred: *const sift_abi::handles::SiftColPred,
     npred: c_int,
 ) -> *mut sift_abi::PgBitmapset {
-    let mut r = ptr::null_mut();
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            r = sift_r3_pg_preagg_stored_implied_preds(
+        crate::preagg::core::host::run_pg_res(ptr::null_mut(), || {
+            sift_r3_pg_preagg_stored_implied_preds(
                 stored.cast(),
                 base.cast(),
-                schema.cast(),
-                pred.cast(),
-                npred,
-                eb,
-            );
-            crate::common::err_status(eb)
-        });
+                schema.cast::<SiftColSchema>().as_ref().map_or(&[], SiftColSchema::cols),
+                opt_slice(pred.cast(), npred.max(0) as usize),
+            )
+        })
     }
-    r
 }
 pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
-    dp: &crate::preagg::dist::CSiftPreaggDictPred,
-    dict: *const sift_pg_agg_exec::CSiftGranuleDict,
-    mask: *mut crate::preagg::dist::CSiftPreaggDictMask,
-    pcx: *mut sift_abi::HostMemCtx,
-) {
+    dp: &CSiftPreaggDictPred,
+    dict: &sift_pg_agg_exec::CSiftGranuleDict,
+) -> Result<CSiftPreaggDictMask, SiftError> {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            let dr = &*dict;
-            let mr_out = &mut *mask;
-            let n = dr.n;
-            let nw = (n + 63) >> 6;
-            let cur_cx = f2_cur_mcxt();
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(if !pcx.is_null() { pcx } else { cur_cx });
-            let bits = if nw > 0 {
-                f2_palloc_in(ptr::null_mut(), nw as usize * 8, true, eb).cast::<u64>()
-            } else {
-                ptr::null_mut()
-            };
-            mr_out.dict = dict;
-            mr_out.n = n;
-            mr_out.null_pass = false;
-            mr_out.bits = bits;
-            drop(_old_mcxt);
-            if crate::common::err_failed(eb) {
-                return crate::common::err_status(eb);
-            }
-            let sc = f2_mcxt_create(2, cur_cx, c"sift_preagg_dpred", eb);
-            if crate::common::err_failed(eb) {
-                return crate::common::err_status(eb);
-            }
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sc);
+        let n = dict.n;
+        let nw = n.div_ceil(64) as usize;
+        let bits = if nw == 0 { ptr::null_mut() } else { alloc_typed::<u64>(nw, true)? };
+        let sc = mcxt_create_small_here(c"sift_preagg_dpred")?;
+        let result = (|| {
+            let _guard = PgMcxtGuard::switch(sc);
             let node_m = dp.node.cast_mut();
             let mut mr = expr::F2AsMutate {
                 node: node_m.cast(),
@@ -539,52 +494,50 @@ pub(crate) unsafe fn sift_agg_preagg_dpred_eval_mask(
                 collation: dp.collid,
                 ..Default::default()
             };
-            let _ = sift_f2as_mutate(&mut mr, eb);
+            pg_try(|eb| sift_f2as_mutate(&mut mr, eb))?;
             let mut ecr = expr::F2AsCreateContext { type_id: mr.type_id, ..Default::default() };
-            let _ = sift_f2as_create_context(&mut ecr, eb);
+            pg_try(|eb| sift_f2as_create_context(&mut ecr, eb))?;
             let (ec, pli) = (ecr.context, ecr.params);
-            let mut ir = expr::F2AsInitExpr { expression: mr.result.cast(), ..Default::default() };
-            let _ = sift_f2as_init_expr(&mut ir, eb);
-            let es = ir.state;
-            let mut ev =
-                expr::F2AsEvalExpr { use_context: false, state: es.cast(), context: ec.cast(), ..Default::default() };
-            if sift_f2as_eval_expr(&mut ev, eb) == SiftStatus::Ok {
-                mr_out.null_pass = !ev.is_null && (ev.datum as u8) != 0;
-            }
-            let offs = opt_slice(dr.off, n as usize + 1);
-            let bits_sl = opt_slice_mut(bits, nw as usize);
-            for code in 0..n {
-                if crate::common::err_failed(eb) {
-                    break;
+            let result = (|| {
+                let mut ir = expr::F2AsInitExpr { expression: mr.result.cast(), ..Default::default() };
+                pg_try(|eb| sift_f2as_init_expr(&mut ir, eb))?;
+
+                let mut ev = expr::F2AsEvalExpr {
+                    use_context: false,
+                    state: ir.state.cast(),
+                    context: ec.cast(),
+                    ..Default::default()
+                };
+                pg_try(|eb| sift_f2as_eval_expr(&mut ev, eb))?;
+                let null_pass = !ev.is_null && (ev.datum as u8) != 0;
+                let offs = opt_slice(dict.off, n as usize + 1);
+                let words = opt_slice_mut(bits, nw);
+                for code in 0..n as usize {
+                    let mut rr = expr::F2AsResetContext { free_context: false, context: ec.cast() };
+                    pg_try(|eb| sift_f2as_reset_context(&mut rr, eb))?;
+                    let mut tr = expr::F2AsTextDatum {
+                        data: dict.bytes.add(offs[code] as usize).cast_mut().cast(),
+                        length: (offs[code + 1] - offs[code]) as c_int,
+                        ..Default::default()
+                    };
+                    pg_try(|eb| sift_f2as_text_datum(&mut tr, eb))?;
+                    sift_f2as_set_param(pli.cast(), tr.datum);
+                    pg_try(|eb| sift_f2as_eval_expr(&mut ev, eb))?;
+                    if !ev.is_null && (ev.datum as u8) != 0 {
+                        words[code >> 6] |= 1u64 << (code & 63);
+                    }
+                    pfree(core::ptr::with_exposed_provenance_mut(tr.datum as usize));
                 }
-                let cu = code as usize;
-                let o0 = offs[cu];
-                let o1 = offs[cu + 1];
-                let bp_m = dr.bytes.add(o0 as usize).cast_mut();
-                let mut tr =
-                    expr::F2AsTextDatum { data: bp_m.cast(), length: (o1 - o0) as c_int, ..Default::default() };
-                if sift_f2as_text_datum(&mut tr, eb) != SiftStatus::Ok {
-                    break;
-                }
-                let t_ptr = core::ptr::with_exposed_provenance_mut(tr.datum as usize);
-                let mut rr = expr::F2AsResetContext { free_context: false, context: ec.cast() };
-                let _ = sift_f2as_reset_context(&mut rr, eb);
-                sift_f2as_set_param(pli.cast(), tr.datum);
-                if sift_f2as_eval_expr(&mut ev, eb) == SiftStatus::Ok && !ev.is_null && (ev.datum as u8) != 0 {
-                    bits_sl[(code >> 6) as usize] |= 1u64 << (code & 63);
-                }
-                pfree(t_ptr);
-            }
-            let mut fr = expr::F2AsResetContext { free_context: true, context: (ec).cast() };
-            let _ = sift_f2as_reset_context(&mut fr, eb);
-            drop(_old_mcxt);
-            sift_f2as_pg_mcxt_delete(sc, eb);
-            crate::common::err_status(eb)
-        });
+                Ok(CSiftPreaggDictMask { dict, n, null_pass, bits })
+            })();
+            let mut fr = expr::F2AsResetContext { free_context: true, context: ec.cast() };
+            closed(result, pg_try(|eb| sift_f2as_reset_context(&mut fr, eb)))
+        })();
+        closed(result, host_mcxt_delete(sc))
     }
 }
-unsafe fn predicate_implied(predicate: *mut c_void, clauses: *mut sift_abi::PgList, err: *mut SiftErrBuf) -> bool {
+unsafe fn predicate_implied(predicate: *mut c_void, clauses: *mut sift_abi::PgList) -> Result<bool, SiftError> {
     let mut request = expr::F2AsImplied { predicate: predicate.cast(), clauses: clauses.cast(), ..Default::default() };
-    let _ = unsafe { sift_f2as_implied(&mut request, err) };
-    request.implied
+    pg_try(|eb| unsafe { sift_f2as_implied(&mut request, eb) })?;
+    Ok(request.implied)
 }

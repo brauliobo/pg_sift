@@ -1,14 +1,10 @@
-use crate::common::err_failed;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::two::core::abi::{CSiftDerivedListBindCtx, CTwoLookupValidation, pg_list_ptrs};
-use crate::two::core::pg::{
-    sift_f2pg_two_list_lappend, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_rel_id, sift_f2pg_two_validation_open,
-};
+use crate::two::core::pg::{sift_f2pg_two_list_lappend, sift_f2pg_two_rel_id, sift_f2pg_two_validation_open};
 use core::ffi::c_int;
-use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostLookupCache;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
-use sift_abi::{HostLookupCache, SiftErrBuf};
 use sift_f2_agg::preagg::live_engine::{
     SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PDIM_NULLFLAG, live_dim_transform,
 };
@@ -124,67 +120,73 @@ pub(super) unsafe fn resolve_target<'a>(
     }
 }
 
-pub(super) unsafe fn read_col_nulls(gv: *const u8, leaf: c_int, store: u8, n: usize, out_null: &mut [bool]) -> bool {
+pub(super) unsafe fn read_col_nulls(
+    gv: &[u8],
+    leaf: c_int,
+    store: u8,
+    n: usize,
+    out_null: &mut [bool],
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         match store {
             SIFT_COLS_INT => {
                 let mut vals = vec![0i64; n.max(1)];
-                sift_rs_granule_ints(gv.cast(), leaf, vals.as_mut_ptr(), out_null.as_mut_ptr()).is_ok()
+                sift_rs_granule_ints(gv.as_ptr().cast(), leaf, vals.as_mut_ptr(), out_null.as_mut_ptr()).map(|()| true)
             }
             SIFT_COLS_F4 | SIFT_COLS_F8 => {
                 let mut vals = vec![0.0f64; n.max(1)];
-                sift_rs_granule_f8(gv.cast(), leaf, vals.as_mut_ptr(), out_null.as_mut_ptr()).is_ok()
+                sift_rs_granule_f8(gv.as_ptr().cast(), leaf, vals.as_mut_ptr(), out_null.as_mut_ptr()).map(|()| true)
             }
             SIFT_COLS_STR => {
                 let mut cells = vec![CSiftStrCell { p: ptr::null(), len: 0, isnull: true }; n.max(1)];
-                if sift_rs_granule_strs_range(gv.cast(), leaf, 0, 0, true, cells.as_mut_ptr().cast()).is_err() {
-                    return false;
-                }
+                sift_rs_granule_strs_range(gv.as_ptr().cast(), leaf, 0, 0, true, cells.as_mut_ptr().cast())?;
                 for (dst, sc) in out_null.iter_mut().zip(cells.iter()) {
                     *dst = sc.isnull;
                 }
-                true
+                Ok(true)
             }
-            _ => false,
+            _ => Ok(false),
         }
     }
 }
 
-pub(super) unsafe fn decode_col(gv: *const u8, plan: ColPlan, n: usize, check_len: bool) -> Option<DecodedCol> {
+pub(super) unsafe fn decode_col(
+    gv: &[u8],
+    plan: ColPlan,
+    n: usize,
+    check_len: bool,
+) -> Result<Option<DecodedCol>, sift_host::SiftError> {
     unsafe {
         if check_len {
             let mut elen = 0i32;
-            if sift_rs_granule_chunk_len(gv.cast(), plan.leaf(), &mut elen).is_err() || elen as usize != n {
-                return None;
+            sift_rs_granule_chunk_len(gv.as_ptr().cast(), plan.leaf(), &mut elen)?;
+            if elen as usize != n {
+                return Ok(None);
             }
         }
         match plan {
             ColPlan::Int { leaf, kind, .. } => {
                 let mut vals = vec![0i64; n];
                 let mut isnull = vec![false; n];
-                if sift_rs_granule_ints(gv.cast(), leaf, vals.as_mut_ptr(), isnull.as_mut_ptr()).is_err() {
-                    return None;
-                }
+                sift_rs_granule_ints(gv.as_ptr().cast(), leaf, vals.as_mut_ptr(), isnull.as_mut_ptr())?;
                 for i in 0..n {
                     if !live_dim_transform(kind, &mut vals[i], &mut isnull[i]) {
-                        return None;
+                        return Ok(None);
                     }
                 }
-                Some(DecodedCol::Int(vals, isnull))
+                Ok(Some(DecodedCol::Int(vals, isnull)))
             }
             ColPlan::NullFlag { leaf, store, .. } => {
                 let mut isnull = vec![false; n];
-                if !read_col_nulls(gv, leaf, store, n, &mut isnull) {
-                    return None;
+                if !read_col_nulls(gv, leaf, store, n, &mut isnull)? {
+                    return Ok(None);
                 }
-                Some(DecodedCol::NullFlag(isnull))
+                Ok(Some(DecodedCol::NullFlag(isnull)))
             }
             ColPlan::Str { leaf, .. } => {
                 let mut cells = vec![CSiftStrCell { p: ptr::null(), len: 0, isnull: true }; n];
-                if sift_rs_granule_strs_range(gv.cast(), leaf, 0, 0, true, cells.as_mut_ptr().cast()).is_err() {
-                    return None;
-                }
-                Some(DecodedCol::Str(cells))
+                sift_rs_granule_strs_range(gv.as_ptr().cast(), leaf, 0, 0, true, cells.as_mut_ptr().cast())?;
+                Ok(Some(DecodedCol::Str(cells)))
             }
         }
     }
@@ -206,11 +208,10 @@ pub(super) unsafe fn get_or_open_lookup_cache(
     list_bind: *mut CSiftDerivedListBindCtx,
     derived: *const sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart,
     offer: &GranuleOffer<'_>,
-    err: &mut SiftErrBuf,
-) -> *mut HostLookupCache {
+) -> Result<*mut HostLookupCache, sift_host::SiftError> {
     unsafe {
         if list_bind.is_null() || derived.is_null() {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         let lctx = &mut *list_bind;
         let src_rel = (*derived).source;
@@ -218,31 +219,20 @@ pub(super) unsafe fn get_or_open_lookup_cache(
         for &ep in &pg_list_ptrs(lctx.validations) {
             let e = &*ep.cast::<CTwoLookupValidation>();
             if e.index == oid && e.snapshot == offer.snap() {
-                return e.cache.cast();
+                return Ok(e.cache.cast());
             }
         }
         let cx = (&*lctx.validation_mem).root_cx;
-        let mut opened = ptr::null_mut();
-        let _ = crate::guard::run_ffi(err, || {
-            opened = sift_f2pg_two_validation_open(src_rel.cast(), offer, cx, lctx.validation_mem)?;
-            Ok(())
-        });
-        if opened.is_null() || err_failed(err) {
-            return ptr::null_mut();
+        let opened = sift_f2pg_two_validation_open(src_rel.cast(), offer, cx, lctx.validation_mem)?;
+        if opened.is_null() {
+            return Ok(ptr::null_mut());
         }
-        let v = sift_f2pg_two_mcxt_alloc(cx.as_ref(), size_of::<CTwoLookupValidation>(), 0, true, Some(err))
-            .cast::<CTwoLookupValidation>();
-        if v.is_null() || err_failed(err) {
-            return ptr::null_mut();
-        }
+        let v = sift_pg_base::pg::mem::alloc_typed_in::<CTwoLookupValidation>(cx, 1, true)?;
         let vr = &mut *v;
         vr.index = oid;
         vr.snapshot = offer.snap();
         vr.cache = opened;
-        let _ = crate::guard::run_ffi(err, || {
-            lctx.validations = sift_f2pg_two_list_lappend(cx, lctx.validations, v.cast(), false)?;
-            Ok(())
-        });
-        if err_failed(err) { ptr::null_mut() } else { opened.cast() }
+        lctx.validations = sift_f2pg_two_list_lappend(cx, lctx.validations, v.cast(), false)?;
+        Ok(opened.cast())
     }
 }

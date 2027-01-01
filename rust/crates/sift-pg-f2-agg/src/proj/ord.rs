@@ -4,6 +4,7 @@ struct UnionRanges {
     n: i32,
     bounds: [[i64; 2]; 0],
 }
+use crate::common::call_eb;
 use crate::common::{bms_is_member, pfree};
 use crate::consts::{
     BTEQUAL, BTGREATER, BTGREATEREQUAL, BTLESS, BTLESSEQUAL, INT8LESS_OP, SIFT_COL_SHAPE_PREDS, SIFT_KEY_PLAN_EMPTY,
@@ -11,11 +12,11 @@ use crate::consts::{
     SK_ISNULL, SK_ROW_END, SK_ROW_HEADER, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL,
 };
 use crate::leaf::pg_req::{
-    cbs_ext, expr, f2_attr_info, f2_mcxt_create, f2_palloc_in, f2_type_oid, scan, sift_f2as_fetch_attr,
-    sift_f2as_invalidate, sift_f2as_invariant, sift_f2as_key_numeric, sift_f2as_key_plan, sift_f2as_key_set,
-    sift_f2as_key_union, sift_f2as_key_value, sift_f2as_numeric_exception, sift_f2as_pg_phase, sift_f2as_rel_key_spec,
-    sift_f2as_row_bound, sift_f2as_scan_append, sift_f2as_scan_preds, sift_f2as_slot_create, sift_f2as_sort_begin,
-    sift_f2as_text_datum, sift_f2as_time_window, sift_f2as_tuple_desc, sift_f2as_tuple_entry, sift_f2as_tuple_finalize,
+    cbs_ext, expr, f2_mcxt_create, f2_palloc_in, f2_type_oid, scan, sift_f2as_fetch_attr, sift_f2as_invalidate,
+    sift_f2as_invariant, sift_f2as_key_numeric, sift_f2as_key_plan, sift_f2as_key_set, sift_f2as_key_union,
+    sift_f2as_key_value, sift_f2as_numeric_exception, sift_f2as_pg_phase, sift_f2as_rel_key_spec, sift_f2as_row_bound,
+    sift_f2as_scan_append, sift_f2as_scan_preds, sift_f2as_slot_create, sift_f2as_sort_begin, sift_f2as_text_datum,
+    sift_f2as_time_window, sift_f2as_tuple_desc, sift_f2as_tuple_entry, sift_f2as_tuple_finalize,
 };
 use crate::proj::ordered_tuples::f2_amcanreturn_err;
 pub use crate::proj::ordered_tuples::*;
@@ -33,15 +34,15 @@ use sift_abi::col::{
 };
 use sift_abi::handles::{F2Scan, FormDataPgAttribute};
 use sift_abi::pg::INT8OID;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_plan::plan::consts::{SIFT_KEY_COLS_MAX, UUID_LEN};
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_sys::pg::IndexScanDescData;
 use sift_pg_sys::pg::ScanKeyData;
 use sift_pg_table::col_am::preds::sift_col_preds_keep;
-use sift_pg_table::col_am::preds_core::CColKeys;
 #[inline]
 fn xtime_pair(a: u32, b: u32) -> bool {
     matches!((a, b), (1082, 1114 | 1184) | (1114, 1082 | 1184) | (1184, 1082 | 1114))
@@ -54,12 +55,11 @@ unsafe fn f2as_row_bound_err(
     bound: &mut crate::scan::layout::RowBound,
     lead: &mut sift_pg_col::host::types::CColPred,
     lead_val: *mut sift_pg_col::host::types::CColValue,
-    err: &mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let op = rk.sk_strategy;
         if op < BTLESS || op > BTGREATER || op == BTEQUAL {
-            return false;
+            return Ok(false);
         }
         let sub = rk.sk_argument as *const ScanKeyData;
         let first: *const c_int = (&*r_rel).first;
@@ -75,21 +75,16 @@ unsafe fn f2as_row_bound_err(
                 || (mr.sk_flags & SK_ISNULL) != 0
                 || !rtok
             {
-                return false;
+                return Ok(false);
             }
-            let (st, ar) = f2_attr_info(desc.cast(), i32::from(mr.sk_attno) - 1, err);
-            if st != SiftStatus::Ok {
-                return false;
-            }
-            let base_oid = f2_type_oid(0, ar.type_id, ptr::null_mut(), err);
-            if crate::common::err_failed(err) || xtime_pair(base_oid, t) {
-                return false;
+            let ar = crate::scan::zones_dyn::attribute(desc.cast(), i32::from(mr.sk_attno) - 1)?;
+            let base_oid = call_eb(|eb| f2_type_oid(0, ar.type_id, ptr::null_mut(), eb))?;
+            if xtime_pair(base_oid, t) {
+                return Ok(false);
             }
             let mut cv: sift_pg_col::host::types::CColValue = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut kr = expr::F2AsKeyValue { type_id: t, datum: mr.sk_argument as u64, key: (&raw mut cv).cast() };
-            if sift_f2as_key_value(&mut kr, err) != SiftStatus::Ok {
-                return false;
-            }
+            pg_try(|eb| sift_f2as_key_value(&mut kr, eb))?;
             bound.vals[n] = sift_pg_f2_storage::storage::meta::key_enc::SiftKeyValC {
                 isnull: false,
                 i: cv.v_bits as i64,
@@ -118,35 +113,30 @@ unsafe fn f2as_row_bound_err(
             _ => u32::from(SIFT_KEY_PRED_GT),
         };
         bound.n = n as c_int;
-        true
+        Ok(true)
     }
 }
-pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut sift_abi::HostIndexScan, state: &ScanState, err: &mut SiftErrBuf) {
+pub(crate) unsafe fn f2_scan_prepare_err(scan: &sift_abi::HostIndexScan, state: &ScanState) -> Result<(), SiftError> {
     unsafe {
-        let index_scan = &mut *scan.cast::<IndexScanDescData>();
+        let index_scan = &mut *scan.as_ptr().cast::<IndexScanDescData>();
         let idx_rel = index_scan.indexRelation;
-        let mut ck: CColKeys = sift_pg_base::zero::FromZeros::new_zeroed();
-
-        sift_r3_pg_scan_col_keys(idx_rel.cast(), (&raw mut ck).cast(), err);
-        if crate::common::err_failed(err) {
-            return;
-        }
+        let mut ck = sift_r3_pg_scan_col_keys(&*idx_rel.cast())?;
         let all = index_scan.keyData;
         let nall: c_int = index_scan.numberOfKeys;
         let mut plain_buf = [MaybeUninit::<ScanKeyData>::uninit(); 32];
         let plain = if nall <= 32 {
             plain_buf.as_mut_ptr().cast::<ScanKeyData>()
         } else {
-            f2_palloc_in(ptr::null_mut(), nall as usize * size_of::<ScanKeyData>(), false, err).cast::<ScanKeyData>()
+            call_eb(|eb| f2_palloc_in(ptr::null_mut(), nall as usize * size_of::<ScanKeyData>(), false, eb))?
+                .cast::<ScanKeyData>()
         };
-        if crate::common::err_failed(err) {
-            return;
-        }
+
         let mut rows: [*const ScanKeyData; SIFT_KEY_COLS_MAX] = [ptr::null(); SIFT_KEY_COLS_MAX];
         let mut nrows = 0usize;
         let mut byval_ok = true;
         let itupdesc = state.itupdesc.get();
-        let natts_td = if !itupdesc.is_null() { f2_attr_info(itupdesc.cast(), 0, err).1.columns } else { 0 };
+        let natts_td =
+            if !itupdesc.is_null() { crate::scan::zones_dyn::attribute(itupdesc.cast(), 0)?.columns } else { 0 };
         for (k, skr) in opt_slice(all.cast_const(), nall.max(0) as usize).iter().enumerate() {
             let sk = ptr::from_ref(skr);
             let flags = skr.sk_flags;
@@ -164,7 +154,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut sift_abi::HostIndexScan, sta
                     if i32::from(attno) < 1 || i32::from(attno) > natts_td {
                         byval_ok = false;
                     } else {
-                        let (_, ar) = f2_attr_info(itupdesc.cast(), i32::from(attno) - 1, err);
+                        let ar = crate::scan::zones_dyn::attribute(itupdesc.cast(), i32::from(attno) - 1)?;
                         if !ar.by_value || (sub != 0 && sub != ar.type_id) {
                             byval_ok = false;
                         }
@@ -174,64 +164,51 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut sift_abi::HostIndexScan, sta
         }
         let scx = state.cx.get();
         let n_ext = state.n_ext_preds.get();
-        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(scx));
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
         state.rescan_keys_byval.set(byval_ok);
-        index_scan.keyData = plain;
-        index_scan.numberOfKeys = nall - nrows as c_int;
+
         let pred_cap = ((nall.max(0) as usize) * (1 + SIFT_COL_SHAPE_PREDS) + (n_ext.max(0) as usize)).max(1);
-        let preds = f2_palloc_in(scx, pred_cap * 32, false, err);
-        if crate::common::err_failed(err) {
-            index_scan.keyData = all;
-            index_scan.numberOfKeys = nall;
-            drop(_old_mcxt.take());
-            return;
-        }
+        let preds = call_eb(|eb| f2_palloc_in(scx, pred_cap * 32, false, eb))?;
         state.preds.set(preds.cast());
         state.npred.set(nall - nrows as c_int);
         let mut spr = expr::F2AsScanPreds {
-            scan: scan.cast(),
+            scan: scan.as_ptr().cast(),
             batch: (&raw mut ck).cast(),
             predicates: preds.cast(),
             ..Default::default()
         };
-        let st = sift_f2as_scan_preds(&mut spr, err);
+        index_scan.keyData = plain;
+        index_scan.numberOfKeys = nall - nrows as c_int;
+        let matched = pg_try(|eb| sift_f2as_scan_preds(&mut spr, eb));
         state.possible.set(spr.matched);
         index_scan.keyData = all;
         index_scan.numberOfKeys = nall;
         if plain != plain_buf.as_mut_ptr().cast() {
             pfree(plain.cast());
         }
-        if st != SiftStatus::Ok {
-            drop(_old_mcxt.take());
-            return;
-        }
+        matched?;
         let mut tir = expr::F2AsInvalidate { relation: idx_rel.cast() };
-        let _ = sift_f2as_invalidate(&mut tir, err);
+        pg_try(|eb| sift_f2as_invalidate(&mut tir, eb))?;
         let mut possible = spr.matched;
         if possible {
             let kept = sift_col_preds_keep(preds.cast(), state.npred.get());
             let nl = sift_f2_net_lane_preds(ck.defs, preds.cast(), kept);
             let mut aer = expr::F2AsScanAppend { count: nl, scan: state.raw(), ..Default::default() };
-            if sift_f2as_scan_append(&mut aer, err) != SiftStatus::Ok {
-                drop(_old_mcxt.take());
-                return;
-            }
+            pg_try(|eb| sift_f2as_scan_append(&mut aer, eb))?;
             state.npred.set(aer.result);
         }
         let mut fr_ptr1: *mut u8 = core::ptr::null_mut();
         let mut cr_ptr1: *mut u8 = core::ptr::null_mut();
-        if scan::sift_pg_f2scan_f2_rel(idx_rel.cast(), (&raw mut fr_ptr1).cast(), err) != SiftStatus::Ok
-            || scan::sift_pg_f2scan_col_rel_private(
+        pg_try(|eb| scan::sift_pg_f2scan_f2_rel(idx_rel.cast(), (&raw mut fr_ptr1).cast(), eb))?;
+        pg_try(|eb| {
+            scan::sift_pg_f2scan_col_rel_private(
                 idx_rel.cast(),
                 (&raw mut cr_ptr1).cast(),
                 Default::default(),
                 Default::default(),
-                err,
-            ) != SiftStatus::Ok
-        {
-            drop(_old_mcxt.take());
-            return;
-        }
+                eb,
+            )
+        })?;
         let f_rel = fr_ptr1;
         let r_rel = cr_ptr1;
         for &row in &rows[..nrows] {
@@ -239,7 +216,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut sift_abi::HostIndexScan, sta
             if !possible || (nrowcmp as usize) >= SIFT_ROW_BOUNDS_MAX {
                 break;
             }
-            let lv = f2_palloc_in(scx, 48, false, err);
+            let lv = call_eb(|eb| f2_palloc_in(scx, 48, false, eb))?;
             let np = state.npred.get();
             if f2as_row_bound_err(
                 r_rel.cast(),
@@ -249,8 +226,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut sift_abi::HostIndexScan, sta
                 &mut *state.rowcmp[nrowcmp as usize].as_ptr(),
                 &mut *preds.cast::<sift_pg_col::host::types::CColPred>().add(np as usize),
                 lv.cast(),
-                err,
-            ) {
+            )? {
                 state.npred.set(np + 1);
                 state.nrowcmp.set(nrowcmp + 1);
             }
@@ -272,12 +248,8 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut sift_abi::HostIndexScan, sta
                 window: state.time.as_ptr().cast(),
                 ..Default::default()
             };
-            if sift_f2as_key_set(&mut kr, err) != SiftStatus::Ok
-                || sift_f2as_time_window(&mut tr, err) != SiftStatus::Ok
-            {
-                drop(_old_mcxt.take());
-                return;
-            }
+            pg_try(|eb| sift_f2as_key_set(&mut kr, eb))?;
+            pg_try(|eb| sift_f2as_time_window(&mut tr, eb))?;
             possible = kr.valid && tr.valid;
             if possible {
                 let r_pref = &*r_rel.cast::<CSiftColRelPrefix>();
@@ -290,7 +262,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut sift_abi::HostIndexScan, sta
                     keys: state.keys.as_ptr().cast(),
                     plan: state.keyplan.as_ptr().cast(),
                 };
-                let _ = sift_f2as_key_plan(&mut kpr, err);
+                pg_try(|eb| sift_f2as_key_plan(&mut kpr, eb))?;
             }
             let nrowcmp = state.nrowcmp.get();
             let mut kspec = [0u8; 512];
@@ -300,7 +272,8 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut sift_abi::HostIndexScan, sta
                     spec: kspec.as_mut_ptr().cast(),
                     ..Default::default()
                 };
-                if sift_f2as_rel_key_spec(&mut ksr, err) != SiftStatus::Ok || !ksr.valid {
+                pg_try(|eb| sift_f2as_rel_key_spec(&mut ksr, eb))?;
+                if !ksr.valid {
                     break;
                 }
                 let rb = &mut *state.rowcmp[i].as_ptr();
@@ -311,7 +284,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut sift_abi::HostIndexScan, sta
                     plan: state.keyplan.as_ptr().cast(),
                     value: (&raw mut rb.vals).cast(),
                 };
-                let _ = sift_f2as_row_bound(&mut rbr, err);
+                pg_try(|eb| sift_f2as_row_bound(&mut rbr, eb))?;
             }
             possible = possible && (*state.keyplan.as_ptr()).state != SIFT_KEY_PLAN_EMPTY;
         }
@@ -326,7 +299,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut sift_abi::HostIndexScan, sta
                         right: state.keys.as_ptr().cast(),
                         spec: scx.cast(),
                     };
-                    let _ = sift_f2as_key_union(&mut ur, err);
+                    pg_try(|eb| sift_f2as_key_union(&mut ur, eb))?;
                     (*state.keyplan.as_ptr()).state = SIFT_KEY_PLAN_FULL;
                     break;
                 }
@@ -335,15 +308,17 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut sift_abi::HostIndexScan, sta
         state.possible.set(possible);
         if possible && state.router.get().is_null() {
             let mut rtr_ptr4: *mut u8 = core::ptr::null_mut();
-            let _ = scan::sift_pg_f2scan_f2_scope_member_router(
-                idx_rel.cast(),
-                index_scan.xs_snapshot.cast(),
-                preds.cast(),
-                scx.cast(),
-                (&raw mut rtr_ptr4).cast(),
-                state.npred.get(),
-                err,
-            );
+            pg_try(|eb| {
+                scan::sift_pg_f2scan_f2_scope_member_router(
+                    idx_rel.cast(),
+                    index_scan.xs_snapshot.cast(),
+                    preds.cast(),
+                    scx.cast(),
+                    (&raw mut rtr_ptr4).cast(),
+                    state.npred.get(),
+                    eb,
+                )
+            })?;
             state.router.set(rtr_ptr4.cast());
         }
         if index_scan.xs_want_itup {
@@ -354,7 +329,7 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut sift_abi::HostIndexScan, sta
             let want = state.want.get();
             let first_sl = opt_slice(r_pref.first, (natts.max(0) as usize) + 1);
             for a in 1..=natts {
-                if (!project || bms_is_member(a, want.cast())) && f2_amcanreturn_err(idx_rel.cast(), a, err) {
+                if (!project || bms_is_member(a, want.cast())) && f2_amcanreturn_err(&*idx_rel.cast(), a)? {
                     let nr = state.nret.get();
                     state.ret_att[nr as usize].set(a);
                     state.ret_leaf[nr as usize].set(first_sl[a as usize]);
@@ -364,15 +339,12 @@ pub(crate) unsafe fn f2_scan_prepare_err(scan: *mut sift_abi::HostIndexScan, sta
         }
         state.recheck_all.set(ck.recheck);
         state.prepared.set(true);
-        drop(_old_mcxt.take());
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_f2_scan_prepare(scan: *mut sift_abi::HostIndexScan, s: *mut F2Scan) {
     unsafe {
-        pg_global::call(|eb| {
-            f2_scan_prepare_err(scan, ScanState::of(s), eb);
-            crate::common::err_status(eb)
-        });
+        pg_global::result(|| f2_scan_prepare_err(&*scan, ScanState::of(s)));
     }
 }
 pub(crate) unsafe fn f2_view_datum_err(
@@ -382,8 +354,7 @@ pub(crate) unsafe fn f2_view_datum_err(
     value: *mut usize,
     att_byval: bool,
     att_len: i16,
-    err: &mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let c = &*cv;
         let ru = r as usize;
@@ -396,18 +367,16 @@ pub(crate) unsafe fn f2_view_datum_err(
                             .as_ptr()
                             .cast_mut(),
                     };
-                    let _ = sift_f2as_invariant(&mut er, err);
-                    return false;
+                    pg_try(|eb| sift_f2as_invariant(&mut er, eb))?;
+                    return Ok(false);
                 }
                 let mut req =
                     expr::F2AsNumericException { row: r, view: crate::common::host_arg(cv), ..Default::default() };
-                if sift_f2as_numeric_exception(&mut req, err) != SiftStatus::Ok {
-                    return false;
-                }
+                pg_try(|eb| sift_f2as_numeric_exception(&mut req, eb))?;
                 *value = req.datum as usize;
-                return true;
+                return Ok(true);
             }
-            return false;
+            return Ok(false);
         }
         match cd.r#type {
             SIFT_COLT_INT2 => *value = sift_abi::datum::from_i16(opt_slice(c.i, ru + 1)[ru] as i16),
@@ -425,9 +394,7 @@ pub(crate) unsafe fn f2_view_datum_err(
                     key: opt_slice(c.i, ru + 1)[ru],
                     ..Default::default()
                 };
-                if sift_f2as_key_numeric(&mut req, err) != SiftStatus::Ok {
-                    return false;
-                }
+                pg_try(|eb| sift_f2as_key_numeric(&mut req, eb))?;
                 *value = req.datum as usize;
             }
             SIFT_COLT_TEXT => {
@@ -436,9 +403,7 @@ pub(crate) unsafe fn f2_view_datum_err(
                     length: opt_slice(c.slen, ru + 1)[ru] as c_int,
                     ..Default::default()
                 };
-                if sift_f2as_text_datum(&mut req, err) != SiftStatus::Ok {
-                    return false;
-                }
+                pg_try(|eb| sift_f2as_text_datum(&mut req, eb))?;
                 *value = req.datum as usize;
             }
             SIFT_COLT_UUID => {
@@ -447,13 +412,11 @@ pub(crate) unsafe fn f2_view_datum_err(
                     let mut er = expr::F2AsInvariant {
                         message: c"sift_col: the uuid of a leaf holds invalid byte length".as_ptr().cast_mut(),
                     };
-                    let _ = sift_f2as_invariant(&mut er, err);
-                    return false;
+                    pg_try(|eb| sift_f2as_invariant(&mut er, eb))?;
+                    return Ok(false);
                 }
-                let dst = f2_palloc_in(ptr::null_mut(), UUID_LEN, false, err);
-                if crate::common::err_failed(err) {
-                    return false;
-                }
+                let dst = call_eb(|eb| f2_palloc_in(ptr::null_mut(), UUID_LEN, false, eb))?;
+
                 sift_pg_base::guard::copy_opt(opt_slice(c.s, ru + 1)[ru].cast::<u8>(), dst.cast::<u8>(), UUID_LEN);
                 *value = dst as usize;
             }
@@ -467,16 +430,12 @@ pub(crate) unsafe fn f2_view_datum_err(
                         tuple: (&raw mut img).cast(),
                         ..Default::default()
                     };
-                    if sift_f2as_fetch_attr(&mut req, err) != SiftStatus::Ok {
-                        return false;
-                    }
+                    pg_try(|eb| sift_f2as_fetch_attr(&mut req, eb))?;
                     *value = req.datum as usize;
                 } else {
                     let sl = opt_slice(c.slen, ru + 1)[ru] as usize;
-                    let dst = f2_palloc_in(ptr::null_mut(), sl, false, err);
-                    if crate::common::err_failed(err) {
-                        return false;
-                    }
+                    let dst = call_eb(|eb| f2_palloc_in(ptr::null_mut(), sl, false, eb))?;
+
                     if sl > 0 {
                         sift_pg_base::guard::copy_opt(s_ptr, dst.cast::<u8>(), sl);
                     }
@@ -485,7 +444,7 @@ pub(crate) unsafe fn f2_view_datum_err(
             }
             _ => *value = opt_slice(c.f, ru + 1)[ru].to_bits() as usize,
         }
-        true
+        Ok(true)
     }
 }
 #[unsafe(no_mangle)]
@@ -502,9 +461,9 @@ pub unsafe extern "C" fn sift_f2_view_datum(
         let att_len: i16 = att_pref.len;
         let att_byval: bool = att.byte_add(sift_pg_base::sys::pg_layout().att_byval).cast::<bool>().read();
 
-        pg_global::call(|eb| {
-            ok = f2_view_datum_err(d, cv, r, value, att_byval, att_len, eb);
-            crate::common::err_status(eb)
+        pg_global::result(|| {
+            ok = f2_view_datum_err(d, cv, r, value, att_byval, att_len)?;
+            Ok(())
         });
 
         ok
@@ -514,19 +473,16 @@ pub(crate) unsafe fn f2_sort_tupdesc_err(
     state: &ScanState,
     ordered: Option<&OrderedScan>,
     fwd: bool,
-    att: *mut i16,
-    op: *mut u32,
-    coll: *mut u32,
-    nulls_first: *mut bool,
-    err: &mut SiftErrBuf,
-) -> *mut sift_abi::PgTupleDesc {
+    att: &mut [i16],
+    op: &mut [u32],
+    coll: &mut [u32],
+    nulls_first: &mut [bool],
+) -> Result<*mut sift_abi::PgTupleDesc, SiftError> {
     unsafe {
         let nkey: c_int = ordered.map_or(0, |o| o.nkey);
         let nret: c_int = state.nret.get();
         let mut dr = expr::F2AsTupleDesc { columns: nret + 1 + nkey, ..Default::default() };
-        if sift_f2as_tuple_desc(&mut dr, err) != SiftStatus::Ok {
-            return ptr::null_mut();
-        }
+        pg_try(|eb| sift_f2as_tuple_desc(&mut dr, eb))?;
         let td = dr.descriptor;
         let mut ir = expr::F2AsTupleEntry {
             descriptor: td.cast(),
@@ -536,29 +492,22 @@ pub(crate) unsafe fn f2_sort_tupdesc_err(
             typmod: -1,
             dimensions: 0,
         };
-        if sift_f2as_tuple_entry(&mut ir, err) != SiftStatus::Ok {
-            return ptr::null_mut();
-        }
+        pg_try(|eb| sift_f2as_tuple_entry(&mut ir, eb))?;
         let itupdesc = state.itupdesc.get();
         for j in 0..nret.max(0) as usize {
-            let (st, ar) = f2_attr_info(itupdesc.cast(), state.ret_att[j].get() - 1, err);
-            if st != SiftStatus::Ok {
-                return ptr::null_mut();
-            }
+            let ar = crate::scan::zones_dyn::attribute(itupdesc.cast(), state.ret_att[j].get() - 1)?;
             ir.attribute = (j + 2) as c_int;
             ir.name = c"c".as_ptr().cast_mut();
             ir.type_id = ar.type_id;
             ir.typmod = ar.typmod;
             ir.dimensions = ar.dimensions;
-            if sift_f2as_tuple_entry(&mut ir, err) != SiftStatus::Ok {
-                return ptr::null_mut();
-            }
+            pg_try(|eb| sift_f2as_tuple_entry(&mut ir, eb))?;
         }
         let nk = nkey.max(0) as usize;
-        let att_sl = opt_slice_mut(att, nk + 1);
-        let op_sl = opt_slice_mut(op, nk + 1);
-        let coll_sl = opt_slice_mut(coll, nk + 1);
-        let nf_sl = opt_slice_mut(nulls_first, nk + 1);
+        let att_sl = &mut att[..nk + 1];
+        let op_sl = &mut op[..nk + 1];
+        let coll_sl = &mut coll[..nk + 1];
+        let nf_sl = &mut nulls_first[..nk + 1];
         let mut comm = 0u32;
         if let Some(ord) = ordered {
             for k in 0..nk {
@@ -569,13 +518,11 @@ pub(crate) unsafe fn f2_sort_tupdesc_err(
                 ir.type_id = INT8OID;
                 ir.typmod = -1;
                 ir.dimensions = 0;
-                if sift_f2as_tuple_entry(&mut ir, err) != SiftStatus::Ok {
-                    return ptr::null_mut();
-                }
+                pg_try(|eb| sift_f2as_tuple_entry(&mut ir, eb))?;
                 let desc_k = ord.desc[k];
                 let nf_k = ord.nulls_first[k];
                 if desc_k == fwd && comm == 0 {
-                    comm = f2_type_oid(2, INT8LESS_OP, ptr::null_mut(), err);
+                    comm = call_eb(|eb| f2_type_oid(2, INT8LESS_OP, ptr::null_mut(), eb))?;
                 }
                 op_sl[k] = if desc_k == fwd { comm } else { INT8LESS_OP };
                 coll_sl[k] = 0;
@@ -583,15 +530,15 @@ pub(crate) unsafe fn f2_sort_tupdesc_err(
             }
         }
         if ordered.is_some() && !fwd && comm == 0 {
-            comm = f2_type_oid(2, INT8LESS_OP, ptr::null_mut(), err);
+            comm = call_eb(|eb| f2_type_oid(2, INT8LESS_OP, ptr::null_mut(), eb))?;
         }
         att_sl[nk] = 1;
         op_sl[nk] = if ordered.is_some() && !fwd { comm } else { INT8LESS_OP };
         coll_sl[nk] = 0;
         nf_sl[nk] = false;
         let mut fr = expr::F2AsTupleFinalize { descriptor: td.cast() };
-        let _ = sift_f2as_tuple_finalize(&mut fr, err);
-        td.cast()
+        pg_try(|eb| sift_f2as_tuple_finalize(&mut fr, eb))?;
+        Ok(td.cast())
     }
 }
 pub(crate) unsafe fn f2_sort_alloc_state(
@@ -599,28 +546,16 @@ pub(crate) unsafe fn f2_sort_alloc_state(
     ordered: Option<&OrderedScan>,
     fwd: bool,
     wm_div: c_int,
-    err: &mut SiftErrBuf,
-) -> Option<(*mut c_void, *mut c_void, *mut c_void)> {
+) -> Result<(*mut c_void, *mut c_void, *mut c_void), SiftError> {
     unsafe {
         let nkey: c_int = ordered.map_or(0, |o| o.nkey);
         let (mut att, mut op, mut coll, mut nf) = ([0i16; 9], [0u32; 9], [0u32; 9], [false; 9]);
-        let td = f2_sort_tupdesc_err(
-            state,
-            ordered,
-            fwd,
-            att.as_mut_ptr(),
-            op.as_mut_ptr(),
-            coll.as_mut_ptr(),
-            nf.as_mut_ptr(),
-            err,
-        );
-        if crate::common::err_failed(err) {
-            return None;
-        }
+        let td = f2_sort_tupdesc_err(state, ordered, fwd, &mut att[..], &mut op[..], &mut coll[..], &mut nf[..])?;
+
         let mut sr1 = expr::F2AsSlotCreate { minimal: false, descriptor: td.cast(), ..Default::default() };
         let mut sr2 = expr::F2AsSlotCreate { minimal: true, descriptor: td.cast(), ..Default::default() };
-        let _ = sift_f2as_slot_create(&mut sr1, err);
-        let _ = sift_f2as_slot_create(&mut sr2, err);
+        pg_try(|eb| sift_f2as_slot_create(&mut sr1, eb))?;
+        pg_try(|eb| sift_f2as_slot_create(&mut sr2, eb))?;
         let wm = cbs_ext().work_mem as c_int;
         let mem = if wm_div <= 1 { wm } else { (wm / wm_div).max(64) };
         let mut tr = expr::F2AsSortBegin {
@@ -633,26 +568,23 @@ pub(crate) unsafe fn f2_sort_alloc_state(
             nulls_first: nf.as_mut_ptr().cast(),
             ..Default::default()
         };
-        let _ = sift_f2as_sort_begin(&mut tr, err);
-        Some((sr1.slot.cast(), sr2.slot.cast(), tr.sort.cast()))
+        pg_try(|eb| sift_f2as_sort_begin(&mut tr, eb))?;
+        Ok((sr1.slot.cast(), sr2.slot.cast(), tr.sort.cast()))
     }
 }
-pub(crate) unsafe fn f2_sort_begin_err(state: &ScanState, os: *const c_void, err: &mut SiftErrBuf) {
+pub(crate) unsafe fn f2_sort_begin_err(state: &ScanState, os: *const OrderedScan) -> Result<(), SiftError> {
     unsafe {
         let scx = state.cx.get();
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
-        let ordered = os.cast::<OrderedScan>().as_ref();
+        let ordered = os.as_ref();
         let fwd = ordered.map_or(true, |o| o.fwd);
         sift_f2as_pg_phase(8);
-        let rowcx = f2_mcxt_create(2, scx, c"sift f2 returned row", err);
-        if let Some((put, get, sort)) =
-            f2_sort_alloc_state(state, ordered, fwd, if ordered.is_none() { 1 } else { 2 }, err)
-        {
-            state.rowcx.set(rowcx);
-            state.put.set(put);
-            state.get.set(get);
-            state.sort.set(sort);
-        }
-        drop(_old_mcxt);
+        let rowcx = call_eb(|eb| f2_mcxt_create(2, scx, c"sift f2 returned row", eb))?;
+        let (put, get, sort) = f2_sort_alloc_state(state, ordered, fwd, if ordered.is_none() { 1 } else { 2 })?;
+        state.rowcx.set(rowcx);
+        state.put.set(put);
+        state.get.set(get);
+        state.sort.set(sort);
+        Ok(())
     }
 }

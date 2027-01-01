@@ -254,13 +254,13 @@ impl Pull {
             let ju = j as usize;
             if ((valid_sl[ju >> 6] >> (ju & 63)) & 1) == 0 {
                 let tg = tags_sl[usize::from(off) + ju];
-                self.put_nan(idx, j, true, tg);
+                self.put_nan(idx, j, true, tg)?;
             }
         }
         Ok(())
     }
 
-    fn fill_jtype(&mut self, idx: usize, tags: &[u8], off: u16, cnt: u16) {
+    fn fill_jtype(&mut self, idx: usize, tags: &[u8], off: u16, cnt: u16) -> Result<(), SiftError> {
         let p_valid = self.columns[idx].valid;
         let jbase = self.columns[idx].spec.jbase;
         let v = &mut self.vec[idx];
@@ -280,7 +280,7 @@ impl Pull {
             all
         };
         // SAFETY: `p_valid` and `v.data` live in `cx` for `cnt` rows.
-        if let Ok(next) = unsafe {
+        *v = unsafe {
             CSiftVec::from_parts(CSiftVecParts {
                 r#type: SVEC_STRVIEW,
                 dict: ptr::null(),
@@ -291,9 +291,8 @@ impl Pull {
                 sel: ptr::null_mut(),
                 ..v.parts()
             })
-        } {
-            *v = next;
-        }
+        }?;
+        Ok(())
     }
 
     pub(crate) fn fill_col_from_view(
@@ -340,7 +339,7 @@ impl Pull {
             } else {
                 nulls = true;
             }
-            self.put_nan(idx, j, isnull, tag);
+            self.put_nan(idx, j, isnull, tag)?;
             if !isnull || self.granule.is_slab() {
                 let cell = reader.cell(row_at);
                 // SAFETY: `v_data` holds `VEC_LEN` cells of `v_type`.
@@ -493,7 +492,7 @@ impl Pull {
                 }
                 // SAFETY: `tags` covers `off + cnt` rows in `gran_cx`.
                 let tags_sl = unsafe { opt_slice(tags, usize::from(off) + usize::from(cnt)) };
-                self.fill_jtype(idx, tags_sl, off, cnt);
+                self.fill_jtype(idx, tags_sl, off, cnt)?;
             }
         }
         for midx in 0..self.masks.len() {

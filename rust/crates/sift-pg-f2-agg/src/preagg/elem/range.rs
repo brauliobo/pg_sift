@@ -138,7 +138,6 @@ pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(dim: *const CSiftSt
 }
 pub unsafe fn sift_agg_preagg_load_range_zone(
     o: &GranuleOffer<'_>,
-    pcx: *mut HostMemCtx,
     phys: c_int,
     pb: *mut CSiftPreaggPredBind,
     part_z: *mut SiftZone,
@@ -152,7 +151,7 @@ pub unsafe fn sift_agg_preagg_load_range_zone(
         }
         let (or, pbr) = (o, &mut *pb);
         if !pbr.range_zones_done {
-            pbr.range_zones = crate::preagg::dist::sift_agg_preagg_read_zones(o, pcx, phys);
+            pbr.range_zones = crate::preagg::dist::sift_agg_preagg_read_zones(o, phys);
             pbr.range_zones_done = true;
         }
         if pbr.range_zones.is_null() {
@@ -226,7 +225,7 @@ pub enum PeriodMatch {
 /// `cx` is valid and outlives `rows` and the zones of `pb`; the offer describes an open part.
 pub(crate) unsafe fn match_periods(
     or: &GranuleOffer<'_>,
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     dim: StarDimView<'_>,
     range_leaf: c_int,
     cube: &CSiftPreaggCubeDesc,
@@ -252,10 +251,10 @@ pub(crate) unsafe fn match_periods(
     let (mut part_z, mut z, mut empty) = (SiftZone::default(), ptr::null(), false);
     // SAFETY: as the caller promises.
     let zone = unsafe {
-        if !sift_agg_preagg_load_range_zone(or, cx, phys, pb, &mut part_z, &mut z, &mut empty) {
+        if !sift_agg_preagg_load_range_zone(or, phys, pb, &mut part_z, &mut z, &mut empty) {
             return Ok(None);
         }
-        rows.reserve(cx, dim.nperiods())?;
+        rows.reserve(sift_pg_base::pg::mem::context_ptr(cx), dim.nperiods())?;
         z.as_ref()
     };
     if empty {

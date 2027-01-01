@@ -18,7 +18,7 @@ pub(crate) struct SingleKeyMapSpec {
     pub(crate) jmember: c_int,
 }
 
-unsafe fn jmember_single_key(spec: *const CSiftAggSpec, jmember: c_int) -> Option<Vec<u8>> {
+pub(super) unsafe fn jmember_single_key(spec: &CSiftAggSpec, jmember: c_int) -> Option<Vec<u8>> {
     if jmember <= 0 {
         return None;
     }
@@ -68,18 +68,18 @@ unsafe fn find_map_key_leaf(schema: &CSiftColSchema, parent: c_int) -> c_int {
 }
 
 pub(super) unsafe fn clause_implies_val_notnull(
-    spec: *const CSiftAggSpec,
+    spec: &CSiftAggSpec,
     fidx: c_int,
     val_jleaf: c_int,
     target_jmember: c_int,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let sr = &*spec;
+        let sr = spec;
         if fidx < 0 || fidx >= sr.nfilters {
             return Ok(false);
         }
         let mut cl: CSiftClause = FromZeros::new_zeroed();
-        crate::leaf::ops::sift_pg_map_bind_filter_clause(spec.cast(), fidx, &mut cl)?;
+        crate::leaf::ops::sift_pg_map_bind_filter_clause(core::ptr::from_ref(spec).cast(), fidx, &mut cl)?;
         let np = cl.npred.max(0) as usize;
         let nfcols = sr.nfcols.max(0) as usize;
         for group in cl.pred[..np].chunk_by(|a, b| a.group != 0 && a.group == b.group) {
@@ -109,9 +109,9 @@ pub(super) unsafe fn clause_implies_val_notnull(
 /// `ratings ->> 'overall'`) soundly eligible for a matching `unnest = 'ratings.*'` preagg.
 pub(crate) unsafe fn detect_single_key_map_spec(
     spec: *const CSiftAggSpec,
-    schema: *const CSiftColSchema,
+    sch: &CSiftColSchema,
 ) -> Result<Option<SingleKeyMapSpec>, sift_host::SiftError> {
-    if spec.is_null() || schema.is_null() {
+    if spec.is_null() {
         return Ok(None);
     }
     unsafe {
@@ -119,7 +119,6 @@ pub(crate) unsafe fn detect_single_key_map_spec(
         if sr.jmembers.is_null() || sr.calls.count() <= 0 || (!sr.ext.is_null() && (*sr.ext).unnest) {
             return Ok(None);
         }
-        let sch = &*schema;
         let ncols = sch.ncols();
         let cols = {
             let ptr: *const SiftColDef = sch.cols_ptr().cast();
@@ -141,7 +140,7 @@ pub(crate) unsafe fn detect_single_key_map_spec(
             if parent < 0 {
                 return false;
             }
-            let Some(kbytes) = jmember_single_key(spec, c.jmember) else {
+            let Some(kbytes) = jmember_single_key(sr, c.jmember) else {
                 return false;
             };
             raw_refs.push((parent, vl, c.jmember, kbytes));
@@ -181,7 +180,7 @@ pub(crate) unsafe fn detect_single_key_map_spec(
                 && a.arg.jleaf == val_leaf + 1
                 && a.arg.jmember == target_jmember;
             let filter_implies_val_notnull = if a.fclause > 0 {
-                let ok = clause_implies_val_notnull(spec, a.fclause - 1, val_leaf + 1, target_jmember)?;
+                let ok = clause_implies_val_notnull(sr, a.fclause - 1, val_leaf + 1, target_jmember)?;
                 ok
             } else {
                 false

@@ -5,8 +5,8 @@ use crate::preagg::scope::CSiftPreaggGroupHdr;
 use core::mem::size_of;
 use sift_f2_preagg::wire::measure::PreaggMeasure;
 use sift_pg_f2_storage::host::GranuleOffer;
-pub unsafe fn sift_r3_pg_live_elem_is_group_replace(p: *const c_void) -> bool {
-    let flags: u8 = unsafe { (*p.cast::<CSiftColDeltaPatch>()).flags }; // SiftColDeltaPatch.flags
+pub unsafe fn sift_r3_pg_live_elem_is_group_replace(p: *const CSiftColDeltaPatch) -> bool {
+    let flags: u8 = unsafe { (*p).flags }; // SiftColDeltaPatch.flags
     (flags & 0x20) != 0 // SIFT_CDCOL_GROUP_REPLACE == (1 << 5)
 }
 pub unsafe fn sift_r3_pg_live_elem_part_ncols(o: &GranuleOffer<'_>) -> c_int {
@@ -84,11 +84,10 @@ pub unsafe fn sift_r3_pg_live_elem_point_int(
 pub unsafe fn sift_r3_pg_live_elem_enum_add(
     cd: *const CSiftPreaggCubeDesc,
     grp: *mut CSiftPreaggGroupHdr,
-    bytes: *const c_char,
-    len: u32,
+    bytes: &[u8],
     eslot_out: &mut c_int,
 ) -> bool {
-    let bytes = unsafe { sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), len as usize) };
+    let bytes = bytes;
     let h = pag_enum_hash(bytes);
     let ee = unsafe { &mut *pag_fact_enum(&*cd, grp).cast_mut() };
     for (s, (hash, count)) in ee.hash.iter_mut().zip(&mut ee.cnt).enumerate() {

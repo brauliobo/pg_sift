@@ -88,25 +88,25 @@ pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
     spans: *const CMapRangeSubSpan,
     nspans: c_int,
     sub_out: *mut c_void,
-    ord_buf: *mut u32,
-    lo_buf: *mut i64,
-    hi_buf: *mut i64,
-    max_buf: *mut i64,
+    ord_buf: &mut [u32],
+    lo_buf: &mut [i64],
+    hi_buf: &mut [i64],
+    max_buf: &mut [i64],
 ) {
     unsafe {
         let nrng = nspans.max(0) as u32;
         let sz = nrng.max(1).next_power_of_two();
         let span_slice =
             if nrng == 0 || spans.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(spans, nrng as usize) };
-        let mb = sift_pg_base::guard::opt_slice_mut(max_buf, (sz as usize) * 2);
+        let mb = &mut max_buf[..(sz as usize) * 2];
         for i in 0..sz as usize {
             mb[(sz as usize) + i] = if i < span_slice.len() { i64::from(span_slice[i].hi) } else { i64::MIN };
         }
         let mut disjoint = true;
         for (i, sp) in span_slice.iter().enumerate() {
-            *ord_buf.add(i) = sp.row;
-            *lo_buf.add(i) = i64::from(sp.lo);
-            *hi_buf.add(i) = i64::from(sp.hi);
+            ord_buf[i] = sp.row;
+            lo_buf[i] = i64::from(sp.lo);
+            hi_buf[i] = i64::from(sp.hi);
             if i > 0 && i64::from(sp.lo) <= i64::from(span_slice[i - 1].hi) {
                 disjoint = false;
             }
@@ -116,67 +116,66 @@ pub(crate) unsafe fn sift_agg_map_build_sub_rdim(
         }
         let hull_min = if span_slice.is_empty() { 0 } else { i64::from(span_slice[0].lo) };
         let hull_max = if span_slice.is_empty() { -1 } else { mb[1] };
-        crate::abi_readers::rdim_init_sub(
-            orig.cast(),
-            sub_out.cast(),
-            nrng,
-            sz,
-            ord_buf,
-            lo_buf,
-            hi_buf,
-            max_buf,
-            disjoint,
-            hull_min,
-            hull_max,
-        );
+        use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
+        let dst = &mut *sub_out.cast::<CSiftStarDim>();
+        *dst = *orig.cast::<CSiftStarDim>();
+        dst.shape.lo_inc = true;
+        dst.shape.hi_inc = true;
+        dst.nrng = nrng;
+        dst.rng_size = sz;
+        dst.rng_ord = ord_buf.as_mut_ptr();
+        dst.rng_lo = lo_buf.as_mut_ptr();
+        dst.rng_hi = hi_buf.as_mut_ptr();
+        dst.rng_max = max_buf.as_mut_ptr();
+        dst.rng_disjoint = disjoint;
+        dst.hull_min = hull_min;
+        dst.hull_max = hull_max;
     }
 }
-pub(crate) unsafe fn sift_agg_map_classify_range_zone(
+pub(crate) fn sift_agg_map_classify_range_zone(
     rdim: StarDimView<'_>,
     sp: &CMapRangeMonthDaySplit,
-    rz: *const SiftZone,
+    rz: Option<&SiftZone>,
     skip_month: &mut bool,
     prefer_month: &mut bool,
     try_combine: &mut bool,
 ) {
-    unsafe {
-        if rz.is_null() {
-            *skip_month = true;
-            *prefer_month = false;
-            *try_combine = true;
+    let Some(zr) = rz else {
+        *skip_month = true;
+        *prefer_month = false;
+        *try_combine = true;
+        return;
+    };
+
+    let (zmin, zmax) = (zr.min_bits as i64, zr.max_bits as i64);
+    if zr.nnull == 0 {
+        let mut touching = rdim.periods().filter(|p| p.overlaps(zmin, zmax)).peekable();
+        if touching.peek().is_some() && touching.all(|p| p.covers(zmin, zmax)) {
+            *skip_month = false;
+            *prefer_month = true;
+            *try_combine = false;
             return;
         }
-        let zr = &*rz;
-        let (zmin, zmax) = (zr.min_bits as i64, zr.max_bits as i64);
-        if zr.nnull == 0 {
-            let mut touching = rdim.periods().filter(|p| p.overlaps(zmin, zmax)).peekable();
-            if touching.peek().is_some() && touching.all(|p| p.covers(zmin, zmax)) {
-                *skip_month = false;
-                *prefer_month = true;
-                *try_combine = false;
-                return;
-            }
-        }
-        let (mut ov_interior, mut ov_boundary) = (false, false);
-        for item in &sp.interior[..sp.ninterior.clamp(0, MAP_RANGE_MD_PERIODS as i32) as usize] {
-            if zmax >= i64::from(item.lo) && zmin <= i64::from(item.hi) {
-                ov_interior = true;
-                break;
-            }
-        }
-        for item in &sp.boundary[..sp.nboundary.clamp(0, MAP_RANGE_MD_BOUNDARY as i32) as usize] {
-            if zmax >= i64::from(item.lo) && zmin <= i64::from(item.hi) {
-                ov_boundary = true;
-                break;
-            }
-        }
-        *skip_month = ov_boundary;
-        *prefer_month = ov_interior && !ov_boundary;
-        *try_combine = ov_interior && ov_boundary;
     }
+    let (mut ov_interior, mut ov_boundary) = (false, false);
+    for item in &sp.interior[..sp.ninterior.clamp(0, MAP_RANGE_MD_PERIODS as i32) as usize] {
+        if zmax >= i64::from(item.lo) && zmin <= i64::from(item.hi) {
+            ov_interior = true;
+            break;
+        }
+    }
+    for item in &sp.boundary[..sp.nboundary.clamp(0, MAP_RANGE_MD_BOUNDARY as i32) as usize] {
+        if zmax >= i64::from(item.lo) && zmin <= i64::from(item.hi) {
+            ov_boundary = true;
+            break;
+        }
+    }
+    *skip_month = ov_boundary;
+    *prefer_month = ov_interior && !ov_boundary;
+    *try_combine = ov_interior && ov_boundary;
 }
 pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     or: &GranuleOffer<'_>,
     preds: *mut SiftColPred,
     npred: c_int,
@@ -218,7 +217,8 @@ pub(crate) unsafe fn sift_agg_map_narrow_range_preds(
             };
             if !rewrote {
                 let pbytes = (npred as usize) * size_of::<SiftColPred>();
-                orig_preds = palloc_aligned_in_checked(cx, pbytes, 8, false)?.cast::<SiftColPred>();
+                orig_preds = palloc_aligned_in_checked(sift_pg_base::pg::mem::context_ptr(cx), pbytes, 8, false)?
+                    .cast::<SiftColPred>();
 
                 sift_pg_base::guard::copy_opt(preds, orig_preds, npred as usize);
                 if or.preds().len() == npred as usize {

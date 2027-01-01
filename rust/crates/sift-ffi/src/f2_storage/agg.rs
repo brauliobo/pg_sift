@@ -101,14 +101,34 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_store_prefetch_close: crate::f2::agg::leaf::trampolines_ext::sift_store_prefetch_close,
     sift_store_prefetch_morsel: crate::f2::agg::leaf::trampolines_ext::sift_store_prefetch_morsel,
     sift_store_prefetch_window: crate::f2::agg::leaf::trampolines_ext::sift_store_prefetch_window,
-    sift_agg_derived_preagg_share: crate::f2::agg::preagg::core::cost_memo::sift_agg_derived_preagg_share,
+    sift_agg_derived_preagg_share: |heap, index, base| unsafe {
+        crate::f2::agg::preagg::core::cost_memo::sift_agg_derived_preagg_share(&*heap, &*index, &*base)
+    },
     sift_agg_preagg_compile_qual: crate::f2::agg::preagg::core::pred::sift_agg_preagg_compile_qual,
     sift_agg_preagg_row_dim: crate::f2::agg::preagg::core::sift_agg_preagg_row_dim,
-    sift_agg_preagg_find_cal_dim: crate::f2::agg::preagg::dist::bind::sift_agg_preagg_find_cal_dim,
-    sift_agg_preagg_find_dim_kind: crate::f2::agg::preagg::dist::sift_agg_preagg_find_dim_kind,
-    sift_agg_preagg_find_dim: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_find_dim,
-    sift_agg_preagg_find_dist: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_find_dist,
-    sift_agg_preagg_find_meas: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_find_meas,
+    sift_agg_preagg_find_cal_dim: |o, cd, raw_leaf, phys_leaf, target_stride, origin, date_source| unsafe {
+        crate::f2::agg::preagg::dist::bind::sift_agg_preagg_find_cal_dim(
+            o,
+            &*cd.cast(),
+            raw_leaf,
+            phys_leaf,
+            target_stride,
+            origin,
+            date_source,
+        )
+    },
+    sift_agg_preagg_find_dim_kind: |cd, leaf, kind| unsafe {
+        crate::f2::agg::preagg::dist::sift_agg_preagg_find_dim_kind(&*cd.cast(), leaf, kind)
+    },
+    sift_agg_preagg_find_dim: |cd, leaf| unsafe {
+        crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_find_dim(&*cd.cast(), leaf)
+    },
+    sift_agg_preagg_find_dist: |cd, leaf| unsafe {
+        crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_find_dist(&*cd.cast(), leaf)
+    },
+    sift_agg_preagg_find_meas: |cd, leaf| unsafe {
+        crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_find_meas(&*cd.cast(), leaf)
+    },
     sift_agg_preagg_fn_map: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_map,
     sift_agg_preagg_fn_ok: crate::f2::agg::preagg::elem::dicts::sift_agg_preagg_fn_ok,
     sift_agg_preagg_fcols_cubeable: crate::f2::agg::preagg::filter::sift_agg_preagg_fcols_cubeable,
@@ -157,7 +177,17 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_f2_scan_tid_granule_miss: crate::f2::agg::scan::bridge::sift_f2_scan_tid_granule_miss,
     sift_f2_scan_tid_part_skip: crate::f2::agg::scan::bridge::sift_f2_scan_tid_part_skip,
     sift_f2_colview_decoded_bytes: crate::f2::agg::scan::chunk_filter::sift_f2_colview_decoded_bytes,
-    sift_f2_scan_decode_payload_views: crate::f2::agg::scan::chunk_filter::sift_f2_scan_decode_payload_views,
+    sift_f2_scan_decode_payload_views: |sc, schema, v, n, rows, nrows, views| unsafe {
+        crate::f2::agg::scan::chunk_filter::sift_f2_scan_decode_payload_views(
+            sc,
+            &*schema.cast(),
+            v,
+            n,
+            rows,
+            nrows,
+            views.cast(),
+        )
+    },
     sift_f2_scan_decode_pred_views: |s, schema, v, decided, n, rows, nrows, views| unsafe {
         crate::f2::agg::scan::chunk_filter::sift_f2_scan_decode_pred_views(
             crate::f2::agg::scan::chunk_filter::SiftF2ScanDecodePredViewsArgs {
@@ -177,9 +207,13 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_f2_scan_set_plan: crate::f2::agg::scan::fetch_part::sift_f2_scan_set_plan,
     sift_f2_scan_set_bridge: crate::f2::agg::scan::fetch_part::sift_f2_scan_set_bridge,
     sift_f2_scan_skip_parts: crate::f2::agg::scan::fetch_part::sift_f2_scan_skip_parts,
-    sift_f2_scan_used_cols: crate::f2::agg::scan::fetch_part::sift_f2_scan_used_cols,
+    sift_f2_scan_used_cols: |sc, schema, used, all_used| unsafe {
+        crate::f2::agg::scan::fetch_part::sift_f2_scan_used_cols(sc, &*schema.cast(), used, all_used)
+    },
     sift_f2_heap_verdict: crate::f2::agg::scan::verdict::sift_f2_heap_verdict,
-    sift_f2_row_verdict: crate::f2::agg::scan::verdict::sift_f2_row_verdict,
+    sift_f2_row_verdict: |schema, sc, views, decided, r| unsafe {
+        crate::f2::agg::scan::verdict::sift_f2_row_verdict(&*schema.cast(), sc, views.cast(), decided, r)
+    },
     sift_f2_scan_window: crate::f2::agg::scan::verdict::sift_f2_scan_window,
     sift_f2_entry_meets_keys: crate::f2::agg::scan::zones::sift_f2_entry_meets_keys,
     sift_f2_prune_exclude_part: |rel, zones, nzones, schema, part, zs, zone_by_leaf, g, nrows, exc, nexc| unsafe {
@@ -199,7 +233,16 @@ pub(super) const AGG_HOST: AggHost = AggHost {
             },
         )
     },
-    sift_f2_prune_preload_zones: crate::f2::agg::scan::zones::sift_f2_prune_preload_zones,
+    sift_f2_prune_preload_zones: |rel, zones, nzones, part, zs, zone_by_leaf| unsafe {
+        crate::f2::agg::scan::zones::sift_f2_prune_preload_zones(
+            &*rel,
+            zones.cast(),
+            nzones,
+            part,
+            zs,
+            zone_by_leaf.cast(),
+        )
+    },
     sift_f2_sparse_preload_zones: |rel, part, zs, schema, preds, npreds, gids, ng, pred_z, has_pred_z| unsafe {
         crate::f2::agg::scan::zones::sift_f2_sparse_preload_zones(
             crate::f2::agg::scan::zones::SiftF2SparsePreloadZonesArgs {
@@ -290,9 +333,20 @@ pub(super) const AGG_HOST: AggHost = AggHost {
     sift_store_prefetch_was_offered: crate::f2::agg::source::store_ops_prefetch::sift_store_prefetch_was_offered,
     sift_store_gen_skipped: crate::f2::agg::source::store_prune::sift_store_gen_skipped,
     sift_store_time_may_hold: crate::f2::agg::source::store_prune::sift_store_time_may_hold,
-    sift_r3_rs_num64_datum: crate::f2::agg::source::store_schema::sift_r3_rs_num64_datum,
-    sift_col_plan_synopsis_has_preagg: crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_has_preagg,
-    sift_col_plan_synopsis_has_preagg_meta: crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_has_preagg_meta,
+    sift_r3_rs_num64_datum: |key, scale, out, err| unsafe {
+        sift_pg_base::guard::result_to_status(
+            err,
+            crate::f2::agg::proj::qual_store::sift_r3_rs_num64_datum(key, scale).map(|val| {
+                sift_pg_base::guard::write_opt(out, val);
+            }),
+        )
+    },
+    sift_col_plan_synopsis_has_preagg: |rel, plan, known_out| unsafe {
+        crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_has_preagg(&*rel, plan, known_out)
+    },
+    sift_col_plan_synopsis_has_preagg_meta: |rel, known_out| unsafe {
+        crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_has_preagg_meta(&*rel, known_out)
+    },
     sift_col_plan_synopsis_refresh: crate::f2::agg::stats::synopsis::sift_col_plan_synopsis_refresh,
     fmix64: crate::f2::agg::two::core::spine::fmix64,
 };

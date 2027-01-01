@@ -2,7 +2,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::storage::leaf;
 
@@ -124,10 +123,9 @@ pub(crate) unsafe fn src_fetch_tid_attrs(
     snap: *mut sift_abi::HostSnap,
     slot: &sift_abi::HostSlot,
     tag: u64,
-    atts: *const i16,
-    vals: *mut usize,
-    nulls: *mut bool,
-    n: usize,
+    atts: &[i16],
+    vals: &mut [usize],
+    nulls: &mut [bool],
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut a = leaf::preaggregate::F2TidSet {
@@ -141,9 +139,9 @@ pub(crate) unsafe fn src_fetch_tid_attrs(
         if !a.flag0 {
             return Ok(false);
         }
-        let att_sl = opt_slice(atts, n);
-        let val_sl = opt_slice_mut(vals, n);
-        let null_sl = opt_slice_mut(nulls, n);
+        let att_sl = atts;
+        let val_sl = &mut *vals;
+        let null_sl = &mut *nulls;
         for ((&att, v), nl) in att_sl.iter().zip(val_sl.iter_mut()).zip(null_sl.iter_mut()) {
             let mut ga = leaf::custom_scan::SlotGetattr::new(i32::from(att), slot.as_ptr().cast());
             pg_try(|eb| ga.call(eb))?;

@@ -28,19 +28,19 @@ fn find_leaf_in(leaves: &[u16], count: u8, leaf: c_int) -> c_int {
     }
     -1
 }
-pub unsafe fn sift_agg_preagg_find_dim(cd: *const CSiftPreaggCubeDesc, leaf: c_int) -> c_int {
-    unsafe { cd.as_ref() }.map_or(-1, |cdr| find_leaf_in(&cdr.dim_leaf, cdr.ndims, leaf))
+pub fn sift_agg_preagg_find_dim(cd: &CSiftPreaggCubeDesc, leaf: c_int) -> c_int {
+    find_leaf_in(&cd.dim_leaf, cd.ndims, leaf)
 }
-pub unsafe fn sift_agg_preagg_find_meas(cd: *const CSiftPreaggCubeDesc, leaf: c_int) -> c_int {
-    unsafe { cd.as_ref() }.map_or(-1, |cdr| find_leaf_in(&cdr.meas_leaf, cdr.nmeasures, leaf))
+pub fn sift_agg_preagg_find_meas(cd: &CSiftPreaggCubeDesc, leaf: c_int) -> c_int {
+    find_leaf_in(&cd.meas_leaf, cd.nmeasures, leaf)
 }
-pub unsafe fn sift_agg_preagg_find_dist(cd: *const CSiftPreaggCubeDesc, leaf: c_int) -> c_int {
-    unsafe { cd.as_ref() }.map_or(-1, |cdr| find_leaf_in(&cdr.dist_leaf, cdr.ndistinct, leaf))
+pub fn sift_agg_preagg_find_dist(cd: &CSiftPreaggCubeDesc, leaf: c_int) -> c_int {
+    find_leaf_in(&cd.dist_leaf, cd.ndistinct, leaf)
 }
 fn make_key_dict(o: &GranuleOffer<'_>, pd: &CSiftPartDict) -> CSiftKeyDict {
     unsafe {
         let pgen = o.read_gen();
-        let gen_id = sift_agg_dict_gen(o.rel().cast(), pgen);
+        let gen_id = sift_agg_dict_gen(o.rel().cast::<sift_abi::HostRel>().as_ref(), pgen);
         CSiftKeyDict { d: CSiftGranuleDict { n: pd.n, off: pd.off, bytes: pd.bytes, part: true, gcx_gen: 0 }, gen_id }
     }
 }
@@ -58,43 +58,36 @@ unsafe fn make_list_dict(derived: *const c_void, leaf: u16) -> CSiftKeyDict {
     }
 }
 pub unsafe fn sift_agg_preagg_rebind_list_dicts(
-    cd: *const CSiftPreaggCubeDesc,
-    dict: *mut CSiftKeyDict,
+    cd: &CSiftPreaggCubeDesc,
+    dict: &mut [CSiftKeyDict],
     derived: *const c_void,
 ) {
     unsafe {
-        if cd.is_null() || dict.is_null() {
-            return;
-        }
-        let cdr = &*cd;
-        let nd = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
-        let dict_sl = opt_slice_mut(dict, nd);
+        let nd = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
+        let dict_sl = &mut dict[..nd];
         for d in 0..nd {
-            if cdr.dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE {
-                dict_sl[d] = make_list_dict(derived, cdr.dim_leaf[d]);
+            if cd.dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE {
+                dict_sl[d] = make_list_dict(derived, cd.dim_leaf[d]);
             }
         }
     }
 }
 pub unsafe fn sift_agg_preagg_dim_dicts(
     o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
-    dict: *mut CSiftKeyDict,
+    cd: &CSiftPreaggCubeDesc,
+    dict: &mut [CSiftKeyDict],
     derived: *const c_void,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if cd.is_null() || dict.is_null() {
-            return Ok(false);
-        }
-        let (or, cdr) = (o, &*cd);
-        let nd = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
-        let dict_sl = opt_slice_mut(dict, nd);
+        let or = o;
+        let nd = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
+        let dict_sl = &mut dict[..nd];
         for d in 0..nd {
-            let kind = cdr.dim_kind[d];
+            let kind = cd.dim_kind[d];
             if !is_dict_dim(kind) {
                 continue;
             }
-            let leaf = cdr.dim_leaf[d];
+            let leaf = cd.dim_leaf[d];
             if !derived.is_null() && leaf >= SIFT_DERIVED_LEAF_BASE {
                 dict_sl[d] = make_list_dict(derived, leaf);
                 continue;
@@ -135,12 +128,12 @@ pub(crate) unsafe fn sift_agg_preagg_dist_dict(
     }
 }
 pub unsafe fn sift_agg_preagg_dict_str_vec(
-    v: *mut CSiftVec,
+    v: &CSiftVec,
     dict: *const CSiftKeyDict,
     code_key: i64,
     n: u32,
 ) -> Result<(), SiftError> {
-    unsafe { v.as_ref().map_or(Ok(()), |vr| put_dict_vals(vr, dict, &[code_key], n as usize)) }
+    unsafe { put_dict_vals(v, dict, &[code_key], n as usize) }
 }
 #[inline]
 pub(crate) unsafe fn put_dict_vals(
@@ -207,32 +200,31 @@ fn is_nullflag_pred(o: &GranuleOffer<'_>, cd: &CSiftPreaggCubeDesc, nf_dim: usiz
 }
 pub unsafe fn sift_agg_preagg_bind_nullflag_preds(
     o: &GranuleOffer<'_>,
-    cd: *const CSiftPreaggCubeDesc,
-    preds: *const SiftColPred,
-    npred: c_int,
+    cd: &CSiftPreaggCubeDesc,
+    preds: &[SiftColPred],
     nf_dim: c_int,
     pb: *mut CSiftPreaggPredBind,
     nf_covered: &mut c_int,
 ) {
     unsafe {
         *nf_covered = 0;
-        if cd.is_null() || pb.is_null() {
+        if pb.is_null() {
             return;
         }
-        let (or, cdr, pbr) = (o, &*cd, &mut *pb);
+        let (or, pbr) = (o, &mut *pb);
         pbr.nf_dim = nf_dim;
         pbr.nf_want = 2;
-        let np = npred.max(0) as usize;
+        let np = preds.len();
         let nf_dim_sl = opt_slice_mut(pbr.pred_nf_dim, np);
         let nf_want_sl = opt_slice_mut(pbr.pred_nf_want, np);
-        let preds_sl = opt_slice(preds, np);
+
         for k in 0..np {
             nf_dim_sl[k] = -1;
             nf_want_sl[k] = 2;
             if nf_dim >= 0 {
                 let imp = sift_f2e_pg_bms_is_member(k as i32, pbr.implied);
-                let pk = &preds_sl[k];
-                if !imp && is_nullflag_pred(or, cdr, nf_dim as usize, pk) {
+                let pk = &preds[k];
+                if !imp && is_nullflag_pred(or, cd, nf_dim as usize, pk) {
                     let want = u8::from(pk.op == SIFT_COL_CMP_NOTNULL);
                     nf_dim_sl[k] = nf_dim;
                     nf_want_sl[k] = want;

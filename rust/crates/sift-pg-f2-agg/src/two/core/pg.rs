@@ -1,4 +1,3 @@
-use super::abi::CSiftPreaggStored;
 pub(crate) use crate::common::{sift_f2agg_mcxt_create, two_preagg_try_granule};
 pub(crate) use crate::leaf::ops::{
     sift_f2pg_two_agg_force, sift_f2pg_two_agg_par_meta, sift_f2pg_two_bind_filter_clause, sift_f2pg_two_cache_close,
@@ -14,10 +13,11 @@ pub(crate) use crate::leaf::ops::{
     sift_f2pg_two_rel_nblocks, sift_f2pg_two_rel_open, sift_f2pg_two_rel_tuples, sift_f2pg_two_rstat_inc,
     sift_f2pg_two_set_covers_i64, sift_f2pg_two_stored_can_open, sift_f2pg_two_stored_candidates,
     sift_f2pg_two_stored_elem_record, sift_f2pg_two_stored_open, sift_f2pg_two_stored_open_shared,
-    sift_f2pg_two_stored_residual, sift_f2pg_two_tupdesc_atttypid, sift_f2pg_two_type_info,
-    sift_f2pg_two_validation_open, sift_f2pg_two_validation_visit, sift_f2pg_two_work_mem_budget, two_slot_begin,
-    two_slot_end, two_slot_set_const, two_slot_set_datum, two_slot_set_str, two_slot_store_virtual,
+    sift_f2pg_two_tupdesc_atttypid, sift_f2pg_two_type_info, sift_f2pg_two_validation_open,
+    sift_f2pg_two_validation_visit, sift_f2pg_two_work_mem_budget, two_slot_begin, two_slot_end, two_slot_set_const,
+    two_slot_set_datum, two_slot_set_str, two_slot_store_virtual,
 };
+pub(crate) use crate::preagg::core::source_live::sift_preagg_record_section;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDistRef;
 
 use crate::preagg::source_preds::CSiftPreaggBindLayout;
@@ -25,7 +25,6 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::handles::SiftAggStarRun;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_scope::preagg::decl::SiftColDef;
-use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::host::GranuleOffer;
 pub(crate) use sift_pg_f2_storage::storage::build::hooks::sift_f2d_granule_rows;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
@@ -66,14 +65,6 @@ pub(crate) unsafe fn sift_f2_def_top_key(
     unsafe { sift_pg_f2_storage::storage::root::rel::rel::sift_f2_def_top_key(d.cast(), name_out, len_out) }
 }
 #[inline]
-pub(crate) unsafe fn sift_preagg_record_section(
-    st: *const CSiftPreaggStored,
-    rec: *const SiftDerivedRecord,
-    o: &GranuleOffer<'_>,
-) -> u16 {
-    unsafe { crate::preagg::core::source_live::sift_preagg_record_section(st, rec, o) }
-}
-#[inline]
 pub(crate) unsafe fn sift_preagg_bind_same_layout(
     layout: *const CSiftPreaggBindLayout,
     pp: *const CPreaggPart,
@@ -86,9 +77,9 @@ pub(crate) unsafe fn sift_preagg_bind_save_layout(layout: *mut CSiftPreaggBindLa
 }
 #[inline]
 pub(crate) unsafe fn sift_part_open_desc(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     d: *const sift_pg_f2_storage::storage::abi::SiftPartDesc,
     part_id: u32,
 ) -> *mut sift_pg_f2_storage::storage::abi::structs::CSiftPart {
-    unsafe { sift_pg_f2_storage::storage::part::base::api::sift_part_open_desc(rel, d.cast(), part_id) }
+    unsafe { sift_pg_f2_storage::storage::part::base::api::sift_part_open_desc(rel.as_ptr(), d.cast(), part_id) }
 }

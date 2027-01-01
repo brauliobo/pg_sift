@@ -1,8 +1,8 @@
-use crate::common::{call_eb, err_status, finish_out, result_to_status};
+use crate::common::{call_eb, closed};
 use crate::consts::SIFT_PF_WINDOW_GRANULES;
 use crate::leaf::pg::{
-    CF2Batch, CSiftLazyGranule, CSiftTidIndexEntry, RELKIND_INDEX, sift_f2agg_mcxt_create, sift_f2as_pg_err_raise,
-    sift_f2as_pg_pin_unhold, sift_f2as_pg_rel_kind, sift_f2as_pg_vec_cursor_close, sift_f2as_pg_xid_cache_init,
+    CF2Batch, CSiftLazyGranule, CSiftTidIndexEntry, sift_f2agg_mcxt_create, sift_f2as_pg_err_raise,
+    sift_f2as_pg_pin_unhold, sift_f2as_pg_vec_cursor_close, sift_f2as_pg_xid_cache_init,
     sift_r3_pg_cache_delete_context,
 };
 use crate::scan::fill::array::ScanArray;
@@ -22,6 +22,7 @@ use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec, CSiftVecParts, SVEC_STRVIEW, 
 use sift_pg_base::c::sift_host_alloc;
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::pg::McxtOps;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::error::err_from_buf;
 use sift_pg_base::pg::mcxt::{McxtRef, PgMcxtGuard, host_mcxt_reset};
 use sift_pg_base::zero::FromZeros;
@@ -43,9 +44,11 @@ static LAST_GCX_GEN: AtomicU64 = AtomicU64::new(0);
 pub(crate) struct Arena(*mut HostMemCtx);
 
 impl Arena {
-    pub(crate) unsafe fn create(parent: *mut HostMemCtx, name: &'static CStr) -> Result<Self, SiftError> {
+    pub(crate) unsafe fn create(parent: Option<&HostMemCtx>, name: &'static CStr) -> Result<Self, SiftError> {
         // SAFETY: `parent` is either null or a live context; `name` is static.
-        let cx = unsafe { call_eb(|eb| sift_f2agg_mcxt_create(parent, name.as_ptr(), eb)) }?;
+        let cx = unsafe {
+            call_eb(|eb| sift_f2agg_mcxt_create(sift_pg_base::pg::mem::context_ptr(parent), name.as_ptr(), eb))
+        }?;
         if cx.is_null() {
             return Err(SiftError::oom("failed to allocate pull memory context", ""));
         }
@@ -365,15 +368,16 @@ const ZERO_STATS: CSiftF2PullStats = CSiftF2PullStats {
 
 impl Pull {
     unsafe fn alloc_in_context(
-        rel: *mut HostRel,
-        snap: *mut HostSnap,
+        rel: &HostRel,
+        snap: Option<&HostSnap>,
         spec_in: &CSiftF2PullSpec,
     ) -> Result<*mut Self, SiftError> {
+        let snapshot = snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr);
         // SAFETY: creating root and child PostgreSQL memory contexts.
-        let cx = unsafe { Arena::create(ptr::null_mut(), c"sift f2 pull") }?;
-        let entry_cx = unsafe { Arena::create(cx.raw(), c"sift f2 pull partition") }?;
-        let part_cx = unsafe { Arena::create(cx.raw(), c"sift f2 pull part") }?;
-        let gran_cx = unsafe { Arena::create(cx.raw(), c"sift f2 pull granule") }?;
+        let cx = unsafe { Arena::create(None, c"sift f2 pull") }?;
+        let entry_cx = unsafe { Arena::create(Some(cx.mcxt()), c"sift f2 pull partition") }?;
+        let part_cx = unsafe { Arena::create(Some(cx.mcxt()), c"sift f2 pull part") }?;
+        let gran_cx = unsafe { Arena::create(Some(cx.mcxt()), c"sift f2 pull granule") }?;
 
         let ncols = spec_in.ncols.max(0) as usize;
         let nmasks = spec_in.nmasks.max(0) as usize;
@@ -426,8 +430,8 @@ impl Pull {
         place.unit_desc = unit_desc;
 
         let pull = Self {
-            rel,
-            snap,
+            rel: rel.as_ptr(),
+            snap: snapshot,
             spec,
             kinds: ptr::null(),
             key_leaf: ptr::null(),
@@ -454,7 +458,7 @@ impl Pull {
         };
         let p = cx.alloc_val(pull)?;
         // SAFETY: `p` is placed at its final address in `cx` and will not move.
-        unsafe { sift_f2as_pg_xid_cache_init(ptr::addr_of_mut!((*p).xids).cast(), snap) };
+        unsafe { sift_f2as_pg_xid_cache_init(ptr::addr_of_mut!((*p).xids).cast(), snapshot) };
         Ok(p)
     }
 
@@ -484,8 +488,7 @@ impl Pull {
                     typlen: 0,
                     typbyval: false,
                 })
-            }
-            .unwrap_or_else(|_| CSiftVec::empty_typed(cs.vec_type));
+            }?;
             if cs.nan {
                 col.nan = cx.alloc_zeroed::<u64>(VEC_WORDS)?;
             }
@@ -621,10 +624,10 @@ impl Pull {
         }
     }
 
-    pub(crate) fn put_nan(&mut self, i: usize, j: u32, isnull: bool, tag: u8) {
+    pub(crate) fn put_nan(&mut self, i: usize, j: u32, isnull: bool, tag: u8) -> Result<(), SiftError> {
         let nan_p = self.columns[i].nan;
         if nan_p.is_null() {
-            return;
+            return Ok(());
         }
         let word = (j >> 6) as usize;
         let bit = 1u64 << (j & 63);
@@ -634,86 +637,53 @@ impl Pull {
             words[word] |= bit;
             let v = &mut self.vec[i];
             // SAFETY: `nan_p` holds `VEC_WORDS` u64s in `cx`.
-            if let Ok(next) = unsafe { CSiftVec::from_parts(CSiftVecParts { nan: nan_p, ..v.parts() }) } {
-                *v = next;
+            if v.nan_ptr() != nan_p {
+                *v = unsafe { CSiftVec::from_parts(CSiftVecParts { nan: nan_p, ..v.parts() }) }?;
             }
         } else {
             words[word] &= !bit;
         }
-    }
-
-    pub(crate) unsafe fn end(&mut self, err: *mut SiftErrBuf) {
-        // SAFETY: `err` is a valid error buffer from the FFI boundary.
-        unsafe {
-            if let Err(e) = self.close_cursors() {
-                let _ = result_to_status(err, Err(e));
-            }
-            if let Err(e) = self.release_pin() {
-                let _ = result_to_status(err, Err(e));
-            }
-            if let Err(e) = self.table_end() {
-                let _ = result_to_status(err, Err(e));
-            }
-        }
+        Ok(())
     }
 }
 
 unsafe fn pull_begin_with(
-    rel: *mut HostRel,
-    snap: *mut HostSnap,
-    spec: *const CSiftF2PullSpec,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
+    rel: &HostRel,
+    snap: Option<&HostSnap>,
+    spec: &CSiftF2PullSpec,
     init: impl FnOnce(&mut Pull) -> Result<(), SiftError>,
-) -> SiftStatus {
-    // SAFETY: `rel`, `snap`, `spec`, `out`, `err` are valid host pointers from the entry point.
+) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let res = (|| -> Result<*mut c_void, SiftError> {
-            let p = Pull::alloc_in_context(rel, snap, &*spec)?;
-            let pull = &mut *p;
+        let p = Pull::alloc_in_context(rel, snap, spec)?;
+        let pull = &mut *p;
+        {
             let _mcxt = pull.cx.switch();
-            let init_res = init(pull);
-            drop(_mcxt);
-            init_res?;
-            pull.init_vectors()?;
-            Ok(p.cast())
-        })();
-        match res {
-            Ok(p) => finish_out(out, err, p),
-            Err(e) => result_to_status(err, Err(e)),
+            init(pull)?;
         }
+        pull.init_vectors()?;
+        Ok(p.cast())
     }
 }
 
 pub unsafe fn sift_r3_rs_pull_begin(
-    rel: *mut HostRel,
+    rel: &HostRel,
     snap: *mut HostSnap,
-    spec: *const CSiftF2PullSpec,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `rel`, `snap`, `spec`, `out`, `err` are valid host pointers from the entry point.
+    spec: &CSiftF2PullSpec,
+) -> Result<*mut c_void, SiftError> {
     unsafe {
-        pull_begin_with(rel, snap, spec, out, err, |pull| {
-            if sift_f2as_pg_rel_kind(rel) == RELKIND_INDEX as c_char {
-                pull.begin_index(false, ptr::null())
-            } else {
-                pull.begin_table()
-            }
+        pull_begin_with(rel, snap.as_ref(), spec, |pull| {
+            if rel.is_index() { pull.begin_index(false, None) } else { pull.begin_table() }
         })
     }
 }
 
 pub unsafe fn sift_r3_rs_pull_begin_units(
-    index: *mut HostRel,
+    index: &HostRel,
     snap: *mut HostSnap,
-    spec: *const CSiftF2PullSpec,
-    staged: *const c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `index`, `snap`, `spec`, `staged`, `out`, `err` are valid host pointers.
-    unsafe { pull_begin_with(index, snap, spec, out, err, |pull| pull.begin_index(true, staged.cast())) }
+    spec: &CSiftF2PullSpec,
+    staged: Option<&HostPendingIndex>,
+) -> Result<*mut c_void, SiftError> {
+    unsafe { pull_begin_with(index, snap.as_ref(), spec, |pull| pull.begin_index(true, staged)) }
 }
 
 pub unsafe fn sift_f2_pull_stats(p: *const c_void) -> *const c_void {
@@ -724,68 +694,29 @@ pub unsafe fn sift_f2_pull_stats(p: *const c_void) -> *const c_void {
     unsafe { ptr::from_ref(&(*p.cast::<Pull>()).stats).cast() }
 }
 
-pub unsafe fn sift_r3_rs_pull_end(p: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    if p.is_null() {
-        return err_status(err);
-    }
-    // SAFETY: `p` is a live `Pull` owned by its context `cx`, which is deleted last.
-    unsafe {
-        let pull = &mut *p.cast::<Pull>();
-        let cx = pull.cx.raw();
-        pull.end(err);
-        sift_r3_pg_cache_delete_context(cx, err);
-        err_status(err)
-    }
+pub unsafe fn sift_r3_rs_pull_end(p: *mut c_void) -> Result<(), SiftError> {
+    let Some(pull) = (unsafe { p.cast::<Pull>().as_mut() }) else { return Ok(()) };
+    let cx = pull.cx.raw();
+    let cursors = pull.close_cursors();
+    let released = closed(cursors, pull.release_pin());
+    let ended = closed(released, pull.table_end());
+    closed(ended, call_eb(|eb| unsafe { sift_r3_pg_cache_delete_context(cx, eb) }))
 }
 
-pub unsafe fn sift_r3_rs_pull_unit(
-    p: *mut c_void,
-    ref_p: *const c_void,
-    first: u32,
-    n: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `p` is a live `Pull` and `ref_p` points to a valid `CSiftParPartRef`.
-    unsafe { result_to_status(err, (*p.cast::<Pull>()).set_unit(&*ref_p.cast(), first, n)) }
+pub unsafe fn sift_r3_rs_pull_unit(p: *mut c_void, part: *const c_void, first: u32, n: u32) -> Result<(), SiftError> {
+    unsafe { (*p.cast::<Pull>()).set_unit(&*part.cast(), first, n) }
 }
 
-pub unsafe fn sift_r3_rs_pull_next(
-    p: *mut c_void,
-    out: *mut *const CSiftF2ExtBatch,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `p` is a live `Pull`.
-    unsafe {
-        match (*p.cast::<Pull>()).next_batch() {
-            Ok(v) => finish_out(out, err, v),
-            Err(e) => result_to_status(err, Err(e)),
-        }
-    }
+pub unsafe fn sift_r3_rs_pull_next(p: *mut c_void) -> Result<*const CSiftF2ExtBatch, SiftError> {
+    unsafe { (*p.cast::<Pull>()).next_batch() }
 }
 
-pub unsafe fn sift_r3_rs_pull_payload(
-    p: *mut c_void,
-    i: c_int,
-    row: u16,
-    len: *mut u32,
-    out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: `p` is a live `Pull` and `len` is a valid out pointer.
-    unsafe {
-        match (*p.cast::<Pull>()).payload(i, row, &mut *len) {
-            Ok(v) => finish_out(out, err, v),
-            Err(e) => result_to_status(err, Err(e)),
-        }
-    }
+pub unsafe fn sift_r3_rs_pull_payload(p: *mut c_void, i: c_int, row: u16) -> Result<(*const c_char, u32), SiftError> {
+    let mut len = 0;
+    let bytes = unsafe { (*p.cast::<Pull>()).payload(i, row, &mut len) }?;
+    Ok((bytes, len))
 }
 
-pub unsafe fn sift_r3_rs_pull_tag(p: *mut u8, i: c_int, row: u16, out: *mut u8, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: `p` is a live `Pull`.
-    unsafe {
-        match (*p.cast::<Pull>()).tag(i, row) {
-            Ok(v) => finish_out(out, err, v),
-            Err(e) => result_to_status(err, Err(e)),
-        }
-    }
+pub unsafe fn sift_r3_rs_pull_tag(p: *mut c_void, i: c_int, row: u16) -> Result<u8, SiftError> {
+    unsafe { (*p.cast::<Pull>()).tag(i, row) }
 }

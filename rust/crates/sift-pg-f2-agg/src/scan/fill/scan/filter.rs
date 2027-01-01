@@ -2,13 +2,14 @@ use crate::common::host_free_ptr;
 use crate::consts::SAGG_J_SEMI_EQUI;
 use crate::preagg::filter::{sift_agg_filter_pred_zone_leaf, sift_agg_filter_pred_zone_match};
 use crate::scan::fill::member::member_raise_expr_impl;
+use crate::scan::fill::opt_ptr;
 use crate::scan::fill::pg_scan::{sflt_late_jexpr_raise, sflt_pull_var_attnos, sift_pg_sf_bind_gates};
 use crate::scan::fill::scan::bin_keys_impl;
 use crate::scan::fill::{
     CAggDerived, CAggRaises, CAggScan, CAggSliceFill, F2ScanBatch, SIFT_AGG_SCORE_ATTNO, col_raises_impl,
     ensure_col_leaves_impl, fill_one_col_impl, raise_at_impl, raise_row_impl, visit_source_columns,
 };
-use crate::source::pred::CColView;
+use crate::views::ColumnViews;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_f2_agg::agg_topn::clause_groups_all_true;
@@ -37,17 +38,23 @@ const fn xdim_key_is_col(xd: &CSiftAggXDim, k: usize) -> bool {
     xd.kx[k] == 0
 }
 unsafe fn pred_zone_all_true(
-    s: &CAggScan,
+    s: &CAggScan<'_>,
     batch: &crate::views::ScanBatchView<'_>,
     pred: &CSiftPred,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut leaf: c_int = 0;
         let defs = s.schema.defs();
-        if !sift_agg_filter_pred_zone_leaf(s.spec.cast(), s.first, defs, ptr::from_ref(pred).cast(), &mut leaf) {
+        if !sift_agg_filter_pred_zone_leaf(
+            core::ptr::from_ref(s.spec).cast(),
+            s.first,
+            defs,
+            ptr::from_ref(pred).cast(),
+            &mut leaf,
+        ) {
             return Ok(false);
         }
-        let b = &*batch.as_ptr();
+        let b = batch.raw;
         let Some(f) = b.leaf_zone else {
             return Ok(false);
         };
@@ -62,7 +69,7 @@ unsafe fn pred_zone_all_true(
     }
 }
 unsafe fn clause_zone_all_true(
-    s: &CAggScan,
+    s: &CAggScan<'_>,
     batch: &crate::views::ScanBatchView<'_>,
     cl: &CSiftClause,
 ) -> Result<bool, sift_host::SiftError> {
@@ -78,7 +85,7 @@ unsafe fn clause_zone_all_true(
     }
     Ok(clause_groups_all_true(&groups[..n], &ok[..n]))
 }
-pub(crate) unsafe fn filter_proof_setup_impl(sr: &mut CAggScan) -> Result<(), SiftError> {
+pub(crate) unsafe fn filter_proof_setup_impl(sr: &mut CAggScan<'_>) -> Result<(), SiftError> {
     unsafe {
         let spec = &*sr.spec;
         let fvec = spec.filter_vec();
@@ -86,8 +93,8 @@ pub(crate) unsafe fn filter_proof_setup_impl(sr: &mut CAggScan) -> Result<(), Si
             || spec.nfilters > 64
             || !sr.pipe.is_null()
             || sr.emit.is_some()
-            || !sr.rows.is_null()
-            || !sr.gate.is_null()
+            || sr.rows.is_some()
+            || sr.gate.is_some()
         {
             return Ok(());
         }
@@ -101,7 +108,7 @@ pub(crate) unsafe fn filter_proof_setup_impl(sr: &mut CAggScan) -> Result<(), Si
         let bins = sr.bins.iter().map(|bn| bn.src);
         let derived = sr.derived.iter().map(|dv| &raw const dv.out_vec);
         for v in keys.chain(args).chain(bins).chain(derived).chain([sr.scope_member]) {
-            visit_source_columns(&mut sr.cols, &sr.derived, v, &mut |c| c.non_filter_use = true);
+            visit_source_columns(&mut sr.cols, &sr.derived, &*v, &mut |c| c.non_filter_use = true);
         }
         if sr.gate_clause.is_empty() && !sift_pg_sf_bind_gates(sr, false)? {
             return Ok(());
@@ -119,7 +126,7 @@ pub(crate) unsafe fn filter_proof_setup_impl(sr: &mut CAggScan) -> Result<(), Si
                     let mut leaf: c_int = 0;
                     groups[p] = cl.pred[p].group;
                     ok[p] = sift_agg_filter_pred_zone_leaf(
-                        sr.spec.cast(),
+                        core::ptr::from_ref(sr.spec).cast(),
                         sr.first,
                         sr.schema.defs(),
                         ptr::addr_of!(cl.pred[p]).cast(),
@@ -161,7 +168,7 @@ pub(crate) unsafe fn filter_proof_setup_impl(sr: &mut CAggScan) -> Result<(), Si
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f2_agg_batch_prove_filters(s: *mut CAggScan, b: *const F2ScanBatch) {
+pub unsafe extern "C" fn sift_f2_agg_batch_prove_filters(s: *mut CAggScan<'_>, b: *const F2ScanBatch) {
     if s.is_null() {
         return;
     }
@@ -174,7 +181,7 @@ pub unsafe extern "C" fn sift_f2_agg_batch_prove_filters(s: *mut CAggScan, b: *c
         if sr.fclause_provable == 0 || sr.gate_clause.is_empty() || br.leaf_zone.is_none() || br.load_ctx.is_null() {
             return;
         }
-        let Some(batch) = crate::views::ScanBatchView::from_raw(b) else {
+        let Some(batch) = b.as_ref().map(|raw| crate::views::ScanBatchView::from_ref(raw, sr.schema.ncols())) else {
             return;
         };
         pg_global::result(|| {
@@ -199,7 +206,7 @@ pub(crate) unsafe extern "C" fn fill_elided_slice_cb(arg: *mut c_void) {
     }
     unsafe {
         pg_global::result(|| {
-            let f = &*arg.cast::<CAggSliceFill>();
+            let f = &*arg.cast::<CAggSliceFill<'_>>();
             let sr = &mut *f.s;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(f.cx);
             let mut raises: *mut *mut u64 = ptr::null_mut();
@@ -232,10 +239,9 @@ pub(crate) unsafe extern "C" fn fill_elided_slice_cb(arg: *mut c_void) {
         });
     }
 }
-#[repr(C)]
-struct LateRow {
-    s: *mut CAggScan,
-    views: *const CColView,
+struct LateRow<'a, 's> {
+    s: *mut CAggScan<'s>,
+    views: ColumnViews<'a>,
     tid: *const u64,
     r: *const CAggRaises,
     off: c_int,
@@ -243,11 +249,11 @@ struct LateRow {
 }
 unsafe extern "C" fn raise_late_row_cb(arg: *const c_void, k: c_int) {
     unsafe {
-        let lr = &*arg.cast::<LateRow>();
+        let lr = &*arg.cast::<LateRow<'_, '_>>();
         pg_global::result(|| raise_row_impl(&mut *lr.s, k as usize, lr.views, lr.tid, lr.off + lr.i));
     }
 }
-unsafe fn vec_raising(sr: &CAggScan, rr: &CAggRaises, v: *const CSiftVec, i: c_int) -> c_int {
+unsafe fn vec_raising(sr: &CAggScan<'_>, rr: &CAggRaises, v: &CSiftVec, i: c_int) -> c_int {
     unsafe {
         for (k, c) in sr.cols.iter().enumerate() {
             if ptr::addr_of!(c.vec) == v {
@@ -262,9 +268,9 @@ unsafe fn vec_raising(sr: &CAggScan, rr: &CAggRaises, v: *const CSiftVec, i: c_i
         -1
     }
 }
-unsafe fn derived_raising(sr: &CAggScan, rr: &CAggRaises, dvr: &CAggDerived, i: c_int) -> c_int {
+unsafe fn derived_raising(sr: &CAggScan<'_>, rr: &CAggRaises, dvr: &CAggDerived, i: c_int) -> c_int {
     unsafe {
-        let mut k = if dvr.src.is_null() { -1 } else { vec_raising(sr, rr, dvr.src, i) };
+        let mut k = if dvr.src.is_null() { -1 } else { vec_raising(sr, rr, &*dvr.src, i) };
         if k < 0
             && let Some(pref) = dvr.prefix.as_ref()
         {
@@ -275,7 +281,7 @@ unsafe fn derived_raising(sr: &CAggScan, rr: &CAggRaises, dvr: &CAggDerived, i: 
             if k >= 0 {
                 break;
             }
-            k = vec_raising(sr, rr, cv, i);
+            k = vec_raising(sr, rr, &*cv, i);
         }
         if !dvr.pg.is_null() {
             let nin = ptr::read_unaligned(dvr.pg.add(64).cast::<c_int>());
@@ -283,23 +289,23 @@ unsafe fn derived_raising(sr: &CAggScan, rr: &CAggRaises, dvr: &CAggDerived, i: 
                 if k >= 0 {
                     break;
                 }
-                k = vec_raising(sr, rr, pv, i);
+                k = vec_raising(sr, rr, &*pv, i);
             }
         }
         k
     }
 }
 #[inline]
-unsafe fn slot_raising(sr: &CAggScan, rr: &CAggRaises, slot: c_int, i: c_int) -> c_int {
+unsafe fn slot_raising(sr: &CAggScan<'_>, rr: &CAggRaises, slot: c_int, i: c_int) -> c_int {
     unsafe {
         match usize::try_from(slot).ok().and_then(|slot| sr.fact.get(slot)) {
-            Some(&vector) => vec_raising(sr, rr, vector, i),
+            Some(&vector) => vec_raising(sr, rr, &*vector, i),
             None => -1,
         }
     }
 }
 unsafe fn conds_raising(
-    sr: &CAggScan,
+    sr: &CAggScan<'_>,
     rr: &CAggRaises,
     conds: *const c_void,
     conds2: *const c_void,
@@ -319,20 +325,20 @@ unsafe fn conds_raising(
     }
 }
 #[inline]
-fn col_lazy_jexpr(s: &CAggScan, k: c_int) -> bool {
+fn col_lazy_jexpr(s: &CAggScan<'_>, k: c_int) -> bool {
     unsafe {
         k >= 0 && s.cols.get(k as usize).is_some_and(|c| c.jmember > 0 && c.member.as_ref().is_some_and(|m| m.length))
     }
 }
 unsafe extern "C" fn late_any_slot_raising_cb(arg: *const c_void, slot: c_int) -> c_int {
     unsafe {
-        let lr = &*arg.cast::<LateRow>();
+        let lr = &*arg.cast::<LateRow<'_, '_>>();
         slot_raising(&*lr.s, &*lr.r, slot, lr.i)
     }
 }
 unsafe extern "C" fn late_make_expr_cb(arg: *const c_void, k: c_int) -> *mut c_void {
     unsafe {
-        let lr = &*arg.cast::<LateRow>();
+        let lr = &*arg.cast::<LateRow<'_, '_>>();
         let sr = &mut *lr.s;
         if !col_lazy_jexpr(sr, k) {
             return ptr::null_mut();
@@ -347,8 +353,8 @@ unsafe extern "C" fn late_make_expr_cb(arg: *const c_void, k: c_int) -> *mut c_v
 }
 unsafe extern "C" fn raise_late_jexpr_cb(arg: *const c_void, p: *mut CSiftAggPipe, b: *mut CSiftAggPipeBatch) {
     unsafe {
-        let lr = &*arg.cast::<LateRow>();
-        let batch_cx = (&*lr.s).batch_cx;
+        let lr = &*arg.cast::<LateRow<'_, '_>>();
+        let batch_cx = (&*lr.s).batch_cx_ptr();
         pg_global::result(|| {
             sflt_late_jexpr_raise(
                 p.cast(),
@@ -362,18 +368,18 @@ unsafe extern "C" fn raise_late_jexpr_cb(arg: *const c_void, p: *mut CSiftAggPip
     }
 }
 #[repr(C)]
-struct ScanRaiseCtx {
-    s: *const CAggScan,
+struct ScanRaiseCtx<'a> {
+    s: *const CAggScan<'a>,
     r: *const CAggRaises,
     i: c_int,
 }
 unsafe extern "C" fn scan_slot_raising_cb(arg: *mut c_void, slot: c_int) -> c_int {
     unsafe {
-        let c = &*arg.cast::<ScanRaiseCtx>();
+        let c = &*arg.cast::<ScanRaiseCtx<'_>>();
         slot_raising(&*c.s, &*c.r, slot, c.i)
     }
 }
-fn join_derive(s: &CAggScan, joined: &mut [bool], slot: c_int) {
+fn join_derive(s: &CAggScan<'_>, joined: &mut [bool], slot: c_int) {
     unsafe {
         let mut derived = usize::try_from(slot - s.cols.count()).ok().and_then(|k| s.derived.get(k));
         while let Some(dv) = derived {
@@ -384,7 +390,7 @@ fn join_derive(s: &CAggScan, joined: &mut [bool], slot: c_int) {
         }
     }
 }
-unsafe fn derive_joined(sr: &mut CAggScan, rr: &CAggRaises, i: c_int) -> Result<(), SiftError> {
+unsafe fn derive_joined(sr: &mut CAggScan<'_>, rr: &CAggRaises, i: c_int) -> Result<(), SiftError> {
     unsafe {
         let (nd, mut none, joined) = {
             let spec = &*sr.spec;
@@ -422,8 +428,8 @@ unsafe fn derive_joined(sr: &mut CAggScan, rr: &CAggRaises, i: c_int) -> Result<
     }
 }
 pub(crate) unsafe fn pipe_raise_row_impl(
-    sr: &mut CAggScan,
-    views: *const CColView,
+    sr: &mut CAggScan<'_>,
+    views: ColumnViews<'_>,
     tid: *const u64,
     rr: &CAggRaises,
     off: c_int,
@@ -434,7 +440,8 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         if ((rr.r#where[(i as usize) >> 6] >> ((i as usize) & 63)) & 1) != 0 {
             raise_at_impl(sr, views, tid, rr, off, i)?;
         }
-        let (spec, pipe, rows_ptr, fact, ncols) = (&*sr.spec, sr.pipe, sr.rows, sr.fact.slot(0), sr.cols.len());
+        let (spec, pipe, rows_ptr, fact, ncols) =
+            (&*sr.spec, sr.pipe, opt_ptr(sr.rows), sr.fact.slot(0), sr.cols.len());
         let x = &*spec.ext;
         let p = &*pipe.cast::<CSiftAggPipe>();
         if x.series.lo > 0 {
@@ -568,7 +575,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         Ok(g.raise_groups)
     }
 }
-pub(crate) unsafe fn cut_equi_filter_impl(sr: &mut CAggScan, n: c_int) -> Result<bool, SiftError> {
+pub(crate) unsafe fn cut_equi_filter_impl(sr: &mut CAggScan<'_>, n: c_int) -> Result<bool, SiftError> {
     unsafe {
         let p = &mut *sr.pipe.cast::<CSiftAggPipe>();
         let spec = &*sr.spec;

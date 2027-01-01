@@ -2,8 +2,7 @@ use super::bridge::{
     CF2MorselCursor, CSiftSourceParState, CSiftVexprMaskIn, F2ScanQuals, SIFT_AGG_MAX_COLS, SIFT_AGG_MAX_MASKS,
 };
 use super::source_run::{batch_fill, par_batch_fill};
-use crate::common::{call_eb, err_status, result_to_status};
-use crate::proj::host_store::sift_r3_rs_f2_store_par_plan;
+use crate::common::{call_eb, result_to_status};
 use crate::scan::fill::pg_scan::{
     ScanRelation, get_typlenbyval_pg, pg_estate_info, sift_f2agg_mcxt_create, sift_pg_scan_rel_meta,
     src_fetch_tid_attrs, src_index_par_plan,
@@ -11,6 +10,7 @@ use crate::scan::fill::pg_scan::{
 use crate::scan::fill::scan::setup::f2_type_bare_bytes;
 use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::scan::zones::CSiftColPrune;
+use crate::source::store_plan::sift_r3_pg_store_par_plan;
 use crate::source::store_schema::sift_f2_store_attr_leaves;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -26,6 +26,7 @@ use sift_pg_agg_exec::vexpr_eval::sift_rs_vexpr_ctx_new;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::OpenRel;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -72,6 +73,8 @@ pub(super) struct JoinSrc {
     pub run_cx: *mut HostMemCtx,
     pub rel: *mut HostRel,
     pub heap: *mut HostRel,
+    /// The heap, when it is not `rel`, and `rel`, in the order they close.
+    pub open: [Option<OpenRel>; 2],
     pub store: *mut CSiftF2Store,
     pub snap: *mut sift_abi::HostSnap,
     pub in_r: CSiftAggInput,
@@ -188,8 +191,15 @@ unsafe extern "C" fn src_fetch_cb(
     unsafe {
         let s = &*base.cast::<JoinSrc>();
         pg_global::result_out(false, |out| {
-            *out =
-                src_fetch_tid_attrs(s.heap, s.snap, &*s.fslot, tag, attnos, values.cast(), isnull, n.max(0) as usize)?;
+            *out = src_fetch_tid_attrs(
+                s.heap,
+                s.snap,
+                &*s.fslot,
+                tag,
+                sift_pg_base::guard::opt_slice(attnos, n.max(0) as usize),
+                sift_pg_base::guard::opt_slice_mut(values.cast(), n.max(0) as usize),
+                sift_pg_base::guard::opt_slice_mut(isnull, n.max(0) as usize),
+            )?;
             Ok(())
         })
     }
@@ -197,18 +207,17 @@ unsafe extern "C" fn src_fetch_cb(
 unsafe extern "C" fn src_close_cb(base: *mut CSiftAggSource) {
     unsafe {
         let s = base.cast::<JoinSrc>();
-        pg_global::call(|eb| {
-            let _ = leaf::preaggregate::f2_store_scan_close((*s).scan, eb);
-            let _ = leaf::custom_scan::ExecDropSingleTupleTableSlot::new((*s).fslot.cast()).call(eb);
+        pg_global::result(|| {
+            use sift_pg_base::pg::error::pg_try;
+            let mut result = pg_try(|eb| leaf::preaggregate::f2_store_scan_close((*s).scan, eb));
+            result = result
+                .and(pg_try(|eb| leaf::custom_scan::ExecDropSingleTupleTableSlot::new((*s).fslot.cast()).call(eb)));
             if !(*s).vet.is_null() {
-                leaf::preaggregate::agg_vet_end(ptr::addr_of_mut!((*(*s).vet).vet).cast(), eb);
+                result = result
+                    .and(pg_try(|eb| leaf::preaggregate::agg_vet_end(ptr::addr_of_mut!((*(*s).vet).vet).cast(), eb)));
             }
-            if (*s).heap != (*s).rel {
-                ScanRelation::Table.close((*s).heap, false, eb);
-            }
-            ScanRelation::Relation.close((*s).rel, false, eb);
-            crate::leaf::pg_context::sift_f2as_pg_mcxt_delete((*s).cx, eb);
-            err_status(eb)
+            (*s).open = [None, None];
+            result.and(call_eb(|eb| crate::leaf::pg_context::sift_f2as_pg_mcxt_delete((*s).cx, eb)))
         });
     }
 }
@@ -233,7 +242,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
     unsafe {
         pg_global::call(|eb| {
             let res = (|| -> Result<(), SiftError> {
-                let (qcx, snap) = call_eb(|e| pg_estate_info(estate, &mut *e))?;
+                let (qcx, snap) = pg_estate_info(estate)?;
                 let cx = call_eb(|e| sift_f2agg_mcxt_create(qcx, c"sift agg source".as_ptr(), e))?;
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let s = &mut *alloc_typed_in::<JoinSrc>(cx, 1, true)?;
@@ -244,17 +253,18 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                 s.in_r = *inp;
                 s.sorted = sorted;
                 s.snap = snap;
-                s.rel = call_eb(|e| {
-                    (if inp.is_table { ScanRelation::Table } else { ScanRelation::Index }).open(inp.indexoid, e)
-                })?
-                .cast();
+                let kind = if inp.is_table { ScanRelation::Table } else { ScanRelation::Index };
+                s.rel = s.open[1].insert(kind.open(inp.indexoid)?.locked_to_commit()).as_ptr();
                 let mut meta = sift_pg_scan_rel_meta(s.rel, true)?;
                 if !inp.is_table {
                     let imeta = sift_pg_scan_rel_meta(s.rel, false)?;
                     meta.indrelid = imeta.indrelid;
                 }
-                s.heap =
-                    if inp.is_table { s.rel } else { call_eb(|e| ScanRelation::Table.open(meta.indrelid, e))?.cast() };
+                s.heap = if inp.is_table {
+                    s.rel
+                } else {
+                    s.open[0].insert(ScanRelation::Table.open(meta.indrelid)?.locked_to_commit()).as_ptr()
+                };
                 s.store = meta.store;
                 let st = &*s.store;
                 let nc = inp.ncols.max(0) as usize;
@@ -288,7 +298,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                 s.opts.nleaves = nl as c_int;
                 for i in 0..nc {
                     let typid = inp.col[i].typid;
-                    call_eb(|e| get_typlenbyval_pg(typid, &mut s.typlen[i], &mut s.typbyval[i], &mut *e))?;
+                    (s.typlen[i], s.typbyval[i]) = get_typlenbyval_pg(typid)?;
                     s.bare[i] = st.headerless && f2_type_bare_bytes(typid);
                 }
                 let nan_leaves = palloc_aligned_in_checked(cx, st.ncols.max(1) as usize, 1, true)?.cast::<bool>();
@@ -380,32 +390,26 @@ pub unsafe extern "C" fn sift_rs_agg_source_par_plan(
     unsafe {
         crate::guard::run_ffi(err, || -> Result<(), SiftError> {
             if (*in_p).is_table {
-                let rel = call_eb(|e| ScanRelation::Table.open((*in_p).indexoid, e))?;
+                let rel = ScanRelation::Table.open((*in_p).indexoid)?.locked_to_commit();
                 let res = (|| -> Result<(), SiftError> {
-                    let meta = sift_pg_scan_rel_meta(rel.cast(), true)?;
-                    let (_qcx, snap) = call_eb(|e| pg_estate_info(estate, &mut *e))?;
-                    let opts = CSiftStoreScanOpts { rel: rel.cast(), store: meta.store, snap, ..Default::default() };
+                    let meta = sift_pg_scan_rel_meta(rel.as_ptr().cast(), true)?;
+                    let (_qcx, snap) = pg_estate_info(estate)?;
+                    let opts =
+                        CSiftStoreScanOpts { rel: rel.as_ptr().cast(), store: meta.store, snap, ..Default::default() };
                     let scan = sift_pg_base::pg::pg_try_call(|| {
                         sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_open(&raw const opts)
-                    })?
-                    .cast();
-                    let r1 = sift_pg_base::pg::error::pg_try(|e| sift_r3_rs_f2_store_par_plan(scan, out.cast(), e));
-                    let r2 = sift_pg_base::pg::error::pg_try(|e| leaf::preaggregate::f2_store_scan_close(scan, e));
+                    })?;
+                    let r1 = sift_r3_pg_store_par_plan(&mut *scan.cast(), out.cast());
+                    let r2 =
+                        sift_pg_base::pg::error::pg_try(|e| leaf::preaggregate::f2_store_scan_close(scan.cast(), e));
                     r1.and(r2)
                 })();
-                let cl = call_eb(|e| ScanRelation::Table.close(rel.cast(), false, e));
-                res.and(cl)
+                res
             } else {
-                let irel = call_eb(|e| ScanRelation::Index.open((*in_p).indexoid, e))?;
-                let res = (|| -> Result<(), SiftError> {
-                    let meta = sift_pg_scan_rel_meta(irel.cast(), false)?;
-                    let heap = call_eb(|e| ScanRelation::Table.open(meta.indrelid, e))?;
-                    let r = src_index_par_plan(irel.cast(), heap.cast(), out.cast(), estate);
-                    let cl = call_eb(|e| ScanRelation::Table.close(heap.cast(), false, e));
-                    r.and(cl)
-                })();
-                let cl = call_eb(|e| ScanRelation::Index.close(irel.cast(), false, e));
-                res.and(cl)
+                let irel = ScanRelation::Index.open((*in_p).indexoid)?.locked_to_commit();
+                let meta = sift_pg_scan_rel_meta(irel.as_ptr().cast(), false)?;
+                let heap = ScanRelation::Table.open(meta.indrelid)?.locked_to_commit();
+                src_index_par_plan(irel.as_ptr().cast(), heap.as_ptr().cast(), out.cast(), estate)
             }
         })
     }

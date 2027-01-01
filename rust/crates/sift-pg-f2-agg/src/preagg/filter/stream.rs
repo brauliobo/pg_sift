@@ -9,7 +9,7 @@ use core::ptr;
 use sift_abi::HostPreaggBlock;
 use sift_abi::acc::Acc;
 use sift_host::SiftError;
-use sift_pg_agg_exec::{CSiftVec, CSiftVecParts, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
+use sift_pg_agg_exec::{CSiftVec, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 struct PbFcolsInfo {
     cd: *const CSiftPreaggCubeDesc,
@@ -19,7 +19,7 @@ struct PbFcolsInfo {
     _res_mask: u64,
     agg_mode: *const u8,
 }
-unsafe fn read_pb_fcols_info(pb: *const HostPreaggBlock) -> PbFcolsInfo {
+unsafe fn read_pb_fcols_info(pb: &HostPreaggBlock) -> PbFcolsInfo {
     let mut info = PbFcolsInfo {
         cd: ptr::null(),
         fcol_dim: ptr::null(),
@@ -30,7 +30,7 @@ unsafe fn read_pb_fcols_info(pb: *const HostPreaggBlock) -> PbFcolsInfo {
     };
     unsafe {
         sift_f2e_pg_pb_fcols_info(
-            pb,
+            pb.as_ptr(),
             &mut info.cd,
             &mut info.fcol_dim,
             &mut info.dict,
@@ -41,7 +41,10 @@ unsafe fn read_pb_fcols_info(pb: *const HostPreaggBlock) -> PbFcolsInfo {
     }
     info
 }
-pub unsafe fn sift_agg_preagg_fcols_reset(fr: &mut SiftPreaggFcols, pb: *const HostPreaggBlock) {
+pub unsafe fn sift_agg_preagg_fcols_reset(
+    fr: &mut SiftPreaggFcols,
+    pb: &HostPreaggBlock,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let info = read_pb_fcols_info(pb);
         sift_pg_base::guard::opt_slice_mut(fr.valid, (fr.nfcols as usize) * VEC_WORDS).fill(0);
@@ -50,10 +53,9 @@ pub unsafe fn sift_agg_preagg_fcols_reset(fr: &mut SiftPreaggFcols, pb: *const H
             if d == -1 {
                 continue;
             }
-            let mut fc = CFcolInfo::default();
-            crate::abi_readers::fcol_at(fr.spec.cast(), c as c_int, &mut fc);
+            let fc = &(*fr.spec.cast::<CSiftAggSpec>()).fcol[c as usize];
             let vtype = if d == -2 {
-                if fc.agg_class == SAGG_C_TEXT { SVEC_STRVIEW } else { SVEC_I64 }
+                if agg_class_of_oid(fc.typid) == SAGG_C_TEXT { SVEC_STRVIEW } else { SVEC_I64 }
             } else if cd.dim_kind[d as usize] == SIFT_PDIM_DICT32 {
                 SVEC_STRVIEW
             } else if cd.dim_kind[d as usize] == SIFT_PDIM_IMAGE32 {
@@ -70,13 +72,14 @@ pub unsafe fn sift_agg_preagg_fcols_reset(fr: &mut SiftPreaggFcols, pb: *const H
                 true,
                 vtype,
                 ptr::null(),
-            );
+            )?;
         }
     }
+    Ok(())
 }
 pub unsafe fn sift_agg_preagg_fcols_put(
     fr: &mut SiftPreaggFcols,
-    pb: *const HostPreaggBlock,
+    pb: &HostPreaggBlock,
     gr: &CSiftPreaggGroupHdr,
     r: c_int,
 ) -> Result<(), SiftError> {
@@ -114,7 +117,7 @@ pub unsafe fn sift_agg_preagg_fcols_put(
                     };
                     *(*vp).data_mut_ptr().cast::<i64>().add(ru) = day;
                 } else {
-                    sift_agg_preagg_dict_str_vec(vp, dict.add(du), gr.keys[du], ru as u32)?;
+                    sift_agg_preagg_dict_str_vec(&*vp, dict.add(du), gr.keys[du], ru as u32)?;
                 }
             }
         }
@@ -123,14 +126,14 @@ pub unsafe fn sift_agg_preagg_fcols_put(
 }
 pub unsafe fn sift_agg_preagg_fcols_gather_star(
     f: *mut SiftPreaggFcols,
-    pb: *const HostPreaggBlock,
+    pb: &HostPreaggBlock,
     dims: *const *const c_void,
     dim_rows: *const [u32; VEC_LEN],
     n: u16,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         if f.is_null() {
-            return;
+            return Ok(());
         }
         let fr = &mut *f;
         let fcol_dim = read_pb_fcols_info(pb).fcol_dim;
@@ -138,20 +141,19 @@ pub unsafe fn sift_agg_preagg_fcols_gather_star(
             if *fcol_dim.add(c) != -2 {
                 continue;
             }
-            let mut fc = CFcolInfo::default();
-            crate::abi_readers::fcol_at(fr.spec.cast(), c as c_int, &mut fc);
+            let fc = &(*fr.spec.cast::<CSiftAggSpec>()).fcol[c as usize];
             let vp = fr.vec.add(c);
-            sift_pg_base::guard::opt_slice_mut((*vp).valid_mut_ptr(), VEC_WORDS).fill(0);
+            let rows = &(&*dim_rows.add(fc.dim as usize))[..n as usize];
+            let data = sift_pg_agg_abi::svec_typed::SvecMut::from_raw((*vp).ty(), (*vp).data_mut_ptr(), rows.len())?;
             crate::abi_readers::star_gather_col(
-                *dims.add(fc.dim as usize),
+                &*(*dims.add(fc.dim as usize)).cast(),
                 fc.slot,
-                (*vp).ty() == SVEC_STRVIEW,
-                (*dim_rows.add(fc.dim as usize)).as_ptr(),
-                n,
-                (*vp).data_mut_ptr(),
-                (*vp).valid_mut_ptr(),
-            );
+                rows,
+                data,
+                &mut *(*vp).valid_mut_ptr().cast(),
+            )?;
         }
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_agg_preagg_cells_to(
@@ -174,7 +176,7 @@ pub(crate) unsafe fn cells_to(
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut eval_mask, agg_mode) = if !pb.is_null() {
-            let info = read_pb_fcols_info(pb);
+            let info = read_pb_fcols_info(&*pb);
             (info.eval_mask, info.agg_mode)
         } else {
             (0u64, ptr::null())
@@ -186,9 +188,7 @@ pub(crate) unsafe fn cells_to(
             let fr = &mut *f;
             for c in 0..(fr.nfcols as usize) {
                 let v = &mut *fr.vec.add(c);
-                if let Ok(next) = CSiftVec::from_parts(CSiftVecParts { len: n, ..v.parts() }) {
-                    *v = next;
-                }
+                crate::common::set_batch_rows(v, u32::from(n))?;
             }
             fr.argvec as *const *mut CSiftVec
         } else {
@@ -225,9 +225,7 @@ pub unsafe fn sift_agg_preagg_dist_to(
             let fr = &mut *f;
             for c in 0..(fr.nfcols as usize) {
                 let v = &mut *fr.vec.add(c);
-                if let Ok(next) = CSiftVec::from_parts(CSiftVecParts { len: n, ..v.parts() }) {
-                    *v = next;
-                }
+                crate::common::set_batch_rows(v, u32::from(n))?;
             }
             fr.argvec
         } else {

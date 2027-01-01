@@ -80,10 +80,10 @@ pub(crate) unsafe fn sift_pg_map_elem_eval(
     eev: *mut sift_abi::handles::SiftAggElemEval,
     ev: *const CSiftVec,
     n: u32,
-    keep: *mut u64,
+    keep: &mut [u64],
 ) -> Result<(), SiftError> {
     let ev_m = ev.cast_mut();
-    let mut a = leaf::preaggregate::AggElemEval::new(n, eev.cast(), ev_m.cast(), keep.cast());
+    let mut a = leaf::preaggregate::AggElemEval::new(n, eev.cast(), ev_m.cast(), keep.as_mut_ptr().cast());
     pg_try(|eb| unsafe { a.call(eb) })
 }
 pub(crate) unsafe fn sift_pg_map_un_emit_derive_all(em: *const c_void, n: u32) -> Result<(), SiftError> {

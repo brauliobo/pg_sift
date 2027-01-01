@@ -19,8 +19,9 @@ use super::source::{
     stored_granule_why_inner, stored_open_inner, stored_part_inner, stored_residual_inner,
 };
 use super::stored_live::{fill_live_checks, fold_derived};
-use crate::common::{call_eb, closed, host_free_ptr};
+use crate::common::{closed, host_free_ptr};
 use crate::common::{date_bounded_preds, set_date_bounds};
+use crate::map::dpred::sift_r3_pg_preagg_stored_implied_preds;
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, sift_agg_preagg_cube_is_day_for_leaf, sift_agg_preagg_cube_is_month_for_leaf,
     sift_agg_preagg_find_date_span,
@@ -29,7 +30,6 @@ use crate::preagg::source_plan::sift_preagg_fallback_slug;
 use crate::preagg::source_preds::PlanPredQuery;
 use crate::preagg::time::CSiftPreaggQual;
 use crate::source::pred::set::sift_f2_pred_sets_new;
-use crate::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -42,6 +42,8 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftDeltaStats;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_agg_plan_cold::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::host::GranuleOffer;
@@ -81,7 +83,7 @@ pub unsafe extern "C" fn sift_agg_preagg_attach(
             if sr.derived_preagg == 0 {
                 return Ok(());
             }
-            if stored_open_inner(&mut par.stored, heap, base, sr.derived_preagg, sr.fact_quals, -1)? {
+            if stored_open_inner(&mut par.stored, &*heap, &*base, sr.derived_preagg, sr.fact_quals, -1)? {
                 par.base = base.cast();
                 if !sr.derived_quals_implied && !sr.vqual.is_null() {
                     let res = &*stored_residual_inner(&par.stored, par.spec)?;
@@ -135,17 +137,16 @@ pub(crate) unsafe fn close_stored_inner(pa: *mut CSiftAggPreagg) -> Result<(), S
         let Some(par) = pa.as_mut() else {
             return Ok(());
         };
-        if !par.stored.index.is_null()
-            && let Ok(ri) = rel_info(par.stored.index, false)
+        if let Some(index) = par.stored.index.as_ref()
             && let Some(st) = par.stats.as_ref()
         {
             let dbid = pg_env().dbid;
             if par.stored.scanned {
                 if st.rows > 0 {
-                    sift_maint_rel_obs_note_preagg(dbid, ri.oid, 0, st.rows, 0);
+                    sift_maint_rel_obs_note_preagg(dbid, index.oid(), 0, st.rows, 0);
                 }
             } else if st.rows > 0 || st.grans > 0 {
-                sift_maint_rel_obs_note_preagg(dbid, ri.oid, 0, 0, 1);
+                sift_maint_rel_obs_note_preagg(dbid, index.oid(), 0, 0, 1);
             }
         }
         let r1 = stored_close_inner(&mut par.stored);
@@ -180,9 +181,7 @@ unsafe fn tracked_part_visible(par: &mut CSiftAggPreagg, desc: *const SiftPartDe
         let old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(par.gcx);
         let vis_res = (|| -> Result<bool, SiftError> {
             let mut part = ptr::null_mut();
-            call_eb(|eb| {
-                let _ = sift_r3_part_open_desc(par.base.cast(), desc.cast(), SIFT_PART_ID_ANY, &mut part, eb);
-            })?;
+            pg_try(|eb| sift_r3_part_open_desc(par.base.cast(), desc.cast(), SIFT_PART_ID_ANY, &mut part, eb))?;
             if part.is_null() {
                 return Ok(false);
             }
@@ -243,18 +242,13 @@ unsafe fn stored_plan_preds_ok(par: &crate::views::ParView<'_>, offer: &GranuleO
             return Ok(false);
         }
         let mut implied = ptr::null_mut();
-        if rel_info(stored.index, false)?.has_pred {
-            call_eb(|eb| {
-                sift_r3_rs_preagg_stored_implied_preds(
-                    ptr::from_ref(stored).cast(),
-                    offer.rel().cast(),
-                    offer.schema_ptr(),
-                    offer.preds().as_ptr().cast(),
-                    offer.preds().len() as c_int,
-                    &mut implied,
-                    &mut *eb,
-                )
-            })?;
+        if rel_info(stored.index.as_ref(), false)?.has_pred {
+            implied = sift_r3_pg_preagg_stored_implied_preds(
+                ptr::from_ref(stored).cast(),
+                offer.rel().cast(),
+                offer.columns(),
+                offer.preds(),
+            )?;
         }
         let q = PlanPredQuery {
             offer: Some(offer),
@@ -284,8 +278,8 @@ unsafe fn row_open_month_partner(
         if am == 0 || par.base.is_null() || par.stored.index.is_null() || o.rel().is_null() {
             return Ok(false);
         }
-        let day_oid = rel_info(par.stored.index, false)?.oid;
-        let ri = rel_info(o.rel(), false)?;
+        let day_oid = par.stored.index.as_ref().map_or(0, RelFields::oid);
+        let ri = rel_info(o.rel().as_ref(), false)?;
         let heap = if ri.relkind == RELKIND_RELATION as u8 {
             o.rel()
         } else if ri.relkind == RELKIND_INDEX as u8 && ri.is_index {
@@ -304,7 +298,7 @@ unsafe fn row_open_month_partner(
                         continue;
                     }
                     let mut st: CSiftPreaggStored = sift_pg_base::zero::FromZeros::new_zeroed();
-                    if !stored_open_inner(&mut st, heap, par.base.cast(), ixoid, (*par.spec).fact_quals, -1)? {
+                    if !stored_open_inner(&mut st, &*heap, &*par.base.cast(), ixoid, (*par.spec).fact_quals, -1)? {
                         continue;
                     }
                     if st.plan_layout.ncubes > 0
@@ -335,9 +329,8 @@ unsafe fn row_try_combine_month_day(pa: *mut CSiftAggPreagg, o: &GranuleOffer<'_
         let (mut lo_idx, mut hi_idx, mut date_leaf) = (0, 0, -1);
         let mut split = CSiftPreaggMonthDaySplit::default();
         if !sift_agg_preagg_find_date_span(
-            o.preds().as_ptr(),
-            o.preds().len() as c_int,
-            o.schema_ptr(),
+            o.preds(),
+            o.schema(),
             &mut lo_idx,
             &mut hi_idx,
             &mut date_leaf,
@@ -478,7 +471,7 @@ pub(crate) unsafe fn try_stored_inner(pa: *mut CSiftAggPreagg, o: &GranuleOffer<
         let (mut record, mut why) = if par.stored.live
             && is_gran
             && !pg_env().serializable
-            && pg_snapshot_is_mvcc(o.snap())
+            && pg_snapshot_is_mvcc(o.snap().as_ref())
         {
             (live_record_inner(&mut par.stored, o.desc_ptr(), o.g(), &mut (*par.stats).coverage)?, SIFT_PREAGG_FB_NONE)
         } else {
@@ -560,12 +553,11 @@ unsafe fn fold_global(
 }
 pub(crate) unsafe fn preagg_cover_inner(
     pa: *mut CSiftAggPreagg,
-    heap: *mut HostRel,
+    heap: &HostRel,
     base: *mut u8,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     router: *const c_void,
-    preds: *const SiftColPred,
-    npreds: c_int,
+    preds: &[SiftColPred],
     skip: *mut *const u64,
     nskip: *mut c_int,
 ) -> Result<*const CSiftPlanSnapshot, SiftError> {
@@ -585,15 +577,22 @@ pub(crate) unsafe fn preagg_cover_inner(
         if !pg_env().in_recovery && sift_stage_has_pending(base.cast()) {
             pp_stage_flush(base.cast())?;
         }
-        let store = store_open(base.cast())?;
-        let mut plan = plan_cache_get(base.cast(), store, false, heap == base.cast())?;
+        let store = store_open(&*base.cast())?;
+        let mut plan = plan_cache_get(&*base.cast(), store, false, heap.as_ptr() == base.cast())?;
         if store.is_null() {
             return Ok(ptr::null());
         }
         let schema = (*store.cast::<super::abi::CSiftF2StoreView>()).schema;
-        let mut offer = CSiftF2GranOffer { rel: base.cast(), schema, preds, npreds, snap, ..Default::default() };
-        if npreds > 0 {
-            offer.psets = sift_f2_pred_sets_new(sift_host_current_mcxt(), npreds);
+        let mut offer = CSiftF2GranOffer {
+            rel: base.cast(),
+            schema,
+            preds: preds.as_ptr(),
+            npreds: preds.len() as c_int,
+            snap: snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr),
+            ..Default::default()
+        };
+        if !preds.is_empty() {
+            offer.psets = sift_f2_pred_sets_new(sift_host_current_mcxt(), preds.len() as c_int);
         }
         let filter = GranuleOffer::new(offer);
         let (units, total, n) = live_parts_inner(
@@ -649,18 +648,17 @@ pub(crate) unsafe fn preagg_cover_inner(
 }
 pub unsafe fn sift_agg_preagg_cover(
     pa: *mut CSiftAggPreagg,
-    heap: *mut HostRel,
-    base: *mut sift_abi::HostRel,
-    snap: *mut sift_abi::HostSnap,
+    heap: &HostRel,
+    base: &sift_abi::HostRel,
+    snap: Option<&sift_abi::HostSnap>,
     router: *const SiftScopeRouter,
-    preds: *const SiftColPred,
-    npreds: c_int,
+    preds: &[SiftColPred],
     skip: *mut *const u64,
     nskip: *mut c_int,
 ) -> *const CSiftPlanSnapshot {
     unsafe {
         run_pg_res(ptr::null(), || {
-            preagg_cover_inner(pa, heap, base.cast(), snap, router.cast(), preds, npreds, skip, nskip)
+            preagg_cover_inner(pa, heap, base.as_ptr().cast(), snap, router.cast(), preds, skip, nskip)
         })
     }
 }
@@ -685,12 +683,21 @@ pub unsafe extern "C" fn sift_agg_preagg_index_cover(
             }
             let mut quals = CSiftStoreQuals { possible: true, ..Default::default() };
             if nkeys > 0 && !(*par.spec).derived_quals_implied {
-                quals = scan_preds_inner(index, keys.cast(), nkeys)?;
+                quals = scan_preds_inner(&*index, keys.cast(), nkeys)?;
             }
             if !quals.possible || quals.recheck {
                 return Ok(ptr::null());
             }
-            preagg_cover_inner(pa, heap, index.cast(), snap, router.cast(), quals.preds, quals.npreds, skip, nskip)
+            preagg_cover_inner(
+                pa,
+                &*heap,
+                index.cast(),
+                snap.as_ref(),
+                router.cast(),
+                sift_pg_base::guard::opt_slice(quals.preds, quals.npreds.max(0) as usize),
+                skip,
+                nskip,
+            )
         })
     }
 }

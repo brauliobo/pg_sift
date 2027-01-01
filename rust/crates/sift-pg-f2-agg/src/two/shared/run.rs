@@ -4,12 +4,9 @@ use super::cache::{
 };
 use crate::common::{call_eb, finish_out};
 use crate::preagg::elem_month::CSiftPreaggMonthPlan;
+use crate::proj::ctx::probe_first_granule;
 use crate::sink::core::sift_r3_rs_pull_begin;
 use crate::sink::granule::sift_r3_rs_pull_next;
-use crate::source::plan_injective::{
-    sift_r3_rs_preagg_cover_parts, sift_r3_rs_two_preagg_ctx_finish, sift_r3_rs_two_preagg_ctx_init,
-};
-use crate::source::small::sift_r3_rs_preagg_probe_first_granule;
 use crate::two::core::abi::{
     CSiftTwoCellsPlan, CSiftTwoCoverage, CSiftTwoExtPlan, CSiftTwoSharedArm, CTwoPreaggCtx, CTwoPullProgress,
     CTwoUnRun, TWO_EXT_MAGIC, TWO_SEC_DERIVED_LIST,
@@ -22,6 +19,9 @@ use crate::two::core::pg::{
 use crate::two::fill::derived::two_preagg_bind_granule;
 use crate::two::fold::par::two_preagg_batch_flush_rs;
 use crate::two::fold::try_gran::two_preagg_try_granule_rs;
+use crate::two::preagg::{
+    sift_r3_pg_preagg_cover_parts, sift_r3_pg_two_preagg_ctx_finish, sift_r3_pg_two_preagg_ctx_init,
+};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -76,28 +76,25 @@ fn can_bail(ctx: &CTwoPreaggCtx, include_pair: bool) -> bool {
     }
 }
 #[inline]
-pub(super) unsafe fn shared_can_bail(
-    ctxs: *const CTwoPreaggCtx,
+pub(super) fn shared_can_bail(
+    ctxs: &[CTwoPreaggCtx],
     active: &[bool],
-    arms: *const CSiftTwoSharedArm,
+    arms: &[CSiftTwoSharedArm],
     lead_idx: usize,
     cov_bail: bool,
 ) -> bool {
-    unsafe {
-        let n = active.len();
-        let ctx_sl = opt_slice(ctxs, n);
-        let arm_sl = opt_slice(arms, n);
-        let (Some(lead), Some(lead_arm)) = (ctx_sl.get(lead_idx), arm_sl.get(lead_idx)) else {
-            return false;
-        };
-        if !lead_arm.allow_bail
-            || !(lead.permanent_no_cube || (cov_bail && !lead.gran_data_rejected))
-            || !pull_untouched(lead)
-        {
-            return false;
-        }
-        ctx_sl.iter().zip(active).all(|(c, &act)| !act || pull_untouched(c))
+    let ctx_sl = ctxs;
+    let arm_sl = arms;
+    let (Some(lead), Some(lead_arm)) = (ctx_sl.get(lead_idx), arm_sl.get(lead_idx)) else {
+        return false;
+    };
+    if !lead_arm.allow_bail
+        || !(lead.permanent_no_cube || (cov_bail && !lead.gran_data_rejected))
+        || !pull_untouched(lead)
+    {
+        return false;
     }
+    ctx_sl.iter().zip(active).all(|(c, &act)| !act || pull_untouched(c))
 }
 pub(super) unsafe fn probe_one(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, no_emb: bool) -> Result<(), SiftError> {
     unsafe {
@@ -120,26 +117,9 @@ pub(super) unsafe fn probe_one(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, no
         res
     }
 }
-pub unsafe extern "C" fn sift_rs_two_solo_probe_cb(
-    arg: *mut c_void,
-    o: &GranuleOffer<'_>,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || -> Result<(), SiftError> {
-            if !arg.is_null()
-                && let Some(desc) = o.desc()
-            {
-                let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.rel());
-                probe_one(&mut *arg.cast::<CTwoPreaggCtx>(), o, no_emb)?;
-            }
-            Ok(())
-        })
-    }
-}
 pub(super) unsafe fn two_preagg_pull(
     ctx: &mut CTwoPreaggCtx,
-    snap: *mut sift_abi::HostSnap,
+    snap: Option<&sift_abi::HostSnap>,
     used_fallback: *mut bool,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -159,15 +139,9 @@ pub(super) unsafe fn two_preagg_pull(
                 write_opt(e.data_bailed, true);
                 return Ok(false);
             }
-            call_eb(|eb| {
-                sift_r3_rs_preagg_probe_first_granule(
-                    vet_heap.cast(),
-                    host,
-                    snap,
-                    sift_rs_two_solo_probe_cb,
-                    core::ptr::from_mut(ctx).cast(),
-                    eb,
-                );
+            probe_first_granule(&*vet_heap.cast(), &*host.cast(), snap, |o| {
+                let Some(desc) = o.desc() else { return Ok(()) };
+                probe_one(ctx, o, desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.rel()))
             })?;
             if ctx.permanent_no_cube {
                 if ctx.gran_data_rejected {
@@ -185,22 +159,17 @@ pub(super) unsafe fn two_preagg_pull(
                 let um = &mut *u;
                 (um.ps.router, &raw mut um.ps.skip_gens, &raw mut um.ps.nskip_gens)
             };
-            let mut plan = ptr::null();
-            call_eb(|eb| {
-                sift_r3_rs_preagg_cover_parts(
-                    vet_heap.cast(),
-                    host,
-                    snap,
-                    router,
-                    ctx.stored,
-                    skip_p,
-                    nskip_p,
-                    (two_preagg_try_granule as *const u8).cast(),
-                    core::ptr::from_mut(ctx).cast(),
-                    &mut plan,
-                    eb,
-                );
-            })?;
+            let plan = sift_r3_pg_preagg_cover_parts(
+                vet_heap.cast::<sift_abi::HostRel>().as_ref(),
+                host.cast(),
+                snap,
+                router,
+                ctx.stored.cast(),
+                skip_p,
+                nskip_p,
+                (two_preagg_try_granule as *const u8).cast(),
+                core::ptr::from_mut(ctx).cast(),
+            )?;
             (&mut *u).ps.plan = plan;
             two_preagg_batch_flush_rs(ctx)?;
         }
@@ -209,12 +178,14 @@ pub(super) unsafe fn two_preagg_pull(
         loop {
             sift_f2pg_two_rstat_inc(15, 1);
             let ps_p = &raw const (&*u).ps;
-            let mut pull_p = ptr::null_mut();
-            pg_try(|eb| sift_r3_rs_pull_begin(host.cast(), snap, ps_p.cast(), &mut pull_p, eb))?;
+            let pull_p = sift_r3_rs_pull_begin(
+                &*host.cast(),
+                snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr),
+                &*ps_p.cast(),
+            )?;
             (&mut *u).pull = pull_p;
             loop {
-                let mut b = ptr::null();
-                pg_try(|eb| sift_r3_rs_pull_next(pull_p, &mut b, eb))?;
+                let b = sift_r3_rs_pull_next(pull_p)?;
                 if b.is_null() {
                     break;
                 }
@@ -294,43 +265,36 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level(
             write_opt(used_fallback, false);
             let mut run = Box::<CTwoUnRun>::new(sift_pg_base::zero::FromZeros::new_zeroed());
             let mut ctx = Box::<CTwoPreaggCtx>::new(sift_pg_base::zero::FromZeros::new_zeroed());
-            let mut init_ok = false;
-            call_eb(|eb| {
-                sift_r3_rs_two_preagg_ctx_init(
-                    (&mut *ctx as *mut CTwoPreaggCtx).cast(),
-                    (&mut *run as *mut CTwoUnRun).cast(),
-                    outer_spec.cast(),
-                    outer_group.cast(),
-                    plan.cast(),
-                    ext.cast(),
-                    inner_spec.cast(),
-                    inner_group.cast(),
-                    heap,
-                    index,
-                    keys.cast(),
-                    nkeys,
-                    snap,
-                    router.cast(),
-                    stats.cast(),
-                    star.cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    &mut init_ok,
-                    eb,
-                );
-            })?;
+            let init_ok = sift_r3_pg_two_preagg_ctx_init(
+                (&mut *ctx as *mut CTwoPreaggCtx).cast(),
+                (&mut *run as *mut CTwoUnRun).cast(),
+                outer_spec.cast(),
+                outer_group.cast(),
+                plan.cast(),
+                ext.cast(),
+                inner_spec.cast(),
+                inner_group.cast(),
+                &*heap,
+                &*index,
+                keys.cast(),
+                nkeys,
+                snap.as_ref(),
+                router.cast(),
+                stats.cast(),
+                star.cast(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )?;
             if !init_ok {
                 return Ok(());
             }
-            let pull_res = two_preagg_pull(&mut ctx, snap, used_fallback);
-            let fin_res = call_eb(|eb| {
-                sift_r3_rs_two_preagg_ctx_finish((&mut *ctx as *mut CTwoPreaggCtx).cast(), eb);
-            });
-            ok = pull_res?;
-            fin_res
+            let pull_res = two_preagg_pull(&mut ctx, snap.as_ref(), used_fallback);
+            let fin_res = sift_r3_pg_two_preagg_ctx_finish(&mut ctx);
+            ok = crate::common::closed(pull_res, fin_res)?;
+            Ok(())
         })
     };
-    if st.is_ok() { unsafe { finish_out(out, err, ok) } } else { st }
+    unsafe { finish_out(out, st, ok) }
 }
 pub(super) unsafe fn cov_add(
     cov_p: *mut CSiftTwoCoverage,
@@ -572,7 +536,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_whole_cb(
                 sh.bailed_all = true;
                 return Ok(());
             }
-            two_preagg_shared_flush_all(arg.cast())?;
+            two_preagg_shared_flush_all(arg.cast::<TwoSharedScanState>().as_ref())?;
             match step.action {
                 SharedStepAction::RecordCovAndReturnTrue => {
                     shared_record_cov(sh, part_gen, u32::MAX, step.ok_mask as u32, step.first_ok)?;
@@ -588,5 +552,5 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_whole_cb(
             Ok(())
         })
     };
-    if st.is_ok() { unsafe { finish_out(out, err, res) } } else { st }
+    unsafe { finish_out(out, st, res) }
 }

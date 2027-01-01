@@ -3,7 +3,6 @@ pub mod ctx;
 pub mod ctx_key;
 pub mod heap;
 pub mod host;
-pub mod host_store;
 pub mod merge;
 pub mod node;
 pub mod ord;

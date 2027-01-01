@@ -44,17 +44,17 @@ pub(crate) unsafe fn pp_pred_ctx_eval(
     pred: *mut CSiftDerivedPredicate,
     base: *const CSiftDerivedBase,
     cells: *const c_void,
-    atts: *const c_int,
-    leaves: *const c_int,
-    n: c_int,
+    atts: &mut [c_int],
+    leaves: &mut [c_int],
 ) -> Result<bool, SiftError> {
+    let n = atts.len() as c_int;
     flag_ok(|m, eb| unsafe {
         leaf::preaggregate::derived_scalar_datum(
             pred.cast(),
             crate::common::host_arg(base),
             cells.cast_mut(),
-            crate::common::host_arg(atts),
-            crate::common::host_arg(leaves),
+            crate::common::host_arg(atts.as_mut_ptr()),
+            crate::common::host_arg(leaves.as_mut_ptr()),
             n,
             m,
             eb,

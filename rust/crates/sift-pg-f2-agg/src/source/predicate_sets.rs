@@ -97,11 +97,12 @@ unsafe fn iin_set_add(set: &mut SiftIinSet, ptr_bytes: *const u8, len: u32) {
     }
 }
 pub(crate) unsafe fn iin_set_new_in(
-    cx: *mut HostMemCtx,
+    cx: Option<&HostMemCtx>,
     p: *const SiftColPred,
 ) -> Result<*mut SiftIinSet, sift_host::SiftError> {
+    let context = sift_pg_base::pg::mem::context_ptr(cx);
     Ok(unsafe {
-        let set_ptr = alloc_typed_in::<SiftIinSet>(cx, 1, true)?;
+        let set_ptr = alloc_typed_in::<SiftIinSet>(context, 1, true)?;
         if p.is_null() {
             return Ok(set_ptr);
         }
@@ -120,13 +121,13 @@ pub(crate) unsafe fn iin_set_new_in(
             }
         }
         {
-            set.ptr = alloc_typed_in::<*const u8>(cx, n, false)?;
-            set.len = alloc_typed_in::<u32>(cx, n, false)?;
+            set.ptr = alloc_typed_in::<*const u8>(context, n, false)?;
+            set.len = alloc_typed_in::<u32>(context, n, false)?;
         }
         let nslots = iin_table_nslots(pred.nvals);
         if nslots != 0 {
             set.nslots = nslots;
-            set.slots = alloc_typed_in::<u32>(cx, nslots as usize, true)?;
+            set.slots = alloc_typed_in::<u32>(context, nslots as usize, true)?;
         }
         for v in vals {
             if v.isnull {
@@ -142,7 +143,7 @@ pub(crate) unsafe fn iin_set_new_in(
     })
 }
 pub unsafe extern "C" fn sift_f2_iin_set_new(p: *const SiftColPred) -> *mut SiftIinSet {
-    unsafe { sift_pg_base::pg::error::callback_result(iin_set_new_in(ptr::null_mut(), p)) }
+    unsafe { sift_pg_base::pg::error::callback_result(iin_set_new_in(None, p)) }
 }
 pub unsafe extern "C" fn sift_f2_iin_set_free(set: *mut SiftIinSet) {
     if set.is_null() {

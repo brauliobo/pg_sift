@@ -125,8 +125,7 @@ pub(crate) unsafe fn sift_pg_map_pull_quals_attnos(
 pub(crate) unsafe fn sift_pg_map_filter_inputs_bms<S>(
     stored_inputs: *const sift_abi::PgBitmapset,
     store: *const S,
-    used_bits: *const u64,
-    nwords: c_int,
+    used_bits: &[u64],
     bloom_out: &mut u64,
 ) -> Result<*const sift_abi::PgBitmapset, SiftError> {
     let (si_m, store_m) = (stored_inputs.cast_mut(), store.cast_mut());
@@ -137,7 +136,7 @@ pub(crate) unsafe fn sift_pg_map_filter_inputs_bms<S>(
     let sc = unsafe { &*st.schema };
     let cols = sc.cols();
     let leaf_attno = unsafe { opt_slice(st.leaf_attno, sc.ncols()) };
-    let used_sl = unsafe { opt_slice(used_bits, nwords.max(0) as usize) };
+    let used_sl = used_bits;
     let mut leaf = -1i32;
     loop {
         let nx = unsafe { leaf::primitives::BmsNextMember::new(leaf, si_m.cast()).query() };
@@ -208,7 +207,9 @@ pub(crate) unsafe fn sift_pg_map_host_schema(
     *first_out = a.arg2.cast();
     Ok(a.arg1.cast())
 }
-pub(crate) unsafe fn sift_pg_map_close_owned_pgexpr(pg_v: *mut c_void) {
+pub(crate) unsafe fn sift_pg_map_close_owned_pgexpr(
+    pg_v: *mut sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr,
+) {
     unsafe {
         let pg = &*pg_v.cast::<sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr>();
         if !pg.econtext.is_null() {
@@ -307,13 +308,13 @@ pub(crate) unsafe fn sift_pg_map_quals_varattnos(
     lst: *const c_void,
     is_fact_idx: bool,
     base_v: *mut c_void,
-    out: *mut c_int,
+    out: &mut [c_int],
     cap: c_int,
 ) -> Result<c_int, SiftError> {
     let mut rm = leaf::primitives::RelationGetDescr::new(base_v.cast());
     pg_try(|eb| unsafe { rm.call(eb) })?;
     let map_idx = is_fact_idx && rm.flag1;
-    let out_sl = unsafe { opt_slice_mut(out, cap.max(0) as usize) };
+    let out_sl = &mut *out;
     let mut n = 0i32;
     for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(lst.cast()) } {
         let nu = unsafe { node_view(q.cast::<sift_abi::PgNode>().as_ref(), false) };
@@ -438,7 +439,7 @@ pub(crate) unsafe fn sift_pg_map_spec_probe_meta(base: *mut u8, base_oid: &mut u
 }
 pub(crate) unsafe fn sift_pg_map_probe_preagg_index<S, L>(
     heap_v: *mut c_void,
-    base_v: *mut c_void,
+    base_v: *mut HostRel,
     oid: u32,
     base_oid: u32,
     fq: *const c_void,
@@ -523,9 +524,9 @@ pub(crate) unsafe fn sift_pg_map_stored_candidates(
     heap: *mut HostRel,
     preferred: u32,
     veto: *mut c_void,
-    out: *mut u32,
-    cap: c_int,
+    out: &mut [u32],
 ) -> Result<c_int, SiftError> {
+    let cap = out.len() as c_int;
     let mut a = leaf::preaggregate::PreaggStoredCandidates::new(preferred, heap.cast(), veto.cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
     if a.arg0.is_null() {
@@ -534,7 +535,7 @@ pub(crate) unsafe fn sift_pg_map_stored_candidates(
     let oids = a.arg0;
     let len = unsafe { pg_list_len(oids.cast::<sift_abi::PgList>().as_ref()) };
     let n = len.min(cap).max(0);
-    let out_sl = unsafe { opt_slice_mut(out, n as usize) };
+    let out_sl = &mut out[..n as usize];
     for (i, slot) in out_sl.iter_mut().enumerate() {
         let g = unsafe { leaf::primitives::ListNthOid::new(3, i as c_int, oids.cast()).query() };
         *slot = g.oid0;

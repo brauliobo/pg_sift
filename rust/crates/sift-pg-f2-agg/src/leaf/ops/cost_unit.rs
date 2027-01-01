@@ -301,7 +301,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
 }
 
 #[repr(C)]
-struct CSiftParPlanPrefix {
+pub(crate) struct CSiftParPlanPrefix {
     refs: *const u8,
     ref_bytes: usize,
     nrefs: u32,
@@ -309,7 +309,7 @@ struct CSiftParPlanPrefix {
 
 pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
     s_p: *mut c_void,
-    plan_p: *const c_void,
+    plan_p: *const CSiftParPlanPrefix,
     attno: i16,
     out: *mut CSiftUnitZone,
 ) -> Result<bool, SiftError> {
@@ -337,7 +337,7 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
         if opt_slice(cols, leaf as usize + 1)[leaf as usize].store != SIFT_COLS_INT {
             return Ok(false);
         }
-        let plan = &*plan_p.cast::<CSiftParPlanPrefix>();
+        let plan = &*plan_p;
         let mut cur = out;
         for i in 0..plan.nrefs as usize {
             let rptr = plan.refs.add(i * 456);
@@ -378,7 +378,8 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
                         let g = g_base + j as u32;
                         let ex = leaf::preaggregate::F2ExcHas::new(g, nexc, leaf, exc).query();
                         let zp = if z.is_null() { ptr::null() } else { z.add(g as usize) };
-                        *dst = sift_rs_unit_zone_from_granule(zp, u32::from(gdirs[g as usize].nrows), ex.flag0);
+                        *dst =
+                            sift_rs_unit_zone_from_granule(zp.as_ref(), u32::from(gdirs[g as usize].nrows), ex.flag0);
                     }
                     if !z.is_null() && (entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
                         let mut xc_buf = [0u64; 256];
@@ -402,7 +403,7 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
                                 let dst = cur.add((gm.granule_id - g_base) as usize);
                                 for pt in opt_slice(gm.patches, gm.npatches as usize) {
                                     if i32::from(pt.attnum) - 1 == leaf {
-                                        sift_rs_unit_zone_apply_patch(dst, pt.flags, pt.val_bits as i64);
+                                        sift_rs_unit_zone_apply_patch(dst.as_mut(), pt.flags, pt.val_bits as i64);
                                     }
                                 }
                             }

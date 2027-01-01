@@ -1,5 +1,4 @@
 use super::try_gran::{two_preagg_fold_cells, two_preagg_fold_dist};
-use crate::common::err_failed;
 use crate::preagg::cells::sift_agg_preagg_try_meas_acc;
 use crate::preagg::dist::sift_agg_preagg_cal_value;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
@@ -18,9 +17,9 @@ use crate::two::shared::cache::{TwoSharedComp, TwoSharedDim, TwoSharedDist, TwoS
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
+use sift_abi::HostMemCtx;
 use sift_abi::acc::{Acc, FoldErr};
 use sift_abi::agg::SAGG_AVG;
-use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_agg::key_buf::{KeyBuf, KeyPart};
 use sift_f2_agg::preagg::{IntMeasInput, MeasAccResult, try_int_meas_acc};
 use sift_f2_agg::scan::sink_pull::{SVEC_BOOL, SVEC_I32, SVEC_STRVIEW};
@@ -120,6 +119,7 @@ pub(crate) struct TwoPreaggBatchBox {
     pub agg_nan: [u8; TWO_MAX_AGGS],
     pub key_type: [u8; TWO_MAX_KEYS],
     pub workers: Vec<TwoParWorkerState>,
+    pub states: *mut TwoParWorkerState,
     pub nworkers_prepared: i32,
     pub cx_pool: Vec<*mut HostMemCtx>,
 }
@@ -244,7 +244,7 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
     ctx: &CTwoPreaggCtx,
     pb: &CTwoPartBind,
     comp: &CTwoCompIndex,
-    cd: *const CSiftPreaggCubeDesc,
+    cd: Option<&CSiftPreaggCubeDesc>,
     grp: *const CSiftPreaggGroupHdr,
     cell: u32,
     zero_mask: u64,
@@ -254,12 +254,15 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
     descs: &[TwoAggDesc],
     out: *mut Acc,
 ) -> bool {
-    if cd.is_null() || grp.is_null() || out.is_null() {
+    let Some(cdr) = cd else {
+        return false;
+    };
+    if grp.is_null() || out.is_null() {
         return false;
     }
     unsafe {
         let na = descs.len();
-        let cdr = &*cd;
+
         let grpr = &*grp;
         let fcnt = two_preagg_cell_fcnt(cdr, pb, grp);
         let outs = opt_slice_mut(out, na);
@@ -350,7 +353,7 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
         true
     }
 }
-pub(crate) unsafe fn two_preagg_scale_accs(ctx: &CTwoPreaggCtx, acc: *mut Acc, mult: u64, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn two_preagg_scale_accs(ctx: &CTwoPreaggCtx, acc: *mut Acc, mult: u64) -> Result<(), SiftError> {
     unsafe {
         let na = (&*ctx.outer_spec).calls.count().clamp(0, TWO_MAX_AGGS as i32) as usize;
         let mut descs = [core::mem::MaybeUninit::<TwoAggDesc>::uninit(); TWO_MAX_AGGS];
@@ -365,13 +368,15 @@ pub(crate) unsafe fn two_preagg_scale_accs(ctx: &CTwoPreaggCtx, acc: *mut Acc, m
         let tp: *mut TwoAcc = tvec.as_mut_ptr().cast();
         let (descs_init, tvec_init) = (opt_slice(dp, na), opt_slice_mut(tp, na));
         if !scale_two_accs(descs_init, tvec_init, exact_float, mult) {
-            let _ = sift_pg_f2_storage::storage::leaf::primitives::float_overflow_error(err);
-            return;
+            return sift_pg_base::pg::error::pg_try(|eb| {
+                sift_pg_f2_storage::storage::leaf::primitives::float_overflow_error(eb)
+            });
         }
         for (a, t) in ac.iter_mut().zip(tvec_init) {
             (a.n, a.v0, a.v1) = (t.n, t.v0, t.v1);
         }
     }
+    Ok(())
 }
 pub(super) fn native_keys(ctx: &CTwoPreaggCtx) -> u32 {
     unsafe {
@@ -401,7 +406,7 @@ pub(super) fn native_keys(ctx: &CTwoPreaggCtx) -> u32 {
 pub(crate) unsafe fn two_preagg_cal_key(
     pb: &CTwoPartBind,
     grp: &CSiftPreaggGroupHdr,
-    ext: *const CSiftTwoExtPlan,
+    ext: Option<&CSiftTwoExtPlan>,
     has_const_month: bool,
     const_month: i64,
     shift_iv: *const CInterval,
@@ -410,7 +415,7 @@ pub(crate) unsafe fn two_preagg_cal_key(
     let d = pb.eb.month_key_dim;
     unsafe {
         let cd = &(&*pb.pp).cube[pb.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
-        let Some(e) = ext.as_ref().filter(|e| e.month_shifted || e.month_unit != TWO_MUNIT_MONTH) else {
+        let Some(e) = ext.filter(|e| e.month_shifted || e.month_unit != TWO_MUNIT_MONTH) else {
             if has_const_month {
                 *out = const_month;
                 return true;
@@ -419,7 +424,7 @@ pub(crate) unsafe fn two_preagg_cal_key(
                 return false;
             }
             return sift_agg_preagg_cal_value(
-                cd,
+                &*cd,
                 grp,
                 d,
                 pb.eb.cal_stride,
@@ -436,7 +441,7 @@ pub(crate) unsafe fn two_preagg_cal_key(
         } else {
             let mut val = 0i64;
             let ok = sift_agg_preagg_cal_value(
-                cd,
+                &*cd,
                 grp,
                 d,
                 sift_agg_month_unit_stride(e.month_unit),
@@ -532,7 +537,7 @@ fn project_native(
                 let Some(lrow) = lookup_sl.get(c as usize).map(|r| r[du]) else {
                     return Ok(false);
                 };
-                sift_two_put_payload((&*(&*ctx.u).pipe).dim[du], lrow, kp.pay, &raw mut tmp, 0)?;
+                sift_two_put_payload((&*(&*ctx.u).pipe).dim[du], lrow, kp.pay, Some(&mut tmp), 0)?;
                 valid |= (ok as u32) << (i as u32);
                 continue;
             }
@@ -545,7 +550,15 @@ fn project_native(
             }
             if kind == TWO_KEY_MONTH || kind == TWO_KEY_SHIFTED_MONTH {
                 let mut val = 0i64;
-                if two_preagg_cal_key(pb, grp, ctx.ext, f.has_const_month, f.const_month, ptr::null(), &mut val) {
+                if two_preagg_cal_key(
+                    pb,
+                    grp,
+                    ctx.ext.as_ref(),
+                    f.has_const_month,
+                    f.const_month,
+                    ptr::null(),
+                    &mut val,
+                ) {
                     dst.words[0] = if v.ty() == TWO_SVEC_I32 { u64::from(val as u32) } else { val as u64 };
                     valid |= 1u32 << (i as u32);
                 }
@@ -587,7 +600,7 @@ fn project_native(
         Ok(true)
     }
 }
-pub(super) unsafe fn fold_gran(ctx: &mut CTwoPreaggCtx, f: &TwoFoldGran, err: *mut SiftErrBuf) {
+pub(super) unsafe fn fold_gran(ctx: &mut CTwoPreaggCtx, f: &TwoFoldGran) -> Result<(), SiftError> {
     unsafe {
         let cd = &(&*f.bind.pp).cube[f.bind.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
         let o = GranuleOffer::of_granule(f.g, &f.gd);
@@ -597,11 +610,10 @@ pub(super) unsafe fn fold_gran(ctx: &mut CTwoPreaggCtx, f: &TwoFoldGran, err: *m
         ctx.has_const_month = f.has_const_month;
         ctx.const_month = f.const_month;
         ctx.has_period_row = false;
-        two_preagg_fold_cells(ctx, &o, cd, f, err);
-        if !err_failed(err) && ctx.pb.has_dist {
-            two_preagg_fold_dist(ctx, &o, cd, f, true, err);
-        }
+        let result = two_preagg_fold_cells(ctx, &o, cd, f)
+            .and_then(|()| if ctx.pb.has_dist { two_preagg_fold_dist(ctx, &o, cd, f, true) } else { Ok(()) });
         ctx.has_period_row = false;
+        result
     }
 }
 fn str_view_bytes(raw: &RawTwoKey) -> &[u8] {
@@ -621,17 +633,16 @@ fn push_two_key(key: &mut KeyBuf, vtype: u8, raw: &RawTwoKey) {
         _ => word([raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7]]),
     });
 }
-fn worker_reduce_gran(batch: &TwoPreaggBatchBox, worker_idx: usize, f: &mut TwoFoldGran) {
+fn worker_reduce_gran(batch: &TwoPreaggBatchBox, w: &mut TwoParWorkerState, f: &mut TwoFoldGran) {
     unsafe {
         let ctx = &*batch.ctx;
         let outer = &*ctx.outer_spec;
         let nk = outer.keys.len();
         let na = outer.calls.len();
         let (ns, nc) = (f.nsel as usize, f.gran.ncells as usize);
-        if ns == 0 || worker_idx >= batch.workers.len() {
+        if ns == 0 {
             return;
         }
-        let w: &mut TwoParWorkerState = &mut *(batch.workers.as_ptr().add(worker_idx) as *mut _);
         let ktypes = &batch.key_type[..nk];
         let sel_s = opt_slice(f.sel, ns);
         let pass_s = opt_slice(f.pass, nc);
@@ -742,7 +753,7 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
                     ctx,
                     &f.bind,
                     &f.comp,
-                    cd_ptr,
+                    cd_ptr.as_ref(),
                     grp_p,
                     c,
                     zmask,
@@ -776,7 +787,7 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
         }
     }
 }
-pub(super) fn prep_next(batch: &TwoPreaggBatchBox, worker_idx: i32) -> bool {
+pub(super) fn prep_next(batch: &TwoPreaggBatchBox, state: Option<&mut TwoParWorkerState>) -> bool {
     let i = batch.next.fetch_add(1, Ordering::AcqRel);
     if i >= batch.n {
         return false;
@@ -784,8 +795,8 @@ pub(super) fn prep_next(batch: &TwoPreaggBatchBox, worker_idx: i32) -> bool {
     unsafe {
         let f = &mut *batch.gran[i as usize];
         prep_gran(&*batch.ctx, batch.exact_float, f);
-        if worker_idx >= 0 {
-            worker_reduce_gran(batch, worker_idx as usize, f);
+        if let Some(state) = state {
+            worker_reduce_gran(batch, state, f);
         }
         batch.ready[i as usize].store(1, Ordering::Release);
     }
@@ -793,8 +804,10 @@ pub(super) fn prep_next(batch: &TwoPreaggBatchBox, worker_idx: i32) -> bool {
 }
 pub(super) unsafe extern "C" fn batch_worker(worker: c_int, arg: *mut c_void) {
     let batch = unsafe { &*arg.cast::<TwoPreaggBatchBox>() };
-    let wi = if batch.can_reduce && worker < batch.nworkers_prepared { worker } else { -1 };
-    sift_pg_base::ffi_catch_keep!((), while prep_next(batch, wi) {});
+    // SAFETY: `states` has a state for each prepared worker, and the pool runs each worker number once.
+    let mut state = (batch.can_reduce && worker < batch.nworkers_prepared)
+        .then(|| unsafe { &mut *batch.states.add(worker as usize) });
+    sift_pg_base::ffi_catch_keep!((), while prep_next(batch, state.as_deref_mut()) {});
 }
 pub(super) unsafe extern "C" fn batch_stop(arg: *mut c_void) {
     let batch = unsafe { &*arg.cast::<TwoPreaggBatchBox>() };

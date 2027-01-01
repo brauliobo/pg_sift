@@ -1,13 +1,13 @@
-use crate::abi_readers::{part_hdr_dims, read_zone_at};
+use crate::abi_readers::{read_zone_at, zone_section};
 use crate::preagg::dist::sift_agg_preagg_read_zones;
 use core::ffi::c_int;
 use core::ptr;
 use sift_f2_part::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 use sift_host::SiftError;
-use sift_pg_f2_storage::consts::{SEC_ZONES, SIFT_SEC_FLAG_INLINE};
+use sift_pg_f2_storage::consts::SIFT_SEC_FLAG_INLINE;
 use sift_pg_f2_storage::host::GranuleOffer;
+use sift_pg_f2_storage::storage::abi::PartViewRef;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
-use sift_pg_f2_storage::storage::part::base::api::sift_part_section;
 
 const MAX_BYTES: u64 = 64 * 1024;
 
@@ -28,30 +28,29 @@ impl ZoneCache {
         phys: c_int,
         g: u32,
     ) -> Result<Option<SiftZone>, SiftError> {
-        if phys < 0 || o.part().is_null() || !o.gd().is_some() {
+        if phys < 0 || o.gd().is_none() {
             return Ok(None);
         }
         unsafe {
-            let (_, ng) = part_hdr_dims(o.part().cast());
+            let Some(part) = PartViewRef::from_ptr(o.part()) else { return Ok(None) };
+            let ng = part.ngranules();
             if g >= ng {
                 return Ok(None);
             }
             if let Some(i) = self.leaf[..self.loaded].iter().position(|&leaf| leaf == phys) {
                 return Ok(self.at(i, g));
             }
-            let Some(section) = sift_part_section(o.part(), SEC_ZONES).as_ref() else {
+            let Some(section) = zone_section(part) else {
                 return Ok(None);
             };
-            if (section.flags & SIFT_SEC_FLAG_INLINE) != 0 {
-                let mut zone = SiftZone::default();
-                let found = read_zone_at(o.rel(), o.part().cast(), ptr::from_ref(section).cast(), phys, g, &mut zone)?;
-                return Ok((found && is_integer(&zone)).then_some(zone));
+            if (section.entry().flags & SIFT_SEC_FLAG_INLINE) != 0 {
+                return Ok(read_zone_at(&*o.rel(), section, phys, g)?.filter(is_integer));
             }
             if u64::from(ng) * size_of::<SiftZone>() as u64 > MAX_BYTES {
                 return Ok(None);
             }
             let i = self.loaded.min(self.zones.len() - 1);
-            self.zones[i] = sift_agg_preagg_read_zones(o, ptr::null_mut(), phys);
+            self.zones[i] = sift_agg_preagg_read_zones(o, phys);
             self.leaf[i] = phys;
             self.loaded = i + 1;
             Ok(self.at(i, g))
@@ -68,7 +67,7 @@ impl ZoneCache {
             return Ok(false);
         }
         unsafe {
-            let (_, ng) = part_hdr_dims(o.part().cast());
+            let (_, ng) = crate::abi_readers::part_hdr_dims(&*o.part().cast());
             if ng < 2 {
                 return Ok(false);
             }

@@ -10,7 +10,8 @@ pub(crate) use crate::leaf::ops::{
 use crate::stats::colstat::CRelFileLocator;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::handles::SiftF2Rel;
-use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostSnap};
+use sift_pg_base::pg::{LockMode, OpenRel};
 use sift_pg_table::col::api::SiftColSchema;
 /// C-ABI mirror of `F2ScanRelMeta` (`src/host_pg/f2_agg_pg_scan.c`).
 #[repr(C)]
@@ -61,22 +62,20 @@ pub(crate) use sift_pg_base::pg::externs::{
 };
 pub(crate) use sift_pg_col::am::host_b::sift_r3_pred_key_value_try;
 #[inline]
-pub(crate) unsafe fn sift_f2_key_leaf(f: *const SiftF2Rel, attno: c_int, key: *const c_char, len: c_int) -> c_int {
-    unsafe { sift_pg_f2_storage::storage::root::rel::rel::sift_f2_key_leaf(f.cast(), attno, key, len) }
+pub(crate) unsafe fn sift_f2_key_leaf(f: &SiftF2Rel, attno: c_int, key: *const c_char, len: c_int) -> c_int {
+    unsafe {
+        sift_pg_f2_storage::storage::root::rel::rel::sift_f2_key_leaf(&*core::ptr::from_ref(f).cast(), attno, key, len)
+    }
 }
-pub(crate) use crate::preagg::core::host::pg_mcxt_create_exact;
+pub(crate) use crate::preagg::core::host::mcxt_create_exact_rs;
 pub(crate) use leaf::pg_mcxt_current as mcxt_cur;
 pub(crate) use leaf::pg_mcxt_mem_allocated as mcxt_allocated;
 pub(crate) use sift_pg_base::pg::externs::sift_f2agg_mcxt_create;
 use sift_pg_f2_storage::storage::leaf;
-pub(crate) unsafe fn get_typlenbyval_pg(typid: u32, typlen: *mut i16, typbyval: *mut bool, err: *mut SiftErrBuf) {
+pub(crate) fn get_typlenbyval_pg(typid: u32) -> Result<(i16, bool), sift_host::SiftError> {
     let mut query = leaf::primitives::GetTyplenbyval::new(typid);
-    if unsafe { query.invoke(err.as_mut()) }.is_ok() {
-        unsafe {
-            *typlen = query.index0 as i16;
-            *typbyval = query.flag0;
-        }
-    }
+    sift_pg_base::pg::error::pg_try(|eb| unsafe { query.invoke(Some(eb)) })?;
+    Ok((query.index0 as i16, query.flag0))
 }
 #[derive(Clone, Copy)]
 pub(crate) enum ScanRelation {
@@ -85,35 +84,25 @@ pub(crate) enum ScanRelation {
     Relation = 2,
 }
 impl ScanRelation {
-    pub(crate) unsafe fn open(self, relid: u32, err: *mut SiftErrBuf) -> *mut c_void {
-        let lock = sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw();
+    pub(crate) fn open(self, relid: u32) -> Result<OpenRel, sift_host::SiftError> {
+        let lock = LockMode::ACCESS_SHARE;
         use sift_pg_base::pg::server;
         let open = match self {
             Self::Table => server::table_open,
             Self::Index => server::index_open,
             Self::Relation => server::relation_open,
         };
-        unsafe { sift_pg_base::pg::pg_try_eb_or(err, core::ptr::null_mut(), || open(relid, lock).cast()).1 }
-    }
-    pub(crate) unsafe fn close(self, rel: *mut HostRel, release_lock: bool, err: *mut SiftErrBuf) {
-        unsafe {
-            match self {
-                Self::Table => leaf::primitives::table_close(rel.cast(), i32::from(release_lock), err),
-                Self::Index => leaf::primitives::index_close(rel.cast(), i32::from(release_lock), err),
-                Self::Relation => leaf::primitives::relation_close(rel.cast(), i32::from(release_lock), err),
-            }
-        };
+        let result = unsafe { sift_pg_base::pg::pg_try_call(|| open(relid, lock.as_raw())) }?;
+        // SAFETY: opened here, in `lock`.
+        unsafe { OpenRel::from_raw(result.cast(), lock) }
+            .ok_or_else(|| sift_host::SiftError::invariant("the relation was not opened"))
     }
 }
 #[inline]
 pub(crate) unsafe fn pg_estate_info(
     estate: *mut sift_abi::PgExecutorState,
-    err: &mut SiftErrBuf,
-) -> (*mut HostMemCtx, *mut HostSnap) {
+) -> Result<(*mut HostMemCtx, *mut HostSnap), sift_host::SiftError> {
     let mut a = sift_pg_f2_storage::storage::leaf::preaggregate::EsQueryCxt::new(estate.cast());
-    if unsafe { a.call(err) } == SiftStatus::Ok {
-        (a.arg0.cast(), a.arg1.cast())
-    } else {
-        (core::ptr::null_mut(), core::ptr::null_mut())
-    }
+    sift_pg_base::pg::error::pg_try(|eb| unsafe { a.call(eb) })?;
+    Ok((a.arg0.cast(), a.arg1.cast()))
 }

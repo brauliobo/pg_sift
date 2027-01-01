@@ -1,3 +1,4 @@
+use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 pub mod plan;
 pub(crate) mod plan_compile;
 pub(crate) mod spec;
@@ -22,7 +23,7 @@ use sift_pg_base::abi::counted::CountedArray;
 use sift_pg_base::c::sift_host_check_interrupts;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
-use sift_pg_base::pg::mem::{alloc_typed, palloc_aligned_in_checked};
+use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[inline]
 const fn part_has_time(d: &CSiftPartDesc, slot: i32) -> bool {
@@ -39,13 +40,13 @@ unsafe fn scan_rest_into_topk(
     nleaves: c_int,
 ) -> Result<bool, SiftError> {
     let mut sink = RestSink { scan: s, heap, err: None };
-    let rest_ok = unsafe {
+    unsafe {
         sift_r3_pg_sort_scan_rest(
-            sink.scan.h.cast(),
+            &*sink.scan.h,
             sink.scan.cv.plan.cast(),
             skip,
             nskip,
-            leaves.as_ptr(),
+            leaves,
             nleaves,
             take_rest_row,
             (&raw mut sink).cast::<c_void>(),
@@ -53,7 +54,7 @@ unsafe fn scan_rest_into_topk(
     };
     match sink.err {
         Some(e) => Err(e),
-        None => Ok(rest_ok && !sink.scan.rest_over),
+        None => Ok(!sink.scan.rest_over),
     }
 }
 unsafe fn drain_parts_topk(
@@ -109,7 +110,7 @@ unsafe fn drain_parts_topk(
                 }
             }
         }
-        let part_cx = call_eb(|eb| sift_r3_pg_mcxt_create(ptr::null_mut(), c"sift proj drain".as_ptr(), &mut *eb))?;
+        let part_cx = call_eb(|eb| sift_r3_pg_mcxt_create(ptr::null_mut(), c"sift proj drain".as_ptr(), eb))?;
         if part_cx.is_null() {
             return Ok(false);
         }
@@ -341,7 +342,7 @@ unsafe fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapR
         } else {
             preds_vec.push(s.hv.preds);
         }
-        s.seek_cx = call_eb(|eb| sift_r3_pg_mcxt_create(ptr::null_mut(), c"sift proj seek".as_ptr(), &mut *eb))?;
+        s.seek_cx = call_eb(|eb| sift_r3_pg_mcxt_create(ptr::null_mut(), c"sift proj seek".as_ptr(), eb))?;
         if s.seek_cx.is_null() {
             return Ok(false);
         }

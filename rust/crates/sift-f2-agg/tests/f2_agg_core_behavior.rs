@@ -226,25 +226,30 @@ fn two_shared_cache_and_step_coordination() {
 }
 
 struct MockFoldHost {
+    fail_probe: bool,
     emitted: Vec<u32>,
     pushed: Vec<(u32, u32)>,
 }
 
+use sift_host::SiftError;
 impl TwoFoldHost for MockFoldHost {
-    fn has_err(&self) -> bool {
-        false
+    fn batch_reset(&mut self) -> Result<(), SiftError> {
+        Ok(())
     }
-    fn batch_reset(&mut self) {}
-    fn emit_cells(&mut self, n: u32) {
+    fn emit_cells(&mut self, n: u32) -> Result<(), SiftError> {
         self.emitted.push(n);
+        Ok(())
     }
-    fn emit_dist_batch(&mut self, _aggs: &[i32], _n: u32) {}
+    fn emit_dist_batch(&mut self, _aggs: &[i32], _n: u32) -> Result<(), SiftError> {
+        Ok(())
+    }
     fn clear_period_row(&mut self) {}
-    fn copy_reduced_group(&mut self, g: u32, n: u32) {
+    fn copy_reduced_group(&mut self, g: u32, n: u32) -> Result<(), SiftError> {
         self.pushed.push((g, n));
+        Ok(())
     }
     fn has_spine(&self) -> bool {
-        false
+        self.fail_probe
     }
     fn spine_depends_expand(&self) -> bool {
         false
@@ -252,46 +257,53 @@ impl TwoFoldHost for MockFoldHost {
     fn match_cell(&mut self, _c: u32) -> Option<u32> {
         Some(1)
     }
-    fn spine_probe_cached(&mut self, _c: u32) -> Option<u32> {
-        None
+    fn spine_probe_cached(&mut self, _c: u32) -> Result<Option<u32>, SiftError> {
+        Ok(None)
     }
-    fn spine_probe_begin(&mut self, _c: u32) {}
-    fn spine_probe_next(&mut self) -> bool {
-        false
+    fn spine_probe_begin(&mut self, _c: u32) -> Result<(), SiftError> {
+        Ok(())
+    }
+    fn spine_probe_next(&mut self) -> Result<bool, SiftError> {
+        Err(SiftError::invalid("spine lookup failed"))
     }
     fn set_period_idx(&mut self, _p: u32) {}
     fn lookup_next(&mut self) -> bool {
         false
     }
-    fn push_cell_row(&mut self, c: u32, _spine: u32, n: u32) {
+    fn push_cell_row(&mut self, c: u32, _spine: u32, n: u32) -> Result<(), SiftError> {
         self.pushed.push((c, n));
+        Ok(())
     }
-    fn push_dist_chunk(&mut self, _c: u32, _s: u32, _n: u32, _off: u32, _take: u32) {}
-    fn dist_set_vtype(&mut self, _vtype: u32) {}
+    fn push_dist_chunk(&mut self, _c: u32, _s: u32, _n: u32, _off: u32, _take: u32) -> Result<(), SiftError> {
+        Ok(())
+    }
+    fn dist_set_vtype(&mut self, _vtype: u32) -> Result<(), SiftError> {
+        Ok(())
+    }
     fn dist_zone_const(&mut self, _j: usize) -> Option<i64> {
         None
     }
-    fn dist_prepare_list(&mut self, _j: usize) -> u32 {
-        0
+    fn dist_prepare_list(&mut self, _j: usize) -> Result<u32, SiftError> {
+        Ok(0)
     }
     fn dist_prep_scalar_cell(&mut self, _c: u32, _agg: &BoundAgg, _has_bin: bool, _zval: i64) -> bool {
         false
     }
-    fn dist_prep_list_cell(&mut self, _c: u32, _d: i32, _b: i32, _is_str: bool, _cap: u32) -> u32 {
-        0
+    fn dist_prep_list_cell(&mut self, _c: u32, _d: i32, _b: i32, _is_str: bool, _cap: u32) -> Result<u32, SiftError> {
+        Ok(0)
     }
 }
 
 #[test]
 fn two_fold_engine_and_acc_scaling() {
-    let mut host = MockFoldHost { emitted: Vec::new(), pushed: Vec::new() };
-    run_emit_reduced(&mut host, 3);
+    let mut host = MockFoldHost { fail_probe: false, emitted: Vec::new(), pushed: Vec::new() };
+    run_emit_reduced(&mut host, 3).unwrap();
     assert_eq!(host.emitted, vec![3]);
     assert_eq!(host.pushed.len(), 3);
 
     host.emitted.clear();
     host.pushed.clear();
-    run_fold_cells(&mut host, &[5, 9], false);
+    run_fold_cells(&mut host, &[5, 9], false).unwrap();
     assert_eq!(host.emitted, vec![2]);
     assert_eq!(host.pushed, vec![(5, 0), (9, 1)]);
 
@@ -616,4 +628,12 @@ fn scan_fill_live_and_core_bind_engines() {
     assert!(preagg_excl_subtractable(0, true, true, true, 1, true));
     assert!(!preagg_excl_subtractable(2, true, true, false, 0, false));
     assert!(!preagg_excl_subtractable(2, false, false, false, 1, true));
+}
+
+#[test]
+fn spine_failure_stops_before_emitting_a_batch() {
+    let mut host = MockFoldHost { fail_probe: true, emitted: Vec::new(), pushed: Vec::new() };
+    let err = run_fold_cells(&mut host, &[5, 9], false).unwrap_err();
+    assert!(err.to_string().contains("spine lookup failed"));
+    assert!(host.emitted.is_empty());
 }

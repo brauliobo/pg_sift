@@ -3,7 +3,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgList};
 use sift_host::SiftError;
-use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggScanStats, CSiftAggSpec};
+use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggScanStats};
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_scope::preagg::decl::SiftColDef;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
@@ -16,19 +16,14 @@ pub(crate) use sift_pg_f2_storage::storage::leaf::{
 };
 use sift_pg_f2_storage::storage::leaf::{pg_list_free, pg_list_nth};
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
-pub(crate) unsafe fn sift_f2pg_two_list_copy(
-    list: *const PgList,
-    is_oid: bool,
-    out: *mut c_void,
-    max_n: c_int,
-) -> c_int {
+pub(crate) unsafe fn sift_f2pg_two_list_copy(list: *const PgList, is_oid: bool, out: *mut u32, max_n: c_int) -> c_int {
     unsafe {
         let max_take = max_n.max(0) as usize;
         if is_oid {
             let iter = sift_pg_base::pg::ast::list_iter_oid(list.cast());
             let n = iter.len() as c_int;
             for (i, oid) in iter.take(max_take).enumerate() {
-                ptr::write_unaligned(out.cast::<u32>().add(i), oid);
+                ptr::write_unaligned(out.add(i), oid);
             }
             n
         } else {
@@ -207,7 +202,7 @@ pub(crate) fn sift_f2pg_two_make_ecxt() -> Result<*mut c_void, SiftError> {
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.arg0.cast())
 }
-pub(crate) unsafe fn sift_f2pg_two_init_expr(l: *const c_void, idx: c_int) -> Result<*mut c_void, SiftError> {
+pub(crate) unsafe fn sift_f2pg_two_init_expr(l: *const PgList, idx: c_int) -> Result<*mut c_void, SiftError> {
     let mut a = leaf::custom_scan::ExecInitExpr {
         arg0: unsafe { pg_list_nth(l.cast::<sift_abi::PgList>().as_ref(), idx).cast() },
         ..Default::default()
@@ -266,12 +261,6 @@ pub(crate) unsafe fn sift_f2pg_two_stored_can_open(
     let mut a = leaf::custom_scan::PreaggStoredCanOpen::new(gl, h.cast(), b.cast(), d.cast(), q_m.cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0)
-}
-pub(crate) unsafe fn sift_f2pg_two_stored_residual(
-    s: *const CSiftPreaggStored,
-    sp: *const CSiftAggSpec,
-) -> *const CSiftAggSpec {
-    unsafe { crate::preagg::core::source_ledger::sift_preagg_stored_residual(s, sp) }
 }
 pub(crate) unsafe fn sift_f2pg_two_stored_elem_record(
     s: *mut CSiftPreaggStored,

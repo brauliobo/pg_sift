@@ -68,16 +68,15 @@ pub unsafe fn sift_agg_preagg_date_span_to_dim(
 }
 pub unsafe fn sift_agg_preagg_partial_months(
     o: &GranuleOffer<'_>,
-    pcx: *mut HostMemCtx,
-    cd: *const CSiftPreaggCubeDesc,
-    preds: *const SiftColPred,
-    npred: c_int,
+    pcx: &HostMemCtx,
+    cd: &CSiftPreaggCubeDesc,
+    preds: &[SiftColPred],
     pred_dim: *const c_int,
     rdim: Option<StarDimView<'_>>,
     range_leaf: c_int,
     pays: &[c_int],
-    pb: *mut c_void,
-    eb: *const c_void,
+    pb: *mut CSiftPreaggPredBind,
+    eb: *const CSiftPreaggElemBind,
     month_dim: c_int,
     date_leaf: c_int,
     rows: &mut MatchRows,
@@ -93,14 +92,14 @@ pub unsafe fn sift_agg_preagg_partial_months(
             months: ptr::null_mut(),
         };
         let dleaf = if date_leaf >= 0 { date_leaf } else { range_leaf };
-        if cd.is_null() || dleaf < 0 || month_dim < 0 {
+        if dleaf < 0 || month_dim < 0 {
             return Ok(false);
         }
-        let (or, cdr) = (o, &*cd);
+        let or = o;
         let phys = or.leaf(dleaf);
         if phys < 0
-            || !is_month_dim(cdr.dim_kind[month_dim as usize])
-            || c_int::from(cdr.dim_leaf[month_dim as usize]) != phys
+            || !is_month_dim(cd.dim_kind[month_dim as usize])
+            || c_int::from(cd.dim_leaf[month_dim as usize]) != phys
         {
             return Ok(false);
         }
@@ -121,9 +120,7 @@ pub unsafe fn sift_agg_preagg_partial_months(
         }
         let mut part_z = SiftZone::default();
         let (mut z, mut empty) = (ptr::null(), false);
-        if !sift_agg_preagg_load_range_zone(o, pcx, phys, pb.cast(), &mut part_z, &mut z, &mut empty)
-            || empty
-            || z.is_null()
+        if !sift_agg_preagg_load_range_zone(o, phys, pb.cast(), &mut part_z, &mut z, &mut empty) || empty || z.is_null()
         {
             return Ok(false);
         }
@@ -141,11 +138,10 @@ pub unsafe fn sift_agg_preagg_partial_months(
             return Ok(false);
         }
         if let Some(rdim) = rdim {
-            rows.reserve(pcx, rdim.nperiods())?;
+            rows.reserve(pcx.as_ptr(), rdim.nperiods())?;
         }
-        let pred_class = pb.cast::<CSiftPreaggPredBind>().as_ref().map_or(ptr::null_mut(), |bind| bind.pred_class);
+        let pred_class = pb.as_ref().map_or(ptr::null_mut(), |bind| bind.pred_class);
         let active_vq: *const c_void = eb
-            .cast::<CSiftPreaggElemBind>()
             .as_ref()
             .filter(|bind| !bind.vq_implied && bind.vq.as_ref().is_some_and(|vq| !vq.always_true))
             .map_or(ptr::null(), |bind| bind.vq.cast_const().cast());
@@ -153,13 +149,13 @@ pub unsafe fn sift_agg_preagg_partial_months(
         let mut nmonths = 0i32;
         for m in z_mlo..=z_mhi {
             let (mut m_empty, mut boundary) = (false, false);
-            for k in 0..npred.max(0) as usize {
+            for k in 0..preds.len() {
                 let cls = if pred_class.is_null() { SIFT_PPRED_UNRESOLVED } else { *pred_class.add(k) };
                 let has_pdim = if pred_dim.is_null() { false } else { *pred_dim.add(k) >= 0 };
                 if cls != SIFT_PPRED_UNRESOLVED || has_pdim {
                     continue;
                 }
-                let v = sift_agg_preagg_month_pred_verdict(preds.add(k), m);
+                let v = sift_agg_preagg_month_pred_verdict(&preds[k], m);
                 if v == ZoneVerdict::ZNone {
                     m_empty = true;
                     break;
@@ -193,7 +189,7 @@ pub unsafe fn sift_agg_preagg_partial_months(
             }
             if months.is_null() {
                 let cap = ((z_mhi - z_mlo + 1) as usize) * size_of::<i32>();
-                months = palloc_aligned_in_checked(pcx, cap, 4, false)?.cast::<i32>();
+                months = palloc_aligned_in_checked(pcx.as_ptr(), cap, 4, false)?.cast::<i32>();
             }
             *months.add(nmonths as usize) = m;
             nmonths += 1;

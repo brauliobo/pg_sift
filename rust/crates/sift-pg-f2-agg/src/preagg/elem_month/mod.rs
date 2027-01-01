@@ -163,29 +163,28 @@ pub(crate) fn split_month_day(lo: i32, hi: i32) -> Option<CSiftPreaggMonthDaySpl
     Some(res)
 }
 pub unsafe fn sift_agg_preagg_find_date_span(
-    preds: *const SiftColPred,
-    npred: c_int,
-    schema: *const SiftColSchema,
+    preds: &[SiftColPred],
+    schema: Option<&SiftColSchema>,
     lo_idx_out: &mut c_int,
     hi_idx_out: &mut c_int,
     date_leaf_out: &mut c_int,
     split_out: *mut CSiftPreaggMonthDaySplit,
 ) -> bool {
     unsafe {
-        if preds.is_null() || npred < 2 || schema.is_null() {
+        let Some(schema) = schema.filter(|_| preds.len() >= 2) else {
             return false;
-        }
-        let (ps, cols) = (sift_pg_base::guard::opt_slice(preds, npred as usize), (*schema).cols_ptr());
+        };
+        let cols = schema.cols();
         let mut lo_idx = -1i32;
         let mut hi_idx = -1i32;
         let mut date_leaf = -1i32;
         let mut lo_day = 0i32;
         let mut hi_day = 0i32;
-        for (i, p) in ps.iter().enumerate() {
+        for (i, p) in preds.iter().enumerate() {
             if p.col < 0 || p.nvals != 1 || p.vals.is_null() || !pred_is_bound(p.op) {
                 continue;
             }
-            if (*cols.add(p.col as usize)).col_type != SIFT_COLT_DATE {
+            if cols[p.col as usize].col_type != SIFT_COLT_DATE {
                 continue;
             }
             if date_leaf >= 0 && p.col != date_leaf {
@@ -269,8 +268,7 @@ pub fn sift_agg_preagg_cube_has_month_dim(cdr: &CSiftPreaggCubeDesc) -> bool {
 pub unsafe fn sift_agg_preagg_date_bounds_month_viable(
     rdim: Option<StarDimView<'_>>,
     range_leaf: c_int,
-    preds: *const SiftColPred,
-    npred: c_int,
+    preds: &[SiftColPred],
     date_leaf: c_int,
     allow_partial: bool,
     decided: &mut bool,
@@ -282,15 +280,14 @@ pub unsafe fn sift_agg_preagg_date_bounds_month_viable(
             let has_month = |p: Period| sift_agg_preagg_full_month_days(p.lo, p.hi) > 0;
             return whole_months(rdim) || (allow_partial && rdim.periods().any(has_month));
         }
-        if npred > 0 && !preds.is_null() {
-            let ps = sift_pg_base::guard::opt_slice(preds, npred as usize);
+        if !preds.is_empty() {
             let mut has_lo = false;
             let mut has_hi = false;
             let mut lo_aligned = false;
             let mut hi_aligned = false;
             let mut lo = 0i64;
             let mut hi = 0i64;
-            for pr in ps {
+            for pr in preds {
                 if pr.col != date_leaf || pr.nvals != 1 || pr.vals.is_null() {
                     continue;
                 }

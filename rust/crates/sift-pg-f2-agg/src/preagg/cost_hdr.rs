@@ -111,7 +111,7 @@ impl HdrCache {
 static HDR_CACHE: Mutex<Option<HdrCache>> = Mutex::new(None);
 use sift_abi::HostRel;
 pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
-    index: *mut HostRel,
+    index: &HostRel,
     meta: *const c_void,
     syn: *const c_void,
     out: *mut c_void,
@@ -136,7 +136,7 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_header(
         let mut fm = vec![0u8; fm_bytes];
         let mut stats = CPreaggCubeStatsCache::default();
         let mut syn_flags = 0u32;
-        sift_f2e_pg_cost_hdr_load_miss(index, meta, syn, &mut hdr, &mut stats, &mut syn_flags, &mut fm)?;
+        sift_f2e_pg_cost_hdr_load_miss(index.as_ptr(), meta, syn, &mut hdr, &mut stats, &mut syn_flags, &mut fm)?;
         sift_pg_base::guard::copy_opt(hdr.as_ptr(), out.cast::<u8>(), hdr_bytes);
         *stats_out = stats;
         *hit_out = false;
@@ -196,8 +196,8 @@ struct CostHdrKey {
     nlinks: u32,
     link_gen: u64,
 }
-unsafe fn read_cost_hdr_key(index: *mut HostRel, meta: *const c_void) -> CostHdrKey {
-    let rel = unsafe { leaf::primitives::RelationGetDescr::new(index.cast()).query() };
+unsafe fn read_cost_hdr_key(index: &HostRel, meta: *const c_void) -> CostHdrKey {
+    let rel = unsafe { leaf::primitives::RelationGetDescr::new(index.as_ptr().cast()).query() };
     let link = unsafe { leaf::preaggregate::LinkInfo::new(crate::common::host_arg(meta)).query() };
     CostHdrKey {
         hdr_bytes: link.header_size as usize,
@@ -233,7 +233,7 @@ impl CostHdrKey {
     }
 }
 pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
-    index: *mut HostRel,
+    index: &HostRel,
     meta: *const c_void,
     is_global: bool,
     out: *mut c_void,
@@ -255,7 +255,7 @@ pub(crate) unsafe fn sift_rs_agg_preagg_cached_family_meta(
             return Ok(());
         }
         let mut fm = vec![0u8; fm_bytes];
-        let has = sift_f2e_pg_cost_hdr_sample_family_meta(index, meta, is_global, &mut fm)?;
+        let has = sift_f2e_pg_cost_hdr_sample_family_meta(index.as_ptr(), meta, is_global, &mut fm)?;
         if has && !out.is_null() {
             sift_pg_base::guard::copy_opt(fm.as_ptr(), out.cast::<u8>(), fm_bytes);
         }

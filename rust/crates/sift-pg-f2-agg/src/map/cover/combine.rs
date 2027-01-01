@@ -26,6 +26,7 @@ use core::ptr;
 use sift_abi::col::SIFT_COLT_DATE;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_base::pg::mem::alloc_typed;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::host::GranuleOffer;
@@ -40,23 +41,17 @@ pub(super) unsafe fn sift_preagg_stored_scan(stored: *mut sift_abi::handles::Sif
 pub(crate) const fn zone_has_int_range(z: &SiftZone) -> bool {
     (z.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0
 }
-pub(super) unsafe fn stored_is_month_for_leaf_rs(stored: *const CSiftPreaggStored, date_leaf: c_int) -> bool {
-    if stored.is_null() {
+pub(super) fn stored_is_month_for_leaf_rs(stored: Option<&CSiftPreaggStored>, date_leaf: c_int) -> bool {
+    let Some(st) = stored else {
         return false;
-    }
-    unsafe {
-        let st = &*stored;
-        st.plan_layout.ncubes > 0 && sift_agg_preagg_cube_is_month_for_leaf(&st.plan_layout.cube[0], date_leaf)
-    }
+    };
+    st.plan_layout.ncubes > 0 && sift_agg_preagg_cube_is_month_for_leaf(&st.plan_layout.cube[0], date_leaf)
 }
-pub(super) unsafe fn stored_is_day_for_leaf_rs(stored: *const CSiftPreaggStored, date_leaf: c_int) -> bool {
-    if stored.is_null() {
+pub(super) fn stored_is_day_for_leaf_rs(stored: Option<&CSiftPreaggStored>, date_leaf: c_int) -> bool {
+    let Some(st) = stored else {
         return false;
-    }
-    unsafe {
-        let st = &*stored;
-        st.plan_layout.ncubes > 0 && sift_agg_preagg_cube_is_day_for_leaf(&st.plan_layout.cube[0], date_leaf)
-    }
+    };
+    st.plan_layout.ncubes > 0 && sift_agg_preagg_cube_is_day_for_leaf(&st.plan_layout.cube[0], date_leaf)
 }
 unsafe fn mark_stored_part_rejected(m: &mut CMapPreagg<'_>, stored: *const CSiftPreaggStored) {
     unsafe {
@@ -84,16 +79,17 @@ pub(super) unsafe fn bind_payload_cb_rs(
         }
         let mr_u = mr.run;
         let pp = &*mr.pb.pp;
-        let cd = ptr::addr_of!(pp.cube[mr.pb.cube as usize]);
-        let (preds, npred) = (mr_u.preds().as_ptr(), mr_u.npred());
+        let cd = &pp.cube[mr.pb.cube as usize];
+        let preds = mr_u.preds();
         let (psets, pred_dim) = (mr.psets.cast(), mr.pb.eb.pred_dim);
         let (bcx, pbind) = (mr.bcx, ptr::addr_of_mut!(mr.pb.pbind).cast());
         let verdict =
-            sift_agg_preagg_preds_pass_dims(o, bcx, preds, npred, psets, pred_dim, cd, pbind).and_then(|pass| {
-                let unusable =
-                    !pass && sift_agg_preagg_preds_unusable_in_part(o, bcx, preds, npred, psets, pred_dim, cd, pbind)?;
-                Ok((pass, unusable))
-            });
+            sift_agg_preagg_preds_pass_dims(o, McxtRef::from_raw(bcx), preds, psets, pred_dim, Some(cd), pbind)
+                .and_then(|pass| {
+                    let unusable =
+                        !pass && sift_agg_preagg_preds_unusable_in_part(o, preds, psets, pred_dim, Some(cd), pbind)?;
+                    Ok((pass, unusable))
+                });
         let (pass, unusable) = verdict?;
         if !pass {
             if unusable {
@@ -103,7 +99,6 @@ pub(super) unsafe fn bind_payload_cb_rs(
         }
         if !sift_agg_preagg_elem_cal_ok(
             o,
-            mr.bcx,
             mr.month_leaf,
             ptr::addr_of_mut!(mr.pb.pbind).cast(),
             ptr::addr_of_mut!(mr.pb.eb).cast(),
@@ -128,12 +123,12 @@ pub(super) unsafe fn bind_payload_cb_rs(
         if !pruned
             && mr.range_dim >= 0
             && o.gd().is_some()
-            && (mr.pb.eb.range_month_dim < 0 || !map_date_day_dim((*cd).dim_kind[mr.pb.eb.range_month_dim as usize]))
+            && (mr.pb.eb.range_month_dim < 0 || !map_date_day_dim(cd.dim_kind[mr.pb.eb.range_month_dim as usize]))
         {
             let distinct = mr.has_count_rows.then(|| &mr.dist_rpay[..mr.run.nkeys()]);
             let (dim, date) = (mr_u.dim(mr.range_dim), mr.pb.eb.range_month_dim);
             let (pb, rows) = (&mut mr.pb.pbind, &mut mr.match_rows);
-            if match_periods(o, mr.bcx, dim, mr.range_leaf, &*cd, date, pb, distinct, rows)?.is_none() {
+            if match_periods(o, mr.bcx.as_ref(), dim, mr.range_leaf, cd, date, pb, distinct, rows)?.is_none() {
                 return Ok(false);
             }
         }
@@ -205,7 +200,6 @@ unsafe fn load_range_zone_rs(
         let (mut z, mut empty) = (ptr::null(), false);
         if !sift_agg_preagg_load_range_zone(
             o,
-            mr.pcx.cast(),
             phys,
             ptr::addr_of_mut!(mr.part_preds).cast(),
             &mut part_z,
@@ -241,10 +235,10 @@ pub(super) unsafe fn open_month_day_recs_rs(
             if (*st).rejected {
                 continue;
             }
-            if ms.is_null() && stored_is_month_for_leaf_rs(st, date_leaf) {
+            if ms.is_null() && stored_is_month_for_leaf_rs(st.as_ref(), date_leaf) {
                 ms = st;
                 mi = cur as c_int;
-            } else if ds.is_null() && stored_is_day_for_leaf_rs(st, date_leaf) {
+            } else if ds.is_null() && stored_is_day_for_leaf_rs(st.as_ref(), date_leaf) {
                 ds = st;
                 di = cur as c_int;
             }
@@ -293,7 +287,7 @@ pub(super) unsafe fn open_month_day_recs_rs(
         let rej1 = map_budget_rec_rejects_rs(mr, month_ce, o, mr_rec)?;
         let mut rej2 = false;
         if !rej1 {
-            rej2 = map_preopen_budget_rejects_rs(mr, o, ms, month_ce, mr_rec)?;
+            rej2 = map_preopen_budget_rejects_rs(mr, o, &mut *ms, month_ce.as_mut(), mr_rec.as_ref())?;
         }
         if rej1 || rej2 {
             *miss = Some(super::COST_MISS);
@@ -384,10 +378,10 @@ unsafe fn try_combine_range_month_day_rs(
                 spans.as_ptr(),
                 spans.len() as i32,
                 ptr::addr_of_mut!(*sub).cast(),
-                ord.as_mut_ptr(),
-                lo.as_mut_ptr(),
-                hi.as_mut_ptr(),
-                mx.as_mut_ptr(),
+                &mut ord[..],
+                &mut lo[..],
+                &mut hi[..],
+                &mut mx[..],
             );
         };
         build_sub(&int_spans[..nint], &mut sub_month, &mut m_ord, &mut m_lo, &mut m_hi, &mut m_max);
@@ -404,7 +398,7 @@ unsafe fn try_combine_range_month_day_rs(
         let mut tmp_hi: SiftColValue = FromZeros::new_zeroed();
         let mut orig_preds = ptr::null_mut();
         let rewrote = sift_agg_map_narrow_range_preds(
-            mr.gcx.cast(),
+            mr.gcx.cast::<sift_abi::HostMemCtx>().as_ref(),
             o,
             preds,
             npred,
@@ -442,7 +436,7 @@ unsafe fn try_combine_range_month_day_rs(
             sift_agg_map_release_bound(mr, &mut saved[1]);
         }
         let raw_day = !day_ok?;
-        let applied = map_apply_bound_rs(mr, o, &mut saved[0]);
+        let applied = map_apply_bound_rs(mr, o, Some(&mut saved[0]));
         if applied.is_err() && !raw_day {
             sift_agg_map_release_bound(mr, &mut saved[1]);
         }
@@ -456,7 +450,7 @@ unsafe fn try_combine_range_month_day_rs(
             *rdim_slot = orig_rdim;
             pulled?;
         } else {
-            map_apply_bound_rs(mr, o, &mut saved[1])?;
+            map_apply_bound_rs(mr, o, Some(&mut saved[1]))?;
             if !saved[1].pb.stored.is_null() {
                 sift_preagg_stored_scan(saved[1].pb.stored.cast());
             }
@@ -487,9 +481,8 @@ pub(super) unsafe fn date_classify_rs(
             + sift_pg_map_list_len(mr.lazy_stored.cast::<sift_abi::PgList>().as_ref());
         let unaligned = if mr.range_dim < 0 && total_stored >= 2 {
             sift_agg_preagg_find_date_span(
-                mr_u.preds().as_ptr(),
-                mr_u.npred(),
-                or.schema_ptr(),
+                mr_u.preds(),
+                or.schema(),
                 &mut span_lo,
                 &mut span_hi,
                 &mut span_leaf,
@@ -510,7 +503,7 @@ pub(super) unsafe fn date_classify_rs(
             sift_agg_map_classify_range_zone(
                 mr_u.dim(mr.range_dim),
                 rsplit,
-                if has_range_zone { &rz } else { ptr::null() },
+                (if has_range_zone { &rz } else { ptr::null() }).as_ref(),
                 &mut skip_month,
                 &mut prefer_month,
                 &mut try_combine,

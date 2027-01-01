@@ -1,4 +1,5 @@
 use crate::scan::fill::array::ScanArray;
+use crate::scan::fill::opt_ptr;
 use crate::scan::fill::scan::setup::{
     NO_VEC, SAGG_SRC_ATTR, SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SIZEOF_SIFT_I256, SVD_NUM_EXPR, SVD_PG_EXPR, col_for,
     col_slots, sift_agg_derive_vec_type, sift_agg_key_takes_nan, sift_agg_spec_pg_inputs, sift_agg_xdim_key_col,
@@ -23,11 +24,15 @@ use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::leaf;
 use sift_vec::VEC_LEN;
-pub(crate) unsafe fn setup_derived(sr: &mut CAggScan, first: *const c_int, headerless: bool) -> Result<(), SiftError> {
+pub(crate) unsafe fn setup_derived(
+    sr: &mut CAggScan<'_>,
+    first: *const c_int,
+    headerless: bool,
+) -> Result<(), SiftError> {
     unsafe {
         let spec = &*sr.spec;
         let nd = spec.nderive.max(0) as usize;
-        sr.derived = ScanArray::with_capacity_in(McxtRef::from_raw(sr.cx), nd)?;
+        sr.derived = ScanArray::with_capacity_in(McxtRef::from_raw(sr.cx_ptr()), nd)?;
         for k in 0..nd {
             let dv: *mut CAggDerived = sr.derived.push(FromZeros::new_zeroed())?;
             let dv = &mut *dv;
@@ -79,7 +84,7 @@ pub(crate) unsafe fn setup_derived(sr: &mut CAggScan, first: *const c_int, heade
     }
 }
 pub(crate) unsafe fn setup_pipe(
-    sr: &mut CAggScan,
+    sr: &mut CAggScan<'_>,
     first: *const c_int,
     star: *mut c_void,
     headerless: bool,
@@ -88,7 +93,7 @@ pub(crate) unsafe fn setup_pipe(
         let spec = &*sr.spec;
         let x = &*spec.ext;
         let nbin = sr.cols.count() + sr.derived.count();
-        let nfact = nbin + sr.bins.count() + c_int::from(!sr.rows.is_null());
+        let nfact = nbin + sr.bins.count() + c_int::from(sr.rows.is_some());
         let mut types = vec![0u32; nfact.max(1) as usize];
         for (ty, ci) in types.iter_mut().zip(&*sr.cols) {
             *ty = ci.vec.ty();
@@ -97,7 +102,7 @@ pub(crate) unsafe fn setup_pipe(
             *ty = sift_agg_derive_vec_type(spec, dv.d.cast());
         }
         types[nbin as usize..][..sr.bins.len()].fill(SVEC_I64);
-        if !sr.rows.is_null() {
+        if sr.rows.is_some() {
             types[(nfact - 1) as usize] = SVEC_I64;
             sr.tidvec = CSiftVec::from_parts(CSiftVecParts {
                 data: palloc_aligned_in_checked(
@@ -115,8 +120,8 @@ pub(crate) unsafe fn setup_pipe(
             leaf::preaggregate::agg_pipe_new(
                 &mut pipe,
                 crate::common::host_arg(types.as_ptr()),
-                sr.group,
-                sr.rows,
+                opt_ptr(sr.group).cast(),
+                opt_ptr(sr.rows).cast(),
                 star,
                 nfact,
                 eb,
@@ -152,18 +157,18 @@ pub(crate) unsafe fn setup_pipe(
             *pr.arg_slot.add(v) =
                 if vc.is_null() { -1 } else { slot_of(sr, first, &*vc, vec_takes_nan(spec, v as i32), headerless)? };
         }
-        sr.fact = ScanArray::with_capacity_in(McxtRef::from_raw(sr.cx), nfact as usize)?;
+        sr.fact = ScanArray::with_capacity_in(McxtRef::from_raw(sr.cx_ptr()), nfact as usize)?;
         let cols = sr.cols.iter().map(|c| if c.lane { &raw const NO_VEC.0 } else { &raw const c.vec });
         let derived = sr.derived.iter().map(|d| &raw const d.out_vec);
         let bins = sr.bins.iter().map(|b| &raw const b.vec);
-        let addresses = (!sr.rows.is_null()).then_some(&raw const sr.tidvec);
+        let addresses = (sr.rows.is_some()).then_some(&raw const sr.tidvec);
         for vector in cols.chain(derived).chain(bins).chain(addresses) {
             sr.fact.push(vector)?;
         }
         Ok(())
     }
 }
-pub(crate) unsafe fn planned_col_slots(s: &CAggScan, first: *const c_int) -> Result<c_int, SiftError> {
+pub(crate) unsafe fn planned_col_slots(s: &CAggScan<'_>, first: *const c_int) -> Result<c_int, SiftError> {
     unsafe {
         let spec = &*s.spec;
         let x = spec.ext;

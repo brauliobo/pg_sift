@@ -13,7 +13,7 @@ use sift_pg_agg_plan::plan::qual::scan_bounds::time_bound_of;
 use sift_pg_agg_plan::plan::qual::time_bounds::CSiftTimeBound;
 pub use sift_pg_f2_storage::host::CSiftPreaggQual;
 use sift_pg_f2_storage::host::GranuleOffer;
-use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue, SiftZone};
+use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 const _: () = {
     assert!(size_of::<CSiftPreaggQual>() == 144);
@@ -85,6 +85,7 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
                 return Ok(false);
             }
             let kids = alloc_typed::<CSiftPreaggQual>(2, true)?;
+
             (*q).kind = PQ_AND;
             (*q).nkids = 2;
             (*q).kids = kids;
@@ -110,7 +111,7 @@ pub(crate) unsafe fn sift_agg_preagg_time_bound_qual(
     }
 }
 unsafe fn qual_pred_safe(
-    pb: *const c_void,
+    pb: *const CPartBind,
     o: &GranuleOffer<'_>,
     q: *const CSiftPreaggQual,
     exc: *const c_void,
@@ -132,10 +133,12 @@ unsafe fn qual_pred_safe(
         if phys < 0 || sift_f2_exc_has(exc.cast(), nexc, o.g(), phys) {
             return Ok(false);
         }
-        let mut zv = SiftZone::default();
-        if !crate::abi_readers::part_read_gran_zone(o, phys, &mut zv)? {
+        let Some(section) = sift_pg_f2_storage::storage::abi::PartViewRef::from_ptr(o.part())
+            .and_then(crate::abi_readers::zone_section)
+        else {
             return Ok(false);
-        }
+        };
+        let Some(zv) = crate::abi_readers::read_zone_at(&*o.rel(), section, phys, o.g())? else { return Ok(false) };
         if (zv.flags & SIFT_ZONE_NONE) != 0 {
             return Ok(true);
         }
@@ -152,12 +155,12 @@ unsafe fn qual_pred_safe(
         ))
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_quals_safe(pb: *const c_void, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
+pub(crate) unsafe fn sift_agg_preagg_quals_safe(pb: *const CPartBind, o: &GranuleOffer<'_>) -> Result<bool, SiftError> {
     unsafe {
         if pb.is_null() {
             return Ok(false);
         }
-        let &CPartBind { quals, nquals, exc, nexc, .. } = &*pb.cast::<CPartBind>();
+        let &CPartBind { quals, nquals, exc, nexc, .. } = &*pb;
         for k in 0..nquals.max(0) as usize {
             let q = quals.add(k);
             let qr = &*q;

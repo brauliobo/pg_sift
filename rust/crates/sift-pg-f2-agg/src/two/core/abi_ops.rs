@@ -295,8 +295,8 @@ pub fn vstr_bytes(kv: &CTwoKeyValue) -> &[u8] {
     }
 }
 #[inline]
-pub unsafe fn preagg_span_ref(span: *mut CPreaggSpan) {
-    if let Some(s) = unsafe { span.as_mut() } {
+pub fn preagg_span_ref(span: Option<&mut CPreaggSpan>) {
+    if let Some(s) = span {
         s.refs += 1;
     }
 }
@@ -460,20 +460,19 @@ unsafe fn two_cd_filter_rs(
     reads: &crate::preagg::core::CSiftPreaggReads,
     att_bloom_out: &mut u64,
     inputs_out: &mut *const sift_abi::PgBitmapset,
-    err: *mut sift_abi::SiftErrBuf,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let stored = ctx.pb.stored;
         if stored.is_null() {
             *att_bloom_out = 0;
             *inputs_out = ptr::null();
-            return;
+            return Ok(());
         }
         let st = &*stored;
         *att_bloom_out = st.att_bloom;
         *inputs_out = st.inputs;
         if cd.is_null() || ctx.u.is_null() {
-            return;
+            return Ok(());
         }
         let (cdr, u) = (&*cd, &*ctx.u);
         let reads_sketches = (&*ptr::from_ref(reads).cast::<crate::preagg::live::CLiveReads>()).sketches;
@@ -483,17 +482,17 @@ unsafe fn two_cd_filter_rs(
             || o.is_remapped()
             || (cdr.nsketches > 0 && reads_sketches)
         {
-            return;
+            return Ok(());
         }
         let store = &*st.binding.store.cast::<crate::map::abi::CSiftF2Store>();
         if store.ncols <= 0 {
-            return;
+            return Ok(());
         }
         let mut used = vec![0u64; (store.ncols as usize).div_ceil(64)];
         let mut bail = false;
         crate::map::bound::cd::mark_cube(&mut used, store, cdr, &mut bail);
         if bail {
-            return;
+            return Ok(());
         }
         let dmask = two_used_dim_mask(ctx);
         for d in 0..(cdr.ndims as usize) {
@@ -533,46 +532,38 @@ unsafe fn two_cd_filter_rs(
             }
         }
         let fact_quals = u.spec.as_ref().map_or(ptr::null_mut(), |s| s.fact_quals.cast());
-        crate::common::or_err(
-            err,
-            crate::map::bound::cd::cd_mark_quals_and_filter(
-                st.index,
-                fact_quals,
-                st.inputs,
-                st.att_bloom,
-                st.binding.leaf,
-                store,
-                &mut used,
-                att_bloom_out,
-                inputs_out,
-            ),
-            (),
-        );
+        crate::map::bound::cd::cd_mark_quals_and_filter(
+            &*st.index,
+            fact_quals,
+            st.inputs,
+            st.att_bloom,
+            st.binding.leaf,
+            store,
+            &mut used,
+            att_bloom_out,
+            inputs_out,
+        )
     }
 }
 pub unsafe fn call_elem_live_subtract(
     ctx: &CTwoPreaggCtx,
     o: &GranuleOffer<'_>,
     cd: *const CSiftPreaggCubeDesc,
-    dicts: *const CSiftKeyDict,
+    dicts: &[CSiftKeyDict],
     reads: &crate::preagg::core::CSiftPreaggReads,
     gran: &mut sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran,
-    err: &mut sift_abi::SiftErrBuf,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut att_bloom = 0u64;
         let mut inputs: *const sift_abi::PgBitmapset = ptr::null();
-        two_cd_filter_rs(ctx, o, cd, reads, &mut att_bloom, &mut inputs, err);
-        if crate::common::err_failed(err) {
-            return false;
-        }
+        two_cd_filter_rs(ctx, o, cd, reads, &mut att_bloom, &mut inputs)?;
         let subtracted = crate::preagg::live::elem::elem_live_subtract_rs(
-            ctx.pb.stored.cast(),
+            ctx.pb.stored.as_mut(),
             ctx.pb.record,
             o,
-            cd,
-            dicts,
-            ctx.part_cx,
+            cd.as_ref(),
+            dicts.as_ptr(),
+            ctx.part_cx.as_ref(),
             ptr::from_ref(reads).cast(),
             att_bloom,
             inputs.cast(),
@@ -581,72 +572,41 @@ pub unsafe fn call_elem_live_subtract(
         if !inputs.is_null() && ctx.pb.stored.as_ref().is_none_or(|st| inputs != st.inputs) {
             crate::preagg::core::host::pg_bms_free(inputs.cast_mut());
         }
-        crate::common::or_err(err, subtracted, false)
+        subtracted
     }
 }
-#[inline]
-pub unsafe fn alloc_typed_mcxt<T>(
-    cx: *mut sift_abi::HostMemCtx,
-    count: usize,
-    align: usize,
-    zero: bool,
-    err: &mut sift_abi::SiftErrBuf,
-) -> *mut T {
-    unsafe {
-        crate::two::core::pg::sift_f2pg_two_mcxt_alloc(
-            cx.as_ref(),
-            count * core::mem::size_of::<T>(),
-            align,
-            zero,
-            Some(err),
-        )
-        .cast::<T>()
-    }
-}
-pub unsafe fn apply_dlp_lookup_cert(
+pub(crate) fn apply_dlp_lookup_cert(
     dlp: &mut SiftDerivedListPart,
-    stored: *const CSiftPreaggStored,
-    record: *const SiftDerivedRecord,
+    stored: Option<&CSiftPreaggStored>,
+    record: Option<&SiftDerivedRecord>,
 ) {
-    unsafe {
-        let ledger = stored.as_ref().map_or(ptr::null(), |s| &raw const s.ledger);
-        apply_lookup_cert(ledger.as_ref(), record.as_ref(), &mut dlp.hdr.entity_stamp, &mut dlp.hdr.lookup_stamp);
-    }
+    apply_lookup_cert(stored.map(|s| &s.ledger), record, &mut dlp.hdr.entity_stamp, &mut dlp.hdr.lookup_stamp);
 }
 pub unsafe fn check_derived_mvcc(
     mvcc_cache: &mut *mut sift_abi::PgList,
-    cache_cx: *mut sift_abi::HostMemCtx,
+    cache_cx: Option<&sift_abi::HostMemCtx>,
     dlp: *mut SiftDerivedListPart,
-    stored: *const CSiftPreaggStored,
-    record: *const SiftDerivedRecord,
-    snap: *mut sift_abi::HostSnap,
-    err: &mut sift_abi::SiftErrBuf,
-) -> bool {
+    stored: Option<&CSiftPreaggStored>,
+    record: Option<&SiftDerivedRecord>,
+    snap: Option<&sift_abi::HostSnap>,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         apply_dlp_lookup_cert(&mut *dlp, stored, record);
-        let mut mvcc_ok = false;
-        let _ = crate::source::small::sift_r3_rs_derived_list_mvcc_cached(
-            &mut *core::ptr::from_mut(mvcc_cache).cast(),
-            cache_cx,
-            dlp.cast(),
-            snap,
-            &mut mvcc_ok,
-            err,
-        );
-        if crate::common::err_failed(err) {
-            return false;
-        }
+        let mvcc_ok =
+            crate::source::small::sift_r3_rs_derived_list_mvcc_cached(mvcc_cache, cache_cx, dlp.cast(), snap)?;
         (*dlp).lookup_stale.set(!mvcc_ok);
-        mvcc_ok || {
-            let mut matched = false;
+        if mvcc_ok {
+            return Ok(true);
+        }
+        let mut matched = false;
+        sift_pg_base::pg::error::pg_try(|eb| {
             sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_mvcc_bypass(
                 dlp.cast(),
-                snap.cast(),
+                snap.map_or(core::ptr::null_mut(), sift_abi::HostSnap::as_ptr).cast(),
                 &mut matched,
-                err,
+                eb,
             )
-            .is_ok()
-                && matched
-        }
+        })?;
+        Ok(matched)
     }
 }
