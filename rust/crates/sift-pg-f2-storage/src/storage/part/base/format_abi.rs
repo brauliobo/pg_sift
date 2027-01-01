@@ -1,5 +1,5 @@
 use crate::f2::manifest::rt::io_meta::f2_pages;
-use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::granule::part::write_abi::CSecInput;
 use crate::f2::storage::part::sec_comp::sift_rs_part_prepare_sections;
 use crate::guard::{opt_slice, opt_slice_mut};
@@ -11,7 +11,7 @@ pub use sift_abi::format::{
     SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_SCOPE,
 };
 pub use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
-use sift_f2_wire::page::{PageWriter, SIFT_PAGE_DATA_OFFSET, SiftPageType};
+use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
 use sift_page::{PageAt, PageSource, PinnedPage};
 pub const SIFT_PARTHDR_MAGIC: u32 = 0x5048_4432;
 pub const SIFT_PARTHDR_VERSION_2_0: u16 = 1;
@@ -95,23 +95,6 @@ const _: () = assert!(core::mem::size_of::<CPartHeaderData>() == 104);
 const _: () = assert!(core::mem::size_of::<CPartMove>() == 40);
 const _: () = assert!(core::mem::size_of::<CPackedSlot>() == 16);
 #[inline]
-pub fn pd_ext_flags(d: *const CPartDesc) -> u8 {
-    unsafe { *d.cast::<u8>().add(9) }
-}
-#[inline]
-pub(crate) fn sift_r3_pf_crc_init() -> u32 {
-    0xFFFF_FFFF
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_pf_crc_comp(crc: u32, data: *const u8, len: usize) -> u32 {
-    let bytes = unsafe { opt_slice(data.cast::<u8>(), len) };
-    sift_simd::agg::crc32c_update(crc, bytes)
-}
-#[inline]
-pub(crate) fn sift_r3_pf_crc_fin(crc: u32) -> u32 {
-    crc ^ 0xFFFF_FFFF
-}
-#[inline]
 pub(crate) unsafe fn sift_r3_pf_page_data(page: *mut c_char) -> *mut c_char {
     unsafe { page.add(SIFT_PAGE_DATA_OFFSET) }
 }
@@ -119,26 +102,6 @@ pub(crate) unsafe fn sift_r3_pf_page_data(page: *mut c_char) -> *mut c_char {
 pub(crate) unsafe fn sift_r3_pf_page_get_used(page: *const c_char) -> u32 {
     let raw = unsafe { opt_slice(page.cast::<u8>(), BLCKSZ) };
     u16::from_le_bytes([raw[12], raw[13]]).saturating_sub(SIFT_PAGE_DATA_OFFSET as u16) as u32
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_pf_page_set_used(page: *mut c_char, used: u32) {
-    let raw = unsafe { opt_slice_mut(page.cast::<u8>(), BLCKSZ) };
-    let lower = (SIFT_PAGE_DATA_OFFSET as u32 + used) as u16;
-    raw[12..14].copy_from_slice(&lower.to_le_bytes());
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_pf_page_init_part(page: *mut c_char, ptype: u16, part_gen: u64, part_id: u32) {
-    if let Some(ty) = SiftPageType::from_u16(ptype) {
-        let arr = unsafe { &mut *page.cast::<[u8; BLCKSZ]>() };
-        let _ = PageWriter::init(arr, ty, part_gen, part_id);
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_pf_page_seal(page: *mut c_char) {
-    let arr = unsafe { &mut *page.cast::<[u8; BLCKSZ]>() };
-    if let Ok(mut w) = PageWriter::from_existing(arr) {
-        let _ = w.seal();
-    }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_pf_copy_stream_page_try(
@@ -190,20 +153,3 @@ pub use crate::f2::storage::root::stor::{
     sift_r3_pf_temp_file_limit, sift_r3_pf_tier_host_open_try, sift_r3_pf_write_hdr_xlog_try,
     sift_r3_pf_write_moved_hdr_page_try,
 };
-sift_pg_base::ptr_field_accessors! {
-    pub fn pd_part_gen_mut(d: *mut CPartDesc) -> *mut u64 = @0;
-    pub fn pd_level_mut(d: *mut CPartDesc) -> *mut u8 = @8;
-    pub fn pd_flags_mut(d: *mut CPartDesc) -> *mut u16 = @10;
-    pub fn pd_header_blk_mut(d: *mut CPartDesc) -> *mut u32 = @12;
-    pub fn pd_dv_blk_mut(d: *mut CPartDesc) -> *mut u32 = @16;
-    pub fn pd_min_xid_mut(d: *mut CPartDesc) -> *mut u64 = @32;
-    pub fn pd_max_xid_mut(d: *mut CPartDesc) -> *mut u64 = @40;
-    pub fn pd_dv_max_xid_mut(d: *mut CPartDesc) -> *mut u64 = @48;
-    pub fn pd_nrows_mut(d: *mut CPartDesc) -> *mut u64 = @56;
-    pub fn pd_nbytes_mut(d: *mut CPartDesc) -> *mut u64 = @72;
-    pub fn pd_tid_min_mut(d: *mut CPartDesc) -> *mut u64 = @192;
-    pub fn pd_tid_max_mut(d: *mut CPartDesc) -> *mut u64 = @200;
-    pub fn pd_col_delta_blk_mut(d: *mut CPartDesc) -> *mut u32 = @208;
-    pub fn pd_ngranules_mut(d: *mut CPartDesc) -> *mut u32 = @224;
-    pub fn pd_section_flags_mut(d: *mut CPartDesc) -> *mut u32 = @228;
-}

@@ -58,40 +58,39 @@ pub unsafe fn sift_part_build_desc(
 ) -> CPartDesc {
     unsafe {
         let r = &*pin;
-        let mut d: CPartDesc = FromZeros::new_zeroed();
-        *pd_part_gen_mut(&mut d) = r.part_gen;
-        *pd_level_mut(&mut d) = r.level as u8;
-        *pd_flags_mut(&mut d) = r.flags as u16;
-        *pd_header_blk_mut(&mut d) = header_blk;
-        *pd_dv_blk_mut(&mut d) = INVALID_BLOCK_NUMBER;
-        *pd_col_delta_blk_mut(&mut d) = INVALID_BLOCK_NUMBER;
-        if !tid_bounds.is_null() {
-            *pd_tid_min_mut(&mut d) = *tid_bounds;
-            *pd_tid_max_mut(&mut d) = *tid_bounds.add(1);
-        } else {
-            tid_envelope(r, &mut d);
-        }
-        *pd_min_xid_mut(&mut d) = r.min_xid;
-        *pd_max_xid_mut(&mut d) = r.max_xid;
-        *pd_dv_max_xid_mut(&mut d) = 0;
-        *pd_nrows_mut(&mut d) = r.nrows;
-        *pd_ngranules_mut(&mut d) = r.ngranules;
-        *pd_nbytes_mut(&mut d) = nbytes;
-        *pd_section_flags_mut(&mut d) =
+        let sections = sift_pg_base::guard::opt_slice(r.sections, r.nsections.max(0) as usize);
+        let mut desc: CPartDesc = FromZeros::new_zeroed();
+        let d = &mut *ptr::from_mut(&mut desc).cast::<CSiftPartDesc>();
+        d.part_gen = r.part_gen;
+        d.level = r.level as u8;
+        d.flags = r.flags as u16;
+        d.header_blk = header_blk;
+        d.dv_blk = INVALID_BLOCK_NUMBER;
+        d.col_delta_blk = INVALID_BLOCK_NUMBER;
+        (d.tid_min, d.tid_max) = match tid_bounds.cast::<[u64; 2]>().as_ref() {
+            Some(&[lo, hi]) => (lo, hi),
+            None => tid_envelope(sections),
+        };
+        d.min_xid = r.min_xid;
+        d.max_xid = r.max_xid;
+        d.nrows = r.nrows;
+        d.ngranules = r.ngranules;
+        d.nbytes = nbytes;
+        d.section_flags =
             SIFT_PART_DESC_KNOWN_SECTIONS | sift_f2_l0::l0_wire::part_desc_f21_flags(hdr_version, fmt21_flags);
-        for s in sift_pg_base::guard::opt_slice(r.sections, r.nsections.max(0) as usize) {
+        for s in sections {
             if s.tag == SEC_VARIANT_EXC && !has_exc {
                 exc_data = s.data.cast();
                 exc_len = s.len;
                 has_exc = true;
             } else if s.tag == SEC_AGG_TOTALS {
-                *pd_section_flags_mut(&mut d) |= SIFT_PART_DESC_AGG_TOTALS;
+                d.section_flags |= SIFT_PART_DESC_AGG_TOTALS;
             } else if s.tag == SEC_UNIQUE_FILTER {
-                *pd_section_flags_mut(&mut d) |= SIFT_PART_DESC_UNIQUE_FILTER;
+                d.section_flags |= SIFT_PART_DESC_UNIQUE_FILTER;
             }
         }
-        sift_r3_pf_desc_set_exact_mask(&mut d, exc_data, exc_len, has_exc);
-        d
+        sift_r3_pf_desc_set_exact_mask(&mut desc, exc_data, exc_len, has_exc);
+        desc
     }
 }
 
@@ -262,10 +261,7 @@ pub unsafe fn sift_r3_part_write(
                 if !compressed.is_null() {
                     pg_mcxt_delete(compressed);
                 }
-                let mut d: CPartDesc = FromZeros::new_zeroed();
-
-                *pd_header_blk_mut(&mut d) = INVALID_BLOCK_NUMBER;
-                *out = d;
+                *out = CPartDesc { header_blk: INVALID_BLOCK_NUMBER, ..FromZeros::new_zeroed() };
                 return Ok(());
             }
             ext = scope_alloc(((npages as usize) + 1) * core::mem::size_of::<CExtent>(), false)?.cast();
@@ -369,10 +365,7 @@ pub unsafe fn sift_r3_part_write(
             pg_mcxt_delete(compressed);
         }
         if !admitted {
-            let mut d: CPartDesc = FromZeros::new_zeroed();
-
-            *pd_header_blk_mut(&mut d) = INVALID_BLOCK_NUMBER;
-            *out = d;
+            *out = CPartDesc { header_blk: INVALID_BLOCK_NUMBER, ..FromZeros::new_zeroed() };
             return Ok(());
         }
         sift_r3_pf_publish_caps_try(rel, hdr_ver, fmt21_flags, req_compat)?;

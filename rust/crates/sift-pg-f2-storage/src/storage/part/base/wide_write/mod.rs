@@ -1,3 +1,4 @@
+use sift_f2_wire::page::{PageWriter, SiftPageType};
 mod emit;
 pub(crate) use self::emit::wide_write_impl;
 use crate::c::sift_host_check_interrupts;
@@ -236,14 +237,8 @@ impl WidePageEmitter<'_> {
             let blk = self.ext[self.ext_i].start + self.blk_i;
             self.blk_i += 1;
             let (fresh, pg) = sift_r3_pf_bulk_page_try(self.bw, self.run, blk)?;
-            sift_r3_pf_page_init_part(pg, SIFT_PT_DATA, self.part_gen, self.part_id);
-            let pdata = sift_r3_pf_page_data(pg).cast::<u8>();
-            sift_pg_base::guard::copy_opt(self.buf.as_ptr(), pdata, self.used);
-            if self.used < SIFT_PAGE_PAYLOAD {
-                sift_pg_base::guard::opt_slice_mut(pdata.add(self.used), SIFT_PAGE_PAYLOAD - self.used)
-                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
-            }
-            sift_r3_pf_page_set_used(pg, self.used as u32);
+            let mut page = PageWriter::init(&mut *pg.cast(), SiftPageType::Data, self.part_gen, self.part_id);
+            page.write_payload_at(0, &self.buf[..self.used])?;
             if fresh {
                 sift_r3_pf_bulk_run_write_try(self.run, blk, pg)?;
             }

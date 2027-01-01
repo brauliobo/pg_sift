@@ -1,5 +1,6 @@
 use crate::f2::manifest::rt::io_meta::f2_pages;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
+use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::compact::xform::ops::{pg_dup_array, pg_dup_slice};
 use crate::f2::storage::part::base::api;
 use crate::f2::storage::part::base::dyn_part::dyn_part_build_sec_impl;
@@ -14,6 +15,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::{mem, ptr};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::{PartAt, PartHeader, read_extlist};
+use sift_f2_wire::page::{Crc32cHasher, PageWriter, SiftPageType};
 use sift_f2_wire::tags::SiftSecDirEntry;
 use sift_host::{SiftError, SiftErrorKind};
 use sift_pg_base::pg::RelFields as _;
@@ -127,24 +129,17 @@ fn init_part_hdr(
     h.extents_off = extents_off;
     h.fmt21_flags = pin.fmt21_flags;
 }
-fn tid_envelope(pin: &CPartIn, d: &mut CPartDesc) {
-    unsafe {
-        let mut tmin = u64::MAX;
-        let mut tmax = 0u64;
-        for s in sift_pg_base::guard::opt_slice(pin.sections, pin.nsections.max(0) as usize) {
-            if s.tag != SEC_TID_INDEX {
-                continue;
-            }
-            let tix = s.data.cast::<CTidIndexEntry>();
-            let cnt = (s.len / core::mem::size_of::<CTidIndexEntry>() as u64) as usize;
-            for e in sift_pg_base::guard::opt_slice(tix, cnt) {
-                tmin = tmin.min(e.tid_min);
-                tmax = tmax.max(e.tid_max);
-            }
+unsafe fn tid_envelope(sections: &[CSecInput]) -> (u64, u64) {
+    let mut lo = u64::MAX;
+    let mut hi = 0;
+    for section in sections.iter().filter(|s| s.tag == SEC_TID_INDEX) {
+        let count = section.len as usize / size_of::<CTidIndexEntry>();
+        for e in unsafe { sift_pg_base::guard::opt_slice(section.data.cast::<CTidIndexEntry>(), count) } {
+            lo = lo.min(e.tid_min);
+            hi = hi.max(e.tid_max);
         }
-        *pd_tid_min_mut(d) = tmin;
-        *pd_tid_max_mut(d) = tmax;
     }
+    (lo, hi)
 }
 
 unsafe fn write_stream_impl(
@@ -159,7 +154,7 @@ unsafe fn write_stream_impl(
     unsafe {
         let nsec = secs.len();
         let npages = payload_pages(stream_bytes);
-        let mut crc = vec![sift_r3_pf_crc_init(); nsec.max(1)];
+        let mut crc = vec![Crc32cHasher::new(); nsec];
         let holdoff = sift_r3_pf_holdoff_count();
         let (bw, run) = sift_r3_pf_bulk_open_try(rel, ext.as_ptr(), ext.len() as i32, pre_extended, pin.bulk_tail)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
@@ -174,28 +169,27 @@ unsafe fn write_stream_impl(
                     let (fresh, pg) = sift_r3_pf_bulk_page_try(bw, run, blk)?;
                     let from = payload_bytes(g);
                     let n = (stream_bytes - from).min(SIFT_PAGE_PAYLOAD as u64);
-                    sift_r3_pf_page_init_part(pg, SIFT_PT_DATA, pin.part_gen, pin.part_id);
-                    let pdata = sift_r3_pf_page_data(pg);
-                    sift_pg_base::guard::opt_slice_mut(pdata.cast::<u8>(), n as usize).fill(0);
+                    let mut page = PageWriter::init(&mut *pg.cast(), SiftPageType::Data, pin.part_gen, pin.part_id);
+                    let data = &mut page.payload_area_mut()[..n as usize];
                     for i in 0..nsec {
                         let lo = from.max(dir[i].off);
                         let hi = (from + n).min(dir[i].off + secs[i].len);
                         if secs[i].inline_in_header || lo >= hi {
                             continue;
                         }
-                        let to = pdata.add((lo - from) as usize);
+                        let dst = &mut data[(lo - from) as usize..(hi - from) as usize];
+                        let offset = lo - dir[i].off;
                         if let Some(fill) = secs[i].fill {
-                            sift_r3_pf_call_fill_try(fill, secs[i].fill_arg, lo - dir[i].off, hi - lo, to)?;
-                            crc[i] = sift_r3_pf_crc_comp(crc[i], to.cast(), (hi - lo) as usize);
+                            sift_r3_pf_call_fill_try(fill, secs[i].fill_arg, offset, hi - lo, dst.as_mut_ptr().cast())?;
+                            crc[i].update(dst);
                         } else {
-                            sift_pg_base::guard::copy_opt(
-                                secs[i].data.cast::<u8>().add((lo - dir[i].off) as usize),
-                                to.cast::<u8>(),
-                                (hi - lo) as usize,
-                            );
+                            dst.copy_from_slice(sift_pg_base::guard::opt_slice(
+                                secs[i].data.add(offset as usize),
+                                dst.len(),
+                            ));
                         }
                     }
-                    sift_r3_pf_page_set_used(pg, n as u32);
+                    page.set_used(n as usize)?;
                     if fresh {
                         sift_r3_pf_bulk_run_write_try(run, blk, pg)?;
                     }
@@ -216,7 +210,7 @@ unsafe fn write_stream_impl(
         crate::c::sift_host_free(bw);
         for i in 0..nsec {
             if secs[i].fill.is_some() {
-                let fin = sift_r3_pf_crc_fin(crc[i]);
+                let fin = crc[i].finalize();
                 dir[i].crc32c = if (secs[i].flags & SIFT_SEC_FLAG_NO_CRC) != 0 { 0 } else { fin };
             }
         }
@@ -245,8 +239,8 @@ unsafe fn part_write_header_page_impl(
     let fixed =
         core::mem::size_of::<CPartHeaderData>() as u32 + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
     unsafe {
-        sift_r3_pf_page_init_part(page, SIFT_PT_PARTHDR as u16, pin.part_gen, pin.part_id);
-        let pdata = sift_r3_pf_page_data(page);
+        let mut writer = PageWriter::init(&mut *page.cast(), SiftPageType::PartHdr, pin.part_gen, pin.part_id);
+        let pdata = writer.payload_area_mut().as_mut_ptr().cast::<c_char>();
         let h = &mut *pdata.cast::<CPartHeaderData>();
         init_part_hdr(
             h,
@@ -288,8 +282,8 @@ unsafe fn part_write_header_page_impl(
             pdata.add(h.secdir_off as usize).cast::<u8>(),
             core::mem::size_of_val(dir),
         );
-        sift_r3_pf_page_set_used(page, fixed + ninline * core::mem::size_of::<CExtent>() as u32 + inline_bytes);
-        sift_r3_pf_page_seal(page);
+        writer.set_used(fixed as usize + core::mem::size_of_val(ext) + inline_bytes as usize)?;
+        writer.seal()?;
         sift_r3_pf_write_hdr_xlog_try(rel, hdr_blk, page)?;
     }
     Ok(())
