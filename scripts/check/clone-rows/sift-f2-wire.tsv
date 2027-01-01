@@ -285,7 +285,7 @@
 4	fn	encode
 4	fn	encode
 11	fn	encode
-33	fn	encode_posting
+31	fn	encode_posting
 9	fn	f8_key
 29	fn	finish
 2	fn	for_each_key

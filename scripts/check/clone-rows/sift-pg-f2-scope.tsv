@@ -35,7 +35,7 @@
 3	fn	get_valid_bit
 2	fn	group_eq
 2	fn	is_plain
-43	fn	list_cube_dim_run
+42	fn	list_cube_dim_run
 4	fn	new_probe
 12	fn	op_phase2_cb
 12	fn	pair_buf_push_none
@@ -45,6 +45,7 @@
 4	fn	scope_span_months
 8	fn	sift_agg_budget_release
 13	fn	sift_f2_scope_meta_topk_in_reach
+8	fn	source_stats
 4	fn	spec_key_bin
 13	fn	star_parent_left
 11	fn	t_pg_arm_unwrap
@@ -54,6 +55,7 @@
 4	fn	t_pg_star_open_route
 3	fn	text
 8	fn	to_cube_need
+3	fn	to_f2b_span
 6	fn	to_lookup_group_wire
 2	fn	u_pg_array_len
 6	fn	u_pg_array_values

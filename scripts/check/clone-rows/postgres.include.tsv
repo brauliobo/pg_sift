@@ -81,7 +81,6 @@
 10	struct	SiftScopeNeedMask
 11	struct	SiftScopeOptions
 11	struct	SiftScopePartSource
-25	struct	SiftScopePck2Cursor
 10	struct	SiftScopeQueryNeeds
 6	struct	SiftScopeReadMask
 10	struct	SiftSecInput

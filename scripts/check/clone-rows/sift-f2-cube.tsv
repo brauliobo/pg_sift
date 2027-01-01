@@ -56,7 +56,6 @@
 6	struct	ScopeTimeSpan
 6	struct	SiftEmDayMaskHdrC
 10	struct	SiftEntRouteHeaderC
-5	struct	SiftHandoffLenC
 7	struct	SiftMemberPostBlockC
 10	struct	SiftMemberPostHdrC
 13	struct	SiftMemberPostPartC

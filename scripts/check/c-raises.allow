@@ -116,9 +116,6 @@ sift_agg_map_preagg_try_granule
 sift_agg_par_dsm_init
 sift_agg_par_dsm_reinit
 sift_agg_pipe_gated
-sift_agg_scan_begin
-sift_agg_scan_end
-sift_agg_scan_morsel
 sift_agg_scan_run_ext
 sift_agg_test_checkpoint
 sift_agg_test_item_gate
@@ -372,7 +369,6 @@ sift_explain_member
 sift_explain_sources
 sift_f1_maint_vac_trunc
 sift_f2_agg_format_init
-sift_f2_agg_source_par_plan
 sift_f2_index_choices
 sift_f2_invalidator_register
 sift_f2_ord_plan_init

@@ -106,7 +106,6 @@
 7	fn	fmix64
 3	fn	fmt_bytes_str
 3	fn	from_rs_tomb
-6	fn	get_byte
 5	fn	gexact_cx_impl
 2	fn	given
 8	fn	gkept_find_free_impl
@@ -179,6 +178,7 @@
 6	fn	sift_agg_key_bin_ptr
 8	fn	sift_col_amgettuple
 6	fn	sift_col_f1_sections
+12	fn	sift_col_index_attno_in
 8	fn	sift_col_index_ref
 8	fn	sift_col_open_index
 3	fn	sift_col_ordered_type
@@ -186,6 +186,7 @@
 5	fn	sift_col_unit_stored
 6	fn	sift_col_zones
 12	fn	sift_colk_heap_sbs
+18	fn	sift_colp_merge
 15	fn	sift_conn_changed_by
 6	fn	sift_conn_depend
 4	fn	sift_cpagg_calendar_syntax
@@ -206,7 +207,7 @@
 16	fn	sift_cwbuf_append
 6	fn	sift_dir_read
 8	fn	sift_dir_read_segs
-10	fn	sift_f1_src_filter_key
+9	fn	sift_f1_src_filter_key
 3	fn	sift_f1lt_stats_add
 8	fn	sift_f1s_wt_put_page_try
 8	fn	sift_f1s_wt_release_try

@@ -12,6 +12,7 @@
 1	const	DICT_SORT_AFTER_SHARED
 1	const	FIRST_LOW_INVALID_ATT
 1	const	HOST
+1	const	KIND
 1	const	LOCKMODE_SHARE_ROW_EXCLUSIVE
 1	const	MAX_GENERIC_XLOG_PAGES
 1	const	ROW_EXCL_LOCK
@@ -56,6 +57,7 @@
 4	fn	cast_fn_ptr
 5	fn	cc_stamp_read_try
 4	fn	cd_anchor_sane
+3	fn	cd_corrupt_err
 6	fn	cd_invariant_fail
 5	fn	cd_xid_did_abort
 8	fn	coarse_modes

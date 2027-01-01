@@ -20,6 +20,7 @@
 1	const	VEC_WORDS
 4	fn	apply_to
 3	fn	call
+7	fn	chain_after_compact
 5	fn	corrupt_pin_byte
 7	fn	cur_from_c
 4	fn	datum_bytea
@@ -27,13 +28,13 @@
 7	fn	delta_work_remains
 5	fn	elem_size
 14	fn	entry_to_info
-13	fn	fold_high_cd
+12	fn	fold_high_cd
 3	fn	fold_pages
 10	fn	list
 4	fn	lock
 5	fn	lock_compact
+2	fn	pacer_note_lock_yield
 8	fn	pack_tails
-10	fn	part_open_rs
 10	fn	part_read_tids_rs
 3	fn	partition_dead_due
 3	fn	pend_del_ready
@@ -91,7 +92,6 @@
 1	text	object % ends before byte %
 1	text	olumn % has no dictionary of two strings
 1	text	ompletion of the multipart upload
-1	text	partition % is not in the manifest
 1	text	sift: \"%\" has the tier policy of the database it was copie
 1	text	sift: \"%\" is in a logical publication: its TTL does not ru
 1	text	sift: the TTL column \"%\" of \"%\" is not a time column of

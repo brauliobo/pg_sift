@@ -238,7 +238,6 @@
 12	fn	sift_pg_mm_sort_begin
 16	fn	sift_pg_part_dict_load
 14	fn	sift_pg_part_open
-5	fn	sift_pg_rel_locator
 12	fn	sift_pg_scan_build_try_preagg
 18	fn	sift_pg_scan_parts_new
 14	fn	sift_pg_scope_am_ref_header

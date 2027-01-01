@@ -293,7 +293,6 @@
 9	fn	passed_on
 3	fn	path_declared
 7	fn	pattern_array
-2	fn	pg_alloc_in
 10	fn	pg_call_ret
 13	fn	pg_call_ret
 7	fn	pg_sqlstate

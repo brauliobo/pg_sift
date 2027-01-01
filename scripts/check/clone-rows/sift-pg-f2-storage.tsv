@@ -5,8 +5,8 @@
 14	block	judge
 15	block	read_bucket
 8	block	reserve_payload
-9	block	sift_daymask_add_granule
-10	block	sift_derived_list_begin_on_view
+10	block	sift_daymask_add_granule
+17	block	sift_derived_list_begin_on_view
 9	block	sift_f2_locate_order
 13	block	sift_key_marks_add
 12	block	sift_lookup_raw_finish
@@ -245,9 +245,11 @@
 5	fn	col_f8_key
 3	fn	col_meta_size
 9	fn	col_op_of
+8	fn	collect_index_oids
 12	fn	compact_gran_pack
 9	fn	copy_row
 9	fn	cost_clamp
+4	fn	count_carried_rows
 4	fn	create_inactive
 4	fn	cstr_bytes
 3	fn	decode_f8
@@ -255,6 +257,7 @@
 11	fn	default
 13	fn	default
 12	fn	dirty_next
+2	fn	drain_retired
 3	fn	dvd_part_takes
 5	fn	edit_index_meta
 7	fn	element_view
@@ -310,7 +313,7 @@
 13	fn	open_walk_from_read
 5	fn	p1_int_seen_add
 4	fn	page_block
-8	fn	pairs_unchanged
+4	fn	pairs_unchanged
 7	fn	par_est_work
 7	fn	part_buf_append
 5	fn	part_buf_free
@@ -322,8 +325,8 @@
 7	fn	pg_alloc
 8	fn	pg_invoke_sink
 13	fn	pg_pin_exc
-12	fn	pg_pin_open
 5	fn	pg_sqlstate_err
+3	fn	pg_synopsis_may_have_key
 2	fn	pin
 17	fn	pin_predicates
 4	fn	plan_manifest_matches_shm
@@ -331,7 +334,8 @@
 8	fn	point_decode_scalar
 6	fn	policy_row_by_id
 3	fn	pred_nleaves
-10	fn	prefetch_offered
+3	fn	prefetch_advance
+3	fn	prefetch_morsel
 11	fn	probe_tid
 5	fn	push_free_run_step
 4	fn	put
@@ -345,12 +349,12 @@
 4	fn	rcache_evict_one_cb
 3	fn	read_raw_page
 5	fn	read_root
-12	fn	read_synopsis
 7	fn	read_tail_page_inner
 5	fn	refine
-11	fn	refuse_int
+15	fn	refuse_int
+3	fn	register_xact
 2	fn	rel_locator_eq
-25	fn	remap_is_current_impl
+26	fn	remap_is_current_impl
 5	fn	remap_own_end
 2	fn	remove
 10	fn	remove_entry
@@ -363,10 +367,14 @@
 3	fn	scan_init_read_page
 8	fn	scan_lazy_granule_load
 22	fn	scan_part_dicts_answer
-12	fn	scan_pending_index_head
 14	fn	scan_pinned_frontier
+11	fn	scan_point
+3	fn	scan_slab_bridge
+11	fn	scan_stride_mask
+12	fn	scan_zones_exclude
+13	fn	scan_zones_exclude_part
 4	fn	set_tid
-3	fn	sfbs_blk_cache_evict_all_cb
+2	fn	sfbs_blk_cache_evict_all_cb
 15	fn	sift_cdi_scan_begin_part
 2	fn	sift_cfilt_stat_set_hook
 20	fn	sift_col_delta_chain_append
@@ -383,17 +391,16 @@
 15	fn	sift_dvd_deserialize_packed
 3	fn	sift_f2_entry_meets_time
 15	fn	sift_f2_exc_blocks_part_pred
-8	fn	sift_f2_first_reaching
+6	fn	sift_f2_first_reaching
 11	fn	sift_f2_gbuf_ensure_chunks
 8	fn	sift_f2_gbuf_hold
 11	fn	sift_f2_gbuf_open_sliced
 25	fn	sift_f2_granule_spans
-10	fn	sift_f2_journal_on
 9	fn	sift_f2_journal_ready
 16	fn	sift_f2_journal_unaffected
 13	fn	sift_f2_par_plan_stream
 13	fn	sift_f2_part_cfilt
-8	fn	sift_f2_pin_daymask
+9	fn	sift_f2_pin_daymask
 10	fn	sift_f2_pin_track_xact
 8	fn	sift_f2_pin_untrack_xact
 9	fn	sift_f2_pin_zones
@@ -407,7 +414,6 @@
 4	fn	sift_f2d_part_stripe_lock
 10	fn	sift_f2d_xid_snapshot_sees
 4	fn	sift_f2i_pg_emit_buffer_try
-7	fn	sift_f2r_pg_ext_lock_zero_try
 12	fn	sift_f2s3_jrnl_ops_inserted_rows
 9	fn	sift_f2s3_jrnl_subxact_cb_rs
 43	fn	sift_f2s3_meta_validate_rs
@@ -433,18 +439,21 @@
 7	fn	sift_part_write
 8	fn	sift_part_write_cost
 16	fn	sift_pend_del_read_live
-6	fn	sift_preagg_cube_find_dim
 25	fn	sift_preagg_v2_copy_granule
-8	fn	sift_r3_bs_fuse_begin_try
+7	fn	sift_r3_bs_fuse_attach_try
+6	fn	sift_r3_bs_fuse_begin_try
+8	fn	sift_r3_bs_fuse_part_try
 11	fn	sift_r3_build_sample_row
 14	fn	sift_r3_chunk_f8_sel
 7	fn	sift_r3_del_note_flushes_try
 5	fn	sift_r3_dv_ops_committed
 3	fn	sift_r3_l0_bound_set_tid
+16	fn	sift_r3_par_launch_try
 9	fn	sift_r3_part_open
-11	fn	sift_r3_pdel_idx_chain
+16	fn	sift_r3_val_setup_par_try
 4	fn	sift_r3_wide_note_disk
 3	fn	sift_rs_cc_max
+6	fn	sift_rs_col_delta_part_map_context
 14	fn	sift_rs_f2_pull_prune_pred_all
 10	fn	sift_rs_frames_f8_sel
 8	fn	sift_rs_frames_ints_sel
@@ -460,6 +469,8 @@
 8	fn	sift_rs_rcache_evict_one
 14	fn	sift_rs_rcache_lookup_fast
 14	fn	sift_rs_scope_build_member_router
+10	fn	sift_rs_scope_route_member
+8	fn	sift_rs_scope_topk_paths
 3	fn	sift_rs_store_xact_end
 11	fn	sift_scope_base_bins_write
 11	fn	sift_scope_list_meas_write
@@ -492,7 +503,6 @@
 4	fn	take
 6	fn	take
 8	fn	take_run
-3	fn	tid_excludes
 8	fn	tier_from_c
 7	fn	tighten_hi
 8	fn	to_compact_cut
@@ -500,20 +510,24 @@
 3	fn	to_locator
 3	fn	to_scope_key
 16	fn	to_shape
-8	fn	topk_reachable
+6	fn	topk_reachable
 6	fn	touch
 11	fn	trim_slab
 3	fn	tv_tail_seq
 9	fn	u32_to_vis
 20	fn	unaffected_impl
+18	fn	unlocked
 8	fn	varint_size
 9	fn	vec_cell_size
 3	fn	view
 6	fn	view_mut
+5	fn	watch_transactions
 10	fn	why_to_u8
 4	fn	window_forget
 26	fn	wire_layout_buf
-25	fn	with_cached_section
+27	fn	with_cached_section
+7	fn	with_open_part
+4	fn	with_victim
 1	sql	Set hot_standby_feedback = on, or keep sift.standby_conflict
 1	sql	Set hot_standby_feedback = on, or keep sift.standby_conflict
 5	struct	AnchorMemo
@@ -643,7 +657,6 @@
 5	struct	RootTestTrackXid
 8	struct	RootTrackTarget
 18	struct	RootTrigger
-5	struct	ScopePlaneSpan
 14	struct	SiftAdaptiveFilter
 10	struct	SiftCfDeltaVert
 8	struct	SiftCfFor
@@ -679,7 +692,6 @@
 11	struct	SiftPreaggSoaGran
 8	struct	SiftProjColumnC
 9	struct	SiftProjServeIn
-12	struct	SiftScopeDayTableC
 10	struct	SiftScopeDimC
 21	struct	SiftScopeL2RootC
 5	struct	SiftScopeListEnumC
@@ -779,6 +791,9 @@
 1	text	The packed ownership root is invalid.
 1	text	The part has no usable TID index.
 1	text	The part has no usable TID index.
+1	text	The part is not open.
+1	text	The part is not open.
+1	text	The part is not open.
 1	text	The part is not open.
 1	text	The quarantine has a tail without a head.
 1	text	The queue of released extents has no room for %: no room was

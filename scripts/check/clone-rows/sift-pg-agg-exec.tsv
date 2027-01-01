@@ -94,7 +94,6 @@
 9	fn	comp_bool
 17	fn	comp_bool_case
 7	fn	const_int4
-4	fn	create_allocset
 19	fn	derive
 9	fn	elem_late
 4	fn	emit_mask_blend
@@ -115,7 +114,6 @@
 4	fn	group_dist_valued
 15	fn	grp_fill
 7	fn	guarded_abort_cb
-2	fn	has_more
 8	fn	int_width_of_oid
 10	fn	key_slot
 3	fn	leading_key_ordered
@@ -356,6 +354,7 @@
 1	text	smallint out of range
 1	text	the arena of the thread has no room for a granule
 1	text	the rows of a window have no tag
+1	text	this store does not list its units in pages
 1	text	timestamp out of range
 1	text	timestamp out of range
 1	text	value out of range: overflow

@@ -1,10 +1,6 @@
 8	block	begin_granule
-9	block	card_open_part
-17	block	map_cube_time_grain
-13	block	sift_agg_preagg_dist_to
-13	block	sift_r3_rs_agg_scan_table_run
 11	block	try_combine_month_day_rs
-11	block	two_preagg_put_ext_keys
+10	block	two_preagg_put_ext_keys
 11	block	two_preagg_shared_dist_get
 1	const	AGG_REFUSE_DERIVED_SHAPE
 1	const	ASRC_ROWS
@@ -63,11 +59,12 @@
 1	const	TOPN_L0_SLAB
 1	const	VEC_LEN
 5	enum	ColValues
-12	fn	add_count_or_dist
+8	fn	add_count_or_dist
 3	fn	agg_col_class
 4	fn	agg_key_bin
 5	fn	all_rows_sel
 6	fn	alloc
+6	fn	alloc_card_view
 4	fn	alloc_uninit
 4	fn	ask_index
 9	fn	batch_start
@@ -76,11 +73,13 @@
 2	fn	col_def_array_image
 3	fn	col_def_value_lanes
 5	fn	col_def_value_lanes
-2	fn	collation_eq_ok
+3	fn	collation_eq_ok
 7	fn	collect_fused_arms
+19	fn	compare_qual
 6	fn	conn_stamp_apply_cert
 14	fn	cube_info
 4	fn	day_is_month_end
+3	fn	deconstruct_arr_pg
 11	fn	default
 11	fn	default
 11	fn	dict_lookup_code
@@ -91,21 +90,19 @@
 8	fn	f2_type_oid
 8	fn	f64_order_i64
 5	fn	fallback_work
+9	fn	fcol_dim
 7	fn	fmix64
 9	fn	fold_cell_count_only
-14	fn	from_ref
-20	fn	get_or_open_lookup_cache
+14	fn	get_or_open_lookup_cache
 7	fn	gran_tids
 3	fn	hist_span_days
-18	fn	in_list_qual
 8	fn	install
-13	fn	int_dim_pred
-29	fn	jmember_single_key
+12	fn	int_dim_pred
 5	fn	leaf
 3	fn	lookup_row_mult_dim
+23	fn	map_live_budget_rejects_rs
 10	fn	map_physical_cost
-19	fn	map_read_soa_gran_rs
-5	fn	mem_jb_not_array_payload
+11	fn	mem_jb_payload_member
 9	fn	member_raise_expr_impl
 22	fn	merge_dist
 7	fn	mix64
@@ -118,7 +115,6 @@
 3	fn	pdel_may_hit
 3	fn	pg_bms_next
 4	fn	plan_op_note_oid
-3	fn	pp_delta_close
 3	fn	pp_derived_ledger_read
 3	fn	pp_derived_plan_base_oid
 5	fn	pp_expr_element_type
@@ -129,38 +125,35 @@
 3	fn	pp_lookup_relid
 9	fn	pp_preagg_cost_synopsis_read_meta
 4	fn	pp_preagg_rows_known
-7	fn	pp_pred_ctx_begin
 3	fn	pp_rel_attno
 4	fn	pp_rel_index_list
 3	fn	pp_relation_get_descr
 4	fn	pp_stat_add
 3	fn	pp_table_open
 3	fn	preagg_dv_current
-9	fn	ps_collect_varattnos
-11	fn	ps_pred_implied_by
 8	fn	push_front
 2	fn	rfl_eq
 6	fn	scan_slot_raising_cb
+5	fn	schema_zone_const_col_ok
 6	fn	set_valid_bit
 6	fn	sf_json_array_length
 6	fn	sf_json_array_length_raise
 6	fn	sf_json_exception_raise
 4	fn	sf_json_float_int_raise
+19	fn	sift_agg_fold_begin
 14	fn	sift_agg_map_dim_emit_prep
 2	fn	sift_agg_map_dim_kdim_next
-6	fn	sift_agg_preagg_cube_is_day_for_leaf
-27	fn	sift_agg_preagg_map_injective
-9	fn	sift_agg_preagg_zone_const_col_ok
-8	fn	sift_agg_scan_morsel_set_cdview
+16	fn	sift_agg_preagg_cover
+3	fn	sift_agg_preagg_cube_has_month_dim
+5	fn	sift_agg_preagg_find_dim_kind
+9	fn	sift_agg_proj_plan_rest_rows
 14	fn	sift_col_delta_patch_next
-7	fn	sift_f2_agg_ensure_col_leaves
+12	fn	sift_f2_agg_ensure_col_leaves
 6	fn	sift_f2_call_sink
-19	fn	sift_f2_index_datum
-5	fn	sift_f2_ord_restrpos
-14	fn	sift_f2_scan_sink_maybe
-19	fn	sift_f2_table_datum
-13	fn	sift_f2_zones_answer
-16	fn	sift_f2as_pg_agg_fold_slice
+8	fn	sift_f2_part_dicts_answer
+11	fn	sift_f2_scan_sink_maybe
+10	fn	sift_f2_store_par_stream
+22	fn	sift_f2_table_datum
 10	fn	sift_f2as_pg_agg_scan_set_bound
 13	fn	sift_f2as_pg_call_chunk_fn
 12	fn	sift_f2as_pg_par_ref_unpack
@@ -169,15 +162,15 @@
 4	fn	sift_f2as_pg_tupdesc_byval
 5	fn	sift_f2e_pg_card_shm_attach
 10	fn	sift_f2e_pg_cells_line_acc
-10	fn	sift_f2e_pg_cells_star_dim_info
+9	fn	sift_f2e_pg_cells_star_dim_info
 5	fn	sift_f2e_pg_decode_keyp
 6	fn	sift_f2e_pg_decode_payloads
 11	fn	sift_f2e_pg_gran_hdr_chunk_no_overflow
 3	fn	sift_f2e_pg_group_merge_count
 5	fn	sift_f2e_pg_patch_agg_at
-10	fn	sift_f2e_pg_pin_range_zone
+11	fn	sift_f2e_pg_pin_range_zone
 9	fn	sift_f2e_pg_pin_zones
-3	fn	sift_f2pg_two_cache_close
+4	fn	sift_f2pg_two_cache_close
 5	fn	sift_f2pg_two_col_def_is_wide
 6	fn	sift_f2pg_two_derived_open_query
 5	fn	sift_f2pg_two_make_slot
@@ -189,7 +182,6 @@
 10	fn	sift_f2pg_two_stored_candidates
 6	fn	sift_f2pg_two_stored_elem_record
 13	fn	sift_f2pg_two_stored_open
-8	fn	sift_f2pg_two_type_info
 6	fn	sift_pg_map_cell_counts_read
 10	fn	sift_pg_map_dead_baked
 6	fn	sift_pg_map_derived_list_granule_current
@@ -203,37 +195,33 @@
 3	fn	sift_pg_map_list_append
 6	fn	sift_pg_map_month_invariant_derive
 10	fn	sift_pg_map_pgexpr_of
-5	fn	sift_pg_map_pgexpr_vars
 6	fn	sift_pg_map_pull_only_granule
-16	fn	sift_pg_map_pull_quals_attnos
 12	fn	sift_pg_map_record_open
 8	fn	sift_pg_map_rows_known
 6	fn	sift_pg_map_stored_elem_record
 8	fn	sift_pg_map_two_finish_dead_lookup
-9	fn	sift_pg_scan_prefetch_open
-12	fn	sift_pg_scan_rel_meta
-11	fn	sift_preagg_elem_patch_matches_group
-13	fn	sift_r3_pg_host_scan_rest_table
+27	fn	sift_preagg_cover_parts
+12	fn	sift_preagg_elem_patch_matches_group
 11	fn	sift_r3_pg_mcxt_create
-10	fn	sift_r3_rs_agg_scan_morsel_begin
-17	fn	sift_r3_rs_f2_table_datum
-15	fn	sift_r3_rs_preagg_elem_patch_matches_group
-14	fn	sift_r3_rs_store_prefetch_morsel
+13	fn	sift_r3_rs_agg_scan_table
+34	fn	sift_r3_rs_agg_scan_table_morsels
+12	fn	sift_r3_rs_f2agg_vet
+13	fn	sift_r3_rs_store_prefetch_morsel
 18	fn	sift_rs_derived_list_granule_current
 53	fn	sift_rs_two_shared_try_whole_cb
 3	fn	spec_distinct
 5	fn	spec_int_keys_rs
-9	fn	stored_is_day_for_leaf_rs
+3	fn	spine_probe_begin
+5	fn	stored_is_day_for_leaf_rs
 6	fn	table_fill_slice
 6	fn	table_tag
-15	fn	top_fetch_cb
-15	fn	totals_spec_agg
-13	fn	totals_spec_header
+4	fn	text_datum_pg
+13	fn	top_fetch_cb
 6	fn	two_bt_eq
 6	fn	two_bvar
-44	fn	two_cd_filter_rs
+43	fn	two_cd_filter_rs
 14	fn	two_preagg_bind_jexpr_part
-56	fn	two_preagg_cell_accs_with_descs
+57	fn	two_preagg_cell_accs_with_descs
 4	fn	two_preagg_jexpr_memo_clear
 14	fn	two_preagg_lookup_init_mult
 8	fn	two_shared_dim_unref
@@ -294,6 +282,7 @@
 1	text	a numeric read as a scaled integer holds no number outside i
 1	text	a qual of the aggregate cannot be decided on the stored valu
 1	text	a qual of the aggregate cannot be decided on the stored valu
+1	text	aggregate scan requires a heap
 1	text	allocation size overflow
 1	text	array too long for its count
 1	text	more rows than a vector holds
@@ -307,6 +296,7 @@
 1	text	sift: a list of distinct values is longer than its bytes
 1	text	sift: a set of distinct values names more codes than its dic
 1	text	sift: an aggregate scan of a table with a qual its store doe
+1	text	table scan requires store quals
 1	text	the time strides are not of the granules of the part
 1	text	the time strides are shorter than their heade
 1	text	the time strides of the granules do not ascend from 0 to the

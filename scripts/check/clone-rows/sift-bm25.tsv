@@ -78,6 +78,7 @@
 1	const	SIFT_WBUFPAGE_WIDE
 1	const	SIFT_WBUF_FORMAT_FIELDS
 1	const	SIFT_WBUF_WIDE_WORDS
+2	fn	add_postings
 13	fn	anchored
 3	fn	attr_is_int_type
 5	fn	bits_of
@@ -95,6 +96,7 @@
 3	fn	next_units
 12	fn	parse_alt
 27	fn	plan_spool_end
+2	fn	postings
 3	fn	push_varint
 3	fn	put_u24
 8	fn	record_dict_stat
@@ -104,6 +106,7 @@
 9	fn	rewind_all
 3	fn	rows_of
 3	fn	rows_of
+9	fn	shrink_runs
 5	fn	sift_rs_seg_read_plan_docs
 8	fn	slice_ensure_room
 3	fn	slice_put_byte

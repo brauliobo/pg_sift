@@ -80,7 +80,6 @@
 10	struct	CChunkOpts
 6	struct	CDictInfo
 14	struct	CFsstChunk
-13	struct	CGranuleDesc
 6	struct	CHearPlan
 11	struct	CHearTrig
 9	struct	CLazyGranule
