@@ -5,6 +5,7 @@ use crate::table::col::api::SiftColDef;
 use crate::table::col::gorder::meta::{sift_cgord_leaf_ok, sift_cgord_leaf_time};
 use core::ffi::CStr;
 use core::ptr;
+use core::ptr::NonNull;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftColSample;
@@ -210,10 +211,11 @@ pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
             if typid != JSONBOID || hatt == 0 {
                 continue;
             }
+            let name = NonNull::new(q.4).ok_or_else(|| SiftError::invariant("index column without a name"))?;
             let (text, nc, ng) = sift_pg_col::names::suggest_spec_try(
                 heap,
                 hatt,
-                CStr::from_ptr(q.4.cast()),
+                CStr::from_ptr(name.as_ptr().cast()),
                 SIFT_COL_AUTO_PATHS_SAMPLE as i32,
                 (ncols, ngroups),
                 sample.map(|s| &*ptr::from_ref(s).cast()),
