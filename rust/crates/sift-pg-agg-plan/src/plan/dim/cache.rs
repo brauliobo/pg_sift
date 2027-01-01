@@ -10,12 +10,12 @@ use crate::plan::dim::registry::{
 };
 use crate::plan::node::ca::{self, LocatorOp, RewriteSrc};
 use crate::plan::node::{
-    FIRST_NORMAL_OBJECT_ID, OwnedSlot, RECORDARRAYOID, RECORDOID, pg_alloc_cx, pg_list_free, pg_list_nth,
-    pg_mcxt_create, pg_mcxt_register, snapshot,
+    FIRST_NORMAL_OBJECT_ID, RECORDARRAYOID, RECORDOID, pg_alloc_cx, pg_list_free, pg_list_nth, pg_mcxt_create,
+    pg_mcxt_register, snapshot,
 };
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_void};
-use core::ptr;
+use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicPtr, Ordering};
 use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, PgNode, PgTupleDesc};
@@ -57,16 +57,19 @@ pub unsafe extern "C" fn dim_type_inval_cb(_arg: usize, _cacheid: i32, _hash: u3
     let _ = bump_type_epoch();
     shm_bump_type();
 }
+pub(super) fn cache_ptr<T>(handle: Option<NonNull<T>>) -> *mut T {
+    handle.map_or(ptr::null_mut(), NonNull::as_ptr)
+}
 #[derive(Copy, Clone, Default, Debug)]
 pub struct DimStamp {
-    heap: *mut HostRel,
+    heap: Option<NonNull<HostRel>>,
     pub relid: u32,
     pub index: u32,
     pub rel_hash: u32,
     pub index_hash: u32,
     pub loc: CRelFileLocator,
     pub index_loc: CRelFileLocator,
-    desc: *mut PgTupleDesc,
+    desc: Option<NonNull<PgTupleDesc>>,
     pub stamp: CSiftConnStamp,
     pub stamped: bool,
 }
@@ -81,15 +84,15 @@ impl DimStamp {
         loc: CRelFileLocator,
         index_loc: CRelFileLocator,
     ) -> Self {
-        Self { heap: heap.as_ptr(), relid, index, rel_hash, index_hash, loc, index_loc, ..Self::default() }
+        Self { heap: Some(NonNull::from(heap)), relid, index, rel_hash, index_hash, loc, index_loc, ..Self::default() }
     }
     pub(crate) fn with_desc(mut self, desc: *mut PgTupleDesc) -> Self {
-        self.heap = ptr::null_mut();
-        self.desc = desc;
+        self.heap = None;
+        self.desc = NonNull::new(desc);
         self
     }
     pub(crate) fn heap_ref(&self) -> Result<&HostRel, SiftError> {
-        unsafe { self.heap.as_ref() }.ok_or_else(|| SiftError::invariant("missing dimension stamp relation"))
+        unsafe { self.heap.map(|v| v.as_ref()) }.ok_or_else(|| SiftError::invariant("missing dimension stamp relation"))
     }
 }
 #[derive(Default, Debug)]
@@ -100,34 +103,33 @@ pub struct DimEnt {
     pub loc: CRelFileLocator,
     pub index: u32,
     pub index_loc: CRelFileLocator,
-    desc: *mut PgTupleDesc,
+    desc: Option<NonNull<PgTupleDesc>>,
     pub stamp: CSiftConnStamp,
     pub stamps: Vec<DimStamp>,
-    pub dim: *mut plan_star::CSiftStarDim,
-    pub probes: *mut PgNode,
+    pub dim: Option<NonNull<plan_star::CSiftStarDim>>,
+    pub probes: Option<NonNull<sift_pg_sys::pg::HTAB>>,
     pub expr_epoch: u64,
     pub type_epoch: u64,
-    pub cx: *mut HostMemCtx,
+    pub cx: Option<NonNull<HostMemCtx>>,
     pub used: u64,
     pub pins: i32,
     pub dead: bool,
     pub stale: bool,
-    pub _owned: *mut OwnedSlot,
 }
 impl DimEnt {
     pub(crate) fn new(key: String, expr_epoch: u64, type_epoch: u64, cx: Option<McxtRef<'_>>) -> Self {
-        Self { key, expr_epoch, type_epoch, cx: cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr), ..Self::default() }
+        Self { key, expr_epoch, type_epoch, cx: cx.map(NonNull::from), ..Self::default() }
     }
     pub(crate) fn set_desc(&mut self, desc: *mut PgTupleDesc) {
-        self.desc = desc;
+        self.desc = NonNull::new(desc);
     }
 }
 #[derive(Default)]
 pub struct SiftDimTry {
-    pub mcx: *mut HostMemCtx,
-    pub rcx: *mut HostMemCtx,
-    snap: *mut HostSnap,
-    heap: *mut HostRel,
+    pub mcx: Option<NonNull<HostMemCtx>>,
+    pub rcx: Option<NonNull<HostMemCtx>>,
+    snap: Option<NonNull<HostSnap>>,
+    heap: Option<NonNull<HostRel>>,
     pub index: u32,
     pub index_loc: CRelFileLocator,
     pub stamp: CSiftConnStamp,
@@ -137,18 +139,13 @@ pub struct SiftDimTry {
     pub type_epoch: u64,
     pub type_sensitive: bool,
     pub stamped: bool,
-    pub _owned: *mut OwnedSlot,
 }
 impl SiftDimTry {
     pub(crate) fn new(mcx: Option<McxtRef<'_>>, snap: Option<&HostSnap>) -> Self {
-        Self {
-            mcx: mcx.map_or(ptr::null_mut(), HostMemCtx::as_ptr),
-            snap: snap.map_or(ptr::null_mut(), HostSnap::as_ptr),
-            ..Self::default()
-        }
+        Self { mcx: mcx.map(NonNull::from), snap: snap.map(NonNull::from), ..Self::default() }
     }
     pub(crate) fn rel_snap(&self) -> Result<(Option<&HostRel>, Option<&HostSnap>), SiftError> {
-        Ok(unsafe { (self.heap.as_ref(), self.snap.as_ref()) })
+        Ok(unsafe { (self.heap.map(|v| v.as_ref()), self.snap.map(|v| v.as_ref())) })
     }
 }
 impl core::fmt::Debug for SiftDimTry {
@@ -159,7 +156,7 @@ impl core::fmt::Debug for SiftDimTry {
 #[repr(C)]
 #[derive(Debug)]
 pub struct DimPin {
-    pub ent: *mut DimEnt,
+    pub ent: Option<NonNull<DimEnt>>,
 }
 pub fn rel_meta<'a>(
     heap: &'a HostRel,
@@ -178,10 +175,11 @@ pub fn dimcache_same_storage(e: &DimEnt, t: &SiftDimTry) -> Result<bool, SiftErr
                 if !rel_loc_eq(&es.loc, &ts.loc) || es.index != ts.index {
                     return Ok(false);
                 }
-                if e.stale || !e.probes.is_null() {
-                    let heap = ts.heap.as_ref().ok_or_else(|| SiftError::invariant("missing stamp relation"))?;
+                if e.stale || e.probes.is_some() {
+                    let heap =
+                        ts.heap.map(|v| v.as_ref()).ok_or_else(|| SiftError::invariant("missing stamp relation"))?;
                     let (_, _, _, tdesc, _) = rel_meta(heap, None, None)?;
-                    let (Some(ed), Some(td)) = (es.desc.as_ref(), tdesc) else {
+                    let (Some(ed), Some(td)) = (es.desc.map(|v| v.as_ref()), tdesc) else {
                         return Err(SiftError::invariant("missing relation descriptor"));
                     };
                     if !rel_loc_eq(&es.index_loc, &ts.index_loc) || !ca::desc_equal(ed, td)? {
@@ -192,15 +190,15 @@ pub fn dimcache_same_storage(e: &DimEnt, t: &SiftDimTry) -> Result<bool, SiftErr
             return Ok(true);
         }
         let mut tloc = CRelFileLocator::default();
-        let heap = t.heap.as_ref().ok_or_else(|| SiftError::invariant("missing dimension relation"))?;
+        let heap = t.heap.map(|v| v.as_ref()).ok_or_else(|| SiftError::invariant("missing dimension relation"))?;
         let (_, _, _, tdesc, _) = rel_meta(heap, Some(&mut tloc), None)?;
         if !rel_loc_eq(&e.loc, &tloc) || e.index != t.index {
             return Ok(false);
         }
-        if !e.stale && e.probes.is_null() {
+        if !e.stale && e.probes.is_none() {
             return Ok(true);
         }
-        let (Some(ed), Some(td)) = (e.desc.as_ref(), tdesc) else {
+        let (Some(ed), Some(td)) = (e.desc.map(|v| v.as_ref()), tdesc) else {
             return Err(SiftError::invariant("missing relation descriptor"));
         };
         Ok(rel_loc_eq(&e.index_loc, &t.index_loc) && ca::desc_equal(ed, td)?)
@@ -212,31 +210,31 @@ pub unsafe extern "C" fn dimcache_pin_release_cb(arg: *mut c_void) {
             return;
         }
         let pin = &mut *arg.cast::<DimPin>();
-        if pin.ent.is_null() {
+        let Some(mut entry) = pin.ent.take() else {
             return;
-        }
-        let ent = &mut *pin.ent;
+        };
+        let ent = entry.as_mut();
         let mut pins = 0i32;
         let tick = sift_cache_tick();
-        let drop_cx = dimcache_unpin_inner(pin.ent.cast(), ent.dead, tick, &mut pins);
+        let drop_cx = dimcache_unpin_inner(entry.as_ptr().cast(), ent.dead, tick, &mut pins);
         if !drop_cx.is_null() {
             sift_cache_delete_context(drop_cx.cast::<HostMemCtx>());
         } else {
             ent.pins = pins;
         }
-        pin.ent = ptr::null_mut();
     }
 }
-pub fn dimcache_ent_pin(e: &mut DimEnt, mcx: PgRef<'_, HostMemCtx>) -> Result<*mut DimPin, SiftError> {
+pub fn dimcache_ent_pin(e: &mut DimEnt, mcx: PgRef<'_, HostMemCtx>) -> Result<NonNull<DimPin>, SiftError> {
     let e_ptr: *mut DimEnt = e;
     // SAFETY: `mcx` is a live PostgreSQL memory context and `e` stays alive until unpinned.
     unsafe {
         let pin = pg_alloc_cx(mcx.as_ptr(), size_of::<DimPin>(), align_of::<DimPin>(), false)?.cast::<DimPin>();
+        let pin = NonNull::new(pin).ok_or_else(|| SiftError::invariant("missing dimension pin"))?;
         let tick = sift_cache_tick();
         e.pins = dimcache_pin_inner(PgRef::from_raw(e_ptr.cast()), tick);
         e.used = tick;
-        (*pin).ent = e_ptr;
-        pg_mcxt_register(mcx.as_ptr(), dimcache_pin_release_cb, PgRef::from_raw(pin.cast()))?;
+        pin.as_ptr().write(DimPin { ent: NonNull::new(e_ptr) });
+        pg_mcxt_register(mcx.as_ptr(), dimcache_pin_release_cb, PgRef::from_raw(pin.as_ptr().cast()))?;
         Ok(pin)
     }
 }
@@ -392,8 +390,8 @@ pub fn dimcache_journal_try(t: &mut SiftDimTry, heap: &HostRel, snap: &HostSnap)
     t.index = ioid;
     t.expr_epoch = expr_epoch();
     t.type_epoch = type_epoch();
-    t.snap = snap.as_ptr();
-    t.heap = heap.as_ptr();
+    t.snap = Some(NonNull::from(snap));
+    t.heap = Some(NonNull::from(heap));
     t.stamped = false;
     let (iloc, _) = index_loc_and_hash(ioid)?;
     t.index_loc = iloc;
@@ -414,10 +412,10 @@ pub fn dimcache_journal_stamp(t: &mut SiftDimTry) -> Result<bool, SiftError> {
 }
 #[derive(Debug)]
 pub struct PlainScan {
-    pub heap: *mut HostRel,
-    pub scan: *mut PgNode,
+    pub heap: Option<NonNull<HostRel>>,
+    pub scan: Option<NonNull<sift_pg_sys::pg::PlanState>>,
     pub indexid: u32,
-    pub filters: *mut PgNode,
+    pub filters: Option<NonNull<sift_pg_sys::pg::Node>>,
 }
 pub fn plain_scan(mut ps: *mut PgNode) -> Result<Option<PlainScan>, SiftError> {
     loop {
@@ -433,7 +431,12 @@ pub fn plain_scan(mut ps: *mut PgNode) -> Result<Option<PlainScan>, SiftError> {
             return Ok(None);
         }
         let p1 = snapshot::plan_details(a.plan)?;
-        return Ok(Some(PlainScan { heap: a.relation.cast(), scan: ps, indexid: p1.index_id, filters: a.quals }));
+        return Ok(Some(PlainScan {
+            heap: NonNull::new(a.relation.cast()),
+            scan: NonNull::new(ps.cast()),
+            indexid: p1.index_id,
+            filters: NonNull::new(a.quals.cast()),
+        }));
     }
 }
 pub fn scan_expr(ps: *mut PgNode, col: i16) -> Result<*mut PgNode, SiftError> {
@@ -475,7 +478,7 @@ pub(crate) fn dimcache_whole_table(ps: NodeOpt<'_>, col: i16) -> Result<(*mut Pg
     let Some(s) = plain_scan(ps.as_ptr())? else {
         return Ok((ptr::null_mut(), 0));
     };
-    if !s.filters.is_null() {
+    if s.filters.is_some() {
         return Ok((ptr::null_mut(), 0));
     }
     let e = scan_expr(ps.as_ptr(), col)?;
@@ -488,7 +491,7 @@ pub(crate) fn dimcache_whole_table(ps: NodeOpt<'_>, col: i16) -> Result<(*mut Pg
             attno = varattno;
         }
     }
-    Ok((s.heap.cast(), attno))
+    Ok((cache_ptr(s.heap).cast(), attno))
 }
 fn rel_loc_eq(a: &CRelFileLocator, b: &CRelFileLocator) -> bool {
     a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number

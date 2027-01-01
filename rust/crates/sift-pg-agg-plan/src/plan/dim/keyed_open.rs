@@ -2,7 +2,7 @@ use crate::hooks::{
     caches_sift_cache_delete_context as sift_cache_delete_context,
     caches_sift_cache_limit_bytes as sift_cache_limit_bytes, pg_children_iter, pg_fields,
 };
-use crate::plan::dim::cache::{SiftDimTry, dimcache_journal_try, dimcache_unstable};
+use crate::plan::dim::cache::{SiftDimTry, cache_ptr, dimcache_journal_try, dimcache_unstable};
 use crate::plan::dim::keyed::{KeyedExec, RsKeyedDim, drop_slot, nestloop_params, shm_attach, shm_epochs};
 use crate::plan::dim::keyed_driver::CShmKeyedScopeKey;
 use crate::plan::dim::keyed_driver::run::{
@@ -285,7 +285,7 @@ fn keyed_open_inner<'a>(ps: PgRef<'a, PlanState>, k: &mut RsKeyedDim<'a>) -> Res
             return Ok(false);
         }
     }
-    let scratch = pg_mcxt_create(5, k.t.mcx, c"sift keyed dimension tuple")?;
+    let scratch = pg_mcxt_create(5, cache_ptr(k.t.mcx), c"sift keyed dimension tuple")?;
     let (mut key, mut hit) = (ptr::null_mut(), ptr::null_mut());
     // SAFETY: the slots and scratch context stay live until this keyed read closes.
     unsafe {
@@ -329,8 +329,8 @@ pub(crate) unsafe fn dimcache_keyed_open<'a>(
             RsKeyedDim {
                 t,
                 exec: None,
-                ent: ptr::null_mut(),
-                pin: ptr::null_mut(),
+                ent: None,
+                pin: None,
                 local_cache: None,
                 shm_gen: 0,
                 shm_expr_epoch: 0,
@@ -367,7 +367,7 @@ pub(crate) unsafe fn dimcache_keyed_close(k_ptr: *mut RsKeyedDim<'_>) -> Result<
     // SAFETY: caller guarantees `k_ptr` is a live `RsKeyedDim` being closed.
     unsafe {
         let k = &mut *k_ptr;
-        let mcx = k.t.mcx;
+        let mcx = cache_ptr(k.t.mcx);
         let exec = k.executor()?;
         drop_slot(exec.hit_slot.as_ptr())?;
         drop_slot(exec.key_slot.as_ptr())?;

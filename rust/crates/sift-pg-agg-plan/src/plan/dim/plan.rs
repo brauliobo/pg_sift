@@ -4,7 +4,7 @@ use crate::hooks::{
     caches_sift_cache_tick as sift_cache_tick, sift_cache_cx_bytes,
 };
 use crate::plan::dim::cache::{
-    CACHE_CX, DimEnt, DimStamp, SiftDimTry, dimcache_ent_pin, dimcache_expr_changed, dimcache_init,
+    CACHE_CX, DimEnt, DimStamp, SiftDimTry, cache_ptr, dimcache_ent_pin, dimcache_expr_changed, dimcache_init,
     dimcache_journal_stamp, dimcache_journal_try, dimcache_pin_release_cb, dimcache_readable, dimcache_same_storage,
     dimcache_type_sensitive, dimcache_unstable, index_loc_and_hash, journal_index, node_to_string, plain_scan,
     rel_meta, scan_expr,
@@ -15,7 +15,7 @@ use crate::plan::dim::registry::{
 use crate::plan::node::ca::{self, LocatorOp};
 use crate::plan::node::{pg_alloc_cx, pg_mcxt_create};
 use core::cell::Cell;
-use core::ptr;
+use core::ptr::{self, NonNull};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, PgNode};
 use sift_agg_vexpr::dim_cache::{
@@ -190,12 +190,12 @@ pub unsafe fn sift_dimcache_try(
         let np = sh.npay.max(0) as usize;
         if let Some(s) = plain_scan(ps.as_ptr().cast())? {
             let p0 = crate::plan::node::snapshot::plan_tree(a.plan, ptr::null_mut())?;
-            let sp0 = crate::plan::node::snapshot::plan_state(s.scan, false)?;
+            let sp0 = crate::plan::node::snapshot::plan_state(cache_ptr(s.scan).cast(), false)?;
             let sp_plan = crate::plan::node::snapshot::plan_tree(sp0.plan, ptr::null_mut())?;
-            let (Some(heap_r), Some(snap_r)) = (s.heap.as_ref(), snap) else {
+            let (Some(heap_r), Some(snap_r)) = (s.heap.map(|h| h.as_ref()), snap) else {
                 return Ok(ptr::null_mut());
             };
-            let fl_r = PgRef::<Node>::from_raw(s.filters.cast());
+            let fl_r = PgRef::<Node>::from_raw(cache_ptr(s.filters).cast());
             if dimcache_unstable(fl_r)?
                 || dimcache_unstable(PgRef::from_raw(p0.targets.cast()))?
                 || dimcache_unstable(PgRef::from_raw(sp_plan.targets.cast()))?
@@ -205,7 +205,7 @@ pub unsafe fn sift_dimcache_try(
             }
             let sp1 = crate::plan::node::snapshot::plan_details(sp0.plan)?;
             let scanrelid = sp1.scan_rel;
-            t.type_sensitive = dimcache_type_sensitive(PgRef::from_raw(s.filters.cast()))?;
+            t.type_sensitive = dimcache_type_sensitive(PgRef::from_raw(cache_ptr(s.filters).cast()))?;
             let mut kexprs = Vec::with_capacity(nk);
             for k in 0..nk {
                 let e = scan_expr(ps.as_ptr().cast(), xd.kcol[k])?;
@@ -243,8 +243,7 @@ pub unsafe fn sift_dimcache_try(
             t.expr_epoch = expr_epoch();
             t.type_epoch = type_epoch();
         }
-        let (raw, owned) = sift_pg_base::pg::mcxt::pg_own_box(mcx, *t)?;
-        (*raw)._owned = owned.cast();
+        let (raw, _) = sift_pg_base::pg::mcxt::pg_own_box(mcx, *t)?;
         Ok(raw)
     }
 }
@@ -292,43 +291,44 @@ pub unsafe fn sift_dimcache_find(
             let _ = if !t.stamps.is_empty() { multi_stamp(t)? } else { dimcache_journal_stamp(t)? };
             return Ok(false);
         }
+        let dim = (*found_ptr).dim.ok_or_else(|| SiftError::invariant("missing cached dimension"))?;
         {
             let found = &*found_ptr;
-            let dim_bytes = (*found.dim).bytes;
+            let dim_bytes = dim.as_ref().bytes;
             if dimcache_expr_changed(found, t) || dim_bytes > budget || !dimcache_same_storage(found, t)? {
                 let _ = if !t.stamps.is_empty() { multi_stamp(t)? } else { dimcache_journal_stamp(t)? };
                 return Ok(false);
             }
         }
-        let mcx = PgRef::from_raw(t.mcx).ok_or_else(|| SiftError::invalid("sift: null dimcache context"))?;
+        let mcx = PgRef::from_raw(cache_ptr(t.mcx)).ok_or_else(|| SiftError::invalid("sift: null dimcache context"))?;
         let pin = dimcache_ent_pin(&mut *found_ptr, mcx)?;
         let found = &*found_ptr;
         let ok =
             if !t.stamps.is_empty() { multi_readable(t, &found.stamps)? } else { dimcache_readable(t, &found.stamp)? };
         if !ok || found.dead || dimcache_expr_changed(found, t) {
-            dimcache_pin_release_cb(pin.cast());
+            dimcache_pin_release_cb(pin.as_ptr().cast());
             let _ = if !t.stamps.is_empty() { multi_stamp(t)? } else { dimcache_journal_stamp(t)? };
             return Ok(false);
         }
-        *out = *found.dim;
+        *out = *dim.as_ptr();
         if !(*out).matched.is_null() {
             let bytes = (usize::try_from((*out).nrows).unwrap_or(0).div_ceil(64)) * 8;
-            (*out).matched = pg_alloc_cx(t.mcx, bytes, 8, true)?.cast::<u64>();
+            (*out).matched = pg_alloc_cx(cache_ptr(t.mcx), bytes, 8, true)?.cast::<u64>();
         }
         Ok(true)
     }
 }
 pub fn dimcache_read_cx_res(t: &mut SiftDimTry) -> Result<*mut PgNode, SiftError> {
-    if t.rcx.is_null() {
-        t.rcx = pg_mcxt_create(4, t.mcx, c"sift cache dimension")?;
+    if t.rcx.is_none() {
+        t.rcx = NonNull::new(pg_mcxt_create(4, cache_ptr(t.mcx), c"sift cache dimension")?);
     }
-    Ok(t.rcx.cast())
+    Ok(cache_ptr(t.rcx).cast())
 }
 pub fn dimcache_ent_new(t: &SiftDimTry) -> Result<*mut DimEnt, SiftError> {
     unsafe {
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(t.rcx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cache_ptr(t.rcx));
         let res: Result<*mut DimEnt, SiftError> = (|| {
-            let rcx_ref = (!t.rcx.is_null()).then(|| McxtRef::from_raw(t.rcx));
+            let rcx_ref = t.rcx.map(|cx| McxtRef::from_raw(cx.as_ptr()));
             let mut e = Box::new(DimEnt::new(t.key.clone(), t.expr_epoch, t.type_epoch, rcx_ref));
             if !t.stamps.is_empty() {
                 e.stamps.reserve(t.stamps.len());
@@ -352,8 +352,7 @@ pub fn dimcache_ent_new(t: &SiftDimTry) -> Result<*mut DimEnt, SiftError> {
                 e.index_loc = t.index_loc;
                 e.stamp = t.stamp;
             }
-            let (raw, owned) = sift_pg_base::pg::mcxt::pg_own_box(t.rcx, *e)?;
-            (*raw)._owned = owned.cast();
+            let (raw, _) = sift_pg_base::pg::mcxt::pg_own_box(cache_ptr(t.rcx), *e)?;
             Ok(raw)
         })();
         drop(_old_mcxt);
@@ -367,7 +366,7 @@ pub fn dimcache_ent_publish(t: &SiftDimTry, e: &mut DimEnt) -> Result<bool, Sift
         if dimcache_expr_changed(e, t) {
             return Ok(false);
         }
-        let bytes = sift_cache_cx_bytes(e.cx);
+        let bytes = sift_cache_cx_bytes(cache_ptr(e.cx));
         if !sift_cache_room(bytes)? {
             return Ok(false);
         }
@@ -384,10 +383,10 @@ pub fn dimcache_ent_publish(t: &SiftDimTry, e: &mut DimEnt) -> Result<bool, Sift
         }
         e.used = sift_cache_tick();
         let cache_cx = CACHE_CX.with(Cell::get);
-        sift_cache_adopt_in(e.cx, cache_cx.cast::<HostMemCtx>())?;
+        sift_cache_adopt_in(cache_ptr(e.cx), cache_cx.cast::<HostMemCtx>())?;
         let committed = sift_cache_commit();
         if !matches!(committed, Ok(true)) {
-            sift_cache_adopt_in(e.cx, t.mcx)?;
+            sift_cache_adopt_in(cache_ptr(e.cx), cache_ptr(t.mcx))?;
             return committed;
         }
         let hashes: Vec<CDimHashPair> = if !e.stamps.is_empty() {
@@ -395,7 +394,13 @@ pub fn dimcache_ent_publish(t: &SiftDimTry, e: &mut DimEnt) -> Result<bool, Sift
         } else {
             vec![CDimHashPair { rel_hash: e.rel_hash, index_hash: e.index_hash }]
         };
-        dimcache_publish_inner(PgRef::from_raw(e_ptr.cast()), PgRef::from_raw(e.cx.cast()), &e.key, e.used, &hashes);
+        dimcache_publish_inner(
+            PgRef::from_raw(e_ptr.cast()),
+            PgRef::from_raw(cache_ptr(e.cx).cast()),
+            &e.key,
+            e.used,
+            &hashes,
+        );
         Ok(true)
     }
 }
@@ -411,14 +416,14 @@ pub unsafe fn sift_dimcache_keep(t_ptr: *mut SiftDimTry, dim: *const CSiftStarDi
             return Ok(false);
         }
         let e = dimcache_ent_new(t)?;
-        let dst =
-            pg_alloc_cx(t.rcx, size_of::<CSiftStarDim>(), align_of::<CSiftStarDim>(), false)?.cast::<CSiftStarDim>();
+        let dst = pg_alloc_cx(cache_ptr(t.rcx), size_of::<CSiftStarDim>(), align_of::<CSiftStarDim>(), false)?
+            .cast::<CSiftStarDim>();
         *dst = *dim;
-        (*e).dim = dst;
+        (*e).dim = NonNull::new(dst);
         if !dimcache_ent_publish(t, &mut *e)? {
             return Ok(false);
         }
-        let mcx = PgRef::from_raw(t.mcx).ok_or_else(|| SiftError::invalid("sift: null dimcache context"))?;
+        let mcx = PgRef::from_raw(cache_ptr(t.mcx)).ok_or_else(|| SiftError::invalid("sift: null dimcache context"))?;
         let _ = dimcache_ent_pin(&mut *e, mcx)?;
         Ok(true)
     }

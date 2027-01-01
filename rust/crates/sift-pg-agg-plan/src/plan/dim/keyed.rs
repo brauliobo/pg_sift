@@ -5,7 +5,7 @@ use crate::hooks::{
 };
 use crate::pg::NodeOpt;
 use crate::plan::dim::cache::{
-    DimEnt, DimPin, SiftDimTry, dimcache_ent_pin, dimcache_expr_changed, dimcache_journal_stamp,
+    DimEnt, DimPin, SiftDimTry, cache_ptr, dimcache_ent_pin, dimcache_expr_changed, dimcache_journal_stamp,
     dimcache_pin_release_cb, dimcache_readable, dimcache_same_storage,
 };
 use crate::plan::dim::keyed_driver::{CShmKeyedProbeKey, CShmKeyedProbeVal, CShmKeyedScope, CShmKeyedScopeKey};
@@ -14,7 +14,7 @@ use crate::plan::dim::registry::{expr_epoch, type_epoch};
 use crate::plan::host::client::slot_has_row;
 use crate::plan::node::{SIFT_FIB64, pg_mcxt_register};
 use core::ffi::c_void;
-use core::ptr;
+use core::ptr::{self, NonNull};
 use sift_abi::ffi::CSiftConnStamp;
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::dim_cache_keyed::{
@@ -41,8 +41,8 @@ pub(super) struct KeyedExec<'a> {
 pub struct RsKeyedDim<'a> {
     pub t: SiftDimTry,
     pub(super) exec: Option<KeyedExec<'a>>,
-    pub ent: *mut DimEnt,
-    pub pin: *mut DimPin,
+    pub ent: Option<NonNull<DimEnt>>,
+    pub pin: Option<NonNull<DimPin>>,
     pub local_cache: Option<Box<KeyedLocalCache>>,
     pub shm_gen: u64,
     pub shm_expr_epoch: u64,
@@ -108,8 +108,11 @@ unsafe extern "C" fn probe_abort_cb(arg: *mut c_void) {
             return;
         }
         let k = &*arg.cast::<RsKeyedDim<'_>>();
-        if k.dirty.get() && !k.pin.is_null() && !k.ent.is_null() {
-            (*k.ent).dead = true;
+        if k.dirty.get()
+            && k.pin.is_some()
+            && let Some(mut entry) = k.ent
+        {
+            entry.as_mut().dead = true;
         }
     }
 }
@@ -283,7 +286,7 @@ pub fn keyed_run_inner<'a>(k: &'a RsKeyedDim<'_>) -> Result<(NodeOpt<'a>, Option
             exec.key_slot.as_ptr().cast(),
             &mut slot
         ))?;
-        let skip_keep = !k.shm_active && !k.ent.is_null() && (*k.ent).dead;
+        let skip_keep = !k.shm_active && k.ent.is_some_and(|e| e.as_ref().dead);
         let row = if slot_has_row(slot.cast()) && !skip_keep {
             let (mut ptr, mut len) = (ptr::null(), 0u32);
             host_result!(sift_keyed_flatten(slot, exec.scratch.as_ptr(), &mut ptr, &mut len))?;
@@ -310,13 +313,15 @@ pub fn keyed_publish_guards(k: &RsKeyedDim<'_>) -> Result<Option<PublishGuards>,
     }))
 }
 pub fn keyed_close_fallback(k: &mut RsKeyedDim<'_>) -> Result<(), SiftError> {
-    if k.dirty.get() && !k.ent.is_null() {
+    if k.dirty.get()
+        && let Some(mut entry) = k.ent
+    {
         // SAFETY: `k.ent` is pinned or newly created for this keyed read.
-        let ent = unsafe { &mut *k.ent };
+        let ent = unsafe { entry.as_mut() };
         if !ent.dead {
             if dimcache_expr_changed(ent, &k.t) || !dimcache_readable(&k.t, &ent.stamp)? {
                 ent.dead = true;
-            } else if k.pin.is_null() {
+            } else if k.pin.is_none() {
                 let _ = dimcache_ent_publish(&k.t, ent)?;
             }
         }
@@ -375,17 +380,19 @@ pub fn keyed_fallback_open(k: &mut RsKeyedDim<'_>) -> Result<bool, SiftError> {
         if !e.is_null() && (*e).pins != 0 {
             return Ok(false);
         }
-        let mcx = PgRef::from_raw(k.t.mcx).ok_or_else(|| SiftError::invalid("sift: null keyed dim context"))?;
+        let mcx =
+            PgRef::from_raw(cache_ptr(k.t.mcx)).ok_or_else(|| SiftError::invalid("sift: null keyed dim context"))?;
         if !e.is_null() {
             let ent = &mut *e;
-            k.pin = dimcache_ent_pin(ent, mcx)?;
+            let pin = dimcache_ent_pin(ent, mcx)?;
+            k.pin = Some(pin);
             if dimcache_expr_changed(ent, &k.t)
                 || !dimcache_same_storage(ent, &k.t)?
                 || !dimcache_readable(&k.t, &ent.stamp)?
             {
                 ent.dead = true;
-                dimcache_pin_release_cb(k.pin.cast());
-                k.pin = ptr::null_mut();
+                dimcache_pin_release_cb(pin.as_ptr().cast());
+                k.pin = None;
                 e = ptr::null_mut();
             }
         }
@@ -398,10 +405,12 @@ pub fn keyed_fallback_open(k: &mut RsKeyedDim<'_>) -> Result<bool, SiftError> {
             }
             let rcx = dimcache_read_cx_res(&mut k.t)?;
             e = dimcache_ent_new(&k.t)?;
-            host_result!(sift_keyed_table(rcx.cast(), (&raw mut (*e).probes).cast()))?;
+            let mut probes = ptr::null_mut();
+            host_result!(sift_keyed_table(rcx.cast(), &mut probes))?;
+            (*e).probes = NonNull::new(probes.cast());
         }
-        k.ent = e;
-        pg_mcxt_register(k.t.mcx, probe_abort_cb, PgRef::from_raw(core::ptr::from_mut(k).cast()))?;
+        k.ent = NonNull::new(e);
+        pg_mcxt_register(cache_ptr(k.t.mcx), probe_abort_cb, PgRef::from_raw(core::ptr::from_mut(k).cast()))?;
         Ok(true)
     }
 }
@@ -483,9 +492,10 @@ pub fn keyed_local_probe_find<'a>(k: &'a RsKeyedDim<'_>, kbytes: &[u8]) -> Resul
     let (mut found, mut result) = (false, ptr::null_mut());
     // SAFETY: `k.ent` is pinned for this fallback keyed read and `kbytes` is the extracted key.
     unsafe {
-        let probes = (*k.ent).probes;
+        let probes =
+            k.ent.and_then(|e| e.as_ref().probes).ok_or_else(|| SiftError::invariant("missing keyed probes"))?;
         host_result!(sift_keyed_find(
-            probes.cast(),
+            probes.as_ptr().cast(),
             kbytes.as_ptr(),
             exec.hit_slot.as_ptr().cast(),
             &mut found,
@@ -501,23 +511,24 @@ pub fn keyed_local_probe_keep(k: &RsKeyedDim<'_>, kbytes: &[u8], rbytes: Option<
     };
     // SAFETY: `k.ent` is pinned for this fallback keyed read and `kbytes`/`rbytes` are valid slices.
     unsafe {
-        let e = &mut *k.ent;
-        let before = sift_cache_cx_bytes(e.cx);
+        let mut entry = k.ent.ok_or_else(|| SiftError::invariant("missing keyed entry"))?;
+        let e = entry.as_mut();
+        let before = sift_cache_cx_bytes(cache_ptr(e.cx));
         let limit = sift_cache_limit_bytes();
         if (kbytes.len() + rlen as usize) <= limit && before <= limit {
             k.dirty.set(true);
             host_result!(sift_keyed_insert(
-                e.probes.cast(),
-                e.cx.cast(),
+                cache_ptr(e.probes).cast(),
+                cache_ptr(e.cx).cast(),
                 kbytes.as_ptr(),
                 kbytes.len() as u32,
                 rptr,
                 rlen
             ))?;
-            let after = sift_cache_cx_bytes(e.cx);
+            let after = sift_cache_cx_bytes(cache_ptr(e.cx));
             if before != after {
-                if !k.pin.is_null() {
-                    sift_cache_resync_context(e.cx);
+                if k.pin.is_some() {
+                    sift_cache_resync_context(cache_ptr(e.cx));
                     e.dead = !sift_cache_commit()?;
                 } else {
                     e.dead = after > limit;
