@@ -10,18 +10,18 @@ use sift_pg_base::pg::pages::PgPages;
 ///
 /// # Safety
 /// As for [`PgPages::new`].
-pub(crate) unsafe fn f1_pages<'r>(rel: *mut HostRel) -> PgPages<'r> {
+pub(crate) unsafe fn f1_pages(rel: &HostRel) -> PgPages<'_> {
     // SAFETY: the caller keeps the promises of `new`.
-    unsafe { PgPages::new(RelHandle::from_raw(rel), refuse_page) }
+    unsafe { PgPages::new(RelHandle::from_raw(rel.as_ptr()), refuse_page) }
 }
 fn refuse_page(pages: &PgPages<'_>, at: PageAt, expected: Option<PageId>, found: SiftError) -> SiftError {
     let Some(id) = expected else {
         return found;
     };
-    let rel = pages.rel().as_raw();
+    // SAFETY: the source keeps its relation open.
+    let rel = unsafe { &*pages.rel().as_raw() };
     if id.generation != 0 && sift_f1c_recovery_in_progress() {
-        // SAFETY: the source keeps its relation open.
-        match sift_f1c_dir_has_page_try(unsafe { &*rel }, id.generation, id.kind, at.block.as_u32()) {
+        match sift_f1c_dir_has_page_try(rel, id.generation, id.kind, at.block.as_u32()) {
             Ok(true) => {}
             Ok(false) => {
                 let msg = "sift segment recycled during scan, retry".to_owned();
@@ -31,7 +31,7 @@ fn refuse_page(pages: &PgPages<'_>, at: PageAt, expected: Option<PageId>, found:
         }
     }
     match found.kind() {
-        SiftErrorKind::CorruptIndex { .. } => page_corrupt(unsafe { &*rel }, id.kind, found.damage_text().into_owned()),
+        SiftErrorKind::CorruptIndex { .. } => page_corrupt(rel, id.kind, found.damage_text().into_owned()),
         _ => found,
     }
 }

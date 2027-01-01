@@ -5,131 +5,70 @@ use crate::abi::ws::{
     srcfold_range_try,
 };
 use crate::common::invariant_err;
-use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::src_zone::SiftSrcPruneC;
 use crate::core::store_card::SiftSrcLeafC;
 use crate::reader::sift_f1_idx_colsource;
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::pg::mem::alloc_typed_in;
-#[inline]
-fn int_leaf(s: &SiftF1SrcC, slot: c_int) -> *const SiftSrcLeafC {
-    let l = s.col_leaf[slot as usize];
-    if l.is_null() {
-        return ptr::null();
-    }
-    let lr = unsafe { &*l };
-    if lr.wide || (lr.vtype != SCV_I32 && lr.vtype != SCV_I64) { ptr::null() } else { l }
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::zero::FromZeros;
+unsafe fn int_leaf(s: &SiftF1SrcC, slot: c_int) -> Option<&SiftSrcLeafC> {
+    let leaf = unsafe { s.col_leaf[slot as usize].as_ref() }?;
+    (!leaf.wide && matches!(leaf.vtype, SCV_I32 | SCV_I64)).then_some(leaf)
 }
-unsafe fn bound_entry(
-    l: &SiftSrcLeafC,
-    has_lo: bool,
-    lo: i64,
-    has_hi: bool,
-    hi: i64,
-    nvals: c_int,
-    vals: *const i64,
-) -> Result<SiftSrcPruneC, SiftError> {
-    unsafe {
-        let mut e = SiftSrcPruneC {
-            leaf: l.id,
-            lo: if has_lo { lo } else { i64::MIN },
-            hi: if has_hi { hi } else { i64::MAX },
-            nvals,
-            vals,
-            any: false,
-            nkids: 0,
-            kids: ptr::null(),
-            nulltest: 0,
-            strs: ptr::null_mut(),
-        };
-        if nvals == 0 && has_lo && has_hi && lo == hi {
-            let one = (pg_alloc(ptr::null_mut(), size_of::<i64>(), 8, false)?) as *mut i64;
-            *one = lo;
-            e.nvals = 1;
-            e.vals = one;
+fn bound_entry(cx: McxtRef<'_>, leaf: c_int, b: &SiftSrcBoundC, in_set: bool) -> Result<SiftSrcPruneC, SiftError> {
+    if in_set && b.isnull {
+        return Ok(SiftSrcPruneC { leaf, nulltest: SSN_ISNULL, ..Default::default() });
+    }
+    let mut entry = SiftSrcPruneC {
+        leaf,
+        lo: if b.has_lo { b.lo } else { i64::MIN },
+        hi: if b.has_hi { b.hi } else { i64::MAX },
+        ..Default::default()
+    };
+    if !in_set {
+        entry.nvals = b.nvals;
+        entry.vals = b.vals;
+    }
+    if entry.nvals == 0 && b.has_lo && b.has_hi && b.lo == b.hi {
+        entry.nvals = 1;
+        entry.vals = cx.alloc(b.lo)?;
+    }
+    Ok(entry)
+}
+unsafe fn set_entry(s: &SiftF1SrcC, cx: McxtRef<'_>, set: c_int) -> Result<Option<SiftSrcPruneC>, SiftError> {
+    let nranges = unsafe { sift_srcfold_nranges(s.quals.cast(), set) };
+    if nranges <= 0 {
+        return Ok(None);
+    }
+    let kids = cx.alloc_zeroed_slice::<SiftSrcPruneC>(nranges as usize)?;
+    for (i, kid) in kids.iter_mut().enumerate() {
+        let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = FromZeros::new_zeroed();
+        let nb = unsafe { srcfold_range_try(s.quals.cast(), set, i as c_int, bounds.as_mut_ptr()) }?;
+        if nb <= 0 {
+            return Ok(None);
         }
-        Ok(e)
-    }
-}
-unsafe fn set_entry(
-    s: *const SiftF1SrcC,
-    quals: *const sift_abi::handles::SiftAggVexpr,
-    set: c_int,
-    out: &mut SiftSrcPruneC,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let nranges = sift_srcfold_nranges(quals, set);
-        let kids = alloc_typed_in::<SiftSrcPruneC>(ptr::null_mut(), nranges.max(1) as usize, false)?;
-        for i in 0..nranges {
-            let mut bd: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = sift_pg_base::zero::FromZeros::new_zeroed();
-            let nb = srcfold_range_try(quals.cast(), set, i, bd.as_mut_ptr())?;
-            let ands = alloc_typed_in::<SiftSrcPruneC>(ptr::null_mut(), nb.max(1) as usize, false)?;
-            let mut n: c_int = 0;
-            for b in bd.iter().take(nb.max(0) as usize) {
-                let l = int_leaf(&*s, b.slot);
-                if !l.is_null() {
-                    let lr = &*l;
-                    let item = if b.isnull {
-                        SiftSrcPruneC {
-                            leaf: lr.id,
-                            lo: 0,
-                            hi: 0,
-                            nvals: 0,
-                            vals: ptr::null(),
-                            any: false,
-                            nkids: 0,
-                            kids: ptr::null(),
-                            nulltest: SSN_ISNULL,
-                            strs: ptr::null_mut(),
-                        }
-                    } else {
-                        bound_entry(lr, b.has_lo, b.lo, b.has_hi, b.hi, 0, ptr::null())?
-                    };
-                    *ands.add(n as usize) = item;
-                    n += 1;
-                }
+        let ands = cx.alloc_zeroed_slice::<SiftSrcPruneC>(nb as usize)?;
+        let mut n = 0;
+        for b in bounds.iter().take(ands.len()) {
+            if let Some(l) = unsafe { int_leaf(s, b.slot) } {
+                ands[n] = bound_entry(cx, l.id, b, true)?;
+                n += 1;
             }
-            if n == 0 {
-                return Ok(false);
-            }
-            *kids.add(i as usize) = if n == 1 {
-                *ands
-            } else {
-                SiftSrcPruneC {
-                    leaf: 0,
-                    lo: 0,
-                    hi: 0,
-                    nvals: 0,
-                    vals: ptr::null(),
-                    any: false,
-                    nkids: n,
-                    kids: ands,
-                    nulltest: 0,
-                    strs: ptr::null_mut(),
-                }
-            };
         }
-        *out = SiftSrcPruneC {
-            leaf: 0,
-            lo: 0,
-            hi: 0,
-            nvals: 0,
-            vals: ptr::null(),
-            any: true,
-            nkids: nranges,
-            kids,
-            nulltest: 0,
-            strs: ptr::null_mut(),
+        *kid = match n {
+            0 => return Ok(None),
+            1 => ands[0],
+            _ => SiftSrcPruneC { nkids: n as c_int, kids: ands.as_ptr(), ..Default::default() },
         };
-        Ok(nranges > 0)
     }
+    Ok(Some(SiftSrcPruneC { any: true, nkids: nranges, kids: kids.as_ptr(), ..Default::default() }))
 }
-fn bind_bound(s: &mut SiftF1SrcC, scan: &SiftF1ScanC) {
+unsafe fn bind_bound(s: &SiftF1SrcC, scan: &SiftF1ScanC) {
     unsafe {
         let lay = &*s.lay;
-        for l in sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves.max(0) as usize) {
+        for l in opt_slice(lay.leaf, lay.nleaves.max(0) as usize) {
             if l.attno == scan.bound_att
                 && l.parent < 0
                 && l.path.is_null()
@@ -144,45 +83,38 @@ fn bind_bound(s: &mut SiftF1SrcC, scan: &SiftF1ScanC) {
         }
     }
 }
-pub(crate) unsafe fn f1_src_prune_begin_impl(s: *mut SiftF1SrcC, scan: &SiftF1ScanC) -> Result<(), SiftError> {
+pub(crate) unsafe fn f1_src_prune_begin_impl(sp: &mut SiftF1SrcC, scan: &SiftF1ScanC) -> Result<(), SiftError> {
     unsafe {
-        let sp = &mut *s;
-        let (rd, src, quals, is_table) = (sp.reader(), sp.src, sp.quals as *const u8, sp.r#in.is_table);
-        let nsb = rd_nsb_try(rd, src)?;
-        let cap = SIFT_SRC_MAX_BOUNDS + SIFT_SRC_MAX_SETS + (scan.nprunes.max(0) as usize);
-        let prune = alloc_typed_in::<SiftSrcPruneC>(ptr::null_mut(), cap.max(1), true)?;
-        let prune_sl = sift_pg_base::guard::opt_slice_mut(prune, cap);
-        let mut bound: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut nb: c_int = 0;
-        if !quals.is_null() {
-            nb = srcfold_bounds_try(quals.cast(), bound.as_mut_ptr())?;
-        }
-        let mut np: usize = 0;
-        for b in bound.iter().take(nb.max(0) as usize) {
-            let l = int_leaf(sp, b.slot);
-            if !l.is_null() {
-                prune_sl[np] = bound_entry(&*l, b.has_lo, b.lo, b.has_hi, b.hi, b.nvals, b.vals)?;
-                np += 1;
+        let cx = McxtRef::from_raw(sp.cx);
+        let nsb = rd_nsb_try(sp.reader(), sp.src)?;
+        let cap = SIFT_SRC_MAX_BOUNDS + SIFT_SRC_MAX_SETS + scan.nprunes.max(0) as usize;
+        let prune = cx.alloc_zeroed_slice::<SiftSrcPruneC>(cap)?;
+        let mut np = 0;
+        if !sp.quals.is_null() {
+            let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = FromZeros::new_zeroed();
+            let nb = srcfold_bounds_try(sp.quals.cast(), bounds.as_mut_ptr())?;
+            for b in bounds.iter().take(nb.max(0) as usize) {
+                if let Some(l) = int_leaf(sp, b.slot) {
+                    prune[np] = bound_entry(cx, l.id, b, false)?;
+                    np += 1;
+                }
             }
-        }
-        if !quals.is_null() {
-            let nsets = sift_srcfold_nsets(quals.cast());
-            for i in 0..nsets {
-                if set_entry(sp, quals.cast(), i, &mut prune_sl[np])? {
+            for i in 0..sift_srcfold_nsets(sp.quals.cast()) {
+                if let Some(entry) = set_entry(sp, cx, i)? {
+                    prune[np] = entry;
                     np += 1;
                 }
             }
         }
-        if !is_table {
-            for &pr in sift_pg_base::guard::opt_slice(scan.prunes, scan.nprunes.max(0) as usize) {
-                prune_sl[np] = pr;
-                np += 1;
-            }
+        if !sp.r#in.is_table {
+            let extra = opt_slice(scan.prunes, scan.nprunes.max(0) as usize);
+            prune[np..np + extra.len()].copy_from_slice(extra);
+            np += extra.len();
             if !scan.bound.is_null() {
                 bind_bound(sp, scan);
             }
         }
-        sp.prune = prune as *const SiftSrcPruneC;
+        sp.prune = prune.as_ptr();
         sp.nprune = np as c_int;
         let (sb_lo, sb_hi) = if scan.range.is_null() {
             (0, nsb)
@@ -190,16 +122,15 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(s: *mut SiftF1SrcC, scan: &SiftF1Sc
             let r = &*scan.range;
             (r.sb_lo, r.sb_hi.min(nsb))
         };
-        rd_begin_try(rd, src, sb_lo, sb_hi, prune, np as c_int)
+        rd_begin_try(sp.reader(), sp.src, sb_lo, sb_hi, sp.prune, sp.nprune)
     }
 }
 pub(crate) unsafe fn f1_source_range_impl(
-    s: *mut SiftF1SrcC,
+    sp: &SiftF1SrcC,
     range: &SiftF1RangeC,
     cube: *const c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sp = &*s;
         if range.view != sp.view || cube != sp.cube || sp.in_unit {
             let indexoid = sp.r#in.indexoid;
             return Err(invariant_err(format!(
@@ -209,11 +140,4 @@ pub(crate) unsafe fn f1_source_range_impl(
         let nsb = rd_nsb_try(sp.reader(), sp.src)?;
         rd_begin_try(sp.reader(), sp.src, range.sb_lo, range.sb_hi.min(nsb), sp.prune, sp.nprune)
     }
-}
-pub(crate) unsafe fn sift_rs_f1_source_range(
-    base: *mut u8,
-    range: *const SiftF1RangeC,
-    cube: *const c_void,
-) -> Result<(), SiftError> {
-    unsafe { f1_source_range_impl(base.cast(), &*range, cube) }
 }

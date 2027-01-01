@@ -101,12 +101,6 @@ pub(crate) fn elements_in_layout(lay: &SiftSrcLayoutC, spec: &SiftF1ElemSpecC) -
                 .is_some_and(|l| l.parent == spec.group_leaf && child_holds(l, spec.child_type[c], spec.child_kind[c]))
         })
 }
-pub unsafe fn sift_f1_source_units(base: *const SiftF1SrcC) -> u64 {
-    if base.is_null() {
-        return 0;
-    }
-    unsafe { (*base).units_read }
-}
 pub unsafe extern "C" fn sift_f1_source_elems(base: *mut c_void) -> *const *const SiftF1ElemBatchC {
     if base.is_null() {
         return ptr::null();
@@ -152,13 +146,8 @@ pub(crate) unsafe fn f1_elems_unit_impl(
         Ok(())
     }
 }
-unsafe fn range_overflows(ovf: *const u64, from: u32, to: u32) -> bool {
-    if ovf.is_null() {
-        return false;
-    }
-    let nw = to.div_ceil(64) as usize;
-    let words = unsafe { opt_slice(ovf, nw) };
-    for w in (from >> 6)..(nw as u32) {
+fn range_overflows(words: &[u64], from: u32, to: u32) -> bool {
+    for w in (from >> 6)..words.len() as u32 {
         let lo = from.max(w << 6);
         let bits = words[w as usize] >> (lo & 63);
         if bits != 0 && bits.trailing_zeros() < to - lo {
@@ -167,8 +156,8 @@ unsafe fn range_overflows(ovf: *const u64, from: u32, to: u32) -> bool {
     }
     false
 }
-unsafe fn range_has_null(isnull: *const u8, from: u32, to: u32) -> bool {
-    !isnull.is_null() && unsafe { opt_slice(isnull, to as usize) }[from as usize..to as usize].iter().any(|&b| b != 0)
+fn range_has_null(flags: &[u8], from: u32) -> bool {
+    !flags.is_empty() && flags[from as usize..].iter().any(|&b| b != 0)
 }
 fn range_int_inexact(v: &SiftSrcVecC, bits: u8, from: u32, to: u32) -> bool {
     if bits == 0 {
@@ -186,7 +175,7 @@ fn range_int_inexact(v: &SiftSrcVecC, bits: u8, from: u32, to: u32) -> bool {
     }
     false
 }
-unsafe fn row_held(e: &SiftF1ElemsC, group: &SiftSrcVecC, child: &[*const SiftSrcVecC], o: u32) -> bool {
+unsafe fn row_held(e: &SiftF1ElemsC, group: &SiftSrcVecC, child: &[&SiftSrcVecC], o: u32) -> bool {
     unsafe {
         let oi = o as usize;
         if !group.isnull.is_null() && opt_slice(group.isnull, oi + 1)[oi] != 0 {
@@ -197,10 +186,10 @@ unsafe fn row_held(e: &SiftF1ElemsC, group: &SiftSrcVecC, child: &[*const SiftSr
         }
         let eoff = opt_slice(group.eoff, oi + 2);
         let (e0, e1) = (eoff[oi], eoff[oi + 1]);
-        for (c, &cptr) in child.iter().enumerate().take(e.spec.nchild as usize) {
-            let cv = &*cptr;
-            if range_overflows(cv.ovf, e0, e1)
-                || ((e.spec.child_kind[c] || e.spec.child_null_raises[c]) && range_has_null(cv.isnull, e0, e1))
+        for (c, &cv) in child.iter().enumerate() {
+            if range_overflows(opt_slice(cv.ovf, e1.div_ceil(64) as usize), e0, e1)
+                || ((e.spec.child_kind[c] || e.spec.child_null_raises[c])
+                    && range_has_null(opt_slice(cv.isnull, e1 as usize), e0))
                 || range_int_inexact(cv, e.spec.child_int_bits[c], e0, e1)
             {
                 return false;
@@ -208,10 +197,7 @@ unsafe fn row_held(e: &SiftF1ElemsC, group: &SiftSrcVecC, child: &[*const SiftSr
         }
         if e.spec.objects {
             for el in (e0 as usize)..(e1 as usize) {
-                let empty = child.iter().take(e.spec.nchild as usize).all(|&cptr| {
-                    let cv = &*cptr;
-                    !cv.isnull.is_null() && opt_slice(cv.isnull, e1 as usize)[el] != 0
-                });
+                let empty = child.iter().all(|&cv| !cv.isnull.is_null() && opt_slice(cv.isnull, e1 as usize)[el] != 0);
                 if empty {
                     return false;
                 }
@@ -323,7 +309,7 @@ unsafe fn put_image(
 unsafe fn elems_batch(
     e: &mut SiftF1ElemsC,
     group: &SiftSrcVecC,
-    child: &[*const SiftSrcVecC],
+    child: &[&SiftSrcVecC],
     ords: &[u32],
     mask: *const u64,
     cx: McxtRef<'_>,
@@ -414,7 +400,7 @@ unsafe fn elems_batch(
                     let (e0, cnt) = (eoff[oi], eoff[oi + 1] - eoff[oi]);
                     let at = e.offsets[j];
                     for c in 0..nchild {
-                        let cv = &*child[c];
+                        let cv = child[c];
                         let cv_nulls = opt_slice(cv.isnull, (e0 + cnt) as usize);
                         for k in 0..cnt {
                             let src = e0 + k;
@@ -443,17 +429,13 @@ unsafe fn elems_batch(
         Ok(&e.out as *const SiftF1ElemBatchC)
     }
 }
-pub(crate) unsafe fn f1_src_fill_elems_impl(s: *mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError> {
+pub(crate) unsafe fn f1_src_fill_elems_impl(sp: &mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError> {
     unsafe {
-        let sp = &mut *s;
         let (nelem, batch_cx) = (sp.nelem as usize, McxtRef::from_raw(sp.batch_cx));
-        let mut child = [ptr::null::<SiftSrcVecC>(); SIFT_F1_MAX_ELEM_COLS];
         for a in 0..nelem {
             let se = sp.elem[a];
             let nchild = se.nchild as usize;
-            for (c, slot) in child.iter_mut().enumerate().take(nchild) {
-                *slot = &sp.read_vec[se.child[c] as usize];
-            }
+            let child = se.child.map(|slot| &sp.read_vec[slot as usize]);
             let batch_ptr = elems_batch(
                 &mut *(se.elems as *mut SiftF1ElemsC),
                 &sp.read_vec[se.group as usize],

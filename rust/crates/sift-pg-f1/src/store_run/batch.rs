@@ -556,7 +556,7 @@ pub unsafe extern "C" fn sift_rs_f1_next(
                     continue;
                 }
                 crate::engine::pg::src_jsonb::sift_cpg_src_fill_heap_rows(sp, out, !docs_before_quals)?;
-                f1_src_fill_elems_impl(ptr::from_mut(sp).cast(), out)?;
+                f1_src_fill_elems_impl(sp, out)?;
                 *got_out = true;
                 return Ok(());
             }
@@ -578,15 +578,13 @@ pub(crate) unsafe fn sift_rs_f1_src_fetch(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_f1_granules(base: *mut c_void, out: *mut SiftAggGranCountsC) -> Result<(), SiftError> {
+pub(crate) unsafe fn sift_rs_f1_granules(sp: &SiftF1SrcC, o: &mut SiftAggGranCountsC) -> Result<(), SiftError> {
     unsafe {
-        let sp = &*base.cast::<SiftF1SrcC>();
-        let o = &mut *out;
         o.read += sp.units_read;
         o.pruned_search += sp.units_search;
         o.bridge_rows += sp.rows_bridge;
         o.rows += sp.rows_read;
         o.reread += sp.rows_reread;
-        crate::leaf::pg::reader_pruned(sp.reader(), sp.src.cast(), out.cast())
+        crate::leaf::pg::reader_pruned(sp.reader(), sp.src.cast(), ptr::from_mut(o).cast())
     }
 }

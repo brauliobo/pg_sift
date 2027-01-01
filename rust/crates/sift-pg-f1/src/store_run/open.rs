@@ -7,26 +7,24 @@ pub(crate) unsafe fn sift_rs_f1_close(base: *mut u8) -> Result<(), SiftError> {
     unsafe { f1_close_pg_try(base.cast()) }
 }
 pub(crate) unsafe fn sift_rs_f1_open_reader(
-    s: *mut SiftF1SrcC,
-    range: *const SiftF1RangeC,
-    out: *mut *mut c_void,
+    sp: &SiftF1SrcC,
+    range: Option<&SiftF1RangeC>,
+    out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sp = &*s;
-        let (is_table, rd, rels, snap, cx, quals) =
-            (sp.r#in.is_table, sp.reader(), sp.rels, sp.snap, sp.cx, sp.quals as *const u8);
-        let view = if range.is_null() { ptr::null() } else { (*range).view };
-        if is_table {
+        let (rd, rels, snap, cx) = (sp.reader(), sp.rels, sp.snap, sp.cx);
+        let view = range.map_or(ptr::null(), |r| r.view);
+        if sp.r#in.is_table {
             *out = rd_open_try(rd, rels.heap, ptr::null_mut(), snap, cx, view)?;
             return Ok(());
         }
         let mut bounds: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut nbound: c_int = 0;
-        if !quals.is_null() && range.is_null() {
-            nbound = srcfold_bounds_try(quals.cast(), bounds.as_mut_ptr())?;
+        if !sp.quals.is_null() && range.is_none() {
+            nbound = srcfold_bounds_try(sp.quals.cast(), bounds.as_mut_ptr())?;
         }
         let mut keys: SiftKeyRangeC = sift_pg_base::zero::FromZeros::new_zeroed();
-        let has_keys = nbound > 0 && open_reader_key_range_try(rels.rel, bounds.as_ptr(), nbound, s, &mut keys)?;
+        let has_keys = nbound > 0 && open_reader_key_range_try(rels.rel, bounds.as_ptr(), nbound, sp, &mut keys)?;
         let keys_ptr = if has_keys { ptr::from_ref(&keys) } else { ptr::null() };
         *out = f1_idx_open_keys_impl(rels.heap, rels.rel, snap, cx, view, keys_ptr)?;
         Ok(())
@@ -279,13 +277,13 @@ unsafe fn bind_elems(sp: &mut SiftF1SrcC, spec: &[SiftF1ElemSpecC], n: c_int) ->
 pub(crate) unsafe fn f1_source_open_impl(
     parent: McxtRef<'_>,
     snap: *mut sift_abi::HostSnap,
-    in_ptr: *const SiftAggInputC,
+    input: &SiftAggInputC,
     quals: *const sift_pg_agg_exec::abi::agg::CSiftAggVexpr,
-    scan_ptr: *const SiftF1ScanC,
+    scan: Option<&SiftF1ScanC>,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let none: SiftF1ScanC = sift_pg_base::zero::FromZeros::new_zeroed();
-        let scan = if scan_ptr.is_null() { &none } else { &*scan_ptr };
+        let scan = scan.unwrap_or(&none);
         let cx = host_out(ptr::null_mut(), |output, err| {
             allocset_create(parent.as_ptr(), c"sift f1 source".as_ptr(), output, err)
         })?;
@@ -301,7 +299,7 @@ pub(crate) unsafe fn f1_source_open_impl(
             sp.cx = cx;
             sp.unit_cx = unit_cx;
             sp.batch_cx = batch_cx;
-            sift_pg_base::guard::copy_opt(in_ptr, &mut sp.r#in, 1);
+            sp.r#in = *input;
             sp.snap = snap;
             sp.cube = scan.cube;
             sp.tid_range = scan.tid_range;
@@ -335,7 +333,7 @@ pub(crate) unsafe fn f1_source_open_impl(
             if !scan.elems.is_null() {
                 rd_elems(rd, src, scan.elems);
             }
-            f1_src_prune_begin_impl(ptr::from_mut(sp).cast(), scan)?;
+            f1_src_prune_begin_impl(sp, scan)?;
             Ok(())
         })();
         drop(_old_mcxt);
@@ -354,7 +352,7 @@ pub unsafe extern "C" fn sift_rs_f1_source_open(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
-        let s = unsafe { f1_source_open_impl(McxtRef::from_raw(parent), snap, in_ptr.cast(), quals, scan)? };
+        let s = unsafe { f1_source_open_impl(McxtRef::from_raw(parent), snap, &*in_ptr.cast(), quals, scan.as_ref())? };
         unsafe { *out = s.cast() };
         Ok(())
     };
@@ -379,7 +377,7 @@ pub unsafe extern "C" fn sift_rs_f1_open(
             let mut cx = ptr::null_mut();
             let mut snap = ptr::null_mut();
             f1_open_estate(estate, &mut cx, &mut snap);
-            let s = f1_source_open_impl(McxtRef::from_raw(cx), snap, in_ptr.cast(), quals, ptr::null())?;
+            let s = f1_source_open_impl(McxtRef::from_raw(cx), snap, &*in_ptr.cast(), quals, None)?;
             *out = s.cast();
             Ok(())
         };
