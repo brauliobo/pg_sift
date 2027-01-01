@@ -89,6 +89,7 @@
 8	fn	sift_mem_delete_release
 8	fn	sift_meta_resolve_minor
 6	fn	sift_mops_open_maintain
+11	fn	sift_mops_vacuumcleanup
 8	fn	sift_pin_cache_drop_if
 10	fn	sift_progress_build_rows
 4	fn	sift_progress_detach

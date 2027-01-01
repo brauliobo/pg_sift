@@ -233,7 +233,6 @@
 9	fn	agg_class
 5	fn	anchor_sane
 13	fn	append
-6	fn	blk_read_inner
 5	fn	bulk_run_end_inner
 19	fn	c_part_to_derived
 2	fn	card_lane
@@ -273,7 +272,7 @@
 5	fn	fills_last_page
 2	fn	find
 3	fn	find_entry
-3	fn	finish_sink
+2	fn	finish_sink
 2	fn	fmt
 3	fn	from
 16	fn	from
@@ -333,6 +332,7 @@
 8	fn	point_decode_scalar
 6	fn	policy_row_by_id
 3	fn	pred_nleaves
+6	fn	pred_row
 3	fn	prefetch_advance
 3	fn	prefetch_morsel
 11	fn	probe_tid
@@ -368,13 +368,8 @@
 3	fn	scan_init_read_page
 8	fn	scan_lazy_granule_load
 22	fn	scan_part_dicts_answer
-14	fn	scan_pinned_frontier
-11	fn	scan_point
-15	fn	scan_slab
-3	fn	scan_slab_bridge
-11	fn	scan_stride_mask
-12	fn	scan_zones_exclude
-13	fn	scan_zones_exclude_part
+8	fn	scan_seed_filter
+15	fn	scan_zones_exclude
 4	fn	set_tid
 2	fn	sfbs_blk_cache_evict_all_cb
 10	fn	sift_cdi_remap_load
@@ -413,6 +408,7 @@
 9	fn	sift_f2_rel_cut
 8	fn	sift_f2_scan_pin
 10	fn	sift_f2_slab_wanted
+4	fn	sift_f2_store_morsel_set_cdview
 12	fn	sift_f2_try_settled_manifest
 21	fn	sift_f2d_mf_read_parts_try
 8	fn	sift_f2d_mf_write_image_try
@@ -479,7 +475,6 @@
 11	fn	sift_scope_base_bins_write
 11	fn	sift_scope_list_meas_write
 3	fn	sift_scope_router_wants
-9	fn	sift_skip_open
 3	fn	sift_store_mvcc
 10	fn	sift_tier_obj_parse_header
 9	fn	sift_tier_obj_parse_tail
@@ -488,13 +483,11 @@
 12	fn	sift_transform_part_blocks
 6	fn	sift_transform_root_free
 2	fn	sift_vis_part_inserts_settled
-5	fn	sift_vm_dirty_overlaps
-4	fn	sift_vm_dirty_overlaps_bloom
+3	fn	sift_vm_dirty_overlaps_bloom
 4	fn	slab_error
 2	fn	slab_put
 4	fn	slice_prefix_len
-4	fn	spec_int_keys
-8	fn	spec_int_keys
+5	fn	spec_int_keys
 2	fn	stages_at_sub
 5	fn	stor_mcxt_alloc_zero
 5	fn	strs_borrow_raw
@@ -530,6 +523,7 @@
 26	fn	wire_layout_buf
 27	fn	with_cached_section
 4	fn	with_victim
+16	fn	zone_admits
 1	sql	Set hot_standby_feedback = on, or keep sift.standby_conflict
 1	sql	Set hot_standby_feedback = on, or keep sift.standby_conflict
 5	struct	AnchorMemo
@@ -718,7 +712,6 @@
 20	struct	WriteDeletes
 1	text	A dictionary code % is past the % strings of its dictionary.
 1	text	A granule does not start with its header.
-1	text	A link names the invalid block number %.
 1	text	A link names the invalid block number %.
 1	text	A lookup preaggregate part has no list header.
 1	text	A page needs an exclusive lock to change.

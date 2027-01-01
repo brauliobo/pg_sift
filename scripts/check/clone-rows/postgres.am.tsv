@@ -41,8 +41,6 @@
 12	struct	RelationInfo
 5	struct	ScopeColumn
 6	struct	ScopeSrcC
-8	struct	SiftF2PgIo
-8	struct	SiftF2PgIo
 6	struct	SiftScopeFillHead
 6	struct	SpecView
 8	struct	TrackTriggerEventC
@@ -57,6 +55,7 @@
 1	text	sift index \"%\": a change of block % was refused
 1	text	sift test: the merge stops before the segments replace the o
 1	text	sift test: the merge stops before the segments replace the o
+1	text	sift: rowlock spill read failed during abort; falling back t
 1	text	sift: the update of a name failed
 1	text	sift: the update of a name failed
 1	text	sift_col index \"%\" has a scope, which sift.col_format_mino

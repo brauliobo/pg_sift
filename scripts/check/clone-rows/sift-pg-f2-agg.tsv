@@ -1,4 +1,6 @@
+12	block	batch_finish
 8	block	begin_granule
+9	block	bind_cubes
 11	block	try_combine_month_day_rs
 10	block	two_preagg_put_ext_keys
 11	block	two_preagg_shared_dist_get
@@ -32,8 +34,6 @@
 1	const	SIFT_PDIST_DICT_BM
 1	const	SIFT_PM_IS_FLOAT
 1	const	SIFT_PM_SUM_NEG_ZERO
-1	const	SIFT_PPASS_FULL
-1	const	SIFT_PPASS_NONE
 1	const	SIFT_PREAGG_FILTERED_CELL_SHARE
 1	const	SIFT_PREAGG_SKETCH_VERSION
 1	const	SIFT_PREAGG_V2_PACKED_VERSION
@@ -69,20 +69,16 @@
 4	fn	ask_index
 9	fn	batch_start
 5	fn	bound_upper
-8	fn	cells_flush
-2	fn	col_def_array_image
 3	fn	col_def_value_lanes
 5	fn	col_def_value_lanes
 3	fn	collation_eq_ok
 7	fn	collect_fused_arms
 19	fn	compare_qual
 6	fn	conn_stamp_apply_cert
+9	fn	cost_facts
 14	fn	cube_info
 4	fn	day_is_month_end
-3	fn	deconstruct_arr_pg
 11	fn	default
-11	fn	default
-11	fn	dict_lookup_code
 5	fn	distinct_f64_bits
 2	fn	dvd_part_takes
 11	fn	empty
@@ -93,18 +89,18 @@
 9	fn	fcol_dim
 7	fn	fmix64
 9	fn	fold_cell_count_only
+2	fn	from_meta
 14	fn	get_or_open_lookup_cache
-7	fn	gran_tids
+8	fn	gran_tids
 3	fn	hist_span_days
 8	fn	install
-12	fn	int_dim_pred
+13	fn	int_dim_pred
 5	fn	leaf
 3	fn	lookup_row_mult_dim
 24	fn	map_live_budget_rejects_rs
 10	fn	map_physical_cost
-11	fn	mem_jb_payload_member
-9	fn	member_raise_expr_impl
-22	fn	merge_dist
+12	fn	member_raise_expr_impl
+20	fn	merge_dist
 7	fn	mix64
 7	fn	mix64
 9	fn	pag_date_month
@@ -113,14 +109,14 @@
 4	fn	partentry_bounds_time0
 1	fn	partentry_l0_blk
 3	fn	pdel_may_hit
-3	fn	pg_bms_next
 4	fn	plan_op_note_oid
+3	fn	pp_delta_close
 3	fn	pp_derived_ledger_read
 3	fn	pp_derived_plan_base_oid
 5	fn	pp_expr_element_type
 9	fn	pp_expr_predicate_implied_by
-5	fn	pp_f2_store_open_owner
-5	fn	pp_get_rel_name
+2	fn	pp_f2_store_open_owner
+2	fn	pp_get_rel_name
 3	fn	pp_index_open
 3	fn	pp_lookup_relid
 9	fn	pp_preagg_cost_synopsis_read_meta
@@ -131,6 +127,9 @@
 4	fn	pp_stat_add
 3	fn	pp_table_open
 3	fn	preagg_dv_current
+8	fn	prep_cell
+9	fn	ps_collect_varattnos
+11	fn	ps_pred_implied_by
 8	fn	push_front
 2	fn	rfl_eq
 6	fn	scan_slot_raising_cb
@@ -143,37 +142,27 @@
 19	fn	sift_agg_fold_begin
 14	fn	sift_agg_map_dim_emit_prep
 2	fn	sift_agg_map_dim_kdim_next
-16	fn	sift_agg_preagg_cover
 3	fn	sift_agg_preagg_cube_has_month_dim
+5	fn	sift_agg_preagg_dist_to
 5	fn	sift_agg_preagg_find_dim_kind
 9	fn	sift_agg_proj_plan_rest_rows
-14	fn	sift_col_delta_patch_next
-12	fn	sift_f2_agg_ensure_col_leaves
 6	fn	sift_f2_call_sink
-8	fn	sift_f2_part_dicts_answer
-11	fn	sift_f2_scan_sink_maybe
+9	fn	sift_f2_part_dicts_answer
+18	fn	sift_f2_scan_sink_maybe
 10	fn	sift_f2_store_par_stream
-22	fn	sift_f2_table_datum
-10	fn	sift_f2as_pg_agg_scan_set_bound
 13	fn	sift_f2as_pg_call_chunk_fn
 12	fn	sift_f2as_pg_par_ref_unpack
 18	fn	sift_f2as_pg_part_key_marks
-16	fn	sift_f2as_pg_pin_exc
 4	fn	sift_f2as_pg_tupdesc_byval
 5	fn	sift_f2e_pg_card_shm_attach
 10	fn	sift_f2e_pg_cells_line_acc
-9	fn	sift_f2e_pg_cells_star_dim_info
-5	fn	sift_f2e_pg_decode_keyp
-6	fn	sift_f2e_pg_decode_payloads
-11	fn	sift_f2e_pg_gran_hdr_chunk_no_overflow
 3	fn	sift_f2e_pg_group_merge_count
-5	fn	sift_f2e_pg_patch_agg_at
 11	fn	sift_f2e_pg_pin_range_zone
 9	fn	sift_f2e_pg_pin_zones
-4	fn	sift_f2pg_two_cache_close
+3	fn	sift_f2pg_two_cache_close
 5	fn	sift_f2pg_two_col_def_is_wide
 6	fn	sift_f2pg_two_derived_open_query
-5	fn	sift_f2pg_two_make_slot
+2	fn	sift_f2pg_two_make_slot
 7	fn	sift_f2pg_two_open_eev
 9	fn	sift_f2pg_two_part_dict_load
 9	fn	sift_f2pg_two_rdep_check
@@ -182,12 +171,14 @@
 10	fn	sift_f2pg_two_stored_candidates
 6	fn	sift_f2pg_two_stored_elem_record
 13	fn	sift_f2pg_two_stored_open
+8	fn	sift_f2pg_two_type_info
 6	fn	sift_pg_map_cell_counts_read
 10	fn	sift_pg_map_dead_baked
 6	fn	sift_pg_map_derived_list_granule_current
 8	fn	sift_pg_map_dist_values
 9	fn	sift_pg_map_elem_cells_ok_f2
 10	fn	sift_pg_map_elem_eval
+3	fn	sift_pg_map_elem_eval_open
 8	fn	sift_pg_map_eval_jexpr
 8	fn	sift_pg_map_family_meta_read
 12	fn	sift_pg_map_gran_live_dirty
@@ -195,33 +186,34 @@
 3	fn	sift_pg_map_list_append
 6	fn	sift_pg_map_month_invariant_derive
 10	fn	sift_pg_map_pgexpr_of
+5	fn	sift_pg_map_pgexpr_vars
 6	fn	sift_pg_map_pull_only_granule
 12	fn	sift_pg_map_record_open
 8	fn	sift_pg_map_rows_known
 6	fn	sift_pg_map_stored_elem_record
 8	fn	sift_pg_map_two_finish_dead_lookup
-27	fn	sift_preagg_cover_parts
-12	fn	sift_preagg_elem_patch_matches_group
+16	fn	sift_preagg_elem_patch_matches_group
 11	fn	sift_r3_pg_mcxt_create
-13	fn	sift_r3_rs_agg_scan_table
-34	fn	sift_r3_rs_agg_scan_table_morsels
+35	fn	sift_r3_rs_agg_scan_table_morsels
 12	fn	sift_r3_rs_f2agg_vet
 13	fn	sift_r3_rs_store_prefetch_morsel
 18	fn	sift_rs_derived_list_granule_current
-53	fn	sift_rs_two_shared_try_whole_cb
 3	fn	spec_distinct
-5	fn	spec_int_keys_rs
+4	fn	spec_int_keys_rs
 3	fn	spine_probe_begin
 5	fn	stored_is_day_for_leaf_rs
 6	fn	table_fill_slice
+6	fn	table_set_bound
 6	fn	table_tag
-4	fn	text_datum_pg
+3	fn	text_datum_pg
 13	fn	top_fetch_cb
+41	fn	try_whole
+12	fn	two
 6	fn	two_bt_eq
 6	fn	two_bvar
 43	fn	two_cd_filter_rs
 14	fn	two_preagg_bind_jexpr_part
-57	fn	two_preagg_cell_accs_with_descs
+55	fn	two_preagg_cell_accs_with_descs
 4	fn	two_preagg_jexpr_memo_clear
 14	fn	two_preagg_lookup_init_mult
 8	fn	two_shared_dim_unref
@@ -255,7 +247,6 @@
 6	struct	CSiftColWTest
 7	struct	CSiftF2RowWin
 12	struct	CSiftLookupRawHdr
-5	struct	CSiftPreaggCdDigest
 6	struct	CSiftPreaggDictMask
 23	struct	CSiftPreaggElemBind
 8	struct	CSiftPreaggGroupHdr
@@ -284,6 +275,15 @@
 1	text	aggregate scan requires a heap
 1	text	allocation size overflow
 1	text	array too long for its count
+1	text	missing JSON member name
+1	text	missing JSON member name
+1	text	missing JSON member name
+1	text	missing JSON member name
+1	text	missing aggregate row identifiers
+1	text	missing bound distinct zone
+1	text	missing store for aggregate stream
+1	text	missing store for aggregate stream
+1	text	missing tournament statistics
 1	text	more rows than a vector holds
 1	text	ould not be inspected during planning
 1	text	ould not be opened during execution

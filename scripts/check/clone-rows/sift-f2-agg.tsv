@@ -343,7 +343,6 @@
 7	struct	CSiftPreaggCubeStats
 8	struct	CSiftRefusalCandidate
 9	struct	CSiftSampleGranule
-7	struct	DictPairSlot
 18	struct	F2RsCardKeepMetaC
 9	struct	F2RsPartFpEntryC
 5	struct	F2RsPlanPartStatInC

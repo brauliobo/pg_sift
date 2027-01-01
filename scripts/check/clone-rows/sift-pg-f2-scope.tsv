@@ -19,7 +19,6 @@
 1	const	SDFLT_EQ_STR
 1	const	SIFT_SCOPE_LAYOUT_LC_STR
 1	const	SLOT_INLINE_BYTES
-1	const	UDM_PAIR_HT_CAP
 1	const	WHOLE_PART
 13	fn	budget_apply
 3	fn	col_is_flag
@@ -39,7 +38,7 @@
 4	fn	new_probe
 12	fn	op_phase2_cb
 12	fn	pair_buf_push_none
-31	fn	probe_1key_todo
+27	fn	probe_1key_todo
 19	fn	probe_lookup_table
 9	fn	same_col
 4	fn	scope_span_months

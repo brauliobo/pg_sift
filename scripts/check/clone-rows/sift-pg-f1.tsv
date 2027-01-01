@@ -341,7 +341,7 @@
 7	struct	SiftSrcPresenceC
 28	struct	SiftSrcStatsC
 8	struct	SiftSrcVecC
-29	struct	SiftStoreParOpsC
+31	struct	SiftStoreParOpsC
 12	struct	SiftStoreSchemaC
 5	struct	SiftStrViewC
 8	struct	SiftTblPageHdr
