@@ -316,17 +316,15 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 let ndims = (*sp.ext).ndims;
                 let dims = list_copy_head(crate::pg::node_ptr(b2[0]), ndims)?;
                 exists_adopt_inits_impl(PgRef::from_raw(ru.cast()), sp.ext.cast())?;
-                let _ = sift_agg_dim_keys_plan(
-                    PgRef::from_raw((ru).cast()),
-                    PgListRef::from_raw((dims).cast_const().cast()),
-                )?;
+                let planner = sift_pg_base::pg::planner::live(ru)?;
+                sift_agg_dim_keys_plan(planner, PgListRef::from_raw(dims.cast()))?;
                 let _ = sift_agg_ext_resolve((sp.ext).cast(), PgListRef::from_raw((custom_plans).cast_const().cast()))?;
                 let _ = sift_agg_lateral_adopt(
                     PgRef::from_raw((ru).cast()),
                     PgListRef::from_raw((dims).cast_const().cast()),
                     PgListRef::from_raw((custom_plans).cast_const().cast()),
                 )?;
-                dim_keys_filter_impl(ru.cast(), sp.relid, sp.ext.cast(), PgListRef::from_raw(custom_plans.cast()))?;
+                dim_keys_filter_impl(planner, sp.relid, &*sp.ext, PgListRef::from_raw(custom_plans.cast()))?;
                 cpriv = crate::ile::host_spec::spec_pack_impl(spec)?.cast();
             }
             let scan_tlist = list_nth(crate::pg::node_ptr(b2[2]), 1)?.cast::<c_void>();

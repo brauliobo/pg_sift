@@ -1,3 +1,4 @@
+use super::key_rels::{Expr, Rel, Root, raw};
 use super::native;
 use super::safety::{index_complete_impl, rel_security_ok_impl};
 use crate::abi::consts::{
@@ -11,7 +12,7 @@ use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_ALT_SUBPLAN, TAG_BITMAP_HEAP_PATH, TAG_CONST, TAG_INDEX_ONLY_SCAN, TAG_INDEX_PATH, TAG_INDEX_SCAN, TAG_PARAM,
     TAG_PLACEHOLDER_VAR, TAG_SEQ_SCAN, TAG_SUBPLAN, TAG_VAR, children_of, copy_object, expr_type, list_append,
-    list_concat, list_first, list_len, list_nth, node_tag, nodes_equal, opexpr_binary, pg_globals, u64_ptr,
+    list_concat, list_first, list_nth, node_tag, nodes_equal, opexpr_binary, pg_globals, u64_ptr,
 };
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
@@ -25,16 +26,14 @@ use crate::plan::pb::sys_ref;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
-use sift_abi::{HostPlannerInfo, PgList, PgNode};
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
-use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::abi::consts::SAGG_J_SEMI_EQUI;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_base::pg::planner;
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, RelFields, planner};
 use sift_pg_bm25::planner_maintenance::plan::bm25_scans_only;
 use sift_pg_core::sys::crt::host_cb as native_ast;
-use sift_pg_sys::Node;
 use sift_pg_sys::pg as sys;
 const DIM_TAG_BITMAP_HEAP_SCAN: i32 = 80;
 const DIM_TAG_SUBQUERY_SCAN: i32 = 81;
@@ -468,67 +467,76 @@ pub unsafe fn sift_agg_dim_keys_join(
     }
     Ok(())
 }
-pub unsafe fn sift_agg_dim_keys_plan(
-    root: PlanRootOpt<'_>,
-    dim_paths: PgListRef<'_, Node>,
-) -> Result<(), sift_host::SiftError> {
-    for path in crate::plan::host::client::list_ptrs(dim_paths.as_ptr().cast()) {
-        let rel = u64_ptr::<c_void>(native::path_facts_raw(path)?[7]);
-        let rw = fields::relation((rel).cast());
-        if rw[3] != u64::from(RTE_RELATION) || rw[2] == 0 {
+pub fn sift_agg_dim_keys_plan(root: Root<'_>, dim_paths: PgListRef<'_, sys::Path>) -> Result<(), SiftError> {
+    for path in dim_paths.iter().flatten() {
+        let Some(rel) = path.parent() else {
+            continue;
+        };
+        if rel.rtekind() != sys::RTEKind::RTE_RELATION {
             continue;
         }
-        let br = u64_ptr::<c_void>(rw[4]);
-        let last_ri = list_nth(br.cast_const().cast(), list_len(br.cast_const().cast()) - 1);
-        let cl = u64_ptr::<c_void>(native::restriction_raw(last_ri as *mut _)?[0]);
-        let sa_args = u64_ptr::<PgNode>(native_ast::scalar_args(cl.cast()));
-        let prm = list_nth(sa_args.cast_const().cast(), 1);
-        // SAFETY: the relation keeps the planned subquery of its keys and their parameter.
-        unsafe {
-            planner::add_array_init_plan(
-                planner::live(root.as_ptr())?,
-                planner::live(crate::pg::node_ptr(rw[2]))?,
-                planner::live(prm)?,
-            )?
+        let Some(subroot) = rel.subroot() else {
+            continue;
         };
+        let restrictions = rel.baserestrictinfo();
+        let param = restrictions
+            .get(restrictions.len().saturating_sub(1))
+            .and_then(PgRef::cast::<sys::RestrictInfo>)
+            .and_then(PgRef::clause)
+            .and_then(PgRef::cast::<sys::ScalarArrayOpExpr>)
+            .and_then(|op| op.args().get(1))
+            .and_then(PgRef::cast::<sys::Param>)
+            .ok_or_else(|| SiftError::invariant("dimension key has no array parameter"))?;
+        planner::add_array_init_plan(root, subroot, param)?;
     }
     Ok(())
 }
-fn find_tlist_expr(tl: PgListRef<'_, Node>, e: *const PgNode) -> Result<Option<i32>, SiftError> {
-    for (i, te) in tl.iter().enumerate() {
-        let Some(te) = te else { continue };
-        let te_ex = pg_fields::target_expr(te.as_ptr().cast()).cast::<c_void>();
-        if nodes_equal(te_ex.cast_const().cast(), e)? {
+fn find_tlist_expr(plan: PgRef<'_, sys::Plan>, e: Expr<'_>) -> Result<Option<i32>, SiftError> {
+    for (i, te) in plan.targetlist().iter().enumerate() {
+        let Some(te) = te.and_then(PgRef::cast::<sys::TargetEntry>) else {
+            continue;
+        };
+        if nodes_equal(raw(te.expr()), raw(e))? {
             return Ok(Some(i as i32 + 1));
         }
     }
     Ok(None)
 }
-fn push_key_to_leaves(plan: *mut PgNode, col_idx: i32, fact: NodeOpt<'_>, fatt: i16) -> Result<bool, SiftError> {
-    if plan.is_null() {
+fn push_key_to_leaves(
+    input: Option<PgRef<'_, sys::Plan>>,
+    col_idx: i32,
+    fact: NodeOpt<'_>,
+    fatt: i16,
+) -> Result<bool, SiftError> {
+    let Some(p) = input else {
+        return Ok(false);
+    };
+    if col_idx <= 0 {
         return Ok(false);
     }
-    let pw = native::state_raw(plan, 0, 0, ptr::null_mut(), 0)?;
-    let tl = u64_ptr::<c_void>(pw[0]);
-    if col_idx <= 0 || col_idx > list_len(tl.cast_const().cast()) {
+    let Some(tle) = p.targetlist().get((col_idx - 1) as usize).and_then(PgRef::cast::<sys::TargetEntry>) else {
         return Ok(false);
-    }
-    let tle = list_nth(tl.cast_const().cast(), col_idx - 1);
-    let tle_ex = pg_fields::target_expr(tle.cast()).cast::<c_void>();
-    let lt = u64_ptr::<c_void>(pw[1]);
-    let rt = u64_ptr::<c_void>(pw[2]);
+    };
+    let expr = tle.expr();
+    let tle_ex = raw(expr);
+    let plan = p.as_ptr().cast();
+    let (lt, rt) = (p.lefttree(), p.righttree());
     match node_tag(plan) {
         DIM_TAG_SUBQUERY_SCAN => {
-            let sub = native::state_ptr(plan, 1, 0, ptr::null_mut(), 0)?;
+            let sub = p.cast::<sys::SubqueryScan>().and_then(|sq| sq.subplan());
             push_key_to_leaves(sub, col_idx, fact, fatt)
         }
         DIM_TAG_AGG | DIM_TAG_UNIQUE | DIM_TAG_SORT | DIM_TAG_MATERIAL | DIM_TAG_LIMIT | DIM_TAG_HASH => {
-            push_key_to_leaves(lt.cast(), col_idx, fact, fatt)
+            push_key_to_leaves(lt, col_idx, fact, fatt)
         }
         DIM_TAG_APPEND => {
-            let aps = native::state_ptr(plan, 1, 0, ptr::null_mut(), 0)?;
+            let Some(ap) = p.cast::<sys::Append>() else {
+                return Ok(false);
+            };
             let mut any = false;
-            for item in crate::plan::host::client::list_ptrs(aps.cast()) {
+            // SAFETY: Append stores only Plan children, including subclasses without a binding.
+            let children = unsafe { PgListRef::<sys::Plan>::from_raw(ap.appendplans().as_ptr()) };
+            for item in children.iter() {
                 any |= push_key_to_leaves(item, col_idx, fact, fatt)?;
             }
             Ok(any)
@@ -544,26 +552,15 @@ fn push_key_to_leaves(plan: *mut PgNode, col_idx: i32, fact: NodeOpt<'_>, fatt: 
                 let vatt = ((vv >> 16) & 0xffff) as i16;
                 let (inner_var, outer_var, _) = pg_special_vars();
                 if vno == (outer_var & 0xffff) {
-                    return push_key_to_leaves(lt.cast(), i32::from(vatt), fact, fatt);
+                    return push_key_to_leaves(lt, i32::from(vatt), fact, fatt);
                 }
                 if vno == (inner_var & 0xffff) {
-                    return push_key_to_leaves(rt.cast(), i32::from(vatt), fact, fatt);
+                    return push_key_to_leaves(rt, i32::from(vatt), fact, fatt);
                 }
             }
-            if !lt.is_null() {
-                let ltl = u64_ptr::<PgNode>(native::state_raw(lt.cast(), 0, 0, ptr::null_mut(), 0)?[0]);
-                if let Some(sp) =
-                    find_tlist_expr(unsafe { PgListRef::from_raw(ltl.cast()) }, tle_ex.cast_const().cast())?
-                {
-                    return push_key_to_leaves(lt.cast(), sp, fact, fatt);
-                }
-            }
-            if !rt.is_null() {
-                let rtl = u64_ptr::<PgNode>(native::state_raw(rt.cast(), 0, 0, ptr::null_mut(), 0)?[0]);
-                if let Some(sp) =
-                    find_tlist_expr(unsafe { PgListRef::from_raw(rtl.cast()) }, tle_ex.cast_const().cast())?
-                {
-                    return push_key_to_leaves(rt.cast(), sp, fact, fatt);
+            for child in [lt, rt].into_iter().flatten() {
+                if let Some(sp) = find_tlist_expr(child, expr)? {
+                    return push_key_to_leaves(Some(child), sp, fact, fatt);
                 }
             }
             Ok(false)
@@ -572,7 +569,7 @@ fn push_key_to_leaves(plan: *mut PgNode, col_idx: i32, fact: NodeOpt<'_>, fatt: 
             let dt = expr_type(tle_ex.cast_const().cast())?;
             let dc = native_ast::collation(tle_ex.cast())? as u32;
             let mut ex: *mut PgNode = ptr::null_mut();
-            let sa = super::key_rels::raw(fact_key_list(fact, fatt)?).cast_const();
+            let sa = raw(fact_key_list(fact, fatt)?).cast_const();
             if !sa.is_null() {
                 let sa_args = u64_ptr::<PgNode>(native_ast::scalar_args(sa.cast()));
                 let a0 = list_first(sa_args.cast_const().cast());
@@ -627,75 +624,63 @@ fn push_key_to_leaves(plan: *mut PgNode, col_idx: i32, fact: NodeOpt<'_>, fatt: 
             Ok(true)
         }
         _ => {
-            if lt.is_null() {
-                return Ok(false);
-            }
-            let ltl = u64_ptr::<PgNode>(native::state_raw(lt.cast(), 0, 0, ptr::null_mut(), 0)?[0]);
-            if let Some(sp) = find_tlist_expr(unsafe { PgListRef::from_raw(ltl.cast()) }, tle_ex.cast_const().cast())? {
-                return push_key_to_leaves(lt.cast(), sp, fact, fatt);
+            if let Some(child) = lt
+                && let Some(sp) = find_tlist_expr(child, expr)?
+            {
+                return push_key_to_leaves(lt, sp, fact, fatt);
             }
             Ok(false)
         }
     }
 }
-pub(crate) unsafe fn dim_keys_filter_impl(
-    root: *mut HostPlannerInfo,
+pub(crate) fn dim_keys_filter_impl(
+    root: Root<'_>,
     fact_oid: u32,
-    x: *const CSiftAggExt,
-    custom_plans: PgListRef<'_, Node>,
+    ex: &CSiftAggExt,
+    custom_plans: PgListRef<'_, sys::Plan>,
 ) -> Result<(), SiftError> {
-    // SAFETY: caller provides live `root`, `x`, and `custom_plans`.
-    unsafe {
-        let mut toid = if fact_oid != 0 { leaf::index_relation(fact_oid)? as u32 } else { 0 };
-        if toid == 0 {
-            toid = fact_oid;
+    let mut toid = if fact_oid != 0 { leaf::index_relation(fact_oid)? as u32 } else { 0 };
+    if toid == 0 {
+        toid = fact_oid;
+    }
+    let mut fact = None;
+    if toid != 0 {
+        let stored = |rti: &u32| {
+            root.rel(*rti).is_some_and(|rel| {
+                rel.reloptkind() == sys::RelOptKind::RELOPT_BASEREL && rel.rtekind() == sys::RTEKind::RTE_RELATION
+            }) && root.rte(*rti).is_some_and(|entry| entry.relid() == toid)
+        };
+        fact = (1..root.simple_rel_array_size().max(1) as u32).find(stored).and_then(|rti| root.rel(rti));
+    }
+    let Some(fact) = fact else {
+        return Ok(());
+    };
+    let nd = ex.ndims.clamp(0, 16) as usize;
+    for (d, plan) in custom_plans.iter().take(nd).enumerate() {
+        let xd = &ex.dim[d];
+        if (xd.mode != SAGG_J_SEMI_EQUI && xd.mode != SAGG_J_INNER_EQUI) || xd.probed {
+            continue;
         }
-        let mut fact: *const PgNode = ptr::null();
-        if toid != 0 {
-            let root = planner::live::<sys::PlannerInfo, _>(root)?;
-            let stored = |rti: &u32| {
-                root.rel(*rti).is_some_and(|rel| {
-                    rel.reloptkind() == sys::RelOptKind::RELOPT_BASEREL && rel.rtekind() == sys::RTEKind::RTE_RELATION
-                }) && root.rte(*rti).is_some_and(|entry| entry.relid() == toid)
-            };
-            let found = (1..root.simple_rel_array_size().max(1) as u32).find(stored).and_then(|rti| root.rel(rti));
-            fact = found.map_or(ptr::null(), |rel| rel.as_ptr().cast());
-        }
-        if fact.is_null() {
-            return Ok(());
-        }
-        let ex = &*x;
-        let nd = ex.ndims.clamp(0, 16) as usize;
-        for (d, plan) in
-            sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(custom_plans.as_ptr().cast()).take(nd).enumerate()
-        {
-            let xd = &ex.dim[d];
-            if (xd.mode != SAGG_J_SEMI_EQUI && xd.mode != SAGG_J_INNER_EQUI) || xd.probed {
+        for k in 0..(xd.nkeys.clamp(0, 8) as usize) {
+            if xd.fsrc[k] != SAGG_SRC_ATTR
+                || xd.kx[k] != 0
+                || (xd.null_safe & (1u32 << k)) != 0
+                || xd.fatt[k] <= 0
+                || fact_oid == 0
+            {
                 continue;
             }
-            for k in 0..(xd.nkeys.clamp(0, 8) as usize) {
-                if xd.fsrc[k] != SAGG_SRC_ATTR
-                    || xd.kx[k] != 0
-                    || (xd.null_safe & (1u32 << k)) != 0
-                    || xd.fatt[k] <= 0
-                    || fact_oid == 0
-                {
-                    continue;
-                }
-                let mut fatt = xd.fatt[k] as i16;
-                if leaf::relation_kind(u64::from(fact_oid))? == u64::from(RELKIND_INDEX) {
-                    let idx =
-                        native::close_ptr(2, u64::from(fact_oid), sift_pg_base::pg::LockMode::NO_LOCK.as_raw() as u64)?;
-                    let im = native::relation_raw(15, idx, 0)?;
-                    let natts = im[2] as i32;
-                    fatt = if xd.fatt[k] <= natts { *u64_ptr::<i16>(im[4]).add((xd.fatt[k] - 1) as usize) } else { 0 };
-                    leaf::close_index(idx, sift_pg_base::pg::LockMode::NO_LOCK.as_raw() as u64)?;
-                }
-                if fatt > 0 {
-                    let _ = push_key_to_leaves(plan, i32::from(xd.kcol[k]), PgRef::from_raw(fact), fatt)?;
-                }
+            let mut fatt = xd.fatt[k] as i16;
+            if leaf::relation_kind(u64::from(fact_oid))? == u64::from(RELKIND_INDEX) {
+                let idx = OpenRel::<IndexRel>::open(fact_oid, LockMode::NO_LOCK)?;
+                fatt = idx.index_attno((xd.fatt[k] - 1) as usize).unwrap_or(0);
+            }
+            if fatt > 0 {
+                // SAFETY: the planner keeps the relation.
+                let relation = unsafe { PgRef::from_raw(fact.as_ptr().cast()) };
+                let _ = push_key_to_leaves(Some(plan), i32::from(xd.kcol[k]), relation, fatt)?;
             }
         }
-        Ok(())
     }
+    Ok(())
 }
