@@ -1,6 +1,3 @@
-use core::cell::RefCell;
-use core::ffi::c_void;
-use sift_pg_base::backend_cell::StateCell;
 use sift_shm::RelFileLocator;
 use std::collections::{HashMap, VecDeque};
 #[inline]
@@ -43,54 +40,48 @@ impl SemiKey {
         Self { dim, attno, quals: quals.into(), xmax }
     }
 }
-/// A kept set of keys. What it points to lives in `cx`.
-#[derive(Clone, Debug)]
-pub struct SemiSlot {
+#[derive(Debug)]
+pub struct SemiSlot<T> {
     pub key: SemiKey,
-    pub cx: *mut sift_abi::HostMemCtx,
-    pub vis: *mut c_void,
-    pub set: *const [i64],
+    pub value: T,
     pub used: u64,
 }
-sift_pg_base::pg_backend_local! {
-    static SEMI_ENTS: RefCell<[Option<SemiSlot>; SEMI_ENTRIES]> = const { RefCell::new([const { None }; SEMI_ENTRIES]) };
+#[derive(Debug)]
+pub struct SemiCache<T>([Option<SemiSlot<T>>; SEMI_ENTRIES]);
+impl<T> Default for SemiCache<T> {
+    fn default() -> Self {
+        Self([const { None }; SEMI_ENTRIES])
+    }
 }
-pub fn sift_rs_semi_oldest() -> u64 {
-    SEMI_ENTS.with(|slots| slots.borrow().iter().flatten().map(|slot| slot.used).min().unwrap_or(u64::MAX))
-}
-/// Forgets the set that was not used for the longest time. The caller deletes the context.
-pub fn sift_rs_semi_evict_one() -> Option<*mut sift_abi::HostMemCtx> {
-    SEMI_ENTS.with(|slots| {
-        let mut slots = slots.borrow_mut();
-        let oldest =
-            slots.iter_mut().filter(|slot| slot.is_some()).min_by_key(|slot| slot.as_ref().map(|slot| slot.used))?;
-        oldest.take().map(|slot| slot.cx)
-    })
-}
-/// The set of `key` if `sees_same` holds for its `vis`. A `tick` marks it as used then.
-pub fn sift_rs_semi_find(
-    key: &SemiKey,
-    tick: Option<u64>,
-    sees_same: impl Fn(*const c_void) -> bool,
-) -> Option<*const [i64]> {
-    SEMI_ENTS.with(|slots| {
-        let mut slots = slots.borrow_mut();
-        let slot = slots.iter_mut().flatten().find(|slot| slot.key == *key && sees_same(slot.vis))?;
-        slot.used = tick.unwrap_or(slot.used);
-        Some(slot.set)
-    })
-}
-/// The place of the new set, or the set again when all places are taken.
-pub fn sift_rs_semi_insert(slot: SemiSlot) -> Result<usize, SemiSlot> {
-    SEMI_ENTS.with(|slots| {
-        let mut slots = slots.borrow_mut();
-        let Some(at) = slots.iter().position(Option::is_none) else { return Err(slot) };
-        slots[at] = Some(slot);
+impl<T> SemiCache<T> {
+    pub fn oldest(&self) -> u64 {
+        self.0.iter().flatten().map(|slot| slot.used).min().unwrap_or(u64::MAX)
+    }
+    pub fn evict_one(&mut self) -> Option<T> {
+        self.0
+            .iter_mut()
+            .filter(|slot| slot.is_some())
+            .min_by_key(|slot| slot.as_ref().map(|s| s.used))?
+            .take()
+            .map(|slot| slot.value)
+    }
+    pub fn find(&mut self, key: &SemiKey, tick: Option<u64>, sees_same: impl Fn(&T) -> bool) -> Option<&T> {
+        let slot = self.0.iter_mut().flatten().find(|slot| slot.key == *key && sees_same(&slot.value))?;
+        if let Some(used) = tick {
+            slot.used = used;
+        }
+        Some(&slot.value)
+    }
+    pub fn insert(&mut self, slot: SemiSlot<T>) -> Result<usize, SemiSlot<T>> {
+        let Some(at) = self.0.iter().position(Option::is_none) else {
+            return Err(slot);
+        };
+        self.0[at] = Some(slot);
         Ok(at)
-    })
-}
-pub fn sift_rs_semi_clear_slot(at: usize) {
-    SEMI_ENTS.with(|slots| slots.borrow_mut()[at] = None);
+    }
+    pub fn clear_slot(&mut self, at: usize) {
+        self.0[at] = None;
+    }
 }
 /// Which bytes of which file an object holds.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
@@ -101,29 +92,35 @@ pub struct SegKey {
     pub size: usize,
     pub kind: i32,
 }
-struct SegEnt {
+#[derive(Debug)]
+struct SegEnt<T> {
     key: SegKey,
-    obj: *mut c_void,
+    obj: T,
     pins: i32,
     ready: bool,
     stale: bool,
     used: u64,
 }
-#[derive(Default)]
-struct SegCacheState {
+#[derive(Debug)]
+pub struct SegCacheState<T> {
     last_id: u64,
     bytes: usize,
-    by_id: HashMap<u64, SegEnt>,
+    by_id: HashMap<u64, SegEnt<T>>,
     by_key: HashMap<SegKey, u64>,
     lru: VecDeque<u64>,
 }
-impl SegCacheState {
+impl<T> Default for SegCacheState<T> {
+    fn default() -> Self {
+        Self { last_id: 0, bytes: 0, by_id: HashMap::new(), by_key: HashMap::new(), lru: VecDeque::new() }
+    }
+}
+impl<T> SegCacheState<T> {
     fn remove_lru(&mut self, id: u64) {
         if let Some(at) = self.lru.iter().position(|&other| other == id) {
             self.lru.remove(at);
         }
     }
-    fn drop_ent(&mut self, id: u64) -> Option<*mut c_void> {
+    fn drop_ent(&mut self, id: u64) -> Option<T> {
         self.remove_lru(id);
         let ent = self.by_id.remove(&id)?;
         if !ent.stale {
@@ -133,94 +130,83 @@ impl SegCacheState {
         Some(ent.obj)
     }
 }
-sift_pg_base::pg_backend_local! {
-    static SEG_CACHE: StateCell<SegCacheState> = StateCell::new(Default::default());
-}
 /// An object that stays in the cache until it is unpinned.
 #[derive(Copy, Clone, Debug)]
 pub struct Pinned {
     /// Never 0.
     pub handle: u64,
-    pub obj: *mut c_void,
     pub ready: bool,
 }
-pub fn sift_rs_segcache_lookup_pin(key: &SegKey, tick: u64) -> Option<Pinned> {
-    SEG_CACHE.with_data(|cache| {
-        let handle = *cache.by_key.get(key)?;
-        let ent = cache.by_id.get_mut(&handle)?;
+impl<T> SegCacheState<T> {
+    pub fn object(&self, pin: Pinned) -> Option<&T> {
+        self.by_id.get(&pin.handle).filter(|e| e.pins > 0).map(|e| &e.obj)
+    }
+    pub fn lookup_pin(&mut self, key: &SegKey, tick: u64) -> Option<Pinned> {
+        let handle = *self.by_key.get(key)?;
+        let ent = self.by_id.get_mut(&handle)?;
         ent.used = tick;
         ent.pins += 1;
-        let (pinned, was_free) = (Pinned { handle, obj: ent.obj, ready: ent.ready }, ent.pins == 1);
+        let (pinned, was_free) = (Pinned { handle, ready: ent.ready }, ent.pins == 1);
         if was_free {
-            cache.remove_lru(handle);
+            self.remove_lru(handle);
         }
         Some(pinned)
-    })
-}
-pub fn sift_rs_segcache_insert_pin(key: SegKey, obj: *mut c_void, tick: u64) -> Pinned {
-    SEG_CACHE.with_data(|cache| {
-        cache.last_id += 1;
-        let handle = cache.last_id;
-        cache.bytes = cache.bytes.saturating_add(key.size);
-        cache.by_key.insert(key, handle);
-        cache.by_id.insert(handle, SegEnt { key, obj, pins: 1, ready: false, stale: false, used: tick });
-        Pinned { handle, obj, ready: false }
-    })
-}
-pub fn sift_rs_segcache_ready(handle: u64) {
-    SEG_CACHE.with_data(|s| {
-        if let Some(ent) = s.by_id.get_mut(&handle) {
+    }
+    pub fn insert_pin(&mut self, key: SegKey, obj: T, tick: u64) -> Pinned {
+        self.last_id += 1;
+        let handle = self.last_id;
+        self.bytes = self.bytes.saturating_add(key.size);
+        self.by_key.insert(key, handle);
+        self.by_id.insert(handle, SegEnt { key, obj, pins: 1, ready: false, stale: false, used: tick });
+        Pinned { handle, ready: false }
+    }
+    pub fn ready(&mut self, handle: u64) {
+        if let Some(ent) = self.by_id.get_mut(&handle) {
             ent.ready = true;
         }
-    });
-}
-/// The object if the cache does not keep it. The caller frees it.
-pub fn sift_rs_segcache_unpin(handle: u64, tick: u64) -> Option<*mut c_void> {
-    SEG_CACHE.with_data(|cache| {
-        let ent = cache.by_id.get_mut(&handle)?;
+    }
+    /// The object if the cache does not keep it. The caller frees it.
+    pub fn unpin(&mut self, handle: u64, tick: u64) -> Option<T> {
+        let ent = self.by_id.get_mut(&handle)?;
         ent.pins -= 1;
         if ent.pins > 0 {
             return None;
         }
         if ent.stale || !ent.ready {
-            return cache.drop_ent(handle);
+            return self.drop_ent(handle);
         }
         ent.used = tick;
-        cache.lru.push_back(handle);
+        self.lru.push_back(handle);
         None
-    })
-}
-pub fn sift_rs_segcache_abort_new(handle: u64) -> Option<*mut c_void> {
-    SEG_CACHE.with_data(|s| s.drop_ent(handle))
-}
-pub fn sift_rs_segcache_oldest() -> u64 {
-    SEG_CACHE.with_data(|cache| cache.lru.front().and_then(|id| cache.by_id.get(id)).map_or(u64::MAX, |ent| ent.used))
-}
-/// Removes the object that nobody used for the longest time. The caller frees it.
-pub fn sift_rs_segcache_evict_one() -> Option<*mut c_void> {
-    SEG_CACHE.with_data(|cache| {
-        let oldest = *cache.lru.front()?;
-        cache.drop_ent(oldest)
-    })
-}
-pub fn sift_rs_segcache_has(key: &SegKey) -> bool {
-    SEG_CACHE.with_data(|cache| cache.by_key.get(key).and_then(|id| cache.by_id.get(id)).is_some_and(|ent| ent.ready))
-}
-/// Forgets a file. The caller frees the objects; those still in use come out of their last unpin.
-pub fn sift_rs_segcache_drop_file(file: RelFileLocator) -> Vec<*mut c_void> {
-    SEG_CACHE.with_data(|cache| {
+    }
+    pub fn abort_new(&mut self, handle: u64) -> Option<T> {
+        self.drop_ent(handle)
+    }
+    pub fn oldest(&self) -> u64 {
+        self.lru.front().and_then(|id| self.by_id.get(id)).map_or(u64::MAX, |ent| ent.used)
+    }
+    /// Removes the object that nobody used for the longest time. The caller frees it.
+    pub fn evict_one(&mut self) -> Option<T> {
+        let oldest = *self.lru.front()?;
+        self.drop_ent(oldest)
+    }
+    pub fn has(&self, key: &SegKey) -> bool {
+        self.by_key.get(key).and_then(|id| self.by_id.get(id)).is_some_and(|ent| ent.ready)
+    }
+    /// Forgets a file. The caller frees the objects; those still in use come out of their last unpin.
+    pub fn drop_file(&mut self, file: RelFileLocator) -> Vec<T> {
         let mut unused = Vec::new();
-        for (&id, ent) in cache.by_id.iter_mut().filter(|(_, ent)| !ent.stale && ent.key.file == file) {
+        for (&id, ent) in self.by_id.iter_mut().filter(|(_, ent)| !ent.stale && ent.key.file == file) {
             if ent.pins > 0 {
                 ent.stale = true;
-                cache.by_key.remove(&ent.key);
+                self.by_key.remove(&ent.key);
             } else {
                 unused.push(id);
             }
         }
-        unused.into_iter().filter_map(|id| cache.drop_ent(id)).collect()
-    })
-}
-pub fn sift_rs_segcache_bytes() -> usize {
-    SEG_CACHE.with_data(|s| s.bytes)
+        unused.into_iter().filter_map(|id| self.drop_ent(id)).collect()
+    }
+    pub fn bytes(&self) -> usize {
+        self.bytes
+    }
 }

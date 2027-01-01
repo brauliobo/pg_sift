@@ -7,20 +7,18 @@ use crate::host::{
 use crate::index_access::byte_sort::{ByteSort, Reads, SortedBytes};
 use crate::index_access::requests::Request;
 use crate::seg_abi::CSiftStreamReader;
+use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use core::ptr::NonNull;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use sift_abi::ffi::CRelFileLocator;
 use sift_host::SiftError;
+use sift_pg_base::abi::engine::SiftSnapVisKey;
 use sift_pg_base::pg::{McxtOps, McxtRef};
-#[cfg(feature = "testing")]
-use sift_pg_core::sys::shm::bm25_cache::sift_rs_segcache_bytes;
 use sift_pg_core::sys::shm::bm25_cache::{
-    HIT_BYTES, SegKey, SemiKey, SemiSlot, hit_from_bytes, hit_to_bytes, sift_rs_segcache_abort_new,
-    sift_rs_segcache_drop_file, sift_rs_segcache_evict_one, sift_rs_segcache_has, sift_rs_segcache_insert_pin,
-    sift_rs_segcache_lookup_pin, sift_rs_segcache_oldest, sift_rs_segcache_ready, sift_rs_segcache_unpin,
-    sift_rs_semi_clear_slot, sift_rs_semi_evict_one, sift_rs_semi_find, sift_rs_semi_insert, sift_rs_semi_oldest,
+    HIT_BYTES, SegCacheState, SegKey, SemiCache, SemiKey, SemiSlot, hit_from_bytes, hit_to_bytes,
 };
 use sift_shm::RelFileLocator;
 /// The hits of a search that has more of them than fit in memory.
@@ -42,8 +40,8 @@ unsafe fn memory_context_alloc_aligned(context: McxtRef<'_>, size: usize, alignt
 use sift_pg_base::abi::consts::MCXT_ALLOC_HUGE;
 use sift_pg_sys::pg::MCXT_ALLOC_NO_OOM;
 #[inline]
-unsafe fn pg_cache_free(ptr: *mut c_void) {
-    unsafe { crate::bm25::sift_cache_free(ptr) };
+unsafe fn pg_cache_free(buf: SegmentBytes) {
+    unsafe { crate::bm25::sift_cache_free(buf.0.as_ptr().cast()) }
 }
 #[inline]
 pub(crate) unsafe fn pg_cache_register_extra(
@@ -77,22 +75,26 @@ unsafe fn pg_semi_snapshot_ok(snap: Option<&sift_abi::HostSnap>, xmax_out: &mut 
     *xmax_out = a.value;
     a.success
 }
-unsafe fn pg_semi_vis_eq(vis: *const c_void, snap: Option<&sift_abi::HostSnap>) -> bool {
-    unsafe { crate::bm25::sift_snap_vis_equal(vis.cast(), snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr())) }
+// The adopted context owns the visibility XIDs and values until eviction.
+struct CachedSet {
+    cx: NonNull<sift_abi::HostMemCtx>,
+    vis: SiftSnapVisKey,
+    values: NonNull<[i64]>,
 }
-#[inline]
-unsafe fn pg_semi_vis_copy(snap: Option<&sift_abi::HostSnap>, cx: McxtRef<'_>, xbytes: usize) -> *mut c_void {
+// Only a pinned entry exposes the buffer. Eviction transfers it to pg_cache_free.
+struct SegmentBytes(NonNull<[core::mem::MaybeUninit<u8>]>);
+sift_pg_base::pg_backend_local! {
+    static SETS: RefCell<SemiCache<CachedSet>> = RefCell::default();
+    static SEGMENTS: RefCell<SegCacheState<SegmentBytes>> = RefCell::default();
+}
+unsafe fn pg_semi_vis_copy(snap: Option<&sift_abi::HostSnap>, cx: McxtRef<'_>, xbytes: usize) -> SiftSnapVisKey {
     unsafe {
-        let vis =
-            crate::pg::server::MemoryContextAlloc(cx.as_ptr(), size_of::<sift_pg_base::abi::engine::SiftSnapVisKey>())
-                .cast::<sift_pg_base::abi::engine::SiftSnapVisKey>();
         let xids = if xbytes > 0 {
             crate::pg::server::MemoryContextAlloc(cx.as_ptr(), xbytes).cast::<u32>()
         } else {
             ptr::null_mut()
         };
-        *vis = crate::bm25::sift_snap_vis_copy(snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), xids);
-        vis.cast()
+        crate::bm25::sift_snap_vis_copy(snap.map_or(ptr::null_mut(), |r| r.as_ptr()), xids)
     }
 }
 #[inline]
@@ -229,11 +231,11 @@ pub(crate) unsafe fn sift_hitspill_end(s: *mut HitSpill) {
  * ========================================================================= */
 static SEMI_REG: AtomicBool = AtomicBool::new(false);
 unsafe extern "C" fn semi_oldest_cb(_ctx: *mut c_void) -> u64 {
-    sift_rs_semi_oldest()
+    SETS.with(|sets| sets.borrow().oldest())
 }
 unsafe extern "C" fn semi_evict_cb(_ctx: *mut c_void) -> bool {
-    let Some(cx) = sift_rs_semi_evict_one() else { return false };
-    unsafe { crate::bm25::sift_cache_delete_context(cx) };
+    let Some(set) = SETS.with(|sets| sets.borrow_mut().evict_one()) else { return false };
+    unsafe { crate::bm25::sift_cache_delete_context(set.cx.as_ptr()) };
     true
 }
 pub unsafe fn sift_semi_cache_get(
@@ -251,17 +253,31 @@ pub unsafe fn sift_semi_cache_get(
             return false;
         }
         let quals = sift_pg_base::cstr::cstr_bytes(quals);
-        let sees_same = |vis| pg_semi_vis_eq(vis, snapshot);
-        let found = sift_rs_semi_find(&SemiKey::new(dim, attno, quals, xmax), Some(pg_cache_tick()), sees_same);
-        let Some(found) = found else { return false };
+        let sees_same = |set: &CachedSet| {
+            crate::bm25::sift_snap_vis_equal(&set.vis, snapshot.map_or(ptr::null_mut(), |r| r.as_ptr()))
+        };
+        let key = SemiKey::new(dim, attno, quals, xmax);
+        let tick = pg_cache_tick();
+        let found = SETS.with(|sets| {
+            let mut sets = sets.borrow_mut();
+            let set = sets.find(&key, Some(tick), sees_same)?;
+            let values = set.values.as_ref();
+            let copy = if values.is_empty() {
+                Ok(ptr::null_mut())
+            } else {
+                pg_alloc_res::<i64>(into, core::mem::size_of_val(values), false, false).map(|raw| {
+                    sift_pg_base::guard::write_slice(raw, values);
+                    raw
+                })
+            };
+            Some((values.len(), copy))
+        });
+        let Some((n, copy)) = found else {
+            return false;
+        };
         pg_misc_stat_inc(0);
-        *nset = found.len() as c_int;
-        *set = ptr::null_mut();
-        if found.len() > 0 {
-            let raw = unwrap_or_raise(pg_alloc_res::<i64>(into, found.len() * size_of::<i64>(), false, false));
-            sift_pg_base::guard::copy_opt(found.cast(), raw, found.len());
-            *set = raw;
-        }
+        *nset = n as c_int;
+        *set = unwrap_or_raise(copy);
         true
     }
 }
@@ -278,20 +294,26 @@ pub unsafe fn sift_semi_cache_put(
         if !pg_semi_snapshot_ok(snapshot, &mut xmax) {
             return;
         }
-        let xbytes = crate::bm25::sift_snap_vis_bytes(snapshot.map_or(::core::ptr::null_mut(), |r| r.as_ptr()));
+        let xbytes = crate::bm25::sift_snap_vis_bytes(snapshot.map_or(ptr::null_mut(), |r| r.as_ptr()));
         let quals = sift_pg_base::cstr::cstr_bytes(quals);
-        let sees_same = |vis| pg_semi_vis_eq(vis, snapshot);
+        let sees_same = |set: &CachedSet| {
+            crate::bm25::sift_snap_vis_equal(&set.vis, snapshot.map_or(ptr::null_mut(), |r| r.as_ptr()))
+        };
         let need = quals.len() + 1 + (nset.max(0) as usize) * size_of::<i64>() + xbytes;
         if !SEMI_REG.load(Ordering::Relaxed) {
             pg_cache_register_extra(1, c"bm25_semi_sets".as_ptr(), semi_oldest_cb, semi_evict_cb, None, None);
             SEMI_REG.store(true, Ordering::Relaxed);
         }
         if !crate::bm25::sift_cache_room(need + 1024)
-            || sift_rs_semi_find(&SemiKey::new(dim, attno, quals, xmax), None, sees_same).is_some()
+            || SETS
+                .with(|sets| sets.borrow_mut().find(&SemiKey::new(dim, attno, quals, xmax), None, sees_same).is_some())
         {
             return;
         }
         let cx = crate::bm25::sift_cache_create_context_in(pg_mcxt_current(), c"sift cache semi set".as_ptr());
+        let Some(context) = NonNull::new(cx) else {
+            return;
+        };
         let vis = pg_semi_vis_copy(snapshot, &*cx, xbytes);
         let mut copy: *mut i64 = ptr::null_mut();
         if nset > 0 {
@@ -300,16 +322,23 @@ pub unsafe fn sift_semi_cache_put(
             sift_pg_base::guard::copy_opt(set, raw, nset.max(0) as usize);
             copy = raw;
         }
-        let set = ptr::slice_from_raw_parts(copy, nset.max(0) as usize);
-        let key = SemiKey::new(dim, attno, quals, xmax);
-        let mut place = sift_rs_semi_insert(SemiSlot { key, cx, vis, set, used: pg_cache_tick() });
+        let values =
+            NonNull::slice_from_raw_parts(NonNull::new(copy).unwrap_or_else(NonNull::dangling), nset.max(0) as usize);
+        let slot = SemiSlot {
+            key: SemiKey::new(dim, attno, quals, xmax),
+            value: CachedSet { cx: context, vis, values },
+            used: pg_cache_tick(),
+        };
+        let mut place = SETS.with(|sets| sets.borrow_mut().insert(slot));
         if let Err(slot) = place {
             semi_evict_cb(ptr::null_mut());
-            place = sift_rs_semi_insert(slot);
+            place = SETS.with(|sets| sets.borrow_mut().insert(slot));
         }
         crate::bm25::sift_cache_adopt(cx);
         if place.is_err() || !crate::bm25::sift_cache_commit() {
-            place.into_iter().for_each(sift_rs_semi_clear_slot);
+            if let Ok(at) = place {
+                SETS.with(|sets| sets.borrow_mut().clear_slot(at));
+            }
             crate::bm25::sift_cache_delete_context(cx);
         }
     }
@@ -321,16 +350,16 @@ static SEGCACHE_CX: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 unsafe extern "C" fn seg_unpin_void(handle_ptr: *mut c_void) {
     let h = handle_ptr as usize as u64;
     unsafe {
-        if let Some(obj) = sift_rs_segcache_unpin(h, pg_cache_tick()) {
+        if let Some(obj) = SEGMENTS.with(|cache| cache.borrow_mut().unpin(h, pg_cache_tick())) {
             pg_cache_free(obj);
         }
     }
 }
 unsafe extern "C" fn seg_oldest_cb(_ctx: *mut c_void) -> u64 {
-    sift_rs_segcache_oldest()
+    SEGMENTS.with(|cache| cache.borrow().oldest())
 }
 unsafe extern "C" fn seg_evict_cb(_ctx: *mut c_void) -> bool {
-    let Some(obj) = sift_rs_segcache_evict_one() else { return false };
+    let Some(obj) = SEGMENTS.with(|cache| cache.borrow_mut().evict_one()) else { return false };
     unsafe {
         pg_cache_free(obj);
         pg_misc_stat_inc(1);
@@ -365,14 +394,15 @@ pub unsafe extern "C" fn sift_segcache_get(
                 SEGCACHE_CX.store(scx, Ordering::Relaxed);
             }
             let key = seg_key(*pg_rel_locator(&*sr.index).cast(), sr, kind, id, size);
-            let mut pinned = sift_rs_segcache_lookup_pin(&key, pg_cache_tick());
+            let mut pinned = SEGMENTS.with(|cache| cache.borrow_mut().lookup_pin(&key, pg_cache_tick()));
             if pinned.is_none() && crate::bm25::sift_cache_room(size) {
                 let fresh = pg_cache_alloc_aligned_no_oom(&*scx.cast::<sift_abi::HostMemCtx>(), size, SIFT_SIMD_ALIGN);
-                if !fresh.is_null() {
-                    let new = sift_rs_segcache_insert_pin(key, fresh, pg_cache_tick());
+                if let Some(raw) = NonNull::new(fresh) {
+                    let bytes = SegmentBytes(NonNull::slice_from_raw_parts(raw.cast(), size));
+                    let new = SEGMENTS.with(|cache| cache.borrow_mut().insert_pin(key, bytes, pg_cache_tick()));
                     if crate::bm25::sift_cache_commit() {
                         pinned = Some(new);
-                    } else if let Some(unused) = sift_rs_segcache_abort_new(new.handle) {
+                    } else if let Some(unused) = SEGMENTS.with(|cache| cache.borrow_mut().abort_new(new.handle)) {
                         pg_cache_free(unused);
                     }
                 }
@@ -380,7 +410,8 @@ pub unsafe extern "C" fn sift_segcache_get(
             if let Some(pinned) = pinned {
                 let at = core::ptr::with_exposed_provenance_mut(pinned.handle as usize);
                 rs_register_drop(mcxt, at, seg_unpin_void);
-                *obj = pinned.obj;
+                *obj = SEGMENTS
+                    .with(|cache| cache.borrow().object(pinned).map_or(ptr::null_mut(), |s| s.0.as_ptr().cast()));
                 *handle = at;
                 return pinned.ready;
             }
@@ -395,12 +426,12 @@ pub unsafe extern "C" fn sift_segcache_get(
 pub unsafe extern "C" fn sift_segcache_has(sr: *const CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {
     unsafe {
         let sr = &*sr;
-        sift_rs_segcache_has(&seg_key(*pg_rel_locator(&*sr.index).cast(), sr, kind, id, size))
+        SEGMENTS.with(|cache| cache.borrow().has(&seg_key(*pg_rel_locator(&*sr.index).cast(), sr, kind, id, size)))
     }
 }
 pub unsafe fn sift_segcache_drop_file(loc: *const CRelFileLocator) {
     unsafe {
-        for unused in sift_rs_segcache_drop_file(*loc.cast()) {
+        for unused in SEGMENTS.with(|cache| cache.borrow_mut().drop_file(*loc.cast())) {
             pg_cache_free(unused);
         }
     }
@@ -408,10 +439,10 @@ pub unsafe fn sift_segcache_drop_file(loc: *const CRelFileLocator) {
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_segcache_ready(handle: *mut c_void) {
     if !handle.is_null() {
-        sift_rs_segcache_ready(handle as usize as u64);
+        SEGMENTS.with(|cache| cache.borrow_mut().ready(handle as usize as u64));
     }
 }
 #[cfg(feature = "testing")]
 pub fn sift_segcache_bytes() -> usize {
-    sift_rs_segcache_bytes()
+    SEGMENTS.with(|cache| cache.borrow().bytes())
 }

@@ -1,6 +1,5 @@
 //! The caches of the text search: which object is found, kept and handed back to be freed.
 
-use core::ptr;
 use sift_pg_core::sys::shm::bm25_cache::*;
 use sift_shm::RelFileLocator;
 
@@ -21,56 +20,52 @@ fn hits_sort_by_falling_score_and_come_back_unchanged() {
 
 #[test]
 fn an_object_is_kept_until_it_is_evicted() {
-    let obj = ptr::dangling_mut();
-    let handle = sift_rs_segcache_insert_pin(key(1, 1), obj, 100).handle;
-    assert!(handle > 0 && sift_rs_segcache_bytes() == 128);
-    assert!(!sift_rs_segcache_has(&key(1, 1)));
-    sift_rs_segcache_ready(handle);
-    assert!(sift_rs_segcache_has(&key(1, 1)) && !sift_rs_segcache_has(&key(1, 2)));
-    let found = sift_rs_segcache_lookup_pin(&key(1, 1), 101);
-    assert!(found.is_some_and(|found| found.handle == handle && found.obj == obj && found.ready));
-    assert_eq!(sift_rs_segcache_unpin(handle, 102), None);
-    assert_eq!((sift_rs_segcache_oldest(), sift_rs_segcache_evict_one()), (u64::MAX, None));
-    assert_eq!(sift_rs_segcache_unpin(handle, 103), None);
-    assert_eq!((sift_rs_segcache_oldest(), sift_rs_segcache_evict_one()), (103, Some(obj)));
-    assert_eq!(sift_rs_segcache_bytes(), 0);
+    let mut cache = SegCacheState::default();
+    let obj = 42;
+    let handle = cache.insert_pin(key(1, 1), obj, 100).handle;
+    assert!(handle > 0 && cache.bytes() == 128);
+    assert!(!cache.has(&key(1, 1)));
+    cache.ready(handle);
+    assert!(cache.has(&key(1, 1)) && !cache.has(&key(1, 2)));
+    let found = cache.lookup_pin(&key(1, 1), 101);
+    assert!(found.is_some_and(|found| found.handle == handle && cache.object(found) == Some(&obj) && found.ready));
+    assert_eq!(cache.unpin(handle, 102), None);
+    assert_eq!((cache.oldest(), cache.evict_one()), (u64::MAX, None));
+    assert_eq!(cache.unpin(handle, 103), None);
+    assert_eq!((cache.oldest(), cache.evict_one()), (103, Some(obj)));
+    assert_eq!(cache.bytes(), 0);
 }
 
 #[test]
 fn a_dropped_file_gives_back_each_object_once() {
-    let objects = [1, 2, 3].map(|id| ptr::without_provenance_mut(id));
+    let mut cache = SegCacheState::default();
+    let objects = [1, 2, 3];
     let handles = [(1, 1), (1, 2), (2, 3)].map(|(rel, id)| {
-        let handle = sift_rs_segcache_insert_pin(key(rel, id), objects[id as usize - 1], id).handle;
-        sift_rs_segcache_ready(handle);
+        let handle = cache.insert_pin(key(rel, id), objects[id as usize - 1], id).handle;
+        cache.ready(handle);
         handle
     });
-    assert_eq!(sift_rs_segcache_unpin(handles[0], 4), None);
-    assert_eq!(sift_rs_segcache_drop_file(key(1, 0).file), [objects[0]]);
-    assert!(!sift_rs_segcache_has(&key(1, 2)) && sift_rs_segcache_has(&key(2, 3)));
-    assert_eq!(sift_rs_segcache_unpin(handles[1], 5), Some(objects[1]));
-    assert_eq!(sift_rs_segcache_abort_new(handles[2]), Some(objects[2]));
-    assert_eq!(sift_rs_segcache_bytes(), 0);
+    assert_eq!(cache.unpin(handles[0], 4), None);
+    assert_eq!(cache.drop_file(key(1, 0).file), [objects[0]]);
+    assert!(!cache.has(&key(1, 2)) && cache.has(&key(2, 3)));
+    assert_eq!(cache.unpin(handles[1], 5), Some(objects[1]));
+    assert_eq!(cache.abort_new(handles[2]), Some(objects[2]));
+    assert_eq!(cache.bytes(), 0);
 }
 
 #[test]
 fn a_full_set_cache_makes_room_for_one_more() {
-    let sets: Vec<Vec<i64>> = (0..17).map(|n| vec![n]).collect();
+    let mut cache = SemiCache::default();
     let key = |n: usize| SemiKey::new(n as u32, 1, b"a", 9);
-    let slot = |n: usize| SemiSlot {
-        key: key(n),
-        cx: ptr::without_provenance_mut(n + 1),
-        vis: ptr::null_mut(),
-        set: sets[n].as_slice(),
-        used: n as u64,
-    };
+    let slot = |n: usize| SemiSlot { key: key(n), value: n, used: n as u64 };
     for n in 0..16 {
-        assert_eq!(sift_rs_semi_insert(slot(n)).ok(), Some(n));
+        assert_eq!(cache.insert(slot(n)).ok(), Some(n));
     }
-    assert!(sift_rs_semi_insert(slot(16)).is_err_and(|slot| slot.key == key(16)));
-    assert_eq!(sift_rs_semi_find(&key(0), Some(60), |_| false), None);
-    assert!(sift_rs_semi_find(&key(0), Some(50), |_| true).is_some());
-    assert_eq!((sift_rs_semi_oldest(), sift_rs_semi_evict_one()), (1, Some(slot(1).cx)));
-    assert_eq!(sift_rs_semi_insert(slot(16)).ok(), Some(1));
-    sift_rs_semi_clear_slot(1);
-    assert_eq!(sift_rs_semi_find(&key(16), None, |_| true), None);
+    assert!(cache.insert(slot(16)).is_err_and(|slot| slot.key == key(16)));
+    assert_eq!(cache.find(&key(0), Some(60), |_| false), None);
+    assert!(cache.find(&key(0), Some(50), |_| true).is_some());
+    assert_eq!((cache.oldest(), cache.evict_one()), (1, Some(slot(1).value)));
+    assert_eq!(cache.insert(slot(16)).ok(), Some(1));
+    cache.clear_slot(1);
+    assert_eq!(cache.find(&key(16), None, |_| true), None);
 }
