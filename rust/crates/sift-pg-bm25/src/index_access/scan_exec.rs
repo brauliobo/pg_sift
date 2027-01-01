@@ -509,7 +509,6 @@ pub(crate) unsafe fn cscan_epq_eval_doc_rs(
 pub(crate) unsafe fn cscan_keyed_op_rs(
     op: c_int,
     pg_handles: &ScanHandles,
-    round_cx: Option<&HostMemCtx>,
     pa: Option<super::keyed_scan::KeyedRow>,
     pb: Option<super::keyed_scan::KeyedRow>,
     tid_io: &mut u64,
@@ -596,7 +595,6 @@ pub(crate) unsafe fn cscan_keyed_op_rs(
         let [key, data] = [pa, pb].map(|row| row.map_or(ptr::null_mut(), |row| row.0.as_ptr()));
         let mut a = requests::KeyAction {
             scan: pg_handles.0.as_ptr().cast(),
-            slot: round_cx.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
             key: key.cast(),
             data: data.cast(),
             output: mask.map_or(ptr::null_mut(), |m| (m.as_ptr()).cast_mut().cast()),

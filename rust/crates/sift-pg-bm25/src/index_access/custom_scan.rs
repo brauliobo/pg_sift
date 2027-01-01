@@ -110,7 +110,6 @@ impl CScanState {
     pub(crate) fn keyed_op(
         &self,
         op: KeyedScanOp,
-        round_cx: Option<&sift_abi::HostMemCtx>,
         pa: Option<KeyedRow>,
         pb: Option<KeyedRow>,
         tid: &mut u64,
@@ -122,7 +121,7 @@ impl CScanState {
         let mut out = (None, 0, false);
         unsafe {
             let (p, n, flag) = (&mut out.0, &mut out.1, &mut out.2);
-            cscan_keyed_op_rs(op as c_int, handles, round_cx, pa, pb, tid, score, mask, held, p, n, flag)?
+            cscan_keyed_op_rs(op as c_int, handles, pa, pb, tid, score, mask, held, p, n, flag)?
         };
         Ok(out)
     }

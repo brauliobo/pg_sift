@@ -6,7 +6,6 @@ use crate::seg_abi::OffsetMask;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 
-use sift_abi::HostMemCtx;
 use sift_bm25::index_access_keyed_scan_records::KeyedScanOp;
 use sift_bm25::mig_heavy::keyed::{KeyedHost, keyed_round, precedes};
 use sift_host::SiftError;
@@ -28,7 +27,7 @@ fn keyed_op(
     tid: &mut u64,
     score: &mut f32,
 ) -> Result<(c_int, bool), SiftError> {
-    let (_, oi, ob) = ss.keyed_op(op, None, pa, pb, tid, score, None, 0)?;
+    let (_, oi, ob) = ss.keyed_op(op, pa, pb, tid, score, None, 0)?;
     Ok((oi, ob))
 }
 pub(crate) fn keyed_close(ss: &mut CScanState) -> Result<(), SiftError> {
@@ -45,7 +44,6 @@ pub(crate) fn keyed_close(ss: &mut CScanState) -> Result<(), SiftError> {
 }
 struct PgKeyedHost<'a> {
     ss: &'a mut CScanState,
-    round_cx: &'a HostMemCtx,
     had_ties: bool,
 }
 impl PgKeyedHost<'_> {
@@ -59,7 +57,7 @@ impl PgKeyedHost<'_> {
         mask: Option<&OffsetMask>,
         held: usize,
     ) -> Result<(Option<KeyedRow>, c_int, bool), SiftError> {
-        self.ss.keyed_op(op, Some(self.round_cx), a, b, tid, score, mask, held)
+        self.ss.keyed_op(op, a, b, tid, score, mask, held)
     }
     fn op_put_tid(&mut self, op: KeyedScanOp, tid: u64, score: f32) -> Result<(), SiftError> {
         let (mut t, mut sc) = (tid, score);
@@ -157,15 +155,9 @@ pub(crate) fn keyed_search(ss: &mut CScanState) -> Result<(), SiftError> {
     let hint = "add a LIMIT, or order by fewer matches";
     check_budget(need, bm25a_work_mem_kb(), "a search ordered by keys and score", "work_mem", hint)?;
     let (mut tid, mut sc) = (0u64, 0.0f32);
-    let (round_cx, _, _) = ss.keyed_op(KeyedScanOp::InitRound, None, None, None, &mut tid, &mut sc, None, kheld)?;
+    ss.keyed_op(KeyedScanOp::InitRound, None, None, &mut tid, &mut sc, None, kheld)?;
     let (res, had_ties) = {
-        let mut host = PgKeyedHost {
-            ss,
-            round_cx: unsafe {
-                round_cx.ok_or_else(|| SiftError::invariant("missing keyed round context"))?.0.cast().as_ref()
-            },
-            had_ties: false,
-        };
+        let mut host = PgKeyedHost { ss, had_ties: false };
         let r = keyed_round(&mut host, kheld)?;
         (r, host.had_ties)
     };
