@@ -28,15 +28,17 @@ use crate::scan::source::ops::{
 };
 use crate::seg::SiftColLeafStatsC;
 use crate::seg::core::{cseg_close_impl, cseg_live as seg_live, cseg_open_impl};
-use crate::seg::core_exports::{live_rows, unit_keys};
+pub(super) use crate::seg::core_exports::live_rows as cseg_live_rows;
+use crate::seg::core_exports::unit_keys;
 use crate::seg::maint::decode_unit;
 use crate::seg::maint_exports::bulkdelete;
-use crate::seg::maint_verify::verify_segment;
+pub(super) use crate::seg::maint_verify::verify_segment as cseg_verify;
 use crate::seg::pagg::unit_cube;
 use crate::seg::segment::Segment;
 pub(super) use crate::seg::vers_live::version_range;
 use crate::seg::vers_live::version_unit;
-use crate::seg::zone_prune::{kinds_exact, leaf_stats as seg_leaf_stats};
+pub(super) use crate::seg::zone_prune::kinds_exact as cseg_kinds_exact;
+use crate::seg::zone_prune::leaf_stats as seg_leaf_stats;
 use crate::seg_write::ColSegWriter;
 use crate::seg_write::begin::sift_rs_colw_begin;
 use crate::seg_write::finish::sift_rs_colw_finish;
@@ -110,6 +112,21 @@ pub(super) fn cseg_ver_unit(seg: Segment<'_>, xmin: &mut [u32], cmin: &mut [u32]
     version_unit(seg, u, xmin, cmin)
 }
 
+pub(super) fn cseg_live(seg: Segment<'_>, bits: &mut [u64], u: u32) -> Result<(), SiftError> {
+    let words = checked_words(bits, unit_rows(seg, u)? as u32)?;
+    seg_live(seg, u, words)
+}
+pub(super) fn cseg_unit_keys(seg: Segment<'_>, keys: &mut [u64], u: u32) -> Result<(), SiftError> {
+    let rows = unit_rows(seg, u)?;
+    if keys.len() < rows {
+        return Err(SiftError::invariant("short unit buffer"));
+    }
+    unit_keys(seg, u, &mut keys[..rows])
+}
+pub(super) fn cseg_leaf_stats(col: i64, seg: Segment<'_>, acc: &mut SiftColLeafStatsC) -> Result<(), SiftError> {
+    seg_leaf_stats(seg, col as c_int, acc)
+}
+
 stor_fns! {
     pub direct_stor_op(rel: &HostRel => rel.as_ptr()) -> u16 =>
         host_out(0, |out, err| sift_rs_r3_meta_resolve_major(rel, out, err));
@@ -156,7 +173,6 @@ stor_fns! {
         )
     };
     pub(super) cseg_close(seg: Segment<'_>) -> () => cseg_close_impl(seg.as_ptr());
-    pub(super) cseg_verify(seg: Segment<'_>) -> u64 => verify_segment(seg);
     pub(super) col_open_table<'a>(
         rel: &'a HostRel => rel.as_ptr(), schema: &'a SiftColSchema => ptr::from_ref(schema),
         dir: &'a SiftDirSnapshotC => ptr::from_ref(dir).cast_mut().cast(),
@@ -284,8 +300,6 @@ stor_fns! {
             )
         })
     };
-    pub(super) cseg_live_rows(input_seg: Segment<'_>) -> u64 =>
-        live_rows(input_seg);
     pub(super) cseg_bulkdelete(
         seg: Segment<'_>, batch: &mut sift_table_f1::vac_engine::F1VacBatch,
         stats: &mut sift_pg_sys::pg::IndexBulkDeleteResult,
@@ -293,28 +307,14 @@ stor_fns! {
         bulkdelete(seg, (super::vac::vac_dead_has as *mut u8).cast(), ptr::from_mut(batch).cast(), stats)
         .map(|out| out as u64)
     };
-    pub(super) cseg_live(seg: Segment<'_>, bits: &mut [u64], u: u32) -> () => {
-        let words = checked_words(bits, unit_rows(seg, u)? as u32)?;
-        seg_live(seg, u, words)
-    };
-    pub(super) cseg_unit_keys(seg: Segment<'_>, keys: &mut [u64], u: u32) -> () => {
-        let rows = unit_rows(seg, u)?;
-        if keys.len() < rows {
-            return Err(SiftError::invariant("short unit buffer"));
-        }
-        unit_keys(seg, u, &mut keys[..rows])
-    };
     pub(super) col_key_attr(
         heap: &HostRel, attno: i16, schema: &SiftColSchema => ptr::from_ref(schema),
         column: &SiftColDef,
     ) -> bool => {
         result_out(false, |out| sift_rs_col_key_attr(heap, attno, schema.cast(), column, out))
     };
-    pub(super) cseg_kinds_exact(seg: Segment<'_>) -> bool => kinds_exact(seg);
     pub(super) cseg_decode_unit(seg: Segment<'_>, dst: &mut SiftColBatchC => ptr::from_mut(dst), u: u64) -> () =>
         decode_unit(seg, u as u32, dst.cast(), None, (ptr::null(), ptr::null_mut()));
-    pub(super) cseg_leaf_stats(col: i64, seg: Segment<'_>, acc: &mut SiftColLeafStatsC) -> () =>
-        seg_leaf_stats(seg, col as c_int, acc);
     pub(super) src_def_leaf(
         i: usize, cols: &[SiftColDef], desc: &sift_abi::PgTupleDesc, l: &mut SiftSrcLeafC,
     ) -> () => {

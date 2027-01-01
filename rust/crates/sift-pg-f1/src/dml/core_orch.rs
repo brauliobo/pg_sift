@@ -91,7 +91,7 @@ impl F1TblRel {
     }
     pub(crate) fn context(&self) -> &HostMemCtx {
         // SAFETY: this context owns the state and all its cached layouts.
-        unsafe { self.context() }
+        unsafe { &*self.cxt.get() }
     }
     pub(crate) fn has_wbuf_storage(&self) -> bool {
         !self.wbuf.get().is_null()
