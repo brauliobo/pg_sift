@@ -14,6 +14,7 @@ use crate::f2::scope::exec::map_each::{
 pub(crate) use crate::f2::scope::exec::run::execution::*;
 use crate::scope::exec::run::abi::CSiftScopeDimExec;
 use crate::scope::exec::run::abi::{SIFT_SCOPE_MEMBERS_BATCH, to_f2b_span};
+use crate::scope::exec::run::member_partial::joined_edge_cubes;
 use crate::scope::exec::run::member_read::read_ent_cube_with_reader;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::CScopeSpec;
@@ -335,7 +336,7 @@ pub(super) fn for_each_ent_month_cube(
                 let mut edge_cubes = ScopedCubes(vec![SiftScopeCubeAccC::default(); nb]);
                 let mut edge_has = [false; SIFT_SCOPE_MEMBERS_BATCH];
                 if let Err(err) =
-                    sc.members_cubes(batch, to_f2b_span(prep.dp.edges[e]), &mut edge_cubes.0[..nb], &mut edge_has[..nb])
+                    joined_edge_cubes(sc, batch, &prep.dp, e, &mut edge_cubes.0[..nb], &mut edge_has[..nb])
                 {
                     ret_err = Some(err);
                     break;

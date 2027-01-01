@@ -13,6 +13,23 @@ use sift_f2_cube::shape::{scope_month_end, scope_month_first, scope_month_of};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 
+/// The rows of each member in edge `e`, to be added to the member's stored whole months if the window has any.
+/// Stored months keep no distinct sets, so the edges that join them are read without theirs.
+pub(crate) fn joined_edge_cubes(
+    sc: &ScopeHandle,
+    members: &[i64],
+    dp: &DistWindowPartsC,
+    e: usize,
+    cubes: &mut [SiftScopeCubeAccC],
+    has: &mut [bool],
+) -> Result<(), SiftError> {
+    sc.members_cubes(members, to_f2b_span(dp.edges[e]), cubes, has)?;
+    if dp.has_whole {
+        // A set that the shape no longer counts stays owned by its cube, which frees it.
+        cubes.iter_mut().for_each(|cube| cube.shape.ndsets = 0);
+    }
+    Ok(())
+}
 pub(super) unsafe fn read_member_partial<F>(
     sc: &ScopeHandle,
     meta: &crate::f2::cube::abi::SiftScopeMetaC,
@@ -138,7 +155,7 @@ where
                 }
             }
             for e in 0..(dp.nedges as usize) {
-                sc.members_cubes(batch, to_f2b_span(dp.edges[e]), &mut edge_cubes[..nb], &mut edge_has[..nb])?;
+                joined_edge_cubes(sc, batch, dp, e, &mut edge_cubes[..nb], &mut edge_has[..nb])?;
                 let mut err_opt: Option<SiftError> = None;
                 for i in 0..nb {
                     if !edge_has[i] {
