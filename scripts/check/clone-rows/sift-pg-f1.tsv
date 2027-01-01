@@ -103,7 +103,6 @@
 6	fn	contains_bytes
 4	fn	cpoint_pk_tid
 3	fn	crun_key
-5	fn	cseg_dict
 12	fn	cseg_dict_try
 20	fn	cseg_gorder_tids_group_range_try
 22	fn	cseg_gorder_tids_groups_try
@@ -119,8 +118,7 @@
 20	fn	decode_chunk_i64_inner
 2	fn	def_arrlen_lane
 17	fn	default
-8	fn	dict_inplace
-2	fn	doc_type
+5	fn	dict_count
 2	fn	entry_key
 7	fn	explain_connection
 5	fn	f1c_err_format_newer_rs
@@ -245,7 +243,6 @@
 14	fn	sift_f1_idx_open_keys
 10	fn	sift_f1_src_fetch
 10	fn	sift_f1_src_filter_key
-17	fn	sift_f1_src_read_types
 6	fn	sift_f1c_read_page_raw_try
 7	fn	sift_f1c_wal_conflict_try
 8	fn	sift_f1lt_regrow_huge_try
@@ -267,6 +264,7 @@
 13	fn	sift_rs_cchunk_decode_f8
 4	fn	sift_rs_chunkspool_seal
 10	fn	sift_rs_col_amrestrpos
+3	fn	sift_rs_col_dict_full
 16	fn	sift_rs_col_gorder_range
 14	fn	sift_rs_col_gorder_seek
 8	fn	sift_rs_col_group_offsets
@@ -305,6 +303,7 @@
 8	fn	snap_details
 3	fn	space_fits
 3	fn	sr_sample_next
+3	fn	src_bit
 2	fn	starts_ci
 4	fn	status_put
 6	fn	store_free_profile_rs
@@ -449,6 +448,7 @@
 1	text	Index an expression that keeps the part of the value that is
 1	text	Its present order is measured for an integer, date or timest
 1	text	Leaf % has no dictionary.
+1	text	Leaf % has no dictionary.
 1	text	Leave out the columns the queries do not read, or create sev
 1	text	Leave out the connections to indexes of format major 1: the
 1	text	Liveness byte % lies past % LIVE pages.
@@ -464,10 +464,6 @@
 1	text	Run sift.merge() on the index.
 1	text	Run the statement with sift.enable_agg = off.
 1	text	The choice % writes it; sift.col_format_minor (%) numbers th
-1	text	The dictionary of leaf % has no hash.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
 1	text	The dictionary of leaf % is malformed.
 1	text	The dictionary of leaf % is malformed.
 1	text	The dictionary of leaf % is malformed.

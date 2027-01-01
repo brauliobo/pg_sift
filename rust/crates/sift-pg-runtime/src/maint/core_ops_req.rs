@@ -110,7 +110,7 @@ fn replace_n(
                 nmore: (nneu - 1).max(0),
                 inserted,
             };
-            let ops = mops_of(index).ok_or_else(|| err_wrong_index(index, "has no segments to switch"))?;
+            let ops = mops_of(index);
             let mut bytes = 0u64;
             for i in 0..(nneu.max(0) as usize) {
                 bytes += (*neu.add(i)).bytes;

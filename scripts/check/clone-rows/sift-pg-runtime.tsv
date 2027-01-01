@@ -45,7 +45,6 @@
 3	fn	has_job
 10	fn	hash_search
 4	fn	hor_subxact_cb
-12	fn	host_promote_next_try
 3	fn	ident_char
 5	fn	init_shm_budget
 4	fn	insert
@@ -54,6 +53,7 @@
 1	fn	lease_pages_take
 3	fn	locator
 2	fn	may_feed
+3	fn	named_in_errors
 2	fn	note_no_room
 9	fn	par_cv_prep
 3	fn	prog_xact_cb
@@ -97,9 +97,7 @@
 2	fn	sift_maint_tail_cursor
 8	fn	sift_mem_delete_release
 8	fn	sift_meta_resolve_minor
-8	fn	sift_mops_open
-9	fn	sift_mops_sql_promote
-15	fn	sift_mops_vacuumcleanup
+6	fn	sift_mops_open_maintain
 11	fn	sift_part_lock_acquire
 8	fn	sift_pin_cache_drop_if
 10	fn	sift_progress_build_rows

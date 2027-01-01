@@ -140,7 +140,7 @@ maint_c_safe! {
     am_oid_is_derived => sift_pg_maint_am_oid_is_derived(rel: &HostRel, i1: i64, i2: i64);
     pub(super) claim => sift_pg_maint_claim(rel: &HostRel, generation: u64);
     sift_test_gate => sift_pg_maint_sift_test_gate(ops: &HostMaintOps, rel: &HostRel);
-    switched => sift_pg_maint_switched(ops: &HostMaintOps, rel: &HostRel);
+    switched => sift_pg_maint_switched(ops: Option<&HostMaintOps>, rel: &HostRel);
     vac_update_relstats_raw => sift_pg_maint_vac_update_relstats(heap: &HostRel, idx: &HostRel, update: u64);
     vacuum_done => sift_pg_maint_vacuum_done(ops: &HostMaintOps, rel: &HostRel);
     vacuum_log_raw => sift_pg_maint_vacuum_log(ops: &HostMaintOps, info: &IndexVacuumInfo, rel: &HostRel, skipped: u64);
@@ -173,7 +173,7 @@ maint_c_void! {
     rs_maint_vaccleanup_body_cb_raw => sift_pg_maint_rs_maint_vaccleanup_body_cb(p0: *mut u8, p1: *mut u8, which: i64, elevel: i64, oid: u64);
     shm_exit_after_connect_raw => sift_pg_maint_shm_exit_after_connect(db: u64);
     damage_or_log => sift_pg_maint_sift_damage_other_data(p0: *const c_char, p1: *const c_char, i1: i64, i2: i64, u0: u64, u1: u64, u2: u64, u3: u64, u4: u64);
-    switching => sift_pg_maint_switching(ops: &HostMaintOps, rel: &HostRel, old: *const u64, nold: i64);
+    switching => sift_pg_maint_switching(ops: Option<&HostMaintOps>, rel: &HostRel, old: *const u64, nold: i64);
     test_phase_wait_raw => sift_pg_maint_test_phase_wait(scope: u64);
     tuplestore_putvalues => sift_pg_maint_tuplestore_putvalues(fc: *mut u8, vals: *mut u64, nulls: *mut bool);
 }
