@@ -53,7 +53,15 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
         if hdr.days_len > 0 {
             if has_time && !days.is_null() {
                 let mut dok = false;
-                sift_rs_f2a_l1_days_read(bytes.add(pos), hdr.days_len, &mut *days, &mut dok)?;
+                crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
+                    bytes.add(pos),
+                    hdr.days_len,
+                    i32::MIN,
+                    i32::MAX,
+                    crate::f2::cube::extrema::mm_all(),
+                    &mut *days,
+                    &mut dok,
+                )?;
                 if !dok {
                     return Ok(false);
                 }
@@ -117,15 +125,6 @@ impl Drop for ColdTables {
             sift_pcontrib_free_excl(&mut self.excl);
         }
     }
-}
-pub(crate) unsafe fn load_cold(
-    old: &crate::cube::abi::SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    old_ord: u32,
-    dirty: &[u64],
-    shape: SiftScopeShapeC,
-) -> Result<Option<ColdTables>, sift_host::SiftError> {
-    unsafe { load_cold_opts(old, r, old_ord, dirty, shape, true) }
 }
 pub(crate) unsafe fn load_cold_opts(
     old: &crate::cube::abi::SiftScopeMetaC,

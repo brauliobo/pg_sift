@@ -476,7 +476,13 @@ unsafe fn build_end_emit(
             let mut mp_pool: SiftScopePoolC = FromZeros::new_zeroed();
             let mp_active = (&*v.mpost).active;
             if mp_active {
-                sift_rs_f2a_scpool_init(&raw mut mp_pool, sift_pg_base::pg::context(v.run_cx), l1_lim)?;
+                crate::cube::pool::sift_rs_f2a_scpool_init_blk(
+                    &raw mut mp_pool,
+                    sift_pg_base::pg::context(v.run_cx),
+                    l1_lim,
+                    crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+                    crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
+                )?;
                 sift_scpool_attach_budget(&mut mp_pool, *v.pool_budget_ptr);
                 let pids = if *v.has_part_ids { *v.part_ids_ptr } else { ptr::null() };
                 sift_rs_f2a_mpost_finish_source(

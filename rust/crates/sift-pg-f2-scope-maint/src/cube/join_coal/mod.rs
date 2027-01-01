@@ -21,7 +21,7 @@ use crate::f2::cube::dirty::mm_any;
 use crate::f2::cube::object::{sift_bloom_add, sift_bloom_blocks, sift_rs_f2a_scope_root_ordinal};
 use crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id;
 use crate::f2::cube::part_contrib_codec::load_cold_opts;
-use crate::f2::cube::{palloc, pfree, repalloc_or_alloc};
+use crate::f2::cube::{palloc, pfree};
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
@@ -457,8 +457,12 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
                 while *cmembers_cap < need {
                     *cmembers_cap *= 2;
                 }
-                *cmembers =
-                    repalloc_or_alloc(cmembers.cast(), (*cmembers_cap as usize) * size_of::<i64>()).cast::<i64>();
+                *cmembers = crate::cube::common::regrow_in(
+                    core::ptr::null_mut(),
+                    cmembers.cast(),
+                    (*cmembers_cap as usize) * size_of::<i64>(),
+                )
+                .cast::<i64>();
             }
             sift_pg_base::guard::copy_opt(
                 src_ptr.cast::<u8>(),

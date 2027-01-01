@@ -22,7 +22,7 @@ use crate::f2::cube::wire::{
     SIFT_EXT_TOP2_MIN_ROWS, WireCursor, lz4_decompress_exact, lz4_try_compress, put_var, require_lz4, scope_inner_lz4,
     wire_unzig, wire_zig,
 };
-use crate::f2::cube::{pfree, repalloc_or_alloc, try_regrow_in};
+use crate::f2::cube::{pfree, try_regrow_in};
 use crate::host::sift_sday_null_leaves;
 use core::ffi::c_char;
 use core::mem::size_of;

@@ -23,7 +23,7 @@ use crate::f2::cube::emit::{
 };
 use crate::f2::cube::opt_stream::{sift_opt_writers_init, sift_opt_writers_set_budget, sift_rs_f2a_opt_writers_close};
 use crate::f2::cube::out::{OutRef, ScopeOut};
-use crate::f2::cube::pool::{sift_rs_f2a_scpool_init, sift_scpool_attach_budget, sift_scpool_close};
+use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_close};
 use crate::f2::cube::topk::{sift_hdr_rings, sift_rings_bytes};
 use crate::f2::cube::{align8_u64, palloc_in, pfree};
 use crate::host::sift_host_current_mcxt;
@@ -214,7 +214,15 @@ unsafe fn init_pool(
     mcxt: &HostMemCtx,
     limit: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_scpool_init(p, mcxt, limit) }?;
+    unsafe {
+        crate::cube::pool::sift_rs_f2a_scpool_init_blk(
+            p,
+            mcxt,
+            limit,
+            crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+            crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
+        )
+    }?;
     *flag = true;
     Ok(())
 }

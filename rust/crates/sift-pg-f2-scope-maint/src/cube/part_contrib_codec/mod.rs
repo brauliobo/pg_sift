@@ -14,8 +14,8 @@ use crate::f2::cube::cube::{
 };
 use crate::f2::cube::cubewire::{scube_read_slice, scube_write_ex_vec};
 use crate::f2::cube::dayblock::{
-    l1_excl_fold_inner, sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_days_write, sift_rs_f2a_l1_excl_write, sift_sday_free,
-    sift_sday_init, sift_sday_sort,
+    l1_excl_fold_inner, sift_rs_f2a_l1_days_write, sift_rs_f2a_l1_excl_write, sift_sday_free, sift_sday_init,
+    sift_sday_sort,
 };
 use crate::f2::cube::dirty::repair::sift_rs_f2a_scope_fold_node_days;
 use crate::f2::cube::{palloc, pfree};
@@ -269,14 +269,6 @@ pub(crate) unsafe fn sift_rs_f2a_pcontrib_encode_state_with_days(
         sift_pcontrib_free_excl(excl);
         st
     }
-}
-pub unsafe fn sift_rs_f2a_pcontrib_encode_state(
-    all: *mut SiftScopeCubeAccC,
-    months: *mut SiftScopeMonthTableC,
-    excl: &mut *mut SiftKeyExclC,
-    out: &mut dyn ScopeOut,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_pcontrib_encode_state_with_days(all, months, ptr::null_mut(), excl, out) }
 }
 pub unsafe fn sift_rs_f2a_pcontrib_encode_l2(
     m: &crate::cube::abi::SiftScopeMetaC,

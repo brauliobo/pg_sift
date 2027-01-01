@@ -340,7 +340,15 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
                 .view(base + u64::from(nr.day_off), u64::from(nr.day_len))
                 .inspect_err(|_| sift_sday_free(&mut days))?;
             let mut ok = false;
-            let st = sift_rs_f2a_l1_days_read(dbytes.as_ptr().cast(), nr.day_len, &mut days, &mut ok);
+            let st = crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
+                dbytes.as_ptr().cast(),
+                nr.day_len,
+                i32::MIN,
+                i32::MAX,
+                crate::f2::cube::extrema::mm_all(),
+                &mut days,
+                &mut ok,
+            );
             drop(dbytes);
             if !st.is_ok() || !ok {
                 sift_sday_free(&mut days);

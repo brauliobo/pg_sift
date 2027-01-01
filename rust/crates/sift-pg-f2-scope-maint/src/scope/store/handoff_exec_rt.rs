@@ -13,9 +13,7 @@ use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePoolC, StringInfoDataC};
 use crate::f2::cube::absorbed::sift_rs_f2a_scope_absorbed_read;
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_open_range;
 use crate::f2::cube::out::ScopeOut;
-use crate::f2::cube::pool::{
-    sift_rs_f2a_scpool_init, sift_scpool_attach_budget, sift_scpool_close, sift_scpool_section,
-};
+use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_close, sift_scpool_section};
 use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
 use crate::scope::store::Phase;
 use crate::scope::store::common::CScopeNewPart;
@@ -129,7 +127,13 @@ unsafe fn handoff_pool_open(
 ) -> Result<(), SiftError> {
     unsafe {
         let mcxt = sift_host_current_mcxt();
-        sift_rs_f2a_scpool_init(pool, sift_pg_base::pg::context(mcxt), limit)?;
+        crate::cube::pool::sift_rs_f2a_scpool_init_blk(
+            pool,
+            sift_pg_base::pg::context(mcxt),
+            limit,
+            crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+            crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
+        )?;
         if !pb.is_null() {
             sift_scpool_attach_budget(&mut *pool, pb.cast());
         }

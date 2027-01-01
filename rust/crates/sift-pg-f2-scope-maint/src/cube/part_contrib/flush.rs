@@ -158,8 +158,14 @@ unsafe fn pcw_merge_group(
             }
         }
         let mut blob = Vec::new();
-        let st =
-            sift_rs_f2a_pcontrib_encode_state(all, months, &mut excl, &mut blob).and_then(|()| (*dst).append(&blob));
+        let st = crate::cube::part_contrib_codec::sift_rs_f2a_pcontrib_encode_state_with_days(
+            all,
+            months,
+            core::ptr::null_mut(),
+            &mut excl,
+            &mut blob,
+        )
+        .and_then(|()| (*dst).append(&blob));
         drop(_mcxt);
         sift_f2a_mcxt_reset(merge_cx.as_ptr());
         st?;

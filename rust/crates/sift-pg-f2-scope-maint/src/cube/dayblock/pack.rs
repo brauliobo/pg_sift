@@ -66,7 +66,8 @@ pub unsafe fn sift_rs_f2a_syear_from_months(
             if need_new {
                 if yr_tbl.n == yr_tbl.cap {
                     yr_tbl.cap = if yr_tbl.cap == 0 { 4 } else { yr_tbl.cap * 2 };
-                    yr_tbl.e = repalloc_or_alloc(
+                    yr_tbl.e = crate::cube::common::regrow_in(
+                        core::ptr::null_mut(),
                         yr_tbl.e.cast::<c_void>().cast(),
                         (yr_tbl.cap as usize) * size_of::<SiftScopeYearEntryC>(),
                     )

@@ -14,7 +14,7 @@ use crate::f2::cube::extrema::{
     mm_any, mm_eq, mm_low_bits, mm_or, mm_popcount, mm_set, mm_test, need_group_mask, rec_bins_mut, rec_cnt_mut,
     rec_ext_mut, rec_m_mut, rec_size, shape_bin_ord, time_add_one, time_merge, time_sub,
 };
-use crate::f2::cube::{pfree, repalloc_or_alloc};
+use crate::f2::cube::pfree;
 use crate::host::sift_dset_filter_cube_row;
 use core::ffi::c_char;
 use core::mem::size_of;

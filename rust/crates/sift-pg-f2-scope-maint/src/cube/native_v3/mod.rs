@@ -5,8 +5,8 @@ use crate::f2::cube::abi::{
     SEC_SCOPE_KEY_PART_ROUTE, SEC_SCOPE_PART_CUBES, SEC_SCOPE_PART_DIR, SIFT_SCOPE_KEY_ROUTE_MAGIC,
     SIFT_SCOPE_ROOT_V3_MAGIC, SIFT_SCOPE_ROOT_V3_VER, SIFT_SRV3_NO_GLOBAL_L2, SIFT_SSTREAM_KEY_ROUTE,
     SIFT_SSTREAM_PART_CUBES, ScopeGenerationRunV3C, ScopeKeyPartEntryC, ScopeKeyPartRouteHdrC, ScopePartitionV3C,
-    ScopeRootV3C, ScopeStreamV3C, SiftScopePartContribEntryC, SiftScopePartMapEntryC, sift_f2a_emit_begin_section,
-    sift_f2a_emit_end_section, sift_f2a_emit_v3_part_dir_inputs, sift_f2a_scope_stream_range,
+    ScopeRootV3C, ScopeStreamV3C, SiftScopePartContribEntryC, SiftScopePartMapEntryC, sift_f2a_emit_v3_part_dir_inputs,
+    sift_f2a_scope_stream_range,
 };
 use crate::f2::cube::part_contrib_codec::pcontrib_hdr;
 use crate::f2::cube::pfree;
@@ -217,9 +217,16 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
         pfree(owned_parts);
         pfree(owned_owners);
         let mut s = 0u64;
-        sift_f2a_emit_begin_section(out, dir, nsec, SEC_SCOPE_PART_DIR, &mut s)?;
+        crate::f2::cube::emit::sections::sift_rs_f2a_emit_begin_section(
+            out,
+            dir.cast(),
+            nsec,
+            SEC_SCOPE_PART_DIR,
+            &mut s,
+        )?;
         out.append(&buf)?;
-        sift_f2a_emit_end_section(out, dir, nsec, s)
+        crate::f2::cube::emit::sections::sift_emit_end_section(out, dir.cast(), nsec, s);
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_v3_emit_part_cubes(
@@ -259,7 +266,15 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_cubes(
         payload_bytes: pchdr.dir_off,
     };
     let mut s = 0u64;
-    let mut st = unsafe { sift_f2a_emit_begin_section(out, dir, nsec, SEC_SCOPE_KEY_PART_ROUTE, &mut s) };
+    let mut st = unsafe {
+        crate::f2::cube::emit::sections::sift_rs_f2a_emit_begin_section(
+            out,
+            dir.cast(),
+            nsec,
+            SEC_SCOPE_KEY_PART_ROUTE,
+            &mut s,
+        )
+    };
     if st.is_ok() {
         st = out.put(&rhdr);
     }
@@ -277,12 +292,23 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_cubes(
         };
         out.put(&re)?;
     }
-    unsafe { sift_f2a_emit_end_section(out, dir, nsec, s) }?;
-    unsafe { sift_f2a_emit_begin_section(out, dir, nsec, SEC_SCOPE_PART_CUBES, &mut s) }?;
+    unsafe { crate::f2::cube::emit::sections::sift_emit_end_section(out, dir.cast(), nsec, s) };
+    unsafe {
+        crate::f2::cube::emit::sections::sift_rs_f2a_emit_begin_section(
+            out,
+            dir.cast(),
+            nsec,
+            SEC_SCOPE_PART_CUBES,
+            &mut s,
+        )
+    }?;
     if pchdr.dir_off > 0 {
         sift_f2a_scope_stream_range(out, pcontrib, 0, pchdr.dir_off)?;
     }
-    unsafe { sift_f2a_emit_end_section(out, dir, nsec, s) }
+    unsafe {
+        crate::f2::cube::emit::sections::sift_emit_end_section(out, dir.cast(), nsec, s);
+        Ok(())
+    }
 }
 #[inline]
 pub(crate) fn runs_base_off(r: &ScopeRootV3C) -> u64 {

@@ -29,8 +29,8 @@ use crate::f2::cube::cube::{
 };
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_bytes;
 use crate::f2::cube::dayblock::{
-    sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_fold, sift_rs_f2a_sday_merge, sift_rs_f2a_syear_from_months,
-    sift_sday_free, sift_sday_init, sift_sday_sort, sift_syear_free,
+    sift_rs_f2a_l1_excl_fold, sift_rs_f2a_sday_merge, sift_rs_f2a_syear_from_months, sift_sday_free, sift_sday_init,
+    sift_sday_sort, sift_syear_free,
 };
 use crate::f2::cube::emit::{scope_l0_entry_bytes, sift_emit_parts, sift_rs_f2a_l2_block_ex};
 use crate::f2::cube::emit_stream::{
@@ -53,8 +53,8 @@ use crate::f2::cube::part_contrib::{
     sift_rs_f2a_sbld_pcontrib_prepare,
 };
 use crate::f2::cube::pool::{
-    sift_rs_f2a_scpool_init, sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put,
-    sift_scpool_attach_budget, sift_scpool_close, sift_scpool_section, sift_scsort_close, sift_scsort_init,
+    sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put, sift_scpool_attach_budget,
+    sift_scpool_close, sift_scpool_section, sift_scsort_close, sift_scsort_init,
 };
 use crate::f2::cube::topk::{sift_mmap_free, sift_rings_excl_masks, sift_rs_f2a_mmap_write, sift_rs_f2a_rings_write};
 use crate::f2::cube::{palloc, pfree};
@@ -258,7 +258,15 @@ unsafe fn decode_end_block(
                 }
             };
             let mut ok = false;
-            let res = sift_rs_f2a_l1_days_read(bytes.as_ptr().cast(), nd.day_len, &mut *dtgt, &mut ok);
+            let res = crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
+                bytes.as_ptr().cast(),
+                nd.day_len,
+                i32::MIN,
+                i32::MAX,
+                crate::f2::cube::extrema::mm_all(),
+                &mut *dtgt,
+                &mut ok,
+            );
             drop(bytes);
             if res.is_err() || !ok {
                 if from_days {

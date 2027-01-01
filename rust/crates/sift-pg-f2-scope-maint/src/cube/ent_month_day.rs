@@ -4,7 +4,7 @@ use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{
     EmSlotHdrC, SIFT_EM_DM_WIDE_LEN, SIFT_EM_DM_WIRE_BYTES, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_NO_MONTH,
     SiftEmDayMaskHdrC, SiftEmDayMasksC, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeEntityMonthEntryC, SiftScopeShapeC,
-    sift_f2a_em_presence_done, sift_f2a_em_read_cube_presence,
+    sift_f2a_em_presence_done,
 };
 use crate::f2::cube::cube::scope_month_of;
 use crate::f2::cube::dayblock::{
@@ -414,8 +414,8 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_day_presence(
                 }
             } else if w0 == mo_d0 && w1 == mo_d1 {
                 {
-                    sift_f2a_em_read_cube_presence(
-                        ptr::from_ref(m).cast(),
+                    crate::f2::cube::ent_month_read::cursor::sift_rs_f2a_em_read_cube_presence(
+                        &*ptr::from_ref(m).cast(),
                         &hdr,
                         &e,
                         meas_mask,

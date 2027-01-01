@@ -25,8 +25,7 @@ use crate::f2::cube::mpost_read::sift_rs_f2a_mpost_merge_sources;
 use crate::f2::cube::pairmap::spm_key_of_res;
 use crate::f2::cube::part_contrib::{sift_rs_f2a_pcontrib_merge_sources, sift_rs_f2a_pcw_close};
 use crate::f2::cube::pool::{
-    sift_rs_f2a_scope_sections_equal, sift_rs_f2a_scpool_init, sift_scpool_attach_budget, sift_scpool_close,
-    sift_scpool_section,
+    sift_rs_f2a_scope_sections_equal, sift_scpool_attach_budget, sift_scpool_close, sift_scpool_section,
 };
 use crate::host::sift_host_current_mcxt;
 use core::cell::RefCell;

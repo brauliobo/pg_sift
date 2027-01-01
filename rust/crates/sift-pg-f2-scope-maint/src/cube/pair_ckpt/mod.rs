@@ -11,7 +11,7 @@ use crate::f2::cube::pairmap::{spm_key_of_res, spm_member_at_res, spm_member_low
 use crate::f2::cube::pool::sift_scpool_close;
 use crate::f2::cube::route::ent_route_view_open_inner;
 use crate::f2::cube::wire::{WireCursor, put_var, wire_unzig, wire_zig};
-use crate::f2::cube::{palloc, pfree, repalloc_or_alloc};
+use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::mem::size_of;
 use core::ptr;
@@ -32,16 +32,6 @@ pub(super) unsafe fn pck2_begin_open<T>(
 }
 pub(super) unsafe fn pck2_read_hdr_opt(s: Section<'_>) -> Result<Option<SiftPairCkptV2HdrC>, sift_host::SiftError> {
     unsafe { crate::f2::cube::read_init_opt(|out, ok| sift_rs_f2a_pck2_read_hdr(s, out, &mut *ok)) }
-}
-pub(crate) unsafe fn pck2_stage_flush_pool(
-    stage: &mut SiftPck2StageC,
-    pool: &mut crate::cube::abi::SiftScopePoolC,
-    blocks: &mut *mut SiftPairBlockV2C,
-    nblocks: &mut u64,
-    bcap: &mut u64,
-    any_mult: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_pck2_stage_flush(stage, pool, blocks, nblocks, bcap, any_mult) }
 }
 pub(crate) unsafe fn pck2_find_block_opt(
     s: Section<'_>,
@@ -237,8 +227,12 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
         }
         if *nblocks == *bcap {
             *bcap = if *bcap == 0 { 16 } else { *bcap * 2 };
-            *blocks = repalloc_or_alloc(blocks.cast(), (*bcap as usize) * size_of::<SiftPairBlockV2C>())
-                .cast::<SiftPairBlockV2C>();
+            *blocks = crate::cube::common::regrow_in(
+                core::ptr::null_mut(),
+                blocks.cast(),
+                (*bcap as usize) * size_of::<SiftPairBlockV2C>(),
+            )
+            .cast::<SiftPairBlockV2C>();
         }
         blocks.add(*nblocks as usize).write(blk);
         *nblocks += 1;
@@ -324,7 +318,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_iter(
                 }
                 total_members += 1;
                 if u32::from(stage.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK || stage.nruns >= PCK2_STAGE_RUNS {
-                    status = pck2_stage_flush_pool(
+                    status = crate::cube::pair_ckpt::sift_rs_f2a_pck2_stage_flush(
                         &mut stage,
                         &mut *pool.as_mut_ptr().cast(),
                         &mut blocks,
@@ -345,8 +339,12 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_iter(
             }
             if stage.nruns + 1 > stage.rcap {
                 let ncap = (stage.rcap * 2).max(stage.nruns + 1).max(64);
-                stage.keys = repalloc_or_alloc(stage.keys.cast(), (ncap as usize) * 8).cast::<i64>();
-                stage.mults = repalloc_or_alloc(stage.mults.cast(), (ncap as usize) * 8).cast::<u64>();
+                stage.keys =
+                    crate::cube::common::regrow_in(core::ptr::null_mut(), stage.keys.cast(), (ncap as usize) * 8)
+                        .cast::<i64>();
+                stage.mults =
+                    crate::cube::common::regrow_in(core::ptr::null_mut(), stage.mults.cast(), (ncap as usize) * 8)
+                        .cast::<u64>();
                 stage.rcap = ncap;
             }
             stage.keys.add(stage.nruns as usize).write(run.key);

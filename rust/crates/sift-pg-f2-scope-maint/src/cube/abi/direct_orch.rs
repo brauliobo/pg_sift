@@ -6,7 +6,6 @@ use super::{
 use crate::cube::abi::Section;
 use crate::cube::gran_source::GranuleMove;
 use crate::cube::out::OutRef;
-use crate::f2::cube::abi::pg::cube_reads;
 use crate::f2::cube::wire::WireCursor;
 use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
@@ -67,12 +66,6 @@ pub(crate) unsafe fn sift_f2a_compact_check_defer(
         let _ = stats;
         true
     }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_compact_note_rebuild(stats: *mut HostScopeBuildStats, reason: *const c_char) {
-    unsafe {
-        cube_reads::sift_pg_cube_read_internal_rebuild(stats.cast(), reason.cast::<core::ffi::c_void>().cast_mut())
-    };
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_rdep_begin(
@@ -291,10 +284,12 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
         };
         let mut out = (*job).spec.scratch;
         if out.is_null() {
-            crate::f2::cube::pool::sift_rs_f2a_scpool_init(
+            crate::cube::pool::sift_rs_f2a_scpool_init_blk(
                 scratch_pool,
                 sift_pg_base::pg::context(ptr::null_mut()),
                 pool_inline,
+                crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+                crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
             )?;
             out = scratch_pool;
         }
@@ -326,7 +321,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
             }
         }
         crate::f2::cube::build::sift_rs_f2a_scope_build_set_mask(&mut *b, mask);
-        crate::f2::cube::build::pass::sift_rs_f2a_scope_build_pass_list(b, src, j.pass, j.npass)?;
+        crate::cube::build::pass::build_pass_common(b, src, Some((j.pass, j.npass)))?;
         crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(b, stats)?;
         if !stats.is_null() {
             sift_f2a_rjob_add_sub_granules(stats, j.sub_granules);
@@ -397,14 +392,17 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
                 }
             }
         }
-        { crate::f2::cube::build::pass::sift_rs_f2a_scope_build_pass2(b, &src) }?;
+        { crate::cube::build::pass::build_pass_common(b, &src, None) }?;
         let st = crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(b, stats);
         if !mat.is_null() {
             let _ = crate::f2::cube::pairmap::sift_rs_f2a_spm_free(mat);
         }
         if st.is_ok() {
             {
-                sift_f2a_compact_note_rebuild(stats, reason)
+                crate::f2::cube::abi::pg::cube_reads::sift_pg_cube_read_internal_rebuild(
+                    stats.cast(),
+                    reason.cast::<core::ffi::c_void>().cast_mut(),
+                )
             };
         }
         st

@@ -18,7 +18,7 @@ use crate::f2::cube::heap::{sift_newest_cmp, sift_rs_f2a_topk_write, sift_topk_e
 use crate::f2::cube::object::topk_desc;
 use crate::f2::cube::object_excl::{sift_rs_f2a_scope_excl_months, sift_rs_f2a_scope_ring_excl_mask};
 use crate::f2::cube::wire::put_pod;
-use crate::f2::cube::{palloc, pfree, repalloc_or_alloc};
+use crate::f2::cube::{palloc, pfree};
 use crate::scope::store::entity::ScopeEntity;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
@@ -364,7 +364,8 @@ pub unsafe fn sift_rs_f2a_mmap_add(
         if missing {
             if ar.n == ar.cap {
                 ar.cap = if ar.cap == 0 { 8 } else { ar.cap * 2 };
-                ar.e = repalloc_or_alloc(
+                ar.e = crate::cube::common::regrow_in(
+                    core::ptr::null_mut(),
                     ar.e.cast::<c_void>().cast(),
                     (ar.cap as usize) * size_of::<SiftMonthMapEntryC>(),
                 )
@@ -400,7 +401,12 @@ pub unsafe fn sift_rs_f2a_mmap_add(
         }
         if e.n == e.cap {
             e.cap = if e.cap == 0 { 8 } else { e.cap * 2 };
-            e.ord = repalloc_or_alloc(e.ord.cast::<c_void>().cast(), (e.cap as usize) * size_of::<u32>()).cast::<u32>();
+            e.ord = crate::cube::common::regrow_in(
+                core::ptr::null_mut(),
+                e.ord.cast::<c_void>().cast(),
+                (e.cap as usize) * size_of::<u32>(),
+            )
+            .cast::<u32>();
         }
         e.ord.add(e.n as usize).write(ordinal);
         e.n += 1;

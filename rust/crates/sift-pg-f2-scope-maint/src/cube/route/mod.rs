@@ -5,8 +5,7 @@ use crate::f2::cube::abi::{
     SIFT_ENT_ROUTE_MULTI, SIFT_ENT_ROUTE_PARTS_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_GRANULE_ROW_BITS, SIFT_HOMES_LACK,
     SIFT_HOMES_OTHER, SIFT_SMETA_MULTISET, SiftEntHomeC, SiftEntRouteHeaderC, SiftEntRoutePartRecC,
     SiftEntRoutePartTripleC, SiftEntRoutePartsHdrC, SiftHomeSetC, SiftRouteViewC, SiftScopeGranHeadC,
-    SiftScopeMemberSpanC, SiftScopePairMapC, sift_f2a_route_init_probe, sift_f2a_scsort_init_route,
-    sift_f2a_scsort_put,
+    SiftScopeMemberSpanC, SiftScopePairMapC, sift_f2a_route_init_probe, sift_f2a_scsort_put,
 };
 use crate::f2::cube::pairmap::{spm_next_res, spm_owners_res};
 use crate::f2::cube::{align8_u64, palloc_in};
@@ -32,7 +31,15 @@ pub unsafe fn sift_rs_f2a_homes_init(
         let runs = palloc_in(mcxt, size_of::<SiftEntHomeC>() << SIFT_GRANULE_ROW_BITS, false).cast::<SiftEntHomeC>();
         let sr = &mut *s;
         sr.runs = runs;
-        sift_f2a_scsort_init_route(sr.parts.as_mut_ptr().cast(), mcxt, budget)
+        crate::f2::cube::pool::sort::sift_scsort_init(
+            sr.parts.as_mut_ptr().cast(),
+            mcxt,
+            budget.cast(),
+            core::mem::size_of::<SiftEntRoutePartRecC>() as u32,
+            Some(crate::f2::cube::route::sift_ent_route_part_rec_cmp),
+            false,
+        );
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_homes_runs(

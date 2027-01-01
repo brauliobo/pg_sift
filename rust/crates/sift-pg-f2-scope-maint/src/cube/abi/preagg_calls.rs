@@ -25,7 +25,7 @@ pub(crate) use crate::f2::cube::pool::sort::{
 };
 pub(crate) use crate::f2::cube::row_delta::patch::sift_scope_free_taken as sift_f2a_scope_free_taken;
 pub(crate) use crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring as sift_f2a_scope_topk_get_ring;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use sift_abi::HostMemCtx;
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_attach_budget(p: &mut crate::cube::abi::SiftScopePoolC, budget: *mut c_void) {
@@ -37,7 +37,15 @@ pub(crate) unsafe fn sift_f2a_scpool_init(
     mcxt: &HostMemCtx,
     limit: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::cube::pool::sift_rs_f2a_scpool_init(p.cast(), mcxt, limit) }
+    unsafe {
+        crate::cube::pool::sift_rs_f2a_scpool_init_blk(
+            p.cast(),
+            mcxt,
+            limit,
+            crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+            crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
+        )
+    }
 }
 pub(crate) use crate::f2::cube::pool::sift_rs_f2a_scpool_init_blk as sift_f2a_scpool_init_blk;
 pub(crate) use crate::f2::cube::pool::sift_rs_f2a_scpool_init_entries as sift_f2a_scpool_init_entries;
@@ -69,18 +77,6 @@ pub(crate) unsafe fn sift_f2a_em_drop(a: *mut SiftEntityMonthAccC) -> Result<(),
     Ok(())
 }
 #[inline]
-pub(crate) unsafe fn sift_f2a_emit_end_section(
-    out: &mut dyn ScopeOut,
-    dir: *mut c_void,
-    nsec: &mut u32,
-    start: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::cube::emit::sections::sift_emit_end_section(out, dir.cast(), nsec, start);
-    }
-    Ok(())
-}
-#[inline]
 pub(crate) unsafe fn sift_f2a_monthmap_buckets(
     meta: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -105,72 +101,6 @@ pub(crate) unsafe fn sift_f2a_scope_l2_find(
 #[inline]
 pub(crate) unsafe fn sift_f2a_scsort_close(s: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe { crate::f2::cube::pool::sort::sift_scsort_close(&mut *s.cast()) };
-    Ok(())
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_scsort_init_mpost(
-    s: *mut c_void,
-    mcxt: &HostMemCtx,
-    budget: *mut c_void,
-    rec_size: usize,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::cube::pool::sort::sift_scsort_init(
-            s.cast(),
-            mcxt,
-            budget.cast(),
-            rec_size as u32,
-            Some(crate::f2::cube::mpost::sift_f2a_mpost_rec_cmp),
-            true,
-        );
-    }
-    Ok(())
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_scsort_init_route(
-    s: *mut c_void,
-    mcxt: &HostMemCtx,
-    budget: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::cube::pool::sort::sift_scsort_init(
-            s.cast(),
-            mcxt,
-            budget.cast(),
-            core::mem::size_of::<SiftEntRoutePartRecC>() as u32,
-            Some(crate::f2::cube::route::sift_ent_route_part_rec_cmp),
-            false,
-        );
-    }
-    Ok(())
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_scsort_init_time(
-    s: *mut c_void,
-    mcxt: &HostMemCtx,
-    budget: *mut c_void,
-    rec_size: usize,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::cube::pool::sort::sift_scsort_init(
-            s.cast(),
-            mcxt,
-            budget.cast(),
-            rec_size as u32,
-            Some(crate::f2::cube::build_time::sift_f2a_time_cell_cmp),
-            false,
-        );
-    }
-    Ok(())
-}
-#[inline]
-pub(crate) unsafe fn sift_f2a_topk_read(
-    src: *const c_char,
-    n: u32,
-    wide: bool,
-    out: &mut [SiftScopeNewestC],
-) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::cube::topk::sift_topk_read(src, n, wide, out) };
     Ok(())
 }
 #[inline]

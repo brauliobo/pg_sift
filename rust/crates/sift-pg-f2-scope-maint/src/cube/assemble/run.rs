@@ -158,7 +158,13 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         let cur_cx = sift_host_current_mcxt();
         let mut pool: SiftScopePoolC = FromZeros::new_zeroed();
         let mut entries_pool: SiftScopePoolC = FromZeros::new_zeroed();
-        sift_rs_f2a_scpool_init(&raw mut pool, sift_pg_base::pg::context(cur_cx), pool_inline)?;
+        crate::cube::pool::sift_rs_f2a_scpool_init_blk(
+            &raw mut pool,
+            sift_pg_base::pg::context(cur_cx),
+            pool_inline,
+            crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
+            crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
+        )?;
         sift_rs_f2a_scpool_init_entries(&raw mut entries_pool, sift_pg_base::pg::context(cur_cx))?;
         let (pool, entries_pool) = (&mut pool, &mut entries_pool);
         pool.borrow_source = sinfo.output.borrow_source();

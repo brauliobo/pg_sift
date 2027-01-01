@@ -286,9 +286,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
             }
         }
         if status.is_ok() && ok && ndr.day_len > 0 {
-            status = sift_rs_f2a_l1_days_read(
+            status = crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
                 blk.as_ptr().cast::<c_char>().add((ndr.day_off - base) as usize),
                 ndr.day_len,
+                i32::MIN,
+                i32::MAX,
+                crate::f2::cube::extrema::mm_all(),
                 &mut *days,
                 &mut ok,
             );
@@ -349,7 +352,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
         let null_filt = (oldr.hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;
         if (rr.flags & SIFT_L2_PART_LOCAL) != 0 {
             let shape = all.shape;
-            let loaded = load_cold(old, r, ord, &[], shape);
+            let loaded = crate::cube::part_contrib_codec::decode::load_cold_opts(old, r, ord, &[], shape, true);
             let mut all_drop = all;
             sift_scube_free(&mut all_drop);
             let Some(mut tables) = loaded? else {
