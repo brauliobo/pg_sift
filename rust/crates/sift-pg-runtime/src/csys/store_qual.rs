@@ -1,7 +1,7 @@
 use crate::abi::consts::BT_EQUAL_STRATEGY;
 use crate::abi::consts::{BT_GREATER_STRATEGY, BT_LESS_STRATEGY};
 pub(crate) use crate::crt::host::store::{
-    SaopParts, sift_qual_host_bool_qual, sift_qual_host_clause_kind, sift_qual_host_col_info,
+    Node, SaopParts, sift_qual_host_bool_qual, sift_qual_host_clause_kind, sift_qual_host_col_info,
     sift_qual_host_commute_opexpr, sift_qual_host_const_info, sift_qual_host_copy_nulltest_strip,
     sift_qual_host_copy_opexpr, sift_qual_host_copy_saop_strip_lhs, sift_qual_host_deconstruct_datum_array,
     sift_qual_host_elem_type, sift_qual_host_node_expr_type, sift_qual_host_nulltest_inspect,
@@ -9,12 +9,13 @@ pub(crate) use crate::crt::host::store::{
     sift_qual_host_opexpr_strip_lhs, sift_qual_host_saop_inspect, sift_qual_host_strip_var,
 };
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use sift_abi::col::{SIFT_COLD_LOSSY, SIFT_COLS_STR};
+use sift_abi::handles::SiftColSchema;
 use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 const QUAL_KIND_VAR_OR_BOOL: u32 = 1;
 const QUAL_KIND_OPEXPR: u32 = 2;
 const QUAL_KIND_SCALAR_ARRAY_OP: u32 = 3;
@@ -43,13 +44,13 @@ const fn table_key_type(typid: u32) -> bool {
 const fn table_time_exact(coltype: u32, typid: u32) -> bool {
     typid == coltype || typid == DATEOID || (coltype == DATEOID && typid == TIMESTAMPOID)
 }
-/// # Safety
-/// `schema` is null or a schema of a store.
 pub unsafe fn sift_store_table_col_exact(schema: *const c_void, attno: i16) -> bool {
-    if schema.is_null() {
-        return false;
-    }
-    let info = unsafe { sift_qual_host_col_info(schema.cast(), attno) };
+    // SAFETY: the caller passes null or a schema of a store.
+    unsafe { schema.cast::<SiftColSchema>().as_ref() }.is_some_and(|schema| column_is_exact(schema, attno))
+}
+/// Whether the store keeps column `attno` exactly as the table does.
+fn column_is_exact(schema: &SiftColSchema, attno: i16) -> bool {
+    let info = sift_qual_host_col_info(schema, attno);
     info.holds
         && (info.flags & SIFT_COLD_LOSSY) == 0
         && info.lanes <= 1
@@ -71,139 +72,124 @@ pub unsafe fn sift_rs_store_table_operand_exact(
     operand: *const sift_abi::PgNode,
     eq: bool,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let typid = sift_qual_host_node_expr_type(operand)?;
-        let value = sift_qual_host_const_info(operand);
-        if value.is_const {
-            if value.is_null {
-                return Ok(true);
-            }
-            return table_value_exact(coltype, scale, typid, value.datum, eq);
+    // SAFETY: the caller passes a live expression.
+    let operand = unsafe { PgRef::from_raw(operand) }.ok_or_else(|| SiftError::invariant("a missing operand"))?;
+    operand_exact(coltype, scale, operand, eq)
+}
+fn operand_exact(coltype: u32, scale: c_int, operand: Node<'_>, eq: bool) -> Result<bool, SiftError> {
+    let typid = sift_qual_host_node_expr_type(operand)?;
+    let value = sift_qual_host_const_info(operand);
+    if value.is_const {
+        if value.is_null {
+            return Ok(true);
         }
-        Ok(match typid {
-            FLOAT4OID | FLOAT8OID | NUMERICOID => false,
-            TIMESTAMPOID | TIMESTAMPTZOID => table_time_exact(coltype, typid),
-            _ => true,
-        })
+        return table_value_exact(coltype, scale, typid, value.datum, eq);
     }
+    Ok(match typid {
+        FLOAT4OID | FLOAT8OID | NUMERICOID => false,
+        TIMESTAMPOID | TIMESTAMPTZOID => table_time_exact(coltype, typid),
+        _ => true,
+    })
+}
+/// The column that `node` reads, if the store keeps it exactly; else 0.
+fn table_column(schema: &SiftColSchema, node: Option<Node<'_>>) -> i16 {
+    let Some(var) = node.map(sift_qual_host_strip_var) else { return 0 };
+    if !var.is_var || var.levelsup != 0 || !column_is_exact(schema, var.attno) {
+        return 0;
+    }
+    var.attno
 }
 /// # Safety
-/// As [`sift_rs_store_table_qual`]; the node must be valid.
-unsafe fn table_column(schema: *const sift_abi::handles::SiftColSchema, node: *mut sift_abi::PgNode) -> i16 {
+/// `op` is an `OpExpr`.
+unsafe fn table_compare<'a>(schema: &SiftColSchema, op: Node<'a>) -> Result<Option<Node<'a>>, SiftError> {
+    // SAFETY: the copy is an `OpExpr` too.
     unsafe {
-        let var = sift_qual_host_strip_var(node);
-        if !var.is_var || var.levelsup != 0 || !sift_store_table_col_exact(schema.cast(), var.attno) {
-            return 0;
+        let Some(mut copy) = sift_qual_host_copy_opexpr(op)? else { return Ok(None) };
+        if copy.nargs != 2 || !sift_qual_host_commute_opexpr(&mut copy)? {
+            return Ok(None);
         }
-        var.attno
-    }
-}
-/// # Safety
-/// As [`sift_rs_store_table_qual`]; the node must be valid.
-unsafe fn table_compare(
-    schema: *const sift_abi::handles::SiftColSchema,
-    op: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe {
-        let (q, mut l, mut r, _opno, nargs) = sift_qual_host_copy_opexpr(op)?;
-        if nargs != 2 || !sift_qual_host_commute_opexpr(q, &mut l, &mut r)? {
-            return Ok(ptr::null_mut());
+        let att = table_column(schema, copy.left);
+        let (Some(left), Some(right)) = (copy.left, copy.right) else { return Ok(None) };
+        let value = sift_qual_host_const_info(right);
+        let rtype = value.typid;
+        if att == 0 || !value.is_const || value.is_null || !table_key_type(rtype) {
+            return Ok(None);
         }
-        let att = table_column(schema, l);
-        if att == 0 {
-            return Ok(ptr::null_mut());
-        }
-        let right = sift_qual_host_const_info(r);
-        let rtype = right.typid;
-        if !right.is_const || right.is_null || !table_key_type(rtype) {
-            return Ok(ptr::null_mut());
-        }
-        let ltype = sift_qual_host_node_expr_type(l)?;
+        let ltype = sift_qual_host_node_expr_type(left)?;
         if !(rtype == ltype || (table_const_type(rtype) && table_const_type(ltype))) {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let info = sift_qual_host_col_info(schema, att);
-        let opno = sift_qual_host_opexpr_opno(q);
-        let strat = sift_qual_host_op_strategy(opno, info.opfamily);
-        if !(BT_LESS_STRATEGY..=BT_GREATER_STRATEGY).contains(&strat) {
-            return Ok(ptr::null_mut());
+        let strat = sift_qual_host_op_strategy(sift_qual_host_opexpr_opno(copy.q), info.opfamily);
+        if !(BT_LESS_STRATEGY..=BT_GREATER_STRATEGY).contains(&strat)
+            || !operand_exact(ltype, info.scale, right, strat == BT_EQUAL_STRATEGY as i32)?
+        {
+            return Ok(None);
         }
-        if !sift_rs_store_table_operand_exact(ltype, info.scale, r, strat == BT_EQUAL_STRATEGY as i32)? {
-            return Ok(ptr::null_mut());
-        }
-        sift_qual_host_opexpr_strip_lhs(q, l);
-        Ok(q)
+        sift_qual_host_opexpr_strip_lhs(copy.q, left);
+        Ok(Some(copy.q))
     }
 }
 /// # Safety
-/// As [`sift_rs_store_table_qual`]; the node must be valid.
-unsafe fn table_in_list(
-    schema: *const sift_abi::handles::SiftColSchema,
-    sa: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+/// `sa` is a `ScalarArrayOpExpr`.
+unsafe fn table_in_list<'a>(schema: &SiftColSchema, sa: Node<'a>) -> Result<Option<Node<'a>>, SiftError> {
+    // SAFETY: as the caller says.
     unsafe {
         let SaopParts { l, r, opno, use_or } = sift_qual_host_saop_inspect(sa);
         let att = table_column(schema, l);
+        let (Some(left), Some(right)) = (l, r) else { return Ok(None) };
         if !use_or || att == 0 {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
-        let right = sift_qual_host_const_info(r);
-        let rtype = right.typid;
-        if !right.is_const || right.is_null {
-            return Ok(ptr::null_mut());
+        let value = sift_qual_host_const_info(right);
+        if !value.is_const || value.is_null {
+            return Ok(None);
         }
-        let ltype = sift_qual_host_node_expr_type(l)?;
-        if !table_key_type(ltype) || sift_qual_host_elem_type(rtype) != ltype {
-            return Ok(ptr::null_mut());
+        let ltype = sift_qual_host_node_expr_type(left)?;
+        if !table_key_type(ltype) || sift_qual_host_elem_type(value.typid) != ltype {
+            return Ok(None);
         }
         let info = sift_qual_host_col_info(schema, att);
         if sift_qual_host_op_strategy(opno, info.opfamily) != BT_EQUAL_STRATEGY as i32 {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
-        for element in sift_qual_host_deconstruct_datum_array(right.datum, ltype)? {
+        for element in sift_qual_host_deconstruct_datum_array(value.datum, ltype)? {
             if !table_value_exact(ltype, info.scale, ltype, element, true)? {
-                return Ok(ptr::null_mut());
+                return Ok(None);
             }
         }
-        sift_qual_host_copy_saop_strip_lhs(sa, l)
+        sift_qual_host_copy_saop_strip_lhs(sa, left)
     }
 }
 /// # Safety
-/// As [`sift_rs_store_table_qual`]; the node must be valid.
-unsafe fn table_null_test(
-    schema: *const sift_abi::handles::SiftColSchema,
-    nt: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+/// `nt` is a `NullTest`.
+unsafe fn table_null_test<'a>(schema: &SiftColSchema, nt: Node<'a>) -> Result<Option<Node<'a>>, SiftError> {
+    // SAFETY: as the caller says.
     unsafe {
         let (argisrow, arg) = sift_qual_host_nulltest_inspect(nt);
         if argisrow || table_column(schema, arg) == 0 {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         sift_qual_host_copy_nulltest_strip(nt)
     }
 }
-/// # Safety
-/// `schema` must be null or a schema of a store, and `clause` null or an expression.
-pub(crate) unsafe fn sift_rs_store_table_qual(
-    schema: *const sift_abi::handles::SiftColSchema,
-    clause: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+/// The qualifier that the store of `schema` can test exactly for `clause`, if there is one.
+pub(crate) fn sift_rs_store_table_qual<'a>(
+    schema: Option<&SiftColSchema>,
+    clause: Option<Node<'a>>,
+) -> Result<Option<Node<'a>>, SiftError> {
+    let (Some(schema), Some(clause)) = (schema, clause) else { return Ok(None) };
+    // SAFETY: the kind of the clause says which node it is.
     unsafe {
-        if schema.is_null() || clause.is_null() {
-            return Ok(ptr::null_mut());
-        }
         match sift_qual_host_clause_kind(clause) {
-            QUAL_KIND_VAR_OR_BOOL => {
-                let op = sift_qual_host_bool_qual(clause)?;
-                if op.is_null() {
-                    return Ok(ptr::null_mut());
-                }
-                table_compare(schema, op)
-            }
+            QUAL_KIND_VAR_OR_BOOL => match sift_qual_host_bool_qual(clause)? {
+                Some(op) => table_compare(schema, op),
+                None => Ok(None),
+            },
             QUAL_KIND_OPEXPR => table_compare(schema, clause),
             QUAL_KIND_SCALAR_ARRAY_OP => table_in_list(schema, clause),
             QUAL_KIND_NULL_TEST => table_null_test(schema, clause),
-            _ => Ok(ptr::null_mut()),
+            _ => Ok(None),
         }
     }
 }
