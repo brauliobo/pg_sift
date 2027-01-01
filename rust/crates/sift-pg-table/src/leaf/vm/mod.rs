@@ -32,7 +32,7 @@ use crate::types::{
     CCacheKind, CDHashLocal, CSiftColDeltaPageData, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView,
     CSiftPartitionEntry, SIFT_PARTENTRY_TAIL_BACKED, StructReadGuard, sift_f2_pg_vac_delay_point_try,
 };
-use core::cell::{Cell, RefCell};
+use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -72,32 +72,32 @@ struct VmlState {
     cx: *mut sift_abi::HostMemCtx,
 }
 struct DhashState {
-    raw: *mut u8,
-    ctrl: *mut c_void,
-    tried: bool,
-    exit_hooked: bool,
-    loc: CDHashLocal,
+    raw: Cell<*mut u8>,
+    ctrl: Cell<*mut c_void>,
+    tried: Cell<bool>,
+    exit_hooked: Cell<bool>,
+    loc: Cell<CDHashLocal>,
 }
 impl DhashState {
     const fn new() -> Self {
         Self {
-            raw: ptr::null_mut(),
-            ctrl: ptr::null_mut(),
-            tried: false,
-            exit_hooked: false,
-            loc: CDHashLocal {
+            raw: Cell::new(ptr::null_mut()),
+            ctrl: Cell::new(ptr::null_mut()),
+            tried: Cell::new(false),
+            exit_hooked: Cell::new(false),
+            loc: Cell::new(CDHashLocal {
                 ctrl: ptr::null_mut(),
                 area: ptr::null_mut(),
                 area_cx: ptr::null_mut(),
                 exit_registered: false,
-            },
+            }),
         }
     }
 }
 sift_pg_base::pg_backend_local! {
     static VML_STATE: Cell<VmlState> = const { Cell::new(VmlState { reg: false, cx: ptr::null_mut() }) };
-    static RECYCLE_SHM: RefCell<DhashState> = const { RefCell::new(DhashState::new()) };
-    static ORPHAN_SHM: RefCell<DhashState> = const { RefCell::new(DhashState::new()) };
+    static RECYCLE_SHM: DhashState = const { DhashState::new() };
+    static ORPHAN_SHM: DhashState = const { DhashState::new() };
 }
 #[inline]
 fn rel_loc_eq(a: CRelFileLocator, b: RelFileLocator) -> bool {
@@ -299,33 +299,27 @@ unsafe fn vm_dsm_attach(which: c_int, create: bool, ctrl_out: &mut *mut c_void) 
     raw
 }
 pub unsafe fn vmr_attach(create: bool) -> bool {
-    RECYCLE_SHM.with(|cell| {
-        let mut s = cell.borrow_mut();
-        if s.ctrl.is_null() && (create || !s.tried) {
+    RECYCLE_SHM.with(|s| {
+        if s.ctrl.get().is_null() && (create || !s.tried.get()) {
             if create {
-                s.tried = true;
+                s.tried.set(true);
             }
             let mut ctrl = ptr::null_mut();
             let raw = unsafe { vm_dsm_attach(0, create, &mut ctrl) };
             if !raw.is_null() {
-                s.raw = raw.cast();
-                s.ctrl = ctrl;
+                s.raw.set(raw.cast());
+                s.ctrl.set(ctrl);
             }
         }
-        if s.ctrl.is_null() {
+        let (ctrl, loc) = (s.ctrl.get(), s.loc.get());
+        if ctrl.is_null() {
             return false;
         }
-        if !s.loc.area.is_null() && s.loc.ctrl == s.ctrl {
+        if !loc.area.is_null() && loc.ctrl == ctrl {
             return true;
         }
-        let ctrl = s.ctrl;
         unsafe {
-            sift_shm_dhash_attach(
-                ptr::from_mut(&mut s.loc).cast(),
-                ctrl.cast(),
-                create,
-                c"sift cache vblock recycle".as_ptr(),
-            )
+            sift_shm_dhash_attach(s.loc.as_ptr().cast(), ctrl.cast(), create, c"sift cache vblock recycle".as_ptr())
         }
     })
 }
@@ -333,11 +327,10 @@ extern "C" fn vmr_exit_tramp(_c: c_int, _a: usize) {
     sift_tbl_vm_recycle_exit_cb();
 }
 pub unsafe fn vmr_register_exit() {
-    RECYCLE_SHM.with(|cell| {
-        let mut s = cell.borrow_mut();
-        if !s.exit_hooked {
+    RECYCLE_SHM.with(|s| {
+        if !s.exit_hooked.get() {
             unsafe { sift_shm_register_before_exit(vmr_exit_tramp, 0) };
-            s.exit_hooked = true;
+            s.exit_hooked.set(true);
         }
     });
 }
@@ -351,48 +344,44 @@ pub unsafe fn vmr_mutate(
     cb: unsafe extern "C" fn(*mut c_void, bool, *mut c_void),
     arg: *mut c_void,
 ) -> bool {
-    RECYCLE_SHM.with(|cell| {
-        let s = cell.borrow_mut();
-        unsafe {
-            let mutate = &mut |value: &[Cell<u8>], created| cb(value.as_ptr().cast_mut().cast(), created, arg);
-            sift_shm_dhash_mutate(
-                &s.loc,
-                sift_pg_base::guard::opt_slice(loc.cast(), size_of::<RelFileLocator>()),
-                h,
-                create,
-                mutate,
-            )
-        }
+    RECYCLE_SHM.with(|s| unsafe {
+        let mutate = &mut |value: &[Cell<u8>], created| cb(value.as_ptr().cast_mut().cast(), created, arg);
+        sift_shm_dhash_mutate(
+            &s.loc.get(),
+            sift_pg_base::guard::opt_slice(loc.cast(), size_of::<RelFileLocator>()),
+            h,
+            create,
+            mutate,
+        )
     })
 }
 pub unsafe fn vmr_lookup_copy(loc: *const RelFileLocator, h: u64, snap: *mut CSiftVblkRelPool) -> bool {
-    RECYCLE_SHM.with(|cell| {
-        let s = cell.borrow_mut();
-        unsafe {
-            let out = sift_pg_base::guard::opt_slice_mut(snap.cast::<u8>(), size_of::<CSiftVblkRelPool>());
-            sift_shm_dhash_lookup_copy(
-                &s.loc,
-                sift_pg_base::guard::opt_slice(loc.cast(), size_of::<RelFileLocator>()),
-                h,
-                out,
-            )
-        }
+    RECYCLE_SHM.with(|s| unsafe {
+        let out = sift_pg_base::guard::opt_slice_mut(snap.cast::<u8>(), size_of::<CSiftVblkRelPool>());
+        sift_shm_dhash_lookup_copy(
+            &s.loc.get(),
+            sift_pg_base::guard::opt_slice(loc.cast(), size_of::<RelFileLocator>()),
+            h,
+            out,
+        )
     })
 }
 pub unsafe fn vmr_delete(loc: *const RelFileLocator, h: u64) {
-    RECYCLE_SHM.with(|cell| {
-        let s = cell.borrow_mut();
+    RECYCLE_SHM.with(|s| {
         let _ = unsafe {
-            sift_shm_dhash_delete(&s.loc, sift_pg_base::guard::opt_slice(loc.cast(), size_of::<RelFileLocator>()), h)
+            sift_shm_dhash_delete(
+                &s.loc.get(),
+                sift_pg_base::guard::opt_slice(loc.cast(), size_of::<RelFileLocator>()),
+                h,
+            )
         };
     });
 }
 pub unsafe fn vmr_delete_db(db: u32) {
-    RECYCLE_SHM.with(|cell| {
-        let s = cell.borrow_mut();
+    RECYCLE_SHM.with(|s| {
         // SAFETY: every key of this table is a locator.
         let of_db = &mut |key: &[u8]| unsafe { key.as_ptr().cast::<RelFileLocator>().read_unaligned() }.db_oid == db;
-        let _ = unsafe { sift_shm_dhash_delete_if(&s.loc, of_db) };
+        let _ = unsafe { sift_shm_dhash_delete_if(&s.loc.get(), of_db) };
     });
 }
 /* ---- VM Clear / Orphan / Store / CD Newest helpers ---- */
@@ -469,25 +458,18 @@ impl Drop for VmClear<'_> {
     }
 }
 fn orphan_attach() -> bool {
-    ORPHAN_SHM.with(|cell| {
-        let mut s = cell.borrow_mut();
-        if s.raw.is_null() {
+    ORPHAN_SHM.with(|s| {
+        if s.raw.get().is_null() {
             let mut ctrl = ptr::null_mut();
             let raw = unsafe { vm_dsm_attach(1, true, &mut ctrl) };
             if raw.is_null() {
                 return false;
             }
-            s.raw = raw.cast();
-            s.ctrl = ctrl;
+            s.raw.set(raw.cast());
+            s.ctrl.set(ctrl);
         }
-        let ctrl = s.ctrl;
         unsafe {
-            sift_shm_dhash_attach(
-                ptr::from_mut(&mut s.loc).cast(),
-                ctrl.cast(),
-                true,
-                c"sift cache vm orphans".as_ptr(),
-            )
+            sift_shm_dhash_attach(s.loc.as_ptr().cast(), s.ctrl.get().cast(), true, c"sift cache vm orphans".as_ptr())
         }
     })
 }
@@ -516,17 +498,16 @@ pub unsafe fn vmo_ensure(db: u32, relid: u32, h: u64) -> bool {
         return false;
     }
     let k = OrphanKey { db, rel: relid };
-    ORPHAN_SHM.with(|cell| {
-        let s = cell.borrow_mut();
-        let raw = s.raw;
+    ORPHAN_SHM.with(|s| {
+        let raw = s.raw.get();
         unsafe {
             let make = &mut |value: &[Cell<u8>], created| {
                 orphan_make_cb(value.as_ptr().cast_mut().cast(), created, raw.cast())
             };
             // SAFETY: the key is two integers without padding.
             let key = sift_pg_base::guard::opt_slice((&raw const k).cast(), size_of::<OrphanKey>());
-            sift_shm_dhash_visit(&s.loc, key, h, &mut |_| ())
-                || sift_shm_dhash_insert_capped(&s.loc, key, h, ORPHAN_SHARD_CAP, make)
+            sift_shm_dhash_visit(&s.loc.get(), key, h, &mut |_| ())
+                || sift_shm_dhash_insert_capped(&s.loc.get(), key, h, ORPHAN_SHARD_CAP, make)
         }
     })
 }
@@ -538,17 +519,14 @@ pub unsafe fn vmo_visit(
     cb: unsafe extern "C" fn(*mut c_void, *mut c_void),
     arg: *mut c_void,
 ) -> bool {
-    let ok = if attached_only { ORPHAN_SHM.with(|cell| !cell.borrow().loc.area.is_null()) } else { orphan_attach() };
+    let ok = if attached_only { ORPHAN_SHM.with(|s| !s.loc.get().area.is_null()) } else { orphan_attach() };
     if !ok {
         return false;
     }
     let k = OrphanKey { db, rel: relid };
-    ORPHAN_SHM.with(|cell| {
-        let s = cell.borrow_mut();
-        unsafe {
-            let visit = &mut |value: &[Cell<u8>]| cb(value.as_ptr().cast_mut().cast(), arg);
-            let key = sift_pg_base::guard::opt_slice((&raw const k).cast(), size_of::<OrphanKey>());
-            sift_shm_dhash_visit(&s.loc, key, h, visit)
-        }
+    ORPHAN_SHM.with(|s| unsafe {
+        let visit = &mut |value: &[Cell<u8>]| cb(value.as_ptr().cast_mut().cast(), arg);
+        let key = sift_pg_base::guard::opt_slice((&raw const k).cast(), size_of::<OrphanKey>());
+        sift_shm_dhash_visit(&s.loc.get(), key, h, visit)
     })
 }

@@ -25,6 +25,8 @@ MESSAGE = ('a cleanup callback can run while this cell is borrowed: keep the sta
            'or use try_borrow_mut and give the busy case a defined result')
 HELD = ('borrowed over a call into PostgreSQL, which can run the callback that borrows it again: finish the calls into '
         'PostgreSQL first, then borrow to store the result')
+UNEXPLAINED = ('a held borrow in the baseline needs the reason the call cannot come back into the cell: repair it at the '
+               'owner, or end its row with that reason')
 REGISTRAR = re.compile(
     r'\b(?:on_reset|mcxt_reg_cb|on_dsm_detach|before_shmem_exit|on_proc_exit|on_shmem_exit|'
     r'sift_(?:sub)?xact_callback|sift_shm_register_before_exit|Register(?:Sub)?XactCallback|'
@@ -198,7 +200,8 @@ def scan_rust(raw):
                 span = borrowed_span(body, access) if 'borrow' in op else ''
                 lends = any(re.search(rf'(?<![.\w]){name}\b', span) for name in params)
                 if 'borrow' in op:
-                    holds.append((m.start(), line(start + access.start()), cell, op in MUTABLE, calls_in(span), lends))
+                    spanned = sorted(set(calls_in(span)) - params)
+                    holds.append((m.start(), line(start + access.start()), cell, op in MUTABLE, spanned, lends))
         for name, at, argument in closure_arguments(body):
             line = line or line_index(text)
             closures.append((m.start(), line(start + at), name, calls_in(argument)))
@@ -358,22 +361,28 @@ def key(row):
 
 
 def read_baseline(root, base):
+    """Row -> (count, the reason a held borrow is harmless)."""
     path = root / BASELINE
     if not path.exists() and base:
         with tempfile.TemporaryDirectory() as tree:
-            archive = subprocess.run(['git', '-C', str(root), 'archive', base, 'rust/crates', 'postgres', 'include', 'scripts/check'],
-                                     check=True, capture_output=True).stdout
+            archive = subprocess.run(['git', '-C', str(root), 'archive', base, 'rust/crates', 'postgres', 'include',
+                                      'scripts/check'], check=True, capture_output=True).stdout
             subprocess.run(['tar', '-xf', '-', '-C', tree], check=True, input=archive)
-            return Counter(map(key, collect(Path(tree))))
-    lines = path.read_text().splitlines() if path.exists() else []
-    return Counter({entry: int(count) for entry, count in (line.rsplit('\t', 1) for line in lines)})
+            return {entry: (count, 'at the base') for entry, count in Counter(map(key, collect(Path(tree)))).items()}
+    rows = (line.split('\t') for line in (path.read_text().splitlines() if path.exists() else []))
+    return {'\t'.join(row[:4]): (int(row[4]), ''.join(row[5:])) for row in rows}
+
+
+def write_baseline(root, found, known):
+    rows = ((entry, count, known.get(entry, (0, ''))[1]) for entry, count in sorted(found.items()))
+    (root / BASELINE).write_text(''.join(f'{e}\t{n}\t{why}\n' if why else f'{e}\t{n}\n' for e, n, why in rows))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=HERE.parents[1])
     parser.add_argument('--audit', action='store_true', help='list every access reachable from a callback')
-    parser.add_argument('--update-baseline', action='store_true')
+    parser.add_argument('--update-baseline', action='store_true', help='rewrite the counts, keeping the reasons')
     parser.add_argument('--base', help='revision to compare with while the tree has no baseline file')
     parser.add_argument('--selftest', action='store_true')
     args = parser.parse_args()
@@ -386,17 +395,21 @@ def main():
             print(*row, sep='\t')
         return 0
     found = Counter(map(key, rows))
+    known = read_baseline(args.root, None if args.update_baseline else args.base)
     if args.update_baseline:
-        (args.root / BASELINE).write_text(''.join(f'{entry}\t{count}\n' for entry, count in sorted(found.items())))
+        write_baseline(args.root, found, known)
         return 0
-    new = found - read_baseline(args.root, args.base)
+    new = found - Counter({entry: count for entry, (count, _) in known.items()})
     for path, line, cell, op, name, root in rows:
         if key((path, line, cell, op, name, root)) in new:
             what = f'{cell} in {name} is {HELD} (first call: {root})' if op == 'held' else \
                 f'{cell}.{op}() in {name}, reached from callback {root}: {MESSAGE}'
             print(f'{path}:{line}: {what}')
-    print(f'rust-exit-borrow: {sum(new.values())} new, {sum(found.values())} total')
-    return int(bool(new))
+    unexplained = sorted(e for e in found.keys() & known.keys() if e.endswith('\theld') and not known[e][1])
+    for entry in unexplained:
+        print(f'{BASELINE}: {entry}: {UNEXPLAINED}')
+    print(f'rust-exit-borrow: {sum(new.values())} new, {len(unexplained)} without a reason, {sum(found.values())} total')
+    return int(bool(new or unexplained))
 
 
 def selftest():
@@ -428,6 +441,7 @@ fn dropped_first(c: &Cell) { STATE.with(|c| { let g = c.borrow_mut(); drop(g); e
 fn temporary_in_closure() { if let Some(x) = STATE.with(|c| c.borrow_mut().checked_add(1)) { elog(); } }
 fn scrutinee(c: &Cell) { STATE.with(|c| match c.borrow().checked_add(1) { _ => elog() }); }
 fn bridge_step() { elog() }
+fn lend_named<R>(elog: impl FnOnce(&mut u32) -> R) -> R { STATE.with(|c| elog(&mut c.borrow_mut())) }
 trait Host { fn read_page(&self); }
 impl Host for H { fn read_page(&self) { elog() } }
 extern "C" { fn elog(); }
@@ -454,6 +468,12 @@ static void arm(void) { sift_xact_callback(hook, NULL); cb.func = gone; }
         ('renamed_release', 'replace'), ('sift_from_c', 'take'), ('sift_rs_x_cb_try', 'borrow')], sorted(rows)
     assert sorted(name for _, _, _, op, name, _ in rows if op == 'held') == [
         'guard_over_pg', 'holds_over_pg', 'lends_over_pg', 'scrutinee'], sorted(rows)
+    with tempfile.TemporaryDirectory() as tree:
+        (Path(tree) / BASELINE).parent.mkdir(parents=True)
+        entries = Counter({'a.rs\tf\tSTATE\theld': 2, 'a.rs\tg\tSTATE\tset': 1})
+        write_baseline(Path(tree), entries, {'a.rs\tf\tSTATE\theld': (1, 'memory copies only')})
+        assert read_baseline(Path(tree), None) == {
+            'a.rs\tf\tSTATE\theld': (2, 'memory copies only'), 'a.rs\tg\tSTATE\tset': (1, '')}
     print('rust-exit-borrow: selftest ok')
     return 0
 

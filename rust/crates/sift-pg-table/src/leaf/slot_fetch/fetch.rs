@@ -94,7 +94,10 @@ fn ft_new(rel: &sift_abi::HostRel, par: sift_pg_base::pg::McxtRef<'_>, held: boo
         frames: vec![ptr::null_mut(); natts],
     }));
     let mut ceb = SiftErrBuf::default();
-    let st = unsafe { sift_host_mcxt_register_cb(par_p, ft_drop_cb, rs.cast(), &mut ceb) };
+    let st = unsafe {
+        crate::leaf::sift_f2_pg_point(c"sift-fetch-shell-new".as_ptr());
+        sift_host_mcxt_register_cb(par_p, ft_drop_cb, rs.cast(), &mut ceb)
+    };
     if st != SiftStatus::Ok {
         unsafe { sift_pg_base::guard::drop_raw_box(rs) };
         return Err(crate::guard::err_from_buf(st, &ceb));
@@ -534,35 +537,39 @@ pub(crate) unsafe fn with_tx_fetch<T>(
     let store = store_open_impl(rel.as_ptr())?;
     let v = unsafe { sift_vis_f2_manifest_now(rel.as_ptr()) };
     let rid = crate::leaf::rel_id(rel);
-    let shell = FT_TX.with(|cell| -> Result<*mut F2FetchShell, SiftError> {
+    let kept = FT_TX.with(|cell| {
         let mut tx = cell.borrow_mut();
         let valid = !tx.shell.is_null() && tx.relid == rid && tx.ver == v && {
             let f = unsafe { (*tx.shell.cast::<F2FetchShell>()).state() };
             f.rel == rel.as_ptr() && f.store == store
         };
-        if !valid {
-            let old = core::mem::replace(&mut tx.shell, ptr::null_mut());
-            if !old.is_null() {
-                let f = unsafe { (*old.cast::<F2FetchShell>()).state() };
+        if valid { Ok(tx.shell) } else { Err(core::mem::replace(&mut tx.shell, ptr::null_mut())) }
+    });
+    let shell = match kept {
+        Ok(shell) => shell,
+        Err(stale) => {
+            if !stale.is_null() {
+                let f = unsafe { (*stale.cast::<F2FetchShell>()).state() };
                 let cx = f.cx;
                 f.drop_gb();
                 unsafe { pg_mcxt_delete(cx) };
             }
             let cx =
                 crate::leaf::alloc_mcxt(unsafe { &*sift_f2_pg_top_xact_cx().cast() }, c"sift f2 transaction fetch")?;
-            tx.shell = ft_new(rel, unsafe { sift_pg_base::pg::McxtRef::from_raw(cx.cast()) }, false)?;
-            tx.relid = rid;
-            tx.ver = v;
+            let shell = ft_new(rel, unsafe { sift_pg_base::pg::McxtRef::from_raw(cx.cast()) }, false)?;
             sift_xact_touch();
-            if !tx.cb_reg {
-                {
-                    sift_xact_callback(Some(ft_tx_xact), ptr::null_mut());
-                    sift_subxact_callback(Some(ft_tx_sub), ptr::null_mut());
-                }
-                tx.cb_reg = true;
+            let first = FT_TX.with(|cell| {
+                let mut tx = cell.borrow_mut();
+                (tx.shell, tx.relid, tx.ver) = (shell, rid, v);
+                !core::mem::replace(&mut tx.cb_reg, true)
+            });
+            if first {
+                sift_xact_callback(Some(ft_tx_xact), ptr::null_mut());
+                sift_subxact_callback(Some(ft_tx_sub), ptr::null_mut());
             }
+            shell
         }
-        Ok(tx.shell.cast())
-    })?;
+    }
+    .cast::<F2FetchShell>();
     run(unsafe { (*shell).state() })
 }

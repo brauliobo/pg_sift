@@ -25,10 +25,11 @@ impl Default for TidTrackState {
     }
 }
 impl TidTrackState {
-    fn reset(&mut self) {
-        let _ = core::mem::take(&mut self.touched);
+    /// Ends the tracking of the transaction and hands out what it touched.
+    fn reset(&mut self) -> Vec<TidTouched> {
         self.xact_epoch = self.xact_epoch.wrapping_add(1);
         self.last_sub = 0;
+        core::mem::take(&mut self.touched)
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -37,43 +38,35 @@ sift_pg_base::pg_backend_local! {
 use crate::am::vm_clear_orphan::{sift_tbl_vm_orphan_ensure, sift_tbl_vm_orphan_note_ensured};
 use crate::leaf::dml::dml_register_tid_cbs;
 pub fn sift_rs_dml_tid_xact_end(event: c_int) {
-    TID_TRK.with(|c| {
-        let mut st = c.borrow_mut();
-        if event == XACT_EVENT_ABORT || event == XACT_EVENT_PARALLEL_ABORT {
-            for t in &st.touched {
-                sift_tbl_vm_orphan_note_ensured(t.relid);
-            }
-        }
-        if event != XACT_EVENT_PRE_COMMIT && event != XACT_EVENT_PARALLEL_PRE_COMMIT {
-            st.reset();
-        }
-    });
+    if event == XACT_EVENT_PRE_COMMIT || event == XACT_EVENT_PARALLEL_PRE_COMMIT {
+        return;
+    }
+    let touched = TID_TRK.with(|c| c.borrow_mut().reset());
+    if event == XACT_EVENT_ABORT || event == XACT_EVENT_PARALLEL_ABORT {
+        touched.iter().for_each(|t| sift_tbl_vm_orphan_note_ensured(t.relid));
+    }
 }
 pub fn sift_rs_dml_tid_exit() {
-    TID_TRK.with(|c| {
-        let mut st = c.borrow_mut();
-        for t in &st.touched {
-            sift_tbl_vm_orphan_note_ensured(t.relid);
-        }
-        st.reset();
-    });
+    let touched = TID_TRK.with(|c| c.borrow_mut().reset());
+    touched.iter().for_each(|t| sift_tbl_vm_orphan_note_ensured(t.relid));
 }
 pub fn sift_rs_dml_tid_subxact_end(event: c_int, my_sub: u32, parent_sub: u32) {
     if event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB {
         return;
     }
-    TID_TRK.with(|c| {
+    let aborted = TID_TRK.with(|c| {
         let mut st = c.borrow_mut();
-        for t in &mut st.touched {
-            if t.subid >= my_sub {
-                if event == SUBXACT_EVENT_ABORT_SUB {
-                    sift_tbl_vm_orphan_note_ensured(t.relid);
-                }
-                t.subid = parent_sub;
+        let mut aborted = Vec::new();
+        for t in st.touched.iter_mut().filter(|t| t.subid >= my_sub) {
+            if event == SUBXACT_EVENT_ABORT_SUB {
+                aborted.push(t.relid);
             }
+            t.subid = parent_sub;
         }
         st.last_sub = 0;
+        aborted
     });
+    aborted.into_iter().for_each(sift_tbl_vm_orphan_note_ensured);
 }
 pub fn sift_tbl_tid_written(relid: u32) -> bool {
     TID_TRK.with(|c| c.borrow().touched.iter().any(|t| t.relid == relid))

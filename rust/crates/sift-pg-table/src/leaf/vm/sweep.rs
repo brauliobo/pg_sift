@@ -458,6 +458,7 @@ pub unsafe fn vm_io_try(
 mod test_vm_lease {
     use crate::host::{sift_shm_tid_lease_acquire, sift_shm_tid_lease_release, sift_tid_dyn_test_disable};
     use crate::leaf::vm::*;
+    use core::cell::RefCell;
     use sift_pg_base::abi::consts::SIFT_SHM_TID_LEASES;
     struct LeaseFillState {
         reg: bool,
@@ -484,26 +485,22 @@ mod test_vm_lease {
         {
             let _f = || {
                 let lim = n.clamp(0, SIFT_SHM_TID_LEASES as i32) as usize;
-                LEASE_FILL.with(|cell| {
-                    let mut st = cell.borrow_mut();
-                    if !st.reg {
-                        unsafe { sift_shm_register_before_exit(unfill_cb, 0) };
-                        st.reg = true;
-                    }
-                    if n >= SIFT_SHM_TID_LEASES as i32 {
-                        sift_tid_dyn_test_disable(true);
-                    }
-                    while st.filled.len() < lim {
-                        let loc =
-                            RelFileLocator { spc_oid: 1, db_oid: 2, rel_number: 4_000_000 + st.filled.len() as u32 };
-                        let Some(lease) = sift_shm_tid_lease_acquire(&loc)? else {
-                            break;
-                        };
-                        st.filled.push(lease);
-                    }
-                    unsafe { *out_nfilled = st.filled.len() as i32 };
-                    Ok(())
-                })
+                if LEASE_FILL.with(|cell| !core::mem::replace(&mut cell.borrow_mut().reg, true)) {
+                    unsafe { sift_shm_register_before_exit(unfill_cb, 0) };
+                }
+                if n >= SIFT_SHM_TID_LEASES as i32 {
+                    sift_tid_dyn_test_disable(true);
+                }
+                let filled = || LEASE_FILL.with(|cell| cell.borrow().filled.len());
+                while filled() < lim {
+                    let loc = RelFileLocator { spc_oid: 1, db_oid: 2, rel_number: 4_000_000 + filled() as u32 };
+                    let Some(lease) = sift_shm_tid_lease_acquire(&loc)? else {
+                        break;
+                    };
+                    LEASE_FILL.with(|cell| cell.borrow_mut().filled.push(lease));
+                }
+                unsafe { *out_nfilled = filled() as i32 };
+                Ok(())
             };
             unsafe { sift_pg_base::guard::run_ffi(err, _f) }
         }
