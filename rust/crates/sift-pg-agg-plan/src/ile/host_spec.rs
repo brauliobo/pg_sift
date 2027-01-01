@@ -526,7 +526,7 @@ fn mutate_src_vars(
         let new_att = spec.source_attno(source as usize, old_att);
         let cp = copy_object(n)?;
         leaf::set_attribute(cp, i64::from(new_att) as u64)?;
-        Ok(MutAction::Replace(cp))
+        Ok(MutAction::replace(cp))
     })
 }
 fn visit_spec_cols_mut(

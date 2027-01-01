@@ -101,7 +101,7 @@ pub(super) fn is_indexed(node: Item<'_>, queries: &[Query<'_>], virtual_top: boo
         }
         let column = copy_object(part)?;
         leaf::localize_var(column)?;
-        Ok(MutAction::Replace(column))
+        Ok(MutAction::replace(column))
     })?;
     native::indexes_bool(u64::from(entry.relid()), u64::from(entry.inh()), local.cast())
 }

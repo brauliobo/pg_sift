@@ -219,10 +219,10 @@ pub fn unnest_exists_rte_inner(
         let node = unsafe { planner::live::<Node, _>(n)? };
         let Some(param) = node.cast::<pg::Param>() else { return Ok(MutAction::Recurse) };
         if let Some(value) = crate::ile::exists_plan::subplan_arg(sp, param) {
-            return Ok(MutAction::Replace(exprs::copy(value)?.as_ptr().cast()));
+            return Ok(MutAction::replace(exprs::copy(value)?.as_ptr().cast()));
         }
         ok = false;
-        Ok(MutAction::Replace(n))
+        Ok(MutAction::replace(n))
     })?;
     // SAFETY: the new expression belongs to the current planner context.
     Ok(ok && unnest_rte_function_inner(rtf, unsafe { PgRef::from_raw(array.cast()) }, out)?)

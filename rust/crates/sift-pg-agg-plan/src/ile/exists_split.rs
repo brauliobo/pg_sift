@@ -322,7 +322,7 @@ fn raises_beside_exists(expr: Expr<'_>) -> Result<bool, SiftError> {
         }
         let stripped = tree_mutate(raw(Some(node)), false, 0, |cur| {
             if node_tag(cur) == TAG_SUBPLAN {
-                return Ok(MutAction::Replace(native::operand_ptr(17, 0, 0, 0, ptr::null_mut())?));
+                return Ok(MutAction::replace(native::operand_ptr(17, 0, 0, 0, ptr::null_mut())?));
             }
             Ok(MutAction::Recurse)
         })?;

@@ -44,11 +44,11 @@ fn remap_single_var(node: PgRef<'_, Node>, from: u32) -> Result<Expr<'_>, SiftEr
             if local_column(var, from) {
                 let copy = copy_object(cur)?;
                 remap_var(copy, Some(1), None, None);
-                return Ok(MutAction::Replace(copy));
+                return Ok(MutAction::replace(copy));
             }
         } else if let Some(param) = expr.cast::<pg::Param>() {
             if param.paramkind() == pg::ParamKind::PARAM_EXTERN {
-                return Ok(MutAction::Replace(copy_object(cur)?));
+                return Ok(MutAction::replace(copy_object(cur)?));
             }
         } else if !matches!(
             expr.tag(),
@@ -57,7 +57,7 @@ fn remap_single_var(node: PgRef<'_, Node>, from: u32) -> Result<Expr<'_>, SiftEr
             return Ok(MutAction::Recurse);
         }
         valid = false;
-        Ok(MutAction::Replace(ptr::null_mut()))
+        Ok(MutAction::replace(ptr::null_mut()))
     })?;
     // SAFETY: the copied expression lives in the planner context.
     Ok(if valid { unsafe { PgRef::from_raw(out.cast()) } } else { None })

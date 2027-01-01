@@ -67,21 +67,21 @@ pub(super) fn subst_subplan<'a>(
             let mapped = map.get(var.varno() as usize).copied().unwrap_or(0);
             valid &= var.varlevelsup() == 0 && mapped != 0;
             if !valid {
-                return Ok(MutAction::Replace(n));
+                return Ok(MutAction::replace(n));
             }
             let v = copy_object(n)?;
             remap_var(v, Some(u64::from(mapped)), None, None);
-            return Ok(MutAction::Replace(v));
+            return Ok(MutAction::replace(v));
         }
         if let Some(param) = current.cast::<sys::Param>() {
             if param.paramkind() == sys::ParamKind::PARAM_EXTERN {
-                return Ok(MutAction::Replace(copy_object(n)?));
+                return Ok(MutAction::replace(copy_object(n)?));
             }
             if let Some(arg) = subplan_arg(sp, param) {
-                return Ok(MutAction::Replace(copy_object(arg.as_ptr().cast())?));
+                return Ok(MutAction::replace(copy_object(arg.as_ptr().cast())?));
             }
             valid &= map.is_empty();
-            return Ok(MutAction::Replace(n));
+            return Ok(MutAction::replace(n));
         }
         if !map.is_empty()
             && matches!(
@@ -90,7 +90,7 @@ pub(super) fn subst_subplan<'a>(
             )
         {
             valid = false;
-            return Ok(MutAction::Replace(n));
+            return Ok(MutAction::replace(n));
         }
         Ok(MutAction::Recurse)
     })?;

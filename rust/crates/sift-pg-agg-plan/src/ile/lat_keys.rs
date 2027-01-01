@@ -91,7 +91,7 @@ fn mutate_key_cols(
         {
             let v = copy_object(n)?;
             remap_var(v, Some(1), Some((i + 1) as u64), None);
-            return Ok(MutAction::Replace(v));
+            return Ok(MutAction::replace(v));
         }
         Ok(MutAction::Recurse)
     })
@@ -118,7 +118,7 @@ pub fn lift_outer_cols_impl(sub: *const PgNode, map: &[u32]) -> Result<*mut PgNo
         } else {
             remap_var(v, None, None, None);
         }
-        Ok(MutAction::Replace(v))
+        Ok(MutAction::replace(v))
     })?;
     Ok(if ok { q } else { ptr::null_mut() })
 }
@@ -150,14 +150,14 @@ pub fn remap_columns_impl(n: *mut PgNode, map: &[u32]) -> Result<(*mut PgNode, b
                 let mapped = map.get(vno).copied().unwrap_or(0);
                 ok &= lup == 0 && mapped != 0;
                 remap_var(v, Some(u64::from(mapped)), None, None);
-                return Ok(MutAction::Replace(v));
+                return Ok(MutAction::replace(v));
             }
             TAG_PARAM => {
                 if (native_ast::param(cur.cast()) & 0xff) as u32 == PARAM_EXTERN {
-                    return Ok(MutAction::Replace(copy_object(cur)?));
+                    return Ok(MutAction::replace(copy_object(cur)?));
                 }
                 ok = false;
-                return Ok(MutAction::Replace(cur));
+                return Ok(MutAction::replace(cur));
             }
             TAG_SUBPLAN | TAG_PLACEHOLDER_VAR => {
                 ok = false;

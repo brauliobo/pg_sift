@@ -100,7 +100,7 @@ pub fn lat_lift_columns_impl(n: *mut PgNode, map: Option<&[u32]>) -> Result<(*mu
             if pw[0] != 0 && pw[1] == 1 && node_tag(u64_ptr(pw[2])) == TAG_VAR {
                 let (lifted, lok) = lat_lift_columns_impl(u64_ptr(pw[2]), map)?;
                 ok &= lok;
-                return Ok(MutAction::Replace(lifted));
+                return Ok(MutAction::replace(lifted));
             }
         }
         if node_tag(cur) != TAG_VAR {
@@ -117,7 +117,7 @@ pub fn lat_lift_columns_impl(n: *mut PgNode, map: Option<&[u32]>) -> Result<(*mu
         } else {
             remap_var(v, None, None, Some(0));
         }
-        Ok(MutAction::Replace(v))
+        Ok(MutAction::replace(v))
     })?;
     Ok((res, ok))
 }
@@ -203,7 +203,7 @@ fn fence_deferred_keys(keys: *mut PgNode) -> Result<bool, SiftError> {
                         let mapped = base_map[(vv & 0xffff) as usize];
                         remap_var(v, Some(u64::from(mapped)), None, None);
                     }
-                    return Ok(MutAction::Replace(v));
+                    return Ok(MutAction::replace(v));
                 }
                 Ok(MutAction::Recurse)
             })?;
@@ -231,7 +231,7 @@ fn fence_deferred_keys(keys: *mut PgNode) -> Result<bool, SiftError> {
                 if lat_map[vno] > 0 {
                     let nv = copy_object(cur)?;
                     native::make(0, nv, 1, u64::from(lat_map[vno]), 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
-                    return Ok(MutAction::Replace(nv));
+                    return Ok(MutAction::replace(nv));
                 }
                 if base_map[vno] > 0 {
                     let sub_vno = base_map[vno];
@@ -255,7 +255,7 @@ fn fence_deferred_keys(keys: *mut PgNode) -> Result<bool, SiftError> {
                         let te = add_named_target(&mut sub_tl, mv, &nm)?;
                         found_resno = ((pg_fields::target_info(te.cast()) >> 33) & 0xffff) as i16;
                     }
-                    return Ok(MutAction::Replace(native::var_ptr(1, i64::from(found_resno) as u64, vt, vtm, vc, 0)?));
+                    return Ok(MutAction::replace(native::var_ptr(1, i64::from(found_resno) as u64, vt, vtm, vc, 0)?));
                 }
             }
             Ok(MutAction::Recurse)

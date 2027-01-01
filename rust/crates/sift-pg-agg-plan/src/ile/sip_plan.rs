@@ -75,7 +75,7 @@ fn sip_scan_expr(n: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     tree_mutate(n, false, 0, |cur| {
         if node_tag(cur) == TAG_PLACEHOLDER_VAR {
             let inner = native::placeholder_ptr(cur as *mut _)?;
-            return Ok(MutAction::Replace(sip_scan_expr(inner)?));
+            return Ok(MutAction::replace(sip_scan_expr(inner)?));
         }
         Ok(MutAction::Recurse)
     })
@@ -86,7 +86,7 @@ fn sip_to_fact(n: *mut PgNode, j: &SipJoin<'_>) -> Result<*mut PgNode, SiftError
     }
     tree_mutate(n, false, 0, |cur| {
         if nodes_equal(cur, raw(j.dim_key))? {
-            return Ok(MutAction::Replace(copy_object(raw::<_, PgNode>(j.fact_key))?));
+            return Ok(MutAction::replace(copy_object(raw::<_, PgNode>(j.fact_key))?));
         }
         Ok(MutAction::Recurse)
     })

@@ -37,10 +37,21 @@ pub use crate::pg::p2u as ptr_u64;
 pub use crate::pg::u64_ptr;
 #[derive(Debug)]
 pub enum MutAction {
-    Replace(*mut PgNode),
+    Replace(ptr::NonNull<sys::Node>),
+    Remove,
     Recurse,
 }
-pub fn tree_mutate<F>(node: *mut PgNode, is_query: bool, flags: c_int, mut f: F) -> Result<*mut PgNode, SiftError>
+impl MutAction {
+    pub(super) fn replace(node: *mut PgNode) -> Self {
+        ptr::NonNull::new(node.cast()).map_or(Self::Remove, Self::Replace)
+    }
+}
+pub(super) fn tree_mutate<F>(
+    node: *mut PgNode,
+    is_query: bool,
+    flags: c_int,
+    mut f: F,
+) -> Result<*mut PgNode, SiftError>
 where
     F: FnMut(*mut PgNode) -> Result<MutAction, SiftError>,
 {
@@ -57,16 +68,12 @@ where
         unsafe {
             run_ffi(err, || {
                 let func = &mut *ctx.cast::<F>();
-                match func(node)? {
-                    MutAction::Replace(p) => {
-                        *res_out = p;
-                        *recurse_out = false;
-                    }
-                    MutAction::Recurse => {
-                        *res_out = ptr::null_mut();
-                        *recurse_out = true;
-                    }
-                }
+                let action = func(node)?;
+                *recurse_out = matches!(action, MutAction::Recurse);
+                *res_out = match action {
+                    MutAction::Replace(node) => node.as_ptr().cast(),
+                    MutAction::Remove | MutAction::Recurse => ptr::null_mut(),
+                };
                 Ok(())
             })
         }

@@ -388,7 +388,7 @@ pub(crate) fn strip_safe_json_casts(p: *mut PgNode, node: *mut PgNode) -> Result
                     if (vatt >= SIFT_AGG_JMEMBER_VATT || vatt_raises(vatt))
                         && json_check_vatt_safe_impl(p.cast_const().cast(), vatt)?
                     {
-                        return Ok(MutAction::Replace(quiet_param_impl(n)?));
+                        return Ok(MutAction::replace(quiet_param_impl(n)?));
                     }
                 }
                 TAG_FUNCEXPR | TAG_COERCE_VIA_IO => {
@@ -398,13 +398,13 @@ pub(crate) fn strip_safe_json_casts(p: *mut PgNode, node: *mut PgNode) -> Result
                         && numeric_cast_path(PgRef::from_raw(p.cast()), n, &mut col)?
                         && guarded_numeric_path(spec, &col)?
                     {
-                        return Ok(MutAction::Replace(quiet_param_impl(n)?));
+                        return Ok(MutAction::replace(quiet_param_impl(n)?));
                     }
                     let jv = native::json_ptr(7, p, n, 0, 0, 0, 0)?;
                     if node_tag(jv) == TAG_VAR {
                         let vatt = i32::from(((pg_fields::var_info(jv.cast()) >> 16) & 0xffff) as i16);
                         if json_check_vatt_safe_impl(p.cast_const().cast(), vatt)? {
-                            return Ok(MutAction::Replace(quiet_param_impl(n)?));
+                            return Ok(MutAction::replace(quiet_param_impl(n)?));
                         }
                     }
                 }
