@@ -38,7 +38,7 @@ pub unsafe extern "C" fn sift_agg_fuse_prep_pass(
     .cast()
 }
 pub unsafe extern "C" fn sift_agg_resolve_tz(nm: *mut core::ffi::c_char) -> *mut sift_abi::PgNode {
-    planner_entry(|| crate::plan::pb::qual_fuse::export_resolve_tz(nm.cast())).cast()
+    planner_entry(|| crate::plan::host::pg::timezone(nm.cast())).cast()
 }
 pub unsafe extern "C" fn sift_agg_calendar_step(
     e: *mut sift_abi::PgNode,
@@ -90,7 +90,7 @@ pub unsafe extern "C" fn sift_agg_json_exception_raise(
     ln: u32,
     cx: *mut sift_abi::HostMemCtx,
 ) {
-    planner_entry(|| crate::plan::pb::qual_fuse::export_json_exc_raise(pl.cast(), cx, ty, jc, ln))
+    planner_entry(|| crate::plan::host::exec::bridge::check_json_cast(pl.cast(), cx.cast(), ty.into(), jc.into(), ln.into()))
 }
 pub unsafe extern "C" fn sift_agg_json_float_int(ty: u32, f: f64, o: *mut u64) -> u32 {
     (planner_entry(|| {
@@ -102,7 +102,7 @@ pub unsafe extern "C" fn sift_agg_json_float_int(ty: u32, f: f64, o: *mut u64) -
     })) as u32
 }
 pub unsafe extern "C" fn sift_agg_json_float_int_raise(ty: u32, f: f64) {
-    planner_entry(|| crate::plan::pb::qual_fuse::export_json_float_int_raise(ty, f))
+    planner_entry(|| crate::plan::host::exec::bridge::check_numeric_cast(ty.into(), f))
 }
 pub unsafe fn sift_agg_range_join_list_vals(
     r: *mut sift_abi::PgNode,
@@ -222,7 +222,7 @@ pub unsafe fn sift_star_lazy_resolve_ios_var(
     ps: *mut sift_pg_sys::pg::PlanState,
     v: *mut sift_pg_sys::pg::Var,
 ) -> Result<*mut sift_pg_sys::pg::Var, sift_host::SiftError> {
-    Ok((crate::plan::pb::join_star::export_star_lazy_resolve_ios(ps.cast(), v.cast()))?.cast())
+    Ok(crate::plan::pb::backend::jstar_fuse::join_inputs::planned_var(ps.cast(), v.cast()).cast())
 }
 pub unsafe fn sift_star_lazy_rewrite_ios_expr(
     n: *mut sift_abi::PgNode,
@@ -272,7 +272,7 @@ pub unsafe fn sift_star_lazy_set_index(
     cs: *mut sift_pg_sys::pg::ScanKeyData,
     dr: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    crate::plan::pb::join_star::export_star_lazy_set_index(
+    crate::plan::pb::backend::jstar_fuse::join_inputs::lazy_index(
         lz.cast(),
         ix.cast(),
         ic.cast(),
@@ -370,7 +370,7 @@ pub unsafe fn sift_agg_scope_union_key_col(
     u: *mut sift_abi::PgNode,
     lg: *mut sift_abi::PgNode,
 ) -> Result<i16, sift_host::SiftError> {
-    Ok(crate::plan::pb::scope::export_scope_union_key_col(u.cast(), lg.cast())? as i16)
+    Ok(crate::plan::pb::backend::win_scope::union_column(u, lg) as i16)
 }
 pub unsafe fn sift_agg_scope_open(p: *mut sift_abi::handles::ScopePlan) -> Result<(), sift_host::SiftError> {
     crate::plan::pb::scope::scope_open_rs(p.cast())

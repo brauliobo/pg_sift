@@ -1,8 +1,7 @@
 use super::backend;
 use super::backend::query;
 use super::misc::{
-    hybrid_par_can_parallel_rs, hybrid_par_shape_ok_rs, scope_memo_evict_oldest_rs, scope_memo_oldest_rs,
-    scope_memo_publish_rs, slice_cuts_rs, text_qual_of_rs,
+    slice_cuts_rs, text_qual_of_rs,
 };
 use super::{
     PB_TAG_AGG as TAG_AGG, PB_TAG_APPEND as TAG_APPEND, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN,
@@ -288,27 +287,6 @@ pub(crate) fn export_slice_cuts(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(slice_cuts_rs(e.cast(), h)?)
 }
-pub(super) fn export_hybrid_par_shape_ok(
-    r: *mut sift_abi::PgNode,
-    l: *mut sift_abi::HostRelOptInfo,
-    t: *mut sift_abi::PgNode,
-    fa: bool,
-) -> Result<u64, SiftError> {
-    hybrid_par_shape_ok_rs(r.cast(), l, t.cast(), fa).map(u64::from)
-}
-pub(super) fn export_hybrid_par_can_par(
-    r: *mut sift_abi::PgNode,
-    l: *mut sift_abi::HostRelOptInfo,
-    ks: *mut sift_abi::PgNode,
-    qs: *mut sift_abi::PgNode,
-    ql: *mut sift_abi::PgNode,
-    cl: *mut sift_abi::PgNode,
-    dj: bool,
-    rk: bool,
-    k: i64,
-) -> Result<u64, SiftError> {
-    hybrid_par_can_parallel_rs(r.cast(), l, dj, rk, k, ks, qs.cast(), ql.cast(), cl.cast()).map(u64::from)
-}
 pub(crate) fn export_text_qual_of(
     cl: *mut sift_abi::PgNode,
     q: *mut sift_abi::PgNode,
@@ -316,13 +294,4 @@ pub(crate) fn export_text_qual_of(
     ri: u32,
 ) -> Result<u64, SiftError> {
     Ok(u64::from(text_qual_of_rs(cl.cast_const().cast(), ri, q, co.cast())?))
-}
-pub(super) fn export_scope_memo_publish(s: *mut sift_abi::PgNode, cx: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(scope_memo_publish_rs(s.cast(), cx.cast())?))
-}
-pub(super) fn export_scope_memo_oldest(ctx: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(scope_memo_oldest_rs(ctx)?)
-}
-pub(super) fn export_scope_memo_evict(ctx: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(scope_memo_evict_oldest_rs(ctx)?))
 }

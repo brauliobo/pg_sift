@@ -332,18 +332,3 @@ pub(super) fn export_step_open(
     backend::jstar_fuse::fuse::calendar_step(cx.cast(), o, us, local)?;
     Ok(u64::from(us > 0))
 }
-pub(super) fn export_resolve_tz(nm: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    crate::plan::host::pg::timezone(nm.cast())
-}
-pub(super) fn export_json_exc_raise(
-    pl: *mut sift_abi::PgNode,
-    cx: *mut sift_abi::HostMemCtx,
-    ty: u32,
-    jc: bool,
-    ln: u32,
-) -> Result<(), SiftError> {
-    crate::plan::host::exec::bridge::check_json_cast(pl, cx.cast(), u64::from(ty), u64::from(jc), u64::from(ln))
-}
-pub(super) fn export_json_float_int_raise(ty: u32, f: f64) -> Result<(), SiftError> {
-    crate::plan::host::exec::bridge::check_numeric_cast(u64::from(ty), f)
-}

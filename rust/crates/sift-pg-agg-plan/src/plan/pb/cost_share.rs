@@ -1,7 +1,7 @@
 use super::backend::query;
 use super::card::const_array_len_rs;
 use super::cost::{
-    card_group_estimate_rs, card_leaf_rs, cte_root_rs, group_spill_cost_rs, lookup_keys_guess_rs, lookups_guess_rs,
+    cte_root_rs, group_spill_cost_rs, lookup_keys_guess_rs, lookups_guess_rs,
 };
 use super::price::{index_prune_rs, lead_heap_att_rs};
 use super::{
@@ -292,18 +292,6 @@ pub(crate) fn export_cte_root(
     t: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(cte_root_rs(r.cast(), t).cast())
-}
-pub(super) fn export_card_leaf(ix: *mut sift_abi::HostIndexOptInfo, c: c_int) -> Result<i64, SiftError> {
-    Ok(card_leaf_rs(ix, i64::from(c) as i32)? as i64)
-}
-pub(super) fn export_card_group_est(
-    r: *mut sift_abi::PgNode,
-    l: *mut sift_abi::HostRelOptInfo,
-    ix: *mut sift_abi::HostIndexOptInfo,
-    g: *mut sift_abi::PgNode,
-    rw: f64,
-) -> Result<f64, SiftError> {
-    Ok(card_group_estimate_rs(r.cast(), l, ix, g.cast(), rw)?)
 }
 pub(crate) fn export_group_spill_cost(
     s: *mut sift_abi::PgNode,

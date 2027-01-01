@@ -1,8 +1,7 @@
 use super::backend;
 use super::backend::query;
 use super::rules::{
-    agg_kind_rs, agg_kind_takes_col_rs, agg_kind_takes_rs, agg_kind_with_const_rs, float_factor_sum_rs, normal_cost_rs,
-    tid_qual_rs,
+    agg_kind_rs, agg_kind_takes_rs, normal_cost_rs,
 };
 use super::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, PB_TAG_JOINEXPR as TAG_JOINEXPR,
@@ -498,18 +497,6 @@ pub(crate) fn export_agg_kind_takes(k: u32, t: u32) -> Result<u64, SiftError> {
 pub(crate) fn export_normal_cost(l: *mut sift_abi::HostRelOptInfo, k: f64) -> Result<f64, SiftError> {
     Ok(normal_cost_rs(l, k))
 }
-pub(super) fn export_tid_qual(p: *mut sift_abi::PgNode, ri: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    tid_qual_rs(p, ri).map(u64::from)
-}
-pub(super) fn export_float_factor_sum(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    float_factor_sum_rs(a).map(u64::from)
-}
 pub(crate) fn export_agg_kind(a: *mut sift_abi::PgNode, k: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     agg_kind_rs(a, k.cast()).map(u64::from)
-}
-pub(crate) fn export_agg_kind_const(a: *mut sift_abi::PgNode, g: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    agg_kind_with_const_rs(a, g).map(u64::from)
-}
-pub(crate) fn export_agg_kind_takes_col(a: *mut sift_abi::PgNode, c: bool) -> Result<u64, SiftError> {
-    agg_kind_takes_col_rs(a, c).map(u64::from)
 }

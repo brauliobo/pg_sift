@@ -427,30 +427,6 @@ unsafe fn pb_lazy_resolve_eq_cb(ctx: *mut core::ffi::c_void, ic: c_int, key_typi
     }
     pg::operator_info(eq).map_or(0, |operator| operator.function as u32)
 }
-pub(super) fn export_star_scan_keys(
-    r: *mut sift_abi::PgNode,
-    ix: *mut sift_abi::PgNode,
-    ks: *mut sift_abi::PgNode,
-    n: *mut sift_abi::PgNode,
-    im: u32,
-    nk: c_int,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    backend::jstar_fuse::star_keys(r, ix, ks, n, u64::from(im), i64::from(nk))
-}
-pub(super) fn export_series_seed(
-    p: *mut sift_abi::PgNode,
-    l: *mut sift_abi::PgNode,
-    fn_: *mut sift_abi::PgNode,
-    lf: bool,
-) -> Result<u64, SiftError> {
-    Ok(u64::from(backend::jstar_fuse::series_plan(p, l, fn_, lf)?))
-}
-pub(super) fn export_star_lazy_resolve_ios(
-    ps: *mut sift_abi::PgNode,
-    v: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(backend::jstar_fuse::join_inputs::planned_var(ps, v))
-}
 pub(super) fn export_star_lazy_match_keys(
     ix: *mut sift_abi::PgNode,
     ka: *mut sift_abi::PgNode,
@@ -479,17 +455,6 @@ pub(super) fn export_star_lazy_match_keys(
         })
     };
     Ok(u64::from(ok))
-}
-pub(super) fn export_star_lazy_set_index(
-    lz: *mut sift_abi::PgNode,
-    ix: *mut sift_abi::PgNode,
-    ic: *mut sift_abi::PgNode,
-    ep: *mut sift_abi::PgNode,
-    cs: *mut sift_abi::PgNode,
-    nc: c_int,
-    dr: c_int,
-) -> Result<(), SiftError> {
-    backend::jstar_fuse::join_inputs::lazy_index(lz, ix, ic, ep, cs, nc, dr)
 }
 fn int_key_type(t: u32) -> bool {
     matches!(t, INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID)

@@ -18,7 +18,7 @@ pub unsafe fn sift_agg_join_key_share(
     share
 }
 pub unsafe extern "C" fn sift_agg_card_leaf(ix: *mut sift_abi::HostIndexOptInfo, c: c_int) -> c_int {
-    (planner_entry(|| crate::plan::pb::cost_share::export_card_leaf(ix, c))) as i32
+    planner_entry(|| crate::plan::pb::cost::card_leaf_rs(ix, c))
 }
 pub unsafe extern "C" fn sift_agg_quals_sel(
     r: *mut sift_abi::HostPlannerInfo,
@@ -146,7 +146,7 @@ pub unsafe extern "C" fn sift_agg_star_scan_keys(
     n: *mut i32,
 ) -> *mut sift_pg_sys::pg::ScanKeyData {
     planner_entry(|| {
-        crate::plan::pb::join_star::export_star_scan_keys(r.cast(), ix.cast(), ks.cast(), n.cast(), im, nk)
+        crate::plan::pb::backend::jstar_fuse::star_keys(r.cast(), ix.cast(), ks.cast(), n.cast(), im.into(), nk.into())
             .map(|p| p.cast())
     })
 }
@@ -183,7 +183,7 @@ pub unsafe fn sift_agg_card_group_estimate(
     g: *mut sift_abi::PgNode,
     rw: f64,
 ) -> Result<f64, sift_host::SiftError> {
-    crate::plan::pb::cost_share::export_card_group_est(r, l, ix, g, rw)
+    crate::plan::pb::cost::card_group_estimate_rs(r.cast(), l, ix, g.cast(), rw)
 }
 pub unsafe fn sift_agg_aggs_row_cost(
     r: *mut sift_abi::PgNode,
@@ -309,7 +309,7 @@ pub unsafe fn sift_agg_series_seed(
     fn_: *mut sift_abi::PgNode,
     lf: bool,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok((crate::plan::pb::join_star::export_series_seed(p, l, fn_, lf))? != 0)
+    crate::plan::pb::backend::jstar_fuse::series_plan(p, l, fn_, lf)
 }
 pub unsafe fn sift_agg_join_path_always_read_first(
     r: *mut sift_abi::PgNode,

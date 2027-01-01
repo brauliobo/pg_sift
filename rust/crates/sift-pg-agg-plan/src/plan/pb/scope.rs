@@ -238,9 +238,3 @@ pub(super) fn marker_joins_rs(p: *mut sift_abi::PgNode) -> Result<(), SiftError>
     }
     Ok(())
 }
-pub(super) fn export_scope_union_key_col(
-    u: *mut sift_abi::PgNode,
-    lg: *mut sift_abi::PgNode,
-) -> Result<i64, SiftError> {
-    Ok(backend::win_scope::union_column(u, lg))
-}

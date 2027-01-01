@@ -4,7 +4,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 pub mod card;
 #[cfg(feature = "host-pg")]
 pub mod join;
-use crate::plan::pb::{card_groups, card_prune, cost_share, misc_plan, refuse, rules_cte};
+use crate::plan::pb::{card_groups, card_prune, cost_share, misc, misc_plan, refuse, rules, rules_cte};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 pub(crate) fn planner_entry<T: Default>(f: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {
@@ -148,7 +148,7 @@ pub fn sift_hybrid_par_shape_ok(
     t: *mut sift_abi::PgNode,
     fa: bool,
 ) -> Result<bool, sift_host::SiftError> {
-    misc_plan::export_hybrid_par_shape_ok(r.cast(), l, t.cast(), fa).map(|v| v != 0)
+    misc::hybrid_par_shape_ok_rs(r.cast(), l, t, fa)
 }
 pub unsafe extern "C" fn sift_text_qual_of(
     cl: *mut sift_abi::PgNode,
@@ -161,15 +161,15 @@ pub unsafe extern "C" fn sift_text_qual_of(
     (planner_entry(|| misc_plan::export_text_qual_of(cl, q, co.cast(), ri))) != 0
 }
 pub unsafe extern "C" fn sift_scope_memo_publish(s: *mut sift_abi::PgNode, cx: *mut sift_abi::PgNode) -> bool {
-    (planner_entry(|| misc_plan::export_scope_memo_publish(s.cast(), cx.cast()))) != 0
+    planner_entry(|| misc::scope_memo_publish_rs(s.cast(), cx.cast()))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_memo_oldest(ctx: *mut sift_abi::PgNode) -> u64 {
-    planner_entry(|| misc_plan::export_scope_memo_oldest(ctx.cast()))
+    planner_entry(|| misc::scope_memo_oldest_rs(ctx.cast()))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_scope_memo_evict_oldest(ctx: *mut sift_abi::PgNode) -> bool {
-    (planner_entry(|| misc_plan::export_scope_memo_evict(ctx.cast()))) != 0
+    planner_entry(|| misc::scope_memo_evict_oldest_rs(ctx.cast()))
 }
 pub unsafe extern "C" fn sift_scope_memo_register(reg: *mut sift_abi::PgNode, k: *mut sift_abi::PgNode) {
     planner_entry(|| crate::plan::pb::misc::scope_memo_register_rs(unsafe { &mut *reg.cast() }, k.cast_const().cast()))
@@ -202,7 +202,7 @@ pub unsafe extern "C" fn sift_agg_kind_takes(k: u32, t: u32) -> bool {
     (planner_entry(|| rules_cte::export_agg_kind_takes(k, t))) != 0
 }
 pub fn sift_agg_kind_takes_col(a: *mut sift_abi::PgNode, c: bool) -> Result<bool, sift_host::SiftError> {
-    rules_cte::export_agg_kind_takes_col(a.cast(), c).map(|v| v != 0)
+    rules::agg_kind_takes_col_rs(a, c)
 }
 pub fn sift_shared_flatten_join_vars(
     n: *mut sift_abi::PgNode,
@@ -303,8 +303,7 @@ pub unsafe fn sift_hybrid_par_can_parallel(
     ql: *mut sift_abi::PgNode,
     cl: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok(({ misc_plan::export_hybrid_par_can_par(r.cast(), l, ks.cast(), qs.cast(), ql.cast(), cl.cast(), dj, rk, k) })?
-        != 0)
+    misc::hybrid_par_can_parallel_rs(r.cast(), l, dj, rk, k, ks, qs.cast(), ql.cast(), cl.cast())
 }
 pub unsafe fn sift_hybrid_par_add_partial(
     r: *mut sift_abi::PgNode,
@@ -334,16 +333,16 @@ pub unsafe fn sift_agg_tid_qual(
     p: *mut sift_abi::PgNode,
     ri: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok((rules_cte::export_tid_qual(p.cast(), ri.cast()))? != 0)
+    rules::tid_qual_rs(p.cast(), ri.cast())
 }
 pub unsafe fn sift_agg_float_factor_sum(a: *mut sift_abi::PgNode) -> Result<bool, sift_host::SiftError> {
-    Ok((rules_cte::export_float_factor_sum(a.cast()))? != 0)
+    rules::float_factor_sum_rs(a.cast())
 }
 pub unsafe fn sift_agg_agg_kind_with_constant(
     a: *mut sift_abi::PgNode,
     g: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok((rules_cte::export_agg_kind_const(a.cast(), g.cast()))? != 0)
+    rules::agg_kind_with_const_rs(a.cast(), g.cast())
 }
 pub unsafe fn sift_agg_const_keys_as_written(p: *mut sift_abi::PgNode) -> Result<bool, sift_host::SiftError> {
     rules_cte::const_keys_as_written_rs(p.cast_const().cast())
