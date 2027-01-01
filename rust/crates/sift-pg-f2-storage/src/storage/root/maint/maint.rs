@@ -105,26 +105,19 @@ unsafe fn run_f2_leaves(fcinfo: &sift_abi::HostCallInfo) -> Result<usize, SiftEr
     unsafe {
         super::sql::with_leaves(fcinfo, |index, lc| {
             let mr = mf_read_range(index, None, None)?;
-            let walk_res = super::walk_entry_parts(
-                index,
-                sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize),
-                c"sift leaves part",
-                |e, d| {
-                    let part = sift_f2s3_tail_part_open_desc_try(index, d, e.part_id as u32)?;
-                    let has_cs = sift_f2s3_maint_leaves_part_stats_try(index, part, lc)?;
-                    if !has_cs {
-                        if let Some((buf, ng, nchunks, hdrlen, part_gen)) = read_granule_hdr_buf(index, part)? {
-                            if let Err(bad_g) =
-                                census_granule_hdrs(&buf, ng as usize, nchunks as u16, hdrlen as usize, lc)
-                            {
-                                return Err(maint_seg_corrupt(part_gen, bad_g, false));
-                            }
+            let walk_res = super::walk_entry_parts(index, &mr, c"sift leaves part", |e, d| {
+                let part = sift_f2s3_tail_part_open_desc_try(index, d, e.part_id as u32)?;
+                let has_cs = sift_f2s3_maint_leaves_part_stats_try(index, part, lc)?;
+                if !has_cs {
+                    if let Some((buf, ng, nchunks, hdrlen, part_gen)) = read_granule_hdr_buf(index, part)? {
+                        if let Err(bad_g) = census_granule_hdrs(&buf, ng as usize, nchunks as u16, hdrlen as usize, lc)
+                        {
+                            return Err(maint_seg_corrupt(part_gen, bad_g, false));
                         }
                     }
-                    Ok(())
-                },
-            );
-            sift_host_free(mr.entries);
+                }
+                Ok(())
+            });
             walk_res
         })
     }

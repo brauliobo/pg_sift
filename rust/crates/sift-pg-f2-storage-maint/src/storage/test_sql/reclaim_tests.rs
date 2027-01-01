@@ -1,5 +1,5 @@
 use crate::abi::sift_types::CSiftCell;
-use crate::f2::storage::abi::base::{CColPred, CColValue, CPartDesc, CPendDelRec, CVisStats, pg_free};
+use crate::f2::storage::abi::base::{CColPred, CColValue, CPartDesc, CPendDelRec, CVisStats};
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftF2Store};
 use crate::f2::storage::granule::core::sift_rs_granule_ints;
 use crate::f2::storage::l0::del::route_slab::sift_r3_del_route;
@@ -96,10 +96,7 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let part_id = arg_i64(fcinfo, 1)? as u64;
         let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
         let mr = { mf_read_range(&*rel.raw(), Some(&lo), None) }?;
-        let entry = (mr.n > 0 && !mr.entries.is_null()).then(|| *mr.entries);
-        if !mr.entries.is_null() {
-            pg_free(mr.entries);
-        }
+        let entry = mr.first().copied();
         let Some(e) = entry.filter(|e| e.part_id == part_id) else {
             return SqlRet::text("none");
         };
@@ -152,10 +149,7 @@ pub fn sql_f2_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         let part_id = arg_i64(fcinfo, 1)? as u64;
         let lo = crate::f2::storage::test_sql::common::arg_bound_rs(fcinfo, 2)?;
         let mr = { mf_read_range(&*rel.raw(), Some(&lo), None) }?;
-        let entry = (mr.n > 0 && !mr.entries.is_null()).then(|| *mr.entries);
-        if !mr.entries.is_null() {
-            pg_free(mr.entries);
-        }
+        let entry = mr.first().copied();
         let mut nrecs: c_int = 0;
         let mut npages: c_int = 0;
         if let Some(e) = entry.filter(|e| e.part_id == part_id) {

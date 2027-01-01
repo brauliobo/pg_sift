@@ -1,4 +1,4 @@
-use crate::f2::storage::abi::base::{CGranuleDesc, pg_free};
+use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_UNKEYED;
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView, SIFT_ENC_MASK};
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
@@ -6,7 +6,7 @@ use crate::f2::storage::part::base::api::sift_part_section;
 use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range};
 use crate::f2::storage::root::tail::prims::{SIFT_PART_EXT_REMOTE, sift_f2s3_chk_mcxt_create_try};
 use crate::f2::storage::source_root::{sift_f2rs_encoding_label, sift_f2rs_top_k_encodings};
-use crate::guard::{opt_slice, run_ffi};
+use crate::guard::run_ffi;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -142,16 +142,8 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                 sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift choices granule".as_ptr(), &mut gcx))?;
                 let tally_res = (|| -> Result<(), SiftError> {
                     let mr = mf_read_range(&*rel, None, None)?;
-                    let nmr = usize::try_from(mr.n).unwrap_or(0);
-                    let entries = opt_slice(mr.entries, nmr);
-                    for ent in entries {
-                        let has_l0 = match choices_l0_has(&*rel, &*ptr::from_ref(ent).cast()) {
-                            Ok(v) => v,
-                            Err(err) => {
-                                pg_free(mr.entries);
-                                return Err(err);
-                            }
-                        };
+                    for ent in mr.iter() {
+                        let has_l0 = choices_l0_has(&*rel, &*ptr::from_ref(ent).cast())?;
                         if has_l0 {
                             t.slab_partitions += 1;
                         }
@@ -215,7 +207,6 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                             }
                         }
                     }
-                    pg_free(mr.entries);
                     Ok(())
                 })();
                 pg_mcxt_delete(gcx);

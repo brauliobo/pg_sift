@@ -1,4 +1,3 @@
-use crate::c::sift_host_free;
 use crate::f2::storage::abi::sift_f2st_phase_visit;
 use crate::f2::storage::abi::structs::CSiftF2Store;
 use crate::f2::storage::col_delta::{check_interrupts, run_pg};
@@ -47,8 +46,7 @@ fn delete_due(s: &Step) -> Result<(), SiftError> {
         let due = sift_ttl_due_deletes(opt_slice(refs, n as usize), s.now);
         if !due.is_empty() && !tier_readers_active(s.rel)? {
             let all = mf_read_range(&*s.rel, None, None)?;
-            if all.n > 0 {
-                let e0 = *all.entries;
+            if let Some(&e0) = all.first() {
                 let _lock = PartLock::Change.of(&*s.rel, e0.part_id).hold(LockMode::EXCLUSIVE)?;
                 let mut cop = CTierPgOp {
                     rel: s.rel,
@@ -60,9 +58,6 @@ fn delete_due(s: &Step) -> Result<(), SiftError> {
                     ..Default::default()
                 };
                 tier_op(15, &mut cop)?;
-            }
-            if !all.entries.is_null() {
-                sift_host_free(all.entries);
             }
         }
         Ok(())
@@ -220,7 +215,7 @@ fn tier_step(s: &Step, t: &mut TierRun) -> Result<bool, SiftError> {
         let mut mo = CTierPgOp { rel: s.rel, n0: 0, ..Default::default() };
         tier_op(9, &mut mo)?;
         let has_time = if t.slot == 0 { SIFT_PARTENTRY_HAS_TIME0 } else { SIFT_PARTENTRY_HAS_TIME1 };
-        let entries = crate::guard::opt_slice(walk.all.entries, walk.all.n.max(0) as usize);
+        let entries = &walk.all[..];
         let mut parts_est = Vec::with_capacity(entries.len());
         for e in entries {
             let mut cdop = CTierPgOp { rel: s.rel, e, ..Default::default() };

@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::base::{CExtent, CPartDesc, pg_free};
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::{PgFreePtr, invalid_err};
+use crate::f2::storage::common::invalid_err;
 use crate::f2::storage::compact::xform::ops::pg_dup_array;
 use crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_refresh_desc;
 use crate::f2::storage::l0::delvec::dv_exports::{dv_settle_part_impl, sift_dv_settle_due};
@@ -269,10 +269,8 @@ fn seal_parts_entry(
         match target {
             None => {
                 let mr = mf_read_range(rel, None, None)?;
-                let _entries_guard = PgFreePtr(mr.entries.cast());
-                let entries = opt_slice(mr.entries, mr.n.max(0) as usize);
                 let mut all_settled = true;
-                for entry in entries {
+                for entry in mr.iter() {
                     if sift_f2_pg_maint_step_budget_spent() {
                         all_settled = false;
                         break;
@@ -281,9 +279,9 @@ fn seal_parts_entry(
                 }
                 if all_settled
                     && let Some(ver) = settled_version
-                    && meta_manifest_version(rel)? == mr.version
+                    && meta_manifest_version(rel)? == mr.version()
                 {
-                    *ver = mr.version;
+                    *ver = mr.version();
                 }
             }
             Some(t) => {

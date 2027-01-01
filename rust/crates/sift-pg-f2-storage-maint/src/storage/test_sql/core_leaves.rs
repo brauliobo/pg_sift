@@ -1,4 +1,4 @@
-use crate::f2::storage::abi::base::{CPartDesc, SIFT_CELL_F8, SIFT_CELL_INT, pg_free};
+use crate::f2::storage::abi::base::{CPartDesc, SIFT_CELL_F8, SIFT_CELL_INT};
 use crate::f2::storage::abi::granule::{CExcReader, CStrCell};
 use crate::f2::storage::abi::granule_gp::CArrayLayout;
 use crate::f2::storage::abi::structs::CSiftF2Rel;
@@ -89,11 +89,8 @@ pub fn sql_f2_range(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
         let lo = arg_opt_i64(fcinfo, 1)?.map(encode_key);
         let hi = arg_opt_i64(fcinfo, 2)?.map(encode_key);
         let mr = { mf_read_range(&*rel.raw(), lo.as_ref(), hi.as_ref()) }?;
-        let first_id = if mr.n > 0 && !mr.entries.is_null() { (*mr.entries).part_id as i64 } else { 0 };
-        if !mr.entries.is_null() {
-            pg_free(mr.entries);
-        }
-        let v = [d_i32(mr.n), d_i32(mr.pages), d_i64(first_id)];
+        let first_id = mr.first().map_or(0, |e| e.part_id as i64);
+        let v = [d_i32(mr.len() as i32), d_i32(mr.pages()), d_i64(first_id)];
         Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 3])?))
     }
 }

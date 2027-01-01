@@ -1,5 +1,4 @@
 pub use crate::abi::sift_types::CSiftCell;
-use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::consts::SIFT_STAGE_HEAP_REFS;
 pub use crate::f2::storage::abi::structs::CSiftF2Rel;
 use crate::f2::storage::abi::structs::CSiftPartSpec;
@@ -599,15 +598,13 @@ pub unsafe extern "C" fn sift_f2_holds_rows(rel: *mut HostRel) -> bool {
                     if rel_holds_check(rel, None)? {
                         return Ok(true);
                     }
-                    let nmr = usize::try_from(mr.n).unwrap_or(0);
-                    for ent in opt_slice(mr.entries, nmr) {
+                    for ent in mr.iter() {
                         if ent.nparts > 0 || rel_holds_check(rel, Some(&*ptr::from_ref(ent).cast()))? {
                             return Ok(true);
                         }
                     }
                     Ok(false)
                 })();
-                pg_free(mr.entries);
                 *out = res?;
                 let _ = INVALID_BLOCK_NUMBER;
                 Ok(())

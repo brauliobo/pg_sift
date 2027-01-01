@@ -1,13 +1,11 @@
-use crate::c::sift_host_free;
 use crate::f2::storage::abi::INVALID_BLOCK_NUMBER;
 use crate::f2::storage::abi::base::{CExtent, CPartHeaderData, SEC_VARIANT_EXC, SIFT_PART_FLAG_INLINE_STREAM};
-use crate::f2::storage::abi::structs::{
-    CSiftF2Store, CSiftManifestRead, CSiftPart, CSiftPartDesc, CSiftPartitionEntry,
-};
+use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::col_delta::{check_interrupts, sift_r3_host_alloc_exact_cx};
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::meta::ttl::{sift_ttl_cut_gens, sift_ttl_plan, sift_ttl_plan_free};
 use crate::f2::storage::part::base::api::sift_part_section;
+use crate::f2::storage::root::pg_prims::ManifestRange;
 use crate::f2::storage::root::pg_prims::{mf_find_entry, mf_read_parts, mf_read_range};
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 use crate::f2::storage::tier::io::CTierBackend;
@@ -90,7 +88,7 @@ pub(crate) fn unlock_op(rel: *mut sift_abi::HostRel, kind: c_int) {
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(5, &mut op) };
 }
 pub(crate) struct TierManifestWalk {
-    pub(crate) all: CSiftManifestRead,
+    pub(crate) all: ManifestRange,
     cx: *mut sift_abi::HostMemCtx,
     guard: core::cell::Cell<Option<sift_pg_base::pg::PgMcxtGuard>>,
 }
@@ -102,17 +100,12 @@ impl TierManifestWalk {
             sift_r3_host_alloc_exact_cx(old, c"sift tier partition".as_ptr(), cx, eb)
         }) {
             Ok(cx) => cx,
-            Err(e) => {
-                if !all.entries.is_null() {
-                    unsafe { sift_host_free(all.entries) };
-                }
-                return Err(e);
-            }
+            Err(e) => return Err(e),
         };
         Ok(Self { all, cx, guard: core::cell::Cell::new(None) })
     }
     fn entries(&self) -> &[CSiftPartitionEntry] {
-        unsafe { sift_pg_base::guard::opt_slice(self.all.entries, self.all.n.max(0) as usize) }
+        &self.all
     }
     fn enter(&self, i: usize) -> CSiftPartitionEntry {
         unsafe {
@@ -133,9 +126,6 @@ impl Drop for TierManifestWalk {
         self.guard.set(None);
         unsafe {
             pg_mcxt_delete(self.cx);
-            if !self.all.entries.is_null() {
-                sift_host_free(self.all.entries);
-            }
         }
     }
 }
@@ -145,16 +135,7 @@ fn entry_locked(
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
     unsafe {
         let mr = mf_read_range(&*rel, Some(&e.key_lo), None)?;
-        let found = if mr.n > 0 {
-            let e0 = *mr.entries;
-            (e0.part_id == e.part_id).then_some(e0)
-        } else {
-            None
-        };
-        if !mr.entries.is_null() {
-            sift_host_free(mr.entries);
-        }
-        Ok(found)
+        Ok(mr.first().copied().filter(|e0| e0.part_id == e.part_id))
     }
 }
 fn time_dirty(rel: *mut sift_abi::HostRel, e: &CSiftPartitionEntry, slot: c_int) -> Result<bool, SiftError> {
