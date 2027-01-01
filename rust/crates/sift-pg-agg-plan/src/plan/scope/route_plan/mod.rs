@@ -424,9 +424,7 @@ pub fn explain_route(rt: &CSiftAggScopeRoute, indexoid: u32, out: &impl Explain)
     let (rname, kname) = unsafe {
         (
             crate::guard::cstr_or_empty(u2p::<c_char>(tail::open_relation_name(index)?)),
-            crate::guard::cstr_or_empty(u2p::<c_char>(crate::plan::host::scope::summary::spec_key_name(
-                index, ord as u64,
-            )?)),
+            crate::guard::cstr_or_empty(crate::plan::host::scope::summary::spec_key_name(index, ord as u64)?),
         )
     };
     let label = CString::new(format!("{rname} ({kname})"));

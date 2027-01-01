@@ -35,10 +35,10 @@ pub fn spec_count(target: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let ss = (crate::plan::pb::core::scope_specs_rs(target.cast())?).cast::<sift_abi::PgNode>();
     Ok(if ss.is_null() { 0 } else { fd_get(ss, FD_SIFTSCOPESPECS_N) })
 }
-pub fn spec_key_name(target: *mut sift_abi::PgNode, value0: u64) -> Result<u64, SiftError> {
+pub fn spec_key_name(target: *mut sift_abi::PgNode, value0: u64) -> Result<*const core::ffi::c_char, SiftError> {
     let ss = (crate::plan::pb::core::scope_specs_rs(target.cast())?).cast::<sift_abi::PgNode>();
     let sp = p_u64::<c_void>(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, value0, false, 0));
-    Ok(fd_get(sp.cast_const().cast(), FD_SIFTSCOPESPEC_KEY_NAME))
+    Ok(crate::plan::host::client::fd_ptr(sp.cast_const().cast(), FD_SIFTSCOPESPEC_KEY_NAME).cast())
 }
 pub fn free_spec(target: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if !target.is_null() {

@@ -1,19 +1,21 @@
 //! The members of one scope key, read whole instead of asked for one by one.
+use crate::hooks::{cachebudget_evict_sift_cache_tick, sift_scope_changed, sift_scope_members, sift_scope_take};
 use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeUnionProbe};
 use crate::plan::host::scope::summary;
 use crate::plan::join::lookup_found::CSiftConnKeys;
 use crate::plan::scope::pg::{cat, exec};
-use crate::plan::scope::pg_leaf::{PG_LOCK_ACCESS_SHARE, u2p};
+use crate::plan::scope::pg_leaf::PG_LOCK_ACCESS_SHARE;
 use core::ptr::NonNull;
 use sift_abi::ffi::CSiftConnStamp;
 use sift_abi::{HostMemCtx, PgNode};
 use sift_col_api::SIFT_SCOPE_JOURNALS;
 use sift_host::SiftError;
+use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::union_probe::{Membership, member_lookup, sorted_subset_with_dirty};
 
-const MEMO_SLOTS: u64 = 8;
+const UNION_MEMBER_SLOTS: u64 = 8;
 
 /// `ApUnionMemberMemo`: a member set that later statements find again.
 #[repr(C)]
@@ -77,16 +79,26 @@ impl KeyMembers {
         let scratch = PgMemCtx::growing(memory, c"sift scope union member changes")?;
         scratch.mcxt().switch(|| {
             let mut changed: CSiftConnKeys = FromZeros::new_zeroed();
-            let usable = exec::union_memo_changed(
-                memo.as_ptr().cast(),
-                scope_ix as usize as u64,
-                probe.scope_ord as u64,
-                snapshot,
-                (&raw const probe.target_key) as *mut PgNode,
-                (&raw mut changed).cast(),
-            )?;
+            let raw = memo.as_ptr();
+            // SAFETY: the backend owns this memo and the scratch context owns the changed keys.
+            let status = unsafe {
+                (*raw).used = cachebudget_evict_sift_cache_tick();
+                pg_try_call(|| {
+                    sift_scope_changed(
+                        scope_ix.cast(),
+                        probe.scope_ord,
+                        (&raw const (*raw).stamp).cast(),
+                        snapshot.cast(),
+                        64,
+                        &probe.target_key,
+                        1,
+                        core::ptr::null_mut(),
+                        (&raw mut changed).cast(),
+                    )
+                })?
+            };
             // SAFETY: a filled memo keeps `n` members, and the changed keys lie in the scratch memory.
-            Ok((usable != 0).then(|| unsafe {
+            Ok((status == 0).then(|| unsafe {
                 let memo = memo.as_ref();
                 Self {
                     members: crate::guard::opt_slice(memo.members, memo.n as usize).to_vec(),
@@ -105,16 +117,34 @@ impl KeyMembers {
     ) -> Result<Self, SiftError> {
         let scratch = PgMemCtx::growing(memory, c"sift scope union member read")?;
         scratch.mcxt().switch(|| {
-            let (ord, snapshot) = (probe.scope_ord as u64, snapshot as usize as u64);
             let heap = cat::table_open(summary::scope_fact_oid(scope_ix)?)?;
-            let key_name = summary::spec_key_name(scope_ix, ord)?;
+            let key_name = summary::spec_key_name(scope_ix, probe.scope_ord as u64)?;
             let mut stamp = [CSiftConnStamp::default(); SIFT_SCOPE_JOURNALS];
             let wrote = (cat::tail::catalog_state()?.3 >> 33) & 1 != 0;
-            let keep = !wrote && exec::release_union_memo(scope_ix, ord, snapshot, stamp.as_mut_ptr().cast())? != 0;
-            let key = (&raw const probe.target_key) as *mut PgNode;
-            let (values, count) = exec::publish_union_memo(heap, scope_ix as usize as u64, key_name, snapshot, key)?;
-            // SAFETY: the read left `count` members in the scratch memory.
-            let members = unsafe { crate::guard::opt_slice(u2p::<i64>(values), count as u32 as usize) }.to_vec();
+            // SAFETY: the relation and snapshot are live during both reads.
+            let keep = !wrote
+                && unsafe {
+                    pg_try_call(|| {
+                        sift_scope_take(scope_ix.cast(), probe.scope_ord, snapshot.cast(), stamp.as_mut_ptr())
+                    })?
+                } == 0;
+            let mut count = 0;
+            // SAFETY: PostgreSQL returns count members in the scratch context.
+            let members = unsafe {
+                let values = pg_try_call(|| {
+                    sift_scope_members(
+                        heap.cast(),
+                        scope_ix.cast(),
+                        key_name,
+                        core::ptr::null_mut(),
+                        snapshot.cast(),
+                        &probe.target_key,
+                        1,
+                        &mut count,
+                    )
+                })?;
+                crate::guard::opt_slice(values, count as usize).to_vec()
+            };
             if keep {
                 remember(probe, &members, stamp)?;
             }
@@ -125,7 +155,7 @@ impl KeyMembers {
 }
 
 fn find_memo(probe: &CSiftScopeUnionProbe) -> Result<Option<NonNull<CUnionMemberMemo>>, SiftError> {
-    for slot in 0..MEMO_SLOTS {
+    for slot in 0..UNION_MEMBER_SLOTS {
         let memo = NonNull::new(exec::union_member_memo(crate::pg::node_ptr(slot))?.cast::<CUnionMemberMemo>());
         // SAFETY: the slots are static, and only this backend changes them.
         if memo.is_some_and(|memo| unsafe {

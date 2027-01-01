@@ -204,16 +204,6 @@ pub fn slot_desc(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, Sift
     }
     Ok(out.cast())
 }
-pub fn publish_union_memo(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: u64,
-    value2: u64,
-    value3: *mut sift_abi::PgNode,
-) -> Result<(u64, u64), SiftError> {
-    let ap = union_memo(a, 2, [value0, value1, value2, value3 as usize as u64])?;
-    Ok(((ap.scope) as usize as u64, ap.action))
-}
 pub fn open_union_memo(a: *mut sift_abi::PgNode) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let ap = union_memo(a, 4, [])?;
     Ok((ap.scope.cast(), ap.state.cast()))
@@ -339,23 +329,4 @@ pub fn custom_rescan(a: *mut sift_abi::PgNode) -> Result<(), SiftError> {
 }
 pub fn union_member_memo(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(union_memo(a, 0, [])?.scope.cast())
-}
-pub fn union_memo_changed(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: u64,
-    value2: *mut sift_abi::PgNode,
-    value3: *mut sift_abi::PgNode,
-    value4: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(union_memo(a, 1, [value0, value1, value2 as usize as u64, value3 as usize as u64, value4 as usize as u64])?
-        .action)
-}
-pub fn release_union_memo(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: u64,
-    value2: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(union_memo(a, 3, [value0, value1, value2 as usize as u64])?.action)
 }
