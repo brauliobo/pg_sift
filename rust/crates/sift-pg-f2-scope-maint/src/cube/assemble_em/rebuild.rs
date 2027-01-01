@@ -208,7 +208,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         let (snap, sinfo) = {
             sift_f2a_rjob_get(&*job, &mut snap);
-            sift_f2a_rjob_spec_info(job, &raw mut sinfo);
+            sift_f2a_rjob_spec_info(&*job, &mut sinfo);
             (snap, sinfo)
         };
         let nwords = (u64::from(snap.all_lo).div_ceil(64) as usize).max(1);
@@ -285,7 +285,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         let (snap, sinfo) = {
             sift_f2a_rjob_get(&*job, &mut snap);
-            sift_f2a_rjob_spec_info(job, &raw mut sinfo);
+            sift_f2a_rjob_spec_info(&*job, &mut sinfo);
             (snap, sinfo)
         };
         let oldr = &*snap.old;

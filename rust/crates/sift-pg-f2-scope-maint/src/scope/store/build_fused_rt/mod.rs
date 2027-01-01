@@ -590,7 +590,7 @@ pub(super) unsafe fn worker_builders_init(
             spec.pool_limit = sift_scope_inline_pool_cap(sift_pg_w6b_mem_pool_cap(budget, 8) as u64);
             spec.no_opt_streams = true;
             spec.envelope = (&raw mut fz.mem).cast();
-            wb.b = sift_scope_build_begin((&raw const spec).cast(), &mut wb.pm).cast();
+            wb.b = sift_scope_build_begin(&*((&raw const spec).cast()), &mut wb.pm).cast();
             sift_scope_build_ring_order(wb.b.cast(), wb.ring_order.as_mut_ptr().cast());
             sift_f2s_dims_seed(&mut *wb.b.cast(), &wb.dim_plan)?;
         }

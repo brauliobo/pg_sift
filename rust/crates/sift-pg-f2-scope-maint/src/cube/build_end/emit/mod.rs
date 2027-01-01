@@ -291,23 +291,23 @@ unsafe fn build_end_emit(
                             if pending && node_ord(&node, &final_node) != Ordering::Less {
                                 pending = false;
                                 emit_node_direct(
-                                    st,
+                                    &mut *st,
                                     l1_sec,
                                     &final_node,
                                     final_bytes.as_ptr().cast(),
-                                    remap,
+                                    &mut *remap,
                                     &mut final_g,
                                 )?;
                             }
-                            emit_node_direct(st, l1_sec, &node, ptr::null(), remap, &mut final_g)?;
+                            emit_node_direct(&mut *st, l1_sec, &node, ptr::null(), &mut *remap, &mut final_g)?;
                         }
                         if pending {
                             emit_node_direct(
-                                st,
+                                &mut *st,
                                 l1_sec,
                                 &final_node,
                                 final_bytes.as_ptr().cast(),
-                                remap,
+                                &mut *remap,
                                 &mut final_g,
                             )?;
                         }

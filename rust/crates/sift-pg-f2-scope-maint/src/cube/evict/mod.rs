@@ -72,7 +72,7 @@ pub(crate) use crate::f2::cube::abi::direct_orch::get_bld_view as bld_view;
 pub(crate) fn bld_spec(v: &SiftBuildViewC) -> SiftBuildSpecSnapC {
     let mut sp: SiftBuildSpecSnapC = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe {
-        sift_f2a_bld_spec_snap(v.spec_ptr.cast(), &raw mut sp);
+        sift_f2a_bld_spec_snap(&*v.spec_ptr.cast(), &mut sp);
         sp
     }
 }

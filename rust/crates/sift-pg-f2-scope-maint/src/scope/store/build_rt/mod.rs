@@ -530,7 +530,7 @@ pub(super) fn build_serial(scan: &mut CScopeCursor, excl_leaf: i32, spec: &CScop
             sift_pg_base::pg::context(scan.cx),
             spec.mem_budget,
         );
-        let b = sift_scope_build_begin(core::ptr::from_ref(spec).cast(), scan.pm.cast());
+        let b = sift_scope_build_begin(&*core::ptr::from_ref(spec).cast(), scan.pm.cast());
         let granules = (*scan.input).sums.granules;
         crate::pg_result(scan.rel, || sift_f2s_dims_seed(&mut *b, dim_plan));
         crate::pg_result(scan.rel, || scan.scan(b, excl_leaf, dim_plan, 0, granules, &mut mem));

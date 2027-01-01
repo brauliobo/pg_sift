@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
             hv = sift_rs_f2a_scope_object_cube_live(
                 &sc.meta,
                 rb,
-                core::ptr::from_ref(qq_ptr).cast::<SiftScopeQueryNeedsC>(),
+                &*(core::ptr::from_ref(qq_ptr).cast::<SiftScopeQueryNeedsC>()),
                 sc.entity(),
                 out,
                 &mut dstats,

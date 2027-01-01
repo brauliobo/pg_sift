@@ -44,7 +44,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
         if edr.nchanged == 0 {
             if !r.is_null() {
                 let (mut stats, mut has) = (SiftScopeDeltaStatsC::default(), false);
-                sift_f2a_scope_cube_live(m, r, qr, e, out, &mut stats, &mut has)?;
+                sift_f2a_scope_cube_live(m, &*r, qr, e, out, &mut stats, &mut has)?;
                 *exact = !stats.aborted;
                 *have_out = has;
                 return Ok(());
@@ -63,7 +63,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
         if try_patch {
             let mut have = false;
             if !r.is_null() {
-                sift_f2a_scope_key_gross_cube(m, r, qr, out, &mut have)?;
+                sift_f2a_scope_key_gross_cube(m, &*r, qr, out, &mut have)?;
             }
             if !have {
                 scube_init_inner(out, shape)?;
@@ -178,7 +178,7 @@ unsafe fn key_granules_slice(
                     continue;
                 }
                 if e.owns(mem, r.scope_key)? {
-                    scube_add_row_inner(acc, rows, i, slot_cut)?;
+                    scube_add_row_inner(&mut *acc, rows, i, slot_cut)?;
                 }
             }
         }
@@ -218,7 +218,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
             merge_and_free_cubes(&mut *acc, fetch_member_cubes(e, &own, span)?)?;
         }
         if let Some(mut added) = e.added_cube(key, store_span(span))? {
-            let mres = scube_merge_inner(acc, &added);
+            let mres = scube_merge_inner(&mut *acc, &added);
             sift_scube_free(&mut added);
             mres?;
         }

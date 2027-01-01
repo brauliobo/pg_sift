@@ -171,7 +171,7 @@ unsafe fn psub_find_or_load<'c>(
                 ctx.dual_excl,
                 &mut entry.st.all,
                 &mut entry.st.months,
-                Some(&mut entry.st.days),
+                &mut entry.st.days,
                 &mut entry.st.excl,
                 &mut ok,
             );
@@ -294,7 +294,7 @@ fn psub_has_loss(e: &PartSubEntry) -> bool {
 }
 pub(crate) unsafe fn sift_rs_f2a_psub_finish(
     ctx_v: *mut PartSubCtx<'_>,
-    gone: Option<&SiftDsetGoneC>,
+    gone: *const SiftDsetGoneC,
     l2: &SiftKeySubStateC,
     p: &mut SiftCubeKeyPlanC,
     ok_out: &mut bool,
@@ -315,7 +315,7 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
         for e in &mut ctx.parts {
             rparts_vec.push(e.part_id);
             if e.loaded {
-                if let Some(gone) = gone {
+                if !gone.is_null() {
                     let st = sift_rs_f2a_scope_sub_dsets_exact(
                         &mut e.st,
                         &*gone,

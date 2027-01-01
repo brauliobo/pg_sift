@@ -307,7 +307,7 @@ unsafe fn fold_granule(
                 break;
             }
             if !f.slice.is_null() {
-                status = scube_add_row_inner(f.slice, rb, r, dl.bin_cut);
+                status = scube_add_row_inner(&mut *f.slice, rb, r, dl.bin_cut);
                 if !status.is_ok() {
                     break;
                 }

@@ -171,10 +171,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                         Ok(rf)
                     };
                     status = sift_rs_f2a_join_rec_copy_stream(
-                        st,
+                        &mut *st,
                         &*js[only].meta,
                         cursor[only],
-                        js[only].root,
+                        &*js[only].root,
                         (base != 0).then_some(&shift as &RefMapper<'_>),
                     );
                 } else {

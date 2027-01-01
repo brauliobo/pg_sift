@@ -353,7 +353,7 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
         } else {
             (ptr::from_mut(&mut dr.all), ptr::from_mut(&mut dr.months), ptr::from_mut(&mut dr.days))
         };
-        scube_add_row_inner(all, rows, r, bin_cut)?;
+        scube_add_row_inner(&mut *all, &*rows, r, bin_cut)?;
         let has_t = dr.has_time
             && !rr.time.is_null()
             && (rr.time_null.is_null() || {

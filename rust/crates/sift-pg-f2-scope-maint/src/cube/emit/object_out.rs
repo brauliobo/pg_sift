@@ -3,9 +3,9 @@ use super::*;
 pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
     out: &mut dyn ScopeOut,
     l2_start: u64,
-    rec: *const SiftKeyRecC,
-    out_root: *mut SiftScopeL2RootC,
-    off64: *mut bool,
+    rec: &SiftKeyRecC,
+    out_root: &mut SiftScopeL2RootC,
+    off64: &mut bool,
     mut opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -205,8 +205,8 @@ pub unsafe fn sift_rs_f2a_emit_object(
                 sift_rs_f2a_emit_l2_root(
                     out,
                     s,
-                    r,
-                    r.byte_add(core::mem::offset_of!(SiftKeyRecC, root)).cast(),
+                    &*r,
+                    &mut *(r.byte_add(core::mem::offset_of!(SiftKeyRecC, root)).cast()),
                     &mut any_off64,
                     None,
                 )?;

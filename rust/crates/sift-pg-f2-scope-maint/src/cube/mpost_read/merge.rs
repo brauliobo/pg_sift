@@ -384,10 +384,10 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
 pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
     old: &SiftScopeMetaC,
     fresh: &SiftScopeMetaC,
-    job: *const crate::cube::abi::RustRefreshJob,
+    job: &crate::cube::abi::RustRefreshJob,
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
-    ok_out: *mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         sift_f2a_phase_visit_mpost_read(8);

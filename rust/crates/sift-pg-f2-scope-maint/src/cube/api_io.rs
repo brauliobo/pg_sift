@@ -3,17 +3,12 @@ use super::route_api::{rs_out, rs_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_pg_base::pg::PgBytes;
-pub(crate) unsafe fn sift_scube_add_row(
-    a: *mut SiftScopeCubeAccC,
-    r: *const SiftScopeRowsC,
-    row: u32,
-    bin_cut: &[[f64; 2]],
-) {
+pub(crate) unsafe fn sift_scube_add_row(a: &mut SiftScopeCubeAccC, r: &SiftScopeRowsC, row: u32, bin_cut: &[[f64; 2]]) {
     unsafe { rs_void(|| crate::f2::cube::cube::ops::sift_rs_f2a_scube_add_row(a, r, row, bin_cut.as_ptr())) };
 }
 pub unsafe fn sift_scube_add_rows(
-    a: *mut SiftScopeCubeAccC,
-    r: *const SiftScopeRowsC,
+    a: &mut SiftScopeCubeAccC,
+    r: &SiftScopeRowsC,
     sel: *const u32,
     nsel: u32,
     bin_cut: &[[f64; 2]],
@@ -32,7 +27,7 @@ pub unsafe fn sift_scube_write(out: *mut sift_abi::ffi::CStringInfoData, a: *con
 pub(crate) unsafe fn sift_sday_add_rows(
     t: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
-    r: *const SiftScopeRowsC,
+    r: &SiftScopeRowsC,
     sel: *const u32,
     nsel: u32,
     bin_cut: &[[f64; 2]],
@@ -42,17 +37,17 @@ pub(crate) unsafe fn sift_sday_add_rows(
     };
 }
 pub unsafe fn sift_sday_merge_cube(
-    t: *mut SiftScopeDayTableC,
+    t: &mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
     day_id: i32,
-    src: *const SiftScopeCubeAccC,
+    src: &SiftScopeCubeAccC,
 ) {
     unsafe { rs_void(|| crate::f2::cube::dayblock::sift_rs_f2a_sday_merge_cube(&mut *t, shape, day_id, &*src)) };
 }
 pub(crate) unsafe fn sift_smonth_add_rows(
     t: *mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
-    r: *const SiftScopeRowsC,
+    r: &SiftScopeRowsC,
     sel: *const u32,
     nsel: u32,
     bin_cut: &[[f64; 2]],

@@ -330,8 +330,8 @@ unsafe fn members_cubes_scan_inner(
                                     for (ri, &owner) in ow.iter().enumerate() {
                                         if span.all || span_has(&span, *r.time.add(ri), *r.time_null.add(ri) != 0) {
                                             sift_scube_add_row(
-                                                out.add(usize::from(owner)),
-                                                ptr::from_ref(&r).cast(),
+                                                &mut *(out.add(usize::from(owner))),
+                                                &*ptr::from_ref(&r).cast(),
                                                 ri as u32,
                                                 &sc.bin_cut,
                                             );

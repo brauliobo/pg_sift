@@ -241,7 +241,7 @@ pub(super) unsafe fn em_merge(
             };
             while !heap.is_empty() && em_key_cmp(&cur[heap[0]].k, &best) == Ordering::Equal {
                 let r = heap[0];
-                status = sift_rs_f2a_scube_merge(&raw mut acc, cur[r].cube.as_ptr());
+                status = sift_rs_f2a_scube_merge(&mut acc, &*cur[r].cube.as_ptr());
                 if status.is_err() {
                     break;
                 }

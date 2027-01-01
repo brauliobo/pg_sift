@@ -72,7 +72,7 @@ unsafe fn repair_node_from_days(
                 let mc = &mut me.cube;
                 let mut matched_rows = 0u64;
                 let mut rep: SiftScopeCubeAccC = FromZeros::new_zeroed();
-                scube_init_inner(&mut rep, mc.shape)?;
+                scube_init_inner(&raw mut rep, mc.shape)?;
                 let rep = &mut rep;
                 let mut seen = mm_zero();
                 let n = usize::from(mc.shape.nmeas);
@@ -218,7 +218,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             nd_ex: FromZeros::new_zeroed(),
             loaded: false,
         };
-        sift_rs_f2a_scope_sub_state_init(&mut g.nd_ex, l1_sh, has_time, dual_excl, false)?;
+        sift_rs_f2a_scope_sub_state_init(&raw mut g.nd_ex, l1_sh, has_time, dual_excl, false)?;
         let mut lok = false;
         sift_rs_f2a_scope_load_l1_node_state(
             old,
@@ -359,8 +359,17 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             ..Default::default()
         };
         let mut new_blk = pg_bytes(1024)?;
-        let excl = g.nd_ex.excl.as_ref().filter(|e| e.all.row_count > 0);
-        sift_f2a_l1_encode_full_ex(
+        let (ex_all, ex_mo, ex_day) = if !g.nd_ex.excl.is_null() {
+            let nex = &*g.nd_ex.excl;
+            (
+                if nex.all.row_count > 0 { ptr::from_ref(&nex.all) } else { ptr::null() },
+                ptr::from_ref(&nex.months),
+                ptr::from_ref(&nex.days),
+            )
+        } else {
+            (ptr::null(), ptr::null(), ptr::null())
+        };
+        sift_f2a_l1_encode_full(
             &mut new_blk,
             &mut d,
             clean_refs.as_ptr(),
@@ -372,8 +381,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             &g.nd_all,
             &g.nd_mo,
             &g.nd_day,
-            excl.map(|ex| (&ex.all, &ex.months, &ex.days)),
-            crate::cube::build_end::ext_top2_key_min(g.nd_all.row_count),
+            ex_all,
+            &*ex_mo,
+            &*ex_day,
         )?;
         if members.is_null() {
             d.member_count = ndr.member_count;

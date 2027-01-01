@@ -5,12 +5,12 @@ use crate::scope::store::entity::store_span;
 pub(crate) type MemberCubes = Vec<Option<SiftScopeCubeAccC>>;
 pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
     m: &SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    q: *const SiftScopeQueryNeedsC,
+    r: &SiftScopeL2RootC,
+    q: &SiftScopeQueryNeedsC,
     e: ScopeEntity<'_>,
     out: *mut SiftScopeCubeAccC,
     st_in: *mut SiftScopeDeltaStatsC,
-    has_out: *mut bool,
+    has_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut local = SiftScopeDeltaStatsC::default();
@@ -31,7 +31,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
             return Ok(());
         };
         if have {
-            let st = scube_merge_inner(out, &raw const added);
+            let st = scube_merge_inner(&mut *out, &added);
             sift_scube_free(&raw mut added);
             if !st.is_ok() {
                 sift_scube_free(out);

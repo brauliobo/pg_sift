@@ -56,7 +56,7 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                     if !ex.is_null() {
                         if (&*ex).row_count > 0 {
                             if have {
-                                mst = scube_merge_inner(out, ex);
+                                mst = scube_merge_inner(&mut *out, &*ex);
                             } else {
                                 mst = sift_scube_copy(out, &*ex);
                                 have = true;
@@ -80,8 +80,8 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
 }
 pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
     m: &SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    q: *const SiftScopeQueryNeedsC,
+    r: &SiftScopeL2RootC,
+    q: &SiftScopeQueryNeedsC,
     out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -108,7 +108,7 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
                 }
                 if ex_ok {
                     if have {
-                        let st = scube_merge_inner(out, &raw const ex);
+                        let st = scube_merge_inner(&mut *out, &ex);
                         sift_scube_free(&raw mut ex);
                         if !st.is_ok() {
                             sift_scube_free(out);
@@ -243,11 +243,7 @@ unsafe fn sum_nodes(
                 )?
             };
             if got {
-                let mst = if l1_meas {
-                    sift_rs_f2a_scube_merge_leaves(sum, &nc)
-                } else {
-                    scube_merge_inner(sum, &raw const nc)
-                };
+                let mst = if l1_meas { sift_rs_f2a_scube_merge_leaves(sum, &nc) } else { scube_merge_inner(sum, &nc) };
                 sift_scube_free(&raw mut nc);
                 mst?;
             }
@@ -276,7 +272,7 @@ unsafe fn gone_taken_out(
         }
         if what == SIFT_GONE_ROWS as u32 {
             let mut ok = false;
-            let res = sift_rs_f2a_scope_cube_take_out(out, &raw const gone, q, &mut ok);
+            let res = sift_rs_f2a_scope_cube_take_out(out, &gone, q, &mut ok);
             st_out.dead_total = gone.row_count;
             sift_scube_free(&raw mut gone);
             res?;
@@ -292,8 +288,8 @@ unsafe fn gone_taken_out(
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
     m: &SiftScopeMetaC,
-    r: *const SiftScopeL2RootC,
-    q: *const SiftScopeQueryNeedsC,
+    r: &SiftScopeL2RootC,
+    q: &SiftScopeQueryNeedsC,
     e: ScopeEntity<'_>,
     out: *mut SiftScopeCubeAccC,
     st_out: *mut SiftScopeDeltaStatsC,

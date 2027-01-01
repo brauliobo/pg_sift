@@ -225,7 +225,7 @@ unsafe fn decode_end_block(
                 nd.all_cube_off,
                 nd.all_cube_len,
                 "scope build: damaged L1 all cube during coalesce",
-                |c| sift_rs_f2a_scube_merge(c_all, c),
+                |c| sift_rs_f2a_scube_merge(&mut *c_all, c),
             )?;
         }
         let mcsz = size_of::<SiftScopeMonthCellC>() as u64;
@@ -300,7 +300,7 @@ unsafe fn decode_end_block(
                 ));
             }
             if !c_all.is_null() {
-                let res = sift_rs_f2a_scube_merge(&mut ce.all, &raw const ea);
+                let res = sift_rs_f2a_scube_merge(&mut ce.all, &ea);
                 sift_scube_free(&raw mut ea);
                 res?;
             }

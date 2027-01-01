@@ -283,8 +283,8 @@ fn same_cube_inline(
 pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
     blk: &mut PgBytes<'_>,
     root: &mut SiftScopeL2RootC,
-    all: *const SiftScopeCubeAccC,
-    months: *const SiftScopeMonthTableC,
+    all: &SiftScopeCubeAccC,
+    months: &SiftScopeMonthTableC,
     mut opt: Option<&mut SiftOptWritersC>,
     top2_min_rows: u32,
 ) -> Result<(), sift_host::SiftError> {

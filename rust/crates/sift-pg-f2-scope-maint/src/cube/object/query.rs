@@ -261,8 +261,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_with_root(
                     lo_day,
                     hi_day,
                     crate::f2::cube::extrema::mm_or(need.meas_mask, need.map_mask),
-                    out,
-                    ok_out,
+                    &mut *out,
+                    &mut *ok_out,
                 )
             },
             |_, ok_out| {

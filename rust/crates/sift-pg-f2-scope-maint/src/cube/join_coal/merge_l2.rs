@@ -11,7 +11,7 @@ unsafe fn merge_kept_src(
     shape: SiftScopeShapeC,
 ) -> Result<(), SiftError> {
     unsafe {
-        scube_merge_inner(all, sr.kept_cube)?;
+        scube_merge_inner(all, &*sr.kept_cube)?;
         if !months.is_null() && !sr.kept_months.is_null() {
             sift_rs_f2a_smonth_merge(months, shape, &*sr.kept_months)?;
         }
@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                     crate::err_of(SiftStatus::ErrInvariant, "scope join L2 merge: damaged native v3 partition cubes")
                 })?;
                 if !tables.all.is_null() {
-                    scube_merge_inner(all, tables.all)?;
+                    scube_merge_inner(all, &*tables.all)?;
                 }
                 if !tables.months.is_null() {
                     sift_rs_f2a_smonth_merge(months, shape, &*tables.months)?;
@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
             if !ok {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join L2 merge: damaged L2 all cube"));
             }
-            let res = scube_merge_inner(all, &raw const c);
+            let res = scube_merge_inner(all, &c);
             sift_scube_free(&mut c);
             res?;
             if rr.nmonths > 0 {

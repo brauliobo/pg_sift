@@ -273,7 +273,7 @@ unsafe fn scan_node(
                 if !e.owns(mem, r.scope_key)? || has_member(opt_slice(ed.own, ed.nown as usize), ed.nown, mem) {
                     continue;
                 }
-                scube_add_row_inner(sum, rows, i, slot_cut)?;
+                scube_add_row_inner(&mut *sum, rows, i, slot_cut)?;
             }
         }
         Ok(())
@@ -318,7 +318,7 @@ unsafe fn nodes_cube(
                         let mres = if l1_meas {
                             sift_rs_f2a_scube_merge_leaves(&mut *out, &c)
                         } else {
-                            scube_merge_inner(out, &c)
+                            scube_merge_inner(&mut *out, &c)
                         };
                         sift_scube_free(&mut c);
                         mres?;

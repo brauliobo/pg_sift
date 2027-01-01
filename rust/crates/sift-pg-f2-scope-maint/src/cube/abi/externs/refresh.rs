@@ -27,10 +27,8 @@ pub unsafe fn sift_f2a_rjob_get(job: &RustRefreshJob, out: &mut SiftRefreshJobSn
     fill_rjob_snap(&*job, &mut *out);
 }
 #[inline]
-pub unsafe fn sift_f2a_rjob_spec_info(job: *const RustRefreshJob, out: *mut SiftRefreshSpecInfoC) {
-    unsafe {
-        fill_refresh_spec_info(&(&*job).spec, &mut *out);
-    }
+pub unsafe fn sift_f2a_rjob_spec_info(job: &RustRefreshJob, out: &mut SiftRefreshSpecInfoC) {
+    fill_refresh_spec_info(&(&*job).spec, &mut *out);
 }
 #[inline]
 pub unsafe fn sift_f2a_refresh_spec_info_raw(spec: &SiftScopeBuildSpecC, out: &mut SiftRefreshSpecInfoC) {
@@ -166,10 +164,8 @@ pub unsafe fn sift_f2a_refresh_set_dirty_out(spec: &SiftScopeBuildSpecC, keys: *
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_spec_snap(vspec: *const SiftScopeBuildSpecC, out: *mut SiftBuildSpecSnapC) {
-    unsafe {
-        fill_spec_snap(&*vspec, &mut *out);
-    }
+pub unsafe fn sift_f2a_bld_spec_snap(vspec: &SiftScopeBuildSpecC, out: &mut SiftBuildSpecSnapC) {
+    fill_spec_snap(&*vspec, &mut *out);
 }
 
 pub unsafe fn sift_f2a_bld_alloc_build(

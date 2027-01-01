@@ -21,7 +21,7 @@ use crate::f2::cube::dirty::mm_any;
 use crate::f2::cube::object::{sift_bloom_add, sift_bloom_blocks, sift_rs_f2a_scope_root_ordinal};
 use crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id;
 use crate::f2::cube::part_contrib_codec::load_cold_opts;
-use crate::f2::cube::{palloc, pfree};
+use crate::f2::cube::{palloc, pfree, repalloc_or_alloc};
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
@@ -33,6 +33,7 @@ use crate::f2::consts::SIFT_SCOPE_L1_MIN;
 pub(crate) use merge_l2::sift_rs_f2a_join_merge_l2_sources;
 const SIFT_SCOPE_EXACT_MEMBERS: u32 = 32;
 const L1_JOIN_MEMBERS_CAP: u32 = 4096;
+use crate::f2::cube::build_end::ext_top2_key_min;
 use crate::f2::cube::common::{SIFT_COAL_MEM_BLOOM, SIFT_COAL_MEM_EXACT, SIFT_COAL_MEM_RANGE};
 use crate::f2::cube::join::block_fits;
 #[inline]
@@ -90,7 +91,9 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
     all: &SiftScopeCubeAccC,
     months: &SiftScopeMonthTableC,
     days: *const SiftScopeDayTableC,
-    excl: Option<(&SiftScopeCubeAccC, &SiftScopeMonthTableC, &SiftScopeDayTableC)>,
+    excl_all: *const SiftScopeCubeAccC,
+    excl_months: *const SiftScopeMonthTableC,
+    excl_days: *const SiftScopeDayTableC,
     top2_min_rows: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -204,12 +207,49 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                 dr.day_len = blk.len() as u32 - dr.day_off;
             }
         }
-        if let Some((excl_all, excl_months, excl_days)) = excl {
+        if !excl_all.is_null() {
             dr.excl_off = blk.len() as u32;
-            sift_rs_f2a_l1_excl_write(excl_all, excl_months, excl_days, blk)?;
+            sift_rs_f2a_l1_excl_write(excl_all, &*excl_months, &*excl_days, blk)?;
             dr.excl_len = blk.len() as u32 - dr.excl_off;
         }
         Ok(())
+    }
+}
+pub(crate) unsafe fn sift_rs_f2a_l1_encode_full(
+    blk: &mut PgBytes<'_>,
+    d: &mut SiftScopeL1NodeC,
+    refs: *const SiftScopeGranRefC,
+    nrefs: u32,
+    members: *const i64,
+    nmembers: u32,
+    raw_bloom: *const c_char,
+    raw_bloom_len: u32,
+    all: &SiftScopeCubeAccC,
+    months: &SiftScopeMonthTableC,
+    days: *const SiftScopeDayTableC,
+    excl_all: *const SiftScopeCubeAccC,
+    excl_months: &SiftScopeMonthTableC,
+    excl_days: &SiftScopeDayTableC,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let rc = (&*all).row_count;
+        sift_rs_f2a_l1_encode_full_ex(
+            blk,
+            d,
+            refs,
+            nrefs,
+            members,
+            nmembers,
+            raw_bloom,
+            raw_bloom_len,
+            all,
+            months,
+            days,
+            excl_all,
+            excl_months,
+            excl_days,
+            ext_top2_key_min(rc),
+        )
     }
 }
 pub fn sift_join_coalescible_state(
@@ -327,14 +367,14 @@ pub unsafe fn sift_rs_f2a_join_bloom_nodes_fit(
 }
 pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
     m: &SiftScopeMetaC,
-    root: Option<&SiftScopeL2RootC>,
+    root: *const SiftScopeL2RootC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = false;
-        let Some(root) = root else {
+        if root.is_null() {
             return Ok(());
-        };
+        }
         let rr = &*root;
         if rr.l1_count <= 1 {
             return Ok(());
@@ -345,8 +385,8 @@ pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
             if sift_join_coalescible_pair(&prev, &cur) {
                 let mut p0 = 0u64;
                 let mut p1 = 0u64;
-                sift_rs_f2a_scope_node_part_id(m, Some(&prev), &mut p0)?;
-                sift_rs_f2a_scope_node_part_id(m, Some(&cur), &mut p1)?;
+                sift_rs_f2a_scope_node_part_id(m, &prev, &mut p0)?;
+                sift_rs_f2a_scope_node_part_id(m, &cur, &mut p1)?;
                 if p0 == p1 {
                     *ok_out = true;
                     return Ok(());
@@ -417,12 +457,8 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
                 while *cmembers_cap < need {
                     *cmembers_cap *= 2;
                 }
-                *cmembers = crate::cube::common::regrow_in(
-                    core::ptr::null_mut(),
-                    cmembers.cast(),
-                    (*cmembers_cap as usize) * size_of::<i64>(),
-                )
-                .cast::<i64>();
+                *cmembers =
+                    repalloc_or_alloc(cmembers.cast(), (*cmembers_cap as usize) * size_of::<i64>()).cast::<i64>();
             }
             sift_pg_base::guard::copy_opt(
                 src_ptr.cast::<u8>(),

@@ -94,9 +94,9 @@ fn apply_day_table_repair(
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
     old: &SiftScopeMetaC,
-    p: *const SiftCubeKeyPlanC,
+    p: &SiftCubeKeyPlanC,
     patched: *const SiftKeyNodeRecC,
-    l2: *mut SiftKeySubStateC,
+    l2: &mut SiftKeySubStateC,
     loss_all: &SiftScopeSubLossC,
     time_all: bool,
     loss_mo: &SiftScopeSubLossC,
@@ -445,7 +445,7 @@ impl ColdSource<'_> {
                 return Ok(false);
             }
             let result = (|| -> Result<bool, sift_host::SiftError> {
-                scube_merge_inner(tables.all, &all)?;
+                scube_merge_inner(&mut *tables.all, &all)?;
                 if !tables.months.is_null() {
                     sift_rs_f2a_smonth_merge(tables.months, shape, &months)?;
                 }

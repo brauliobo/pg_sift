@@ -347,7 +347,7 @@ unsafe fn new_key(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC, ord: u32) -> Resu
 pub unsafe fn sift_rs_f2a_scope_ring_depth(spec: &crate::cube::abi::SiftScopeBuildSpecC, nkeys: u32, ring: u32) -> u32 {
     let mut sp: SiftBuildSpecSnapC = FromZeros::new_zeroed();
     let sp = unsafe {
-        sift_f2a_bld_spec_snap(spec, &raw mut sp);
+        sift_f2a_bld_spec_snap(spec, &mut sp);
         sp
     };
     if sp.topk != 0 {
