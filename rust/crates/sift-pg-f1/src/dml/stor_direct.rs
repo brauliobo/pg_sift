@@ -1,8 +1,6 @@
 use crate::abi::src::{SiftColSourceC, SiftDirSnapshotC};
 use crate::abi::ws::SiftSrcRollupNeedC;
-use crate::abi::ws::{
-    SiftColSelC, SiftColUnitC, SiftColVecC, SiftSrcBufC, SiftSrcDictC, SiftSrcLeafBufC, SiftSrcSelC, SiftSrcVecC,
-};
+use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColVecC, SiftSrcBufC, SiftSrcDictC, SiftSrcSelC, SiftSrcVecC};
 use crate::common::host_out;
 use crate::core::SiftColBatchC;
 use crate::core::batch::sift_cbatch_reset;
@@ -48,7 +46,6 @@ use crate::store::types::CSiftSegEntry;
 use crate::store_run::sel::{
     sift_rs_srcsel_fill, sift_rs_srcsel_filter_types, sift_rs_srcsel_live, sift_rs_srcsel_ords, sift_rs_srcsel_read,
     sift_rs_srcsel_read_lane, sift_rs_srcsel_unit, sift_rs_srcsel_vet, sift_rs_srcsel_vet_needed, sift_srcsel_init,
-    srcsel_leaf_buf_impl,
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
@@ -75,13 +72,7 @@ fn checked_words<T>(bits: &mut [T], rows: u32) -> Result<&mut [T], SiftError> {
     bits.get_mut(..crate::seg::net::col_nwords(rows)).ok_or_else(|| SiftError::invariant("short bitmap"))
 }
 fn selection_words<'a, T>(bits: &'a mut [T], sel: &SiftSrcSelC, unit: &SiftColUnitC) -> Result<&'a mut [T], SiftError> {
-    let rows = if sel.compact {
-        sel.sel.count
-    } else if sel.keep.is_null() {
-        unit.nrows
-    } else {
-        sel.nrow
-    };
+    let rows = if sel.compact { sel.sel.count } else { sel.nrow.max(unit.nrows) };
     checked_words(bits, rows)
 }
 fn unit_rows(seg: Segment<'_>, u: u32) -> Result<usize, SiftError> {
@@ -250,8 +241,6 @@ stor_fns! {
         crate::table::f2::leaf::pfree(ords.cast());
         res
     };
-    pub(super) srcsel_leaf_buf(cxt: &HostMemCtx => cxt.as_ptr(), b: &mut SiftSrcLeafBufC, n: u64) -> () =>
-        srcsel_leaf_buf_impl(McxtRef::from_raw(cxt), b, n as usize);
     pub(super) srcsel_live(
         a: &mut SiftSrcSelC, cu: &mut SiftColUnitC,
         bits: &mut [core::mem::MaybeUninit<u64>] => selection_words(bits, a, cu)?.as_mut_ptr().cast(),

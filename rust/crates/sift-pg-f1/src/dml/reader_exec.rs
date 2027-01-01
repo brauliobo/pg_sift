@@ -1,10 +1,10 @@
 use crate::abi::F1SchemaView;
 use crate::abi::consts::{SCV_CODE, SCV_I32, SCV_I64};
 use crate::abi::src::SiftDirSnapshotC;
-use crate::abi::ws::{SiftSrcDictC, SiftSrcLeafBufC, SiftSrcSelC, SiftSrcUnitC};
+use crate::abi::ws::{SiftSrcDictC, SiftSrcSelC, SiftSrcUnitC};
 use crate::common::align8 as maxalign;
 use crate::consts::{CASHOID, SCL_SCALAR, SCV_F64, SIFT_SRCZONE_MAX};
-use crate::core::src_zone::{SiftSrcConstC, SiftSrcPruneC, SiftSrcZoneTestsC};
+use crate::core::src_zone::{SiftColPruneC, SiftSrcConstC, SiftSrcZoneTestsC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::dml::bulk::wbuf_batch;
 use crate::dml::c_prims::{
@@ -61,8 +61,6 @@ const ZERO_DICT: SiftSrcDictC = SiftSrcDictC {
     full: None,
     gctx: ptr::null(),
 };
-const ZERO_LBUF: SiftSrcLeafBufC =
-    SiftSrcLeafBufC { cap: 0, data: ptr::null_mut(), isnull: ptr::null_mut(), ovf: ptr::null_mut() };
 const ZERO_CONST: SiftSrcConstC = SiftSrcConstC { unknown: false, isnull: false, v: 0 };
 const ZERO_SEL: SiftSrcSelC = SiftSrcSelC {
     keep: ptr::null(),
@@ -98,7 +96,9 @@ pub(crate) struct TblPartRs<'a> {
     pub(super) src: super::stor_direct::F1Source<'a>,
     pub col: Vec<c_int>,
     pub leaf_of_col: Vec<c_int>,
-    pub zones: Box<SiftSrcZoneTestsC>,
+    tests: SiftSrcZoneTestsC,
+    zones: &'a [SiftColPruneC],
+    preds: &'a [crate::core::ctest::SiftColPredC],
     pub unit: crate::abi::ws::SiftColUnitC,
     pub have: bool,
 }
@@ -113,12 +113,13 @@ pub(crate) struct Reader<'a> {
     pub wbuf_lo: u32,
     pub wbuf_hi: u32,
     pub ss: CSiftTblScanState,
-    pub lay: &'a SiftSrcLayoutC,
+    lay: &'a SiftSrcLayoutC,
+    pub(super) leaves: &'a [SiftSrcLeafC],
     pub sel: SiftSrcSelC,
     pub dict: Vec<SiftSrcDictC>,
     pub adict: Vec<SiftSrcDictC>,
     pub absent: Vec<SiftSrcConstC>,
-    pub buf: Vec<SiftSrcLeafBufC>,
+    pub(super) buf: Vec<Option<super::reader_io::LeafBuffer<'a>>>,
     pub raw: Vec<bool>,
     pub wcxt: Vec<Option<&'a HostMemCtx>>,
     pub wseq: u64,
@@ -127,7 +128,6 @@ pub(crate) struct Reader<'a> {
     pub rdict: [SiftSrcDictC; SIFT_SRC_MAX_RDIMS],
     pub parts: Vec<Box<TblPartRs<'a>>>,
     wb: Vec<(u32, &'a HostMemCtx)>,
-    prune: &'a [SiftSrcPruneC],
     pub range_hi: u32,
     pub win_hi: u32,
     pub last: c_int,
@@ -324,11 +324,12 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                             snapshot: reg_snap.cast(),
                         },
                         lay: &*lay,
+                        leaves: leaves_sl,
                         sel,
                         dict: vec![ZERO_DICT; nl],
                         adict: vec![ZERO_DICT; nl],
                         absent,
-                        buf: vec![ZERO_LBUF; nl],
+                        buf: (0..nl).map(|_| None).collect(),
                         raw: vec![false; nl],
                         wcxt: vec![None; nl],
                         wseq: 0,
@@ -337,7 +338,6 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                         rdict: [ZERO_DICT; SIFT_SRC_MAX_RDIMS],
                         parts: Vec::new(),
                         wb: Vec::new(),
-                        prune: &[],
                         range_hi: 0,
                         win_hi: 0,
                         last: -1,
@@ -424,7 +424,9 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                         src,
                         col,
                         leaf_of_col,
-                        zones: Box::new(ZERO_ZONES),
+                        tests: ZERO_ZONES,
+                        zones: &[],
+                        preds: &[],
                         unit: crate::abi::ws::SiftColUnitC::default(),
                         have: false,
                     }));
@@ -541,20 +543,8 @@ fn begin_window_rs(t: &mut Reader<'_>, sb_lo: u32) -> Result<(), SiftError> {
         crate::dml::stor_direct::col_add_batches(&t.parts[0].src, batch)?;
         t.wb.push((sb_lo, cx));
     }
-    let mut preds = vec![crate::core::ctest::SiftColPredC::default(); SIFT_SRCZONE_MAX];
     for p in &mut t.parts {
-        let np = crate::table::f2::pg::zone_preds(
-            (&raw mut *p.zones).cast(),
-            t.cxt.as_ptr().cast(),
-            p.col.as_mut_ptr().cast(),
-            t.absent.as_mut_ptr().cast(),
-            t.prune.as_ptr().cast_mut().cast(),
-            preds.as_mut_ptr().cast(),
-            t.prune.len() as c_int,
-        )? as i64;
-        // SAFETY: the zone builder produced nzone tests for this part.
-        let zones = unsafe { opt_slice(p.zones.zone.cast(), p.zones.nzone.max(0) as usize) };
-        crate::dml::stor_direct::begin_filtered_zones(&p.src, &preds[..np as usize], zones, sb_lo, sb_hi)?;
+        crate::dml::stor_direct::begin_filtered_zones(&p.src, p.preds, p.zones, sb_lo, sb_hi)?;
         p.have = crate::dml::stor_direct::col_next(&p.src, &mut p.unit)?;
     }
     t.win_hi = sb_hi;
@@ -572,7 +562,23 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_begin(
     unsafe {
         let t = &mut *impl_ptr.cast::<Reader<'_>>();
         tbl_pg_void(ptr::null_mut(), || {
-            t.prune = opt_slice(prune.cast(), nprune.max(0) as usize);
+            // The predicate cache belongs to the reader context and changes only on begin.
+            let mut out = vec![crate::core::ctest::SiftColPredC::default(); SIFT_SRCZONE_MAX];
+            for p in &mut t.parts {
+                p.preds = &[];
+                p.zones = &[];
+                let np = crate::table::f2::pg::zone_preds(
+                    (&raw mut p.tests).cast(),
+                    t.cxt.as_ptr(),
+                    p.col.as_mut_ptr(),
+                    t.absent.as_mut_ptr().cast(),
+                    prune.cast_mut().cast(),
+                    out.as_mut_ptr().cast(),
+                    nprune.max(0),
+                )?;
+                p.preds = opt_slice(p.tests.zpred, np as usize);
+                p.zones = opt_slice(p.tests.zone, p.tests.nzone.max(0) as usize);
+            }
             t.range_hi = sb_hi;
             begin_window_rs(t, sb_lo)
         });
@@ -607,7 +613,8 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_next(impl_ptr: *mut SiftF1TblRs, 
                 }
                 t.last = bk;
                 let best = &mut *t.parts[bk as usize];
-                let mut nrow = best.unit.nrows;
+                t.sel.nrow = best.unit.nrows;
+                let mut nrow = t.sel.nrow;
                 if !t.sel.keep.is_null() {
                     let Some(rows) = crate::dml::stor_direct::selection_unit(&mut t.sel, &mut best.unit)? else {
                         continue;
