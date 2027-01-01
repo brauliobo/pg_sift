@@ -113,16 +113,19 @@ impl CSiftSaltedHT {
         self.arena_cap
     }
 
+    fn ctrl_len(&self) -> usize {
+        if self.ctrl.is_null() { 0 } else { self.capacity as usize + SIFT_HT_GROUP_WIDTH }
+    }
     #[inline]
     pub(super) fn ctrl(&self) -> &[u8] {
-        let len = if self.ctrl.is_null() { 0 } else { self.capacity as usize + SIFT_HT_GROUP_WIDTH };
+        let len = self.ctrl_len();
         // SAFETY: `hash` allocates and initializes the control bytes together with `capacity`.
         unsafe { sift_pg_base::guard::opt_slice(self.ctrl, len) }
     }
     #[cfg(feature = "host-pg")]
     #[inline]
     pub(super) fn ctrl_mut(&mut self) -> &mut [u8] {
-        let len = if self.ctrl.is_null() { 0 } else { self.capacity as usize + SIFT_HT_GROUP_WIDTH };
+        let len = self.ctrl_len();
         // SAFETY: as in `ctrl`, and the table is borrowed for writing.
         unsafe { sift_pg_base::guard::opt_slice_mut(self.ctrl, len) }
     }

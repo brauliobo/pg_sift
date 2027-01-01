@@ -9,7 +9,6 @@ use crate::plan::cte::leaf::{NK_QUERY, NK_RTE};
 use crate::plan::host::pg;
 use core::ptr;
 use sift_abi::PgNode;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use sift_host::SiftError;
 
@@ -84,12 +83,8 @@ fn deep_expr_fallback(
     err: &mut Option<SiftError>,
 ) -> bool {
     let mut dcx = DynVisitor { f, err: None };
-    let res = match catch_unwind(AssertUnwindSafe(|| {
-        pg::deep_expr_children(node.node(), visit_dyn as *mut PgNode, (&raw mut dcx).cast(), skip_const_list, target)
-    })) {
-        Ok(r) => r,
-        Err(panic) => resume_unwind(panic),
-    };
+    let res =
+        pg::deep_expr_children(node.node(), visit_dyn as *mut PgNode, (&raw mut dcx).cast(), skip_const_list, target);
     let hit = match res {
         Ok(v) => v,
         Err(e) => {
@@ -256,12 +251,8 @@ fn deep_query_fallback(
     f: WalkFn<'_>,
 ) -> Result<bool, SiftError> {
     let mut dcx = DynVisitor { f, err: None };
-    let hit = match catch_unwind(AssertUnwindSafe(|| {
-        pg::deep_query(node.node(), visit_dyn as *mut PgNode, (&raw mut dcx).cast(), skip_const_list, target, flags)
-    })) {
-        Ok(res) => res?,
-        Err(panic) => resume_unwind(panic),
-    };
+    let hit =
+        pg::deep_query(node.node(), visit_dyn as *mut PgNode, (&raw mut dcx).cast(), skip_const_list, target, flags)?;
     match dcx.err {
         Some(e) => Err(e),
         None => Ok(hit != 0),
@@ -366,12 +357,7 @@ where
         return Ok(ptr::null_mut());
     }
     let mut cx = MutVisitor { f, err: None };
-    let out = match catch_unwind(AssertUnwindSafe(|| {
-        pg::deep_mutate(node, is_query, flags, mut_visit::<F> as *mut PgNode, (&raw mut cx).cast())
-    })) {
-        Ok(res) => res?,
-        Err(panic) => resume_unwind(panic),
-    };
+    let out = pg::deep_mutate(node, is_query, flags, mut_visit::<F> as *mut PgNode, (&raw mut cx).cast())?;
     match cx.err {
         Some(e) => Err(e),
         None => Ok(out),

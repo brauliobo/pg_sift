@@ -279,25 +279,24 @@ pub unsafe extern "C" fn sift_tdigest_merge(dst: *mut SiftTDigest, src: *const S
 pub unsafe extern "C" fn sift_tdigest_count(td: *const SiftTDigest) -> u64 {
     unsafe { td.as_ref() }.map_or(0, |t| t.meta().total_count_u64())
 }
-pub unsafe extern "C" fn sift_tdigest_quantile(td: *mut SiftTDigest, q: f64) -> f64 {
-    unsafe {
-        let Some(t) = td.as_mut() else {
-            return f64::NAN;
-        };
-        compress_pending!(t);
-        let cents = c_slice(t.cents, t.ncents as usize);
-        eval_quantile(&t.meta(), cents, q)
-    }
+/// The C functions that answer one quantile of a digest, after it has compressed what is buffered.
+macro_rules! tdigest_reads {
+    ($($name:ident => $eval:ident;)*) => {$(
+        pub unsafe extern "C" fn $name(td: *mut SiftTDigest, q: f64) -> f64 {
+            unsafe {
+                let Some(t) = td.as_mut() else {
+                    return f64::NAN;
+                };
+                compress_pending!(t);
+                let cents = c_slice(t.cents, t.ncents as usize);
+                $eval(&t.meta(), cents, q)
+            }
+        }
+    )*};
 }
-pub unsafe extern "C" fn sift_tdigest_disc(td: *mut SiftTDigest, q: f64) -> f64 {
-    unsafe {
-        let Some(t) = td.as_mut() else {
-            return f64::NAN;
-        };
-        compress_pending!(t);
-        let cents = c_slice(t.cents, t.ncents as usize);
-        eval_disc(&t.meta(), cents, q)
-    }
+tdigest_reads! {
+    sift_tdigest_quantile => eval_quantile;
+    sift_tdigest_disc => eval_disc;
 }
 pub unsafe extern "C" fn sift_tdigest_encoded_size(td: *mut SiftTDigest) -> usize {
     // SAFETY: caller guarantees `td` is null or an initialized `SiftTDigest`.

@@ -94,7 +94,6 @@
 9	fn	comp_bool
 17	fn	comp_bool_case
 7	fn	const_int4
-4	fn	ctrl_mut
 19	fn	derive
 9	fn	elem_late
 4	fn	emit_mask_blend
@@ -109,7 +108,7 @@
 3	fn	from_raw
 5	fn	gate_raise
 14	fn	gen_combine
-3	fn	get
+2	fn	get
 5	fn	group_close
 5	fn	group_dist_fast
 4	fn	group_dist_valued

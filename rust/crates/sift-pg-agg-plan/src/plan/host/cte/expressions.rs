@@ -2,6 +2,7 @@ use super::*;
 use crate::pg::NodeOpt;
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::host::client::{fd_get, fd_ptr};
+use crate::plan::host::operations::ApCtePredicate;
 use crate::plan::host::{fields, snapshot};
 use crate::plan::pb::refuse;
 use crate::plan::tail::rows_out;
@@ -26,9 +27,8 @@ pub(crate) fn group_sets<'pg>(node: NodeOpt<'pg>, other: u64) -> Result<NodeOpt<
     Ok(unsafe { PgRef::from_raw(ap) })
 }
 pub(crate) fn ext_piped(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApCtePredicate { node: node.cast(), ..Default::default() };
-    operations::ext_piped(&mut ap)?;
-    Ok(ap.predicate)
+    let ap = ApCtePredicate { node: node.cast(), ..Default::default() };
+    predicate(ap, operations::ext_piped)
 }
 pub(crate) fn planner_enabled() -> Result<u64, SiftError> {
     let settings = snapshot::planner_settings();
@@ -60,9 +60,8 @@ pub(crate) fn make_const<'pg>(node: u64, other: u64, third: u64) -> Result<NodeO
     })
 }
 pub(crate) fn index_relation(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut ap = crate::plan::host::operations::ApCtePredicate { node: node.cast(), ..Default::default() };
-    operations::index_relation(&mut ap)?;
-    Ok(crate::pg::node_ptr(ap.predicate))
+    let ap = ApCtePredicate { node: node.cast(), ..Default::default() };
+    predicate(ap, operations::index_relation).map(crate::pg::node_ptr)
 }
 pub(crate) fn relation_oid(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let relation_info = inspect::relation_info(node);
@@ -94,14 +93,14 @@ pub(crate) fn store_sizes() -> Result<u64, SiftError> {
     let settings = snapshot::planner_constants();
     Ok(settings.store_sizes)
 }
-pub(crate) fn runs_agg(node: *mut sift_abi::PgNode, other: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApCtePredicate {
-        node: node.cast(),
-        context: other.cast(),
-        ..Default::default()
-    };
-    operations::runs_agg(&mut ap)?;
+/// Runs an operation of the record and returns its answer.
+fn predicate(mut ap: ApCtePredicate, run: fn(&mut ApCtePredicate) -> Result<(), SiftError>) -> Result<u64, SiftError> {
+    run(&mut ap)?;
     Ok(ap.predicate)
+}
+pub(crate) fn runs_agg(node: *mut sift_abi::PgNode, other: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+    let ap = ApCtePredicate { node: node.cast(), context: other.cast(), ..Default::default() };
+    predicate(ap, operations::runs_agg)
 }
 pub(crate) fn relation_stats(
     node: *mut sift_abi::PgNode,
@@ -110,7 +109,7 @@ pub(crate) fn relation_stats(
     fourth: u64,
     fifth: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApCtePredicate {
+    let ap = ApCtePredicate {
         node: node.cast(),
         context: other.cast(),
         argument: third.cast(),
@@ -118,8 +117,7 @@ pub(crate) fn relation_stats(
         attribute: fourth as i64,
         ..Default::default()
     };
-    operations::relation_stats(&mut ap)?;
-    Ok(ap.predicate)
+    predicate(ap, operations::relation_stats)
 }
 pub(crate) fn json_features(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let ops = ap_host::fd_ptr(node, fields::FD_AGGPLAN_OPS);
@@ -133,13 +131,8 @@ pub(crate) fn json_features(node: *mut sift_abi::PgNode) -> Result<u64, SiftErro
         | (((j >> 9) & 1) << 5))
 }
 pub(crate) fn column_scale(node: *mut sift_abi::PgNode, other: u64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApCtePredicate {
-        node: node.cast(),
-        attribute: other as i64,
-        ..Default::default()
-    };
-    operations::column_scale(&mut ap)?;
-    Ok(ap.predicate)
+    let ap = ApCtePredicate { node: node.cast(), attribute: other as i64, ..Default::default() };
+    predicate(ap, operations::column_scale)
 }
 
 macro_rules! cte_expr_ops {

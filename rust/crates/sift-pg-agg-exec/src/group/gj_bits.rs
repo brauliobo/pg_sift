@@ -14,16 +14,20 @@ pub struct RsGjBits {
 }
 
 impl RsGjBits {
-    pub fn get(&mut self, ord: u64) -> Result<bool, SiftError> {
+    /// The byte of bit `ord` in the window, which it selects, and its mask.
+    fn place(&mut self, ord: u64) -> Result<(usize, u8), SiftError> {
         self.select_window(ord)?;
-        let idx = ((ord % GB_WINDOW_BITS) >> 3) as usize;
-        Ok(self.window[idx] & (1 << (ord & 7)) != 0)
+        Ok((((ord % GB_WINDOW_BITS) >> 3) as usize, 1 << (ord & 7)))
+    }
+
+    pub fn get(&mut self, ord: u64) -> Result<bool, SiftError> {
+        let (byte, mask) = self.place(ord)?;
+        Ok(self.window[byte] & mask != 0)
     }
 
     pub fn set(&mut self, ord: u64) -> Result<(), SiftError> {
-        self.select_window(ord)?;
-        let idx = ((ord % GB_WINDOW_BITS) >> 3) as usize;
-        self.window[idx] |= 1 << (ord & 7);
+        let (byte, mask) = self.place(ord)?;
+        self.window[byte] |= mask;
         self.dirty = true;
         Ok(())
     }

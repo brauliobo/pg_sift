@@ -8,6 +8,14 @@ use sift_col_am::expr_plan::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::crt_expr_eval::{CSiftAggPgExpr, CSiftCoalesceArg};
 use sift_pg_core::sys::crt::host_cb::{self as native_ast, pg_node_list, with_pg_children};
+/// The type of a constant, whether it is NULL, and its value when it is an integer.
+pub(crate) fn int_const(constant: u64) -> (u32, bool, i64) {
+    let info = native_ast::const_info(constant as *const _);
+    let (ty, isnull) = (info as u32, (info >> 32) & 1 != 0);
+    let value =
+        if !isnull && matches!(ty, 20 | 21 | 23) { native_ast::const_int(constant as *const _) as i64 } else { 0 };
+    (ty, isnull, value)
+}
 struct PgExprPlanHost;
 impl ExprPlanHost for PgExprPlanHost {
     fn node_tag(&self, n: u64) -> Result<u64, SiftError> {
@@ -46,12 +54,7 @@ impl ExprPlanHost for PgExprPlanHost {
         Ok(((p & 0xffff) as u32, ((p >> 16) & 0xffff) as i16, ((p >> 32) & 0xffff) as u32))
     }
     fn const_info(&self, c: u64) -> Result<(u32, bool, i64), SiftError> {
-        let p = native_ast::const_info(c as *const _);
-        let ty = p as u32;
-        let isnull = ((p >> 32) & 1) != 0;
-        let val =
-            if !isnull && (ty == 21 || ty == 23 || ty == 20) { native_ast::const_int(c as *const _) as i64 } else { 0 };
-        Ok((ty, isnull, val))
+        Ok(int_const(c))
     }
     fn param_info(&self, p: u64) -> Result<(u32, i32), SiftError> {
         let x = native_ast::param(p as *const _);

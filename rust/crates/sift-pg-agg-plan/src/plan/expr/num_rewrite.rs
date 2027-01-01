@@ -1,5 +1,6 @@
 //! Rewrites aggregates over numeric products, CASE and null tests into forms the scan can fold.
 use crate::pg::u64_ptr as nptr;
+use crate::plan::expr::analyze::int_const;
 use crate::plan::expr::numeric::sift_rs_vn_parse_scaled;
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::aggregate_nodes::{
@@ -191,11 +192,7 @@ impl ExprNumHost for CNumHost {
         Ok((native_ast::coalesce_args(c as *const _), native_ast::coalesce_type(c as *const _) as u32))
     }
     fn const_info(&self, k: u64) -> Result<(u32, bool, i64), SiftError> {
-        let p = native_ast::const_info(k as *const _);
-        let ty = (p & 0xffff_ffff) as u32;
-        let isnull = (p >> 32) != 0;
-        let iv = if !isnull && matches!(ty, 20 | 21 | 23) { native_ast::const_int(k as *const _) as i64 } else { 0 };
-        Ok((ty, isnull, iv))
+        Ok(int_const(k))
     }
     fn const_scaled_numeric(&self, k: u64) -> Result<Option<(i64, i32)>, SiftError> {
         let cstr = ast::numeric_out(nptr(k))?.cast::<c_char>();
