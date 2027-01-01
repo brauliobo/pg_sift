@@ -305,7 +305,7 @@ pub(crate) fn open_maintain(
 ) -> Result<sift_pg_base::pg::OpenRel<sift_abi::HostRel>, SiftError> {
     let raw = mops_open_impl(ops, indexoid, ROW_EXCLUSIVE_LOCK as i32, true)?;
     // SAFETY: `mops_open_impl` opened the index with `ROW_EXCLUSIVE_LOCK`.
-    unsafe { sift_pg_base::pg::OpenRel::from_open_locked(raw.cast(), sift_pg_base::pg::LockMode::ROW_EXCLUSIVE) }
+    unsafe { sift_pg_base::pg::OpenRel::from_raw(raw.cast(), sift_pg_base::pg::LockMode::ROW_EXCLUSIVE) }
         .ok_or_else(|| SiftError::invariant("mops_open_impl returned null"))
 }
 pub unsafe extern "C" fn sift_mops_open_maintain(ops: *const sift_abi::HostMaintOps, indexoid: u32) -> *mut c_void {
