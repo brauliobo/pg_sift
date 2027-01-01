@@ -10,7 +10,7 @@ use crate::pos_phrase::{
 };
 use crate::posblk::{sift_rs_posblk_encode, sift_rs_posblk_record_vec, sift_rs_vec_u8_free};
 #[cfg(all(feature = "host-pg", feature = "testing"))]
-use crate::query_api::check_bm25;
+use crate::query_api::check_r3;
 use crate::{SIFT_POS_EVERY, SiftPosBlk, SiftPosBuf, SiftPosBytes};
 use core::ptr;
 use sift_abi::HostBufFile;
@@ -80,7 +80,7 @@ pub(crate) unsafe fn sift_posblk_put(p: *const u8, len: usize, k: u32, out: *mut
         let (mut vec, mut vlen, mut vcap) = (ptr::null_mut(), 0usize, 0usize);
         let mut eb = sift_abi::SiftErrBuf::default();
         let st = sift_rs_posblk_encode(p, len, k, &mut vec, &mut vlen, &mut vcap, &mut eb);
-        check_bm25(st, &eb);
+        check_r3(st, &eb);
         unwrap_or_raise(append_vec_to_posbytes(out, vec, vlen, vcap));
     }
 }
