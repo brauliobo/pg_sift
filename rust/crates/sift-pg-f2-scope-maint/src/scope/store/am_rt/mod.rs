@@ -63,10 +63,10 @@ pub(super) unsafe fn read_col_meta_eb(
     unsafe { sift_pg_col_meta_read_tail(rel, ptr::null_mut(), 0, &mut tlen, core::ptr::from_mut(meta).cast()) }
 }
 #[inline]
-pub(super) unsafe fn read_col_meta(rel: *mut sift_abi::HostRel) -> SiftColMetaPageData {
+pub(super) unsafe fn read_col_meta(rel: &sift_abi::HostRel) -> SiftColMetaPageData {
     unsafe {
         let mut meta: SiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
-        crate::pg_result(rel, || read_col_meta_eb(&*rel, &mut meta));
+        crate::pg_result(rel.as_ptr(), || read_col_meta_eb(rel, &mut meta));
         meta
     }
 }
@@ -390,7 +390,7 @@ pub unsafe extern "C" fn sift_scope_am_current(
 ) -> bool {
     unsafe {
         let mut plan = ptr::null();
-        let cm = read_col_meta(summary.cast());
+        let cm = read_col_meta(&*summary);
         let mut ledger: SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
         crate::pg_result(base.cast(), || {
             sift_pg_w4_plan_cache_get(base.cast::<sift_abi::HostRel>().as_ref(), &mut plan)
@@ -425,7 +425,7 @@ pub unsafe fn sift_scope_am_stored_share(base: *mut u8, summary: *mut sift_abi::
     let mut syn: crate::scope::store::plan_synopsis::CScopePlanSynopsis = sift_pg_base::zero::FromZeros::new_zeroed();
     let (meta, has_syn) =
         sift_scope_plan_synopsis_read_meta_rs(unsafe { sift_pg_base::pg::held(summary) }, Some(&mut syn));
-    let bmeta = unsafe { read_col_meta(base.cast()) };
+    let bmeta = unsafe { read_col_meta(&*base.cast()) };
     let ready = if has_syn {
         syn.hdr.link_hdr.derived_state == SIFT_DERIVED_READY
     } else {

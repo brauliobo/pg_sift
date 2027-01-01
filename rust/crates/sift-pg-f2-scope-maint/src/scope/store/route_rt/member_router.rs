@@ -276,7 +276,8 @@ pub unsafe fn sift_f2_scope_build_router(
         })
     }
 }
-unsafe fn edited_owns(edits: &SiftScopePairMapC, mem: i64, keys: &[i64]) -> Result<bool, sift_host::SiftError> {
+unsafe fn edited_owns(edits: Option<&SiftScopePairMapC>, mem: i64, keys: &[i64]) -> Result<bool, sift_host::SiftError> {
+    let edits = edits.ok_or_else(|| sift_host::SiftError::invariant("changed member without pair edits"))?;
     let mut it = SiftScopeOwnersC::default();
     unsafe {
         sift_rs_f2a_spm_owners(edits, mem, &mut it)?;
@@ -395,7 +396,7 @@ pub unsafe fn sift_f2_scope_probe_members(
                 crate::pg_result(rel.cast(), || {
                     for (i, &mem) in mem_sl.iter().enumerate() {
                         if schanged.binary_search(&mem).is_ok() {
-                            keep_sl[i] = edited_owns(&*edits, mem, &skeys)?;
+                            keep_sl[i] = edited_owns(edits.as_ref(), mem, &skeys)?;
                         }
                     }
                     Ok(())
@@ -409,7 +410,7 @@ pub unsafe fn sift_f2_scope_probe_members(
                         opt_slice(keys, nkeys as usize),
                         opt_slice(changed, nchanged as usize),
                         opt_slice(members, nmembers as usize),
-                        |mem, ks| edited_owns(&*edits, mem, ks),
+                        |mem, ks| edited_owns(edits.as_ref(), mem, ks),
                         |mem, ks| Ok(cursor.keys(mem, &mut buf)?.iter().any(|key| ks.binary_search(key).is_ok())),
                     )?;
                     opt_slice_mut(keep, nmembers as usize).copy_from_slice(&hits);

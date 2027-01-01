@@ -122,7 +122,12 @@ pub unsafe fn sift_f2s_commit_lineage_cas(
 ) {
     unsafe {
         crate::pg_try_fn(rel, || {
-            sift_rs_f2b_commit_lineage_cas(&*rel, &mut *new_ref, &*old_ref, &mut *rel_ext.cast(), nrel)
+            sift_rs_f2b_commit_lineage_cas(
+                &*rel,
+                &mut *new_ref,
+                &*old_ref,
+                sift_pg_base::guard::opt_slice(rel_ext.cast(), nrel.max(0) as usize),
+            )
         });
     }
 }

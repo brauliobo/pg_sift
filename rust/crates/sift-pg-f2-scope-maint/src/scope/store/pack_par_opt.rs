@@ -72,9 +72,12 @@ pub(crate) unsafe fn pack_or_reuse_subs(
             return Ok(PackedSubs { off: base_off, ..PackedSubs::default() });
         }
         let whole = PackedSubs { off: old_blob_off, len: old_blob_len, patch: None };
+        let mut old = old_ctree.as_mut();
         let mut old_nsub = 0u32;
-        if !old_ctree.is_null() && old_blob_len >= 4 && old_raw_len > 0 {
-            let oct = &*old_ctree;
+        if let Some(oct) = old.as_deref_mut()
+            && old_blob_len >= 4
+            && old_raw_len > 0
+        {
             let old_spans = &oct.spans[..oct.nspans as usize];
             if spans.is_empty() || spans_match_range(old_spans, old_raw_off, old_raw_len, spans, start, raw_len) {
                 if ref_reused && (old_blob_off & SIFT_SCOPE_EXTENT_BIT) != 0 && raw_len == old_raw_len {
@@ -85,7 +88,7 @@ pub(crate) unsafe fn pack_or_reuse_subs(
                     }
                 }
                 let mut nb = [0u8; 4];
-                crate::scope::store::pg_leaf::ctree_packed_read(&mut *old_ctree, old_blob_off, &mut nb)?;
+                crate::scope::store::pg_leaf::ctree_packed_read(oct, old_blob_off, &mut nb)?;
                 old_nsub = u32::from_le_bytes(nb);
                 if old_nsub == 0 || 4 + u64::from(old_nsub) * (size_of::<CScopeSubChunk>() as u64) > old_blob_len {
                     old_nsub = 0;
@@ -95,11 +98,13 @@ pub(crate) unsafe fn pack_or_reuse_subs(
         let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u64;
         let nsub = super::pack_par::sub_count(raw_len)?;
         let mut old_idx: Vec<CScopeSubChunk> = Vec::new();
-        if old_nsub > 0 {
+        if let Some(reader) = old.as_deref_mut()
+            && old_nsub > 0
+        {
             old_idx.resize(old_nsub as usize, CScopeSubChunk::default());
             let ob = (old_nsub as usize) * size_of::<CScopeSubChunk>();
             crate::scope::store::pg_leaf::ctree_packed_read(
-                &mut *old_ctree,
+                reader,
                 old_blob_off + 4,
                 sift_pg_base::guard::opt_slice_mut(old_idx.as_mut_ptr().cast(), ob),
             )?;
@@ -170,7 +175,10 @@ pub(crate) unsafe fn pack_or_reuse_subs(
                 let off = out.len() - base_off;
                 let len = if sub.reused {
                     let copy = &mut slots[i * cap..][..sub.clen as usize];
-                    reuse_unit(out, &mut *old_ctree, old_blob_off + old_idx[gi].off, copy)?;
+                    let reader = old
+                        .as_deref_mut()
+                        .ok_or_else(|| sift_host::SiftError::invariant("reused subchunk without a previous tree"))?;
+                    reuse_unit(out, reader, old_blob_off + old_idx[gi].off, copy)?;
                     sub.clen | old_idx[gi].len & SIFT_SCOPE_SUB_PLANES
                 } else {
                     let payload = sub.payload(i, &slots, cap, &raw);

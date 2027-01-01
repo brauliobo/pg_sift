@@ -141,9 +141,9 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
         let mut nextents = 0u32;
         let mut extents = ptr::null_mut();
         let root = sift_pg_part_section(&*part, SEC_SCOPE_ROOT);
-        if !root.is_null() {
+        if let Some(root) = root.as_ref() {
             sec = root;
-            sift_rs_f2b_scope_root_read(rel, &*part, sec.cast(), &raw mut extents, &mut nextents, &mut root_prefix)?;
+            sift_rs_f2b_scope_root_read(rel, &*part, root, &raw mut extents, &mut nextents, &mut root_prefix)?;
         }
         let packed_len = if !cow.is_null() {
             (*cow).len

@@ -270,14 +270,14 @@ pub unsafe fn sift_host_derived_check_scope_part(
         let absorbed_len = core::ptr::read_unaligned(scope.byte_add(SCOPE_META_ABSORBED_LEN_OFF).cast::<u64>());
         if absorbed_len > 0 {
             let mut base = sift_derived_bind(heap.as_ptr(), index.as_ptr());
-            if base.rel.is_null() {
+            let Some(base_rel) = base.rel.as_ref() else {
                 sift_host_free(scope);
                 sift_host_derived_corrupt(
                     index.as_ptr(),
                     c"The scope summary leaves out deleted rows of a base relation it has no more.".as_ptr(),
                 );
-            }
-            sift_f2s_absorbed_verify(index, base.rel.cast(), scope.cast());
+            };
+            sift_f2s_absorbed_verify(index, base_rel, scope.cast());
             sift_derived_base_close(&mut base, heap.as_ptr());
         }
         sift_scope_meta_close(scope.cast());
