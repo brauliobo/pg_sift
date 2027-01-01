@@ -23,7 +23,6 @@ use crate::plan::pb::refuse::single_refused;
 use crate::plan::unnest::exists::inits::exists_has_subplan_param_inner;
 use crate::plan::unnest::jsonb::{unnest_array_ok_inner, unnest_exists_rte_inner};
 use core::{mem, ptr};
-use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_ht::exists_driver::{
     EX_REFUSE_CHILD_UNAVAIL, EX_REFUSE_DIM_BUDGET, EX_REFUSE_DIM_RAISE, EX_REFUSE_FILTER_RAISE, EX_REFUSE_MAX_DIMS,
@@ -424,23 +423,23 @@ impl ExistsPlanHost for IleExHost<'_> {
             }
             let at = self.sh.nd - 1;
             if is_plain {
-                let mut on_c: *mut PgList = ptr::null_mut();
+                let mut on_c = Vec::with_capacity(on_ris.len());
                 for p in on_ris {
                     let source = planner::live(u64_ptr::<sift_abi::PgNode>(p.0))?;
                     let Some(c) = self.in_root(source)? else { return Ok(255) };
-                    on_c = list_append(on_c, c.as_ptr().cast())?;
+                    on_c.push(c);
                 }
-                let mut base_c: *mut PgList = ptr::null_mut();
+                let mut base_c = Vec::with_capacity(base_ris.len());
                 for p in base_ris {
-                    base_c = list_append(base_c, u64_ptr(p.0))?;
+                    base_c.push(planner::live(u64_ptr::<sift_abi::PgNode>(p.0))?);
                 }
                 return Ok(
                     match exists_plain_rel_dim_impl(
-                        raw_root(self.root),
-                        sub,
-                        rel,
+                        self.root,
+                        self.sub_root()?,
+                        relation,
                         relid,
-                        on_c,
+                        &on_c,
                         base_c,
                         self.sh,
                         at,
@@ -451,7 +450,7 @@ impl ExistsPlanHost for IleExHost<'_> {
                         PlainRelDim::Joined => 0,
                         PlainRelDim::Anti(test) => {
                             let resid = if is_td { &mut (*self.td).resid } else { &mut self.sh.resid };
-                            *resid = list_append(*resid, test)?;
+                            *resid = list_append(*resid, test.as_ptr().cast())?;
                             0
                         }
                     },

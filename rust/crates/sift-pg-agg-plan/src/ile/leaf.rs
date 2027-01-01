@@ -20,7 +20,6 @@ ile_leaves! {
     bitmap_subset(left: *mut sift_abi::PgNode, right: u64) -> Result<u64, SiftError> => native::expression(left, 7, right);
     localize_var(var: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::rebase_var((var.cast_mut()) as usize as u64);
     change_vars(node: *const sift_abi::PgNode, old: u64, new: u64) -> Result<u64, SiftError> => native::change(node.cast_mut(), 0, old, new);
-    singleton_member(bitmap: *mut sift_abi::PgNode) -> Result<u64, SiftError> => native::change(bitmap, 4, 0, 0);
     append_qual(plan: *const sift_abi::PgNode, expr: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::state(plan.cast_mut(), 5, expr.cast_mut(), ptr::null_mut(), 0);
     nullif_args(expr: *mut sift_abi::PgNode) -> Result<u64, SiftError> => native::state(expr, 7, 0, ptr::null_mut(), 0);
     delete_first(list: *const PgList) -> Result<u64, SiftError> => native::pop(list as *mut _);
