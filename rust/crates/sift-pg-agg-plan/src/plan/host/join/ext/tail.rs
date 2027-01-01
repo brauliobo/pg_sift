@@ -1,5 +1,5 @@
 use super::*;
-use crate::plan::host::{operations, pg, snapshot};
+use crate::plan::host::{operations, snapshot};
 use core::ffi::c_void;
 use sift_abi::handles::SiftStoreOps;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -80,13 +80,4 @@ pub fn custom_path(node: PgRef<'_, sys::Node>) -> Result<(u64, PgRef<'_, sys::Cu
             | (u64::from(ap != 0) << 5),
         path,
     ))
-}
-pub fn count(a: u64) -> Result<[u64; 4], SiftError> {
-    let out = [0u64; 4];
-    if a == 2 {
-        pg::count_join()?;
-    } else {
-        pg::ast_check_stack()?;
-    };
-    Ok(out)
 }

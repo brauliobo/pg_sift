@@ -5,7 +5,7 @@ use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
     ExprMutate, ExprWalk, SVD_ARITH, SVD_NUM_EXPR, bms_from_u32s, bms_is_member, list_append, list_concat, list_copy,
-    list_len, list_member_ptr, p_u64, pc_u64, pg_cfi, pg_copy_object, pg_cost_gucs, pg_expr_type_mod_coll, pg_node_tag,
+    list_len, list_member_ptr, p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_expr_type_mod_coll, pg_node_tag,
     pg_pull_var_clause, pg_var_info, u64_p,
 };
 use crate::plan::join::search::ext::pairs;

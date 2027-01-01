@@ -2,6 +2,7 @@ use crate::plan::host::client;
 use crate::plan::join::search::ext::{dg, pairs, rels, ro, seed};
 pub mod exports;
 pub mod ext;
+mod paths;
 pub(crate) mod pg;
 use crate::plan::join::pg::{p_u64, pc_u64, u64_p};
 use sift_col_api::agg_join::host::JoinHost;
@@ -123,7 +124,6 @@ impl JoinHost for PgJoinHost<'_> {
             200..=212 => seed::handle_seed_ext(op, a, b, c, in_u64),
             220..=226 => rels::handle_td_ext(op, a, b, c, in_u64, in_i32, io_u8),
             240..=255 => ro::handle_ro_ext(op, a, b, c, in_u64),
-            260..=269 => pairs::handle_jp_ext(op, a, b, c, in_u64, in_i32),
             280..=288 => dg::handle_dg_ext(op, a, b, c, in_u64, in_i32, io_u8),
             300..=307 => seed::handle_er_ext(op, a, b, c, in_u64, in_i32),
             _ => crate::plan::join::search::pg::handle_shared_ext(self.ctx, op, a, b, c, in_u64, in_i32),

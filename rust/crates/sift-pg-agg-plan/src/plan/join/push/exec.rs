@@ -201,7 +201,7 @@ fn small_side(
     join_host::ext::tail::count_small_side_visit()?;
     loop {
         let s = crate::plan::host::pg::proc_node(child.cast())?;
-        join_host::ext::tail::count(0)?[0];
+        crate::plan::host::pg::ast_check_stack()?;
         if !s.is_null.is_null() {
             break;
         }
@@ -353,7 +353,7 @@ fn push_run(
                 push_scan(node_r, st, estate_r, &mut mt, &all_vals, false)?;
             } else {
                 for chunk_vals in all_vals.chunks(chunk.max(1) as usize) {
-                    join_host::ext::tail::count(0)?[0];
+                    crate::plan::host::pg::ast_check_stack()?;
                     mcxt_reset(PgRef::from_raw(chunk_cx.cast()))?;
                     let _mcxt_ch = sift_pg_base::pg::PgMcxtGuard::switch(chunk_cx.cast());
                     push_scan(node_r, st, estate_r, &mut mt, chunk_vals, true)?;

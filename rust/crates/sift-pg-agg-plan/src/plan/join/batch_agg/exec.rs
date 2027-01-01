@@ -9,7 +9,7 @@ use crate::plan::join::batch_pipe::{
 };
 use crate::plan::join::pg::{
     CSiftBatchFilter, JoinScanStep, cscan_end_owned, list_append, list_first, list_len, list_make_ptrs, list_nth,
-    list_nth_int, mcxt_delete, mcxt_reset, p_u64, pg_cfi, pg_equal, pg_expr_type, pg_own_box, pump_pipe_batch, u64_p,
+    list_nth_int, mcxt_delete, mcxt_reset, p_u64, pg_equal, pg_expr_type, pg_own_box, pump_pipe_batch, u64_p,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -259,7 +259,7 @@ fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
             .cast();
         }
         while batch_pull(&mut st.puller, &mut st.in_batch)? {
-            pg_cfi(false)?;
+            crate::plan::host::pg::ast_check_stack()?;
             let n_active = (*st.in_batch.sel).n_active;
             if n_active == 0 {
                 continue;
@@ -327,7 +327,7 @@ pub(crate) fn cb_bagg_batch_next(st: &mut BaggState, out: &mut CSiftPipeBatch) -
         return Ok(0);
     };
     pump_pipe_batch(node_r, out, |ecxt| {
-        pg_cfi(false)?;
+        crate::plan::host::pg::ast_check_stack()?;
         join_host::reset_expr_context(ecxt)?;
         bagg_next_group(st)
     })

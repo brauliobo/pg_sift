@@ -12,8 +12,8 @@ use crate::plan::join::grace::{CSiftGraceStats, CSiftJoinPair, sift_rs_gjoin_bui
 use crate::plan::join::grace_spill::{sift_rs_gjoin_next_step, sift_rs_gjoin_probe_confirm, sift_rs_gjoin_probe_step};
 use crate::plan::join::pg::{
     ExprMutate, JoinScanStep, cscan_end_owned, list_append, list_append_int, list_concat, list_first, list_len,
-    list_make_ints, list_make_ptrs, list_nth, list_nth_int, mcxt_delete, mcxt_reset, pg_cfi, pg_copy_object,
-    pg_expr_type, pg_node_tag, pg_own_box, pump_pipe_batch, u64_p,
+    list_make_ints, list_make_ptrs, list_nth, list_nth_int, mcxt_delete, mcxt_reset, pg_copy_object, pg_expr_type,
+    pg_node_tag, pg_own_box, pump_pipe_batch, u64_p,
 };
 use crate::plan::join::search::exports::child_resno;
 use core::ffi::{c_char, c_int};
@@ -318,7 +318,7 @@ fn build_from_puller(st: &mut AggJoinState, to_dsm: bool, dsm_ok: &mut bool) -> 
     let ecxt = st.ecxt;
     let per_tuple = st.per_tuple;
     while batch_pull(&mut st.ipuller, &mut st.ibatch)? {
-        pg_cfi(false)?;
+        crate::plan::host::pg::ast_check_stack()?;
         let nrows = st.ibatch.nrows;
         let (all_active, mask_copy) = {
             // SAFETY: `st.ibatch.sel` is valid while `ibatch` is active.
@@ -463,7 +463,7 @@ fn join_raw_next_pair(st: &mut AggJoinState, pair: &mut CSiftJoinPair) -> Result
                 ev = 2;
             }
             3 => {
-                pg_cfi(false)?;
+                crate::plan::host::pg::ast_check_stack()?;
                 mcxt_reset(unsafe { PgRef::from_raw(st.probe_cx.cast()) })?;
                 st.probe_reset_n = 0;
                 st.drv.have_obatch = batch_pull(&mut st.opuller, &mut st.obatch)?;

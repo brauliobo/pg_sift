@@ -385,3 +385,21 @@ fn outer_joins_are_the_ones_that_keep_unmatched_rows() {
     let kinds: Vec<i32> = (0..10).filter(|&kind| is_outer_join(kind)).collect();
     assert_eq!(kinds, outer);
 }
+
+#[test]
+fn join_candidates_respect_shape_and_target_limits() {
+    use sift_col_api::agg_join::join_path::{outputs_inner, parallel_kind, supported_shape, targets_fit};
+    for (kind, parallel, inner) in
+        [(0, true, true), (1, true, true), (2, true, false), (3, true, false), (4, false, true), (5, false, true)]
+    {
+        assert_eq!((parallel_kind(kind), outputs_inner(kind)), (parallel, inner));
+    }
+    assert!(supported_shape(shape_type(PG_JOIN_FULL)));
+    assert!(!supported_shape(shape_type(PG_JOIN_RIGHT_ANTI)));
+    assert!(targets_fit([64; 3]));
+    for side in 0..3 {
+        let mut columns = [1; 3];
+        columns[side] = 65;
+        assert!(!targets_fit(columns));
+    }
+}

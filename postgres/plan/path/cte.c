@@ -568,7 +568,7 @@ AP_PG_CALL(sift_ap_materialize_paths, (void *planner, void *join_rel, void *inne
 		Path	   *p = lfirst(lc);
 		bool		hit = false;
 		for (int i = 0; i < nin && !hit; i++)
-			hit = (uintptr_t) p == (uintptr_t) ((uint64 *)paths)[i];
+			hit = p == (Path *) ((NestPath *const *) paths)[i];
 		if (hit) {
 			NestPath   *nest = memcpy(palloc(sizeof(NestPath)), p, sizeof(NestPath));
 			Path	   *inner = &sift_create_material_path(ir, nest->jpath.innerjoinpath)->path;

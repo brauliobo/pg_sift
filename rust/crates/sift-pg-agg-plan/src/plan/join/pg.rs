@@ -462,7 +462,3 @@ pub fn pg_pull_var_clause(n: *mut PgNode) -> Result<u64, SiftError> {
 pub fn pg_plain_var(n: *const PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(crate::plan::bridge::ast_helpers::plain_var_impl(n.cast_mut()))
 }
-pub fn pg_cfi(check_stack: bool) -> Result<(), SiftError> {
-    join_host::ext::tail::count(u64::from(check_stack))?[0];
-    Ok(())
-}

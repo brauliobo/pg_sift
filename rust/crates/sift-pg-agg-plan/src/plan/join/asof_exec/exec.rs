@@ -5,7 +5,7 @@ use crate::plan::host::join as join_host;
 use crate::plan::join::asof::{CSiftAsofBatch, sift_asof_stats};
 use crate::plan::join::pg::{
     JoinScanStep, cscan_end_owned, list_first, list_make_ptrs, mcxt_create_small, mcxt_delete, mcxt_reset, opt_cstr,
-    pg_cfi, pg_own_box, u64_p,
+    pg_own_box, u64_p,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -332,7 +332,7 @@ fn merge_row(
     }
     let (k, kn, ts, tn) = extract_kt(st, slot_r)?;
     let hit = asof_probe(st, k, kn, ts, tn)?;
-    pg_cfi(false)?;
+    crate::plan::host::pg::ast_check_stack()?;
     let found = hit.found;
     if !found && st.hdr[2] == 0 {
         return Ok(false);
@@ -488,7 +488,7 @@ pub fn asof_cscan_exec(
                 let st = &mut *cs[2].cast::<AggAsofState>();
                 let mut act = st.drv.next_action();
                 while act != 0 {
-                    pg_cfi(false)?;
+                    crate::plan::host::pg::ast_check_stack()?;
                     if (1..=3).contains(&act) {
                         if act == 3 {
                             crate::plan::host::pg::clear_tuple(st.first)?;

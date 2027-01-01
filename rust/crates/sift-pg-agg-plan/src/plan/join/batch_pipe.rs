@@ -2,7 +2,7 @@ use crate::plan::bridge::support::host_free_ptr;
 use crate::plan::consts::OUTER_VAR;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
-    CSiftBatchFilter, bms_add, mcxt_delete, mcxt_reset, p_u64, pc_u64, pg_call, pg_cfi, pg_node_tag, pg_var_info, u64_p,
+    CSiftBatchFilter, bms_add, mcxt_delete, mcxt_reset, p_u64, pc_u64, pg_call, pg_node_tag, pg_var_info, u64_p,
 };
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -561,7 +561,7 @@ pub fn batch_pull(p: &mut CSiftBatchPuller, out: &mut CSiftPipeBatch) -> Result<
         }
         sift_pipe_batch_reset(out);
         while usize::from(out.nrows) < SIFT_VEC_LEN {
-            pg_cfi(false)?;
+            crate::plan::host::pg::ast_check_stack()?;
             let s = crate::plan::host::pg::proc_node(p.ps.cast())?;
             if !s.is_null.is_null() {
                 p.eof = true;

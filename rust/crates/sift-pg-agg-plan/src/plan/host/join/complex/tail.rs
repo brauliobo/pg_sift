@@ -209,21 +209,37 @@ pub(crate) fn target_sort_cost(root: PgRef<'_, PlannerInfo>, path: PgRef<'_, sys
     )?
     .total)
 }
-pub(crate) fn add_join_path(
-    rel: PgRef<'_, sys::RelOptInfo>,
+pub(crate) struct JoinCandidate<'a> {
+    rel: PgRef<'a, sys::RelOptInfo>,
+    path: core::ptr::NonNull<PgNode>,
+    parallel: bool,
+}
+impl JoinCandidate<'_> {
+    pub(crate) fn publish(self) -> Result<(), SiftError> {
+        let parent = self.rel.as_ptr().cast();
+        if self.parallel {
+            pg::add_partial_path(parent, self.path.as_ptr())
+        } else {
+            pg::add_path(parent, self.path.as_ptr())
+        }
+    }
+}
+pub(crate) fn build_join_path<'a>(
+    rel: PgRef<'a, sys::RelOptInfo>,
     startup: f64,
     total: f64,
     rows: f64,
-    private: PgListRef<'_, Node>,
-    children: PgListRef<'_, sys::Path>,
+    private: PgListRef<'a, Node>,
+    children: PgListRef<'a, sys::Path>,
     disabled: i32,
     parallel: bool,
     safe: bool,
     workers: i32,
-) -> Result<(), SiftError> {
+) -> Result<JoinCandidate<'a>, SiftError> {
     let methods = join_cb(17)?;
     let cp = pg::make_or_copy(21, core::ptr::null_mut())?;
-    let parent = rel.as_ptr().cast();
+    let path = core::ptr::NonNull::new(cp).ok_or_else(|| SiftError::invariant("missing join path"))?;
+    let parent = rel.as_ptr();
     fd_set(cp, FD_PATH_PATHTYPE, snapshot::immutable_tags().custom_scan);
     fd_set_ptr(cp, FD_PATH_PARENT, parent);
     fd_set_ptr(cp, FD_PATH_PATHTARGET, rel.reltarget().map_or(core::ptr::null_mut(), |t| t.as_ptr()));
@@ -240,12 +256,7 @@ pub(crate) fn add_join_path(
         pg::set_disabled(cp, i64::from(disabled))?;
     }
     summary::force_price(cp)?;
-    if parallel {
-        pg::add_partial_path(parent, cp)?;
-    } else {
-        pg::add_path(parent, cp)?;
-    }
-    Ok(())
+    Ok(JoinCandidate { rel, path, parallel })
 }
 pub fn pathkeys_prefix(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let ap = pg::pathkeys_prefix(a, b)?;
@@ -257,7 +268,7 @@ pub(crate) fn materialize_paths(
     inner: PgRef<'_, sys::RelOptInfo>,
     extra: PgRef<'_, sys::JoinPathExtraData>,
     kind: i32,
-    paths: &[u64],
+    paths: &[PgRef<'_, sys::NestPath>],
 ) -> Result<(), SiftError> {
     pg::materialize_paths(
         crate::pg::opt_abi(Some(root)),

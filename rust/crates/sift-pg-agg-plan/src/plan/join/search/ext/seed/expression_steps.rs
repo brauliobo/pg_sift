@@ -6,7 +6,7 @@ impl ExprWalk for RescanWalk {
         if n == 0 {
             return Ok(false);
         }
-        pg_cfi(false)?;
+        crate::plan::host::pg::ast_check_stack()?;
         let tag = pg_node_tag(p_u64(n))?;
         if matches!(tag, 36..=38) {
             return Ok(false);
@@ -30,7 +30,7 @@ impl ExprWalk for RescanWalk {
             }
         }
         if tag == 8 {
-            pg_cfi(true)?;
+            crate::plan::host::pg::ast_check_stack()?;
             let plan_id = join_host::subplan_plan_id(p_u64(n))? as usize;
             let glob = join_host::structs::planner_costs(w.root.cast())?[3];
             if glob == 0 || plan_id < 1 {

@@ -6,10 +6,6 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use crate::agg_join::host::JoinHost;
-use crate::agg_join::host::NTAG_PARAM;
-use crate::agg_join::host::NTAG_PHV;
-use crate::agg_join::host::NTAG_SUBLINK;
-use crate::agg_join::host::NTAG_SUBPLAN;
 use crate::agg_join::host::NTAG_VAR;
 use crate::agg_join::host::PTAG_APPEND;
 use crate::agg_join::host::PTAG_CUSTOM;
@@ -323,64 +319,6 @@ pub fn relids_have_volatile_quals<H: JoinHost>(h: &H, root: u64, relids_bms: u64
         let bri = host.pg_op(AggJoinOp::RelInfo, r, 0, 0)?[2];
         Ok(bri != 0 && host.contain_volatile(bri)?)
     })
-}
-
-fn expr_vars_in_targets<H: JoinHost>(
-    h: &H,
-    n: u64,
-    ot_exprs: u64,
-    it_exprs: u64,
-    allow_inner: bool,
-) -> Result<bool, H::Error> {
-    if n == 0 {
-        return Ok(true);
-    }
-    match h.node_tag(n)? {
-        NTAG_VAR => {
-            let vi = h.pg_op(AggJoinOp::VarInfo, n, 0, 0)?;
-            let varno = (vi[0] & 0xffff_ffff) as u32;
-            let varattno = (vi[0] >> 32) as i32;
-            let level = (vi[1] >> 32) as u32;
-            if level != 0 {
-                return Ok(false);
-            }
-            if target_has(h, ot_exprs, varno, varattno)? {
-                return Ok(true);
-            }
-            Ok(allow_inner && target_has(h, it_exprs, varno, varattno)?)
-        }
-        NTAG_SUBLINK | NTAG_SUBPLAN | NTAG_PHV => Ok(false),
-        NTAG_PARAM => {
-            let pk = h.pg_op(AggJoinOp::ParamInfo, n, 0, 0)?[0] as u32;
-            // PARAM_EXEC == 1
-            Ok(pk != 1)
-        }
-        _ => {
-            let children_list = h.pg_op(AggJoinOp::WalkExprChildren, n, 0, 0)?[0];
-            for ch in h.list_ptrs(children_list)? {
-                if !expr_vars_in_targets(h, ch, ot_exprs, it_exprs, allow_inner)? {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        }
-    }
-}
-
-pub(crate) fn join_expr_in_targets<H: JoinHost>(
-    h: &H,
-    n: u64,
-    ot_exprs: u64,
-    it_exprs: u64,
-    allow_inner: bool,
-) -> Result<bool, H::Error> {
-    if n == 0 {
-        return Ok(true);
-    }
-    if h.contain_volatile(n)? {
-        return Ok(false);
-    }
-    expr_vars_in_targets(h, n, ot_exprs, it_exprs, allow_inner)
 }
 
 pub fn batch_path_rows<H: JoinHost>(h: &H, path: u64) -> Result<f64, H::Error> {
