@@ -427,6 +427,23 @@ fn check_bm25_kernel_table(k: &SiftKernels) {
         let nr = (k.ranks)(&ga, &go, ranks.as_mut_ptr());
         assert_eq!(nr, 8);
 
+        for w in [1usize, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64] {
+            let mut lhs = vec![0xff; 4 * w];
+            let mut rhs = vec![0x35; 3 * w];
+            rhs[..w].fill(0);
+            let a = SiftGrp { w: w as u32, off: lhs.as_mut_ptr(), ..ga };
+            let b = SiftGrp { w: w as u32, off: rhs.as_ptr(), ..gb };
+            (k.and2)(&a, &b, ptr::null(), &mut go, lhs.as_mut_ptr());
+            assert_eq!(go.pages, [0b10100, 0, 0, 0]);
+            assert_eq!(&lhs[..2 * w], &rhs[w..]);
+            assert_eq!((k.count_mask)(&go, [4, 0, 0, 0].as_ptr()), 4 * w as u64);
+            (k.or2)(&a, &b, &mut go, out_buf.as_mut_ptr());
+            assert_eq!(go.pages, ga.pages);
+            assert_eq!(&out_buf[..4 * w], &lhs);
+            (k.andnot)(&a, &b, &mut go, out_buf.as_mut_ptr());
+            assert_eq!(&out_buf[2 * w..4 * w], vec![0xca; 2 * w]);
+        }
+
         let mut vout = [0xAAAA_5555_0F0F_F0F0u64; 16];
         let vb = [0xFFFF_0000_FFFF_0000u64; 16];
         (k.vop)(vout.as_mut_ptr(), vout.as_ptr(), vb.as_ptr(), 16, 0);
