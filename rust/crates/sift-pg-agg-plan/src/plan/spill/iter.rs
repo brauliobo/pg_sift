@@ -39,18 +39,23 @@ pub struct RsGroupSpillIter<'a, 'shape> {
 }
 #[derive(Debug)]
 pub(super) struct SortRun {
-    sort: *mut sift_abi::PgNode,
+    sort: ptr::NonNull<crate::plan::order::bsort::CSiftBlockSort>,
     pending: bool,
 }
 
 impl SortRun {
     fn put(&mut self, hash: u64, rec: &[u8]) -> Result<(), SiftError> {
-        crate::plan::node::direct::bsort_put_raw(self.sort, hash, rec.as_ptr().cast_mut().cast(), rec.len() as u32)
+        crate::plan::node::direct::bsort_put_raw(
+            self.sort.as_ptr().cast(),
+            hash,
+            rec.as_ptr().cast_mut().cast(),
+            rec.len() as u32,
+        )
     }
 
     pub(super) fn close(self) {
         // SAFETY: this consumes the sole sorter owner before the spill context is deleted.
-        unsafe { crate::plan::order::bsort::sift_bsort_end(self.sort.cast()) };
+        unsafe { crate::plan::order::bsort::sift_bsort_end(self.sort.as_ptr()) };
     }
 }
 
@@ -153,6 +158,7 @@ impl RsGroupSpillIter<'_, '_> {
             sort_run_cmp as *mut _,
             ptr::from_ref(self.sp.shape).cast_mut().cast(),
         )?;
+        let sort = ptr::NonNull::new(sort.cast()).ok_or_else(|| SiftError::invariant("missing spill sorter"))?;
         let run = self.sp.run.insert(SortRun { sort, pending: false });
         sift_r3_rec_flush_ht(&self.ht, self.sp.shape, &mut self.rec_c, |hash, rec| run.put(hash, rec))?;
         self.table_drop()
@@ -164,7 +170,7 @@ impl RsGroupSpillIter<'_, '_> {
     }
     fn sort_read(&mut self) -> Result<bool, SiftError> {
         let run = self.sp.run.as_mut().ok_or_else(|| SiftError::invariant("missing spill sort run"))?;
-        let Some((rec, len)) = crate::plan::node::direct::bsort_next_raw(run.sort)? else {
+        let Some((rec, len)) = crate::plan::node::direct::bsort_next_raw(run.sort.as_ptr().cast())? else {
             return Ok(false);
         };
         self.rec.clear();
@@ -445,7 +451,7 @@ impl RsGroupSpillIter<'_, '_> {
         }
         res?;
         if let Some(run) = &mut self.sp.run {
-            crate::plan::node::direct::bsort_finish(run.sort)?;
+            crate::plan::node::direct::bsort_finish(run.sort.as_ptr().cast())?;
         } else if let Some(sd) = sub_depth {
             let sp = &mut self.sp;
             let sub = sp.open[sd].as_deref_mut().ok_or_else(|| SiftError::invariant("spill child missing"))?;

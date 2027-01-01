@@ -240,19 +240,8 @@ pub fn spill_phase_visit(is_read: bool) {
 }
 
 /* ---- 4. SiftGroupSpill public C-ABI entrypoints ---- */
-/// The child context created for one spill and deleted after its registered owner is released.
-#[derive(Debug)]
-pub(super) struct SpillContext(*mut HostMemCtx);
-
-impl SpillContext {
-    pub(super) fn as_ptr(&self) -> *mut HostMemCtx {
-        self.0
-    }
-}
-
-/// A single cleanup registered by own_in_cx, consumed on early release.
-#[derive(Debug)]
-pub(super) struct Registration(*mut crate::plan::node::OwnedSlot);
+pub(super) type SpillContext<'a> = PgRef<'a, HostMemCtx>;
+pub(super) type Registration = ptr::NonNull<crate::plan::node::OwnedSlot>;
 
 unsafe extern "C" fn drop_gspill_cb(p: *mut c_void) {
     // SAFETY: registered via `own_in_cx` with `Box::into_raw(RsGroupSpill)`.
@@ -271,9 +260,13 @@ pub unsafe extern "C" fn sift_gspill_new(
         rs_out(|| {
             let cur = sift_r3_mcxt_current();
             let cxt = pg_mcxt_create(3, cur, c"group spill")?;
-            let sp = Box::into_raw(RsGroupSpill::new(&*shape, SpillContext(cxt), buffer_budget));
+            let sp = Box::into_raw(RsGroupSpill::new(
+                &*shape,
+                PgRef::from_raw(cxt).ok_or_else(|| SiftError::invariant("missing group spill context"))?,
+                buffer_budget,
+            ));
             let slot = own_in_cx(cxt, sp.cast(), drop_gspill_cb)?;
-            (*sp).owner = Some(Registration(slot));
+            (*sp).owner = Registration::new(slot);
             Ok(sp)
         })
         .cast()
@@ -330,7 +323,7 @@ pub fn gspill_iter_begin_res<'a, 'shape>(
     let it = Box::into_raw(RsGroupSpillIter::begin(sp, budget, consume)?);
     let slot = own_in_cx(cxt, it.cast(), drop_gspill_iter_cb)?;
     // SAFETY: the new iterator has not been published yet.
-    unsafe { (*it).owner = Some(Registration(slot)) };
+    unsafe { (*it).owner = Registration::new(slot) };
     Ok(it)
 }
 pub unsafe extern "C" fn sift_gspill_iter_begin(
@@ -356,7 +349,7 @@ pub unsafe fn gspill_iter_end_res(it: *mut RsGroupSpillIter<'_, '_>) {
     // SAFETY: caller transfers ownership of `it` created by `gspill_iter_begin_res`.
     unsafe {
         (*it).close();
-        owned_drop((*it).owner.take().map_or(ptr::null_mut(), |slot| slot.0));
+        owned_drop((*it).owner.take().map_or(ptr::null_mut(), Registration::as_ptr));
     }
 }
 pub unsafe extern "C" fn sift_gspill_iter_end(it: *mut SiftGroupSpillIter) {
@@ -370,7 +363,7 @@ pub unsafe fn gspill_free_res(sp: *mut RsGroupSpill<'_>) {
         let cxt = s.cxt.as_ptr();
         s.close();
         if let Some(slot) = s.owner.take() {
-            owned_drop(slot.0);
+            owned_drop(slot.as_ptr());
         }
         sift_r3_mcxt_delete(cxt);
     }

@@ -158,7 +158,7 @@ impl SpillSet {
 pub struct RsGroupSpill<'shape> {
     // Group callbacks recover the enclosing aggregate set from this field’s original address.
     pub(super) shape: &'shape CSiftRadixShape,
-    pub(super) cxt: super::ht::SpillContext,
+    pub(super) cxt: super::ht::SpillContext<'shape>,
     pub(super) owner: Option<super::ht::Registration>,
     pub top: Box<SpillSet>,
     pub open: [Option<Box<SpillSet>>; SIFT_SPILL_MAX_DEPTH + 1],
@@ -169,7 +169,11 @@ pub struct RsGroupSpill<'shape> {
     pub open_files: u32,
 }
 impl<'shape> RsGroupSpill<'shape> {
-    pub(super) fn new(shape: &'shape CSiftRadixShape, cxt: super::ht::SpillContext, buffer_budget: u64) -> Box<Self> {
+    pub(super) fn new(
+        shape: &'shape CSiftRadixShape,
+        cxt: super::ht::SpillContext<'shape>,
+        buffer_budget: u64,
+    ) -> Box<Self> {
         let nparts = spill_partitions(buffer_budget);
         let stage_cap = spill_stage_cap(buffer_budget, nparts);
         Box::new(Self {
