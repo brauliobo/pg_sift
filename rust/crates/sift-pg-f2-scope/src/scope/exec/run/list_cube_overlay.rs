@@ -81,14 +81,8 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
             None => None,
         };
         let mut dict: Vec<&[u8]> = base_dict.iter().map(Vec::as_slice).collect();
-        let read_opt_dict = |r: Option<&ListCubeReader<&[u8]>>| -> Option<Option<Vec<Vec<u8>>>> {
-            r.map(|rdr| rdr.read_dict()).transpose().ok()
-        };
-        let (Some(add_dict), Some(sub_dict)) = (read_opt_dict(add_reader.as_ref()), read_opt_dict(sub_reader.as_ref()))
-        else {
-            st.read.inexact = true;
-            return Ok(false);
-        };
+        let add_dict = add_reader.as_ref().map(ListCubeReader::read_dict).transpose()?;
+        let sub_dict = sub_reader.as_ref().map(ListCubeReader::read_dict).transpose()?;
         fn extend_opt<'a>(dict: &mut Vec<&'a [u8]>, d: Option<&'a [Vec<u8>]>) -> Option<Vec<i32>> {
             d.map(|v| {
                 let refs: Vec<&'a [u8]> = v.iter().map(Vec::as_slice).collect();

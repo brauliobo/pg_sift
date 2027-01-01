@@ -1,7 +1,7 @@
 use super::abi::{SIFT_SMETA_DUAL_EXCL, SpecView, to_f2b_span};
 use super::list_cube_dim::{
     EmptyLcCtx, LcFoldEnv, build_lc_arm_set, emit_empty_lc_if_needed, fold_plain_key, list_cube_dim_run,
-    next_lc_scope_key, prepare_lc_run,
+    next_lc_scope_key, prepare_lc_run_and_dict,
 };
 use super::time_member::read_member;
 use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMonthTableC};
@@ -188,10 +188,22 @@ pub(super) unsafe fn build_lc_filters(sp: &crate::shared::CScopeSpec, dict: &[&[
     }
     flts
 }
-pub(super) struct ListScan<'a> {
+pub struct ListScan<'a> {
     pub sp: &'a crate::shared::CScopeSpec,
-    pub derived: Option<super::execution::DerivedDim<'a>>,
+    pub(super) derived: Option<super::execution::DerivedDim<'a>>,
     pub read: ReadProgress,
+}
+
+impl<'a> ListScan<'a> {
+    pub fn new(sp: &'a crate::shared::CScopeSpec, read: ReadProgress) -> Self {
+        Self { sp, derived: None, read }
+    }
+}
+
+impl core::fmt::Debug for ListScan<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("ListScan").field("read", &self.read).finish_non_exhaustive()
+    }
 }
 
 pub unsafe fn list_cube_run(
@@ -239,15 +251,10 @@ fn scan_list_cube(
             return list_cube_dim_run(st, st_ref, &reader, w, keys, clean);
         }
 
-        let setup_opt = prepare_lc_run(sp, &reader, w, &mut st.read.inexact, &mut st.read.fallback);
-        let Some(setup) = setup_opt else {
+        let Some((setup, base_dict)) = prepare_lc_run_and_dict(st, sp, &reader, w)? else {
             return Ok(false);
         };
         let naggs = setup.aggs.len();
-        let Ok(base_dict) = reader.read_dict() else {
-            st.read.inexact = true;
-            return Ok(false);
-        };
         let bound = sp.key_given || sp.key_rel;
         if !clean && !w.empty {
             if !setup.rollup_arms.is_empty()

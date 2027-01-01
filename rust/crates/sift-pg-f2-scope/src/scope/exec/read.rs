@@ -46,7 +46,8 @@ impl<'a> AllKeys<'a> {
 }
 
 /// Values a reader can keep while a row callback reborrows the scan.
-pub(crate) struct ReadProgress {
+#[derive(Debug)]
+pub struct ReadProgress {
     pub merging: bool,
     pub time_grain: u32,
     pub keys_read: u64,

@@ -21,7 +21,8 @@ use std::collections::HashMap;
 
 pub(super) type LcArmPlan = (u8, u8, u8, Vec<u8>, Vec<LcFilterDescC>);
 
-pub(super) struct LcRunSetup {
+#[derive(Debug)]
+pub struct LcRunSetup {
     pub(super) gi: usize,
     pub(super) is_day: bool,
     pub(super) t_lo: i32,
@@ -500,12 +501,13 @@ pub(super) fn fold_plain_key<S: SlcRangeSource>(
     true
 }
 
-pub(super) struct LcDimTarget {
-    pub(super) dim_idx: u8,
-    pub(super) dim_kind: u8,
-    pub(super) out_type: Oid,
-    pub(super) is_derived: bool,
-    pub(super) dim_dict_owned: Vec<Vec<u8>>,
+#[derive(Debug)]
+pub struct LcDimTarget {
+    pub dim_idx: u8,
+    pub dim_kind: u8,
+    pub out_type: Oid,
+    pub is_derived: bool,
+    pub dim_dict_owned: Vec<Vec<u8>>,
 }
 
 pub(super) struct LcDimFoldEnv<'a> {
@@ -622,48 +624,45 @@ impl<'a> DimValMapper<'a> {
     }
 }
 
-pub(super) fn prepare_lc_dim_target<S: SlcRangeSource>(
+pub fn prepare_lc_dim_target<S: SlcRangeSource>(
     st: &mut ListScan<'_>,
     sp: &CScopeSpec,
     reader: &ListCubeReader<S>,
-) -> Option<LcDimTarget> {
+) -> Result<Option<LcDimTarget>, SiftError> {
     let [dg] = SpecView::new(sp).dimensions().groups else {
         st.read.reject(c"list cube dim requires a single scope dimension");
-        return None;
+        return Ok(None);
     };
     if !reader.is_day_bucketed() || !reader.has_dim() {
         st.read.reject(c"list cube dim section is unavailable");
-        return None;
+        return Ok(None);
     }
 
     if dg.join != -1 && dg.join != -2 {
         st.read.reject(c"list cube dim join is unsupported");
-        return None;
+        return Ok(None);
     }
     let Some(dim_desc) = reader.dim_descs().and_then(|ds| ds.iter().find(|d| i32::from(d.dim_idx) == dg.dim)).copied()
     else {
         st.read.reject(c"list cube dim descriptor is missing");
-        return None;
+        return Ok(None);
     };
     if !dim_desc.is_complete() {
         st.read.reject(c"list cube dim descriptor is incomplete");
-        return None;
+        return Ok(None);
     }
     if dg.join == -2 && st.derived.is_none() {
         st.read.reject(c"list cube derived dim state not initialized");
-        return None;
+        return Ok(None);
     }
-    let Ok(dim_dict_owned) = reader.read_dim_dict() else {
-        st.read.inexact = true;
-        return None;
-    };
-    Some(LcDimTarget {
+    let dim_dict_owned = reader.read_dim_dict()?;
+    Ok(Some(LcDimTarget {
         dim_idx: dim_desc.dim_idx,
         dim_kind: dim_desc.dim_kind,
         out_type: dg.r#type,
         is_derived: dg.join == -2,
         dim_dict_owned,
-    })
+    }))
 }
 
 pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
@@ -806,19 +805,17 @@ pub(super) unsafe fn emit_dim_tables(
     Ok(())
 }
 
-pub(super) fn prepare_lc_run_and_dict<S: SlcRangeSource>(
+pub fn prepare_lc_run_and_dict<S: SlcRangeSource>(
     st: &mut ListScan<'_>,
     sp: &CScopeSpec,
     reader: &ListCubeReader<S>,
     w: &ScopeMonthWindowC,
-) -> Option<(LcRunSetup, Vec<Vec<u8>>)> {
-    let setup_opt = prepare_lc_run(sp, reader, w, &mut st.read.inexact, &mut st.read.fallback);
-    let setup = setup_opt?;
-    let Ok(dict_owned) = reader.read_dict() else {
-        st.read.inexact = true;
-        return None;
+) -> Result<Option<(LcRunSetup, Vec<Vec<u8>>)>, SiftError> {
+    let Some(setup) = prepare_lc_run(sp, reader, w, &mut st.read.inexact, &mut st.read.fallback) else {
+        return Ok(None);
     };
-    Some((setup, dict_owned))
+    let dict_owned = reader.read_dict()?;
+    Ok(Some((setup, dict_owned)))
 }
 
 pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
@@ -835,10 +832,10 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
             st.read.reject(c"list cube dim requires clean summary");
             return Ok(false);
         }
-        let Some(target) = prepare_lc_dim_target(st, sp, reader) else {
+        let Some(target) = prepare_lc_dim_target(st, sp, reader)? else {
             return Ok(false);
         };
-        let Some((setup, dict_owned)) = prepare_lc_run_and_dict(st, sp, reader, w) else {
+        let Some((setup, dict_owned)) = prepare_lc_run_and_dict(st, sp, reader, w)? else {
             return Ok(false);
         };
         let dict: Vec<&[u8]> = dict_owned.iter().map(Vec::as_slice).collect();

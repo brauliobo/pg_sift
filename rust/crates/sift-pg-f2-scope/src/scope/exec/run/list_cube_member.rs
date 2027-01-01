@@ -156,14 +156,14 @@ pub(super) fn list_cube_member_run(
             return Ok(false);
         };
         let dim_target = if sp.ngroup_dims > 0 {
-            let Some(t) = prepare_lc_dim_target(st, sp, &reader) else {
+            let Some(t) = prepare_lc_dim_target(st, sp, &reader)? else {
                 return Ok(false);
             };
             Some(t)
         } else {
             None
         };
-        let Some((setup, dict_owned)) = prepare_lc_run_and_dict(st, sp, &reader, w) else {
+        let Some((setup, dict_owned)) = prepare_lc_run_and_dict(st, sp, &reader, w)? else {
             return Ok(false);
         };
         let dict: Vec<&[u8]> = dict_owned.iter().map(Vec::as_slice).collect();
