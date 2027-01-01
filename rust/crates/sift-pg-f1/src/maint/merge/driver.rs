@@ -55,11 +55,11 @@ pub(crate) struct MrgEnv {
     pub unit_limit: u32,
     pub in_parallel: bool,
 }
-pub(crate) fn read_env(index: *mut HostRel) -> Result<MrgEnv, SiftError> {
+pub(crate) fn read_env(index: &HostRel) -> Result<MrgEnv, SiftError> {
     merge::environment(index, 1)
 }
 pub(crate) fn dir_read(
-    index: *mut HostRel,
+    index: &HostRel,
     col_dir: bool,
 ) -> Result<(*mut c_void, *mut SiftSegEntry, c_int, *const c_void), SiftError> {
     let c = merge::directory(index, col_dir)?;
@@ -98,9 +98,9 @@ pub(crate) fn pass_limit(env: &MrgEnv) -> u64 {
     }
     (env.maint_mem as u64) * 16
 }
-fn buf_share_due(index: *mut HostRel, segs: *const SiftSegEntry, nsegs: c_int, rows: u64) -> Result<bool, SiftError> {
+fn buf_share_due(index: &HostRel, segs: *const SiftSegEntry, nsegs: c_int, rows: u64) -> Result<bool, SiftError> {
     let mut buf = 0u64;
-    unsafe { sift_rs_maint_buf_rows(index, opt_slice(segs, nsegs.max(0) as usize), &mut buf) }?;
+    unsafe { sift_rs_maint_buf_rows(index.as_ptr(), opt_slice(segs, nsegs.max(0) as usize), &mut buf) }?;
     let pct = f64::from_bits(SIFT_COL_AUTO_MERGE_BUFFER_PCT.load(Ordering::Relaxed));
     Ok(buf > 0 && (buf as f64) * 100.0 > pct * ((rows + buf) as f64))
 }
@@ -108,7 +108,7 @@ fn is_ov_entry(e: &SiftSegEntry) -> bool {
     e.kind == SIFT_SEG_IMMUTABLE && (e.flags & (SIFT_SEG_SCOPE | SIFT_SEG_UNIT)) == 0 && !sift_rs_maint_is_partition(e)
 }
 fn clean_apart(
-    index: *mut HostRel,
+    index: &HostRel,
     snap_nsegs: c_int,
     sel: *const SiftSegEntry,
     n: c_int,
@@ -121,7 +121,7 @@ fn clean_apart(
         let c = merge::segment_context()?;
         let scx = c.cast::<HostMemCtx>();
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
-        let apart = orch::clean_apart(index, scx, opt_slice(sel, n.max(0) as usize), vac_cap);
+        let apart = orch::clean_apart(index.as_ptr(), scx, opt_slice(sel, n.max(0) as usize), vac_cap);
         drop(_old_mcxt);
         let _ = host_mcxt_delete(scx);
         apart
@@ -138,7 +138,7 @@ fn close_view_segs(v: &RewriteViewC) -> Result<(), SiftError> {
     }
 }
 fn pick_big_overlays_impl(
-    index: *mut HostRel,
+    index: &HostRel,
     snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
     env: &MrgEnv,
     sel: *mut SiftSegEntry,
@@ -166,7 +166,7 @@ fn pick_big_overlays_impl(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn pick_rewrite_impl(
-    index: *mut HostRel,
+    index: &HostRel,
     snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
     segs: *const SiftSegEntry,
     nsegs: c_int,
@@ -219,7 +219,7 @@ pub(crate) fn pick_rewrite_impl(
     }
 }
 pub(crate) fn pick_merge_impl(
-    index: *mut HostRel,
+    index: &HostRel,
     snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
     segs: *const SiftSegEntry,
     nsegs: c_int,
@@ -253,7 +253,7 @@ pub(crate) fn pick_merge_impl(
                     if kb == 0 && kc && skb > 0 && !maint_after_build.load(Ordering::Relaxed) { skb as u64 } else { kb }
                 };
                 let min_ok = sift_rs_maint_force_min_ok(
-                    index,
+                    index.as_ptr(),
                     opt_slice(sel, n.max(0) as usize),
                     n,
                     kb * 1024,
@@ -347,7 +347,7 @@ pub(crate) fn pick_merge_impl(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn merge_switch_impl(
-    index: *mut HostRel,
+    index: &HostRel,
     in_segs: *const SiftSegEntry,
     n: c_int,
     out_segs: *const SiftSegEntry,
@@ -367,7 +367,7 @@ pub(crate) fn merge_switch_impl(
     let mut lo = vec![[0u8; SIFT_BOUND_BYTES]; (pn.max(1)) as usize];
     if pn > 0 {
         let mcxt = unsafe { sift_cpg_mcxt_current() };
-        unsafe { sift_rs_maint_switch_bounds(index, mcxt, out_segs, pf, pn, lo0, known, lo.as_mut_ptr()) }?;
+        unsafe { sift_rs_maint_switch_bounds(index.as_ptr(), mcxt, out_segs, pf, pn, lo0, known, lo.as_mut_ptr()) }?;
     }
     merge::commit_inputs(
         index,
@@ -388,7 +388,7 @@ pub(crate) fn merge_switch_impl(
     Ok(())
 }
 fn scope_pick_impl(
-    index: *mut HostRel,
+    index: &HostRel,
     all_snap: *mut c_void,
     s: c_int,
     force: bool,
@@ -429,15 +429,15 @@ fn scope_pick_impl(
         Ok(n)
     }
 }
-fn scope_chain(index: *mut HostRel, sel: &[SiftSegEntry], leaf: c_int) -> Result<ScopeChain, SiftError> {
+fn scope_chain(index: &HostRel, sel: &[SiftSegEntry], leaf: c_int) -> Result<ScopeChain, SiftError> {
     let scx = merge::segment_context()?.cast::<HostMemCtx>();
     unsafe {
-        let chain = orch::scope_chain(index, scx, sel, leaf);
+        let chain = orch::scope_chain(index.as_ptr(), scx, sel, leaf);
         let _ = host_mcxt_delete(scx);
         chain
     }
 }
-fn scope_merge_due_impl(index: *mut HostRel, force: bool) -> Result<bool, SiftError> {
+fn scope_merge_due_impl(index: &HostRel, force: bool) -> Result<bool, SiftError> {
     let env = read_env(index)?;
     let (all, _, nsegs, _) = dir_read(index, false)?;
     let mut sel = vec![SiftSegEntry::default(); (nsegs.max(1)) as usize];
@@ -459,7 +459,7 @@ fn scope_merge_due_impl(index: *mut HostRel, force: bool) -> Result<bool, SiftEr
     dir_free(all.cast());
     Ok(due)
 }
-pub(crate) fn scope_merge_step_impl(index: *mut HostRel, force: bool) -> Result<bool, SiftError> {
+pub(crate) fn scope_merge_step_impl(index: &HostRel, force: bool) -> Result<bool, SiftError> {
     let env = read_env(index)?;
     let (all, _, nsegs, _) = dir_read(index, false)?;
     let mut sel = vec![SiftSegEntry::default(); (nsegs.max(1)) as usize];
@@ -485,7 +485,7 @@ pub(crate) fn scope_merge_step_impl(index: *mut HostRel, force: bool) -> Result<
                 }
             }
             let pkb = MAINT_PART_KB.load(Ordering::Relaxed);
-            let nout = merge_segments_simple(index, sel.as_ptr(), n, if pkb > 0 { (pkb as u64) * 1024 } else { 0 })?;
+            let nout = merge_segments_simple(index.as_ptr(), sel.as_ptr(), n, if pkb > 0 { (pkb as u64) * 1024 } else { 0 })?;
             prog |= nout < n;
             break;
         }
@@ -497,8 +497,9 @@ pub(crate) fn scope_merge_step_impl(index: *mut HostRel, force: bool) -> Result<
 }
 pub unsafe fn sift_rs_maint_wbuf_read_due_idx(index: *mut HostRel, out_due: *mut bool) -> Result<(), SiftError> {
     unsafe {
-        let env = read_env(index)?;
-        let (snap, segs, nsegs, meta) = dir_read(index, false)?;
+        let idx = &*index;
+        let env = read_env(idx)?;
+        let (snap, segs, nsegs, meta) = dir_read(idx, false)?;
         let due = wbuf_read_due(index, meta, opt_slice(segs, nsegs.max(0) as usize), f64::from(env.unit_limit) / 4.0);
         dir_free(snap.cast());
         *out_due = due?;
@@ -509,14 +510,15 @@ pub unsafe fn sift_rs_maint_wbuf_share_due_idx(
     index: *mut HostRel,
     out_due: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let (snap, segs, nsegs, _) = dir_read(index, false)?;
+    let idx = unsafe { &*index };
+    let (snap, segs, nsegs, _) = dir_read(idx, false)?;
     let mut rows = 0u64;
     for e in unsafe { opt_slice(segs, nsegs.max(0) as usize) } {
         if e.kind == SIFT_SEG_IMMUTABLE {
             rows += e.ndocs;
         }
     }
-    let res = buf_share_due(index, segs, nsegs, rows);
+    let res = buf_share_due(idx, segs, nsegs, rows);
     dir_free(snap.cast());
     let due = res?;
     *out_due = due;
@@ -528,14 +530,15 @@ pub unsafe fn sift_rs_maint_mostly_dead_idx(
     out_dead: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let env = read_env(index)?;
+        let env = read_env(&*index)?;
         let mcxt = sift_cpg_mcxt_current();
         sift_rs_maint_mostly_dead(index, e, mcxt, env.dead_pct, out_dead)
     }
 }
 pub unsafe fn sift_rs_maint_rewrite_due_idx(index: *mut HostRel, out_why: *mut *const c_char) -> Result<(), SiftError> {
     unsafe {
-        let env = read_env(index)?;
+        let idx = &*index;
+        let env = read_env(idx)?;
         MAINT_PASS_BYTES.store(0, Ordering::Relaxed);
         MAINT_PASS_GEN.store(0, Ordering::Relaxed);
         MAINT_OVERLAY_ASKED.store(false, Ordering::Relaxed);
@@ -543,11 +546,11 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(index: *mut HostRel, out_why: *mut *
         let ac = merge::allocate(c"sift_col rewrite due".as_ptr().cast(), env.maint_mem as u64, 1, false)?;
         let cx = ac.allocation.cast::<HostMemCtx>();
         let mt = ac.tracker;
-        let (snap, segs, nsegs, _) = dir_read(index, true)?;
+        let (snap, segs, nsegs, _) = dir_read(idx, true)?;
         use_partitions(segs, nsegs, &env);
         let part = MAINT_PART_KB.load(Ordering::Relaxed) > 0;
         let res = (|| -> Result<*const c_char, SiftError> {
-            let vc = merge::open_view(index, snap, cx.cast())?;
+            let vc = merge::open_view(idx, snap, cx.cast())?;
             let v = vc.view.cast::<RewriteViewC>();
             let v_n = (*v).n.max(1) as usize;
             let (conn_stale, ko) = ((*v).conn_stale, (*v).nkover);
@@ -562,12 +565,12 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(index: *mut HostRel, out_why: *mut *
                 &mut ev,
                 &mut ov_ok,
             )?;
-            let ax = merge::rewrite_stats(index, snap)?;
+            let ax = merge::rewrite_stats(idx, snap)?;
             let merge::RewriteStatsResult { scans_paid, covered, shared, shared_listed } = ax;
             let ov_due = ov_ok
                 && sift_rs_maint_overlay_worth(scans_paid as f64, ev.forced, ev.n, ev.rows, ev.units, ev.sum, ev.cover);
             let RewriteTally { rows, listed, dirty, over_listed, stale } = rewrite_tally(&*v, part && env.key_cut)?;
-            let buf_due = buf_share_due(index, segs, nsegs, rows)?;
+            let buf_due = buf_share_due(idx, segs, nsegs, rows)?;
             let frag = f64::from_bits(SIFT_COL_AUTO_MERGE_FRAGMENTATION.load(Ordering::Relaxed));
             let after_b = maint_after_build.load(Ordering::Relaxed);
             let why = if dirty > 0 {
@@ -584,10 +587,10 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(index: *mut HostRel, out_why: *mut *
             } else if conn_stale {
                 c"stale connection".as_ptr()
             } else {
-                let srd = merge::refill_due(index)?;
+                let srd = merge::refill_due(idx)?;
                 if stale || srd {
                     c"stale scope".as_ptr()
-                } else if env.nscope > 0 && scope_merge_due_impl(index, after_b)? {
+                } else if env.nscope > 0 && scope_merge_due_impl(idx, after_b)? {
                     c"scope segments".as_ptr()
                 } else if buf_due {
                     c"write buffer rows".as_ptr()

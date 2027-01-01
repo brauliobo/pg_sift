@@ -300,7 +300,7 @@ pub unsafe fn sift_col_merge_switch(
 ) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(index, || {
-            crate::maint::merge::driver::merge_switch_impl(index, in_segs, n, out, nout, start, pf, pn, lo0, known)
+            crate::maint::merge::driver::merge_switch_impl(&*index, in_segs, n, out, nout, start, pf, pn, lo0, known)
         });
     }
 }

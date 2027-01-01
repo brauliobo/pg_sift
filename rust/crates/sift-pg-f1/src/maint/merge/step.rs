@@ -31,8 +31,8 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
         let _step_guard = sc.guard;
         let (again, res) = unsafe {
             sift_pg_base::guard::result_out(false, |output| sift_rs_col_adopt_partitions(index_p, output))?;
-            let env = read_env(index_p)?;
-            let (snap, segs, mut nsegs, _) = dir_read(index_p, false)?;
+            let env = read_env(index)?;
+            let (snap, segs, mut nsegs, _) = dir_read(index, false)?;
             let mut sel = vec![SiftSegEntry::default(); nsegs.max(1) as usize];
             let (mut cut, mut paced) = (false, false);
             let mut rs: RollStepC = FromZeros::new_zeroed();
@@ -40,7 +40,7 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
             (*snap.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs = nsegs;
             let mut n = if goal == MERGE_GOAL_REWRITE {
                 pick_rewrite_impl(
-                    index_p,
+                    index,
                     snap.cast(),
                     segs,
                     nsegs,
@@ -51,7 +51,7 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
                     &mut rs,
                 )?
             } else {
-                pick_merge_impl(index_p, snap.cast(), segs, nsegs, force, &env, sel.as_mut_ptr())?
+                pick_merge_impl(index, snap.cast(), segs, nsegs, force, &env, sel.as_mut_ptr())?
             };
             let bounded = goal != MERGE_GOAL_REWRITE && MAINT_FORCE_BOUNDED.load(Ordering::Relaxed);
             if paced && n > 0 {
@@ -77,11 +77,11 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
                 && !maint_after_build.load(Ordering::Relaxed)
                 && !MAINT_REDECIDED.load(Ordering::Relaxed)
             {
-                if merge::redecide(index_p, true)? {
+                if merge::redecide(index, true)? {
                     skip_busy = true;
                 } else {
                     MAINT_REDECIDED.store(true, Ordering::Relaxed);
-                    merge::redecide(index_p, false)?;
+                    merge::redecide(index, false)?;
                 }
             }
             dir_free(snap.cast());
@@ -89,12 +89,12 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
             if !skip_busy {
                 if n > 0 {
                     let keyed = if rs.on {
-                        rs.first && merge::auto_keys(index_p, all.as_mut_ptr().cast(), all.len() as i64)?
+                        rs.first && merge::auto_keys(index, all.as_mut_ptr().cast(), all.len() as i64)?
                     } else {
-                        n == nimm && merge::auto_keys(index_p, sel.as_mut_ptr().cast(), i64::from(n))?
+                        n == nimm && merge::auto_keys(index, sel.as_mut_ptr().cast(), i64::from(n))?
                     };
                     if goal != MERGE_GOAL_REWRITE && n == nimm && !maint_after_build.load(Ordering::Relaxed) {
-                        merge::redecide(index_p, false)?;
+                        merge::redecide(index, false)?;
                     }
                     if rs.on {
                         let mut out = vec![SiftSegEntry::default(); (rs.parts.max(0) as usize) + ROLL_PIECES + 2];
@@ -102,7 +102,7 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
                         let (nout, nlow, nwin) = maint_roll_merge(index, &sel[..(n as usize)], &rs, &mut out)?;
                         let lo0 = if rs.win.has_lo { &rs.win.lo as *const SiftBound } else { ptr::null() };
                         merge_switch_impl(
-                            index_p,
+                            index,
                             sel.as_ptr(),
                             n,
                             out.as_ptr(),
@@ -133,7 +133,7 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
                                 &mut ns,
                             ) {
                                 let pc = merge::parallel_merge(
-                                    index_p,
+                                    index,
                                     sel.as_mut_ptr().cast(),
                                     i64::from(n),
                                     i64::from(wk2),
@@ -154,7 +154,7 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
                         }
                     }
                     if keyed {
-                        merge::report_keys(index_p)?;
+                        merge::report_keys(index)?;
                     }
                 }
                 if n > 0 && bounded {
@@ -163,14 +163,14 @@ fn maint_merge_next_ref(index: &HostRel, force: bool, goal: c_int) -> Result<c_i
                     res = if n > 0 { SIFT_STEP_DONE } else { SIFT_STEP_IDLE };
                 } else if n > 0 {
                     if force {
-                        let _ = scope_merge_step_impl(index_p, true)?;
+                        let _ = scope_merge_step_impl(index, true)?;
                     }
                     res = SIFT_STEP_DONE;
                 } else {
                     let did_refill =
-                        goal == MERGE_GOAL_REWRITE && merge::refill_due(index_p)? && scope_refill_ref(index, false)?;
+                        goal == MERGE_GOAL_REWRITE && merge::refill_due(index)? && scope_refill_ref(index, false)?;
                     res = if did_refill
-                        || scope_merge_step_impl(index_p, force || maint_after_build.load(Ordering::Relaxed))?
+                        || scope_merge_step_impl(index, force || maint_after_build.load(Ordering::Relaxed))?
                     {
                         SIFT_STEP_DONE
                     } else {
@@ -205,7 +205,7 @@ pub unsafe fn sift_rs_maint_scope_merge_step(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(eb, || {
-            *out_prog = scope_merge_step_impl(index, force)?;
+            *out_prog = scope_merge_step_impl(&*index, force)?;
             Ok(())
         })
     }
