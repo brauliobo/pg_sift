@@ -3,7 +3,8 @@
 
 PostgreSQL runs reset, transaction, resource owner, invalidation, error context and exit callbacks from inside
 its own functions. So a callback must not borrow a cell, and a cell that a callback borrows must not stay
-borrowed over a call into PostgreSQL, also not through a function that lends it to a closure. A `StateCell`
+borrowed over a call into PostgreSQL, also not through a function that lends it to a closure. The cell may be a
+static, or a field of the type the callback casts its argument to, including through release_on_reset and drop_box. A `StateCell`
 lends its value to a closure only, and that closure must not call PostgreSQL at all: every call in it has to be
 one that this script can follow to its end, a C function that cannot raise, or one of the reads listed in
 `rust-exit-borrow.reads`.
@@ -616,7 +617,7 @@ def read_reads(root):
     return frozenset(row[0] for row in rows)
 
 
-def analyze(results, quiet=frozenset(), reads=frozenset(), visible=None):
+def analyze(results, quiet=frozenset(), reads=frozenset(), visible=None, texts=None):
     rust = [(path, value) for path, value in results if path.endswith('.rs')]
     roots = c_roots(value for path, value in results if not path.endswith('.rs'))
     for _, (names, *_) in rust:
@@ -625,7 +626,70 @@ def analyze(results, quiet=frozenset(), reads=frozenset(), visible=None):
     rows = reachable(calls, roots)
     declared = set().union(*(declared for _, (_, _, declared, *_) in rust))
     external = declared - calls.by_name.keys() - calls.traits - quiet
-    return rows + held(rust, calls, rows, external, quiet | reads)
+    found = rows + held(rust, calls, rows, external, quiet | reads)
+    return found + (field_rows(texts, roots) if texts else [])
+
+
+CAST = re.compile(r'\bcast\s*::\s*<\s*(?:[\w:]+\s*::\s*)?(\w+)')
+FIELD = re.compile(r'\b(\w+)\s*:\s*(?:\w+::)*(?:RefCell|StateCell)\s*<')
+STRUCT = re.compile(r'\bstruct\s+(\w+)\b[^{]*\{')
+FIELD_ACCESS = re.compile(r'\.\s*(\w+)\s*\.\s*((?:with_)?borrow(?:_mut)?|take|replace|set|with_data)\s*\(')
+
+
+def struct_cells(text):
+    """Type -> the RefCell and StateCell fields declared on it."""
+    found = {}
+    for m in STRUCT.finditer(text):
+        body = text[m.end() - 1:find_balanced(text, m.end() - 1)]
+        fields = set(FIELD.findall(body))
+        if fields:
+            found[m[1]] = fields
+    return found
+
+
+def field_rows(texts, roots):
+    """Callback accesses of a RefCell or StateCell field of the type its argument is cast to."""
+    types = {}
+    stripped = {}
+    for path, raw in texts:
+        if not path.endswith('.rs'):
+            continue
+        stripped[path] = strip_cfg_test(strip_rs(raw))
+        types.update(struct_cells(stripped[path]))
+    rows = []
+    reached = set()
+    for path, text in stripped.items():
+        for m in FN_HEADER_RE.finditer(text):
+            start, end = _fn_body_span(text, m)
+            if start < 0 or (m[1] not in roots and not CLEANUP.fullmatch(m[1])):
+                continue
+            reached.update(name for name in CAST.findall(text[start:end]) if name in types)
+    field_names = set().union(*(types[name] for name in reached)) if reached else set()
+    for path, text in stripped.items():
+        line = line_index(text)
+        for m in FN_HEADER_RE.finditer(text):
+            start, end = _fn_body_span(text, m)
+            if start < 0 or (m[1] not in roots and not CLEANUP.fullmatch(m[1])):
+                continue
+            body = text[start:end]
+            fields = set().union(*(types.get(name, ()) for name in CAST.findall(body)))
+            for access in FIELD_ACCESS.finditer(body):
+                # take and replace are the cleanup: the scan moves the state out, so the callback finds the cell free.
+                if access[1] in fields and access[2] not in ('take', 'replace'):
+                    rows.append((path, line(start + access.start()), access[1], access[2], m[1], m[1]))
+        # a field a callback reaches must not stay borrowed over a call
+        for m in FN_HEADER_RE.finditer(text):
+            start, end = _fn_body_span(text, m)
+            if start < 0:
+                continue
+            body = text[start:end]
+            for access in FIELD_ACCESS.finditer(body):
+                if access[1] not in field_names or access[2] in ('take', 'replace', 'set'):
+                    continue
+                span = body[access.end():]
+                if CALL.search(span.split(';', 1)[0] + span[:200]):
+                    rows.append((path, line(start + access.start()), access[1], 'held', m[1], m[1]))
+    return rows
 
 
 def quiet_calls(root):
@@ -642,7 +706,8 @@ def collect(root):
     paths = [*(root / 'rust/crates').glob('sift-*/src/**/*.rs'), *(root / 'postgres').rglob('*.[ch]')]
     files = [(p.relative_to(root).as_posix(), p) for p in sorted(paths)]
     results = map_files('exit-borrow', [Path(__file__), HERE / 'rust_ffi_safety_lib.py'], files, scan)
-    return analyze(list(zip((p for p, _ in files), results)), quiet_calls(root), read_reads(root), visible_crates(root))
+    texts = [(p, path.read_text()) for p, path in files]
+    return analyze(list(zip((p for p, _ in files), results)), quiet_calls(root), read_reads(root), visible_crates(root), texts)
 
 
 def key(row):
@@ -704,7 +769,8 @@ def main():
 
 
 def selftest_rows(files, **options):
-    return analyze([(f'rust/crates/{path}', scan(path, source.encode())) for path, source in files.items()], **options)
+    rows = [(f'rust/crates/{path}', source) for path, source in files.items()]
+    return analyze([(path, scan(path, source.encode())) for path, source in rows], texts=rows, **options)
 
 
 def selftest_states():
@@ -823,7 +889,8 @@ static void gone(void *a) { x_cb_call(1, a); }
 static void arm(void) { sift_xact_callback(hook, NULL); cb.func = gone; }
 '''
     rows = analyze([('rust/crates/sift-pg-x/src/a.rs', scan('a.rs', rust.encode())),
-                    ('postgres/a.c', scan('a.c', c.encode()))])
+                    ('postgres/a.c', scan('a.c', c.encode()))],
+                   texts=[('rust/crates/sift-pg-x/src/a.rs', rust), ('postgres/a.c', c)])
     assert sorted((name, op) for _, _, _, op, name, _ in rows if op != 'held') == [
         ('at_end', 'with_borrow'), ('cached_gone', 'set'), ('clear', 'borrow_mut'), ('only_here', 'borrow_mut'),
         ('renamed_release', 'replace'), ('shut', 'borrow_mut'), ('sift_from_c', 'take'),
@@ -833,6 +900,21 @@ static void arm(void) { sift_xact_callback(hook, NULL); cb.func = gone; }
         'scrutinee'], sorted(rows)
     selftest_states()
     selftest_resolution()
+    box = 'struct F1ScanRsBox { state: RefCell<Option<u32>>, generation: u32 }\n'
+    drop = '''
+unsafe extern "C" fn scan_rs_drop_cb(box_ptr: *mut c_void) {
+    if let Some(bx) = box_ptr.cast::<F1ScanRsBox>().as_ref() { let _ = bx.state.borrow_mut(); }
+}
+fn scan_next(bx: &F1ScanRsBox) { let mut state = bx.state.borrow_mut(); elog(); }
+fn arm(cx: Cx) { cx.on_reset(scan_rs_drop_cb, null()); }
+extern "C" { fn elog(); }
+'''
+    field_found = analyze([('rust/crates/sift-pg-x/src/scan_box.rs', scan('scan_box.rs', box.encode())),
+                           ('rust/crates/sift-pg-x/src/scan.rs', scan('scan.rs', drop.encode()))],
+                          texts=[('rust/crates/sift-pg-x/src/scan_box.rs', box),
+                                 ('rust/crates/sift-pg-x/src/scan.rs', drop)])
+    assert ('state', 'borrow_mut', 'scan_rs_drop_cb') in [(cell, op, name) for _, _, cell, op, name, _ in field_found], field_found
+    assert ('state', 'held', 'scan_next') in [(cell, op, name) for _, _, cell, op, name, _ in field_found], field_found
     with tempfile.TemporaryDirectory() as tree:
         (Path(tree) / BASELINE).parent.mkdir(parents=True)
         entries = Counter({'a.rs\tf\tSTATE\theld': 2, 'a.rs\tg\tSTATE\tset': 1})

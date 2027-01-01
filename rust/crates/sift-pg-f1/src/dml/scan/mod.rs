@@ -63,12 +63,12 @@ const _: () = assert!(core::mem::size_of::<CSiftTblBlockRow>() == 24);
 pub(super) type PgScanEngine = F1ScanEngine<HeapTuple>;
 #[cfg(feature = "host-pg")]
 pub(super) struct F1ScanRsBox<'scan> {
-    state: core::cell::RefCell<Option<F1ScanState<'scan>>>,
+    state: sift_pg_base::backend_cell::StateCell<Option<Box<F1ScanState<'scan>>>>,
     generation: core::cell::Cell<u64>,
 }
 #[cfg(feature = "host-pg")]
 #[derive(Default)]
-struct F1ScanState<'scan> {
+pub(super) struct F1ScanState<'scan> {
     engine: PgScanEngine,
     ranges: Vec<[u64; 2]>,
     image: Option<ScanImage<'scan>>,
@@ -77,6 +77,27 @@ struct F1ScanState<'scan> {
 enum ScanImage<'a> {
     Local(PgBox<'a, SiftDirSnapshotC>, Vec<CSiftTblScanSeg>),
     Parallel(&'a SiftDirSnapshotC, &'a [CSiftTblScanSeg]),
+}
+/// The scan state lives outside its cell for one call, so a cleanup callback finds `None` and no live borrow.
+#[cfg(feature = "host-pg")]
+pub(super) struct ScanHold<'a, 'scan> {
+    cell: &'a sift_pg_base::backend_cell::StateCell<Option<Box<F1ScanState<'scan>>>>,
+    pub(super) state: Option<Box<F1ScanState<'scan>>>,
+}
+#[cfg(feature = "host-pg")]
+impl<'a, 'scan> ScanHold<'a, 'scan> {
+    pub(super) fn take(bx: &'a F1ScanRsBox<'scan>) -> Result<Self, SiftError> {
+        let state = bx.state.take().ok_or_else(|| SiftError::invariant("scan has no engine"))?;
+        Ok(Self { cell: &bx.state, state: Some(state) })
+    }
+}
+#[cfg(feature = "host-pg")]
+impl Drop for ScanHold<'_, '_> {
+    fn drop(&mut self) {
+        if let Some(state) = self.state.take() {
+            self.cell.replace(Some(state));
+        }
+    }
 }
 #[cfg(feature = "host-pg")]
 impl ScanImage<'_> {
@@ -240,12 +261,8 @@ impl<'scan> SiftTblScan<'scan> {
     pub(super) fn cur_generation(&self) -> u64 {
         self.rs_box.generation.get()
     }
-    fn state(&self) -> Result<core::cell::RefMut<'scan, F1ScanState<'scan>>, SiftError> {
-        let state = self.rs_box.state.try_borrow_mut().map_err(|_| SiftError::invariant("scan already active"))?;
-        core::cell::RefMut::filter_map(state, Option::as_mut).map_err(|_| SiftError::invariant("scan has no engine"))
-    }
     pub(super) fn in_groups(&self) -> bool {
-        self.rs_box.state.borrow().as_ref().is_some_and(|s| s.engine.in_groups)
+        self.rs_box.state.with_data(|s| s.as_ref().is_some_and(|s| s.engine.in_groups))
     }
     pub(super) fn run_engine<R>(
         &mut self,
@@ -253,8 +270,9 @@ impl<'scan> SiftTblScan<'scan> {
         sample: Option<&mut sift_pg_base::sys::pg::SampleScanState>,
         f: impl FnOnce(&mut PgScanEngine, &mut PgF1ScanHost<'_, 'scan>) -> Result<R, SiftError>,
     ) -> Result<R, SiftError> {
-        let mut state = self.state()?;
-        let F1ScanState { engine, ranges, image } = &mut *state;
+        let bx = self.rs_box;
+        let mut hold = ScanHold::take(bx)?;
+        let F1ScanState { engine, ranges, image } = &mut **hold.state.as_mut().expect("scan state");
         let (dir, segments) = image.as_ref().ok_or_else(|| SiftError::invariant("scan has no directory"))?.parts();
         let range = engine.has_range.then_some(((engine.min_key >> 16) as u32, (engine.max_key >> 16) as u32));
         let mut host = PgF1ScanHost { scan: self, slot, sample, range, segments, dir, ranges };

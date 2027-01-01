@@ -213,13 +213,15 @@ fn scan_open_state_rs(s: &mut SiftTblScan<'_>) -> Result<(), SiftError> {
     s.ndpages = ndpages;
     s.cursor = CSiftTblCursor::default();
     s.rs_box.generation.set(0);
-    let mut state = s.state()?;
+    let mut hold = crate::dml::scan::ScanHold::take(s.rs_box)?;
+    let state = hold.state.as_mut().expect("scan state");
     state.image = Some(image);
     state.engine.open_state(s.nseg as usize, ndpages, s.par.is_some(), nunits, nwbuf_par);
     Ok(())
 }
 fn scan_close_state_rs(s: &mut SiftTblScan<'_>, rescan: bool) -> Result<(), SiftError> {
-    let mut state = s.state()?;
+    let mut hold = crate::dml::scan::ScanHold::take(s.rs_box)?;
+    let state = hold.state.as_mut().expect("scan state");
     let rev = state.engine.reversals;
     if rescan {
         state.engine.rescan_reset();
@@ -227,7 +229,7 @@ fn scan_close_state_rs(s: &mut SiftTblScan<'_>, rescan: bool) -> Result<(), Sift
         state.engine.close_state();
     }
     state.image = None;
-    drop(state);
+    drop(hold);
     let CSiftTblCursor { requests: reqs, comparisons: cmps, transitions: trs, .. } = s.cursor;
     let map_sz = size_of::<CSiftTblSeg>() + (s.nseg.max(0) as usize) * size_of::<CSiftTblScanSeg>();
     let _ = emit_pg_msg(
@@ -264,7 +266,10 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_begin(
             let scan = raw.cast::<SiftTblScan<'_>>();
             let bx = pg_alloc_in(ptr::null_mut(), size_of::<F1ScanRsBox<'_>>(), false)?.cast::<F1ScanRsBox<'_>>();
             let chunk_cx = crate::table::f2::pg::chunk_context(&*raw.cast::<core::mem::MaybeUninit<SiftTblScan<'_>>>());
-            bx.write(F1ScanRsBox { state: RefCell::new(Some(F1ScanState::default())), generation: Default::default() });
+            bx.write(F1ScanRsBox {
+                state: sift_pg_base::backend_cell::StateCell::new(Some(Box::new(F1ScanState::default()))),
+                generation: Default::default(),
+            });
             if let Err(err) = sift_pg_base::host_result!(sift_host_mcxt_register_cb(
                 chunk_cx.as_ptr().cast(),
                 scan_rs_drop_cb,
@@ -273,8 +278,9 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_begin(
                 scan_rs_drop_cb(bx.cast());
                 return Err(err);
             }
-            let state = (*bx).state.get_mut().as_mut().ok_or_else(|| SiftError::invariant("missing scan state"))?;
+            let mut state = (*bx).state.take().ok_or_else(|| SiftError::invariant("missing scan state"))?;
             let rs = ptr::from_mut(&mut state.engine);
+            (*bx).state.replace(Some(state));
             // Initialize all non-null references before borrowing the zeroed descriptor.
             (&raw mut (*scan).rs_box).write(&*bx);
             (&raw mut (*scan).st).write(st);
