@@ -141,11 +141,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_l1_node(
             &mut s.l1_off64,
         )?;
         let entry = if !s.shard_mode {
-            let mut cache = (s.l1_dayindex_src_meta, s.l1_dayindex_src_sec);
-            let e = compute_l1_dayindex_entry(&*nr, Some(&mut cache))?;
-            s.l1_dayindex_src_meta = cache.0;
-            s.l1_dayindex_src_sec = cache.1;
-            e
+            compute_l1_dayindex_entry(nr, &mut s.l1_dayindex_cache)?
         } else {
             sift_f2_cube::l1_dayindex::L1DayIndexEntry::empty()
         };

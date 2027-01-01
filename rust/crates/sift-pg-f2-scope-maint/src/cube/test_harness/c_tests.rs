@@ -173,7 +173,7 @@ unsafe extern "C" fn sift_test_cube_read(bytes: *const u8, len: u32) {
     unsafe {
         rs_void(|| {
             read_cube(|acc, ok| {
-                crate::cube::cubewire::sift_rs_f2a_scube_read_bytes(bytes.cast(), len, acc, true, true, &mut *ok)
+                crate::cube::cubewire::sift_rs_f2a_scube_read_bytes(buffer(bytes, len), acc, true, true, &mut *ok)
             })
         });
     }

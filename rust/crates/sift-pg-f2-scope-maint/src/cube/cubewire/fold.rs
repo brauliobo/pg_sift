@@ -466,17 +466,17 @@ unsafe fn fold_dim_sparse(
 /// `sift_rs_f2a_scube_merge`. Returns `None` if the wire format uses any flag
 /// or shape that requires the general decode+merge path (leaving `dst` untouched).
 pub(crate) unsafe fn scube_fold_bytes_into(
-    p: *const c_char,
-    len: u32,
+    bytes: &[u8],
     dr: &mut SiftScopeCubeAccC,
 ) -> Result<Option<bool>, sift_host::SiftError> {
     unsafe {
+        let len = bytes.len() as u32;
         let hsz = size_of::<SiftScopeCubeHeaderC>() as u32;
         if len < hsz {
             return Ok(None);
         }
         let mut h = SiftScopeCubeHeaderC::default();
-        sift_pg_base::guard::copy_opt(p.cast::<u8>(), ptr::from_mut(&mut h).cast::<u8>(), hsz as usize);
+        sift_pg_base::guard::copy_opt(bytes.as_ptr(), ptr::from_mut(&mut h).cast::<u8>(), hsz as usize);
         let req_flags = SIFT_SCUBE_FLOAT_BITS | SIFT_SCUBE_COLUMNS | SIFT_SCUBE_SPARSE_DIM;
         let forbid_flags = SIFT_SCUBE_COMPACT
             | SIFT_SCUBE_LZ4
@@ -506,7 +506,7 @@ pub(crate) unsafe fn scube_fold_bytes_into(
         {
             return Ok(None);
         }
-        let mut c = WireCursor::new(sift_pg_base::guard::opt_slice(p.add(hsz as usize).cast(), h.raw_len as usize));
+        let mut c = WireCursor::new(&bytes[hsz as usize..]);
         let has_time = c.get_u8() != 0;
         let (time_min, time_max) = fast_get_extrema(&mut c, true);
         let mut tmp_acc: SiftScopeCubeAccC = FromZeros::new_zeroed();

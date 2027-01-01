@@ -60,11 +60,13 @@ pub unsafe fn sift_f2a_refresh_rebuild_cost(
 }
 
 #[inline]
-pub unsafe fn sift_f2a_refresh_set_dirty_out(spec: &SiftScopeBuildSpecC, keys: *mut i64, nkeys: u32) {
+pub unsafe fn sift_f2a_refresh_set_dirty_out(spec: &SiftScopeBuildSpecC, keys: &[i64]) {
     unsafe {
         let sp = &*spec;
-        *sp.dirty_keys_out = keys;
-        *sp.ndirty_keys_out = nkeys;
+        let pg_keys = crate::cube::palloc(keys.len().max(1) * size_of::<i64>(), false).cast::<i64>();
+        sift_pg_base::guard::write_slice(pg_keys, keys);
+        *sp.dirty_keys_out = pg_keys;
+        *sp.ndirty_keys_out = keys.len() as u32;
     }
 }
 
@@ -194,20 +196,18 @@ pub unsafe fn sift_f2a_bld_scope_pool_inline_limit() -> u64 {
 #[inline]
 pub unsafe fn sift_f2a_bld_base_bins_of(
     bin_meas: SiftMeasMaskC,
-    bin_cut: *const [f64; 2],
-    maps: *const c_void,
-    out: *mut SiftScopeBaseBinsC,
+    spec: &SiftBuildSpecSnapC,
+    out: &mut SiftScopeBaseBinsC,
 ) {
     unsafe {
         crate::host::sift_scope_base_bins_of(
             crate::shared::CMeasMask { w: bin_meas.w },
-            bin_cut,
-            maps.cast(),
-            out.cast(),
+            spec.bin_cut_ptr,
+            spec.map_meas.cast(),
+            ptr::from_mut(out).cast(),
         );
     }
 }
-
 #[inline]
 pub unsafe fn sift_f2a_bld_stats_copy(
     vb: &RustScopeBuild,

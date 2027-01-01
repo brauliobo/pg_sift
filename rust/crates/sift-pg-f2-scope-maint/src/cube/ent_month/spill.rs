@@ -121,7 +121,7 @@ impl EmCursor {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: truncated spill cube"));
             }
             let mut ok = false;
-            sift_rs_f2a_scube_read_bytes(self.in_f.rest().as_ptr().cast(), clen, &mut self.cube, true, true, &mut ok)?;
+            sift_rs_f2a_scube_read_bytes(&self.in_f.rest()[..clen as usize], &mut self.cube, true, true, &mut ok)?;
             if !ok {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "entity_month: damaged spill cube"));
             }

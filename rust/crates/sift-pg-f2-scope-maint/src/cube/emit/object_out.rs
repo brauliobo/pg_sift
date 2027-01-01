@@ -68,7 +68,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l2_root(
                 if !rr.from.is_null() { ptr::from_ref(&(&*rr.from).l2) } else { &rr.l2section };
             emit_aligned_block(
                 out,
-                p,
+                sift_pg_base::guard::some_slice(p.cast(), rr.l2block_len as usize),
                 (*sec).get(),
                 src_lo,
                 rr.l2block_len,
@@ -128,7 +128,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
         let mut descs = vec![SiftScopeL1NodeC::default(); total_nodes.max(1)];
         let mut l1_hi = vec![0u32; total_nodes.max(1)];
         let mut l1_dayindex = Vec::with_capacity(total_nodes);
-        let mut di_cache: (*const SiftScopeMetaC, Option<Section<'static>>) = (ptr::null(), None);
+        let mut di_cache = DayIndexCache::default();
         sift_rs_f2a_emit_l0_section(out, &mut dir, &mut nsec, &*em, &mut l0_off64)?;
         let mut s = 0u64;
         sift_rs_f2a_emit_begin_section(out, &mut dir, &mut nsec, SEC_SCOPE_L1, &mut s)?;
@@ -152,7 +152,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
                     &mut l1_hi[idx],
                     &mut l1_off64,
                 )?;
-                l1_dayindex.push(compute_l1_dayindex_entry(&*node_rec, Some(&mut di_cache))?);
+                l1_dayindex.push(compute_l1_dayindex_entry(&*node_rec, &mut di_cache)?);
                 nnodes += 1;
             }
         }

@@ -194,9 +194,7 @@ unsafe fn finish_part_swap_job(
         pfree(job.dirty_part_ids);
         pfree(job.changed);
         if status.is_ok() && !rebuild && sinfo.has_dirty_keys_out {
-            let pg_keys = palloc(keys.len().max(1) * 8, false).cast::<i64>();
-            sift_pg_base::guard::write_slice(pg_keys, keys.as_ref());
-            sift_f2a_refresh_set_dirty_out(spec, pg_keys, nkeys);
+            sift_f2a_refresh_set_dirty_out(spec, keys.as_ref());
         }
         status
     }

@@ -28,7 +28,6 @@ use crate::f2::cube::wire::{
     lz4_decompress_exact, lz4_try_compress, put_leaf_ext_counts, put_leaf_ext_top2, put_mm, put_pod, put_time_counts,
     put_u8, put_var, require_lz4, scope_inner_lz4, wire_mm_len, wire_unzig, wire_unzig128,
 };
-use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;

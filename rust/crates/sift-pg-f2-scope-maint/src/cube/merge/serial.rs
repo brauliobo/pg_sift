@@ -376,7 +376,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     let em = unsafe {
         let p = &mut em;
         p.hdr = m0.hdr;
-        sift_emit_parts(&mut *p, spec_source, jr.parts, jr.nparts);
+        sift_emit_parts(p, spec.source.as_ref(), sift_pg_base::guard::opt_slice(jr.parts, jr.nparts as usize));
         let mut src_has_owners = false;
         if !spec_source.is_null() {
             let mut _np = 0u32;

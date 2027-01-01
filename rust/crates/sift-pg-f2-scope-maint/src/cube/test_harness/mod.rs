@@ -426,14 +426,8 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
             let (st_w, st_r, ok_r) = {
                 let sw = super::cubewire::sift_rs_f2a_scube_write(&mut si, &ab);
                 let mut ok = false;
-                let sr = super::cubewire::dump::sift_rs_f2a_scube_read_bytes(
-                    si.as_ptr().cast(),
-                    si.len() as u32,
-                    &mut back,
-                    rich,
-                    false,
-                    &mut ok,
-                );
+                let sr =
+                    super::cubewire::dump::sift_rs_f2a_scube_read_bytes(si.as_slice(), &mut back, rich, false, &mut ok);
                 (sw, sr, ok)
             };
             t.chk(st_w.is_ok() && st_r.is_ok() && ok_r && back.row_count == ab.row_count, "cube wire roundtrip");

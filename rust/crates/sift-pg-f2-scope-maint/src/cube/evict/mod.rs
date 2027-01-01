@@ -32,7 +32,7 @@ use crate::f2::cube::pool::{sift_rs_f2a_scpool_init_blk, sift_scpool_attach_budg
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
 use crate::f2::cube::{palloc_in, pfree};
 use crate::host::sift_host_current_mcxt;
-use core::ffi::c_char;
+
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -325,14 +325,7 @@ unsafe fn unspill_months(
                 let clen = dir[2 * i + 1];
                 let mut cube = SiftScopeCubeAccC::default();
                 let mut ok = false;
-                sift_rs_f2a_scube_read_bytes(
-                    cubes.as_ptr().add(off).cast::<c_char>(),
-                    clen,
-                    &mut cube,
-                    true,
-                    true,
-                    &mut ok,
-                )?;
+                sift_rs_f2a_scube_read_bytes(&cubes[off..][..clen as usize], &mut cube, true, true, &mut ok)?;
                 if !ok {
                     return Err(crate::err_of(SiftStatus::ErrInvariant, msg));
                 }

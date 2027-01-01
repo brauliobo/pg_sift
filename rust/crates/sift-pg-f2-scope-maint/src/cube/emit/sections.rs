@@ -99,9 +99,9 @@ pub(crate) fn sift_rs_f2a_emit_block(
     out.append(&rebased)?;
     out.append(tail)
 }
-pub(super) unsafe fn emit_aligned_block(
+pub(super) fn emit_aligned_block(
     out: &mut dyn ScopeOut,
-    p: *const c_char,
+    p: Option<&[u8]>,
     sec: Section<'_>,
     off: u64,
     len: u32,
@@ -110,22 +110,12 @@ pub(super) unsafe fn emit_aligned_block(
     nmonths: u32,
     delta: i64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    {
         let aligned = align8_u64(u64::from(len));
-        if p.is_null() && delta == 0 && sec.fits(off, aligned) && out.borrow(sec, off, aligned)? {
+        if p.is_none() && delta == 0 && sec.fits(off, aligned) && out.borrow(sec, off, aligned)? {
             return Ok(());
         }
-        sift_rs_f2a_emit_block(
-            out,
-            sift_pg_base::guard::some_slice(p.cast(), len as usize),
-            sec,
-            off,
-            len,
-            base,
-            cells,
-            nmonths,
-            delta,
-        )
+        sift_rs_f2a_emit_block(out, p, sec, off, len, base, cells, nmonths, delta)
     }
 }
 pub fn sift_emit_relocate_l1_node(d: &mut SiftScopeL1NodeC, old_base: u32, at: u64) {
@@ -283,31 +273,16 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
         Ok(())
     }
 }
-pub unsafe fn sift_emit_parts(em: &mut SiftEmitC, source: *const c_void, parts: *const SiftScopePartMapEntryC, n: u32) {
-    unsafe {
-        let emr = {
-            sift_f2a_phase_visit_emit(2);
-            &mut *em
-        };
-        emr.source = source;
-        emr.parts = parts;
-        if !source.is_null() {
-            let (mut src_nparts, mut src_max_gen, mut _has_owners) = (0u32, 0u64, false);
-            sift_f2a_part_source_info(&*source.cast(), &mut src_nparts, &mut src_max_gen, &mut _has_owners);
-            emr.hdr.nparts = src_nparts;
-            emr.hdr.max_part_gen = src_max_gen;
-        } else {
-            emr.hdr.nparts = n;
-            emr.hdr.max_part_gen = 0;
-        }
-        let parts_s = opt_slice(parts, (n) as usize);
-        for i in 0..n {
-            let pg = parts_s[i as usize].part_gen;
-            if pg > emr.hdr.max_part_gen {
-                emr.hdr.max_part_gen = pg;
-            }
-        }
-    }
+pub(crate) unsafe fn sift_emit_parts(
+    em: &mut SiftEmitC,
+    source: Option<&crate::cube::abi::SiftScopePartSourceC>,
+    parts: &[SiftScopePartMapEntryC],
+) {
+    sift_f2a_phase_visit_emit(2);
+    em.source = source.map_or(ptr::null(), |s| ptr::from_ref(s).cast());
+    em.parts = if parts.is_empty() { ptr::null() } else { parts.as_ptr() };
+    em.hdr.nparts = source.map_or(parts.len() as u32, |s| s.nparts);
+    em.hdr.max_part_gen = parts.iter().map(|p| p.part_gen).fold(source.map_or(0, |s| s.max_gen), u64::max);
 }
 pub(crate) unsafe fn sift_rs_f2a_emit_l1_node(
     out: &mut dyn ScopeOut,
@@ -334,7 +309,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l1_node(
         let at = out.len() - l1_start;
         emit_aligned_block(
             out,
-            nrr.block,
+            sift_pg_base::guard::some_slice(nrr.block.cast(), nrr.block_len as usize),
             sec,
             nrr.block_off,
             nrr.block_len,
@@ -503,7 +478,7 @@ unsafe fn scan_l1_excl_day_bounds(bytes: &[u8]) -> (i32, i32) {
 
 pub(crate) unsafe fn compute_l1_dayindex_entry(
     nr: &SiftKeyNodeRecC,
-    src_cache: Option<&mut (*const SiftScopeMetaC, Option<Section<'static>>)>,
+    src_cache: &mut DayIndexCache,
 ) -> Result<sift_f2_cube::l1_dayindex::L1DayIndexEntry, sift_host::SiftError> {
     use crate::f2::cube::dayblock::sift_scope_day_of;
     use crate::f2::cube::join::block_fits;
@@ -549,16 +524,11 @@ pub(crate) unsafe fn compute_l1_dayindex_entry(
     if !nr.from.is_null() {
         let from_meta = nr.from.cast::<SiftScopeMetaC>();
         let meta = unsafe { &*from_meta };
-        let sec = match src_cache {
-            Some(cache) if cache.0 == from_meta => cache.1,
-            Some(cache) => {
-                let section = crate::cube::native_v3_read::open_l1_dayindex(meta)?;
-                // SAFETY: the source stays open until the last node using this cache is emitted.
-                *cache = (from_meta, section.map(|sec| unsafe { sec.unbound() }));
-                section
-            }
-            None => crate::cube::native_v3_read::open_l1_dayindex(meta)?,
-        };
+        if src_cache.meta != from_meta {
+            let section = crate::cube::native_v3_read::open_l1_dayindex(meta)?;
+            *src_cache = DayIndexCache { meta: from_meta, section: section.map(|sec| unsafe { sec.unbound() }) };
+        }
+        let sec = src_cache.section;
         if let Some(di_sec) = sec
             && d.node_id < meta.hdr.nl1_nodes
         {
@@ -569,4 +539,10 @@ pub(crate) unsafe fn compute_l1_dayindex_entry(
         }
     }
     Ok(l1_dayindex_conservative_entry(has_live, has_excl))
+}
+
+#[derive(Default, Debug)]
+pub(crate) struct DayIndexCache {
+    meta: *const SiftScopeMetaC,
+    section: Option<Section<'static>>,
 }

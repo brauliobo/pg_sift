@@ -307,7 +307,7 @@ unsafe fn merge_time(
                 };
                 let mut part: SiftScopeCubeAccC = FromZeros::new_zeroed();
                 let mut ok = false;
-                status = sift_rs_f2a_scube_read_bytes(bytes.as_ptr().cast(), cell.len, &mut part, true, true, &mut ok);
+                status = sift_rs_f2a_scube_read_bytes(&bytes, &mut part, true, true, &mut ok);
                 drop(bytes);
                 if !status.is_ok() {
                     break;

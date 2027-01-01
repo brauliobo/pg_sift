@@ -63,9 +63,9 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
             let em_sec = &mr.entity_month;
             let cube_off = cube_offset(hdr, e)?;
             let cube_len = u64::from(e.cube_len);
-            let mut process_bytes = |bytes: *const c_char| -> Result<(), SiftError> {
+            let mut process_bytes = |bytes: &[u8]| -> Result<(), SiftError> {
                 if any {
-                    if let Some(folded_ok) = scube_fold_bytes_into(bytes, e.cube_len, &mut *out)? {
+                    if let Some(folded_ok) = scube_fold_bytes_into(bytes, &mut *out)? {
                         if !folded_ok {
                             return Err(damaged_cube());
                         }
@@ -75,7 +75,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
                 }
                 let mut c = SiftScopeCubeAccC::default();
                 let mut rok = false;
-                sift_rs_f2a_scube_read_bytes(bytes, e.cube_len, &mut c, true, true, &mut rok)?;
+                sift_rs_f2a_scube_read_bytes(bytes, &mut c, true, true, &mut rok)?;
                 if !rok {
                     return Err(damaged_cube());
                 }
@@ -88,7 +88,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
                 Ok(())
             };
             if em_sec.get().memory().is_some() {
-                process_bytes(em_sec.get().view(cube_off, u64::from(cube_len))?.as_ptr().cast())?;
+                process_bytes(&em_sec.get().view(cube_off, cube_len)?)?;
             } else {
                 let mut fallback_buf = Vec::new();
                 EM_CUBE_SCRATCH.with(|cell| {
@@ -99,7 +99,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
                     };
                     buf.resize(e.cube_len as usize, 0);
                     em_sec.get().read_slice(cube_off, &mut buf[..cube_len as usize])?;
-                    process_bytes(buf.as_ptr().cast::<c_char>())
+                    process_bytes(buf)
                 })?;
             }
             Ok(true)
@@ -146,8 +146,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
         let mut nmeas = 0u16;
         let mut ok = false;
         let st = sift_rs_f2a_scube_read_leaf_nn(
-            bytes.as_ptr().cast(),
-            er.cube_len,
+            bytes,
             meas_mask,
             &mut row_count,
             &mut nnull,

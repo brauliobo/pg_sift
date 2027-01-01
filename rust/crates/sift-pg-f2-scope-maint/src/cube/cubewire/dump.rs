@@ -30,16 +30,14 @@ pub unsafe fn sift_rs_f2a_scube_read_needs(
     unsafe { sift_rs_f2a_scube_read_ext(None, s, off, len, need, a, ok_out) }
 }
 pub unsafe fn sift_rs_f2a_scube_read_bytes(
-    p: *const c_char,
-    len: u32,
+    bytes: &[u8],
     a: &mut SiftScopeCubeAccC,
     distinct: bool,
     dim_bins: bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let sl = if len == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) };
-        let cube = scube_read_slice(sl, distinct, dim_bins)?;
+        let cube = scube_read_slice(bytes, distinct, dim_bins)?;
         *ok_out = cube.is_some();
         if let Some(cube) = cube {
             *a = cube.into_inner();
@@ -92,8 +90,7 @@ fn get_leaf_nn(
     !c.bad
 }
 pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
-    p: *const c_char,
-    len: u32,
+    bytes: &[u8],
     meas_mask: SiftMeasMaskC,
     row_count_out: &mut u64,
     nnull_out: &mut [u64],
@@ -102,7 +99,8 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let sec = Section::from(sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize));
+        let len = bytes.len() as u32;
+        let sec = Section::from(bytes);
         let (mut h, mut hlen) = (SiftScopeCubeHeaderC::default(), 0u32);
         let hdr_ok = (scube_read_header_inner(sec, 0, len, &mut h, &mut hlen))?;
         if !hdr_ok {
@@ -117,13 +115,7 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
         let zflags_out = sift_pg_base::guard::opt_slice_mut(zflags_out, usize::from(h.nleaf_aggs));
         if (h.flags & SIFT_SCUBE_LZ4) == 0 {
             let ok = h.comp_len == h.raw_len
-                && get_leaf_nn(
-                    sift_pg_base::guard::opt_slice(p.add(hlen as usize).cast(), h.raw_len as usize),
-                    &h,
-                    meas_mask,
-                    nnull_out,
-                    zflags_out,
-                );
+                && get_leaf_nn(&bytes[hlen as usize..][..h.raw_len as usize], &h, meas_mask, nnull_out, zflags_out);
             *ok_out = ok;
             return Ok(());
         }
@@ -133,7 +125,7 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
         }
         require_lz4()?;
         let mut raw = vec![0u8; h.raw_len as usize];
-        let src = sift_pg_base::guard::opt_slice(p.add(hlen as usize).cast::<u8>(), h.comp_len as usize);
+        let src = &bytes[hlen as usize..][..h.comp_len as usize];
         let ok = lz4_decompress_exact(src, &mut raw) && get_leaf_nn(&raw, &h, meas_mask, nnull_out, zflags_out);
         *ok_out = ok;
         Ok(())

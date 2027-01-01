@@ -179,7 +179,7 @@ unsafe fn view_read_cube_from_block(
         let bytes = block.view(u64::from(off), u64::from(len))?;
         let mut c = SiftScopeCubeAccC::default();
         let mut ok = false;
-        let res = sift_rs_f2a_scube_read_bytes(bytes.as_ptr().cast(), len, &mut c, true, true, &mut ok);
+        let res = sift_rs_f2a_scube_read_bytes(&bytes, &mut c, true, true, &mut ok);
         res?;
         if !ok {
             return Err(crate::err_of(SiftStatus::ErrInvariant, err_msg));

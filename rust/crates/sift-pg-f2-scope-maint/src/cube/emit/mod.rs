@@ -31,7 +31,6 @@ use crate::f2::cube::route_parts::{
 };
 use crate::f2::cube::topk::sift_hdr_rings;
 use crate::f2::cube::wire::{put_var, wire_zig};
-use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -328,3 +327,5 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
         Ok(())
     }
 }
+
+pub(crate) use sections::DayIndexCache;

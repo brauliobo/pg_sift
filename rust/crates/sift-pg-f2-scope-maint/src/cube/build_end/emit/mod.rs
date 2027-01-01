@@ -52,7 +52,7 @@ unsafe fn build_end_emit(
                         bin_meas = mm_and(bin_meas, mm_low_bits(u32::from(lm.entry[0].avg_slot)));
                     }
                 }
-                sift_f2a_bld_base_bins_of(bin_meas, sp.bin_cut_ptr, sp.map_meas, &raw mut base_bins);
+                sift_f2a_bld_base_bins_of(bin_meas, &sp, &mut base_bins);
                 let bb = &base_bins;
                 p.base_bins = if mm_any(bb.bin_meas) { (&raw const base_bins).cast::<c_void>() } else { ptr::null() };
                 p.list_meas = sp.list_meas;
@@ -69,7 +69,11 @@ unsafe fn build_end_emit(
                 p.hdr.member_leaf = sp.member_leaf;
                 p.hdr.time_leaf = sp.time_leaf;
                 p.hdr.topk = u16::from(sp.topk);
-                sift_emit_parts(&mut *p, sp.source, b.parts, b.nparts);
+                sift_emit_parts(
+                    p,
+                    sp.source.cast::<crate::cube::abi::SiftScopePartSourceC>().as_ref(),
+                    sift_pg_base::guard::opt_slice(b.parts, b.nparts as usize),
+                );
                 p.hdr.total_granules = u64::from(b.total_granules);
                 p.hdr.schema_hash = sp.schema_hash;
                 p.hdr.meta_epoch = sp.meta_epoch;

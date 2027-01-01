@@ -22,7 +22,6 @@ use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_close};
 use crate::host::sift_host_current_mcxt;
 use core::cell::RefCell;
 use core::cmp::Ordering;
-use core::ffi::c_char;
 use core::mem::size_of;
 use sift_abi::SiftStatus;
 use sift_host::SiftError;
