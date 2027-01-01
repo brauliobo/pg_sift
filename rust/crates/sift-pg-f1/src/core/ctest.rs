@@ -85,10 +85,12 @@ fn ctest_chain(t: &mut SiftCTestC) {
     t.chain_bmax = bmax;
 }
 fn ctest_keys(t: &mut SiftCTestC, ks: &mut [i64], negate: bool) {
+    if ks.is_empty() {
+        t.kind = if negate { COL_TEST_NON_NULL } else { COL_TEST_NONE };
+        return;
+    }
     let n = ks.len();
-    let m = if n == 0 {
-        0
-    } else if !ks.windows(2).all(|w| w[0] < w[1]) {
+    let m = if !ks.windows(2).all(|w| w[0] < w[1]) {
         ks.sort_unstable();
         let mut out = 0usize;
         for i in 0..n {
@@ -101,9 +103,7 @@ fn ctest_keys(t: &mut SiftCTestC, ks: &mut [i64], negate: bool) {
     } else {
         n
     };
-    if m == 0 {
-        t.kind = if negate { COL_TEST_NON_NULL } else { COL_TEST_NONE };
-    } else if m == 1 {
+    if m == 1 {
         let k0 = ks[0];
         ctest_range(t, k0, k0);
         t.kind = if negate { COL_TEST_NOT_RANGE } else { COL_TEST_RANGE };

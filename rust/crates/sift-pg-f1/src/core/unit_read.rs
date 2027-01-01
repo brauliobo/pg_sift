@@ -65,55 +65,56 @@ fn unit_parse_chunks(
 }
 fn unit_parse_inner(raw: &[u8], len: u32, schema: &SiftColSchema, vr: &mut SiftCUnitViewC, chunks: bool) -> bool {
     unsafe {
-        let rec = raw.as_ptr();
-        let avail = raw.len() as u32;
-        if avail > len || ((rec as usize) & 7) != 0 {
+        if raw.len() < 24 || raw.len() > len as usize {
             return false;
         }
-        if avail >= 24 {
+        let avail = raw.len() as u32;
+        let rec = raw.as_ptr();
+        if ((rec as usize) & 7) != 0 {
+            return false;
+        }
+        if raw.starts_with(&COLK_MAGIC.to_le_bytes()) {
             let mut head = [0u32; 6];
             for (i, h) in head.iter_mut().enumerate() {
                 *h = u32::from_le_bytes([raw[4 * i], raw[4 * i + 1], raw[4 * i + 2], raw[4 * i + 3]]);
             }
-            if head[0] == COLK_MAGIC {
-                sift_pg_base::zero::zero_slice(core::ptr::from_mut(vr), 1);
-                vr.rec = rec;
-                vr.len = len;
-                vr.schema = schema;
-                vr.nrows = head[1];
-                let nrows = head[1];
-                let np = head[2];
-                let bw = [head[3] & 0xFF, (head[3] >> 8) & 0xFF, (head[3] >> 16) & 0xFF];
-                if nrows > SIFT_COL_UNIT_MAX_ROWS
-                    || np > nrows
-                    || (np == 0) != (nrows == 0)
-                    || bw[0] > 32
-                    || bw[1] > 32
-                    || bw[2] > 16
-                    || (head[3] >> 24) > (COLK_TABFIRST >> 24)
-                    || head[5] < head[4]
-                {
-                    return false;
-                }
-                let mut pos = keyed_dir_bytes(nrows, np, bw);
-                if (head[3] & COLK_TABFIRST) != 0 {
-                    vr.kbody_end = (pos - 24) as u32;
-                    pos = 24;
-                }
-                if pos > u64::from(avail) {
-                    return false;
-                }
-                vr.keyed = true;
-                vr.npages = np;
-                vr.kdir = rec.add(24);
-                vr.kwidths = head[3];
-                vr.kblk0 = head[4];
-                vr.kblk1 = head[5];
-                if !unit_parse_chunks(raw, len, schema, vr, chunks, pos) {
-                    return false;
-                }
-                return !chunks || ((vr.kbody_at == 0 || vr.kbody_here) && keyed_decode(vr, avail));
+            sift_pg_base::zero::zero_slice(core::ptr::from_mut(vr), 1);
+            vr.rec = rec;
+            vr.len = len;
+            vr.schema = schema;
+            vr.nrows = head[1];
+            let nrows = head[1];
+            let np = head[2];
+            let bw = [head[3] & 0xFF, (head[3] >> 8) & 0xFF, (head[3] >> 16) & 0xFF];
+            if nrows > SIFT_COL_UNIT_MAX_ROWS
+                || np > nrows
+                || (np == 0) != (nrows == 0)
+                || bw[0] > 32
+                || bw[1] > 32
+                || bw[2] > 16
+                || (head[3] >> 24) > (COLK_TABFIRST >> 24)
+                || head[5] < head[4]
+            {
+                return false;
             }
+            let mut pos = keyed_dir_bytes(nrows, np, bw);
+            if (head[3] & COLK_TABFIRST) != 0 {
+                vr.kbody_end = (pos - 24) as u32;
+                pos = 24;
+            }
+            if pos > u64::from(avail) {
+                return false;
+            }
+            vr.keyed = true;
+            vr.npages = np;
+            vr.kdir = rec.add(24);
+            vr.kwidths = head[3];
+            vr.kblk0 = head[4];
+            vr.kblk1 = head[5];
+            if !unit_parse_chunks(raw, len, schema, vr, chunks, pos) {
+                return false;
+            }
+            return !chunks || ((vr.kbody_at == 0 || vr.kbody_here) && keyed_decode(vr, avail));
         }
         if (avail as usize) < UNIT_HEAD {
             return false;
