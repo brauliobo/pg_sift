@@ -186,7 +186,6 @@ typedef struct {
 	uint32_t (*tids_below)(const sift_tid *t, uint32_t n, uint64_t lim);
 	void (*om_scan)(const uint64_t *om, uint32_t nwords, uint32_t *count, uint32_t *maxbit);
 } sift_kernels;
-enum { SIFT_VOP_AND, SIFT_VOP_OR };
 extern const sift_kernels sift_kern_scalar, sift_kern_avx2, sift_kern_avx512, sift_kern_neon;
 extern const sift_kernels *sift_k;
 #define SIFT_KERN_SLOTS		(SIFT_OFFMASK_WORDS * 64)
