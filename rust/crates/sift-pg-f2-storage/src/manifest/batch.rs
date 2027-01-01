@@ -1,5 +1,6 @@
 //! The new part list of one partition, written page by page before it takes the place of the stored one.
 
+use crate::manifest::mf::state::RelListPages;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr;
@@ -12,14 +13,13 @@ use sift_f2_manifest::partlist_stream::collect_partlist_blocks_with;
 use sift_f2_manifest::wire::{
     SIFT_PARTLIST_CAP, SiftColDeltaAnchor, SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry,
 };
-use sift_f2_wire::page::{BLCKSZ, SiftPageType};
 use sift_host::{BlockNo, SiftError};
 
 use super::CSiftExtent;
 use crate::guard::opt_slice;
 use crate::manifest::fsm::rt_release::{release_unpublished_quiet, single_blocks};
 use crate::manifest::mf::io::{
-    CSiftManifestEdit, MfChange, MfCreated, MfTree, SIFT_PARTENTRY_HAS_COL_DELTA, is_tail_backed, read_image_inner,
+    CSiftManifestEdit, MfChange, MfCreated, MfTree, SIFT_PARTENTRY_HAS_COL_DELTA, is_tail_backed,
     sift_mf_pg_dv_stream_len_try, sift_mf_pg_gate_try, sift_mf_pg_phase_visit, sift_mf_pg_rs_own_try,
     sift_mf_pg_rs_owned_drop, sift_owner_stats, take_meta_page, write_image_inner,
 };
@@ -82,10 +82,8 @@ impl<'rel> ManifestBatch<'rel> {
             return Ok(false);
         }
         sift_mf_pg_phase_visit(10);
-        let mut read = |blk: BlockNo, kind: SiftPageType, magic: u32, g: u64, part: u32, page: &mut [u8; BLCKSZ]| {
-            read_image_inner(rel, blk.as_u32(), kind as u16, magic, g, part, page)
-        };
-        let (blocks, descriptors) = collect_partlist_blocks_with(&before, rel_nblocks(rel)? as usize, &mut read)?;
+        let (blocks, descriptors) =
+            collect_partlist_blocks_with(&before, rel_nblocks(rel)? as usize, &mut RelListPages(rel))?;
         // SAFETY: only this process uses its counters.
         unsafe {
             sift_owner_stats.list_pages += blocks.len() as u64;

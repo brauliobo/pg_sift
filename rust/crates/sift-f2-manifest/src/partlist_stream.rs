@@ -31,6 +31,34 @@ use crate::wire::{
 pub(crate) type PageReadFn<'a> =
     &'a mut dyn FnMut(BlockNo, SiftPageType, u32, u64, u32, &mut [u8; BLCKSZ]) -> Result<(), SiftError>;
 
+/// The pages of the part lists and of the part directory of one relation. The public readers take their pages from one,
+/// so that the errors they return can name the relation.
+pub trait ListPages {
+    /// Copies a page of the expected kind and owner into `page`.
+    fn read(
+        &mut self,
+        blk: BlockNo,
+        kind: SiftPageType,
+        magic: u32,
+        generation: u64,
+        part_id: u32,
+        page: &mut [u8; BLCKSZ],
+    ) -> Result<(), SiftError>;
+
+    /// Completes the error of a reader with the relation of these pages.
+    fn named<T>(&self, found: Result<T, SiftError>) -> Result<T, SiftError>;
+}
+
+fn through<T>(
+    pages: &mut impl ListPages,
+    reader: impl FnOnce(PageReadFn<'_>) -> Result<T, SiftError>,
+) -> Result<T, SiftError> {
+    let found = reader(&mut |blk, kind, magic, generation, part_id, page| {
+        pages.read(blk, kind, magic, generation, part_id, page)
+    });
+    pages.named(found)
+}
+
 /// Gets the parts of a list one after another; `Break` ends the read.
 pub type PartVisitFn<'a> = &'a mut dyn FnMut(&SiftPartDesc) -> Result<ControlFlow<()>, SiftError>;
 
@@ -69,6 +97,13 @@ fn decode_delta_sections(payload: &[u8], dh: &SiftPartListDeltaHdr) -> Result<De
 
 /// Peeks the head `PLST` page of `entry` via `read_page` (`sift_mf_peek_head`).
 pub fn peek_partlist_head_with(
+    entry: &SiftPartitionEntry,
+    pages: &mut impl ListPages,
+) -> Result<(u16, SiftColDeltaAnchor, usize, u64), SiftError> {
+    through(pages, |read_page| peek_partlist_head(entry, read_page))
+}
+
+fn peek_partlist_head(
     entry: &SiftPartitionEntry,
     read_page: PageReadFn<'_>,
 ) -> Result<(u16, SiftColDeltaAnchor, usize, u64), SiftError> {
@@ -118,6 +153,14 @@ fn step_partlist_page(
 
 /// Collects all `PLST` block numbers in `entry`'s chain (`partlist.c:retire_list`).
 pub fn collect_partlist_blocks_with(
+    entry: &SiftPartitionEntry,
+    max_pages: usize,
+    pages: &mut impl ListPages,
+) -> Result<(Vec<BlockNo>, u64), SiftError> {
+    through(pages, |read_page| collect_partlist_blocks(entry, max_pages, read_page))
+}
+
+fn collect_partlist_blocks(
     entry: &SiftPartitionEntry,
     max_pages: usize,
     read_page: PageReadFn<'_>,
@@ -179,6 +222,16 @@ fn absorb_delta(
 /// Memory is bounded by the depth of the delta chain, not by the number of parts. The visitor may stop early;
 /// the pages it did not need are then neither read nor checked.
 pub fn visit_partlist_with(
+    entry: &SiftPartitionEntry,
+    rel_nblocks: u32,
+    page_budget: Option<usize>,
+    pages: &mut impl ListPages,
+    visit: PartVisitFn<'_>,
+) -> Result<PartListPages, SiftError> {
+    through(pages, |read_page| visit_partlist(entry, rel_nblocks, page_budget, read_page, visit))
+}
+
+pub(crate) fn visit_partlist(
     entry: &SiftPartitionEntry,
     rel_nblocks: u32,
     mut page_budget: Option<usize>,
@@ -416,6 +469,15 @@ pub fn find_key_at_with(
     root_blk: BlockNo,
     root_level: u16,
     key: Option<&BoundBytes>,
+    pages: &mut impl ListPages,
+) -> Result<(SiftPartitionEntry, usize), SiftError> {
+    through(pages, |read_page| find_key_at(root_blk, root_level, key, read_page))
+}
+
+fn find_key_at(
+    root_blk: BlockNo,
+    root_level: u16,
+    key: Option<&BoundBytes>,
     read_page: PageReadFn<'_>,
 ) -> Result<(SiftPartitionEntry, usize), SiftError> {
     let mut blk = root_blk;
@@ -440,6 +502,15 @@ pub fn find_key_at_with(
 /// Reads the leaf holding `lo` from `lo` onward (`tree_io.c:read_leaf_from`).
 /// Returns `(entries, pages_read, path_hi)`.
 pub fn read_leaf_from_with(
+    root_blk: BlockNo,
+    root_level: u16,
+    lo: &BoundBytes,
+    pages: &mut impl ListPages,
+) -> Result<(Vec<SiftPartitionEntry>, usize, BlockNo), SiftError> {
+    through(pages, |read_page| read_leaf_from(root_blk, root_level, lo, read_page))
+}
+
+fn read_leaf_from(
     root_blk: BlockNo,
     root_level: u16,
     lo: &BoundBytes,
@@ -473,6 +544,18 @@ pub type EntryVisitor<'a> = &'a mut dyn FnMut(&SiftPartitionEntry) -> Result<(),
 /// while verifying interior pack-count invariants (`tree_io.c:sift_mf_collect_range`).
 /// Returns how many pages it read.
 pub fn visit_range_with(
+    blk: BlockNo,
+    level: u16,
+    lo: Option<&BoundBytes>,
+    hi: Option<&BoundBytes>,
+    pack_only: bool,
+    pages: &mut impl ListPages,
+    visit: EntryVisitor<'_>,
+) -> Result<usize, SiftError> {
+    through(pages, |read_page| visit_range(blk, level, lo, hi, pack_only, read_page, visit))
+}
+
+fn visit_range(
     blk: BlockNo,
     level: u16,
     lo: Option<&BoundBytes>,
@@ -547,6 +630,15 @@ fn visit_range_rec(
 
 /// Checks whether packing is due from the root `PDIR` page (`tree_io.c:sift_manifest_pack_due`).
 pub fn pack_due_with(
+    compat_flags: u64,
+    root_blk: BlockNo,
+    root_level: u16,
+    pages: &mut impl ListPages,
+) -> Result<(bool, usize), SiftError> {
+    through(pages, |read_page| pack_due(compat_flags, root_blk, root_level, read_page))
+}
+
+fn pack_due(
     compat_flags: u64,
     root_blk: BlockNo,
     root_level: u16,

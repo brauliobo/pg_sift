@@ -15,6 +15,7 @@ use crate::manifest::mf::io::{
 };
 use crate::manifest::mf::rt_parts::read_scopes_inner;
 use crate::manifest::mf::rt_tail::part_tail_read_captured_inner;
+use crate::manifest::mf::state::RelListPages;
 use crate::manifest::ops::{sift_rs_mf_leaf_search, sift_rs_mf_validate_dir_page};
 use crate::manifest::pg_io::{pg_call_res, pg_check_interrupts, sift_f2_pg_buf_page, sift_f2_pg_col_meta_read_try};
 use core::cell::Cell;
@@ -27,7 +28,7 @@ use sift_f2_manifest::partlist_stream::{
 };
 use sift_f2_manifest::tree_tail::{PartDirTreeState, match_partdir_range};
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftManifestScopeRef, SiftPartitionEntry};
-use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
+use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::{BlockNo, SiftError};
 use sift_pg_base::pg::{HeldHeavyLock, LockMode, PartLock};
 sift_pg_base::pg_backend_local! {
@@ -161,11 +162,8 @@ pub fn find_key_at_inner(
     meta: &SiftColMetaPageData,
     key: Option<&BoundBytes>,
 ) -> Result<(SiftPartitionEntry, i32), SiftError> {
-    let mut reader = |blk: BlockNo, pt: SiftPageType, magic: u32, g: u64, pid: u32, buf: &mut [u8; BLCKSZ]| {
-        read_image_inner(rel, blk.as_u32(), pt as u16, magic, g, pid, buf)
-    };
     let (entry, pages) =
-        find_key_at_with(BlockNo::new(meta.partdir_root_blk), meta.partdir_level as u16, key, &mut reader)?;
+        find_key_at_with(BlockNo::new(meta.partdir_root_blk), meta.partdir_level as u16, key, &mut RelListPages(rel))?;
     #[cfg(feature = "testing")]
     unsafe {
         sift_test_manifest_dir_visits += pages as u64
@@ -182,10 +180,7 @@ pub fn visit_range_inner(
     pack_only: bool,
     visit: EntryVisitor<'_>,
 ) -> Result<i32, SiftError> {
-    let mut reader = |blk: BlockNo, pt: SiftPageType, magic: u32, g: u64, pid: u32, buf: &mut [u8; BLCKSZ]| {
-        read_image_inner(rel, blk.as_u32(), pt as u16, magic, g, pid, buf)
-    };
-    let pages = visit_range_with(BlockNo::new(root_blk), root_level, lo, hi, pack_only, &mut reader, visit)?;
+    let pages = visit_range_with(BlockNo::new(root_blk), root_level, lo, hi, pack_only, &mut RelListPages(rel), visit)?;
     #[cfg(feature = "testing")]
     unsafe {
         sift_test_manifest_dir_visits += pages as u64
@@ -282,14 +277,11 @@ pub unsafe extern "C" fn sift_rs_manifest_read_range_impl(
 pub(crate) fn manifest_pack_due_inner(rel: &sift_abi::HostRel) -> Result<bool, SiftError> {
     let guard = StructReadGuard::begin(rel)?;
     let meta = mf_read_meta_inner(guard.as_ref(), None)?;
-    let mut reader = |blk: BlockNo, pt: SiftPageType, magic: u32, g: u64, pid: u32, buf: &mut [u8; BLCKSZ]| {
-        read_image_inner(rel, blk.as_u32(), pt as u16, magic, g, pid, buf)
-    };
     let (due, visited) = pack_due_with(
         meta.common.compat_flags,
         BlockNo::new(meta.partdir_root_blk),
         meta.partdir_level as u16,
-        &mut reader,
+        &mut RelListPages(rel),
     )?;
     #[cfg(feature = "testing")]
     unsafe {
@@ -305,11 +297,12 @@ pub(crate) fn read_leaf_from_inner(rel: &sift_abi::HostRel, lo: *const u8) -> Re
     let guard = StructReadGuard::begin(rel)?;
     let meta = mf_read_meta_inner(guard.as_ref(), None)?;
     let lo_b = unsafe { &*lo.cast::<BoundBytes>() };
-    let mut reader = |blk: BlockNo, pt: SiftPageType, magic: u32, g: u64, pid: u32, buf: &mut [u8; BLCKSZ]| {
-        read_image_inner(rel, blk.as_u32(), pt as u16, magic, g, pid, buf)
-    };
-    let (entries, pages, path_hi) =
-        read_leaf_from_with(BlockNo::new(meta.partdir_root_blk), meta.partdir_level as u16, lo_b, &mut reader)?;
+    let (entries, pages, path_hi) = read_leaf_from_with(
+        BlockNo::new(meta.partdir_root_blk),
+        meta.partdir_level as u16,
+        lo_b,
+        &mut RelListPages(rel),
+    )?;
     #[cfg(feature = "testing")]
     unsafe {
         sift_test_manifest_dir_visits += pages as u64

@@ -31,6 +31,7 @@ use sift_f2_manifest::tree_tail::{eval_widen_l0_bounds, summarize_plan_tail_stat
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftL0Bounds, SiftPartitionEntry};
 use sift_f2_wire::page::{BLCKSZ, PgPageHeader, page_sum_ok};
 use sift_host::SiftError;
+use sift_pg_base::pg::OnRelation as _;
 use sift_pg_table::types::CSiftPlanSnapshot as SiftPlanSnapshot;
 fn serialization_err(msg: String, hint: &str) -> SiftError {
     if hint.is_empty() {
@@ -170,8 +171,9 @@ pub fn part_tail_read_chain_at_inner(
     part_gen: u64,
     out: &mut CSiftPartTailView,
 ) -> Result<bool, SiftError> {
+    let rel = unsafe { &*read.rel };
     if sift_f2_pg_recovery() && snap_manifest_ver != 0 {
-        part_tail_read_captured_inner(unsafe { &*read.rel }, entry, snap_manifest_ver, out)?;
+        part_tail_read_captured_inner(rel, entry, snap_manifest_ver, out)?;
         return Ok(true);
     }
     let cur_ver = mf_read_meta_inner(read, None)?.manifest_version;
@@ -183,14 +185,14 @@ pub fn part_tail_read_chain_at_inner(
         }
         if mv == 2 {
             let rel_h = sift_host::RelHandle::from_raw(read.rel);
-            let found = part_list_contains_gen_via(&CAbiHost, rel_h, &now, part_gen)?;
+            let found = part_list_contains_gen_via(&CAbiHost, rel_h, &now, part_gen).on_relation(rel)?;
             if !found {
                 return Ok(false);
             }
         }
         *entry = now;
     }
-    part_tail_read_captured_inner(unsafe { &*read.rel }, entry, snap_manifest_ver, out)?;
+    part_tail_read_captured_inner(rel, entry, snap_manifest_ver, out)?;
     Ok(true)
 }
 pub unsafe fn sift_part_tail_read_chain_at(

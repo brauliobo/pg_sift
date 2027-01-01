@@ -11,6 +11,7 @@ TESTING_REGRESS += quarantine/hints
 TESTING_REGRESS += quarantine/inject
 TESTING_REGRESS += quarantine/join
 TESTING_REGRESS += quarantine/journal_reindex
+TESTING_REGRESS += quarantine/list_head
 TESTING_REGRESS += quarantine/lookup_preagg
 TESTING_REGRESS += quarantine/parallel
 TESTING_REGRESS += quarantine/partitions

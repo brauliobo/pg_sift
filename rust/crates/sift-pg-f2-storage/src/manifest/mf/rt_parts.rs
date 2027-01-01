@@ -16,6 +16,7 @@ use crate::manifest::mf::io::{
     sift_mf_pg_store_open_meta_try, sift_owner_stats,
 };
 use crate::manifest::mf::rt_read::sift_struct_read_active;
+use crate::manifest::mf::state::RelListPages;
 use crate::manifest::ops::sift_rs_mf_partlist_anchor;
 use crate::manifest::owners_batch::{CRsSourceState, sift_rs_mf_source_next};
 use crate::manifest::pg_io::{pg_call_res, rel_nblocks, sift_f2_pg_note_block0_x};
@@ -27,8 +28,8 @@ use sift_f2_manifest::partlist_stream::{PartListPages, PartVisitFn, peek_partlis
 use sift_f2_manifest::wire::{
     SiftColDeltaAnchor, SiftColMetaPageData, SiftManifestScopeRef, SiftPartDesc, SiftPartitionEntry, SiftTierPartRef,
 };
-use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
-use sift_host::{BlockNo, SiftError};
+use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
+use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::xact;
@@ -45,10 +46,7 @@ pub(crate) fn visit_list(
             sift_test_manifest_partlist_reads += 1;
         }
         let nb = rel_nblocks(rel)?;
-        let mut reader = |blk: BlockNo, pt: SiftPageType, magic: u32, g: u64, pid: u32, buf: &mut [u8; BLCKSZ]| {
-            read_image_inner(rel, blk.as_u32(), pt as u16, magic, g, pid, buf)
-        };
-        let res = visit_partlist_with(entry, nb, page_budget, &mut reader, visit)?;
+        let res = visit_partlist_with(entry, nb, page_budget, &mut RelListPages(rel), visit)?;
         sift_owner_stats.list_pages += res.pages_read as u64;
         sift_owner_stats.descriptors += res.descriptors_read;
         Ok(res)
@@ -182,10 +180,7 @@ pub fn peek_head_inner(
     rel: &sift_abi::HostRel,
     entry: &SiftPartitionEntry,
 ) -> Result<(u16, SiftColDeltaAnchor, i32), SiftError> {
-    let mut reader = |blk: BlockNo, pt: SiftPageType, magic: u32, g: u64, pid: u32, buf: &mut [u8; BLCKSZ]| {
-        read_image_inner(rel, blk.as_u32(), pt as u16, magic, g, pid, buf)
-    };
-    let (depth, anchor, pages, descs) = peek_partlist_head_with(entry, &mut reader)?;
+    let (depth, anchor, pages, descs) = peek_partlist_head_with(entry, &mut RelListPages(rel))?;
     unsafe {
         sift_owner_stats.list_pages += pages as u64;
         sift_owner_stats.descriptors += descs;

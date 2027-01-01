@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::ops::ControlFlow;
 
 use sift_f2_manifest::partlist::{format_partlist_checkpoint_page, format_partlist_delta_page};
-use sift_f2_manifest::partlist_stream::{PartListPages, visit_partlist_with};
+use sift_f2_manifest::partlist_stream::{ListPages, PartListPages, visit_partlist_with};
 use sift_f2_manifest::wire::{SIFT_PARTLIST_CAP, SIFT_PARTLIST_DELTA_MAX_DEPTH, SiftPartDesc, SiftPartitionEntry};
-use sift_f2_wire::page::BLCKSZ;
+use sift_f2_wire::page::{BLCKSZ, SiftPageType};
 use sift_host::{BlockNo, SiftError};
 
 const PART_ID: u64 = 7;
@@ -17,6 +17,25 @@ struct List {
     pages: HashMap<u32, [u8; BLCKSZ]>,
     entry: SiftPartitionEntry,
     depth: u16,
+}
+
+impl ListPages for &List {
+    fn read(
+        &mut self,
+        blk: BlockNo,
+        _: SiftPageType,
+        _: u32,
+        _: u64,
+        _: u32,
+        page: &mut [u8; BLCKSZ],
+    ) -> Result<(), SiftError> {
+        *page = self.pages[&blk.as_u32()];
+        Ok(())
+    }
+
+    fn named<T>(&self, found: Result<T, SiftError>) -> Result<T, SiftError> {
+        found.map_err(|error| error.with_hint("the list of the test"))
+    }
 }
 
 impl List {
@@ -64,19 +83,10 @@ impl List {
 
     fn visit(&self, limit: usize) -> Result<(Vec<SiftPartDesc>, PartListPages), SiftError> {
         let mut parts = Vec::new();
-        let read = visit_partlist_with(
-            &self.entry,
-            self.pages.len() as u32 + 1,
-            None,
-            &mut |blk, _, _, _, _, buf| {
-                *buf = self.pages[&blk.as_u32()];
-                Ok(())
-            },
-            &mut |part| {
-                parts.push(*part);
-                Ok(if parts.len() == limit { ControlFlow::Break(()) } else { ControlFlow::Continue(()) })
-            },
-        )?;
+        let read = visit_partlist_with(&self.entry, self.pages.len() as u32 + 1, None, &mut &*self, &mut |part| {
+            parts.push(*part);
+            Ok(if parts.len() == limit { ControlFlow::Break(()) } else { ControlFlow::Continue(()) })
+        })?;
         Ok((parts, read))
     }
 
@@ -150,4 +160,13 @@ fn a_count_that_differs_from_the_directory_is_corruption() {
         list.entry.nparts = nparts;
         assert!(list.failure().contains("the directory says"));
     }
+}
+
+#[test]
+fn a_head_that_does_not_match_the_directory_is_named_by_the_pages() {
+    let mut list = List::checkpoint(&[part(1, 100)]);
+    list.entry.part_id += 1;
+    let error = list.visit(usize::MAX).unwrap_err();
+    assert!(error.to_string().contains("mismatched header"), "{error}");
+    assert_eq!(error.hint(), "the list of the test");
 }

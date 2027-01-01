@@ -12,7 +12,7 @@ use sift_host::{BlockNo, Host, RelHandle, SiftError, check_interrupts};
 
 use crate::io::read_checked_page;
 use crate::le;
-use crate::partlist_stream::visit_partlist_with;
+use crate::partlist_stream::visit_partlist;
 use crate::wire::{
     SIFT_COL_DELTA_ANCHOR_SIZE, SIFT_MANIFEST_TIME_COLS, SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_BUILT,
     SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_TIME_HOT, SIFT_PARTDESC_SIZE, SIFT_PARTENTRY_HAS_TIME0,
@@ -133,7 +133,7 @@ pub fn read_partlist<H: Host>(
         Ok(())
     };
     let mut parts = Vec::new();
-    let res = visit_partlist_with(entry, max_pages.min(u32::MAX as usize) as u32, None, &mut reader, &mut |part| {
+    let res = visit_partlist(entry, max_pages.min(u32::MAX as usize) as u32, None, &mut reader, &mut |part| {
         parts.push(*part);
         Ok(ControlFlow::Continue(()))
     })?;

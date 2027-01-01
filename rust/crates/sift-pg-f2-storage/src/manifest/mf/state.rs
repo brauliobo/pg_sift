@@ -14,11 +14,13 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_manifest::batch::ManifestBatchState;
 use sift_f2_manifest::owners_ops::OwnerEditSet;
+use sift_f2_manifest::partlist_stream::ListPages;
 use sift_f2_manifest::tree_tail::PartDirTreeState;
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftOwnerRoot, SiftPartitionEntry};
 use sift_f2_wire::page::page_sum_ok;
-use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
-use sift_host::SiftError;
+use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
+use sift_host::{BlockNo, SiftError};
+use sift_pg_base::pg::OnRelation as _;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::xact;
 /* ---- Pure-Rust internal state replacing C `BlkVec`, `Tree`, `Change` ---- */
@@ -284,6 +286,26 @@ pub fn read_image_inner(
             )));
         }
         Ok(())
+    }
+}
+/// The pages of the part lists and of the part directory of an open relation.
+pub(crate) struct RelListPages<'r>(pub(crate) &'r HostRel);
+
+impl ListPages for RelListPages<'_> {
+    fn read(
+        &mut self,
+        blk: BlockNo,
+        kind: SiftPageType,
+        magic: u32,
+        generation: u64,
+        part_id: u32,
+        page: &mut [u8; BLCKSZ],
+    ) -> Result<(), SiftError> {
+        read_image_inner(self.0, blk.as_u32(), kind as u16, magic, generation, part_id, page)
+    }
+
+    fn named<T>(&self, found: Result<T, SiftError>) -> Result<T, SiftError> {
+        found.on_relation(self.0)
     }
 }
 pub fn write_image_inner(rel: &HostRel, blk: u32, img: &[u8; BLCKSZ]) -> Result<(), SiftError> {
