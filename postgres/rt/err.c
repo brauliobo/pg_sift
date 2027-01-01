@@ -19,11 +19,7 @@
 #include "core/runtime.h"
 #include "core/span.h"
 
-#ifdef SIFT_TESTING
-_Thread_local SiftFfiFrame *sift_ffi_top = NULL;
-#else
 SiftFfiFrame *sift_ffi_top = NULL;
-#endif
 static pthread_t sift_ffi_backend;
 
 void sift_ffi_bind_backend(void) { sift_ffi_backend = pthread_self(); }
@@ -31,22 +27,38 @@ void sift_ffi_check_backend(void) {
 	if (unlikely(!pthread_equal(sift_ffi_backend, pthread_self())))
 		sift_rs_wrong_thread();
 }
-void sift_ffi_frame_push(SiftFfiFrame *f, Relation rel) {
+/* Nested entries can share this catch until PostgreSQL installs a nearer one. */
+static sigjmp_buf *frame_catch;
+
+bool sift_ffi_frame_push(SiftFfiFrame *f, Relation rel) {
 	sift_ffi_check_backend();
 	f->prev = sift_ffi_top;
 	f->caller_cx = CurrentMemoryContext;
 	f->rel = rel;
 	sift_ffi_top = f;
+	return frame_catch != NULL && frame_catch == PG_exception_stack;
 }
 void sift_ffi_frame_pop(SiftFfiFrame *f) {
 	Assert(sift_ffi_top == f);
 	sift_ffi_top = f->prev;
 }
-void sift_ffi_frame_run(SiftFfiFrame *f, Relation rel, void (*body) (void *), void *arg) {
-	sift_ffi_frame_push(f, rel);
-	SIFT_FFI_FRAMED(f, body(arg));
-	sift_ffi_frame_pop(f);
+void sift_ffi_frame_run(SiftFfiFrame *f, void (*body) (void *), void *arg) {
+	sigjmp_buf *const saved = frame_catch;
+	PG_TRY();
+	{
+		frame_catch = PG_exception_stack;
+		body(arg);
+	}
+	PG_CATCH();
+	{
+		frame_catch = saved;
+		sift_ffi_top = f->prev;
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	frame_catch = saved;
 }
+
 static void errbuf_copy_field(char *dst, size_t cap, uint32_t *len_out, const char *src) {
 	if (src != NULL) {
 		strlcpy(dst, src, cap);

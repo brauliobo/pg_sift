@@ -532,6 +532,8 @@ pgstat_read_activity_complete	proved
 pgstat_report_wait_end	proved
 planner_rt_fetch	proved
 pread	platform
+pthread_equal	POSIX: compares two thread identifiers
+pthread_self	POSIX: returns the calling thread identifier
 read	platform
 relation_close	proved
 repalloc_extended	proved
@@ -543,6 +545,7 @@ sched_setscheduler	platform
 setpriority	platform
 shm_mq_set_receiver	proved
 shm_mq_set_sender	proved
+sift_rs_wrong_thread	abort: the Rust entry prints a backtrace and aborts
 sigaction	proved
 sigdelset	proved
 sigemptyset	proved

@@ -38,7 +38,7 @@ typedef struct SiftFfiFrame
 	Relation	rel;			/* active Relation for SIFT_DAMAGE_*, or NULL */
 } SiftFfiFrame;
 /* Only the backend thread enters a frame or SIFT_HOST_TRY: PG_exception_stack is process-global. The process aborts when a worker thread does. */
-#if defined(SIFT_TESTING) || defined(SIFT_RS_SHIM_HOST_PG)
+#ifdef SIFT_RS_SHIM_HOST_PG
 extern _Thread_local SiftFfiFrame *sift_ffi_top;
 #else
 extern SiftFfiFrame *sift_ffi_top;
@@ -51,7 +51,8 @@ extern void sift_ffi_check_backend(void);
 #define sift_ffi_bind_backend() ((void) 0)
 #define sift_ffi_check_backend() ((void) 0)
 #endif
-extern void sift_ffi_frame_push(SiftFfiFrame *f, Relation rel);
+/* True when an enclosing frame will restore the private stack on error. */
+extern bool sift_ffi_frame_push(SiftFfiFrame *f, Relation rel);
 extern void sift_ffi_frame_pop(SiftFfiFrame *f);
 /* Runs the statements below a pushed frame. An error that jumps out of them takes the frame off the stack on its way. */
 #define SIFT_FFI_FRAMED(frame, ...)										\
@@ -65,8 +66,8 @@ extern void sift_ffi_frame_pop(SiftFfiFrame *f);
 		PG_RE_THROW();													\
 	}																	\
 	PG_END_TRY(_sift_framed)
-/* Pushes f, runs body below it and pops it. */
-extern void sift_ffi_frame_run(SiftFfiFrame *f, Relation rel, void (*body) (void *), void *arg);
+/* Runs body under a fresh catch for the frame already pushed by the caller. */
+extern void sift_ffi_frame_run(SiftFfiFrame *f, void (*body) (void *), void *arg);
 /* Moves the current error to err, or drops it without one. */
 extern SiftStatus sift_pg_capture_error(SiftErrBuf *err);
 /* Gives err its own copy of report, which lives until the entry has raised it. */

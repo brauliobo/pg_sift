@@ -100,11 +100,6 @@ extern "C" fn sift_host_interrupt_pending() -> bool {
 extern "C" fn sift_host_check_interrupts() -> u32 {
     0
 }
-#[unsafe(no_mangle)]
-extern "C" fn sift_ffi_frame_push() {}
-#[unsafe(no_mangle)]
-extern "C" fn sift_ffi_frame_pop() {}
-
 std::thread_local! {
     static OUT_OF_MEMORY: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
 }

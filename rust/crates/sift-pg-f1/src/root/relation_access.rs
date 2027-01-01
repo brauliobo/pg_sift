@@ -643,6 +643,12 @@ pub(crate) unsafe fn stmt_note_pg_rs(
         res
     }
 }
+#[cfg(feature = "testing")]
+#[sift_pg_base::pg::pg_entry(sql)]
+pub fn sift_test_in_copy(_call: sift_pg_base::pg::SqlCall<'_>) -> Result<bool, SiftError> {
+    Ok(load_in_copy_rs()?.1)
+}
+
 pub(crate) fn load_in_copy_rs() -> Result<(bool, bool), SiftError> {
     unsafe {
         let r_p = pg_leaf!(RootQuery; i32s_0: 3).try_run()?;

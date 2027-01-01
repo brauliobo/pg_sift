@@ -17,12 +17,9 @@ pub struct CSiftFfiFrame {
 }
 
 unsafe extern "C" {
-    pub(crate) fn sift_ffi_frame_run(
-        f: *mut CSiftFfiFrame,
-        rel: *mut HostRel,
-        body: crate::callback::HostCallback,
-        arg: *mut (),
-    );
+    pub(crate) fn sift_ffi_frame_push(f: *mut CSiftFfiFrame, rel: *mut HostRel) -> bool;
+    pub(crate) fn sift_ffi_frame_pop(f: *mut CSiftFfiFrame);
+    pub(crate) fn sift_ffi_frame_run(f: *mut CSiftFfiFrame, body: crate::callback::HostCallback, arg: *mut ());
 }
 
 /// Runs `f` below a frame. A panic becomes the error of the call, so that the frame is always popped.

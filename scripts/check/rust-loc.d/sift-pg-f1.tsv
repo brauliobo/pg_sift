@@ -1,4 +1,4 @@
-126451
+126455
 +2	bug fix: the SQLite facets read their values through the dictionary scan again, the extension did not build
 +23	temporary: relation, snapshot and context handles replace the raw pointers of the signatures, the pointer forms go with the conversion of the other crates
 +1	bug fix: a maintenance pass over a segment that shrinks
@@ -7,3 +7,4 @@
 +1	f1: wbuf: use safe slices, RAII handles, and typed refs internally
 +30	a stopped unit read no longer aborts the server, with its test hook
 +23	a stop during a read by index no longer aborts the server, with its stop fault
++4	pg: keep Rust frames on a private stack and entry argument errors catchable

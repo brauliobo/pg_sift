@@ -543,10 +543,21 @@ pub unsafe fn framed<T, F: FnOnce() -> T>(
     rel: *mut sift_abi::HostRel,
     f: F,
 ) -> T {
-    let mut call = TryCall { func: Some(f), out: None };
-    // SAFETY: `try_tramp::<T, F>` matches `call`, and the caller upholds the rest.
-    unsafe { crate::pg::frame::sift_ffi_frame_run(frame, rel, try_tramp::<T, F>, (&raw mut call).cast()) };
-    call.out.unwrap_or_else(|| diverge_abort("a framed call returned without a value"))
+    // SAFETY: push reports whether the nearest jump target already restores the private frame stack; otherwise the
+    // trampoline matches the live call under a fresh catch. Normal return and a caught panic leave the frame on top.
+    let out = unsafe {
+        if crate::pg::frame::sift_ffi_frame_push(frame, rel) {
+            let out = crate::ffi_catch_or!(None, Some(f()));
+            crate::pg::frame::sift_ffi_frame_pop(frame);
+            out
+        } else {
+            let mut call = TryCall { func: Some(f), out: None };
+            crate::pg::frame::sift_ffi_frame_run(frame, try_tramp::<T, F>, (&raw mut call).cast());
+            crate::pg::frame::sift_ffi_frame_pop(frame);
+            call.out
+        }
+    };
+    out.unwrap_or_else(|| diverge_abort("a framed call returned without a value"))
 }
 
 /// Runs a single `SIFT_HOST_TRY` callback inside `run_ffi`, forwarding errors to `err_out`.

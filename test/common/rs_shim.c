@@ -160,13 +160,14 @@ sift_rs_sqlstate_to_status(int sqlerrcode)
 
 /* Frame stack & error translation (postgres/ffi.h) */
 
-void
+bool
 sift_ffi_frame_push(SiftFfiFrame *f, Relation rel)
 {
 	f->prev = sift_ffi_top;
 	f->caller_cx = CurrentMemoryContext;
 	f->rel = rel;
 	sift_ffi_top = f;
+	return false;
 }
 
 void
@@ -176,11 +177,9 @@ sift_ffi_frame_pop(SiftFfiFrame *f)
 }
 
 void
-sift_ffi_frame_run(SiftFfiFrame *f, Relation rel, void (*body) (void *), void *arg)
+sift_ffi_frame_run(SiftFfiFrame *f, void (*body) (void *), void *arg)
 {
-	sift_ffi_frame_push(f, rel);
 	SIFT_FFI_FRAMED(f, body(arg));
-	sift_ffi_frame_pop(f);
 }
 
 SiftStatus

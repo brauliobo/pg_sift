@@ -4,6 +4,7 @@ use core::panic::AssertUnwindSafe;
 use sift_abi::HostMemCtx;
 #[doc(hidden)]
 pub use sift_abi::HostRel;
+use sift_host::SqlState;
 use sift_pg_sys::pg::{Relation, ScanDirection};
 
 use super::{
@@ -108,7 +109,7 @@ macro_rules! callbacks {
 callbacks!(A; A B; A B C; A B C D; A B C D E; A B C D E F;);
 
 fn no_value() -> PgError {
-    sift_host::SiftError::invariant("PostgreSQL passed no value for a parameter that needs one").into()
+    PgError::new(SqlState::new(b"XX000"), "PostgreSQL passed no value for a parameter that needs one")
 }
 
 /// A type that an entry takes as `&T`: [`pg_plain!`](crate::pg_plain) and [`pg_by_address!`](crate::pg_by_address) implement it.
@@ -272,7 +273,7 @@ pub trait FromPgSlice<'a>: Sized {
 }
 
 fn no_array(count: i32) -> PgError {
-    sift_host::SiftError::invariant(format!("PostgreSQL passed no array for {count} values")).into()
+    PgError::new(SqlState::new(b"XX000"), format!("PostgreSQL passed no array for {count} values"))
 }
 
 impl<'a, T> FromPgSlice<'a> for &'a [T] {

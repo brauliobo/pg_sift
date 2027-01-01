@@ -35,6 +35,7 @@ static void restore_after_failure(BackendState *saved) {
 }
 
 SiftStatus sift_guard(void (*body) (void *), void *arg, SiftErrBuf *err) {
+	sift_ffi_check_backend();
 	SiftStatus volatile st = SIFT_STATUS_OK;
 	BackendState saved __attribute__((cleanup(restore_after_failure))) = {
 		.jump = PG_exception_stack, .context = error_context_stack, .cx = CurrentMemoryContext,
@@ -42,7 +43,6 @@ SiftStatus sift_guard(void (*body) (void *), void *arg, SiftErrBuf *err) {
 		.interrupt_holdoff = InterruptHoldoffCount, .cancel_holdoff = QueryCancelHoldoffCount,
 		.in_destructor = sift_in_destructor,
 	};
-	sift_ffi_check_backend();
 	PG_TRY();
 	{
 		body(arg);
