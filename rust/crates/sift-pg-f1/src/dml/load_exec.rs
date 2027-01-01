@@ -31,16 +31,17 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::ffi::CItemPointerData;
-use sift_abi::{HostMemCtx, HostRel, PgTupleDesc};
+use sift_abi::{HostRel, PgTupleDesc};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::PgMemCtx;
+use std::rc::Rc;
 const LOAD_ROOM_TRIES: c_int = 8;
 const SIZEOF_HEAP_TUPLE_HEADER: usize = 23;
 const MIN_TUP_BITS_OFF: usize = 12;
 static LOAD_CBS_REG: AtomicBool = AtomicBool::new(false);
 pub(crate) struct LoadState {
-    cxt: *mut HostMemCtx,
-    desc: *mut PgTupleDesc,
+    cxt: Rc<PgMemCtx<'static>>,
     natts: usize,
     refused: bool,
     stream: bool,
@@ -62,10 +63,14 @@ pub(crate) struct LoadState {
 }
 impl LoadState {
     fn close(self) -> Result<(), SiftError> {
-        let cxt = self.cxt;
-        drop(self);
+        let Self { cxt, .. } = self;
+        drop(self.rl);
+        drop(self.out);
+        let Ok(owner) = Rc::try_unwrap(cxt) else {
+            return Err(SiftError::invariant("load context still borrowed"));
+        };
         // SAFETY: removal from the registry transferred sole ownership of this context.
-        unsafe { mcxt_delete(cxt) }
+        unsafe { mcxt_delete(owner.into_raw()) }
     }
     #[inline]
     fn unit_bytes(&self) -> usize {
@@ -250,8 +255,7 @@ fn load_end_run_rs(
         && ld.run.units == LOAD_RING_UNITS
         && ld.rows.len() >= load_parallel_bytes_rs() * (LOAD_RING_UNITS as usize) / (LOAD_SBS as usize)
     {
-        // SAFETY: `ld.cxt` is the live load memory context.
-        if let Some(rl) = ring_start(rel, st, unsafe { &*ld.cxt }, ld.unit_kb, &ld.rows)? {
+        if let Some(rl) = ring_start(rel, st, ld.cxt.mcxt(), ld.unit_kb, &ld.rows)? {
             ld.ring_len = ld.rows.len();
             ld.rows.clear();
             ld.rl = Some(rl);
@@ -306,11 +310,13 @@ fn load_reserve_run_rs(ld: &mut LoadState, rel: &HostRel, st: &F1TblRel, lg: c_i
 }
 fn load_put_row_rs(
     ld: &mut LoadState,
+    descriptor: &PgTupleDesc,
     values: &[u64],
     isnull: &[bool],
     cid: u32,
     mut datasize: usize,
 ) -> Result<bool, SiftError> {
+    let desc = ptr::from_ref(descriptor).cast_mut();
     let mut hasnull = false;
     let mut used_flat = false;
     for (a, (&is_null, &d)) in isnull.iter().zip(values).enumerate() {
@@ -318,7 +324,7 @@ fn load_put_row_rs(
             hasnull = true;
             continue;
         }
-        let is_ext = crate::table::f2::leaf_fast::external_attr(a as i64, ld.desc, d)? != 0;
+        let is_ext = crate::table::f2::leaf_fast::external_attr(a as i64, desc, d)? != 0;
         if is_ext {
             if !used_flat {
                 ld.flat[..ld.natts].copy_from_slice(&values[..ld.natts]);
@@ -331,7 +337,7 @@ fn load_put_row_rs(
     let bmap_len = if hasnull { (ld.natts + 7) / 8 } else { 0 };
     let hoff = maxalign(SIZEOF_HEAP_TUPLE_HEADER + bmap_len);
     if used_flat {
-        datasize = crate::table::f2::pg::data_size(ld.desc.cast(), vals_p.cast_mut(), isnull.as_ptr().cast_mut())?;
+        datasize = crate::table::f2::pg::data_size(desc.cast(), vals_p.cast_mut(), isnull.as_ptr().cast_mut())?;
     }
     let len = size_of::<CLoadRec>() + hoff + datasize;
     let alen = maxalign(len);
@@ -351,7 +357,7 @@ fn load_put_row_rs(
     let body = &mut dst[size_of::<CLoadRec>()..len];
     body.fill(0);
     crate::table::f2::pg::fill_tuple(
-        ld.desc.cast(),
+        desc.cast(),
         vals_p.cast_mut(),
         isnull.as_ptr().cast_mut(),
         body.as_mut_ptr().cast(),
@@ -509,8 +515,10 @@ pub(crate) fn load_wanted_rs(rel: &HostRel, st: &F1TblRel, frozen: bool) -> Resu
     run.limit_kb = unit_kb;
     run.vers = !frozen;
     let state = LoadState {
-        cxt: cxt.cast(),
-        desc: desc.cast(),
+        // SAFETY: the load registry drains before TopTransactionContext is deleted.
+        cxt: Rc::new(
+            unsafe { PgMemCtx::from_owned(cxt.cast()) }.ok_or_else(|| SiftError::invariant("missing load context"))?,
+        ),
         natts,
         refused,
         stream: out.is_some(),
@@ -543,10 +551,16 @@ pub(crate) fn load_row_rs(
     let rel_ptr = rel.as_ptr();
     let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
     let (vals_usize, isnull_sl) = row.slices();
+    let descriptor = super::seal::descriptor(rel);
+    let desc = ptr::from_ref(descriptor).cast_mut();
+    let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
     with_load_state(relid, |ld| {
+        if natts != ld.natts || vals_usize.len() != natts || isnull_sl.len() != natts {
+            return Err(SiftError::invariant("load tuple descriptor changed"));
+        }
         let lg = load_groups_rs(rel, st);
         let datasize = crate::table::f2::pg::data_size(
-            ld.desc.cast(),
+            desc.cast(),
             vals_usize.as_ptr().cast_mut().cast(),
             isnull_sl.as_ptr().cast_mut().cast(),
         )?;
@@ -588,7 +602,7 @@ pub(crate) fn load_row_rs(
                         load_reserve_run_rs(ld, rel, st, lg)?;
                     }
                 }
-                if load_put_row_rs(ld, vals_u64, isnull_sl, cid, datasize)? {
+                if load_put_row_rs(ld, descriptor, vals_u64, isnull_sl, cid, datasize)? {
                     break;
                 }
                 if ld.n == 0 && ld.run.units == 0 {
