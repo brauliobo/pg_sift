@@ -213,13 +213,13 @@ fn scan_open_state_rs(s: &mut SiftTblScan<'_>) -> Result<(), SiftError> {
     s.ndpages = ndpages;
     s.cursor = CSiftTblCursor::default();
     s.rs_box.generation.set(0);
-    let mut state = s.state()?;
+    let mut state = crate::dml::scan::ScanHold::take(s.rs_box)?;
     state.image = Some(image);
     state.engine.open_state(s.nseg as usize, ndpages, s.par.is_some(), nunits, nwbuf_par);
     Ok(())
 }
 fn scan_close_state_rs(s: &mut SiftTblScan<'_>, rescan: bool) -> Result<(), SiftError> {
-    let mut state = s.state()?;
+    let mut state = crate::dml::scan::ScanHold::take(s.rs_box)?;
     let rev = state.engine.reversals;
     if rescan {
         state.engine.rescan_reset();
@@ -264,7 +264,10 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_begin(
             let scan = raw.cast::<SiftTblScan<'_>>();
             let bx = pg_alloc_in(ptr::null_mut(), size_of::<F1ScanRsBox<'_>>(), false)?.cast::<F1ScanRsBox<'_>>();
             let chunk_cx = crate::table::f2::pg::chunk_context(&*raw.cast::<core::mem::MaybeUninit<SiftTblScan<'_>>>());
-            bx.write(F1ScanRsBox { state: RefCell::new(Some(F1ScanState::default())), generation: Default::default() });
+            bx.write(F1ScanRsBox {
+                state: sift_pg_base::backend_cell::StateCell::new(Some(Box::new(F1ScanState::default()))),
+                generation: Default::default(),
+            });
             if let Err(err) = sift_pg_base::host_result!(sift_host_mcxt_register_cb(
                 chunk_cx.as_ptr().cast(),
                 scan_rs_drop_cb,
@@ -273,8 +276,9 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_begin(
                 scan_rs_drop_cb(bx.cast());
                 return Err(err);
             }
-            let state = (*bx).state.get_mut().as_mut().ok_or_else(|| SiftError::invariant("missing scan state"))?;
+            let mut state = (*bx).state.take().ok_or_else(|| SiftError::invariant("missing scan state"))?;
             let rs = ptr::from_mut(&mut state.engine);
+            (*bx).state.replace(Some(state));
             // Initialize all non-null references before borrowing the zeroed descriptor.
             (&raw mut (*scan).rs_box).write(&*bx);
             (&raw mut (*scan).st).write(st);
@@ -551,10 +555,9 @@ pub(crate) unsafe fn filter_page_vers_rs(
     let loaded =
         crate::table::f2::pg::load_vblock(rel_ptr, ss.wbuf.cast(), copy.as_mut_ptr().cast(), vblock, ss.nwbuf)?;
     // SAFETY: caller guarantees `ss` holds live state, snapshot, and segment versions for `rel`.
-    let snap = unsafe { &*ss.snapshot };
+    let (snap, state) = unsafe { (&*ss.snapshot, F1TblRel::from_host(&*ss.st.cast())) };
     let mut t = VblockTestRs {
-        // SAFETY: `ss.st` is the live state of `rel`.
-        table: F1Table::with_state(rel, unsafe { F1TblRel::from_host(&*ss.st.cast()) }),
+        table: F1Table::with_state(rel, state),
         snap,
         page: loaded.ok.then_some((&copy, loaded.generation)),
         versions: PageVersions::default(),

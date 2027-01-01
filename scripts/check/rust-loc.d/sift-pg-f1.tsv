@@ -1,4 +1,4 @@
-126720
+126754
 +2	bug fix: the SQLite facets read their values through the dictionary scan again, the extension did not build
 +23	temporary: relation, snapshot and context handles replace the raw pointers of the signatures, the pointer forms go with the conversion of the other crates
 +1	bug fix: a maintenance pass over a segment that shrinks
@@ -9,3 +9,4 @@
 +23	a stop during a read by index no longer aborts the server, with its stop fault
 +4	pg: keep Rust frames on a private stack and entry argument errors catchable
 +274	scan layouts and resettable selection buffers are tied to their owning contexts
++34	Fix worker aborts on scan termination by returning the scan state through a guard

@@ -17,7 +17,8 @@ pub(crate) unsafe extern "C" fn sift_tbl_scan_set_tidrange(
     // SAFETY: PostgreSQL passes a live scan and both TID bounds.
     unsafe {
         tbl_pg_void(s.host_rel().as_ptr(), || {
-            s.state()?.engine.set_tidrange(item_ptr_bound_pack(*mintid), item_ptr_bound_pack(*maxtid));
+            let mut hold = crate::dml::scan::ScanHold::take(s.rs_box)?;
+            hold.engine.set_tidrange(item_ptr_bound_pack(*mintid), item_ptr_bound_pack(*maxtid));
             Ok(())
         });
     }
