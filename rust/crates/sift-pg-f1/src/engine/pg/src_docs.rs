@@ -199,25 +199,16 @@ unsafe fn heap_types(s: &mut SiftF1SrcC, l: &SiftSrcLeafC, bits: &mut [u64], tag
         fetch_types(s, l, &rows[..k], bits, tags)
     }
 }
-pub unsafe fn sift_f1_src_filter_types(
-    s_p: *mut SiftF1SrcC,
-    l_p: *const SiftSrcLeafC,
-    types: u32,
-    bits: *mut u64,
-) -> bool {
+pub unsafe fn sift_f1_src_filter_types(s: &mut SiftF1SrcC, l: &SiftSrcLeafC, types: u32, bits: &mut [u64]) -> bool {
     let mut out = false;
     unsafe {
         pg_global::result(|| {
-            let s = &mut *s_p;
-            let l = &*l_p;
-            let nw = nwords(s.unit.nrow);
-            let given = opt_slice(bits, nw).to_vec();
-            let rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, u32s_0: types, p3: bits).try_run()?;
+            let given = bits.to_vec();
+            let rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, u32s_0: types, p3: bits.as_mut_ptr()).try_run()?;
             if rft.b1 {
                 out = rft.b0;
                 return Ok(());
             }
-            let bits = opt_slice_mut(bits, nw);
             bits.copy_from_slice(&given);
             let mut tags = vec![0; s.unit.nrow as usize];
             heap_types(s, l, bits, &mut tags)?;
@@ -227,10 +218,9 @@ pub unsafe fn sift_f1_src_filter_types(
     }
     out
 }
-pub unsafe fn sift_f1_src_read_types(s_p: *mut SiftF1SrcC, i: c_int) {
+pub unsafe fn sift_f1_src_read_types(s: &mut SiftF1SrcC, i: c_int) {
     unsafe {
         pg_global::result(|| {
-            let s = &mut *s_p;
             let nw = nwords(s.unit.nrow);
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.unit_cx);
             let jtag_res = palloc_cur(s.unit.nrow.max(1) as usize, true);

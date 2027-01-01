@@ -36,8 +36,18 @@ pub(crate) mod raw_direct {
         pub(crate) index_get_relation(indexoid: u64, flag: bool) -> (u64, 0) => sift_pg_sys::pg::IndexGetRelation(indexoid as u32, flag) as u64;
         pub(crate) relation_close(rel: *mut HostRel) -> ((), ()) => pg_externs::RelationClose(rel);
         pub(crate) ctest_make(def: *const CSiftColDef, dict: *mut SiftCDict, ptr: *const SiftColPred, ptr2: *mut SiftCTest) -> ((), ()) => crate::core::ctest::sift_ctest_make(def.cast(), dict.cast(), ptr.cast(), ptr2.cast());
-        pub(crate) f1_src_filter_key(ptr: *mut SiftF1Src, ptr2: *const SiftF1TypeTest, bits: *mut u64) -> (u64, 0) => u64::from(crate::engine::pg::src_jsonb::sift_f1_src_filter_key(ptr.cast(), ptr2.cast(), bits));
-        pub(crate) f1_src_filter_types(ptr: *mut SiftF1Src, ptr2: *const SiftSrcLeaf, types: u64, bits: *mut u64) -> (u64, 0) => u64::from(crate::engine::pg::src_docs::sift_f1_src_filter_types(ptr.cast(), ptr2.cast(), types as u32, bits));
+        pub(crate) f1_src_filter_key(ptr: *mut SiftF1Src, ptr2: *const SiftF1TypeTest, bits: *mut u64) -> (u64, 0) => {
+            let src = &mut *ptr.cast::<crate::abi::src::SiftF1SrcC>();
+            let words = crate::engine::pg::src_docs::nwords(src.unit.nrow);
+            let mask = sift_pg_base::guard::opt_slice_mut(bits, words);
+            u64::from(crate::engine::pg::src_jsonb::sift_f1_src_filter_key(src, &*ptr2.cast(), mask))
+        };
+        pub(crate) f1_src_filter_types(ptr: *mut SiftF1Src, ptr2: *const SiftSrcLeaf, types: u64, bits: *mut u64) -> (u64, 0) => {
+            let src = &mut *ptr.cast::<crate::abi::src::SiftF1SrcC>();
+            let words = crate::engine::pg::src_docs::nwords(src.unit.nrow);
+            let mask = sift_pg_base::guard::opt_slice_mut(bits, words);
+            u64::from(crate::engine::pg::src_docs::sift_f1_src_filter_types(src, &*ptr2.cast(), types as u32, mask))
+        };
         pub(crate) f1_src_put_f8_int(ptr: *mut SiftF1Src, num: i64, num2: i64, value: f64) -> ((), ()) => crate::engine::pg::src_docs::sift_f1_src_put_f8_int(ptr.cast(), num as c_int, num2 as c_int, value);
         pub(crate) f1_att_leaf(lay: *const SiftSrcLayout, col: i64) -> (*mut SiftSrcLeaf, ptr::null_mut()) => crate::store_run::sift_f1_att_leaf(lay.cast(), col as c_int).cast::<sift_abi::handles::SiftSrcLeaf>().cast_mut();
         pub(crate) col_choices_say(ptr: *mut HostRel) -> ((), ()) => crate::build::pg::choices_par::sift_col_choices_say(&*ptr);
@@ -165,8 +175,8 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) f1_found_leaf(rel: *mut HostRel, lay: *const SiftSrcLayout, attno: i64) -> *mut SiftSrcLeaf => crate::conn::pg::walk::sift_f1_found_leaf(rel, lay.cast(), attno as c_int).cast::<SiftSrcLeaf>().cast_mut();
     pub(crate) f1_src_bridge_unit(ptr: *mut SiftF1Src) -> u64 => u64::from(crate::store::eng_tbl::sift_f1_src_bridge_unit(&mut *ptr.cast()));
     pub(crate) f1_src_text_pass(ptr: *mut SiftF1Src) -> u64 => u64::from(crate::engine::pg::src_jsonb::sift_f1_src_text_pass(ptr.cast()));
-    pub(crate) f1_src_read_types(ptr: *mut SiftF1Src, num: i64) -> () => crate::engine::pg::src_docs::sift_f1_src_read_types(ptr.cast(), num as c_int);
-    pub(crate) f1_src_read_presence(ptr: *mut SiftF1Src, num: i64) -> () => crate::engine::pg::src_jsonb::sift_f1_src_read_presence(ptr.cast(), num as c_int);
+    pub(crate) f1_src_read_types(ptr: *mut SiftF1Src, num: i64) -> () => crate::engine::pg::src_docs::sift_f1_src_read_types(&mut *ptr.cast(), num as c_int);
+    pub(crate) f1_src_read_presence(ptr: *mut SiftF1Src, num: i64) -> () => crate::engine::pg::src_jsonb::sift_f1_src_read_presence(&mut *ptr.cast(), num as c_int);
     pub(crate) f1_src_put_num_match(ptr: *mut SiftF1Src, num: i64, value: u64, num2: i64) -> () => crate::engine::pg::src_docs::sift_f1_src_put_num_match(ptr.cast(), num as c_int, value as u32, num2 as c_int);
     pub(crate) f1_src_fill_docs(ptr: *mut SiftF1Src, ptr2: *const SiftAggBatch) -> () => crate::engine::pg::src_docs::sift_f1_src_fill_docs(ptr.cast(), ptr2.cast());
     pub(crate) f1_src_tid_narrow(ptr: *mut SiftF1Src, ptr2: *mut SiftAggBatch) -> u64 => u64::from(crate::engine::pg::src_jsonb::sift_f1_src_tid_narrow(ptr.cast(), ptr2.cast()));

@@ -101,51 +101,49 @@ unsafe fn test_documents(
         Ok(())
     }
 }
-unsafe fn src_filter_key_impl(s: &mut SiftF1SrcC, t: &SiftF1TypeTestC, bits: *mut u64) -> Result<bool, SiftError> {
+unsafe fn src_filter_key_impl(s: &mut SiftF1SrcC, t: &SiftF1TypeTestC, bits: &mut [u64]) -> Result<bool, SiftError> {
     unsafe {
         let l = &*(*s.lay).leaf.add(t.leaf as usize);
         let nw = nwords(s.unit.nrow);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.unit_cx);
         let res = (|| -> Result<bool, SiftError> {
-            let mut given = vec![0u64; nw + 8];
-            sift_pg_base::guard::copy_opt(bits, given.as_mut_ptr(), nw);
+            let given = bits[..nw].to_vec();
             let k0 = list_at(l.path.cast(), 0);
             let sval = *(k0.cast::<*const c_char>().add(1));
             let slen = sift_pg_base::cstr::cstr_bytes(sval).len() as u32;
             let rk = pg::f4_datum(0, false, 0.0, true, sval.cast(), slen, false, 0)?;
-            let rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, u32s_0: t.types, p3: bits).try_run()?;
+            let rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, u32s_0: t.types, p3: bits.as_mut_ptr()).try_run()?;
             let known = rft.b1;
             let mut v = SiftSrcVecC::default();
             if !known {
-                sift_pg_base::zero::zero_slice(bits, nw);
+                bits[..nw].fill(0);
             } else if !t.rootless {
                 let _rrd = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 17, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, p3: ptr::from_mut(&mut v)).try_run()?;
             }
-            let (nrow, passed) = (s.unit.nrow as usize, opt_slice_mut(bits, nw));
+            let (nrow, passed) = (s.unit.nrow as usize, &mut bits[..nw]);
             let overflow = opt_slice(v.ovf, nrow.div_ceil(64));
             for rows in undecided_rows(nrow, &given, passed, overflow, known, t.rootless).chunks(SIFT_VEC_LEN) {
                 test_documents(s, l.attno, rk, rows, passed)?;
             }
-            Ok(passed[..nrow.div_ceil(64)].iter().any(|&word| word != 0))
+            Ok(passed.iter().any(|&word| word != 0))
         })();
         drop(_old_mcxt);
         res
     }
 }
-pub unsafe fn sift_f1_src_filter_key(s: *mut SiftF1SrcC, t: *const SiftF1TypeTestC, bits: *mut u64) -> bool {
+pub unsafe fn sift_f1_src_filter_key(s: &mut SiftF1SrcC, t: &SiftF1TypeTestC, bits: &mut [u64]) -> bool {
     let mut out = false;
     unsafe {
         pg_global::result(|| {
-            out = src_filter_key_impl(&mut *s, &*t, bits)?;
+            out = src_filter_key_impl(s, t, bits)?;
             Ok(())
         });
     }
     out
 }
-pub unsafe fn sift_f1_src_read_presence(s_p: *mut SiftF1SrcC, i: c_int) {
+pub unsafe fn sift_f1_src_read_presence(s: &mut SiftF1SrcC, i: c_int) {
     unsafe {
         pg_global::result(|| {
-            let s = &mut *s_p;
             let idx = i as usize;
             let nw = nwords(s.unit.nrow);
             let t = SiftF1TypeTestC {
@@ -155,8 +153,8 @@ pub unsafe fn sift_f1_src_read_presence(s_p: *mut SiftF1SrcC, i: c_int) {
                 rootless: s.jrootless[idx],
             };
             let mut has = vec![0u64; nw + 8];
-            sift_pg_base::guard::copy_opt(s.bits, has.as_mut_ptr(), nw);
-            let _ = src_filter_key_impl(s, &t, has.as_mut_ptr())?;
+            has[..nw].copy_from_slice(opt_slice(s.bits, nw));
+            let _ = src_filter_key_impl(s, &t, &mut has)?;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.unit_cx);
             let jt = palloc_cur(s.unit.nrow.max(1) as usize, false);
             drop(_old_mcxt);
