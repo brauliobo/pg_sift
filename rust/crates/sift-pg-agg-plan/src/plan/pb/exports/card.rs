@@ -115,7 +115,17 @@ pub unsafe extern "C" fn sift_agg_index_advice(
     b: *mut sift_abi::PgNode,
     s: *mut sift_abi::PgNode,
 ) -> *mut sift_abi::PgNode {
-    planner_entry(|| Ok(crate::plan::pb::gsets::index_advice_rs(b, s)?.cast()))
+    planner_entry(|| {
+        let Some(sp) = (unsafe { s.cast::<sift_pg_agg_abi::agg::CSiftAggSpec>().as_ref() }) else {
+            return Ok(core::ptr::null_mut());
+        };
+        let Some(sql) =
+            crate::plan::pb::gsets::index_advice_rs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(b) }, sp)?
+        else {
+            return Ok(core::ptr::null_mut());
+        };
+        Ok(crate::plan::pb::pg_pstrdup(&sql)?.cast())
+    })
 }
 pub unsafe extern "C" fn sift_agg_compile_aggregate(
     r: *mut sift_abi::PgNode,
@@ -129,7 +139,30 @@ pub unsafe extern "C" fn sift_agg_compile_aggregate(
     stl: *mut sift_abi::PgNode,
     ge: *mut sift_abi::PgNode,
 ) -> bool {
-    planner_entry(|| crate::plan::pb::gsets::compile_aggregate_rs(r.cast(), l, o, ix, ir.cast(), tb, ex_, sp, stl, ge))
+    planner_entry(|| {
+        let mut tl = None;
+        let mut exprs = sift_pg_base::pg::borrow::PgListRef::NIL;
+        let ok = crate::plan::pb::gsets::compile_aggregate_rs(
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()) },
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(l.cast()) },
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(o.cast()) },
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ix) },
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ir.cast()) },
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(tb) },
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ex_) },
+            unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(sp) },
+            &mut tl,
+            &mut exprs,
+        )?;
+        unsafe {
+            *ge.cast::<*mut sift_abi::PgList>() = exprs.as_ptr().cast();
+            if ok {
+                *stl.cast::<*mut sift_abi::PgNode>() =
+                    tl.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
+            }
+        }
+        Ok(ok)
+    })
 }
 pub unsafe extern "C" fn sift_agg_star_fit_push(
     x: *mut sift_abi::PgNode,
@@ -250,13 +283,17 @@ pub unsafe fn sift_cte_resolve_values_rtes(
     Ok(out.map_or(core::ptr::null_mut(), |r| r.as_ptr().cast()))
 }
 pub unsafe fn sift_gset_having_safe(q: *mut sift_abi::PgNode) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::gsets::gset_having_safe_rs(q)
+    crate::plan::pb::gsets::gset_having_safe_rs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q.cast()) })
 }
 pub unsafe fn sift_gset_strip_bounded_arith(
     q: *mut sift_abi::PgNode,
     n: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
-    crate::plan::pb::gsets::strip_bounded_arith_mut(n, q)
+    let out = crate::plan::pb::gsets::strip_bounded_arith_mut(
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(n) },
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q) },
+    )?;
+    Ok(out.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr))
 }
 pub unsafe fn sift_agg_scope_index_advice(
     p: *mut sift_abi::PgNode,
@@ -264,17 +301,26 @@ pub unsafe fn sift_agg_scope_index_advice(
     f: i16,
     m: i16,
 ) -> Result<(), sift_host::SiftError> {
-    crate::plan::pb::gsets::scope_index_advice_rs(p, d, f, m)
+    crate::plan::pb::gsets::scope_index_advice_rs(
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(p) },
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(d.cast()) },
+        f,
+        m,
+    )
 }
 pub unsafe fn sift_agg_score_col(
     p: *mut sift_abi::PgNode,
     e: *mut sift_abi::PgNode,
     o: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok((crate::plan::pb::gsets::export_score_col(p, e, o))? != 0)
+    Ok(crate::plan::pb::gsets::export_score_col(
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(p) },
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(e) },
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(o) },
+    )? != 0)
 }
 pub unsafe fn sift_agg_reads_other_score(r: *mut sift_abi::PgNode, ri: u32) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::gsets::reads_other_score_rs(r.cast(), ri)
+    crate::plan::pb::gsets::reads_other_score_rs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()) }, ri)
 }
 pub unsafe fn sift_agg_source_group_path(
     r: *mut sift_abi::PgNode,
@@ -284,16 +330,25 @@ pub unsafe fn sift_agg_source_group_path(
     ex: *mut sift_abi::PgNode,
     ge: *mut sift_abi::PgNode,
 ) -> Result<(), sift_host::SiftError> {
-    crate::plan::pb::gsets::source_group_path_rs(r.cast(), ir.cast(), or_.cast(), s, ex, ge.cast())
+    crate::plan::pb::gsets::source_group_path_rs(
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()) },
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ir.cast()) },
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(or_.cast()) },
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(s) },
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ex) },
+        unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(ge.cast()) },
+    )
 }
 pub unsafe fn sift_agg_text_qual(
     p: *mut sift_abi::PgNode,
     ri: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::gsets::text_qual_rs(p, ri)
+    crate::plan::pb::gsets::text_qual_rs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(p) }, unsafe {
+        sift_pg_base::pg::borrow::PgRef::from_raw(ri)
+    })
 }
 pub unsafe fn sift_agg_compile_text(p: *mut sift_abi::PgNode) -> Result<bool, sift_host::SiftError> {
-    crate::plan::pb::gsets::compile_text_rs(p)
+    crate::plan::pb::gsets::compile_text_rs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(p) })
 }
 pub unsafe fn sift_agg_series_rte(
     r: *mut sift_abi::PgNode,

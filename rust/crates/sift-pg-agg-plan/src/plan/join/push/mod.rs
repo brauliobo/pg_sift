@@ -767,7 +767,7 @@ pub(crate) fn join_push_paths_impl(
             return Ok(());
         };
         if !plain_table(root_n, fact_r)?
-            || crate::plan::pb::gsets::reads_other_score_rs(r.cast(), fi)?
+            || crate::plan::pb::gsets::reads_other_score_rs(root_n.cast(), fi)?
             || fact_rinfos_may_raise(root_n, fact_rinfos)?
             || !push_small_side(root_n, dim_r)?
             || !find_join(root_n, &mut j)?

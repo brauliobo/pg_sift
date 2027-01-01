@@ -87,7 +87,11 @@ pub unsafe extern "C" fn advice_qual_mut(
         out
     }
 }
-pub fn members_flags(p: *mut sift_abi::PgNode, ok: bool) -> Result<u64, SiftError> {
+pub fn members_flags(
+    p: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
+    ok: bool,
+) -> Result<u64, SiftError> {
+    let p = p.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
     let sp = fd_addr(p, FD_AGGPLAN_SPEC);
     let jm = fd_ptr(sp, FD_SIFTAGGSPEC_JMEMBERS);
     let vq = fd_ptr(sp, FD_SIFTAGGSPEC_VQUAL);

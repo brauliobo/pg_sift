@@ -1,8 +1,6 @@
 use super::backend;
 use super::backend::query;
-use super::rules::{
-    agg_kind_rs, agg_kind_takes_rs, normal_cost_rs,
-};
+use super::rules::{agg_kind_rs, agg_kind_takes_rs, normal_cost_rs};
 use super::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, PB_TAG_JOINEXPR as TAG_JOINEXPR,
     PB_TAG_PHV as TAG_PHV, PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, list_len, list_nth_int,
@@ -166,7 +164,7 @@ pub fn cte_rewrite_rs(
                 continue;
             }
             let hit = match pass_id {
-                13 => super::gsets::factor_constants_rs(q)?,
+                13 => super::gsets::factor_constants_rs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q) })?,
                 21 => super::range_win::scope_rewrite_rs(q)?,
                 _ => backend::run::path_properties::rewrite_pass(pass_id as u64, q)?,
             };

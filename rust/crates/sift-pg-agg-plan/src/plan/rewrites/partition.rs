@@ -397,7 +397,10 @@ fn pt_ext_dispatch(
                     && lat.is_null()
                     && !crate::ile::safety::query_has_rls_root_impl(a.cast())?
                     && crate::ile::safety::rel_security_ok_impl(a.cast(), b.cast())?
-                    && !crate::plan::pb::gsets::reads_other_score_rs(a.cast(), relid as u32)?;
+                    && !crate::plan::pb::gsets::reads_other_score_rs(
+                        sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()),
+                        relid as u32,
+                    )?;
                 out[0] = u64::from(ok);
             }
             711 => {
