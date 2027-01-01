@@ -4,12 +4,12 @@ use crate::ile::safety::{self, initplan_ok_impl, subplan_ok_impl};
 use crate::pg::NodeOpt;
 use crate::plan::abi::rewrite::{CAggPlan, CSiftAggCompileSnap, zero_col};
 use crate::plan::consts::{
-    PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ATTR, SAGG_SRC_DIM, SIFT_AGG_JOINED_DIM, TAG_AGGREF, TAG_PARAM, TAG_PHV,
-    TAG_SUBLINK, TAG_VAR, TAG_WINDOWFUNC,
+    SAGG_SRC_ATTR, SAGG_SRC_DIM, SIFT_AGG_JOINED_DIM, TAG_AGGREF, TAG_PARAM, TAG_PHV, TAG_SUBLINK, TAG_VAR,
+    TAG_WINDOWFUNC,
 };
 use crate::plan::cte::{cols_api, tree};
 use crate::plan::expr::compile::pgexpr_plan_ok;
-use crate::plan::host::client::{bitmap, fd_ptr, fd_set_ptr, list_ptrs, list_replace, read};
+use crate::plan::host::client::{fd_ptr, fd_set_ptr, list_ptrs, list_replace, read};
 use crate::plan::host::fields::{FD_ALTERNATIVESUBPLAN_SUBPLANS, FD_VAR_VARNULLINGRELS};
 use crate::plan::host::{inlines, pg};
 use crate::plan::join::search::exports::{join_in_target, join_pair_expr};
@@ -30,6 +30,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg as sys;
 
 type Node = *mut PgNode;
 const TAG_QUERY: u64 = 17;
@@ -145,9 +146,9 @@ fn strict_on_nulls(n: Node) -> Result<bool, SiftError> {
     Ok(false)
 }
 
-fn dim_rels(p: &CAggPlan) -> impl Iterator<Item = (usize, Node)> {
+fn dim_rels(p: &CAggPlan) -> impl Iterator<Item = (usize, PgRef<'_, sys::RelOptInfo>)> {
     let ndims = unsafe { p.spec.ext.as_ref() }.map_or(0, |x| x.ndims.max(0) as usize);
-    list_ptrs(p.dim_rels.cast()).take(ndims).enumerate()
+    p.dimensions().iter().flatten().take(ndims).enumerate()
 }
 
 fn hoisted_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Result<Option<CSiftAggCol>, SiftError> {
@@ -171,17 +172,18 @@ fn hoisted_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Result<Option<
     if safety::planned_expr_may_raise_impl(root, resolved)? {
         return Ok(None);
     }
-    let vars = ast::var_clause(resolved, PVC_RECURSE_PLACEHOLDERS)?;
+    // SAFETY: hoist returns an expression in the planner context.
+    let resolved_expr = unsafe { sift_pg_base::pg::planner::live(resolved)? };
+    let vars = sift_pg_base::pg::planner::vars(resolved_expr)?;
     let mut var_dims = Vec::new();
-    for v in list_ptrs(vars) {
-        let varno = read::var_no(v) as i32;
-        let dim = dim_rels(p).find(|&(_, rel)| bitmap(read::relopt_relids(rel).cast()).member(varno));
+    for v in vars.of::<sys::Var>() {
+        let dim = dim_rels(p).find(|&(_, rel)| rel.relids().contains(v.varno() as u32));
         var_dims.push(match dim {
-            Some((d, rel)) if join_in_target(rel, v)? => d as i32,
+            Some((d, rel)) if join_in_target(rel, v) => d as i32,
             _ => -1,
         });
     }
-    pg::free_list(vars)?;
+    pg::free_list(vars.as_ptr().cast())?;
     if var_dims.len() > MAX_HOIST_VARS {
         return Ok(None);
     }
@@ -264,15 +266,13 @@ pub(crate) fn joined_column(p: &mut CAggPlan, e: NodeOpt<'_>, key: bool) -> Resu
     if !ok {
         return Ok(None);
     }
-    let pair = join_pair_expr(ptr::from_mut(p).cast(), e.as_ptr())?;
-    if pair.is_null() {
-        return Ok(None);
-    }
+    let Some(expr) = crate::plan::pb::expr_ref(e) else { return Ok(None) };
+    let Some(pair) = join_pair_expr(p, expr)? else { return Ok(None) };
     p.jexpr_unordered = unordered;
     p.jexpr_last_order = last_order;
     let Some(x) = ext_mut(p) else { return Ok(None) };
     x.jexpr_row = joined_row;
-    x.jexpr = pg::append(x.jexpr.cast(), pair)?.cast();
+    x.jexpr = pg::append(x.jexpr.cast(), pair.as_ptr().cast())?.cast();
     let mut col = zero_col();
     col.typid = restype;
     col.scale = scale;
@@ -297,16 +297,15 @@ pub(crate) fn column(p: &mut CAggPlan, e: Node) -> Result<Option<CSiftAggCol>, S
         return Ok(None);
     }
     let rti = read::var_no(v) as u32;
-    let Some((d, rel)) =
-        dim_rels(p).filter(|&(_, rel)| bitmap(read::relopt_relids(rel).cast()).member(rti as i32)).last()
-    else {
+    let Some((d, rel)) = dim_rels(p).filter(|&(_, rel)| rel.relids().contains(rti)).last() else {
         return Ok(None);
     };
-    if !join_in_target(rel, v)? {
+    // SAFETY: plain_var returned a live variable above.
+    if !join_in_target(rel, unsafe { sift_pg_base::pg::planner::live(v)? }) {
         return Ok(None);
     }
     let attno = read::var_attno(v) as i16;
-    let varno = if read::relopt_relid(rel) == 0 { rti } else { 0 };
+    let varno = if rel.relid() == 0 { rti } else { 0 };
     let native = type_native(typid)?;
     let class = native_ast::type_class(typid)? as u32;
     let Some(x) = ext_mut(p) else { return Ok(None) };

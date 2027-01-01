@@ -5,9 +5,9 @@ use crate::hooks::{
     sift_rs_periodic_span_ok, sift_rs_periodic_windows_ranges, sift_rs_text_recheck_page, sift_rs_text_union_pick,
 };
 use crate::ile::leaf;
-use crate::ile::pg::{list_append, list_first, list_len, pg_alloc_in, pg_globals, u64_ptr};
+use crate::ile::pg::{list_first, list_len, pg_alloc_in, pg_globals, u64_ptr};
 use crate::ile_pg_entry;
-use crate::pg::{NodeOpt, PlanRootOpt};
+use crate::pg::PlanRootOpt;
 use crate::plan::consts::{
     F_DATE_PART_TEXT_TIMESTAMP, F_DATE_PART_TEXT_TIMESTAMPTZ, F_EXTRACT_TEXT_TIMESTAMP, F_EXTRACT_TEXT_TIMESTAMPTZ,
     SIFT_BIND_SCORE,
@@ -17,7 +17,7 @@ use core::sync::atomic;
 use core::{mem, ptr};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::{NUMERICOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{HostRel, PgList, PgNode};
+use sift_abi::{HostRel, PgNode};
 use sift_agg_exec::inset::{periodic_field_window, periodic_to_char_window};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -291,7 +291,10 @@ fn text_query<'p>(branch: Expr<'p>, index: Index<'p>) -> Result<Option<Expr<'p>>
     Ok(query.and_then(|q| unsafe { PgRef::from_raw(q.cast()) }))
 }
 
-fn text_branches<'p>(rel: Relation<'p>, clause: Expr<'p>) -> Result<Option<(Index<'p>, Vec<Expr<'p>>)>, SiftError> {
+pub(crate) fn text_branches<'p>(
+    rel: Relation<'p>,
+    clause: Expr<'p>,
+) -> Result<Option<(Index<'p>, Vec<Expr<'p>>)>, SiftError> {
     let am = native::catalog_raw()?[0];
     let mut text: Option<Index<'p>> = None;
     let mut queries = Vec::new();
@@ -319,22 +322,6 @@ fn text_branches<'p>(rel: Relation<'p>, clause: Expr<'p>) -> Result<Option<(Inde
         }
     }
     Ok(text.map(|index| (index, queries)))
-}
-
-pub(crate) unsafe fn text_match_impl(
-    rel: NodeOpt<'_>,
-    ri: NodeOpt<'_>,
-) -> Result<(*mut PgNode, *mut PgList), SiftError> {
-    let (relation, restriction) =
-        unsafe { (planner::live(rel.as_ptr())?, planner::live::<RestrictInfo, _>(ri.as_ptr())?) };
-    let empty = (ptr::null_mut(), ptr::null_mut());
-    let Some(clause) = restriction.clause() else { return Ok(empty) };
-    let Some((index, queries)) = text_branches(relation, clause.node())? else { return Ok(empty) };
-    let mut out = ptr::null_mut();
-    for query in queries {
-        out = list_append(out, query.as_ptr().cast())?;
-    }
-    Ok((index.as_ptr().cast(), out))
 }
 
 fn text_clause(rel: Relation<'_>, restriction: PgRef<'_, RestrictInfo>, am: u64) -> Result<bool, SiftError> {

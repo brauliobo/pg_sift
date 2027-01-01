@@ -20,7 +20,8 @@ use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::Node;
 use sift_pg_sys::pg::{self as sys, ParamKind};
 
-pub(crate) use super::raise::rls::RlsPlanScope;
+pub(crate) use super::raise::{init_plan_of, planned_as, rls::RlsPlanScope};
+pub(crate) use outputs::{sort_raises, sorts_raise};
 
 const BTEQUALIMAGE_PROC: u64 = 4;
 
@@ -318,7 +319,9 @@ pub unsafe fn agg_query_dropped_may_raise(of: NodeOpt<'_>, node: NodeOpt<'_>) ->
     RaiseWalk { flags, ..RaiseWalk::of_query(query(of.as_ptr())?) }.answer(expr(node.as_ptr()))
 }
 pub fn query_aggs_may_raise_impl(of: *mut PgNode) -> Found {
-    let query = query(of)?;
+    query_aggregates_raise(query(of)?)
+}
+pub(crate) fn query_aggregates_raise(query: Query<'_>) -> Found {
     let mut raises = |node: PgRef<'_, Node>| {
         node.cast::<sys::Aggref>().map(|call| expr_raises(query, Some(call.node()))).transpose()
     };
@@ -366,17 +369,22 @@ pub unsafe extern "C" fn agg_planned_qual_may_raise(root: *mut HostPlannerInfo, 
     ile_pg_entry!(true, { planned_expr_may_raise_after_impl(root, node, ptr::null_mut()) })
 }
 pub fn planned_expr_may_raise_impl(planner: *mut HostPlannerInfo, node: *mut PgNode) -> Found {
-    let query = root(planner)?.parse();
-    let quals = query.and_then(PgRef::<sys::Query>::jointree).and_then(PgRef::<sys::FromExpr>::quals);
-    planned_expr_may_raise_after_impl(planner, node, raw(quals))
+    planned_expression_raises(root(planner)?, expr(node))
+}
+pub(crate) fn planned_expression_raises(planner: Root<'_>, node: Expr<'_>) -> Found {
+    let quals = planner.parse().and_then(|q| q.jointree()).and_then(|tree| tree.quals());
+    RaiseWalk { quals, base_queries: 1, ..RaiseWalk::planned(planner) }.answer(node)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_planned_expr_may_raise(root: *mut HostPlannerInfo, node: *mut PgNode) -> bool {
     ile_pg_entry!(true, { planned_expr_may_raise_impl(root, node) })
 }
 pub(crate) fn planned_rinfos_may_raise_impl(planner: *mut HostPlannerInfo, clauses: *const PgList) -> Found {
-    let walk = RaiseWalk { base_queries: 1, ..RaiseWalk::planned(root(planner)?) };
-    for clause in list(clauses).of::<sys::RestrictInfo>().filter(|clause| !clause.pseudoconstant()) {
+    planned_clauses_raise(root(planner)?, list(clauses))
+}
+pub(crate) fn planned_clauses_raise(planner: Root<'_>, clauses: PgListRef<'_, Node>) -> Found {
+    let walk = RaiseWalk { base_queries: 1, ..RaiseWalk::planned(planner) };
+    for clause in clauses.of::<sys::RestrictInfo>().filter(|clause| !clause.pseudoconstant()) {
         if walk.clone().answer(clause.clause())? {
             return Ok(true);
         }

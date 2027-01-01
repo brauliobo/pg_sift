@@ -49,7 +49,7 @@ pub struct EmptyReadsState {
 }
 
 impl EmptyReadsState {
-    fn unknown() -> Self {
+    pub fn unknown() -> Self {
         Self { reads: SAGG_EMPTY_UNKNOWN, none_rels: RelSet::default(), merge_preserved: RelSet::default() }
     }
 }
@@ -189,33 +189,6 @@ fn eval_join_step(
     same_state(in_s, reads)
 }
 
-/// Decodes a packed `(flags, o_rels)` word triple into an [`EmptyPathStep`].
-pub fn decode_empty_step(flags: u32, o_rels: RelSet) -> EmptyPathStep {
-    EmptyPathStep {
-        step_kind: (flags & 3) as u8,
-        join_kind: ((flags >> 2) & 3) as u8,
-        outer: (flags & (1 << 4)) != 0,
-        outer_first: (flags & (1 << 5)) != 0,
-        keeps_o: (flags & (1 << 6)) != 0,
-        keeps_s: (flags & (1 << 7)) != 0,
-        hash_keeps_outer: (flags & (1 << 8)) != 0,
-        o_is_elem: (flags & (1 << 9)) != 0,
-        o_overlaps_elem: (flags & (1 << 10)) != 0,
-        o_param_null: (flags & (1 << 11)) != 0,
-        s_param_null: (flags & (1 << 12)) != 0,
-        o_ppi_may_raise: (flags & (1 << 13)) != 0,
-        merge_sorts_outer: (flags & (1 << 14)) != 0,
-        merge_has_innersort: (flags & (1 << 15)) != 0,
-        merge_has_clauses: (flags & (1 << 16)) != 0,
-        merge_only_merge_quals: (flags & (1 << 17)) != 0,
-        keys_non_null: (flags & (1 << 18)) != 0,
-        s_fact_serial_seq_scan: (flags & (1 << 19)) != 0,
-        non_empty: (flags & (1 << 20)) != 0,
-        any_row: (flags & (1 << 21)) != 0,
-        o_rels,
-    }
-}
-
 /// Evaluates one top-down path spine (reversed internally to fold leaf-to-root).
 pub(crate) fn eval_empty_reads_path(
     steps_top_down: &[EmptyPathStep],
@@ -258,12 +231,11 @@ fn merge_states(a: EmptyReadsState, b: EmptyReadsState) -> EmptyReadsState {
 
 /// Folds regular + partial candidate path spines (`empty_reads_of`).
 pub fn eval_empty_reads_all(
-    regular_paths: &[&[EmptyPathStep]],
-    partial_paths: &[&[EmptyPathStep]],
+    regular_paths: &[Vec<EmptyPathStep>],
+    partial_paths: &[Vec<EmptyPathStep>],
     for_probe: bool,
     key_raises: bool,
     track_none: bool,
-    subquery_may_vary: bool,
 ) -> EmptyReadsState {
     let mut acc = match regular_paths.first() {
         Some(first) => eval_empty_reads_path(first, for_probe, key_raises, track_none),
@@ -278,9 +250,6 @@ pub fn eval_empty_reads_all(
             pr = EmptyReadsState::unknown();
         }
         acc = merge_states(acc, pr);
-    }
-    if acc.reads == SAGG_EMPTY_FIRST && subquery_may_vary {
-        return EmptyReadsState::unknown();
     }
     if acc.reads == EMPTY_NEVER {
         acc.reads = SAGG_EMPTY_NONE;
@@ -370,13 +339,3 @@ pub const fn classify_probe_key_first_join(
     }
     PKF_REJECT
 }
-
-/// Checks `sift_agg_join_lateral_arm_post_join_safe` non-AST preconditions.
-pub fn lateral_arm_precheck(flags: u32, derive_kinds: &[u32], svd_arith: u32, svd_num_expr: u32) -> bool {
-    if flags != 0 {
-        return false;
-    }
-    !derive_kinds.iter().any(|&k| k == svd_arith || k == svd_num_expr)
-}
-
-// Keep unused-import lint clean for mode constants used in tests/callers.

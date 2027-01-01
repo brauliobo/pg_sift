@@ -4,22 +4,22 @@ use crate::plan::host::client;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
     ExprMutate, OID_BOOL, OID_DATERANGE, OID_INT4, OID_INT4RANGE, OID_INT8RANGE, OID_TSRANGE, OID_TSTZRANGE,
-    list_append, list_len, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_expr_type, pg_node_tag,
-    pg_strip_relabel, pg_var_info, u64_p,
+    list_append, list_len, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_expr_type, pg_node_tag, pg_strip_relabel,
+    pg_var_info, u64_p,
 };
-use crate::plan::join::search::HOST;
+use crate::plan::join::search::errors;
 use core::ffi::c_void;
 use core::ptr;
-use sift_col_api::agg_join::pairs;
 use sift_cost::dim_guard::{
     GuardPathNode, classify_bound_strat, const_range_non_empty, dim_expr_func_non_null_kind, eq_builtin_oids_ok,
-    eval_dim_guards, guard_effective_fraction, guard_keep_sorted, is_date_ts_cast_func, nest_bounds_non_empty,
-    range_ctor_of, strict_clauses_cover, values_query_header_ok,
+    eval_dim_guards, is_date_ts_cast_func, nest_bounds_non_empty, range_ctor_of, strict_clauses_cover,
+    values_query_header_ok,
 };
 use sift_host::SiftError;
 use sift_pg_base::guard;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::planner::live;
 #[repr(C)]
 struct SubstCx {
     rti: u32,
@@ -135,36 +135,6 @@ pub(crate) fn handle_dg_ext(
     unsafe {
         let mut out = [0u64; 4];
         match op {
-            280 => {
-                if c == 0 {
-                    let parse = join_host::structs::planner(p_u64(a))?[0];
-                    let q2 = join_host::structs::query_limits(parse)?;
-                    let tf = f64::from_bits(join_host::structs::planner_costs(p_u64(a))?[0]);
-                    let gucs = pg_cost_gucs()?;
-                    out[0] = join_host::structs::relation_paths(p_u64(b))?[0];
-                    out[1] = u64::from(q2[1] != 0 || tf > 0.0);
-                    out[2] = u64::from(gucs.enable_sort);
-                } else if c == 1 {
-                    out[0] = join_host::compare_paths(p_u64(a), p_u64(b), 1, &[])?[0];
-                } else if c == 2 {
-                    out[0] = join_host::complex::tail::target_sort_cost(
-                        sift_pg_base::pg::planner::live(p_u64::<u8>(a))?,
-                        sift_pg_base::pg::planner::live(p_u64::<u8>(b))?,
-                    )?
-                    .to_bits();
-                } else if c == 3 {
-                    let sc = f64::from_bits(in_u64[0]);
-                    let ptot = f64::from_bits(join_host::structs::tail::path_costs(p_u64(a))?[2]);
-                    let d = join_host::structs::tail::disabled(PgRef::from_raw(p_u64(a)), PgRef::from_raw(p_u64(b)))?;
-                    out[0] = u64::from(guard_keep_sorted(d[0] != 0, d[1] != 0, ptot, sc));
-                } else if c == 4 {
-                    let tf = f64::from_bits(join_host::structs::planner_costs(p_u64(a))?[0]);
-                    let rows = f64::from_bits(join_host::structs::tail::path_costs(p_u64(b))?[0]);
-                    out[0] = guard_effective_fraction(tf, rows).to_bits();
-                } else {
-                    out[0] = join_host::compare_paths(p_u64(a), p_u64(b), 2, &[in_u64[0]])?[0];
-                }
-            }
             281 => {
                 if b == 0 {
                     out[0] = u64::from((join_host::structs::constant(p_u64(a))?[0] >> 32) == 0);
@@ -461,13 +431,22 @@ pub(crate) fn handle_dg_ext(
                     out[1] = mp[1];
                     out[2] = u64::from(mp[2] == 0);
                 }
-                3 => out[0] = u64::from(pairs::path_raises(&HOST, a, b, in_u64[0])?),
-                4 => {
-                    out[0] = u64::from(pairs::whole_input_block(&HOST, a, b, in_u64[0] != 0)?);
-                    out[1] = u64::from(pairs::whole_input_block(&HOST, a, b, in_u64[1] != 0)?);
+                3 => {
+                    out[0] = u64::from(crate::plan::join::search::errors::path_raises(
+                        sift_pg_base::pg::planner::live(p_u64::<u8>(a))?,
+                        PgRef::from_raw(p_u64(b)),
+                        sift_pg_base::pg::borrow::PgListRef::from_raw(p_u64(in_u64[0])),
+                    )?)
                 }
-                5 => out[0] = u64::from(pairs::subquery_blocking(&HOST, a, b)?),
-                6 => out[0] = u64::from(pairs::need_block(&HOST, a)?),
+                4 => {
+                    let root = live(p_u64::<u8>(a))?;
+                    let path = live(p_u64::<u8>(b))?;
+                    for i in 0..2 {
+                        out[i] = u64::from(errors::whole_input_block(root, path, in_u64[i] != 0)?);
+                    }
+                }
+                5 => out[0] = u64::from(errors::subquery_blocking(live(p_u64::<u8>(a))?, live(p_u64::<u8>(b))?)?),
+                6 => out[0] = u64::from(errors::need_block(live(p_u64::<u8>(a))?)?),
                 300 => {
                     let jd = &*pc_u64::<CSiftAggJoinDim>(a);
                     let mut ns = 0u32;

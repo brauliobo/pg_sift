@@ -375,21 +375,28 @@ pub(crate) fn text_qual(p: NodeOpt<'_>, restriction: NodeOpt<'_>, limit: i64) ->
     let txt = fd_ptr(p, FD_AGGPLAN_TEXT);
     let tqs = fd_ptr(p, FD_AGGPLAN_TEXT_QUERIES);
     let tql = fd_ptr(p, FD_AGGPLAN_TEXT_QUALS);
-    let (ix, br) = if fd_get(rl, FD_RELOPTINFO_RELOPTKIND) == 0 {
-        unsafe { text_match_impl(PgRef::from_raw(rl.cast()), PgRef::from_raw(restriction.cast()))? }
-    } else {
-        (ptr::null_mut(), ptr::null_mut())
+    // SAFETY: the plan owns its base relation and the restriction being compiled.
+    let (rel, ri) = unsafe {
+        (
+            sift_pg_base::pg::planner::live::<sys::RelOptInfo, _>(rl)?,
+            sift_pg_base::pg::planner::live::<sys::RestrictInfo, _>(restriction)?,
+        )
     };
-    if ix.is_null() || (!txt.is_null() && ix != txt) || list_length(tqs.cast()).max(1) * list_length(br) > limit as u64
-    {
+    if rel.reloptkind().0 != 0 {
+        return Ok(false);
+    }
+    let Some(clause) = ri.clause() else { return Ok(false) };
+    let Some((index, br)) = text_branches(rel, clause)? else { return Ok(false) };
+    let ix = index.as_ptr().cast();
+    if (!txt.is_null() && ix != txt) || list_length(tqs.cast()).max(1) * br.len() as u64 > limit as u64 {
         return Ok(false);
     }
     let base = if !txt.is_null() { tqs } else { pg::list1(ptr::null_mut())? };
     let mut ar = ptr::null_mut();
     for am in crate::plan::host::client::list_ptrs(base) {
-        for q in crate::plan::node::pg_list_ptrs(br) {
+        for q in &br {
             let cp = pg::copy_list(am)?;
-            let nw = pg::append(cp, q)?;
+            let nw = pg::append(cp, q.as_ptr().cast())?;
             ar = pg::append(ar, nw)?;
         }
     }

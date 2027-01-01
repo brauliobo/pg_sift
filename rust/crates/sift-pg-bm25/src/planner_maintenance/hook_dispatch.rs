@@ -64,10 +64,9 @@ fn ensure_join_sources(rt: PlanRoot<'_>) -> Result<JoinSourcesCache, SiftError> 
     pg_try(|| unsafe {
         let rt_info = host::root_rels(rt_p);
         let planner_cxt = rt_info.context;
-        let all_baserels = rt_info.baserels;
         let arr_size = rt_info.size as usize;
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(planner_cxt);
-        let aggregate = sift_agg_rels_have_index(rt_p, all_baserels.cast());
+        let aggregate = sift_agg_rels_have_index(rt, rt.all_baserels());
         let mut scored = ptr::null_mut();
         let mut op_rels = ptr::null_mut();
         let check_ops = !aggregate && sift_store_ops_any() && sift_db_has_extension();
@@ -83,8 +82,10 @@ fn ensure_join_sources(rt: PlanRoot<'_>) -> Result<JoinSourcesCache, SiftError> 
                     break;
                 }
             }
-            let cheap = ri.cheapest;
-            if check_ops && !cheap.is_null() && sift_agg_path_has_sift_op(rt_p, cheap.cast()) {
+            if check_ops
+                && let Some(cheap) = rt.rel(i as u32).and_then(|r| r.cheapest_total_path())
+                && sift_agg_path_has_sift_op(rt, Some(cheap))
+            {
                 op_rels = bms_add_member(op_rels, i as c_int);
             }
         }

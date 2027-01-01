@@ -285,15 +285,13 @@ pub unsafe fn late_probe_plan_inner(p: &mut CAggPlan, ok: &mut bool) -> Result<*
 }
 
 pub fn late_where_plan_inner(p: &CAggPlan) -> Result<*mut PgNode, SiftError> {
-    let fact = crate::plan::unnest::host::rel_paths(p.rel.cast())?.i32s[0] as u32;
-    let elem_info = crate::plan::unnest::host::rel_paths(p.elem_rel.cast())?;
-    let elem = elem_info.i32s[0] as u32;
-    let mut t = ToExec { fact, elem, foreign: false, elem_read: false };
-    let ordered = quals_in_order_inner(p.root, elem_info.arg3.cast())?;
+    let inputs = p.inputs();
+    let fact = inputs.base.ok_or_else(|| SiftError::invariant("missing fact relation"))?.relid();
+    let elem = inputs.element.ok_or_else(|| SiftError::invariant("missing element relation"))?;
+    let mut t = ToExec { fact, elem: elem.relid(), foreign: false, elem_read: false };
     let mut wh = ptr::null_mut();
-    for item in crate::plan::unnest::host::list_ptrs(ordered) {
-        let ri = node_inspect(item)?;
-        wh = lappend(wh, to_exec(ri.ptrs[0].cast(), &mut t)?)?;
+    for (_, clause) in quals_in_order_inner(inputs.planner, elem.baserestrictinfo())? {
+        wh = lappend(wh, to_exec(clause.as_ptr().cast(), &mut t)?)?;
     }
     if t.foreign {
         return Err(SiftError::invariant("the quals of the element the scan decides read the element alone"));

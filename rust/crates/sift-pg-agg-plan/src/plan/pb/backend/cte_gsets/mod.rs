@@ -11,7 +11,7 @@ use super::{bridge, pb_cb};
 use crate::guard;
 use crate::hooks::{sift_derived_predicate_ok, sift_is_score_expr, sift_stats_index_advice, store_ops_for_oid};
 use crate::ile::keys_src::{sift_agg_plan_bind, sift_agg_source_close, sift_agg_source_open};
-use crate::ile::periodic_text::text_match_impl;
+use crate::ile::periodic_text::text_branches;
 use crate::ile::safety::agg_aggref_raises;
 use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::exports::{

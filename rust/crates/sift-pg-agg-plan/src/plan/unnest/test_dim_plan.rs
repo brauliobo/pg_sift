@@ -3,7 +3,6 @@ use crate::hooks::{
     sift_rs_un_test_dim_outer_hdr_ok, sift_rs_un_test_dim_outer_key_ok, sift_rs_un_test_dim_rcol_attr_ok,
 };
 use crate::pg::NodeOpt;
-use crate::pg::node_ptr;
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::unnest::{
@@ -11,7 +10,7 @@ use crate::plan::abi::unnest::{
     vatt_is_held, vatt_is_json,
 };
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
-use crate::plan::cte::cols_api::{plan_doc_column_rs, plan_json_vars_or_test_rs, plan_read_column_rs};
+use crate::plan::cte::cols_api::{json_expression, plan_doc_column_rs, plan_read_column_rs};
 use crate::plan::host::pg as host_pg;
 use crate::plan::host::unnest::ops::{clear_var_nulling, set_null_test_arg};
 use crate::plan::join::search::exports::placeholder_is_expr;
@@ -268,7 +267,7 @@ unsafe fn run_res_mutator(mut n: *mut PgNode, c: &mut TestResCtx<'_>) -> Result<
         }
         let ni = node_inspect(n.cast())?;
         if ni.tag == TAG_PHV {
-            if placeholder_is_expr((*c.p.cast::<CAggPlan>()).root.cast(), n.cast())? {
+            if placeholder_is_expr((*c.p.cast::<CAggPlan>()).inputs().planner, sift_pg_base::pg::planner::live(n)?)? {
                 return run_res_mutator(ni.ptrs[0].cast(), c);
             }
         }
@@ -398,12 +397,11 @@ unsafe fn compile_test_clauses(
         ok: true,
     };
     {
-        let ordered = quals_in_order_inner(p.root, rinfos.as_ptr().cast())?;
         let mut clauses = ptr::null_mut();
-        for item in crate::plan::unnest::host::list_ptrs(ordered.cast()) {
-            let ri = node_inspect(item)?;
-            let test = ri.ptrs[0] as u64;
-            let jc = node_ptr(plan_json_vars_or_test_rs(ptr::from_mut(p).cast(), test, false, true)?);
+        for (_, clause) in quals_in_order_inner(p.inputs().planner, rinfos)? {
+            // SAFETY: the plan stays live while its restriction is rewritten.
+            let plan = unsafe { crate::pg::borrow_node(ptr::from_mut(p)) };
+            let jc = json_expression(plan, crate::pg::opt_abi(Some(clause)), false, true)?.as_ptr();
             // SAFETY: `jc` and `ctx` hold live planner state for the duration of the walk.
             let e = unsafe { run_res_mutator(jc, &mut ctx)? };
             if !ctx.ok {

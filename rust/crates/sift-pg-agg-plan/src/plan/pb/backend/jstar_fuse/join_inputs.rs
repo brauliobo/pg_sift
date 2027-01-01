@@ -26,16 +26,14 @@ pub(crate) fn blocking_path<'a>(
     let root = rt.ok_or_else(|| SiftError::invariant("the planner has no such object"))?;
     let pp = p.as_ptr().cast::<PgNode>();
     let (tag, _, _, pt, _) = node_tags(pp, false);
-    let wi = crate::pg::node_ptr(crate::plan::host::join::structs::path_whole_sub(pp, 0)?);
+    let wi = p.whole_input();
     if tag == sift_pg_sys::pg::NodeTag::T_CustomPath.0 as u32
         && fd_ptr(pp, FD_CUSTOMPATH_METHODS) == crate::plan::host::join::join_cb(25)?
     {
         return Ok(BlockingStep::No);
     }
-    if !wi.is_null() {
-        let blk = join_whole_input_block(root, p, nb)?;
-        // SAFETY: `wi` is a live child `Path` returned by `join::subpath`.
-        return Ok(BlockingStep::Recurse(unsafe { PgRef::from_raw(wi.cast()) }, blk));
+    if let Some(child) = wi {
+        return Ok(BlockingStep::Recurse(Some(child), join_whole_input_block(root, p, nb)?));
     }
     if crate::plan::host::join::complex::tail::path_info(pp)?[0] & 0x100 != 0 {
         let pr = crate::plan::host::inlines::sift_agg_join_rels_of(pp);
@@ -56,7 +54,7 @@ pub(crate) fn blocking_path<'a>(
         }
         let blk = (pt == 13 && !crate::plan::host::inlines::sift_agg_join_keeps_side(jt, true))
             || nb
-            || join_path_raises(root, inn, unsafe { PgListRef::from_raw(jri.as_ptr()) })?;
+            || join_path_raises(root, inn, jri)?;
         return Ok(BlockingStep::Recurse(ou, blk));
     }
     if pt == 12
@@ -72,8 +70,9 @@ pub(crate) fn owned_paths<'a>(
     paths: NodeOpt<'a>,
 ) -> Result<(PgListRef<'a, sys::Node>, bool), SiftError> {
     let root = root.ok_or_else(|| SiftError::invariant("the planner has no such object"))?;
-    let (paths, block) = join_own_paths(root, unsafe { sift_pg_base::pg::planner::live(paths.as_ptr())? })?;
-    Ok((unsafe { PgListRef::from_raw(paths.as_ptr()) }, block))
+    let output = crate::plan::pb::typed::<sys::RelOptInfo>(paths)
+        .ok_or_else(|| SiftError::invariant("expected output relation"))?;
+    join_own_paths(root, output)
 }
 pub(crate) fn probe_quals<'a>(root: RootOpt<'a>, shape: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
     let rt = root.as_ptr().cast::<PgNode>();

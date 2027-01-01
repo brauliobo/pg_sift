@@ -8,7 +8,7 @@ use crate::plan::join::pg::{
     JoinScanStep, list_append, list_copy, list_first, list_make_ptrs, list_nth, mcxt_delete, mcxt_reset,
     pg_copy_object, pg_drop_owned_slot, pg_own_box, pg_var_info, u64_p,
 };
-use crate::plan::join::search::exports::child_resno;
+use crate::plan::join::search::exports::{child_resno, child_targets};
 use crate::plan::scope::pg::store;
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
 use crate::plan::scope::route_plan::{build_route, explain_route};
@@ -45,15 +45,13 @@ pub fn push_plan_path(
         let join = list_nth(cpriv.cast(), 3)?.cast::<PgNode>();
         let spec_ptr = crate::ile::host_spec::spec_unpack_impl(spec_pack.cast(), ptr::null_mut())?;
         let dim_var = list_nth(join.cast(), 1)?.cast::<PgNode>();
-        let child_plan = list_first(custom_plans.cast())?.cast::<PgNode>();
-        let child_tl = u64_p(join_host::structs::tail::plan(child_plan.cast())?.1);
-        let resno = child_resno(child_tl, dim_var as usize as u64)?;
+        let dv = pg_var_info(dim_var.cast())?;
+        let resno = child_resno(child_targets(custom_plans_r, 0)?, dv.0, dv.1);
         if resno == 0 {
             return Err(SiftError::invariant("sift: the small side of the join does not give its join column"));
         }
         let rw_tl = crate::plan::host::scope::summary::vn_rewrite_tlist_opts(PgRef::from_raw(tlist))?;
         let rw_qual = crate::plan::host::scope::summary::vn_rewrite_aggs_opts(PgRef::from_raw(having.cast()))?;
-        let dv = pg_var_info(dim_var.cast())?;
         let join_meta = list_make_ptrs(&[
             list_first(join.cast())? as usize as u64,
             join_host::make_integer(resno as i64 as u64)?,

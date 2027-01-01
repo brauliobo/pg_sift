@@ -430,7 +430,7 @@ fn sip_rel_paths_body(root: Root<'_>, fact: Rel<'_>) -> Result<(), SiftError> {
         if class.ec_relids().iter().take(2).count() < 2 {
             continue;
         }
-        if !join_std_ec_ops(class)? || rinfos_may_raise_impl(raw_list(class.ec_sources()))? {
+        if !join_std_ec_ops(class) || rinfos_may_raise_impl(raw_list(class.ec_sources()))? {
             return Ok(());
         }
         for member in class.ec_members().of::<sys::EquivalenceMember>().filter(|member| !member.em_is_child()) {
@@ -453,7 +453,7 @@ fn sip_rel_paths_body(root: Root<'_>, fact: Rel<'_>) -> Result<(), SiftError> {
         }
     }
     for class in root.eq_classes().of::<sys::EquivalenceClass>().filter(live) {
-        if class.ec_has_const() || class.ec_has_volatile() || !join_std_ec_ops(class)? {
+        if class.ec_has_const() || class.ec_has_volatile() || !join_std_ec_ops(class) {
             continue;
         }
         let members = || {

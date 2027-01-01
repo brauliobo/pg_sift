@@ -418,7 +418,7 @@ unsafe fn add_projection_paths(
         let (rel, root): (*mut sift_abi::HostRelOptInfo, *mut sift_abi::HostPlannerInfo) =
             (rel.as_ptr().cast(), plan.root().as_ptr().cast());
         let shape = shape_ok(plan.root(), rel.cast(), rte)?;
-        if !(has_proj || shape.is_some()) || !guard(|| sift_query_touches_sift(root))? {
+        if !(has_proj || shape.is_some()) || !guard(|| sift_query_touches_sift(plan.root()))? {
             return Ok(());
         }
         let mut indexes = ptr::null_mut();

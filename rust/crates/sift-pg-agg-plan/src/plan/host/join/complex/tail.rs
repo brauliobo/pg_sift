@@ -104,14 +104,6 @@ pub fn index_path_clauses(a: *mut PgNode) -> Result<(*mut PgNode, *mut PgNode, *
     }
     Ok((rinfos, ix, first_ri.cast()))
 }
-pub(crate) fn subpath_target(path: Option<PgRef<'_, sys::Path>>) -> u64 {
-    path.and_then(|p| p.pathtarget()).map_or(0, |target| crate::pg::p2u(target.as_ptr()))
-}
-pub(crate) fn unique_target(path: PgRef<'_, sys::UniquePath>) -> (u64, u64) {
-    let sorted =
-        snapshot::immutable_tags().pg_version < 190_000 && fd_get(path.as_ptr().cast(), FD_UNIQUEPATH_UMETHOD) == 1;
-    (subpath_target(path.subpath()), u64::from(sorted))
-}
 fn join_custom_path(
     kind: u64,
     rel: NodeOpt<'_>,
@@ -443,21 +435,6 @@ pub fn doc_present_var<'p>(a: NodeOpt<'p>, b: NodeOpt<'p>) -> Result<NodeOpt<'p>
             pg_try_call(|| ext::sift_agg_doc_present_var(a.as_ptr().cast(), b.as_ptr().cast(), (&raw mut iv).cast()))?;
         Ok(crate::pg::borrow_node(var))
     }
-}
-pub fn stat_int_span(a: *mut PgNode, b: *mut PgNode) -> Result<[u64; 4], SiftError> {
-    let (mut lo, mut hi) = (0i64, 0i64);
-    let ok = u64::from(unsafe {
-        ext::sift_agg_stat_int_span(
-            PgRef::from_raw(a.cast()),
-            PgRef::from_raw(b.cast()),
-            true,
-            (&raw mut lo).cast(),
-            (&raw mut hi).cast(),
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-        )
-    }?);
-    Ok([ok, lo as u64, hi as u64, 0])
 }
 fn join_key_share(
     root: NodeOpt<'_>,

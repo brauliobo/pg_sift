@@ -13,9 +13,9 @@ use crate::plan::join::grace_spill::{sift_rs_gjoin_next_step, sift_rs_gjoin_prob
 use crate::plan::join::pg::{
     ExprMutate, JoinScanStep, cscan_end_owned, list_append, list_append_int, list_concat, list_first, list_len,
     list_make_ints, list_make_ptrs, list_nth, list_nth_int, mcxt_delete, mcxt_reset, pg_copy_object, pg_expr_type,
-    pg_node_tag, pg_own_box, pump_pipe_batch, u64_p,
+    pg_node_tag, pg_own_box, pg_var_info, pump_pipe_batch, u64_p,
 };
-use crate::plan::join::search::exports::child_resno;
+use crate::plan::join::search::exports::{child_resno, child_targets};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 pub use remap::JoinRemap;
@@ -38,10 +38,8 @@ pub fn join_plan_path(
     let (tlist, custom_plans) = (tlist_r.as_ptr().cast::<PgNode>(), custom_plans_r.as_ptr().cast::<PgNode>());
     let (_, cp) = join_host::ext::tail::custom_path(best_r)?;
     let priv_l = cp.custom_private().map_or(ptr::null_mut(), |n| n.as_ptr().cast::<PgNode>());
-    let op = list_first(custom_plans.cast())?.cast::<PgNode>();
-    let ip = list_nth(custom_plans.cast(), 1)?.cast::<PgNode>();
-    let otl = u64_p(join_host::structs::tail::plan(op.cast())?.1);
-    let itl = u64_p(join_host::structs::tail::plan(ip.cast())?.1);
+    let otl = child_targets(custom_plans_r, 0)?;
+    let itl = child_targets(custom_plans_r, 1)?;
     let head = list_first(priv_l.cast())?.cast::<PgNode>();
     let okeys = list_nth(priv_l.cast(), 1)?.cast::<PgNode>();
     let ikeys = list_nth(priv_l.cast(), 2)?.cast::<PgNode>();
@@ -59,13 +57,18 @@ pub fn join_plan_path(
         sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(okeys.cast())
             .zip(sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(ikeys.cast()))
     } {
-        let resno =
-            |tl, k| -> Result<i32, SiftError> { Ok(if pg_node_tag(k)? == 1 { child_resno(tl, u64_p(k))? } else { 0 }) };
+        let resno = |tl, k| -> Result<i32, SiftError> {
+            if pg_node_tag(k)? != 1 {
+                return Ok(0);
+            }
+            let (rel, att, ..) = pg_var_info(k)?;
+            Ok(child_resno(tl, rel, att))
+        };
         let (ores, ires) = (resno(otl, ok)?, resno(itl, ik)?);
         let quad = list_make_ints(&[ores, ires, pg_expr_type(ok)? as i32, pg_expr_type(ik)? as i32])?;
         ints = list_concat(ints, quad)?;
-        let mut orm = JoinRemap::new(otl, 0, false);
-        let mut irm = JoinRemap::new(0, itl, true);
+        let mut orm = JoinRemap { outer: otl, inner: PgListRef::NIL };
+        let mut irm = JoinRemap { outer: PgListRef::NIL, inner: itl };
         let oe = if ores == 0 { orm.step(pg_copy_object(ok)?)? } else { 0 };
         let ie = if ires == 0 { irm.step(pg_copy_object(ik)?)? } else { 0 };
         oexprs = list_append(oexprs, oe)?;
@@ -73,13 +76,13 @@ pub fn join_plan_path(
     }
     ints = u64_p(list_append_int(crate::pg::node_ptr(ints), tlist_r.len() as i32)?);
     for te in tlist_r.iter().flatten() {
-        let v = u64_p(join_host::structs::target_fields(te.as_ptr().cast()).0);
-        let o = child_resno(otl, v)?;
-        let pair = if o > 0 { list_make_ints(&[0, o])? } else { list_make_ints(&[1, child_resno(itl, v)?])? };
+        let (rel, att, ..) = pg_var_info(join_host::structs::target_fields(te.as_ptr().cast()).0)?;
+        let o = child_resno(otl, rel, att);
+        let pair = if o > 0 { list_make_ints(&[0, o])? } else { list_make_ints(&[1, child_resno(itl, rel, att)])? };
         ints = list_concat(ints, pair)?;
     }
     if !resid_in.is_null() || !post_in.is_null() {
-        let mut rm = JoinRemap::new(otl, itl, false);
+        let mut rm = JoinRemap { outer: otl, inner: itl };
         for item in
             crate::plan::host::client::list_ptrs(resid_in.cast()).map(|p| p.cast::<sift_abi::HostIndexOptInfo>())
         {

@@ -480,7 +480,7 @@ impl ExistsPlanHost for IleExHost<'_> {
             if !jd.probed && !jd_sr.is_null() && planned_query_may_raise_impl(jd_sr.cast())? {
                 return Ok(5);
             }
-            if !join_dim_rel_ok(u64_p(self.root.as_ptr()), u64_p(jd.rel), ndims as i32)? {
+            if !join_dim_rel_ok(self.root, sift_pg_base::pg::planner::live(jd.rel)?, ndims as i32)? {
                 return Ok(6);
             }
             Ok(0)

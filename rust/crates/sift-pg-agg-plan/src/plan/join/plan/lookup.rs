@@ -7,15 +7,14 @@ use crate::plan::host::fields::FD_PLANNERINFO_HASLATERALRTES;
 use crate::plan::host::join as join_host;
 use crate::plan::join::lookup_found::sift_agg_found_planned;
 use crate::plan::join::pg::{
-    bms_is_member, bms_members, bms_num_members, list_append, list_len, pg_call, pg_expr_type, pg_node_tag,
-    pg_plain_var, pg_pull_varnos, pg_var_info, u64_p,
+    bms_is_member, bms_num_members, list_append, list_len, pg_call, pg_expr_type, pg_node_tag, pg_plain_var,
+    pg_pull_varnos, pg_var_info, u64_p,
 };
 use crate::plan::join::plan::join_role;
 use crate::plan::join::push::push_small_side;
 use crate::plan::join::search::exports::{
-    date_ts_pair, join_collect_lateral, join_cut_rels, join_dim_rel_limited, join_dim_rel_ok, join_dim_rel_passes,
-    join_fact_needs_elem, join_placeholder_in_quals, join_prep_test_dim, join_raise_order_ok, join_rows_quiet,
-    join_seed_dims, join_seed_resid, note_try_fact,
+    Dimension, date_ts_pair, join_cut_rels, join_dim_rel_ok, join_placeholder_in_quals, join_prep_test_dim,
+    join_raise_order_ok, join_rows_quiet, join_seed_dims, join_seed_resid, note_try_fact,
 };
 use crate::plan::join::shape::{
     join_chain_dims, join_demotes_lateral_fact, join_dim_lookup_cost, join_elem_keys_late, join_elem_nest_ok,
@@ -46,7 +45,11 @@ fn has_preagg(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
     Ok(false)
 }
 /// One plain semi-join on a small table: its keys are pushed into the scan, which needs no lookup.
-fn pushes_semi_keys(root_r: PgRef<'_, sys::Node>, sh: &CSiftAggJoinShape, rows: bool) -> Result<bool, SiftError> {
+fn pushes_semi_keys(
+    root_r: PgRef<'_, sys::PlannerInfo>,
+    sh: &CSiftAggJoinShape,
+    rows: bool,
+) -> Result<bool, SiftError> {
     let root: *mut PgNode = root_r.as_ptr().cast();
     let d = &sh.dim[0];
     let beside = [sh.elem.is_null(), sh.resid.is_null(), sh.splits.is_null(), sh.test_dims.is_null(), d.on.is_null()];
@@ -69,8 +72,8 @@ fn pushes_semi_keys(root_r: PgRef<'_, sys::Node>, sh: &CSiftAggJoinShape, rows: 
         && !date_ts_pair(typid, pg_var_info(d.key[0].cast())?.2)
         && (join_host::structs::query_flags(parse)?[0] >> 8) & 1 != 0
         && join_host::structs::relation(d.rel.cast())?[0] & 0xff == 0
-        && join_dim_rel_ok(u64_p(root), u64_p(d.rel), sh.nd)?
-        && push_small_side(root_r, dim_r)?
+        && join_dim_rel_ok(root_r, dim_r, sh.nd)?
+        && push_small_side(root_r.node(), dim_r.node())?
         && !has_preagg(sh)?)
 }
 /// The lookup tables that went into another one, when the shape is one the scan can join.
@@ -83,18 +86,18 @@ fn shape_ok(
     rows: bool,
 ) -> Result<Option<Vec<CSiftAggJoinDim>>, SiftError> {
     let root: *mut PgNode = root_r.as_ptr().cast();
-    if !dim_rels_ok(root_r, sh)?
+    let planner = root_r.cast::<sys::PlannerInfo>().ok_or_else(|| SiftError::invariant("expected planner root"))?;
+    if !dim_rels_ok(planner, sh)?
         || !equivalence_keys(root_r, base_set, sh)?
         || (!sh.series.is_null()
             && !unsafe { join_host::ext::sift_agg_series_quals(PgRef::from_raw(ptr::from_mut(sh).cast()))? })
     {
         return Ok(None);
     }
-    let merged = join_chain_dims(root_r, sh, rows)?;
+    let merged = join_chain_dims(planner, sh, rows)?;
     if !join_clauses(root_r, base_set, sh)? {
         return Ok(None);
     }
-    let planner = root_r.cast::<sys::PlannerInfo>().ok_or_else(|| SiftError::invariant("expected planner root"))?;
     if !rows {
         crate::ile::exists_split::exists_collect_filter_dims_impl(
             planner,
@@ -104,12 +107,13 @@ fn shape_ok(
         )?;
     }
     let nd = sh.nd.max(0) as usize;
-    for i in 0..nd {
-        if !sh.dim[i].lateral
-            && !join_dim_rel_passes(u64_p(root), u64_p(sh.dim[i].rel), sh.nd, sh.dim[i].mode, !sh.dim[i].on.is_null())?
-        {
-            if join_dim_rel_limited(u64_p(root), u64_p(sh.dim[i].rel))? {
-                let rows = f64::from_bits(join_host::structs::relation_size(sh.dim[i].rel.cast())?[0]);
+    for dim in sh.dim.iter().take(nd).filter(|d| !d.lateral) {
+        // SAFETY: dim_rels_ok resolved each dimension in this planner.
+        let rel = unsafe { sift_pg_base::pg::planner::live(dim.rel)? };
+        let read = Dimension::inspect(planner, rel)?;
+        if !read.passes(rel, sh.nd, dim.mode, !dim.on.is_null())? {
+            if read.limited {
+                let rows = rel.rows();
                 let why = format!("a limited lookup table ({rows:.0} rows) passes its share of work_mem");
                 refuse::arm_refused_rs("single", AGG_REFUSE_JOIN, Some(&why), false, 0.0)?;
             }
@@ -141,7 +145,7 @@ fn shape_ok(
             rvars.push(bms_relmask(PgSet::from_raw(vnos.cast())));
         }
     }
-    let is_join = validate_join_shape(&ir, &rvars) && !pushes_semi_keys(root_r, sh, rows)?;
+    let is_join = validate_join_shape(&ir, &rvars) && !pushes_semi_keys(planner, sh, rows)?;
     Ok(is_join.then_some(merged))
 }
 fn shape_of(
@@ -299,8 +303,8 @@ fn prune_keys(
             let mut known: Option<(f64, f64)> = None;
             for &rel in &rels[..1 + usize::from(is_joined)] {
                 let (share, keys) = join_host::complex::tail::base_lead_att(
-                    unsafe { PgRef::from_raw(p.root.cast()) },
-                    unsafe { PgRef::from_raw(p.rel.cast()) },
+                    crate::pg::opt_abi(p.inputs().planner),
+                    crate::pg::opt_abi(p.inputs().base),
                     column,
                     rel,
                     u64::from(p.relid),
@@ -567,58 +571,50 @@ fn try_facts(
     js: &JoinStmt<'_>,
     mut charge: Option<&mut [f64]>,
 ) -> Result<(), SiftError> {
-    let root: *mut PgNode = root_r.as_ptr().cast();
-    let planner = root_r.cast::<sys::PlannerInfo>();
+    let Some(planner) = root_r.cast::<sys::PlannerInfo>() else { return Ok(()) };
     let base_set = crate::plan::pb::core::plan_base_relids_rs(
-        crate::plan::pb::host_ref(planner),
+        crate::plan::pb::host_ref(Some(planner)),
         crate::plan::pb::host_ref(js.input_rel.cast::<sys::RelOptInfo>()),
     )?;
     let nrels = bms_num_members(base_set.as_ptr().cast())?;
-    if nrels < 1 || nrels > 2 + SIFT_STAR_MAX_DIMS || join_placeholder_in_quals(root_r, base_set)? {
+    if nrels < 1 || nrels > 2 + SIFT_STAR_MAX_DIMS || join_placeholder_in_quals(planner, base_set)? {
         return Ok(());
     }
-    let (lat_fns, lat_non_subq) = join_collect_lateral(root_r, base_set, js.topk > 0)?;
+    let (lat_fns, lat_non_subq) = super::super::search::relations::lateral(planner, base_set, js.topk > 0);
     let lat_fn_ids = lat_fns.members();
-    unsafe {
-        for f in base_set.iter() {
-            let fact_rel = planner.and_then(|planner| planner.rel(f));
-            let fact = fact_rel.as_ptr().cast::<PgNode>();
-            let Some(fact_r) = PgRef::from_raw(fact.cast()) else {
-                continue;
-            };
-            if nrels == 1 && (js.topk > 0 || !join_host::ext::exists_in_stmt(fact_r, Some(output_rel_r), js.extra)?) {
-                continue;
-            }
-            let plan_ok = crate::plan::pb::core::plan_fact_ok_rs(
-                crate::plan::pb::host_ref(planner),
-                crate::plan::pb::host_ref(fact_rel),
-            )?;
-            if (!plan_ok
-                && !crate::plan::rewrites::partition::partitioned_rel_ok_impl(
-                    PgRef::from_raw(root.cast()),
-                    PgRef::from_raw(fact.cast()),
-                )?)
-                || join_demotes_lateral_fact(root_r, base_set, fact_r)?
-            {
-                continue;
-            }
-            if !join_fact_needs_elem(root_r, &lat_non_subq, f)? {
-                try_fact(root_r, output_rel_r, fact_r, None, base_set, js, charge.as_deref_mut())?;
-            }
-            if plan_ok {
-                for &e in &lat_fn_ids {
-                    if e == f {
-                        continue;
-                    }
-                    let erel =
-                        root_r.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(e)).as_ptr().cast::<PgNode>();
-                    let Some(erel_r) = PgRef::from_raw(erel.cast()) else {
-                        continue;
-                    };
-                    let lrels = bms_members(join_host::structs::relation_subquery_ptrs(erel)[1])?;
-                    if lrels.len() == 1 && lrels[0] == f {
-                        try_fact(root_r, output_rel_r, fact_r, Some(erel_r), base_set, js, charge.as_deref_mut())?;
-                    }
+    let lateral = lat_non_subq.members();
+    for f in base_set.iter() {
+        let Some(fact) = planner.rel(f) else { continue };
+        if nrels == 1 && (js.topk > 0 || !join_host::ext::exists_in_stmt(fact.node(), Some(output_rel_r), js.extra)?) {
+            continue;
+        }
+        let plan_ok = crate::plan::pb::core::plan_fact_ok_rs(
+            crate::plan::pb::host_ref(Some(planner)),
+            crate::plan::pb::host_ref(Some(fact)),
+        )?;
+        if (!plan_ok && !crate::plan::rewrites::partition::partitioned_rel_ok_impl(Some(planner), Some(fact))?)
+            || join_demotes_lateral_fact(root_r, base_set, fact.node())?
+        {
+            continue;
+        }
+        if !lateral.iter().any(|&id| id != f && planner.rel(id).is_some_and(|r| r.lateral_relids().contains(f))) {
+            try_fact(root_r, output_rel_r, fact.node(), None, base_set, js, charge.as_deref_mut())?;
+        }
+        if plan_ok {
+            for &e in &lat_fn_ids {
+                if e != f
+                    && let Some(elem) = planner.rel(e)
+                    && elem.lateral_relids().contains(f)
+                {
+                    try_fact(
+                        root_r,
+                        output_rel_r,
+                        fact.node(),
+                        Some(elem.node()),
+                        base_set,
+                        js,
+                        charge.as_deref_mut(),
+                    )?;
                 }
             }
         }
@@ -669,18 +665,10 @@ pub(crate) fn lookup_paths_impl(
             let why = format!("{tables} tables, the fact table and up to {SIFT_STAR_MAX_DIMS} it looks up");
             refuse::arm_refused_rs("single", AGG_REFUSE_JOIN, Some(&why), false, 0.0)?;
         }
-        let (rr, ir, or, cut_set) = unsafe {
-            (
-                PgRef::from_raw(r.cast()),
-                PgRef::from_raw(in_r.cast()),
-                PgRef::from_raw(out_r.cast()),
-                PgSet::from_raw(crate::pg::node_ptr(cut_u).cast()),
-            )
-        };
-        if let (Some(rr), Some(ir), Some(or)) = (rr, ir, or) {
-            let stmt = JoinStmt { input_rel: ir, extra, group_exprs, topk: 0, cut: cut_set };
-            try_facts(rr, or, &stmt, Some(charge))?;
-        }
+        // SAFETY: join_cut_rels allocates the bitmap in the live planner context.
+        let cut = unsafe { PgSet::from_raw(crate::pg::node_ptr(cut_u).cast()) };
+        let stmt = JoinStmt { input_rel: input_rel.node(), extra, group_exprs, topk: 0, cut };
+        try_facts(root.node(), output_rel.node(), &stmt, Some(charge))?;
     }
     Ok(())
 }

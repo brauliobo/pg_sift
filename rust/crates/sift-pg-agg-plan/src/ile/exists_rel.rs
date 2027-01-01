@@ -369,7 +369,7 @@ pub(super) fn exists_plain_rel_dim_impl<'a>(
     reset_subquery(rrte);
     jd.rel = dim.cast();
     jd.lateral = false;
-    if !join_dim_rel_ok(u64_p(root.as_ptr()), u64_p(dim), ndims as i32)? {
+    if !join_dim_rel_ok(root, unsafe { sift_pg_base::pg::planner::live(dim)? }, ndims as i32)? {
         single_refused(AGG_REFUSE_JOIN, SAGG_RCAT_BUDGET, "plain relation lookup dimension exceeds memory budget")?;
         return Ok(PlainRelDim::Refused);
     }

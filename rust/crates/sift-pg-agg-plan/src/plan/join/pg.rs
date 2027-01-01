@@ -366,7 +366,7 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
                     0
                 }
                 Some(JoinCallback::ResetPlanRelations) => {
-                    sift_col_api::agg_join::rels::reset_plan_rels_if(u64_p(ctx));
+                    super::search::relations::reset(ctx.cast());
                     0
                 }
                 Some(JoinCallback::ForgetBatchFilter) => {

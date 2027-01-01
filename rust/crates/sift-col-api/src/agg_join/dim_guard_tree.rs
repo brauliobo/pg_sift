@@ -10,7 +10,6 @@ use crate::agg_join::dim_guard::DG_EXT_GUARD_TREE_META;
 use crate::agg_join::dim_guard::DG_EXT_STRICT_COVER_CALL;
 use crate::agg_join::dim_guard::GuardDimInfo;
 use crate::agg_join::dim_guard::dim_provably_non_empty;
-use crate::agg_join::dim_guard::guard_paths;
 use crate::agg_join::dim_guard::load_join_dim_info;
 use crate::agg_join::dim_guard::split_dim_op_args;
 
@@ -276,7 +275,7 @@ fn eval_dim_guards<H: JoinHost>(
     nmain: usize,
 ) -> Result<(bool, u32, u32), H::Error> {
     let dim_rels = h.bms_read(dim_rels_bms)?;
-    let paths_list = guard_paths(h, root, out)?;
+    let paths_list = h.pg_op(AggJoinOp::GuardPaths, root, out, 0)?[0];
     let paths = h.list_ptrs(paths_list)?;
     if paths.is_empty() || !dim_rels.is_singleton() || paths.len() > 64 {
         return Ok((false, 0, 0));

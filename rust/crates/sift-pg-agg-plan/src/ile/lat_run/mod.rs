@@ -509,7 +509,7 @@ impl LatPlanHost for IleLatHost<'_> {
     }
     fn dim_rel_ok(&mut self, keyed: bool) -> Result<bool, SiftError> {
         let rel = self.used_dim(keyed).rel;
-        join_dim_rel_ok(u64_p(self.root.as_ptr()), u64_p(rel), self.ndims as i32)
+        join_dim_rel_ok(self.root, unsafe { sift_pg_base::pg::planner::live(rel)? }, self.ndims as i32)
     }
     fn dim_load_inputs(&mut self, keyed: bool) -> Result<LatLoadInputs, SiftError> {
         let rel = self.used_dim(keyed).rel;

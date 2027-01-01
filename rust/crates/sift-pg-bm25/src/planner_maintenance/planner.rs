@@ -214,7 +214,7 @@ pub(super) fn best_score_with_hidden_rows(relid: u32) -> Result<SiftError, SiftE
         .into())
 }
 pub(super) fn touches_sift(root: PlanRoot<'_>) -> Result<bool, SiftError> {
-    pg_try(|| crate::bm25::sift_query_touches_sift(root.as_ptr().cast()))
+    pg_try(|| crate::bm25::sift_query_touches_sift(root))
 }
 pg_function!(publish_fallback<'a>(root: PlanRoot<'a>, rel: PlanRel<'a>) -> () =>
     crate::index_access::fallback::sift_fallback_publish(root.as_ptr().cast(), rel.as_ptr().cast()));

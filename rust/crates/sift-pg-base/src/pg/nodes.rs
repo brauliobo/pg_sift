@@ -238,3 +238,53 @@ impl PgRef<'_, pg::IndexOptInfo> {
         false
     }
 }
+
+impl<'a> PgRef<'a, pg::SetOpPath> {
+    pub fn inputs(self) -> [Option<PgRef<'a, pg::Path>>; 2] {
+        #[cfg(feature = "pg17")]
+        {
+            [self.subpath(), None]
+        }
+        #[cfg(not(feature = "pg17"))]
+        {
+            [self.leftpath(), self.rightpath()]
+        }
+    }
+}
+impl PgRef<'_, pg::UniquePath> {
+    pub fn uses_sort(self) -> bool {
+        #[cfg(not(feature = "pg19"))]
+        {
+            self.umethod().0 == 1
+        }
+        #[cfg(feature = "pg19")]
+        {
+            false
+        }
+    }
+}
+impl<'a> PgRef<'a, pg::Path> {
+    pub fn whole_input(self) -> Option<Self> {
+        macro_rules! inputs {
+            ($($kind:ident),*) => {
+                $(if let Some(path) = self.cast::<pg::$kind>() { return path.subpath(); })*
+            }
+        }
+        #[cfg(not(feature = "pg19"))]
+        inputs!(UpperUniquePath);
+        inputs!(
+            AggPath,
+            GroupPath,
+            GroupingSetsPath,
+            WindowAggPath,
+            SortPath,
+            ProjectionPath,
+            ProjectSetPath,
+            MaterialPath,
+            UniquePath,
+            GatherPath,
+            GatherMergePath
+        );
+        self.cast::<pg::IncrementalSortPath>()?.spath().subpath()
+    }
+}

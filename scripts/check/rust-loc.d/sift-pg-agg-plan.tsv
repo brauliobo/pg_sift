@@ -1,4 +1,4 @@
-188961
+185503
 +1362	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +450	by_month all_dates generate_series and 2-col join support in two-level list-cube
 +5	temporary: relation, snapshot and context handles replace the raw pointers of the signatures, the pointer forms go with the conversion of the other crates
@@ -12,4 +12,3 @@
 +2	bug fix: rerun a parallel grouping in the leader only under a tuple bound
 +12	planner: label materialized scope members from their own projection
 +5	bug fix: materialized scope members are labelled from their own projection
-+2	planner: price scalar and whole-month scope projections by the work read

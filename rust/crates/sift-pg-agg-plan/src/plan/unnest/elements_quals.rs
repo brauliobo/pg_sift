@@ -336,17 +336,13 @@ fn agg_refused_elem(p: &CAggPlan, detail: &str) -> Result<bool, SiftError> {
 }
 pub unsafe fn unnest_elem_quals_inner(p: &mut CAggPlan) -> Result<bool, SiftError> {
     unsafe {
-        if p.elem_rel.is_null() {
-            return Ok(true);
-        }
-        let br = crate::plan::unnest::host::rel_paths(p.elem_rel.cast())?.arg3;
-        let ordered = quals_in_order_inner(p.root, br.cast())?;
+        let Some(elem) = PgRef::<sift_pg_sys::pg::RelOptInfo>::from_raw(p.elem_rel.cast()) else { return Ok(true) };
+        let ordered = quals_in_order_inner(p.inputs().planner, elem.baserestrictinfo())?;
         let mut steps = ptr::null_mut();
         let mut late = false;
         let mut pg = false;
-        for item in crate::plan::unnest::host::list_ptrs(ordered.cast()) {
-            let ri = node_inspect(item)?;
-            let cl = ri.ptrs[0];
+        for (ri, clause) in ordered {
+            let cl = clause.as_ptr();
             let cln = node_inspect(cl.cast_const().cast())?;
             if cln.tag == TAG_NULLTEST
                 && cln.i32s[0] == IS_NOT_NULL
@@ -355,13 +351,13 @@ pub unsafe fn unnest_elem_quals_inner(p: &mut CAggPlan) -> Result<bool, SiftErro
             {
                 continue;
             }
-            let mut q = if ri.i32s[0] != 0 {
+            let mut q = if ri.pseudoconstant() {
                 ptr::null_mut()
             } else {
                 elem_native_step(p, PgRef::from_raw(cl.cast()), &mut late)?
             };
             if q.is_null() {
-                if ri.i32s[0] == 0 {
+                if !ri.pseudoconstant() {
                     q = elem_pg_step(p, PgRef::from_raw(cl.cast()))?;
                 }
                 if q.is_null() {

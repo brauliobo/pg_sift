@@ -133,18 +133,6 @@ pub fn case_when(a: *mut PgNode, b: NodeOpt<'_>) -> Result<[u64; 4], SiftError> 
         if b.is_some() { fd_batch(b.as_ptr(), [FD_ROWCOMPAREEXPR_LARGS, FD_ROWCOMPAREEXPR_RARGS]) } else { [0; 2] };
     Ok([ce, cr, rl, rr])
 }
-pub fn placeholder(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
-    let p = a.as_ptr();
-    let ex = fd_get(p, FD_PLACEHOLDERVAR_PHEXPR);
-    let lvl = fd_get(p, FD_PLACEHOLDERVAR_PHLEVELSUP);
-    let ev = if b.is_some() {
-        let ap = pg::placeholder_eval(b.as_ptr(), p)?;
-        ap
-    } else {
-        ptr::null_mut()
-    };
-    Ok([ex, lvl, (ev) as usize as u64, 0])
-}
 #[inline]
 pub fn target(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
     Ok([fd_get(a, FD_TARGETENTRY_EXPR), read::tle_resno(a), read::tle_resjunk(a), read::tle_sortgroupref(a)])

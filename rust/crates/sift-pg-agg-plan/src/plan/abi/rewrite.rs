@@ -298,7 +298,7 @@ pub fn zero_spec() -> CSiftAggSpec {
 use crate::plan::bridge::pg::{copy_object, tlist_add};
 use crate::plan::cte::cols_api;
 use crate::plan::host::rewrite as nodes;
-use crate::plan::join::search::exports::agg_spec_ext;
+use crate::plan::join::search::spec::prepare_seed;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::{cost::CSiftAggAggPrice, win_topn::CSiftStoreOps};
@@ -347,6 +347,11 @@ impl CAggPlan {
     pub(crate) fn seed(&self) -> Option<&CSiftAggExt> {
         // SAFETY: the seed stays initialized and read-only while compiling its expressions.
         unsafe { self.xseed.as_ref() }
+    }
+
+    pub(crate) fn seed_mut(&mut self) -> Result<&mut CSiftAggExt, SiftError> {
+        // SAFETY: this plan owns its initialized seed throughout compilation.
+        unsafe { self.xseed.as_mut() }.ok_or_else(|| SiftError::invariant("join plan requires a seed"))
     }
 
     pub(crate) fn scan_targets(&self) -> PgListRef<'_, sys::TargetEntry> {
@@ -446,12 +451,12 @@ impl CAggPlan {
     }
 
     pub(crate) fn reset_spec(&mut self) -> Result<(), SiftError> {
-        let ext = agg_spec_ext(self)?;
+        prepare_seed(self)?;
         let jmem = self.spec.jmembers;
         self.spec = zero_spec();
         self.spec.relid = self.relid;
         self.spec.is_table = self.is_table;
-        self.spec.ext = ext.cast();
+        self.use_seed();
         self.spec.jmembers = jmem;
         Ok(())
     }

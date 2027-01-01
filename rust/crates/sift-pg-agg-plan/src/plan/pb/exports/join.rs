@@ -1,4 +1,4 @@
-use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
+use crate::pg::{NodeOpt, PlanRelOpt};
 use crate::plan::host::exec::bridge;
 use crate::plan::pb::backend::jstar_fuse::join_inputs;
 use crate::plan::pb::exports::*;
@@ -218,25 +218,6 @@ pub unsafe fn sift_agg_marker_explain(
             u64::from(ix),
         )
     });
-}
-pub unsafe fn sift_agg_stat_int_span(
-    root: PlanRootOpt<'_>,
-    v: Option<PgRef<'_, sys::Var>>,
-    ru: bool,
-    lo: *mut i64,
-    hi: *mut i64,
-    ndv: *mut f64,
-    isdef: *mut bool,
-) -> Result<bool, SiftError> {
-    let (found, lower, upper, distinct, default) =
-        (crate::plan::pb::cost_share::stat_int_span(root, crate::pg::opt_abi(v), ru))?;
-    unsafe {
-        *lo = lower;
-        *hi = upper;
-        sift_pg_base::guard::write_opt(ndv, distinct);
-        sift_pg_base::guard::write_opt(isdef, default);
-    }
-    Ok(found)
 }
 pub unsafe fn sift_agg_join_memoize_params_may_raise(r: NodeOpt<'_>, sh: NodeOpt<'_>) -> Result<bool, SiftError> {
     crate::plan::pb::join_safety::join_memoize_params_may_raise_impl(crate::plan::pb::typed(r), sh)

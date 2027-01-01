@@ -232,20 +232,20 @@ pub unsafe extern "C" fn sift_rs_bm25_upper_paths(
         // SAFETY: bm25_run_with_agg_force calls synchronously with the context below.
         unsafe {
             let ctx = &*p.cast::<UpperCtx<'_>>();
-            let touches = sift_query_touches_sift(ctx.root.as_ptr().cast());
+            let touches = sift_query_touches_sift(ctx.root);
             run_upper_arms_rs(ctx.root, ctx.stage, ctx.input, ctx.output, ctx.extra, touches);
         }
     }
     let group_agg = pg_layout().upperrel_group_agg;
-    let touches = sift_query_touches_sift(r);
-    if !touches && st != group_agg && st != UPPERREL_ORDERED_STAGE {
-        return;
-    }
     crate::index_access::pg_call(ptr::null_mut(), || {
         // SAFETY: PostgreSQL passes live planner objects for the duration of the hook.
         unsafe {
             sift_pg_base::pg::planning::planning(r.cast(), |query| {
                 let r_ref = query.root();
+                let touches = sift_query_touches_sift(r_ref);
+                if !touches && st != group_agg && st != UPPERREL_ORDERED_STAGE {
+                    return Ok(());
+                }
                 let in_ref = query.required(in_rel.cast())?;
                 let out_ref = query.required(out_rel.cast())?;
                 let done = pg_try(|| {

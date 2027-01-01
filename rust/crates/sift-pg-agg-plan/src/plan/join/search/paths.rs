@@ -1,16 +1,11 @@
-use super::HOST;
 use super::ext::pairs::make_join_path;
 use crate::plan::host::{join as join_host, pg};
 use crate::plan::ir::shape_refuse::{SiftJoinShape, sift_shape_build_bytes, sift_shape_join};
-use crate::plan::join::{
-    batch_agg,
-    pg::{pg_cost_gucs, u64_p},
-};
+use crate::plan::join::{batch_agg, pg::pg_cost_gucs};
 use sift_abi::pg::FIRST_NORMAL_OID;
 use sift_col_api::agg_join::{
     host::PG_JOIN_FULL,
     join_path::{self, is_outer_join, key_family, shape_type},
-    pairs, rels,
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::distinct_key::sift_distinct_type_ok;
@@ -199,11 +194,9 @@ impl<'a> JoinSearch<'a> {
         {
             return Ok([None, None]);
         }
-        let root = u64_p(self.root.as_ptr());
-        let relids = u64_p(self.joined.relids().as_ptr());
-        if !rels::rels_have_index(&HOST, root, relids)?
-            && !batch_agg::path_has_sift(self.root.as_ptr().cast(), outer.as_ptr().cast(), true)?
-            && !batch_agg::path_has_sift(self.root.as_ptr().cast(), inner.as_ptr().cast(), true)?
+        if !super::relations::indexed(self.root, self.joined.relids())?
+            && !batch_agg::path_has_sift(self.root, Some(outer), true)?
+            && !batch_agg::path_has_sift(self.root, Some(inner), true)?
         {
             return Ok([None, None]);
         }
@@ -220,16 +213,8 @@ impl<'a> JoinSearch<'a> {
         };
         let mut kind = 0;
         if sift_shape_join(&shape, &mut kind) != 0
-            || rels::relids_have_volatile_rte(&HOST, root, relids)?
-            || rels::relids_have_volatile_quals(&HOST, root, relids)?
-            || pairs::search_paths_raise(
-                &HOST,
-                root,
-                relids,
-                u64_p(outer.as_ptr()),
-                u64_p(inner.as_ptr()),
-                u64_p(restrictions.as_ptr()),
-            )?
+            || super::relations::volatile(self.root, self.joined.relids())?
+            || super::errors::search_paths_raise(self.root, self.joined.relids(), outer, inner, restrictions)?
         {
             return Ok([None, None]);
         }

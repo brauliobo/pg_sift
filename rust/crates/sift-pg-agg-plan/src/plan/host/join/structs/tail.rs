@@ -375,32 +375,6 @@ pub fn limitpath_limitoffset_fields(a: NodeOpt<'_>) -> Result<(u64, u64, u64), S
     let sp = fd_get(p, FD_LIMITPATH_SUBPATH);
     Ok((lo, lc, sp))
 }
-pub fn aggplan_pair_src(a: NodeOpt<'_>, b: u64) -> Result<*mut PgNode, SiftError> {
-    let p = a.as_ptr();
-
-    Ok(crate::pg::node_ptr(ap_host::arr_rw(fd_addr(p, FD_AGGPLAN_PAIR_SRC), 8, b, false, 0)))
-}
-pub fn pair_source_aggplan_pair_src(a: *mut PgNode, b: u64, value0: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let p = a;
-    ap_host::arr_rw(fd_addr(p, FD_AGGPLAN_PAIR_SRC), 8, b, true, value0.as_ptr() as usize as u64);
-    Ok(0)
-}
-pub fn set_aggplan_test_dims(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let p = a.as_ptr();
-    fd_set_ptr(p, FD_AGGPLAN_TEST_DIMS, b.as_ptr());
-    Ok(0)
-}
-pub fn set_aggplan_spec_ext_fields(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let p = a.as_ptr();
-    fd_set_ptr(p, FD_AGGPLAN_SPEC_EXT, b.as_ptr());
-    fd_set_ptr(p, FD_AGGPLAN_XSEED, b.as_ptr());
-    Ok(0)
-}
-pub fn set_aggplan_dim_rels(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<u64, SiftError> {
-    let p = a.as_ptr();
-    fd_set_ptr(p, FD_AGGPLAN_DIM_RELS, b.as_ptr());
-    Ok(0)
-}
 const APPEND_STATE_FIELDS: [u16; 4] =
     [FD_APPENDSTATE_AS_NPLANS, FD_APPENDSTATE_AS_SYNCDONE, FD_APPENDSTATE_AS_PSTATE, FD_APPENDSTATE_APPENDPLANS];
 const AGG_PLAN_FIELDS: [u16; 4] = [FD_AGGPLAN_ROOT, FD_AGGPLAN_REL, FD_AGGPLAN_OUT, FD_AGGPLAN_XSEED];

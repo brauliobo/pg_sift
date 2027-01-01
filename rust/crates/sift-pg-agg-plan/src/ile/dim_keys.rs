@@ -10,9 +10,9 @@ use crate::hooks::{
 };
 use crate::ile::leaf;
 use crate::ile::pg::{
-    TAG_ALT_SUBPLAN, TAG_BITMAP_HEAP_PATH, TAG_CONST, TAG_INDEX_ONLY_SCAN, TAG_INDEX_PATH, TAG_INDEX_SCAN, TAG_PARAM,
-    TAG_PLACEHOLDER_VAR, TAG_SEQ_SCAN, TAG_SUBPLAN, TAG_VAR, copy_object, expr_type, list_append, list_concat,
-    list_first, list_nth, node_tag, nodes_equal, opexpr_binary, pg_globals, u64_ptr,
+    TAG_ALT_SUBPLAN, TAG_CONST, TAG_INDEX_ONLY_SCAN, TAG_INDEX_PATH, TAG_INDEX_SCAN, TAG_PARAM, TAG_PLACEHOLDER_VAR,
+    TAG_SEQ_SCAN, TAG_SUBPLAN, TAG_VAR, copy_object, expr_type, list_append, list_first, list_nth, node_tag,
+    nodes_equal, opexpr_binary, pg_globals, u64_ptr,
 };
 use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
 use crate::plan::abi::star::SAGG_J_ANTI_EQUI;
@@ -285,48 +285,30 @@ fn keyed_dim(sh: &CSiftAggJoinShape, jd: &CSiftAggJoinDim) -> Result<bool, SiftE
     let fact_id = native::rel_info_raw(sh.fact as *mut _)?[0] as u32;
     Ok((pg_fields::var_info(v.cast()) & 0xffff) as u32 == fact_id)
 }
-fn nloops(
-    root: PgRef<'_, sys::PlannerInfo>,
-    jr: PgRef<'_, sys::RelOptInfo>,
-    o: PgRef<'_, sys::Path>,
-    i: PgRef<'_, sys::Path>,
-) -> Result<*mut PgNode, SiftError> {
-    let mut j = list_append(ptr::null_mut(), planner::nestloop_path(root, jr, o, i)?.cast())?;
-    let o_par = native::path_facts_raw(o.as_ptr())?[7];
-    let o_relids = native::rel_facts_raw(o_par)?[7];
-    let i_par = native::path_facts_raw(i.as_ptr())?[7];
-    let i_plist = u64_ptr::<c_void>(native::rel_facts_raw(i_par)?[2]);
-    for p in crate::plan::host::client::list_ptrs(i_plist.cast()) {
-        let pw = native::path_facts_raw(p)?;
-        if (pw[0] & 1) != 0
-            && matches!(node_tag(p), TAG_INDEX_PATH | TAG_BITMAP_HEAP_PATH)
-            && native::expression_bool(crate::pg::node_ptr(pw[6]), 7, o_relids)?
-        {
-            let inner = unsafe { planner::live(p)? };
-            j = list_append(j, planner::nestloop_path(root, jr, o, inner)?.cast())?;
-        }
-    }
-    Ok(j.cast())
-}
-pub fn sift_agg_dim_join_paths(
-    root_ref: Root<'_>,
-    jr_ref: Rel<'_>,
-    a_ref: PgRef<'_, sys::Path>,
-    b_ref: PgRef<'_, sys::Path>,
+pub(crate) fn dimension_paths<'a>(
+    root: PgRef<'a, sys::PlannerInfo>,
+    joined: PgRef<'a, sys::RelOptInfo>,
+    left: PgRef<'a, sys::Path>,
+    right: PgRef<'a, sys::Path>,
     inner: bool,
-) -> Result<*mut PgList, SiftError> {
-    let mut ps: *mut PgList = ptr::null_mut();
-    for p in paths(jr_ref).iter().flatten() {
-        if p.param_info().is_none() {
-            ps = list_append(ps, p.as_ptr().cast())?;
+) -> Result<(Vec<PgRef<'a, sys::Path>>, usize), SiftError> {
+    let mut candidates: Vec<_> = paths(joined).iter().flatten().filter(|p| p.param_info().is_none()).collect();
+    let native = candidates.len();
+    if inner && planner::nestloop_allowed(joined) {
+        for (outer, inner) in [(left, right), (right, left)] {
+            candidates.push(planner::nestloop_path(root, joined, outer, inner)?);
+            let (Some(outer_rel), Some(inner_rel)) = (outer.parent(), inner.parent()) else { continue };
+            for path in paths(inner_rel).iter().flatten() {
+                if let Some(param) = path.param_info()
+                    && (path.cast::<sys::IndexPath>().is_some() || path.cast::<sys::BitmapHeapPath>().is_some())
+                    && param.ppi_req_outer().is_subset(outer_rel.relids())
+                {
+                    candidates.push(planner::nestloop_path(root, joined, outer, path)?);
+                }
+            }
         }
     }
-    if !inner || !planner::nestloop_allowed(jr_ref) {
-        return Ok(ps);
-    }
-    let ab = nloops(root_ref, jr_ref, a_ref, b_ref)?;
-    let ba = nloops(root_ref, jr_ref, b_ref, a_ref)?;
-    list_concat(ps, list_concat(ab.cast(), ba.cast())?)
+    Ok((candidates, native))
 }
 pub unsafe fn sift_agg_dim_keys_join(live_root: Root<'_>, s: &mut CSiftAggJoinShape) -> Result<(), SiftError> {
     let root = raw_root(live_root);

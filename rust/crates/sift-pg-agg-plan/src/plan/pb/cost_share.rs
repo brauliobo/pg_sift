@@ -240,14 +240,3 @@ pub(super) fn base_lead_att(relid: u32, table: bool, index: PlanIndexOpt<'_>) ->
         lead_heap_att_rs(index)
     }
 }
-pub(super) fn stat_int_span(
-    root: PlanRootOpt<'_>,
-    var: NodeOpt<'_>,
-    unique: bool,
-) -> Result<(bool, i64, i64, f64, bool), SiftError> {
-    if let Some((lo, hi, ndv, default)) = stat_int_span_rs(root, var, unique)? {
-        return Ok((true, lo, hi, ndv, default));
-    }
-    let stats = pg::variable_stats(root.as_ptr().cast(), var.as_ptr(), 0, 0.0)?;
-    Ok((false, i64::MAX, i64::MIN, stats.distinct_count, stats.default_estimate != 0))
-}

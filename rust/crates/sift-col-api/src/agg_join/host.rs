@@ -34,16 +34,10 @@ pub const PG_JOIN_ANTI: i32 = 5;
 pub const PG_JOIN_RIGHT_ANTI: i32 = 7;
 
 /// PostgreSQL `RTEKind` discriminants (matching `parsenodes.h`).
-pub(crate) const RTE_KIND_RELATION: u32 = 0;
 pub(crate) const RTE_KIND_SUBQUERY: u32 = 1;
-pub(crate) const RTE_KIND_FUNCTION: u32 = 3;
 pub(crate) const RTE_KIND_VALUES: u32 = 5;
-pub(crate) const RTE_KIND_CTE: u32 = 6;
 
 /// PostgreSQL `RelOptKind` discriminants.
-pub(crate) const RELOPT_KIND_BASEREL: u32 = 0;
-pub(crate) const RELOPT_KIND_JOINREL: u32 = 1;
-pub(crate) const RELOPT_KIND_OTHER_MEMBER_REL: u32 = 2;
 
 /// PostgreSQL `SiftAggJoinMode` values (`agg/star/star.h`).
 pub const JM_INNER_EQUI: u32 = 1;
@@ -67,29 +61,25 @@ pub(crate) const CLS_F64: u32 = 3;
 pub(crate) const CLS_BOOL: u32 = 4;
 pub(crate) const CLS_TEXT: u32 = 5;
 
-pub(crate) const SRC_DIM: u32 = 1;
+pub const SRC_DIM: u32 = 1;
 
 /// `SiftAggEmptyReads` values (`agg/ext.h`).
-pub(crate) const EMPTY_NONE: u32 = 0;
-pub(crate) const EMPTY_FIRST: u32 = 1;
-pub(crate) const EMPTY_ALL: u32 = 2;
+pub const EMPTY_NONE: u32 = 0;
+pub const EMPTY_FIRST: u32 = 1;
+pub const EMPTY_ALL: u32 = 2;
 pub(crate) const EMPTY_UNKNOWN: u32 = 4;
 
 /// `SiftAggElemFn` values (`agg/ext.h`).
-pub(crate) const ELEM_UNNEST: u32 = 0;
+pub const ELEM_UNNEST: u32 = 0;
 pub(crate) const ELEM_ELEMS_TEXT: u32 = 3;
 pub(crate) const ELEM_OBJECT_KEYS: u32 = 4;
 pub(crate) const ELEM_MEMBERS: u32 = 6;
 pub(crate) const ELEM_EACH: u32 = 7;
 pub(crate) const ELEM_EACH_TEXT: u32 = 8;
 
-/// Role constants (`agg/join/shape.h`).
-pub(crate) const ROLE_FACT: i32 = -2;
-
 pub(crate) const MAX_STAR_DIMS: usize = 16;
-pub(crate) const MAX_STAR_PAY: usize = 16;
 pub(crate) const MAX_XTESTS: usize = 16;
-pub(crate) const SERIES_DIM: i32 = MAX_STAR_DIMS as i32 + 1;
+pub const SERIES_DIM: i32 = MAX_STAR_DIMS as i32 + 1;
 pub(crate) const PIPE_MAX_COLS: usize = 64;
 
 /// `SiftJoinType` (`agg/join/ffi.h`).
@@ -114,51 +104,26 @@ pub(crate) const PTAG_APPEND: u32 = 5;
 pub(crate) const PTAG_MERGE_APPEND: u32 = 6;
 pub(crate) const PTAG_MEMOIZE: u32 = 7;
 pub(crate) const PTAG_LIMIT: u32 = 8;
-pub(crate) const PTAG_LOCK_ROWS: u32 = 9;
-pub(crate) const PTAG_MODIFY_TABLE: u32 = 10;
-pub(crate) const PTAG_SETOP: u32 = 11;
-pub(crate) const PTAG_REC_UNION: u32 = 12;
-pub(crate) const PTAG_CUSTOM: u32 = 13;
-pub(crate) const PTAG_SUBQUERY: u32 = 14;
 pub(crate) const PTAG_SORT: u32 = 15;
-pub(crate) const PTAG_AGG: u32 = 16;
-pub(crate) const PTAG_UNIQUE: u32 = 17;
 pub(crate) const PTAG_PROJ: u32 = 18;
 pub(crate) const PTAG_GATHER_MERGE: u32 = 19;
 pub(crate) const PTAG_INDEX: u32 = 20;
 pub(crate) const PTAG_BITMAP_HEAP: u32 = 21;
 pub(crate) const PTAG_BITMAP_AND: u32 = 22;
 pub(crate) const PTAG_BITMAP_OR: u32 = 23;
-pub(crate) const PTAG_GATHER: u32 = 24;
 
 /// Node tag codes returned by `AggJoinOp::NodeTag as u32`.
 pub(crate) const NTAG_NULL: u32 = 0;
 pub(crate) const NTAG_VAR: u32 = 1;
 pub const NTAG_CONST: u32 = 2;
-pub const NTAG_PARAM: u32 = 3;
 pub const NTAG_OPEXPR: u32 = 4;
 pub(crate) const NTAG_FUNCEXPR: u32 = 5;
 pub const NTAG_RELABEL: u32 = 6;
-pub(crate) const NTAG_LIST: u32 = 7;
-pub(crate) const NTAG_SUBPLAN: u32 = 8;
 pub(crate) const NTAG_ALT_SUBPLAN: u32 = 9;
-pub(crate) const NTAG_PHV: u32 = 10;
-pub(crate) const NTAG_SUBLINK: u32 = 11;
-pub(crate) const NTAG_AGGREF: u32 = 12;
-pub(crate) const NTAG_WINDOWFUNC: u32 = 13;
-pub(crate) const NTAG_NULLTEST: u32 = 14;
-pub(crate) const NTAG_NULLIF: u32 = 15;
-pub(crate) const NTAG_CASE: u32 = 16;
-pub(crate) const NTAG_COALESCE: u32 = 17;
-pub(crate) const NTAG_MINMAX: u32 = 18;
 pub(crate) const NTAG_ROWCOMPARE: u32 = 19;
-pub(crate) const NTAG_JSONEXPR: u32 = 20;
 pub(crate) const NTAG_AND: u32 = 21;
 pub(crate) const NTAG_OR: u32 = 22;
-pub(crate) const NTAG_NOT: u32 = 23;
 pub(crate) const NTAG_SCALAR_ARRAY_OP: u32 = 24;
-pub(crate) const NTAG_COERCE_IO: u32 = 25;
-pub(crate) const NTAG_DISTINCT: u32 = 26;
 
 // ---- Shared generic PG callback opcodes (`sift_agg_join_pg_cb`) ----
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -196,17 +161,12 @@ pub enum AggJoinOp {
     ShapeHdr = 30,
     ShapeDim = 31,
     ShapeDimKey = 32,
-    ShapeRole = 33,
     ExprRaisesAfter = 34,
     ListMakePtr = 35,
     RelInfo = 36,
     ParamInfo = 37,
     BoolArgs = 38,
     WalkExprChildren = 40,
-    SiftClass = 41,
-    ImageKeyType = 42,
-    TextBytesEqual = 43,
-    OpJoinable = 44,
     OwnPaths = 45,
     GuardPaths = 46,
     DimNonEmpty = 47,
@@ -215,7 +175,6 @@ pub enum AggJoinOp {
     DimRaises = 51,
     ComparePathCosts = 53,
     JoinSideWhole = 54,
-    BtreeStrategy = 55,
     PgexprPlanOk = 56,
     RelsJoininfo = 57,
 }
@@ -255,17 +214,12 @@ impl AggJoinOp {
             30 => Some(Self::ShapeHdr),
             31 => Some(Self::ShapeDim),
             32 => Some(Self::ShapeDimKey),
-            33 => Some(Self::ShapeRole),
             34 => Some(Self::ExprRaisesAfter),
             35 => Some(Self::ListMakePtr),
             36 => Some(Self::RelInfo),
             37 => Some(Self::ParamInfo),
             38 => Some(Self::BoolArgs),
             40 => Some(Self::WalkExprChildren),
-            41 => Some(Self::SiftClass),
-            42 => Some(Self::ImageKeyType),
-            43 => Some(Self::TextBytesEqual),
-            44 => Some(Self::OpJoinable),
             45 => Some(Self::OwnPaths),
             46 => Some(Self::GuardPaths),
             47 => Some(Self::DimNonEmpty),
@@ -274,7 +228,6 @@ impl AggJoinOp {
             51 => Some(Self::DimRaises),
             53 => Some(Self::ComparePathCosts),
             54 => Some(Self::JoinSideWhole),
-            55 => Some(Self::BtreeStrategy),
             56 => Some(Self::PgexprPlanOk),
             57 => Some(Self::RelsJoininfo),
             _ => None,
@@ -525,8 +478,6 @@ pub trait JoinHost {
             on_list: r[3],
             rel_ptr: r2[0],
             path_ptr: r2[1],
-            range_ri: r2[2],
-            bound0_ri: r2[3],
         })
     }
 
@@ -541,7 +492,6 @@ pub trait JoinHost {
             null_safe: (r[3] >> 32) != 0,
             kopno: r2[0] as u32,
             kcoll: r2[1] as u32,
-            bound1_ri: r2[2],
         })
     }
 
@@ -662,63 +612,6 @@ pub struct OpexprInfo {
     pub arg1: u64,
 }
 
-/// Scans `pathlist` skipping custom paths, returning `(cheapest_total, cheapest_startup, sorted)`.
-pub(crate) fn scan_best_paths<H: JoinHost, F>(
-    h: &H,
-    pathlist: u64,
-    opaque_only: bool,
-    mut cmp_startup: F,
-) -> Result<(u64, u64, Vec<u64>), H::Error>
-where
-    F: FnMut(&H, u64, u64) -> Result<i64, H::Error>,
-{
-    let mut total = 0u64;
-    let mut startup = 0u64;
-    let mut sorted = Vec::new();
-    for p in h.list_ptrs(pathlist)? {
-        if h.path_has_custom(p, opaque_only)? {
-            continue;
-        }
-        if total == 0 || (h.pg_op(AggJoinOp::ComparePathCosts, p, total, 0)?[0] as i64) < 0 {
-            total = p;
-        }
-        if startup == 0 || cmp_startup(h, p, startup)? < 0 {
-            startup = p;
-        }
-        if h.path_info(p)?.has_pathkeys {
-            sorted.push(p);
-        }
-    }
-    Ok((total, startup, sorted))
-}
-
-/// Picks the cheapest fractional-cost non-custom path from `pathlist` and builds `[total, startup, part, sorted...]`.
-pub(crate) fn finish_fractional_paths<H: JoinHost, F>(
-    h: &H,
-    pathlist: u64,
-    opaque_only: bool,
-    total: u64,
-    startup: u64,
-    sorted: Vec<u64>,
-    mut cmp_frac: F,
-) -> Result<u64, H::Error>
-where
-    F: FnMut(&H, u64, u64) -> Result<i64, H::Error>,
-{
-    let mut part = 0u64;
-    for p in h.list_ptrs(pathlist)? {
-        if !h.path_has_custom(p, opaque_only)? && (part == 0 || cmp_frac(h, p, part)? < 0) {
-            part = p;
-        }
-    }
-    let mut res = Vec::with_capacity(3 + sorted.len());
-    res.push(total);
-    res.push(startup);
-    res.push(part);
-    res.extend(sorted);
-    h.list_make_ptrs(&res)
-}
-
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PathInfo {
     pub tag: u32,
@@ -780,8 +673,6 @@ pub struct ShapeDim {
     pub on_list: u64,
     pub rel_ptr: u64,
     pub path_ptr: u64,
-    pub range_ri: u64,
-    pub bound0_ri: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -793,5 +684,4 @@ pub struct ShapeDimKey {
     pub null_safe: bool,
     pub kopno: u32,
     pub kcoll: u32,
-    pub bound1_ri: u64,
 }

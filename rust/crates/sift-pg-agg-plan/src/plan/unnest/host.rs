@@ -344,9 +344,6 @@ pub fn lappend_oid(l: *mut PgNode, x: u32) -> Result<*mut PgNode, SiftError> {
 pub fn list_concat(a: *mut PgNode, b: *const PgNode) -> Result<*mut PgNode, SiftError> {
     pg::concat(a, b.cast_mut())
 }
-pub fn list_insert_nth(l: *mut PgNode, pos: i32, x: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::insert(l, pos.into(), x)
-}
 pub fn list_free(l: *mut PgNode) -> Result<(), SiftError> {
     pg::free_list(l)?;
     Ok(())

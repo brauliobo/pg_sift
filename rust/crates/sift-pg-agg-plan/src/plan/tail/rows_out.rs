@@ -28,9 +28,9 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, AGG_REFUSE_TOPN_SHAPE, CAggPlan, FIRST_LOW_INVALID_HEAP_ATTNO, RELKIND_RELATION,
-    RELOPT_BASEREL, REWRITE_TAG_FROM_EXPR as TAG_FROM_EXPR, REWRITE_TAG_JOIN_EXPR as TAG_JOIN_EXPR,
-    REWRITE_TAG_PHV as TAG_PHV, SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_TOTAL, SAGG_SRC_DIM, SELF_ITEM_PTR_ATTNO,
-    SIFT_AGG_ARM_TOPN, SIFT_AGG_ELEM_PRESENT, TIDOID, agg_ext_stream, agg_star_preserves_dim, zero_col,
+    REWRITE_TAG_FROM_EXPR as TAG_FROM_EXPR, REWRITE_TAG_JOIN_EXPR as TAG_JOIN_EXPR, REWRITE_TAG_PHV as TAG_PHV,
+    SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_TOTAL, SAGG_SRC_DIM, SELF_ITEM_PTR_ATTNO, SIFT_AGG_ARM_TOPN,
+    SIFT_AGG_ELEM_PRESENT, TIDOID, agg_ext_stream, agg_star_preserves_dim, zero_col,
 };
 use crate::plan::bridge::pg::{
     bms_add_member, bms_copy, bms_is_empty, bms_is_member, bms_is_subset, bms_make_singleton, copy_node, copy_object,
@@ -100,19 +100,21 @@ fn dim_wide_ref(ap: &mut CAggPlan, v: NodeOpt<'_>, entry: u64) -> Result<bool, S
     if vatt <= 0 || x.ndims <= 0 {
         return Ok(false);
     }
-    // SAFETY: each element is a planner relation from the current query.
-    let rels = crate::plan::host::client::list_ptrs(ap.dim_rels.cast()).map(|p| p.cast::<c_void>());
-    let Some((d, drel)) =
-        rels.take(x.ndims as usize).enumerate().find(|&(_, rel)| (read::relopt_relid(rel) & 0xFFFF) as u32 == vno)
+    let Some((d, drel)) = ap
+        .dimensions()
+        .iter()
+        .flatten()
+        .take(x.ndims as usize)
+        .enumerate()
+        .find(|&(_, rel)| rel.relid() & 0xffff == vno)
     else {
         return Ok(false);
     };
-    let dr0 = nodes::relation(unsafe { PgRef::from_raw(drel.cast()) })[0];
-    let ctp = read::relopt_cheapest_total_path(drel);
-    if ((dr0 >> 16) & 0xFF) as u32 != RELOPT_BASEREL
-        || !join_in_target(drel.cast(), v.node())?
-        || ctp.is_null()
-        || read::path_type(ctp) == crate::plan::host::snapshot::immutable_tags().index_only
+    let Some(var) = crate::plan::pb::typed::<sys::Var>(v) else { return Ok(false) };
+    let Some(path) = drel.cheapest_total_path() else { return Ok(false) };
+    if drel.reloptkind() != sys::RelOptKind::RELOPT_BASEREL
+        || !join_in_target(drel, var)
+        || path.pathtype() == sys::NodeTag::T_IndexOnlyScan
     {
         return Ok(false);
     }
@@ -125,7 +127,7 @@ fn dim_wide_ref(ap: &mut CAggPlan, v: NodeOpt<'_>, entry: u64) -> Result<bool, S
         return Ok(false);
     };
     if is_new {
-        let tidv = crate::pg::node_ptr(make_var((dr0 & 0xFFFF) as u32, SELF_ITEM_PTR_ATTNO, TIDOID, -1, 0, 0)?);
+        let tidv = crate::pg::node_ptr(make_var(drel.relid() & 0xffff, SELF_ITEM_PTR_ATTNO, TIDOID, -1, 0, 0)?);
         ap.dim_pexpr[d][c] = tidv.cast();
     }
     let mut col = zero_col();
@@ -377,7 +379,12 @@ fn ph_ext(ap_opt: Option<&CAggPlan>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u
     let (ap, bp) = (crate::pg::node_ptr(a), crate::pg::node_ptr(b));
     match d {
         1 => out[0] = (catalog::outer_nulling(ap, bp)?) as usize as u64,
-        2 => out[0] = u64::from(placeholder_is_expr(ap, bp)?),
+        // SAFETY: operation 2 receives the planner and a live placeholder.
+        2 => {
+            out[0] = unsafe {
+                u64::from(placeholder_is_expr(PgRef::from_raw(ap.cast()), sift_pg_base::pg::planner::live(bp)?)?)
+            }
+        }
         3 => out[0] = crate::plan::host::client::fd_get(ap, fields::FD_PLANNERINFO_JOIN_INFO_LIST),
         4 => {
             // SAFETY: the placeholder operation supplies its live planner as the first argument.

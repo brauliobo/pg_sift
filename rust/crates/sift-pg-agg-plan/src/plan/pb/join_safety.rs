@@ -30,19 +30,10 @@ fn dim_clauses<'a>(
     Ok(clauses)
 }
 pub fn join_rel_raises_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const sift_abi::HostRelOptInfo,
-    rels: *mut sift_abi::PgBitmapset,
+    root: PgRef<'_, sys::PlannerInfo>,
+    rel: PgRef<'_, sys::RelOptInfo>,
+    rels_s: PgSet<'_>,
 ) -> Result<bool, SiftError> {
-    let (Some(root), Some(rel), rels_s) = (unsafe {
-        (
-            PgRef::<sys::PlannerInfo>::from_raw(root.cast()),
-            PgRef::<sys::RelOptInfo>::from_raw(rel.cast()),
-            PgSet::from_raw(rels.cast()),
-        )
-    }) else {
-        return Ok(false);
-    };
     let rte = root.rte(rel.relid());
     let scanned: *mut PgNode = match rte.map(|r| r.rtekind()) {
         Some(sys::RTEKind::RTE_VALUES) => rte.map_or(ptr::null_mut(), |r| r.values_lists().as_ptr().cast()),

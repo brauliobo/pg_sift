@@ -14,13 +14,10 @@ use crate::agg_join::host::PTAG_HASH;
 use crate::agg_join::host::PTAG_MERGE;
 use crate::agg_join::host::PTAG_NEST;
 use crate::agg_join::host::RelSet;
-use crate::agg_join::host::finish_fractional_paths;
-use crate::agg_join::host::scan_best_paths;
 use crate::agg_join::host::star_period;
 use sift_abi::pg::FIRST_NORMAL_OID;
 
 // Module-local ext ops for dim_guard.c
-pub(crate) const DG_EXT_GUARD_PATHS_META: u32 = 280;
 pub(crate) const DG_EXT_FOLD_CONST: u32 = 281;
 pub(crate) const DG_EXT_VALUES_META: u32 = 282;
 pub(crate) const DG_EXT_EXPR_META: u32 = 283;
@@ -46,39 +43,6 @@ pub(crate) struct GuardDimInfo {
     pub nkeys: usize,
     pub keys: Vec<u64>,
     pub null_safe: u32,
-}
-
-pub fn guard_paths<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<u64, H::Error> {
-    let gm = h.ext0(DG_EXT_GUARD_PATHS_META, root, out, 0)?;
-    let pathlist = gm[0];
-    let has_limit = gm[1] != 0;
-    let enable_sort = gm[2] != 0;
-
-    let (total, startup, mut sorted) =
-        scan_best_paths(h, pathlist, false, |host, a, b| Ok(host.ext0(DG_EXT_GUARD_PATHS_META, a, b, 1)?[0] as i64))?;
-    if total == 0 {
-        return Ok(0);
-    }
-    if !has_limit {
-        if enable_sort && !sorted.is_empty() {
-            let sort_cost_bits = h.ext0(DG_EXT_GUARD_PATHS_META, root, total, 2)?[0];
-            let mut keep = Vec::new();
-            for p in sorted {
-                if h.ext_u64(DG_EXT_GUARD_PATHS_META, p, total, 3, &[sort_cost_bits])?[0] != 0 {
-                    keep.push(p);
-                }
-            }
-            sorted = keep;
-        }
-        let mut res = Vec::with_capacity(1 + sorted.len());
-        res.push(total);
-        res.extend(sorted);
-        return h.list_make_ptrs(&res);
-    }
-    let frac_bits = h.ext0(DG_EXT_GUARD_PATHS_META, root, total, 4)?[0];
-    finish_fractional_paths(h, pathlist, false, total, startup, sorted, |host, a, b| {
-        Ok(host.ext_u64(DG_EXT_GUARD_PATHS_META, a, b, 5, &[frac_bits])?[0] as i64)
-    })
 }
 
 fn const_non_null<H: JoinHost>(h: &H, n: u64) -> Result<bool, H::Error> {

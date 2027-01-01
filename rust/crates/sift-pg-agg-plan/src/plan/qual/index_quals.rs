@@ -1,7 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::hooks::{sift_col_numeric_key_fits, xtime_pair};
 use crate::hooks::{store_table_operand_exact, xtime_bound};
-use crate::ile::periodic_text::{sift_agg_text_clause, text_match_impl};
+use crate::ile::periodic_text::{sift_agg_text_clause, text_branches};
 use crate::pg::NodeOpt;
 use crate::plan::abi::rewrite::{
     BOOLEAN_EQUAL_OP, CAggPlan, COL_STRAT_LIKE, COL_STRAT_NOT_LIKE, DATEVAL_NOBEGIN, DT_NOBEGIN,
@@ -728,18 +728,16 @@ pub fn ql_ext_dispatch(
             if gt && crate::ile::safety::planned_expr_may_raise_after_impl(root.cast(), cl.cast(), ptr::null_mut())? {
                 ap.why = AGG_REFUSE_WHERE;
             } else {
-                let ord = crate::plan::unnest::plan::quals_in_order_inner(root.cast(), bri.cast())?;
+                let inputs = ap.inputs();
+                let base = inputs.base.ok_or_else(|| SiftError::invariant("missing fact relation"))?;
+                let ord = crate::plan::unnest::plan::quals_in_order_inner(inputs.planner, base.baserestrictinfo())?;
                 let (mut tx, mut rs) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
-                for ri in crate::plan::host::client::list_ptrs(ord.cast()) {
-                    let ri_u = crate::plan::join::pg::u64_p(ri);
-                    let pc = (nodes::restriction(ri_u)[1] & 1) != 0;
-                    if !pc
-                        && reloptkind == u64::from(RELOPT_BASEREL)
-                        && !unsafe { text_match_impl(PgRef::from_raw(rel.cast()), PgRef::from_raw(ri))? }.0.is_null()
-                    {
-                        tx = lappend(tx.cast(), ri_u)?.cast();
+                for (ri, clause) in ord {
+                    let pc = ri.pseudoconstant();
+                    if !pc && reloptkind == u64::from(RELOPT_BASEREL) && text_branches(base, clause)?.is_some() {
+                        tx = crate::plan::host::pg::append(tx, ri.as_ptr().cast())?;
                     } else {
-                        rs = lappend(rs.cast(), ri_u)?.cast();
+                        rs = crate::plan::host::pg::append(rs, ri.as_ptr().cast())?;
                     }
                 }
                 out[0] = 1;

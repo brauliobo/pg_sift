@@ -15,7 +15,7 @@ use crate::plan::join::pg::{
     list_first, list_len, list_make_ints, list_make_ptrs, list_nth, list_nth_int, pg_call, pg_cost_gucs, pg_expr_type,
     pg_node_tag, pg_var_info, u64_p,
 };
-use crate::plan::join::search::exports::{child_resno, target_has};
+use crate::plan::join::search::exports::{child_resno, child_targets, target_has};
 use core::ffi::{c_int, c_void};
 use core::{mem, ptr};
 use sift_host::SiftError;
@@ -251,15 +251,19 @@ pub fn sift_agg_asof_paths(
         let dim_entry = join_host::complex::tail::planner_entry(unsafe { PgRef::from_raw(subroot.cast()) }, 1);
         let dim_oid = dim_entry.map_or(0, |r| u64::from(r.relid()));
         let mut spec = SiftAsofSpec::default();
-        let fact_pt = join_host::structs::tail::path_keys(fact)?[0];
+        let fact_pt = outerrel.cheapest_total_path().and_then(|p| p.pathtarget()).map_or(PgListRef::NIL, |t| t.exprs());
+        let has = |v| -> Result<bool, SiftError> {
+            let (rel, att, ..) = pg_var_info(v)?;
+            Ok(target_has(fact_pt, rel, att))
+        };
         let ok_shape = describe(unsafe { PgRef::from_raw(or.cast()) }, subq, &mut id)?
             && sift_shape_asof(&id.shape, &mut spec) == 0
             && !crate::ile::safety::root_rte_has_rls_impl(
                 subroot.cast(),
                 dim_entry.map_or(core::ptr::null_mut(), |r| r.as_ptr().cast()),
             )?
-            && target_has(fact_pt, u64_p(id.fact_k))?
-            && target_has(fact_pt, u64_p(id.fact_ts))?;
+            && has(id.fact_k)?
+            && has(id.fact_ts)?;
         if !ok_shape {
             return Ok(());
         }
@@ -278,7 +282,7 @@ pub fn sift_agg_asof_paths(
                     return Ok(());
                 }
                 id.projected = list_append_unique_ptr(id.projected, list_nth(id.payload, (vatt - 1) as usize)?.cast())?;
-            } else if !target_has(fact_pt, u64_p(e))? {
+            } else if !target_has(fact_pt, vno, vatt) {
                 return Ok(());
             }
         }
@@ -380,8 +384,7 @@ pub fn asof_plan_path(
     let vars = list_nth(priv_l.cast(), 1)?.cast::<c_void>();
     let sub_attno = list_nth(priv_l.cast(), 2)?.cast::<c_void>();
     let la_val = crate::plan::host::inspect::integer_value(list_nth(priv_l.cast(), 3)?.cast()) as i64 as i32;
-    let fact = list_first(custom_plans.cast())?.cast::<c_void>();
-    let ftl = u64_p(join_host::structs::tail::plan(fact.cast())?.1);
+    let ftl = child_targets(custom_plans_r, 0)?;
     let (dk, dt, fk, ft) = (
         list_first(vars.cast())?.cast::<c_void>(),
         list_nth(vars.cast(), 1)?.cast::<c_void>(),
@@ -390,11 +393,13 @@ pub fn asof_plan_path(
     );
     let dkv = pg_var_info(dk.cast())?;
     let dtv = pg_var_info(dt.cast())?;
+    let fk = pg_var_info(fk.cast())?;
+    let ft = pg_var_info(ft.cast())?;
     let tail_ints = list_make_ints(&[
         i32::from(dkv.1),
         i32::from(dtv.1),
-        child_resno(ftl, u64_p(fk))?,
-        child_resno(ftl, u64_p(ft))?,
+        child_resno(ftl, fk.0, fk.1),
+        child_resno(ftl, ft.0, ft.1),
         dkv.2 as i32,
         dtv.2 as i32,
         tlist_r.len() as i32,
@@ -407,7 +412,7 @@ pub fn asof_plan_path(
         let pair = if vno == ir_id {
             list_make_ints(&[1, list_nth_int(sub_attno.cast(), (vatt - 1) as usize)?])?
         } else {
-            list_make_ints(&[0, child_resno(ftl, u64_p(te_expr))?])?
+            list_make_ints(&[0, child_resno(ftl, vno, vatt)])?
         };
         ints = list_concat(ints, pair)?;
     }

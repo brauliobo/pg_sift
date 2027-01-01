@@ -530,7 +530,7 @@ fn relids_have_index_fast(
         if let Some(hit) = cached {
             return Ok(hit);
         }
-        let res = join_rels_have_index(root, relids)?;
+        let res = join_rels_have_index(root_r, relids_r)?;
         MASK_CACHE.with(|c| {
             let mut arr = c.borrow_mut();
             let e = &mut arr[slot];
@@ -546,7 +546,7 @@ fn relids_have_index_fast(
         });
         return Ok(res);
     }
-    join_rels_have_index(root, relids)
+    join_rels_have_index(root_r, relids_r)
 }
 
 pub fn upper_paths_impl(

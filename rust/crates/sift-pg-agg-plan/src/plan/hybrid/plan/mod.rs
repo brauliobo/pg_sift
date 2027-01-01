@@ -134,9 +134,8 @@ impl S1HybPlanHost<'_> {
     }
 }
 fn prepare_hybrid(root: PgRef<'_, sys::PlannerInfo>, rel: PgRef<'_, sys::RelOptInfo>) -> Result<bool, SiftError> {
-    if !crate::plan::bridge::pg::planner::pg_try(|| {
-        crate::plan::join::search::exports::sift_query_touches_sift(root.as_ptr().cast())
-    })? {
+    if !crate::plan::bridge::pg::planner::pg_try(|| crate::plan::join::search::exports::sift_query_touches_sift(root))?
+    {
         return Ok(false);
     }
     for ix in rel.indexlist().of::<sys::IndexOptInfo>() {

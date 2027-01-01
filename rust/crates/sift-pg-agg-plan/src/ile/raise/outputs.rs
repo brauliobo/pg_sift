@@ -33,7 +33,7 @@ fn is_builtin_scalar(kind: u32) -> Found {
 fn comparison_raises(kind: u32, clause: PgRef<'_, sys::SortGroupClause>) -> Found {
     Ok(clause.eqop() >= FIRST_NORMAL_OID || clause.sortop() >= FIRST_NORMAL_OID || !is_builtin_scalar(kind)?)
 }
-pub(in crate::ile) fn sort_raises(clauses: List<'_>, targets: List<'_>) -> Found {
+pub(crate) fn sort_raises(clauses: List<'_>, targets: List<'_>) -> Found {
     for clause in clauses.of::<sys::SortGroupClause>() {
         if comparison_raises(exprs::type_of(exprs::sorted_expr(clause, targets)?)?, clause)? {
             return Ok(true);
@@ -60,7 +60,7 @@ pub(in crate::ile) fn frame_raises(options: i32, ends: [Expr<'_>; 2]) -> Found {
     Ok(false)
 }
 /// Whether the grouping, sorting, windows or set operations of the query may raise.
-pub(in crate::ile) fn sorts_raise(query: Query<'_>) -> Found {
+pub(crate) fn sorts_raise(query: Query<'_>) -> Found {
     let targets = query.target_list();
     for window in query.window_clause().of::<sys::WindowClause>() {
         if frame_raises(window.frame_options(), [window.start_offset(), window.end_offset()])?

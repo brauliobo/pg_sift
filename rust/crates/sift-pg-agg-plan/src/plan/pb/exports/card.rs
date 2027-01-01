@@ -304,14 +304,6 @@ pub unsafe fn sift_agg_series_rte(
         }
     }
 }
-pub unsafe fn sift_agg_series_seed(
-    p: NodeOpt<'_>,
-    l: NodeOpt<'_>,
-    fn_: NodeOpt<'_>,
-    lf: bool,
-) -> Result<bool, SiftError> {
-    jstar_fuse::series_plan(p, l, fn_, lf)
-}
 pub unsafe fn sift_agg_join_path_always_read_first(
     r: NodeOpt<'_>,
     p: NodeOpt<'_>,

@@ -1,9 +1,24 @@
 use crate::plan::host::client;
-use crate::plan::join::search::ext::{dg, pairs, rels, ro, seed};
+use crate::plan::join::search::ext::{dg, rels, ro};
+mod arms;
+mod choices;
+mod dense;
+pub(crate) mod dimensions;
+pub(crate) mod errors;
 pub mod exports;
 pub mod ext;
 mod paths;
 pub(crate) mod pg;
+mod placeholder;
+#[cfg(feature = "testing")]
+pub use placeholder::column_free_safe;
+mod probe;
+mod reads;
+pub(crate) mod relations;
+mod residual;
+mod seed_dims;
+pub(crate) mod spec;
+mod values;
 use crate::plan::join::pg::{p_u64, pc_u64, u64_p};
 use sift_col_api::agg_join::host::JoinHost;
 use sift_host::SiftError;
@@ -11,17 +26,9 @@ use sift_host::SiftError;
 pub(crate) fn ptr_cast<T, U>(ptr: *const T) -> *mut U {
     ptr.cast::<U>().cast_mut()
 }
-#[derive(Copy, Clone)]
-pub(crate) enum JoinExtCtx<'a> {
-    None,
-    ForClause(&'a dyn Fn(u64) -> Result<bool, SiftError>),
-    PeriodPlaceRs { fn_ptr: fn(u64, u64, u64) -> Result<bool, SiftError> },
-}
-pub(crate) const HOST: PgJoinHost<'static> = PgJoinHost { ctx: JoinExtCtx::None };
-pub(crate) struct PgJoinHost<'a> {
-    pub ctx: JoinExtCtx<'a>,
-}
-impl JoinHost for PgJoinHost<'_> {
+pub(crate) const HOST: PgJoinHost = PgJoinHost;
+pub(crate) struct PgJoinHost;
+impl JoinHost for PgJoinHost {
     type Error = SiftError;
     #[inline]
     fn bms_read(&self, bms_ptr: u64) -> Result<sift_col_api::agg_join::host::RelSet, Self::Error> {
@@ -118,15 +125,10 @@ impl JoinHost for PgJoinHost<'_> {
         io_u8: &mut [u8],
     ) -> Result<[u64; 4], Self::Error> {
         match op {
-            121..=125 => rels::handle_rels_ext(op, a, b, c),
-            160..=169 => rels::handle_period_ext(self.ctx, op, a, b, c, in_u64),
-            180..=191 => pairs::handle_pairs_ext(op, a, b, c, in_u64),
-            200..=212 => seed::handle_seed_ext(op, a, b, c, in_u64),
             220..=226 => rels::handle_td_ext(op, a, b, c, in_u64, in_i32, io_u8),
             240..=255 => ro::handle_ro_ext(op, a, b, c, in_u64),
-            280..=288 => dg::handle_dg_ext(op, a, b, c, in_u64, in_i32, io_u8),
-            300..=307 => seed::handle_er_ext(op, a, b, c, in_u64, in_i32),
-            _ => crate::plan::join::search::pg::handle_shared_ext(self.ctx, op, a, b, c, in_u64, in_i32),
+            281..=288 => dg::handle_dg_ext(op, a, b, c, in_u64, in_i32, io_u8),
+            _ => crate::plan::join::search::pg::handle_shared_ext(op, a, b, in_u64, in_i32),
         }
     }
 }

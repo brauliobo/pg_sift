@@ -261,21 +261,15 @@ pub fn join_eclasses_raise_rs(root: PlanRootOpt<'_>, rels: *mut sift_abi::PgBitm
     unsafe { join_eclasses_raise_typed(PgRef::from_raw(root.as_ptr().cast()), PgSet::from_raw(rels.cast())) }
 }
 pub(crate) fn join_dim_quals_raise_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    rels: *mut sift_abi::PgBitmapset,
+    root_r: PgRef<'_, sys::PlannerInfo>,
+    rels_s: PgSet<'_>,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `root` and `rels` are live planner objects.
-    let (Some(root_r), rels_s) =
-        (unsafe { (PgRef::<sys::PlannerInfo>::from_raw(root.cast()), PgSet::from_raw(rels.cast())) })
-    else {
-        return Ok(false);
-    };
     if join_eclasses_raise_typed(Some(root_r), rels_s)? {
         return Ok(true);
     }
     for r in rels_s.iter() {
         if let Some(pr) = root_r.rel(r)
-            && join_rel_raises_rs(root, pr.as_ptr().cast(), rels)?
+            && join_rel_raises_rs(root_r, pr, rels_s)?
         {
             return Ok(true);
         }

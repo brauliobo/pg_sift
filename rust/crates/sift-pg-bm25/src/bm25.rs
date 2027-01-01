@@ -88,7 +88,7 @@ rs_safe fn sift_agg_asof_paths(
     extra: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::JoinPathExtraData>>,
 );
 #[cfg(feature = "host-pg")]
-c_safe fn sift_agg_path_has_sift_op(root: *mut sift_abi::HostPlannerInfo, p: *const sift_pg_base::sys::pg::Path) -> bool;
+rs_safe fn sift_agg_path_has_sift_op(root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>, p: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::Path>>) -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_agg_adaptive_branch(r: *mut sift_abi::HostPlannerInfo) -> u32;
 #[cfg(feature = "host-pg")]
@@ -627,9 +627,9 @@ rs_safe fn sift_agg_materialize_inner(
     extra: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::JoinPathExtraData>>,
 );
 #[cfg(feature = "host-pg")]
-c_safe fn sift_agg_rels_have_index(root: *mut sift_abi::HostPlannerInfo, relids: *mut sift_abi::PgBitmapset) -> bool;
+rs_safe fn sift_agg_rels_have_index(root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>, relids: sift_pg_base::pg::borrow::PgSet<'_>) -> bool;
 #[cfg(feature = "host-pg")]
-rs_safe fn sift_query_touches_sift(root: *mut sift_abi::HostPlannerInfo) -> bool;
+rs_safe fn sift_query_touches_sift(root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>) -> bool;
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_agg_unnest_apply_rel(
     root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::PlannerInfo>,

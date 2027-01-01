@@ -1,8 +1,8 @@
 use crate::ile::unique_key::UniqueIndexKey;
 use sift_abi::{PgList, PgNode};
-use sift_pg_base::pg::borrow::PgRefOpt;
 #[cfg(feature = "host-pg")]
 pub mod lookup;
+mod period;
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_KEYS};
 pub use crate::plan::consts::SAGG_J_SEMI_EQUI;
 use crate::plan::consts::{F_JSONB_EQ, OID_BOOL};
@@ -13,11 +13,8 @@ use crate::plan::join::pg::{
     pg_expr_type_mod_coll, pg_node_tag, pg_plain_var, pg_pull_var_clause, pg_pull_varnos, pg_var_info, u64_p,
 };
 use crate::plan::join::search::exports::{
-    date_ts_pair, join_dim_rel_ok, join_dim_rel_readable, join_ec_equates, join_for_clauses, join_key_op,
-    join_key_types_agree, join_make_periods_rs, join_place_bound, join_place_period, join_std_ec_ops,
+    Dimension, date_ts_pair, join_dim_rel_ok, join_ec_equates, join_key_op, join_key_types_agree, join_std_ec_ops,
 };
-use core::cell::Cell;
-use core::ffi::c_void;
 use core::ptr;
 use sift_cost::join_plan::{
     EcMemberIr, JoinDimIr, JoinShapeIr, ROLE_ELEM, ROLE_FACT, ROLE_NONE, RelMask, classify_other_clause,
@@ -182,50 +179,50 @@ fn dim_key_of(sh: &CSiftAggJoinShape, e_r: PgRef<'_, sys::Node>) -> Result<(i32,
     );
     Ok((d, v, e))
 }
-pub fn dim_rels_ok(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result<bool, SiftError> {
-    let root: *mut PgNode = root_r.as_ptr().cast();
-    let nd = sh.nd.max(0) as usize;
-    for i in 0..nd {
-        let rels = sh.dim[i].rels.cast::<c_void>();
+pub fn dim_rels_ok(planner: PgRef<'_, sys::PlannerInfo>, sh: &mut CSiftAggJoinShape) -> Result<bool, SiftError> {
+    for i in 0..sh.nd.max(0) as usize {
+        let rels = sh.dim[i].rels;
         let mems = bms_members(rels.cast())?;
         let rel = if mems.len() == 1 {
-            root_r.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(mems[0])).as_ptr().cast::<PgNode>()
+            planner.rel(mems[0])
         } else {
-            join_host::join_rel(root, rels.cast())?
+            let joined = join_host::join_rel(planner.as_ptr().cast(), rels.cast())?;
+            // SAFETY: join_rel returns a relation owned by this planner.
+            unsafe { PgRef::from_raw(joined.cast()) }
         };
-        if !rel.is_null() && !join_host::structs::relation_subquery_ptrs(rel)[1].is_null() {
-            let r0 = join_host::structs::relation(rel)?[0];
-            let nd = sh.nd;
-            let planner =
-                root_r.cast::<sys::PlannerInfo>().ok_or_else(|| SiftError::invariant("expected planner root"))?;
-            if (r0 & 0xff) != 0
+        let Some(mut rel) = rel else { return Ok(false) };
+        if !rel.lateral_relids().is_empty() {
+            if rel.reloptkind() != sys::RelOptKind::RELOPT_BASEREL
                 || !crate::ile::lat_plan::lateral_join_dim_impl(
                     planner,
                     planner,
                     None,
-                    planner.rel((r0 >> 32) as u32).ok_or_else(|| SiftError::invariant("missing lateral relation"))?,
-                    (r0 >> 32) as u32,
+                    rel,
+                    rel.relid(),
                     sh,
                     i as i32,
                     false,
                     None,
                     0,
-                    nd,
+                    sh.nd,
                 )?
-                || !join_dim_rel_ok(u64_p(root), u64_p(sh.dim[i].rel), sh.nd)?
             {
                 return Ok(false);
             }
-        } else if rel.is_null() || !join_dim_rel_readable(u64_p(root), u64_p(rel))? {
+            // SAFETY: lateral_join_dim_impl has set the new dimension relation.
+            rel = unsafe { sift_pg_base::pg::planner::live(sh.dim[i].rel)? };
+            if !join_dim_rel_ok(planner, rel, sh.nd)? {
+                return Ok(false);
+            }
+        } else if !Dimension::inspect(planner, rel)?.readable {
             return Ok(false);
         } else {
-            sh.dim[i].rel = rel.cast();
+            sh.dim[i].rel = rel.as_ptr().cast();
         }
-        let dr0 = join_host::structs::relation(sh.dim[i].rel.cast())?[0];
-        let dr_id = (dr0 >> 32) as u32;
-        let is_plain_rel = ((dr0 >> 8) & 0xff) == 0 && dr_id != 0;
+        let dr_id = rel.relid();
+        let is_plain_rel = rel.rtekind() == sys::RTEKind::RTE_RELATION && dr_id != 0;
         let key_relid = if is_plain_rel {
-            let entry = join_host::complex::tail::planner_entry(root_r.cast(), u64::from(dr_id));
+            let entry = planner.rte(dr_id);
             let inh = entry.is_some_and(|r| r.inh());
             let rk = entry.map_or(0, |r| r.relkind() as u8);
             let inh_parent = inh
@@ -272,7 +269,7 @@ pub fn equivalence_keys(
     unsafe {
         for ec in PgListRef::<sys::EquivalenceClass>::from_raw(ecs.cast()).iter().flatten() {
             let eci = join_host::structs::equivalence(ec.as_ptr().cast())?;
-            if (eci[0] & 7) != 0 || !join_ec_equates(ec)? {
+            if (eci[0] & 7) != 0 || !join_ec_equates(ec) {
                 continue;
             }
             let ec_coll = (eci[0] >> 32) as u32;
@@ -322,7 +319,7 @@ pub fn equivalence_keys(
             let mut kdims = [0i32; 64];
             let mut kmems = [0i32; 64];
             let (mut act, mut pi, _, mut nk) =
-                eval_equivalence_class(&ir, join_std_ec_ops(ec)?, &mems, &mut kdims, &mut kmems);
+                eval_equivalence_class(&ir, join_std_ec_ops(ec), &mems, &mut kdims, &mut kmems);
             if act == 3 {
                 let mut types_ok = true;
                 for k in 0..nk {
@@ -456,10 +453,12 @@ fn place_jsonb_array_key(sh: &mut CSiftAggJoinShape, ri_r: PgRef<'_, sys::Restri
     Ok(place_key(sh, ri_r, ca, cb, TEXT_EQUAL_OP, C_COLLATION_OID, false)?
         || place_key(sh, ri_r, cb, ca, TEXT_EQUAL_OP, C_COLLATION_OID, false)?)
 }
-fn place_other(root: u64, sh_ptr: u64, ri: u64) -> Result<bool, SiftError> {
-    let (sh, ri_r) = unsafe {
-        (&mut *p_u64::<CSiftAggJoinShape>(sh_ptr), sift_pg_base::pg::planner::live(crate::pg::node_ptr(ri))?)
-    };
+fn place_other(
+    root: PgRef<'_, sys::PlannerInfo>,
+    sh: &mut CSiftAggJoinShape,
+    ri_r: PgRef<'_, sys::RestrictInfo>,
+) -> Result<bool, SiftError> {
+    let ri = u64_p(ri_r.as_ptr());
     let (op, null_safe) = join_key_op(ri_r)?;
     if let Some(op) = op {
         let oe = join_host::structs::operator(op.as_ptr().cast())?;
@@ -473,26 +472,20 @@ fn place_other(root: u64, sh_ptr: u64, ri: u64) -> Result<bool, SiftError> {
         }
     }
     let ir = shape_ir_basic(sh)?;
-    let r0 = join_host::structs::restriction(crate::pg::node_ptr(ri), 0)?;
-    let r1 = join_host::structs::restriction_relids(crate::pg::node_ptr(ri), 0)?;
-    let is_pd = ((r0[1] >> 2) & 1) != 0;
-    let is_true = pg_node_tag(crate::pg::node_ptr(r0[0]))? == 2 && {
-        let ci = join_host::structs::constant(crate::pg::node_ptr(r0[0]))?;
-        (ci[0] >> 32) == 0 && (ci[0] as u32) == OID_BOOL && ci[2] != 0
-    };
+    let is_pd = ri_r.is_pushed_down();
+    let is_true = ri_r
+        .clause()
+        .and_then(|cl| cl.cast::<sys::Const>())
+        .is_some_and(|c| c.consttype() == OID_BOOL && !c.constisnull() && c.constvalue() != 0);
     let pd_raises = is_pd
         && crate::ile::safety::planned_expr_may_raise_after_impl(
-            crate::pg::node_ptr(root).cast(),
-            crate::pg::node_ptr(r0[0]),
-            core::ptr::null_mut(),
+            root.as_ptr().cast(),
+            ri_r.clause().map_or(ptr::null_mut(), |n| n.as_ptr().cast()),
+            ptr::null_mut(),
         )?;
-    let (req_m, cl_m, ou_m) = unsafe {
-        (
-            bms_relmask(PgSet::from_raw(crate::pg::node_ptr(r0[3]).cast())),
-            bms_relmask(PgSet::from_raw(crate::pg::node_ptr(r0[2]).cast())),
-            bms_relmask(PgSet::from_raw(crate::pg::node_ptr(r1[0]).cast())),
-        )
-    };
+    let req_m = bms_relmask(ri_r.required_relids());
+    let cl_m = bms_relmask(ri_r.clause_relids());
+    let ou_m = bms_relmask(ri_r.outer_relids());
     let (act, dim) = classify_other_clause(&ir, is_pd, is_true, pd_raises, &req_m, &cl_m, &ou_m);
     match act {
         1 => Ok(true),
@@ -518,44 +511,31 @@ pub fn join_clauses(
         exists_main_unique_impl, exists_test_dim_of_impl, exists_test_subplan_impl, run_test_dim,
     };
     let planner = root_r.cast::<sys::PlannerInfo>().ok_or_else(|| SiftError::invariant("expected planner root"))?;
-    let sh_ptr = ptr::from_mut(sh).cast::<PgNode>();
-    let (seen, exists) = (Cell::new(0u64), Cell::new(0u64));
-    let place = |clause: u64| -> Result<bool, SiftError> {
-        let ri = crate::pg::node_ptr(clause);
-        // SAFETY: `sh_ptr` addresses `sh`, which outlives the walk and is not borrowed during it.
-        let (sh, req_m) = unsafe {
-            let r0 = join_host::structs::restriction(ri, 0)?;
-            (
-                &*sh_ptr.cast::<CSiftAggJoinShape>(),
-                (r0, bms_relmask(PgSet::from_raw(crate::pg::node_ptr(r0[3]).cast()))),
-            )
-        };
-        let (r0, req_m) = req_m;
-        let ir = shape_ir_basic(sh)?;
-        seen.set(list_append(seen.get(), clause)?);
-        let restriction =
-            unsafe { PgRef::from_raw(ri.cast()) }.ok_or_else(|| SiftError::invariant("missing join clause"))?;
+    let mut seen = Vec::new();
+    let mut periods = period::DimensionPeriods::default();
+    let mut exists = Vec::new();
+    let clauses = base.iter().filter_map(|id| planner.rel(id)).flat_map(|r| r.joininfo().of::<sys::RestrictInfo>());
+    for restriction in sift_col_api::agg_join::common::join_for_clauses(clauses) {
+        seen.push(restriction);
         if join_host::ext::exists_join_clause(planner, sh, restriction)?
             || (!sh.elem.is_null() && exists_test_subplan_impl(planner, sh, restriction)?.is_some())
         {
-            exists.set(list_append(exists.get(), clause)?);
-            return Ok(true);
+            exists.push(restriction);
+            continue;
         }
-        Ok(((r0[1] >> 4) & 1) != 0
-            || ir.within_one_dim(&req_m)
-            || join_place_period(u64_p(sh_ptr), clause)?
-            || join_place_bound(u64_p(root), u64_p(sh_ptr), clause)?
-            || place_other(u64_p(root), u64_p(sh_ptr), clause)?)
-    };
-    if !join_for_clauses(root_r, base, &place)?
-        || !join_make_periods_rs(u64_p(root), u64_p(sh_ptr), place_other, seen.get())?
-    {
+        if !(restriction.is_clone()
+            || shape_ir_basic(sh)?.within_one_dim(&bms_relmask(restriction.required_relids()))
+            || periods.place(planner, sh, restriction)?
+            || place_other(planner, sh, restriction)?)
+        {
+            return Ok(false);
+        }
+    }
+    if !periods.finish(planner, sh, &seen)? {
         return Ok(false);
     }
     unsafe {
-        for restriction in PgListRef::<sys::Node>::from_raw(crate::pg::u64_const::<PgList>(exists.get()).cast())
-            .of::<sys::RestrictInfo>()
-        {
+        for restriction in exists {
             if !(join_host::ext::exists_join(planner, sh, restriction)?
                 || (!sh.elem.is_null() && !sh.semi && run_test_dim(planner, sh, restriction)?)
                 || (restriction.clause().and_then(join_host::ext::exists_subplan).is_some()

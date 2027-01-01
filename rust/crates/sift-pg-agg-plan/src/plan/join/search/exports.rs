@@ -1,19 +1,16 @@
-use super::{HOST, JoinExtCtx, PgJoinHost};
+use super::HOST;
+pub(crate) use super::ext::pairs::pair_expr as join_pair_expr;
+pub(crate) use super::relations::indexed as join_rels_have_index;
 use crate::plan::abi::join::CSiftAggJoinShape;
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::host::join as join_host;
-use crate::plan::join::pg::{
-    OID_DATE, OID_TIMESTAMP, list_append, list_make_ptrs, p_u64, pg_call, pg_call_ret, pg_cost_gucs, pg_var_info,
-    u64_p, u64_pm,
-};
-use crate::plan::join::search::ext::pairs;
+use crate::plan::join::pg::{OID_DATE, OID_TIMESTAMP, pg_call, pg_call_ret, pg_cost_gucs, u64_p};
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostPlannerInfo, PgNode};
-use sift_col_api::agg_join::host::{JoinHost, RelSet};
+use sift_col_api::agg_join::host::JoinHost;
 use sift_col_api::agg_join::rels::{note_try_fact_call, test_try_fact_calls};
-use sift_col_api::agg_join::{common, empty_reads, period, raise_order, raise_order_cut, seed, td_order};
+use sift_col_api::agg_join::{common, raise_order, raise_order_cut, td_order};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
 use sift_pg_sys::pg as sys;
@@ -33,112 +30,54 @@ pub const fn date_ts_pair(a: u32, b: u32) -> bool {
     (a == OID_DATE && b == OID_TIMESTAMP) || (a == OID_TIMESTAMP && b == OID_DATE)
 }
 pub fn join_key_types_agree(f: u32, d: u32, coll: u32) -> Result<bool, SiftError> {
-    common::key_types_agree(&HOST, f, d, coll)
+    use common::KeyComparison::*;
+    match common::key_comparison(f, d) {
+        Compatible => Ok(true),
+        Incompatible => Ok(false),
+        Text => Ok(coll != 0 && crate::plan::bridge::ast_helpers::coll_det(coll)?),
+        Image => super::pg::image_key_type(f),
+    }
 }
-pub fn join_ec_equates(ec: PgRef<'_, EquivalenceClass>) -> Result<bool, SiftError> {
-    common::ec_equates(&HOST, u64_p(ec.as_ptr()))
+pub fn join_ec_equates(ec: PgRef<'_, EquivalenceClass>) -> bool {
+    common::ec_equates(ec.ec_members().of::<sys::EquivalenceMember>().map(|m| m.em_is_child()))
 }
-pub fn join_std_ec_ops(ec: PgRef<'_, EquivalenceClass>) -> Result<bool, SiftError> {
-    common::std_ec_ops(&HOST, u64_p(ec.as_ptr()))
+pub fn join_std_ec_ops(ec: PgRef<'_, EquivalenceClass>) -> bool {
+    common::std_ec_ops(
+        ec.ec_opfamilies().iter(),
+        ec.ec_sources().iter().map(|source| {
+            let clause = source?.cast::<sys::RestrictInfo>()?.clause()?;
+            let (kind, op) = clause.operator()?;
+            (kind == sift_pg_base::pg::nodes::OperatorKind::Call).then(|| op.opno())
+        }),
+    )
 }
 pub fn join_key_op(ri: PgRef<'_, sys::RestrictInfo>) -> Result<(Option<PgRef<'_, sys::Node>>, bool), SiftError> {
-    let (op, null_safe) = common::join_key_op(&HOST, u64_p(ri.as_ptr()), true)?;
-    // The operator belongs to the restriction clause.
-    Ok((unsafe { PgRef::from_raw(crate::pg::u64_ptr(op)) }, null_safe))
-}
-pub fn join_dim_rel_readable(root: u64, rel: u64) -> Result<bool, SiftError> {
-    let mut l = false;
-    common::dim_rel_readable_lim(&HOST, root, rel, &mut l)
-}
-/// Whether the rows of `rel` are cut by a LIMIT.
-pub(crate) fn join_dim_rel_limited(root: u64, rel: u64) -> Result<bool, SiftError> {
-    let mut limited = false;
-    common::dim_rel_readable_lim(&HOST, root, rel, &mut limited)?;
-    Ok(limited)
-}
-pub fn join_dim_rel_ok(root: u64, rel: u64, nd: i32) -> Result<bool, SiftError> {
-    common::dim_rel_ok(&HOST, root, rel, nd)
-}
-pub fn join_dim_rel_passes(root: u64, rel: u64, nd: i32, mode: u32, on_pairs: bool) -> Result<bool, SiftError> {
-    common::dim_rel_passes(&HOST, root, rel, nd, mode, on_pairs)
-}
-pub fn child_resno(tlist: u64, v: u64) -> Result<i32, SiftError> {
-    let (varno, varattno, _, _, _, _, _) = pg_var_info(p_u64(v))?;
-    sift_col_api::agg_join::rels::child_resno(&HOST, tlist, varno, i32::from(varattno))
-}
-pub fn target_has(target: u64, v: u64) -> Result<bool, SiftError> {
-    let exprs = join_host::pathtarget_exprs(p_u64(target))?;
-    let (varno, varattno, _, _, _, _, _) = pg_var_info(p_u64(v))?;
-    sift_col_api::agg_join::rels::target_has(&HOST, exprs, varno, i32::from(varattno))
-}
-pub fn batch_path_rows(path: u64) -> Result<f64, SiftError> {
-    Ok(f64::from_bits((sift_col_api::agg_join::rels::batch_path_rows(&HOST, path)?).to_bits()))
-}
-pub fn join_collect_lateral(
-    root: PgRef<'_, sys::Node>,
-    base: PgSet<'_>,
-    topk: bool,
-) -> Result<(RelSet, RelSet), SiftError> {
-    sift_col_api::agg_join::rels::collect_lateral(&HOST, u64_p(root.as_ptr()), u64_p(base.as_ptr()), topk)
-}
-pub fn join_fact_needs_elem(root: PgRef<'_, sys::Node>, lns: &RelSet, f: u32) -> Result<bool, SiftError> {
-    sift_col_api::agg_join::rels::fact_needs_elem(&HOST, u64_p(root.as_ptr()), lns, f)
-}
-pub fn join_for_clauses(
-    root: PgRef<'_, sys::Node>,
-    base: PgSet<'_>,
-    clause: &dyn Fn(u64) -> Result<bool, SiftError>,
-) -> Result<bool, SiftError> {
-    common::join_for_clauses(
-        &PgJoinHost { ctx: JoinExtCtx::ForClause(clause) },
-        u64_p(root.as_ptr()),
-        u64_p(base.as_ptr()),
-    )
-}
-pub fn join_in_target(rel: *mut PgNode, v: *mut PgNode) -> Result<bool, SiftError> {
-    common::in_target(&HOST, u64_p(rel), u64_p(v))
-}
-pub fn join_pair_expr(p: *mut PgNode, e: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let (Some(pr), Some(er)) = (unsafe { (PgRef::from_raw(p.cast()), PgRef::from_raw(e.cast())) }) else {
-        return Ok(ptr::null_mut());
+    use sift_pg_base::pg::{exprs, nodes::OperatorKind};
+    let Some(clause) = ri.clause() else { return Ok((None, false)) };
+    let (op, null_safe) = if let Some((OperatorKind::Call, op)) = clause.operator() {
+        (op, false)
+    } else if let Some(negation) = clause.cast::<sys::BoolExpr>()
+        && negation.boolop() == sys::BoolExprType::NOT_EXPR
+        && let Some((OperatorKind::Distinct, op)) = negation.args().get(0).and_then(|n| n.operator())
+    {
+        (op, true)
+    } else {
+        return Ok((None, false));
     };
-    pairs::pair_expr(pr, er).map(p_u64)
+    if op.args().len() != 2 || op.opno() >= sift_abi::pg::FIRST_NORMAL_OID {
+        return Ok((None, null_safe));
+    }
+    let left = exprs::type_of(op.args().get(0))?;
+    let flags = join_host::complex::join_support(op.opno().into(), left.into())?.0;
+    let usable = flags & 1 != 0 || (flags & 2 != 0 && date_ts_pair(left, exprs::type_of(op.args().get(1))?));
+    Ok((usable.then(|| op.node()), null_safe))
 }
-pub fn join_place_period(sh: u64, ri: u64) -> Result<bool, SiftError> {
-    period::place_period(&HOST, sh, ri)
-}
-pub fn join_place_bound(root: u64, sh: u64, ri: u64) -> Result<bool, SiftError> {
-    period::place_bound(&HOST, root, sh, ri)
-}
-pub fn join_make_periods_rs(
-    root: u64,
-    sh: u64,
-    place: fn(u64, u64, u64) -> Result<bool, SiftError>,
-    seen: u64,
-) -> Result<bool, SiftError> {
-    period::make_periods(&PgJoinHost { ctx: JoinExtCtx::PeriodPlaceRs { fn_ptr: place } }, root, sh, seen)
-}
-pub fn join_placeholder_in_quals(root: PgRef<'_, sys::Node>, base: PgSet<'_>) -> Result<bool, SiftError> {
-    sift_col_api::agg_join::pairs::join_placeholder_in_quals(&HOST, u64_p(root.as_ptr()), u64_p(base.as_ptr()))
-}
-pub(crate) fn join_seed_resid(p: &mut CAggPlan, sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
-    sift_col_api::agg_join::pairs::seed_resid(&HOST, u64_p(ptr::from_mut(p)), u64_p(p.root), u64_p(ptr::from_ref(sh)))
-}
-pub(crate) fn join_seed_dims(
-    p: &mut CAggPlan,
-    sh: &CSiftAggJoinShape,
-    extra: Option<PgRef<'_, sys::Node>>,
-    allow_tests: bool,
-) -> Result<bool, SiftError> {
-    seed::seed_dims(
-        &HOST,
-        u64_p(ptr::from_mut(p)),
-        u64_p(p.root),
-        u64_p(ptr::from_ref(sh)),
-        extra.map_or(0, |e| u64_p(e.as_ptr())),
-        allow_tests,
-    )
-}
+pub(crate) use super::dense::in_target as join_in_target;
+pub(crate) use super::dimensions::{Dimension, join_dim_rel_ok};
+pub(crate) use super::placeholder::{join_placeholder_in_quals, placeholder_is_expr};
+pub(crate) use super::relations::{batch_path_rows, child_resno, child_targets, target_has};
+pub(crate) use super::residual::join_seed_resid;
+pub(crate) use super::seed_dims::join_seed_dims;
 pub fn join_prep_test_dim(
     root: PgRef<'_, sys::Node>,
     upper: PgRef<'_, sys::Node>,
@@ -187,93 +126,27 @@ pub(crate) fn join_raise_order_ok(p: &mut CAggPlan, sh: &CSiftAggJoinShape, cut:
 pub(crate) fn join_rows_quiet(p: &mut CAggPlan, sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
     raise_order::rows_quiet(&HOST, u64_p(ptr::from_mut(p)), u64_p(p.root), u64_p(ptr::from_ref(sh)))
 }
-fn par_paths(o: u64) -> Result<u64, SiftError> {
-    let gucs = pg_cost_gucs()?;
-    if ((join_host::structs::relation(p_u64(o))?[0] >> 19) & 1) != 0 && gucs.max_parallel_workers_per_gather > 0 {
-        Ok(join_host::structs::relation_paths(p_u64(o))?[1])
-    } else {
-        Ok(0)
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn empty_reads_call(
-    root: u64,
-    paths: u64,
-    partial: u64,
-    fact: u32,
-    elem_rels: u64,
-    for_probe: bool,
-    key_raises: bool,
-    want_none: bool,
-) -> Result<(u32, u64), SiftError> {
-    let fl = u64::from(for_probe) | (u64::from(key_raises) << 1) | (u64::from(want_none) << 2);
-    let ov = {
-        let (r, nr, pr) = empty_reads::empty_reads_of(
-            &HOST,
-            root,
-            paths,
-            partial,
-            u64::from(fact) as u32,
-            elem_rels,
-            (fl & 1) != 0,
-            ((fl >> 1) & 1) != 0,
-            ((fl >> 2) & 1) != 0,
-            ((fl >> 3) & 1) != 0,
-        )?;
-        [r as u64, nr, pr]
-    };
-    Ok((ov[0] as u32, ov[1]))
-}
-pub(crate) fn join_empty_reads_dims(root: u64, o: u64, fact: u32, elem_rels: u64) -> Result<(u32, u64), SiftError> {
-    let own = empty_reads::own_paths(&HOST, root, o)?;
-    let par = par_paths(o)?;
-    empty_reads_call(root, own, par, fact, elem_rels, false, false, true)
-}
-pub(crate) fn join_empty_reads_paths_dims(
-    root: u64,
-    ps: u64,
-    par: u64,
-    fact: u32,
-    elem_rels: u64,
-) -> Result<(u32, u64), SiftError> {
-    let par_l = if par != 0 { list_make_ptrs(&[par])? } else { ptr::null_mut::<c_void>().cast() };
-    empty_reads_call(root, ps, u64_pm(par_l), fact, elem_rels, false, false, true)
-}
-pub(crate) fn join_probe_empty_reads(
-    root: u64,
-    o: u64,
-    fact: u32,
-    elem_rels: u64,
-    key_raises: bool,
-) -> Result<u32, SiftError> {
-    let own = empty_reads::own_paths(&HOST, root, o)?;
-    let par = par_paths(o)?;
-    Ok(empty_reads_call(root, own, par, fact, elem_rels, true, key_raises, false)?.0)
-}
-pub(crate) fn join_first_quals(root: u64, fact: u64) -> Result<u64, SiftError> {
-    let bri = p_u64::<u8>(join_host::structs::relation(p_u64(fact))?[2]);
-    let ord = crate::plan::unnest::plan::quals_in_order_inner(p_u64(root), bri.cast())?.cast::<u8>();
-    let mut quals = 0u64;
-    for ri in crate::plan::host::client::list_ptrs(ord.cast()).map(|p| p.cast::<c_void>()) {
-        quals = list_append(quals, join_host::structs::restriction(ri.cast(), 0)?[0])?;
-    }
-    crate::plan::host::pg::ast_fix_ops(p_u64(quals))?;
+pub(crate) fn join_first_quals<'a>(
+    root: PgRef<'_, sys::PlannerInfo>,
+    fact: PgRef<'a, sys::RelOptInfo>,
+) -> Result<PgListRef<'a, sys::Node>, SiftError> {
+    let clauses: Vec<_> = crate::plan::unnest::plan::quals_in_order_inner(Some(root), fact.baserestrictinfo())?
+        .map(|(_, clause)| clause)
+        .collect();
+    let quals = sift_pg_base::pg::exprs::list_of(&clauses)?;
+    crate::plan::host::pg::ast_fix_ops(quals.as_ptr().cast())?;
     Ok(quals)
 }
 pub extern "C" fn sift_agg_ec_equates(ec: *const EquivalenceClass) -> bool {
-    pg_call_ret(false, || join_ec_equates(unsafe { sift_pg_base::pg::planner::live(ec)? }))
+    pg_call_ret(false, || Ok(join_ec_equates(unsafe { sift_pg_base::pg::planner::live(ec)? })))
 }
-pub(crate) fn join_rels_have_index(root: *mut PgNode, relids: *mut PgNode) -> Result<bool, SiftError> {
-    sift_col_api::agg_join::rels::rels_have_index(&HOST, u64_pm(root), u64_pm(relids))
+pub fn sift_agg_rels_have_index(root: PgRef<'_, sys::PlannerInfo>, relids: PgSet<'_>) -> bool {
+    pg_call_ret(false, || super::relations::indexed(root, relids))
 }
-pub extern "C" fn sift_agg_rels_have_index(root: *mut HostPlannerInfo, relids: *mut sift_abi::PgBitmapset) -> bool {
-    pg_call_ret(false, || sift_col_api::agg_join::rels::rels_have_index(&HOST, u64_pm(root), u64_pm(relids)))
-}
-pub fn sift_query_touches_sift(root: *mut HostPlannerInfo) -> bool {
+pub fn sift_query_touches_sift(root: PgRef<'_, sys::PlannerInfo>) -> bool {
     pg_call_ret(false, || {
         let ep = pg_cost_gucs()?.planner_epoch;
-        let r = root.cast::<c_void>();
+        let r = root.as_ptr();
         if ep != 0 {
             let hit = TOUCH_MEMO.with(|m| {
                 let b = m.borrow();
@@ -283,7 +156,7 @@ pub fn sift_query_touches_sift(root: *mut HostPlannerInfo) -> bool {
                 return Ok(v);
             }
         }
-        let v = sift_col_api::agg_join::rels::query_touches_sift(&HOST, u64_pm(r))?;
+        let v = super::relations::touches(root)?;
         if ep != 0 {
             TOUCH_MEMO.with(|m| {
                 let mut b = m.borrow_mut();
@@ -359,49 +232,16 @@ pub fn sift_agg_join_paths(
 ) {
     plan_join(super::paths::JoinSearch::paths, root, [joinrel, outerrel, innerrel], jointype, extra);
 }
-pub(crate) fn placeholder_is_expr(r: *mut PgNode, v: *mut PgNode) -> Result<bool, SiftError> {
-    sift_col_api::agg_join::pairs::placeholder_is_expr(&HOST, u64_pm(r), u64_pm(v))
-}
 pub(crate) fn join_has_custom_path(p: PgRef<'_, sift_pg_sys::pg::Node>) -> Result<bool, SiftError> {
-    sift_col_api::agg_join::pairs::has_custom_path(&HOST, u64_pm(p.as_ptr()), false)
+    super::errors::has_custom_path(p.cast(), false)
 }
-pub(crate) fn join_path_raises(
-    root: PgRef<'_, sys::PlannerInfo>,
-    inner: Option<PgRef<'_, sys::Path>>,
-    quals: PgListRef<'_, sys::RestrictInfo>,
-) -> Result<bool, SiftError> {
-    sift_col_api::agg_join::pairs::path_raises(
-        &HOST,
-        u64_p(root.as_ptr()),
-        inner.map_or(0, |p| u64_p(p.as_ptr())),
-        u64_p(quals.as_ptr()),
-    )
-}
-pub(crate) fn join_whole_input_block(
-    root: PgRef<'_, sys::PlannerInfo>,
-    path: PgRef<'_, sys::Path>,
-    nb: bool,
-) -> Result<bool, SiftError> {
-    sift_col_api::agg_join::pairs::whole_input_block(&HOST, u64_p(root.as_ptr()), u64_p(path.as_ptr()), nb)
-}
-pub(crate) fn join_subquery_blocking(
-    root: PgRef<'_, sys::PlannerInfo>,
-    path: PgRef<'_, sys::Path>,
-) -> Result<bool, SiftError> {
-    sift_col_api::agg_join::pairs::subquery_blocking(&HOST, u64_p(root.as_ptr()), u64_p(path.as_ptr()))
-}
+pub(crate) use super::errors::{
+    path_raises as join_path_raises, subquery_blocking as join_subquery_blocking,
+    whole_input_block as join_whole_input_block,
+};
 pub(crate) fn join_own_paths<'a>(
     root: PgRef<'a, sys::PlannerInfo>,
     out: PgRef<'a, sys::RelOptInfo>,
-) -> Result<(PgListRef<'a, sys::Path>, bool), SiftError> {
-    let r = u64_p(root.as_ptr());
-    let paths = empty_reads::own_paths(&HOST, r, u64_p(out.as_ptr()))?;
-    let block = sift_col_api::agg_join::pairs::need_block(&HOST, r)?;
-    // The host builds the list in the current planner context.
-    Ok((unsafe { PgListRef::from_raw(p_u64(paths)) }, block))
-}
-pub(crate) fn agg_spec_ext(p: &crate::plan::abi::rewrite::CAggPlan) -> Result<*mut PgNode, SiftError> {
-    let p_raw = ptr::from_ref(p).cast_mut().cast();
-    let root = join_host::structs::tail::aggregate_plan(p_raw)?[0];
-    Ok(p_u64(seed::spec_ext(&HOST, u64_p(p_raw), root)?))
+) -> Result<(PgListRef<'a, sys::Node>, bool), SiftError> {
+    Ok((super::choices::list(root, out, super::choices::Purpose::Reads)?, super::errors::need_block(root)?))
 }

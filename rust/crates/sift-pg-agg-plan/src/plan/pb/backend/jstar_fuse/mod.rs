@@ -8,21 +8,19 @@ pub mod fuse;
 #[cfg(feature = "host-pg")]
 pub mod join_inputs;
 use super::{bridge, pb_cb, u2p};
-use crate::abi::consts::{PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM};
+use crate::abi::consts::SAGG_SRC_DIM;
 use crate::hooks::{store_ops_for_oid, zone_is_utc};
+use crate::ile::safety;
 use crate::ile::safety::{agg_planned_rinfos_may_raise, btree_pair_user_proc_impl, type_user_compared_impl};
-use crate::ile::{host_spec, safety};
 use crate::plan::abi::unnest::CSiftAggCol;
 use crate::plan::host::client::{
-    arr_rw, fd_addr, fd_get, fd_ptr, fd_set, fd_set_batch, fd_set_ptr, field_pointer, list_length, list_node,
-    node_tags, read,
+    arr_rw, fd_addr, fd_get, fd_ptr, fd_set, fd_set_batch, fd_set_ptr, field_pointer, node_tags, read,
 };
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{host_op, new_node};
 use crate::plan::host::{inspect, invoke, pg};
 use crate::plan::join::search::exports::{
-    join_own_paths, join_pair_expr, join_path_raises, join_rels_have_index, join_subquery_blocking,
-    join_whole_input_block,
+    join_own_paths, join_path_raises, join_rels_have_index, join_subquery_blocking, join_whole_input_block,
 };
 use crate::plan::node::datum;
 use crate::plan::pb::exports::join::sift_agg_resolve_tz;
@@ -91,72 +89,6 @@ pub(crate) fn native_type(type_id: u32) -> Result<bool, sift_host::SiftError> {
     let ti = pg::type_len(type_id)?;
     Ok(datum::type_native(type_id)? || ti > 0)
 }
-pub(crate) fn series_plan(
-    p: Option<PgRef<'_, PgNode>>,
-    sr: Option<PgRef<'_, PgNode>>,
-    fn_: Option<PgRef<'_, PgNode>>,
-    left: bool,
-) -> Result<bool, SiftError> {
-    let (p, sr, fn_) = (
-        p.map_or(ptr::null_mut(), PgRef::as_ptr),
-        sr.map_or(ptr::null_mut(), PgRef::as_ptr),
-        fn_.map_or(ptr::null_mut(), PgRef::as_ptr),
-    );
-    let args = fd_ptr(fn_, FD_FUNCEXPR_ARGS);
-    let rt = fd_get(fn_, FD_FUNCEXPR_FUNCRESULTTYPE);
-    let sc = if list_length(args.cast()) == 3 { list_node(args.cast(), 2) } else { ptr::null_mut() };
-    let mut xs = field_pointer(p, FD_AGGPLAN_XSEED);
-    if xs.is_null() {
-        xs = host_spec::ext_new_impl()?.cast();
-        fd_set_ptr(p, FD_AGGPLAN_XSEED, xs);
-    }
-    let step: i64 = if sc.is_null() {
-        1
-    } else if node_tags(sc.cast(), false).1 == 7 && read::const_isnull(sc) == 0 {
-        let ct = fd_get(sc.cast(), FD_CONST_CONSTTYPE);
-        let cv = fd_get(sc.cast(), FD_CONST_CONSTVALUE);
-        if ct == 23 { cv as i32 as i64 } else { cv as i64 }
-    } else {
-        0
-    };
-    fd_set(xs, FD_SIFTAGGEXT_SERIES_TYPE, rt);
-    fd_set(xs, FD_SIFTAGGEXT_SERIES_LEFT, u64::from(left));
-    fd_set(xs, FD_SIFTAGGEXT_SERIES_STEP, step as u64);
-    fd_set_ptr(p, FD_AGGPLAN_SERIES_REL, sr);
-    if step == 0 {
-        return Ok(false);
-    }
-    let root = fd_ptr(p, FD_AGGPLAN_ROOT).cast::<sift_abi::HostPlannerInfo>();
-    let rcol = fd_addr(xs, FD_SIFTAGGEXT_RCOL);
-    for (sd, bd) in crate::plan::host::client::list_ptrs(args).take(2).enumerate() {
-        let e = join_pair_expr(p.cast(), bd.cast())?;
-        if e.is_null() {
-            return Ok(false);
-        }
-        let vs = crate::plan::host::pg::ast_var_clause(e, i64::from(PVC_RECURSE_PLACEHOLDERS))?;
-        for v in crate::plan::host::client::list_ptrs((vs).cast()) {
-            let att = read::var_attno(v) as i64;
-            let col_ptr = rcol.wrapping_byte_offset((att as isize - 1) * 44);
-            let ty = fd_get(col_ptr, FD_SIFTAGGCOL_TYPID);
-            if crate::plan::host::inlines::sift_agg_class(ty) == 0 {
-                return Ok(false);
-            }
-        }
-        let kx = pg::append(field_pointer(xs, FD_SIFTAGGEXT_KEXPR), e)?;
-        fd_set_ptr(xs, FD_SIFTAGGEXT_KEXPR, kx);
-        let rz = if !root.is_null() {
-            safety::planned_expr_may_raise_impl(root, bd)?
-        } else {
-            safety::node_may_raise_impl(e)?
-        };
-        if rz {
-            fd_set(p, FD_AGGPLAN_KEXPR_RAISES, 1);
-        }
-        let n = list_length(kx.cast());
-        fd_set(xs, if sd == 0 { FD_SIFTAGGEXT_SERIES_LO } else { FD_SIFTAGGEXT_SERIES_HI }, n);
-    }
-    Ok(true)
-}
 pub(crate) fn series_column(p: *mut PgNode, v: *mut PgNode, output: *mut PgNode) -> bool {
     let srel = field_pointer(p, FD_AGGPLAN_SERIES_REL);
     let ok = !srel.is_null()
@@ -223,6 +155,8 @@ pub(crate) fn semi_join(
     ex: Option<PgRef<'_, PgNode>>,
     join_type: u64,
 ) -> Result<(), SiftError> {
+    let root = rt;
+    let ids = rl.relids();
     let (rt, jr, ot, rl, ex) = (
         rt.as_ptr().cast::<PgNode>(),
         jr.as_ptr().cast::<PgNode>(),
@@ -240,7 +174,7 @@ pub(crate) fn semi_join(
         }
     }
     let rids = field_pointer(rl, FD_RELOPTINFO_RELIDS);
-    if !join_rels_have_index(rt.cast(), rids.cast())? {
+    if !join_rels_have_index(root, ids)? {
         return Ok(());
     }
     let ks = pg::make_or_copy(26, ptr::null_mut())?;

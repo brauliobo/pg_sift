@@ -1,6 +1,6 @@
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::fields::*;
-use crate::plan::host::{invoke, pg};
+use crate::plan::host::invoke;
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::call_host;
 mod exists;
@@ -19,7 +19,7 @@ use super::join_cb;
 pub use crate::hooks::{sift_agg_has_numeric_paths, sift_mem_alloc};
 #[cfg(feature = "testing")]
 pub use crate::hooks::{sift_mem_assert_within, sift_store_ops_require, sift_text_bytes_equal, store_ops_for_oid};
-pub use crate::ile::dim_keys::{sift_agg_dim_join_paths, sift_agg_dim_keys_join, sift_agg_dim_path};
+pub use crate::ile::dim_keys::{sift_agg_dim_keys_join, sift_agg_dim_path};
 pub use crate::ile::exists_split::{
     sift_agg_exists_in_stmt, sift_agg_exists_join, sift_agg_exists_join_clause, sift_agg_exists_split,
 };
@@ -65,11 +65,10 @@ pub use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 pub use crate::plan::pb::exports::card::{
     sift_agg_base_lead_att, sift_agg_cte_root, sift_agg_dim_cost, sift_agg_join_dim_always_read,
     sift_agg_join_key_share, sift_agg_join_path_always_read_first, sift_agg_key_skew, sift_agg_lead_heap_att,
-    sift_agg_quals_sel, sift_agg_reads_other_score, sift_agg_series_quals, sift_agg_series_rte, sift_agg_series_seed,
+    sift_agg_quals_sel, sift_agg_reads_other_score, sift_agg_series_quals, sift_agg_series_rte,
 };
 pub use crate::plan::pb::exports::join::{
     sift_agg_join_dim_raises, sift_agg_join_fact_probe_quals, sift_agg_join_memoize_params_may_raise,
-    sift_agg_stat_int_span,
 };
 pub use crate::plan::pb::exports::{sift_agg_arm_refused_rows, sift_agg_group_exprs_of, sift_agg_lookup_keys_guess};
 pub use crate::plan::pb::join_star::sift_agg_series_cost;
@@ -144,7 +143,6 @@ pub fn source_close(source: *mut PgNode) -> Result<(), SiftError> {
     invoke::void_ptr(field_pointer(source.cast_const().cast(), FD_SIFTAGGSOURCE_CLOSE), source).map(drop)
 }
 pub(crate) use crate::plan::host::inlines::sift_op_strategies as op_strategies;
-pub(crate) use pg::range_value as detoast_range_datum;
 pub fn type_user_compared(a: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::type_user_compared_impl(a as u32)?))
 }

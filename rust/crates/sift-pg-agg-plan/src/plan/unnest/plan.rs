@@ -22,8 +22,8 @@ use crate::plan::rewrites::plan::compile_on;
 use crate::plan::unnest::elements_quals::unnest_elem_quals_inner;
 use crate::plan::unnest::exists::plan::unnest_test_ri_inner;
 use crate::plan::unnest::host::{
-    UNNEST_TAG_VAR as TAG_VAR, expr_type, get_base_type, lappend, list_first, list_free, list_insert_nth, list_len,
-    list_make2, list_nth, make_null_const, mcxt_current, node_inspect, pg_copy, pull_var_clause, requests,
+    UNNEST_TAG_VAR as TAG_VAR, expr_type, get_base_type, lappend, list_first, list_free, list_len, list_make2,
+    list_nth, make_null_const, mcxt_current, node_inspect, pg_copy, pull_var_clause, requests,
 };
 use crate::plan::unnest::host_plan::pgexpr_item;
 use crate::plan::unnest::late::{late_joined_inner, late_probe_plan_inner};
@@ -36,7 +36,7 @@ use sift_abi::pg::{BPCHAROID, FLOAT8OID, NUMERICOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{SIFT_AGG_RESID_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgListRef, PgRefOpt};
 use sift_pg_base::pg::{borrow::PgRef, planner};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg;
@@ -51,31 +51,30 @@ pub(super) fn join_kind(root: PgRef<'_, pg::PlannerInfo>, elem_rti: u32) -> Opti
     (joins.len() == 1 && join.jointype() == pg::JoinType::JOIN_LEFT && join.min_righthand().iter().eq([elem_rti]))
         .then_some(true)
 }
-pub fn quals_in_order_inner(
-    root: *mut sift_abi::HostPlannerInfo,
-    infos: *mut PgList,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut ordered: *mut sift_abi::PgNode = ptr::null_mut();
-    for ri in crate::plan::unnest::host::list_ptrs(infos.cast()) {
-        let rin = node_inspect(ri)?;
-        let c_pt = crate::plan::host::pg::qual_cost(rin.ptrs[0].cast(), root.cast(), 0)?.per_tuple;
-        let mut at = 0;
-        for ord_item in crate::plan::unnest::host::list_ptrs(ordered.cast()) {
-            let ori = node_inspect(ord_item)?;
-            if c_pt < crate::plan::host::pg::qual_cost(ori.ptrs[0].cast(), root.cast(), 0)?.per_tuple {
-                break;
-            }
-            at += 1;
-        }
-        ordered = list_insert_nth(ordered.cast(), at, ri)?.cast();
+pub(crate) fn quals_in_order_inner<'a>(
+    root: Option<PgRef<'_, pg::PlannerInfo>>,
+    infos: PgListRef<'a, pg::Node>,
+) -> Result<impl Iterator<Item = (PgRef<'a, pg::RestrictInfo>, PgRef<'a, pg::Node>)> + use<'a>, SiftError> {
+    let root = root.ok_or_else(|| SiftError::invariant("restriction ordering requires a planner"))?;
+    let mut ordered = Vec::with_capacity(infos.len());
+    for ri in infos.of::<pg::RestrictInfo>() {
+        let clause = ri.clause().ok_or_else(|| SiftError::invariant("restriction has no clause"))?;
+        let cost = planner::eval_cost(root, clause)?.1;
+        let at = ordered.iter().position(|(prev, _)| cost < *prev).unwrap_or(ordered.len());
+        ordered.insert(at, (cost, (ri, clause)));
     }
-    Ok(ordered.cast())
+    Ok(ordered.into_iter().map(|(_, pair)| pair))
 }
 pub unsafe extern "C" fn sift_agg_quals_in_order(
     root: *mut sift_abi::HostPlannerInfo,
     infos: *mut PgList,
 ) -> *mut PgList {
-    pg_call_ret(ptr::null_mut(), || quals_in_order_inner(root, infos).map(|ptr| ptr.cast()))
+    pg_call_ret(ptr::null_mut(), || {
+        // SAFETY: PostgreSQL supplies a live planner and its restrictions.
+        let ordered = unsafe { quals_in_order_inner(PgRef::from_raw(root.cast()), PgListRef::from_raw(infos.cast()))? };
+        let nodes: Vec<_> = ordered.map(|(ri, _)| ri.node()).collect();
+        Ok(sift_pg_base::pg::exprs::list_of(&nodes)?.as_ptr().cast())
+    })
 }
 unsafe fn table_rows_ok(p: &CAggPlan) -> Result<bool, SiftError> {
     unsafe {
@@ -206,23 +205,21 @@ unsafe fn agg_refuse_where(p: &mut CAggPlan) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub unsafe fn where_order_unsafe_inner(p: &mut CAggPlan, rinfos: NodeOpt<'_>) -> Result<bool, SiftError> {
+pub unsafe fn where_order_unsafe_inner(p: &mut CAggPlan, rinfos: PgListRef<'_, pg::Node>) -> Result<bool, SiftError> {
     let raise_rows = p.jb_unnest_raise_rows();
     let mut where_test = false;
     let mut nontest_raises = false;
     let mut late_nontest = false;
     unsafe {
         if !p.tests.is_null() {
-            let ordered = quals_in_order_inner(p.root, rinfos.as_ptr().cast())?;
-            for ri_ptr in crate::plan::unnest::host::list_ptrs(ordered.cast()) {
-                let ri = node_inspect(ri_ptr)?;
-                if ri.i32s[0] != 0 {
+            for (ri, clause) in quals_in_order_inner(p.inputs().planner, rinfos)? {
+                if ri.pseudoconstant() {
                     continue;
                 }
-                if unnest_test_ri_inner(p, PgRef::from_raw(ri_ptr))? {
+                if unnest_test_ri_inner(p, crate::pg::opt_abi(Some(ri)))? {
                     where_test = true;
                 } else {
-                    let stripped = strip_safe_json_casts(ptr::from_mut(p).cast(), ri.ptrs[0].cast())?;
+                    let stripped = strip_safe_json_casts(ptr::from_mut(p).cast(), clause.as_ptr().cast())?;
                     if planned_expr_may_raise_after_impl(p.root.cast(), stripped, ptr::null_mut())? {
                         nontest_raises = true;
                         late_nontest |= where_test;
@@ -239,15 +236,13 @@ pub unsafe fn unnest_where_inner(p: &mut CAggPlan) -> Result<bool, SiftError> {
         if p.heap_rows {
             sift_rs_un_rows_from_heap(&mut *ext);
         }
-        let br = crate::plan::unnest::host::rel_paths(p.rel.cast())?.arg3;
-        let ordered = quals_in_order_inner(p.root, br.cast())?;
-        for ri_ptr in crate::plan::unnest::host::list_ptrs(ordered.cast()) {
-            if !unnest_test_ri_inner(p, PgRef::from_raw(ri_ptr))? {
-                let cl = node_inspect(ri_ptr)?.ptrs[0];
-                (*ext).heap_where = lappend((*ext).heap_where.cast(), pg_copy(cl.cast_const().cast())?)?.cast();
+        let br = planner::live::<pg::RelOptInfo, _>(p.rel)?.baserestrictinfo();
+        for (ri, clause) in quals_in_order_inner(p.inputs().planner, br)? {
+            if !unnest_test_ri_inner(p, crate::pg::opt_abi(Some(ri)))? {
+                (*ext).heap_where = lappend((*ext).heap_where.cast(), pg_copy(clause.as_ptr().cast())?)?.cast();
             }
         }
-        if where_order_unsafe_inner(p, PgRef::from_raw(br))? {
+        if where_order_unsafe_inner(p, br)? {
             return agg_refuse_where(p);
         }
         (*ext).late_joined = late_joined_inner(&*ext)?;

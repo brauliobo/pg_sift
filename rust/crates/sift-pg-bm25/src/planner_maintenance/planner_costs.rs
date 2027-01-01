@@ -309,10 +309,9 @@ pub(super) fn join_agg_paths(
         sift_agg_materialize_inner(root, join, outer, inner, jt, extra);
         host::semi_paths(rt, jr.cast(), ore, ire, ex.cast(), i64::from(jt));
         let jinf = host::join_paths(jr.cast(), ore, ire);
-        let (jr_relids, ore_lat, ire_lat, ore_cheap, ire_cheap) =
-            (jinf.relids, jinf.outer_lateral, jinf.inner_lateral, jinf.outer_path, jinf.inner_path);
+        let (jr_relids, ore_lat, ire_lat) = (jinf.relids, jinf.outer_lateral, jinf.inner_lateral);
         let ire_kind = jinf.kind;
-        if b1 && sift_agg_rels_have_index(rt, jr_relids) {
+        if b1 && sift_agg_rels_have_index(root, join.relids()) {
             if b0 {
                 sift_agg_join_paths(root, join, outer, inner, jt, extra);
                 if ire_kind == i64::from(pg_layout().relopt_baserel) && !ire_lat.is_null() && ore_lat.is_null() {
@@ -324,7 +323,8 @@ pub(super) fn join_agg_paths(
             }
         } else if bms_overlap(jr_relids, op_rels)
             && b0
-            && (sift_agg_path_has_sift_op(rt, ore_cheap.cast()) || sift_agg_path_has_sift_op(rt, ire_cheap.cast()))
+            && (sift_agg_path_has_sift_op(root, outer.cheapest_total_path())
+                || sift_agg_path_has_sift_op(root, inner.cheapest_total_path()))
         {
             sift_agg_join_paths(root, join, outer, inner, jt, extra);
         }
@@ -340,9 +340,8 @@ pub(super) fn rel_agg_paths(
     pg_try(|| {
         let inf = host::rel_query(rt, rel, rte);
         let rtekind = inf.rtekind;
-        let rel_relids = inf.relids;
         let lateral = inf.lateral != 0;
-        if rtekind == i64::from(pg_layout().rte_relation) && sift_agg_rels_have_index(rt, rel_relids) {
+        if rtekind == i64::from(pg_layout().rte_relation) && sift_agg_rels_have_index(root, relation.relids()) {
             sift_agg_rel_paths(root, relation, entry);
         } else if rtekind == i64::from(pg_layout().rte_subquery) {
             sift_agg_subquery_ordered(root, relation, rti);

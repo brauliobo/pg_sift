@@ -3,28 +3,22 @@ use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{ExprMutate, pg_node_tag, pg_var_info};
 use crate::plan::join::search::exports::child_resno;
 use sift_host::SiftError;
-#[repr(C)]
+use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_sys::pg::Node;
 #[derive(Debug)]
-pub struct JoinRemap {
-    otlist: u64,
-    itlist: u64,
-    only_inner: bool,
+pub struct JoinRemap<'a> {
+    pub outer: PgListRef<'a, Node>,
+    pub inner: PgListRef<'a, Node>,
 }
-impl JoinRemap {
-    pub fn new(otlist: u64, itlist: u64, only_inner: bool) -> Self {
-        Self { otlist, itlist, only_inner }
-    }
-}
-impl ExprMutate for JoinRemap {
+impl ExprMutate for JoinRemap<'_> {
     fn step(&mut self, n: u64) -> Result<u64, SiftError> {
         if n == 0 {
             return Ok(0);
         }
         if pg_node_tag(crate::pg::node_ptr(n))? == 1 {
-            let (_, _, ty, _, tm, co, _) = pg_var_info(crate::pg::node_ptr(n))?;
-            let sides = [(OUTER_VAR, if self.only_inner { 0 } else { self.otlist }), (INNER_VAR, self.itlist)];
-            for (varno, tlist) in sides.into_iter().filter(|side| side.1 != 0) {
-                let resno = child_resno(tlist, n)?;
+            let (relation, attribute, ty, _, tm, co, _) = pg_var_info(crate::pg::node_ptr(n))?;
+            for (varno, tlist) in [(OUTER_VAR, self.outer), (INNER_VAR, self.inner)] {
+                let resno = child_resno(tlist, relation, attribute);
                 if resno > 0 {
                     let (varno, typid, typmod) = (u64::from(varno), u64::from(ty), tm as u32 as u64);
                     return join_host::complex::make_var(varno, resno as u64, typid, typmod, u64::from(co))

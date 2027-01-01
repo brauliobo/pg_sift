@@ -108,10 +108,19 @@ pub fn member_vatt_rs(plan: NodeOpt<'_>, expr: NodeOpt<'_>) -> Result<(i32, u32)
 }
 pub fn plan_json_vars_or_test_rs(p: *mut PgNode, e: u64, values: bool, is_test: bool) -> Result<u64, SiftError> {
     let (plan, expr) = unsafe { (borrow_node(p), borrow_node(crate::pg::node_ptr(e))) };
-    if expr.is_none() || checks::has_jsonb(e)? == 0 {
-        return Ok(u64_p(expressions::copy_node(expr)?.node()));
+    Ok(u64_p(json_expression(plan, expr, values, is_test)?.node()))
+}
+pub(crate) fn json_expression<'a>(
+    plan: NodeOpt<'_>,
+    expr: NodeOpt<'a>,
+    values: bool,
+    is_test: bool,
+) -> Result<NodeOpt<'a>, SiftError> {
+    if expr.is_none() || checks::has_jsonb(u64_p(expr.node()))? == 0 {
+        return expressions::copy_node(expr);
     }
-    Ok(u64_p(cols::json_vars(plan, expr, values, is_test)?))
+    // SAFETY: the rewritten expression lives in the input expression's planner context.
+    unsafe { Ok(borrow_node(cols::json_vars(plan, expr, values, is_test)?)) }
 }
 pub fn doc_nulls_as_presence_rs(p: *mut PgNode, e: u64) -> Result<u64, SiftError> {
     let (plan, expr) = unsafe { (borrow_node(p), borrow_node(crate::pg::node_ptr(e))) };

@@ -375,9 +375,6 @@ pub fn join_support(a: u64, b: u64) -> Result<(u64, u64, u64), SiftError> {
     let ap = pg::join_support(a, b)?;
     Ok((ap.flags, ap.lhs, ap.rhs))
 }
-pub fn range_compare(a: NodeOpt<'_>, b: NodeOpt<'_>, value0: NodeOpt<'_>, value1: u64) -> Result<u64, SiftError> {
-    Ok(if value1 == 0 { pg::range_compare(a, b, value0)? as u64 } else { pg::range_overlap(a, b, value0)? })
-}
 pub fn jpg_scan_path_tag(p: *const PgNode, pt: u8) -> bool {
     matches!(pt, 1 | 2 | 3 | 6 | 7 | 8 | 9 | 16 | 30) || (pt == 10 && fd_get(p, FD_CUSTOMPATH_CUSTOM_PATHS) == 0)
 }

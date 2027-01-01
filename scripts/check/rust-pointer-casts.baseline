@@ -48,10 +48,10 @@ rust/crates/sift-pg-agg-plan/src/plan/host/exec/leaf/mod.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/mod.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/host/inlines.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/host/join/complex/mod.rs	11
-rust/crates/sift-pg-agg-plan/src/plan/host/join/complex/tail.rs	8
+rust/crates/sift-pg-agg-plan/src/plan/host/join/complex/tail.rs	7
 rust/crates/sift-pg-agg-plan/src/plan/host/join/mod.rs	18
-rust/crates/sift-pg-agg-plan/src/plan/host/join/structs/mod.rs	13
-rust/crates/sift-pg-agg-plan/src/plan/host/join/structs/tail.rs	5
+rust/crates/sift-pg-agg-plan/src/plan/host/join/structs/mod.rs	12
+rust/crates/sift-pg-agg-plan/src/plan/host/join/structs/tail.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/catalog.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/mod.rs	11
 rust/crates/sift-pg-agg-plan/src/plan/host/rewrite/planner.rs	8
@@ -73,7 +73,7 @@ rust/crates/sift-pg-agg-plan/src/plan/hybrid/store.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/join/batch_agg/mod.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/join/lookup_found.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/join/pg.rs	1
-rust/crates/sift-pg-agg-plan/src/plan/join/push/exec.rs	2
+rust/crates/sift-pg-agg-plan/src/plan/join/push/exec.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/order/jsonb.rs	11
 rust/crates/sift-pg-agg-plan/src/plan/order/latest.rs	13
 rust/crates/sift-pg-agg-plan/src/plan/pb/backend/cte_gsets/gsets.rs	2

@@ -5,17 +5,17 @@ use crate::plan::host::client;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
     bms_copy, bms_del, bms_from_u32s, bms_is_member, bms_is_subset, bms_members, bms_num_members, bms_overlap,
-    bms_singleton, bms_union, list_append, list_concat_copy, list_first, list_len, list_member_ptr, list_nth, p_u64,
-    pg_copy_object, pg_cost_gucs, pg_equal, pg_node_tag, pg_plain_var, pg_pull_varnos, pg_var_info, u64_p,
+    bms_singleton, bms_union, list_append, list_concat_copy, list_first, list_len, list_nth, p_u64, pg_copy_object,
+    pg_cost_gucs, pg_equal, pg_node_tag, pg_plain_var, pg_pull_varnos, pg_var_info, u64_p,
 };
 use crate::plan::join::push;
-use crate::plan::join::search::exports::{join_dim_rel_ok, join_dim_rel_readable};
+use crate::plan::join::search::exports::{Dimension, join_dim_rel_ok};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_cost::join_plan::ROLE_FACT;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRefOpt;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
+use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
 use sift_planner::join::shape_cost::{
@@ -392,22 +392,21 @@ pub fn join_dim_lookup_cost(
     Ok((total, read))
 }
 fn dim_load_at(
-    root: PgRef<'_, sys::Node>,
+    root: PgRef<'_, sys::PlannerInfo>,
     sh: &CSiftAggJoinShape,
     d: &CSiftAggJoinDim,
-    path: PgRef<'_, sys::Node>,
+    path: PgRef<'_, sys::Path>,
     cpu_op: f64,
 ) -> Result<f64, SiftError> {
     let fact_rows = f64::from_bits(join_host::structs::relation_size(sh.fact.cast())?[0]);
-    let p1 = join_host::structs::tail::path_costs(path.as_ptr().cast())?;
     // SAFETY: the shape holds the fact relation.
     let fact = unsafe { PgRef::from_raw(sh.fact.cast()) };
-    let read_cost = crate::plan::pb::read_plan::enabled_dim_price(root.cast(), path.cast(), true, 0, fact)?;
-    Ok(dim_load_cost(d.mode, d.nkeys, !d.on.is_null(), fact_rows, f64::from_bits(p1[0]), read_cost, 2.0 * cpu_op))
+    let read_cost = crate::plan::pb::read_plan::enabled_dim_price(Some(root), Some(path), true, 0, fact)?;
+    Ok(dim_load_cost(d.mode, d.nkeys, !d.on.is_null(), fact_rows, path.rows(), read_cost, 2.0 * cpu_op))
 }
 /// Joins lookup tables with each other where that is cheaper, and returns those that went into another one.
 pub fn join_chain_dims(
-    root_r: PgRef<'_, sys::Node>,
+    root_r: PgRef<'_, sys::PlannerInfo>,
     sh: &mut CSiftAggJoinShape,
     rows: bool,
 ) -> Result<Vec<CSiftAggJoinDim>, SiftError> {
@@ -420,7 +419,9 @@ pub fn join_chain_dims(
         if has_raising {
             break;
         }
-        has_raising = crate::plan::pb::join_star::join_dim_quals_raise_rs(root.cast(), sh.dim[r].rels.cast())?;
+        has_raising = crate::plan::pb::join_star::join_dim_quals_raise_rs(root_r, unsafe {
+            PgSet::from_raw(sh.dim[r].rels.cast())
+        })?;
     }
     let mut progress = true;
     while progress {
@@ -435,7 +436,7 @@ pub fn join_chain_dims(
             let mut unp = false;
             if d.nkeys == 0 && bms_num_members(d.rels)? == 1 {
                 let id = bms_members((d.rels).cast())?[0];
-                let r = root_r.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(id)).as_ptr().cast::<PgNode>();
+                let r = root_r.rel(id).as_ptr().cast::<PgNode>();
                 unp = join_host::join_clause(root, r, sh.fact.cast())? != 0
                     || (!sh.elem.is_null() && join_host::join_clause(root, r, sh.elem.cast())? != 0);
             }
@@ -483,74 +484,46 @@ pub fn join_chain_dims(
                     continue;
                 }
                 let rel = join_host::join_rel(root, crate::pg::node_ptr(bms_union(u64_p(de.rels), u64_p(dd.rels))?))?;
-                if rel.is_null()
-                    || !join_host::structs::relation_subquery_ptrs(rel)[1].is_null()
-                    || !join_dim_rel_readable(u64_p(root), u64_p(rel))?
-                {
+                // SAFETY: join_rel returns a relation owned by this root.
+                let Some(joinrel) = (unsafe { PgRef::from_raw(rel.cast::<sys::RelOptInfo>()) }) else { continue };
+                if !Dimension::inspect(root_r, joinrel)?.readable {
                     continue;
                 }
-                let pe = if !de.path.is_null() {
-                    de.path
-                } else {
-                    join_host::structs::relation_paths_ptrs(de.rel.cast())[2].cast()
-                };
-                let pd = if !dd.path.is_null() {
-                    dd.path
-                } else {
-                    join_host::structs::relation_paths_ptrs(dd.rel.cast())[2].cast()
-                };
-                let rel_pl = join_host::structs::relation_paths_ptrs(rel)[0];
-                let is_semi_pure = de.mode == SAGG_J_SEMI_EQUI && (fl[e] & 3) == 0 && de.nkeys > 0;
-                let cands = unsafe {
-                    use sift_pg_base::pg::planner::live;
-                    crate::ile::dim_keys::sift_agg_dim_join_paths(
-                        live(root)?,
-                        live(rel)?,
-                        live(pe)?,
-                        live(pd)?,
-                        !is_semi_pure,
-                    )?
-                };
-                let (pl_list, c_list, pe_r, pd_r) = unsafe {
+                // SAFETY: the dimensions and their chosen paths belong to this join search.
+                let (left, right, pe, pd) = unsafe {
                     (
-                        PgListRef::<sys::Node>::from_raw(rel_pl.cast()),
-                        PgListRef::<sys::Node>::from_raw(cands.cast()),
-                        PgRef::from_raw(pe.cast()),
-                        PgRef::from_raw(pd.cast()),
+                        sift_pg_base::pg::planner::live::<sys::RelOptInfo, _>(de.rel)?,
+                        sift_pg_base::pg::planner::live::<sys::RelOptInfo, _>(dd.rel)?,
+                        PgRef::from_raw(de.path),
+                        PgRef::from_raw(dd.path),
                     )
                 };
-                let (Some(pe_r), Some(pd_r)) = (pe_r, pd_r) else {
+                let (Some(pe), Some(pd)) =
+                    (pe.or_else(|| left.cheapest_total_path()), pd.or_else(|| right.cheapest_total_path()))
+                else {
                     continue;
                 };
-                let mut pgp = Vec::with_capacity(pl_list.len());
-                for p in pl_list.iter().flatten() {
-                    if join_host::complex::tail::path_info(p.as_ptr().cast())?[3] == 0 {
-                        pgp.push(dim_load_at(root_r, sh, dd, p, cpu_op)?);
-                    }
-                }
-                let mut cp = Vec::with_capacity(c_list.len());
-                let mut cn = Vec::with_capacity(c_list.len());
-                for p in c_list.iter().flatten() {
-                    cp.push(dim_load_at(root_r, sh, dd, p, cpu_op)?);
-                    let is_nest = (join_host::complex::tail::path_info(p.as_ptr().cast())?[0] & 0xff) == 2;
-                    cn.push(is_nest && !list_member_ptr(rel_pl.cast(), p.as_ptr().cast())?);
-                }
-                let base_cost = dim_load_at(root_r, sh, de, pe_r, cpu_op)? + dim_load_at(root_r, sh, dd, pd_r, cpu_op)?;
-                let fit = !reached
-                    || (join_dim_rel_ok(u64_p(root), u64_p(de.rel), sh.nd)?
-                        && join_dim_rel_ok(u64_p(root), u64_p(dd.rel), sh.nd)?);
-                let pick = pick_cheaper_join_path(&pgp, &cp, &cn, base_cost, fit);
+                let is_semi_pure = de.mode == SAGG_J_SEMI_EQUI && (fl[e] & 3) == 0 && de.nkeys > 0;
+                let (paths, native) = crate::ile::dim_keys::dimension_paths(root_r, joinrel, pe, pd, !is_semi_pure)?;
+                let cp = paths
+                    .iter()
+                    .map(|&path| dim_load_at(root_r, sh, dd, path, cpu_op))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let cn: Vec<_> = (0..paths.len()).map(|pos| pos >= native).collect();
+                let pgp = &cp[..native];
+                let base_cost = dim_load_at(root_r, sh, de, pe, cpu_op)? + dim_load_at(root_r, sh, dd, pd, cpu_op)?;
+                let fit = !reached || (join_dim_rel_ok(root_r, left, sh.nd)? && join_dim_rel_ok(root_r, right, sh.nd)?);
+                let pick = pick_cheaper_join_path(pgp, &cp, &cn, base_cost, fit);
                 if pick < 0 {
                     continue;
                 }
                 if !is_semi_pure {
                     sh.dim[d].key_relid = 0;
                 }
-                let chosen = list_nth(cands.cast(), pick as usize)?.cast::<PgNode>();
-                let parent = crate::pg::node_ptr(join_host::complex::tail::path_info(chosen.cast())?[2]);
-                sh.dim[d].path = chosen.cast();
-                sh.dim[d].rel = parent.cast();
-                sh.dim[d].rels = p_u64(join_host::structs::relation(parent)?[1]);
+                let chosen = paths[pick as usize];
+                sh.dim[d].path = chosen.as_ptr();
+                sh.dim[d].rel = joinrel.as_ptr().cast();
+                sh.dim[d].rels = joinrel.relids().as_ptr().cast();
                 joined[e] = true;
                 progress = true;
                 break 'outer;
@@ -577,10 +550,12 @@ pub fn join_elem_keys_late(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinSh
     }
     let erelid = (join_host::structs::relation(sh.elem.cast())?[0] >> 32) as u32;
     let elem = bms_singleton(erelid)?;
+    let (relation, ids) =
+        unsafe { (sift_pg_base::pg::planner::live(sh.elem)?, PgSet::from_raw(crate::pg::u64_ptr(elem))) };
     let elem_raises = crate::plan::pb::join_safety::join_rel_raises_impl(
-        root.cast(),
-        sh.elem.cast(),
-        crate::pg::u64_ptr::<sift_abi::PgBitmapset>(elem),
+        root_r.cast().ok_or_else(|| SiftError::invariant("missing planner root"))?,
+        relation,
+        ids,
     )?;
     let nd = sh.nd.max(0) as usize;
     for i in 0..nd {

@@ -82,7 +82,6 @@ pub fn jpg_node_tag(n: *const PgNode) -> Result<u64, SiftError> {
     })
 }
 pub(crate) use super::exec::runtime::prepare_qual;
-pub(crate) use ext::detoast_range_datum;
 pub(crate) use pg::{
     ast_agg as agg, ast_ands_implicit as ands_implicit, ast_equal as equal, ast_returns_set as returns_set,
     ast_sublink as sublink, ast_window as window, bms_add_members as add_members, boolean_node, context_zero,

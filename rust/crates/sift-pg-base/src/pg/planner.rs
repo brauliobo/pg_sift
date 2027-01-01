@@ -119,14 +119,14 @@ pub fn costs_less(a: PgRef<'_, sys::Path>, b: PgRef<'_, sys::Path>) -> Result<bo
     // SAFETY: both paths are live.
     Ok(guard(|| unsafe { sys::compare_path_costs(raw(a), raw(b), sys::CostSelector::TOTAL_COST) < 0 })?)
 }
-pub fn nestloop_path(
-    root: Root<'_>,
-    join: PgRef<'_, sys::RelOptInfo>,
-    outer: PgRef<'_, sys::Path>,
-    inner: PgRef<'_, sys::Path>,
-) -> Result<*mut sys::NestPath, SiftError> {
+pub fn nestloop_path<'a>(
+    root: Root<'a>,
+    join: PgRef<'a, sys::RelOptInfo>,
+    outer: PgRef<'a, sys::Path>,
+    inner: PgRef<'a, sys::Path>,
+) -> Result<PgRef<'a, sys::Path>, SiftError> {
     // SAFETY: all are live, and a path has a relation; the two structs are plain C data.
-    Ok(guard(|| unsafe {
+    let path = guard(|| unsafe {
         let (join_relids, outer_rel, inner_rel) =
             ((*join.as_ptr()).relids, (*outer.as_ptr()).parent, (*inner.as_ptr()).parent);
         let (mut special, mut extra) =
@@ -143,7 +143,9 @@ pub fn nestloop_path(
             }
         }
         version::create_inner_nestloop_path(raw(root), raw(join), raw(outer), raw(inner), extra)
-    })?)
+    })?;
+    // SAFETY: the new path is allocated in the planner context of the inputs.
+    unsafe { live(path) }
 }
 pub fn nestloop_allowed(join: PgRef<'_, sys::RelOptInfo>) -> bool {
     // SAFETY: the relation is live.
