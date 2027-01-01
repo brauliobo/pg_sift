@@ -260,8 +260,7 @@ pub fn pgexpr_info(
 pub fn clause_bind(quals: PgListRef<'_, PgNode>, spec: &CSiftAggSpec) -> Result<Option<CSiftClause>, SiftError> {
     use sift_pg_base::pg::{McxtOps, McxtRef};
     let cx = unsafe { McxtRef::from_raw(super::host::mcxt_current()?) };
-    let mut clause: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
-    Ok(crate::plan::qual::clause::bind_existing(cx, quals, spec, &mut clause)?.then_some(clause))
+    crate::plan::qual::clause::bind_existing(cx, quals, spec)
 }
 pub fn rel_card_view(relid: u32, is_table: bool) -> Result<*const SiftCardStatsView, SiftError> {
     Ok(rel_card_view_impl(relid, is_table)?.cast())

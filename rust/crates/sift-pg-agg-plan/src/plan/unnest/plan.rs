@@ -197,7 +197,7 @@ fn is_untyped(p: &CAggPlan, col: &CSiftAggCol) -> bool {
 unsafe fn store_reads_cols(p: &CAggPlan) -> Result<bool, SiftError> {
     unsafe { Ok(p.has_jsonb() && !any_col(p, is_non_native)? && (p.jb_exact_values() || !any_col(p, is_untyped)?)) }
 }
-unsafe fn agg_refuse_where(p: &mut CAggPlan) -> Result<bool, SiftError> {
+fn agg_refuse_where(p: &mut CAggPlan) -> Result<bool, SiftError> {
     if p.why == AGG_REFUSE_NONE {
         p.why = AGG_REFUSE_WHERE;
         p.why_at = ptr::null_mut();

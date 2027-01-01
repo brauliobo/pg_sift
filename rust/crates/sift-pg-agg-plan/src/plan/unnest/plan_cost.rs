@@ -13,7 +13,6 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::pg_call;
 use crate::plan::consts::{SAGG_E_EACH, SAGG_E_EACH_TEXT, SIFT_OPEN_OPS};
-use crate::plan::cost::model::sift_card_mean;
 use crate::plan::host::client::{fd_get, fd_set};
 use crate::plan::host::fields::*;
 use crate::plan::host::inspect;
@@ -33,6 +32,7 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::agg::SAGG_OSA;
 use sift_abi::col::{SIFT_COLD_SHAPE, SIFT_COLT_VARLENA};
+use sift_cost::card_stats::card_mean;
 use sift_host::SiftError;
 use sift_pg_agg_exec::par::path::read_rows;
 use sift_pg_base::pg::borrow::PgSet;
@@ -48,62 +48,70 @@ fn quals_of(quals: NodeOpt<'_>, params: bool) -> Result<*mut PgNode, SiftError> 
     }
     Ok(out)
 }
-unsafe fn lengths_leaf(p: &CAggPlan) -> Result<c_int, SiftError> {
-    unsafe {
-        let e = &(*p.xseed).elem;
-        if e.image != 0 {
-            let d = &(&*p.leaves.schema).cols()[e.group_leaf as usize];
-            let is_head =
-                d.col_type == SIFT_COLT_VARLENA && d.lanes == SIFT_COL_ARRLEN_LANES && (d.flags & SIFT_COLD_SHAPE) == 0;
-            return Ok(if is_head { e.group_leaf + 1 } else { -1 });
-        }
-        if e.group_leaf >= 0 || p.leaves.schema.is_null() {
-            Ok(e.group_leaf)
-        } else {
-            Ok(sift_agg_unnest_group_of(&p.leaves, e.attno, ptr::null()))
+pub(crate) struct UnnestStats<'a>(&'a CAggPlan);
+impl<'a> UnnestStats<'a> {
+    /// The plan's relations, seed and leaf schema must remain live during estimation.
+    pub(crate) unsafe fn new(plan: &'a CAggPlan) -> Self {
+        Self(plan)
+    }
+    fn lengths_leaf(&self) -> Result<c_int, SiftError> {
+        let p = self.0;
+        unsafe {
+            let e = &p.seed().ok_or_else(|| SiftError::invariant("missing unnest seed"))?.elem;
+            if e.image != 0 {
+                let schema = p.leaves.schema.as_ref().ok_or_else(|| SiftError::invariant("missing unnest schema"))?;
+                let d = &schema.cols()[e.group_leaf as usize];
+                let is_head = d.col_type == SIFT_COLT_VARLENA
+                    && d.lanes == SIFT_COL_ARRLEN_LANES
+                    && (d.flags & SIFT_COLD_SHAPE) == 0;
+                return Ok(if is_head { e.group_leaf + 1 } else { -1 });
+            }
+            if e.group_leaf >= 0 || p.leaves.schema.is_null() {
+                Ok(e.group_leaf)
+            } else {
+                Ok(sift_agg_unnest_group_of(&p.leaves, e.attno, ptr::null()))
+            }
         }
     }
-}
-pub(crate) unsafe fn elems_per_row(p: &CAggPlan) -> Result<f64, SiftError> {
-    unsafe {
-        let v = rel_card_view(p.relid, p.is_table)?;
-        let gl = lengths_leaf(p)?;
-        if v.is_null() || gl < 0 || (gl as u32) >= (*v).ncols {
-            return Ok(-1.0);
-        }
-        if let Some(ensure) = (*v).ensure_col {
-            ensure(v, gl as u32);
-        }
-        let view = &*v;
-        let cs = &crate::guard::opt_slice(view.cols, view.ncols as usize)[gl as usize];
-        if cs.total_rows > 0 {
-            Ok(sift_card_mean(cs) * (1.0 - (cs.null_rows as f64) / (cs.total_rows as f64)))
-        } else {
-            Ok(-1.0)
+    pub(crate) fn elems_per_row(&self) -> Result<f64, SiftError> {
+        let p = self.0;
+        unsafe {
+            let v = rel_card_view(p.relid, p.is_table)?;
+            let gl = self.lengths_leaf()?;
+            if v.is_null() || gl < 0 || (gl as u32) >= (*v).ncols {
+                return Ok(-1.0);
+            }
+            if let Some(ensure) = (*v).ensure_col {
+                ensure(v, gl as u32);
+            }
+            let view = &*v;
+            let cs = &crate::guard::opt_slice(view.cols, view.ncols as usize)[gl as usize];
+            if cs.total_rows > 0 {
+                Ok(card_mean(cs).unwrap_or(-1.0) * (1.0 - (cs.null_rows as f64) / (cs.total_rows as f64)))
+            } else {
+                Ok(-1.0)
+            }
         }
     }
-}
-pub unsafe fn unnest_rows_inner(p: &CAggPlan, input_rows: f64) -> Result<f64, SiftError> {
-    unsafe {
-        let per_row = if !p.elem_rel.is_null() && p.series_rel.is_null() { elems_per_row(p)? } else { -1.0 };
-        if per_row < 0.0 {
+    pub(crate) fn rows(&self, input_rows: f64) -> Result<f64, SiftError> {
+        let p = self.0;
+        let inputs = p.inputs();
+        let Some(element) = inputs.element.filter(|_| !inputs.series) else { return Ok(input_rows) };
+        let per_row = self.elems_per_row()?;
+        let tuples = element.tuples();
+        if per_row < 0.0 || tuples <= 0.0 {
             return Ok(input_rows);
         }
-        let etuples = crate::plan::unnest::host::rel_paths(p.elem_rel.cast())?.f64s[1];
-        if etuples <= 0.0 {
-            return Ok(input_rows);
-        }
-        let semi = p.xseed.as_ref().is_some_and(|x| x.elem.semi);
-        let raw = (if semi { input_rows } else { input_rows / etuples }) * per_row;
-        crate::plan::host::pg::clamp_rows(raw)
+        let semi = p.seed().is_some_and(|x| x.elem.semi);
+        crate::plan::host::pg::clamp_rows((if semi { input_rows } else { input_rows / tuples }) * per_row)
     }
-}
-pub(crate) unsafe fn unnest_floor_groups_impl(p: &CAggPlan, input_rows: f64) -> Result<f64, SiftError> {
-    // SAFETY: caller provides a live `CAggPlan` with valid `xseed` and `spec.key`.
-    unsafe {
+    pub(crate) fn floor_groups(&self, input_rows: f64) -> Result<f64, SiftError> {
+        let p = self.0;
+        let inputs = p.inputs();
+        let Some(seed) = p.seed().filter(|_| inputs.element.is_some()) else { return Ok(-1.0) };
         let v = rel_card_view(p.relid, p.is_table)?;
-        let per_row = if !p.xseed.is_null() && !p.elem_rel.is_null() { elems_per_row(p)? } else { -1.0 };
-        let rel_rows = crate::plan::unnest::host::rel_paths(p.rel.cast())?.f64s[0];
+        let per_row = self.elems_per_row()?;
+        let rel_rows = inputs.base.ok_or_else(|| SiftError::invariant("missing unnest relation"))?.rows();
         let scan = rel_rows * per_row;
         if v.is_null()
             || per_row < 0.0
@@ -113,15 +121,14 @@ pub(crate) unsafe fn unnest_floor_groups_impl(p: &CAggPlan, input_rows: f64) -> 
         {
             return Ok(-1.0);
         }
-        let ix_oid = if !p.index.is_null() { fd_get(p.index.cast(), FD_INDEXOPTINFO_INDEXOID) as u32 } else { 0 };
+        let ix_oid = inputs.source_index.map_or(0, |index| index.indexoid());
         let mut nd = 1.0f64;
         let spec = &p.spec;
-        let view = &*v;
-        let stats = crate::guard::opt_slice(view.cols, view.ncols as usize);
+        let stats = unsafe { crate::guard::opt_slice((*v).cols, (*v).ncols as usize) };
         for k in &*spec.keys {
             let idx_leaf =
                 if k.src == SAGG_SRC_ATTR && ix_oid != 0 { rel_card_leaf_impl(ix_oid, k.attno - 1)? } else { -1 };
-            let leaf = sift_rs_un_key_leaf(k, &(*p.xseed).elem, idx_leaf);
+            let leaf = sift_rs_un_key_leaf(k, &seed.elem, idx_leaf);
             let Some(cs) = stats.get(leaf as usize) else {
                 return Ok(-1.0);
             };
@@ -132,26 +139,27 @@ pub(crate) unsafe fn unnest_floor_groups_impl(p: &CAggPlan, input_rows: f64) -> 
         }
         Ok((input_rows * scan).sqrt().min(nd).max(1.0))
     }
-}
-unsafe fn unheld_rows(p: &CAggPlan) -> Result<f64, SiftError> {
-    unsafe {
-        let v = rel_card_view(p.relid, p.is_table)?;
-        let e = &(*p.xseed).elem;
-        let mut rows = 0.0f64;
-        if let Some(view) = v.as_ref() {
-            let stats = crate::guard::opt_slice(view.cols, view.ncols as usize);
-            for c in -1..e.ncols {
-                let leaf = if c < 0 { e.group_leaf } else { e.col_leaf[c as usize] };
-                if let Some(stat) = stats.get(leaf as usize) {
-                    rows = rows.max(stat.unheld_rows as f64);
+    fn unheld_rows(&self) -> Result<f64, SiftError> {
+        let p = self.0;
+        unsafe {
+            let v = rel_card_view(p.relid, p.is_table)?;
+            let e = &p.seed().ok_or_else(|| SiftError::invariant("missing unnest seed"))?.elem;
+            let mut rows = 0.0f64;
+            if let Some(view) = v.as_ref() {
+                let stats = crate::guard::opt_slice(view.cols, view.ncols as usize);
+                for c in -1..e.ncols {
+                    let leaf = if c < 0 { e.group_leaf } else { e.col_leaf[c as usize] };
+                    if let Some(stat) = stats.get(leaf as usize) {
+                        rows = rows.max(stat.unheld_rows as f64);
+                    }
                 }
             }
+            Ok(rows.min(p.inputs().base.ok_or_else(|| SiftError::invariant("missing unnest relation"))?.rows()))
         }
-        Ok(rows.min(super::host::rel_paths(p.rel.cast())?.f64s[0]))
     }
 }
 pub unsafe fn unnest_read_share_inner(p: &mut CAggPlan, join_rows: f64) -> Result<f64, SiftError> {
-    let tuples = crate::plan::unnest::host::rel_paths(p.rel.cast())?.f64s[1];
+    let tuples = p.inputs().base.ok_or_else(|| SiftError::invariant("missing unnest relation"))?.tuples();
     let scan = plan_bound_scan(p)?.map_or(ptr::null(), |price| price.as_ptr().cast_const());
     let mut pg_rows = 0.0;
     // SAFETY: the plan holds its live planner root and relation, and `scan` is its price.
@@ -169,7 +177,7 @@ pub unsafe fn unnest_pairs_cost_inner(p: &mut CAggPlan, in_rows: f64) -> Result<
             i64::from(JOIN_INNER),
             ptr::null_mut(),
         )?;
-        let unnest_rows = unnest_rows_inner(p, in_rows)?;
+        let unnest_rows = UnnestStats::new(p).rows(in_rows)?;
         let read = unnest_read_share_inner(p, in_rows)?;
         let mut res_qual = 0.0f64;
         for ri_ptr in crate::plan::unnest::host::list_ptrs(rel_i.arg3) {
@@ -212,7 +220,7 @@ pub unsafe fn unnest_pairs_cost_inner(p: &mut CAggPlan, in_rows: f64) -> Result<
             (0.0, 0.0, 0.0)
         };
         let gl = if has_elem { (*p.xseed).elem.group_leaf } else { -1 };
-        let uh = if gl >= 0 { unheld_rows(p)? } else { 0.0 };
+        let uh = if gl >= 0 { UnnestStats::new(p).unheld_rows()? } else { 0.0 };
         let fetch_c = sift_agg_fetch_cost(p.is_table);
         let reread = if has_elem {
             sift_rs_un_reread_cost(SiftRsUnRereadCostArgs {
@@ -250,7 +258,7 @@ pub(crate) unsafe fn unnest_native_wins_impl(p: &CAggPlan, startup_cost: f64) ->
     // SAFETY: caller provides a live `CAggPlan` with valid PG planner handles.
     unsafe {
         let map = p.xseed.as_ref().is_some_and(|x| matches!(x.elem.r#fn, SAGG_E_EACH | SAGG_E_EACH_TEXT));
-        let per_row = if map { elems_per_row(p)? } else { -1.0 };
+        let per_row = if map { UnnestStats::new(p).elems_per_row()? } else { -1.0 };
         if per_row < 0.0 {
             return Ok(false);
         }
@@ -375,7 +383,7 @@ pub fn sift_agg_unnest_apply_rel(
                 // SAFETY: the source plan and its seed live throughout this callback.
                 let per_row = unsafe {
                     if unnest_seed_inner(p, crate::pg::opt_abi(Some(relation)), &erte, false)? {
-                        elems_per_row(p)?
+                        UnnestStats::new(p).elems_per_row()?
                     } else {
                         -1.0
                     }

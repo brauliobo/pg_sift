@@ -555,41 +555,38 @@ pub fn bind_clause<'a>(
     spec: &'a mut CSiftAggSpec,
     out: &mut CSiftClause,
 ) -> Result<bool, SiftError> {
-    build_filter(source, cx, quals, FilterSpec::Extend(spec), out)
+    FBuild::new(source, cx, FilterSpec::Extend(spec)).build_clause(quals, out)
 }
 pub fn bind_existing(
     cx: McxtRef<'_>,
     quals: PgListRef<'_, PgNode>,
     spec: &CSiftAggSpec,
-    out: &mut CSiftClause,
-) -> Result<bool, SiftError> {
-    build_filter(ParamSource::None { canon: None }, cx, quals, FilterSpec::Existing(spec), out)
+) -> Result<Option<CSiftClause>, SiftError> {
+    let mut clause = CSiftClause::new_zeroed();
+    let mut build = FBuild::new(ParamSource::None { canon: None }, cx, FilterSpec::Existing(spec));
+    Ok(build.build_clause(quals, &mut clause)?.then_some(clause))
 }
-fn build_filter<'a>(
-    source: ParamSource<'a>,
-    cx: McxtRef<'a>,
-    quals: PgListRef<'_, PgNode>,
-    spec: FilterSpec<'a>,
-    out: &mut CSiftClause,
-) -> Result<bool, SiftError> {
-    let mut b = FBuild {
-        cx,
-        spec,
-        params: matches!(source, ParamSource::Planner { .. }),
-        exec_params: matches!(source, ParamSource::Executor { .. }),
-        allow_unbound: false,
-        param_list: None,
-        estate: None,
-        ngroups: 0,
-        canon: None,
-    };
-    match source {
-        ParamSource::None { canon } | ParamSource::Planner { canon } => b.canon = canon,
-        ParamSource::Executor { params, estate, allow_unbound } => {
-            (b.param_list, b.estate, b.allow_unbound) = (params, estate, allow_unbound);
+impl<'a> FBuild<'a> {
+    fn new(source: ParamSource<'a>, cx: McxtRef<'a>, spec: FilterSpec<'a>) -> Self {
+        let mut b = FBuild {
+            cx,
+            spec,
+            params: matches!(source, ParamSource::Planner { .. }),
+            exec_params: matches!(source, ParamSource::Executor { .. }),
+            allow_unbound: false,
+            param_list: None,
+            estate: None,
+            ngroups: 0,
+            canon: None,
+        };
+        match source {
+            ParamSource::None { canon } | ParamSource::Planner { canon } => b.canon = canon,
+            ParamSource::Executor { params, estate, allow_unbound } => {
+                (b.param_list, b.estate, b.allow_unbound) = (params, estate, allow_unbound);
+            }
         }
+        b
     }
-    b.build_clause(quals, out)
 }
 pub fn filter_as_case<'a>(a: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
     let args = pg_fields::agg_args(a).cast::<PgList>();

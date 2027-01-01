@@ -30,7 +30,7 @@ use crate::plan::tail::order_paths::order_paths_impl;
 use crate::plan::tail::topk_hooks::{limit_of_impl, topk_paths_impl};
 use crate::plan::tail::topn_rows::add_rows_paths_impl;
 use crate::plan::unnest::exists::plan::unnest_exists_paths_impl;
-use crate::plan::unnest::plan_cost::unnest_upper_paths_impl;
+use crate::plan::unnest::plan_cost::{UnnestStats, unnest_upper_paths_impl};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgNode;
@@ -127,11 +127,8 @@ pub fn add_join_path_impl(
         let base_rows = base.rows();
         let has_element = inputs.element.is_some();
         let has_text = inputs.has_text;
-        let input_rows = if ap.seed().is_some_and(|seed| seed.elem.semi) {
-            pg_rows
-        } else {
-            crate::plan::unnest::plan_cost::unnest_rows_inner(ap, pg_rows)?
-        };
+        let input_rows =
+            if ap.seed().is_some_and(|seed| seed.elem.semi) { pg_rows } else { UnnestStats::new(ap).rows(pg_rows)? };
         let num_paths =
             numeric_paths(&ap.spec, sift_pg_base::pg::borrow::PgIntList::from_raw(ap.spec.exact_numeric_paths.cast()))?;
         let path_avgs = sift_agg_spec_path_avgs(&ap.spec);
@@ -145,7 +142,7 @@ pub fn add_join_path_impl(
             refuse_single_rows(AGG_REFUSE_FORMAT, lack, tuples)?;
             return Ok(());
         }
-        let floor_g = crate::plan::unnest::plan_cost::unnest_floor_groups_impl(ap, pg_rows)?;
+        let floor_g = UnnestStats::new(ap).floor_groups(pg_rows)?;
         let exprs = PgListRef::from_raw(group_exprs.cast());
         let sg_est = crate::plan::pb::price::sets_groups_rs(PgRef::from_raw(p.cast()), exprs, input_rows, true)?;
         let sg_raw = crate::plan::pb::price::sets_groups_rs(PgRef::from_raw(p.cast()), exprs, input_rows, false)?;
@@ -262,7 +259,7 @@ pub fn add_join_path_impl(
             && let Some(route) = ap.spec.route.cast::<crate::plan::scope::route_cache::CSiftAggScopeRoute>().as_ref()
             && route.share > 0.0
         {
-            let fanout = crate::plan::unnest::plan_cost::elems_per_row(ap)?;
+            let fanout = UnnestStats::new(ap).elems_per_row()?;
             if fanout > 0.0 {
                 let cells = base_rows * route.share * fanout;
                 let map = ap.seed().filter(|x| matches!(x.elem.r#fn, SAGG_E_EACH | SAGG_E_EACH_TEXT));
