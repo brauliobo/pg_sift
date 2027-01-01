@@ -75,9 +75,7 @@ pub fn sift_merge_term_bytes(budget: usize) -> usize {
     let knob = pg_seg_postings_knob();
     sift_rs_merge_term_bytes(budget, knob)
 }
-pub fn sift_run_file(worker: c_int, run: c_int) -> std::ffi::CString {
-    sift_pg_base::cstr::cstring_lossy(format!("sift-run-{worker}-{run}"))
-}
+pub use sift_pg_core::sys::shm::bm25_runs::sift_rs_run_file_fmt as sift_run_file;
 pub unsafe fn run_new(
     mcxt: Option<&HostMemCtx>,
     files: RunFiles,
@@ -110,8 +108,9 @@ pub unsafe fn run_new_home(mcxt: Option<&HostMemCtx>, home: &mut CRunHome, field
         );
         if home.resident_budget != 0 {
             let reserved = home.resident_budget.saturating_sub(home.resident_used.min(home.resident_budget));
-            (&mut *run_ptr).resident_limit =
-                reserved.max(sift_pg_core::sys::runtime::spool::sift_spool_arena_free(home.arena.cast()));
+            (&mut *run_ptr).resident_limit = reserved.max(
+                sift_pg_core::sys::runtime::spool::SpoolArena::from_raw(home.arena.cast()).map_or(0, |a| a.free()),
+            );
         }
         run_ptr
     }

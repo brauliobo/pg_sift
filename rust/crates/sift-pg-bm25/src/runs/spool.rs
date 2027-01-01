@@ -28,7 +28,7 @@ use core::ptr::NonNull;
 use sift_abi::handles::SiftSpool;
 use sift_host::SiftError;
 use sift_pg_core::sys::runtime::spool::{
-    CSiftSpoolRef, sift_spool_budget, sift_spool_close, sift_spool_delete, sift_spool_export, sift_spool_len,
+    CSiftSpoolRef, SpoolOwner, sift_spool_budget, sift_spool_close, sift_spool_delete, sift_spool_len,
     sift_spool_limit_resident, sift_spool_open, sift_spool_pool, sift_spool_read, sift_spool_rewind, sift_spool_seek,
     sift_spool_shared, sift_spool_spilled, sift_spool_write,
 };
@@ -126,7 +126,7 @@ impl RunSpool {
     }
 
     pub(crate) fn seek(&self, offset: u64) -> Result<(), SiftError> {
-        unsafe { host_try(|| sift_spool_seek(self.0.as_ptr().cast(), offset)) }
+        unsafe { host_try(|| sift_spool_seek(&mut *self.0.as_ptr().cast(), offset)) }
     }
 
     pub(crate) fn rewind(&self) -> Result<(), SiftError> {
@@ -142,9 +142,8 @@ impl RunSpool {
     }
 
     pub(crate) fn export(self) -> Result<CSiftSpoolRef, SiftError> {
-        let spool = core::mem::ManuallyDrop::new(self);
-        // SAFETY: export consumes and closes the spool.
-        unsafe { host_try(|| sift_spool_export(spool.0.as_ptr().cast())) }
+        let spool = self.into_raw();
+        unsafe { host_try(|| SpoolOwner::from_raw(spool).export()) }
     }
 }
 

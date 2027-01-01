@@ -1,6 +1,5 @@
 #![cfg(feature = "host-pg")]
 
-use core::ffi::CStr;
 use sift_pg_base::guard::opt_slice;
 
 use sift_pg_core::sys::shm::bm25_eval_par::{CEstimate, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob};
@@ -44,7 +43,7 @@ fn bm25_runs_plan_and_shrink() {
     assert_eq!(sift_rs_merge_term_bytes(8192, 0), 1024);
 
     let fname = sift_rs_run_file_fmt(3, 7);
-    assert_eq!(CStr::from_bytes_until_nul(&fname).unwrap(), c"sift-run-3-7");
+    assert_eq!(fname.as_c_str(), c"sift-run-3-7");
 }
 
 #[test]

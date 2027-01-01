@@ -274,8 +274,6 @@ pub unsafe fn bind_field_params(p: &mut CSiftPlan, k1: f32, b: f32) {
 }
 pub unsafe fn sift_leaf_ub_weight(p: &CSiftPlan, l: &CEvalLeaf, s: c_int, weight: f32) -> f32 {
     unsafe {
-        let p = p;
-        let l = l;
         let seg = opt_slice(p.seg, p.nsegs.max(0) as usize)[s as usize];
         let mut avg = p.stats.avgdl;
         let mut ref_v = f64::from((&*(&*seg).hdr).avgdl_ref);

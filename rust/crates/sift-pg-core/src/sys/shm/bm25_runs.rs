@@ -43,8 +43,6 @@ pub fn sift_rs_seg_read_plan_admit(
     }
     (nu.min(2) as i32, 0, true)
 }
-pub fn sift_rs_run_file_fmt(worker: i32, run: i32) -> [u8; 32] {
-    let mut buf = [0; 32];
-    sift_pg_base::cstr::write_cstr_buf(&mut buf, format!("sift-run-{worker}-{run}").as_bytes());
-    buf
+pub fn sift_rs_run_file_fmt(worker: i32, run: i32) -> std::ffi::CString {
+    sift_pg_base::cstr::cstring_lossy(format!("sift-run-{worker}-{run}"))
 }
