@@ -399,9 +399,8 @@ fn add_upper_paths(
 fn refuse_shape(tc: &TryAuxCtx<'_>, semi: &CSiftScopeSemi) -> Result<(), SiftError> {
     if !try_joined_relations(tc)? {
         let base = unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(semi.base.cast()) };
-        let why = scope_shape_why_rs(tc.query.root(), base)?;
-        if !why.is_null() {
-            refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, why, true);
+        if let Some(why) = scope_shape_why_rs(tc.query.root(), base)? {
+            refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, why.as_ptr(), true);
         }
     }
     Ok(())

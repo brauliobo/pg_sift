@@ -1,6 +1,5 @@
 #![cfg(feature = "host-pg")]
 
-use core::ffi::CStr;
 use sift_cost::{card_real_pred_bound, key_top_excess, lookup_keys_guess};
 use sift_pg_base::guard::opt_slice;
 use sift_plan_ir::PgColStatIr;
@@ -167,9 +166,9 @@ fn granule_sel_and_rules_ffi_parity() {
 #[test]
 fn cte_gsets_scope_star_unnest_ffi_parity() {
     // SAFETY: static C strings returned by Rust.
-    let mr = unsafe { CStr::from_ptr(sift_rs_f6_marker_join_reason(false, false)) };
+    let mr = sift_rs_f6_marker_join_reason(false, false);
     assert_eq!(mr.to_str().unwrap_or(""), "disabled");
     // SAFETY: static C string returned by Rust.
-    let sr = unsafe { CStr::from_ptr(sift_rs_f6_scope_shape_reason(6)) };
+    let sr = sift_rs_f6_scope_shape_reason(6);
     assert_eq!(sr.to_str().unwrap_or(""), "the table of keys is joined to another table");
 }

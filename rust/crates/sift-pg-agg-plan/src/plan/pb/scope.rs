@@ -6,7 +6,6 @@ use crate::plan::consts::{F_AVG_FLOAT4_WORD as F_AVG_FLOAT4, F_AVG_FLOAT8_WORD a
 use crate::plan::consts::{F_SUM_FLOAT4, F_SUM_FLOAT8, TAG_VAR};
 use crate::plan::cte::decisions::sift_rs_f6_marker_join_reason;
 use crate::plan::host::pg;
-use core::ffi::CStr;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -88,8 +87,7 @@ pub(super) fn marker_joins_rs(p: NodeOpt<'_>) -> Result<(), SiftError> {
             let clause = ri.clause().and_then(|c| PgRef::from_raw(c.as_ptr().cast()));
             if backend::win_scope::scope_summary::marker_flags(clause)?.0 {
                 let why = sift_rs_f6_marker_join_reason(scope_en, ri.is_pushed_down());
-                let reason = (!why.is_null()).then(|| CStr::from_ptr(why));
-                backend::win_scope::scope_summary::marker_note(p, reason)?;
+                backend::win_scope::scope_summary::marker_note(p, Some(why))?;
             }
         }
     }
