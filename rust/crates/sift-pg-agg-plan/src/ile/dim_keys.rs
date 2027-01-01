@@ -11,8 +11,7 @@ use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_ALT_SUBPLAN, TAG_BITMAP_HEAP_PATH, TAG_CONST, TAG_INDEX_ONLY_SCAN, TAG_INDEX_PATH, TAG_INDEX_SCAN, TAG_PARAM,
     TAG_PLACEHOLDER_VAR, TAG_SEQ_SCAN, TAG_SUBPLAN, TAG_VAR, children_of, copy_object, expr_type, list_append,
-    list_concat, list_first, list_len, list_nth, node_tag, nodes_equal, opexpr_binary, pg_globals, saop_or_binary,
-    u64_ptr,
+    list_concat, list_first, list_len, list_nth, node_tag, nodes_equal, opexpr_binary, pg_globals, u64_ptr,
 };
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
@@ -49,39 +48,35 @@ const DIM_TAG_APPEND: i32 = 88;
 const TAG_HASH_JOIN: i32 = 89;
 const TAG_MERGE_JOIN: i32 = 90;
 const TAG_NEST_LOOP: i32 = 91;
-fn fact_key_list(fact: NodeOpt<'_>, attno: i16) -> Result<*const PgNode, SiftError> {
-    let fw = native::rel_info_raw(fact.as_ptr() as *mut _)?;
-    let fact_id = fw[0] as u32;
-    let br = u64_ptr::<c_void>(fw[6]);
-    for item in crate::plan::host::client::list_ptrs(br.cast()) {
-        let cl = u64_ptr::<PgNode>(native::restriction_raw(item)?[0]);
-        let Some((v, arr, sa_opno, ic)) = saop_or_binary(cl.cast_const().cast()) else {
+fn fact_key_list(fact: NodeOpt<'_>, attno: i16) -> Result<super::key_rels::Expr<'_>, SiftError> {
+    // SAFETY: the planner keeps the relation.
+    let fact: super::key_rels::Rel<'_> = unsafe { planner::live(fact.as_ptr())? };
+    for cl in fact.baserestrictinfo().of::<sys::RestrictInfo>().filter_map(PgRef::clause) {
+        let Some(sa) = cl.cast::<sys::ScalarArrayOpExpr>() else {
             continue;
         };
-        if node_tag(v) != TAG_VAR {
+        let args = sa.args();
+        if !sa.use_or() || args.len() != 2 {
             continue;
         }
-        let arr_ok = match node_tag(arr) {
-            TAG_CONST => (pg_fields::const_info(arr.cast()) >> 32) == 0,
-            TAG_PARAM => (native_ast::param(arr.cast()) & 0xff) as u32 == PARAM_EXTERN,
-            _ => false,
+        let Some(v) = args.get(0).and_then(PgRef::cast::<sys::Var>) else {
+            continue;
         };
-        if !arr_ok {
+        let Some(arr) = args.get(1) else {
             continue;
-        }
-        let vv = pg_fields::var_info(v.cast());
-        let vt = pg_fields::var_type(v.cast()) as u32;
-        let vc = pg_fields::var_collation(v.cast()) as u32;
-        if (vv & 0xffff) as u32 == fact_id
-            && ((vv >> 16) & 0xffff) as i16 == attno
-            && ((vv >> 32) & 0xffff) == 0
-            && ic == vc
-            && sa_opno == native::type_cache_raw(u64::from(vt))?[5] as u32
+        };
+        if (arr.cast::<sys::Const>().is_some_and(|c| !c.constisnull())
+            || arr.cast::<sys::Param>().is_some_and(|p| p.paramkind() == sys::ParamKind::PARAM_EXTERN))
+            && v.varno() as u32 == fact.relid()
+            && v.varattno() == attno
+            && v.varlevelsup() == 0
+            && sa.inputcollid() == v.varcollid()
+            && sa.opno() == native::type_cache_raw(u64::from(v.vartype()))?[5] as u32
         {
-            return Ok(cl.cast_const().cast());
+            return Ok(Some(cl));
         }
     }
-    Ok(ptr::null())
+    Ok(None)
 }
 fn serial_plan(p: *const PgNode) -> Result<bool, SiftError> {
     let pw = native::path_facts_raw(p.cast_mut())?;
@@ -186,7 +181,7 @@ pub unsafe fn sift_agg_dim_path(
             if pa == 0 {
                 continue;
             }
-            let sa = fact_key_list(PgRef::from_raw(fact.cast()), pa)?;
+            let sa = super::key_rels::raw(fact_key_list(PgRef::from_raw(fact.cast()), pa)?).cast_const();
             if sa.is_null() {
                 continue;
             }
@@ -577,7 +572,7 @@ fn push_key_to_leaves(plan: *mut PgNode, col_idx: i32, fact: NodeOpt<'_>, fatt: 
             let dt = expr_type(tle_ex.cast_const().cast())?;
             let dc = native_ast::collation(tle_ex.cast())? as u32;
             let mut ex: *mut PgNode = ptr::null_mut();
-            let sa = fact_key_list(fact, fatt)?;
+            let sa = super::key_rels::raw(fact_key_list(fact, fatt)?).cast_const();
             if !sa.is_null() {
                 let sa_args = u64_ptr::<PgNode>(native_ast::scalar_args(sa.cast()));
                 let a0 = list_first(sa_args.cast_const().cast());
@@ -591,14 +586,14 @@ fn push_key_to_leaves(plan: *mut PgNode, col_idx: i32, fact: NodeOpt<'_>, fatt: 
                 }
             }
             if ex.is_null() {
-                let fw = native::rel_info_raw(fact.as_ptr() as *mut _)?;
-                let fid = fw[0] as u32;
-                let fbr = u64_ptr::<c_void>(fw[6]);
-                for item in crate::plan::host::client::list_ptrs(fbr.cast()) {
-                    let cl = u64_ptr::<c_void>(native::restriction_raw(item)?[0]);
-                    let Some((l, r, _, _)) = opexpr_binary(cl.cast_const().cast()) else {
+                // SAFETY: the planner keeps the relation.
+                let rel: super::key_rels::Rel<'_> = unsafe { planner::live(fact.as_ptr())? };
+                let fid = rel.relid();
+                for item in rel.baserestrictinfo().of::<sys::RestrictInfo>() {
+                    let Some((l, r, opno, ic)) = opexpr_binary(item.clause()) else {
                         continue;
                     };
+                    let (l, r) = (l.as_ptr().cast(), r.as_ptr().cast());
                     let (v, k) = if node_tag(l) == TAG_VAR && node_tag(r) == TAG_CONST {
                         (l, r)
                     } else if node_tag(r) == TAG_VAR && node_tag(l) == TAG_CONST {
@@ -609,8 +604,6 @@ fn push_key_to_leaves(plan: *mut PgNode, col_idx: i32, fact: NodeOpt<'_>, fatt: 
                     let vv = pg_fields::var_info(v.cast());
                     let vt = pg_fields::var_type(v.cast()) as u32;
                     let vc = pg_fields::var_collation(v.cast()) as u32;
-                    let opno = pg_fields::operator(cl.cast()) as u32;
-                    let ic = pg_fields::op_collation(cl.cast()) as u32;
                     if (pg_fields::const_info(k.cast()) >> 32) != 0
                         || (vv & 0xffff) as u32 != fid
                         || ((vv >> 16) & 0xffff) as i16 != fatt

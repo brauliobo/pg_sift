@@ -19,6 +19,7 @@ use sift_abi::PgNode;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::exprs::unrelabeled;
 use sift_pg_base::pg::{exprs, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::Node;
@@ -220,26 +221,23 @@ pub(crate) fn unique_key_under(
 ) -> Result<bool, SiftError> {
     let mut all = keys[..keys.len().min(SIFT_AGG_UNIQUE_KEYS)].to_vec();
     for item in quals.iter() {
-        let op = raw(item);
-        let Some((a0, a1, mut opno, ic)) = opexpr_binary(op) else {
+        let Some((a0, a1, mut opno, ic)) = opexpr_binary(item) else {
             continue;
         };
-        let mut e = pg_fields::strip(a0.cast());
-        let mut c = pg_fields::strip(a1.cast());
-        if !e.is_null() && node_tag(e) == TAG_CONST {
+        let (Some(mut e), Some(mut c)) = (unrelabeled(a0), unrelabeled(a1)) else {
+            continue;
+        };
+        if e.cast::<sys::Const>().is_some() {
             mem::swap(&mut e, &mut c);
             opno = native_ast::commutator(u32::from(opno))? as u32;
         }
         if all.len() < SIFT_AGG_UNIQUE_KEYS
-            && !c.is_null()
-            && node_tag(c) == TAG_CONST
-            && (pg_fields::const_info(c.cast()) >> 32) == 0
+            && c.cast::<sys::Const>().is_some_and(|val| !val.constisnull())
             && opno != 0
-            && !e.is_null()
-            && node_tag(e) != TAG_CONST
-            && native_ast::volatile(e.cast())? == 0
+            && e.cast::<sys::Const>().is_none()
+            && native_ast::volatile(e.as_ptr().cast())? == 0
         {
-            all.push(UniqueIndexKey { expr: unsafe { PgRef::from_raw(e.cast()) }, opno, collid: ic, null_safe: false });
+            all.push(UniqueIndexKey { expr: Some(e), opno, collid: ic, null_safe: false });
         }
     }
     unique_index_on(relid, varno, all.len(), 0, &all, quals, INDEX_MAX_KEYS as i32)
@@ -379,34 +377,29 @@ pub fn query_one_row_at_most_impl(query: PgRef<'_, sys::Query>) -> Result<bool, 
     };
     let mut keys = Vec::new();
     for cl in unsafe { PgListRef::<Node>::from_raw(qlist.cast()) }.iter().flatten() {
-        let cl = cl.as_ptr().cast();
-        let Some((a0, a1, _, _)) = opexpr_binary(cl) else {
+        let Some((a0, a1, opno, ic)) = opexpr_binary(Some(cl)) else {
             continue;
         };
-        let mut l = pg_fields::strip(a0.cast());
-        let mut r = pg_fields::strip(a1.cast());
-        if node_tag(r) == TAG_VAR {
+        let (Some(mut l), Some(mut r)) = (unrelabeled(a0), unrelabeled(a1)) else {
+            continue;
+        };
+        if r.cast::<sys::Var>().is_some() {
             mem::swap(&mut l, &mut r);
         }
-        if node_tag(l) != TAG_VAR || node_tag(r) != TAG_CONST || keys.len() >= 64 {
+        let (Some(var), Some(val)) = (l.cast::<sys::Var>(), r.cast::<sys::Const>()) else {
+            continue;
+        };
+        if keys.len() >= 64 {
             continue;
         }
-        let vv = pg_fields::var_info(l.cast());
-        let vatt = ((vv >> 16) & 0xffff) as i16;
-        let vlup = ((vv >> 32) & 0xffff) as u32;
-        let vt = pg_fields::var_type(l.cast()) as u32;
-        let opno = pg_fields::operator(cl.cast()) as u32;
+        let vatt = var.varattno();
+        let vlup = var.varlevelsup();
+        let vt = var.vartype();
         let eq_opr = native::type_cache_raw(u64::from(vt))?[5] as u32;
-        if vlup != 0
-            || vatt < 1
-            || (pg_fields::const_info(r.cast()) >> 32) != 0
-            || eq_opr != opno
-            || expr_type(r)? != vt
-        {
+        if vlup != 0 || vatt < 1 || val.constisnull() || eq_opr != opno || val.consttype() != vt {
             continue;
         }
-        let ic = pg_fields::op_collation(cl.cast()) as u32;
-        keys.push(UniqueIndexKey { expr: unsafe { PgRef::from_raw(l.cast()) }, opno, collid: ic, null_safe: false });
+        keys.push(UniqueIndexKey { expr: Some(l), opno, collid: ic, null_safe: false });
     }
     Ok(!keys.is_empty() && unique_index_on(relid, 1, keys.len(), 0, &keys, PgListRef::NIL, INDEX_MAX_KEYS as i32)?)
 }

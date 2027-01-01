@@ -364,12 +364,12 @@ pub fn keys_order(
             if icw[0] as usize != c || icw[1] != 0 {
                 continue;
             }
-            let iqs = u64_ptr::<c_void>(icw[2]);
-            for item in crate::plan::host::client::list_ptrs(iqs.cast()) {
-                let cl = u64_ptr::<c_void>(native::restriction_raw(item)?[0]);
-                let Some((a0, mut rhs, mut opno, _)) = opexpr_binary(cl.cast_const().cast()) else {
+            let iqs = unsafe { PgListRef::<Node>::from_raw(u64_ptr(icw[2])) };
+            for item in iqs.of::<sift_pg_sys::pg::RestrictInfo>() {
+                let Some((a0, rhs, mut opno, _)) = opexpr_binary(item.clause()) else {
                     continue;
                 };
+                let (a0, mut rhs) = (a0.as_ptr().cast(), rhs.as_ptr().cast());
                 if !native::operand_bool(23, a0, c as u64, ix, ptr::null_mut())? {
                     if !native::operand_bool(23, rhs, c as u64, ix, ptr::null_mut())? {
                         continue;

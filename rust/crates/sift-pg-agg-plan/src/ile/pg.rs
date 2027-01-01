@@ -187,31 +187,14 @@ pub struct PgGlobals {
     pub planning_without_sift_agg: bool,
     pub max_parallel_workers_per_gather: i32,
 }
-#[inline]
-pub fn opexpr_binary(n: *const PgNode) -> Option<(*mut PgNode, *mut PgNode, u32, u32)> {
-    if n.is_null() || node_tag(n) != TAG_OPEXPR {
+type Operand<'a> = PgRef<'a, sift_pg_sys::Node>;
+pub(super) fn opexpr_binary(n: super::key_rels::Expr<'_>) -> Option<(Operand<'_>, Operand<'_>, u32, u32)> {
+    let op = n?.cast::<sys::OpExpr>()?;
+    let args = op.args();
+    if args.len() != 2 {
         return None;
     }
-    let args = pg_fields::op_args(n.cast()).cast::<PgNode>();
-    if list_len(args) != 2 {
-        return None;
-    }
-    let opno = pg_fields::operator(n.cast()) as u32;
-    let coll = pg_fields::op_collation(n.cast()) as u32;
-    Some((list_nth(args, 0), list_nth(args, 1), opno, coll))
-}
-#[inline]
-pub fn saop_or_binary(n: *const PgNode) -> Option<(*mut PgNode, *mut PgNode, u32, u32)> {
-    if n.is_null() || node_tag(n) != TAG_SCALAR_ARRAY_OP {
-        return None;
-    }
-    let s0 = native_ast::scalar_op(n.cast());
-    let args = u64_ptr::<PgNode>(native_ast::scalar_args(n.cast()));
-    if (s0 >> 32) == 0 || list_len(args.cast_const().cast()) != 2 {
-        return None;
-    }
-    let coll = native_ast::scalar_collation(n.cast()) as u32;
-    Some((list_nth(args.cast_const().cast(), 0), list_nth(args.cast_const().cast(), 1), s0 as u32, coll))
+    Some((args.get(0)?, args.get(1)?, op.opno(), op.inputcollid()))
 }
 pub fn make_subquery_dim_rel(
     root: PgRef<'_, sys::PlannerInfo>,
