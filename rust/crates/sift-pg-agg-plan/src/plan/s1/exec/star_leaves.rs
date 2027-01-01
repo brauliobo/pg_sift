@@ -6,8 +6,6 @@ use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, operations, pg};
 use core::ffi::c_void;
 use core::ptr;
-use sift_pg_agg_abi::plan_star::CSiftStarShape;
-use sift_pg_agg_exec::spill::set::SpillPartitions;
 pub fn index_open(a0: u64) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut out = [ptr::null_mut::<sift_abi::PgNode>(); 4];
 
@@ -286,25 +284,6 @@ pub fn star_run_aggstarrun_ps_fields_2_2(a0: *mut sift_abi::PgNode, a1: u64) -> 
 pub fn aggstarrun_css_fields(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let css = fd_ptr(a0, FD_SIFTAGGSTARRUN_CSS);
     Ok(fd_ptr(css, FD_CUSTOMSCANSTATE_CUSTOM_PS))
-}
-pub fn stream_null_keys(
-    nulls: &mut SpillPartitions,
-    cx: *mut sift_abi::HostMemCtx,
-    shape: &CSiftStarShape,
-    dim: usize,
-    pipe: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    let cb = unsafe { sift_ap_s1_cb(4) };
-    unsafe {
-        sift_star_radix_stream_nulls(
-            nulls,
-            <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast()),
-            shape,
-            dim as i32,
-            cb,
-            pipe,
-        )
-    }
 }
 pub fn star_intersect_pushes(
     a0: *mut sift_abi::PgNode,

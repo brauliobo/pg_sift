@@ -132,8 +132,8 @@ pub unsafe extern "C" fn sift_agg_pgexpr_item(s: *const c_void, d: *const CSiftA
         s1_pg_call((), || s1_expr::pgexpr_item_at(&*s.cast(), (*d).aux as c_int, &mut *out.cast()));
     }
 }
-pub unsafe fn sift_agg_pgexpr_vec_type(s: *const c_void, d: *const c_void) -> u32 {
-    unsafe { s1_pg_call(0, || s1_expr::pgexpr_vec_type(&*s.cast(), &*d.cast())) }
+pub unsafe fn sift_agg_pgexpr_vec_type(s: &sift_pg_agg_abi::agg::CSiftAggSpec, d: &CSiftAggDerive) -> u32 {
+    unsafe { s1_pg_call(0, || s1_expr::pgexpr_vec_type(s, d)) }
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_sourceless(s: *const c_void, d: *const c_void) -> bool {
     unsafe { s1_pg_call(false, || s1_expr::pgexpr_sourceless(&*s.cast(), &*d.cast())) }
@@ -192,17 +192,6 @@ pub unsafe extern "C" fn sift_agg_pgexpr_eval_one(
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_eval(x: *mut c_void, inp: *const *const c_void, bs: *const c_void) {
     unsafe { s1_pg_call((), || eval::evaluate(&mut *x.cast(), inp.cast(), &*bs.cast())) };
-}
-pub unsafe fn sift_agg_pgexpr_derive_row(
-    x: *mut sift_abi::PgNode,
-    inp: *const *const sift_abi::PgNode,
-    r: u16,
-    out: *mut sift_abi::PgNode,
-    all_valid: *mut bool,
-) {
-    unsafe {
-        s1_pg_call((), || eval::derive_row(&mut *x.cast(), inp.cast(), r, &mut *out.cast(), &mut *all_valid));
-    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_derive(

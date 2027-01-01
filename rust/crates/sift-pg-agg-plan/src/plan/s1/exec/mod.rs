@@ -19,11 +19,9 @@ use crate::ile::util::rel_open_impl;
 use crate::plan::bridge::shells::{
     sift_star_dim_finish, sift_star_dim_free, sift_star_intersect_empty, sift_star_intersect_pushes,
 };
-use crate::plan::bridge::shells_spill::sift_star_radix_stream_nulls;
 use crate::plan::dim::plan::sift_dimcache_try;
 use crate::plan::expr::lower::{sift_agg_input_add_value, sift_agg_input_init_rel, sift_agg_input_init_table};
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, node_tags, read};
-use crate::plan::host::externs::sift_ap_s1_cb;
 use crate::plan::host::fields::*;
 use crate::plan::order::osa::{
     agg_mode_finish, agg_mode_new, agg_osa_put, agg_osa_take, mode_free_res, mode_take_count_res, osa_hold_impl,

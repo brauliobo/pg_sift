@@ -172,7 +172,7 @@ fn finish_arm(r: &mut CohortFinReq, stream: bool) -> Result<(u64, i64), SiftErro
                     })?;
                 }
                 c_try(|| {
-                    crate::host::sift_agg_fuse_detach(&raw mut st_a.arm);
+                    crate::host::sift_agg_fuse_detach(&mut st_a.arm);
                 })?;
                 if !stream {
                     let tail = state_tail(r.st);

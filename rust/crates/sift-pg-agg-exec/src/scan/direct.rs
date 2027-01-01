@@ -570,7 +570,7 @@ pub fn parallel_scan_step(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                             sift_agg_par_node_worker(st.par.cast(), a.p2.cast());
                         }
                         if !st.par.is_null() && sift_agg_par_node_attached(st.par.cast()) {
-                            crate::host::sift_agg_fuse_detach(&raw mut st.arm);
+                            crate::host::sift_agg_fuse_detach(&mut st.arm);
                         }
                     })?;
                 }

@@ -443,7 +443,10 @@ fn ql_ext_tail(
                             let ln = if uk {
                                 ptr::null_mut::<PgNode>()
                             } else {
-                                (json_length_qual((&raw const rel).cast(), b_p.cast())?).cast()
+                                let clause = unsafe {
+                                    sift_pg_base::pg::borrow::PgRef::<sift_pg_sys::pg::Node>::from_raw(b_p.cast())
+                                };
+                                json_length_qual(&rel, clause.and_then(|n| n.cast()))?
                             };
                             if !iq.is_null() {
                                 ap.spec.indexqual = (lappend(ap.spec.indexqual.cast(), (iq) as usize as u64)?).cast();

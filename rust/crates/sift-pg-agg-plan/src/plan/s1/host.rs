@@ -65,29 +65,21 @@ pub fn pg_make_op(PgMakeOpArgs { opno, restype, l, r, collid, name, lt, rt }: Pg
         i64::from(rt),
     )?)
 }
-fn run_s1(
-    entry: u32,
-    io: *mut S1Io,
-    err: *mut SiftErrBuf,
-    f: impl FnOnce(u32, &mut S1Io) -> Result<(), SiftError>,
-) -> SiftStatus {
+pub unsafe extern "C" fn sift_rs_s1_call(entry: u32, io: *mut S1Io, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
             let r = io.as_mut().ok_or_else(|| SiftError::invalid("s1_dispatch: null io"))?;
-            f(entry, r)
+            match entry {
+                86 => hooks::renumber_vars_entry(r),
+                117 => batch::residual_next_entry(r),
+                118 => batch::residual_held_column_entry(r),
+                139 => eval::json_vars_mutate_entry(r),
+                210..=229 => crate::plan::hybrid::plan::dispatch(entry, r),
+                230..=249 => store::dispatch(entry, r),
+                _ => rows::dispatch(entry, r),
+            }
         })
     }
-}
-pub unsafe extern "C" fn sift_rs_s1_call(entry: u32, io: *mut S1Io, err: *mut SiftErrBuf) -> SiftStatus {
-    run_s1(entry, io, err, |e, r| match e {
-        86 => hooks::renumber_vars_entry(r),
-        117 => batch::residual_next_entry(r),
-        118 => batch::residual_held_column_entry(r),
-        139 => eval::json_vars_mutate_entry(r),
-        210..=229 => crate::plan::hybrid::plan::dispatch(e, r),
-        230..=249 => store::dispatch(e, r),
-        _ => rows::dispatch(e, r),
-    })
 }
 pub fn pg_make_const(
     ty: u32,

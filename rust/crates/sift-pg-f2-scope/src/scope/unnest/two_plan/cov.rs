@@ -233,7 +233,7 @@ pub(crate) unsafe fn ts_cov_inner(
             close_stars(&mut opened);
             for arm in &plan.arms {
                 let st = &mut *arm.state;
-                sift_agg_fuse_detach(st.arm.as_mut_ptr().cast());
+                sift_agg_fuse_detach(&mut *st.arm.as_mut_ptr().cast());
             }
             for node in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(arms.cast()).skip(plan.arms.len()) {
                 crate::call_host_ptr(|err| sift_rs_two_fold_arm(fold.cast(), node, hash, &mut *err))?;

@@ -284,7 +284,7 @@ pub(crate) fn star_cache(state: Ptr) -> Result<(u32, u32), SiftError> {
 pub(crate) fn fuse_detach(state: Ptr) -> Result<(), SiftError> {
     unsafe {
         let st = agg_state_tail(state.cast());
-        c_try(|| scope::sift_agg_fuse_detach(&raw mut st.arm))
+        c_try(|| scope::sift_agg_fuse_detach(&mut st.arm))
     }
 }
 
@@ -356,9 +356,7 @@ pub(crate) fn cohort_info(state: Ptr, cohort: Ptr) -> (Ptr, i32, bool) {
 #[inline]
 pub(crate) fn cohort_arm_owner(cohort: Ptr, idx: i32) -> Ptr {
     unsafe {
-        let arms = scope::cohort_arms_ptr(cohort.cast());
-        let count = (&*cohort.cast::<fuse_scope::CSiftAggFuseCohort>()).narms;
-        let arm = sift_pg_base::guard::opt_slice(arms, count as usize)[idx as usize];
+        let arm = scope::cohort_arms(&*cohort.cast())[idx as usize];
         (&*arm).owner.cast()
     }
 }

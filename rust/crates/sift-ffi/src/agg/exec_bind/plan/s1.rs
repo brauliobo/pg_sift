@@ -20,7 +20,9 @@ pub const PLAN_S1: PlanS1Hooks = PlanS1Hooks {
     },
     #[cfg(feature = "host-pg")]
     sift_agg_pgexpr_derive_row: |a0, a1, a2, a3, a4| unsafe {
-        exports::sift_agg_pgexpr_derive_row(a0.cast(), a1.cast(), a2, a3.cast(), a4)
+        crate::agg::plan::s1::host::s1_pg_call((), || {
+            crate::agg::plan::expr::eval::derive_row(&mut *a0.cast(), a1.cast(), a2, &mut *a3.cast(), &mut *a4)
+        })
     },
     #[cfg(feature = "host-pg")]
     sift_agg_pgexpr_exec: exports::sift_agg_pgexpr_exec,

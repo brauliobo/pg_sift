@@ -233,7 +233,7 @@ pub(super) unsafe fn preaggregate(
         }
         if completed {
             c_try(|| {
-                crate::host::sift_agg_fuse_detach(&raw mut ist.arm);
+                crate::host::sift_agg_fuse_detach(&mut ist.arm);
             })?;
             st_p.preagg_grans += ist.stats.grans_preagg.wrapping_sub(gr0);
             st_p.stored_preagg_arms += i32::from(ist.stats.derived_preagg_used);
@@ -369,7 +369,7 @@ pub(super) unsafe fn scope_level(
             )
         })? {
             c_try(|| {
-                crate::host::sift_agg_fuse_detach(&raw mut ist.arm);
+                crate::host::sift_agg_fuse_detach(&mut ist.arm);
             })?;
             st_p.scope_served = true;
             st_p.scope_dirty |= delta;
@@ -385,7 +385,7 @@ pub(super) unsafe fn detach_arm(inner_state: *mut u8) -> Result<(), SiftError> {
     unsafe {
         let ist = agg_state_tail(inner_state.cast());
         c_try(|| {
-            crate::host::sift_agg_fuse_detach(&raw mut ist.arm);
+            crate::host::sift_agg_fuse_detach(&mut ist.arm);
         })?;
         Ok(())
     }

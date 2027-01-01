@@ -1,4 +1,6 @@
 use crate::plan::abi::star::SAGG_J_LEFT_EQUI;
+use crate::plan::bridge::shells_spill::sift_star_radix_stream_nulls;
+use crate::plan::host::externs::sift_ap_s1_cb;
 use crate::plan::join::pg::{CSiftAggFoundFact, CSiftAggFoundStats};
 use crate::plan::s1::exec::star_leaves;
 use crate::plan::s1::host::s1_pg_call;
@@ -229,7 +231,14 @@ pub unsafe extern "C" fn sift_agg_star_scan_end(r: *mut CSiftAggStarRun, p: *mut
                     let sh = star_shape(r.ext(), d, b)?;
                     let cx = r.cx();
                     if let Some(nulls) = r.radix[d].get().and_then(StarRadix::nulls) {
-                        star_leaves::stream_null_keys(nulls, cx.cast(), &sh, d, p.cast())?;
+                        sift_star_radix_stream_nulls(
+                            nulls,
+                            <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast()),
+                            &sh,
+                            d as i32,
+                            sift_ap_s1_cb(4),
+                            p.cast(),
+                        )?;
                     }
                 }
             }

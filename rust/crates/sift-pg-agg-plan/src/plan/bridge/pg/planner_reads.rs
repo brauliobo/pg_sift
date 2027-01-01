@@ -248,8 +248,8 @@ pub(crate) fn two_input_states(ps: PgRef<'_, pg_sys::PlanState>) -> [*mut sift_a
     }
     out
 }
-pub(crate) fn bind_relation_leaves(rel: &HostRel, leaves: &mut CSiftAggLeaves) -> bool {
-    unsafe { sift_pg_plan_read_table(rel.as_ptr().cast(), ptr::from_mut(leaves).cast()) != 0 }
+pub(crate) fn bind_relation_leaves(rel: &crate::plan::abi::rewrite::CSiftAggRel, leaves: &mut CSiftAggLeaves) -> bool {
+    unsafe { sift_pg_plan_read_table(ptr::from_ref(rel).cast(), ptr::from_mut(leaves).cast()) != 0 }
 }
 pub(crate) fn scope_show_fields(s: PgRef<'_, SiftScopeShow>) -> [u64; 9] {
     let mut out = [0u64; 9];

@@ -11,7 +11,7 @@ pub use crate::plan::consts::{AGG_CMP_NE_LONG as AGG_CMP_NE, SIFT_SLDIM_DICT, SI
 pub use crate::plan::consts::{F_JSONB_ARRAY_LENGTH, INTEGER_BTREE_FAM_OID};
 use crate::plan::fuse::api::sift_agg_fuse_cursor_exec;
 use core::cell::{Cell, RefCell};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::PgList;
@@ -100,11 +100,11 @@ pub unsafe extern "C" fn sift_agg_fuse_run_leave(scope: *const CSiftAggFuseRunSc
     let prev = unsafe { (&*scope).prev };
     FUSE_ACTIVE_RUNS.with(|c| c.set(prev));
 }
-pub unsafe fn sift_agg_fuse_run_bounded(estate: *const sift_abi::PgExecutorState) -> bool {
+fn sift_agg_fuse_run_bounded(estate: &sift_abi::PgExecutorState) -> bool {
     let mut s = FUSE_ACTIVE_RUNS.with(Cell::get);
     while !s.is_null() {
         let r = unsafe { &*s };
-        if r.estate == estate {
+        if r.estate == estate.as_ptr() {
             return r.bounded;
         }
         s = r.prev;
@@ -114,10 +114,11 @@ pub unsafe fn sift_agg_fuse_run_bounded(estate: *const sift_abi::PgExecutorState
 pub unsafe extern "C" fn sift_rs_plan_fuse_reg_gone(estate: *mut sift_abi::PgExecutorState) {
     FUSE_REGS.with(|r| r.borrow_mut().retain(|(e, _)| *e != estate.cast()));
 }
-pub fn fuse_reg_get_or_create(estate: *mut sift_abi::PgExecutorState) -> Result<*mut CSiftAggFuseReg, SiftError> {
+fn fuse_reg_get_or_create(estate: &sift_abi::PgExecutorState) -> Result<*mut CSiftAggFuseReg, SiftError> {
     if let Some(reg) = fuse_find_reg(estate) {
         return Ok(reg);
     }
+    let estate = estate.as_ptr();
     let mut reg_p = ptr::null_mut();
     planner::call_host(|e| unsafe {
         planner::sift_pg_plan_memory_context_alloc_zero(estate.cast(), &raw mut reg_p, e)
@@ -129,14 +130,14 @@ pub fn fuse_reg_get_or_create(estate: *mut sift_abi::PgExecutorState) -> Result<
 pub unsafe extern "C" fn sift_agg_fuse_reg(estate: *mut sift_abi::PgExecutorState) -> *mut CSiftAggFuseReg {
     let mut out = ptr::null_mut();
     crate::plan::bridge::support::pg_call(|| {
-        out = fuse_reg_get_or_create(estate)?;
+        out = fuse_reg_get_or_create(unsafe { &*estate })?;
         Ok(())
     });
     out
 }
 pub unsafe extern "C" fn sift_agg_fuse_arm_add(estate: *mut sift_abi::PgExecutorState, arm: *mut CSiftAggFuseArm) {
     crate::plan::bridge::support::pg_call(|| {
-        let r = fuse_reg_get_or_create(estate)?;
+        let r = fuse_reg_get_or_create(unsafe { &*estate })?;
         planner::call_host(|e| unsafe {
             planner::sift_pg_plan_memory_context_switch_to_24_1(estate.cast(), r.cast(), arm.cast(), e)
         })?;
@@ -168,7 +169,7 @@ pub unsafe fn fuse_dependencies(qd: *mut sift_abi::PgNode) {
     unsafe {
         let mut plan = ptr::null_mut();
         let estate = sift_pg_plan_query_state(qd.cast_const().cast(), &raw mut plan);
-        let Some(reg) = fuse_find_reg(estate) else {
+        let Some(reg) = estate.as_ref().and_then(fuse_find_reg) else {
             return;
         };
         let arms = (&*reg).arms;
@@ -232,9 +233,13 @@ pub unsafe extern "C" fn sift_rs_plan_fuse_visit_deps_node(ps: *mut c_void, ctx:
     ret
 }
 #[inline]
-pub unsafe fn cohort_arms_ptr(c: *mut CSiftAggFuseCohort) -> *mut *mut CSiftAggFuseArm {
-    let off = fuse_cohort_arms_offset() as usize;
-    unsafe { c.byte_add(off).cast::<*mut CSiftAggFuseArm>() }
+pub(crate) fn cohort_arms(c: &sift_abi::handles::SiftAggFuseCohort) -> &[*mut CSiftAggFuseArm] {
+    let header = c.as_ptr().cast::<CSiftAggFuseCohort>();
+    // A live cohort has narms initialized pointers after the aligned header.
+    unsafe {
+        let arms = header.byte_add(fuse_cohort_arms_offset() as usize).cast::<*mut CSiftAggFuseArm>();
+        sift_pg_base::guard::opt_slice(arms, (*header).narms.max(0) as usize)
+    }
 }
 pub unsafe extern "C" fn sift_agg_fuse_lead(
     estate: *mut sift_abi::PgExecutorState,
@@ -245,8 +250,8 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
     unsafe {
         let mut out = ptr::null_mut();
         crate::plan::bridge::support::pg_call(|| {
-            let r = fuse_reg_get_or_create(estate)?;
-            let cursor_exec = sift_agg_fuse_cursor_exec(estate, 0) || sift_agg_fuse_run_bounded(estate);
+            let r = fuse_reg_get_or_create(&*estate)?;
+            let cursor_exec = sift_agg_fuse_cursor_exec(estate, 0) || sift_agg_fuse_run_bounded(&*estate);
             let lead = &*arm;
             let lead_rs = fuse_arm_to_rs(lead, 1);
             if lead.started || lead.detached || explain_only || lead_rs.is_excluded(cursor_exec) {
@@ -260,8 +265,8 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                 .map_or(ptr::null_mut(), |es| es.es_query_cxt());
             let c = pg_alloc_in(qcxt.cast(), hdr_off + nlist * size_of::<*mut CSiftAggFuseArm>(), true)?
                 .cast::<CSiftAggFuseCohort>();
+            let ap = c.byte_add(hdr_off).cast::<*mut CSiftAggFuseArm>();
             {
-                let ap = cohort_arms_ptr(c);
                 *ap = arm;
                 let c = &mut *c;
                 c.narms = 1;
@@ -321,7 +326,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                 } else {
                     None
                 };
-                let arms = sift_pg_base::guard::opt_slice_mut(cohort_arms_ptr(c), nlist);
+                let arms = sift_pg_base::guard::opt_slice_mut(ap, nlist);
                 let cohort = &mut *c;
                 arms[cohort.narms as usize] = b_ptr;
                 cohort.narms += 1;
@@ -352,8 +357,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
             )?
             .cast::<CSiftAggFuseCohort>();
             {
-                let ap = cohort_arms_ptr(c2);
-                for &a_p in sift_pg_base::guard::opt_slice(ap, narms.max(0) as usize) {
+                for &a_p in cohort_arms(&*c2.cast()) {
                     let member = &mut *a_p;
                     member.started = true;
                     member.cohort = c2;
@@ -371,7 +375,8 @@ pub unsafe extern "C" fn sift_agg_fuse_keep(c: *mut CSiftAggFuseCohort, mut keep
     }
     unsafe {
         let narms = (&*c).narms;
-        let arms = sift_pg_base::guard::opt_slice_mut(cohort_arms_ptr(c), narms as usize);
+        let ap = c.byte_add(fuse_cohort_arms_offset() as usize).cast::<*mut CSiftAggFuseArm>();
+        let arms = sift_pg_base::guard::opt_slice_mut(ap, narms as usize);
         let mut n = 0usize;
         for i in 0..arms.len() {
             if bms_member(sift_pg_base::pg::borrow::PgSet::from_raw(keep.cast()), i as i32) {
@@ -392,34 +397,15 @@ pub unsafe extern "C" fn sift_agg_fuse_keep(c: *mut CSiftAggFuseCohort, mut keep
         }
     }
 }
-pub unsafe fn sift_agg_fuse_detach(arm: *mut CSiftAggFuseArm) {
-    unsafe {
-        let arm = &mut *arm;
-        if !arm.started {
-            arm.detached = true;
-        }
+pub fn sift_agg_fuse_detach(arm: &mut CSiftAggFuseArm) {
+    if !arm.started {
+        arm.detached = true;
     }
 }
-pub fn explain_text(
-    lbl: &'static core::ffi::CStr,
-    val: *const c_char,
-    es: *mut sift_abi::PgExplainState,
-) -> Result<(), SiftError> {
-    planner::pg_try(|| unsafe { sift_pg_base::pg::server::ExplainPropertyText(lbl.as_ptr(), val, es) })
-}
-pub fn explain_int(
-    lbl: &'static core::ffi::CStr,
-    val: i64,
-    es: *mut sift_abi::PgExplainState,
-) -> Result<(), SiftError> {
-    planner::pg_try(|| unsafe { sift_pg_base::pg::server::ExplainPropertyInteger(lbl.as_ptr(), ptr::null(), val, es) })
-}
-pub fn explain_uint(
-    lbl: &'static core::ffi::CStr,
-    val: u64,
-    es: *mut sift_abi::PgExplainState,
-) -> Result<(), SiftError> {
-    planner::pg_try(|| unsafe { sift_pg_base::pg::server::ExplainPropertyUInteger(lbl.as_ptr(), ptr::null(), val, es) })
+pub(super) fn explain_uint(lbl: &CStr, val: u64, es: &sift_abi::PgExplainState) -> Result<(), SiftError> {
+    planner::pg_try(|| unsafe {
+        sift_pg_base::pg::server::ExplainPropertyUInteger(lbl.as_ptr(), ptr::null(), val, es.as_ptr())
+    })
 }
 pub unsafe extern "C" fn sift_agg_fuse_explain(arm: *const CSiftAggFuseArm, es: *mut sift_abi::PgExplainState) {
     unsafe {
@@ -428,17 +414,20 @@ pub unsafe extern "C" fn sift_agg_fuse_explain(arm: *const CSiftAggFuseArm, es: 
             return;
         }
         crate::plan::bridge::support::pg_call(|| {
+            use sift_pg_base::pg::executor::Explain;
+            let es = &*es;
             let cohort = &*c;
             let (narms, is_lead, same_keys, vetted) = (
                 i64::from(cohort.narms),
-                *cohort_arms_ptr(c) == arm.cast_mut(),
+                cohort_arms(&*c.cast())[0] == arm.cast_mut(),
                 cohort.same_keys,
                 cohort.rows_shared_vetted as i64,
             );
-            explain_int(c"Aggregates Sharing Scan", narms, es)?;
-            explain_text(c"Shared Scan Role", if is_lead { c"Producer" } else { c"Consumer" }.as_ptr(), es)?;
-            explain_text(c"Shared Scan Keys", if same_keys { c"Same keys" } else { c"Union of keys" }.as_ptr(), es)?;
-            explain_int(c"Shared Rows Checked For Visibility", vetted, es)
+            es.integer(c"Aggregates Sharing Scan", narms)?;
+            es.text(c"Shared Scan Role", if is_lead { c"Producer" } else { c"Consumer" })?;
+            es.text(c"Shared Scan Keys", if same_keys { c"Same keys" } else { c"Union of keys" })?;
+            es.integer(c"Shared Rows Checked For Visibility", vetted)?;
+            Ok(())
         });
     }
 }
@@ -496,8 +485,8 @@ pub unsafe extern "C" fn sift_agg_fuse_dispatch(
     consumed
 }
 pub use crate::plan::fuse::show::*;
-pub fn fuse_find_reg(estate: *mut sift_abi::PgExecutorState) -> Option<*mut CSiftAggFuseReg> {
-    FUSE_REGS.with(|r| r.borrow().iter().find(|(e, _)| *e == estate.cast()).map(|(_, reg)| *reg))
+fn fuse_find_reg(estate: &sift_abi::PgExecutorState) -> Option<*mut CSiftAggFuseReg> {
+    FUSE_REGS.with(|r| r.borrow().iter().find(|(e, _)| *e == estate.as_ptr().cast()).map(|(_, reg)| *reg))
 }
 fn fuse_arm_to_rs(a: &CSiftAggFuseArm, id: u32) -> FuseArm {
     FuseArm {
