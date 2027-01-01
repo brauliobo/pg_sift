@@ -77,3 +77,27 @@ pub struct ShredLeaf {
     pub col: c_int,
     pub group: c_int,
 }
+impl SiftColShredAdapter {
+    /// The attributes of the relation, after an unused entry 0.
+    pub fn attrs(&self) -> &[ShredAttr] {
+        // SAFETY: the adapter is made with `natts + 1` entries, which live as long as it does.
+        unsafe { sift_pg_base::guard::opt_slice(self.attr, self.natts.max(0) as usize + 1) }
+    }
+
+    pub fn attrs_mut(&mut self) -> &mut [ShredAttr] {
+        // SAFETY: as in `attrs`, and the adapter is borrowed for writing.
+        unsafe { sift_pg_base::guard::opt_slice_mut(self.attr, self.natts.max(0) as usize + 1) }
+    }
+}
+impl ShredAttr {
+    pub fn leaves(&self) -> &[ShredLeaf] {
+        // SAFETY: the first `n` leaves were added one by one.
+        unsafe { sift_pg_base::guard::opt_slice(self.leaf, self.n.max(0) as usize) }
+    }
+
+    /// The name of an attribute that can be shredded.
+    pub fn name(&self) -> Option<&core::ffi::CStr> {
+        // SAFETY: null, or a string that the adapter copied.
+        (!self.name.is_null()).then(|| unsafe { core::ffi::CStr::from_ptr(self.name) })
+    }
+}

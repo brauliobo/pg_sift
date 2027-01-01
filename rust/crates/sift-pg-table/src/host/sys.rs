@@ -25,13 +25,13 @@ c_unsafe fn sift_cache_room(need: usize) -> bool;
 c_safe fn sift_cache_scan_bytes() -> usize;
 c_safe fn sift_cache_tick() -> u64;
 c_safe fn sift_cache_used_in_xact(tick: u64) -> bool;
-rs_unsafe fn sift_col_shred_leaf(
-    a: *const SiftColShredAdapter,
+rs_safe fn sift_col_shred_leaf(
+    a: &SiftColShredAdapter,
     attno: c_int,
     i: c_int,
-    def: *mut sift_pg_base::abi::sift_types::SiftColDef,
+    def: &mut sift_pg_base::abi::sift_types::SiftColDef,
 );
-rs_unsafe fn sift_col_shred_nleaves(a: *const SiftColShredAdapter, attno: c_int) -> c_int;
+rs_safe fn sift_col_shred_nleaves(a: &SiftColShredAdapter, attno: c_int) -> c_int;
 c_unsafe fn sift_col_shred_reset_keys(a: *mut SiftColShredAdapter);
 c_safe fn sift_dsm_why() -> *const c_char;
 c_safe fn sift_f2_pace_pages(npages: u64);

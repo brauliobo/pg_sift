@@ -88,7 +88,7 @@ pub fn pth_leaf_count_try(
     for a in 1..=store.natts {
         let (f, _) = crate::leaf::def_att_info(rel, a)?;
         if (f & 4) != 0 {
-            n += unsafe { sift_col_shred_nleaves(sh.cast(), a) };
+            n += unsafe { sift_col_shred_nleaves(&*sh.cast(), a) };
         }
     }
     Ok(n)
@@ -115,12 +115,12 @@ pub fn pth_validate_spec_try(rel: &HostRel, paths: Option<&core::ffi::CStr>) -> 
             if (f & 4) == 0 {
                 continue;
             }
-            let k = if sh.is_null() { 0 } else { unsafe { sift_col_shred_nleaves(sh.cast(), a) } };
+            let k = if sh.is_null() { 0 } else { unsafe { sift_col_shred_nleaves(&*sh.cast(), a) } };
             if k > 0 {
                 let mut metas = Vec::with_capacity(k as usize);
                 for i in 0..k {
                     let mut d = crate::types::CColDef::new_zeroed();
-                    unsafe { sift_col_shred_leaf(sh.cast(), a, i, ptr::from_mut(&mut d).cast()) };
+                    unsafe { sift_col_shred_leaf(&*sh.cast(), a, i, &mut *ptr::from_mut(&mut d).cast()) };
                     d.name = nm;
                     metas.push(d);
                 }
@@ -147,13 +147,13 @@ pub unsafe fn pth_add_leaves_try(
     a: c_int,
     n: c_int,
 ) -> Result<c_int, SiftError> {
-    let k = unsafe { sift_col_shred_nleaves(store.paths.cast(), a) };
+    let k = unsafe { sift_col_shred_nleaves(&*store.paths.cast(), a) };
     let (_, name) = crate::leaf::def_att_info(rel, a)?;
     unsafe { *store.path_first.add(a as usize) = if k > 0 { n } else { -1 } };
     for i in 0..k {
         let idx = (n + i) as usize;
         let d = unsafe { &mut *store.path_def.add(idx) };
-        unsafe { sift_col_shred_leaf(store.paths.cast(), a, i, ptr::from_mut(d).cast()) };
+        unsafe { sift_col_shred_leaf(&*store.paths.cast(), a, i, &mut *ptr::from_mut(d).cast()) };
         let _old_cx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(store.cx) };
         let mut eb = SiftErrBuf::default();
         let dup_name = unsafe { sift_r3_host_pstrdup_in_cur(name, &mut eb) };

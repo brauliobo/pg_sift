@@ -36,29 +36,29 @@ host_group! { sys: SysHost {
     raw sift_col_present_attrs(index: *const c_void, which: i32) -> u32;
     #[cfg(feature = "host-pg")]
     raw sift_col_shred_drop_present(
-        a: *mut crate::host::types::SiftColShredAdapter,
+        a: &mut crate::host::types::SiftColShredAdapter,
         attno: i32
     ) -> bool;
     #[cfg(feature = "host-pg")]
     raw sift_col_shred_keeps_image(
-        a: *const crate::host::types::SiftColShredAdapter,
+        a: &crate::host::types::SiftColShredAdapter,
         attno: i32
     ) -> bool;
     #[cfg(feature = "host-pg")]
     raw sift_col_shred_leaf(
-        a: *const crate::host::types::SiftColShredAdapter,
+        a: &crate::host::types::SiftColShredAdapter,
         attno: i32,
         i: i32,
-        def: *mut sift_pg_core::abi::SiftColDef
+        def: &mut sift_pg_core::abi::SiftColDef
     );
     #[cfg(feature = "host-pg")]
     raw sift_col_shred_nleaves(
-        a: *const crate::host::types::SiftColShredAdapter,
+        a: &crate::host::types::SiftColShredAdapter,
         attno: i32
     ) -> i32;
     #[cfg(feature = "host-pg")]
     raw sift_col_shred_set_base(
-        a: *mut crate::host::types::SiftColShredAdapter,
+        a: &mut crate::host::types::SiftColShredAdapter,
         attno: i32,
         base: i32
     );
@@ -66,7 +66,7 @@ host_group! { sys: SysHost {
     raw sift_col_shred_strip_image_marks(paths: *const c_char) -> *mut c_char;
     #[cfg(feature = "host-pg")]
     raw sift_rs_col_shred_add_present(
-        a: *mut crate::host::types::SiftColShredAdapter,
+        a: &mut crate::host::types::SiftColShredAdapter,
         present: u32
     );
     #[cfg(feature = "host-pg")]

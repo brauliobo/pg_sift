@@ -212,7 +212,7 @@ pub(crate) fn layout_build_rs<'a>(
         for (i, def) in defs[n..n + k].iter_mut().enumerate() {
             let mut path = *def;
             // SAFETY: the adapter owns k path definitions for this attribute.
-            unsafe { sift_col_shred_leaf(shred.cast(), a as i32, i as i32, ptr::from_mut(&mut path).cast()) };
+            unsafe { sift_col_shred_leaf(&*shred.cast(), a as i32, i as i32, &mut *ptr::from_mut(&mut path).cast()) };
             *def = SiftColDef {
                 id: (n + i) as i16,
                 attno: a as i16,

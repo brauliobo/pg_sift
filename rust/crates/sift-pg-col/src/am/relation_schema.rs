@@ -77,19 +77,20 @@ pub(super) unsafe fn build_rel_with_inner(
             let aq = attribute_info(desc, a as i16);
             let (att_ptr, att_name, atttypid) = (aq.raw, aq.name, aq.type_oid);
             let isjson = atttypid == JSONBOID;
-            let kshred = if !r.shred.is_null() { sift_col_shred_nleaves(r.shred.cast(), a) } else { 0 };
+            let kshred = if !r.shred.is_null() { sift_col_shred_nleaves(&*r.shred.cast(), a) } else { 0 };
             let mut lanes = [SiftColDef::default(); SIFT_COL_MAX_LANES];
             let mut k0 = 0i32;
             if !isjson {
-                let keeps_img = !r.shred.is_null() && sift_col_shred_keeps_image(r.shred.cast(), a);
+                let keeps_img = !r.shred.is_null() && sift_col_shred_keeps_image(&*r.shred.cast(), a);
                 let arr_mode = sift_col_am::am_orch::att_array_lane_mode(arrlen_mode as c_int, kshred, keeps_img);
                 k0 = sift_col_att_leaves(att_ptr.cast(), lanes.as_mut_ptr(), arr_mode);
                 if kshred > 0 {
-                    sift_col_shred_set_base(r.shred.cast(), a, k0);
+                    sift_col_shred_set_base(&mut *r.shred.cast(), a, k0);
                 }
             }
             let k = k0 + kshred;
-            let drop_pres = n + k > max_leaves && !r.shred.is_null() && sift_col_shred_drop_present(r.shred.cast(), a);
+            let drop_pres =
+                n + k > max_leaves && !r.shred.is_null() && sift_col_shred_drop_present(&mut *r.shred.cast(), a);
             let (k, pending) = match sift_col_am::am_orch::evaluate_rel_att_leaves(
                 isjson,
                 k,
@@ -127,7 +128,7 @@ pub(super) unsafe fn build_rel_with_inner(
             for i in 0..k {
                 let d = &mut *defs.add((n + i) as usize);
                 if i >= k0 {
-                    sift_col_shred_leaf(r.shred.cast(), a, i - k0, d);
+                    sift_col_shred_leaf(&*r.shred.cast(), a, i - k0, d);
                 } else {
                     *d = lanes[i as usize];
                 }

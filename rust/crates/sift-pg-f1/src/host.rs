@@ -333,7 +333,7 @@ c_unsafe fn sift_cseg_zones_keep(seg: *const sift_abi::handles::SiftColSegment, 
 #[cfg(feature = "testing")]
 rs_safe fn sift_stream_dict_count(delta: i32);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_col_shred_leaf(a: *const SiftColShredAdapter, attno: i32, i: i32, def: *mut SiftColDef);
+rs_safe fn sift_col_shred_leaf(a: &SiftColShredAdapter, attno: i32, i: i32, def: &mut SiftColDef);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_col_def_typid(desc: *const sift_abi::PgTupleDesc, def: *const SiftColDef) -> u32;
 #[cfg(feature = "host-pg")]

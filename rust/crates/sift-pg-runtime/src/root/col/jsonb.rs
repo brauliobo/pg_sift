@@ -117,19 +117,10 @@ pub unsafe fn sift_col_shred_strip_image_marks(paths: *const c_char) -> *mut c_c
     }
     unsafe { take_image_marks(ptr::null_mut(), paths, ptr::null_mut(), 0) }
 }
-unsafe fn attr_of(a: &SiftColShredAdapter, path: *const c_char) -> Result<usize, Vec<u8>> {
-    unsafe {
-        let key = leading_key(sift_pg_base::cstr::cstr_bytes(path));
-        for i in 1..=(a.natts as usize) {
-            let at = &*a.attr.add(i);
-            if !at.name.is_null() {
-                if CStr::from_ptr(at.name).to_bytes() == key.as_slice() {
-                    return Ok(i);
-                }
-            }
-        }
-        Err(key)
-    }
+fn attr_of(a: &SiftColShredAdapter, path: &CStr) -> Result<usize, Vec<u8>> {
+    let key = leading_key(path.to_bytes());
+    let named = |at: &ShredAttr| at.name().is_some_and(|name| name.to_bytes() == key.as_slice());
+    a.attrs().iter().skip(1).position(named).map_or(Err(key), |at| Ok(at + 1))
 }
 unsafe fn add_leaf(
     at: &mut ShredAttr,
@@ -219,7 +210,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
             let mut ci = SpecColInfo::default();
             sift_flip7_jsonb_spec_col(a.spec.cast(), c, &mut ci);
             if ci.group == 0 {
-                let idx = match attr_of(a, ci.name) {
+                let idx = match attr_of(a, CStr::from_ptr(ci.name)) {
                     Ok(i) => i,
                     Err(bad) => {
                         write_bad_key(&bad);
@@ -239,7 +230,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
         for g in 1..ngroups {
             let mut gi = SpecGroupInfo::default();
             sift_flip7_jsonb_spec_group(a.spec.cast(), g, &mut gi);
-            let idx = match attr_of(a, gi.name) {
+            let idx = match attr_of(a, CStr::from_ptr(gi.name)) {
                 Ok(i) => i,
                 Err(bad) => {
                     write_bad_key(&bad);
@@ -278,38 +269,30 @@ pub unsafe fn sift_rs_col_shred_create_for(
         Ok(a_ptr)
     }
 }
-pub unsafe fn sift_rs_col_shred_add_present(a: *mut SiftColShredAdapter, present: u32) {
-    unsafe {
-        let Some(a) = a.as_mut() else {
-            return;
-        };
-        for i in 1..=(a.natts as usize) {
-            let at = &mut *a.attr.add(i);
-            if at.n > 0 && !at.array && i < 32 && ((present >> i) & 1) != 0 && !at.name.is_null() {
-                let nbytes = CStr::from_ptr(at.name).to_bytes();
-                let mut pbuf = Vec::with_capacity(nbytes.len() + 8);
-                pbuf.extend_from_slice(nbytes);
-                pbuf.extend_from_slice(b"#present");
-                let path = host_strdup_bytes(a.mcxt, &pbuf);
-                let l = add_leaf(at, LeafKind::Present, -1, SIFT_COLK_SCALAR, path, -1, -1);
-                l.def.store = SIFT_COLS_INT;
-                l.def.col_type = SIFT_COLT_BOOL;
-            }
+pub fn sift_rs_col_shred_add_present(a: &mut SiftColShredAdapter, present: u32) {
+    let (mcxt, natts) = (a.mcxt, a.natts.max(0) as usize);
+    for (i, at) in a.attrs_mut().iter_mut().enumerate().take(natts + 1).skip(1) {
+        if at.n == 0 || at.array || i >= 32 || (present >> i) & 1 == 0 {
+            continue;
+        }
+        let Some(name) = at.name() else { continue };
+        let named = [name.to_bytes(), b"#present"].concat();
+        // SAFETY: the context of the adapter lives, and the leaves have room for the marker.
+        unsafe {
+            let path = host_strdup_bytes(mcxt, &named);
+            let l = add_leaf(at, LeafKind::Present, -1, SIFT_COLK_SCALAR, path, -1, -1);
+            l.def.store = SIFT_COLS_INT;
+            l.def.col_type = SIFT_COLT_BOOL;
         }
     }
 }
-pub unsafe fn sift_col_shred_drop_present(a: *mut SiftColShredAdapter, attno: c_int) -> bool {
-    unsafe {
-        let Some(a) = a.as_mut() else {
-            return false;
-        };
-        let at = &mut *a.attr.add(attno as usize);
-        if at.n == 0 || (&*at.leaf.add((at.n - 1) as usize)).kind != LeafKind::Present {
-            return false;
-        }
-        at.n -= 1;
-        true
+pub fn sift_col_shred_drop_present(a: &mut SiftColShredAdapter, attno: c_int) -> bool {
+    let at = &mut a.attrs_mut()[attno as usize];
+    if at.leaves().last().is_none_or(|leaf| leaf.kind != LeafKind::Present) {
+        return false;
     }
+    at.n -= 1;
+    true
 }
 pub unsafe fn sift_col_present_attrs(index: *const sift_abi::HostRel, which: c_int) -> u32 {
     #[cfg(feature = "testing")]
@@ -318,17 +301,14 @@ pub unsafe fn sift_col_present_attrs(index: *const sift_abi::HostRel, which: c_i
     let no_present = false;
     unsafe { sift_flip7_jsonb_present_mask(&*index, which, no_present) }
 }
-pub unsafe fn sift_col_shred_nleaves(a: *const SiftColShredAdapter, attno: c_int) -> c_int {
-    unsafe { (&*(&*a).attr.add(attno as usize)).n }
+pub fn sift_col_shred_nleaves(a: &SiftColShredAdapter, attno: c_int) -> c_int {
+    a.attrs()[attno as usize].n
 }
-pub unsafe fn sift_col_shred_leaf(a: *const SiftColShredAdapter, attno: c_int, i: c_int, def: *mut SiftColDef) {
-    unsafe {
-        let at = &*(&*a).attr.add(attno as usize);
-        let d = &mut *def;
-        *d = (&*at.leaf.add(i as usize)).def;
-        if d.parent >= 0 {
-            d.parent += at.base as i16;
-        }
+pub fn sift_col_shred_leaf(a: &SiftColShredAdapter, attno: c_int, i: c_int, def: &mut SiftColDef) {
+    let at = &a.attrs()[attno as usize];
+    *def = at.leaves()[i as usize].def;
+    if def.parent >= 0 {
+        def.parent += at.base as i16;
     }
 }
 pub unsafe extern "C" fn sift_col_shred_reset_keys(a: *mut SiftColShredAdapter) {
@@ -348,11 +328,11 @@ pub unsafe extern "C" fn sift_col_shred_keep_payloads(a: *mut SiftColShredAdapte
         }
     }
 }
-pub unsafe fn sift_col_shred_keeps_image(a: *const SiftColShredAdapter, attno: c_int) -> bool {
-    unsafe { (&*(&*a).attr.add(attno as usize)).image }
+pub fn sift_col_shred_keeps_image(a: &SiftColShredAdapter, attno: c_int) -> bool {
+    a.attrs()[attno as usize].image
 }
-pub unsafe fn sift_col_shred_set_base(a: *mut SiftColShredAdapter, attno: c_int, base: c_int) {
-    unsafe { (&mut *(&*a).attr.add(attno as usize)).base = base };
+pub fn sift_col_shred_set_base(a: &mut SiftColShredAdapter, attno: c_int, base: c_int) {
+    a.attrs_mut()[attno as usize].base = base;
 }
 unsafe fn keep_payload(v: &mut SiftColValue, sh: *const c_void, mcxt: &HostMemCtx, key: i32, slot: u32) {
     unsafe {

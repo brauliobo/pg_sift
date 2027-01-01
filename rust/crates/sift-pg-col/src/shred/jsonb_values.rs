@@ -413,7 +413,9 @@ pub unsafe fn col_shred_create_try(
         }
         let dup = cm_pstrdup(paths)?;
         let a = col_shred_create_for_try(mcxt, desc, natts, dup)?;
-        sift_rs_col_shred_add_present(a, present);
+        if let Some(a) = a.as_mut() {
+            sift_rs_col_shred_add_present(a, present);
+        }
         Ok(a)
     }
 }
