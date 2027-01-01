@@ -228,8 +228,9 @@ fn read_or_skip(sp: &mut CSiftSpool<'_>, len: usize, mut dst: Option<&mut [u8]>)
     if plan.buf_len > 0 {
         if let Some(dst) = dst.as_deref_mut() {
             // SAFETY: the plan keeps the range inside the local buffer.
-            dst[..plan.buf_len]
-                .copy_from_slice(unsafe { sift_pg_base::guard::opt_slice(sp.buf.add(plan.buf_off), plan.buf_len) });
+            unsafe {
+                sift_pg_base::guard::copy_opt(sp.buf.add(plan.buf_off), dst[..plan.buf_len].as_mut_ptr(), plan.buf_len)
+            };
         }
         sp.pos += plan.buf_len as u64;
         read += plan.buf_len;
@@ -584,6 +585,10 @@ impl<T> PartialEq for RecordSpool<T> {
         self.spool == other.spool
     }
 }
+enum RecordBatch<'a, T> {
+    Append(&'a [T]),
+    Read(&'a mut [T]),
+}
 impl<T: Copy> RecordSpool<T> {
     /// # Safety
     /// The current memory context must live for as long as a copy of the result is used.
@@ -612,25 +617,27 @@ impl<T: Copy> RecordSpool<T> {
         self.read_into(core::slice::from_mut(&mut item))?;
         Ok(item)
     }
-    /// Appends the bytes of all items.
-    pub fn extend(self, items: &[T]) -> Result<(), sift_host::SiftError> {
-        // SAFETY: as in `push`.
-        unsafe {
-            spool_write_try(
-                &mut *self.spool.as_ptr(),
-                core::slice::from_raw_parts(items.as_ptr().cast(), size_of_val(items)),
-            )
-        }
+    fn transfer(self, batch: RecordBatch<'_, T>) -> Result<(), SiftError> {
+        self.with_spool(|sp| {
+            // SAFETY: the byte count comes from the same slice, and the spool holds whole records of T.
+            unsafe {
+                match batch {
+                    RecordBatch::Append(src) => {
+                        spool_write_try(sp, sift_pg_base::guard::opt_slice(src.as_ptr().cast(), size_of_val(src)))
+                    }
+                    RecordBatch::Read(dst) => spool_read_try(
+                        sp,
+                        sift_pg_base::guard::opt_slice_mut(dst.as_mut_ptr().cast(), size_of_val(dst)),
+                    ),
+                }
+            }
+        })
     }
-    /// Reads as many items as `items` has room for.
-    pub fn read_into(self, items: &mut [T]) -> Result<(), sift_host::SiftError> {
-        // SAFETY: as in `read`.
-        unsafe {
-            spool_read_try(
-                &mut *self.spool.as_ptr(),
-                core::slice::from_raw_parts_mut(items.as_mut_ptr().cast(), size_of_val(items)),
-            )
-        }
+    pub fn extend(self, items: &[T]) -> Result<(), SiftError> {
+        self.transfer(RecordBatch::Append(items))
+    }
+    pub fn read_into(self, items: &mut [T]) -> Result<(), SiftError> {
+        self.transfer(RecordBatch::Read(items))
     }
     pub fn read_at(self, at: usize) -> Result<T, sift_host::SiftError>
     where
