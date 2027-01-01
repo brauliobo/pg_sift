@@ -23,7 +23,6 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgExplainState};
 use sift_host::SiftError;
-use sift_pg_base::guard;
 use sift_pg_base::pg::SqlCall;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
 super::host_fns! { unsafe
