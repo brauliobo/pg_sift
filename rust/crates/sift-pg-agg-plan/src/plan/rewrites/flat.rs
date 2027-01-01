@@ -630,7 +630,13 @@ impl FlatRewriteHost for PlIrHost {
     fn lateral_keys_in_scope(&mut self, left: PgPtr, eqs: PgPtr) -> Result<bool, SiftError> {
         let outer = throwing::outer_varnos(eqs.cast())?;
         let scope = throwing::jointree_relids(left.cast())?;
-        bms_is_subset(outer.cast(), scope.cast())
+        let (outer_set, scope_set) = unsafe {
+            (
+                sift_pg_base::pg::borrow::PgSet::from_raw(outer.cast()),
+                sift_pg_base::pg::borrow::PgSet::from_raw(scope.cast()),
+            )
+        };
+        bms_is_subset(outer_set, scope_set)
     }
 
     fn is_on_true_const(&self, quals: PgPtr) -> bool {

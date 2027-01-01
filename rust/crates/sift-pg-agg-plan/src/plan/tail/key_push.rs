@@ -193,7 +193,7 @@ fn filter_qual(ap: &mut CAggPlan, c: PgPtr) -> Result<PgPtr, SiftError> {
     let on_elem = if !ap.elem_rel.is_null() {
         let erelid = (nodes::relation(ap.elem_rel.cast())[0] & 0xFFFF) as i32;
         let vnos = throwing::varnos(ap.root.cast(), c.node(), u64::MAX)?;
-        bms_is_member(erelid, vnos.cast())?
+        bms_is_member(erelid, unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(vnos.cast()) })?
     } else {
         false
     };
@@ -394,8 +394,12 @@ fn prednorm_ext(op: u32, a: u64, b: u64, c: u64, _d: i32, in_u64: &[u64], _i: &[
             if (v0[2] as u32) == 0 && att > 0 {
                 let rel = nodes::simple_rel(crate::pg::node_ptr(a), v0[0]);
                 if !rel.is_null() {
-                    out[0] =
-                        u64::from(bms_is_empty(v1[1]) && bms_is_member(att, read::relopt_notnullattnums(rel).cast())?);
+                    out[0] = u64::from(
+                        bms_is_empty(v1[1])
+                            && bms_is_member(att, unsafe {
+                                sift_pg_base::pg::borrow::PgSet::from_raw(read::relopt_notnullattnums(rel).cast())
+                            })?,
+                    );
                 }
             }
         }

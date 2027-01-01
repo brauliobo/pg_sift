@@ -399,9 +399,15 @@ fn join_start(
         st.cx = join_host::create_context(qcx, c"sift agg join".as_ptr().cast())?;
         st.probe_cx = join_host::create_context(st.cx.cast(), c"sift agg join probe".as_ptr().cast())?.cast();
         sift_dkey_init(&mut st.kb, st.cx);
-        st.gj = join_host::ext::sift_gjoin_create(st.cx.cast(), st.jtype, mem_budget, st.est_build_bytes)?.cast();
+        st.gj = join_host::ext::sift_gjoin_create(
+            <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(st.cx.cast()),
+            st.jtype,
+            mem_budget,
+            st.est_build_bytes,
+        )?
+        .cast();
         if !st.resid_qual.is_null() {
-            join_host::ext::sift_gjoin_set_filter(st.gj.cast(), join_host::join_cb(2)?, ptr::from_mut(st).cast());
+            join_host::ext::sift_gjoin_set_filter(&mut *st.gj.cast(), join_host::join_cb(2)?, ptr::from_mut(st).cast());
         }
         if !st.par_dsm.is_null() {
             join_host::ext::sift_jpar_run_build(

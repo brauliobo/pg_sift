@@ -374,7 +374,7 @@ pub unsafe extern "C" fn sift_agg_fuse_keep(c: *mut CSiftAggFuseCohort, mut keep
         let arms = sift_pg_base::guard::opt_slice_mut(cohort_arms_ptr(c), narms as usize);
         let mut n = 0usize;
         for i in 0..arms.len() {
-            if bms_member(keep.cast(), i as i32) {
+            if bms_member(sift_pg_base::pg::borrow::PgSet::from_raw(keep.cast()), i as i32) {
                 arms[n] = arms[i];
                 n += 1;
             } else {

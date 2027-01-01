@@ -641,7 +641,9 @@ pub fn upper_paths_impl(
             let adj = if kind != RELOPT_OTHER_MEMBER_REL {
                 e
             } else {
-                let top_id = bms_singleton_member(nodes::lateral_relations(input_rel)[1].cast())?;
+                let top_id = bms_singleton_member(unsafe {
+                    sift_pg_base::pg::borrow::PgSet::from_raw(nodes::lateral_relations(input_rel)[1].cast())
+                })?;
                 let top_rel = catalog::base_rel(root, top_id as u64)?;
                 (catalog::adjust_appendrel(root, crate::pg::node_ptr(e), input_rel, top_rel)?) as usize as u64
             };

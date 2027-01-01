@@ -245,7 +245,9 @@ pub unsafe extern "C" fn sift_keymap_collect_begin(m: *mut CSiftKeyMap) {
             }
             let cx =
                 planner::mem_allocset_create(sift_pg_base::pg::McxtRef::from_raw(km.cx), c"sift scope pair codes")?;
-            km.pending = sift_cdict_create(cx.cast()).cast();
+            km.pending =
+                sift_cdict_create(<sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast()))
+                    .cast();
             Ok(())
         });
     }
@@ -299,7 +301,9 @@ fn km_code_bytes(m: &mut CSiftKeyMap, s: *const c_char, len: u32) -> Result<i64,
                 let id = intern_bytes(m.pending.cast(), s, len)?;
                 c = -1 - i64::from(id);
             } else if c < 0 && m.write {
-                let one = sift_cdict_create(cur_mcxt());
+                let one = sift_cdict_create(<sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(
+                    cur_mcxt().cast(),
+                ));
                 intern_bytes(one, s, len)?;
                 let mut nc = 0u32;
                 km_intern_batch(m, one.cast(), &mut nc)?;
@@ -314,7 +318,10 @@ fn km_code_bytes(m: &mut CSiftKeyMap, s: *const c_char, len: u32) -> Result<i64,
                 )?;
             }
             if m.extra.is_null() {
-                m.extra = sift_cdict_create(m.extra_cx).cast();
+                m.extra = sift_cdict_create(<sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(
+                    m.extra_cx.cast(),
+                ))
+                .cast();
             }
             let id = intern_bytes(m.extra.cast(), s, len)?;
             c = -1 - i64::from(id);

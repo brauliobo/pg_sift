@@ -424,7 +424,7 @@ pub fn add_rows_paths_impl(
         return Ok(());
     }
     let p1 = nodes::planner_relations(root.cast());
-    if bms_membership(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(p1[1])) == 2 {
+    if bms_membership(unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(crate::pg::u64_ptr(p1[1])) }) == 2 {
         let join = if b(3) { catalog::join_rel(root, crate::pg::node_ptr(p1[2]))? } else { input_rel };
         if !join.is_null() && ((nodes::relation(join.cast())[0] >> 16) & 0xFF) as u32 == RELOPT_JOINREL {
             let cut = join_cut_rels(u64_pm(root), u64_pm(output_rel))?;
@@ -437,9 +437,11 @@ pub fn add_rows_paths_impl(
         }
         return Ok(());
     }
-    let rel =
-        catalog::base_rel(root, bms_singleton_member(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(p1[1]))? as u64)?
-            .cast::<sift_abi::HostRelOptInfo>();
+    let rel = catalog::base_rel(
+        root,
+        bms_singleton_member(unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(crate::pg::u64_ptr(p1[1])) })? as u64,
+    )?
+    .cast::<sift_abi::HostRelOptInfo>();
     if unsafe { rel.cast::<sift_pg_sys::pg::RelOptInfo>().as_ref() }.is_some_and(projection_scan_offered) {
         return Ok(());
     }

@@ -184,7 +184,13 @@ fn rows_out_ext(
             let relid = nodes::rte(catalog::planner_rte(rel0[0] & 0xFFFF, ap.root.cast())?)[1];
             let named = crate::pg::node_ptr(copy_object(ag)?);
             let vnos = throwing::varnos(ap.root.cast(), ag, u64::MAX)?;
-            let desc = if !bms_is_subset(vnos.cast(), crate::pg::u64_ptr::<sift_abi::PgBitmapset>(rel0[1]))? {
+            let (vnos_set, rel_set) = unsafe {
+                (
+                    sift_pg_base::pg::borrow::PgSet::from_raw(vnos.cast()),
+                    sift_pg_base::pg::borrow::PgSet::from_raw(crate::pg::u64_ptr(rel0[1])),
+                )
+            };
+            let desc = if !bms_is_subset(vnos_set, rel_set)? {
                 {
                     use sift_pg_base::pg::borrow::PgRef;
                     let root = unsafe { PgRef::from_raw(ap.root.cast()) }
@@ -328,9 +334,13 @@ fn fact_present_expr(ap: &CAggPlan, oj: u32) -> Result<u64, SiftError> {
         let s0 = nodes::special_join(crate::plan::join::pg::u64_p(sj));
         let sj_oj = s0[0] as u32;
         let sj_jt = s0[0] >> 32;
-        if sj_oj == oj
-            && (bms_is_member(relid as i32, crate::pg::u64_ptr::<sift_abi::PgBitmapset>(s0[2]))?
-                || (sj_jt == 2 && bms_is_member(relid as i32, crate::pg::u64_ptr::<sift_abi::PgBitmapset>(s0[1]))?))
+        let (s2_set, s1_set) = unsafe {
+            (
+                sift_pg_base::pg::borrow::PgSet::from_raw(crate::pg::u64_ptr(s0[2])),
+                sift_pg_base::pg::borrow::PgSet::from_raw(crate::pg::u64_ptr(s0[1])),
+            )
+        };
+        if sj_oj == oj && (bms_is_member(relid as i32, s2_set)? || (sj_jt == 2 && bms_is_member(relid as i32, s1_set)?))
         {
             let strict = if sj_jt == 1 {
                 throwing::nonnullable(join_quals_for_oj(PgPtr::new(jt), sj_oj)?)?
@@ -391,7 +401,10 @@ fn ph_ext(ap_opt: Option<&CAggPlan>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u
                     list_ptrs(crate::pg::u64_const::<sift_abi::PgNode>(nodes::planner_relations(ap.root.cast())[3]))
                 {
                     let s0 = nodes::special_join(crate::plan::join::pg::u64_p(sj));
-                    if (s0[0] >> 32) == 1 && bms_is_member(erelid, crate::pg::u64_ptr::<sift_abi::PgBitmapset>(s0[2]))?
+                    if (s0[0] >> 32) == 1
+                        && bms_is_member(erelid, unsafe {
+                            sift_pg_base::pg::borrow::PgSet::from_raw(crate::pg::u64_ptr(s0[2]))
+                        })?
                     {
                         elem_oj = s0[0] as u32;
                         break;

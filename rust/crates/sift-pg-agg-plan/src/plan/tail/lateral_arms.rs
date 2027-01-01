@@ -348,7 +348,9 @@ fn lu_ext_dispatch(
         }
         213 => {
             for ec in list_ptrs(read::planner_classes(a).cast()) {
-                if bms_is_member(b as i32, nodes::class_relids(ec)[0].cast())? {
+                if bms_is_member(b as i32, unsafe {
+                    sift_pg_base::pg::borrow::PgSet::from_raw(nodes::class_relids(ec)[0].cast())
+                })? {
                     for em in
                         list_ptrs(crate::pg::u64_const::<sift_abi::PgNode>(nodes::equivalence_class(u64_p(ec))[3]))
                     {

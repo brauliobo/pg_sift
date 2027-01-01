@@ -295,7 +295,16 @@ pub fn stream_null_keys(
     pipe: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     let cb = unsafe { sift_ap_s1_cb(4) };
-    unsafe { sift_star_radix_stream_nulls(nulls, cx, shape, dim as i32, cb, pipe) }
+    unsafe {
+        sift_star_radix_stream_nulls(
+            nulls,
+            <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx.cast()),
+            shape,
+            dim as i32,
+            cb,
+            pipe,
+        )
+    }
 }
 pub fn star_intersect_pushes(
     a0: *mut sift_abi::PgNode,
@@ -455,7 +464,7 @@ pub fn budget_room(a0: *mut sift_abi::PgNode, a1: u64) -> Result<u64, SiftError>
     Ok(crate::plan::host::inlines::sift_agg_budget_room(a0, a1))
 }
 pub fn star_intersect_empty(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe { sift_star_intersect_empty(a0.cast()) }))
+    Ok(u64::from(unsafe { sift_star_intersect_empty(&*a0.cast()) }))
 }
 pub fn found_column(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     invoke::found_column(a0, a1)?;

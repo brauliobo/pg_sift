@@ -224,7 +224,9 @@ fn lp_ext_dispatch(
                 let te_u = u64_p(te);
                 let t = nodes::target_entry(te_u);
                 let rn = t[1] as i64 as i32;
-                let kept_col = all || (!read.is_null() && bms_is_member(rn, read.cast())?);
+                let kept_col = all
+                    || (!read.is_null()
+                        && bms_is_member(rn, unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(read.cast()) })?);
                 if (t[2] >> 32) != 0 || kept_col || throwing::sublink(crate::pg::node_ptr(t[0]))? != 0 {
                     kept = lappend(kept.cast(), te_u)?.cast();
                 }

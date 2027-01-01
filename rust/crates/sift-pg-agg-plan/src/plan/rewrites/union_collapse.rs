@@ -302,8 +302,9 @@ impl UnionCollapseHost for PlIrHost {
         )?;
         if cq.may_raise {
             let relids = throwing::local_varnos(q.cast())?;
-            cq.at_join = bms_membership(relids.cast()) == 2;
-            cq.has_fact_rel = bms_is_member(fact_rti as i32, relids.cast())?;
+            let relids_set = unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(relids.cast()) };
+            cq.at_join = bms_membership(relids_set) == 2;
+            cq.has_fact_rel = bms_is_member(fact_rti as i32, relids_set)?;
             if !cq.at_join {
                 cq.raises_at_join_ok = true;
             } else if inner_sources_all {
@@ -329,8 +330,10 @@ impl UnionCollapseHost for PlIrHost {
                 )?
             {
                 let r = throwing::local_varnos(read::sublink_test(q).cast())?;
-                cq.is_fact_membership_sublink =
-                    bms_membership(r.cast()) == 1 && bms_singleton_member(r.cast())? == fact_rti as i32;
+                cq.is_fact_membership_sublink = {
+                    let r_set = unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(r.cast()) };
+                    bms_membership(r_set) == 1 && bms_singleton_member(r_set)? == fact_rti as i32
+                };
                 bms_free(r)?;
             }
         }

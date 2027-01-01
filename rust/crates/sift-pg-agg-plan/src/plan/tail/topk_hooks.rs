@@ -250,7 +250,11 @@ fn constant_for(rel: PgPtr, pk: PgPtr, rti: u32) -> Result<bool, SiftError> {
         let e = nodes::member(em);
         let x = throwing::strip_relabel(crate::pg::node_ptr(e[0]))?;
         let xt = tag_of(x);
-        if xt == TAG_CONST && bms_is_member(rti as i32, crate::pg::u64_ptr::<sift_abi::PgBitmapset>(e[3]))? {
+        if xt == TAG_CONST
+            && bms_is_member(rti as i32, unsafe {
+                sift_pg_base::pg::borrow::PgSet::from_raw(crate::pg::u64_ptr(e[3]))
+            })?
+        {
             return Ok(true);
         }
         if xt == TAG_VAR {

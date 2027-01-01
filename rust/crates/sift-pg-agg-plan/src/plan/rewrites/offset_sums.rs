@@ -92,7 +92,14 @@ fn rw_ext_dispatch(
                 let rel = nodes::simple_rel(a_p, b);
                 let ok = !rel.is_null() && ((nodes::relation(rel.cast())[0] >> 24) & 0xFF) == 0;
                 let baserels = read::planner_baserels(a_p);
-                out = [u64::from(ok), (rel) as usize as u64, u64::from(bms_membership(baserels.cast()) == 1), 0];
+                out = [
+                    u64::from(ok),
+                    (rel) as usize as u64,
+                    u64::from(
+                        bms_membership(unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(baserels.cast()) }) == 1,
+                    ),
+                    0,
+                ];
             }
             1 => {
                 let p0 = nodes::planner(a_p.cast());
@@ -186,7 +193,9 @@ fn rw_ext_dispatch(
                 let pushed = ((r[1] >> 1) & 1) != 0;
                 let ok = !pushed
                     && !bms_is_empty(r[2])
-                    && !bms_is_member(b as i32, crate::pg::u64_ptr::<sift_abi::PgBitmapset>(r[2]))?
+                    && !bms_is_member(b as i32, unsafe {
+                        sift_pg_base::pg::borrow::PgSet::from_raw(crate::pg::u64_ptr(r[2]))
+                    })?
                     && tag_of(crate::pg::node_ptr(r[0])) == TAG_OPER_EXPR;
                 out = [u64::from(ok), r[0], 0, 0];
             } else if b == 0 {

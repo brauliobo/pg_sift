@@ -205,7 +205,11 @@ impl GraceJoin {
         f.bits = if self.jtype == SGJ_INNER || self.jtype == SGJ_RIGHT {
             ptr::null_mut()
         } else {
-            unsafe { sift_agg2_gj_bits_open(self.cx) }?
+            unsafe {
+                sift_agg2_gj_bits_open(<sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(
+                    self.cx.cast(),
+                ))
+            }?
         };
         f.step = GjStep::ChunkLoad;
         Ok(())

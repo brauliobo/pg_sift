@@ -521,7 +521,7 @@ pub unsafe extern "C" fn sift_agg_scan_tlist(exprs: *const PgList, relid: u32, e
                     return Ok(ptr::null_mut());
                 }
                 if plain_var {
-                    if bms_is_member(bit, seen_vars.cast())? {
+                    if bms_is_member(bit, sift_pg_base::pg::borrow::PgSet::from_raw(seen_vars.cast()))? {
                         continue;
                     }
                     seen_vars = bms_add_member(seen_vars.cast(), bit)?.cast();

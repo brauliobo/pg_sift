@@ -296,12 +296,14 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 48 => a.action = unsafe { pg_try_call(|| u64::from(sift_agg_json_text_unambiguous(p0.cast()))) }?,
                 49 => {
                     a.action =
-                        unsafe { pg_try_call(|| u64::from(sift_agg_elems_rte(p0.cast(), p1.cast(), p2.cast()))) }?
+                        unsafe { pg_try_call(|| u64::from(sift_agg_elems_rte(p0.cast(), p1.cast(), &mut *p2.cast()))) }?
                 }
                 50 => {
                     let k = a.kind as i32;
                     a.action = unsafe {
-                        pg_try_call(|| u64::from(sift_agg_elems_seed(p0.cast(), p1.cast(), p2.cast(), k, p3.cast())))
+                        pg_try_call(|| {
+                            u64::from(sift_agg_elems_seed(&*p0.cast(), &mut *p1.cast(), p2.cast(), k, p3.cast()))
+                        })
                     }?;
                 }
                 51 => a.action = u64::from(unsafe { table_elems_seed(p0.cast(), p1.cast(), p2.cast(), p3.cast()) }?),
