@@ -24,6 +24,6 @@ crate::agg_plan_hooks! {
     #[cfg(feature = "testing")] [unsafe extern "C" ] unsafe fn sift_mem_assert_within(t_ptr: *mut sift_abi::HostMemTracker);
     [unsafe ] unsafe fn core_tranche_new(name: *const core::ffi::c_char) -> core::ffi::c_int;
     [unsafe ] unsafe fn core_tranche_register(tranche: core::ffi::c_int, name: *const core::ffi::c_char);
-    [unsafe ] unsafe fn dsm_try(name: &core::ffi::CStr, size: usize, init: sift_pg_base::pg::shmem::SiftDsmInitFn) -> Result<*mut u8, sift_host::SiftError>;
+    [unsafe ] unsafe fn dsm_try(name: &core::ffi::CStr, size: usize, init: sift_pg_base::pg::shmem::SiftDsmInitFn) -> Result<*mut core::ffi::c_void, sift_host::SiftError>;
 }
 pub use sift_pg_core::sys::crt::qual_pipeline::pg_list;
