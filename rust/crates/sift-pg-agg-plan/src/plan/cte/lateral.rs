@@ -461,7 +461,14 @@ impl PgAstHost for LatHost {
                 let rls = checks::rte_has_rls(PgPtr::new(b_ptr), PgPtr::new(arg(0)))? != 0;
                 if !rls {
                     let mut ur = join::CSiftAggElemRte::default();
-                    let valid = jsonb::unnest_rte_function_inner(arg(1).cast(), arg(2).cast(), &mut ur)?;
+                    // SAFETY: the lateral pass supplies a live range function and its input.
+                    let valid = unsafe {
+                        jsonb::unnest_rte_function_inner(
+                            sift_pg_base::pg::planner::live(arg(1))?,
+                            sift_pg_base::pg::borrow::PgRef::from_raw(arg(2).cast()),
+                            &mut ur,
+                        )?
+                    };
                     if valid {
                         let l2 = p_list_of(&[
                             PgPtr::new(read::query_target_list(a_ptr)),
