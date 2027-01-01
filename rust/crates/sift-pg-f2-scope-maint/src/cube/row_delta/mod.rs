@@ -206,8 +206,7 @@ impl Delta {
 }
 unsafe fn dset_has(st: &SiftKeySubStateC, month: i32, d: u32, id: i64) -> bool {
     unsafe {
-        let cube =
-            if month == SIFT_SCOPE_NO_MONTH { Some(&st.all) } else { sift_smonth_find(&st.months, month).as_ref() };
+        let cube = if month == SIFT_SCOPE_NO_MONTH { Some(&st.all) } else { sift_smonth_find(&st.months, month) };
         cube.is_some_and(|c| sift_scube_dset_ids(c, d).binary_search(&id).is_ok())
     }
 }

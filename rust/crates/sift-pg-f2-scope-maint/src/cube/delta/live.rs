@@ -47,20 +47,14 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                     return st.map(|()| false);
                 }
                 if ok {
-                    let ex = if qr.month == SIFT_SCOPE_NO_MONTH {
-                        (&raw const ea)
-                    } else {
-                        sift_smonth_find(&raw const em, qr.month)
-                    };
+                    let ex = if qr.month == SIFT_SCOPE_NO_MONTH { Some(&ea) } else { sift_smonth_find(&em, qr.month) };
                     let mut mst: Result<(), sift_host::SiftError> = Ok(());
-                    if !ex.is_null() {
-                        if (&*ex).row_count > 0 {
-                            if have {
-                                mst = scube_merge_inner(&mut *out, &*ex);
-                            } else {
-                                mst = sift_scube_copy(&*ex).map(|copy| *out = copy);
-                                have = true;
-                            }
+                    if let Some(ex) = ex.filter(|e| e.row_count > 0) {
+                        if have {
+                            mst = scube_merge_inner(&mut *out, ex);
+                        } else {
+                            mst = sift_scube_copy(ex).map(|copy| *out = copy);
+                            have = true;
                         }
                     }
                     sift_scube_free(&raw mut ea);

@@ -58,8 +58,7 @@ fn apply_month_table_repair(
     fix_time: bool,
 ) {
     for de in unsafe { opt_slice_mut(dr.e, dr.n as usize) } {
-        let rm = unsafe { sift_smonth_find(src, de.month_id) };
-        if let Some(rm) = unsafe { rm.as_ref() } {
+        if let Some(rm) = unsafe { sift_smonth_find(src, de.month_id) } {
             apply_cube_meas_repair(&mut de.cube, rm, nmeas, loss, fix_time);
         }
     }

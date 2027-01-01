@@ -208,11 +208,7 @@ pub(super) fn check_month_utc_safe(
 
 #[inline]
 fn smonth_find_at(tables: &[SiftScopeMonthTableC], mi: usize, mo: i32) -> Option<&SiftScopeCubeAccC> {
-    if tables.is_empty() {
-        None
-    } else {
-        unsafe { crate::f2::cube::cube::sift_smonth_find(&raw const tables[mi], mo).as_ref() }
-    }
+    if tables.is_empty() { None } else { unsafe { crate::f2::cube::cube::sift_smonth_find(&tables[mi], mo) } }
 }
 
 pub(crate) unsafe fn read_member<F>(

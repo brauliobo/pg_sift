@@ -544,3 +544,29 @@ fn spilled_nodes_need_exclusion_state_only_for_exclusion_blocks() {
     let err = unsafe { read_spill_node_days(section, &node, &mut days, None) }.unwrap_err();
     assert_eq!(err.status(), sift_abi::SiftStatus::ErrInvariant);
 }
+
+#[test]
+fn month_lookup_preserves_indexed_entry_positions() {
+    use sift_pg_f2_scope_maint::cube::abi::{SiftScopeMonthEntryC, SiftScopeMonthTableC};
+    use sift_pg_f2_scope_maint::cube::{cube::sift_smonth_find, dim::sift_idix_note};
+
+    let mut entries = [9, 1, -7].map(|month_id| SiftScopeMonthEntryC { month_id, cube: Default::default() });
+    let mut index = [0u32; 8];
+    let table = SiftScopeMonthTableC {
+        n: 3,
+        cap: 3,
+        unsorted: true,
+        ht: index.as_mut_ptr(),
+        ht_cap: 8,
+        e: entries.as_mut_ptr(),
+        ..Default::default()
+    };
+    for slot in 0..table.n {
+        unsafe { sift_idix_note(&mut index, table.ht_cap, table.e.cast(), size_of::<SiftScopeMonthEntryC>(), slot) };
+    }
+    for (i, month) in [9, 1, -7].into_iter().enumerate() {
+        let hit = unsafe { sift_smonth_find(&table, month) };
+        assert!(core::ptr::eq(hit.unwrap(), &entries[i].cube));
+    }
+    assert!(unsafe { sift_smonth_find(&table, 17) }.is_none());
+}

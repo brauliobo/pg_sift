@@ -242,7 +242,7 @@ unsafe extern "C" fn sift_test_months(n: i32) -> bool {
     let mut months = SiftScopeMonthTableC::default();
     unsafe {
         rs_void(|| (0..n).try_for_each(|i| sift_rs_f2a_smonth_get(&mut months, i, one_measure()).map(|_| ())));
-        let found = (0..n).all(|i| !sift_smonth_find(&months, i).is_null());
+        let found = (0..n).all(|i| sift_smonth_find(&months, i).is_some());
         sift_smonth_free(&mut months);
         found
     }

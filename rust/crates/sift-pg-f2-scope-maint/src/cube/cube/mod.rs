@@ -6,8 +6,8 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::common::SIFT_AGG_USECS_PER_DAY;
 use crate::f2::cube::dim::{
-    dim_limit_of, sdim_sub_checked, sift_idix_search, sift_scube_drop_dim_bins, sift_scube_shape_dim_note,
-    sift_sdim_group_for, sift_sdim_merge, sift_sdim_overflow, sift_sdim_release, sift_sdim_search, sift_sdim_sort,
+    dim_limit_of, sdim_sub_checked, sift_scube_drop_dim_bins, sift_scube_shape_dim_note, sift_sdim_group_for,
+    sift_sdim_merge, sift_sdim_overflow, sift_sdim_release, sift_sdim_search, sift_sdim_sort,
 };
 use crate::f2::cube::extrema::{
     dim_rec, i128_from_a8, i128_to_a8, leaf_add_val, leaf_at, leaf_bin_sub, leaf_flags, leaf_merge, mm_and, mm_andnot,

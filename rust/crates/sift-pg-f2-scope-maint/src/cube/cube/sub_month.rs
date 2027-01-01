@@ -230,11 +230,13 @@ pub unsafe fn sift_rs_f2a_smonth_get(
             }
         }
         let esz = size_of::<SiftScopeMonthEntryC>();
-        let (found, mut at) = crate::f2::cube::topk::IdixTable::from_months(tr).lookup(month_id);
-        if found {
-            tr.last = at;
-            return Ok(&mut sift_pg_base::guard::opt_slice_mut(tr.e, tr.n as usize)[at as usize].cube);
-        }
+        let mut at = match tr.locate(month_id) {
+            Ok(slot) => {
+                tr.last = slot as u32;
+                return Ok(&mut (*tr.e.add(slot)).cube);
+            }
+            Err(slot) => slot as u32,
+        };
         if tr.n == tr.cap {
             let old = (tr.cap as usize) * esz;
             tr.cap = if tr.cap == 0 { 1 } else { tr.cap * 2 };
@@ -257,18 +259,33 @@ pub unsafe fn sift_rs_f2a_smonth_get(
     }
 }
 pub(crate) use self::sift_rs_f2a_smonth_get as smonth_get_inner;
-pub unsafe fn sift_smonth_find(t: *const SiftScopeMonthTableC, month_id: i32) -> *const SiftScopeCubeAccC {
-    unsafe {
-        let t_ref = &*t;
-        sift_smonth_sort(t);
-        let mut found = false;
-        let at = sift_idix_search(t_ref.e.cast(), size_of::<SiftScopeMonthEntryC>(), t_ref.n, month_id, &mut found);
-        if found {
-            ptr::addr_of!(sift_pg_base::guard::opt_slice(t_ref.e, t_ref.n as usize)[at as usize].cube)
+impl SiftScopeMonthTableC {
+    unsafe fn locate(&self, month: i32) -> Result<usize, usize> {
+        if self.unsorted {
+            let index = unsafe { sift_pg_base::guard::opt_slice(self.ht, self.ht_cap as usize) };
+            let slot = unsafe {
+                crate::cube::dim::sift_idix_find(
+                    index,
+                    self.ht_cap,
+                    self.e.cast(),
+                    size_of::<SiftScopeMonthEntryC>(),
+                    month,
+                )
+            };
+            usize::try_from(slot).map_err(|_| self.n as usize)
         } else {
-            ptr::null()
+            let entries = unsafe { sift_pg_base::guard::opt_slice(self.e, self.n as usize) };
+            entries.binary_search_by_key(&month, |e| e.month_id)
         }
     }
+    pub(crate) unsafe fn find_mut(&mut self, month: i32) -> Option<&mut SiftScopeCubeAccC> {
+        let at = unsafe { self.locate(month) }.ok()?;
+        Some(unsafe { &mut (*self.e.add(at)).cube })
+    }
+}
+pub unsafe fn sift_smonth_find(t: &SiftScopeMonthTableC, month_id: i32) -> Option<&SiftScopeCubeAccC> {
+    let at = unsafe { t.locate(month_id) }.ok()?;
+    Some(unsafe { &(*t.e.add(at)).cube })
 }
 
 pub unsafe fn sift_rs_f2a_smonth_add_rows(

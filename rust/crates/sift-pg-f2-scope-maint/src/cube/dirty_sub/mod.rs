@@ -11,8 +11,8 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::cube::{
     scope_month_of, scube_add_row_inner, scube_init_inner, scube_merge_inner, shape_equal_ref,
     sift_rs_f2a_scube_sub_tracked, sift_rs_f2a_smonth_add_rows, sift_rs_f2a_smonth_merge,
-    sift_rs_f2a_smonth_merge_cube, sift_scube_bytes, sift_scube_free, sift_smonth_find, sift_smonth_free,
-    sift_smonth_sort, smonth_get_inner,
+    sift_rs_f2a_smonth_merge_cube, sift_scube_bytes, sift_scube_free, sift_smonth_free, sift_smonth_sort,
+    smonth_get_inner,
 };
 use crate::f2::cube::dayblock::{
     sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_add_rows, sift_rs_f2a_sday_merge, sift_rs_f2a_sday_merge_cube,
@@ -248,11 +248,7 @@ unsafe fn sub_month_table(
         sift_smonth_sort(src);
         let mut tl = false;
         for sme in sift_pg_base::guard::opt_slice(sr.e, sr.n as usize) {
-            let dm = sift_smonth_find(dst, sme.month_id).cast_mut();
-            if dm.is_null() {
-                return Ok(false);
-            }
-            let dmr = &mut *dm;
+            let Some(dmr) = dr.find_mut(sme.month_id) else { return Ok(false) };
             if dmr.row_count < sme.cube.row_count {
                 return Ok(false);
             }
@@ -261,7 +257,7 @@ unsafe fn sub_month_table(
                 continue;
             }
             let mut mloss = SiftScopeSubLossC::default();
-            let _ = sub_cube_proj(&mut *dm, &sme.cube, &mut mloss, as_l1)?;
+            let _ = sub_cube_proj(dmr, &sme.cube, &mut mloss, as_l1)?;
             loss_or(loss, &mloss);
             if mloss.time_lost {
                 tl = true;
