@@ -4,6 +4,7 @@ use crate::core::batch_copy::sift_rs_cbatch_add_scoped_rows;
 use crate::host::{sift_rs_r3_sw_finish, sift_rs_r3_sw_write};
 use crate::leaf::helpers::cpg_out;
 use crate::leaf::pg;
+use crate::seg::probe::SegmentHeapProbe;
 use crate::seg::{DictLookC, SiftColSegmentC};
 use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_char, c_int, c_void};
@@ -70,7 +71,9 @@ pub unsafe extern "C" fn sift_rs_b1_cb_void(id: u32, a: *mut c_void, b: *mut c_v
                 });
             }
             _ => {
-                pg_global::result(|| crate::seg::probe::probe_close(a.cast()));
+                pg_global::result(|| {
+                    crate::guard::take_raw_box(a.cast::<SegmentHeapProbe<'_>>()).map_or(Ok(()), |probe| probe.close())
+                });
             }
         }
     }
@@ -143,7 +146,8 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
                     if id == 6 {
                         o_u64 = u64::from(crate::seg::probe::probe_ok(s, g, i0 as c_int)?);
                     } else {
-                        o_u64 = crate::seg::probe::probe_open(s, g, i0 as c_int)? as usize as u64;
+                        o_u64 = SegmentHeapProbe::open(s, g, i0 as c_int)?
+                            .map_or(0, |probe| Box::into_raw(Box::new(probe)) as usize as u64);
                     }
                     Ok(())
                 });
@@ -152,7 +156,7 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
             _ => {
                 let mut o = false;
                 pg_global::result(|| {
-                    match crate::seg::probe::probe_key(&*a.cast::<crate::seg::probe::SegmentHeapProbe>(), u0)? {
+                    match (&*a.cast::<SegmentHeapProbe<'_>>()).key(u0)? {
                         Some(k) => {
                             c.cast::<i64>().write_unaligned(k);
                             o = true;
