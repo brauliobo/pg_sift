@@ -14,7 +14,7 @@ unsafe fn with_l2_and_psub(
     unsafe {
         let pr = &*p;
         let mut l2: SiftKeySubStateC = FromZeros::new_zeroed();
-        let lok = sift_rs_f2a_scope_load_l2_state(old, &*pr.old, pr.old_ord, &raw mut l2)?;
+        let lok = sift_rs_f2a_scope_load_l2_state(old, &*pr.old, pr.old_ord, &mut l2)?;
         if !lok {
             return Ok(());
         }

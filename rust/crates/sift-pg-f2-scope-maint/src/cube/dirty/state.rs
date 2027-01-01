@@ -265,7 +265,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
     old: &SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     ord: u32,
-    l2: *mut SiftKeySubStateC,
+    l2: &mut SiftKeySubStateC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (oldr, rr) = { (old, &*r) };
