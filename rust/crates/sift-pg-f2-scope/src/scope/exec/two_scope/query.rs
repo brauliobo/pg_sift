@@ -126,7 +126,7 @@ impl<'p> Inner<'p> {
             && !s.constant_groups
             && s.lock_k == 0
             && s.sets.count() == 0
-            && s.nfuncs == 0
+            && s.funcs.count() == 0
             && s.nbins <= 1
             && s.nderive == 0
             && s.genref.is_null()
