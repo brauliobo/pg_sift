@@ -162,6 +162,8 @@ ERROR:  sift index "g_list" segment 1 is corrupted
 DETAIL:  Header (gen 1, 5999 docs, SBs 0-16, avgdl 161.002) does not match its directory entry.
 HINT:  REINDEX INDEX public.g_list rebuilds it from the table.
 CONTEXT:  sift index "public.g_list", segment 1
+SQL statement "SELECT sift._verify_storage($1, $2)"
+PL/pgSQL function sift.verify(regclass,boolean,boolean) line 5 at PERFORM
 REINDEX INDEX g_list;
 SELECT sift._test_poke('g_list', 2, 24, 12345, 4);
  _test_poke 
@@ -174,6 +176,8 @@ ERROR:  sift index "g_list" segment 1 is corrupted
 DETAIL:  DOCMAP record of SB 0 has 12345 docs and a chunk of 292 bytes.
 HINT:  REINDEX INDEX public.g_list rebuilds it from the table.
 CONTEXT:  sift index "public.g_list", segment 1
+SQL statement "SELECT sift._verify_storage($1, $2)"
+PL/pgSQL function sift.verify(regclass,boolean,boolean) line 5 at PERFORM
 REINDEX INDEX g_list;
 SELECT sift._test_poke('g_list', 6, 4000, -1, 8);
  _test_poke 
@@ -185,6 +189,8 @@ SELECT sift.verify('g_list');
 ERROR:  sift: term blob at 36224 is malformed
 DETAIL:  LIST block postings are not strictly increasing.
 CONTEXT:  sift index "public.g_list", segment 1
+SQL statement "SELECT sift._verify_storage($1, $2)"
+PL/pgSQL function sift.verify(regclass,boolean,boolean) line 5 at PERFORM
 REINDEX INDEX g_list;
 SELECT sift.verify('g_list');
  verify 

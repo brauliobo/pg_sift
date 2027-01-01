@@ -33,6 +33,8 @@ SELECT sift.verify('av_idx');
 ERROR:  sift index "av_idx" was built with other options
 HINT:  REINDEX the index after changing k1, b or analyzer options.
 CONTEXT:  sift index "public.av_idx"
+SQL statement "SELECT sift._verify_storage($1, $2)"
+PL/pgSQL function sift.verify(regclass,boolean,boolean) line 5 at PERFORM
 SELECT sift.promote('av_idx');
  promote 
 ---------
@@ -89,6 +91,8 @@ SELECT sift.verify('av_idx');
 ERROR:  sift index "av_idx" was built with other options
 HINT:  REINDEX the index after changing k1, b or analyzer options.
 CONTEXT:  sift index "public.av_idx"
+SQL statement "SELECT sift._verify_storage($1, $2)"
+PL/pgSQL function sift.verify(regclass,boolean,boolean) line 5 at PERFORM
 REINDEX INDEX av_idx;
 SELECT count(*) FROM av WHERE body @@> 'gamma';
  count 

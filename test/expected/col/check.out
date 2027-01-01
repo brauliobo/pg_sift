@@ -167,15 +167,15 @@ SELECT raised($$ SELECT sift.col_verify('ck_col') $$);
 (1 row)
 
 SELECT raised($$ SELECT sift.verify('ck_bm') $$);
-                                           raised                                           
---------------------------------------------------------------------------------------------
- 42501: permission denied for index "ck_bm" | SQL statement " SELECT sift.verify('ck_bm') "
+                                              raised                                              
+--------------------------------------------------------------------------------------------------
+ 42501: permission denied for index "ck_bm" | SQL statement "SELECT sift._verify_storage($1, $2)"
 (1 row)
 
 SELECT raised($$ SELECT sift.verify('ck_col') $$);
-                                            raised                                            
-----------------------------------------------------------------------------------------------
- 42501: permission denied for index "ck_col" | SQL statement " SELECT sift.verify('ck_col') "
+                                              raised                                               
+---------------------------------------------------------------------------------------------------
+ 42501: permission denied for index "ck_col" | SQL statement "SELECT sift._verify_storage($1, $2)"
 (1 row)
 
 SELECT raised($$ SELECT * FROM sift.check('ck_col') $$);
