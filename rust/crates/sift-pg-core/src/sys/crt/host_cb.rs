@@ -1,44 +1,7 @@
 use crate::guard::call_host;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-
-pub type PgOpCb = unsafe extern "C" fn(
-    ctx: *mut c_void,
-    op: u32,
-    a: u64,
-    b: u64,
-    c: i64,
-    out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
-
-#[derive(Copy, Clone, Debug)]
-pub struct PgHost {
-    pub ctx: *mut c_void,
-    pub cb: PgOpCb,
-}
-
-impl PgHost {
-    #[inline]
-    pub const fn new(ctx: *mut c_void, cb: PgOpCb) -> Self {
-        Self { ctx, cb }
-    }
-    #[inline]
-    pub fn call(&self, op: u32, a: u64, b: u64, c: i64) -> Result<u64, SiftError> {
-        let mut out = 0u64;
-        call_host(|eb| unsafe { (self.cb)(self.ctx, op, a, b, c, &mut out, eb) })?;
-        Ok(out)
-    }
-    #[inline]
-    pub fn call_bool(&self, op: u32, a: u64, b: u64, c: i64) -> Result<bool, SiftError> {
-        Ok(self.call(op, a, b, c)? != 0)
-    }
-    #[inline]
-    pub fn call_i64(&self, op: u32, a: u64, b: u64, c: i64) -> Result<i64, SiftError> {
-        Ok(self.call(op, a, b, c)? as i64)
-    }
-}
 
 sift_pg_base::pg_status! {
     fn sift_agg_node_list(nodes: *const u64, count: c_int, conjunction: bool, out: *mut u64);
@@ -46,7 +9,7 @@ sift_pg_base::pg_status! {
 }
 
 #[inline]
-fn ast_result(call: impl FnOnce(*mut u64, &mut SiftErrBuf) -> SiftStatus) -> Result<u64, SiftError> {
+fn ast_result(call: impl FnOnce(&mut u64, &mut SiftErrBuf) -> SiftStatus) -> Result<u64, SiftError> {
     let mut out = 0;
     call_host(|eb| call(&mut out, eb))?;
     Ok(out)
