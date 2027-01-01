@@ -333,8 +333,9 @@ pub(super) unsafe fn rel_paths_rs(
     }
     card_apply_rel(root, rel)?;
     range_join_rows_rs(root, rel)?;
-    crate::ile::sip_plan::sip_rel_paths_impl(root.as_ptr().cast(), rel.as_ptr().cast(), rte.as_ptr().cast())?;
     unsafe {
+        use sift_pg_base::pg::planner::live;
+        crate::ile::sip_plan::sip_rel_paths_impl(live(root.as_ptr())?, live(rel.as_ptr())?, live(rte.as_ptr())?)?;
         if let (Some(root), Some(rel), Some(rte)) =
             (root, PgRef::from_raw(rel.as_ptr().cast()), PgRef::from_raw(rte.as_ptr().cast()))
         {

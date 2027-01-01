@@ -9,8 +9,8 @@ use crate::hooks::{pg_fields, sift_rs_sip_kept_share, sift_rs_sip_par_div, sift_
 use crate::ile::keys_src::base_rel_ok_impl;
 use crate::ile::leaf;
 use crate::ile::pg::{
-    MutAction, TAG_PLACEHOLDER_VAR, copy_object, get_base_type, list_append, list_append_int, list_len, list_nth,
-    node_tag, nodes_equal, pg_alloc_in, pg_globals, tree_mutate, u64_ptr,
+    MutAction, TAG_PLACEHOLDER_VAR, copy_object, get_base_type, list_append, list_append_int, node_tag, nodes_equal,
+    pg_alloc_in, pg_globals, tree_mutate, u64_ptr,
 };
 use crate::ile::safety::{rinfos_may_raise_impl, root_rte_has_rls_impl};
 use crate::ile_pg_entry;
@@ -67,23 +67,19 @@ fn has_subplans(node: PgRef<'_, Node>) -> Result<bool, SiftError> {
 fn is_single(set: PgSet<'_>) -> bool {
     set.iter().take(2).count() == 1
 }
-fn sip_scan_expr(n: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    if n.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    tree_mutate(n, false, 0, |cur| {
+fn sip_scan_expr(n: PgRef<'_, Node>) -> Result<*mut PgNode, SiftError> {
+    tree_mutate(raw(n), false, 0, |cur| {
         if node_tag(cur) == TAG_PLACEHOLDER_VAR {
             let inner = native::placeholder_ptr(cur as *mut _)?;
+            // SAFETY: the placeholder contains its planner-owned expression.
+            let Some(inner) = (unsafe { PgRef::from_raw(inner.cast()) }) else { return Ok(MutAction::Remove) };
             return Ok(MutAction::replace(sip_scan_expr(inner)?));
         }
         Ok(MutAction::Recurse)
     })
 }
-fn sip_to_fact(n: *mut PgNode, j: &SipJoin<'_>) -> Result<*mut PgNode, SiftError> {
-    if n.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    tree_mutate(n, false, 0, |cur| {
+fn sip_to_fact(n: PgRef<'_, Node>, j: &SipJoin<'_>) -> Result<*mut PgNode, SiftError> {
+    tree_mutate(raw(n), false, 0, |cur| {
         if nodes_equal(cur, raw(j.dim_key))? {
             return Ok(MutAction::replace(copy_object(raw::<_, PgNode>(j.fact_key))?));
         }
@@ -97,7 +93,7 @@ fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &Si
     let index = unsafe { PgRef::from_raw(ix.cast()) };
     let lead_att = crate::plan::pb::price::lead_heap_att_rs(index)?;
     let mut inp = source.input;
-    let slot = sip_add_key_col_impl(&mut inp, raw(j.fact_key))?;
+    let slot = sip_add_key_col_impl(&mut inp, j.fact_key)?;
     if slot < 0 {
         return Ok(false);
     }
@@ -126,7 +122,8 @@ fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &Si
     let actual_br = native::clauses_ptr(raw_list(clauses).cast())?;
     let mut read_l = list_append(ptr::null_mut(), rt_exprs.cast())?;
     read_l = list_append(read_l, actual_br)?;
-    let atts = sip_read_attrs_vec(heap.cast(), read_l, rel_relid)?;
+    // SAFETY: the table remains open while we read the freshly built list.
+    let atts = unsafe { sip_read_attrs_vec(planner::live(heap)?, PgListRef::from_raw(read_l.cast()), rel_relid)? };
     leaf::close_table(heap, NO_LOCK as u64)?;
     let mut cslots = vec![0i32; atts.len()];
     let mut cin = source.input;
@@ -236,7 +233,7 @@ fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &Si
     }
     let mut dcl: *mut PgList = ptr::null_mut();
     for clause in j.dim.baserestrictinfo().of::<sys::RestrictInfo>().filter_map(PgRef::clause) {
-        dcl = list_append(dcl, sip_scan_expr(raw(clause))?)?;
+        dcl = list_append(dcl, sip_scan_expr(clause)?)?;
     }
     let dim_cost = read::rel_read_cost_rs(j.dim)?;
     let total = scan + dim_cost + g.cpu_operator_cost * rel_rows;
@@ -338,7 +335,7 @@ fn sip_try_join(
         if bitmap(a.cast()).membership() == BMS_SINGLETON
             && native::bitmap_bool(a, 1, (i32::from(dk_att) - fl_low) as i64 as u64)?
         {
-            let on = if same_t { sip_to_fact(raw(clause), &j)? } else { raw(item) };
+            let on = if same_t { sip_to_fact(clause, &j)? } else { raw(item) };
             on_key = list_append(on_key, on)?;
         } else {
             others = list_append(others, raw(item))?;
@@ -376,23 +373,19 @@ fn sip_std_merge<'a>(
     (shipped && args.len() == 2).then_some((args.get(0)?, args.get(1)?, call))
 }
 pub(crate) fn sip_rel_paths_impl(
-    root: *mut HostPlannerInfo,
-    rel: *mut c_void,
-    rte: *mut c_void,
+    planner: Root<'_>,
+    fact: Rel<'_>,
+    rte: PgRef<'_, sys::RangeTblEntry>,
 ) -> Result<(), SiftError> {
-    if !sift_enable_agg.load(Ordering::Relaxed)
-        || crate::plan::host::client::read::rte_kind(rte) != u64::from(RTE_RELATION)
-    {
+    if !sift_enable_agg.load(Ordering::Relaxed) || rte.rtekind() != sys::RTEKind::RTE_RELATION {
         return Ok(());
     }
-    // SAFETY: the planner state and the relation are live.
-    let (planner, fact): (Root<'_>, Rel<'_>) = unsafe { (planner::live(root)?, planner::live(rel)?) };
     if planner.all_baserels().iter().take(2).count() != 2 {
         return Ok(());
     }
     if pg_globals()?.planning_without_sift_agg
         || fact.reloptkind() != sys::RelOptKind::RELOPT_BASEREL
-        || !base_rel_ok_impl(root, rel.cast())?
+        || !base_rel_ok_impl(raw(planner), raw(fact))?
         || rinfos_may_raise_impl(raw_list(fact.baserestrictinfo()))?
     {
         return Ok(());
@@ -406,7 +399,7 @@ pub unsafe extern "C" fn sift_agg_sip_rel_paths(
     _rti: u32,
     rte: *mut PgNode,
 ) {
-    ile_pg_entry!((), { sip_rel_paths_impl(root, rel.cast(), rte.cast()) })
+    ile_pg_entry!((), { unsafe { sip_rel_paths_impl(planner::live(root)?, planner::live(rel)?, planner::live(rte)?) } })
 }
 
 /// Whether the outer join that `item` belongs to keeps the rows of the relation `fact`.
@@ -473,24 +466,22 @@ fn sip_rel_paths_body(root: Root<'_>, fact: Rel<'_>) -> Result<(), SiftError> {
     Ok(())
 }
 /// The scan of `best`, with the parameters of the clause lists that its private list has at `quals`.
-unsafe fn sip_scan(
-    rel: *mut c_void,
-    best: *mut c_void,
-    tlist: *mut PgList,
-    clauses: *mut PgList,
-    methods: *const c_void,
+fn sip_scan(
+    rel: Rel<'_>,
+    best: PgRef<'_, sys::CustomPath>,
+    targets: PgListRef<'_, Node>,
+    clauses: PgListRef<'_, Node>,
+    methods: PgRef<'_, sys::CustomScanMethods>,
     quals: [usize; 2],
 ) -> Result<*mut c_void, SiftError> {
-    // SAFETY: PostgreSQL passes the relation, the path and the lists of the plan it makes.
+    let scan = planner::custom_scan(rel, best, targets, clauses, methods)?;
+    // SAFETY: the planner just created the scan with the path's private list.
     unsafe {
-        let (targets, clauses) = (PgListRef::from_raw(tlist.cast()), PgListRef::from_raw(clauses.cast()));
-        let scan =
-            planner::custom_scan(planner::live(rel)?, planner::live(best)?, targets, clauses, planner::live(methods)?)?;
-        let private = (*scan).custom_private.cast();
-        if list_len(private) as usize > quals[0].max(quals[1]) {
+        let private = PgListRef::<Node>::from_raw((*scan).custom_private);
+        if private.len() > quals[0].max(quals[1]) {
             let mut params = ptr::null_mut::<PgNode>();
             for item in quals {
-                collect_params_impl(PgRef::from_raw((list_nth(private, item as i32)).cast()), &mut |v| {
+                collect_params_impl(private.get(item), &mut |v| {
                     params = crate::plan::bridge::pg::lappend(params, v.as_ptr() as u64)?;
                     Ok(())
                 })?;
@@ -510,7 +501,16 @@ pub unsafe extern "C" fn sift_agg_sip_plan_init(
     priv_b: c_int,
 ) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
-        unsafe { sip_scan(rel, best, tlist, clauses, methods, [priv_a, priv_b].map(|item| item as usize)) }
+        unsafe {
+            sip_scan(
+                planner::live(rel)?,
+                planner::live(best)?,
+                PgListRef::from_raw(tlist.cast()),
+                PgListRef::from_raw(clauses.cast()),
+                planner::live(methods)?,
+                [priv_a, priv_b].map(|item| item as usize),
+            )
+        }
     })
 }
 #[unsafe(no_mangle)]
@@ -525,20 +525,28 @@ pub unsafe extern "C" fn sift_agg_sip_plan_path(
     ile_pg_entry!(ptr::null_mut(), {
         // SAFETY: PostgreSQL passes its planner state and the path that `sip_path` made.
         unsafe {
-            planner::add_plan_relations(planner::live(root)?, planner::live(best)?)?;
+            let path = planner::live(best)?;
+            planner::add_plan_relations(planner::live(root)?, path)?;
             let quals = [SIFT_SIP_PRIV_FACT_QUALS as usize, SIFT_SIP_PRIV_DIM_QUALS as usize];
-            sip_scan(rel, best, tlist, clauses, (&raw const sift_agg_sip_plan_methods).cast(), quals)
+            sip_scan(
+                planner::live(rel)?,
+                path,
+                PgListRef::from_raw(tlist.cast()),
+                PgListRef::from_raw(clauses.cast()),
+                planner::live(&raw const sift_agg_sip_plan_methods)?,
+                quals,
+            )
         }
     })
 }
-pub(super) fn sip_read_attrs_vec(
-    heap: *mut sift_abi::HostRel,
-    exprs: *const PgList,
+fn sip_read_attrs_vec(
+    heap: PgRef<'_, sift_abi::HostRel>,
+    exprs: PgListRef<'_, Node>,
     relid: u32,
 ) -> Result<Vec<i16>, SiftError> {
     let fl_low = native::constants_raw()?[0] as i64 as i32;
-    let attrs = native::attributes_ptr(exprs as *mut _, u64::from(relid), ptr::null_mut())?;
-    let rw = native::close_raw(4, heap, 0)?;
+    let attrs = native::attributes_ptr(exprs.as_ptr().cast(), u64::from(relid), ptr::null_mut())?;
+    let rw = native::close_raw(4, heap.as_ptr(), 0)?;
     let natts = rw[1] as i32;
     let desc = rw[2];
     let whole_row = native::bitmap_bool(attrs, 1, (-fl_low) as i64 as u64)?;
@@ -551,11 +559,15 @@ pub(super) fn sip_read_attrs_vec(
     }
     Ok(out)
 }
-pub(super) fn sip_begin_attrs_vec(rel: *mut c_void, cs: *const c_void) -> Result<Vec<i16>, SiftError> {
-    let csw = native::custom_state_raw(cs as *mut PgNode, 2, ptr::null_mut())?;
+pub(super) fn sip_begin_attrs_vec(
+    rel: PgRef<'_, sift_abi::HostRel>,
+    cs: PgRef<'_, sys::CustomScan>,
+) -> Result<Vec<i16>, SiftError> {
+    let csw = native::custom_state_raw(raw(cs), 2, ptr::null_mut())?;
     let mut exprs = list_append(ptr::null_mut(), u64_ptr(csw[0]))?;
     exprs = list_append(exprs, u64_ptr(csw[1]))?;
-    sip_read_attrs_vec(rel.cast(), exprs, csw[2] as u32)
+    // SAFETY: exprs is the list of the scan targets and quals built above.
+    sip_read_attrs_vec(rel, unsafe { PgListRef::from_raw(exprs.cast()) }, csw[2] as u32)
 }
 pub unsafe extern "C" fn sift_agg_sip_read_attrs(
     heap: *mut sift_abi::HostRel,
@@ -564,10 +576,12 @@ pub unsafe extern "C" fn sift_agg_sip_read_attrs(
     atts: *mut i16,
 ) -> c_int {
     ile_pg_entry!(0, {
-        let out = sip_read_attrs_vec(heap, exprs, relid)?;
-        // SAFETY: C caller provides `atts` with room for at least `natts` elements.
-        unsafe { guard::opt_slice_mut(atts, out.len()).copy_from_slice(&out) };
-        Ok(out.len() as c_int)
+        // SAFETY: C supplies the open heap, expression list and room for all attributes.
+        unsafe {
+            let out = sip_read_attrs_vec(planner::live(heap)?, PgListRef::from_raw(exprs.cast()), relid)?;
+            guard::opt_slice_mut(atts, out.len()).copy_from_slice(&out);
+            Ok(out.len() as c_int)
+        }
     })
 }
 pub unsafe extern "C" fn sift_agg_sip_begin_attrs(
@@ -579,13 +593,14 @@ pub unsafe extern "C" fn sift_agg_sip_begin_attrs(
     fnull: *mut *mut bool,
 ) {
     ile_pg_entry!((), {
-        let out = sip_begin_attrs_vec(rel, cs)?;
-        let na = out.len();
-        let a_ptr = pg_alloc_in(ptr::null_mut(), na.max(1) * mem::size_of::<i16>(), false)?.cast::<i16>();
-        let fv = pg_alloc_in(ptr::null_mut(), na.max(1) * mem::size_of::<usize>(), false)?.cast::<usize>();
-        let fn_p = pg_alloc_in(ptr::null_mut(), na.max(1) * mem::size_of::<bool>(), false)?.cast::<bool>();
-        // SAFETY: `a_ptr` has room for `na` elements; C caller provides writable output pointers.
+        // SAFETY: C supplies the current relation, scan and writable output slots.
         unsafe {
+            let out = sip_begin_attrs_vec(planner::live(rel)?, planner::live(cs)?)?;
+            let na = out.len();
+            let a_ptr = pg_alloc_in(ptr::null_mut(), na.max(1) * mem::size_of::<i16>(), false)?.cast::<i16>();
+            let fv = pg_alloc_in(ptr::null_mut(), na.max(1) * mem::size_of::<usize>(), false)?.cast::<usize>();
+            let fn_p = pg_alloc_in(ptr::null_mut(), na.max(1) * mem::size_of::<bool>(), false)?.cast::<bool>();
+
             guard::opt_slice_mut(a_ptr, na).copy_from_slice(&out);
             *attnos = a_ptr;
             *nattrs = na as c_int;
@@ -595,9 +610,8 @@ pub unsafe extern "C" fn sift_agg_sip_begin_attrs(
         Ok(())
     })
 }
-pub fn sip_add_key_col_impl(inp: *mut SiftAggInputC, v: *const PgNode) -> Result<c_int, SiftError> {
-    let vt = pg_fields::var_type(v.cast()) as u32;
-    let t = get_base_type(vt)?;
+pub(super) fn sip_add_key_col_impl(inp: &mut SiftAggInputC, v: PgRef<'_, sys::Var>) -> Result<c_int, SiftError> {
+    let t = get_base_type(v.vartype())?;
     let sub = if t == TEXTOID || t == VARCHAROID {
         1
     } else if t == UUIDOID {
@@ -605,7 +619,10 @@ pub fn sip_add_key_col_impl(inp: *mut SiftAggInputC, v: *const PgNode) -> Result
     } else {
         0
     };
-    Ok(native::bind(sub, inp.cast(), v.cast_mut(), 0, 0, ptr::null_mut(), ptr::null_mut())? as i64 as i32)
+    Ok(
+        native::bind(sub, ptr::from_mut(inp).cast(), raw::<_, PgNode>(v), 0, 0, ptr::null_mut(), ptr::null_mut())?
+            as i64 as i32,
+    )
 }
 pub(super) fn sip_covered_slice(
     inp: &mut SiftAggInputC,
@@ -618,7 +635,8 @@ pub(super) fn sip_covered_slice(
     for (slot, &att) in slots.iter_mut().zip(atts.iter()) {
         let aw = native::atttype_raw(u64::from(heapoid), i64::from(att) as u64)?;
         let mv = native::var_ptr(u64::from(relid), i64::from(att) as u64, aw[0], aw[1], aw[2], 0)?;
-        let s = sip_add_key_col_impl(&mut with, mv)?;
+        // SAFETY: makeVar returned the attribute just requested.
+        let s = sip_add_key_col_impl(&mut with, unsafe { planner::live(mv)? })?;
         *slot = s;
         if s < 0 {
             return Ok(false);
