@@ -211,7 +211,7 @@ unsafe fn resolve_2key_matches(
             let mut ms = [CSiftStrView::empty(); VEC_LEN];
             let mut mk = [0u8; VEC_LEN * 32 + UN_VEC_PAD];
             let mut active = [0u64; VEC_WORDS];
-            let mut mmatch = [0u32; VEC_LEN];
+            let mut mmatch = [core::mem::MaybeUninit::new(0u32); VEC_LEN];
             fill_dense_mask(&mut active, nuniq as usize);
             let dict_sv_s = opt_slice(dm.dict_sv, dn as usize);
             for j in 0..(nuniq as usize) {
@@ -249,13 +249,9 @@ unsafe fn resolve_2key_matches(
             pr.key[dd.attr_key_idx as usize] = &raw const va;
             pr.key[dd.elem_key_idx as usize] = &raw const ve;
             (&mut *u.stats).dim_probes += u64::from(nuniq);
-            sift_rs_star_probe(
-                &*dim_p,
-                &pr,
-                sift_pg_base::guard::opt_slice_mut(mmatch.as_mut_ptr().cast(), usize::from(pr.n)),
-            );
+            sift_rs_star_probe(&*dim_p, &pr, &mut mmatch[..usize::from(pr.n)]);
             has_multi |= sift_f2rs_unnest_dict_pair_finish(
-                mmatch.as_ptr(),
+                mmatch.as_ptr().cast(),
                 nuniq,
                 dim.unique_keys,
                 dim.next,

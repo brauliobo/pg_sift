@@ -10,6 +10,10 @@ use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn req_ref<'a, T>(p: *const T, what: &str) -> Result<&'a T, SiftError> {
     unsafe { p.as_ref() }.ok_or_else(|| SiftError::invalid(format!("{what}: null pointer")))
 }
+#[inline]
+pub unsafe fn req_mut<'a, T>(p: *mut T, what: &str) -> Result<&'a mut T, SiftError> {
+    unsafe { p.as_mut() }.ok_or_else(|| SiftError::invalid(format!("{what}: null pointer")))
+}
 pub unsafe fn host_regrow_in<T>(
     cxt: *mut HostMemCtx,
     buf: &mut *mut T,

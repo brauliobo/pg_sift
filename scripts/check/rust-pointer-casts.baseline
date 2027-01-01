@@ -175,7 +175,6 @@ rust/crates/sift-pg-agg-plan/src/plan/star/host/mod.rs	7
 rust/crates/sift-pg-agg-plan/src/plan/star/lazy/exec.rs	3
 rust/crates/sift-pg-agg-plan/src/plan/star/lazy/mod.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/star/leaves.rs	4
-rust/crates/sift-pg-agg-plan/src/plan/star/probe.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/tail/key_push.rs	32
 rust/crates/sift-pg-agg-plan/src/plan/tail/lateral_arms.rs	14
 rust/crates/sift-pg-agg-plan/src/plan/tail/lateral_union.rs	6

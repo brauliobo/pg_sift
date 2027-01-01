@@ -670,14 +670,9 @@ pub(crate) unsafe fn probe_1key_todo(u: &mut CUnRun, dm: &mut UnDictMapState, d:
             pr.active = active.as_ptr();
             pr.key[0] = &raw const kvec;
             (&mut *u.stats).dim_probes += cnt as u64;
-            sift_rs_star_probe(
-                &*dim_p,
-                &pr,
-                sift_pg_base::guard::opt_slice_mut(match_buf.as_mut_ptr().cast(), usize::from(pr.n)),
-            );
-            for (i, &code_u32) in batch.iter().enumerate() {
+            sift_rs_star_probe(&*dim_p, &pr, sift_pg_base::guard::opt_slice_mut(match_buf.as_mut_ptr().cast(), cnt));
+            for (&code_u32, &row) in batch.iter().zip(&match_buf) {
                 let code = code_u32 as usize;
-                let row = match_buf[i];
                 dim_row_s[code] = row;
                 dim_multi_s[code] = u8::from(!dim.unique_keys && row != 0 && dim_next_s[(row - 1) as usize] != 0);
             }

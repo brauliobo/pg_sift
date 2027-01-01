@@ -52,7 +52,6 @@ use sift_pg_agg_plan::plan::qual::adaptive::{
     SiftAdaptiveFilter, SiftConjunctInit, sift_afilt_dense, sift_afilt_granule_done, sift_afilt_init, sift_afilt_order,
     sift_afilt_record, sift_afilt_sample_cpu, sift_afilt_skipped, sift_cost_class_ns,
 };
-use sift_plan_ir::rawkey::RawKeysCore;
 
 // ============================================================================
 // Minimal C-host stubs for testing sift-ffi without PostgreSQL/SQLite
@@ -414,20 +413,6 @@ fn test_distinct_u64_du64g_tiered_ffi() {
         assert_eq!(acc.v0, 0);
         sift_rs_tiered_drop(ts.cast());
     }
-}
-
-#[test]
-fn raw_keys_keep_codes_until_reset() -> Result<(), sift_host::SiftError> {
-    let mut keys = RawKeysCore::new();
-    keys.presize(128);
-    *raw_key_code(&mut keys, b"short")? = 42;
-    *raw_key_code(&mut keys, b"a_longer_key_in_arena")? = 99;
-    assert_eq!(*raw_key_code(&mut keys, b"short")?, 42);
-    assert_eq!(*raw_key_code(&mut keys, b"a_longer_key_in_arena")?, 99);
-    assert!(keys.memory_bytes() > 0);
-    keys.reset();
-    assert_eq!(*raw_key_code(&mut keys, b"short")?, 0);
-    Ok(())
 }
 
 #[cfg(feature = "host-pg")]

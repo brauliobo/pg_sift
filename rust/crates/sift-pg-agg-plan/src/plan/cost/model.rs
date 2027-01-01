@@ -8,7 +8,6 @@ use sift_cost::card_stats::{
 };
 use sift_cost::model::{CostInputs, choose_workers, cold_share, estimate_cost};
 pub use sift_pg_agg_exec::abi::cost::SiftCostInputs;
-use sift_pg_base::pg::borrow::PgRef;
 use sift_plan_ir::PgCostParams;
 pub use sift_planner::abi_ir::SiftRsPbCostParams;
 pub unsafe fn sift_rs_agg_cold_share(pages: f64, params: *const SiftRsPbCostParams) -> f64 {
@@ -415,7 +414,7 @@ pub unsafe fn sift_card_scope_rows(s: *const SiftCardStatsView, keys: *const u64
         }
         let view = BorrowedCardStatsView::scope_only(sv);
         let ks = crate::guard::opt_slice(keys, nkeys as usize);
-        let (rows, is_exact) = card_scope_rows(PgRef::from_raw(&view), ks);
+        let (rows, is_exact) = card_scope_rows(&view, ks);
         *ex = is_exact;
         rows
     }
