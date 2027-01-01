@@ -290,9 +290,7 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
                 let r = build_rel_with_rs(index, McxtRef::from_raw(cx), layouts[i])?;
                 sc[i] = r.0.schema;
             }
-            let h0 = crate::views::ColSchemaView::from_raw(sc[0]).map_or(0, |v| v.raw.hash);
-            let h1 = crate::views::ColSchemaView::from_raw(sc[1]).map_or(0, |v| v.raw.hash);
-            let h2 = crate::views::ColSchemaView::from_raw(sc[2]).map_or(0, |v| v.raw.hash);
+            let [h0, h1, h2] = sc.map(|schema| schema.as_ref().map_or(0, |s| s.hash));
             if sift_rs_col_rekey_matches_any(h0, h1, h2, hash) {
                 return Ok(true);
             }

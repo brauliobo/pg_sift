@@ -125,7 +125,7 @@ pub unsafe fn sift_rs_test_shred(
                 crate::shred::abi::CSiftShredDoc::expand_parents(sh.group(g).ends, &mut parents);
             }
             let path = sift_pg_base::guard::cstr_or_empty(cd.name);
-            let is_map = sp_ref.groups[g].kind == SIFT_SHRED_MAP;
+            let is_map = sp_ref.groups()[g].kind == SIFT_SHRED_MAP;
             let cv = sh.col(c, n);
             for i in 0..n {
                 let key_s = if is_map {
@@ -146,7 +146,7 @@ pub unsafe fn sift_rs_test_shred(
                 )?;
             }
         }
-        for (g, gdef) in sp_ref.groups.iter().enumerate().skip(1) {
+        for (g, gdef) in sp_ref.groups().iter().enumerate().skip(1) {
             let gname = sift_pg_base::guard::cstr_or_empty(gdef.name);
             let gv = sh.group(g);
             for p in 0..gv.ends.len() {

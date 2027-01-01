@@ -1,72 +1,13 @@
-//! Borrowed boundary views over columnar schemas and shred specs/nodes.
-//!
-//! Each view validates null/length invariants once at the FFI boundary and exposes
-//! safe Rust slices (`&'a [T]`) and `Option<&'a ...>` accessors.
-
-use sift_pg_base::abi::sift_types::SiftColDef;
+//! Borrowed views of the immutable JSONB shred tree.
+use crate::host::types::{CSiftShredColDef, CSiftShredGroupDef, CSiftShredMember, CSiftShredNode, CSiftShredSpec};
 use sift_pg_base::guard::opt_slice;
-
-use crate::host::types::{
-    CSiftShredColDef, CSiftShredGroupDef, CSiftShredMember, CSiftShredNode, CSiftShredSpec, SiftColSchema,
-};
-
-/// Borrowed view over a [`SiftColSchema`] column/group descriptor.
-#[derive(Copy, Clone, Debug)]
-pub struct ColSchemaView<'a> {
-    pub raw: &'a SiftColSchema,
-    pub cols: &'a [SiftColDef],
-    pub child_off: &'a [i16],
-    pub children: &'a [i16],
-}
-
-impl<'a> ColSchemaView<'a> {
-    /// Constructs a borrowed view over `schema`.
-    #[inline]
-    pub fn from_ref(schema: &'a SiftColSchema) -> Self {
-        Self { raw: schema, cols: schema.cols(), child_off: schema.child_off(), children: schema.children() }
-    }
-
-    /// Constructs a borrowed view from a nullable raw [`SiftColSchema`] pointer.
-    ///
-    /// # Safety
-    /// If non-null, `schema` must point to a valid [`SiftColSchema`] for `'a`.
-    #[inline]
-    pub unsafe fn from_raw(schema: *const SiftColSchema) -> Option<Self> {
-        // SAFETY: caller guarantees `schema` is null or valid for `'a`.
-        unsafe { schema.as_ref() }.map(Self::from_ref)
-    }
-
-    /// Returns the column descriptor at `idx`, if in bounds.
-    #[inline]
-    pub fn col(&self, idx: usize) -> Option<&'a SiftColDef> {
-        self.cols.get(idx)
-    }
-
-    /// Returns the schema fingerprint hash.
-    #[inline]
-    pub fn hash(&self) -> u32 {
-        self.raw.hash
-    }
-
-    /// Returns the number of column groups declared in the schema.
-    #[inline]
-    pub fn ngroups(&self) -> usize {
-        self.raw.ngroups()
-    }
-
-    /// Returns the number of columns declared in the schema.
-    #[inline]
-    pub fn ncols(&self) -> usize {
-        self.cols.len()
-    }
-}
 
 /// Borrowed view over a [`CSiftShredSpec`] JSONB shred specification.
 #[derive(Copy, Clone, Debug)]
 pub struct ShredSpecView<'a> {
     pub raw: &'a CSiftShredSpec,
     pub cols: &'a [CSiftShredColDef],
-    pub groups: &'a [CSiftShredGroupDef],
+    groups: &'a [CSiftShredGroupDef],
     pub root: Option<&'a CSiftShredNode>,
     pub fingerprint: u64,
 }
@@ -76,7 +17,7 @@ impl<'a> ShredSpecView<'a> {
     ///
     /// # Safety
     /// `spec.cols` must be null or valid for `spec.ncols`, `spec.groups` for `spec.ngroups`,
-    /// and `spec.root` null or valid for `'a`.
+    /// and the group arrays and all reachable nodes must remain valid for `'a`.
     #[inline]
     pub unsafe fn from_ref(spec: &'a CSiftShredSpec) -> Self {
         Self {
@@ -91,18 +32,8 @@ impl<'a> ShredSpecView<'a> {
         }
     }
 
-    /// Constructs a borrowed view from a nullable raw [`CSiftShredSpec`] pointer.
-    ///
-    /// # Safety
-    /// If non-null, `spec` must satisfy [`Self::from_ref`].
-    #[inline]
-    pub unsafe fn from_raw(spec: *const CSiftShredSpec) -> Option<Self> {
-        if spec.is_null() {
-            None
-        } else {
-            // SAFETY: caller guarantees `spec` is valid for `'a`.
-            Some(unsafe { Self::from_ref(&*spec) })
-        }
+    pub fn groups(&self) -> &'a [CSiftShredGroupDef] {
+        self.groups
     }
 
     /// Returns the column indices belonging to group `g`, or an empty slice if out of bounds.
@@ -151,27 +82,13 @@ impl<'a> ShredNodeView<'a> {
         }
     }
 
-    /// Constructs a borrowed view from a nullable raw [`CSiftShredNode`] pointer.
-    ///
-    /// # Safety
-    /// If non-null, `node` must satisfy [`Self::from_ref`].
-    #[inline]
-    pub unsafe fn from_raw(node: *const CSiftShredNode) -> Option<Self> {
-        if node.is_null() {
-            None
-        } else {
-            // SAFETY: caller guarantees `node` is valid for `'a`.
-            Some(unsafe { Self::from_ref(&*node) })
-        }
-    }
-
     pub fn members(&self) -> &'a [CSiftShredMember] {
         self.members
     }
 
     pub fn children(&self) -> impl Iterator<Item = Self> + 'a {
         // The immutable spec owns each member's subtree.
-        self.members.iter().filter_map(|m| unsafe { Self::from_raw(m.node) })
+        self.members.iter().filter_map(|m| unsafe { m.node.as_ref().map(|node| Self::from_ref(node)) })
     }
 
     pub fn element(&self) -> Option<Self> {

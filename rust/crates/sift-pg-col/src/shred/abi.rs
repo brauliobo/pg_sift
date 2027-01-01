@@ -132,7 +132,7 @@ impl CSiftShredFrame {
     #[inline]
     pub(super) fn node_view(&self) -> Option<ShredNodeView<'_>> {
         // SAFETY: every frame node pointer comes from the shredder's live `spec`.
-        unsafe { ShredNodeView::from_raw(self.node) }
+        unsafe { self.node.as_ref().map(|n| ShredNodeView::from_ref(n)) }
     }
 }
 
@@ -498,7 +498,7 @@ impl CSiftShred {
     pub fn group(&self, grp: usize) -> ShredGroupView<'_> {
         // SAFETY: `self.doc.grp` has `ngroups` entries and each buffer matches `n`/`pn`.
         unsafe {
-            let Some(g) = opt_slice(self.doc.grp, self.spec().groups.len()).get(grp) else {
+            let Some(g) = opt_slice(self.doc.grp, self.spec().groups().len()).get(grp) else {
                 return ShredGroupView { n: 0, ends: &[], lstate: &[], ltag: &[], keyids: &[] };
             };
             ShredGroupView {
@@ -518,7 +518,7 @@ impl CSiftShred {
                 return ShredColView { state: &[], tag: &[], val: &[], ovf: 0 };
             };
             let group = self.spec().cols[col].group as usize;
-            let n = n.min(opt_slice(self.doc.grp, self.spec().groups.len())[group].n as usize);
+            let n = n.min(opt_slice(self.doc.grp, self.spec().groups().len())[group].n as usize);
             ShredColView { state: c.state.slice(n), tag: c.tag.slice(n), val: c.val.slice(n), ovf: c.ovf }
         }
     }
@@ -544,7 +544,7 @@ impl CSiftShred {
     pub fn reset_doc(&mut self) -> Result<(), SiftError> {
         let (ngroups, ncols) = {
             let sp = self.spec();
-            (sp.groups.len(), sp.cols.len())
+            (sp.groups().len(), sp.cols.len())
         };
         // SAFETY: frees standalone pay buffers before resetting pay_ht and large buffers.
         unsafe {
@@ -610,7 +610,7 @@ impl CSiftShred {
         }
         self.nframes -= 1;
         let idx = self.nframes as usize;
-        let ngroups = self.spec().groups.len();
+        let ngroups = self.spec().groups().len();
         // SAFETY: `idx < maxframes`, `node` comes from `self.spec`, and `gr.end` has `gr.pcap >= p + 1`.
         unsafe {
             let node = &*opt_slice(self.frames, idx + 1)[idx].node;
@@ -639,7 +639,7 @@ impl CSiftShred {
     ) {
         let (ncols, ngroups) = {
             let sp = self.spec();
-            (sp.cols.len(), sp.groups.len())
+            (sp.cols.len(), sp.groups().len())
         };
         // SAFETY: `col < ncols`, `group < ngroups`, and `gr.n >= 1` after `open_element`.
         unsafe {
@@ -657,7 +657,7 @@ impl CSiftShred {
     }
 
     pub(super) fn set_list_slot(&mut self, pgroup: usize, group: usize, st: u8, tag: u8) -> u32 {
-        let ngroups = self.spec().groups.len();
+        let ngroups = self.spec().groups().len();
         // SAFETY: `pgroup < ngroups`, `group < ngroups`, and `gr.pcap >= p + 1`.
         unsafe {
             let grps = opt_slice_mut(self.doc.grp, ngroups);
@@ -727,7 +727,7 @@ impl CSiftShred {
         // SAFETY: `spec_ptr` is immutable for the lifetime of `self`; `g < ngroups`.
         unsafe {
             let sp = ShredSpecView::from_ref(&*spec_ptr);
-            let gr_cap = opt_slice(self.doc.grp, sp.groups.len())[g].cap;
+            let gr_cap = opt_slice(self.doc.grp, sp.groups().len())[g].cap;
             if need <= gr_cap {
                 return Ok(());
             }
@@ -740,8 +740,8 @@ impl CSiftShred {
                 col.tag.grow(&self.mcxt, cap_sz)?;
                 col.val.grow(&self.mcxt, cap_sz)?;
             }
-            let gr = &mut opt_slice_mut(self.doc.grp, sp.groups.len())[g];
-            if sp.groups[g].kind == SIFT_SHRED_MAP {
+            let gr = &mut opt_slice_mut(self.doc.grp, sp.groups().len())[g];
+            if sp.groups()[g].kind == SIFT_SHRED_MAP {
                 gr.keyid.grow(&self.mcxt, cap_sz)?;
             }
             gr.cap = cap;
@@ -750,7 +750,7 @@ impl CSiftShred {
     }
 
     fn reserve_parents(&mut self, g: usize, need: u32) -> Result<(), SiftError> {
-        let ngroups = self.spec().groups.len();
+        let ngroups = self.spec().groups().len();
         // SAFETY: `g < ngroups`.
         unsafe {
             let gr = &mut opt_slice_mut(self.doc.grp, ngroups)[g];
@@ -772,7 +772,7 @@ impl CSiftShred {
         // SAFETY: `spec_ptr` is immutable for the lifetime of `self`; `g < ngroups`.
         unsafe {
             let sp = ShredSpecView::from_ref(&*spec_ptr);
-            let (ngroups, ncols) = (sp.groups.len(), sp.cols.len());
+            let (ngroups, ncols) = (sp.groups().len(), sp.cols.len());
             let i = opt_slice(self.doc.grp, ngroups)[g].n;
             self.reserve_elems(g, i + 1)?;
             let idx = i as usize;
@@ -784,7 +784,7 @@ impl CSiftShred {
                 col.val.write(idx, CSiftShredVal { i: 0 });
             }
             let gr = &mut opt_slice_mut(self.doc.grp, ngroups)[g];
-            if sp.groups[g].kind == SIFT_SHRED_MAP {
+            if sp.groups()[g].kind == SIFT_SHRED_MAP {
                 gr.keyid.write(idx, keyid);
             }
             gr.n = i + 1;
@@ -806,7 +806,7 @@ impl CSiftShred {
         // SAFETY: `spec_ptr` is immutable; `self.doc` buffers were allocated in `self.mcxt`.
         unsafe {
             let sp = ShredSpecView::from_ref(&*spec_ptr);
-            let doc_grps = opt_slice_mut(self.doc.grp, sp.groups.len());
+            let doc_grps = opt_slice_mut(self.doc.grp, sp.groups().len());
             let doc_cols = opt_slice_mut(self.doc.col, sp.cols.len());
             for (g, gr) in doc_grps.iter_mut().enumerate() {
                 if gr.cap > SIFT_SHRED_RETAIN {

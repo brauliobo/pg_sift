@@ -218,7 +218,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
         }
         let spec = sift_flip7_jsonb_spec_parse(McxtRef::from_raw(mcxt), CStr::from_ptr(cleaned))?;
         a.spec = ptr::from_ref(spec.raw).cast_mut().cast();
-        let (ncols, ngroups) = (spec.cols.len(), spec.groups.len());
+        let (ncols, ngroups) = (spec.cols.len(), spec.groups().len());
         if ngroups < 1 {
             return Ok(ptr::null_mut());
         }
@@ -255,7 +255,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
                 }
             }
         }
-        for (g, gi) in spec.groups.iter().enumerate().skip(1) {
+        for (g, gi) in spec.groups().iter().enumerate().skip(1) {
             let g = g as c_int;
             let idx = match attr_of(a, sift_pg_base::cstr::cstr_bytes(gi.name)) {
                 Ok(i) => i,

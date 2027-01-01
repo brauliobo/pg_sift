@@ -44,7 +44,7 @@ pub fn sift_flip7_jsonb_spec_parse<'a>(cx: McxtRef<'a>, cleaned: &CStr) -> Resul
     unsafe {
         let mut spec = ptr::null_mut();
         cx.switch(|| sift_pg_base::host_result!(sift_rs_shred_spec_parse(cleaned.as_ptr(), true, &mut spec)))?;
-        ShredSpecView::from_raw(spec).ok_or_else(|| SiftError::invalid("null shred spec"))
+        Ok(ShredSpecView::from_ref(spec.as_ref().ok_or_else(|| SiftError::invalid("null shred spec"))?))
     }
 }
 
@@ -87,7 +87,7 @@ pub unsafe fn sift_flip7_jsonb_shred_ensure<'a>(
     unsafe {
         let mut owner = cx.switch(|| CSiftShred::create(Some(spec), None, true))?;
         let sh = owner.in_place();
-        if sh.spec().groups.iter().skip(1).any(|grp| grp.kind == SIFT_SHRED_MAP) {
+        if sh.spec().groups().iter().skip(1).any(|grp| grp.kind == SIFT_SHRED_MAP) {
             let (sh_mcxt, sh_ptr) = (sh.context().as_ptr(), ptr::from_mut(sh));
             pg_try(|eb| values::sift_cm_jsonb_shred_ensure(sh_mcxt.cast(), sh_ptr.cast(), eb))?;
         }

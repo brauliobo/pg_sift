@@ -110,7 +110,7 @@ impl CSiftShredRecheck {
 
     #[inline]
     fn grp_mode(&self, grp: usize) -> u8 {
-        let ngroups = self.spec().groups.len();
+        let ngroups = self.spec().groups().len();
         // SAFETY: `self.grp` has `ngroups` entries.
         unsafe { opt_slice(self.grp, ngroups) }.get(grp).copied().unwrap_or(0)
     }
