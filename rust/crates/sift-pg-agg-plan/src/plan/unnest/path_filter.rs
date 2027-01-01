@@ -287,12 +287,12 @@ fn parse_filter_ast(
         };
         let lk = get_key(&mut l_buf)?;
         let key = if !lk.is_null() && get_lit(&mut r_buf, c.vars, &mut lit)? {
-            lk
+            CStr::from_ptr(lk)
         } else {
             let rk = get_key(&mut r_buf)?;
             if !rk.is_null() && get_lit(&mut l_buf, c.vars, &mut lit)? {
                 op = sift_rs_un_path_commute_op(op);
-                rk
+                CStr::from_ptr(rk)
             } else {
                 c.ok = false;
                 return Ok(-1);
@@ -303,7 +303,7 @@ fn parse_filter_ast(
             return Ok(-1);
         }
         let mut spec = path_atom_spec_zero();
-        if !fill_atom_spec(c, CStr::from_ptr(key), op, &lit, &mut spec)? {
+        if !fill_atom_spec(c, key, op, &lit, &mut spec)? {
             c.ok = false;
             return Ok(-1);
         }
@@ -434,7 +434,10 @@ unsafe fn object_clauses(c: &mut PathCtx<'_>, obj: NodeOpt<'_>, jbv_sz: usize) -
         dr.i32s[0] = 4;
         dr.i32s[1] = ok.i32s[2];
         dr.arg0 = ok.arg1;
-        let key_cstr = dr.execute()?.arg0.cast();
+        let key_cstr: *mut c_char = dr.execute()?.arg0.cast();
+        if key_cstr.is_null() {
+            return Ok(ptr::null_mut());
+        }
         let clause = unsafe { atom_clause(c, CStr::from_ptr(key_cstr), SCMP_EQ, &lit, false)? };
         if !c.ok {
             return Ok(ptr::null_mut());

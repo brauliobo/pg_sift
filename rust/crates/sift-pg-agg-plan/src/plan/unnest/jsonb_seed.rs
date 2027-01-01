@@ -315,6 +315,9 @@ fn present_column(p: &CAggPlan) -> Result<Option<CSiftAggCol>, SiftError> {
             el.col_kind[at] = true;
             el.ncols += 1;
             let n0 = node_inspect(list_first(names.cast())?)?.cstr;
+            if n0.is_null() {
+                return Ok(None);
+            }
             let names = lappend(names, make_string_cstr(CStr::from_ptr(n0))?)?;
             if stream == 0 {
                 x.elem_names = names.cast();

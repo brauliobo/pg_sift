@@ -777,6 +777,9 @@ unsafe fn each_value(
                 d = eout.u64s[1];
             }
             let cstr = text_datum_to_cstr(d)?;
+            if cstr.is_null() {
+                return Err(SiftError::invariant("missing text output"));
+            }
             put_cstr_cast(f, rv, 1, k, cx, ev, core::ffi::CStr::from_ptr(cstr), error)?;
         }
         Ok(())

@@ -262,7 +262,11 @@ pub unsafe fn members_column_inner(p: &CAggPlan, e: NodeOpt<'_>) -> Result<Optio
             inner_e.cast()
         };
         let Some(datum) = member_name_datum(p, PgRef::from_raw(inner_e.cast()))? else { return Ok(None) };
-        let name = CStr::from_ptr(text_datum_to_cstr(datum)?);
+        let name = text_datum_to_cstr(datum)?;
+        if name.is_null() {
+            return Err(SiftError::invariant("missing member name"));
+        }
+        let name = CStr::from_ptr(name);
         let name_bytes = name.to_bytes();
         let names = if stream == 0 { x.elem_names.cast() } else { list_nth(x.stream_names.cast(), stream - 1)? };
         let el = ext_stream_mut(x, stream);
