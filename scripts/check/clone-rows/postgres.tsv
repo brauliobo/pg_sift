@@ -13,5 +13,5 @@
 9	struct	Bm25aSharedInfo
 13	struct	Bm25aSupportInfo
 7	struct	BuildStorage
-34	struct	R3TwoHash
+30	struct	R3TwoHash
 4	struct	SiftBuildParLayoutC

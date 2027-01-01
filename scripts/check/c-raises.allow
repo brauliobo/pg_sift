@@ -671,8 +671,6 @@ sift_shm_host_dsa_alloc_nooom
 sift_shm_host_dsa_alloc_zero_nooom
 sift_shm_host_dsa_free
 sift_shred_pay_jsonb
-sift_spill_get
-sift_spill_put
 sift_sql_pg_aggregate
 sift_sql_pg_average
 sift_sql_pg_bin

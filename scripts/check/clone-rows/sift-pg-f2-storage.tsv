@@ -3,7 +3,7 @@
 12	block	fold_col_runs
 8	block	format_prefix
 14	block	judge
-9	block	sift_daymask_add_granule
+8	block	sift_daymask_add_granule
 10	block	sift_derived_list_begin_on_view
 9	block	sift_f2_locate_order
 11	block	sift_f2s3_jrnl_ops_changed
@@ -251,7 +251,6 @@
 9	fn	col_def_shape_lane
 5	fn	col_f8_key
 9	fn	col_op_of
-11	fn	collect_depend_edges
 12	fn	compact_gran_pack
 9	fn	copy_row
 9	fn	cost_clamp

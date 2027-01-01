@@ -70,7 +70,6 @@
 5	fn	all_rows_sel
 9	fn	batch_start
 5	fn	bound_upper
-9	fn	budget_try_reserve
 5	fn	cell_day
 8	fn	cells_flush
 2	fn	col_def_array_image

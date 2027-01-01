@@ -1,4 +1,3 @@
-9	block	arena_room
 8	block	comp_cmp
 10	block	gid_fold_slice_with_cap
 9	block	grouped_body
@@ -6,6 +5,7 @@
 16	block	par_fill_int_src
 12	block	run_framed_rows_bounded
 14	block	sift_rs_par_pin_fold_accs
+1	const	AGGA_SUM_F64_ROW
 1	const	BT_GREATER_STRAT
 1	const	BT_LESS_STRAT
 1	const	CAL_DATE_TS_END
@@ -18,6 +18,7 @@
 1	const	FILTER_SPO_GE
 1	const	FIRST_MIN_CAP
 1	const	FUSED_TILE
+1	const	HEAD_WORDS
 1	const	INT8_GT_OPERATOR
 1	const	INT8_LT_OPERATOR
 1	const	MAX_COLS
@@ -98,6 +99,7 @@
 2	fn	approx_text_bytes
 4	fn	approx_transition_info
 2	fn	approx_vector_info
+9	fn	avail_dist_budget
 3	fn	batch_active
 11	fn	bind_batch_vecs
 3	fn	bit_at
@@ -115,18 +117,15 @@
 10	fn	comp_bool
 18	fn	comp_bool_case
 3	fn	const_fields
-21	fn	create_allocset
 3	fn	cstr_to_str
 18	fn	datum_column
 16	fn	derive_row_step
-7	fn	dist_add_raw
 5	fn	dist_valued
 7	fn	drain_tiered_cb
 15	fn	dt_fused_spill_of
 6	fn	element_value
 4	fn	emit_mask_blend
 4	fn	emit_unit
-25	fn	eval_fold_expr
 24	fn	exec_arith_i64
 3	fn	f32_at
 12	fn	find_map_group
@@ -138,18 +137,20 @@
 9	fn	gate_raise_exists
 11	fn	gate_raise_expression
 14	fn	gen_combine
+3	fn	get
 13	fn	group_agg_datum
 8	fn	group_dist_fast
 12	fn	group_ht_any
 13	fn	grp_fill
 8	fn	guarded_abort_cb
+2	fn	has_more
 5	fn	hash_bytes
 8	fn	int_width_of_oid
 7	fn	invoke_u32_u64
 11	fn	key_slot
 10	fn	kind_from_u8
 10	fn	kind_of
-5	fn	leading_key_clustered
+3	fn	leading_key_ordered
 10	fn	mask_alloc
 3	fn	minmax_mask
 4	fn	new
@@ -160,7 +161,6 @@
 8	fn	par_fill_str_src
 18	fn	par_src_ints
 5	fn	par_str_at
-8	fn	pending_push
 8	fn	pg_realloc
 5	fn	pg_type_len_byval
 11	fn	pipe_filter_residual
@@ -171,7 +171,6 @@
 8	fn	pop_p2
 8	fn	pop_seal
 3	fn	preagg_ops
-3	fn	prevpower2_32
 3	fn	prevpower2_32
 6	fn	put_held_row
 2	fn	put_miss_row
@@ -189,20 +188,18 @@
 17	fn	run_un
 8	fn	scalar
 7	fn	seek_key_kind
-2	fn	sift_agg_gen_compile
+10	fn	sift_agg_elem_late
 15	fn	sift_agg_gpu_agg
 16	fn	sift_agg_gpu_topn
 10	fn	sift_agg_group_merge_cells
 7	fn	sift_agg_group_update_cells
 13	fn	sift_agg_key_expr_new
 6	fn	sift_agg_par_dist_flush
-10	fn	sift_agg_spec_part_is_table
 2	fn	sift_agg_vec_of_gen
 16	fn	sift_agg_vet_mask
 5	fn	sift_aggk_hash1
 5	fn	sift_aggk_hash_bytes
 15	fn	sift_dist_cache_seen
-11	fn	sift_fused_spill_free
 9	fn	sift_gather_width
 14	fn	sift_ht_upsert_wide_lazy
 23	fn	sift_r3_first_pass_new_pg
@@ -212,7 +209,6 @@
 12	fn	sift_r3_gtopk_sort_next
 9	fn	sift_r3_rows_text_datum
 21	fn	sift_r3_rw_held_next
-13	fn	sift_r3_rw_init_slot
 3	fn	sift_r3_sp_tlht_flush
 23	fn	sift_r3_th_eval_spine_row
 13	fn	sift_radix_local_upsert
@@ -220,7 +216,6 @@
 2	fn	sift_rs_dictseen_bytes
 8	fn	sift_rs_dictseen_drain
 8	fn	sift_rs_dictseen_part
-7	fn	sift_rs_gj_bits_get
 3	fn	sift_rs_hash_combine64
 22	fn	sift_rs_par_summary_to_explain
 3	fn	sift_rs_par_win_slot_n
@@ -231,10 +226,8 @@
 9	fn	sift_rs_un_present_leaf
 14	fn	sift_rs_win_validate_rolling_frame
 5	fn	sift_sip_insert_hash
-6	fn	sift_spill_create
 4	fn	sift_un_emit_row_numbers
 5	fn	sift_un_fn_late
-10	fn	sift_win_carry_free
 14	fn	sift_window_create
 10	fn	sift_winx_free
 2	fn	sketch_reference
@@ -261,7 +254,6 @@
 6	fn	two_hash_next
 8	fn	type_rank
 9	fn	unwrap_subquery_path
-9	fn	vec_cell_size
 8	fn	vk_finish_from_c
 11	fn	wants_candidate
 11	fn	winx_emit_cb
@@ -349,7 +341,6 @@
 11	struct	CSiftScopeWeights
 12	struct	CSiftSipFilter
 13	struct	CSiftSipProbeState
-5	struct	CSiftSpillSet
 44	struct	CSiftStarDim
 18	struct	CSiftStarShape
 13	struct	CSiftStoreSchema
@@ -394,14 +385,12 @@
 6	struct	CVexprFail
 6	struct	DistCacheEntry
 5	struct	FusedBucket
-5	struct	FusedSpillWrap
 8	struct	HashRow
 6	struct	RowCand
 17	struct	S1Io
 11	struct	SiftAggInColC
 16	struct	SiftAggInputC
 12	struct	SiftGranuleSelC
-6	struct	SiftHugeBytes
 6	struct	SiftTextSlot
 13	struct	SiftVkChunk
 6	struct	SiftVkGranule
@@ -417,7 +406,6 @@
 1	text	Run the statement with sift.enable_agg = off.
 1	text	Run the statement with sift.enable_agg = off.
 1	text	Top-N SIMD Pruned Rows
-1	text	Use shorter or fewer key and value columns.
 1	text	Use shorter or fewer key and value columns.
 1	text	Use shorter or fewer key and value columns.
 1	text	Use shorter or fewer key and value columns.
@@ -450,7 +438,6 @@
 1	text	a row of a window that spills
 1	text	a timestamp with no field to extract
 1	text	a value the leaf holds out of line in a qual
-1	text	a winner of the Top-N scan of index % has no row
 1	text	a wrapper of a chunk is longer than its parent says
 1	text	a wrapper of a chunk is longer than its parent says
 1	text	a wrapper of a chunk unwraps to a length out of range

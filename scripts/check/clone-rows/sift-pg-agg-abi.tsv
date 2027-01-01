@@ -1,6 +1,5 @@
 1	const	SIFT_MAINT_DEFER_STARVE_US
 1	const	SIFT_NAN_NOPS
-8	fn	entry_pg_meta_format
 9	fn	entry_pg_quarantine_info
 8	struct	CSiftSourceParState
 5	struct	PgMemCtxCallback

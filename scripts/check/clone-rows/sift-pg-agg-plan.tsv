@@ -377,6 +377,7 @@
 3	fn	numeric_int
 7	fn	off_key_quals
 6	fn	on_assign_count
+4	fn	open
 5	fn	open_generic_aggregate
 5	fn	open_relation_name
 3	fn	open_scan
