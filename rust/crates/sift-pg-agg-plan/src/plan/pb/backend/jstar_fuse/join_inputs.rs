@@ -5,7 +5,8 @@ use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointe
 use crate::plan::host::inlines::{host_op, new_node};
 use crate::plan::host::pg;
 use sift_pg_base::pg::ast::list_iter_ptr;
-use sift_pg_base::pg::pg_try_call;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::{pg_try_call, planner};
 pub(crate) enum BlockingStep {
     No,
     Yes,
@@ -24,14 +25,15 @@ pub(crate) fn blocking_path(
     {
         return Ok(BlockingStep::No);
     }
+    let (root, path) = unsafe { (planner::live(rt)?, planner::live(p)?) };
     if !wi.is_null() {
-        let blk = join_whole_input_block(rt, p, nb)?;
+        let blk = join_whole_input_block(root, path, nb)?;
         return Ok(BlockingStep::Recurse(wi, blk));
     }
-    if join_scan_path(p)? {
+    if crate::plan::host::join::complex::tail::path_info(p)?[0] & 0x100 != 0 {
         let pr = crate::plan::host::inlines::sift_agg_join_rels_of(p);
         let ok = crate::plan::host::client::bitmap(pr.cast()).equals(crate::plan::host::client::bitmap(dr.cast()))
-            && (!nb || join_subquery_blocking(rt, p)?);
+            && (!nb || join_subquery_blocking(root, path)?);
         return Ok(if ok { BlockingStep::Yes } else { BlockingStep::No });
     }
     if matches!(pt, 11 | 13) {
@@ -44,7 +46,7 @@ pub(crate) fn blocking_path(
         }
         let blk = (pt == 13 && !crate::plan::host::inlines::sift_agg_join_keeps_side(jt, true))
             || nb
-            || join_path_raises(rt, inn, jri)?;
+            || unsafe { join_path_raises(root, PgRef::from_raw(inn.cast()), PgListRef::from_raw(jri.cast()))? };
         return Ok(BlockingStep::Recurse(ou, blk));
     }
     if pt == 12 {
@@ -58,9 +60,8 @@ pub(crate) fn owned_paths(
     root: *mut sift_abi::PgNode,
     paths: *mut sift_abi::PgNode,
 ) -> Result<(*mut sift_abi::PgNode, bool), sift_host::SiftError> {
-    let ow = join_own_paths(root, paths)?;
-    let nb = join_need_block(root)?;
-    Ok((ow, nb))
+    let (ow, nb) = unsafe { join_own_paths(planner::live(root)?, planner::live(paths)?)? };
+    Ok((ow.as_ptr().cast(), nb))
 }
 pub(crate) fn probe_quals(
     root: *mut sift_abi::PgNode,

@@ -379,36 +379,42 @@ pub(crate) fn join_has_custom_path(
     sift_col_api::agg_join::pairs::has_custom_path(&HOST, u64_pm(p.as_ptr()), false)
 }
 pub(crate) fn join_path_raises(
-    r: *mut sift_abi::PgNode,
-    p: *mut sift_abi::PgNode,
-    jq: *mut sift_abi::PgNode,
+    root: PgRef<'_, sys::PlannerInfo>,
+    inner: Option<PgRef<'_, sys::Path>>,
+    quals: PgListRef<'_, sys::RestrictInfo>,
 ) -> Result<bool, SiftError> {
-    sift_col_api::agg_join::pairs::path_raises(&HOST, u64_pm(r), u64_pm(p), u64_pm(jq))
-}
-pub(crate) fn join_need_block(r: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    sift_col_api::agg_join::pairs::need_block(&HOST, u64_pm(r))
+    sift_col_api::agg_join::pairs::path_raises(
+        &HOST,
+        u64_p(root.as_ptr()),
+        inner.map_or(0, |p| u64_p(p.as_ptr())),
+        u64_p(quals.as_ptr()),
+    )
 }
 pub(crate) fn join_whole_input_block(
-    r: *mut sift_abi::PgNode,
-    p: *mut sift_abi::PgNode,
+    root: PgRef<'_, sys::PlannerInfo>,
+    path: PgRef<'_, sys::Path>,
     nb: bool,
 ) -> Result<bool, SiftError> {
-    sift_col_api::agg_join::pairs::whole_input_block(&HOST, u64_pm(r), u64_pm(p), nb)
+    sift_col_api::agg_join::pairs::whole_input_block(&HOST, u64_p(root.as_ptr()), u64_p(path.as_ptr()), nb)
 }
-pub(crate) fn join_subquery_blocking(r: *mut sift_abi::PgNode, p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    sift_col_api::agg_join::pairs::subquery_blocking(&HOST, u64_pm(r), u64_pm(p))
+pub(crate) fn join_subquery_blocking(
+    root: PgRef<'_, sys::PlannerInfo>,
+    path: PgRef<'_, sys::Path>,
+) -> Result<bool, SiftError> {
+    sift_col_api::agg_join::pairs::subquery_blocking(&HOST, u64_p(root.as_ptr()), u64_p(path.as_ptr()))
 }
-pub(crate) fn join_own_paths(
-    r: *mut sift_abi::PgNode,
-    o: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(p_u64(empty_reads::own_paths(&HOST, u64_pm(r), u64_pm(o))?))
+pub(crate) fn join_own_paths<'a>(
+    root: PgRef<'a, sys::PlannerInfo>,
+    out: PgRef<'a, sys::RelOptInfo>,
+) -> Result<(PgListRef<'a, sys::Path>, bool), SiftError> {
+    let r = u64_p(root.as_ptr());
+    let paths = empty_reads::own_paths(&HOST, r, u64_p(out.as_ptr()))?;
+    let block = sift_col_api::agg_join::pairs::need_block(&HOST, r)?;
+    // The host builds the list in the current planner context.
+    Ok((unsafe { PgListRef::from_raw(p_u64(paths)) }, block))
 }
 pub(crate) fn agg_spec_ext(p: &crate::plan::abi::rewrite::CAggPlan) -> Result<*mut sift_abi::PgNode, SiftError> {
     let p_raw = ptr::from_ref(p).cast_mut().cast();
     let root = join_host::structs::tail::aggregate_plan(p_raw)?[0];
     Ok(p_u64(seed::spec_ext(&HOST, u64_p(p_raw), root)?))
-}
-pub(crate) fn join_scan_path(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(((join_host::complex::tail::path_info(p.cast())?[0] >> 8) & 1) != 0)
 }

@@ -19,8 +19,8 @@ use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{host_op, new_node};
 use crate::plan::host::{inspect, invoke, pg};
 use crate::plan::join::search::exports::{
-    join_need_block, join_own_paths, join_pair_expr, join_path_raises, join_rels_have_index, join_scan_path,
-    join_subquery_blocking, join_whole_input_block,
+    join_own_paths, join_pair_expr, join_path_raises, join_rels_have_index, join_subquery_blocking,
+    join_whole_input_block,
 };
 use crate::plan::node::datum;
 use crate::plan::pb::exports::join::sift_agg_resolve_tz;
