@@ -60,6 +60,7 @@ impl<'a> F1SchemaView<'a> {
     }
 
     #[inline]
+    #[cfg(feature = "host-pg")]
     pub(crate) fn path(&self, i: usize) -> Option<&'a core::ffi::CStr> {
         let path = self.col(i)?.path;
         if path.is_null() {
