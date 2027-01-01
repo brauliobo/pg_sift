@@ -288,7 +288,7 @@ pub fn star_probe<'star>(
 }
 pub fn pipe_run(
     pipe: Option<PgRef<'_, CSiftAggPipe>>,
-    out: &[Option<PgRef<'_, CSiftVec>>],
+    out: &[Option<PgRef<'_, core::mem::MaybeUninit<CSiftVec>>>],
     bs: &mut CSiftBatchSel,
 ) -> PlanResult<()> {
     let mut r = requests::PipeExec::default();

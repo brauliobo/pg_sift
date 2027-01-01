@@ -89,7 +89,6 @@ fn unnest_core_expand_weights_semi_codes_and_float_int() {
     // SAFETY: valid buffers.
     let (em_cnt, lo, hi) = unsafe { sift_unnest_elem_mask(&inp, &mut em_out) };
     assert_eq!((lo, hi, em_cnt, em_out[0]), (0, 5, 3, 0b10101));
-    // SAFETY: valid pointer.
     assert_eq!(sift_planner::unnest_exec::unnest_count_bits(Some(&em_out), 1, 5), 2);
 
     let mut hit_out = [0u64; 1];
@@ -123,6 +122,31 @@ fn unnest_core_expand_weights_semi_codes_and_float_int() {
     assert_eq!(unnest_float_to_int(32, 1.5), None);
     assert_eq!(unnest_float_to_int(16, 32767.0), Some(32767));
     assert_eq!(unnest_float_to_int(16, 32768.0), None);
+}
+
+#[test]
+fn unnest_mask_uses_absolute_offsets_across_word_boundaries() {
+    let offsets = [63u32, 66];
+    let lengths = [3u32];
+    let layout = CSiftArrayLayout {
+        n_parents: 1,
+        n_elems: 3,
+        lengths: lengths.as_ptr(),
+        offsets: offsets.as_ptr(),
+        block_elem_off: ptr::null(),
+    };
+    let mask = [1u64 << 63, 2];
+    let input = CSiftUnnestIn {
+        lay: &layout,
+        parent_mask: ptr::null(),
+        elem_mask: mask.as_ptr(),
+        poison: ptr::null(),
+        doc_valid: ptr::null(),
+        left: false,
+    };
+    let mut out = [u64::MAX; 2];
+    assert_eq!(unsafe { sift_unnest_elem_mask(&input, &mut out) }, (2, 63, 66));
+    assert_eq!(out, mask);
 }
 
 #[test]

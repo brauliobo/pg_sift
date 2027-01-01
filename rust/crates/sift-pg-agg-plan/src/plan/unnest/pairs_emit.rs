@@ -137,16 +137,13 @@ pub unsafe fn emit_pairs_inner(
     m: u32,
 ) -> PlanResult<()> {
     unsafe {
-        let facts = (!fact.as_ptr().is_null()).then(|| opt_slice(fact.as_ptr(), em.ncols.max(0) as usize));
+        let facts = fact.map(|col| opt_slice(col.as_ptr(), em.ncols.max(0) as usize));
         sift_rs_un_gather_pair_vecs(em, facts, opt_slice(elems.as_ptr(), em.nel.max(0) as usize), m)?;
         emit_derive_pairs_inner(em, m)?;
         sift_rs_un_gather_pair_tail(em, m)?;
         if (&*em.obs).n_active > 0 {
-            pipe_run(
-                PgRef::from_raw(em.pipe.cast()),
-                opt_slice(em.out.cast(), em.ncols.max(0) as usize),
-                &mut *em.obs,
-            )?;
+            let view = UnnestPipeView::new(em);
+            pipe_run(PgRef::from_raw(em.pipe.cast()), view.out(view.nslots()), &mut *em.obs)?;
         }
         Ok(())
     }
