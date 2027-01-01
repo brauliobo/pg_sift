@@ -1,6 +1,8 @@
 use crate::cd::dir_cov_pg::CSiftColDeltaPrune;
 use crate::cd::maint::{McCollectPageCtx, sift_rs_mc_collect_page};
-use crate::cd::mapcache::{CMapGenResult, CSiftColDeltaWatch, sift_col_delta_part_map_unref, sift_r3_mc_map_ref};
+use crate::cd::mapcache::{
+    CMapGenResult, CSiftColDeltaWatch, SettledCtx, settled_keep, sift_col_delta_part_map_unref, sift_r3_mc_map_ref,
+};
 use crate::cd::watch::sift_rs_col_delta_watch_set;
 use crate::cd::watch::{CSiftColDeltaWatchRead, sift_col_delta_watch_cover};
 use crate::cd::xlog::CSiftColDeltaAnchor;
@@ -15,9 +17,8 @@ use sift_host::SiftError;
 use sift_pg_base::c::sift_host_free;
 use sift_table_f2::col_delta::chain::McGenTracker;
 
-struct McNews {
-    sk_ctx: *mut c_void,
-    sk_fn: unsafe extern "C" fn(*mut c_void, u32) -> bool,
+struct McNews<'a> {
+    sk: &'a mut SettledCtx<'a>,
     seen: McSeen,
     c: Option<OwnedCollector>,
     tail: OwnedCollector,
@@ -44,37 +45,33 @@ use sift_pg_base::pg::borrow::PgRef;
 unsafe fn part_map<'a>(map: *mut c_void) -> Option<PgRef<'a, crate::types::CSiftColDeltaPartMap>> {
     unsafe { PgRef::from_raw(map.cast()) }
 }
-unsafe extern "C" fn mc_for_gen_cb(ctx: *mut c_void, pg: u64, gid: u32) -> *mut c_void {
-    unsafe {
-        let gens = &mut *ctx.cast::<McGenTracker<OwnedCollector>>();
-        gens.get_or_insert(pg, gid, OwnedCollector::new).0.get().cast()
-    }
-}
 unsafe extern "C" fn mc_collect_cb(arg: *mut c_void, blk: u32, pg: *const c_char, from: u32) -> bool {
     unsafe {
-        let n = &mut *arg.cast::<McNews>();
+        let n = &mut *arg.cast::<McNews<'_>>();
         let mut ok = false;
         crate::common::rs_void(ptr::null_mut(), |eb| {
+            let McNews { sk, c, tail, gens, ops, tail_ops, spg, rpg, rng, g, sg, cut_pg, cut_blk, cut_used, .. } = n;
             sift_rs_mc_collect_page(McCollectPageCtx {
                 blk,
                 pg,
                 from,
-                spg: n.spg,
-                rpg: n.rpg,
-                rng: n.rng,
-                g: n.g,
-                sg: n.sg,
-                sk_fn: n.sk_fn as *const () as *const c_void,
-                sk_ctx: n.sk_ctx,
-                c: n.c.as_ref().map_or(ptr::null_mut(), |c| c.0.get()),
-                tail: n.tail.0.get(),
-                ops: ptr::from_ref(&n.ops).cast(),
-                tail_ops: ptr::from_ref(&n.tail_ops).cast(),
-                for_gen_fn: mc_for_gen_cb as *const () as *const c_void,
-                for_gen_ctx: ptr::from_mut(&mut n.gens).cast(),
-                cut_pg_io: &mut n.cut_pg,
-                cut_blk_io: &mut n.cut_blk,
-                cut_used_io: &mut n.cut_used,
+                spg: *spg,
+                rpg: *rpg,
+                rng: *rng,
+                g: *g,
+                sg: *sg,
+                keep: &mut |xmin| settled_keep(sk, xmin),
+                c: c.as_ref().map_or(ptr::null_mut(), |c| c.0.get()),
+                tail: tail.0.get(),
+                ops: ptr::from_ref(ops).cast(),
+                tail_ops: ptr::from_ref(tail_ops).cast(),
+                for_gen: &mut |part_gen, gid, apply| {
+                    let col = gens.get_or_insert(part_gen, gid, OwnedCollector::new).0.get();
+                    apply(&mut *col)
+                },
+                cut_pg_io: cut_pg,
+                cut_blk_io: cut_blk,
+                cut_used_io: cut_used,
                 ok_out: &mut ok,
                 err: eb,
             })
@@ -107,7 +104,7 @@ impl Drop for OwnedCollector {
         self.release();
     }
 }
-impl Drop for McNews {
+impl Drop for McNews<'_> {
     fn drop(&mut self) {
         if !self.cut_pg.is_null() {
             unsafe { sift_host_free(self.cut_pg) };
@@ -121,6 +118,9 @@ pub(super) struct SlotBuild {
     pub cut: bool,
     pub settled_through: u32,
     pub stmt_map: *mut c_void,
+    pub keep_error: Option<SiftError>,
+    pub own: bool,
+    pub added: std::collections::HashSet<u32>,
 }
 impl Drop for SlotBuild {
     fn drop(&mut self) {
@@ -135,7 +135,7 @@ impl Drop for SlotBuild {
     }
 }
 #[derive(Debug)]
-pub(super) struct McBuildSlotCtx<'a> {
+pub(super) struct McBuildSlotCtx<'a, 'w, 'sk> {
     pub rel: *mut HostRel,
     pub e: *const c_void,
     pub vt: *const c_void,
@@ -148,41 +148,23 @@ pub(super) struct McBuildSlotCtx<'a> {
     pub g: u32,
     pub sg: u32,
     pub bbloom: u64,
-    pub w: &'a mut CSiftColDeltaWatch,
+    pub w: &'w mut CSiftColDeltaWatch,
     pub bmap: *mut c_void,
     pub bgens: &'a [CMapGenResult],
     pub bst: u32,
-    pub sk_ctx: *mut c_void,
-    pub sk_fn: unsafe extern "C" fn(*mut c_void, u32) -> bool,
+    pub sk: &'sk mut SettledCtx<'sk>,
 }
 pub(super) unsafe fn mc_build_slot_rs(
-    McBuildSlotCtx {
-        rel,
-        e,
-        vt,
-        ver,
-        vis,
-        a,
-        spg,
-        rpg,
-        ng,
-        g,
-        sg,
-        bbloom,
-        w,
-        bmap,
-        bgens,
-
-        bst,
-        sk_ctx,
-        sk_fn,
-    }: McBuildSlotCtx<'_>,
+    McBuildSlotCtx { rel, e, vt, ver, vis, a, spg, rpg, ng, g, sg, bbloom, w, bmap, bgens, bst, sk }: McBuildSlotCtx<
+        '_,
+        '_,
+        '_,
+    >,
 ) -> Result<Option<SlotBuild>, SiftError> {
     unsafe {
         cd_mem_trim(256 * 1024);
         let mut n = McNews {
-            sk_ctx,
-            sk_fn,
+            sk,
             seen: McSeen { vis: vis.cast(), settled_through: bst },
             c: (spg != 0).then(OwnedCollector::new),
             tail: OwnedCollector::new(),
@@ -231,6 +213,9 @@ pub(super) unsafe fn mc_build_slot_rs(
             settled_through: n.seen.settled_through,
             gens: Vec::new(),
             stmt_map: ptr::null_mut(),
+            keep_error: n.sk.error.take(),
+            own: n.sk.own,
+            added: std::mem::take(&mut n.sk.added),
         };
         let mut req_base = bmap;
         let has_cut = !n.cut_pg.is_null();

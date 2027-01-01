@@ -29,9 +29,9 @@ use crate::leaf::scan::window::*;
 use crate::leaf::scan_prune::CSiftTblF2Parallel;
 use crate::leaf::scan_prune::{pr_granule_try, pr_part, pr_rows_try, pr_slab, sp_freeze_parts, sp_reinit};
 use crate::leaf::{
-    CSiftF2PgIo, Hold, SIFT_TBL_ROWS_PER_VBLOCK, alloc_exact_mcxt, c_op, fill_slot_missing_attrs,
-    gbuf_load_or_open_sliced, hold, host_now_us, pacer_fg_record, pacer_fg_sample, read_stream_next_block,
-    scan_shell_alloc, scan_shell_end, scan_shell_end_bitmap, scan_shell_set_snap, struct_epoch_hold,
+    Hold, SIFT_TBL_ROWS_PER_VBLOCK, alloc_exact_mcxt, fill_slot_missing_attrs, gbuf_load_or_open_sliced, hold,
+    host_now_us, pacer_fg_record, pacer_fg_sample, read_stream_next_block, scan_shell_alloc, scan_shell_end,
+    scan_shell_end_bitmap, scan_shell_set_snap, struct_epoch_hold,
 };
 use crate::types::{
     CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry,

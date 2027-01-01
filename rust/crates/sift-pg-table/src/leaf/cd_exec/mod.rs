@@ -154,7 +154,7 @@ pub struct CPointTailHolder {
 }
 /* ---- 1. Point lookup (`cd_point.rs`) ---- */
 pub fn cdp_work_mem_kb() -> usize {
-    crate::leaf::cd_env_io().map_or(0, |io| io.u0 as usize)
+    crate::leaf::cd_env_io().map_or(0, |io| io.work_mem as usize)
 }
 pub use crate::leaf::rel_locator as cdp_rel_loc;
 pub fn cdp_note_build_run() {

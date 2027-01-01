@@ -134,253 +134,255 @@ typedef struct F2CdFbCtx {
 	ResultRelInfo *rri;
 	TupleTableSlot *fs, *vs;
 } F2CdFbCtx;
-F2_LEAF(SiftStatus, sift_f2_pg_c_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *err)) { SIFT_LEAF_TRY(
-		Relation rel = (Relation) io->p0;
-		if (op == 1) {
-			const RelFileLocator *nl = (const RelFileLocator *) io->cp0;
-			char pers = (char) io->a;
-			SMgrRelation sr = RelationCreateStorage(*nl, pers, true);
-			io->a = RecentXmin;
-			io->b = GetOldestMultiXactId();
-			if (pers == RELPERSISTENCE_UNLOGGED) {
-				smgrcreate(sr, INIT_FORKNUM, false);
-				log_smgrcreate(nl, INIT_FORKNUM);
-			}
-			if (pers == RELPERSISTENCE_TEMP)
-				sift_col_meta_init_smgr(sr, MAIN_FORKNUM, false, SIFT_AM_TABLE, io->u0, 0, 0);
-			smgrclose(sr);
-		} else if (op == 2) {
-			const RelFileLocator *nl = (const RelFileLocator *) io->cp0;
-			Relation target = nl ? CreateFakeRelcacheEntry(*nl) : rel;
-			if (nl) {
-				target->rd_rel->relpersistence = (char) io->a;
-				target->rd_createSubid = GetCurrentSubTransactionId();
-			}
-			sift_col_meta_init(target, SIFT_AM_TABLE, io->u0, 0, 0);
-			if (target->rd_rel->relpersistence == RELPERSISTENCE_UNLOGGED)
-				sift_col_meta_init_fork(target, SIFT_AM_TABLE, io->u0, 0, 0);
-			sift_fsm_mark_clean_init(target);
-			if (nl)
-				FreeFakeRelcacheEntry(target);
-		} else if (op == 3)
-			RelationTruncate(rel, 0);
-		else if (op == 4)
-			CacheInvalidateRelcache(rel);
-		else if (op == 5 && io->a == 0) {
-			const RelFileLocator *nl = (const RelFileLocator *) io->cp0;
-			char p = rel->rd_rel->relpersistence;
-			io->p1 = smgropen(*nl, rel->rd_backend);
-			RelationCreateStorage(*nl, p, true);
-			FlushRelationBuffers(rel);
-			RelationCopyStorage(RelationGetSmgr(rel), (SMgrRelation) io->p1, MAIN_FORKNUM, p);
-		} else if (op == 5 && io->a == 99) {
-			RelationDropStorage(rel);
-			smgrclose((SMgrRelation) io->p1);
-		} else if (op == 5 && smgrexists(RelationGetSmgr(rel), (ForkNumber) io->a)) {
-			char p = rel->rd_rel->relpersistence;
-			smgrcreate((SMgrRelation) io->p1, (ForkNumber) io->a, false);
-			if (p == RELPERSISTENCE_PERMANENT || (p == RELPERSISTENCE_UNLOGGED && (ForkNumber) io->a == INIT_FORKNUM))
-				log_smgrcreate((const RelFileLocator *) io->cp0, (ForkNumber) io->a);
-			RelationCopyStorage(RelationGetSmgr(rel), (SMgrRelation) io->p1, (ForkNumber) io->a, p);
-		} else if (op == 6) {
-			io->a = RelationGetNumberOfBlocks(rel);
-			io->i0 = (int64) rel->rd_rel->reltuples;
-			if (io->p1)
-				(void) get_rel_data_width(rel, (int32 *) io->p1);
-		} else if (op == 8)
-			io->a = TransactionIdFollowsOrEquals(io->a, TransactionXmin) ? SubTransGetTopmostTransaction(io->a) : io->a;
-		else if (op == 9) {
-			io->a = ReadNextTransactionId();
-			io->b = GetOldestMultiXactId();
-			io->c = (uint32) sift_tbl_ops(rel)->format_major;
-		} else if (op == 10)
-			io->p1 = table_slot_create(rel, NULL);
-		else if (op == 11)
-			ExecDropSingleTupleTableSlot((TupleTableSlot *) io->p1);
-		else if (op == 12) {
-			Snapshot sn = (Snapshot) io->p1;
-			if (io->a == 1)
-				sn = SnapshotAny;
-			else if (io->a == 2) {
-				SnapshotData *sd = (SnapshotData *) palloc0(sizeof(SnapshotData));
-				InitNonVacuumableSnapshot(*sd, GlobalVisTestFor(rel));
-				sn = io->p3 = sd;
-			}
-			io->p2 = io->b0 ? table_beginscan_strat(rel, sn, 0, NULL, true, io->b1) : sift_table_beginscan(rel, sn, 0, NULL);
-		} else if (op == 13)
-			io->b0 = table_scan_getnextslot((TableScanDesc) io->p1, ForwardScanDirection, (TupleTableSlot *) io->p2);
-		else if (op == 14)
-			table_endscan((TableScanDesc) io->p1);
-		else if (op == 15) {
-			ItemPointerData at;
-			sift_tbl_tid_unpack(&at, io->u0);
-			io->b0 = table_tuple_fetch_row_version(rel, &at, (Snapshot) io->p2, (TupleTableSlot *) io->p1);
-		} else if (op == 16) {
-			TupleTableSlot *sl = (TupleTableSlot *) io->p1;
-			bool isn = false;
-			io->a = DatumGetTransactionId(slot_getsysattr(sl, MinTransactionIdAttributeNumber, &isn));
-			io->b = DatumGetCommandId(slot_getsysattr(sl, MinCommandIdAttributeNumber, &isn));
-			io->b0 = !table_tuple_satisfies_snapshot(rel, sl, SnapshotSelf);
-			if (io->b0) {
-				io->c = DatumGetTransactionId(slot_getsysattr(sl, MaxTransactionIdAttributeNumber, &isn));
-				io->u0 = DatumGetCommandId(slot_getsysattr(sl, MaxCommandIdAttributeNumber, &isn));
-			}
-		} else if (op == 17) {
-			struct IndexInfo *ii = (struct IndexInfo *) io->p1;
-			EState *es = CreateExecutorState();
-			Relation ir = (Relation) io->p2;
-			GetPerTupleExprContext(es)->ecxt_scantuple = (TupleTableSlot *) io->p4;
-			io->p3 = es;
-			io->p2 = ExecPrepareQual(ii->ii_Predicate, es);
-			io->b0 = ii->ii_Concurrent;
-			io->b1 = ii->ii_Unique || ii->ii_ExclusionOps;
-			io->b2 = ir && ir->rd_rel->relam != sift_catalog()->am;
-			io->a = ir ? (uint32) sift_am_is_derived(sift_derived_kind(ir->rd_rel->relam)) : 0;
-		} else if (op == 18) {
-			struct IndexInfo *ii = (struct IndexInfo *) io->p1;
-			if (io->b0)
-				ii->ii_BrokenHotChain = true;
-			FreeExecutorState((EState *) io->p2);
-			ii->ii_ExpressionsState = NIL;
-			ii->ii_PredicateState = NULL;
-		} else if (op == 19) {
-			EState *es = (EState *) io->p1;
-			ExprContext *ec = GetPerTupleExprContext(es);
-			struct IndexInfo *ii = (struct IndexInfo *) io->p3;
-			TupleTableSlot *sl = (TupleTableSlot *) io->p4;
-			Datum vals[INDEX_MAX_KEYS];
-			bool isn[INDEX_MAX_KEYS];
-			MemoryContextReset(ec->ecxt_per_tuple_memory);
-			if (io->p2 && !ExecQual((ExprState *) io->p2, ec))
-				io->b0 = false;
+F2_LEAF(SiftStatus, sift_table_pg_rel_attr, (Relation in_relation, int in_number, Form_pg_attribute *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = TupleDescAttr(RelationGetDescr(in_relation), in_number - 1)); }
+F2_LEAF(SiftStatus, sift_table_pg_slot_attr, (TupleTableSlot *in_slot, int in_number, Form_pg_attribute *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = TupleDescAttr(in_slot->tts_tupleDescriptor, in_number - 1)); }
+F2_LEAF(SiftStatus, sift_table_pg_bare_datum, (Form_pg_attribute in_attribute, const char *in_bytes, uint32 in_length, MemoryContext in_context, bool *out_ok, Datum *out_datum, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		*out_ok = sift_f2_attr_bare_bytes(in_attribute);
+		*out_datum = *out_ok ? sift_f2_bare_datum(in_attribute, in_bytes, in_length, in_context) : 0;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_datum_copy, (Form_pg_attribute in_attribute, Datum in_datum, Datum *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = datumCopy(in_datum, in_attribute->attbyval, in_attribute->attlen)); }
+F2_LEAF(SiftStatus, sift_table_pg_lazy_granule, (Relation in_relation, SiftF2GranuleBuf *in_granule, int in_chunk, SiftErrBuf *err)) { SIFT_LEAF_TRY(sift_lazy_granule_load(in_relation, in_granule->lazy, &in_chunk, 1)); }
+F2_LEAF(SiftStatus, sift_table_pg_global_vis, (Relation in_relation, GlobalVisState **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = GlobalVisTestFor(in_relation)); }
+F2_LEAF(SiftStatus, sift_table_pg_snapshot_self, (Snapshot *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = SnapshotSelf); }
+F2_LEAF(SiftStatus, sift_table_pg_snapshot_any, (Snapshot *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = SnapshotAny); }
+F2_LEAF(SiftStatus, sift_table_pg_publish_lock, (Relation in_relation, LWLock **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = sift_manifest_publish_lock(in_relation, LW_SHARED).lock); }
+F2_LEAF(SiftStatus, sift_table_pg_create_rel, (const RelFileLocator *in_locator, char in_persistence, uint64 in_compat, TransactionId *out_xmin, MultiXactId *out_oldest, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		SMgrRelation sr = RelationCreateStorage(*in_locator, in_persistence, true);
+		*out_xmin = RecentXmin;
+		*out_oldest = GetOldestMultiXactId();
+		if (in_persistence == RELPERSISTENCE_UNLOGGED) {
+			smgrcreate(sr, INIT_FORKNUM, false);
+			log_smgrcreate(in_locator, INIT_FORKNUM);
+		}
+		if (in_persistence == RELPERSISTENCE_TEMP)
+			sift_col_meta_init_smgr(sr, MAIN_FORKNUM, false, SIFT_AM_TABLE, in_compat, 0, 0);
+		smgrclose(sr);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_init_table_meta, (Relation in_relation, const RelFileLocator *in_locator, char in_persistence, uint64 in_compat, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		Relation target = in_locator ? CreateFakeRelcacheEntry(*in_locator) : in_relation;
+		if (in_locator) {
+			target->rd_rel->relpersistence = in_persistence;
+			target->rd_createSubid = GetCurrentSubTransactionId();
+		}
+		sift_col_meta_init(target, SIFT_AM_TABLE, in_compat, 0, 0);
+		if (target->rd_rel->relpersistence == RELPERSISTENCE_UNLOGGED)
+			sift_col_meta_init_fork(target, SIFT_AM_TABLE, in_compat, 0, 0);
+		sift_fsm_mark_clean_init(target);
+		if (in_locator)
+			FreeFakeRelcacheEntry(target);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_rel_blocks, (Relation in_relation, int32 *in_widths, BlockNumber *out_blocks, int64 *out_tuples, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		*out_blocks = RelationGetNumberOfBlocks(in_relation);
+		*out_tuples = (int64) in_relation->rd_rel->reltuples;
+		if (in_widths)
+			(void) get_rel_data_width(in_relation, in_widths);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_top_xid, (TransactionId in_xid, TransactionId *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = TransactionIdFollowsOrEquals(in_xid, TransactionXmin) ? SubTransGetTopmostTransaction(in_xid) : in_xid); }
+F2_LEAF(SiftStatus, sift_table_pg_rewrite_info, (Relation in_relation, TransactionId *out_xid, MultiXactId *out_oldest, uint32 *out_major, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		*out_xid = ReadNextTransactionId();
+		*out_oldest = GetOldestMultiXactId();
+		*out_major = (uint32) sift_tbl_ops(in_relation)->format_major;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_create_slot, (Relation in_relation, TupleTableSlot **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = table_slot_create(in_relation, NULL)); }
+F2_LEAF(SiftStatus, sift_table_pg_begin_table_scan, (Relation in_relation, Snapshot in_snapshot, uint32 in_kind, bool in_strategy, bool in_sync, TableScanDesc *out_scan, Snapshot *out_owned, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		Snapshot sn = in_snapshot;
+		*out_owned = NULL;
+		if (in_kind == 1)
+			sn = SnapshotAny;
+		else if (in_kind == 2) {
+			SnapshotData *sd = (SnapshotData *) palloc0(sizeof(SnapshotData));
+			InitNonVacuumableSnapshot(*sd, GlobalVisTestFor(in_relation));
+			sn = *out_owned = sd;
+		}
+		*out_scan = in_strategy ? table_beginscan_strat(in_relation, sn, 0, NULL, true, in_sync) : sift_table_beginscan(in_relation, sn, 0, NULL);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_scan_next, (TableScanDesc in_scan, TupleTableSlot *in_slot, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = table_scan_getnextslot(in_scan, ForwardScanDirection, in_slot)); }
+F2_LEAF(SiftStatus, sift_table_pg_end_table_scan, (TableScanDesc in_scan, SiftErrBuf *err)) { SIFT_LEAF_TRY(table_endscan(in_scan)); }
+F2_LEAF(SiftStatus, sift_table_pg_fetch_version, (Relation in_relation, uint64 in_tid, Snapshot in_snapshot, TupleTableSlot *in_slot, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		ItemPointerData at;
+		sift_tbl_tid_unpack(&at, in_tid);
+		*out_value = table_tuple_fetch_row_version(in_relation, &at, in_snapshot, in_slot);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_self_visible, (Relation in_relation, TupleTableSlot *in_slot, TransactionId *out_xmin, CommandId *out_cmin, bool *out_dead, TransactionId *out_xmax, CommandId *out_cmax, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		bool isn = false;
+		*out_xmin = DatumGetTransactionId(slot_getsysattr(in_slot, MinTransactionIdAttributeNumber, &isn));
+		*out_cmin = DatumGetCommandId(slot_getsysattr(in_slot, MinCommandIdAttributeNumber, &isn));
+		*out_dead = !table_tuple_satisfies_snapshot(in_relation, in_slot, SnapshotSelf);
+		*out_xmax = 0;
+		*out_cmax = 0;
+		if (*out_dead) {
+			*out_xmax = DatumGetTransactionId(slot_getsysattr(in_slot, MaxTransactionIdAttributeNumber, &isn));
+			*out_cmax = DatumGetCommandId(slot_getsysattr(in_slot, MaxCommandIdAttributeNumber, &isn));
+		}
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_index_setup, (Relation in_relation, IndexInfo *in_info, Relation in_index, TupleTableSlot *in_slot, EState **out_estate, ExprState **out_pred, bool *out_concurrent, bool *out_unique, bool *out_other, uint32 *out_derived, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		EState *es = CreateExecutorState();
+		GetPerTupleExprContext(es)->ecxt_scantuple = in_slot;
+		*out_estate = es;
+		*out_pred = ExecPrepareQual(in_info->ii_Predicate, es);
+		*out_concurrent = in_info->ii_Concurrent;
+		*out_unique = in_info->ii_Unique || in_info->ii_ExclusionOps;
+		*out_other = in_index && in_index->rd_rel->relam != sift_catalog()->am;
+		*out_derived = in_index ? (uint32) sift_am_is_derived(sift_derived_kind(in_index->rd_rel->relam)) : 0;
+		(void) in_relation;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_index_teardown, (IndexInfo *in_info, EState *in_estate, bool in_broken, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		if (in_broken)
+			in_info->ii_BrokenHotChain = true;
+		FreeExecutorState(in_estate);
+		in_info->ii_ExpressionsState = NIL;
+		in_info->ii_PredicateState = NULL;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_index_row, (Relation in_relation, EState *in_estate, ExprState *in_pred, IndexInfo *in_info, TupleTableSlot *in_slot, IndexBuildCallback in_callback, Relation in_index, void *in_state, uint32 in_validate, bool in_alive, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		ExprContext *ec = GetPerTupleExprContext(in_estate);
+		Datum vals[INDEX_MAX_KEYS];
+		bool isn[INDEX_MAX_KEYS];
+		MemoryContextReset(ec->ecxt_per_tuple_memory);
+		if (in_pred && !ExecQual(in_pred, ec))
+			*out_value = false;
+		else {
+			FormIndexDatum(in_info, in_slot, in_estate, vals, isn);
+			if (in_validate == 0)
+				in_callback(in_index, &in_slot->tts_tid, vals, isn, in_alive, in_state);
 			else {
-				FormIndexDatum(ii, sl, es, vals, isn);
-				if (io->a == 0)
-					((IndexBuildCallback) io->cp0)((Relation) io->cp1, &sl->tts_tid, vals, isn, io->b1, io->p0);
-				else {
-					SIFT_POINT("sift-tbl-validate-insert");
-					index_insert((Relation) io->cp1, vals, isn, &sl->tts_tid, rel, ii->ii_Unique ? UNIQUE_CHECK_YES : UNIQUE_CHECK_NO, false, ii);
-				}
-				io->b0 = true;
+				SIFT_POINT("sift-tbl-validate-insert");
+				index_insert(in_index, vals, isn, &in_slot->tts_tid, in_relation, in_info->ii_Unique ? UNIQUE_CHECK_YES : UNIQUE_CHECK_NO, false, in_info);
 			}
-		} else if (op == 20)
-			io->p1 = RegisterSnapshot(GetTransactionSnapshot());
-		else if (op == 21)
-			UnregisterSnapshot((Snapshot) io->p1);
-		else if (op == 22)
-			pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, io->i0);
-		else if (op == 23) {
-			struct ValidateIndexState *vs = (struct ValidateIndexState *) io->p1;
-			Datum iv = 0;
-			bool in = false;
-			if (io->a == 0) {
-				io->b0 = tuplesort_getdatum(vs->tuplesort, true, false, &iv, &in, NULL);
-				io->u0 = io->b0 ? (uint64) DatumGetInt64(iv) : 0;
-			} else {
-				vs->htups += (double) io->u0;
-				vs->tups_inserted += (double) io->u1;
-			}
-		} else if (op == 29) {
-			struct SampleScanState *ss = (struct SampleScanState *) io->p1;
-			TsmRoutine *t = ss->tsmroutine;
-			if (io->b0) {
-				io->b1 = t->NextSampleBlock != NULL;
-				io->a = io->b1 ? t->NextSampleBlock(ss, io->a) : InvalidBlockNumber;
-			} else
-				io->a = t->NextSampleTuple(ss, io->a, (OffsetNumber) io->b);
-		} else if (op == 30) {
+			*out_value = true;
+		}
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_index_progress, (int64 in_delta, SiftErrBuf *err)) { SIFT_LEAF_TRY(pgstat_progress_parallel_incr_param(PROGRESS_CREATEIDX_TUPLES_DONE, in_delta)); }
+F2_LEAF(SiftStatus, sift_table_pg_validate_next, (ValidateIndexState *in_state, bool *out_ok, uint64 *out_key, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		Datum iv = 0;
+		bool in = false;
+		*out_ok = tuplesort_getdatum(in_state->tuplesort, true, false, &iv, &in, NULL);
+		*out_key = *out_ok ? (uint64) DatumGetInt64(iv) : 0;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_validate_count, (ValidateIndexState *in_state, uint64 in_htups, uint64 in_inserted, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		in_state->htups += (double) in_htups;
+		in_state->tups_inserted += (double) in_inserted;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_sample_next_block, (SampleScanState *in_state, BlockNumber in_block, bool *out_ok, BlockNumber *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		TsmRoutine *t = in_state->tsmroutine;
+		*out_ok = t->NextSampleBlock != NULL;
+		*out_value = *out_ok ? t->NextSampleBlock(in_state, in_block) : InvalidBlockNumber;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_sample_next_tuple, (SampleScanState *in_state, BlockNumber in_block, OffsetNumber in_max, OffsetNumber *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = in_state->tsmroutine->NextSampleTuple(in_state, in_block, in_max)); }
+F2_LEAF(SiftStatus, sift_table_pg_bitmap_page, (TableScanDesc in_scan, OffsetNumber *in_offsets, bool *out_ok, BlockNumber *out_block, bool *out_lossy, bool *out_recheck, uint32 *out_count, SiftErrBuf *err)) { SIFT_LEAF_TRY(
 #if PG_VERSION_NUM >= 180000
-			TBMIterateResult r;
-			io->b0 = tbm_iterate(&((TableScanDesc) io->p1)->st.rs_tbmiterator, &r);
-			if (io->b0) {
-				io->a = r.blockno;
-				io->b1 = r.lossy;
-				io->b2 = r.recheck;
-				if (!r.lossy)
-					io->b = (uint32) tbm_extract_page_tuple(&r, (OffsetNumber *) io->p2, MaxHeapTuplesPerPage);
-			}
+		TBMIterateResult r;
+		*out_ok = tbm_iterate(&in_scan->st.rs_tbmiterator, &r);
+		*out_block = 0;
+		*out_lossy = false;
+		*out_recheck = false;
+		*out_count = 0;
+		if (*out_ok) {
+			*out_block = r.blockno;
+			*out_lossy = r.lossy;
+			*out_recheck = r.recheck;
+			if (!r.lossy)
+				*out_count = (uint32) tbm_extract_page_tuple(&r, in_offsets, MaxHeapTuplesPerPage);
+		}
 #else
-			io->b0 = false;
+		*out_ok = false;
+		*out_block = 0;
+		*out_lossy = false;
+		*out_recheck = false;
+		*out_count = 0;
+		(void) in_scan;
+		(void) in_offsets;
 #endif
-		} else if (op == 32) {
-			Form_pg_attribute at = TupleDescAttr(RelationGetDescr(rel), (int) io->a - 1);
-			uint8 sc = 0;
-			io->u0 = (sift_f2_attr_has_leaf(at) ? 1u : 0u) | (sift_f2_attr_num64(at, &sc) ? 2u : 0u) |
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_attr_layout, (Relation in_relation, int in_number, uint64 *out_flags, uint32 *out_kind, Oid *out_typid, uint8 *out_scale, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		Form_pg_attribute at = TupleDescAttr(RelationGetDescr(in_relation), in_number - 1);
+		uint8 sc = 0;
+		*out_flags = (sift_f2_attr_has_leaf(at) ? 1u : 0u) | (sift_f2_attr_num64(at, &sc) ? 2u : 0u) |
 					 (sift_f2_attr_bare_bytes(at) ? 4u : 0u) | (!at->attbyval && at->attlen == -1 ? 8u : 0u) |
 					 (at->attisdropped ? 16u : 0u);
-			io->b = (uint32) sift_f2_kind_of_attribute(at);
-			io->c = at->atttypid;
-			io->u1 = sc;
-		} else if (op == 33 && io->a == 0) {
-			List *ix = RelationGetIndexList(rel);
-			uint32 n = 0;
-			foreach_oid(oid_i, ix) {
-				if (n < io->b)
-					((Oid *) io->p1)[n++] = oid_i;
+		*out_kind = (uint32) sift_f2_kind_of_attribute(at);
+		*out_typid = at->atttypid;
+		*out_scale = sc;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_index_oids, (Relation in_relation, Oid *out_oids, uint32 in_capacity, uint32 *out_count, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		List *ix = RelationGetIndexList(in_relation);
+		uint32 n = 0;
+		foreach_oid(oid_i, ix) {
+			if (n < in_capacity)
+				out_oids[n++] = oid_i;
+		}
+		*out_count = (uint32) list_length(ix);
+		list_free(ix);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_hot_index, (SiftF2Store *in_store, Oid in_index, Bitmapset *in_attrs, Bitmapset **out_attrs, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		SiftTblF2Extra *x = sift_tbl_extra(in_store);
+		Bitmapset *hb = in_attrs;
+		Relation idx = index_open(in_index, AccessShareLock);
+		HeapTuple t2 = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(in_index));
+		if (!idx->rd_indam->amsummarizing && !sift_am_oid_is_derived(idx->rd_rel->relam)) {
+			for (int i = 0; i < idx->rd_index->indnatts; i++)
+				if (idx->rd_index->indkey.values[i] != 0)
+					hb = bms_add_member(hb, idx->rd_index->indkey.values[i] - FirstLowInvalidHeapAttributeNumber);
+			f2_ddl_idx_exprs(idx, Anum_pg_index_indexprs, &hb);
+			f2_ddl_idx_exprs(idx, Anum_pg_index_indpred, &hb);
+		}
+		index_close(idx, AccessShareLock);
+		if (HeapTupleIsValid(t2)) {
+			Form_pg_index fi = (Form_pg_index) GETSTRUCT(t2);
+			x->has_unique |= fi->indisunique || fi->indisexclusion;
+			x->has_exclusion |= fi->indisexclusion;
+			ReleaseSysCache(t2);
+		}
+		*out_attrs = hb;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_store_index_attrs, (Relation in_relation, SiftF2Store *in_store, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		SiftTblF2Extra *x = sift_tbl_extra(in_store);
+		x->key_attrs = bms_copy(RelationGetIndexAttrBitmap(in_relation, INDEX_ATTR_BITMAP_KEY));
+		x->summarized_attrs = bms_copy(RelationGetIndexAttrBitmap(in_relation, INDEX_ATTR_BITMAP_SUMMARIZED));
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_drop_derived, (Oid in_index, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		*out_value = sift_am_oid_is_derived(sift_relid_relam(in_index));
+		if (*out_value) {
+			ObjectAddress obj;
+			ObjectAddressSet(obj, RelationRelationId, in_index);
+			sift_drop_object(&obj);
+		}
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_scope_attrs, (Relation in_relation, const SiftF2Store *in_store, Oid in_index, Bitmapset *in_attrs, Bitmapset **out_attrs, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		*out_attrs = in_attrs;
+		if (sift_derived_kind(sift_relid_relam(in_index)) == SIFT_AM_SCOPE) {
+			Relation i = try_index_open(in_index, AccessShareLock);
+			if (i) {
+				SiftScopeOptions sop;
+				SiftF2ScopeCfg cfg;
+				sift_scope_am_options(i, &sop);
+				if (sift_f2s_cfg_options(in_relation, in_store, 0, &sop, &cfg, true))
+					*out_attrs = bms_join(in_attrs, sift_f2s_index_attrs(in_relation, in_store, &cfg));
+				index_close(i, AccessShareLock);
 			}
-			io->c = (uint32) list_length(ix);
-			list_free(ix);
-		} else if (op == 33 && io->a == 1) {
-			SiftTblF2Extra *x = sift_tbl_extra((SiftF2Store *) io->p1);
-			Bitmapset *hb = (Bitmapset *) io->p2;
-			Relation idx = index_open((Oid) io->b, AccessShareLock);
-			HeapTuple t2 = SearchSysCache1(INDEXRELID, ObjectIdGetDatum((Oid) io->b));
-			if (!idx->rd_indam->amsummarizing && !sift_am_oid_is_derived(idx->rd_rel->relam)) {
-				for (int i = 0; i < idx->rd_index->indnatts; i++)
-					if (idx->rd_index->indkey.values[i] != 0)
-						hb = bms_add_member(hb, idx->rd_index->indkey.values[i] - FirstLowInvalidHeapAttributeNumber);
-				f2_ddl_idx_exprs(idx, Anum_pg_index_indexprs, &hb);
-				f2_ddl_idx_exprs(idx, Anum_pg_index_indpred, &hb);
-			}
-			index_close(idx, AccessShareLock);
-			if (HeapTupleIsValid(t2)) {
-				Form_pg_index fi = (Form_pg_index) GETSTRUCT(t2);
-				x->has_unique |= fi->indisunique || fi->indisexclusion;
-				x->has_exclusion |= fi->indisexclusion;
-				ReleaseSysCache(t2);
-			}
-			io->p2 = hb;
-		} else if (op == 33 && io->a == 2) {
-			SiftTblF2Extra *x = sift_tbl_extra((SiftF2Store *) io->p1);
-			x->key_attrs = bms_copy(RelationGetIndexAttrBitmap(rel, INDEX_ATTR_BITMAP_KEY));
-			x->summarized_attrs = bms_copy(RelationGetIndexAttrBitmap(rel, INDEX_ATTR_BITMAP_SUMMARIZED));
-		} else if (op == 33 && io->a == 3) {
-			io->b0 = sift_am_oid_is_derived(sift_relid_relam((Oid) io->b));
-			if (io->b0) {
-				ObjectAddress obj;
-				ObjectAddressSet(obj, RelationRelationId, (Oid) io->b);
-				sift_drop_object(&obj);
-			}
-		} else if (op == 33 && io->a == 4)
-			CommandCounterIncrement();
-		else if (op == 33 && io->a == 5) {
-			if (sift_derived_kind(sift_relid_relam((Oid) io->b)) == SIFT_AM_SCOPE) {
-				Relation i = try_index_open((Oid) io->b, AccessShareLock);
-				if (i) {
-					SiftScopeOptions sop;
-					SiftF2ScopeCfg cfg;
-					sift_scope_am_options(i, &sop);
-					if (sift_f2s_cfg_options(rel, (const SiftF2Store *) io->cp0, 0, &sop, &cfg, true))
-						io->p1 = bms_join((Bitmapset *) io->p1, sift_f2s_index_attrs(rel, (const SiftF2Store *) io->cp0, &cfg));
-					index_close(i, AccessShareLock);
-				}
-			}
-		} else if (op == 33 && io->a == 6) {
-			Bitmapset *s = NULL;
-			for (uint32 i = 0; i < io->b; i++)
-				s = bms_add_member(s, ((const int16 *) io->cp1)[i] - FirstLowInvalidHeapAttributeNumber);
-			io->p1 = s;
-		} else if (op == 34) {
-			Oid oid = sift_rel_must_exist((Oid) io->a);
-			io->p1 = relation_open(oid, (LOCKMODE) io->b);
-			if (io->b1)
-				sift_tbl_require((Relation) io->p1);
-		} else if (op == 37) {
-			List *cmds = ((AlterTableStmt *) io->p1)->cmds;
-			io->b0 = (int) io->a < list_length(cmds);
-			if (io->b0) {
-				AlterTableCmd *c = list_nth_node(AlterTableCmd, cmds, (int) io->a);
-				io->b = c->subtype == AT_AddColumn		   ? 1u
+		}
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_attr_bitmap, (const int16 *in_attrs, uint32 in_count, Bitmapset **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		Bitmapset *s = NULL;
+		for (uint32 i = 0; i < in_count; i++)
+			s = bms_add_member(s, in_attrs[i] - FirstLowInvalidHeapAttributeNumber);
+		*out_value = s;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_test_open, (Oid in_oid, LOCKMODE in_mode, bool in_require, Relation *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		Oid oid = sift_rel_must_exist(in_oid);
+		*out_value = relation_open(oid, in_mode);
+		if (in_require)
+			sift_tbl_require(*out_value);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_alter_cmd, (AlterTableStmt *in_stmt, int in_index, bool *out_ok, uint32 *out_kind, const char **out_name, Node **out_def, const char **out_default_am, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		List *cmds = in_stmt->cmds;
+		*out_ok = in_index < list_length(cmds);
+		*out_kind = 0;
+		*out_name = NULL;
+		*out_def = NULL;
+		*out_default_am = NULL;
+		if (*out_ok) {
+			AlterTableCmd *c = list_nth_node(AlterTableCmd, cmds, in_index);
+			*out_kind = c->subtype == AT_AddColumn		   ? 1u
 						: c->subtype == AT_DropNotNull	   ? 2u
 						: c->subtype == AT_DropColumn	   ? 3u
 						: c->subtype == AT_DropConstraint  ? 4u
@@ -390,415 +392,379 @@ F2_LEAF(SiftStatus, sift_f2_pg_c_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *er
 						: c->subtype == AT_SetUnLogged	   ? 8u
 						: c->subtype == AT_SetAccessMethod ? 9u
 														   : 0u;
-				io->cp0 = c->name;
-				io->p2 = c->def;
-				io->cp1 = default_table_access_method;
-			}
-		} else if (op == 38) {
+			*out_name = c->name;
+			*out_def = c->def;
+			*out_default_am = default_table_access_method;
+		}
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_not_null_name, (Relation in_relation, const char *in_column, const char **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
 #if PG_VERSION_NUM >= 180000
-			HeapTuple tp = findNotNullConstraint(RelationGetRelid(rel), (const char *) io->cp0);
-			io->cp1 = tp ? pstrdup(NameStr(((Form_pg_constraint) GETSTRUCT(tp))->conname)) : NULL;
+		HeapTuple tp = findNotNullConstraint(RelationGetRelid(in_relation), in_column);
+		*out_value = tp ? pstrdup(NameStr(((Form_pg_constraint) GETSTRUCT(tp))->conname)) : NULL;
 #else
-			io->cp1 = NULL;
+		*out_value = NULL;
+		(void) in_relation;
+		(void) in_column;
 #endif
-		} else if (op == 39) {
-			ColumnDef *def = castNode(ColumnDef, (Node *) io->p1);
-			AttrNumber an = get_attnum(RelationGetRelid(rel), (const char *) io->cp0);
-			io->u0 = (uint64) getBaseType(typenameTypeId(NULL, def->typeName));
-			io->a = (uint32) an;
-			if (an > 0) {
-				Form_pg_attribute fr = TupleDescAttr(RelationGetDescr(rel), an - 1);
-				FormData_pg_attribute to = *fr;
-				uint8 sc = 0;
-				typenameTypeIdAndMod(NULL, def->typeName, &to.atttypid, &to.atttypmod);
-				get_typlenbyval(to.atttypid, &to.attlen, &to.attbyval);
-				io->b = ((uint32) sift_f2_kind_of_attribute(fr)) |
-						(((uint32) sift_f2_kind_of_attribute(&to)) << 8) |
-						(sift_f2_attr_bare_bytes(fr) ? (1u << 16) : 0) |
-						(sift_f2_attr_bare_bytes(&to) ? (1u << 17) : 0) |
-						(sift_f2_attr_num64(fr, &sc) ? (1u << 18) : 0);
-				io->b0 = f2_ddl_tc_rewrites(rel, an, def->raw_default, to.atttypid, to.atttypmod);
-				io->cp1 = format_type_be(to.atttypid);
-				io->p2 = (void *) quote_identifier((const char *) io->cp0);
-			}
-		} else if (op == 41) {
-			Node *pt = (Node *) io->p1;
-			io->b0 = sift_tbl_is_table(rel);
-			io->b1 = IsA(pt, AlterObjectSchemaStmt) && castNode(AlterObjectSchemaStmt, pt)->objectType == OBJECT_TABLE;
-			io->b2 = IsA(pt, AlterTableStmt);
-		} else if (op == 42)
-			sift_tbl_f2_apply_key_order(rel, (SiftF2Store *) io->p1);
-		else if (op == 101)
-			slot_getallattrs((TupleTableSlot *) io->p1);
-		else if (op == 103 && rel && rel->trigdesc)
-			io->b0 = rel->trigdesc->trig_insert_before_row || rel->trigdesc->trig_insert_after_row || rel->trigdesc->trig_insert_instead_row;
-		else if (op == 104 && io->a == 0)
-			pgstat_count_heap_insert(rel, (int) io->u0);
-		else if (op == 104 && io->a == 1)
-			pgstat_count_heap_delete(rel);
-		else if (op == 104 && io->a == 2)
-			pgstat_count_heap_update(rel, io->b0, false);
-		else if (op == 104)
-			pgstat_count_heap_scan(rel);
-		else if (op == 105) {
-			uint64 got = 0;
-			io->u2 = sift_lease_take(SIFT_LEASE_VBLOCK, &rel->rd_locator, io->u0, io->u1, (SiftLeaseGrow) io->p1, io->p2, &got);
-			io->u1 = got;
-		} else if (op == 106) {
-			bool fn = false;
-			MinimalTuple nr = io->p1 ? sift_tbl_detoast_slot_tuple(rel, (TupleTableSlot *) io->p1, &fn) : NULL;
-			HeapTuple ot = io->p2 ? sift_tbl_slot_old_key(rel, (TupleTableSlot *) io->p2) : NULL;
-			sift_tbl_log_key(rel, (SiftTblOp) io->a, nr, ot);
-			if (fn)
-				pfree(nr);
-			if (ot)
-				heap_freetuple(ot);
-		} else if (op == 107)
-			io->p1 = MakeSingleTupleTableSlot(RelationGetDescr(rel), io->b0 ? sift_f2_slot_ops() : &TTSOpsVirtual);
-		else if (op == 109) {
-			Form_pg_attribute at = TupleDescAttr(RelationGetDescr(rel), (int) io->a - 1);
-			if (io->b1 || io->b2)
-				io->b0 = io->b1 == io->b2;
-			else if (at->attlen == -1) {
-				struct varlena *da = PG_DETOAST_DATUM((Datum) io->u0), *db = PG_DETOAST_DATUM((Datum) io->u1);
-				io->b0 = datumIsEqual(PointerGetDatum(da), PointerGetDatum(db), false, -1);
-				if ((Datum) da != (Datum) io->u0)
-					pfree(da);
-				if ((Datum) db != (Datum) io->u1)
-					pfree(db);
-			} else
-				io->b0 = datumIsEqual((Datum) io->u0, (Datum) io->u1, at->attbyval, at->attlen);
-		} else if (op == 110)
-			sift_f2_cell_of_datum((const SiftF2Store *) io->cp0, TupleDescAttr(io->p1 ? ((TupleTableSlot *) io->p1)->tts_tupleDescriptor : RelationGetDescr(rel), (int) io->a - 1), (Datum) io->u0, CurrentMemoryContext, false, (SiftCell *) io->p2);
-		else if (op == 113) {
-			RelationIncrementReferenceCount(rel);
-			if (io->a & SO_TYPE_SEQSCAN)
-				pgstat_count_heap_scan(rel);
-			io->p2 = (io->a & SO_TYPE_ANALYZE) ? GetActiveSnapshot() : io->p1;
-		} else if (op == 114) {
-			F2ScanShell *sh = (F2ScanShell *) io->p1;
-			sift_end_bitmap_scan(&sh->base);
-			if (io->a == 2) {
-				if (sh->base.rs_flags & SO_TEMP_SNAPSHOT)
-					UnregisterSnapshot(sh->base.rs_snapshot);
-				RelationDecrementReferenceCount(sh->base.rs_rd);
-			}
-		} else if (op == 115) {
-			SiftTblF2Parallel *par = (SiftTblF2Parallel *) io->p1;
-			sift_set_phs_rel(&par->base, rel);
-			par->base.phs_syncscan = false;
-			LWLockInitialize(&par->lock, sift_tranche_shared("sift table scan"));
-		} else if (op == 116)
-			io->a = sift_read_stream_next_block((ReadStream *) io->p1);
-		else if (op == 118) {
-			TupleTableSlot *sl = (TupleTableSlot *) io->p1;
-			TupleDesc desc = sl->tts_tupleDescriptor;
-			if (io->a == 0) {
-				io->b0 = desc != RelationGetDescr(rel);
-				io->b = (uint32) desc->natts;
-			} else if (io->a == 1)
-				io->b0 = TupleDescAttr(desc, (int) io->b - 1)->atthasmissing;
-			else
-				sl->tts_values[io->b - 1] = getmissingattr(desc, (int) io->b, &sl->tts_isnull[io->b - 1]);
-		} else if (op == 120)
-			io->p2 = io->a == 0 ? sift_f2_gbuf_load(rel, (SiftF2Store *) io->p2, (SiftF2PartPin *) io->p3, io->b) : sift_f2_gbuf_open_sliced(rel, (SiftF2Store *) io->p2, (SiftF2PartPin *) io->p3, io->b, (MemoryContext) io->p4);
-		else if (op == 123 && io->a == 0)
-			io->b0 = sift_granule_str_codes(&((const SiftF2GranuleBuf *) io->cp0)->view, (int) io->b, (uint32 *) io->p1, (bool *) io->p2, (SiftGranuleDict *) io->p3);
-		else if (op == 123 && io->a == 2)
-			io->p1 = (void *) sift_part_dict_load(rel, (const SiftPart *) io->cp0, (int) io->b, SIFT_DICT_KIND_STR);
-		else if (op == 123 && io->a == 3)
-			io->p2 = sift_dict_pred_prepare((const SiftColPred *) io->cp0, ((const SiftPartDict *) io->cp1)->n, ((const SiftPartDict *) io->cp1)->off, ((const SiftPartDict *) io->cp1)->bytes);
-		else if (op == 124 && io->a == 0)
-			io->b0 = IsolationIsSerializable() && CheckForSerializableConflictOutNeeded(rel, (Snapshot) io->p1);
-		else if (op == 124 && io->a == 1)
-			CheckForSerializableConflictOut(rel, (TransactionId) io->u0, (Snapshot) io->p1);
-		else if (op == 124 && io->a == 2 && IsolationIsSerializable())
-			PredicateLockRelation(rel, (Snapshot) io->p1);
-		else if (op == 124 && io->a == 3 && IsolationIsSerializable())
-			PredicateLockPage(rel, (BlockNumber) (io->u0 >> 16), (Snapshot) io->p1);
-		else if (op == 124 && io->a == 4)
-			CheckForSerializableConflictIn(rel, NULL, (BlockNumber) (io->u0 >> 16));
-		else if (op == 125)
-			io->p2 = io->a == 0 ? (void *) sift_f2_gbuf_hold((SiftF2GranuleBuf *) io->p1) : io->a == 1 ? (void *) sift_f2_pin_hold((SiftF2PartPin *) io->p1) : (void *) sift_f2_gbuf_hold_ref((SiftF2GranuleBuf *) io->p1);
-		else if (op == 126) {
-			HeapTuple tup = SearchSysCache1(RELOID, ObjectIdGetDatum((Oid) io->a));
-			io->b0 = !HeapTupleIsValid(tup);
-			if (!io->b0) {
-				io->b0 = ((Form_pg_class) GETSTRUCT(tup))->relfilenode != (RelFileNumber) io->b;
-				ReleaseSysCache(tup);
-			}
-		} else if (op == 127) {
-			SiftShmIndexMeta peek = sift_col_meta_shm(rel, (const SiftColMetaPageData *) io->cp0);
-			io->u0 = peek.vm_total_vblocks;
-			io->a = peek.vm_all_visible_vblocks;
-			io->b = peek.vm_all_frozen_vblocks;
-		} else if (op == 128)
-			io->i0 = (int64) sift_pd_lock_page(rel, io->a, io->b, SIFT_BUF_LOCK_SHARE);
-		else if (op == 129)
-			io->p3 = io->a == 3 ? (void *) sift_f2_gbuf_load_lazy(rel, (SiftF2Store *) io->p1, (SiftF2PartPin *) io->p2, io->b, CurrentMemoryContext) : (void *) sift_mem_allocset_create((MemoryContext) io->p1, (const char *) io->p2);
-		else if (op == 130 && io->a == 1) {
-			sift_require_writable("sift.upgrade_table()");
-			io->p1 = sift_open_target((Oid) io->b, AccessExclusiveLock, ACL_MAINTAIN);
-			sift_tbl_require((Relation) io->p1);
-		} else if (op == 130 && io->a == 2) {
-			SiftMetaPeek p = sift_meta_peek_format(rel);
-			io->u0 = ((uint64) (uint32) p.status << 32) | (uint64) p.major;
-		} else if (op == 130 && io->a == 3)
-			io->u0 = (uint64) sift_meta_resolve_major(rel);
-		else if (op == 130 && io->a == 7) {
-			char pers = rel->rd_rel->relpersistence;
-			TransactionId oldest = (TransactionId) io->u0;
-			double rows = 0;
-			sift_tbl_push_new_format(SIFT_FORMAT2_MAJOR);
-			PG_TRY();
-			{
-				Oid nid = make_new_heap((Oid) io->b, rel->rd_rel->reltablespace, rel->rd_rel->relam, pers, AccessExclusiveLock);
-				Relation nr = table_open(nid, AccessExclusiveLock);
-				rows = sift_tbl_f2_rewrite_rows(rel, nr, oldest);
-				table_close(nr, NoLock);
-				table_close(rel, NoLock);
-				finish_heap_swap((Oid) io->b, nid, false, false, false, true, SIFT_HEAP_SWAP_REINDEX_ARG oldest, GetOldestMultiXactId(), pers);
-			}
-			PG_FINALLY();
-			{
-				sift_tbl_pop_new_format();
-			}
-			PG_END_TRY();
-			memcpy(&io->u0, &rows, sizeof(rows));
-		} else if (op == 131 && io->a == 1)
-			io->u0 = (uint64) RelationGetDescr(rel)->natts;
-		else if (op == 131 && io->a == 2) {
-			Form_pg_attribute att = TupleDescAttr(RelationGetDescr(rel), (int) io->b - 1);
-			io->u0 =
-				(att->attisdropped ? 1u : 0u) | (att->atthasmissing ? 2u : 0u) |
-				(sift_f2_attr_has_leaf(att) ? 4u : 0u) |
-				((att->atttypid == JSONBOID || sift_shred_array_elem_ok(get_element_type(att->atttypid))) ? 8u
-																										  : 0u) |
-				(((uint64) (uint32) sift_f2_kind_of_attribute(att)) << 8);
-			if (io->p3)
-				*(const char **) io->p3 = NameStr(att->attname);
-		} else if (op == 131 && io->a == 3) {
-			TupleDesc d = RelationGetDescr(rel);
-			Form_pg_attribute at = TupleDescAttr(d, (int) io->b - 1);
-			Datum val = getmissingattr(d, (int) io->b, &io->b0);
-			if (!io->b0) {
-				if (io->c)
-					val = datumCopy(val, at->attbyval, at->attlen);
-				sift_f2_cell_of_datum((const SiftF2Store *) io->p1, at, val, (MemoryContext) io->p2, false, (SiftCell *) io->p3);
-			}
-			io->u0 = (uint64) val;
-		} else if (op == 131 && io->a == 5) {
-			Oid nsp = get_namespace_oid("sift", true), roid = OidIsValid(nsp) ? get_relname_relid("table_paths", nsp) : InvalidOid;
-			if (OidIsValid(roid)) {
-				Relation pr = table_open(roid, AccessShareLock);
-				ScanKeyData key;
-				SysScanDesc scan;
-				HeapTuple tup;
-				ScanKeyInit(&key, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum((Oid) io->c));
-				scan = systable_beginscan(pr, InvalidOid, false, NULL, 1, &key);
-				while (HeapTupleIsValid(tup = systable_getnext(scan))) {
-					bool isn;
-					Name nm = DatumGetName(heap_getattr(tup, 2, RelationGetDescr(pr), &isn));
-					((void (*) (void *, const char *, const char *)) io->p1)(io->p2, NameStr(*nm), TextDatumGetCString(heap_getattr(tup, 3, RelationGetDescr(pr), &isn)));
-				}
-				systable_endscan(scan);
-				table_close(pr, AccessShareLock);
-			}
-		} else if (op == 131 && io->a == 6)
-			sift_tbl_read_rows((Oid) io->b, true, (SiftTblOptionVisit) io->p1, io->p2);
-		else if (op == 131 && io->a == 7) {
-			TupleDesc d = RelationGetDescr(rel);
-			SiftColShredAdapter *sh = sift_col_shred_create_for((MemoryContext) io->p1, d, d->natts, (const char *) io->p2);
-			if (io->b)
-				sift_col_shred_keep_payloads(sh);
-			*(SiftColShredAdapter **) io->p3 = sh;
-		} else if (op == 202) {
-			TupleTableSlot *s = (TupleTableSlot *) io->p1;
-			if (io->a == 1)
-				TTSOpsVirtual.clear(s);
-			else if (io->a == 2)
-				TTSOpsVirtual.materialize(s);
-			else if (io->a == 5)
-				ExecStoreVirtualTuple(s);
-			else if (io->a == 7)
-				io->u0 = (uint64) slot_getattr(s, (int) io->b, &io->b0);
-			else if (io->a == 8)
-				io->u0 = (uint64) TTSOpsVirtual.getsysattr(s, (int) io->b, &io->b0);
-		} else if (op == 203) {
-			Form_pg_attribute a = io->b == 8 ? TupleDescAttr(RelationGetDescr(rel), (int) io->a - 1) : io->p1 ? (Form_pg_attribute) io->p1 : TupleDescAttr(((TupleTableSlot *) io->p2)->tts_tupleDescriptor, (int) io->a - 1);
-			if (io->b >= 8)
-				io->p1 = a;
-			else if (io->b == 2) {
-				io->b0 = sift_f2_attr_bare_bytes(a);
-				if (io->b0)
-					io->u0 = (uint64) sift_f2_bare_datum(a, (const char *) io->cp1, io->c, (MemoryContext) io->p3);
-			} else if (io->b == 4)
-				io->u0 = (uint64) datumCopy((Datum) io->u0, a->attbyval, a->attlen);
-		} else if (op == 204) {
-			int ch = (int) io->a;
-			sift_lazy_granule_load(rel, ((SiftF2GranuleBuf *) io->p1)->lazy, &ch, 1);
-		} else if (op == 205) {
-			io->p1 = GetActiveSnapshot();
-			io->a = GetCurrentCommandId(false);
-			io->b1 = IsolationIsSerializable();
-		} else if (op == 207)
-			io->p1 = io->a == 2 ? (void *) GlobalVisTestFor(rel)
-					 : io->a == 5 ? (void *) SnapshotSelf
-								  : (void *) SnapshotAny;
-		else if (op == 219)
-			io->p1 = sift_manifest_publish_lock(rel, LW_SHARED).lock;
-		else if (op == 222)
-			io->a = rel->rd_rel->relfrozenxid;
-		else if (op == 220)
-			io->b0 = io->a == 1 ? XidInMVCCSnapshot(io->b, (Snapshot) io->p1) : TransactionIdDidAbort(io->b);
-		else if (op == 221) {
-			if (io->a == 1) {
-				LOCKTAG tag;
-				if (!f2_vm_rel_reg) {
-					RegisterResourceReleaseCallback(f2_vmc_rel_cb, NULL);
-					f2_vm_rel_reg = true;
-				}
-				SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_VM_LOCK_BASE + io->b);
-				io->b0 = !LockHeldByMe(&tag, ShareLock, false);
-				if (io->b0)
-					LockPage(rel, SIFT_VM_LOCK_BASE + io->b, ShareLock);
-			} else if (io->a == 3 || io->a == 4) {
-				RelationGetSmgr(rel)->smgr_cached_nblocks[VISIBILITYMAP_FORKNUM] = InvalidBlockNumber;
-				if (io->a == 3) {
-					Buffer vmbuf = InvalidBuffer;
-					if (visibilitymap_get_status(rel, (BlockNumber) io->u0, &vmbuf) != 0)
-						(void) sift_vm_apply_clear(rel, vmbuf, (BlockNumber) io->u0);
-					if (BufferIsValid(vmbuf))
-						ReleaseBuffer(vmbuf);
-				}
-			} else if (io->a == 5) {
-				Buffer *vmbuf = (Buffer *) io->p1;
-				CHECK_FOR_INTERRUPTS();
-				(void) visibilitymap_get_status(rel, (BlockNumber) io->u0, vmbuf);
-				io->b0 = BufferIsValid(*vmbuf);
-				if (io->b0)
-					sift_vm_apply_clear_words(rel, *vmbuf, (const uint64 *) io->cp0);
-			} else if (io->a == 6 && BufferIsValid(*(Buffer *) io->p1))
-				ReleaseBuffer(*(Buffer *) io->p1);
-			else if (io->a == 7) {
-				Buffer *vb = (Buffer *) io->p1;
-				*vb = InvalidBuffer;
-				(void) visibilitymap_get_status(rel, (BlockNumber) io->u0, vb);
-				io->b0 = BufferIsValid(*vb);
-				if (io->b0)
-					*(Page *) io->p2 = BufferGetPage(*vb);
-			} else if (io->a == 8)
-				io->b0 = ConditionalLockPage(rel, SIFT_VM_LOCK_BASE + io->b, ExclusiveLock);
-			else if (io->a == 9)
-				UnlockPage(rel, SIFT_VM_LOCK_BASE + io->b, ExclusiveLock);
-			else if (io->a == 10) {
-				Buffer vb = InvalidBuffer;
-				visibilitymap_pin(rel, (BlockNumber) io->u0, &vb);
-				(void) sift_vm_apply_set(rel, vb, (uint8) io->u1, io->b, (const uint16 *) io->cp0, (const uint64 *) io->cp1, (int) io->c);
-				ReleaseBuffer(vb);
-			} else if (io->a == 11) {
-				BlockNumber av = 0, af = 0;
-				visibilitymap_count(rel, &av, &af);
-				io->u2 = ((uint64) af << 32) | (uint64) av;
-			} else if (io->a == 13)
-				ereport(WARNING, (errmsg("the visibility map of \"%s\" is left as it was: the parts take more memory than this VACUUM has", RelationGetRelationName(rel)), errhint("Raise maintenance_work_mem.")));
-			else if (io->a == 14)
-				io->u2 = (uint64) GetOldestNonRemovableTransactionId(rel);
-		} else if (op == 231) {
-			io->u1 = TransamVariables->xactCompletionCount;
-			io->u2 = sift_xlog_pages_written;
-			io->a = (uint32) GetCurrentTransactionNestLevel();
-			io->c = InterruptHoldoffCount;
-			io->b0 = IsolationIsSerializable();
-			io->i0 = (int64) TransactionXmin;
-		} else if (op == 232) {
-#ifdef SIFT_TESTING
-			if (io->a == 2)
-				io->b0 = sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, (const char *) io->cp0) != NULL;
-			else if (io->a == 3)
-				sift_shm_manifest_test_postwal_fault();
-			else if (io->a == 4) {
-				static const SiftResourceId ids[] = {
-					sift_resource_id(table_delta_lookup, col_delta_index_pages_visits, count),
-					sift_resource_id(table_delta_lookup, col_delta_point_visits, count),
-					sift_resource_id(table_delta_maintenance, col_delta_fold_gens_visits, count),
-					sift_resource_id(col_granule_refresh, fold_idx_part_digest_visits, count),
-					sift_resource_id(col_granule_refresh, fold_idx_state_visits, count),
-					sift_resource_id(col_granule_refresh, fold_state_visits, count),
-					sift_resource_id(col_granule_refresh, fold_part_digest_visits, count),
-					sift_resource_id(table_delta_maintenance, fold_value_visits, count),
-					sift_resource_id(table_delta_maintenance, carry_plan_visits, count),
-					sift_resource_id(table_delta_maintenance, fold_page_visits, count),
-					sift_resource_id(col_derived_inputs, directory_format_visits, count),
-					sift_resource_id(col_derived_inputs, directory_add_visits, count),
-					sift_resource_id(table_delta_lookup, build_run_visits, count),
-					sift_resource_id(table_delta_lookup, matches_visits, count),
-					sift_resource_id(table_delta_lookup, visit_page_visits, count),
-					sift_resource_id(table_delta_lookup, visit_page_records, count),
-					sift_resource_id(table_delta_lookup, visit_page_batches_skipped, count),
-					sift_resource_id(table_delta_lookup, visit_page_granule_records, count),
-					sift_resource_id(col_stage_update, flush_part_visits, count),
-					sift_resource_id(col_preagg_overlay, stage_visits, count),
-					sift_resource_id(col_delta_snapshot, subxact_visits, count),
-					sift_resource_id(col_preagg_overlay, flush_visits, count),
-					sift_resource_id(table_delta_maintenance, replace_segment_visits, count),
-					sift_resource_id(table_visibility_probe, pd_pages_visits, count),
-					sift_resource_id(table_visibility_probe, pd_next_visits, count),
-					sift_resource_id(table_delta_maintenance, fold_store_new_visits, count),
-					sift_resource_id(table_delta_maintenance, fold_store_free_visits, count),
-					sift_resource_id(table_delta_maintenance, fold_lower_visits, count),
-					sift_resource_id(table_delta_maintenance, fold_split_visits, count),
-					sift_resource_id(col_derived_inputs, directory_widen_visits, count),
-				};
-				if (io->b < lengthof(ids))
-					sift_phase_visit(ids[io->b]);
-			}
-#endif
-			if (io->a == 5 && io->b == 0)
-				SIFT_CRASH_POINT(f2_col_delta_post_append_pre_commit);
-			else if (io->a == 5)
-				SIFT_CRASH_POINT(f2_col_delta_fold_pre_p2);
-			else if (io->a == 6 && io->b == 0)
-				SIFT_CORRUPT(rel, "%s", (const char *) io->cp0);
-			else if (io->a == 6 && io->b == 1)
-				SIFT_DAMAGE_OTHER_DATA(errmsg("%s", (const char *) io->cp0));
-			else if (io->a == 6 && io->b == 2)
-				SIFT_INVARIANT(false, "%s", (const char *) io->cp0);
-			else if (io->a == 6 && io->b == 3)
-				ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE), errmsg("sift table \"%s\": %s", RelationGetRelationName(rel), (const char *) io->cp0)));
-			else if (io->a == 6)
-				ereport(ERROR, (errcode(io->b == 4 ? ERRCODE_NO_DATA_FOUND : ERRCODE_DISK_FULL), errmsg(io->b == 4 ? "%s" : "sift test: %s", (const char *) io->cp0)));
-		} else if (op == 234 && io->a == 0) {
-			Form_pg_attribute att = TupleDescAttr(RelationGetDescr(rel), (int) io->b - 1);
-			Datum d = ((TupleTableSlot *) io->p1)->tts_values[io->b - 1];
-			io->b1 = att->attlen <= 0 && (att->attlen == -1 ? toast_raw_datum_size(d) > SIFT_COL_DELTA_MAX_PAYLOAD : strlen(DatumGetCString(d)) + 1 > SIFT_COL_DELTA_MAX_PAYLOAD);
-			if (io->b0 && !io->b1)
-				sift_f2_cell_of_datum((const SiftF2Store *) io->cp0, att, d, CurrentMemoryContext, false, (SiftCell *) io->p2);
-		} else if (op == 234)
-			io->b0 = rel->trigdesc && (rel->trigdesc->trig_update_after_row || rel->trigdesc->trig_update_old_table || rel->trigdesc->trig_update_new_table);
-		else if (op == 236) {
-			F2CdFbCtx *fb = (F2CdFbCtx *) io->p1;
-			if (io->a == 0) {
-				fb = palloc0(sizeof(*fb));
-				fb->es = CreateExecutorState();
-				fb->rri = makeNode(ResultRelInfo);
-				fb->fs = (TupleTableSlot *) io->p2;
-				fb->vs = (TupleTableSlot *) io->p3;
-				InitResultRelInfo(fb->rri, rel, 1, NULL, 0);
-				ExecOpenIndices(fb->rri, false);
-				io->p1 = fb;
-			} else if (io->a == 2 && fb->rri->ri_NumIndices > 0)
-				list_free(sift_exec_insert_index_tuples(fb->rri, fb->vs, fb->es, false, false, NULL, NIL, false));
-			else if (io->a == 4) {
-				io->p2 = fb->rri->ri_IndexRelationDescs;
-				io->b = (uint32) fb->rri->ri_NumIndices;
-			} else if (io->a == 5) {
-				ExecCloseIndices(fb->rri);
-				FreeExecutorState(fb->es);
-				io->p2 = fb->fs;
-				io->p3 = fb->vs;
-			}
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_alter_type, (Relation in_relation, ColumnDef *in_def, const char *in_column, Oid *out_base, AttrNumber *out_attnum, uint32 *out_flags, bool *out_rewrites, const char **out_type, const char **out_quoted, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		AttrNumber an = get_attnum(RelationGetRelid(in_relation), in_column);
+		*out_base = getBaseType(typenameTypeId(NULL, in_def->typeName));
+		*out_attnum = an;
+		*out_flags = 0;
+		*out_rewrites = false;
+		*out_type = NULL;
+		*out_quoted = NULL;
+		if (an > 0) {
+			Form_pg_attribute fr = TupleDescAttr(RelationGetDescr(in_relation), an - 1);
+			FormData_pg_attribute to = *fr;
+			uint8 sc = 0;
+			typenameTypeIdAndMod(NULL, in_def->typeName, &to.atttypid, &to.atttypmod);
+			get_typlenbyval(to.atttypid, &to.attlen, &to.attbyval);
+			*out_flags = ((uint32) sift_f2_kind_of_attribute(fr)) |
+						 (((uint32) sift_f2_kind_of_attribute(&to)) << 8) |
+						 (sift_f2_attr_bare_bytes(fr) ? (1u << 16) : 0) |
+						 (sift_f2_attr_bare_bytes(&to) ? (1u << 17) : 0) |
+						 (sift_f2_attr_num64(fr, &sc) ? (1u << 18) : 0);
+			*out_rewrites = f2_ddl_tc_rewrites(in_relation, an, in_def->raw_default, to.atttypid, to.atttypmod);
+			*out_type = format_type_be(to.atttypid);
+			*out_quoted = quote_identifier(in_column);
+		}
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_after_ddl, (Relation in_relation, Node *in_stmt, bool *out_table, bool *out_schema, bool *out_alter, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		*out_table = sift_tbl_is_table(in_relation);
+		*out_schema = IsA(in_stmt, AlterObjectSchemaStmt) && castNode(AlterObjectSchemaStmt, in_stmt)->objectType == OBJECT_TABLE;
+		*out_alter = IsA(in_stmt, AlterTableStmt);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_apply_key_order, (Relation in_relation, SiftF2Store *in_store, SiftErrBuf *err)) { SIFT_LEAF_TRY(sift_tbl_f2_apply_key_order(in_relation, in_store)); }
+F2_LEAF(SiftStatus, sift_table_pg_slot_all, (TupleTableSlot *in_slot, SiftErrBuf *err)) { SIFT_LEAF_TRY(slot_getallattrs(in_slot)); }
+F2_LEAF(SiftStatus, sift_table_pg_insert_triggers, (Relation in_relation, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = in_relation && in_relation->trigdesc && (in_relation->trigdesc->trig_insert_before_row || in_relation->trigdesc->trig_insert_after_row || in_relation->trigdesc->trig_insert_instead_row)); }
+F2_LEAF(SiftStatus, sift_table_pg_lease_vblock, (Relation in_relation, uint64 in_want, uint64 in_min, SiftLeaseGrow in_grow, void *in_arg, uint64 *out_first, uint64 *out_got, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_first = sift_lease_take(SIFT_LEASE_VBLOCK, &in_relation->rd_locator, in_want, in_min, in_grow, in_arg, out_got)); }
+F2_LEAF(SiftStatus, sift_table_pg_log_key, (Relation in_relation, TupleTableSlot *in_new, TupleTableSlot *in_old, uint32 in_action, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		bool fn = false;
+		MinimalTuple nr = in_new ? sift_tbl_detoast_slot_tuple(in_relation, in_new, &fn) : NULL;
+		HeapTuple ot = in_old ? sift_tbl_slot_old_key(in_relation, in_old) : NULL;
+		sift_tbl_log_key(in_relation, (SiftTblOp) in_action, nr, ot);
+		if (fn)
+			pfree(nr);
+		if (ot)
+			heap_freetuple(ot);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_single_slot, (Relation in_relation, bool in_f2, TupleTableSlot **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = MakeSingleTupleTableSlot(RelationGetDescr(in_relation), in_f2 ? sift_f2_slot_ops() : &TTSOpsVirtual)); }
+F2_LEAF(SiftStatus, sift_table_pg_datum_equal, (Relation in_relation, int in_number, Datum in_left, bool in_left_null, Datum in_right, bool in_right_null, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		Form_pg_attribute at = TupleDescAttr(RelationGetDescr(in_relation), in_number - 1);
+		if (in_left_null || in_right_null)
+			*out_value = in_left_null == in_right_null;
+		else if (at->attlen == -1) {
+			struct varlena *da = PG_DETOAST_DATUM(in_left), *db = PG_DETOAST_DATUM(in_right);
+			*out_value = datumIsEqual(PointerGetDatum(da), PointerGetDatum(db), false, -1);
+			if ((Datum) da != in_left)
+				pfree(da);
+			if ((Datum) db != in_right)
+				pfree(db);
 		} else
-			/* the operations above whose arms are conditional may do nothing; any other number has no arm at all */
-			SIFT_INVARIANT(op == 5 || op == 33 || op == 103 || op == 123 || op == 124 || op == 130 || op == 131, "sift table: unknown host operation %d", op);
+			*out_value = datumIsEqual(in_left, in_right, at->attbyval, at->attlen);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_cell_of, (Relation in_relation, const SiftF2Store *in_store, TupleTableSlot *in_slot, int in_number, Datum in_datum, SiftCell *out_cell, SiftErrBuf *err)) { SIFT_LEAF_TRY(sift_f2_cell_of_datum(in_store, TupleDescAttr(in_slot ? in_slot->tts_tupleDescriptor : RelationGetDescr(in_relation), in_number - 1), in_datum, CurrentMemoryContext, false, out_cell)); }
+F2_LEAF(SiftStatus, sift_table_pg_scan_begin_rel, (Relation in_relation, Snapshot in_snapshot, uint32 in_flags, Snapshot *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		RelationIncrementReferenceCount(in_relation);
+		if (in_flags & SO_TYPE_SEQSCAN)
+			pgstat_count_heap_scan(in_relation);
+		*out_value = (in_flags & SO_TYPE_ANALYZE) ? GetActiveSnapshot() : in_snapshot;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_scan_end_shell, (TableScanDesc in_scan, bool in_release, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		sift_end_bitmap_scan(in_scan);
+		if (in_release) {
+			if (in_scan->rs_flags & SO_TEMP_SNAPSHOT)
+				UnregisterSnapshot(in_scan->rs_snapshot);
+			RelationDecrementReferenceCount(in_scan->rs_rd);
+		}
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_parallel_scan, (Relation in_relation, SiftTblF2Parallel *in_parallel, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		sift_set_phs_rel(&in_parallel->base, in_relation);
+		in_parallel->base.phs_syncscan = false;
+		LWLockInitialize(&in_parallel->lock, sift_tranche_shared("sift table scan"));
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_stream_block, (ReadStream *in_stream, BlockNumber *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = sift_read_stream_next_block(in_stream)); }
+F2_LEAF(SiftStatus, sift_table_pg_slot_desc, (Relation in_relation, TupleTableSlot *in_slot, bool *out_differs, uint32 *out_natts, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		TupleDesc desc = in_slot->tts_tupleDescriptor;
+		*out_differs = desc != RelationGetDescr(in_relation);
+		*out_natts = (uint32) desc->natts;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_has_missing, (TupleTableSlot *in_slot, int in_number, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = TupleDescAttr(in_slot->tts_tupleDescriptor, in_number - 1)->atthasmissing); }
+F2_LEAF(SiftStatus, sift_table_pg_fill_missing, (TupleTableSlot *in_slot, int in_number, SiftErrBuf *err)) { SIFT_LEAF_TRY(in_slot->tts_values[in_number - 1] = getmissingattr(in_slot->tts_tupleDescriptor, in_number, &in_slot->tts_isnull[in_number - 1])); }
+F2_LEAF(SiftStatus, sift_table_pg_gbuf_load, (Relation in_relation, SiftF2Store *in_store, SiftF2PartPin *in_pin, uint32 in_granule, bool in_sliced, MemoryContext in_context, SiftF2GranuleBuf **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = in_sliced ? sift_f2_gbuf_open_sliced(in_relation, in_store, in_pin, in_granule, in_context) : sift_f2_gbuf_load(in_relation, in_store, in_pin, in_granule)); }
+F2_LEAF(SiftStatus, sift_table_pg_str_codes, (const SiftF2GranuleBuf *in_granule, int in_column, uint32 *out_codes, bool *out_nulls, SiftGranuleDict *out_dict, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = sift_granule_str_codes(&in_granule->view, in_column, out_codes, out_nulls, out_dict)); }
+F2_LEAF(SiftStatus, sift_table_pg_part_dict, (Relation in_relation, const SiftPart *in_part, int in_column, const SiftPartDict **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = sift_part_dict_load(in_relation, in_part, in_column, SIFT_DICT_KIND_STR)); }
+F2_LEAF(SiftStatus, sift_table_pg_dict_pred, (const SiftColPred *in_pred, const SiftPartDict *in_dict, SiftDictPredCache **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = sift_dict_pred_prepare(in_pred, in_dict->n, in_dict->off, in_dict->bytes)); }
+F2_LEAF(SiftStatus, sift_table_pg_serial_needed, (Relation in_relation, Snapshot in_snapshot, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = IsolationIsSerializable() && CheckForSerializableConflictOutNeeded(in_relation, in_snapshot)); }
+F2_LEAF(SiftStatus, sift_table_pg_serial_out, (Relation in_relation, TransactionId in_xid, Snapshot in_snapshot, SiftErrBuf *err)) { SIFT_LEAF_TRY(CheckForSerializableConflictOut(in_relation, in_xid, in_snapshot)); }
+F2_LEAF(SiftStatus, sift_table_pg_serial_rel, (Relation in_relation, Snapshot in_snapshot, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		if (IsolationIsSerializable())
+			PredicateLockRelation(in_relation, in_snapshot);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_serial_page, (Relation in_relation, BlockNumber in_block, Snapshot in_snapshot, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		if (IsolationIsSerializable())
+			PredicateLockPage(in_relation, in_block, in_snapshot);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_gbuf_hold, (SiftF2GranuleBuf *in_granule, SiftF2GranuleBuf **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = sift_f2_gbuf_hold(in_granule)); }
+F2_LEAF(SiftStatus, sift_table_pg_pin_hold, (SiftF2PartPin *in_pin, SiftF2PartPin **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = sift_f2_pin_hold(in_pin)); }
+F2_LEAF(SiftStatus, sift_table_pg_gbuf_hold_ref, (SiftF2GranuleBuf *in_granule, SiftF2GranuleBuf **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = sift_f2_gbuf_hold_ref(in_granule)); }
+F2_LEAF(SiftStatus, sift_table_pg_rel_gone, (Oid in_oid, RelFileNumber in_number, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		HeapTuple tup = SearchSysCache1(RELOID, ObjectIdGetDatum(in_oid));
+		*out_value = !HeapTupleIsValid(tup);
+		if (!*out_value) {
+			*out_value = ((Form_pg_class) GETSTRUCT(tup))->relfilenode != in_number;
+			ReleaseSysCache(tup);
+		}
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_meta_shm, (Relation in_relation, const SiftColMetaPageData *in_page, uint64 *out_total, uint32 *out_visible, uint32 *out_frozen, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		SiftShmIndexMeta peek = sift_col_meta_shm(in_relation, in_page);
+		*out_total = peek.vm_total_vblocks;
+		*out_visible = peek.vm_all_visible_vblocks;
+		*out_frozen = peek.vm_all_frozen_vblocks;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_pd_lock, (Relation in_relation, BlockNumber in_block, uint32 in_part, int *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = sift_pd_lock_page(in_relation, in_block, in_part, SIFT_BUF_LOCK_SHARE)); }
+F2_LEAF(SiftStatus, sift_table_pg_gbuf_lazy, (Relation in_relation, SiftF2Store *in_store, SiftF2PartPin *in_pin, uint32 in_granule, SiftF2GranuleBuf **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = sift_f2_gbuf_load_lazy(in_relation, in_store, in_pin, in_granule, CurrentMemoryContext)); }
+F2_LEAF(SiftStatus, sift_table_pg_allocset, (MemoryContext in_parent, const char *in_name, MemoryContext *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = sift_mem_allocset_create(in_parent, in_name)); }
+F2_LEAF(SiftStatus, sift_table_pg_upgrade_open, (Oid in_oid, Relation *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		sift_require_writable("sift.upgrade_table()");
+		*out_value = sift_open_target(in_oid, AccessExclusiveLock, ACL_MAINTAIN);
+		sift_tbl_require(*out_value);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_upgrade_peek, (Relation in_relation, uint64 *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		SiftMetaPeek p = sift_meta_peek_format(in_relation);
+		*out_value = ((uint64) (uint32) p.status << 32) | (uint64) p.major;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_upgrade_major, (Relation in_relation, uint64 *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = (uint64) sift_meta_resolve_major(in_relation)); }
+F2_LEAF(SiftStatus, sift_table_pg_upgrade_rewrite, (Relation in_relation, Oid in_oid, TransactionId in_oldest, double *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		char pers = in_relation->rd_rel->relpersistence;
+		double rows = 0;
+		sift_tbl_push_new_format(SIFT_FORMAT2_MAJOR);
+		PG_TRY();
+		{
+			Oid nid = make_new_heap(in_oid, in_relation->rd_rel->reltablespace, in_relation->rd_rel->relam, pers, AccessExclusiveLock);
+			Relation nr = table_open(nid, AccessExclusiveLock);
+			rows = sift_tbl_f2_rewrite_rows(in_relation, nr, in_oldest);
+			table_close(nr, NoLock);
+			table_close(in_relation, NoLock);
+			finish_heap_swap(in_oid, nid, false, false, false, true, SIFT_HEAP_SWAP_REINDEX_ARG in_oldest, GetOldestMultiXactId(), pers);
+		}
+		PG_FINALLY();
+		{
+			sift_tbl_pop_new_format();
+		}
+		PG_END_TRY();
+		*out_value = rows;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_rel_natts, (Relation in_relation, uint64 *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = (uint64) RelationGetDescr(in_relation)->natts); }
+F2_LEAF(SiftStatus, sift_table_pg_def_attr, (Relation in_relation, int in_number, uint64 *out_flags, const char **out_name, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		Form_pg_attribute att = TupleDescAttr(RelationGetDescr(in_relation), in_number - 1);
+		*out_flags =
+			(att->attisdropped ? 1u : 0u) | (att->atthasmissing ? 2u : 0u) |
+			(sift_f2_attr_has_leaf(att) ? 4u : 0u) |
+			((att->atttypid == JSONBOID || sift_shred_array_elem_ok(get_element_type(att->atttypid))) ? 8u : 0u) |
+			(((uint64) (uint32) sift_f2_kind_of_attribute(att)) << 8);
+		if (out_name)
+			*out_name = NameStr(att->attname);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_missing_cell, (Relation in_relation, const SiftF2Store *in_store, MemoryContext in_context, int in_number, bool in_copy, SiftCell *out_cell, bool *out_null, Datum *out_datum, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		TupleDesc d = RelationGetDescr(in_relation);
+		Form_pg_attribute at = TupleDescAttr(d, in_number - 1);
+		Datum val = getmissingattr(d, in_number, out_null);
+		if (!*out_null) {
+			if (in_copy)
+				val = datumCopy(val, at->attbyval, at->attlen);
+			sift_f2_cell_of_datum(in_store, at, val, in_context, false, out_cell);
+		}
+		*out_datum = val;
+	); }
+
+typedef void (*SiftTablePathRow) (void *arg, const char *col, const char *path);
+F2_LEAF(SiftStatus, sift_table_pg_table_paths, (Oid in_oid, SiftTablePathRow in_visit, void *in_arg, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		Oid nsp = get_namespace_oid("sift", true), roid = OidIsValid(nsp) ? get_relname_relid("table_paths", nsp) : InvalidOid;
+		if (OidIsValid(roid)) {
+			Relation pr = table_open(roid, AccessShareLock);
+			ScanKeyData key;
+			SysScanDesc scan;
+			HeapTuple tup;
+			ScanKeyInit(&key, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(in_oid));
+			scan = systable_beginscan(pr, InvalidOid, false, NULL, 1, &key);
+			while (HeapTupleIsValid(tup = systable_getnext(scan))) {
+				bool isn;
+				Name nm = DatumGetName(heap_getattr(tup, 2, RelationGetDescr(pr), &isn));
+				in_visit(in_arg, NameStr(*nm), TextDatumGetCString(heap_getattr(tup, 3, RelationGetDescr(pr), &isn)));
+			}
+			systable_endscan(scan);
+			table_close(pr, AccessShareLock);
+		}
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_read_options, (Oid in_oid, SiftTblOptionVisit in_visit, void *in_arg, SiftErrBuf *err)) { SIFT_LEAF_TRY(sift_tbl_read_rows(in_oid, true, in_visit, in_arg)); }
+F2_LEAF(SiftStatus, sift_table_pg_shred_for_paths, (Relation in_relation, MemoryContext in_context, const char *in_paths, bool in_keep, SiftColShredAdapter **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		TupleDesc d = RelationGetDescr(in_relation);
+		SiftColShredAdapter *sh = sift_col_shred_create_for(in_context, d, d->natts, in_paths);
+		if (in_keep)
+			sift_col_shred_keep_payloads(sh);
+		*out_value = sh;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_vm_lock_share, (Relation in_relation, uint32 in_stripe, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		LOCKTAG tag;
+		if (!f2_vm_rel_reg) {
+			RegisterResourceReleaseCallback(f2_vmc_rel_cb, NULL);
+			f2_vm_rel_reg = true;
+		}
+		SET_LOCKTAG_PAGE(tag, in_relation->rd_lockInfo.lockRelId.dbId, in_relation->rd_lockInfo.lockRelId.relId, SIFT_VM_LOCK_BASE + in_stripe);
+		*out_value = !LockHeldByMe(&tag, ShareLock, false);
+		if (*out_value)
+			LockPage(in_relation, SIFT_VM_LOCK_BASE + in_stripe, ShareLock);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_vm_clear_one, (Relation in_relation, BlockNumber in_block, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		Buffer vmbuf = InvalidBuffer;
+		RelationGetSmgr(in_relation)->smgr_cached_nblocks[VISIBILITYMAP_FORKNUM] = InvalidBlockNumber;
+		if (visibilitymap_get_status(in_relation, in_block, &vmbuf) != 0)
+			(void) sift_vm_apply_clear(in_relation, vmbuf, in_block);
+		if (BufferIsValid(vmbuf))
+			ReleaseBuffer(vmbuf);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_vm_forget, (Relation in_relation, SiftErrBuf *err)) { SIFT_LEAF_TRY(RelationGetSmgr(in_relation)->smgr_cached_nblocks[VISIBILITYMAP_FORKNUM] = InvalidBlockNumber); }
+F2_LEAF(SiftStatus, sift_table_pg_vm_clear_words, (Relation in_relation, BlockNumber in_block, Buffer *in_buffer, const uint64 *in_words, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		CHECK_FOR_INTERRUPTS();
+		(void) visibilitymap_get_status(in_relation, in_block, in_buffer);
+		*out_value = BufferIsValid(*in_buffer);
+		if (*out_value)
+			sift_vm_apply_clear_words(in_relation, *in_buffer, in_words);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_vm_release, (Buffer *in_buffer, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		if (BufferIsValid(*in_buffer))
+			ReleaseBuffer(*in_buffer);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_vm_page, (Relation in_relation, BlockNumber in_block, Buffer *out_buffer, Page *out_page, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		*out_buffer = InvalidBuffer;
+		(void) visibilitymap_get_status(in_relation, in_block, out_buffer);
+		*out_value = BufferIsValid(*out_buffer);
+		if (*out_value)
+			*out_page = BufferGetPage(*out_buffer);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_vm_try_lock, (Relation in_relation, uint32 in_stripe, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = ConditionalLockPage(in_relation, SIFT_VM_LOCK_BASE + in_stripe, ExclusiveLock)); }
+F2_LEAF(SiftStatus, sift_table_pg_vm_unlock, (Relation in_relation, uint32 in_stripe, SiftErrBuf *err)) { SIFT_LEAF_TRY(UnlockPage(in_relation, SIFT_VM_LOCK_BASE + in_stripe, ExclusiveLock)); }
+F2_LEAF(SiftStatus, sift_table_pg_vm_set, (Relation in_relation, BlockNumber in_block, uint8 in_flags, uint32 in_horizon, const uint16 *in_idx, const uint64 *in_bits, int in_count, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		Buffer vb = InvalidBuffer;
+		visibilitymap_pin(in_relation, in_block, &vb);
+		(void) sift_vm_apply_set(in_relation, vb, in_flags, in_horizon, in_idx, in_bits, in_count);
+		ReleaseBuffer(vb);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_vm_count, (Relation in_relation, uint64 *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		BlockNumber av = 0, af = 0;
+		visibilitymap_count(in_relation, &av, &af);
+		*out_value = ((uint64) af << 32) | (uint64) av;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_vm_warn, (Relation in_relation, SiftErrBuf *err)) { SIFT_LEAF_TRY(ereport(WARNING, (errmsg("the visibility map of \"%s\" is left as it was: the parts take more memory than this VACUUM has", RelationGetRelationName(in_relation)), errhint("Raise maintenance_work_mem.")))); }
+F2_LEAF(SiftStatus, sift_table_pg_cd_env, (uint64 *out_compl, uint64 *out_pages, uint32 *out_nest, uint32 *out_holdoff, bool *out_serial, int64 *out_xmin, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		*out_compl = TransamVariables->xactCompletionCount;
+		*out_pages = sift_xlog_pages_written;
+		*out_nest = (uint32) GetCurrentTransactionNestLevel();
+		*out_holdoff = InterruptHoldoffCount;
+		*out_serial = IsolationIsSerializable();
+		*out_xmin = (int64) TransactionXmin;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_cd_flag, (const char *in_name, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		*out_value = false;
+#ifdef SIFT_TESTING
+		*out_value = sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, in_name) != NULL;
+#else
+		(void) in_name;
+#endif
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_cd_fault, (SiftErrBuf *err)) { SIFT_LEAF_TRY(
+#ifdef SIFT_TESTING
+		sift_shm_manifest_test_postwal_fault();
+#endif
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_cd_visit, (uint32 in_id, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+#ifdef SIFT_TESTING
+		static const SiftResourceId ids[] = {
+			sift_resource_id(table_delta_lookup, col_delta_index_pages_visits, count),
+			sift_resource_id(table_delta_lookup, col_delta_point_visits, count),
+			sift_resource_id(table_delta_maintenance, col_delta_fold_gens_visits, count),
+			sift_resource_id(col_granule_refresh, fold_idx_part_digest_visits, count),
+			sift_resource_id(col_granule_refresh, fold_idx_state_visits, count),
+			sift_resource_id(col_granule_refresh, fold_state_visits, count),
+			sift_resource_id(col_granule_refresh, fold_part_digest_visits, count),
+			sift_resource_id(table_delta_maintenance, fold_value_visits, count),
+			sift_resource_id(table_delta_maintenance, carry_plan_visits, count),
+			sift_resource_id(table_delta_maintenance, fold_page_visits, count),
+			sift_resource_id(col_derived_inputs, directory_format_visits, count),
+			sift_resource_id(col_derived_inputs, directory_add_visits, count),
+			sift_resource_id(table_delta_lookup, build_run_visits, count),
+			sift_resource_id(table_delta_lookup, matches_visits, count),
+			sift_resource_id(table_delta_lookup, visit_page_visits, count),
+			sift_resource_id(table_delta_lookup, visit_page_records, count),
+			sift_resource_id(table_delta_lookup, visit_page_batches_skipped, count),
+			sift_resource_id(table_delta_lookup, visit_page_granule_records, count),
+			sift_resource_id(col_stage_update, flush_part_visits, count),
+			sift_resource_id(col_preagg_overlay, stage_visits, count),
+			sift_resource_id(col_delta_snapshot, subxact_visits, count),
+			sift_resource_id(col_preagg_overlay, flush_visits, count),
+			sift_resource_id(table_delta_maintenance, replace_segment_visits, count),
+			sift_resource_id(table_visibility_probe, pd_pages_visits, count),
+			sift_resource_id(table_visibility_probe, pd_next_visits, count),
+			sift_resource_id(table_delta_maintenance, fold_store_new_visits, count),
+			sift_resource_id(table_delta_maintenance, fold_store_free_visits, count),
+			sift_resource_id(table_delta_maintenance, fold_lower_visits, count),
+			sift_resource_id(table_delta_maintenance, fold_split_visits, count),
+			sift_resource_id(col_derived_inputs, directory_widen_visits, count),
+		};
+		if (in_id < lengthof(ids))
+			sift_phase_visit(ids[in_id]);
+#else
+		(void) in_id;
+#endif
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_cd_crash, (uint32 in_kind, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		if (in_kind == 0)
+			SIFT_CRASH_POINT(f2_col_delta_post_append_pre_commit);
+		else
+			SIFT_CRASH_POINT(f2_col_delta_fold_pre_p2);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_cd_error, (Relation in_relation, uint32 in_kind, const char *in_msg, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		if (in_kind == 0)
+			SIFT_CORRUPT(in_relation, "%s", in_msg);
+		else if (in_kind == 1)
+			SIFT_DAMAGE_OTHER_DATA(errmsg("%s", in_msg));
+		else if (in_kind == 2)
+			SIFT_INVARIANT(false, "%s", in_msg);
+		else if (in_kind == 3)
+			ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE), errmsg("sift table \"%s\": %s", RelationGetRelationName(in_relation), in_msg)));
+		else
+			ereport(ERROR, (errcode(in_kind == 4 ? ERRCODE_NO_DATA_FOUND : ERRCODE_DISK_FULL), errmsg(in_kind == 4 ? "%s" : "sift test: %s", in_msg)));
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_cd_pack, (Relation in_relation, TupleTableSlot *in_slot, int in_number, const SiftF2Store *in_store, bool in_fits, SiftCell *out_cell, bool *out_too_big, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		Form_pg_attribute att = TupleDescAttr(RelationGetDescr(in_relation), in_number - 1);
+		Datum d = in_slot->tts_values[in_number - 1];
+		*out_too_big = att->attlen <= 0 && (att->attlen == -1 ? toast_raw_datum_size(d) > SIFT_COL_DELTA_MAX_PAYLOAD : strlen(DatumGetCString(d)) + 1 > SIFT_COL_DELTA_MAX_PAYLOAD);
+		if (in_fits && !*out_too_big)
+			sift_f2_cell_of_datum(in_store, att, d, CurrentMemoryContext, false, out_cell);
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_update_triggers, (Relation in_relation, bool *out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(*out_value = in_relation->trigdesc && (in_relation->trigdesc->trig_update_after_row || in_relation->trigdesc->trig_update_old_table || in_relation->trigdesc->trig_update_new_table)); }
+F2_LEAF(SiftStatus, sift_table_pg_flush_open, (Relation in_relation, TupleTableSlot *in_fetched, TupleTableSlot *in_virtual, F2CdFbCtx **out_value, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		F2CdFbCtx *fb = palloc0(sizeof(*fb));
+		fb->es = CreateExecutorState();
+		fb->rri = makeNode(ResultRelInfo);
+		fb->fs = in_fetched;
+		fb->vs = in_virtual;
+		InitResultRelInfo(fb->rri, in_relation, 1, NULL, 0);
+		ExecOpenIndices(fb->rri, false);
+		*out_value = fb;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_flush_insert, (F2CdFbCtx *in_ctx, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		if (in_ctx->rri->ri_NumIndices > 0)
+			list_free(sift_exec_insert_index_tuples(in_ctx->rri, in_ctx->vs, in_ctx->es, false, false, NULL, NIL, false));
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_flush_indexes, (F2CdFbCtx *in_ctx, Relation **out_indexes, uint32 *out_count, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		*out_indexes = in_ctx->rri->ri_IndexRelationDescs;
+		*out_count = (uint32) in_ctx->rri->ri_NumIndices;
+	); }
+F2_LEAF(SiftStatus, sift_table_pg_flush_close, (F2CdFbCtx *in_ctx, SiftErrBuf *err)) { SIFT_LEAF_TRY(
+		ExecCloseIndices(in_ctx->rri);
+		FreeExecutorState(in_ctx->es);
 	); }

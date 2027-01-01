@@ -47,9 +47,9 @@ use crate::types::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 use sift_abi::ffi::CSiftExtent;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_l0::rows::{Cell, Kind, Value};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
@@ -58,7 +58,7 @@ use sift_pg_base::abi::consts::{
 };
 use sift_pg_base::abi::consts_shared::SIFT_CDCOL_HAS_TAG;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::externs::{sift_manifest_new_gen, sift_pg_raise_status};
+use sift_pg_base::pg::externs::sift_manifest_new_gen;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 #[repr(C)]
@@ -150,18 +150,9 @@ pub fn cd_corrupt_err(rel: &HostRel, msg: &str) -> SiftError {
 }
 #[inline]
 pub fn cd_corrupt_raise(rel: &HostRel, msg: &str) -> ! {
-    let mut eb = SiftErrBuf::default();
-    let st = (|| {
-        let c = sift_pg_base::cstr::cstring_lossy(msg);
-        unsafe {
-            crate::leaf::sift_f2_pg_cd_op_try(
-                2,
-                &mut CSiftF2PgIo { a: 6, b: 0, p0: rel.as_ptr().cast(), cp0: c.as_ptr().cast(), ..Default::default() },
-                &mut eb,
-            )
-        }
-    })();
-    unsafe { sift_pg_raise_status(ptr::null_mut(), st, &eb) }
+    let c = sift_pg_base::cstr::cstring_lossy(msg);
+    let _ = crate::leaf::cd_report_err(crate::leaf::CdError::Corrupt(rel), &c);
+    unreachable!()
 }
 /* ---- Compact helpers (`cd_compact.rs`) ---- */
 pub const fn cdc_page_room() -> u32 {

@@ -286,9 +286,7 @@ pub unsafe fn sc_analyze_next_block_try(
     rs: &sift_abi::HostReadStream,
 ) -> Result<bool, SiftError> {
     let s = unsafe { scan_rs_mut(sc) };
-    let mut nb_io = CSiftF2PgIo { p0: s.rel.cast(), ..Default::default() };
-    c_op(6, &mut nb_io)?;
-    let nb = nb_io.a.max(1);
+    let nb = crate::f2::pg::rel_blocks(s.rel, core::ptr::null_mut())?.blocks.max(1);
     loop {
         let blk = read_stream_next_block(rs)?;
         if blk == INVALID_BLOCK_NUMBER {

@@ -213,16 +213,13 @@ pub(crate) unsafe fn gc_g_load_lazy_try<'a>(
     pin: &'a CSiftF2PartPin,
     g: u32,
 ) -> Result<PgRef<'a, CSiftF2GranuleBuf>, SiftError> {
-    let mut io = CSiftF2PgIo {
-        a: 3,
-        p0: rel.as_ptr().cast(),
-        p1: ptr::from_ref(store).cast_mut().cast(),
-        p2: ptr::from_ref(pin).cast_mut().cast(),
-        b: g,
-        ..Default::default()
-    };
-    crate::leaf::dispatch::pg_call(129, &mut io)?;
-    unsafe { PgRef::from_raw(io.p3.cast()) }.ok_or_else(|| SiftError::invariant("missing lazy granule"))
+    let gb = crate::f2::pg::gbuf_lazy(
+        rel.as_ptr(),
+        ptr::from_ref(store).cast_mut().cast(),
+        ptr::from_ref(pin).cast_mut().cast(),
+        g,
+    )?;
+    unsafe { PgRef::from_raw(gb.cast()) }.ok_or_else(|| SiftError::invariant("missing lazy granule"))
 }
 pub(crate) unsafe fn gc_g_track_uncached(buffer: PgRef<'_, CSiftF2GranuleBuf>) {
     let gb = buffer.as_ptr();

@@ -155,8 +155,7 @@ unsafe fn collect_page_checked(
     }?;
     Ok(ok)
 }
-#[derive(Debug)]
-pub struct McCollectPageCtx<'a0, 'a1, 'a2, 'a3, 'a4> {
+pub struct McCollectPageCtx<'a0, 'a1, 'a2, 'a3, 'a4, 'keep, 'gens> {
     pub blk: u32,
     pub pg: *const c_char,
     pub from: u32,
@@ -165,19 +164,30 @@ pub struct McCollectPageCtx<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub rng: u32,
     pub g: u32,
     pub sg: u32,
-    pub sk_fn: *const c_void,
-    pub sk_ctx: *mut c_void,
+    pub keep: &'keep mut dyn FnMut(u32) -> bool,
     pub c: *mut crate::types::CSiftColDeltaCollector,
     pub tail: *mut crate::types::CSiftColDeltaCollector,
     pub ops: *const c_void,
     pub tail_ops: *const c_void,
-    pub for_gen_fn: *const c_void,
-    pub for_gen_ctx: *mut c_void,
+    pub for_gen: &'gens mut dyn FnMut(
+        u64,
+        u32,
+        &mut dyn FnMut(&mut crate::types::CSiftColDeltaCollector) -> Result<(), SiftError>,
+    ) -> Result<(), SiftError>,
     pub cut_pg_io: &'a0 mut *mut c_char,
     pub cut_blk_io: &'a1 mut u32,
     pub cut_used_io: &'a2 mut u32,
     pub ok_out: &'a3 mut bool,
     pub err: &'a4 mut SiftErrBuf,
+}
+impl std::fmt::Debug for McCollectPageCtx<'_, '_, '_, '_, '_, '_, '_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("McCollectPageCtx")
+            .field("blk", &self.blk)
+            .field("from", &self.from)
+            .field("spg", &self.spg)
+            .finish_non_exhaustive()
+    }
 }
 pub unsafe fn sift_rs_mc_collect_page(
     McCollectPageCtx {
@@ -189,20 +199,18 @@ pub unsafe fn sift_rs_mc_collect_page(
         rng,
         g,
         sg,
-        sk_fn,
-        sk_ctx,
+        keep,
         c,
         tail,
         ops,
         tail_ops,
-        for_gen_fn,
-        for_gen_ctx,
+        for_gen,
         cut_pg_io,
         cut_blk_io,
         cut_used_io,
         ok_out,
         err,
-    }: McCollectPageCtx<'_, '_, '_, '_, '_>,
+    }: McCollectPageCtx<'_, '_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         use crate::host::{sift_rs_col_delta_collect_page_by_gen, sift_rs_col_delta_page_cut};
@@ -215,16 +223,9 @@ pub unsafe fn sift_rs_mc_collect_page(
 
                     if (*cut_pg_io).is_null() {
                         let mut cut = used;
-                        sift_rs_col_delta_page_cut(pg.cast::<u8>(), from, spg, sk_fn, sk_ctx, &mut cut)?;
+                        sift_rs_col_delta_page_cut(pg.cast::<u8>(), from, spg, &mut |xmin| Ok(keep(xmin)), &mut cut)?;
                         if spg == 0 {
-                            sift_rs_col_delta_collect_page_by_gen(
-                                pg.cast::<u8>(),
-                                from,
-                                cut,
-                                ops,
-                                for_gen_fn,
-                                for_gen_ctx,
-                            )?;
+                            sift_rs_col_delta_collect_page_by_gen(pg.cast::<u8>(), from, cut, ops, for_gen)?;
                         } else if !collect_page_checked(&mut *c, pg.cast::<u8>(), (from, cut), spg, (rng, sg), ops)? {
                             *ok_out = false;
                             return Ok(());

@@ -261,6 +261,7 @@ pub(super) unsafe fn slot_hit(
         && s.watch.manifest_blk == info.manifest_blk
         && s.watch.manifest_gen == info.manifest_gen
 }
+#[derive(Debug)]
 pub(super) struct SettledCtx<'a> {
     pub(super) vis: *mut c_void,
     pub(super) snap_type: c_int,
@@ -274,12 +275,11 @@ pub(super) struct SettledCtx<'a> {
     pub(super) own: bool,
     pub(super) error: Option<SiftError>,
 }
-pub(super) unsafe extern "C" fn settled_keep_cb(ctx: *mut c_void, xmin: u32) -> bool {
+pub(super) fn settled_keep(s: &mut SettledCtx<'_>, xmin: u32) -> bool {
     unsafe {
         if xmin < 3 {
             return true;
         }
-        let s = &mut *ctx.cast::<SettledCtx<'_>>();
         if xmin != s.last {
             s.last = xmin;
             let (mut is_cur, mut in_prog, mut xstat, mut aborted) = (false, false, 0, false);

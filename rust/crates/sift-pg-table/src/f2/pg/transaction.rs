@@ -41,6 +41,8 @@ pg_try! {
     count_update(in_relation: *mut sift_abi::HostRel, in_bool: bool, in_bool2: bool) => pgstat_count_heap_update(in_relation, in_bool, in_bool2);
     cv_sleep(in_condition: &UnsafeCell<ConditionVariable>, in_number: u32) => ConditionVariableSleep(in_condition.get(), in_number);
     check_write(in_str: *mut core::ffi::c_char) => { PreventCommandIfReadOnly(in_str); PreventCommandDuringRecovery(in_str); };
+    xid_in_snapshot(in_xid: u32, in_snapshot: *mut sift_abi::HostSnap) -> bool => sift_pg_sys::pg::XidInMVCCSnapshot(in_xid, in_snapshot.cast());
+    xid_did_abort(in_xid: u32) -> bool => sift_pg_sys::pg::TransactionIdDidAbort(in_xid);
     alloc_context(in_parent: *mut sift_abi::HostMemCtx, in_bool: bool) -> *mut sift_abi::HostMemCtx => {
         let parent = if in_parent.is_null() { pg_externs::CurrentMemoryContext } else { in_parent };
         let (init, max) = if in_bool { (8 * 1024, 8 * 1024 * 1024) } else { (1024, 8 * 1024) };

@@ -17,7 +17,6 @@ use crate::leaf::dispatch::col_meta_update_raw;
 use crate::leaf::dml::sift_tbl_f2_tid_reset;
 use crate::leaf::lock::xid_fxid_at;
 use crate::leaf::scan::sift_rs_test_last_scan_work;
-use crate::leaf::{CSiftF2PgIo, c_op};
 use crate::types::{CSiftF2Loc, CSiftPartitionEntry};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -244,10 +243,8 @@ pub unsafe extern "C" fn sift_rs_test_filter_pages_run(
     }
 }
 fn test_open_rel(oid: u32, lock: LockMode, req: bool) -> Result<OpenRel, sift_host::SiftError> {
-    let mut io = CSiftF2PgIo { a: oid, b: lock.as_raw() as u32, b1: req, ..Default::default() };
-    c_op(34, &mut io)?;
-    unsafe { OpenRel::from_raw(io.p1.cast(), lock) }
-        .ok_or_else(|| sift_host::SiftError::invariant("missing test relation"))
+    let rel = crate::f2::pg::test_open(oid, lock.as_raw(), req)?;
+    unsafe { OpenRel::from_raw(rel, lock) }.ok_or_else(|| sift_host::SiftError::invariant("missing test relation"))
 }
 pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
     rel: *mut HostRel,

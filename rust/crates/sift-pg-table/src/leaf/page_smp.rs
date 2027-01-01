@@ -7,8 +7,6 @@ use crate::host::{
     sift_col_delta_part_map_hold_in, sift_pdel_idx_free, sift_r3_gbuf_tids, sift_r3_pin_granule_tids, sift_r3_pin_tidx,
     tid_scan_visit_res,
 };
-use crate::leaf::CSiftF2PgIo;
-use crate::leaf::c_op;
 use crate::leaf::mvcc::{RowDeletes, pending_index_head_res, row_vis_res};
 use crate::leaf::scan::{sc_page_try, scan_page};
 use crate::types::{CSiftF2GranuleBuf, CSiftPartitionEntry, CSiftTblVis};
@@ -26,7 +24,7 @@ struct ReclaimCtx<'a> {
     err: Option<SiftError>,
 }
 unsafe extern "C" fn blob_reclaim_cb(
-    _v: *const c_void,
+    _v: *const sift_pg_col::host::types::CGranuleView,
     _c: c_int,
     row: u16,
     b: *const c_char,
@@ -54,18 +52,18 @@ pub(crate) unsafe fn blob_reclaim_visit_try(
 ) -> Result<(), SiftError> {
     let hdr = unsafe { &*v.hdr };
     let mut x = ReclaimCtx { rel, mask, relv, err: None };
-    c_op(
-        43,
-        &mut CSiftF2PgIo {
-            cp0: ptr::from_ref(v).cast(),
-            cp1: (blob_reclaim_cb as *const u8).cast(),
-            p2: ptr::from_mut(&mut x).cast(),
-            a: 1,
-            b: u32::from(hdr.nchunks.saturating_sub(1)),
-            c: u32::from(hdr.nrows),
-            ..Default::default()
-        },
-    )?;
+    unsafe {
+        sift_pg_col::gran::tramps::sift_granule_visit_wide(
+            ptr::from_ref(v),
+            0,
+            hdr.nchunks.saturating_sub(1) as i32,
+            ptr::null(),
+            0,
+            hdr.nrows as i32,
+            blob_reclaim_cb,
+            ptr::from_mut(&mut x).cast(),
+        );
+    }
     if let Some(e) = x.err {
         return Err(e);
     }
@@ -204,19 +202,15 @@ pub(crate) unsafe fn smp_sparse_part_try(
     Ok(())
 }
 pub unsafe fn smp_next_block_try(ss: &mut sift_pg_sys::pg::SampleScanState, nb: u32) -> Result<Option<u32>, SiftError> {
-    let mut io = CSiftF2PgIo { p1: ptr::from_mut(ss).cast(), a: nb, b0: true, ..Default::default() };
-    c_op(29, &mut io)?;
-    Ok(io.b1.then_some(io.a))
+    let next = crate::f2::pg::sample_next_block(ptr::from_mut(ss), nb)?;
+    Ok(next.ok.then_some(next.block))
 }
 pub unsafe fn smp_next_tuple_try(
     ss: &mut sift_pg_sys::pg::SampleScanState,
     blk: u32,
     mx: u16,
 ) -> Result<u16, SiftError> {
-    let mut io =
-        CSiftF2PgIo { p1: ptr::from_mut(ss).cast(), a: blk, b: u32::from(mx), b0: false, ..Default::default() };
-    c_op(29, &mut io)?;
-    Ok(io.a as u16)
+    crate::f2::pg::sample_next_tuple(ptr::from_mut(ss), blk, mx)
 }
 pub unsafe fn smp_bitmap_next_try(
     scan: &mut sift_abi::HostScan,
@@ -230,16 +224,16 @@ pub unsafe fn smp_bitmap_next_try(
         if unsafe { page_emit_impl(scan_page(scan), slot) }? {
             return Ok(true);
         }
-        let mut io = CSiftF2PgIo { p1: scan.as_ptr().cast(), p2: offs.as_mut_ptr().cast(), ..Default::default() };
-        c_op(30, &mut io)?;
-        if !io.b0 {
+        let page_io = crate::f2::pg::bitmap_page(scan.as_ptr().cast(), offs.as_mut_ptr())?;
+        if !page_io.ok {
             return Ok(false);
         }
         crate::leaf::check_interrupts()?;
         let (page, vis) = unsafe { sc_page_try(scan) }?;
-        let (wanted, count) = if io.b1 { (None, &mut *lossy) } else { (Some(&offs[..io.b as usize]), &mut *exact) };
-        unsafe { page_load_impl(page, vis, io.a, wanted) }?;
+        let (wanted, count) =
+            if page_io.lossy { (None, &mut *lossy) } else { (Some(&offs[..page_io.count as usize]), &mut *exact) };
+        unsafe { page_load_impl(page, vis, page_io.block, wanted) }?;
         *count += 1;
-        recheck.write(io.b2);
+        recheck.write(page_io.recheck);
     }
 }

@@ -37,7 +37,7 @@ use crate::host::{
 };
 pub use crate::leaf::cache::gcache::*;
 use crate::leaf::{
-    CSiftF2PgIo, SIFT_PD_TID_SUCC, pd_lock_page, rel_info, sift_f2_pg_gate, sift_f2_pg_point, sift_f2_pg_top_xact_cx,
+    SIFT_PD_TID_SUCC, pd_lock_page, rel_info, sift_f2_pg_gate, sift_f2_pg_point, sift_f2_pg_top_xact_cx,
 };
 use crate::row::orch::row_pack_read_block_rs;
 use crate::types::{

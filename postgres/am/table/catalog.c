@@ -154,6 +154,7 @@ SiftStatus sift_table_pg_split_names(const char *in_str, bool *out_ok, List **ou
 SiftStatus sift_table_pg_less_operator(Oid in_oid, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = lookup_type_cache(in_oid, TYPECACHE_LT_OPR)->lt_opr); }
 SiftStatus sift_table_pg_quote_name(const char *in_str, const char **out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = quote_identifier(in_str)); }
 SiftStatus sift_table_pg_virtual_sysattr(TupleTableSlot *in_slot, bool *in_nulls, int in_number, Datum *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = TTSOpsVirtual.getsysattr(in_slot, in_number, in_nulls)); }
+SiftStatus sift_table_pg_serializable(bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = IsolationIsSerializable()); }
 SiftStatus sift_table_pg_virtual_materialize(TupleTableSlot *in_slot, SiftErrBuf *err) { SIFT_LEAF_TRY(TTSOpsVirtual.materialize(in_slot)); }
 SiftStatus sift_table_pg_virtual_copy(TupleTableSlot *in_slot, TupleTableSlot *in_slot2, SiftErrBuf *err) { SIFT_LEAF_TRY(TTSOpsVirtual.copyslot(in_slot, in_slot2)); }
 SiftStatus sift_table_pg_virtual_heap(TupleTableSlot *in_slot, HeapTuple *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = TTSOpsVirtual.copy_heap_tuple(in_slot)); }

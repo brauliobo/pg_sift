@@ -254,18 +254,13 @@ pub static MANIFEST_IO: ManifestBHost = ManifestBHost {
             },
         )
     },
-    sift_rs_col_delta_collect_page_by_gen: |page, from, to, ops, cb, ctx| unsafe {
-        let for_gen: unsafe extern "C" fn(
-            *mut core::ffi::c_void,
-            u64,
-            u32,
-        ) -> *mut super::col_delta_overlay::CSiftColDeltaCollector = *(&raw const cb).cast();
+    sift_rs_col_delta_collect_page_by_gen: |page, from, to, ops, with_collector| unsafe {
         super::col_delta_overlay::sift_rs_col_delta_collect_page_by_gen(
             &*page.cast(),
             from,
             to,
             &*ops.cast(),
-            |g, id, apply| sift_pg_base::pg::pg_try_call(|| for_gen(ctx, g, id))?.as_mut().map_or(Ok(()), apply),
+            with_collector,
         )
     },
     sift_rs_col_delta_collector_new: |out| unsafe {
@@ -274,12 +269,8 @@ pub static MANIFEST_IO: ManifestBHost = ManifestBHost {
         )
         .map(|c| *out = c.into_raw())
     },
-    sift_rs_col_delta_page_cut: |page, from, g, keep, ctx, out| unsafe {
-        let keep: unsafe extern "C" fn(*mut core::ffi::c_void, u32) -> bool = *(&raw const keep).cast();
-        super::col_delta_overlay::sift_rs_col_delta_page_cut(&*page.cast(), from, g, |xmin| {
-            sift_pg_base::pg::pg_try_call(|| keep(ctx, xmin))
-        })
-        .map(|cut| *out = cut)
+    sift_rs_col_delta_page_cut: |page, from, g, keep, out| unsafe {
+        super::col_delta_overlay::sift_rs_col_delta_page_cut(&*page.cast(), from, g, keep).map(|cut| *out = cut)
     },
     sift_rs_col_delta_page_summary: super::col_delta::chain::sift_rs_col_delta_page_summary,
     sift_rs_col_delta_part_map_free: super::col_delta_overlay::iter::sift_rs_col_delta_part_map_free,

@@ -172,16 +172,18 @@ rs_unsafe fn sift_rs_col_delta_collect_page_by_gen(
     from_used: u32,
     to_used: u32,
     ops: *const c_void,
-    for_gen: *const c_void,
-    ctx: *mut c_void) -> Result<(), sift_host::SiftError>;
+    with_collector: &mut dyn FnMut(
+        u64,
+        u32,
+        &mut dyn FnMut(&mut CSiftColDeltaCollector) -> Result<(), sift_host::SiftError>,
+    ) -> Result<(), sift_host::SiftError>) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_rs_col_delta_collector_new(
     out: *mut *mut CSiftColDeltaCollector) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_rs_col_delta_page_cut(
     page: *const u8,
     from_used: u32,
     part_gen: u64,
-    keep: *const c_void,
-    ctx: *mut c_void,
+    keep: &mut dyn FnMut(u32) -> Result<bool, sift_host::SiftError>,
     out_cut: *mut u32) -> Result<(), sift_host::SiftError>;
 c_unsafe fn sift_rs_col_delta_page_summary(
     page: *const u8,

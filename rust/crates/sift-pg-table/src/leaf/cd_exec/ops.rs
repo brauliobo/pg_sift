@@ -28,11 +28,11 @@ pub unsafe fn cds_map_key_now_try(
         k.manifest_gen = e.manifest_gen;
         k.manifest_blk = e.manifest_blk;
         k.tail_blk = partentry_disk_tail_blk(e);
-        k.snap_xcc = if latest { env.u1 } else { snap_xcc };
+        k.snap_xcc = if latest { env.xact_compl } else { snap_xcc };
         k.snap_xmin = xmin;
         k.snap_xmax = xmax;
         k.curcid = curcid;
-        k.subxid = env.b;
+        k.subxid = env.subxid;
         if !rec {
             k.appends = sift_part_appends(&loc, e.part_id as u32);
             if !latest && tv_ref.is_none() {

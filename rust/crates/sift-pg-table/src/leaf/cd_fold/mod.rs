@@ -53,10 +53,10 @@ use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::ffi::CSiftExtent;
 use sift_abi::ffi::CSiftTidIndexEntry;
-use sift_abi::{HostRel, SiftErrBuf};
 #[cfg(feature = "testing")]
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
@@ -65,7 +65,6 @@ use sift_pg_base::abi::consts_shared::{SEC_TID_INDEX, SIFT_CDCOL_GROUP_REPLACE, 
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c::sift_host_free;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::externs::sift_pg_raise_status;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_core::sys::root::extent::{ReleaseExtents, SiftExtVec};
@@ -341,15 +340,8 @@ pub unsafe fn cd_fo_finish_disk(d: &mut DiskChainRs, ho: u32) {
 }
 pub fn cd_fo_prepare_check(has_out: bool, npages: u16) {
     if has_out && npages > 0 && crate::leaf::cd_test_flag(c"compact_fold_prepared") {
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe {
-            crate::leaf::sift_f2_pg_cd_op_try(
-                2,
-                &mut CSiftF2PgIo { a: 6, b: 5, cp0: c"compact_fold_prepared".as_ptr().cast(), ..Default::default() },
-                &mut eb,
-            )
-        };
-        unsafe { sift_pg_raise_status(ptr::null_mut(), st, &eb) };
+        let _ = crate::leaf::cd_report_err(crate::leaf::CdError::DiskFull, c"compact_fold_prepared");
+        unreachable!();
     }
 }
 #[derive(Debug)]
@@ -394,5 +386,5 @@ pub fn cd_read_next_fxid() -> CFullTransactionId {
     CFullTransactionId { value: sift_f2d_read_next_fxid() }
 }
 pub fn cd_holdoff() -> u32 {
-    crate::leaf::cd_env_io().map_or(0, |env| env.c)
+    crate::leaf::cd_env_io().map_or(0, |env| env.holdoff)
 }

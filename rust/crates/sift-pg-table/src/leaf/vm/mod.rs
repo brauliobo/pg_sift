@@ -22,7 +22,7 @@ use crate::host::{
 };
 pub use crate::leaf::dispatch::vm_store_try;
 pub use crate::leaf::vm::sweep::*;
-use crate::leaf::{CSiftF2PgIo, Hold, col_meta_shm, hold, rel_info, tbl_extra, vm_op};
+use crate::leaf::{Hold, col_meta_shm, hold, rel_info, tbl_extra};
 use crate::types::{
     CCacheKind, CDHashLocal, CSiftColDeltaPageData, CSiftF2Store, CSiftPartTailView, SIFT_PARTENTRY_TAIL_BACKED,
     StructReadGuard, sift_f2_pg_vac_delay_point_try,
@@ -363,9 +363,7 @@ pub unsafe fn vmc_lock_stripe_try(
     out_new: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     *out_loc = crate::leaf::rel_locator(rel);
-    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 1, b: stripe, ..Default::default() };
-    vm_op(&mut io)?;
-    *out_new = io.b0;
+    *out_new = crate::f2::pg::vm_lock_share(rel.as_ptr(), stripe)?;
     Ok(())
 }
 pub unsafe fn vmc_clear_one_try(
@@ -379,7 +377,7 @@ pub unsafe fn vmc_clear_one_try(
         *out_loc = crate::leaf::rel_locator(rel);
         *out_xid = crate::leaf::lock_top_xid()?;
     } else {
-        vm_op(&mut CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 3, u0: u64::from(vb), ..Default::default() })?;
+        crate::f2::pg::vm_clear_one(rel.as_ptr(), vb)?;
     }
     Ok(())
 }
@@ -390,27 +388,17 @@ pub(crate) struct VmClear<'a> {
 }
 impl<'a> VmClear<'a> {
     pub(crate) fn begin(rel: &'a HostRel) -> Result<Self, SiftError> {
-        vm_op(&mut CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 4, ..Default::default() })?;
+        crate::f2::pg::vm_forget(rel.as_ptr())?;
         Ok(Self { rel, vmbuf: 0 })
     }
     /// Clears the bits of the page that holds block `base`. False when the map ends before that page.
     pub(crate) fn page(&mut self, base: u64, words: &[u64; SIFT_VM_WORDS_PER_PAGE]) -> Result<bool, SiftError> {
-        let mut io = CSiftF2PgIo {
-            p0: self.rel.as_ptr().cast(),
-            p1: (&raw mut self.vmbuf).cast(),
-            cp0: words.as_ptr().cast(),
-            u0: base,
-            a: 5,
-            ..Default::default()
-        };
-        vm_op(&mut io)?;
-        Ok(io.b0)
+        crate::f2::pg::vm_clear_words(self.rel.as_ptr(), base as u32, &mut self.vmbuf, words.as_ptr())
     }
 }
 impl Drop for VmClear<'_> {
     fn drop(&mut self) {
-        let vmbuf = (&raw mut self.vmbuf).cast();
-        let _ = vm_op(&mut CSiftF2PgIo { p0: self.rel.as_ptr().cast(), p1: vmbuf, a: 6, ..Default::default() });
+        let _ = crate::f2::pg::vm_release(&mut self.vmbuf);
     }
 }
 fn orphan_attach() -> bool {

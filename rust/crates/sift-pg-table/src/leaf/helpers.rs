@@ -1,6 +1,6 @@
 use crate::common::INVALID_BLOCK_NUMBER;
 use crate::host::sift_r3_del_manifest_find_entry_try;
-use crate::leaf::{CSiftF2PgIo, slot_set_tid, vm_op};
+use crate::leaf::slot_set_tid;
 use crate::leaf::{file_locator, rel_flags};
 use crate::types::CSiftPartitionEntry;
 use core::ffi::CStr;
@@ -28,9 +28,7 @@ pub fn rel_is_index(rel: &HostRel) -> bool {
     (rel_flags(rel) & (1 << 4)) != 0
 }
 pub fn vm_oldest_xid(rel: Option<&HostRel>) -> Result<u64, SiftError> {
-    let mut io = CSiftF2PgIo { p0: rel.map_or(ptr::null_mut(), |r| r.as_ptr()).cast(), a: 14, ..Default::default() };
-    vm_op(&mut io)?;
-    Ok(io.u2)
+    Ok(u64::from(crate::f2::pg::oldest_xid(rel.map_or(ptr::null_mut(), HostRel::as_ptr))?))
 }
 pub fn ser_insert_check(rel: &HostRel) -> Result<(), SiftError> {
     crate::leaf::ser_op(rel, crate::leaf::Serializable::ConflictIn(u64::from(INVALID_BLOCK_NUMBER) << 16)).map(|_| ())

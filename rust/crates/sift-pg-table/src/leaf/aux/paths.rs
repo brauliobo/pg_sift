@@ -5,7 +5,7 @@ struct PthCollectCtx {
     allowed: Vec<String>,
     out: Vec<String>,
 }
-unsafe extern "C" fn pth_row_cb(ctx: *mut c_void, col_name: *const c_char, path_str: *const c_char) {
+unsafe extern "C" fn pth_row_cb(ctx: *mut u8, col_name: *const c_char, path_str: *const c_char) {
     unsafe {
         let (c, nm) = (&mut *ctx.cast::<PthCollectCtx>(), cstr_str(col_name));
         if c.allowed.iter().any(|a| a == nm) {
@@ -30,14 +30,7 @@ pub fn pth_table_paths_try(
             ctx.allowed.push(unsafe { cstr_str(nm.as_ptr()) }.to_owned());
         }
     }
-    def_pth_op(&mut CSiftF2PgIo {
-        p0: rel.as_ptr().cast(),
-        p1: pth_row_cb as *mut c_void,
-        p2: ptr::from_mut(&mut ctx).cast(),
-        a: 5,
-        c: prid,
-        ..Default::default()
-    })?;
+    crate::f2::pg::table_paths(prid, pth_row_cb, ptr::from_mut(&mut ctx).cast())?;
     if let Some(spec) = spec_of.filter(|s| attno > 0 && !s.is_empty()) {
         ctx.out.push(spec.to_str().unwrap_or("").to_owned());
     }
@@ -47,7 +40,7 @@ pub fn pth_table_paths_try(
     }
     CString::new(joined).map(Some).map_err(|_| SiftError::invalid("invalid path definition"))
 }
-unsafe extern "C" fn take_paths_opt_cb(name: *const c_char, val: *const c_char, arg: *mut c_void) {
+unsafe extern "C" fn take_paths_opt_cb(name: *const c_char, val: *const c_char, arg: *mut u8) {
     unsafe {
         if cstr_str(name) == "paths" {
             *arg.cast::<Option<CString>>() = (!val.is_null()).then(|| CStr::from_ptr(val).to_owned());
@@ -56,13 +49,7 @@ unsafe extern "C" fn take_paths_opt_cb(name: *const c_char, val: *const c_char, 
 }
 pub fn pth_option_val_try(prid: u32) -> Result<Option<CString>, SiftError> {
     let mut v = None;
-    def_pth_op(&mut CSiftF2PgIo {
-        p1: (take_paths_opt_cb as *const c_void).cast_mut(),
-        p2: ptr::from_mut(&mut v).cast(),
-        a: 6,
-        b: prid,
-        ..Default::default()
-    })?;
+    crate::f2::pg::read_options(prid, take_paths_opt_cb, ptr::from_mut(&mut v).cast())?;
     Ok(v)
 }
 pub fn pth_leaf_count_try(
@@ -73,17 +60,8 @@ pub fn pth_leaf_count_try(
     let Some(paths) = paths else {
         return Ok(0);
     };
-    let mut sh = ptr::null_mut::<c_void>();
-    def_pth_op(&mut CSiftF2PgIo {
-        p0: rel.as_ptr().cast(),
-        p1: store.cx.cast(),
-        p2: paths.as_ptr().cast_mut().cast(),
-        p3: ptr::from_mut(&mut sh).cast(),
-        a: 7,
-        b: 1,
-        ..Default::default()
-    })?;
-    store.paths = sh;
+    let sh = crate::f2::pg::shred_create_host(rel.as_ptr(), store.cx.cast(), paths.as_ptr(), true)?;
+    store.paths = sh.cast();
     let mut n = 0;
     for a in 1..=store.natts {
         let (f, _) = crate::leaf::def_att_info(rel, a)?;
@@ -99,14 +77,7 @@ pub fn pth_validate_spec_try(rel: &HostRel, paths: Option<&core::ffi::CStr>) -> 
     tmp.mcxt().switch(|| {
         let mut sh: *mut c_void = core::ptr::null_mut();
         if let Some(paths) = paths {
-            def_pth_op(&mut CSiftF2PgIo {
-                p0: rel.as_ptr().cast(),
-                p1: tmp.mcxt().as_ptr().cast(),
-                p2: paths.as_ptr().cast_mut().cast(),
-                p3: ptr::from_mut(&mut sh).cast(),
-                a: 7,
-                ..Default::default()
-            })?;
+            sh = crate::f2::pg::shred_create_host(rel.as_ptr(), tmp.mcxt().as_ptr(), paths.as_ptr(), false)?.cast();
         }
         let natts = rel_natts(rel)?;
         let mut n = 0;

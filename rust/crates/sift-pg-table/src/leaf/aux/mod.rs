@@ -19,7 +19,7 @@ use crate::host::{
 };
 pub use crate::leaf::aux::paths::*;
 use crate::leaf::ddl::ddl_build_col_map_try;
-use crate::leaf::{CSiftF2PgIo, c_op, cell_of_datum, def_pth_op, tbl_extra};
+use crate::leaf::{cell_of_datum, tbl_extra};
 use crate::types::{CDefaultVal as CSiftDefaultVal, CSchemaDefaults as CSiftSchemaDefaults, CSiftColRemap};
 use crate::types::{CSiftF2Store, CSiftPartTailView};
 use core::ffi::{c_char, c_int, c_void};
@@ -62,22 +62,16 @@ pub fn ops_has_unkeyed_part(rel: &HostRel) -> bool {
     unkeyed
 }
 pub fn upg_open_try(relid: u32) -> Result<OpenRel, SiftError> {
-    let mut io = CSiftF2PgIo { a: 1, b: relid, ..Default::default() };
-    c_op(130, &mut io)?;
-    unsafe { OpenRel::from_raw(io.p1.cast(), LockMode::ACCESS_EXCLUSIVE) }
+    let rel = crate::f2::pg::upgrade_open(relid)?;
+    unsafe { OpenRel::from_raw(rel, LockMode::ACCESS_EXCLUSIVE) }
         .ok_or_else(|| SiftError::invariant("missing upgrade target"))
 }
-fn upgrade_meta(rel: &HostRel, op: u32) -> Result<u64, SiftError> {
-    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), a: op, ..Default::default() };
-    c_op(130, &mut io)?;
-    Ok(io.u0)
-}
 pub fn upg_peek_try(rel: &HostRel) -> Result<CR3MetaPeek, SiftError> {
-    let packed = upgrade_meta(rel, 2)?;
+    let packed = crate::f2::pg::upgrade_peek(rel.as_ptr())?;
     Ok(CR3MetaPeek { status: (packed >> 32) as i32, major: packed as u16 })
 }
 pub fn upg_resolve_major_try(rel: &HostRel) -> Result<u16, SiftError> {
-    Ok(upgrade_meta(rel, 3)? as u16)
+    Ok(crate::f2::pg::upgrade_major(rel.as_ptr())? as u16)
 }
 pub fn upg_corrupt_try(rel: &HostRel, msg: &core::ffi::CStr) -> Result<(), sift_host::SiftError> {
     crate::leaf::cd_report_err(crate::leaf::CdError::Corrupt(rel), msg)
@@ -109,9 +103,7 @@ pub fn upg_left_as_is_try(rel: &HostRel) {
     }
 }
 fn relation_bytes(rel: &HostRel) -> Result<u64, SiftError> {
-    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), ..Default::default() };
-    c_op(6, &mut io)?;
-    Ok(u64::from(io.a) * 8192)
+    Ok(u64::from(crate::f2::pg::rel_blocks(rel.as_ptr(), core::ptr::null_mut())?.blocks) * 8192)
 }
 pub fn upg_execute_try(rel: OpenRel) -> Result<(), SiftError> {
     let oid = crate::leaf::rel_id(&rel);
@@ -119,9 +111,7 @@ pub fn upg_execute_try(rel: OpenRel) -> Result<(), SiftError> {
     let before = relation_bytes(&rel)?;
     let oldest = crate::leaf::vm_oldest_xid(Some(&rel))?;
     let t0 = unsafe { sift_r3_host_now_us() };
-    let mut io = CSiftF2PgIo { p0: rel.into_raw().cast(), a: 7, b: oid, u0: oldest, ..Default::default() };
-    c_op(130, &mut io)?;
-    let rows = f64::from_bits(io.u0);
+    let rows = crate::f2::pg::upgrade_rewrite(rel.into_raw(), oid, oldest as u32)?;
     let after = relation_bytes(&*OpenRel::<HostRel>::open(oid, LockMode::NO_LOCK)?)?;
     let ms = (unsafe { sift_r3_host_now_us() } - t0) as f64 / 1000.0;
     if let Ok(msg) = CString::new(format!(
@@ -142,9 +132,7 @@ pub(crate) fn damage_other(message: &str) -> SiftError {
 }
 /* ---- Defaults & Paths host hooks ---- */
 pub(crate) fn rel_natts(rel: &HostRel) -> Result<c_int, SiftError> {
-    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 1, ..Default::default() };
-    def_pth_op(&mut io)?;
-    Ok(io.u0 as i32)
+    Ok(crate::f2::pg::rel_natts_host(rel.as_ptr())? as i32)
 }
 fn leaf_is_path(s: &CSiftF2Store, leaf: c_int) -> bool {
     !s.path_def.is_null() && !unsafe { (*s.path_def.add(leaf as usize)).path }.is_null()
@@ -199,17 +187,15 @@ pub unsafe fn def_attach_scan_try(rel: &HostRel, store: &mut CSiftF2Store) -> Re
                     SIFT_DEFAULT_STR
                 };
                 let mut cell: CSiftCell = FromZeros::new_zeroed();
-                let mut io = CSiftF2PgIo {
-                    p0: rel.as_ptr().cast(),
-                    p1: ptr::from_mut(store).cast(),
-                    p2: tmp.mcxt().as_ptr().cast(),
-                    p3: ptr::from_mut(&mut cell).cast(),
-                    a: 3,
-                    b: a as u32,
-                    ..Default::default()
-                };
-                def_pth_op(&mut io)?;
-                let isnull = io.b0;
+                let missing = crate::f2::pg::missing_cell(
+                    rel.as_ptr(),
+                    ptr::from_ref(store).cast(),
+                    tmp.mcxt().as_ptr(),
+                    a,
+                    false,
+                    &mut cell,
+                )?;
+                let isnull = missing.is_null;
                 dv.isnull = isnull;
                 if !isnull {
                     if cell.tag != 0 {

@@ -8,8 +8,7 @@ use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::executor::Slot;
 pub fn slot_get_all_attrs(slot: &HostSlot, natts: i32) -> Result<SlotInfo, SiftError> {
-    let mut io = CSiftF2PgIo { p1: slot.as_ptr().cast(), ..Default::default() };
-    pg_call(101, &mut io)?;
+    crate::f2::pg::slot_all(slot.as_ptr())?;
     let info = slot_inspect(slot);
     if info.natts != natts as u32 {
         return Err(SiftError::invariant("slot and table descriptors disagree"));
@@ -37,36 +36,27 @@ pub fn cur_xid_sub_trigs(rel: Option<&HostRel>) -> Result<(u32, u32, bool), Sift
     let sub = sift_pg_base::pg::xact::current_subxact();
     let mut has_trigs = false;
     if let Some(rel) = rel {
-        let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), ..Default::default() };
-        pg_call(103, &mut io)?;
-        has_trigs = io.b0;
+        has_trigs = crate::f2::pg::insert_triggers(rel.as_ptr())?;
     }
     Ok((xid, sub, has_trigs))
 }
 pub fn pgstat_count_insert(rel: &HostRel, count: u64) -> Result<(), SiftError> {
-    pg_call(104, &mut CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 0, u0: count, ..Default::default() })
+    crate::f2::pg::count_insert(rel.as_ptr(), count as i64)
 }
 pub fn pgstat_count_delete(rel: &HostRel) -> Result<(), SiftError> {
-    pg_call(104, &mut CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 1, ..Default::default() })
+    crate::f2::pg::count_delete(rel.as_ptr())
 }
 pub fn pgstat_count_update(rel: &HostRel, hot: bool) -> Result<(), SiftError> {
-    pg_call(104, &mut CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 2, b0: hot, ..Default::default() })
+    crate::f2::pg::count_update(rel.as_ptr(), hot, false)
 }
 pub fn vblock_lease_take(rel: &HostRel, want: u64, min_take: u64) -> Result<(u64, u64, bool), SiftError> {
     let mut ctx = VbChunkCtx { rel: rel.as_ptr(), exhausted: false, err: None };
-    let mut sub = CSiftF2PgIo {
-        p0: rel.as_ptr().cast(),
-        p1: (dml_vb_chunk_cb as *mut u8).cast(),
-        p2: ptr::from_mut(&mut ctx).cast(),
-        u0: want,
-        u1: min_take,
-        ..Default::default()
-    };
-    pg_call(105, &mut sub)?;
+    let lease =
+        crate::f2::pg::lease_vblock(rel.as_ptr(), want, min_take, dml_vb_chunk_cb, ptr::from_mut(&mut ctx).cast())?;
     if let Some(e) = ctx.err {
         return Err(e);
     }
-    Ok((sub.u2, sub.u1, ctx.exhausted))
+    Ok((lease.first, lease.got, ctx.exhausted))
 }
 #[derive(Debug)]
 pub enum RowChange<'a> {
@@ -81,8 +71,7 @@ pub fn tbl_log_key(rel: &HostRel, change: RowChange<'_>) -> Result<(), SiftError
         RowChange::Update { old, new } => (SIFT_TBL_ACT_UPDATE, new.as_ptr(), old.as_ptr()),
         RowChange::Delete(old) => (SIFT_TBL_ACT_DELETE, ptr::null_mut(), old.as_ptr()),
     };
-    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), p1: new.cast(), p2: old.cast(), a, ..Default::default() };
-    pg_call(106, &mut io)
+    crate::f2::pg::log_key(rel.as_ptr(), new, old, a)
 }
 #[derive(Debug)]
 pub struct SingleSlot(core::ptr::NonNull<HostSlot>);
@@ -94,13 +83,12 @@ impl core::ops::Deref for SingleSlot {
 }
 impl Drop for SingleSlot {
     fn drop(&mut self) {
-        let _ = c_op_dispatch(11, &mut CSiftF2PgIo { p1: self.as_ptr().cast(), ..Default::default() });
+        let _ = crate::f2::pg::drop_slot(self.as_ptr());
     }
 }
 pub fn make_single_slot(rel: &HostRel, f2: bool) -> Result<SingleSlot, SiftError> {
-    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), b0: f2, ..Default::default() };
-    pg_call(107, &mut io)?;
-    core::ptr::NonNull::new(io.p1.cast()).map(SingleSlot).ok_or_else(|| SiftError::invariant("missing tuple slot"))
+    let slot = crate::f2::pg::single_slot(rel.as_ptr(), f2)?;
+    core::ptr::NonNull::new(slot).map(SingleSlot).ok_or_else(|| SiftError::invariant("missing tuple slot"))
 }
 pub unsafe fn att_datum_equal(
     rel: &HostRel,
@@ -110,17 +98,7 @@ pub unsafe fn att_datum_equal(
     b: usize,
     b_null: bool,
 ) -> Result<bool, SiftError> {
-    let mut io = CSiftF2PgIo {
-        p0: rel.as_ptr().cast(),
-        a: attnum,
-        u0: a as u64,
-        u1: b as u64,
-        b1: a_null,
-        b2: b_null,
-        ..Default::default()
-    };
-    pg_call(109, &mut io)?;
-    Ok(io.b0)
+    crate::f2::pg::datum_equal(rel.as_ptr(), attnum as i32, a, a_null, b, b_null)
 }
 pub unsafe fn cell_of_datum(
     rel: Option<&HostRel>,
@@ -130,16 +108,14 @@ pub unsafe fn cell_of_datum(
     datum: usize,
     out_cell: &mut sift_pg_base::abi::sift_types::CSiftCell,
 ) -> Result<(), SiftError> {
-    let mut io = CSiftF2PgIo {
-        p0: rel.map_or(ptr::null_mut(), |r| r.as_ptr()).cast(),
-        p1: slot.map_or(ptr::null_mut(), |s| s.as_ptr()).cast(),
-        p2: ptr::from_mut(out_cell).cast(),
-        cp0: ptr::from_ref(store).cast(),
-        a: attnum,
-        u0: datum as u64,
-        ..Default::default()
-    };
-    pg_call(110, &mut io)
+    crate::f2::pg::cell_of(
+        rel.map_or(ptr::null_mut(), HostRel::as_ptr),
+        ptr::from_ref(store).cast(),
+        slot.map_or(ptr::null_mut(), HostSlot::as_ptr),
+        attnum as i32,
+        datum,
+        out_cell,
+    )
 }
 pub fn snap_is_mvcc(snap: &sift_abi::HostSnap) -> bool {
     unsafe { sift_r3_host_snap_is_mvcc(snap.as_ptr()) }
@@ -158,15 +134,8 @@ pub(crate) unsafe fn scan_shell_alloc<'a>(
         unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), pg_layout().size_siftscanshell, 8, true, &mut eb) };
     let shell =
         unsafe { PgRef::from_raw(raw.cast()) }.ok_or_else(|| crate::guard::err_from_buf(SiftStatus::ErrOom, &eb))?;
-    let mut sub = CSiftF2PgIo {
-        p0: rel.as_ptr().cast(),
-        p1: snap.map_or(ptr::null_mut(), |s| s.as_ptr().cast()),
-        a: flags,
-        ..Default::default()
-    };
-    pg_call(113, &mut sub)?;
-    let sn =
-        unsafe { sub.p2.cast::<HostSnap>().as_ref() }.ok_or_else(|| SiftError::invariant("missing scan snapshot"))?;
+    let snap_p = crate::f2::pg::scan_begin_rel(rel.as_ptr(), snap.map_or(ptr::null_mut(), |s| s.as_ptr()), flags)?;
+    let sn = unsafe { snap_p.as_ref() }.ok_or_else(|| SiftError::invariant("missing scan snapshot"))?;
     let p = raw.cast::<u8>();
     unsafe {
         wr_at(p, pg_layout().scan_rel, rel.as_ptr().cast::<c_void>());
@@ -184,22 +153,19 @@ pub unsafe fn scan_shell_set_snap(sc: &sift_abi::HostScan, snap: &sift_abi::Host
     unsafe { wr_at(sc.as_ptr(), pg_layout().scan_snapshot, snap.as_ptr()) };
 }
 pub unsafe fn scan_shell_end(sc: &sift_abi::HostScan) -> Result<(), SiftError> {
-    pg_call(114, &mut CSiftF2PgIo { p1: sc.as_ptr().cast(), a: 2, ..Default::default() })
+    crate::f2::pg::scan_end_shell(sc.as_ptr().cast(), true)
 }
 pub unsafe fn scan_shell_end_bitmap(sc: &sift_abi::HostScan) -> Result<(), SiftError> {
-    pg_call(114, &mut CSiftF2PgIo { p1: sc.as_ptr().cast(), a: 3, ..Default::default() })
+    crate::f2::pg::scan_end_shell(sc.as_ptr().cast(), false)
 }
 pub fn par_scan_init(rel: &HostRel, pscan: &mut CSiftTblF2Parallel) -> Result<(), SiftError> {
     pscan.nfrozen = 0;
-    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), p1: ptr::from_mut(pscan).cast(), a: 0, ..Default::default() };
-    pg_call(115, &mut io)?;
+    crate::f2::pg::parallel_scan(rel.as_ptr(), ptr::from_mut(pscan).cast())?;
     pscan.lock.lock().work = Default::default();
     Ok(())
 }
 pub fn read_stream_next_block(rs: &sift_abi::HostReadStream) -> Result<u32, SiftError> {
-    let mut io = CSiftF2PgIo { p1: rs.as_ptr().cast(), ..Default::default() };
-    pg_call(116, &mut io)?;
-    Ok(io.a)
+    crate::f2::pg::stream_block(rs.as_ptr())
 }
 pub fn host_now_us() -> i64 {
     unsafe { sift_r3_host_now_us() }
@@ -216,25 +182,21 @@ pub unsafe fn fill_slot_missing_attrs(
         return Ok(());
     };
     let slot_p = slot.as_ptr();
-    let mut chk = CSiftF2PgIo { p0: rel.as_ptr().cast(), p1: slot_p.cast(), a: 0, ..Default::default() };
-    pg_call(118, &mut chk)?;
-    if !chk.b0 {
+    let chk = crate::f2::pg::slot_desc(rel.as_ptr(), slot_p)?;
+    if !chk.differs {
         return Ok(());
     }
-    let lim = (chk.b as i32).min(store.natts);
+    let lim = (chk.natts as i32).min(store.natts);
     for a in 1..=lim {
         let lf = unsafe { *store.att_first.add(a as usize) };
         if lf >= 0
             && unsafe { *map.phys_col.add(lf as usize) } < 0
             && unsafe { sift_col_delta_find_row(gm.map_or(ptr::null(), ptr::from_ref), a as i16, row) }.is_null()
         {
-            let mut mio = CSiftF2PgIo { p1: slot_p.cast(), a: 1, b: a as u32, ..Default::default() };
-            pg_call(118, &mut mio)?;
-            if mio.b0 {
+            if crate::f2::pg::has_missing(slot_p, a)? {
                 let mut isn = false;
                 let _ = unsafe { sift_f2_slot_getattr_single(slot_p.cast(), a, &mut isn) };
-                let mut gio = CSiftF2PgIo { p1: slot_p.cast(), a: 2, b: a as u32, ..Default::default() };
-                pg_call(118, &mut gio)?;
+                crate::f2::pg::fill_missing(slot_p, a)?;
             }
         }
     }
@@ -260,17 +222,15 @@ pub unsafe fn gbuf_load_or_open_sliced<'a>(
     sliced: bool,
     mcxt: McxtRef<'_>,
 ) -> Result<PgRef<'a, crate::types::CSiftF2GranuleBuf>, SiftError> {
-    let mut io = CSiftF2PgIo {
-        p0: rel.as_ptr().cast(),
-        p2: ptr::from_ref(store).cast_mut().cast(),
-        p3: pin.as_ptr().cast(),
-        p4: mcxt.as_ptr().cast(),
-        a: u32::from(sliced),
-        b: gid,
-        ..Default::default()
-    };
-    pg_call(120, &mut io)?;
-    unsafe { PgRef::from_raw(io.p2.cast()) }.ok_or_else(|| SiftError::invariant("missing scan granule"))
+    let gb = crate::f2::pg::gbuf_load(
+        rel.as_ptr(),
+        ptr::from_ref(store).cast_mut().cast(),
+        pin.as_ptr().cast(),
+        gid,
+        sliced,
+        mcxt.as_ptr(),
+    )?;
+    unsafe { PgRef::from_raw(gb.cast()) }.ok_or_else(|| SiftError::invariant("missing scan granule"))
 }
 pub fn pacer_fg_sample(t0: &mut i64) -> bool {
     unsafe {
@@ -298,17 +258,13 @@ pub fn granule_str_codes(
 ) -> Result<bool, SiftError> {
     let n = usize::from(gb.nrows);
     assert!(codes.len() >= n && nulls.len() >= n);
-    let mut io = CSiftF2PgIo {
-        cp0: ptr::from_ref(gb).cast(),
-        p1: codes.as_mut_ptr().cast(),
-        p2: nulls.as_mut_ptr().cast(),
-        p3: ptr::from_mut(dict).cast(),
-        a: 0,
-        b: col as u32,
-        ..Default::default()
-    };
-    pg_call(123, &mut io)?;
-    Ok(io.b0)
+    crate::f2::pg::str_codes(
+        ptr::from_ref(gb).cast(),
+        col,
+        codes.as_mut_ptr(),
+        nulls.as_mut_ptr(),
+        ptr::from_mut(dict).cast(),
+    )
 }
 pub fn granule_tags_fill(gb: &crate::types::CSiftF2GranuleBuf, col: i32, out: &mut [u8]) {
     assert!(out.len() >= usize::from(gb.nrows));
@@ -322,20 +278,12 @@ pub(crate) unsafe fn dict_pred_prepare<'a>(
     col: i32,
     pred: &crate::types::CColPred,
 ) -> Result<Option<PgRef<'a, crate::types::CSiftDictPredCache>>, SiftError> {
-    let mut dict = CSiftF2PgIo {
-        p0: rel.as_ptr().cast(),
-        cp0: ptr::from_ref(part).cast(),
-        a: 2,
-        b: col as u32,
-        ..Default::default()
-    };
-    pg_call(123, &mut dict)?;
-    if dict.p1.is_null() {
+    let dict = crate::f2::pg::part_dict(rel.as_ptr(), ptr::from_ref(part).cast(), col)?;
+    if dict.is_null() {
         return Ok(None);
     }
-    let mut io = CSiftF2PgIo { cp0: ptr::from_ref(pred).cast(), cp1: dict.p1, a: 3, ..Default::default() };
-    pg_call(123, &mut io)?;
-    Ok(unsafe { PgRef::from_raw(io.p2.cast()) })
+    let pred = crate::f2::pg::dict_pred(ptr::from_ref(pred).cast(), dict.cast())?;
+    Ok(unsafe { PgRef::from_raw(pred.cast()) })
 }
 #[derive(Debug, Clone, Copy)]
 pub struct SlotInfo {
@@ -371,10 +319,10 @@ pub fn slot_inspect(slot: &HostSlot) -> SlotInfo {
     }
 }
 pub fn slot_virtual_clear(slot: &HostSlot) -> Result<(), SiftError> {
-    pg_call(202, &mut CSiftF2PgIo { p1: slot.as_ptr().cast(), a: 1, ..Default::default() })
+    crate::f2::pg::virtual_clear(slot.as_ptr())
 }
 pub fn slot_virtual_materialize(slot: &HostSlot) -> Result<(), SiftError> {
-    pg_call(202, &mut CSiftF2PgIo { p1: slot.as_ptr().cast(), a: 2, ..Default::default() })
+    crate::f2::pg::virtual_materialize(slot.as_ptr())
 }
 pub fn slot_set_nvalid(slot: &HostSlot, nvalid: i16) {
     unsafe { slot.as_ptr().byte_add(pg_layout().slot_nvalid).cast::<i16>().write_unaligned(nvalid) };
@@ -388,22 +336,22 @@ pub fn slot_mark_nonempty(slot: &HostSlot) {
     }
 }
 pub fn slot_store_virtual_tuple(slot: &HostSlot) -> Result<(), SiftError> {
-    pg_call(202, &mut CSiftF2PgIo { p1: slot.as_ptr().cast(), a: 5, ..Default::default() })
+    crate::f2::pg::store_virtual(slot.as_ptr())
 }
 pub unsafe fn slot_getattr(slot: &HostSlot, attnum: u32) -> Result<(usize, bool), SiftError> {
-    let mut io = CSiftF2PgIo { p1: slot.as_ptr().cast(), a: 7, b: attnum, ..Default::default() };
-    pg_call(202, &mut io)?;
-    Ok((io.u0 as usize, io.b0))
+    Ok(match slot.value(attnum as usize - 1)? {
+        Some(d) => (d, false),
+        None => (0, true),
+    })
 }
 pub fn slot_virtual_getsysattr(slot: &HostSlot, attnum: i32) -> Result<(usize, bool), SiftError> {
-    let mut io = CSiftF2PgIo { p1: slot.as_ptr().cast(), a: 8, b: attnum as u32, ..Default::default() };
-    pg_call(202, &mut io)?;
-    Ok((io.u0 as usize, io.b0))
+    let mut is_null = false;
+    let datum = crate::f2::pg::virtual_sysattr(slot.as_ptr(), &mut is_null, attnum)?;
+    Ok((datum, is_null))
 }
 pub unsafe fn slot_attribute(slot: &HostSlot, attnum: u32) -> Result<&FormDataPgAttribute, SiftError> {
-    let mut io = CSiftF2PgIo { p2: slot.as_ptr().cast(), a: attnum, b: 9, ..Default::default() };
-    pg_call(203, &mut io)?;
-    Ok(unsafe { &*io.p1.cast() })
+    let att = crate::f2::pg::slot_attr(slot.as_ptr(), attnum as i32)?;
+    unsafe { att.as_ref() }.ok_or_else(|| SiftError::invariant("missing slot attribute"))
 }
 fn attribute_length(att: &FormDataPgAttribute) -> i16 {
     unsafe { att.as_ptr().byte_add(pg_layout().att_len).cast::<i16>().read_unaligned() }
@@ -430,17 +378,9 @@ pub unsafe fn datum_from_bytes(
 ) -> Result<usize, SiftError> {
     let att = att.as_ptr();
     if store.headerless {
-        let mut b_io = CSiftF2PgIo {
-            p1: att.cast(),
-            cp1: bytes.as_ptr().cast(),
-            c: bytes.len() as u32,
-            p3: mcxt.as_ptr().cast(),
-            b: 2,
-            ..Default::default()
-        };
-        pg_call(203, &mut b_io)?;
-        if b_io.b0 {
-            return Ok(b_io.u0 as usize);
+        let bare = crate::f2::pg::bare_datum(att, bytes.as_ptr().cast(), bytes.len() as u32, mcxt.as_ptr())?;
+        if bare.ok {
+            return Ok(bare.datum);
         }
     }
     let al = match unsafe { *att.cast::<u8>().add(pg_layout().att_align) } {
@@ -468,16 +408,15 @@ pub fn numeric_exception(bytes: Option<&[u8]>, mcxt: McxtRef<'_>) -> Result<usiz
     unsafe { sift_r3_rs_num64_exc_datum(pay, len, mcxt.as_ptr()) }.map(|d| d as usize)
 }
 pub unsafe fn datum_copy_for_slot(slot: &HostSlot, attnum: u32, datum: usize) -> Result<usize, SiftError> {
-    let mut io = CSiftF2PgIo { p2: slot.as_ptr().cast(), a: attnum, b: 4, u0: datum as u64, ..Default::default() };
-    pg_call(203, &mut io)?;
-    Ok(io.u0 as usize)
+    let att = crate::f2::pg::slot_attr(slot.as_ptr(), attnum as i32)?;
+    crate::f2::pg::datum_copy(att, datum)
 }
 pub unsafe fn lazy_granule_load(
     rel: &HostRel,
     gb: PgRef<'_, crate::types::CSiftF2GranuleBuf>,
     chunk: u32,
 ) -> Result<(), SiftError> {
-    pg_call(204, &mut CSiftF2PgIo { p0: rel.as_ptr().cast(), p1: gb.as_ptr().cast(), a: chunk, ..Default::default() })
+    crate::f2::pg::lazy_granule(rel.as_ptr(), gb.as_ptr().cast(), chunk as i32)
 }
 #[derive(Debug, Clone, Copy)]
 pub struct ActiveSnapState {
@@ -493,14 +432,12 @@ impl ActiveSnapState {
     }
 }
 pub fn active_snap_state() -> Result<ActiveSnapState, SiftError> {
-    let mut io = CSiftF2PgIo::default();
-    pg_call(205, &mut io)?;
     Ok(ActiveSnapState {
-        snap: io.p1.cast(),
-        cid: io.a,
+        snap: unsafe { sift_pg_base::pg::server::GetActiveSnapshot() },
+        cid: sift_pg_base::pg::xact::current_command_id(),
         subxid: sift_pg_base::pg::xact::current_subxact(),
         has_own_xid: sift_pg_base::pg::xact::has_own_xid(),
-        serializable: io.b1,
+        serializable: crate::f2::pg::serializable()?,
     })
 }
 #[derive(Debug, Clone, Copy)]
@@ -562,27 +499,23 @@ pub fn snap_details(snap: &sift_abi::HostSnap, force_mvcc: bool) -> SnapDetails 
     }
 }
 pub fn global_vis_test_for(rel: &HostRel) -> Result<PgRef<'_, sift_pg_sys::pg::GlobalVisState>, SiftError> {
-    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 2, ..Default::default() };
-    pg_call(207, &mut io)?;
-    unsafe { PgRef::from_raw(io.p1.cast()) }.ok_or_else(|| SiftError::invariant("missing global visibility state"))
+    let vis = crate::f2::pg::global_vis(rel.as_ptr())?;
+    unsafe { PgRef::from_raw(vis) }.ok_or_else(|| SiftError::invariant("missing global visibility state"))
 }
 pub fn snapshot_any() -> Result<&'static sift_abi::HostSnap, SiftError> {
-    let mut io = CSiftF2PgIo { a: 4, ..Default::default() };
-    pg_call(207, &mut io)?;
-    Ok(unsafe { &*io.p1.cast() })
+    let snap = crate::f2::pg::snapshot_any()?;
+    unsafe { snap.as_ref() }.ok_or_else(|| SiftError::invariant("missing SnapshotAny"))
 }
 pub fn snapshot_self() -> Result<&'static sift_abi::HostSnap, SiftError> {
-    let mut io = CSiftF2PgIo { a: 5, ..Default::default() };
-    pg_call(207, &mut io)?;
-    Ok(unsafe { &*io.p1.cast() })
+    let snap = crate::f2::pg::snapshot_self()?;
+    unsafe { snap.as_ref() }.ok_or_else(|| SiftError::invariant("missing SnapshotSelf"))
 }
 pub fn with_manifest_publish_shared<T>(
     rel: &HostRel,
     f: impl FnOnce() -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let mut lio = CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 0, ..Default::default() };
-    pg_call(219, &mut lio)?;
+    let lock = crate::f2::pg::publish_lock(rel.as_ptr())?;
     let res = f();
-    unsafe { sift_manifest_publish_unlock(CSiftManifestPublish { lock: lio.p1.cast(), holdoff: 0, _pad: 0 }) };
+    unsafe { sift_manifest_publish_unlock(CSiftManifestPublish { lock: lock.cast(), holdoff: 0, _pad: 0 }) };
     res
 }

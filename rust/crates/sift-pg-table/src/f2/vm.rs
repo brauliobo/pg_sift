@@ -6,13 +6,13 @@ use crate::host::{sift_f2_step_budget, sift_maint_step_spent, sift_r3_l0_pace_pa
 use crate::host::{
     sift_lease_vblock_cursor, sift_mem_budget_bytes, sift_rs_shm_tid_lease_floor, sift_ttl_rearm_rocompat,
 };
+use crate::leaf::rel_locator;
 use crate::leaf::vac::Partitions;
 use crate::leaf::vac::row_id;
 use crate::leaf::vm::{
     VmHostCtx, vm_lock_stripes, vm_meta, vm_read_page, vm_set_and_unlock, vm_store_try, vml_is_active,
     vml_is_temp_or_recovery,
 };
-use crate::leaf::{CSiftF2PgIo, rel_locator, vm_op};
 use crate::types::sift_f2_pg_vac_delay_point_try;
 use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use sift_pg_base::pg::vacuum::{VacuumIndexes, VacuumRel};
@@ -177,13 +177,12 @@ impl VmSweepHost for PgVmHost<'_, '_> {
         Ok(done == indexes.len() && !admitted.deferred)
     }
     fn warn_incomplete(&mut self) -> Result<(), Self::Err> {
-        guard(|| vm_op(&mut CSiftF2PgIo { p0: self.table.handle().as_ptr().cast(), a: 13, ..Default::default() }))??;
+        guard(|| crate::f2::pg::vm_warn(self.table.handle().as_ptr()))??;
         Ok(())
     }
     fn visibilitymap_count(&mut self) -> Result<(u32, u32), Self::Err> {
-        let mut io = CSiftF2PgIo { p0: self.table.handle().as_ptr().cast(), a: 11, ..Default::default() };
-        guard(|| vm_op(&mut io))??;
-        Ok((io.u2 as u32, (io.u2 >> 32) as u32))
+        let packed = guard(|| crate::f2::pg::vm_count(self.table.handle().as_ptr()))??;
+        Ok((packed as u32, (packed >> 32) as u32))
     }
     fn store_counts(
         &mut self,

@@ -13,7 +13,7 @@ pub fn cd_rel_is_index(rel: &sift_abi::HostRel) -> bool {
     (rfl & (1 << 4)) != 0
 }
 pub fn cd_xlog_pages_written() -> u64 {
-    crate::leaf::cd_env_io().map_or(0, |e| e.u2)
+    crate::leaf::cd_env_io().map_or(0, |e| e.xlog_pages)
 }
 pub unsafe fn cd_gc_commit_empty(
     rel: &HostRel,
@@ -178,15 +178,8 @@ pub fn cd_cddir_cov_append_prep(
     hdr.encode_le(&mut page[PAGE_DATA_OFF..]);
 }
 pub unsafe fn cd_invariant_fail(msg: &'static core::ffi::CStr) -> ! {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        crate::leaf::sift_f2_pg_cd_op_try(
-            2,
-            &mut CSiftF2PgIo { a: 6, b: 2, cp0: msg.as_ptr().cast(), ..Default::default() },
-            &mut eb,
-        )
-    };
-    unsafe { sift_pg_raise_status(ptr::null_mut(), st, &eb) }
+    let _ = crate::f2::pg::cd_error(core::ptr::null_mut(), 2, msg.as_ptr());
+    unreachable!()
 }
 /* ---- Patch widening ---- */
 pub(super) fn sift_col_delta_patch_widen(p: &mut CSiftColDeltaPatch, scale: u8) -> Result<(), SiftError> {
@@ -293,7 +286,7 @@ pub fn cd_foreign_env(
     }
     let env = crate::leaf::cd_env_io().unwrap_or_default();
     *prim = (rfl & (1 << 1)) == 0;
-    *xmin = env.i0 as u32;
+    *xmin = env.xmin as u32;
     *tick = sift_cache_tick();
 }
 pub unsafe fn cd_foreign_finish_commit(changed: bool, tick: &mut u64) {

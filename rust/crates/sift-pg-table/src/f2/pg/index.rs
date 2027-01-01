@@ -30,6 +30,7 @@ pg_call!(virtual_minimal(
     in_number: u32
 ) -> *mut MinimalTupleData => sift_table_pg_virtual_minimal);
 pg_call!(virtual_clear(in_slot: *mut sift_abi::HostSlot) => sift_table_pg_virtual_clear);
+pg_call!(serializable() -> bool => sift_table_pg_serializable);
 pg_call!(relation_get(in_oid: u32) -> *mut sift_abi::HostRel => sift_table_pg_relation_get);
 #[inline]
 pub unsafe fn chunk_context<T>(chunk: &T) -> sift_pg_base::pg::McxtRef<'_> {

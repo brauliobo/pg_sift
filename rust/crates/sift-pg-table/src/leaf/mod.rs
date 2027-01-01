@@ -183,23 +183,14 @@ pub fn alloc_mcxt<'a>(
     parent: sift_pg_base::pg::McxtRef<'a>,
     name: &'static CStr,
 ) -> Result<sift_pg_base::pg::McxtRef<'a>, SiftError> {
-    let mut io = CSiftF2PgIo { a: 11, p1: parent.as_ptr().cast(), p2: name.as_ptr() as *mut _, ..Default::default() };
-    crate::leaf::dispatch::pg_call(129, &mut io)?;
+    let cx = crate::f2::pg::allocset(parent.as_ptr(), name.as_ptr())?;
     // SAFETY: the new context is a child of `parent`.
-    unsafe { io.p3.cast::<HostMemCtx>().as_ref() }.ok_or_else(|| SiftError::invariant("no memory context"))
+    unsafe { cx.as_ref() }.ok_or_else(|| SiftError::invariant("no memory context"))
 }
 pub fn def_att_info(rel: &HostRel, att: c_int) -> Result<(u64, &CStr), SiftError> {
-    let mut nm = core::ptr::null::<c_char>();
-    let mut io = CSiftF2PgIo {
-        p0: rel.as_ptr().cast(),
-        p3: core::ptr::from_mut(&mut nm).cast(),
-        a: 2,
-        b: att as u32,
-        ..Default::default()
-    };
-    def_pth_op(&mut io)?;
+    let info = crate::f2::pg::def_attr(rel.as_ptr(), att)?;
     // SAFETY: the name is in the tuple descriptor of the open relation.
-    Ok((io.u0, unsafe { CStr::from_ptr(nm) }))
+    Ok((info.flags, unsafe { CStr::from_ptr(info.name) }))
 }
 pub unsafe fn stage_add_packed(
     rel: &HostRel,
@@ -225,7 +216,6 @@ pub fn col_delta_part_map_ref(map: Option<PgRef<'_, CSiftColDeltaPartMap>>) {
         m.refcnt += 1;
     }
 }
-pub use crate::leaf::dispatch::c_op_dispatch as c_op;
 pub use crate::leaf::dispatch::cd::*;
 pub use crate::leaf::dispatch::d::*;
 use crate::types::{CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin};
@@ -236,12 +226,11 @@ enum Hold<'a> {
     SharedGranule(PgRef<'a, CSiftF2GranuleBuf>),
 }
 fn hold(resource: Hold<'_>) -> Result<(), SiftError> {
-    let (a, p1) = match resource {
-        Hold::Granule(g) => (0, g.as_ptr().cast()),
-        Hold::Pin(pin) => (1, pin.as_ptr().cast()),
-        Hold::SharedGranule(g) => (2, g.as_ptr().cast()),
-    };
-    crate::leaf::dispatch::pg_call(125, &mut CSiftF2PgIo { a, p1, ..Default::default() })
+    match resource {
+        Hold::Granule(g) => crate::f2::pg::gbuf_hold(g.as_ptr().cast()).map(|_| ()),
+        Hold::Pin(pin) => crate::f2::pg::pin_hold(pin.as_ptr().cast()).map(|_| ()),
+        Hold::SharedGranule(g) => crate::f2::pg::gbuf_hold_ref(g.as_ptr().cast()).map(|_| ()),
+    }
 }
 fn hold_location(loc: &CSiftF2Loc) -> Result<(), SiftError> {
     let gb =
@@ -329,9 +318,6 @@ pub static sift_tbl_host_ops: CSiftF2HostOps = CSiftF2HostOps {
     reset_shred_keys: tbl_reset_shred_keys_rs,
     key_leaf: Some(crate::f2::api_ddl::sift_tbl_f2_key_leaf_c),
 };
-pub unsafe fn sift_f2_pg_cd_op_try(op: c_int, io_p: &mut CSiftF2PgIo, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { sift_f2_pg_c_op_try(230 + op, io_p, err) }
-}
 #[inline]
 pub fn cd_callback_op(io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
     unsafe { host_result!(sift_f2_pg_lock_op_try(15, io)) }
@@ -368,38 +354,28 @@ enum Serializable<'a> {
     ConflictIn(u64),
 }
 fn ser_op(rel: &HostRel, check: Serializable<'_>) -> Result<bool, SiftError> {
-    let (a, p1, u0) = match check {
-        Serializable::Needed(s) => (0, s.as_ptr().cast(), 0),
-        Serializable::ConflictOut(s, xid) => (1, s.as_ptr().cast(), u64::from(xid)),
-        Serializable::Relation(s) => (2, s.as_ptr().cast(), 0),
-        Serializable::Page(s, tid) => (3, s.as_ptr().cast(), tid),
-        Serializable::ConflictIn(tid) => (4, core::ptr::null_mut(), tid),
-    };
-    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), p1, u0, a, ..Default::default() };
-    c_op(124, &mut io)?;
-    Ok(io.b0)
+    match check {
+        Serializable::Needed(s) => crate::f2::pg::serial_needed(rel.as_ptr(), s.as_ptr()),
+        Serializable::ConflictOut(s, xid) => crate::f2::pg::serial_out(rel.as_ptr(), xid, s.as_ptr()).map(|()| false),
+        Serializable::Relation(s) => crate::f2::pg::serial_rel(rel.as_ptr(), s.as_ptr()).map(|()| false),
+        Serializable::Page(s, tid) => {
+            crate::f2::pg::serial_page(rel.as_ptr(), (tid >> 16) as u32, s.as_ptr()).map(|()| false)
+        }
+        Serializable::ConflictIn(tid) => {
+            crate::f2::pg::check_conflict(rel.as_ptr(), core::ptr::null_mut(), (tid >> 16) as u32).map(|()| false)
+        }
+    }
 }
 pub fn sys_rel_gone(relid: u32, rnum: u32) -> Result<bool, SiftError> {
-    let mut io = CSiftF2PgIo { a: relid, b: rnum, ..Default::default() };
-    c_op(126, &mut io)?;
-    Ok(io.b0)
+    crate::f2::pg::rel_gone(relid, rnum)
 }
 pub fn col_meta_shm(rel: &HostRel) -> Result<(u64, u32, u32), SiftError> {
     let meta = read_col_meta(rel)?;
-    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), cp0: core::ptr::from_ref(&meta).cast(), ..Default::default() };
-    c_op(127, &mut io)?;
-    Ok((io.u0, io.a, io.b))
+    let peek = crate::f2::pg::meta_shm(rel.as_ptr(), core::ptr::from_ref(&meta).cast())?;
+    Ok((peek.total, peek.visible, peek.frozen))
 }
 pub fn pd_lock_page(rel: &HostRel, blk: u32, pid: u32) -> Result<i32, SiftError> {
-    let mut io = CSiftF2PgIo { p0: rel.as_ptr().cast(), a: blk, b: pid, ..Default::default() };
-    c_op(128, &mut io)?;
-    Ok(io.i0 as i32)
-}
-pub fn vm_op(io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
-    c_op(221, io)
-}
-pub fn def_pth_op(io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
-    c_op(131, io)
+    crate::f2::pg::pd_lock(rel.as_ptr(), blk, pid)
 }
 unsafe extern "C" {
     pub fn sift_f2_pg_misc_op(io: &mut CSiftF2PgIo);
@@ -445,7 +421,6 @@ pub unsafe fn sift_f2_pg_xid_flags(xid: u32) -> u8 {
     }
 }
 sift_pg_base::pg_status! {
-    pub fn sift_f2_pg_c_op_try(op: c_int, io: &mut CSiftF2PgIo);
     pub fn sift_f2_pg_lock_op_try(op: c_int, io: &mut CSiftF2PgIo);
 }
 use crate::host::sift_r3_lru_hold;

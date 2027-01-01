@@ -1,9 +1,8 @@
 use crate::cd::maint_orch::{McBuildSlotCtx, mc_build_slot_rs};
 use crate::cd::mapcache::{
     ALL_ATTRS, BLCKSZ, CMapCacheReqInfo, CMapGenResult, CSiftColDeltaWatch, MC, MapKey, MapSlot, PG_UINT32_MAX,
-    SettledCtx, advance_max, settled_keep_cb, sift_cache_room, sift_r3_mc_cache_commit, sift_r3_mc_map_ref,
-    sift_r3_mc_map_ref_checked, sift_r3_mc_register_hooks, sift_r3_mc_req_info_try, sift_r3_mc_tail_info_try, slot_hit,
-    slot_settled_for,
+    SettledCtx, advance_max, sift_cache_room, sift_r3_mc_cache_commit, sift_r3_mc_map_ref, sift_r3_mc_map_ref_checked,
+    sift_r3_mc_register_hooks, sift_r3_mc_req_info_try, sift_r3_mc_tail_info_try, slot_hit, slot_settled_for,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{SIFT_PARTENTRY_HAS_COL_DELTA, SNAPSHOT_ANY, SNAPSHOT_DIRTY, SNAPSHOT_MVCC};
@@ -84,32 +83,33 @@ unsafe fn advance_slot(
             own: false,
             error: None,
         };
-        let build = mc_build_slot_rs(McBuildSlotCtx {
-            rel,
-            e: entry,
-            vt: view_tail,
-            ver,
-            vis,
-            a: anchor,
-            spg: key.part_gen,
-            rpg: req_part_gen,
-            ng: ngranules,
-            g: granule,
-            sg: key.granule,
-            bbloom: built_bloom,
-            w: &mut watch,
-            bmap: base_map,
-            bgens: &base_gens,
-            bst: base_st,
-            sk_ctx: (&raw mut sctx).cast(),
-            sk_fn: settled_keep_cb,
-        })?;
-        if let Some(error) = sctx.error {
-            return Err(error);
-        }
+        let build = {
+            mc_build_slot_rs(McBuildSlotCtx {
+                rel,
+                e: entry,
+                vt: view_tail,
+                ver,
+                vis,
+                a: anchor,
+                spg: key.part_gen,
+                rpg: req_part_gen,
+                ng: ngranules,
+                g: granule,
+                sg: key.granule,
+                bbloom: built_bloom,
+                w: &mut watch,
+                bmap: base_map,
+                bgens: &base_gens,
+                bst: base_st,
+                sk: &mut sctx,
+            })?
+        };
         let Some(mut build) = build else {
             return Ok((false, ptr::null_mut()));
         };
+        if let Some(error) = build.keep_error.take() {
+            return Err(error);
+        }
         let ok = MC.with(|c| {
             let mut st = c.borrow_mut();
             let Some(s) = st.slots.get_mut(&key) else { return false };
@@ -119,13 +119,13 @@ unsafe fn advance_slot(
             s.watch = watch;
             s.skipped_bloom |= build.skipped_bloom;
             advance_max(&mut s.writers.settled_through, build.settled_through);
-            for x in sctx.added {
+            for x in build.added.drain() {
                 s.writers.add(x);
             }
             if key.mvcc {
                 s.writers.prune(info.snap_xmin);
             }
-            s.own |= sctx.own;
+            s.own |= build.own;
             s.cut = build.cut;
             !s.doomed
         });

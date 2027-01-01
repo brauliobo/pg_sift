@@ -481,7 +481,7 @@ pub unsafe fn cdi_stage_plan_try(
         sift_r3_stage_get(rel, ptr::from_ref(&(*store).spec).cast(), &mut ts)?;
         let env = cd_env_io()?;
         let xid = crate::leaf::lock_cur_xid()?;
-        let fl = sift_rs_stage_plan_record_flags(plan.flags, env.a as c_int, plan.nchanged);
+        let fl = sift_rs_stage_plan_record_flags(plan.flags, env.nest as c_int, plan.nchanged);
         let mut rec = [0u8; SIFT_COL_DELTA_MAX_REC_BYTES];
         let n = sift_col_delta_encode(
             rec.as_mut_ptr(),

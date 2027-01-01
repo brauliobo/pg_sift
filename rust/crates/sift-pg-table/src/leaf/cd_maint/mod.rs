@@ -197,7 +197,7 @@ pub fn mc_tail_info_try(
     })
 }
 pub fn cd_is_serializable() -> bool {
-    crate::leaf::cd_env_io().is_ok_and(|env| env.b0)
+    crate::leaf::cd_env_io().is_ok_and(|env| env.serializable)
 }
 pub fn cd_mem_trim(b: usize) {
     sift_mem_trim_if_free(b);
@@ -314,7 +314,7 @@ pub unsafe fn cdf_stage_rs(
         txn.host_holds_in = Some(sift_col_delta_stage_holds_in);
     }
     let env = crate::leaf::cd_env_io()?;
-    let it = unsafe { &mut *sift_col_delta_stage_add(cd_p, part_id, key.as_ptr(), env.b, record.as_ptr()) };
+    let it = unsafe { &mut *sift_col_delta_stage_add(cd_p, part_id, key.as_ptr(), env.subxid, record.as_ptr()) };
     it.manifest_gen = manifest_gen;
     it.anchor_tid = anchor_tid;
     txn.host_pending += 1;

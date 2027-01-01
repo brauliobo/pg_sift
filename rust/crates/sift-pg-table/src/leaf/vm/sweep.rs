@@ -237,30 +237,17 @@ pub(crate) fn vm_read_page(
     vi: &mut [u64; SIFT_VM_WORDS_PER_PAGE],
     fr: &mut [u64; SIFT_VM_WORDS_PER_PAGE],
 ) -> Result<(), SiftError> {
-    let mut vb = 0i32;
-    let mut pg = ptr::null_mut::<u8>();
-    let mut vio = CSiftF2PgIo {
-        p0: rel.as_ptr().cast(),
-        p1: ptr::from_mut(&mut vb).cast(),
-        p2: ptr::from_mut(&mut pg).cast(),
-        u0: base,
-        a: 7,
-        ..Default::default()
-    };
-    vm_op(&mut vio)?;
-    if vio.b0 {
-        let words = unsafe { &*pg.add(SIFT_PAGE_HEADER_SIZE).cast::<[u64; SIFT_VM_WORDS_PER_PAGE]>() };
+    let page = crate::f2::pg::vm_page(rel.as_ptr(), base as u32)?;
+    let mut vb = page.buffer;
+    if page.ok {
+        let words =
+            unsafe { &*page.page.cast::<u8>().add(SIFT_PAGE_HEADER_SIZE).cast::<[u64; SIFT_VM_WORDS_PER_PAGE]>() };
         const EVEN_MASK: u64 = 0x5555_5555_5555_5555;
         for (w, &word) in words.iter().enumerate() {
             vi[w] = word & EVEN_MASK;
             fr[w] = (word >> 1) & EVEN_MASK;
         }
-        vm_op(&mut CSiftF2PgIo {
-            p0: rel.as_ptr().cast(),
-            p1: ptr::from_mut(&mut vb).cast(),
-            a: 6,
-            ..Default::default()
-        })?;
+        crate::f2::pg::vm_release(&mut vb)?;
     }
     Ok(())
 }
@@ -275,13 +262,11 @@ pub(crate) fn vm_lock_stripes(
         if (want_mask & (1u32 << i)) == 0 {
             continue;
         }
-        let mut vio = CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 8, b: i, ..Default::default() };
-        vm_op(&mut vio)?;
-        if vio.b0 {
+        if crate::f2::pg::vm_try_lock(rel.as_ptr(), i)? {
             if sift_shm_tid_vm_changes(&sloc, i, false)? == changes[i as usize] {
                 lkd |= 1u32 << i;
             } else {
-                vm_op(&mut CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 9, b: i, ..Default::default() })?;
+                crate::f2::pg::vm_unlock(rel.as_ptr(), i)?;
             }
         }
     }
@@ -300,21 +285,19 @@ pub(crate) fn vm_set_and_unlock(
         return Err(SiftError::invariant("invalid VM word batch"));
     }
     if !idx.is_empty() {
-        vm_op(&mut CSiftF2PgIo {
-            p0: rel.as_ptr().cast(),
-            cp0: idx.as_ptr().cast(),
-            cp1: bits.as_ptr().cast(),
-            u0: base,
-            u1: u64::from(flags),
-            a: 10,
-            b: horizon,
-            c: idx.len() as u32,
-            ..Default::default()
-        })?;
+        crate::f2::pg::vm_set(
+            rel.as_ptr(),
+            base as u32,
+            flags,
+            horizon,
+            idx.as_ptr(),
+            bits.as_ptr(),
+            idx.len() as i32,
+        )?;
     }
     for i in 0..SIFT_VM_LOCK_SLOTS as u32 {
         if (locked_mask & (1u32 << i)) != 0 {
-            vm_op(&mut CSiftF2PgIo { p0: rel.as_ptr().cast(), a: 9, b: i, ..Default::default() })?;
+            crate::f2::pg::vm_unlock(rel.as_ptr(), i)?;
         }
     }
     Ok(())

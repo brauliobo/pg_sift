@@ -24,6 +24,18 @@ pg_try! {
 }
 pg_call!(#[link_name = "sift_pg_exec_clear_tuple"] clear_slot(in_slot: *mut sift_abi::HostSlot) => sift_table_pg_clear_slot);
 pg_call!(store_virtual(in_slot: *mut sift_abi::HostSlot) => sift_table_pg_store_virtual);
+pg_call!(rel_attr(in_relation: *mut sift_abi::HostRel, in_number: i32) -> *mut sift_abi::handles::FormDataPgAttribute => sift_table_pg_rel_attr);
+pg_call!(slot_attr(in_slot: *mut sift_abi::HostSlot, in_number: i32) -> *mut sift_abi::handles::FormDataPgAttribute => sift_table_pg_slot_attr);
+pg_call!(bare_datum(
+    in_attribute: *mut sift_abi::handles::FormDataPgAttribute,
+    in_bytes: *const core::ffi::c_char,
+    in_length: u32,
+    in_context: *mut sift_abi::HostMemCtx
+) -> BareDatum { ok: bool, datum: usize } => sift_table_pg_bare_datum);
+pg_call!(datum_copy(
+    in_attribute: *mut sift_abi::handles::FormDataPgAttribute,
+    in_datum: usize
+) -> usize => sift_table_pg_datum_copy);
 pg_call!(missing_attr(
     in_descriptor: *mut sift_abi::PgTupleDesc,
     in_number: i32

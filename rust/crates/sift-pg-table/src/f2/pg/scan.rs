@@ -2,7 +2,7 @@ use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 use sift_abi::handles::SiftTblParallel;
 use sift_pg_base::sys::pg::{
     BufferAccessStrategyData, HeapTupleData, IndexBulkDeleteResult, SampleScanState, TableScanDescData, Tuplesortstate,
-    VacuumParams, ValidateIndexState,
+    GlobalVisState, VacuumParams, ValidateIndexState,
 };
 sift_pg_base::pg_extern! {
     pub fn sift_table_pg_init_parallel(tblparallel: *mut SiftTblParallel, in_relation: *mut sift_abi::HostRel);
@@ -162,3 +162,12 @@ pg_call!(sample_tuple(
 ) -> u16 => sift_table_pg_sample_tuple);
 pg_call!(calls_function(in_str: *mut core::ffi::c_char, in_bool: bool) -> bool => sift_table_pg_calls_function);
 pg_call!(index_restrictions(in_oid: u32, in_bool: bool) -> i32 => sift_table_pg_index_restrictions);
+pg_call!(lazy_granule(
+    in_relation: *mut sift_abi::HostRel,
+    in_granule: *mut c_void,
+    in_chunk: i32
+) => sift_table_pg_lazy_granule);
+pg_call!(global_vis(in_relation: *mut sift_abi::HostRel) -> *mut GlobalVisState => sift_table_pg_global_vis);
+pg_call!(snapshot_self() -> *mut sift_abi::HostSnap => sift_table_pg_snapshot_self);
+pg_call!(snapshot_any() -> *mut sift_abi::HostSnap => sift_table_pg_snapshot_any);
+pg_call!(publish_lock(in_relation: *mut sift_abi::HostRel) -> *mut c_void => sift_table_pg_publish_lock);
