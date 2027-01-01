@@ -152,7 +152,7 @@ impl PendingDeletes for StoreRowHost<'_> {
             if pv.px.is_none() && pv.sv.staged_px.is_none() {
                 return Ok(false);
             }
-            let tidx_p = pg_pin_tidx(pv.sv.rel, self.p.pin_mut())?;
+            let tidx_p = pg_pin_tidx(pv.sv.rel, self.p.pin_mut()?)?;
             let g = pv.read.buffer()?.granule_id as usize;
             let te = &*tidx_p.add(g * SIFT_TID_INDEX_ENTRY_BYTES).cast();
             Ok(pv.px.is_some_and(|p| sift_pdel_idx_may_hit_granule(p, te))

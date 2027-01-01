@@ -177,7 +177,7 @@ impl StorePartHost<'_> {
             let pv = self.p.view();
             let pp = &pv.read.view(pv.sv.preds.len(), 0, 0).phys_preds[pred];
             let dict =
-                pg_part_dict_load(pv.sv.rel, pv.part, pp.col, kind)?.cast::<super::types::CSiftPartDict>().as_ref();
+                pg_part_dict_load(pv.sv.rel, pv.part()?, pp.col, kind)?.cast::<super::types::CSiftPartDict>().as_ref();
             Ok((pp, dict))
         }
     }
@@ -247,7 +247,7 @@ impl PartFilter for StorePartHost<'_> {
         // SAFETY: `o.rel` is open and `pin.part` is live for this part scan.
         let op_skip = unsafe {
             let pv = self.p.view();
-            let skip = crate::storage::store::filter::open_skip(pv.sv.rel, pv.part)?;
+            let skip = crate::storage::store::filter::open_skip(pv.sv.rel, pv.part()?)?;
             self.p.read_mut().skip = skip;
             skip
         };
@@ -271,11 +271,11 @@ impl PartFilter for StorePartHost<'_> {
         // SAFETY: `o.rel` is open and scan/pin pointers remain live during part init.
         unsafe {
             let pv = self.p.view();
-            let pp_dir = crate::storage::store::filter::point_dir(pv.sv.rel, self.p.pin_mut())?;
+            let pp_dir = crate::storage::store::filter::point_dir(pv.sv.rel, self.p.pin_mut()?)?;
             if !pp_dir.is_null() {
                 if crate::storage::store::filter::point_candidates(
                     pv.sv.rel,
-                    pv.part,
+                    pv.part()?,
                     &*pp_dir,
                     &*pv.sv.store.schema,
                     pv.sv.preds,
@@ -293,7 +293,7 @@ impl PartFilter for StorePartHost<'_> {
             let pv = self.p.view();
             crate::storage::store::filter::seed_filter(
                 pv.sv.rel,
-                pv.part,
+                pv.part()?,
                 pv.desc,
                 pv.sv.preds,
                 &mut self.p.scan_mut().order,
@@ -491,8 +491,8 @@ impl GranuleFacts for StorePruneHost<'_> {
     fn patch_bloom(&mut self) -> Result<Option<u64>, SiftError> {
         unsafe {
             let pv = self.p.view();
-            self.patches = pg_col_delta_granule(pv.sv.delta, pv.entry, self.p.pin_mut(), self.g)?.as_ref();
-            let (exc_p, nexc_v) = pg_pin_exc(pv.sv.rel, self.p.pin_mut())?;
+            self.patches = pg_col_delta_granule(pv.sv.delta, pv.entry, self.p.pin_mut()?, self.g)?.as_ref();
+            let (exc_p, nexc_v) = pg_pin_exc(pv.sv.rel, self.p.pin_mut()?)?;
             self.exc = crate::guard::opt_slice(exc_p, nexc_v.max(0) as usize);
             Ok(self.patches.map(|m| m.attnum_bloom))
         }
@@ -514,7 +514,7 @@ impl GranuleFacts for StorePruneHost<'_> {
             let pv = self.p.view();
             let np = pv.sv.preds.len();
             let pcol = pv.read.view(np, 0, 0).phys_preds[pred].col;
-            let zbase = pg_pin_zones(pv.sv.rel, self.p.pin_mut(), pcol)?;
+            let zbase = pg_pin_zones(pv.sv.rel, self.p.pin_mut()?, pcol)?;
             if zbase.is_null() {
                 return Ok(ZoneAnswer::NoZones);
             }
@@ -540,7 +540,7 @@ impl GranuleFacts for StorePruneHost<'_> {
             crate::storage::store::filter::zone_admits(
                 pv.sv.rel,
                 &*pv.sv.store.schema,
-                self.p.pin_mut(),
+                self.p.pin_mut()?,
                 zone_b,
                 self.exc,
                 phys_s,
@@ -554,11 +554,11 @@ impl GranuleFacts for StorePruneHost<'_> {
             let pv = self.p.view();
             let np = pv.sv.preds.len();
             let pcol = pv.read.view(np, 0, 0).phys_preds[pred].col;
-            let zbase = pg_pin_zones(pv.sv.rel, self.p.pin_mut(), pcol)?;
+            let zbase = pg_pin_zones(pv.sv.rel, self.p.pin_mut()?, pcol)?;
             let no_nulls = !zbase.is_null() && (*zbase.add(self.g as usize)).nnull == 0;
             crate::storage::store::filter::probe_skip(
                 pv.sv.rel,
-                pv.part,
+                pv.part()?,
                 &mut *pv.read.skip.cast(),
                 &mut *(*pv.read.sq.add(pred)).cast(),
                 self.g,
@@ -579,7 +579,7 @@ impl GranuleFacts for StorePruneHost<'_> {
             dyn_prune_granule_impl(
                 pv.sv.rel,
                 pv.sv.schema,
-                self.p.pin_mut(),
+                self.p.pin_mut()?,
                 pv.sv.dyn_preds,
                 self.g,
                 self.patches,
@@ -595,7 +595,11 @@ pub(crate) unsafe fn store_granule_prune_impl(
     out_decided: Option<&mut [bool]>,
     out_exceptions: Option<&mut [bool]>,
 ) -> Result<c_int, SiftError> {
-    let pv = unsafe { p.view() };
+    let (pv, nrows) = unsafe {
+        let pv = p.view();
+        let nrows = pin_gdir(pv.pin()?, g).nrows;
+        (pv, u32::from(nrows))
+    };
     let np = pv.sv.preds.len();
     let mut local_dec = vec![false; np];
     let mut local_exc = vec![false; np];
@@ -609,14 +613,7 @@ pub(crate) unsafe fn store_granule_prune_impl(
         false
     };
     let all_patched = pv.sv.delta.is_none() && p.has_col_delta;
-    let mut host = StorePruneHost {
-        p,
-        g,
-        nrows: u32::from(unsafe { pin_gdir(pv.pin, g).nrows }),
-        all_patched,
-        patches: None,
-        exc: &[],
-    };
+    let mut host = StorePruneHost { p, g, nrows, all_patched, patches: None, exc: &[] };
     let shape = PruneShape {
         leaves: unsafe { pv.read.view(np, 0, 0) }.leaves,
         nzones: pv.sv.opts.nzones.max(0) as usize,

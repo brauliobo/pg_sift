@@ -280,7 +280,7 @@
 1	fn	granule_dv_settled
 4	fn	granule_inserts_settled
 9	fn	granule_span
-6	fn	has_exception
+5	fn	has_exception
 5	fn	hash_locator
 11	fn	hist_below
 8	fn	indexes
@@ -886,6 +886,7 @@
 1	text	missing granule buffe
 1	text	missing sealed paths cx
 1	text	missing stage for column delta restore
+1	text	missing store part pin
 1	text	non-null enum counts without a bucketed enum cube
 1	text	olumn \"%\" has a type of no quantile sketch
 1	text	olumn \"%\" of \"%\" allows NULL

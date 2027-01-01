@@ -8,6 +8,7 @@ use crate::f2::storage::meta::adaptive::SiftAdaptiveFilter;
 use crate::f2::storage::part::prune::CF2TimeWin;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
+use sift_host::SiftError;
 pub use sift_pg_table::common::CSiftF2ColMap;
 const _: () = assert!(size_of::<CSiftF2ColMap>() == 72);
 const _: () = assert!(offset_of!(CSiftF2ColMap, phys_col) == 16);
@@ -270,11 +271,21 @@ pub(crate) struct StorePartView<'a> {
     pub entry: &'a CSiftPartitionEntry,
     pub desc: &'a CSiftPartDesc,
     pub px: Option<&'a super::op_dispatch::CSiftPendDelIndex>,
-    pub pin: &'a CSiftF2PartPin,
-    pub part: &'a crate::f2::storage::abi::structs::CSiftPart,
+    pin: Option<core::ptr::NonNull<CSiftF2PartPin>>,
+    part: Option<&'a crate::f2::storage::abi::structs::CSiftPart>,
     pub col_map: Option<&'a CSiftF2ColMap>,
     pub read: &'a CSiftPartRead,
     pub cx: &'a sift_abi::HostMemCtx,
+}
+
+impl<'a> StorePartView<'a> {
+    pub(crate) fn pin(&self) -> Result<&'a CSiftF2PartPin, SiftError> {
+        self.pin.map(|pin| unsafe { pin.as_ref() }).ok_or_else(|| SiftError::invariant("missing store part pin"))
+    }
+
+    pub(crate) fn part(&self) -> Result<&'a crate::f2::storage::abi::structs::CSiftPart, SiftError> {
+        self.part.ok_or_else(|| SiftError::invariant("missing pinned part"))
+    }
 }
 
 impl CSiftStorePart {
@@ -282,16 +293,16 @@ impl CSiftStorePart {
     pub(crate) unsafe fn view(&self) -> StorePartView<'_> {
         unsafe {
             let scan = &*self.s;
-            let pin = &*self.pin;
+            let pin = self.pin.as_ref();
             StorePartView {
                 scan,
                 sv: scan.view(),
                 entry: &*self.e,
                 desc: &*self.d,
                 px: self.px.cast::<super::op_dispatch::CSiftPendDelIndex>().as_ref(),
-                pin,
-                part: &*pin.part,
-                col_map: pin.col_map.cast::<CSiftF2ColMap>().as_ref(),
+                pin: core::ptr::NonNull::new(self.pin),
+                part: pin.and_then(|pin| pin.part.as_ref()),
+                col_map: pin.and_then(|pin| pin.col_map.cast::<CSiftF2ColMap>().as_ref()),
                 read: &*self.r,
                 cx: &*self.cx,
             }
@@ -309,8 +320,8 @@ impl CSiftStorePart {
     }
 
     #[inline]
-    pub(crate) unsafe fn pin_mut(&self) -> &mut CSiftF2PartPin {
-        unsafe { &mut *self.pin }
+    pub(crate) unsafe fn pin_mut(&self) -> Result<&mut CSiftF2PartPin, SiftError> {
+        unsafe { self.pin.as_mut() }.ok_or_else(|| SiftError::invariant("missing store part pin"))
     }
 }
 

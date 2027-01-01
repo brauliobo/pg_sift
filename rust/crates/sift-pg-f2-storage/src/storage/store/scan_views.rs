@@ -681,7 +681,7 @@ pub(crate) unsafe fn store_scan_load_views(
 unsafe fn build_phys_bitmap<'a>(p: &'a CSiftStorePart, lw: &[bool]) -> Result<(&'a mut [bool], usize), SiftError> {
     unsafe {
         let pv = p.view();
-        let pncols = pv.part.hdr().ncols as usize;
+        let pncols = pv.part()?.hdr().ncols as usize;
         let nc = pv.sv.store.ncols.max(0) as usize;
         let pc = pv.col_map.map(|m| crate::guard::opt_slice(m.phys_col, nc));
         let (pw, cnt) = build_phys_col_bitmap(lw, pc, pv.sv.parent, pncols);
@@ -700,7 +700,7 @@ pub(crate) unsafe fn store_scan_init_phys(p: &CSiftStorePart) -> Result<(), Sift
         let (ppw, _) = build_phys_bitmap(p, crate::guard::opt_slice(pv.scan.pred_want, ncols))?;
         r.phys_want = pw.as_ptr();
         r.phys_pred_want = ppw.as_ptr();
-        r.all_phys_want = nwant == pv.part.hdr().ncols as usize;
+        r.all_phys_want = nwant == pv.part()?.hdr().ncols as usize;
         let out_want = crate::guard::opt_slice(pv.scan.out_want, ncols);
         let pred_want = crate::guard::opt_slice(pv.scan.pred_want, ncols);
         r.has_out_only = out_want.iter().zip(pred_want.iter()).any(|(&o, &pr)| o && !pr);
@@ -757,7 +757,7 @@ pub(crate) unsafe fn store_part_dicts_answer(p: &CSiftStorePart) -> Result<bool,
                 return Ok(false);
             }
         }
-        let (exc_p, nexc_v) = pg_pin_exc(pv.sv.rel, p.pin_mut())?;
+        let (exc_p, nexc_v) = pg_pin_exc(pv.sv.rel, p.pin_mut()?)?;
         let exc = crate::guard::opt_slice(exc_p, nexc_v.max(0) as usize);
         let phys_s = pv.read.view(0, pv.sv.store.ncols.max(0) as usize, 0).phys;
         let mut dicts: Vec<CSiftGranuleDict> = vec![FromZeros::new_zeroed(); nl.max(1)];
@@ -769,7 +769,7 @@ pub(crate) unsafe fn store_part_dicts_answer(p: &CSiftStorePart) -> Result<bool,
             if exc.iter().any(|e| i32::from(e.col) == phys) {
                 continue;
             }
-            let pd_p = pg_part_dict_load(pv.sv.rel, pv.part, phys, c_int::from(SIFT_DICT_KIND_STR))?;
+            let pd_p = pg_part_dict_load(pv.sv.rel, pv.part()?, phys, c_int::from(SIFT_DICT_KIND_STR))?;
             if !pd_p.is_null() {
                 let pd = &*pd_p.cast::<CSiftPartDict>();
                 dicts[j].n = pd.n;
