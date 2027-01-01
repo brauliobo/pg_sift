@@ -18,7 +18,7 @@ use crate::amscan::pg_cost_paths::{
 };
 use crate::consts::{BT_EQUAL, BT_GREATER, BT_LESS};
 use crate::host::{sift_errctx_pop, sift_errctx_push};
-use crate::keycols::sift_col_list_has;
+use crate::keycols::list_has_str;
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{list_at, list_len, list_pair, opt_str, pstrdup};
 use crate::root::rel_cache::leaf_cache_entry;
@@ -385,7 +385,11 @@ unsafe fn point_lookup_qual(
     let ikeys = ii_r.3;
     for i in 0..nk {
         if unsafe { *ikeys.add(i) } == i32::from(varattno) {
-            if !unsafe { sift_col_list_has(tid_cols, colname) } && !unsafe { sift_col_list_has(ord_cols, colname) } {
+            let name = unsafe { sift_pg_base::guard::cstr_or_empty(colname) };
+            if ![tid_cols, ord_cols]
+                .into_iter()
+                .any(|p| !p.is_null() && unsafe { list_has_str(sift_pg_base::guard::cstr_or_empty(p), name) })
+            {
                 return Ok(false);
             }
             let rst = unsafe { pg_leaf!(RootCatalog; i32s_0: i32::from(varattno), u32s_0: heapid).try_run()? };

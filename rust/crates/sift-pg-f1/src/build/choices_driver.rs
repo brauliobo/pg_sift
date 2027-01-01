@@ -125,13 +125,8 @@ fn derive_all(
         };
         let ko = d.opt_str(0);
         if let Some(aas) = after_auto(ko) {
-            let scs = if let Some(heap) = heap {
-                let mut out = ptr::null();
-                crate::keycols::sift_rs_col_scope_key(heap, index, false, &mut out)?;
-                cstr_or_empty(out)
-            } else {
-                ""
-            };
+            let scope = heap.map(|heap| crate::keycols::scope_key_impl(heap, index, false)).transpose()?.flatten();
+            let scs = scope.as_deref().unwrap_or("");
             let is_scope = !scs.is_empty() && aas.starts_with(scs) && aas.as_bytes().get(scs.len()) == Some(&b',');
             d.add(if is_scope { c"key-order-scope" } else { c"key-order-auto" }, to_cstring(aas), None)?;
         } else {

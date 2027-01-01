@@ -9,7 +9,7 @@ use crate::dml::c_prims::CSiftColVisibility;
 use crate::dml::reader_exec::TblPartRs;
 use crate::guard::call_host;
 use crate::host::{sift_rs_r3_check_step, sift_rs_r3_extension_lock, sift_rs_r3_meta_resolve_major};
-use crate::keycols::sift_rs_col_key_attr;
+use crate::keycols::key_attr_impl;
 use crate::pg::mcxt::mcxt_current;
 use crate::reader::meta::{sift_rs_src_def_leaf, sift_src_leaf_stats};
 use crate::reader::unit::{sift_rs_f1_unit_head, sift_rs_f1_unit_hist, sift_rs_f1_unit_rollup, sift_rs_f1_unit_rows};
@@ -292,10 +292,10 @@ stor_fns! {
         .map(|out| out as u64)
     };
     pub(super) col_key_attr(
-        heap: &HostRel, attno: i16, schema: &SiftColSchema => ptr::from_ref(schema),
+        heap: &HostRel, attno: i16, schema: &SiftColSchema,
         column: &SiftColDef,
     ) -> bool => {
-        result_out(false, |out| sift_rs_col_key_attr(heap, attno, schema.cast(), column, out))
+        key_attr_impl(heap, attno, schema, column)
     };
     pub(super) cseg_decode_unit(seg: Segment<'_>, dst: &mut SiftColBatchC => ptr::from_mut(dst), u: u64) -> () =>
         decode_unit(seg, u as u32, dst.cast(), None, (ptr::null(), ptr::null_mut()));

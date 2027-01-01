@@ -430,7 +430,11 @@ pub(crate) unsafe fn sift_cpg_mnt_pagg_rewrite_cb(
     rw: *mut SiftCPaggSpecC,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(eb, || sift_rs_col_pagg_rewrite(idx, in_segs, nin, rw)) }
+    unsafe {
+        crate::guard::run_ffi(eb, || {
+            sift_rs_col_pagg_rewrite(idx, crate::guard::opt_slice(in_segs, nin as usize), &mut *rw)
+        })
+    }
 }
 pub(crate) unsafe fn sift_cpg_mnt_leaves_unit_cb(
     rec: *const u8,

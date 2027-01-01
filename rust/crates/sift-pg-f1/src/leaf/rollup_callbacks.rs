@@ -484,7 +484,7 @@ unsafe fn leaf_label_rs_cb(index: &HostRel, d: *const crate::table::col::api::Si
     if !dr.path.is_null() && unsafe { *dr.path } != 0 {
         return dr.path;
     }
-    unsafe { crate::keycols::pg::sift_r3_kc_leaf_name(index, dr.attno) }
+    unsafe { crate::leaf::pg::attname(index.as_ptr(), i64::from(dr.attno)) }
 }
 unsafe fn rollup_is_done_rs_cb(index: &HostRel, seg_gen: u64, hash: u32) -> bool {
     unsafe {

@@ -1,5 +1,5 @@
 use crate::abi::bm::SIFT_COL_FORMAT_ORDLAYOUT;
-use crate::build::pg::choices_par::{sift_cpg_ch_chunks, sift_cpg_ch_grp_reason, sift_cpg_ch_leaf_name};
+use crate::build::pg::choices_par::{sift_cpg_ch_chunks, sift_cpg_ch_leaf_name};
 use crate::consts::{SIFT_CGORD_COMPACT, SIFT_CGORD_POS, SIFT_CGORD_SEEK};
 use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
@@ -83,12 +83,9 @@ pub(crate) unsafe fn order_arrays(
         if let Some(gl) = group.map(|s| s.trim_start_matches(' ')).filter(|s| !s.is_empty()) {
             let tok = gl.split([',', ';']).next().unwrap_or("");
             let reason = if let Some(heap) = heap {
-                let mut cbuf = Vec::with_capacity(tok.len() + 1);
-                cbuf.extend_from_slice(tok.as_bytes());
-                cbuf.push(0);
-                cstr_or_empty(sift_cpg_ch_grp_reason(heap, index, cbuf.as_ptr().cast::<c_char>()))
+                crate::keycols::point_auto::sift_rs_col_group_reason(heap, index, tok).unwrap_or_default()
             } else {
-                "hint"
+                "hint".to_owned()
             };
             let _ = write!(nm, " (second order by {tok}: {reason})");
         }

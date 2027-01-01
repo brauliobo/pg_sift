@@ -92,11 +92,11 @@ pub(crate) unsafe fn rk_check_column_rs(
 pub(crate) unsafe fn rk_add_point_tid_rs(index: &sift_abi::HostRel, rk: *const c_char) -> Result<(), SiftError> {
     unsafe {
         let tid = opt_str(index, 1);
-        if crate::keycols::sift_col_list_has(tid, rk) {
-            return Ok(());
-        }
         let tid_s = sift_pg_base::guard::cstr_or_empty(tid);
         let rk_s = sift_pg_base::guard::cstr_or_empty(rk);
+        if !tid.is_null() && !rk.is_null() && crate::keycols::list_has_str(tid_s, rk_s) {
+            return Ok(());
+        }
         let next = if tid_s.is_empty() || tid_s == "auto" {
             format!("auto: {rk_s}")
         } else if tid_s == "off" {

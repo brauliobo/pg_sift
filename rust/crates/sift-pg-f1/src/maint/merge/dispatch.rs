@@ -195,19 +195,15 @@ pub(crate) fn begin_step() -> Result<BeginStepResult, SiftError> {
 pub(crate) fn redecide(index: &HostRel, busy: bool) -> Result<bool, SiftError> {
     unsafe {
         if busy {
-            let mut out = false;
-            sift_rs_col_redecide_busy(index, &mut out)?;
-            Ok(out)
+            sift_rs_col_redecide_busy(index)
         } else {
-            host_result!(sift_rs_col_auto_redecide(index))?;
+            sift_rs_col_auto_redecide(index)?;
             Ok(false)
         }
     }
 }
 pub(crate) fn auto_keys(index: &HostRel, segments: Ptr, count: i64) -> Result<bool, SiftError> {
-    let mut result = false;
-    unsafe { sift_rs_col_auto_keys_merge(index, segments.cast(), count as i32, &mut result)? };
-    Ok(result)
+    unsafe { sift_rs_col_auto_keys_merge(index, crate::guard::opt_slice(segments.cast(), count as usize)) }
 }
 #[derive(Default)]
 pub(crate) struct ParallelMergeResult {
