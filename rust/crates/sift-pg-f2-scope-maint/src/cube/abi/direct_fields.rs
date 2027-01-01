@@ -1,10 +1,6 @@
 use super::{SIFT_L2_REL_OFF, SiftScopeL2RootC};
 use core::ffi::c_void;
 #[inline]
-pub(crate) unsafe fn sift_f2a_rjob_free(job: *mut crate::cube::abi::RustRefreshJob) {
-    unsafe { crate::f2::cube::pfree(job) };
-}
-#[inline]
 pub(crate) fn sift_f2a_refresh_mpost_hit_cb() -> *const c_void {
     (crate::f2::cube::refresh::sift_rs_f2a_refresh_mpost_hit as *const u8).cast()
 }

@@ -24,8 +24,7 @@ impl ScopeOut for JournalOut {
     }
 }
 pub(super) unsafe fn refresh_try_delta_journal(
-    job: *mut crate::cube::abi::RustRefreshJob,
-    snap: &SiftRefreshJobSnapC,
+    job: &mut crate::cube::abi::RustRefreshJob,
     sinfo: &SiftRefreshSpecInfoC,
     old: &SiftScopeMetaC,
     fresh: &SiftScopeMetaC,
@@ -45,12 +44,12 @@ pub(super) unsafe fn refresh_try_delta_journal(
             || sinfo.delta_out.is_null()
             || sinfo.legacy_f2
             || renumber
-            || snap.nretired_gens != 0
-            || snap.new_l0_slices != 0
+            || job.nretired_gens != 0
+            || job.new_l0_slices != 0
             || freshr.hdr.nl0_slices != 0
             || oldr.hdr.nkeys < 32
-            || snap.nplans == 0
-            || ov_nkeys + snap.nplans > max_keys
+            || job.nplans == 0
+            || ov_nkeys + job.nplans > max_keys
             || oldr.excl.len() != 0
             || freshr.excl.len() != 0
         {
@@ -60,7 +59,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
         {
             return Ok(false);
         }
-        let plans = sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize);
+        let plans = sift_pg_base::guard::opt_slice(job.plans, job.nplans as usize);
         for (i, pl) in plans.iter().enumerate() {
             if pl.old.is_null() || pl.from_overlay || pl.old_ord >= oldr.hdr.nkeys {
                 return Ok(false);
@@ -125,9 +124,9 @@ pub(super) unsafe fn refresh_try_delta_journal(
         sift_f2a_allocset_create(sift_pg_base::pg::context(cur_cx), c"scope delta journal key".as_ptr(), &mut key_cx)?;
         let (mut ovi, mut ip, mut fresh_ik, mut out_keys) = (0u32, 0u32, 0u32, 0u32);
         let mut res: Result<(), sift_host::SiftError> = Ok(());
-        while res.is_ok() && !journal.kept.exceeded() && (ovi < ov_nkeys || ip < snap.nplans) {
+        while res.is_ok() && !journal.kept.exceeded() && (ovi < ov_nkeys || ip < job.nplans) {
             let mut ovbuf = SiftScopeL2RootC::default();
-            let (_, step) = match peek_merge_step(ov, ovi, &mut ovbuf, ip, snap, sift_pg_base::pg::context(key_cx)) {
+            let (_, step) = match peek_merge_step(ov, ovi, &mut ovbuf, ip, job, sift_pg_base::pg::context(key_cx)) {
                 Ok(v) => v,
                 Err(e) => {
                     res = Err(e);
@@ -142,7 +141,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
                     out_keys += 1;
                     ovi += 1;
                 } else {
-                    let pl = &sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)[ip as usize];
+                    let pl = &sift_pg_base::guard::opt_slice(job.plans, job.nplans as usize)[ip as usize];
                     let mut fbuf = SiftScopeL2RootC::default();
                     let has_f = seek_fresh_key(fresh, &mut fresh_ik, pl.key, &mut fbuf)?;
                     ip += 1;
@@ -151,7 +150,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
                     let mut emitted = false;
                     crate::cube::assemble::sift_rs_f2a_refresh_join_key_stream(
                         dst,
-                        &*job,
+                        job,
                         fresh,
                         &kp,
                         pl.old_ord,

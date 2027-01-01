@@ -126,7 +126,7 @@ pub(crate) unsafe fn try_patch_old_bloated(oldr: &SiftScopeMetaC) -> Result<bool
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
-    job: *mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob,
     old: &SiftScopeMetaC,
     fresh: &SiftScopeMetaC,
     em: *mut SiftEmitC,
@@ -138,13 +138,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *patched_out = false;
-        let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
-        let (snap, sinfo) = {
-            sift_f2a_rjob_get(&*job, &mut snap);
-            sift_f2a_rjob_spec_info(&*job, &mut sinfo);
-            (snap, sinfo)
-        };
+        sift_f2a_rjob_spec_info(job, &mut sinfo);
         let Some(out) = sinfo.output.get() else {
             return Ok(());
         };
@@ -154,12 +149,12 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 has_borrow: !out.borrow_source().is_null(),
                 legacy_f2: sinfo.legacy_f2,
                 renumber,
-                nretired_gens: snap.nretired_gens,
-                nchanged: snap.nchanged,
+                nretired_gens: job.nretired_gens,
+                nchanged: job.nchanged,
                 track_pcontrib,
                 has_delta_overlay: !oldr.delta_overlay.is_null(),
                 old_nkeys: oldr.hdr.nkeys,
-                nplans: snap.nplans,
+                nplans: job.nplans,
                 old_pcontrib_len: oldr.part_contrib.len(),
                 old_part_cubes_len: oldr.part_cubes.len(),
                 old_key_part_route_len: oldr.key_part_route.len(),
@@ -178,13 +173,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 return Ok(());
             }
         }
-        for ip in 0..snap.nplans {
-            let pl = &sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)[ip as usize];
+        for ip in 0..job.nplans {
+            let pl = &sift_pg_base::guard::opt_slice(job.plans, job.nplans as usize)[ip as usize];
             if pl.old.is_null() || pl.from_overlay || pl.old_ord >= oldr.hdr.nkeys {
                 return Ok(());
             }
             if ip > 0 {
-                let prev = &sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)[(ip - 1) as usize];
+                let prev = &sift_pg_base::guard::opt_slice(job.plans, job.nplans as usize)[(ip - 1) as usize];
                 if pl.old_ord <= prev.old_ord {
                     return Ok(());
                 }
@@ -245,7 +240,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         sift_f2a_allocset_create(sift_pg_base::pg::context(cur_cx), c"scope patch key".as_ptr(), &mut key_cx)?;
         let mut fresh_ik = 0u32;
         let mut status: Result<(), sift_host::SiftError> = Ok(());
-        for pl in sift_pg_base::guard::opt_slice(snap.plans, snap.nplans.max(0) as usize) {
+        for pl in sift_pg_base::guard::opt_slice(job.plans, job.nplans.max(0) as usize) {
             let mut kp = *pl;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(key_cx);
             let mut fbuf = SiftScopeL2RootC::default();
@@ -278,7 +273,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                     let mut emitted = false;
                     status = crate::cube::assemble::sift_rs_f2a_refresh_join_key_stream(
                         pst,
-                        &*job,
+                        job,
                         fresh,
                         &kp,
                         pl.old_ord,
@@ -353,7 +348,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let (mut old_l2_roff, mut old_l2_pool, mut pat_l2_roff) = (0u64, 0u64, 0u64);
         let (mut pat_l2_pool, mut old_l1_off64, mut pat_l1_off64) = (0u64, false, false);
         let (mut f1, mut f2, mut f3, mut f4) = (false, false, false, false);
-        if open_ok && patched.hdr.nkeys == snap.nplans {
+        if open_ok && patched.hdr.nkeys == job.nplans {
             can_append = sift_rs_f2a_scope_topk_can_append(old, patched.topk.len())?;
             if can_append {
                 let l1sz = size_of::<SiftScopeL1NodeC>() as u32;
@@ -395,7 +390,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             }
         }
         if !open_ok
-            || patched.hdr.nkeys != snap.nplans
+            || patched.hdr.nkeys != job.nplans
             || !can_append
             || !f1
             || !f2
@@ -442,7 +437,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             let old_base = if (d.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { d.ref_off };
             d.node_id = old_nnodes + j;
             d.key_ordinal =
-                sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)[d.key_ordinal as usize].old_ord;
+                sift_pg_base::guard::opt_slice(job.plans, job.nplans as usize)[d.key_ordinal as usize].old_ord;
             sift_emit_relocate_l1_node(&mut d, old_base, at);
             out.put(&d)?;
         }
@@ -476,8 +471,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         s = s_l2;
         let l2sz = size_of::<SiftScopeL2RootC>() as u64;
         let mut cur = 0u32;
-        let plans_s = sift_pg_base::guard::opt_slice(snap.plans, (snap.nplans) as usize);
-        for ip in 0..snap.nplans {
+        let plans_s = sift_pg_base::guard::opt_slice(job.plans, (job.nplans) as usize);
+        for ip in 0..job.nplans {
             let ord = plans_s[ip as usize].old_ord;
             stream_sec_recs(&mut *out, oldr.l2.get(), old_l2_roff, cur, ord.saturating_sub(cur), l2sz)?;
             let mut r: SiftScopeL2RootC = match patched.l2.get().read_nth(pat_l2_roff, ip) {
@@ -526,7 +521,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             ),
         ] {
             if !old_s.is_empty() && !pat_s.is_empty() {
-                patch_desc_section(out, &mut dir, &mut nsec, tag, old_s, pat_s, &snap, rsz, is_yr)?;
+                patch_desc_section(out, &mut dir, &mut nsec, tag, old_s, pat_s, job, rsz, is_yr)?;
             }
         }
         let mut hdr = emr.hdr;
@@ -552,9 +547,9 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let mut em_pool = SiftScopePoolC::default();
         let mut have_em_pool = false;
         let mut status =
-            crate::f2::cube::assemble::merge_mpost_checked(old, fresh, &*job, &mut mp_pool, &mut emr.member_postings);
+            crate::f2::cube::assemble::merge_mpost_checked(old, fresh, job, &mut mp_pool, &mut emr.member_postings);
         if status.is_ok() && (oldr.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 {
-            let added_grans = u64::from(snap.all_hi - snap.all_lo);
+            let added_grans = u64::from(job.all_hi - job.all_lo);
             let old_dm = (oldr.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
             let fresh_dm = (freshr.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
             let fresh_has_em = (freshr.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0;
@@ -609,7 +604,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 if status.is_ok() {
                     pc_pool_inited = true;
                     pc_pool.borrow_source = out.borrow_source();
-                    status = build_patched_pcontrib_pool(old, pat_pcontrib, &snap, &mut pc_pool)
+                    status = build_patched_pcontrib_pool(old, pat_pcontrib, job, &mut pc_pool)
                         .map(|sec| emr.part_contrib.set(sec));
                 }
             }

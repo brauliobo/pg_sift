@@ -3,9 +3,9 @@ pub(crate) mod cube_reads;
 use crate::cube::abi::{
     KeyAccC, NodeRecC, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_TOPK_RINGS_CAP, SiftBuildSpecSnapC,
     SiftCubeKeyPlanC, SiftEntityMonthAccC, SiftHomeSetC, SiftMaxHeapC, SiftMpostAccC, SiftPartContribWriterC,
-    SiftRefreshJobSnapC, SiftRefreshSpecInfoC, SiftScopeAbsorbedC, SiftScopeDimDescC, SiftScopeGranMaskC,
-    SiftScopePairMapC, SiftScopePartContribHdrC, SiftScopePartMapEntryC, SiftScopePoolBudgetC, SiftScopePoolC,
-    SiftScopeSectionC, SiftScopeShapeC, SiftScopeSortC, StringInfoDataC,
+    SiftRefreshSpecInfoC, SiftScopeAbsorbedC, SiftScopeDimDescC, SiftScopeGranMaskC, SiftScopePairMapC,
+    SiftScopePartContribHdrC, SiftScopePartMapEntryC, SiftScopePoolBudgetC, SiftScopePoolC, SiftScopeSectionC,
+    SiftScopeShapeC, SiftScopeSortC, StringInfoDataC,
 };
 use crate::cube::out::OutRef;
 use crate::cube::out::ScopeOut;
@@ -560,34 +560,5 @@ pub(crate) fn fill_refresh_spec_info(sp: &SiftScopeBuildSpecC, out: &mut SiftRef
         scratch: sp.scratch,
     };
 }
-#[inline]
-pub(crate) fn fill_rjob_snap(j: &RustRefreshJob, out: &mut SiftRefreshJobSnapC) {
-    *out = SiftRefreshJobSnapC {
-        old: j.old,
-        spec_ptr: (&raw const j.spec),
-        sub: j.sub,
-        pairs: j.pairs,
-        plans: j.plans,
-        nplans: j.nplans,
-        nparts: j.nparts,
-        parts: j.parts,
-        part_ids: j.part_ids,
-        part_phys_first: j.part_phys_first,
-        base_order: j.base_order,
-        total_granules: j.total_granules,
-        all_lo: j.all_lo,
-        max_part_gen: j.max_part_gen,
-        all_hi: j.all_hi,
-        npass: j.npass,
-        pass: j.pass,
-        retired_gens: j.retired_gens,
-        nretired_gens: j.nretired_gens,
-        nchanged: j.nchanged,
-        changed: j.changed,
-        dirty_part_ids: j.dirty_part_ids,
-        ndirty_part_ids: j.ndirty_part_ids,
-        new_l0_slices: j.new_l0_slices,
-        sub_granules: j.sub_granules,
-    };
-}
 sift_pg_base::from_zeros!(SiftScopeBuildSpecC);
+sift_pg_base::from_zeros!(RustRefreshJob);

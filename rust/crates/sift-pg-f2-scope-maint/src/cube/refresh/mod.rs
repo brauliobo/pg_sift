@@ -1,13 +1,12 @@
 use crate::cube::abi::SiftScopeRowHitsC;
 use crate::cube::object::node_at;
 use crate::f2::cube::abi::{
-    SIFT_SCOPE_L1_CAP, SIFT_SMETA_CODED_MEM, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_MULTISET, SIFT_SMETA_PART_ALIGNED,
-    SiftCubeKeyPlanC, SiftEntHomeC, SiftRefreshJobSnapC, SiftRefreshSpecInfoC, SiftScopeDirtyC, SiftScopeGranRangeC,
-    SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMemberKeyC, SiftScopeMetaC, SiftScopePairMapC,
-    SiftScopePartMapEntryC, SiftScopePartSwapC, sift_f2a_phase_visit_refresh, sift_f2a_refresh_compact_rebuild,
-    sift_f2a_refresh_mpost_hit_cb, sift_f2a_refresh_rebuild_cost, sift_f2a_refresh_set_dirty_out,
-    sift_f2a_refresh_spec_info_raw, sift_f2a_rjob_alloc, sift_f2a_rjob_flush_stats, sift_f2a_rjob_free,
-    sift_f2a_rjob_get, sift_f2a_rjob_init_fields, sift_f2a_rjob_set_plans, sift_f2a_rjob_sub_granules_ptr,
+    RustRefreshJob, SIFT_SCOPE_L1_CAP, SIFT_SMETA_CODED_MEM, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_MULTISET,
+    SIFT_SMETA_PART_ALIGNED, SiftCubeKeyPlanC, SiftEntHomeC, SiftRefreshSpecInfoC, SiftScopeDirtyC,
+    SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMemberKeyC, SiftScopeMetaC,
+    SiftScopePairMapC, SiftScopePartMapEntryC, SiftScopePartSwapC, sift_f2a_phase_visit_refresh,
+    sift_f2a_refresh_compact_rebuild, sift_f2a_refresh_mpost_hit_cb, sift_f2a_refresh_rebuild_cost,
+    sift_f2a_refresh_set_dirty_out, sift_f2a_refresh_spec_info_raw, sift_f2a_rjob_flush_stats,
 };
 use crate::f2::cube::assemble::{sift_rs_f2a_plan_drops_ex, sift_rs_f2a_refresh_run};
 use crate::f2::cube::assemble_em::sift_rs_f2a_refresh_job_changed;
@@ -392,8 +391,8 @@ unsafe fn plan_dirty_key(
     held: *const u32,
     nheld: u32,
     p: *mut SiftCubeKeyPlanC,
-    sub_granules: *mut u64,
-    job: *mut crate::cube::abi::RustRefreshJob,
+
+    job: &mut crate::cube::abi::RustRefreshJob,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (oldr, dr, pr) = (old, &*d, &mut *p);
@@ -420,7 +419,7 @@ unsafe fn plan_dirty_key(
                     hits.as_ptr(),
                     hits.len() as u32,
                     p,
-                    &mut *job,
+                    job,
                     &mut took,
                 );
                 if !st.is_ok() || took {
@@ -472,7 +471,7 @@ unsafe fn plan_dirty_key(
             }
         }
         let drop_old = if !key_old.is_null() { key_old } else { old };
-        sift_rs_f2a_plan_drops_ex(&*drop_old, spec, pm, d, src, ptr::null(), 0, p, sub_granules, job)?;
+        sift_rs_f2a_plan_drops_ex(&*drop_old, spec, pm, d, src, ptr::null(), 0, p, job)?;
         let drops = if pr.ndrop > 0 && !pr.drop.is_null() {
             sift_pg_base::guard::opt_slice(pr.drop, pr.ndrop as usize)
         } else {

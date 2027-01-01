@@ -5,27 +5,11 @@ use sift_pg_base::pg::{McxtOps, McxtRef, xact};
 
 use crate::cube::abi::*;
 use crate::f2::cube::abi::pg::cube_reads;
-use crate::f2::cube::palloc;
 use crate::host::{
     sift_mem_end, sift_mem_init_sub, sift_mem_shared_pressure, sift_mem_used, sift_progress_build_phase,
     sift_progress_build_rows,
 };
 
-#[inline]
-pub unsafe fn sift_f2a_rjob_alloc(out: &mut *mut crate::cube::abi::RustRefreshJob) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let p = palloc(core::mem::size_of::<RustRefreshJob>(), true);
-        if p.is_null() {
-            return Err(crate::err_of(SiftStatus::ErrOom, "rjob palloc failed"));
-        }
-        *out = p.cast();
-        Ok(())
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_rjob_get(job: &RustRefreshJob, out: &mut SiftRefreshJobSnapC) {
-    fill_rjob_snap(&*job, &mut *out);
-}
 #[inline]
 pub unsafe fn sift_f2a_rjob_spec_info(job: &RustRefreshJob, out: &mut SiftRefreshSpecInfoC) {
     fill_refresh_spec_info(&(&*job).spec, &mut *out);
@@ -35,41 +19,7 @@ pub unsafe fn sift_f2a_refresh_spec_info_raw(spec: &SiftScopeBuildSpecC, out: &m
     fill_refresh_spec_info(&*spec, &mut *out);
 }
 #[inline]
-pub unsafe fn sift_f2a_rjob_set_base_order(job: &mut RustRefreshJob, base_order: *mut u32) {
-    (&mut *job).base_order = base_order;
-}
-#[inline]
-pub unsafe fn sift_f2a_rjob_set_changed(job: &mut RustRefreshJob, changed: *mut i64, nchanged: u32) {
-    let j = &mut *job;
-    j.changed = changed;
-    j.nchanged = nchanged;
-}
-#[inline]
-pub unsafe fn sift_f2a_rjob_set_plans(job: &mut RustRefreshJob, plans: *mut SiftCubeKeyPlanC, nplans: u32) {
-    let j = &mut *job;
-    j.plans = plans;
-    j.nplans = nplans;
-}
-sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_rjob_sub_granules_ptr(job: *mut RustRefreshJob) -> *mut u64 => ptr::from_mut(&mut (&mut *job).sub_granules);
-}
-#[inline]
-pub unsafe fn sift_f2a_rjob_add_stats(
-    job: &mut RustRefreshJob,
-    exact_g: u64,
-    after_part_g: u64,
-    after_key_g: u64,
-    em_rows: u64,
-) {
-    let j = &mut *job;
-    j.exact_posting_hit_granules += exact_g;
-    j.granules_after_part_expand += after_part_g;
-    j.granules_after_key_expand += after_key_g;
-    j.em_repair_rows += em_rows;
-}
-
-#[inline]
-pub unsafe fn sift_f2a_rjob_flush_stats(job: *const RustRefreshJob, stats: *mut sift_abi::HostScopeBuildStats) {
+pub unsafe fn sift_f2a_rjob_flush_stats(job: &RustRefreshJob, stats: *mut sift_abi::HostScopeBuildStats) {
     if stats.is_null() {
         return;
     }
@@ -84,52 +34,6 @@ pub unsafe fn sift_f2a_rjob_flush_stats(job: *const RustRefreshJob, stats: *mut 
     }
     #[cfg(not(feature = "testing"))]
     let _ = job;
-}
-
-pub unsafe fn sift_f2a_rjob_init_fields(
-    job: &mut RustRefreshJob,
-    old: &SiftScopeMetaC,
-    spec: &crate::cube::abi::SiftScopeBuildSpecC,
-    sub: *mut SiftScopePairMapC,
-    pairs: *const SiftScopePairMapC,
-    plans: *mut SiftCubeKeyPlanC,
-    nplans: u32,
-    parts: *mut SiftScopePartMapEntryC,
-    part_ids: *mut u64,
-    part_phys_first: *mut u32,
-    dirty_part_ids: *mut u64,
-    ndirty_part_ids: u32,
-    nparts: u32,
-    total_granules: u32,
-    max_part_gen: u64,
-    all_lo: u32,
-    all_hi: u32,
-    pass: *const u32,
-    npass: u32,
-    retired_gens: *const u64,
-    nretired_gens: u32,
-) {
-    let j = &mut *job;
-    j.old = old;
-    j.spec = *spec;
-    j.sub = sub;
-    j.pairs = pairs;
-    j.plans = plans;
-    j.nplans = nplans;
-    j.parts = parts;
-    j.part_ids = part_ids;
-    j.part_phys_first = part_phys_first;
-    j.dirty_part_ids = dirty_part_ids;
-    j.ndirty_part_ids = ndirty_part_ids;
-    j.nparts = nparts;
-    j.total_granules = total_granules;
-    j.max_part_gen = max_part_gen;
-    j.all_lo = all_lo;
-    j.all_hi = all_hi;
-    j.pass = pass;
-    j.npass = npass;
-    j.retired_gens = retired_gens;
-    j.nretired_gens = nretired_gens;
 }
 
 #[inline]

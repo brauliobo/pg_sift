@@ -87,35 +87,6 @@ pub struct SiftScopeGranMaskC {
     pub all_hi: u32,
 }
 #[derive(Copy, Clone, Debug, Default)]
-pub struct SiftRefreshJobSnapC {
-    pub old: *const SiftScopeMetaC,
-    pub spec_ptr: *const crate::cube::abi::SiftScopeBuildSpecC,
-    pub sub: *mut SiftScopePairMapC,
-    pub pairs: *const SiftScopePairMapC,
-    pub plans: *mut SiftCubeKeyPlanC,
-    pub nplans: u32,
-    pub nparts: u32,
-    pub parts: *mut SiftScopePartMapEntryC,
-    pub part_ids: *mut u64,
-    pub part_phys_first: *mut u32,
-    pub base_order: *mut u32,
-    pub total_granules: u32,
-    pub all_lo: u32,
-    pub max_part_gen: u64,
-    pub all_hi: u32,
-    pub npass: u32,
-    pub pass: *const u32,
-    pub retired_gens: *const u64,
-    pub nretired_gens: u32,
-    pub nchanged: u32,
-    pub changed: *mut i64,
-    pub dirty_part_ids: *mut u64,
-    pub ndirty_part_ids: u32,
-    pub new_l0_slices: u32,
-    pub sub_granules: u64,
-}
-sift_pg_base::from_zeros!(SiftRefreshJobSnapC);
-#[derive(Copy, Clone, Debug, Default)]
 pub struct SiftRefreshSpecInfoC {
     pub shape: SiftScopeShapeC,
     pub bin_cut_ptr: *const [f64; 2],

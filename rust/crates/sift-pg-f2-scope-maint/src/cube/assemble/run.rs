@@ -4,19 +4,14 @@ use crate::cube::out::ScopeOut;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::record_bytes;
 pub unsafe fn sift_rs_f2a_refresh_run(
-    job: *mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     stats: *mut sift_abi::HostScopeBuildStats,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
-        let (mut snap, sinfo) = {
-            sift_f2a_rjob_get(&*job, &mut snap);
-            sift_f2a_rjob_spec_info(&*job, &mut sinfo);
-            (snap, sinfo)
-        };
-        let old = snap.old;
+        sift_f2a_rjob_spec_info(job, &mut sinfo);
+        let old = job.old;
         let oldr = &*old;
         if sinfo.ntopk_rings.max(1) != oldr.ntopk_rings {
             let msg =
@@ -33,11 +28,11 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                 "scope refresh: the null filter of the spec is not the object's",
             ));
         }
-        let base_order = sift_scope_parts_base_order(snap.parts, snap.nparts);
-        sift_f2a_rjob_set_base_order(&mut *job, base_order);
-        snap.base_order = base_order;
+        let base_order = sift_scope_parts_base_order(job.parts, job.nparts);
+        job.base_order = base_order;
+
         let mut live_granules = 0u64;
-        for pe in sift_pg_base::guard::opt_slice(snap.parts, snap.nparts as usize) {
+        for pe in sift_pg_base::guard::opt_slice(job.parts, job.nparts as usize) {
             if pe.part_gen != 0 {
                 live_granules += u64::from(pe.ngranules);
             }
@@ -49,16 +44,16 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             scope_slice_at(&*old, i, &mut sl)?;
             dead[i as usize] = sl.cube_len == 0;
         }
-        for pl in sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize) {
+        for pl in sift_pg_base::guard::opt_slice(job.plans, job.nplans as usize) {
             let dead_slices_s = sift_pg_base::guard::opt_slice(pl.dead_slices, pl.ndead as usize);
             for i in 0..(pl.ndead as usize) {
                 let sid = (dead_slices_s[i]) as usize;
                 dead[sid] = true;
             }
         }
-        let swap = sift_scope_slice_swaps(sift_pg_base::guard::opt_slice(snap.plans, (snap.nplans) as usize), nl0);
+        let swap = sift_scope_slice_swaps(sift_pg_base::guard::opt_slice(job.plans, (job.nplans) as usize), nl0);
         let mut base = nl0;
-        if snap.new_l0_slices == 0 {
+        if job.new_l0_slices == 0 {
             while base > 0 && dead[(base - 1) as usize] {
                 base -= 1;
             }
@@ -75,14 +70,14 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             }
         }
         let live_old = base - tomb;
-        let renumber = snap.new_l0_slices == 0 && tomb > live_old;
-        let wide = snap.total_granules > SIFT_TOPK_COMPACT_GRANS as u32;
-        let sub_nkeys = (&*snap.sub).nkeys;
+        let renumber = job.new_l0_slices == 0 && tomb > live_old;
+        let wide = job.total_granules > SIFT_TOPK_COMPACT_GRANS as u32;
+        let sub_nkeys = (&*job.sub).nkeys;
         let mut by_ord: Vec<*const SiftCubeKeyPlanC> = vec![ptr::null(); (sub_nkeys as usize).max(1)];
-        for p in 0..(snap.nplans as usize) {
-            let pl = snap.plans.add(p);
+        for p in 0..(job.nplans as usize) {
+            let pl = job.plans.add(p);
             let mut ord = -1i32;
-            let st = spm_key_ordinal_res(&*snap.sub, (&*pl).key, &mut ord);
+            let st = spm_key_ordinal_res(&*job.sub, (&*pl).key, &mut ord);
             if !st.is_ok() {
                 pfree(swap);
                 return st;
@@ -116,16 +111,16 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                 }
             }
         }
-        let mask = SiftScopeGranMaskC { off: off.as_ptr(), gidx: mgidx, all_lo: snap.all_lo, all_hi: snap.all_hi };
-        let pool_inline = sift_refresh_pool_inline(&*snap.spec_ptr);
+        let mask = SiftScopeGranMaskC { off: off.as_ptr(), gidx: mgidx, all_lo: job.all_lo, all_hi: job.all_hi };
+        let pool_inline = sift_refresh_pool_inline(&job.spec);
         let own_scratch = sinfo.scratch.is_null();
         let mut scratch_pool = SiftScopePoolC::default();
         let mut rebuilt = Section::EMPTY;
         let st = sift_f2a_rjob_subbuild(
-            &mut *job,
+            job,
             src,
             &mask,
-            base + snap.new_l0_slices,
+            base + job.new_l0_slices,
             pool_inline,
             stats,
             &mut scratch_pool,
@@ -137,7 +132,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             if own_scratch {
                 sift_scpool_close(&mut scratch_pool);
             }
-            sift_f2a_rjob_set_base_order(&mut *job, ptr::null_mut());
+            job.base_order = ptr::null_mut();
             pfree(base_order);
             return st;
         }
@@ -148,7 +143,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             if own_scratch {
                 sift_scpool_close(&mut scratch_pool);
             }
-            sift_f2a_rjob_set_base_order(&mut *job, ptr::null_mut());
+            job.base_order = ptr::null_mut();
             pfree(base_order);
             return opened.and_then(|_| {
                 Err(crate::err_of(SiftStatus::ErrInvariant, "scope refresh: the rebuilt nodes do not open"))
@@ -189,9 +184,9 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             nentries += 1;
         }
         pfree(swap);
-        if snap.new_l0_slices > 0 {
-            let mut added: Vec<*const SiftSliceSwapC> = vec![ptr::null(); snap.new_l0_slices as usize];
-            for pl in sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize) {
+        if job.new_l0_slices > 0 {
+            let mut added: Vec<*const SiftSliceSwapC> = vec![ptr::null(); job.new_l0_slices as usize];
+            for pl in sift_pg_base::guard::opt_slice(job.plans, job.nplans as usize) {
                 for i in 0..(pl.nslices as usize) {
                     let sw = pl.slices.cast::<SiftSliceSwapC>().add(i);
                     let sid = (&*sw).slice_id;
@@ -223,8 +218,8 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             let p = &mut em;
             p.hdr = oldr.hdr;
             p.hdr.flags = (p.hdr.flags & !SIFT_SMETA_DICT64) | (fresh.hdr.flags & SIFT_SMETA_DICT64);
-            p.pairs = snap.pairs;
-            if snap.nchanged == 0 && oldr.pair_ckpt_v2.len() > 0 {
+            p.pairs = job.pairs;
+            if job.nchanged == 0 && oldr.pair_ckpt_v2.len() > 0 {
                 p.pair_ckpt_v2.set(oldr.pair_ckpt_v2.get());
             }
             p.map_meas = ptr::from_ref(&oldr.map_meas).cast();
@@ -233,17 +228,17 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             p.absorbed = sinfo.absorbed;
             p.hdr.meta_epoch = sinfo.meta_epoch;
             p.hdr.schema_hash = sinfo.schema_hash;
-            p.hdr.nparts = snap.nparts;
-            p.hdr.total_granules = u64::from(snap.total_granules);
-            p.hdr.max_part_gen = snap.max_part_gen;
+            p.hdr.nparts = job.nparts;
+            p.hdr.total_granules = u64::from(job.total_granules);
+            p.hdr.max_part_gen = job.max_part_gen;
             sift_pg_base::guard::copy_opt(
                 sinfo.stamps.as_ptr().cast::<u8>(),
                 p.hdr.stamps.as_mut_ptr().cast::<u8>(),
                 size_of::<[u64; 9]>(),
             );
-            p.parts = snap.parts;
-            p.part_owners = snap.part_ids;
-            p.part_phys_first = snap.part_phys_first;
+            p.parts = job.parts;
+            p.part_owners = job.part_ids;
+            p.part_phys_first = job.part_phys_first;
             p.l0.set(sift_scpool_section(pool));
             p.l0_entries = ptr::null();
             p.l0_entries_sec.set(sift_scpool_section(entries_pool));
@@ -261,27 +256,26 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                 p.route_merge = true;
                 p.route_a.set(oldr.ent_route.get());
                 p.route_b.set(fresh.ent_route.get());
-                p.retired_gens = snap.retired_gens;
-                p.nretired_gens = snap.nretired_gens;
-                p.route_max_gen = snap.max_part_gen;
+                p.retired_gens = job.retired_gens;
+                p.nretired_gens = job.nretired_gens;
+                p.route_max_gen = job.max_part_gen;
             }
             p.legacy_f2 = sinfo.legacy_f2;
             p.opt_stream_v2 = sinfo.opt_stream_v2;
             p
         };
-        let track_pcontrib = !snap.part_ids.is_null()
+        let track_pcontrib = !job.part_ids.is_null()
             && (oldr.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0
             && shape_needs_pcontrib(&sinfo.shape)
             && crate::f2::cube::abi::part_ids_has_multi(sift_pg_base::guard::opt_slice(
-                snap.part_ids,
-                snap.nparts as usize,
+                job.part_ids,
+                job.nparts as usize,
             ));
         if !sift_rs_f2a_scope_meta_ensure_topk(&*old)? {
             return Err(crate::err_of(SiftStatus::ErrCorruptOtherData, "corrupt scope object: malformed topk section"));
         }
         let mut fast_done = super::delta_journal::refresh_try_delta_journal(
             job,
-            &snap,
             &sinfo,
             &*old,
             fresh,
@@ -312,14 +306,13 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             if own_scratch {
                 sift_scpool_close(&mut scratch_pool);
             }
-            sift_f2a_rjob_set_base_order(&mut *job, ptr::null_mut());
+            job.base_order = ptr::null_mut();
             pfree(base_order);
             return Ok(());
         }
         super::stream::refresh_run_stream_assembly(
             job,
             src,
-            &snap,
             &sinfo,
             &*old,
             fresh,

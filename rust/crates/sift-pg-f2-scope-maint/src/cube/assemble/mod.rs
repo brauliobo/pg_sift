@@ -4,14 +4,13 @@ use crate::cube::native_v3_read::ContribCursor;
 use crate::cube::object::{node_at, root_at};
 use crate::cube::ring_io::blocks::topk_blocks;
 use crate::f2::cube::abi::{
-    SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DICT64, SIFT_SMETA_DUAL_EXCL,
-    SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_NATIVE_V3,
-    SIFT_SMETA_NULL_FILTERED, SIFT_SMETA_PART_ALIGNED, SIFT_TOPK_COMPACT_GRANS, SiftCubeKeyPlanC, SiftEmitC,
-    SiftJoinSrcC, SiftPartContribWriterC, SiftRefreshJobSnapC, SiftRefreshSpecInfoC, SiftScopeDirtyC,
-    SiftScopeGranMaskC, SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL2RootC,
-    SiftScopeMetaC, SiftScopePoolC, SiftScopeSectionC, SiftSliceSwapC, sift_f2a_allocset_create, sift_f2a_mcxt_delete,
-    sift_f2a_mcxt_reset, sift_f2a_phase_visit_refresh, sift_f2a_rjob_add_stats, sift_f2a_rjob_get,
-    sift_f2a_rjob_set_base_order, sift_f2a_rjob_spec_info, sift_f2a_rjob_subbuild, sift_f2a_scope_ring_depth,
+    RustRefreshJob, SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DICT64,
+    SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_L1_MEAS_ONLY,
+    SIFT_SMETA_NATIVE_V3, SIFT_SMETA_NULL_FILTERED, SIFT_SMETA_PART_ALIGNED, SIFT_TOPK_COMPACT_GRANS, SiftCubeKeyPlanC,
+    SiftEmitC, SiftJoinSrcC, SiftPartContribWriterC, SiftRefreshSpecInfoC, SiftScopeDirtyC, SiftScopeGranMaskC,
+    SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopePoolC,
+    SiftScopeSectionC, SiftSliceSwapC, sift_f2a_allocset_create, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset,
+    sift_f2a_phase_visit_refresh, sift_f2a_rjob_spec_info, sift_f2a_rjob_subbuild, sift_f2a_scope_ring_depth,
 };
 use crate::f2::cube::assemble_em::{
     sift_rs_f2a_refresh_part_local_em, sift_rs_f2a_refresh_partial_em, sift_rs_f2a_refresh_try_patch,
@@ -27,7 +26,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn seek_fresh_key(
     fresh: &SiftScopeMetaC,
     fresh_ik: &mut u32,
@@ -55,7 +53,7 @@ pub(super) unsafe fn peek_merge_step(
     idx: u32,
     buf: &mut SiftScopeL2RootC,
     ip: u32,
-    snap: &SiftRefreshJobSnapC,
+    snap: &RustRefreshJob,
     key_cx: &HostMemCtx,
 ) -> Result<(bool, PeekStep), sift_host::SiftError> {
     unsafe {
@@ -221,8 +219,8 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
     retired: *const SiftScopeGranRangeC,
     nretired: u32,
     p: *mut SiftCubeKeyPlanC,
-    sub_granules: *mut u64,
-    job: *mut crate::cube::abi::RustRefreshJob,
+
+    job: &mut crate::cube::abi::RustRefreshJob,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pr = &mut *p;
@@ -247,7 +245,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
             retired,
             nretired,
             p,
-            sub_granules,
+            &mut job.sub_granules,
             &mut exact_grans,
             &mut after_part_grans,
         );
@@ -256,7 +254,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
             sift_f2a_mcxt_delete(repair_cx);
             return st;
         }
-        let st = sift_rs_f2a_refresh_kept_spool(&mut *job, &mut *p);
+        let st = sift_rs_f2a_refresh_kept_spool(job, &mut *p);
         if st.is_ok() {
             repair_outputs_keep(pr);
         }
@@ -295,11 +293,11 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
                 }
             }
         }
+        job.exact_posting_hit_granules += exact_grans;
+        job.granules_after_part_expand += after_part_grans;
+        job.granules_after_key_expand += u64::from(pr.ndrop);
         if pr.ndrop > 1 {
             sift_pg_base::guard::opt_slice_mut(pr.drop, pr.ndrop as usize).sort_unstable();
-        }
-        if !job.is_null() {
-            sift_f2a_rjob_add_stats(&mut *job, exact_grans, after_part_grans, u64::from(pr.ndrop), 0);
         }
         Ok(())
     }
@@ -381,11 +379,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
     emitted_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
-        let snap = {
-            sift_f2a_rjob_get(job, &mut snap);
-            snap
-        };
+        let snap = job;
         let (pl, oldr, sub_nkeys) = (&*plan, &*snap.old, (&*snap.sub).nkeys);
         let old_meta = if pl.from_overlay { oldr.delta_overlay } else { snap.old };
         let old_ord = if pl.from_overlay { pl.old_ord } else { o_ord };
@@ -419,11 +413,11 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
         ];
         let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
         for r in 0..oldr.ntopk_rings {
-            depth[r as usize] = sift_f2a_scope_ring_depth(&*snap.spec_ptr, sub_nkeys, r);
+            depth[r as usize] = sift_f2a_scope_ring_depth(&snap.spec, sub_nkeys, r);
         }
         sift_rs_f2a_join_key_stream(
             st,
-            &*snap.spec_ptr,
+            &snap.spec,
             pl.key,
             &src,
             2,

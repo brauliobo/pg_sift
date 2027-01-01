@@ -4,9 +4,8 @@ use crate::cube::native_v3_read::ContribCursor;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 pub(super) fn refresh_run_stream_assembly(
-    job: *mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob,
     src: &crate::cube::abi::SiftScopeGranSourceC,
-    snap: &SiftRefreshJobSnapC,
     sinfo: &SiftRefreshSpecInfoC,
     old: &SiftScopeMetaC,
     fresh: &mut SiftScopeMetaC,
@@ -36,7 +35,7 @@ pub(super) fn refresh_run_stream_assembly(
             && !em.legacy_f2
             && (oldr.dset_streams.len() > 0 || oldr.lazy_groups.len() > 0)
             && oldr.hdr.nkeys > 0
-            && u64::from(snap.nplans) * 4 < u64::from(oldr.hdr.nkeys) * 3
+            && u64::from(job.nplans) * 4 < u64::from(oldr.hdr.nkeys) * 3
         {
             sift_rs_f2a_opt_writers_seed(sift_emit_stream_opt(st_ptr).as_mut(), old)?;
         }
@@ -99,10 +98,10 @@ pub(super) fn refresh_run_stream_assembly(
         };
         let remap = renumber.then_some(&renumbered as &RefMapper<'_>);
         let mut res: Result<(), sift_host::SiftError> = Ok(());
-        while res.is_ok() && (ik < oldr.hdr.nkeys || ip < snap.nplans) {
+        while res.is_ok() && (ik < oldr.hdr.nkeys || ip < job.nplans) {
             let mut obuf = SiftScopeL2RootC::default();
             let (has_o, step) =
-                match peek_merge_step(Some(old), ik, &mut obuf, ip, snap, sift_pg_base::pg::context(key_cx)) {
+                match peek_merge_step(Some(old), ik, &mut obuf, ip, job, sift_pg_base::pg::context(key_cx)) {
                     Ok(v) => v,
                     Err(e) => {
                         res = Err(e);
@@ -126,7 +125,7 @@ pub(super) fn refresh_run_stream_assembly(
                     out_ord += 1;
                     ik += 1;
                 } else {
-                    let pl = &sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)[ip as usize];
+                    let pl = &sift_pg_base::guard::opt_slice(job.plans, job.nplans as usize)[ip as usize];
                     let mut fbuf = SiftScopeL2RootC::default();
                     let has_f = seek_fresh_key(fresh, &mut fresh_ik, pl.key, &mut fbuf)?;
                     let same = has_o && obuf.scope_key == pl.key;
@@ -166,7 +165,7 @@ pub(super) fn refresh_run_stream_assembly(
                         let mut emitted = false;
                         sift_rs_f2a_refresh_join_key_stream(
                             st_ptr,
-                            &*job,
+                            job,
                             fresh,
                             &kp,
                             if same { o_ord } else { u32::MAX },
@@ -240,7 +239,7 @@ pub(super) fn refresh_run_stream_assembly(
                 .map(|sec| em.part_contrib.set(sec))?;
             }
             if (oldr.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 {
-                let added_grans = u64::from(snap.all_hi - snap.all_lo);
+                let added_grans = u64::from(job.all_hi - job.all_lo);
                 let old_dm = (oldr.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
                 let fresh_dm = (fresh.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
                 let fresh_has_em = (fresh.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0;
@@ -259,9 +258,9 @@ pub(super) fn refresh_run_stream_assembly(
                         )?;
                     }
                     em_finish_pool(em, &mut em_pool, have_em_pool, old_dm && (added_grans == 0 || fresh_dm));
-                } else if snap.nretired_gens == 0 && added_grans == 0 {
+                } else if job.nretired_gens == 0 && added_grans == 0 {
                     em.entity_month.set(oldr.entity_month.get());
-                } else if snap.nretired_gens == 0 && fresh_has_em {
+                } else if job.nretired_gens == 0 && fresh_has_em {
                     if fresh.entity_month.len() > 0 && oldr.entity_month.len() > 0 {
                         let em_secs = [oldr.entity_month.get(), fresh.entity_month.get()];
                         crate::cube::pool::sift_scpool_init(&mut em_pool, cur_cx, pool_inline)?;
@@ -308,7 +307,7 @@ pub(super) fn refresh_run_stream_assembly(
             }
             crate::cube::pool::sift_scpool_init(&mut mp_pool, cur_cx, pool_inline)?;
             mp_inited = true;
-            merge_mpost_checked(old, fresh, &*job, &mut mp_pool, &mut em.member_postings)?;
+            merge_mpost_checked(old, fresh, job, &mut mp_pool, &mut em.member_postings)?;
             sift_rs_f2a_emit_stream_finish(st_ptr, em)
         });
         if mp_inited {
@@ -324,7 +323,7 @@ pub(super) fn refresh_run_stream_assembly(
         if own_scratch {
             sift_scpool_close(scratch_pool);
         }
-        sift_f2a_rjob_set_base_order(&mut *job, ptr::null_mut());
+        job.base_order = ptr::null_mut();
         pfree(base_order);
         fin_res
     }

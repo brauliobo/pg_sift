@@ -1,5 +1,5 @@
 use crate::c::sift_host_mem_budget_bytes;
-use crate::cube::abi::{SectionRead, SiftScopePoolC};
+use crate::cube::abi::SectionRead;
 use crate::cube::common::pg_bytes;
 use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{
@@ -32,14 +32,13 @@ pub unsafe fn sift_refresh_pool_inline(spec: &crate::cube::abi::SiftScopeBuildSp
     }
 }
 pub unsafe fn sift_rs_f2a_refresh_kept_init(
-    job: *mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut pool_limit = 0u64;
         let mut pool_budget = ptr::null_mut();
         sift_f2a_spec_pool_info(spec, &mut pool_limit, &mut pool_budget);
-        let job = &mut *job;
         let limit = sift_refresh_pool_inline(spec);
         let mcxt = sift_host_current_mcxt();
         sift_scpool_init(&mut job.kept, sift_pg_base::pg::context(mcxt), limit)?;
@@ -114,7 +113,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
     }
 }
 pub unsafe fn sift_rs_f2a_refresh_kept_load(
-    job: *const crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob,
     pr: &mut SiftCubeKeyPlanC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -122,13 +121,10 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
             return Ok(());
         }
         sift_f2a_phase_visit_kept_load();
-        let job = &*job;
-        let kept_pool: *mut c_void = (&raw const job.kept).cast::<core::ffi::c_void>().cast_mut();
         let shape = job.spec.shape;
         let klen = pr.kept_len as usize;
         let buf = sift_pg_base::pg::palloc_checked(klen)?.cast::<c_char>();
-        let st = (*kept_pool.cast::<SiftScopePoolC>())
-            .read_at(pr.kept_off, sift_pg_base::guard::opt_slice_mut(buf.cast(), klen));
+        let st = job.kept.read_at(pr.kept_off, sift_pg_base::guard::opt_slice_mut(buf.cast(), klen));
         if !st.is_ok() {
             pfree(buf);
             return st;
@@ -181,10 +177,9 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
     }
 }
 pub unsafe fn sift_rs_f2a_refresh_free_plans(
-    job: *mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let job = &mut *job;
         let (plans, nplans) = (job.plans, job.nplans);
         if !plans.is_null() {
             for i in 0..(nplans as usize) {

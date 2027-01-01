@@ -1,7 +1,6 @@
 use super::{
-    SIFT_MPOST_PART_COARSE, SiftEntityMonthAccC, SiftMpostWriterC, SiftRefreshJobSnapC, SiftScopeCubeAccC,
-    SiftScopeGranHeadC, SiftScopeGranMaskC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC,
-    SiftScopePartMapEntryC, SiftScopePoolC, sift_f2a_rjob_get,
+    SIFT_MPOST_PART_COARSE, SiftEntityMonthAccC, SiftMpostWriterC, SiftScopeCubeAccC, SiftScopeGranHeadC,
+    SiftScopeGranMaskC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePairMapC, SiftScopePartMapEntryC, SiftScopePoolC,
 };
 use crate::cube::abi::Section;
 use crate::cube::gran_source::GranuleMove;
@@ -258,11 +257,6 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
     rebuilt_out: &mut Section<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut snap = SiftRefreshJobSnapC::default();
-        let j = {
-            sift_f2a_rjob_get(&*job, &mut snap);
-            snap
-        };
         let out = if let Some(scratch) = (*job).spec.scratch.as_mut() {
             scratch
         } else {
@@ -271,28 +265,28 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
         };
         let bs = sift_f2a_rjob_subbuild_spec_init(job, slice_base, out);
         let mut b = ptr::null_mut();
-        crate::f2::cube::build::sift_rs_f2a_scope_build_begin(&bs, j.sub, &mut b)?;
-        crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(&mut *b, &*j.old)?;
-        let base_order_s = sift_pg_base::guard::opt_slice(j.base_order, j.nparts as usize);
-        for o in 0..j.nparts as usize {
+        crate::f2::cube::build::sift_rs_f2a_scope_build_begin(&bs, job.sub, &mut b)?;
+        crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(&mut *b, &*job.old)?;
+        let base_order_s = sift_pg_base::guard::opt_slice(job.base_order, job.nparts as usize);
+        for o in 0..job.nparts as usize {
             let i = base_order_s[o] as usize;
-            let pe = sift_pg_base::guard::opt_slice(j.parts, j.nparts as usize)[i];
+            let pe = sift_pg_base::guard::opt_slice(job.parts, job.nparts as usize)[i];
             let mut pb = 0u32;
             add_part_owned_at(
                 &mut *b,
                 pe.part_gen,
                 pe.ngranules,
-                sift_pg_base::guard::opt_slice(j.part_ids, j.nparts as usize),
+                sift_pg_base::guard::opt_slice(job.part_ids, job.nparts as usize),
                 i,
                 &mut pb,
             )?;
             if pb != pe.base_granule_idx {
                 return Err(crate::err_of(SiftStatus::ErrCorruptIndex, "scope refresh: part base granule mismatch"));
             }
-            if !j.part_phys_first.is_null() {
+            if !job.part_phys_first.is_null() {
                 crate::f2::cube::build::sift_rs_f2a_scope_build_set_last_phys_first(
                     &mut *b,
-                    sift_pg_base::guard::opt_slice(j.part_phys_first, j.nparts as usize)[i],
+                    sift_pg_base::guard::opt_slice(job.part_phys_first, job.nparts as usize)[i],
                 );
             }
         }
@@ -300,11 +294,11 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
         crate::cube::build::pass::build_pass_common(
             &mut *b,
             src,
-            Some(sift_pg_base::guard::opt_slice(j.pass, j.npass as usize)),
+            Some(sift_pg_base::guard::opt_slice(job.pass, job.npass as usize)),
         )?;
         crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(&mut *b, stats)?;
         if !stats.is_null() {
-            sift_f2a_rjob_add_sub_granules(stats, j.sub_granules);
+            sift_f2a_rjob_add_sub_granules(stats, job.sub_granules);
         }
         *rebuilt_out = Section::shared(out, (*out).len);
         Ok(())

@@ -1,17 +1,17 @@
 use crate::cube::abi::Section;
 use crate::cube::object::node_at;
 use crate::f2::cube::abi::{
-    SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR, SEC_SCOPE_MONTHMAP, SEC_SCOPE_TOPK,
-    SIFT_ENT_MONTH_MAGIC, SIFT_L1_HAS_BLOOM, SIFT_L1_REL_OFF, SIFT_L2_CELL_REL, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK,
-    SIFT_L2_REL_OFF, SIFT_PART_CONTRIB_MAGIC, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_SECTIONS_CAP, SIFT_SCOPE_UNASSIGNED_KEY,
-    SIFT_SEC_FOOTER_OFF64, SIFT_SMETA_DSETS, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64,
-    SIFT_SMETA_NULL_FILTERED, SIFT_SMETA_OFF64, SIFT_SMETA_TOPK_DELTA, SIFT_SMETA_TOPK_WIDE, SIFT_SMETA_VAR_TOPK,
-    SiftEmitC, SiftOptWritersC, SiftPartContribWriterC, SiftRefreshJobSnapC, SiftRefreshSpecInfoC,
+    RustRefreshJob, SEC_SCOPE_DAYBLOCKS, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_L2_YEAR, SEC_SCOPE_MONTHMAP,
+    SEC_SCOPE_TOPK, SIFT_ENT_MONTH_MAGIC, SIFT_L1_HAS_BLOOM, SIFT_L1_REL_OFF, SIFT_L2_CELL_REL, SIFT_L2_HAS_MONTHMAP,
+    SIFT_L2_HAS_TOPK, SIFT_L2_REL_OFF, SIFT_PART_CONTRIB_MAGIC, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_SECTIONS_CAP,
+    SIFT_SCOPE_UNASSIGNED_KEY, SIFT_SEC_FOOTER_OFF64, SIFT_SMETA_DSETS, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L0_OFF64,
+    SIFT_SMETA_L1_OFF64, SIFT_SMETA_NULL_FILTERED, SIFT_SMETA_OFF64, SIFT_SMETA_TOPK_DELTA, SIFT_SMETA_TOPK_WIDE,
+    SIFT_SMETA_VAR_TOPK, SiftEmitC, SiftOptWritersC, SiftPartContribWriterC, SiftRefreshSpecInfoC,
     SiftScopeDayBlockEntryC, SiftScopeDirtyC, SiftScopeEntityMonthEntryC, SiftScopeEntityMonthHeaderC,
     SiftScopeGranHeadC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC,
     SiftScopePartContribEntryC, SiftScopePartContribHdrC, SiftScopePoolC, SiftScopeRowsFullC, SiftScopeSecEntryC,
     SiftScopeSectionC, SiftScopeYearCellC, sift_f2a_allocset_create, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset,
-    sift_f2a_rjob_add_stats, sift_f2a_rjob_get, sift_f2a_rjob_set_changed, sift_f2a_rjob_spec_info,
+    sift_f2a_rjob_spec_info,
 };
 use crate::f2::cube::emit::{
     scope_l2_base, scope_monthmap_offset, sift_emit_end_section, sift_emit_relocate_l1_node,
@@ -111,12 +111,13 @@ pub unsafe fn sift_rs_f2a_refresh_job_changed(
             sift_pg_base::guard::write_slice(p, v.as_ref());
             p
         };
-        sift_f2a_rjob_set_changed(&mut *job, ptr, v.len() as u32);
+        job.changed = ptr;
+        job.nchanged = v.len() as u32;
         Ok(())
     }
 }
 unsafe fn em_old_keys(
-    snap: &SiftRefreshJobSnapC,
+    snap: &RustRefreshJob,
     e: i64,
     keys: &mut Vec<i64>,
     added_out: &mut u32,
@@ -175,7 +176,7 @@ unsafe fn em_old_keys(
     }
 }
 unsafe fn em_collect_affected_ents(
-    snap: &SiftRefreshJobSnapC,
+    snap: &RustRefreshJob,
     fresh: &SiftScopeMetaC,
     added_grans: u64,
     out: &mut Vec<i64>,
@@ -252,7 +253,7 @@ unsafe fn em_collect_affected_ents(
     }
 }
 unsafe fn em_mark_affected_granules(
-    snap: &SiftRefreshJobSnapC,
+    snap: &RustRefreshJob,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     affected: &[i64],
     live_old_grans: u64,

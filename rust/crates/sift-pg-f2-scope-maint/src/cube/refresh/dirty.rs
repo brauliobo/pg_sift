@@ -55,12 +55,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
     stats: *mut sift_abi::HostScopeBuildStats,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut job = ptr::null_mut();
-        let st = {
-            sift_f2a_phase_visit_refresh(5);
-            sift_f2a_rjob_alloc(&mut job)
-        };
-        st?;
+        sift_f2a_phase_visit_refresh(5);
+        let job = &mut RustRefreshJob::new_zeroed();
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         let (sinfo, oldr) = {
             sift_f2a_refresh_spec_info_raw(&*spec, &mut sinfo);
@@ -104,7 +100,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
             );
         }
         let plans = palloc((ndirty as usize).max(1) * size_of::<SiftCubeKeyPlanC>(), true).cast::<SiftCubeKeyPlanC>();
-        let sub_g_ptr = sift_f2a_rjob_sub_granules_ptr(job);
+
         let mut keys = Vec::with_capacity(ndirty as usize);
         if status.is_ok() {
             for (k, hit_k) in hits.iter().enumerate().take(ndirty as usize) {
@@ -119,7 +115,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
                 } else {
                     (ptr::null(), 0)
                 };
-                status = plan_dirty_key(old, spec, pm, dk, src, hit_k, hk, nhk, plans.add(k), sub_g_ptr, job);
+                status = plan_dirty_key(old, spec, pm, dk, src, hit_k, hk, nhk, plans.add(k), job);
                 if !status.is_ok() {
                     break;
                 }
@@ -142,30 +138,21 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
             );
         }
         if status.is_ok() {
-            sift_f2a_rjob_init_fields(
-                &mut *job,
-                old,
-                &*spec,
-                sub,
-                pm,
-                plans,
-                ndirty,
-                parts,
-                part_ids,
-                part_phys_first,
-                ptr::null_mut(),
-                0,
-                np,
-                oldr.hdr.total_granules as u32,
-                oldr.hdr.max_part_gen,
-                0,
-                0,
-                pass,
-                npass,
-                ptr::null(),
-                0,
-            );
-            status = sift_rs_f2a_refresh_job_changed(&mut *job, sift_pg_base::guard::opt_slice(dirty, ndirty as usize));
+            job.old = old;
+            job.spec = *spec;
+            job.sub = sub;
+            job.pairs = pm;
+            job.plans = plans;
+            job.nplans = ndirty;
+            job.parts = parts;
+            job.part_ids = part_ids;
+            job.part_phys_first = part_phys_first;
+            job.nparts = np;
+            job.total_granules = oldr.hdr.total_granules as u32;
+            job.max_part_gen = oldr.hdr.max_part_gen;
+            job.pass = pass;
+            job.npass = npass;
+            status = sift_rs_f2a_refresh_job_changed(job, sift_pg_base::guard::opt_slice(dirty, ndirty as usize));
         }
         if status.is_ok() {
             status = sift_rs_f2a_refresh_run(job, src, stats);
@@ -173,20 +160,19 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         if status.is_ok() {
             sift_f2a_rjob_flush_stats(job, stats);
         }
-        let mut snap = SiftRefreshJobSnapC::default();
         if !sub.is_null() {
             let _ = sift_rs_f2a_spm_free(sub);
         }
         pfree(pass);
-        sift_f2a_rjob_set_plans(&mut *job, plans, ndirty);
+        job.plans = plans;
+        job.nplans = ndirty;
         let _ = sift_rs_f2a_refresh_free_plans(job);
-        sift_f2a_rjob_get(&*job, &mut snap);
-        let sn = snap;
+
         pfree(parts);
         pfree(part_ids);
         pfree(part_phys_first);
-        pfree(sn.changed);
-        sift_f2a_rjob_free(job);
+        pfree(job.changed);
+
         status
     }
 }
@@ -273,7 +259,7 @@ pub(super) unsafe fn prepare_part_swap(
     swap: *const SiftScopePartSwapC,
     src: &crate::cube::abi::SiftScopeGranSourceC,
     stats: *mut sift_abi::HostScopeBuildStats,
-    job: *mut crate::cube::abi::RustRefreshJob,
+    job: &mut crate::cube::abi::RustRefreshJob,
     retired_out: &mut Vec<SiftScopeGranRangeC>,
     proceed_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -379,29 +365,21 @@ pub(super) unsafe fn prepare_part_swap(
             pfree(dirty_part_ids);
             return st;
         }
-        sift_f2a_rjob_init_fields(
-            &mut *job,
-            old,
-            &*spec,
-            ptr::null_mut(),
-            pm,
-            ptr::null_mut(),
-            0,
-            parts,
-            part_ids,
-            part_phys_first,
-            dirty_part_ids,
-            ndirty_part_ids,
-            nparts,
-            total64 as u32,
-            max_part_gen,
-            oldr.hdr.total_granules as u32,
-            total64 as u32,
-            ptr::null(),
-            0,
-            swr.old_gens,
-            swr.nold,
-        );
+        job.old = old;
+        job.spec = *spec;
+        job.pairs = pm;
+        job.parts = parts;
+        job.part_ids = part_ids;
+        job.part_phys_first = part_phys_first;
+        job.dirty_part_ids = dirty_part_ids;
+        job.ndirty_part_ids = ndirty_part_ids;
+        job.nparts = nparts;
+        job.total_granules = total64 as u32;
+        job.max_part_gen = max_part_gen;
+        job.all_lo = oldr.hdr.total_granules as u32;
+        job.all_hi = total64 as u32;
+        job.retired_gens = swr.old_gens;
+        job.nretired_gens = swr.nold;
         let st = sift_rs_f2a_refresh_kept_init(job, &*spec);
         if st.is_ok() {
             *proceed_out = true;
