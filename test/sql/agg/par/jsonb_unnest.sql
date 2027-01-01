@@ -98,6 +98,7 @@ SELECT * FROM check_par('quals of the bigint and the smallint', $q$ SELECT e.t, 
 
 -- each participant reads several granules that no element passes, and then one that some do
 CREATE TABLE jr_z (id int, items jsonb) WITH (autovacuum_enabled = false);
+-- 131072 rows are 16 granules: four for each of the four participants, so that each reads granules that no element passes
 INSERT INTO jr_z SELECT i, ('[{"kind":"k' || i % 3 || '","n":' || i / 8192 || '},{"kind":"z' || i / 8192 || '","n":' || i / 8192 || '}]')::jsonb FROM generate_series(0, 131071) i;
 CREATE INDEX jr_z_col ON jr_z USING sift_col (id, items) WITH (paths = 'items[]{kind text, n int4}', rollup_columns = 'off');
 VACUUM (FREEZE, ANALYZE) jr_z;
