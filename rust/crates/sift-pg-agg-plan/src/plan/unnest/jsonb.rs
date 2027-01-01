@@ -218,10 +218,7 @@ pub fn unnest_exists_rte_inner(
         // SAFETY: the expression mutator visits live nodes of the call.
         let node = unsafe { planner::live::<Node, _>(n)? };
         let Some(param) = node.cast::<pg::Param>() else { return Ok(MutAction::Recurse) };
-        if param.paramkind() == pg::ParamKind::PARAM_EXEC
-            && let Some(i) = sp.par_param().iter().position(|id| id == param.paramid())
-            && let Some(value) = sp.args().get(i)
-        {
+        if let Some(value) = crate::ile::exists_plan::subplan_arg(sp, param) {
             return Ok(MutAction::Replace(exprs::copy(value)?.as_ptr().cast()));
         }
         ok = false;

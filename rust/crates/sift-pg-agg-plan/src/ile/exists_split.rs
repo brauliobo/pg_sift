@@ -1,9 +1,10 @@
+use super::key_rels::Root;
 use super::native;
-use super::safety::{agg_node_quiet, node_may_raise_impl};
+use super::safety::{node_may_raise_impl, node_quiet_impl};
 use crate::hooks::{pg_children_iter, pg_fields};
 use crate::ile::pg::{
-    MutAction, TAG_AGGREF, TAG_BOOL_TEST, TAG_BOOLEXPR, TAG_CASE_EXPR, TAG_COALESCE, TAG_CONST, TAG_PARAM, TAG_SUBPLAN,
-    list_append, list_first, list_len, list_nth, node_tag, nodes_equal, pg_alloc_in, tree_mutate, u64_ptr,
+    MutAction, TAG_AGGREF, TAG_BOOL_TEST, TAG_BOOLEXPR, TAG_CASE_EXPR, TAG_COALESCE, TAG_SUBPLAN, list_append,
+    list_first, node_tag, nodes_equal, pg_alloc_in, tree_mutate, u64_ptr,
 };
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoinShape};
 use crate::plan::abi::star::star_preserves_dim;
@@ -16,13 +17,17 @@ use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_ht::exists_driver::{ex_run_extend, main_dims_unique};
 use sift_ht::exists_plan::ex_star_preserves_dim;
-use sift_pg_agg_exec::shared::fields;
+use sift_pg_base::pg::{
+    borrow::{PgRef, PgSet},
+    planner, tree,
+};
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::{Node, pg};
 pub(crate) const SAGG_TEST_ROW_FILTER: u32 = 0;
 const SAGG_TEST_AGG_FILTER: u32 = 1;
 const SAGG_TEST_BOOL_EXPR: u32 = 2;
 use super::exists_plan::*;
-use crate::abi::consts::PARAM_EXTERN;
+
 pub fn exists_test_subplan_impl(
     root: *mut sift_abi::HostPlannerInfo,
     sh: &CSiftAggJoinShape,
@@ -42,6 +47,30 @@ pub fn exists_test_subplan_impl(
     }
     exists_subplan_impl(q)
 }
+fn extend(
+    root: *mut sift_abi::HostPlannerInfo,
+    sh: &mut CSiftAggJoinShape,
+    ri: *mut sift_abi::PgNode,
+    sp: *const sift_abi::PgNode,
+    mode: Option<u32>,
+) -> Result<bool, SiftError> {
+    // SAFETY: the planner owns the restriction and its selected subplan throughout this trial.
+    let (root, ri, sp) =
+        unsafe { (planner::live(root)?, PgRef::from_raw(ri.cast()), PgRef::<Node>::from_raw(sp.cast())) };
+    let Some(sp) = sp.and_then(PgRef::cast::<pg::SubPlan>) else { return Ok(false) };
+    let mut host = IleExHost {
+        root,
+        sub: None,
+        sh,
+        ri,
+        sp,
+        mode: mode.unwrap_or_default(),
+        td: ptr::null_mut(),
+        map: Vec::new(),
+        outer_resid_len: 0,
+    };
+    ex_run_extend(&mut host, mode.is_some())
+}
 pub(crate) fn run_test_dim(
     root: *mut sift_abi::HostPlannerInfo,
     sh: &mut CSiftAggJoinShape,
@@ -51,19 +80,7 @@ pub(crate) fn run_test_dim(
 ) -> Result<bool, SiftError> {
     let mut trial = *sh;
     let sp = if !ri.is_null() { exists_test_subplan_impl(root, sh, ri)? } else { sp_in };
-    let mut host = IleExHost {
-        root,
-        sub: None,
-        sh: &mut trial,
-        ri,
-        sp,
-        mode,
-        td: ptr::null_mut(),
-        map: Vec::new(),
-        outer_resid_len: 0,
-        ok: true,
-    };
-    let ok = ex_run_extend(&mut host, true)?;
+    let ok = extend(root, &mut trial, ri, sp, Some(mode))?;
     if ok {
         *sh = trial;
     }
@@ -227,106 +244,86 @@ pub(crate) fn exists_main_unique_impl(
 ) -> Result<bool, SiftError> {
     Ok(!sh.semi || main_dims_unique(main_dims_meta(root, sh)?))
 }
-fn split_walk(
-    root: *mut sift_abi::HostPlannerInfo,
-    fact_relids: u64,
-    sp: *const sift_abi::PgNode,
-    n: *mut sift_abi::PgNode,
-    inner: &mut *const sift_abi::PgNode,
-    ok: &mut bool,
-) -> Result<(), SiftError> {
-    if n.is_null() {
-        return Ok(());
+struct Split<'a> {
+    root: Root<'a>,
+    fact: PgSet<'a>,
+    sp: PgRef<'a, pg::SubPlan>,
+    inner: Option<PgRef<'a, Node>>,
+}
+impl<'a> Split<'a> {
+    fn substitute(&self, node: PgRef<'a, Node>) -> Result<PgRef<'a, Node>, SiftError> {
+        subst_subplan(node, self.sp, &[])?.ok_or_else(|| SiftError::invariant("missing substituted EXISTS expression"))
     }
-    match node_tag(n) {
-        TAG_CASE_EXPR => {
-            let def = u64_ptr::<sift_abi::PgNode>(native_ast::case_default(n.cast()));
-            let whens = u64_ptr::<sift_abi::PgNode>(native_ast::case_arms(n.cast()));
-            let mut consts = def.is_null() || node_tag(def.cast_const().cast()) == TAG_CONST;
-            for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((whens).cast()) } {
-                let res = u64_ptr::<c_void>(native_ast::when_result((item) as *const _));
-                consts &= node_tag(res.cast_const().cast()) == TAG_CONST;
-            }
-            let mut dummy_ok = true;
-            let e = subst_subplan(n, sp, &[], 0, &mut dummy_ok)?;
-            let evnos = native::varnos_ptr(root as *mut _, e as *mut _)?;
-            if consts && !native::expression_bool(evnos, 7, fact_relids)? {
-                *ok &= (inner.is_null() || nodes_equal(*inner, n)?) && unsafe { agg_node_quiet(e) };
-                *inner = n;
-                return Ok(());
+    fn uses_fact_only(&self, expr: PgRef<'_, Node>) -> Result<bool, SiftError> {
+        Ok(planner::varnos(Some(self.root), expr)?.iter().all(|id| self.fact.contains(id)))
+    }
+    fn rejects(&mut self, node: PgRef<'a, Node>) -> Result<bool, SiftError> {
+        if let Some(case) = node.cast::<pg::CaseExpr>() {
+            let constant = |expr: PgRef<'_, Node>| expr.tag() == pg::NodeTag::T_Const;
+            if case.defresult().is_none_or(constant)
+                && case.args().of::<pg::CaseWhen>().all(|w| w.result().is_some_and(constant))
+            {
+                let expr = self.substitute(node)?;
+                if !self.uses_fact_only(expr)? {
+                    if let Some(prev) = self.inner
+                        && !nodes_equal(prev.as_ptr().cast(), node.as_ptr().cast())?
+                    {
+                        return Ok(true);
+                    }
+                    self.inner = Some(node);
+                    return Ok(!node_quiet_impl(expr.as_ptr().cast())?);
+                }
             }
         }
-        TAG_PARAM => {
-            if (native_ast::param(n.cast()) & 0xff) as u32 == PARAM_EXTERN {
-                return Ok(());
-            }
-            let mut dummy_ok = true;
-            let e = subst_subplan(n, sp, &[], 0, &mut dummy_ok)?;
-            let evnos = native::varnos_ptr(root as *mut _, e as *mut _)?;
-            *ok &= native::expression_bool(evnos, 7, fact_relids)?;
+        if let Some(param) = node.cast::<pg::Param>() {
+            return Ok(
+                param.paramkind() != pg::ParamKind::PARAM_EXTERN && !self.uses_fact_only(self.substitute(node)?)?
+            );
         }
-        _ => {}
+        tree::any_child(node, |child| self.rejects(child))
     }
-    for ch in pg_children_iter(u64_p(n), 0, 0, false)? {
-        split_walk(root, fact_relids, sp, u64_ptr(ch), inner, ok)?;
-    }
-    Ok(())
 }
 pub unsafe fn sift_agg_exists_split(
     root: *mut sift_abi::HostPlannerInfo,
     sh: &mut CSiftAggJoinShape,
     ri: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let riw = native::restriction_raw(ri as *mut _)?;
-        let sp = u64_ptr::<c_void>(riw[0]);
-        let spw = fields::subplan((sp).cast());
-        if (riw[6] & 4) == 0
-            || (riw[6] & 8) != 0
-            || !native::expression_bool(crate::pg::node_ptr(riw[4]), 8, 0)?
-            || sh.semi
-            || spw[3] != 0
-            || spw[4] != 0
-            || list_len(u64_ptr(spw[6])) != list_len(u64_ptr(spw[5]))
-            || (spw[0] as i32) < 1
-        {
-            return Ok(false);
-        }
-        for d in 0..(sh.nd.clamp(0, 16) as usize) {
-            if ex_star_preserves_dim(sh.dim[d].mode as i32) {
+    // SAFETY: the planner owns this restriction and the relation of the join shape.
+    let (root, ri) = unsafe { (planner::live(root)?, planner::live::<pg::RestrictInfo, _>(ri)?) };
+    let Some(sp) = ri.clause().and_then(PgRef::cast::<pg::SubPlan>) else { return Ok(false) };
+    if !ri.is_pushed_down()
+        || ri.is_clone()
+        || !ri.outer_relids().is_empty()
+        || sh.semi
+        || sp.use_hash_table()
+        || sp.testexpr().is_some()
+        || sp.args().len() != sp.par_param().len()
+        || sh.dim[..sh.nd.clamp(0, 16) as usize].iter().any(|d| ex_star_preserves_dim(d.mode as i32))
+    {
+        return Ok(false);
+    }
+    let Some((sub, _)) = super::planned_as(root, sp) else { return Ok(false) };
+    // SAFETY: the shape references the fact relation of this planner.
+    let fact = unsafe { planner::live::<pg::RelOptInfo, _>(sh.fact)? }.relids();
+    let mut split = Split { root, fact, sp, inner: None };
+    for rel in (1..sub.simple_rel_array_size()).filter_map(|i| sub.rel(i as u32)) {
+        for ri in rel.baserestrictinfo().of::<pg::RestrictInfo>() {
+            if let Some(clause) = ri.clause()
+                && split.rejects(clause)?
+            {
                 return Ok(false);
             }
         }
-        let glob = fields::planner((root).cast())[2];
-        let subroots = u64_ptr::<c_void>(fields::global((crate::pg::u64_const::<sift_abi::PgNode>(glob)).cast())[0]);
-        let sub = list_nth(subroots.cast_const().cast(), (spw[0] as i32) - 1);
-        let srw = fields::planner((sub).cast());
-        let arr = u64_ptr::<*mut sift_abi::PgNode>(srw[6]);
-        let arr_sz = srw[7] as usize;
-        let fact_relids = native::rel_facts_raw(sh.fact)?[7];
-        let (mut inner, mut ok) = (ptr::null(), true);
-        for r in 1..arr_sz {
-            let rel = *arr.add(r);
-            if rel.is_null() {
-                continue;
-            }
-            let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
-            for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) {
-                let q = u64_ptr::<c_void>(native::restriction_raw(item)?[0]);
-                split_walk(root, fact_relids, sp.cast_const().cast(), q.cast(), &mut inner, &mut ok)?;
-            }
-        }
-        if !ok || inner.is_null() {
-            return Ok(false);
-        }
-        let mut dok = true;
-        let cx = subst_subplan(inner.cast_mut(), sp.cast_const().cast(), &[], 0, &mut dok)?;
-        let sx =
-            pg_alloc_in(ptr::null_mut(), mem::size_of::<CSiftAggExistsSplit>(), false)?.cast::<CSiftAggExistsSplit>();
-        *sx = CSiftAggExistsSplit { sp: sp.cast_const().cast(), inner: inner.cast(), cx: cx.cast_const().cast() };
-        sh.splits = list_append(sh.splits, sx.cast())?;
-        Ok(true)
     }
+    let Some(inner) = split.inner else { return Ok(false) };
+    let cx = split.substitute(inner)?;
+    let sx = pg_alloc_in(ptr::null_mut(), mem::size_of::<CSiftAggExistsSplit>(), false)?.cast::<CSiftAggExistsSplit>();
+    // SAFETY: sx is freshly allocated for exactly one split.
+    unsafe {
+        sx.write(CSiftAggExistsSplit { sp: sp.as_ptr().cast(), inner: inner.as_ptr().cast(), cx: cx.as_ptr().cast() })
+    };
+    sh.splits = list_append(sh.splits, sx.cast())?;
+    Ok(true)
 }
 pub(crate) fn split_else_impl(sx: &CSiftAggExistsSplit) -> Result<*const sift_abi::PgNode, SiftError> {
     let cx = sx.cx;
@@ -446,19 +443,7 @@ pub unsafe fn sift_agg_exists_join(
     trial.resid = crate::ile::pg::list_copy(trial.resid)?;
     let gq = guarded_qual_impl(root.cast(), trial.fact.cast(), ri)?;
     let sp = exists_subplan_impl(gq)?;
-    let mut host = IleExHost {
-        root,
-        sub: None,
-        sh: &mut trial,
-        ri,
-        sp,
-        mode: 0,
-        td: ptr::null_mut(),
-        map: Vec::new(),
-        outer_resid_len: 0,
-        ok: true,
-    };
-    let ok = ex_run_extend(&mut host, false)?;
+    let ok = extend(root, &mut trial, ri, sp, None)?;
     let outer_relids = crate::pg::node_ptr(native::restriction_raw(ri as *mut _)?[4]);
     let outer_empty = native::expression_bool(outer_relids, 8, 0)?;
     if !ok || (!outer_empty && trial.nd != trial.nmain) {
