@@ -15,11 +15,11 @@ use crate::dml::leaf::SIFT_SB_PAGES;
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, NO_LOCK, f1_limit_get, index_close, index_open, mcxt_allocated, mcxt_create, mcxt_delete,
-    mcxt_reset, pg_error, pstrdup, rel_meta_info,
+    mcxt_reset, pg_error, rel_meta_info,
 };
 use crate::store::eng::sift_colk_aim_rows;
 use crate::wbuf::SIFT_COL_UNIT_MAX_ROWS;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
@@ -36,7 +36,7 @@ pub(crate) struct BtBound {
 }
 pub(crate) struct BtPlan {
     pub btree: u32,
-    pub name: *const c_char,
+    pub name: String,
     pub entries: u64,
     pub random_reads: f64,
     pub reads: f64,
@@ -295,7 +295,7 @@ pub(crate) unsafe fn colb_btree_best(
                             let sr =
                                 sim.finish(bt_blks, f64::from(participants), price.cost.seq_us, price.cost.random_us);
                             let _plan_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan_cx);
-                            let nm_copy = pstrdup(btm.name)?;
+                            let nm_copy = sift_pg_base::guard::cstr_or_empty(btm.name).to_owned();
                             let mut out_bounds = Vec::with_capacity(bound.len());
                             for bd in &bound {
                                 out_bounds
@@ -328,8 +328,7 @@ pub(crate) unsafe fn colb_btree_best(
                         })();
                         mcxt_delete(cx);
                         let c = pick_res?;
-                        let btm = rel_meta_info(bt)?;
-                        let bnm = sift_pg_base::guard::cstr_or_empty(btm.name);
+                        let bnm = &c.name;
                         if !names.is_empty() {
                             names.push_str(", ");
                         }

@@ -1,4 +1,4 @@
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 pub use sift_f1_col::build_choose::{
     clamp_us as sift_rs_bld_clamp_us, heap_floor_us as sift_rs_bld_heap_floor_us,
     key_type_ordered as sift_rs_bld_key_type_ordered, old_us as sift_rs_bld_old_us,
@@ -36,15 +36,15 @@ pub fn sift_rs_bld_choose_source(
     )
 }
 
-pub fn sift_rs_bld_new_layout_refusal(format_minor: c_int, nscope: c_int, nconn: c_int) -> *const c_char {
+pub fn sift_rs_bld_new_layout_refusal(format_minor: c_int, nscope: c_int, nconn: c_int) -> Option<&'static str> {
     if format_minor != crate::root::am::SIFT_COL_FORMAT_MINOR {
-        return c"another column format minor is asked for".as_ptr();
+        return Some("another column format minor is asked for");
     }
     if nscope > 0 {
-        return c"the index has a scope".as_ptr();
+        return Some("the index has a scope");
     }
     if nconn > 0 {
-        return c"the index has connections".as_ptr();
+        return Some("the index has connections");
     }
-    core::ptr::null()
+    None
 }

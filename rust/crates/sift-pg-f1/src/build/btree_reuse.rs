@@ -18,10 +18,10 @@ use crate::build::{COLB_BTREE, COLB_OLD};
 use crate::host::sift_index_quarantined;
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{
-    cstr_of, cur_mcxt, dir_read_snap, f1_limit_get, mcxt_create, mcxt_delete, pg_notice, pstrdup, rel_meta_info, xid_op,
+    cstr_of, cur_mcxt, dir_read_snap, f1_limit_get, mcxt_create, mcxt_delete, pg_notice, rel_meta_info, xid_op,
 };
 use crate::seg_write::types::sift_colw_entry_leaves;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
@@ -43,7 +43,7 @@ pub(super) struct ColOld {
     view: *mut sift_abi::HostRel,
     in_segs: Vec<SiftSegEntry>,
     buffers: Vec<SiftSegEntry>,
-    pub(super) why: *const c_char,
+    pub(super) why: Option<&'static str>,
     pub(super) rows: u64,
     pub(super) blocks: u32,
 }
@@ -106,8 +106,7 @@ pub(super) unsafe fn open_old_index(
     };
     let rvw = unsafe { pg::col_rel_file_view(index.as_ptr().cast(), spc, db, relnum) }?;
     let view = rvw;
-    let mut o =
-        ColOld { view: view.cast(), in_segs: Vec::new(), buffers: Vec::new(), why: ptr::null(), rows: 0, blocks: 0 };
+    let mut o = ColOld { view: view.cast(), in_segs: Vec::new(), buffers: Vec::new(), why: None, rows: 0, blocks: 0 };
     let cr = col_rel_info(
         index,
         Some(unsafe {
@@ -117,12 +116,12 @@ pub(super) unsafe fn open_old_index(
     )?;
     let minor = crate::root::am::sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
     o.why = sift_rs_bld_new_layout_refusal(minor, cr.nscope, cr.nconn);
-    if o.why.is_null() {
+    if o.why.is_none() {
         let rpk = unsafe { pg::meta_peek_format(view) }?;
         if unsafe { sift_index_quarantined(view.cast()) } {
-            o.why = c"the index is out of service".as_ptr();
+            o.why = Some("the index is out of service");
         } else if rpk.0 != SIFT_FMT_KNOWN as i32 || rpk.1 != u32::from(SIFT_FORMAT_MAJOR) {
-            o.why = c"the replaced index is not Format 1".as_ptr();
+            o.why = Some("the replaced index is not Format 1");
         } else {
             let (snap, segs, nsegs, _, _, _, _, _, _) = unsafe { dir_read_snap(view.cast(), 1, false, false)? };
             let cx = unsafe { mcxt_create(cur_mcxt(), c"sift_col from-index check", true)? };
@@ -143,7 +142,7 @@ pub(super) unsafe fn open_old_index(
                 o.in_segs = checked.inputs;
                 o.buffers = checked.buffers;
                 o.rows = checked.rows;
-                o.why = checked.refusal.map_or(ptr::null(), CStr::as_ptr);
+                o.why = checked.refusal;
                 Ok(())
             })();
             unsafe {
@@ -270,42 +269,35 @@ pub(crate) unsafe fn begin_rebuild(
 }
 impl ColOld {
     pub(super) fn sequential_cost(&self, index: &HostRel) -> Result<f64, SiftError> {
-        let why = self.why;
-        let seq_us = if why.is_null() {
-            unsafe { colb_seq_us(&*self.view)? }
-        } else {
+        if let Some(why_s) = self.why {
             let im = unsafe { rel_meta_info(index.as_ptr())? };
             let inm = unsafe { sift_pg_base::guard::cstr_or_empty(im.name) };
-            let why_s = unsafe { sift_pg_base::guard::cstr_or_empty(why) };
             let cm = cstr_of(&format!("sift_col index \"{inm}\" is built from the heap: {why_s}"));
             let _ = unsafe { pg::build_log(false, cm.as_ptr().cast()) };
-            0.0
-        };
-        Ok(seq_us)
+            return Ok(0.0);
+        }
+        unsafe { colb_seq_us(&*self.view) }
     }
 }
+#[derive(Default)]
 pub(crate) struct ReusePlanResult {
     pub(crate) btree: Option<Box<BtPlan>>,
-    pub(crate) btrees: *const c_char,
+    pub(crate) btrees: String,
     pub(crate) files_priced: bool,
     pub(crate) no_room: bool,
     pub(crate) room_mb: f64,
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn compute_reuse_plan(
+pub(super) unsafe fn compute_reuse_plan(
     heap: &HostRel,
     index: &HostRel,
     info: &PgIndexInfo,
-    caller: *mut HostMemCtx,
-    hblks: u32,
-    rows: u64,
-    budget: usize,
-    participants: c_int,
+    init: &RebuildInit,
     old_us: f64,
     heap_floor_us: f64,
 ) -> Result<ReusePlanResult, SiftError> {
-    let mut out =
-        ReusePlanResult { btree: None, btrees: ptr::null(), files_priced: false, no_room: false, room_mb: 0.0 };
+    let mut out = ReusePlanResult::default();
+    let (rows, hblks, participants, caller) = (init.rows, init.hblks, init.participants, init.caller);
+    let budget = unsafe { super::run::sift_rs_colb_budget(1) };
     let cr = col_rel_info(index, None)?;
     if unsafe { sift_rs_colb_spill_leaf_of(cr.schema, cr.cut, cr.ncut, u64::from(hblks), rows, budget) } >= 0 {
         let mut nm = String::new();
@@ -314,8 +306,7 @@ pub(crate) unsafe fn compute_reuse_plan(
         if let Some(bt) =
             unsafe { colb_btree_best(heap, index, info, &cands, rows, participants, caller, &mut nm, &mut price)? }
         {
-            let cnm = cstr_of(&nm);
-            out.btrees = unsafe { pstrdup(cnm.as_ptr())? }.cast_const();
+            out.btrees = nm;
             out.files_priced = price.files_priced;
             if price.files_priced {
                 let mut al = 0.0;
@@ -327,19 +318,16 @@ pub(crate) unsafe fn compute_reuse_plan(
     }
     Ok(out)
 }
-pub(crate) unsafe fn say_build_source(
+pub(super) fn say_build_source(
     index: &HostRel,
-    det_ptr: *const c_char,
-    bt_name_ptr: *const c_char,
+    det: &str,
+    bt_name: &str,
     src: c_int,
     no_room: bool,
     heap_mb: f64,
     room_mb: f64,
 ) -> Result<(), SiftError> {
     let nm = unsafe { sift_pg_base::guard::cstr_or_empty(col_final_name_impl(index)?) };
-    let det = if det_ptr.is_null() { "" } else { unsafe { CStr::from_ptr(det_ptr) }.to_str().unwrap_or("") };
-    let bt_name =
-        if bt_name_ptr.is_null() { "" } else { unsafe { CStr::from_ptr(bt_name_ptr) }.to_str().unwrap_or("") };
     let hint = "SET sift.col_build_source = heap reads the heap, as releases before 5.1 did.";
     if src == COLB_OLD {
         pg_notice(
@@ -371,16 +359,13 @@ pub(crate) unsafe fn say_build_source(
         )
     }
 }
-pub(crate) unsafe fn finish_choose_mem(
-    guard: Option<sift_pg_base::pg::PgMcxtGuard>,
-    plan_cx: *mut HostMemCtx,
-) -> Result<(), SiftError> {
+pub(super) fn finish_choose_mem(init: &mut RebuildInit) -> Result<(), SiftError> {
     let mut mt = SiftMemTrackerC::default();
-    drop(guard);
+    drop(init.guard.take());
     unsafe {
         let cx_r = {
             use sift_pg_base::pg::McxtOps as _;
-            sift_pg_base::pg::McxtRef::from_raw(plan_cx)
+            sift_pg_base::pg::McxtRef::from_raw(init.pcx)
         };
         pg_mem_init_sub(&mut mt, c"col_build_choose", cx_r, pg_mem_budget(1))?;
         pg_mem_assert_within(&mut mt)

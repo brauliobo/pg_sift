@@ -264,7 +264,6 @@
 13	fn	sift_rs_cchunk_decode_f8
 4	fn	sift_rs_chunkspool_seal
 10	fn	sift_rs_col_amrestrpos
-3	fn	sift_rs_col_dict_full
 16	fn	sift_rs_col_gorder_range
 14	fn	sift_rs_col_gorder_seek
 8	fn	sift_rs_col_group_offsets
@@ -280,11 +279,13 @@
 9	fn	sift_rs_f1_idx_seg_range_count
 4	fn	sift_rs_f1_idx_unit_rows
 5	fn	sift_rs_f1_idx_unit_seg
+10	fn	sift_rs_f1_idx_vet
 11	fn	sift_rs_f1_load_subxact_event
 8	fn	sift_rs_f1_maint_set_flag
 15	fn	sift_rs_f1_rdr_filter_types
-19	fn	sift_rs_f1_rdr_live
+8	fn	sift_rs_f1_rdr_tids
 15	fn	sift_rs_f1_rdr_unit_head
+19	fn	sift_rs_f1_rdr_vet
 15	fn	sift_rs_f1_source_open
 15	fn	sift_rs_f1_zone_scan_table
 10	fn	sift_rs_maint_merge_settled
@@ -360,7 +361,6 @@
 12	struct	KeystoreDropStats
 7	struct	LayoutView
 5	struct	OwnedMergeMeas
-8	struct	PickSimResultC
 5	struct	SegmentPartRow
 5	struct	SiftAggJsonValueC
 6	struct	SiftAggPgItemC
@@ -464,13 +464,6 @@
 1	text	Run sift.merge() on the index.
 1	text	Run the statement with sift.enable_agg = off.
 1	text	The choice % writes it; sift.col_format_minor (%) numbers th
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
-1	text	The dictionary of leaf % is malformed.
 1	text	The dictionary of leaf % is malformed.
 1	text	The dictionary of leaf % is malformed.
 1	text	The dictionary of leaf % is malformed.

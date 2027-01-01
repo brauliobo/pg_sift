@@ -27,7 +27,7 @@ use crate::table::col::gorder::StringInfoDataC;
 use crate::table::host_helpers::host_alloc;
 use crate::wbuf::batches::sift_rs_cwbuf_inserted_since;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
@@ -359,7 +359,7 @@ pub(super) struct OldSegments {
     pub inputs: Vec<SiftSegEntry>,
     pub buffers: Vec<SiftSegEntry>,
     pub rows: u64,
-    pub refusal: Option<&'static CStr>,
+    pub refusal: Option<&'static str>,
 }
 pub(super) unsafe fn check_old_segments(
     view: &HostRel,
@@ -386,13 +386,13 @@ pub(super) unsafe fn check_old_segments(
                 }
             }
         }
-        let mut why = (inputs.is_empty() && buffers.is_empty()).then_some(c"the index holds no rows");
+        let mut why = (inputs.is_empty() && buffers.is_empty()).then_some("the index holds no rows");
         for e in &inputs {
             if why.is_some() {
                 break;
             }
             if (e.flags & SIFT_SEG_SCOPE) != 0 {
-                why = Some(c"the index has scope segments");
+                why = Some("the index has scope segments");
                 break;
             }
             let seg = cseg_open_impl(view.cast(), e, seg_cx)?;
@@ -403,9 +403,9 @@ pub(super) unsafe fn check_old_segments(
                 })
                 .unwrap_or(false)
                 {
-                    why = Some(c"the index has other column leaves");
+                    why = Some("the index has other column leaves");
                 } else if !kinds_exact(Segment::from_raw(seg))? {
-                    why = Some(c"a segment does not keep the kinds of its values");
+                    why = Some("a segment does not keep the kinds of its values");
                 }
                 Ok(())
             })();
@@ -419,7 +419,7 @@ pub(super) unsafe fn check_old_segments(
                 let mut ins = 0u64;
                 sift_rs_cwbuf_inserted_since(view.cast(), ptr::from_ref(e).cast(), sc, next_xid, &mut ins)?;
                 if ins > 0 {
-                    why = Some(c"a write buffer record does not say who inserted it");
+                    why = Some("a write buffer record does not say who inserted it");
                     break;
                 }
             }
@@ -429,7 +429,7 @@ pub(super) unsafe fn check_old_segments(
             && !inputs.is_empty()
             && crate::store::eng::sift_xstamp_inputs(opt_slice(inputs.as_ptr().cast(), inputs.len())).next < 3
         {
-            why = Some(c"a segment does not say who inserted its rows");
+            why = Some("a segment does not say who inserted its rows");
         }
         for e in &inputs {
             if why.is_some() {
@@ -443,96 +443,75 @@ pub(super) unsafe fn check_old_segments(
             cl?;
             host_mcxt_reset(seg_cx)?;
             if loose || (cr.key_cut && !st) {
-                why = Some(c"the segments are cut by another key");
+                why = Some("the segments are cut by another key");
             }
         }
         Ok(OldSegments { inputs, buffers, rows, refusal: why })
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_colb_format_choose_detail(
-    mcxt: *mut HostMemCtx,
-    os: bool,
-    has_old: bool,
-    old_rows: u64,
-    old_blocks: u32,
+pub(super) fn format_choose_detail(
+    init: &super::btree_reuse::RebuildInit,
+    old: Option<&super::btree_reuse::ColOld>,
     old_us: f64,
-    old_refusal: *const c_char,
-    has_bt: bool,
-    bt_name: *const c_char,
-    bt_reads: f64,
-    bt_rand_reads: f64,
-    bt_rand_us: f64,
-    bt_measured: bool,
-    bt_us: f64,
+    price: &super::btree_reuse::ReusePlanResult,
     participants: c_int,
-    bt_be_us: f64,
-    ranges: bool,
-    heap_priced: bool,
-    hblks: u32,
-    heap_mb: f64,
-    heap_us: f64,
-    btrees: *const c_char,
-    sp_leaves: c_int,
-) -> *mut c_char {
-    unsafe {
-        use core::fmt::Write;
-        let cstr =
-            |p: *const c_char| -> &str { if p.is_null() { "" } else { CStr::from_ptr(p).to_str().unwrap_or("") } };
-        let mut s = String::with_capacity(512);
-        if os {
-            let _ = write!(
-                s,
-                "index it replaces: {old_rows} entries in {old_blocks} blocks, no heap block, no temporary files for the rows, {:.2} s. ",
-                old_us / 1e6
-            );
-        } else if has_old {
-            let _ = write!(s, "the index it replaces cannot give the rows: {}. ", cstr(old_refusal));
-        }
-        if has_bt {
-            let m = if bt_measured { "measured" } else { "set" };
-            let es = if participants == 1 { "" } else { "es" };
-            let _ = write!(
-                s,
-                "btree \"{}\": {:.0} heap blocks, {:.0} at random, at {:.1} us ({m}), no temporary files for the rows, {:.2} s with {participants} process{es}",
-                cstr(bt_name),
-                bt_reads,
-                bt_rand_reads,
-                bt_rand_us,
-                bt_us / 1e6
-            );
-            if heap_priced && bt_be_us < 1e6 {
-                let _ = write!(s, ", as long as the key ranges at {:.1} us", bt_be_us);
-            }
-            s.push_str(". ");
-        }
-        let kind = if ranges { "key ranges" } else { "heap scan" };
-        let _ = write!(s, "{kind}: {hblks} heap blocks");
-        if ranges && heap_priced {
-            let _ = write!(s, ", {:.0} MB of temporary files", heap_mb);
-        } else if ranges {
-            s.push_str(", temporary files not priced");
-        } else {
-            s.push_str(", no temporary files for the rows");
-        }
-        if heap_priced {
-            let _ = write!(s, ", {:.2} s", heap_us / 1e6);
+) -> String {
+    use core::fmt::Write;
+    let (hblks, sp_leaves) = (init.hblks, init.sp_leaves);
+    let ranges = init.key_cut;
+    let heap_priced = price.files_priced;
+    let (heap_mb, heap_us) = price.btree.as_ref().map_or((0.0, 0.0), |bt| (bt.spool_mb, bt.spool_us));
+    let mut s = String::with_capacity(512);
+    if let Some(o) = old.filter(|o| o.why.is_none()) {
+        let (old_rows, old_blocks) = (o.rows, o.blocks);
+        let _ = write!(
+            s,
+            "index it replaces: {old_rows} entries in {old_blocks} blocks, no heap block, no temporary files for the rows, {:.2} s. ",
+            old_us / 1e6
+        );
+    } else if let Some(reason) = old.and_then(|o| o.why) {
+        let _ = write!(s, "the index it replaces cannot give the rows: {}. ", reason);
+    }
+    if let Some(bt) = &price.btree {
+        let m = if bt.cost.measured { "measured" } else { "set" };
+        let es = if participants == 1 { "" } else { "es" };
+        let _ = write!(
+            s,
+            "btree \"{}\": {:.0} heap blocks, {:.0} at random, at {:.1} us ({m}), no temporary files for the rows, {:.2} s with {participants} process{es}",
+            bt.name,
+            bt.reads,
+            bt.random_reads,
+            bt.cost.random_us,
+            bt.btree_us / 1e6
+        );
+        if heap_priced && bt.break_even_us < 1e6 {
+            let _ = write!(s, ", as long as the key ranges at {:.1} us", bt.break_even_us);
         }
         s.push_str(". ");
-        let bts = cstr(btrees);
-        if !bts.is_empty() {
-            let _ = write!(s, "Btrees: {bts}. ");
-        }
-        if sp_leaves > 0 {
-            let pl = if sp_leaves == 1 { "" } else { "s" };
-            let _ = write!(
-                s,
-                "The segment writer sorts the entries of {sp_leaves} leaf{pl} (order arrays and point directories) on temporary files, from whichever path the rows come."
-            );
-        }
-        s.push('\0');
-        let dst = host_alloc(mcxt, s.len(), 1, false).cast::<c_char>();
-        sift_pg_base::guard::copy_opt(s.as_ptr().cast::<c_char>(), dst, s.len());
-        dst
     }
+    let kind = if ranges { "key ranges" } else { "heap scan" };
+    let _ = write!(s, "{kind}: {hblks} heap blocks");
+    if ranges && heap_priced {
+        let _ = write!(s, ", {:.0} MB of temporary files", heap_mb);
+    } else if ranges {
+        s.push_str(", temporary files not priced");
+    } else {
+        s.push_str(", no temporary files for the rows");
+    }
+    if heap_priced {
+        let _ = write!(s, ", {:.2} s", heap_us / 1e6);
+    }
+    s.push_str(". ");
+    let bts = &price.btrees;
+    if !bts.is_empty() {
+        let _ = write!(s, "Btrees: {bts}. ");
+    }
+    if sp_leaves > 0 {
+        let pl = if sp_leaves == 1 { "" } else { "s" };
+        let _ = write!(
+            s,
+            "The segment writer sorts the entries of {sp_leaves} leaf{pl} (order arrays and point directories) on temporary files, from whichever path the rows come."
+        );
+    }
+    s
 }
