@@ -8,7 +8,8 @@ use crate::shred::abi::{
     SIFT_SHRED_FLOAT8, SIFT_SHRED_MAP, SIFT_SHRED_TEXT, SIFT_SHRED_VALUE, is_textual,
 };
 use crate::shred::core::ShredKeyAction;
-use crate::shred::pg::{sift_rs_shred_jsonb, sift_rs_shred_value_rc};
+use crate::shred::host::JbContainer;
+use crate::shred::pg::{shred_value_rc, sift_rs_shred_jsonb};
 use crate::shred::recheck::CSiftShredRecheck;
 use core::cmp::Ordering;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -17,6 +18,7 @@ use sift_abi::float::f8_order;
 use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg::{double_to_shortest_decimal_buf, float_to_shortest_decimal_buf};
 const STATE_NAMES: [&str; 4] = ["absent", "null", "value", "overflow"];
 use crate::common::{SRC_JSONCAST, SRC_TEXTIO};
@@ -112,7 +114,7 @@ pub unsafe fn sift_rs_test_shred(
         let sh = owner.in_place();
         let mut rsi = ptr::null_mut();
         host_result!(sift_cpg_srf_init(fcinfo.as_ptr(), &mut rsi))?;
-        sift_rs_shred_jsonb(sh, jb)?;
+        sift_rs_shred_jsonb(sh, JbContainer::from_pg_jsonb(PgRef::from_raw(jb.cast()))?)?;
         let sp_ref = sh.spec();
         for (c, cd) in sp_ref.cols.iter().enumerate() {
             let g = cd.group as usize;
@@ -191,7 +193,7 @@ pub unsafe fn sift_rs_test_shred_payloads(
         sh.clear_event();
         let att_bytes = sift_pg_base::cstr::cstr_bytes(attname);
         if sh.key(att_bytes)? != ShredKeyAction::Skip {
-            sift_rs_shred_value_rc(sh, jb, None)?;
+            shred_value_rc(sh, JbContainer::from_pg_jsonb(PgRef::from_raw(jb.cast()))?, None)?;
         }
         sh.leave();
         sh.finish()?;
@@ -234,7 +236,7 @@ pub unsafe fn sift_rs_test_shred_recheck(
         let rsi = crate::pg_prim::init_srf(fcinfo.as_ptr())?;
         rc.begin();
         sh.begin()?;
-        sift_rs_shred_value_rc(sh, jb, Some(rc))?;
+        shred_value_rc(sh, JbContainer::from_pg_jsonb(PgRef::from_raw(jb.cast()))?, Some(rc))?;
         sh.finish()?;
         let err_msg = rc.error_data().map(|ed| {
             let mp = sift_cpg_errdata_msg(ed);
@@ -280,7 +282,7 @@ pub unsafe fn sift_rs_test_shred_summary(
 ) -> Result<(), SiftError> {
     unsafe {
         with_shred_srf(fcinfo, spec_text, |sh, rsi| {
-            sift_rs_shred_jsonb(sh, jb)?;
+            sift_rs_shred_jsonb(sh, JbContainer::from_pg_jsonb(PgRef::from_raw(jb.cast()))?)?;
             let sp_ref = sh.spec();
             for (c, cd) in sp_ref.cols.iter().enumerate() {
                 let n = sh.group(cd.group as usize).n;

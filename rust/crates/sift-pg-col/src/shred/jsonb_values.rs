@@ -9,10 +9,10 @@ use crate::leaves::values;
 use crate::shred::abi::{CSiftShred, CSiftShredLimits};
 use crate::shred::core::ShredKeyAction;
 use crate::shred::host::{
-    JbNumeric, SIFT_COL_PRESENT_NONE, SIFT_COL_PRESENT_NULLABLE, SIFT_SHRED_MAP, SIFT_SHRED_RECHECK_BYTES,
+    JbContainer, JbNumeric, SIFT_COL_PRESENT_NONE, SIFT_COL_PRESENT_NULLABLE, SIFT_SHRED_MAP, SIFT_SHRED_RECHECK_BYTES,
     SIFT_SHRED_RECHECK_ELEMS, SIFT_SHRED_SKIP,
 };
-use crate::shred::pg::{CR3ArrElem, sift_rs_shred_array, sift_rs_shred_value_rc};
+use crate::shred::pg::{CR3ArrElem, shred_value_rc, sift_rs_shred_array};
 use crate::shred::recheck::CSiftShredRecheck;
 use crate::views::ShredSpecView;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -21,6 +21,7 @@ use sift_abi::pg::JSONBOID;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{McxtOps, McxtRef, pg_try};
 
@@ -127,9 +128,12 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill<'cx>(
                     let mut value = ptr::null_mut();
                     pg_try(|eb| values::sift_cm_jsonb_shred_row_fill(at.array, values[i] as u64, &mut value, eb))?;
                     if at.array {
-                        sift_rs_shred_array(sh, value)?;
+                        let array =
+                            PgRef::from_raw(value.cast()).ok_or_else(|| SiftError::invalid("null array pointer"))?;
+                        sift_rs_shred_array(sh, array)?;
                     } else {
-                        sift_rs_shred_value_rc(sh, value, rc_opt.as_deref_mut())?;
+                        let cont = JbContainer::from_pg_jsonb(PgRef::from_raw(value.cast()))?;
+                        shred_value_rc(sh, cont, rc_opt.as_deref_mut())?;
                     }
                     if k == ShredKeyAction::Stop {
                         break;

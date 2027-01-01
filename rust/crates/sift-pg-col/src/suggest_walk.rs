@@ -3,6 +3,7 @@ use crate::shred::host::{JbContainer, JbVal, sift_r3_check_stack_depth};
 use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_shred::suggest::SuggestTree;
 
 fn walk_container(
@@ -72,7 +73,7 @@ pub unsafe extern "C" fn sift_rs_suggest_walk_doc(
     // SAFETY: C caller guarantees `tree`, `jb`, `cont_out`, and `err` are valid for this call.
     unsafe {
         crate::guard::run_ffi(err, || {
-            let cont = JbContainer::from_pg_jsonb(jb)?;
+            let cont = JbContainer::from_pg_jsonb(PgRef::from_raw(jb.cast()))?;
             if cont.is_scalar() {
                 *cont_out = false;
                 return Ok(());

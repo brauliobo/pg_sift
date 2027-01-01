@@ -175,10 +175,10 @@ fn read_u32_le(bytes: &[u8], off: usize) -> Option<u32> {
 impl<'a> JbContainer<'a> {
     /// # Safety
     /// `jb` must point to a valid detoasted 4-byte-header PostgreSQL `Jsonb` varlena for `'a`.
-    pub(crate) unsafe fn from_pg_jsonb(jb: *const c_void) -> Result<Self, SiftError> {
-        if jb.is_null() {
-            return Err(SiftError::invalid("null jsonb pointer"));
-        }
+    pub(crate) unsafe fn from_pg_jsonb(
+        jb: Option<sift_pg_base::pg::borrow::PgRef<'a, sift_pg_sys::pg::Jsonb>>,
+    ) -> Result<Self, SiftError> {
+        let jb = jb.ok_or_else(|| SiftError::invalid("null jsonb pointer"))?.as_ptr();
         // SAFETY: caller guarantees `jb` is a valid 4-byte-header detoasted PostgreSQL `Jsonb` for `'a`.
         let body = unsafe {
             let hdr = opt_slice(jb.cast::<u8>(), 4);

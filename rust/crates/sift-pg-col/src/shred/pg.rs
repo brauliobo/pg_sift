@@ -216,20 +216,10 @@ pub(crate) fn shred_value_rc(
     walk_value(sh, val, rc)
 }
 
-pub unsafe fn sift_rs_shred_value_rc(
-    sh: &mut CSiftShred,
-    jb: *const c_void,
-    rc: Option<&mut CSiftShredRecheck>,
-) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees `jb` is a valid detoasted PostgreSQL `Jsonb *`.
-    let cont = unsafe { JbContainer::from_pg_jsonb(jb) }?;
-    shred_value_rc(sh, cont, rc)
-}
-
-pub unsafe fn sift_rs_shred_jsonb(sh: &mut CSiftShred, jb: *const c_void) -> Result<(), SiftError> {
+#[cfg(feature = "testing")]
+pub(crate) fn sift_rs_shred_jsonb(sh: &mut CSiftShred, cont: JbContainer<'_>) -> Result<(), SiftError> {
     sh.begin()?;
-    // SAFETY: caller guarantees `jb` is a valid detoasted PostgreSQL `Jsonb *`.
-    unsafe { sift_rs_shred_value_rc(sh, jb, None) }?;
+    shred_value_rc(sh, cont, None)?;
     sh.finish()
 }
 
@@ -243,14 +233,17 @@ impl Drop for ArrIterGuard {
     }
 }
 
-pub unsafe fn sift_rs_shred_array(sh: &mut CSiftShred, arr: *const c_void) -> Result<(), SiftError> {
+pub(super) unsafe fn sift_rs_shred_array(
+    sh: &mut CSiftShred,
+    arr: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::ArrayType>,
+) -> Result<(), SiftError> {
     if !sh.enter(true)? {
         return Ok(());
     }
     let sh_guard = LeaveGuard(sh);
     let (mut elem_oid, mut it_raw) = (0u32, ptr::null_mut());
     // SAFETY: caller guarantees `arr` is a valid detoasted PostgreSQL `ArrayType *`.
-    unsafe { sift_pg_base::host_result!(sift_r3_arr_iter_begin(arr, &mut elem_oid, &mut it_raw,)) }?;
+    unsafe { sift_pg_base::host_result!(sift_r3_arr_iter_begin(arr.as_ptr().cast(), &mut elem_oid, &mut it_raw,)) }?;
     let it = ArrIterGuard(it_raw);
     while !sh_guard.0.is_full() {
         let mut elem = CR3ArrElem {

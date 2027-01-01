@@ -13,6 +13,7 @@ use crate::pg_prim::{
 };
 use crate::shred::abi::CSiftShred;
 use crate::shred::exports::sift_shred_free;
+use crate::shred::host::JbContainer;
 use crate::shred::pg::sift_rs_shred_jsonb;
 use crate::test::misc::TEST_ROW_EXCL as ROW_EXCL;
 use crate::test::misc::{
@@ -30,6 +31,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::CallArgs;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_core::sys::runtime::cpu_api::{sift_cpu, sift_simd_level_name};
 pub(super) fn run_store_alloc_cache(
@@ -611,7 +613,7 @@ pub(super) fn shred_count(fcinfo: &sift_abi::HostCallInfo) -> Result<usize, Sift
         } else {
             extra
         };
-        sift_rs_shred_jsonb(&mut *(*cc).sh, jb)?;
+        sift_rs_shred_jsonb(&mut *(*cc).sh, JbContainer::from_pg_jsonb(PgRef::from_raw(jb.cast()))?)?;
         Ok(sift_rs_test_shred_count_vals(&*(*cc).sh) as usize)
     }
 }
