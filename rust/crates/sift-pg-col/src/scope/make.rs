@@ -6,11 +6,13 @@ use crate::{
     host::f2::sift_rs_f2b_pending_journal_list,
 };
 use core::cell::RefCell;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
+use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel};
 const MANAGED_MEMO_N: usize = 8;
 use crate::abi::consts::SIFT_JOURNAL_EMPTY;
 #[derive(Copy, Clone, Default)]
@@ -62,58 +64,62 @@ pub unsafe fn sift_rs_scope_journal_managed(index: u32, out: *mut bool) -> Resul
     unsafe { *out = journal_managed_inner(index)? };
     Ok(())
 }
-fn journal_cand_rank(ioid: u32, open_idx: *mut sift_abi::HostRel, scope_key: i16) -> Result<c_int, SiftError> {
+fn journal_cand_rank(ioid: u32, open: Option<&IndexRel>, scope_key: i16) -> Result<c_int, SiftError> {
     if unsafe { crate::ks::sift_ks_binary_upgrade() } {
         return Ok(if journal_managed_inner(ioid)? { 2 } else { 0 });
     }
-    let c_att = unsafe { super::host_b2::journal_cand_rank(u64::from(ioid), open_idx) }?;
-    Ok(sift_scope_plan::scan_routing::journal_rank_score(c_att as i16, scope_key))
+    let owned;
+    let index = match open {
+        Some(index) => index,
+        None => {
+            owned = OpenRel::<IndexRel>::open(ioid, LockMode::ACCESS_SHARE)?;
+            &owned
+        }
+    };
+    let att = host_out(0i16, |o, eb| unsafe { super::ffi::sift_sc_tagatt(index.as_ptr(), o, eb) })?;
+    Ok(sift_scope_plan::scan_routing::journal_rank_score(att, scope_key))
 }
 fn journal_index_inner(rel: &HostRel, member: i16, scope_key: i16, pair_btree: u32) -> Result<u32, SiftError> {
-    let oids = super::host_a2::index_oids(rel)?;
-    let mut pair_pred: *mut c_void = ptr::null_mut();
-    let mut have_pair_pred = false;
-    let mut best: u32 = 0;
-    let mut best_rank: c_int = -1;
-    for ioid in oids {
+    let mut pair_pred = None;
+    let mut best = 0;
+    let mut best_rank = -1;
+    for ioid in super::host_a2::index_oids(rel)? {
         if ioid == pair_btree {
             continue;
         }
-        let cc = unsafe {
-            super::host_b2::journal_cand_check(
-                u64::from(ioid),
-                u64::from(pair_btree),
-                (i64::from(member), i64::from(scope_key)),
-                sift_rs_f2b_pending_journal_has(ioid),
-                (have_pair_pred, pair_pred),
-            )
-        }?;
-        have_pair_pred = cc.loaded;
-        pair_pred = cc.predicate;
-        let idx_rel = cc.index;
-        if !cc.valid {
+        let pending = sift_rs_f2b_pending_journal_has(ioid);
+        let index = OpenRel::<IndexRel>::open(ioid, LockMode::ACCESS_SHARE)?;
+        if !super::host_b2::journal_candidate(&index, member, scope_key, pending)? {
             continue;
         }
-        let close_idx = |r: *mut c_void| -> Result<(), SiftError> {
-            {
-                unsafe { super::host_b2::journal_close(&*r.cast::<sift_abi::HostRel>()) };
-                Ok(())
+        // The list copy lives in the current context. NIL is a loaded predicate too.
+        let pred = match pair_pred {
+            Some(pred) => pred,
+            None => {
+                let list =
+                    host_out(ptr::null_mut(), |o, eb| unsafe { super::ffi::sift_sc_predicate(pair_btree, o, eb) })?;
+                let pred = unsafe { list.as_ref() };
+                pair_pred = Some(pred);
+                pred
             }
         };
+        let implied = host_out(false, |o, eb| unsafe {
+            super::ffi::sift_sc_implied(index.as_ptr(), pred.map_or(ptr::null_mut(), sift_abi::PgList::as_ptr), o, eb)
+        })?;
+        if !implied {
+            continue;
+        }
         if best == 0 {
             best = ioid;
-            close_idx(idx_rel)?;
             continue;
         }
         if best_rank < 0 {
-            best_rank = journal_cand_rank(best, ptr::null_mut(), scope_key)?;
+            best_rank = journal_cand_rank(best, None, scope_key)?;
             if best_rank == 2 {
-                close_idx(idx_rel)?;
                 return Ok(best);
             }
         }
-        let rank = journal_cand_rank(ioid, idx_rel.cast(), scope_key)?;
-        close_idx(idx_rel)?;
+        let rank = journal_cand_rank(ioid, Some(&index), scope_key)?;
         if rank == 2 {
             return Ok(ioid);
         }

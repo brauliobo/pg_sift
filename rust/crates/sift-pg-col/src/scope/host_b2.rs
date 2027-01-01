@@ -3,9 +3,8 @@ use super::ffi;
 use crate::am::index_options::CSiftColRel;
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, NO_LOCK, SIFT_FMT_KNOWN, SIFT_FORMAT_MAJOR, SIFT_META_QUARANTINED, cm_peek_format, cm_rel_info,
-    sift_cpg_index_close, sift_cpg_index_open, sift_cpg_table_close, sift_cpg_table_open,
-    sift_r3_lock_conditional_oid_try, sift_r3_lock_rel_name_try, sift_r3_lock_unlock_oid_try, sift_r3_proj_quote_ident,
-    sift_r3_raise_err_try,
+    sift_cpg_table_close, sift_cpg_table_open, sift_r3_lock_conditional_oid_try, sift_r3_lock_rel_name_try,
+    sift_r3_lock_unlock_oid_try, sift_r3_proj_quote_ident, sift_r3_raise_err_try,
 };
 use crate::am::tramps::{sift_col_is_index, sift_col_options_row_key};
 use crate::host::f1::{sift_conn_keys_free, sift_conn_tags_add};
@@ -322,91 +321,39 @@ pub(super) unsafe fn journal_drop_one(arg_index: u64) -> Result<(), SiftError> {
         host_result!(crate::ks::sift_ks_drop_relation(idx))
     }
 }
-#[derive(Copy, Clone, Debug, Default)]
-pub(super) struct JournalCandCheck {
-    pub(super) loaded: bool,
-    pub(super) predicate: *mut c_void,
-    pub(super) index: *mut c_void,
-    pub(super) valid: bool,
-}
-pub(super) unsafe fn journal_cand_check(
-    arg_oid: u64,
-    arg_btree: u64,
-    attrs: (i64, i64),
-    arg_pending: bool,
-    pred_state: (bool, *mut c_void),
-) -> Result<JournalCandCheck, SiftError> {
+pub(super) fn journal_candidate(
+    index: &sift_pg_base::pg::IndexRel,
+    member: i16,
+    key: i16,
+    pending: bool,
+) -> Result<bool, SiftError> {
+    let idx = index.as_ptr();
     unsafe {
-        let (arg_member, arg_key) = attrs;
-        let (arg_have_pred, arg_pred) = pred_state;
-        let idx = host_out(ptr::null_mut(), |o, eb| sift_cpg_index_open(arg_oid as u32, ACCESS_SHARE_LOCK, o, eb))?;
-        let run = (|| -> Result<JournalCandCheck, SiftError> {
-            let info = cm_rel_info(idx);
-            let mut ok = sift_col_is_index(idx)
-                && info.ready_and_live
-                && (info.valid || arg_pending)
-                && sift_pg_base::cstr::cstr_bytes(sift_col_options_row_key(idx)) == b"ctid"
-                && *(info.keys) == arg_member as i16;
-            if ok {
-                let mut ic_res: i64 = arg_key;
-                host_result!(access::sift_cm_index_column(idx.cast(), &mut ic_res))?;
-                ok = ic_res != 0;
-            }
-            if ok && !crate::ks::sift_ks_binary_upgrade() {
-                if crate::host::agg::sift_index_quarantined(idx) {
-                    ok = false;
-                } else {
-                    let (st_k, maj, fl) = cm_peek_format(&*idx)?;
-                    ok = st_k == SIFT_FMT_KNOWN as u64
-                        && maj == SIFT_FORMAT_MAJOR as u16
-                        && (fl & u64::from(SIFT_META_QUARANTINED)) == 0;
-                }
-            }
-            let mut out =
-                JournalCandCheck { predicate: arg_pred, loaded: arg_have_pred, index: ptr::null_mut(), valid: false };
-            if ok {
-                if !arg_have_pred {
-                    out.predicate =
-                        host_out(ptr::null_mut(), |o, eb| ffi::sift_sc_predicate(arg_btree as u32, o, eb))?.cast();
-                    out.loaded = true;
-                }
-                ok = host_out(false, |o, eb| ffi::sift_sc_implied(idx, out.predicate.cast(), o, eb))?;
-            }
-            out.index = if ok { idx.cast() } else { ptr::null_mut() };
-            out.valid = ok;
-            Ok(out)
-        })();
-        match run {
-            Ok(out) => {
-                if !out.valid {
-                    sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
-                }
-                Ok(out)
-            }
-            Err(e) => {
-                sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
-                Err(e)
-            }
+        let info = cm_rel_info(idx);
+        if !sift_col_is_index(idx)
+            || !info.ready_and_live
+            || !(info.valid || pending)
+            || sift_pg_base::cstr::cstr_bytes(sift_col_options_row_key(idx)) != b"ctid"
+            || index.index_attno(0) != Some(member)
+        {
+            return Ok(false);
         }
-    }
-}
-pub(super) unsafe fn journal_cand_rank(arg_oid: u64, arg_open_index: *mut sift_abi::HostRel) -> Result<i64, SiftError> {
-    unsafe {
-        let (open_here, idx) = if arg_open_index.is_null() {
-            (true, host_out(ptr::null_mut(), |o, eb| sift_cpg_index_open(arg_oid as u32, ACCESS_SHARE_LOCK, o, eb))?)
-        } else {
-            (false, arg_open_index)
-        };
-        let res = host_out(0i16, |o, eb| ffi::sift_sc_tagatt(idx, o, eb));
-        if open_here {
-            sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
+        let mut column = i64::from(key);
+        host_result!(access::sift_cm_index_column(idx.cast(), &mut column))?;
+        if column == 0 {
+            return Ok(false);
         }
-        Ok(i64::from(res?))
+        if crate::ks::sift_ks_binary_upgrade() {
+            return Ok(true);
+        }
+        if crate::host::agg::sift_index_quarantined(idx) {
+            return Ok(false);
+        }
+        let (status, major, flags) = cm_peek_format(index)?;
+        Ok(status == SIFT_FMT_KNOWN as u64
+            && major == SIFT_FORMAT_MAJOR as u16
+            && flags & u64::from(SIFT_META_QUARANTINED) == 0)
     }
-}
-pub(super) unsafe fn journal_close(arg_index: &sift_abi::HostRel) {
-    // SAFETY: closes index relation opened by `journal_cand_check`.
-    unsafe { sift_cpg_index_close(arg_index.as_ptr().cast(), ACCESS_SHARE_LOCK) };
 }
 pub(super) unsafe fn journal_alter_check(arg_index: &sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe {
