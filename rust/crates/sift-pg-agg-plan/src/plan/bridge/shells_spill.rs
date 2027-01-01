@@ -3,12 +3,10 @@ use crate::hooks::{SiftRsUnResolveLengthLeafArgs, sift_rs_un_resolve_length_leaf
 use crate::hooks::{pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};
 use crate::hooks::{sift_agg_elems_leaf, sift_agg_leaf_holds, sift_agg_unnest_group_of};
 use crate::plan::abi::rewrite::CAggPlan;
-use crate::plan::abi::star::CSiftStarRow;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells::*;
 use crate::plan::bridge::support::{
-    SiftColSchemaRef, agg_plan_seed_fields, column_has_array_length, const_int_value, err_limit, sift_bytes_free,
-    sift_rs_owned_drop,
+    SiftColSchemaRef, agg_plan_seed_fields, column_has_array_length, const_int_value, err_limit, sift_rs_owned_drop,
 };
 use crate::plan::join::grace::{sift_rs_gjoin_create, sift_rs_gjoin_drop, sift_rs_gjoin_set_has_filter};
 use crate::plan::star::exec::{sift_rs_star_dim_finish, sift_star_dim_add, sift_star_dim_init};
@@ -81,9 +79,8 @@ pub unsafe fn sift_star_radix_stream_nulls(
     ctx: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     unsafe {
-        let radix = &*rx;
         let cx =
-            planner::mem_allocset_create(sift_pg_base::pg::McxtRef::from_raw(radix.cx), c"sift agg star NULL keys")?;
+            planner::mem_allocset_create(sift_pg_base::pg::McxtRef::from_raw(cx.cast()), c"sift agg star NULL keys")?;
         let outer = sift_pg_base::pg::mcxt_current();
         let res = (|| -> Result<(), SiftError> {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());

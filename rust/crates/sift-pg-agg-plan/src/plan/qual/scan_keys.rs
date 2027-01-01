@@ -46,7 +46,15 @@ pub fn tb_eval_const(n: PgRef<'_, pg_sys::Node>, params: Option<PgRef<'_, sift_a
     }
     if let Some(p) = n.cast::<pg_sys::Param>() {
         let (mut val, mut isnull) = (0usize, false);
-        if unsafe { sift_agg_param_value(params.map_or(core::ptr::null(), |p| p.as_ptr().cast_const()), p.as_ptr().cast(), &mut val, &mut isnull) } && !isnull {
+        if unsafe {
+            sift_agg_param_value(
+                params.map_or(core::ptr::null(), |p| p.as_ptr().cast_const()),
+                p.as_ptr().cast(),
+                &mut val,
+                &mut isnull,
+            )
+        } && !isnull
+        {
             return Some((p.paramtype(), val));
         }
     }
@@ -261,54 +269,33 @@ pub fn tb_peel_trunc<'a>(
         if !ok {
             return Ok(None);
         }
-        let mut c = [0u64; 4];
-        let _ = const_fields(tzc, c.as_mut_ptr().cast());
-        // SAFETY: `tzc` is a non-null TEXT `Const` node.
-        if c[0] != 0 || (c[1] as u32) != TEXTOID || !unsafe { sift_agg_utc_zone(tzc.cast_mut()) } {
+        let is_tz = funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ;
+        let margin_hi = sift_plan_ir::agg2_time_bounds::trunc_margin_hi(is_tz, month, day, time);
+        sift_rs_tb_safe_intersect(
+            ti,
+            MIN_TIMESTAMP + margin_lo,
+            END_TIMESTAMP - 1 - if is_tz { USECS_PER_DAY } else { 0 },
+            true,
+        );
+        if ti.empty {
+            return Ok(Some(next));
+        }
+        let align = |v: &mut i64| -> Result<bool, SiftError> {
+            let Some((fl, nxt)) = tb_trunc_bucket(funcid, unit_d, tz_d, (month, day, time), margin_lo, margin_hi, *v)?
+            else {
+                return Ok(false);
+            };
+            *v = if fl == *v { fl } else { nxt };
+            Ok(true)
+        };
+        if (ti.has_lo && !align(&mut ti.lo)?) || (ti.has_hi && !align(&mut ti.hi)?) {
             return Ok(None);
         }
-        tz_d = c[2] as usize;
-        list_nth(args, 1)
-    } else {
-        return Ok(None);
-    };
-    let Some((unit_d, us)) = tb_text_const_cstring(list_first(args))? else {
-        return Ok(None);
-    };
-    let (mut month, mut day, mut time, mut margin_lo) = (0i32, 0i32, 0i64, 0i64);
-    // SAFETY: `us` is a NUL-terminated C string from `tb_text_const_cstring`.
-    let ok = unsafe { sift_rs_tb_trunc_unit(us, &mut month, &mut day, &mut time, &mut margin_lo) };
-    // SAFETY: `us` was allocated by `text_datum_get_cstring`.
-    unsafe { sift_host_free(us) };
-    if !ok {
-        return Ok(None);
+        if ti.has_lo && ti.has_hi && ti.lo >= ti.hi {
+            ti.empty = true;
+        }
+        Ok(Some(next))
     }
-    let is_tz = funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ;
-    let margin_hi = sift_plan_ir::agg2_time_bounds::trunc_margin_hi(is_tz, month, day, time);
-    sift_rs_tb_safe_intersect(
-        ti,
-        MIN_TIMESTAMP + margin_lo,
-        END_TIMESTAMP - 1 - if is_tz { USECS_PER_DAY } else { 0 },
-        true,
-    );
-    if ti.empty {
-        return Ok(Some(next));
-    }
-    let align = |v: &mut i64| -> Result<bool, SiftError> {
-        let Some((fl, nxt)) = tb_trunc_bucket(funcid, unit_d, tz_d, (month, day, time), margin_lo, margin_hi, *v)?
-        else {
-            return Ok(false);
-        };
-        *v = if fl == *v { fl } else { nxt };
-        Ok(true)
-    };
-    if (ti.has_lo && !align(&mut ti.lo)?) || (ti.has_hi && !align(&mut ti.hi)?) {
-        return Ok(None);
-    }
-    if ti.has_lo && ti.has_hi && ti.lo >= ti.hi {
-        ti.empty = true;
-    }
-    Ok(Some(next))
 }
 pub fn tb_ceil_datebin(db: &CSiftDateBin, bound: &mut i64) -> bool {
     let mut fl = 0i64;

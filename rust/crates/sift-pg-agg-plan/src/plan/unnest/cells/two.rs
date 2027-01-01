@@ -249,17 +249,16 @@ unsafe fn two_bin_atom(
         *val_out = 0.0;
         unwrap_num_cast(ni.ptrs[0].cast())?
     } else if ni.tag == TAG_OPEXPR {
-        if list_len(ni.ptrs[0].cast())? != 2 {
+        let args = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(ni.ptrs[0].cast()) };
+        let (2, Some(a0), Some(a1)) = (args.len(), args.get(0), args.get(1)) else {
             return Ok(false);
-        }
-        let a0 = list_first(ni.ptrs[0].cast())?;
-        let a1 = list_nth(ni.ptrs[0].cast(), 1)?;
-        let (vn, swapped) = if let Some(d) = two_const_double(a1)? {
+        };
+        let (vn, swapped) = if let Some(d) = two_const_double(Some(a1))? {
             *val_out = d;
-            (unwrap_num_cast(a0.cast())?, false)
-        } else if let Some(d) = two_const_double(a0)? {
+            (unwrap_num_cast(a0.as_ptr().cast())?, false)
+        } else if let Some(d) = two_const_double(Some(a0))? {
             *val_out = d;
-            (unwrap_num_cast(a1.cast())?, true)
+            (unwrap_num_cast(a1.as_ptr().cast())?, true)
         } else {
             return Ok(false);
         };

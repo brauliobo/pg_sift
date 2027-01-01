@@ -174,7 +174,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                         .cast()
             }
             3 => {
-                let value = two_const_double(a.root.cast())?;
+                let value = two_const_double(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(a.root.cast()) })?;
                 a.action = u64::from(value.is_some());
                 a.rows = value.unwrap_or_default();
             }

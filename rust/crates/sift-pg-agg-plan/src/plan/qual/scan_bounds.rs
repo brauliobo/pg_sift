@@ -249,18 +249,15 @@ pub unsafe extern "C" fn sift_agg_time_bound_of(
 }
 /* ---- Unnest planner rules shells ---- */
 /// The finite value of the numeric constant `n`, when a double holds it.
-pub fn two_const_double(n: *const sift_abi::PgNode) -> Result<Option<f64>, sift_host::SiftError> {
-    let n = sift_strip_relabel_const(n.cast_mut());
-    if n.is_null() || node_kind(n) != 2 {
+pub fn two_const_double(n: Option<PgRef<'_, pg_sys::Node>>) -> Result<Option<f64>, sift_host::SiftError> {
+    let Some(cn) = n.map(strip_relabel_node).and_then(PgRef::cast::<pg_sys::Const>) else {
+        return Ok(None);
+    };
+    if cn.constisnull() {
         return Ok(None);
     }
-    let mut c = [0u64; 4];
-    let _ = const_fields(n, c.as_mut_ptr().cast());
-    if c[0] != 0 {
-        return Ok(None);
-    }
-    let typ = c[1] as u32;
-    let val = c[2] as usize;
+    let typ = cn.consttype();
+    let val = cn.constvalue();
     let v = match typ {
         INT2OID => f64::from(val as i16),
         INT4OID => f64::from(val as i32),
@@ -271,9 +268,9 @@ pub fn two_const_double(n: *const sift_abi::PgNode) -> Result<Option<f64>, sift_
             return Ok(ok.then_some(exact));
         }
         FLOAT4OID => sift_f4_datum_wide(val),
-        FLOAT8OID => f64::from_bits(c[3]),
+        FLOAT8OID => f64::from_bits(const_int_value(cn)),
         NUMERICOID => {
-            let (mut ok_v, mut bits) = (c[2], 0);
+            let (mut ok_v, mut bits) = (val as u64, 0);
             // SAFETY: the value is that of a numeric constant, the results are locals.
             planner::call_host(|e| unsafe { planner::sift_pg_plan_datum_get_float8(&raw mut ok_v, &raw mut bits, e) })?;
             if ok_v == 0 {
@@ -359,15 +356,11 @@ pub unsafe fn table_elems_seed(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let r = &*rte;
-        if node_kind(r.base.cast()) != 1 {
+        let Some(var) = PgRef::<pg_sys::Node>::from_raw(r.base.cast()).and_then(PgRef::cast::<pg_sys::Var>) else {
             return Ok(false);
-        }
-        let mut vi = [0u64; 6];
-        let _ = var_fields(r.base.cast(), vi.as_mut_ptr().cast());
-        let varattno = vi[1] as i64 as i16;
-        let vartype = vi[3] as u32;
-        let mut pi = [0u64; 11];
-        let _ = agg_plan_seed_fields(p.cast(), pi.as_mut_ptr().cast());
+        };
+        let (varattno, vartype) = (var.varattno(), var.vartype());
+        let pi = agg_plan_seed_fields(&*p.cast::<CAggPlan>());
         let natts = pi[7] as i64;
         if varattno <= 0 || i64::from(varattno) > natts {
             return Ok(false);
@@ -389,7 +382,7 @@ pub unsafe fn table_elems_seed(
         if kind == 2 {
             let mut ncols = 0;
             for (c, (t, snode)) in sift_pg_base::pg::ast::list_iter_oid(r.types.cast())
-                .zip(sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(r.names.cast()))
+                .zip(PgListRef::<pg_sys::Node>::from_raw(r.names.cast()).iter())
                 .enumerate()
             {
                 if !sift_agg_table_elem_type(t) {
@@ -397,9 +390,9 @@ pub unsafe fn table_elems_seed(
                 }
                 xe.col_leaf[c] = -1;
                 xe.col_type[c] = t;
-                let sptr = crate::pg::node_ptr(string_value(snode));
-                let list = *names;
-                *names = planner::lappend_str(list.cast(), sptr.cast())?.cast();
+                let sval = snode.and_then(PgRef::cast::<pg_sys::String>).and_then(PgRef::sval).unwrap_or(c"");
+                let list = PgListRef::from_raw((*names).cast());
+                *names = planner::lappend_str(list, sval)?.cast();
                 ncols = (c + 1) as i32;
             }
             xe.ncols = ncols;
@@ -409,7 +402,7 @@ pub unsafe fn table_elems_seed(
             xe.col_type[0] = TEXTOID;
             xe.ncols = 1;
             let lbl = if r.r#fn == SAGG_E_OBJECT_KEYS { c"jsonb_object_keys" } else { c"value" };
-            *names = planner::lappend_str(ptr::null_mut(), lbl.as_ptr())?.cast();
+            *names = planner::lappend_str(PgListRef::NIL, lbl)?.cast();
             return Ok(true);
         }
         if kind == 5 {

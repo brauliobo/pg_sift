@@ -64,7 +64,6 @@ use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
-use sift_pg_agg_abi::vector::CSiftBytes;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg as pg_sys;
 unsafe extern "C" {
@@ -99,15 +98,6 @@ pub unsafe fn sift_f2_tid(tid: *const sift_abi::PgNode) -> u64 {
         let blk = (u32::from(words[0]) << 16) | u32::from(words[1]);
         let off = u64::from(words[2]);
         (u64::from(blk) << 16) | off
-    }
-}
-#[inline]
-pub unsafe fn sift_bytes_free(b: *mut sift_abi::PgNode) {
-    let bp = b.cast::<CSiftBytes>();
-    unsafe {
-        let bytes = &mut *bp;
-        sift_pg_base::guard::free_opt(bytes.buf);
-        *bytes = FromZeros::new_zeroed();
     }
 }
 #[inline]

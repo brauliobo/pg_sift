@@ -232,9 +232,9 @@ fn rw_ext_dispatch(
         },
         609 => {
             let (found, stride) = if c == 0 {
-                (1, date_trunc_unit(a_p)?)
+                (1, date_trunc_unit(unsafe { PgRef::from_raw(a_p.cast()) })?)
             } else {
-                let source = date_trunc_source(strip_zero_interval(a_p)?)?;
+                let source = date_trunc_source(unsafe { PgRef::from_raw(strip_zero_interval(a_p)?.cast()) })?;
                 (source.map_or(0, |(node, _)| crate::pg::p2u(node)), source.map(|(_, stride)| stride))
             };
             if let Some(stride) = stride {
