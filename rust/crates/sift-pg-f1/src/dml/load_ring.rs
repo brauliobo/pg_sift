@@ -193,15 +193,40 @@ impl CLoadRing {
         unsafe { opt_slice(self.slot_rows_ptr(idx), self.cap) }
     }
 }
-struct RingMapping {
+struct LoadMapping<H, P> {
     leader: NonNull<F1ParLeader>,
-    ring: NonNull<CLoadRing>,
-    _context: Rc<PgMemCtx<'static>>,
+    header: NonNull<H>,
+    parts: NonNull<[P]>,
 }
-impl RingMapping {
-    fn header(&self) -> &CLoadRing {
-        // SAFETY: successful setup maps the ring until finish consumes the leader.
-        unsafe { self.ring.as_ref() }
+impl<H, P> LoadMapping<H, P> {
+    /// # Safety
+    /// The worker must use this layout, with at least one H in bytes. H must accept zeroes and both types fit MAXALIGN.
+    unsafe fn setup(
+        worker: &core::ffi::CStr,
+        bytes: usize,
+        count: usize,
+        nw: c_int,
+    ) -> Result<Option<Self>, SiftError> {
+        crate::table::f2::pg::current_xid()?;
+        let ldr = crate::table::f2::pg::parallel_enter(false)?;
+        if !crate::table::f2::pg::parallel_setup(ldr, worker.as_ptr().cast_mut(), bytes, count * size_of::<P>(), nw)? {
+            return Ok(None);
+        }
+        // SAFETY: successful setup owns both DSM allocations until parallel_end.
+        unsafe {
+            let leader =
+                NonNull::new(ldr.cast::<F1ParLeader>()).ok_or_else(|| SiftError::invariant("missing leader"))?;
+            let header = NonNull::new(leader.as_ref().shared.cast::<H>())
+                .ok_or_else(|| SiftError::invariant("missing shared header"))?;
+            let parts = NonNull::new(leader.as_ref().parts.cast())
+                .ok_or_else(|| SiftError::invariant("missing shared results"))?;
+            header.as_ptr().write_bytes(0, 1);
+            Ok(Some(Self { leader, header, parts: NonNull::slice_from_raw_parts(parts, count) }))
+        }
+    }
+    fn header(&self) -> &H {
+        // SAFETY: setup initialized this header and finish consumes the mapping.
+        unsafe { self.header.as_ref() }
     }
     fn finish(self) -> Result<(), SiftError> {
         crate::table::f2::pg::parallel_wait(self.leader.as_ptr().cast())?;
@@ -209,7 +234,8 @@ impl RingMapping {
     }
 }
 pub(crate) struct LoadRingLeader {
-    mapping: RingMapping,
+    mapping: LoadMapping<CLoadRing, u64>,
+    _context: Rc<PgMemCtx<'static>>,
     pub participants: c_int,
     head: u64,
     tail: u64,
@@ -438,20 +464,16 @@ pub(crate) fn ring_start(
     // SAFETY: `cxt` is the owning load memory context.
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.mcxt().as_ptr()) };
     let start_res = (|| -> Result<Option<LoadRingLeader>, SiftError> {
-        crate::table::f2::pg::current_xid()?;
-        let ldr = crate::table::f2::pg::parallel_enter(false)?;
-        let setup_ok = crate::table::f2::pg::parallel_setup(
-            ldr,
-            c"sift_tbl_load_ring_worker".as_ptr().cast_mut(),
-            head + (ns as usize) * cap,
-            size_of::<u64>(),
-            nw,
-        )?;
-        if setup_ok {
-            // SAFETY: `parallel_setup` initialized `ldr->shared` with `head + ns * cap` bytes.
-            let (ring, rg) = unsafe {
-                let ring = (*ldr.cast::<F1ParLeader>()).shared.cast::<CLoadRing>();
-                (ring, &mut *ring)
+        // SAFETY: the ring worker expects a zeroed header, ns slots and ns row buffers.
+        let mapping = unsafe {
+            LoadMapping::<CLoadRing, u64>::setup(c"sift_tbl_load_ring_worker", head + ns as usize * cap, 1, nw)?
+        };
+        if let Some(mut mapping) = mapping {
+            let ldr = mapping.leader.as_ptr().cast();
+            // SAFETY: only this leader can access the header and slots before launch.
+            let rg = unsafe {
+                mapping.header.as_ptr().add(1).cast::<CLoadSlot>().write_bytes(0, ns as usize);
+                mapping.header.as_mut()
             };
             let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
             rg.common.fill(0);
@@ -461,27 +483,13 @@ pub(crate) fn ring_start(
             rg.nslots = ns;
             rg.cap = cap;
             rg.data_off = head;
-            for i in 0..(ns as usize) {
-                // SAFETY: slot `i < ns` lies inside the allocated DSM region.
-                let sl = unsafe { &*rg.slot_ptr(i) };
-                sl.claim.store(0, Ordering::Release);
-                sl.done.store(0, Ordering::Release);
-            }
             let launched = crate::table::f2::pg::launch_workers(ldr)?;
             if launched > 0 {
-                // SAFETY: the leader retains the mapping. Workers cannot claim slot zero until publication.
-                let rg = unsafe {
-                    let rg = &*ring;
-                    sift_pg_base::guard::write_slice(rg.slot_rows_ptr(0), rows_buf);
-                    rg
-                };
+                // SAFETY: workers cannot claim slot zero until publication.
+                unsafe { sift_pg_base::guard::write_slice(mapping.header().slot_rows_ptr(0), rows_buf) };
                 let rl = LoadRingLeader {
-                    mapping: RingMapping {
-                        leader: NonNull::new(ldr.cast())
-                            .ok_or_else(|| SiftError::invariant("missing parallel leader"))?,
-                        ring: NonNull::from(rg),
-                        _context: Rc::clone(cxt),
-                    },
+                    mapping,
+                    _context: Rc::clone(cxt),
                     participants: 1 + launched,
                     head: 0,
                     tail: 0,
@@ -536,24 +544,21 @@ pub(crate) fn par_run_groups(
         // SAFETY: `max_parallel_maintenance_workers` is a plain `c_int` GUC.
         let nw = (ng - 1).min(unsafe { max_parallel_maintenance_workers });
         let rowsz = r.uoff[r.units as usize];
-        crate::table::f2::pg::current_xid()?;
-        let ldr = crate::table::f2::pg::parallel_enter(false)?;
-        let setup_ok = crate::table::f2::pg::parallel_setup(
-            ldr,
-            c"sift_tbl_load_worker".as_ptr().cast_mut(),
-            size_of::<CLoadShared>() + rowsz,
-            ng as usize * size_of::<CSiftSegEntry>(),
-            nw,
-        )?;
-        if setup_ok {
-            // SAFETY: `parallel_setup` allocated `size_of::<CLoadShared>() + rowsz` in `ldr->shared`.
-            let (sh_ptr, results) = unsafe {
-                let leader = &*ldr.cast::<F1ParLeader>();
-                (leader.shared.cast::<CLoadShared>(), leader.parts.cast::<CSiftSegEntry>())
-            };
+        // SAFETY: the group worker reads the run followed by rows and writes one entry per group.
+        let mapping = unsafe {
+            LoadMapping::<CLoadShared, Cell<CSiftSegEntry>>::setup(
+                c"sift_tbl_load_worker",
+                size_of::<CLoadShared>() + rowsz,
+                segs.len(),
+                nw,
+            )?
+        };
+        if let Some(mapping) = mapping {
+            let ldr = mapping.leader.as_ptr().cast();
+            let sh_ptr = mapping.header.as_ptr();
             // SAFETY: before `parallel_launch`, the leader has exclusive access to `sh_ptr`.
             let sh_rows = unsafe {
-                sift_pg_base::guard::write_slice(results, &segs);
+                sift_pg_base::guard::write_slice(mapping.parts.as_ptr().cast::<CSiftSegEntry>(), &segs);
                 let sh = &mut *sh_ptr;
                 let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
                 sh.run = *r;
@@ -568,9 +573,8 @@ pub(crate) fn par_run_groups(
             };
             if crate::table::f2::pg::parallel_launch(ldr, c"sift_table".as_ptr().cast_mut(), rel_ptr, nw)? {
                 // SAFETY: setup allocated one initialized cell per group. Only its claimant writes it.
-                let cells: *const Cell<CSiftSegEntry> = results.cast();
-                let (shared, outputs) = unsafe { (&*sh_ptr, opt_slice(cells, segs.len())) };
-                take_shared_groups(shared, sh_rows, outputs, rel)?;
+                let outputs = unsafe { mapping.parts.as_ref() };
+                take_shared_groups(mapping.header(), sh_rows, outputs, rel)?;
                 crate::table::f2::pg::parallel_wait(ldr)?;
                 for (entry, result) in segs.iter_mut().zip(outputs) {
                     *entry = result.get();
