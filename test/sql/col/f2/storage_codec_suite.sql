@@ -440,6 +440,12 @@ SELECT f2_same('SELECT id FROM ev WHERE entity_id = 7 AND event_date >= date ''2
 -- The same on a table with no rows: the index is made, unkeyed and with no leaf for the documents (state flags 6: unkeyed and pending), and every answer is exact: a qual on the documents is the heap's.
 CREATE TABLE ev0 (id bigint, entity_id int, event_date date, data jsonb);
 CREATE INDEX ev0_idx ON ev0 USING sift_col (id, entity_id, event_date, data) WITH (key_order = 'auto');
+DO $$
+BEGIN
+	IF pg_index_column_has_property('ev0_idx'::regclass, 4, 'returnable') IS DISTINCT FROM false THEN
+		RAISE EXCEPTION 'a document without indexed leaves cannot be returned by the index';
+	END IF;
+END $$;
 SELECT reloptions FROM pg_class WHERE relname = 'ev0_idx';
 SELECT sift._test_f2_state_flags('ev0_idx') AS state_flags;
 SELECT count(*) AS rows_on_empty FROM ev0 WHERE data->>'a' = '3';

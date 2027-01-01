@@ -9,7 +9,7 @@ use crate::abi::pg_req::F1A_TAG_LIST as TAG_LIST;
 use crate::abi::pg_req::F1A_TAG_OPER_EXPR as TAG_OPER_EXPR;
 use crate::abi::pg_req::F1A_TAG_SAO_EXPR as TAG_SAO_EXPR;
 use crate::abi::pg_req::F1A_TAG_VAR as TAG_VAR;
-use crate::abi::pg_req::{RootCatalog, RootFormat, RootOptions};
+use crate::abi::pg_req::{RootCatalog, RootFormat};
 use crate::amscan::cost_ranges::sift_rs_col_amcostestimate;
 use crate::amscan::ordered::sift_col_ordered_type;
 use crate::amscan::pg_cost_paths::{CostEnv, cost_env, is_scope_journal_rel, node_inspect, scope_journal_managed};
@@ -20,7 +20,7 @@ use crate::keycols::list_has_str;
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{list_pair, opt_cstr, pstrdup};
 use crate::root::rel_cache::leaf_cache_entry;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_char;
 use core::ptr::{self, NonNull};
 use sift_abi::{HostPlannerInfo, HostRel};
 use sift_host::SiftError;
@@ -37,9 +37,8 @@ fn ordered_pair_mode(indexoid: u32, tuples: f64) -> Result<bool, SiftError> {
     unsafe {
         let irel = OpenRel::<IndexRel>::open(indexoid, LockMode::ACCESS_SHARE)?.locked_to_commit();
         let (ls, _, _, _) = leaf_cache_entry(&irel, None)?;
-        let rcr = pg_leaf!(RootOptions; i32s_0: 2, p0: irel.as_ptr()).try_run()?;
-        let first = rcr.p7.cast::<c_int>();
-        let (f1, f2) = (*first.add(1), *first.add(2));
+        let scan = crate::amscan::pg::col_rel_scan_info(&irel)?;
+        let (f1, f2) = (scan.first_leaf(1), scan.first_leaf(2));
         let ok = if !ls.is_null() && f1 >= 0 && f2 >= 0 {
             let s2 = &*ls.add(f2 as usize);
             s2.gord_gcol == f1 && s2.gord_grp_rows >= tuples.max(1.0) * 0.95 && s2.gord_compact_blocks <= 0.0

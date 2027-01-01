@@ -56,7 +56,7 @@ pub(crate) struct CostInput<'p> {
     pub rescan: f64,
     pub ls: &'p [SiftColLeafStatsC],
     pub z: Option<&'p SiftColZonesC>,
-    pub first: &'p [c_int],
+    pub first: Vec<c_int>,
     pub quals: Vec<CostQual<'p>>,
 }
 /// The planner's estimate of an index scan.

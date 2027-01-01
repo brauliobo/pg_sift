@@ -234,33 +234,36 @@ pub(crate) unsafe fn returns_str_pg(desc: &sift_abi::PgTupleDesc, a: c_int, nlea
     let (t, _, _, _) = unsafe { tdesc_attr(desc, a - 1, 0) };
     !json && nleaves == 1 && (t == TEXTOID || t == VARCHAROID || t == UUIDOID)
 }
+fn fast_return(def: &SiftColDef) -> bool {
+    matches!(
+        def.col_type,
+        SIFT_COLT_INT2
+            | SIFT_COLT_INT4
+            | SIFT_COLT_INT8
+            | SIFT_COLT_BOOL
+            | SIFT_COLT_DATE
+            | SIFT_COLT_TIMESTAMP
+            | SIFT_COLT_TIMESTAMPTZ
+            | SIFT_COLT_FLOAT4
+            | SIFT_COLT_FLOAT8
+    )
+}
 pub(crate) unsafe fn amcanreturn_pg_try(index: &HostRel, attno: c_int) -> Result<bool, SiftError> {
     unsafe {
-        let mut ans = false;
-        if !sift_index_known_out(index.as_ptr()) {
-            let info = col_rel_scan_info(index)?;
-            let a = attno as usize;
-            let def = &info.defs[info.first[a] as usize];
-            let (nl, is_name, is_ret) = (info.nleaves[a], info.name[a], info.ret[a]);
-            let no_path = def.path.is_null() || *def.path == 0;
-            if nl == 1 && !is_name && no_path && (def.flags & SIFT_COLD_LOSSY) == 0 {
-                ans = match def.col_type {
-                    SIFT_COLT_INT2
-                    | SIFT_COLT_INT4
-                    | SIFT_COLT_INT8
-                    | SIFT_COLT_BOOL
-                    | SIFT_COLT_DATE
-                    | SIFT_COLT_TIMESTAMP
-                    | SIFT_COLT_TIMESTAMPTZ
-                    | SIFT_COLT_FLOAT4
-                    | SIFT_COLT_FLOAT8 => true,
-                    SIFT_COLT_NUMERIC => def.store == SIFT_COLS_INT,
-                    SIFT_COLT_TEXT | SIFT_COLT_UUID => is_ret && def.store == SIFT_COLS_STR,
-                    _ => false,
-                };
-            }
+        if sift_index_known_out(index.as_ptr()) {
+            return Ok(false);
         }
-        Ok(ans)
+        let info = col_rel_scan_info(index)?;
+        let a = attno as usize;
+        let Some([def]) = info.leaves(a) else { return Ok(false) };
+        if info.name[a] || (!def.path.is_null() && *def.path != 0) || def.flags & SIFT_COLD_LOSSY != 0 {
+            return Ok(false);
+        }
+        Ok(match def.col_type {
+            SIFT_COLT_NUMERIC => def.store == SIFT_COLS_INT,
+            SIFT_COLT_TEXT | SIFT_COLT_UUID => info.ret[a] && def.store == SIFT_COLS_STR,
+            _ => fast_return(def),
+        })
     }
 }
 fn am_str_datum(def: &SiftColDef, v: &SiftColVecC, k: usize) -> Result<usize, SiftError> {
@@ -373,17 +376,8 @@ unsafe fn am_fast_init(scan: &HostIndexScan, so: &mut ColScanOpaqueC) -> Result<
                     continue;
                 }
                 let def = &*so.defs.add(*so.first.add(a as usize) as usize);
-                match def.col_type {
-                    SIFT_COLT_INT2
-                    | SIFT_COLT_INT4
-                    | SIFT_COLT_INT8
-                    | SIFT_COLT_BOOL
-                    | SIFT_COLT_DATE
-                    | SIFT_COLT_TIMESTAMP
-                    | SIFT_COLT_TIMESTAMPTZ
-                    | SIFT_COLT_FLOAT4
-                    | SIFT_COLT_FLOAT8 => {}
-                    _ => return Ok(()),
+                if !fast_return(def) {
+                    return Ok(());
                 }
                 let (_, _, byval, _) = tdesc_attr(desc, a - 1, 0);
                 if !byval {

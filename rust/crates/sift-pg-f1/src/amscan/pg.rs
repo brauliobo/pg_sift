@@ -97,6 +97,14 @@ pub(super) struct RelScanInfo<'a> {
     pub natts: c_int,
     pub rowkey: bool,
 }
+impl RelScanInfo<'_> {
+    pub(super) fn leaves(&self, att: usize) -> Option<&[SiftColDef]> {
+        self.defs.get(*self.first.get(att)? as usize..)?.get(..*self.nleaves.get(att)? as usize)
+    }
+    pub(super) fn first_leaf(&self, att: usize) -> c_int {
+        if self.leaves(att).is_some_and(|leaves| !leaves.is_empty()) { self.first[att] } else { -1 }
+    }
+}
 #[inline]
 pub(super) unsafe fn col_rel_scan_info(index: &HostRel) -> Result<RelScanInfo<'_>, SiftError> {
     unsafe {

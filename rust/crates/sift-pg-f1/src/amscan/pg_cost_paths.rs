@@ -331,6 +331,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract<'p>(
         out.nkeycolumns = index.nkeys as c_int;
         out.is_index_scan = info.scan;
         out.is_index_only = info.only;
+        let scan = crate::amscan::pg::col_rel_scan_info(&irel)?;
         if info.direction != 0 && !info.keys.as_ptr().is_null() {
             let mut pair = false;
             let mut first_expr = ptr::null_mut();
@@ -339,7 +340,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract<'p>(
                 first_expr = expr.map_or(ptr::null_mut(), |n| n.as_ptr());
                 pair = name.is_some_and(|name| name.to_bytes() == b"sift_ordered_pair_scan");
             }
-            let leaf = *options.p7.cast::<c_int>().add(1);
+            let leaf = scan.first_leaf(1);
             let pagg = options.p4.cast::<SiftCPaggSpecC>();
             out.is_ordered = true;
             out.ordered_whole =
@@ -353,10 +354,7 @@ pub(crate) unsafe fn sift_cpg_amcost_extract<'p>(
             };
             return Ok(out);
         }
-        let keys = index.nkeys + 1;
-        let first = palloc_cur(keys * size_of::<c_int>(), false)?.cast::<c_int>();
-        sift_pg_base::guard::copy_opt(options.p7.cast::<c_int>(), first, keys);
-        out.first = crate::guard::opt_slice(first, keys);
+        out.first = (0..=index.nkeys).map(|att| scan.first_leaf(att)).collect();
         let (stats, zones, _, _) = leaf_cache_entry(&irel, None)?;
         out.ls = crate::guard::opt_slice(stats, options.i32s_5.max(0) as usize);
         out.z = zones.cast::<SiftColZonesC>().as_ref();
