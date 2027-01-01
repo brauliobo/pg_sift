@@ -3,6 +3,8 @@ mod no_server;
 use sift_pg_base::guard::ErrorText;
 
 mod common;
+#[path = "common/frame.rs"]
+mod frame;
 #[cfg(feature = "host-pg")]
 #[path = "common/no_files.rs"]
 mod no_files;

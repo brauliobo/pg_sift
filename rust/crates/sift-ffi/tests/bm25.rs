@@ -98,6 +98,11 @@ extern "C" fn bm25a_ts_register_hooks(
 }
 
 #[unsafe(no_mangle)]
+extern "C" fn sift_bm25_raise_err(status: SiftStatus, _err: *const SiftErrBuf) -> ! {
+    panic!("the server would raise {status:?}")
+}
+
+#[unsafe(no_mangle)]
 extern "C" fn bm25_pg_lexize(_request: *mut c_void, _err: *mut SiftErrBuf) -> SiftStatus {
     SiftStatus::ErrUnsupported
 }
