@@ -21,7 +21,7 @@ use crate::index_access::build::ranges::ranges_check_unique;
 use crate::index_access::build::runs::{build_scan_left, build_stream_doc, end_segment, flush_page, spill};
 use crate::index_access::build::text::BuildText;
 use crate::index_access::doc::build_attr_layout;
-use crate::index_access::document::{Document, IndexedRow, KeyColumns};
+use crate::index_access::document::{BuildRow, Document, KeyColumns};
 use crate::index_access::host::build::{
     bm25a_build_heap_reltuples, bm25a_build_index_info_concurrent, bm25a_build_index_info_par_workers,
     bm25a_build_inv_create_try, bm25a_build_key_space, bm25a_build_par_divisor, bm25a_build_result_alloc_try,
@@ -277,7 +277,7 @@ fn build_cb_impl(
     bs: &mut BuildCtx<'_>,
     blk: u32,
     off: u16,
-    row: IndexedRow<'_>,
+    row: BuildRow<'_>,
     values: &[u64],
     isnull: &[bool],
     alive: bool,
