@@ -292,8 +292,7 @@ unsafe fn bind_payload_cb(
                 if cand.nn_check_cube >= 0 {
                     let read_rel = two_preagg_read_rel(cand, offer);
                     let read_slot = stored_slot(Some(rec), offer.g());
-                    let nulls = PreaggSection::new(read_rel, &*cand.pp)
-                        .null_dims(cand.nn_check_cube, read_slot)?;
+                    let nulls = PreaggSection::new(read_rel, &*cand.pp).null_dims(cand.nn_check_cube, read_slot)?;
                     if !nulls.is_some_and(|gn| gran_nulls_none_have_mask(&gn, ppr.hdr.flags, cand.nn_check_dim_mask)) {
                         if try_fn.is_some() {
                             ctx.gran_data_rejected = true;

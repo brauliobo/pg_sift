@@ -124,16 +124,6 @@ pub unsafe extern "C" fn sift_mem_init_slice(
     cls: i32,
     budget: usize,
 ) {
-    unsafe { t.write(tracker(name, cx, owns_cx, cls, budget)) };
-}
-
-unsafe fn tracker(
-    name: *const c_char,
-    cx: *mut sift_abi::HostMemCtx,
-    owns_cx: bool,
-    cls: i32,
-    budget: usize,
-) -> CMemTracker {
     let tracker = CMemTracker {
         name,
         root_cx: cx,
@@ -141,22 +131,15 @@ unsafe fn tracker(
         budget,
         soft_limit: (budget / 100) * SIFT_MEM_SOFT_PCT_SIZE,
         hard_limit: (budget / 100) * SIFT_MEM_HARD_PCT,
-        peak_bytes: 0,
-        checks: 0,
         sample_mask: 255,
-        sample_cnt: 0,
-        last_used: 0,
-        admitted_bytes: 0,
-        admit_denied: false,
         owns_cx,
-        parent: core::ptr::null_mut(),
-        base: 0,
+        ..Default::default()
     };
-    #[cfg(feature = "testing")]
     unsafe {
-        crate::crt::test::mem_leak::sift_memtrack_begin(&tracker)
-    };
-    tracker
+        t.write(tracker);
+        #[cfg(feature = "testing")]
+        crate::crt::test::mem_leak::sift_memtrack_begin(&*t);
+    }
 }
 
 pub unsafe fn maintenance_tracker(
@@ -164,7 +147,9 @@ pub unsafe fn maintenance_tracker(
     cx: &sift_abi::HostMemCtx,
     budget: usize,
 ) -> CMemTracker {
-    unsafe { tracker(name.as_ptr(), cx.as_ptr(), true, SIFT_BUDGET_MAINT_MEM, budget) }
+    let mut tracker = CMemTracker::default();
+    unsafe { sift_mem_init_sub(&mut tracker, name.as_ptr(), cx.as_ptr(), true, budget) };
+    tracker
 }
 #[derive(Debug)]
 pub struct SiftRsR3MemInitArgs {

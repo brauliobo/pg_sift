@@ -1,9 +1,3 @@
-use crate::abi::sift_types::CSiftPartSpec;
-use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
-use crate::f2::preagg::common::host_alloc_array;
-use crate::host::{sift_dv_mask64, sift_rowbuf_new};
-use sift_pg_base::zero::FromZeros;
-use sift_pg_sys::pg::pnstrdup;
 use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
 use super::super::dict::dict_enc_strings;
 use super::super::distinct::SiftDictEnc;
@@ -22,7 +16,13 @@ use crate::abi::consts::{
 };
 /// C-ABI mirror of `SiftCell` (`src/col/granule/granule.h`, 56 bytes).
 use crate::abi::sift_types::CSiftCell;
+use crate::abi::sift_types::CSiftPartSpec;
+use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
+use crate::f2::preagg::common::host_alloc_array;
 use crate::host::sift_cdi_walk_group;
+use crate::host::{sift_dv_mask64, sift_rowbuf_new};
+use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::pnstrdup;
 
 use crate::f2::consts::{SIFT_CENC_DICT_CODE, SIFT_CHUNK_GROUP_SHIFT};
 use crate::f2::preagg::api::delta_merge::sift_preagg_v2_subtract;

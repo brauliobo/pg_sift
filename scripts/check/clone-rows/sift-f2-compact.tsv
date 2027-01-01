@@ -64,15 +64,10 @@
 9	struct	CSiftTransformPart
 8	struct	CSiftTransformRun
 6	struct	CTransformColDigest
-12	struct	CTransformCorrection
 8	struct	CompactCut
 7	struct	CompactLineageDict
 6	struct	CompactLineageGran
 9	struct	CompactLineageSrc
-7	struct	CorrVal
-7	struct	GranuleXidSummary
-7	struct	HybFillChunk
-10	struct	LineageSrcInput
 5	struct	OutIdxEntry
 6	struct	RootDirSlices
 8	struct	SiftCompactCut

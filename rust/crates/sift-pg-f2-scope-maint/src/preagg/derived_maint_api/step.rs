@@ -463,8 +463,7 @@ pub(crate) unsafe fn sift_derived_refresh(
             }
             return false;
         }
-        let meta_buf =
-            crate::preagg::derived_run::sift_col_meta_read(index.as_ptr());
+        let meta_buf = crate::preagg::derived_run::sift_col_meta_read(index.as_ptr());
         let mut io_snap = [0u64; 32];
         let refresh_start = sift_host_derived_now_and_io(Some(&mut io_snap));
         let mut previous = SiftDerivedLedger::default();
@@ -485,12 +484,7 @@ pub(crate) unsafe fn sift_derived_refresh(
         let mut plan: *const c_void = ptr::null();
         let mut current = false;
         if populate && !base_rel.is_null() && !has_build_op && info.is_none() {
-            sift_derived_ledger_read(
-                index.as_ptr(),
-                ptr::from_ref(&meta_buf).cast(),
-                &mut previous,
-                true,
-            );
+            sift_derived_ledger_read(index.as_ptr(), ptr::from_ref(&meta_buf).cast(), &mut previous, true);
             if sift_derived_same_base(&build_ref.ledger.header, &previous.header)
                 && previous.header.derived_state == SIFT_DERIVED_READY
             {

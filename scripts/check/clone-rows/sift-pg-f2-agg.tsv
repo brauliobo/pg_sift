@@ -1,8 +1,9 @@
 12	block	batch_finish
 8	block	begin_granule
 9	block	bind_cubes
+13	block	sift_r3_rs_agg_scan_table_run
 11	block	try_combine_month_day_rs
-10	block	two_preagg_put_ext_keys
+14	block	two_preagg_put_ext_keys
 11	block	two_preagg_shared_dist_get
 1	const	AGG_REFUSE_DERIVED_SHAPE
 1	const	ASRC_ROWS
@@ -92,6 +93,7 @@
 2	fn	from_meta
 14	fn	get_or_open_lookup_cache
 8	fn	gran_tids
+8	fn	has_viable_stored
 3	fn	hist_span_days
 8	fn	install
 13	fn	int_dim_pred
@@ -127,14 +129,12 @@
 4	fn	pp_stat_add
 3	fn	pp_table_open
 3	fn	preagg_dv_current
-8	fn	prep_cell
 9	fn	ps_collect_varattnos
 11	fn	ps_pred_implied_by
 8	fn	push_front
 2	fn	rfl_eq
 6	fn	scan_slot_raising_cb
 5	fn	schema_zone_const_col_ok
-6	fn	set_valid_bit
 6	fn	sf_json_array_length
 6	fn	sf_json_array_length_raise
 6	fn	sf_json_exception_raise
@@ -194,13 +194,11 @@
 8	fn	sift_pg_map_two_finish_dead_lookup
 16	fn	sift_preagg_elem_patch_matches_group
 11	fn	sift_r3_pg_mcxt_create
-35	fn	sift_r3_rs_agg_scan_table_morsels
 12	fn	sift_r3_rs_f2agg_vet
 13	fn	sift_r3_rs_store_prefetch_morsel
-18	fn	sift_rs_derived_list_granule_current
 3	fn	spec_distinct
 4	fn	spec_int_keys_rs
-3	fn	spine_probe_begin
+4	fn	spine_probe_begin
 5	fn	stored_is_day_for_leaf_rs
 6	fn	table_fill_slice
 6	fn	table_set_bound
@@ -211,17 +209,13 @@
 12	fn	two
 6	fn	two_bt_eq
 6	fn	two_bvar
-43	fn	two_cd_filter_rs
+39	fn	two_cd_filter_rs
 14	fn	two_preagg_bind_jexpr_part
-55	fn	two_preagg_cell_accs_with_descs
-4	fn	two_preagg_jexpr_memo_clear
+51	fn	two_preagg_cell_accs_with_descs
 14	fn	two_preagg_lookup_init_mult
-8	fn	two_shared_dim_unref
-8	fn	two_shared_dist_unref
 8	fn	two_slot_set_datum
 8	fn	two_slot_set_str
 9	fn	win_before
-4	fn	write_key_val
 7	fn	zone_ordered_range
 38	struct	CAggCol
 6	struct	CAggDocCacheEntry
@@ -273,7 +267,6 @@
 1	text	a qual of the aggregate cannot be decided on the stored valu
 1	text	a qual of the aggregate cannot be decided on the stored valu
 1	text	aggregate scan requires a heap
-1	text	allocation size overflow
 1	text	array too long for its count
 1	text	missing JSON member name
 1	text	missing JSON member name
@@ -281,6 +274,8 @@
 1	text	missing JSON member name
 1	text	missing aggregate row identifiers
 1	text	missing bound distinct zone
+1	text	missing queued granule
+1	text	missing selection buffe
 1	text	missing store for aggregate stream
 1	text	missing store for aggregate stream
 1	text	missing tournament statistics

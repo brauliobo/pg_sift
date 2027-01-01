@@ -1,6 +1,6 @@
 11	block	build_str_codec
 10	block	cost_count_parts
-21	block	emit_subpart
+9	block	emit_subpart
 12	block	fold_col_runs
 8	block	format_prefix
 14	block	judge
@@ -204,8 +204,6 @@
 1	const	SIFT_TRANSFORM_VERSION_V2
 1	const	SIFT_TRIGRAM_MAX_BLOCKS
 1	const	SIFT_UNIQUE_LOCK_SLOTS
-1	const	SIFT_XFORM_CORR_PREAGG_ADD
-1	const	SIFT_XFORM_CORR_PREAGG_SUB
 1	const	SIFT_XFORM_F_EXACT_RUNS
 1	const	SIFT_XLOG_PD_APPEND
 1	const	SIFT_XLOG_VM_SET
@@ -233,6 +231,7 @@
 9	fn	agg_class
 5	fn	anchor_sane
 13	fn	append
+9	fn	build_lineage
 5	fn	bulk_run_end_inner
 19	fn	c_part_to_derived
 2	fn	card_lane
@@ -261,7 +260,7 @@
 3	fn	dvd_part_takes
 5	fn	edit_index_meta
 7	fn	element_view
-31	fn	emit_row_from_snap
+41	fn	emit_row_from_snap
 18	fn	empty_batch
 17	fn	encode_aos_cell
 3	fn	enter
@@ -272,7 +271,6 @@
 5	fn	fills_last_page
 2	fn	find
 3	fn	find_entry
-2	fn	finish_sink
 2	fn	fmt
 3	fn	from
 16	fn	from
@@ -295,9 +293,11 @@
 11	fn	kll_f2_index_with_col
 5	fn	l0_describe
 8	fn	leaf_type
+3	fn	lens
 3	fn	list_link
 3	fn	load_be64
 2	fn	locator
+9	fn	lookup_fast
 3	fn	lowest_class
 6	fn	mark_swept
 12	fn	merge_rows
@@ -316,8 +316,7 @@
 7	fn	part_buf_append
 5	fn	part_buf_free
 8	fn	part_buf_reserve_cur
-12	fn	part_open_try
-9	fn	part_pd_head
+8	fn	part_pd_head
 1	fn	partentry_disk_tail_blk
 22	fn	pdel_has
 3	fn	pdel_may_hit
@@ -339,16 +338,15 @@
 5	fn	push_free_run_step
 4	fn	put
 3	fn	put_dels
-9	fn	queue_refresh_inner
 3	fn	range_width_u32
 3	fn	range_width_u64
 8	fn	ranges_mut
 9	fn	raw_dict_intern
-4	fn	rcache_bytes_cb
-4	fn	rcache_evict_one_cb
+6	fn	rcache_bytes_cb
 7	fn	read_key
 3	fn	read_raw_page
 5	fn	read_root
+4	fn	read_sec
 7	fn	read_tail_page_inner
 5	fn	refine
 15	fn	refuse_int
@@ -378,13 +376,13 @@
 20	fn	sift_col_delta_chain_append
 10	fn	sift_col_delta_chain_read_pruned
 11	fn	sift_col_meta_init_fork
-13	fn	sift_compact_adopt_part_dicts
-18	fn	sift_compact_plan_cut
+6	fn	sift_compact_candidates
+16	fn	sift_compact_plan_cut
+16	fn	sift_compact_plan_rewrites_cut
 6	fn	sift_daymask_verify
-15	fn	sift_del_locate
+16	fn	sift_del_bulk_range
 14	fn	sift_derived_proj_spec
 11	fn	sift_dv_dirty_granules
-12	fn	sift_dv_image_read
 13	fn	sift_dv_read_stream
 15	fn	sift_dvd_deserialize_packed
 3	fn	sift_f2_entry_meets_time
@@ -398,6 +396,7 @@
 16	fn	sift_f2_journal_unaffected
 9	fn	sift_f2_jsonb_float8_paths_bounded
 9	fn	sift_f2_jsonb_paths_exact
+14	fn	sift_f2_maint_wake
 13	fn	sift_f2_par_plan_stream
 16	fn	sift_f2_part_cfilt
 9	fn	sift_f2_pin_daymask
@@ -429,12 +428,13 @@
 8	fn	sift_l0_slab_rows
 4	fn	sift_lookup_raw_skip_granule
 3	fn	sift_manifest_batch_publish
+7	fn	sift_manifest_read_parts
 4	fn	sift_part_has_time
 8	fn	sift_part_inserts_visible
 12	fn	sift_part_key_marks
-10	fn	sift_part_read_granule_into
 2	fn	sift_part_read_section_prefix
 2	fn	sift_part_seal_due
+3	fn	sift_part_section_length
 8	fn	sift_part_try_seal
 4	fn	sift_part_view_section
 7	fn	sift_part_write
@@ -459,14 +459,11 @@
 8	fn	sift_rs_frames_ints_sel
 15	fn	sift_rs_granule_f8
 10	fn	sift_rs_granule_point_f8
-32	fn	sift_rs_lineage_build_from_inputs
+25	fn	sift_rs_lineage_build_from_inputs
 15	fn	sift_rs_lookup_raw_decode_api
 4	fn	sift_rs_plan_cache_on_context_deleted
 6	fn	sift_rs_plan_cache_replace_card
 14	fn	sift_rs_plan_cache_retire
-8	fn	sift_rs_rcache_bytes
-8	fn	sift_rs_rcache_evict_one
-14	fn	sift_rs_rcache_lookup_fast
 17	fn	sift_rs_scope_build_member_router
 9	fn	sift_rs_scope_layout
 10	fn	sift_rs_scope_route_member
@@ -478,10 +475,8 @@
 3	fn	sift_store_mvcc
 10	fn	sift_tier_obj_parse_header
 9	fn	sift_tier_obj_parse_tail
-16	fn	sift_tier_release_extents
-15	fn	sift_transform_move_event
-12	fn	sift_transform_part_blocks
-6	fn	sift_transform_root_free
+8	fn	sift_transform_encode_inline
+6	fn	sift_transform_event_free
 2	fn	sift_vis_part_inserts_settled
 3	fn	sift_vm_dirty_overlaps_bloom
 4	fn	slab_error
@@ -521,6 +516,7 @@
 10	fn	why_to_u8
 4	fn	window_forget
 26	fn	wire_layout_buf
+8	fn	with_cache
 27	fn	with_cached_section
 4	fn	with_victim
 16	fn	zone_admits
@@ -528,15 +524,12 @@
 1	sql	Set hot_standby_feedback = on, or keep sift.standby_conflict
 5	struct	AnchorMemo
 10	struct	CCdAnchor
-15	struct	CCompactChain
-9	struct	CCompactGroup
 6	struct	CDerivedBase
 33	struct	CDerivedListHdr
 5	struct	CDerivedListStamps
 10	struct	CDerivedLookupEntry
 7	struct	CDerivedPredicate
 12	struct	CDiffEnv
-6	struct	CDvStream
 14	struct	CF2Batch
 8	struct	CF2Bound
 7	struct	CF2Unit
@@ -581,8 +574,6 @@
 9	struct	CSiftDaymask
 8	struct	CSiftDeltaPart
 6	struct	CSiftDeltaReader
-10	struct	CSiftDv
-10	struct	CSiftDvGran
 11	struct	CSiftF2ExtBatch
 23	struct	CSiftF2GranOffer
 5	struct	CSiftF2PinSlot
@@ -597,7 +588,6 @@
 7	struct	CSiftPartBulkWriter
 16	struct	CSiftPreaggQual
 5	struct	CSiftPromoPrefix
-8	struct	CSiftRefreshPolicy
 5	struct	CSiftScopeListEnum
 12	struct	CSiftScopeListMeasure
 9	struct	CSiftScopeMapMeasure
@@ -612,12 +602,10 @@
 13	struct	CSiftVisF2Guard
 6	struct	CSiftXlVmClear
 9	struct	CSkipColDesc
-5	struct	CSlabDue
 8	struct	CStrArena
 16	struct	CTail
 22	struct	CTailRelSnap
 14	struct	CTierPartRef
-16	struct	CVacuumMaintRequest
 5	struct	CachedBlock
 24	struct	ColumnProjection
 5	struct	CombArenaC
@@ -703,7 +691,6 @@
 14	struct	SiftTierPartRefC
 11	struct	SiftTierPartSrcC
 5	struct	SiftTierSrcC
-10	struct	SiftTtlPlanC
 20	struct	StorageAccess
 28	struct	StorageMetadata
 25	struct	StoreLayout
@@ -769,7 +756,6 @@
 1	text	The absent inline summary has a nonzero offset.
 1	text	The allocator has no free extent of class %.
 1	text	The chain of metadata slabs loops.
-1	text	The deletion vector % is damaged: %.
 1	text	The deletion vector % is damaged: %.
 1	text	The deletion vector at block % claims % bytes in % blocks.
 1	text	The derived link ledger anchor is invalid.
@@ -891,6 +877,7 @@
 1	text	missing granule buffe
 1	text	missing granule buffe
 1	text	missing granule buffe
+1	text	missing remapped granule
 1	text	missing sealed paths cx
 1	text	missing stage for column delta restore
 1	text	missing store part pin

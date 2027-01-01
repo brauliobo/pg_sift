@@ -123,7 +123,7 @@
 5	fn	sift_rs_util_reindex_end
 8	fn	sift_rs_util_reindex_remove
 6	fn	sift_rs_util_reindex_track
-25	fn	sift_tbl_cd_fo_prepare
+21	fn	sift_tbl_cd_fo_prepare
 8	fn	sift_tbl_f2_scan_analyze_next_block
 8	fn	sift_tbl_f2_scan_getnextslot
 4	fn	sift_tbl_vm_orphan_clear
@@ -176,7 +176,6 @@
 14	struct	CSiftF2ColMap
 8	struct	CSiftF2F2Bound
 7	struct	CSiftF2Loc
-7	struct	CSiftF2PackedTry
 12	struct	CSiftFsmStats
 7	struct	CSiftLruHold
 39	struct	CSiftManifestEdit

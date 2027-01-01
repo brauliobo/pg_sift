@@ -243,14 +243,8 @@ pub(super) fn populate_index(
     }
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            let _ = sift_derived_refresh(
-                &*heap,
-                &*index,
-                ptr::from_ref(base).cast(),
-                sync,
-                info.as_ref(),
-                ptr::null_mut(),
-            );
+            let _ =
+                sift_derived_refresh(&*heap, &*index, ptr::from_ref(base).cast(), sync, info.as_ref(), ptr::null_mut());
             crate::host::sift_fsm_meta_pool_drain(&*index);
             crate::host::sift_fsm_mark_clean_init(&*index);
             let _ = crate::host::sift_fsm_tail_shrink(&*index, false);
