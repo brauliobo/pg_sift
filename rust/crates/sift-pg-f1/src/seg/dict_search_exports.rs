@@ -17,6 +17,8 @@ use crate::table::col::dict_ser::sift_cdict_tsig;
 use crate::table::views::CDictView;
 use core::ffi::c_int;
 use core::ptr;
+#[cfg(feature = "testing")]
+use sift_abi::bits::mask_words;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes_seeded;
@@ -234,7 +236,7 @@ pub(crate) fn dict_tsig(seg: Segment<'_>, col: c_int, needle: &[u8]) -> Result<O
     }
     let Some(mut lr) = dict_look(seg, col)?.filter(|lr| lr.sig_at != 0) else { return Ok(None) };
     let n = lr.n;
-    let mut lut = vec![0u64; crate::seg::net::col_nwords(n).max(8)];
+    let mut lut = vec![0u64; mask_words(n as usize).max(8)];
     let c = SiftColValueC {
         v: needle.as_ptr() as usize,
         len: needle.len() as u32,

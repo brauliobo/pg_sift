@@ -28,6 +28,7 @@ use core::cell::Cell;
 use core::ffi::c_int;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
+use sift_abi::bits::mask_words;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -547,7 +548,7 @@ pub(crate) fn cseg_live(seg: Segment<'_>, u: u32, bits: &mut [u64]) -> Result<()
     }
     let r = &seg.units()[u as usize];
     let n = r.nrows;
-    let nw = crate::seg::net::col_nwords(n);
+    let nw = mask_words(n as usize);
     let sl = &mut bits[..nw];
     if unit_stored_dirty(seg, u)? {
         // SAFETY: `seg` is open and `bits` has at least `nw` words.

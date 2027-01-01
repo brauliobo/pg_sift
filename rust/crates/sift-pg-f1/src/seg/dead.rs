@@ -9,6 +9,7 @@ use crate::seg::segment::Segment;
 use core::cell::RefCell;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::bits::mask_words;
 use sift_host::SiftError;
 use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -187,7 +188,7 @@ impl<'a> SegmentDeadRows<'a> {
         }
         let unit = &seg.units()[u as usize];
         let n = unit.nrows as usize;
-        let mut live = vec![0; crate::seg::net::col_nwords(unit.nrows).max(8)];
+        let mut live = vec![0; mask_words(unit.nrows as usize).max(8)];
         cseg_live(seg, u, &mut live)?;
         let ords: Vec<_> = dead_ordinals(&live, n).collect();
         let dst = self.append(ords.len())?;

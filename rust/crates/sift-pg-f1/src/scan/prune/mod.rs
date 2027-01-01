@@ -1,5 +1,5 @@
 use crate::abi::src::SiftColSourceC;
-use crate::abi::ws::{allocset_create, col_nwords, cseg_zone_try, sift_r3_mcxt_reset};
+use crate::abi::ws::{allocset_create, cseg_zone_try, sift_r3_mcxt_reset};
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::core::SiftCZoneC;
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
@@ -21,6 +21,7 @@ use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::SiftColValueC;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::bits::mask_words;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR};
 use sift_host::SiftError;
 
@@ -400,7 +401,7 @@ unsafe fn prune_zone(
 ) -> Result<(), SiftError> {
     unsafe {
         let nsb = seg.nsb;
-        let nw = col_nwords(nsb as usize);
+        let nw = mask_words(nsb as usize);
         prune_preds(src, seg, crate::guard::opt_slice(z.preds, z.npreds.max(0) as usize), keep, pr, false)?;
         if z.any {
             let mut any = vec![0u64; nw];

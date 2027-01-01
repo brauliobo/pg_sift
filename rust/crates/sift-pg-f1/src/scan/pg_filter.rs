@@ -24,6 +24,7 @@ use crate::table::col::runs::sift_crun_entries;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::bits::mask_words;
 use sift_abi::col::SIFT_COLS_INT;
 use sift_codec::CcChunk;
 use sift_f1_store::chunk::Chunk;
@@ -391,7 +392,7 @@ impl ScanUnit<'_> {
             cur.clean = br.ndead == 0;
             if !cur.clean {
                 let nw = cur.v.nrows.div_ceil(64) as usize;
-                let alloc_nw = crate::abi::ws::col_nwords(cur.v.nrows as usize).max(1);
+                let alloc_nw = mask_words(cur.v.nrows as usize).max(1);
                 let live_raw = host_out(ptr::null_mut(), |output, err| {
                     sift_cpg_palloc(ptr::null_mut(), alloc_nw * size_of::<u64>(), true, output, err)
                 })?;

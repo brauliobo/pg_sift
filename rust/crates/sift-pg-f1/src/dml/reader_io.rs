@@ -1,5 +1,5 @@
 use crate::abi::consts::{MAX_ALLOC_SIZE, SCV_CODE, SCV_I32, SCV_I64, SIFT_PAGEMASK_WORDS};
-use crate::abi::ws::{SiftSrcBufC, SiftSrcDictC, SiftSrcSelC, SiftSrcUnitC, SiftSrcVecC, col_nwords};
+use crate::abi::ws::{SiftSrcBufC, SiftSrcDictC, SiftSrcSelC, SiftSrcUnitC, SiftSrcVecC};
 use crate::core::store_card::SiftSrcStatsC;
 use crate::dml::aux_bulk::path_stats_rs;
 use crate::dml::c_prims::mcxt_reset;
@@ -25,6 +25,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::HostRel;
+use sift_abi::bits::mask_words;
 use sift_abi::handles::{SiftColValue, SiftFilter, SiftSrcLayout, SiftSrcPrune, SiftSrcUnit};
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID};
 use sift_f1_store::ws_abi_types::SiftAggGranCountsC;
@@ -167,7 +168,7 @@ fn prep_src_buf<'a, 'b>(
         *buf = Some(LeafBuffer {
             data: cx.zeroed_slice(cap)?,
             nulls: cx.zeroed_slice(cap)?,
-            overflow: cx.zeroed_slice(col_nwords(cap))?,
+            overflow: cx.zeroed_slice(mask_words(cap))?,
         });
     }
     buf.as_mut().ok_or_else(|| SiftError::invariant("missing reader buffer"))

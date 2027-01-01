@@ -7,6 +7,7 @@ use crate::seg::core::{cseg_live, cseg_unit_view, unit_dirty};
 use crate::seg::seg_corrupt;
 use crate::seg::segment::Segment;
 use crate::seg::zone_prune::leaf_zones;
+use sift_abi::bits::mask_words;
 
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
@@ -25,7 +26,7 @@ pub(crate) unsafe fn find_live(
     let cap = (keys.len().min(SIFT_COL_UNIT_MAX_ROWS as usize)).max(1);
     let mut rows = vec![0u32; cap];
     let mut at = vec![0u64; cap];
-    let mut live = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+    let mut live = vec![0u64; mask_words(SIFT_COL_UNIT_MAX_ROWS as usize)];
     for u in 0..seg.nsb {
         let mut v = SiftCUnitViewC::default();
         let nl = unsafe { unit_live_rows(seg, u, keys, idx, &mut rows, &mut at, &mut live, &mut v)? };
@@ -79,7 +80,7 @@ pub(crate) unsafe fn reap_overflow(
             let b = sift_cbatch_create(cx, seg.schema);
             let ncols = seg.columns().len();
             let sbdir = seg.units();
-            let mut live = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+            let mut live = vec![0u64; mask_words(SIFT_COL_UNIT_MAX_ROWS as usize)];
             let mut gone = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
             let mut removed = 0i64;
             for (u_idx, r) in sbdir.iter().enumerate() {
@@ -129,7 +130,7 @@ pub(crate) unsafe fn bulkdelete(
         let scope = (seg.entry.flags & SIFT_SEG_SCOPE) != 0;
         let sbdir = seg.units();
         let max_rows = sbdir.iter().map(|r| r.nrows).max().unwrap_or(0).min(SIFT_COL_UNIT_MAX_ROWS) as usize;
-        let live_words = crate::seg::net::col_nwords(max_rows as u32);
+        let live_words = mask_words((max_rows as u32) as usize);
         let total = 2 * max_rows + live_words;
         let memory = McxtRef::from_raw(core::ptr::null_mut());
         let mut scratch = memory.zeroed_slice::<u64>(total)?;
@@ -167,7 +168,7 @@ pub(crate) unsafe fn bulkdelete(
 }
 pub(crate) fn clear_rows(seg: Segment<'_>, u: u32, rows: &[u32]) -> Result<i64, SiftError> {
     let r = &seg.units()[u as usize];
-    let mut live = vec![0u64; crate::seg::net::col_nwords(r.nrows).max(8)];
+    let mut live = vec![0u64; mask_words(r.nrows as usize).max(8)];
     let mut dead: Vec<u64> = Vec::with_capacity(rows.len());
     cseg_live(seg, u, &mut live)?;
     for &row in rows {

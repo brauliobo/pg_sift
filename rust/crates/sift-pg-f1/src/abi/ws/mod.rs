@@ -43,10 +43,6 @@ pub use sift_pg_core::sys::root::col::abi::SIFT_COLW_NONE;
 pub use sift_pg_core::sys::root::col::abi::SIFT_COLW_NONNULL;
 pub use sift_pg_core::sys::root::col::abi::SIFT_COLW_SHAPE;
 #[inline]
-pub const fn col_nwords(n: usize) -> usize {
-    n.div_ceil(512) * 8
-}
-#[inline]
 pub const fn col_ovf_bit(i: c_int) -> u32 {
     if i >= 31 { 1u32 << 31 } else { 1u32 << (i as u32) }
 }

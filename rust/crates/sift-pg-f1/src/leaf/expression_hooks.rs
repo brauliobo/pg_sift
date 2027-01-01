@@ -12,6 +12,7 @@ use crate::leaf::predicate_hooks::*;
 use crate::leaf::reader_hooks::{index_meta_copy_try, shape_alternatives, shape_test_try};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::bits::RowMask;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub(crate) unsafe fn lane_entry_rs(p: &SiftColPredC, out: &mut SiftSrcPruneC) -> Result<bool, SiftError> {
@@ -316,26 +317,18 @@ pub(crate) unsafe fn src_bridge_unit_try(s: &mut SiftF1SrcC) -> Result<bool, sif
 pub(crate) unsafe fn src_filter_key_try(
     s: &mut SiftF1SrcC,
     t: *const SiftF1TypeTestC,
-    bits: *mut u64,
+    bits: &mut RowMask<'_>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let mask = sift_pg_base::guard::opt_slice_mut(bits, crate::engine::pg::src_docs::nwords(s.unit.nrow));
-            crate::engine::pg::src_jsonb::sift_f1_src_filter_key(s, &*t, mask)
-        })
-    }
+    unsafe { sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_jsonb::sift_f1_src_filter_key(s, &*t, bits)) }
 }
 pub(crate) unsafe fn src_filter_types_try(
     s: &mut SiftF1SrcC,
     l: *const SiftSrcLeafC,
     types: u32,
-    bits: *mut u64,
+    bits: &mut RowMask<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let mask = sift_pg_base::guard::opt_slice_mut(bits, crate::engine::pg::src_docs::nwords(s.unit.nrow));
-            crate::engine::pg::src_docs::sift_f1_src_filter_types(s, &*l, types, mask)
-        })
+        sift_pg_base::pg::pg_try_call(|| crate::engine::pg::src_docs::sift_f1_src_filter_types(s, &*l, types, bits))
     }
 }
 pub(crate) unsafe fn src_text_pass_try(s: &mut SiftF1SrcC) -> Result<bool, sift_host::SiftError> {

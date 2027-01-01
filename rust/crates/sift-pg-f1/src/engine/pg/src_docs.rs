@@ -20,6 +20,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 pub(crate) use sift_abi::agg::SIFT_VEC_LEN;
+use sift_abi::bits::{RowMask, mask_words};
 use sift_abi::ffi::CItemPointerData;
 pub(crate) use sift_abi::pg::{BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID};
 use sift_host::SiftError;
@@ -199,7 +200,12 @@ unsafe fn heap_types(s: &mut SiftF1SrcC, l: &SiftSrcLeafC, bits: &mut [u64], tag
         fetch_types(s, l, &rows[..k], bits, tags)
     }
 }
-pub unsafe fn sift_f1_src_filter_types(s: &mut SiftF1SrcC, l: &SiftSrcLeafC, types: u32, bits: &mut [u64]) -> bool {
+pub unsafe fn sift_f1_src_filter_types(
+    s: &mut SiftF1SrcC,
+    l: &SiftSrcLeafC,
+    types: u32,
+    bits: &mut RowMask<'_>,
+) -> bool {
     let mut out = false;
     unsafe {
         pg_global::result(|| {
@@ -229,7 +235,7 @@ pub unsafe fn sift_f1_src_read_types(s: &mut SiftF1SrcC, i: c_int) {
             s.jtag[i as usize] = jtag;
             let tags = opt_slice_mut(jtag, s.unit.nrow as usize);
             let jl = &*s.jleaf[i as usize];
-            let mut bits = vec![0u64; nw + 8];
+            let mut bits = vec![0u64; mask_words(s.unit.nrow as usize)];
             for (t, &mask) in SIFT_SRC_JT_MASKS.iter().enumerate() {
                 bits[..nw].copy_from_slice(opt_slice(s.bits, nw));
                 let rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: jl.id, u32s_0: mask, p3: bits.as_mut_ptr()).try_run()?;

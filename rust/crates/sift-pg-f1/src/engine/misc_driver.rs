@@ -15,6 +15,7 @@ use core::ptr;
 use sift_abi::agg::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_DATUM, SVEC_F64, SVEC_STRVIEW,
 };
+use sift_abi::bits::mask_words;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -433,7 +434,7 @@ pub(crate) unsafe fn sift_rs_f1_src_vet(
             }
         }
         let s_sl = opt_slice_mut(s_mask, words);
-        let uwords = crate::abi::ws::col_nwords(unit_nrow.max(0) as usize);
+        let uwords = mask_words(unit_nrow.max(0) as usize);
         let mut bits = vec![0u64; uwords.max(1)];
         let vf = vet_from.max(0) as usize;
         let ords_sl = opt_slice(ords, nu.saturating_sub(vf));

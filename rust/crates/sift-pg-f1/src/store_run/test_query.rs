@@ -23,6 +23,7 @@ use crate::table::col::dict::{SiftColDictC, SiftColValueC};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::HostColSource;
+use sift_abi::bits::mask_words;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_UUID};
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
@@ -303,7 +304,7 @@ pub unsafe fn sift_rs_test_col_types(
         let mut unit = SiftColUnitC::default();
         while next_unit(src, &mut unit, cb)? {
             let mut sel = SiftColSelC::default();
-            let nwords = crate::abi::ws::col_nwords(unit.nrows as usize);
+            let nwords = mask_words(unit.nrows as usize);
             let mut ovf = vec![0u64; nwords.max(1)];
             let (mut known, mut dummy) = (false, false);
             (sift_pg_base::host_result!(sift_rs_col_sel_all(&unit, &mut sel)))?;

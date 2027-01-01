@@ -23,6 +23,7 @@ use crate::store_run::member::sift_rs_f1_member_value_leaf;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::bits::{RowMask, mask_words};
 use sift_abi::handles::SiftFilter;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -104,7 +105,11 @@ unsafe fn test_documents(
         Ok(())
     }
 }
-unsafe fn src_filter_key_impl(s: &mut SiftF1SrcC, t: &SiftF1TypeTestC, bits: &mut [u64]) -> Result<bool, SiftError> {
+unsafe fn src_filter_key_impl(
+    s: &mut SiftF1SrcC,
+    t: &SiftF1TypeTestC,
+    bits: &mut RowMask<'_>,
+) -> Result<bool, SiftError> {
     unsafe {
         let l = &*(*s.lay).leaf.add(t.leaf as usize);
         let nw = nwords(s.unit.nrow);
@@ -134,7 +139,7 @@ unsafe fn src_filter_key_impl(s: &mut SiftF1SrcC, t: &SiftF1TypeTestC, bits: &mu
         res
     }
 }
-pub unsafe fn sift_f1_src_filter_key(s: &mut SiftF1SrcC, t: &SiftF1TypeTestC, bits: &mut [u64]) -> bool {
+pub unsafe fn sift_f1_src_filter_key(s: &mut SiftF1SrcC, t: &SiftF1TypeTestC, bits: &mut RowMask<'_>) -> bool {
     let mut out = false;
     unsafe {
         pg_global::result(|| {
@@ -155,9 +160,11 @@ pub unsafe fn sift_f1_src_read_presence(s: &mut SiftF1SrcC, i: c_int) {
                 key: true,
                 rootless: s.jrootless[idx],
             };
-            let mut has = vec![0u64; nw + 8];
+            let rows = s.unit.nrow as usize;
+            let mut has = vec![0u64; mask_words(rows)];
             has[..nw].copy_from_slice(opt_slice(s.bits, nw));
-            let _ = src_filter_key_impl(s, &t, &mut has)?;
+            let mut mask = RowMask::new(&mut has, rows).ok_or_else(|| SiftError::invariant("short row mask"))?;
+            let _ = src_filter_key_impl(s, &t, &mut mask)?;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.unit_cx);
             let jt = palloc_cur(s.unit.nrow.max(1) as usize, false);
             drop(_old_mcxt);

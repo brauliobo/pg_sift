@@ -50,6 +50,7 @@ use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::bits::mask_words;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -67,7 +68,7 @@ impl F1Source<'_> {
     }
 }
 fn checked_words<T>(bits: &mut [T], rows: u32) -> Result<&mut [T], SiftError> {
-    bits.get_mut(..crate::seg::net::col_nwords(rows)).ok_or_else(|| SiftError::invariant("short bitmap"))
+    bits.get_mut(..mask_words(rows as usize)).ok_or_else(|| SiftError::invariant("short bitmap"))
 }
 fn selection_words<'a, T>(bits: &'a mut [T], sel: &SiftSrcSelC, unit: &SiftColUnitC) -> Result<&'a mut [T], SiftError> {
     let rows = if sel.compact { sel.sel.count } else { sel.nrow.max(unit.nrows) };

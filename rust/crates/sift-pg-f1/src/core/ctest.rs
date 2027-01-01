@@ -9,6 +9,7 @@ use crate::table::host_helpers::host_alloc;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::bits::mask_words;
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_abi::col::{
     SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_SUFFIX,
@@ -24,10 +25,6 @@ pub(crate) use crate::consts::{COL_TEST_NOT_SET, COL_TEST_SET};
 pub(crate) const COL_TEST_STRS: u32 = sift_col_api::ColTestKind::Strs as u32;
 const SIFT_CSTRSET_MIN: usize = 8;
 pub use sift_pg_col::host::types::{SiftCStrSetC, SiftCTestC, SiftColPredC};
-#[inline]
-pub(crate) const fn col_nwords(n: u32) -> usize {
-    (n as usize).div_ceil(512) * 8
-}
 #[inline]
 fn set_has(t: &SiftCTestC, k: i64) -> bool {
     if t.set.is_null() || t.nset == 0 {
@@ -272,7 +269,7 @@ pub unsafe extern "C" fn sift_ctest_make(
             tr.pred = p;
             let dn = (*dict).n;
             let lut = if (pr.op as u32) != SIFT_COL_CMP_EQ && (pr.op as u32) != SIFT_COL_CMP_NE {
-                host_alloc(ptr::null_mut(), col_nwords(dn) * size_of::<u64>(), 8, true).cast::<u64>()
+                host_alloc(ptr::null_mut(), mask_words(dn as usize) * size_of::<u64>(), 8, true).cast::<u64>()
             } else {
                 ptr::null_mut()
             };
@@ -304,7 +301,7 @@ pub unsafe extern "C" fn sift_ctest_make(
                 } else if tr.kind == COL_TEST_SET || tr.kind == COL_TEST_NOT_SET {
                     let negate = tr.kind == COL_TEST_NOT_SET;
                     sift_pg_base::zero::zero_slice(t, 1);
-                    let luts = crate::guard::opt_slice_mut(lut, col_nwords(dn));
+                    let luts = crate::guard::opt_slice_mut(lut, mask_words(dn as usize));
                     if negate {
                         let full = (dn / 64) as usize;
                         luts[..full].fill(u64::MAX);
@@ -324,7 +321,7 @@ pub unsafe extern "C" fn sift_ctest_make(
                 }
             } else {
                 sift_cdict_match(dict, pr.op, pr.vals, pr.nvals, lut);
-                ctest_lut_finish(tr, crate::guard::opt_slice(lut, col_nwords(dn)), dn);
+                ctest_lut_finish(tr, crate::guard::opt_slice(lut, mask_words(dn as usize)), dn);
             }
             return;
         }

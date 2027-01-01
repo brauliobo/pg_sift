@@ -14,6 +14,7 @@ use crate::seg::segment::Segment;
 use crate::seg::vers_live::{version_summary, version_unit, version_units};
 use crate::seg::{SiftColSegmentC, seg_corrupt};
 use crate::table::col::dict::SiftCDictC;
+use sift_abi::bits::mask_words;
 
 use core::ptr;
 use sift_host::SiftError;
@@ -66,7 +67,7 @@ pub(crate) unsafe fn decode_unit(
         sift_cbatch_reset(dst, r.id);
         dst.keyed = v.keyed;
         let want_ptr = want.map_or(ptr::null(), |w| w.as_ptr());
-        let nw = crate::seg::net::col_nwords(r.nrows).max(8);
+        let nw = mask_words(r.nrows as usize).max(8);
         let mut live = vec![0u64; nw];
         cseg_live(seg, u, &mut live)?;
         host_result!(sift_rs_cunit_decode(

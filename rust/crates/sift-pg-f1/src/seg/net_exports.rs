@@ -5,7 +5,7 @@ use crate::core::SIFT_COL_UNIT_MAX_ROWS;
 use crate::leaf::helpers::create_context;
 use crate::pagg::types::SiftCAggC;
 use crate::seg::net::{
-    NET_MAGIC, NET_NONE, NET_TRAILER, NetAggC, NetHeaderC, NetUnitC, col_nwords, live_dead, net_agg, net_blob, net_has,
+    NET_MAGIC, NET_NONE, NET_TRAILER, NetAggC, NetHeaderC, NetUnitC, live_dead, net_agg, net_blob, net_has,
     net_schema_ok, net_unit, put_agg, seg_net,
 };
 use crate::seg::segment::Segment;
@@ -14,10 +14,11 @@ use crate::table::col::gorder::StringInfoDataC;
 use crate::table::host_helpers::{host_free, si_append, si_reset};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::bits::mask_words;
 use sift_host::SiftError;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 pub(crate) fn net_uncovered(seg: Segment<'_>) -> Result<u32, SiftError> {
-    let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+    let mut live = vec![0u64; mask_words(SIFT_COL_UNIT_MAX_ROWS as usize)];
     let mut d = 0u32;
     for u in 0..seg.nsb {
         let ndead = live_dead(seg, u, &mut live)?;
@@ -31,7 +32,7 @@ pub(crate) fn net_due(seg: Segment<'_>) -> Result<bool, SiftError> {
     if !net_schema_ok(seg) {
         return Ok(false);
     }
-    let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+    let mut live = vec![0u64; mask_words(SIFT_COL_UNIT_MAX_ROWS as usize)];
     for u in 0..seg.nsb {
         let ndead = live_dead(seg, u, &mut live)?;
         if ndead > 0 && seg_net(seg)?.is_none_or(|net| net.units[u as usize].ndead != ndead) {
@@ -45,7 +46,7 @@ pub(crate) fn net_build(seg: Segment<'_>) -> Result<Option<&mut StringInfoDataC>
     let mut units = vec![NetUnitC::default(); nsb];
     let mut aggs = vec![NetAggC::default(); ncols * nsb];
     let mut ua = vec![SiftCAggC::default(); ncols];
-    let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+    let mut live = vec![0u64; mask_words(SIFT_COL_UNIT_MAX_ROWS as usize)];
     let mut blobs: Vec<u8> = Vec::new();
     let mut cube = zero_si();
     let mut ecube = zero_si();
@@ -159,7 +160,7 @@ pub(crate) fn net_verify(seg: Segment<'_>) -> Result<(), SiftError> {
         return Ok(());
     }
     let ncols = seg.columns().len();
-    let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+    let mut live = vec![0u64; mask_words(SIFT_COL_UNIT_MAX_ROWS as usize)];
     let mut ua = vec![SiftCAggC::default(); ncols];
     let mut cube = zero_si();
     let mut ecube = zero_si();

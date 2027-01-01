@@ -6,6 +6,7 @@ use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::leaf::pg;
 use crate::leaf::reader_vtables::SiftF1ReaderOpsC;
 use core::ffi::{c_char, c_int, c_void};
+use sift_abi::bits::RowMask;
 pub(crate) use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
 };
@@ -142,7 +143,7 @@ pub(crate) unsafe fn agg_json_exc_raise_try(
 }
 sift_pg_base::pg_try_res_fns! {
     pub(crate) rd_begin_try(rd: &SiftF1ReaderOpsC, src: *mut u8, sb_lo: u32, sb_hi: u32, prune: *const SiftSrcPruneC, nprune: c_int) -> () => (rd.begin)(src.cast(), sb_lo, sb_hi, prune, nprune);
-    pub(crate) rd_filter_types_try(rd: &SiftF1ReaderOpsC, src: *mut u8, unit: *const SiftSrcUnitC, leaf: c_int, types: u32, bits: *mut u64, known: *mut bool) -> () => { (rd.filter_types)(src.cast(), unit, leaf, types, bits, known); };
+    pub(crate) rd_filter_types_try(rd: &SiftF1ReaderOpsC, src: *mut u8, unit: *const SiftSrcUnitC, leaf: c_int, types: u32, bits: &mut RowMask<'_>, known: *mut bool) -> () => { (rd.filter_types)(src.cast(), unit, leaf, types, bits.as_mut_ptr(), known); };
     pub(crate) rd_open_try(rd: &SiftF1ReaderOpsC, heap: *mut HostRel, index: *mut HostRel, snap: *mut sift_abi::HostSnap, cx: *mut HostMemCtx, view: *const c_void) -> *mut c_void => (rd.open)(heap, index, snap, cx, view);
     pub(crate) rd_close_try(rd: &SiftF1ReaderOpsC, src: *mut u8) -> () => (rd.close)(src.cast());
     pub(crate) rd_next_try(rd: &SiftF1ReaderOpsC, src: *mut u8, unit: *mut SiftSrcUnitC) -> bool => (rd.next)(src.cast(), unit);

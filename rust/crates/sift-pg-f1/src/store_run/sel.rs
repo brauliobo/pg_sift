@@ -1,10 +1,10 @@
 use crate::abi::ws::{
     SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COL_IDXPAD, SIFT_COLL_CODE, SIFT_COLL_F64, SIFT_COLL_I32,
     SIFT_COLL_I64, SIFT_SRC_JT_ALL, SIFT_SRC_PAD, SiftColLaneInfoC, SiftColSelC, SiftColUnitC, SiftColVecC,
-    SiftSrcBufC, SiftSrcDictC, SiftSrcLeafBufC, SiftSrcSelC, SiftSrcVecC, col_filter_types_try, col_nwords,
-    col_vet_try, dict_full_cb, sift_col_sel_count, sift_col_sel_idx, sift_rs_col_filter_tids,
-    sift_rs_col_group_offsets, sift_rs_col_point_narrow, sift_rs_col_read, sift_rs_col_read_idx, sift_rs_col_read_lane,
-    sift_rs_col_sel_all, sift_rs_col_sel_alloc, sift_rs_col_unit_allvisible, sift_rs_cwbuf_invalidate_plans,
+    SiftSrcBufC, SiftSrcDictC, SiftSrcLeafBufC, SiftSrcSelC, SiftSrcVecC, col_filter_types_try, col_vet_try,
+    dict_full_cb, sift_col_sel_count, sift_col_sel_idx, sift_rs_col_filter_tids, sift_rs_col_group_offsets,
+    sift_rs_col_point_narrow, sift_rs_col_read, sift_rs_col_read_idx, sift_rs_col_read_lane, sift_rs_col_sel_all,
+    sift_rs_col_sel_alloc, sift_rs_col_unit_allvisible, sift_rs_cwbuf_invalidate_plans,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::{err_from_buf, host_out};
@@ -15,6 +15,7 @@ use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::SiftErrBuf;
+use sift_abi::bits::mask_words;
 use sift_abi::col::{SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING};
 use sift_abi::pg::{BOOLOID, NUMERICOID, TEXTOID};
 use sift_host::SiftError;
@@ -145,7 +146,7 @@ fn stored_rows(a: &SiftSrcSelC, cu: &SiftColUnitC) -> u32 {
     if a.compact || !a.keep.is_null() { a.nrow } else { cu.nrows }
 }
 pub(crate) fn selection_len(a: &SiftSrcSelC, cu: &SiftColUnitC) -> usize {
-    if a.compact { (a.sel.count as usize).div_ceil(64) } else { col_nwords(stored_rows(a, cu) as usize) }
+    if a.compact { (a.sel.count as usize).div_ceil(64) } else { mask_words(stored_rows(a, cu) as usize) }
 }
 fn compact_live(bits: &mut [MaybeUninit<u64>], count: usize) {
     let words = &mut bits[..count.div_ceil(64)];
@@ -251,7 +252,7 @@ pub(crate) unsafe fn srcsel_leaf_buf_impl(
         let new_cap = need.max(4096);
         b.data = pg_alloc(cxt.as_ptr(), new_cap * 8, 8, false)?.cast();
         b.isnull = pg_alloc(cxt.as_ptr(), new_cap, 8, false)?.cast();
-        b.ovf = alloc_typed_in::<u64>(cxt.as_ptr(), col_nwords(new_cap), false)?;
+        b.ovf = alloc_typed_in::<u64>(cxt.as_ptr(), mask_words(new_cap), false)?;
         b.cap = new_cap;
         Ok(())
     }
@@ -297,7 +298,7 @@ pub(crate) unsafe fn srcsel_fill_impl(
         vec.n = n as i64;
         vec.isnull = ptr::null();
         if !v.ovf.is_null() {
-            let nw = col_nwords(n);
+            let nw = mask_words(n);
             write_slice(buf.ovf, opt_slice(v.ovf, nw));
             vec.ovf = buf.ovf;
         }
@@ -358,7 +359,7 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
         if info.ovf && !buf.ovf.is_null() {
             let v: SiftColVecC =
                 host_out(FromZeros::new_zeroed(), |output, eb| sift_rs_col_read(cu, col, ptr::null(), output, eb))?;
-            let nw = col_nwords(info.n as usize);
+            let nw = mask_words(info.n as usize);
             write_slice(buf.ovf, opt_slice(v.ovf, nw));
             vec.ovf = buf.ovf;
         } else if info.ovf {

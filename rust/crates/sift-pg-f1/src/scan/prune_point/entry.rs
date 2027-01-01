@@ -1,4 +1,5 @@
 use super::*;
+use sift_abi::bits::mask_words;
 use sift_pg_base::host_result;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_prune_group_tids_impl(
@@ -74,7 +75,7 @@ unsafe fn prune_keys(
             let sg = &*seg;
             (sg.nsb, sg.sbdir)
         };
-        let nw = col_nwords(nsb as usize);
+        let nw = mask_words(nsb as usize);
         let mut has = vec![0u64; nw];
         let mut u = 0u32;
         for &row in &rows {

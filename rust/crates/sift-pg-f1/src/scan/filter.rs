@@ -4,8 +4,6 @@ use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try};
 use crate::scan::source::{seg_test_impl, sift_rs_col_sel_alloc};
 use crate::scan::unit::ScanUnit;
-#[cfg(feature = "testing")]
-use crate::scan::unit::col_nwords;
 use crate::scan::{
     COL_TEST_IS_NULL, COL_TEST_RANGE, ColUnitC, SiftColGroupPredC, bit_clear, bit_test, bits_count, host_fail,
     pred_is_bound, set_ones, status_out, tidbridge_probe_sb,
@@ -14,6 +12,8 @@ use crate::seg::segment::Segment;
 use crate::store_run::widescan::{colw_filter_impl, sift_colw_is_wide_pred};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftCDictC;
+#[cfg(feature = "testing")]
+use sift_abi::bits::mask_words;
 
 use core::ffi::{c_int, c_void};
 use sift_abi::col::{
@@ -316,7 +316,7 @@ pub(crate) unsafe fn sift_rs_col_ovf_bits(
 ) -> SiftStatus {
     unsafe {
         let mut r = ScanUnit::from_unit(unit);
-        let bits = opt_slice_mut(bits, col_nwords(unit.nrows));
+        let bits = opt_slice_mut(bits, mask_words(unit.nrows as usize));
         status_out(r.ovf_bits(col, bits, unit.nrows), out, err)
     }
 }

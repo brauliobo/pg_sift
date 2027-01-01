@@ -8,7 +8,7 @@ use crate::consts::{
 use crate::core::SiftCUnitViewC;
 use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try};
 use crate::reader::unit::col_f8_from_key;
-use crate::scan::unit::{ScanUnit, col_nwords};
+use crate::scan::unit::ScanUnit;
 use crate::scan::{
     ColGroupC, ColUnitC, SIFT_COLENC_ISTR, bit_test, cdict_match_try, cseg_dict_inplace, cseg_dict_lazy,
     cseg_dict_search_try, cseg_dict_view_lazy_try, filter_inline_text, host_fail, result_to_status, set_ones,
@@ -18,6 +18,7 @@ use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftColDictC, SiftColValueC};
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_abi::bits::mask_words;
 use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f1_store::chunk::{Bitmap, Chunk, codes_below};
@@ -30,7 +31,7 @@ fn gather_bits<'a>(cx: McxtRef<'a>, bits: Bitmap<'_>, rows: &[u32]) -> Result<Op
     if bits.is_empty() || !rows.iter().any(|&row| bits.get(row)) {
         return Ok(None);
     }
-    let gathered = cx.alloc_zeroed_slice::<u64>(col_nwords(rows.len() as u32))?;
+    let gathered = cx.alloc_zeroed_slice::<u64>(mask_words((rows.len() as u32) as usize))?;
     for (word, rows) in gathered.iter_mut().zip(rows.chunks(64)) {
         *word = rows.iter().rev().fold(0, |word, &row| word << 1 | u64::from(bits.get(row)));
     }
@@ -125,7 +126,7 @@ impl<'unit> ScanUnit<'unit> {
                 vec.nulls = mask(c.nulls)?.map_or(ptr::null(), <[u64]>::as_ptr);
                 vec.ovf = mask(c.ovf)?.map_or(ptr::null(), <[u64]>::as_ptr);
             } else {
-                let nulls = arena.alloc_zeroed_slice::<u64>(col_nwords(m))?;
+                let nulls = arena.alloc_zeroed_slice::<u64>(mask_words(m as usize))?;
                 set_ones(nulls, m);
                 vec.nulls = nulls.as_ptr();
             }

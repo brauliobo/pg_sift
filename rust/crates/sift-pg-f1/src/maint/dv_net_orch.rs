@@ -15,6 +15,7 @@ use crate::seg::segment::Segment;
 use crate::tomb::tomb::CSiftTomb;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::bits::mask_words;
 use sift_abi::ffi::CSiftExtent;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, HostRel};
@@ -76,7 +77,7 @@ pub fn sift_rs_dv_settle_new(
     let (index, cxt, segcx) = (index.as_ptr(), cxt.as_ptr(), segcx.as_ptr());
     let mut imm: Vec<SiftSegEntry> = segs.iter().copied().filter(|e| e.kind == SIFT_SEG_IMMUTABLE).collect();
     sift_host::sort::sort_unstable_by_key(&mut imm[..], |e| e.seg_gen);
-    let nw = crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS);
+    let nw = mask_words(SIFT_COL_UNIT_MAX_ROWS as usize);
     Box::new(DvSettleRs {
         index,
         cxt,

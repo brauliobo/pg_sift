@@ -1,8 +1,9 @@
 //! Shared Format 1 error constructors, PostgreSQL memory allocation wrappers,
 //! and common utility helpers.
 
-#[cfg(feature = "host-pg")]
 use core::ptr;
+#[cfg(feature = "host-pg")]
+use sift_abi::bits::{RowMask, mask_words};
 
 #[cfg(feature = "host-pg")]
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -318,6 +319,12 @@ impl Drop for LockedBuf {
 }
 
 #[inline]
+#[cfg(feature = "host-pg")]
+pub(crate) unsafe fn row_mask<'a>(words: *mut u64, rows: usize) -> Result<RowMask<'a>, SiftError> {
+    // SAFETY: the caller passes a mask of `mask_words(rows)` words, or null.
+    let words = unsafe { crate::guard::opt_slice_mut(words, mask_words(rows)) };
+    RowMask::new(words, rows).ok_or_else(|| SiftError::invariant("short row mask"))
+}
 pub unsafe fn bit_test(bits: *const u64, i: u32) -> bool {
     !bits.is_null() && unsafe { (*bits.add((i >> 6) as usize) >> (i & 63)) & 1 != 0 }
 }

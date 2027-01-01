@@ -10,7 +10,6 @@ use crate::scan::gmem::{
 };
 use crate::scan::gorder::gorder_cx_impl;
 use crate::scan::source::seg_nsb;
-use crate::scan::unit::col_nwords;
 use crate::scan::view_mem::sift_rs_scan_load_wbuf;
 use crate::scan::{
     ColCursorC, GFreeTokC, GOrdPairC, SIFT_CPOINT_TID_MAXOFF, SIFT_GORD_PIN_MAX, bit_test, cbatch_dead, cgord_free_cap,
@@ -24,6 +23,7 @@ use crate::wbuf::cbatch_create_try;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::bits::mask_words;
 use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f1_store::chunk::Chunk;
@@ -154,7 +154,7 @@ unsafe fn gord_load_unit(seg: Segment<'_>, u: u32, f: &mut GOrdFree) -> Result<b
             }
         }
         let mut keys = vec![0u64; ref_u.nrows.max(1) as usize];
-        let mut live = vec![0u64; col_nwords(ref_u.nrows).max(1)];
+        let mut live = vec![0u64; mask_words(ref_u.nrows as usize).max(1)];
         crate::core::unit_read::unit_keys(&mut view, ref_u.id, &mut keys)?;
         let values = unit_leaf(&view, f.leaf)?;
         let groups = if f.gleaf >= 0 { unit_leaf(&view, f.gleaf)? } else { None };
@@ -213,7 +213,7 @@ pub(crate) unsafe fn gord_free_group_values_impl(
             let ref_u = &*(*seg).sbdir.add(u as usize);
             let view = open_unit_view(seg, u)?;
             fill_unit_chunk_if_present(seg, u, &view, gcol)?;
-            let mut live = vec![0u64; col_nwords(ref_u.nrows).max(1)];
+            let mut live = vec![0u64; mask_words(ref_u.nrows as usize).max(1)];
             let leaf = unit_leaf(&view, gcol)?;
             cseg_live_try(seg, u, &mut live)?;
             for r in (0..ref_u.nrows).filter(|r| (live[(r / 64) as usize] >> (r % 64)) & 1 != 0) {

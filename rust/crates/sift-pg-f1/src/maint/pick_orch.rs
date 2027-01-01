@@ -21,6 +21,7 @@ use crate::seg::zone_prune::leaf_zone;
 use crate::seg::{SiftColSegmentC, with_open_seg};
 use core::ffi::c_int;
 use core::sync::atomic::{AtomicBool, Ordering};
+use sift_abi::bits::mask_words;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -373,7 +374,7 @@ pub(crate) unsafe fn sift_rs_maint_mostly_dead(
                 true
             } else {
                 let rcost = SIFT_COL_REWRITE_ROW + SIFT_COL_REWRITE_BYTE * ent.bytes / ent.ndocs.max(1);
-                let mut bits = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+                let mut bits = vec![0u64; mask_words(SIFT_COL_UNIT_MAX_ROWS as usize)];
                 let mut scan = 0u64;
                 for (u, sb) in opt_slice(seg.sbdir, seg.nsb as usize).iter().enumerate() {
                     let u = u as u32;

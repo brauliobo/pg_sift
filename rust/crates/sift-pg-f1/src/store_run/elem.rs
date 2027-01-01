@@ -11,6 +11,7 @@ use crate::table::col::api::{SiftArrImg, SiftArrStep};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
+use sift_abi::bits::RowMask;
 use sift_abi::pg::NUMERICOID;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -98,20 +99,18 @@ pub(crate) unsafe fn f1_elems_new_impl<'a>(
         Ok(e)
     }
 }
-pub(crate) unsafe fn f1_elems_unit_impl(e: &mut SiftF1ElemsC, sp: &SiftF1SrcC, live: &[u64]) -> Result<(), SiftError> {
+pub(crate) unsafe fn f1_elems_unit_impl(
+    e: &mut SiftF1ElemsC,
+    sp: &SiftF1SrcC,
+    live: &RowMask<'_>,
+) -> Result<(), SiftError> {
     if e.spec.none_is_null {
         let mut known = false;
         unsafe {
-            let absent = McxtRef::from_raw(sp.unit_cx).alloc_slice(live)?;
-            rd_filter_types_try(
-                sp.reader(),
-                sp.src,
-                &sp.unit,
-                e.group_id,
-                SIFT_SRC_JT_NONE,
-                absent.as_mut_ptr(),
-                &mut known,
-            )?;
+            let copy = McxtRef::from_raw(sp.unit_cx).alloc_slice(live)?;
+            let mut absent =
+                RowMask::new(copy, sp.unit.nrow as usize).ok_or_else(|| SiftError::invariant("short row mask"))?;
+            rd_filter_types_try(sp.reader(), sp.src, &sp.unit, e.group_id, SIFT_SRC_JT_NONE, &mut absent, &mut known)?;
             e.absent = if known { absent.as_ptr() } else { ptr::null() };
         }
     }

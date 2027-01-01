@@ -1,5 +1,5 @@
 use crate::abi::src::SiftColSourceC;
-use crate::abi::ws::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SiftColSelC, SiftColUnitC, col_nwords};
+use crate::abi::ws::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SiftColSelC, SiftColUnitC};
 use crate::common::invariant_err;
 use crate::core::ctest::SiftColPredC;
 use crate::core::unit_read::sift_cunit_find_rows;
@@ -10,6 +10,7 @@ use crate::table::col::api::SiftColDef;
 use crate::wbuf::lookup::sift_rs_cwbuf_lookup;
 use crate::wbuf::{SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, block_sb, def_has_kinds, key_block};
 use core::ptr;
+use sift_abi::bits::mask_words;
 use sift_abi::col::{
     SIFT_COLD_ASTEXT, SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4,
     SIFT_COLT_INT8, SIFT_COLT_TEXT, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_UUID,
@@ -163,7 +164,7 @@ pub(crate) unsafe fn sift_rs_col_point_next(
                 }
             }
             if got == 0 {
-                let nw = col_nwords(nsb as usize);
+                let nw = mask_words(nsb as usize);
                 sift_pg_base::guard::copy_opt(c.ppend, c.keep, nw);
                 c.ps = ptr::null_mut();
                 pstream += 1;

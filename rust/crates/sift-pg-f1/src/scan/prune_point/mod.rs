@@ -1,5 +1,5 @@
 use crate::abi::src::SiftColSourceC;
-use crate::abi::ws::{SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, col_nwords, ctest_make_try};
+use crate::abi::ws::{SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, ctest_make_try};
 use crate::common::{err_from_buf, invariant_err};
 use crate::common::{pg_alloc_aligned as pg_alloc, pg_free};
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
@@ -21,6 +21,7 @@ use crate::wbuf::core_wbuf::corrupt_index;
 use crate::wbuf::{block_sb, key_block};
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::bits::mask_words;
 use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -138,7 +139,7 @@ unsafe fn emit_tids(
         let n = tids.len() as u32;
         let seg = Segment::from_ref(&*c.seg);
         let (nsb, flags, mut nptid, mut capptid, mut ptid) = (seg.nsb, src.flags, src.nptid, src.capptid, src.ptid);
-        let nw = col_nwords(nsb as usize);
+        let nw = mask_words(nsb as usize);
         let emit = (flags & SIFT_COLO_POINT_TIDS) != 0;
         c.prun = nptid;
         let mut has = vec![0u64; nw];
@@ -212,7 +213,7 @@ unsafe fn prune_point_tids(
             let sg = &*seg;
             (sg.nsb, sg.entry.seg_gen, src.flags, src.mcxt)
         };
-        let nw = col_nwords(nsb as usize);
+        let nw = mask_words(nsb as usize);
         let emit = (flags & SIFT_COLO_POINT_TIDS) != 0;
         let nkeys = keys.len() as i32;
         if emit && c.rhint != u32::MAX {
@@ -272,7 +273,7 @@ unsafe fn intersect_tids(
         let seg = Segment::from_ref(&*c.seg);
         let n = tids.len() as u32;
         let (nsb, nptid, ptid) = (seg.nsb, src.nptid, src.ptid);
-        let nw = col_nwords(nsb as usize);
+        let nw = mask_words(nsb as usize);
         let mut has = vec![0u64; nw];
         let mut last = u32::MAX;
         let mut k = 0u32;

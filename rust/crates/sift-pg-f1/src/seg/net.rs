@@ -1,5 +1,6 @@
 //! Reads and builds net (post-delete) pre-aggregates for dirty Format 1 segments.
 use crate::abi::F1SchemaView;
+use sift_abi::bits::mask_words;
 
 use crate::c::CAbiHost;
 use crate::core::enc::zone_keys_inner;
@@ -26,10 +27,6 @@ use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, PgVec};
 use sift_pg_col::host::types::NetSidecar;
 pub(crate) const NET_NONE: u32 = u32::MAX;
-#[inline]
-pub(crate) fn col_nwords(n: u32) -> usize {
-    (n as usize).div_ceil(64).div_ceil(8) * 8
-}
 #[inline]
 pub(crate) fn put_agg(a: &SiftCAggC) -> NetAggC {
     NetAggC {
@@ -118,7 +115,7 @@ pub(crate) fn live_dead(seg: Segment<'_>, u: u32, live: &mut [u64]) -> Result<u3
         return Ok(0);
     }
     let n = seg.units()[u as usize].nrows;
-    let nw = col_nwords(n);
+    let nw = mask_words(n as usize);
     cseg_live(seg, u, live)?;
     let alive: u32 = live[..nw].iter().map(|w| w.count_ones()).sum();
     Ok(n - alive)
@@ -230,9 +227,9 @@ pub(crate) unsafe fn net_unit(
             }
             let mut nulls_vec = Vec::new();
             let nulls_ptr = if chunk.is_none_or(|chunk| !chunk.nulls.is_empty()) {
-                let nw = col_nwords(nl);
+                let nw = mask_words(nl as usize);
                 nulls_vec.resize(nw + 1, 0u64);
-                let live_sl = &live[..col_nwords(r.nrows)];
+                let live_sl = &live[..mask_words(r.nrows as usize)];
 
                 let mut kk = 0usize;
                 for i in 0..(r.nrows as usize) {

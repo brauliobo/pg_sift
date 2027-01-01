@@ -25,6 +25,7 @@ use crate::scan::source::ops::sift_col_heap_sbs;
 use crate::store::pages::f1_pages;
 use crate::store::types::CSiftSegEntry;
 use crate::store_run::sel::sift_srcsel_rows_left;
+use sift_abi::bits::mask_words;
 
 use crate::table::common::{
     TABLE_ERR_INTERNAL, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
@@ -681,7 +682,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_filter_text(
 /// # Safety
 /// `bits` is null or holds one bit per row of `unit`.
 pub(crate) unsafe fn row_bits<'a>(unit: &SiftSrcUnitC, bits: Option<core::ptr::NonNull<u64>>) -> &'a mut [u64] {
-    let words = crate::seg::net::col_nwords(unit.nrow as u32);
+    let words = mask_words((unit.nrow as u32) as usize);
     // SAFETY: the caller's contract.
     unsafe { opt_slice_mut(bits.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), words) }
 }
@@ -698,7 +699,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_live(
 ) {
     // SAFETY: the caller passes room for one bit per row of the unit, or null.
     unsafe {
-        let words = crate::seg::net::col_nwords(unit.nrow as u32);
+        let words = mask_words((unit.nrow as u32) as usize);
         let bits = opt_slice_mut(bits.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr), words);
         on_part(unit, |part| crate::dml::stor_direct::srcsel_live(&mut t.sel, &mut part.unit, bits));
     }

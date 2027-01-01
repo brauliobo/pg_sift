@@ -9,7 +9,7 @@ use crate::core::{SiftCZoneC, SiftColBatchC};
 use crate::leaf::scan_visibility::{invariant_fail_try, vis_reset_pages};
 use crate::scan::filter::make_test_impl;
 use crate::scan::prune::{scan_keep_cached_impl, scan_prune_segment_impl};
-use crate::scan::unit::{ScanUnit, col_nwords, col_super_take_impl, segments_current_impl};
+use crate::scan::unit::{ScanUnit, col_super_take_impl, segments_current_impl};
 use crate::scan::view_mem::sift_rs_scan_load_mem;
 use crate::scan::{
     COL_TEST_CACHE, COLO_TABLE, ColCursorC, ColGroupC, ColMemC, ColTestC, ColUnitC, DIR_OFF_META, DIR_OFF_PARTIAL,
@@ -22,6 +22,7 @@ use crate::table::col::api::{SiftColDef, SiftColSchema};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::bits::mask_words;
 use sift_abi::heap::{heapify, sift_down};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -400,7 +401,7 @@ unsafe fn cursor_next_kept(back: bool, c: &ColCursorC, u: u32) -> u32 {
 }
 pub(crate) unsafe fn sift_rs_col_sel_alloc(src: &SiftColSourceC, n: u32) -> Result<SiftColSelC, SiftError> {
     use sift_pg_base::pg::{McxtOps, McxtRef};
-    let nwords = col_nwords(n);
+    let nwords = mask_words(n as usize);
     let bits = unsafe { McxtRef::from_raw(src.arena) }.alloc_zeroed_slice::<u64>(nwords + 1)?;
     Ok(SiftColSelC { n, nwords: nwords as u32, bits: bits.as_mut_ptr(), count: 0 })
 }

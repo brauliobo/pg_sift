@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 
 use sift_abi::align::{align_up, align4, align8, align8_u32, align8_u64, pad8};
-use sift_abi::bits::{bit_clear, bit_set, bit_test, popcount, words_for};
+use sift_abi::bits::{RowMask, bit_clear, bit_set, bit_test, mask_words, popcount, words_for};
 use sift_abi::bytes::{
     i16_at, i32_at, i64_at, put_i16_at, put_i32_at, put_i64_at, put_u16_at, put_u32_at, put_u64_at, read_u16_le,
     read_u32_le, read_u64_le, try_i16_at, try_i32_at, try_i64_at, try_u16_at, try_u32_at, try_u64_at, u16_at, u32_at,
@@ -222,4 +222,12 @@ fn older_full_xid_is_the_oldest_normal_one_in_any_order() {
             None => assert!(!fxid_is_normal(folded) && (folded != 0 || chunk.iter().all(|&x| x == 0)), "{chunk:?}"),
         }
     }
+}
+
+#[test]
+fn a_row_mask_holds_whole_blocks_of_512_rows() {
+    assert_eq!([0, 1, 512, 513].map(mask_words), [0, 8, 8, 16]);
+    let mut words = [0u64; 16];
+    assert!(RowMask::new(&mut words[..words_for(100)], 100).is_none());
+    assert_eq!(RowMask::new(&mut words, 100).map(|mask| mask.len()), Some(8));
 }

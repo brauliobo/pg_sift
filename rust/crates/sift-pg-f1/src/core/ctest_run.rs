@@ -4,11 +4,12 @@ use crate::core::ctest::{
     COL_TEST_NOT_SET, COL_TEST_RANGE, COL_TEST_SET, COL_TEST_STRS, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ,
     SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
     SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS, SIFT_COL_CMP_NOTIN, SIFT_COL_CMP_SUFFIX, SiftCStrSetC, SiftCTestC,
-    SiftColPredC, col_nwords, cstrset_has, key_matches,
+    SiftColPredC, cstrset_has, key_matches,
 };
 use crate::core::{SIFT_COLENC_CC, SIFT_COLENC_CONST, bit_test, str_prefix, words_of};
 use crate::table::col::dict_order::{sift_cstr_matches, sift_cstrs_contains};
 use core::ffi::{c_char, c_int};
+use sift_abi::bits::mask_words;
 use sift_codec::CcChunk;
 use sift_f1_store::chunk::{Bitmap, Chunk};
 use sift_host::SiftError;
@@ -105,7 +106,7 @@ fn istr_candidates(c: &Chunk<'_>, op: c_int, p: &SiftColPredC) -> Result<Option<
     let Some(cc) = c.text_prefixes(&CAbiHost)? else {
         return Ok(None);
     };
-    let nw = col_nwords(c.n);
+    let nw = mask_words(c.n as usize);
     let mut cand = vec![0u64; nw];
     let k0 = if p.nvals > 0 && !p.vals.is_null() {
         let c0 = unsafe { &*p.vals };
@@ -204,7 +205,7 @@ fn clear_rows(bits: &mut [u64], rows: Bitmap<'_>) {
 /// # Safety
 /// The set, the table, the predicate and its constants that `test` points to are alive.
 pub(crate) unsafe fn ctest_run(test: &SiftCTestC, chunk: &Chunk<'_>, bits: &mut [u64]) -> Result<(), SiftError> {
-    let bits = &mut bits[..col_nwords(chunk.n)];
+    let bits = &mut bits[..mask_words(chunk.n as usize)];
     match test.kind {
         COL_TEST_NONE => bits.fill(0),
         COL_TEST_IS_NULL => {

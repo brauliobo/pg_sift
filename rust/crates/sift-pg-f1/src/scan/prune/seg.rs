@@ -1,5 +1,6 @@
 use super::*;
 use crate::seg::segment::Segment;
+use sift_abi::bits::mask_words;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn scan_keep_cached_impl(
@@ -94,7 +95,7 @@ unsafe fn prune_points_once(
                     i as i32,
                     pi.col,
                     &t,
-                    opt_slice_mut(c.ckeep, col_nwords(seg.nsb as usize)),
+                    opt_slice_mut(c.ckeep, mask_words(seg.nsb as usize)),
                 )? && def.parent < 0
                 {
                     break;
@@ -116,7 +117,7 @@ unsafe fn prune_points_once(
                     lo[i] = t.lo;
                     hi[i] = t.hi;
                 }
-                let c_ckeep = opt_slice_mut(c.ckeep, col_nwords(seg.nsb as usize));
+                let c_ckeep = opt_slice_mut(c.ckeep, mask_words(seg.nsb as usize));
                 prune_groups(src, seg, c, preds, &lo, &hi, &range, c_ckeep, &mut gdone)?;
             }
             Ok(())
@@ -155,9 +156,9 @@ unsafe fn prune_new_words(
                 e = k + 1;
             }
             let br = PruneRangeC { ulo: w * 64, uhi: (e * 64).min(nsb), setcut: c.csetcut, top: ptr::null_mut() };
-            prune_preds(src, seg, preds, opt_slice_mut(c.ckeep, col_nwords(seg.nsb as usize)), &br, true)?;
+            prune_preds(src, seg, preds, opt_slice_mut(c.ckeep, mask_words(seg.nsb as usize)), &br, true)?;
             for z in zones {
-                prune_zone(src, seg, z, opt_slice_mut(c.ckeep, col_nwords(seg.nsb as usize)), &br)?;
+                prune_zone(src, seg, z, opt_slice_mut(c.ckeep, mask_words(seg.nsb as usize)), &br)?;
             }
             w = e;
         }
@@ -180,7 +181,7 @@ pub(crate) unsafe fn scan_prune_segment_impl(
             let sg = &*seg;
             (sg.nsb, sg.entry.seg_gen, src.flags, src.sig_gen, src.sigcx)
         };
-        let nw = col_nwords(nsb as usize);
+        let nw = mask_words(nsb as usize);
         let ulo = crate::seg::core::sift_cseg_unit_lower_bound(&*seg, sb_lo);
         let uhi = if sb_hi == u32::MAX { nsb } else { crate::seg::core::sift_cseg_unit_lower_bound(&*seg, sb_hi) };
         src.hvalid = false;

@@ -16,6 +16,7 @@ use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::SiftColValueC;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::bits::mask_words;
 use sift_abi::col::{SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_INTERVAL, SIFT_COLT_MONEY, SIFT_COLT_NUMERIC};
 use sift_col_api::format::SIFT_COL_MAX_LANES;
 use sift_f1_col::wide_num::{WideZone, wide_zone_keeps};
@@ -260,7 +261,7 @@ pub(crate) unsafe fn sift_rs_colw_prune(seg: Segment<'_>, p: &SiftColPredC, keep
         }
         if (p.op as u32) == SIFT_COL_CMP_SHAPE {
             let test = &*((*p.vals).v as *const SiftColWTestC);
-            let nwords = crate::abi::ws::col_nwords(nsb as usize);
+            let nwords = mask_words(nsb as usize);
             let mut any = vec![0u64; nwords.max(8)];
             let mut kept = vec![0u64; nwords.max(8)];
             let alternatives = shape_alternatives(test)?;

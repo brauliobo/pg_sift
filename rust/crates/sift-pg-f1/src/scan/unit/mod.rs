@@ -23,6 +23,7 @@ use crate::table::col::dict::{SiftCDictC, SiftColValueC, sift_cdict_create};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::bits::mask_words;
 use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -31,10 +32,6 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::{McxtOps, McxtRef};
-#[inline]
-pub(crate) const fn col_nwords(n: u32) -> usize {
-    (n as usize).div_ceil(512) * 8
-}
 
 /// Borrowed open unit together with its scan source, allocated apart from each other.
 pub(crate) struct ScanUnit<'a> {
@@ -141,8 +138,8 @@ impl<'a> ScanUnit<'a> {
                 inl.id = INL_ID_FLAG | (self.src.inl_seq << 8) | (col as u64);
                 inl.have = ptr::null_mut();
                 if let Some(rows) = rows {
-                    let have = alloc_zero_in_typed::<u64>(self.src.arena, col_nwords(chunk.n))?;
-                    let bits = opt_slice_mut(have, col_nwords(chunk.n));
+                    let have = alloc_zero_in_typed::<u64>(self.src.arena, mask_words(chunk.n as usize))?;
+                    let bits = opt_slice_mut(have, mask_words(chunk.n as usize));
                     rows.iter().for_each(|&row| bits[(row / 64) as usize] |= 1 << (row % 64));
                     inl.have = have;
                 }
@@ -313,9 +310,10 @@ impl<'a> ScanUnit<'a> {
         }
         unsafe {
             if self.cu.live.is_null() {
-                self.cu.live = alloc_zero_in_typed::<u64>(self.src.arena, col_nwords(nrows))?;
+                self.cu.live = alloc_zero_in_typed::<u64>(self.src.arena, mask_words(nrows as usize))?;
                 let seg = crate::seg::segment::Segment::from_ref(&*self.cu.seg);
-                let dead = live_dead(seg, self.cu.u, crate::guard::opt_slice_mut(self.cu.live, col_nwords(nrows)))?;
+                let dead =
+                    live_dead(seg, self.cu.u, crate::guard::opt_slice_mut(self.cu.live, mask_words(nrows as usize)))?;
                 if net_has(seg, self.cu.u, dead)? {
                     self.cu.net_dead = dead;
                 }
