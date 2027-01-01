@@ -1,9 +1,10 @@
+1	const	DEAD_PCT
 1	const	FIELDS
 1	const	LIMITS
 1	const	MAX_EXPANSIONS
 1	const	PAGE
 1	const	PAGE
 1	const	PAGE_SIZE_AT
-7	fn	add_to
-11	struct	AddCall
-1	text	a stemmer that this build does not have
+5	struct	AddCall
+9	struct	HighlightRender
+1	text	missing table options

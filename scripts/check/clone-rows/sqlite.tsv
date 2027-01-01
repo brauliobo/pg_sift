@@ -3,7 +3,10 @@
 1	sql	DROP TABLE IF EXISTS %
 1	sql	DROP TABLE IF EXISTS %
 1	sql	SELECT % FROM % WHERE % = ?1
-1	text	sift: block % written out of orde
+6	struct	SqEdit
+7	struct	SqFlush
+8	struct	SqOptions
+7	struct	SqSnapshot
 1	text	sift: cannot read chunk % of \"%\": %
 1	text	sift: chunk % of \"%\" is missing
 1	text	sift: more than % segments

@@ -30,7 +30,6 @@
 1	const	SIFT_DEFAULT_B
 1	const	SIFT_DEFAULT_K1
 1	const	SIFT_DF_CLASSES
-1	const	SIFT_DF_CLASSES
 1	const	SIFT_FIELDS_BYTES
 1	const	SIFT_FIELD_BASE
 1	const	SIFT_FST_MAGIC
@@ -82,15 +81,16 @@
 3	fn	attr_is_int_type
 5	fn	bits_of
 4	fn	block_len
+3	fn	block_lengths
 3	fn	bm_has
 7	fn	bound_u8
 10	fn	build_phase_name
 3	fn	fmt
 3	fn	from_le_bytes
+5	fn	inline_bounds
 12	fn	list_tf_seek
 4	fn	load_tail
 8	fn	make_byte_bm
-3	fn	next
 3	fn	next_units
 2	fn	pages_of
 12	fn	parse_alt
@@ -98,6 +98,10 @@
 3	fn	push_varint
 3	fn	put_u24
 8	fn	record_dict_stat
+6	fn	release
+4	fn	rewind
+5	fn	rewind
+9	fn	rewind_all
 3	fn	rows_of
 5	fn	sift_rs_seg_read_plan_docs
 8	fn	slice_ensure_room
@@ -111,12 +115,10 @@
 7	struct	Bm25Params
 5	struct	Bm25aColDesc
 6	struct	Bm25aDirMeta
-9	struct	CDfClassStats
 5	struct	CGroupBounds
 7	struct	CGroupScore
 6	struct	CListRestart
 6	struct	CLive2BoundEntry
-25	struct	CPartStats
 5	struct	CSiftDocSBRef
 6	struct	CSiftFieldDlRef
 10	struct	CSiftLive2HeaderData
@@ -132,6 +134,7 @@
 7	struct	SiftEncOpts
 6	struct	WbufPackTerm
 6	struct	WbufSummaryData
+1	text	A posting lies in a superblock without docs.
 1	text	A posting lies in a superblock without docs.
 1	text	A record of % bytes at byte % overruns the % used bytes of a
 1	text	A write buffer record has a truncated position count.
@@ -177,6 +180,7 @@
 1	text	GROUPED payload overruns the blo
 1	text	GROUPED tables overrun the blo
 1	text	GROUPED tables overrun the blo
+1	text	Header (gen %, % docs, SBs %-%, avgdl %) does not match its
 1	text	Index smaller documents.
 1	text	LIST blob header is invalid
 1	text	LIST block header is out of bounds
@@ -206,6 +210,7 @@
 1	text	LIST offset bits out of range
 1	text	LIST tf stream overruns the blo
 1	text	LIST tf stream overruns the blo
+1	text	Missing field superblock.
 1	text	Posting is not a doc of the segment.
 1	text	Posting is not a doc of the segment.
 1	text	Posting is not a doc of the segment.
@@ -244,3 +249,4 @@
 1	text	sift: invalid build run sample length
 1	text	sift: query node kind % has no term matche
 1	text	sift: the postings of a term must all have positions or none
+1	text	the segment has no field %

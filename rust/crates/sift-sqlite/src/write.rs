@@ -16,8 +16,8 @@ use sift_page::{PageAt, PageId, PageSource, PinnedPage, SIFT_PAGE_PAYLOAD, paylo
 use crate::merge::{Work, Written};
 use crate::store::{NewPages, NewRows};
 
-const DOC_BATCH: usize = 1024;
-const MAX_DOC_TERMS: usize = 1 << 24;
+const SQLITE_WRITE_BATCH: usize = 1024;
+const SQLITE_DOC_TERM_LIMIT: usize = 1 << 24;
 
 #[derive(Copy, Clone, Debug)]
 struct Posting {
@@ -118,7 +118,7 @@ impl Pending {
         let dl = analyzer.analyze_doc_into_scratch::<fn(&mut [u8], usize) -> i32>(
             text,
             None,
-            MAX_DOC_TERMS,
+            SQLITE_DOC_TERM_LIMIT,
             SIFT_MAX_TERM_BYTES,
             u32::from(SIFT_MAX_TF),
             u64::from(SIFT_MAX_DL),
@@ -196,9 +196,9 @@ impl Pending {
         let first = pages.first();
         let mut writer = SegmentWriter::new(pages, spec, &work)?;
 
-        let mut keys = Vec::with_capacity(DOC_BATCH);
-        let mut dls = Vec::with_capacity(DOC_BATCH);
-        for chunk in order.chunks(DOC_BATCH) {
+        let mut keys = Vec::with_capacity(SQLITE_WRITE_BATCH);
+        let mut dls = Vec::with_capacity(SQLITE_WRITE_BATCH);
+        for chunk in order.chunks(SQLITE_WRITE_BATCH) {
             keys.clear();
             dls.clear();
             for &ord in chunk {
@@ -216,8 +216,8 @@ impl Pending {
             .collect();
         live_terms.sort_unstable_by(|&a, &b| self.terms[a].bytes.cmp(&self.terms[b].bytes));
 
-        let mut tfs = Vec::with_capacity(DOC_BATCH);
-        let mut plens = Vec::with_capacity(DOC_BATCH);
+        let mut tfs = Vec::with_capacity(SQLITE_WRITE_BATCH);
+        let mut plens = Vec::with_capacity(SQLITE_WRITE_BATCH);
         let mut pbuf = Vec::new();
         for idx in live_terms {
             let term = &mut self.terms[idx];
@@ -244,7 +244,7 @@ impl Pending {
                     pbuf.extend_from_slice(&self.pos[start..start + p.plen as usize]);
                     plens.push(p.plen);
                 }
-                if keys.len() == DOC_BATCH {
+                if keys.len() == SQLITE_WRITE_BATCH {
                     let positions = term.has_pos.then_some(Positions { records: &pbuf, lengths: &plens });
                     writer.add_postings(&PostingBatch { keys: &keys, tf: &tfs, lengths: &dls, positions })?;
                     keys.clear();

@@ -52,7 +52,7 @@
 3	fn	from
 14	fn	from
 3	fn	group_width_ok
-2	fn	hit_better
+3	fn	hit_better
 3	fn	host_phase_visit
 3	fn	is_intlike
 2	fn	item_key
@@ -159,7 +159,6 @@
 6	struct	CSiftQuery
 6	struct	CSiftScoreRef
 15	struct	CSiftSegHeaderData
-7	struct	CSiftSegStats
 14	struct	CSiftSegment
 6	struct	CWbufHit
 8	struct	CWbufTfs
@@ -222,6 +221,7 @@
 1	text	Run VACUUM to reclaim dead documents, raise temp_file_limit
 1	text	Search fewer terms or split the query.
 1	text	Search fewer terms or split the query.
+1	text	The live rows of SB % are not those of its pages.
 1	text	The live rows of SB are not those of its pages.
 1	text	The queries have % bytes, the maximum is %.
 1	text	The query has % bytes, the maximum is %.
@@ -248,5 +248,4 @@
 1	text	sift: term blob at % does not match its dictionary entry
 1	text	sift: truncated position record
 1	text	unknown function % of the text index
-1	text	unknown sift stemmer \"%\
 1	text	unknown sift stemmer \"%\

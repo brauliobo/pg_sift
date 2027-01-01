@@ -2,7 +2,4 @@
 1	const	TRIES
 2	fn	find
 5	fn	stats
-11	struct	COptions
-11	struct	Options
 1	text	sift: an index name is 1 to 63 letters, digits or underscore
-1	text	sift: internal error, the statement was stopped
