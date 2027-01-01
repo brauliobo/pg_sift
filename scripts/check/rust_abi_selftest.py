@@ -185,6 +185,23 @@ fn use_session(session: *const SiftSession) {
         f, _, st = run_check(root, use_cache=False)
         assert not f and st["structs"] == 1, f"a reference with a length is two words: {f} {st}"
 
+        (root / "src/objects.h").write_text(
+            "typedef struct SiftObjects { void *shared[2], *raw[2], *output[2], *next; } SiftObjects;\n")
+        rs.write_text("""
+#[repr(C)]
+struct Output(Option<core::ptr::NonNull<dyn Write>>);
+/// C-ABI mirror of `SiftObjects` (`src/objects.h`).
+#[repr(C)]
+struct CSiftObjects {
+    shared: &'static mut dyn Write,
+    raw: *const dyn Read,
+    output: Output,
+    next: *mut u8,
+}
+""")
+        f, _, st = run_check(root, use_cache=False)
+        assert not f and st["structs"] == 1, f"trait object pointers must include the vtable: {f} {st}"
+
         rs.unlink()
         host_dir = root / "postgres"
         host_dir.mkdir()

@@ -192,10 +192,12 @@ pub(crate) unsafe fn sift_f2s_slot_leaf_exact(p_ptr: &CScopeParts, s: &CScopeSlo
         }
         let mut loc = CRelFileLocator::default();
         sift_pg_rel_locator_copy(p_ptr.rel, &mut loc);
-        let mut mask = 0u64;
-        if phys < 64 && sift_scope_exact_cache_get(&loc, s.part_gen, &mut mask) {
+        if phys < 64
+            && let Some(mask) = sift_scope_exact_cache_get(&loc, s.part_gen)
+        {
             return ((mask >> phys) & 1) != 0;
         }
+        let mut mask = 0u64;
         let mut n = 0u32;
         let ex = sift_f2s_slot_exc(p_ptr, s, &mut n);
         let cols: Vec<u32> = (0..n as usize).map(|i| (*ex.add(i)).col as u32).collect();

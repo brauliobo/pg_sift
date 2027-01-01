@@ -78,18 +78,10 @@ pub struct CScopeOptions {
     pub spec: *mut c_void,
 }
 sift_pg_base::from_zeros!(CScopeOptions);
-/// C ABI mirror of `SiftScopeStorage` (40 bytes).
-pub use crate::f2::scope::store::types::CScopeStorageFull;
-/// C ABI mirror of `SiftF2sShapes` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CF2sShapes {
-    pub arg: *mut c_void,
-    pub direct: Option<unsafe extern "C" fn(*mut c_void, i32) -> bool>,
-    pub shape: Option<unsafe extern "C" fn(*mut c_void, i32, *mut CScopeLeafShape)>,
-}
 /// C ABI mirror of `SiftScopeHandoffPlan` (4584 bytes).
 pub use crate::f2::scope::store::handoff_exec_rt::CScopeHandoffPlan;
+/// C ABI mirror of `SiftScopeStorage` (40 bytes).
+pub use crate::f2::scope::store::types::CScopeStorageFull;
 pub use crate::shared::CExtVec;
 /// C ABI mirror of `SiftPartMove` (40 bytes).
 pub use crate::shared::CPartMove;
@@ -217,7 +209,6 @@ const _: () = {
     assert!(size_of::<CF2ScopeRun>() == 8);
     assert!(size_of::<CScopeStorageFull>() == 40);
     assert!(size_of::<CScopeLeafStats>() == 64);
-    assert!(size_of::<CF2sShapes>() == 24);
     assert!(size_of::<CExtVec>() == 16);
     assert!(size_of::<CPartMove>() == 40);
     assert!(size_of::<CScopeHandoffPlan>() == 4584);
@@ -227,6 +218,7 @@ const _: () = {
     assert!(offset_of!(CScopeBuildSpec, stamps) == 2228);
     assert!(offset_of!(CScopeBuildSpec, dim_desc) == 2300);
     assert!(offset_of!(CScopeBuildSpec, output) == 2520);
+    assert!(offset_of!(CScopeBuildSpec, scratch) == 2536);
     assert!(offset_of!(CScopeBuildSpec, absorbed) == 2648);
     assert!(offset_of!(CScopeBuildSpec, source) == 2688);
     assert!(size_of::<CScopeDimPlan>() == 32);

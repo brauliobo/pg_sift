@@ -10,7 +10,7 @@ use crate::cube::out::OutRef;
 use crate::f2::cube::abi::SiftScopePairMapC;
 use crate::f2::cube::pairmap::sift_spm_cluster_auto;
 use crate::scope::store::abi::{
-    CBuildSharedCodecs, CF2ScopeFuse, CF2sShapes, CFuseBuilder, CFuseHdr, CFuseScope, CScopeBuildSpec, CScopeDimPlan,
+    CBuildSharedCodecs, CF2ScopeFuse, CFuseBuilder, CFuseHdr, CFuseScope, CScopeBuildSpec, CScopeDimPlan,
     CScopeLeafShape, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_L2_ONLY, with_refreshes,
 };
 use crate::scope::store::cfg::api::sift_f2s_cfg;
@@ -40,14 +40,13 @@ pub use self::fused_build_finish::*;
 pub(super) use crate::abi::consts::SIFT_SCOPE_MAX;
 pub(super) const MAX_ALLOC_HUGE: usize = (usize::MAX >> 1) - 1;
 #[repr(C)]
-pub(super) struct CodecShapes {
-    codecs: *const CBuildSharedCodecs,
-    store: *const CF2Store,
+pub(super) struct CodecShapes<'a> {
+    codecs: &'a CBuildSharedCodecs,
+    store: &'a CF2Store,
 }
-#[repr(C)]
-pub(super) struct PartShapes {
-    p: *mut CScopeParts,
-    store: *const CF2Store,
+pub(super) struct PartShapes<'a> {
+    pub(super) p: &'a CScopeParts,
+    pub(super) store: &'a CF2Store,
 }
 /// The files of the participants when they are other processes.
 unsafe fn shared_files(fz: &CF2ScopeFuse) -> Option<FileSetRef<'static>> {
@@ -94,20 +93,18 @@ pub(super) unsafe fn fuse_pm_view(h: *mut CFuseHdr, fs: &CFuseScope) -> SiftScop
         sift_f2s_pair_attach((&raw const fs.pairs).cast(), p)
     }
 }
-pub(super) unsafe extern "C" fn codec_direct(_arg: *mut c_void, _leaf: i32) -> bool {
-    true
-}
-pub(super) unsafe extern "C" fn codec_shape(arg: *mut c_void, leaf: i32, sh: *mut CScopeLeafShape) {
-    sift_pg_base::ffi_catch_or!((), {
+impl crate::scope::store::build_rt::ShapeSource for CodecShapes<'_> {
+    fn direct(&self, _leaf: i32) -> bool {
+        true
+    }
+    fn shape(&self, leaf: i32) -> CScopeLeafShape {
         unsafe {
-            let cs = &*arg.cast::<CodecShapes>();
-            let codecs = &*cs.codecs;
-            let total = codecs.total_rows;
-            let nn = (*codecs.non_null.add(leaf as usize)).min(total);
-            let rise = u64::from((*cs.store).nkey > 0 && i32::from((*cs.store).key_cols[0]) == leaf);
-            *sh = CScopeLeafShape { nrows: total, nnull: total - nn, nzones: 1, nrise: rise };
+            let total = self.codecs.total_rows;
+            let nn = (*self.codecs.non_null.add(leaf as usize)).min(total);
+            let rise = u64::from(self.store.nkey > 0 && i32::from(self.store.key_cols[0]) == leaf);
+            CScopeLeafShape { nrows: total, nnull: total - nn, nzones: 1, nrise: rise }
         }
-    })
+    }
 }
 pub(super) unsafe fn prepare_scope(
     heap: &HostRel,
@@ -120,7 +117,7 @@ pub(super) unsafe fn prepare_scope(
     pm_out: &mut *mut SiftScopePairMapC,
 ) -> bool {
     unsafe {
-        sift_f2s_cfg(index, &*core::ptr::from_mut(&mut *store).cast(), ord, core::ptr::from_mut(cfg).cast());
+        sift_f2s_cfg(index, &*core::ptr::from_mut(&mut *store).cast(), ord, cfg);
         cfg.nrings = i32::from(cfg.time_leaf >= 0);
         if !sift_f2s_mem_open(
             heap,
@@ -288,14 +285,14 @@ pub(super) unsafe fn fuse_first_key_cb(
 pub(super) unsafe fn decide_one(
     fz: &mut CF2ScopeFuse,
     store: &mut CF2Store,
-    shapes: &CF2sShapes,
+    shapes: &dyn crate::scope::store::build_rt::ShapeSource,
     codecs: &CBuildSharedCodecs,
     fs: &mut CFuseScope,
     dim_plan: &mut CScopeDimPlan,
 ) -> bool {
     unsafe {
         let mut cfg = CScopeCfgFull::default();
-        sift_f2s_cfg(&*fz.index, &*core::ptr::from_mut(&mut *store).cast(), fs.ord, (&raw mut cfg).cast());
+        sift_f2s_cfg(&*fz.index, &*core::ptr::from_mut(&mut *store).cast(), fs.ord, &mut cfg);
         cfg.nrings = i32::from(cfg.time_leaf >= 0);
         let mut ok = false;
         crate::pg_try_fn(ptr::null_mut(), || {
@@ -368,8 +365,7 @@ unsafe fn fuse_decide_inner(
             with_refreshes(|r| r.fused_declined += 1);
             return Ok(false);
         }
-        let mut cs = CodecShapes { codecs: codecs_ptr, store: store.cast() };
-        let shapes = CF2sShapes { arg: (&raw mut cs).cast(), direct: Some(codec_direct), shape: Some(codec_shape) };
+        let shapes = CodecShapes { codecs, store: &*store.cast() };
         let (dcx, old) = crate::f2::scope::store::common::mcxt_create_switch(
             fz.index.cast::<sift_abi::HostRel>().as_ref(),
             c"sift scope fused decide",
@@ -523,7 +519,7 @@ pub(crate) unsafe fn sift_f2s_fuse_cfg(
 ) {
     unsafe {
         let (fs, cfg) = (fs_ptr, cfg_ptr);
-        sift_f2s_cfg(index, &*core::ptr::from_ref(store).cast(), fs.ord, core::ptr::from_mut(&mut *cfg).cast());
+        sift_f2s_cfg(index, &*core::ptr::from_ref(store).cast(), fs.ord, cfg);
         cfg.nrings = fs.nrings;
         cfg.ring_leaf = fs.ring_leaf;
         cfg.ring_unit = fs.ring_unit;

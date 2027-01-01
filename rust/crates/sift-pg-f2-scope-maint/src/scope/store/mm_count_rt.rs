@@ -2,7 +2,7 @@ use super::hooks_exec::{sift_rs_f2b_mm_key_append, sift_rs_f2b_mm_key_known, sif
 use super::map_cells::{CSiftGranuleDict, CSiftScopeMapMeasure, CSiftStrCell, sift_rs_f2b_map_accum_cells};
 use super::mm_rt::{
     finalize_pick, for_each_map_granule, map_phys_of, phys_direct_triple, put_key_to_sink, scan_map_granules,
-    sift_f2b_hook_mm_key_leaf, sift_f2b_hook_mm_possible, sift_f2b_hook_mm_sort,
+    sift_f2b_hook_mm_key_leaf, sift_f2b_hook_mm_possible, sift_f2b_hook_mm_sort, sift_f2b_hook_mm_sort_put,
 };
 use crate::f2::scope::common::SIFT_SCOPE_MAP_KEY_BYTES;
 use crate::scope::store::Phase;
@@ -26,8 +26,7 @@ use sift_pg_base::guard::opt_slice;
 pub(crate) unsafe fn sift_f2b_hook_mm_count(
     p: &crate::scope::store::structs::CScopeParts,
     s: &CScopeSlot,
-    sink: Option<unsafe extern "C" fn(*mut c_void, *const CSiftScopeMapMeasure, u64)>,
-    arg: *mut c_void,
+    mut sink: impl FnMut(&CSiftScopeMapMeasure, u64) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let st = p.f2_store();
@@ -83,7 +82,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                         if !ok {
                             break;
                         }
-                        ok = put_key_to_sink(sink, arg, &m, mk[i].as_ptr().cast(), ml[i], mc[i]);
+                        ok = put_key_to_sink(&mut sink, &m, mk[i].as_ptr().cast(), ml[i], mc[i])?;
                     }
                 }
                 if !ok {
@@ -91,9 +90,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                     bad.slot = u16::MAX;
                     bad.val_leaf = v as u16;
                     bad.key_leaf = key as u16;
-                    if let Some(f) = sink {
-                        f(arg, &bad, 0);
-                    }
+                    sink(&bad, 0)?;
                 }
                 continue;
             }
@@ -161,7 +158,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
             for c_i in 0..(d.n as usize) {
                 let (o0, o1) = (*d.off.add(c_i), *d.off.add(c_i + 1));
                 let cnt = if cov { cnts[c_i] } else { 1 };
-                if !put_key_to_sink(sink, arg, &m, d.bytes.add(o0 as usize), o1 - o0, cnt) {
+                if !put_key_to_sink(&mut sink, &m, d.bytes.add(o0 as usize), o1 - o0, cnt)? {
                     inex = true;
                 }
             }
@@ -170,9 +167,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                 bad.slot = u16::MAX;
                 bad.val_leaf = v as u16;
                 bad.key_leaf = key as u16;
-                if let Some(f) = sink {
-                    f(arg, &bad, 0);
-                }
+                sink(&bad, 0)?;
             }
         }
         Ok(())
@@ -286,9 +281,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_infer(
         let p_ptr = unsafe { sc.part_at(i)? };
         let slot = unsafe { &(&(*p_ptr).slots())[0] };
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sc.cx) };
-        let rs = unsafe {
-            sift_f2b_hook_mm_count(&*p_ptr, slot, Some(crate::scope::store::cfg::api::sift_f2s_maps_sort_put), sort)
-        };
+        let rs = unsafe { sift_f2b_hook_mm_count(&*p_ptr, slot, |m, count| sift_f2b_hook_mm_sort_put(sort, m, count)) };
         drop(_mcxt);
         rs?;
     }

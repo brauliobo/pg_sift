@@ -133,10 +133,15 @@ fn gone_ensure_registered() -> Result<(), sift_host::SiftError> {
     let counts = with_gone(|st| {
         (!st.registered).then(|| {
             st.registered = true;
-            (&raw mut st.counts).cast()
+            ptr::from_mut(&mut st.counts)
         })
     });
-    crate::scope::store::caches::register_once::<GoneProbeCacheState>(counts, c"scope_exclusions", None)
+    // SAFETY: the backend state lives until the backend ends.
+    crate::scope::store::caches::register_local_pool::<GoneProbeCacheState>(
+        counts.map(|c| unsafe { &mut *c }),
+        c"scope_exclusions",
+        None,
+    )
 }
 fn gone_need_covers(have: &CSiftScopeNeedMask, want: &CSiftScopeNeedMask) -> bool {
     (have.meas_mask[0] & want.meas_mask[0]) == want.meas_mask[0]
@@ -247,10 +252,10 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
             pair
         };
         if let Some(cube) = cube {
-            cube_copy = sift_f2b_hook_scube_copy_in_cx(ptr::from_ref(cube).cast(), &mut cube_cx)?;
-            if !cube_cx.is_null() {
-                sift_cache_adopt_in(cube_cx, slot_cx)?;
-            }
+            let copy = sift_f2b_hook_scube_copy_in_cx(cube)?;
+            cube_cx = copy.context().as_ptr();
+            cube_copy = copy.value();
+            sift_cache_adopt_in(cube_cx, slot_cx)?;
         }
         let gk = GoneKey::from_span(key, span);
         let (old_cx, commit_info) = with_gone(|st| {
@@ -388,42 +393,29 @@ sift_pg_base::pg_backend_local! {
         map: HashMap::new(),
     });
 }
-unsafe extern "C" fn probe_oldest_cb(_ctx: *mut c_void) -> u64 {
-    crate::ffi_catch_or!(
-        u64::MAX,
-        PROBE.with(|c| {
-            let Ok(st) = c.try_borrow() else {
-                return u64::MAX;
-            };
-            st.map.values().map(|e| e.used).min().unwrap_or(u64::MAX)
-        })
-    )
-}
-unsafe extern "C" fn probe_evict_one_cb(_ctx: *mut c_void) -> bool {
-    crate::ffi_catch_or!(
-        false,
+impl crate::scope::store::hot_cache::CacheKind for ProbeState {
+    fn oldest() -> u64 {
+        PROBE.with(|c| c.try_borrow().map_or(u64::MAX, |st| st.map.values().map(|e| e.used).min().unwrap_or(u64::MAX)))
+    }
+    fn evict_one() -> bool {
         PROBE.with(|c| {
             let Ok(mut st) = c.try_borrow_mut() else {
                 return false;
             };
             let victim = st.map.iter().min_by_key(|(_, e)| e.used).map(|(&k, _)| k);
-            if let Some(k) = victim {
-                st.map.remove(&k);
-                true
-            } else {
-                false
-            }
+            victim.is_some_and(|k| st.map.remove(&k).is_some())
         })
-    )
-}
-unsafe extern "C" fn probe_evict_all_cb(_ctx: *mut c_void) {
-    crate::ffi_catch_or!((), {
+    }
+    fn evict_all() {
         PROBE.with(|c| {
             if let Ok(mut st) = c.try_borrow_mut() {
                 st.map.clear();
             }
         });
-    });
+    }
+    fn bytes() -> usize {
+        0
+    }
 }
 pub extern "C" fn sift_rs_f2b_probe_cache_inval(hash: u32) {
     sift_pg_base::ffi_catch_keep!((), {
@@ -438,17 +430,7 @@ fn register_probe_cache() {
     if PROBE.with(|c| core::mem::replace(&mut c.borrow_mut().registered, true)) {
         return;
     }
-    let kind = Box::leak(Box::new(crate::shared::CCacheKind {
-        name: c"scope_probe_members".as_ptr(),
-        oldest: Some(probe_oldest_cb),
-        evict_one: Some(probe_evict_one_cb),
-        evict_all: Some(probe_evict_all_cb),
-        counts: ptr::null_mut(),
-        bytes: None,
-        ctx: ptr::null_mut(),
-    }));
-    // SAFETY: the kind and its callbacks live as long as the backend.
-    unsafe { crate::host::sift_cache_register(kind) };
+    crate::scope::store::hot_cache::register_pin_cache_kind::<ProbeState>(c"scope_probe_members", None, None);
     sift_f2b_hook_probe_register_syscache();
 }
 /// Two columns of a table as one snapshot sees them through an index. The backend keeps the codes of its keys.

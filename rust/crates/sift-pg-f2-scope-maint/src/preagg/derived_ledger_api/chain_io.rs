@@ -397,7 +397,7 @@ unsafe fn ledger_write_body(
             if is_scope {
                 has_scope_syn = crate::f2::scope::store::io_api::sift_scope_plan_synopsis_build(
                     index.cast::<sift_abi::HostRel>().as_ref(),
-                    ptr::from_ref(ledger).cast(),
+                    Some(ledger),
                     &mut scope_syn,
                 );
             } else {

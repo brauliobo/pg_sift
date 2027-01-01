@@ -132,7 +132,8 @@ RS_PRIM_ABI = {
     "SiftStatus": "SiftStatus", "FullTransactionId": "u64", "CFullTransactionId": "u64",
 }
 
-FAT_REF_RE = re.compile(r"(?:&\s*(?:'\w+\s+)?(?:mut\s+)?|(?:[A-Za-z_]\w*::)*NonNull<\s*)(?:dyn\b|(?:\w+::)*(?:str|CStr)(?:\s*>|$)|\[(?:\[[^\]]*\]|[^;\[\]])*\](?:\s*>|$))")
+NON_NULL_RE = re.compile(r"(?:\w+::)*NonNull\s*<")
+FAT_REF_RE = re.compile(r"(?:\*(?:const|mut)\s+|&\s*(?:'\w+\s+)?(?:mut\s+)?|" + NON_NULL_RE.pattern + r"\s*)(?:dyn\b|(?:\w+::)*(?:str|CStr)(?:\s*>|$)|\[(?:\[[^\]]*\]|[^;\[\]])*\](?:\s*>|$))")
 C_COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 RS_STRIP_RE = re.compile(r'r(#*)"(?s:.*?)"\1|"(?:\\.|[^"\\])*"|//[^\n]*|/\*(?:[^*]|\*(?!/))*\*/')
 C_DEFINE_RE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+([A-Z][A-Z0-9_]*)(?=[ \t]+)(.*)$", re.M)
@@ -550,7 +551,9 @@ def resolve_all_rust(consts, aliases, structs, enums, known=None):
             if base == "PhantomData": return (0, 1)
             if base in ("Cell", "UnsafeCell", "MaybeUninit", "ManuallyDrop", "Wrapping"): return type_lay(inner, cr, fl, depth + 1)
             if base == "Option":
-                if "fn(" in inner or "fn (" in inner or inner.startswith(("NonNull<", "&")): return (16 if FAT_REF_RE.match(inner) else 8, 8)
+                if NON_NULL_RE.match(inner) or inner.startswith("&"):
+                    return type_lay(inner, cr, fl, depth + 1)
+                if "fn(" in inner or "fn (" in inner: return (8, 8)
                 al = a_file.get((fl, inner)) or a_crate[cr].get(inner) or (next(iter(a_glob[inner])) if len(a_glob.get(inner, ())) == 1 else None)
                 return (8, 8) if (al and ("fn(" in al or "fn (" in al)) else None
             return None

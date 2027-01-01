@@ -1,4 +1,4 @@
-use super::hot_cache::{CSiftScopeNeedMask, register_pin_cache_kind};
+use super::hot_cache::{CSiftScopeNeedMask, CacheKind, SlotKey, register_pin_cache_kind, slot_matches};
 use super::{CRelFileLocator, host_palloc};
 use crate::c::sift_host_alloc;
 use crate::host::{
@@ -8,7 +8,6 @@ use crate::host::{
 use crate::scope::store::structs::CScopeSlot;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use crate::shared::{SiftCacheSlot, SiftPinCache};
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -141,33 +140,25 @@ fn try_with_memo<R>(f: impl FnOnce(&mut MemoState) -> R) -> Option<R> {
 pub(crate) trait LocalPool {
     fn try_with<R>(f: impl FnOnce(&mut SiftPinCache) -> R) -> Option<R>;
 }
+pub(crate) struct LocalPoolKind<P>(core::marker::PhantomData<P>);
+impl<P: LocalPool> CacheKind for LocalPoolKind<P> {
+    fn oldest() -> u64 {
+        P::try_with(|pool| unsafe { sift_pin_cache_oldest(ptr::from_mut(pool).cast()) }).unwrap_or(u64::MAX)
+    }
+    fn evict_one() -> bool {
+        P::try_with(|pool| unsafe { sift_pin_cache_evict_one(ptr::from_mut(pool).cast()) }).unwrap_or(false)
+    }
+    fn evict_all() {
+        let _ = P::try_with(|pool| unsafe { sift_pin_cache_drop_all(ptr::from_mut(pool).cast()) });
+    }
+    fn bytes() -> usize {
+        P::try_with(|pool| unsafe { sift_pin_cache_bytes(ptr::from_mut(pool).cast()) }).unwrap_or(0)
+    }
+}
 impl LocalPool for MemoState {
     fn try_with<R>(f: impl FnOnce(&mut SiftPinCache) -> R) -> Option<R> {
         try_with_memo(|st| f(&mut st.cache))
     }
-}
-unsafe extern "C" fn oldest<P: LocalPool>(_: *mut c_void) -> u64 {
-    crate::ffi_catch_or!(
-        u64::MAX,
-        P::try_with(|pool| unsafe { sift_pin_cache_oldest(ptr::from_mut(pool).cast()) }).unwrap_or(u64::MAX)
-    )
-}
-unsafe extern "C" fn evict_one<P: LocalPool>(_: *mut c_void) -> bool {
-    crate::ffi_catch_or!(
-        false,
-        P::try_with(|pool| unsafe { sift_pin_cache_evict_one(ptr::from_mut(pool).cast()) }).unwrap_or(false)
-    )
-}
-unsafe extern "C" fn evict_all<P: LocalPool>(_: *mut c_void) {
-    crate::ffi_catch_or!((), {
-        let _ = P::try_with(|pool| unsafe { sift_pin_cache_drop_all(ptr::from_mut(pool).cast()) });
-    });
-}
-unsafe extern "C" fn bytes<P: LocalPool>(_: *mut c_void) -> usize {
-    crate::ffi_catch_or!(
-        0,
-        P::try_with(|pool| unsafe { sift_pin_cache_bytes(ptr::from_mut(pool).cast()) }).unwrap_or(0)
-    )
 }
 unsafe extern "C" fn memo_invalidate_cb(_hash: u32) {
     sift_pg_base::ffi_catch_keep!((), {
@@ -176,28 +167,17 @@ unsafe extern "C" fn memo_invalidate_cb(_hash: u32) {
         });
     });
 }
-unsafe extern "C" fn memo_same(s: *const SiftCacheSlot, key: *const c_void) -> bool {
-    let (e, k) = unsafe { (&*(s.cast::<MemoSlot>()), &*(key.cast::<MemoSlot>())) };
-    e.part_gen == k.part_gen && e.locator == k.locator
+impl SlotKey<(CRelFileLocator, u64)> for MemoSlot {
+    fn matches(&self, key: &(CRelFileLocator, u64)) -> bool {
+        self.locator == key.0 && self.part_gen == key.1
+    }
 }
-pub(crate) fn register_once<P: LocalPool>(
-    counts: Option<*mut c_void>,
+pub(crate) fn register_local_pool<P: LocalPool>(
+    counts: Option<&mut CacheCounts>,
     name: &'static core::ffi::CStr,
     invalidate: Option<unsafe extern "C" fn(u32)>,
 ) -> Result<(), sift_host::SiftError> {
-    let Some(counts) = counts else { return Ok(()) };
-    let register = || {
-        register_pin_cache_kind(
-            name,
-            Some(oldest::<P>),
-            Some(evict_one::<P>),
-            Some(evict_all::<P>),
-            Some(bytes::<P>),
-            counts,
-            ptr::null_mut(),
-            invalidate,
-        )
-    };
+    let register = || register_pin_cache_kind::<LocalPoolKind<P>>(name, counts, invalidate);
     // SAFETY: the closure owns nothing.
     unsafe { crate::scope::store::pg::pg_try_copy(register) }
 }
@@ -221,16 +201,16 @@ pub(crate) unsafe fn drop_if_unchanged(
     }
 }
 fn memo_ensure_registered() -> Result<(), sift_host::SiftError> {
-    register_once::<MemoState>(
-        with_memo(|st| {
-            (!st.registered).then(|| {
-                st.registered = true;
-                (&raw mut st.counts).cast::<c_void>()
-            })
-        }),
-        c"scope_tid_memo",
-        Some(memo_invalidate_cb),
-    )
+    let counts = with_memo(|st| super::hot_cache::registration_counts(&mut st.registered, &mut st.counts));
+    if let Some(mut counts) = counts {
+        // SAFETY: the backend state lives until the backend ends.
+        register_local_pool::<MemoState>(
+            Some(unsafe { counts.as_mut() }),
+            c"scope_tid_memo",
+            Some(memo_invalidate_cb),
+        )?;
+    }
+    Ok(())
 }
 pub(crate) unsafe fn sift_rs_f2b_tid_granules(
     p: &crate::scope::store::structs::CScopeParts,
@@ -371,12 +351,13 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                                 }
                                 sift_cache_adopt(cx)?;
                                 let claimed = with_memo(|st| {
-                                    let mut probe: MemoSlot = FromZeros::new_zeroed();
-                                    probe.locator = locator;
-                                    probe.part_gen = part_gen;
                                     let pool = &raw mut *st.cache;
-                                    let slot = sift_pin_cache_replace(pool, memo_same, (&raw const probe).cast())
-                                        .cast::<MemoSlot>();
+                                    let slot = sift_pin_cache_replace(
+                                        pool,
+                                        slot_matches::<MemoSlot, (CRelFileLocator, u64)>,
+                                        ptr::from_ref(&(locator, part_gen)).cast(),
+                                    )
+                                    .cast::<MemoSlot>();
                                     if slot.is_null() {
                                         return None;
                                     }

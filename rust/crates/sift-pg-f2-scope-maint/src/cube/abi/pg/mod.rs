@@ -212,6 +212,7 @@ const _: () = {
     assert!(offset_of!(SiftScopeBuildSpecC, dim_desc) == 2300);
     assert!(offset_of!(SiftScopeBuildSpecC, append_dict) == 2496);
     assert!(offset_of!(SiftScopeBuildSpecC, output) == 2520);
+    assert!(offset_of!(SiftScopeBuildSpecC, scratch) == 2536);
     assert!(offset_of!(SiftScopeBuildSpecC, key_shard_id) == 2548);
     assert!(offset_of!(SiftScopeBuildSpecC, em_hll) == 2560);
     assert!(offset_of!(SiftScopeBuildSpecC, dirty_keys_out) == 2592);

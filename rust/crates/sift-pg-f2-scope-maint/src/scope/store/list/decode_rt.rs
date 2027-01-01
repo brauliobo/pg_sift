@@ -382,11 +382,10 @@ pub(crate) unsafe fn sift_f2s_list_slab(
             return;
         }
         let lists = &*sc.list_meas.cast::<CSiftScopeListMeasures>();
-        let (mut ei, mut enum_idx, mut kind) = (-1i32, -1i32, 0u8);
-        if !sift_rs_f2b_list_find_slot(Some(lists), m as u16, &mut ei, &mut kind, &mut enum_idx) {
+        let Some((ei, kind, enum_idx)) = sift_rs_f2b_list_find_slot(Some(lists), m as u16) else {
             return;
-        }
-        let lm = &lists.entry[ei as usize];
+        };
+        let lm = &lists.entry[ei];
         let (pl, vl) = (usize::from(lm.parent_leaf), usize::from(lm.val_leaf));
         let (rb, r) = (&*rb_ptr, row as usize);
         let ptag_nz = !rb.tag.is_null() && {

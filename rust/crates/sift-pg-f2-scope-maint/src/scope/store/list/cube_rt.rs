@@ -159,7 +159,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_detect(
                 break;
             }
             let pd = &*cols.add(p as usize);
-            if pd.kind != SIFT_COLK_GROUP || pd.parent >= 0 || !sift_f2b_hook_cfg_kept(st, cfg.spec, p) {
+            if pd.kind != SIFT_COLK_GROUP || pd.parent >= 0 || !sift_f2b_hook_cfg_kept(st, cfg.spec.as_ref(), p) {
                 continue;
             }
             if let Some(lm) = list_meas {
@@ -181,7 +181,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_detect(
             for c in 0..st.ncols {
                 let cd = &cols_s[c as usize];
                 if i32::from(cd.parent) != p
-                    || !sift_f2b_hook_cfg_kept(st, cfg.spec, c)
+                    || !sift_f2b_hook_cfg_kept(st, cfg.spec.as_ref(), c)
                     || cd.kind != SIFT_COLK_SCALAR
                     || (cd.flags & SIFT_COLD_LOSSY) != 0
                 {

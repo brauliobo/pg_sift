@@ -1,16 +1,16 @@
 use super::*;
 use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeNeedMaskC, SiftScopeReadMaskC};
 use crate::f2::cube::mask::sift_rmask_want_span;
-use crate::host::sift_pin_cache_unpin;
 use crate::host::{show_heap_rows, show_slab};
 use crate::scope::store::INVALID_BLOCK_NUMBER;
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::cfg::structs::base_measures_of;
-use crate::scope::store::cow::api::{sift_scope_dv_delta_put, sift_scope_live_cube_get, sift_scope_live_cube_put};
 use crate::scope::store::dv_rt::slot_dirty;
 use crate::scope::store::ent_rt::sift_f2s_owns;
 use crate::scope::store::hot_cache::{CSiftDvDeltaKey, CSiftLiveCubeKey};
-use crate::scope::store::hot_cache_mvcc::sift_scope_dv_delta_get;
+use crate::scope::store::hot_cache_mvcc::{
+    sift_scope_dv_delta_get, sift_scope_dv_delta_put, sift_scope_live_cube_get, sift_scope_live_cube_put,
+};
 use crate::scope::store::over::core::sift_rs_f2b_sink_add;
 use crate::scope::store::over::core::{CSiftMeasMask, span_has};
 use crate::scope::store::over::dv::sift_rs_f2b_decode_dv_granules;
@@ -27,7 +27,7 @@ use crate::scope::store::slot_abi::{
 use crate::scope::store::slot_meta_rt::{sift_f2s_granule_gone, sift_f2s_slot_dv};
 use crate::scope::store::structs::{CScopeDvDeltaEntry, CScopeParts};
 use crate::scope::store::types::sift_pg_rel_locator_copy;
-use crate::shared::{SiftCachePin, SiftMeasMaskC};
+use crate::shared::SiftMeasMaskC;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::guard::opt_slice;
@@ -236,17 +236,10 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
                     pad1: 0,
                     need: *(&raw const decode_need).cast(),
                 };
-                let (mut pin, mut exact) = (ptr::null_mut::<SiftCachePin>(), false);
-                let cached = sift_scope_dv_delta_get(
-                    &key,
-                    p.snap.cast::<sift_abi::HostSnap>().as_ref(),
-                    snap_xmin,
-                    &mut pin,
-                    &mut exact,
-                );
-                if !cached.is_null() && exact {
-                    fold_dv_entry(p_ptr, &*cached.cast(), scope_key, span, k);
-                    sift_pin_cache_unpin(pin);
+                let (cached, exact) =
+                    sift_scope_dv_delta_get(&key, p.snap.cast::<sift_abi::HostSnap>().as_ref(), snap_xmin)?;
+                if exact && let Some(entry) = cached.as_deref() {
+                    fold_dv_entry(p_ptr, entry, scope_key, span, k);
                     continue;
                 }
                 let ins_ok = sift_pg_vis_part_inserts_settled((&raw const s.d).cast(), snap_xmin);
@@ -293,7 +286,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
                             s,
                             dv,
                             *(&raw const decode_need).cast(),
-                            cached.cast::<CScopeDvDeltaEntry>().as_ref(),
+                            cached.as_deref(),
                             total,
                             &mut built,
                         )?;
@@ -301,9 +294,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
                     }
                     Ok(())
                 })();
-                if !cached.is_null() {
-                    sift_pin_cache_unpin(pin);
-                }
+                drop(cached);
                 if let Err(e) = step_res {
                     sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
                     free_mask(&mask);
@@ -314,7 +305,7 @@ pub(crate) unsafe fn sift_f2s_dv_delta_sink(
                     return Ok(false);
                 }
                 if st.pages == 0 || st.pages == s.dv_stream_len.get() {
-                    sift_scope_dv_delta_put(&key, &*p.snap, settled, settled_after, (&raw const built).cast());
+                    sift_scope_dv_delta_put(&key, sift_pg_base::pg::held(p.snap), settled, settled_after, &built)?;
                 }
                 fold_dv_entry(p_ptr, &built, scope_key, span, k);
                 sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
@@ -473,17 +464,14 @@ pub(crate) unsafe fn sift_f2s_live_cube_lookup(
             return false;
         }
         let key = live_key(p_ptr, scope_key, month, unfiltered_excl, distinct);
-        let (mut is_empty, snap) = (false, p_ptr.snap);
-        if !(sift_scope_live_cube_get(
-            &raw const key,
-            snap.cast::<sift_abi::HostSnap>().as_ref(),
-            sift_pg_vis_snap_xmin(snap),
-            core::ptr::from_mut(out).cast(),
-            &mut is_empty,
-        )) {
+        let snap = p_ptr.snap;
+        let hit = crate::pg_result_val(p_ptr.rel.cast::<sift_abi::HostRel>().as_ref(), || {
+            sift_scope_live_cube_get(&key, snap.cast::<sift_abi::HostSnap>().as_ref(), sift_pg_vis_snap_xmin(snap), out)
+        });
+        let Some(has_cube) = hit else {
             return false;
-        }
-        *have = !is_empty;
+        };
+        *have = has_cube;
         true
     }
 }
@@ -500,12 +488,14 @@ pub(crate) unsafe fn sift_f2s_live_cube_store(
             return;
         }
         let key = live_key(p_ptr, scope_key, month, unfiltered_excl, distinct);
-        sift_scope_live_cube_put(
-            &key,
-            sift_pg_base::pg::held(p_ptr.snap),
-            p_ptr.live_all_settled.get(),
-            p_ptr.live_settled_after.get(),
-            cube.map_or(ptr::null(), core::ptr::from_ref).cast(),
-        );
+        crate::pg_try_fn(core::ptr::null_mut(), || {
+            sift_scope_live_cube_put(
+                &key,
+                sift_pg_base::pg::held(p_ptr.snap),
+                p_ptr.live_all_settled.get(),
+                p_ptr.live_settled_after.get(),
+                cube,
+            )
+        });
     }
 }

@@ -104,14 +104,12 @@ pub(super) unsafe fn build_summary_parts(
                 scan.dim_zones
             ));
         }
-        let shapes =
-            CF2sShapes { arg: core::ptr::from_mut(scan).cast(), direct: Some(parts_direct), shape: Some(parts_shape) };
         let cl = if spec.row_filter {
             0
         } else {
             crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || f2s_clustering(scan, &*pm))
         };
-        let excl_leaf = sift_f2s_decide(&shapes, cfg, &*store, cl, &mut spec);
+        let excl_leaf = sift_f2s_decide(scan, cfg, &*store, cl, &mut spec);
         crate::pg_result(rel.cast(), || sift_f2s_dims_infer(scan, cfg, &mut spec, &mut dim_plan));
         if use_l1_meas_only(sift_pg_base::pg::held(rel.cast::<sift_abi::HostRel>()), &spec.shape) {
             spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;
@@ -417,7 +415,7 @@ unsafe fn build_all_inner(
                 continue;
             }
             let mut sc = CScopeCfgFull::default();
-            sift_f2s_cfg(rel, &*store, s, (&raw mut sc).cast());
+            sift_f2s_cfg(rel, &*store.cast(), s, &mut sc);
             sc.run = core::ptr::from_ref(run).cast();
             let mut r = ScopeBuild {
                 heap: heap.as_ptr(),

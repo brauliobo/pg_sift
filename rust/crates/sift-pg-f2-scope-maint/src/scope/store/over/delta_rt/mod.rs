@@ -1,12 +1,10 @@
 use crate::host::show_slab;
-use crate::host::sift_pin_cache_unpin;
 use crate::scope::store::INVALID_BLOCK_NUMBER;
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::cfg::structs::{CRowBuf, base_measures_of, sift_pg_store_is_table};
-use crate::scope::store::cow::api::sift_scope_slab_cache_put;
 use crate::scope::store::dims::decode_rt::{sift_f2s_dim_slab, sift_f2s_dims_slab_exact};
 use crate::scope::store::hot_cache::CSiftSlabCacheKey;
-use crate::scope::store::hot_cache_mvcc::sift_scope_slab_cache_get;
+use crate::scope::store::hot_cache_mvcc::{sift_scope_slab_cache_get, sift_scope_slab_cache_put};
 use crate::scope::store::list::decode_rt::sift_f2s_lists_slab_exact;
 use crate::scope::store::map_rows::{sift_f2s_maps_slab_complete, sift_f2s_maps_slab_exact};
 use crate::scope::store::mem_replace::sift_f2s_mem_transient;
@@ -153,21 +151,16 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
             pad4: 0,
         };
         *key_out = key;
-        let mut pin = ptr::null_mut();
-        let c = sift_scope_slab_cache_get(
-            &key,
-            p.snap.cast::<sift_abi::HostSnap>().as_ref(),
-            sift_pg_vis_snap_xmin(p.snap),
-            &mut pin,
-        );
-        if c.is_null() {
+        let Some(c) = crate::pg_result_val(p.rel.as_ref(), || {
+            sift_scope_slab_cache_get(&key, p.snap.cast::<sift_abi::HostSnap>().as_ref(), sift_pg_vis_snap_xmin(p.snap))
+        }) else {
             return false;
-        }
+        };
         let a_sc = p.cfg();
         crate::pg_result(p.rel, || {
             sift_rs_f2b_rowset_copy_cached_part(
                 &mut *a_ptr,
-                &*c.cast::<crate::scope::store::over::rowset::CSiftSlabCacheEntry>(),
+                &*ptr::from_ref(&*c).cast::<crate::scope::store::over::rowset::CSiftSlabCacheEntry>(),
                 slot,
                 a_sc.time_leaf >= 0,
                 a_sc.nrings.max(0) as u32,
@@ -175,7 +168,6 @@ pub(crate) unsafe fn sift_f2s_added_part_cached(
                 a_sc.shape.nmeas,
             )
         });
-        sift_pin_cache_unpin(pin);
         true
     }
 }
@@ -196,13 +188,9 @@ pub(crate) unsafe fn sift_f2s_cache_added_part(
         let sc = p.cfg();
         let mut v: CScopeSlabCacheEntry = FromZeros::new_zeroed();
         sift_rs_f2b_rowset_to_cache_entry(&*a, at, sc.nrings as u8, &mut *(&raw mut v).cast());
-        sift_scope_slab_cache_put(
-            key,
-            sift_pg_base::pg::held(p.snap),
-            settled,
-            max_fxid(dv_xid, s.d.max_xid),
-            (&raw const v).cast(),
-        );
+        crate::pg_try_fn(core::ptr::null_mut(), || {
+            sift_scope_slab_cache_put(key, sift_pg_base::pg::held(p.snap), settled, max_fxid(dv_xid, s.d.max_xid), &v)
+        });
     }
 }
 #[repr(C)]
@@ -409,7 +397,9 @@ pub(crate) unsafe fn cache_slab_entry(
             val.time_min = i64::MAX;
             val.time_max = i64::MIN;
         }
-        sift_scope_slab_cache_put(key, sift_pg_base::pg::held(p.snap), settled, settled_after, (&raw const val).cast());
+        crate::pg_try_fn(core::ptr::null_mut(), || {
+            sift_scope_slab_cache_put(key, sift_pg_base::pg::held(p.snap), settled, settled_after, &val)
+        });
         sift_rs_f2b_slab_entry_free(&*((&raw mut val).cast()), sc.nrings.max(0) as u32, sc.shape.ndims, nbase as u16);
     }
 }
@@ -484,11 +474,9 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
                 excl_leaf: p.excl_leaf,
                 pad4: 0,
             };
-            let mut pin = ptr::null_mut();
-            let cached =
-                sift_scope_slab_cache_get(&key, p.snap.cast::<sift_abi::HostSnap>().as_ref(), snap_xmin, &mut pin);
-            if !cached.is_null() {
-                let c = &*cached.cast::<CScopeSlabCacheEntry>();
+            if let Some(c) = crate::pg_result_val(p.rel.as_ref(), || {
+                sift_scope_slab_cache_get(&key, p.snap.cast::<sift_abi::HostSnap>().as_ref(), snap_xmin)
+            }) {
                 let c_exact: CSlabExact = ptr::read(c.exact.as_ptr().cast());
                 let covers = slab_exact_covers(c_exact, query_exact_need(p));
                 let ok = if covers {
@@ -528,7 +516,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
                                 crate::pg_result(p.rel, || {
                                     sift_rs_f2b_rowset_append_cached_slab(
                                         &mut *((*a_ptr).cast()),
-                                        cached.cast(),
+                                        ptr::from_ref(&*c).cast(),
                                         cidx,
                                         matched as u32,
                                         p.added_span,
@@ -555,7 +543,6 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
                 } else {
                     true
                 };
-                sift_pin_cache_unpin(pin);
                 if covers {
                     return ok;
                 }

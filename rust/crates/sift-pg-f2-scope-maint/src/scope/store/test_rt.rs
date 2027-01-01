@@ -33,7 +33,7 @@ use crate::f2::cube::route_api::{
 use crate::f2::cube::topk::{sift_scope_ring_partial, sift_scope_ring_present};
 use crate::f2::scope::common::{SIFT_L2_HAS_MONTHMAP, SIFT_L2_REL_OFF, SIFT_SCOPE_NO_MONTH};
 use crate::scope::store::abi::{CScopeOptions, CScopeStorageFull, with_refreshes};
-use crate::scope::store::cfg::api::sift_f2s_cfg_options;
+use crate::scope::store::cfg::api::sift_f2s_cfg_options_rs;
 use crate::scope::store::cfg::structs::CScopeCfgFull;
 use crate::scope::store::dims::rt::sift_f2s_dims_of;
 use crate::scope::store::over::rt::sift_f2s_overlay_open;
@@ -594,7 +594,14 @@ unsafe fn open_store_and_cfg(
         crate::pg_result(storage.base.cast(), || {
             sift_pg_f2_store_open(storage.base.cast::<sift_abi::HostRel>().as_ref(), &mut store)
         });
-        let _ = sift_f2s_cfg_options(storage.base.cast(), store, 0, options_ptr.cast(), (&raw mut cfg).cast(), false);
+        let _ = sift_f2s_cfg_options_rs(
+            storage.base.cast::<sift_abi::HostRel>().as_ref(),
+            &*store.cast(),
+            0,
+            &*options_ptr.cast(),
+            &mut cfg,
+            false,
+        );
         cfg.summary = sift_pg_rel_locator(storage.summaries.cast::<sift_abi::HostRel>().as_ref());
     }
     (store, cfg)

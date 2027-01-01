@@ -98,7 +98,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_reads(st_ptr: &CF2Store, c_ptr: &CScopeCfg
         let k = unsafe { sift_f2b_hook_mm_key_leaf(st, v) };
         if k >= 0
             && (lf == v || lf == k || lf == i32::from(unsafe { (*cols.add(v as usize)).parent }))
-            && unsafe { sift_f2b_hook_cfg_map_selected(st, c, v) }
+            && sift_f2b_hook_cfg_map_selected(st, c, v)
         {
             return true;
         }
@@ -149,7 +149,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_bind(c: &mut CScopeCfgFull, st: &CF2Store,
         let vl = i32::from(m.val_leaf);
         if vl >= st.ncols
             || unsafe { sift_f2b_hook_mm_key_leaf(st, vl) } != i32::from(m.key_leaf)
-            || !unsafe { sift_f2b_hook_cfg_kept(st, c.spec, vl) }
+            || !sift_f2b_hook_cfg_kept(st, unsafe { c.spec.as_ref() }, vl)
         {
             return false;
         }
@@ -160,7 +160,7 @@ pub(crate) unsafe fn sift_f2b_hook_mm_bind(c: &mut CScopeCfgFull, st: &CF2Store,
 pub(crate) unsafe fn sift_f2b_hook_mm_cuts_match(c: &CScopeCfgFull, ms: &CScopeMapMeasures) -> bool {
     for i in 0..usize::from(ms.n) {
         let m = &ms.entry[i];
-        let ct = unsafe { sift_f2b_hook_cfg_measure_cuts(c, i32::from(m.val_leaf)) };
+        let ct = sift_f2b_hook_cfg_measure_cuts(c, i32::from(m.val_leaf));
         if (m.has_bins != 0).then_some(m.bin_cut) != ct {
             return false;
         }
@@ -228,25 +228,20 @@ pub(crate) unsafe fn finalize_pick(
     }
 }
 pub(crate) unsafe fn put_key_to_sink(
-    sink: Option<unsafe extern "C" fn(*mut c_void, *const CSiftScopeMapMeasure, u64)>,
-    arg: *mut c_void,
+    sink: &mut impl FnMut(&CSiftScopeMapMeasure, u64) -> Result<(), sift_host::SiftError>,
     m: &CSiftScopeMapMeasure,
     k: *const c_char,
     l: u32,
     cnt: u64,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if l == 0 || (l as usize) >= SIFT_SCOPE_MAP_KEY_BYTES || !sift_pg_utf8_valid(k, l) {
-            return false;
+            return Ok(false);
         }
         let mut e = *m;
-        {
-            sift_pg_base::guard::copy_opt(k.cast::<u8>(), e.key.as_mut_ptr(), l as usize);
-            if let Some(f) = sink {
-                f(arg, &e, cnt);
-            }
-        }
-        true
+        sift_pg_base::guard::copy_opt(k.cast::<u8>(), e.key.as_mut_ptr(), l as usize);
+        sink(&e, cnt)?;
+        Ok(true)
     }
 }
 pub(crate) unsafe fn for_each_map_granule(

@@ -107,16 +107,11 @@ pub unsafe fn sift_f2s_scope_dependents(rel: *mut sift_abi::HostRel) -> *mut sif
     }
     ret_val.cast()
 }
-pub(crate) unsafe fn sift_f2s_foreach_summary(
+pub(crate) fn sift_f2s_foreach_summary(
     rel: &sift_abi::HostRel,
-    func: Option<unsafe extern "C" fn(*const crate::cube::abi::SiftScopeMetaC, *mut c_void)>,
-    arg: *mut c_void,
+    visit: impl FnMut(&crate::cube::abi::SiftScopeMetaC),
 ) -> bool {
-    let mut ret_val = false;
-    unsafe {
-        crate::pg_try_fn(rel.as_ptr(), || sift_rs_f2b_foreach_summary(rel, func, arg, &mut ret_val));
-    }
-    ret_val
+    unsafe { crate::pg_result_val(Some(rel), || sift_rs_f2b_foreach_summary(rel, visit)) }
 }
 pub unsafe fn sift_f2s_commit_lineage_cas(
     rel: *mut sift_abi::HostRel,

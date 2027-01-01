@@ -162,13 +162,14 @@ pub(crate) unsafe fn sift_f2s_spec_init(
         }
     }
 }
-pub(super) fn detect_dual_excl_leaf(shapes: &CF2sShapes, store: &CF2Store, cfg: &CScopeCfgFull) -> i16 {
+pub(crate) trait ShapeSource {
+    fn direct(&self, leaf: i32) -> bool;
+    fn shape(&self, leaf: i32) -> CScopeLeafShape;
+}
+pub(super) fn detect_dual_excl_leaf(shapes: &dyn ShapeSource, store: &CF2Store, cfg: &CScopeCfgFull) -> i16 {
     unsafe {
         let mut cands = Vec::<CDualExclCand>::with_capacity(store.ncols.max(1) as usize);
         let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*store.schema);
-        let (Some(direct_fn), Some(shape_fn)) = (shapes.direct, shapes.shape) else {
-            return -1;
-        };
         for (idx, d) in schema.cols().iter().take(store.ncols.max(0) as usize).enumerate() {
             let i = idx as i32;
             let is_ts =
@@ -176,22 +177,26 @@ pub(super) fn detect_dual_excl_leaf(shapes: &CF2sShapes, store: &CF2Store, cfg: 
             if i == cfg.member_leaf
                 || i == cfg.time_leaf
                 || sift_f2s_key_order_leaf(store, i)
-                || !kept(store, cfg.spec.cast(), i)
+                || !kept(store, cfg.spec.cast::<crate::scope::store::cfg::structs::CScopeKeyDecl>().as_ref(), i)
                 || !sift_f2s_plain_leaf(d)
                 || d.store != SIFT_COLS_INT
                 || (!is_ts && d.r#type != SIFT_COLT_BOOL)
-                || !direct_fn(shapes.arg, i)
+                || !shapes.direct(i)
             {
                 continue;
             }
-            let mut sh = CScopeLeafShape::default();
-            shape_fn(shapes.arg, i, &mut sh);
+            let sh = shapes.shape(i);
             cands.push(CDualExclCand { leaf: i as i16, is_ts, pad: [0; 5], nrows: sh.nrows, nnull: sh.nnull });
         }
         sift_rs_f2b_select_dual_excl(&cands)
     }
 }
-pub(super) fn pick_rings(shapes: &CF2sShapes, cfg: &mut CScopeCfgFull, store: &CF2Store, spec: &mut CScopeBuildSpec) {
+pub(super) fn pick_rings(
+    shapes: &dyn ShapeSource,
+    cfg: &mut CScopeCfgFull,
+    store: &CF2Store,
+    spec: &mut CScopeBuildSpec,
+) {
     unsafe {
         if cfg.time_leaf < 0 || cfg.explicit_rings {
             return;
@@ -199,22 +204,18 @@ pub(super) fn pick_rings(shapes: &CF2sShapes, cfg: &mut CScopeCfgFull, store: &C
         let mut cand = Vec::<SiftScopeRingCandC>::with_capacity(store.ncols.max(1) as usize);
         let schema = crate::f2::preagg::views::PreaggSchemaView::new(&*store.schema);
         let cols = schema.cols();
-        let (Some(direct_fn), Some(shape_fn)) = (shapes.direct, shapes.shape) else {
-            return;
-        };
         for (idx, d) in cols.iter().take(store.ncols.max(0) as usize).enumerate() {
             let i = idx as i32;
             let kind = sift_f2s_ring_kind(d);
             if kind == 0
                 || i == cfg.member_leaf
                 || i == cfg.time_leaf
-                || !kept(store, cfg.spec.cast(), i)
-                || !direct_fn(shapes.arg, i)
+                || !kept(store, cfg.spec.cast::<crate::scope::store::cfg::structs::CScopeKeyDecl>().as_ref(), i)
+                || !shapes.direct(i)
             {
                 continue;
             }
-            let mut sh = CScopeLeafShape::default();
-            shape_fn(shapes.arg, i, &mut sh);
+            let sh = shapes.shape(i);
             if kind == SIFT_RING_KIND_ORDINAL as i32 && sh.nrise * 100 < sh.nzones * SIFT_SCOPE_RING_RISING_PCT {
                 continue;
             }
@@ -236,7 +237,7 @@ pub(super) fn pick_rings(shapes: &CF2sShapes, cfg: &mut CScopeCfgFull, store: &C
     }
 }
 pub(crate) fn sift_f2s_decide(
-    shapes: &CF2sShapes,
+    shapes: &dyn ShapeSource,
     cfg: &mut CScopeCfgFull,
     store: &CF2Store,
     cluster: u32,
@@ -251,18 +252,18 @@ pub(crate) fn sift_f2s_decide(
     }
     excl_leaf
 }
-unsafe extern "C" fn parts_direct(arg: *mut c_void, leaf: i32) -> bool {
-    unsafe {
-        let scan = &*arg.cast::<CScopeCursor>();
-        let stats = scan.stats.cast::<CScopeLeafStats>();
-        !sift_pg_store_is_table(scan.store) || !((*stats.add(leaf as usize)).inexact)
+impl ShapeSource for CScopeCursor {
+    fn direct(&self, leaf: i32) -> bool {
+        unsafe {
+            let stats = self.stats.cast::<CScopeLeafStats>();
+            !sift_pg_store_is_table(self.store) || !((*stats.add(leaf as usize)).inexact)
+        }
     }
-}
-unsafe extern "C" fn parts_shape(arg: *mut c_void, leaf: i32, sh: *mut CScopeLeafShape) {
-    unsafe {
-        let scan = &*arg.cast::<CScopeCursor>();
-        let stats = scan.stats.cast::<CScopeLeafStats>();
-        *sh = (*stats.add(leaf as usize)).shape;
+    fn shape(&self, leaf: i32) -> CScopeLeafShape {
+        unsafe {
+            let stats = self.stats.cast::<CScopeLeafStats>();
+            (*stats.add(leaf as usize)).shape
+        }
     }
 }
 pub(super) fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) -> Result<(), sift_host::SiftError> {
@@ -300,7 +301,10 @@ pub(super) fn infer_shapes(scan: &mut CScopeCursor, spec: &CScopeBuildSpec) -> R
                     || d.r#type == SIFT_COLT_BOOL);
             st.dimension = sift_f2s_dim_zones(&*store, &*cfg, l);
             st.shape_needed = st.dimension
-                || ((ring || excl) && l != cfg.member_leaf && l != cfg.time_leaf && kept(store, cfg.spec.cast(), l));
+                || ((ring || excl)
+                    && l != cfg.member_leaf
+                    && l != cfg.time_leaf
+                    && kept(store, cfg.spec.cast::<crate::scope::store::cfg::structs::CScopeKeyDecl>().as_ref(), l));
         }
         let nparts = (*scan.input).nparts();
         for i in 0..nparts {

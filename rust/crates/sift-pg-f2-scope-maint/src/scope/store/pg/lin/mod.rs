@@ -26,11 +26,10 @@ pub(crate) struct ScopeLineagePrepared {
     pub(crate) xform: shared::CSiftTransformPrepared,
 }
 #[repr(C)]
-pub(crate) struct LinVisitCtx {
+pub(crate) struct LinVisitCtx<'a> {
     pub(crate) base: *mut c_void,
     pub(crate) oid: u32,
-    pub(crate) func: Option<unsafe extern "C" fn(*const crate::cube::abi::SiftScopeMetaC, *mut c_void)>,
-    pub(crate) arg: *mut c_void,
+    pub(crate) visit: &'a mut dyn FnMut(&crate::cube::abi::SiftScopeMetaC),
     pub(crate) ok: bool,
 }
 #[repr(C)]
