@@ -5,8 +5,6 @@
 12	block	refresh_try_delta_journal
 9	block	sift_f2a_sbld_append_node
 9	block	sift_f2b_hook_cow_reader_read
-20	block	sift_rs_f2a_scope_load_l1_node_state
-8	block	sift_rs_f2a_scope_repair_l2_from_l1
 15	block	sift_scope_absorbed_set_cells
 11	block	stitch_roots_and_topk
 1	const	C_COLD_DERIVED
@@ -89,20 +87,17 @@
 1	const	TWO_STAR_MAX_DIMS
 1	const	TWO_STAR_MAX_KEYS
 1	const	TWO_STAR_MAX_PAY
-1	const	V4_LEAF_LZ4_CAP
 5	enum	OldMember
 12	fn	add_cube
-10	fn	alloc_ppages_in_cx
 9	fn	block_end
 4	fn	bridge_reap_dead_builds
 9	fn	c_layout_to_rust
-4	fn	call_name
+3	fn	cd_equal
 6	fn	ci128_add_i64
 7	fn	civil_from_days
 4	fn	clear_all
 6	fn	clip_span
-11	fn	col_ints
-12	fn	collect_base_part_cb
+11	fn	collect_base_part_cb
 23	fn	cow_decode_block
 12	fn	cow_spans_mut
 21	fn	cow_stage_emit_member
@@ -111,7 +106,7 @@
 10	fn	days_from_civil
 19	fn	default
 9	fn	derived_ledger_should_spool
-9	fn	dict_code
+8	fn	dict_code
 4	fn	dim_at_mut
 4	fn	dims
 4	fn	dims
@@ -120,8 +115,9 @@
 3	fn	em_mem_used
 2	fn	emit_int
 10	fn	emit_key_bin
-8	fn	ensure_l1_excl
-12	fn	excl_acc_free
+5	fn	ensure
+3	fn	entries
+11	fn	exceptions
 3	fn	ext_fields
 3	fn	ext_fields
 3	fn	ext_fields_mut
@@ -134,8 +130,7 @@
 7	fn	fmix64
 7	fn	fmix64
 3	fn	fmt
-14	fn	fold_raw_for_merge
-3	fn	fuse_pm_view
+3	fn	from_map
 12	fn	get_var_bits
 7	fn	gf2_matrix_times
 4	fn	gone_need_covers
@@ -148,6 +143,7 @@
 4	fn	in_file_set
 3	fn	join_sec_within
 8	fn	kept_gen_cb
+8	fn	key_takes_part
 5	fn	l1_can_serve
 8	fn	leaf_bin_merge
 2	fn	leaf_ptr_mut
@@ -155,36 +151,37 @@
 2	fn	loc_eq
 11	fn	map_entry_to_c
 4	fn	map_parent
+6	fn	mark_leaf
 3	fn	matches
 11	fn	measure_fn_from_u32
+3	fn	member_head
 7	fn	memo_ensure_registered
 10	fn	merge_day_time
+6	fn	merge_excl_into
 9	fn	merge_leaf_bounds
 3	fn	mm_clear
 23	fn	mpost_validate_block
 6	fn	new
 3	fn	next_u64
-3	fn	node_ord
-12	fn	open_temp_mcxt
 10	fn	pag_date_month
 4	fn	payload_pages
-5	fn	pkat_cb
-59	fn	plan_dirty_key
+48	fn	plan_dirty_key
 8	fn	preagg_cond_parse_raw_rs
 2	fn	preagg_part_delta_ok
 8	fn	prior_deletes
 12	fn	probe_pairs
 6	fn	put_hops
 13	fn	put_leaf_ext_counts
+12	fn	put_retired_part
 7	fn	query_need_mask
 31	fn	reader_sub_read
 2	fn	rec_bins_mut
 4	fn	return_i64_row_rs
 4	fn	rollups
 4	fn	rollups_mut
+9	fn	route_pr_key
 5	fn	rows
 2	fn	sbld_em_in_shard
-8	fn	sbld_excl_free
 2	fn	sbld_key_in_shard
 4	fn	scope_l2_base
 3	fn	scope_month_of
@@ -197,59 +194,41 @@
 3	fn	shape_needs_pcontrib
 13	fn	sift_derived_base_of
 11	fn	sift_derived_bind
-9	fn	sift_em_dm_add_row
 15	fn	sift_f2_scope_fuse_begin
 10	fn	sift_f2_scope_fuse_finish
-14	fn	sift_f2_scope_open_part
-13	fn	sift_f2a_map_meas_write
-27	fn	sift_f2a_probe_box_new
-10	fn	sift_f2a_probe_key_at
+4	fn	sift_f2a_handoff_finish
+12	fn	sift_f2a_map_meas_write
+15	fn	sift_f2a_probe_key_at
 6	fn	sift_f2b_hook_dv_delta_copy_in
 10	fn	sift_f2b_hook_dv_entry_rows
 21	fn	sift_f2b_hook_map_slab_check_exact
-6	fn	sift_f2b_hook_px_slot_state
-55	fn	sift_f2s_added_rows
+53	fn	sift_f2s_added_rows
 13	fn	sift_f2s_gone_cache_has
-10	fn	sift_f2s_lineage_has_consumers
-16	fn	sift_f2s_lists_want
+11	fn	sift_f2s_lineage_has_consumers
+16	fn	sift_f2s_list_part_exact
 15	fn	sift_f2s_mem_open
-15	fn	sift_f2s_overlay_open
 11	fn	sift_f2s_replacements
-18	fn	sift_f2s_view_open
 3	fn	sift_f8_quiet
-12	fn	sift_granule_open_part
+19	fn	sift_fsm_alloc_below
 3	fn	sift_hdr_rings
-3	fn	sift_host_derived_corrupt_blk
-11	fn	sift_host_derived_ops_finish
-14	fn	sift_host_derived_ops_merge_or_build
 7	fn	sift_host_sched_claim_spool_create
-8	fn	sift_idix_note
 13	fn	sift_list_lookup_check_type
 8	fn	sift_list_lookup_source
 8	fn	sift_lookup_bloom_mask
-11	fn	sift_mem_init
 44	fn	sift_opt_get_dim_meas_tail
-10	fn	sift_part_read_granule_into
 15	fn	sift_pck2_overlay_pairmap
 15	fn	sift_pg_bridge_pin_rel
 16	fn	sift_pg_horizon_u64
 16	fn	sift_pg_keystore_open_refresh
-17	fn	sift_pg_manifest_read_parts
 21	fn	sift_pg_mem_bytes_raw
 12	fn	sift_pg_mm_sort_begin
 16	fn	sift_pg_part_dict_load
-14	fn	sift_pg_part_open
-12	fn	sift_pg_scan_build_try_preagg
-18	fn	sift_pg_scan_parts_new
-14	fn	sift_pg_scope_am_ref_header
-15	fn	sift_pg_scope_dirty_fast
 21	fn	sift_pg_scope_key_datum
 12	fn	sift_pg_scope_object_open
 21	fn	sift_pg_struct_walk_partitions
 21	fn	sift_pg_transform_find_lineage_ref
 12	fn	sift_pg_v3_prebuilt_open
 19	fn	sift_pg_w4_preagg_gran_read
-21	fn	sift_pg_w5a_build_col_map
 14	fn	sift_pg_w5a_part_granule_dir
 16	fn	sift_pg_w6a_scope_take
 8	fn	sift_pg_w6b_index_open_share
@@ -257,41 +236,35 @@
 9	fn	sift_pg_w6b_par_enter
 25	fn	sift_pg_w6b_par_setup
 9	fn	sift_pg_w6b_settled_manifest
-13	fn	sift_preagg_gran_read_view
+9	fn	sift_preagg_gran_read_view
 2	fn	sift_preagg_plan_keeps_fact_lists
 11	fn	sift_preagg_same_cube
-16	fn	sift_preagg_v2_join
 12	fn	sift_preagg_v2_remap_images
-6	fn	sift_preagg_want_predicate
 16	fn	sift_rs_f2a_emit_stream_stitch_root
-14	fn	sift_rs_f2a_join_bloom_union_fits
-17	fn	sift_rs_f2a_sbld_cut_excl_l1_meas
+14	fn	sift_rs_f2a_sbld_cut_excl_l1_meas
 16	fn	sift_rs_f2a_scope_excl_days_cubes_stored
 17	fn	sift_rs_f2a_scope_excl_year_cube_mask_stored
-13	fn	sift_rs_f2a_scope_rmask_members
+10	fn	sift_rs_f2a_scope_rmask_members
+26	fn	sift_rs_f2a_scope_take_rows
+15	fn	sift_rs_f2a_scube_read_bytes
 8	fn	sift_rs_f2b_am_covers
-7	fn	sift_rs_f2b_cow_dead_bytes
 4	fn	sift_rs_f2b_lineage_eval_folded
 4	fn	sift_rs_f2b_mm_key_known
 22	fn	sift_rs_f2b_rowset_to_cache_entry
 27	fn	sift_rs_test_preagg_index_part
 16	fn	sift_scope_am_plan_impact
 32	fn	sift_scope_apply_repair
-9	fn	sift_scope_cow_open
-15	fn	sift_scope_cow_repack
 14	fn	sift_scope_cube_live
 6	fn	sift_scope_day_end
-16	fn	sift_scope_dirty_rows
 9	fn	sift_scope_key_year_cube
 11	fn	sift_scope_latest
 15	fn	sift_scope_latest_ring
 5	fn	sift_scope_month_first
-9	fn	sift_scope_monthmap_bucket_granules
-13	fn	sift_scope_part_blocks
-20	fn	sift_scope_relocate_tail
-5	fn	sift_scope_sub_state_free
+6	fn	sift_scope_sub_state_free
+10	fn	sift_sday_add_rows
 4	fn	sift_sday_bytes
-11	fn	sift_spm_patched
+13	fn	sift_spm_patched
+20	fn	sift_v3_resolve_local
 7	fn	sort_entity_leaf
 6	fn	span_meets
 2	fn	span_month_local
@@ -311,6 +284,7 @@
 4	fn	with_memo
 12	fn	with_route_cache
 4	fn	write_at
+3	fn	writer_close_one
 1	sql	Set sift.max_maint_workers above zero or run sift.maintain()
 5	struct	CFlipSpan
 16	struct	CPdlColDef
@@ -336,7 +310,6 @@
 8	struct	CScopeSubLruSlot
 6	struct	CSiftDerivedBase
 9	struct	CSiftF2ScopeCell
-5	struct	CSiftHandoffLen
 5	struct	CSiftPreaggScopeBind
 6	struct	CSiftPreaggVisibleParts
 15	struct	CSiftPreaggVqual
@@ -346,6 +319,7 @@
 5	struct	CSiftScopeRowHits
 6	struct	CSiftSlabExact
 6	struct	CTailShrinkResult
+5	struct	DayBlockDirectory
 5	struct	KeyExclAccC
 32	struct	RustRefreshJob
 8	struct	ScopeAggAccC
@@ -386,10 +360,10 @@
 27	struct	SiftScopeRowsFullC
 7	struct	SiftScopeSecEntryC
 6	struct	SlabSlot
-19	struct	TransformEventHdr
 1	text	FILTER must read supported base columns that fit in the inde
 1	text	INCLUDE columns must be supported numeric measures.
 1	text	Invalid compressed scope hot header.
+1	text	Invalid scope chunk directory size.
 1	text	Invalid scope chunk payload.
 1	text	Invalid scope chunk payload.
 1	text	Invalid scope chunk payload.
@@ -413,6 +387,9 @@
 1	text	The derived list section is damaged: %.
 1	text	The lookup dependencies section is damaged: %.
 1	text	The part has no usable TID index.
+1	text	The part is not open.
+1	text	The part is not open.
+1	text	The part is not open.
 1	text	The preaggregate granule directory has too many records.
 1	text	Unsupported distinct measure or too many distinct measures.
 1	text	Use fewer keys per member or cluster the scope.
@@ -424,6 +401,7 @@
 1	text	Use fewer keys per member or cluster the scope.
 1	text	Use fewer keys per member or cluster the scope.
 1	text	Use fewer scope keys or partitions per summary build.
+1	text	a damaged part was accepted
 1	text	asynchronous population of derived index \"%\" has no mainte
 1	text	damaged entity-month day mask
 1	text	dayblock: day outside month
@@ -431,7 +409,9 @@
 1	text	invalid number of preagg measures
 1	text	invalid pair checkpoint block
 1	text	invalid preagg schema
+1	text	lazy v3 scope partition already loaded
 1	text	list_lookup entity key must be unique
+1	text	missing preaggregate relation
 1	text	orrupt scope object: malformed member postings section
 1	text	orrupt scope object: malformed member postings section
 1	text	ound to base index \"%\
@@ -439,20 +419,18 @@
 1	text	overlay row limit exceeded
 1	text	pair checkpoint block capacity
 1	text	pair edit limit exceeded
-1	text	scope build: a damaged run record
 1	text	scope fused build: a participant without a file
 1	text	scope join L2 merge: damaged native v3 partition cubes
 1	text	scope join: damaged L1 day block
 1	text	scope join: damaged L1 excl block
 1	text	scope join: level-1 block length overflows
-1	text	scope join: level-1 member filter outside block
-1	text	scope join: level-1 member filter outside block
 1	text	scope level-1 month cube
 1	text	scope level-1 month directory
 1	text	scope object: invalid dictionary size
 1	text	scope parallel merge: topk shard length mismatch
 1	text	scope part contrib: failed to encode single-part L2 cube
 1	text	scope part contrib: missing partition id for single-part key
+1	text	scope part open returned null
 1	text	scope subtract granule
 1	text	scope summary hot header exceeds size limit
 1	text	scope summary: invalid chunk layout
@@ -462,6 +440,8 @@
 1	text	sift scope column delta
 1	text	sift scope column delta
 1	text	sift: a list of distinct values is longer than its bytes
+1	text	summary relation is not open
+1	text	summary relation is not open
 1	text	the derived list header has invalid fields
 1	text	the embedded pre-aggregate lies outside the derived list
 1	text	the end of the declaration
