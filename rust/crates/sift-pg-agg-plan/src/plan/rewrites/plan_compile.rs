@@ -347,14 +347,14 @@ pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg_r: PgRef<'_, sys::Node>) -
                 !two && !agg_kind_valued(g.kind) && !(g.fclause != 0 && ap.seed().is_some_and(piped) && arg_raises);
             ap.in_filter_case = a != agg;
             let check_pavg = ap.check_path_avg;
-            let p_raw = ptr::from_mut(ap).cast::<sift_abi::PgNode>();
+            let arg_r = PgRef::from_raw(arg.cast());
             let arg_ok = args.len() == if two || string_agg { 2 } else { 1 }
                 && (score
-                    || ((cols_api::read_of_rs(p_raw, arg, !two, &mut g.arg)?
-                        || cols_api::read_numeric_path_rs(p_raw, arg as usize as u64, (&raw mut g.arg).cast())?
+                    || ((cols_api::read_of_rs(ptr::from_mut(ap).cast(), arg, !two, &mut g.arg)?
+                        || cols_api::read_numeric_path_rs(ap, arg_r, &mut g.arg)?
                         || (derived_ok
-                            && (cols_api::derived_col_rs(p_raw, arg, false, &mut g.arg)?
-                                || cols_api::pg_derived_col_rs(p_raw, arg, false, &mut g.arg)?)))
+                            && (cols_api::derived_col_rs(ap, arg_r, false, &mut g.arg)?
+                                || cols_api::pg_derived_col_rs(ptr::from_mut(ap).cast(), arg, false, &mut g.arg)?)))
                         && sift_agg_kind_takes_col((&raw const g).cast_mut().cast(), check_pavg)?))
                 && !(agg_col_class(&g.arg) == SAGG_C_DATUM
                     && !(g.kind == SAGG_COUNT_DISTINCT && sift_dkey_datum_type(g.arg.typid)));
@@ -677,9 +677,10 @@ pub fn compile_sort_key_impl(
     } else {
         cols_api::read_of_rs(p_raw, e, false, k)?
             || e_r.map_or(Ok(false), |er| compile_bin(ap, er, k))?
-            || cols_api::derived_col_rs(p_raw, e, true, k)?
-            || cols_api::pg_derived_col_rs(p_raw, e, true, k)?
-            || (base_type_oid(expr_type_mod_coll(e)?.0)? == NUMERICOID && cols_api::plan_column_rs(p_raw, e, true, k)?)
+            || cols_api::derived_col_rs(ap, e_r, true, k)?
+            || cols_api::pg_derived_col_rs(ptr::from_mut(ap).cast(), e, true, k)?
+            || (base_type_oid(expr_type_mod_coll(e)?.0)? == NUMERICOID
+                && cols_api::plan_column_rs(ptr::from_mut(ap).cast(), e, true, k)?)
     };
     if ok {
         let cs = if value != source { source } else { e };

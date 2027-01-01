@@ -37,7 +37,7 @@ rust/crates/sift-pg-agg-plan/src/plan/bridge/pt/mod.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/bridge/pt/tail.rs	36
 rust/crates/sift-pg-agg-plan/src/plan/bridge/rewrite.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/cte/cols.rs	5
-rust/crates/sift-pg-agg-plan/src/plan/cte/cols_api.rs	7
+rust/crates/sift-pg-agg-plan/src/plan/cte/cols_api.rs	6
 rust/crates/sift-pg-agg-plan/src/plan/cte/engines/ast.rs	35
 rust/crates/sift-pg-agg-plan/src/plan/cte/engines/mod.rs	12
 rust/crates/sift-pg-agg-plan/src/plan/cte/engines/rewrite_ast.rs	17
@@ -122,7 +122,7 @@ rust/crates/sift-pg-agg-plan/src/plan/rewrites/partition.rs	30
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/partition_sig.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/path_build.rs	16
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/plan.rs	2
-rust/crates/sift-pg-agg-plan/src/plan/rewrites/plan_compile.rs	5
+rust/crates/sift-pg-agg-plan/src/plan/rewrites/plan_compile.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/plan_paths.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/union_collapse.rs	9
 rust/crates/sift-pg-agg-plan/src/plan/rewrites/union_emit.rs	15
