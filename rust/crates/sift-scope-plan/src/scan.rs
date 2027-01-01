@@ -37,17 +37,6 @@ pub const fn scan_weight_mode(kind: u32, is_f64: bool, exact_float: bool) -> Sca
     }
 }
 
-/// True when every aggregate in `kinds` avoids per-copy replay (`scan.c::sift_agg_scope_spec_scalable`).
-pub fn scan_spec_scalable(kinds: &[u32], is_f64: &[bool], exact_float: bool) -> bool {
-    let n = kinds.len().min(is_f64.len());
-    for i in 0..n {
-        if scan_weight_mode(kinds[i], is_f64[i], exact_float) == ScanWeightMode::Loop {
-            return false;
-        }
-    }
-    true
-}
-
 /// Evaluates whether a batch fold needs extra weighted copies and whether cell scaling applies.
 #[inline]
 pub fn fold_agg_plan(

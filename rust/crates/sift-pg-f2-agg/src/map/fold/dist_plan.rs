@@ -10,6 +10,7 @@ use crate::preagg::cells::view::{PreaggCells, StoredCell};
 use crate::preagg::dist::verify::elem_cell_passes_inner;
 use crate::preagg::elem::dicts::put_dict_vals;
 use crate::preagg::elem_month::{SIFT_PDIM_DICT32, SIFT_PREAGG_MAX_DIMS};
+use sift_pg_agg_plan::plan::scope::scan_weights::exact_float_guc;
 use sift_pg_base::pg::gateway::repalloc_checked;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDistRef;
@@ -64,7 +65,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
         pl.ldim_first = column(has_ldim);
         pl.moff = if mr.use_month_cells { next } else { ptr::null_mut() };
         pl.mrows = ptr::null_mut();
-        let scalable = !has_weights || sift_agg_scope_spec_scalable(spec.scope_weights.cast());
+        let scalable = !has_weights || sift_agg_scope_spec_scalable(spec, exact_float_guc()?);
         let (mut mcap, mut mlen) = (0u32, 0u32);
         let dims = if o.rows_pass() { &[] } else { opt_slice(mr.pb.eb.pred_dim, u.preds().len()) };
         let Some(ranges) = crate::preagg::elem::CellRanges::bind(cdr, u.preds().as_ptr(), dims) else {

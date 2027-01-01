@@ -18,8 +18,7 @@ use sift_pg_agg_abi::vector::CSiftBatchSel;
 use sift_pg_base::guard::call_host;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_scope_plan::scan::{
-    build_extra_sel, decrement_weights, fmix64, fold_agg_plan, scan_spec_scalable, scan_weight_mode,
-    sorted_member_contains,
+    ScanWeightMode, build_extra_sel, decrement_weights, fmix64, fold_agg_plan, scan_weight_mode, sorted_member_contains,
 };
 use sift_vec::VEC_LEN;
 unsafe extern "C" {
@@ -32,23 +31,13 @@ unsafe extern "C" {
 }
 type SiftAggBatchFn = unsafe extern "C" fn(*mut c_void, *const CSiftBatchSel, *const *mut c_void, *const *mut c_void);
 #[inline]
-fn exact_float_guc() -> Result<bool, sift_host::SiftError> {
+pub fn exact_float_guc() -> Result<bool, sift_host::SiftError> {
     Ok((guc_snapshot()?.0 & 16) != 0)
 }
-pub unsafe fn sift_agg_scope_spec_scalable(spec: *const CSiftAggSpec) -> bool {
-    unsafe {
-        scope_pg_call(false, || {
-            let Some(sp) = spec.as_ref() else {
-                return Ok(false);
-            };
-            let n = sp.calls.len();
-            let aggs = &sp.calls[..n];
-            let kinds: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
-            let is_f64: Vec<bool> = aggs.iter().map(|a| a.arg.typid == 700 || a.arg.typid == 701).collect();
-            let exact = exact_float_guc()?;
-            Ok(scan_spec_scalable(&kinds, &is_f64, exact))
-        })
-    }
+pub fn sift_agg_scope_spec_scalable(spec: &CSiftAggSpec, exact: bool) -> bool {
+    spec.calls
+        .iter()
+        .all(|call| scan_weight_mode(call.kind, matches!(call.arg.typid, 700 | 701), exact) != ScanWeightMode::Loop)
 }
 pub unsafe fn sift_agg_scope_scale_acc(a: *const CSiftAggCall, acc: *mut Acc, mult: u32) -> bool {
     unsafe {
