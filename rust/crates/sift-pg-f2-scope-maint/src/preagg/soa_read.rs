@@ -101,7 +101,7 @@ unsafe fn finish_empty_or_budget(
     pruned_all: bool,
     ncells: usize,
     raw_ptr: *mut u8,
-    spec: *const SiftPreaggReadSpec,
+    spec: Option<&SiftPreaggReadSpec>,
     cells_out: *mut *mut c_void,
     ncells_out: &mut u32,
     pruned_all_out: *mut bool,
@@ -116,7 +116,7 @@ unsafe fn finish_empty_or_budget(
             }
             sift_pg_base::guard::write_opt(cells_out, ptr::null_mut());
             *ncells_out = 0;
-            if !spec.is_null() {
+            if let Some(spec) = spec {
                 let be = (*spec).budget_exceeded;
                 sift_pg_base::guard::write_opt(be, true);
             }
@@ -268,7 +268,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
                 res.pruned_all,
                 res.ncells,
                 raw_ptr,
-                spec,
+                spec.as_ref(),
                 cells_out,
                 &mut *(ncells_out),
                 pruned_all_out,
@@ -301,7 +301,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
                 res.pruned_all,
                 res.ncells,
                 ptr::null_mut(),
-                spec,
+                spec.as_ref(),
                 cells_out,
                 &mut *(ncells_out),
                 pruned_all_out,

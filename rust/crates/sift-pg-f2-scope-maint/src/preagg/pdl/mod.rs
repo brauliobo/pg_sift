@@ -139,11 +139,12 @@ pub(crate) fn depend_scan_each(
     res
 }
 #[inline]
-pub(crate) fn raw_col_name_node(node: *const sift_abi::PgNode) -> *const c_char {
-    if node.is_null() || sift_pdl_node_tag(node.cast()) != 14 {
+pub(crate) fn raw_col_name_node(node: Option<&sift_abi::PgNode>) -> *const c_char {
+    let Some(node) = node else { return ptr::null() };
+    if sift_pdl_node_tag(node.as_ptr().cast()) != 14 {
         return ptr::null();
     }
-    let fields = sift_pdl_column_fields(node.cast());
+    let fields = sift_pdl_column_fields(node.as_ptr().cast());
     if list_len(fields.cast()) != 1 {
         return ptr::null();
     }
@@ -151,7 +152,7 @@ pub(crate) fn raw_col_name_node(node: *const sift_abi::PgNode) -> *const c_char 
     if sift_pdl_node_tag(f0.cast()) == 19 { sift_pdl_string(f0.cast()) } else { ptr::null() }
 }
 #[inline]
-pub(crate) fn extract_fid_args(node: *mut sift_abi::PgNode, tag: u64) -> Option<(u32, *mut c_void)> {
+pub(crate) fn extract_fid_args(node: &sift_abi::PgNode, tag: u64) -> Option<(u32, *mut c_void)> {
     let (pre_sub, q_sub, fid_i, arg_i) = match tag {
         11 => (-1i64, 8i64, 0usize, 1usize),
         12 => (0, 9, 1, 3),
@@ -159,15 +160,15 @@ pub(crate) fn extract_fid_args(node: *mut sift_abi::PgNode, tag: u64) -> Option<
         _ => return None,
     };
     if pre_sub == 0 {
-        let _ = sift_pdl_pg_set_opfuncid(node.cast());
+        let _ = sift_pdl_pg_set_opfuncid(node.as_ptr().cast());
     } else if pre_sub == 1 {
-        let _ = sift_pdl_pg_set_sa_opfuncid(node.cast());
+        let _ = sift_pdl_pg_set_sa_opfuncid(node.as_ptr().cast());
     }
     let mut o = [0u64; 4];
     match q_sub {
-        8 => sift_pdl_function(node.cast(), o.as_mut_ptr().cast()),
-        9 => sift_pdl_operator(node.cast(), o.as_mut_ptr().cast()),
-        _ => sift_pdl_scalar_array_expr(node.cast(), o.as_mut_ptr().cast()),
+        8 => sift_pdl_function(node.as_ptr().cast(), o.as_mut_ptr().cast()),
+        9 => sift_pdl_operator(node.as_ptr().cast(), o.as_mut_ptr().cast()),
+        _ => sift_pdl_scalar_array_expr(node.as_ptr().cast(), o.as_mut_ptr().cast()),
     };
     Some((o[fid_i] as u32, (o[arg_i] as *mut u8).cast()))
 }
@@ -186,14 +187,17 @@ pub(crate) fn pstrdup_str(s: &str) -> Result<*mut c_char, SiftError> {
     sift_pdl_pg_pstrdup(cs.as_ptr().cast())
 }
 pub unsafe extern "C" fn sift_rs_pdl_expr_walk_node(kind: i32, node: *mut sift_abi::PgNode, arg: *mut c_void) -> bool {
+    if kind == 99 {
+        return lookup::check_old_lookup_dep(node as usize as u32, unsafe { &*arg.cast() });
+    }
+    let node = unsafe { node.as_ref() };
     match kind {
-        0 => crate::preagg::pdl::lookup_ddl::walk_unsafe_predicate(node, arg),
-        1 => crate::preagg::pdl::lookup_ddl::walk_where_value_atts(node, arg),
-        2 => crate::preagg::pdl::lookup_ddl::walk_unverified_const_call(node, arg),
-        3 => crate::preagg::pdl::lookup_probe::walk_qual_needs_sec(node, arg),
-        4 => crate::preagg::pdl::lookup::walk_native_table_ref(node, unsafe { &*arg.cast() }),
-        5 => crate::preagg::pdl::preagg_spec::walk_filter_columns(node, unsafe { &mut *arg.cast() }),
-        99 => crate::preagg::pdl::lookup::check_old_lookup_dep(node as usize as u32, unsafe { &*arg.cast() }),
+        0 => lookup_ddl::walk_unsafe_predicate(node),
+        1 => lookup_ddl::walk_where_value_atts(node, unsafe { &mut *arg.cast() }),
+        2 => lookup_ddl::walk_unverified_const_call(node),
+        3 => lookup_probe::walk_qual_needs_sec(node),
+        4 => lookup::walk_native_table_ref(node, unsafe { &*arg.cast() }),
+        5 => preagg_spec::walk_filter_columns(node, unsafe { &mut *arg.cast() }),
         _ => false,
     }
 }
@@ -202,7 +206,11 @@ pub unsafe extern "C" fn sift_rs_pdl_expr_mut_node(
     node: *mut sift_abi::PgNode,
     arg: *mut c_void,
 ) -> *mut sift_abi::PgNode {
-    if kind == 0 { crate::preagg::pdl::lookup_ddl::mut_simplify_notnull_coalesce(node, arg).cast() } else { node }
+    if kind == 0 {
+        crate::preagg::pdl::lookup_ddl::mut_simplify_notnull_coalesce(unsafe { node.as_ref() }, arg).cast()
+    } else {
+        node
+    }
 }
 pub unsafe extern "C" fn sift_rs_pdl_owner_cb(arg: *mut c_void) {
     let kind = unsafe { ptr::read_unaligned(arg.cast::<i32>()) };

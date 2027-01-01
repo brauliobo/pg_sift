@@ -27,7 +27,7 @@ pub(crate) unsafe fn sift_host_derived_part_extents_cost(index: &sift_abi::HostR
         1 + (p.nextlist_pages() as u64) + u64::from(p.hdr().total_extents)
     }
 }
-pub(crate) unsafe fn sift_host_derived_part_tail_info(part: *const CPart, out: &mut CPartTailInfo) {
+pub(crate) unsafe fn sift_host_derived_part_tail_info(part: &CPart, out: &mut CPartTailInfo) {
     unsafe {
         let p = &*part;
         let tail = CDerivedTailPart { stream: p.extents_ptr().cast(), nstream: p.hdr().total_extents, _pad: [0; 4] };
@@ -78,32 +78,12 @@ pub(crate) unsafe fn sift_host_derived_reclaimable_blocks(
         crate::host::sift_f2_reclaimable_blocks(&*index, hw, top)
     }
 }
-pub(crate) unsafe fn sift_host_derived_tail_coarse(
-    index: *mut sift_abi::HostRel,
-    use_blocks_as_hw: bool,
-    blocks: u32,
-    meta_out: *mut CColMetaPageData,
-    hw_out: &mut u32,
-    nblocks_out: &mut u32,
-    coarse_out: &mut CTailCoarse,
-) {
+pub(crate) unsafe fn sift_host_derived_tail_coarse(index: &sift_abi::HostRel) -> (CColMetaPageData, u32, CTailCoarse) {
     unsafe {
-        let mut meta = <CColMetaPageData as sift_pg_base::zero::FromZeros>::new_zeroed();
-        let nblocks = if use_blocks_as_hw {
-            blocks
-        } else {
-            sift_host_derived_rel_nblocks(index.cast::<sift_abi::HostRel>().as_ref())
-        };
-        let hw = if !use_blocks_as_hw {
-            meta = sift_col_meta_read(index);
-            meta.high_water
-        } else {
-            blocks
-        };
-        sift_pg_base::guard::write_opt(meta_out, meta);
-        *hw_out = hw;
-        *nblocks_out = nblocks;
-        *coarse_out = pod_cast(crate::host::sift_fsm_tail_coarse(&*index, hw, nblocks));
+        let nblocks = sift_host_derived_rel_nblocks(Some(index));
+        let meta = sift_col_meta_read(index.as_ptr());
+        let coarse = pod_cast(crate::host::sift_fsm_tail_coarse(index, meta.high_water, nblocks));
+        (meta, nblocks, coarse)
     }
 }
 pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
@@ -158,7 +138,7 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
 }
 pub(crate) unsafe fn sift_host_derived_reclaim_pacer_defer(
     index: Option<&sift_abi::HostRel>,
-    claim: *const c_void,
+    claim: &sift_abi::handles::SiftMaintClaim,
 ) -> bool {
     unsafe {
         #[repr(C)]
@@ -167,7 +147,7 @@ pub(crate) unsafe fn sift_host_derived_reclaim_pacer_defer(
             tier: c_int,
         }
         const _: () = assert!(core::mem::offset_of!(ClaimTier, tier) == 20);
-        let tier = (*claim.cast::<ClaimTier>()).tier;
+        let tier = (*ptr::from_ref(claim).cast::<ClaimTier>()).tier;
         if sift_worker_paced() && crate::host::sift_pacer_defer(tier as _, sift_host_derived_rel_oid(index)) {
             crate::host::sift_maint_skip(SKIP_OLTP_PRESSURE as _);
             return true;
@@ -176,45 +156,16 @@ pub(crate) unsafe fn sift_host_derived_reclaim_pacer_defer(
     }
 }
 pub(crate) unsafe fn sift_host_derived_tail_shrink(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     aggressive: bool,
     standby_skipped_out: &mut bool,
     lock_skipped_out: &mut bool,
 ) -> u64 {
     unsafe {
-        let s: CTailShrinkResult = pod_cast(crate::host::sift_fsm_tail_shrink(&*index, aggressive));
+        let s: CTailShrinkResult = pod_cast(crate::host::sift_fsm_tail_shrink(&*index.as_ptr(), aggressive));
         *standby_skipped_out = s.standby_skipped;
         *lock_skipped_out = s.lock_skipped;
         s.blocks_truncated
-    }
-}
-pub(crate) unsafe fn sift_host_derived_check_read_meta(
-    index: &sift_abi::HostRel,
-    guarded_out: &mut bool,
-    meta_buf: *mut CColMetaPageData,
-    totals_out: &mut CCheckMetaTotals,
-) {
-    unsafe {
-        *guarded_out = sift_horizon_read_guard(index.as_ptr());
-        let m = sift_col_meta_read(index.as_ptr());
-        *meta_buf = m;
-        *totals_out = CCheckMetaTotals {
-            total_rows: m.total_rows,
-            total_bytes: m.total_bytes,
-            ro_compat_flags: m.ro_compat_flags,
-            manifest_version: m.manifest_version,
-        };
-    }
-}
-pub(crate) unsafe fn sift_host_derived_check_close_base(
-    heap: *mut sift_abi::HostRel,
-    base_buf: *mut CDerivedBase,
-    base_guarded: bool,
-) {
-    unsafe {
-        let b = &*base_buf;
-        sift_horizon_read_unguard(b.rel, base_guarded);
-        sift_derived_base_close(base_buf.cast(), heap);
     }
 }
 pub(crate) unsafe fn sift_host_derived_check_part_open(
@@ -239,7 +190,7 @@ pub(crate) unsafe fn sift_host_derived_check_part_open(
 }
 pub(crate) unsafe fn sift_host_derived_check_route_sec(
     index: &sift_abi::HostRel,
-    part: *mut sift_pg_col::host::types::CSiftPart,
+    part: &mut sift_pg_col::host::types::CSiftPart,
     data_out: &mut *const c_void,
     len_out: &mut u64,
 ) {
@@ -257,7 +208,7 @@ pub(crate) unsafe fn sift_host_derived_check_route_sec(
 }
 pub(crate) unsafe fn sift_host_derived_check_preagg_part(
     index: &sift_abi::HostRel,
-    part: *mut sift_pg_col::host::types::CSiftPart,
+    part: &mut sift_pg_col::host::types::CSiftPart,
 ) {
     unsafe {
         let mut pa = sift_preagg_part_open(index.as_ptr(), part);
@@ -305,7 +256,7 @@ pub(crate) unsafe fn sift_host_derived_check_proj_part(
 }
 pub(crate) unsafe fn sift_host_derived_check_scope_cow_part(
     index: &sift_abi::HostRel,
-    part: *mut sift_pg_col::host::types::CSiftPart,
+    part: &mut sift_pg_col::host::types::CSiftPart,
 ) {
     unsafe {
         if sift_part_section(part, sift_f2_wire::tags::SiftSectionTag::SecScopeCowChunk as u16).is_null()
@@ -317,7 +268,7 @@ pub(crate) unsafe fn sift_host_derived_check_scope_cow_part(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_check_part_blocks(part: *mut sift_pg_col::host::types::CSiftPart) {
+pub(crate) unsafe fn sift_host_derived_check_part_blocks(part: &mut sift_pg_col::host::types::CSiftPart) {
     let mut n = 0;
     unsafe {
         let _ = crate::host::sift_part_blocks(part, &mut n);
@@ -390,7 +341,7 @@ pub(crate) unsafe fn sift_host_derived_check_open_base_dir(
     unsafe {
         let bpart = sift_part_open_desc(base_rel.as_ptr(), desc, part_id).cast::<CPart>();
         *ng_out = (*bpart).hdr().ngranules;
-        *dir_out = sift_part_granule_dir(base_rel.as_ptr(), bpart.cast()).cast();
+        *dir_out = sift_part_granule_dir(&*base_rel.as_ptr(), &*bpart.cast()).cast();
     }
 }
 #[inline]

@@ -214,20 +214,9 @@ pub unsafe fn sift_host_derived_corrupt(index: *mut sift_abi::HostRel, msg: *con
     pg_call(|| sift_pdl_pg_corrupt(index.cast(), msg.cast()));
     sift_pg_base::guard::diverge_abort("sift_host_derived_corrupt")
 }
-pub unsafe fn sift_host_derived_corrupt_fmt(index: &sift_abi::HostRel, fmt: *const c_char, arg: *const c_char) -> ! {
-    unsafe {
-        let f = sift_pg_base::cstr::cstr_lossy(fmt);
-        let s = sift_pg_base::cstr::cstr_lossy(arg);
-        let msg = format!("{}\0", f.replacen("%s", &s, 1));
-        sift_host_derived_corrupt(index.as_ptr(), msg.as_ptr().cast())
-    }
-}
-pub unsafe fn sift_host_derived_corrupt_blk(index: Option<&sift_abi::HostRel>, blk: u32, msg: *const c_char) -> ! {
-    unsafe {
-        let f = sift_pg_base::cstr::cstr_lossy(msg);
-        let out = format!("{}\0", f.replacen("%u", &blk.to_string(), 1));
-        sift_host_derived_corrupt(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), out.as_ptr().cast())
-    }
+pub(crate) fn derived_damage(index: Option<&sift_abi::HostRel>, message: &str) -> ! {
+    let msg = sift_pg_base::cstr::cstring_lossy(message);
+    unsafe { sift_host_derived_corrupt(index.map_or(ptr::null_mut(), sift_abi::HostRel::as_ptr), msg.as_ptr()) }
 }
 pub unsafe fn sift_host_derived_seg_corrupt(index: *mut sift_abi::HostRel, gen_v: u64, msg: *const c_char) -> ! {
     pg_call(|| sift_pdl_pg_seg_corrupt(index.cast(), msg.cast(), gen_v));
@@ -302,24 +291,19 @@ pub(crate) fn sift_host_derived_check_run_steps(
 pub(crate) unsafe fn sift_host_derived_check_kind(index: Option<&sift_abi::HostRel>) -> c_int {
     derived_kind_rs(rel_am(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast()))
 }
-pub(crate) unsafe fn sift_host_derived_check_bind_base(
+pub(crate) fn sift_host_derived_check_bind_base(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
-    base_buf: *mut CDerivedBase,
-    info_out: *mut CCheckBaseInfo,
-) {
-    pg_call(|| {
-        let b = derived_bind_rs(heap, index)?;
-        unsafe {
-            let info_out = &mut *info_out;
-            *base_buf = b;
-            info_out.has_rel = !b.rel.is_null();
-            info_out.rel = b.rel;
-            info_out.relnumber = if b.rel.is_null() { 0 } else { sift_pdl_rel_number(b.rel.cast()) };
-            info_out.spc_oid = if b.rel.is_null() { 0 } else { sift_pdl_tablespace(b.rel.cast()) };
-        }
-        Ok(())
-    });
+    info: &mut CCheckBaseInfo,
+) -> Result<CDerivedBase, SiftError> {
+    let b = derived_bind_rs(heap, index)?;
+    info.rel = b.rel;
+    info.has_rel = !b.rel.is_null();
+    if info.has_rel {
+        info.relnumber = sift_pdl_rel_number(b.rel.cast());
+        info.spc_oid = sift_pdl_tablespace(b.rel.cast());
+    }
+    Ok(b)
 }
 pub(crate) unsafe fn sift_host_derived_note_unusable_pg(index: &sift_abi::HostRel, state: u8, arm: *const c_char) {
     pg_call(|| {

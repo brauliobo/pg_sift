@@ -3,7 +3,7 @@ pub unsafe extern "C" fn sift_list_lookup_simplify_notnull_coalesce(
     lookup: *mut sift_abi::HostRel,
     expr: *mut sift_abi::PgNode,
 ) -> *mut sift_abi::PgNode {
-    mut_simplify_notnull_coalesce(expr.cast(), lookup.cast()).cast()
+    mut_simplify_notnull_coalesce(unsafe { expr.cast::<sift_abi::PgNode>().as_ref() }, lookup.cast()).cast()
 }
 pub unsafe extern "C" fn sift_list_lookup_notnull_tautology(
     lookup: *mut sift_abi::HostRel,
@@ -57,8 +57,8 @@ pub(crate) unsafe fn sift_list_lookup_resolved_close(r: *mut CPdlListLookupResol
     pg_call(|| list_lookup_resolved_close_rs(unsafe { &mut *r }, lock as u64));
 }
 pub(crate) unsafe fn sift_list_lookup_resolve(
-    source: *const CListLookupSource,
-    r: *mut CPdlListLookupResolved,
+    source: &CListLookupSource,
+    r: &mut CPdlListLookupResolved,
     ddl: bool,
     journals: *const u32,
 ) -> c_int {

@@ -21,12 +21,12 @@ pub(crate) fn sift_f2c_limit_preagg_rleaves() -> c_int {
 pub fn sift_f2c_limit_preagg_off_max() -> u64 {
     sift_pdl_max_offset()
 }
-pub(crate) unsafe fn sift_preagg_family_predicate_hash(predicate: *const sift_abi::PgList) -> u64 {
-    if predicate.is_null() {
+pub(crate) unsafe fn sift_preagg_family_predicate_hash(predicate: Option<&sift_abi::PgList>) -> u64 {
+    if predicate.is_none() {
         return 0;
     }
     pg_call_val(|| {
-        let a = sift_pdl_pg_node_to_string(predicate.cast())?;
+        let a = sift_pdl_pg_node_to_string(predicate.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast())?;
         let sp = a;
         let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(sp) };
         let mut h = fmix64((bytes.len() as u64) + 1);
@@ -38,8 +38,8 @@ pub(crate) unsafe fn sift_preagg_family_predicate_hash(predicate: *const sift_ab
     })
 }
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_interrupts as sift_host_preagg_check_interrupts;
-pub(crate) unsafe fn sift_host_preagg_fail_corrupt(msg: *const c_char) -> ! {
-    pg_call(|| sift_pdl_pg_fail_corrupt(msg.cast()));
+pub(crate) unsafe fn sift_host_preagg_fail_corrupt(msg: &core::ffi::CStr) -> ! {
+    pg_call(|| sift_pdl_pg_fail_corrupt(msg.as_ptr()));
     sift_pg_base::guard::diverge_abort("sift_host_preagg_fail_corrupt")
 }
 #[cfg(feature = "testing")]
@@ -171,21 +171,21 @@ const _: () = assert!(size_of::<CPdlDvHeaderData>() == 72);
 const _: () = assert!(core::mem::offset_of!(CPdlDvHeaderData, ndead_total) == 48);
 pub(crate) unsafe fn sift_host_preagg_packed_dv_deser(
     index: &sift_abi::HostRel,
-    part: *const CPart,
+    part: &CPart,
     hdr: *const CPdlDvHeaderData,
     len: u64,
     rows: u64,
     dir: *const c_void,
 ) -> *mut CDv {
     pg_call_val(|| {
-        let mut grow = unsafe { (*part).hdr().granule_rows };
+        let mut grow = (*part).hdr().granule_rows;
         if grow < 1 || grow > PDL_GRANULE_ROWS {
             let gr = sift_pdl_pg_f2_granule_rows();
             grow = gr as u32;
         }
         let a = sift_pdl_pg_decode_dv(hdr.cast(), dir.cast_mut(), len, rows, u64::from(grow))?;
         let dv = a.1.cast::<CDv>();
-        let pgen = unsafe { (*part).hdr().part_gen };
+        let pgen = (*part).hdr().part_gen;
         if dv.is_null() {
             let why = if a.0.is_null() {
                 std::borrow::Cow::Borrowed("")
@@ -263,22 +263,18 @@ pub(crate) unsafe fn sift_host_preagg_kll_open(
     heap: &sift_abi::HostRel,
     indexoid: u32,
     att: i16,
-    base_out: *mut *mut c_void,
-    index_out: *mut *mut sift_abi::HostRel,
-    binding_buf: *mut CDerivedBase,
-    leaf_out: *mut c_int,
-) -> bool {
+) -> Option<(*mut sift_abi::HostRel, *mut sift_abi::HostRel, CDerivedBase, c_int)> {
     pg_call_val(|| {
         let baseoid = derived_base_oid_rs(heap, indexoid)?;
         if baseoid == 0 {
-            return Ok(false);
+            return Ok(None);
         }
         let base = if baseoid == rel_oid(heap.as_ptr().cast()) {
             heap.as_ptr()
         } else {
             let b = sift_pdl_pg_try_index_open(u64::from(baseoid), PDL_ACCESS_SHARE_LOCK)?;
             if b.is_null() {
-                return Ok(false);
+                return Ok(None);
             }
             b.cast()
         };
@@ -300,26 +296,20 @@ pub(crate) unsafe fn sift_host_preagg_kll_open(
             if base != heap.as_ptr() {
                 sift_pdl_pg_index_close(base.cast(), PDL_ACCESS_SHARE_LOCK)?;
             }
-            return Ok(false);
+            return Ok(None);
         }
         let bnd = derived_bound_rs(heap, unsafe { &*index.cast::<sift_abi::HostRel>() }, unsafe {
             base.cast::<sift_abi::HostRel>().as_ref()
         })?;
-        unsafe { *binding_buf = bnd };
         let leaf = if bnd.rel.is_null() { -1 } else { i32::from(unsafe { *bnd.leaf.add(att as usize) }) };
         if bnd.rel.is_null() || leaf < 0 {
             sift_pdl_pg_index_close(index, PDL_ACCESS_SHARE_LOCK)?;
             if base != heap.as_ptr() {
                 sift_pdl_pg_index_close(base.cast(), PDL_ACCESS_SHARE_LOCK)?;
             }
-            return Ok(false);
+            return Ok(None);
         }
-        unsafe {
-            *base_out = base.cast();
-            *index_out = index.cast();
-            *leaf_out = leaf;
-        }
-        Ok(true)
+        Ok(Some((base, index.cast(), bnd, leaf)))
     })
 }
 pub(crate) unsafe fn sift_host_preagg_kll_close(

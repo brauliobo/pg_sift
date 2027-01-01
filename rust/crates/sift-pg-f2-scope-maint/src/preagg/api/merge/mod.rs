@@ -120,7 +120,10 @@ impl<'a> PreaggMergeJob<'a> {
         let (rel, part) = (self.cubes.base.rel, self.part);
         // SAFETY: the base is open, and its part has a descriptor for each granule.
         let granules = guard(|| unsafe {
-            opt_slice(sift_part_granule_dir(rel, ptr::from_ref(part).cast()), part.hdr().ngranules as usize)
+            opt_slice(
+                sift_part_granule_dir(sift_pg_base::pg::held(rel), &*ptr::from_ref(part).cast()),
+                part.hdr().ngranules as usize,
+            )
         })?;
         Ok(self.dir.get_or_init(|| granules))
     }
@@ -134,7 +137,7 @@ impl<'a> PreaggMergeJob<'a> {
     fn dictionary(&self, leaf: c_int) -> Result<*mut SiftDictEnc, SiftError> {
         let (rel, part) = (self.cubes.base.rel, ptr::from_ref(self.part).cast());
         // SAFETY: the base is open, and the part is one of it.
-        unsafe { part_dictionary(&*rel, part, leaf) }
+        unsafe { part_dictionary(&*rel, &*part, leaf) }
     }
 
     fn shape(&self, rows: u64, ngranules: u32) -> PayloadShape {

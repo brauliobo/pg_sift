@@ -85,7 +85,7 @@ unsafe fn soa_gran_pack_with_scratch(
     c_cd: &SiftPreaggCubeDesc,
     cells: *const u8,
     ncells: usize,
-    out: *mut SiftPartBuf,
+    out: &mut SiftPartBuf,
     parsed: &mut Vec<PreaggCell>,
     buf: &mut Vec<u8>,
 ) {
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_pack(
     let mut parsed = Vec::new();
     let mut buf = Vec::new();
     unsafe {
-        soa_gran_pack_with_scratch(c_cd, cells.cast::<u8>(), ncells as usize, out, &mut parsed, &mut buf);
+        soa_gran_pack_with_scratch(c_cd, cells.cast::<u8>(), ncells as usize, &mut *out, &mut parsed, &mut buf);
     }
 }
 pub(crate) unsafe fn sift_preagg_soa_cube_pack(
@@ -158,7 +158,7 @@ pub(crate) unsafe fn sift_preagg_soa_cube_pack(
             let n = first_s[g + 1].saturating_sub(first_s[g]) as usize;
             if n > 0 && !cells_ref.data.is_null() {
                 let ptr = cells_ref.data.add(start * csize);
-                soa_gran_pack_with_scratch(c_cd, ptr, n, packed, &mut parsed, &mut buf);
+                soa_gran_pack_with_scratch(c_cd, ptr, n, &mut *packed, &mut parsed, &mut buf);
             }
         }
         wdir_s[ng_u] = packed_ref.len as u32;

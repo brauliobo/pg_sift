@@ -4,9 +4,6 @@ use sift_pg_base::pg::{externs as pge, server as pgs};
 use sift_pg_sys as sys;
 use sift_pg_sys::pg::IndexVacuumInfo;
 unsafe extern "C" {
-    static sift_proj_derived_ops: c_void;
-    static sift_preagg_derived_ops: c_void;
-    static sift_scope_derived_ops: c_void;
     fn hash_get_num_entries(hashp: *mut c_void) -> core::ffi::c_long;
 }
 macro_rules! read {
@@ -50,18 +47,6 @@ read!(sift_pdl_preagg_am() -> u32);
 read!(sift_pdl_scope_am() -> u32);
 read!(sift_pdl_col_am() -> u32);
 read!(sift_pdl_tbl_am() -> u32);
-#[inline]
-pub(super) fn sift_pdl_proj_vtable() -> *const c_void {
-    &raw const sift_proj_derived_ops
-}
-#[inline]
-pub(super) fn sift_pdl_preagg_vtable() -> *const c_void {
-    &raw const sift_preagg_derived_ops
-}
-#[inline]
-pub(super) fn sift_pdl_scope_vtable() -> *const c_void {
-    &raw const sift_scope_derived_ops
-}
 pg_read_fn!(sift_pdl_my_database() -> u32 => pge::MyDatabaseId);
 pg_read_fn!(sift_pdl_parallel_worker() -> u64 => u64::from(pge::sift_pg_is_parallel_worker()));
 pg_read_fn!(sift_pdl_worker_number() -> i32 => pge::ParallelWorkerNumber);
@@ -169,10 +154,11 @@ read!(sift_pdl_first_key(p0: *const HostRel) -> i32);
 read!(sift_pdl_compact_globals(p0: *mut u64) -> u64);
 #[cfg(feature = "testing")]
 read!(sift_pdl_request_keys() -> *mut u64);
-pg_read_fn!(sift_pdl_pg_strip_relabel(p0: *mut PgNode) -> *mut PgNode => sift_pg_agg_exec::abi::inline::sift_strip_relabel(p0));
 #[inline]
-pub(super) fn sift_pdl_pg_strip_relabel_const(p0: *const PgNode) -> *const PgNode {
-    sift_pg_agg_plan::plan::host::inlines::sift_strip_relabel_const(p0)
+pub(super) fn strip_relabel_const(p0: Option<&PgNode>) -> *const PgNode {
+    sift_pg_agg_plan::plan::host::inlines::sift_strip_relabel_const(
+        p0.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()),
+    )
 }
 read!(sift_pdl_pg_is_notclause(p0: *const PgNode) -> u64);
 read!(sift_pdl_pg_get_notclausearg(p0: *const PgNode) -> u64);

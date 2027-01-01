@@ -122,8 +122,8 @@ pub(super) fn eval_lookup_btree(
                 unsafe { &*idx },
                 i,
                 a,
-                expr.cast(),
-                r.qual,
+                unsafe { expr.cast::<sift_abi::PgNode>().as_ref() },
+                unsafe { r.qual.as_ref() },
                 cand.sk[np].as_mut_ptr().cast(),
                 &mut cand.const_len[np],
                 &mut cand.const_byval[np],
@@ -373,7 +373,7 @@ pub unsafe fn sift_derived_cache_probe(
 ) -> *mut CPdlLookupEntry {
     unsafe {
         pg_call_val(|| {
-            let e = sift_rs_lookup_find_entry(c.cast(), key.cast());
+            let e = sift_rs_lookup_find_entry(&*c, &*key.cast());
             let ptrs = cache_ptrs(c.cast());
             let bf = &*ptrs[5].cast::<BtreeFields>();
             if !e.is_null() || bf.btree.is_null() {
@@ -413,7 +413,7 @@ pub unsafe fn sift_derived_cache_probe(
             if (*scratch).invalid {
                 return Ok(scratch);
             }
-            let ins = sift_rs_lookup_cache_key_insert(c.cast(), key.cast(), scratch.cast());
+            let ins = sift_rs_lookup_cache_key_insert(&*c, &*key.cast(), &*scratch.cast());
             Ok(if ins.is_null() { scratch } else { ins.cast() })
         })
     }

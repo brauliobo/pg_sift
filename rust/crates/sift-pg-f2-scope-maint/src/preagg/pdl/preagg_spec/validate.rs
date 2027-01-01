@@ -50,9 +50,9 @@ pub(super) fn preagg_spec(
                 schema_v.col_i32(lf).map_or(0, |col| sift_preagg_dimension_kind(core::ptr::from_ref(col).cast()) as i32)
             } else {
                 let e = expr_iter.next().unwrap_or(core::ptr::null_mut());
-                expression_dimension(e.cast(), &mut att)?
+                expression_dimension(e.cast::<sift_abi::PgNode>().as_ref(), &mut att)?
             };
-            if att <= 0 || !sift_rs_preagg_spec_add_dim(s, i32::from(*base_leaf.add(att as usize)), kind as u8) {
+            if att <= 0 || !sift_rs_preagg_spec_add_dim(&mut *s, i32::from(*base_leaf.add(att as usize)), kind as u8) {
                 return Ok(Some(
                     "Index keys must be supported scalar dimensions or date_trunc of a timestamp.".to_owned(),
                 ));
@@ -70,7 +70,7 @@ pub(super) fn preagg_spec(
                 }
                 let kind = col_opt
                     .map_or(PDL_PDIM_DICT32, |col| sift_preagg_dimension_kind(core::ptr::from_ref(col).cast()) as u8);
-                if !sift_rs_preagg_spec_add_dim(s, lf, kind) {
+                if !sift_rs_preagg_spec_add_dim(&mut *s, lf, kind) {
                     return Ok(Some("Too many dimensions.".to_owned()));
                 }
                 if !is_fact {
@@ -91,13 +91,13 @@ pub(super) fn preagg_spec(
             let mkind = if func == SPM_COUNT_STAR {
                 0
             } else {
-                schema_v.col_i32(mleaf).map_or(0, |col| sift_rs_preagg_spec_measure_kind(core::ptr::from_ref(col)))
+                schema_v.col_i32(mleaf).map_or(0, |col| sift_rs_preagg_spec_measure_kind(col))
             };
             let mut cp = <SiftPreaggCondPredC as FromZeros>::new_zeroed();
             if paths.group < 0
                 && func != SPM_COUNT_DISTINCT
                 && (func == SPM_COUNT_STAR || mkind != 0)
-                && preagg_cond_parse_raw_rs(d.filter_expr[m], &*heap, base_leaf, schema, &mut cp)?
+                && preagg_cond_parse_raw_rs(d.filter_expr[m], &*heap, base_leaf, &*schema, &mut cp)?
             {
                 let cur_n = s_ref.ncond_streams;
                 let found = sift_preagg_cond_find_stream(
@@ -132,15 +132,19 @@ pub(super) fn preagg_spec(
                     continue;
                 }
             }
-            let _ = walk_filter_columns(d.filter_expr[m].cast(), &mut d.filters);
+            let _ = walk_filter_columns(d.filter_expr[m].cast::<sift_abi::PgNode>().as_ref(), &mut d.filters);
         }
         let heap_oid = rel_oid(heap.cast());
-        for &name in &d.filters {
-            let an = sift_pdl_pg_get_attnum(name.cast(), u64::from(heap_oid))?;
+        for name in &d.filters {
+            let an = sift_pdl_pg_get_attnum(name.as_ptr(), u64::from(heap_oid))?;
             let att = an as i16;
             let lf = if att > 0 { i32::from(*base_leaf.add(att as usize)) } else { -1 };
             if let Some(col) = schema_v.col_i32(lf) {
-                if !sift_rs_preagg_spec_add_dim(s, lf, sift_preagg_filter_kind(core::ptr::from_ref(col).cast()) as u8) {
+                if !sift_rs_preagg_spec_add_dim(
+                    &mut *s,
+                    lf,
+                    sift_preagg_filter_kind(core::ptr::from_ref(col).cast()) as u8,
+                ) {
                     return Ok(Some(
                         "FILTER must read supported base columns that fit in the index dimensions.".to_owned(),
                     ));
@@ -151,9 +155,9 @@ pub(super) fn preagg_spec(
                 ));
             }
         }
-        if !sketches.is_null() {
+        if sketches.is_some() {
             let items = option_items(sketches)?;
-            for item in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(items.cast()) {
+            for item in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(items.as_ptr().cast()) {
                 let mut kll = false;
                 let lf = sketch_leaf(item, &mut kll);
                 let s_ref = &mut *s;
@@ -179,7 +183,7 @@ pub(super) fn preagg_spec(
         }
         let mut include_leaves = [0; SIFT_PREAGG_MAX_MEAS];
         let mut ninclude = 0usize;
-        if measures.is_null() {
+        if measures.is_none() {
             let natts = sift_pdl_index_natts(index.cast()) as usize;
             for i in keys..natts {
                 if ninclude >= SIFT_PREAGG_MAX_MEAS {
@@ -191,13 +195,13 @@ pub(super) fn preagg_spec(
             }
         }
         let fin_why = sift_rs_preagg_spec_finalize_body(
-            s,
+            &mut *s,
             &*index,
-            base,
-            schema,
-            (&raw const d.paths).cast(),
-            (&raw const paths).cast(),
-            !measures.is_null(),
+            &*base,
+            &*schema,
+            &*((&raw const d.paths).cast()),
+            &*((&raw const paths).cast()),
+            measures.is_some(),
             include_leaves.as_ptr(),
             ninclude as i32,
             elem_dims.as_ptr(),
@@ -206,13 +210,13 @@ pub(super) fn preagg_spec(
         if !fin_why.is_null() {
             return Ok(Some(cstr_to_str(fin_why).to_owned()));
         }
-        if !grouping_sets.is_null() {
+        if let Some(grouping_sets) = grouping_sets {
             if !d.paths.unnest.is_null() || !d.paths.list_lookup.is_null() || !d.paths.element_enum.is_null() {
                 return Ok(Some(
                     "grouping_sets is not supported with unnest, list_lookup, or element_enum.".to_owned(),
                 ));
             }
-            let sets = match parse_grouping_sets(sift_pg_base::guard::cstr_or_empty(grouping_sets)) {
+            let sets = match parse_grouping_sets(sift_pg_base::guard::cstr_or_empty(grouping_sets.as_ptr())) {
                 Ok(sets) => sets,
                 Err(why) => return Ok(Some(why)),
             };
@@ -234,10 +238,10 @@ pub(super) fn preagg_spec(
                 set_dims.push(dims);
             }
             let why = sift_rs_preagg_spec_apply_grouping_sets(
-                s,
-                schema,
-                (&raw const d.paths).cast(),
-                (&raw const paths).cast(),
+                &mut *s,
+                &*schema,
+                &*((&raw const d.paths).cast()),
+                &*((&raw const paths).cast()),
                 base_dims.len(),
                 &set_dims,
             )?;
@@ -284,7 +288,7 @@ pub(crate) fn preagg_index_uses_part_partials_rs(
 pub unsafe extern "C" fn sift_preagg_validate_measures(value: *const c_char) {
     pg_call(|| {
         let mut decl = PreaggDecl::default();
-        if !read_measures(&mut decl, value)? {
+        if !read_measures(&mut decl, unsafe { opt_c_str(value) })? {
             ereport_err(
                 PDL_ERR_INVALID_PARAM,
                 "invalid preaggregate measures",
@@ -297,7 +301,7 @@ pub unsafe extern "C" fn sift_preagg_validate_measures(value: *const c_char) {
 }
 pub unsafe extern "C" fn sift_preagg_validate_dims(value: *const c_char) {
     pg_call(|| {
-        let _ = dimension_names(value)?;
+        let _ = dimension_names(unsafe { opt_c_str(value) })?;
         Ok(())
     });
 }
@@ -321,8 +325,8 @@ pub unsafe extern "C" fn sift_preagg_validate_grouping_sets(value: *const c_char
 }
 pub unsafe extern "C" fn sift_preagg_validate_sketches(value: *const c_char) {
     pg_call(|| {
-        let items = option_items(value)?;
-        let it = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(items.cast()) };
+        let items = option_items(unsafe { opt_c_str(value) })?;
+        let it = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(items.as_ptr().cast()) };
         let n = it.len();
         for item in it {
             let mut kll = false;

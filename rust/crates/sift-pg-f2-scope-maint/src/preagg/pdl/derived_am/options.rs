@@ -111,7 +111,7 @@ pub unsafe extern "C" fn sift_derived_drop_bases(
                 continue;
             }
             let index = sift_pdl_pg_index_open(u64::from(oid), PDL_ACCESS_SHARE_LOCK, u64::from(false))?;
-            if derived_base_name_ptr(unsafe { sift_pg_base::pg::held(index.cast::<sift_abi::HostRel>()) }).is_null() {
+            if derived_base_name(unsafe { sift_pg_base::pg::held(index.cast::<sift_abi::HostRel>()) }).is_none() {
                 let mut base = derived_choose_base_rs(
                     unsafe { &*heap },
                     unsafe { &*index.cast::<sift_abi::HostRel>() },
@@ -180,9 +180,9 @@ pub unsafe extern "C" fn sift_derived_renamed_base(heap: *mut sift_abi::HostRel,
                 continue;
             }
             let index = sift_pdl_pg_index_open(u64::from(oid), PDL_SHARE_UPDATE_EXCL_LOCK, u64::from(false))?;
-            let opt = derived_base_name_ptr(unsafe { sift_pg_base::pg::held(index.cast::<sift_abi::HostRel>()) });
-            if !opt.is_null() {
-                let names = derived_base_names_rs(Some(unsafe { CStr::from_ptr(opt) }))?;
+            let opt = derived_base_name(unsafe { sift_pg_base::pg::held(index.cast::<sift_abi::HostRel>()) });
+            if let Some(name) = opt {
+                let names = derived_base_names_rs(Some(&name))?;
                 let qualified = list_len(names.cast()) == 2 || name_str == "auto";
                 let schema_ptr = if qualified {
                     let ns = sift_pdl_pg_get_rel_namespace(u64::from(base))?;
@@ -205,8 +205,14 @@ pub unsafe extern "C" fn sift_derived_refresh_now(heap: *mut sift_abi::HostRel, 
         let sync = !derived_async_build_rs(unsafe { &*index.cast::<sift_abi::HostRel>() });
         let result = unsafe {
             sift_pg_base::pg::pg_try_call(|| {
-                let _ =
-                    sift_derived_refresh(&*heap, &*index, (&raw const base).cast(), sync, ptr::null(), ptr::null_mut());
+                let _ = sift_derived_refresh(
+                    &*heap,
+                    &*index,
+                    (&raw const base).cast(),
+                    sync,
+                    None,
+                    ptr::null_mut(),
+                );
             })
         };
         let _ = derived_base_close_rs(&mut base, heap);

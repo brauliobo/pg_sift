@@ -12,17 +12,16 @@ use crate::f2::preagg::derived::maintenance::{sift_host_derived_check_proj_begin
 use crate::f2::preagg::derived_ledger_api::dir::sift_derived_ledger_read;
 use crate::f2::preagg::derived_ledger_api::sift_derived_record;
 use crate::f2::preagg::derived_run::{
-    sift_host_derived_check_base_manifest_ver, sift_host_derived_check_close_base,
-    sift_host_derived_check_collect_base_parts, sift_host_derived_check_open_base_dir,
-    sift_host_derived_check_packed_dv, sift_host_derived_check_part_blocks, sift_host_derived_check_part_open,
-    sift_host_derived_check_preagg_part, sift_host_derived_check_proj_part, sift_host_derived_check_read_meta,
+    sift_host_derived_check_base_manifest_ver, sift_host_derived_check_collect_base_parts,
+    sift_host_derived_check_open_base_dir, sift_host_derived_check_packed_dv, sift_host_derived_check_part_blocks,
+    sift_host_derived_check_part_open, sift_host_derived_check_preagg_part, sift_host_derived_check_proj_part,
     sift_host_derived_check_route_sec, sift_host_derived_check_scope_cow_part, sift_host_derived_dir_offset,
 };
 use crate::f2::preagg::lookup::route::sift_lookup_route_validate;
 use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_bind_base;
 use crate::f2::preagg::pdl::derived_run::{
-    sift_host_derived_check_interrupts, sift_host_derived_check_kind, sift_host_derived_check_run_steps,
-    sift_host_derived_corrupt, sift_host_derived_corrupt_fmt, sift_host_derived_seg_corrupt,
+    derived_damage, sift_host_derived_check_interrupts, sift_host_derived_check_kind,
+    sift_host_derived_check_run_steps, sift_host_derived_corrupt, sift_host_derived_seg_corrupt,
 };
 use crate::host::sift_horizon_read_unguard;
 use crate::shared::SiftPartDesc;
@@ -47,13 +46,6 @@ pub struct CCheckBaseInfo {
     pub _pad1: u32,
     pub rel: *mut sift_abi::HostRel,
 }
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CCheckMetaTotals {
-    pub total_rows: u64,
-    pub total_bytes: u64,
-    pub ro_compat_flags: u64,
-    pub manifest_version: u64,
-}
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     static mut sift_test_check_base_walks: c_int;
@@ -72,18 +64,18 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
         if kind == SIFT_AM_PROJ {
             sift_host_derived_check_proj_begin(&*ctx.heap, &*index, &mut proj_layout);
         }
-        let mut guarded = false;
-        let mut meta_buf = [0u8; 512];
-        let mut totals = CCheckMetaTotals::default();
-        sift_host_derived_check_read_meta(&*index, &mut guarded, meta_buf.as_mut_ptr().cast(), &mut totals);
+        let guarded = sift_horizon_read_guard(index);
+        let totals = crate::preagg::derived_run::sift_col_meta_read(index);
         let mut ledger = SiftDerivedLedger::default();
-        sift_derived_ledger_read(index, meta_buf.as_ptr().cast(), &mut ledger, false);
+        sift_derived_ledger_read(index, ptr::from_ref(&totals).cast(), &mut ledger, false);
         let check_dv = kind == SIFT_AM_PREAGG && ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
-        let mut dv_base_buf = [0u8; 64];
+        let mut dv_base = None;
         let mut dv_info = CCheckBaseInfo::default();
         let (mut dv_base_matches, mut base_guarded) = (false, false);
         if check_dv {
-            sift_host_derived_check_bind_base(&*ctx.heap, &*index, dv_base_buf.as_mut_ptr().cast(), &mut dv_info);
+            dv_base = Some(crate::pg_result_val(index.as_ref(), || {
+                sift_host_derived_check_bind_base(&*ctx.heap, &*index, &mut dv_info)
+            }));
             dv_base_matches = sift_f2_derived::check::dv_base_identity_matches(
                 dv_info.has_rel,
                 dv_info.relnumber,
@@ -120,20 +112,17 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                 &mut has_dv_sec,
             );
             if (r.part.flags & (SIFT_PART_FLAG_SCOPE as u16)) != 0 {
-                sift_host_derived_check_scope_part(&*ctx.heap, &*index, part);
+                sift_host_derived_check_scope_part(&*ctx.heap, &*index, &mut *part);
             } else if is_lookup_route_gen(r.link.src_gen) {
                 let (mut rdata, mut rlen) = (ptr::null(), 0u64);
-                sift_host_derived_check_route_sec(&*index, part, &mut rdata, &mut rlen);
+                sift_host_derived_check_route_sec(&*index, &mut *part, &mut rdata, &mut rlen);
                 let rerr = sift_lookup_route_validate(rdata, rlen);
                 if !rerr.is_null() {
-                    sift_host_derived_corrupt_fmt(
-                        &*index,
-                        c"The lookup routing directory is damaged: %s.".as_ptr(),
-                        rerr,
-                    );
+                    let why = sift_pg_base::cstr::cstr_lossy(rerr);
+                    derived_damage(Some(&*index), &format!("The lookup routing directory is damaged: {why}."));
                 }
             } else if kind == SIFT_AM_PREAGG {
-                sift_host_derived_check_preagg_part(&*index, part);
+                sift_host_derived_check_preagg_part(&*index, &mut *part);
                 let is_batch_dv = (r.link.flags & SIFT_DERIVED_BATCH_DV) != 0;
                 if check_dv
                     && (sift_f2_derived::check::is_packed_dv_root(r.link.derived_gen, r.granule, r.link.flags)
@@ -255,16 +244,17 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
             } else if kind == SIFT_AM_PROJ {
                 sift_host_derived_check_proj_part(&*index, proj_layout, &r.part);
             } else {
-                sift_host_derived_check_scope_cow_part(&*index, part);
+                sift_host_derived_check_scope_cow_part(&*index, &mut *part);
             }
-            sift_host_derived_check_part_blocks(part);
+            sift_host_derived_check_part_blocks(&mut *part);
             drop(_mcxt_saved);
             MemoryContextReset(part_cx.cast());
         }
         sift_host_free(reps);
         MemoryContextDelete(part_cx.cast());
-        if check_dv {
-            sift_host_derived_check_close_base(ctx.heap, dv_base_buf.as_mut_ptr().cast(), base_guarded);
+        if let Some(mut base) = dv_base {
+            sift_horizon_read_unguard(base.rel, base_guarded);
+            crate::preagg::pdl::derived_bind::sift_derived_base_close(&mut base, ctx.heap);
         }
         let scope_base_rows = (totals.ro_compat_flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS) != 0;
         if !ledger_totals_agree(&ledger, totals.total_rows, totals.total_bytes, scope_base_rows) {

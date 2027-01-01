@@ -9,7 +9,7 @@ use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 use sift_pg_base::pg::guard;
 pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
-    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
+    spec: Option<&crate::preagg::api::abi::CPreaggIndexSpec>,
     input: *const c_void,
     dicts: *const *const SiftDictEnc,
     dir: *const CSiftGranuleDesc,
@@ -22,7 +22,10 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
 ) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
         *len_out = 0;
-        if spec.is_null() || pag_sec.is_null() || pag_len < size_of::<SiftPreaggSecHdr>() as u64 {
+        let Some(spec) = spec else {
+            return Ok(ptr::null_mut());
+        };
+        if pag_sec.is_null() || pag_len < size_of::<SiftPreaggSecHdr>() as u64 {
             return Ok(ptr::null_mut());
         }
         let cspec = &*spec;
@@ -51,7 +54,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
             );
         }
         let cb = sift_preagg_cond_build_begin(
-            &cspec.plan as *const crate::preagg::plan::SiftPreaggPlan,
+            &cspec.plan,
             cspec.cond_streams.as_ptr().cast(),
             cspec.ncond_streams,
             if by_granule { ng } else { 1 },
@@ -106,7 +109,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
             });
             if is_read && nrows > 0 {
                 sift_preagg_cond_build_add_granule(
-                    cb,
+                    cb.as_mut(),
                     tgt_g,
                     cubes.as_ptr(),
                     ncubes as c_int,
@@ -122,7 +125,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
             MemoryContextReset(gran_cx.cast());
         }
         MemoryContextDelete(gran_cx.cast());
-        let out_buf = sift_preagg_cond_build_finish(cb, len_out);
+        let out_buf = sift_preagg_cond_build_finish(cb.as_mut(), len_out);
         sift_host_free(cols);
         sift_host_free(phys_want);
         sift_host_free(want);
@@ -168,7 +171,7 @@ impl CubeSource<'_> {
                 summary.len() as u64,
                 spec.granularity as u8,
                 dict_domains,
-                sift_preagg_family_predicate_hash(spec.predicate),
+                sift_preagg_family_predicate_hash(spec.predicate.as_ref()),
                 spec.ncond_streams as u16,
                 made.cube_elems.map_or(ptr::null(), |elems| elems.as_ptr()),
                 made.member_rows,
@@ -183,7 +186,7 @@ impl CubeSource<'_> {
         let streams = guard(|| unsafe {
             let mut len = 0;
             let data = sift_preagg_cond_build_from_sec(
-                spec,
+                Some(spec),
                 ptr::from_ref(self.input).cast(),
                 self.dicts,
                 self.granules.as_ptr(),

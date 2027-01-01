@@ -9,14 +9,23 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[inline]
 pub(crate) unsafe fn sift_fsm_alloc_below(
-    index: *mut sift_abi::HostRel,
+    index: Option<&sift_abi::HostRel>,
     want: u64,
     cut: u32,
     meta: bool,
     to: *mut CSiftExtent,
     max: c_int,
 ) -> c_int {
-    unsafe { crate::host::sift_fsm_alloc_below(index, want, cut, meta, to.cast(), max) }
+    unsafe {
+        crate::host::sift_fsm_alloc_below(
+            index.map_or(core::ptr::null_mut(), |r| r.as_ptr()),
+            want,
+            cut,
+            meta,
+            to.cast(),
+            max,
+        )
+    }
 }
 use super::super::derived_ledger_api::sift_derived_get;
 pub(crate) use super::reclaim::*;
@@ -72,7 +81,7 @@ pub struct CPartTailInfo {
 pub(super) use crate::pg::externs::sift_xid_unassignable;
 unsafe fn part_tail_info(p: *const CSiftPart) -> CPartTailInfo {
     let mut info = CPartTailInfo::default();
-    unsafe { sift_host_derived_part_tail_info(p.cast(), &mut info) };
+    unsafe { sift_host_derived_part_tail_info(&*p.cast(), &mut info) };
     info
 }
 unsafe fn live_tail_part(
@@ -149,7 +158,7 @@ pub(crate) unsafe fn take_tail_room(room: &mut TailRoom<'_>, want: u64) -> (*mut
         (out, n as c_int)
     }
 }
-pub(crate) unsafe fn sift_derived_part_hi_block(p: *const CSiftPart) -> u32 {
+pub(crate) unsafe fn sift_derived_part_hi_block(p: &CSiftPart) -> u32 {
     unsafe {
         let pi = part_tail_info(p);
         let extlist = opt_slice(pi.extlist_pages, pi.nextlist_pages.max(0) as usize);
@@ -281,7 +290,7 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                 if want_data > 0 {
                     let max = want_data.min(u64::from(SIFT_TAIL_MAX_PIECES)) as i32;
                     to = host_alloc_array::<CSiftExtent>(max as usize, false);
-                    nto = sift_fsm_alloc_below(index, want_data, cut, false, to, max);
+                    nto = sift_fsm_alloc_below(<*mut sift_abi::HostRel>::as_ref(index), want_data, cut, false, to, max);
                     if nto > 0 {
                         pg_global::result(|| guard.track_extents(opt_slice(to.cast_const(), nto as usize)));
                     }
@@ -382,7 +391,7 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
             cand_parts.add(nc).write(p);
             cands.add(nc).write(IdleTailPartMeta {
                 part_gen: pi.part_gen,
-                hi_block: sift_derived_part_hi_block(p),
+                hi_block: sift_derived_part_hi_block(&*p),
                 is_immovable: pi.is_packed || pi.is_remote || (skip_gen_from != 0 && pi.part_gen >= skip_gen_from),
                 is_live_part: p == part,
             });
@@ -412,31 +421,16 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
         )
     }
 }
-pub(super) unsafe fn derived_reclaim_at_pct(index: Option<&sift_abi::HostRel>, pct: u64) -> bool {
+pub(super) unsafe fn derived_reclaim_at_pct(index: &sift_abi::HostRel, pct: u64) -> bool {
     unsafe {
-        let (mut hw, mut nblocks) = (0u32, 0u32);
-        let mut coarse = CTailCoarse::default();
-        sift_host_derived_tail_coarse(
-            index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-            false,
-            0,
-            ptr::null_mut(),
-            &mut hw,
-            &mut nblocks,
-            &mut coarse,
-        );
+        let (meta, nblocks, coarse) = sift_host_derived_tail_coarse(index);
+        let hw = meta.high_water;
         if !reclaim_pct_due(coarse.total, nblocks, SIFT_TAIL_SHRINK_MIN_BLOCKS, pct) {
             return false;
         }
-        let top = tail_rehome_start(index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), hw, coarse.reusable);
+        let top = tail_rehome_start(index.as_ptr(), hw, coarse.reusable);
         let (mut dummy_r, mut dummy_p) = (0u64, false);
-        let avail = sift_host_derived_reclaimable_blocks(
-            index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
-            hw,
-            top,
-            &mut dummy_r,
-            &mut dummy_p,
-        );
+        let avail = sift_host_derived_reclaimable_blocks(index.as_ptr(), hw, top, &mut dummy_r, &mut dummy_p);
         reclaim_pct_due(avail, nblocks, SIFT_TAIL_SHRINK_MIN_BLOCKS, pct)
     }
 }

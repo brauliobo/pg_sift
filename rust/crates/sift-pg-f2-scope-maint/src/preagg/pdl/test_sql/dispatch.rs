@@ -25,8 +25,8 @@ fn with_derived_ledger<R>(
     res
 }
 
-pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Result<u64, SiftError> {
-    let (nargs, args, isnull) = fc_args(fcinfo);
+pub(super) fn dispatch_sql(fcinfo: &sift_abi::HostCallInfo, id: i32) -> Result<u64, SiftError> {
+    let (nargs, args, isnull) = fc_args(fcinfo.as_ptr());
     match id {
         0 => {
             let mut o = [0u64; 2];
@@ -45,7 +45,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 sift_retired_peak = 0;
                 arr
             };
-            result_row(fcinfo, &v, &[false; 4])
+            result_row(fcinfo.as_ptr(), &v, &[false; 4])
         }
         2 => {
             let v = unsafe {
@@ -55,12 +55,12 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 sift_test_epoch_pages_read = 0;
                 arr
             };
-            result_row(fcinfo, &v, &[false; 3])
+            result_row(fcinfo.as_ptr(), &v, &[false; 3])
         }
         3 => {
             let mut o = [0u64; 2];
             sift_pdl_read_stats(o.as_mut_ptr().cast());
-            result_row(fcinfo, &o, &[false; 2])
+            result_row(fcinfo.as_ptr(), &o, &[false; 2])
         }
         4 => {
             let mut l = <SiftDerivedLedger as FromZeros>::new_zeroed();
@@ -75,7 +75,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 u64::from(l.epoch_digest != 0),
                 u64::from(l.validated.count),
             ];
-            result_row(fcinfo, &v, &[false; 7])
+            result_row(fcinfo.as_ptr(), &v, &[false; 7])
         }
         5 => {
             let mut l = <SiftDerivedLedger as FromZeros>::new_zeroed();
@@ -90,7 +90,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 l.resume.src_gen,
                 u64::from(l.resume.granule),
             ];
-            result_row(fcinfo, &v, &[false; 7])
+            result_row(fcinfo.as_ptr(), &v, &[false; 7])
         }
         6 => {
             let ledger = with_derived_ledger(args[0] as u32, PDL_ACCESS_SHARE_LOCK, true, |_, _, l| Ok(l.clone()))?;
@@ -159,7 +159,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let v = unsafe {
                 [sift_derived_request_keys, sift_test_derived_plan_hydrations, sift_test_derived_l1_parts_walked]
             };
-            result_row(fcinfo, &v, &[false; 3])
+            result_row(fcinfo.as_ptr(), &v, &[false; 3])
         }
         10 | 11 | 12 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ACCESS_SHARE_LOCK)?;
@@ -350,7 +350,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let g = args[4] as u32;
             let pid = unsafe { core::ptr::read_unaligned(entry.as_ptr().cast::<u64>()) } as u32;
             let mut out = crate::f2::preagg::api::test_stats::CTestPreaggRunOut::default();
-            if !unsafe { sift_rs_test_f2_preagg_run(&*rel.cast::<sift_abi::HostRel>(), d, pid, g, &mut out) } {
+            if !unsafe { sift_rs_test_f2_preagg_run(&*rel.cast::<sift_abi::HostRel>(), &*d, pid, g, &mut out) } {
                 ereport_err(0, &format!("the part has no pre-aggregate or no dead rows in granule {g}"), None, None)?;
             }
             let res = if out.fallback {
@@ -380,7 +380,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
         29 => {
             let rel = f2t_open_index_rs(fcinfo, PDL_ROW_EXCL_LOCK)?;
             let mut lo = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
-            let cg = sift_pdl_pg_f2t_compact_gens(fcinfo.cast(), rel)?;
+            let cg = sift_pdl_pg_f2t_compact_gens(fcinfo.as_ptr().cast(), rel)?;
             let gens = cg.1;
             let ng = cg.0;
             let isc = sift_pdl_pg_col_is_index(rel.cast())?;
@@ -403,7 +403,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                     *fold_p = ptr::null();
                 }
             }
-            let ab = sift_pdl_pg_f2t_arg_bound(2, fcinfo.cast(), lo.as_mut_ptr().cast())?;
+            let ab = sift_pdl_pg_f2t_arg_bound(2, fcinfo.as_ptr().cast(), lo.as_mut_ptr().cast())?;
             let mut cres = CCompactResult::default();
 
             let run_r = sift_pdl_pg_compact_hot_cut(
@@ -440,17 +440,18 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             ];
             sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
 
-            let rr = sift_pdl_pg_f2t_record_result(fcinfo.cast(), v.as_ptr().cast(), [false; 13].as_ptr().cast())?;
+            let rr =
+                sift_pdl_pg_f2t_record_result(fcinfo.as_ptr().cast(), v.as_ptr().cast(), [false; 13].as_ptr().cast())?;
             Ok(rr)
         }
         30 => {
-            let rel = sift_pdl_pg_f2t_open_col_index(fcinfo.cast(), PDL_ROW_EXCL_LOCK)?.cast();
+            let rel = sift_pdl_pg_f2t_open_col_index(fcinfo.as_ptr().cast(), PDL_ROW_EXCL_LOCK)?.cast();
             let mut lo = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
-            let cg = sift_pdl_pg_f2t_compact_gens(fcinfo.cast(), rel)?;
+            let cg = sift_pdl_pg_f2t_compact_gens(fcinfo.as_ptr().cast(), rel)?;
             let gens = cg.1;
             let ng = cg.0;
-            sift_pdl_pg_f2t_require_nonnull(4, fcinfo.cast(), c"deleted_meanwhile".as_ptr().cast())?;
-            sift_pdl_pg_f2t_arg_bound(2, fcinfo.cast(), lo.as_mut_ptr().cast())?;
+            sift_pdl_pg_f2t_require_nonnull(4, fcinfo.as_ptr().cast(), c"deleted_meanwhile".as_ptr().cast())?;
+            sift_pdl_pg_f2t_arg_bound(2, fcinfo.as_ptr().cast(), lo.as_mut_ptr().cast())?;
             if nargs > 5 && !isnull[5] && args[5] != 0 {
                 if ng == 0 {
                     ereport_err(PDL_ERR_INVALID_PARAM, "sift: generations array must not be empty", None, None)?;
@@ -532,7 +533,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let part = unsafe { crate::host::sift_part_open(rel.cast(), ts.0 as u32, ts.1, 1).cast::<CPart>() };
             let (mut good, mut strides) = (0i32, 0i32);
             unsafe {
-                sift_rs_test_f2_tstride_verify(&*rel.cast::<sift_abi::HostRel>(), part, n, &mut good, &mut strides)
+                sift_rs_test_f2_tstride_verify(&*rel.cast::<sift_abi::HostRel>(), &*part, n, &mut good, &mut strides)
             };
             let mut nb = 0i32;
             let blocks = unsafe { crate::host::sift_part_blocks(part.cast(), &mut nb) };
@@ -568,7 +569,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 let crc = unsafe {
                     sift_rs_test_f2_part_digest_one(
                         &*rel.cast::<sift_abi::HostRel>(),
-                        parts.add(i),
+                        &*parts.add(i),
                         args[1] as u32,
                         &mut ng,
                     )

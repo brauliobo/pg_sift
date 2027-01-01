@@ -317,11 +317,7 @@ pub fn sift_progress_build_reused(copied: u64, carried: u64) {
         f.row.carried = k;
     });
 }
-pub unsafe fn sift_progress_build_refresh(t: *const CRefreshTelemetry) {
-    if t.is_null() {
-        return;
-    }
-    let tel = unsafe { *t };
+pub fn sift_progress_build_refresh(tel: &CRefreshTelemetry) {
     with_scan_leader(|f| {
         f.row.goal = CBoundValue::known(tel.candidate_rows);
         f.row.candidate_granules = tel.candidate_granules;

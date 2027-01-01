@@ -44,8 +44,8 @@ pub(super) unsafe fn read_rows(
                 let dstr_buf = host_alloc_array::<SiftStrCellC>(cap, false);
                 (*rv).dstr[d] = dstr_buf;
                 if !read_col_points(
-                    v,
-                    reads,
+                    &*v,
+                    &*reads,
                     leaf,
                     edim[d],
                     rows,
@@ -78,8 +78,8 @@ pub(super) unsafe fn read_rows(
                 (*rv).ival[m] = host_alloc_array::<i64>(cap, false);
             }
             if !read_col_points(
-                v,
-                reads,
+                &*v,
+                &*reads,
                 c_int::from(cdr.meas_leaf[m]),
                 emeas[m],
                 rows,
@@ -113,8 +113,8 @@ pub(super) unsafe fn read_rows(
             let enum_buf = host_alloc_array::<SiftStrCellC>(cap, false);
             (*rv).enum_str = enum_buf;
             if !read_col_points(
-                v,
-                reads,
+                &*v,
+                &*reads,
                 c_int::from(cdr.enum_leaf),
                 eenum,
                 rows,
@@ -146,14 +146,14 @@ unsafe fn load_patch_inputs(
         let inputs = host_alloc_array::<SiftContribPatchInputC>(parts.len(), true);
         let slots = sift_pg_base::guard::opt_slice_mut(inputs, parts.len());
         for (slot, &part) in slots.iter_mut().zip(parts) {
-            *slot = load_patch_input(index, part, ncols)?;
+            *slot = load_patch_input(index, &*part, ncols)?;
         }
         Some(inputs)
     }
 }
 unsafe fn load_patch_input(
     index: &sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
+    part: &sift_pg_col::host::types::CSiftPart,
     ncols: c_int,
 ) -> Option<SiftContribPatchInputC> {
     unsafe {
@@ -197,7 +197,7 @@ pub(crate) unsafe fn sift_preagg_contrib_patch_parts<'a>(
         let mut result = None;
         let mut _mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()));
         'done: {
-            let Some(prior_in) = load_patch_input(index, prior_part, ncols) else {
+            let Some(prior_in) = load_patch_input(index, &*prior_part, ncols) else {
                 break 'done;
             };
             let Some(added_in) = load_patch_inputs(index, added, ncols) else {

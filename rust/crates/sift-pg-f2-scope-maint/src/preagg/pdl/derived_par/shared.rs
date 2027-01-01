@@ -153,8 +153,8 @@ impl SharedBuild {
     /// `snapshot` and `cx` are live for as long as the returned view.
     pub(super) unsafe fn open_view<'v>(
         &self,
-        snapshot: *mut sift_abi::HostSnap,
-        cx: *mut sift_abi::HostMemCtx,
+        snapshot: &sift_abi::HostSnap,
+        cx: &sift_abi::HostMemCtx,
     ) -> Result<LookupView<'v>, SiftError> {
         let bytes = self.config().view_bytes;
         // SAFETY: `create` packed the view right after the header, and nobody else has the copy.
@@ -163,8 +163,8 @@ impl SharedBuild {
                 NonNull::new(sift_derived_list_view_unpack(
                     self.head.add(1).cast(),
                     bytes,
-                    &*snapshot,
-                    sift_pg_base::pg::context(cx),
+                    &*snapshot.as_ptr(),
+                    sift_pg_base::pg::context(cx.as_ptr()),
                 ))
             })?;
             Ok(LookupView::new(view.ok_or_else(|| SiftError::invariant("a packed lookup view cannot be read"))?))

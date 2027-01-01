@@ -533,7 +533,7 @@ impl<'a> Relink<'_, 'a> {
             let Some(list) = PayloadSection::from_input(list) else {
                 return Ok(None);
             };
-            let (deps, has_refs) = self.move_deps(runs, lists, &hdr, cache);
+            let (deps, has_refs) = self.move_deps(runs, lists, &hdr, cache.as_ref());
             Ok(Some(MovedList { list, deps, has_refs }))
         }
     }
@@ -544,7 +544,7 @@ impl<'a> Relink<'_, 'a> {
         runs: &[GranuleRun],
         lists: &[&SiftDerivedListPart],
         hdr: &CDerivedListHdr,
-        cache: *mut sift_abi::HostLookupCache,
+        cache: Option<&sift_abi::HostLookupCache>,
     ) -> (Option<PayloadSection<'s>>, bool) {
         let ngranules = runs.iter().map(|run| run.plan.span).sum();
         let spec_sig = sift_lookup_spec_sig(hdr.lk_attr_attnum, hdr.lk_key_attnum[0], hdr.lk_key_attnum[1]);
@@ -565,13 +565,13 @@ impl<'a> Relink<'_, 'a> {
                             dst_g,
                             src,
                             src_g,
-                            cache: cache.as_ref(),
+                            cache,
                             spec_sig,
                             rdep: &mut *rdep,
                             recompute_routes,
                         });
-                        if !cache.is_null() {
-                            sift_host_lookup_cache_reset_scratch(cache);
+                        if let Some(cache) = cache {
+                            sift_host_lookup_cache_reset_scratch(cache.as_ptr());
                         }
                         dst_g += 1;
                     }

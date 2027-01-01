@@ -94,16 +94,12 @@ pub struct CLookupPlannerFull {
     pub _pad: [u8; 6],
 }
 const _: () = assert!(size_of::<CLookupPlannerFull>() == 296);
-use sift_pg_base::pg::externs::sift_format_version;
-#[inline]
-unsafe fn sift_col_options_preagg(index: *mut sift_abi::HostRel) -> *const core::ffi::c_char {
-    unsafe { crate::host::sift_col_options_preagg(index).cast() }
-}
 use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset, UnregisterSnapshot};
 use crate::f2::preagg::derived_run::sift_col_meta_read;
 use crate::host::sift_mem_allocset_create;
 pub(crate) use crate::host::sift_meta_is_f2;
 use crate::pg::externs::MemoryContextStrdup;
+use sift_pg_base::pg::externs::sift_format_version;
 #[inline]
 fn schema_ncols_override(src: &CColSchema, ncols: c_int) -> CColSchema {
     unsafe {
@@ -147,7 +143,7 @@ pub unsafe fn sift_host_lookup_cache_has_entity_idx(cache: *const CDerivedListCa
     !cache.is_null() && unsafe { !(*cache).entity_idx.is_null() }
 }
 pub unsafe fn sift_host_lookup_conn_has(keys: *const crate::preagg::lookup::deps::SiftConnKeys, v: i64) -> bool {
-    unsafe { sift_conn_has(keys.cast(), v) }
+    unsafe { sift_conn_has(&*keys.cast(), v) }
 }
 pub unsafe fn sift_host_lookup_spec_dirty_view(
     spec: *const sift_abi::handles::SiftAggSpec,
@@ -281,7 +277,7 @@ pub(crate) unsafe fn sift_derived_list_dirty_view_for_view(
         let mut r = CListLookupResolved::default();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
         let journals = view.stamps.journal.as_ptr();
-        if sift_list_lookup_resolve(&binding, (&raw mut r).cast(), false, journals) != SIFT_LOOKUP_OK {
+        if sift_list_lookup_resolve(&binding, &mut *((&raw mut r).cast()), false, journals) != SIFT_LOOKUP_OK {
             drop(_mcxt);
             return ptr::null();
         }
@@ -289,7 +285,7 @@ pub(crate) unsafe fn sift_derived_list_dirty_view_for_view(
         let entry = host_alloc_array::<CLookupDirtyView>(1, true);
         let ok = sift_host_lookup_fill_dirty_view(
             entry,
-            (&raw const r).cast(),
+            &*((&raw const r).cast()),
             view.snapshot.cast::<sift_abi::HostSnap>().as_ref(),
             h.cast(),
         );
@@ -309,7 +305,7 @@ pub unsafe fn sift_derived_list_dirty_view(
         sift_host_lookup_phase_visit(1);
         let c_ref = &*c;
         let r = &c_ref.r;
-        if !sift_host_lookup_locators_match((&raw const *r).cast(), hdr.cast()) {
+        if !sift_host_lookup_locators_match(&*((&raw const *r).cast()), hdr.cast()) {
             return ptr::null();
         }
         let dkey = [
@@ -345,7 +341,7 @@ pub unsafe fn sift_derived_list_dirty_view(
         (*entry).key = dkey;
         let _ = sift_host_lookup_fill_dirty_view(
             entry,
-            (&raw const *r).cast(),
+            &*((&raw const *r).cast()),
             c_ref.snap.cast::<sift_abi::HostSnap>().as_ref(),
             hdr.cast(),
         );
@@ -422,14 +418,14 @@ pub unsafe extern "C" fn sift_derived_list_view_end(view: *mut CDerivedListBuild
         v.cache_failed = false;
     }
 }
-unsafe fn prepare_view(index: &sift_abi::HostRel, binding: *const CListLookupSource) -> CDerivedListBuildView {
+unsafe fn prepare_view(index: &sift_abi::HostRel, binding: Option<&CListLookupSource>) -> CDerivedListBuildView {
     unsafe {
         let mut view = <CDerivedListBuildView as FromZeros>::new_zeroed();
-        let enabled = if !binding.is_null() {
+        let enabled = if let Some(binding) = binding {
             !(*binding).decl.is_null()
         } else {
             !sift_list_lookup_option(index.as_ptr()).is_null()
-                && !sift_preagg_decl_disabled(sift_col_options_preagg(index.as_ptr()).cast())
+                && !sift_preagg_decl_disabled(crate::host::sift_col_options_preagg(index.as_ptr()).cast())
         };
         if !enabled {
             return view;
@@ -437,11 +433,11 @@ unsafe fn prepare_view(index: &sift_abi::HostRel, binding: *const CListLookupSou
         let parent = sift_f2c_current_mem_ctx().cast::<u8>();
         let cx = sift_mem_allocset_create(parent.cast(), c"sift derived list snapshot".as_ptr());
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-        let source = if !binding.is_null() { *binding } else { sift_list_lookup_source(index.as_ptr()) };
+        let source = if let Some(binding) = binding { *binding } else { sift_list_lookup_source(index.as_ptr()) };
         let mut r = CListLookupResolved::default();
-        view.status = sift_list_lookup_resolve(&source, (&raw mut r).cast(), false, ptr::null());
+        view.status = sift_list_lookup_resolve(&source, &mut *((&raw mut r).cast()), false, ptr::null());
         if view.status == SIFT_LOOKUP_OK {
-            view = sift_derived_cache_prepare_view((&raw const r).cast(), sift_pg_base::pg::context(parent.cast()));
+            view = sift_derived_cache_prepare_view(&*((&raw const r).cast()), sift_pg_base::pg::context(parent.cast()));
             if !view.snapshot.is_null() && !r.where_str.is_null() {
                 view.where_str = MemoryContextStrdup(parent.cast(), r.where_str);
             }
@@ -459,15 +455,15 @@ unsafe fn prepare_view(index: &sift_abi::HostRel, binding: *const CListLookupSou
     }
 }
 pub unsafe fn sift_derived_list_prepare(index: *mut sift_abi::HostRel) -> CDerivedListBuildView {
-    unsafe { prepare_view(&*index, ptr::null()) }
+    unsafe { prepare_view(&*index, None) }
 }
 pub(crate) unsafe fn sift_derived_list_prepare_on(
-    source: *const CListLookupSource,
+    source: &CListLookupSource,
     defer_busy: bool,
 ) -> CDerivedListBuildView {
     unsafe {
         let src = source;
-        let mut view = prepare_view(sift_pg_base::pg::held((*src).index), src);
+        let mut view = prepare_view(sift_pg_base::pg::held((*src).index), Some(src));
         if view.status != SIFT_LOOKUP_OK {
             sift_derived_list_view_end(&mut view);
             if !defer_busy || (view.status != SIFT_LOOKUP_BUSY && view.status != SIFT_LOOKUP_SNAPSHOT) {
@@ -537,17 +533,11 @@ pub unsafe fn sift_host_lookup_begin_open(
 }
 pub(crate) unsafe fn sift_lookup_planner_open(
     index: &sift_abi::HostRel,
-    source: *const CListLookupSource,
-    read_only: bool,
-    planner: *mut CLookupPlannerFull,
+    source: &CListLookupSource,
+    p: &mut CLookupPlannerFull,
 ) {
     unsafe {
-        let p = &mut *planner;
-        let src = source;
         *p = sift_pg_base::zero::FromZeros::new_zeroed();
-        if src.is_null() || (*src).decl.is_null() {
-            return;
-        }
         p.view = sift_derived_list_prepare_on(source, true);
         if p.view.status != SIFT_LOOKUP_OK || p.view.snapshot.is_null() {
             sift_derived_list_view_end(&mut p.view);
@@ -556,15 +546,14 @@ pub(crate) unsafe fn sift_lookup_planner_open(
         p.view.cx = sift_f2c_current_mem_ctx().cast();
         p.verdict = sift_preagg_verdict(Some(index)).cast();
         p.ready = true;
-        p.owns_locks = read_only && !p.view.probe.is_null();
+        p.owns_locks = !p.view.probe.is_null();
     }
 }
-pub(crate) unsafe fn sift_lookup_planner_close(planner: *mut sift_abi::HostPlannerInfo) {
-    if planner.is_null() {
+pub(crate) unsafe fn sift_lookup_planner_close(p: &mut CLookupPlannerFull) {
+    if !p.ready {
         return;
     }
     unsafe {
-        let p = &mut *planner.cast::<CLookupPlannerFull>();
         let (mut entity_rel, mut entity_jrnl, mut lookup_rel) = (0u32, 0u32, 0u32);
         let (mut lookup_jrnl, mut entity_idx, mut unlock) = (0u32, 0u32, false);
         if p.owns_locks {

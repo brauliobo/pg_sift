@@ -1,31 +1,9 @@
 use crate::abi::sift_types::CSiftPartSpec;
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::host_alloc_array;
+use crate::host::{sift_dv_mask64, sift_rowbuf_new};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::pnstrdup;
-#[inline]
-unsafe fn sift_derived_predicate_pass(
-    p: *const CDerivedPredicate,
-    base: *const CDerivedBase,
-    rb: *const CRowBuf,
-    row: c_int,
-    unknown: *mut bool,
-) -> bool {
-    unsafe { crate::f2::preagg::pdl::derived_run::sift_derived_predicate_pass(p, base, rb.cast(), row, unknown) }
-}
-use crate::host::{sift_dv_mask64, sift_rowbuf_new};
-#[inline]
-unsafe fn sift_cdi_resize_elem_arr(
-    old: *mut c_void,
-    elem_sz: usize,
-    off: u32,
-    old_cnt: u32,
-    new_cnt: u32,
-    total: u32,
-    cx: *mut sift_abi::HostMemCtx,
-) -> *mut c_void {
-    unsafe { crate::host::sift_cdi_resize_elem_arr(old.cast(), elem_sz, off, old_cnt, new_cnt, total, cx) }
-}
 use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
 use super::super::dict::dict_enc_strings;
 use super::super::distinct::SiftDictEnc;
@@ -89,26 +67,22 @@ struct RowBufGroupPatchCtx {
 }
 #[inline]
 pub(super) unsafe fn sift_granule_open_part(
-    rel: *mut sift_abi::HostRel,
+    rel: Option<&sift_abi::HostRel>,
     part: *const CPart,
     bytes: *const c_char,
     len: u32,
     gd: *const CSiftGranuleDesc,
 ) -> CGranuleView {
     unsafe {
-        let v = crate::host::sift_granule_open_part(rel, part.cast(), bytes, len, gd.cast());
+        let v = crate::host::sift_granule_open_part(
+            rel.map_or(ptr::null_mut(), |r| r.as_ptr()),
+            part.cast(),
+            bytes,
+            len,
+            gd.cast(),
+        );
         core::ptr::read(&raw const v)
     }
-}
-#[inline]
-unsafe fn sift_granule_str_codes(
-    v: *const CGranuleView,
-    phys: c_int,
-    codes: *mut u32,
-    isnull: *mut bool,
-    gdict: *mut CGranuleDict,
-) -> bool {
-    unsafe { crate::host::sift_granule_str_codes(v, phys, codes, isnull, gdict.cast()) }
 }
 use crate::host::sift_granule_tags;
 #[inline]
@@ -118,7 +92,7 @@ unsafe fn sift_granule_array_layout(v: *const CGranuleView, len_col: c_int, lay:
 use crate::f2::preagg::common::{MemoryContextAllocZero, MemoryContextReset, bms_is_member, sift_f2c_phase_visit};
 #[inline]
 unsafe fn sift_part_read_granule_into(
-    rel: *mut sift_abi::HostRel,
+    rel: Option<&sift_abi::HostRel>,
     part: *const CPart,
     g: u32,
     want: *const bool,
@@ -130,7 +104,7 @@ unsafe fn sift_part_read_granule_into(
 use crate::f2::preagg::common::sift_granule_chunk_len;
 use crate::host::granule_cd_att_bit as cd_att_bit;
 #[inline]
-unsafe fn f2_delta_attnum(store: *const CF2Store, leaf: c_int) -> i16 {
+unsafe fn f2_delta_attnum(store: &CF2Store, leaf: c_int) -> i16 {
     unsafe {
         let store = &*store;
         if (*store.host).host_kind == SIFT_F2_HOST_TABLE {
@@ -141,15 +115,18 @@ unsafe fn f2_delta_attnum(store: *const CF2Store, leaf: c_int) -> i16 {
     }
 }
 #[inline]
-unsafe fn preagg_input_has_att(inputs: *const sift_abi::PgBitmapset, store: *const CF2Store, attno: c_int) -> bool {
+unsafe fn preagg_input_has_att(inputs: Option<&sift_abi::PgBitmapset>, store: &CF2Store, attno: c_int) -> bool {
     unsafe {
-        sift_pg_base::pg::ast::bms_iter(inputs.cast())
+        sift_pg_base::pg::ast::bms_iter(inputs.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast())
             .any(|leaf| c_int::from(*(*store).leaf_attno.add(leaf as usize)) == attno)
     }
 }
 #[inline]
-unsafe fn patch_leaf(store: *const CF2Store, attnum: i16) -> c_int {
-    if attnum <= 0 || store.is_null() {
+unsafe fn patch_leaf(store: Option<&CF2Store>, attnum: i16) -> c_int {
+    let Some(store) = store else {
+        return -1;
+    };
+    if attnum <= 0 {
         return -1;
     }
     unsafe {
@@ -165,24 +142,27 @@ unsafe fn patch_leaf(store: *const CF2Store, attnum: i16) -> c_int {
 }
 #[inline]
 unsafe fn patch_relevant(
-    p: *const CColDeltaPatch,
+    p: &CColDeltaPatch,
     att_bloom: u64,
-    inputs: *const sift_abi::PgBitmapset,
-    store: *const CF2Store,
+    inputs: Option<&sift_abi::PgBitmapset>,
+    store: Option<&CF2Store>,
 ) -> bool {
     unsafe {
         let p = &*p;
         if p.attnum == SIFT_CD_ATT_TID_REMAP || (cd_att_bit(p.attnum) & att_bloom) == 0 {
             return false;
         }
-        if inputs.is_null() || store.is_null() {
+        let Some(store) = store else {
+            return true;
+        };
+        if inputs.is_none() {
             return true;
         }
-        let leaf = patch_leaf(store, p.attnum);
+        let leaf = patch_leaf(Some(store), p.attnum);
         if leaf < 0 {
             return false;
         }
-        bms_is_member(leaf, inputs)
+        bms_is_member(leaf, inputs.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()))
             || (((p.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 || (*(*store).host).host_kind == SIFT_F2_HOST_TABLE)
                 && preagg_input_has_att(inputs, store, c_int::from(*(*store).leaf_attno.add(leaf as usize))))
     }
@@ -190,8 +170,8 @@ unsafe fn patch_relevant(
 pub(super) unsafe fn cd_granule_digest_exec(
     gm: *const CColDeltaGranMap,
     att_bloom: u64,
-    inputs: *const sift_abi::PgBitmapset,
-    store: *const CF2Store,
+    inputs: Option<&sift_abi::PgBitmapset>,
+    store: Option<&CF2Store>,
 ) -> CdDigest {
     unsafe {
         sift_f2c_phase_visit(66);
@@ -206,7 +186,7 @@ pub(super) unsafe fn cd_granule_digest_exec(
             if p.is_null() {
                 break;
             }
-            if !patch_relevant(p, att_bloom, inputs, store) {
+            if !patch_relevant(&*p, att_bloom, inputs, store) {
                 continue;
             }
             sift_granule_state_digest_col_patch(&mut cols, &*p);
@@ -224,7 +204,7 @@ pub(super) unsafe fn cd_granule_digest_exec(
     }
 }
 unsafe fn rowbuf_write_cell_val(
-    rb: *mut CRowBuf,
+    rb: &mut CRowBuf,
     leaf_idx: u16,
     idx: u32,
     arr_len: u32,
@@ -262,7 +242,7 @@ unsafe fn rowbuf_write_cell_val(
         }
     }
 }
-unsafe fn rowbuf_elem_parent(rb: *const CRowBuf, leaf_idx: u16) -> i16 {
+unsafe fn rowbuf_elem_parent(rb: &CRowBuf, leaf_idx: u16) -> i16 {
     unsafe {
         let rb = &*rb;
         if rb.parent.is_null() || rb.estart.is_null() {
@@ -278,8 +258,16 @@ unsafe fn rowbuf_elem_parent(rb: *const CRowBuf, leaf_idx: u16) -> i16 {
 /// Moves column array `*slot` into a copy whose elements `off..off + old_cnt` of `total` become `new_cnt` long.
 unsafe fn resize_elem_slot<T>(rb: &CRowBuf, slot: *mut *mut T, (off, old_cnt, new_cnt, total): (u32, u32, u32, u32)) {
     unsafe {
-        *slot =
-            sift_cdi_resize_elem_arr((*slot).cast(), size_of::<T>(), off, old_cnt, new_cnt, total, rb.cx.cast()).cast();
+        *slot = crate::host::sift_cdi_resize_elem_arr(
+            (*slot).cast(),
+            size_of::<T>(),
+            off,
+            old_cnt,
+            new_cnt,
+            total,
+            sift_pg_base::pg::context(rb.cx.cast()).as_ptr(),
+        )
+        .cast();
     }
 }
 unsafe extern "C" fn rowbuf_group_cell_cb(
@@ -299,7 +287,7 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
             return;
         }
         let (idx, arr_len) = if is_elem {
-            let pcol = rowbuf_elem_parent(rb, leaf_idx);
+            let pcol = rowbuf_elem_parent(&*rb, leaf_idx);
             if pcol < 0 {
                 return;
             }
@@ -355,7 +343,7 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
             (u32::from(g.row), (&*rb).max as u32)
         };
         rowbuf_write_cell_val(
-            rb,
+            &mut *rb,
             leaf_idx,
             idx,
             arr_len,
@@ -386,8 +374,8 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
     }
 }
 pub(super) unsafe fn cd_apply_rowbuf_exec(
-    rb: *mut CRowBuf,
-    store: *const CF2Store,
+    rb: &mut CRowBuf,
+    store: &CF2Store,
     gm: *const CColDeltaGranMap,
     want: *const bool,
     nrows: u32,
@@ -487,8 +475,8 @@ pub(super) unsafe fn cd_apply_rowbuf_exec(
     }
 }
 unsafe fn selected_rows(
-    base: *const CDerivedBase,
-    p: *const CDerivedPredicate,
+    base: &CDerivedBase,
+    p: &CDerivedPredicate,
     rb: *const CRowBuf,
     unknown: &mut bool,
 ) -> *mut bool {
@@ -503,15 +491,21 @@ unsafe fn selected_rows(
             if *unknown {
                 break;
             }
-            dst.write(sift_derived_predicate_pass(p, base, rb, r as i32, unknown));
+            dst.write(crate::f2::preagg::pdl::derived_run::sift_derived_predicate_pass(
+                p,
+                base,
+                rb.cast(),
+                r as i32,
+                unknown,
+            ));
         }
         selected
     }
 }
-unsafe fn leaf_has_cd_patch(store: *const CF2Store, gm: *const CColDeltaGranMap, leaf: c_int) -> bool {
-    if gm.is_null() {
+unsafe fn leaf_has_cd_patch(store: &CF2Store, gm: Option<&CColDeltaGranMap>, leaf: c_int) -> bool {
+    let Some(gm) = gm else {
         return false;
-    }
+    };
     unsafe {
         let store_ref = &*store;
         let gm = &*gm;
@@ -535,7 +529,7 @@ unsafe fn leaf_has_cd_patch(store: *const CF2Store, gm: *const CColDeltaGranMap,
     }
 }
 unsafe fn try_passthrough_dcode(
-    view: *const CGranuleView,
+    view: &CGranuleView,
     phys: c_int,
     dict: *const SiftDictEnc,
     col: *mut CColIn,
@@ -557,7 +551,10 @@ unsafe fn try_passthrough_dcode(
         let codes = host_alloc_array::<u32>(cap, false);
         let isnull = host_alloc_array::<bool>(cap, false);
         let mut gdict = <CGranuleDict as FromZeros>::new_zeroed();
-        if !sift_granule_str_codes(view, phys, codes, isnull, &mut gdict) || !gdict.part || gdict.n != (*dict).n {
+        if !crate::host::sift_granule_str_codes(view, phys, codes, isnull, core::ptr::from_mut(&mut gdict).cast())
+            || !gdict.part
+            || gdict.n != (*dict).n
+        {
             return false;
         }
         col.dcode = codes;
@@ -575,7 +572,7 @@ unsafe fn try_passthrough_dcode(
     }
 }
 unsafe fn encode_dictionaries(
-    input: *const CPreaggPartInput,
+    input: &CPreaggPartInput,
     spec: *const CPreaggIndexSpec,
     view: &CGranuleView,
     dicts: *const *const SiftDictEnc,

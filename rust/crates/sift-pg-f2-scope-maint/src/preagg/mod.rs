@@ -32,6 +32,7 @@ pub mod proj_build;
 pub mod range_finish_api;
 pub mod soa_pack;
 pub mod soa_read;
+mod sorted;
 pub(crate) mod stream;
 pub mod trampoline;
 pub mod v2_join;

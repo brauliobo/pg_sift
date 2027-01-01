@@ -63,7 +63,7 @@ pub(crate) fn preagg_cost_synopsis_may_carry(ledger: &SiftDerivedLedger, previou
     let diff_b = cur_b.abs_diff(prev_b);
     diff_b.saturating_mul(10) <= prev_b
 }
-pub(crate) unsafe fn part_buf_reserve(b: *mut SiftPartBuf, extra: u64) {
+pub(crate) unsafe fn part_buf_reserve(b: &mut SiftPartBuf, extra: u64) {
     unsafe {
         let buf = &mut *b;
         let need = buf.len.saturating_add(extra);
@@ -83,7 +83,7 @@ pub(crate) unsafe fn part_buf_reserve(b: *mut SiftPartBuf, extra: u64) {
         }
     }
 }
-pub(crate) unsafe fn part_buf_append(b: *mut SiftPartBuf, src: *const u8, n: usize) {
+pub(crate) unsafe fn part_buf_append(b: &mut SiftPartBuf, src: *const u8, n: usize) {
     if n == 0 {
         return;
     }
@@ -115,36 +115,36 @@ pub(crate) unsafe fn preagg_cube_desc_unpack(ver: u16, src: *const u8, dst: *mut
         }
     }
 }
-pub(crate) unsafe fn preagg_part_cube_stats(pp: *const CPreaggPart, k: c_int) -> (u64, f64) {
-    unsafe {
-        let (p, ku) = (&*pp, k as usize);
-        let cd = &p.cube[ku];
-        let start = cd.cells_off;
-        let end = if k + 1 < c_int::from(p.hdr.ncubes) {
-            u64::from(p.cube[ku + 1].gran_dir_off)
-        } else if p.hdr.dist_off > 0 {
-            p.hdr.dist_off
-        } else {
-            p.sec_len
-        };
-        let bytes = end.saturating_sub(start);
-        let mem_cell = cd.cell_size() as u32;
-        let est_cells = if p.wire_layout == SIFT_PAG_WIRE_COMPACT || p.wire_layout == SIFT_PAG_WIRE_SOA {
-            let wire_est = (f64::from(mem_cell) * 0.5).max(16.0);
-            if bytes > 0 { (bytes as f64 / wire_est).max(1.0) } else { 0.0 }
-        } else {
-            let hdr_sz: u32 = if p.wire_layout == SIFT_PAG_WIRE_LEGACY_V2 { 48 } else { 144 };
-            let wsize = hdr_sz + (mem_cell - 144);
-            if wsize > 0 { bytes as f64 / f64::from(wsize) } else { 0.0 }
-        };
-        (bytes, est_cells)
-    }
+pub(crate) unsafe fn preagg_part_cube_stats(pp: &CPreaggPart, k: c_int) -> (u64, f64) {
+    let (p, ku) = (&*pp, k as usize);
+    let cd = &p.cube[ku];
+    let start = cd.cells_off;
+    let end = if k + 1 < c_int::from(p.hdr.ncubes) {
+        u64::from(p.cube[ku + 1].gran_dir_off)
+    } else if p.hdr.dist_off > 0 {
+        p.hdr.dist_off
+    } else {
+        p.sec_len
+    };
+    let bytes = end.saturating_sub(start);
+    let mem_cell = cd.cell_size() as u32;
+    let est_cells = if p.wire_layout == SIFT_PAG_WIRE_COMPACT || p.wire_layout == SIFT_PAG_WIRE_SOA {
+        let wire_est = (f64::from(mem_cell) * 0.5).max(16.0);
+        if bytes > 0 { (bytes as f64 / wire_est).max(1.0) } else { 0.0 }
+    } else {
+        let hdr_sz: u32 = if p.wire_layout == SIFT_PAG_WIRE_LEGACY_V2 { 48 } else { 144 };
+        let wsize = hdr_sz + (mem_cell - 144);
+        if wsize > 0 { bytes as f64 / f64::from(wsize) } else { 0.0 }
+    };
+    (bytes, est_cells)
 }
-pub(crate) unsafe fn preagg_inputs_att_bloom(inputs: *const sift_abi::PgBitmapset, store: *const CF2Store) -> u64 {
+pub(crate) unsafe fn preagg_inputs_att_bloom(inputs: Option<&sift_abi::PgBitmapset>, store: &CF2Store) -> u64 {
     unsafe {
         let (st, mut bloom) = (&*store, 0u64);
         let is_table = !st.host.is_null() && (*st.host).host_kind == crate::f2::consts::SIFT_F2_HOST_TABLE;
-        for leaf in sift_pg_base::pg::ast::bms_iter(inputs.cast()) {
+        for leaf in
+            sift_pg_base::pg::ast::bms_iter(inputs.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast())
+        {
             let attno = *st.leaf_attno.add(leaf as usize);
             let att0 = if is_table { attno } else { (leaf + 1) as i16 };
             bloom |= cd_att_bit(att0);

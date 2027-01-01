@@ -133,16 +133,17 @@ pub(crate) unsafe fn sift_preagg_cond_canonicalize(pred: *mut SiftPreaggCondPred
         dst.str_val[..src.str_val.len()].copy_from_slice(&src.str_val);
     }
 }
-pub(crate) unsafe fn sift_preagg_cond_pred_equal(a: *const SiftPreaggCondPred, b: *const SiftPreaggCondPred) -> bool {
-    unsafe {
-        let (Some(pa), Some(pb)) = (a.as_ref(), b.as_ref()) else {
-            return false;
-        };
-        pa.pred_hash == pb.pred_hash && pred_to_safe(pa) == pred_to_safe(pb)
-    }
+pub(crate) unsafe fn sift_preagg_cond_pred_equal(
+    a: Option<&SiftPreaggCondPred>,
+    b: Option<&SiftPreaggCondPred>,
+) -> bool {
+    let (Some(pa), Some(pb)) = (a, b) else {
+        return false;
+    };
+    pa.pred_hash == pb.pred_hash && pred_to_safe(pa) == pred_to_safe(pb)
 }
 pub(crate) unsafe fn sift_preagg_cond_eval_batch(
-    pred: *const SiftPreaggCondPred,
+    pred: Option<&SiftPreaggCondPred>,
     cols: *const SiftColIn,
     dicts: *const *const SiftDictEnc,
     nrows: c_int,
@@ -151,7 +152,10 @@ pub(crate) unsafe fn sift_preagg_cond_eval_batch(
 ) {
     unsafe {
         let n = nrows.max(0) as usize;
-        if n == 0 || pred.is_null() || cols.is_null() || bits.is_null() {
+        let Some(pred) = pred else {
+            return;
+        };
+        if n == 0 || cols.is_null() || bits.is_null() {
             return;
         }
         let nwords = n.div_ceil(64);

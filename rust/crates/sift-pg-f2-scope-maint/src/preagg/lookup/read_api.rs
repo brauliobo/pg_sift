@@ -58,9 +58,9 @@ fn hash_lookup_key(spec_sig: u32, key: &CDerivedLookupKey) -> i64 {
     }
 }
 #[inline]
-unsafe fn entry_out_slice<'a>(entry: *const CDerivedLookupEntry, idx: usize) -> Option<&'a [u8]> {
+unsafe fn entry_out_slice<'a>(entry: Option<&CDerivedLookupEntry>, idx: usize) -> Option<&'a [u8]> {
     unsafe {
-        let s = entry.as_ref()?.out[idx];
+        let s = entry?.out[idx];
         let len = s.as_ref()?.len as usize;
         Some(opt_slice(s.add(1).cast::<u8>(), len))
     }
@@ -81,7 +81,7 @@ unsafe fn refs_corrupt(list: &SiftDerivedListPart) -> ! {
 }
 unsafe fn read_dl_hdr_checked(
     rel: &sift_abi::HostRel,
-    part: *const CSiftPart,
+    part: &CSiftPart,
     sec: *const CSecDirEntry,
     check_len: bool,
 ) -> (CDerivedListHdr, u64) {
@@ -121,7 +121,7 @@ unsafe fn read_dl_hdr_checked(
 /// Puts a list in a memory context of its own and makes that the current one.
 unsafe fn new_list(
     rel: &sift_abi::HostRel,
-    part: *const CSiftPart,
+    part: &CSiftPart,
     hdr: CDerivedListHdr,
     cx_name: &CStr,
 ) -> (*mut SiftDerivedListPart, sift_pg_base::pg::PgMcxtGuard) {
@@ -210,7 +210,7 @@ unsafe fn read_deps_section(list: &SiftDerivedListPart, check_all: bool) {
 }
 unsafe fn derived_list_open_impl(
     rel: &sift_abi::HostRel,
-    part: *const CSiftPart,
+    part: &CSiftPart,
     load_deps: bool,
 ) -> *mut SiftDerivedListPart {
     unsafe {
@@ -279,13 +279,13 @@ unsafe fn derived_list_open_impl(
     }
 }
 pub unsafe fn sift_derived_list_open(rel: *mut sift_abi::HostRel, part: *const CSiftPart) -> *mut SiftDerivedListPart {
-    unsafe { derived_list_open_impl(&*rel, part, true) }
+    unsafe { derived_list_open_impl(&*rel, &*part, true) }
 }
 pub unsafe extern "C" fn sift_derived_list_open_query(
     rel: *mut sift_abi::HostRel,
     part: *const CSiftPart,
 ) -> *mut SiftDerivedListPart {
-    unsafe { derived_list_open_impl(&*rel, part, false) }
+    unsafe { derived_list_open_impl(&*rel, &*part, false) }
 }
 pub unsafe fn sift_derived_list_open_plan(
     rel: *mut sift_abi::HostRel,
@@ -298,7 +298,7 @@ pub unsafe fn sift_derived_list_open_plan(
         if sec.is_null() {
             return ptr::null_mut();
         }
-        let (hdr, len) = read_dl_hdr_checked(&*rel, part, sec, true);
+        let (hdr, len) = read_dl_hdr_checked(&*rel, &*part, sec, true);
         let mut rc: c_int = 0;
         let ncols = i32::from(part_ref.hdr().ncols);
         pg_global::result(|| sift_rs_derived_list_validate_hdr(&hdr, len, ncols, &mut rc));
@@ -315,7 +315,7 @@ pub unsafe fn sift_derived_list_open_plan(
                 msg,
             );
         }
-        let (dlp, old) = new_list(&*rel, part, hdr, c"sift derived list plan");
+        let (dlp, old) = new_list(&*rel, &*part, hdr, c"sift derived list plan");
         if hdr.where_str_len != 0 {
             if !span_ok(hdr.where_str_off, hdr.where_str_len, u64::from(hdr.preagg_off)) {
                 sift_host_lookup_seg_corrupt(
@@ -433,12 +433,12 @@ fn listed_entities(refs: DepRefs<'_>, only_changed: Option<&SiftLookupDirtyView>
 /// Looks up the entities of `refs` in one go, when the cache can do that by an index.
 unsafe fn prefetch_entities(
     list: &SiftDerivedListPart,
-    cache: *mut sift_abi::HostLookupCache,
+    cache: &sift_abi::HostLookupCache,
     refs: DepRefs<'_>,
     only_changed: Option<&SiftLookupDirtyView>,
 ) {
     unsafe {
-        if !sift_host_lookup_cache_has_entity_idx(cache.cast()) {
+        if !sift_host_lookup_cache_has_entity_idx(cache.as_ptr().cast()) {
             return;
         }
         let ids =
@@ -451,7 +451,7 @@ unsafe fn prefetch_entities(
         sift_pg_base::guard::write_slice(fks, &entities);
         let n = entities.len() as c_int;
         drop(entities);
-        sift_derived_cache_prefetch_fks(cache.cast(), fks, n, sift_f2c_current_mem_ctx());
+        sift_derived_cache_prefetch_fks(cache.as_ptr().cast(), fks, n, sift_f2c_current_mem_ctx());
         sift_pg_base::c::sift_host_free(fks);
     }
 }
@@ -483,7 +483,7 @@ pub unsafe fn sift_derived_list_refs_match(
         let only_fks = dirty.filter(|dirty| dirty.lookup_unchanged && dirty.entity_exact);
         let only_maps = dirty.filter(|dirty| dirty.entity_unchanged && dirty.lookup_exact);
         let spec_sig = sift_lookup_spec_sig(dh.lk_attr_attnum, dh.lk_key_attnum[0], dh.lk_key_attnum[1]);
-        prefetch_entities(list, cache, granule.refs(dh.n_out), only_fks);
+        prefetch_entities(list, &*cache, granule.refs(dh.n_out), only_fks);
         for row in counted_refs(granule.refs(dh.n_out)) {
             let Ok(row) = row else { refs_corrupt(list) };
             if row.keys[0].is_none() || row.keys[1].is_none() != (dh.lk_key_attnum[1] == 0) {
@@ -525,7 +525,11 @@ pub unsafe fn sift_derived_list_refs_match(
                     return false;
                 }
             }
-            if !lookup_ref_outputs_match(dh.n_out, row.outs, [entry_out_slice(entry, 0), entry_out_slice(entry, 1)]) {
+            if !lookup_ref_outputs_match(
+                dh.n_out,
+                row.outs,
+                [entry_out_slice(entry.as_ref(), 0), entry_out_slice(entry.as_ref(), 1)],
+            ) {
                 return false;
             }
             if let (Some(changed), Some(hash)) = (route_changed.as_deref_mut(), map_hash)

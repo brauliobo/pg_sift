@@ -11,8 +11,7 @@ use crate::f2::preagg::derived::epochs::sift_derived_epoch_pages;
 use crate::f2::preagg::derived::ledger::{payload_reps, slack_bytes};
 use crate::f2::preagg::derived::maintenance::sift_host_derived_inspect_meta_info;
 use crate::f2::preagg::derived_host_plan::{
-    sift_host_derived_inspect_check_dirty, sift_host_derived_inspect_close_lplanner,
-    sift_host_derived_inspect_dirty_exact, sift_host_derived_scope_pairs_changed,
+    sift_host_derived_inspect_check_dirty, sift_host_derived_inspect_dirty_exact, sift_host_derived_scope_pairs_changed,
 };
 use crate::f2::preagg::derived_ledger_api::dir::{sift_derived_ledger_first, sift_derived_ledger_read};
 use crate::f2::preagg::derived_run::{
@@ -24,6 +23,8 @@ use crate::f2::preagg::pdl::derived_run::{
     sift_host_derived_check_interrupts, sift_host_derived_note_unusable_pg, sift_host_derived_status_run_pg,
 };
 use crate::host::sift_horizon_read_unguard;
+use crate::preagg::api::abi::{CColMetaPageData, CDerivedBase};
+use crate::preagg::lookup::orch::{CLookupPlannerFull, sift_lookup_planner_close};
 use crate::shared::SiftPartDesc;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -101,11 +102,7 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
         n
     }
 }
-unsafe fn compute_derived_state(
-    index: &sift_abi::HostRel,
-    base: *const u8,
-    header: *const SiftDerivedLinkHeader,
-) -> u8 {
+unsafe fn compute_derived_state(index: &sift_abi::HostRel, base: *const u8, header: &SiftDerivedLinkHeader) -> u8 {
     unsafe {
         let hr = &*header;
         if !sift_host_derived_base_has_rel(base) || hr.derived_state == SIFT_DERIVED_DETACHED {
@@ -129,7 +126,7 @@ pub unsafe extern "C" fn sift_derived_note_unusable(
     arm: *const c_char,
 ) {
     unsafe {
-        let st = compute_derived_state(&*index, base.cast(), header);
+        let st = compute_derived_state(&*index, base.cast(), &*header);
         sift_host_derived_note_unusable_pg(&*index, st, arm);
     }
 }
@@ -143,21 +140,21 @@ fn lag_buffer(text: &str) -> [u8; LAG_TEXT_CAP] {
 unsafe fn derived_dirty_summary(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
-    meta: *const c_void,
-    binding: *const c_void,
+    meta: &CColMetaPageData,
+    binding: &CDerivedBase,
     ledger: &SiftDerivedLedger,
-    scope_root: *const SiftDerivedRecord,
+    scope_root: Option<&SiftDerivedRecord>,
     state: u8,
 ) -> SiftDerivedDirty {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_DIRTY_SUMMARY);
     unsafe {
         let mut dirty = SiftDerivedDirty::default();
-        if !sift_host_derived_base_has_rel(binding.cast()) || state == SIFT_DERIVED_DETACHED {
+        if binding.rel.is_null() || state == SIFT_DERIVED_DETACHED {
             dirty.dirty_known = true;
             return dirty;
         }
         let mut mi = CInspectMetaInfo::default();
-        sift_host_derived_inspect_meta_info(index, meta.cast(), binding.cast(), ledger, state, &mut mi);
+        sift_host_derived_inspect_meta_info(index, meta, binding, ledger, state, &mut mi);
         let lr = &*ledger;
         let ep_pages = if lr.v3 && lr.validated.head != sift_abi::pg::INVALID_BLOCK_NUMBER {
             sift_derived_epoch_pages(lr.validated.count)
@@ -183,30 +180,30 @@ unsafe fn derived_dirty_summary(
         dirty.base_behind = mi.base_manifest_ver > synced;
         dirty.version_lag = mi.base_manifest_ver.saturating_sub(synced);
         dirty.resume_pending = lr.resume.src_gen != 0;
-        let mut lplanner_buf = [0u64; 40];
+        let mut planner = <CLookupPlannerFull as sift_pg_base::zero::FromZeros>::new_zeroed();
         let mut spec = ptr::null();
         sift_host_derived_inspect_check_dirty(
             heap,
             index,
-            binding.cast(),
+            ptr::from_ref(binding).cast(),
             ledger,
             scope_root,
             state,
             &mut dirty,
-            lplanner_buf.as_mut_ptr().cast(),
+            &mut planner,
             &mut spec,
         );
         if state == SIFT_DERIVED_READY && dirty.quiet() {
             dirty.col_delta_present = mi.has_base_col_delta;
             if !dirty.col_delta_present {
-                sift_host_derived_inspect_close_lplanner(lplanner_buf.as_mut_ptr().cast());
+                sift_lookup_planner_close(&mut planner);
                 dirty.dirty_known = true;
                 dirty.dirty_granules = 0;
                 return dirty;
             }
         }
         if !exact_budget {
-            sift_host_derived_inspect_close_lplanner(lplanner_buf.as_mut_ptr().cast());
+            sift_lookup_planner_close(&mut planner);
             if cached_diag_applies(state == SIFT_DERIVED_READY, &dirty, synced, mi.base_manifest_ver)
                 && lr.has_diag
                 && (lr.diag_flags & SIFT_DERIVED_DIAG_HAS_DIRTY) != 0
@@ -217,7 +214,7 @@ unsafe fn derived_dirty_summary(
             return dirty;
         }
         let mut full = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
-        sift_derived_ledger_read(index.as_ptr(), meta.cast(), &mut full, false);
+        sift_derived_ledger_read(index.as_ptr(), ptr::from_ref(meta).cast(), &mut full, false);
         sift_host_derived_inspect_dirty_exact(
             heap,
             index,
@@ -225,13 +222,13 @@ unsafe fn derived_dirty_summary(
             &full,
             state,
             spec.cast(),
-            lplanner_buf.as_mut_ptr().cast(),
+            &mut planner,
             &mut dirty,
         );
         full.records.free();
         full.blocks.free();
         full.epochs.free();
-        sift_host_derived_inspect_close_lplanner(lplanner_buf.as_mut_ptr().cast());
+        sift_lookup_planner_close(&mut planner);
         dirty
     }
 }
@@ -239,7 +236,7 @@ pub(crate) unsafe fn status_read(
     heap: &sift_abi::HostRel,
     base: Option<&sift_abi::HostRel>,
     index: &sift_abi::HostRel,
-    meta: *const c_void,
+    meta: &CColMetaPageData,
     check_lag: bool,
     out: &mut CDerivedStatusReadOut,
 ) {
@@ -249,17 +246,17 @@ pub(crate) unsafe fn status_read(
         let mut scope_root = SiftDerivedRecord::default();
         let rel = base.map_or(ptr::null_mut(), sift_abi::HostRel::as_ptr);
         let binding = sift_derived_bound(heap.as_ptr(), index.as_ptr(), rel);
-        sift_derived_ledger_read(index.as_ptr(), meta.cast(), &mut ledger, true);
+        sift_derived_ledger_read(index.as_ptr(), ptr::from_ref(meta).cast(), &mut ledger, true);
         let mut mi = CInspectMetaInfo::default();
-        sift_host_derived_inspect_meta_info(index, meta.cast(), (&raw const binding).cast(), &ledger, 0, &mut mi);
+        sift_host_derived_inspect_meta_info(index, meta, &binding, &ledger, 0, &mut mi);
         let has_scope_root = if mi.is_scope {
-            sift_derived_ledger_first(Some(index), meta, &raw mut ledger.header, &mut scope_root)
+            sift_derived_ledger_first(Some(index), ptr::from_ref(meta).cast(), &raw mut ledger.header, &mut scope_root)
         } else {
             false
         };
         let state = compute_derived_state(index, (&raw const binding).cast(), &ledger.header);
-        let sroot_ptr = if has_scope_root { &raw const scope_root } else { ptr::null() };
-        let dirty = derived_dirty_summary(heap, index, meta, (&raw const binding).cast(), &ledger, sroot_ptr, state);
+        let dirty =
+            derived_dirty_summary(heap, index, meta, &binding, &ledger, has_scope_root.then_some(&scope_root), state);
         out.state = state;
         out.dirty = dirty;
         if state == SIFT_DERIVED_READY {
@@ -295,7 +292,7 @@ pub(crate) unsafe fn status_read(
             })
         {
             let mut full = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
-            sift_derived_ledger_read(index.as_ptr(), meta.cast(), &mut full, false);
+            sift_derived_ledger_read(index.as_ptr(), ptr::from_ref(meta).cast(), &mut full, false);
             out.has_slack = true;
             out.slack_bytes = slack_bytes(&full.records) as i64;
             full.records.free();

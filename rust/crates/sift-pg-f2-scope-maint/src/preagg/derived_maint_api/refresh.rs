@@ -35,13 +35,9 @@ pub(super) use crate::f2::preagg::derived_host_plan::{
     sift_host_derived_l1_parts_current_pg, sift_host_derived_progress_build_parts_begin,
     sift_host_derived_progress_phase_finish, sift_host_derived_spec_prepare_lookup,
 };
-#[cfg(feature = "testing")]
-pub(super) use crate::f2::preagg::derived_run::sift_host_derived_set_build_parts_test;
 pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_base_rel, sift_host_derived_maint_skip_snapshot, sift_host_derived_ops_build_or_merge_one,
-    sift_host_derived_ops_finish, sift_host_derived_ops_has_finish, sift_host_derived_ops_has_merge,
-    sift_host_derived_ops_kind, sift_host_derived_ops_parallel_ok, sift_host_derived_ops_prepare,
-    sift_host_derived_progress_part_done, sift_host_derived_progress_subphase,
+    sift_host_derived_ops_parallel_ok, sift_host_derived_ops_prepare, sift_host_derived_progress_subphase,
 };
 pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_spec_is_global, sift_host_derived_step_budget_spent, sift_host_derived_trim_part_scratch,
@@ -116,10 +112,9 @@ pub(super) unsafe fn build_parts_cb<'a>(
         sift_host_derived_progress_subphase(c"source_collect");
         let build_ref = &mut *build;
         let sorted = sift_host_derived_collect_sorted_sources(
-            base.cast(),
-            ops,
-            spec,
-            plan,
+            &*base.cast(),
+            ops.col_delta_bloom.map_or(0, |f| f(spec)),
+            &*plan.cast(),
             build_ref.budget,
             &build_ref.unchanged,
         );
@@ -128,7 +123,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
         }
         sift_host_derived_progress_subphase(c"dirty_plan");
         let mut cursor = previous.map_or_else(SiftDerivedResumeCursor::default, |p| p.resume);
-        let kind = sift_host_derived_ops_kind(ops);
+        let kind = ops.kind;
         let inputs = DerivedPlanInputs {
             heap: heap.as_ptr(),
             index: &*index.as_ptr(),
@@ -141,7 +136,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
             verdict: previous.map_or(ptr::null_mut(), |ledger| ledger.verdict),
         };
         let purpose = Purpose::Refresh { cursor, scan_cap: if info.is_null() { cap } else { 0 } };
-        let dplan = crate::pg_result_val(Some(index), || DirtyPlan::from_sorted(inputs, sorted.cast(), purpose));
+        let dplan = crate::pg_result_val(Some(index), || DirtyPlan::from_sorted(inputs, sorted, purpose));
         let n = dplan.parts.len() as c_int;
         cursor = dplan.cursor;
         build_ref.trigger = refresh_trigger(build_ref.trigger, dplan.totals.rebuild_reasons);
@@ -150,12 +145,12 @@ pub(super) unsafe fn build_parts_cb<'a>(
         build_ref.report_progress = info.is_null();
         sift_host_derived_progress_build_parts_begin(
             index,
-            info.cast(),
+            info.cast::<sift_abi::PgIndexInfo>().as_ref(),
             dplan.totals.total_rows,
             n,
             dplan.totals.candidate_rows,
         );
-        let par_allowed = sift_host_derived_ops_parallel_ok(ops, spec);
+        let par_allowed = sift_host_derived_ops_parallel_ok(ops, &*spec);
         let mut parts: *mut SiftDerivedSourcePart = ptr::null_mut();
         let mut parallel_n: c_int = 0;
         if (!info.is_null() || (building && previous.is_none_or(|p| p.n == 0)))
@@ -192,7 +187,11 @@ pub(super) unsafe fn build_parts_cb<'a>(
             }
             let env =
                 BuildEnv { heap: heap.as_ptr(), index: index.as_ptr(), base: base.cast(), spec, build: build.cast() };
-            sift_derived_parallel_build(env, info.cast(), opt_slice(parts, parallel_n as usize))
+            sift_derived_parallel_build(
+                env,
+                info.cast::<sift_abi::PgIndexInfo>().as_ref(),
+                opt_slice(parts, parallel_n as usize),
+            )
         } {
             step.stop_for_waiter(sift_maint_step_lock_waiter());
             let build_ref = &mut *build;
@@ -251,7 +250,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
                 previous,
                 preagg: kind == SIFT_AM_PREAGG,
                 by_granule,
-                merges: sift_host_derived_ops_has_merge(ops),
+                merges: ops.merge_part.is_some(),
                 pending: None,
             };
             let prev_records = previous.map_or(0, |p| p.n.max(0) as u64);
@@ -343,7 +342,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
                     step.leave_part(enough, || sift_maint_step_cap_yield());
                 }
                 if !info.is_null() {
-                    sift_host_derived_progress_part_done(index.as_ptr(), s.part.nrows);
+                    crate::host::sift_f2_progress_part_done(index, s.part.nrows);
                 }
             }
             MemoryContextDelete(part_cx.cast());
@@ -382,18 +381,20 @@ pub(super) unsafe fn build_parts_cb<'a>(
         if info.is_null() {
             sift_maint_set_phase(SIFT_PHASE_FINISH);
         }
-        sift_host_derived_progress_phase_finish(index.as_ptr().cast(), info.cast());
+        sift_host_derived_progress_phase_finish(info.cast::<sift_abi::PgIndexInfo>().as_ref());
         if let Some(previous) = previous.filter(|_| (*build).checked_missing_prev) {
             crate::pg_result(index.as_ptr(), || (*build).note_missing_sources(previous, pos, last_prev_gen));
         }
         (*build).partial_step = step.run.more;
-        if sift_f2_derived::orchestrate::should_run_ops_finish(
-            sift_host_derived_ops_has_finish(ops),
-            step.run.more,
-            building,
-            sift_host_derived_spec_is_global(ops, &*spec),
-        ) {
-            sift_host_derived_ops_finish(ops, index, spec, previous, build.cast());
+        if let Some(finish) = ops.finish
+            && sift_f2_derived::orchestrate::should_run_ops_finish(
+                ops.finish.is_some(),
+                step.run.more,
+                building,
+                sift_host_derived_spec_is_global(ops, &*spec),
+            )
+        {
+            finish(index.as_ptr().cast(), spec, previous, build);
         }
         let build_ref = &mut *build;
         let lookup = build_ref.lookup_view.take();
@@ -411,7 +412,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
         sift_derived_list_view_end(LookupView::raw(lookup));
         #[cfg(feature = "testing")]
         if !info.is_null() {
-            sift_host_derived_set_build_parts_test(n, build.cast());
+            crate::host::sift_f2_build_set_derived_parts(n, (*build).guard.part_count());
         }
         if step.run.more { SIFT_MSTEP_MORE } else { SIFT_MSTEP_DONE }
     }
@@ -434,7 +435,7 @@ pub(super) unsafe fn checked_epochs_cb(
         if cd.ncd > 0 {
             return false;
         }
-        sift_host_derived_capture_epochs_pg(base_rel.as_ptr(), plan.cast(), check);
+        sift_host_derived_capture_epochs_pg(base_rel, &*plan.cast(), check);
         if ledger_facts(previous).epochs_at(check.validated.version) {
             return true;
         }
@@ -453,7 +454,7 @@ pub(super) unsafe fn unchanged_sources_cb(
         if !ledger_facts(previous).can_skip_unchanged()
             || previous.epochs.is_empty()
             || fresh.epochs.is_empty()
-            || !derived_epochs_sufficient(Some(index), ops, ptr::null(), previous)
+            || !derived_epochs_sufficient(Some(index), ops, None, previous)
         {
             return CountedArray::default();
         }

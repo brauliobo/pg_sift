@@ -112,29 +112,25 @@ pub(crate) fn list_lookup_source_rs(index: &sift_abi::HostRel) -> Result<CListLo
     let decl = if val.is_null() { ptr::null() } else { list_lookup_parse_rs(val, ptr::null())?.cast_const() };
     Ok(CListLookupSource { index: index.as_ptr(), base: index.as_ptr().cast(), schema: sc as *const CColSchema, decl })
 }
-pub(crate) fn walk_unsafe_predicate(node: *mut sift_abi::PgNode, _arg: *mut c_void) -> bool {
-    if node.is_null() {
-        return false;
-    }
-    let tag = sift_pdl_node_tag(node.cast());
+pub(crate) fn walk_unsafe_predicate(node: Option<&sift_abi::PgNode>) -> bool {
+    let Some(node) = node else { return false };
+    let tag = sift_pdl_node_tag(node.as_ptr().cast());
     if tag == 1 {
         let mut o = [0u64; 4];
-        sift_pdl_var(node.cast(), o.as_mut_ptr().cast());
+        sift_pdl_var(node.as_ptr().cast(), o.as_mut_ptr().cast());
         return o[0] != 1 || o[1] != 0 || (o[2] as i64) <= 0;
     }
     if tag == 3 || tag == 4 {
         return true;
     }
-    sift_pdl_pg_expression_tree_walker(0, node.cast(), core::ptr::null_mut()).map(|a| a != 0).unwrap_or(true)
+    sift_pdl_pg_expression_tree_walker(0, node.as_ptr().cast(), core::ptr::null_mut()).map(|a| a != 0).unwrap_or(true)
 }
-pub(crate) fn walk_where_value_atts(node: *mut sift_abi::PgNode, arg: *mut c_void) -> bool {
-    if node.is_null() {
-        return false;
-    }
-    let tag = sift_pdl_node_tag(node.cast());
+pub(crate) fn walk_where_value_atts(node: Option<&sift_abi::PgNode>, atts: &mut *mut sift_abi::PgBitmapset) -> bool {
+    let Some(node) = node else { return false };
+    let tag = sift_pdl_node_tag(node.as_ptr().cast());
     if tag == 6 {
         let mut o = [0u64; 3];
-        sift_pdl_null_test(node.cast(), o.as_mut_ptr().cast());
+        sift_pdl_null_test(node.as_ptr().cast(), o.as_mut_ptr().cast());
         let mut inner = o[0] as *mut u8;
         while !inner.is_null() && sift_pdl_node_tag(inner.cast_const().cast()) == 5 {
             inner = sift_pdl_relabel(inner.cast_const().cast()).cast();
@@ -145,22 +141,21 @@ pub(crate) fn walk_where_value_atts(node: *mut sift_abi::PgNode, arg: *mut c_voi
     }
     if tag == 1 {
         let mut o = [0u64; 4];
-        sift_pdl_var(node.cast(), o.as_mut_ptr().cast());
+        sift_pdl_var(node.as_ptr().cast(), o.as_mut_ptr().cast());
         if sift_pdl_pg_get_typlen(o[3]).is_ok_and(|len| len as i64 == -1) {
-            let atts_p = arg.cast::<*mut sift_abi::PgBitmapset>();
-            if let Ok(nb) = bms_add_pg(unsafe { *atts_p }, o[2] as i32) {
-                unsafe { *atts_p = nb };
+            if let Ok(nb) = bms_add_pg(*atts, o[2] as i32) {
+                *atts = nb;
             }
         }
         return false;
     }
-    sift_pdl_pg_expression_tree_walker(1, node.cast(), arg).map(|a| a != 0).unwrap_or(false)
+    sift_pdl_pg_expression_tree_walker(1, node.as_ptr().cast(), ptr::from_mut(atts).cast())
+        .map(|a| a != 0)
+        .unwrap_or(false)
 }
-pub(crate) fn walk_unverified_const_call(node: *mut sift_abi::PgNode, _arg: *mut c_void) -> bool {
-    if node.is_null() {
-        return false;
-    }
-    let tag = sift_pdl_node_tag(node.cast());
+pub(crate) fn walk_unverified_const_call(node: Option<&sift_abi::PgNode>) -> bool {
+    let Some(node) = node else { return false };
+    let tag = sift_pdl_node_tag(node.as_ptr().cast());
     if let Some((fid, args)) = extract_fid_args(node, tag)
         && fid >= 16384
     {
@@ -170,23 +165,21 @@ pub(crate) fn walk_unverified_const_call(node: *mut sift_abi::PgNode, _arg: *mut
             return true;
         }
     }
-    sift_pdl_pg_expression_tree_walker(2, node.cast(), core::ptr::null_mut()).map(|a| a != 0).unwrap_or(false)
+    sift_pdl_pg_expression_tree_walker(2, node.as_ptr().cast(), core::ptr::null_mut()).map(|a| a != 0).unwrap_or(false)
 }
-pub(crate) fn mut_simplify_notnull_coalesce(node: *mut sift_abi::PgNode, lookup: *mut c_void) -> *mut c_void {
-    if node.is_null() {
-        return ptr::null_mut();
-    }
+pub(crate) fn mut_simplify_notnull_coalesce(node: Option<&sift_abi::PgNode>, lookup: *mut c_void) -> *mut c_void {
+    let Some(node) = node else { return ptr::null_mut() };
     pg_call_val(|| {
-        if sift_pdl_node_tag(node.cast()) == 9 {
+        if sift_pdl_node_tag(node.as_ptr().cast()) == 9 {
             let mut o = [0u64; 3];
-            sift_pdl_coalesce(node.cast(), o.as_mut_ptr().cast());
+            sift_pdl_coalesce(node.as_ptr().cast(), o.as_mut_ptr().cast());
             let args = o[0] as *mut u8;
             let ctype = o[1];
             let ccoll = o[2];
             let natts = rel_natts(lookup.cast());
             let mut newargs = ptr::null_mut();
             for arg in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(args.cast()) } {
-                let e = mut_simplify_notnull_coalesce(arg.cast(), lookup);
+                let e = mut_simplify_notnull_coalesce(unsafe { arg.cast::<sift_abi::PgNode>().as_ref() }, lookup);
                 let la = sift_pdl_pg_lappend(newargs, e)?;
                 newargs = la;
                 if sift_pdl_node_tag(e.cast()) == 1 {
@@ -207,17 +200,17 @@ pub(crate) fn mut_simplify_notnull_coalesce(node: *mut sift_abi::PgNode, lookup:
                 let et = sift_pdl_pg_expr_type(only.cast())?;
                 let ec = sift_pdl_pg_expr_collation(only.cast())?;
                 let em1 = sift_pdl_pg_expr_typmod(only.cast())?;
-                let em2 = sift_pdl_pg_expr_typmod(node.cast())?;
+                let em2 = sift_pdl_pg_expr_typmod(node.as_ptr().cast())?;
                 if et == ctype && ec == ccoll && em1 == em2 {
                     return Ok(only);
                 }
                 let rl = sift_pdl_pg_make_relabel_type(em2 as i64, only, ctype, ccoll)?;
                 return Ok(rl);
             }
-            let nc = sift_pdl_pg_make_coalesce(node.cast(), newargs)?;
+            let nc = sift_pdl_pg_make_coalesce(node.as_ptr().cast(), newargs)?;
             return Ok(nc);
         }
-        let a = sift_pdl_pg_expression_tree_mutator(0, node.cast(), lookup)?;
+        let a = sift_pdl_pg_expression_tree_mutator(0, node.as_ptr().cast(), lookup)?;
         Ok(a)
     })
 }

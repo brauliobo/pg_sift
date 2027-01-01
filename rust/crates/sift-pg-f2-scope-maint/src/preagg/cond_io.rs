@@ -178,7 +178,7 @@ fn cond_build_push(cb: &mut SiftPreaggCondBuild, e: SiftPreaggCondEntry) -> Resu
     Ok(())
 }
 pub(crate) unsafe fn sift_preagg_cond_build_begin(
-    plan: *const SiftPreaggPlan,
+    plan: &SiftPreaggPlan,
     streams: *const SiftPreaggCondStreamDesc,
     nstreams: c_int,
     ngranules: u32,
@@ -202,7 +202,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_begin(
     }
 }
 pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
-    cb: *mut SiftPreaggCondBuild,
+    cb: Option<&mut SiftPreaggCondBuild>,
     g: u32,
     cubes: *const SiftPreaggCubeDesc,
     ncubes: c_int,
@@ -214,7 +214,10 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
     gran_ncells: *const u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if cb.is_null() || nrows <= 0 {
+        let Some(cb) = cb else {
+            return Ok(());
+        };
+        if nrows <= 0 {
             return Ok(());
         }
         let b = &mut *cb;
@@ -228,7 +231,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
         let mut any_bits = vec![0u64; nwords];
         for s in 0..ns {
             let sb = &mut stream_bits[s * nwords..(s + 1) * nwords];
-            sift_preagg_cond_eval_batch(&b.streams[s].pred, cols, dicts, nrows, selected, sb.as_mut_ptr());
+            sift_preagg_cond_eval_batch(Some(&b.streams[s].pred), cols, dicts, nrows, selected, sb.as_mut_ptr());
             for (a, &v) in any_bits.iter_mut().zip(sb.iter()) {
                 *a |= v;
             }
@@ -318,12 +321,15 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_preagg_cond_build_finish(cb: *mut SiftPreaggCondBuild, len_out: &mut u64) -> *mut c_void {
+pub(crate) unsafe fn sift_preagg_cond_build_finish(
+    cb: Option<&mut SiftPreaggCondBuild>,
+    len_out: &mut u64,
+) -> *mut c_void {
     unsafe {
         *len_out = 0;
-        if cb.is_null() {
+        let Some(cb) = cb else {
             return ptr::null_mut();
-        }
+        };
         let b = &mut *cb;
         if b.nstreams == 0 {
             return ptr::null_mut();
@@ -387,7 +393,7 @@ pub unsafe extern "C" fn sift_preagg_cond_find_stream(
         }
         let sslice = sift_pg_base::guard::opt_slice(streams, ns);
         for (s, sd) in sslice.iter().enumerate() {
-            if sd.meas_leaf == want_leaf && sift_preagg_cond_pred_equal(&sd.pred, pred) {
+            if sd.meas_leaf == want_leaf && sift_preagg_cond_pred_equal(Some(&sd.pred), pred.as_ref()) {
                 return s as i32;
             }
         }

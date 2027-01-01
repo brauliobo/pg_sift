@@ -2,9 +2,9 @@ use super::*;
 use crate::f2::preagg::common::host_alloc_array;
 use sift_f2_preagg::spec_parse::mark_remaining_columns;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-unsafe fn apply_dv_selection(dg: *const CDvGran, nrows: u16, mut selected: *mut bool) -> *mut bool {
+unsafe fn apply_dv_selection(dg: Option<&CDvGran>, nrows: u16, mut selected: *mut bool) -> *mut bool {
     unsafe {
-        if !dg.is_null() {
+        if let Some(dg) = dg {
             let mut dead = [0u64; SIFT_DV_MASK_WORDS];
             if sift_dv_mask64(dg, ptr::null_mut(), dead.as_mut_ptr()) > 0 {
                 if selected.is_null() {
@@ -27,15 +27,15 @@ fn count_non_pred_leaves(want: &[bool], pred_want: &[bool]) -> i64 {
 }
 unsafe fn compute_passthrough_leaves(
     input: &CPreaggPartInput,
-    spec: *const CPreaggIndexSpec,
+    spec: Option<&CPreaggIndexSpec>,
     view: &CGranuleView,
-    gm: *const CColDeltaGranMap,
+    gm: Option<&CColDeltaGranMap>,
     want: *const bool,
     pred_want: *const bool,
     dicts: *const *const SiftDictEnc,
 ) -> *mut bool {
     unsafe {
-        let Some(spec) = spec.as_ref() else {
+        let Some(spec) = spec else {
             return ptr::null_mut();
         };
         if spec.dict_leaves.is_null() || dicts.is_null() {
@@ -80,7 +80,7 @@ unsafe fn compute_passthrough_leaves(
 }
 unsafe fn decode_rowbuf_cols(
     input: &CPreaggPartInput,
-    view: *const CGranuleView,
+    view: &CGranuleView,
     gm: *const CColDeltaGranMap,
     layout: *const CSiftPartSpec,
     col_want: *const bool,
@@ -91,15 +91,12 @@ unsafe fn decode_rowbuf_cols(
     unsafe {
         let rb = sift_rowbuf_new(layout);
         sift_rowbuf_add_granule_cols(&mut *rb, &*view, layout, input.remap, 0, c_int::from(nrows), col_want);
-        if !gm.is_null() && !cd_apply_rowbuf_exec(rb, (*input.base).store, gm, col_want, u32::from(nrows)) {
+        if !gm.is_null() && !cd_apply_rowbuf_exec(&mut *rb, &*((*input.base).store), gm, col_want, u32::from(nrows)) {
             return Ok(false);
         }
         if !cols_out.is_null() {
             let spec = &*layout;
-            let n = spec.ncols.max(0) as usize;
-            let mut cols = vec![CColIn::default(); n];
-            sift_rowbuf_rows(&*rb, &mut cols, spec)?;
-            sift_pg_base::guard::copy_opt(cols.as_ptr(), cols_out, n);
+            sift_rowbuf_rows(&*rb, opt_slice_mut(cols_out, spec.ncols.max(0) as usize), spec)?;
         }
         sift_pg_base::guard::write_opt(rb_out, rb);
         Ok(true)
@@ -107,36 +104,42 @@ unsafe fn decode_rowbuf_cols(
 }
 
 unsafe fn eval_granule_selection(
-    input: *const CPreaggPartInput,
-    base: *const CDerivedBase,
+    input: &CPreaggPartInput,
+    base: &CDerivedBase,
     view: &CGranuleView,
-    gm: *const CColDeltaGranMap,
-    layout: *const CSiftPartSpec,
+    gm: Option<&CColDeltaGranMap>,
+    layout: &CSiftPartSpec,
     want_mask: *const bool,
-    dg: *const CDvGran,
+    dg: Option<&CDvGran>,
     nrows: u16,
     cols: *mut CColIn,
-    sel_out: &mut *mut bool,
-    kept_out: &mut c_int,
-) -> Result<bool, SiftError> {
+) -> Result<Option<(*mut bool, c_int)>, SiftError> {
     unsafe {
         let mut rb = ptr::null_mut();
-        if !decode_rowbuf_cols(&*(input), view, gm, layout, want_mask, nrows, &mut rb, cols)? {
-            return Ok(false);
+        if !decode_rowbuf_cols(
+            input,
+            view,
+            gm.map_or(ptr::null(), ptr::from_ref),
+            layout,
+            want_mask,
+            nrows,
+            &mut rb,
+            cols,
+        )? {
+            return Ok(None);
         }
         let mut unknown = false;
-        let sel = selected_rows(base, (*input).predicate, rb, &mut unknown);
+        let sel = selected_rows(base, &*((*input).predicate), rb, &mut unknown);
         if unknown {
-            return Ok(false);
+            return Ok(None);
         }
         let sel = apply_dv_selection(dg, nrows, sel);
-        *sel_out = sel;
-        *kept_out = if sel.is_null() {
+        let kept = if sel.is_null() {
             c_int::from(nrows)
         } else {
             opt_slice(sel, nrows as usize).iter().filter(|&&keep| keep).count() as c_int
         };
-        Ok(true)
+        Ok(Some((sel, kept)))
     }
 }
 pub(crate) unsafe fn read_granule_exec(
@@ -175,32 +178,23 @@ pub(crate) unsafe fn read_granule_exec(
             eb.as_mut_ptr(),
         )
         .cast::<c_char>();
-        let mut selected = ptr::null_mut();
-        let mut kept = c_int::from(gd_ref.nrows);
+        let evaluate = |view: &CGranuleView, mask| {
+            eval_granule_selection(input_ref, base, view, gm.as_ref(), layout, mask, dg.as_ref(), gd_ref.nrows, cols)
+        };
+        let (selected, kept);
         let view: CGranuleView;
         let pass: *mut bool;
         if two_stage {
-            sift_part_read_granule_into(base.rel, part, g, pred_phys, gd, bytes);
+            sift_part_read_granule_into(base.rel.as_ref(), part, g, pred_phys, gd, bytes);
             #[cfg(feature = "testing")]
             {
                 sift_preagg_refresh_stats.base_granules_decoded += 1;
             }
-            let view1 = sift_granule_open_part(base.rel, part, bytes, gd_ref.data_len, gd);
-            if !eval_granule_selection(
-                input,
-                base,
-                &view1,
-                gm,
-                layout,
-                pred_want,
-                dg,
-                gd_ref.nrows,
-                cols,
-                &mut selected,
-                &mut kept,
-            )? {
+            let view1 = sift_granule_open_part(base.rel.as_ref(), part, bytes, gd_ref.data_len, gd);
+            let Some(result) = evaluate(&view1, pred_want)? else {
                 return Ok(false);
-            }
+            };
+            (selected, kept) = result;
             if kept == 0 {
                 #[cfg(feature = "testing")]
                 {
@@ -213,9 +207,9 @@ pub(crate) unsafe fn read_granule_exec(
                 sift_pg_base::guard::write_opt(nrows_out, 0);
                 return Ok(true);
             }
-            sift_part_read_granule_into(base.rel, part, g, phys_want, gd, bytes);
-            view = sift_granule_open_part(base.rel, part, bytes, gd_ref.data_len, gd);
-            pass = compute_passthrough_leaves(&*(input), spec, &view, gm, want, ptr::null(), dicts);
+            sift_part_read_granule_into(base.rel.as_ref(), part, g, phys_want, gd, bytes);
+            view = sift_granule_open_part(base.rel.as_ref(), part, bytes, gd_ref.data_len, gd);
+            pass = compute_passthrough_leaves(input_ref, spec.as_ref(), &view, gm.as_ref(), want, ptr::null(), dicts);
             let ncols = layout.ncols as usize;
             let rem_want = host_alloc_array::<bool>(ncols, true);
             let any_rem = mark_remaining_columns(
@@ -227,7 +221,7 @@ pub(crate) unsafe fn read_granule_exec(
             );
             if any_rem {
                 let rem_cols = host_alloc_array::<CColIn>(ncols, false);
-                if !decode_rowbuf_cols(&*(input), &view, gm, layout, rem_want, gd_ref.nrows, ptr::null_mut(), rem_cols)?
+                if !decode_rowbuf_cols(input_ref, &view, gm, layout, rem_want, gd_ref.nrows, ptr::null_mut(), rem_cols)?
                 {
                     return Ok(false);
                 }
@@ -240,13 +234,13 @@ pub(crate) unsafe fn read_granule_exec(
                 }
             }
         } else {
-            sift_part_read_granule_into(base.rel, part, g, phys_want, gd, bytes);
+            sift_part_read_granule_into(base.rel.as_ref(), part, g, phys_want, gd, bytes);
             #[cfg(feature = "testing")]
             {
                 sift_preagg_refresh_stats.base_granules_decoded += 1;
             }
-            view = sift_granule_open_part(base.rel, part, bytes, gd_ref.data_len, gd);
-            pass = compute_passthrough_leaves(&*(input), spec, &view, gm, want, pred_want, dicts);
+            view = sift_granule_open_part(base.rel.as_ref(), part, bytes, gd_ref.data_len, gd);
+            pass = compute_passthrough_leaves(input_ref, spec.as_ref(), &view, gm.as_ref(), want, pred_want, dicts);
             let decode_want = if !pass.is_null() {
                 let ncols = layout.ncols as usize;
                 let dw = host_alloc_array::<bool>(ncols, false);
@@ -258,21 +252,10 @@ pub(crate) unsafe fn read_granule_exec(
             } else {
                 want
             };
-            if !eval_granule_selection(
-                input,
-                base,
-                &view,
-                gm,
-                layout,
-                decode_want,
-                dg,
-                gd_ref.nrows,
-                cols,
-                &mut selected,
-                &mut kept,
-            )? {
+            let Some(result) = evaluate(&view, decode_want)? else {
                 return Ok(false);
-            }
+            };
+            (selected, kept) = result;
             #[cfg(feature = "testing")]
             if kept == 0 && !(*input_ref.predicate).qual.is_null() {
                 sift_preagg_refresh_stats.pred_measure_decodes_unnecessary += count_non_pred_leaves(
@@ -283,7 +266,17 @@ pub(crate) unsafe fn read_granule_exec(
         }
         if !spec.is_null()
             && kept > 0
-            && !encode_dictionaries(input, spec, &view, dicts, images, pass, cols, c_int::from(gd_ref.nrows), selected)?
+            && !encode_dictionaries(
+                &*input,
+                spec,
+                &view,
+                dicts,
+                images,
+                pass,
+                cols,
+                c_int::from(gd_ref.nrows),
+                selected,
+            )?
         {
             return Ok(false);
         }
@@ -296,24 +289,28 @@ pub(crate) unsafe fn read_granule_exec(
 }
 pub(crate) unsafe fn image_cd_watch_exec(
     store: *const CF2Store,
-    local_dicts: *const sift_abi::PgBitmapset,
-    pred_attrs: *const sift_abi::PgBitmapset,
-    base: *const CDerivedBase,
+    local_dicts: Option<&sift_abi::PgBitmapset>,
+    pred_attrs: Option<&sift_abi::PgBitmapset>,
+    base: &CDerivedBase,
 ) -> u64 {
     unsafe {
         let mut watch = 0u64;
-        for leaf in sift_pg_base::pg::ast::bms_iter(local_dicts.cast()) {
-            let att = f2_delta_attnum(store, leaf);
+        for leaf in
+            sift_pg_base::pg::ast::bms_iter(local_dicts.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast())
+        {
+            let att = f2_delta_attnum(&*store, leaf);
             if att > 0 {
                 watch |= cd_att_bit(att);
             }
         }
-        for bit in sift_pg_base::pg::ast::bms_iter(pred_attrs.cast()) {
+        for bit in
+            sift_pg_base::pg::ast::bms_iter(pred_attrs.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast())
+        {
             let first = c_int::from(*(*base).leaf.offset((bit + FIRST_LOW_INVALID_HEAP_ATTNUM) as isize));
             let attno = c_int::from(*(*store).leaf_attno.add(first as usize));
             let end = first + sift_f2_store_attr_leaves(store.cast(), attno);
             for lf in first..end {
-                let att = f2_delta_attnum(store, lf);
+                let att = f2_delta_attnum(&*store, lf);
                 if att > 0 {
                     watch |= cd_att_bit(att);
                 }
@@ -323,8 +320,8 @@ pub(crate) unsafe fn image_cd_watch_exec(
     }
 }
 pub(crate) unsafe fn delta_elem_layout_exec(
-    cd: *const crate::shared::SiftPreaggCubeDesc,
-    v: *const CGranuleView,
+    cd: &crate::shared::SiftPreaggCubeDesc,
+    v: &CGranuleView,
     rows: *const u16,
     nrows: u16,
     edim: *mut bool,
@@ -402,8 +399,8 @@ pub(crate) unsafe fn delta_elem_layout_exec(
 }
 pub(crate) unsafe fn gran_open_and_subtract_exec(
     base_rel: &sift_abi::HostRel,
-    bpart: *const CPart,
-    gd: *const CSiftGranuleDesc,
+    bpart: &CPart,
+    gd: &CSiftGranuleDesc,
     g: u32,
     want: *const bool,
     cd: *const crate::shared::SiftPreaggCubeDesc,
@@ -424,12 +421,18 @@ pub(crate) unsafe fn gran_open_and_subtract_exec(
             eb.as_mut_ptr(),
         )
         .cast::<c_char>();
-        sift_part_read_granule_into(base_rel.as_ptr(), bpart, g, want, gd, bytes);
+        sift_part_read_granule_into(<*mut sift_abi::HostRel>::as_ref(base_rel.as_ptr()), bpart, g, want, gd, bytes);
         #[cfg(feature = "testing")]
         {
             sift_preagg_refresh_stats.base_granules_decoded += 1;
         }
-        let v = sift_granule_open_part(base_rel.as_ptr(), bpart, bytes, gd_ref.data_len, gd);
+        let v = sift_granule_open_part(
+            <*mut sift_abi::HostRel>::as_ref(base_rel.as_ptr()),
+            bpart,
+            bytes,
+            gd_ref.data_len,
+            gd,
+        );
         let mut ok = true;
         for k in 0..(ncubes as usize) {
             if !ok {
@@ -448,15 +451,15 @@ pub(crate) unsafe fn gran_open_and_subtract_exec(
     }
 }
 pub(crate) unsafe fn cd_fold_collect_corrs_exec(
-    base: *const CDerivedBase,
-    bpart: *const CPart,
+    base: &CDerivedBase,
+    bpart: &CPart,
     dir: *const CSiftGranuleDesc,
-    part: *const SiftPartDesc,
+    part: &SiftPartDesc,
     cd_map: *const c_void,
     dv: *const CDv,
     want: *const bool,
     att_bloom: u64,
-    input_leaves: *const sift_abi::PgBitmapset,
+    input_leaves: Option<&sift_abi::PgBitmapset>,
     cd_digests: *mut CdDigest,
     gran_cx: &sift_abi::HostMemCtx,
     corr: &mut CorrRows,
@@ -498,20 +501,20 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
             if gm.is_null() {
                 continue;
             }
-            cd_digests_s[g as usize] = cd_granule_digest_exec(gm, att_bloom, input_leaves, base_ref.store);
+            cd_digests_s[g as usize] = cd_granule_digest_exec(gm, att_bloom, input_leaves, base_ref.store.as_ref());
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx.as_ptr());
             let rb = sift_rowbuf_new(layout);
             let gd = &opt_slice(dir, ng as usize)[g as usize];
             let bytes = host_alloc_bytes(gd.data_len.max(1) as usize, false).cast::<c_char>();
-            sift_part_read_granule_into(base_ref.rel, bpart, g, phys_want, gd, bytes);
+            sift_part_read_granule_into(base_ref.rel.as_ref(), bpart, g, phys_want, gd, bytes);
             #[cfg(feature = "testing")]
             {
                 sift_preagg_refresh_stats.base_granules_decoded += 1;
             }
-            let view = sift_granule_open_part(base_ref.rel, bpart, bytes, gd.data_len, gd);
+            let view = sift_granule_open_part(base_ref.rel.as_ref(), bpart, bytes, gd.data_len, gd);
             sift_rowbuf_add_granule_cols(&mut *rb, &view, layout, ptr::null(), 0, c_int::from(gd.nrows), want);
             let snap = sift_corr_row_snapshot_before_fold(corr, &*rb.cast());
-            if !cd_apply_rowbuf_exec(rb, base_ref.store, gm, want, u32::from(gd.nrows)) {
+            if !cd_apply_rowbuf_exec(&mut *rb, &*base_ref.store, gm, want, u32::from(gd.nrows)) {
                 drop(_mcxt);
                 return false;
             }

@@ -108,10 +108,10 @@ pub use crate::pg::externs::{
 };
 #[inline]
 pub unsafe fn sift_part_granule_dir(
-    a0: *mut sift_abi::HostRel,
-    a1: *const sift_pg_col::host::types::CSiftPart,
+    a0: &sift_abi::HostRel,
+    a1: &sift_pg_col::host::types::CSiftPart,
 ) -> *const sift_abi::ffi::CSiftGranuleDesc {
-    unsafe { crate::host::sift_part_granule_dir(a0, a1).cast_const().cast() }
+    unsafe { crate::host::sift_part_granule_dir(a0.as_ptr(), a1).cast_const().cast() }
 }
 #[inline]
 pub(crate) unsafe fn sift_part_open_desc(
@@ -142,41 +142,45 @@ pub(crate) unsafe fn sift_bsort_begin_raw(
 ) -> *mut c_void {
     unsafe { crate::host::sift_bsort_begin_raw(cx.cast(), budget as _, limit, dedup, in_mem, Some(cmp), arg).cast() }
 }
-#[inline]
-pub(crate) unsafe fn sift_bsort_put_raw(
-    bs: *mut sift_abi::handles::SiftBlockSort,
-    key: u64,
-    data: *const u8,
-    len: u32,
-) {
-    unsafe { crate::host::sift_bsort_put_raw(bs.cast(), key, data.cast(), len) }
+pub(crate) use crate::host::{sift_bsort_finish, sift_bsort_put_raw};
+
+use super::sorted::sorted_record;
+
+pub(crate) unsafe fn next_sorted<T: Copy>(
+    sort: core::ptr::NonNull<sift_abi::handles::SiftBlockSort>,
+) -> Result<Option<T>, sift_host::SiftError> {
+    unsafe {
+        let (mut data, mut len) = (core::ptr::null(), 0);
+        if !crate::host::sift_bsort_next_raw(sort.as_ptr().cast(), &mut data, &mut len) {
+            return Ok(None);
+        }
+        sorted_record(sift_pg_base::guard::opt_slice(data.cast(), len as usize)).map(Some)
+    }
 }
-#[inline]
-pub(crate) unsafe fn sift_bsort_finish(bs: *mut sift_abi::handles::SiftBlockSort) {
-    unsafe { crate::host::sift_bsort_finish(bs.cast()) }
-}
-#[inline]
-pub(crate) unsafe fn sift_bsort_next_raw(
-    bs: *mut sift_abi::handles::SiftBlockSort,
-    data: *mut *const u8,
-    len: *mut u32,
-) -> bool {
-    unsafe { crate::host::sift_bsort_next_raw(bs.cast(), data, len) }
-}
+
 #[inline]
 pub(crate) unsafe fn sift_plan_cache_get<T>(rel: *mut sift_abi::HostRel, cx: *mut sift_abi::HostMemCtx) -> *const T {
     unsafe { crate::host::sift_plan_cache_get(rel, cx).cast() }
 }
 #[inline]
 pub unsafe fn sift_part_read_granule_into(
-    a0: *mut sift_abi::HostRel,
+    a0: Option<&sift_abi::HostRel>,
     a1: *const sift_abi::handles::SiftPart,
     a2: u32,
     a3: *const bool,
     a4: *const core::ffi::c_void,
     a5: *mut core::ffi::c_char,
 ) {
-    unsafe { crate::host::sift_part_read_granule_into(a0, a1.cast(), a2, a3, a4.cast(), a5.cast()) };
+    unsafe {
+        crate::host::sift_part_read_granule_into(
+            a0.map_or(ptr::null_mut(), |r| r.as_ptr()),
+            a1.cast(),
+            a2,
+            a3,
+            a4.cast(),
+            a5.cast(),
+        )
+    };
 }
 pub use crate::abi::consts::ACCESS_SHARE_LOCK;
 pub use crate::abi::consts::NO_LOCK;

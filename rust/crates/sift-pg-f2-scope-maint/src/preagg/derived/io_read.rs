@@ -1,6 +1,6 @@
 use crate::c::CAbiHost;
-use crate::guard::opt_slice_mut;
-use crate::preagg::derived::abi::{DerivedBranchEntry, DirShape, SiftDerivedLedger, SiftDerivedRecord};
+
+use crate::preagg::derived::abi::{DirShape, SiftDerivedLedger, SiftDerivedRecord};
 use crate::preagg::derived::pages::DirPages;
 use core::ffi::c_int;
 use core::ptr::{self, NonNull};
@@ -116,25 +116,11 @@ pub(crate) unsafe fn sift_rs_derived_dir_read_io(
         Ok(())
     }
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCursorNodeOutC {
-    pub level: c_int,
-    pub count: c_int,
-    pub fence_first_gen: u64,
-    pub fence_first_gran: u32,
-    pub _pad0: u32,
-    pub fence_last_gen: u64,
-    pub fence_last_end: u64,
-    pub store_leaf: bool,
-    pub _pad1: [u8; 7],
-    pub epoch_pages_read: u64,
-}
-pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
+pub(crate) fn sift_rs_derived_cursor_read_node_io(
     pages: &mut DirPages<'_>,
     blk: u32,
     root_gen: u64,
-    shape: *mut DirShape,
+    shape: &mut DirShape,
     ledger: &mut SiftDerivedLedger,
     packed: bool,
     slices: bool,
@@ -142,79 +128,42 @@ pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
     at: c_int,
     wanted_gen: u64,
     wanted_granule: u32,
-    v3_branch_out: *mut DerivedBranchEntry,
-    v2_branch_out: *mut u32,
-    leaf_out: *mut SiftDerivedRecord,
-    node_out: &mut SiftCursorNodeOutC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (sh, lm) = (*shape, ledger.header.link_mode);
-        let res = read_cursor_node_io(
-            pages,
-            &CAbiHost,
-            blk,
-            root_gen,
-            sh.nrecords.max(0) as usize,
-            sh.levels.max(0) as usize,
-            sh.fan.max(0) as usize,
-            &sh.count,
-            sh.keyed,
-            sh.v3,
-            sh.v4,
-            lm,
-            packed,
-            slices,
-            if level < 0 { None } else { Some(level as usize) },
-            at.max(0) as usize,
-            wanted_gen,
-            wanted_granule,
-        )?;
+) -> Result<sift_f2_derived::host_io::cursor_read::CursorNodeOut, SiftError> {
+    let (sh, lm) = (*shape, ledger.header.link_mode);
+    let res = read_cursor_node_io(
+        pages,
+        &CAbiHost,
+        blk,
+        root_gen,
+        sh.nrecords.max(0) as usize,
+        sh.levels.max(0) as usize,
+        sh.fan.max(0) as usize,
+        &sh.count,
+        sh.keyed,
+        sh.v3,
+        sh.v4,
+        lm,
+        packed,
+        slices,
+        if level < 0 { None } else { Some(level as usize) },
+        at.max(0) as usize,
+        wanted_gen,
+        wanted_granule,
+    )?;
 
-        if let Some(ref dr) = res.root {
-            apply_decoded_root(ledger, dr);
-            let s = &mut *shape;
-            s.keyed = dr.keyed;
-            s.v3 = dr.v3;
-            s.v4 = dr.v4;
-            s.fan = dr.fan as i32;
-            s.levels = dr.levels as i32;
-            s.npages = dr.npages as i32;
-            s.count = dr.count;
-            s.offset = dr.offset;
-        }
-        let cnt = if res.level > 0 {
-            if !res.v3_branches.is_empty() && !v3_branch_out.is_null() {
-                opt_slice_mut(v3_branch_out, res.v3_branches.len()).copy_from_slice(&res.v3_branches);
-                res.v3_branches.len() as i32
-            } else if !res.v2_branches.is_empty() && !v2_branch_out.is_null() {
-                opt_slice_mut(v2_branch_out, res.v2_branches.len()).copy_from_slice(&res.v2_branches);
-                res.v2_branches.len() as i32
-            } else {
-                0
-            }
-        } else {
-            if res.store_leaf && !res.leaf_records.is_empty() && !leaf_out.is_null() {
-                for (i, &record) in res.leaf_records.iter().enumerate() {
-                    leaf_out.add(i).write(record.into());
-                }
-            }
-            res.leaf_records.len() as i32
-        };
-        *node_out = SiftCursorNodeOutC {
-            level: res.level as i32,
-            count: cnt,
-            fence_first_gen: res.fence_first_gen,
-            fence_first_gran: res.fence_first_gran,
-            _pad0: 0,
-            fence_last_gen: res.fence_last_gen,
-            fence_last_end: res.fence_last_end,
-            store_leaf: res.store_leaf,
-            _pad1: [0; 7],
-            epoch_pages_read: res.epoch_pages_read,
-        };
-
-        Ok(())
+    if let Some(ref dr) = res.root {
+        apply_decoded_root(ledger, dr);
+        let s = &mut *shape;
+        s.keyed = dr.keyed;
+        s.v3 = dr.v3;
+        s.v4 = dr.v4;
+        s.fan = dr.fan as i32;
+        s.levels = dr.levels as i32;
+        s.npages = dr.npages as i32;
+        s.count = dr.count;
+        s.offset = dr.offset;
     }
+    Ok(res)
 }
 /// Whether two ledgers of as many records have the same ones, or at least the same payloads.
 pub(crate) fn ledgers_equal(
@@ -235,7 +184,7 @@ impl RetireDiffSink for CRetireSink {
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
                 crate::f2::preagg::common::sift_bsort_put_raw(
-                    self.0.as_ptr(),
+                    self.0.as_ptr().cast(),
                     derived_gen,
                     ptr::from_ref(&derived_gen).cast::<u8>(),
                     8,
@@ -246,7 +195,12 @@ impl RetireDiffSink for CRetireSink {
     fn put_retired_part(&mut self, derived_gen: u64, part_raw: &[u8; 312]) -> Result<(), SiftError> {
         unsafe {
             sift_pg_base::pg::pg_try_call(|| {
-                crate::f2::preagg::common::sift_bsort_put_raw(self.0.as_ptr(), derived_gen, part_raw.as_ptr(), 312);
+                crate::f2::preagg::common::sift_bsort_put_raw(
+                    self.0.as_ptr().cast(),
+                    derived_gen,
+                    part_raw.as_ptr(),
+                    312,
+                );
             })
         }
     }

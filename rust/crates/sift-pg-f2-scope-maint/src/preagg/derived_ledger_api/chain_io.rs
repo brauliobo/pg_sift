@@ -3,7 +3,7 @@ use super::super::api::synopsis_kll::{
     sift_preagg_cost_synopsis_apply, sift_preagg_cost_synopsis_build, sift_preagg_cost_synopsis_decode,
 };
 use super::super::corr::SiftPreaggCostSynopsisC;
-use super::dir::{CDerivedMetaInfo, sift_host_derived_corrupt, sift_host_derived_corrupt_blk};
+use super::dir::{CDerivedMetaInfo, derived_damage, sift_host_derived_corrupt};
 use super::epochs::{sift_derived_dir_write, sift_rs_derived_retire_records, sift_rs_derived_retirement_diff_build};
 use super::sift_derived_record_cmp;
 use crate::abi::consts::SIFT_PAGE_DATA_OFFSET;
@@ -104,7 +104,7 @@ fn col_meta_base_size(m: &CColMetaPageData) -> usize {
 }
 pub(super) unsafe fn sift_host_derived_meta_info(
     index: Option<&sift_abi::HostRel>,
-    meta: *const CColMetaPageData,
+    meta: &CColMetaPageData,
     out: &mut CDerivedMetaInfo,
 ) {
     unsafe {
@@ -142,15 +142,15 @@ unsafe fn check_legacy_header(
             hdr.header.link_mode,
         );
         if !ok {
-            sift_host_derived_corrupt_blk(rel, blk, c"Block %u has an invalid derived link page header.".as_ptr());
+            derived_damage(rel, &format!("Block {blk} has an invalid derived link page header."));
         }
         p
     }
 }
 pub(super) unsafe fn sift_host_derived_chain_read_first(
     index: Option<&sift_abi::HostRel>,
-    meta: *const CColMetaPageData,
-    header: *mut SiftDerivedLinkHeader,
+    meta: &CColMetaPageData,
+    header: &mut SiftDerivedLinkHeader,
     first: *mut SiftDerivedRecord,
 ) -> bool {
     unsafe {
@@ -171,7 +171,7 @@ pub(super) unsafe fn sift_host_derived_chain_read_first(
             );
             let first = &*first;
             if first.link.src_gen == 0 || first.link.derived_gen != first.part.part_gen {
-                sift_host_derived_corrupt_blk(index, blk, c"Block %u holds an invalid derived link.".as_ptr());
+                derived_damage(index, &format!("Block {blk} holds an invalid derived link."));
             }
         }
         found
@@ -201,10 +201,9 @@ unsafe extern "C" fn legacy_read_page(index: *mut sift_abi::HostRel, blk: u32, p
             || (ph.next != INVALID_BLOCK_NUMBER && usize::from(ph.n) != LINK_CAP)
             || !hdr_same
         {
-            sift_host_derived_corrupt_blk(
+            derived_damage(
                 index.cast::<sift_abi::HostRel>().as_ref(),
-                blk,
-                c"Block %u does not agree with the derived link ledger.".as_ptr(),
+                &format!("Block {blk} does not agree with the derived link ledger."),
             );
         }
         let cx = McxtRef::from_raw(r.cx);
@@ -222,10 +221,9 @@ unsafe extern "C" fn legacy_read_page(index: *mut sift_abi::HostRel, blk: u32, p
                     || ((*prev).link.src_gen == item.link.src_gen
                         && ((*prev).link.derived_gen == 0 || l.header.link_mode == SIFT_DERIVED_PART_1TO1)));
             if item.link.src_gen == 0 || item.link.derived_gen != item.part.part_gen || bad_order {
-                sift_host_derived_corrupt_blk(
+                derived_damage(
                     index.cast::<sift_abi::HostRel>().as_ref(),
-                    blk,
-                    c"Block %u holds an invalid or unordered derived link.".as_ptr(),
+                    &format!("Block {blk} holds an invalid or unordered derived link."),
                 );
             }
             if !is_synthetic_gen(item.link.src_gen) && (prev.is_null() || (*prev).link.src_gen != item.link.src_gen) {
@@ -244,7 +242,7 @@ unsafe extern "C" fn legacy_read_page(index: *mut sift_abi::HostRel, blk: u32, p
 }
 pub(super) unsafe fn sift_host_derived_chain_read_full(
     index: *mut sift_abi::HostRel,
-    meta: *const CColMetaPageData,
+    meta: &CColMetaPageData,
     ledger: &mut SiftDerivedLedger,
 ) {
     unsafe {

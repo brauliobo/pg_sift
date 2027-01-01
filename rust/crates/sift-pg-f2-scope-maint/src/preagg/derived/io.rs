@@ -21,18 +21,7 @@ const _: () = assert!(size_of::<SiftDerivedRecord>() == 384);
 struct CRecStream(NonNull<SiftBlockSort>);
 impl DerivedRecStream for CRecStream {
     fn next_raw(&mut self) -> Result<Option<[u8; 384]>, SiftError> {
-        unsafe {
-            sift_pg_base::pg::pg_try_call(|| {
-                let (mut raw, mut len) = (ptr::null(), 0u32);
-                if crate::f2::preagg::common::sift_bsort_next_raw(self.0.as_ptr(), &mut raw, &mut len) {
-                    let mut buf = [0u8; 384];
-                    sift_pg_base::guard::copy_opt(raw, buf.as_mut_ptr(), len as usize);
-                    Some(buf)
-                } else {
-                    None
-                }
-            })
-        }
+        unsafe { sift_pg_base::pg::pg_try_call(|| crate::preagg::common::next_sorted(self.0))? }
     }
 }
 fn root_meta(led: &SiftDerivedLedger) -> V4RootMeta<'_> {

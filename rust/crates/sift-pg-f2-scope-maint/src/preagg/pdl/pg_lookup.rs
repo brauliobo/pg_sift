@@ -72,7 +72,7 @@ pg_try_fn!(sift_pdl_pg_f2_track_install(p0: *mut HostRel, p1: *mut HostRel, u0: 
 pg_try_fn!(sift_pdl_pg_col_drain_writers(u0: u64, u1: u64) -> () => sift_pg_col::am::tramps::sift_col_drain_writers(u0 as u32, u1 as c_int));
 pg_try_fn!(sift_pdl_pg_jrnl_on(p0: *mut HostRel) -> u64 => u64::from(sift_pg_col::am::index_api::sift_jrnl_on( &*p0 )));
 leaf!(sift_pdl_pg_conn_relation_oid(p0: *const c_char, p1: *const c_char, u0: u64, u1: u64, u2: u64) -> (out_u0: u64));
-pg_try_fn!(sift_pdl_pg_conn_keys_free(p0: *mut c_void) -> () => crate::host::sift_conn_keys_free(p0.cast()));
+pg_try_fn!(sift_pdl_pg_conn_keys_free(p0: *mut c_void) -> () => crate::host::sift_conn_keys_free(&mut *p0.cast()));
 leaf!(sift_pdl_pg_conn_depend(p0: *mut c_void, p1: *mut c_void) -> ());
 leaf!(sift_pdl_pg_col_row_key_unique(i2: i64, p0: *mut HostRel) -> (out_u0: u64));
 pg_try_fn!(sift_pdl_pg_agg_relid_has_rls(u0: u64) -> u64 => u64::from(sift_pg_agg_plan::ile::safety::agg_relid_has_rls(u0 as u32)));

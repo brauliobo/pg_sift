@@ -2,7 +2,7 @@ use super::*;
 use core::ffi::c_void;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_sql(fcinfo: *mut sift_abi::HostCallInfo, which: i32) -> u64 {
-    pg_call_val(|| dispatch_sql(fcinfo, which))
+    pg_call_val(|| dispatch_sql(unsafe { &*fcinfo }, which))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_return_i64_row(
@@ -12,7 +12,7 @@ pub unsafe extern "C" fn sift_test_return_i64_row(
 ) -> u64 {
     pg_call_val(|| {
         let sl = unsafe { sift_pg_base::guard::opt_slice(vals, n.max(0) as usize) };
-        return_i64_row_rs(fcinfo, sl)
+        return_i64_row_rs(unsafe { &*fcinfo }, sl)
     })
 }
 pub unsafe fn sift_test_lookup_reverse_cubes(pa: *mut c_void, _ng: u32) {

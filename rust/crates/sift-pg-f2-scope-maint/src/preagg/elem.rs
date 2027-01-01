@@ -9,7 +9,6 @@ use super::plan::{
 pub(crate) use crate::f2::consts::SIFT_PAG_DERIVED_CARD;
 use crate::shared::SiftPreaggCubeDesc;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 pub(crate) use sift_abi::format::SIFT_PCUBE_KIND;
 use sift_f2_preagg::wire::{
@@ -54,11 +53,11 @@ fn list_group(rows: &SiftRows, group1: u16) -> bool {
     let parent_g1 = unsafe { (*rows.cols.add(usize::from(group1 - 1))).group1 };
     parent_g1 == 0 && !map_group(rows, group1)
 }
-pub(crate) unsafe fn elem_cube_flags(rows: &SiftRows, dicts: *const *const SiftDictEnc, c: usize) -> u8 {
+pub(crate) unsafe fn elem_cube_flags(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], c: usize) -> u8 {
     unsafe {
         let key = &*rows.cols.add(c);
-        let dp = if dicts.is_null() { ptr::null() } else { *dicts.add(c) };
-        if key.kind != SIFT_CELL_STR || key.group1 == 0 || !sift_pag_dict_codes_kept(key, dp.as_ref()) {
+        let dp = dicts.get(c).copied().flatten();
+        if key.kind != SIFT_CELL_STR || key.group1 == 0 || !sift_pag_dict_codes_kept(key, dp) {
             return 0;
         }
         if !rows.map_key.is_null() && *rows.map_key.add(c) {
@@ -191,7 +190,7 @@ fn add_cube(
 }
 pub(crate) unsafe fn joint_fits_group(
     rows: &SiftRows,
-    dicts: *const *const SiftDictEnc,
+    dicts: &[Option<&SiftDictEnc>],
     flags: u8,
     group1: u16,
     dims: &[c_int],
@@ -224,9 +223,10 @@ pub(crate) unsafe fn joint_fits_group(
                     let key = if c.group1 != 0 && e < first {
                         0
                     } else {
-                        let dp = if dicts.is_null() { ptr::null() } else { *dicts.add(lu) };
+                        let dp = dicts.get(lu).copied().flatten();
                         let idx = if c.group1 == 0 { r as i32 } else { e };
-                        sift_pag_plan_key(c, dp, u32::from(dkind[d]), idx)
+                        let Some(key) = sift_pag_plan_key(c, dp, u32::from(dkind[d]), idx) else { return false };
+                        key
                     };
                     h = fmix64(h ^ (key as u64)).wrapping_add(d as u64);
                 }
@@ -240,7 +240,7 @@ pub(crate) unsafe fn joint_fits_group(
 }
 unsafe fn joint_fits(
     rows: &SiftRows,
-    dicts: *const *const SiftDictEnc,
+    dicts: &[Option<&SiftDictEnc>],
     flags: u8,
     dims: &[c_int],
     dkind: &[u8],
@@ -253,7 +253,7 @@ unsafe fn joint_fits(
 }
 unsafe fn joint_prefix(
     rows: &SiftRows,
-    dicts: *const *const SiftDictEnc,
+    dicts: &[Option<&SiftDictEnc>],
     flags: u8,
     dims: &mut [c_int],
     dkind: &mut [u8],
@@ -287,7 +287,7 @@ fn list_declared(rows: &SiftRows, l: usize) -> bool {
 }
 unsafe fn list_dims(
     rows: &SiftRows,
-    dicts: *const *const SiftDictEnc,
+    dicts: &[Option<&SiftDictEnc>],
     l: usize,
     declared: bool,
     dims: &mut [c_int; SIFT_PREAGG_MAX_DIMS],
@@ -338,12 +338,12 @@ fn group_has_buckets(rows: &SiftRows, group1: u16) -> bool {
 }
 pub(crate) unsafe fn pick_enum_leaf(
     rows: &SiftRows,
-    dicts: *const *const SiftDictEnc,
+    dicts: &[Option<&SiftDictEnc>],
     group1: u16,
     dims: &[c_int],
 ) -> c_int {
     unsafe {
-        if dicts.is_null() {
+        if dicts.is_empty() {
             return -1;
         }
         let mut best: c_int = -1;
@@ -356,7 +356,8 @@ pub(crate) unsafe fn pick_enum_leaf(
             if elem_cube_flags(rows, dicts, c) != SIFT_PCUBE_KIND {
                 continue;
             }
-            let n = (**dicts.add(c)).n;
+            let Some(dict) = dicts[c] else { continue };
+            let n = dict.n;
             if n == 0 || (n as usize) > SIFT_PAG_ENUM_SLOTS {
                 continue;
             }
@@ -370,7 +371,7 @@ pub(crate) unsafe fn pick_enum_leaf(
 }
 pub(crate) unsafe fn attach_elem_enum(
     rows: &SiftRows,
-    dicts: *const *const SiftDictEnc,
+    dicts: &[Option<&SiftDictEnc>],
     cd: &mut SiftPreaggCubeDesc,
     group1: u16,
 ) {
@@ -391,7 +392,7 @@ pub(crate) unsafe fn attach_elem_enum(
 }
 unsafe fn add_list_cubes(
     rows: &SiftRows,
-    dicts: *const *const SiftDictEnc,
+    dicts: &[Option<&SiftDictEnc>],
     plan: &mut SiftPreaggPlan,
     l: usize,
     dist: &[c_int],
@@ -468,7 +469,7 @@ fn elem_group_tier(rows: &SiftRows, group1: u16) -> c_int {
 }
 pub(crate) unsafe fn add_tier_cubes(
     rows: &SiftRows,
-    dicts: *const *const SiftDictEnc,
+    dicts: &[Option<&SiftDictEnc>],
     plan: &mut SiftPreaggPlan,
     dist: &[c_int],
     tier: c_int,
@@ -540,7 +541,7 @@ pub(crate) fn cube_exists_group(
 }
 pub(crate) unsafe fn add_map_row_cube(
     rows: &SiftRows,
-    dicts: *const *const SiftDictEnc,
+    dicts: &[Option<&SiftDictEnc>],
     plan: &mut SiftPreaggPlan,
     row_first: usize,
     row_last: usize,

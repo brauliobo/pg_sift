@@ -29,6 +29,7 @@ pub unsafe fn sift_pag_plan_derived(
 ) -> bool {
     unsafe {
         let (r, pl) = (&*rows, &mut *plan);
+        let dicts = sift_pg_base::guard::opt_slice(dicts.cast::<Option<&SiftDictEnc>>(), r.ncols.max(0) as usize);
         let first = r.ncols - nout;
         let group1 = (*r.cols.add(first as usize)).group1;
         let flags = SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT;
@@ -51,7 +52,7 @@ pub unsafe fn sift_pag_plan_derived(
         if month >= 0 {
             let row_card_s = sift_pg_base::guard::opt_slice(row_card, first.max(0) as usize);
             let cols_s = sift_pg_base::guard::opt_slice(r.cols, first.max(0) as usize);
-            let dicts_s = sift_pg_base::guard::opt_slice(dicts, first.max(0) as usize);
+
             for c in 0..(first.max(0) as usize) {
                 let ci_i = c as i32;
                 let (rc, col) = (row_card_s[c], &cols_s[c]);
@@ -67,9 +68,8 @@ pub unsafe fn sift_pag_plan_derived(
                 let (card, kind) = if col.kind == SIFT_CELL_INT {
                     (u32::from(rc), SIFT_PDIM_INT64)
                 } else {
-                    let dp = dicts_s[c];
-                    if sift_pag_dict_codes_kept(col, dp.as_ref()) {
-                        ((*dp).n, SIFT_PDIM_DICT32)
+                    if let Some(dict) = dicts[c].filter(|d| sift_pag_dict_codes_kept(col, Some(d))) {
+                        (dict.n, SIFT_PDIM_DICT32)
                     } else {
                         continue;
                     }
@@ -230,7 +230,7 @@ fn is_primary_bucket_cube(rows: &SiftRows, plan: &SiftPreaggPlan, k: usize) -> b
 }
 unsafe fn add_map_row_dim_cubes(
     rows: &SiftRows,
-    dicts: *const *const SiftDictEnc,
+    dicts: &[Option<&SiftDictEnc>],
     plan: &mut SiftPreaggPlan,
     flags: u8,
     g1: u16,
@@ -284,7 +284,7 @@ unsafe fn add_map_row_dim_cubes(
 }
 pub(crate) unsafe fn sift_pag_add_map_row_cubes(
     r: &SiftRows,
-    dicts: *const *const SiftDictEnc,
+    dicts: &[Option<&SiftDictEnc>],
     pl: &mut SiftPreaggPlan,
     row_first: c_int,
     row_last: c_int,
@@ -443,10 +443,8 @@ pub(crate) unsafe fn sift_pag_add_map_row_cubes(
                         if sec as i32 == el || sec_g1 != g1 || sec_flags != SIFT_PCUBE_KIND {
                             continue;
                         }
-                        let hi_card = !dicts.is_null() && {
-                            let dp = *dicts.add(sec);
-                            !dp.is_null() && ((*dp).n as usize) > SIFT_PAG_ENUM_SLOTS
-                        };
+                        let hi_card =
+                            dicts.get(sec).copied().flatten().is_some_and(|d| d.n as usize > SIFT_PAG_ENUM_SLOTS);
                         if hi_card != (pass == 0) {
                             continue;
                         }
@@ -542,12 +540,11 @@ pub(crate) unsafe fn sift_pag_add_map_row_cubes(
                     || cd.bin_meas == 0
                     || cd.dim_kind[0] != SIFT_PDIM_DICT32
                     || is_prim
-                    || dicts.is_null()
+                    || dicts.is_empty()
                 {
                     continue;
                 }
-                let dp = *dicts.add(el as usize);
-                if dp.is_null() || (*dp).n > 8 {
+                if dicts[el as usize].is_none_or(|d| d.n > 8) {
                     continue;
                 }
                 let tier_dims = match tier {

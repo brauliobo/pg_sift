@@ -27,7 +27,7 @@ pub use sift_pg_agg_exec::shared::externs::bms_copy;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::ast::bms_iter;
 use sift_pg_base::pg::{McxtOps, McxtRef, guard};
-pub(crate) unsafe fn sift_preagg_want_predicate(input: *const CPreaggPartInput, want: *mut bool) {
+pub(crate) unsafe fn sift_preagg_want_predicate(input: &CPreaggPartInput, want: *mut bool) {
     unsafe {
         let inp = &*input;
         let inp = &*inp;
@@ -120,8 +120,8 @@ pub(crate) unsafe fn sift_preagg_dv_granule_newly_dead(
     dv_granule_newly_dead(prior, cur, nrows, SIFT_PREAGG_DEAD_PCT as u32)
 }
 pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
-    input: *const CPreaggPartInput,
-    gd: *const CSiftGranuleDesc,
+    input: &CPreaggPartInput,
+    gd: &CSiftGranuleDesc,
     g: u32,
     prior_dv: *const c_void,
     prior_slot: u32,
@@ -152,8 +152,8 @@ pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
 /// The part is one of `rel`, and stays open as long as the current context. `remap` is null or that of the part.
 pub(crate) unsafe fn sift_preagg_part_dicts(
     rel: &sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    remap: *const super::abi::CSiftColRemap,
+    part: &sift_pg_col::host::types::CSiftPart,
+    remap: Option<&super::abi::CSiftColRemap>,
     spec: &CPreaggIndexSpec,
     dicts: &[Cell<*const SiftDictEnc>],
 ) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
@@ -161,7 +161,7 @@ pub(crate) unsafe fn sift_preagg_part_dicts(
     unsafe {
         let mut local = guard(|| bms_copy(spec.image_leaves.cast()))?;
         for leaf in bms_iter(spec.dict_leaves.cast()) {
-            let phys = remap.as_ref().map_or(leaf, |remap| c_int::from(*remap.phys.add(leaf as usize)));
+            let phys = remap.map_or(leaf, |remap| c_int::from(*remap.phys.add(leaf as usize)));
             if phys < 0 || bms_is_member(leaf, local) {
                 continue;
             }

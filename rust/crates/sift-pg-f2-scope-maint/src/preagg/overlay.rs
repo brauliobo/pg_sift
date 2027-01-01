@@ -83,12 +83,12 @@ pub(crate) unsafe fn sift_preagg_quantile_sketch_column(
     sketch_column(cube.flags, sketches, leaf).map_or(-1, |at| at as i32)
 }
 pub(crate) unsafe fn sift_preagg_quantile_granules(
-    record: *const SiftDerivedRecord,
+    record: &SiftDerivedRecord,
     ngranules: u32,
     first: &mut u32,
     end: &mut u32,
 ) -> bool {
-    let Ok(record) = decode_record(unsafe { &*record }) else {
+    let Ok(record) = decode_record(&*record) else {
         return false;
     };
     let (g0, g1) = if record.is_slice() {
@@ -120,10 +120,10 @@ pub(crate) unsafe fn sift_preagg_quantile_record(
     step > 0
 }
 pub(crate) unsafe fn sift_preagg_quantile_global_covers(
-    global: *const SiftDerivedRecord,
+    global: Option<&SiftDerivedRecord>,
     members: c_int,
     parts: c_int,
     linked_rows: u64,
 ) -> bool {
-    unsafe { global.as_ref() }.is_some_and(|g| global_covers(members, parts, g.part.nrows, linked_rows))
+    global.is_some_and(|g| global_covers(members, parts, g.part.nrows, linked_rows))
 }

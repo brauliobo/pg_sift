@@ -8,7 +8,6 @@ pub use crate::f2::consts::{SIFT_CHINT_DOC_PRESENT, SIFT_CHINT_KEY_PRESENT, SIFT
 use crate::shared::SiftPreaggCubeDesc;
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
-use core::ptr;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 pub use sift_abi::col::SIFT_COLTAG_JNULL;
 pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_NULLFLAG};
@@ -151,7 +150,7 @@ fn sample_astext_tags(col: &SiftColIn, n: usize) -> (u32, u32) {
         (nonnull, bad)
     }
 }
-unsafe fn col_info(rows: &SiftRows, dicts: *const *const SiftDictEnc, c: usize) -> ColInfo {
+unsafe fn col_info(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], c: usize) -> ColInfo {
     unsafe {
         let (col, dc) = (&*rows.cols.add(c), rows.preagg_decl.as_ref());
         let buckets = dc.is_some_and(|d| d.nbuckets > 0);
@@ -194,10 +193,9 @@ unsafe fn col_info(rows: &SiftRows, dicts: *const *const SiftDictEnc, c: usize) 
         } else if col.kind == SIFT_CELL_F8 {
             ci.numeric = true;
             ci.mkind = if col.hint == SIFT_CHINT_F4 { SIFT_PMEAS_F4 } else { SIFT_PMEAS_F8 };
-        } else if col.kind == SIFT_CELL_STR && col.hint == SIFT_CHINT_AUTO && !dicts.is_null() {
-            let dc_ptr = *dicts.add(c);
-            if sift_pag_dict_codes_kept(col, dc_ptr.as_ref()) {
-                ci.card = (*dc_ptr).n;
+        } else if col.kind == SIFT_CELL_STR && col.hint == SIFT_CHINT_AUTO && !dicts.is_empty() {
+            if let Some(dict) = dicts[c].filter(|d| sift_pag_dict_codes_kept(col, Some(d))) {
+                ci.card = dict.n;
                 ci.dkind = SIFT_PDIM_DICT32;
                 ci.dist = (distinct || !astext_str || ax_bad == 0)
                     && ci.card > 0
@@ -207,34 +205,34 @@ unsafe fn col_info(rows: &SiftRows, dicts: *const *const SiftDictEnc, c: usize) 
         ci
     }
 }
-pub(crate) unsafe fn sift_pag_plan_key(c: &SiftColIn, dict: *const SiftDictEnc, kind: u32, r: c_int) -> i64 {
+pub(crate) unsafe fn sift_pag_plan_key(c: &SiftColIn, dict: Option<&SiftDictEnc>, kind: u32, r: c_int) -> Option<i64> {
     unsafe {
         let ru = r as usize;
         if kind == u32::from(SIFT_PDIM_NULLFLAG) {
-            return i64::from(c.isnull.is_null() || !*c.isnull.add(ru));
+            return Some(i64::from(c.isnull.is_null() || !*c.isnull.add(ru)));
         }
         if !c.isnull.is_null() && *c.isnull.add(ru) {
-            return -1;
+            return Some(-1);
         }
         if kind == u32::from(SIFT_PDIM_MONTH) {
             let v = *c.i.add(ru);
-            return if !(SIFT_PAG_MONTH_DAY_MIN..=SIFT_PAG_MONTH_DAY_MAX).contains(&v) {
+            return Some(if !(SIFT_PAG_MONTH_DAY_MIN..=SIFT_PAG_MONTH_DAY_MAX).contains(&v) {
                 i64::MIN
             } else {
                 i64::from(pag_date_month(v as i32))
-            };
+            });
         }
         if c.kind == SIFT_CELL_STR {
-            let code = if !c.dcode.is_null() { *c.dcode.add(ru) } else { *(*dict).row_codes.add(ru) };
-            i64::from(code)
+            let code = if !c.dcode.is_null() { *c.dcode.add(ru) } else { *dict?.row_codes.add(ru) };
+            Some(i64::from(code))
         } else {
-            *c.i.add(ru)
+            Some(*c.i.add(ru))
         }
     }
 }
 unsafe fn groups_fit(
     rows: &SiftRows,
-    dicts: *const *const SiftDictEnc,
+    dicts: &[Option<&SiftDictEnc>],
     ci: &[ColInfo],
     cols: &[c_int],
     gstart: &[c_int],
@@ -257,8 +255,8 @@ unsafe fn groups_fit(
                 for (k, &leaf) in cols.iter().enumerate() {
                     let lu = leaf as usize;
                     let cp = &*rows.cols.add(lu);
-                    let dp = if dicts.is_null() { ptr::null() } else { *dicts.add(lu) };
-                    let key = sift_pag_plan_key(cp, dp, u32::from(ci[lu].dkind), r);
+                    let dp = dicts.get(lu).copied().flatten();
+                    let Some(key) = sift_pag_plan_key(cp, dp, u32::from(ci[lu].dkind), r) else { return false };
                     h = fmix64(h ^ (key as u64)).wrapping_add(k as u64);
                 }
                 if super::hash_insert_unique(&mut seen, h) {
@@ -412,7 +410,7 @@ fn bucket_dist(rows: &SiftRows, ci: &[ColInfo], nc: usize, gstart: &[c_int], ng:
 }
 pub(crate) unsafe fn sift_pag_derived_dist(
     rows: &SiftRows,
-    dicts: *const *const SiftDictEnc,
+    dicts: &[Option<&SiftDictEnc>],
     ncols: c_int,
     dist: &mut [c_int; SIFT_PREAGG_MAX_DIST],
 ) -> usize {
@@ -431,7 +429,7 @@ pub unsafe fn sift_preagg_basic_plan(ncols: c_int, plan: *mut SiftPreaggPlan) {
 }
 unsafe fn plan_rows(
     rows: &SiftRows,
-    dicts: *const *const SiftDictEnc,
+    dicts: &[Option<&SiftDictEnc>],
     gstart: &[c_int],
     ng: usize,
     plan: &mut SiftPreaggPlan,
@@ -505,29 +503,22 @@ unsafe fn plan_rows(
         }
     }
 }
-unsafe fn leaf_holds(
-    rows: &SiftRows,
-    dicts: *const *const SiftDictEnc,
-    leaf: usize,
-    is_str: bool,
-    is_flt: bool,
-) -> bool {
+unsafe fn leaf_holds(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], leaf: usize, is_str: bool, is_flt: bool) -> bool {
     unsafe {
         if leaf >= rows.ncols.max(0) as usize {
             return false;
         }
         let c = &*rows.cols.add(leaf);
         if is_str {
-            if c.kind != SIFT_CELL_STR || dicts.is_null() {
+            if c.kind != SIFT_CELL_STR || dicts.is_empty() {
                 return false;
             }
-            let dp = *dicts.add(leaf);
-            return sift_pag_dict_codes_kept(c, dp.as_ref());
+            return sift_pag_dict_codes_kept(c, dicts[leaf]);
         }
         c.kind == if is_flt { SIFT_CELL_F8 } else { SIFT_CELL_INT }
     }
 }
-unsafe fn plan_holds(rows: &SiftRows, dicts: *const *const SiftDictEnc, plan: &SiftPreaggPlan) -> bool {
+unsafe fn plan_holds(rows: &SiftRows, dicts: &[Option<&SiftDictEnc>], plan: &SiftPreaggPlan) -> bool {
     unsafe {
         let nc = rows.ncols.max(0) as usize;
         for k in 0..(plan.ncubes.max(0) as usize) {
@@ -559,7 +550,7 @@ unsafe fn plan_holds(rows: &SiftRows, dicts: *const *const SiftDictEnc, plan: &S
                 if !leaf_holds(rows, dicts, leaf, is_str, false) {
                     return false;
                 }
-                if is_str && ((**dicts.add(leaf)).n as usize) > SIFT_PAG_DIST_BM_BITS {
+                if is_str && dicts[leaf].is_none_or(|d| d.n as usize > SIFT_PAG_DIST_BM_BITS) {
                     return false;
                 }
             }
@@ -568,7 +559,7 @@ unsafe fn plan_holds(rows: &SiftRows, dicts: *const *const SiftDictEnc, plan: &S
                 if !leaf_holds(rows, dicts, el, true, false) {
                     return false;
                 }
-                if ((**dicts.add(el)).n as usize) > SIFT_PAG_ENUM_SLOTS {
+                if dicts[el].is_none_or(|d| d.n as usize > SIFT_PAG_ENUM_SLOTS) {
                     return false;
                 }
             }
@@ -586,6 +577,7 @@ pub unsafe extern "C" fn sift_preagg_v2_plan(
 ) -> bool {
     unsafe {
         let (r, pl) = (&*rows, &mut *plan);
+        let dicts = sift_pg_base::guard::opt_slice(dicts.cast::<Option<&SiftDictEnc>>(), r.ncols.max(0) as usize);
         let ngu = ng.max(0) as usize;
         let gs = if gstart.is_null() { &[] } else { sift_pg_base::guard::opt_slice(gstart, ngu + 1) };
         if r.preagg_share.is_null() {

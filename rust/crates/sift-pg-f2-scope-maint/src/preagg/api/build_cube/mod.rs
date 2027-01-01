@@ -121,7 +121,7 @@ impl<'a> CubeJob<'a> {
             let remap = (*(*base.store).host).build_col_remap.map_or(ptr::null(), |remap| {
                 remap(base.store.cast_const().cast(), base.rel.cast(), part.cast(), cx.as_ptr().cast())
             });
-            (part, opt_slice(sift_part_granule_dir(base.rel, part), ngranules), remap.cast())
+            (part, opt_slice(sift_part_granule_dir(sift_pg_base::pg::held(base.rel), &*part), ngranules), remap.cast())
         })?)
     }
 
@@ -298,8 +298,13 @@ impl<'a> CubeBuilder<'a> {
         let dicts = &*Cell::from_mut(outer.alloc_zeroed_slice(spec.plan.ncols as usize)?).as_slice_of_cells();
         // SAFETY: as above.
         let columns = unsafe {
-            input.local_dicts =
-                sift_preagg_part_dicts(sift_pg_base::pg::held(base.rel), input.part.cast(), input.remap, spec, dicts)?;
+            input.local_dicts = sift_preagg_part_dicts(
+                sift_pg_base::pg::held(base.rel),
+                &*input.part.cast(),
+                input.remap.as_ref(),
+                spec,
+                dicts,
+            )?;
             guard(|| ReadColumns::new(input, spec))?
         };
         let slices_partials = partials

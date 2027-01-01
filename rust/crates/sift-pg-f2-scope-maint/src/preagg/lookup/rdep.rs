@@ -119,10 +119,10 @@ unsafe fn view_condition(view: &CDerivedListBuildView) -> &[u8] {
 ///
 /// # Safety
 /// `view` is null or a view.
-pub(crate) unsafe fn sift_derived_list_view_pack_size(view: *const CDerivedListBuildView) -> usize {
+pub(crate) unsafe fn sift_derived_list_view_pack_size(view: Option<&CDerivedListBuildView>) -> usize {
     // SAFETY: the caller upholds the same contract.
     unsafe {
-        view.as_ref().map_or(0, |view| {
+        view.map_or(0, |view| {
             size_of::<ViewPackMeta>().saturating_add(view.probe_bytes).saturating_add(view_condition(view).len())
         })
     }
@@ -155,12 +155,13 @@ fn is_unmarked(changed: Option<&[u8]>, g: u32) -> bool {
 /// `bits`, when the changed granules of the list are known.
 unsafe fn find_changed<'a>(
     list: &SiftDerivedListPart,
-    cache: *mut sift_abi::HostLookupCache,
+    cache: Option<&sift_abi::HostLookupCache>,
     ng: u32,
     bits: &'a mut [u8],
 ) -> Option<&'a [u8]> {
     unsafe {
-        let dirty = sift_derived_list_dirty_view(cache, &raw const list.hdr);
+        let dirty =
+            sift_derived_list_dirty_view(cache.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), &raw const list.hdr);
         sift_lookup_rdep_dirty_granules(list, ng, dirty, bits).is_some().then_some(bits)
     }
 }
@@ -185,7 +186,7 @@ pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(list.cx.cast());
                 let ng = (*list.part).hdr().ngranules;
                 let bytes = ng.div_ceil(8) as usize;
-                find_changed(list, cache, ng, opt_slice_mut(host_alloc_bytes(bytes, true), bytes))
+                find_changed(list, cache.as_ref(), ng, opt_slice_mut(host_alloc_bytes(bytes, true), bytes))
             });
             is_unmarked(changed, g) || sift_derived_list_refs_match(list, g, cache, None)
         };
@@ -199,7 +200,7 @@ pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
 unsafe fn rdep_slot_current(
     list: &SiftDerivedListPart,
     g: u32,
-    cache: *mut sift_abi::HostLookupCache,
+    cache: Option<&sift_abi::HostLookupCache>,
     require_same_route: bool,
     changed: Option<&[u8]>,
 ) -> bool {
@@ -210,12 +211,17 @@ unsafe fn rdep_slot_current(
         }
         let mut route_changed = false;
         let current = !sift_derived_list_granule_dependent(list, g)
-            || sift_derived_list_refs_match(list, g, cache, require_same_route.then_some(&mut route_changed));
+            || sift_derived_list_refs_match(
+                list,
+                g,
+                cache.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
+                require_same_route.then_some(&mut route_changed),
+            );
         let current = current && !route_changed;
         if current {
             count_exact_match();
         }
-        sift_host_lookup_cache_reset_scratch(cache);
+        sift_host_lookup_cache_reset_scratch(cache.map_or(::core::ptr::null_mut(), |r| r.as_ptr()));
         current
     }
 }
@@ -223,7 +229,7 @@ pub(crate) unsafe fn sift_derived_list_refs_current(
     list: &SiftDerivedListPart,
     first_slot: u32,
     nslots: u32,
-    cache: *mut sift_abi::HostLookupCache,
+    cache: &sift_abi::HostLookupCache,
     require_same_route: bool,
 ) -> bool {
     unsafe {
@@ -232,19 +238,22 @@ pub(crate) unsafe fn sift_derived_list_refs_current(
             return false;
         }
         let mut bits = vec![0; ng.div_ceil(8) as usize];
-        let changed = find_changed(list, cache, ng, &mut bits);
-        (first_slot..first_slot + nslots).all(|g| rdep_slot_current(list, g, cache, require_same_route, changed))
+        let changed = find_changed(list, Some(cache), ng, &mut bits);
+        (first_slot..first_slot + nslots).all(|g| rdep_slot_current(list, g, Some(cache), require_same_route, changed))
     }
 }
 pub(crate) unsafe fn sift_derived_list_stale_slots(
     source: *const c_void,
     ncols: core::ffi::c_int,
-    view: *mut crate::shared::CDerivedListBuildView,
+    view: Option<&mut crate::shared::CDerivedListBuildView>,
     list: &SiftDerivedListPart,
     verdict: *mut c_void,
 ) -> *mut u8 {
     unsafe {
-        if view.is_null() || (*view).snapshot.is_null() || !sift_derived_list_matches_view(list, view) {
+        let Some(view) = view else {
+            return ptr::null_mut();
+        };
+        if (*view).snapshot.is_null() || !sift_derived_list_matches_view(list, view) {
             return ptr::null_mut();
         }
         let ng = (*list.part).hdr().ngranules;
@@ -258,9 +267,9 @@ pub(crate) unsafe fn sift_derived_list_stale_slots(
             return ptr::null_mut();
         }
         let mut bits = vec![0; ng.div_ceil(8) as usize];
-        let changed = find_changed(list, cache, ng, &mut bits);
+        let changed = find_changed(list, cache.as_ref(), ng, &mut bits);
         for g in 0..ng {
-            if !rdep_slot_current(list, g, cache, true, changed) {
+            if !rdep_slot_current(list, g, cache.as_ref(), true, changed) {
                 *stale.add((g >> 3) as usize) |= 1u8 << (g & 7);
             }
         }

@@ -81,7 +81,7 @@ pub(crate) unsafe fn sift_preagg_union_part_dicts(
         let source_s = sift_pg_base::guard::opt_slice_mut(source, nu);
         let parts_s = sift_pg_base::guard::opt_slice(parts, nu);
         for p in 0..nu {
-            let d = load_part_dict(index, parts_s[p], leaf);
+            let d = load_part_dict(index, &*parts_s[p], leaf);
             if d.is_null() {
                 if !image {
                     return false;

@@ -14,7 +14,7 @@ pub(crate) fn derived_choose_base_rs(
         let mut reject = BaseReject::default();
         let pr = sift_pdl_pg_relation_get_index_predicate(index.as_ptr().cast())?;
         let predicate = pr;
-        let name = derived_base_name_ptr(index);
+        let name = derived_base_name(index);
         let tbl_am = sift_pdl_tbl_am();
         let col_am = sift_pdl_col_am();
         let indexes = if rel_am(heap.as_ptr().cast()) != tbl_am {
@@ -23,7 +23,7 @@ pub(crate) fn derived_choose_base_rs(
         } else {
             ptr::null_mut()
         };
-        let named = if !name.is_null() { derived_named_base_rs(heap, name)? } else { 0 };
+        let named = name.as_deref().map_or(Ok(0), |n| derived_named_base_rs(heap, n))?;
         let pinned = derived_partition_base_rs(named, heap)?;
         let (mut ancestor, mut ancestor_info) = (ptr::null_mut(), ptr::null_mut());
         let mut map = ptr::null_mut();
@@ -54,17 +54,15 @@ pub(crate) fn derived_choose_base_rs(
         let (mut matches, mut prefix) = (0i32, -1i32);
         if rel_am(heap.as_ptr().cast()) == tbl_am {
             cand.rel = heap.as_ptr();
-            if name.is_null() && covering(&*heap.as_ptr(), &*index.as_ptr(), &mut cand, predicate.cast(), None)? {
-                let err_p =
-                    if !ops.base_error.is_null() { call_ops_base_error(ops, heap, index, &cand)? } else { ptr::null() };
-                if err_p.is_null() {
+            if name.is_none() && covering(&*heap.as_ptr(), &*index.as_ptr(), &mut cand, predicate.cast(), None)? {
+                base_error = call_ops_base_error(ops, heap, index, &cand)?;
+                if base_error.is_none() {
                     return Ok(cand);
                 }
-                base_error = Some(cstr_to_str(err_p).to_owned());
             }
         } else {
             for oid in sift_pg_base::pg::ast::list_iter_oid(indexes.cast()) {
-                if !name.is_null() && oid != pinned && ancestor.is_null() {
+                if name.is_some() && oid != pinned && ancestor.is_null() {
                     continue;
                 }
                 let ex_m = sift_pdl_pg_list_member_oid(exclude.cast(), u64::from(oid));
@@ -89,7 +87,7 @@ pub(crate) fn derived_choose_base_rs(
                     let ub = sift_pdl_pg_compare_index_info(cand.rel.cast(), ancestor, ancestor_info, map)?;
                     ub != 0
                 };
-                let want_rej = required && !name.is_null() && oid == pinned;
+                let want_rej = required && name.is_some() && oid == pinned;
                 if anc_ok
                     && covering(
                         &*heap.as_ptr(),
@@ -99,15 +97,8 @@ pub(crate) fn derived_choose_base_rs(
                         if want_rej { Some(&mut reject) } else { None },
                     )?
                 {
-                    let why_p = if !ops.base_error.is_null() {
-                        call_ops_base_error(ops, heap, index, &cand)?
-                    } else {
-                        ptr::null()
-                    };
-                    if !why_p.is_null() {
-                        if base_error.is_none() {
-                            base_error = Some(cstr_to_str(why_p).to_owned());
-                        }
+                    if let Some(why) = call_ops_base_error(ops, heap, index, &cand)? {
+                        base_error.get_or_insert(why);
                         derived_base_close_rs(&mut cand, heap.as_ptr())?;
                         continue;
                     }
@@ -157,7 +148,7 @@ pub(crate) fn derived_choose_base_rs(
                 Some("Create a covering sift_col index or choose one with WITH (base = 'index_name')."),
             )?;
         }
-        if building && name.is_null() && matches != 0 {
+        if building && name.is_none() && matches != 0 {
             if matches == 1 {
                 ereport_pg(
                     PDL_ELEVEL_NOTICE,
@@ -189,8 +180,8 @@ pub(super) fn derived_set_options_rs(index: &sift_abi::HostRel, cmds: *const c_v
     sift_pdl_pg_update_options(index.as_ptr().cast(), cmds.cast_mut())
 }
 pub(super) fn pinned_base(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> Result<u32, SiftError> {
-    let name = derived_base_name_ptr(index);
-    if name.is_null() { Ok(0) } else { derived_named_base_rs(heap, name) }
+    let name = derived_base_name(index);
+    name.as_deref().map_or(Ok(0), |n| derived_named_base_rs(heap, n))
 }
 pub(super) fn qualified_index(oid: u32) -> Result<String, SiftError> {
     let ns = sift_pdl_pg_get_rel_namespace(u64::from(oid))?;
@@ -229,7 +220,7 @@ pub(super) fn sync_partition(
         )?;
     }
     if parent_base != 0 {
-        let name = derived_base_name_ptr(unsafe { &*index.cast::<sift_abi::HostRel>() });
+        let name = derived_base_name(unsafe { &*index.cast::<sift_abi::HostRel>() });
         let bound = if partitioned {
             derived_partition_base_rs(
                 pinned_base(unsafe { sift_pg_base::pg::held(heap.cast::<sift_abi::HostRel>()) }, unsafe {
@@ -265,7 +256,7 @@ pub(super) fn sync_partition(
         }
         let rn = sift_pdl_pg_rel_name(u64::from(base))?;
         let local = unsafe { cstr_to_str(rn as *const c_char) };
-        if name.is_null() || unsafe { cstr_to_str(name) } != local {
+        if name.as_deref().map(CStr::to_bytes) != Some(local.as_bytes()) {
             options = set_option_list(options, "base", local)?;
         }
     } else if partitioned {
@@ -307,14 +298,14 @@ pub(super) fn sync_attached(parent: &sift_abi::HostRel, child: u32, attach: bool
     let named = pinned_base(unsafe { sift_pg_base::pg::held(heap.cast::<sift_abi::HostRel>()) }, parent)?;
     let base = derived_partition_base_rs(named, unsafe { &*heap.cast::<sift_abi::HostRel>() })?;
     let refresh = derived_refresh_mode_rs(parent);
-    let pname = derived_base_name_ptr(parent);
-    if !pname.is_null() && base == 0 {
+    let pname = derived_base_name(parent);
+    if let Some(pname) = pname.filter(|_| base == 0) {
         ereport_err(
             PDL_ERR_INVALID_OBJ_DEF,
             &format!(
                 "derived index \"{}\" must bind to a local base index \"{}\"",
                 rel_name(parent.as_ptr().cast()),
-                unsafe { cstr_to_str(pname) }
+                pname.to_string_lossy()
             ),
             None,
             None,
@@ -325,10 +316,7 @@ pub(super) fn sync_attached(parent: &sift_abi::HostRel, child: u32, attach: bool
 }
 pub(super) fn derived_localize_base_rs(index: &sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe {
-        let name = derived_base_name_ptr(index);
-        if name.is_null() {
-            return Ok(());
-        }
+        let Some(name) = derived_base_name(index) else { return Ok(()) };
         let heap =
             sift_pdl_pg_table_open(u64::from(rel_indrelid(index.as_ptr().cast())), PDL_NO_LOCK, u64::from(true))?;
         let base = if rel_kind(index.as_ptr().cast()) == PDL_RELKIND_PART_INDEX {
@@ -345,7 +333,7 @@ pub(super) fn derived_localize_base_rs(index: &sift_abi::HostRel) -> Result<(), 
         if base != 0 {
             let rn = sift_pdl_pg_rel_name(u64::from(base))?;
             let local = cstr_to_str(rn as *const c_char);
-            if !local.is_empty() && cstr_to_str(name) != local {
+            if !local.is_empty() && name.as_bytes() != local.as_bytes() {
                 let opts = set_option_list(ptr::null_mut(), "base", local)?;
                 derived_set_options_rs(index, opts)?;
             }

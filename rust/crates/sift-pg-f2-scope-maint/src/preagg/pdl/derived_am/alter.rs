@@ -12,13 +12,7 @@ pub unsafe extern "C" fn sift_derived_check_base_alter(heap: *mut sift_abi::Host
             let why_str: Option<String> = if cand.rel.is_null() {
                 Some("the new base definition no longer covers the derived index".to_owned())
             } else if !ops.base_error.is_null() {
-                let p = call_ops_base_error(
-                    ops,
-                    unsafe { &*heap },
-                    unsafe { &*derived.cast::<sift_abi::HostRel>() },
-                    &cand,
-                )?;
-                if p.is_null() { None } else { Some(unsafe { cstr_to_str(p) }.to_owned()) }
+                call_ops_base_error(ops, unsafe { &*heap }, unsafe { &*derived.cast::<sift_abi::HostRel>() }, &cand)?
             } else if ops.prepare.is_some() {
                 if call_ops_prepare(
                     ops,
@@ -27,7 +21,7 @@ pub unsafe extern "C" fn sift_derived_check_base_alter(heap: *mut sift_abi::Host
                     &cand,
                     false,
                 )?
-                .is_null()
+                .is_none()
                 {
                     Some("the new base definition does not satisfy the derived index requirements".to_owned())
                 } else {

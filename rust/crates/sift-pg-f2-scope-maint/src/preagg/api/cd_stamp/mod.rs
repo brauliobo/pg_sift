@@ -57,7 +57,14 @@ pub unsafe extern "C" fn sift_preagg_cd_granule_digest(
     inputs: *const sift_abi::PgBitmapset,
     store: *const SiftF2Store,
 ) -> CdDigest {
-    unsafe { super::exec_read::cd_granule_digest_exec(gm.cast(), att_bloom, inputs, store.cast()) }
+    unsafe {
+        super::exec_read::cd_granule_digest_exec(
+            gm.cast(),
+            att_bloom,
+            inputs.as_ref(),
+            store.cast::<super::abi::CF2Store>().as_ref(),
+        )
+    }
 }
 
 /// The changed columns of a part of a base, as the summaries of an index see them.
@@ -213,7 +220,7 @@ pub unsafe extern "C" fn sift_preagg_cd_prior_granule(
 }
 pub(crate) unsafe fn read_derived_part_section(
     index: &HostRel,
-    rec: *const SiftDerivedRecord,
+    rec: &SiftDerivedRecord,
     tag: u16,
     len_out: &mut u64,
 ) -> (*mut CSiftPart, *mut c_void) {

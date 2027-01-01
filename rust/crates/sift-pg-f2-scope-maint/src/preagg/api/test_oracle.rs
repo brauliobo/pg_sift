@@ -1,14 +1,3 @@
-use crate::f2::preagg::common::host_alloc_array;
-use crate::f2::preagg::common::sift_dv_read;
-use crate::f2::preagg::pdl::test_sql::{sift_host_test_nan_add, sift_pag_date_month_rs};
-#[inline]
-unsafe fn sift_part_open(rel: *mut sift_abi::HostRel, blk: u32, gen_val: u64, pid: u32) -> *mut CPart {
-    unsafe { (crate::host::sift_part_open(rel, blk, gen_val, pid)).cast() }
-}
-#[inline]
-unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, p: *const CPart) -> *mut u16 {
-    unsafe { crate::host::f2t_dir_rows(&*rel, p.cast()) }
-}
 use super::super::delta::SiftPreaggReadsC;
 use super::abi::{CDv, CGranuleView, CPart, CStrCell};
 use super::delta_merge::sift_preagg_v2_subtract;
@@ -18,11 +7,14 @@ use crate::f2::consts::{
     SIFT_PM_HAS_NINF, SIFT_PM_HAS_NONNAN, SIFT_PM_HAS_PINF,
 };
 use crate::f2::consts::{SIFT_PAG_DIST_LIST_MAX, SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_DEAD_PCT};
+use crate::f2::preagg::common::host_alloc_array;
+use crate::f2::preagg::common::sift_dv_read;
 use crate::f2::preagg::common::{
     SIFT_DICT_KIND_STR, SIFT_PAG_NBINS, SIFT_PDIM_MONTH, SIFT_PMEAS_F4, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
     SIFT_PREAGG_MAX_MEAS,
 };
 use crate::f2::preagg::part::excl_union_u16 as sift_excl_union_u16;
+use crate::f2::preagg::pdl::test_sql::{sift_host_test_nan_add, sift_pag_date_month_rs};
 use crate::host::{host_alloc_bytes, sift_dv_granule, sift_granule_part_dict};
 use crate::preagg::api::am::sift_preagg_dist_values;
 use crate::shared::{
@@ -92,36 +84,8 @@ struct OracleCols {
     distnull: [*mut bool; SIFT_PREAGG_MAX_DIST],
 }
 use super::exec_read::sift_granule_open_part;
-#[inline]
-unsafe fn sift_granule_nonnull_rows(v: *const CGranuleView, col: c_int, out: *mut u16, cap: u16) -> u16 {
-    unsafe { crate::host::sift_granule_nonnull_rows(v.cast(), col, out, cap) }
-}
-#[inline]
-unsafe fn sift_part_read_nonnull_rows(
-    rel: *mut sift_abi::HostRel,
-    p: *const CPart,
-    gd: *const CSiftGranuleDesc,
-    col: c_int,
-    out: *mut u16,
-    cap: u16,
-) -> u16 {
-    unsafe { crate::host::sift_part_read_nonnull_rows(rel.cast(), p.cast(), gd.cast(), col, out, cap) }
-}
 use crate::f2::preagg::common::sift_part_granule_dir;
-#[inline]
-unsafe fn sift_part_read_granule(
-    rel: *mut sift_abi::HostRel,
-    part: *const CPart,
-    g: u32,
-    gd: *mut CSiftGranuleDesc,
-) -> *mut c_char {
-    unsafe { crate::f2::preagg::common::sift_part_read_granule(rel.cast(), part.cast(), g, gd.cast()) }
-}
 use crate::f2::preagg::common::{sift_granule_chunk_len, sift_granule_f8, sift_granule_ints};
-#[inline]
-unsafe fn sift_granule_strs(v: *const CGranuleView, leaf: c_int, out: *mut CStrCell) {
-    unsafe { crate::f2::preagg::common::sift_granule_strs(v, leaf, out.cast()) }
-}
 #[inline]
 pub(super) fn all_reads() -> SiftPreaggReadsC {
     SiftPreaggReadsC {
@@ -178,7 +142,7 @@ unsafe fn dict_code(pd: &SiftPartDictC, p: *const c_char, len: u32) -> i64 {
     }
 }
 unsafe fn oracle_ints(
-    v: *const CGranuleView,
+    v: &CGranuleView,
     leaf: c_int,
     is_dict: bool,
     nr: c_int,
@@ -195,7 +159,7 @@ unsafe fn oracle_ints(
         } else {
             let sc = host_alloc_array::<CStrCell>(cn, true);
             let pd = sift_granule_part_dict(v, leaf, SIFT_DICT_KIND_STR as i32).cast::<SiftPartDictC>();
-            sift_granule_strs(v, leaf, sc);
+            crate::f2::preagg::common::sift_granule_strs(v, leaf, sc.cast());
             for (r, cell) in sift_pg_base::guard::opt_slice(sc, n.max(0) as usize).iter().enumerate() {
                 *(*isnull).add(r) = cell.isnull;
                 *(*out).add(r) = if cell.isnull { 0 } else { dict_code(&*(pd), cell.p, cell.len) };
@@ -203,7 +167,7 @@ unsafe fn oracle_ints(
         }
     }
 }
-unsafe fn oracle_read(cd: &SiftPreaggCubeDesc, v: *const CGranuleView, oc: &mut OracleCols) {
+unsafe fn oracle_read(cd: &SiftPreaggCubeDesc, v: &CGranuleView, oc: &mut OracleCols) {
     unsafe {
         let nr = oc.nr;
         for d in 0..usize::from(cd.ndims) {
@@ -393,9 +357,9 @@ fn meas_matches(pm: &SiftPreaggMeasure, o: &OMeas, is_float: bool) -> bool {
 }
 unsafe fn dist_matches(
     rel: &sift_abi::HostRel,
-    pp: *const CPreaggPart,
+    pp: &CPreaggPart,
     cd: &SiftPreaggCubeDesc,
-    gh: *const SiftPreaggGroupHdr,
+    gh: &SiftPreaggGroupHdr,
     o: &OGrp,
     d: usize,
 ) -> bool {
@@ -444,7 +408,7 @@ unsafe fn dist_matches(
 }
 pub unsafe fn sift_rs_test_preagg_cube_diff(
     rel: &sift_abi::HostRel,
-    pp: *const CPreaggPart,
+    pp: &CPreaggPart,
     k: c_int,
     gran: &CPreaggGran,
     v: &CGranuleView,
@@ -492,7 +456,7 @@ pub unsafe fn sift_rs_test_preagg_cube_diff(
             }
             if excluded.is_null() {
                 for d in 0..usize::from(cd.ndistinct) {
-                    if !dist_matches(rel, pp, cd, gh, &*found, d) {
+                    if !dist_matches(rel, pp, cd, &*gh, &*found, d) {
                         bad += 1;
                     }
                 }
@@ -510,7 +474,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_check_part(
     unsafe {
         let pd = &*pd;
         let t = &mut *arg;
-        let p = sift_part_open(rel, pd.header_blk, pd.part_gen, part_id as u32);
+        let p = (crate::host::sift_part_open(rel, pd.header_blk, pd.part_gen, part_id as u32)).cast::<CPart>();
         let pp = sift_preagg_part_open(rel, p.cast());
         t.parts += 1;
         if pp.is_null() {
@@ -523,8 +487,8 @@ pub unsafe extern "C" fn sift_rs_test_preagg_check_part(
         t.cubes += c_int::from((*pp).hdr.ncubes);
         for g in 0..(*p).hdr().ngranules {
             let mut gd = CSiftGranuleDesc::default();
-            let rec = sift_part_read_granule(rel, p, g, &mut gd);
-            let v = sift_granule_open_part(rel, p, rec, gd.data_len, &gd);
+            let rec = crate::host::sift_part_read_granule(rel, p.cast(), g, (&raw mut gd).cast());
+            let v = sift_granule_open_part(<*mut sift_abi::HostRel>::as_ref(rel), p, rec, gd.data_len, &gd);
             t.granules += 1;
             for k in 0..c_int::from((*pp).hdr.ncubes) {
                 let mut gran = CPreaggGran::default();
@@ -536,7 +500,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_check_part(
                         t.mismatched += 1;
                     }
                 } else if ((*pp).cube[k as usize].flags & SIFT_PCUBE_ELEMENTS) == 0
-                    && sift_rs_test_preagg_cube_diff(&*rel, pp, k, &gran, &v, ptr::null()) > 0
+                    && sift_rs_test_preagg_cube_diff(&*rel, &*pp, k, &gran, &v, ptr::null()) > 0
                 {
                     t.mismatched += 1;
                 }
@@ -544,11 +508,11 @@ pub unsafe extern "C" fn sift_rs_test_preagg_check_part(
         }
     }
 }
-fn dim_cube(pp: *const CPreaggPart, dim: c_int) -> c_int {
-    if pp.is_null() {
+fn dim_cube(pp: Option<&CPreaggPart>, dim: c_int) -> c_int {
+    let Some(pp) = pp else {
         return -1;
-    }
-    unsafe {
+    };
+    {
         let pp = &*pp;
         for k in 0..usize::from(pp.hdr.ncubes) {
             let c = &pp.cube[k];
@@ -582,9 +546,9 @@ pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
     unsafe {
         let pd_ref = &*pd;
         let a = &mut *arg;
-        let p = sift_part_open(rel, pd_ref.header_blk, pd_ref.part_gen, part_id as u32);
+        let p = (crate::host::sift_part_open(rel, pd_ref.header_blk, pd_ref.part_gen, part_id as u32)).cast::<CPart>();
         let dv = if pd_ref.dv_blk != INVALID_BLOCK_NUMBER {
-            sift_dv_read(rel, pd, part_id as u32, f2t_dir_rows(rel, p))
+            sift_dv_read(rel, pd, part_id as u32, crate::host::f2t_dir_rows(&*rel, p.cast()))
         } else {
             ptr::null_mut()
         };
@@ -593,10 +557,10 @@ pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
         if !pp.is_null() {
             for g in 0..(*p).hdr().ngranules {
                 let mut gd = CSiftGranuleDesc::default();
-                let rec = sift_part_read_granule(rel, p, g, &mut gd);
-                let v = sift_granule_open_part(rel, p, rec, gd.data_len, &gd);
+                let rec = crate::host::sift_part_read_granule(rel, p.cast(), g, (&raw mut gd).cast());
+                let v = sift_granule_open_part(<*mut sift_abi::HostRel>::as_ref(rel), p, rec, gd.data_len, &gd);
                 let rows = dead_rows(dv.as_ref(), g);
-                let k = dim_cube(pp, a.dim);
+                let k = dim_cube(pp.as_ref(), a.dim);
                 let t = &mut a.tally;
                 t.granules += 1;
                 if rows.is_empty() || k < 0 {
@@ -622,7 +586,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
                 t.corrected += 1;
                 let dead = host_alloc_bytes(usize::from(gd.nrows).max(1), true).cast::<bool>();
                 mark_dead(sift_pg_base::guard::opt_slice_mut(dead, usize::from(gd.nrows)), rows);
-                if sift_rs_test_preagg_cube_diff(&*rel, pp, k, &gran, &v, dead) > 0 {
+                if sift_rs_test_preagg_cube_diff(&*rel, &*pp, k, &gran, &v, dead) > 0 {
                     t.mismatched += 1;
                 }
             }
@@ -639,10 +603,10 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
     unsafe {
         let pd_ref = &*pd;
         let a = &mut *arg;
-        let p = sift_part_open(rel, pd_ref.header_blk, pd_ref.part_gen, part_id as u32);
-        let dir = sift_part_granule_dir(rel, p.cast());
+        let p = (crate::host::sift_part_open(rel, pd_ref.header_blk, pd_ref.part_gen, part_id as u32)).cast::<CPart>();
+        let dir = sift_part_granule_dir(&*rel, &*p.cast());
         let dv = if pd_ref.dv_blk != INVALID_BLOCK_NUMBER {
-            sift_dv_read(rel, pd, part_id as u32, f2t_dir_rows(rel, p))
+            sift_dv_read(rel, pd, part_id as u32, crate::host::f2t_dir_rows(&*rel, p.cast()))
         } else {
             ptr::null_mut()
         };
@@ -654,16 +618,24 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
         for g in 0..(*p).hdr().ngranules {
             let cap = SIFT_PREAGG_SPARSE_PRED_MAX;
             let mut gd = CSiftGranuleDesc::default();
-            let rec = sift_part_read_granule(rel, p, g, &mut gd);
-            let v = sift_granule_open_part(rel, p, rec, gd.data_len, &gd);
+            let rec = crate::host::sift_part_read_granule(rel, p.cast(), g, (&raw mut gd).cast());
+            let v = sift_granule_open_part(<*mut sift_abi::HostRel>::as_ref(rel), p, rec, gd.data_len, &gd);
             let rows = dead_rows(dv.as_ref(), g);
-            let k = dim_cube(pp, a.dim);
+            let k = dim_cube(pp.as_ref(), a.dim);
             let nr = c_int::from(gd.nrows);
             let nd = rows.len() as i32;
             let all = host_alloc_bytes((nr.max(1) as usize) * size_of::<u16>(), false).cast::<u16>();
             let un = host_alloc_bytes(((nr + 1) as usize) * size_of::<u16>(), false).cast::<u16>();
-            let nall = sift_granule_nonnull_rows(&v, a.nullcol, all, nr as u16);
-            let nlim = sift_part_read_nonnull_rows(rel, p, dir.add(g as usize), a.nullcol, un, cap);
+            let nall =
+                crate::host::sift_granule_nonnull_rows(core::ptr::from_ref(&v).cast(), a.nullcol, all, nr as u16);
+            let nlim = crate::host::sift_part_read_nonnull_rows(
+                rel,
+                p.cast(),
+                (dir.add(g as usize)).cast(),
+                a.nullcol,
+                un,
+                cap,
+            );
             let t = &mut a.tally;
             t.granules += 1;
             if nlim != nall.min(cap + 1) {
@@ -697,7 +669,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
             let naive_ok = (nd == 0
                 || sift_preagg_v2_subtract(cd, &mut gran2, (&raw const v), rows.as_ptr(), nd as u16, &reads))
                 && sift_preagg_v2_subtract(cd, &mut gran2, (&raw const v), all, nall, &reads)
-                && sift_rs_test_preagg_cube_diff(&*rel, pp, k, &gran2, &v, excluded) == 0;
+                && sift_rs_test_preagg_cube_diff(&*rel, &*pp, k, &gran2, &v, excluded) == 0;
             if !naive_ok {
                 t.naive_mismatched += 1;
             }
@@ -710,7 +682,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
                 continue;
             }
             t.corrected += 1;
-            if sift_rs_test_preagg_cube_diff(&*rel, pp, k, &gran, &v, excluded) > 0 {
+            if sift_rs_test_preagg_cube_diff(&*rel, &*pp, k, &gran, &v, excluded) > 0 {
                 t.mismatched += 1;
             }
         }

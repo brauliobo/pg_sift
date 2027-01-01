@@ -79,7 +79,7 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
                     };
                     let src = sift_derived_source_part(
                         base_rel.cast::<sift_abi::HostRel>().as_ref(),
-                        plan.cast(),
+                        &*plan.cast(),
                         i,
                         core::ptr::from_ref(part).cast(),
                         bloom,
@@ -143,53 +143,19 @@ pub(crate) unsafe fn sift_host_derived_plan_hydrate(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_scope_snapshot_end(build: *mut SiftDerivedBuild<'_>) {
+pub(crate) unsafe fn sift_host_derived_scope_snapshot_end(build: &SiftDerivedBuild<'_>) {
     unsafe {
-        let m = (*build).mem.as_ptr();
+        let m = build.mem.as_ptr();
         if !m.is_null() {
             sift_mem_end(m);
         }
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_scope_delta_only(
-    base_rel: Option<&sift_abi::HostRel>,
-    index: &sift_abi::HostRel,
-    prev: &SiftDerivedLedger,
-    plan: *const sift_pg_sys::pg::Plan,
-) -> bool {
-    unsafe {
-        crate::f2::scope::store::am_rt::sift_scope_am_delta_only(
-            base_rel,
-            index,
-            &*core::ptr::from_ref(prev).cast(),
-            &*plan.cast(),
-        )
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_host_derived_scope_pre_publish(
-    heap: &sift_abi::HostRel,
-    index: &sift_abi::HostRel,
-    base: *const u8,
-    build: *mut c_void,
-    superseded_out: &mut SiftPartDesc,
-) -> bool {
-    unsafe {
-        crate::f2::scope::store::am_rt::sift_scope_am_replay_lineage(
-            heap,
-            index,
-            &*base.cast(),
-            build.cast(),
-            superseded_out,
-        )
-    }
-}
-#[inline]
 pub(crate) unsafe fn sift_host_derived_scope_post_publish(
     index: &sift_abi::HostRel,
     superseded: &SiftPartDesc,
-    build: *const SiftDerivedBuild<'_>,
+    build: &SiftDerivedBuild<'_>,
 ) {
     unsafe {
         if let Some(root) = (*build).ledger.records.first() {
@@ -200,7 +166,7 @@ pub(crate) unsafe fn sift_host_derived_scope_post_publish(
 #[inline]
 pub(crate) unsafe fn sift_host_derived_scope_needs_repack(
     index: &sift_abi::HostRel,
-    build: *const SiftDerivedBuild<'_>,
+    build: &SiftDerivedBuild<'_>,
 ) -> bool {
     unsafe {
         (*build)
@@ -223,16 +189,12 @@ pub(crate) fn sift_host_derived_backpressure(index: &sift_abi::HostRel) -> bool 
     false
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_max_transform_seq(base_rel: *mut sift_abi::HostRel, ver: u64) -> u64 {
-    unsafe { sift_transform_max_seq_at_version(&*base_rel, ver) }
-}
-#[inline]
 pub(crate) fn sift_host_derived_pub_can_write(cost: u64) -> bool {
     sift_maint_step_can_write_est(sift_f2_step_budget(), cost, true)
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_progress_phase(name: *const c_char, total: u64) {
-    unsafe { sift_progress_build_phase(name, total) }
+pub(crate) unsafe fn sift_host_derived_progress_phase(name: &core::ffi::CStr, total: u64) {
+    unsafe { sift_progress_build_phase(name.as_ptr(), total) }
 }
 #[inline]
 pub(crate) fn sift_host_derived_stat_add_rescanned(rows: u64) {

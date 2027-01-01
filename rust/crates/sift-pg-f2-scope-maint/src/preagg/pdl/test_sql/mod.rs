@@ -71,16 +71,16 @@ pub(super) fn result_row_op(
 pub(super) fn result_row(fcinfo: *mut sift_abi::HostCallInfo, vals: &[u64], nulls: &[bool]) -> Result<u64, SiftError> {
     result_row_op(fcinfo, 1, vals, nulls)
 }
-pub(super) fn return_i64_row_rs(fcinfo: *mut sift_abi::HostCallInfo, vals: &[i64]) -> Result<u64, SiftError> {
+pub(super) fn return_i64_row_rs(fcinfo: &sift_abi::HostCallInfo, vals: &[i64]) -> Result<u64, SiftError> {
     let mut dvals = [0u64; 16];
     let nulls = [false; 16];
     for (i, &v) in vals.iter().enumerate() {
         dvals[i] = v as u64;
     }
-    result_row_op(fcinfo, 2, &dvals, &nulls)
+    result_row_op(fcinfo.as_ptr(), 2, &dvals, &nulls)
 }
 pub(super) fn return_stats_ptrs(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: &sift_abi::HostCallInfo,
     ptrs: &[*mut i64],
     reset: bool,
 ) -> Result<u64, SiftError> {
@@ -96,13 +96,13 @@ pub(super) fn return_stats_ptrs(
     }
 }
 pub(super) fn f2t_open_index_rs(
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: &sift_abi::HostCallInfo,
     lock: u64,
 ) -> Result<*mut sift_abi::HostRel, SiftError> {
-    sift_pdl_pg_f2t_open_index(fcinfo.cast(), lock)
+    sift_pdl_pg_f2t_open_index(fcinfo.as_ptr().cast(), lock)
 }
-pub(super) fn f2t_srf_begin_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<*mut c_void, SiftError> {
-    let a = sift_pdl_pg_f2t_srf_begin(fcinfo.cast())?;
+pub(super) fn f2t_srf_begin_rs(fcinfo: &sift_abi::HostCallInfo) -> Result<*mut c_void, SiftError> {
+    let a = sift_pdl_pg_f2t_srf_begin(fcinfo.as_ptr().cast())?;
     Ok((a as *mut u8).cast())
 }
 pub(super) fn f2t_srf_put_rs(
@@ -114,10 +114,10 @@ pub(super) fn f2t_srf_put_rs(
 }
 pub(super) fn f2t_find_parts_rs(
     rel: &sift_abi::HostRel,
-    fcinfo: *mut sift_abi::HostCallInfo,
+    fcinfo: &sift_abi::HostCallInfo,
     entry: &mut [u8; 192],
 ) -> Result<(*mut crate::shared::SiftPartDesc, i32), SiftError> {
-    let a = sift_pdl_pg_f2t_find_parts(1, 2, fcinfo.cast(), rel.as_ptr().cast(), entry.as_mut_ptr().cast())?;
+    let a = sift_pdl_pg_f2t_find_parts(1, 2, fcinfo.as_ptr().cast(), rel.as_ptr().cast(), entry.as_mut_ptr().cast())?;
     Ok((a.1.cast(), a.0 as i32))
 }
 pub(super) fn read_derived_state(

@@ -2,8 +2,8 @@ use crate::f2::preagg::api::abi::{CColSchema, CListLookupSource};
 use crate::f2::preagg::common::f2c_phase_visit;
 use crate::f2::preagg::derived::abi::SiftConnStamp;
 use crate::f2::preagg::lookup::cache::{
-    sift_derived_cache_close, sift_derived_lookup_cache_init, sift_rs_lookup_cache_reset_cb,
-    sift_rs_lookup_entity_cache_erase, sift_rs_lookup_entity_cache_put, sift_rs_lookup_str_intern,
+    sift_derived_cache_close, sift_rs_lookup_cache_reset_cb, sift_rs_lookup_entity_cache_erase,
+    sift_rs_lookup_entity_cache_put, sift_rs_lookup_str_intern,
 };
 use crate::f2::preagg::lookup::deps::{SiftDerivedListHdr, SiftDerivedListPart, sift_lookup_spec_sig};
 use crate::f2::preagg::lookup::orch::{CDerivedListCache, CLookupDirtyView, sift_host_lookup_begin_open};
@@ -85,20 +85,20 @@ pub(crate) fn cache_ptrs(c: *const c_void) -> [*mut c_void; 11] {
 pub(crate) fn derived_str_intern_datum_rs(
     c: *mut sift_abi::HostLookupCache,
     value: u64,
-    fallback_cx: *mut sift_abi::HostMemCtx,
+    fallback_cx: Option<&sift_abi::HostMemCtx>,
     budget: usize,
 ) -> Result<*const c_void, SiftError> {
     let sz = sift_pdl_pg_toast_raw_datum_size(value)?;
     let len = (sz as u32).saturating_sub(4);
     let str_sz = 8usize + (len as usize) + 1;
-    if (len as usize) + 4 > DERIVED_DICT_BYTES || (fallback_cx.is_null() && str_sz > STR_POOL_BYTES) {
+    if (len as usize) + 4 > DERIVED_DICT_BYTES || (fallback_cx.is_none() && str_sz > STR_POOL_BYTES) {
         return Ok(ptr::null());
     }
     let dt = sift_pdl_pg_datum_get_text_pp(value)?;
     let t = dt.0;
     let data = dt.1.cast::<c_char>();
     let copied = dt.3 != 0;
-    let s = unsafe { sift_rs_lookup_str_intern(c, data, len, fallback_cx, budget) };
+    let s = unsafe { sift_rs_lookup_str_intern(&*c.cast(), data, len, fallback_cx, budget) };
     if copied {
         pfree_pg(t)?;
     }
@@ -267,7 +267,7 @@ pub(super) fn scan_entity_fallback(c: &mut CDerivedListCache) -> Result<bool, Si
         let attr = if aa.1 != 0 {
             ENTITY_ATTR_NULL
         } else {
-            derived_str_intern_datum_rs(c_ptr.cast(), aa.0, c.entity_wide_cx, DERIVED_DICT_BYTES)?
+            derived_str_intern_datum_rs(c_ptr.cast(), aa.0, unsafe { c.entity_wide_cx.as_ref() }, DERIVED_DICT_BYTES)?
         };
         if attr.is_null() {
             ok = false;
@@ -354,8 +354,9 @@ pub(super) fn take_stamps(
     }
     Ok(PDL_CONN_OK)
 }
-pub(super) fn where_attrs_mask(qual: *mut sift_abi::PgList) -> Result<u64, SiftError> {
-    let attnos = sift_pdl_pg_pull_varattnos(qual.cast(), ptr::null_mut())?;
+pub(super) fn where_attrs_mask(qual: Option<&sift_abi::PgList>) -> Result<u64, SiftError> {
+    let attnos =
+        sift_pdl_pg_pull_varattnos(qual.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(), ptr::null_mut())?;
     let mut mask = 0u64;
     for x in unsafe { sift_pg_base::pg::ast::bms_iter(attnos.cast()) } {
         let col = x + PDL_FIRST_LOW_ATTNO;
@@ -373,7 +374,7 @@ pub(super) fn lookup_attrs_mask(
     index: Option<&sift_abi::HostRel>,
     lookup_heap: Option<&sift_abi::HostRel>,
     where_str: *const c_char,
-    where_qual: *mut sift_abi::PgList,
+    where_qual: Option<&sift_abi::PgList>,
 ) -> Result<u64, SiftError> {
     f2c_phase_visit(159);
     let mut lookup = {
@@ -386,8 +387,8 @@ pub(super) fn lookup_attrs_mask(
             h.out_attnum[1],
         )
     };
-    if !where_qual.is_null() {
-        lookup |= where_attrs_mask(where_qual.cast())?;
+    if where_qual.is_some() {
+        lookup |= where_attrs_mask(where_qual)?;
     } else if h.where_str_len != 0 || !where_str.is_null() {
         if !where_str.is_null() && !index.is_none() && !lookup_heap.is_none() {
             let cur = sift_pdl_current_context();
@@ -402,7 +403,7 @@ pub(super) fn lookup_attrs_mask(
             );
             match res {
                 Ok(true) => {
-                    lookup |= where_attrs_mask(qual.cast())?;
+                    lookup |= where_attrs_mask(unsafe { qual.cast::<sift_abi::PgList>().as_ref() })?;
                 }
                 Ok(false) => {
                     lookup = u64::MAX;
@@ -421,10 +422,10 @@ pub(super) fn lookup_attrs_mask(
     }
     Ok(lookup)
 }
-pub(super) fn rel_loc_eq(loc: [u32; 3], rel: *const sift_abi::HostRel) -> bool {
-    loc[0] == sift_pdl_tablespace(rel.cast())
-        && loc[1] == sift_pdl_database(rel.cast())
-        && loc[2] == sift_pdl_rel_number(rel.cast())
+pub(super) fn rel_loc_eq(loc: [u32; 3], rel: &sift_abi::HostRel) -> bool {
+    loc[0] == sift_pdl_tablespace(rel.as_ptr().cast())
+        && loc[1] == sift_pdl_database(rel.as_ptr().cast())
+        && loc[2] == sift_pdl_rel_number(rel.as_ptr().cast())
 }
 pub(super) fn unchanged_rel(
     heap_oid: u32,
@@ -450,8 +451,8 @@ pub(super) fn unchanged_rel(
         if !heap.is_null() { sift_pdl_pg_try_index_open(u64::from(jrnl_oid), PDL_NO_LOCK)? } else { ptr::null_mut() };
     let rls = sift_pdl_pg_agg_relid_has_rls(u64::from(heap_oid))?;
     let mut ok = !journal.is_null()
-        && rel_loc_eq(heap_loc, heap.cast())
-        && rel_loc_eq(jrnl_loc, journal.cast())
+        && rel_loc_eq(heap_loc, unsafe { &*heap.cast::<sift_abi::HostRel>() })
+        && rel_loc_eq(jrnl_loc, unsafe { &*journal.cast::<sift_abi::HostRel>() })
         && rls == 0
         && list_lookup_journal_rs(unsafe { &*journal.cast::<sift_abi::HostRel>() }, heap_oid)?;
     if ok && let Some(stamp) = stamp {
@@ -464,7 +465,7 @@ pub(super) fn unchanged_rel(
                     unsafe { dlp.source.cast::<sift_abi::HostRel>().as_ref() },
                     unsafe { heap.cast::<sift_abi::HostRel>().as_ref() },
                     dlp.where_str,
-                    ptr::null_mut(),
+                    None,
                 )?
             } else {
                 attrs

@@ -324,7 +324,7 @@ impl<'a> CubeBuilder<'a> {
             if maps_codes {
                 let cx = McxtRef::from_raw(ptr::null_mut());
                 let stored = cx.alloc_zeroed_slice(spec.plan.ncols as usize)?;
-                if !load_dicts(&*index, part, local, Cell::from_mut(&mut *stored).as_slice_of_cells())? {
+                if !load_dicts(&*index, &*part, local.as_ref(), Cell::from_mut(&mut *stored).as_slice_of_cells())? {
                     return Ok(None);
                 }
                 dicts = Some(&*stored);
@@ -413,8 +413,13 @@ impl<'a> CubeBuilder<'a> {
             prior.lookup_current = sift_derived_list_stamps_current(verdict.cast(), list, view.snapshot());
             if !prior.lookup_current {
                 let source = ptr::from_ref(&spec.lookup).cast();
-                prior.lookup_stale =
-                    sift_derived_list_stale_slots(source, spec.plan.ncols, view.as_ptr(), &*list, verdict.cast());
+                prior.lookup_stale = sift_derived_list_stale_slots(
+                    source,
+                    spec.plan.ncols,
+                    view.as_ptr().as_mut(),
+                    &*list,
+                    verdict.cast(),
+                );
             }
         }
         true
@@ -440,8 +445,15 @@ impl<'a> CubeBuilder<'a> {
             let part = open_payload(self.job.index, &record.part)?;
             let first = if own_deletes { record.granule - record.slice_offset() } else { 0 };
             let images = StoredImages { record: &record, part, deletes: self.stored_deletes(&record, part), first };
-            let covers = images_cover(&*index, images, input, self.job.spec, (*input.predicate).attrs, start..covered)?;
-            Ok((covers && load_dicts(sift_pg_base::pg::held(index), part, input.local_dicts, self.dicts)?)
+            let covers = images_cover(
+                &*index,
+                images,
+                input,
+                self.job.spec,
+                <*const sift_abi::PgBitmapset>::as_ref((*input.predicate).attrs),
+                start..covered,
+            )?;
+            Ok((covers && load_dicts(sift_pg_base::pg::held(index), &*part, input.local_dicts.as_ref(), self.dicts)?)
                 .then_some(covered))
         }
     }
@@ -450,12 +462,12 @@ impl<'a> CubeBuilder<'a> {
 /// Loads the dictionaries of `leaves` from a stored payload. Returns `false` if it lacks one.
 unsafe fn load_dicts(
     index: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    leaves: *const sift_abi::PgBitmapset,
+    part: &sift_pg_col::host::types::CSiftPart,
+    leaves: Option<&sift_abi::PgBitmapset>,
     dicts: &[Cell<*const SiftDictEnc>],
 ) -> Result<bool, SiftError> {
     // SAFETY: the caller has the part open.
-    for leaf in unsafe { bms_iter(leaves.cast()) } {
+    for leaf in unsafe { bms_iter(leaves.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()).cast()) } {
         // SAFETY: as above.
         let dict = unsafe { part_dictionary(index, part, leaf) }?;
         dicts[leaf as usize].set(dict);

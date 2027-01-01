@@ -12,7 +12,7 @@ use crate::preagg::api::am::sift_preagg_certified_lookup_current;
 use crate::preagg::api::cd_stamp::stale_granules;
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
 use crate::preagg::derived::epochs::SiftDerivedEpoch;
-use core::ffi::c_void;
+
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
@@ -103,7 +103,7 @@ impl<'a> SourceCheck<'a> {
             derived_epochs_sufficient(
                 self.index.as_ptr().cast::<sift_abi::HostRel>().as_ref(),
                 self.ops,
-                ptr::null(),
+                None,
                 self.ledger,
             )
         })?)
@@ -163,11 +163,11 @@ impl<'a> SourceCheck<'a> {
 /// Whether the epochs of a ledger alone say that the index is current.
 ///
 /// # Safety
-/// The relation is open, and what the records point to is valid. `meta` is its metapage or null.
+/// The relation is open, and what the records point to is valid. `meta` is its metapage when present.
 pub(crate) unsafe fn derived_epochs_sufficient(
     index: Option<&HostRel>,
     ops: &CDerivedOps,
-    meta: *const c_void,
+    meta: Option<&crate::preagg::api::abi::CColMetaPageData>,
     ledger: &SiftDerivedLedger,
 ) -> bool {
     // SAFETY: the caller upholds the same contract.

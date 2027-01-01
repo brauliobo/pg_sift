@@ -6,7 +6,7 @@ use crate::f2::preagg::derived::demand::{
 };
 use crate::f2::preagg::derived_maint_api::maint_step::sift_derived_needs_refresh;
 use crate::preagg::pdl::derived_am::{
-    call_ops_base_error, call_ops_covers, derived_base_name_ptr, derived_ops_rs, derived_refresh_mode_rs,
+    call_ops_base_error, call_ops_covers, derived_base_name, derived_ops_rs, derived_refresh_mode_rs,
     derived_request_rs,
 };
 use crate::preagg::pdl::lookup_ddl::list_lookup_option_ptr;
@@ -101,8 +101,8 @@ pub(super) fn required_columns(
     }
     Ok(out)
 }
-pub(super) fn index_ident_str(rel: *mut sift_abi::HostRel) -> Result<String, SiftError> {
-    let a = sift_pdl_pg_index_ident(rel.cast())?;
+pub(super) fn index_ident_str(rel: Option<&sift_abi::HostRel>) -> Result<String, SiftError> {
+    let a = sift_pdl_pg_index_ident(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast())?;
     Ok(unsafe { cstr_to_str(a) }.to_owned())
 }
 pub(super) fn covering(
@@ -122,7 +122,7 @@ pub(super) fn covering(
                 r.msg = Some(format!("base index \"{bname}\" is not valid"));
                 r.hint = Some(format!(
                     "REINDEX INDEX {} rebuilds it before binding a derived index.",
-                    index_ident_str(base.rel)?
+                    index_ident_str(<*mut sift_abi::HostRel>::as_ref(base.rel))?
                 ));
             }
             return Ok(false);
@@ -141,7 +141,10 @@ pub(super) fn covering(
                 r.code = PDL_ERR_OBJ_NOT_IN_STATE;
                 r.msg = Some(format!("base index \"{bname}\" is quarantined"));
                 r.detail = reason;
-                r.hint = Some(format!("REINDEX INDEX {} puts it back in service.", index_ident_str(base.rel)?));
+                r.hint = Some(format!(
+                    "REINDEX INDEX {} puts it back in service.",
+                    index_ident_str(<*mut sift_abi::HostRel>::as_ref(base.rel))?
+                ));
             }
             return Ok(false);
         }
@@ -155,7 +158,10 @@ pub(super) fn covering(
                 }
             };
         if peek.status == PDL_FMT_KNOWN && peek.major != PDL_FMT2_MAJOR {
-            let hint = format!("REINDEX INDEX CONCURRENTLY {} upgrades it to Format 2.", index_ident_str(base.rel)?);
+            let hint = format!(
+                "REINDEX INDEX CONCURRENTLY {} upgrades it to Format 2.",
+                index_ident_str(<*mut sift_abi::HostRel>::as_ref(base.rel))?
+            );
             set_rej(
                 &mut reject,
                 PDL_ERR_OBJ_NOT_IN_STATE,
@@ -166,7 +172,10 @@ pub(super) fn covering(
             return Ok(false);
         }
         if peek.status != PDL_FMT_KNOWN {
-            let hint = format!("REINDEX INDEX {} rebuilds it in Format 2.", index_ident_str(base.rel)?);
+            let hint = format!(
+                "REINDEX INDEX {} rebuilds it in Format 2.",
+                index_ident_str(<*mut sift_abi::HostRel>::as_ref(base.rel))?
+            );
             set_rej(
                 &mut reject,
                 PDL_ERR_OBJ_NOT_IN_STATE,
@@ -186,7 +195,7 @@ pub(super) fn covering(
                     r.msg = Some(format!("base index \"{bname}\" is stale"));
                     r.hint = Some(format!(
                         "REINDEX INDEX {} rebuilds it for the current table schema.",
-                        index_ident_str(base.rel)?
+                        index_ident_str(<*mut sift_abi::HostRel>::as_ref(base.rel))?
                     ));
                 }
                 return Ok(false);
@@ -349,8 +358,8 @@ pub(crate) fn derived_base_names_rs(name: Option<&CStr>) -> Result<*mut c_void, 
     }
     Ok(names.cast())
 }
-pub(crate) fn derived_named_base_rs(heap: &sift_abi::HostRel, name: *const c_char) -> Result<u32, SiftError> {
-    let names = derived_base_names_rs((!name.is_null()).then(|| unsafe { CStr::from_ptr(name) }))?;
+pub(crate) fn derived_named_base_rs(heap: &sift_abi::HostRel, name: &CStr) -> Result<u32, SiftError> {
+    let names = derived_base_names_rs(Some(name))?;
     let nlen = list_len(names.cast());
     let schema = if nlen == 2 {
         let ns = sift_pdl_pg_get_namespace_oid(list_nth_ptr(names.cast(), 0).cast(), 1)?;

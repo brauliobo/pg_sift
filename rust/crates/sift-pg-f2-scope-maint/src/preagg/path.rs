@@ -131,7 +131,7 @@ pub unsafe extern "C" fn sift_preagg_paths_validate(
     out: *mut SiftPreaggPaths,
 ) -> *const c_char {
     unsafe {
-        let (Some(schema), sp) = (c_schema_to_safe(base), &*spec) else {
+        let (Some(schema), sp) = (c_schema_to_safe(base.as_ref()), &*spec) else {
             return host_alloc_cstr("invalid preagg schema");
         };
         if sp.ndims > SIFT_PREAGG_MAX_DIMS as i32 {
@@ -211,7 +211,7 @@ pub unsafe extern "C" fn sift_preagg_sketch_path(
     out: *mut SiftPreaggSketchSpec,
 ) -> *const c_char {
     unsafe {
-        let (Some(schema), nm) = (c_schema_to_safe(base), cstr_str(name)) else {
+        let (Some(schema), nm) = (c_schema_to_safe(base.as_ref()), cstr_str(name)) else {
             return host_alloc_cstr("invalid preagg schema");
         };
         let grp = (group >= 0).then_some(group as usize);

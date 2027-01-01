@@ -14,10 +14,9 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_cache_room: sift_pg_runtime::crt::host::cache_prog::sift_cache_room,
     sift_cache_tick: sift_pg_runtime::crt::cachebudget_evict::sift_cache_tick,
     sift_col_int_datum: sift_pg_runtime::root::col::types::sift_col_int_datum,
-    sift_conn_has: |k, v| unsafe { crate::f1::conn::sift_conn_has(&*k, v) },
-    sift_conn_keys_free: |k| unsafe { crate::f1::conn::sift_conn_keys_free(&mut *k) },
+    sift_conn_has: crate::f1::conn::sift_conn_has,
+    sift_conn_keys_free: crate::f1::conn::sift_conn_keys_free,
     sift_conn_why_name: |why| crate::f1::conn::sift_conn_why_name(why).as_ptr(),
-    sift_damage_caught: sift_pg_runtime::maint::sift_damage_caught,
     sift_errctx_pop: sift_pg_runtime::crt::errctx_extlock::sift_errctx_pop,
     sift_errctx_push: sift_pg_runtime::crt::errctx_extlock::sift_errctx_push,
     sift_f2_agg_dict_resolve_cached: crate::f2::agg::scan::fill::member::sift_f2_agg_dict_resolve_cached,
@@ -28,13 +27,20 @@ static TABLE: F2ScopeHost = F2ScopeHost {
     sift_horizon_read_guard: sift_pg_runtime::crt::horizon::sift_horizon_read_guard,
     sift_horizon_read_unguard: sift_pg_runtime::crt::horizon::sift_horizon_read_unguard,
     sift_horizon_vacuum_read_end: sift_pg_runtime::crt::horizon::sift_horizon_vacuum_read_end,
-    sift_horizon_vacuum_reading: sift_pg_runtime::crt::horizon::sift_horizon_vacuum_reading,
+    sift_horizon_vacuum_reading: |index| unsafe {
+        sift_pg_runtime::crt::horizon::sift_horizon_vacuum_reading(index.as_ptr())
+    },
     sift_maint_aux_workers: sift_pg_runtime::maint::runtime_loops::sift_maint_aux_workers,
     sift_maint_clear_job_err: sift_pg_runtime::maint::table::sift_maint_clear_job_err,
     sift_maint_here_available: sift_pg_runtime::maint::runtime::sift_maint_here_available,
     sift_maint_note_derived_building: sift_pg_runtime::maint::table::sift_maint_note_derived_building,
     sift_maint_objects: sift_pg_runtime::maint::runtime_loops::sift_maint_objects,
-    sift_maint_page_write_cost: sift_pg_runtime::maint::runtime_loops::sift_maint_page_write_cost,
+    sift_maint_page_write_cost: |rel, pages| unsafe {
+        sift_pg_runtime::maint::runtime_loops::sift_maint_page_write_cost(
+            rel.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr),
+            pages,
+        )
+    },
     sift_maint_set_phase: sift_pg_runtime::maint::runtime_loops::sift_maint_set_phase,
     sift_maint_skip: sift_pg_runtime::maint::runtime_loops::sift_maint_skip,
     sift_maint_stage: sift_pg_runtime::maint::runtime_loops::sift_maint_stage,

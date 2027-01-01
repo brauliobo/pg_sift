@@ -134,9 +134,9 @@ pub(crate) unsafe fn part_deletes<'a>(
     read_part_deletes(list, link.src_gen, link.src_dv_gen, granules)
 }
 
-unsafe fn same_dictionary(stored: *const SiftPartDictC, base: *const SiftDictEnc) -> bool {
+unsafe fn same_dictionary(stored: Option<&SiftPartDictC>, base: *const SiftDictEnc) -> bool {
     unsafe {
-        match (stored.as_ref(), base.as_ref()) {
+        match (stored, base.as_ref()) {
             (Some(stored), Some(base)) => stored.n == base.n && part_dict_strings(stored) == dict_enc_strings(base),
             (stored, base) => stored.is_none() && base.is_none(),
         }
@@ -162,9 +162,9 @@ pub(crate) unsafe fn dicts_match(
     // SAFETY: the caller upholds the same contract.
     Ok(guard(|| unsafe {
         bms_iter(spec.dict_leaves.cast()).filter(|&leaf| !bms_is_member(leaf, local)).all(|leaf| {
-            let stored = load_part_dict(index.cast::<sift_abi::HostRel>().as_ref(), part, leaf);
+            let stored = load_part_dict(index.cast::<sift_abi::HostRel>().as_ref(), &*part, leaf);
             f2c_phase_visit(F2C_PV_CD_SAME_DICT);
-            same_dictionary(stored, dicts[leaf as usize])
+            same_dictionary(stored.as_ref(), dicts[leaf as usize])
         })
     })?)
 }
@@ -188,7 +188,7 @@ pub(crate) unsafe fn images_cover(
     images: StoredImages<'_>,
     input: &CPreaggPartInput,
     spec: &CPreaggIndexSpec,
-    predicate_attrs: *const PgBitmapset,
+    predicate_attrs: Option<&PgBitmapset>,
     granules: Range<u32>,
 ) -> Result<bool, SiftError> {
     f2c_phase_visit(F2C_PV_CD_IMAGE_DELETES);
@@ -214,8 +214,9 @@ pub(crate) unsafe fn images_cover(
     }
     let local = input.local_dicts.cast_const();
     // SAFETY: the caller upholds the same contract.
-    let watch =
-        guard(|| unsafe { super::super::exec_read::image_cd_watch_exec(base.store, local, predicate_attrs, base) })?;
+    let watch = guard(|| unsafe {
+        super::super::exec_read::image_cd_watch_exec(base.store, local.as_ref(), predicate_attrs, base)
+    })?;
     if watch == 0 {
         return Ok(true);
     }

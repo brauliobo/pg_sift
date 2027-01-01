@@ -6,9 +6,7 @@ use crate::preagg::api::build_idx::index_source;
 use crate::preagg::common::SIFT_PREAGG_GRANULE;
 use crate::preagg::derived::abi::{SiftDerivedBuild, SiftDerivedLedger, SiftDerivedRecord};
 use crate::preagg::derived_ledger_api::carry::SourceStart;
-use crate::preagg::derived_run::{
-    sift_host_derived_preagg_verdict, sift_host_derived_progress_part_done, sift_host_derived_trim_part_scratch,
-};
+use crate::preagg::derived_run::sift_host_derived_trim_part_scratch;
 use crate::preagg::pdl::derived_am::{derived_ops_rs, derived_part_id_rs};
 use crate::preagg::pdl::*;
 use crate::preagg::range_finish_api::sift_preagg_write_ranges;
@@ -111,7 +109,7 @@ impl<'a> Participant<'a> {
             if config.creating {
                 let rows = self.shared.parts()[at as usize].part.nrows;
                 // SAFETY: `new` requires a live index.
-                unsafe { pg_try_call(|| sift_host_derived_progress_part_done(env.index, rows))? };
+                unsafe { pg_try_call(|| crate::host::sift_f2_progress_part_done(&*env.index, rows))? };
             } else {
                 self.update(|build| start.report_rows(build));
             }
@@ -144,7 +142,10 @@ impl<'a> Participant<'a> {
             (
                 spec.granularity == SIFT_PREAGG_GRANULE as i32 || !spec.lookup.decl.is_null(),
                 pg_try_call(|| {
-                    has_view.then(|| sift_host_derived_preagg_verdict(env.index.cast::<sift_abi::HostRel>().as_ref()))
+                    has_view.then(|| {
+                        crate::preagg::pdl::preagg::sift_preagg_verdict(env.index.cast::<sift_abi::HostRel>().as_ref())
+                            .cast()
+                    })
                 })?
                 .unwrap_or(ptr::null_mut()),
             )
@@ -286,7 +287,7 @@ impl Finished<'_> {
             self.spilled_bytes().for_each(|n| crate::host::sift_f2_build_add_derived_temp(n));
             let read = |at| self.range_data(at);
             sift_preagg_write_ranges(&*env.index, part, &*env.spec, self.ranges(), &read, &mut *env.build)?;
-            pg_try_call(|| sift_host_derived_progress_part_done(env.index, part.part.nrows))
+            pg_try_call(|| crate::host::sift_f2_progress_part_done(&*env.index, part.part.nrows))
         }
     }
 

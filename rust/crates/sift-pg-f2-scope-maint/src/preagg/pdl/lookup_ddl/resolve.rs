@@ -407,7 +407,9 @@ pub(crate) fn list_lookup_resolve_rs(
         )? {
             return Ok(PDL_LOOKUP_PREDICATE);
         }
-        let _ = walk_where_value_atts(r.qual.cast(), (&raw mut r.where_value_atts).cast());
+        let _ = walk_where_value_atts(unsafe { r.qual.cast::<sift_abi::PgNode>().as_ref() }, unsafe {
+            &mut *(&raw mut r.where_value_atts).cast()
+        });
     }
     r.where_str = d.where_sql;
     let first = usize::from(rel_oid(r.heap[0].cast()) > rel_oid(r.heap[1].cast()));

@@ -176,7 +176,7 @@ impl<'a> MergeInputs<'a> {
     pub unsafe fn keep_dicts(&mut self) -> Result<bool, SiftError> {
         for leaf in self.leaves() {
             // SAFETY: the caller upholds the same contract.
-            let dict = unsafe { part_dictionary(sift_pg_base::pg::held(self.index.as_ptr()), self.parts[0], leaf) }?;
+            let dict = unsafe { part_dictionary(sift_pg_base::pg::held(self.index.as_ptr()), &*self.parts[0], leaf) }?;
             if dict.is_null() && !self.is_image(leaf) {
                 return Ok(false);
             }
@@ -299,7 +299,7 @@ impl<'a> MergeInputs<'a> {
                     *map = moved.as_ptr();
                     continue;
                 }
-                let Some(own) = part_dictionary(&*index, part, leaf)?.as_ref() else {
+                let Some(own) = part_dictionary(&*index, &*part, leaf)?.as_ref() else {
                     return Ok(false);
                 };
                 let Some(codes) = compose_dict_remap(opt_slice(*map, own.n as usize), moved) else {

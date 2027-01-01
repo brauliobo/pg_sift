@@ -214,11 +214,10 @@ pub unsafe extern "C" fn sift_preagg_cell_counts_validate(
         true
     }
 }
-pub(crate) unsafe fn sift_preagg_cube_cal_transforms(cd: *const SiftPreaggCubeDesc) -> u16 {
-    if cd.is_null() {
+pub(crate) unsafe fn sift_preagg_cube_cal_transforms(cd: Option<&SiftPreaggCubeDesc>) -> u16 {
+    let Some(c) = cd else {
         return 0;
-    }
-    let c = unsafe { &*cd };
+    };
     let mut mask = 0u16;
     for d in 0..usize::from(c.ndims) {
         let kind = c.dim_kind[d];
@@ -244,11 +243,10 @@ pub(crate) unsafe fn sift_preagg_cube_cal_transforms(cd: *const SiftPreaggCubeDe
     }
     mask
 }
-pub(crate) unsafe fn sift_preagg_cube_dims_hash(cd: *const SiftPreaggCubeDesc) -> u64 {
-    if cd.is_null() {
+pub(crate) unsafe fn sift_preagg_cube_dims_hash(cd: Option<&SiftPreaggCubeDesc>) -> u64 {
+    let Some(c) = cd else {
         return 0;
-    }
-    let c = unsafe { &*cd };
+    };
     let mut h = fmix64(u64::from(c.ndims).wrapping_add(0x9E37_79B9_7F4A_7C15));
     for d in 0..usize::from(c.ndims) {
         let pair = (u64::from(c.dim_leaf[d]) << 8) | u64::from(c.dim_kind[d]);
@@ -257,14 +255,13 @@ pub(crate) unsafe fn sift_preagg_cube_dims_hash(cd: *const SiftPreaggCubeDesc) -
     fmix64(h)
 }
 pub(crate) unsafe fn sift_preagg_cube_state_caps(
-    cd: *const SiftPreaggCubeDesc,
+    cd: Option<&SiftPreaggCubeDesc>,
     pag_flags: u32,
     ncond_streams: u16,
 ) -> u32 {
-    if cd.is_null() {
+    let Some(c) = cd else {
         return 0;
-    }
-    let c = unsafe { &*cd };
+    };
     let rcd = PreaggCubeDesc {
         nmeasures: c.nmeasures,
         ndistinct: c.ndistinct,
@@ -341,9 +338,9 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
                 + cells_bytes
                 + dist_share;
             let elem_count = if !cube_elems.is_null() { *cube_elems.add(k) } else { 0 };
-            let cal_transforms = sift_preagg_cube_cal_transforms(rcd);
-            let state_caps = sift_preagg_cube_state_caps(rcd, hdr.flags, ncond_preds);
-            let dims_hash = sift_preagg_cube_dims_hash(rcd);
+            let cal_transforms = sift_preagg_cube_cal_transforms(Some(rcd));
+            let state_caps = sift_preagg_cube_state_caps(Some(rcd), hdr.flags, ncond_preds);
+            let dims_hash = sift_preagg_cube_dims_hash(Some(rcd));
             cubes_out[k] = SiftPreaggCubeMeta {
                 cube_idx: k as u8,
                 ndims: rcd.ndims,
@@ -459,9 +456,9 @@ pub unsafe fn sift_preagg_family_meta_synth(
             let cells_bytes = next_off.saturating_sub(cd.cells_off);
             let wsize = cd.wire_cell_size(layout) as u64;
             let cells = cells_bytes.checked_div(wsize).unwrap_or(0);
-            let cal_transforms = sift_preagg_cube_cal_transforms(cd);
-            let state_caps = sift_preagg_cube_state_caps(cd, p.hdr.flags, 0);
-            let dims_hash = sift_preagg_cube_dims_hash(cd);
+            let cal_transforms = sift_preagg_cube_cal_transforms(Some(cd));
+            let state_caps = sift_preagg_cube_state_caps(Some(cd), p.hdr.flags, 0);
+            let dims_hash = sift_preagg_cube_dims_hash(Some(cd));
             dst.cube[k] = SiftPreaggCubeMeta {
                 cube_idx: k as u8,
                 ndims: cd.ndims,

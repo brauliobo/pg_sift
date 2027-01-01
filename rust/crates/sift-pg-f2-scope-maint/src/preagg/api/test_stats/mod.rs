@@ -1,18 +1,3 @@
-use crate::f2::preagg::common::host_alloc_array;
-use crate::f2::preagg::common::{sift_dv_read, sift_part_open_desc};
-use crate::f2::preagg::pdl::test_sql::{
-    sift_host_rel_is_derived, sift_host_test_list_emit_cell, sift_host_test_list_emit_cube,
-};
-use crate::host::{sift_part_read_section, sift_part_read_section_bytes};
-use sift_pg_base::guard::opt_slice;
-#[inline]
-unsafe fn sift_part_open(rel: *mut sift_abi::HostRel, header_blk: u32, part_gen: u64, part_id: u32) -> *mut CPart {
-    unsafe { (crate::host::sift_part_open(rel, header_blk, part_gen, part_id)).cast() }
-}
-#[inline]
-unsafe fn f2t_dir_rows(rel: *mut sift_abi::HostRel, part: *const CPart) -> *const u16 {
-    unsafe { crate::host::f2t_dir_rows(&*rel, part.cast()) }
-}
 use super::super::derived_ledger_api::epochs::sift_derived_ledger_read;
 use super::super::derived_maint_api::inspect::sift_derived_inspect_parts;
 use super::super::soa_pack::SiftPreaggSecHdr;
@@ -23,16 +8,22 @@ use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::test_oracle::{all_reads, sift_rs_test_preagg_cube_diff};
 use crate::c::sift_host_free as host_free;
 use crate::f2::consts::{SEC_DICTS, SEC_PREAGG, SEC_PREAGG_ROLLUP, SIFT_DERIVED_CONTRIB_NODE, SIFT_TSTRIDE_ROWS};
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED};
+use crate::f2::preagg::common::{sift_dv_read, sift_part_open_desc};
 use crate::f2::preagg::lookup::orch::{sift_derived_list_dict, sift_derived_list_mvcc_ok};
 use crate::f2::preagg::lookup::read_api::{sift_derived_list_close, sift_derived_list_open};
+use crate::f2::preagg::pdl::test_sql::{
+    sift_host_rel_is_derived, sift_host_test_list_emit_cell, sift_host_test_list_emit_cube,
+};
 use crate::host::{host_alloc_bytes, sift_dv_granule, sift_horizon_read_unguard, sift_part_section};
+use crate::host::{sift_part_read_section, sift_part_read_section_bytes};
 use crate::preagg::derived::abi::SiftDerivedLedger;
 use crate::shared::{
     CPreaggGran, CPreaggPart, CSiftManifestRead, CSiftPartitionEntry, SiftPartDesc, SiftPreaggGroupHdr,
     SiftPreaggMeasure,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
@@ -40,6 +31,7 @@ use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PCUBE_ELEM_ENUM};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_derived::record::{SIFT_DERIVED_CONTRIB_GEN_BASE, SIFT_DERIVED_GLOBAL_GEN};
 use sift_f2_preagg::wire::{PreaggCubeDesc, WireLayout, detect_wire_layout};
+use sift_pg_base::guard::opt_slice;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CPreaggBreakdownAgg {
@@ -94,30 +86,12 @@ sift_pg_base::pg_extern! {
 }
 use super::exec_read::sift_granule_open_part;
 #[inline]
-unsafe fn sift_part_read_tstride(
-    rel: *mut sift_abi::HostRel,
-    part: *const CPart,
-    g: u32,
-    n_out: *mut c_int,
-) -> *mut CTimeStride {
-    unsafe { crate::host::sift_part_read_tstride(rel, part.cast(), g, n_out).cast() }
-}
-#[inline]
 unsafe fn sift_manifest_read_parts(
     rel: *mut sift_abi::HostRel,
     entry: *const CSiftPartitionEntry,
     nparts: *mut c_int,
 ) -> *mut SiftPartDesc {
     unsafe { crate::f2::preagg::common::sift_manifest_read_parts(rel, entry.cast(), nparts) }.cast()
-}
-#[inline]
-unsafe fn sift_part_read_granule(
-    rel: *mut sift_abi::HostRel,
-    part: *const CPart,
-    g: u32,
-    gd_out: *mut CSiftGranuleDesc,
-) -> *mut c_char {
-    unsafe { crate::f2::preagg::common::sift_part_read_granule(rel, part.cast(), g, gd_out.cast()) }
 }
 use crate::f2::preagg::api::synopsis_kll::sift_horizon_read_guard;
 use crate::f2::preagg::common::{sift_crc32c, sift_granule_ints};
@@ -394,7 +368,7 @@ pub unsafe fn sift_rs_test_derived_granule_coverage(rel: &sift_abi::HostRel, tar
 }
 pub unsafe fn sift_rs_test_f2_preagg_run(
     rel: &sift_abi::HostRel,
-    d: *const SiftPartDesc,
+    d: &SiftPartDesc,
     part_id: u32,
     g: u32,
     out: &mut CTestPreaggRunOut,
@@ -403,17 +377,17 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
         let d_ref = &*d;
         let o = &mut *out;
         *o = CTestPreaggRunOut::default();
-        let p = sift_part_open(rel.as_ptr(), d_ref.header_blk, d_ref.part_gen, part_id);
+        let p = (crate::host::sift_part_open(rel.as_ptr(), d_ref.header_blk, d_ref.part_gen, part_id)).cast::<CPart>();
         let pp = sift_preagg_part_open(rel.as_ptr(), p.cast());
         let dv = if d_ref.dv_blk != INVALID_BLOCK_NUMBER {
-            sift_dv_read(rel.as_ptr(), d, part_id, f2t_dir_rows(rel.as_ptr(), p))
+            sift_dv_read(rel.as_ptr(), d, part_id, crate::host::f2t_dir_rows(rel, p.cast()))
         } else {
             ptr::null_mut()
         };
         let dg = if !dv.is_null() { sift_dv_granule(dv, g) } else { ptr::null() };
         let mut gd = CSiftGranuleDesc::default();
-        let rec = sift_part_read_granule(rel.as_ptr(), p, g, &mut gd);
-        let v = sift_granule_open_part(rel.as_ptr(), p, rec, gd.data_len, &gd);
+        let rec = crate::host::sift_part_read_granule(rel.as_ptr(), p.cast(), g, (&raw mut gd).cast());
+        let v = sift_granule_open_part(Some(rel), p, rec, gd.data_len, &gd);
         let (Some(pp), Some(dg)) = (pp.as_ref(), dg.as_ref()) else { return false };
         let Some(k) = pp.cube[..usize::from(pp.hdr.ncubes)].iter().position(|cube| cube.ndims == 1) else {
             return false;
@@ -446,7 +420,7 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
             }
             live += gh.row_count as i32;
         }
-        o.ok = sift_rs_test_preagg_cube_diff(rel, pp, k, &gran, &v, dead) == 0;
+        o.ok = sift_rs_test_preagg_cube_diff(rel, &*pp, k, &gran, &v, dead) == 0;
         o.cells = cells;
         o.live = live;
         true
@@ -454,7 +428,7 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
 }
 pub unsafe fn sift_rs_test_f2_tstride_verify(
     rel: &sift_abi::HostRel,
-    part: *const CPart,
+    part: &CPart,
     n: c_int,
     good_out: &mut c_int,
     strides_out: &mut c_int,
@@ -465,7 +439,8 @@ pub unsafe fn sift_rs_test_f2_tstride_verify(
         for g in 0..(*part).hdr().ngranules {
             let cnt = (n - (g as i32) * (SIFT_GRANULE_ROWS as i32)).min(SIFT_GRANULE_ROWS as i32);
             let mut m: c_int = 0;
-            let st = sift_part_read_tstride(rel.as_ptr(), part, g, &mut m);
+            let st = crate::host::sift_part_read_tstride(rel.as_ptr(), ptr::from_ref(part).cast(), g, &mut m)
+                .cast::<CTimeStride>();
             let mut ok = m == (cnt + SIFT_TSTRIDE_ROWS - 1) / SIFT_TSTRIDE_ROWS;
             let st_s = sift_pg_base::guard::opt_slice(st, (m) as usize);
             for k in 0..m {
@@ -489,13 +464,13 @@ pub unsafe fn sift_rs_test_f2_tstride_verify(
 }
 pub unsafe fn sift_rs_test_f2_part_digest_one(
     rel: &sift_abi::HostRel,
-    pd: *const SiftPartDesc,
+    pd: &SiftPartDesc,
     part_id: u32,
     ngranules_out: &mut u32,
 ) -> u32 {
     unsafe {
         let pd = &*pd;
-        let part = sift_part_open(rel.as_ptr(), pd.header_blk, pd.part_gen, part_id);
+        let part = (crate::host::sift_part_open(rel.as_ptr(), pd.header_blk, pd.part_gen, part_id)).cast::<CPart>();
         let mut dlen = 0u64;
         let dicts = sift_part_read_section(rel.as_ptr(), part.cast(), SEC_DICTS, &mut dlen);
         let mut cap: usize = (dlen as usize).max(4096);
@@ -508,7 +483,7 @@ pub unsafe fn sift_rs_test_f2_part_digest_one(
         let ng = (*part).hdr().ngranules;
         for g in 0..ng {
             let mut gd = CSiftGranuleDesc::default();
-            let rec = sift_part_read_granule(rel.as_ptr(), part, g, &mut gd);
+            let rec = crate::host::sift_part_read_granule(rel.as_ptr(), part.cast(), g, (&raw mut gd).cast());
             let need = len + gd.data_len as usize;
             if need > cap {
                 cap = need.next_power_of_two().max(cap);
@@ -543,14 +518,15 @@ pub unsafe fn sift_rs_test_f2_order_scan(
         let parts_s = sift_pg_base::guard::opt_slice(parts, nparts as usize);
         for i in 0..(nparts as usize) {
             let pd = &parts_s[i];
-            let p = sift_part_open(rel.as_ptr(), pd.header_blk, pd.part_gen, part_id);
+            let p = (crate::host::sift_part_open(rel.as_ptr(), pd.header_blk, pd.part_gen, part_id)).cast::<CPart>();
             let (mut started, mut prev_null, mut have_val) = (false, false, false);
             let (mut null_run_done, mut part_first, mut part_broken) = (false, false, false);
             let mut prev = 0i64;
             for g in 0..(*p).hdr().ngranules {
                 let mut gd = CSiftGranuleDesc::default();
-                let rec = sift_part_read_granule(rel.as_ptr(), p, g, &mut gd);
-                let v = sift_granule_open_part(rel.as_ptr(), p, rec, gd.data_len, &gd);
+                let rec = crate::host::sift_part_read_granule(rel.as_ptr(), p.cast(), g, (&raw mut gd).cast());
+                let v =
+                    sift_granule_open_part(<*mut sift_abi::HostRel>::as_ref(rel.as_ptr()), p, rec, gd.data_len, &gd);
                 let nr = usize::from(gd.nrows);
                 let val = host_alloc_array::<i64>(nr, false);
                 let isnull = host_alloc_array::<bool>(nr, false);

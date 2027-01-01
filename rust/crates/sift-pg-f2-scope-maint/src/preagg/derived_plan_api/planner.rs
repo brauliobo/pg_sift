@@ -6,7 +6,7 @@ use crate::f2::preagg::common::{
     SIFT_CLNG_GRAN_EXACT, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP, SIFT_DDEFER_BUDGET, SIFT_DERIVED_BATCH_CD,
     SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_UNSETTLED_DV, SIFT_DREBUILD_COL_DELTA,
     SIFT_DREBUILD_DICT_OR_META, SIFT_DREBUILD_DV, SIFT_DREBUILD_LINEAGE, SIFT_DREBUILD_UNSETTLED_DV,
-    SIFT_PREAGG_GRANULE, f2c_phase_visit, sift_bsort_next_raw,
+    SIFT_PREAGG_GRANULE, f2c_phase_visit, next_sorted,
 };
 use crate::f2::preagg::derived_host_plan::CPlanSnapshot;
 use crate::f2::preagg::derived_run::sift_host_derived_step_budget_spent;
@@ -211,19 +211,19 @@ impl<'a> DirtyPlan<'a> {
     /// As for `build`, and `sorted` is a finished sort of source parts.
     pub(crate) unsafe fn from_sorted(
         inputs: DerivedPlanInputs<'a>,
-        sorted: *mut SiftBlockSort,
+        sorted: core::ptr::NonNull<SiftBlockSort>,
         purpose: Purpose,
     ) -> Result<Self, SiftError> {
         let mut sources = Vec::<SiftDerivedSourcePart>::new();
         // SAFETY: the caller upholds the same contract, and each entry of the sort is one part.
         unsafe {
             guard(|| {
-                let (mut entry, mut len) = (ptr::null(), 0);
-                while sift_bsort_next_raw(sorted.cast(), &mut entry, &mut len) {
-                    sources.push(entry.cast::<SiftDerivedSourcePart>().read_unaligned());
+                while let Some(source) = next_sorted(sorted)? {
+                    sources.push(source);
                 }
-                sift_bsort_end(sorted.cast());
-            })?;
+                sift_bsort_end(sorted.as_ptr().cast());
+                Ok::<_, SiftError>(())
+            })??;
             Self::build(inputs, &sources, purpose)
         }
     }

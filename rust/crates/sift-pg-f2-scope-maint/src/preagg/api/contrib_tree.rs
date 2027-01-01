@@ -417,14 +417,14 @@ impl TreeBuild<'_> {
         // SAFETY: the payload was just written.
         let keys = unsafe {
             let part = open_payload(self.index, &record.part)?;
-            guard(|| key_bounds(&*self.index.as_ptr(), part))?
+            guard(|| key_bounds(&*self.index.as_ptr(), &*part))?
         };
         Ok(ContributionNode::new(record, covered, stream_caps, keys))
     }
 }
 
 /// Lowest and highest group keys of a part, or empty bounds if it has no groups.
-unsafe fn key_bounds(index: &HostRel, part: *const CSiftPart) -> (ContribKeyBound, ContribKeyBound) {
+unsafe fn key_bounds(index: &HostRel, part: &CSiftPart) -> (ContribKeyBound, ContribKeyBound) {
     // SAFETY: the caller passes an open part, and the cells of a granule have their number.
     unsafe {
         let Some(summary) = sift_preagg_part_open(index.as_ptr(), part).as_ref() else {

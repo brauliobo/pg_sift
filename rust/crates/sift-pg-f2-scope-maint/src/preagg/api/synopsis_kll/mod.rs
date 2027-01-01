@@ -375,7 +375,7 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                         out_ref.hdr.sample_part_bytes = samples[0].part.nbytes;
                         out_ref.hdr.flags |= u32::from(SIFT_PSYN_HAS_CUBE_STATS);
                         for k in 0..((*pp).hdr.ncubes as usize) {
-                            let (st_bytes, st_est_cells) = sift_preagg_part_cube_stats(pp, k as c_int);
+                            let (st_bytes, st_est_cells) = sift_preagg_part_cube_stats(&*pp, k as c_int);
                             let sample = sift_preagg_sample_soa_cube(
                                 index.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
                                 pp,
@@ -564,7 +564,7 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_to_family_meta(
 /* ---- 2. Quantile KLL sketch folding replacing col/f2/preagg/quantile.c ---- */
 unsafe fn kll_fold_part(
     index: &sift_abi::HostRel,
-    record: *const SiftDerivedRecord,
+    record: &SiftDerivedRecord,
     leaf: c_int,
     sketch: *mut c_void,
 ) -> bool {
@@ -686,8 +686,8 @@ unsafe fn fold_quantile(
                 }
             }
             let global = sift_derived_record(&ledger, SIFT_DERIVED_GLOBAL_GEN);
-            if sift_preagg_quantile_global_covers(global, members, nclean, ledger.header.total_linked_rows) {
-                ok = kll_fold_part(index, global, leaf, sketch.cast());
+            if sift_preagg_quantile_global_covers(global.as_ref(), members, nclean, ledger.header.total_linked_rows) {
+                ok = kll_fold_part(index, &*global, leaf, sketch.cast());
                 break 'done;
             }
             for i in 0..(nclean as usize) {
@@ -699,7 +699,7 @@ unsafe fn fold_quantile(
                         break;
                     }
                     let rec = sift_derived_granule_record(&ledger, pd.part_gen, g);
-                    if !kll_fold_part(index, rec, leaf, sketch.cast()) {
+                    if !kll_fold_part(index, &*rec, leaf, sketch.cast()) {
                         break 'done;
                     }
                     g += if granular { (*rec).granule_span() } else { 1 };
@@ -720,26 +720,13 @@ pub unsafe extern "C" fn sift_preagg_index_kll(
     sketch: *mut SiftKll,
 ) -> bool {
     unsafe {
-        let mut base = ptr::null_mut();
-        let mut index = ptr::null_mut();
-        let mut binding_buf = [0u8; 64];
-        let mut leaf: c_int = -1;
-        if !sift_host_preagg_kll_open(
-            &*heap,
-            indexoid,
-            att,
-            &mut base,
-            &mut index,
-            binding_buf.as_mut_ptr().cast(),
-            &mut leaf,
-        ) {
+        let Some((base, index, binding, leaf)) = sift_host_preagg_kll_open(&*heap, indexoid, att) else {
             return false;
-        }
-        let binding = &*binding_buf.as_ptr().cast::<super::abi::CDerivedBase>();
+        };
         let mut covered = false;
         let read = crate::pg_result_val(index.cast::<sift_abi::HostRel>().as_ref(), || {
             read_or_skip(&*index, "could not be read for quantile", || {
-                covered = guard(|| fold_quantile(&*heap, &*index, binding, leaf, &*snap, sketch))?;
+                covered = guard(|| fold_quantile(&*heap, &*index, &binding, leaf, &*snap, sketch))?;
                 Ok(())
             })
         });

@@ -8,10 +8,7 @@ use crate::f2::preagg::common::{
     SIFT_PREAGG_PART,
 };
 use crate::f2::preagg::derived_maint_api::refresh::{sift_derived_ops, sift_maint_stage};
-use crate::f2::preagg::derived_run::{
-    sift_host_derived_base_rel, sift_host_derived_ops_has_merge, sift_host_derived_ops_kind,
-    sift_host_derived_ops_merge_or_build,
-};
+use crate::f2::preagg::derived_run::{sift_host_derived_base_rel, sift_host_derived_ops_build_or_merge_one};
 use crate::f2::preagg::pdl::derived_par::{
     BuildEnv, sift_derived_parallel_build, sift_derived_refresh_dirty_ranges, sift_derived_refresh_max_workers,
 };
@@ -30,7 +27,6 @@ use sift_f2_derived::parallel::{
     PartDisp, ScanAction, SiftDerivedRefreshScan, parallel_resume_allowed, single_part_preagg_by_range_ok,
 };
 use sift_f2_derived::schedule_exec::clamp_refresh_telemetry;
-use sift_pg_base::abi::counted::CountedArray;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::McxtRef;
@@ -57,8 +53,7 @@ pub(crate) unsafe fn derived_report_telemetry(
         rebuild_reasons: plan.rebuild_reasons,
         ..CRefreshTelemetry::default()
     };
-    // SAFETY: the report is read in the call.
-    unsafe { sift_progress_build_refresh(&raw const telemetry) };
+    sift_progress_build_refresh(&telemetry);
 }
 pub(crate) unsafe fn derived_parallel_refresh(
     heap: &sift_abi::HostRel,
@@ -78,7 +73,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
 ) -> bool {
     unsafe {
         let ops = sift_derived_ops(Some(index));
-        let is_preagg = sift_host_derived_ops_kind(ops) == SIFT_AM_PREAGG;
+        let is_preagg = ops.kind == SIFT_AM_PREAGG;
         let preagg = if is_preagg { spec.as_ref() } else { None };
         let has_lookup = preagg.is_some_and(|spec| !spec.lookup.decl.is_null());
         let granularity = preagg.map(|spec| spec.granularity);
@@ -196,12 +191,12 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     single_part.part.ngranules,
                 ) {
                     sift_maint_stage(phase, 0, scan.total_dirty as u64);
-                    ran = sift_derived_parallel_build(env, ptr::null(), slice::from_ref(single_part));
+                    ran = sift_derived_parallel_build(env, None, slice::from_ref(single_part));
                 }
             }
         } else if ok && !can_range_split && scan.ndirty_parts >= 2 {
             sift_maint_stage(phase, 0, scan.total_dirty as u64);
-            ran = sift_derived_parallel_build(env, ptr::null(), opt_slice(dirty_parts, scan.ndirty_parts as usize));
+            ran = sift_derived_parallel_build(env, None, opt_slice(dirty_parts, scan.ndirty_parts as usize));
         }
         if ran {
             let l = &(*build).ledger;
@@ -211,7 +206,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 previous: Some(previous),
                 preagg: is_preagg,
                 by_granule: l.header.link_mode == SIFT_DERIVED_GRANULE_LINKS,
-                merges: sift_host_derived_ops_has_merge(ops),
+                merges: ops.merge_part.is_some(),
                 pending: None,
             };
             (*build).rebuilt_batches += if can_range_split { l.n as u64 } else { scan.ndirty_parts as u64 };
@@ -242,8 +237,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 }
                 (*build).global_member_invalidated |= is_global_member(old);
                 let start = SourceStart::of(&*build);
-                (*build).plan_dirty = pp.dirty;
-                let merged = sift_host_derived_ops_merge_or_build(
+                let merged = sift_host_derived_ops_build_or_merge_one(
                     ops,
                     heap,
                     index,
@@ -251,9 +245,10 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     spec,
                     source,
                     Some(previous),
-                    build.cast(),
+                    build,
+                    pp.dirty,
+                    false,
                 );
-                (*build).plan_dirty = CountedArray::default();
                 let end = crate::pg_result_val(Some(index), || sources.finish(source, old, start, merged, &mut *build));
                 lineage_cursor = end.cursor;
                 lineage_yielded = end.yielded;

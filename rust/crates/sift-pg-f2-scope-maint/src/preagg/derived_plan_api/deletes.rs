@@ -77,7 +77,7 @@ impl<'a> DeleteDiff<'a> {
         // SAFETY: the caller upholds the same contract. A part has as many directory entries as granules.
         let (part, granules) = guard(|| unsafe {
             let part = sift_part_open_desc(inputs.base.rel, desc, source.part_id);
-            (part, opt_slice(sift_part_granule_dir(inputs.base.rel, part), desc.ngranules.max(1) as usize))
+            (part, opt_slice(sift_part_granule_dir(&*inputs.base.rel, &*part), desc.ngranules.max(1) as usize))
         })?;
         let unsettled = desc.dv_blk != INVALID_BLOCK_NUMBER && desc.flags & SIFT_PART_FLAG_DV_SETTLED as u16 == 0;
         Ok(Self { inputs, spec, previous, source, by_granule, unsettled, part, granules })
@@ -149,8 +149,8 @@ impl<'a> Compared<'a> {
             };
             let local = sift_preagg_part_dicts(
                 sift_pg_base::pg::held(base.rel),
-                part,
-                remap,
+                &*part,
+                remap.as_ref(),
                 spec,
                 Cell::from_mut(&mut *dicts).as_slice_of_cells(),
             )?;

@@ -156,14 +156,14 @@ impl<'a> ChangeFold<'a> {
             let folds = guard(|| {
                 cd_fold_collect_corrs_exec(
                     base,
-                    stored,
+                    &*stored,
                     granules.as_ptr(),
                     part,
                     changes,
                     deletes.map_or(ptr::null(), Deletes::as_ptr),
                     wanted.as_ptr(),
                     spec.att_bloom,
-                    spec.input_leaves,
+                    spec.input_leaves.as_ref(),
                     digests,
                     sift_pg_base::pg::context(scratch.mcxt().as_ptr()),
                     &mut corrections,

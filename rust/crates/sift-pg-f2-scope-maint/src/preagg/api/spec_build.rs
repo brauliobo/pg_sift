@@ -70,10 +70,6 @@ const _: () = assert!(offset_of!(CPreaggPaths, measure) == 72);
 const _: () = assert!(offset_of!(CPreaggPaths, bypass) == 100);
 use crate::f2::preagg::common::bms_add_member;
 #[inline]
-unsafe fn sift_f2d_col_def_is_wide(d: *const CColDef) -> bool {
-    unsafe { crate::host::sift_f2d_col_def_is_wide(d.cast()) }
-}
-#[inline]
 fn note_dict_leaf(s: &mut CPreaggIndexSpec, leaf: c_int, kind: u8) {
     unsafe {
         if kind == SIFT_PDIM_DICT32 || kind == SIFT_PDIM_IMAGE32 {
@@ -84,30 +80,27 @@ fn note_dict_leaf(s: &mut CPreaggIndexSpec, leaf: c_int, kind: u8) {
         }
     }
 }
-pub unsafe fn sift_rs_preagg_spec_add_dim(s: *mut CPreaggIndexSpec, leaf: c_int, kind: u8) -> bool {
-    unsafe {
-        let s = &mut *s;
-        let c = &mut s.plan.cube[0];
-        for d in 0..usize::from(c.ndims) {
-            if c.dim_leaf[d] == leaf as u16 && c.dim_kind[d] == kind {
-                return true;
-            }
+pub unsafe fn sift_rs_preagg_spec_add_dim(s: &mut CPreaggIndexSpec, leaf: c_int, kind: u8) -> bool {
+    let c = &mut s.plan.cube[0];
+    for d in 0..usize::from(c.ndims) {
+        if c.dim_leaf[d] == leaf as u16 && c.dim_kind[d] == kind {
+            return true;
         }
-        let idx = usize::from(c.ndims);
-        if idx == SIFT_PREAGG_MAX_DIMS || kind == 0 {
-            return false;
-        }
-        c.dim_leaf[idx] = leaf as u16;
-        c.dim_kind[idx] = kind;
-        c.ndims = (idx + 1) as u8;
-        note_dict_leaf(s, leaf, kind);
-        true
     }
+    let idx = usize::from(c.ndims);
+    if idx == SIFT_PREAGG_MAX_DIMS || kind == 0 {
+        return false;
+    }
+    c.dim_leaf[idx] = leaf as u16;
+    c.dim_kind[idx] = kind;
+    c.ndims = (idx + 1) as u8;
+    note_dict_leaf(s, leaf, kind);
+    true
 }
-pub unsafe fn sift_rs_preagg_spec_measure_kind(d: *const CColDef) -> u8 {
+pub unsafe fn sift_rs_preagg_spec_measure_kind(d: &CColDef) -> u8 {
     unsafe {
         let d = &*d;
-        if sift_f2d_col_def_is_wide(d) || (d.flags & SIFT_COLD_LOSSY) != 0 {
+        if crate::host::sift_f2d_col_def_is_wide(core::ptr::from_ref(d).cast()) || (d.flags & SIFT_COLD_LOSSY) != 0 {
             return 0;
         }
         match d.store {
@@ -125,34 +118,31 @@ pub unsafe fn sift_rs_preagg_spec_measure_kind(d: *const CColDef) -> u8 {
     }
 }
 pub unsafe fn sift_rs_preagg_spec_add_measure(
-    s: *mut CPreaggIndexSpec,
+    s: &mut CPreaggIndexSpec,
     leaf: c_int,
     kind: u8,
     extra_caps: u32,
 ) -> bool {
-    unsafe {
-        let s = &mut *s;
-        let c = &mut s.plan.cube[0];
-        let base_caps = if kind >= SIFT_PMEAS_F4 { SIFT_PSTREAM_MERGE_ONLY } else { SIFT_PSTREAM_ADDITIVE };
-        for m in 0..usize::from(c.nmeasures) {
-            if c.meas_leaf[m] == leaf as u16 {
-                s.stream_caps.meas_flags[m] |= base_caps | extra_caps;
-                s.stream_caps.summary_flags |= s.stream_caps.meas_flags[m];
-                return true;
-            }
+    let c = &mut s.plan.cube[0];
+    let base_caps = if kind >= SIFT_PMEAS_F4 { SIFT_PSTREAM_MERGE_ONLY } else { SIFT_PSTREAM_ADDITIVE };
+    for m in 0..usize::from(c.nmeasures) {
+        if c.meas_leaf[m] == leaf as u16 {
+            s.stream_caps.meas_flags[m] |= base_caps | extra_caps;
+            s.stream_caps.summary_flags |= s.stream_caps.meas_flags[m];
+            return true;
         }
-        let n = usize::from(c.nmeasures);
-        if n == SIFT_PREAGG_MAX_MEAS || kind == 0 {
-            return false;
-        }
-        c.meas_leaf[n] = leaf as u16;
-        c.meas_kind[n] = kind;
-        let mf = base_caps | extra_caps;
-        s.stream_caps.meas_flags[n] = mf;
-        s.stream_caps.summary_flags |= mf;
-        c.nmeasures = (n + 1) as u8;
-        true
     }
+    let n = usize::from(c.nmeasures);
+    if n == SIFT_PREAGG_MAX_MEAS || kind == 0 {
+        return false;
+    }
+    c.meas_leaf[n] = leaf as u16;
+    c.meas_kind[n] = kind;
+    let mf = base_caps | extra_caps;
+    s.stream_caps.meas_flags[n] = mf;
+    s.stream_caps.summary_flags |= mf;
+    c.nmeasures = (n + 1) as u8;
+    true
 }
 fn add_distinct(
     s: &mut CPreaggIndexSpec,
@@ -191,12 +181,12 @@ fn add_distinct(
     }
 }
 pub unsafe fn sift_rs_preagg_spec_finalize_body(
-    s: *mut CPreaggIndexSpec,
+    s: &mut CPreaggIndexSpec,
     index: &sift_abi::HostRel,
-    base: *const CDerivedBase,
-    schema: *const CColSchema,
-    d_paths: *const CPreaggPathSpec,
-    paths: *const CPreaggPaths,
+    base: &CDerivedBase,
+    schema: &CColSchema,
+    d_paths: &CPreaggPathSpec,
+    paths: &CPreaggPaths,
     has_measures_opt: bool,
     include_leaves: *const c_int,
     ninclude: c_int,
@@ -222,8 +212,7 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
                 s.stream_caps.summary_flags |= SIFT_PSTREAM_MERGE_ONLY;
                 continue;
             }
-            let kind =
-                schema_v.col_i32(leaf).map_or(0, |col| sift_rs_preagg_spec_measure_kind(core::ptr::from_ref(col)));
+            let kind = schema_v.col_i32(leaf).map_or(0, |col| sift_rs_preagg_spec_measure_kind(col));
             if fn_kind == SPM_COUNT && kind == 0 && sift_rs_preagg_spec_add_dim(s, leaf, SIFT_PDIM_NULLFLAG) {
                 continue;
             }
@@ -234,16 +223,14 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
         }
         if !has_measures_opt {
             for &leaf in opt_slice(include_leaves, ninclude.max(0) as usize) {
-                let kind =
-                    schema_v.col_i32(leaf).map_or(0, |col| sift_rs_preagg_spec_measure_kind(core::ptr::from_ref(col)));
+                let kind = schema_v.col_i32(leaf).map_or(0, |col| sift_rs_preagg_spec_measure_kind(col));
                 if !sift_rs_preagg_spec_add_measure(s, leaf, kind, 0) {
                     return c"INCLUDE columns must be supported numeric measures.".as_ptr();
                 }
             }
         }
         if p.bucket >= 0 {
-            let kind =
-                schema_v.col_i32(p.bucket).map_or(0, |col| sift_rs_preagg_spec_measure_kind(core::ptr::from_ref(col)));
+            let kind = schema_v.col_i32(p.bucket).map_or(0, |col| sift_rs_preagg_spec_measure_kind(col));
             if !sift_rs_preagg_spec_add_measure(s, p.bucket, kind, 0) {
                 return c"Too many measures to add the bucketed measure.".as_ptr();
             }
@@ -360,10 +347,10 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
     }
 }
 pub unsafe fn sift_rs_preagg_spec_apply_grouping_sets(
-    s: *mut CPreaggIndexSpec,
-    schema: *const CColSchema,
-    d_paths: *const CPreaggPathSpec,
-    paths: *const CPreaggPaths,
+    s: &mut CPreaggIndexSpec,
+    schema: &CColSchema,
+    d_paths: &CPreaggPathSpec,
+    paths: &CPreaggPaths,
     nbase_dims: usize,
     sets: &[Vec<usize>],
 ) -> Result<Option<&'static str>, SiftError> {
@@ -429,6 +416,6 @@ pub unsafe fn sift_rs_preagg_spec_prepare_finish(
             s.plan.cube[k].max_groups_per_gran = u32::MAX;
         }
         sift_preagg_spec_mark_inputs(s, base);
-        s.att_bloom = sift_preagg_inputs_att_bloom(s.input_leaves, base.store);
+        s.att_bloom = sift_preagg_inputs_att_bloom(s.input_leaves.as_ref(), &*base.store);
     }
 }

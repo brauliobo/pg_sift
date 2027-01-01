@@ -66,7 +66,7 @@ unsafe fn build_as_worker(
     unsafe {
         let cx = (*build).guard.context();
         if config.view_bytes > 0 {
-            (*build).lookup_view = Some(shared.open_view(worker.snapshot, cx)?);
+            (*build).lookup_view = Some(shared.open_view(&*worker.snapshot, sift_pg_base::pg::context(cx))?);
         }
         let built = worker.with_snapshot(|| {
             if config.has_patched {
@@ -82,7 +82,8 @@ unsafe fn build_as_worker(
                 heap: worker.heap,
                 index: worker.index,
                 base,
-                spec: call_ops_prepare(ops, &*worker.heap, &*worker.index, base, creating)?.cast(),
+                spec: call_ops_prepare(ops, &*worker.heap, &*worker.index, base, creating)?
+                    .map_or(ptr::null_mut(), |p| p.as_ptr().cast()),
                 build: build.cast(),
             };
             let participant = Participant::new(env, shared, true);
@@ -144,7 +145,7 @@ impl Run<'_> {
             self.config = BuildConfig {
                 base: rel_oid((*env.base).rel),
                 refresh_heap: if self.refresh { heap } else { 0 },
-                view_bytes: sift_derived_list_view_pack_size(LookupView::raw(view)),
+                view_bytes: sift_derived_list_view_pack_size(LookupView::raw(view).as_ref()),
                 budget: budget as u64,
                 nparts: self.parts.len() as u32,
                 ndirty: self.dirty.len() as u32,
@@ -202,15 +203,18 @@ impl Run<'_> {
 /// `info` is null for a refresh; every pointer of `env` is live and used by nobody else during the call.
 pub(crate) unsafe fn sift_derived_parallel_build(
     env: BuildEnv,
-    info: *const sift_abi::PgIndexInfo,
+    info: Option<&sift_abi::PgIndexInfo>,
     parts: &[SiftDerivedSourcePart],
 ) -> bool {
     // SAFETY: as required of the caller.
     pg_call_val(|| unsafe {
         f2c_phase_visit(148);
-        let refresh = info.is_null();
-        let requested =
-            if refresh { sift_derived_refresh_max_workers(&*env.heap, &*env.index) } else { sift_pdl_workers(info) };
+        let refresh = info.is_none();
+        let requested = if refresh {
+            sift_derived_refresh_max_workers(&*env.heap, &*env.index)
+        } else {
+            sift_pdl_workers(info.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()))
+        };
         let view = (*env.build).lookup_view;
         if sift_pg_sys::pg::IsInParallelMode() || view.is_some_and(|view| view.snapshot().is_null()) {
             return Ok(false);
@@ -233,7 +237,8 @@ pub(crate) unsafe fn sift_derived_parallel_build(
         let n = parts.len() as u32;
         let (range_bytes, area_bytes) = build_bytes(shape, n, share as u64, (*env.build).budget);
         let run = Run {
-            concurrent: !refresh && sift_pdl_concurrent(info) != 0,
+            concurrent: !refresh
+                && sift_pdl_concurrent(info.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const())) != 0,
             refresh,
             nworkers: shape.nworkers,
             area_bytes,

@@ -246,12 +246,12 @@ pub unsafe extern "C" fn sift_preagg_v2_begin(
         b_ref.gcx = sift_mem_allocset_create(cur_cx.cast(), c"sift preagg v2 granule".as_ptr()).cast();
         b_ref.plan = *plan;
         b_ref.ng = ngranules;
-        sift_part_buf_reserve(&raw mut b_ref.dist, 1024);
+        sift_part_buf_reserve(&mut b_ref.dist, 1024);
         b_ref.flags = compute_plan_flags(&*plan);
         let nc = ((*plan).ncubes.max(0) as usize).min(b_ref.first.len()).min(b_ref.cells.len());
         for (first_slot, cell_slot) in b_ref.first.iter_mut().zip(b_ref.cells.iter_mut()).take(nc) {
             *first_slot = host_alloc_bytes(((ngranules as usize) + 1) * size_of::<u32>(), true).cast::<u32>();
-            sift_part_buf_reserve(ptr::from_mut(cell_slot), 1024);
+            sift_part_buf_reserve(&mut *cell_slot, 1024);
         }
         b
     }

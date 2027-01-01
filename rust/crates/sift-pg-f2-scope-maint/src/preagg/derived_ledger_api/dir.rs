@@ -1,27 +1,16 @@
 pub(crate) use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 pub(crate) use crate::f2::preagg::pdl::derived_run::{
-    sift_derived_read_root_branches_raw, sift_host_derived_corrupt, sift_host_derived_corrupt_blk,
+    derived_damage, sift_derived_read_root_branches_raw, sift_host_derived_corrupt,
 };
 #[cfg(feature = "testing")]
 pub(crate) use crate::f2::preagg::pdl::test_sql::{
     sift_host_derived_test_add_pages_records, sift_host_derived_test_track_retired,
 };
 pub(crate) use crate::host::sift_maint_page_write_cost;
+pub(crate) use crate::host::{sift_bsort_finish, sift_bsort_next_raw};
 use sift_pg_base::abi::counted::CountedArray;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
-#[inline]
-pub(crate) unsafe fn sift_bsort_next_raw(
-    sort: *mut sift_abi::handles::SiftBlockSort,
-    data: *mut *const u8,
-    len: *mut u32,
-) -> bool {
-    unsafe { crate::host::sift_bsort_next_raw(sort.cast(), data, len) }
-}
-#[inline]
-pub(crate) unsafe fn sift_bsort_finish(sort: *mut sift_abi::handles::SiftBlockSort) {
-    unsafe { crate::host::sift_bsort_finish(sort.cast()) }
-}
 #[inline]
 pub(crate) unsafe fn sift_fsm_release(rel: *mut sift_abi::HostRel, ext: *const CSiftExtent, n: c_int, horizon: u64) {
     unsafe { crate::host::sift_fsm_release(&*rel, ext.cast(), n, horizon) }
@@ -31,18 +20,17 @@ pub(crate) use super::epochs::{
     derived_epochs_current, derived_ledger_write_cost, sift_derived_ledger_first, sift_derived_ledger_read,
     sift_derived_ledger_write, sift_derived_ledger_write_below, sift_derived_previous,
 };
+pub(super) use crate::f2::consts::V4_BRANCH_CAP;
 pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_bsort_begin, sift_host_derived_maint_budget_div, sift_host_derived_part_blocks,
-    sift_host_derived_part_extents_cost, sift_host_derived_preagg_verdict, sift_host_derived_preagg_verdict_certify,
+    sift_host_derived_part_extents_cost,
 };
 pub(super) use crate::host::sift_bsort_end;
 use crate::host::{host_alloc_bytes, sift_fsm_release_part_quiet};
 use crate::preagg::derived::abi::{
     DerivedBranchEntry, DirShape, GRANULE_DIR_LEVELS, SiftDerivedBuild, SiftDerivedLedger, SiftDerivedRecord,
 };
-use crate::preagg::derived::io_read::{
-    SiftCursorNodeOutC, sift_rs_derived_cursor_read_node_io, sift_rs_derived_dir_read_io,
-};
+use crate::preagg::derived::io_read::{sift_rs_derived_cursor_read_node_io, sift_rs_derived_dir_read_io};
 use crate::preagg::derived::pages::DirPages;
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
@@ -51,16 +39,13 @@ use sift_abi::ffi::CSiftExtent;
 use sift_abi::handles::{SiftBlockSort, SiftColMetaPageData};
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_f2_derived::dir_codec::{compute_tree_shape_levels, fence_compare, v3_branch_bsearch};
-use sift_host::SiftError;
-pub(super) const LEAF_CAP: usize = 21;
-pub(super) const V4_LEAF_LZ4_CAP: usize = 576;
 pub use sift_f2_preagg::derived_ledger_api_dir_records::CDerivedMetaInfo;
 use sift_f2_preagg::derived_ledger_api_dir_records::LeafFence;
 pub(super) use sift_f2_preagg::derived_ledger_api_dir_records::{
     BRANCH_CAP, CERT_BRANCH_CAP, CERT_ROOT_LEAF_CAP, DERIVED_ROOT_V3_SIZE, KEYED_BRANCH_CAP, SIFT_F24_SCOPE_ABSORBED,
 };
-pub(super) const V3_BRANCH_CAP: usize = 333;
-pub(super) use crate::f2::consts::V4_BRANCH_CAP;
+pub(super) use sift_f2_wire::epoch_wire::{LEAF_CAP, V3_BRANCH_CAP, V4_LEAF_LZ4_CAP};
+use sift_host::SiftError;
 pub(super) const DERIVED_DIR_V3_MAGIC: u32 = 0x5047_4433;
 pub(super) use crate::f2::preagg::common::{
     SIFT_F21_PREAGG_GRANULE_RANGES, SIFT_F23_DERIVED_DIR_V3, SIFT_F24_DERIVED_PAYLOAD_SLICES,
@@ -91,6 +76,7 @@ pub struct CSiftDerivedCursor {
     granule: u32,
     count: c_int,
     result: [SiftDerivedRecord; 2],
+    leaves: [SiftDerivedRecord; 0],
 }
 impl core::fmt::Debug for CSiftDerivedCursor {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -98,6 +84,7 @@ impl core::fmt::Debug for CSiftDerivedCursor {
     }
 }
 const _: () = assert!(size_of::<CSiftDerivedCursor>() == 27736);
+const _: () = assert!(offset_of!(CSiftDerivedCursor, leaves) == size_of::<CSiftDerivedCursor>());
 const _: () = assert!(offset_of!(CSiftDerivedCursor, shape) == 16);
 const _: () = assert!(offset_of!(CSiftDerivedCursor, branch) == 128);
 const _: () = assert!(offset_of!(CSiftDerivedCursor, fence) == 24392);
@@ -116,9 +103,8 @@ pub(super) use super::chain_io::{
 };
 pub(super) use crate::f2::preagg::api::delta_merge::sift_mem_allocset_create;
 pub(super) use crate::f2::preagg::common::{MemoryContextDelete, MemoryContextReset};
-#[inline]
-unsafe fn cursor_leaf_ptr(cursor: *mut CSiftDerivedCursor) -> *mut SiftDerivedRecord {
-    unsafe { cursor.add(1).cast::<SiftDerivedRecord>() }
+fn leaf_capacity(v4: bool) -> usize {
+    if v4 { V4_LEAF_LZ4_CAP } else { LEAF_CAP }
 }
 #[inline]
 fn record_end(ledger: &SiftDerivedLedger, r: &SiftDerivedRecord) -> u64 {
@@ -189,97 +175,70 @@ pub(super) fn entry_count(shape: &DirShape, level: c_int, at: c_int) -> c_int {
         shape.leaf_ends[at] - if at == 0 { 0 } else { shape.leaf_ends[at - 1] }
     }
 }
-unsafe fn cursor_leaf_bsearch(
-    cursor: *const CSiftDerivedCursor,
+fn cursor_leaf_bsearch(
+    leaves: &[SiftDerivedRecord],
     ledger: &SiftDerivedLedger,
     pgen: u64,
     granule: u32,
-    result: *mut SiftDerivedRecord,
-) -> *const SiftDerivedRecord {
+) -> Option<SiftDerivedRecord> {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CURSOR_LEAF_BSEARCH);
-    unsafe {
-        let leaves = opt_slice(cursor_leaf_ptr(cursor.cast_mut()), (*cursor).count.max(0) as usize);
-        let idx = leaves.partition_point(|r| {
-            r.link.src_gen < pgen || (r.link.src_gen == pgen && record_end(ledger, r) <= u64::from(granule))
-        });
-        if let Some(r) = leaves.get(idx)
-            && r.link.src_gen == pgen
-            && r.granule <= granule
-            && record_end(ledger, r) > u64::from(granule)
-        {
-            result.write(*r);
-            return result;
-        }
-        ptr::null()
-    }
+    let idx = leaves.partition_point(|r| {
+        r.link.src_gen < pgen || (r.link.src_gen == pgen && record_end(ledger, r) <= u64::from(granule))
+    });
+    leaves
+        .get(idx)
+        .filter(|r| r.link.src_gen == pgen && r.granule <= granule && record_end(ledger, r) > u64::from(granule))
+        .copied()
 }
 unsafe fn read_cursor_node(
-    index: &sift_abi::HostRel,
-    blk: u32,
-    pgen: u64,
-    shape: *mut DirShape,
+    cursor: &mut CSiftDerivedCursor,
+    leaves: &mut [SiftDerivedRecord],
     ledger: &mut SiftDerivedLedger,
+    blk: u32,
     level: c_int,
     at: c_int,
-    cursor: *mut CSiftDerivedCursor,
 ) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_READ_NODE);
     if level == 0 {
         crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_PROBE_LEAF);
     }
     unsafe {
-        let mut out = SiftCursorNodeOutC::default();
-        let slot_lvl = if level > 0 { (level - 1) as usize } else { 0 };
         #[cfg(feature = "testing")]
         sift_host_derived_test_add_pages_records(1, 0);
-        let v3_ptr = (*cursor).branch.v3[slot_lvl].as_mut_ptr();
-        let v2_ptr = (*cursor).branch.v2[slot_lvl].as_mut_ptr();
-        let leaf_ptr = cursor_leaf_ptr(cursor);
-        crate::pg_result(index.as_ptr(), || {
+        let index = &*cursor.index;
+        let out = crate::pg_result_val(Some(index), || {
             sift_rs_derived_cursor_read_node_io(
-                &mut DirPages::reading(&*index.as_ptr()),
+                &mut DirPages::reading(index),
                 blk,
-                pgen,
-                shape,
+                cursor.generation,
+                &mut cursor.shape,
                 ledger,
-                (*cursor).packed,
-                (*cursor).slices,
+                cursor.packed,
+                cursor.slices,
                 level,
                 at,
-                (*cursor).wanted,
-                (*cursor).granule,
-                v3_ptr,
-                v2_ptr,
-                leaf_ptr,
-                &mut out,
+                cursor.wanted,
+                cursor.granule,
             )
         });
         #[cfg(feature = "testing")]
         {
             sift_test_epoch_pages_read += out.epoch_pages_read;
         }
-        let v3 = (*shape).v3;
-        let cursor = &mut *cursor;
-        if level < 0 && out.level > 0 && ((out.level - 1) as usize) != slot_lvl {
-            let dst_lvl = (out.level - 1) as usize;
-            if v3 {
-                sift_pg_base::guard::copy_opt(
-                    cursor.branch.v3[0].as_ptr(),
-                    cursor.branch.v3[dst_lvl].as_mut_ptr(),
-                    out.count.max(0) as usize,
-                );
-            } else {
-                sift_pg_base::guard::copy_opt(
-                    cursor.branch.v2[0].as_ptr(),
-                    cursor.branch.v2[dst_lvl].as_mut_ptr(),
-                    out.count.max(0) as usize,
-                );
-            }
-        }
         if out.level > 0 {
-            cursor.ordinal[out.level as usize] = at;
-            cursor.branch_n[(out.level - 1) as usize] = out.count;
-        } else if out.count > 0 || out.fence_first_gen != 0 {
+            let slot = out.level - 1;
+            let n = if cursor.shape.v3 {
+                let n = out.v3_branches.len();
+                cursor.branch.v3[slot][..n].copy_from_slice(&out.v3_branches);
+                n
+            } else {
+                let n = out.v2_branches.len();
+                cursor.branch.v2[slot][..n].copy_from_slice(&out.v2_branches);
+                n
+            };
+            cursor.ordinal[out.level] = at;
+            cursor.branch_n[slot] = n as i32;
+        } else if !out.leaf_records.is_empty() || out.fence_first_gen != 0 {
             cursor.fence[(at as usize) % 64] = LeafFence {
                 ordinal: at + 1,
                 _pad0: 0,
@@ -291,9 +250,13 @@ unsafe fn read_cursor_node(
             };
             if out.store_leaf {
                 cursor.ordinal[0] = at;
-                cursor.count = out.count;
+                let count = out.leaf_records.len();
+                for (dst, record) in leaves[..count].iter_mut().zip(out.leaf_records) {
+                    *dst = record.into();
+                }
+                cursor.count = count as i32;
                 #[cfg(feature = "testing")]
-                sift_host_derived_test_add_pages_records(0, out.count as u64);
+                sift_host_derived_test_add_pages_records(0, count as u64);
             }
         }
     }
@@ -307,9 +270,9 @@ pub unsafe extern "C" fn sift_derived_cursor_open(
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_CURSOR_OPEN);
     unsafe {
         let mut mi = CDerivedMetaInfo::default();
-        sift_host_derived_meta_info(index.cast::<sift_abi::HostRel>().as_ref(), meta.cast(), &mut mi);
+        sift_host_derived_meta_info(index.cast::<sift_abi::HostRel>().as_ref(), &*meta.cast(), &mut mi);
         let v4 = (mi.compat_flags & SIFT_F25_DERIVED_EPOCH_TREE) != 0;
-        let leaf_cap = if v4 { V4_LEAF_LZ4_CAP } else { LEAF_CAP };
+        let leaf_cap = leaf_capacity(v4);
         let alloc_sz = size_of::<CSiftDerivedCursor>() + leaf_cap * size_of::<SiftDerivedRecord>();
         let cursor = host_alloc_bytes(alloc_sz, true).cast::<CSiftDerivedCursor>();
         *ledger = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -325,42 +288,28 @@ pub unsafe extern "C" fn sift_derived_cursor_open(
         cursor_ref.shape.v4 = v4;
         cursor_ref.shape.v3 = v4 || (mi.compat_flags & SIFT_F23_DERIVED_DIR_V3) != 0;
         cursor_ref.ordinal = [-1; GRANULE_DIR_LEVELS];
-        read_cursor_node(
-            &*index,
-            mi.derived_link_blk,
-            mi.derived_link_gen,
-            &raw mut (*cursor).shape,
-            &mut *ledger,
-            -1,
-            0,
-            cursor,
-        );
+        let leaves = opt_slice_mut((&raw mut (*cursor).leaves).cast(), leaf_cap);
+        read_cursor_node(cursor_ref, leaves, &mut *ledger, mi.derived_link_blk, -1, 0);
         cursor
     }
 }
-unsafe fn seek_node(cursor: *mut CSiftDerivedCursor, ledger: &SiftDerivedLedger, level: c_int, at: c_int) {
+unsafe fn seek_node(
+    cursor: &mut CSiftDerivedCursor,
+    leaves: &mut [SiftDerivedRecord],
+    ledger: &SiftDerivedLedger,
+    level: usize,
+    at: c_int,
+) {
     unsafe {
-        let cursor_ref = &*cursor;
-        if cursor_ref.ordinal[level as usize] == at
-            && (level != 0 || cursor_ref.fence[(at as usize) % 64].ordinal == at + 1)
-        {
+        if cursor.ordinal[level] == at && (level != 0 || cursor.fence[at as usize % 64].ordinal == at + 1) {
             return;
         }
-        let fan = cursor_ref.shape.fan;
-        seek_node(cursor, ledger, level + 1, at / fan);
-        let blk = (*cursor).branch.v2[level as usize][(at % fan) as usize];
-        let mut page = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
+        let fan = cursor.shape.fan;
+        seek_node(cursor, leaves, ledger, level + 1, at / fan);
+        let blk = cursor.branch.v2[level][(at % fan) as usize];
+        let mut page = SiftDerivedLedger::default();
         page.header = ledger.header;
-        read_cursor_node(
-            sift_pg_base::pg::held((*cursor).index),
-            blk,
-            (*cursor).generation,
-            &raw mut (*cursor).shape,
-            &mut page,
-            level,
-            at,
-            cursor,
-        );
+        read_cursor_node(cursor, leaves, &mut page, blk, level as i32, at);
     }
 }
 pub unsafe extern "C" fn sift_derived_cursor_find(
@@ -380,58 +329,51 @@ pub unsafe extern "C" fn sift_derived_cursor_find(
         if lr.header.link_mode != SIFT_DERIVED_GRANULE_LINKS {
             granule = 0;
         }
-        let result = &raw mut cursor_ref.result[usize::from(baseline)];
-        if (*result).link.src_gen == pgen
-            && (*result).granule <= granule
-            && record_end(lr, &*result) > u64::from(granule)
-        {
+        let cap = leaf_capacity(cursor_ref.shape.v4);
+        let leaves = opt_slice_mut((&raw mut (*cursor).leaves).cast(), cap);
+        let cursor = cursor_ref;
+        let slot = usize::from(baseline);
+        let result = &cursor.result[slot];
+        if result.link.src_gen == pgen && result.granule <= granule && record_end(lr, result) > u64::from(granule) {
             return result;
         }
-        cursor_ref.wanted = pgen;
-        cursor_ref.granule = granule;
-        if (*cursor).shape.v3 {
+        cursor.wanted = pgen;
+        cursor.granule = granule;
+        if cursor.shape.v3 {
             crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_V3_CURSOR_FIND);
-            let mut at: c_int = 0;
-            let levels = (*cursor).shape.levels;
-            for level in (1..levels).rev() {
-                let cursor_ref = &*cursor;
-                let entries = cursor_ref.branch.v3[(level - 1) as usize].as_ptr();
-                let n = cursor_ref.branch_n[(level - 1) as usize];
-                let entries = opt_slice(entries, n.max(0) as usize);
+            let mut at = 0;
+            for level in (1..cursor.shape.levels as usize).rev() {
+                let n = cursor.branch_n[level - 1] as usize;
+                let entries = &cursor.branch.v3[level - 1][..n];
                 let Some(lo) = v3_branch_bsearch(entries, pgen, granule) else {
                     return ptr::null();
                 };
-                at = at * cursor_ref.shape.fan + lo as c_int;
-                if (*cursor).ordinal[(level - 1) as usize] != at {
-                    let child_blk = entries[lo].child_blk;
-                    let mut page = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
+                at = at * cursor.shape.fan + lo as i32;
+                if cursor.ordinal[level - 1] != at {
+                    let child = entries[lo].child_blk;
+                    let mut page = SiftDerivedLedger::default();
                     page.header = lr.header;
-                    read_cursor_node(
-                        &*((*cursor).index),
-                        child_blk,
-                        (*cursor).generation,
-                        &raw mut (*cursor).shape,
-                        &mut page,
-                        level - 1,
-                        at,
-                        cursor,
-                    );
+                    read_cursor_node(cursor, leaves, &mut page, child, level as i32 - 1, at);
                 }
             }
-            return cursor_leaf_bsearch(cursor, lr, pgen, granule, result);
+        } else {
+            let Ok(at) = sift_host::sort::binary_search_usize(0, cursor.shape.count[0] as usize, |at| {
+                let slot = at % 64;
+                if cursor.fence[slot].ordinal != at as i32 + 1 {
+                    seek_node(cursor, leaves, lr, 0, at as i32);
+                }
+                let f = &cursor.fence[slot];
+                0.cmp(&fence_compare(f.first, f.start, f.pgen, f.end, pgen, granule))
+            }) else {
+                return ptr::null();
+            };
+            seek_node(cursor, leaves, lr, 0, at as i32);
         }
-        let Ok(at) = sift_host::sort::binary_search_usize(0, (*cursor).shape.count[0] as usize, |at| {
-            let at = at as i32;
-            let f = &(*cursor).fence[(at as usize) % 64];
-            if f.ordinal != at + 1 {
-                seek_node(cursor, lr, 0, at);
-            }
-            0.cmp(&fence_compare(f.first, f.start, f.pgen, f.end, pgen, granule))
-        }) else {
+        let Some(record) = cursor_leaf_bsearch(&leaves[..cursor.count as usize], lr, pgen, granule) else {
             return ptr::null();
         };
-        seek_node(cursor, lr, 0, at as i32);
-        cursor_leaf_bsearch(cursor, lr, pgen, granule, result)
+        cursor.result[slot] = record;
+        &raw const cursor.result[slot]
     }
 }
 #[unsafe(no_mangle)]
@@ -445,7 +387,7 @@ pub unsafe extern "C" fn sift_derived_dir_read(
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_READ_NODE);
     unsafe {
         let mut mi = CDerivedMetaInfo::default();
-        sift_host_derived_meta_info(index.cast::<sift_abi::HostRel>().as_ref(), meta.cast(), &mut mi);
+        sift_host_derived_meta_info(index.cast::<sift_abi::HostRel>().as_ref(), &*meta.cast(), &mut mi);
         let n = mi.derived_links;
         if (n as usize) > PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedRecord>() {
             sift_host_derived_corrupt(index, c"The preaggregate granule directory has too many records.".as_ptr());
@@ -500,7 +442,7 @@ pub unsafe fn sift_derived_sort_put(sort: NonNull<SiftBlockSort>, record: &SiftD
     }
 }
 /// Ends the output of a build. When the build was not published its payloads give back their blocks.
-pub(crate) unsafe fn sift_derived_output_end(build: *mut SiftDerivedBuild<'_>) {
+pub(crate) unsafe fn sift_derived_output_end(build: &mut SiftDerivedBuild<'_>) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_OUTPUT_END);
     unsafe {
         let guard = &(*build).guard;

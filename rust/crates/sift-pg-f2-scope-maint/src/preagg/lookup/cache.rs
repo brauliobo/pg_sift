@@ -18,13 +18,12 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 pub use sift_pg_agg_abi::externs::index_endscan;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_f2_storage::host::{CDerivedListCache, SiftColIn};
 const CACHE_ALIGNMENT: usize = sift_pg_base::abi::consts_shared::MAXIMUM_ALIGNOF as usize;
 use crate::f2::preagg::common::{DERIVED_DICT_BYTES, STR_POOL_BYTES};
 use sift_f2_preagg::lookup_cache_records::{
-    COLIN_OFF_I, COLIN_OFF_ISNULL, COLIN_OFF_TAG, LOOKUP_CACHE_MAX_ENTRIES, OFF_BTREE, OFF_ENTITY_FULL, OFF_ENTITY_IDX,
-    OFF_ENTITY_SCAN, OFF_ENTITY_SCAN_INIT, OFF_ENTITY_WIDE_CX, OFF_ENTRY_CX, OFF_ENTRY_SNAP, OFF_ESTATE, OFF_HDR_N_OUT,
-    OFF_LAST_ATTR, OFF_LAST_FK, OFF_LAST_FK_VALID, OFF_LOOKUP_CX, OFF_LOOKUP_SCAN, OFF_RESOLVED, OFF_RS_CACHE,
-    OFF_SCAN_CX, OFF_SCRATCH_CX, OFF_STR_CX, OFF_VALIDATION,
+    LOOKUP_CACHE_MAX_ENTRIES, OFF_BTREE, OFF_ENTITY_FULL, OFF_ENTITY_SCAN, OFF_ENTITY_SCAN_INIT, OFF_ESTATE,
+    OFF_LAST_ATTR, OFF_LAST_FK, OFF_LAST_FK_VALID, OFF_LOOKUP_SCAN,
 };
 const LOOKUP_CACHE_BYTES: usize = DERIVED_DICT_BYTES + (2 << 20);
 const LOOKUP_HEAP_CACHE_BYTES: usize = DERIVED_DICT_BYTES + (4 << 20);
@@ -59,19 +58,23 @@ use crate::f2::preagg::common::{
 };
 use crate::host::sift_ixscan_end;
 #[inline]
-unsafe fn validation_room(c: *const sift_abi::HostLookupCache, reserve: usize) -> bool {
+unsafe fn validation_room(c: &CDerivedListCache, reserve: usize) -> bool {
     unsafe {
-        let v = read_ptr(c, OFF_VALIDATION);
+        let v = c.validation;
         v.is_null() || !sift_mem_would_exceed(v.cast(), reserve)
     }
 }
 #[inline]
-unsafe fn cache_room(cx: *mut sift_abi::HostMemCtx, need: usize, budget: usize) -> bool {
-    unsafe { MemoryContextMemAllocated(cx.cast(), true) + cache_charge(need) <= budget }
-}
-unsafe fn str_make(cx: *mut sift_abi::HostMemCtx, p: *const c_char, len: u32, hash: u32) -> *mut c_void {
+unsafe fn cache_room(cx: Option<&sift_abi::HostMemCtx>, need: usize, budget: usize) -> bool {
     unsafe {
-        let s = MemoryContextAlloc(cx.cast(), str_size(len)).cast::<u8>();
+        MemoryContextMemAllocated(cx.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(), true) + cache_charge(need)
+            <= budget
+    }
+}
+unsafe fn str_make(cx: Option<&sift_abi::HostMemCtx>, p: *const c_char, len: u32, hash: u32) -> *mut c_void {
+    unsafe {
+        let s =
+            MemoryContextAlloc(cx.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(), str_size(len)).cast::<u8>();
         core::ptr::write_unaligned(s.cast::<u32>(), len);
         core::ptr::write_unaligned(s.add(4).cast::<u32>(), hash);
         if len > 0 {
@@ -82,14 +85,14 @@ unsafe fn str_make(cx: *mut sift_abi::HostMemCtx, p: *const c_char, len: u32, ha
     }
 }
 pub unsafe fn sift_rs_lookup_str_intern(
-    c: *mut sift_abi::HostLookupCache,
+    c: &CDerivedListCache,
     p: *const c_char,
     len: u32,
-    fallback_cx: *mut sift_abi::HostMemCtx,
+    fallback_cx: Option<&sift_abi::HostMemCtx>,
     budget: usize,
 ) -> *const c_void {
     unsafe {
-        let rs_cache = read_ptr(c, OFF_RS_CACHE);
+        let rs_cache = c.rs_cache;
         let bytes = sift_pg_base::guard::opt_slice(p.cast(), len as usize);
         let mut existing = ptr::null();
         pg_global::result(|| sift_rs_str_pool_find(&*rs_cache.cast(), bytes, &mut existing));
@@ -98,33 +101,33 @@ pub unsafe fn sift_rs_lookup_str_intern(
         }
         let need = str_size(len);
         let reserve = cache_charge(need);
-        let str_cx = read_ptr(c, OFF_STR_CX);
+        let str_cx = c.str_cx;
         if MemoryContextMemAllocated(str_cx.cast(), true) + reserve <= STR_POOL_BYTES && validation_room(c, reserve) {
             let h = sift_derived_str_hash(p, len);
-            let atom = str_make(str_cx.cast(), p, len, h);
+            let atom = str_make(str_cx.as_ref(), p, len, h);
             pg_global::result(|| sift_rs_str_pool_insert(&mut *rs_cache.cast(), bytes, atom));
             return atom;
         }
-        if fallback_cx.is_null()
+        if fallback_cx.is_none()
             || !validation_room(c, reserve)
-            || (budget != 0 && !cache_room(fallback_cx.cast(), need, budget))
+            || (budget != 0 && !cache_room(fallback_cx, need, budget))
         {
             return ptr::null();
         }
         let h = sift_derived_str_hash(p, len);
-        str_make(fallback_cx.cast(), p, len, h)
+        str_make(fallback_cx, p, len, h)
     }
 }
-pub unsafe fn sift_rs_lookup_entity_cache_put(c: *mut sift_abi::HostLookupCache, key: i64, attr: *const c_void) {
+pub unsafe fn sift_rs_lookup_entity_cache_put(c: &CDerivedListCache, key: i64, attr: *const c_void) {
     unsafe {
         let allow_grow = validation_room(c, cache_charge(4096));
-        let rs_cache = read_ptr(c, OFF_RS_CACHE);
+        let rs_cache = c.rs_cache;
         pg_global::result(|| sift_rs_entity_cache_put(&mut *rs_cache.cast(), key, attr, allow_grow));
     }
 }
-pub unsafe fn sift_rs_lookup_entity_cache_erase(c: *mut sift_abi::HostLookupCache, key: i64) {
+pub unsafe fn sift_rs_lookup_entity_cache_erase(c: &CDerivedListCache, key: i64) {
     unsafe {
-        let rs_cache = read_ptr(c, OFF_RS_CACHE);
+        let rs_cache = c.rs_cache;
         pg_global::result(|| sift_rs_entity_cache_erase(&mut *rs_cache.cast(), key));
     }
 }
@@ -137,24 +140,21 @@ pub unsafe fn sift_derived_cache_prefetch_entities(
     granule_cx: *mut sift_abi::HostMemCtx,
 ) {
     unsafe {
-        if read_ptr(c, OFF_ENTITY_IDX).is_null() || nrows <= 0 {
+        if (*c.cast::<CDerivedListCache>()).entity_idx.is_null() || nrows <= 0 {
             return;
         }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(granule_cx);
         let miss = host_alloc_array::<i64>(nrows as usize, false);
         let mut nmiss: c_int = 0;
-        let fk_i = *fk.byte_add(COLIN_OFF_I).cast::<*const i64>();
-        let fk_null = *fk.byte_add(COLIN_OFF_ISNULL).cast::<*const bool>();
-        let flag_null =
-            if !flag.is_null() { *flag.byte_add(COLIN_OFF_ISNULL).cast::<*const bool>() } else { ptr::null() };
-        let flag_tag = if !flag.is_null() { *flag.byte_add(COLIN_OFF_TAG).cast::<*const u8>() } else { ptr::null() };
+        let fk = &*fk.cast::<SiftColIn>();
+        let flag = flag.cast::<SiftColIn>().as_ref();
         pg_global::result(|| {
             sift_rs_lookup_collect_prefetch_fks(SiftRsLookupCollectPrefetchFksArgs {
-                fks: fk_i,
-                fk_nulls: fk_null,
-                has_flag: !flag.is_null(),
-                flag_nulls: flag_null,
-                flag_tags: flag_tag,
+                fks: fk.i,
+                fk_nulls: fk.isnull,
+                has_flag: flag.is_some(),
+                flag_nulls: flag.map_or(ptr::null(), |f| f.isnull),
+                flag_tags: flag.map_or(ptr::null(), |f| f.tag),
                 selected,
                 nrows,
                 out_fks: miss,
@@ -173,15 +173,16 @@ pub unsafe fn sift_derived_cache_entity(c: *mut sift_abi::HostLookupCache, fk: i
         let attr = if last_fk_valid && last_fk == fk {
             *base.add(OFF_LAST_ATTR).cast::<*const c_void>()
         } else {
-            if !read_ptr(c, OFF_ENTITY_IDX).is_null() {
-                MemoryContextReset(read_ptr(c, OFF_ENTITY_WIDE_CX).cast());
+            let cache = &*c.cast::<CDerivedListCache>();
+            if !cache.entity_idx.is_null() {
+                MemoryContextReset(cache.entity_wide_cx.cast());
             }
             let entity_full = read_ptr(c, OFF_ENTITY_FULL);
             let mut found = if !entity_full.is_null() {
                 sift_host_lookup_entity_full_find(entity_full, fk)
             } else {
                 let mut a = ptr::null();
-                let rs_cache = read_ptr(c, OFF_RS_CACHE);
+                let rs_cache = cache.rs_cache;
                 pg_global::result(|| sift_rs_entity_cache_find(&*rs_cache.cast(), fk, &mut a));
                 a
             };
@@ -212,7 +213,7 @@ pub(crate) unsafe fn sift_derived_cache_end_scans(c: *mut sift_abi::HostLookupCa
             index_endscan(lscan.cast());
             write_ptr(c, OFF_LOOKUP_SCAN, ptr::null_mut());
         }
-        let scan_cx = read_ptr(c, OFF_SCAN_CX);
+        let scan_cx = (*c.cast::<CDerivedListCache>()).scan_cx;
         if !scan_cx.is_null() {
             MemoryContextReset(scan_cx.cast());
         }
@@ -232,54 +233,50 @@ pub unsafe extern "C" fn sift_derived_cache_close(c: *mut sift_abi::HostLookupCa
         if !btree.is_null() {
             index_close(btree.cast(), lock);
         }
-        let entity_idx = read_ptr(c, OFF_ENTITY_IDX);
+        let cache = &mut *c.cast::<CDerivedListCache>();
+        let entity_idx = cache.entity_idx;
         if !entity_idx.is_null() {
             index_close(entity_idx.cast(), lock);
         }
-        sift_list_lookup_resolved_close(c.byte_add(OFF_RESOLVED).cast(), lock);
-        let snap = read_ptr(c, OFF_ENTRY_SNAP);
+        sift_list_lookup_resolved_close(ptr::from_mut(&mut cache.r).cast(), lock);
+        let snap = cache.snap;
         if !snap.is_null() {
             UnregisterSnapshot(snap.cast());
         }
-        MemoryContextDelete(read_ptr(c, OFF_ENTRY_CX).cast());
+        MemoryContextDelete(cache.cx.cast());
     }
 }
 pub unsafe extern "C" fn sift_rs_lookup_cache_reset_cb(arg: *mut sift_abi::HostLookupCache) {
     unsafe {
-        let rs_cache = read_ptr(arg, OFF_RS_CACHE);
+        let cache = &mut *arg.cast::<CDerivedListCache>();
+        let rs_cache = cache.rs_cache;
         if !rs_cache.is_null() {
             sift_pg_base::guard::drop_raw_box(rs_cache.cast::<crate::host::LookupCacheHost>());
-            write_ptr(arg, OFF_RS_CACHE, ptr::null_mut());
+            cache.rs_cache = ptr::null_mut();
         }
     }
 }
-pub(crate) fn sift_derived_lookup_cache_init(_c: *mut c_void) {}
-pub unsafe fn sift_rs_lookup_find_entry(
-    c: *mut sift_abi::HostLookupCache,
-    key: *const CDerivedLookupKey,
-) -> *mut CDerivedLookupEntry {
+pub unsafe fn sift_rs_lookup_find_entry(c: &CDerivedListCache, k: &CDerivedLookupKey) -> *mut CDerivedLookupEntry {
     unsafe {
-        let k = &*key;
-        let rs_cache = read_ptr(c, OFF_RS_CACHE);
-        let has_btree = !read_ptr(c, OFF_BTREE).is_null();
+        let rs_cache = c.rs_cache;
+        let has_btree = !read_ptr(ptr::from_ref(c).cast(), OFF_BTREE).is_null();
         let mut entry = ptr::null_mut();
         pg_global::result(|| sift_rs_lookup_lru_find(&mut *rs_cache.cast(), k, has_btree, &mut entry));
         entry
     }
 }
 pub unsafe fn sift_rs_lookup_cache_key_insert(
-    c: *mut sift_abi::HostLookupCache,
-    key: *const CDerivedLookupKey,
-    value: *const CDerivedLookupEntry,
+    c: &CDerivedListCache,
+    k: &CDerivedLookupKey,
+    val: &CDerivedLookupEntry,
 ) -> *mut CDerivedLookupEntry {
     unsafe {
-        let (k, val) = (&*key, &*value);
-        let has_btree = !read_ptr(c, OFF_BTREE).is_null();
+        let has_btree = !read_ptr(ptr::from_ref(c).cast(), OFF_BTREE).is_null();
         let budget = if has_btree { LOOKUP_CACHE_BYTES } else { LOOKUP_HEAP_CACHE_BYTES };
-        let n_out = usize::from(*c.cast::<u8>().add(OFF_HDR_N_OUT));
-        let scratch_cx = read_ptr(c, OFF_SCRATCH_CX);
-        let lookup_cx = read_ptr(c, OFF_LOOKUP_CX);
-        let rs_cache = read_ptr(c, OFF_RS_CACHE);
+        let n_out = usize::from(c.h.n_out);
+        let scratch_cx = c.scratch_cx;
+        let lookup_cx = c.lookup_cx;
+        let rs_cache = c.rs_cache;
         let mut need = maxalign(core::mem::size_of::<CDerivedLookupEntry>());
         for (_, len) in k.components() {
             need += len as usize + 1;
@@ -287,7 +284,7 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
         let mut out_size = [0usize; 2];
         for i in 0..n_out.min(2) {
             let out_p = val.out[i];
-            if !out_p.is_null() && sift_r3_chunk_ctx(out_p.cast()) == scratch_cx {
+            if !out_p.is_null() && sift_r3_chunk_ctx(out_p.cast()) == scratch_cx.cast() {
                 let olen = core::ptr::read_unaligned(out_p.cast::<u32>());
                 out_size[i] = str_size(olen);
                 need += maxalign(out_size[i]);
@@ -302,7 +299,7 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
         if has_btree {
             while members >= LOOKUP_CACHE_MAX_ENTRIES
                 || lbytes + charge > budget
-                || !cache_room(lookup_cx.cast(), need, budget)
+                || !cache_room(lookup_cx.as_ref(), need, budget)
             {
                 let mut victim = ptr::null_mut();
                 pg_global::result(|| sift_rs_lookup_lru_evict(&mut *rs_cache.cast(), &mut victim));
@@ -312,10 +309,10 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
                 sift_host_free(victim);
                 pg_global::result(|| sift_rs_lookup_lru_stats(&*rs_cache.cast(), &mut members, &mut lbytes));
             }
-            if !cache_room(lookup_cx.cast(), need, budget) {
+            if !cache_room(lookup_cx.as_ref(), need, budget) {
                 return ptr::null_mut();
             }
-        } else if members >= LOOKUP_CACHE_MAX_ENTRIES || !cache_room(lookup_cx.cast(), need, budget) {
+        } else if members >= LOOKUP_CACHE_MAX_ENTRIES || !cache_room(lookup_cx.as_ref(), need, budget) {
             return ptr::null_mut();
         }
         let e = MemoryContextAlloc(lookup_cx.cast(), need).cast::<CDerivedLookupEntry>();

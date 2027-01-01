@@ -109,12 +109,10 @@ pub(crate) fn c_col_to_safe(d: &SiftColDef) -> ColDef {
     col.path = (!path_b.is_empty()).then(|| bytes_to_string(path_b));
     col
 }
-pub(crate) unsafe fn c_schema_to_safe(s: *const SiftColSchema) -> Option<ColSchema> {
-    unsafe {
-        let sr = s.as_ref()?;
-        let cols = sr.cols().iter().map(|d| c_col_to_safe(d)).collect();
-        Some(ColSchema { cols })
-    }
+pub(crate) unsafe fn c_schema_to_safe(s: Option<&SiftColSchema>) -> Option<ColSchema> {
+    let sr = s?;
+    let cols = sr.cols().iter().map(|d| c_col_to_safe(d)).collect();
+    Some(ColSchema { cols })
 }
 fn copy_slice_to_arr(src: &[i32], dst: &mut [c_int], count_out: &mut c_int) {
     let n = src.len().min(dst.len());
@@ -139,7 +137,7 @@ pub unsafe extern "C" fn sift_preagg_decl_parse(
             *decl = sift_pg_base::zero::FromZeros::new_zeroed();
             *off = false;
             let b = cstr_bytes(opt);
-            let sc = c_schema_to_safe(schema);
+            let sc = c_schema_to_safe(schema.as_ref());
             let lim = DeclLimits {
                 max_dims: sift_f2c_limit_preagg_dims().max(0) as usize,
                 max_meas: sift_f2c_limit_preagg_meas().max(0) as usize,
@@ -185,7 +183,7 @@ pub unsafe extern "C" fn sift_preagg_buckets_parse(
         if opt.is_null() {
             return ptr::null();
         }
-        (d, cstr_bytes(opt), c_schema_to_safe(schema), sift_f2c_limit_preagg_rleaves().max(0) as usize)
+        (d, cstr_bytes(opt), c_schema_to_safe(schema.as_ref()), sift_f2c_limit_preagg_rleaves().max(0) as usize)
     };
     match parse_buckets(bytes, safe_schema.as_ref(), strict, max_rl) {
         Ok((bleaf, bcut)) => {

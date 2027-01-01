@@ -175,7 +175,9 @@ impl<'a> LookupCheck<'a> {
                 return Ok(LookupState::Unusable);
             }
             if changed.is_none() {
-                *changed = Some(self.payload_cx.mcxt().switch(|| guard(|| changed_keys(list, ngranules, cache)))?);
+                *changed = Some(
+                    self.payload_cx.mcxt().switch(|| guard(|| changed_keys(&mut *list, ngranules, cache.as_ref())))?,
+                );
             }
             if let Some(ChangedKeys { bypass_only, count, bits }) = changed {
                 let action = decide_merge_slot_rdep(*bypass_only, count.is_some(), count.unwrap_or(0), bits, slot);
@@ -200,9 +202,9 @@ impl<'a> LookupCheck<'a> {
 
 /// Finds the granules of a list with a changed key, in the current context.
 unsafe fn changed_keys(
-    list: *mut SiftDerivedListPart,
+    list: &mut SiftDerivedListPart,
     ngranules: u32,
-    cache: *mut sift_abi::HostLookupCache,
+    cache: Option<&sift_abi::HostLookupCache>,
 ) -> ChangedKeys {
     // SAFETY: the caller has the list open, and the cache is that of the view.
     unsafe {
@@ -211,7 +213,7 @@ unsafe fn changed_keys(
         if list.is_bypass_only() {
             return ChangedKeys { bypass_only: true, count: None, bits: Vec::new() };
         }
-        let dirty = sift_derived_list_dirty_view(cache, &list.hdr);
+        let dirty = sift_derived_list_dirty_view(cache.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), &list.hdr);
         let mut bits = vec![0; ngranules.div_ceil(8) as usize];
         let count = sift_lookup_rdep_dirty_granules(list, ngranules, dirty, &mut bits);
         ChangedKeys { bypass_only: false, count, bits }

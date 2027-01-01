@@ -1,6 +1,6 @@
-use super::api::abi::{CColMetaPageData, CDerivedBase, CDerivedOps, CPreaggIndexSpec};
+use super::api::abi::{CDerivedBase, CDerivedOps, CPreaggIndexSpec};
 use super::derived_ledger_api::retain::{derived_epoch_add, sort_epochs};
-use super::derived_maint_api::step::CRefreshMetaSnap;
+
 use super::derived_plan_api::freshness::SourceCheck;
 use super::derived_plan_api::planner::{DerivedPlanInputs, DirtyPlan, Purpose};
 use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_JOB_ROLLUP};
@@ -16,7 +16,7 @@ use crate::f2::preagg::common::{
 };
 use crate::f2::preagg::lookup::orch::{
     sift_derived_list_mvcc_ok, sift_derived_list_prepare_on, sift_derived_list_unlock, sift_derived_list_view_end,
-    sift_lookup_planner_close, sift_lookup_planner_open,
+    sift_lookup_planner_open,
 };
 use crate::f2::preagg::part::sift_host_stat_add as sift_stat_add;
 use crate::f2::preagg::pdl::derived_am::sift_derived_ops;
@@ -27,7 +27,7 @@ use crate::host::{
     sift_f2_journal_flush, sift_f2_step_budget, sift_fsm_quarantine_backpressure_min, sift_horizon_read_unguard,
     sift_index_quarantined, sift_maint_step_can_write_est, sift_maint_step_watch_rel, sift_mem_budget_bytes,
     sift_mem_end, sift_progress_begin, sift_progress_build_phase, sift_progress_end_more, sift_tbl_f2_vis_begin,
-    sift_transform_max_seq_at_version, sift_vacuum_maint_snap,
+    sift_vacuum_maint_snap,
 };
 use crate::preagg::derived::abi::{
     SiftDerivedBuild, SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedSourcePart,
@@ -36,7 +36,7 @@ use crate::preagg::derived_run::sift_host_derived_ops_prepare;
 use crate::preagg::lookup::deps::SiftDerivedListPart;
 use crate::preagg::views::PlanSnapshotView;
 use crate::shared::{CDerivedListBuildView, LookupView, SiftPartDesc};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr::{self, NonNull};
 use sift_f2_derived::status::{SiftDerivedDirty, part_is_incremental};
@@ -70,17 +70,7 @@ pub(crate) use crate::shared::CPlanSnapshot;
 const _: () = assert!(size_of::<CPlanSnapshot>() == 608);
 const _: () = assert!(offset_of!(CPlanSnapshot, manifest_version) == 16);
 const _: () = assert!(offset_of!(CPlanSnapshot, total_rows) == 32);
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CLookupPlanner {
-    view: CDerivedListBuildView,
-    verdict: *mut c_void,
-    ready: bool,
-    _pad: [u8; 7],
-}
-const _: () = assert!(size_of::<CLookupPlanner>() == 296);
-const _: () = assert!(offset_of!(CLookupPlanner, verdict) == 280);
-const _: () = assert!(offset_of!(CLookupPlanner, ready) == 288);
+pub(crate) use crate::preagg::lookup::orch::CLookupPlannerFull;
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 struct CScopeImpactPlan {
@@ -128,7 +118,7 @@ use crate::host::{sift_col_meta_note_ok, sift_f2_progress_parts, sift_f2_progres
 /* ---- 1. Public C-ABI derived source helpers ---- */
 pub(crate) unsafe fn sift_derived_source_part(
     base: Option<&sift_abi::HostRel>,
-    plan: *const CPlanSnapshot,
+    plan: &CPlanSnapshot,
     i: c_int,
     part: *const SiftPartDesc,
     att_bloom: u64,
@@ -156,14 +146,15 @@ pub(crate) unsafe fn sift_derived_source_part(
 pub(crate) fn sift_derived_track_col_delta(ops: &CDerivedOps) -> bool {
     ops.col_delta_bloom.is_some()
 }
-pub(crate) unsafe fn sift_derived_sources(
-    base: &sift_abi::HostRel,
-    plan: *const CPlanSnapshot,
-    mut att_bloom: u64,
+pub(crate) unsafe fn sift_host_derived_collect_sorted_sources(
+    binding: &CDerivedBase,
+    att_bloom: u64,
+    plan: &CPlanSnapshot,
     budget: u64,
     unchanged: &[u64],
-) -> *mut c_void {
+) -> NonNull<sift_abi::handles::SiftBlockSort> {
     unsafe {
+        let base = &*binding.rel;
         sift_f2c_phase_visit(68);
         let parts = sift_bsort_begin_raw(
             sift_f2c_current_mem_ctx().cast(),
@@ -175,15 +166,15 @@ pub(crate) unsafe fn sift_derived_sources(
             ptr::null_mut(),
         );
         let mut vis = [0u64; 73];
-        att_bloom = open_cd_vis(base, att_bloom, vis.as_mut_ptr().cast());
-        let pv = crate::f2::preagg::views::PlanSnapshotView::new(&*plan);
+        let att_bloom = open_cd_vis(base, att_bloom, vis.as_mut_ptr().cast());
+        let pv = crate::f2::preagg::views::PlanSnapshotView::new(plan);
         for i in 0..pv.npartitions() {
             let _ = crate::pg_result_val(Some(base), || {
-                pv.visit_parts(&*base.as_ptr(), i, |part| {
+                pv.visit_parts(base, i, |part| {
                     if part.level > 0 {
                         let mut src = sift_derived_source_part(
                             Some(base),
-                            plan.cast(),
+                            plan,
                             i as c_int,
                             core::ptr::from_ref(part).cast(),
                             att_bloom,
@@ -202,7 +193,7 @@ pub(crate) unsafe fn sift_derived_sources(
             });
         }
         sift_bsort_finish(parts.cast());
-        parts
+        NonNull::new_unchecked(parts.cast())
     }
 }
 /* ---- 2. Plan & inspect helpers ---- */
@@ -224,7 +215,14 @@ unsafe fn base_sources(
             let _ = pv.visit_parts(&*base.as_ptr(), at, |part| {
                 if part.level > 0 {
                     let part = ptr::from_ref(part).cast();
-                    sources.push(sift_derived_source_part(Some(base), (*plan).cast(), at as c_int, part, bloom, vis));
+                    sources.push(sift_derived_source_part(
+                        Some(base),
+                        &*((*plan).cast()),
+                        at as c_int,
+                        part,
+                        bloom,
+                        vis,
+                    ));
                 }
                 core::ops::ControlFlow::Continue::<()>(())
             })?;
@@ -235,7 +233,7 @@ unsafe fn base_sources(
 }
 pub(crate) unsafe fn sift_host_derived_scope_pairs_changed(
     index: &sift_abi::HostRel,
-    scope_root: *const SiftDerivedRecord,
+    scope_root: &SiftDerivedRecord,
 ) -> bool {
     unsafe {
         let mut one = SiftDerivedLedger::default();
@@ -252,27 +250,25 @@ pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
     index: &sift_abi::HostRel,
     base: *const u8,
     ledger: &SiftDerivedLedger,
-    scope_root: *const SiftDerivedRecord,
+    scope_root: Option<&SiftDerivedRecord>,
     state: u8,
     dirty: &mut SiftDerivedDirty,
-    lplanner_buf: *mut CLookupPlanner,
+    lp: &mut CLookupPlannerFull,
     spec_out: &mut *const c_void,
 ) -> c_int {
     unsafe {
         let ops = sift_derived_ops(Some(index));
-        let lp = lplanner_buf;
         *spec_out = ptr::null();
-        *lp = sift_pg_base::zero::FromZeros::new_zeroed();
         if state == SIFT_DERIVED_READY {
             if ops.kind == SIFT_AM_SCOPE {
-                if !scope_root.is_null() && (*scope_root).link.derived_gen != 0 {
-                    dirty.pairs_dirty = sift_host_derived_scope_pairs_changed(index, scope_root);
+                if let Some(root) = scope_root.filter(|r| r.link.derived_gen != 0) {
+                    dirty.pairs_dirty = sift_host_derived_scope_pairs_changed(index, root);
                 }
             } else if ops.kind == SIFT_AM_PREAGG && sift_host_derived_index_has_lookup(Some(index)) {
                 let spec = sift_host_derived_ops_prepare(ops, heap, index, base).cast::<CPreaggIndexSpec>();
                 *spec_out = spec.cast();
                 if !spec.is_null() && !(*spec).lookup.decl.is_null() {
-                    sift_lookup_planner_open(index, (&raw const (*spec).lookup).cast(), true, lp.cast());
+                    sift_lookup_planner_open(index, &(*spec).lookup, lp);
                     let lp = &*lp;
                     if lp.ready {
                         if !ledger.lookup_certified {
@@ -302,20 +298,11 @@ pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
         ops.kind
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_host_derived_inspect_close_lplanner(lplanner_buf: *mut CLookupPlanner) {
-    unsafe {
-        let lp = lplanner_buf;
-        if (*lp).ready {
-            sift_lookup_planner_close(lp.cast());
-        }
-    }
-}
 unsafe fn add_base_parts_leaf(
     base: &sift_abi::HostRel,
     plan: &mut *const CPlanSnapshot,
     sealed_only: bool,
-    dirty: *mut SiftDerivedDirty,
+    dirty: &mut SiftDerivedDirty,
 ) {
     unsafe {
         crate::host::sift_plan_ensure_inputs(
@@ -344,17 +331,17 @@ fn plan_is_incremental(parts: &[SiftDerivedPartPlan], dirty_parts: u64) -> bool 
 pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
-    binding: *const c_void,
+    binding: &CDerivedBase,
     full: &SiftDerivedLedger,
     state: u8,
     spec_in: *const CPreaggIndexSpec,
-    lplanner_buf: *mut CLookupPlanner,
+    lp: &mut CLookupPlannerFull,
     dirty: &mut SiftDerivedDirty,
 ) {
     unsafe {
         let ops = sift_derived_ops(Some(index));
-        let (mut spec, lp) = (spec_in, lplanner_buf);
-        let base_rel = (*binding.cast::<CDerivedBase>()).rel;
+        let mut spec = spec_in;
+        let base_rel = binding.rel;
         let base_guarded = sift_horizon_read_guard(base_rel);
         let mut plan = sift_plan_cache_get::<CPlanSnapshot>(base_rel, sift_f2c_current_mem_ctx());
         if ops.build.is_some() {
@@ -398,13 +385,13 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
             }
         } else {
             if spec.is_null() && ops.kind == SIFT_AM_PREAGG {
-                spec = sift_host_derived_ops_prepare(ops, heap, index, binding.cast());
+                spec = sift_host_derived_ops_prepare(ops, heap, index, ptr::from_ref(binding).cast());
             }
             if !(*lp).ready && !spec.is_null() && !(*spec).lookup.decl.is_null() && state == SIFT_DERIVED_READY {
-                sift_lookup_planner_open(index, (&raw const (*spec).lookup).cast(), true, lp.cast());
+                sift_lookup_planner_open(index, &(*spec).lookup, lp);
             }
             let lp_ref = &mut *lp;
-            let base = &*binding.cast::<CDerivedBase>();
+            let base = binding;
             let known = state == SIFT_DERIVED_READY || state == SIFT_DERIVED_BUILDING;
             let inputs = DerivedPlanInputs {
                 heap: heap.as_ptr(),
@@ -461,24 +448,6 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
     }
 }
 /* ---- 3. Refresh & step direct Rust helpers ---- */
-pub(crate) unsafe fn sift_host_derived_read_meta_snap(
-    rel: Option<&sift_abi::HostRel>,
-    meta_buf: *mut CColMetaPageData,
-    snap: &mut CRefreshMetaSnap,
-) {
-    unsafe {
-        let m = sift_col_meta_read(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()));
-        *meta_buf = m;
-        *snap = CRefreshMetaSnap {
-            compat_flags: m.compat_flags,
-            derived_links: m.nderived_links,
-            failures_consec: m.failures_consec,
-            manifest_version: m.manifest_version,
-            shrink_blocked: m.shrink_blocked,
-            _pad: [0; 6],
-        };
-    }
-}
 pub(crate) unsafe fn sift_host_derived_spec_prepare_lookup(
     ops: &CDerivedOps,
     spec: *const CPreaggIndexSpec,
@@ -493,7 +462,7 @@ pub(crate) unsafe fn sift_host_derived_spec_prepare_lookup(
             return false;
         }
         let view = host_alloc_array::<CDerivedListBuildView>(1, false);
-        *view = sift_derived_list_prepare_on((&raw const pa.lookup).cast(), defer_busy);
+        *view = sift_derived_list_prepare_on(&*((&raw const pa.lookup).cast()), defer_busy);
         *status_out = (*view).status;
         if (*view).status != SIFT_LOOKUP_OK {
             sift_derived_list_view_end(view);
@@ -504,32 +473,16 @@ pub(crate) unsafe fn sift_host_derived_spec_prepare_lookup(
         true
     }
 }
-pub(crate) unsafe fn sift_host_derived_collect_sorted_sources(
-    base: *const CDerivedBase,
-    ops: &CDerivedOps,
-    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    plan: *const sift_pg_sys::pg::Plan,
-    budget: u64,
-    unchanged: &[u64],
-) -> *mut c_void {
-    unsafe {
-        let bloom = match ops.col_delta_bloom {
-            Some(f) => f(spec),
-            None => 0,
-        };
-        sift_derived_sources(&*((*base).rel).cast::<sift_abi::HostRel>(), plan.cast(), bloom, budget, unchanged)
-    }
-}
 #[inline]
 pub(crate) unsafe fn sift_host_derived_progress_build_parts_begin(
     index: &sift_abi::HostRel,
-    info: *const sift_abi::PgIndexInfo,
+    info: Option<&sift_abi::PgIndexInfo>,
     total_rows: u64,
     n: c_int,
     cand_rows: u64,
 ) {
     unsafe {
-        if !info.is_null() {
+        if info.is_some() {
             sift_f2_progress_parts(&*index.as_ptr(), total_rows, n);
         } else {
             sift_progress_build_phase(c"scan".as_ptr(), cand_rows);
@@ -541,9 +494,9 @@ pub(crate) unsafe fn sift_host_derived_progress_build_parts_raw(index: &sift_abi
     unsafe { sift_f2_progress_parts(&*index.as_ptr(), total_rows, 0) }
 }
 #[inline]
-pub(crate) unsafe fn sift_host_derived_progress_phase_finish(_index: *mut c_void, info: *const sift_abi::PgIndexInfo) {
+pub(crate) unsafe fn sift_host_derived_progress_phase_finish(info: Option<&sift_abi::PgIndexInfo>) {
     unsafe {
-        if info.is_null() {
+        if info.is_none() {
             sift_progress_build_phase(c"finish".as_ptr(), 0);
         } else {
             sift_f2_progress_phase(SIFT_F2_PHASE_WRITE);
@@ -551,8 +504,8 @@ pub(crate) unsafe fn sift_host_derived_progress_phase_finish(_index: *mut c_void
     }
 }
 pub(crate) unsafe fn sift_host_derived_capture_epochs_pg(
-    base_rel: *mut sift_abi::HostRel,
-    plan: *const CPlanSnapshot,
+    base_rel: &sift_abi::HostRel,
+    plan: &CPlanSnapshot,
     ledger: &mut SiftDerivedLedger,
 ) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CAPTURE_EPOCHS);
@@ -565,13 +518,13 @@ pub(crate) unsafe fn sift_host_derived_capture_epochs_pg(
         let cx = McxtRef::from_raw(ptr::null_mut());
         for (i, pe) in pv.partitions().iter().enumerate() {
             let pid = pe.part_id as u32;
-            let _ = crate::pg_result_val(base_rel.cast::<sift_abi::HostRel>().as_ref(), || {
-                pv.visit_parts(&*base_rel, i, |part| {
+            let _ = crate::pg_result_val(Some(base_rel), || {
+                pv.visit_parts(base_rel, i, |part| {
                     if part.level > 0 {
                         let mut desc = *part;
                         let p_ptr = core::ptr::from_mut(&mut desc);
-                        crate::host::sift_dv_refresh_desc(&*base_rel.cast::<sift_abi::HostRel>(), p_ptr as *mut _);
-                        crate::pg_result(base_rel, || derived_epoch_add(ledger, cx, pid, &*p_ptr.cast()));
+                        crate::host::sift_dv_refresh_desc(base_rel, p_ptr as *mut _);
+                        crate::pg_result(base_rel.as_ptr(), || derived_epoch_add(ledger, cx, pid, &*p_ptr.cast()));
                     }
                     core::ops::ControlFlow::Continue::<()>(())
                 })
@@ -595,5 +548,3 @@ pub(super) unsafe fn open_cd_vis(base_rel: &sift_abi::HostRel, bloom: u64, vis: 
 }
 mod publication;
 pub(crate) use publication::*;
-
-sift_pg_base::from_zeros!(CLookupPlanner);

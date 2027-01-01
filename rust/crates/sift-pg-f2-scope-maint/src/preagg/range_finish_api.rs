@@ -66,7 +66,7 @@ unsafe fn open_range(index: *mut HostRel, ncols: c_int, range: &PreaggRange, dat
     }
 }
 unsafe fn merge_ranges<'a>(
-    index: *mut HostRel,
+    index: &HostRel,
     spec: &CPreaggIndexSpec,
     ranges: &[PreaggRange],
     read: ReadRange<'_, '_>,
@@ -84,10 +84,10 @@ unsafe fn merge_ranges<'a>(
     unsafe {
         let mut open = |at: usize| {
             open_range(
-                index,
+                index.as_ptr(),
                 spec.plan.ncols,
                 &ranges[at],
-                crate::pg_result_val(index.cast::<sift_abi::HostRel>().as_ref(), || read(at)),
+                crate::pg_result_val(index.as_ptr().cast::<sift_abi::HostRel>().as_ref(), || read(at)),
             )
         };
         sift_preagg_merge_inputs(&mut open, ranges.len() as c_int, granules, flags, granularity, None)
@@ -151,7 +151,7 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
     let mut payload = None;
     if plan.should_merge {
         // SAFETY: the caller upholds the same contract.
-        let merged = guard(|| unsafe { merge_ranges(index.as_ptr(), spec, ranges, read) })?;
+        let merged = guard(|| unsafe { merge_ranges(&*index.as_ptr(), spec, ranges, read) })?;
         payload = merged.map(summary);
         if plan.part_partials
             && let Some(partials) = merged

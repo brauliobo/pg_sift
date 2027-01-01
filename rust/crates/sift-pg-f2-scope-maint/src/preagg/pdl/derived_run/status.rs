@@ -33,7 +33,7 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
             let read = subxact_read(|| {
                 pg_try_call(|| {
                     let mut out = <CDerivedStatusReadOut as FromZeros>::new_zeroed();
-                    status_read(heap, base, index, (&raw const meta).cast(), check_lag, &mut out);
+                    status_read(heap, base, index, &meta, check_lag, &mut out);
                     out
                 })
             })?;
@@ -106,8 +106,7 @@ pub(crate) unsafe fn sift_host_derived_note_building(index: &sift_abi::HostRel, 
     crate::host::sift_maint_note_derived_building(rel_oid(index.as_ptr().cast()), is_scope);
 }
 pub(crate) unsafe fn sift_host_derived_publish_hooks(
-    _index: *mut c_void,
-    info: *const sift_abi::PgIndexInfo,
+    info: Option<&sift_abi::PgIndexInfo>,
     is_proj: bool,
     has_prev: bool,
     is_more: bool,
@@ -115,7 +114,7 @@ pub(crate) unsafe fn sift_host_derived_publish_hooks(
 ) {
     pg_call(|| {
         if !after {
-            if !info.is_null() {
+            if info.is_some() {
                 sift_pdl_pg_f2_progress_phase(12)?;
             }
             sift_pdl_pg_ledger_crash(u64::from(is_proj && has_prev))?;
@@ -131,14 +130,11 @@ pub(crate) unsafe fn sift_host_derived_publish_hooks(
         Ok(())
     });
 }
-pub(crate) fn sift_host_derived_now_and_io(io_snap_out: *mut c_void) -> i64 {
-    pg_call_val(|| {
-        let a = sift_pdl_pg_get_current_timestamp(io_snap_out)?;
-        Ok(a)
-    })
+pub(crate) fn sift_host_derived_now_and_io(io: Option<&mut [u64; 32]>) -> i64 {
+    pg_call_val(|| sift_pdl_pg_get_current_timestamp(io.map_or(ptr::null_mut(), |buf| buf.as_mut_ptr().cast())))
 }
-pub(crate) unsafe fn sift_host_derived_log_io_debug(has_io: bool, io_snap: *const c_void) {
-    pg_call(|| sift_pdl_pg_elog(io_snap.cast_mut(), u64::from(has_io)));
+pub(crate) fn sift_host_derived_log_io_debug(has_io: bool, io: &[u64; 32]) {
+    pg_call(|| sift_pdl_pg_elog(io.as_ptr().cast_mut().cast(), u64::from(has_io)));
 }
 pub(crate) unsafe fn sift_host_derived_step_open(indexoid: u32, is_manual: bool, out: &mut CStepOpen) -> bool {
     unsafe {

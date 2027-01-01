@@ -68,11 +68,9 @@ pub(super) use crate::f2::preagg::pdl::lookup::cache_ptrs;
 pub(super) fn func_is_builtin_internal(fid: u32) -> bool {
     sift_pdl_pg_builtin_internal(u64::from(fid)).map(|a| a != 0).unwrap_or(false)
 }
-pub(crate) fn walk_qual_needs_sec(node: *mut sift_abi::PgNode, _arg: *mut c_void) -> bool {
-    if node.is_null() {
-        return false;
-    }
-    let tag = sift_pdl_node_tag(node.cast());
+pub(crate) fn walk_qual_needs_sec(node: Option<&sift_abi::PgNode>) -> bool {
+    let Some(node) = node else { return false };
+    let tag = sift_pdl_node_tag(node.as_ptr().cast());
     let ok = if matches!(tag, 1 | 2 | 5 | 6 | 7 | 8 | 9 | 10) {
         true
     } else if let Some((fid, _)) = extract_fid_args(node, tag) {
@@ -83,10 +81,13 @@ pub(crate) fn walk_qual_needs_sec(node: *mut sift_abi::PgNode, _arg: *mut c_void
     if !ok {
         return true;
     }
-    sift_pdl_pg_expression_tree_walker(3, node.cast(), core::ptr::null_mut()).map(|a| a != 0).unwrap_or(true)
+    sift_pdl_pg_expression_tree_walker(3, node.as_ptr().cast(), core::ptr::null_mut()).map(|a| a != 0).unwrap_or(true)
 }
-pub(crate) fn derived_qual_direct_rs(qual: *mut sift_abi::PgList) -> bool {
-    qual.is_null() || !walk_qual_needs_sec(qual.cast(), ptr::null_mut())
+pub(crate) fn derived_qual_direct_rs(qual: Option<&sift_abi::PgList>) -> bool {
+    qual.is_none()
+        || !walk_qual_needs_sec(unsafe {
+            qual.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast::<sift_abi::PgNode>().as_ref()
+        })
 }
 pub(super) fn lookup_qual_fits(c: &CDerivedListCache, slot: &sift_abi::HostSlot) -> Result<bool, SiftError> {
     let r = unsafe { &*(&raw const c.r).cast::<CPdlListLookupResolved>() };
@@ -143,7 +144,7 @@ pub(super) fn lookup_add(
         if ga.1 != 0 {
             continue;
         }
-        e.out[i] = derived_str_intern_datum_rs(ptr::from_mut(c).cast(), ga.0, scratch_cx, 0)?;
+        e.out[i] = derived_str_intern_datum_rs(ptr::from_mut(c).cast(), ga.0, unsafe { scratch_cx.as_ref() }, 0)?;
         if e.out[i].is_null() {
             e.invalid = true;
             return Ok(());
@@ -210,7 +211,7 @@ pub(crate) fn owner_scan_lookup_cb(arg: &mut ScanLookupArg) {
                 key.p[i] = dt.1.cast();
                 copied[i] = dt.3 != 0;
             }
-            let e = unsafe { sift_rs_lookup_find_entry(c.cast(), (&raw const key).cast()) };
+            let e = unsafe { sift_rs_lookup_find_entry(&*c, &*(&raw const key).cast()) };
             if !e.is_null() {
                 unsafe { (*e).invalid = true };
             } else {
@@ -218,7 +219,7 @@ pub(crate) fn owner_scan_lookup_cb(arg: &mut ScanLookupArg) {
                 lookup_add(unsafe { &mut *c }, slot, &mut value)?;
                 skip = value.invalid
                     || unsafe {
-                        sift_rs_lookup_cache_key_insert(c.cast(), (&raw const key).cast(), (&raw const value).cast())
+                        sift_rs_lookup_cache_key_insert(&*c, &*(&raw const key).cast(), &*(&raw const value).cast())
                     }
                     .is_null();
             }
@@ -264,15 +265,12 @@ pub(crate) fn derived_scan_lookup_rs(c: &mut CDerivedListCache) -> Result<bool, 
         Ok(arg.ok)
     }
 }
-pub(super) fn strip_relabel(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(sift_pdl_pg_strip_relabel(n.cast()))
-}
 pub(super) fn index_col_matches(
-    arg: *mut sift_abi::PgNode,
+    arg: Option<&sift_abi::PgNode>,
     att: i16,
-    expr: *mut sift_abi::PgNode,
+    expr: Option<&sift_abi::PgNode>,
 ) -> Result<bool, SiftError> {
-    let a = strip_relabel(arg.cast())?;
+    let a = strip_relabel_const(arg).cast_mut();
     if att > 0 {
         if a.is_null() || sift_pdl_node_tag(a.cast()) != 1 {
             return Ok(false);
@@ -281,14 +279,17 @@ pub(super) fn index_col_matches(
         sift_pdl_var(a.cast(), vo.as_mut_ptr().cast());
         return Ok(vo[0] == 1 && vo[1] == 0 && (vo[2] as i16) == att);
     }
-    if expr.is_null() {
+    if expr.is_none() {
         return Ok(false);
     }
-    let eq1 = sift_pdl_pg_equal(arg.cast(), expr.cast())?;
+    let eq1 = sift_pdl_pg_equal(
+        arg.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
+        expr.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
+    )?;
     if eq1 != 0 {
         return Ok(true);
     }
-    let se = strip_relabel(expr.cast())?;
+    let se = strip_relabel_const(expr).cast_mut();
     let eq2 = sift_pdl_pg_equal(a.cast(), se.cast())?;
     Ok(eq2 != 0)
 }
@@ -296,8 +297,8 @@ pub(super) fn match_const_scankey(
     idx: &sift_abi::HostRel,
     col: usize,
     att: i16,
-    expr: *mut sift_abi::PgNode,
-    qual: *mut sift_abi::PgList,
+    expr: Option<&sift_abi::PgNode>,
+    qual: Option<&sift_abi::PgList>,
     sk: *mut u8,
     clen: &mut i16,
     cbyval: &mut bool,
@@ -309,7 +310,11 @@ pub(super) fn match_const_scankey(
             *(sift_pdl_indcollation(idx.as_ptr().cast())).add(col),
         )
     };
-    for clause in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(qual.cast()) } {
+    for clause in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(
+            qual.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
+        )
+    } {
         let tag = sift_pdl_node_tag(clause.cast());
         if tag == 12 {
             let mut oo = [0u64; 4];
@@ -322,10 +327,14 @@ pub(super) fn match_const_scankey(
             let rhs = list_nth_ptr(args.cast(), 1);
             let mut con = ptr::null_mut();
             let mut use_op = 0u32;
-            if index_col_matches(lhs.cast(), att, expr)? && sift_pdl_node_tag(rhs.cast()) == 2 {
+            if index_col_matches(unsafe { lhs.cast::<sift_abi::PgNode>().as_ref() }, att, expr)?
+                && sift_pdl_node_tag(rhs.cast()) == 2
+            {
                 con = rhs;
                 use_op = oo[0] as u32;
-            } else if index_col_matches(rhs.cast(), att, expr)? && sift_pdl_node_tag(lhs.cast()) == 2 {
+            } else if index_col_matches(unsafe { rhs.cast::<sift_abi::PgNode>().as_ref() }, att, expr)?
+                && sift_pdl_node_tag(lhs.cast()) == 2
+            {
                 con = lhs;
                 use_op = sift_pg_base::pg::guarded::get_commutator(oo[0] as u32)?;
             }
@@ -387,7 +396,7 @@ pub(super) fn match_const_scankey(
                 } else {
                     clause.cast()
                 };
-                if !index_col_matches(inner.cast(), att, expr)? {
+                if !index_col_matches(unsafe { inner.cast::<sift_abi::PgNode>().as_ref() }, att, expr)? {
                     continue;
                 }
                 let om = sift_pdl_pg_get_opfamily_member(
