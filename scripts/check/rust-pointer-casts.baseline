@@ -23,7 +23,6 @@ rust/crates/sift-pg-agg-exec/src/two/plan.rs	1
 rust/crates/sift-pg-agg-exec/src/two/preagg.rs	1
 rust/crates/sift-pg-agg-exec/src/win/spill_run.rs	2
 rust/crates/sift-pg-agg-exec/src/win/winx_glue.rs	2
-rust/crates/sift-pg-agg-plan/src/ile/leaf.rs	1
 rust/crates/sift-pg-agg-plan/src/ile/pg.rs	1
 rust/crates/sift-pg-agg-plan/src/pg.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/bridge/ast_helpers.rs	9
