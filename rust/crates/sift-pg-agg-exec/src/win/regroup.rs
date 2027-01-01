@@ -226,22 +226,23 @@ pub unsafe fn sift_rs_win_rg_seal_vec(
             &mut *out_vec,
         );
         let (all_valid, has_nan) = seal_cell_states(states, valid, nan);
-        if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
-            data,
-            valid: if all_valid { ptr::null_mut() } else { valid_words },
-            sel: ptr::null_mut(),
-            len: m as u16,
-            all_valid,
-            dense: true,
-            r#type: vtype,
-            scale,
-            dict: ptr::null(),
-            nan: if has_nan { nan_words } else { ptr::null_mut() },
-            typid: 0,
-            typlen: 0,
-            typbyval: false,
-        }) {
-            *out = v;
-        }
+        sift_pg_base::pg::frame::global::result(|| {
+            *out = CSiftVec::from_parts(CSiftVecParts {
+                data,
+                valid: if all_valid { ptr::null_mut() } else { valid_words },
+                sel: ptr::null_mut(),
+                len: m as u16,
+                all_valid,
+                dense: true,
+                r#type: vtype,
+                scale,
+                dict: ptr::null(),
+                nan: if has_nan { nan_words } else { ptr::null_mut() },
+                typid: 0,
+                typlen: 0,
+                typbyval: false,
+            })?;
+            Ok(())
+        });
     }
 }
