@@ -278,6 +278,17 @@ impl CSiftAggGroup {
     pub const fn nfused(&self) -> c_int {
         self.nfused
     }
+
+    /// # Safety
+    /// The separately allocated plan must remain live and immutable for the batch.
+    pub(super) unsafe fn with_fused_group<T>(
+        &mut self,
+        f: i32,
+        run: impl FnOnce(&mut Self, &CAggFusedGroup) -> T,
+    ) -> T {
+        let plan = self.fused_plan;
+        unsafe { run(self, &*plan.add(f as usize)) }
+    }
     /// The groups of distinct counts that share a column.
     #[inline]
     pub fn fused_groups(&self) -> &[CAggFusedGroup] {

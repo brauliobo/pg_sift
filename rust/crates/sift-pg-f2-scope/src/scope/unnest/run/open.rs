@@ -64,7 +64,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
         u.snap = snap;
         u.star = star;
         u.rows = rows;
-        u.budget = sift_agg_group_exec_budget(g.cast()).cast();
+        u.budget = sift_agg_group_exec_budget(g.cast::<sift_pg_agg_exec::group::abi::CSiftAggGroup>().as_ref()).cast();
         u.cov_date_col = -1;
         let r = if format1 {
             u.format1 = Format1Source::new(u.host, u.table, snap)?;

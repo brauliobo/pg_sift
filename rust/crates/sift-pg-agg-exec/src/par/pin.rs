@@ -31,8 +31,6 @@ use sift_vec::{VEC_LEN, VEC_WORDS};
 pub const PQK_INT: u32 = 0;
 pub const PQK_TEXT: u32 = 1;
 pub const SIFT_AGG_PIPE_NFACT_OFF: usize = 40;
-const SIFT_TS_SHAPE_SIZE: usize = 1640;
-const SIFT_TS_SHAPE_GS_OFF: usize = 1560;
 /* ---- 1. SiftParStar & StarRun ---- */
 #[repr(C)]
 struct StarW {
@@ -148,11 +146,14 @@ unsafe extern "C" fn star_fill_cb(
     err: *mut CSiftErr,
 ) -> bool {
     unsafe {
+        let Some(slot) = super::run::PinSlot::from_raw(sl.cast()) else {
+            return super::run::missing_slot(&mut *err);
+        };
         let r = &*arg.cast::<StarRun>();
         let mut col: [CSiftParCol; 32] = sift_pg_base::zero::FromZeros::new_zeroed();
         let (mut act, mut na) = (ptr::null_mut(), 0u32);
         let nf = r.nfact.max(0) as usize;
-        if !sift_agg_pin_slot_cols(sl, &mut *sc, &mut *err, &r.leaf[..nf], &mut col[..nf], &mut act, &mut na) {
+        if !sift_agg_pin_slot_cols(slot, &mut *sc, &mut *err, &r.leaf[..nf], &mut col[..nf], &mut act, &mut na) {
             return false;
         }
         na == 0 || sift_par_star_batch(r.st, w, col.as_ptr(), act, sift_pin_slot_nrows(sl) as i32, err, out)
@@ -161,12 +162,12 @@ unsafe extern "C" fn star_fill_cb(
 unsafe extern "C" fn star_fold_cb(arg: *mut c_void, row: *const CSiftParGroupRow) {
     unsafe {
         let r = &*arg.cast::<StarRun>();
-        sift_agg_pin_fold_words(r.g, r.spec, &raw const r.sh, row);
+        sift_agg_pin_fold_words(&mut *r.g, &*r.spec, &raw const r.sh, row);
     }
 }
 pub unsafe fn sift_agg_star_pin_begin(
-    spec: *const CSiftAggSpec,
-    g: *mut CSiftAggGroup,
+    spec: &CSiftAggSpec,
+    g: &mut CSiftAggGroup,
     stats: *mut CSiftAggScanStats,
     idx: *mut HostRel,
     snap: *mut HostSnap,
@@ -284,7 +285,7 @@ pub unsafe extern "C" fn sift_par_unnest_batch(
 struct TsRun {
     spec: *const CSiftAggSpec,
     g: *mut CSiftAggGroup,
-    sh: [u8; SIFT_TS_SHAPE_SIZE],
+    sh: super::pin_workers::CSiftTsShapeFull,
     nleaves: c_int,
     leaf: [c_int; SIFT_TS_LEAVES_MAX],
 }
@@ -297,8 +298,11 @@ unsafe extern "C" fn ts_fill_cb(
     err: *mut CSiftErr,
 ) -> bool {
     unsafe {
+        let Some(slot) = super::run::PinSlot::from_raw(sl.cast()) else {
+            return super::run::missing_slot(&mut *err);
+        };
         let t = &*arg.cast::<TsRun>();
-        sift_rs_par_ts_fill(t.sh.as_ptr().cast(), t.leaf.as_ptr(), t.nleaves, sl, sc, out, err)
+        sift_rs_par_ts_fill(&t.sh, &t.leaf[..t.nleaves as usize], slot, &mut *sc, &mut *out, &mut *err)
     }
 }
 #[inline]
@@ -309,7 +313,7 @@ unsafe extern "C" fn ts_fold_cb(arg: *mut c_void, row: *const CSiftParGroupRow) 
     sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let (t, row_r) = (&*arg.cast::<TsRun>(), &*row);
-            let nk = ptr::read_unaligned(t.sh.as_ptr().cast::<c_int>());
+            let nk = t.sh.nk;
             let mut key = [0i64; SIFT_AGG_MAX_KEYS];
             let mut nl = 0u64;
             for i in 0..(nk as usize) {
@@ -318,15 +322,15 @@ unsafe extern "C" fn ts_fold_cb(arg: *mut c_void, row: *const CSiftParGroupRow) 
                     None => nl |= 1u64 << i,
                 }
             }
-            sift_agg_pin_fold_row(t.g, t.spec, row, key.as_ptr(), ptr::null(), nl, ptr::null());
+            sift_agg_pin_fold_row(&mut *t.g, &*t.spec, row, key.as_ptr(), ptr::null(), nl, ptr::null());
         }
     })
 }
 pub unsafe fn sift_agg_tseries_begin(
-    sp: *const CSiftAggSpec,
-    g: *mut CSiftAggGroup,
+    sp: &CSiftAggSpec,
+    g: &mut CSiftAggGroup,
     st: *mut CSiftAggScanStats,
-    first: *const c_int,
+    first: &dyn Fn(usize) -> c_int,
     idx: *mut HostRel,
     snap: *mut HostSnap,
     ok: *const u8,
@@ -336,18 +340,12 @@ pub unsafe fn sift_agg_tseries_begin(
         pwt_pg_entry(|| {
             let t = &mut *palloc0(size_of::<TsRun>())?.cast::<TsRun>();
             t.spec = sp;
-            if !sift_rs_par_ts_shape(
-                &*sp,
-                first,
-                &mut *t.sh.as_mut_ptr().cast::<crate::par::pin_workers::CSiftTsShapeFull>(),
-                &mut t.leaf,
-                &mut t.nleaves,
-            ) {
+            if !sift_rs_par_ts_shape(sp, first, &mut t.sh, &mut t.leaf, &mut t.nleaves) {
                 c_try(|| pfree(ptr::from_mut(t).cast()))?;
                 return Ok(ptr::null_mut());
             }
             t.g = g;
-            let gs = *t.sh.as_ptr().add(SIFT_TS_SHAPE_GS_OFF).cast::<crate::par::group_key::CSiftParGroupSpec>();
+            let gs = t.sh.gs;
             let d = CSiftAggPinDesc {
                 name: c"tseries".as_ptr(),
                 gs,

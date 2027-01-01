@@ -95,13 +95,12 @@ fn is_key_col(sp: &CSiftAggSpec, ha: i16) -> Result<bool, SiftError> {
 pub unsafe fn read_rows(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
-    sp: *const CSiftAggSpec,
+    sp: &CSiftAggSpec,
     sc: *const CSiftAggAggPrice,
     pg_out: &mut f64,
     fb: bool,
 ) -> Result<f64, SiftError> {
     unsafe {
-        let sp = &*sp;
         let rf = node_fields::relation(live(rel)?);
         let relid = rf[0] as u32;
         let rel_rows = f64::from_bits(rf[5]);
@@ -140,14 +139,14 @@ pub unsafe extern "C" fn sift_agg_granule_rows(
     unsafe {
         pwt_pg_entry(|| {
             let mut pg = 0.0;
-            read_rows(r, rel.cast(), sp, sc, &mut pg, false)
+            read_rows(r, rel.cast(), &*sp, sc, &mut pg, false)
         })
     }
 }
 pub unsafe fn gran_wb(
     r: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
-    sp: *const CSiftAggSpec,
+    sp: &CSiftAggSpec,
     sc: *const CSiftAggAggPrice,
 ) -> Result<f64, SiftError> {
     unsafe {
@@ -193,10 +192,9 @@ pub unsafe fn key_dist(
 pub unsafe fn cold_ns(
     r: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
-    sp: *const CSiftAggSpec,
+    sp: &CSiftAggSpec,
 ) -> Result<f64, SiftError> {
     unsafe {
-        let sp = &*sp;
         for k in &*sp.keys {
             let cns = col_ns(sp, k, 1.0, 0.0) - if k.derive > 0 { 40.0 } else { 0.0 };
             if cns > 0.0 {
@@ -214,9 +212,8 @@ pub unsafe fn cold_ns(
     }
     Ok(25.0)
 }
-pub unsafe fn unnest_rows(sp: *const CSiftAggSpec, fr: f64) -> f64 {
+pub unsafe fn unnest_rows(sp: &CSiftAggSpec, fr: f64) -> f64 {
     unsafe {
-        let sp = &*sp;
         let x = sp.ext.as_ref();
         let has_un = x.is_some_and(|x| x.unnest);
         let semi = x.is_some_and(|x| x.elem.semi);
@@ -243,15 +240,9 @@ pub unsafe fn unnest_rows(sp: *const CSiftAggSpec, fr: f64) -> f64 {
         )
     }
 }
-pub unsafe fn scan_ms_of(
-    sp: *const CSiftAggSpec,
-    tups: f64,
-    fr: f64,
-    groups: f64,
-    rscale: f64,
-) -> Result<f64, SiftError> {
+pub unsafe fn scan_ms_of(sp: &CSiftAggSpec, tups: f64, fr: f64, groups: f64, rscale: f64) -> Result<f64, SiftError> {
     unsafe {
-        let sp_r = &*sp;
+        let sp_r = sp;
         let tk = sift_agg_exec::par::exec::par_text_key_ns(groups);
         let pr = unnest_rows(sp, fr);
         let (mut ns, mut tq, mut ens, mut rr) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
@@ -332,9 +323,9 @@ pub unsafe extern "C" fn pick_workers_cb(arg: *mut c_void, mg: c_int) -> c_int {
         )
     }
 }
-unsafe fn unnest_threads_ok(sp: *const CSiftAggSpec) -> bool {
+unsafe fn unnest_threads_ok(sp: &CSiftAggSpec) -> bool {
     unsafe {
-        let sp_r = &*sp;
+        let sp_r = sp;
         let Some(x) = sp_r.ext.as_ref() else {
             return false;
         };
@@ -407,9 +398,9 @@ unsafe fn unnest_threads_ok(sp: *const CSiftAggSpec) -> bool {
         )
     }
 }
-pub unsafe fn threads_take(sp: *const CSiftAggSpec, rd: f64) -> bool {
+pub unsafe fn threads_take(sp: &CSiftAggSpec, rd: f64) -> bool {
     unsafe {
-        let sp_r = &*sp;
+        let sp_r = sp;
         let ops = if sp_r.parts.is_empty() {
             sift_store_ops_for_oid(sp_r.relid, sp_r.is_table).cast::<crate::abi::win_topn::CSiftStoreOps>()
         } else {
@@ -420,7 +411,7 @@ pub unsafe fn threads_take(sp: *const CSiftAggSpec, rd: f64) -> bool {
         sift_agg_exec::par::exec::par_threads_take(
             sp_r.derived_preagg != 0,
             has_morsels,
-            sift_agg_pin_wanted(&*sp),
+            sift_agg_pin_wanted(sp),
             sift_agg_par_wanted(sp),
             unnest_threads_ok(sp),
             rd / f64::from(sift_f2_granule_rows()),
@@ -447,6 +438,7 @@ pub unsafe extern "C" fn sift_agg_threads_price(
             }
             let mut pg = 0.0;
             let ans = if !sc.is_null() { (*sc).answered } else { 0.0 };
+            let sp = &*sp;
             let gr = read_rows(root, rel.cast(), sp, sc, &mut pg, false)?;
             if !threads_take(sp, gr) {
                 return Ok(());

@@ -2,13 +2,13 @@ use crate::abi::spec::CSiftAggSpec;
 use crate::consts::{FLOAT8OID, SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM};
 use crate::group::cmp::CSiftArena;
 use crate::host::{par_rows_array, par_serial, sift_rs_par_affine_holds};
-use crate::par::derive::{CColView, CParLoad, CSiftStrRef, par_fill_int_src, par_fill_str_src, par_str_at};
+use crate::par::derive::{CColView, CParLoad, CSiftStrRef, fill_strs_impl, par_fill_int_src, par_str_at};
 use crate::par::distinct::CSiftParDistinctBatch;
 use crate::par::group_dict::{DICT_FAST_MAX_N, DictBatchHint, ParDictRef, set_dict_batch_hint};
 use crate::par::rows::{CSiftParRowsBatch, SIFT_PAR_ROWS_MAX_KEYS};
 use crate::par::run::{CParShape, par_fill_count_arg, par_fill_sum_pair, par_load};
 use crate::par::tseries::{CSiftErr, CSiftParGroupBatch};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -17,12 +17,11 @@ use sift_agg_exec::par::threads_pack::{
     pack_dist_i64_active, pack_fsum_active, pack_minmax_active, pack_rows_i64_key, pack_rows_tids, pack_wide_sum_hi,
 };
 const PAR_SIGN_FLIP: u64 = 1u64 << 63;
-use crate::host::{sift_pin_slot_job, sift_pin_win_slot};
+use crate::host::sift_pin_slot_job;
 #[inline]
 unsafe fn load_granule_knulls(
     sh: &CParShape,
-    win: *const c_void,
-    lo: u32,
+    sl: super::run::PinSlot<'_>,
     sc: &mut CSiftArena,
     err: &mut CSiftErr,
     want_knulls: bool,
@@ -30,7 +29,7 @@ unsafe fn load_granule_knulls(
     kn_out: &mut *mut u64,
 ) -> Option<u32> {
     unsafe {
-        if !par_load(sh, sift_pin_win_slot(win.cast(), lo).cast(), sc, err, ld) {
+        if !par_load(sh, sl, sc, err, ld) {
             return None;
         }
         if ld.nact == 0 {
@@ -84,8 +83,7 @@ unsafe fn fill_sum_pair_checked(
 pub unsafe fn sift_rs_par_grp_fill(
     spec: &CSiftAggSpec,
     shape: &CParShape,
-    win: *const c_void,
-    lo: u32,
+    sl: super::run::PinSlot<'_>,
     sc: &mut CSiftArena,
     o: &mut CSiftParGroupBatch,
     rows_out: &AtomicU64,
@@ -94,7 +92,7 @@ pub unsafe fn sift_rs_par_grp_fill(
     unsafe {
         let mut ld = CParLoad::default();
         let mut kn = ptr::null_mut();
-        let Some(nact) = load_granule_knulls(shape, win, lo, sc, err, shape.gs.has_knulls, &mut ld, &mut kn) else {
+        let Some(nact) = load_granule_knulls(shape, sl, sc, err, shape.gs.has_knulls, &mut ld, &mut kn) else {
             return false;
         };
         if nact == 0 {
@@ -143,23 +141,24 @@ pub unsafe fn sift_rs_par_grp_fill(
                 if s.is_null() {
                     return false;
                 }
-                par_fill_str_src(ptr::addr_of!(shape.key_src[j]).cast(), ptr::addr_of!(ld).cast(), s);
+                fill_strs_impl(&shape.key_src[j], &ld, crate::guard::opt_slice_mut(s.cast(), nact as usize), true);
                 o.str_vals[j] = s;
             } else {
                 let k = par_rows_array(sc, nact, 8, err).cast::<u64>();
                 if k.is_null() {
                     return false;
                 }
-                if !par_fill_int_src(
-                    ptr::addr_of!(shape.key_src[j]).cast(),
-                    ptr::addr_of!(ld).cast(),
+                if par_fill_int_src(
+                    &shape.key_src[j],
+                    &ld,
                     PAR_SIGN_FLIP,
-                    k,
-                    kn,
-                    j as i32,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                ) {
+                    crate::guard::opt_slice_mut(k, nact as usize),
+                    (!kn.is_null()).then(|| crate::guard::opt_slice_mut(kn, nact as usize)),
+                    j as u32,
+                    None,
+                )
+                .is_none()
+                {
                     return par_serial(err, c"a key with no value".as_ptr());
                 }
                 o.key[j] = k;
@@ -258,8 +257,7 @@ pub unsafe fn sift_rs_par_grp_fill(
 pub unsafe fn sift_rs_par_dist_fill(
     spec: &CSiftAggSpec,
     shape: &CParShape,
-    win: *const c_void,
-    lo: u32,
+    sl: super::run::PinSlot<'_>,
     sc: &mut CSiftArena,
     out: &mut CSiftParDistinctBatch,
     rows_out: &AtomicU64,
@@ -268,7 +266,7 @@ pub unsafe fn sift_rs_par_dist_fill(
     unsafe {
         let mut ld = CParLoad::default();
         let mut kn = ptr::null_mut();
-        let Some(nact) = load_granule_knulls(shape, win, lo, sc, err, shape.dist_knulls, &mut ld, &mut kn) else {
+        let Some(nact) = load_granule_knulls(shape, sl, sc, err, shape.dist_knulls, &mut ld, &mut kn) else {
             return false;
         };
         if nact == 0 {
@@ -282,22 +280,20 @@ pub unsafe fn sift_rs_par_dist_fill(
                 return false;
             }
             if shape.ktext[i] {
-                par_fill_str_src(ptr::addr_of!(shape.key_src[i]).cast(), ptr::addr_of!(ld).cast(), buf.cast());
+                fill_strs_impl(&shape.key_src[i], &ld, crate::guard::opt_slice_mut(buf.cast(), nact as usize), true);
                 out.kstr = buf.cast();
             } else {
-                let mut sn = false;
-                if !par_fill_int_src(
-                    ptr::addr_of!(shape.key_src[i]).cast(),
-                    ptr::addr_of!(ld).cast(),
+                let Some(sn) = par_fill_int_src(
+                    &shape.key_src[i],
+                    &ld,
                     0,
-                    buf.cast(),
-                    kn,
-                    i as i32,
-                    ptr::null_mut(),
-                    &mut sn,
-                ) {
+                    crate::guard::opt_slice_mut(buf.cast(), nact as usize),
+                    (!kn.is_null()).then(|| crate::guard::opt_slice_mut(kn, nact as usize)),
+                    i as u32,
+                    None,
+                ) else {
                     return par_serial(err, c"a timestamp with no field to extract".as_ptr());
-                }
+                };
                 if sn && kn.is_null() {
                     return par_serial(err, c"a NULL integer key when max key slots are full".as_ptr());
                 }
@@ -370,18 +366,16 @@ pub unsafe fn sift_rs_par_dist_fill(
 }
 pub unsafe fn sift_rs_par_rows_fill(
     shape: &CParShape,
-    win: *const c_void,
-    lo: u32,
+    sl: super::run::PinSlot<'_>,
     sc: &mut CSiftArena,
     out: &mut CSiftParRowsBatch,
     rows_out: &AtomicU64,
     err: &mut CSiftErr,
 ) -> bool {
     unsafe {
-        let sl = sift_pin_win_slot(win.cast(), lo);
         let nk = shape.rs.nkeys as usize;
         let mut ld: CParLoad = sift_pg_base::zero::FromZeros::new_zeroed();
-        if !par_load(shape, sl.cast(), sc, err, &mut ld) {
+        if !par_load(shape, sl, sc, err, &mut ld) {
             return false;
         }
         if ld.nact == 0 {
@@ -411,7 +405,12 @@ pub unsafe fn sift_rs_par_rows_fill(
         }
         let nw = (ld.n as usize).div_ceil(64);
         let act_s = crate::guard::opt_slice(ld.active, nw);
-        pack_rows_tids(ld.n, act_s, sift_pin_slot_job(sl.cast()), crate::guard::opt_slice_mut(tid, nact as usize));
+        pack_rows_tids(
+            ld.n,
+            act_s,
+            sift_pin_slot_job(sl.as_ptr().cast()),
+            crate::guard::opt_slice_mut(tid, nact as usize),
+        );
         for j in 0..nk {
             let cv = &*ld.cv.add(shape.rkey_at[j] as usize);
             if shape.rs.is_str[j] {

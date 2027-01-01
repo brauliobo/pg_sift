@@ -104,15 +104,15 @@ impl SpineProbe {
                 (datums[column], nulls[column]) = (datum.unwrap_or_default(), datum.is_none());
             }
             ExecStoreVirtualTuple::new(self.slot).query();
-            two_hash_probe(hash, self.slot)?;
-            two_hash_next(hash)?
+            two_hash_probe(&mut *hash, self.slot)?;
+            two_hash_next(&mut *hash)?
         };
         let first = row;
         let mut rows = 0;
         while !row.is_null() {
             each(row)?;
             rows += 1;
-            row = unsafe { two_hash_next(hash) }?;
+            row = unsafe { two_hash_next(&mut *hash) }?;
         }
         self.last = (self.reuse && rows < 2).then_some((key, first));
         Ok(())
@@ -231,7 +231,7 @@ fn merge_vecs(fold: *mut TwoFold, mut keys: Vec<CSiftVec>, rows: usize, merge: M
     crate::call_host_ptr(|err| unsafe {
         let (keyvec, n) = (keys.as_ptr(), rows as u16);
         sift_rs_two_fold_merge_vecs(SiftRsTwoFoldMergeVecsArgs {
-            f: fold,
+            f: &mut *fold,
             keyvec,
             acc,
             n,
@@ -256,7 +256,7 @@ impl StreamTarget for FoldTarget<'_> {
         // SAFETY: the fold and its inputs live as long as the target, and the arrays cover the columns of the arms.
         let put = |spine: *mut HostSlot| {
             crate::call_host_ptr(|err| unsafe {
-                sift_rs_two_fold_values(fold, inputs, datums.as_ptr(), nulls.as_ptr(), spine.cast(), err)
+                sift_rs_two_fold_values(&mut *fold, inputs, datums.as_ptr(), nulls.as_ptr(), spine.cast(), err)
             })
         };
         match &mut self.spine {
@@ -267,9 +267,9 @@ impl StreamTarget for FoldTarget<'_> {
 
     fn merge(&mut self, batch: &OuterBatch) -> Result<(), SiftError> {
         if let Some(SpineProbe { table, .. }) = &self.spine
-            && unsafe { sift_two_hash_left(table.hash) }
+            && unsafe { sift_two_hash_left(&*table.hash) }
         {
-            batch.spine_rows().for_each(|row| unsafe { sift_two_hash_mark_matched(table.hash, row as i64) });
+            batch.spine_rows().for_each(|row| unsafe { sift_two_hash_mark_matched(&mut *table.hash, row as i64) });
         }
         let (fold, codes) = (self.fold, self.codes);
         let merger = self.merger.as_mut().ok_or_else(|| SiftError::invariant("a stream merges without a plan"))?;
@@ -279,7 +279,7 @@ impl StreamTarget for FoldTarget<'_> {
     fn expect_merges(&mut self, shape: &OuterShape) {
         let facts = shape.aggs.iter().enumerate().filter(|&(_, &agg)| agg == OuterAgg::Facts);
         let facts = facts.fold(0, |facts, (at, _)| facts | 1 << at);
-        unsafe { sift_two_fold_partials(self.fold, facts) };
+        unsafe { sift_two_fold_partials(&mut *self.fold, facts) };
     }
 
     fn check_interrupts(&mut self) -> Result<(), SiftError> {

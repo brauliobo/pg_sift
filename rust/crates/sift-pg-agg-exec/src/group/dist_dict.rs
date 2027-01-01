@@ -51,8 +51,8 @@ impl AggDictPairs {
     }
 }
 pub unsafe fn sift_rs_group_dist_dict_filter(
-    g_raw: *mut CSiftAggGroup,
-    set_raw: *mut CAggSet,
+    g: &mut CSiftAggGroup,
+    index: crate::spill::group::SetIndex,
     j: c_int,
     v: &CSiftVec,
     n: u16,
@@ -60,10 +60,8 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
     miss_slots: *mut *mut CSiftAggSlot64,
 ) -> Result<u16, SiftError> {
     unsafe {
-        let (g, set, spec) = {
-            let g = &*g_raw;
-            (g, &mut *set_raw, &*g.spec)
-        };
+        let spec = &*g.spec;
+        let set = &mut *g.set_ptr(index.ordinal() as usize);
         let fclause = spec.calls[j as usize].fclause;
         let fbits = if fclause > 0 && g.filters_active { (*g.fmasks).bits(fclause - 1).as_ptr() } else { ptr::null() };
         let kd = &*v.dict_ptr().cast::<CSiftKeyDict>();
@@ -122,14 +120,12 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
         Ok(nm as u16)
     }
 }
-pub unsafe fn group_dist_dict_pairs_free(g_raw: *mut CSiftAggGroup, set_raw: *mut CAggSet) {
+pub unsafe fn group_dist_dict_pairs_free(ndist: usize, set: &mut CAggSet) {
     unsafe {
-        let (g, set) = (&*g_raw, &mut *set_raw);
         let dpairs = set.dstate.dpairs.cast::<*mut AggDictPairs>();
         if dpairs.is_null() {
             return;
         }
-        let ndist = g.ndist() as usize;
         for &p in sift_pg_base::guard::opt_slice(dpairs, ndist) {
             sift_pg_base::guard::free_opt(p);
         }

@@ -1,5 +1,5 @@
 use crate::group::abi::CSiftAggGroup;
-pub(crate) use crate::group::cells::native_group_table_only as group_table_only;
+pub(crate) use crate::group::cells::sift_rs_group_table_only as group_table_only;
 pub(crate) use crate::leaf::grp_compact::{
     group_sets_settle_rs as group_sets_settle, group_sets_unfold_rs as group_sets_unfold,
     sift_rs_group_compact_flush as group_compact_flush,

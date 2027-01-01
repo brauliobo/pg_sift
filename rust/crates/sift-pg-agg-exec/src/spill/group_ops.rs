@@ -102,14 +102,14 @@ pub(crate) unsafe fn native_group_try_twolevel(
         }
         crate::leaf::spill_stream::sift_r3_sp_tlht_promote(g, &mut *g.set_ptr(index.ordinal() as usize))?;
         g.used_twolevel = true;
-        group_note_peak(ptr::from_mut(g).cast());
+        group_note_peak(g);
         Ok(())
     }
 }
 pub(crate) unsafe fn group_spill_twolevel(g: &mut CSiftAggGroup, index: SetIndex) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (target, io_bgt) = (spill_cache_budget(g) / 2, spill_io_budget(g));
-        group_note_peak(ptr::from_mut(g).cast());
+        group_note_peak(g);
         let set = &mut *g.set_ptr(index.ordinal() as usize);
         if set.spill.is_null() {
             crate::leaf::spill_stream::sift_r3_sp_gspill_ensure(g, set, io_bgt)?;
@@ -149,8 +149,7 @@ pub(crate) unsafe fn native_group_spill_set(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (cap, io_bgt) = (spill_local_cap(g), spill_io_budget(g));
-        let gp = ptr::from_mut(g);
-        group_note_peak(gp.cast());
+        group_note_peak(g);
         let set = g.set_ptr(index.ordinal() as usize);
         if !(*set).tlht.is_null() {
             if (*(*set).tlht.cast::<crate::abi::vec::CSiftTwoLevelHT>()).count == 0 {
@@ -172,7 +171,7 @@ pub(crate) unsafe fn native_group_spill_set(
             }
             return Ok(());
         }
-        crate::group::dist_ops::group_dist_enter_spill(gp, set)?;
+        crate::group::dist_ops::group_dist_enter_spill(g, index)?;
         if !group_dist_groups_in_pairs(&*g, &*set) {
             if (*set).spill.is_null() {
                 crate::leaf::spill_stream::sift_r3_sp_gspill_ensure(g, &mut *set, io_bgt)?;
@@ -266,7 +265,7 @@ unsafe fn in_local_tables(g: &CSiftAggGroup) -> bool {
 }
 pub unsafe fn sift_rs_group_spill_if_over(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {
-        group_note_peak(ptr::from_mut(g).cast());
+        group_note_peak(g);
         sift_rs_group_mem_check(g, false)?;
         if g.dist_put.is_some() || g.frozen || group_rows_sorting(g) {
             return Ok(());
@@ -315,7 +314,7 @@ pub unsafe fn sift_rs_group_rows_if_over(g: &mut CSiftAggGroup, arena_cap: u64) 
         if g.nsets() == 1 && !group_rows_sorting(g) {
             native_group_try_twolevel(g, SetIndex::at(0))?;
         }
-        group_note_peak(ptr::from_mut(g).cast());
+        group_note_peak(g);
         let bytes = group_group_bytes(g);
         let growth = g.tx.cap - g.tx.cap.min(arena_cap);
         if !group_rows_sorting(g)
@@ -333,7 +332,7 @@ pub unsafe fn sift_rs_group_rows_if_over(g: &mut CSiftAggGroup, arena_cap: u64) 
 }
 pub unsafe fn sift_rs_group_spill_open(g: &mut CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
-        group_note_peak(ptr::from_mut(g).cast());
+        group_note_peak(g);
         let iter_budget = g.budget / 4 * 3;
         for set in g.sets_mut() {
             if set.nk > 0 {

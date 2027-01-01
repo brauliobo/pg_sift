@@ -9,7 +9,7 @@ use crate::two::abi::{
 };
 pub use crate::two::compile::two_phvs;
 use crate::two::compile::{arms_of, compile_aggs, compile_keys, compile_sets, refused};
-use crate::two::disjoint::{two_arm_cost, two_arm_read_inner, two_arms_stream, two_disjoint_arms};
+use crate::two::disjoint::{two_arm_cost, two_arms_stream, two_disjoint_arms};
 use crate::two::plan_bridges::CTwoSummaryMemo;
 use crate::two::plan_exports::{
     sift_rs_two_accum_arm_costs, sift_rs_two_combine_arm_dim_costs, sift_rs_two_finalize_path_cost,
@@ -72,14 +72,12 @@ unsafe fn build_two_path(
         let mut parallel_safe = two_outer_parallel_safe(t, output_rel.cast(), having)?;
         let mut memo = CTwoSummaryMemo { oid: [0; 32], share: [0.0; 32], read_cost: [0.0; 32], n: 0 };
         let mut arm_entries = Vec::with_capacity(t.narms.max(1) as usize);
-        let mut stream_specs: Vec<*const CSiftAggSpec> = Vec::new();
+        let mut stream_specs: Vec<&CSiftAggSpec> = Vec::new();
         let mut arms: *mut PgList = ptr::null_mut();
         let mut stored_arms: *mut PgList = ptr::null_mut();
         for i in 0..t.narms {
             let arm = &*t.arm.add(i as usize);
-            let mut group = ptr::null();
-            let mut ispec = ptr::null_mut();
-            let read = two_arm_read_inner(arm.path.cast(), !arm.id.is_null(), &mut group, &mut ispec)?;
+            let (group, ispec, read) = super::ops::inspect_path(arm.path.cast(), !arm.id.is_null())?;
             let mut arm_fold = 0.0f64;
             let mut sum_oid = 0u32;
             let mut sum_read = 0.0f64;
@@ -124,11 +122,11 @@ unsafe fn build_two_path(
                 sum_oid,
             });
             if (read == TWO_ARM_RAW || read == TWO_ARM_STORED)
-                && !ispec.is_null()
+                && let Some(spec) = ispec
                 && !has_grouping
                 && stream_specs.len() < 32
             {
-                stream_specs.push(ispec.cast_const());
+                stream_specs.push(spec);
             }
             parallel_safe &= arm_parallel_safe;
             arms = pg_lappend(arms, arm.path.cast())?;

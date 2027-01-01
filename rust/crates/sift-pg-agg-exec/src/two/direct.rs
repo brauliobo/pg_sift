@@ -423,10 +423,13 @@ fn fmix64(mut k: u64) -> u64 {
     k = k.wrapping_mul(0xC4CE_B9FE_1A85_EC53);
     k ^ (k >> 33)
 }
-pub unsafe fn sift_two_hash_unique_for_exprs(h_in: *mut CTwoHash, exprs: *mut PgList, colls: *const u32) -> bool {
+pub unsafe fn sift_two_hash_unique_for_exprs(
+    h: &mut CTwoHash,
+    exprs: *mut sift_abi::PgList,
+    colls: *const u32,
+) -> bool {
     unsafe {
         pwt_pg_entry(|| {
-            let h = &*h_in;
             let n = pg_list_len(p_u64(exprs));
             if !h.spill.is_null() || n <= 0 {
                 return Ok(false);
@@ -518,7 +521,7 @@ pub unsafe fn sift_two_hash_unique_for_exprs(h_in: *mut CTwoHash, exprs: *mut Pg
                             break;
                         }
                         let r = &*h.row.add(brows[p] as usize);
-                        let slot = sift_r3_th_store_slot(&*h_in, r);
+                        let slot = sift_r3_th_store_slot(h, r);
                         let mut eh = 0u64;
                         for k in 0..nv {
                             let (d, isn) =
@@ -591,11 +594,11 @@ pub unsafe extern "C" fn sift_two_fold_new(
     cx: *mut HostMemCtx,
     desc: *mut c_void,
 ) -> *mut TwoFold {
-    unsafe { pwt_pg_entry(|| new_fold(spec, inputs, econtext, cx, desc.cast())) }
+    unsafe { pwt_pg_entry(|| new_fold(&*spec, inputs, econtext, cx, desc.cast())) }
 }
 pub(super) unsafe fn new_fold(
-    spec: *const CSiftAggSpec,
-    inputs: *mut PgList,
+    spec: &CSiftAggSpec,
+    inputs: *mut sift_abi::PgList,
     econtext: *mut sift_abi::PgExprContext,
     cx: *mut HostMemCtx,
     desc: *mut u8,
@@ -609,7 +612,7 @@ pub(super) unsafe fn new_fold(
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<*mut TwoFold, SiftError> {
             let f = mcxt_alloc0(&*cx.cast(), size_of::<TwoFold>())?.cast::<TwoFold>();
-            let sp = &*spec;
+            let sp = spec;
             let ninputs = crate::abi::pg_leaves::list_len(inputs.cast::<PgList>().as_ref()) as u64 as i32;
             let f = &mut *f;
             f.group = c_try(|| crate::host::sift_agg_group_new(spec, cx, desc.cast()))?.cast();

@@ -30,7 +30,7 @@ fn unpack_orderable_spec(priv_list: u64) -> Result<Option<OwnedAggSpec>, SiftErr
         return Ok(None);
     };
     // SAFETY: `s` owns a live unpacked `CSiftAggSpec`.
-    let (pavgs, hnum) = (sift_agg_spec_path_avgs(&s), unsafe { sift_agg_has_numeric_paths(s.as_ptr()) });
+    let (pavgs, hnum) = (sift_agg_spec_path_avgs(&s), sift_agg_has_numeric_paths(Some(&s)));
     if s.topk > 0 || s.rows || s.lock_k > 0 || s.par_strategy != 0 || s.keys.count() == 0 || pavgs > 0 || hnum {
         s.free()?;
         return Ok(None);

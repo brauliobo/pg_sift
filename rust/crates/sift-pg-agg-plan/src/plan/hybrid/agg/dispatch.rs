@@ -283,7 +283,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 hyb_explain_bool(es, c"Heap Recheck All Candidates", recheck_all)?;
                 hyb_explain_bool(es, c"Read Heap Rows Directly", point_rows)?;
                 if verbose && !group.is_null() {
-                    let mode = sift_agg_group_mode(group.cast_const().cast());
+                    let mode = sift_agg_group_mode(&*group.cast());
                     hyb_explain_cstr(es, c"Grouping Method", core::ffi::CStr::from_ptr(mode))?;
                 }
             }

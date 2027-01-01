@@ -378,7 +378,7 @@ pub unsafe extern "C" fn sift_f2_agg_fold_slice(
                     let has_elide = sr.batch_filter_all_true != 0 && !sr.group.is_null();
                     if has_elide {
                         sift_agg_group_set_row_prepare(
-                            sr.group.cast(),
+                            &mut *sr.group.cast(),
                             (fill_elided_slice_cb as *const u8).cast(),
                             (&raw mut slice).cast(),
                         );
@@ -407,7 +407,7 @@ pub unsafe extern "C" fn sift_f2_agg_fold_slice(
                         Ok(())
                     };
                     if has_elide {
-                        sift_agg_group_set_row_prepare(sr.group.cast(), ptr::null(), ptr::null_mut());
+                        sift_agg_group_set_row_prepare(&mut *sr.group.cast(), ptr::null(), ptr::null_mut());
                     }
                     upd_res?;
                 }
@@ -449,7 +449,7 @@ pub unsafe extern "C" fn sift_f2_agg_part_dict_offer(
                 }
             }
             for (ci, s_i) in cols.iter().zip(&src[..nc]) {
-                if let Err(e) = sift_rs_group_dist_dict_part(sr.group.cast(), ci.attno, s_i) {
+                if let Err(e) = sift_rs_group_dist_dict_part(&mut *sr.group.cast(), ci.attno, s_i) {
                     return crate::guard::write_error(eb, &e);
                 }
             }

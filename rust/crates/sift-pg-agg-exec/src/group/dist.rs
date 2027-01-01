@@ -78,7 +78,7 @@ pub unsafe fn dist_set_budget(g_ref: &CSiftAggGroup, set: &CAggSet) -> u64 {
         share.min(room).max(32 * 1024)
     }
 }
-pub unsafe fn sift_rs_group_dist_init(g: *mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_group_dist_init(g: &mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g_ref = &mut *g;
         let spec = &*g_ref.spec;
@@ -128,13 +128,14 @@ pub unsafe fn sift_rs_group_dist_init(g: *mut CSiftAggGroup) -> Result<(), sift_
     }
 }
 pub(crate) unsafe fn group_dist_emit_mask(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
+    g: &mut CSiftAggGroup,
+    set_index: SetIndex,
     fg: *const CAggFusedGroup,
     prefix: *const u8,
     plen: u32,
     mut mask: u64,
 ) -> Result<(), sift_host::SiftError> {
+    let set = g.set_ptr(set_index.ordinal() as usize);
     unsafe {
         let nk = (*set).nk;
         let state = if nk == 0 {
@@ -142,7 +143,7 @@ pub(crate) unsafe fn group_dist_emit_mask(
         } else {
             crate::leaf::dist::dist_group_state(&mut *g, &mut *set, opt_slice(prefix, plen as usize))?.as_ptr()
         };
-        let (off, fg_ref) = ((*g).off, &*fg);
+        let (off, fg_ref) = (g.off, &*fg);
         while mask != 0 {
             let arm = mask.trailing_zeros() as usize;
             let agg_j = fg_ref.aggs[arm] as usize;
@@ -151,7 +152,7 @@ pub(crate) unsafe fn group_dist_emit_mask(
             mask &= mask - 1;
         }
         if nk > 0 {
-            return crate::leaf::dist::dist_spill_if_over(&mut *g);
+            return crate::leaf::dist::dist_spill_if_over(g);
         }
     }
     Ok(())
@@ -179,14 +180,14 @@ pub(crate) unsafe fn group_dist_dist_of(
     }
 }
 pub unsafe fn flat_add(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
+    g: &mut CSiftAggGroup,
+    set_index: SetIndex,
     slot: u32,
     vals: *const u64,
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
+    let set = g.set_ptr(set_index.ordinal() as usize);
     unsafe {
-        let set_index = SetIndex::of(&*g, set);
         let g_r = &*g;
         let (cx, nd) = (g_r.cx, g_r.ndist() as usize);
         let ds = &mut (*set).dstate;
@@ -209,9 +210,9 @@ pub unsafe fn flat_add(
             if done == n {
                 return Ok(());
             }
-            sift_r3_dist_flat_move(&mut *g, set_index, slot)?;
+            sift_r3_dist_flat_move(g, set_index, slot)?;
         }
-        let d = group_dist_dist_of(&mut *g, set_index)?;
+        let d = group_dist_dist_of(g, set_index)?;
         for &v in &opt_slice(vals, n as usize)[done as usize..] {
             d.add_key(slot, &v.to_ne_bytes())?;
         }
@@ -278,9 +279,8 @@ impl DictIndex {
         }
     }
 }
-pub unsafe fn group_dist_dict_only(g: *const CSiftAggGroup) -> bool {
+pub unsafe fn group_dist_dict_only(g: &CSiftAggGroup) -> bool {
     unsafe {
-        let g = &*g;
         let spec = &*g.spec;
         g.nsets() == 1
             && (*g.set_ptr(0)).nk == 0
@@ -296,21 +296,21 @@ pub unsafe fn group_dist_dict_fits(src: *const CSiftDictSrc) -> bool {
     unsafe { sift_dictseen_fits(src) }
 }
 pub unsafe fn sift_rs_group_dist_dict_part(
-    g: *mut CSiftAggGroup,
+    g: &mut CSiftAggGroup,
     attno: i32,
     src: &CSiftDictSrc,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let spec = &*(*g).spec;
+        let spec = &*g.spec;
         let naggs = spec.calls.len();
         let aggs = &spec.calls[..naggs];
-        let dslot = opt_slice((*g).dslot, naggs);
+        let dslot = opt_slice(g.dslot, naggs);
         for (j, a) in aggs.iter().enumerate() {
             if a.arg.attno == attno {
                 let index = DictIndex { set: SetIndex::at(0), slot: dslot[j] as u32 };
-                index.prepare(&mut *g)?;
+                index.prepare(g)?;
                 if let Some(src) = src.view() {
-                    index.update(&mut *g, |d| d.part(&src))?;
+                    index.update(g, |d| d.part(&src))?;
                 }
             }
         }
@@ -318,14 +318,14 @@ pub unsafe fn sift_rs_group_dist_dict_part(
     Ok(())
 }
 pub(crate) unsafe fn group_dist_dict_drain(
-    g: *mut CSiftAggGroup,
-    mut emit: impl FnMut(u32, u32, &[u8]) -> Result<(), sift_host::SiftError>,
-) -> Result<(), sift_host::SiftError> {
+    g: &mut CSiftAggGroup,
+    mut emit: impl FnMut(&mut CSiftAggGroup, u32, u32, &[u8]) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
     unsafe {
-        let nd = (*g).ndist().max(0) as usize;
-        let nsets = (*g).nsets().max(0) as usize;
+        let nd = g.ndist().max(0) as usize;
+        let nsets = g.nsets().max(0) as usize;
         for s in 0..nsets {
-            let set = (*g).set_ptr(s);
+            let set = g.set_ptr(s);
             if (*set).dstate.dict.is_null() {
                 continue;
             }
@@ -337,19 +337,18 @@ pub(crate) unsafe fn group_dist_dict_drain(
                 let Some(seen) = (*entry).seen.as_mut() else { continue };
                 seen.get_mut().drain();
                 for (i, bytes) in (*entry).seen.iter().flat_map(|d| d.get().pending()).enumerate() {
-                    let key = &mut (*g).dkey;
+                    let key = &mut g.dkey;
                     prepare_dict_key(key, i, bytes)?;
                     let (buf, len) = (key.buf, key.len);
-                    emit(s as u32, k as u32, opt_slice(buf, len as usize))?;
+                    emit(g, s as u32, k as u32, opt_slice(buf, len as usize))?;
                 }
             }
         }
     }
     Ok(())
 }
-pub unsafe fn group_dist_dict_load(g: *const CSiftAggGroup) -> u64 {
+pub unsafe fn group_dist_dict_load(g: &CSiftAggGroup) -> u64 {
     unsafe {
-        let g = &*g;
         let nd = g.ndist().max(0) as usize;
         let mut n = 0u64;
         for set in g.sets() {
@@ -363,24 +362,23 @@ pub unsafe fn group_dist_dict_load(g: *const CSiftAggGroup) -> u64 {
     }
 }
 pub unsafe fn sift_rs_group_dist_plain(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
+    g: &mut CSiftAggGroup,
+    set_index: SetIndex,
     j: i32,
     n_raw: u16,
     take: *const u64,
     argvec: *const *mut CSiftVec,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    let set = g.set_ptr(set_index.ordinal() as usize);
     unsafe {
-        let set_index = SetIndex::of(&*g, set);
-        let g_r = &*g;
-        let a = &(&*g_r.spec).calls[j as usize];
-        let slot = *g_r.dslot.add(j as usize) as u32;
+        let a = &(&*g.spec).calls[j as usize];
+        let slot = *g.dslot.add(j as usize) as u32;
         let row_key = dist_by_row(a);
-        let has_put = g_r.dist_put.is_some();
+        let has_put = g.dist_put.is_some();
         crate::common::status(
             (|| -> Result<(), sift_host::SiftError> {
-                let spec = &*g_r.spec;
+                let spec = &*g.spec;
                 let at = j as usize;
                 let width = if spec.calls[at].nxcols > 0 { spec.extra_vec(at + 1) } else { at + 1 };
                 let input = crate::leaf::dist::DistinctInput::from_batch(
@@ -402,7 +400,7 @@ pub unsafe fn sift_rs_group_dist_plain(
                         Ok(())
                     });
                     if n > 0 {
-                        return flat_add(g, set, slot, vals.as_ptr(), n as u32);
+                        return flat_add(g, set_index, slot, vals.as_ptr(), n as u32);
                     }
                     return Ok(());
                 }
@@ -411,22 +409,22 @@ pub unsafe fn sift_rs_group_dist_plain(
                     && nxcols == 0
                 {
                     let index = DictIndex { set: set_index, slot };
-                    index.prepare(&mut *g)?;
+                    index.prepare(g)?;
                     let kd = &*v.dict_ptr().cast::<CSiftKeyDict>();
                     let src = CSiftDictSrc { r#gen: kd.gen_id, n: kd.d.n, off: kd.d.off, bytes: kd.d.bytes.cast() };
                     if let Some(src) = src.view() {
                         let codes = opt_slice(codes, usize::from(n_raw));
                         let valid = (!v.all_valid && !v.valid_mut_ptr().is_null() && n_raw != 0)
                             .then(|| opt_slice(v.valid_mut_ptr(), usize::from(n_raw).div_ceil(64)));
-                        if index.update(&mut *g, |d| d.batch(&src, codes, take_s, valid))? {
+                        if index.update(g, |d| d.batch(&src, codes, take_s, valid))? {
                             return Ok(());
                         }
                     }
                 }
-                DictIndex { set: set_index, slot }.entry(&mut *g)?.mixed = true;
+                DictIndex { set: set_index, slot }.entry(g)?.mixed = true;
                 let valid = |r| nxcols != 0 || vec_is_valid(v, r);
                 if !has_put && !row_key {
-                    let d = group_dist_dist_of(&mut *g, set_index)?;
+                    let d = group_dist_dist_of(g, set_index)?;
                     return crate::group::dist_ops::for_each_mask_bit(take_s, usize::from(n_raw), |r| {
                         if valid(r) {
                             d.add_key(slot, &vec_int_at(v, r).to_ne_bytes())?;
@@ -438,7 +436,7 @@ pub unsafe fn sift_rs_group_dist_plain(
                     if !valid(r) {
                         return Ok(());
                     }
-                    sift_r3_dist_plain_row(&mut *g, set_index, input, row_key, r as u16)
+                    sift_r3_dist_plain_row(g, set_index, input, row_key, r as u16)
                 })
             })(),
             err,

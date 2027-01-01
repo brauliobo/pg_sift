@@ -10,7 +10,7 @@ use crate::shared::exec::CSiftAggBudget;
 use crate::spill::group::sift_rs_group_dist_bytes as group_dist_bytes;
 use crate::spill::group::sift_rs_group_dist_live_bytes as group_dist_live_bytes;
 use crate::spill::rows::sift_rs_group_rows_stats as group_rows_stats;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::ptr;
 #[inline]
 fn set_bytes(set: &CAggSet) -> u64 {
@@ -19,11 +19,10 @@ fn set_bytes(set: &CAggSet) -> u64 {
 }
 pub unsafe fn sift_agg_group_bytes(g: &CSiftAggGroup) -> u64 {
     unsafe {
-        let g_raw = ptr::from_ref(g);
-        let mut bytes = group_bulk_bytes(g_raw.cast()) + group_dist_bytes(g);
+        let mut bytes = group_bulk_bytes(g) + group_dist_bytes(g);
         for set in g.sets() {
             if set.nk > 0 {
-                bytes += set_bytes(set) + group_compact_bytes(ptr::from_ref(set).cast());
+                bytes += set_bytes(set) + group_compact_bytes(set);
             }
         }
         g.peak_bytes.max(bytes)
@@ -32,9 +31,8 @@ pub unsafe fn sift_agg_group_bytes(g: &CSiftAggGroup) -> u64 {
 pub const fn sift_agg_group_budget(g: &CSiftAggGroup) -> u64 {
     if g.budget == u64::MAX { 0 } else { g.budget }
 }
-pub unsafe fn sift_agg_group_set_budget(g_raw: *mut CSiftAggGroup, exec_budget: *mut CSiftAggBudget) {
+pub unsafe fn sift_agg_group_set_budget(g: &mut CSiftAggGroup, exec_budget: *mut CSiftAggBudget) {
     unsafe {
-        let g = &mut *g_raw.cast::<CSiftAggGroup>();
         let cur = g.exec_budget;
         if exec_budget.is_null() || cur == exec_budget {
             return;
@@ -42,20 +40,19 @@ pub unsafe fn sift_agg_group_set_budget(g_raw: *mut CSiftAggGroup, exec_budget: 
         budget_update(cur, SIFT_AMEM_GROUP, &mut g.tracked_group, 0);
         budget_update(cur, SIFT_AMEM_DIST, &mut g.tracked_dist, 0);
         g.exec_budget = exec_budget;
-        group_note_peak(g_raw.cast());
+        group_note_peak(g);
     }
 }
-pub unsafe fn sift_agg_group_exec_budget(g_raw: *mut CSiftAggGroup) -> *mut CSiftAggBudget {
-    if g_raw.is_null() { ptr::null_mut() } else { unsafe { (*g_raw.cast::<CSiftAggGroup>()).exec_budget } }
+pub fn sift_agg_group_exec_budget(g: Option<&CSiftAggGroup>) -> *mut CSiftAggBudget {
+    g.map_or(ptr::null_mut(), |g| g.exec_budget)
 }
-pub unsafe fn group_note_peak(g_raw: *mut c_void) {
+pub unsafe fn group_note_peak(g: &mut CSiftAggGroup) {
     unsafe {
-        let mut grp = group_bulk_bytes(g_raw);
-        let dist = group_dist_live_bytes(&*g_raw.cast());
-        let g = &mut *g_raw.cast::<CSiftAggGroup>();
+        let mut grp = group_bulk_bytes(g);
+        let dist = group_dist_live_bytes(g);
         for set in g.sets() {
             if set.nk > 0 {
-                grp += set_bytes(set) + group_compact_bytes(ptr::from_ref(set).cast());
+                grp += set_bytes(set) + group_compact_bytes(set);
             }
         }
         if dist > g.dist_peak_bytes {
@@ -70,10 +67,9 @@ pub unsafe fn group_note_peak(g_raw: *mut c_void) {
         budget_update(eb, SIFT_AMEM_DIST, &mut g.tracked_dist, dist);
     }
 }
-pub unsafe fn group_dist_note_peak(g_raw: *mut c_void) {
+pub unsafe fn group_dist_note_peak(g: &mut CSiftAggGroup) {
     unsafe {
-        let cur = group_dist_live_bytes(&*g_raw.cast());
-        let g = &mut *g_raw.cast::<CSiftAggGroup>();
+        let cur = group_dist_live_bytes(g);
         if cur > g.dist_peak_bytes {
             g.dist_peak_bytes = cur;
         }
@@ -81,9 +77,8 @@ pub unsafe fn group_dist_note_peak(g_raw: *mut c_void) {
         budget_update(eb, SIFT_AMEM_DIST, &mut g.tracked_dist, cur);
     }
 }
-pub unsafe fn sift_agg_group_spill_stats(g_raw: *const CSiftAggGroup, puts: *mut u64, bytes: *mut u64) {
+pub unsafe fn sift_agg_group_spill_stats(g: &CSiftAggGroup, puts: *mut u64, bytes: *mut u64) {
     unsafe {
-        let g = &*g_raw.cast::<CSiftAggGroup>();
         let (mut p, mut b) = (g.dist_spill_puts, g.dist_spill_bytes);
         for set in g.sets() {
             if let Some(dist) = &set.dstate.dist {
@@ -99,7 +94,7 @@ pub unsafe fn sift_agg_group_spill_stats(g_raw: *const CSiftAggGroup, puts: *mut
         }
         *puts = p;
         *bytes = b;
-        group_rows_stats(&*g_raw, &mut *puts, &mut *bytes);
+        group_rows_stats(g, &mut *puts, &mut *bytes);
     }
 }
 pub unsafe fn sift_agg_group_spill_parts(g: &CSiftAggGroup) -> u64 {
@@ -117,11 +112,8 @@ pub unsafe fn sift_agg_group_spill_parts(g: &CSiftAggGroup) -> u64 {
         parts
     }
 }
-pub unsafe fn sift_agg_group_mode(g_raw: *const CSiftAggGroup) -> *const c_char {
-    let (g, spec) = unsafe {
-        let g = &*g_raw.cast::<CSiftAggGroup>();
-        (g, &*g.spec)
-    };
+pub unsafe fn sift_agg_group_mode(g: &CSiftAggGroup) -> *const c_char {
+    let (g, spec) = unsafe { (g, &*g.spec) };
     if spec.keys.count() == 0 {
         c"Global accumulator".as_ptr()
     } else if g.used_twolevel {

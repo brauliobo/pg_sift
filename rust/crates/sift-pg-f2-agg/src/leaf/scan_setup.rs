@@ -480,14 +480,20 @@ pub unsafe fn sift_f2as_pg_agg_arms_batch_ctrl(
             }
             if grouped {
                 let mask = scan.batch_filter_all_true;
-                sift_agg_group_set_filter_all_true(group.cast(), mask);
+                sift_agg_group_set_filter_all_true(
+                    group.cast::<sift_pg_agg_exec::group::abi::CSiftAggGroup>().as_mut(),
+                    mask,
+                );
             }
             if !vis_out.is_null() {
                 *vis_out = crate::scan::fill::scan::sift_f2_agg_batch_visible(s.cast(), b.cast());
             }
         } else {
             if grouped {
-                sift_agg_group_set_filter_all_true(group.cast(), 0);
+                sift_agg_group_set_filter_all_true(
+                    group.cast::<sift_pg_agg_exec::group::abi::CSiftAggGroup>().as_mut(),
+                    0,
+                );
             }
             scan.batch_filter_all_true = 0;
             scan.cur_batch = ptr::null();

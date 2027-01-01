@@ -149,9 +149,14 @@ pub struct CTwoStateTail {
     pub ran: bool,
     pub fallback_reason: *const c_char,
 }
+pub type TwoState<'a> = sift_pg_base::pg::borrow::PgRef<'a, sift_abi::PgCustomScanState>;
+
+pub(super) unsafe fn two_state<'a>(node: *const sift_abi::PgCustomScanState) -> Result<TwoState<'a>, SiftError> {
+    unsafe { TwoState::from_raw(node) }.ok_or_else(|| SiftError::invariant("missing two-level scan state"))
+}
 #[inline]
-pub unsafe fn state_tail<'a>(st: *mut sift_abi::PgCustomScanState) -> &'a mut CTwoStateTail {
-    unsafe { &mut *sift_tgv_two_state_tail(st).cast::<CTwoStateTail>() }
+pub unsafe fn state_tail<'a>(st: TwoState<'a>) -> &'a mut CTwoStateTail {
+    unsafe { &mut *sift_tgv_two_state_tail(st.as_ptr()).cast::<CTwoStateTail>() }
 }
 #[inline]
 unsafe fn root_call(op: u32, a: u64, b: u64, c: u64) -> Result<u64, SiftError> {
@@ -298,11 +303,9 @@ pub(super) fn output<T>(f: impl FnOnce(&mut *mut T, *mut SiftErrBuf) -> SiftStat
     crate::guard::call_host(|eb| f(&mut ptr, eb))?;
     Ok(ptr)
 }
-pub unsafe fn pg_hash_next(hash: *mut crate::two::hash::CTwoHash) -> Result<*mut sift_abi::HostSlot, SiftError> {
-    unsafe { super::hash::two_hash_next(hash) }
-}
+pub use super::hash::two_hash_next as pg_hash_next;
 pub unsafe fn pg_hash_probe_each<F>(
-    hash: *mut crate::two::hash::CTwoHash,
+    hash: &mut crate::two::hash::CTwoHash,
     cell: *mut u8,
     mut on_match: F,
 ) -> Result<(), SiftError>
@@ -348,8 +351,9 @@ pub(super) unsafe fn variable(node: *const sift_abi::PgNode) -> Variable {
     }
     var
 }
-pub(super) unsafe fn scan_slots(state: *mut u8) -> (*mut u8, *mut u8) {
-    let plans = unsafe { sift_pg_base::sys::pg_css_custom_ps(state.cast()) };
-    let descriptor = unsafe { sift_pg_base::sys::pg_slot_desc(sift_pg_base::sys::pg_scanstate_slot(state.cast())) };
+pub(super) unsafe fn scan_slots(state: TwoState<'_>) -> (*mut u8, *mut u8) {
+    let plans = unsafe { sift_pg_base::sys::pg_css_custom_ps(state.as_ptr().cast()) };
+    let descriptor =
+        unsafe { sift_pg_base::sys::pg_slot_desc(sift_pg_base::sys::pg_scanstate_slot(state.as_ptr().cast())) };
     (plans.cast(), descriptor.cast())
 }

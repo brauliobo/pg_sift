@@ -1,7 +1,8 @@
+use crate::spill::group::SetIndex;
 use core::ptr;
 
 use crate::abi::vec::CSiftBatchSel;
-use crate::group::abi::{CAggSet, CSiftAggGroup, group_dist_tiers};
+use crate::group::abi::{CSiftAggGroup, group_dist_tiers};
 use crate::group::cells::dist_nan;
 use crate::group::dist::sift_rs_group_dist_plain as sift_r3_cells_dist_plain;
 use crate::group::dist_fused::{
@@ -30,8 +31,8 @@ fn dist_cell_arms(dslot: &[i32], dfused: &[i32], dfused_arm: &[i32], f: i32, agg
 }
 
 pub(super) unsafe fn cells_dist_grouped(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
+    g: &mut CSiftAggGroup,
+    index: SetIndex,
     aggs: &[i32],
     argvec: *const *mut CSiftVec,
     chunk: u16,
@@ -51,11 +52,11 @@ pub(super) unsafe fn cells_dist_grouped(
             if f >= 0 {
                 let arms = dist_cell_arms(dslot, dfused, dfused_arm, f, aggs, i);
                 if arms != 0 {
-                    sift_r3_cells_dist_fused_group_arms(g, set, f, argvecs[agg_u], arms, chunk)?;
+                    sift_r3_cells_dist_fused_group_arms(g, index, f, &*argvecs[agg_u], arms, chunk)?;
                 }
             } else {
-                dist_nan(g, set, agg, argvecs[agg_u], ptr::null(), 0, chunk)?;
-                crate::guard::call_host(|__eb| sift_r3_cells_dist_group_rows(g, set, agg, argvec, chunk, __eb))?;
+                dist_nan(g, index, agg, argvecs[agg_u], ptr::null(), 0, chunk)?;
+                crate::guard::call_host(|__eb| sift_r3_cells_dist_group_rows(g, index, agg, argvec, chunk, __eb))?;
             }
         }
     }
@@ -63,8 +64,8 @@ pub(super) unsafe fn cells_dist_grouped(
 }
 
 pub(super) unsafe fn cells_dist_plain(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
+    g: &mut CSiftAggGroup,
+    index: SetIndex,
     aggs: &[i32],
     argvec: *const *mut CSiftVec,
     bs: &CSiftBatchSel,
@@ -81,7 +82,7 @@ pub(super) unsafe fn cells_dist_plain(
         let ndist = g_ref.ndist().max(0) as usize;
         let dfused = opt_slice(g_ref.dfused, ndist);
         let dfused_arm = opt_slice(g_ref.dfused_arm, ndist);
-        let fused_plan = g_ref.fused_groups();
+        let filters_active = g_ref.filters_active;
         let fmasks = g_ref.fmasks;
         for (i, &agg) in aggs.iter().enumerate() {
             let agg_u = agg as usize;
@@ -93,18 +94,17 @@ pub(super) unsafe fn cells_dist_plain(
                 bs.mask.as_ptr()
             };
             if taken != 0 {
-                dist_nan(g, set, agg, argvecs[agg_u], take, bs.n_raw, 0)?;
+                dist_nan(g, index, agg, argvecs[agg_u], take, bs.n_raw, 0)?;
             }
             if f >= 0 {
                 let arms = dist_cell_arms(dslot, dfused, dfused_arm, f, aggs, i);
                 if arms != 0 {
-                    let fclause_mask = fused_plan[f as usize].fclause_mask;
-                    let frows =
-                        if g_ref.filters_active && fclause_mask != 0 { (*fmasks).rows().as_ptr() } else { ptr::null() };
-                    sift_r3_cells_dist_fused_plain_arms(g, set, f, argvecs[agg_u], arms, bs, frows)?;
+                    let fclause_mask = g.fused_groups()[f as usize].fclause_mask;
+                    let frows = if filters_active && fclause_mask != 0 { Some((*fmasks).rows()) } else { None };
+                    sift_r3_cells_dist_fused_plain_arms(g, index, f, &*argvecs[agg_u], arms, bs, frows)?;
                 }
             } else if taken != 0 {
-                crate::guard::call_host(|eb| sift_r3_cells_dist_plain(g, set, agg, bs.n_raw, take, argvec, eb))?;
+                crate::guard::call_host(|eb| sift_r3_cells_dist_plain(g, index, agg, bs.n_raw, take, argvec, eb))?;
             }
         }
     }

@@ -30,7 +30,7 @@ use crate::topn::topk_run::{
     CSiftAggTopKRun, sift_rs_topk_run_finish, sift_rs_topk_run_new, sift_rs_topk_run_next,
     sift_rs_topk_run_offer_groups,
 };
-use crate::two::fold::{TwoFold, sift_rs_two_fold_finish, sift_rs_two_fold_outer_spec};
+use crate::two::fold::sift_rs_two_fold_outer_spec;
 use crate::two::hash::{CTwoHash, two_hash_next, two_hash_probe};
 use crate::win::stream_abi::{CSiftWindowExec, CSiftWindowSpec, WinEmitFn, WinNextFn, WinSkipFn};
 use crate::win::stream_step::{sift_rs_window_create, sift_rs_window_step};
@@ -52,7 +52,9 @@ pub unsafe extern "C" fn sift_agg_group_merge_cells(
     n: u16,
 ) {
     unsafe {
-        pg_global::call(|eb| sift_rs_cells_update(g, ptr::null(), n, true, kv, ptr::null(), acc, 0, ptr::null(), eb));
+        pg_global::call(|eb| {
+            sift_rs_cells_update(&mut *g, ptr::null(), n, true, kv, ptr::null(), acc, 0, ptr::null(), eb)
+        });
     }
 }
 #[unsafe(no_mangle)]
@@ -65,7 +67,7 @@ pub unsafe extern "C" fn sift_agg_group_update_cells(
 ) {
     let fm = if av.is_null() { 0 } else { u64::MAX };
     unsafe {
-        pg_global::call(|eb| sift_rs_cells_update(g, bs, 0, false, kv, av, acc, fm, ptr::null(), eb));
+        pg_global::call(|eb| sift_rs_cells_update(&mut *g, bs, 0, false, kv, av, acc, fm, ptr::null(), eb));
     }
 }
 pub unsafe extern "C" fn sift_agg_group_update_cells_prov(
@@ -78,7 +80,7 @@ pub unsafe extern "C" fn sift_agg_group_update_cells_prov(
     am: *const u8,
 ) {
     unsafe {
-        pg_global::call(|eb| sift_rs_cells_update(g, bs, 0, false, kv, av, acc, fm, am, eb));
+        pg_global::call(|eb| sift_rs_cells_update(&mut *g, bs, 0, false, kv, av, acc, fm, am, eb));
     }
 }
 pub unsafe extern "C" fn sift_agg_group_merge_dist(
@@ -90,7 +92,7 @@ pub unsafe extern "C" fn sift_agg_group_merge_dist(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_cells_dist_update(g, &raw const agg, 1, ptr::null(), n, true, kv, ptr::null(), arg, 0, eb)
+            sift_rs_cells_dist_update(&mut *g, &raw const agg, 1, ptr::null(), n, true, kv, ptr::null(), arg, 0, eb)
         });
     }
 }
@@ -115,7 +117,7 @@ pub unsafe extern "C" fn sift_agg_group_update_dist_cells_prov(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_cells_dist_update(g, &raw const agg, 1, bs, 0, false, kv, av, ptr::null_mut(), fm, eb)
+            sift_rs_cells_dist_update(&mut *g, &raw const agg, 1, bs, 0, false, kv, av, ptr::null_mut(), fm, eb)
         });
     }
 }
@@ -130,7 +132,9 @@ pub unsafe extern "C" fn sift_agg_group_update_dist_batch(
 ) {
     let fm = if flt { u64::MAX } else { 0 };
     unsafe {
-        pg_global::call(|eb| sift_rs_cells_dist_update(g, aggs, na, bs, 0, false, kv, av, ptr::null_mut(), fm, eb));
+        pg_global::call(|eb| {
+            sift_rs_cells_dist_update(&mut *g, aggs, na, bs, 0, false, kv, av, ptr::null_mut(), fm, eb)
+        });
     }
 }
 pub unsafe extern "C" fn sift_window_create(
@@ -288,17 +292,10 @@ pub unsafe fn sift_agg_rows_skip(r: *mut CSiftAggRows, n: i64) {
     crate::common::pg_run_void(|| unsafe { sift_rs_agg_rows_skip(&mut *r, n) });
 }
 pub unsafe extern "C" fn sift_two_hash_probe(h: *mut CTwoHash, cell: *mut sift_abi::HostSlot) {
-    crate::common::pg_run_void(|| unsafe { two_hash_probe(h, cell.cast()) });
+    crate::common::pg_run_void(|| unsafe { two_hash_probe(&mut *h, cell.cast()) });
 }
 pub unsafe extern "C" fn sift_two_hash_next(h: *mut CTwoHash) -> *mut sift_abi::HostSlot {
-    crate::common::pg_run(ptr::null_mut(), || unsafe { two_hash_next(h) })
-}
-pub unsafe fn sift_two_fold_finish(f: *mut TwoFold) -> *mut c_void {
-    let mut out = ptr::null_mut();
-    unsafe {
-        pg_global::call(|eb| crate::common::status(sift_rs_two_fold_finish(f, &raw mut out), eb));
-    }
-    out
+    crate::common::pg_run(ptr::null_mut(), || unsafe { two_hash_next(&mut *h) })
 }
 pub unsafe extern "C" fn sift_two_fold_outer_spec(
     spec: *const SiftAggSpec,

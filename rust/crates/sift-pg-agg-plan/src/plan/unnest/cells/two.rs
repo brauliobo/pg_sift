@@ -396,7 +396,7 @@ pub unsafe fn two_inner_ok(
     unsafe {
         let inner = &*inner_ptr;
         let x_ptr = inner.ext;
-        if !sift_rs_two_inner_header_ok(inner_ptr, allow_vqual, allow_month, allow_ext) {
+        if !sift_rs_two_inner_header_ok(inner_ptr.as_ref(), allow_vqual, allow_month, allow_ext) {
             return Ok(false);
         }
         if x_ptr.is_null() {

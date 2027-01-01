@@ -193,7 +193,7 @@ impl<'a> OuterBuilder<'a> {
             || spec.sets.count() != 0
             || spec.calls.len() > MAX_OUTER_AGGS
             || spec.nfilters != 0
-            || !unsafe { sift_two_fold_empty(self.fold) }
+            || !unsafe { sift_two_fold_empty(self.fold.as_ref()) }
         {
             return Ok(None);
         }
@@ -274,11 +274,12 @@ impl<'a> OuterBuilder<'a> {
 
     fn spine(&mut self, table: &SpineTable) -> Result<Option<Spine>, SiftError> {
         let hash = table.hash;
-        let (rows, nkeys) = unsafe { (sift_two_hash_nrows(hash), table.keys.len()) };
-        if unsafe { sift_two_hash_spilled(hash) || !sift_two_hash_unique_keys(hash) || sift_two_hash_has_match(hash) }
-            || nkeys == 0
+        let (rows, nkeys) = unsafe { (sift_two_hash_nrows(&*hash), table.keys.len()) };
+        if unsafe {
+            sift_two_hash_spilled(&*hash) || !sift_two_hash_unique_keys(&*hash) || sift_two_hash_has_match(&*hash)
+        } || nkeys == 0
             || nkeys > 32
-            || nkeys as i32 != unsafe { sift_two_hash_nkeys(hash) }
+            || nkeys as i32 != unsafe { sift_two_hash_nkeys(&*hash) }
             || rows > i64::from(u32::MAX / 2)
         {
             return Ok(None);
@@ -288,17 +289,17 @@ impl<'a> OuterBuilder<'a> {
             let Some(key) = self.join_key(hash, at as c_int, column, typid)? else {
                 return Ok(None);
             };
-            null_safe |= u32::from(unsafe { sift_two_hash_null_safe(hash, at as c_int) }) << at;
+            null_safe |= u32::from(unsafe { sift_two_hash_null_safe(&*hash, at as c_int) }) << at;
             coded.push(key);
         }
         let mut spine = Spine::new(nkeys, null_safe, rows as usize);
         for row in 0..rows {
             let (mut keys, mut nulls) = (ptr::null(), ptr::null());
-            let slot = unsafe { sift_two_hash_row_at(hash, row, &mut keys, &mut nulls) };
+            let slot = unsafe { sift_two_hash_row_at(&mut *hash, row, &mut keys, &mut nulls) };
             let (keys, nulls) = unsafe { (opt_slice(keys, nkeys), opt_slice(nulls, nkeys)) };
             let mut words = Vec::with_capacity(nkeys);
             for (at, (&datum, &null)) in keys.iter().zip(nulls).enumerate() {
-                let typid = unsafe { sift_two_hash_spine_typid(hash, at as c_int) };
+                let typid = unsafe { sift_two_hash_spine_typid(&*hash, at as c_int) };
                 let word = || self.join_word(coded[at], typid, datum as usize);
                 words.push((!null).then(word).transpose()?);
             }
@@ -317,7 +318,7 @@ impl<'a> OuterBuilder<'a> {
         column: usize,
         typid: u32,
     ) -> Result<Option<Option<u8>>, SiftError> {
-        let (of_spine, collid) = unsafe { (sift_two_hash_spine_typid(hash, at), sift_two_hash_collid(hash, at)) };
+        let (of_spine, collid) = unsafe { (sift_two_hash_spine_typid(&*hash, at), sift_two_hash_collid(&*hash, at)) };
         let fixed = is_outer_fixed_type(typid)
             && is_outer_fixed_type(of_spine)
             && (typid == of_spine || is_outer_int_type(typid) && is_outer_int_type(of_spine));
@@ -372,7 +373,7 @@ impl<'a> OuterBuilder<'a> {
         let (mut datum, mut valid) = (0, false);
         crate::call_host_ptr(|err| unsafe {
             let inputs = self.inputs.as_ptr();
-            sift_rs_two_fold_eval_spine(self.fold, inputs, column.attno - 1, slot, &mut datum, &mut valid, err)
+            sift_rs_two_fold_eval_spine(&mut *self.fold, inputs, column.attno - 1, slot, &mut datum, &mut valid, err)
         })?;
         valid.then(|| unsafe { self.literals.word(column.typid, datum) }).transpose()
     }

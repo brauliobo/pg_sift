@@ -56,7 +56,7 @@ pub fn extract_active_ts(active: &[u64], src: &[i64], unit_us: i64, xor_mask: u6
 
 /// NULL-aware generic active-row integer derivation into `out` with optional `knulls` and `nonnull_cnt`.
 #[inline]
-pub(crate) fn fill_active_int_with(
+pub fn fill_active_int_with(
     active: &[u64],
     isnull: &[u8],
     xor_mask: u64,

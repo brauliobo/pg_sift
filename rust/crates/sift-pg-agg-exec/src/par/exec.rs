@@ -39,7 +39,7 @@ pub struct CSiftAggParTopK {
 }
 pub unsafe fn sift_agg_par_topk_new(
     cx: *mut HostMemCtx,
-    sp: *const CSiftAggSpec,
+    sp: &CSiftAggSpec,
     desc: *mut sift_abi::PgTupleDesc,
 ) -> *mut CSiftAggParTopK {
     unsafe {
@@ -508,7 +508,7 @@ pub unsafe extern "C" fn radix_relief_cb(arg: *mut c_void) {
             let eng = &*r.eng;
             let load_fn = sift_pg_base::guard::require_cb(eng.local_load, "local_load")?;
             let load = c_try(|| load_fn(r.local))?;
-            if load >= sift_agg_par_local_cap(eng.env.cast(), r.export_cap) {
+            if load >= sift_agg_par_local_cap(&*eng.env.cast(), r.export_cap) {
                 par_export_inner(r)?;
             }
             Ok(())
@@ -526,7 +526,7 @@ pub unsafe extern "C" fn ts_relief_cb(arg: *mut c_void) {
             let grps = c_try(|| grp_fn(r.local))?;
             let nw = u32::from((*r.hdr).nworkers_planned);
             let ts_cap = SIFT_PAR_TWO_STAGE_MAX_GROUPS.min(262_144 / nw.max(1));
-            if load < sift_agg_par_local_cap(eng.env.cast(), r.export_cap) && grps < u64::from(ts_cap) {
+            if load < sift_agg_par_local_cap(&*eng.env.cast(), r.export_cap) && grps < u64::from(ts_cap) {
                 return Ok(());
             }
             r.header().escalated.store(1, Ordering::Release);

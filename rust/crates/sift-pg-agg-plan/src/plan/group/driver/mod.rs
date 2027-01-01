@@ -138,7 +138,7 @@ pub unsafe fn group_merge_acc_run(
             return agg_gen_combine(&mut *(*g).r#gen.cast(), idx, dst_c, src_c);
         }
         if is_ext_call(call.kind, call.arg.typid) {
-            return sift_pg_base::host_result!(sift_rs_group_ext_merge(g.cast(), a.cast(), d, s));
+            return sift_pg_base::host_result!(sift_rs_group_ext_merge(&mut *g.cast(), &*a.cast(), d, s));
         }
         let op = classify_acc_op(call.kind, call.arg.typid, call.arg.derive, exact_float());
         let nan = nan_rule(agg_nan_op_index(call.kind, call.arg.typid));

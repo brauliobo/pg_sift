@@ -43,11 +43,14 @@ const fn maxalign(n: usize) -> usize {
 pub unsafe fn par_ref(refs: *const c_void, ref_bytes: usize, i: u32) -> *const CSiftParPartHdr {
     unsafe { refs.byte_add((i as usize) * ref_bytes).cast() }
 }
-pub unsafe fn sift_agg_par_ops(sp: &CSiftAggSpec, ops: *const CSiftStoreOps) -> *const CSiftStoreParOps {
-    unsafe { if !sp.ext.is_null() && (*sp.ext).unnest { (*(*ops).jsonb).unnest_par } else { (*ops).par } }
+pub unsafe fn sift_agg_par_ops<'a>(sp: &CSiftAggSpec, ops: &'a CSiftStoreOps) -> Option<&'a CSiftStoreParOps> {
+    unsafe { if !sp.ext.is_null() && (*sp.ext).unnest { (*ops.jsonb).unnest_par.as_ref() } else { ops.par.as_ref() } }
 }
-pub unsafe fn sift_agg_src_par(src: *const CSiftAggScanSrc) -> *const CSiftStoreParOps {
-    unsafe { sift_agg_par_ops(&*(*src).spec, (*src).ops) }
+pub unsafe fn sift_agg_src_par(src: &CSiftAggScanSrc) -> Result<&CSiftStoreParOps, SiftError> {
+    unsafe {
+        sift_agg_par_ops(&*src.spec, &*src.ops)
+            .ok_or_else(|| SiftError::invariant("parallel scan source has no parallel operations"))
+    }
 }
 pub fn sift_agg_par_participants(nw: c_int) -> f64 {
     let lp = unsafe { parallel_leader_participation };
@@ -80,7 +83,7 @@ pub unsafe extern "C" fn sift_agg_par_node_begin(
             pn.mcx = mcx;
             pn.tuple_cx = tcx;
             for s in opt_slice(srcs, ns.max(0) as usize) {
-                let ops = &*sift_agg_src_par(s);
+                let ops = sift_agg_src_par(s)?;
                 if ops.plan_stream.is_some() {
                     let rel = if !s.index.is_null() { s.index } else { s.heap };
                     if !is_parallel_worker() && !rel.is_null() {
@@ -96,18 +99,12 @@ pub unsafe extern "C" fn sift_agg_par_node_begin(
         })
     }
 }
-pub unsafe fn sift_agg_par_node_attached(pn: *const CSiftAggParNode) -> bool {
-    unsafe {
-        let pn = &*pn;
-        !pn.hdr.is_null() && (is_parallel_worker() || !ParHdr::from_raw(pn.hdr).alone.load(Ordering::Relaxed))
-    }
+pub unsafe fn sift_agg_par_node_attached(pn: &CSiftAggParNode) -> bool {
+    unsafe { !pn.hdr.is_null() && (is_parallel_worker() || !ParHdr::from_raw(pn.hdr).alone.load(Ordering::Relaxed)) }
 }
-pub unsafe fn sift_agg_par_node_set_alone(pn: *mut CSiftAggParNode, a: bool) {
-    unsafe {
-        let pn = &mut *pn;
-        pn.force_alone = a;
-        pn.alone = a;
-    }
+pub fn sift_agg_par_node_set_alone(pn: &mut CSiftAggParNode, a: bool) {
+    pn.force_alone = a;
+    pn.alone = a;
 }
 pub unsafe extern "C" fn sift_agg_par_node_lookup_rows(pn: *const CSiftAggParNode) -> u64 {
     unsafe {
@@ -248,7 +245,7 @@ pub fn par_shape(spec: &CSiftAggSpec, strategy: u32, nworkers: c_int, expected_b
 }
 pub unsafe fn sift_agg_par_shape_fill(
     sh: *mut CSiftAggParShape,
-    sp: *const CSiftAggSpec,
+    sp: &CSiftAggSpec,
     st: u32,
     nw: c_int,
     n_parts: u32,
@@ -265,7 +262,7 @@ pub unsafe fn sift_agg_par_shape_fill(
             n_children,
             n_staged_dead,
             lookup_bytes,
-            ..par_shape(&*sp, st, nw, bgt)
+            ..par_shape(sp, st, nw, bgt)
         };
     }
 }
@@ -285,15 +282,14 @@ pub unsafe fn sift_agg_par_leader_bytes(pn: &CSiftAggParNode) -> usize {
     }
 }
 pub unsafe fn par_src_begin(
-    ops: *const CSiftStoreParOps,
-    src: *const CSiftAggScanSrc,
+    ops: &CSiftStoreParOps,
+    src: &CSiftAggScanSrc,
     snap: *mut HostSnap,
     st: *mut CSiftAggScanStats,
     star: *mut c_void,
     rows: *mut sift_abi::handles::SiftAggRows,
 ) -> Result<*mut sift_abi::handles::SiftAggScan, SiftError> {
     unsafe {
-        let (ops, src) = (&*ops, &*src);
         let begin_fn = sift_pg_base::guard::require_cb(ops.begin, "begin")?;
         c_try(|| {
             begin_fn(
@@ -363,8 +359,8 @@ pub unsafe fn list_units(pn: &mut CSiftAggParNode) -> Result<u64, SiftError> {
         let sources = opt_slice(pn.sources, ns);
         for k in 0..ns {
             let src = &sources[k];
-            let ops = sift_agg_src_par(src);
-            let plan_fn = sift_pg_base::guard::require_cb((*ops).plan, "plan")?;
+            let ops = sift_agg_src_par(src)?;
+            let plan_fn = sift_pg_base::guard::require_cb(ops.plan, "plan")?;
             sc[k] = par_src_begin(ops, src, pn.snap, &raw mut st, pn.star, ptr::null_mut())?;
             let sck = sc[k];
             let ep = &raw mut each[k];
@@ -413,7 +409,7 @@ pub unsafe fn list_units(pn: &mut CSiftAggParNode) -> Result<u64, SiftError> {
                 c_try(|| pfree(each[k].staged_dead.cast()))?;
             }
             c_try(|| pfree(each[k].refs.cast()))?;
-            let end_fn = sift_pg_base::guard::require_cb((*sift_agg_src_par(&sources[k])).end, "end")?;
+            let end_fn = sift_pg_base::guard::require_cb(sift_agg_src_par(&sources[k])?.end, "end")?;
             let sck = sc[k];
             c_try(|| end_fn(sck))?;
         }
@@ -478,7 +474,7 @@ unsafe fn estimate_shape(
             sp.calls.count(),
             sp.keys.count(),
             sift_agg_par_count_distinct(pn.spec.cast()),
-            sift_agg_par_dist_lean(pn.spec),
+            sift_agg_par_dist_lean(&*pn.spec),
             size_of::<CSiftAggRecHdr>(),
             size_of::<CSiftAggDistRec>(),
             size_of::<Acc>(),
@@ -512,7 +508,7 @@ unsafe fn estimate_shape(
     }
 }
 pub unsafe fn sift_agg_par_node_estimate_planned(
-    pn: *mut CSiftAggParNode,
+    pn: &mut CSiftAggParNode,
     pcxt: *mut sift_pg_base::sys::pg::ParallelContext,
 ) -> usize {
     unsafe { pwt_pg_entry(|| estimate_shape(&mut *pn, pcxt, 0)) }

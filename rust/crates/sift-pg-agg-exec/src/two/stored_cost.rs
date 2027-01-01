@@ -13,7 +13,7 @@ use crate::consts::SAGG_C_TEXT;
 use crate::generic::exports::sift_agg_gen_fits;
 use crate::host::{sift_agg_key_generic, sift_store_ops_for_oid};
 use crate::pg::externs::{relation_close, work_mem};
-use crate::two::disjoint::sift_two_arm_read;
+
 use crate::two::plan_bridges::{CTwoGenKeyMeta, sift_rs_two_gen_fits_generic};
 use core::ffi::c_void;
 use core::ptr;
@@ -158,12 +158,9 @@ pub(super) unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f
         ))
     }
 }
-unsafe fn two_arm_star_sel(
-    g: *const sift_pg_base::sys::pg::CustomPath,
-    spec: *const CSiftAggSpec,
-) -> Result<f64, SiftError> {
+unsafe fn two_arm_star_sel(g: *const sift_pg_base::sys::pg::CustomPath, spec: &CSiftAggSpec) -> Result<f64, SiftError> {
     unsafe {
-        if g.is_null() || spec.is_null() || (*spec).ext.is_null() {
+        if g.is_null() || spec.ext.is_null() {
             return Ok(1.0);
         }
         let cpaths: *const PgList = u64_p(node_fields::path_data(live(g)?)[4]);
@@ -171,18 +168,18 @@ unsafe fn two_arm_star_sel(
             return Ok(1.0);
         }
         let lock = sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw();
-        let base = c_try(|| relation_open((*spec).relid, lock))?;
+        let base = c_try(|| relation_open(spec.relid, lock))?;
         let binfo = fast_relation(&*base.cast());
-        let heap = if (*spec).is_table { base } else { c_try(|| relation_open(binfo[0] as u32, lock))? };
-        let (heap_oid, base_rows) = if (*spec).is_table {
-            ((*spec).relid, f64::from_bits(binfo[1]).max(1.0))
+        let heap = if spec.is_table { base } else { c_try(|| relation_open(binfo[0] as u32, lock))? };
+        let (heap_oid, base_rows) = if spec.is_table {
+            (spec.relid, f64::from_bits(binfo[1]).max(1.0))
         } else {
             let hinfo = fast_relation(&*heap.cast());
             (binfo[0] as u32, f64::from_bits(hinfo[1]).max(1.0))
         };
         let mut star_sel = 1.0f64;
         let res = (|| -> Result<(), SiftError> {
-            let ext = &*(*spec).ext;
+            let ext = &*spec.ext;
             let ncp = list_len(cpaths.cast::<PgList>().as_ref()) as usize;
             let lim = (ext.ndims as usize).min(ncp);
             for (xd, child) in ext.dim[..lim].iter().zip(list_iter_ptr::<u8>(cpaths.cast())) {
@@ -242,7 +239,7 @@ unsafe fn index_probe_cost(
 unsafe fn dead_lookup_probe_cost(
     root: *mut sift_abi::HostPlannerInfo,
     g: *const c_void,
-    specs: &[*const CSiftAggSpec],
+    specs: &[Option<&CSiftAggSpec>],
 ) -> Result<f64, SiftError> {
     unsafe {
         if g.is_null() {
@@ -255,7 +252,7 @@ unsafe fn dead_lookup_probe_cost(
         let mut best = 0.0f64;
 
         let ncp = list_len(cpaths.cast::<PgList>().as_ref());
-        for &sp in specs {
+        for sp in specs.iter().flatten() {
             let d = i32::from((*sp).derived_dead_left_dim1) - 1;
             if d < 0 || d >= ncp {
                 continue;
@@ -275,7 +272,7 @@ pub(super) unsafe fn sift_two_cohort_worth_stored(
     stored_arms: *const PgList,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut stored_specs = [ptr::null::<CSiftAggSpec>(); 64];
+        let mut stored_specs = [None; 64];
         let mut first_group: *const c_void = ptr::null();
         let mut nstored = 0usize;
         for si in list_iter_int(stored_arms.cast()) {
@@ -284,10 +281,8 @@ pub(super) unsafe fn sift_two_cohort_worth_stored(
             }
             let si = si as usize;
             let arm = &*(*t).arm.add(si);
-            let mut g = ptr::null();
-            let mut sp = ptr::null_mut();
-            let rd = c_try(|| sift_two_arm_read(arm.path.cast(), !arm.id.is_null(), &raw mut g, &raw mut sp))?;
-            if rd == TWO_ARM_STORED && !sp.is_null() {
+            let (g, sp, rd) = super::ops::inspect_path(arm.path.cast(), !arm.id.is_null())?;
+            if rd == TWO_ARM_STORED && sp.is_some() {
                 if first_group.is_null() {
                     first_group = g.cast();
                 }
@@ -295,10 +290,8 @@ pub(super) unsafe fn sift_two_cohort_worth_stored(
                 nstored += 1;
             }
         }
-        if nstored == 0 {
-            return Ok(true);
-        }
-        let sp0 = &*stored_specs[0];
+
+        let Some(sp0) = stored_specs[0] else { return Ok(true) };
         let ops = sift_store_ops_for_oid(sp0.relid, sp0.is_table).cast::<crate::abi::win_topn::CSiftStoreOps>();
         if ops.is_null() || (*ops).preagg.is_null() {
             return Ok(true);
@@ -306,8 +299,8 @@ pub(super) unsafe fn sift_two_cohort_worth_stored(
         let Some(worth_fn) = (*(*ops).preagg).cohort_worth_stored else {
             return Ok(true);
         };
-        let star_sel = two_arm_star_sel(first_group.cast(), stored_specs[0])?;
+        let star_sel = two_arm_star_sel(first_group.cast(), sp0)?;
         let probe_cost = dead_lookup_probe_cost((*t).root, first_group, &stored_specs[..nstored])?;
-        c_try(|| worth_fn(stored_specs.as_ptr(), nstored as i32, star_sel, probe_cost))
+        c_try(|| worth_fn(stored_specs.as_ptr().cast(), nstored as i32, star_sel, probe_cost))
     }
 }

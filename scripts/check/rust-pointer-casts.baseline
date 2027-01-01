@@ -20,7 +20,7 @@ rust/crates/sift-pg-agg-exec/src/test/store.rs	1
 rust/crates/sift-pg-agg-exec/src/two/abi.rs	16
 rust/crates/sift-pg-agg-exec/src/two/join_plan.rs	2
 rust/crates/sift-pg-agg-exec/src/two/plan.rs	1
-rust/crates/sift-pg-agg-exec/src/two/preagg.rs	13
+rust/crates/sift-pg-agg-exec/src/two/preagg.rs	1
 rust/crates/sift-pg-agg-exec/src/win/spill_run.rs	2
 rust/crates/sift-pg-agg-exec/src/win/winx_glue.rs	2
 rust/crates/sift-pg-agg-plan/src/ile/lat_memo.rs	1
@@ -53,7 +53,7 @@ rust/crates/sift-pg-agg-plan/src/plan/host/cte.rs	24
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/aggregate.rs	6
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/bridge/mod.rs	9
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/bridge/tail.rs	7
-rust/crates/sift-pg-agg-plan/src/plan/host/exec/hybrid/mod.rs	12
+rust/crates/sift-pg-agg-plan/src/plan/host/exec/hybrid/mod.rs	11
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/hybrid/tail.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/leaf/lazy.rs	9
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/leaf/mod.rs	1

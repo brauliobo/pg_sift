@@ -227,31 +227,30 @@ pub unsafe fn sift_rs_two_hash_new(
 ) -> SiftStatus {
     unsafe { crate::common::status(two_hash_new(dim, ps, econtext, cx, allow_spill).map(|h| *out = h), err) }
 }
-pub unsafe fn two_hash_probe(h_ptr: *mut CTwoHash, cell: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
+pub unsafe fn two_hash_probe(h: &mut CTwoHash, cell: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
     unsafe {
-        let can_match = sift_r3_th_probe_eval(&mut *h_ptr, &*cell)?;
-        let h = &mut *h_ptr;
+        let can_match = sift_r3_th_probe_eval(h, &*cell)?;
         h.at = if h.nrows == 0 || !can_match { -1 } else { *h.bucket.add((h.probe_hash & h.mask) as usize) };
     }
     Ok(())
 }
-pub unsafe fn two_hash_next(h_ptr: *mut CTwoHash) -> Result<*mut sift_abi::HostSlot, SiftError> {
+pub unsafe fn two_hash_next(h: &mut CTwoHash) -> Result<*mut sift_abi::HostSlot, SiftError> {
     unsafe {
-        while (*h_ptr).at >= 0 {
-            let idx = (*h_ptr).at as usize;
-            let r = (*h_ptr).row.add(idx);
-            (*h_ptr).at = (*r).next;
-            if !sift_r3_th_row_equals_probe(&*h_ptr, &*r)? || !sift_r3_th_eval_match(&mut *h_ptr, &*r)? {
+        while h.at >= 0 {
+            let idx = h.at as usize;
+            let r = h.row.add(idx);
+            h.at = (*r).next;
+            if !sift_r3_th_row_equals_probe(h, &*r)? || !sift_r3_th_eval_match(h, &*r)? {
                 continue;
             }
             (*r).matched = true;
-            return Ok((*h_ptr).slot.cast());
+            return Ok(h.slot.cast());
         }
         Ok(ptr::null_mut())
     }
 }
 pub unsafe fn sift_rs_two_hash_collect(
-    h_ptr: *mut CTwoHash,
+    h: &mut CTwoHash,
     rows: &mut *mut i64,
     n_io: &mut u32,
     cap_io: &mut u32,
@@ -259,14 +258,14 @@ pub unsafe fn sift_rs_two_hash_collect(
 ) -> Result<u32, SiftError> {
     unsafe {
         let mut found = 0u32;
-        while (*h_ptr).at >= 0 {
-            let idx = (*h_ptr).at;
-            let r = (*h_ptr).row.add(idx as usize);
-            (*h_ptr).at = (*r).next;
-            if !sift_r3_th_row_equals_probe(&*h_ptr, &*r)? {
+        while h.at >= 0 {
+            let idx = h.at;
+            let r = h.row.add(idx as usize);
+            h.at = (*r).next;
+            if !sift_r3_th_row_equals_probe(h, &*r)? {
                 continue;
             }
-            if (*h_ptr).has_match && !sift_r3_th_eval_match(&mut *h_ptr, &*r)? {
+            if h.has_match && !sift_r3_th_eval_match(h, &*r)? {
                 continue;
             }
             (*r).matched = true;
@@ -288,47 +287,46 @@ pub unsafe fn sift_rs_two_hash_collect(
         Ok(found)
     }
 }
-pub unsafe fn sift_two_hash_left(h: *const CTwoHash) -> bool {
-    unsafe { (*h).left }
+pub fn sift_two_hash_left(h: &CTwoHash) -> bool {
+    h.left
 }
-pub unsafe fn sift_two_hash_spilled(h: *const CTwoHash) -> bool {
-    unsafe { !(*h).spill.is_null() }
+pub fn sift_two_hash_spilled(h: &CTwoHash) -> bool {
+    !h.spill.is_null()
 }
-pub unsafe fn sift_two_hash_unique_keys(h: *const CTwoHash) -> bool {
-    unsafe { (*h).spill.is_null() && (*h).unique_keys }
+pub fn sift_two_hash_unique_keys(h: &CTwoHash) -> bool {
+    h.spill.is_null() && h.unique_keys
 }
-pub unsafe fn sift_two_hash_has_match(h: *const CTwoHash) -> bool {
-    unsafe { (*h).has_match }
+pub fn sift_two_hash_has_match(h: &CTwoHash) -> bool {
+    h.has_match
 }
-pub unsafe fn sift_two_hash_nrows(h: *const CTwoHash) -> i64 {
-    unsafe { (*h).nrows }
+pub fn sift_two_hash_nrows(h: &CTwoHash) -> i64 {
+    h.nrows
 }
-pub unsafe fn sift_two_hash_nkeys(h: *const CTwoHash) -> i32 {
-    unsafe { (*h).nkeys }
+pub fn sift_two_hash_nkeys(h: &CTwoHash) -> i32 {
+    h.nkeys
 }
-pub unsafe fn sift_two_hash_null_safe(h: *const CTwoHash, k: i32) -> bool {
-    unsafe { *(*h).null_safe.add(k as usize) }
+pub unsafe fn sift_two_hash_null_safe(h: &CTwoHash, k: i32) -> bool {
+    unsafe { *h.null_safe.add(k as usize) }
 }
-pub unsafe fn sift_two_hash_spine_typid(h: *const CTwoHash, k: i32) -> u32 {
-    unsafe { *(*h).spine_typid.add(k as usize) }
+pub unsafe fn sift_two_hash_spine_typid(h: &CTwoHash, k: i32) -> u32 {
+    unsafe { *h.spine_typid.add(k as usize) }
 }
-pub unsafe fn sift_two_hash_collid(h: *const CTwoHash, k: i32) -> u32 {
-    unsafe { *(*h).coll.add(k as usize) }
+pub unsafe fn sift_two_hash_collid(h: &CTwoHash, k: i32) -> u32 {
+    unsafe { *h.coll.add(k as usize) }
 }
-pub unsafe fn sift_two_hash_mark_matched(h: *mut CTwoHash, idx: i64) {
-    unsafe { (*(*h).row.add(idx as usize)).matched = true };
+pub unsafe fn sift_two_hash_mark_matched(h: &mut CTwoHash, idx: i64) {
+    unsafe { (*h.row.add(idx as usize)).matched = true };
 }
-pub unsafe fn sift_two_hash_slot_at(h: *mut CTwoHash, row: i64) -> *mut sift_abi::HostSlot {
+pub unsafe fn sift_two_hash_slot_at(h: &mut CTwoHash, row: i64) -> *mut sift_abi::HostSlot {
     unsafe {
-        let r = (*h).row.add(row as usize);
+        let r = h.row.add(row as usize);
         let r = &mut *r;
         r.matched = true;
         sift_r3_th_store_slot(&*h, r).as_ptr()
     }
 }
-pub unsafe fn sift_two_hash_unmatched(h_ptr: *mut CTwoHash) -> *mut sift_abi::HostSlot {
+pub unsafe fn sift_two_hash_unmatched(h: &mut CTwoHash) -> *mut sift_abi::HostSlot {
     unsafe {
-        let h = &mut *h_ptr;
         h.at += 1;
         while h.at < h.nrows {
             let r = h.row.add(h.at as usize);
@@ -342,13 +340,13 @@ pub unsafe fn sift_two_hash_unmatched(h_ptr: *mut CTwoHash) -> *mut sift_abi::Ho
     }
 }
 pub unsafe fn sift_two_hash_row_at(
-    h: *mut CTwoHash,
+    h: &mut CTwoHash,
     idx: i64,
     keys_out: *mut *const u64,
     nulls_out: *mut *const bool,
 ) -> *mut sift_abi::HostSlot {
     unsafe {
-        let r = &*(*h).row.add(idx as usize);
+        let r = &*h.row.add(idx as usize);
         if !keys_out.is_null() {
             *keys_out = r.key;
         }
@@ -358,9 +356,8 @@ pub unsafe fn sift_two_hash_row_at(
         sift_r3_th_store_slot(&*h, r).as_ptr()
     }
 }
-pub unsafe fn sift_two_hash_close(h_ptr: *mut CTwoHash) {
+pub unsafe fn sift_two_hash_close(h: &mut CTwoHash) {
     unsafe {
-        let h = &mut *h_ptr;
         drop([take_spill_set(h.spill), take_spill_set(h.cell_spill)]);
         if !h.record.is_null() {
             sift_host_free(h.record);

@@ -198,12 +198,9 @@ pub unsafe fn sift_rs_two_mapping_entity_dim(
     let kdims: [i32; SIFT_STAR_MAX_KEYS] = core::array::from_fn(|i| ks[i].dim);
     two_mapping_entity_dim(key_mask, &srcs, &kdims, SIFT_STAR_MAX_DIMS as i32, dims)
 }
-pub unsafe fn sift_rs_two_arm_summary_oid(ispec: *const CSiftAggSpec) -> u32 {
-    if ispec.is_null() {
-        return 0;
-    }
+pub unsafe fn sift_rs_two_arm_summary_oid(ispec: &CSiftAggSpec) -> u32 {
     unsafe {
-        let sp = &*ispec;
+        let sp = ispec;
         if !sp.route.is_null() {
             #[repr(C)]
             struct RouteHead {
@@ -257,34 +254,31 @@ pub unsafe fn sift_two_xdim_keys_match(
     }
 }
 pub unsafe fn sift_rs_two_inner_header_ok(
-    inner: *const CSiftAggSpec,
+    inner: Option<&CSiftAggSpec>,
     allow_vqual: bool,
     allow_month: bool,
     allow_ext: bool,
 ) -> bool {
-    if inner.is_null() {
-        return false;
-    }
-    let sp = unsafe { &*inner };
+    let Some(spec) = inner else { return false };
     two_inner_spec_header_ok(
         allow_ext,
         allow_month,
         allow_vqual,
-        sp.nfilters,
-        sp.nbins,
-        sp.funcs.count(),
-        sp.nderive,
-        sp.sets.count(),
-        !sp.text_queries.is_null(),
-        !sp.jsonqual.is_null(),
-        !sp.vqual.is_null(),
-        !sp.genref.is_null(),
-        sp.constant_groups,
-        sp.lock_k as i32,
-        sp.rows,
-        sp.affine,
-        sp.tid_range,
-        !sp.indexqual.is_null(),
+        spec.nfilters,
+        spec.nbins,
+        spec.funcs.count(),
+        spec.nderive,
+        spec.sets.count(),
+        !spec.text_queries.is_null(),
+        !spec.jsonqual.is_null(),
+        !spec.vqual.is_null(),
+        !spec.genref.is_null(),
+        spec.constant_groups,
+        spec.lock_k as i32,
+        spec.rows,
+        spec.affine,
+        spec.tid_range,
+        !spec.indexqual.is_null(),
     )
 }
 pub unsafe fn sift_rs_two_elem_cols_ok(x: *const CSiftAggExt) -> bool {
@@ -307,14 +301,11 @@ pub unsafe fn sift_rs_two_elem_cols_ok(x: *const CSiftAggExt) -> bool {
     }
 }
 pub unsafe fn sift_rs_two_plan_header_ok(
-    outer: *const CSiftAggSpec,
-    inner: *const CSiftAggSpec,
+    outer: Option<&CSiftAggSpec>,
+    inner: Option<&CSiftAggSpec>,
     allow_ext: bool,
 ) -> bool {
-    if outer.is_null() || inner.is_null() {
-        return false;
-    }
-    let (o, i) = unsafe { (&*outer, &*inner) };
+    let (Some(o), Some(i)) = (outer, inner) else { return false };
     two_plan_header_ok(
         allow_ext,
         o.calls.count(),

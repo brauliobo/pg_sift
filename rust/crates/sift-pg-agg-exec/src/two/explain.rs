@@ -32,7 +32,7 @@ pub(super) unsafe fn explain_aggregate(
     }
 }
 pub(super) unsafe fn explain_labels(
-    state: *mut sift_abi::PgCustomScanState,
+    state: super::abi::TwoState<'_>,
     explain: *mut sift_abi::PgExplainState,
     key_index: i64,
     cell_index: i64,

@@ -74,13 +74,13 @@ pub(crate) fn handle_rels_ext(op: u32, a_raw: u64, b: u64, c: i32) -> Result<[u6
                 if (mask & 1) != 0 {
                     let priv0 =
                         client::list_node(cp.custom_private().map_or(ptr::null_mut(), |n| n.as_ptr().cast()), 0);
-                    let spec = crate::ile::host_spec::spec_unpack_impl(priv0.cast(), ptr::null_mut())?.cast::<PgNode>();
-                    rows = if unsafe { crate::hooks::sift_agg_has_numeric_paths(spec.cast()) } {
+                    let spec = crate::ile::host_spec::spec_unpack_impl(priv0.cast(), ptr::null_mut())?;
+                    rows = if crate::hooks::sift_agg_has_numeric_paths(unsafe { spec.as_ref() }) {
                         0.0
                     } else {
                         f64::from_bits(rows_bits)
                     };
-                    crate::plan::host::inlines::sift_agg_spec_free(spec)?;
+                    crate::plan::host::inlines::sift_agg_spec_free(spec.cast())?;
                 } else if (mask & 6) != 0 {
                     rows = f64::from_bits(rows_bits);
                 }

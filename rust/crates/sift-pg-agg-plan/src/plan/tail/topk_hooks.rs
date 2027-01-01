@@ -220,7 +220,7 @@ pub fn topk_paths_impl(
         };
         let par_aware = ((p0[0] >> 16) & 1) != 0;
         // SAFETY: `sp` owns a live unpacked `CSiftAggSpec`.
-        let (pavgs, hnum) = (sift_agg_spec_path_avgs(&sp), unsafe { sift_agg_has_numeric_paths(sp.as_ptr()) });
+        let (pavgs, hnum) = (sift_agg_spec_path_avgs(&sp), sift_agg_has_numeric_paths(Some(&sp)));
         let mut top = ptr::null_mut::<PgNode>();
         if sp.sets.count() == 0
             && sp.topk == 0

@@ -71,14 +71,14 @@ pub unsafe extern "C" fn sift_par_words_new(
     unsafe {
         pwt_pg_entry(|| {
             let w = mcxt_alloc0(&*cx.cast(), size_of::<CSiftParWords>())?.cast::<CSiftParWords>();
-            (*w).rs = sift_rs_par_words_new(sh.cast(), cap);
+            (*w).rs = Box::into_raw(sift_rs_par_words_new(&*sh.cast(), cap)).cast();
             (*w).own = c_try(|| sift_rs_own(cx, (*w).rs, sift_rs_par_words_drop))?;
             Ok(w)
         })
     }
 }
 pub unsafe extern "C" fn sift_par_words_reset(w: *mut CSiftParWords) {
-    unsafe { sift_rs_par_words_reset((*w).rs.cast()) };
+    unsafe { sift_rs_par_words_reset(&mut *(*w).rs.cast()) };
 }
 pub unsafe extern "C" fn sift_par_words_sink(
     arg: *mut c_void,
@@ -86,16 +86,18 @@ pub unsafe extern "C" fn sift_par_words_sink(
     kv: *const *mut CSiftVec,
     av: *const *mut CSiftVec,
 ) {
-    unsafe { sift_rs_par_words_sink((*arg.cast::<CSiftParWords>()).rs.cast(), bs, kv, av) };
+    unsafe { sift_rs_par_words_sink(&mut *(*arg.cast::<CSiftParWords>()).rs.cast(), &*bs, kv, av) };
 }
 pub unsafe fn sift_par_words_halted(w: *const CSiftParWords) -> bool {
-    unsafe { sift_rs_par_words_halted((*w).rs.cast()) }
+    unsafe { sift_rs_par_words_halted(&*(*w).rs.cast()) }
 }
 pub unsafe fn sift_par_words_refused(w: *const CSiftParWords, err: *mut c_void) -> bool {
-    unsafe { sift_rs_par_words_refused((*w).rs.cast(), err) }
+    unsafe {
+        sift_rs_par_words_refused(&*(*w).rs.cast(), err.cast::<sift_pg_core::sys::runtime::shm_par::CShmErr>().as_mut())
+    }
 }
 pub unsafe extern "C" fn sift_par_words_out(w: *const CSiftParWords, out: *mut SiftParGroupBatch) {
-    unsafe { sift_rs_par_words_out((*w).rs.cast(), out.cast()) };
+    unsafe { sift_rs_par_words_out(&*(*w).rs.cast(), &mut *out.cast()) };
 }
 /* ---- SiftAggGSink ---- */
 #[repr(C)]
@@ -271,7 +273,7 @@ pub unsafe fn pipe_cells(
         )?;
         let (g, keys, args) = ((*p).group.cast(), (*p).keyvec.cast_const(), (*p).argvec.cast_const());
         let filters = if args.is_null() { 0 } else { u64::MAX };
-        call_host(|err| sift_rs_cells_update(g, bs, 0, false, keys, args, acc, filters, ptr::null(), err))
+        call_host(|err| sift_rs_cells_update(&mut *g, bs, 0, false, keys, args, acc, filters, ptr::null(), err))
     }
 }
 pub unsafe fn sift_agg_pipe_cells(

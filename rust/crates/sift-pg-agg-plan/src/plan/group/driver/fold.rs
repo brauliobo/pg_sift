@@ -176,17 +176,18 @@ pub unsafe fn plain_batch_inner(
     argvec: *const *mut CSiftVec,
 ) -> Result<(), SiftError> {
     unsafe {
-        let bsel = &*bs;
-        let spec = &*(*g).spec;
+        let (grp, bsel) = (&mut *g, &*bs);
+        let index = sift_pg_agg_exec::spill::group::SetIndex::of(grp, set);
+        let plain = (*set).plain;
+        let spec = &*grp.spec;
         let naggs = spec.calls.len();
         let n_raw = bsel.n_raw;
         let nw = (n_raw as usize).div_ceil(64);
         for j in 0..naggs {
-            let (a_ptr, v_ptr, acc_ptr) =
-                (spec.calls.as_ptr().add(j), opt_slice(argvec, naggs)[j], (*set).plain.add(j));
+            let (a_ptr, v_ptr, acc_ptr) = (spec.calls.as_ptr().add(j), opt_slice(argvec, naggs)[j], plain.add(j));
             let a = &*a_ptr;
             let mut cnt = 0u16;
-            let mut mk = group_filter_take(g.cast(), a_ptr.cast(), bs, &mut cnt);
+            let mut mk = group_filter_take(grp, a, bsel, &mut cnt);
             if a.kind == SAGG_COUNT_STAR {
                 (&mut *acc_ptr).n += i64::from(cnt);
                 continue;
@@ -195,7 +196,7 @@ pub unsafe fn plain_batch_inner(
                 continue;
             }
             if is_gen_kind(a.kind) {
-                let generator = &*(*g).r#gen.cast::<CAggGen>();
+                let generator = &*grp.r#gen.cast::<CAggGen>();
                 let ga = generator.calls()[j];
                 let call = &*ga;
                 if call.hll_vec {
@@ -209,7 +210,7 @@ pub unsafe fn plain_batch_inner(
                         .max()
                         .unwrap_or(0);
                     ca::fold(
-                        &*g.cast(),
+                        &*ptr::from_ref(grp).cast(),
                         &mut *acc_ptr,
                         opt_slice(argvec.cast(), nvecs),
                         opt_slice(mk, nw.max(1)),
@@ -221,7 +222,7 @@ pub unsafe fn plain_batch_inner(
             }
             if a.kind == SAGG_ARG_MAX || a.kind == SAGG_ARG_MIN {
                 let (v2_ptr, mks) = (opt_slice(argvec, naggs * 2)[naggs + j], opt_slice(mk, nw));
-                for_each_set_row(mks, n_raw, |r| fold_row_inner(g, a_ptr, acc_ptr, v_ptr, v2_ptr, r as u16))?;
+                for_each_set_row(mks, n_raw, |r| fold_row_inner(grp, a_ptr, acc_ptr, v_ptr, v2_ptr, r as u16))?;
                 continue;
             }
             let v = &*v_ptr;
@@ -231,28 +232,29 @@ pub unsafe fn plain_batch_inner(
                 (&mut *acc_ptr).add_nan_rows(is_sum_wide(a.kind, a.arg.derive, a.arg.typid), nan_rows);
             }
             if kind_distinct(a.kind) {
-                let grp = &*g;
                 let slot = opt_slice(grp.dslot, naggs)[j] as usize;
                 let fused_idx =
                     if group_dist_tiers(grp) { opt_slice(grp.dfused, grp.ndist() as usize)[slot] } else { -1 };
                 if fused_idx >= 0 {
                     if opt_slice(grp.dfused_arm, grp.ndist() as usize)[slot] == 0 {
-                        sift_pg_base::host_result!(sift_rs_group_dist_fused_plain(g, set, fused_idx, bs, argvec))?;
+                        sift_pg_base::host_result!(sift_rs_group_dist_fused_plain(
+                            grp, index, fused_idx, &*bs, argvec
+                        ))?;
                     }
                 } else {
-                    sift_pg_base::host_result!(sift_rs_group_dist_plain(g, set, j as i32, n_raw, mk, argvec))?;
+                    sift_pg_base::host_result!(sift_rs_group_dist_plain(grp, index, j as i32, n_raw, mk, argvec))?;
                 }
                 continue;
             }
             if is_ext_call(a.kind, a.arg.typid) {
-                sift_pg_base::host_result!(sift_rs_group_ext_plain(g.cast(), a_ptr.cast(), acc_ptr, v_ptr, mk, n_raw))?;
+                sift_pg_base::host_result!(sift_rs_group_ext_plain(grp, a, acc_ptr, v_ptr, mk, n_raw))?;
                 continue;
             }
             if v.ty() == SVEC_STRVIEW {
                 let mks = opt_slice(mk, nw);
                 for_each_set_row(mks, n_raw, |r| {
                     if vec_valid_at(v, r) {
-                        fold_row_inner(g, a_ptr, acc_ptr, v_ptr, ptr::null(), r as u16)?;
+                        fold_row_inner(grp, a_ptr, acc_ptr, v_ptr, ptr::null(), r as u16)?;
                     }
                     Ok(())
                 })?;

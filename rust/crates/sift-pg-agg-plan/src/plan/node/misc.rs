@@ -287,11 +287,11 @@ pub(crate) fn lookup_builtin_proc(fid: u32) -> Result<BuiltinProcEntry, SiftErro
 /* ---- 6. Cube / Linear / Numeric Paths (agg/ffi.h) ---- */
 
 pub unsafe extern "C" fn sift_agg_preagg_star_ok(spec: *const CSiftAggSpec) -> bool {
-    unsafe { agg_preagg_star_ok_inner(spec) }
+    unsafe { agg_preagg_star_ok_inner(spec.as_ref()) }
 }
 
 pub unsafe fn sift_agg_spec_cubeable(spec: *const CSiftAggSpec, sketches: bool, paths: bool, sets: bool) -> bool {
-    unsafe { agg_spec_cubeable_inner(spec, sketches, paths, sets) }
+    unsafe { agg_spec_cubeable_inner(spec.as_ref(), sketches, paths, sets) }
 }
 
 #[inline]

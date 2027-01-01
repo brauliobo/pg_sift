@@ -163,9 +163,6 @@ pub unsafe extern "C" fn sift_par_coord_reset(c: *mut CSiftParCoord) {
 pub unsafe fn attach_worker(c: ParCoord<'_>, seg: *mut sift_abi::handles::DsmSegment) -> Result<(), SiftError> {
     unsafe { c_try(|| SharedFileSetAttach(c.files().cast(), seg.cast())) }
 }
-pub unsafe fn sift_par_worker_attach_custom(c: *mut CSiftParCoord, seg: *mut c_void) {
-    pwt_pg_entry(|| unsafe { attach_worker(ParCoord::from_raw(c), seg.cast()) });
-}
 pub unsafe extern "C" fn sift_par_worker_attach(c: *mut CSiftParCoord, seg: *mut c_void) -> *mut c_void {
     unsafe {
         pwt_pg_entry(|| {
@@ -175,7 +172,7 @@ pub unsafe extern "C" fn sift_par_worker_attach(c: *mut CSiftParCoord, seg: *mut
                 "parallel radix worker index fits the coordinator",
             )?;
             let mq = c.queue(wn as u32);
-            c_try(|| SharedFileSetAttach(c.files().cast(), seg.cast()))?;
+            attach_worker(c, seg.cast())?;
             c_try(|| {
                 shm_mq_set_sender(mq.cast(), sift_pg_sys::pg::MyProc.cast());
                 shm_mq_attach(mq.cast(), seg.cast(), ptr::null_mut()).cast()

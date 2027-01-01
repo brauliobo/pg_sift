@@ -3,13 +3,14 @@ use crate::abi::vec::CSiftGranuleDict;
 use crate::consts::SVD_STRLEN;
 pub use crate::consts::SVD_URL_HOST;
 use crate::vexpr::expr_str::sift_vx_utf8_len;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 use sift_agg_exec::par::derive::{
-    extract_active_ts, fill_active_int_extract, fill_active_int_plain, for_each_active_bit, gather_active_i64,
+    extract_active_ts, fill_active_int_extract, fill_active_int_plain, fill_active_int_with, for_each_active_bit,
+    gather_active_i64,
 };
 use sift_agg_exec::win::carry::pg_varlena_header;
 use sift_pg_base::guard::opt_slice;
@@ -133,7 +134,7 @@ pub unsafe extern "C" fn par_src_ints(
 fn case_holds(conds: &[(Option<&[u8]>, &[i64], i64)], r: usize, check_null: bool) -> bool {
     conds.iter().all(|&(isnull, vals, want)| !(check_null && isnull.is_some_and(|s| s[r] != 0)) && vals[r] == want)
 }
-unsafe fn fill_strs_impl(
+pub(super) unsafe fn fill_strs_impl(
     s: &CParSrc,
     ld: &CParLoad,
     dest: &mut [core::mem::MaybeUninit<CSiftStrRef>],
@@ -195,77 +196,37 @@ pub unsafe extern "C" fn par_src_strs(s_raw: *const c_void, ld_raw: *const c_voi
         fill_strs_impl(&*s_raw.cast::<CParSrc>(), ld, dest, false);
     }
 }
-pub unsafe fn par_fill_str_src(s_raw: *const CParSrc, ld_raw: *const CParLoad, out: *mut CSiftStrRef) {
-    unsafe {
-        let ld = &*ld_raw;
-        let slots = out.cast::<core::mem::MaybeUninit<CSiftStrRef>>();
-        let dest = crate::guard::opt_slice_mut(slots, ld.nact as usize);
-        fill_strs_impl(&*s_raw, ld, dest, true);
-    }
-}
 pub unsafe fn par_fill_int_src(
-    s_raw: *const CParSrc,
-    ld_raw: *const CParLoad,
+    s: &CParSrc,
+    ld: &CParLoad,
     xor_mask: u64,
-    out: *mut u64,
-    knulls: *mut u64,
-    kbit: c_int,
-    nonnull_cnt: *mut u64,
-    saw_null: *mut bool,
-) -> bool {
+    out_s: &mut [u64],
+    kn_s: Option<&mut [u64]>,
+    kbit: u32,
+    nc_s: Option<&mut [u64]>,
+) -> Option<bool> {
     unsafe {
-        let (s, ld, cv, active, isnull_s, out_s, mut kn_s, mut nc_s) = {
-            let s = &*s_raw;
-            let ld = &*ld_raw;
-            let cv = &*ld.cv.add(s.at as usize);
-            let (n, nact) = (ld.n as usize, ld.nact as usize);
-            let active = crate::guard::opt_slice(ld.active, n.div_ceil(64));
-            let isnull_s = crate::guard::opt_slice(cv.isnull, n);
-            let out_s = crate::guard::opt_slice_mut(out, nact);
-            let kn_s = (!knulls.is_null()).then(|| crate::guard::opt_slice_mut(knulls, nact));
-            let nc_s = (!nonnull_cnt.is_null()).then(|| crate::guard::opt_slice_mut(nonnull_cnt, nact));
-            (s, ld, cv, active, isnull_s, out_s, kn_s, nc_s)
-        };
+        let cv = &*ld.cv.add(s.at as usize);
         let n = ld.n as usize;
+        let active = crate::guard::opt_slice(ld.active, n.div_ceil(64));
+        let isnull_s = crate::guard::opt_slice(cv.isnull, n);
         let (all_ok, had_null) = if s.d.is_null() {
             let src = crate::guard::opt_slice(cv.i, n);
-            (true, fill_active_int_plain(active, src, isnull_s, xor_mask, out_s, kn_s, kbit as u32, nc_s))
+            (true, fill_active_int_plain(active, src, isnull_s, xor_mask, out_s, kn_s, kbit, nc_s))
         } else {
             let d = &*s.d;
             if d.kind == SVD_STRLEN {
-                let mut had_n = false;
-                for_each_active_bit(active, |i, r| {
-                    if isnull_s[r] != 0 {
-                        had_n = true;
-                        if let Some(ref mut kn) = kn_s {
-                            out_s[i] = u64::MAX;
-                            kn[i] |= 1u64 << (kbit as u32);
-                        } else {
-                            out_s[i] = 0;
-                        }
-                        if let Some(ref mut nc) = nc_s {
-                            nc[i] = 0;
-                        }
-                        return;
-                    }
-                    out_s[i] = {
-                        let v = par_str_at(ld, cv, r);
-                        u64::from(vx_strlen(d, v.p, v.len)) ^ xor_mask
-                    };
-                    if let Some(ref mut nc) = nc_s {
-                        nc[i] = 1;
-                    }
+                let had_n = fill_active_int_with(active, isnull_s, xor_mask, out_s, kn_s, kbit, nc_s, |r| {
+                    let v = par_str_at(ld, cv, r);
+                    u64::from(vx_strlen(d, v.p, v.len))
                 });
                 (true, had_n)
             } else {
                 let src = crate::guard::opt_slice(cv.i, n);
-                fill_active_int_extract(active, src, isnull_s, d.aux, xor_mask, out_s, kn_s, kbit as u32, nc_s)
+                fill_active_int_extract(active, src, isnull_s, d.aux, xor_mask, out_s, kn_s, kbit, nc_s)
             }
         };
-        if had_null && !saw_null.is_null() {
-            *saw_null = true;
-        }
-        all_ok
+        all_ok.then_some(had_null)
     }
 }
 const _: () = {

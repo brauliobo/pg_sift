@@ -298,7 +298,7 @@ pub fn exec_end_scan(st: &SiftAggState, s: &CSiftAggScanStats, ran: bool) -> Res
         let mut spills = 0u64;
         if let Some(group) = rm.group {
             let mut sb = 0u64;
-            crate::hooks::sift_agg_group_spill_stats(group.as_ptr().cast_const().cast(), &mut spills, &mut sb);
+            crate::hooks::sift_agg_group_spill_stats(&*group.as_ptr().cast_const().cast(), &mut spills, &mut sb);
         }
         let (dim_hits, dim_built) = if snap.star.is_some() { snapshot::star_counts(st)? } else { (0, 0) };
         let inp = FoldStatsInput {

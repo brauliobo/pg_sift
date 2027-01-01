@@ -13,10 +13,9 @@ use core::ptr;
 use sift_abi::handles::SiftAggGroup;
 use sift_agg_group::filter::{CachedMaskMatch, bitmap_popcount, filter_mask_subset_consume};
 use sift_pg_base::zero::FromZeros;
-pub unsafe fn group_derive_init(g_raw: *mut CSiftAggGroup) {
+pub unsafe fn group_derive_init(g: &mut CSiftAggGroup) {
     unsafe {
         let (g, spec) = {
-            let g = &mut *g_raw.cast::<CSiftAggGroup>();
             let spec = &*g.spec;
             (g, spec)
         };
@@ -60,22 +59,18 @@ pub unsafe fn group_derive_init(g_raw: *mut CSiftAggGroup) {
         }
     }
 }
-pub unsafe fn sift_agg_group_set_filter_all_true(g_raw: *mut CSiftAggGroup, mask: u64) {
-    if !g_raw.is_null() {
-        unsafe { (*g_raw.cast::<CSiftAggGroup>()).filter_all_true = mask };
+pub fn sift_agg_group_set_filter_all_true(g: Option<&mut CSiftAggGroup>, mask: u64) {
+    if let Some(g) = g {
+        g.filter_all_true = mask;
     }
 }
-pub unsafe fn sift_agg_group_set_row_prepare(g_raw: *mut CSiftAggGroup, fn_ptr: *const c_void, arg: *mut c_void) {
-    if g_raw.is_null() {
-        return;
-    }
-    let g = unsafe { &mut *g_raw.cast::<CSiftAggGroup>() };
+pub unsafe fn sift_agg_group_set_row_prepare(g: &mut CSiftAggGroup, fn_ptr: *const c_void, arg: *mut c_void) {
     g.row_prepare = fn_ptr;
     g.row_prepare_arg = arg;
 }
 unsafe fn eval_filters_inner(
     g: &mut CSiftAggGroup,
-    bs: *const CSiftBatchSel,
+    bs: &CSiftBatchSel,
     argvec: *const *mut CSiftVec,
     mask: u64,
     all_true: u64,
@@ -87,8 +82,8 @@ unsafe fn eval_filters_inner(
         let fmasks = &mut *g.fmasks;
         let clauses = g.clause.cast::<CSiftClause>();
         let vecs = argvec.add((*g.spec).filter_vec());
-        let n_raw = u32::from((*bs).n_raw);
-        let (active, filters) = fmasks.evaluate(&*bs);
+        let n_raw = u32::from(bs.n_raw);
+        let (active, filters) = fmasks.evaluate(bs);
         for (f, out) in filters.iter_mut().enumerate() {
             if ((mask >> f) & 1) == 0 {
                 out.fill(0);
@@ -100,23 +95,19 @@ unsafe fn eval_filters_inner(
         }
     }
 }
-pub unsafe fn group_filter_eval(g_raw: *mut CSiftAggGroup, bs: *const CSiftBatchSel, argvec: *const *mut CSiftVec) {
-    let g = unsafe { &mut *g_raw.cast::<CSiftAggGroup>() };
+pub unsafe fn group_filter_eval(g: &mut CSiftAggGroup, bs: &CSiftBatchSel, argvec: *const *mut CSiftVec) {
     let all_true = g.filter_all_true;
     unsafe { eval_filters_inner(g, bs, argvec, u64::MAX, all_true) };
 }
-pub unsafe fn group_filter_cache(g_raw: *mut CSiftAggGroup, bs: *const CSiftBatchSel) {
-    let g = unsafe { &mut *g_raw.cast::<CSiftAggGroup>() };
-    unsafe {
-        g.filter_n_raw = (*bs).n_raw;
-        SelView::new(&*bs).copy_mask_to(&mut g.filter_mask);
-    }
+pub fn group_filter_cache(g: &mut CSiftAggGroup, bs: &CSiftBatchSel) {
+    g.filter_n_raw = bs.n_raw;
+    SelView::new(bs).copy_mask_to(&mut g.filter_mask);
     g.filter_cached = true;
     g.filter_sliced = false;
 }
-pub unsafe fn group_filter_invalidate(g_raw: *mut c_void) {
-    if !g_raw.is_null() {
-        unsafe { (*g_raw.cast::<CSiftAggGroup>()).filter_cached = false };
+pub fn group_filter_invalidate(g: Option<&mut CSiftAggGroup>) {
+    if let Some(g) = g {
+        g.filter_cached = false;
     }
 }
 pub unsafe extern "C" fn group_filter_use_mask(
@@ -127,7 +118,7 @@ pub unsafe extern "C" fn group_filter_use_mask(
 ) {
     unsafe {
         let g = &mut *g_raw.cast::<CSiftAggGroup>();
-        eval_filters_inner(g, bs, argvec, fclause_mask, 0);
+        eval_filters_inner(g, &*bs, argvec, fclause_mask, 0);
         g.filter_cached = false;
     }
 }
@@ -167,32 +158,31 @@ pub unsafe extern "C" fn group_filter_use(
             }
         }
         g.filter_cached = false;
-        group_filter_eval(g_raw.cast(), bs, argvec);
+        group_filter_eval(g, bs, argvec);
     }
 }
 pub unsafe fn group_filter_take(
-    g_raw: *const CSiftAggGroup,
-    a_raw: *const CSiftAggCall,
-    bs: *const CSiftBatchSel,
+    g: &CSiftAggGroup,
+    a: &CSiftAggCall,
+    bs: &CSiftBatchSel,
     n_out: &mut u16,
 ) -> *const u64 {
     unsafe {
-        let fclause = (*a_raw.cast::<CSiftAggCall>()).fclause;
+        let fclause = a.fclause;
         if fclause == 0 {
-            *n_out = (*bs).n_active;
-            return (*bs).mask.as_ptr();
+            *n_out = bs.n_active;
+            return bs.mask.as_ptr();
         }
         {
-            let bits = (*(*g_raw).fmasks).bits(fclause - 1);
-            let words = usize::from((*bs).n_raw).div_ceil(64);
+            let bits = (*g.fmasks).bits(fclause - 1);
+            let words = usize::from(bs.n_raw).div_ceil(64);
             *n_out = bitmap_popcount(&bits[..words]);
             bits.as_ptr()
         }
     }
 }
-pub unsafe fn group_filter_free(g_raw: *mut CSiftAggGroup) {
+pub unsafe fn group_filter_free(g: &mut CSiftAggGroup) {
     unsafe {
-        let g = &mut *g_raw;
         if !g.fmasks.is_null() {
             sift_fmasks_free(g.fmasks);
         }
@@ -231,12 +221,11 @@ pub(crate) unsafe fn bind_filters(
     }
 }
 #[cfg(feature = "host-pg")]
-pub unsafe fn group_filter_init(g_raw: *mut CSiftAggGroup) {
+pub unsafe fn group_filter_init(g: &mut CSiftAggGroup) {
     use crate::abi::pg_leaves::{c_try, pwt_pg_entry};
     use crate::filter::pivot::sift_fmasks_create;
     unsafe {
         pwt_pg_entry(|| {
-            let g = &mut *g_raw.cast::<CSiftAggGroup>();
             let sp = &*g.spec;
             g.nfilters = sp.nfilters;
             if g.nfilters == 0 {
@@ -244,7 +233,7 @@ pub unsafe fn group_filter_init(g_raw: *mut CSiftAggGroup) {
             }
             g.fmasks = c_try(|| sift_fmasks_create(g.cx, g.nfilters))??;
             g.clause = bind_filters(g.cx, g.spec, "the FILTER clause of the aggregate scan is not compiled")?.cast();
-            group_derive_init(g_raw);
+            group_derive_init(g);
             Ok(())
         });
     }
@@ -291,11 +280,11 @@ pub unsafe extern "C" fn sift_agg_derive_batch(
     av: *const *mut CSiftVec,
 ) {
     unsafe {
-        group_filter_invalidate(g_raw.cast());
-        let g = if g_raw.is_null() { None } else { Some(&*g_raw.cast::<CSiftAggGroup>()) };
+        let mut g = g_raw.cast::<CSiftAggGroup>().as_mut();
+        group_filter_invalidate(g.as_deref_mut());
         let mut later = false;
         for k in 0..(nd.max(0) as usize) {
-            if let Some(gr) = g
+            if let Some(gr) = g.as_deref()
                 && gr.dclause[k] != 0
             {
                 later = true;
@@ -310,8 +299,8 @@ pub unsafe extern "C" fn sift_agg_derive_batch(
             return;
         };
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gr.cx);
-        group_filter_eval(g_raw.cast(), bs, av);
-        group_filter_cache(g_raw.cast(), &*bs);
+        group_filter_eval(gr, &*bs, av);
+        group_filter_cache(gr, &*bs);
         drop(_old_mcxt);
         for k in 0..(nd.max(0) as usize) {
             if gr.dclause[k] != 0 {

@@ -23,7 +23,6 @@ use crate::par::threads::{sift_rs_par_decode_dkeys, sift_rs_par_unpack_dist_accs
 use crate::par::tseries::CSiftErr;
 use crate::par::wordsink::SIFT_PAR_GROUP_MAX_SUM;
 use crate::pg::externs::work_mem;
-use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::externs::sift_f2e_pg_collate_is_c;
 use crate::shared::plan::par_compute::CParSizes;
 use core::ffi::{c_char, c_int, c_void};
@@ -61,6 +60,10 @@ pub struct CSiftAggParScan {
     w: [ParWorkerRowCounter; SIFT_PAR_MAX_THREADS],
 }
 impl CSiftAggParScan {
+    pub(super) unsafe fn slot(&self, lo: u32) -> Option<super::run::PinSlot<'_>> {
+        unsafe { super::run::PinSlot::from_raw(crate::host::sift_pin_win_slot(self.win, lo).cast()) }
+    }
+
     #[inline]
     pub(super) fn worker_rows(&self, worker: c_int) -> &AtomicU64 {
         &self.w[worker as usize].rows
@@ -70,7 +73,7 @@ impl CSiftAggParScan {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CParKind {
-    pub shape: Option<unsafe fn(&CSiftAggSpec, *const c_int, &mut CParShape) -> bool>,
+    pub shape: Option<unsafe fn(&CSiftAggSpec, &dyn Fn(usize) -> c_int, &mut CParShape) -> bool>,
     pub sizes: Option<unsafe fn(&CParShape, u32, u64, c_int, &mut CParSizes)>,
     pub create: Option<unsafe fn(&mut CSiftAggParScan, *mut CParArenas, u64, &mut CSiftErr) -> *mut c_void>,
     pub ops: &'static CParOps,
@@ -87,16 +90,6 @@ use crate::host::{
 };
 use crate::par::threads_run::par_add_leaf;
 #[inline]
-unsafe fn sift_agg_group_fold_rec(
-    g: *mut CSiftAggGroup,
-    key: *const i64,
-    str_in: *const CSiftAggStrIn,
-    key_nulls: u64,
-    acc: *const CSiftAggAccIn,
-) {
-    unsafe { crate::abi::entry::sift_agg_group_fold_rec(g, key, str_in, key_nulls, acc) };
-}
-#[inline]
 unsafe fn sift_agg_rows_put_raw(
     r: *mut sift_abi::handles::SiftAggRows,
     ival: *const i64,
@@ -110,14 +103,7 @@ unsafe fn sift_agg_rows_put_raw(
 unsafe extern "C" {
     fn sift_par_host_ordering_desc(sortop: u32) -> bool;
 }
-#[inline]
-unsafe fn par_leaf_of(first: *const c_int, c: &CSiftAggCol) -> c_int {
-    if first.is_null() { 0 } else { unsafe { *first.add(c.attno as usize) } }
-}
 /* ---- 3. PAR_KIND_DISTINCT ---- */
-unsafe fn dist_shape(sp: &CSiftAggSpec, first: *const c_int, sh: &mut CParShape) -> bool {
-    unsafe { sift_rs_par_dist_shape(sp, first, sh) }
-}
 unsafe fn dist_sizes(sh: &CParShape, ge: u32, rows: u64, nt: c_int, sz: &mut CParSizes) {
     let ds = &sh.ds;
     unsafe {
@@ -145,7 +131,8 @@ unsafe fn dist_fill(
 ) -> bool {
     unsafe {
         let p = &*arg.cast::<CSiftAggParScan>();
-        sift_rs_par_dist_fill(&*p.spec, &p.sh, p.win, lo, &mut *sc, &mut *b, p.worker_rows(worker), &mut *err)
+        let Some(slot) = p.slot(lo) else { return super::run::missing_slot(&mut *err) };
+        sift_rs_par_dist_fill(&*p.spec, &p.sh, slot, &mut *sc, &mut *b, p.worker_rows(worker), &mut *err)
     }
 }
 unsafe fn dist_setup(p: &mut CSiftAggParScan) {
@@ -227,7 +214,7 @@ unsafe extern "C" fn dist_emit(arg: *mut c_void, row: *const CSiftParDistinctRow
             c_int::from(p.sh.ds.nmm),
             opt_slice_mut(p.acc, sp.calls.len()),
         );
-        sift_agg_group_fold_rec(p.g, key.as_ptr(), str_in.as_ptr(), nl, p.acc);
+        crate::abi::entry::sift_agg_group_fold_rec(p.g, key.as_ptr(), str_in.as_ptr(), nl, p.acc);
     }
 }
 unsafe fn dist_done(p: &mut CSiftAggParScan) {
@@ -260,7 +247,7 @@ unsafe fn dist_val(arg: *mut c_void, ks: *const u64, ks_s: CSiftStrRef, v: u64, 
         }
         crate::common::pg_run_void(|| {
             crate::group::dist_ops::sift_rs_group_dist_fold_value(
-                p.g,
+                &mut *p.g,
                 sl,
                 wd.as_ptr(),
                 str_in.as_ptr().cast(),
@@ -277,7 +264,7 @@ unsafe fn dist_partial(p: &mut CSiftAggParScan) {
     unsafe { sift_par_distinct_each_input(p.op.cast(), dist_emit, dist_val, ptr::from_mut(p).cast()) };
 }
 pub static PAR_KIND_DISTINCT: CParKind = CParKind {
-    shape: Some(dist_shape),
+    shape: Some(sift_rs_par_dist_shape),
     sizes: Some(dist_sizes),
     create: Some(dist_create),
     ops: &sift_par_distinct_ops,
@@ -289,7 +276,7 @@ pub static PAR_KIND_DISTINCT: CParKind = CParKind {
     merges: false,
 };
 /* ---- 4. PAR_KIND_ROWS ---- */
-unsafe fn rows_shape(spec: &CSiftAggSpec, first: *const c_int, sh: &mut CParShape) -> bool {
+unsafe fn rows_shape(spec: &CSiftAggSpec, first: &dyn Fn(usize) -> c_int, sh: &mut CParShape) -> bool {
     unsafe {
         let max_keys = sift_host_limit_get(c"par_rows_keys".as_ptr(), SIFT_PAR_ROWS_MAX_KEYS as i64) as c_int;
         let max_k = sift_host_limit_get(c"par_rows_k".as_ptr(), SIFT_PAR_ROWS_K_MAX as i64) as u32;
@@ -325,7 +312,7 @@ unsafe fn rows_shape(spec: &CSiftAggSpec, first: *const c_int, sh: &mut CParShap
             }
             sh.rs.desc[i] = sift_par_host_ordering_desc(it.sortop);
             sh.rs.nulls_first[i] = it.nulls_first;
-            let at = par_add_leaf(sh, par_leaf_of(first, c), false);
+            let at = par_add_leaf(sh, first(c.attno as usize), false);
             if at < 0 {
                 return false;
             }
@@ -367,7 +354,8 @@ unsafe fn rows_fill(
 ) -> bool {
     unsafe {
         let p = &*arg.cast::<CSiftAggParScan>();
-        sift_rs_par_rows_fill(&p.sh, p.win, lo, &mut *sc, &mut *out, p.worker_rows(worker), &mut *err)
+        let Some(slot) = p.slot(lo) else { return super::run::missing_slot(&mut *err) };
+        sift_rs_par_rows_fill(&p.sh, slot, &mut *sc, &mut *out, p.worker_rows(worker), &mut *err)
     }
 }
 unsafe fn rows_emit(arg: *mut c_void, row: *const CSiftParRowsRow) {

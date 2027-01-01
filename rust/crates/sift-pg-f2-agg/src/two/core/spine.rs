@@ -412,8 +412,8 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                 }
             }
             if !cr.sp.hash.is_null()
-                && !sift_two_hash_spilled(cr.sp.hash.cast::<CTwoHash>())
-                && !sift_two_hash_has_match(cr.sp.hash.cast::<CTwoHash>())
+                && !sift_two_hash_spilled(&*cr.sp.hash.cast::<CTwoHash>())
+                && !sift_two_hash_has_match(&*cr.sp.hash.cast::<CTwoHash>())
                 && ext.n_spine_keys > 0
                 && (ext.n_spine_keys as usize) <= TWO_STAR_MAX_KEYS
             {

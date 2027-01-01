@@ -61,10 +61,10 @@ pub unsafe fn group_new_run(
         grp.exec_budget = &raw mut grp.local_budget;
         grp.tx.cx = cx;
         grp.dist_off = SIFT_HT_NO_EXT;
-        sift_rs_group_dist_init(g)?;
+        sift_rs_group_dist_init(grp)?;
         c_try(|| {
-            group_filter_init(g);
-            (*g).kbuf = sift_hbytes_init(&*cx);
+            group_filter_init(grp);
+            grp.kbuf = sift_hbytes_init(&*cx);
         })?;
         let original = &*spec;
         let grp = &mut *g;
@@ -118,7 +118,7 @@ pub unsafe fn group_new_run(
         let grp = &*g;
         for s in 0..(grp.nsets().max(0) as usize) {
             let set_ptr = grp.set_ptr(s);
-            if !group_compact_eligible(g.cast(), set_ptr.cast()) {
+            if !group_compact_eligible(grp, &*set_ptr) {
                 presize_set_inner(g, set_ptr)?;
             }
         }
@@ -129,7 +129,7 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx);
         sift_rs_group_rows_drain(&mut *g)?;
-        host_result!(sift_rs_group_dist_finish(g))?;
+        host_result!(sift_rs_group_dist_finish(&mut *g))?;
         host_result!(sift_rs_group_bulk_settle(&mut *g))?;
         c_try(|| group_sets_settle(&mut *g))?;
         sift_rs_group_spill_if_over(&mut *g)?;
@@ -169,7 +169,7 @@ pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
                 gspill_iter_end_res(it);
             }
         }
-        group_note_peak(g.cast());
+        group_note_peak(&mut *g);
         if (*g).spilled {
             sift_rs_group_spill_open(&mut *g)?;
         }
@@ -301,12 +301,12 @@ pub unsafe fn group_free_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
         sift_rs_group_rows_free(&mut *g)?;
         let grp = &*g;
         for s in 0..(grp.nsets().max(0) as usize) {
-            group_compact_free(grp.set_ptr(s).cast());
+            group_compact_free(&mut *grp.set_ptr(s));
         }
-        group_dist_free(g);
-        group_filter_free(g.cast());
-        group_bulk_free(g.cast());
         let grp = &mut *g;
+        group_dist_free(grp);
+        group_filter_free(grp);
+        group_bulk_free(grp);
         if !grp.wb.buf.is_null() {
             sift_wide_batch_free(&mut grp.wb);
         }

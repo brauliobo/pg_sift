@@ -7,7 +7,7 @@ use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::IndexGetRelation;
 #[cfg(feature = "host-pg")]
 pub mod tail;
-use super::{p2u, u2p};
+use super::u2p;
 use crate::hooks::{
     group_int_datum, runtime_ext_sift_mem_allocset_create as sift_mem_allocset_create, sift_agg_par_admit,
     sift_agg_par_dsm_block, sift_agg_par_dsm_size, sift_agg_par_engine_end, sift_agg_par_engine_make,
@@ -15,10 +15,9 @@ use crate::hooks::{
     sift_agg_par_shape_fill, sift_arr_query_add, sift_col_numeric_key_fits, sift_col_rel, sift_dir_export,
     sift_hybrid_b_chunk, sift_hybrid_b_chunk_pages, sift_hybrid_b_emit, sift_hybrid_begin, sift_hybrid_set_batch_check,
     sift_hybrid_set_limit, sift_index_dir_export, sift_iter_begin, sift_iter_ranges, sift_mem_commit,
-    sift_mem_raw_bytes, sift_par_get_bind, sift_par_init, sift_par_reinit, sift_par_set_bind,
-    sift_par_worker_attach_custom, sift_plan_recheck, sift_rank_begin, sift_rank_feedback, sift_rank_next,
-    sift_rank_ties, sift_shared_dir, sift_state_close, sift_state_open, sift_state_open_dir, sift_state_open_shared,
-    sift_store_ops_require, sift_vis_fetch,
+    sift_mem_raw_bytes, sift_par_get_bind, sift_par_init, sift_par_reinit, sift_par_set_bind, sift_plan_recheck,
+    sift_rank_begin, sift_rank_feedback, sift_rank_next, sift_rank_ties, sift_shared_dir, sift_state_close,
+    sift_state_open, sift_state_open_dir, sift_state_open_shared, sift_store_ops_require, sift_vis_fetch,
 };
 use crate::plan::bridge::shells::hybrid_b_loop;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, struct_size};

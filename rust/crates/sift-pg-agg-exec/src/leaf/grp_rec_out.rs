@@ -41,7 +41,7 @@ pub unsafe fn group_key_datums_rs(
     unsafe {
         let mut pg_cols: [CGroupKeyCol; SIFT_AGG_MAX_KEYS] = sift_pg_base::zero::FromZeros::new_zeroed();
         let npg = sift_rs_group_decode_keys_direct(
-            core::ptr::from_ref(g).cast(),
+            g,
             set,
             s,
             want,
@@ -223,7 +223,7 @@ pub unsafe fn agg_datum(g: &CSiftAggGroup, a: &CSiftAggCall, acc: &Acc, mask: u3
             SAGG_SUM | SAGG_AVG | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT => {
                 return finish_scalar_agg_datum(g, a, acc);
             }
-            SAGG_GROUPING => sift_rs_grouping_value(g.spec.cast(), a.arg.attno, mask) as u32 as u64,
+            SAGG_GROUPING => sift_rs_grouping_value(&*g.spec, a.arg.attno, mask) as u32 as u64,
             SAGG_ARG_MAX | SAGG_ARG_MIN => {
                 if acc.n == 0 || acc.aux != 0 {
                     return Ok((0, true));
@@ -232,7 +232,7 @@ pub unsafe fn agg_datum(g: &CSiftAggGroup, a: &CSiftAggCall, acc: &Acc, mask: u3
             }
             _ if agg_is_ext(kind, a.arg.typid) => {
                 let (mut iv, mut fv, mut p, mut len) = (0i64, 0.0f64, ptr::null(), 0u32);
-                match sift_rs_group_ext_final(core::ptr::from_ref(a).cast(), acc, &mut iv, &mut fv, &mut p, &mut len) {
+                match sift_rs_group_ext_final(a, acc, &mut iv, &mut fv, &mut p, &mut len) {
                     tag if tag < 0 => return Err(SiftError::range("value out of range: overflow")),
                     0 => return Ok((0, true)),
                     1 => iv as u64,
@@ -264,19 +264,19 @@ pub unsafe fn sift_rs_group_tlht_next<'a>(
 }
 pub unsafe fn sift_rs_group_bulk_settle(g: &mut CSiftAggGroup, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        if !sift_rs_group_bulk_needs_flush(core::ptr::from_mut(g).cast()) {
+        if !sift_rs_group_bulk_needs_flush(g) {
             return SiftStatus::Ok;
         }
         let spec = &*g.spec;
         let (mut keys, mut nulls, mut accs) = (ptr::null(), ptr::null(), ptr::null());
-        let n = sift_rs_group_bulk_view(core::ptr::from_mut(g).cast(), &mut keys, &mut nulls, &mut accs);
+        let n = sift_rs_group_bulk_view(g, &mut keys, &mut nulls, &mut accs);
         let result = (|| {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.cx);
             let (calls, naggs, nkeys) = (spec.calls.as_ptr(), spec.calls.len(), spec.keys.len());
             for r in 0..n as usize {
                 let null_mask = *nulls.add(r);
                 if (*g.set_ptr(0)).nk > 0 {
-                    sift_rs_group_table_only(g, g.set_ptr(0))?;
+                    sift_rs_group_table_only(g, crate::spill::group::SetIndex::at(0))?;
                 }
                 let state = group_rec_state(g, keys.add(r * nkeys), ptr::null(), null_mask)?;
                 for j in 0..naggs {
@@ -291,7 +291,7 @@ pub unsafe fn sift_rs_group_bulk_settle(g: &mut CSiftAggGroup, err: &mut SiftErr
             }
             Ok(())
         })();
-        group_bulk_free(core::ptr::from_mut(g).cast());
+        group_bulk_free(g);
         crate::common::status(result, err)
     }
 }
@@ -304,7 +304,7 @@ pub unsafe fn sift_rs_group_bulk_next(
         let spec = &*g.spec;
         let set = &*g.set_ptr(0);
         let (mut key, mut acc, mut nulls) = (ptr::null(), ptr::null(), 0u64);
-        if !sift_rs_group_bulk_pop(core::ptr::from_mut(g).cast(), &mut key, &mut nulls, &mut acc) {
+        if !sift_rs_group_bulk_pop(g, &mut key, &mut nulls, &mut acc) {
             return Ok(false);
         }
         for i in 0..set.nk as usize {
@@ -355,7 +355,7 @@ pub unsafe fn sift_rs_group_fold_rec(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.cx);
         g.dist_done = true;
         let spec = &*g.spec;
-        let bulk_slot = sift_rs_group_bulk_alloc_slot(core::ptr::from_mut(g).cast(), key.as_ptr(), key_nulls);
+        let bulk_slot = sift_rs_group_bulk_alloc_slot(g, key.as_ptr(), key_nulls);
         if !bulk_slot.is_null() {
             for j in 0..spec.calls.len() {
                 let mut inp = Acc { n: 0, v0: 0, v1: 0, aux: 0 };
@@ -368,7 +368,7 @@ pub unsafe fn sift_rs_group_fold_rec(
             return SiftStatus::Ok;
         }
         if (*g.set_ptr(0)).nk > 0 {
-            if let Err(e) = sift_rs_group_table_only(g, g.set_ptr(0)) {
+            if let Err(e) = sift_rs_group_table_only(g, crate::spill::group::SetIndex::at(0)) {
                 return crate::guard::write_error(err, &e);
             }
         }

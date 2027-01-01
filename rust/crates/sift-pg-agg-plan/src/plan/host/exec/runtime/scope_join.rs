@@ -68,7 +68,7 @@ fn scope_exec_scan_src(a: &mut ApScopeExec, p0: *mut u8, p1: *mut u8) -> Result<
             pg_try_call(|| {
                 (sift_agg_par_run(
                     src.cast(),
-                    (in_p(9)).cast(),
+                    &mut *in_p(9).cast(),
                     m.cast(),
                     (in_u(8)) as i16,
                     (in_p(10)).cast(),
@@ -590,7 +590,9 @@ pub fn scope_exec(a: &mut ApScopeExec) -> Result<bool, SiftError> {
                         0
                     }
                     7 => {
-                        unsafe { group_filter_invalidate(p0.cast()) };
+                        unsafe {
+                            group_filter_invalidate(p0.cast::<sift_pg_agg_exec::group::abi::CSiftAggGroup>().as_mut())
+                        };
                         0
                     }
                     9 => {

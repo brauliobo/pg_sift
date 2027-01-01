@@ -125,7 +125,7 @@ fn begin_arms<'a>(
             let (_, desc, _) = exec_slot_meta(estate, &*n0.slot.cast(), &*n0.context.cast())?;
             let spec_p = os.spec.map_or(ptr::null_mut(), |s| s.as_ptr());
             let grp = group_new_run(spec_p.cast(), gcx, PgRef::from_raw(desc.cast()), share, false)?;
-            crate::hooks::sift_agg_group_set_budget(grp.cast(), shared_budget.cast());
+            crate::hooks::sift_agg_group_set_budget(&mut *grp.cast(), shared_budget.cast());
             direct::state_attach_cohort(
                 owner.as_ptr().cast(),
                 gcx.cast(),

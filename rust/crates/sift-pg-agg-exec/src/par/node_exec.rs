@@ -38,13 +38,12 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::CAtomicBound;
 use sift_pg_sys::pg::parallel_leader_participation;
 pub unsafe fn sift_agg_par_node_initialize(
-    pn: *mut CSiftAggParNode,
+    pn: &mut CSiftAggParNode,
     pcxt: *mut sift_pg_base::sys::pg::ParallelContext,
     chunk: *mut u8,
 ) {
     unsafe {
         pwt_pg_entry(|| {
-            let pn = &mut *pn;
             let gr = granules_of(pn);
             let pinfo = fast_workers(&*pcxt.cast());
             let seg: *mut u8 = u64_p(pinfo[2]);
@@ -95,13 +94,12 @@ pub unsafe fn workers_keep_a_tuple_bound(pcxt: *mut sift_pg_base::sys::pg::Paral
 }
 
 pub unsafe fn sift_agg_par_node_reinitialize(
-    pn: *mut CSiftAggParNode,
+    pn: &mut CSiftAggParNode,
     pcxt: *mut sift_pg_base::sys::pg::ParallelContext,
     chunk: *mut u8,
 ) {
     unsafe {
         pwt_pg_entry(|| {
-            let pn = &mut *pn;
             par_node_end_inner(pn)?;
             pn.have_total = false;
             pn.total = FromZeros::new_zeroed();
@@ -147,10 +145,9 @@ pub unsafe fn sift_agg_par_node_reinitialize(
         });
     }
 }
-pub unsafe fn sift_agg_par_node_worker(pn: *mut CSiftAggParNode, chunk: *mut u8) {
+pub unsafe fn sift_agg_par_node_worker(pn: &mut CSiftAggParNode, chunk: *mut u8) {
     unsafe {
         pwt_pg_entry(|| {
-            let pn = &mut *pn;
             let h_ptr = sift_agg_par_dsm_block(chunk.cast()).cast::<CSiftAggParDsmHdr>();
             let h = ParHdr::from_raw(h_ptr);
             invariant_check(
@@ -229,7 +226,7 @@ pub unsafe extern "C" fn sift_agg_par_node_next(pn: *mut CSiftAggParNode, v: *mu
                         )
                     })?;
                     if (*pn.spec).topk > 0 {
-                        pn.topk = c_try(|| sift_agg_par_topk_new(pn.run_cx, pn.spec, pn.desc))?.cast();
+                        pn.topk = c_try(|| sift_agg_par_topk_new(pn.run_cx, &*pn.spec, pn.desc))?.cast();
                     }
                     let heap = if let Some(tk) = pn.topk.cast::<crate::par::exec::CSiftAggParTopK>().as_ref() {
                         sift_agg_par_topk_heap(tk)
@@ -269,7 +266,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                 phase_visit(5);
                 let q = h.morsels();
                 let pid = h.next_pid.fetch_add(1, Ordering::AcqRel);
-                let rd = par_reader(h)?;
+                let mut rd = par_reader(h)?;
                 let ns = pn.nsources as usize;
                 let mut sc = vec![ptr::null_mut::<sift_abi::handles::SiftAggScan>(); ns];
                 let wk = &mut *h.stats(pid);
@@ -279,19 +276,14 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                 while let Some(mut m) = q.claim(pid) {
                     let mut stop = false;
                     while m.n != 0 {
-                        let (u, rf) = par_read_unit(h, rd, &mut m)?;
+                        let (u, rf) = par_read_unit(h, rd.as_mut(), &mut m)?;
                         let k = usize::from((*rf).child_idx);
-                        let src = pn.sources.add(k);
-                        let ops = sift_agg_src_par(src);
+                        let src = &*pn.sources.add(k);
+                        let ops = sift_agg_src_par(src)?;
                         check_interrupts()?;
                         (*kept).sync_bound();
-                        if par_unit_excluded(
-                            h,
-                            rd,
-                            sift_agg_rows_bound(sift_pg_base::pg::borrow::PgRef::from_raw(kept))
-                                .map_or(core::ptr::null(), |bound| bound.as_ptr().cast()),
-                            &raw mut stop,
-                        ) {
+                        let bound = sift_agg_rows_bound(sift_pg_base::pg::borrow::PgRef::from_raw(kept));
+                        if par_unit_excluded(h, rd.as_ref(), bound.map(|b| &*b.as_ptr()), &mut stop) {
                             st_r.grans_pruned_zone += u64::from(u.n);
                             if stop {
                                 st_r.grans_pruned_zone += u64::from(m.n) + u64::from(q.drain());
@@ -303,10 +295,10 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                         if sc[k].is_null() {
                             let sck = par_src_begin(ops, src, pn.snap, st_r, pn.star, rows)?;
                             sc[k] = sck;
-                            par_begin_unit(h, rd, ops, sck, k)?;
+                            par_begin_unit(h, rd.as_ref(), ops, sck, k)?;
                         }
                         (*kept).set_source(k as u32);
-                        let morsel_fn = sift_pg_base::guard::require_cb((*ops).morsel, "morsel")?;
+                        let morsel_fn = sift_pg_base::guard::require_cb(ops.morsel, "morsel")?;
                         let sck = sc[k];
                         c_try(|| morsel_fn(sck, ptr::null_mut(), rf, u.first, u.n))?;
                     }
@@ -321,7 +313,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                 for (k, &sck) in sc.iter().enumerate() {
                     if !sck.is_null() {
                         let end_fn =
-                            sift_pg_base::guard::require_cb((*sift_agg_src_par(pn.sources.add(k))).end, "end")?;
+                            sift_pg_base::guard::require_cb(sift_agg_src_par(&*pn.sources.add(k))?.end, "end")?;
                         c_try(|| end_fn(sck))?;
                     }
                 }
@@ -365,10 +357,9 @@ unsafe fn par_node_end_inner(pn: &mut CSiftAggParNode) -> Result<(), SiftError> 
 pub unsafe extern "C" fn sift_agg_par_node_end(pn: *mut CSiftAggParNode) {
     unsafe { pwt_pg_entry(|| par_node_end_inner(&mut *pn)) };
 }
-pub unsafe fn sift_agg_par_node_shutdown(pn: *mut CSiftAggParNode) {
+pub unsafe fn sift_agg_par_node_shutdown(pn: &mut CSiftAggParNode) {
     unsafe {
         pwt_pg_entry(|| {
-            let pn = &mut *pn;
             let h_ptr = pn.hdr;
             par_node_end_inner(pn)?;
             pn.hdr = ptr::null_mut();
@@ -433,7 +424,7 @@ pub unsafe fn sift_agg_par_node_shutdown(pn: *mut CSiftAggParNode) {
         });
     }
 }
-pub unsafe fn sift_agg_par_node_explain(par: *const CSiftAggParNode, ex: *mut CSiftAggExplainStats) {
+pub unsafe fn sift_agg_par_node_explain(par: &CSiftAggParNode, ex: *mut CSiftAggExplainStats) {
     unsafe {
         let mut ps: CSiftAggParSummary = FromZeros::new_zeroed();
         sift_agg_par_node_summary(par, &raw mut ps);

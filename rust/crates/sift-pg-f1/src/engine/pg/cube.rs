@@ -117,7 +117,7 @@ pub(crate) unsafe fn bind_cube(
             || !a.gate.is_null()
             || a.stats.is_null()
             || spec.keys.len() > CUBE_KEYS
-            || !sift_agg_spec_cube_aggs(a.spec.cast(), true)
+            || !sift_agg_spec_cube_aggs(spec, true)
             || !scan.is_none_or(rows_as_stored)
         {
             return Ok(None);
@@ -128,14 +128,14 @@ pub(crate) unsafe fn bind_cube(
             .try_run()?;
         let stored = if caps.b4 { preagg_info(&*a.host, a.is_table)? } else { FromZeros::new_zeroed() };
         let (mut key_leaf, mut key_text, mut cal_key) = ([-1; CUBE_KEYS], [false; CUBE_KEYS], None);
-        if spec.keys.len() == 1 && !sift_agg_key_cubeable(a.spec.cast(), 0) {
+        if spec.keys.len() == 1 && !sift_agg_key_cubeable(spec, 0) {
             let Some((key, leaf)) = CalendarKey::open(cx, spec, lay)? else { return Ok(None) };
             (key_leaf[0], cal_key) = (leaf, Some(key));
         } else {
             for (i, k) in spec.keys.iter().enumerate() {
                 let Some(l) = sift_f1_att_leaf(lay, k.attno) else { return Ok(None) };
                 let cls = sift_agg_class(k.typid) as u32;
-                if !sift_agg_key_cubeable(a.spec.cast(), i as i32) || !leaf_plain(l) || cls == SAGG_C_BOOL {
+                if !sift_agg_key_cubeable(spec, i as i32) || !leaf_plain(l) || cls == SAGG_C_BOOL {
                     return Ok(None);
                 }
                 let (text, vt) = (cls == SAGG_C_TEXT, l.vtype);

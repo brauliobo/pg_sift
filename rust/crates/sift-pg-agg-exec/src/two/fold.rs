@@ -227,12 +227,13 @@ unsafe fn flush_fold(f: &mut TwoFold) -> Result<(), sift_host::SiftError> {
         Ok(())
     }
 }
-pub unsafe fn sift_two_fold_empty(f: *const TwoFold) -> bool {
+pub unsafe fn sift_two_fold_empty(f: Option<&TwoFold>) -> bool {
     unsafe {
-        if f.is_null() || (*f).cells != 0 || (*f).n != 0 {
+        let Some(f) = f else { return false };
+        if f.cells != 0 || f.n != 0 {
             return false;
         }
-        let g = &*(*f).group.cast::<CSiftAggGroup>();
+        let g = &*f.group.cast::<CSiftAggGroup>();
         if g.dist_count_pieces != 0
             || g.merge_cells
             || g.spilled
@@ -265,9 +266,9 @@ pub unsafe fn sift_two_fold_empty(f: *const TwoFold) -> bool {
         true
     }
 }
-pub unsafe fn sift_two_fold_partials(f: *mut TwoFold, disjoint: u32) {
+pub unsafe fn sift_two_fold_partials(f: &mut TwoFold, disjoint: u32) {
     unsafe {
-        let g = (*f).group;
+        let g = f.group;
         (*g.cast::<CSiftAggGroup>()).merge_cells = true;
         (*g.cast::<CSiftAggGroup>()).dist_count_pieces = disjoint as u64;
     }
@@ -299,7 +300,7 @@ unsafe fn eval_spine_slot(
     }
 }
 pub unsafe fn sift_rs_two_fold_eval_spine(
-    f: *mut TwoFold,
+    f: &mut TwoFold,
     inputs: *const TwoDirectInput,
     input: c_int,
     spine: *mut c_void,
@@ -325,8 +326,8 @@ pub unsafe fn sift_rs_two_fold_eval_spine(
     }
 }
 #[derive(Debug)]
-pub struct SiftRsTwoFoldMergeVecsArgs {
-    pub f: *mut TwoFold,
+pub struct SiftRsTwoFoldMergeVecsArgs<'a> {
+    pub f: &'a mut TwoFold,
     pub keyvec: *const *mut c_void,
     pub acc: *const c_void,
     pub n: u16,
@@ -335,31 +336,30 @@ pub struct SiftRsTwoFoldMergeVecsArgs {
     pub cells: u64,
     pub err: *mut SiftErrBuf,
 }
-pub unsafe fn sift_rs_two_fold_merge_vecs(args: SiftRsTwoFoldMergeVecsArgs) -> SiftStatus {
-    let SiftRsTwoFoldMergeVecsArgs { f, n, cells, err, .. } = args;
+pub unsafe fn sift_rs_two_fold_merge_vecs(args: SiftRsTwoFoldMergeVecsArgs<'_>) -> SiftStatus {
+    let SiftRsTwoFoldMergeVecsArgs { n, cells, err, .. } = args;
     let res = (|| -> Result<(), sift_host::SiftError> {
         unsafe {
             if n == 0 {
                 return Ok(());
             }
-            flush_fold(&mut *(f))?;
+            flush_fold(args.f)?;
             sift_r3_tf_merge_cells(&args)?;
-            (*f).cells += cells;
+            args.f.cells += cells;
             Ok(())
         }
     })();
     unsafe { crate::common::status(res, err) }
 }
 unsafe fn fold_row_in_bcx(
-    f: *mut TwoFold,
-    eval_input: impl Fn(usize) -> Result<(usize, bool), sift_host::SiftError>,
+    f: &mut TwoFold,
+    eval_input: impl Fn(&mut TwoFold, usize) -> Result<(usize, bool), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let f = &mut *f;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(f.bcx.cast());
         let res = (|| -> Result<(), sift_host::SiftError> {
             for i in 0..f.ninputs as usize {
-                let (d, isnull) = eval_input(i)?;
+                let (d, isnull) = eval_input(f, i)?;
                 put_input(&mut *f.inp.add(i), f.n, d, isnull)?;
             }
             Ok(())
@@ -375,7 +375,7 @@ unsafe fn fold_row_in_bcx(
     }
 }
 pub unsafe fn sift_rs_two_fold_values(
-    f: *mut TwoFold,
+    f: &mut TwoFold,
     inputs: *const TwoDirectInput,
     values: *const usize,
     nulls: *const bool,
@@ -383,9 +383,9 @@ pub unsafe fn sift_rs_two_fold_values(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        sift_r3_tf_set_outer_tuple(&*((*f).econtext), spine.cast::<sift_abi::HostSlot>().as_ref());
+        sift_r3_tf_set_outer_tuple(&*(f.econtext), spine.cast::<sift_abi::HostSlot>().as_ref());
         crate::common::status(
-            fold_row_in_bcx(f, |i| {
+            fold_row_in_bcx(f, |f, i| {
                 let inp = &*inputs.add(i);
                 let (mut d, nonnull) = eval_spine_slot(&mut *f, inp, i, spine, false)?;
                 let mut isnull = !nonnull;
@@ -409,46 +409,41 @@ pub unsafe fn sift_rs_two_fold_values(
         )
     }
 }
-pub(crate) unsafe fn two_fold_cell(f: *mut TwoFold, cell: *mut u8, spine: *mut u8) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn two_fold_cell(f: &mut TwoFold, cell: *mut u8, spine: *mut u8) -> Result<(), sift_host::SiftError> {
     unsafe {
-        fold_row_in_bcx(f, |i| {
+        fold_row_in_bcx(f, |f, i| {
             eval_fold_expr(
-                &*(*f).econtext,
+                &*f.econtext,
                 cell.cast::<sift_abi::HostSlot>().as_ref(),
                 spine.cast::<sift_abi::HostSlot>().as_ref(),
-                &mut *(*(*f).inp.add(i)).expr.cast(),
+                &mut *(*f.inp.add(i)).expr.cast(),
                 false,
             )
         })
     }
 }
 pub unsafe fn sift_rs_two_fold_cell(
-    f: *mut TwoFold,
+    f: &mut TwoFold,
     cell: *mut c_void,
     spine: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { two_fold_cell(f, cell.cast(), spine.cast()) }
 }
-pub unsafe fn sift_rs_two_fold_finish(
-    f: *mut TwoFold,
-    out_group: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_two_fold_finish(f: &mut TwoFold) -> Result<(), sift_host::SiftError> {
     unsafe {
-        (flush_fold(&mut *(f)))?;
-        let f = &*f;
-        (sift_r3_tf_group_finish(f))?;
-        *out_group = f.group;
+        flush_fold(f)?;
+        sift_r3_tf_group_finish(f)?;
         Ok(())
     }
 }
 pub unsafe extern "C" fn sift_two_fold_group(f: *mut TwoFold) -> *mut SiftAggGroup {
     unsafe { (*f).group.cast() }
 }
-pub unsafe fn sift_two_fold_cells(f: *const TwoFold) -> u64 {
-    unsafe { (*f).cells }
+pub fn sift_two_fold_cells(f: &TwoFold) -> u64 {
+    f.cells
 }
-pub unsafe fn sift_two_fold_set_stream_parallel_batches(f: *mut TwoFold, batches: u64) {
-    unsafe { (*f).stream_parallel_batches = batches };
+pub fn sift_two_fold_set_stream_parallel_batches(f: &mut TwoFold, batches: u64) {
+    f.stream_parallel_batches = batches;
 }
 pub fn sift_two_fold_stream_parallel_batches(f: &TwoFold) -> u64 {
     f.stream_parallel_batches
@@ -481,33 +476,33 @@ pub unsafe fn sift_rs_two_fold_outer_spec(
     }
 }
 pub(crate) unsafe fn two_fold_arm(
-    fold: *mut TwoFold,
+    fold: &mut TwoFold,
     arm: *mut c_void,
-    hash: *mut c_void,
+    mut hash: Option<&mut super::hash::CTwoHash>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         loop {
             let Some(cell) = sift_r3_th_exec_proc_node(&mut *arm.cast())? else { return Ok(()) };
             let cell = cell.as_ptr();
-            if hash.is_null() {
-                two_fold_cell(fold, cell.cast(), ptr::null_mut())?;
-            } else {
-                crate::two::hash::two_hash_probe(hash.cast(), cell.cast())?;
+            if let Some(hash) = hash.as_deref_mut() {
+                crate::two::hash::two_hash_probe(hash, cell.cast())?;
                 loop {
-                    let spine = crate::two::hash::two_hash_next(hash.cast())?;
+                    let spine = crate::two::hash::two_hash_next(hash)?;
                     if spine.is_null() {
                         break;
                     }
                     two_fold_cell(fold, cell.cast(), spine.cast())?;
                 }
+            } else {
+                two_fold_cell(fold, cell.cast(), ptr::null_mut())?;
             }
         }
     }
 }
 pub unsafe fn sift_rs_two_fold_arm(
-    fold: *mut TwoFold,
+    fold: &mut TwoFold,
     arm: *mut c_void,
-    hash: *mut c_void,
+    hash: Option<&mut super::hash::CTwoHash>,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { crate::common::status(two_fold_arm(fold, arm, hash), err) }

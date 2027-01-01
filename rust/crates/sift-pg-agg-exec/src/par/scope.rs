@@ -98,8 +98,8 @@ pub fn shareable(s: &CSiftAggSpec) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-pub unsafe fn sift_agg_par_shareable(sp: *const CSiftAggSpec) -> bool {
-    pwt_pg_entry(|| shareable(unsafe { &*sp }))
+pub fn sift_agg_par_shareable(sp: &CSiftAggSpec) -> bool {
+    pwt_pg_entry(|| shareable(sp))
 }
 fn wts_size(entries: &[CSiftScopeMemberWeight], byval: bool, typlen: i16) -> Result<usize, SiftError> {
     let mut b = offset_of!(ScopeWtsHdr, entries) + size_of_val(entries);
@@ -134,7 +134,7 @@ unsafe extern "C" fn scope_relief_cb(a: *mut c_void) {
             let r = &mut *a.cast::<CSiftAggParRun>();
             let eng = &*r.eng;
             let load_fn = sift_pg_base::guard::require_cb(eng.local_load, "local_load")?;
-            if c_try(|| load_fn(r.local))? >= sift_agg_par_local_cap(eng.env.cast(), r.export_cap) {
+            if c_try(|| load_fn(r.local))? >= sift_agg_par_local_cap(&*eng.env.cast(), r.export_cap) {
                 c_try(|| sift_agg_par_export(r))?;
             }
             Ok(())
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
 }
 pub unsafe fn sift_agg_par_run(
     src: *const CSiftAggScanSrc,
-    group: *mut CSiftAggGroup,
+    group: &mut CSiftAggGroup,
     members: *mut u8,
     mcol: i16,
     snap: *mut sift_abi::HostSnap,
@@ -357,7 +357,7 @@ pub unsafe fn sift_agg_par_run(
                 let inner = (|| -> Result<(), SiftError> {
                     let ss = c_try(|| nodeToString(sift_agg_spec_pack((*pn).spec).cast()))?;
                     let sl = sift_pg_base::cstr::cstr_bytes_with_nul(ss).len();
-                    let rs = c_try(|| sift_agg_par_node_estimate_planned(pn, pcxt))?;
+                    let rs = c_try(|| sift_agg_par_node_estimate_planned(&mut *pn, pcxt))?;
                     let mut pinfo = fast_workers(&*pcxt.cast());
                     let usage_sz = sift_pwt_usage_size();
                     let ub = (pinfo[0] as usize) * usage_sz;
@@ -457,7 +457,7 @@ pub unsafe fn sift_agg_par_run(
                             shm_toc_insert(toc.cast(), 4, sn.cast());
                             shm_toc_insert(toc.cast(), 1, ch);
                             shm_toc_insert(toc.cast(), 5, us);
-                            sift_agg_par_node_initialize(pn, pcxt, ch.cast());
+                            sift_agg_par_node_initialize(&mut *pn, pcxt, ch.cast());
                             LaunchParallelWorkers(pcxt);
                         })?;
                         pinfo = fast_workers(&*pcxt.cast());
@@ -484,7 +484,7 @@ pub unsafe fn sift_agg_par_run(
                             }
                             c_try(|| {
                                 WaitForParallelWorkersToFinish(pcxt);
-                                sift_agg_par_merge_group((*pn).run, group);
+                                sift_agg_par_merge_group(&mut *(*pn).run, group);
                                 sift_agg_par_node_end(pn);
                             })?;
                             for i in 0..=launched {

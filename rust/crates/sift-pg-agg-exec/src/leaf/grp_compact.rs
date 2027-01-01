@@ -40,15 +40,8 @@ pub unsafe fn group_dist_dict_rows_rs(
     unsafe {
         let mut miss_rows = [0u16; VEC_LEN];
         let mut miss_slots = [ptr::null_mut::<CSiftAggSlot64>(); VEC_LEN];
-        let n_miss = sift_rs_group_dist_dict_filter(
-            core::ptr::from_mut(g).cast(),
-            g.set_ptr(set.ordinal() as usize).cast(),
-            j,
-            input.first,
-            n,
-            miss_rows.as_mut_ptr(),
-            miss_slots.as_mut_ptr(),
-        )?;
+        let n_miss =
+            sift_rs_group_dist_dict_filter(g, set, j, input.first, n, miss_rows.as_mut_ptr(), miss_slots.as_mut_ptr())?;
         for i in 0..n_miss as usize {
             sift_r3_dist_row_to_dist_pg(g, set, input, miss_rows[i], &(*miss_slots[i]).key)?;
         }
@@ -225,14 +218,14 @@ pub(crate) unsafe fn native_group_compact_flush(
             crate::hash::table::reserve(&mut (*set).ht, cap)?;
             let calls = &*(*g.spec).calls;
             for slot in c.table.groups() {
-                let ht_slot = compact_upsert(g, set, c, slot)?;
+                let ht_slot = compact_upsert(g, &mut *set, c, slot)?;
                 compact_states(c, calls, slot, opt_slice_mut((*set).ht.state_ptr(ht_slot).cast(), calls.len()));
                 if spill && sift_agg_group_bytes(g) >= spill_at {
                     crate::spill::group_ops::native_group_spill_sets(g)?;
                 }
             }
             let st = crate::spill::group_ops::sift_rs_group_mem_check(g, true);
-            group_compact_free(set.cast());
+            group_compact_free(&mut *set.cast());
             (*set).cmp_off = true;
             st
         })

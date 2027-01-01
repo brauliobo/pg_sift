@@ -177,7 +177,7 @@ pub(crate) unsafe fn try_drain_gflat_slot(
         })?;
         result?;
         drop(by_gid);
-        group_dist_note_peak(core::ptr::from_mut(g).cast());
+        group_dist_note_peak(g);
         let st = super::direct::try_pg(|| {
             crate::common::free_owned_handle((*gf_p).cast::<crate::pipe::pg_exec::CSiftDu64G>());
         });

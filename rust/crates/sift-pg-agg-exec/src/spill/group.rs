@@ -445,7 +445,13 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
                         at
                     };
                     let d_acc = dst.add(offs[j] as usize);
-                    crate::group::ext::group_ext_merge_text(owner, call, d_acc.cast(), s_acc.cast(), bytes)?;
+                    crate::group::ext::group_ext_merge_text(
+                        &mut (*owner).tx,
+                        call,
+                        &mut *d_acc.cast(),
+                        &*s_acc.cast(),
+                        opt_slice(bytes.cast(), ts.v1 as usize),
+                    )?;
                     if !inl && same == 0 {
                         at = at.add((ts.v1 as u32) as usize);
                     }
@@ -485,7 +491,7 @@ pub(crate) unsafe fn recycle_sets(g: &mut CSiftAggGroup) -> Result<(), sift_host
         }
         let naggs = (*g.spec).calls.count();
         for set in g.sets_mut() {
-            crate::group::compact_emit::group_compact_free(ptr::from_mut(set).cast());
+            crate::group::compact_emit::group_compact_free(set);
             if set.nk == 0 {
                 opt_slice_mut(set.plain.cast::<u8>(), (naggs.max(1) as usize) * SIZEOF_AGG_ACC).fill(0);
             } else {
@@ -499,7 +505,7 @@ pub(crate) unsafe fn recycle_sets(g: &mut CSiftAggGroup) -> Result<(), sift_host
         }
         g.fold_off = false;
         crate::group::dist_ops::group_dist_recycle(g);
-        crate::group::rec::group_bulk_free(ptr::from_mut(g).cast());
+        crate::group::rec::group_bulk_free(g);
         Ok(())
     }
 }

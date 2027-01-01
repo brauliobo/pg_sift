@@ -42,7 +42,6 @@ pub struct CSiftGTopK {
     pub(crate) out_slot: *mut sift_abi::HostSlot,
     sorted: u64,
 }
-type TopKValueFn = unsafe extern "C" fn(*mut c_void, i32, *mut bool) -> u64;
 type TopKCompareFn = unsafe extern "C" fn(*mut c_void, i32, u64, bool, *mut c_void) -> i32;
 use crate::leaf::{
     gtopk_row, sift_r3_gtopk_cmp_item, sift_r3_gtopk_init_pg, sift_r3_gtopk_sort_begin, sift_r3_gtopk_sort_end,
@@ -293,33 +292,6 @@ pub unsafe fn sift_rs_gtopk_wants_compare(
     unsafe {
         gtopk_wants_with(t_ptr, |i, worst, worst_null, ord| {
             crate::leaf::direct::try_pg(|| compare(ctx, i, worst, worst_null, ord))
-        })
-    }
-}
-pub unsafe fn sift_rs_gtopk_wants(
-    t_ptr: *mut CSiftGTopK,
-    value: TopKValueFn,
-    ctx: *mut c_void,
-) -> Result<bool, SiftError> {
-    unsafe {
-        gtopk_wants_with(t_ptr, |i, worst, worst_null, ord| {
-            let mut cmp = 0;
-            crate::guard::call_host(|err| {
-                crate::leaf::leaves::sift_pg_gtopk_cmp(
-                    i64::from(i),
-                    &mut cmp,
-                    (value as *const ()).cast(),
-                    ctx.cast(),
-                    ord.cast(),
-                    2,
-                    worst,
-                    u64::from(worst_null),
-                    0,
-                    0,
-                    err,
-                )
-            })?;
-            Ok(cmp as i32)
         })
     }
 }

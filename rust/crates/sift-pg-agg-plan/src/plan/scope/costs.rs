@@ -10,7 +10,6 @@ use crate::plan::pb::cost_scan::aggs_row_cost_rs;
 use crate::plan::pb::exports::card::sift_agg_index_parts;
 use crate::plan::pb::price::parts_open_cost_rs;
 use crate::plan::pb::price_bytes::scan_price_rs;
-use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{guard, planner};
@@ -77,8 +76,7 @@ impl ScopePlan<'_> {
         let shares = !self.spec.is_table
             && settings.max_workers as i32 > 0
             && settings.flags & PARALLEL_SCAN != 0
-            // SAFETY: the scan of the plan is complete.
-            && guard(|| unsafe { sift_agg_par_shareable(ptr::from_ref(&self.scan_spec).cast()) })?;
+            && guard(|| sift_agg_par_shareable(&self.scan_spec))?;
         let table = self.table();
         Ok((true, if shares { planner::workers(table, table.pages())? } else { 0 }))
     }

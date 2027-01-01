@@ -1,26 +1,8 @@
+use super::winpart::CSiftParWinItem;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_agg_exec::par::win_slots::ParWinSlotRing;
 use sift_host::SiftError;
-/// C-ABI mirror of `SiftParWinItem` (`src/agg/par/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CParWinItem {
-    pub n: u32,
-    pub nparts: u32,
-    pub pstart: *const u32,
-    pub tag: *const u64,
-    pub ord: *const *const i64,
-    pub ord_null: *const *const u8,
-    pub arg: *const *const i64,
-    pub arg_null: *const *const u8,
-    pub perm: *mut u32,
-    pub tmp: *mut u32,
-    pub peer: *mut u8,
-    pub otag: *mut u64,
-    pub res: *mut c_void,
-    pub res_nulls: *mut bool,
-}
 #[derive(Debug)]
 pub struct RsParWinRing {
     ring: ParWinSlotRing,
@@ -29,167 +11,151 @@ pub struct RsParWinRing {
     arg_ptrs: Vec<Vec<*const i64>>,
     arg_null_ptrs: Vec<Vec<*const u8>>,
 }
-pub unsafe fn sift_rs_par_win_ring_new(
-    nslots: u32,
-    n_part: c_int,
-    n_ord: c_int,
-    nfuncs: c_int,
-    has_arg: *const bool,
-) -> *mut c_void {
+pub(super) fn new_ring(nslots: u32, n_part: c_int, n_ord: c_int, ha: Vec<bool>) -> Box<RsParWinRing> {
     let ns = nslots as usize;
     let np = n_part.max(0) as usize;
     let no = n_ord.max(0) as usize;
-    let nf = nfuncs.max(0) as usize;
-    let ha = if nf == 0 || has_arg.is_null() {
-        Vec::new()
-    } else {
-        unsafe { crate::guard::opt_slice(has_arg, nf).to_vec() }
-    };
+    let nf = ha.len();
     let ring = ParWinSlotRing::new(ns, np, no, ha);
-    let state = Box::new(RsParWinRing {
+    Box::new(RsParWinRing {
         ring,
         ord_ptrs: (0..ns).map(|_| vec![ptr::null(); no]).collect(),
         ord_null_ptrs: (0..ns).map(|_| vec![ptr::null(); no]).collect(),
         arg_ptrs: (0..ns).map(|_| vec![ptr::null(); nf]).collect(),
         arg_null_ptrs: (0..ns).map(|_| vec![ptr::null(); nf]).collect(),
-    });
-    Box::into_raw(state).cast()
+    })
 }
 pub unsafe extern "C" fn sift_rs_par_win_ring_drop(p: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsParWinRing>()) };
 }
-pub unsafe fn sift_rs_par_win_slot_clear(p: *mut RsParWinRing, slot_idx: u32) {
-    let st = unsafe { &mut *p };
-    st.ring.slots[slot_idx as usize].clear_for_fill();
-}
-pub unsafe fn sift_rs_par_win_slot_shrink(p: *mut RsParWinRing, slot_idx: u32, target: u32) {
-    let st = unsafe { &mut *p };
-    st.ring.slots[slot_idx as usize].shrink_if_oversized(target as usize);
-}
-pub unsafe fn sift_rs_par_win_starts_part(
-    p: *const RsParWinRing,
-    part_vals: *const i64,
-    part_nulls: *const u8,
-) -> bool {
-    let (st, pv, pn) = unsafe {
-        let st = &*p;
-        (st, crate::guard::opt_slice(part_vals, st.ring.n_part), crate::guard::opt_slice(part_nulls, st.ring.n_part))
-    };
-    st.ring.starts_partition(pv, pn)
-}
-pub unsafe fn sift_rs_par_win_start_part(
-    p: *mut RsParWinRing,
-    slot_idx: u32,
-    part_vals: *const i64,
-    part_nulls: *const u8,
-) {
-    let (st, pv, pn) = unsafe {
-        let st = &mut *p;
-        let np = st.ring.n_part;
-        (st, crate::guard::opt_slice(part_vals, np), crate::guard::opt_slice(part_nulls, np))
-    };
-    st.ring.slots[slot_idx as usize].start_partition();
-    st.ring.set_partition_key(pv, pn);
-}
-pub unsafe fn sift_rs_par_win_push_row(
-    p: *mut RsParWinRing,
-    slot_idx: u32,
-    tag: u64,
-    ord_vals: *const i64,
-    ord_nulls: *const u8,
-    arg_vals: *const i64,
-    arg_nulls: *const u8,
-    row_bytes_step: u64,
-    max_part_bytes: u64,
-) -> bool {
-    let (st, ov, on, av, an) = unsafe {
-        let st = &mut *p;
-        let no = st.ring.n_ord;
-        let nf = st.ring.nfuncs;
-        (
-            st,
-            if no == 0 { &[] } else { crate::guard::opt_slice(ord_vals, no) },
-            if no == 0 { &[] } else { crate::guard::opt_slice(ord_nulls, no) },
-            if nf == 0 { &[] } else { crate::guard::opt_slice(arg_vals, nf) },
-            if nf == 0 { &[] } else { crate::guard::opt_slice(arg_nulls, nf) },
-        )
-    };
-    st.ring.slots[slot_idx as usize].push_row(tag, ov, on, av, an, &st.ring.has_arg);
-    st.ring.rows_in += 1;
-    st.ring.part_bytes += row_bytes_step;
-    st.ring.part_bytes > max_part_bytes
-}
-pub(super) unsafe fn spill_trailing(
-    p: *mut RsParWinRing,
-    slot_idx: u32,
-    mut put: impl FnMut(u64, *const i64, *const u8, *const i64, *const u8) -> Result<(), SiftError>,
-) -> Result<(), SiftError> {
-    let st = unsafe { &mut *p };
-    let (no, nf) = (st.ring.n_ord, st.ring.nfuncs);
-    let slot = &mut st.ring.slots[slot_idx as usize];
-    let from = slot.pstart[slot.nparts - 1] as usize;
-    let end = slot.n;
-    let mut ov = [0i64; 64];
-    let mut on = [0u8; 64];
-    let mut av = [0i64; 64];
-    let mut an = [0u8; 64];
-    for j in from..end {
+impl RsParWinRing {
+    pub(super) fn clear(&mut self, item: u32) {
+        self.ring.slots[item as usize].clear_for_fill()
+    }
+    pub(super) fn shrink(&mut self, item: u32, target: u32) {
+        self.ring.slots[item as usize].shrink_if_oversized(target as usize)
+    }
+    pub(super) fn starts_part(&self, key: (&[i64], &[u8])) -> bool {
+        self.ring.starts_partition(key.0, key.1)
+    }
+    pub(super) fn start_part(&mut self, item: u32, key: (&[i64], &[u8])) {
+        self.ring.slots[item as usize].start_partition();
+        self.ring.set_partition_key(key.0, key.1);
+    }
+    pub(super) fn push(
+        &mut self,
+        slot_idx: u32,
+        tag: u64,
+        row: WinRow<'_>,
+        row_bytes_step: u64,
+        max_part_bytes: u64,
+    ) -> bool {
+        let WinRow { ord: ov, ord_null: on, arg: av, arg_null: an } = row;
+        self.ring.slots[slot_idx as usize].push_row(tag, ov, on, av, an, &self.ring.has_arg);
+        self.ring.rows_in += 1;
+        self.ring.part_bytes += row_bytes_step;
+        self.ring.part_bytes > max_part_bytes
+    }
+    pub(super) fn spill_trailing(
+        &mut self,
+        slot_idx: u32,
+        mut put: impl FnMut(u64, WinRow<'_>) -> Result<(), SiftError>,
+    ) -> Result<(), SiftError> {
+        let (no, nf) = (self.ring.n_ord, self.ring.nfuncs);
+        let slot = &mut self.ring.slots[slot_idx as usize];
+        let from = slot.pstart[slot.nparts - 1] as usize;
+        let end = slot.n;
+        let mut ov = [0i64; 64];
+        let mut on = [0u8; 64];
+        let mut av = [0i64; 64];
+        let mut an = [0u8; 64];
+        for j in from..end {
+            for k in 0..no {
+                ov[k] = slot.ord[k][j];
+                on[k] = slot.ord_null[k][j];
+            }
+            for f in 0..nf {
+                if self.ring.has_arg[f] {
+                    av[f] = slot.arg[f][j];
+                    an[f] = slot.arg_null[f][j];
+                }
+            }
+            put(slot.tag[j], WinRow { ord: &ov[..no], ord_null: &on[..no], arg: &av[..nf], arg_null: &an[..nf] })?;
+        }
+        slot.truncate_trailing_partition();
+        Ok(())
+    }
+    pub(super) fn seal(&mut self, slot_idx: u32) -> CSiftParWinItem {
+        let idx = slot_idx as usize;
+        let nf = self.ring.nfuncs;
+        let no = self.ring.n_ord;
+        let slot = &mut self.ring.slots[idx];
+        slot.seal(nf);
         for k in 0..no {
-            ov[k] = slot.ord[k][j];
-            on[k] = slot.ord_null[k][j];
+            self.ord_ptrs[idx][k] = slot.ord[k].as_ptr();
+            self.ord_null_ptrs[idx][k] = slot.ord_null[k].as_ptr();
         }
         for f in 0..nf {
-            if st.ring.has_arg[f] {
-                av[f] = slot.arg[f][j];
-                an[f] = slot.arg_null[f][j];
+            if self.ring.has_arg[f] {
+                self.arg_ptrs[idx][f] = slot.arg[f].as_ptr();
+                self.arg_null_ptrs[idx][f] = slot.arg_null[f].as_ptr();
+            } else {
+                self.arg_ptrs[idx][f] = ptr::null();
+                self.arg_null_ptrs[idx][f] = ptr::null();
             }
         }
-        put(slot.tag[j], ov.as_ptr(), on.as_ptr(), av.as_ptr(), an.as_ptr())?;
-    }
-    slot.truncate_trailing_partition();
-    Ok(())
-}
-pub unsafe fn sift_rs_par_win_seal_slot(p: *mut RsParWinRing, slot_idx: u32, item_out: *mut CParWinItem) -> u32 {
-    let st = unsafe { &mut *p };
-    let idx = slot_idx as usize;
-    let nf = st.ring.nfuncs;
-    let no = st.ring.n_ord;
-    let slot = &mut st.ring.slots[idx];
-    slot.seal(nf);
-    for k in 0..no {
-        st.ord_ptrs[idx][k] = slot.ord[k].as_ptr();
-        st.ord_null_ptrs[idx][k] = slot.ord_null[k].as_ptr();
-    }
-    for f in 0..nf {
-        if st.ring.has_arg[f] {
-            st.arg_ptrs[idx][f] = slot.arg[f].as_ptr();
-            st.arg_null_ptrs[idx][f] = slot.arg_null[f].as_ptr();
-        } else {
-            st.arg_ptrs[idx][f] = ptr::null();
-            st.arg_null_ptrs[idx][f] = ptr::null();
-        }
-    }
-    unsafe {
-        *item_out = CParWinItem {
+        CSiftParWinItem {
             n: slot.n as u32,
             nparts: slot.nparts as u32,
             pstart: slot.pstart.as_ptr(),
             tag: slot.tag.as_ptr(),
-            ord: st.ord_ptrs[idx].as_ptr(),
-            ord_null: st.ord_null_ptrs[idx].as_ptr(),
-            arg: st.arg_ptrs[idx].as_ptr(),
-            arg_null: st.arg_null_ptrs[idx].as_ptr(),
+            ord: self.ord_ptrs[idx].as_ptr(),
+            ord_null: self.ord_null_ptrs[idx].as_ptr(),
+            arg: self.arg_ptrs[idx].as_ptr(),
+            arg_null: self.arg_null_ptrs[idx].as_ptr(),
             perm: slot.perm.as_mut_ptr(),
             tmp: slot.tmp.as_mut_ptr(),
             peer: slot.peer.as_mut_ptr(),
             otag: slot.otag.as_mut_ptr(),
             res: slot.res_raw.as_mut_ptr().cast(),
             res_nulls: slot.res_nulls.as_mut_ptr(),
-        };
+        }
     }
-    slot.n as u32
+    pub(super) fn len(&self, item: u32) -> u32 {
+        self.ring.slots[item as usize].n as u32
+    }
 }
-pub unsafe fn sift_rs_par_win_slot_n(p: *const RsParWinRing, slot_idx: u32) -> u32 {
-    let state = unsafe { &*p };
-    state.ring.slots[slot_idx as usize].n as u32
+pub(super) struct WinRow<'a> {
+    pub ord: &'a [i64],
+    pub ord_null: &'a [u8],
+    pub arg: &'a [i64],
+    pub arg_null: &'a [u8],
+}
+
+#[test]
+fn spill_keeps_the_previous_partition_and_preserves_rows_on_error() -> Result<(), SiftError> {
+    let mut ring = new_ring(1, 1, 1, vec![true, false]);
+    let row = || WinRow { ord: &[7], ord_null: &[0], arg: &[11, 42], arg_null: &[1, 0] };
+    ring.start_part(0, (&[1], &[0]));
+    assert!(!ring.push(0, 1, row(), 8, 8));
+    ring.start_part(0, (&[2], &[0]));
+    assert!(!ring.push(0, 2, row(), 8, 8));
+    assert!(ring.push(0, 3, row(), 8, 8));
+    assert!(ring.spill_trailing(0, |_, _| Err(SiftError::invariant("spill failed"))).is_err());
+    assert_eq!(ring.len(0), 3);
+    let mut tags = Vec::new();
+    ring.spill_trailing(0, |tag, row| {
+        tags.push(tag);
+        assert_eq!(row.ord, &[7]);
+        assert_eq!(row.ord_null, &[0]);
+        assert_eq!(row.arg, &[11, 0]);
+        assert_eq!(row.arg_null, &[1, 0]);
+        Ok(())
+    })?;
+    assert_eq!(tags, [2, 3]);
+    let sealed = ring.seal(0);
+    assert_eq!((sealed.n, sealed.nparts), (1, 1));
+    assert_eq!(ring.ring.slots[0].tag, [1]);
+    assert_eq!(ring.ring.slots[0].pstart, [0, 1]);
+    Ok(())
 }

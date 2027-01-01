@@ -213,16 +213,17 @@ unsafe fn grouped_slice_inner(
         } else if set_locked(st) {
             n = sift_lock_compact(grp.sel.as_mut_ptr(), grp.slots.as_mut_ptr(), n);
         }
+        let index = sift_pg_agg_exec::spill::group::SetIndex::of(grp, set);
         let tiers = group_dist_tiers(grp);
         for d in 0..(grp.ndist().max(0) as usize) {
             if !tiers || sift_pg_base::guard::opt_slice(grp.dfused, grp.ndist() as usize)[d] < 0 {
                 let agg_j = grp.daggs()[d];
-                host_result!(sift_rs_group_dist_group_rows(g, set, agg_j, argvec, n))?;
+                host_result!(sift_rs_group_dist_group_rows(grp, index, agg_j, argvec, n))?;
             }
         }
         if tiers {
             for f in 0..grp.nfused() {
-                host_result!(sift_rs_group_dist_fused_group(g, set, f, argvec, n))?;
+                host_result!(sift_rs_group_dist_fused_group(grp, index, f, argvec, n))?;
             }
         }
         let args = crate::guard::opt_slice(argvec.cast(), 2 * (&*grp.spec).calls.len());

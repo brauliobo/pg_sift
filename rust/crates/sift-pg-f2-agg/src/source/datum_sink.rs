@@ -285,7 +285,7 @@ pub(crate) unsafe fn sift_f2_agg_can_part_dict(s: *const c_void) -> bool {
             && scan.nbins == 0
             && scan.nderived == 0
             && (1..=SC_DICT_COLS as i32).contains(&scan.ncols)
-            && group_dist_dict_only(scan.group.cast())
+            && group_dist_dict_only(&*scan.group.cast())
             && scan.columns().iter().all(|col| col.leaf >= 0 && col_dict_ok(col) && col.dict_caps & AGG_DCAP_DIST != 0)
     }
 }

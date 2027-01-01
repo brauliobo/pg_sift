@@ -87,9 +87,9 @@ pub unsafe fn sift_r3_tf_set_outer_tuple(econtext: &PgExprContext, spine: Option
         )
     };
 }
-pub unsafe fn sift_r3_tf_merge_cells(args: &SiftRsTwoFoldMergeVecsArgs) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_tf_merge_cells(args: &SiftRsTwoFoldMergeVecsArgs<'_>) -> Result<(), SiftError> {
     crate::guard::call_host(|err| unsafe {
-        let group = (*args.f).group.cast();
+        let group = &mut *args.f.group.cast();
         if args.distinct >= 0 {
             sift_rs_cells_dist_update(
                 group,

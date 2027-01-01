@@ -2,7 +2,6 @@ use crate::pg::NodeOpt;
 use sift_abi::HostPlannerInfo;
 use sift_abi::handles::{SiftAggParNode, SiftAggParSummary};
 pub use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::{sift_hbytes_init, sift_hbytes_put, sift_hbytes_room};
-use sift_pg_base::pg::borrow::PgRefOpt;
 pub unsafe extern "C" fn sift_agg_par_run_end(a0: *mut core::ffi::c_void) {
     unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_exec::sift_agg_par_run_end(a0.cast()) }
 }
@@ -135,16 +134,24 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
 pub use sift_pg_agg_exec::compat::agg_pwt_ffi::par_path_add::{
     sift_agg_par_distinct_why, sift_agg_par_rows_serial_why,
 };
-pub use sift_pg_agg_exec::compat::agg_pwt_ffi::par_radix::sift_par_worker_attach_custom;
 pub use sift_pg_agg_exec::compat::agg_pwt_ffi::par_scope::{
     sift_agg_par_run, sift_agg_par_shareable, sift_agg_scope_member_key,
 };
 pub use sift_pg_agg_exec::compat::agg_pwt_ffi::topn_plan::{
     sift_agg_topn_bound, sift_agg_topn_desc, sift_agg_topn_explain,
 };
-pub unsafe fn sift_agg_par_node_attached(a0: NodeOpt<'_>) -> bool {
-    unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_attached(a0.as_ptr().cast()) }
+pub unsafe fn sift_agg_par_node_attached(node: NodeOpt<'_>) -> bool {
+    node.is_some_and(|node| unsafe {
+        sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_attached(&*node.as_ptr().cast())
+    })
 }
-pub unsafe fn sift_agg_par_node_set_alone(a0: NodeOpt<'_>, a1: bool) {
-    unsafe { sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_set_alone(a0.as_ptr().cast(), a1) }
+pub unsafe fn sift_agg_par_node_set_alone(node: NodeOpt<'_>, alone: bool) {
+    if let Some(node) = node {
+        unsafe {
+            sift_pg_agg_exec::compat::agg_pwt_ffi::par_node::sift_agg_par_node_set_alone(
+                &mut *node.as_ptr().cast(),
+                alone,
+            )
+        }
+    }
 }

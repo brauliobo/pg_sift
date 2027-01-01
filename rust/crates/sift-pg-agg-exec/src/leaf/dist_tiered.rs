@@ -170,7 +170,7 @@ pub(crate) unsafe fn dt_tiered_drain_slot(
                 let s = ht.slot_ptr(at);
                 let acc = ht.state_ptr(s).add(*g.off.add(j) as usize).cast::<Acc>();
                 let result = if groups_in_pairs && tiered_tag(&*acc) == 0 {
-                    crate::group::dist_ops::group_dist_note_group(g, g.set_ptr(set.ordinal() as usize), s)
+                    crate::group::dist_ops::group_dist_note_group(g, set, s)
                 } else {
                     let mut result = Ok(());
                     let key = &(*s).key;
@@ -210,7 +210,7 @@ pub(crate) unsafe fn dt_tiered_drain_slot(
         }
         sift_dkey_free(&raw mut k);
         if !ts.is_null() {
-            group_dist_note_peak(core::ptr::from_mut(g).cast());
+            group_dist_note_peak(g);
             let _ = super::direct::try_pg(|| {
                 crate::group::dist_tiered::sift_tiered_free(ts);
             });
@@ -282,14 +282,7 @@ pub(crate) unsafe fn dt_fused_spill_finish(
             rs.finish_part(part, avail, &mut nparts)?;
             while let Some((prefix, mask)) = rs.next_emit() {
                 let plen = prefix.len() as u32;
-                crate::group::dist::group_dist_emit_mask(
-                    g,
-                    g.set_ptr(set.ordinal() as usize),
-                    fg,
-                    prefix.as_ptr(),
-                    plen,
-                    mask,
-                )?;
+                crate::group::dist::group_dist_emit_mask(g, set, fg, prefix.as_ptr(), plen, mask)?;
             }
             if part >= nparts {
                 break;
@@ -306,7 +299,7 @@ pub(crate) unsafe fn dt_fused_flush_to_dist(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let Some(fd) = ptr::NonNull::new((*set.get(g).dstate.fused.add(f as usize)).cast()) else { return Ok(()) };
-        group_dist_note_peak(core::ptr::from_mut(g).cast());
+        group_dist_note_peak(g);
         let mut k = CSiftBytes { cx: ptr::null_mut(), buf: ptr::null_mut(), len: 0, cap: 0 };
         sift_dkey_init(&raw mut k, g.cx);
         let by_gid = if set.get(g).nk > 0 {
@@ -368,7 +361,7 @@ pub(crate) unsafe fn dt_fused_flush_to_dist(
         };
         drop(by_gid);
         sift_dkey_free(&raw mut k);
-        group_dist_note_peak(core::ptr::from_mut(g).cast());
+        group_dist_note_peak(g);
         result
     }
 }

@@ -311,10 +311,10 @@ pub unsafe extern "C" fn exec_agg_explain(
         let mut ex: CSiftAggExplainStats = FromZeros::new_zeroed();
         if !s.group.is_null() {
             let g_r = &*s.group.cast::<crate::group::abi::CSiftAggGroup>();
-            ex.group_mode = sift_agg_group_mode(s.group.cast());
+            ex.group_mode = sift_agg_group_mode(&*s.group.cast());
             ex.peak_mem_bytes = sift_agg_group_bytes(g_r);
             ex.budget_mem_bytes = sift_agg_group_budget(g_r);
-            sift_agg_group_spill_stats(s.group.cast(), &mut ex.spill_count, &mut ex.spill_bytes);
+            sift_agg_group_spill_stats(&*s.group.cast(), &mut ex.spill_count, &mut ex.spill_bytes);
             ex.spill_partitions = sift_agg_group_spill_parts(g_r);
         }
         c_try(|| sift_explain_group_stats(node.cast(), es.as_ptr(), ex.spill_count))?;
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn exec_agg_explain(
             sift_agg_explain_scan_stats(stats, &mut ex);
         }
         if !s.par.is_null() {
-            crate::par::node_exec::sift_agg_par_node_explain(s.par.cast(), &mut ex);
+            crate::par::node_exec::sift_agg_par_node_explain(&*s.par.cast(), &mut ex);
             ex.par_strategy = sift_agg_explain_parallel_strategy(sp.par_strategy);
             if !ex.par_strategy.is_null() {
                 es.text(c"Parallel Strategy", CStr::from_ptr(ex.par_strategy))?;

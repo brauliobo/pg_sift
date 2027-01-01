@@ -293,7 +293,7 @@ impl RsTwoFoldHost<'_> {
         if sp_idx != u32::MAX {
             unsafe {
                 let row = opt_slice(self.sp_rows, (sp_idx as usize) + 1).get(sp_idx as usize).copied().unwrap_or(0);
-                sift_two_hash_slot_at(self.ctx.sp.hash.cast::<CTwoHash>(), row).cast()
+                sift_two_hash_slot_at(&mut *self.ctx.sp.hash.cast::<CTwoHash>(), row).cast()
             }
         } else {
             self.sp_slot.cast()
@@ -317,7 +317,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             }
             if self.fused_dist_aggs.is_empty() {
                 let _ = sift_rs_cells_update(
-                    self.ctx.outer_group.cast(),
+                    &mut *self.ctx.outer_group.cast(),
                     &bs,
                     0,
                     false,
@@ -339,7 +339,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                     set_argvec(self.ctx, &fg.aggs, &raw mut fg.vec);
                 }
                 let _ = sift_rs_cells_update_with_dist(SiftRsCellsUpdateWithDistArgs {
-                    g: self.ctx.outer_group.cast(),
+                    g: &mut *self.ctx.outer_group.cast(),
                     bs_in: &bs,
                     keyvec: self.ctx.keyvec.as_ptr(),
                     acc: self.ctx.acc,
@@ -366,7 +366,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             set_argvec(self.ctx, aggs, dv_ptr);
             if bs.n_active > 0 {
                 let _ = sift_rs_cells_dist_update(
-                    self.ctx.outer_group.cast(),
+                    &mut *self.ctx.outer_group.cast(),
                     aggs.as_ptr(),
                     aggs.len() as i32,
                     &bs,
@@ -465,7 +465,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
     }
     fn spine_probe_next(&mut self) -> bool {
         self.sp_slot = unsafe {
-            two_hash_next(self.ctx.sp.hash.cast::<CTwoHash>()).unwrap_or_else(|e| {
+            two_hash_next(&mut *self.ctx.sp.hash.cast::<CTwoHash>()).unwrap_or_else(|e| {
                 let _ = crate::common::result_to_status(self.err, Err(e));
                 ptr::null_mut()
             })

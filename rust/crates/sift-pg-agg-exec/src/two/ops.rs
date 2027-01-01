@@ -114,7 +114,7 @@ pub(super) unsafe fn contains_vars(expr: *mut sift_abi::PgNode) -> Result<bool, 
     unsafe { Ok(!c_try(|| pull_var_clause(expr.cast(), pg_layout().pvc_recurse_placeholders))?.is_null()) }
 }
 pub(super) unsafe fn spine_expr_ok(
-    spec: *mut CSiftAggSpec,
+    sp: &CSiftAggSpec,
     key_index: i64,
     expr: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
@@ -125,7 +125,7 @@ pub(super) unsafe fn spine_expr_ok(
             fn contain_window_function(clause: *mut sift_abi::PgNode) -> bool;
         }
         let e = expr;
-        let sp = &*spec.cast::<CSiftAggSpec>();
+
         let k = key_index as c_int;
         let has_bin = (0..(sp.nbins as usize)).any(|b| sp.bin[b].key == k);
         let mut ok = !e.is_null() && !has_bin;
@@ -291,14 +291,14 @@ pub(super) unsafe fn finish_group(group: *mut c_void) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub(super) unsafe fn inspect_path(
+pub(super) unsafe fn inspect_path<'a>(
     arm_path: *mut c_void,
     has_row_id: bool,
-) -> Result<(*mut c_void, *mut c_void, u64), SiftError> {
+) -> Result<(*const c_void, Option<&'a CSiftAggSpec>, u32), SiftError> {
     unsafe {
         let mut group_path: *mut c_void = Default::default();
-        let mut inner_spec: *mut c_void = Default::default();
-        let arm_kind: u64;
+        let mut inner_spec = None;
+        let arm_kind: u32;
         use crate::abi::pg_leaves::{list_nth_ptr, node_fields, u64_p};
         use crate::host::{sift_agg_group_methods, sift_agg_spec_unpack};
         let mut p = arm_path;
@@ -328,7 +328,7 @@ pub(super) unsafe fn inspect_path(
                 let is_r = &*is;
                 let ops = c_try(|| sift_store_ops_for_oid(is_r.relid, is_r.is_table))?
                     .cast::<crate::abi::win_topn::CSiftStoreOps>();
-                inner_spec = is.cast();
+                inner_spec = Some(is_r);
                 let scope_ok = !is_r.route.is_null()
                     && !is_r.ext.is_null()
                     && (*is_r.ext).unnest
@@ -392,7 +392,7 @@ pub(super) unsafe fn stored_share(spec: &CSiftAggSpec) -> Result<(f64, f64), Sif
 pub(super) fn stored_cost(spec: &CSiftAggSpec, cells: f64, share: f64) -> Result<(f64, u32), SiftError> {
     read_cost(spec, preagg_ops(spec)?, cells, share)
 }
-pub(super) unsafe fn stream_specs(specs: &[*const CSiftAggSpec]) -> Result<bool, SiftError> {
+pub(super) unsafe fn stream_specs(specs: &[&CSiftAggSpec]) -> Result<bool, SiftError> {
     unsafe {
         let first = &*specs[0];
         let ops = c_try(|| sift_store_ops_for_oid(first.relid, first.is_table))?
@@ -402,7 +402,7 @@ pub(super) unsafe fn stream_specs(specs: &[*const CSiftAggSpec]) -> Result<bool,
         };
         let f: unsafe extern "C" fn(*const *const CSiftAggSpec, c_int) -> bool =
             crate::abi::pg_leaves::fn_ptr(json.two_stream_specs.cast());
-        c_try(|| f(specs.as_ptr(), specs.len() as c_int))
+        c_try(|| f(specs.as_ptr().cast(), specs.len() as c_int))
     }
 }
 pub(super) unsafe fn add_target(tl_ptr: &mut *mut PgList, expr: *mut sift_abi::PgNode) -> Result<(), SiftError> {

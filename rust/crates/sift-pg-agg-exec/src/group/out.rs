@@ -115,8 +115,8 @@ pub unsafe extern "C" fn sift_rs_wide_acc_decimal(acc: *const Acc, scale: c_int,
         *out_buf.add(len) = 0;
     }
 }
-pub unsafe fn sift_rs_grouping_value(spec_raw: *const CSiftAggSpec, func_idx: c_int, mask: u32) -> i32 {
-    let f = unsafe { &(&(*spec_raw).funcs)[func_idx as usize] };
+pub fn sift_rs_grouping_value(spec_raw: &CSiftAggSpec, func_idx: c_int, mask: u32) -> i32 {
+    let f = &spec_raw.funcs[func_idx as usize];
     let (nargs, mut v) = (f.nargs as usize, 0i32);
     for i in 0..nargs {
         let k = f.key[i] as u32;
@@ -173,8 +173,8 @@ unsafe fn write_int_or_numeric_key(
 /// Decodes fixed-width group keys directly into `values`/`isnull` and records
 /// only non-null text/numeric keys into `pg_cols_out` for a single PG `c_try` pass.
 pub unsafe fn sift_rs_group_decode_keys_direct(
-    g_raw: *const CSiftAggGroup,
-    set_raw: *const CAggSet,
+    g: &CSiftAggGroup,
+    set: &CAggSet,
     s: &CSiftAggSlot64,
     want: u32,
     values: *mut u64,
@@ -182,9 +182,8 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
     pg_cols_out: *mut CGroupKeyCol,
 ) -> usize {
     unsafe {
-        let g = &*g_raw;
         let spec = &*g.spec;
-        let set = &*set_raw;
+
         let (keys, packed, wide, nk) = (spec.keys.as_ptr(), set.packed, set.wide, set.nk as usize);
         let mut pg_n = 0usize;
         if packed {

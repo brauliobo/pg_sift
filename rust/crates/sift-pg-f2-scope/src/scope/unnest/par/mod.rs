@@ -454,7 +454,7 @@ unsafe extern "C" fn par_fold_cb(ctx: *mut c_void, row: *const c_void) {
         if let Some(plan) = &r.plan {
             par_gen_fold(r.g, &r.sh, plan, row.cast());
         } else {
-            sift_agg_pin_fold_words(r.g.cast(), r.spec, (&raw const r.sh).cast(), row.cast());
+            sift_agg_pin_fold_words(&mut *r.g.cast(), &*r.spec, (&raw const r.sh).cast(), row.cast());
         }
     }
 }

@@ -6,7 +6,7 @@ use crate::win::stream_abi::{
     SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LEAD, SWIN_MAX, SWIN_MIN, SWIN_RANK, SWIN_ROW_NUMBER, SWIN_SUM,
     sift_win_avg_integer,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::float::f8_cmp;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
@@ -50,38 +50,9 @@ pub struct CSiftParWinItem {
     pub res: *mut CSiftWinVal,
     pub res_nulls: *mut bool,
 }
-#[derive(Copy, Clone)]
-struct FuncMeta {
-    kind: u32,
-    arg_type: u32,
-    range_frame: bool,
-    rows_frame: bool,
-    frame_start: i32,
-    frame_end: i32,
-    offset: u32,
-    has_default: bool,
-    default_val: CSiftWinVal,
-}
-impl FuncMeta {
-    #[inline]
-    unsafe fn load(base: *const u8, f: usize) -> Self {
-        let p = unsafe { &*base.cast::<CSiftWinFuncSpec>().add(f) };
-        Self {
-            kind: p.kind,
-            arg_type: p.arg_type,
-            range_frame: p.range_frame,
-            rows_frame: p.rows_frame,
-            frame_start: p.frame_start,
-            frame_end: p.frame_end,
-            offset: p.offset,
-            has_default: p.has_default,
-            default_val: p.default_val,
-        }
-    }
-}
-pub unsafe fn sift_par_win_func_ok(fn_raw: *const c_void) -> bool {
+type FrameResult<T> = Result<T, (u32, &'static core::ffi::CStr)>;
+pub unsafe fn sift_par_win_func_ok(fm: &CSiftWinFuncSpec) -> bool {
     unsafe {
-        let fm = FuncMeta::load(fn_raw.cast(), 0);
         let flt = fm.arg_type == SVEC_F64;
         if fm.rows_frame
             && (fm.kind == SWIN_MIN || fm.kind == SWIN_MAX)
@@ -221,7 +192,7 @@ impl Part<'_> {
         }
     }
     #[inline]
-    unsafe fn put_arg(&self, o: usize, f: usize, fm: &FuncMeta, row: usize) {
+    unsafe fn put_arg(&self, o: usize, f: usize, fm: &CSiftWinFuncSpec, row: usize) {
         unsafe {
             let is_null = *(*self.it.arg_null.add(f)).add(row) != 0;
             let val = if is_null {
@@ -237,7 +208,7 @@ impl Part<'_> {
             self.put(o, f, val, is_null);
         }
     }
-    unsafe fn run_ranks(&self, f: usize, fm: &FuncMeta) {
+    unsafe fn run_ranks(&self, f: usize, fm: &CSiftWinFuncSpec) {
         let (mut rank, mut dense) = (0i64, 0i64);
         let peers = unsafe { opt_slice(self.it.peer.add(self.lo), self.hi - self.lo) };
         for (at, &peer) in peers.iter().enumerate() {
@@ -253,7 +224,7 @@ impl Part<'_> {
             unsafe { self.put(self.lo + at, f, CSiftWinVal::from_i64(val), false) };
         }
     }
-    unsafe fn run_shifted(&self, f: usize, fm: &FuncMeta) {
+    unsafe fn run_shifted(&self, f: usize, fm: &CSiftWinFuncSpec) {
         let n = self.hi - self.lo;
         let perm = unsafe { opt_slice(self.it.perm.add(self.lo), n) };
         let def_val = if fm.has_default { fm.default_val } else { CSiftWinVal::default() };
@@ -278,13 +249,13 @@ impl Part<'_> {
             }
         }
     }
-    unsafe fn fold_row(&self, f: usize, fm: &FuncMeta, s: &mut WinFold, row: usize) -> bool {
+    unsafe fn fold_row(&self, f: usize, fm: &CSiftWinFuncSpec, s: &mut WinFold, row: usize) -> FrameResult<()> {
         if fm.kind == SWIN_COUNT_STAR {
             s.count += 1;
-            return true;
+            return Ok(());
         }
         if unsafe { *(*self.it.arg_null.add(f)).add(row) } != 0 {
-            return true;
+            return Ok(());
         }
         let raw = unsafe { *(*self.it.arg.add(f)).add(row) };
         let flt = fm.arg_type == SVEC_F64;
@@ -296,7 +267,7 @@ impl Part<'_> {
                 } else {
                     let r = s.sum_f + x;
                     if r.is_infinite() && !s.sum_f.is_infinite() && !x.is_infinite() {
-                        return false;
+                        return Err((SIFT_ERR_SERIAL, c"a float8 sum overflows: the backend raises it"));
                     }
                     s.sum_f = r;
                 }
@@ -308,36 +279,9 @@ impl Part<'_> {
             crate::win::stream::win_minmax_update_words(&mut s.mm.raw, s.count, x.raw, flt, fm.kind == SWIN_MIN);
         }
         s.count += 1;
-        true
+        Ok(())
     }
-    unsafe fn fold_row_checked(&self, f: usize, fm: &FuncMeta, s: &mut WinFold, row: usize, err: *mut c_void) -> bool {
-        unsafe {
-            if !self.fold_row(f, fm, s, row) {
-                sift_err_fill(
-                    err.cast(),
-                    SIFT_ERR_SERIAL,
-                    0,
-                    0,
-                    c"a float8 sum overflows: the backend raises it".as_ptr(),
-                );
-                return false;
-            }
-            true
-        }
-    }
-    unsafe fn snapshot_checked(fm: &FuncMeta, s: &WinFold, err: *mut c_void) -> Option<(CSiftWinVal, bool)> {
-        unsafe {
-            let mut v = CSiftWinVal::default();
-            let mut ok = true;
-            let have = snapshot(fm, s, &mut v, &mut ok);
-            if !ok {
-                sift_err_fill(err.cast(), SIFT_ERR_CORRUPT, 0, 0, c"the average of integers does not fit".as_ptr());
-                return None;
-            }
-            Some((v, have))
-        }
-    }
-    unsafe fn run_framed(&self, f: usize, fm: &FuncMeta, err: *mut c_void) -> bool {
+    unsafe fn run_framed(&self, f: usize, fm: &CSiftWinFuncSpec) -> FrameResult<()> {
         unsafe {
             let n = self.hi - self.lo;
             let perm = opt_slice(self.it.perm.add(self.lo), n);
@@ -350,22 +294,18 @@ impl Part<'_> {
                 }
                 let to = if fm.range_frame { ((o + 1)..n).find(|&t| peer[t] != 0).unwrap_or(n) } else { o + 1 };
                 for &row in &perm[o..to] {
-                    if !self.fold_row_checked(f, fm, &mut s, row as usize, err) {
-                        return false;
-                    }
+                    self.fold_row(f, fm, &mut s, row as usize)?;
                 }
-                let Some((v, have)) = Self::snapshot_checked(fm, &s, err) else {
-                    return false;
-                };
+                let (v, have) = snapshot(fm, &s)?;
                 for r in o..to {
                     self.put(self.lo + r, f, v, !have);
                 }
                 o = to;
             }
-            true
+            Ok(())
         }
     }
-    unsafe fn run_framed_rows_bounded(&self, f: usize, fm: &FuncMeta, err: *mut c_void) -> bool {
+    unsafe fn run_framed_rows_bounded(&self, f: usize, fm: &CSiftWinFuncSpec) -> FrameResult<()> {
         unsafe {
             let flt = fm.arg_type == SVEC_F64;
             let plen = self.hi - self.lo;
@@ -413,13 +353,9 @@ impl Part<'_> {
                 if flt && (fm.kind == SWIN_SUM || fm.kind == SWIN_AVG) && fm.frame_start != SIFT_WIN_FRAME_UNBOUNDED {
                     let mut fs = WinFold::default();
                     for &row in &perm[lo..=hi] {
-                        if !self.fold_row_checked(f, fm, &mut fs, row as usize, err) {
-                            return false;
-                        }
+                        self.fold_row(f, fm, &mut fs, row as usize)?;
                     }
-                    let mut v = CSiftWinVal::default();
-                    let mut ok = true;
-                    let have = snapshot(fm, &fs, &mut v, &mut ok);
+                    let (v, have) = snapshot(fm, &fs)?;
                     self.put(self.lo + i, f, v, !have);
                     continue;
                 }
@@ -464,8 +400,8 @@ impl Part<'_> {
                         dq[dq_tail & 511] = k;
                         dq_tail += 1;
                         s.count += 1;
-                    } else if !self.fold_row_checked(f, fm, &mut s, row, err) {
-                        return false;
+                    } else {
+                        self.fold_row(f, fm, &mut s, row)?;
                     }
                 }
                 for k in win_lo..lo {
@@ -499,15 +435,13 @@ impl Part<'_> {
                         false
                     }
                 } else {
-                    let Some((val, h)) = Self::snapshot_checked(fm, &s, err) else {
-                        return false;
-                    };
+                    let (val, h) = snapshot(fm, &s)?;
                     v = val;
                     h
                 };
                 self.put(self.lo + i, f, v, !have);
             }
-            true
+            Ok(())
         }
     }
 }
@@ -518,32 +452,28 @@ struct WinFold {
     sum_f: f64,
     mm: CSiftWinVal,
 }
-fn snapshot(fm: &FuncMeta, s: &WinFold, v: &mut CSiftWinVal, ok: &mut bool) -> bool {
-    *v = CSiftWinVal::default();
+fn snapshot(fm: &CSiftWinFuncSpec, s: &WinFold) -> FrameResult<(CSiftWinVal, bool)> {
     if fm.kind == SWIN_COUNT_STAR || fm.kind == SWIN_COUNT {
-        *v = CSiftWinVal::from_i64(s.count as i64);
-        return true;
+        return Ok((CSiftWinVal::from_i64(s.count as i64), true));
     }
     if s.count == 0 {
-        return false;
+        return Ok((CSiftWinVal::default(), false));
     }
     let flt = fm.arg_type == SVEC_F64;
-    if fm.kind == SWIN_SUM {
-        if flt {
-            *v = CSiftWinVal::from_f64(s.sum_f);
-        } else {
-            v.raw = [s.sum as u64, (s.sum >> 64) as u64];
+    let value = match fm.kind {
+        SWIN_SUM if flt => CSiftWinVal::from_f64(s.sum_f),
+        SWIN_SUM => CSiftWinVal { raw: [s.sum as u64, (s.sum >> 64) as u64] },
+        SWIN_AVG if flt => CSiftWinVal::from_f64(s.sum_f / s.count as f64),
+        SWIN_AVG => {
+            let mut v = CSiftWinVal::default();
+            if !sift_win_avg_integer(s.sum as i128, s.count, &mut v) {
+                return Err((SIFT_ERR_CORRUPT, c"the average of integers does not fit"));
+            }
+            v
         }
-    } else if fm.kind == SWIN_AVG {
-        if flt {
-            *v = CSiftWinVal::from_f64(s.sum_f / (s.count as f64));
-        } else {
-            *ok = sift_win_avg_integer(s.sum as i128, s.count, v);
-        }
-    } else {
-        *v = s.mm;
-    }
-    true
+        _ => s.mm,
+    };
+    Ok((value, true))
 }
 pub unsafe extern "C" fn sift_par_win_run(
     sp: *const CSiftParWinSpec,
@@ -552,26 +482,28 @@ pub unsafe extern "C" fn sift_par_win_run(
 ) -> bool {
     unsafe {
         let (spec, item) = (&*sp, &*it);
+        let funcs = opt_slice(spec.func.cast::<CSiftWinFuncSpec>(), spec.nfuncs as usize);
         for i in 0..(item.nparts as usize) {
             let lo = (*item.pstart.add(i)) as usize;
             let hi = (*item.pstart.add(i + 1)) as usize;
             let p = Part { sp: spec, it: item, lo, hi };
             p.order_partition();
             p.mark_peers();
-            for f in 0..(spec.nfuncs as usize) {
-                let fm = FuncMeta::load(spec.func, f);
-                if fm.kind <= SWIN_DENSE_RANK {
-                    p.run_ranks(f, &fm);
+            for (f, fm) in funcs.iter().enumerate() {
+                let result = if fm.kind <= SWIN_DENSE_RANK {
+                    p.run_ranks(f, fm);
+                    continue;
                 } else if fm.rows_frame {
-                    if !p.run_framed_rows_bounded(f, &fm, err.cast()) {
-                        return false;
-                    }
+                    p.run_framed_rows_bounded(f, fm)
                 } else if fm.kind <= SWIN_FIRST_VALUE {
-                    p.run_shifted(f, &fm);
+                    p.run_shifted(f, fm);
+                    continue;
                 } else {
-                    if !p.run_framed(f, &fm, err.cast()) {
-                        return false;
-                    }
+                    p.run_framed(f, fm)
+                };
+                if let Err((code, msg)) = result {
+                    sift_err_fill(err.cast(), code, 0, 0, msg.as_ptr());
+                    return false;
                 }
             }
         }

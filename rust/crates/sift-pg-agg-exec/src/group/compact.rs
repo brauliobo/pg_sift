@@ -173,8 +173,8 @@ fn compact_plan(g: &CSiftAggGroup, set: &CAggSet, spec: &CSiftAggSpec) -> Option
     (CMP_FIRST_CAP * slot_bytes <= avail && u64::from(spec.groups_est) * slot_bytes * 12 / 5 <= avail)
         .then_some(CompactPlan { layout, pack, text_key, sums_of_32_bits })
 }
-pub unsafe fn group_compact_eligible(g_raw: *const CSiftAggGroup, set_raw: *const CAggSet) -> bool {
-    unsafe { compact_plan(&*g_raw, &*set_raw, &*(*g_raw).spec) }.is_some()
+pub unsafe fn group_compact_eligible(g: &CSiftAggGroup, set: &CAggSet) -> bool {
+    unsafe { compact_plan(g, set, &*g.spec) }.is_some()
 }
 fn cap_for(g: &CSiftAggGroup, spec: &CSiftAggSpec, sw: usize) -> u64 {
     let slot_bytes = (sw as u64) * 8;

@@ -365,7 +365,7 @@ pub fn add_join_path_impl(
                     root.cast(),
                     rel.cast(),
                     out_rel.cast(),
-                    (&raw const ap.spec).cast_mut().cast(),
+                    &ap.spec,
                     having.cast(),
                     child_paths.cast(),
                 )

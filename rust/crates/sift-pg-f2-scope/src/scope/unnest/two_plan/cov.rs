@@ -216,7 +216,7 @@ pub(crate) unsafe fn ts_cov_inner(
             if !hash.is_null() {
                 probe = new_probe(ad.cast())?.cast();
             }
-            if !hash.is_null() && sift_two_hash_spilled(hash.cast()) {
+            if !hash.is_null() && sift_two_hash_spilled(&*hash.cast()) {
                 return Ok(false);
             }
             if fold.is_null() {
@@ -241,16 +241,30 @@ pub(crate) unsafe fn ts_cov_inner(
                 sift_agg_fuse_detach(&mut *st.arm.as_mut_ptr().cast());
             }
             for node in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(arms.cast()).skip(plan.arms.len()) {
-                crate::call_host_ptr(|err| sift_rs_two_fold_arm(fold.cast(), node, hash, &mut *err))?;
+                crate::call_host_ptr(|err| {
+                    sift_rs_two_fold_arm(
+                        &mut *fold.cast(),
+                        node,
+                        hash.cast::<sift_pg_agg_exec::two::hash::CTwoHash>().as_mut(),
+                        &mut *err,
+                    )
+                })?;
             }
-            if shared_hash.is_null() && !hash.is_null() && sift_two_hash_left(hash.cast()) {
+            if shared_hash.is_null() && !hash.is_null() && sift_two_hash_left(&*hash.cast()) {
                 loop {
-                    let sp = sift_two_hash_unmatched(hash.cast());
+                    let sp = sift_two_hash_unmatched(&mut *hash.cast());
                     if sp.is_null() {
                         break;
                     }
                     crate::call_host_ptr(|err| {
-                        sift_rs_two_fold_values(fold.cast(), d_inputs.cast(), ptr::null(), ptr::null(), sp.cast(), err)
+                        sift_rs_two_fold_values(
+                            &mut *fold.cast(),
+                            d_inputs.cast(),
+                            ptr::null(),
+                            ptr::null(),
+                            sp.cast(),
+                            err,
+                        )
                     })?;
                 }
             }
@@ -258,7 +272,7 @@ pub(crate) unsafe fn ts_cov_inner(
         })();
         let ok = matches!(body, Ok(true));
         if shared_hash.is_null() && !hash.is_null() {
-            sift_two_hash_close(hash.cast());
+            sift_two_hash_close(&mut *hash.cast());
         }
         if !probe.is_null() {
             sift_pg_f2_storage::storage::leaf::custom_scan::ExecDropSingleTupleTableSlot::new(probe.cast()).query();

@@ -7,7 +7,7 @@ use crate::consts::{BOOLOID, FLOAT4OID, FLOAT8OID, SAGG_BOOL_OR, SAGG_MIN, SAGG_
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::group_abi::SIFT_TSLOT_INLINE;
 use crate::views::DictView;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::acc::Acc;
 use sift_abi::agg::{SAGG_BOOL_AND, SAGG_COUNT_ROWS, SAGG_STDDEV_POP, SAGG_STRING_AGG, SAGG_VAR_POP, SAGG_VAR_SAMP};
@@ -180,16 +180,17 @@ unsafe fn varlena_bytes(p: *const u8) -> (*const u8, usize) {
     }
 }
 #[inline]
-fn tslot_bytes(s: &Acc) -> (*const u8, usize) {
+unsafe fn tslot_bytes(s: &Acc) -> &[u8] {
     let len = s.v1 as usize;
     let ptr_b = if (s.aux & SIFT_TSLOT_INLINE as i64) != 0 {
         ptr::from_ref(&s.v0).cast::<u8>()
     } else {
         crate::abi::pg_leaves::u64_p::<u8>(s.v0).cast_const()
     };
-    (ptr_b, len)
+    unsafe { opt_slice(ptr_b, len) }
 }
-unsafe fn tslot_set(ar: &mut CSiftTextArena, s: &mut Acc, p: *const u8, len: usize) -> Result<(), SiftError> {
+unsafe fn tslot_set(ar: &mut CSiftTextArena, s: &mut Acc, bytes: &[u8]) -> Result<(), SiftError> {
+    let (p, len) = (bytes.as_ptr(), bytes.len());
     unsafe {
         let room = ((s.aux as u64) >> 8) as usize;
         if len <= SIFT_TSLOT_INLINE_MAX {
@@ -217,25 +218,17 @@ unsafe fn tslot_set(ar: &mut CSiftTextArena, s: &mut Acc, p: *const u8, len: usi
         Ok(())
     }
 }
-unsafe fn tslot_offer(
-    ar: &mut CSiftTextArena,
-    s: &mut Acc,
-    is_min: bool,
-    p: *const u8,
-    len: usize,
-) -> Result<(), SiftError> {
+unsafe fn tslot_offer(ar: &mut CSiftTextArena, s: &mut Acc, is_min: bool, bytes: &[u8]) -> Result<(), SiftError> {
     unsafe {
         if s.n > 0 {
-            let (wp, wlen) = tslot_bytes(s);
-            let (a, b) = (crate::guard::opt_slice(p, len), crate::guard::opt_slice(wp, wlen));
-            let c = a.cmp(b);
+            let c = bytes.cmp(tslot_bytes(s));
             let skip = if is_min { c != core::cmp::Ordering::Less } else { c != core::cmp::Ordering::Greater };
             if skip {
                 s.n += 1;
                 return Ok(());
             }
         }
-        tslot_set(ar, s, p, len)?;
+        tslot_set(ar, s, bytes)?;
         s.n += 1;
         Ok(())
     }
@@ -244,11 +237,11 @@ unsafe fn string_append(
     ar: &mut CSiftTextArena,
     s: &mut Acc,
     sep_ptr: *const u8,
-    p: *const u8,
-    len: usize,
+    bytes: &[u8],
     add_n: i64,
 ) -> Result<(), SiftError> {
     unsafe {
+        let (p, len) = (bytes.as_ptr(), bytes.len());
         let (sep_b, seplen) =
             if s.n == 0 || sep_ptr.is_null() { (ptr::null(), 0usize) } else { varlena_bytes(sep_ptr) };
         let oldlen = s.v1 as usize;
@@ -330,20 +323,19 @@ pub unsafe fn fold_row(
                     Some(SvecSlice::StrView(views)) => views[0].as_bytes(),
                     _ => return Err(SiftError::invariant("invalid text aggregate vector")),
                 };
-                let (p, len) = (bytes.as_ptr(), bytes.len());
                 if kind == SAGG_STRING_AGG {
                     let sep = a.sep.cast::<u8>();
-                    string_append(ar, acc, sep, p, len, 1)
+                    string_append(ar, acc, sep, bytes, 1)
                 } else {
-                    tslot_offer(ar, acc, kind == SAGG_MIN, p, len)
+                    tslot_offer(ar, acc, kind == SAGG_MIN, bytes)
                 }
             }
         }
     }
 }
 pub unsafe fn sift_rs_group_ext_plain(
-    g_raw: *mut CSiftAggGroup,
-    a_raw: *const CSiftAggCall,
+    g: &mut CSiftAggGroup,
+    call: &CSiftAggCall,
     acc: *mut Acc,
     v: *const CSiftVec,
     take: *const u64,
@@ -351,8 +343,7 @@ pub unsafe fn sift_rs_group_ext_plain(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let tx = &mut (*g_raw).tx;
-        let call = &*a_raw;
+        let tx = &mut g.tx;
         let batch = (0..usize::from(n_raw)).try_for_each(|r| {
             if (*take.add(r >> 6) >> (r & 63)) & 1 != 0 && vec_is_valid(&*v, r) {
                 fold_row(tx, call, &mut *acc, &*v, r as u16)?;
@@ -362,52 +353,42 @@ pub unsafe fn sift_rs_group_ext_plain(
         status(batch, err)
     }
 }
-unsafe fn merge_text(
+pub(crate) unsafe fn group_ext_merge_text(
     ar: &mut CSiftTextArena,
     a: &CSiftAggCall,
     d: &mut Acc,
     s: &Acc,
-    bytes: *const u8,
+    bytes: &[u8],
 ) -> Result<(), SiftError> {
     if s.n == 0 {
         return Ok(());
     }
     unsafe {
         if a.kind == SAGG_STRING_AGG {
-            string_append(ar, d, a.sep.cast(), bytes, s.v1 as usize, s.n)
+            string_append(ar, d, a.sep.cast(), bytes, s.n)
         } else {
-            tslot_offer(ar, d, a.kind == SAGG_MIN, bytes, s.v1 as usize)?;
+            tslot_offer(ar, d, a.kind == SAGG_MIN, bytes)?;
             d.n += s.n - 1;
             Ok(())
         }
     }
 }
-pub(crate) unsafe fn group_ext_merge_text(
-    g: *mut CSiftAggGroup,
-    a: &CSiftAggCall,
-    d: *mut Acc,
-    s: *const Acc,
-    bytes: *const core::ffi::c_char,
-) -> Result<(), SiftError> {
-    unsafe { merge_text(&mut (*g).tx, a, &mut *d, &*s, bytes.cast()) }
-}
 pub unsafe fn sift_rs_group_ext_merge(
-    g_raw: *mut c_void,
-    a_raw: *const c_void,
+    g: &mut CSiftAggGroup,
+    a: &CSiftAggCall,
     d_raw: *mut Acc,
     s_raw: *const Acc,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { status(group_ext_merge(g_raw.cast(), a_raw.cast(), d_raw, s_raw), err) }
+    unsafe { status(group_ext_merge(g, a, &mut *d_raw, &*s_raw), err) }
 }
 pub(crate) unsafe fn group_ext_merge(
-    g: *mut CSiftAggGroup,
-    a: *const CSiftAggCall,
-    d: *mut Acc,
-    s: *const Acc,
+    g: &mut CSiftAggGroup,
+    a: &CSiftAggCall,
+    d: &mut Acc,
+    s: &Acc,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (a, d, s) = (&*a, &mut *d, &*s);
         let kind = a.kind;
         match kind {
             SAGG_STDDEV_POP | SAGG_STDDEV_SAMP | SAGG_VAR_POP | SAGG_VAR_SAMP => {
@@ -436,15 +417,14 @@ pub(crate) unsafe fn group_ext_merge(
                 if s.n == 0 {
                     return Ok(());
                 }
-                let (p, _) = tslot_bytes(s);
-                merge_text(&mut (*g).tx, a, d, s, p)
+                group_ext_merge_text(&mut g.tx, a, d, s, tslot_bytes(s))
             }
         }
     }
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_group_ext_final(
-    a_raw: *const CSiftAggCall,
+    call: &CSiftAggCall,
     acc_raw: *const Acc,
     i_out: *mut i64,
     f_out: *mut f64,
@@ -452,7 +432,7 @@ pub unsafe fn sift_rs_group_ext_final(
     len_out: *mut u32,
 ) -> c_int {
     unsafe {
-        let (kind, acc) = ((*a_raw).kind, &*acc_raw);
+        let (kind, acc) = (call.kind, &*acc_raw);
         if kind == SAGG_COUNT_ROWS {
             *i_out = acc.n;
             return 1;
@@ -481,9 +461,9 @@ pub unsafe fn sift_rs_group_ext_final(
                 3
             }
             _ => {
-                let (p, len) = tslot_bytes(acc);
-                *p_out = p.cast();
-                *len_out = len as u32;
+                let bytes = tslot_bytes(acc);
+                *p_out = bytes.as_ptr().cast();
+                *len_out = bytes.len() as u32;
                 4
             }
         }

@@ -100,7 +100,7 @@ unsafe fn rec_absorb_table(
             let acc_ptr = ht.state_ptr(s).cast::<Acc>();
             let dst_ptr: *mut Acc = if !(*target).tlht.is_null() {
                 if (*target).nk > 0 {
-                    crate::group::cells::native_group_table_only(into, target)?;
+                    crate::group::cells::sift_rs_group_table_only(into, crate::spill::group::SetIndex::at(0))?;
                 }
                 group_rec_state(into, key.as_ptr(), str_in.as_ptr(), nulls)?.cast()
             } else {
@@ -120,7 +120,7 @@ unsafe fn compact_absorb_local(into_r: &mut CAggSet, from_r: &CAggSet) -> Result
         let aggs = &(&*(*g).spec).calls[..naggs];
         let mut acc = vec![Acc::default(); naggs];
         for slot in c.table.groups() {
-            let out_s = compact_upsert(g, into_r, c, slot)?;
+            let out_s = compact_upsert(&mut *g, into_r, c, slot)?;
             let dst = into_r.ht.state_ptr(out_s).cast::<Acc>();
             compact_states(c, aggs, slot, &mut acc);
             merge_accumulators(g, dst, acc.as_ptr())?;
@@ -139,7 +139,7 @@ unsafe fn agg_group_absorb_local(into: &mut CSiftAggGroup, from: &mut CSiftAggGr
                 merge_accumulators(into, (*is_ptr).plain, (*fs_ptr).plain)?;
                 (*is_ptr).plain_row |= (*fs_ptr).plain_row;
             } else {
-                crate::group::cells::native_group_table_only(into, is_ptr)?;
+                crate::group::cells::sift_rs_group_table_only(into, crate::spill::group::SetIndex::at(0))?;
                 if (*fs_ptr).is_compact() {
                     compact_absorb_local(&mut *is_ptr, &*fs_ptr)?;
                 } else if !(*fs_ptr).tlht.is_null() {
@@ -222,7 +222,7 @@ fn sweep_band_free(w: &mut SiftAggSweep, b: u32) -> Result<(), SiftError> {
     unsafe {
         let g = *w.band.add(b as usize);
         let (mut puts, mut bytes) = (0u64, 0u64);
-        sift_agg_group_spill_stats(g.cast(), &raw mut puts, &raw mut bytes);
+        sift_agg_group_spill_stats(&*g.cast(), &raw mut puts, &raw mut bytes);
         w.spills += puts;
         c_try(|| {
             sift_agg_group_free(g);

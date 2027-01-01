@@ -358,7 +358,7 @@ impl<'a> StreamScan<'a> {
     fn finish(&self, sink: Sink<'_>) -> Result<bool, SiftError> {
         match sink.fold.finish() {
             Ok(batches) => {
-                unsafe { sift_two_fold_set_stream_parallel_batches(self.fold, batches) };
+                unsafe { sift_two_fold_set_stream_parallel_batches(&mut *self.fold, batches) };
                 Ok(true)
             }
             Err(Halt::Rejected) => Ok(false),

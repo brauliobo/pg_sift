@@ -304,7 +304,7 @@ unsafe fn exec_spine_keys_in_common(
     }
 }
 pub unsafe fn two_find_per_gran_pair(
-    spec: *const CSiftAggSpec,
+    spec: &CSiftAggSpec,
     inputs: *mut PgList,
     dims: *mut PgList,
     ndims: c_int,
@@ -317,7 +317,7 @@ pub unsafe fn two_find_per_gran_pair(
     sub_ecol_out: &mut c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let sp = &*spec;
+        let sp = spec;
         if pg_bms_num_members(non_disjoint) != 2
             || !{ pg_bms_is_subset(non_disjoint, eligible) }
             || sp.keys.count() == 0
@@ -382,34 +382,11 @@ pub unsafe fn two_find_per_gran_pair(
         ))
     }
 }
-pub unsafe fn two_arm_read_inner(
-    arm_path: *const c_void,
-    has_row_id: bool,
-    group_out: *mut *const c_void,
-    ispec_out: *mut *mut CSiftAggSpec,
-) -> Result<u32, SiftError> {
-    unsafe {
-        let (group_path, inner_spec, arm_kind) = (super::ops::inspect_path(arm_path.cast_mut(), has_row_id))?;
-        *group_out = group_path.cast_const();
-        *ispec_out = inner_spec.cast::<CSiftAggSpec>();
-        Ok(arm_kind as u32)
-    }
-}
-pub unsafe fn sift_two_arm_read(
-    arm_path: *const sift_pg_base::sys::pg::Path,
-    has_row_id: bool,
-    group: *mut *const sift_pg_base::sys::pg::CustomPath,
-    ispec: *mut *mut CSiftAggSpec,
-) -> u32 {
-    crate::common::pg_run(TWO_ARM_PG, || unsafe {
-        two_arm_read_inner(arm_path.cast(), has_row_id, group.cast(), ispec)
-    })
-}
 pub unsafe fn two_arm_cost(
     arm_path: *const c_void,
     read: u32,
     cp: *const c_void,
-    ispec: *const CSiftAggSpec,
+    ispec: Option<&CSiftAggSpec>,
     fold_cells: &mut f64,
     memo: *mut CTwoSummaryMemo,
     summary_oid_out: Option<&mut u32>,
@@ -423,7 +400,7 @@ pub unsafe fn two_arm_cost(
         let mut sum_oid_val = 0u32;
         let mut sum_read_val = 0.0f64;
         let children_cost = if matches!(read, TWO_ARM_SCOPE | TWO_ARM_STORED) {
-            match (ptr::NonNull::new(cp.cast_mut()), ispec.as_ref()) {
+            match (ptr::NonNull::new(cp.cast_mut()), ispec) {
                 (Some(cp_nn), Some(sp)) => super::ops::arm_children_cost(cp_nn, sp)?,
                 _ => 0.0,
             }
@@ -433,6 +410,7 @@ pub unsafe fn two_arm_cost(
         let cost = if read == TWO_ARM_PG {
             arm_total
         } else if read == TWO_ARM_SCOPE {
+            let ispec = ispec.ok_or_else(|| sift_host::SiftError::invariant("missing scope arm spec"))?;
             let sum_oid = sift_rs_two_arm_summary_oid(ispec);
             let stored;
             let mut read_cost = base_stored_read;
@@ -446,7 +424,7 @@ pub unsafe fn two_arm_cost(
                     sum_read_val = mr.read_cost[found as usize];
                 }
             } else {
-                let (scope_share, scope_read_cost, summary_oid) = super::ops::scope_cost(&*ispec, arm_rows)?;
+                let (scope_share, scope_read_cost, summary_oid) = super::ops::scope_cost(ispec, arm_rows)?;
                 stored = scope_share;
                 let c = scope_read_cost;
                 let out_oid = summary_oid;
@@ -463,7 +441,8 @@ pub unsafe fn two_arm_cost(
             *fold_cells = fc;
             cost
         } else if read == TWO_ARM_STORED {
-            let (stored_fraction, granule_rows) = super::ops::stored_share(&*ispec)?;
+            let ispec = ispec.ok_or_else(|| sift_host::SiftError::invariant("missing stored arm spec"))?;
+            let (stored_fraction, granule_rows) = super::ops::stored_share(ispec)?;
             let stored = stored_fraction;
             let gran_rows = granule_rows;
             if stored > 0.0 {
@@ -471,7 +450,7 @@ pub unsafe fn two_arm_cost(
 
                 sift_rs_two_arm_stored_cells(arm_rows, stored, gran_rows, &mut stored_cells, fold_cells);
 
-                let (read_cost, summary_oid) = super::ops::stored_cost(&*ispec, stored_cells, stored)?;
+                let (read_cost, summary_oid) = super::ops::stored_cost(ispec, stored_cells, stored)?;
                 let out_oid = summary_oid;
                 if out_oid != 0 {
                     sum_oid_val = out_oid;
@@ -503,7 +482,7 @@ pub unsafe fn two_arm_cost(
         Ok(cost)
     }
 }
-pub unsafe fn two_arms_stream(specs: &[*const CSiftAggSpec], narms: c_int) -> Result<bool, SiftError> {
+pub unsafe fn two_arms_stream(specs: &[&CSiftAggSpec], narms: c_int) -> Result<bool, SiftError> {
     if specs.len() as c_int != narms || specs.is_empty() {
         return Ok(false);
     }

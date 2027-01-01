@@ -460,7 +460,7 @@ impl<'a> AggScanRun<'a> {
                 st.group =
                     c_try(|| crate::host::sift_agg_group_new(spec, cx, desc.map_or(ptr::null_mut(), PgRef::as_ptr)))?;
             }
-            c_try(|| sift_agg_group_set_budget(st.group.cast(), st.exec_budget))?;
+            c_try(|| sift_agg_group_set_budget(&mut *st.group.cast(), st.exec_budget))?;
             Ok(st.gpu.nskip > 0 || !st.gpu.cpu_rows.is_null())
         }
     }
@@ -506,7 +506,7 @@ impl<'a> AggScanRun<'a> {
             st.group = c_try(|| {
                 crate::host::sift_agg_group_new(st.spec, st.pcx, desc.map_or(ptr::null_mut(), PgRef::as_ptr))
             })?;
-            c_try(|| sift_agg_group_set_budget(st.group.cast(), st.exec_budget))?;
+            c_try(|| sift_agg_group_set_budget(&mut *st.group.cast(), st.exec_budget))?;
             Ok(Some((st.part_at, snap, guard)))
         }
     }
@@ -529,7 +529,7 @@ impl<'a> AggScanRun<'a> {
         unsafe {
             let st = agg_state_tail(self.0.as_ptr().cast());
             if !st.par.is_null() {
-                c_try(|| sift_agg_par_node_shutdown(st.par.cast()))?;
+                c_try(|| sift_agg_par_node_shutdown(&mut *st.par.cast()))?;
             }
             if !st.pg_fallback.is_null() {
                 c_try(|| ExecShutdownNode(st.pg_fallback.cast()))?;
@@ -548,7 +548,7 @@ impl<'a> AggScanRun<'a> {
         }
     }
     pub(crate) fn par_set_alone(self, alone: bool) -> Result<(), SiftError> {
-        unsafe { c_try(|| sift_agg_par_node_set_alone(agg_state_tail(self.0.as_ptr().cast()).par.cast(), alone)) }
+        unsafe { c_try(|| sift_agg_par_node_set_alone(&mut *agg_state_tail(self.0.as_ptr().cast()).par.cast(), alone)) }
     }
     pub(crate) fn par_step(
         self,
@@ -562,15 +562,15 @@ impl<'a> AggScanRun<'a> {
             let st = agg_state_tail(self.0.as_ptr().cast());
             c_try(|| {
                 if kind == 1 {
-                    sift_agg_par_node_initialize(st.par.cast(), arg1_p.cast(), coord_p.cast());
+                    sift_agg_par_node_initialize(&mut *st.par.cast(), arg1_p.cast(), coord_p.cast());
                 } else if kind == 2 {
                     exec_agg_bind_params(self.0.as_ptr().cast());
-                    sift_agg_par_node_reinitialize(st.par.cast(), arg1_p.cast(), coord_p.cast());
+                    sift_agg_par_node_reinitialize(&mut *st.par.cast(), arg1_p.cast(), coord_p.cast());
                 } else {
                     exec_agg_bind_params(self.0.as_ptr().cast());
-                    sift_agg_par_node_worker(st.par.cast(), coord_p.cast());
+                    sift_agg_par_node_worker(&mut *st.par.cast(), coord_p.cast());
                 }
-                if !st.par.is_null() && sift_agg_par_node_attached(st.par.cast()) {
+                if !st.par.is_null() && sift_agg_par_node_attached(&*st.par.cast()) {
                     crate::host::sift_agg_fuse_detach(&mut st.arm);
                 }
             })

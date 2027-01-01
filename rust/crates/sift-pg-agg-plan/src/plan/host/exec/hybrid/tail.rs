@@ -379,10 +379,9 @@ fn handle_state_flags_low(
                 debug_assert_eq!(magic, 0x5336_5041);
                 let seg = unsafe { pg_try_call(|| (dsm_find_mapping((sh) as u32)).cast::<PgNode>()) }?;
                 unsafe {
-                    pg_try_call(|| {
-                        sift_par_worker_attach_custom(crate::pg::node_ptr(p2u(ah) + coff).cast(), seg.cast())
-                    })
-                }?;
+                    let coord = sift_pg_agg_exec::par::shared::ParCoord::from_raw(ah.byte_add(coff as usize).cast());
+                    sift_pg_agg_exec::par::radix::attach_worker(coord, seg.cast())?;
+                }
                 *a = crate::plan::host::operations::ApStarExec::default().ptrs((hdr, ah));
             }
         }
@@ -481,7 +480,18 @@ fn handle_state_flags_low(
             let nw = fd_get(a.input.cast_const().cast(), FD_PARALLELCONTEXT_NWORKERS);
             unsafe {
                 pg_try_call(|| {
-                    sift_agg_par_shape_fill(shape.cast(), p2.cast(), (a.count) as u32, nw as i32, 1, 0, 0, 0, a.rows, 0)
+                    sift_agg_par_shape_fill(
+                        shape.cast(),
+                        &*p2.cast(),
+                        (a.count) as u32,
+                        nw as i32,
+                        1,
+                        0,
+                        0,
+                        0,
+                        a.rows,
+                        0,
+                    )
                 })
             }?;
             let pb = 256 + typealign(256, a.index as usize);

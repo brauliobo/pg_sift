@@ -94,7 +94,11 @@ pub struct CFilterAggBindInfo {
 }
 #[inline]
 unsafe fn sift_agg_preagg_star_ok(spec: *const SiftAggSpec) -> bool {
-    unsafe { sift_pg_agg_exec::cube_approx::agg_preagg_star_ok_inner(spec.cast()) }
+    unsafe {
+        sift_pg_agg_exec::cube_approx::agg_preagg_star_ok_inner(
+            spec.cast::<sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec>().as_ref(),
+        )
+    }
 }
 #[inline]
 pub(crate) fn sift_cd_att_bit(attnum: i16) -> u64 {

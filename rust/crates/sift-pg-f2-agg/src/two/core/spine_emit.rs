@@ -590,7 +590,7 @@ pub(crate) unsafe fn two_preagg_probe_spine(
                 }
             }
             two_slot_store_virtual(ctx)?;
-            two_hash_probe(ctx.sp.hash.cast::<CTwoHash>(), ctx.sp.probe_slot.cast())
+            two_hash_probe(&mut *ctx.sp.hash.cast::<CTwoHash>(), ctx.sp.probe_slot.cast())
         })();
         let end_res = two_slot_end(ctx, old);
         body_res.and(end_res)
@@ -680,7 +680,7 @@ pub(crate) unsafe fn two_preagg_probe_spine_cached(
         two_preagg_probe_spine(ctx, o, grp)?;
         let off = ctx.sp.probe_rows_n;
         let cnt = sift_rs_two_hash_collect(
-            ctx.sp.hash.cast::<CTwoHash>(),
+            &mut *ctx.sp.hash.cast::<CTwoHash>(),
             &mut ctx.sp.probe_rows,
             &mut ctx.sp.probe_rows_n,
             &mut ctx.sp.probe_rows_cap,

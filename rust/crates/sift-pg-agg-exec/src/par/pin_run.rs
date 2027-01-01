@@ -181,7 +181,7 @@ static PIN_OPS: CParOps = CParOps {
 };
 pub unsafe fn pinrun_new_inner(
     d: *const CSiftAggPinDesc,
-    spec: *const CSiftAggSpec,
+    spec: &CSiftAggSpec,
     st: *mut CSiftAggScanStats,
     idx: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
@@ -303,12 +303,12 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                                 let bulk = done
                                     && !r_ref.d.bulk.is_null()
                                     && sift_agg_group_bulk_begin(
-                                        r_ref.d.bulk.cast(),
+                                        &mut *r_ref.d.bulk.cast(),
                                         sift_agg_gsink_records(r_ref.sink.cast()),
                                     );
                                 c_try(|| sift_agg_gsink_drain(r_ref.sink.cast(), r_ref.d.fold, r_ref.d.arg))?;
                                 if bulk {
-                                    sift_agg_group_bulk_end(r_ref.d.bulk.cast());
+                                    sift_agg_group_bulk_end(&mut *r_ref.d.bulk.cast());
                                 }
                                 let stats = &mut *r_ref.stats;
                                 for t in 0..(nt as usize) {
@@ -351,8 +351,8 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
     }
 }
 pub unsafe fn sift_agg_pin_fold_row(
-    g: *mut CSiftAggGroup,
-    spec: *const CSiftAggSpec,
+    g: &mut CSiftAggGroup,
+    spec: &CSiftAggSpec,
     row: *const CSiftParGroupRow,
     key: *const i64,
     str_in: *const CSiftAggStrIn,
@@ -361,7 +361,7 @@ pub unsafe fn sift_agg_pin_fold_row(
 ) {
     unsafe {
         pwt_pg_entry(|| {
-            let (sp, row) = (&*spec, &*row);
+            let (sp, row) = (spec, &*row);
             let naggs = sp.calls.len();
             let mut acc: [CSiftAggAccIn; SIFT_PAR_WORD_AGGS] = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut kinds = [0u32; SIFT_PAR_WORD_AGGS];
@@ -389,8 +389,8 @@ pub unsafe fn sift_agg_pin_fold_row(
     }
 }
 pub unsafe fn sift_agg_pin_fold_words(
-    g: *mut CSiftAggGroup,
-    spec: *const CSiftAggSpec,
+    g: &mut CSiftAggGroup,
+    spec: &CSiftAggSpec,
     sh: *const CSiftParWordShape,
     row: *const CSiftParGroupRow,
 ) {
@@ -430,22 +430,30 @@ pub unsafe extern "C" fn sift_agg_pin_begin(
             return ptr::null_mut();
         }
         if !sp.ext.is_null() {
-            sift_agg_star_pin_begin(sp, g, st, idx, snap, ok.cast(), parg.cast(), pipe.cast(), cols, nc)
+            sift_agg_star_pin_begin(sp, &mut *g, st, idx, snap, ok.cast(), parg.cast(), pipe.cast(), cols, nc)
         } else {
-            sift_agg_tseries_begin(sp, g, st, first, idx, snap, ok.cast(), parg.cast())
+            sift_agg_tseries_begin(
+                sp,
+                &mut *g,
+                st,
+                &|i| if first.is_null() { 0 } else { *first.add(i) },
+                idx,
+                snap,
+                ok.cast(),
+                parg.cast(),
+            )
         }
     }
 }
 /* ---- 5. par_quals_of & par_quals_apply ---- */
 pub unsafe fn par_quals_of(
-    sp: *const CSiftAggSpec,
-    first: *const c_int,
-    sh: *mut CParShape,
+    sp: &CSiftAggSpec,
+    first: &dyn Fn(usize) -> c_int,
+    sh: &mut CParShape,
     quals: *mut CParQual,
 ) -> bool {
     unsafe {
         pwt_pg_entry(|| {
-            let sp = &*sp;
             let nq = list_len(sp.vqual.cast::<PgList>().as_ref());
             if nq == 0 {
                 return Ok(true);
@@ -466,7 +474,7 @@ pub unsafe fn par_quals_of(
                         return Ok(false);
                     }
                     q.kind = PQK_TEXT;
-                    let leaf = if !first.is_null() { *first.add(vatt as usize) } else { 0 };
+                    let leaf = first(vatt as usize);
                     q.at = par_add_leaf(sh, leaf, true);
                     if q.at < 0 {
                         return Ok(false);
@@ -531,14 +539,13 @@ pub unsafe fn par_quals_of(
                     } else {
                         cval as i64
                     };
-                    let leaf = if !first.is_null() { *first.add(vatt as usize) } else { 0 };
+                    let leaf = first(vatt as usize);
                     q.at = par_add_leaf(sh, leaf, false);
                     if q.at < 0 {
                         return Ok(false);
                     }
                 }
             }
-            let sh = &mut *sh;
             sh.q = quals.cast();
             sh.nq = nq;
             Ok(true)

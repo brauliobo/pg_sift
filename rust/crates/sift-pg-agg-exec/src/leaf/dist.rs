@@ -304,7 +304,7 @@ pub unsafe fn sift_r3_dist_flat_move(
             })
         })?;
         result?;
-        group_dist_note_peak(core::ptr::from_mut(g).cast());
+        group_dist_note_peak(g);
         let res = super::direct::try_pg(|| {
             crate::common::free_owned_handle((*flat_p).cast::<crate::pipe::pg_exec::CSiftDistinctU64>());
         });

@@ -67,8 +67,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                 (*e_ptr).relief_arg = sarg;
                 let res = (|| -> Result<(), SiftError> {
                     for s in 0..nsets {
-                        let set_ptr = (*g_ptr).set_ptr(s);
-                        group_dist_flush_set(g_ptr, set_ptr)?;
+                        group_dist_flush_set(&mut *g_ptr, SetIndex::at(s as u32))?;
                     }
                     Ok(())
                 })();
@@ -81,10 +80,10 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
                 (*(*e_ptr).hdr).overflow_risk.store(1, Ordering::Release);
             }
             if (*l_ptr).scanning && (*e_ptr).lean {
-                c_try(|| sift_agg_par_dist_export((*l_ptr).dist_out.cast(), put_fn, sarg))?;
+                c_try(|| sift_agg_par_dist_export(&mut *(*l_ptr).dist_out.cast(), put_fn, sarg))?;
             } else if !(*l_ptr).seen.is_null() {
-                group_dist_dict_drain(g_ptr, |i, k, key| {
-                    c_try(|| park_dist_cb(l_ptr.cast(), i, k, key.as_ptr().cast(), key.len() as u32))
+                group_dist_dict_drain(&mut *g_ptr, |g, si, slot, key| {
+                    super::fold::park_dist(&mut *l_ptr, g, si, slot, key)
                 })?;
             }
             if let Some(ag) = (*g_ptr).r#gen.as_mut() {
@@ -267,21 +266,28 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
         });
     }
 }
-unsafe fn merge_rec(l: &mut CParLocal, rec: *const u8) -> Result<bool, SiftError> {
+unsafe fn merge_rec(l: &mut CParLocal, bytes: &[u8]) -> Result<bool, SiftError> {
     unsafe {
         let g = l.g;
+        let rec = bytes.as_ptr();
         let h = &*rec.cast::<CSiftAggRecHdr>();
         if (h.flags & AGGREC_DIST_INT) != 0 {
             if l.dist.is_null() {
-                l.dist = c_try(|| sift_agg_par_dist_new(g))?.cast();
+                l.dist = c_try(|| sift_agg_par_dist_new(&mut *g))?.cast();
             }
-            c_try(|| sift_agg_par_dist_add(l.dist.cast(), rec))?;
+            sift_agg_par_dist_add(&mut *l.dist.cast(), bytes)?;
             return Ok(false);
         }
         let set = &mut *(*g).set_ptr(h.set_idx as usize);
         if (h.flags & AGGREC_DIST) != 0 {
             let payload = rec.add(size_of::<CSiftAggRecHdr>());
-            group_dist_add(g, set, h.key.u64s[0] as u32, payload, h.key.u64s[1] as u32)?;
+            group_dist_add(
+                &mut *g,
+                SetIndex::at(h.set_idx as u32),
+                h.key.u64s[0] as u32,
+                payload,
+                h.key.u64s[1] as u32,
+            )?;
             return Ok(false);
         }
         let accs = rec.add(size_of::<CSiftAggRecHdr>()).cast::<Acc>();
@@ -318,7 +324,7 @@ unsafe extern "C" fn par_lmerge(loc: *mut c_void, rec: *const u8) {
             for i in 0..(*g).nsets() {
                 group_compact_flush(&mut *g, SetIndex::at(i as u32))?;
             }
-            if merge_rec(l, rec)? {
+            if merge_rec(l, opt_slice(rec, (*rec.cast::<CSiftAggRecHdr>()).len as usize))? {
                 group_spill_if_over(&mut *g)?;
             }
             Ok(())
@@ -391,7 +397,7 @@ unsafe extern "C" fn par_lmerge_blk(loc: *mut c_void, blk: *const u8, len: u32) 
                 let h = &*rp.cast::<CSiftAggRecHdr>();
                 if (h.flags & special) != 0 || (*(*g).set_ptr(h.set_idx as usize)).ht.lock_at() != 0 {
                     b.flush(l)?;
-                    grps |= merge_rec(l, rp)?;
+                    grps |= merge_rec(l, &rem[..h.len as usize])?;
                 } else {
                     if b.n != 0 && b.si != h.set_idx {
                         b.flush(l)?;
@@ -457,7 +463,7 @@ unsafe extern "C" fn par_lfin(loc: *mut c_void) {
             let l = &*loc.cast::<CParLocal>();
             if !l.dist.is_null() {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*l.g).cx);
-                c_try(|| sift_agg_par_dist_flush(l.dist.cast()))?;
+                sift_agg_par_dist_flush(&mut *l.dist.cast())?;
             }
             c_try(|| sift_agg_group_finish(l.g))
         });
@@ -486,7 +492,7 @@ unsafe extern "C" fn par_ldcnt(loc: *const c_void, sl: u32) -> u64 {
             let l = &*loc.cast::<CParLocal>();
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*l.g).cx);
             if !l.dist.is_null() {
-                c_try(|| sift_agg_par_dist_count(l.dist.cast(), sl))
+                sift_agg_par_dist_count(&mut *l.dist.cast(), sl)
             } else {
                 group_dist_count(&mut *l.g, sl)
             }
@@ -502,7 +508,7 @@ unsafe extern "C" fn par_lreset(loc: *mut c_void) -> bool {
                 return Ok(false);
             }
             if !l.dist.is_null() {
-                sift_agg_par_dist_reset(l.dist.cast());
+                sift_agg_par_dist_reset(&mut *l.dist.cast());
             }
             group_reset_state(&mut *l.g, AGG_RESET_RECYCLE)?;
             Ok(true)
@@ -566,13 +572,17 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
             e.star = star;
             e.nsources = hdr_r.n_children;
             e.snap = snap;
-            e.reader = par_reader(hdr_r)?.cast();
+            if let Some(reader) = par_reader(hdr_r)? {
+                let storage = mcxt_alloc(&*cx, core::mem::size_of_val(&reader))?;
+                storage.cast::<super::units::CSiftAggParReader>().write(reader);
+                e.reader = storage.cast();
+            }
             e.scan = if hdr_r.n_children != 0 {
                 mcxt_alloc0(&*cx, (hdr_r.n_children as usize) * size_of::<*mut c_void>())?.cast()
             } else {
                 ptr::null_mut()
             };
-            e.lean = sift_agg_par_dist_lean(sp);
+            e.lean = sift_agg_par_dist_lean(&*sp);
             e.op = mcxt_alloc(&*cx, sp_r.calls.len().max(1) * size_of::<u32>())?.cast();
             let (part_groups, scan_groups) = par_groups_est_split(
                 u64::from(sp_r.groups_est),
@@ -636,9 +646,8 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
         });
     }
 }
-pub unsafe fn sift_agg_par_local_cap(env: *const CParEnv, bgt: u64) -> u64 {
+pub unsafe fn sift_agg_par_local_cap(e: &CParEnv, bgt: u64) -> u64 {
     unsafe {
-        let e = &*env;
         let h = &*e.hdr;
         sift_rs_par_local_cap(
             h.mem_budget.slot_bytes,
@@ -658,15 +667,15 @@ pub unsafe extern "C" fn sift_agg_par_local_group(loc: *mut CParLocal) -> *mut C
         })
     }
 }
-pub unsafe fn sift_agg_par_merge_group(r: *mut CSiftAggParRun, g: *mut CSiftAggGroup) {
+pub unsafe fn sift_agg_par_merge_group(r: &mut CSiftAggParRun, g: &mut CSiftAggGroup) {
     unsafe {
         pwt_pg_entry(|| {
             let mut into: CParLocal = FromZeros::new_zeroed();
             into.env = (*(*r).eng).env.cast();
             into.g = g;
-            for set in (*g).sets_mut() {
-                if set.nk > 0 {
-                    group_table_only(g, set)?;
+            for i in 0..g.nsets() {
+                if g.sets()[i as usize].nk > 0 {
+                    group_table_only(g, SetIndex::at(i as u32))?;
                 }
             }
             let r = &mut *r;
@@ -675,7 +684,7 @@ pub unsafe fn sift_agg_par_merge_group(r: *mut CSiftAggParRun, g: *mut CSiftAggG
             }
             if !into.dist.is_null() {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx);
-                c_try(|| sift_agg_par_dist_flush(into.dist.cast()))?;
+                sift_agg_par_dist_flush(&mut *into.dist.cast())?;
             }
             Ok(())
         });
@@ -690,7 +699,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_end(eng: *mut CSiftAggParEngine) {
             let srcs = opt_slice(e.sources, n);
             for (k, sc) in scans.iter_mut().enumerate() {
                 if !sc.is_null() {
-                    let end_fn = sift_pg_base::guard::require_cb((*sift_agg_src_par(&srcs[k])).end, "end")?;
+                    let end_fn = sift_pg_base::guard::require_cb(sift_agg_src_par(&srcs[k])?.end, "end")?;
                     let cur = *sc;
                     c_try(|| end_fn(cur))?;
                     if test_phase_gate() != 0 {
@@ -702,8 +711,11 @@ pub unsafe extern "C" fn sift_agg_par_engine_end(eng: *mut CSiftAggParEngine) {
                     *sc = ptr::null_mut();
                 }
             }
-            par_reader_close(e.reader.cast())?;
-            e.reader = ptr::null_mut();
+            if !e.reader.is_null() {
+                let reader = core::mem::replace(&mut e.reader, ptr::null_mut());
+                par_reader_close(Some(reader.cast::<super::units::CSiftAggParReader>().read()))?;
+                c_try(|| crate::pg::externs::pfree(reader.cast()))?;
+            }
             Ok(())
         });
     }

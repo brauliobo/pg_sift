@@ -44,14 +44,13 @@ pub fn compact_text(c: &CompactGroups, at: usize, id: i64) -> &[u8] {
     if c.table.layout.strm { c.table.own_text(at) } else { c.table.text(id as u32) }
 }
 pub(crate) unsafe fn compact_upsert(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
+    g: &mut CSiftAggGroup,
+    set: &mut CAggSet,
     c: &CompactGroups,
     at: usize,
 ) -> Result<*mut CSiftAggSlot64, sift_host::SiftError> {
     use crate::hash::table::{reserve, upsert_batch};
     unsafe {
-        let set = &mut *set;
         let ht = &mut set.ht;
         reserve(ht, 1)?;
         let Some(text_key) = c.text_key else {
@@ -63,7 +62,7 @@ pub(crate) unsafe fn compact_upsert(
             upsert_batch(ht, &hash, &key, 1, &mut result)?;
             return Ok(result);
         };
-        let buf = &mut (*g).kbuf;
+        let buf = &mut g.kbuf;
         buf.len = 0;
         let mut nulls = 0;
         for i in 0..set.nk as usize {
@@ -80,12 +79,12 @@ pub(crate) unsafe fn compact_upsert(
         crate::spill::group::insert_wide(ht, buf, nulls)
     }
 }
-pub unsafe fn group_compact_bytes(set_raw: *const CAggSet) -> u64 {
-    unsafe { (*set_raw).compact().map_or(0, CompactGroups::bytes) }
+pub fn group_compact_bytes(set: &CAggSet) -> u64 {
+    set.compact().map_or(0, CompactGroups::bytes)
 }
-pub unsafe fn group_compact_free(set_raw: *mut CAggSet) {
+pub unsafe fn group_compact_free(set: &mut CAggSet) {
     unsafe {
-        let groups = (*set_raw).take_compact();
+        let groups = set.take_compact();
         if let Some(c) = groups.as_mut() {
             c.free();
             sift_host_free(groups);
