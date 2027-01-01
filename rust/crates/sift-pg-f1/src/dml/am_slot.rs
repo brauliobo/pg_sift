@@ -40,7 +40,7 @@ const MAX_XID_ATTNUM: c_int = -4;
 const MAX_CID_ATTNUM: c_int = -5;
 const TTS_FLAG_EMPTY: u16 = 1 << 1;
 unsafe extern "C" {
-    fn sift_tbl_slot_ops() -> *const c_void;
+    safe fn sift_tbl_slot_ops() -> &'static sift_pg_sys::pg::TupleTableSlotOps;
 }
 type SlotAllocations<'a> = PgVec<'a, PgBox<'a, ()>>;
 #[repr(C)]
@@ -69,7 +69,7 @@ fn pg_slot(sl: &mut HostSlot) -> &mut TupleTableSlot {
 }
 #[inline]
 fn slot_parts<'a>(sl: &'a mut HostSlot) -> (&'a mut TupleTableSlot, &'a mut SiftTblSlotTail<'a>) {
-    assert!(slot_is_lazy_rs(Some(sl)));
+    assert!(slot_is_lazy_rs(sl));
     let sl_ptr = ptr::from_mut(sl);
     // SAFETY: `TupleTableSlot` (offset 0) and `SiftTblSlotTail` (offset `scan_off::slot_tail()`) are disjoint.
     unsafe {
@@ -80,12 +80,10 @@ fn slot_parts<'a>(sl: &'a mut HostSlot) -> (&'a mut TupleTableSlot, &'a mut Sift
     }
 }
 #[inline]
-pub(crate) fn slot_is_lazy_rs(sl: Option<&HostSlot>) -> bool {
-    let Some(sl) = sl else {
-        return false;
-    };
-    // SAFETY: `sl` is a live `TupleTableSlot`.
-    unsafe { (*ptr::from_ref(sl).cast::<TupleTableSlot>()).tts_ops.cast::<c_void>() == sift_tbl_slot_ops() }
+pub(crate) fn slot_is_lazy_rs(sl: &HostSlot) -> bool {
+    // SAFETY: a live PostgreSQL slot has a fixed operations table for its lifetime.
+    let slot = unsafe { &*ptr::from_ref(sl).cast::<TupleTableSlot>() };
+    ptr::eq(slot.tts_ops, sift_tbl_slot_ops())
 }
 impl<'slot> SiftTblSlotTail<'slot> {
     // Only the allocation is owned here. The slot values retain the datum types.
@@ -412,6 +410,26 @@ fn insert_one_rs(rel: &HostRel, sl: &mut HostSlot, cid: u32, opt: c_int, tok: u3
     crate::table::f2::pg::count_insert(rel_ptr, 1)?;
     Ok(())
 }
+fn with_slot_values(
+    rel: &HostRel,
+    sl: &mut HostSlot,
+    read: impl FnOnce(crate::dml::seal::RowDatums<'_>) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
+    let desc = super::seal::descriptor(rel);
+    let desc = ptr::from_ref(desc).cast_mut();
+    let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
+    if sl.column_count() != natts {
+        return Err(SiftError::invariant("slot and load descriptor disagree"));
+    }
+    let vals = slot_values_rs(desc, ptr::from_mut(sl))?;
+    // SAFETY: materialization provides natts values and null flags until the callback returns.
+    let result = unsafe {
+        let nulls = sift_pg_base::pg::exec::slot_isnull(ptr::from_ref(sl).cast());
+        read(crate::dml::seal::RowDatums::new(opt_slice(vals.cast(), natts), opt_slice(nulls, natts)))
+    };
+    slot_values_free_rs(desc.cast(), ptr::from_mut(sl), vals);
+    result
+}
 fn insert_bulk_rs(rel: &HostRel, sl: &mut HostSlot, cid: u32, opt: c_int, has_bulk: bool) -> Result<bool, SiftError> {
     if !has_bulk {
         return Ok(false);
@@ -427,24 +445,8 @@ fn insert_bulk_rs(rel: &HostRel, sl: &mut HostSlot, cid: u32, opt: c_int, has_bu
         return Ok(false);
     }
     crate::table::f2::pg::check_conflict(rel_ptr, ptr::null_mut(), u32::MAX)?;
-    let desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr.cast());
-    let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
-    if sl.column_count() != natts {
-        return Err(SiftError::invariant("slot and load descriptor disagree"));
-    }
-    let vals = slot_values_rs(desc.cast(), ptr::from_mut(sl))?;
-    let tts_isnull = pg_slot(sl).tts_isnull;
-    // SAFETY: `sl` is a live `TupleTableSlot` with `natts` values and null flags.
-    let (vals_sl, isnull_sl) = unsafe {
-        let vp: *const usize = vals.cast();
-        (opt_slice(vp, natts), opt_slice(tts_isnull, natts))
-    };
     let mut tid = CItemPointerData::default();
-    // SAFETY: the slot owns these datums until slot_values_free_rs below.
-    let row = unsafe { crate::dml::seal::RowDatums::new(vals_sl, isnull_sl) };
-    let res = load_row_rs(rel, st, row, cid, &mut tid);
-    slot_values_free_rs(desc, ptr::from_mut(sl), vals);
-    res?;
+    with_slot_values(rel, sl, |row| load_row_rs(rel, st, row, cid, &mut tid))?;
     let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
     set_slot_tid_oid(pg_slot(sl), tid, relid);
     crate::table::f2::pg::count_insert(rel_ptr, 1)?;

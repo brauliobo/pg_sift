@@ -397,7 +397,7 @@ pub(crate) fn scan_store_rs(
     rv: &mut CSiftTblRowVer,
     slot: &mut HostSlot,
 ) -> Result<(), SiftError> {
-    if in_groups && slot_is_lazy_rs(Some(slot)) {
+    if in_groups && slot_is_lazy_rs(slot) {
         let (tok, tid, pos) = gscan_cursor_rs(s.gscan_mut()?);
         let (rel, g) = s.rel_and_pin()?;
         slot_store_group_rs(slot, rel, tid, g, tok, pos)

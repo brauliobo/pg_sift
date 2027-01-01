@@ -219,7 +219,7 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
     fn store_lazy_block_row(&mut self, row: &F1BlockRowEntry) -> Result<bool, Self::Err> {
         let tid = key_tid(row.key);
         let (scan, slot) = self.scan_and_slot()?;
-        if slot_is_lazy_rs(Some(slot)) {
+        if slot_is_lazy_rs(slot) {
             let (rel, g) = scan.rel_and_pin()?;
             slot_store_group_rs(slot, rel, tid, g, row.token, row.pos)?;
             return Ok(true);

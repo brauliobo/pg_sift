@@ -79,8 +79,7 @@ impl F1Table<'_> {
             drop(row);
             return Ok((false, dead));
         }
-        if row.tuple.is_none() && slot_is_lazy_rs(Some(slot)) && slot_locate_rs(slot, self.host(), self.f1_rel(), tid)?
-        {
+        if row.tuple.is_none() && slot_is_lazy_rs(slot) && slot_locate_rs(slot, self.host(), self.f1_rel(), tid)? {
             return Ok((true, false));
         }
         self.read_tuple(tid, &mut row)?;
