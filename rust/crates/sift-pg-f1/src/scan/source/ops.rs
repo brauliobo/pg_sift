@@ -386,5 +386,11 @@ pub unsafe extern "C" fn sift_col_sel_count(sel: *mut SiftColSelC) -> u32 {
     }
 }
 pub unsafe extern "C" fn sift_col_sel_idx(sel: *const SiftColSelC, idx: *mut u32) -> u32 {
-    unsafe { bits_to_idx((*sel).bits, (*sel).nwords, 0, idx) }
+    unsafe {
+        let bits = crate::guard::opt_slice((*sel).bits, (*sel).nwords as usize);
+        let count = (*sel).count as usize;
+        sift_pg_base::zero::zero_slice(idx, count);
+        let out = crate::guard::opt_slice_mut(idx, count);
+        crate::core::enc::selected_indices(bits, out).len() as u32
+    }
 }

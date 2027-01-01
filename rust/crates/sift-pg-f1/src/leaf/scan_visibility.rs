@@ -90,11 +90,6 @@ pub(crate) unsafe fn bits_count(bits: *const u64, nw: u32) -> u32 {
     sift_simd::bits::bits_count(unsafe { opt_slice(bits, nw as usize) }) as u32
 }
 #[inline]
-pub(crate) unsafe fn bits_to_idx(bits: *const u64, nw: u32, base: u32, idx: *mut u32) -> u32 {
-    let nw = nw as usize;
-    unsafe { sift_simd::bits::bits_to_idx(opt_slice(bits, nw), base, opt_slice_mut(idx, nw * 64)) as u32 }
-}
-#[inline]
 pub(crate) unsafe fn bits_to_flags(nulls: *const u64, n: u32, dst: *mut u8) {
     let n = n as usize;
     unsafe { sift_simd::bits::bits_to_flags(opt_slice(nulls, n.div_ceil(64)), n, opt_slice_mut(dst, n)) };

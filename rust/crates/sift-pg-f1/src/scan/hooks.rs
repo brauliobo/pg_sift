@@ -7,8 +7,8 @@ pub unsafe fn sift_cache_adopt_in(cx: *mut HostMemCtx, parent: *mut HostMemCtx) 
 }
 pub(crate) use crate::host::sift_col_marks_note;
 pub(crate) use crate::leaf::scan_visibility::{
-    bits_count, bits_to_flags, bits_to_idx, cbatch_dead, cdict_match_try, cgord_free_cap, cgord_mem_cap,
-    check_access_try, chunk_mcxt, close_pg_try, collate_is_c, cseg_decode_unit_leaves_try, cseg_gorder_count_try,
+    bits_count, bits_to_flags, cbatch_dead, cdict_match_try, cgord_free_cap, cgord_mem_cap, check_access_try,
+    chunk_mcxt, close_pg_try, collate_is_c, cseg_decode_unit_leaves_try, cseg_gorder_count_try,
     cseg_gorder_each_exact_try, cseg_gorder_strkeys_try, cseg_gorder_tids_try, cseg_keyed, cseg_unit_of_block,
     cseg_unit_sb, dir_bytes, dir_copy_try, dir_read_segs_try, dir_read_try, dvec_open_try, gkept_fail_hook_try,
     gkept_register, gkept_stat_bump, hf_deleted_pg_try, hf_on_pg_try, hf_stamped_pg, jitter, mcxt_parent, open_pg_try,

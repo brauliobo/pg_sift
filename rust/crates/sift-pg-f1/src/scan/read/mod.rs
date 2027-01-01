@@ -10,7 +10,7 @@ use crate::leaf::scan_visibility::{damage_corrupt_try, invariant_fail_try, sb_ap
 use crate::reader::unit::col_f8_from_key;
 use crate::scan::unit::{ScanUnit, col_nwords};
 use crate::scan::{
-    ColGroupC, ColUnitC, SIFT_COLENC_ISTR, bit_test, bits_to_flags, bits_to_idx, cdict_match_try, cseg_dict_get_try,
+    ColGroupC, ColUnitC, SIFT_COLENC_ISTR, bit_test, bits_to_flags, cdict_match_try, cseg_dict_get_try,
     cseg_dict_inplace, cseg_dict_lazy, cseg_dict_search_try, cseg_dict_view_lazy_try, filter_inline_text, host_fail,
     read_fail_hook_try, result_to_status, set_ones, status_out,
 };
@@ -18,7 +18,6 @@ use crate::seg::segment::Segment;
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftColDictC, SiftColValueC};
 use core::ffi::{c_char, c_int};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -88,7 +87,7 @@ fn read_strs(
         Ok(())
     }
 }
-impl ScanUnit<'_> {
+impl<'unit> ScanUnit<'unit> {
     #[allow(clippy::too_many_arguments)]
     fn read_positions(
         &mut self,
@@ -172,27 +171,25 @@ impl ScanUnit<'_> {
             Ok(())
         }
     }
-    fn sel_positions(&mut self, sel_bits: &[u64], n: u32, count: u32) -> Result<*const u32, SiftError> {
+    fn sel_positions(&mut self, bits: &[u64], n: u32, count: u32) -> Result<&'unit [u32], SiftError> {
+        let bits = &bits[..(n as usize).div_ceil(64)];
+        let (src, cu) = self.parts_mut();
+        let sc = &mut cu.selc;
+        // SAFETY: the cached slices live in the unit arena and are replaced, never overwritten.
         unsafe {
-            let (src, cu) = self.parts_mut();
-            let sc = &mut cu.selc;
-            let same = !sc.idx.is_null()
-                && sc.n == n
-                && sc.count == count
-                && crate::guard::opt_slice(sc.bits, sel_bits.len()) == sel_bits;
-            if !same {
-                let arena = src.arena;
-                sc.gen_id += 1;
-                sc.n = n;
-                sc.count = count;
-                let bbytes = sel_bits.len() * size_of::<u64>();
-                let bp = pg_alloc_aligned(arena, bbytes, 8, false)?;
-                sift_pg_base::guard::copy_opt(sel_bits.as_ptr().cast::<u8>(), bp, bbytes);
-                sc.bits = bp.cast::<u64>();
-                sc.idx = alloc_in_typed::<u32>(arena, count as usize + SIFT_COL_IDXPAD)?;
-                bits_to_idx(sel_bits.as_ptr(), sel_bits.len() as u32, 0, sc.idx);
+            if !sc.idx.is_null() && sc.n == n && sc.count == count && opt_slice(sc.bits, bits.len()) == bits {
+                return Ok(opt_slice(sc.idx, sc.count as usize));
             }
-            Ok(sc.idx)
+            let arena = McxtRef::from_raw(src.arena);
+            let copy = arena.alloc_slice(bits)?;
+            let out = arena.alloc_zeroed_slice::<u32>(count as usize + SIFT_COL_IDXPAD)?;
+            let rows = crate::core::enc::selected_indices(bits, &mut out[..count as usize]);
+            sc.gen_id += 1;
+            sc.n = n;
+            sc.bits = copy.as_ptr();
+            sc.idx = rows.as_ptr();
+            sc.count = rows.len() as u32;
+            Ok(rows)
         }
     }
     fn group_expand(&self, group: c_int, rows: &[u32]) -> Result<(*mut u32, *mut u32, u32), SiftError> {
@@ -268,11 +265,8 @@ impl ScanUnit<'_> {
     ) -> Result<(), SiftError> {
         unsafe {
             let parent = i32::from((*(*self.src().schema).cols_ptr().add(col as usize)).parent);
-            let (idx, m) = match sel {
-                Some((bits, n, count)) => (self.sel_positions(bits, n, count)?, count),
-                None => (ptr::null(), self.cu().v.nrows),
-            };
-            let rows = (!idx.is_null()).then(|| opt_slice(idx, m as usize));
+            let rows = sel.map(|(bits, n, count)| self.sel_positions(bits, n, count)).transpose()?;
+            let m = rows.map_or(self.cu().v.nrows, |r| r.len() as u32);
             if let Some(rows) = rows
                 && parent >= 0
             {

@@ -162,8 +162,8 @@ pub struct ColSelCacheC {
     pub gen_id: u32,
     pub n: u32,
     pub count: u32,
-    pub bits: *mut u64,
-    pub idx: *mut u32,
+    pub bits: *const u64,
+    pub idx: *const u32,
 }
 /// The inline texts of a leaf as codes in a dictionary, of all rows or of those in `have`.
 #[repr(C)]

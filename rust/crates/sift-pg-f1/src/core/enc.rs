@@ -26,6 +26,12 @@ use sift_f1_store::chunk_enc::{
 use sift_host::SiftError;
 
 #[inline]
+pub fn selected_indices<'a>(bits: &[u64], out: &'a mut [u32]) -> &'a [u32] {
+    let written = sift_simd::bits::bits_to_idx(bits, 0, out);
+    &out[..written]
+}
+
+#[inline]
 fn zone_to_c(s: ChunkZoneSummary) -> SiftCZoneC {
     SiftCZoneC {
         nvals: s.nvals,
