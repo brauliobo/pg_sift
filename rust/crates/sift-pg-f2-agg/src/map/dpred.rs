@@ -312,7 +312,7 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
         for (k, p_ref) in preds.iter().enumerate() {
             let (col, op, nvals, vals) = (p_ref.col, p_ref.op, p_ref.nvals, p_ref.vals);
             let d = &cols[col as usize];
-            if d.parent >= 0 || d.lane != 0 || (!d.path.is_null() && (*d.path) != 0) || d.attno <= 0 {
+            if d.parent >= 0 || d.lane != 0 || !d.path_bytes().is_empty() || d.attno <= 0 {
                 continue;
             }
             let mut att = d.attno;

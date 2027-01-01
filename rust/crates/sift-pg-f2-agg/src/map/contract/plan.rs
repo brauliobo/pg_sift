@@ -170,7 +170,7 @@ unsafe fn schema_zone_const_col_ok(sr: &CSiftColSchema, leaf: c_int) -> bool {
             && d.lane == 0
             && d.lanes <= 1
             && (d.flags & SIFT_COLD_LOSSY) == 0
-            && (d.path_bytes().is_empty())
+            && (d.path.is_null() || *d.path == 0)
             && d.store == SIFT_COLS_INT
     }
 }
