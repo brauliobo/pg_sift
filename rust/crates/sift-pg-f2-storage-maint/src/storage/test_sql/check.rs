@@ -229,15 +229,9 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
         let keep = arg_bool(fcinfo, 2)?;
         let part = first_derived_part(rel.raw(), true)?;
         let part_ref = &*part;
-        let (nsec, secdir, header_blk, is_packed, pack_slot, secdir_off) = (
-            part_ref.hdr().nsec as usize,
-            part_ref.secdir_ptr(),
-            part_ref.header_blk,
-            part_ref.is_packed,
-            part_ref.pack_slot as usize,
-            part_ref.hdr().secdir_off as usize,
-        );
-        let secdir_s = sift_pg_base::guard::opt_slice(secdir, nsec);
+        let (header_blk, is_packed, pack_slot, secdir_off) =
+            (part_ref.header_blk, part_ref.is_packed, part_ref.pack_slot as usize, part_ref.hdr().secdir_off as usize);
+        let secdir_s = part_ref.secdir();
         let sec_idx = secdir_s.iter().position(|s| s.tag == SEC_DELVEC).ok_or_else(|| err_msg("missing SEC_DELVEC"))?;
         let sec = secdir_s[sec_idx];
         if (sec.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {

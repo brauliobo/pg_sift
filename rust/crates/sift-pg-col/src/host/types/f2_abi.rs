@@ -435,19 +435,13 @@ impl CSiftPart {
 
     #[inline]
     pub fn extlist_pages(&self) -> &[u32] {
-        let n = usize::try_from(self.nextlist_pages).unwrap_or(0);
-        unsafe { opt_slice(self.extlist_pages, n) }
+        unsafe { sift_pg_base::view::slice_i32(self.extlist_pages, self.nextlist_pages) }
     }
 
     #[inline]
     pub fn inline_payload(&self) -> Option<&[u8]> {
         (!self.inline_payload.is_null())
             .then(|| unsafe { opt_slice(self.inline_payload.cast::<u8>(), self.inline_len as usize) })
-    }
-
-    #[inline]
-    pub const fn secdir_ptr(&self) -> *mut CSecDirEntry {
-        self.secdir
     }
 
     #[inline]
@@ -666,8 +660,10 @@ impl CSiftF2PartPin {
             PinMetadata {
                 header,
                 granules: header.map_or(&[], |h| opt_slice(self.gdir, h.ngranules as usize)),
-                exceptions: self.exc_read.then(|| opt_slice(self.exc, self.nexc as usize)),
-                range_zones: self.range_zones_read.then(|| opt_slice(self.range_zones, self.nrange_zones as usize)),
+                exceptions: self.exc_read.then(|| sift_pg_base::view::slice_i32(self.exc, self.nexc)),
+                range_zones: self
+                    .range_zones_read
+                    .then(|| sift_pg_base::view::slice_i32(self.range_zones, self.nrange_zones)),
             }
         }
     }

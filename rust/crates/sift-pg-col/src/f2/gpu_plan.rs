@@ -388,9 +388,7 @@ pub(crate) unsafe fn plan_granules(
                 let nsp = sift_pg_base::guard::host_out(0, |output, eb| {
                     sift_r3_gpu_part_spans(q, pv.parts[pi].part.cast(), kp, plan_cx, &mut sp_ptr, output, eb)
                 })?;
-                if nsp > 0 && !sp_ptr.is_null() {
-                    pv.parts[pi].spans = sift_pg_base::guard::opt_slice(sp_ptr, nsp.max(0) as usize).to_vec();
-                }
+                pv.parts[pi].spans = sift_pg_base::view::slice_i32(sp_ptr, nsp).to_vec();
             }
             let part = &pv.parts[pi];
             let directory = sift_pg_base::guard::opt_slice(part.gdir, ng as usize);
