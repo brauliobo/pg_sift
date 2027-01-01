@@ -5,6 +5,7 @@ use crate::shred::abi::PayFn;
 pub(super) use crate::shred::abi::{SIFT_SHRED_MAP, SIFT_SHRED_SKIP};
 #[cfg(feature = "testing")]
 pub use crate::shred::jsonb_values::sift_r3_recheck_init_fmgr;
+pub(crate) use crate::shred::jsonb_values::sift_r3_recheck_numeric_int8;
 pub use crate::shred::jsonb_values::{
     SiftFlip7JsonbShredRowFillArgs, col_shred_create_try, sift_flip7_jsonb_desc_attr_info,
     sift_flip7_jsonb_doc_group_info, sift_flip7_jsonb_doc_group_key, sift_flip7_jsonb_doc_pay,
@@ -14,11 +15,10 @@ pub use crate::shred::jsonb_values::{
     sift_r3_arr_iter_end, sift_r3_arr_iter_next, sift_r3_int8_out, sift_r3_recheck_format_type,
     sift_r3_recheck_input_call_safe, sift_r3_recheck_json_null_cast_raises, sift_r3_recheck_save_error,
 };
-pub(crate) use crate::shred::jsonb_values::{sift_r3_recheck_numeric_int8, sift_r3_recheck_value_text};
 use crate::shred::pg::{CR3JsonbVal, JBV_BINARY, JBV_BOOL, JBV_NULL, JBV_NUMERIC, JBV_STRING};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 pub(super) use sift_col_api::shred_host_records::{
     JB_CMASK, JB_FARRAY, JB_FOBJECT, JB_FSCALAR, JENTRY_HAS_OFF, JENTRY_ISBOOL_FALSE, JENTRY_ISBOOL_TRUE,
     JENTRY_ISCONTAINER, JENTRY_ISNULL, JENTRY_ISNUMERIC, JENTRY_ISSTRING, JENTRY_OFFLENMASK, JENTRY_TYPEMASK,
@@ -100,13 +100,8 @@ impl<'a> JbNumeric<'a> {
         host_out(0.0f64, |o, eb| unsafe { sift_r3_numeric_float8(self.as_ptr(), o, eb) })
     }
 
-    pub(crate) fn to_pg_cstr(self) -> Result<*mut c_char, SiftError> {
-        // SAFETY: `self.0` is a valid detoasted PostgreSQL Numeric varlena.
-        host_out(ptr::null_mut(), |o, eb| unsafe { sift_r3_numeric_out(self.as_ptr(), o, eb) })
-    }
-
     pub(crate) fn with_text<R>(self, f: impl FnOnce(&[u8]) -> R) -> Result<R, SiftError> {
-        let raw = HostFree(self.to_pg_cstr()?);
+        let raw = HostFree(host_out(ptr::null_mut(), |o, eb| unsafe { sift_r3_numeric_out(self.as_ptr(), o, eb) })?);
         // SAFETY: `numeric_out` returns a NUL-terminated C string until `raw` drops.
         Ok(f(unsafe { sift_pg_base::cstr::cstr_bytes(raw.0) }))
     }
@@ -381,9 +376,6 @@ impl<'a> Iterator for JbArrayIter<'a> {
     }
 }
 
-pub unsafe fn sift_r3_memctx_reset(cx: *mut HostMemCtx) {
-    unsafe { sift_pg_base::pg::mcxt::pg_mcxt_reset(cx) };
-}
 pub unsafe fn sift_r3_shred_call_pay_fn(pay_fn: PayFn, ev: *const c_void) -> Result<(*const c_char, u32), SiftError> {
     sift_pg_base::pg::guard(|| {
         let mut len = 0u32;

@@ -9,7 +9,7 @@ use crate::leaves::values;
 use crate::shred::abi::{CSiftShred, CSiftShredLimits};
 use crate::shred::core::ShredKeyAction;
 use crate::shred::host::{
-    JbNumeric, JbVal, SIFT_COL_PRESENT_NONE, SIFT_COL_PRESENT_NULLABLE, SIFT_SHRED_MAP, SIFT_SHRED_RECHECK_BYTES,
+    JbNumeric, SIFT_COL_PRESENT_NONE, SIFT_COL_PRESENT_NULLABLE, SIFT_SHRED_MAP, SIFT_SHRED_RECHECK_BYTES,
     SIFT_SHRED_RECHECK_ELEMS, SIFT_SHRED_SKIP,
 };
 use crate::shred::pg::{CR3ArrElem, sift_rs_shred_array, sift_rs_shred_value_rc};
@@ -20,18 +20,9 @@ use core::ptr;
 use sift_abi::pg::JSONBOID;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::{host_out, opt_slice, write_opt};
+use sift_pg_base::guard::{opt_slice, write_opt};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{McxtOps, McxtRef, pg_try};
-
-pub(crate) fn sift_r3_recheck_value_text(v: JbVal<'_>) -> Result<*mut c_char, SiftError> {
-    let cr3 = v.to_cr3();
-    // SAFETY: `cr3` borrows validated slices inside a detoasted PG `Jsonb` for this call.
-    host_out(ptr::null_mut(), |o, eb| unsafe {
-        values::sift_cm_recheck_value_text(ptr::from_ref(&cr3).cast_mut().cast(), o, eb)
-    })
-    .map(|p| p.cast())
-}
 
 pub(crate) fn sift_r3_recheck_numeric_int8(num: JbNumeric<'_>) -> (i64, bool) {
     let (mut out, mut err_flag) = (0i64, false);
@@ -182,7 +173,7 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill(
         let Some(sh) = sh_p.as_mut() else {
             return Err(SiftError::invalid("null shredder"));
         };
-        let mut rc_opt = CSiftShredRecheck::from_raw_mut(rc);
+        let mut rc_opt = rc.as_mut();
         let has_rc = rc_opt.is_some();
         let n = natts.max(0) as usize;
         let (has_leaves_sl, isnull_sl, names_sl, is_array_sl, values_sl) = (

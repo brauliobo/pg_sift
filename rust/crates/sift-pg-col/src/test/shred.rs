@@ -229,7 +229,7 @@ pub unsafe fn sift_rs_test_shred_recheck(
         let mut owner = CSiftShred::create(spec, None, false)?;
         let sh = owner.in_place();
         let cur = sift_cpg_mcxt_current();
-        let rc = CSiftShredRecheck::create(cur, spec)?;
+        let rc = CSiftShredRecheck::create(&*cur, &*spec)?;
         rc.fill_col_modes(mode_byte);
         let rsi = crate::pg_prim::init_srf(fcinfo.as_ptr())?;
         rc.begin();
@@ -237,7 +237,7 @@ pub unsafe fn sift_rs_test_shred_recheck(
         sift_rs_shred_value_rc(sh, jb, Some(rc))?;
         sh.finish()?;
         let err_msg = rc.error_data().map(|ed| {
-            let mp = sift_cpg_errdata_msg(ed.cast_const());
+            let mp = sift_cpg_errdata_msg(ed);
             sift_pg_base::guard::cstr_or_empty(mp).to_owned()
         });
         let sp_ref = sh.spec();

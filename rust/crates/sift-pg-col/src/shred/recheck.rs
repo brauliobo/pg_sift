@@ -1,5 +1,3 @@
-#[cfg(feature = "testing")]
-use crate::c::sift_host_alloc;
 use crate::common::{SRC_JSONCAST, SRC_TEXTIO};
 use crate::host::types::CSiftShredSpec;
 use crate::shred::abi::{
@@ -10,19 +8,18 @@ use crate::shred::core::ShredTarget;
 #[cfg(feature = "testing")]
 use crate::shred::host::sift_r3_recheck_init_fmgr;
 use crate::shred::host::{
-    HostFree, JbNumeric, JbVal, sift_r3_memctx_reset, sift_r3_recheck_format_type, sift_r3_recheck_input_call_safe,
+    HostFree, JbNumeric, JbVal, sift_r3_recheck_format_type, sift_r3_recheck_input_call_safe,
     sift_r3_recheck_json_null_cast_raises, sift_r3_recheck_numeric_int8, sift_r3_recheck_save_error,
-    sift_r3_recheck_value_text,
 };
 use crate::views::ShredSpecView;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID};
-#[cfg(feature = "testing")]
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{host_out, opt_slice};
+#[cfg(feature = "testing")]
+use sift_pg_base::pg::{McxtOps, McxtRef};
 
 const SRG_RECORDSET: u8 = 1;
 const ERRCODE_INVALID_PARAM_TAG: c_int = 1;
@@ -30,7 +27,7 @@ const ERRCODE_NUMERIC_OUT_OF_RANGE_TAG: c_int = 2;
 
 /// C-ABI mirror of `SiftShredRecheck` in `src/col/shred/ffi.h`.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CSiftShredRecheck {
     spec: *const CSiftShredSpec,
     col: *mut u8,
@@ -60,42 +57,23 @@ fn format_type_string(to: u32) -> Result<String, SiftError> {
 }
 
 impl CSiftShredRecheck {
-    /// Exclusively borrows a [`CSiftShredRecheck`] from a nullable C pointer.
-    ///
-    /// # Safety
-    /// If non-null, `ptr` must point to a valid, initialized [`CSiftShredRecheck`] for `'a`.
-    #[inline]
-    pub unsafe fn from_raw_mut<'a>(ptr: *mut Self) -> Option<&'a mut Self> {
-        // SAFETY: caller upholds pointer validity and exclusivity.
-        unsafe { ptr.as_mut() }
-    }
-
     #[cfg(feature = "testing")]
-    pub unsafe fn create<'a>(mcxt: *mut HostMemCtx, spec: *const CSiftShredSpec) -> Result<&'a mut Self, SiftError> {
-        // SAFETY: caller guarantees `mcxt` and `spec` are valid for `'a`.
-        unsafe {
-            let mut eb = SiftErrBuf::default();
-            let rc_ptr =
-                sift_host_alloc(mcxt, ptr::null_mut(), core::mem::size_of::<Self>(), 8, true, &mut eb).cast::<Self>();
-            if rc_ptr.is_null() {
-                return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
-            }
-            let sp = &*spec;
-            let (ncols, ngroups) = (sp.ncols.max(1) as usize, sp.ngroups.max(1) as usize);
-            let col = sift_host_alloc(mcxt, ptr::null_mut(), ncols, 1, true, &mut eb).cast::<u8>();
-            if col.is_null() {
-                return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
-            }
-            let grp = sift_host_alloc(mcxt, ptr::null_mut(), ngroups, 1, true, &mut eb).cast::<u8>();
-            if grp.is_null() {
-                return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
-            }
-            let mut err_cx = ptr::null_mut();
-            let in_fns =
-                host_out(ptr::null_mut(), |output, eb| sift_r3_recheck_init_fmgr(mcxt, spec, &mut err_cx, output, eb))?;
-            *rc_ptr = Self { spec, col, grp, in_fns, err: ptr::null_mut(), poison_grp: 0, err_cx };
-            Ok(&mut *rc_ptr)
-        }
+    pub unsafe fn create<'a>(mcxt: McxtRef<'a>, spec: &'a CSiftShredSpec) -> Result<&'a mut Self, SiftError> {
+        let col = mcxt.alloc_zeroed_slice::<u8>(spec.ncols.max(1) as usize)?;
+        let grp = mcxt.alloc_zeroed_slice::<u8>(spec.ngroups.max(1) as usize)?;
+        let mut err_cx = ptr::null_mut();
+        let in_fns = host_out(ptr::null_mut(), |output, eb| unsafe {
+            sift_r3_recheck_init_fmgr(mcxt.as_ptr(), spec, &mut err_cx, output, eb)
+        })?;
+        mcxt.alloc(Self {
+            spec,
+            col: col.as_mut_ptr(),
+            grp: grp.as_mut_ptr(),
+            in_fns,
+            err: ptr::null_mut(),
+            poison_grp: 0,
+            err_cx,
+        })
     }
 
     #[cfg(feature = "testing")]
@@ -106,13 +84,13 @@ impl CSiftShredRecheck {
     }
 
     #[inline]
-    pub const fn error_data(&self) -> Option<*mut sift_abi::PgErrorData> {
-        if self.err.is_null() { None } else { Some(self.err) }
+    pub fn error_data(&self) -> Option<&sift_abi::PgErrorData> {
+        unsafe { self.err.as_ref() }
     }
 
     pub fn begin(&mut self) {
         // SAFETY: `self.err_cx` is owned by this recheck state.
-        unsafe { sift_r3_memctx_reset(self.err_cx) };
+        unsafe { sift_pg_base::pg::mcxt::pg_mcxt_reset(self.err_cx) };
         self.err = ptr::null_mut();
         self.poison_grp = -1;
     }
@@ -137,12 +115,6 @@ impl CSiftShredRecheck {
         unsafe { opt_slice(self.grp, ngroups) }.get(grp).copied().unwrap_or(0)
     }
 
-    fn keep_error(&mut self, edata: *mut sift_abi::PgErrorData) {
-        if self.err.is_null() {
-            self.err = edata;
-        }
-    }
-
     fn save_error(&mut self, code_tag: c_int, msg: &str) -> Result<(), SiftError> {
         let mut buf = Vec::with_capacity(msg.len() + 1);
         buf.extend_from_slice(msg.as_bytes());
@@ -151,15 +123,28 @@ impl CSiftShredRecheck {
         let edata = host_out(ptr::null_mut(), |output, eb| unsafe {
             sift_r3_recheck_save_error(self.err_cx, code_tag, buf.as_ptr().cast(), output, eb)
         })?;
-        self.keep_error(edata);
+        if self.err.is_null() {
+            self.err = edata;
+        }
         Ok(())
     }
 
-    fn convert(&mut self, sh: &mut CSiftShred, col: usize, text: *mut c_char) -> Result<bool, SiftError> {
+    fn convert(&mut self, sh: &mut CSiftShred, col: usize, value: JbVal<'_>) -> Result<bool, SiftError> {
         let (ty, grp) = {
             let cd = &self.spec().cols[col];
             (cd.ty, cd.group)
         };
+        let cr3 = value.to_cr3();
+        let text = host_out(ptr::null_mut(), |o, eb| unsafe {
+            crate::leaves::values::sift_cm_recheck_value_text(ptr::from_ref(&cr3).cast_mut().cast(), o, eb)
+        })?
+        .cast::<core::ffi::c_char>();
+        if is_textual(ty) && self.col_mode(col) == SRC_TEXTIO {
+            let text = HostFree(text);
+            let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(text.0) };
+            sh.with_any_length(|sh| sh.string(bytes))?;
+            return Ok(true);
+        }
         let (mut ok, mut ival, mut fval) = (false, 0i64, 0.0f64);
         // SAFETY: `self.in_fns` has `ncols` entries, `self.err_cx` is valid, and `text` is a `palloc`'d C string consumed by the callee.
         let edata = host_out(ptr::null_mut(), |output, eb| unsafe {
@@ -177,7 +162,9 @@ impl CSiftShredRecheck {
             )
         })?;
         if !ok {
-            self.keep_error(edata);
+            if self.err.is_null() {
+                self.err = edata;
+            }
             if grp >= 0 && self.grp_mode(grp as usize) == SRG_RECORDSET {
                 self.poison_grp = grp;
             }
@@ -211,8 +198,7 @@ impl CSiftShredRecheck {
 
     fn cast_number(&mut self, sh: &mut CSiftShred, col: usize, num: JbNumeric<'_>, to: u32) -> Result<bool, SiftError> {
         if to == FLOAT4OID || to == FLOAT8OID {
-            let text = num.to_pg_cstr()?;
-            return self.convert(sh, col, text);
+            return self.convert(sh, col, JbVal::Numeric(num));
         }
         let (i, err_flag) = sift_r3_recheck_numeric_int8(num);
         let out_of_range =
@@ -254,15 +240,7 @@ impl CSiftShredRecheck {
         if mode != SRC_TEXTIO || matches!(v, JbVal::Null) {
             return Ok(false);
         }
-        let text = sift_r3_recheck_value_text(v)?;
-        if !is_textual(ty) {
-            return self.convert(sh, col, text);
-        }
-        let text = HostFree(text);
-        // SAFETY: `text.0` is a valid NUL-terminated C string until `text` drops.
-        let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(text.0) };
-        sh.with_any_length(|sh| sh.string(bytes))?;
-        Ok(true)
+        self.convert(sh, col, v)
     }
 
     pub(crate) fn value(&mut self, sh: &mut CSiftShred, v: JbVal<'_>) -> Result<bool, SiftError> {
