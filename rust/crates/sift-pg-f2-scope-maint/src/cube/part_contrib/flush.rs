@@ -49,7 +49,7 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
                     "scope part contrib: failed to encode single-part L2 cube",
                 ));
             }
-            return sift_rs_f2a_pcw_add_bytes(&mut *w, dst_ord, pid, blob.as_ptr().cast(), blob.len() as u32);
+            return sift_rs_f2a_pcw_add_bytes(&mut *w, dst_ord, pid, blob.as_slice());
         }
         for i in span {
             let cube = dir.entry(i)?;
@@ -310,7 +310,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_flush_key(
         let excl = k.excl.as_mut().filter(|_| has_excl).map(|e| (&e.all, &mut e.months, None));
         sift_rs_f2a_pcontrib_encode(&k.l2_all, Some(&mut k.l2_months), None, excl, &mut buf)?;
         let blob = buf.as_slice();
-        sift_rs_f2a_pcw_add_bytes(&mut *pcw, k.ord, k.open_part_id, blob.as_ptr().cast(), blob.len() as u32)?;
+        sift_rs_f2a_pcw_add_bytes(&mut *pcw, k.ord, k.open_part_id, blob)?;
         drop(buf);
         sift_scube_free(&mut k.l2_all);
         scube_init_inner(&mut k.l2_all, shape)?;

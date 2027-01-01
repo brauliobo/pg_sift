@@ -286,8 +286,12 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                         if status.is_ok() {
                             for pc in sift_pg_base::guard::opt_slice(pl.patched_pcontrib, pl.npatched_pcontrib as usize)
                             {
-                                status =
-                                    sift_rs_f2a_pcw_add_bytes(&mut pat_pcw, pl.old_ord, pc.part_id, pc.bytes, pc.len);
+                                status = sift_rs_f2a_pcw_add_bytes(
+                                    &mut pat_pcw,
+                                    pl.old_ord,
+                                    pc.part_id,
+                                    sift_pg_base::guard::opt_slice(pc.bytes.cast(), pc.len as usize),
+                                );
                                 if !status.is_ok() {
                                     break;
                                 }

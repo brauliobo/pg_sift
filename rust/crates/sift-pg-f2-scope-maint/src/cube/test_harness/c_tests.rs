@@ -296,7 +296,11 @@ unsafe extern "C" fn sift_test_mpost_build(
         crate::cube::common::new_pool_budget(16 << 20, unsafe { sift_pg_base::pg::context(ptr::null_mut()) });
     unsafe {
         rs_void(|| {
-            sift_rs_f2a_mpost_init(&mut acc, sift_pg_base::pg::context(xact::current_context()), &mut budget)?;
+            sift_rs_f2a_mpost_init(
+                &mut acc,
+                sift_pg_base::pg::context(xact::current_context()),
+                core::ptr::NonNull::from(&mut budget),
+            )?;
             for note in sift_pg_base::guard::opt_slice(notes, nnotes as usize) {
                 sift_rs_f2a_mpost_note(&mut acc, note.part_id, note.member, note.granule)?;
             }

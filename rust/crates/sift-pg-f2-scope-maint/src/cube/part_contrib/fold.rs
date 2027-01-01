@@ -338,13 +338,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                                     "scope part contrib: failed to encode single-part L2 cube",
                                 ));
                             }
-                            sift_rs_f2a_pcw_add_bytes(
-                                &mut *pcw,
-                                dst_ord,
-                                it.part_id,
-                                blob.as_ptr().cast(),
-                                blob.len() as u32,
-                            )?;
+                            sift_rs_f2a_pcw_add_bytes(&mut *pcw, dst_ord, it.part_id, blob.as_slice())?;
                         }
                     }
                 }

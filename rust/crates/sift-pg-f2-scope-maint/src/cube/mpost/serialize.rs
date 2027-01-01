@@ -256,7 +256,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         let budget = if !ar.budget.is_null() { ar.budget } else { out_shared };
         let mut w: SiftMpostWriterC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mcxt = sift_host_current_mcxt();
-        sift_rs_f2a_mpost_mw_init(&mut w, sift_pg_base::pg::context(mcxt), out_limit, budget)?;
+        sift_rs_f2a_mpost_mw_init(&mut w, sift_pg_base::pg::context(mcxt), out_limit, core::ptr::NonNull::new(budget))?;
         let w = &mut w;
         w.use_v2 = use_v2;
         let mut grans: Vec<u32> = Vec::with_capacity(64);

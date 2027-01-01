@@ -40,7 +40,7 @@ impl crate::cube::pool::sort::SortRecord for SiftMpostRecC {
 pub unsafe fn sift_rs_f2a_mpost_init(
     a: &mut SiftMpostAccC,
     mcxt: &HostMemCtx,
-    budget: *mut SiftScopePoolBudgetC,
+    budget: core::ptr::NonNull<SiftScopePoolBudgetC>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let inline_cap = sift_f2a_scope_inline_pool_cap(SIFT_SCOPE_POOL_INLINE);
@@ -52,15 +52,13 @@ pub unsafe fn sift_rs_f2a_mpost_init(
         };
         ar.active = true;
         ar.mcxt = mcxt.as_ptr();
-        ar.budget = budget;
-        if !budget.is_null() {
-            let blim = (&*budget).limit;
-            if blim > 0 {
-                lim = lim.min(blim / (4 * rsz));
-            }
+        ar.budget = budget.as_ptr();
+        let blim = budget.as_ref().limit;
+        if blim > 0 {
+            lim = lim.min(blim / (4 * rsz));
         }
         let recs = &mut *ar.recs.as_mut_ptr().cast::<SiftScopeSortC>();
-        sift_scsort_init::<SiftMpostRecC>(recs, mcxt, crate::cube::pool::sort::sort_budget(budget.cast())?, true);
+        sift_scsort_init::<SiftMpostRecC>(recs, mcxt, budget, true);
         ar.rec_limit = lim.min(u64::from(recs.cap));
         Ok(())
     }
@@ -218,24 +216,17 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_rows(
     a: &mut SiftMpostAccC,
     part_id: u64,
     gidx: u32,
-    members: Option<&[i64]>,
-    member_null: *const u8,
-    n: u32,
+    members: &[i64],
+    nulls: Option<&[u8]>,
     h: &SiftScopeGranHeadC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let hr = &*h;
-        if !mpost_begin_granule(&mut *a, part_id, hr, n > 0 && !members.is_none()) {
+        let hr = h;
+        if !mpost_begin_granule(a, part_id, hr, !members.is_empty()) {
             return Ok(());
         }
-        let mut uniq = Vec::with_capacity(n as usize);
-        let members_s = members.unwrap_or_default();
-        for i in 0..(n as usize) {
-            let is_null = !member_null.is_null() && { sift_pg_base::guard::opt_slice(member_null, n as usize)[i] != 0 };
-            if !is_null {
-                uniq.push(members_s[i]);
-            }
-        }
+        let mut uniq: Vec<_> =
+            members.iter().enumerate().filter_map(|(i, &id)| nulls.is_none_or(|v| v[i] == 0).then_some(id)).collect();
         if uniq.is_empty() {
             return Ok(());
         }
@@ -325,7 +316,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_init(
     w: &mut SiftMpostWriterC,
     mcxt: &HostMemCtx,
     pool_limit: u64,
-    budget: *mut SiftScopePoolBudgetC,
+    budget: Option<core::ptr::NonNull<SiftScopePoolBudgetC>>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let wr = {
@@ -336,8 +327,8 @@ pub unsafe fn sift_rs_f2a_mpost_mw_init(
         let lim = if pool_limit > 0 { pool_limit } else { SIFT_SCOPE_POOL_INLINE };
         let data = &mut *wr.data.as_mut_ptr().cast::<SiftScopePoolC>();
         sift_scpool_init(data, mcxt, lim)?;
-        if !budget.is_null() {
-            sift_scpool_attach_budget(data, budget.cast());
+        if let Some(budget) = budget {
+            sift_scpool_attach_budget(data, budget.as_ptr());
         }
         Ok(())
     }

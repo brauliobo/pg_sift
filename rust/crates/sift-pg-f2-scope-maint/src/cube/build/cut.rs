@@ -252,9 +252,8 @@ pub(super) unsafe fn granule_cut(
                 &mut b.mpost,
                 b.cur_part_id,
                 gidx,
-                sift_pg_base::guard::some_slice(rows.member, (rows.n) as usize),
-                rows.member_null,
-                rows.n,
+                sift_pg_base::guard::opt_slice(rows.member, rows.n as usize),
+                sift_pg_base::guard::some_slice(rows.member_null, rows.n as usize),
                 h,
             )?;
         }

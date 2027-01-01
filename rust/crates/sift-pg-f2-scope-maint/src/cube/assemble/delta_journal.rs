@@ -161,7 +161,12 @@ pub(super) unsafe fn refresh_try_delta_journal(
                             !has_f && pl.npatched_pcontrib == 0,
                         )?;
                         for pc in sift_pg_base::guard::opt_slice(pl.patched_pcontrib, pl.npatched_pcontrib as usize) {
-                            sift_rs_f2a_pcw_add_bytes(delta_pcw, out_keys, pc.part_id, pc.bytes, pc.len)?;
+                            sift_rs_f2a_pcw_add_bytes(
+                                delta_pcw,
+                                out_keys,
+                                pc.part_id,
+                                sift_pg_base::guard::opt_slice(pc.bytes.cast(), pc.len as usize),
+                            )?;
                         }
                         if has_f {
                             let ford = sift_rs_f2a_scope_root_ordinal(fresh, &fbuf)?;

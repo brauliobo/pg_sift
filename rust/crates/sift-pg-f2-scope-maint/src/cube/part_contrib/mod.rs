@@ -30,7 +30,7 @@ use crate::f2::cube::pool::{
 };
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
@@ -313,14 +313,9 @@ pub unsafe fn sift_rs_f2a_pcw_add_bytes(
     w: &mut SiftPartContribWriterC,
     key_ord: u32,
     part_id: u64,
-    bytes: *const c_char,
-    len: u32,
+    bytes: &[u8],
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        append_contribution(w, key_ord, part_id, len, |pool, len| {
-            pool.append(sift_pg_base::guard::opt_slice(bytes.cast(), len as usize))
-        })
-    }
+    unsafe { append_contribution(w, key_ord, part_id, bytes.len() as u32, |pool, _| pool.append(bytes)) }
 }
 pub unsafe fn sift_rs_f2a_pcw_copy_section(
     w: &mut SiftPartContribWriterC,

@@ -190,7 +190,12 @@ pub(super) fn refresh_run_stream_assembly(
                                         pl.patched_pcontrib,
                                         pl.npatched_pcontrib as usize,
                                     ) {
-                                        sift_rs_f2a_pcw_add_bytes(&mut pcw, out_ord, pc.part_id, pc.bytes, pc.len)?;
+                                        sift_rs_f2a_pcw_add_bytes(
+                                            &mut pcw,
+                                            out_ord,
+                                            pc.part_id,
+                                            sift_pg_base::guard::opt_slice(pc.bytes.cast(), pc.len as usize),
+                                        )?;
                                     }
                                 }
                                 if has_f {
