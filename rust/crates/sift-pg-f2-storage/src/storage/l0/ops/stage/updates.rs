@@ -1,21 +1,16 @@
 use core::cell::Cell;
-use core::mem::size_of;
 
 use sift_abi::HostRel;
-use sift_abi::handles::SiftSpool;
 use sift_host::SiftError;
 use sift_host::engine_abi_types::CSiftSpoolPool;
 use sift_pg_base::pg::{PgMcxtGuard, guard};
-use sift_pg_core::sys::runtime::spool::{
-    sift_spool_close, sift_spool_pool, sift_spool_read, sift_spool_rewind, sift_spool_write,
-};
+use sift_pg_core::sys::runtime::spool::{RecordSpool, sift_spool_pool};
 use sift_pg_sys::pg;
 use sift_pg_table::types::CTxnStage;
 
 use crate::f2::storage::col_delta::host_fb::sift_cdi_restore_updates;
 use crate::f2::storage::l0::ops::pg::calls::work_mem_bytes;
 use crate::f2::storage::l0::ops::{CStageBy, SIFT_BOUND_TID_MAX, sift_r3_l0_phase_visit};
-use core::ptr;
 use sift_pg_table::types::StageUpdates;
 
 const UPDATE_UNCHANGED: u64 = SIFT_BOUND_TID_MAX + 1;
@@ -30,12 +25,12 @@ pub(super) fn reset_pool() {
 }
 
 /// A file for the addresses of a queue. All queues share a quarter of `work_mem`.
-fn new_spool() -> Result<*mut SiftSpool, SiftError> {
+fn new_spool() -> Result<RecordSpool<u64>, SiftError> {
     let pool = POOL.with(Cell::as_ptr);
     // SAFETY: the pool lives as long as the backend.
     Ok(guard(|| unsafe {
         (*pool).budget = (work_mem_bytes() / 4) as usize;
-        sift_spool_pool(pool)
+        RecordSpool::from_raw(sift_spool_pool(pool).cast())
     })?)
 }
 
@@ -43,21 +38,21 @@ fn new_spool() -> Result<*mut SiftSpool, SiftError> {
 ///
 /// # Safety
 /// `rows` is an open spool.
-unsafe fn write_tid(rows: *mut SiftSpool, tid: u64) -> Result<(), SiftError> {
+unsafe fn write_tid(rows: RecordSpool<u64>, tid: u64) -> Result<(), SiftError> {
     let owner = &raw mut pg::CurrentResourceOwner;
     // SAFETY: only this thread uses the current owner, which is as before afterwards, also after an error.
     unsafe {
         let before = owner.replace((&raw const pg::TopTransactionResourceOwner).read());
-        let written = guard(|| sift_spool_write(rows, (&raw const tid).cast(), size_of::<u64>()));
+        let written = rows.push(&tid);
         owner.write(before);
-        Ok(written?)
+        written
     }
 }
 
 /// Ends the queue that is read first.
 unsafe fn drop_last(updates: &mut Vec<StageUpdates>) {
-    if let Some(queue) = updates.pop().filter(|queue| !queue.spool.is_null()) {
-        unsafe { sift_spool_close(queue.spool) };
+    if let Some(rows) = updates.pop().and_then(|queue| queue.spool) {
+        unsafe { rows.close() };
     }
 }
 
@@ -75,13 +70,13 @@ pub unsafe fn take_update(st: &mut CTxnStage, want: Option<u64>) -> Result<Optio
         }
         let by = CStageBy { unchanged: q.first & UPDATE_UNCHANGED != 0, ..q.by };
         q.taken += 1;
-        if q.taken == q.count {
-            drop_last(updates);
-        } else {
+        if let Some(rows) = q.spool.filter(|_| q.taken < q.count) {
             if q.taken == 1 {
-                guard(|| sift_spool_rewind(q.spool))?;
+                rows.rewind()?;
             }
-            guard(|| sift_spool_read(q.spool, (&raw mut q.first).cast(), size_of::<u64>()))?;
+            q.first = rows.read()?;
+        } else {
+            drop_last(updates);
         }
         Ok(Some((tid, by)))
     }
@@ -95,14 +90,15 @@ pub unsafe fn sift_r3_stage_queue_update(st: &mut CTxnStage, tid: u64, by: CStag
         let _mcxt = PgMcxtGuard::switch(st.cx);
         let is_same = |q: &&mut StageUpdates| q.by.cid == by.cid && q.by.sub == by.sub && q.taken == 0;
         if let Some(q) = st.updates.last_mut().filter(is_same) {
-            if q.spool.is_null() {
-                q.spool = new_spool()?;
-            }
-            write_tid(q.spool, tid)?;
+            let rows = match q.spool {
+                Some(rows) => rows,
+                None => *q.spool.insert(new_spool()?),
+            };
+            write_tid(rows, tid)?;
             q.count += 1;
         } else {
             let by = CStageBy { provisional: false, ..by };
-            st.updates.push(StageUpdates { by, spool: ptr::null_mut(), first: tid, count: 1, taken: 0 });
+            st.updates.push(StageUpdates { by, spool: None, first: tid, count: 1, taken: 0 });
             st.sub_max = st.sub_max.max(by.sub);
         }
         Ok(())

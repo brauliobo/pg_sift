@@ -75,8 +75,7 @@ pub type StageHoldsFn = unsafe extern "C" fn(*const crate::types::CSiftColDeltaS
 #[derive(Debug)]
 pub struct StageUpdates {
     pub by: CStageBy,
-    /// The file of the addresses after the first; null without any.
-    pub spool: *mut sift_abi::handles::SiftSpool,
+    pub spool: Option<sift_pg_core::sys::runtime::spool::RecordSpool<u64>>,
     pub first: u64,
     pub count: u64,
     pub taken: u64,

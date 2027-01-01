@@ -520,7 +520,10 @@ fn spool_write_try(sp: &mut CSiftSpool<'_>, src: &[u8]) -> Result<(), SiftError>
     Ok(())
 }
 pub unsafe extern "C" fn sift_spool_write(sp: *mut SiftSpool, data: *const u8, len: usize) {
-    unsafe { raise_if_err(spool_write_try(&mut *sp.cast(), sift_pg_base::guard::opt_slice(data, len))) };
+    unsafe {
+        let spool = sift_pg_base::view::require_mut(sp.cast(), "spool");
+        raise_if_err(spool.and_then(|s| spool_write_try(s, sift_pg_base::guard::opt_slice(data, len))));
+    }
 }
 pub unsafe extern "C" fn sift_spool_rewind(sp: *mut SiftSpool) {
     unsafe { raise_if_err(spool_rewind_try(&mut *sp.cast())) };
