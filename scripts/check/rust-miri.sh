@@ -18,6 +18,7 @@ targets=(keytab_pack_filter plan_support alloc relopts format_api par_path_cost_
 	dim_lookup_plan slot_math path_shred_tests sbbf table_engines cost_tests row_state scope_plan_ops_behavior)
 for test in rust/crates/sift-pg-base/tests/*.rs; do
 	test=${test##*/}; test=${test%.rs}
+	[[ $test != dlist ]] || continue
 	# handles writes through a zero-size opaque UnsafeCell reference, which Tree Borrows allows and Stacked Borrows rejects
 	[[ ${1:-} == stacked && $test == handles ]] || targets+=("$test")
 done
@@ -43,3 +44,5 @@ scripts/build/rust-queue.sh run cargo +nightly miri test --manifest-path rust/Ca
 	echo "Fix the invalid access or aliasing at its source. Keep strict provenance and both borrow models enabled." >&2
 	exit 1
 }
+scripts/build/rust-queue.sh run cargo +nightly miri test --manifest-path rust/Cargo.toml --locked -j4 \
+	-p sift-pg-base --features host-pg --test dlist

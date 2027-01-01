@@ -1,3 +1,5 @@
+#![cfg(feature = "host-pg")]
+
 #[path = "common/no_server.rs"]
 mod no_server;
 
