@@ -68,7 +68,7 @@ pub unsafe fn sift_agg_preagg_scope_bind(
         if dim < 0 {
             return false;
         }
-        let unit = sift_f2_agg_unit_weights(weights.cast());
+        let unit = sift_f2_agg_unit_weights(weights);
         (*out).mode = if unit { SIFT_PSCOPE_MEMBERSHIP } else { SIFT_PSCOPE_MULTIPLICITY };
         (*out).scope_dim = dim;
         (*out).weights = weights;

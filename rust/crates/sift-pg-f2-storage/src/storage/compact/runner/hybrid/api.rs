@@ -316,7 +316,8 @@ unsafe fn interleave_side<'a>(
                 sift_pg_base::guard::copy_opt(tix_src, (&raw mut og.tix).cast::<u8>(), 24);
                 og.key_lo[..kb].copy_from_slice(&it.lo[..kb]);
                 og.key_hi[..kb].copy_from_slice(&it.hi[..kb]);
-                let store = hybrid_remap_store_policy(true, (crate::host::bindings().crt.sift_mem_used)(hx.mem), hx.mem.budget);
+                let store =
+                    hybrid_remap_store_policy(true, (crate::host::bindings().crt.sift_mem_used)(hx.mem), hx.mem.budget);
                 let mut tmp_rec: *mut c_char = ptr::null_mut();
                 let rec_out = match store {
                     HybridRemapStore::CacheInMem => &raw mut og.rec,
