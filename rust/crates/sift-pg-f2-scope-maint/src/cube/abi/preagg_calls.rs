@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_f2a_emit_end_section(
 pub(crate) unsafe fn sift_f2a_monthmap_buckets(
     meta: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
-    out: *mut SiftScopeMonthBucketC,
+    out: &mut [SiftScopeMonthBucketC],
     nmonths: u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut got = 0u32;
@@ -168,7 +168,7 @@ pub(crate) unsafe fn sift_f2a_topk_read(
     src: *const c_char,
     n: u32,
     wide: bool,
-    out: *mut SiftScopeNewestC,
+    out: &mut [SiftScopeNewestC],
 ) -> Result<(), sift_host::SiftError> {
     unsafe { crate::f2::cube::topk::sift_topk_read(src, n, wide, out) };
     Ok(())
@@ -202,8 +202,8 @@ pub(crate) unsafe fn sift_f2a_v3_excl_days_cubes(
     key_ord: u32,
     lo_day: i32,
     hi_day: i32,
-    day: *mut SiftScopeCubeAccC,
-    has: *mut bool,
+    day: &mut [SiftScopeCubeAccC],
+    has: &mut [bool],
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

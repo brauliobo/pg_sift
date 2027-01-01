@@ -42,7 +42,7 @@ pub(super) unsafe fn put_ring_as(
                 sift_f2a_scope_topk_get_ring(&*rec.from, &rec.root, r, e.as_mut_ptr(), &mut n)?;
             } else {
                 let start = sift_f2a_ring_start(&rec.root, r, rec.topk_wide);
-                sift_f2a_topk_read(rec.topk.add(start as usize), n, rec.topk_wide, e.as_mut_ptr())?;
+                sift_f2a_topk_read(rec.topk.add(start as usize), n, rec.topk_wide, &mut e[..n as usize])?;
             }
             let h = SiftTopKHeapC {
                 n,
@@ -118,7 +118,7 @@ unsafe fn write_block_vec(
 }
 pub unsafe fn sift_rs_f2a_scope_topk_write(
     out: &mut dyn ScopeOut,
-    recs: *mut SiftKeyRecC,
+    recs: &mut [SiftKeyRecC],
     nrecs: u32,
     nrings: u32,
     wide: bool,
@@ -126,7 +126,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
     unsafe {
         let n = nrecs.div_ceil(SIFT_SCOPE_KEY_BLOCK);
         let start = out.len();
-        let rec_sl = if nrecs == 0 { &mut [][..] } else { sift_pg_base::guard::opt_slice_mut(recs, nrecs as usize) };
+        let rec_sl = if nrecs == 0 { &mut [][..] } else { &mut recs[..nrecs as usize] };
         let mut block = Vec::new();
         if n <= 1 {
             write_block_vec(&mut block, 0, rec_sl, nrings, wide)?;

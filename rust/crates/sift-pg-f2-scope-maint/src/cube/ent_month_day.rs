@@ -236,7 +236,7 @@ fn em_dm_day_bit(h: &mut EmSlotHdrC, day: i32) -> Option<u32> {
     h.day_mask |= bit;
     Some(bit)
 }
-pub unsafe fn sift_em_dm_add_row(h: &mut EmSlotHdrC, dm: *mut u32, sh: &SiftScopeShapeC, valid: *const bool, ts: i64) {
+pub unsafe fn sift_em_dm_add_row(h: &mut EmSlotHdrC, dm: *mut u32, sh: &SiftScopeShapeC, valid: &[bool], ts: i64) {
     unsafe {
         let (hr, shr) = (h, &*sh);
         if hr.k.month_id == SIFT_SCOPE_NO_MONTH || !sift_day_time_ok(ts) {
@@ -246,7 +246,7 @@ pub unsafe fn sift_em_dm_add_row(h: &mut EmSlotHdrC, dm: *mut u32, sh: &SiftScop
         let Some(dbit) = em_dm_day_bit(hr, sift_scope_day_of(ts)) else {
             return;
         };
-        let valid_s = sift_pg_base::guard::opt_slice(valid, usize::from(shr.nmeas));
+        let valid_s = sift_pg_base::guard::opt_slice(valid.as_ptr(), usize::from(shr.nmeas));
         let dm_s = sift_pg_base::guard::opt_slice_mut(dm, usize::from(shr.nmeas));
         for m in 0..usize::from(shr.nmeas) {
             if valid_s[m] {

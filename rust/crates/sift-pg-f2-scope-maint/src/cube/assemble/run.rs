@@ -56,7 +56,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                 dead[sid] = true;
             }
         }
-        let swap = sift_scope_slice_swaps(snap.plans, snap.nplans, nl0);
+        let swap = sift_scope_slice_swaps(sift_pg_base::guard::opt_slice(snap.plans, (snap.nplans) as usize), nl0);
         let mut base = nl0;
         if snap.new_l0_slices == 0 {
             while base > 0 && dead[(base - 1) as usize] {

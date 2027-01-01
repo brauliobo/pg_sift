@@ -93,12 +93,11 @@ unsafe fn em_collect_section_ents(sec: Section<'_>, out: &mut Vec<i64>) -> Resul
 }
 pub unsafe fn sift_rs_f2a_refresh_job_changed(
     job: &mut crate::cube::abi::RustRefreshJob,
-    dirty: *const SiftScopeDirtyC,
-    ndirty: u32,
+    dirty: &[SiftScopeDirtyC],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut v: Vec<i64> = Vec::new();
-        for dr in opt_slice(dirty, ndirty as usize) {
+        for dr in dirty {
             if dr.nmembers > 0 && !dr.members.is_null() {
                 v.extend_from_slice(sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize));
             }
@@ -303,7 +302,16 @@ unsafe fn em_mark_affected_granules(
                     if g < snap.all_lo && bit_test(&live_bits, g) {
                         if !snap.part_ids.is_null() && snap.ndirty_part_ids > 0 {
                             let pid = sift_scope_part_id_in(snap.parts, snap.base_order, snap.part_ids, snap.nparts, g);
-                            if pid != 0 && !sift_u64_in_sorted(snap.dirty_part_ids, snap.ndirty_part_ids, pid) {
+                            if pid != 0
+                                && !sift_u64_in_sorted(
+                                    sift_pg_base::guard::opt_slice(
+                                        snap.dirty_part_ids,
+                                        (snap.ndirty_part_ids) as usize,
+                                    ),
+                                    snap.ndirty_part_ids,
+                                    pid,
+                                )
+                            {
                                 return Ok(false);
                             }
                         }

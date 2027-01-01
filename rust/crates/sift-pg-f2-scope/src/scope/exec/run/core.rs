@@ -209,9 +209,7 @@ pub fn meta_topk_in_reach_impl(meta: &SiftScopeMetaC, keys: &[i64], hi: i64, wan
         }
         let mut bk = vec![SiftScopeMonthBucketC::default(); nb as usize];
         let mut got_nb = 0u32;
-        unsafe {
-            crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_buckets(meta, &rr, bk.as_mut_ptr(), nb, &mut got_nb)
-        }?;
+        unsafe { crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_buckets(meta, &rr, &mut bk, nb, &mut got_nb) }?;
         let mut rows_above = 0u64;
         for b in &bk[..(got_nb as usize)] {
             if b.month_id < hi_month {

@@ -197,7 +197,7 @@ pub unsafe fn sift_rs_f2a_scope_monthmap_ngranules(
 pub(super) unsafe fn monthmap_buckets_inner(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
-    out: *mut SiftScopeMonthBucketC,
+    out: &mut [SiftScopeMonthBucketC],
     max: u32,
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
@@ -206,14 +206,19 @@ pub(super) unsafe fn monthmap_buckets_inner(
             if n > 0 {
                 let monthmap_sec = m.monthmap.get();
                 let off = sift_f2a_monthmap_offset(m, r) + size_of::<SiftScopeMonthMapHeaderC>() as u64;
-                monthmap_sec.read_slice(off, sift_pg_base::guard::opt_slice_mut(out, n as usize))?;
+                monthmap_sec.read_slice(off, &mut out[..n as usize])?;
             }
             return Ok(n);
         }
         let mo = monthmap_implicit_months(m, r)?;
         let n = (mo.len() as u32).min(max);
         for (i, &mid) in mo[..n as usize].iter().enumerate() {
-            out.add(i).write(SiftScopeMonthBucketC { month_id: mid, flags: SIFT_MMAP_LIST16, count: 1, data_off: 0 });
+            out.as_mut_ptr().add(i).write(SiftScopeMonthBucketC {
+                month_id: mid,
+                flags: SIFT_MMAP_LIST16,
+                count: 1,
+                data_off: 0,
+            });
         }
         Ok(n)
     }
@@ -221,7 +226,7 @@ pub(super) unsafe fn monthmap_buckets_inner(
 pub unsafe fn sift_rs_f2a_scope_monthmap_buckets(
     m: &crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
-    out: *mut SiftScopeMonthBucketC,
+    out: &mut [SiftScopeMonthBucketC],
     max: u32,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {

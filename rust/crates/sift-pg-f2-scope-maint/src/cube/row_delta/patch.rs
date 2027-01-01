@@ -446,12 +446,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
     pm: *const SiftScopePairMapC,
     d: *const SiftScopeDirtyC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    hits: *const u32,
-    nhits: u32,
+    hits: &[u32],
     p: *mut SiftCubeKeyPlanC,
     job: *mut crate::cube::abi::RustRefreshJob,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
+    let nhits = hits.len() as u32;
     unsafe {
         *ok_out = false;
         if d.is_null() || nhits == 0 || src.is_null() {
@@ -495,7 +495,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
                 sub_granules,
             };
             let (l1_first, l1_count) = ((&*pr.old).l1_first, (&*pr.old).l1_count);
-            let hits_s = sift_pg_base::guard::opt_slice(hits, nhits as usize);
+            let hits_s = hits;
             let gone = sift_dset_gone_dirty(d);
             if run_l1_patch_loop(
                 job,
@@ -546,16 +546,12 @@ pub unsafe fn sift_scope_free_taken(p: &mut SiftCubeKeyPlanC) {
         pfree(pr.taken);
     }
 }
-pub unsafe fn sift_scope_slice_swaps(
-    plans: *const SiftCubeKeyPlanC,
-    nplans: u32,
-    nl0: u32,
-) -> *mut *const SiftSliceSwapC {
+pub unsafe fn sift_scope_slice_swaps(plans: &[SiftCubeKeyPlanC], nl0: u32) -> *mut *const SiftSliceSwapC {
     unsafe {
         sift_f2a_phase_visit_row_delta(10);
         let swap =
             palloc((nl0 as usize).max(1) * size_of::<*const SiftSliceSwapC>(), true).cast::<*const SiftSliceSwapC>();
-        for pl in sift_pg_base::guard::opt_slice(plans, nplans as usize) {
+        for pl in plans {
             let slices = pl.slices.cast::<SiftSliceSwapC>();
             for i in 0..(pl.nslices as usize) {
                 let s = slices.add(i);

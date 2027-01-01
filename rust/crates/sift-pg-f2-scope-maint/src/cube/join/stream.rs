@@ -153,7 +153,7 @@ unsafe fn coalesce_run(
                 crate::f2::cube::build_end::coalesce::encode_coalesced_l1(
                     &mut blk,
                     &mut out.node,
-                    refs.as_ptr(),
+                    &refs,
                     nrefs,
                     mode,
                     cmembers,
@@ -187,9 +187,9 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
     st: *mut SiftEmitStreamState,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     key: i64,
-    src_ptr: *const SiftJoinSrcC,
+    src_ptr: &[SiftJoinSrcC],
     nsrc: u32,
-    depth: *const u32,
+    depth: &[u32],
     nrings: u32,
     wide: bool,
     coalesce_nodes: bool,
@@ -212,7 +212,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             &mut spec_legacy_f2,
         );
         let l1_meas = (spec_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
-        let src = if nsrc == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(src_ptr, nsrc as usize) };
+        let src = if nsrc == 0 { &[][..] } else { &src_ptr[..nsrc as usize] };
         let mut cap = 1usize;
         for s in src {
             if !s.root.is_null() {
@@ -297,7 +297,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         if l1_meas && clean_part_local_meta.is_none() {
             status = sift_rs_f2a_join_merge_l2_sources(
                 spec,
-                src_ptr,
+                &src_ptr[..nsrc as usize],
                 nsrc,
                 &mut all,
                 &raw mut months,
@@ -496,7 +496,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 });
             }
             if status.is_ok() {
-                status = join_rings(src, nrings, depth, wide, rec);
+                status = join_rings(src, nrings, depth.as_ptr(), wide, rec);
             }
             if status.is_ok() {
                 status = join_monthmap(src, &ns, mo_r.n, rec);

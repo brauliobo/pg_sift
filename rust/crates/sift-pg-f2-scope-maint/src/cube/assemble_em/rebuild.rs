@@ -220,7 +220,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
             }
             if !repair_all {
                 let pid = sift_pg_base::guard::opt_slice(snap.part_ids, snap.nparts as usize)[p];
-                if pid == 0 || !sift_u64_in_sorted(snap.dirty_part_ids, snap.ndirty_part_ids, pid) {
+                if pid == 0
+                    || !sift_u64_in_sorted(
+                        sift_pg_base::guard::opt_slice(snap.dirty_part_ids, (snap.ndirty_part_ids) as usize),
+                        snap.ndirty_part_ids,
+                        pid,
+                    )
+                {
                     continue;
                 }
             }

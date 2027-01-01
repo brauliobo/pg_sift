@@ -66,7 +66,7 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
         let mut bk = vec![SiftScopeMonthBucketC::default(); (nm as usize).max(1)];
         if nm > 0 {
             let mut got = 0u32;
-            let st = sift_rs_f2a_scope_monthmap_buckets(m, &*r, bk.as_mut_ptr(), nm, &mut got);
+            let st = sift_rs_f2a_scope_monthmap_buckets(m, &*r, &mut bk, nm, &mut got);
             if !st.is_ok() {
                 pfree(excl_m);
                 return st;

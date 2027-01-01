@@ -339,7 +339,7 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
     old: &SiftScopeMetaC,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
-    parts: *const SiftScopePartMapEntryC,
+    parts: &[SiftScopePartMapEntryC],
     part_ids: *const u64,
     part_phys_first: *const u32,
     nparts: u32,
@@ -353,7 +353,7 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
         }
         let mut moves = Vec::with_capacity(nparts as usize);
         let mut cur = 0u32;
-        for &pe in sift_pg_base::guard::opt_slice(parts, nparts as usize) {
+        for &pe in parts {
             if pe.part_gen == 0 {
                 continue;
             }
@@ -373,7 +373,7 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
         let mut b = ptr::null_mut();
         { crate::f2::cube::build::sift_rs_f2a_scope_build_begin(&bs, use_pm, &mut b) }?;
         { crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(&mut *b, old) }?;
-        for (i, &pe) in { sift_pg_base::guard::opt_slice(parts, nparts as usize) }.iter().enumerate() {
+        for (i, &pe) in { parts }.iter().enumerate() {
             if pe.part_gen == 0 {
                 continue;
             }

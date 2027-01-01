@@ -25,27 +25,27 @@ pub unsafe fn sift_rs_f2a_idix_rebuild(
         *ht = new_ht;
         *cap = c as u32;
         for i in 0..n {
-            sift_idix_note(new_ht, c as u32, base, stride, i);
+            sift_idix_note(sift_pg_base::guard::opt_slice_mut(new_ht, (c as u32) as usize), c as u32, base, stride, i);
         }
         Ok(())
     }
 }
-pub unsafe fn sift_idix_note(ht: *mut u32, cap: u32, base: *const u8, stride: usize, slot: u32) {
+pub unsafe fn sift_idix_note(ht: &mut [u32], cap: u32, base: *const u8, stride: usize, slot: u32) {
     unsafe {
         let id = core::ptr::read_unaligned(base.byte_add((slot as usize) * stride).cast::<i32>());
         let mask = cap - 1;
         let mut at = id_hash(id) & mask;
-        let ht = sift_pg_base::guard::opt_slice_mut(ht, cap as usize);
+        let ht = &mut *ht;
         while ht[at as usize] != 0 {
             at = (at + 1) & mask;
         }
         ht[at as usize] = slot + 1;
     }
 }
-pub unsafe fn sift_idix_find(ht: *const u32, cap: u32, base: *const u8, stride: usize, id: i32) -> i32 {
+pub unsafe fn sift_idix_find(ht: &[u32], cap: u32, base: *const u8, stride: usize, id: i32) -> i32 {
     let mask = cap - 1;
     let mut at = id_hash(id) & mask;
-    let ht = unsafe { sift_pg_base::guard::opt_slice(ht, cap as usize) };
+    let ht = ht;
     loop {
         let slot = ht[at as usize];
         if slot == 0 {
@@ -74,7 +74,7 @@ pub unsafe fn sift_scube_shape_dim_note(
     nk: u32,
     rr: &SiftScopeRowsC,
     row: u32,
-    valid: *const bool,
+    valid: &[bool],
     bin_cut: *const [f64; 2],
 ) {
     unsafe {
@@ -89,7 +89,7 @@ pub unsafe fn sift_scube_shape_dim_note(
         *cnt = u64::wrapping_add(*cnt, 1);
         for m in 0..u32::from(sr.nmeas) {
             let mi = m as usize;
-            if !sift_pg_base::guard::opt_slice(valid, sr.nmeas as usize)[mi] {
+            if !sift_pg_base::guard::opt_slice(valid.as_ptr(), sr.nmeas as usize)[mi] {
                 continue;
             }
             let (v, g) = (
@@ -149,7 +149,7 @@ pub unsafe fn sift_rs_f2a_scube_dim_add_row(
     dims: *mut SiftScopeDimC,
     r: *const SiftScopeRowsC,
     row: u32,
-    valid: *const bool,
+    valid: &[bool],
     bin_cut: *const [f64; 2],
     bytes_io: *mut usize,
 ) -> Result<(), sift_host::SiftError> {

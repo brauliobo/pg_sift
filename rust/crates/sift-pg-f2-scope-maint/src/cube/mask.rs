@@ -25,7 +25,7 @@ unsafe fn mark_months(
         sift_f2a_monthmap_ngranules(m, r, &mut cap)?;
         let mut buckets = vec![SiftScopeMonthBucketC::default(); nmonths as usize];
         let mut ords = vec![0u32; cap as usize];
-        sift_f2a_monthmap_buckets(m, r, buckets.as_mut_ptr(), nmonths)?;
+        sift_f2a_monthmap_buckets(m, r, &mut buckets, nmonths)?;
         let (lo, hi) = span.month_bounds(buckets[0].month_id, buckets[(nmonths - 1) as usize].month_id);
         for b in &buckets {
             if b.month_id < lo {

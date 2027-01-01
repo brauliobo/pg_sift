@@ -24,12 +24,20 @@ pub unsafe fn sift_rs_f2a_v3_days_cubes_mask(
     lo_day: i32,
     hi_day: i32,
     meas_mask: SiftMeasMaskC,
-    day: *mut SiftScopeCubeAccC,
-    has: *mut bool,
+    day: &mut [SiftScopeCubeAccC],
+    has: &mut [bool],
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *ok_out = v3_days_scan(m, key_ord, excl_mode, lo_day, hi_day, meas_mask, DayTarget::Days(day, has))?;
+        *ok_out = v3_days_scan(
+            m,
+            key_ord,
+            excl_mode,
+            lo_day,
+            hi_day,
+            meas_mask,
+            DayTarget::Days(day.as_mut_ptr(), has.as_mut_ptr()),
+        )?;
         Ok(())
     }
 }
@@ -41,8 +49,8 @@ pub unsafe fn sift_rs_f2a_v3_days_cubes_need(
     hi_day: i32,
     has_need: bool,
     need: crate::scope::store::hot_cache::CSiftScopeNeedMask,
-    day: *mut SiftScopeCubeAccC,
-    has: *mut bool,
+    day: &mut [SiftScopeCubeAccC],
+    has: &mut [bool],
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -61,8 +69,8 @@ pub unsafe fn sift_rs_f2a_v3_days_cubes(
     excl_mode: bool,
     lo_day: i32,
     hi_day: i32,
-    day: *mut SiftScopeCubeAccC,
-    has: *mut bool,
+    day: &mut [SiftScopeCubeAccC],
+    has: &mut [bool],
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

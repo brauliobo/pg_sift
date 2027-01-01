@@ -156,7 +156,7 @@ pub unsafe fn sift_f2a_merge_spec_info(
     source_out: &mut *const c_void,
     schema_hash_out: &mut u64,
     meta_epoch_out: &mut u64,
-    stamps_out: *mut u64,
+    stamps_out: &mut [u64],
     absorbed_out: &mut *const SiftScopeAbsorbedC,
     nrows_out: &mut u64,
     legacy_f2_out: &mut bool,
@@ -182,7 +182,7 @@ pub unsafe fn sift_f2a_merge_spec_info(
         *source_out = sp.source.cast();
         *schema_hash_out = sp.schema_hash;
         *meta_epoch_out = sp.meta_epoch;
-        sift_pg_base::guard::copy_opt(sp.stamps_u32.as_ptr().cast::<u8>(), stamps_out.cast::<u8>(), 72);
+        sift_pg_base::guard::copy_opt(sp.stamps_u32.as_ptr().cast::<u8>(), stamps_out.as_mut_ptr().cast::<u8>(), 72);
         *absorbed_out = sp.absorbed;
         *nrows_out = sp.nrows;
         *legacy_f2_out = sp.legacy_f2;

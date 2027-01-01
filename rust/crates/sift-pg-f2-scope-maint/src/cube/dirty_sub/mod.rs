@@ -183,12 +183,11 @@ unsafe fn add_leaves(
     mo: *mut SiftScopeMonthTableC,
     day: *mut SiftScopeDayTableC,
     l1_sh: SiftScopeShapeC,
-    adds: *const SiftKeySubStateC,
-    n: u32,
+    adds: &[SiftKeySubStateC],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_dirty_sub(0);
-        for ag in sift_pg_base::guard::opt_slice(adds, n as usize) {
+        for ag in adds {
             sift_rs_f2a_scube_merge_leaves(&mut *all, &ag.all)?;
             if !mo.is_null() {
                 let mor = &mut *mo;

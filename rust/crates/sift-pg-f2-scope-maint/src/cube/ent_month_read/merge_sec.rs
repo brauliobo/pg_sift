@@ -19,7 +19,7 @@ unsafe fn advance_secheap(heap: &mut Vec<usize>, cur: &mut [EmSecCur<'_>], idx: 
 
 pub unsafe fn sift_rs_f2a_em_split(
     job: *const c_void,
-    cuts: *mut i64,
+    cuts: &mut [i64],
     np: u32,
     n_out: &mut u32,
 ) -> Result<(), SiftError> {
@@ -57,9 +57,9 @@ pub unsafe fn sift_rs_f2a_em_split(
         for i in 0..np {
             let at = u64::from(i) * u64::from(hdr.nentries) / u64::from(np);
             let e: SiftScopeEntityMonthEntryC = largest.read(hdr.entries_off + at * esz)?;
-            let dup = n > 0 && sift_pg_base::guard::opt_slice(cuts, n as usize)[n as usize - 1] == e.entity_id;
+            let dup = n > 0 && cuts[..n as usize][n as usize - 1] == e.entity_id;
             if !dup {
-                cuts.add(n as usize).write(e.entity_id);
+                cuts.as_mut_ptr().add(n as usize).write(e.entity_id);
                 n += 1;
             }
         }

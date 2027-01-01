@@ -311,7 +311,7 @@ unsafe fn topn_collect_key(
                     req,
                     false,
                     sc.entity(),
-                    rows.as_mut_ptr(),
+                    &mut rows,
                     &mut from_ring,
                     tac_ptr,
                     &mut got,

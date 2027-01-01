@@ -106,9 +106,9 @@ fn put_month_granules(d: &mut StringInfoDataC, m: &SiftScopeMetaC, r: &SiftScope
         let mut ords = vec![0u32; nref.max(1) as usize];
         let mut g = Vec::<u64>::new();
         let _ = sift_scope_key_refs(m, r, refs.as_mut_ptr());
-        let got_nb = if nb == 0 { 0 } else { sift_scope_monthmap_buckets(m, r, bk.as_mut_ptr(), nb) };
+        let got_nb = if nb == 0 { 0 } else { sift_scope_monthmap_buckets(m, r, &mut bk, nb) };
         for i in 0..got_nb as usize {
-            let ng = sift_scope_monthmap_bucket_granules(m, r, &bk[i], ords.as_mut_ptr(), nref);
+            let ng = sift_scope_monthmap_bucket_granules(m, r, &bk[i], &mut ords, nref);
             for j in 0..ng as usize {
                 let ord = ords[j];
                 if ord < nref {
@@ -179,7 +179,7 @@ fn put_key_digest(d: &mut StringInfoDataC, m: &SiftScopeMetaC, k: u32) {
         for ring in 0..u32::from(m.ntopk_rings) {
             let mut e: [SiftScopeNewestC; 64] = sift_pg_base::zero::FromZeros::new_zeroed();
             let n = if sift_scope_ring_present(&*core::ptr::from_ref(m), &*r, ring) {
-                sift_scope_topk_get_ring(m, r, ring, e.as_mut_ptr())
+                sift_scope_topk_get_ring(m, r, ring, &mut e)
             } else {
                 0
             };
@@ -356,7 +356,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
             );
         }
         let mut ring_buf: [SiftScopeNewestC; 64] = sift_pg_base::zero::FromZeros::new_zeroed();
-        let topk_got = sift_scope_topk_get(&meta, &*root, ring_buf.as_mut_ptr());
+        let topk_got = sift_scope_topk_get(&meta, &*root, &mut ring_buf);
         let leaf0 = &*cube.leaf;
         let mm = &*(&raw const meta.map_meas).cast::<crate::scope::store::cfg::structs::CScopeMapMeasures>();
         let map_n = mm.n;
@@ -457,7 +457,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                             6,
                             true,
                             entity,
-                            buf.as_mut_ptr(),
+                            &mut buf[..],
                             &mut from_ring,
                             ptr::null_mut(),
                         )

@@ -188,7 +188,7 @@ unsafe fn granules_hit(
     parts: *const SiftScopePartMapEntryC,
     part_ids: *const u64,
     nparts: u32,
-    dirty: *const SiftScopeDirtyC,
+    dirty: &[SiftScopeDirtyC],
     ndirty: u32,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     coded: bool,
@@ -200,7 +200,7 @@ unsafe fn granules_hit(
             old
         };
         let mut all: Vec<MemberKey> = Vec::new();
-        for (k, dr) in opt_slice(dirty, ndirty as usize).iter().enumerate() {
+        for (k, dr) in dirty.iter().enumerate() {
             let members_s = sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize);
             for i in 0..(dr.nmembers as usize) {
                 all.push(MemberKey { member: members_s[i], k: k as u32 });
@@ -324,7 +324,7 @@ unsafe fn granules_hit(
 }
 unsafe fn held_granules_hit(
     spec_held: *const SiftScopeRowHitsC,
-    dirty: *const SiftScopeDirtyC,
+    dirty: &[SiftScopeDirtyC],
     ndirty: u32,
     below: u32,
     hits: &mut [Vec<u32>],
@@ -427,18 +427,8 @@ unsafe fn plan_dirty_key(
                 }
                 if nheld == 0 {
                     let mut patched = false;
-                    let st = sift_rs_f2a_scope_patch_membership(
-                        &*key_old,
-                        spec,
-                        pm,
-                        d,
-                        src,
-                        hits.as_ptr(),
-                        hits.len() as u32,
-                        p,
-                        job,
-                        &mut patched,
-                    );
+                    let st =
+                        sift_rs_f2a_scope_patch_membership(&*key_old, spec, pm, d, src, hits, p, job, &mut patched);
                     if !st.is_ok() || patched {
                         return st;
                     }

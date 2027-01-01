@@ -87,7 +87,7 @@ pub(crate) unsafe fn dim_note_row(
     dim_idx: u32,
     rr: &SiftScopeRowsC,
     row: u32,
-    valid: *const bool,
+    valid: &[bool],
     bin_cut: *const [f64; 2],
 ) -> Result<(), SiftError> {
     unsafe {
@@ -173,7 +173,7 @@ pub unsafe fn sift_rs_f2a_scube_add_row(
         let shape = ar.shape;
         for i in 0..ndall {
             let d_ptr = dim_at_mut(ar, i);
-            dim_note_row(&shape, d_ptr, i, rr, row, valid.as_ptr(), bin_cut)?;
+            dim_note_row(&shape, d_ptr, i, rr, row, &valid, bin_cut)?;
         }
         sift_dset_filter_cube_row(ar, rr, row)?;
         ar.row_count += 1;

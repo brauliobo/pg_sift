@@ -162,7 +162,7 @@ unsafe fn merge_excl_into(
 
 pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
-    src: *const SiftJoinSrcC,
+    src: &[SiftJoinSrcC],
     nsrc: u32,
     all: &mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
@@ -173,7 +173,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
         sift_f2a_phase_visit_join_coal(4);
         let (mut shape, mut flags) = (SiftScopeShapeC::default(), 0u32);
         sift_f2a_spec_join_info(spec, &mut shape, &mut flags);
-        let src_s = sift_pg_base::guard::opt_slice(src, nsrc as usize);
+        let src_s = src;
         for s in 0..(nsrc as usize) {
             let sr = &src_s[s];
             if sr.root.is_null() {

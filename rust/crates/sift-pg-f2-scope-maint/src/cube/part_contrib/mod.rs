@@ -177,12 +177,12 @@ pub unsafe fn sift_rs_f2a_scope_node_part_id(
         sift_rs_f2a_scope_granule_part_id(m, refs[0].global_granule_idx, out)
     }
 }
-pub unsafe fn sift_u64_in_sorted(v: *const u64, n: u32, x: u64) -> bool {
+pub fn sift_u64_in_sorted(v: &[u64], n: u32, x: u64) -> bool {
     sift_f2a_phase_visit_pcontrib(2);
-    if v.is_null() || n == 0 {
+    if v.is_empty() || n == 0 {
         return false;
     }
-    let s = unsafe { sift_pg_base::guard::opt_slice(v, n as usize) };
+    let s = v;
     s.binary_search(&x).is_ok()
 }
 #[unsafe(no_mangle)]

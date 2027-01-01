@@ -225,7 +225,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
             sift_rs_f2a_scope_merge_key_range(
                 &*job,
                 slice_base,
-                plan.depth.as_ptr(),
+                &plan.depth,
                 plan.nrings,
                 wide,
                 0,
@@ -253,7 +253,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
             } else {
                 ptr::null_mut()
             };
-            let name = format_shard_name(ctx.prefix, idx);
+            let name = format_shard_name(sift_pg_base::cstr::opt_c_str(ctx.prefix), idx);
             let mut hr = MaybeUninit::<CSiftHandoffReader>::zeroed();
             let sres = (|| -> Result<(), sift_host::SiftError> {
                 sift_f2a_handoff_reader_open(hr.as_mut_ptr(), slot_shm, slen, ctx.fs, name.as_ptr().cast::<c_char>())?;
@@ -386,7 +386,7 @@ pub unsafe fn sift_rs_f2a_par_stitch_members(
             } else {
                 ptr::null_mut()
             };
-            let name = format_shard_name(ctx.prefix, idx);
+            let name = format_shard_name(sift_pg_base::cstr::opt_c_str(ctx.prefix), idx);
             let mut hr = MaybeUninit::<CSiftHandoffReader>::zeroed();
             let sres =
                 sift_f2a_handoff_reader_open(hr.as_mut_ptr(), slot_shm, slen, ctx.fs, name.as_ptr().cast::<c_char>())

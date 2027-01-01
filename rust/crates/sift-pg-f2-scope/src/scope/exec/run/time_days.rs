@@ -69,8 +69,8 @@ unsafe fn read_days_cubes_pair(
                     hi,
                     q.has_need,
                     q.need,
-                    day[off..].as_mut_ptr(),
-                    has[off..].as_mut_ptr(),
+                    &mut day[off..],
+                    &mut has[off..],
                     &mut ok,
                 )?;
             } else if excl {
@@ -79,8 +79,8 @@ unsafe fn read_days_cubes_pair(
                     key_ord,
                     lo,
                     hi,
-                    day[off..].as_mut_ptr(),
-                    has[off..].as_mut_ptr(),
+                    &mut day[off..],
+                    &mut has[off..],
                     &mut ok,
                 )?;
             } else {

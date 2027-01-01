@@ -191,7 +191,7 @@ unsafe fn finish_part_swap_job(
                 u64::from(npass)
             };
             if crate::f2::cube::part_contrib::sift_refresh_all_parts_dirty(&*job) {
-                status = sift_f2a_refresh_rebuild_cost(&*spec, keys.as_ptr(), nkeys, cost_granules, live, &mut rebuild);
+                status = sift_f2a_refresh_rebuild_cost(&*spec, keys, nkeys, cost_granules, live, &mut rebuild);
             }
             if status.is_ok() {
                 if rebuild {
@@ -199,7 +199,7 @@ unsafe fn finish_part_swap_job(
                         old,
                         &*spec,
                         pm,
-                        snap.parts,
+                        sift_pg_base::guard::opt_slice(snap.parts, (snap.nparts) as usize),
                         snap.part_ids,
                         snap.part_phys_first,
                         snap.nparts,
@@ -219,7 +219,7 @@ unsafe fn finish_part_swap_job(
                             old,
                             &*spec,
                             pm,
-                            snap.parts,
+                            sift_pg_base::guard::opt_slice(snap.parts, (snap.nparts) as usize),
                             snap.part_ids,
                             snap.part_phys_first,
                             snap.nparts,
@@ -413,7 +413,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
             snap.parts,
             snap.part_ids,
             oldr.hdr.nparts,
-            dirty,
+            sift_pg_base::guard::opt_slice(dirty, ndirty as usize),
             ndirty,
             src,
             (sinfo.flags & SIFT_SMETA_CODED_MEM) != 0,
@@ -421,8 +421,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
         );
         let (mut held, mut held_off) = (ptr::null_mut(), ptr::null_mut());
         if status.is_ok() {
-            status =
-                held_granules_hit(sinfo.held.cast(), dirty, ndirty, snap.all_lo, &mut hits, &mut held, &mut held_off);
+            status = held_granules_hit(
+                sinfo.held.cast(),
+                sift_pg_base::guard::opt_slice(dirty, ndirty as usize),
+                ndirty,
+                snap.all_lo,
+                &mut hits,
+                &mut held,
+                &mut held_off,
+            );
         }
         let mut touched = Vec::new();
         if status.is_ok() {
@@ -522,7 +529,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_combined(
         pfree(held);
         pfree(held_off);
         if status.is_ok() {
-            status = sift_rs_f2a_refresh_job_changed(&mut *job, dirty, ndirty);
+            status = sift_rs_f2a_refresh_job_changed(&mut *job, sift_pg_base::guard::opt_slice(dirty, ndirty as usize));
         }
         if status.is_ok() {
             status = finish_part_swap_job(job, old, spec, pm, &*swap, plans, &keys, src, stats);

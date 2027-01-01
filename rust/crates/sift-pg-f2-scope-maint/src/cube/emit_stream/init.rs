@@ -119,10 +119,9 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
             pool.borrow_source = source;
         }
         drop(_mcxt);
-        let res =
-            sift_rs_f2a_emit_l0_section(out, s.dir.as_mut_ptr(), &mut s.nsec, em, &mut s.l0_off64).and_then(|()| {
-                sift_rs_f2a_emit_begin_section(out, s.dir.as_mut_ptr(), &mut s.nsec, SEC_SCOPE_L1, &mut s.l1_start)
-            });
+        let res = sift_rs_f2a_emit_l0_section(out, &mut s.dir, &mut s.nsec, em, &mut s.l0_off64).and_then(|()| {
+            sift_rs_f2a_emit_begin_section(out, s.dir.as_mut_ptr(), &mut s.nsec, SEC_SCOPE_L1, &mut s.l1_start)
+        });
         if let Err(e) = res {
             stream_close(raw);
             return Err(e);

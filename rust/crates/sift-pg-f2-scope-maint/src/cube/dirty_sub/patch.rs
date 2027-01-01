@@ -190,9 +190,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     dirty_mask: u64,
-    grans: *const SiftKeySubStateC,
-    ngrans: u32,
-    adds: *const SiftKeySubStateC,
+    grans: &[SiftKeySubStateC],
+    adds: Option<&[SiftKeySubStateC]>,
     ref_overrides: *const SiftScopeGranRefC,
     l1_sh: SiftScopeShapeC,
     has_time: bool,
@@ -256,14 +255,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
                 }
             }
         }
-        if !adds.is_null() {
+        if !adds.is_none() {
             add_leaves(
                 &mut g.nd_all,
                 if has_time { &mut g.nd_mo } else { ptr::null_mut() },
                 if has_time { &mut g.nd_day } else { ptr::null_mut() },
                 l1_sh,
-                adds,
-                ngrans,
+                adds.unwrap_or_default(),
             )?;
         }
         let mut loss_all = SiftScopeSubLossC::default();
@@ -284,7 +282,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
             sub_cube_proj(dst.0, src.0, loss.0, true)?;
             Ok(!has_time || sub_time_tables((dst.1, src.1, loss.1), (dst.2, src.2, loss.2), widened)?)
         };
-        for gg in opt_slice(grans, ngrans as usize) {
+        for gg in grans {
             let live_ok = sub_pair(
                 (&mut g.nd_all, &mut g.nd_mo, &mut g.nd_day),
                 (&gg.all, &gg.months, &gg.days),

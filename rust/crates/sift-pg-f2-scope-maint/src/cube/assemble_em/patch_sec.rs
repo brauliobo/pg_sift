@@ -71,7 +71,7 @@ unsafe fn sec_key_bound(
 }
 pub(super) unsafe fn patch_desc_section(
     out: &mut dyn ScopeOut,
-    dir: *mut SiftScopeSecEntryC,
+    dir: &mut [SiftScopeSecEntryC],
     nsec: &mut u32,
     tag: u16,
     old_sec: Section<'_>,
@@ -92,7 +92,7 @@ pub(super) unsafe fn patch_desc_section(
             ));
         }
         let mut s = 0u64;
-        sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut s)?;
+        sift_rs_f2a_emit_begin_section(out, dir.as_mut_ptr(), nsec, tag, &mut s)?;
         let (mut delta, mut pool) = (0u64, 0u64);
         emit_concat_pool(out, s, old_sec, old_pool, pat_sec, pat_pool, &mut delta, &mut pool)?;
         let rsz = u64::from(rec_size);
@@ -139,7 +139,7 @@ pub(super) unsafe fn patch_desc_section(
         }
         stream_old_recs(&mut *out, cur, old_nrec.saturating_sub(cur), &mut new_nrec)?;
         crate::f2::cube::common::write_sec_footer(out, new_nrec, 0, pool)?;
-        sift_emit_end_section(out, dir, nsec, s);
+        sift_emit_end_section(out, dir.as_mut_ptr(), nsec, s);
         Ok(())
     }
 }
@@ -158,7 +158,7 @@ fn patch_copy_rec<T: Record>(
 #[inline]
 pub(super) unsafe fn begin_concat_sec(
     out: &mut dyn ScopeOut,
-    dir: *mut SiftScopeSecEntryC,
+    dir: &mut [SiftScopeSecEntryC],
     nsec: &mut u32,
     tag: u16,
     a: Section<'_>,
@@ -170,7 +170,7 @@ pub(super) unsafe fn begin_concat_sec(
     pool_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, start_out)?;
+        sift_rs_f2a_emit_begin_section(out, dir.as_mut_ptr(), nsec, tag, start_out)?;
         emit_concat_pool(out, *start_out, a, a_len, b, b_len, delta_out, pool_out)
     }
 }

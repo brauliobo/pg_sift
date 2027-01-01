@@ -219,18 +219,18 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_rows(
     a: &mut SiftMpostAccC,
     part_id: u64,
     gidx: u32,
-    members: *const i64,
+    members: Option<&[i64]>,
     member_null: *const u8,
     n: u32,
     h: &SiftScopeGranHeadC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let hr = &*h;
-        if !mpost_begin_granule(&mut *a, part_id, hr, n > 0 && !members.is_null()) {
+        if !mpost_begin_granule(&mut *a, part_id, hr, n > 0 && !members.is_none()) {
             return Ok(());
         }
         let mut uniq = Vec::with_capacity(n as usize);
-        let members_s = sift_pg_base::guard::opt_slice(members, n as usize);
+        let members_s = members.unwrap_or_default();
         for i in 0..(n as usize) {
             let is_null = !member_null.is_null() && { sift_pg_base::guard::opt_slice(member_null, n as usize)[i] != 0 };
             if !is_null {
@@ -343,7 +343,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_init(
 pub(crate) unsafe fn mw_push_block_inner(
     w: &mut SiftMpostWriterC,
     first_member: i64,
-    bytes: *const u8,
+    bytes: &[u8],
     len: u32,
     nmem: u16,
 ) -> Result<(), sift_host::SiftError> {
@@ -352,7 +352,7 @@ pub(crate) unsafe fn mw_push_block_inner(
         let data_off = (*(w.data.as_ptr()).cast::<crate::cube::abi::SiftScopePoolC>()).len;
         if len > 0 {
             (*w.data.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>())
-                .append(sift_pg_base::guard::opt_slice(bytes.cast(), (u64::from(len)) as usize))?;
+                .append(sift_pg_base::guard::opt_slice(bytes.as_ptr().cast(), (u64::from(len)) as usize))?;
         }
         crate::f2::cube::pg_vec_push(
             &mut w.blocks,

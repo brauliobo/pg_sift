@@ -128,10 +128,9 @@ fn em_too_sparse(a: &SiftEntityMonthAccC) -> bool {
         return false;
     }
     let lim = f64::from(a.max_entries) + f64::from(a.max_entries / 4);
-    unsafe {
-        sift_em_hll_estimate(a.hll.as_ptr()) > lim
-            || (!a.drop_part_id && sift_em_hll_estimate(a.global_hll.as_ptr()) > lim)
-    }
+
+    sift_em_hll_estimate(&a.hll[..EM_HLL_M]) > lim
+        || (!a.drop_part_id && sift_em_hll_estimate(&a.global_hll[..EM_HLL_M]) > lim)
 }
 #[inline]
 pub(crate) fn em_slot_at(a: &SiftEntityMonthAccC, idx: u32) -> *mut c_char {
@@ -321,7 +320,7 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
                 em_slot_dims(ar, slot_dim_slot(h)),
                 r,
                 row,
-                valid.as_ptr(),
+                &valid,
                 if ar.has_cut { ar.bin_cut.as_ptr() } else { ptr::null() },
                 &mut ar.dim_bytes,
             );
@@ -333,7 +332,7 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
         if has_t {
             let ts = sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[ri];
             em_time_add(h, ts, ts, 1, 1, 1);
-            sift_em_dm_add_row(&mut *h, em_slot_dmasks(ar, slot), &sh, valid.as_ptr(), ts);
+            sift_em_dm_add_row(&mut *h, em_slot_dmasks(ar, slot), &sh, &valid, ts);
         } else {
             h.set_day_unknown(true);
         }

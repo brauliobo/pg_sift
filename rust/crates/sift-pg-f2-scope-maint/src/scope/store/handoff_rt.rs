@@ -412,7 +412,7 @@ unsafe fn rewrite_topk_section(
             owned_bufs.push(copy);
         }
         status?;
-        let sec_flags = sift_rs_f2a_scope_topk_write(sw, recs.as_mut_ptr(), nk as u32, nrg, wn)?;
+        let sec_flags = sift_rs_f2a_scope_topk_write(sw, &mut recs, nk as u32, nrg, wn)?;
         *flags_out = sec_flags as u16;
         for k in 0..nk {
             roots[k].topk_off = recs[k].root.topk_off;

@@ -264,8 +264,8 @@ pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
     key_ord: u32,
     lo_day: i32,
     hi_day: i32,
-    day: *mut SiftScopeCubeAccC,
-    has: *mut bool,
+    day: &mut [SiftScopeCubeAccC],
+    has: &mut [bool],
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -282,7 +282,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
             key_ord,
             lo_day,
             hi_day,
-            DayDestination::cubes(lo_day, hi_day, day, has),
+            DayDestination::cubes(lo_day, hi_day, day.as_mut_ptr(), has.as_mut_ptr()),
             ok_out,
         )
     }

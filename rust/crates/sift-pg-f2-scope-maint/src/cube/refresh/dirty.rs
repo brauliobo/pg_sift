@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
                 parts,
                 part_ids,
                 np,
-                dirty,
+                sift_pg_base::guard::opt_slice(dirty, ndirty as usize),
                 ndirty,
                 src,
                 (sinfo.flags & SIFT_SMETA_CODED_MEM) != 0,
@@ -95,7 +95,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         if status.is_ok() {
             status = held_granules_hit(
                 sinfo.held.cast(),
-                dirty,
+                sift_pg_base::guard::opt_slice(dirty, ndirty as usize),
                 ndirty,
                 oldr.hdr.total_granules as u32,
                 &mut hits,
@@ -165,7 +165,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
                 ptr::null(),
                 0,
             );
-            status = sift_rs_f2a_refresh_job_changed(&mut *job, dirty, ndirty);
+            status = sift_rs_f2a_refresh_job_changed(&mut *job, sift_pg_base::guard::opt_slice(dirty, ndirty as usize));
         }
         if status.is_ok() {
             status = sift_rs_f2a_refresh_run(job, src, stats);
@@ -372,7 +372,7 @@ pub(super) unsafe fn prepare_part_swap(
                 old,
                 &*spec,
                 pm,
-                parts,
+                sift_pg_base::guard::opt_slice(parts, nparts as usize),
                 part_ids,
                 part_phys_first,
                 nparts,

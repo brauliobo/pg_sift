@@ -150,8 +150,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
 pub unsafe fn sift_rs_f2a_sbld_fold_members(
     b: &mut crate::cube::abi::RustScopeBuild,
     rows: *const SiftScopeRowsC,
-    runs: *const SiftMemberRunC,
-    nruns: u32,
+    runs: &[SiftMemberRunC],
     nuniq: u32,
     out: &mut *mut SiftMemberFoldC,
 ) -> Result<(), sift_host::SiftError> {
@@ -177,7 +176,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
             palloc_in(sift_pg_base::pg::context(fold_cx), size_of::<SiftMemberFoldC>() * (nuniq as usize), true)
                 .cast::<SiftMemberFoldC>();
         let mut status: Result<(), sift_host::SiftError> = Ok(());
-        for rn in sift_pg_base::guard::opt_slice(runs, nruns as usize) {
+        for rn in runs {
             let mf = &mut sift_pg_base::guard::opt_slice_mut(folds, nuniq as usize)[rn.uid as usize];
             let is_excl = rn.excl != 0;
             let (all, mo, dy) = if is_excl {
@@ -283,7 +282,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
             *rid = start + (j as u32);
         }
         if sbld_l1_meas_only(&sp) {
-            sift_rs_f2a_sbld_cut_excl_l1_meas(b, k, &*rows, rids.as_ptr(), len)?;
+            sift_rs_f2a_sbld_cut_excl_l1_meas(b, k, &*rows, &rids, len)?;
         } else {
             let l1e = &mut *(&*k).l1_excl;
             sift_rs_f2a_scube_add_rows(&mut l1e.all, rows, rids.as_ptr(), len, sp.bin_cut_ptr)?;
@@ -311,7 +310,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_l1_meas(
     b: *const crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
     rows: &SiftScopeRowsC,
-    sel: *const u32,
+    sel: &[u32],
     nsel: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -325,14 +324,14 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_l1_meas(
         let k = &*k;
         let (l2e, l1e) = (k.excl, k.l1_excl);
         let l2e = &mut *l2e;
-        sift_rs_f2a_scube_add_rows(&mut l2e.all, rows, sel, nsel, sp.bin_cut_ptr)?;
+        sift_rs_f2a_scube_add_rows(&mut l2e.all, rows, sel.as_ptr(), nsel, sp.bin_cut_ptr)?;
         let l1e = &mut *l1e;
-        sift_rs_f2a_scube_add_rows(&mut l1e.all, rows, sel, nsel, sp.bin_cut_ptr)?;
+        sift_rs_f2a_scube_add_rows(&mut l1e.all, rows, sel.as_ptr(), nsel, sp.bin_cut_ptr)?;
         if sp.time_leaf >= 0 {
-            sift_rs_f2a_smonth_add_rows(&mut l2e.months, sh, rows, sel, nsel, sp.bin_cut_ptr)?;
-            sift_rs_f2a_sday_add_rows(&mut l1e.days, l1_sh, &*rows, sel, nsel, sp.bin_cut_ptr)?;
+            sift_rs_f2a_smonth_add_rows(&mut l2e.months, sh, rows, sel.as_ptr(), nsel, sp.bin_cut_ptr)?;
+            sift_rs_f2a_sday_add_rows(&mut l1e.days, l1_sh, &*rows, sel.as_ptr(), nsel, sp.bin_cut_ptr)?;
             if !rr.time.is_null() {
-                for &er in sift_pg_base::guard::opt_slice(sel, nsel as usize) {
+                for &er in &sel[..nsel as usize] {
                     if (rr.time_null.is_null()
                         || sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[er as usize] == 0)
                         && !sift_day_time_ok(sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[er as usize])

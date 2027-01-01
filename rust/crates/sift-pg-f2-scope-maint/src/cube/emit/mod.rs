@@ -31,7 +31,7 @@ use crate::f2::cube::route_parts::{
 use crate::f2::cube::topk::sift_hdr_rings;
 use crate::f2::cube::wire::{put_var, wire_zig};
 use crate::f2::cube::{align8_u64, pfree};
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -96,13 +96,13 @@ pub(crate) fn shift_u32_checked(off: u32, delta: i64, what: &str) -> Result<u32,
     Ok(v as u32)
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub unsafe fn sift_rs_f2a_scope_shift_u32(
+pub fn sift_rs_f2a_scope_shift_u32(
     off: u32,
     delta: i64,
-    what: *const c_char,
+    what: Option<&core::ffi::CStr>,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let w = if what.is_null() { "scope" } else { unsafe { CStr::from_ptr(what) }.to_str().unwrap_or("scope") };
+    let w = if what.is_none() { "scope" } else { what.unwrap_or_default().to_str().unwrap_or("scope") };
     match shift_u32_checked(off, delta, w) {
         Ok(v) => {
             *out = v;

@@ -58,13 +58,12 @@ unsafe fn write_hdr_and_pair<H: Record, A: Record, B: Record>(
     hdr: &H,
     a: *const A,
     n_a: u64,
-    b: *const B,
-    n_b: u64,
+    b: &[B],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         out.put(hdr)?;
         out.put_all(opt_slice(a, n_a as usize))?;
-        out.put_all(opt_slice(b, n_b as usize))
+        out.put_all(b)
     }
 }
 unsafe fn read_deltas(
@@ -201,7 +200,13 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_write(
     unsafe {
         let ar = &*a;
         let h = SiftScopeAbsorbedHdrC { magic: SIFT_SCOPE_ABSORBED_MAGIC, nentries: ar.nentries, nrows: ar.nrows };
-        write_hdr_and_pair(&mut *out, &h, ar.ent, u64::from(ar.nentries), ar.rows, ar.nrows)?;
+        write_hdr_and_pair(
+            &mut *out,
+            &h,
+            ar.ent,
+            u64::from(ar.nentries),
+            sift_pg_base::guard::opt_slice(ar.rows, (ar.nrows) as usize),
+        )?;
         let st = out.pad();
         if !st.is_ok() || ar.seen == 0 {
             return st;
@@ -212,7 +217,13 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_write(
             seen: ar.seen,
             ncells: ar.ncells,
         };
-        write_hdr_and_pair(&mut *out, &dh, ar.deltas, u64::from(ar.ndeltas), ar.cells, ar.ncells)
+        write_hdr_and_pair(
+            &mut *out,
+            &dh,
+            ar.deltas,
+            u64::from(ar.ndeltas),
+            sift_pg_base::guard::opt_slice(ar.cells, (ar.ncells) as usize),
+        )
     }
 }
 pub(crate) unsafe fn sift_scope_absorbed_rows(
@@ -257,7 +268,7 @@ pub(crate) unsafe fn sift_scope_absorbed_add(
     a: *mut SiftScopeAbsorbedC,
     part_gen: u64,
     granule: u32,
-    rows: *const u16,
+    rows: &[u16],
     n: u32,
 ) {
     if a.is_null() {
@@ -281,7 +292,7 @@ pub(crate) unsafe fn sift_scope_absorbed_add(
             (0, ar.nrows)
         };
         let old_rows = opt_slice(ar.rows.add(at as usize), had as usize);
-        let add_rows = opt_slice(rows, n as usize);
+        let add_rows = rows;
         let merged = merge_sorted_u16_rows(old_rows, add_rows);
         let new_nrows = ar.nrows + u64::from(n);
         ar.rows = repalloc_or_alloc(ar.rows.cast(), (new_nrows as usize) * size_of::<u16>()).cast::<u16>();
@@ -351,9 +362,9 @@ pub unsafe fn sift_scope_absorbed_delta(a: *const SiftScopeAbsorbedC, part_gen: 
 pub(crate) unsafe fn sift_scope_absorbed_set_cells(
     a: *mut SiftScopeAbsorbedC,
     part_gen: u64,
-    cells: *const SiftScopeAbsorbedCellC,
-    n: u64,
+    cells: &[SiftScopeAbsorbedCellC],
 ) {
+    let n = cells.len() as u64;
     if a.is_null() {
         return;
     }
@@ -371,7 +382,7 @@ pub(crate) unsafe fn sift_scope_absorbed_set_cells(
         } else {
             (0, ar.ncells)
         };
-        let digest = absorbed_cells_digest(opt_slice(cells, n as usize));
+        let digest = absorbed_cells_digest(cells);
         if n > had {
             let new_cap = (ar.ncells + n - had) as usize;
             ar.cells = repalloc_or_alloc(ar.cells.cast(), new_cap * size_of::<SiftScopeAbsorbedCellC>())
@@ -382,7 +393,7 @@ pub(crate) unsafe fn sift_scope_absorbed_set_cells(
             ptr::copy(ar.cells.add((at + had) as usize), ar.cells.add((at + n) as usize), tail);
         }
         if n > 0 {
-            sift_pg_base::guard::copy_opt(cells, ar.cells.add(at as usize), n as usize);
+            sift_pg_base::guard::copy_opt(cells.as_ptr(), ar.cells.add(at as usize), n as usize);
         }
         ar.ncells = ar.ncells - had + n;
         if have && n == 0 {

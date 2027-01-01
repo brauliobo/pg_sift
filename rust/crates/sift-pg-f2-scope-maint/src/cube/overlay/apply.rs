@@ -191,7 +191,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
     key: i64,
     q: *const SiftScopeQueryNeedsC,
     e: ScopeEntity<'_>,
-    changed: *const i64,
+    changed: &[i64],
     nchanged: u32,
     span: SiftScopeSpanC,
     acc: *mut SiftScopeCubeAccC,
@@ -204,7 +204,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
             return Ok(0);
         }
         let mut own = Vec::with_capacity(nchanged as usize);
-        for &mem in sift_pg_base::guard::opt_slice(changed, nchanged.max(0) as usize) {
+        for &mem in changed {
             if e.owns(mem, key)? {
                 own.push(mem);
             }

@@ -148,7 +148,7 @@ unsafe fn coalesce_end_run<'a>(
             encode_coalesced_l1(
                 &mut blk,
                 d,
-                refs.as_ptr(),
+                &refs,
                 nrefs,
                 mode,
                 cmembers,
@@ -184,7 +184,7 @@ unsafe fn coalesce_end_run<'a>(
 pub(crate) unsafe fn encode_coalesced_l1(
     blk: &mut PgBytes<'_>,
     d: *mut SiftScopeL1NodeC,
-    refs: *const SiftScopeGranRefC,
+    refs: &[SiftScopeGranRefC],
     nrefs: u32,
     mode: u32,
     cmembers: *mut i64,
@@ -208,10 +208,37 @@ pub(crate) unsafe fn encode_coalesced_l1(
         let (b_ptr, b_len) = if mode == SIFT_COAL_MEM_BLOOM { (bloom, bloom_len) } else { (ptr::null(), 0) };
         match top2_min {
             Some(t2) => sift_rs_f2a_l1_encode_full_ex(
-                blk, d, refs, nrefs, m_ptr, m_n, b_ptr, b_len, c_all, c_months, c_days, ea, em, ed, t2,
+                blk,
+                d,
+                refs.as_ptr(),
+                nrefs,
+                m_ptr,
+                m_n,
+                b_ptr,
+                b_len,
+                c_all,
+                c_months,
+                c_days,
+                ea,
+                em,
+                ed,
+                t2,
             ),
             None => crate::f2::cube::join_coal::sift_rs_f2a_l1_encode_full(
-                blk, d, refs, nrefs, m_ptr, m_n, b_ptr, b_len, c_all, c_months, c_days, ea, em, ed,
+                blk,
+                d,
+                refs.as_ptr(),
+                nrefs,
+                m_ptr,
+                m_n,
+                b_ptr,
+                b_len,
+                c_all,
+                c_months,
+                c_days,
+                ea,
+                em,
+                ed,
             ),
         }
     }

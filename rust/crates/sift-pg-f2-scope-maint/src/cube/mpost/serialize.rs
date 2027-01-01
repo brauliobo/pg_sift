@@ -181,13 +181,7 @@ impl PartBuildState {
                     w.nblocks = self.start_nblocks;
                     (*w.data.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>()).len = self.start_data_len;
                 } else {
-                    mw_push_block_inner(
-                        w,
-                        self.blk_first,
-                        self.blk_buf.as_ptr(),
-                        self.blk_buf.len() as u32,
-                        self.blk_nmem,
-                    )?;
+                    mw_push_block_inner(w, self.blk_first, &self.blk_buf, self.blk_buf.len() as u32, self.blk_nmem)?;
                 }
             }
             self.blk_buf.clear();
@@ -230,15 +224,11 @@ impl PartBuildState {
         Ok(())
     }
 }
-pub(crate) unsafe fn collect_pids_vec(
-    parts: *const SiftScopePartMapEntryC,
-    part_ids: *const u64,
-    nparts: u32,
-) -> Vec<u64> {
+pub(crate) unsafe fn collect_pids_vec(parts: &[SiftScopePartMapEntryC], part_ids: *const u64, nparts: u32) -> Vec<u64> {
     unsafe {
         sift_f2a_phase_visit_mpost(8);
         let mut ids = Vec::with_capacity(nparts as usize);
-        for (e, pe) in sift_pg_base::guard::opt_slice(parts, nparts as usize).iter().enumerate() {
+        for (e, pe) in parts.iter().enumerate() {
             if pe.part_gen != 0 && pe.ngranules > 0 {
                 let pid =
                     if !part_ids.is_null() { sift_pg_base::guard::opt_slice(part_ids, nparts as usize)[e] } else { 0 };
@@ -268,7 +258,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_finish_ver(
         if !ar.active || nparts == 0 {
             return Ok(Section::EMPTY);
         }
-        let live_pids = collect_pids_vec(parts, part_ids, nparts);
+        let live_pids = collect_pids_vec(sift_pg_base::guard::opt_slice(parts, nparts as usize), part_ids, nparts);
         if live_pids.is_empty() {
             return Ok(Section::EMPTY);
         }
