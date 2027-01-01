@@ -1,6 +1,4 @@
 #![cfg(feature = "host-pg")]
-use sift_pg_sys::pg as sys;
-use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::ile::safety;
 use crate::ile::unique_key::unique_key_under;
 use crate::pg::NodeOpt;
@@ -33,8 +31,10 @@ use core::ptr;
 use sift_abi::pg::NUMERICOID;
 use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef};
 use sift_pg_base::pg::planner::live;
+use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::RTEKind;
 
 fn pullable_sub(s: NodeOpt<'_>) -> Result<bool, SiftError> {

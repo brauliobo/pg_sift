@@ -1,6 +1,4 @@
 #![cfg(feature = "host-pg")]
-use sift_pg_sys::pg as sys;
-use crate::plan::join::pg::u64_p;
 use crate::abi::consts::INDEX_MAX_KEYS;
 use crate::hooks::{sift_agg_forced, sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
 use crate::ile::host_spec;
@@ -27,6 +25,7 @@ use crate::plan::cte::leaf::{FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_Q_SCLAUSE, child
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::{fields, rewrite as nodes, snapshot};
+use crate::plan::join::pg::u64_p;
 use crate::plan::tail::order_paths::OwnedAggSpec;
 use core::ffi::c_void;
 use core::ptr;
@@ -38,6 +37,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_sys::pg as sys;
 
 fn limit_plus_offset(q: NodeOpt<'_>, max_k: i64, with_ties: bool) -> Result<u32, SiftError> {
     let f = nodes::query(unsafe { PgRef::from_raw(q.node().cast()) })[0];

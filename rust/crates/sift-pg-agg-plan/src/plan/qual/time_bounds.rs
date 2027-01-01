@@ -1,7 +1,7 @@
 use core::ffi::{CStr, c_int};
 use sift_plan_ir::agg2_time_bounds::{
-    TimeInterval, init_op_interval, parse_year_f64, parse_year_numeric_str, peel_cast_ts_to_date, peel_shift_date,
-    peel_shift_ts, safe_intersect, time_bound_zone_safe, trunc_unit_step, TruncUnitStep,
+    TimeInterval, TruncUnitStep, init_op_interval, parse_year_f64, parse_year_numeric_str, peel_cast_ts_to_date,
+    peel_shift_date, peel_shift_ts, safe_intersect, time_bound_zone_safe, trunc_unit_step,
 };
 /// C-ABI mirror of `SiftTimeBound` (`src/agg/expr/pg.h`).
 #[repr(C)]

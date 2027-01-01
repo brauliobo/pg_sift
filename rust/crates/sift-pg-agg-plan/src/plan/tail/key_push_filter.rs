@@ -1,8 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
-use sift_pg_sys::pg as sys;
-use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
 use crate::plan::bridge::pg::{
     copy_node, copy_object, list_first, list_make1, list_make2, make_ands_explicit, make_string_node, make_tlist_entry,
@@ -20,7 +18,9 @@ use core::ptr;
 use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::planner::live;
+use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::{Query, RangeTblEntry};
 
 fn make_key_subquery<'pg>(

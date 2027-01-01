@@ -1,6 +1,4 @@
 #![cfg(feature = "host-pg")]
-use sift_pg_sys::pg as sys;
-use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
 use crate::plan::abi::rewrite::{
@@ -33,8 +31,10 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgIntList, PgListRef, PgOidList, PgRef};
 use sift_pg_base::pg::planner::live;
+use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::RTEKind;
 
 use sift_planner::plan_rewrites::dispatch_entry;

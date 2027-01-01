@@ -15,9 +15,7 @@ use crate::plan::cte::leaf::{
     p_bms_free, p_list_free, p_list_slice,
 };
 use crate::plan::cte::left::{LeftLatCx, run_rte_subquery_rs};
-use crate::plan::cte::tree::{
-    WalkCtrl, cte_kept, mutate, planner_replaces, strip_sublinks, walk_children, walk_expr,
-};
+use crate::plan::cte::tree::{WalkCtrl, cte_kept, mutate, planner_replaces, strip_sublinks, walk_children, walk_expr};
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;

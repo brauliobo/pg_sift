@@ -278,7 +278,8 @@ pub unsafe fn rank_tie_sort(
         let slot_a = OwnedTupleSlot::new_in(cx, desc, SlotKind::Minimal)?;
         let slot_b = OwnedTupleSlot::new_in(cx, desc, SlotKind::Minimal)?;
         let work_bytes = work_mem_bytes();
-        let used_bytes = (ord_ctx_mem(st.cxt.as_ptr(), false) as usize + ord_ctx_mem(st.tupcxt.as_ptr(), false) as usize)
+        let used_bytes = (ord_ctx_mem(st.cxt.as_ptr(), false) as usize
+            + ord_ctx_mem(st.tupcxt.as_ptr(), false) as usize)
             + st.bytes
             + st.key_bytes;
         let group_budget = work_bytes.saturating_sub(used_bytes);

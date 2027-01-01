@@ -1,10 +1,10 @@
 use crate::guard;
 use crate::hooks::{pg_fields, pg_list};
 use crate::pg::NodeOpt;
-use crate::plan::join::pg::u64_p;
 use crate::plan::consts::SIFT_VEC_PAD;
 use crate::plan::expr::compile::pgexpr_exec;
 use crate::plan::expr::lower::CSiftAggInput;
+use crate::plan::join::pg::u64_p;
 use crate::plan::qual::batch::{
     RustPgQual, SIFT_AGG_BQ_RELID, bq_machine_eligible, bq_machine_runs, bq_plan_ok, bq_step, bq_text_slot,
     eval_null_test, pgqual_filter, pgqual_open, sq_text_clause,
@@ -167,8 +167,7 @@ impl QualPipeHost for S1QualPipeHost<'_> {
     fn bq_machine_open_slice(&self, clauses: &[u64]) -> Result<bool, SiftError> {
         // SAFETY: `self.bq` is live during `run_bq_open`.
         let bq = unsafe { &mut *self.bq };
-        let trial =
-            crate::plan::host::pg::small_context(self.cx.as_ptr(), c"sift batch qual program".as_ptr().cast())?;
+        let trial = crate::plan::host::pg::small_context(self.cx.as_ptr(), c"sift batch qual program".as_ptr().cast())?;
         let ql = pg_list(clauses)?;
         let input = bq.input_ptr().expose_provenance() as u64;
         let words = crate::plan::s1::qual::compile_machine(trial, ql, input)?;
@@ -203,7 +202,8 @@ impl QualPipeHost for S1QualPipeHost<'_> {
             bq.pg = Some(pgqual_open(cx, list(pg)?, &mut bq.input, None)?);
         }
         if !needs_exec.is_empty() {
-            let prep = self.prepared.ok_or_else(|| SiftError::invalid("missing prepared batch quals needing executor"))?;
+            let prep =
+                self.prepared.ok_or_else(|| SiftError::invalid("missing prepared batch quals needing executor"))?;
             bq.pgx = Some(pgqual_open(cx, list(needs_exec)?, &mut bq.input, Some(prep))?);
         }
         Ok(())
@@ -218,7 +218,8 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         let keys = unsafe { guard::opt_slice(crate::pg::u64_const::<i16>(hdr.0), nkeys) };
         for (i, &katt) in keys.iter().enumerate() {
             if katt == varattno {
-                let p = crate::plan::s1::qual::index_expression_operator(self.index.as_ptr(), u64::from(opno), i as i64)?;
+                let p =
+                    crate::plan::s1::qual::index_expression_operator(self.index.as_ptr(), u64::from(opno), i as i64)?;
                 return Ok(Some(((i + 1) as i16, (p >> 32) as u32, (p & 0xffff) as i16 as i32, amsa)));
             }
         }

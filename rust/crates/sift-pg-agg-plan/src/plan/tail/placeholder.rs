@@ -1,8 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
-use sift_pg_sys::pg as sys;
-use sift_pg_base::pg::borrow::PgRefOpt;
 use crate::plan::abi::rewrite::{
     ANYOID, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_RTE as TAG_RTE,
     REWRITE_TAG_VAR as TAG_VAR,
@@ -28,8 +26,10 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::planner::live;
+use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::RTEKind;
 
 fn has_cte_ref_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {

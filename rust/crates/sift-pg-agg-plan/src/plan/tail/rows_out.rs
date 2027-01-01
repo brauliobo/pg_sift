@@ -4,8 +4,6 @@
 
 #![cfg(feature = "host-pg")]
 
-use sift_pg_sys::pg as sys;
-use crate::plan::join::pg::u64_p;
 use crate::pg::NodeOpt;
 use crate::pg::PlanRootOpt;
 use crate::pg::borrow_node;
@@ -13,10 +11,12 @@ use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::cte::{cols_api, tree};
 use crate::plan::host::fields;
 use crate::plan::host::rewrite::{catalog, set, throwing};
+use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use core::{mem, ptr};
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_sys::pg as sys;
 
 use sift_abi::pg::INT8OID;
 use sift_cost::plan_tail::run_plan_tail_entry;

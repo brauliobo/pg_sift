@@ -1,5 +1,4 @@
 #![cfg(feature = "host-pg")]
-use crate::plan::join::pg::u64_p;
 use crate::hooks::sift_like_longest_run;
 use crate::pg::NodeOpt;
 use crate::pg::borrow_node;
@@ -27,6 +26,7 @@ use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::{invoke, rewrite as nodes};
+use crate::plan::join::pg::u64_p;
 use crate::plan::pb::exports::join::sift_agg_tests_contains_quals;
 use crate::plan::qual::filter::index_qual_impl;
 use crate::plan::rewrites::plan_compile::plan_rel_impl;

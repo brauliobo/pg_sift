@@ -9,8 +9,8 @@ use sift_host::SiftError;
 use sift_pg_base::guard::write_error;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::st_try;
 use sift_planner::sort_layout::RANK_MAX_KEYS;
 

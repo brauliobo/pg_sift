@@ -277,7 +277,8 @@ impl FBuild<'_> {
             let n = arr_out.count;
             let elemtype = arr_out.elem_type;
             let vals_bytes = (n.max(1) * size_of::<CSiftPredValue>()) as u64;
-            let vals_ptr = crate::plan::host::pg::context_alloc(self.cx.as_ptr().cast(), vals_bytes)?.cast::<CSiftPredValue>();
+            let vals_ptr =
+                crate::plan::host::pg::context_alloc(self.cx.as_ptr().cast(), vals_bytes)?.cast::<CSiftPredValue>();
             p.set.values = vals_ptr;
             p.empty_array = n == 0;
             let col_scale = self.columns().0[p.vec as usize].scale;
@@ -398,9 +399,11 @@ impl FBuild<'_> {
                             if vtype == TEXTOID && !cnull && ctype == TEXTOID {
                                 let cval = ast::const_value(a1.cast())?;
                                 let pat = self.str_of(cval)?;
-                                let lit =
-                                    crate::plan::host::pg::context_alloc(self.cx.as_ptr().cast(), u64::from(pat.len.max(1)))?
-                                        .cast::<u8>();
+                                let lit = crate::plan::host::pg::context_alloc(
+                                    self.cx.as_ptr().cast(),
+                                    u64::from(pat.len.max(1)),
+                                )?
+                                .cast::<u8>();
                                 pred.like = sift_like_parse(pat.bytes, pat.len, lit, &mut pred.s.len);
                                 let lk = pred.like as u32;
                                 if lk == SIFT_LIKE_PREFIX

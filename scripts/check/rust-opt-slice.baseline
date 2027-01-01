@@ -1,8 +1,8 @@
 # opt_slice(_mut) calls per crate and in total: only lower.
-TOTAL	11214
+TOTAL	11201
 sift-ffi	14
 sift-pg-agg-exec	970
-sift-pg-agg-plan	904
+sift-pg-agg-plan	891
 sift-pg-agg-plan-cold	2
 sift-pg-base	34
 sift-pg-bm25	718

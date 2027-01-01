@@ -152,9 +152,7 @@ fn pgqual_open_expr(
     let renum = pgexpr_renumber(e.as_ptr(), SIFT_AGG_BQ_RELID, 0, vars.as_ptr().cast())?;
     crate::plan::expr::compile::pgexpr_open(cx, ps, crate::pg::node_ptr(renum), &pin[..vars.len()])
 }
-fn pgqual_conj<'a>(
-    quals: PgListRef<'a, PgNode>,
-) -> Result<(PgRef<'a, PgNode>, PgListRef<'a, sys::Var>), SiftError> {
+fn pgqual_conj<'a>(quals: PgListRef<'a, PgNode>) -> Result<(PgRef<'a, PgNode>, PgListRef<'a, sys::Var>), SiftError> {
     let cp = ast::copy_list(quals.as_ptr().cast())?.cast::<PgList>();
     let e = native_ast::explicit(cp.cast_const())?;
     let (vars, ok) = expr_collect_vars(e, SIFT_AGG_BQ_RELID as u32, 0)?;
@@ -601,12 +599,7 @@ pub fn qual_specialize_optional(
     allow_ext_where: bool,
 ) -> Result<bool, SiftError> {
     let (vqual_u, prune_n) = (u64_pm(spec.vqual), spec.vqual_prune_n);
-    let host = S1QualPipeHost {
-        index,
-        spec: spec as *mut CSiftAggSpec,
-        allow_ext_where,
-        ..S1QualPipeHost::new(None)
-    };
+    let host = S1QualPipeHost { index, spec: spec as *mut CSiftAggSpec, allow_ext_where, ..S1QualPipeHost::new(None) };
     if let Some((out, pn)) = run_specialize_optional(&host, vqual_u, prune_n, index.is_some())? {
         spec.vqual = crate::pg::node_ptr(pg_list(&out)?).cast();
         spec.vqual_prune_n = pn;
@@ -624,8 +617,7 @@ pub fn split_quals(
     split_out: NodeOpt<'_>,
 ) -> Result<bool, SiftError> {
     let _ = crate::plan::s1::qual::set_aggsplitquals_text_fields(split_out)?;
-    let host =
-        S1QualPipeHost { root, relid: u64::from(relid), params, split_in, split_out, ..S1QualPipeHost::new(cx) };
+    let host = S1QualPipeHost { root, relid: u64::from(relid), params, split_in, split_out, ..S1QualPipeHost::new(cx) };
     run_split_quals(&host, u64_p(quals))
 }
 pub fn split_quals_columns(in_ptr: NodeOpt<'_>, sq: NodeOpt<'_>) -> Result<(), SiftError> {
