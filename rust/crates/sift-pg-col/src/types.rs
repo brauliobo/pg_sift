@@ -16,13 +16,11 @@ use crate::host::sys::{sift_col_numeric_key_exact, sift_cseg_dict_peek, sift_rs_
 use crate::host::types::SiftW128C;
 use crate::leaves::{access, values};
 use crate::pg_prim::{sift_cpg_mcxt_create, sift_cpg_pfree};
+use core::ffi::CStr;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::AtomicU32;
-use sift_abi::col::{
-    SIFT_COLT_BYTEA, SIFT_COLT_FLOAT4, SIFT_COLT_INTERVAL, SIFT_COLT_MACADDR, SIFT_COLT_MACADDR8, SIFT_COLT_OTHER,
-    SIFT_COLT_TIMETZ, SIFT_COLT_UUID, SIFT_COLT_VARLENA,
-};
+use sift_abi::col::{SIFT_COLT_BYTEA, SIFT_COLT_INTERVAL, SIFT_COLT_OTHER, SIFT_COLT_VARLENA};
 use sift_abi::pg::USECS_PER_DAY as USECS_PER_DAY_I64;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_col_am::dictcache::DictKey;
@@ -37,20 +35,18 @@ pub(super) static RETIRE_RING_CUR: AtomicU32 = AtomicU32::new(0);
 pub(super) const USECS_PER_DAY_I128: i128 = USECS_PER_DAY_I64 as i128;
 pub(super) use crate::host::types::SiftCLensC;
 
-pub unsafe fn sift_flip7_types_desc_att_base_oid(
-    desc: *const sift_abi::PgTupleDesc,
-    attno: c_int,
-) -> Result<u32, SiftError> {
+pub unsafe fn sift_flip7_types_desc_att_base_oid(desc: &sift_abi::PgTupleDesc, attno: c_int) -> Result<u32, SiftError> {
     // SAFETY: caller guarantees `desc` is a valid `TupleDesc` and `attno` is in range.
     unsafe {
-        let aq = attribute_info(desc.cast_mut().cast(), attno as i16);
+        let aq = attribute_info(desc.as_ptr(), attno as i16);
         host_out(0u64, |o, eb| access::sift_cm_base_type(u64::from(aq.type_oid), o, eb)).map(|oid| oid as u32)
     }
 }
 
-pub unsafe fn sift_flip7_types_desc_att_name(desc: *const sift_abi::PgTupleDesc, attno: c_int) -> *const c_char {
+pub unsafe fn sift_flip7_types_desc_att_name(desc: &sift_abi::PgTupleDesc, attno: c_int) -> Option<&CStr> {
     // SAFETY: caller guarantees `desc` is a valid `TupleDesc` and `attno` is in range.
-    unsafe { attribute_info(desc.cast_mut().cast(), attno as i16) }.name
+    let name = unsafe { attribute_info(desc.as_ptr(), attno as i16) }.name;
+    (!name.is_null()).then(|| unsafe { CStr::from_ptr(name) })
 }
 
 pub fn sift_flip7_types_format_type(typid: u32) -> Result<*mut c_char, SiftError> {
@@ -59,32 +55,25 @@ pub fn sift_flip7_types_format_type(typid: u32) -> Result<*mut c_char, SiftError
         .map(|p| p.cast())
 }
 
-pub unsafe fn sift_flip7_types_att_info(att: *const c_void, base_oid: &mut u32, typmod: &mut i32) -> *const c_char {
-    let (mut c_i0, mut c_p1, mut c_u0) = (0i64, ptr::null_mut(), 0u64);
-    // SAFETY: caller guarantees `att` is a valid `Form_pg_attribute`.
-    unsafe { values::sift_cm_types_att_info(att.cast_mut().cast(), &mut c_u0, &mut c_i0, &mut c_p1) };
-    *base_oid = c_u0 as u32;
-    *typmod = c_i0 as i32;
-    c_p1.cast()
+pub unsafe fn sift_flip7_types_att_info(att: &sift_pg_sys::pg::FormData_pg_attribute) -> (u32, i32, &CStr) {
+    let (mut typmod, mut name, mut oid) = (0i64, ptr::null_mut(), 0u64);
+    // SAFETY: NameStr points into the borrowed attribute.
+    unsafe {
+        values::sift_cm_types_att_info(ptr::from_ref(att).cast_mut().cast(), &mut oid, &mut typmod, &mut name);
+        (oid as u32, typmod as i32, CStr::from_ptr(name.cast()))
+    }
 }
 
-pub unsafe fn sift_flip7_types_varlena_payload(d: usize, len_out: &mut u32) -> *const u8 {
-    // SAFETY: caller guarantees `d` is a valid varlena datum pointer.
+pub unsafe fn sift_flip7_types_varlena_payload(d: &sift_abi::handles::Varlena) -> Option<&[u8]> {
+    // SAFETY: the caller supplies a complete varlena, possibly short or unaligned.
     unsafe {
-        let p = d as *const u8;
-        let b0 = *p;
-        if (b0 & 1) != 0 {
-            if b0 == 1 {
-                return ptr::null();
-            }
-            *len_out = u32::from(b0 >> 1).saturating_sub(1);
-            return p.add(1);
-        }
-        if (b0 & 3) != 0 {
-            return ptr::null();
-        }
-        *len_out = (p.cast::<u32>().read_unaligned() >> 2).saturating_sub(4);
-        p.add(4)
+        let p = ptr::from_ref(d).cast::<u8>();
+        let (header, size) = match *p {
+            b if b & 1 != 0 && b != 1 => (1, u32::from(b >> 1)),
+            b if b & 3 == 0 => (4, p.cast::<u32>().read_unaligned() >> 2),
+            _ => return None,
+        };
+        Some(core::slice::from_raw_parts(p.add(header), (size as usize).checked_sub(header)?))
     }
 }
 
@@ -305,38 +294,18 @@ pub fn sift_flip7_types_lanes_to_interval([hi, lo, md]: [i64; 3]) -> PgInterval 
 }
 
 pub unsafe fn sift_flip7_types_datum_to_values(
-    def: *const SiftColDef,
+    def: &SiftColDef,
     attlen: i16,
     attbyval: bool,
     d: usize,
-    name: bool,
-    v: *mut SiftColValue,
+    vals: &mut [SiftColValue],
 ) -> Result<(), SiftError> {
-    // SAFETY: caller guarantees `def`, `v`, and datum `d` match `def.col_type`.
+    // SAFETY: the caller supplies a datum matching the column and storage type.
     unsafe {
-        let (ty, val) = ((*def).col_type, &mut *v);
-        match ty {
-            SIFT_COLT_UUID | SIFT_COLT_MACADDR | SIFT_COLT_MACADDR8 | SIFT_COLT_TIMETZ => {
-                val.v.s = d as *const c_char;
-                val.len = match ty {
-                    SIFT_COLT_UUID => 16,
-                    SIFT_COLT_MACADDR => 6,
-                    SIFT_COLT_MACADDR8 => 8,
-                    _ => 12,
-                };
-                return Ok(());
-            }
-            SIFT_COLT_FLOAT4 => {
-                val.v.f = sift_pg_base::pg::float4::wide(f32::from_bits(d as u32));
-                return Ok(());
-            }
+        let val = &mut vals[0];
+        match def.col_type {
             SIFT_COLT_BYTEA | SIFT_COLT_VARLENA | SIFT_COLT_INTERVAL | SIFT_COLT_OTHER => {}
             _ => {
-                if name {
-                    val.v.s = d as *const c_char;
-                    val.len = sift_pg_base::cstr::cstr_bytes(val.v.s).len() as u32;
-                    return Ok(());
-                }
                 let (mut c_i1, mut c_p0) = (0i64, ptr::null_mut());
                 call_host(|eb| access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, eb))?;
                 val.v.s = c_p0.cast();
@@ -344,10 +313,13 @@ pub unsafe fn sift_flip7_types_datum_to_values(
                 return Ok(());
             }
         }
+        if def.col_type == SIFT_COLT_INTERVAL || sift_pg_core::sys::root::col::abi::def_arrlen_head(def) {
+            assert!(vals.len() >= 3);
+        }
         call_host(|eb| {
             values::sift_cm_types_datum_to_values(
-                def.cast_mut().cast(),
-                v.cast(),
+                ptr::from_ref(def).cast_mut().cast(),
+                vals.as_mut_ptr().cast(),
                 d as u64,
                 i64::from(attlen),
                 attbyval,

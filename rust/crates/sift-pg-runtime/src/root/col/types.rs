@@ -7,7 +7,7 @@ use crate::root::col::abi::{
     SIFT_COLT_INTERVAL, SIFT_COLT_JSONB, SIFT_COLT_MACADDR, SIFT_COLT_MACADDR8, SIFT_COLT_MONEY, SIFT_COLT_NUMERIC,
     SIFT_COLT_OTHER, SIFT_COLT_TEXT, SIFT_COLT_TIME, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ, SIFT_COLT_TIMETZ,
     SIFT_COLT_UUID, SIFT_COLT_VARLENA, SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNKNOWN, SiftColDef, SiftColValue,
-    def_arrlen_head, def_arrlen_lane, def_is_image,
+    def_arrlen_lane, def_is_image,
 };
 use crate::root::col::shape::{sift_col_shape_of, sift_col_shape_values};
 use crate::root::host_alloc_in;
@@ -149,7 +149,7 @@ pub unsafe extern "C" fn sift_col_def_typid(desc: *const sift_abi::PgTupleDesc, 
         let path_empty = if d.path.is_null() { true } else { *d.path == 0 };
         if d.attno > 0 && (path_empty || d.lane > 0) {
             return pg_global::result_out(0, |out| {
-                *out = sift_flip7_types_desc_att_base_oid(desc, d.attno as i32)?;
+                *out = sift_flip7_types_desc_att_base_oid(&*desc, d.attno as i32)?;
                 Ok(())
             });
         }
@@ -164,7 +164,7 @@ pub unsafe extern "C" fn sift_col_leaf_path(desc: *const sift_abi::PgTupleDesc, 
         let src = if !d.path.is_null() && *d.path != 0 {
             d.path
         } else {
-            sift_flip7_types_desc_att_name(desc, d.attno as i32)
+            sift_flip7_types_desc_att_name(&*desc, d.attno as i32).map_or(ptr::null(), CStr::as_ptr)
         };
         if src.is_null() {
             return ptr::null_mut();
@@ -190,9 +190,7 @@ pub unsafe extern "C" fn sift_col_leaf_type(desc: *const sift_abi::PgTupleDesc, 
     }
 }
 pub(crate) unsafe fn sift_col_att_typmod(att: *const c_void) -> i32 {
-    let (mut base_oid, mut typmod) = (0u32, -1i32);
-    unsafe { sift_flip7_types_att_info(att, &mut base_oid, &mut typmod) };
-    typmod
+    unsafe { sift_flip7_types_att_info(&*att.cast()).1 }
 }
 pub unsafe extern "C" fn sift_col_numeric_scale(att: *const c_void, scale: *mut u8) -> bool {
     unsafe {
@@ -241,9 +239,8 @@ pub unsafe fn sift_col_att_leaves(att: *const c_void, defs: *mut SiftColDef, arr
         if att.is_null() || defs.is_null() {
             return 0;
         }
-        let (mut typid, mut typmod) = (0u32, -1i32);
-        let attname = sift_flip7_types_att_info(att, &mut typid, &mut typmod);
-        let attname = core::str::from_utf8(sift_pg_base::cstr::cstr_bytes(attname)).unwrap_or("");
+        let (typid, typmod, attname) = sift_flip7_types_att_info(&*att.cast());
+        let attname = attname.to_str().unwrap_or("");
         sift_pg_base::zero::zero_slice(defs, SIFT_COL_MAX_LANES);
         let slice = sift_pg_base::guard::opt_slice_mut(defs, SIFT_COL_MAX_LANES);
         slice[0].col_type = sift_col_type_of_oid(typid);
@@ -306,12 +303,12 @@ pub unsafe fn sift_col_att_leaves(att: *const c_void, defs: *mut SiftColDef, arr
 pub fn sift_col_numeric_key_exact(scale: c_int, value: usize) -> Option<i64> {
     // SAFETY: the payload is read within its length.
     unsafe {
-        let mut len = 0u32;
-        let ptr = sift_flip7_types_varlena_payload(value, &mut len);
-        if ptr.is_null() || len < 2 {
+        let Some(bytes) = sift_flip7_types_varlena_payload(&*(value as *const sift_abi::handles::Varlena)) else {
+            return None;
+        };
+        if bytes.len() < 2 {
             return None;
         }
-        let bytes = sift_pg_base::guard::opt_slice(ptr, len as usize);
         let hdr = u16::from_ne_bytes([bytes[0], bytes[1]]);
         let (neg, weight, digit_bytes): (bool, i32, &[u8]) = if (hdr & 0xC000) == 0x8000 {
             let neg = (hdr & 0x2000) != 0;
@@ -531,6 +528,23 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
                     first.v.f = f64::from_bits(d as u64);
                     return;
                 }
+                SIFT_COLT_UUID | SIFT_COLT_MACADDR | SIFT_COLT_MACADDR8 | SIFT_COLT_TIMETZ => {
+                    first.v.s = d as *const c_char;
+                    first.len = match dref.col_type {
+                        SIFT_COLT_UUID => 16,
+                        SIFT_COLT_MACADDR => 6,
+                        SIFT_COLT_MACADDR8 => 8,
+                        _ => 12,
+                    };
+                    return;
+                }
+                SIFT_COLT_BYTEA | SIFT_COLT_VARLENA | SIFT_COLT_INTERVAL | SIFT_COLT_OTHER | SIFT_COLT_NUMERIC => {}
+                _ if name => {
+                    let text = CStr::from_ptr(d as *const c_char);
+                    first.v.s = text.as_ptr();
+                    first.len = text.to_bytes().len() as u32;
+                    return;
+                }
                 _ => {}
             }
         }
@@ -576,12 +590,11 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
                     }
                 }
                 _ => {
-                    sift_flip7_types_datum_to_values(def, attlen, attbyval, d, name, v)?;
+                    sift_flip7_types_datum_to_values(dref, attlen, attbyval, d, vals)?;
                     if (dref.col_type == SIFT_COLT_BYTEA || dref.col_type == SIFT_COLT_VARLENA) && dref.shape() != 0 {
                         let img_datum = (&*v).v.s as usize;
                         sift_col_shape_values(def, img_datum, v);
                     }
-                    let _ = def_arrlen_head(dref);
                 }
             }
             Ok(())
@@ -599,24 +612,35 @@ pub unsafe extern "C" fn sift_col_values_datum(
     v: *const SiftColValue,
     cx: *mut HostMemCtx,
 ) -> usize {
+    use sift_pg_base::pg::McxtOps;
     unsafe {
-        if !def.is_null() && !v.is_null() {
-            let val = &*v;
-            match (*def).col_type {
-                SIFT_COLT_BOOL => return usize::from(val.v.i != 0),
-                SIFT_COLT_INT2 => return val.v.i as i16 as usize,
-                SIFT_COLT_INT4 | SIFT_COLT_DATE => return val.v.i as i32 as usize,
-                SIFT_COLT_FLOAT4 => return sift_pg_base::pg::float4::datum(val.v.f),
-                SIFT_COLT_FLOAT8 => return val.v.f.to_bits() as usize,
-                SIFT_COLT_INT8 | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ | SIFT_COLT_MONEY | SIFT_COLT_TIME => {
-                    return val.v.i as usize;
-                }
-                SIFT_COLT_ENUM => return val.v.i as u32 as usize,
-                _ => {}
+        let (Some(def), Some(val)) = (def.as_ref(), v.as_ref()) else {
+            return 0;
+        };
+        let lanes = match def.col_type {
+            SIFT_COLT_BOOL => return usize::from(val.v.i != 0),
+            SIFT_COLT_INT2 => return val.v.i as i16 as usize,
+            SIFT_COLT_INT4 | SIFT_COLT_DATE => return val.v.i as i32 as usize,
+            SIFT_COLT_FLOAT4 => return sift_pg_base::pg::float4::datum(val.v.f),
+            SIFT_COLT_FLOAT8 => return val.v.f.to_bits() as usize,
+            SIFT_COLT_INT8 | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ | SIFT_COLT_MONEY | SIFT_COLT_TIME => {
+                return val.v.i as usize;
             }
-        }
+            SIFT_COLT_ENUM => return val.v.i as u32 as usize,
+            SIFT_COLT_INTERVAL => 3,
+            SIFT_COLT_NUMERIC if !val.isnull && (def.store == SIFT_COLS_STR || def.lanes == 2) => 2,
+            _ => 1,
+        };
         pg_global::result_out(0, |out| {
-            *out = sift_flip7_types_values_to_datum(def, typid, typlen, typbyval, v, cx)?;
+            let vals = core::slice::from_raw_parts(v, lanes);
+            *out = sift_flip7_types_values_to_datum(
+                def,
+                typid,
+                typlen,
+                typbyval,
+                vals,
+                sift_pg_base::pg::McxtRef::from_raw(cx),
+            )?;
             Ok(())
         })
     }

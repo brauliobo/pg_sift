@@ -11,9 +11,7 @@ use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::col::{
-    SIFT_COLT_BOOL, SIFT_COLT_BYTEA, SIFT_COLT_DATE, SIFT_COLT_ENUM, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8,
-    SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_INTERVAL, SIFT_COLT_MACADDR, SIFT_COLT_MACADDR8,
-    SIFT_COLT_MONEY, SIFT_COLT_NUMERIC, SIFT_COLT_OTHER, SIFT_COLT_TIME, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
+    SIFT_COLT_BYTEA, SIFT_COLT_INTERVAL, SIFT_COLT_MACADDR, SIFT_COLT_MACADDR8, SIFT_COLT_NUMERIC, SIFT_COLT_OTHER,
     SIFT_COLT_TIMETZ, SIFT_COLT_UUID, SIFT_COLT_VARLENA,
 };
 use sift_abi::handles::{SegHead, SiftCDict, SiftColSegment, SiftColUnit, SiftSegEntry, SiftSegHeaderData};
@@ -27,27 +25,17 @@ use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColSel, SiftColValue};
 
 pub unsafe fn sift_flip7_types_values_to_datum(
-    def: *const SiftColDef,
+    def: &SiftColDef,
     typid: u32,
     typlen: i16,
     typbyval: bool,
-    v: *const SiftColValue,
-    cx: *mut HostMemCtx,
+    vals: &[SiftColValue],
+    mcxt: McxtRef<'_>,
 ) -> Result<usize, SiftError> {
-    // SAFETY: caller guarantees `def`, `v`, and `cx` are valid and `v` matches `def.col_type`.
+    // SAFETY: caller supplies all lanes and live payloads matching `def.col_type`.
     unsafe {
-        let (ty, val) = ((*def).col_type, &*v);
-        let mcxt = McxtRef::from_raw(cx);
+        let (ty, val) = (def.col_type, &vals[0]);
         match ty {
-            SIFT_COLT_BOOL => return Ok(usize::from(val.v.i != 0)),
-            SIFT_COLT_INT2 => return Ok(val.v.i as i16 as usize),
-            SIFT_COLT_INT4 | SIFT_COLT_DATE => return Ok(val.v.i as i32 as usize),
-            SIFT_COLT_FLOAT4 => return Ok(sift_pg_base::pg::float4::datum(val.v.f)),
-            SIFT_COLT_FLOAT8 => return Ok(val.v.f.to_bits() as usize),
-            SIFT_COLT_INT8 | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ | SIFT_COLT_MONEY | SIFT_COLT_TIME => {
-                return Ok(val.v.i as usize);
-            }
-            SIFT_COLT_ENUM => return Ok(val.v.i as u32 as usize),
             SIFT_COLT_UUID | SIFT_COLT_MACADDR | SIFT_COLT_MACADDR8 | SIFT_COLT_TIMETZ => {
                 let asz = match ty {
                     SIFT_COLT_UUID => 16,
@@ -86,9 +74,9 @@ pub unsafe fn sift_flip7_types_values_to_datum(
         }
         host_out(0u64, |o, eb| {
             values::sift_cm_types_values_to_datum(
-                def.cast_mut().cast(),
-                v.cast_mut().cast(),
-                cx.cast(),
+                ptr::from_ref(def).cast_mut().cast(),
+                vals.as_ptr().cast_mut().cast(),
+                mcxt.as_ptr().cast(),
                 i64::from(typlen),
                 o,
                 eb,
