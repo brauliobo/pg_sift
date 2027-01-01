@@ -35,13 +35,13 @@ const SIFT_TEST_PHASE_TBL_PUBLISH: i64 = 69;
 #[cfg(feature = "testing")]
 const SIFT_TEST_PHASE_TBL_STOP: i64 = 70;
 unsafe extern "C" {
-    pub(crate) static max_parallel_maintenance_workers: c_int;
+    pub(crate) safe static max_parallel_maintenance_workers: c_int;
     #[cfg(feature = "testing")]
-    pub(crate) static sift_test_load_publish: c_int;
+    pub(crate) safe static sift_test_load_publish: c_int;
     #[cfg(feature = "testing")]
-    pub(crate) static sift_test_load_reap_late: bool;
+    pub(crate) safe static sift_test_load_reap_late: bool;
     #[cfg(feature = "testing")]
-    pub(crate) static sift_tbl_vblock_floor: c_int;
+    pub(crate) safe static sift_tbl_vblock_floor: c_int;
 }
 pub(crate) use crate::common::align8 as maxalign;
 /// C-ABI `SiftParLeader` (`postgres/include/core/scan_types.h`).
@@ -101,8 +101,7 @@ pub(crate) fn load_parallel_bytes_rs() -> usize {
 fn load_publish_threshold() -> usize {
     #[cfg(feature = "testing")]
     {
-        // SAFETY: `sift_test_load_publish` is a plain `c_int` GUC.
-        let v = unsafe { sift_test_load_publish };
+        let v = sift_test_load_publish;
         if v > 0 {
             return v as usize;
         }
@@ -394,8 +393,7 @@ fn ring_reap(rl: &mut LoadRingLeader, rel: &HostRel, wait: bool) -> Result<bool,
 pub(crate) fn ring_publish_inline(rl: &mut LoadRingLeader, rel: &HostRel, st: &F1TblRel) -> Result<bool, SiftError> {
     let rel_ptr = ptr::from_ref(rel).cast_mut();
     #[cfg(feature = "testing")]
-    // SAFETY: `sift_test_load_reap_late` is a plain `bool` GUC.
-    if unsafe { sift_test_load_reap_late } {
+    if sift_test_load_reap_late {
         let rg = rl.mapping.header();
         let nslots = rg.nslots as u64;
         let cv = &rg.cv;
@@ -440,8 +438,7 @@ pub(crate) fn ring_start(
     rows_buf: &[u8],
 ) -> Result<Option<LoadRingLeader>, SiftError> {
     let rel_ptr = rel.as_ptr();
-    // SAFETY: `max_parallel_maintenance_workers` is a plain `c_int` GUC.
-    let nw = unsafe { max_parallel_maintenance_workers }.min((LOAD_MAX_GROUPS - 1) as c_int);
+    let nw = max_parallel_maintenance_workers.min((LOAD_MAX_GROUPS - 1) as c_int);
     let cap = (LOAD_RING_UNITS as usize) * (unit_kb as usize) * 1024 / 4 * 5;
     let maint_mem = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) as u64;
     let ns = sift_rs_f1_load_ring_nslots(nw, maint_mem, cap);
@@ -536,8 +533,7 @@ pub(crate) fn par_run_groups(
     crate::table::f2::pg::lock_page(rel_ptr, SIFT_LOAD_LOCK_BLKNO as u32, SHARE_LOCK)?;
     let mut ran_par = false;
     if parts > 1 && ng > 1 {
-        // SAFETY: `max_parallel_maintenance_workers` is a plain `c_int` GUC.
-        let nw = (ng - 1).min(unsafe { max_parallel_maintenance_workers });
+        let nw = (ng - 1).min(max_parallel_maintenance_workers);
         let rowsz = r.uoff[r.units as usize];
         // SAFETY: the group worker reads the run followed by rows and writes one entry per group.
         let mapping = unsafe {

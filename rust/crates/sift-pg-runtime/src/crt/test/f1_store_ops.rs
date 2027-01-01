@@ -45,27 +45,25 @@ pub(super) unsafe extern "C" fn drop_seg_cb(
     }
 }
 pub(crate) fn seg_write_rs(index: &HostRel, nbytes: u64, seed: u64, piece: u32, align: u32) -> CtResult<u64> {
-    unsafe {
-        maint_lock(index, false)?;
-        let res = (|| -> CtResult<u64> {
-            let generation = try_store_new_gen(index)?;
-            let wt = wt_open_ct(index, SIFT_WRITE_SHARED as u32)?;
-            let mut entry = CSiftSegEntry::default();
-            write_test_segment_rs(&wt, generation, nbytes, seed, piece, align, &mut entry)?;
-            wt.finish()?;
-            let chg = CSiftDirChange {
-                fn_cb: Some(add_seg_cb),
-                arg: ptr::from_mut(&mut entry).cast(),
-                nadd: 1,
-                extra: INVALID_BUFFER,
-                ..CSiftDirChange::default()
-            };
-            try_dir_update(index, &chg)?;
-            Ok(generation)
-        })();
-        maint_unlock(index, false);
-        res
-    }
+    maint_lock(index, false)?;
+    let res = (|| -> CtResult<u64> {
+        let generation = try_store_new_gen(index)?;
+        let wt = wt_open_ct(index, SIFT_WRITE_SHARED as u32)?;
+        let mut entry = CSiftSegEntry::default();
+        write_test_segment_rs(&wt, generation, nbytes, seed, piece, align, &mut entry)?;
+        wt.finish()?;
+        let chg = CSiftDirChange {
+            fn_cb: Some(add_seg_cb),
+            arg: ptr::from_mut(&mut entry).cast(),
+            nadd: 1,
+            extra: INVALID_BUFFER,
+            ..CSiftDirChange::default()
+        };
+        try_dir_update(index, &chg)?;
+        Ok(generation)
+    })();
+    maint_unlock(index, false);
+    res
 }
 pub(crate) fn seg_drop_rs(index: &HostRel, mut generation: u64) -> CtResult<i64> {
     maint_lock(index, false)?;
@@ -93,7 +91,7 @@ pub(crate) fn seg_drop_rs(index: &HostRel, mut generation: u64) -> CtResult<i64>
             extra: INVALID_BUFFER,
             ..CSiftDirChange::default()
         };
-        unsafe { try_dir_update(index, &chg) }
+        try_dir_update(index, &chg)
     })();
     unlock_page(index, SIFT_DIRECTORY_BLKNO, true);
     maint_unlock(index, false);

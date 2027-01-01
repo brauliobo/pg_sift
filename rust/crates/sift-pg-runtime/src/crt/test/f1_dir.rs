@@ -289,60 +289,58 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
     }
 }
 pub(super) fn run_dir_edit(fc: &HostCallInfo) -> CtResult<u64> {
-    unsafe {
-        let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
-        let op_s = fc_text(fc, 1)?;
-        let pos = fc_i32(fc, 2)?;
-        let n = fc_i32(fc, 3)?;
-        let cur = Directory::read(&idx)?;
-        let cur_nsegs = cur.header().nsegs;
-        drop(cur);
-        let op_code = match op_s.as_str() {
-            "ins" => Some(0u8),
-            "del" => Some(1),
-            "rev" => Some(2),
-            "part" => Some(3),
-            "bound" => Some(4),
-            "split" => Some(5),
-            "grow" => Some(6),
-            "merge" => Some(7),
-            "set" => Some(9),
-            "rechain" => Some(255),
-            _ => None,
-        };
-        let adds = matches!(op_s.as_str(), "ins" | "split" | "grow");
-        if op_s != "rechain"
-            && (pos < 0
-                || n < 0
-                || pos + if adds { 0 } else { n } > cur_nsegs
-                || (op_s != "ins" && adds && pos >= cur_nsegs))
-            || cur_nsegs + if adds { n } else { 0 } > SIFT_DIR_WIDE_MAX as i32
-        {
-            return Err(ct_err(&format!("directory edit {op_s} {pos} {n} does not fit {cur_nsegs} entries")));
-        }
-        let Some(code) = op_code else {
-            return Err(ct_err(&format!("unknown directory edit \"{op_s}\"")));
-        };
-        let mut arg = DirEditArg { op: code, pos, n, first_gen: 0, nnew: 0, ord: ptr::null() };
-        maint_lock(&idx, false)?;
-        let res = if code == 255 {
-            let chg = CSiftDirChange { chain_below: pos as u32, extra: INVALID_BUFFER, ..CSiftDirChange::default() };
-            try_dir_update(&idx, &chg)
-        } else {
-            let chg = CSiftDirChange {
-                fn_cb: Some(edit_entries_cb),
-                arg: ptr::from_mut(&mut arg).cast(),
-                nadd: n,
-                extra: INVALID_BUFFER,
-                ..CSiftDirChange::default()
-            };
-            try_dir_update(&idx, &chg)
-        };
-        maint_unlock(&idx, false);
-        idx.close()?;
-        res?;
-        Ok(arg.first_gen)
+    let idx = open_index(fc_oid(fc, 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
+    let op_s = fc_text(fc, 1)?;
+    let pos = fc_i32(fc, 2)?;
+    let n = fc_i32(fc, 3)?;
+    let cur = Directory::read(&idx)?;
+    let cur_nsegs = cur.header().nsegs;
+    drop(cur);
+    let op_code = match op_s.as_str() {
+        "ins" => Some(0u8),
+        "del" => Some(1),
+        "rev" => Some(2),
+        "part" => Some(3),
+        "bound" => Some(4),
+        "split" => Some(5),
+        "grow" => Some(6),
+        "merge" => Some(7),
+        "set" => Some(9),
+        "rechain" => Some(255),
+        _ => None,
+    };
+    let adds = matches!(op_s.as_str(), "ins" | "split" | "grow");
+    if op_s != "rechain"
+        && (pos < 0
+            || n < 0
+            || pos + if adds { 0 } else { n } > cur_nsegs
+            || (op_s != "ins" && adds && pos >= cur_nsegs))
+        || cur_nsegs + if adds { n } else { 0 } > SIFT_DIR_WIDE_MAX as i32
+    {
+        return Err(ct_err(&format!("directory edit {op_s} {pos} {n} does not fit {cur_nsegs} entries")));
     }
+    let Some(code) = op_code else {
+        return Err(ct_err(&format!("unknown directory edit \"{op_s}\"")));
+    };
+    let mut arg = DirEditArg { op: code, pos, n, first_gen: 0, nnew: 0, ord: ptr::null() };
+    maint_lock(&idx, false)?;
+    let res = if code == 255 {
+        let chg = CSiftDirChange { chain_below: pos as u32, extra: INVALID_BUFFER, ..CSiftDirChange::default() };
+        try_dir_update(&idx, &chg)
+    } else {
+        let chg = CSiftDirChange {
+            fn_cb: Some(edit_entries_cb),
+            arg: ptr::from_mut(&mut arg).cast(),
+            nadd: n,
+            extra: INVALID_BUFFER,
+            ..CSiftDirChange::default()
+        };
+        try_dir_update(&idx, &chg)
+    };
+    maint_unlock(&idx, false);
+    idx.close()?;
+    res?;
+    Ok(arg.first_gen)
 }
 pub(super) fn run_dir_list(fc: &HostCallInfo) -> CtResult<()> {
     let idx = open_index(fc_oid(fc, 0)?, PG_ACCESS_SHARE_LOCK, None)?;
@@ -456,7 +454,7 @@ pub(super) fn run_dir_nest(fc: &HostCallInfo) -> CtResult<u64> {
         extra: INVALID_BUFFER,
         ..CSiftDirChange::default()
     };
-    let res = unsafe { try_dir_update(&idx, &chg) };
+    let res = try_dir_update(&idx, &chg);
     maint_unlock(&idx, false);
     idx.close()?;
     res?;

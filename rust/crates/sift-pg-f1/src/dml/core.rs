@@ -62,8 +62,8 @@ const _: () = {
 const WBUF_TAIL_OFF: usize = SIFT_PAGE_DATA_OFFSET + 12;
 #[cfg(feature = "testing")]
 unsafe extern "C" {
-    static sift_tbl_init_gate: c_int;
-    static sift_tbl_seal_gate: c_int;
+    safe static sift_tbl_init_gate: c_int;
+    safe static sift_tbl_seal_gate: c_int;
 }
 struct WbLink {
     flags: u16,
@@ -121,8 +121,7 @@ pub(crate) fn ensure_init_rs(rel: &HostRel) -> Result<(), SiftError> {
     // SAFETY: `st.dir` is live after `refresh`.
     if unsafe { sift_tomb_find_seg(st.dir_meta_ptr().cast()) }.is_null() {
         #[cfg(feature = "testing")]
-        // SAFETY: `sift_tbl_init_gate` is a plain `c_int` GUC.
-        crate::table::f2::pg::test_gate(unsafe { sift_tbl_init_gate })?;
+        crate::table::f2::pg::test_gate(sift_tbl_init_gate)?;
         crate::table::f2::pg::lock_page(rel_ptr, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
         let res = (|| -> Result<(), SiftError> {
             st.reload_dir(rel);
@@ -194,8 +193,7 @@ pub(crate) fn refresh_full(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError
     Ok(())
 }
 pub(crate) fn refresh(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError> {
-    // SAFETY: `rel` is open.
-    if st.initialized.get() && st.has_wbuf_storage() && unsafe { sift_dir_version(rel) } == st.wbuf_version.get() {
+    if st.initialized.get() && st.has_wbuf_storage() && sift_dir_version(rel) == st.wbuf_version.get() {
         return Ok(());
     }
     refresh_full(rel, st)
@@ -239,8 +237,7 @@ pub(crate) fn rec_flag(
     clear: u16,
 ) -> Result<(), SiftError> {
     let vb = u64::from(tid.block());
-    // SAFETY: `rel` is open and no other code borrows `st`'s write buffers here.
-    let (pages, segs) = unsafe { (f1_pages(rel), st.wbufs_mut()) };
+    let (pages, segs) = { (f1_pages(rel), st.wbufs_mut()) };
     let Some(seg) = segs.iter_mut().find(|seg| seg.holds(vb)) else {
         return Ok(());
     };
@@ -297,8 +294,7 @@ fn create_wbuf(rel: &HostRel, st: &F1TblRel, seen: u64, flags: u16) -> Result<(u
                 old_seg = act.map(|(_, e)| e);
                 let next_vb = st.dir_next_vb();
                 #[cfg(feature = "testing")]
-                // SAFETY: `sift_tbl_vblock_floor` is a plain `c_int` GUC.
-                let floor = unsafe { crate::dml::load_ring::sift_tbl_vblock_floor as u64 };
+                let floor = { crate::dml::load_ring::sift_tbl_vblock_floor as u64 };
                 #[cfg(not(feature = "testing"))]
                 let floor = 0u64;
                 let align = u64::from(SIFT_TBL_VBLOCKS_SB);
@@ -309,10 +305,8 @@ fn create_wbuf(rel: &HostRel, st: &F1TblRel, seen: u64, flags: u16) -> Result<(u
                 }
                 // SAFETY: `rel` is open.
                 let gen_id = unsafe { sift_store_new_gen(rel_ptr) };
-                // SAFETY: `rel` is open.
-                let hb = unsafe { sift_alloc_page(rel, u32::from(SIFT_PT_WBUFHEADER), gen_id) };
-                // SAFETY: `rel` is open.
-                let db = unsafe { sift_alloc_page(rel, u32::from(SIFT_PT_WBUFDATA), gen_id) };
+                let hb = sift_alloc_page(rel, u32::from(SIFT_PT_WBUFHEADER), gen_id);
+                let db = sift_alloc_page(rel, u32::from(SIFT_PT_WBUFDATA), gen_id);
                 let hb_blk = crate::table::f2::pg::buffer_page(hb)?.block;
                 let db_blk = crate::table::f2::pg::buffer_page(db)?.block;
                 let mut xs = [0u8; 80];
@@ -364,10 +358,9 @@ fn create_wbuf(rel: &HostRel, st: &F1TblRel, seen: u64, flags: u16) -> Result<(u
     }
     if let Some(old) = old_seg {
         #[cfg(feature = "testing")]
-        // SAFETY: `sift_tbl_seal_gate` is a plain `c_int` GUC.
-        crate::table::f2::pg::test_gate(unsafe { sift_tbl_seal_gate })?;
+        crate::table::f2::pg::test_gate(sift_tbl_seal_gate)?;
         // SAFETY: `rel` is open and `old` is a valid directory segment entry.
-        unsafe { sift_lane_flag_sealed(&*rel_ptr, &old, true) };
+        unsafe { sift_lane_flag_sealed(&*rel, &old, true) };
     }
     refresh(rel, st)?;
     if old_seg.is_some() && f1_opt_bool_rs(st.options(), SIFT_TBL_OPT_INLINE_PROMOTE) && !settle_async(rel, st)? {
@@ -388,8 +381,7 @@ pub(crate) fn close_wbuf(rel: &HostRel, st: &F1TblRel, minpages: u32) -> Result<
         return Ok(());
     };
     let act_gen = act.generation;
-    // SAFETY: `rel` is open and no other code borrows `st`'s write buffers here.
-    let (pages, segs) = unsafe { (f1_pages(rel), st.wbufs_mut()) };
+    let (pages, segs) = { (f1_pages(rel), st.wbufs_mut()) };
     for seg in segs.iter_mut().filter(|seg| seg.gen_id == act_gen) {
         load_wbuf_rs(&pages, seg)?;
         if seg.npages < minpages {

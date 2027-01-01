@@ -40,7 +40,7 @@ pub struct SiftIndexStatsC {
     pub rows: i64,
     pub dead_rows: i64,
 }
-pub(crate) unsafe fn sift_rs_maint_stats_scan(
+pub(crate) fn sift_rs_maint_stats_scan(
     index: &HostRel,
     mcxt: &HostMemCtx,
     segs: &[SiftSegEntry],
@@ -90,7 +90,7 @@ pub(crate) unsafe fn sift_rs_maint_reap_overflow_scan(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_maint_repair_scan(
+pub(crate) fn sift_rs_maint_repair_scan(
     index: &HostRel,
     mcxt: &HostMemCtx,
     segs: &[SiftSegEntry],
@@ -132,7 +132,7 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_maint_index_info_scan(
+pub(crate) fn sift_rs_maint_index_info_scan(
     index: &HostRel,
     mcxt: &HostMemCtx,
     segs: &[SiftSegEntry],
@@ -145,46 +145,44 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
     pu_out: &mut i64,
     nwbuf_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let (mut rows, mut bytes, mut units, mut pb, mut pu) = (0i64, 0i64, 0i64, 0i64, 0i64);
-        let (mut nwbuf, mut nplain): (c_int, c_int) = (0, 0);
-        for e in segs {
-            if e.kind == SIFT_SEG_IMMUTABLE {
-                let (mut s_pb, mut s_pu, mut nsb) = (0u64, 0u32, 0u32);
-                with_open_seg(index, e, mcxt, |seg| {
-                    nsb = seg.nsb;
-                    s_pb = pagg_bytes(seg)?.rest;
-                    s_pu = preagg_units(seg)?;
-                    Ok(())
-                })?;
-                if (e.flags & SIFT_SEG_SCOPE) == 0 {
-                    rows += e.ndocs as i64;
-                }
-                bytes += e.bytes as i64;
-                pb += s_pb as i64;
-                pu += i64::from(s_pu);
-                if (e.flags & SIFT_SEG_KEYED) != 0 || e.format == SIFT_COL_FORMAT_KEYED {
-                    units += i64::from(nsb);
-                } else {
-                    plain_sl[nplain as usize] = *e;
-                    nplain += 1;
-                }
-            } else if e.kind != SIFT_SEG_TOMB {
-                nwbuf += 1;
+    let (mut rows, mut bytes, mut units, mut pb, mut pu) = (0i64, 0i64, 0i64, 0i64, 0i64);
+    let (mut nwbuf, mut nplain): (c_int, c_int) = (0, 0);
+    for e in segs {
+        if e.kind == SIFT_SEG_IMMUTABLE {
+            let (mut s_pb, mut s_pu, mut nsb) = (0u64, 0u32, 0u32);
+            with_open_seg(index, e, mcxt, |seg| {
+                nsb = seg.nsb;
+                s_pb = pagg_bytes(seg)?.rest;
+                s_pu = preagg_units(seg)?;
+                Ok(())
+            })?;
+            if (e.flags & SIFT_SEG_SCOPE) == 0 {
+                rows += e.ndocs as i64;
             }
+            bytes += e.bytes as i64;
+            pb += s_pb as i64;
+            pu += i64::from(s_pu);
+            if (e.flags & SIFT_SEG_KEYED) != 0 || e.format == SIFT_COL_FORMAT_KEYED {
+                units += i64::from(nsb);
+            } else {
+                plain_sl[nplain as usize] = *e;
+                nplain += 1;
+            }
+        } else if e.kind != SIFT_SEG_TOMB {
+            nwbuf += 1;
         }
-        *nplain_out = nplain;
-        *rows_out = rows;
-        *bytes_out = bytes;
-        *units_out = units;
-        *pb_out = pb;
-        *pu_out = pu;
-        *nwbuf_out = nwbuf;
-        Ok(())
     }
+    *nplain_out = nplain;
+    *rows_out = rows;
+    *bytes_out = bytes;
+    *units_out = units;
+    *pb_out = pb;
+    *pu_out = pu;
+    *nwbuf_out = nwbuf;
+    Ok(())
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_maint_leaves_scan(
+pub(crate) fn sift_rs_maint_leaves_scan(
     index: &HostRel,
     mcxt: &HostMemCtx,
     sc: &SiftColSchema,
@@ -194,42 +192,36 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
     dn_sl: &mut [i64],
     db_sl: &mut [i64],
 ) -> Result<(), SiftError> {
-    unsafe {
-        let ncols = sc.ncols();
-        for e in segs {
-            if e.kind != SIFT_SEG_IMMUTABLE {
-                continue;
-            }
-            with_open_seg(index, e, mcxt, |seg| {
-                for u in 0..seg.nsb {
-                    let record = cseg_unit(seg, u)?;
-                    let rec = record.bytes();
-                    if !crate::maint::ops::sift_cpg_mnt_leaves_unit_cb(rec, sc, ch, by) {
-                        return Err(SiftError::corrupt_index(format!(
-                            "Unit {u} of segment {} does not parse.",
-                            e.seg_gen
-                        )));
-                    }
-                }
-                for c in 0..ncols {
-                    if let Some(dict) = cseg_dict(seg, c as i32)? {
-                        let dr = dict.get();
-                        dn_sl[c] += i64::from(dr.n);
-                        db_sl[c] += (dr.nbytes as i64) + i64::from(dr.n + 1) * 4;
-                    }
-                }
-                Ok(())
-            })?;
+    let ncols = sc.ncols();
+    for e in segs {
+        if e.kind != SIFT_SEG_IMMUTABLE {
+            continue;
         }
-        Ok(())
+        with_open_seg(index, e, mcxt, |seg| {
+            for u in 0..seg.nsb {
+                let record = cseg_unit(seg, u)?;
+                let rec = record.bytes();
+                if !crate::maint::ops::sift_cpg_mnt_leaves_unit_cb(rec, sc, ch, by) {
+                    return Err(SiftError::corrupt_index(format!("Unit {u} of segment {} does not parse.", e.seg_gen)));
+                }
+            }
+            for c in 0..ncols {
+                if let Some(dict) = cseg_dict(seg, c as i32)? {
+                    let dr = dict.get();
+                    dn_sl[c] += i64::from(dr.n);
+                    db_sl[c] += (dr.nbytes as i64) + i64::from(dr.n + 1) * 4;
+                }
+            }
+            Ok(())
+        })?;
     }
+    Ok(())
 }
-pub(crate) unsafe fn sift_rs_maint_buf_rows(
+pub(crate) fn sift_rs_maint_buf_rows(
     index: &HostRel,
     segs: &[SiftSegEntry],
     buf_out: &mut u64,
 ) -> Result<(), SiftError> {
-    let index = index.as_ptr();
     unsafe {
         let mut buf = 0u64;
         for e in segs {
@@ -242,7 +234,7 @@ pub(crate) unsafe fn sift_rs_maint_buf_rows(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_maint_segments_sql(
+pub(crate) fn sift_rs_maint_segments_sql(
     rsi: PgRef<'_, ReturnSetInfo>,
     index: &HostRel,
     mcxt: &HostMemCtx,
@@ -300,7 +292,7 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_maint_leaves_emit(
+pub(crate) fn sift_rs_maint_leaves_emit(
     rsi: PgRef<'_, ReturnSetInfo>,
     sc_r: &SiftColSchema,
     paths_sl: &[Option<&core::ffi::CStr>],

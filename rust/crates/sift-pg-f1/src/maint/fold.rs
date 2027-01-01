@@ -6,8 +6,8 @@ use core::sync::atomic::Ordering;
 use sift_abi::{HostF1Log, HostRel};
 use sift_f1_col::fold_marks::{FoldKeys, count_foldable, fold_pays, newest_record_xid};
 use sift_host::SiftError;
-unsafe fn fold_marks(index: &HostRel) -> Result<u64, SiftError> {
-    let Some((mut fold, horizon, most)) = (unsafe { Fold::begin(index)? }) else {
+fn fold_marks(index: &HostRel) -> Result<u64, SiftError> {
+    let Some((mut fold, horizon, most)) = Fold::begin(index)? else {
         return Ok(0);
     };
     let mut set = FoldKeys::collect(&mut *fold, horizon, most)?;
@@ -19,8 +19,8 @@ unsafe fn fold_marks(index: &HostRel) -> Result<u64, SiftError> {
     }
     fold.end(cleared)
 }
-unsafe fn fold_due(index: &HostRel) -> Result<bool, SiftError> {
-    let (log, foldable, foldable_dv, rows, paid) = match unsafe { fold_due_probe(index)? } {
+fn fold_due(index: &HostRel) -> Result<bool, SiftError> {
+    let (log, foldable, foldable_dv, rows, paid) = match fold_due_probe(index)? {
         FoldDue::No => return Ok(false),
         FoldDue::Yes => return Ok(true),
         FoldDue::Maybe { log, foldable, foldable_dv, rows, paid } => (log, foldable, foldable_dv, rows, paid),
@@ -36,19 +36,19 @@ unsafe fn fold_due(index: &HostRel) -> Result<bool, SiftError> {
     unsafe { crate::leaf::pg::fold_due(log, foldable, foldable_dv, due) };
     Ok(due)
 }
-unsafe fn dv_fold(index: &HostRel, log: &HostF1Log, horizon: u32) -> Result<u64, SiftError> {
-    let Some(mut marks) = (unsafe { dv_marks(log)? }) else {
+fn dv_fold(index: &HostRel, log: &HostF1Log, horizon: u32) -> Result<u64, SiftError> {
+    let Some(mut marks) = dv_marks(log)? else {
         return Ok(0);
     };
     let newest = newest_record_xid(&mut marks, horizon, |xid| Ok(committed(xid)))?;
-    if newest != 0 { unsafe { DvWalkState::fold(index, log, horizon, newest) } } else { Ok(0) }
+    if newest != 0 { DvWalkState::fold(index, log, horizon, newest) } else { Ok(0) }
 }
 pub fn sift_rs_col_fold_marks(index: &HostRel) -> Result<u64, SiftError> {
-    unsafe { fold_marks(index) }
+    fold_marks(index)
 }
 pub fn sift_rs_col_fold_due(index: &HostRel) -> Result<bool, SiftError> {
-    unsafe { fold_due(index) }
+    fold_due(index)
 }
-pub unsafe fn sift_rs_col_dv_fold(index: &HostRel, log: &HostF1Log, horizon: u32) -> Result<u64, SiftError> {
-    unsafe { dv_fold(index, log, horizon) }
+pub fn sift_rs_col_dv_fold(index: &HostRel, log: &HostF1Log, horizon: u32) -> Result<u64, SiftError> {
+    dv_fold(index, log, horizon)
 }

@@ -53,8 +53,7 @@ pub(crate) fn promote_sealed(rel: &HostRel, st: &F1TblRel, oldest: u32, vacuum: 
             vbase: u64::from(entry.sb_lo) * u64::from(SIFT_TBL_VBLOCKS_SB),
             ..CSiftTblSeg::default()
         };
-        // SAFETY: `rel` is open.
-        let mut buffer = SealedBuffer { rel, st, pages: unsafe { f1_pages(rel) }, entry, seg };
+        let mut buffer = SealedBuffer { rel, st, pages: f1_pages(rel), entry, seg };
         load_wbuf_rs(&buffer.pages, &mut buffer.seg)?;
         if let Some(unfrozen) = buffer.settled(horizon)? {
             buffer.promote(horizon, unfrozen)?;
@@ -122,7 +121,7 @@ impl SealedBuffer<'_> {
         let rel_ptr = self.rel.as_ptr();
         let old = host::lane_extents(rel_ptr, ptr::from_ref(self.entry).cast_mut().cast())?;
         let mut switch = SiftMaintSwitch::one(&self.entry.generation, written.as_ref());
-        unsafe {
+        {
             try_dir_update(
                 self.rel,
                 &CSiftDirChange {

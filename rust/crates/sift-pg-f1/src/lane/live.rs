@@ -125,7 +125,7 @@ pub(crate) fn live_byte_rs(l: &LivePages<'_>, b: u64, buf: &mut i32) -> Result<u
 }
 pub(crate) fn live_byte_kept_rs(l: &LivePages<'_>, b: u64, pin: &mut i32) -> Result<u8, SiftError> {
     let blk = live_ensure_buf(l, b, pin, false)?;
-    unsafe { try_lock_buf(*pin, PG_BUF_SHARE) }?;
+    try_lock_buf(*pin, PG_BUF_SHARE)?;
     let res =
         try_check_page(l.index, *pin, SIFT_PT_LIVE, l.generation).and_then(|()| live_read_byte_at(l, b, blk, *pin));
     unsafe { LockBuffer(*pin, sift_pg_base::pg::BufferLock::UNLOCK.as_raw()) };

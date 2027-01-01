@@ -20,7 +20,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
-unsafe fn try_lock_for_report(index: &HostRel) -> Result<bool, SiftError> {
+fn try_lock_for_report(index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE)
             || !sift_catalog_write_ok()
@@ -30,7 +30,7 @@ unsafe fn try_lock_for_report(index: &HostRel) -> Result<bool, SiftError> {
         Ok(sift_r3_kc_try_lock_heap(index)?)
     }
 }
-pub unsafe fn sift_rs_col_auto_keys_merge(index: &HostRel, in_segs: &[SiftSegEntry]) -> Result<bool, SiftError> {
+pub fn sift_rs_col_auto_keys_merge(index: &HostRel, in_segs: &[SiftSegEntry]) -> Result<bool, SiftError> {
     unsafe {
         if !try_lock_for_report(index)? {
             return Ok(false);
@@ -130,7 +130,7 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_auto_keys_report(index: &HostRel) -> Result<(), SiftError> {
+pub fn sift_rs_col_auto_keys_report(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
         let spec = &*rel.pagg;

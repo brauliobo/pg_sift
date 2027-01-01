@@ -270,11 +270,7 @@ pub unsafe extern "C" fn sift_f1_stored_layout(index: *mut HostRel, hash: *mut u
     }
     ok
 }
-unsafe fn f1_rekey_layout_impl(
-    index: &HostRel,
-    schema: &SiftColSchema,
-    cur_mcxt: &HostMemCtx,
-) -> Result<bool, SiftError> {
+fn f1_rekey_layout_impl(index: &HostRel, schema: &SiftColSchema, cur_mcxt: &HostMemCtx) -> Result<bool, SiftError> {
     unsafe {
         let (snap, entries_ptr, nentries, _, _, _, _, _, _) = dir_read_snap(index, 0, false, false)?;
         let same_res: Result<bool, SiftError> = (|| {

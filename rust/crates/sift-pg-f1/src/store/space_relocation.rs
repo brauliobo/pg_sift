@@ -77,7 +77,7 @@ use sift_pg_base::pg_leaf;
 /* StatusRow column indices */
 pub(crate) use crate::abi::consts_shared::ST_NCOLS;
 unsafe extern "C" {
-    static LockTimeout: c_int;
+    safe static LockTimeout: c_int;
     pub(crate) fn sift_maint_switch_segments(
         m: *mut sift_abi::handles::SiftMetaPageData,
         d: *mut sift_abi::handles::SiftDirectoryData,

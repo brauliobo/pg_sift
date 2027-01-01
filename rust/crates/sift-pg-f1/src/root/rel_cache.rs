@@ -86,10 +86,10 @@ pub(super) fn with_cache_state<R>(f: impl FnOnce(&mut RelCacheState) -> R) -> R 
     REL_CACHE.with(|cell| f(&mut cell.borrow_mut()))
 }
 #[inline]
-pub(super) unsafe fn sift_col_plan_memo(out_plan: &mut u64) -> *mut HostMemCtx {
+pub(super) fn sift_col_plan_memo(out_plan: &mut u64) -> *mut HostMemCtx {
     unsafe { crate::col::am::tramps_c::sift_col_plan_memo(out_plan).cast() }
 }
-pub(super) unsafe fn rc_index_info(index: &HostRel) -> Result<(u32, u32, c_int, u32), SiftError> {
+pub(super) fn rc_index_info(index: &HostRel) -> Result<(u32, u32, c_int, u32), SiftError> {
     unsafe {
         let meta = rel_meta_info(index)?;
         let r_df = pg_leaf!(RootOptions; i32s_0: 3, p0: index.as_ptr()).try_run()?;
@@ -183,7 +183,7 @@ pub(super) struct RcFoldCtx {
     pub spec: *const SiftCPaggSpecC,
     pub census_limit: c_int,
 }
-pub(super) unsafe fn rc_fold_begin_ctx(index: &HostRel, init_limit: c_int) -> Result<RcFoldCtx, SiftError> {
+pub(super) fn rc_fold_begin_ctx(index: &HostRel, init_limit: c_int) -> Result<RcFoldCtx, SiftError> {
     unsafe {
         let cx = mcxt_create(None, c"sift_col leaf statistics", true)?;
         let mut r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr(), p1: cx, b0: true);
@@ -212,8 +212,7 @@ pub(super) fn fold_segments(
     entries: &[SiftSegEntry],
     mut target: FoldTarget<'_>,
 ) -> Result<c_int, SiftError> {
-    let RcFoldCtx { cx, stale, ncols, schema, spec, census_limit } =
-        unsafe { rc_fold_begin_ctx(index, PRE_CENSUS_UNITS)? };
+    let RcFoldCtx { cx, stale, ncols, schema, spec, census_limit } = rc_fold_begin_ctx(index, PRE_CENSUS_UNITS)?;
     let res: Result<c_int, SiftError> = (|| {
         if let FoldTarget::Leaf(stats, zones) = &mut target {
             if stats.len() != ncols.max(0) as usize {
@@ -253,13 +252,13 @@ pub(super) fn fold_segments(
                     }
                     Ok(())
                 })();
-                let close_r = unsafe { cseg_close_impl(seg) };
+                let close_r = cseg_close_impl(seg);
                 step_res?;
                 close_r?;
                 nfold += 1;
             }
             if matches!(target, FoldTarget::Leaf(..)) {
-                unsafe { crate::store::host::sift_stat_add(F1_STAT_LEAF_BUILT, 1) };
+                crate::store::host::sift_stat_add(F1_STAT_LEAF_BUILT, 1);
             }
         }
         #[cfg(feature = "testing")]
@@ -283,7 +282,7 @@ pub(crate) fn leaf_cache_entry(
     index: &HostRel,
     snap: Option<&sift_pg_base::abi::engine::CSiftDirSnapshot>,
 ) -> Result<LeafPtrs, SiftError> {
-    let (key, relnum, ncols, pagg_hash) = unsafe { rc_index_info(index)? };
+    let (key, relnum, ncols, pagg_hash) = rc_index_info(index)?;
     leaf_reap(key);
     let plan = am_leaf_plan.load(Ordering::Relaxed);
     let snap_ver = snap.map(|s| s.version);
@@ -297,12 +296,12 @@ pub(crate) fn leaf_cache_entry(
     {
         return Ok(ptrs);
     }
-    unsafe { crate::store::host::sift_stat_add(F1_STAT_LEAF_CHECKED, 1) };
+    crate::store::host::sift_stat_add(F1_STAT_LEAF_CHECKED, 1);
     let base = u64::from(relnum).wrapping_mul(31).wrapping_add(u64::from(pagg_hash));
     let cached_dirver =
         with_cache_state(|st| st.entries.get(&key).filter(|e| e.base == base && e.ncols == ncols).map(|e| e.dirver));
     if let Some(e_dirver) = cached_dirver {
-        let dirver = if let Some(sv) = snap_ver { sv } else { unsafe { dir_version(index)? } };
+        let dirver = if let Some(sv) = snap_ver { sv } else { dir_version(index)? };
         if e_dirver == dirver {
             let tick = crate::host::sift_cache_tick();
             if let Some(ptrs) = with_cache_state(|st| {
@@ -316,9 +315,9 @@ pub(crate) fn leaf_cache_entry(
             }
         }
     }
-    unsafe { crate::store::host::sift_stat_add(SIFT_STAT_LEAF_DIR_READ, 1) };
+    crate::store::host::sift_stat_add(SIFT_STAT_LEAF_DIR_READ, 1);
     let (own, sdir, dirver, segs0, n0, segs1, n1) = if let Some(sp) = snap {
-        let (sd, s1, c1, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 3, true, false)? };
+        let (sd, s1, c1, _, _, _, _, _, _) = dir_read_snap(index, 3, true, false)?;
         (ptr::null_mut(), sd, sp.version, unsafe { sp.segs_ptr().cast::<SiftSegEntry>() }, sp.nsegs, s1, c1)
     } else {
         let (entities, scopes) = crate::seg::core_exports::column_families(index)?;

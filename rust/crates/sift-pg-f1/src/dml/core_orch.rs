@@ -225,10 +225,8 @@ impl F1TblRel {
         // SAFETY: the independent copy belongs to cx for the returned borrow.
         unsafe { McxtRef::from_raw(cx.as_ptr()) }.alloc_slice(self.wbufs())
     }
-    /// # Safety
-    /// No other code may hold a reference to this state's `wbuf` slice during the lifetime.
     #[inline]
-    pub(crate) unsafe fn wbufs_mut(&self) -> &mut [CSiftTblSeg] {
+    pub(crate) fn wbufs_mut(&self) -> &mut [CSiftTblSeg] {
         let Some(buf) = self.wbuf.get() else { return &mut [] };
         // SAFETY: the caller has exclusive access to the initialized buffer.
         unsafe { opt_slice_mut(buf.as_ptr(), self.nwbuf.get() as usize) }
@@ -380,8 +378,7 @@ fn new_state(_rel: &HostRel, relid: u32, relnumber: u32, tick: u64) -> Result<&F
     host::tomb_init(st.tomb_ptr().cast(), cxt, st.dir_slot().cast())?;
     // SAFETY: `tomb_init` just initialized `st.tomb`.
     unsafe { (*st.tomb.get()).enable_spill() };
-    // SAFETY: the new cache context owns this state until the backend retires it.
-    unsafe { relcache_install(relid, relnumber, tick, st, cxt_ref) };
+    relcache_install(relid, relnumber, tick, st, cxt_ref);
     Ok(st)
 }
 pub(crate) fn tbl_rel<'r>(rel: &'r HostRel) -> Result<&'r F1TblRel, SiftError> {

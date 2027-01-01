@@ -78,7 +78,7 @@ pub(crate) unsafe fn adopt_prep(relation: &HostRel, tried_idx: u32, tried_ver: u
         };
         let q = crate::leaf::helpers::maintenance_index_info(relation);
         if q.8 && q.9 && pg::rows_test_no_track().3 {
-            let dir = column_directory(&*index, false, false)?;
+            let dir = column_directory(&*relation, false, false)?;
             let snap = dir.0;
             maint_use_partitions_rs(&*snap);
             let ver = dir.header().version;
@@ -132,7 +132,7 @@ pub(super) fn aborted(xid: u32) -> bool {
     xid >= 3 && xid_state(xid) == SIFT_XID_ABORTED as i32
 }
 impl DvWalkState<'_> {
-    unsafe fn open(index: &HostRel, log: &HostF1Log, hz: u32) -> Result<Self, SiftError> {
+    fn open(index: &HostRel, log: &HostF1Log, hz: u32) -> Result<Self, SiftError> {
         let (index_p, log_p) = (index.as_ptr(), log.as_ptr());
         unsafe {
             let st = dv_settle_begin_rs(index)?;
@@ -146,12 +146,9 @@ impl DvWalkState<'_> {
         }
     }
     /// Takes the rows that committed transactions before `horizon` deleted out of the segments. `newest` is the newest of these transactions.
-    ///
-    /// # Safety
-    /// `index` is an open Format 1 index that this session maintains, and `log` its log.
-    pub(super) unsafe fn fold(index: &HostRel, log: &HostF1Log, horizon: u32, newest: u32) -> Result<u64, SiftError> {
+    pub(super) fn fold(index: &HostRel, log: &HostF1Log, horizon: u32, newest: u32) -> Result<u64, SiftError> {
         pg::run(|eb| unsafe { pg::raw::wal_snapshot_conflict(index.as_ptr().cast(), u64::from(newest), eb) })?;
-        let mut walk = unsafe { Self::open(index, log, horizon) }?;
+        let mut walk = Self::open(index, log, horizon)?;
         let mut cleared = 0;
         let walked = walk.clear_settled(&mut cleared);
         walk.end();
@@ -168,10 +165,7 @@ impl DvWalkState<'_> {
         Ok(cleared)
     }
     /// Writes the records of the segments `old` again: for the unit of `moves` that has their rows, or as one mark for each live row.
-    ///
-    /// # Safety
-    /// `index` is an open Format 1 index.
-    pub(super) unsafe fn rekey(index: &HostRel, old: &[u64], moves: &[DvMove]) -> Result<(), SiftError> {
+    pub(super) fn rekey(index: &HostRel, old: &[u64], moves: &[DvMove]) -> Result<(), SiftError> {
         let mut old = old.to_vec();
         old.sort_unstable();
         let log = unsafe {
@@ -244,12 +238,12 @@ impl DvWalkState<'_> {
         unsafe { pg::tomb_append_many(&*self.index, &*self.log, &marks) }
     }
 }
-pub(crate) unsafe fn net_refresh_begin(
+pub(crate) fn net_refresh_begin(
     relation: &HostRel,
 ) -> Result<Option<(*mut HostMemCtx, *mut SiftSegEntry, c_int, *mut sift_abi::handles::SiftDirSnapshot)>, SiftError> {
-    let index = relation.as_ptr();
     unsafe {
-        if pg::recovery_in_progress() != 0 || pg::relation_uses_local_buffers(&*index) || !pg::rows_test_no_track().4 {
+        if pg::recovery_in_progress() != 0 || pg::relation_uses_local_buffers(&*relation) || !pg::rows_test_no_track().4
+        {
             return Ok(None);
         }
         let CpgDirRead { snap, segs, nsegs, .. } = cpg_dir_read(relation)?;
@@ -257,7 +251,7 @@ pub(crate) unsafe fn net_refresh_begin(
         Ok(Some((cxc.cast(), segs, nsegs, snap)))
     }
 }
-pub(crate) unsafe fn reap_overflow_begin(
+pub(crate) fn reap_overflow_begin(
     relation: &HostRel,
     heap: &HostRel,
 ) -> Result<Option<(*mut HostMemCtx, *mut SiftSegEntry, *mut c_int, c_int, *mut c_void, *mut c_void)>, SiftError> {
@@ -312,12 +306,7 @@ pub(crate) unsafe fn reap_overflow_end(state: Option<sift_pg_base::pg::borrow::P
         sift_cpg_dir_free(h.snap.cast());
     }
 }
-pub(crate) unsafe fn roots_check_commit(
-    index: &HostRel,
-    heap: &HostRel,
-    gens: &mut [u64],
-    nd: u64,
-) -> Result<(), SiftError> {
+pub(crate) fn roots_check_commit(index: &HostRel, heap: &HostRel, gens: &mut [u64], nd: u64) -> Result<(), SiftError> {
     let (index, heap) = (index.as_ptr(), heap.as_ptr());
     unsafe {
         let st_ts = GetCurrentTimestamp();

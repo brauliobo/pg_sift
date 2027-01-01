@@ -235,7 +235,7 @@ pub(crate) fn conn_specs(child_index: &HostRel) -> Result<Option<&mut SiftConnSp
     }
 }
 pub(crate) fn conn_index_column_impl(index: &HostRel, heap_att: i16) -> Result<i16, SiftError> {
-    let im = unsafe { rel_meta_info(index)? };
+    let im = rel_meta_info(index)?;
     for i in 0..im.nkeyatts as usize {
         if unsafe { *im.indkey.add(i) } == heap_att {
             return Ok((i + 1) as i16);
@@ -404,7 +404,7 @@ pub(super) fn has_sift_index(table: &HostRel) -> Result<bool, SiftError> {
     let mut found = false;
     for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(ril.p1.cast()) } {
         let idx = OpenRel::<IndexRel>::open(oid, LockMode::ACCESS_SHARE)?;
-        found |= unsafe { rel_meta_info(&idx)? }.is_col_index;
+        found |= rel_meta_info(&idx)?.is_col_index;
     }
     Ok(found)
 }
@@ -570,7 +570,7 @@ pub unsafe extern "C" fn sift_conn_depend(child_index: *mut sift_abi::HostRel, p
     }
 }
 pub(crate) fn peek_keys(index: &HostRel) -> Result<(CSiftTombKeys, u64, bool), SiftError> {
-    let (snap, _, _, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 0, false, false)? };
+    let (snap, _, _, _, _, _, _, _, _) = dir_read_snap(index, 0, false, false)?;
     let res = unsafe { tomb_peek_keys_rs(index, snap.cast::<CSiftDirSnapshot>().as_ref()) };
     if !snap.is_null() {
         unsafe { crate::execution_kernels::sift_dir_free(snap.cast()) };

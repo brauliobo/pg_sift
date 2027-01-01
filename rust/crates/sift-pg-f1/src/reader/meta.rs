@@ -179,7 +179,7 @@ pub(crate) unsafe fn src_def_leaf_impl(
         Ok(())
     }
 }
-unsafe fn idx_layout_build(index: &sift_abi::HostRel) -> Result<PgRef<'_, SiftSrcLayoutC>, SiftError> {
+fn idx_layout_build(index: &sift_abi::HostRel) -> Result<PgRef<'_, SiftSrcLayoutC>, SiftError> {
     unsafe {
         let (heapoid, natts, cols, tupdesc) = index_meta_copy_try(index)?;
         let ncols = cols.len() as c_int;
@@ -203,7 +203,7 @@ unsafe fn idx_layout_build(index: &sift_abi::HostRel) -> Result<PgRef<'_, SiftSr
         PgRef::from_raw(lay).ok_or_else(|| invariant_err("missing source layout"))
     }
 }
-pub(crate) unsafe fn f1_idx_layout_impl(index: &sift_abi::HostRel) -> Result<PgRef<'_, SiftSrcLayoutC>, SiftError> {
+pub(crate) fn f1_idx_layout_impl(index: &sift_abi::HostRel) -> Result<PgRef<'_, SiftSrcLayoutC>, SiftError> {
     unsafe {
         let mut plan = 0u64;
         let cx: *mut sift_abi::HostMemCtx = crate::col::am::tramps_c::sift_col_plan_memo(&mut plan).cast();
@@ -322,7 +322,7 @@ pub(crate) fn sift_src_leaf_stats(
         }
     }
 }
-unsafe fn fetch_col_index_meta(
+fn fetch_col_index_meta(
     index: &sift_abi::HostRel,
 ) -> Result<(SiftColLeafMemoC, &[SiftColDef], SiftColIndexStatsC), SiftError> {
     let mut memo = SiftColLeafMemoC { leaves: ptr::null(), scope_leaves: ptr::null() };
@@ -334,7 +334,7 @@ unsafe fn fetch_col_index_meta(
     .map(|c| (c.0 as c_int, c.1.cast()))?;
     Ok((memo, unsafe { opt_slice(cols, ncols.max(0) as usize) }, stats))
 }
-pub(crate) unsafe fn f1_idx_stats_impl(
+pub(crate) fn f1_idx_stats_impl(
     index: &sift_abi::HostRel,
     st: &mut MaybeUninit<SiftSrcStatsC>,
 ) -> Result<(), SiftError> {
@@ -367,7 +367,7 @@ pub(crate) unsafe fn f1_idx_stats_impl(
     }
 }
 pub(crate) use self::f1_idx_stats_impl as sift_rs_f1_idx_stats;
-pub(crate) unsafe fn sift_rs_f1_idx_scope_stats(
+pub(crate) fn sift_rs_f1_idx_scope_stats(
     index: &sift_abi::HostRel,
     st: &mut MaybeUninit<SiftSrcStatsC>,
     out: &mut bool,

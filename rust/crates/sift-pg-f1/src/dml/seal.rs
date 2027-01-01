@@ -41,9 +41,7 @@ pub(crate) struct RowDatums<'a> {
     nulls: &'a [bool],
 }
 impl<'a> RowDatums<'a> {
-    /// # Safety
-    /// A value that is not null is a datum of its column, and lives for the lifetime.
-    pub(crate) const unsafe fn new(values: &'a [usize], nulls: &'a [bool]) -> Self {
+    pub(crate) const fn new(values: &'a [usize], nulls: &'a [bool]) -> Self {
         Self { values, nulls }
     }
     pub(crate) const fn slices(self) -> (&'a [usize], &'a [bool]) {

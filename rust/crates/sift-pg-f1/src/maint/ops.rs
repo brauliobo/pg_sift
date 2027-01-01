@@ -84,13 +84,13 @@ pub unsafe extern "C" fn sift_rs_col_maint_sql(
         sift_pg_base::guard::run_ffi(eb, _f)
     }
 }
-pub unsafe fn sift_rs_col_dv_rekey(index: &HostRel, old: &[u64]) -> Result<(), SiftError> {
-    unsafe { DvWalkState::rekey(index, old, &[]) }
+pub fn sift_rs_col_dv_rekey(index: &HostRel, old: &[u64]) -> Result<(), SiftError> {
+    DvWalkState::rekey(index, old, &[])
 }
-pub unsafe fn sift_rs_maint_relocated(index: &HostRel, seg_gen: u64, gen2: u64, recut: u64) -> Result<(), SiftError> {
+pub fn sift_rs_maint_relocated(index: &HostRel, seg_gen: u64, gen2: u64, recut: u64) -> Result<(), SiftError> {
     unsafe { DvWalkState::rekey(&*index.as_ptr(), &[seg_gen], &relocated_moves_from_recut(seg_gen, gen2, recut)) }
 }
-pub unsafe fn sift_rs_maint_net_refresh(index: &HostRel) -> Result<(), SiftError> {
+pub fn sift_rs_maint_net_refresh(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let Some((scx, segs, nsegs, snap)) = crate::maint::maintenance_dispatch::net_refresh_begin(&*index.as_ptr())?
         else {
@@ -104,7 +104,7 @@ pub unsafe fn sift_rs_maint_net_refresh(index: &HostRel) -> Result<(), SiftError
 }
 pub fn sift_rs_maint_reap_overflow(index: &HostRel, heap: &HostRel) -> Result<(), SiftError> {
     let Some((scx, segs, ord, n, dead_cb, state)) =
-        (unsafe { crate::maint::maintenance_dispatch::reap_overflow_begin(index, heap)? })
+        crate::maint::maintenance_dispatch::reap_overflow_begin(index, heap)?
     else {
         return Ok(());
     };
@@ -125,6 +125,6 @@ pub fn sift_rs_maint_reap_overflow(index: &HostRel, heap: &HostRel) -> Result<()
 pub fn sift_rs_maint_promote_next(index: &HostRel) -> Result<c_int, SiftError> {
     promote_next_impl(index)
 }
-pub unsafe fn sift_rs_scope_stamp_concurrent(index: &HostRel, eb: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_rs_scope_stamp_concurrent(index: &HostRel, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_pg_base::guard::run_ffi(eb, || crate::maint::worker_dispatch::scope_stamp_conc(&*index.as_ptr())) }
 }

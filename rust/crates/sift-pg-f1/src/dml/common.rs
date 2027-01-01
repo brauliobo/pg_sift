@@ -8,7 +8,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf};
 pub(crate) const OVF_PAYLOAD: u32 = (crate::abi::consts::SIFT_PAGE_PAYLOAD as u32) - crate::abi::consts::TBL_PAGE_INIT;
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
-    pub(crate) static sift_col_format_minor: c_int;
+    pub(crate) safe static sift_col_format_minor: c_int;
 }
 #[cfg(feature = "host-pg")]
 pub(crate) fn active_lock_reload(

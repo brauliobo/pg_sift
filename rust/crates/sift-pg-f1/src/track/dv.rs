@@ -75,10 +75,7 @@ fn record_found_unit(f: &mut FoundState<'_>, u: u32, rows: &[u32], at: &[u64]) -
 }
 impl SiftColDeadRs {
     /// Checked constructor owning a fresh PG memory context for dead-key buffering.
-    ///
-    /// # Safety
-    /// `index` and `log` must stay open and valid until this `SiftColDeadRs` is ended.
-    unsafe fn new(index: &HostRel, log: &HostF1Log, init: DvCutInitC, cxt: Option<PgMemCtx<'static>>) -> Self {
+    fn new(index: &HostRel, log: &HostF1Log, init: DvCutInitC, cxt: Option<PgMemCtx<'static>>) -> Self {
         Self {
             index: index.as_ptr(),
             log: log.as_ptr(),
@@ -289,7 +286,7 @@ impl SiftColDeadRs {
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_dead_begin(
+pub fn sift_rs_col_dead_begin(
     index: &HostRel,
     log: &HostF1Log,
     old_rel: &HostRel,

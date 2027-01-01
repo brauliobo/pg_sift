@@ -89,8 +89,7 @@ fn snap_segs_rs(
     segs: &mut [CSiftTblScanSeg],
     map: &mut CSiftTblSeg,
 ) -> Result<u32, SiftError> {
-    // SAFETY: `rel` is an open relation.
-    let pages = unsafe { f1_pages(rel) };
+    let pages = f1_pages(rel);
     let mut total = 0;
     for (w, seg) in wbufs.iter().zip(segs).rev() {
         *seg = CSiftTblScanSeg { generation: w.gen_id, hdr: w.hdr, vbase: w.vbase, vcap: w.vcap as u16, npages: 0 };
@@ -205,8 +204,7 @@ fn scan_open_state_rs(s: &mut SiftTblScan<'_>) -> Result<(), SiftError> {
         // SAFETY: dir_copy transfers a new allocation in the scan context to this image.
         let dir = unsafe { sift_pg_base::pg::PgBox::from_raw(copy.cast()) }
             .ok_or_else(|| SiftError::invariant("missing scan directory"))?;
-        // SAFETY: the backend is exclusively collecting this table's segment map.
-        let wbufs = unsafe { st.wbufs_mut() };
+        let wbufs = st.wbufs_mut();
         let mut segs = vec![CSiftTblScanSeg::default(); wbufs.len()];
         let np = snap_segs_rs(host, wbufs, &mut segs, &mut s.map)?;
         (ScanImage::Local(dir, segs), np, 0, 0)

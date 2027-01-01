@@ -73,7 +73,7 @@ struct ShellInfo<'a> {
     snapshot: *mut sift_abi::HostSnap,
     owner: *mut c_void,
 }
-unsafe fn read_shell<'a>(sh: PgRef<'_, VerifyShell>) -> Result<ShellInfo<'a>, SiftError> {
+fn read_shell<'a>(sh: PgRef<'_, VerifyShell>) -> Result<ShellInfo<'a>, SiftError> {
     let r = unsafe { pg_leaf!(RootVerify; i32s_0: 1, p0: sh.as_ptr()).try_run()? };
     Ok(ShellInfo {
         cv: r.p1.cast(),
@@ -238,7 +238,7 @@ impl VfyHost for ColVerifyRs<'_> {
         })
     }
 }
-pub(super) unsafe fn vfy_step_store(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
+pub(super) fn vfy_step_store(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
         let info = read_shell(sh)?;
         let cv = &mut *info.cv;
@@ -267,7 +267,7 @@ pub(super) unsafe fn vfy_step_store(sh: PgRef<'_, VerifyShell>) -> Result<(), Si
         Ok(())
     }
 }
-pub(super) unsafe fn vfy_after_store(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
+pub(super) fn vfy_after_store(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
         let info = read_shell(sh)?;
         let cv = &mut *info.cv;
@@ -294,7 +294,7 @@ fn scope_columns<'a>(ns: usize, read: impl Fn(usize) -> &'a [bool]) -> Result<[&
     }
     Ok(scols)
 }
-pub(super) unsafe fn vfy_step_segment(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
+pub(super) fn vfy_step_segment(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
         let info = read_shell(sh)?;
         let cv = &mut *info.cv;
@@ -324,7 +324,7 @@ pub(super) unsafe fn vfy_step_segment(sh: PgRef<'_, VerifyShell>) -> Result<(), 
         res
     }
 }
-pub(super) unsafe fn vfy_step_totals(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
+pub(super) fn vfy_step_totals(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
         let info = read_shell(sh)?;
         let cv = &*info.cv;
@@ -336,14 +336,14 @@ pub(super) unsafe fn vfy_step_totals(sh: PgRef<'_, VerifyShell>) -> Result<(), S
         Ok(())
     }
 }
-pub(super) unsafe fn vfy_step_part_bounds(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
+pub(super) fn vfy_step_part_bounds(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
         let info = read_shell(sh)?;
         let cv = &*info.cv;
         vfy_step_part_bounds_impl(opt_slice(cv.parts, cv.nparts.max(0) as usize), cv.ncut)
     }
 }
-pub(super) unsafe fn vfy_step_duplicates(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
+pub(super) fn vfy_step_duplicates(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
         let info = read_shell(sh)?;
         let cv = &mut *info.cv;
@@ -386,7 +386,7 @@ pub(super) unsafe fn vfy_step_duplicates(sh: PgRef<'_, VerifyShell>) -> Result<(
         Ok(())
     }
 }
-pub(super) unsafe fn vfy_step_scope(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
+pub(super) fn vfy_step_scope(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
         let info = read_shell(sh)?;
         let cv = &mut *info.cv;
@@ -396,7 +396,7 @@ pub(super) unsafe fn vfy_step_scope(sh: PgRef<'_, VerifyShell>) -> Result<(), Si
         vfy_step_scope_impl(cv, opt_slice(cv.scope_leaf, ns), &scols[..ns])
     }
 }
-pub(super) unsafe fn vfy_step_extra(
+pub(super) fn vfy_step_extra(
     ck: Option<PgRef<'_, VerifyCheck>>,
     sh: PgRef<'_, VerifyShell>,
 ) -> Result<bool, SiftError> {
@@ -489,7 +489,7 @@ pub(super) unsafe fn vfy_heap_cb(
         Ok(())
     }
 }
-pub(super) unsafe fn vfy_step_heap(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
+pub(super) fn vfy_step_heap(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
         let info = read_shell(sh)?;
         let cv = &mut *info.cv;
@@ -521,7 +521,7 @@ pub(super) unsafe fn vfy_step_heap(sh: PgRef<'_, VerifyShell>) -> Result<(), Sif
         res
     }
 }
-pub(super) unsafe fn vfy_cleanup(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
+pub(super) fn vfy_cleanup(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftError> {
     unsafe {
         let info = read_shell(sh)?;
         let cv = &mut *info.cv;
@@ -534,7 +534,7 @@ pub(super) unsafe fn vfy_cleanup(sh: PgRef<'_, VerifyShell>) -> Result<(), SiftE
         Ok(())
     }
 }
-pub(crate) unsafe fn run_col_f1_verify(
+pub(crate) fn run_col_f1_verify(
     ck: Option<PgRef<'_, VerifyCheck>>,
     index: &HostRel,
     heapallindexed: bool,
@@ -567,7 +567,7 @@ pub(crate) unsafe fn run_col_f1_verify(
     let mut r = pg_leaf!(RootVerify; i32s_0: 0, p0: ck.map_or(ptr::null_mut(), PgRef::as_ptr), p1: index.as_ptr(), p2: (&raw mut cv), b0: heapallindexed);
     unsafe { r.try_call() }
 }
-unsafe fn verify_open_and_run(
+fn verify_open_and_run(
     ck: Option<PgRef<'_, VerifyCheck>>,
     indexoid: u32,
     heapallindexed: bool,

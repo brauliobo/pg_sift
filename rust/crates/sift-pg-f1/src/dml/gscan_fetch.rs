@@ -16,7 +16,7 @@ use sift_abi::HostRel;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 unsafe extern "C" {
-    static TransactionXmin: u32;
+    safe static TransactionXmin: u32;
 }
 pub(crate) fn schema_of_rs<'a>(
     rel: &HostRel,
@@ -44,18 +44,16 @@ pub(crate) fn schema_of_rs<'a>(
                 .ok_or_else(|| SiftError::invariant("schema_create returned null"))?
         }
     };
-    // SAFETY: both cached and newly copied schemas live in st.cxt.
-    unsafe { gcache_schema_put(st, gen_id, hash, sc) };
+    gcache_schema_put(st, gen_id, hash, sc);
     Ok(sc)
 }
 fn fetch_scan_rs(rel: &HostRel, st: &F1TblRel, sb: u32) -> Result<CachedGscan, SiftError> {
     fcache_sweep_dropped(st, false);
     let dir_ver = st.dir_version();
-    // SAFETY: `TransactionXmin` is a plain `u32` PostgreSQL global.
-    let tx_xmin = unsafe { TransactionXmin };
+    let tx_xmin = TransactionXmin;
     fcache_drain_if_invalid(st, dir_ver, tx_xmin, || {
         sift_pg_base::fault_point!();
-        unsafe { sift_dir_version(rel) }
+        sift_dir_version(rel)
     })?;
     if let Some(existing) = fcache_find(st, sb) {
         return Ok(existing);

@@ -39,7 +39,7 @@ pub fn alloc_blocks_below(
     *got = count;
     Ok(block)
 }
-pub unsafe fn sift_alloc_page(index: &HostRel, ptype: u32, generation: u64) -> i32 {
+pub fn sift_alloc_page(index: &HostRel, ptype: u32, generation: u64) -> i32 {
     unsafe {
         pg_result_out(index.as_ptr(), INVALID_BUFFER, |b| {
             *b = try_alloc_page(index, ptype as u16, generation)?;
@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sift_dir_read_memo(index: *mut HostRel) -> *mut SiftDir
 pub fn sift_store_check_page(index: &HostRel, buf: i32, ptype: u32, generation: u64) -> Result<(), SiftError> {
     sift_rs_f1_store_check_page(index, buf, ptype as u16, generation)
 }
-pub unsafe fn sift_dir_reload(index: &HostRel, slot: &mut crate::store::ops::Directory, cxt: &HostMemCtx) {
+pub fn sift_dir_reload(index: &HostRel, slot: &mut crate::store::ops::Directory, cxt: &HostMemCtx) {
     unsafe { pg_result(index.as_ptr(), || crate::store::ops::try_dir_reload(index, slot, cxt)) };
 }
 #[pg_entry(abi = "C", relation = index)]
@@ -135,10 +135,10 @@ pub unsafe extern "C" fn sift_store_new_gen(index: *mut HostRel) -> u64 {
 pub fn sift_maint_orphan_sweep(index: &HostRel) -> Result<i64, SiftError> {
     sift_rs_f1_orphan_sweep(index)
 }
-pub unsafe fn sift_maint_report_fallback(index: &HostRel, elevel: c_int, moved: u64, freed: u32) {
+pub fn sift_maint_report_fallback(index: &HostRel, elevel: c_int, moved: u64, freed: u32) {
     unsafe { pg_result(index.as_ptr(), || sift_rs_f1_report_fallback(index, elevel, moved, freed)) };
 }
-pub unsafe fn sift_maint_shrink_target(rel: &HostRel) -> (u32, i64) {
+pub fn sift_maint_shrink_target(rel: &HostRel) -> (u32, i64) {
     unsafe {
         pg_result_out(rel.as_ptr(), (0, 0), |out| {
             let (mov, keep) = sift_rs_f1_shrink_target(rel)?;
@@ -159,7 +159,7 @@ pub fn sift_maint_shrink(rel: &HostRel, elevel: c_int) -> Result<u64, SiftError>
 pub fn sift_maint_space_budget(rel: &HostRel, elevel: c_int, budget: u64) -> Result<u32, SiftError> {
     sift_rs_f1_space_budget(rel, elevel, budget)
 }
-pub unsafe fn sift_maint_cut_released(rel: &HostRel, elevel: c_int) -> u32 {
+pub fn sift_maint_cut_released(rel: &HostRel, elevel: c_int) -> u32 {
     unsafe {
         pg_result_out(rel.as_ptr(), 0, |f| {
             *f = sift_rs_f1_cut_released(rel, elevel)?;

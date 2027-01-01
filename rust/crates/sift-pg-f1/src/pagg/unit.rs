@@ -156,8 +156,7 @@ unsafe fn decode_dim_or_corrupt(
     need: Option<&SiftCRollupNeedC>,
     out: &mut SiftCHistDimC,
 ) -> Result<c_int, SiftError> {
-    // SAFETY: `seg` is open with a live schema and `mcxt` is live.
-    let found = unsafe { decode_dim(seg.schema(), blob, mcxt, dim, need, out) };
+    let found = decode_dim(seg.schema(), blob, mcxt, dim, need, out);
     if found < 0 {
         return Err(corrupt_cube(seg, u));
     }

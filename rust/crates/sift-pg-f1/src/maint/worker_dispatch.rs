@@ -128,9 +128,7 @@ pub(super) struct IndexSize<'a> {
     pub(super) preagg: [i64; 2],
     pub(super) buffers: c_int,
 }
-/// # Safety
-/// The name, if there is one, is a C string that stays readable for `'a`.
-unsafe fn name_of<'a>(name: Option<PgRef<'a, c_char>>) -> Option<&'a CStr> {
+fn name_of<'a>(name: Option<PgRef<'a, c_char>>) -> Option<&'a CStr> {
     name.map(|name| unsafe { CStr::from_ptr(name.as_ptr()) })
 }
 impl InspectedIndex {
@@ -357,9 +355,9 @@ pub(super) unsafe fn prepare_promotion(
             fill: ptr::null_mut(),
             sf: ptr::null_mut(),
         });
-        host_result!(sift_rs_cwbuf_flag_sealed(&*index, &*s.cast()))?;
-        (ps.records, _) = sift_rs_cwbuf_summary(&*index, &*s.cast())?;
-        let (stream, xw) = sift_rs_cwbuf_stream_open(&*index, &*s.cast(), &*schema)?;
+        host_result!(sift_rs_cwbuf_flag_sealed(&*relation, &*s.cast()))?;
+        (ps.records, _) = sift_rs_cwbuf_summary(&*relation, &*s.cast())?;
+        let (stream, xw) = sift_rs_cwbuf_stream_open(&*relation, &*s.cast(), &*schema)?;
         ps.xw = xw;
         ps.st = Box::into_raw(stream);
         ps.nb = sift_cwbuf_stream_batches(&*ps.st);
@@ -472,7 +470,7 @@ pub(super) unsafe fn commit_promotion(ps: Box<PromoteState>, rows: u64, success:
     }
     Ok(())
 }
-pub(super) unsafe fn build_merge(index: &HostRel, gap: u32, gapn: u32, workers: c_int) -> Result<(), SiftError> {
+pub(super) fn build_merge(index: &HostRel, gap: u32, gapn: u32, workers: c_int) -> Result<(), SiftError> {
     let index = index.as_ptr();
     if gapn > 0 {
         let mut ext = SiftExtent { start: gap, nblocks: gapn };
@@ -494,7 +492,7 @@ pub(super) unsafe fn build_merge(index: &HostRel, gap: u32, gapn: u32, workers: 
     }
     Ok(())
 }
-pub(super) unsafe fn rebaseline_track(index: &HostRel, heap: &HostRel, start: i64, eb: &mut SiftErrBuf) -> bool {
+pub(super) fn rebaseline_track(index: &HostRel, heap: &HostRel, start: i64, eb: &mut SiftErrBuf) -> bool {
     unsafe {
         let mut done = false;
         let _ = crate::guard::run_ffi(eb, || {
@@ -508,7 +506,7 @@ pub(super) unsafe fn rebaseline_track(index: &HostRel, heap: &HostRel, start: i6
         done
     }
 }
-pub(super) unsafe fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
+pub(super) fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
     let index_ref = index;
     let index = index.as_ptr();
     unsafe {
@@ -588,7 +586,7 @@ pub(super) unsafe fn track_step(index: &HostRel) -> Result<c_int, SiftError> {
         Ok(step)
     }
 }
-pub(super) unsafe fn run_worker(main_arg: usize, kind: c_int) -> Result<(), SiftError> {
+pub(super) fn run_worker(main_arg: usize, kind: c_int) -> Result<(), SiftError> {
     unsafe {
         let start = GetCurrentTimestamp();
         let mut errctx = [0u64; 4];
@@ -655,7 +653,7 @@ impl WorkerDirectory {
         unsafe { name_of(PgRef::from_raw(self.blocked_name)) }.unwrap_or_default()
     }
 }
-pub(super) unsafe fn directory_segments(relation: &HostRel, column: bool) -> Result<CpgDirRead, SiftError> {
+pub(super) fn directory_segments(relation: &HostRel, column: bool) -> Result<CpgDirRead, SiftError> {
     if !column {
         return unsafe { cpg_dir_read(relation) };
     }
@@ -666,7 +664,7 @@ pub(super) unsafe fn directory_segments(relation: &HostRel, column: bool) -> Res
     dir.snap = core::mem::ManuallyDrop::new(snap).0.cast();
     Ok(dir)
 }
-pub(super) unsafe fn read_directory(index: &HostRel, col_dir: bool) -> Result<WorkerDirectory, SiftError> {
+pub(super) fn read_directory(index: &HostRel, col_dir: bool) -> Result<WorkerDirectory, SiftError> {
     unsafe {
         let CpgDirRead { snap, segs, nsegs, .. } = directory_segments(index, col_dir)?;
         let q = crate::leaf::helpers::maintenance_index_info(index);
@@ -715,7 +713,7 @@ pub(super) fn sql_maintain_run(relid: u32) -> Result<bool, sift_host::SiftError>
         Ok(res? != 0)
     }
 }
-pub(crate) unsafe fn scope_stamp_conc(index: &HostRel) -> Result<(), sift_host::SiftError> {
+pub(crate) fn scope_stamp_conc(index: &HostRel) -> Result<(), sift_host::SiftError> {
     unsafe {
         pg::run(|eb| pg::raw::fill_wait(eb))?;
         if !scope_refill_ref(index, true)? {
@@ -725,7 +723,7 @@ pub(crate) unsafe fn scope_stamp_conc(index: &HostRel) -> Result<(), sift_host::
         Ok(())
     }
 }
-pub(crate) unsafe fn worker_step_tx(indexoid: u32, last: bool, worked: bool) -> Result<c_int, sift_host::SiftError> {
+pub(crate) fn worker_step_tx(indexoid: u32, last: bool, worked: bool) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         let cx = sift_cpg_mcxt_current();
         let oid_s = CString::new(format!("{indexoid}")).unwrap_or_default();
@@ -744,7 +742,7 @@ pub(crate) unsafe fn worker_step_tx(indexoid: u32, last: bool, worked: bool) -> 
         Ok(if wc != 0 { 2 } else { ws.res })
     }
 }
-pub(crate) unsafe fn worker_fail_sweep(indexoid: u32, cut: bool) -> Result<i64, sift_host::SiftError> {
+pub(crate) fn worker_fail_sweep(indexoid: u32, cut: bool) -> Result<i64, sift_host::SiftError> {
     unsafe {
         pg::run(|err| pg::raw::set_current_statement_start_timestamp(err))?;
         let idx = pg::run(|err| pg::raw::try_open_index(u64::from(indexoid), i64::from(ROW_EXCLUSIVE_LOCK), err))?;

@@ -30,7 +30,7 @@ pub unsafe extern "C" fn sift_meta_update(
         })
     };
 }
-pub unsafe fn sift_wal_flush_inserted() {
+pub fn sift_wal_flush_inserted() {
     unsafe { pg_global::result(|| pg_leaf!(StoreWal; n0: 5).try_call()) };
 }
 pub(crate) fn dir_pin_rs(index: &sift_abi::HostRel) -> Result<i32, SiftError> {
@@ -56,7 +56,7 @@ pub fn sift_store_meta_flags(index: &sift_abi::HostRel) -> Result<u32, SiftError
     let b = try_lock_meta(index, PG_BUF_SHARE as i32)?;
     Ok(sift_abi::bytes::u32_at(b.bytes(), SIFT_PAGE_DATA_OFFSET + SIFT_META_OFF_FLAGS))
 }
-pub unsafe fn sift_store_meta_has_flag(index: &sift_abi::HostRel, flag: u32) -> bool {
+pub fn sift_store_meta_has_flag(index: &sift_abi::HostRel, flag: u32) -> bool {
     unsafe {
         pg_result_out(index.as_ptr(), false, |out| {
             if try_rel_nblocks(index)? == 0 {
@@ -152,7 +152,7 @@ pub(crate) fn f1c_test_sigkill_rs(kind: i32, msg_kind: i32, arg0: i32, _arg1: i3
             format!("sift test: crash after the segment {arg0} of a pass that clears liveness bits")
         };
         let _ = try_raise_ereport(crate::store::host::PG_ELEVEL_LOG, 0, &msg, None, None);
-        unsafe { sift_wal_flush_inserted() };
+        sift_wal_flush_inserted();
         libc_kill_self();
     } else {
         let msg = if msg_kind == 1 {

@@ -322,7 +322,7 @@ pub(crate) fn dispatch(id: u32, fc: &HostCallInfo) -> CtResult<Option<u64>> {
         119 => run_test_churn(fc).map(Some),
         120 => Ok(Some(unsafe { sift_core_test_guc_var(120).cast::<i32>().read_unaligned() } as u64)),
         121 => {
-            unsafe { sift_wal_flush_inserted() };
+            sift_wal_flush_inserted();
             Ok(Some(0))
         }
         122 => {

@@ -18,7 +18,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg_leaf;
 pub(super) const DEAD_KEYS_CHUNK: usize = 8192;
-pub(crate) unsafe fn rk_check_column_rs(
+pub(crate) fn rk_check_column_rs(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
     name: &CStr,
@@ -89,7 +89,7 @@ pub(crate) unsafe fn rk_check_column_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn rk_add_point_tid_rs(index: &sift_abi::HostRel, rk: &CStr) -> Result<(), SiftError> {
+pub(crate) fn rk_add_point_tid_rs(index: &sift_abi::HostRel, rk: &CStr) -> Result<(), SiftError> {
     unsafe {
         let tid = opt_str(index, 1);
         let tid_s = sift_pg_base::guard::cstr_or_empty(tid);
@@ -118,10 +118,10 @@ pub(crate) struct DeadKeysReq {
     pub sub: u32,
     pub tombstone: bool,
 }
-unsafe fn own_tomb_entry(log: &mut crate::tomb::abi::CSiftTombLog, key: u64) -> Result<bool, SiftError> {
+fn own_tomb_entry(log: &mut crate::tomb::abi::CSiftTombLog, key: u64) -> Result<bool, SiftError> {
     Ok(log.find(key)?.iter().any(|e| xid_is_current(e.xid)))
 }
-unsafe fn other_tracker_rs(index: &sift_abi::HostRel, heap: &sift_abi::HostRel, hatt: i16) -> Result<bool, SiftError> {
+fn other_tracker_rs(index: &sift_abi::HostRel, heap: &sift_abi::HostRel, hatt: i16) -> Result<bool, SiftError> {
     unsafe {
         let imeta = rel_meta_info(index)?;
         let hmeta = rel_meta_info(heap)?;
@@ -427,7 +427,7 @@ pub(super) fn open_unique_index(
     let uidx =
         sift_pg_base::pg::OpenRel::<sift_pg_base::pg::IndexRel>::open(uoid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?
             .locked_to_commit();
-    let umeta = unsafe { rel_meta_info(&uidx)? };
+    let umeta = rel_meta_info(&uidx)?;
     let intype = umeta.opcintype0;
     let (opf0, coll0) = unsafe { (*umeta.opfamily, *umeta.indcollation) };
     let r_opc =
@@ -435,7 +435,7 @@ pub(super) fn open_unique_index(
     let eq = r_opc.u32s_1;
     Ok((uidx, intype, coll0, eq))
 }
-pub(super) unsafe fn begin_unique_scan(
+pub(super) fn begin_unique_scan(
     heap: &sift_abi::HostRel,
     uidx: &sift_abi::HostRel,
     snap: Option<&sift_abi::HostSnap>,

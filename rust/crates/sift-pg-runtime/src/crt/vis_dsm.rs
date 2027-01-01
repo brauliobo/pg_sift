@@ -363,7 +363,7 @@ pub(crate) fn in_plain_transaction() -> bool {
 }
 
 pub(crate) fn is_writing_columns() -> bool {
-    unsafe { sift_col_writing() }
+    sift_col_writing()
 }
 
 #[cfg(not(feature = "testing"))]

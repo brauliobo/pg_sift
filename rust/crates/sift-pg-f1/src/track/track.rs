@@ -160,13 +160,13 @@ fn track_install_ref(heap: &HostRel, index: &HostRel, concurrent: bool) -> Resul
     trk_repack_witness(heap, index, &mut witness)?;
     set_log_chan_current(index, log, witness)
 }
-pub unsafe fn sift_rs_col_track_check(heap: Option<&HostRel>, index: Option<&HostRel>) -> Result<(), SiftError> {
+pub fn sift_rs_col_track_check(heap: Option<&HostRel>, index: Option<&HostRel>) -> Result<(), SiftError> {
     match (heap, index) {
         (Some(h), Some(i)) => track_check_ref(h, i),
         _ => Err(SiftError::invalid("null relation")),
     }
 }
-pub unsafe fn sift_rs_col_track_install(
+pub fn sift_rs_col_track_install(
     heap: Option<&HostRel>,
     index: Option<&HostRel>,
     concurrent: bool,
@@ -208,7 +208,7 @@ fn track_rebaseline_ref(index: &HostRel, heap: &HostRel) -> Result<bool, SiftErr
 pub fn sift_rs_col_track_rebaseline(index: &HostRel, heap: &HostRel) -> Result<bool, SiftError> {
     track_rebaseline_ref(index, heap)
 }
-pub unsafe fn sift_rs_col_track_rearmable(
+pub fn sift_rs_col_track_rearmable(
     index: Option<&HostRel>,
     heap: Option<&HostRel>,
     out_ok: &mut bool,
@@ -228,7 +228,7 @@ fn track_rearm_ref(index: &HostRel, heap: &HostRel) -> Result<bool, SiftError> {
     }
     Ok(ok)
 }
-pub unsafe fn sift_rs_col_track_rearm(
+pub fn sift_rs_col_track_rearm(
     index: Option<&HostRel>,
     heap: Option<&HostRel>,
     out_ok: &mut bool,
@@ -268,11 +268,7 @@ fn track_ask_ref(index: &HostRel, heap: &HostRel) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub unsafe fn sift_rs_col_track_ask(
-    index: Option<&HostRel>,
-    heap: Option<&HostRel>,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+pub fn sift_rs_col_track_ask(index: Option<&HostRel>, heap: Option<&HostRel>, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(eb, || {
             let (i, h) = (
@@ -321,7 +317,7 @@ fn track_reconcile_ref(index: &HostRel) -> Result<(), SiftError> {
     let _heap = trk_open_heap_briefly(index, ACCESS_EXCLUSIVE_LOCK, 0, c"change its track_changes triggers")?;
     trk_reconcile_remove(index)
 }
-pub unsafe fn sift_rs_col_f1_track_reconcile(index: Option<&HostRel>) -> Result<(), SiftError> {
+pub fn sift_rs_col_f1_track_reconcile(index: Option<&HostRel>) -> Result<(), SiftError> {
     let i = index.ok_or_else(|| SiftError::invalid("null index"))?;
     track_reconcile_ref(i)
 }
@@ -365,7 +361,7 @@ pub fn sift_rs_col_track_ok_log(
 ) -> Result<bool, SiftError> {
     track_ok_log_ref(index, heap, snap, log)
 }
-pub unsafe fn sift_rs_col_track_ok(
+pub fn sift_rs_col_track_ok(
     index: Option<&HostRel>,
     heap: Option<&HostRel>,
     snap: Option<&HostSnap>,

@@ -128,7 +128,7 @@ pub(crate) unsafe fn flag_overflow_try(
                     let mut arg = OvfArgC { seg_gen, mask, jmask };
                     pg::run(|err| unsafe { pg::raw::lane_update(index.as_ptr().cast(), (&raw mut arg).cast(), err) })?;
                     let heapoid = index.indexed_table().unwrap_or_default();
-                    crate::common::host_out((), |_, err| unsafe { sift_rs_cwbuf_invalidate_plans(heapoid, err) })?;
+                    crate::common::host_out((), |_, err| sift_rs_cwbuf_invalidate_plans(heapoid, err))?;
                     #[cfg(feature = "testing")]
                     {
                         let _ = pg::run(|err| unsafe { pg::raw::test_inval(index.as_ptr().cast(), err) });

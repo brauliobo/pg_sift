@@ -174,11 +174,11 @@ fn journal_hold(index: &sift_abi::HostRel, keytype: u32, val: u64) -> Result<(),
         Ok(())
     }
 }
-pub(crate) unsafe fn is_speculative_impl(heap: &sift_abi::HostRel, blk: u32, off: u16) -> Result<bool, SiftError> {
+pub(crate) fn is_speculative_impl(heap: &sift_abi::HostRel, blk: u32, off: u16) -> Result<bool, SiftError> {
     let r = unsafe { pg_leaf!(RootPage; i32s_0: 0, p0: heap.as_ptr(), u32s_0: blk, u32s_1: u32::from(off)).try_run()? };
     Ok(r.b0)
 }
-pub(crate) unsafe fn supersede_impl(
+pub(crate) fn supersede_impl(
     index: &sift_abi::HostRel,
     heap: &sift_abi::HostRel,
     values: &[usize],

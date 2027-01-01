@@ -68,7 +68,7 @@ pub(crate) fn stale_ovf(seg: Segment<'_>) -> Result<bool, SiftError> {
         })
     }
 }
-pub(crate) unsafe fn reap_overflow(
+pub(crate) fn reap_overflow(
     seg: Segment<'_>,
     mut dead: impl FnMut(u64) -> Result<bool, SiftError>,
 ) -> Result<i64, SiftError> {
@@ -121,7 +121,7 @@ pub(crate) unsafe fn reap_overflow(
         })
     }
 }
-pub(crate) unsafe fn bulkdelete(
+pub(crate) fn bulkdelete(
     seg: Segment<'_>,
     mut is_dead: impl FnMut(u64) -> Result<bool, SiftError>,
     stats: &mut sift_pg_base::sys::pg::IndexBulkDeleteResult,

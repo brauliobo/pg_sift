@@ -39,7 +39,7 @@ pub fn sift_cpagg_super_leaf(u: &[SiftCAggC], sums: bool, o: &mut SiftCSuperLeaf
     o.zflags = res.zflags;
     true
 }
-pub unsafe fn sift_cpagg_super_cube(
+pub fn sift_cpagg_super_cube(
     s: Option<F1SchemaView<'_>>,
     blobs: &[&[u8]],
     out: &mut sift_pg_sys::pg::StringInfoData,

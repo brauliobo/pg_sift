@@ -628,8 +628,7 @@ pub(crate) fn path_stats_rs(
     }
     let wbufs = st.wbufs_copy();
 
-    // SAFETY: `rel` is open.
-    let pages = unsafe { f1_pages(rel) };
+    let pages = f1_pages(rel);
     let mut rows = RowShredder::new(l)?;
     let mut copy = [0u8; BLCKSZ];
     let mut povf = vec![false; nc.max(1)];

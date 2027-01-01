@@ -122,7 +122,7 @@ pub unsafe fn sift_rs_col_f1_refresh(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_caps_entry(index: &HostRel, mut add_fn: impl FnMut(&CStr, &CStr)) -> Result<(), SiftError> {
+pub fn sift_rs_col_caps_entry(index: &HostRel, mut add_fn: impl FnMut(&CStr, &CStr)) -> Result<(), SiftError> {
     unsafe {
         let s = read_snapshot(index, true, false)?;
         let schema = crate::abi::F1SchemaView::from_ref(&*s.schema);

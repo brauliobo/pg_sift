@@ -62,9 +62,7 @@ pub(crate) fn gcache_schema_by_hash<'a>(st: &'a F1TblRel, hash: u64) -> Option<&
     // SAFETY: cached schemas are allocated in `st.cxt` and live as long as `st`.
     Some(unsafe { cached.0.as_ref() })
 }
-/// # Safety
-/// The schema and its columns must be allocated in the table cache context.
-pub(crate) unsafe fn gcache_schema_put(st: &F1TblRel, gen_id: u64, hash: u64, schema: &SiftColSchema) {
+pub(crate) fn gcache_schema_put(st: &F1TblRel, gen_id: u64, hash: u64, schema: &SiftColSchema) {
     with_gcache(st, |gc| {
         gc.insert_schema(gen_id, hash, CachedSchema(NonNull::from_ref(schema)));
     });

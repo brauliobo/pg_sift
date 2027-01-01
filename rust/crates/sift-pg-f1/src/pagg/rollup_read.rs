@@ -619,7 +619,7 @@ fn spec_of_blobs(s: F1SchemaView<'_>, blob: &[u8], eblob: &[u8], format: i32) ->
     }
     Some(spec)
 }
-unsafe fn read_minmax_pair<T: Copy, F>(
+fn read_minmax_pair<T: Copy, F>(
     rd: &mut Rd<'_>,
     mcxt: &HostMemCtx,
     nns: &[u32],
@@ -698,7 +698,7 @@ pub fn sift_cpagg_check(
     again.as_slice() == cb && eagain.as_slice() == eb
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_cpagg_check_excepts(
+pub fn sift_cpagg_check_excepts(
     s: Option<F1SchemaView<'_>>,
     cols: &[SiftCPaggColC],
     eoff: &[Option<&[u32]>],

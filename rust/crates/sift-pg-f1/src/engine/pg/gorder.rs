@@ -221,7 +221,7 @@ fn bt_commute(strat: i32) -> i32 {
     }
 }
 pub(crate) unsafe fn int_leaf(lay: &SiftSrcLayoutC, index: &HostRel, att: i16) -> Result<c_int, SiftError> {
-    let im = unsafe { rel_meta_info(index)? };
+    let im = rel_meta_info(index)?;
     for (c, &k) in unsafe { opt_slice(im.indkey, im.natts as usize) }.iter().enumerate() {
         if k == att {
             if let Some((idx, _)) = indexed_leaf(lay, (c + 1) as i32, false).filter(|(_, l)| int_key_type(l.typid)) {
@@ -332,7 +332,7 @@ pub(crate) unsafe fn walk_shape_init<'a>(
     if rnh.b0 {
         return Ok(None);
     }
-    let im = unsafe { rel_meta_info(index)? };
+    let im = rel_meta_info(index)?;
     let indkey_sl = unsafe { opt_slice(im.indkey, im.natts as usize) };
     for k in sh.keys {
         if k.attno > im.natts
@@ -413,7 +413,7 @@ impl WalkHost<'_> {
         if self.read(t, &self.exact)? {
             return Ok(&self.exact);
         }
-        let index = unsafe { rel_meta_info(self.index) }?.oid;
+        let index = rel_meta_info(self.index)?.oid;
         Err(SiftError::invariant(format!(
             "the heap holds no row at the address ({},{}) of an exact entry of index {index}",
             entry_block(t),

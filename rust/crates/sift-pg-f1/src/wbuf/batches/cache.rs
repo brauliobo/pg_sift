@@ -199,7 +199,7 @@ fn set_kept_for(index: &HostRel, entry: &SiftSegEntryC) -> Option<(usize, NonNul
         })
     })
 }
-pub unsafe fn sift_cwbuf_batches_forget(index: Option<&HostRel>) {
+pub fn sift_cwbuf_batches_forget(index: Option<&HostRel>) {
     let Some(idx) = index else { return };
     let loc = idx.locator();
     let to_drop: Vec<usize> = BCACHE.with(|cell| {

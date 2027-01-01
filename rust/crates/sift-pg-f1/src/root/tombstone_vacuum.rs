@@ -35,7 +35,7 @@ pub(super) fn drop_dv_cb_rs(d: &mut VacDropCtx, slots: &mut [sift_abi::ffi::CSif
     }
     Ok(!r.b0)
 }
-unsafe fn journal_horizon_rs(
+fn journal_horizon_rs(
     index: &sift_abi::HostRel,
     keys_cover: bool,
     lineage: u64,
@@ -337,7 +337,7 @@ unsafe fn tomb_replaced_rs(
     Ok(true)
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sup_probe_rs(
+pub(crate) fn sup_probe_rs(
     index: &sift_abi::HostRel,
     heap: &sift_abi::HostRel,
     uoid: u32,

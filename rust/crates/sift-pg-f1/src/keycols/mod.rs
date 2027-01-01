@@ -64,7 +64,7 @@ pub(crate) fn append_name(s: &mut String, name: &str) {
     }
     s.push_str(name);
 }
-pub(crate) unsafe fn set_opt(index: &HostRel, name: &CStr, val: Option<&str>) -> Result<(), SiftError> {
+pub(crate) fn set_opt(index: &HostRel, name: &CStr, val: Option<&str>) -> Result<(), SiftError> {
     let value =
         val.map(std::ffi::CString::new).transpose().map_err(|_| SiftError::invariant("invalid index option"))?;
     unsafe {
@@ -75,8 +75,8 @@ pub(crate) unsafe fn set_opt(index: &HostRel, name: &CStr, val: Option<&str>) ->
         )
     }
 }
-pub(crate) unsafe fn is_entity_impl(heap: &HostRel, hatt: i16, name: &str) -> Result<bool, SiftError> {
-    let fk = unsafe { sift_r3_kc_is_fk(heap, hatt) }?;
+pub(crate) fn is_entity_impl(heap: &HostRel, hatt: i16, name: &str) -> Result<bool, SiftError> {
+    let fk = sift_r3_kc_is_fk(heap, hatt)?;
     Ok(fk || (name.len() > 3 && name.ends_with("_id")))
 }
 pub(crate) unsafe fn point_key_impl(
@@ -157,7 +157,7 @@ pub(crate) unsafe fn key_shaped_impl(
         key_attr_impl(heap, hatt, schema, d)
     }
 }
-pub(crate) unsafe fn scope_key_impl(heap: &HostRel, index: &HostRel, build: bool) -> Result<Option<String>, SiftError> {
+pub(crate) fn scope_key_impl(heap: &HostRel, index: &HostRel, build: bool) -> Result<Option<String>, SiftError> {
     unsafe {
         let ko = cstr_or_empty(crate::col::am::tramps::sift_col_options_key_order(index.as_ptr())).to_owned();
         let flags = kc_opt_flags(index);
@@ -243,17 +243,15 @@ unsafe fn unique_needs_list(
         Ok(!sift_r3_kc_unique_corr(heap, hatt)?)
     }
 }
-pub(crate) unsafe fn set_chosen(index: &HostRel, list: &str) -> Result<(), SiftError> {
-    unsafe {
-        if list.is_empty() {
-            set_opt(index, c"key_columns", Some("auto"))
-        } else {
-            let v = format!("auto: {list}");
-            set_opt(index, c"key_columns", Some(&v))
-        }
+pub(crate) fn set_chosen(index: &HostRel, list: &str) -> Result<(), SiftError> {
+    if list.is_empty() {
+        set_opt(index, c"key_columns", Some("auto"))
+    } else {
+        let v = format!("auto: {list}");
+        set_opt(index, c"key_columns", Some(&v))
     }
 }
-pub unsafe fn sift_rs_col_auto_keys(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
+pub fn sift_rs_col_auto_keys(heap: &HostRel, index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE) {
             return Ok(false);
@@ -282,7 +280,7 @@ pub unsafe fn sift_rs_col_auto_keys(heap: &HostRel, index: &HostRel) -> Result<b
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_col_redecide_busy(index: &HostRel) -> Result<bool, SiftError> {
+pub fn sift_rs_col_redecide_busy(index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE)
             || !sift_catalog_write_ok()
@@ -292,7 +290,7 @@ pub unsafe fn sift_rs_col_redecide_busy(index: &HostRel) -> Result<bool, SiftErr
         Ok(!sift_r3_kc_try_lock_heap(index)?)
     }
 }
-pub unsafe fn sift_rs_col_auto_redecide(index: &HostRel) -> Result<(), SiftError> {
+pub fn sift_rs_col_auto_redecide(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE)
             || !sift_catalog_write_ok()

@@ -172,7 +172,7 @@ pub unsafe extern "C" fn sift_f1_card_view(relid: u32, is_table: bool) -> *const
         }
     })
 }
-pub unsafe fn wbuf_xst_of(x: u32) -> u8 {
+pub fn wbuf_xst_of(x: u32) -> u8 {
     let cached = sift_rs_f1_wbuf_xst_cached(x);
     if cached != 0xFF {
         return cached;

@@ -27,8 +27,8 @@ const ARR_SAMPLE_ELEMS: u64 = 200_000;
 const ARR_COLUMNS: usize = 16;
 
 /// The runs of blocks that a sample reads, spread evenly over the heap.
-pub(crate) unsafe fn heap_stretches(heap: &HostRel) -> Result<Vec<Range<u32>>, SiftError> {
-    let blocks = unsafe { sift_r3_kc_heap_nblocks(heap)? };
+pub(crate) fn heap_stretches(heap: &HostRel) -> Result<Vec<Range<u32>>, SiftError> {
+    let blocks = sift_r3_kc_heap_nblocks(heap)?;
     let count = CUBE_STRETCHES.min(blocks.div_ceil(CUBE_STRETCH_BLOCKS) as usize) as u32;
     let start = |at: u32| (u64::from(at) * u64::from(blocks) / u64::from(count)) as u32;
     Ok((0..count).map(|at| start(at)..start(at) + CUBE_STRETCH_BLOCKS.min(blocks / count)).collect())
@@ -39,7 +39,7 @@ struct HeapSample<'a> {
     row: PgMemCtx<'a>,
 }
 impl HeapSample<'_> {
-    unsafe fn new(heap: &HostRel, name: &'static CStr) -> Result<Self, PgError> {
+    fn new(heap: &HostRel, name: &'static CStr) -> Result<Self, PgError> {
         // SAFETY: the caller holds the heap open and locked, and its context outlives the sample.
         unsafe {
             Ok(Self {
@@ -49,7 +49,7 @@ impl HeapSample<'_> {
         }
     }
     /// Reads up to `limit` rows of `blocks` and returns how many there were.
-    unsafe fn read(
+    fn read(
         &mut self,
         blocks: &Range<u32>,
         limit: usize,
@@ -71,17 +71,16 @@ fn value_hash(token: Pg<'_>, row: TableRow<'_>, attribute: i16) -> u64 {
     row.value(token, attribute).map_or(1, |value| value.hash(token) | 2)
 }
 /// Counts the distinct values of each candidate in each stretch, and returns the stretches.
-pub(crate) unsafe fn cube_sample(heap: &HostRel, cands: &mut [CubeCandC]) -> Result<Vec<Range<u32>>, SiftError> {
-    let stretches = unsafe { heap_stretches(heap)? };
+pub(crate) fn cube_sample(heap: &HostRel, cands: &mut [CubeCandC]) -> Result<Vec<Range<u32>>, SiftError> {
+    let stretches = heap_stretches(heap)?;
     let limit = pg::cube_group_limit() as u32;
     let mut sets = vec![[0u64; CUBE_SET_SLOTS]; cands.len()];
     let mut seen = vec![0u32; cands.len()];
-    let mut sample = unsafe { HeapSample::new(heap, c"sift cube ranking row")? };
+    let mut sample = HeapSample::new(heap, c"sift cube ranking row")?;
     for blocks in &stretches {
         sets.fill([0; CUBE_SET_SLOTS]);
         seen.fill(0);
-        // SAFETY: the closure owns no value.
-        unsafe {
+        {
             sample.read(blocks, usize::MAX, |token, row| {
                 for ((set, seen), cand) in sets.iter_mut().zip(&mut seen).zip(&*cands) {
                     if *seen <= limit {
@@ -99,7 +98,7 @@ pub(crate) unsafe fn cube_sample(heap: &HostRel, cands: &mut [CubeCandC]) -> Res
 }
 /// Counts the distinct pairs of values of two candidates in each stretch. The pair `x`, `y` is at
 /// `x * cands.len() + y`.
-pub(crate) unsafe fn rows_sample(
+pub(crate) fn rows_sample(
     heap: &HostRel,
     stretches: &[Range<u32>],
     cands: &[CubeCandC],
@@ -107,11 +106,10 @@ pub(crate) unsafe fn rows_sample(
     let mut pairs = vec![RowsPairC::default(); cands.len() * cands.len()];
     let mut keys = vec![vec![0u64; ROWS_CAP]; cands.len()];
     let mut cells = vec![0u64; ROWS_SLOTS];
-    let mut sample = unsafe { HeapSample::new(heap, c"sift rows rollup row")? };
+    let mut sample = HeapSample::new(heap, c"sift rows rollup row")?;
     for blocks in stretches {
         let mut at = 0;
-        // SAFETY: the closure owns no value.
-        let rows = unsafe {
+        let rows = {
             sample.read(blocks, ROWS_CAP, |token, row| {
                 for (keys, cand) in keys.iter_mut().zip(cands) {
                     keys[at] = value_hash(token, row, cand.hatt);
@@ -160,7 +158,7 @@ impl ArrayColumn {
         });
     }
 }
-unsafe fn array_columns(index: &HostRel) -> Result<Vec<ArrayColumn>, SiftError> {
+fn array_columns(index: &HostRel) -> Result<Vec<ArrayColumn>, SiftError> {
     let mut columns = Vec::new();
     unsafe {
         let (_, first) = crate::leaf::helpers::index_attribute(index, 0);
@@ -202,11 +200,11 @@ pub(crate) unsafe fn array_sample(
     stretches: &[Range<u32>],
     sample: Option<&CSiftColSample>,
 ) -> Result<Vec<ArrCandResC>, SiftError> {
-    let mut columns = unsafe { array_columns(index)? };
+    let mut columns = array_columns(index)?;
     if columns.is_empty() {
         return Ok(Vec::new());
     }
-    let mut reader = unsafe { HeapSample::new(heap, c"sift array sample row")? };
+    let mut reader = HeapSample::new(heap, c"sift array sample row")?;
     // SAFETY: a sample holds live rows of this heap, and the closures own no value.
     unsafe {
         if let Some(sample) = sample {

@@ -128,9 +128,7 @@ impl<'c> PackedRowFile<'c> {
         Ok(Self { codec: RowCodec::new(columns), driver, file, rows: 0 })
     }
 
-    /// # Safety
-    /// The schema lives through the reset of the context that owns the file.
-    pub(crate) unsafe fn in_context(
+    pub(crate) fn in_context(
         cx: &'c sift_abi::HostMemCtx,
         schema: &'c crate::table::col::api::SiftColSchema,
         sink: Sink,

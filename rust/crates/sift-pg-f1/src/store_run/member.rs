@@ -339,7 +339,7 @@ pub unsafe fn sift_rs_f1_member_doc(s: &mut SiftF1SrcC, i: usize, doc: usize, n:
         Ok(true)
     }
 }
-pub unsafe fn sift_rs_f1_member_raise(mr: &SiftF1MemberC, doc: usize, cx: McxtRef<'_>) -> Result<(), SiftError> {
+pub fn sift_rs_f1_member_raise(mr: &SiftF1MemberC, doc: usize, cx: McxtRef<'_>) -> Result<(), SiftError> {
     unsafe {
         if let Some(payload) = fetch_member_payload(doc, mr, cx)? {
             pg::agg_json_exception_raise(

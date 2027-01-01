@@ -68,7 +68,7 @@ sift_pg_base::pg_backend_local! {
 fn with_log_state<R>(f: impl FnOnce(&mut LogCacheState) -> R) -> R {
     LOG_CACHE.with(|cell| f(&mut cell.borrow_mut()))
 }
-unsafe fn drop_entry(e: LogEntry) {
+fn drop_entry(e: LogEntry) {
     unsafe {
         if !e.log.is_null() {
             crate::tomb::runtime::sift_tomb_forget(e.log.cast());
@@ -109,7 +109,7 @@ pub(super) fn tl_oldest_impl() -> u64 {
 pub(super) fn tl_evict_one_impl() -> bool {
     let victim = with_log_state(|st| log_victim_key(st).and_then(|k| st.entries.remove(&k)));
     if let Some(e) = victim {
-        unsafe { drop_entry(e) };
+        drop_entry(e);
         return true;
     }
     false
@@ -126,7 +126,7 @@ pub(super) fn tl_evict_all_impl() {
         out
     });
     for e in dropped {
-        unsafe { drop_entry(e) };
+        drop_entry(e);
     }
 }
 pub(super) fn tl_xact_impl(event: c_int) {
@@ -218,13 +218,13 @@ fn reap_stale(keep: u32) {
         out
     });
     for e in dropped {
-        unsafe { drop_entry(e) };
+        drop_entry(e);
     }
 }
 unsafe fn refresh_dir_slot(index: &HostRel, cxt: &HostMemCtx, dir_slot: PgRef<'_, c_void>) -> Result<(), SiftError> {
     let slot = dir_slot.as_ptr().cast::<*mut c_void>();
     let cur = unsafe { *slot };
-    let dv = unsafe { dir_version(index)? };
+    let dv = dir_version(index)?;
     if !cur.is_null() && unsafe { snap_version(&*cur.cast::<sift_abi::HostSnap>()) } == dv {
         return Ok(());
     }
@@ -235,7 +235,7 @@ unsafe fn refresh_dir_slot(index: &HostRel, cxt: &HostMemCtx, dir_slot: PgRef<'_
         }
     }
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.as_ptr()) };
-    let dr = unsafe { dir_read_snap(index, 3, false, true) };
+    let dr = dir_read_snap(index, 3, false, true);
     drop(_old_mcxt);
     let (snap, _, _, _, _, _, _, _, _) = dr?;
     unsafe { *slot = snap };
@@ -324,7 +324,7 @@ unsafe fn check_seg_fmt(
     }
     let (fmt, seg_gen) = unsafe { ((*seg).format, (*seg).generation) };
     if c_int::from(fmt) > max_read {
-        let meta = unsafe { rel_meta_info(index)? };
+        let meta = rel_meta_info(index)?;
         let nm = unsafe { sift_pg_base::guard::cstr_or_empty(meta.name) };
         {
             pg_error(

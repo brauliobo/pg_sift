@@ -331,7 +331,7 @@ impl Drop for Directory {
         unsafe { sift_dir_free(self.0) }
     }
 }
-pub(crate) unsafe fn try_dir_reload(
+pub(crate) fn try_dir_reload(
     index: &sift_abi::HostRel,
     slot: &mut Directory,
     cxt: &sift_abi::HostMemCtx,

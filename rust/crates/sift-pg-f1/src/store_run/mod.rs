@@ -347,7 +347,7 @@ pub(crate) unsafe fn sift_rs_f1_schema(relid: u32, is_table: bool) -> Result<Sif
         })
     }
 }
-pub(crate) unsafe fn sift_rs_f1_stats(relid: u32, is_table: bool) -> Result<SiftStoreStatsC, SiftError> {
+pub(crate) fn sift_rs_f1_stats(relid: u32, is_table: bool) -> Result<SiftStoreStatsC, SiftError> {
     unsafe {
         with_f1_rel(relid, is_table, |r| {
             let mut st_src: SiftSrcStatsC = FromZeros::new_zeroed();
@@ -366,7 +366,7 @@ pub(crate) unsafe fn sift_rs_f1_stats(relid: u32, is_table: bool) -> Result<Sift
         })
     }
 }
-pub unsafe fn sift_rs_f1_leaf_holds(relid: u32, is_table: bool, att: c_int, cls: c_int) -> Result<bool, SiftError> {
+pub fn sift_rs_f1_leaf_holds(relid: u32, is_table: bool, att: c_int, cls: c_int) -> Result<bool, SiftError> {
     unsafe {
         with_f1_rel(relid, is_table, |r| {
             let rd = reader_for(is_table);

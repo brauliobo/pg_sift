@@ -208,7 +208,7 @@ fn leaf_get(index: &HostRel, entry: &SiftSegEntryC, col: c_int) -> Result<(usize
         Ok((slot, lf))
     }
 }
-pub unsafe fn sift_cwbuf_lookup_forget(index: Option<&HostRel>) {
+pub fn sift_cwbuf_lookup_forget(index: Option<&HostRel>) {
     let Some(idx) = index else { return };
     let loc = idx.locator();
     let to_drop: Vec<usize> = LOOKUP_CACHE.with(|cell| {
@@ -371,7 +371,7 @@ pub(crate) fn sift_rs_wbuf_flag_row(page: &mut PageBytes, off: usize) {
     let flags = u16_at(page, at) | SIFT_COLR_DELETED;
     put_u16_at(page, at, flags);
 }
-pub(crate) unsafe fn sift_rs_cwbuf_bulkdelete(
+pub(crate) fn sift_rs_cwbuf_bulkdelete(
     index: &HostRel,
     entry: &SiftSegEntryC,
     dead: crate::bm25::bm25::DeadRows,

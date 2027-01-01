@@ -66,13 +66,11 @@ fn pred_qual_leaf<'a>(
     lay: &'a SiftSrcLayoutC,
     att: c_int,
 ) -> Result<Option<&'a SiftSrcLeafC>, SiftError> {
-    unsafe {
-        let hm = rel_meta_info(host)?;
-        if hm.indrelid == 0 {
-            if att <= hm.natts { Ok(sift_f1_att_leaf(lay, att)) } else { Ok(None) }
-        } else {
-            heap_att_leaf_impl(host, lay, att)
-        }
+    let hm = rel_meta_info(host)?;
+    if hm.indrelid == 0 {
+        if att <= hm.natts { Ok(sift_f1_att_leaf(lay, att)) } else { Ok(None) }
+    } else {
+        heap_att_leaf_impl(host, lay, att)
     }
 }
 fn pred_null_leaf<'a>(

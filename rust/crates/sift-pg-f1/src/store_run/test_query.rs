@@ -255,7 +255,7 @@ pub unsafe fn sift_rs_test_col_tids(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_test_col_zones(
+pub fn sift_rs_test_col_zones(
     rsi: &mut ReturnSetInfo,
     src: &mut HostColSource,
     leaf: c_int,
@@ -394,7 +394,7 @@ pub unsafe fn sift_rs_test_col_pagg_fold(
         Ok((units, answered, grps.len() as i32, rows, total as i64))
     }
 }
-pub unsafe fn sift_rs_test_col_zone_flags(
+pub fn sift_rs_test_col_zone_flags(
     src: &mut HostColSource,
     ncols: c_int,
     cb: &QueryTestCbs,

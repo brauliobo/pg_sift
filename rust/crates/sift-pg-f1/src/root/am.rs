@@ -154,7 +154,7 @@ pub(super) fn stmt_is_open_impl(estate: Option<PgRef<'_, sift_abi::PgExecutorSta
     b.open.iter().any(|e| e.estate == estate)
 }
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn stmt_note_impl(
+pub(super) fn stmt_note_impl(
     estate: Option<PgRef<'_, sift_abi::PgExecutorState>>,
     speculative: bool,
     updating: bool,
@@ -234,7 +234,7 @@ pub(crate) fn ends_rows_impl(heapoid: u32) -> Result<bool, SiftError> {
         Ok(false)
     }
 }
-unsafe fn aminsert_impl(
+fn aminsert_impl(
     index: &sift_abi::HostRel,
     values: PgRef<'_, usize>,
     isnull: PgRef<'_, bool>,
@@ -301,7 +301,7 @@ pub unsafe extern "C" fn sift_col_stmt_finish(qd: *mut sift_pg_base::sys::pg::Qu
         });
     }
 }
-pub unsafe fn sift_col_stmt_cid() -> u32 {
+pub fn sift_col_stmt_cid() -> u32 {
     let mut cid = 0u32;
     unsafe {
         pg_global::result(|| {
@@ -311,7 +311,7 @@ pub unsafe fn sift_col_stmt_cid() -> u32 {
     }
     cid
 }
-pub unsafe fn sift_col_ends_rows(heapoid: u32) -> bool {
+pub fn sift_col_ends_rows(heapoid: u32) -> bool {
     unsafe {
         pg_global::result_out(false, |out| {
             *out = ends_rows_impl(heapoid)?;
@@ -319,7 +319,7 @@ pub unsafe fn sift_col_ends_rows(heapoid: u32) -> bool {
         })
     }
 }
-pub unsafe fn sift_col_writing() -> bool {
+pub fn sift_col_writing() -> bool {
     let b = unsafe { &*BATCH.as_ptr() };
     b.inserting || b.writes > 0 || b.updates > 0 || b.stmts > 0
 }

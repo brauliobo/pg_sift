@@ -77,8 +77,7 @@ impl<'r> BulkWriter<'r> {
     ) -> Result<bool, SiftError> {
         refresh(old, ost)?;
         let segs = ost.dir_segs_copy();
-        // SAFETY: `old` is open and nothing else touches `ost`'s write buffers during the copy.
-        let (wbufs, pages) = (ost.wbufs_copy(), unsafe { f1_pages(old) });
+        let (wbufs, pages) = (ost.wbufs_copy(), f1_pages(old));
         if !self.same_columns(old, ost, &segs)? {
             return Ok(false);
         }
@@ -224,8 +223,7 @@ pub(crate) fn wbuf_batch<'a>(
 ) -> Result<&'a SiftColBatchC, SiftError> {
     let layout = layout_of_rs(rel, st)?;
 
-    // SAFETY: `rel` is open.
-    let pages = unsafe { f1_pages(rel) };
+    let pages = f1_pages(rel);
     let mut rows = RowShredder::new(layout)?;
     let batch: *mut SiftColBatchC =
         host::batch_create(cx.as_ptr(), ptr::from_ref(layout.view().schema.raw()).cast_mut().cast())?.cast();

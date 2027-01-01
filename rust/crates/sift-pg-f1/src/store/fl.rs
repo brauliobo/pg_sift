@@ -174,7 +174,7 @@ pub(crate) fn f1c_take_free_rs(index: &HostRel, blk: u32, idx: usize, n: u32) ->
     })?;
     Ok(start)
 }
-pub(crate) unsafe fn f1c_extend_rs(
+pub(crate) fn f1c_extend_rs(
     index: &HostRel,
     metabuf: i32,
     n: u32,

@@ -85,10 +85,7 @@ impl Default for TrackTriggerEventC {
 }
 impl TrackTriggerEventC {
     /// Unpacks a PostgreSQL trigger `FunctionCallInfo` into a `TrackTriggerEventC`.
-    ///
-    /// # Safety
-    /// `fcinfo` must be a live PostgreSQL `FunctionCallInfo` for the trigger call.
-    pub(super) unsafe fn unpack(fcinfo: &HostCallInfo) -> Self {
+    pub(super) fn unpack(fcinfo: &HostCallInfo) -> Self {
         let mut ev = Self::default();
         unsafe { sift_col_f1_unpack_trigger(fcinfo, &mut ev) };
         ev

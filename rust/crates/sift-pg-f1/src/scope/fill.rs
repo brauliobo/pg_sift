@@ -221,7 +221,7 @@ unsafe fn map_begin(
         Ok(ScopeMap { njournals: nj, stamp, fk_leaf, kma: srcs[0].kma, ids: Vec::new(), pairs, hops, d, v, g })
     }
 }
-unsafe fn alloc_fill(mcxt: &HostMemCtx, state: ScopeFillState) -> Result<*mut SiftScopeFillHeadC, SiftError> {
+fn alloc_fill(mcxt: &HostMemCtx, state: ScopeFillState) -> Result<*mut SiftScopeFillHeadC, SiftError> {
     unsafe {
         let head: *mut SiftScopeFillHeadC =
             (host_alloc(mcxt.as_ptr(), size_of::<SiftScopeFillHeadC>(), 8, true)).cast();
@@ -281,7 +281,7 @@ pub fn sift_scope_stamp_older(a: SiftConnStampC, b: SiftConnStampC) -> SiftConnS
     }
     if sift_abi::xid::xid_precedes(a.xmin, b.xmin) { a } else { b }
 }
-pub unsafe fn sift_rs_scope_fill_begin(
+pub fn sift_rs_scope_fill_begin(
     index: Option<&HostRel>,
     mcxt: &HostMemCtx,
     rows: u64,

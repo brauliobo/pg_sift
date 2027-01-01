@@ -44,7 +44,7 @@ struct MeasColsSrc<'a> {
     sum: &'a [*mut SiftW128C],
     sumf: &'a [*mut f64],
 }
-unsafe fn copy_meas_from_c(src: MeasColsSrc<'_>) -> Vec<OwnedMergeMeas> {
+fn copy_meas_from_c(src: MeasColsSrc<'_>) -> Vec<OwnedMergeMeas> {
     unsafe {
         let mut out = Vec::with_capacity(src.nmeas);
         for m in 0..src.nmeas {

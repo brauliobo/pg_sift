@@ -70,7 +70,7 @@ pub(crate) fn f1s_orphan_sweep_rs(index: &sift_abi::HostRel) -> Result<i64, Sift
                     extra: INVALID_BUFFER,
                     ..CSiftDirChange::default()
                 };
-                unsafe { try_dir_update(index, &chg) }
+                try_dir_update(index, &chg)
             });
             unsafe {
                 bms_free(ref_bms.cast());

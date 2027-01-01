@@ -34,7 +34,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 
 use sift_pg_core::sys::root::range::SiftBound;
-pub(crate) unsafe fn maint_scope_fill_begin_rs(
+pub(crate) fn maint_scope_fill_begin_rs(
     index: &HostRel,
     cx: &HostMemCtx,
     rows: u64,
@@ -144,10 +144,10 @@ pub(crate) unsafe fn view_open_rs(
     res?;
     Ok(v)
 }
-pub(crate) unsafe fn mrg_mostly_dead_rs(index: &HostRel, e: &SiftSegEntry) -> Result<bool, SiftError> {
-    unsafe { sift_rs_maint_mostly_dead_idx(index, e) }
+pub(crate) fn mrg_mostly_dead_rs(index: &HostRel, e: &SiftSegEntry) -> Result<bool, SiftError> {
+    sift_rs_maint_mostly_dead_idx(index, e)
 }
-pub(crate) unsafe fn maint_buffer_request_rs(index: &HostRel) -> Result<(), SiftError> {
+pub(crate) fn maint_buffer_request_rs(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let env = pg::worker_env();
         if !env.5 || pg::recovery_in_progress() != 0 || pg::relation_uses_local_buffers(index) {
@@ -200,12 +200,9 @@ pub(crate) fn sift_cpg_mrg_same_tier_cb(pol: &crate::bm25::merge::SiftMergePolic
     crate::bm25::merge::sift_merge_same_tier(pol, entries)
 }
 pub(crate) fn sift_cpg_mrg_mostly_dead_cb(idx: &HostRel, e: &SiftSegEntry) -> bool {
-    unsafe { mrg_mostly_dead_rs(idx, e) }.unwrap_or(false)
+    mrg_mostly_dead_rs(idx, e).unwrap_or(false)
 }
-pub(crate) unsafe fn sift_cpg_mrg_rel_info<'a>(
-    relation: &HostRel,
-    cx: &HostMemCtx,
-) -> Result<MergeRelInfoC<'a>, SiftError> {
+pub(crate) fn sift_cpg_mrg_rel_info<'a>(relation: &HostRel, cx: &HostMemCtx) -> Result<MergeRelInfoC<'a>, SiftError> {
     let (idx, cx) = (relation.as_ptr(), cx.as_ptr());
     unsafe {
         let mut o = MergeRelInfoC::default();
@@ -345,7 +342,7 @@ pub(crate) unsafe fn check_memory(
         Ok(())
     }
 }
-pub(crate) unsafe fn allocate_trackers(
+pub(crate) fn allocate_trackers(
     cx: &HostMemCtx,
     icx: &HostMemCtx,
     wcx: &HostMemCtx,

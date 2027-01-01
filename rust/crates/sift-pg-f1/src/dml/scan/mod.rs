@@ -218,12 +218,10 @@ impl<'scan> SiftTblScan<'scan> {
     }
     #[inline]
     pub(super) fn pages(&self) -> PgPages<'_> {
-        // SAFETY: a live scan holds its relation open for its entire lifetime.
-        unsafe { crate::store::pages::f1_pages(self.host_rel()) }
+        crate::store::pages::f1_pages(self.host_rel())
     }
     pub(super) fn load_wbuf_page(&mut self, seg: &CSiftTblScanSeg, pi: u32) -> Result<Option<u32>, SiftError> {
-        // SAFETY: a live scan holds its relation open and owns its `copy` buffer exclusively.
-        let pages = unsafe { crate::store::pages::f1_pages(self.host_rel()) };
+        let pages = crate::store::pages::f1_pages(self.host_rel());
         let m = crate::dml::scan::exec::seg_map_rs(&mut self.map, seg);
         let blk = crate::dml::core::wbuf_page_rs(&pages, m, pi)?;
         if !crate::dml::core::read_wbuf_page_copy_rs(&pages, blk, seg.generation, self.copy)? {

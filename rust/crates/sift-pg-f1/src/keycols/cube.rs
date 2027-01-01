@@ -34,7 +34,7 @@ pub struct ArrCandResC {
 }
 use crate::keycols::pg::sift_r3_kc_arrlen_has_array;
 use crate::keycols::pg_sample::{array_sample, cube_sample, heap_stretches, rows_sample};
-unsafe fn cube_cands(index: &sift_abi::HostRel, schema: F1SchemaView<'_>) -> Option<Vec<CubeCandC>> {
+fn cube_cands(index: &sift_abi::HostRel, schema: F1SchemaView<'_>) -> Option<Vec<CubeCandC>> {
     unsafe {
         let sr = schema.raw();
         if sr.kinds {
@@ -114,7 +114,7 @@ pub(crate) unsafe fn auto_array_specs_impl(
     }
 }
 /* ---------- FFI entrypoints ---------- */
-pub unsafe fn sift_rs_col_auto_cube(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> Result<(), SiftError> {
+pub fn sift_rs_col_auto_cube(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe {
         let opt = cstr_or_empty(crate::col::am::connection_api::sift_col_options_preagg(index.as_ptr())).to_owned();
         if !opt.eq_ignore_ascii_case("auto") {
@@ -145,18 +145,16 @@ pub unsafe fn sift_rs_col_auto_cube(heap: &sift_abi::HostRel, index: &sift_abi::
         set_opt(index, c"preagg", Some(&v))
     }
 }
-pub unsafe fn sift_rs_col_auto_arrlen(index: &sift_abi::HostRel) -> Result<(), SiftError> {
-    unsafe {
-        if super::kc_opt_flags(index).arrlen != SIFT_COL_ARRLEN_AUTO {
-            return Ok(());
-        }
-        if sift_r3_kc_arrlen_has_array(index)? {
-            set_opt(index, c"array_lengths", Some("on"))?;
-        }
-        Ok(())
+pub fn sift_rs_col_auto_arrlen(index: &sift_abi::HostRel) -> Result<(), SiftError> {
+    if super::kc_opt_flags(index).arrlen != SIFT_COL_ARRLEN_AUTO {
+        return Ok(());
     }
+    if sift_r3_kc_arrlen_has_array(index)? {
+        set_opt(index, c"array_lengths", Some("on"))?;
+    }
+    Ok(())
 }
-pub unsafe fn sift_rs_col_auto_rows(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> Result<(), SiftError> {
+pub fn sift_rs_col_auto_rows(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe {
         let opt = cstr_or_empty(crate::col::am::tramps::sift_col_options_rollup_columns(index.as_ptr())).to_owned();
         let has_scope = super::kc_opt_flags(index).has_scope;

@@ -8,7 +8,7 @@ use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::guard::cstr_or_empty;
 use sift_pg_base::guard::opt_cstr;
-pub unsafe fn auto_point_impl(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
+pub fn auto_point_impl(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE) {
             return Ok(());
@@ -82,7 +82,7 @@ pub unsafe fn auto_point_impl(heap: &HostRel, index: &HostRel) -> Result<(), Sif
     }
 }
 /* ---------- FFI entrypoints ---------- */
-pub unsafe fn sift_rs_col_group_reason(heap: &HostRel, index: &HostRel, target: &str) -> Result<String, SiftError> {
+pub fn sift_rs_col_group_reason(heap: &HostRel, index: &HostRel, target: &str) -> Result<String, SiftError> {
     unsafe {
         let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
         let ncols = (*rel.schema).ncols();
@@ -105,7 +105,7 @@ pub unsafe fn sift_rs_col_group_reason(heap: &HostRel, index: &HostRel, target: 
 }
 pub use self::auto_point_impl as sift_rs_col_auto_point;
 pub(crate) use super::gorder_point::auto_gorder_impl as sift_rs_col_auto_gorder;
-pub unsafe fn sift_rs_col_build_gap(heap: &HostRel, index: &HostRel) -> Result<u32, SiftError> {
+pub fn sift_rs_col_build_gap(heap: &HostRel, index: &HostRel) -> Result<u32, SiftError> {
     unsafe {
         let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
         if !rel.key_cut {

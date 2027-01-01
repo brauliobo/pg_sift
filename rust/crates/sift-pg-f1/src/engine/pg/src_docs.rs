@@ -127,7 +127,7 @@ pub(super) unsafe fn fetch_doc(s: &mut SiftF1SrcC, tag: u64, att: c_int) -> Resu
             let re = unsafe { pg::create_executor_state(s.fslot.cast()) }?;
             s.doc_estate = re.0.cast();
             let na = unsafe { (&*s.lay).natts } as usize;
-            s.doc_expr = unsafe { palloc_cur(na * size_of::<*mut c_void>(), true)? }.cast();
+            s.doc_expr = palloc_cur(na * size_of::<*mut c_void>(), true)?.cast();
             Ok(())
         })();
         drop(_old_mcxt);

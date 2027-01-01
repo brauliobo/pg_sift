@@ -72,7 +72,7 @@ pub(crate) fn sift_rs_conn_leaves(
             .with_hint("Name the column of the index that holds the key of the parent table."));
         }
         let cf = crate::root::pg_callbacks::cstr_of(&format!("{}#found", fk_cs.to_str().unwrap_or("")));
-        let path = unsafe { crate::root::pg_callbacks::pstrdup(&cf)? };
+        let path = crate::root::pg_callbacks::pstrdup(&cf)?;
         found[ci].write(n);
         defs[n as usize].write(SiftColDef {
             id: n as i16,
@@ -163,9 +163,8 @@ pub(crate) fn sift_rs_conn_fill_srf(index: &HostRel, fc: &sift_abi::HostCallInfo
     let mut segments = 0i64;
     let mut filled = [0i64; SIFT_CONN_MAX_CONNECTIONS];
     if nspecs > 0 {
-        let (_, segs, nsegs, _, _, _, _, _, _) =
-            unsafe { crate::root::pg_callbacks::dir_read_snap(index, 0, false, false)? };
-        let mcxt = unsafe { crate::root::pg_callbacks::cur_mcxt() };
+        let (_, segs, nsegs, _, _, _, _, _, _) = crate::root::pg_callbacks::dir_read_snap(index, 0, false, false)?;
+        let mcxt = crate::root::pg_callbacks::cur_mcxt();
         for e in unsafe { opt_slice(segs, nsegs.max(0) as usize) } {
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_UNIT) != 0 {
                 continue;
@@ -178,7 +177,7 @@ pub(crate) fn sift_rs_conn_fill_srf(index: &HostRel, fc: &sift_abi::HostCallInfo
                     filled[c] += 1;
                 }
             }
-            unsafe { cseg_close_impl(seg)? };
+            cseg_close_impl(seg)?;
         }
     }
     for (c, &f) in filled.iter().enumerate().take(nspecs) {

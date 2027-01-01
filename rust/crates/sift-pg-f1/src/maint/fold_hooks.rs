@@ -77,9 +77,7 @@ pub(super) enum FoldDue {
     },
 }
 pub(crate) use crate::common::xid_precedes;
-/// # Safety
-/// `arg` is the argument that a pass of `Fold` gives to its callbacks.
-pub(crate) unsafe fn fold_dead_cb_rs(tid: &CItemPointerData, dead: &DeadKeys) -> bool {
+pub(crate) fn fold_dead_cb_rs(tid: &CItemPointerData, dead: &DeadKeys) -> bool {
     let dead = unsafe { opt_slice(dead.keys, dead.n) };
     dead.binary_search(&crate::common::tid_to_key(tid)).is_ok()
 }
@@ -87,10 +85,7 @@ fn oldest_visible_xid() -> Result<u32, SiftError> {
     Ok(pg::run(|eb| unsafe { pg::raw::get_oldest_non_removable_transaction_id(eb) })? as u32)
 }
 /// The marks of a log that has row vectors, or none.
-///
-/// # Safety
-/// `log` is the live log of an open index.
-pub(super) unsafe fn dv_marks(log: &sift_abi::HostF1Log) -> Result<Option<LogMarks<TombEach<'_>>>, SiftError> {
+pub(super) fn dv_marks(log: &sift_abi::HostF1Log) -> Result<Option<LogMarks<TombEach<'_>>>, SiftError> {
     let mut ch = crate::track::SiftTombChanC::default();
     if unsafe { pg::dvecs(log.as_ptr(), (&raw mut ch).cast()).0 == 0 || pg::recovery_in_progress() != 0 } {
         return Ok(None);
@@ -100,10 +95,7 @@ pub(super) unsafe fn dv_marks(log: &sift_abi::HostF1Log) -> Result<Option<LogMar
 }
 impl<'a> Fold<'a> {
     /// A fold of `index` with the oldest transaction that may still see a row and the most keys of a batch. None when there is nothing to fold or another session maintains the index.
-    ///
-    /// # Safety
-    /// `index` is an open Format 1 index.
-    pub(super) unsafe fn begin(relation: &'a HostRel) -> Result<Option<(Box<Self>, u32, u32)>, SiftError> {
+    pub(super) fn begin(relation: &'a HostRel) -> Result<Option<(Box<Self>, u32, u32)>, SiftError> {
         let index = relation.as_ptr();
         unsafe {
             if pg::recovery_in_progress() != 0 || !host_out(false, |o, eb| sift_cpg_maint_lock(&*index, false, o, eb))?
@@ -125,7 +117,7 @@ impl<'a> Fold<'a> {
             let cxt = host_out(ptr::null_mut(), |o, eb| {
                 sift_cpg_mcxt_create(cur.as_ref(), c"sift fold keys".as_ptr(), false, o, eb)
             })?;
-            sift_pg_base::pg::pg_try_call(|| crate::tomb::entry::sift_tomb_sync_all(&*index, &mut *log.cast()))?;
+            sift_pg_base::pg::pg_try_call(|| crate::tomb::entry::sift_tomb_sync_all(relation, &mut *log.cast()))?;
             let horizon = oldest_visible_xid()?;
             let budget = sift_cpg_mem_budget(2, 1, 1);
             let most = ((budget as u64 / 2 / 8).min(i32::MAX as u64)) as u32;
@@ -320,9 +312,7 @@ impl FoldHost for Fold<'_> {
         Ok(unsafe { guard(|| BufFileReadExact(self.spill.cast(), self.keys.cast(), n as usize * 8)) }?)
     }
 }
-/// # Safety
-/// `index` is an open Format 1 index.
-pub(super) unsafe fn fold_due_probe(relation: &HostRel) -> Result<FoldDue, SiftError> {
+pub(super) fn fold_due_probe(relation: &HostRel) -> Result<FoldDue, SiftError> {
     let index = relation.as_ptr();
     unsafe {
         let log = crate::root::tomblog::col_log_impl(relation, true)?.cast::<sift_abi::HostF1Log>();
@@ -334,7 +324,7 @@ pub(super) unsafe fn fold_due_probe(relation: &HostRel) -> Result<FoldDue, SiftE
         if q.5 {
             return Ok(FoldDue::Yes);
         }
-        let snap = column_directory(&*index, false, false)?;
+        let snap = column_directory(&*relation, false, false)?;
         let segments = snap.columns();
         let rows = segments.iter().filter(|e| e.kind == SIFT_SEG_IMMUTABLE).map(|e| e.ndocs).sum();
         let paid = pg::run(|eb| pg::raw::col_marks_paid(index.cast(), snap.0.cast(), q.2, eb));
@@ -342,9 +332,7 @@ pub(super) unsafe fn fold_due_probe(relation: &HostRel) -> Result<FoldDue, SiftE
         Ok(FoldDue::Maybe { log, foldable: q.3, foldable_dv: q.4, rows, paid: paid? })
     }
 }
-/// # Safety
-/// `log` is the live log of an open index.
-pub(super) unsafe fn due_marks(log: &sift_abi::HostF1Log) -> Result<(LogMarks<TombEach<'_>>, u32), SiftError> {
+pub(super) fn due_marks(log: &sift_abi::HostF1Log) -> Result<(LogMarks<TombEach<'_>>, u32), SiftError> {
     let horizon = oldest_visible_xid()?;
     Ok((
         LogMarks::new(unsafe { TombEach::new(log.as_ptr().cast::<crate::tomb::abi::CSiftTombLog>().as_ref()) }?),

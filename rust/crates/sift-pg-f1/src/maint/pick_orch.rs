@@ -73,15 +73,15 @@ impl RewriteViewC {
         self.n.max(0) as usize
     }
     #[inline]
-    unsafe fn imms(&self) -> &[SiftSegEntry] {
+    fn imms(&self) -> &[SiftSegEntry] {
         unsafe { opt_slice(self.imm, self.len()) }
     }
     #[inline]
-    unsafe fn segs(&self) -> &[*mut SiftColSegmentC] {
+    fn segs(&self) -> &[*mut SiftColSegmentC] {
         unsafe { opt_slice(self.seg, self.len()) }
     }
     #[inline]
-    unsafe fn key_bounds(&self) -> (&[i64], &[i64]) {
+    fn key_bounds(&self) -> (&[i64], &[i64]) {
         let n = self.len();
         unsafe { (opt_slice(self.klo, n), opt_slice(self.khi, n)) }
     }
@@ -117,7 +117,7 @@ fn edge_leaf(b: &SiftBound) -> i64 {
     let _ = unsafe { sift_bound_comp(b, 0, &mut v) };
     v
 }
-pub(crate) unsafe fn sift_rs_maint_seg_key_range(seg: Segment<'_>, leaf: c_int) -> Result<(i64, i64), SiftError> {
+pub(crate) fn sift_rs_maint_seg_key_range(seg: Segment<'_>, leaf: c_int) -> Result<(i64, i64), SiftError> {
     let (mut lo, mut hi) = (i64::MAX, i64::MIN);
     for u in 0..seg.nsb {
         let z = leaf_zone(seg, leaf, u)?;
@@ -133,7 +133,7 @@ pub(crate) unsafe fn sift_rs_maint_key_meets(vr: &RewriteViewC, i: c_int) -> boo
     if ii >= n {
         return false;
     }
-    let (klo, khi) = unsafe { vr.key_bounds() };
+    let (klo, khi) = vr.key_bounds();
     let (klo_i, khi_i) = (klo[ii], khi[ii]);
     (0..n).any(|j| j != ii && klo_i < khi[j] && klo[j] < khi_i)
 }

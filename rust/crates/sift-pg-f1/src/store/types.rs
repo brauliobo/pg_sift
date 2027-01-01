@@ -21,10 +21,10 @@ pub struct CSiftF1DirHeader {
 const _: () = assert!(size_of::<CSiftF1DirHeader>() == 8);
 const _: () = assert!(offset_of!(CSiftF1DirHeader, nsegs) == 4);
 impl CSiftF1DirHeader {
-    pub(crate) unsafe fn entries(&self) -> &[crate::bm25::SiftSegEntry] {
+    pub(crate) fn entries(&self) -> &[crate::bm25::SiftSegEntry] {
         unsafe { crate::guard::opt_slice(ptr::from_ref(self).add(1).cast(), usize::from(self.nsegs)) }
     }
-    pub(crate) unsafe fn entries_mut(&mut self) -> &mut [crate::bm25::SiftSegEntry] {
+    pub(crate) fn entries_mut(&mut self) -> &mut [crate::bm25::SiftSegEntry] {
         unsafe { crate::guard::opt_slice_mut(ptr::from_mut(self).add(1).cast(), usize::from(self.nsegs)) }
     }
 

@@ -41,8 +41,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_col::host::types::{ShredAttr, SiftColSchema, SiftColShredAdapter};
 pub(crate) fn tbl_col_format_rs(vers: bool) -> c_int {
-    // SAFETY: `sift_col_format_minor` is a plain `c_int` global.
-    let minor = unsafe { sift_col_format_minor };
+    let minor = sift_col_format_minor;
     if vers { minor.max(i32::from(SIFT_COL_FORMAT_VERS)) } else { minor }
 }
 #[inline]
@@ -307,8 +306,7 @@ pub(crate) fn pagg_spec(rel: &HostRel, sv: F1SchemaView<'_>, spec: &mut SiftCPag
         *slot = lookup_on;
     }
     spec.lookup_pct = SIFT_TBL_LOOKUP_PCT as u8;
-    // SAFETY: `sift_col_format_minor` is a plain `c_int` global; `schema` and `spec` are live.
-    if unsafe { sift_col_format_minor } >= SIFT_COL_FORMAT_CALENDAR as i32 && !schema.kinds {
+    if sift_col_format_minor >= SIFT_COL_FORMAT_CALENDAR as i32 && !schema.kinds {
         sift_cpagg_spec_calendar(sv, spec);
     }
     for d in &mut spec.dim[..spec.ndims.max(0) as usize] {

@@ -327,12 +327,7 @@ pub(crate) fn decode_cube_owned(s: F1SchemaView<'_>, blob: &[u8]) -> Option<Vec<
     }
     Some(dims)
 }
-pub unsafe fn sift_cpagg_decode(
-    s: Option<F1SchemaView<'_>>,
-    blob: &[u8],
-    mcxt: &HostMemCtx,
-    hr: &mut SiftCHistC,
-) -> bool {
+pub fn sift_cpagg_decode(s: Option<F1SchemaView<'_>>, blob: &[u8], mcxt: &HostMemCtx, hr: &mut SiftCHistC) -> bool {
     let Some(sr) = s else {
         return false;
     };
@@ -354,7 +349,7 @@ pub unsafe fn sift_cpagg_decode(
     true
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn decode_dim(
+pub(crate) fn decode_dim(
     s: &crate::table::col::api::SiftColSchema,
     blob: &[u8],
     mcxt: &HostMemCtx,

@@ -88,10 +88,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_idx_unit_seg(
         sift_col_unit_stored(&r.unit).map_or(ptr::null(), |(s, _)| s)
     }
 }
-/// # Safety
-/// The open relations and optional snapshot must remain valid until the reader is closed.
-/// The view, if present, includes the directory following its header.
-pub(crate) unsafe fn f1_idx_open_keys_impl<'cx>(
+pub(crate) fn f1_idx_open_keys_impl<'cx>(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
     snapshot: Option<&sift_abi::HostSnap>,

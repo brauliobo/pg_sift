@@ -66,7 +66,7 @@ pub(super) fn list_len(list: Option<&str>) -> usize {
     }
     s.bytes().filter(|&b| b == b',').count() + 1
 }
-pub(crate) unsafe fn arrays_open(index: &sift_abi::HostRel) -> Result<bool, SiftError> {
+pub(crate) fn arrays_open(index: &sift_abi::HostRel) -> Result<bool, SiftError> {
     unsafe {
         let opt = crate::col::am::tramps::sift_col_options_order_array_columns(index.as_ptr());
         let gopt = cstr_or_empty(crate::col::am::tramps::sift_col_options_order_array_group(index.as_ptr())).to_owned();
@@ -82,7 +82,7 @@ pub(crate) unsafe fn arrays_open(index: &sift_abi::HostRel) -> Result<bool, Sift
             && (gopt.is_empty() || auto_g || gopt == "off"))
     }
 }
-pub(crate) unsafe fn auto_gorder_impl(
+pub(crate) fn auto_gorder_impl(
     heap: &sift_abi::HostRel,
     index: &sift_abi::HostRel,
     layout: bool,

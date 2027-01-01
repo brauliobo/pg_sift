@@ -182,7 +182,7 @@ unsafe fn col_f1_sections_impl(
         res
     }
 }
-unsafe fn run_sections_sql(
+fn run_sections_sql(
     fcinfo: sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostCallInfo>,
     has_gen_arg: bool,
 ) -> Result<(), SiftError> {

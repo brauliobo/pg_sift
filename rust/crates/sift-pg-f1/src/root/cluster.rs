@@ -69,7 +69,7 @@ pub(crate) fn sift_rs_col_zone_point(segs: &[Segment<'_>], c: c_int, units: i64)
     let mut pt = 0.0;
     Ok(col_zone_point_impl(segs, c, units, &mut pt)?.then_some(pt))
 }
-unsafe fn col_f1_clustering_impl(
+fn col_f1_clustering_impl(
     index: &HostRel,
     rsi: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_base::sys::pg::ReturnSetInfo>,
     cur_mcxt: &HostMemCtx,
@@ -81,14 +81,14 @@ unsafe fn col_f1_clustering_impl(
     }
     let r_rel = unsafe { pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr()).try_run()? };
     let sc_ptr: *const SiftColSchema = r_rel.p3.cast();
-    let (snap, entries_ptr, nentries, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 1, false, false)? };
+    let (snap, entries_ptr, nentries, _, _, _, _, _, _) = dir_read_snap(index, 1, false, false)?;
     let mut open_segs: Vec<*mut SiftColSegmentC> = Vec::new();
     let res: Result<(), SiftError> = (|| {
         let entries = unsafe { crate::guard::opt_slice(entries_ptr, nentries.max(0) as usize) };
         let mut units: i64 = 0;
         for e in entries {
             if e.kind == SIFT_SEG_IMMUTABLE {
-                let seg = unsafe { cseg_open_impl(index, e, cur_mcxt)? };
+                let seg = cseg_open_impl(index, e, cur_mcxt)?;
                 units += i64::from(seg.nsb);
                 open_segs.push(core::ptr::from_ref(seg.record()).cast_mut());
             }
@@ -138,7 +138,7 @@ pub unsafe extern "C" fn sift_col_f1_clustering(fcinfo: *mut sift_abi::HostCallI
     }
     0
 }
-pub(crate) unsafe fn col_key_cut_note_impl(index: &HostRel) -> Result<*mut c_char, SiftError> {
+pub(crate) fn col_key_cut_note_impl(index: &HostRel) -> Result<*mut c_char, SiftError> {
     if !sift_cluster_advice.load(Ordering::Relaxed) {
         return Ok(ptr::null_mut());
     }
@@ -147,7 +147,7 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: &HostRel) -> Result<*mut c_cha
     if !r_opt.b1 || r_rel0.b5 {
         return Ok(ptr::null_mut());
     }
-    let cx = unsafe { mcxt_create(None, c"sift_col key_cut report", false)? };
+    let cx = mcxt_create(None, c"sift_col key_cut report", false)?;
     let _old_cx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let mut snap = ptr::null_mut();
     let mut open_segs: Vec<*mut SiftColSegmentC> = Vec::new();
@@ -156,7 +156,7 @@ pub(crate) unsafe fn col_key_cut_note_impl(index: &HostRel) -> Result<*mut c_cha
         let r_rel = unsafe { pg_leaf!(RootOptions; i32s_0: 2, p0: index.as_ptr(), p1: cx, b0: true).try_run()? };
         let sc_ptr: *const SiftColSchema = r_rel.p3.cast();
         let pagg = unsafe { &*(r_rel.p4.cast::<SiftCPaggSpecC>()) };
-        let (sp, entries_ptr, nentries, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 1, false, false)? };
+        let (sp, entries_ptr, nentries, _, _, _, _, _, _) = dir_read_snap(index, 1, false, false)?;
         snap = sp;
         let entries = unsafe { crate::guard::opt_slice(entries_ptr, nentries.max(0) as usize) };
         let mut units: i64 = 0;

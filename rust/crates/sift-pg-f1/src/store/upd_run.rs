@@ -237,6 +237,6 @@ pub(crate) fn try_store_update(
         Ok(())
     }
 }
-pub unsafe fn try_dir_update(index: &sift_abi::HostRel, chg: &CSiftDirChange) -> Result<(), SiftError> {
+pub fn try_dir_update(index: &sift_abi::HostRel, chg: &CSiftDirChange) -> Result<(), SiftError> {
     try_store_update(index, chg, None, true, None)
 }

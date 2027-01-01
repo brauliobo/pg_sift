@@ -168,11 +168,9 @@ pub(crate) fn fetch_row(
     if !(1..=SIFT_TBL_MAX_OFF).contains(&u32::from(tid.ip_posid)) {
         return Ok(false);
     }
-    // SAFETY: `rel` is open.
-    let pages = unsafe { f1_pages(rel) };
+    let pages = f1_pages(rel);
     for retry in 0..2 {
-        // SAFETY: no other code mutates `st`'s write buffer slice during this lookup.
-        if let Some(seg) = unsafe { st.wbufs_mut() }.iter_mut().find(|seg| seg.holds(vb)) {
+        if let Some(seg) = st.wbufs_mut().iter_mut().find(|seg| seg.holds(vb)) {
             let blk = wbuf_page_rs(&pages, seg, (vb - seg.vbase) as u32)?;
             if blk == INVALID_BLOCK_NUMBER {
                 return Ok(false);

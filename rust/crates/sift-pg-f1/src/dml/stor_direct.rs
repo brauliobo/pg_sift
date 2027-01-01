@@ -147,7 +147,6 @@ stor_fns! {
     ) -> *mut SiftColSegmentC => {
         cseg_open_impl(relation, &*ptr::from_ref(entry).cast(), context.unwrap_or_else(|| sift_pg_base::pg::context(mcxt_current()))).map(|seg| core::ptr::from_ref(seg.record()).cast_mut())
     };
-    pub(super) cseg_close(seg: Segment<'_>) -> () => cseg_close_impl(seg);
     pub(super) col_open_table<'a>(
         rel: &'a HostRel, schema: &'a SiftColSchema,
         dir: &'a SiftDirSnapshotC,
@@ -167,7 +166,6 @@ stor_fns! {
             .ok_or_else(|| SiftError::invariant("missing column source"))
     };
     pub(super) col_close(src: &F1Source<'_> => src.as_ptr()) -> () => call_host(|eb| sift_rs_col_close(src.cast(), eb));
-
     pub(super) col_next(src: &F1Source<'_> => src.as_ptr(), unit: &mut SiftColUnitC) -> bool =>
         host_out(false, |output, err| sift_rs_col_next(src.cast(), unit, output, err));
     pub(super) col_sel_all(unit: &SiftColUnitC, sel: &mut SiftColSelC) -> () =>
@@ -255,13 +253,6 @@ stor_fns! {
     ) -> bool => {
         f1_unit_rollup_impl(&part.unit, col, cx, Some(&part.col), Some(&part.leaf_of_col), Some(need), dict, rollup)
     };
-    pub(super) cseg_bulkdelete(
-        seg: Segment<'_>, batch: &mut sift_table_f1::vac_engine::F1VacBatch,
-        stats: &mut sift_pg_sys::pg::IndexBulkDeleteResult,
-    ) -> u64 => {
-        bulkdelete(seg, |key| Ok(batch.dead_has(key)), stats)
-        .map(|out| out as u64)
-    };
     pub(super) col_key_attr(
         heap: &HostRel, attno: i16, schema: &SiftColSchema,
         column: &SiftColDef,
@@ -308,6 +299,16 @@ stor_fns! {
         f1_unit_rows_impl(unit)
             .map(|out| i64::from(out) as u64)
     };
+}
+pub(super) fn cseg_close(seg: Segment<'_>) -> Result<(), SiftError> {
+    cseg_close_impl(seg)
+}
+pub(super) fn cseg_bulkdelete(
+    seg: Segment<'_>,
+    batch: &mut sift_table_f1::vac_engine::F1VacBatch,
+    stats: &mut sift_pg_sys::pg::IndexBulkDeleteResult,
+) -> Result<u64, SiftError> {
+    bulkdelete(seg, |key| Ok(batch.dead_has(key)), stats).map(|out| out as u64)
 }
 
 #[cfg(feature = "testing")]

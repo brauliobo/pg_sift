@@ -100,7 +100,7 @@ fn track_old_rows_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
         return Ok(());
     }
     let heapoid = sift_r3_trk_index_get_relation(indexoid)?;
-    if heapoid != ev.tg_relid && !unsafe { sift_col_ends_rows(heapoid) } {
+    if heapoid != ev.tg_relid && !sift_col_ends_rows(heapoid) {
         return Ok(());
     }
     let index = trk_index_open(indexoid, ROW_EXCLUSIVE_LOCK)?;

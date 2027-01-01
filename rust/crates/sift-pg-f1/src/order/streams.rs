@@ -64,7 +64,7 @@ fn cseg_cut_order(seg: &SiftColSegmentC, cut: &[c_int]) -> CutOrder {
     }
     if (e.flags & SIFT_SEG_BYKEY) != 0 && cut.is_empty() { CutOrder::No } else { CutOrder::Unknown }
 }
-unsafe fn probe_tid_order(s: Segment<'_>, cx: McxtRef<'_>) -> Result<bool, SiftError> {
+fn probe_tid_order(s: Segment<'_>, cx: McxtRef<'_>) -> Result<bool, SiftError> {
     unsafe {
         let b = sift_cbatch_create(cx.as_ptr(), s.schema);
         let want = vec![false; (*s.schema).ncols()];
@@ -89,7 +89,7 @@ unsafe fn probe_tid_order(s: Segment<'_>, cx: McxtRef<'_>) -> Result<bool, SiftE
         Ok(ordered)
     }
 }
-unsafe fn probe_key_order(s: Segment<'_>, leaf: &[c_int], cx: McxtRef<'_>) -> Result<bool, SiftError> {
+fn probe_key_order(s: Segment<'_>, leaf: &[c_int], cx: McxtRef<'_>) -> Result<bool, SiftError> {
     unsafe {
         let mut want = vec![false; (*s.schema).ncols()];
         for &lf in leaf {

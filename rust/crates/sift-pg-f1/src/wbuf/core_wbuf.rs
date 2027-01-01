@@ -198,7 +198,7 @@ pub fn sift_cwbuf_overflow(dir: Option<&SiftDirSnapshotC>) -> u32 {
 pub fn sift_cwbuf_jnull(dir: Option<&SiftDirSnapshotC>) -> u32 {
     dir.map_or(0, |d| wbuf_mask(d, |e| e.sum_dl as u32))
 }
-pub unsafe fn sift_rs_cwbuf_invalidate_plans(heapoid: u32, err: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_rs_cwbuf_invalidate_plans(heapoid: u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || invalidate_plans_try(heapoid)) }
 }
 pub(crate) fn wbuf_flag_overflow_impl(

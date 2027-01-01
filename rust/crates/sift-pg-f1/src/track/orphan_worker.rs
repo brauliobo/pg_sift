@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_col_track_delete_trigger(trigger: u32) {
         pg_global::result(|| crate::track::drop::sift_rs_col_track_delete_trigger(trigger));
     }
 }
-pub unsafe fn sift_col_track_dropping(indexoid: u32, heapoid: u32, concurrent: bool) {
+pub fn sift_col_track_dropping(indexoid: u32, heapoid: u32, concurrent: bool) {
     unsafe {
         pg_global::result(|| crate::track::drop::sift_rs_col_track_dropping(indexoid, heapoid, concurrent));
     }
@@ -163,7 +163,7 @@ pub unsafe extern "C" fn sift_col_track_orphan_fired() {
         pg_global::result(crate::track::drop::sift_rs_col_track_orphan_fired);
     }
 }
-pub unsafe fn sift_col_track_init() {
+pub fn sift_col_track_init() {
     unsafe {
         pg_global::result(crate::track::drop::sift_rs_col_track_init);
     }

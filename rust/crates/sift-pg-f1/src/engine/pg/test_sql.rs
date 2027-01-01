@@ -69,7 +69,7 @@ fn with_heap(
     if is_table {
         return run(&rel, &rel);
     }
-    let rm = unsafe { rel_meta_info(&rel)? };
+    let rm = rel_meta_info(&rel)?;
     let heap = OpenRel::<TableRel>::open(rm.indrelid, LockMode::ACCESS_SHARE)?.locked_to_commit();
     run(&rel, &heap)
 }

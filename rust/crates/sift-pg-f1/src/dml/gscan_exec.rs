@@ -338,10 +338,7 @@ pub(super) enum GroupDirectory<'a> {
     Point(u32),
     Scan(&'a SiftDirSnapshotC),
 }
-/// # Safety
-/// The backend must keep the relation, descriptor, snapshot and table state live
-/// through the last slot read. The directory includes its trailing segment entries.
-pub(super) unsafe fn gscan_begin_rs(
+pub(super) fn gscan_begin_rs(
     rel: &HostRel,
     desc: &PgTupleDesc,
     st: &F1TblRel,

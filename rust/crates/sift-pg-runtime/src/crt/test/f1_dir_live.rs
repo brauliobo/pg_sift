@@ -185,7 +185,7 @@ pub(crate) fn run_test_ambuild(heap: &HostRel, index: &HostRel, info: &PgIndexIn
             extra: INVALID_BUFFER,
             ..CSiftDirChange::default()
         };
-        unsafe { try_dir_update(index, &chg) }?;
+        try_dir_update(index, &chg)?;
     }
     let mut eb = SiftErrBuf::default();
     let res = unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), 16, 8, true, &mut eb) }.cast::<f64>();

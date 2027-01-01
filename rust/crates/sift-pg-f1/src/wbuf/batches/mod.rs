@@ -345,7 +345,7 @@ fn set_stamp(s: &mut BatchSetC) -> u32 {
     crate::core::misc_state::wbuf_xst_forget();
     while s.nopen > 0 && !s.xbad {
         let x = s.xopen[0];
-        let st = unsafe { wbuf_xst_of(x) };
+        let st = wbuf_xst_of(x);
         if st == XST_COMMITTED {
             if s.xtop == INVALID_XID || xid_follows(x, s.xtop) {
                 s.xtop = x;

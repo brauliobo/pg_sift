@@ -259,7 +259,7 @@ fn merge_segments_ref(index: &HostRel, in_sl: &[SiftSegEntry], opts: MergeExecOp
                         rw = *p;
                     }
                 } else {
-                    sift_rs_col_pagg_rewrite(&*index_p, in_sl, &mut rw)?;
+                    sift_rs_col_pagg_rewrite(&*index, in_sl, &mut rw)?;
                 }
             }
             let dir_rel = if has_from { slice_r.map_or(index_p, |s| s.from) } else { index_p };

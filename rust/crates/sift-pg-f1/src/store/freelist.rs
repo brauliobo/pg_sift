@@ -75,7 +75,7 @@ pub(crate) fn extend_rel(
             "A relation holds at most 32 TB with 8 kB blocks: partition the table so that each index stays below it.",
         ));
     }
-    unsafe { sift_f1c_extend_try(index, metabuf, n, ptype, generation) }
+    sift_f1c_extend_try(index, metabuf, n, ptype, generation)
 }
 fn extend_free(index: &HostRel, metabuf: i32, n: u32) -> Result<u32, SiftError> {
     let (first, buf) = extend_rel(index, metabuf, n, SiftPageType::Free as u16, 0)?;

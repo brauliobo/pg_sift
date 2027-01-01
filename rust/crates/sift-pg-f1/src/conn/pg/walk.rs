@@ -393,7 +393,7 @@ pub(crate) unsafe fn sift_f1_found_leaf<'a>(
     let cr = conn_rel_info(index)?;
     if c < 0 || c >= cr.i32s_4 {
         let oid = match index {
-            Some(index) => unsafe { rel_meta_info(index)? }.oid,
+            Some(index) => rel_meta_info(index)?.oid,
             None => 0,
         };
         return Err(SiftError::invariant(format!("index {oid} has no connection {c} to read the found flag of")));

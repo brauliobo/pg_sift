@@ -191,7 +191,7 @@ pub fn sift_rs_net_split_extents(
     *blocks_out = blocks;
     nlist <= SIFT_MAX_EXTENTS
 }
-pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
+pub(crate) fn sift_rs_maint_net_refresh_scan(
     index: &HostRel,
     scx: &HostMemCtx,
     segs: &[SiftSegEntry],

@@ -22,7 +22,7 @@ use sift_table_f1::read_plan::{analyze_plan, analyze_thin_mask};
 use sift_table_f1::scan_engine::{F1AnalyzeRow, F1BlockRowEntry, F1RowVerMeta, F1ScanHost, SIFT_OFFMASK_WORDS};
 use sift_table_f1::wbuf::page_rec;
 unsafe extern "C" {
-    static default_statistics_target: c_int;
+    safe static default_statistics_target: c_int;
     static SnapshotSelfData: c_void;
     static SnapshotAnyData: c_void;
 }
@@ -253,8 +253,7 @@ impl F1ScanHost for PgF1ScanHost<'_, '_> {
         crate::pg::check_interrupts()
     }
     fn analyze_start(&mut self) -> Result<(u64, u64, u64, u32), Self::Err> {
-        // SAFETY: PostgreSQL GUC `default_statistics_target` is a plain `c_int` global.
-        let dst = unsafe { default_statistics_target };
+        let dst = default_statistics_target;
         let an_p = crate::table::f2::pg::blocks(self.scan.host_rel().as_ptr())? as u64;
         let an_m = an_p.min(300 * (dst as u64));
         let plan = analyze_plan(self.segments, self.dir.meta[5], self.dir.meta[4], dst);

@@ -212,7 +212,7 @@ impl MergeSrc<'_> {
         };
         lo_ok && hi_ok
     }
-    unsafe fn sort_fill(&mut self) -> Result<(), SiftError> {
+    fn sort_fill(&mut self) -> Result<(), SiftError> {
         unsafe {
             let Some(mut sorter) = self.sorter.take() else { return Ok(()) };
             for idx in 0..self.inputs_vec.len() {
@@ -266,7 +266,7 @@ impl MergeSrc<'_> {
         let ord = sift_colk_bound_order(&inputs[a].head, &inputs[b].head);
         if ord != 0 { ord < 0 } else { a < b }
     }
-    unsafe fn wait_add(&mut self, idx: usize) -> Result<(), SiftError> {
+    fn wait_add(&mut self, idx: usize) -> Result<(), SiftError> {
         unsafe {
             if let Some(ref lo) = self.lo
                 && self.inputs_vec[idx].bounded
@@ -298,7 +298,7 @@ impl MergeSrc<'_> {
             Ok(())
         }
     }
-    unsafe fn wake_inputs(&mut self) -> Result<(), SiftError> {
+    fn wake_inputs(&mut self) -> Result<(), SiftError> {
         unsafe {
             while !self.wait.is_empty() {
                 let idx = self.wait[0];
@@ -328,7 +328,7 @@ impl MergeSrc<'_> {
         let inp = &self.inputs_vec[idx];
         inp.keyed && !inp.sorted && self.ctx.nleaf > 0
     }
-    pub(super) unsafe fn next_row(&mut self) -> Result<Option<RowRefC>, SiftError> {
+    pub(super) fn next_row(&mut self) -> Result<Option<RowRefC>, SiftError> {
         unsafe {
             if !self.started {
                 self.started = true;

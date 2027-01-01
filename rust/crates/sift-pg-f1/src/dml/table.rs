@@ -42,10 +42,7 @@ pub(crate) fn relcache_lookup(
     Some(unsafe { entry.0.as_ref() })
 }
 #[cfg(feature = "host-pg")]
-/// # Safety
-/// The backend owns both allocations until the cache retires the entry.
-/// The state must live in this context and belong to this relation.
-pub(crate) unsafe fn relcache_install(relid: u32, relnumber: u32, tick: u64, st: &F1TblRel, cxt: &HostMemCtx) {
+pub(crate) fn relcache_install(relid: u32, relnumber: u32, tick: u64, st: &F1TblRel, cxt: &HostMemCtx) {
     F1_REL_CACHE.with(|c| {
         c.borrow_mut().cache.install(
             relid,

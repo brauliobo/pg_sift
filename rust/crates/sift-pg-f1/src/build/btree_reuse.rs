@@ -96,7 +96,7 @@ pub(super) unsafe fn open_old_index(
     if !rre.0 {
         return Ok(None);
     }
-    let im = unsafe { rel_meta_info(index)? };
+    let im = rel_meta_info(index)?;
     let rh = unsafe { pg::get_heapam_table_am_routine(heap.as_ptr()) };
     if !im.indisvalid || !im.is_ready || !rh.2 {
         return Ok(None);
@@ -250,7 +250,7 @@ pub(crate) unsafe fn begin_rebuild(
     info: &PgIndexInfo,
     force_heap: bool,
 ) -> Result<RebuildInit, SiftError> {
-    let caller = unsafe { cur_mcxt() };
+    let caller = cur_mcxt();
     let pcx = unsafe { mcxt_create(caller.as_ref(), c"sift_col build choose", true)? };
     let rii = unsafe { pg::ii_broken_hot_chain(info.as_ptr(), false, false) };
     let rsp = unsafe { pg::scan_scope_specs(index.as_ptr()) }?;
@@ -284,7 +284,7 @@ pub(crate) unsafe fn begin_rebuild(
 impl ColOld {
     pub(super) fn sequential_cost(&self, index: &HostRel) -> Result<f64, SiftError> {
         if let Some(why_s) = self.why {
-            let im = unsafe { rel_meta_info(index)? };
+            let im = rel_meta_info(index)?;
             let inm = unsafe { sift_pg_base::guard::cstr_or_empty(im.name) };
             let cm = cstr_of(&format!("sift_col index \"{inm}\" is built from the heap: {why_s}"));
             let _ = unsafe { pg::build_log(false, cm.as_ptr().cast()) };

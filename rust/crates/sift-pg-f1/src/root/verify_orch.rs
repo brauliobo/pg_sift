@@ -171,7 +171,7 @@ fn collect_batch(
         Ok(())
     }
 }
-pub(crate) unsafe fn vfy_step_part_bounds_impl(parts: &[SiftDirPartC], ncut: c_int) -> Result<(), SiftError> {
+pub(crate) fn vfy_step_part_bounds_impl(parts: &[SiftDirPartC], ncut: c_int) -> Result<(), SiftError> {
     unsafe {
         let mut prev = core::mem::MaybeUninit::new(<SiftBound as FromZeros>::new_zeroed());
         let mut lo: SiftBound = FromZeros::new_zeroed();

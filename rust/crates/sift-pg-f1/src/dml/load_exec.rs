@@ -273,8 +273,7 @@ fn load_reserve_run_rs(ld: &mut LoadState, rel: &HostRel, st: &F1TblRel, lg: c_i
     active_lock_reload(rel, st)?;
     let next_vb = st.dir_next_vb();
     #[cfg(feature = "testing")]
-    // SAFETY: `sift_tbl_vblock_floor` is a plain `c_int` GUC.
-    let floor = unsafe { crate::dml::load_ring::sift_tbl_vblock_floor as u64 };
+    let floor = { crate::dml::load_ring::sift_tbl_vblock_floor as u64 };
     #[cfg(not(feature = "testing"))]
     let floor = 0u64;
     let align = u64::from(SIFT_TBL_VBLOCKS_SB);

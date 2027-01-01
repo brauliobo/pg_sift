@@ -69,12 +69,7 @@ pub(crate) fn wbuf_arena_put_impl(
         }
     }
 }
-pub unsafe fn sift_rs_wbuf_arena_full(
-    index: &HostRel,
-    seg_gen: u64,
-    limit: usize,
-    out: &mut bool,
-) -> Result<(), SiftError> {
+pub fn sift_rs_wbuf_arena_full(index: &HostRel, seg_gen: u64, limit: usize, out: &mut bool) -> Result<(), SiftError> {
     let Some(a) = arena_get()? else {
         *out = false;
         return Ok(());
@@ -84,7 +79,7 @@ pub unsafe fn sift_rs_wbuf_arena_full(
     *out = slot_find(&mut guard, indexoid, loc, seg_gen, false).is_some_and(|si| slot_full(&guard.slot[si], limit));
     Ok(())
 }
-pub unsafe fn sift_rs_cwbuf_arena_asked_back(index: &HostRel, out: &mut bool) -> Result<(), SiftError> {
+pub fn sift_rs_cwbuf_arena_asked_back(index: &HostRel, out: &mut bool) -> Result<(), SiftError> {
     let Some(a) = arena_get()? else {
         *out = false;
         return Ok(());
@@ -94,7 +89,7 @@ pub unsafe fn sift_rs_cwbuf_arena_asked_back(index: &HostRel, out: &mut bool) ->
     *out = guard.slot.iter().any(|s| s.used && s.seal_wanted && s.db == loc.db_oid && s.rel == loc.rel_number);
     Ok(())
 }
-pub unsafe fn sift_rs_cwbuf_arena_drop(index: &HostRel, seg_gen: u64) -> Result<(), SiftError> {
+pub fn sift_rs_cwbuf_arena_drop(index: &HostRel, seg_gen: u64) -> Result<(), SiftError> {
     if let Some(a) = arena_get()? {
         let (loc, indexoid) = rel_loc_and_oid(index);
         {
@@ -107,7 +102,7 @@ pub unsafe fn sift_rs_cwbuf_arena_drop(index: &HostRel, seg_gen: u64) -> Result<
     }
     Ok(())
 }
-pub unsafe fn sift_rs_cwbuf_arena_forget(indexoid: u32, err: &mut SiftErrBuf) -> SiftStatus {
+pub fn sift_rs_cwbuf_arena_forget(indexoid: u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
             let Some(a) = arena_get()? else {
@@ -277,7 +272,7 @@ pub extern "C" fn sift_cwbuf_arena_gc_wanted() -> bool {
         (*h.as_ptr()).gc_wanted && gc_stmt != sift_pg_sys::pg::GetCurrentStatementStartTimestamp()
     })
 }
-pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), SiftError> {
+pub fn sift_rs_cwbuf_arena_gc() -> Result<(), SiftError> {
     let Some(a) = arena_get()? else {
         return Ok(());
     };
@@ -366,7 +361,7 @@ pub fn sift_rs_col_arena_status_vals(out: &mut [i64; 9], err: &mut SiftErrBuf) -
         })
     }
 }
-pub unsafe fn sift_rs_wbuf_arena_test_slots(n: c_int) -> Result<(), SiftError> {
+pub fn sift_rs_wbuf_arena_test_slots(n: c_int) -> Result<(), SiftError> {
     if let Some(a) = arena_get()? {
         a.lock().slots_max = n.min(ARENA_SLOTS as i32);
     }

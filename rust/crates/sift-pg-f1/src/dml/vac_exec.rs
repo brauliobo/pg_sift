@@ -40,9 +40,9 @@ use std::ffi::CString;
 const SIFT_WORKER_LOCK_BLKNO: u64 = 3;
 const SIFT_WK_TBL_MAINT: i64 = 7;
 unsafe extern "C" {
-    static sift_maintenance_naptime: c_int;
-    static sift_maintenance_cost_delay: c_int;
-    static sift_tbl_auto_defrag_max_active: c_int;
+    safe static sift_maintenance_naptime: c_int;
+    safe static sift_maintenance_cost_delay: c_int;
+    safe static sift_tbl_auto_defrag_max_active: c_int;
 }
 type DeleteIndexes<'a> = dyn Fn(&mut F1VacBatch) -> Result<(), SiftError> + 'a;
 fn batch_drain_rs(
@@ -168,8 +168,7 @@ fn relation_vacuum_rs(
         };
         if st.initialized.get() {
             st.tomb_sync_all_res(rel, true)?;
-            // SAFETY: `rel` is open.
-            let pages = unsafe { f1_pages(rel) };
+            let pages = f1_pages(rel);
             for mut seg in st.wbufs_copy() {
                 load_wbuf_rs(&pages, &mut seg)?;
                 for &blk in &seg.page[..seg.npages as usize] {
@@ -383,8 +382,7 @@ pub(crate) fn auto_defrag_tick(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftE
         return Ok(());
     }
     let now = crate::table::f2::leaf_fast::timestamp()? as i64;
-    // SAFETY: `sift_maintenance_naptime` is a plain `c_int` GUC.
-    let nap = i64::from(unsafe { sift_maintenance_naptime }) * 1000;
+    let nap = i64::from(sift_maintenance_naptime) * 1000;
     if now - st.defrag_at.get() < nap {
         return Ok(());
     }
@@ -548,13 +546,11 @@ fn maint_worker_rs(main_arg: usize, settle_only: bool) -> Result<(), SiftError> 
     let start_ts = crate::table::f2::leaf_fast::timestamp()? as i64;
     let errcb = Box::into_raw(Box::new([0u8; 32]));
     let relid = crate::table::f2::pg::worker_connect(errcb.cast(), main_arg)?;
-    // SAFETY: `sift_maintenance_cost_delay` is a plain `c_int` GUC.
-    let cd = CString::new(format!("{}", unsafe { sift_maintenance_cost_delay })).unwrap_or_default();
+    let cd = CString::new(format!("{}", sift_maintenance_cost_delay)).unwrap_or_default();
     crate::table::f2::pg::set_config(c"vacuum_cost_delay".as_ptr().cast_mut(), cd.as_ptr().cast_mut())?;
     crate::table::f2::pg::vacuum_costs()?;
     if !settle_only {
-        // SAFETY: `sift_tbl_auto_defrag_max_active` is a plain `c_int` GUC.
-        sift_rs_f1_maint_set_flag(2, unsafe { sift_tbl_auto_defrag_max_active } as u64);
+        sift_rs_f1_maint_set_flag(2, sift_tbl_auto_defrag_max_active as u64);
     }
     let max_active = sift_rs_f1_maint_get_flag(2) as c_int;
     if crate::table::f2::leaf_fast::maint_busy(i64::from(max_active))? != 0 {
@@ -575,8 +571,7 @@ fn maint_worker_rs(main_arg: usize, settle_only: bool) -> Result<(), SiftError> 
             break;
         }
         let before = r.blocks_after;
-        // SAFETY: `sift_maintenance_naptime` is a plain `c_int` GUC.
-        let nap = (unsafe { sift_maintenance_naptime } / 4).max(100);
+        let nap = (sift_maintenance_naptime / 4).max(100);
         crate::table::f2::pg::worker_nap(nap)?;
         if crate::table::f2::leaf_fast::maint_busy(i64::from(max_active))? != 0
             || !worker_pass_rs(relid, settle_only, &mut r)?

@@ -157,9 +157,7 @@ pub(super) struct ScopeChain {
     /// Whether the key ranges follow each other and no segment has dead rows.
     pub(super) chained: bool,
 }
-/// # Safety
-/// `sel` are segments of the open index `index`, and nothing else uses the context `scx`.
-pub(super) unsafe fn scope_chain(
+pub(super) fn scope_chain(
     index: &HostRel,
     scx: &HostMemCtx,
     sel: &[SiftSegEntry],
@@ -198,7 +196,6 @@ pub(super) unsafe fn wbuf_read_due(
     least: f64,
 ) -> Result<bool, SiftError> {
     let index_ref = index;
-    let index = index.as_ptr();
     for e in segs.iter().filter(|e| e.kind == SIFT_SEG_WBUF_OPEN) {
         let paid = unsafe { sift_cpg_mrg_wbuf_decoded_cb(index_ref, meta, e.seg_gen) } as f64 * 5900.0;
         if paid < MAINT_HALF * 18600.0 * least {
@@ -212,10 +209,7 @@ pub(super) unsafe fn wbuf_read_due(
     Ok(false)
 }
 /// Whether a merge of `sel` gains nothing: more than `vac_cap` bytes without dead rows whose key ranges are apart.
-///
-/// # Safety
-/// `sel` are segments of the open index `index`, and `scx` is the current context.
-pub(super) unsafe fn clean_apart(
+pub(super) fn clean_apart(
     index: &HostRel,
     scx: &HostMemCtx,
     sel: &[SiftSegEntry],
@@ -241,7 +235,7 @@ pub(super) unsafe fn clean_apart(
         .collect();
     let apart = spans.map(|spans| unsafe { sift_rs_maint_spans_apart(&spans, 1) });
     for seg in open {
-        let _ = unsafe { cseg_close_impl(seg) };
+        let _ = cseg_close_impl(seg);
     }
     apart
 }

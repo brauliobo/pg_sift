@@ -80,7 +80,7 @@ unsafe fn nan_values(l: &SiftSrcLeafC, buf: &SiftSrcBufC, vec: &SiftSrcVecC) {
 }
 fn overflow_error(heapoid: u32) -> SiftError {
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_rs_cwbuf_invalidate_plans(heapoid, &mut eb) };
+    let st = sift_rs_cwbuf_invalidate_plans(heapoid, &mut eb);
     if !st.is_ok() {
         return err_from_buf(st, &eb);
     }

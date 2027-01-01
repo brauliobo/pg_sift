@@ -49,7 +49,7 @@ pub(crate) unsafe fn col_gorder_chunks_impl(
         res
     }
 }
-pub unsafe fn col_pre_stats_impl(index: &HostRel, scope: bool) -> Result<*const c_void, SiftError> {
+pub fn col_pre_stats_impl(index: &HostRel, scope: bool) -> Result<*const c_void, SiftError> {
     unsafe {
         let _ = leaf_cache_entry(index, None)?;
         let (key, _, _, _) = rc_index_info(index)?;
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn sift_col_index_meta(index: *mut HostRel, memo: *mut Sif
     unsafe { cache_value(|| col_index_meta_impl(&*index, memo.as_mut())) }
 }
 #[cfg(feature = "testing")]
-pub unsafe fn col_leaf_fold_check_impl(index: &HostRel) -> Result<(c_int, c_int, bool), SiftError> {
+pub fn col_leaf_fold_check_impl(index: &HostRel) -> Result<(c_int, c_int, bool), SiftError> {
     unsafe {
         let (snap, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(index, 1, false, false)?;
         let n = crate::guard::opt_slice(segs, nsegs.max(0) as usize)

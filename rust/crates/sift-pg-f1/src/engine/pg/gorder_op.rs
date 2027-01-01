@@ -161,7 +161,7 @@ pub(crate) unsafe fn run_walk<'a>(
     let Some((lay, leaf, heap_att, collid)) = (unsafe { walk_shape_init(sh, index)? }) else {
         return Ok((false, Winners::default()));
     };
-    let im = unsafe { rel_meta_info(index)? };
+    let im = rel_meta_info(index)?;
     let indkey_sl = unsafe { opt_slice(im.indkey, im.natts as usize) };
     let nblocks = unsafe { pg_leaf!(RootFormat; i32s_0: 14, p0: heap.as_ptr()).try_run()? }.u32s_1;
     let mut p = Box::new(WalkHost {
@@ -262,7 +262,7 @@ pub(crate) unsafe fn run_walk<'a>(
     let vis = if relpages > 0.0 { (rst.f64s_3 / relpages).min(1.0) } else { 0.0 };
     let corr = if rst.b0 { rst.f64s_1 } else { 0.0 };
     let spec = GWalkRunSpec {
-        cx: unsafe { cur_mcxt() },
+        cx: cur_mcxt(),
         colsource: rcs.p3.cast(),
         leaf,
         rows: sh.rows as u32,
@@ -328,7 +328,7 @@ pub(crate) unsafe fn prepare_rows<'a, 'k>(
         let kcx = kr.cx;
         let k = {
             let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(kcx) };
-            let k = unsafe { palloc_cur(size_of::<SiftF1GOrdKeepC>(), true)? }.cast::<SiftF1GOrdKeepC>();
+            let k = palloc_cur(size_of::<SiftF1GOrdKeepC>(), true)?.cast::<SiftF1GOrdKeepC>();
             unsafe {
                 (&mut *k).cx = crate::root::pg_callbacks::mcxt_create_mem(
                     sift_pg_base::pg::context(kcx),

@@ -43,7 +43,7 @@ use super::worker_dispatch as worker;
 use crate::col::pg_prim::sift_cpg_dir_free;
 use worker::{IndexCall, InspectedIndex};
 fn dir_read(index: &HostRel, col_dir: bool) -> Result<worker::WorkerDirectory, SiftError> {
-    unsafe { worker::read_directory(index, col_dir) }
+    worker::read_directory(index, col_dir)
 }
 /// Why the server does not maintain an index now, as an array of texts.
 fn maintenance_blockers(status: &worker::IndexStatus<'_>) -> Result<usize, SiftError> {
@@ -284,7 +284,6 @@ pub(crate) fn promote_next_impl(index: &HostRel) -> Result<c_int, SiftError> {
     }
 }
 fn promote_write_impl(index: &HostRel, p: &PromotePrepC, imm: &[SiftSegEntry]) -> Result<(u64, c_int, u64), SiftError> {
-    let index = index.as_ptr();
     unsafe {
         use crate::consts::SIFT_COL_FORMAT_TAGS;
         let mut fmt = sift_col_format_minor.load(Ordering::Relaxed);
@@ -352,20 +351,18 @@ pub(crate) fn build_merge_impl(index: &HostRel, gap: u32, gapn: u32, workers: c_
     res
 }
 pub(crate) fn track_step_impl(index: &HostRel) -> Result<c_int, SiftError> {
-    unsafe { worker::track_step(index) }
+    worker::track_step(index)
 }
 pub(crate) fn worker_main_impl(main_arg: usize, kind: c_int) -> Result<(), SiftError> {
-    unsafe { worker::run_worker(main_arg, kind) }
+    worker::run_worker(main_arg, kind)
 }
 pub(crate) fn worker_step_impl(indexoid: u32, last: bool) -> Result<c_int, SiftError> {
-    let r = unsafe {
-        crate::maint::worker_dispatch::worker_step_tx(indexoid, last, WORKER_WORKED.load(Ordering::Relaxed))?
-    };
+    let r = crate::maint::worker_dispatch::worker_step_tx(indexoid, last, WORKER_WORKED.load(Ordering::Relaxed))?;
     if r == SIFT_STEP_DONE {
         WORKER_WORKED.store(true, Ordering::Relaxed);
     } else if r == SIFT_STEP_FAILED {
         for cut in [false, true] {
-            let freed = unsafe { crate::maint::worker_dispatch::worker_fail_sweep(indexoid, cut)? };
+            let freed = crate::maint::worker_dispatch::worker_fail_sweep(indexoid, cut)?;
             if !cut && freed <= 0 {
                 break;
             }

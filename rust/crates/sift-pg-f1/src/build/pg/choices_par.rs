@@ -65,8 +65,7 @@ fn ch_str_op(
 
 /// An option of the index, empty when it is not set.
 pub(crate) fn index_option(index: &HostRel, which: c_int) -> &CStr {
-    // SAFETY: the option lives as long as the open relation.
-    unsafe { opt_cstr(index, which) }.unwrap_or_default()
+    opt_cstr(index, which).unwrap_or_default()
 }
 
 pub(crate) fn col_final_name_impl(index: &HostRel) -> Result<CString, SiftError> {
@@ -250,7 +249,7 @@ pub(crate) fn array_lengths_names(index: &HostRel) -> Result<String, SiftError> 
     if !unsafe { pg_leaf!(RootOptions; i32s_0: 0, p0: index_p).try_run()? }.b3 {
         return Ok(nm);
     }
-    let im = unsafe { rel_meta_info(index)? };
+    let im = rel_meta_info(index)?;
     for i in 0..im.nkeyatts {
         let rtd = unsafe { pg_leaf!(RootDescriptor; i32s_0: i + 1, p0: index_p).try_run()? };
         if unsafe { sift_flip7_types_is_array(rtd.u32s_0) } {
@@ -299,8 +298,8 @@ pub(crate) fn row_key_choice<'a>(heap: Option<&HostRel>, index: &'a HostRel) -> 
     Ok((rk, on, ctid, inc, why))
 }
 pub(crate) fn unindexed_fk_names(heap: &HostRel, index: &HostRel) -> Result<String, SiftError> {
-    let hm = unsafe { rel_meta_info(heap)? };
-    let im = unsafe { rel_meta_info(index)? };
+    let hm = rel_meta_info(heap)?;
+    let im = rel_meta_info(index)?;
     let rfk = unsafe { pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 5, u32s_0: hm.oid).try_run()? };
     let mut fk = rfk.p1;
     for i in 0..im.natts as usize {
@@ -323,8 +322,8 @@ pub(crate) fn unindexed_fk_names(heap: &HostRel, index: &HostRel) -> Result<Stri
     Ok(nm)
 }
 pub(crate) fn indexed_att_names(heap: &HostRel, index: &HostRel) -> Result<Vec<CString>, SiftError> {
-    let hm = unsafe { rel_meta_info(heap)? };
-    let im = unsafe { rel_meta_info(index)? };
+    let hm = rel_meta_info(heap)?;
+    let im = rel_meta_info(index)?;
     let mut out = Vec::with_capacity(im.natts as usize);
     for &a in unsafe { opt_slice(im.indkey, im.natts as usize) } {
         if a > 0 {
@@ -418,8 +417,8 @@ pub(crate) fn say_final_layout(
 }
 pub(crate) fn open_choices_srf(fcinfo: &HostCallInfo) -> Result<(OpenRel, OpenRel<TableRel>, CString), SiftError> {
     let ra = unsafe { pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo.as_ptr(), b0: true, b5: true).try_run()? };
-    let idx = unsafe { crate::root::pg_callbacks::col_open_inspect(ra.u32s_0)? };
-    let im = unsafe { rel_meta_info(&idx)? };
+    let idx = crate::root::pg_callbacks::col_open_inspect(ra.u32s_0)?;
+    let im = rel_meta_info(&idx)?;
     let heap = OpenRel::<TableRel>::open(im.indrelid, LockMode::ACCESS_SHARE)?;
     let qn = ch_str_op(1, None, Some(&unsafe { owned(im.name) }), None, 0)?;
     Ok((idx, heap, qn))

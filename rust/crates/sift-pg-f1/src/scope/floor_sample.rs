@@ -23,7 +23,7 @@ const SCOPE_SAMPLE_SIGMAS: f64 = 3.5;
 const SCOPE_SAMPLE_SEED: u64 = 42;
 unsafe extern "C" {
     #[cfg(feature = "testing")]
-    static sift_test_scope_sample_blocks: c_int;
+    safe static sift_test_scope_sample_blocks: c_int;
 }
 use crate::conn::pg::dispatch::{
     ScopeMembers, scope_attribute, sift_r3_meta_floor_get, sift_r3_meta_floor_put, sift_r3_scope_carry_info,
@@ -150,7 +150,7 @@ pub(crate) fn with_switched_mcxt<T>(
         res
     }
 }
-pub unsafe fn sift_rs_scope_floor_after_build(index: &HostRel) -> Result<(), SiftError> {
+pub fn sift_rs_scope_floor_after_build(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         with_switched_mcxt(c"sift_col scope floor", |cx| {
             let dir = crate::store::ops::Directory::read(index)?;
@@ -186,7 +186,7 @@ pub unsafe fn sift_rs_scope_floor_after_build(index: &HostRel) -> Result<(), Sif
         })
     }
 }
-pub unsafe fn sift_rs_scope_precheck(heap: Option<&HostRel>, index: Option<&HostRel>) -> Result<(), SiftError> {
+pub fn sift_rs_scope_precheck(heap: Option<&HostRel>, index: Option<&HostRel>) -> Result<(), SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
         let (nscopes, nblocks) = sift_r3_scope_precheck_info(heap, index)?;

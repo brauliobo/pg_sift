@@ -62,7 +62,7 @@ pub(crate) struct DirectoryResult {
     pub count: i64,
 }
 pub(crate) fn directory(index: &HostRel, column: bool) -> Result<DirectoryResult, SiftError> {
-    let dir = unsafe { directory_segments(index, column)? };
+    let dir = directory_segments(index, column)?;
     Ok(DirectoryResult { snapshot: dir.snap.cast(), segments: dir.segs.cast(), count: i64::from(dir.nsegs) })
 }
 #[derive(Default)]
@@ -210,17 +210,15 @@ pub(crate) fn begin_step() -> Result<BeginStepResult, SiftError> {
     }
 }
 pub(crate) fn redecide(index: &HostRel, busy: bool) -> Result<bool, SiftError> {
-    unsafe {
-        if busy {
-            sift_rs_col_redecide_busy(index)
-        } else {
-            sift_rs_col_auto_redecide(index)?;
-            Ok(false)
-        }
+    if busy {
+        sift_rs_col_redecide_busy(index)
+    } else {
+        sift_rs_col_auto_redecide(index)?;
+        Ok(false)
     }
 }
 pub(crate) fn auto_keys(index: &HostRel, segments: &[SiftSegEntry]) -> Result<bool, SiftError> {
-    unsafe { sift_rs_col_auto_keys_merge(index, segments) }
+    sift_rs_col_auto_keys_merge(index, segments)
 }
 #[derive(Default)]
 pub(crate) struct ParallelMergeResult {
@@ -237,7 +235,7 @@ pub(crate) fn parallel_merge(
     let index_p = index.as_ptr();
     unsafe {
         let recorded = host_out(false, |rec, eb| {
-            sift_rs_colk_recorded(&*index_p, selection.as_ptr(), selection.len() as i32, rec, eb)
+            sift_rs_colk_recorded(&*index, selection.as_ptr(), selection.len() as i32, rec, eb)
         })?;
         let merged = if recorded {
             sift_pg_base::pg::pg_try_call(|| {
@@ -333,5 +331,5 @@ pub(crate) fn allocate_context(name: &CStr, bytes: u64, track: bool) -> Result<A
     }
 }
 pub(crate) fn report_keys(index: &HostRel) -> Result<(), SiftError> {
-    unsafe { sift_rs_col_auto_keys_report(index) }
+    sift_rs_col_auto_keys_report(index)
 }

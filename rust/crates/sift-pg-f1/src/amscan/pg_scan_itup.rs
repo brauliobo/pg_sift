@@ -102,7 +102,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
         let body = (|| -> Result<(), SiftError> {
             let info = unsafe { col_rel_scan_info(idx)? };
             let (natts, ncols, rowkey) = (info.natts, info.defs.len() as c_int, info.rowkey);
-            let rm = unsafe { rel_meta_info(idx)? };
+            let rm = rel_meta_info(idx)?;
             unsafe {
                 let first_len = natts.max(0) as usize + 1;
                 let first_bytes = sift_pg_base::pg::mem::checked_array_bytes::<c_int>(first_len)?;

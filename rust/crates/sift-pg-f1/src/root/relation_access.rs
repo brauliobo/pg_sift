@@ -47,15 +47,15 @@ use std::ffi::CString;
 use std::sync::atomic::Ordering;
 const F1_SEG_TOMB: u8 = 4;
 pub use sift_pg_col::host::types::SiftColPreStatsC;
-unsafe fn col_opt_err_rs(opt: &'static CStr, val: Option<&CStr>, err: &CStr) -> Result<(), SiftError> {
+fn col_opt_err_rs(opt: &'static CStr, val: Option<&CStr>, err: &CStr) -> Result<(), SiftError> {
     let eb = err.to_bytes();
     if eb.starts_with(b"invalid list of column names:") {
         let es = core::str::from_utf8(eb).unwrap_or("");
         return pg_error(ERRCODE_INVALID_PARAM, es, None, None);
     }
-    unsafe { pg_option_err(opt, val, err) }
+    pg_option_err(opt, val, err)
 }
-pub(crate) unsafe fn relops_init_prepare_rs(
+pub(crate) fn relops_init_prepare_rs(
     index: &HostRel,
     r: &sift_abi::handles::SiftColRel,
     names: PgRef<'_, Option<PgRef<'_, c_char>>>,
@@ -273,7 +273,7 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn relops_parse_key_cut_rs(
+pub(crate) fn relops_parse_key_cut_rs(
     index: &HostRel,
     schema: &SiftColSchema,
     names: crate::pagg::opt_parse::ColNames<'_>,
@@ -323,9 +323,9 @@ pub(crate) unsafe fn relops_parse_key_cut_rs(
         Ok(())
     }
 }
-pub(crate) unsafe fn relops_alter_check_rs(index: &HostRel) -> Result<(), SiftError> {
+pub(crate) fn relops_alter_check_rs(index: &HostRel) -> Result<(), SiftError> {
     if unsafe { crate::pg::pg_try_call(|| sift_pg_col::am::tramps::sift_col_paths_redecide(index.as_ptr()))? } {
-        let (snap, segs, nsegs, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 0, false, false)? };
+        let (snap, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(index, 0, false, false)?;
         let res = (|| -> Result<(), SiftError> {
             let mut r_hl = pg_leaf!(RootStats; i32s_0: 3, p0: segs.cast_mut(), i32s_2: nsegs, b1: true);
             unsafe { r_hl.try_call()? };
@@ -344,7 +344,7 @@ pub(crate) unsafe fn relops_alter_check_rs(index: &HostRel) -> Result<(), SiftEr
         unsafe { r_ar.try_call() }
     }
 }
-pub(crate) unsafe fn relops_check_build_features_rs(heap: Option<&HostRel>, index: &HostRel) -> Result<(), SiftError> {
+pub(crate) fn relops_check_build_features_rs(heap: Option<&HostRel>, index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         let meta = rel_meta_info(index)?;
         if meta.indisunique || meta.natts != meta.nkeyatts {
@@ -537,12 +537,12 @@ pub(crate) fn rc_fold_pre_add_rs(
         pre.sunits += f64::from(su);
     }
 }
-pub(crate) unsafe fn rc_index_meta_read_rs(index: &HostRel) -> Result<(*mut c_void, *mut c_void), SiftError> {
+pub(crate) fn rc_index_meta_read_rs(index: &HostRel) -> Result<(*mut c_void, *mut c_void), SiftError> {
     let r_m = unsafe { pg_leaf!(RootColumn; i32s_0: 6, p0: index.as_ptr()).try_run()? };
     let meta_p = r_m.p1;
     let stats = unsafe { &mut *(r_m.p2.cast::<SiftColIndexStatsC>()) };
     let heapoid = r_m.u32s_0;
-    let (snap, segs, nsegs, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 1, false, false)? };
+    let (snap, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(index, 1, false, false)?;
     let entries = unsafe { crate::guard::opt_slice(segs, nsegs.max(0) as usize) };
     for e in entries {
         if e.kind == SIFT_SEG_IMMUTABLE && (e.flags & SIFT_SEG_SCOPE) == 0 {

@@ -96,7 +96,7 @@ pub(crate) fn pass_limit(env: &MrgEnv) -> u64 {
 }
 fn buf_share_due(index: &HostRel, segs: &[SiftSegEntry], rows: u64) -> Result<bool, SiftError> {
     let mut buf = 0u64;
-    unsafe { sift_rs_maint_buf_rows(index, segs, &mut buf) }?;
+    sift_rs_maint_buf_rows(index, segs, &mut buf)?;
     let pct = f64::from_bits(SIFT_COL_AUTO_MERGE_BUFFER_PCT.load(Ordering::Relaxed));
     Ok(buf > 0 && (buf as f64) * 100.0 > pct * ((rows + buf) as f64))
 }
@@ -488,10 +488,7 @@ pub fn sift_rs_maint_wbuf_read_due_idx(idx: &HostRel) -> Result<bool, SiftError>
         due
     }
 }
-pub unsafe fn sift_rs_maint_wbuf_share_due_idx(
-    index: &HostRel,
-    out_due: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub fn sift_rs_maint_wbuf_share_due_idx(index: &HostRel, out_due: &mut bool) -> Result<(), sift_host::SiftError> {
     let idx = unsafe { &*index.as_ptr() };
     let (snap, segs, nsegs, _) = dir_read(idx, false)?;
     let segs_sl = unsafe { opt_slice(segs, nsegs.max(0) as usize) };
@@ -507,7 +504,7 @@ pub unsafe fn sift_rs_maint_wbuf_share_due_idx(
     *out_due = due;
     Ok(())
 }
-pub unsafe fn sift_rs_maint_mostly_dead_idx(index: &HostRel, e: &SiftSegEntry) -> Result<bool, sift_host::SiftError> {
+pub fn sift_rs_maint_mostly_dead_idx(index: &HostRel, e: &SiftSegEntry) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let env = read_env(index)?;
         let mcxt = sift_cpg_mcxt_current();
@@ -516,7 +513,7 @@ pub unsafe fn sift_rs_maint_mostly_dead_idx(index: &HostRel, e: &SiftSegEntry) -
         Ok(dead)
     }
 }
-pub unsafe fn sift_rs_maint_rewrite_due_idx(idx: &HostRel) -> Result<*const c_char, SiftError> {
+pub fn sift_rs_maint_rewrite_due_idx(idx: &HostRel) -> Result<*const c_char, SiftError> {
     unsafe {
         let env = read_env(idx)?;
         MAINT_PASS_BYTES.store(0, Ordering::Relaxed);

@@ -411,7 +411,7 @@ fn insert_bulk_rs(rel: &HostRel, sl: &mut HostSlot, cid: u32, opt: c_int, has_bu
     crate::table::f2::pg::check_conflict(rel_ptr, ptr::null_mut(), u32::MAX)?;
     let mut tid = CItemPointerData::default();
     with_slot_values(rel, sl, |values, nulls| {
-        let row = unsafe { crate::dml::seal::RowDatums::new(values, nulls) };
+        let row = crate::dml::seal::RowDatums::new(values, nulls);
         load_row_rs(rel, st, row, cid, &mut tid)
     })?;
     let relid = crate::table::leaf::rel_id(rel);

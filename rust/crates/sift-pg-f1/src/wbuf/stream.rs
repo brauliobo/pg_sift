@@ -213,7 +213,7 @@ pub fn sift_rs_cwbuf_stream_open(
 ) -> Result<(Box<SiftCWbufStreamC>, SiftXWaitC), SiftError> {
     stream_open_ref(index, entry, schema)
 }
-pub(crate) unsafe fn sift_rs_cwbuf_stream_collect(
+pub(crate) fn sift_rs_cwbuf_stream_collect(
     sref: &mut SiftCWbufStreamC,
     mcxt: &HostMemCtx,
 ) -> Result<*mut *mut SiftColBatchC, SiftError> {

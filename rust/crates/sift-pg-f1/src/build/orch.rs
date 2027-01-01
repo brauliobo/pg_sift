@@ -320,21 +320,19 @@ pub(crate) unsafe fn sift_rs_colb_scope_rollup_bytes(
     mcxt: &HostMemCtx,
     segs: &[SiftSegEntry],
 ) -> Result<f64, SiftError> {
-    unsafe {
-        let mut bytes = 0.0f64;
-        for e in segs {
-            if e.kind != SIFT_SEG_IMMUTABLE {
-                continue;
-            }
-            let seg = cseg_open_impl(index, e, mcxt)?;
-            let r = rollup_bytes(seg, 64);
-            let cl = cseg_close_impl(seg);
-            let scope_bytes = r?;
-            cl?;
-            bytes += scope_bytes;
+    let mut bytes = 0.0f64;
+    for e in segs {
+        if e.kind != SIFT_SEG_IMMUTABLE {
+            continue;
         }
-        Ok(bytes)
+        let seg = cseg_open_impl(index, e, mcxt)?;
+        let r = rollup_bytes(seg, 64);
+        let cl = cseg_close_impl(seg);
+        let scope_bytes = r?;
+        cl?;
+        bytes += scope_bytes;
     }
+    Ok(bytes)
 }
 pub(super) struct OldSegments {
     pub inputs: Vec<SiftSegEntry>,

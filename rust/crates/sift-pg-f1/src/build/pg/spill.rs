@@ -593,10 +593,10 @@ pub(crate) fn segs_sum(segs: &[SiftSegEntry], bytes: bool) -> u64 {
     sum
 }
 pub(crate) unsafe fn colb_scope_say_rollup(index: &HostRel) -> Result<(), SiftError> {
-    let (snap, segs, nsegs, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 0, false, false)? };
+    let (snap, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(index, 0, false, false)?;
     let res = (|| -> Result<(), SiftError> {
         let fname = col_final_name_impl(index)?;
-        let rcols = unsafe { opt_str(index, 8) };
+        let rcols = opt_str(index, 8);
         let nblks = pg_rel_nblocks(index)?;
         unsafe {
             sift_rs_colb_scope_say_rollup(

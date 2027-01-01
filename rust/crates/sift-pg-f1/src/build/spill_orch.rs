@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
             !spill_fits_raw(need, &mut lim, &mut rm)
         };
         if try_open {
-            let aim = unsafe { sift_colk_run_rows(index, held_rows, held.len()) };
+            let aim = sift_colk_run_rows(index, held_rows, held.len());
             *spill_aim_io = aim;
             let urows = sift_colk_unit_rows(aim);
             let ocx =
@@ -474,7 +474,7 @@ need / 1_048_576.0
 "temp_file_limit allows {lim_s}, and the temporary tablespaces have room for {rm_s} (half of what they have free)."
 )));
     }
-    unsafe {
+    {
         *spill_run_rows_out = run_rows;
         *spill_aim_io = sift_colk_run_rows(index, held_rows, held.len());
     }

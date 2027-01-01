@@ -250,22 +250,15 @@ pub(crate) fn cgord_anchor_bytes(n: u32) -> u64 {
 pub(crate) const fn seg_hdrlen(h: &SiftSegHeaderDataC) -> usize {
     crate::abi::bm::SEG_HDR_EXTENTS_OFF + (h.nextents as usize) * 8
 }
-pub(crate) unsafe fn with_open_seg<R, F>(
-    index: &HostRel,
-    e: &SiftSegEntry,
-    mcxt: &HostMemCtx,
-    f: F,
-) -> Result<R, SiftError>
+pub(crate) fn with_open_seg<R, F>(index: &HostRel, e: &SiftSegEntry, mcxt: &HostMemCtx, f: F) -> Result<R, SiftError>
 where
     F: for<'s> FnOnce(segment::Segment<'s>) -> Result<R, SiftError>,
 {
-    unsafe {
-        let seg = cseg_open_impl(index, e, mcxt)?;
-        let step = f(seg);
-        let closed = cseg_close_impl(seg);
-        let value = step?;
-        closed.map(|()| value)
-    }
+    let seg = cseg_open_impl(index, e, mcxt)?;
+    let step = f(seg);
+    let closed = cseg_close_impl(seg);
+    let value = step?;
+    closed.map(|()| value)
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f1_seg: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([

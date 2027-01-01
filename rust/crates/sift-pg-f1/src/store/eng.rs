@@ -126,7 +126,7 @@ pub fn sift_xstamp_make(w: &mut CSiftXWait) -> SiftXStampC {
         sift_xstamp_pack(w.top, w.xid.as_ptr(), kept as c_int)
     }
 }
-pub unsafe fn sift_xstamp_settle(s: &mut SiftXStampC) -> bool {
+pub fn sift_xstamp_settle(s: &mut SiftXStampC) -> bool {
     if !xid_is_normal(s.next) {
         return false;
     }
@@ -153,7 +153,7 @@ pub fn sift_xstamp_inputs(in_segs: &[CSiftSegEntry]) -> SiftXStampC {
     let mut all = SiftXStampC { next: 0, base: 0, open: 0 };
     for (i, ent) in in_segs.iter().enumerate() {
         let mut s = seg_xstamp_of(ent);
-        if !(unsafe { sift_xstamp_settle(&mut s) }) || (i > 0 && !(unsafe { sift_xstamp_union(&mut all, &s) })) {
+        if !(sift_xstamp_settle(&mut s)) || (i > 0 && !(unsafe { sift_xstamp_union(&mut all, &s) })) {
             return SiftXStampC { next: 0, base: 0, open: 0 };
         }
         if i == 0 {
@@ -425,7 +425,7 @@ pub unsafe fn sift_colk_unit_head(ctx: &OrderCtxC, seg: &SiftColSegment, u: u32,
         });
     }
 }
-pub unsafe fn sift_colk_aim_rows(index: &sift_abi::HostRel) -> u32 {
+pub fn sift_colk_aim_rows(index: &sift_abi::HostRel) -> u32 {
     unsafe {
         let mut qa = InspectLimits::default();
         qa.read();
@@ -449,7 +449,7 @@ pub unsafe fn sift_colk_aim_rows(index: &sift_abi::HostRel) -> u32 {
         n
     }
 }
-pub unsafe fn sift_colk_heap_sbs(index: &sift_abi::HostRel) -> u64 {
+pub fn sift_colk_heap_sbs(index: &sift_abi::HostRel) -> u64 {
     unsafe {
         let mut qa = InspectLimits::default();
         qa.read();
@@ -468,8 +468,8 @@ pub unsafe fn sift_colk_heap_sbs(index: &sift_abi::HostRel) -> u64 {
         sbs
     }
 }
-pub(crate) unsafe fn sift_colk_run_rows(index: &sift_abi::HostRel, rows: u64, batches: usize) -> u32 {
-    let aim = unsafe { sift_colk_aim_rows(index) };
+pub(crate) fn sift_colk_run_rows(index: &sift_abi::HostRel, rows: u64, batches: usize) -> u32 {
+    let aim = sift_colk_aim_rows(index);
     if aim > 0 || batches == 0 {
         return aim;
     }

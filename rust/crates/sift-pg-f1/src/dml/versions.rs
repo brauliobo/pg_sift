@@ -43,11 +43,7 @@ fn read_group(rel: &HostRel, entry: &CSiftSegEntry) -> Result<F1VerGroup, SiftEr
 }
 impl<'a> SegmentVersions<'a> {
     /// The versions of the segments of `dir`, kept in `cxt`.
-    ///
-    /// # Safety
-    /// The scan must drop its context before closing the relation. The returned
-    /// pointer belongs to that context and expires on reset.
-    pub(crate) unsafe fn build(
+    pub(crate) fn build(
         rel: &'a HostRel,
         st: &F1TblRel,
         segs: &[CSiftSegEntry],

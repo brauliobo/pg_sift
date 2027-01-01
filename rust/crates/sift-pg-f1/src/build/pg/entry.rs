@@ -52,7 +52,7 @@ impl F1IndexBuild {
         index: &HostRel,
         info: &sift_abi::PgIndexInfo,
     ) -> Result<(), SiftError> {
-        let im = unsafe { rel_meta_info(index)? };
+        let im = rel_meta_info(index)?;
         let rh = unsafe { pg::get_heapam_table_am_routine(heap.as_ptr()) };
         #[cfg(feature = "testing")]
         {
@@ -180,7 +180,7 @@ impl F1IndexBuild {
             unsafe { sift_rs_scope_floor_after_build(&*index.as_ptr()) }?;
         }
         if self.chosen {
-            unsafe { sift_rs_col_auto_keys_report(index) }?;
+            sift_rs_col_auto_keys_report(index)?;
         }
         sift_rs_col_choices_say(Some(heap), index, choices)?;
         #[cfg(feature = "testing")]

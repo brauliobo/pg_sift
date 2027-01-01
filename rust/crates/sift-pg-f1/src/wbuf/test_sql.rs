@@ -322,7 +322,7 @@ pub unsafe fn sift_rs_test_wbuf_append(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_test_wbuf_special(
+pub fn sift_rs_test_wbuf_special(
     index: &HostRel,
     sc: &SiftColSchema,
     is_long: bool,
@@ -633,7 +633,7 @@ unsafe extern "C" fn dead_every_cb(tid: *mut CItemPointerData, state: *mut c_voi
         id_of(&*tid) % modulus == 0
     }
 }
-pub unsafe fn sift_rs_test_wbuf_delete(
+pub fn sift_rs_test_wbuf_delete(
     index: &HostRel,
     segs: &[SiftSegEntryC],
     mut modulus: i32,
@@ -642,7 +642,7 @@ pub unsafe fn sift_rs_test_wbuf_delete(
     let mut removed = 0;
     for entry in segs.iter().filter(|e| is_wbuf(e)) {
         let dead = crate::bm25::bm25::DeadRows(dead_every_cb, ptr::from_mut(&mut modulus).cast());
-        removed += unsafe { sift_rs_cwbuf_bulkdelete(index, entry, dead, stats)? };
+        removed += sift_rs_cwbuf_bulkdelete(index, entry, dead, stats)?;
     }
     Ok(removed)
 }

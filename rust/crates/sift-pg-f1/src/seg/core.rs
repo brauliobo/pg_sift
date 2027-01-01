@@ -254,7 +254,7 @@ fn head_read<'a>(sr: Stream<'_>, cx: McxtRef<'a>) -> Result<&'a mut SegHeadC, Si
         Ok(hdr_ref)
     }
 }
-pub(crate) unsafe fn cseg_open_impl<'s>(
+pub(crate) fn cseg_open_impl<'s>(
     index: &'s HostRel,
     entry: &SiftSegEntry,
     mcxt: &'s HostMemCtx,
@@ -373,7 +373,7 @@ pub(crate) unsafe fn cseg_open_impl<'s>(
         })
     }
 }
-pub(crate) unsafe fn cseg_close_impl(seg: Segment<'_>) -> Result<(), SiftError> {
+pub(crate) fn cseg_close_impl(seg: Segment<'_>) -> Result<(), SiftError> {
     unsafe {
         release_buffer(seg.state().live_pin.replace(INVALID_BUFFER));
         cseg_dict_release(seg)?;

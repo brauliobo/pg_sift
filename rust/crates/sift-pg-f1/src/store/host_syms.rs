@@ -7,7 +7,7 @@ pub(crate) use crate::pg::externs::{
 pub use crate::pg::externs::{GetCurrentTimestamp, RecoveryInProgress, bms_free, hash_destroy};
 pub(crate) use crate::pg::pages::lock_buffer as LockBuffer;
 #[inline]
-pub unsafe fn xid_in_mvcc_snapshot(xid: u32, snapshot: &sift_abi::HostSnap) -> bool {
+pub fn xid_in_mvcc_snapshot(xid: u32, snapshot: &sift_abi::HostSnap) -> bool {
     unsafe { crate::pg::externs::XidInMVCCSnapshot(xid, snapshot.as_ptr()) }
 }
 #[inline]

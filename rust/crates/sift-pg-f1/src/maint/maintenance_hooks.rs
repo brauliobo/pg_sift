@@ -59,7 +59,7 @@ pub(crate) struct DirMutArg {
     pub(crate) data: *mut u8,
 }
 impl DirMutArg {
-    pub(super) unsafe fn apply(&mut self, index: &HostRel, eb: &mut SiftErrBuf) -> SiftStatus {
+    pub(super) fn apply(&mut self, index: &HostRel, eb: &mut SiftErrBuf) -> SiftStatus {
         unsafe {
             pg::raw::directory_change(index.as_ptr().cast(), (&raw mut *self).cast(), ptr::null_mut(), 0, 0, false, eb)
         }
@@ -236,7 +236,7 @@ pub(crate) unsafe fn maint_use_partitions_rs(snap: &sift_pg_base::abi::engine::C
         crate::maint::merge::orch::sift_rs_maint_use_partitions(segs, qc.1, qc.4 as c_int, qc.0 as usize);
     }
 }
-pub(crate) unsafe fn maint_floor_rows_rs(relation: &HostRel) -> Result<u32, SiftError> {
+pub(crate) fn maint_floor_rows_rs(relation: &HostRel) -> Result<u32, SiftError> {
     let index = relation.as_ptr();
     unsafe {
         let floor = SIFT_COL_UNIT_FLOOR.load(core::sync::atomic::Ordering::Relaxed);
@@ -254,7 +254,7 @@ pub(crate) unsafe fn maint_floor_rows_rs(relation: &HostRel) -> Result<u32, Sift
         Ok((if aim > 0 { aim.min(fl) } else { fl }).max(64))
     }
 }
-pub(crate) unsafe fn dv_settle_begin_rs(relation: &HostRel) -> Result<*mut DvSettleC, SiftError> {
+pub(crate) fn dv_settle_begin_rs(relation: &HostRel) -> Result<*mut DvSettleC, SiftError> {
     let index = relation.as_ptr();
     unsafe {
         let cur = sift_cpg_mcxt_current();
@@ -360,10 +360,7 @@ pub(crate) unsafe fn col_net_write_rs(
     }
 }
 /// The lowest or highest key of a segment, none when it has no row.
-pub(crate) unsafe fn segment_bound(
-    seg: crate::seg::segment::Segment<'_>,
-    hi: bool,
-) -> Result<Option<SiftBound>, SiftError> {
+pub(crate) fn segment_bound(seg: crate::seg::segment::Segment<'_>, hi: bool) -> Result<Option<SiftBound>, SiftError> {
     let mut bound = SiftBound::default();
     let found = unsafe {
         sift_pg_base::pg::pg_try_call(|| {
@@ -425,7 +422,7 @@ pub(crate) unsafe fn sift_cpg_mnt_pagg_rewrite_cb(
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(eb, || sift_rs_col_pagg_rewrite(idx, in_segs, &mut *rw)) }
 }
-pub(crate) unsafe fn sift_cpg_mnt_leaves_unit_cb(
+pub(crate) fn sift_cpg_mnt_leaves_unit_cb(
     rec: &[u8],
     sc: &SiftColSchema,
     ch_sl: &mut [i64],

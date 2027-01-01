@@ -10,7 +10,7 @@ use sift_host::SiftError;
 use sift_pg_base::pg::PgMemCtx;
 pub(crate) use sift_pg_table::types::sift_host_mcxt_register_cb;
 unsafe extern "C" {
-    static XactIsoLevel: c_int;
+    safe static XactIsoLevel: c_int;
     pub(crate) fn sift_f1_pg_off() -> *const usize;
 }
 #[inline]
@@ -19,11 +19,11 @@ pub(crate) fn pg_off(idx: usize) -> usize {
 }
 #[inline]
 pub(crate) fn isolation_is_serializable() -> bool {
-    unsafe { XactIsoLevel == 3 }
+    XactIsoLevel == 3
 }
 #[inline]
-pub unsafe fn isolation_uses_xact_snapshot() -> bool {
-    unsafe { XactIsoLevel >= 2 }
+pub fn isolation_uses_xact_snapshot() -> bool {
+    XactIsoLevel >= 2
 }
 pub(crate) use sift_pg_base::pg::mcxt::{mcxt_create_small, mcxt_create_small_here};
 #[inline]

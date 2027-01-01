@@ -71,7 +71,7 @@ unsafe extern "C" {
 }
 pub(crate) use crate::host::{sift_cache_limit_bytes, sift_mem_maint_kb};
 pub(crate) use sift_pg_core::sys::runtime::spool::{sift_spool_close, sift_spool_len};
-pub unsafe fn sift_stat_add(id: u32, delta: i64) {
+pub fn sift_stat_add(id: u32, delta: i64) {
     let mut a = pg_leaf!(InspectRuntime; n0: 26, n1: id, i0: delta);
     unsafe { a.read() };
 }
@@ -150,7 +150,7 @@ pub fn try_read_buf(rel: &HostRel, blk: u32, read_kind: i64, lock_mode: u32) -> 
     let locked = read_kind == 2 || matches!(lock_mode, PG_BUF_SHARE | PG_BUF_EXCL) || a.b0;
     Ok(LockedBuf { buf: a.i0 as i32, page: a.p1.cast(), locked })
 }
-pub unsafe fn try_lock_buf(buf: i32, lock_mode: u32) -> Result<bool, SiftError> {
+pub fn try_lock_buf(buf: i32, lock_mode: u32) -> Result<bool, SiftError> {
     Ok(try_read_buf_full(None, INVALID_BLOCK_NUMBER, 0, buf, lock_mode)?.b0)
 }
 pub use sift_page::page::{page_init, page_set_used};

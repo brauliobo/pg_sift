@@ -152,14 +152,14 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
             let mut ro: SiftCRollupC = FromZeros::new_zeroed();
             r.blobs += 1;
             pg_mcxt_reset(cx);
-            if sift_cpagg_rollup_decode(schema_view, &orig, &*cx, &mut ro) {
+            if sift_cpagg_rollup_decode(schema_view, &orig, &*memory, &mut ro) {
                 r.intact += 1;
             }
             for l in 0..len {
                 pg_mcxt_reset(cx);
                 copy[..l as usize].copy_from_slice(&orig[..l as usize]);
                 r.cut += 1;
-                if sift_cpagg_rollup_decode(schema_view, &copy[..l as usize], &*cx, &mut ro) {
+                if sift_cpagg_rollup_decode(schema_view, &copy[..l as usize], &*memory, &mut ro) {
                     r.cut_accepted += 1;
                 }
             }
@@ -172,7 +172,7 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
                     copy[i] = vbyte;
                     pg_mcxt_reset(cx);
                     r.damaged += 1;
-                    if sift_cpagg_rollup_decode(schema_view, &copy, &*cx, &mut ro) {
+                    if sift_cpagg_rollup_decode(schema_view, &copy, &*memory, &mut ro) {
                         r.accepted += 1;
                     }
                 }

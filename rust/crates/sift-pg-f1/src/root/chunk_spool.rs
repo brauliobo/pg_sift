@@ -143,7 +143,7 @@ fn create_spool_inner(
         Ok(raw)
     }
 }
-pub(crate) unsafe fn close_spool_inner(
+pub(crate) fn close_spool_inner(
     s: Option<sift_pg_base::pg::borrow::PgRef<'_, SiftChunkSpoolRs>>,
 ) -> Result<(), SiftError> {
     let Some(s) = s else {
@@ -582,7 +582,7 @@ pub(crate) fn sift_rs_chunkplan_layer(p: &SiftChunkPlanRs) -> &'static str {
         _ => "cascade",
     }
 }
-pub(crate) unsafe fn sift_rs_chunkspool_create(
+pub(crate) fn sift_rs_chunkspool_create(
     parent: &HostMemCtx,
     plan: &mut SiftChunkPlanRs,
 ) -> Result<*mut c_void, SiftError> {
