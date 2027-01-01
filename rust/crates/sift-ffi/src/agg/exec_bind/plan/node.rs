@@ -25,13 +25,12 @@ pub const PLAN_NODE: PlanNodeHooks = PlanNodeHooks {
         crate::agg::plan::node::callbacks::exec_agg_bind_params(PgRef::from_raw(a0.cast()))
     },
     #[cfg(feature = "host-pg")]
-    sift_rs_col_scan_opfamily_clause: |a0, a1, a2, a3, a4| unsafe {
+    sift_rs_col_scan_opfamily_clause: |a0, a1, a2, a3| unsafe {
         crate::agg::plan::node::col_scan::sift_rs_col_scan_opfamily_clause(
             PgRef::from_raw(a0),
             PgRef::from_raw(a1),
             PgRef::from_raw(a2.cast()),
             a3,
-            a4,
         )
     },
     #[cfg(feature = "host-pg")]

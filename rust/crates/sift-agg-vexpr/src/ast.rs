@@ -24,7 +24,6 @@ pub const EK_JSONEXPR: u32 = 14;
 pub(crate) const EK_AGGREF: u32 = 15;
 pub(crate) const EK_FIELDSELECT: u32 = 16;
 pub(crate) const EK_NULLIF: u32 = 17;
-pub(crate) const EK_SCALAR_ARRAY: u32 = 18;
 pub(crate) const EK_RTE: u32 = 20;
 
 /// `RTEKind` tags.

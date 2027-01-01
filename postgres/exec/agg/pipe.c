@@ -472,27 +472,6 @@ SiftStatus sift_osa_accum(double *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 			DirectFunctionCall2(float8_accum, PointerGetDatum(sift_construct_float8_array(s3, 3)),
 								Float8GetDatum(1000000000.001)))))[2];
 	); }
-int
-sift_col_position(const IndexOptInfo *ix, AttrNumber att)
-{
-	for (int k = ix->nkeycolumns - 1; att > 0 && k >= 0; k--)
-		if (ix->indexkeys[k] == att)
-			return k;
-	return -1;
-}
-SiftStatus sift_col_member(const IndexOptInfo *ix, size_t k, Oid oid, bool *out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = op_in_opfamily(oid, ix->opfamily[k])); }
-SiftStatus sift_col_equality(const IndexOptInfo *ix, size_t k, Oid oid, bool *out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = OidIsValid(get_opfamily_member(ix->opfamily[k], oid, oid, BTEqualStrategyNumber))); }
-SiftStatus sift_col_commute(Oid oid, Oid *out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = get_commutator(oid)); }
-SiftStatus sift_col_references(PlannerInfo *root, Node *expr, Index relid, bool *out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = bms_is_member(relid, pull_varnos(root, expr))); }
-uint64 sift_col_row_args(const RowCompareExpr *rc, uint64 *ops) {
-	*ops = SIFT_U64_PTR(rc->opnos);
-	return SIFT_U64_PTR(rc->largs);
-}
-uint64 sift_col_array_args(const ScalarArrayOpExpr *sa, bool *use_or, Oid *oid) {
-	*use_or = sa->useOr;
-	*oid = sa->opno;
-	return SIFT_U64_PTR(sa->args);
-}
 SiftHll *
 sift_host_approx_ensure_acc(AggGenAgg *ga, AggAcc *acc)
 {

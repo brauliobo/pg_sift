@@ -105,6 +105,7 @@ pub fn value_type(expr: Expr<'_>) -> Result<ValueType, SiftError> {
 pg_reads! {
     pub fn returns_set(expr: Expr<'_>) -> bool = expression_returns_set(raw(expr));
     pub fn commutator(operator: u32) -> u32 = get_commutator(operator);
+    pub fn in_opfamily(operator: u32, family: u32) -> bool = op_in_opfamily(operator, family);
     pub fn element_type(array: u32) -> u32 = get_element_type(array);
     pub fn array_type(element: u32) -> u32 = get_array_type(element);
     pub fn calls_nonstrict(expr: Option<Expr<'_>>) -> bool = contain_nonstrict_functions(raw_node(expr));
@@ -113,6 +114,12 @@ pg_reads! {
     fn opcode(oid: u32) -> u32 = get_opcode(oid);
 }
 
+/// Whether the B-tree family compares two values of the type for equality.
+pub fn has_equality(family: u32, typid: u32) -> Result<bool, SiftError> {
+    let equal = sys::BTEqualStrategyNumber as i16;
+    // SAFETY: a catalog lookup by value.
+    Ok(guard(|| unsafe { sys::get_opfamily_member(family, typid, typid, equal) })? != 0)
+}
 pub fn is_deterministic(collation: u32) -> Result<bool, SiftError> {
     Ok(collation == 0 || deterministic(collation)?)
 }
