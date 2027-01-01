@@ -3,20 +3,19 @@ use crate::entry::score_fallback::{
 };
 use crate::index_access::host::build::{
     bm25a_cscan_epq_fetch_try, bm25a_cscan_exec_leaf_try, bm25a_cscan_rescan_leaf, bm25a_fb_plan_leaf_try,
-    bm25a_fb_publish_finish_try, bm25a_fb_publish_leaf_try,
 };
 use crate::index_access::host::system::bm25a_is_utf8;
 use crate::index_access::safe_requests::limit;
 use crate::index_access::scan_exec::ScanHandles;
 use crate::index_access::scan_init::fb_begin_rs;
 use crate::index_access::scan_recheck::{cscan_epq_finish_rs, fb_bind_clause_rs, fb_plan_build_rs, fb_scan_op_rs};
-use crate::index_access::{check_interrupts, pg_call, status_from_err};
+use crate::index_access::{check_interrupts, pg_call};
 use crate::query_match::RsDoc;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
-use sift_bm25::score_fallback::{fb_classify_clauses, fb_path_costs, fb_select_key_index};
+use sift_bm25::score_fallback::{fb_classify_clauses, fb_select_key_index};
 use sift_host::SiftError;
 use sift_pg_base::sys::pg::{CustomPath, Plan};
 const LIMIT_TERM_BYTES: c_int = 8;
@@ -189,7 +188,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_begin(
     rs_slot: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || {
+    sift_pg_base::ffi_guard!(err, {
         // SAFETY: the caller supplies live PostgreSQL pointers and a writable `rs_slot`.
         unsafe {
             let (nclause, need_max, pg_handles) = fb_begin_rs(node.cast(), &*estate, eflags)?;
@@ -213,7 +212,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_exec(
     slot_out: *mut *mut sift_abi::HostSlot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || {
+    sift_pg_base::ffi_guard!(err, {
         // SAFETY: `rs_ptr` was created by `sift_rs_bm25a_fb_begin`; drop the borrow before
         // `bm25a_cscan_exec_leaf_try` re-enters via the trampolines, and `node` / `slot_out` are valid.
         unsafe {
@@ -236,7 +235,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_exec(
     })
 }
 pub unsafe extern "C" fn sift_rs_bm25a_fb_end(rs_ptr: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus {
-    status_from_err(err, || {
+    sift_pg_base::ffi_guard!(err, {
         // SAFETY: `rs_ptr` is null or the box created by `sift_rs_bm25a_fb_begin`.
         let Some(fb) = (unsafe { sift_pg_base::guard::take_raw_box(rs_ptr.cast::<FbScanState<'_>>()) }) else {
             return Ok(());
@@ -249,7 +248,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_rescan(
     rs_ptr: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || {
+    sift_pg_base::ffi_guard!(err, {
         // SAFETY: `rs_ptr` is live from `sift_rs_bm25a_fb_begin` and `node` is valid.
         unsafe {
             let fb = &mut *rs_ptr.cast::<FbScanState<'_>>();
@@ -269,7 +268,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
     plan_out: *mut *mut Plan,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || {
+    sift_pg_base::ffi_guard!(err, {
         let mut levels = vec![0u32; 256];
         let mut pseudo = vec![false; 256];
         let mut rscore = vec![false; 256];
@@ -312,13 +311,4 @@ pub(crate) fn sift_rs_bm25a_fb_select_key_index(oids: &[u32], is_full: &[bool], 
     let (os, fs) = (oids, is_full);
     let cands: Vec<(u32, bool)> = os.iter().copied().zip(fs.iter().copied()).collect();
     fb_select_key_index(&cands)
-}
-pub unsafe fn sift_fallback_publish(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) {
-    unsafe {
-        pg_call(None, || {
-            let (seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple) = bm25a_fb_publish_leaf_try(root, rel)?;
-            let (startup, total) = fb_path_costs(seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple);
-            bm25a_fb_publish_finish_try(&*rel.cast::<sift_abi::HostRel>(), startup, total)
-        });
-    }
 }

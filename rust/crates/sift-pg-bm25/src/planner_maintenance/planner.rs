@@ -209,6 +209,18 @@ pub(super) fn best_score_with_hidden_rows(relid: u32) -> Result<SiftError, SiftE
 pub(super) fn touches_sift(root: PlanRoot<'_>) -> Result<bool, SiftError> {
     pg_try(|| crate::bm25::sift_query_touches_sift(root))
 }
-pg_function!(publish_fallback<'a>(root: PlanRoot<'a>, rel: PlanRel<'a>) -> () =>
-    crate::index_access::fallback::sift_fallback_publish(root.as_ptr().cast(), rel.as_ptr().cast()));
+pub(super) fn publish_fallback(root: PlanRoot<'_>, rel: PlanRel<'_>) -> Result<(), SiftError> {
+    use crate::index_access::requests::{CostScan, PublishPath, Request};
+    let relation = rel.as_ptr().cast();
+    let cost = unsafe { CostScan { root: root.as_ptr().cast(), relation, ..Default::default() }.invoke()? };
+    let (startup, total) = sift_bm25::score_fallback::fb_path_costs(
+        cost.total_cost,
+        cost.tuples,
+        cost.rows,
+        cost.operator_cost,
+        f64::from_bits(cost.tuple_cost_bits),
+    );
+    unsafe { PublishPath { startup, total, relation }.invoke()? };
+    Ok(())
+}
 pg_function!(finish_tlist<'a>(plan: PlanNode<'a>) -> () => crate::bm25::sift_agg_window_finish_tlist(plan));

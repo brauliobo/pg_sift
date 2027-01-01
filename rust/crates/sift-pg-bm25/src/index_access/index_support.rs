@@ -294,14 +294,15 @@ fn conjunct_matches_rs(n: Option<PlanNode<'_>>, varno: i64, functions: [sift_pg_
         _ => false,
     }
 }
-pub(crate) fn call_quiet_check_rs(
+pub(crate) enum QuietCheck<'a> {
+    Known(bool),
+    Query(&'a [u8], u32),
+}
+pub(crate) fn call_quiet_check_rs<'a>(
     fid: u32,
-    args: PlanList<'_>,
-    query: Option<PlanQuery<'_>>,
-    mode_out: &mut c_int,
-    q_text_out: &mut *mut c_void,
-    idx_oid_out: &mut u32,
-) -> Result<(), SiftError> {
+    args: PlanList<'a>,
+    query: Option<PlanQuery<'a>>,
+) -> Result<QuietCheck<'a>, SiftError> {
     unsafe {
         guarded_call(|| {
             let a = requests::QuietCheck::run_checked(|r| {
@@ -309,7 +310,6 @@ pub(crate) fn call_quiet_check_rs(
                 r.args = args.as_ptr().cast();
                 r.query = query.map_or(ptr::null_mut(), |q| q.as_ptr().cast());
             });
-            *mode_out = 0;
             if a.kind == 1 {
                 let (relid, inh, is_max, varno) = (a.function as u32, a.valid, a.flag, a.count);
                 let quals = a.result;
@@ -332,16 +332,15 @@ pub(crate) fn call_quiet_check_rs(
                         ok = false;
                     }
                 }
-                if ok && conjunct_matches_rs(PlanNode::from_raw(quals.cast()), varno, functions) {
-                    *mode_out = 1;
-                }
-            } else if a.kind == 2 {
-                *mode_out = if a.valid { 1 } else { 2 };
-                if !a.valid {
-                    *q_text_out = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(a.function as usize));
-                    *idx_oid_out = a.oid as u32;
-                }
+                return QuietCheck::Known(
+                    ok && conjunct_matches_rs(PlanNode::from_raw(quals.cast()), varno, functions),
+                );
             }
+            if a.kind == 2 && !a.valid {
+                let text = pg_detoast_datum_packed(sift_pg_sys::pg::DatumGetPointer(a.function as usize));
+                return QuietCheck::Query(crate::dispatch::pos_text_slice(&*text.cast()), a.oid as u32);
+            }
+            QuietCheck::Known(a.kind == 2)
         })
     }
 }

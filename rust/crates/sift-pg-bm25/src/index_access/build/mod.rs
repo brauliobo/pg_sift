@@ -36,12 +36,12 @@ use crate::index_access::host::system::{
 use crate::index_access::index_support::{build_par_enter_setup_rs, build_par_scan_end_rs};
 pub(crate) use crate::index_access::parallel_build::build_unique_partition;
 use crate::index_access::parallel_build::{build_worker_impl, export_keys};
+use crate::index_access::pg_call;
 use crate::index_access::ranges_exec::{build_forget_file_rs, build_par_adopt_runs_rs, build_unique_spool_write_rs};
 use crate::index_access::safe_requests::{check_heap, index_info, publish_directory, test_setting};
 use crate::index_access::shared_build::BuildShare;
 use crate::index_access::sqlstate::INSUFFICIENT_RESOURCES;
 use crate::index_access::unique::UniqueBuilder;
-use crate::index_access::{pg_call, status_from_err};
 use crate::runs::RunSpool;
 use crate::seg_abi::{CSiftScoreRef, SIFT_ATTR_MAXCOLS};
 use crate::{SiftAnalyzerConfig, SiftSegEntry};
@@ -635,14 +635,23 @@ pub unsafe extern "C" fn sift_rs_bm25a_build_worker(
     toc: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || unsafe {
-        use crate::index_access::requests::{BeginWorker, Request};
-        let a = BeginWorker { segment: seg.cast(), toc, ..Default::default() }.invoke()?;
-        let shared = BuildShare::joined(a.shared.cast::<BuildShare>().as_ref())?;
-        let work =
-            build_worker_impl(&*seg, shared, &mut *a.part.cast(), &*a.heap, &*a.index, &*a.info, a.worker_id as c_int);
-        let end = crate::index_access::guarded_call(|| crate::bm25::sift_par_worker_end(a.worker.cast()));
-        work?;
-        end
+    sift_pg_base::ffi_guard!(err, {
+        unsafe {
+            use crate::index_access::requests::{BeginWorker, Request};
+            let a = BeginWorker { segment: seg.cast(), toc, ..Default::default() }.invoke()?;
+            let shared = BuildShare::joined(a.shared.cast::<BuildShare>().as_ref())?;
+            let work = build_worker_impl(
+                &*seg,
+                shared,
+                &mut *a.part.cast(),
+                &*a.heap,
+                &*a.index,
+                &*a.info,
+                a.worker_id as c_int,
+            );
+            let end = crate::index_access::guarded_call(|| crate::bm25::sift_par_worker_end(a.worker.cast()));
+            work?;
+            end
+        }
     })
 }

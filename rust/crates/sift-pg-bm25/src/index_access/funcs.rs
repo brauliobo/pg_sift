@@ -14,10 +14,10 @@ use crate::index_access::host::system::{
     bm25a_rel_oid_name_try, bm25a_release_varstats, bm25a_run_in_subxact_try, bm25a_support_inspect_try,
     bm25a_support_sel_try, bm25a_support_set_sel,
 };
-use crate::index_access::index_support::call_quiet_check_rs;
+use crate::index_access::index_support::{QuietCheck, call_quiet_check_rs};
 use crate::index_access::safe_requests::limit;
 use crate::index_access::sqlstate::{INVALID_PARAMETER_VALUE, NULL_VALUE_NOT_ALLOWED};
-use crate::index_access::{check_stack_depth, pg_call, status_from_err};
+use crate::index_access::{check_stack_depth, pg_call};
 use crate::planner_maintenance::plan::ast::{PlanList, PlanNode, PlanQuery, PlanRoot, plan_live};
 use crate::query_api::sift_query_leaf_match;
 use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
@@ -325,8 +325,8 @@ fn highlight_impl(fcinfo: &HostCallInfo) -> Result<Option<*mut Varlena>, SiftErr
         bm25a_cstring_to_text_try(&rendered).map(Some)
     }
 }
-struct QuietSubxactCtx {
-    q_text: *mut c_void,
+struct QuietSubxactCtx<'a> {
+    q_text: &'a [u8],
     idx_oid: u32,
     quiet: bool,
 }
@@ -334,21 +334,18 @@ unsafe extern "C" fn quiet_subxact_cb(arg: *mut c_void) {
     pg_call(None, || {
         // SAFETY: `call_quiet_impl` passes `&mut QuietSubxactCtx` with a detoasted `q_text`.
         unsafe {
-            let ctx = &mut *arg.cast::<QuietSubxactCtx>();
+            let ctx = &mut *arg.cast::<QuietSubxactCtx<'_>>();
             let mut analyzer = RsAnalyzer::open(analyzer_config(ctx.idx_oid)?)?;
-            let query = crate::dispatch::pos_text_slice(&*ctx.q_text.cast());
-            let q = bm25a_query_parse_analyze_try(query, &mut analyzer)?;
+            let q = bm25a_query_parse_analyze_try(ctx.q_text, &mut analyzer)?;
             ctx.quiet = !has_regex_node((*q).root.as_ref())?;
             Ok(())
         }
     });
 }
 fn call_quiet_impl(fid: u32, args: PlanList<'_>, query: Option<PlanQuery<'_>>) -> Result<bool, SiftError> {
-    let (mut mode, mut q_text, mut idx_oid) = (0, ptr::null_mut(), 0);
-    call_quiet_check_rs(fid, args, query, &mut mode, &mut q_text, &mut idx_oid)?;
-    match mode {
-        1 => Ok(true),
-        2 => {
+    match call_quiet_check_rs(fid, args, query)? {
+        QuietCheck::Known(quiet) => Ok(quiet),
+        QuietCheck::Query(q_text, idx_oid) => {
             let mut ctx = QuietSubxactCtx { q_text, idx_oid, quiet: false };
             // SAFETY: `quiet_subxact_cb` receives `&mut ctx`.
             let had_err = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
@@ -356,7 +353,6 @@ fn call_quiet_impl(fid: u32, args: PlanList<'_>, query: Option<PlanQuery<'_>>) -
             })?;
             Ok(!had_err && ctx.quiet)
         }
-        _ => Ok(false),
     }
 }
 fn match_support_impl<'a>(req: PlanNode<'a>) -> Result<Option<PlanNode<'a>>, SiftError> {
@@ -440,47 +436,37 @@ fn matchsel_impl(fcinfo: &HostCallInfo) -> Result<f64, SiftError> {
     }
 }
 /* ---- C-ABI entrypoints called by bm25_pg_query.c trampolines ---- */
-fn opt_text_status(
-    fcinfo: &HostCallInfo,
-    out_text: &mut *mut Varlena,
-    is_null_out: &mut bool,
-    err: &mut SiftErrBuf,
-    f: impl FnOnce(&HostCallInfo) -> Result<Option<*mut Varlena>, SiftError>,
-) -> SiftStatus {
-    status_from_err(err, || {
-        match f(fcinfo)? {
-            Some(t) => {
-                *out_text = t;
-                *is_null_out = false;
-            }
-            None => *is_null_out = true,
+macro_rules! text_entry {
+    ($entry:ident, $body:ident) => {
+        pub unsafe extern "C" fn $entry(
+            fcinfo: *mut HostCallInfo,
+            out_text: *mut *mut Varlena,
+            is_null_out: *mut bool,
+            err: *mut SiftErrBuf,
+        ) -> SiftStatus {
+            sift_pg_base::ffi_guard!(err, {
+                unsafe {
+                    let result = $body(&*fcinfo)?;
+                    *is_null_out = result.is_none();
+                    if let Some(text) = result {
+                        *out_text = text;
+                    }
+                }
+                Ok(())
+            })
         }
-        Ok(())
-    })
+    };
 }
-pub unsafe extern "C" fn sift_rs_bm25a_parse_query(
-    fcinfo: *mut HostCallInfo,
-    out_text: *mut *mut Varlena,
-    is_null_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { opt_text_status(&*fcinfo, &mut *out_text, &mut *is_null_out, &mut *err, parse_query_impl) }
-}
-pub unsafe extern "C" fn sift_rs_bm25a_field_query(
-    fcinfo: *mut HostCallInfo,
-    out_text: *mut *mut Varlena,
-    is_null_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { opt_text_status(&*fcinfo, &mut *out_text, &mut *is_null_out, &mut *err, field_query_impl) }
-}
+text_entry!(sift_rs_bm25a_parse_query, parse_query_impl);
+text_entry!(sift_rs_bm25a_field_query, field_query_impl);
+text_entry!(sift_rs_bm25a_highlight, highlight_impl);
 pub unsafe extern "C" fn sift_rs_bm25a_match(
     fcinfo: *mut HostCallInfo,
     with_index: bool,
     hit_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || {
+    sift_pg_base::ffi_guard!(err, {
         // SAFETY: `fcinfo` and `hit_out` are valid PostgreSQL call pointers.
         unsafe { *hit_out = match_text_impl(&*fcinfo, with_index)? };
         Ok(())
@@ -491,7 +477,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_match_any(
     hit_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || {
+    sift_pg_base::ffi_guard!(err, {
         // SAFETY: `fcinfo` and `hit_out` are valid PostgreSQL call pointers.
         unsafe { *hit_out = match_any_impl(&*fcinfo)? };
         Ok(())
@@ -503,7 +489,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        status_from_err(err, || {
+        sift_pg_base::ffi_guard!(err, {
             let mut args = Bm25aFuncArgs::default();
             bm25a_fcinfo_inspect(&*fcinfo, &mut args);
             if args.arg0_type == 0 {
@@ -514,20 +500,12 @@ pub unsafe extern "C" fn sift_rs_bm25a_key_equal(
         })
     }
 }
-pub unsafe extern "C" fn sift_rs_bm25a_highlight(
-    fcinfo: *mut HostCallInfo,
-    out_text: *mut *mut Varlena,
-    is_null_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { opt_text_status(&*fcinfo, &mut *out_text, &mut *is_null_out, &mut *err, highlight_impl) }
-}
 pub unsafe extern "C" fn sift_rs_bm25a_score_only(
     fcinfo: *mut HostCallInfo,
     is_max: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || {
+    sift_pg_base::ffi_guard!(err, {
         let mut args = Bm25aFuncArgs::default();
         // SAFETY: `fcinfo` is the active PostgreSQL function call.
         bm25a_fcinfo_inspect(unsafe { &*fcinfo }, &mut args);
@@ -552,7 +530,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_match_support(
     out_node: *mut *mut sift_abi::PgNode,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || {
+    sift_pg_base::ffi_guard!(err, {
         // SAFETY: `req` and `out_node` are valid PostgreSQL planner pointers.
         unsafe {
             *out_node = match_support_impl(plan_live(req)?)?.map_or(ptr::null_mut(), |n| n.as_ptr().cast());
@@ -565,7 +543,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_matchsel(
     sel_out: *mut f64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || {
+    sift_pg_base::ffi_guard!(err, {
         // SAFETY: `fcinfo` and `sel_out` are valid PostgreSQL call pointers.
         unsafe { *sel_out = matchsel_impl(&*fcinfo)? };
         Ok(())
@@ -573,7 +551,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_matchsel(
 }
 pub unsafe extern "C" fn sift_rs_bm25a_build_info(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: `fcinfo` is the active PostgreSQL SRF call.
-    status_from_err(err, || build_info_srf_rs(unsafe { &*fcinfo }))
+    sift_pg_base::ffi_guard!(err, { build_info_srf_rs(unsafe { &*fcinfo }) })
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_9_funcs: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([

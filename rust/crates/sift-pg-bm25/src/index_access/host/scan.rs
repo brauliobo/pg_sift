@@ -4,7 +4,7 @@ use crate::index_access::requests;
 use crate::index_access::requests::Request;
 use crate::index_access::scan_exec::ScanHandles;
 use core::ffi::{c_int, c_void};
-use sift_abi::{HostPlannerInfo, HostRel, HostRelOptInfo, SiftErrBuf, SiftStatus};
+use sift_abi::{HostPlannerInfo, HostRelOptInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 #[repr(C)]
 pub(crate) struct CScanPg {
@@ -124,20 +124,4 @@ pub(crate) unsafe fn bm25a_fb_plan_leaf_try(
         ..Default::default()
     };
     Ok(unsafe { request.invoke() }?.count as usize)
-}
-pub(crate) unsafe fn bm25a_fb_publish_leaf_try(
-    root: *mut HostPlannerInfo,
-    rel: *mut HostRelOptInfo,
-) -> Result<(f64, f64, f64, f64, f64), SiftError> {
-    let a = unsafe {
-        requests::CostScan::run_ok(|a| {
-            a.root = root.cast();
-            a.relation = rel.cast();
-        })
-    }?;
-    Ok((a.total_cost, a.tuples, a.rows, a.operator_cost, f64::from_bits(a.tuple_cost_bits)))
-}
-pub(crate) unsafe fn bm25a_fb_publish_finish_try(rel: &HostRel, startup: f64, total: f64) -> Result<(), SiftError> {
-    unsafe { requests::PublishPath { startup, total, relation: rel.as_ptr().cast() }.invoke() }?;
-    Ok(())
 }

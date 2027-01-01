@@ -15,7 +15,7 @@ use crate::index_access::scan_recheck::{
     SemiSet, cscan_end_rs, cscan_epq_finish_rs, cscan_explain_rs, cscan_rank_check_hit_rs, cscan_semi_scan_rs,
     cscan_unordered_fetch_rs, cscan_verify_leaf_rs,
 };
-use crate::index_access::{block_sb, pack_tid, pg_call, status_from_err, with_current};
+use crate::index_access::{block_sb, pack_tid, pg_call, with_current};
 use crate::seg_abi::CItemPointerData;
 use crate::seg_abi::{OffsetMask, PageMask};
 use core::ffi::{c_int, c_void};
@@ -466,34 +466,22 @@ fn epq_next_impl(ss: &mut CScanState) -> Result<*mut sift_abi::HostSlot, SiftErr
         cscan_epq_finish_rs(handles, score, ss.max_score)
     }
 }
-/// # Safety
-/// `rs_ptr` must be an opaque pointer created by `sift_rs_bm25a_cscan_begin`.
-unsafe fn with_state<R>(
-    rs_ptr: *mut c_void,
+fn with_state<R>(
+    mut owned: PgOwned<'_, CScanState>,
     f: impl FnOnce(&mut CScanState) -> Result<R, SiftError>,
 ) -> Result<R, SiftError> {
-    // SAFETY: the caller supplies the `PgOwned<CScanState>` pointer from `cscan_begin`.
-    let mut owned = unsafe { PgOwned::<CScanState>::from_opaque(rs_ptr) }?;
     let ss = owned.get().ok_or_else(|| SiftError::invariant("the custom scan has ended"))?;
     f(ss)
 }
 unsafe extern "C" fn scan_next_trampoline(arg: *mut c_void) -> *mut c_void {
     // SAFETY: PostgreSQL passes the opaque pointer stored by `sift_rs_bm25a_cscan_begin`.
-    pg_call(None, || unsafe { with_state(arg, scan_next_impl) })
+    pg_call(None, || unsafe { with_state(PgOwned::from_opaque(arg)?, scan_next_impl) })
 }
 unsafe extern "C" fn epq_next_trampoline(arg: *mut c_void) -> *mut c_void {
     // SAFETY: PostgreSQL passes the opaque pointer stored by `sift_rs_bm25a_cscan_begin`.
-    pg_call(None, || unsafe { with_state(arg, epq_next_impl).map(<*mut sift_abi::HostSlot>::cast) })
-}
-/// # Safety
-/// `rs_ptr` must be an opaque pointer created by `sift_rs_bm25a_cscan_begin`.
-unsafe fn state_status(
-    rs_ptr: *mut c_void,
-    err: *mut SiftErrBuf,
-    f: impl FnOnce(&mut CScanState) -> Result<(), SiftError>,
-) -> SiftStatus {
-    // SAFETY: caller supplies the `PgOwned<CScanState>` pointer from `cscan_begin`.
-    status_from_err(err, || unsafe { with_state(rs_ptr, f) })
+    pg_call(None, || unsafe {
+        with_state(PgOwned::from_opaque(arg)?, epq_next_impl).map(<*mut sift_abi::HostSlot>::cast)
+    })
 }
 pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(
     node: *mut sift_abi::PgNode,
@@ -502,7 +490,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(
     rs_slot: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || {
+    sift_pg_base::ffi_guard!(err, {
         let mut info = Bm25aCScanPlanInfo::default();
         let mut cols = [Bm25aColDesc::default(); 256];
         let mut lim_vals = [0i64; 2];
@@ -558,12 +546,13 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_exec(
     slot_out: *mut *mut sift_abi::HostSlot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    status_from_err(err, || {
+    sift_pg_base::ffi_guard!(err, {
         // SAFETY: `rs_ptr` is from `cscan_begin`; end the borrow before `bm25a_cscan_exec_leaf_try`
         // re-enters via the trampolines, and `node` / `slot_out` are valid.
         unsafe {
-            let (indexoid, handles) =
-                with_state(rs_ptr, |ss| Ok((ss.info.indexoid, active(&ss.pg_handles)?.as_ptr())))?;
+            let (indexoid, handles) = with_state(PgOwned::from_opaque(rs_ptr)?, |ss| {
+                Ok((ss.info.indexoid, active(&ss.pg_handles)?.as_ptr()))
+            })?;
             let mut epq_active = false;
             *slot_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 bm25a_cscan_exec_leaf_try(
@@ -590,15 +579,17 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_end(
         return SiftStatus::Ok;
     }
     // SAFETY: `rs_ptr` is from `cscan_begin` and `node` is valid.
-    unsafe {
-        state_status(rs_ptr, err, |ss| {
-            let close_res = ss.close_scan();
-            if let Some(handles) = ss.pg_handles.take() {
-                cscan_end_rs(handles, node);
-            }
-            close_res
-        })
-    }
+    sift_pg_base::ffi_guard!(err, {
+        unsafe {
+            with_state(PgOwned::from_opaque(rs_ptr)?, |ss| {
+                let close_res = ss.close_scan();
+                if let Some(handles) = ss.pg_handles.take() {
+                    cscan_end_rs(handles, node);
+                }
+                close_res
+            })
+        }
+    })
 }
 pub unsafe extern "C" fn sift_rs_bm25a_cscan_rescan(
     node: *mut sift_abi::PgNode,
@@ -606,12 +597,14 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_rescan(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `rs_ptr` is from `cscan_begin` and `node` is valid.
-    unsafe {
-        state_status(rs_ptr, err, |ss| {
-            ss.close_scan()?;
-            bm25a_cscan_rescan_leaf(active(&ss.pg_handles)?, &*node)
-        })
-    }
+    sift_pg_base::ffi_guard!(err, {
+        unsafe {
+            with_state(PgOwned::from_opaque(rs_ptr)?, |ss| {
+                ss.close_scan()?;
+                bm25a_cscan_rescan_leaf(active(&ss.pg_handles)?, &*node)
+            })
+        }
+    })
 }
 pub unsafe extern "C" fn sift_rs_bm25a_cscan_explain(
     node: *mut sift_abi::PgNode,
@@ -621,29 +614,31 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_explain(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `rs_ptr` is from `cscan_begin`; `node`, `ancestors`, and `es` are valid.
-    unsafe {
-        state_status(rs_ptr, err, |ss| {
-            let nattr_disp = if ss.semi_done { ss.nattr_total } else { ss.nattr_total + ss.info.nsemi * 4 };
-            cscan_explain_rs(
-                node,
-                active(&ss.pg_handles)?,
-                ancestors.cast(),
-                &*es,
-                ss.info.mode,
-                ss.k,
-                ss.info.ties,
-                nattr_disp,
-                ss.gated(),
-                ss.info.gate,
-                ss.info.gate_to,
-                ss.info.secure,
-                ss.nsearches,
-                ss.info.nkeys,
-                ss.keyed.kpasses,
-                &ss.tot,
-            )
-        })
-    }
+    sift_pg_base::ffi_guard!(err, {
+        unsafe {
+            with_state(PgOwned::from_opaque(rs_ptr)?, |ss| {
+                let nattr_disp = if ss.semi_done { ss.nattr_total } else { ss.nattr_total + ss.info.nsemi * 4 };
+                cscan_explain_rs(
+                    node,
+                    active(&ss.pg_handles)?,
+                    ancestors.cast(),
+                    &*es,
+                    ss.info.mode,
+                    ss.k,
+                    ss.info.ties,
+                    nattr_disp,
+                    ss.gated(),
+                    ss.info.gate,
+                    ss.info.gate_to,
+                    ss.info.secure,
+                    ss.nsearches,
+                    ss.info.nkeys,
+                    ss.keyed.kpasses,
+                    &ss.tot,
+                )
+            })
+        }
+    })
 }
 pub unsafe extern "C" fn sift_rs_bm25a_cscan_dsm(
     op: c_int,
@@ -655,15 +650,17 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_dsm(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `rs_ptr` is from `cscan_begin`; parallel context pointers and optional `size_out` are valid.
-    unsafe {
-        state_status(rs_ptr, err, |ss| {
-            ss.parallel |= op >= 1;
-            let mut sz = 0usize;
-            cscan_dsm_op_rs(op, node, active(&ss.pg_handles)?, pcxt_or_toc, coord, ss.info.mode, &mut sz)?;
-            sift_pg_base::guard::write_opt(size_out, sz);
-            Ok(())
-        })
-    }
+    sift_pg_base::ffi_guard!(err, {
+        unsafe {
+            with_state(PgOwned::from_opaque(rs_ptr)?, |ss| {
+                ss.parallel |= op >= 1;
+                let mut sz = 0usize;
+                cscan_dsm_op_rs(op, node, active(&ss.pg_handles)?, pcxt_or_toc, coord, ss.info.mode, &mut sz)?;
+                sift_pg_base::guard::write_opt(size_out, sz);
+                Ok(())
+            })
+        }
+    })
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_17_custom_scan: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([

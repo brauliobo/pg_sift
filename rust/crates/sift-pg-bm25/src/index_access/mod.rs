@@ -29,7 +29,7 @@ pub(crate) mod test_gate;
 pub mod ts;
 pub(crate) mod unique;
 pub(crate) mod visible_rows;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 #[inline]
@@ -114,8 +114,4 @@ pub(crate) fn with_errctx<T>(relid: u32, f: impl FnOnce() -> T) -> T {
     let res = f();
     unsafe { crate::bm25::sift_errctx_pop(ctx.as_mut_ptr()) };
     res
-}
-#[inline]
-pub(crate) fn status_from_err(err: *mut SiftErrBuf, f: impl FnOnce() -> Result<(), SiftError>) -> sift_abi::SiftStatus {
-    unsafe { crate::guard::run_ffi(err, f) }
 }

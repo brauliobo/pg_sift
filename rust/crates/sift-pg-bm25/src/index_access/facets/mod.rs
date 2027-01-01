@@ -10,7 +10,7 @@ mod search;
 pub(crate) mod stats;
 
 use crate::index_access::sqlstate::{INVALID_PARAMETER_VALUE, PROGRAM_LIMIT_EXCEEDED};
-use crate::index_access::{child_context, status_from_err, with_current};
+use crate::index_access::{child_context, with_current};
 use relations::Relations;
 use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -69,5 +69,5 @@ fn facets(call: &HostCallInfo) -> Result<(), SiftError> {
 
 pub unsafe extern "C" fn sift_rs_bm25a_facet_counts(call: *mut HostCallInfo, err: *mut SiftErrBuf) -> SiftStatus {
     // SAFETY: only the SQL function calls this with a live `HostCallInfo`.
-    status_from_err(err, || facets(unsafe { &*call }))
+    sift_pg_base::ffi_guard!(err, { facets(unsafe { &*call }) })
 }
