@@ -12,14 +12,13 @@ pub use self::pg_leaves::sift_cd_pg_delta_changes;
 pub(crate) use self::pg_leaves::{
     sift_cd_pg_chain_load_try, sift_cd_pg_col_delta_point_try, sift_cd_pg_locate_ord_try, sift_cd_pg_locate_pub_if_try,
     sift_cd_pg_move_deleted_try, sift_cd_pg_part_spec_clone_try, sift_cd_pg_part_tail_read_captured_try,
-    sift_cd_pg_point_row_read_try, sift_cd_pg_snapshot_map_try, sift_cd_pg_stage_action_try,
-    sift_cd_pg_stage_upd_prep_try, sift_cd_pg_store_spec_try, sift_cd_pg_validate_locate_try, sift_cd_pg_vis_filter,
-    sift_cd_pg_vis_inserted, sift_cd_pg_walk_reverse_try, sift_cd_pg_xid_cache_init,
+    sift_cd_pg_point_row_read_try, sift_cd_pg_stage_action_try, sift_cd_pg_stage_upd_prep_try,
+    sift_cd_pg_store_spec_try, sift_cd_pg_validate_locate_try, sift_cd_pg_vis_filter, sift_cd_pg_vis_inserted,
+    sift_cd_pg_walk_reverse_try, sift_cd_pg_xid_cache_init,
 };
-pub use self::pg_op::sift_cd_pg_rel_info;
 pub(crate) use self::pg_op::{
-    sift_cd_pg_chunk_space, sift_cd_pg_col_info, sift_cd_pg_corrupt_try, sift_cd_pg_diff_env_info,
-    sift_cd_pg_horizon_pinned_try, sift_cd_pg_host_load_info_try,
+    horizon_pinned, sift_cd_pg_chunk_space, sift_cd_pg_col_info, sift_cd_pg_corrupt_try, sift_cd_pg_diff_env_info,
+    sift_cd_pg_host_load_info_try,
 };
 use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry};
@@ -96,9 +95,9 @@ pub struct CCdScanInfo {
 sift_pg_base::from_zeros!(CCdScanInfo);
 /// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/meta.h`, 32 bytes).
 pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
+pub use sift_pg_table::types::CSiftF2Loc;
 /// Alias of `CSiftPlanSnapshot` (`src/col/f2/meta.h`).
 pub use sift_pg_table::types::CSiftPlanSnapshot as CPlanSnapshotPrefix;
-pub use sift_pg_table::types::CSiftF2Loc;
 /// C-ABI prefix mirror of `SiftF2GranuleBuf` (`src/col/f2/part/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -179,7 +178,7 @@ pub(crate) fn cd_corrupt(rel: &HostRel, msg: *const c_char, part_id: u64, has_pa
 }
 pub(crate) fn cd_serial_err(rel: &HostRel, recycled: bool, part_id: u64) -> SiftError {
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_cd_pg_serial_err_try(rel.as_ptr(), recycled, part_id, &mut eb) };
+    let st = unsafe { sift_cd_pg_serial_err_try(rel, recycled, part_id, &mut eb) };
     err_from_buf(st, &eb)
 }
 #[unsafe(no_mangle)]

@@ -67,7 +67,7 @@ fn cdf_relocate_stale(
                 let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
                 let found = if is_idx {
                     sift_cdi_locate_published(
-                        rel,
+                        &*rel,
                         st.cast(),
                         ts.cast(),
                         it.anchor_tid,
@@ -506,7 +506,7 @@ pub unsafe fn cdf_flush_part_try(
                     let run = &opt_slice(ord, hi as usize)[lo as usize..];
                     cd.half_moved = outermost_sub(run.iter().map(|&at| &*cd.items.add(at as usize)));
                     if is_idx {
-                        sift_cdi_fallback(rel, cd_p.cast(), ord, lo, hi);
+                        sift_cdi_fallback(&*rel, cd_p.cast(), ord, lo, hi);
                     } else {
                         cdf_table_fallback(rel, store_p, cd, ord, lo, hi)?;
                     }

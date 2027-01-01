@@ -13,14 +13,14 @@ rs_unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx);
 rs_unsafe fn pg_mcxt_reset(cx: *mut HostMemCtx);
 rs_unsafe fn sift_cd_pg_delta_changes(map: *const c_void, g: u32) -> *const CSiftColDeltaGranMap;
 rs_unsafe fn sift_cdi_fallback(
-    index: *mut HostRel,
+    index: &HostRel,
     cd: *const CSiftColDeltaStage,
     ord: *const c_int,
     lo: c_int,
     hi: c_int,
 );
 rs_unsafe fn sift_cdi_locate_published(
-    index: *mut HostRel,
+    index: &HostRel,
     store: *mut CSiftF2Store,
     a2: *mut c_void,
     tid: u64,

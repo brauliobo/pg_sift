@@ -24,6 +24,7 @@ use sift_pg_base::abi::consts::{
     BT_GREATER_STRATEGY, BT_LESS_STRATEGY, SIFT_AGG_JB_VATT, SIFT_AGG_JF8_VATT, SIFT_AGG_JHELD_VATT,
     SIFT_AGG_JINT_VATT, SIFT_AGG_JTEXT_VATT, TEXT_EQUAL_OPERATOR,
 };
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::consts::SK_SEARCHARRAY;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftColValUnion, SiftColValue};
@@ -563,18 +564,7 @@ pub unsafe fn sift_f2_agg_ext_preds(
     unsafe {
         pg_global::call(|eb| {
             let res = (|| -> Result<(), SiftError> {
-                let mut is_index = false;
-                sift_pg_f2_storage::storage::col_delta::sift_cd_pg_rel_info(
-                    rel,
-                    ptr::null_mut(),
-                    &mut is_index,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                );
-                let meta = sift_pg_scan_rel_meta(rel, !is_index)?;
+                let meta = sift_pg_scan_rel_meta(rel, !(*rel).is_index())?;
                 agg_ext_preds(spec, schema, first, ptr::null(), meta.desc, out, &mut *nout)?;
                 Ok(())
             })();

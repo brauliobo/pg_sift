@@ -6,8 +6,8 @@ use crate::f2::storage::l0::ops::CStageBy;
 use crate::host::{sift_cache_create_context, sift_horizon};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::xact;
 use sift_pg_sys::pg::GetMemoryChunkSpace;
 sift_pg_base::pg_extern! {
@@ -31,69 +31,21 @@ pub unsafe fn sift_cd_pg_mcxt_op(op: c_int, _cx: *mut sift_abi::HostMemCtx) -> *
         }
     }
 }
-pub unsafe fn sift_cd_pg_rel_info(
-    rel: *mut HostRel,
-    loc: *mut CRelFileLocator,
-    is_index: *mut bool,
-    is_unique: *mut bool,
-    nkey_atts: *mut c_int,
-    natts: *mut c_int,
-    rel_hash: *mut u32,
-    in_recovery: *mut bool,
-) {
-    unsafe {
-        if !loc.is_null() {
-            let _ = crate::f2::storage::store::types::sift_store_locator(&*rel, loc.cast());
-        }
-        if !is_index.is_null() {
-            *is_index =
-                sift_pg_base::sys::pg_pg_class_relkind(sift_pg_base::sys::pg_relation_class(rel.cast())) == b'i';
-        }
-        let idx = sift_pg_base::sys::pg_relation_index(rel.cast());
-        if !is_unique.is_null() {
-            *is_unique = !idx.is_null() && sift_pg_base::sys::pg_pg_index_isunique(idx);
-        }
-        if !nkey_atts.is_null() {
-            *nkey_atts = if idx.is_null() { 0 } else { c_int::from(sift_pg_base::sys::pg_pg_index_nkeyatts(idx)) };
-        }
-        if !natts.is_null() {
-            *natts = if idx.is_null() { 0 } else { c_int::from(sift_pg_base::sys::pg_pg_index_natts(idx)) };
-        }
-        if !rel_hash.is_null() {
-            *rel_hash = sift_pg_base::pg::externs::sift_f2_rel_hash(rel);
-        }
-        if !in_recovery.is_null() {
-            *in_recovery = sift_pg_base::pg::externs::RecoveryInProgress();
-        }
-    }
-}
 pub(crate) use sift_pg_base::pg::externs::GetTopFullTransactionIdIfAny as sift_cd_pg_top_xid;
-#[inline]
-pub(crate) unsafe fn sift_cd_pg_rel_name(rel: *mut HostRel) -> *const c_char {
-    unsafe {
-        sift_pg_base::sys::pg_relation_class(rel.cast())
-            .byte_add(sift_pg_base::sys::pg_layout().class_name)
-            .cast::<c_char>()
-    }
-}
 sift_pg_base::pg_status! {
     pub(crate) fn sift_cd_pg_restore_open_try(index: *mut HostRel, out: *mut *mut c_void);
     pub(crate) fn sift_cd_pg_restore_step_try(rc: *mut c_void, st_arg: *mut sift_abi::handles::SiftTxnStage, new_tid: u64, old_tid: u64, has_old: bool, by: CStageBy);
     pub(crate) fn sift_cd_pg_restore_close_try(rc: *mut c_void);
-    pub(crate) fn sift_cd_pg_stage_peek_route(rel: *mut HostRel, st_arg: *mut sift_abi::handles::SiftTxnStage, key_lo: *const u8);
-    pub(crate) fn sift_cd_pg_upd_tuple_info(env: *const c_void, oldt: *mut sift_pg_sys::pg::HeapTupleData, newt: *mut sift_pg_sys::pg::HeapTupleData, index_out: *mut *mut sift_abi::HostRel, new_tid_out: *mut u64, all_keys_out: *mut bool, xid_out: *mut u32, cmax_out: *mut u32, is_sub_out: *mut bool);
+    pub(crate) fn sift_cd_pg_stage_peek_route(rel: *mut HostRel, st_arg: *mut sift_pg_table::types::CTxnStage, key_lo: *const u8);
+    pub(crate) fn sift_cd_pg_upd_tuple_info(oldt: *mut sift_pg_sys::pg::HeapTupleData, newt: *mut sift_pg_sys::pg::HeapTupleData, new_tid_out: *mut u64, xid_out: *mut u32, cmax_out: *mut u32, is_sub_out: *mut bool);
     pub(crate) fn sift_cd_pg_tmp_open(fd: *mut c_int);
     pub(crate) fn sift_cd_pg_tmp_close(fd: *mut c_int);
     pub(crate) fn sift_cd_pg_tmp_read(fd: c_int, buf: *mut u8, off: i64, nread: *mut i64);
     pub(crate) fn sift_cd_pg_tmp_write(fd: c_int, buf: *mut u8, off: i64);
     pub(crate) fn sift_cd_pg_corrupt_try(rel: *mut HostRel, msg: *const c_char, part_id: u64, has_part: bool);
 }
-use crate::pg::externs::sift_f2_invalidator_register;
-#[inline]
-unsafe fn sift_col_rel_private(rel: *mut HostRel, cx: *mut sift_abi::HostMemCtx) -> *const c_void {
-    (unsafe { crate::host::sift_col_rel_private(rel, cx) }).cast_const().cast()
-}
 pub use crate::host::sift_col_track_on;
+use crate::pg::externs::sift_f2_invalidator_register;
 pub(crate) unsafe fn sift_cd_pg_chunk_space(ptr: *mut u8) -> usize {
     if ptr.is_null() { 0 } else { unsafe { GetMemoryChunkSpace(ptr.cast()) } }
 }
@@ -151,7 +103,7 @@ pub(crate) unsafe fn sift_cd_pg_remap_init_try(
     }
 }
 pub(crate) unsafe fn sift_cd_pg_host_load_info_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     cx: *mut sift_abi::HostMemCtx,
     r_out: *mut *const c_void,
     f_out: *mut *const CSiftF2Rel,
@@ -161,33 +113,28 @@ pub(crate) unsafe fn sift_cd_pg_host_load_info_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(move || {
-            *r_out = sift_col_rel_private(rel, cx);
-            *f_out = crate::f2::storage::root::rel::rel::sift_f2_rel(rel);
-            *skip_out = sift_col_options_skip_index(rel);
-            *tslice_out = sift_col_options_time_slice(rel);
-            *track_out = sift_col_track_on(rel);
+            *r_out = crate::host::sift_col_rel_private(rel.as_ptr(), cx).cast();
+            *f_out = crate::f2::storage::root::rel::rel::sift_f2_rel(rel.as_ptr());
+            *skip_out = sift_col_options_skip_index(rel.as_ptr());
+            *tslice_out = sift_col_options_time_slice(rel.as_ptr());
+            *track_out = sift_col_track_on(rel.as_ptr());
         })
     }
 }
-pub(crate) unsafe fn sift_cd_pg_horizon_pinned_try(
-    rel: *mut HostRel,
-    pinned_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) fn horizon_pinned(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let xid = sift_cd_pg_top_xid();
         let target = if xid != 0 { xid } else { xact::next_full_xid() };
-        sift_pg_base::pg::pg_try_call(move || {
-            *pinned_out = sift_horizon(rel).value < target;
-        })
+        sift_pg_base::pg::pg_try_call(move || sift_horizon(rel.as_ptr()).value < target)
     }
 }
 pub(crate) unsafe fn sift_cd_pg_serial_err_try(
-    rel: *mut HostRel,
+    rel: &HostRel,
     recycled: bool,
     part_id: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let rname = unsafe { sift_pg_base::cstr::cstr_lossy(sift_cd_pg_rel_name(rel)) };
+    let rname = rel.name();
     let (msg, hint) = if recycled {
         (
             format!("sift index \"{rname}\": a column delta page was recycled during the scan, retry"),

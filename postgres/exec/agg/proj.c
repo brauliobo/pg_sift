@@ -480,10 +480,8 @@ SiftStatus sift_pg_f2exec_leaf_c_expr_mut(void **p_0, void **p_1, void *p_2, voi
 		(*p_0) = leaf_c_expr_mut((Node *) (*p_0), &c), (*p_1) = c.plans, (*b_0) = c.ok, (*b_1) = c.unsup;
 	); }
 SiftStatus sift_cd_pg_stage_peek_route(Relation rel, SiftTxnStage *stage, const uint8 *key, SiftErrBuf *err) { SIFT_LEAF_TRY((void) sift_plan_cache_peek_route(rel, key, &stage->routing)); }
-SiftStatus sift_cd_pg_upd_tuple_info(const SiftF2DiffEnv *env, HeapTuple oldt, HeapTuple newt, Relation *index, uint64 *tid, bool *all_keys, TransactionId *xid, CommandId *cmax, bool *sub, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		*index = env->index;
+SiftStatus sift_cd_pg_upd_tuple_info(HeapTuple oldt, HeapTuple newt, uint64 *tid, TransactionId *xid, CommandId *cmax, bool *sub, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		*tid = sift_f2_tid(&newt->t_self);
-		*all_keys = IndexRelationGetNumberOfKeyAttributes(env->index) == IndexRelationGetNumberOfAttributes(env->index);
 		*sub = GetCurrentTransactionNestLevel() > 1;
 		*xid = GetCurrentTransactionId();
 		*cmax = HeapTupleHeaderGetCmax(oldt->t_data);

@@ -5,9 +5,8 @@ use crate::f2::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
 use crate::f2::storage::col_delta::srv_scan::remap_load_ops_impl;
 use crate::f2::storage::col_delta::{
     CCdOps, CD_LA_INDEXED_DIR, McxtRestoreGuard, cd_anchor_of, run_pg_out, sift_cd_pg_col_delta_point_try,
-    sift_cd_pg_mcxt_op, sift_cd_pg_part_tail_read_captured_try, sift_cd_pg_rel_info, sift_cd_pg_remap_init_try,
-    sift_cd_pg_xid_status, sift_col_delta_ops_make, sift_f2_inval_hits, sift_part_cd_appends,
-    sift_r3_host_alloc_exact_cx,
+    sift_cd_pg_mcxt_op, sift_cd_pg_part_tail_read_captured_try, sift_cd_pg_remap_init_try, sift_cd_pg_xid_status,
+    sift_col_delta_ops_make, sift_f2_inval_hits, sift_part_cd_appends, sift_r3_host_alloc_exact_cx,
 };
 use crate::f2::storage::l0::gbuf::{sift_cache_adopt_in, sift_cache_commit, sift_cache_room};
 use crate::host::sift_cache_delete_context;
@@ -21,6 +20,7 @@ use sift_f2_agg::col_delta::remap_cache::{
     CdRemapCache, CdRemapEntry, CdRemapKey, RemapWriters, remap_tid_bounds, tid_bloom_bits,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated;
 use sift_pg_base::zero::FromZeros;
 sift_pg_base::pg_backend_local! {
@@ -259,24 +259,10 @@ fn point_lookup_raw(
     target: &mut CSiftColDeltaTarget,
     ops: &CCdOps,
 ) -> Result<(), SiftError> {
-    unsafe { sift_cd_pg_col_delta_point_try(rel.as_ptr(), part_id, tv, ver, target, ops, ptr::null_mut()) }
+    unsafe { sift_cd_pg_col_delta_point_try(rel, part_id, tv, ver, target, ops, ptr::null_mut()) }
 }
 fn rel_loc_and_hash(rel: &HostRel) -> (CRelFileLocator, u32) {
-    let mut loc = CRelFileLocator::default();
-    let mut relhash = 0u32;
-    unsafe {
-        sift_cd_pg_rel_info(
-            rel.as_ptr(),
-            &mut loc,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut relhash,
-            ptr::null_mut(),
-        );
-    }
-    (loc, relhash)
+    (rel.locator(), unsafe { sift_pg_base::pg::externs::sift_f2_rel_hash(rel.as_ptr()) })
 }
 fn read_tail_captured(
     rel: &HostRel,
@@ -284,7 +270,7 @@ fn read_tail_captured(
     ver: u64,
     out: *mut CSiftPartTailView,
 ) -> Result<(), SiftError> {
-    unsafe { sift_cd_pg_part_tail_read_captured_try(rel.as_ptr(), entry, ver, out) }
+    unsafe { sift_cd_pg_part_tail_read_captured_try(rel, entry, ver, out) }
 }
 fn store_empty_remap(
     loc: &CRelFileLocator,
@@ -515,7 +501,7 @@ pub(crate) unsafe fn remap_is_current_impl(
             let mut target = CSiftColDeltaTarget { part_gen, granule_id, row_ordinal: row, tid: 0 };
             let mut ops: CCdOps = FromZeros::new_zeroed();
             sift_col_delta_ops_make(&mut ops, ptr::null_mut(), committed_or_current_cb);
-            sift_cd_pg_col_delta_point_try(rel.as_ptr(), e.part_id, &tv, 0, &mut target, &ops, ptr::null_mut())?;
+            sift_cd_pg_col_delta_point_try(rel, e.part_id, &tv, 0, &mut target, &ops, ptr::null_mut())?;
             let current = target.tid == 0 || target.tid == raw_tid;
             if current && !tail_out.is_null() {
                 *tail_out = tv;

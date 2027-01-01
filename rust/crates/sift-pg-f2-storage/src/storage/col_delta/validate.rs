@@ -347,7 +347,7 @@ unsafe fn collect_part(
     unsafe {
         let mut bound = moves.parts.len() as u64;
         let why = sift_cd_pg_walk_reverse_try(
-            index.as_ptr(),
+            index,
             entry.part_id as u32,
             version,
             anchor,
@@ -361,7 +361,7 @@ unsafe fn collect_part(
         let bytes = (moves.capacity as usize).saturating_mul(size_of::<MoveSlot>());
         moves.pages = RemapPages::new(bytes.min(REMAP_RESIDENT_BYTES));
         let res2 = sift_cd_pg_walk_reverse_try(
-            index.as_ptr(),
+            index,
             entry.part_id as u32,
             version,
             anchor,
@@ -403,7 +403,7 @@ unsafe fn collect_part(
             let mut deleted = false;
             {
                 sift_cd_pg_move_deleted_try(
-                    index.as_ptr(),
+                    index,
                     entry.part_id as u32,
                     part_desc,
                     (slot.row >> 16) as u32,
@@ -427,7 +427,7 @@ unsafe fn build_membership(
     unsafe {
         sift_cd_pg_misc_hook(0, 5, ptr::null());
         let _g = McxtRestoreGuard::switch_to(c.cx);
-        let spec = sift_cd_pg_store_spec_try(index.as_ptr())?;
+        let spec = sift_cd_pg_store_spec_try(index)?;
         let mut reader = SlabReader { validation: c as *mut SiftCdiValidation, index, spec, image: [0u8; BLCKSZ] };
         c.tids.close();
         c.tids = RemapPages::new(0);
@@ -439,7 +439,7 @@ unsafe fn build_membership(
             let entry = &*view.partitions.add(i);
             let mut tv: CSiftPartTailView = sift_pg_base::zero::FromZeros::new_zeroed();
 
-            sift_cd_pg_part_tail_read_captured_try(index.as_ptr(), entry, view.manifest_version, &mut tv)?;
+            sift_cd_pg_part_tail_read_captured_try(index, entry, view.manifest_version, &mut tv)?;
             collect_slab(&mut reader, entry.part_id, &tv)?;
             if view.partition_nparts(i) == 0 || !tv.has_col_delta {
                 continue;
@@ -588,7 +588,7 @@ pub unsafe extern "C" fn sift_cdi_validation_holds(index: *mut HostRel, c: *mut 
         let val = &mut *c;
         sift_cd_pg_validate_locate_try(
             val.visit.cast(),
-            index,
+            &*index,
             tid,
             (&raw mut val.xc).cast(),
             locate_member_cb,

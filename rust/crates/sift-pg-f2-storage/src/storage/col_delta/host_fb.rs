@@ -47,11 +47,7 @@ fn dup_cstr_in_cx(cx: *mut HostMemCtx, src: *const c_char) -> Result<*mut c_char
         Ok(dst.cast::<c_char>())
     }
 }
-unsafe fn host_load_options_impl(
-    rel: *mut HostRel,
-    s: *mut CSiftF2Store,
-    cx: *mut HostMemCtx,
-) -> Result<(), SiftError> {
+unsafe fn host_load_options_impl(rel: &HostRel, s: *mut CSiftF2Store, cx: *mut HostMemCtx) -> Result<(), SiftError> {
     unsafe {
         let (mut r_raw, mut f_raw, mut skip_s, mut tslice_s) = (ptr::null(), ptr::null(), ptr::null(), ptr::null());
         let mut track = false;
@@ -146,7 +142,7 @@ unsafe fn host_load_options_impl(
     }
 }
 pub unsafe extern "C" fn sift_rs_cd_host_load_options(rel: *mut HostRel, s: *mut CSiftF2Store, cx: *mut HostMemCtx) {
-    run_pg(rel, || unsafe { host_load_options_impl(rel, s, cx) });
+    run_pg(rel, || unsafe { host_load_options_impl(&*rel, s, cx) });
 }
 pub unsafe extern "C" fn sift_rs_cd_host_reset_shred(rel: *mut HostRel, _store: *const CSiftF2Store) {
     let mut shred = ptr::null_mut();
@@ -210,7 +206,7 @@ impl Drop for RestoreGuard {
     }
 }
 unsafe fn restore_rows_impl(
-    index: *mut HostRel,
+    index: &HostRel,
     st: *mut CTxnStage,
     cd: *const CSiftColDeltaStage,
     ord: *const c_int,
@@ -219,7 +215,7 @@ unsafe fn restore_rows_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut rc = ptr::null_mut();
-        sift_pg_base::host_result!(sift_cd_pg_restore_open_try(index, &mut rc))?;
+        sift_pg_base::host_result!(sift_cd_pg_restore_open_try(index.as_ptr(), &mut rc))?;
         let guard = RestoreGuard { rc };
         while cd.is_null() || lo < hi {
             check_interrupts()?;
@@ -254,22 +250,30 @@ unsafe fn restore_rows_impl(
     }
 }
 pub unsafe extern "C" fn sift_cdi_restore_updates(index: *mut HostRel, st: *mut CTxnStage) {
-    run_pg(index, || unsafe { restore_rows_impl(index, st, ptr::null(), ptr::null(), 0, 0) });
+    run_pg(index, || unsafe { restore_rows_impl(&*index, st, ptr::null(), ptr::null(), 0, 0) });
 }
 pub unsafe fn sift_cdi_fallback(
-    index: *mut HostRel,
+    index: &HostRel,
     cd: *const CSiftColDeltaStage,
     ord: *const c_int,
     lo: c_int,
     hi: c_int,
 ) {
-    run_pg(index, || {
+    run_pg(index.as_ptr(), || {
         let mut f_ptr = ptr::null();
         unsafe {
-            sift_cd_pg_col_info(index, ptr::null(), 0, ptr::null_mut(), ptr::null_mut(), &mut f_ptr, ptr::null_mut());
+            sift_cd_pg_col_info(
+                index.as_ptr(),
+                ptr::null(),
+                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut f_ptr,
+                ptr::null_mut(),
+            );
             let mut st_ptr = ptr::null_mut();
             sift_pg_base::host_result!(sift_r3_stage_get(
-                index,
+                index.as_ptr(),
                 (&(*f_ptr).spec as *const CSiftPartSpec).cast(),
                 &mut st_ptr
             ))?;
