@@ -11,7 +11,7 @@ use core::cell::RefCell;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::PgNode;
-use sift_col_api::agg_join::host::JoinHost;
+use sift_col_api::agg_join::host::{JoinHost, RelSet};
 use sift_col_api::agg_join::rels::{note_try_fact_call, test_try_fact_calls};
 use sift_col_api::agg_join::{common, empty_reads, join_path, period, raise_order, raise_order_cut, seed, td_order};
 use sift_host::SiftError;
@@ -72,18 +72,26 @@ pub fn target_has(target: u64, v: u64) -> Result<bool, SiftError> {
 pub fn batch_path_rows(path: u64) -> Result<f64, SiftError> {
     Ok(f64::from_bits((sift_col_api::agg_join::rels::batch_path_rows(&HOST, path)?).to_bits()))
 }
-pub fn join_collect_lateral(root: u64, base: u64, topk: bool) -> Result<(u64, u64), SiftError> {
-    sift_col_api::agg_join::rels::collect_lateral(&HOST, root, base, topk)
+pub fn join_collect_lateral(
+    root: PgRef<'_, sys::Node>,
+    base: PgSet<'_>,
+    topk: bool,
+) -> Result<(RelSet, RelSet), SiftError> {
+    sift_col_api::agg_join::rels::collect_lateral(&HOST, u64_p(root.as_ptr()), u64_p(base.as_ptr()), topk)
 }
-pub fn join_fact_needs_elem(root: u64, lns: u64, f: i32) -> Result<bool, SiftError> {
-    sift_col_api::agg_join::rels::fact_needs_elem(&HOST, root, lns, (f as u32 as u64) as u32)
+pub fn join_fact_needs_elem(root: PgRef<'_, sys::Node>, lns: &RelSet, f: u32) -> Result<bool, SiftError> {
+    sift_col_api::agg_join::rels::fact_needs_elem(&HOST, u64_p(root.as_ptr()), lns, f)
 }
 pub fn join_for_clauses(
-    root: u64,
-    base: u64,
+    root: PgRef<'_, sys::Node>,
+    base: PgSet<'_>,
     clause: &dyn Fn(u64) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
-    common::join_for_clauses(&PgJoinHost { ctx: JoinExtCtx::ForClause(clause) }, root, base)
+    common::join_for_clauses(
+        &PgJoinHost { ctx: JoinExtCtx::ForClause(clause) },
+        u64_p(root.as_ptr()),
+        u64_p(base.as_ptr()),
+    )
 }
 pub fn join_in_target(rel: *mut PgNode, v: *mut PgNode) -> Result<bool, SiftError> {
     common::in_target(&HOST, u64_p(rel), u64_p(v))
@@ -110,8 +118,8 @@ pub fn join_make_periods_rs(
 ) -> Result<bool, SiftError> {
     period::make_periods(&PgJoinHost { ctx: JoinExtCtx::PeriodPlaceRs { fn_ptr: place } }, root, sh, seen)
 }
-pub fn join_placeholder_in_quals(root: u64, base: u64) -> Result<bool, SiftError> {
-    sift_col_api::agg_join::pairs::join_placeholder_in_quals(&HOST, root, base)
+pub fn join_placeholder_in_quals(root: PgRef<'_, sys::Node>, base: PgSet<'_>) -> Result<bool, SiftError> {
+    sift_col_api::agg_join::pairs::join_placeholder_in_quals(&HOST, u64_p(root.as_ptr()), u64_p(base.as_ptr()))
 }
 pub(crate) fn join_seed_resid(p: &mut CAggPlan, sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
     sift_col_api::agg_join::pairs::seed_resid(&HOST, u64_p(ptr::from_mut(p)), u64_p(p.root), u64_p(ptr::from_ref(sh)))
@@ -131,8 +139,19 @@ pub(crate) fn join_seed_dims(
         allow_tests,
     )
 }
-pub fn join_prep_test_dim(root: u64, upper: u64, out_rel: u64, sh: u64) -> Result<(bool, bool), SiftError> {
-    td_order::prep_test_dim(&HOST, root, upper, out_rel, sh)
+pub fn join_prep_test_dim(
+    root: PgRef<'_, sys::Node>,
+    upper: PgRef<'_, sys::Node>,
+    out_rel: PgRef<'_, sys::Node>,
+    sh: &mut CSiftAggJoinShape,
+) -> Result<(bool, bool), SiftError> {
+    td_order::prep_test_dim(
+        &HOST,
+        u64_p(root.as_ptr()),
+        u64_p(upper.as_ptr()),
+        u64_p(out_rel.as_ptr()),
+        u64_p(ptr::from_mut(sh)),
+    )
 }
 fn refuse_eval_order(msg: &CStr) -> Result<(), SiftError> {
     crate::plan::pb::refuse::export_arm_refused_cat(

@@ -7,7 +7,7 @@ use crate::plan::host::fields::FD_PLANNERINFO_HASLATERALRTES;
 use crate::plan::host::join as join_host;
 use crate::plan::join::lookup_found::sift_agg_found_planned;
 use crate::plan::join::pg::{
-    bms_free, bms_is_member, bms_members, bms_num_members, list_append, list_len, pg_call, pg_expr_type, pg_node_tag,
+    bms_is_member, bms_members, bms_num_members, list_append, list_len, pg_call, pg_expr_type, pg_node_tag,
     pg_plain_var, pg_pull_varnos, pg_var_info, u64_p,
 };
 use crate::plan::join::plan::join_role;
@@ -81,7 +81,6 @@ fn shape_ok(
     rows: bool,
 ) -> Result<Option<Vec<CSiftAggJoinDim>>, SiftError> {
     let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
-    let base = u64_p(base_set.as_ptr());
     if !dim_rels_ok(root_r, sh)?
         || !equivalence_keys(root_r, base_set, sh)?
         || (!sh.series.is_null() && !unsafe { join_host::ext::sift_agg_series_quals(ptr::from_mut(sh).cast())? })
@@ -89,7 +88,7 @@ fn shape_ok(
         return Ok(None);
     }
     let merged = join_chain_dims(root_r, sh, rows)?;
-    if !join_clauses(root_r, base, sh)? {
+    if !join_clauses(root_r, base_set, sh)? {
         return Ok(None);
     }
     let planner = root_r.cast::<sys::PlannerInfo>().ok_or_else(|| SiftError::invariant("expected planner root"))?;
@@ -511,12 +510,7 @@ fn try_fact(
         return Ok(());
     }
     if js.topk == 0 {
-        let (ok, need_split) = join_prep_test_dim(
-            u64_p(root),
-            u64_p(output_rel),
-            u64_p(js.input_rel.as_ptr()),
-            u64_p((&raw mut sh).cast::<sift_abi::PgNode>()),
-        )?;
+        let (ok, need_split) = join_prep_test_dim(root_r, output_rel_r, js.input_rel, &mut sh)?;
         if !ok && need_split {
             let (rte, series) = (sh.rte, sh.series);
             sh = FromZeros::new_zeroed();
@@ -529,12 +523,7 @@ fn try_fact(
                 return Ok(());
             };
             merged = now;
-            let _ = join_prep_test_dim(
-                u64_p(root),
-                u64_p(output_rel),
-                u64_p(js.input_rel.as_ptr()),
-                u64_p((&raw mut sh).cast::<sift_abi::PgNode>()),
-            )?;
+            let _ = join_prep_test_dim(root_r, output_rel_r, js.input_rel, &mut sh)?;
         }
     }
     plan_dims(root_r, &mut sh)?;
@@ -569,63 +558,54 @@ fn try_facts(
     mut charge: Option<&mut [f64]>,
 ) -> Result<(), SiftError> {
     let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
-    let base = crate::plan::join::pg::u64_p(crate::plan::pb::core::plan_base_relids_rs(
-        root.cast(),
-        js.input_rel.as_ptr().cast(),
-    )?);
-    let nrels = bms_num_members(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(base))?;
-    if nrels < 1 || nrels > 2 + SIFT_STAR_MAX_DIMS || join_placeholder_in_quals(u64_p(root), base)? {
+    let base = crate::plan::pb::core::plan_base_relids_rs(root.cast(), js.input_rel.as_ptr().cast())?;
+    let base_set = unsafe { PgSet::from_raw(base.cast()) };
+    let nrels = bms_num_members(base_set.as_ptr().cast())?;
+    if nrels < 1 || nrels > 2 + SIFT_STAR_MAX_DIMS || join_placeholder_in_quals(root_r, base_set)? {
         return Ok(());
     }
-    let (lat_fns, lat_non_subq) = join_collect_lateral(u64_p(root), base, js.topk > 0)?;
-    let lat_fn_ids = bms_members(crate::pg::node_ptr(lat_fns))?;
-    let res = (|| -> Result<(), SiftError> {
-        unsafe {
-            let base_set = PgSet::from_raw(crate::pg::node_ptr(base).cast());
-            for f in base_set.iter() {
-                let fact = join_host::structs::planner_relation(root, u64::from(f))?[0];
-                let Some(fact_r) = PgRef::from_raw(fact.cast()) else {
-                    continue;
-                };
-                if nrels == 1 && (js.topk > 0 || !join_host::ext::exists_in_stmt(fact_r, Some(output_rel_r), js.extra)?)
-                {
-                    continue;
-                }
-                let plan_ok = crate::plan::pb::core::plan_fact_ok_rs(root.cast(), fact.cast())?;
-                if (!plan_ok
-                    && !crate::plan::rewrites::partition::partitioned_rel_ok_impl(
-                        PgRef::from_raw(root.cast()),
-                        PgRef::from_raw(fact.cast()),
-                    )?)
-                    || join_demotes_lateral_fact(root_r, base_set, fact_r)?
-                {
-                    continue;
-                }
-                if !join_fact_needs_elem(u64_p(root), lat_non_subq, f as i32)? {
-                    try_fact(root_r, output_rel_r, fact_r, None, base_set, js, charge.as_deref_mut())?;
-                }
-                if plan_ok {
-                    for &e in &lat_fn_ids {
-                        if e == f {
-                            continue;
-                        }
-                        let erel = join_host::structs::planner_relation(root, u64::from(e))?[0];
-                        let Some(erel_r) = PgRef::from_raw(erel.cast()) else {
-                            continue;
-                        };
-                        let lrels = bms_members(join_host::structs::relation_subquery_ptrs(erel)[1])?;
-                        if lrels.len() == 1 && lrels[0] == f {
-                            try_fact(root_r, output_rel_r, fact_r, Some(erel_r), base_set, js, charge.as_deref_mut())?;
-                        }
+    let (lat_fns, lat_non_subq) = join_collect_lateral(root_r, base_set, js.topk > 0)?;
+    let lat_fn_ids = lat_fns.members();
+    unsafe {
+        for f in base_set.iter() {
+            let fact = join_host::structs::planner_relation(root, u64::from(f))?[0];
+            let Some(fact_r) = PgRef::from_raw(fact.cast()) else {
+                continue;
+            };
+            if nrels == 1 && (js.topk > 0 || !join_host::ext::exists_in_stmt(fact_r, Some(output_rel_r), js.extra)?) {
+                continue;
+            }
+            let plan_ok = crate::plan::pb::core::plan_fact_ok_rs(root.cast(), fact.cast())?;
+            if (!plan_ok
+                && !crate::plan::rewrites::partition::partitioned_rel_ok_impl(
+                    PgRef::from_raw(root.cast()),
+                    PgRef::from_raw(fact.cast()),
+                )?)
+                || join_demotes_lateral_fact(root_r, base_set, fact_r)?
+            {
+                continue;
+            }
+            if !join_fact_needs_elem(root_r, &lat_non_subq, f)? {
+                try_fact(root_r, output_rel_r, fact_r, None, base_set, js, charge.as_deref_mut())?;
+            }
+            if plan_ok {
+                for &e in &lat_fn_ids {
+                    if e == f {
+                        continue;
+                    }
+                    let erel = join_host::structs::planner_relation(root, u64::from(e))?[0];
+                    let Some(erel_r) = PgRef::from_raw(erel.cast()) else {
+                        continue;
+                    };
+                    let lrels = bms_members(join_host::structs::relation_subquery_ptrs(erel)[1])?;
+                    if lrels.len() == 1 && lrels[0] == f {
+                        try_fact(root_r, output_rel_r, fact_r, Some(erel_r), base_set, js, charge.as_deref_mut())?;
                     }
                 }
             }
         }
-        Ok(())
-    })();
-    bms_free(lat_fns)?;
-    bms_free(lat_non_subq)?;
-    res
+    }
+    Ok(())
 }
 pub(crate) fn join_rows_paths(
     root: PgRef<'_, sys::Node>,

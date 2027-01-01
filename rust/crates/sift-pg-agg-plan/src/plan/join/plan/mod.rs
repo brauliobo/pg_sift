@@ -520,7 +520,11 @@ fn place_other(root: u64, sh_ptr: u64, ri: u64) -> Result<bool, SiftError> {
         _ => Ok(false),
     }
 }
-pub fn join_clauses(root_r: PgRef<'_, sys::Node>, base: u64, sh: &mut CSiftAggJoinShape) -> Result<bool, SiftError> {
+pub fn join_clauses(
+    root_r: PgRef<'_, sys::Node>,
+    base: PgSet<'_>,
+    sh: &mut CSiftAggJoinShape,
+) -> Result<bool, SiftError> {
     let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
     use crate::ile::exists_split::{
         exists_main_unique_impl, exists_test_dim_of_impl, exists_test_subplan_impl, run_test_dim,
@@ -555,7 +559,7 @@ pub fn join_clauses(root_r: PgRef<'_, sys::Node>, base: u64, sh: &mut CSiftAggJo
             || join_place_bound(u64_p(root), u64_p(sh_ptr), clause)?
             || place_other(u64_p(root), u64_p(sh_ptr), clause)?)
     };
-    if !join_for_clauses(u64_p(root), base, &place)?
+    if !join_for_clauses(root_r, base, &place)?
         || !join_make_periods_rs(u64_p(root), u64_p(sh_ptr), place_other, seen.get())?
     {
         return Ok(false);

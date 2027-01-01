@@ -423,10 +423,10 @@ pub fn batch_path_rows<H: JoinHost>(h: &H, path: u64) -> Result<f64, H::Error> {
     Ok(0.0)
 }
 
-pub fn collect_lateral<H: JoinHost>(h: &H, root: u64, base_bms: u64, topk: bool) -> Result<(u64, u64), H::Error> {
+pub fn collect_lateral<H: JoinHost>(h: &H, root: u64, base_bms: u64, topk: bool) -> Result<(RelSet, RelSet), H::Error> {
     let has_lat = h.pg_op(AggJoinOp::RootInfo, root, 1, 0)?[0] != 0;
     if !has_lat {
-        return Ok((0, 0));
+        return Ok((RelSet::empty(), RelSet::empty()));
     }
     let base = h.bms_read(base_bms)?;
     let mut lat_fns = RelSet::empty();
@@ -453,16 +453,10 @@ pub fn collect_lateral<H: JoinHost>(h: &H, root: u64, base_bms: u64, topk: bool)
             }
         }
     }
-    Ok((h.bms_build(&lat_fns)?, h.bms_build(&lat_non_subq)?))
+    Ok((lat_fns, lat_non_subq))
 }
 
-pub fn fact_needs_elem<H: JoinHost>(
-    h: &H,
-    root: u64,
-    lat_non_subq_bms: u64,
-    fact_relid: u32,
-) -> Result<bool, H::Error> {
-    let set = h.bms_read(lat_non_subq_bms)?;
+pub fn fact_needs_elem<H: JoinHost>(h: &H, root: u64, set: &RelSet, fact_relid: u32) -> Result<bool, H::Error> {
     for e in set.members() {
         if e == fact_relid {
             continue;
