@@ -267,9 +267,7 @@ pub(crate) unsafe fn build_pass_common(
                         && (gidx.is_none()
                             || (i + p.ngranules <= count && gran_at(i + p.ngranules - 1) == gi + p.ngranules - 1));
                     if spans_part {
-                        let mut ok = false;
-                        sift_rs_f2a_scope_build_try_preagg_part(b, src, gi, p.ngranules, &mut ok)?;
-                        if ok {
+                        if sift_rs_f2a_scope_build_try_preagg_part(&mut *b, src, gi, p.ngranules)? {
                             for j in 0..p.ngranules {
                                 sift_f2a_bld_progress_rows(u64::from(src.head(gran_at(i + j))?.nrows));
                             }

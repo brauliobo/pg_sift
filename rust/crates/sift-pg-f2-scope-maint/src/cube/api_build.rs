@@ -22,20 +22,6 @@ pub(crate) unsafe fn sift_scope_build_seed_strs(
     unsafe { rs_void(|| crate::f2::cube::build::sift_rs_f2a_scope_build_seed_strs(b, strs, lens, n)) };
 }
 pub(crate) use crate::f2::cube::build::sift_rs_f2a_scope_build_set_list_cube as sift_scope_build_set_list_cube;
-pub(crate) unsafe fn sift_scope_build_try_preagg_part(
-    b: *mut crate::cube::abi::RustScopeBuild,
-    src: &crate::cube::abi::SiftScopeGranSourceC,
-    base_gidx: u32,
-    ngranules: u32,
-) -> bool {
-    unsafe {
-        rs_out(false, |o| {
-            crate::f2::cube::build_preagg::sift_rs_f2a_scope_build_try_preagg_part(
-                b, src, base_gidx, ngranules, &mut *o,
-            )
-        })
-    }
-}
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn sift_scope_cube_live(
     m: &SiftScopeMetaC,

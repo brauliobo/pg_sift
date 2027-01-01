@@ -53,10 +53,10 @@ pub(crate) unsafe fn sift_pg_scan_build_try_preagg(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *ok_out = false;
-        crate::scope::store::pg::pg_try_copy(|| {
-            *ok_out = crate::f2::cube::api_build::sift_scope_build_try_preagg_part(b, src, g, ng)
-        })
+        *ok_out = crate::scope::store::pg::pg_try_copy(|| {
+            crate::cube::build_preagg::sift_rs_f2a_scope_build_try_preagg_part(&mut *b, src, g, ng)
+        })??;
+        Ok(())
     }
 }
 #[inline]

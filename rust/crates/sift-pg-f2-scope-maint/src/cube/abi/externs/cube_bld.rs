@@ -4,7 +4,6 @@ use crate::f2::cube::palloc;
 use crate::host::sift_mem_end;
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_f2_storage::storage::cube::core::{SiftScopeListMeasuresC, SiftScopeMapMeasuresC};
 #[inline]
 pub fn sift_f2a_sbld_evict_l1_info(br: &RustScopeBuild, shape: &mut SiftScopeShapeC, time_leaf: &mut i16) {
     {
@@ -94,70 +93,6 @@ pub unsafe fn sift_f2a_sbld_build_close_files(b: &mut crate::cube::abi::RustScop
             (&mut *b.pool_budget).live_cx = ptr::null_mut();
         }
         sift_mem_end(&raw mut b.mem);
-    }
-}
-pub unsafe fn sift_f2a_sbld_preagg_info(
-    b_v: &mut RustScopeBuild,
-    flags: &mut u32,
-    shape: &mut SiftScopeShapeC,
-    time_leaf: &mut i16,
-    has_list_meas: &mut bool,
-    store_l0: &mut bool,
-    row_filter: &mut bool,
-    key_shard_n: &mut u32,
-    key_shard_id: &mut u32,
-    nrings: &mut u32,
-    pm: &mut *const SiftScopePairMapC,
-    acc_cx: &mut *mut HostMemCtx,
-    gran_cx: &mut *mut HostMemCtx,
-    dset_filter_meas: &mut i32,
-    em_live: &mut bool,
-) {
-    unsafe {
-        let b = &*b_v;
-        *flags = b.spec.flags;
-        *shape = b.spec.shape;
-        *time_leaf = b.spec.time_leaf;
-        *has_list_meas = !b.spec.list_meas.is_null() && (&*b.spec.list_meas).n > 0;
-        *store_l0 = b.spec.store_l0;
-        *row_filter = b.spec.row_filter;
-        *key_shard_n = b.spec.key_shard_n;
-        *key_shard_id = b.spec.key_shard_id;
-        *nrings = b.nrings;
-        *pm = b.pm.cast_const();
-        *acc_cx = b.acc_cx;
-        *gran_cx = b.gran_cx;
-        *dset_filter_meas = crate::host::sift_dset_filter_pick(
-            b.spec.map_meas.cast::<SiftScopeMapMeasuresC>().as_ref(),
-            b.spec.list_meas.cast::<SiftScopeListMeasuresC>().as_ref(),
-        );
-        *em_live = crate::f2::cube::ent_month_part::sift_em_live(b.em.as_ref());
-    }
-}
-#[inline]
-pub unsafe fn sift_f2a_sbld_preagg_mask_info(
-    b_v: &RustScopeBuild,
-    has_mask: &mut bool,
-    all_lo: &mut u32,
-    all_hi: &mut u32,
-    off: &mut *const u32,
-    gidx: &mut *const u32,
-) {
-    unsafe {
-        let b = b_v;
-        *has_mask = !b.mask.is_null();
-        if !b.mask.is_null() {
-            let m = &*b.mask;
-            *all_lo = m.all_lo;
-            *all_hi = m.all_hi;
-            *off = m.off;
-            *gidx = m.gidx;
-        } else {
-            *all_lo = 0;
-            *all_hi = 0;
-            *off = ptr::null();
-            *gidx = ptr::null();
-        }
     }
 }
 #[inline]
