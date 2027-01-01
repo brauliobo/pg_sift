@@ -1,13 +1,5 @@
 //! Pure-Rust data records and constants extracted from `sift-pg-f2-scope-maint` (`#![forbid(unsafe_code)]`).
 
-#[derive(Debug)]
-/// Prefix of `SiftDerivedBuild` up to `cow_clean` at offset 361.
-#[repr(C)]
-pub struct CDerivedBuildCow {
-    pub _pad: [u8; 361],
-    pub cow_clean: bool,
-}
-
 /// Exact C ABI mirror of `SiftScopePartMapEntry` (16 bytes).
 #[repr(C)]
 #[derive(Debug, Copy, Clone, Default)]

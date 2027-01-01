@@ -2,6 +2,7 @@ use crate::cube::abi::Section;
 use crate::cube::out::ScopeOut;
 use crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap;
 use crate::f2::cube::pool::sift_scpool_section;
+use crate::scope::store::abi::SiftDerivedBuild;
 use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_encode};
 use crate::scope::store::chunk::cow_plan::{sift_rs_f2b_cow_plan, sift_rs_f2b_cow_write};
 use crate::scope::store::chunk::pack_main::sift_rs_f2b_ctree_pack_impl;
@@ -21,8 +22,8 @@ use crate::scope::store::pg_leaf::{
 };
 use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
 use crate::scope::store::types::{
-    CDerivedBuildCow, CPartHeaderData, CScopeObjectOutput, CScopeStorageFull, CSecInput, CSiftExtent, extent_slots,
-    payload_pages, sift_pg_mem_budget_maint,
+    CPartHeaderData, CScopeObjectOutput, CScopeStorageFull, CSecInput, CSiftExtent, extent_slots, payload_pages,
+    sift_pg_mem_budget_maint,
 };
 use crate::scope::store::{SIFT_PAGE_PAYLOAD, SIFT_SCOPE_CHUNK_BYTES};
 use core::cell::RefCell;
@@ -165,7 +166,7 @@ impl CScopeStorageFull {
                                     );
                                 }
                                 if op_res.is_ok() {
-                                    (*bld.cast::<CDerivedBuildCow>()).cow_clean = true;
+                                    mark_cow_clean(&mut *bld);
                                     let mut enc_ptr = ptr::null_mut();
                                     op_res = sift_rs_f2b_cow_encode(dir, &mut secs[1].len, &mut enc_ptr);
                                     if op_res.is_ok() {
@@ -297,4 +298,16 @@ fn log_cow_stats() {
         s.last_total_chunks,
         s.scope_chunks_rewritten
     ));
+}
+
+fn mark_cow_clean(build: &mut SiftDerivedBuild<'_>) {
+    build.cow_clean = true;
+}
+
+#[test]
+fn cow_completion_preserves_build_state() {
+    let mut build: SiftDerivedBuild<'_> = sift_pg_base::zero::FromZeros::new_zeroed();
+    let state = build.am_state;
+    mark_cow_clean(&mut build);
+    assert_eq!((build.cow_clean, build.am_state, build.publication_admitted), (true, state, false));
 }

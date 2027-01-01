@@ -45,7 +45,7 @@ pub(crate) use crate::shared::CPartMove as CSiftPartMove;
 pub(crate) use crate::shared::CSecInput;
 /// Exact C ABI mirror of `SiftPart` (264 bytes).
 pub(crate) use crate::shared::CSiftPart;
-pub(crate) use sift_f2_scope_store::store_records::{CDerivedBuildCow, CScopePartMapEntry};
+pub(crate) use sift_f2_scope_store::store_records::CScopePartMapEntry;
 /// Exact C ABI mirror of `SiftScopeCursor` (232 bytes under testing, 216 otherwise).
 #[repr(C)]
 #[derive(Debug)]
