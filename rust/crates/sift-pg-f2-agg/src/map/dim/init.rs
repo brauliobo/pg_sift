@@ -47,7 +47,7 @@ pub(crate) unsafe fn sift_pg_map_cells_attr_input_ok(col: &CSiftAggCol) -> bool 
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_map_cells_month_key_ok(spec: &CSiftAggSpec, idx: c_int) -> bool {
-    unsafe { sift_agg_cells_month_key_ok(spec, idx) }
+    sift_agg_cells_month_key_ok(spec, idx)
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_map_list_free(list: *mut sift_abi::PgList) {

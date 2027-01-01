@@ -38,7 +38,10 @@ pub unsafe fn sift_agg_star_flat_write(r: &CSiftAggStarRun, dst: &mut [core::mem
                 *off.add(2 * d + 1) = 2;
             } else {
                 *off.add(2 * d + 1) = 0;
-                sift_star_dim_flat_write(dim, base.add(at as usize));
+                sift_star_dim_flat_write(
+                    dim,
+                    crate::guard::opt_slice_mut(base.add(at as usize).cast(), sift_star_dim_flat_bytes(dim) as usize),
+                );
                 rows += u64::from(dim.nrows);
             }
             at += dim_flat_bytes(r, d);

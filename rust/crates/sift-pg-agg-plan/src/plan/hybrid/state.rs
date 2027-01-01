@@ -1,22 +1,19 @@
 use crate::hooks;
 use crate::pg::NodeOpt;
-use sift_abi::{HostMemCtx, HostSlot, HostSnap, PgList, PgNode, handles};
-use sift_pg_base::pg::borrow::PgRefOpt;
-use sift_pg_sys::pg;
-pub(super) fn scan_ptr<T>(p: Option<NonNull<T>>) -> *mut PgNode {
-    p.map_or(core::ptr::null_mut(), |v| v.as_ptr().cast())
-}
 use crate::plan::hybrid::bitmask::{CHybridParHdr, CHybridParTotals, CSiftMatchKeys};
 use crate::plan::hybrid::exec::{HybridChunkBuf, POINT_BATCH};
 use crate::plan::s1::hybrid::exec;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
+use sift_abi::{HostMemCtx, HostSlot, HostSnap, PgList, PgNode, handles};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc_par_derive::CColView;
 pub use sift_pg_agg_exec::abi::spec::{CSiftAggFoldCol, CSiftHybridScan};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_bm25::eval_abi::CSiftPageMatch;
 use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValue};
+use sift_pg_sys::pg;
 pub use sift_plan_ir::hybrid_state_abi_types::{
     CSiftHybridStats, HC_CTID, HC_SCORE, HC_VAR, HybridCol, SIFT_HYB_HOST_TABLE, SIFT_HYB_OR, SIFT_NHYBE,
 };
@@ -371,7 +368,7 @@ impl HybridScanState {
 }
 
 #[derive(Copy, Clone, Debug)]
-pub struct HybShell(NonNull<PgNode>);
+pub struct HybShell<'pg>(PgRef<'pg, PgNode>);
 
 /// One BM25 iterator and its current page, from iter_begin until iter_end.
 #[derive(Debug)]
@@ -405,7 +402,7 @@ impl AggregatePages {
     }
 }
 
-impl HybShell {
+impl<'pg> HybShell<'pg> {
     pub(super) fn begin_pages(self, mode: u64) -> Result<(), SiftError> {
         let plan = self.with_state(|st| st.plan)?;
         let iter = NonNull::new(exec::iter_begin(&self, plan, mode)?.as_ptr())
@@ -449,15 +446,15 @@ impl HybShell {
     /// # Safety
     /// `io.subject` must identify a live PostgreSQL `HybShell` custom scan state for the duration of use.
     #[inline]
-    pub(super) unsafe fn from_callback(io: &crate::plan::s1::host::S1Io) -> Result<Self, SiftError> {
-        NonNull::new(crate::pg::node_ptr(io.subject))
+    pub(super) unsafe fn from_callback(io: &'pg crate::plan::s1::host::S1Io) -> Result<Self, SiftError> {
+        unsafe { PgRef::from_raw(crate::pg::node_ptr(io.subject)) }
             .map(Self)
             .ok_or_else(|| SiftError::invalid("sift: null hybrid shell"))
     }
 
     #[inline]
-    pub fn as_ptr(self) -> *mut PgNode {
-        self.0.as_ptr()
+    pub fn node(self) -> PgRef<'pg, PgNode> {
+        self.0
     }
 
     pub fn shell_fields(self) -> Result<[u64; 24], SiftError> {
@@ -603,7 +600,7 @@ pub fn hyb_or_taken_max(work_mem_kb: i64) -> usize {
     let bytes = (work_mem_kb.max(1) as u64) * 1024 / 4;
     (bytes / 16).clamp(1024, 1 << 24) as usize
 }
-pub fn hyb_start_or_tail(sh: HybShell, or_col_empty: bool, for_agg: bool) -> Result<(), SiftError> {
+pub fn hyb_start_or_tail(sh: HybShell<'_>, or_col_empty: bool, for_agg: bool) -> Result<(), SiftError> {
     if !or_col_empty {
         let _ = crate::plan::s1::hybrid::exec::scan_store_quals(sh, u64::from(for_agg))?;
     }

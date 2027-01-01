@@ -221,7 +221,7 @@ pub unsafe fn star_dense_row(d: &CSiftStarDim, k: i64) -> u32 {
 /* ---- Flat serialization (replaces src/agg/star/flat.c, 107 LOC) ---- */
 fn each_array<F>(d: &mut CSiftStarDim, mut f: F)
 where
-    F: FnMut(&mut *mut sift_abi::PgNode, u64),
+    F: FnMut(&mut usize, u64),
 {
     let sh = d.shape;
     let ncols = (sh.nkeys + sh.npay) as usize;
@@ -229,9 +229,9 @@ where
     let dcap = u64::from(d.dcap);
     macro_rules! visit_ptr {
         ($field:expr, $len:expr) => {{
-            let mut p = $field.cast();
+            let mut p = $field.expose_provenance();
             f(&mut p, $len);
-            $field = p.cast();
+            $field = core::ptr::with_exposed_provenance_mut(p);
         }};
     }
     for c in 0..ncols {
@@ -262,41 +262,46 @@ pub fn sift_star_dim_flat_bytes(d: &CSiftStarDim) -> u64 {
     let mut copy = *d;
     let mut at = maxalign(size_of::<CSiftStarDim>() as u64);
     each_array(&mut copy, |field, len| {
-        if !field.is_null() && len > 0 {
+        if *field != 0 && len > 0 {
             at += maxalign(len);
         }
     });
     at
 }
-pub unsafe fn sift_star_dim_flat_write(d: &CSiftStarDim, dst: *mut c_char) {
+pub unsafe fn sift_star_dim_flat_write(d: &CSiftStarDim, dst: &mut [core::mem::MaybeUninit<u8>]) {
+    let dst = dst.as_mut_ptr();
     unsafe {
         let head = &mut *dst.cast::<CSiftStarDim>();
         *head = *d;
         head.lazy = ptr::null_mut();
         let mut at = maxalign(size_of::<CSiftStarDim>() as u64);
         each_array(head, |field, len| {
-            if field.is_null() || len == 0 {
-                *field = ptr::null_mut();
+            if *field == 0 || len == 0 {
+                *field = 0;
                 return;
             }
             {
-                sift_pg_base::guard::copy_opt((*field).cast::<u8>(), dst.cast::<u8>().add(at as usize), len as usize);
+                sift_pg_base::guard::copy_opt(
+                    core::ptr::with_exposed_provenance::<u8>(*field),
+                    dst.cast::<u8>().add(at as usize),
+                    len as usize,
+                );
             }
-            *field = ((at as usize) as *mut u8).cast();
+            *field = at as usize;
             at += maxalign(len);
         });
     }
 }
-pub unsafe fn sift_star_dim_flat_map(d: *mut CSiftStarDim, src: *const c_char) {
+pub unsafe fn sift_star_dim_flat_map(out: &mut CSiftStarDim, src: &[core::mem::MaybeUninit<u8>]) {
+    let src = src.as_ptr();
     unsafe {
-        let out = &mut *d;
         *out = *src.cast::<CSiftStarDim>();
         out.lazy = ptr::null_mut();
         let base = src.cast::<u8>();
         each_array(out, |field, _len| {
-            if !field.is_null() {
-                let off = (*field) as usize;
-                *field = base.add(off).cast::<u8>() as *mut sift_abi::PgNode;
+            if *field != 0 {
+                let off = *field;
+                *field = base.add(off).expose_provenance();
             }
         });
         out.shared_matches = !out.matched.is_null();

@@ -141,7 +141,10 @@ fn exists_subplan<'a>(
     .then_some(sub)
 }
 fn phv_unwrap(root: *const HostPlannerInfo, c: *const PgNode) -> Result<*const PgNode, SiftError> {
-    Ok(placeholder_unwrap_impl(root.cast_mut().cast(), c.cast_mut())?)
+    Ok(unsafe {
+        placeholder_unwrap_impl(crate::pg::borrow_node(root.cast_mut()), crate::pg::borrow_node(c.cast_mut()))?
+    }
+    .as_ptr())
 }
 
 pub fn test_node(

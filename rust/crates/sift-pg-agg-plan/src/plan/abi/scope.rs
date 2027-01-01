@@ -1,6 +1,5 @@
 use crate::plan::scope::dim_compose::dimension_groups::CScopeTopkDim;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
 use sift_abi::{HostRel, HostSnap, PgList};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggCol, CSiftAggSpec};
@@ -593,37 +592,33 @@ pub struct CSiftScopeOpsPrefix {
     ),
     pub probe_members: *const (),
 }
-pub unsafe fn pg_regrow_array<T>(ptr: &mut *mut T, len: c_int, cap: &mut c_int, init_cap: c_int) {
-    if len == *cap {
-        let new_cap = if *cap == 0 { init_cap } else { *cap * 2 };
-        let bytes = (new_cap as usize) * core::mem::size_of::<T>();
-        let raw = unsafe {
-            let mut eb = sift_abi::SiftErrBuf::uninit_header();
-            if (*ptr).is_null() {
-                sift_pg_base::c::sift_host_alloc(
-                    core::ptr::null_mut(),
-                    core::ptr::null_mut(),
-                    bytes.max(1),
-                    0,
-                    false,
-                    eb.as_mut_ptr(),
-                )
-            } else {
-                sift_pg_base::c::sift_host_realloc((*ptr).cast(), core::ptr::null_mut(), bytes.max(1), eb.as_mut_ptr())
-            }
-        };
-        *ptr = raw.cast();
-        *cap = new_cap;
-    }
+pub(crate) trait ScopeArray<T> {
+    unsafe fn reserve_one(&mut self, len: c_int, cap: &mut c_int, initial: c_int) -> Result<(), SiftError>;
+    fn copy_mapped<S>(&mut self, memory: McxtRef<'_>, items: &[S], map: impl Fn(&S) -> T) -> Result<(), SiftError>
+    where
+        T: Copy;
 }
-pub fn pg_palloc_map<S, T: Copy>(items: &[S], f: impl Fn(&S) -> T) -> Result<*mut T, SiftError> {
-    if items.is_empty() {
-        return Ok(core::ptr::null_mut());
+impl<T> ScopeArray<T> for *mut T {
+    unsafe fn reserve_one(&mut self, len: c_int, cap: &mut c_int, initial: c_int) -> Result<(), SiftError> {
+        if len != *cap {
+            return Ok(());
+        }
+        let next = if *cap == 0 { initial } else { *cap * 2 };
+        *self = unsafe { sift_pg_base::pg::mem::grow_typed(*self, next as usize)? };
+        *cap = next;
+        Ok(())
     }
-    let made = items.iter().map(f).collect::<Vec<_>>();
-    // SAFETY: the caller frees the copy with the current memory.
-    let memory = unsafe { <McxtRef<'_>>::from_raw(ptr::null_mut()) };
-    Ok(memory.alloc_slice(&made)?.as_mut_ptr())
+    fn copy_mapped<S>(&mut self, memory: McxtRef<'_>, items: &[S], map: impl Fn(&S) -> T) -> Result<(), SiftError>
+    where
+        T: Copy,
+    {
+        *self = if items.is_empty() {
+            core::ptr::null_mut()
+        } else {
+            memory.alloc_slice(&items.iter().map(map).collect::<Vec<_>>())?.as_mut_ptr()
+        };
+        Ok(())
+    }
 }
 #[inline]
 pub const fn plain_agg_col(attno: i32, typid: u32, scale: i32) -> CSiftAggCol {

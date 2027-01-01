@@ -50,7 +50,8 @@ pub unsafe fn group_new_run<'pg>(
             budget = pg_gucs()?.value2;
         }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let g = pg_alloc_cx(cx.cast(), size_of::<CSiftAggGroup>(), align_of::<CSiftAggGroup>(), true)?
+        let g = pg_alloc_cx(memory, size_of::<CSiftAggGroup>(), align_of::<CSiftAggGroup>(), true)?
+            .into_raw()
             .cast::<CSiftAggGroup>();
         let gk = genkeys_new_res(memory, spec, false)?.as_ptr();
         let grp = &mut *g;

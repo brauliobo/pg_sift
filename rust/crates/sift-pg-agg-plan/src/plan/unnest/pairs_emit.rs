@@ -42,13 +42,13 @@ pub unsafe fn emit_arith_pairs_inner(em: &CSiftUnEmit, k: c_int, m: u32) -> Resu
         let ar = &opt_slice::<CSiftUnArith>(em.arith.cast(), spec.nderive as usize)[k as usize];
         let slot = (em.ncols + em.nel + k) as usize;
         let nslots = view.nslots();
-        let data = view.out_data(nslots)[slot];
-        let valid = view.out_valid(nslots)[slot];
+        let data = view.out_data(nslots)[slot].as_ptr().cast::<u8>();
+        let valid = view.out_valid(nslots)[slot].as_ptr().cast::<u64>();
         let out = view.out(nslots);
         let mut in_vecs = [ptr::null::<CSiftVec>(); SIFT_AGG_MAX_CASE + 1];
         let kconst = f64::from_bits(d.aux as u64);
         for c in 0..ar.nin as usize {
-            in_vecs[c] = out[ar.r#in[c] as usize].cast_const();
+            in_vecs[c] = out[ar.r#in[c] as usize].as_ptr().cast();
         }
         let n = ar.nin.max(0) as usize;
         sift_rs_un_emit_arith_pairs(
@@ -183,9 +183,9 @@ pub unsafe extern "C" fn sift_un_emit_cells(
             if used {
                 let s = em.ncols as usize + c;
                 gather_rows(
-                    out[s].cast::<core::mem::MaybeUninit<_>>().as_mut(),
-                    out_valid[s].cast::<[_; _]>().as_mut(),
-                    sift_pg_base::pg::borrow::PgRef::from_raw(out_data[s].cast()),
+                    out[s].as_ptr().as_mut(),
+                    out_valid[s].as_ptr().cast::<[_; _]>().as_mut(),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(out_data[s].as_ptr().cast()),
                     ev.add(c).as_ref(),
                     opt_slice(em.eidx, sift_pg_agg_exec::gather::gather_len(m)?),
                     m,

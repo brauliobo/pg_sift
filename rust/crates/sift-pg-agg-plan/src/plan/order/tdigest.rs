@@ -1,5 +1,5 @@
 use crate::c::sift_host_free;
-use crate::plan::common::host_regrow_in;
+use crate::plan::common::HostBuffer;
 use crate::plan::common::{c_slice, c_slice_mut};
 use core::mem::size_of;
 use core::ptr;
@@ -62,11 +62,11 @@ fn buf_limit(td: &SiftTDigest) -> u32 {
 }
 unsafe fn ensure_cents(td: &mut SiftTDigest, need: u32) -> Result<(), SiftError> {
     // SAFETY: caller guarantees `td.cxt` and `td.cents[..td.cap_cents]` are valid.
-    unsafe { host_regrow_in(td.cxt, &mut td.cents, td.ncents, &mut td.cap_cents, need, 64) }
+    unsafe { td.cents.reserve_in(td.cxt.as_ref(), td.ncents, &mut td.cap_cents, need, 64) }
 }
 unsafe fn ensure_buf(td: &mut SiftTDigest, need: u32) -> Result<(), SiftError> {
     // SAFETY: caller guarantees `td.cxt` and `td.buf[..td.cap_buf]` are valid.
-    unsafe { host_regrow_in(td.cxt, &mut td.buf, td.nbuf, &mut td.cap_buf, need, TDIGEST_BUF_MIN as u32) }
+    unsafe { td.buf.reserve_in(td.cxt.as_ref(), td.nbuf, &mut td.cap_buf, need, TDIGEST_BUF_MIN as u32) }
 }
 /// Raises at an entry point what a step below it could not do.
 macro_rules! or_raise {

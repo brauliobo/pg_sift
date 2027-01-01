@@ -2,7 +2,8 @@ use crate::hooks::{
     cachebudget_evict_sift_cache_limit_bytes as sift_cache_limit_bytes,
     cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, pg_children_iter, pg_fields,
 };
-use crate::plan::dim::cache::{SiftDimTry, cache_ptr, dimcache_journal_try, dimcache_unstable};
+use crate::plan::common::StoredHandle;
+use crate::plan::dim::cache::{SiftDimTry, dimcache_journal_try, dimcache_unstable};
 use crate::plan::dim::keyed::{KeyedExec, RsKeyedDim, shm_attach, shm_epochs};
 use crate::plan::dim::keyed_driver::CShmKeyedScopeKey;
 use crate::plan::dim::keyed_driver::run::{
@@ -20,6 +21,7 @@ use sift_host::SiftError;
 use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::PlanState;
 fn custom_type_walk(node: Option<NonNull<sift_abi::PgNode>>) -> Result<bool, SiftError> {
@@ -293,7 +295,7 @@ fn keyed_open_inner<'a>(ps: PgRef<'a, PlanState>, k: &mut RsKeyedDim<'a>) -> Res
     }
     let scratch = pg_mcxt_create(
         5,
-        unsafe { (cache_ptr(k.t.mcx)).cast::<sift_abi::HostMemCtx>().as_ref() },
+        unsafe { (k.t.mcx.borrow().as_ptr()).cast::<sift_abi::HostMemCtx>().as_ref() },
         c"sift keyed dimension tuple",
     )?
     .as_ptr();
@@ -381,7 +383,7 @@ pub(crate) unsafe fn dimcache_keyed_close(mut k_ptr: NonNull<RsKeyedDim<'_>>) ->
     // SAFETY: caller guarantees `k_ptr` is a live `RsKeyedDim` being closed.
     unsafe {
         let k = k_ptr.as_mut();
-        let mcx = cache_ptr(k.t.mcx);
+        let mcx = k.t.mcx.borrow().as_ptr();
         let exec = k.executor()?;
         crate::plan::host::pg::drop_slot(exec.hit_slot.as_ptr().cast())?;
         crate::plan::host::pg::drop_slot(exec.key_slot.as_ptr().cast())?;

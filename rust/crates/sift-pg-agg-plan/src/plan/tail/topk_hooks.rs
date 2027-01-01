@@ -229,7 +229,9 @@ pub fn topk_paths_impl(
             continue;
         }
         let cpriv = node_list(crate::pg::opt_abi(cp.custom_private()));
-        let Some(mut sp) = OwnedAggSpec::unpack(cpriv.get(0).cast())? else {
+        let Some(mut sp) =
+            OwnedAggSpec::unpack(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(cpriv.get(0).cast()) })?
+        else {
             continue;
         };
         let par_aware = ((p0[0] >> 16) & 1) != 0;
@@ -257,7 +259,7 @@ pub fn topk_paths_impl(
             set::path_keys(base, sort_pks.cast(), clamped.min(f64::from(k)).to_bits());
             let new_tc = tc + sift_agg_forced(0.0001 * rows_in);
             sift_pg_base::pg::planner::set_costs(base, f64::from_bits(p1[1]), new_tc);
-            let pk = host_spec::spec_pack_impl(sp.as_ptr())?;
+            let pk = host_spec::spec_pack_impl(&*sp)?;
             let priv_l = list_make3(pk, cpriv.get(1).cast(), cpriv.get(2).cast())?;
             set::custom_private(crate::pg::required_node(&top)?, priv_l);
             // SAFETY: only this batch owns the freshly copied path.
@@ -477,29 +479,24 @@ fn pg_hooks_ext(
     }
     Ok(out)
 }
-pub unsafe fn sift_agg_rows_count_of(q: *const sift_pg_sys::pg::Query) -> *mut sift_abi::PgList {
-    let q: *const PgNode = q.cast();
-    unsafe {
-        run_pg(ptr::null_mut::<PgNode>(), || rows_count_of_impl(borrow_node(q.cast_mut())).map(|p| p.node())).cast()
-    }
+pub unsafe fn sift_agg_rows_count_of(q: NodeOpt<'_>) -> NodeOpt<'_> {
+    unsafe { run_pg(None, || rows_count_of_impl(q)) }
 }
-pub unsafe fn sift_agg_topk_of(q: *const sift_pg_sys::pg::Query) -> u32 {
-    let q: *const PgNode = q.cast();
-    unsafe { run_pg(0, || topk_of_impl(borrow_node(q.cast_mut()))) }
+pub unsafe fn sift_agg_topk_of(q: NodeOpt<'_>) -> u32 {
+    unsafe { run_pg(0, || topk_of_impl(q)) }
 }
 pub unsafe extern "C" fn sift_agg_limit_of(q: *mut c_void) -> u32 {
     unsafe { run_pg(0, || limit_of_impl(PgRef::from_raw(q.cast()))) }
 }
 pub unsafe fn sift_agg_topk_items(
-    q: *const sift_pg_sys::pg::Query,
-    scan_tlist: *const sift_abi::PgList,
-    s: *mut CSiftAggSpec,
+    q: Option<PgRef<'_, sys::Query>>,
+    scan_tlist: sift_pg_base::pg::borrow::PgListRef<'_, sys::TargetEntry>,
+    s: &mut CSiftAggSpec,
 ) -> bool {
-    let q: *const PgNode = q.cast();
     unsafe {
         run_pg(false, || {
-            let sc = read::query_sort_clause(crate::pg::planner_node(&q.cast_mut())).cast::<c_void>();
-            order_items_impl(borrow_node(q.cast_mut()), borrow_node(sc), borrow_node(scan_tlist.cast_mut()), &mut *s)
+            let sc = read::query_sort_clause(q);
+            order_items_impl(crate::pg::opt_abi(q), borrow_node(sc), borrow_node(scan_tlist.as_ptr()), s)
         })
     }
 }

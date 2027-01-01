@@ -263,7 +263,9 @@ pub fn watched_snapshot() -> Result<*mut PgNode, SiftError> {
 }
 pub unsafe fn card_scope_rows(a: NodeOpt<'_>, keys: &[i64]) -> f64 {
     let mut exact = false;
-    unsafe { sift_card_scope_rows(a.as_ptr().cast(), keys.as_ptr().cast(), keys.len() as u32, &mut exact) }
+    unsafe {
+        sift_card_scope_rows(&*a.as_ptr().cast(), crate::guard::opt_slice(keys.as_ptr().cast(), keys.len()), &mut exact)
+    }
 }
 pub fn array_sort_keys(elem: u64, datum: u64) -> Result<sift_host::StackVec<i64, 64>, SiftError> {
     let array = pg::array_info(datum)?;

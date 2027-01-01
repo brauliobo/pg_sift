@@ -670,7 +670,7 @@ impl LatPlanHost for IleLatHost<'_> {
         let (mut roles, mut iv, mut po) = (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n));
         for k in 0..n {
             roles.push(expr_role_impl(self.sh, crate::pg::planner_node(&u.probe[k].cast_mut().cast()), false)?);
-            let is_v = node_tag(u.probe[k].cast()) == TAG_VAR;
+            let is_v = node_tag(crate::pg::planner_node(&u.probe[k].cast_mut().cast())) == TAG_VAR;
             iv.push(is_v);
             po.push(is_v || pgexpr_plan_ok(ptr::null_mut(), u.probe[k].cast())?);
         }

@@ -1,12 +1,10 @@
 use crate::plan::abi::ir::guard_or;
 use crate::plan::abi::star::SIFT_STAR_MAX_PAY;
 use core::ffi::{c_char, c_int};
-use core::ptr;
 use sift_abi::pg::INT8OID;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim, SIFT_AGG_MAX_FCOLS, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::McxtOps;
 use sift_planner::plan_tail::{
     DimKeyId, plan_date_shift_keys, plan_dim_wide_ref_slot, relkind_notnull_eligible, upsert_bounded_slot,
     upsert_dim_key_slot, upsert_unbinned_col_key,
@@ -37,16 +35,15 @@ pub unsafe fn place_date_shift_keys(
         return Ok(None);
     };
     // SAFETY: the caller keeps the current context for as long as the spec.
-    unsafe {
-        let planner = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
+    sift_pg_base::pg::mcxt::with_current(|planner| unsafe {
         if plan.append_base {
             spec.keys.push(planner, *base)?;
         }
         if let Some(shift) = shift.filter(|_| plan.append_shift) {
             spec.keys.push(planner, *shift)?;
         }
-    }
-    Ok(Some((plan.append_base, plan.append_shift)))
+        Ok(Some((plan.append_base, plan.append_shift)))
+    })
 }
 pub fn upsert_fcol_rs(sp: &mut CSiftAggSpec, c: &CSiftAggCol) -> c_int {
     if sp.nfcols < 0 || (sp.nfcols as usize) > SIFT_AGG_MAX_FCOLS {
@@ -74,7 +71,7 @@ fn commit_spec_key_slot(
     };
     if is_new {
         // SAFETY: the planner's context, current while it plans, outlives the spec.
-        unsafe { sp.keys.push(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), *c) }?;
+        sift_pg_base::pg::mcxt::with_current(|memory| unsafe { sp.keys.push(memory, *c) })?;
     }
     Ok(idx as i32)
 }

@@ -411,7 +411,8 @@ pub(crate) unsafe fn bind_cube(
                     let mut sd = find_cube_dim(&cd.dim_leaf[..ndims], &cd.dim_kind[..ndims], leaf, kind);
                     if sd < 0 && xd.mode == SAGG_J_RANGE_SMALL && xd.ftype[k] == DATEOID {
                         if !par.star.is_null() {
-                            let sdim = StarDimView::from_raw(sift_agg_star_dim_try(par.star.cast(), dim as c_int));
+                            let sdim =
+                                sift_agg_star_dim_try(par.star.cast(), dim as c_int).as_ref().map(StarDimView::new);
                             if !sdim.is_some_and(whole_months) {
                                 return Ok(-1);
                             }

@@ -80,7 +80,7 @@ pub fn snapshot_cost_params() -> SiftRsPbCostParams {
 }
 pub extern "C" fn sift_agg_cold_share(pages: f64) -> f64 {
     let p = snapshot_cost_params();
-    unsafe { sift_rs_agg_cold_share(pages, &raw const p) }
+    sift_rs_agg_cold_share(pages, &p)
 }
 pub unsafe extern "C" fn sift_agg_estimate_cost(
     in_ptr: *const SiftCostInputs,
@@ -185,7 +185,7 @@ pub(super) fn card_estimate_buf(sv: CardStatsView<'_>, cq: &mut CardQueryBuf<'_>
         has_uncovered_quals: false,
     };
     // SAFETY: `sv` is valid, `q` points into `cq`, and `out` is a valid mutable stack value.
-    unsafe { sift_rs_card_estimate(sv.as_ptr(), &raw const q, &raw mut out) };
+    unsafe { sift_rs_card_estimate(&*sv.as_ptr(), &q, &mut out) };
     Ok(out)
 }
 pub(super) fn card_sample_kept_buf(
@@ -196,7 +196,7 @@ pub(super) fn card_sample_kept_buf(
     card_ensure_query_cols(sv, &cq.preds[..cq.npreds], &[], -1)?;
     let q = cq.as_query();
     // SAFETY: `sv` is valid, `q` points into `cq`, and `kept` has `sv.n_sample()` entries.
-    unsafe { sift_rs_card_sample_kept(sv.as_ptr(), &q, kept.as_mut_ptr()) };
+    unsafe { sift_rs_card_sample_kept(&*sv.as_ptr(), &q, kept) };
     Ok(())
 }
 pub(crate) fn freg_create_rs(cx: McxtRef<'_>) -> Result<&mut SiftRsFilterReg, SiftError> {

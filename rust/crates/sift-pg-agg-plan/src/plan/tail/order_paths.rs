@@ -34,9 +34,9 @@ use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 
 fn unpack_orderable_spec(priv_list: u64) -> Result<Option<OwnedAggSpec>, SiftError> {
-    let Some(s) = OwnedAggSpec::unpack(
-        list_first(crate::pg::planner_list(&crate::pg::node_ptr(priv_list))).as_ptr().cast::<sift_abi::PgList>(),
-    )?
+    let Some(s) = OwnedAggSpec::unpack(crate::pg::planner_list(
+        &list_first(crate::pg::planner_list(&crate::pg::node_ptr(priv_list))).as_ptr().cast(),
+    ))?
     else {
         return Ok(None);
     };
@@ -171,36 +171,33 @@ fn make_ordered_copy<'pg>(
     // SAFETY: copy_custom allocated a distinct custom path.
     unsafe { PathCandidate::new(top) }
 }
-fn allocation<T>(items: &sift_pg_base::abi::counted::CountedArray<T>) -> *mut T {
-    if items.is_empty() { ptr::null_mut() } else { items.as_ptr().cast_mut() }
+fn allocation<T>(items: &[T]) -> Option<PgRef<'_, T>> {
+    items.first().and_then(|item| unsafe { PgRef::from_raw(ptr::from_ref(item)) })
 }
 #[derive(Debug)]
 pub struct OwnedAggSpec(core::ptr::NonNull<CSiftAggSpec>);
 impl OwnedAggSpec {
-    pub fn unpack(node: *const PgList) -> Result<Option<Self>, SiftError> {
-        let s: *mut CSiftAggSpec = host_spec::spec_unpack_impl(node, ptr::null_mut())?.cast();
+    pub fn unpack(node: sift_pg_base::pg::borrow::PgListRef<'_, sys::Node>) -> Result<Option<Self>, SiftError> {
+        let s: *mut CSiftAggSpec = host_spec::spec_unpack_impl(node.as_ptr().cast(), ptr::null_mut())?.cast();
         Ok(core::ptr::NonNull::new(s).map(Self))
-    }
-    pub fn as_ptr(&self) -> *const CSiftAggSpec {
-        self.0.as_ptr()
-    }
-    pub fn as_mut_ptr(&mut self) -> *mut CSiftAggSpec {
-        self.0.as_ptr()
     }
     pub fn free(self) -> Result<(), SiftError> {
         // SAFETY: `self.0` was allocated by `spec_unpack_impl` and is consumed here.
         let sp = unsafe { self.0.as_ref() };
         for p in [
-            allocation(&sp.parts).cast::<c_void>(),
-            allocation(&sp.part_atts).cast(),
-            allocation(&sp.keys).cast(),
-            allocation(&sp.calls).cast(),
-            allocation(&sp.sets).cast(),
-            allocation(&sp.funcs).cast(),
-            sp.out.cast::<c_void>(),
-            sp.ext.cast::<c_void>(),
-            self.0.as_ptr().cast::<c_void>(),
-        ] {
+            allocation(&sp.parts).map(|p| p.as_ptr().cast()),
+            allocation(&sp.part_atts).map(|p| p.as_ptr().cast()),
+            allocation(&sp.keys).map(|p| p.as_ptr().cast()),
+            allocation(&sp.calls).map(|p| p.as_ptr().cast()),
+            allocation(&sp.sets).map(|p| p.as_ptr().cast()),
+            allocation(&sp.funcs).map(|p| p.as_ptr().cast()),
+            Some(sp.out.cast::<c_void>()),
+            Some(sp.ext.cast::<c_void>()),
+            Some(self.0.as_ptr().cast::<c_void>()),
+        ]
+        .into_iter()
+        .flatten()
+        {
             if !p.is_null() {
                 let _ = crate::plan::host::pg::free(p.cast())?;
             }

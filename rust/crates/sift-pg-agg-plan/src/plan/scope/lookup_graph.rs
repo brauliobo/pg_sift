@@ -1,6 +1,6 @@
 use crate::guard::opt_slice_mut;
 use crate::pg::NodeOpt;
-use crate::plan::abi::scope::{CScopeLookupGroup, ScopePlan, pg_regrow_array};
+use crate::plan::abi::scope::{CScopeLookupGroup, ScopeArray, ScopePlan};
 use crate::plan::scope::dim_map::layout_dims_vec;
 use crate::plan::scope::lookup_map::{lookup_append_nulls, lookup_est_groups, lookup_rel_cost_rows, lookup_walk_outs};
 use crate::plan::scope::pg_leaf::{cost_snapshot, expr_eq, expr_type_mod_coll, lappend, list_len, u2p};
@@ -183,7 +183,7 @@ pub unsafe fn sift_rs_scope_lookup_register_out(
                 }
             }
             {
-                pg_regrow_array(&mut plan.spec.lookup_groups, plan.spec.nlookup_groups, &mut plan.cap_lookup_groups, 8);
+                plan.spec.lookup_groups.reserve_one(plan.spec.nlookup_groups, &mut plan.cap_lookup_groups, 8)?;
             }
             let ku = k as usize;
             let lks = opt_slice_mut(plan.spec.lookups, ku + 1);

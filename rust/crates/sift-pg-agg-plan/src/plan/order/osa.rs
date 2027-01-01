@@ -1,7 +1,7 @@
 use crate::c::sift_host_log;
 use crate::hooks::sift_cache_cx_bytes;
 use crate::plan::node::ca::{self, GenInfoOp};
-use crate::plan::node::{FLOAT8OID, pg_free, pg_mcxt_create, rs_void};
+use crate::plan::node::{FLOAT8OID, pg_mcxt_create, rs_void};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::acc::Acc;
@@ -113,10 +113,10 @@ pub fn agg_mode_new<'pg>(
     if !mode_type_countable(typid, collid, dc.flag2, sortop, tc.oid2, tc.oid3) {
         return Ok(None);
     }
-    let mcx = pg_mcxt_create(0, cx.as_ptr(), c"sift agg mode")?;
+    let mcx = pg_mcxt_create(0, Some(cx), c"sift agg mode")?.as_ptr();
     unsafe {
         let ss = ca::sort_support(cx, collid, sortop)?;
-        let meta = ModeMeta { cx: mcx, typid, typlen: tc.index0 as i16, typbyval: tc.flag2, order: ss.cast() };
+        let meta = ModeMeta { cx: mcx, typid, typlen: tc.index0 as i16, typbyval: tc.flag2, order: ss.as_ptr().cast() };
         let mode = RsAggMode { meta, tbl: ModeTable::new(mem_kb) };
         let owned = McxtRef::from_raw(mcx).own(mode)?;
         Ok(Some(owned))
@@ -222,7 +222,7 @@ pub(crate) fn osa_hold_impl(agen: &AggGen, ga: &AggGenAgg) -> Result<(), SiftErr
         if nsid == 0 {
             return Ok(());
         }
-        let ginfo = ca::gen_info(GenInfoOp::Gen(&*agen.cast()))?;
+        let ginfo = ca::gen_info(GenInfoOp::Gen(agen))?;
         let cx = pg_mcxt_create(
             0,
             (ginfo.arg1).cast::<sift_abi::HostMemCtx>().as_ref(),

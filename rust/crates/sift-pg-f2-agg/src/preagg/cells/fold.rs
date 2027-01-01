@@ -224,7 +224,12 @@ fn fold_star_stage(
         if mode == SAGG_J_RANGE_SMALL && nkeys == 1 && ctx.cd.dim_kind[key_dims[0] as usize] == SIFT_PDIM_DATE_MONTH {
             let d = key_dims[0];
             let sd = ctx.dims[dim_idx];
-            let Some(dim) = StarDimView::from_raw(sd.cast()).filter(|&dim| whole_months(dim)) else {
+            let Some(dim) = sd
+                .cast::<sift_pg_agg_abi::plan_star::CSiftStarDim>()
+                .as_ref()
+                .map(StarDimView::new)
+                .filter(|&dim| whole_months(dim))
+            else {
                 return Ok(());
             };
             for r in 0..nu {

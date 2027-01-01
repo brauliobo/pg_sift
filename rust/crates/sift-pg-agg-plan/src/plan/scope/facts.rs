@@ -27,6 +27,10 @@ pub fn compile_facts(
 ) -> Result<bool, SiftError> {
     let part = plan.leaf.filter(|_| plan.spec.is_table);
     let columns = part.map(|leaf| table_attnos(plan.root, leaf, plan.fact)).transpose()?.flatten();
+    let tab_att = match columns.as_deref() {
+        Some(attrs) => sift_pg_base::pg::mem::alloc_slice_current(attrs)?.cast_const(),
+        None => ptr::null(),
+    };
     let facts: *mut CAggPlan = pg_alloc_typed(1, false)?;
     // SAFETY: the new plan is in the memory of the planner, and only this function uses it.
     unsafe {
@@ -37,7 +41,7 @@ pub fn compile_facts(
             (*facts).out = out.as_ptr().cast();
             (*facts).relid = plan.spec.relid;
             (*facts).index = plan.index.map_or(ptr::null_mut(), |index| index.as_ptr().cast());
-            (*facts).tab_att = columns.map_or(ptr::null(), <[i16]>::as_ptr);
+            (*facts).tab_att = tab_att;
         };
         start();
         let irel = plan.base_relation()?.as_ptr();
@@ -72,7 +76,7 @@ pub fn compile_facts(
             let part = [CSiftAggPart { relid: plan.spec.relid, is_table: true }];
             let mut mapped = *spec;
             mapped.parts = sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(&part)?.into_raw();
-            let atts = columns.unwrap_or_default();
+            let atts = columns.as_deref().unwrap_or_default();
             mapped.part_atts = sift_pg_base::abi::counted::BorrowedCountedArray::from_slice(atts)?.into_raw();
             plan.scan_spec = *guard(|| crate::ile::host_spec::sift_agg_spec_of_source(&raw const mapped, 0))?.cast();
             plan.scan_spec.parts = CountedArray::default();

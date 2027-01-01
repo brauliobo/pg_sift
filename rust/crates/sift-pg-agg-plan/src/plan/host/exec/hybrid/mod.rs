@@ -98,10 +98,10 @@ pub(crate) struct HybridFields<'a> {
 unsafe extern "C" {
     fn sift_ap_hybrid_fields<'a>(shell: *mut u8) -> HybridFields<'a>;
 }
-impl crate::plan::hybrid::state::HybShell {
+impl crate::plan::hybrid::state::HybShell<'_> {
     pub(crate) fn fields(&self) -> HybridFields<'_> {
         // SAFETY: the shell keeps its embedded fields live through the borrow.
-        unsafe { sift_ap_hybrid_fields(self.as_ptr().cast()) }
+        unsafe { sift_ap_hybrid_fields(self.node().as_ptr().cast()) }
     }
 }
 impl ApStarExec {

@@ -10,8 +10,6 @@ pub use crate::plan::host::pg::{
 };
 use crate::plan::host::{inlines, pg};
 use crate::plan::node::datum::{datum_numeric_nan_res, native_datum_res, result_put_res, vec_datum_res};
-use crate::plan::pb::exports::join::sift_agg_step_open;
-use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::externs::{FreeExprContext, FunctionCall2Coll, TupleDescInitEntry, fmgr_info_cxt};
@@ -84,20 +82,7 @@ pub fn put_result(
         results
     };
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(context.cast()) };
-    result_put_res(typid as u32, vector.as_ptr().cast(), row as u16, value as usize)
-}
-pub fn open_step(state: NodeOpt<'_>, step: NodeOpt<'_>, spec: NodeOpt<'_>) -> Result<(), SiftError> {
-    let mut why: *const PgNode = ptr::null();
-    unsafe {
-        sift_agg_step_open(
-            state.as_ptr().cast(),
-            PgRef::from_raw(step.as_ptr().cast()),
-            1,
-            spec.as_ptr().cast(),
-            PgRef::from_raw((&raw mut why).cast()),
-        )
-    }?;
-    Ok(())
+    result_put_res(typid as u32, value as usize, vector.as_ptr().cast(), row as u16)
 }
 pub fn numeric_nan() -> Result<u64, SiftError> {
     Ok(datum_numeric_nan_res()? as u64)

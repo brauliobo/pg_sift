@@ -20,7 +20,7 @@ use sift_pg_sys::pg as pg_sys;
 use sift_pg_sys::pg::Const;
 /* ---- 2. Scope Dim-Set & EXPLAIN Show ---- */
 pub extern "C" fn sift_agg_scope_repair_reason(distinct: bool, minmax: bool, updated: bool) -> *const c_char {
-    sift_rs_scope_repair_reason(distinct, minmax, updated)
+    sift_rs_scope_repair_reason(distinct, minmax, updated).as_ptr()
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_show(
@@ -161,26 +161,26 @@ pub(crate) fn sift_agg_scope_show_scan(
     Ok(())
 }
 /* ---- 3. JSONB Array-Length Qual Shims ---- */
-pub(crate) fn json_length_qual(
+pub(crate) fn json_length_qual<'pg>(
     rel: &crate::plan::abi::rewrite::CSiftAggRel,
-    clause: Option<PgRef<'_, pg_sys::OpExpr>>,
-) -> Result<*mut PgNode, SiftError> {
+    clause: Option<PgRef<'pg, pg_sys::OpExpr>>,
+) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
     let mut out = ptr::null_mut();
     let Some(op) = clause else {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     };
     let Some(BinaryOperator { mut opno, left: mut l, right: mut r, .. }) = binary_operator(op) else {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     };
     if l.cast::<pg_sys::Const>().is_some() {
         core::mem::swap(&mut l, &mut r);
         opno = planner::get_commutator(opno)?;
     }
     let Some(rc) = (opno != 0).then(|| r.cast::<pg_sys::Const>()).flatten() else {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     };
     if rc.constisnull() {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let ctype = rc.consttype();
     let raw = match ctype {
@@ -189,7 +189,7 @@ pub(crate) fn json_length_qual(
     };
     let mut n_i32 = 0i32;
     if !sift_rs_json_len_int4_const(ctype, raw, &mut n_i32) {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let mut strat = planner::get_op_opfamily_strategy(opno, INTEGER_BTREE_FAM_OID)?;
     if strat == 0 {
@@ -201,14 +201,14 @@ pub(crate) fn json_length_qual(
         }
     }
     let Some(fe) = (strat != 0).then(|| l.cast::<pg_sys::FuncExpr>()).flatten() else {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     };
     let mut leaves = CSiftAggLeaves::default();
     if !bind_relation_leaves(rel, &mut leaves) {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     if fe.funcid() != F_JSONB_ARRAY_LENGTH {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let farg0 = fe.args().get(0).map_or(ptr::null_mut(), |n| n.as_ptr().cast());
     let (mut chain_p, mut att_i, mut found_v) = (ptr::null_mut(), 0, 0);
@@ -223,17 +223,17 @@ pub(crate) fn json_length_qual(
         )
     })?;
     if found_v == 0 {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let att = att_i as c_int;
     let leaf = unsafe { sift_agg_unnest_group_of((&raw const leaves), att, chain_p.cast()) };
     if leaf < 0 {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     planner::call_host(|e| unsafe {
         planner::sift_pg_plan_list_make5(&mut out, i64::from(att), i64::from(leaf), i64::from(strat), n_i32 as u64, e)
     })?;
-    Ok(out.cast())
+    Ok(unsafe { crate::pg::borrow_node(out) })
 }
 pub unsafe extern "C" fn sift_agg_json_array_length(
     payload: *const c_char,

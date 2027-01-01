@@ -8,7 +8,7 @@ use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostBufFile, HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
-use sift_pg_agg_plan::plan::common::host_regrow_in;
+use sift_pg_agg_plan::plan::common::HostBuffer;
 use sift_pg_agg_plan::plan::cost::model::{
     SiftCardEst, SiftCardMcv, SiftCardPartition, SiftCardPred, SiftCardQuery, SiftCardScopeRoot, SiftCardStatsView,
     SiftCardZone, SiftColCardStats, SiftCostInputs, SiftRsAggChooseWorkersArgs, SiftRsAggEstimateCostArgs,
@@ -299,7 +299,7 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
         };
         let mut ex = false;
         let skey = 7u64;
-        assert_eq!(sift_card_scope_rows(&sv, &skey, 1, &mut ex), 123.0);
+        assert_eq!(sift_card_scope_rows(&sv, &[skey], &mut ex), 123.0);
         assert!(ex);
 
         let pred = SiftCardPred {
@@ -333,12 +333,12 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
         sift_rs_card_estimate(&sv, &q, &mut est);
         assert!(est.est_rows > 500.0 && est.est_rows < 2000.0);
         let mut kept = [false; 1];
-        sift_rs_card_sample_kept(&sv, &q, kept.as_mut_ptr());
+        sift_rs_card_sample_kept(&sv, &q, &mut kept);
         assert!(kept[0]);
 
         let mut ivs =
             [SiftRsInterval { lo: 10, hi: 20 }, SiftRsInterval { lo: 1, hi: 11 }, SiftRsInterval { lo: 50, hi: 60 }];
-        assert_eq!(sift_rs_range_join_merge_intervals(ivs.as_mut_ptr(), 3), 2);
+        assert_eq!(sift_rs_range_join_merge_intervals(&mut ivs), 2);
         let nr = [1000u16];
         assert!(
             sift_rs_range_join_sample_share(
@@ -461,11 +461,11 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
 
 #[test]
 fn a_buffer_that_cannot_grow_is_an_error() {
-    let (mut buf, mut cap) = (ptr::null_mut::<f64>(), 0u32);
+    let (mut buf, mut cap) = (core::ptr::null_mut::<f64>(), 0u32);
     OUT_OF_MEMORY.set(true);
-    let failed = unsafe { host_regrow_in(ptr::null_mut(), &mut buf, 0, &mut cap, 8, 64) };
+    let failed = unsafe { buf.reserve_in(None, 0, &mut cap, 8, 64) };
     OUT_OF_MEMORY.set(false);
     assert!(failed.is_err() && buf.is_null() && cap == 0);
-    unsafe { host_regrow_in(ptr::null_mut(), &mut buf, 0, &mut cap, 8, 64) }.unwrap();
+    unsafe { buf.reserve_in(None, 0, &mut cap, 8, 64) }.unwrap();
     assert!(!buf.is_null() && cap >= 8);
 }

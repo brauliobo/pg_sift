@@ -123,7 +123,7 @@ unsafe fn gate_node(p: &CAggPlan, n: NodeOpt<'_>) -> Result<(GateKind, *mut PgNo
     // SAFETY: `p.root` and `ni.ptrs` are valid PG planner nodes.
     unsafe {
         if ni.tag == TAG_CASEEXPR {
-            let lateral = sift_agg_is_lateral_arm_case(p.root.cast(), n.as_ptr().cast())?;
+            let lateral = sift_agg_is_lateral_arm_case(crate::pg::opt_abi(p.inputs().planner), crate::pg::opt_abi(n))?;
             let mut kids = ptr::null_mut();
             if !lateral {
                 kids = lappend(kids, ni.ptrs[0].cast())?;
@@ -197,7 +197,9 @@ fn resolve_placeholders(p: &mut CAggPlan, n: NodeOpt<'_>) -> Result<*mut PgNode,
     if !unwrapped {
         return Ok(n.as_ptr());
     }
-    Ok(node_ptr(below_join_strip_mut(node_ptr(values))?))
+    Ok(sift_pg_base::pg::borrow::PgRefOpt::as_ptr(below_join_strip_mut(unsafe {
+        crate::pg::borrow_node(node_ptr(values))
+    })?))
 }
 
 unsafe fn item_of(

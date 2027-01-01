@@ -178,7 +178,7 @@ pub(crate) fn exact_bounded(node: NodeOpt<'_>, other: NodeOpt<'_>, third: NodeOp
     }?)
 }
 pub(crate) fn quiet_subplan(node: NodeOpt<'_>, other: NodeOpt<'_>) -> Result<u64, SiftError> {
-    subplan_is_quiet(node.cast(), other.cast()).map(u64::from)
+    subplan_is_quiet(node, other).map(u64::from)
 }
 pub(crate) fn having_safe(node: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(unsafe { sift_gset_having_safe(node) }.map(u64::from)?)
@@ -191,7 +191,7 @@ pub(crate) fn sublinks(node: NodeOpt<'_>, other: u64) -> Result<Vec<NodeOpt<'_>>
     Ok(unsafe { PgListRef::from_raw(links.cast()) }.iter().collect())
 }
 pub(crate) fn placeholder_below(node: NodeOpt<'_>) -> Result<u64, SiftError> {
-    Ok(u64::from(rows_out::ph_below_join(node.node())))
+    Ok(u64::from(rows_out::ph_below_join(node)))
 }
 pub(crate) fn pgexpr_exec(node: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::expr::compile::pgexpr_exec_ptr(node.cast())?))

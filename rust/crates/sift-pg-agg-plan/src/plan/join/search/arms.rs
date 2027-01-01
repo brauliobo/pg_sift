@@ -45,7 +45,7 @@ struct CoveredArms<'a> {
 impl CoveredArms<'_> {
     fn covers(&self, case: Case<'_>) -> Found {
         let root = self.root;
-        if !sift_agg_is_lateral_arm_case(root.as_ptr().cast(), case.as_ptr().cast())?
+        if !sift_agg_is_lateral_arm_case(crate::pg::opt_abi(Some(root)), crate::pg::opt_abi(Some(case)))?
             || case.args().is_empty()
             || case.args().len() != self.filter.args().len()
         {
@@ -99,7 +99,7 @@ pub(super) fn post_join_safe(plan: &CAggPlan, sh: &CSiftAggJoinShape) -> Found {
         return Ok(false);
     };
     let root = plan.inputs().planner.ok_or_else(|| SiftError::invariant("missing join planner"))?;
-    if !sift_agg_is_lateral_arm_case(root.as_ptr().cast(), filter.as_ptr().cast())? {
+    if !sift_agg_is_lateral_arm_case(crate::pg::opt_abi(Some(root)), crate::pg::opt_abi(Some(filter)))? {
         return Ok(false);
     }
     let Some(query) = root.parse() else { return Ok(false) };

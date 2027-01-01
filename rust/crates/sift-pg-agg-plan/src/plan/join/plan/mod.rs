@@ -409,10 +409,16 @@ fn place_key(
     let ir = shape_ir_basic(sh)?;
     let r0 = join_host::structs::restriction(planner_node(&ri), 0)?;
     let r1 = join_host::structs::restriction_relids(planner_node(&ri), 0)?;
-    let stripped = crate::pg::node_ptr(crate::plan::tail::rows_out::below_join_strip_mut(crate::pg::node_ptr(arg))?);
+    let stripped =
+        sift_pg_base::pg::borrow::PgRefOpt::as_ptr(crate::plan::tail::rows_out::below_join_strip_mut(unsafe {
+            crate::pg::borrow_node(crate::pg::node_ptr(arg))
+        })?);
     let col = crate::plan::bridge::ast_helpers::plain_var_impl(stripped);
     let probe = if !col.is_null() { col } else { stripped };
-    let other_s = crate::pg::node_ptr(crate::plan::tail::rows_out::below_join_strip_mut(crate::pg::node_ptr(other))?);
+    let other_s =
+        sift_pg_base::pg::borrow::PgRefOpt::as_ptr(crate::plan::tail::rows_out::below_join_strip_mut(unsafe {
+            crate::pg::borrow_node(crate::pg::node_ptr(other))
+        })?);
     let (req, cl, ou, other_r) = unsafe {
         (
             bms_relmask(PgSet::from_raw(crate::pg::node_ptr(r0[3]).cast())),

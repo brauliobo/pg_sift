@@ -368,8 +368,8 @@ impl CSiftAggCompileSnap {
         s.nfilters = p.spec.nfilters;
         // SAFETY: `freg` is null or the plan's live filter registry.
         s.nfreg = sift_rs_freg_count(unsafe { p.freg.as_ref() });
-        s.npgexpr = len(p.spec.pgexpr.cast());
-        s.njmembers = len(p.spec.jmembers.cast());
+        s.npgexpr = pg_fields::length(p.spec.pgexpr.cast()) as i32;
+        s.njmembers = pg_fields::length(p.spec.jmembers.cast()) as i32;
         s.jexpr_last_order = p.jexpr_last_order;
         s.jexpr_unordered = p.jexpr_unordered;
         s.heap_rows = p.heap_rows;
@@ -396,8 +396,8 @@ impl CSiftAggCompileSnap {
         p.spec.filter = pg::truncate(p.spec.filter.cast(), i64::from(self.nfilters))?.cast();
         // SAFETY: `freg` is null or the plan's live filter registry.
         sift_rs_freg_truncate(unsafe { p.freg.as_mut() }, self.nfreg);
-        p.spec.pgexpr = shorten(p.spec.pgexpr, self.npgexpr)?;
-        p.spec.jmembers = shorten(p.spec.jmembers, self.njmembers)?;
+        p.spec.pgexpr = pg::truncate(p.spec.pgexpr.cast(), i64::from(self.npgexpr))?.cast();
+        p.spec.jmembers = pg::truncate(p.spec.jmembers.cast(), i64::from(self.njmembers))?.cast();
         p.spec.nderive = self.nderive;
         p.spec.nfcols = self.nfcols;
         p.spec.nfilters = self.nfilters;

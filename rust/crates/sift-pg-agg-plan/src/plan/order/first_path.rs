@@ -3,7 +3,7 @@ use crate::hooks::pg_fields;
 use crate::pg::NodeOpt;
 use crate::plan::host::pg::{PathCandidate, RelationPaths};
 use crate::plan::node::ca::{self, Request};
-use crate::plan::node::{pg_gucs, pg_lappend, pg_lappend_int, pg_list_nth, rs_void, snapshot};
+use crate::plan::node::{pg_gucs, pg_list_nth, rs_void, snapshot};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
@@ -116,43 +116,40 @@ fn first_keys(
 }
 fn keys_pack<'pg>(root: PgRef<'pg, PlannerInfo>, k: &CSiftAggFirstKeys) -> Result<PgIntList<'pg>, SiftError> {
     use sift_pg_base::pg::{McxtOps, McxtRef};
-    unsafe { McxtRef::from_raw(root.planner_cxt().cast()) }.switch(|| {
-        let mut l = ptr::null_mut();
-        let mut push = |vals: &[i32]| -> Result<(), SiftError> {
-            for &v in vals {
-                l = pg_lappend_int(l, v)?.cast();
-            }
-            Ok(())
-        };
-        push(&[k.nkey, k.nord])?;
-        for i in 0..(k.nkey as usize) {
-            push(&[
-                i32::from(k.key_att[i]),
-                k.key_eqop[i] as i32,
-                k.key_coll[i] as i32,
-                k.key_sortop[i] as i32,
-                i32::from(k.key_nulls_first[i]),
-            ])?;
-        }
-        for i in 0..(k.nord as usize) {
-            push(&[
-                i32::from(k.ord_att[i]),
-                k.ord_sortop[i] as i32,
-                k.ord_coll[i] as i32,
-                i32::from(k.ord_nulls_first[i]),
-            ])?;
-        }
-        push(&[k.nsort])?;
-        for i in 0..(k.nsort as usize) {
-            push(&[
-                i32::from(k.sort_att[i]),
-                k.sort_op[i] as i32,
-                k.sort_coll[i] as i32,
-                i32::from(k.sort_nulls_first[i]),
-            ])?;
-        }
-        Ok(unsafe { PgIntList::from_raw(l.cast()) })
-    })
+    let memory = unsafe { McxtRef::from_raw(root.planner_cxt().cast()) };
+    let mut l = PgListBuf::<i32>::new_in(memory);
+    let mut push = |vals: &[i32]| -> Result<(), SiftError> {
+        l.extend(vals)?;
+        Ok(())
+    };
+    push(&[k.nkey, k.nord])?;
+    for i in 0..(k.nkey as usize) {
+        push(&[
+            i32::from(k.key_att[i]),
+            k.key_eqop[i] as i32,
+            k.key_coll[i] as i32,
+            k.key_sortop[i] as i32,
+            i32::from(k.key_nulls_first[i]),
+        ])?;
+    }
+    for i in 0..(k.nord as usize) {
+        push(&[
+            i32::from(k.ord_att[i]),
+            k.ord_sortop[i] as i32,
+            k.ord_coll[i] as i32,
+            i32::from(k.ord_nulls_first[i]),
+        ])?;
+    }
+    push(&[k.nsort])?;
+    for i in 0..(k.nsort as usize) {
+        push(&[
+            i32::from(k.sort_att[i]),
+            k.sort_op[i] as i32,
+            k.sort_coll[i] as i32,
+            i32::from(k.sort_nulls_first[i]),
+        ])?;
+    }
+    Ok(l.into_list())
 }
 pub fn keys_unpack(l: PgIntList<'_>) -> Result<CSiftAggFirstKeys, SiftError> {
     let mut at = 0usize;
@@ -191,8 +188,10 @@ pub(crate) fn distinct_on_res(p: NodeOpt<'_>) -> Result<Option<DistinctOn>, Sift
         return Ok(None);
     }
     Ok(Some(DistinctOn {
-        input: pg_list_nth(plan.chain_or_operators.cast(), 0)?,
-        first: keys_unpack(unsafe { PgIntList::from_raw(pg_list_nth(plan.secondary.cast(), 0)?.cast()) })?,
+        input: pg_list_nth(crate::pg::planner_list(&plan.chain_or_operators.cast()), 0)?.as_ptr().cast(),
+        first: keys_unpack(unsafe {
+            PgIntList::from_raw(pg_list_nth(crate::pg::planner_list(&plan.secondary.cast()), 0)?.as_ptr().cast())
+        })?,
         unique: None,
     }))
 }

@@ -342,7 +342,7 @@ fn derived_qual<'pg>(ap: &mut CAggPlan, e: NodeOpt<'pg>) -> Result<NodeOpt<'pg>,
     set::boolean_test(crate::pg::required_node(&bt)?, 0);
     Ok(unsafe { borrow_node(bt) })
 }
-fn run_filter_pt(entry: u32, ap: &mut CAggPlan, clause: u64) -> Result<*mut PgNode, SiftError> {
+fn run_filter_pt<'pg>(entry: u32, ap: &'pg mut CAggPlan, clause: u64) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
     let ap_cell = core::cell::RefCell::new(ap);
     let snap_cell = core::cell::RefCell::new(<CSiftAggCompileSnap as sift_pg_base::zero::FromZeros>::new_zeroed());
     let _ext = PtRestHost::bind(|_op, a, b, _c, d, _u, _i| {
@@ -405,9 +405,9 @@ fn run_filter_pt(entry: u32, ap: &mut CAggPlan, clause: u64) -> Result<*mut PgNo
     let host = PtRestHost::new(&_ext);
     let mut out = [0u64; 2];
     run_plan_tail_entry(entry, &host, &[clause], &mut out)?;
-    Ok(crate::pg::node_ptr(out[0]))
+    Ok(unsafe { crate::pg::borrow_node(crate::pg::node_ptr(out[0])) })
 }
-pub fn tests_bool_qual_impl(ap: &mut CAggPlan, clause: u64) -> Result<*mut PgNode, SiftError> {
+pub fn tests_bool_qual_impl<'pg>(ap: &'pg mut CAggPlan, clause: u64) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
     run_filter_pt(18, ap, clause)
 }
 pub fn compile_filter_impl(ap: &mut CAggPlan, mut filter: u64) -> Result<Option<i32>, SiftError> {
@@ -419,7 +419,7 @@ pub fn compile_filter_impl(ap: &mut CAggPlan, mut filter: u64) -> Result<Option<
     let snap = CSiftAggCompileSnap::take(ap);
     let orig = filter;
     filter = cols_api::plan_json_vars_or_test_rs(ptr::from_mut(ap).cast(), orig, false, true)?;
-    let mut quals = run_filter_pt(19, ap, filter)?;
+    let mut quals = run_filter_pt(19, ap, filter)?.as_ptr();
     let mut reg_res = if !quals.is_null() {
         crate::plan::host::pg::register_qual(ptr::from_mut(ap).cast(), quals)?
     } else {
@@ -565,10 +565,10 @@ fn prednorm_ext(op: u32, a: u64, b: u64, c: u64, _d: i32, in_u64: &[u64], _i: &[
     }
     Ok(out)
 }
-pub fn implied_qual_impl(root: *mut PgNode, clause: u64) -> Result<u64, SiftError> {
+pub fn implied_qual_impl(root: NodeOpt<'_>, clause: u64) -> Result<u64, SiftError> {
     let host = PtRestHost::new(&prednorm_ext);
     let mut out = [0u64; 2];
-    run_plan_tail_entry(11, &host, &[(root) as usize as u64, clause], &mut out)?;
+    run_plan_tail_entry(11, &host, &[u64_p(root.as_ptr()), clause], &mut out)?;
     Ok(out[0])
 }
 fn build_key_filter_rs(
@@ -791,11 +791,11 @@ pub fn sift_agg_mark_join_unnest(q: NodeOpt<'_>, apply: bool) -> Result<bool, Si
     let catalog = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
     run_mark_join_unnest(&mut PgCteHost::default(), &catalog, q, apply)
 }
-pub fn sift_agg_distinct_tests(d: *const c_void) -> Result<*mut c_void, sift_host::SiftError> {
+pub fn sift_agg_distinct_tests(d: NodeOpt<'_>) -> Result<NodeOpt<'_>, sift_host::SiftError> {
     let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
     let mut out = [0u64; 2];
-    run_plan_tail_entry(12, &host, &[(d.cast_mut()) as usize as u64], &mut out)?;
-    Ok(crate::pg::node_ptr(out[0]).cast())
+    run_plan_tail_entry(12, &host, &[u64_p(d.as_ptr())], &mut out)?;
+    Ok(unsafe { borrow_node(crate::pg::node_ptr(out[0])) })
 }
 pub unsafe fn sift_agg_normalize_or_membership(query: PgRef<'_, PgNode>) {
     if !crate::plan::bridge::ast_helpers::sift_agg_query_has_or(query) {

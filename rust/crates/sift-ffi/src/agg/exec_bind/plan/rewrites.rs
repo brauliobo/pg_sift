@@ -1,6 +1,6 @@
 use sift_pg_agg_exec::host::PlanRewritesHooks;
 #[cfg(feature = "host-pg")]
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 
 pub const PLAN_REWRITES: PlanRewritesHooks = {
     #[cfg(not(feature = "host-pg"))]
@@ -27,6 +27,7 @@ pub const PLAN_REWRITES: PlanRewritesHooks = {
                     PgRef::from_raw(a4.cast()),
                     a5,
                 )
+                .as_ptr()
                 .cast()
             },
             sift_agg_price_distinct_sorts: |a0, a1| {

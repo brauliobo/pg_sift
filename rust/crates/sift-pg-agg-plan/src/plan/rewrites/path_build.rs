@@ -14,7 +14,7 @@ use crate::plan::host::rewrite::{catalog, set};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRelOptInfo, PgList, PgNode};
-use sift_pg_base::pg::borrow::PgRefOpt as _;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg as sys;
 
@@ -237,26 +237,26 @@ fn renumber_aggs_walk(n: Option<PgRef<'_, sys::Node>>, seen: &mut Vec<PgRef<'_, 
     Ok(())
 }
 
-pub fn postgres_path_for(
-    root: Option<PgRef<'_, sys::PlannerInfo>>,
-    input_rel: Option<PgRef<'_, sys::RelOptInfo>>,
-    out_rel: Option<PgRef<'_, sys::RelOptInfo>>,
-    target: Option<PgRef<'_, sys::PathTarget>>,
-    having: Option<PgRef<'_, sys::Node>>,
+pub fn postgres_path_for<'pg>(
+    root: Option<PgRef<'pg, sys::PlannerInfo>>,
+    input_rel: Option<PgRef<'pg, sys::RelOptInfo>>,
+    out_rel: Option<PgRef<'pg, sys::RelOptInfo>>,
+    target: Option<PgRef<'pg, sys::PathTarget>>,
+    having: Option<PgRef<'pg, sys::Node>>,
     groups: f64,
     serial_only: bool,
-) -> Result<*mut PgNode, SiftError> {
+) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
     let p0 = nodes::planner(root);
     let p4 = nodes::planner_global(root);
     let q1 = nodes::grouping(root.and_then(|r| r.parse()));
-    let cheapest = super::node_ptr(input_rel.and_then(|rel| rel.cheapest_total_path()));
+    let cheapest = input_rel.and_then(|rel| rel.cheapest_total_path()).as_ptr().cast::<sift_abi::PgNode>();
     let lists = input_rel.map(RelationPaths::new);
     let paths = lists.as_ref().map_or(0, |rel| crate::pg::p2u(rel.paths().as_ptr()));
-    let root = super::node_ptr(root);
-    let input_rel = super::node_ptr(input_rel);
-    let out_rel = super::node_ptr(out_rel);
-    let target = super::node_ptr(target);
-    let having = super::node_ptr(having);
+    let root = root.as_ptr().cast::<sift_abi::PgNode>();
+    let input_rel = input_rel.as_ptr().cast::<sift_abi::PgNode>();
+    let out_rel = out_rel.as_ptr().cast::<sift_abi::PgNode>();
+    let target = target.as_ptr().cast::<sift_abi::PgNode>();
+    let having = having.as_ptr().cast::<sift_abi::PgNode>();
 
     let hashed = p0[2] != 0 && (p4[0] >> 32) as i32 == 0 && catalog::group_hashable(crate::pg::node_ptr(p0[2]))? != 0;
     let strategy = if hashed {
@@ -281,7 +281,7 @@ pub fn postgres_path_for(
             u64::from(serial_only),
         ];
         run_plan_tail_entry(33, &host, &args, &mut res)?;
-        return Ok(crate::pg::node_ptr(res[0]));
+        return Ok(unsafe { crate::pg::borrow_node(crate::pg::node_ptr(res[0])) });
     }
     let mut in_p = if serial_only {
         let host = PtRestHost::new(&path_build_ext);
@@ -292,7 +292,7 @@ pub fn postgres_path_for(
         cheapest
     };
     if in_p.is_null() {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let agg_target = catalog::copy_target(target)?;
     let agg_having = crate::pg::node_ptr(copy_object(having)?);
@@ -314,32 +314,34 @@ pub fn postgres_path_for(
     }
     let _ = crate::plan::host::pg::cost_target(root, agg_target)?;
     Ok(unsafe {
-        catalog::aggregate_path(
-            PgRef::from_raw(root),
-            PgRef::from_raw(out_rel),
-            PgRef::from_raw(in_p),
-            PgRef::from_raw(agg_target),
-            u64::from(strategy),
-            PgRef::from_raw(crate::pg::node_ptr(p0[2])),
-            PgRef::from_raw(agg_having),
-            groups.to_bits(),
-        )
-    }?)
+        crate::pg::borrow_node({
+            catalog::aggregate_path(
+                PgRef::from_raw(root),
+                PgRef::from_raw(out_rel),
+                PgRef::from_raw(in_p),
+                PgRef::from_raw(agg_target),
+                u64::from(strategy),
+                PgRef::from_raw(crate::pg::node_ptr(p0[2])),
+                PgRef::from_raw(agg_having),
+                groups.to_bits(),
+            )
+        }?)
+    })
 }
 
-pub fn postgres_join_path_impl(ap: &CAggPlan) -> Result<*mut PgNode, SiftError> {
+pub fn postgres_join_path_impl<'pg>(ap: &'pg CAggPlan) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
     let inputs = ap.inputs();
-    let (Some(planner), Some(output)) = (inputs.planner, inputs.output) else { return Ok(ptr::null_mut()) };
+    let (Some(planner), Some(output)) = (inputs.planner, inputs.output) else { return Ok(None) };
     let root = planner.as_ptr().cast::<c_void>();
     if planner.tuple_fraction() != 0.0
         || planner.parse().is_some_and(|q| q.limit_count().is_some() || q.limit_offset().is_some())
         || unsafe { sift_pg_base::pg::pg_try_call(|| sift_cte_join_needs_deferred_fence(root.cast())) }? as u64 != 0
     {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let source = RelationPaths::new(output);
     let Some(path) = source.cheapest_matching(|path| Ok(!join_has_custom_path(path)?))? else {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     };
     let best = path.as_ptr().cast::<PgNode>();
     let bpks = path.pathkeys().as_ptr();
@@ -347,16 +349,16 @@ pub fn postgres_join_path_impl(ap: &CAggPlan) -> Result<*mut PgNode, SiftError> 
         || crate::plan::host::pg::pathkeys_contained(planner.distinct_pathkeys().as_ptr().cast(), bpks.cast())? == 0
         || crate::plan::host::pg::pathkeys_contained(planner.window_pathkeys().as_ptr().cast(), bpks.cast())? == 0
     {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let k = match tag_of(crate::pg::planner_node(&best.cast())) {
         TAG_AGG_PATH => 27,
         TAG_GROUP_PATH => 28,
         TAG_GSETS_PATH => 29,
         TAG_PROJ_PATH => 30,
-        _ => return Ok(ptr::null_mut()),
+        _ => return Ok(None),
     };
-    Ok(crate::plan::host::pg::make_or_copy(k, best.cast())?)
+    Ok(unsafe { crate::pg::borrow_node(crate::plan::host::pg::make_or_copy(k, best.cast())?) })
 }
 
 pub fn price_distinct_sorts_impl(
@@ -364,7 +366,7 @@ pub fn price_distinct_sorts_impl(
     out_rel: Option<PgRef<'_, sys::RelOptInfo>>,
 ) -> Result<(), SiftError> {
     let ordered = root.map_or(0, |r| r.num_ordered_aggs());
-    let root = super::node_ptr(root);
+    let root = root.as_ptr().cast::<sift_abi::PgNode>();
     let lists = out_rel.map(RelationPaths::new);
 
     if ordered == 0 {
@@ -586,20 +588,20 @@ pub unsafe extern "C" fn sift_agg_postgres_path(
                 groups,
                 false,
             ))
-            .map(|p| p.cast())
+            .map(|p| p.as_ptr().cast())
         })
     }
 }
 
-pub unsafe fn sift_agg_postgres_serial_path(
-    root: Option<PgRef<'_, sys::PlannerInfo>>,
-    input_rel: Option<PgRef<'_, sys::RelOptInfo>>,
-    out: Option<PgRef<'_, sys::RelOptInfo>>,
-    target: Option<PgRef<'_, sys::PathTarget>>,
-    having: Option<PgRef<'_, sys::Node>>,
+pub unsafe fn sift_agg_postgres_serial_path<'pg>(
+    root: Option<PgRef<'pg, sys::PlannerInfo>>,
+    input_rel: Option<PgRef<'pg, sys::RelOptInfo>>,
+    out: Option<PgRef<'pg, sys::RelOptInfo>>,
+    target: Option<PgRef<'pg, sys::PathTarget>>,
+    having: Option<PgRef<'pg, sys::Node>>,
     groups: f64,
-) -> *mut PgNode {
-    unsafe { run_pg(ptr::null_mut(), || postgres_path_for(root, input_rel, out, target, having, groups, true)) }
+) -> crate::pg::NodeOpt<'pg> {
+    unsafe { run_pg(None, || postgres_path_for(root, input_rel, out, target, having, groups, true)) }
 }
 pub unsafe fn sift_agg_price_distinct_sorts(
     root: Option<PgRef<'_, sys::PlannerInfo>>,

@@ -82,6 +82,6 @@ pub fn compile_dim_set(plan: &mut ScopePlan<'_>, test: PgRef<'_, ScalarArrayOpEx
             funcid,
             collid,
         },
-    );
+    )?;
     Ok(true)
 }

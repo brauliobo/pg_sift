@@ -1,8 +1,8 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::pg::{NodeOpt, opt_abi};
 use crate::plan::abi::scope::{
-    CScopeDimJoin, CScopeLookupJoin, CScopeSpec, CSiftScopeOpsPrefix, CSiftScopeSemi, LookupRelation, ScopePlan,
-    pg_regrow_array,
+    CScopeDimJoin, CScopeLookupJoin, CScopeSpec, CSiftScopeOpsPrefix, CSiftScopeSemi, LookupRelation, ScopeArray,
+    ScopePlan,
 };
 use crate::plan::consts::AGG_REFUSE_SCOPE;
 use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;
@@ -49,7 +49,7 @@ pub unsafe fn sift_rs_scope_plan_add_col(
         }
         tail::target_list_add(&mut plan.scan_tlist, copy_obj((e.as_ptr()) as usize as u64)?)?;
         {
-            pg_regrow_array(&mut plan.spec.col, plan.spec.ncols, &mut plan.cap_cols, 16);
+            plan.spec.col.reserve_one(plan.spec.ncols, &mut plan.cap_cols, 16)?;
             let idx = plan.spec.ncols as usize;
             opt_slice_mut(plan.spec.col, idx + 1)[idx] = what;
         }

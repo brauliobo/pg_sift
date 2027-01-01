@@ -251,7 +251,8 @@ pub unsafe fn lazy_shared_bind(
             }
         });
         if !found {
-            sift_pg_base::pg::McxtRef::from_raw(qcx.as_ptr().cast()).on_reset(lazy_shared_reg_gone, estate.as_ptr().cast())?;
+            sift_pg_base::pg::McxtRef::from_raw(qcx.as_ptr().cast())
+                .on_reset(lazy_shared_reg_gone, estate.as_ptr().cast())?;
         }
         let (mut chosen, mut hit, mut pay_mask) = (0u64, false, 0u32);
         let mut pay_map = [0i8; STAR_MAX_PAY];
@@ -369,7 +370,7 @@ pub unsafe fn star_lazy_try(
             knat[k] = ((ki >> 8) & 1) != 0;
         }
         let sh = &*m1.2.as_ptr().cast::<CSiftStarShape>();
-        let skip_unsafe = crate::plan::fuse::exec_safety::lookup_skip_unsafe(ps.as_ptr(), xd.probed, fact.as_ptr())?;
+        let skip_unsafe = crate::plan::fuse::exec_safety::lookup_skip_unsafe(ps, xd.probed, fact)?;
         if !lazy_try_eligible(
             xd.mode as u8,
             xd.null_safe,

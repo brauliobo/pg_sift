@@ -132,7 +132,7 @@ pub unsafe fn star_map_impl(r: &mut CSiftAggStarRun, src: &[core::mem::MaybeUnin
                 r.have[d] = is_dim;
                 r.shared[d] = is_dim;
                 if is_dim {
-                    sift_star_dim_flat_map(&mut r.dim[d], src[off as usize..].as_ptr().cast());
+                    sift_star_dim_flat_map(&mut r.dim[d], &src[off as usize..]);
                 }
             }
         }

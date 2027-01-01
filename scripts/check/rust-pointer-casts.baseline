@@ -88,7 +88,6 @@ rust/crates/sift-pg-agg-plan/src/plan/pb/backend/win_scope/scope_summary.rs	3
 rust/crates/sift-pg-agg-plan/src/plan/qual/clause.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/qual/contains.rs	3
 rust/crates/sift-pg-agg-plan/src/plan/qual/exports.rs	1
-rust/crates/sift-pg-agg-plan/src/plan/qual/filter.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/qual/index_quals.rs	16
 rust/crates/sift-pg-agg-plan/src/plan/qual/jsonb/eval.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/qual/jsonb/mod.rs	4
@@ -146,7 +145,7 @@ rust/crates/sift-pg-agg-plan/src/plan/scope/scan/mod.rs	3
 rust/crates/sift-pg-agg-plan/src/plan/scope/union/mod.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/star/lazy/exec.rs	3
 rust/crates/sift-pg-agg-plan/src/plan/star/leaves.rs	1
-rust/crates/sift-pg-agg-plan/src/plan/tail/key_push.rs	29
+rust/crates/sift-pg-agg-plan/src/plan/tail/key_push.rs	27
 rust/crates/sift-pg-agg-plan/src/plan/tail/lateral_arms.rs	11
 rust/crates/sift-pg-agg-plan/src/plan/tail/lateral_union.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/tail/order_paths.rs	10

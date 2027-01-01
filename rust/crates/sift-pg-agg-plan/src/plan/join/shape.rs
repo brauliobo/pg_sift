@@ -306,7 +306,7 @@ pub fn join_elem_nest_ok(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
                 }
             }
             keyed |= !jd.null_safe[k]
-                && !crate::ile::safety::node_nonstrict_impl(pr.cast())?
+                && !crate::ile::safety::node_nonstrict_impl(crate::pg::planner_node(&pr.cast()))?
                 && client::bitmap(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(
                     join_host::variables(ptr::null_mut(), pr.cast(), 0)?[0],
                 ))

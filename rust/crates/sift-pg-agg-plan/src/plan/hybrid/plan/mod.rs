@@ -97,12 +97,6 @@ struct S1HybPlanHost<'a> {
     tbl_relid: u32,
     scan_tlist: PgListRef<'a, sys::Node>,
 }
-fn raw<T>(node: PgRef<'_, T>) -> *mut PgNode {
-    node.as_ptr().cast()
-}
-fn node_ptr<T>(node: Option<PgRef<'_, T>>) -> *mut PgNode {
-    node.map_or(ptr::null_mut(), raw)
-}
 impl S1HybPlanHost<'_> {
     fn having(&self) -> Option<PgRef<'_, sys::Node>> {
         self.extra.and_then(crate::plan::host::rewrite::group_having)
@@ -114,10 +108,10 @@ impl S1HybPlanHost<'_> {
         // SAFETY: the relation remains live for this hook.
         unsafe { sift_pg_base::pg::pg_try_call(|| crate::hooks::is_partition(self.rel.as_ptr().cast())) }
     }
-    fn col_holds_var(&self, ix: u64, colrel: u64, v: *mut PgNode) -> Result<bool, SiftError> {
-        let vp = pg_fields::var_info(v.cast_const());
+    fn col_holds_var(&self, ix: u64, colrel: u64, v: PgRef<'_, PgNode>) -> Result<bool, SiftError> {
+        let vp = pg_fields::var_info(v.as_ptr().cast_const());
         let attno = ((vp >> 16) & 0xffff) as i16;
-        let typid = pg_fields::var_type(v.cast_const()) as u32;
+        let typid = pg_fields::var_type(v.as_ptr().cast_const()) as u32;
         if ix == 0 && self.is_table {
             let bits = crate::plan::s1::hybrid::index_column_facts(
                 Some(self.scratch),
@@ -144,7 +138,7 @@ fn prepare_hybrid(root: PgRef<'_, sys::PlannerInfo>, rel: PgRef<'_, sys::RelOptI
         return Ok(false);
     }
     for ix in rel.indexlist().of::<sys::IndexOptInfo>() {
-        if (crate::plan::s1::hybrid::store_ops_may_own(unsafe { PgRef::from_raw(raw(ix)) })?.1 & 1) != 0 {
+        if (crate::plan::s1::hybrid::store_ops_may_own(crate::pg::opt_abi(Some(ix)))?.1 & 1) != 0 {
             return Ok(true);
         }
     }
@@ -193,13 +187,17 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             // SAFETY: PlanCustomPath keeps its planner, relation, path, targets and restrictions live for this call.
             r.out[0] = u64_p(unsafe {
                 sift_pg_base::pg::planning::planning(crate::pg::u64_ptr(r.subject), |query| {
-                    build_scan_plan(
-                        query.root(),
-                        query.required(crate::pg::u64_ptr(r.input))?,
-                        query.given(crate::pg::node_ptr(r.context)),
-                        PgListRef::from_raw(crate::pg::u64_ptr(r.target)),
-                        PgListRef::from_raw(crate::pg::u64_ptr(r.data)),
-                    )
+                    sift_pg_base::pg::mcxt::with_current(|memory| {
+                        build_scan_plan(
+                            memory,
+                            query.root(),
+                            query.required(crate::pg::u64_ptr(r.input))?,
+                            query.given(crate::pg::node_ptr(r.context)),
+                            PgListRef::from_raw(crate::pg::u64_ptr(r.target)),
+                            PgListRef::from_raw(crate::pg::u64_ptr(r.data)),
+                        )
+                        .map(|node| node.as_ptr())
+                    })
                 })?
             })
         }
@@ -207,11 +205,15 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             // SAFETY: PlanCustomPath supplies both arguments for this planning call.
             r.out[0] = u64_p(unsafe {
                 sift_pg_base::pg::planning::planning(crate::pg::u64_ptr(r.subject), |query| {
-                    build_agg_plan(
-                        crate::pg::opt_abi(Some(query.root())),
-                        query.given(crate::pg::node_ptr(r.input)),
-                        PgListRef::from_raw(crate::pg::u64_ptr(r.context)),
-                    )
+                    sift_pg_base::pg::mcxt::with_current(|memory| {
+                        build_agg_plan(
+                            memory,
+                            crate::pg::opt_abi(Some(query.root())),
+                            query.given(crate::pg::node_ptr(r.input)),
+                            PgListRef::from_raw(crate::pg::u64_ptr(r.context)),
+                        )
+                        .map(|node| node.as_ptr())
+                    })
                 })
             }?)
         }

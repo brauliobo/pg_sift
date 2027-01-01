@@ -167,7 +167,14 @@ pub unsafe fn sift_rs_par_grp_fill(
         if shape.gs.has_knulls {
             o.key[shape.nk as usize] = kn;
         }
-        if spec.affine && !sift_rs_par_affine_holds(spec.aff_lo, spec.aff_hi, o.key[0], kn, nact) {
+        if spec.affine
+            && !sift_rs_par_affine_holds(
+                spec.aff_lo,
+                spec.aff_hi,
+                crate::guard::opt_slice(o.key[0], nact as usize),
+                (!kn.is_null()).then(|| crate::guard::opt_slice(kn, nact as usize)),
+            )
+        {
             return par_serial(err, c"a first key out of the range of the keys elided".as_ptr());
         }
         let aggs = &*spec.calls;
@@ -193,15 +200,16 @@ pub unsafe fn sift_rs_par_grp_fill(
                     }
                     o.arg[m + k] = *wslot;
                 }
+                let [w0, w1, w2, w3] = ws.map(|word| crate::guard::opt_slice_mut(word, nact as usize));
                 pack_fsum_active(
                     ld.n,
                     act_s,
                     crate::guard::opt_slice(cv.isnull.cast::<bool>(), ld.n as usize),
                     crate::guard::opt_slice(cv.f, ld.n as usize),
-                    crate::guard::opt_slice_mut(ws[0], nact as usize),
-                    crate::guard::opt_slice_mut(ws[1], nact as usize),
-                    crate::guard::opt_slice_mut(ws[2], nact as usize),
-                    crate::guard::opt_slice_mut(ws[3], nact as usize),
+                    w0,
+                    w1,
+                    w2,
+                    w3,
                 );
                 m += 4;
             } else if a.kind == SAGG_SUM || a.kind == SAGG_AVG {

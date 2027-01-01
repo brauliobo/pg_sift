@@ -92,9 +92,9 @@ pub fn sift_rs_par_chunk_budget(
     let cap = (hash_mem_limit as f64 * 0.50).min(SIFT_RADIX_DSM_POOL_MAX_BYTES);
     cap.min(bytes)
 }
-pub unsafe fn sift_rs_par_add_u64s(dst: *mut u64, src: *const u64, n: usize) {
-    for i in 0..n {
-        unsafe { *dst.add(i) = (*dst.add(i)).wrapping_add(*src.add(i)) };
+pub fn sift_rs_par_add_u64s(dst: &mut [u64], src: &[u64]) {
+    for (target, value) in dst.iter_mut().zip(src) {
+        *target = target.wrapping_add(*value);
     }
 }
 #[derive(Debug)]

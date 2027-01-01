@@ -12,6 +12,9 @@ use sift_pg_agg_exec::{
 use sift_pg_sys::pg::{ParallelContext, ScanState};
 
 type Ptr = *mut c_void;
+type Begin<T> = unsafe extern "C" fn(*mut T, *mut PgExecutorState, i32);
+type Explain<T> = unsafe extern "C" fn(*mut T, *mut PgList, *mut PgExplainState);
+type ScanAction<T> = unsafe extern "C" fn(*mut T);
 type Fetch<S = ScanState> = unsafe extern "C" fn(*mut S) -> *mut HostSlot;
 type ParallelInit<T> = unsafe extern "C" fn(*mut T, *mut ParallelContext, Ptr);
 type ParallelWorker<T> = unsafe extern "C" fn(*mut T, Ptr, Ptr);
@@ -22,28 +25,28 @@ unsafe extern "C" {
 #[repr(C)]
 struct ScanMethods<T = PgCustomScanState, E = PgCustomScanState> {
     name: *const c_char,
-    begin: unsafe extern "C" fn(*mut T, *mut PgExecutorState, i32),
+    begin: Begin<T>,
     exec: Fetch<E>,
-    end: unsafe extern "C" fn(*mut T),
-    rescan: unsafe extern "C" fn(*mut T),
-    mark: Option<unsafe extern "C" fn(*mut T)>,
-    restore: Option<unsafe extern "C" fn(*mut T)>,
+    end: ScanAction<T>,
+    rescan: ScanAction<T>,
+    mark: Option<ScanAction<T>>,
+    restore: Option<ScanAction<T>>,
     estimate: Option<unsafe extern "C" fn(*mut PgCustomScanState, *mut ParallelContext) -> usize>,
     init: Option<ParallelInit<T>>,
     reinit: Option<ParallelInit<T>>,
     worker: Option<ParallelWorker<T>>,
-    shutdown: Option<unsafe extern "C" fn(*mut T)>,
-    explain: unsafe extern "C" fn(*mut T, *mut PgList, *mut PgExplainState),
+    shutdown: Option<ScanAction<T>>,
+    explain: Explain<T>,
     next: Option<Fetch>,
 }
 impl<T, E> ScanMethods<T, E> {
     const fn new(
         name: &'static core::ffi::CStr,
-        begin: unsafe extern "C" fn(*mut T, *mut PgExecutorState, i32),
+        begin: Begin<T>,
         exec: Fetch<E>,
-        end: unsafe extern "C" fn(*mut T),
-        rescan: unsafe extern "C" fn(*mut T),
-        explain: unsafe extern "C" fn(*mut T, *mut PgList, *mut PgExplainState),
+        end: ScanAction<T>,
+        rescan: ScanAction<T>,
+        explain: Explain<T>,
     ) -> Self {
         Self {
             name: name.as_ptr(),

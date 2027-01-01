@@ -192,7 +192,6 @@ pub fn hybrid_par_can_parallel(
     .map(u64::from)
 }
 pub fn add_scan_path(
-    a0: NodeOpt<'_>,
     a1: NodeOpt<'_>,
     a2: NodeOpt<'_>,
     a3: NodeOpt<'_>,
@@ -227,7 +226,7 @@ pub fn add_scan_path(
     if (sub & 4) != 0 {
         crate::plan::pb::misc::hybrid_par_add_partial_rs(
             &mut lists,
-            unsafe { PgRef::from_raw(a3.cast()) },
+            unsafe { PgRef::from_raw(a3.as_ptr().cast()) },
             candidate.path(),
             f[1],
             candidate.path().rows(),

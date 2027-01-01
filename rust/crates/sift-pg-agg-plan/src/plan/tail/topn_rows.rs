@@ -51,7 +51,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 use sift_pg_base::guard;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
-use sift_pg_base::pg::{McxtOps, pg_try_call};
+use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
 
 fn rows_keys(ap: &mut CAggPlan) -> Result<bool, SiftError> {
@@ -61,7 +61,6 @@ fn rows_keys(ap: &mut CAggPlan) -> Result<bool, SiftError> {
         if count > snapshot::expression_limits().topk_items as usize {
             return Ok(false);
         }
-        let planner = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
         let has_win = query.has_window_funcs();
         let ties = query.limit_option() == sys::LimitOption::LIMIT_OPTION_WITH_TIES;
         for i in 0..count {
@@ -82,7 +81,7 @@ fn rows_keys(ap: &mut CAggPlan) -> Result<bool, SiftError> {
             let idx = ap.spec.ntopk as usize;
             ap.spec.topk_item[idx] =
                 CSiftAggTopKItem { pos: ap.spec.keys.count(), sortop, collid: expr_type_mod_coll(e)?.2, nulls_first };
-            ap.spec.keys.push(planner, key)?;
+            sift_pg_base::pg::mcxt::with_current(|planner| ap.spec.keys.push(planner, key))?;
             ap.spec.ntopk += 1;
         }
         ap.spec.topk_ties = ties;

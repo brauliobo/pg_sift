@@ -4,10 +4,11 @@
 
 use crate::hooks::{pg_children_iter, pg_fields, pg_node_list};
 use crate::pg::NodeOpt;
+use crate::plan::common::StoredHandle;
 use crate::plan::cte::tree;
 use crate::plan::host::client::{fd_ptr, field_pointer};
 use crate::plan::host::fields::{FD_ESTATE_ES_QUERY_CXT, FD_PLANSTATE_STATE};
-use crate::plan::hybrid::state::{HybShell, RustHybExt, RustHybState, SIFT_HYB_HOST_TABLE, SIFT_NHYBE, scan_ptr};
+use crate::plan::hybrid::state::{HybShell, RustHybExt, RustHybState, SIFT_HYB_HOST_TABLE, SIFT_NHYBE};
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::{executor, star_leaves};
@@ -126,7 +127,7 @@ fn map_var_step(node: u64, m: &VarMapCtx<'_>) -> Result<u64, SiftError> {
 }
 
 fn ext_init(
-    sh: HybShell,
+    sh: HybShell<'_>,
     kind: i32,
     fold: bool,
     expr: PgRef<'_, sift_pg_sys::Node>,
@@ -176,7 +177,7 @@ fn ext_init(
         (coll, ak, op, pg_fields::nth(args.cast_const(), 1).cast::<PgNode>())
     };
     let rhs_typid = native_ast::expr_type(rhs_expr.cast_const())? as u32;
-    let rhs_state = crate::plan::host::pg::init_expr(rhs_expr.cast(), sh.as_ptr())?;
+    let rhs_state = crate::plan::host::pg::init_expr(rhs_expr.cast(), sh.node().as_ptr())?;
     Ok(Box::new(RustHybExt {
         kind,
         fold,
@@ -194,7 +195,7 @@ fn ext_init(
 }
 
 fn ext_eval(
-    sh: HybShell,
+    sh: HybShell<'_>,
     rt_econtext: PgRef<'_, PgNode>,
     cxt: PgRef<'_, PgNode>,
     ext: &mut RustHybExt,
@@ -417,8 +418,8 @@ fn ext_eval(
     }
 }
 
-pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -> Result<(), SiftError> {
-    let sh_ptr = sh.as_ptr();
+pub fn hybrid_open(sh: HybShell<'_>, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -> Result<(), SiftError> {
+    let sh_ptr = sh.node().as_ptr();
     let heap = heap.as_ptr();
     let p = sh.attach_state(estate)?;
     let (cpriv, cexprs, scan_tlist) =
@@ -645,9 +646,9 @@ pub fn hybrid_open(sh: HybShell, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode>) -
     })
 }
 
-pub fn eval_quals(sh: HybShell, st: &mut RustHybState, work_mem_kb: i64) -> Result<bool, SiftError> {
+pub fn eval_quals(sh: HybShell<'_>, st: &mut RustHybState, work_mem_kb: i64) -> Result<bool, SiftError> {
     let (rt_ec, cxt_ptr, store_index, keys, rtkeys, nkeys, nrt, nhint, sizeof_sk, est_rows) = (
-        scan_ptr(st.rt_econtext),
+        unsafe { st.rt_econtext.borrow() }.as_ptr().cast::<sift_abi::PgNode>(),
         crate::pg::node_ptr(st.cxt),
         crate::pg::node_ptr(st.store_index),
         st.keys,

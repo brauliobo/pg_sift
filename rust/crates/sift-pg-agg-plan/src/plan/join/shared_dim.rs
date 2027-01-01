@@ -479,7 +479,7 @@ fn plan_canon_str_cx(ps_r: PgRef<'_, sys::Node>, cx: &mut CanonCtx, buf: &mut St
                     | (u32::from(!st88[1].is_null()) << 4)
                     | (u32::from(crate::plan::fuse::api::group_order_may_raise(&*sp_ptr.cast())?) << 5)
                     | (u32::from(cb_walk_unsafe_private(u64_p(cpriv))?) << 6)
-                    | (u32::from(crate::ile::util::packed_expr_matches(cpriv, false)?) << 7);
+                    | (u32::from(crate::ile::util::packed_expr_matches(crate::pg::planner_node(&cpriv), false)?) << 7);
                 let ncps = client::list_length(cps.cast()) as i32;
                 if !canon_agg_eligible_packed(fail, topk, lock_k, par_strat, nparts, ndims, ncps) {
                     return Ok(false);
@@ -815,7 +815,7 @@ pub fn sift_agg_shared_dim_open(
             )?
             .3 as u32;
             let triple = join_host::complex::make_list(&[q, k, p])?[0];
-            if !rn.ok || rid == 0 || crate::ile::util::packed_expr_matches(triple, false)? {
+            if !rn.ok || rid == 0 || crate::ile::util::packed_expr_matches(crate::pg::planner_node(&triple), false)? {
                 return Ok(None);
             }
             (rid, None, q, k, crate::pg::node_ptr(p))

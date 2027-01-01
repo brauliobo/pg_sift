@@ -124,7 +124,8 @@ fn begin_arms<'a>(
             let n0 = snapshot::scan_node(owner.as_ptr().cast())?;
             let desc = slot_descriptor(&*n0.slot.cast())?;
             let spec_p = os.spec.map_or(ptr::null_mut(), |s| s.as_ptr());
-            let grp = group_new_run(&*spec_p.cast(), &*gcx, PgRef::from_raw(desc.as_ptr().cast()), share, false)?.as_ptr();
+            let grp =
+                group_new_run(&*spec_p.cast(), &*gcx, PgRef::from_raw(desc.as_ptr().cast()), share, false)?.as_ptr();
             crate::hooks::sift_agg_group_set_budget(&mut *grp.cast(), shared_budget.cast());
             direct::state_attach_cohort(
                 owner.as_ptr().cast(),

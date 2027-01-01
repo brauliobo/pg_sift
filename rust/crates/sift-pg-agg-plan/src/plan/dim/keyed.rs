@@ -4,8 +4,9 @@ use crate::hooks::{
     sift_shm_dhash_insert_capped, sift_shm_dhash_visit, sift_shm_mem_pressure,
 };
 use crate::pg::NodeOpt;
+use crate::plan::common::StoredHandle;
 use crate::plan::dim::cache::{
-    DimEnt, DimPin, SiftDimTry, cache_ptr, dimcache_ent_pin, dimcache_expr_changed, dimcache_journal_stamp,
+    DimEnt, DimPin, SiftDimTry, dimcache_ent_pin, dimcache_expr_changed, dimcache_journal_stamp,
     dimcache_pin_release_cb, dimcache_readable, dimcache_same_storage,
 };
 use crate::plan::dim::keyed_driver::{CShmKeyedProbeKey, CShmKeyedProbeVal, CShmKeyedScope, CShmKeyedScopeKey};
@@ -27,6 +28,7 @@ use sift_pg_base::hash::hash_bytes_seeded;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::McxtOps as _;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_sys::pg::PlanState;
 const KEYED_PROBE_SHARD_CAP: u32 = 512;
 use crate::plan::consts::SIFT_ADMIT_DENY_ID as SIFT_ADMIT_DENY;
@@ -117,22 +119,8 @@ unsafe extern "C" fn probe_abort_cb(arg: *mut c_void) {
         }
     }
 }
-unsafe fn keyed_probe_store_cb(val: *mut c_void, created: bool, arg: *mut c_void) {
-    if !created || val.is_null() || arg.is_null() {
-        return;
-    }
-    // SAFETY: `arg` and `val` are valid `CShmKeyedProbeVal` slots provided by `sift_shm_dhash_insert_capped`.
-    unsafe { keyed_probe_read_cb(arg, val) };
-}
-unsafe fn keyed_probe_read_cb(src: *mut c_void, dst: *mut c_void) {
-    // SAFETY: `src` and `dst` point to valid `CShmKeyedProbeVal` storage with inline payload bytes.
-    unsafe {
-        let probe = src.cast::<CShmKeyedProbeVal>();
-        let n = core::mem::offset_of!(CShmKeyedProbeVal, data)
-            + usize::from((*probe).key_len)
-            + usize::from((*probe).row_len);
-        sift_pg_base::guard::copy_opt(src.cast::<u8>(), dst.cast::<u8>(), n);
-    }
+fn probe_bytes(probe: &CShmKeyedProbeVal) -> usize {
+    core::mem::offset_of!(CShmKeyedProbeVal, data) + usize::from(probe.key_len) + usize::from(probe.row_len)
 }
 unsafe extern "C" {
     pub(super) fn sift_keyed_slots(
@@ -386,8 +374,7 @@ pub fn keyed_fallback_open(k: &mut RsKeyedDim<'_>) -> Result<bool, SiftError> {
         if e.is_some_and(|entry| entry.as_ref().pins != 0) {
             return Ok(false);
         }
-        let mcx =
-            PgRef::from_raw(cache_ptr(k.t.mcx)).ok_or_else(|| SiftError::invalid("sift: null keyed dim context"))?;
+        let mcx = k.t.mcx.borrow().ok_or_else(|| SiftError::invalid("sift: null keyed dim context"))?;
         if let Some(mut entry) = e {
             let ent = entry.as_mut();
             let pin = dimcache_ent_pin(ent, mcx)?;
@@ -417,7 +404,7 @@ pub fn keyed_fallback_open(k: &mut RsKeyedDim<'_>) -> Result<bool, SiftError> {
             e = Some(entry);
         }
         k.ent = e;
-        sift_pg_base::pg::McxtRef::from_raw(cache_ptr(k.t.mcx))
+        sift_pg_base::pg::McxtRef::from_raw(k.t.mcx.borrow().as_ptr())
             .on_reset(probe_abort_cb, core::ptr::from_mut(k).cast())?;
         Ok(true)
     }
@@ -469,8 +456,10 @@ pub fn keyed_shm_lookup(pkey: &CShmKeyedProbeKey, phash: u64) -> Option<CShmKeye
     let mut pval = CShmKeyedProbeVal::default();
     // SAFETY: `sift_keyed_probes()` returns the attached shared dhash; `pkey` and `pval` are valid stack values.
     let found = unsafe {
-        let out = (&raw mut pval).cast();
-        let read = &mut |value: &[core::cell::Cell<u8>]| keyed_probe_read_cb(value.as_ptr().cast_mut().cast(), out);
+        let read = &mut |value: &[core::cell::Cell<u8>]| {
+            let src = value.as_ptr().cast::<CShmKeyedProbeVal>();
+            sift_pg_base::guard::copy_opt(src.cast::<u8>(), core::ptr::from_mut(&mut pval).cast(), probe_bytes(&*src));
+        };
         let key = sift_pg_base::guard::opt_slice(core::ptr::from_ref(pkey).cast(), size_of_val(pkey));
         sift_shm_dhash_visit(&*sift_keyed_probes().cast(), key, phash, read)
     };
@@ -479,9 +468,15 @@ pub fn keyed_shm_lookup(pkey: &CShmKeyedProbeKey, phash: u64) -> Option<CShmKeye
 pub fn keyed_shm_insert(pkey: &CShmKeyedProbeKey, phash: u64, pval: &CShmKeyedProbeVal) {
     // SAFETY: `sift_keyed_probes()` returns the attached shared dhash; `pkey` and `pval` are valid stack values.
     unsafe {
-        let (probes, val) = (&*sift_keyed_probes().cast(), core::ptr::from_ref(pval).cast_mut().cast());
+        let probes = &*sift_keyed_probes().cast();
         let store = &mut |value: &[core::cell::Cell<u8>], created| {
-            keyed_probe_store_cb(value.as_ptr().cast_mut().cast(), created, val)
+            if created {
+                sift_pg_base::guard::copy_opt(
+                    core::ptr::from_ref(pval).cast::<u8>(),
+                    value.as_ptr().cast_mut().cast(),
+                    probe_bytes(pval),
+                );
+            }
         };
         let key = sift_pg_base::guard::opt_slice(core::ptr::from_ref(pkey).cast(), size_of_val(pkey));
         let _ = sift_shm_dhash_insert_capped(probes, key, phash, KEYED_PROBE_SHARD_CAP, store);
@@ -521,22 +516,22 @@ pub fn keyed_local_probe_keep(k: &RsKeyedDim<'_>, kbytes: &[u8], rbytes: Option<
     unsafe {
         let mut entry = k.ent.ok_or_else(|| SiftError::invariant("missing keyed entry"))?;
         let e = entry.as_mut();
-        let before = sift_cache_cx_bytes(cache_ptr(e.cx));
+        let before = sift_cache_cx_bytes(e.cx.borrow().as_ptr());
         let limit = sift_cache_limit_bytes();
         if (kbytes.len() + rlen as usize) <= limit && before <= limit {
             k.dirty.set(true);
             host_result!(sift_keyed_insert(
-                cache_ptr(e.probes).cast(),
-                cache_ptr(e.cx).cast(),
+                e.probes.borrow().as_ptr().cast(),
+                e.cx.borrow().as_ptr().cast(),
                 kbytes.as_ptr(),
                 kbytes.len() as u32,
                 rptr,
                 rlen
             ))?;
-            let after = sift_cache_cx_bytes(cache_ptr(e.cx));
+            let after = sift_cache_cx_bytes(e.cx.borrow().as_ptr());
             if before != after {
                 if k.pin.is_some() {
-                    sift_cache_resync_context(cache_ptr(e.cx));
+                    sift_cache_resync_context(e.cx.borrow().as_ptr());
                     e.dead = !sift_cache_commit()?;
                 } else {
                     e.dead = after > limit;

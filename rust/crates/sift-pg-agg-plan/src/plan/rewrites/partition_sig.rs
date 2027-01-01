@@ -10,6 +10,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::sift_types;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg as sys;
 fn push_cstr(s: &mut Vec<u8>, bytes: Option<&[u8]>) {
@@ -36,7 +37,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel_ref: PgRef<'_, sys::Node>) -> Resul
             return Ok(Vec::new());
         }
         let inputs = p.inputs();
-        let store = super::node_ptr(inputs.store);
+        let store = inputs.store.as_ptr().cast::<sift_abi::PgNode>();
         let sc =
             inputs.store.map_or(core::ptr::null_mut(), |ops| crate::pg::node_ptr(nodes::store_ops(ops.as_ptr())[3]));
         let mut s = Vec::with_capacity(512);

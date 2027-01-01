@@ -24,11 +24,6 @@ pub mod union_collapse;
 pub mod union_emit;
 
 #[cfg(feature = "host-pg")]
-fn node_ptr<T>(v: Option<PgRef<'_, T>>) -> *mut sift_abi::PgNode {
-    v.map_or(core::ptr::null_mut(), |v| v.as_ptr().cast())
-}
-
-#[cfg(feature = "host-pg")]
 use sift_pg_base::pg::borrow::PgRef;
 #[cfg(feature = "host-pg")]
 use sift_pg_sys::pg::Node;

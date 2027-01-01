@@ -85,11 +85,12 @@ impl<'a> NodeReader<'a> {
         let folded = self.create(|| {
             // SAFETY: the node is a complete expression; both functions leave it unchanged.
             unsafe {
-                let folded = pg::eval_const_expressions(ptr::null_mut(), raw(node));
-                match pg::IsA::<pg::Const>(folded.cast()) {
+                let folded = pg::eval_const_expressions(ptr::null_mut(), node.as_ptr().cast::<pg::Node>());
+                let value = match pg::IsA::<pg::Const>(folded.cast()) {
                     true => folded,
                     false => pg::evaluate_expr(folded.cast(), ty.oid, ty.typmod, ty.collation).cast(),
-                }
+                };
+                PgRef::from_raw(value.cast())
             }
         })?;
         let id = self.read(exprs, folded)?;
@@ -100,7 +101,9 @@ impl<'a> NodeReader<'a> {
     pub fn jsonb_equal(&self, a: &[u8], b: &[u8]) -> Result<bool, PgError> {
         // SAFETY: a payload with its header is a complete jsonb value.
         self.in_memory(|| unsafe {
-            let [a, b] = [a, b].map(|payload| pg::VARDATA_ANY(stored(payload, -1).cast()).cast_mut().cast());
+            let [a, b] = [a, b].map(|payload| {
+                pg::VARDATA_ANY(pg::DatumGetPointer::<u8>(stored(payload, -1)).cast()).cast_mut().cast()
+            });
             pg::compareJsonbContainers(a, b) == 0
         })
     }
@@ -267,7 +270,7 @@ impl<'a> NodeReader<'a> {
         let others = &self.others;
         // SAFETY: the nodes are complete expressions; the guard catches the errors.
         let (known, own, input, result) = guard(|| unsafe {
-            let raw = raw(node);
+            let raw = node.as_ptr().cast::<pg::Node>();
             let facts = [
                 (pg::contain_volatile_functions(raw), Facts::VOLATILE | Facts::NOT_IMMUTABLE),
                 (pg::contain_mutable_functions(raw), Facts::NOT_IMMUTABLE),
@@ -332,9 +335,11 @@ impl<'a> NodeReader<'a> {
             let datum = match value {
                 Value::Null => 0,
                 Value::Word(word) => *word as pg::Datum,
-                Value::Bytes(bytes) => pg::PointerGetDatum(stored(bytes, length)),
+                Value::Bytes(bytes) => stored(bytes, length),
             };
-            pg::makeConst(ty.oid, ty.typmod, ty.collation, length.into(), datum, value.is_null(), by_value).cast()
+            PgRef::from_raw(
+                pg::makeConst(ty.oid, ty.typmod, ty.collation, length.into(), datum, value.is_null(), by_value).cast(),
+            )
         })
     }
 
@@ -343,13 +348,17 @@ impl<'a> NodeReader<'a> {
         let mut rest = parts.iter();
         let rest = &raw mut rest;
         // SAFETY: the callback gets the iterator, which outlives the call.
-        self.create(|| unsafe { pg::expression_tree_mutator_impl(raw(source), Some(next_part), rest.cast()) })
+        self.create(|| unsafe {
+            PgRef::from_raw(
+                pg::expression_tree_mutator_impl(source.as_ptr().cast(), Some(next_part), rest.cast()).cast(),
+            )
+        })
     }
 
-    fn create(&self, make: impl FnOnce() -> *mut pg::Node) -> Result<NodeRef<'a>, PgError> {
+    fn create(&self, make: impl FnOnce() -> Option<NodeRef<'a>>) -> Result<NodeRef<'a>, PgError> {
         let node = self.in_memory(make)?;
         // SAFETY: the node was made in memory that lives for 'a, or it is a part of one that does.
-        unsafe { PgRef::from_raw(node.cast()) }.ok_or_else(|| SiftError::invariant("PostgreSQL made no node").into())
+        node.ok_or_else(|| SiftError::invariant("PostgreSQL made no node").into())
     }
 
     fn in_memory<T>(&self, body: impl FnOnce() -> T) -> Result<T, PgError> {
@@ -383,10 +392,6 @@ impl<'a> NodeReader<'a> {
     }
 }
 
-fn raw(node: NodeRef<'_>) -> *mut pg::Node {
-    node.as_ptr().cast()
-}
-
 /// What the catalog function `load` returns for `oid`. `None` for no object.
 fn lookup<T: Copy>(
     known: &mut HashMap<u32, T>,
@@ -417,7 +422,7 @@ fn expr_type(node: NodeRef<'_>) -> Result<ExprType, PgError> {
     // SAFETY: the node is a complete expression; the guard catches the error for one without a type.
     guard(|| unsafe {
         pg::check_stack_depth();
-        let node = raw(node);
+        let node = node.as_ptr().cast::<pg::Node>();
         ExprType { oid: pg::exprType(node), typmod: pg::exprTypmod(node), collation: pg::exprCollation(node) }
     })
 }
@@ -439,7 +444,9 @@ fn parts(node: NodeRef<'_>) -> Result<Vec<NodeRef<'_>>, PgError> {
     let mut parts = Vec::new();
     let found = &raw mut parts;
     // SAFETY: the callback gets the vector, which outlives the call and is not used elsewhere during it.
-    guard(|| unsafe { pg::expression_tree_walker_impl(raw(node), Some(add_part), found.cast()) })?;
+    guard(|| unsafe {
+        pg::expression_tree_walker_impl(node.as_ptr().cast::<pg::Node>(), Some(add_part), found.cast())
+    })?;
     Ok(parts)
 }
 
@@ -466,7 +473,7 @@ unsafe extern "C-unwind" fn next_part(node: *mut pg::Node, parts: *mut c_void) -
         if is_wrapper(part.tag()) {
             return pg::expression_tree_mutator_impl(node, Some(next_part), parts);
         }
-        (*parts.cast::<slice::Iter<'_, NodeRef<'_>>>()).next().map_or(node, |&part| raw(part))
+        (*parts.cast::<slice::Iter<'_, NodeRef<'_>>>()).next().map_or(node, |&part| part.as_ptr().cast::<pg::Node>())
     }
 }
 
@@ -474,7 +481,7 @@ unsafe extern "C-unwind" fn next_part(node: *mut pg::Node, parts: *mut c_void) -
 ///
 /// # Safety
 /// Raises an error when memory runs out: nothing with a destructor may be live.
-unsafe fn stored(payload: &[u8], length: i16) -> *mut u8 {
+unsafe fn stored(payload: &[u8], length: i16) -> pg::Datum {
     let header = if length == -1 { pg::VARHDRSZ as usize } else { 0 };
     let size = header + payload.len();
     // SAFETY: the allocation has room for the header, the payload and a final zero.
@@ -487,6 +494,6 @@ unsafe fn stored(payload: &[u8], length: i16) -> *mut u8 {
         if length == -2 {
             start.add(size).write(0);
         }
-        start
+        pg::PointerGetDatum(start)
     }
 }

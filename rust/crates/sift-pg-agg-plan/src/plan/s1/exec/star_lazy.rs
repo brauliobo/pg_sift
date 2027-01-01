@@ -260,14 +260,9 @@ pub fn int_key(a0: u64, a1: u64) -> Result<u64, SiftError> {
 }
 pub fn star_lazy_rewrite_ios_expr<'pg>(memory: McxtRef<'pg>, a0: u64, a1: u64) -> Result<NodeOpt<'pg>, SiftError> {
     memory.switch(|| {
-        let result: *mut PgNode = unsafe {
-            sift_star_lazy_rewrite_ios_expr(
-                PgRef::from_raw(crate::pg::node_ptr(a0).cast()),
-                crate::pg::node_ptr(a1).cast(),
-            )
-        }
-        .map(|p| p.cast::<PgNode>())?;
-        Ok(unsafe { PgRef::from_raw(result) })
+        let node = unsafe { PgRef::from_raw(crate::pg::node_ptr(a0).cast()) };
+        let ctx = unsafe { PgRef::from_raw(crate::pg::node_ptr(a1)) };
+        crate::plan::pb::join_star::star_lazy_rewrite_ios_mut(node, ctx).map(crate::pg::opt_abi)
     })
 }
 pub fn starlazy_spec_fields<'pg>(lazy: NodeOpt<'pg>) -> Result<(NodeOpt<'pg>, NodeOpt<'pg>, NodeOpt<'pg>), SiftError> {
@@ -327,17 +322,10 @@ pub fn save_tid(a0: NodeOpt<'_>) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn star_lazy_resolve_ios_var<'pg>(a0: NodeOpt<'pg>, a1: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
-    Ok(unsafe {
-        PgRef::from_raw(
-            {
-                sift_star_lazy_resolve_ios_var(
-                    PgRef::from_raw((a0.as_ptr()).cast()),
-                    PgRef::from_raw((a1.as_ptr()).cast()),
-                )
-            }
-            .map(|p| p.cast::<PgNode>())?,
-        )
-    })
+    Ok(crate::pg::opt_abi(crate::plan::pb::backend::jstar_fuse::join_inputs::planned_var(
+        crate::plan::pb::typed(a0),
+        crate::plan::pb::typed(a1),
+    )))
 }
 pub fn allocate(memory: McxtRef<'_>) -> Result<PgRef<'_, PgNode>, SiftError> {
     unsafe { sift_pg_base::pg::planner::live(lazy::allocate(PgRef::from_raw(memory.as_ptr().cast()))?) }
@@ -370,7 +358,14 @@ pub fn star_lazy_match_const_col(
     key: &mut MaybeUninit<ScanKeyData>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        sift_star_lazy_match_const_col(ix.as_ptr().cast(), column, expr, rel, quals.as_ptr().cast(), key.as_mut_ptr())
+        crate::plan::pb::join_star::star_lazy_match_const_col_rs(
+            ix,
+            column,
+            crate::plan::pb::expr_ref(expr),
+            rel,
+            crate::plan::pb::node_list(quals),
+            PgRef::from_raw(key.as_mut_ptr()),
+        )
     }
 }
 pub fn strategy(a0: u64, a1: NodeOpt<'_>, a2: u64) -> Result<u64, SiftError> {
@@ -408,15 +403,15 @@ pub fn match_index_keys(
     eq: &mut [u32; STAR_MAX_KEYS],
 ) -> Result<bool, SiftError> {
     unsafe {
-        sift_star_lazy_match_index_keys_at(
-            ix.as_ptr().cast(),
-            offset,
-            attrs.len() as i32,
+        crate::plan::pb::join_star::export_star_lazy_match_keys(
+            ix,
             PgRef::from_raw(attrs.as_ptr().cast()),
             PgRef::from_raw(types.as_ptr().cast()),
             PgRef::from_raw(collations.as_ptr().cast()),
             PgRef::from_raw(columns.as_mut_ptr().cast()),
             PgRef::from_raw(eq.as_mut_ptr().cast()),
+            offset,
+            attrs.len() as i32,
         )
     }
 }
@@ -429,13 +424,13 @@ pub fn set_lazy_index(
     dir: i32,
 ) -> Result<(), SiftError> {
     unsafe {
-        sift_star_lazy_set_index(
-            lazy.as_ptr().cast(),
-            ix.as_ptr().cast(),
+        crate::plan::pb::backend::jstar_fuse::join_inputs::lazy_index(
+            lazy,
+            ix,
             PgRef::from_raw(columns.as_ptr().cast()),
             PgRef::from_raw(eq.as_ptr().cast()),
+            PgRef::from_raw(keys.as_mut_ptr().cast()),
             keys.len() as i32,
-            keys.as_mut_ptr().cast(),
             dir,
         )
     }

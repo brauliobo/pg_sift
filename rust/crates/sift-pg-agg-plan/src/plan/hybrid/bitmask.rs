@@ -1,9 +1,11 @@
 use crate::hooks;
+use crate::plan::common::StoredHandle;
 use crate::plan::s1::hybrid::exec;
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::{AtomicU64, Ordering};
 pub use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 pub use sift_pg_bm25::eval_abi::CSiftPageMatch;
 pub use sift_plan_ir::hybrid_bitmask_wire_types::{CHybridParTotals, CHybridRow};
 use sift_planner::hybrid_scan::{
@@ -118,7 +120,7 @@ pub unsafe fn hybrid_visible_batch_impl(
     if m == 0 {
         return Ok(());
     }
-    let vis = super::state::scan_ptr(vis);
+    let vis = unsafe { vis.borrow() }.as_ptr().cast::<sift_abi::PgNode>();
     let mut allvis = vec![0u64; m.div_ceil(64) + 1];
     // SAFETY: the visibility handle lives through this batch.
     unsafe { hooks::vis_blocks_allvisible(vis.cast(), &blocks, &mut allvis) }?;

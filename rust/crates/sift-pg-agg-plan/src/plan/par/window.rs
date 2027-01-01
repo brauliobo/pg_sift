@@ -3,7 +3,7 @@ use core::mem::size_of;
 use sift_abi::agg::{SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM256};
 use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_agg_exec::win::partsort::{SIFT_CELL_STATE_NAN, SIFT_CELL_STATE_NULL, SIFT_CELL_STATE_VALUE};
-use sift_vec::VEC_WORDS;
+
 const ITEM_ROWS_MAX: u64 = 16_384;
 const ITEM_ROWS_MIN: u64 = 128;
 pub fn sift_rs_par_win_elem_size(t: u32) -> usize {
@@ -18,7 +18,7 @@ pub fn sift_rs_par_win_elem_size(t: u32) -> usize {
 pub fn sift_rs_par_win_col_type(t: u32) -> u32 {
     if t == SVEC_I32 || t == SVEC_F64 { t } else { SVEC_I64 }
 }
-pub unsafe fn sift_rs_par_win_cell_of(col_type: u32, v: i64, is_null: bool, cell_out: *mut i64) -> u8 {
+pub unsafe fn sift_rs_par_win_cell_of(col_type: u32, v: i64, is_null: bool, cell_out: &mut i64) -> u8 {
     unsafe {
         *cell_out = 0;
         if is_null {
@@ -26,34 +26,35 @@ pub unsafe fn sift_rs_par_win_cell_of(col_type: u32, v: i64, is_null: bool, cell
         }
         if col_type == SVEC_I32 {
             let narrow = v as i32;
-            sift_pg_base::guard::copy_opt((&raw const narrow).cast::<u8>(), cell_out.cast::<u8>(), 4);
+            sift_pg_base::guard::copy_opt(
+                (&raw const narrow).cast::<u8>(),
+                core::ptr::from_mut(cell_out).cast::<u8>(),
+                4,
+            );
         } else {
             *cell_out = v;
         }
         SIFT_CELL_STATE_VALUE
     }
 }
-pub unsafe fn sift_rs_par_win_seal_col(state: *const u8, m: u16, valid: *mut u64, nan: *mut u64) -> bool {
-    unsafe {
-        sift_pg_base::guard::opt_slice_mut(valid, VEC_WORDS).fill(0);
-        sift_pg_base::guard::opt_slice_mut(nan, VEC_WORDS).fill(0);
-        let mut has_nan = false;
-        for (i, &st) in sift_pg_base::guard::opt_slice(state, m as usize).iter().enumerate() {
-            let bit = 1u64 << (i & 63);
-            let w = i >> 6;
-            if st == SIFT_CELL_STATE_VALUE {
-                *valid.add(w) |= bit;
-            } else if st == SIFT_CELL_STATE_NAN {
-                *nan.add(w) |= bit;
-                has_nan = true;
-            }
+pub fn sift_rs_par_win_seal_col(state: &[u8], valid: &mut [u64], nan: &mut [u64]) -> bool {
+    valid.fill(0);
+    nan.fill(0);
+    let mut has_nan = false;
+    for (i, &st) in state.iter().enumerate() {
+        let bit = 1u64 << (i & 63);
+        let w = i >> 6;
+        if st == SIFT_CELL_STATE_VALUE {
+            valid[w] |= bit;
+        } else if st == SIFT_CELL_STATE_NAN {
+            nan[w] |= bit;
+            has_nan = true;
         }
-        has_nan
     }
+    has_nan
 }
-pub unsafe fn sift_rs_par_win_vec_cell(v: *const CSiftVec, r: u32, null_out: *mut u8) -> i64 {
+pub unsafe fn sift_rs_par_win_vec_cell(vec: &CSiftVec, r: u32, null_out: &mut u8) -> i64 {
     unsafe {
-        let vec = &*v;
         let is_null = !vec.valid_at(r as usize);
         *null_out = u8::from(is_null);
         if is_null {

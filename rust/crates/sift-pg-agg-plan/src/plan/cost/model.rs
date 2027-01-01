@@ -1,4 +1,4 @@
-use crate::plan::common::{c_slice, write_opt};
+use crate::plan::common::c_slice;
 use core::ffi::c_int;
 use core::mem::size_of;
 use sift_cost::card_est::{card_estimate_from, card_sample_kept_into};
@@ -10,38 +10,38 @@ use sift_cost::model::{CostInputs, choose_workers, cold_share, estimate_cost};
 pub use sift_pg_agg_exec::abi::cost::SiftCostInputs;
 use sift_plan_ir::PgCostParams;
 pub use sift_planner::abi_ir::SiftRsPbCostParams;
-pub unsafe fn sift_rs_agg_cold_share(pages: f64, params: *const SiftRsPbCostParams) -> f64 {
-    let p = unsafe { params.as_ref() }.copied().map(PgCostParams::from).unwrap_or_default();
+pub fn sift_rs_agg_cold_share(pages: f64, params: &SiftRsPbCostParams) -> f64 {
+    let p = PgCostParams::from(*params);
     cold_share(pages, &p)
 }
-unsafe fn eval_cost_or_workers(
-    inputs: *const SiftCostInputs,
-    params: *const SiftRsPbCostParams,
+fn eval_cost_or_workers(
+    inputs: Option<&SiftCostInputs>,
+    params: &SiftRsPbCostParams,
     selectivity: f64,
     is_preagg: bool,
     is_streaming: bool,
     fixed_cost: f64,
     workers_arg: c_int,
     choose: bool,
-    startup_out: *mut f64,
-    total_out: *mut f64,
+    startup_out: Option<&mut f64>,
+    total_out: Option<&mut f64>,
 ) -> c_int {
-    unsafe {
-        let (Some(inp), Some(prm)) = (inputs.as_ref(), params.as_ref()) else {
-            return 0;
-        };
-        let (ci, pp) = (CostInputs::from(*inp), PgCostParams::from(*prm));
-        let (w, startup, total) = if choose {
-            let ch = choose_workers(&ci, &pp, selectivity, is_preagg, is_streaming, fixed_cost, workers_arg);
-            (ch.workers, ch.startup, ch.total)
-        } else {
-            let pair = estimate_cost(&ci, &pp, selectivity, is_preagg, is_streaming, fixed_cost, workers_arg);
-            (workers_arg, pair.startup, pair.total)
-        };
-        write_opt(startup_out, startup);
-        write_opt(total_out, total);
-        w
+    let Some(inp) = inputs else { return 0 };
+    let (ci, pp) = (CostInputs::from(*inp), PgCostParams::from(*params));
+    let (w, startup, total) = if choose {
+        let ch = choose_workers(&ci, &pp, selectivity, is_preagg, is_streaming, fixed_cost, workers_arg);
+        (ch.workers, ch.startup, ch.total)
+    } else {
+        let pair = estimate_cost(&ci, &pp, selectivity, is_preagg, is_streaming, fixed_cost, workers_arg);
+        (workers_arg, pair.startup, pair.total)
+    };
+    if let Some(out) = startup_out {
+        *out = startup;
     }
+    if let Some(out) = total_out {
+        *out = total;
+    }
+    w
 }
 #[derive(Debug)]
 pub struct SiftRsAggEstimateCostArgs<'a0> {
@@ -70,7 +70,7 @@ pub unsafe fn sift_rs_agg_estimate_cost(
 ) {
     let _ = unsafe {
         eval_cost_or_workers(
-            inputs,
+            inputs.as_ref(),
             params,
             selectivity,
             is_preagg,
@@ -78,8 +78,8 @@ pub unsafe fn sift_rs_agg_estimate_cost(
             fixed_cost,
             n_workers,
             false,
-            startup_out,
-            total_out,
+            startup_out.as_mut(),
+            total_out.as_mut(),
         )
     };
 }
@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_agg_choose_workers(
 ) -> c_int {
     unsafe {
         eval_cost_or_workers(
-            inputs,
+            inputs.as_ref(),
             params,
             selectivity,
             is_preagg,
@@ -118,8 +118,8 @@ pub unsafe fn sift_rs_agg_choose_workers(
             fixed_cost,
             max_workers,
             true,
-            startup_out,
-            total_out,
+            startup_out.as_mut(),
+            total_out.as_mut(),
         )
     }
 }
@@ -352,11 +352,8 @@ impl CardQuerySource for BorrowedCardQuery<'_> {
         self.payload_cols
     }
 }
-pub unsafe fn sift_rs_card_estimate(s: *const SiftCardStatsView, q: *const SiftCardQuery, out: *mut SiftCardEst) {
+pub unsafe fn sift_rs_card_estimate(sv: &SiftCardStatsView, qv: &SiftCardQuery, ov: &mut SiftCardEst) {
     unsafe {
-        let (Some(sv), Some(qv), Some(ov)) = (s.as_ref(), q.as_ref(), out.as_mut()) else {
-            return;
-        };
         let (view, query) = (BorrowedCardStatsView::from_c(sv), BorrowedCardQuery::from_c(qv));
         let est = card_estimate_from(&view, &query);
         *ov = SiftCardEst {
@@ -377,16 +374,13 @@ pub unsafe fn sift_rs_card_estimate(s: *const SiftCardStatsView, q: *const SiftC
         };
     }
 }
-pub unsafe fn sift_rs_card_sample_kept(s: *const SiftCardStatsView, q: *const SiftCardQuery, kept: *mut bool) {
+pub unsafe fn sift_rs_card_sample_kept(sv: &SiftCardStatsView, qv: &SiftCardQuery, dst: &mut [bool]) {
     unsafe {
-        let (Some(sv), Some(qv)) = (s.as_ref(), q.as_ref()) else {
-            return;
-        };
-        if sv.n_sample == 0 || kept.is_null() {
+        if sv.n_sample == 0 {
             return;
         }
         let (view, query) = (BorrowedCardStatsView::from_c(sv), BorrowedCardQuery::from_c(qv));
-        let dst = crate::guard::opt_slice_mut(kept, sv.n_sample as usize);
+
         card_sample_kept_into(&view, &query, dst);
     }
 }
@@ -403,21 +397,15 @@ pub fn sift_card_ndv_multi(d: &[f64], nkeys: c_int, r_out: f64, cells: f64) -> f
     let s = d;
     card_ndv_multi(s, r_out, cells)
 }
-pub unsafe fn sift_card_scope_rows(s: *const SiftCardStatsView, keys: *const u64, nkeys: u32, exact: *mut bool) -> f64 {
-    unsafe {
-        let (Some(sv), Some(ex)) = (s.as_ref(), exact.as_mut()) else {
-            return 0.0;
-        };
-        if nkeys == 0 || sv.n_scope == 0 || sv.scope.is_null() || keys.is_null() {
-            *ex = true;
-            return 0.0;
-        }
-        let view = BorrowedCardStatsView::scope_only(sv);
-        let ks = crate::guard::opt_slice(keys, nkeys as usize);
-        let (rows, is_exact) = card_scope_rows(&view, ks);
-        *ex = is_exact;
-        rows
+pub unsafe fn sift_card_scope_rows(sv: &SiftCardStatsView, keys: &[u64], exact: &mut bool) -> f64 {
+    if keys.is_empty() || sv.n_scope == 0 || sv.scope.is_null() {
+        *exact = true;
+        return 0.0;
     }
+    let view = unsafe { BorrowedCardStatsView::scope_only(sv) };
+    let (rows, is_exact) = card_scope_rows(&view, keys);
+    *exact = is_exact;
+    rows
 }
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -425,11 +413,7 @@ pub struct SiftRsInterval {
     pub lo: i64,
     pub hi: i64,
 }
-pub unsafe fn sift_rs_range_join_merge_intervals(intervals: *mut SiftRsInterval, n: u32) -> u32 {
-    if n <= 1 || intervals.is_null() {
-        return n;
-    }
-    let slice = unsafe { crate::guard::opt_slice_mut(intervals, n as usize) };
+pub fn sift_rs_range_join_merge_intervals(slice: &mut [SiftRsInterval]) -> usize {
     sift_host::sort::sort_unstable_by(&mut slice[..], &mut |a, b| a.lo.cmp(&b.lo).then_with(|| a.hi.cmp(&b.hi)));
     let mut nr = 0usize;
     for i in 0..slice.len() {
@@ -447,7 +431,7 @@ pub unsafe fn sift_rs_range_join_merge_intervals(intervals: *mut SiftRsInterval,
             }
         }
     }
-    nr as u32
+    nr
 }
 pub fn sift_rs_range_join_sample_share(
     zones: &[SiftCardZone],

@@ -1,8 +1,7 @@
 use crate::guard::opt_slice_mut;
 use crate::pg::NodeOpt;
 use crate::plan::abi::scope::{
-    CScopeKeyGroup, CScopeSpec, SCOPE_GSET_BAND_ROLLUP, SCOPE_GSET_GRAND_TOTAL, ScopePlan, pg_regrow_array,
-    plain_agg_col,
+    CScopeKeyGroup, CScopeSpec, SCOPE_GSET_BAND_ROLLUP, SCOPE_GSET_GRAND_TOTAL, ScopeArray, ScopePlan, plain_agg_col,
 };
 use crate::plan::bridge::pg::expr_type_mod_coll;
 use crate::plan::scope::bins::{
@@ -244,7 +243,7 @@ pub fn compile_agg(plan: &mut ScopePlan<'_>, written: *mut PgNode) -> Result<boo
                 }
             }
         }
-        pg_regrow_array(&mut plan.spec.agg, plan.spec.naggs, &mut plan.cap_aggs, 16);
+        plan.spec.agg.reserve_one(plan.spec.naggs, &mut plan.cap_aggs, 16)?;
         let idx = plan.spec.naggs;
         opt_slice_mut(plan.spec.agg, (idx + 1).max(0) as usize)[idx as usize] = g;
         plan.spec.naggs += 1;

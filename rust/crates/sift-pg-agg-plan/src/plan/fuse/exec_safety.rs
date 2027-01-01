@@ -179,12 +179,12 @@ fn cols_may_raise(child: NodeOpt<'_>, n: i32, cols: &[i16], ops: &[u32]) -> Resu
     }
     Ok(false)
 }
-fn ordering_may_raise(child: *const PgNode, order: &ca::Ordering) -> Result<bool, SiftError> {
+fn ordering_may_raise(child: NodeOpt<'_>, order: &ca::Ordering) -> Result<bool, SiftError> {
     let n = order.count.max(0) as usize;
     // PostgreSQL supplies one column and operator per sort key.
     unsafe {
         cols_may_raise(
-            PgRef::from_raw(child),
+            child,
             order.count,
             guard::opt_slice(order.columns.cast(), n),
             guard::opt_slice(order.operators.cast(), n),
@@ -200,7 +200,7 @@ fn plan_cols_bad(p: NodeOpt<'_>, left: NodeOpt<'_>) -> Result<bool, SiftError> {
     if matches!(p1.kind, 7 | 14) || (p1.kind == 8 && p1.subtype == 2) {
         return Ok(false);
     }
-    ordering_may_raise(left.as_ptr(), &p2)
+    ordering_may_raise(left, &p2)
 }
 fn index_oid_may_raise(indexid: u32, allow_sc: bool) -> Result<bool, SiftError> {
     if indexid == 0 {
@@ -379,7 +379,7 @@ impl FusePlanHost for RsFusePlanHost {
                 }
                 7 => {
                     let p2 = snapshot::sort_keys(PgRef::from_raw(p.cast_mut()), false)?;
-                    if p1.requires_check || ordering_may_raise(left, &p2)? {
+                    if p1.requires_check || ordering_may_raise(PgRef::from_raw(left), &p2)? {
                         fl |= 2;
                     }
                 }
@@ -390,8 +390,8 @@ impl FusePlanHost for RsFusePlanHost {
                         let rc_bad = if allow_cte { p1.volatile } else { !p1.keys.is_null() };
                         if p1.requires_check
                             || rc_bad
-                            || ordering_may_raise(left, &p2a)?
-                            || ordering_may_raise(left, &p2b)?
+                            || ordering_may_raise(PgRef::from_raw(left), &p2a)?
+                            || ordering_may_raise(PgRef::from_raw(left), &p2b)?
                         {
                             fl |= 2;
                         }
@@ -462,7 +462,7 @@ impl FusePlanHost for RsFusePlanHost {
                                 .iter()
                                 .map(|node| node.as_ptr().cast::<sift_abi::PgNode>())
                             {
-                                bad |= ordering_may_raise(ch, &p2)?;
+                                bad |= ordering_may_raise(PgRef::from_raw(ch), &p2)?;
                             }
                             if bad {
                                 fl |= 2;
@@ -638,7 +638,7 @@ impl FusePlanHost for RsFusePlanHost {
     fn agg_chain_sort_cols_bad(&mut self, agg: PlanId, ch: PlanId) -> Result<bool, SiftError> {
         let p0 = snapshot::plan_tree(crate::pg::node_ptr(agg.0), ptr::null_mut())?;
         let p2 = snapshot::sort_keys(unsafe { PgRef::from_raw(crate::pg::node_ptr(ch.0)) }, false)?;
-        ordering_may_raise(p0.left, &p2)
+        ordering_may_raise(unsafe { PgRef::from_raw(p0.left) }, &p2)
     }
     fn probe_spec_raises(&mut self, keys_cs: PlanId) -> Result<bool, SiftError> {
         let p1 = snapshot::plan_details(crate::pg::node_ptr(keys_cs.0))?;
@@ -667,26 +667,26 @@ pub unsafe extern "C" fn sift_agg_fuse_plan_may_raise(
         walker.plan_may_raise(&mut host, PlanId((plan.cast_mut()) as usize as u64), target_raise_mask)
     })
 }
-pub fn lookup_skip_unsafe(state: *mut PgNode, probed: bool, fact: *const PgNode) -> Result<bool, sift_host::SiftError> {
-    let a = snapshot::plan_state(state, false)?;
-    let mut host = RsFusePlanHost { estate: ptr::null_mut(), planned: a.statement, fact: fact.cast() };
+pub fn lookup_skip_unsafe(state: NodeOpt<'_>, probed: bool, fact: NodeOpt<'_>) -> Result<bool, sift_host::SiftError> {
+    let a = snapshot::plan_state(state.as_ptr(), false)?;
+    let mut host = RsFusePlanHost { estate: ptr::null_mut(), planned: a.statement, fact: fact.as_ptr().cast() };
     let mut walker = FusePlanWalker::new(0, true, false);
     walker.lookup_skip_unsafe(&mut host, PlanId((a.plan) as usize as u64), probed)
 }
 pub unsafe extern "C" fn agg_lookup_skip_unsafe(state: *const c_void, probed: bool, fact: *const c_void) -> bool {
-    rs_out(|| lookup_skip_unsafe(state.cast_mut().cast(), probed, fact.cast()))
+    rs_out(|| unsafe { lookup_skip_unsafe(PgRef::from_raw(state.cast()), probed, PgRef::from_raw(fact.cast())) })
 }
-pub(crate) fn subplan_is_quiet(planned: *const c_void, plan: *const c_void) -> Result<bool, SiftError> {
-    if planned.is_null() || plan.is_null() {
+pub(crate) fn subplan_is_quiet(planned: NodeOpt<'_>, plan: NodeOpt<'_>) -> Result<bool, SiftError> {
+    let (Some(planned), Some(plan)) = (planned, plan) else {
         return Ok(false);
-    }
-    let p0 = snapshot::plan_tree(plan as *mut PgNode, ptr::null_mut())?;
+    };
+    let p0 = snapshot::plan_tree(plan.as_ptr(), ptr::null_mut())?;
     if p0.has_external_params {
         return Ok(false);
     }
-    let mut host = RsFusePlanHost { estate: ptr::null_mut(), planned: planned.cast(), fact: ptr::null() };
+    let mut host = RsFusePlanHost { estate: ptr::null_mut(), planned: planned.as_ptr().cast(), fact: ptr::null() };
     let mut walker = FusePlanWalker::new(0, true, true);
-    Ok(!walker.plan_may_raise(&mut host, PlanId((plan.cast_mut()) as usize as u64), 0)?)
+    Ok(!walker.plan_may_raise(&mut host, PlanId(plan.as_ptr() as usize as u64), 0)?)
 }
 pub unsafe extern "C" fn sift_agg_fuse_plan_exec_unconditional(
     w_ptr: *mut CPlanRaiseWalk,

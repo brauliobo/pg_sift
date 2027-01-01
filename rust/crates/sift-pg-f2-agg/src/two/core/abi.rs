@@ -458,6 +458,6 @@ impl CTwoPreaggCtx {
     pub(crate) unsafe fn range_table<'a>(&self) -> Option<StarDimView<'a>> {
         let d = usize::try_from(self.range_dim).ok()?;
         // SAFETY: the caller promises an open run, whose pipe has valid or null dimensions.
-        unsafe { StarDimView::from_raw((&(*(*self.u).pipe).dim)[d]) }
+        unsafe { (&(*(*self.u).pipe).dim)[d].as_ref().map(StarDimView::new) }
     }
 }

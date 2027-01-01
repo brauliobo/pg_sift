@@ -61,7 +61,7 @@ pub fn index_qual_impl(p: NonNull<CAggPlan>, clause: u64) -> Result<Option<NonNu
 pub fn conjuncts_impl(clause: Option<PgRef<'_, sys::Node>>) -> Result<PgListRef<'_, sys::Node>, SiftError> {
     let Some(clause) = clause else { return Ok(PgListRef::NIL) };
     let p = clause.as_ptr().cast();
-    let list = if tag_of(p) != TAG_BOOL_EXPR || nodes::boolean(clause.cast())[0] != 0 {
+    let list = if tag_of(crate::pg::planner_node(&p)) != TAG_BOOL_EXPR || nodes::boolean(clause.cast())[0] != 0 {
         list_make1(p)?
     } else {
         crate::pg::node_ptr(run_ql(39, &[u64_p(p)])?)
@@ -212,7 +212,7 @@ pub(crate) fn guarded_qual_impl<'pg>(
 ) -> Result<NodeOpt<'pg>, SiftError> {
     let Some(ri) = ri else { return Ok(None) };
     let cl = crate::pg::node_ptr(nodes::restriction(u64_p(ri.as_ptr()))[0]);
-    let q = if tag_of(cl) != TAG_CASE_EXPR {
+    let q = if tag_of(crate::pg::planner_node(&cl)) != TAG_CASE_EXPR {
         cl
     } else {
         crate::pg::node_ptr(run_ql(40, &[u64_p(root.as_ptr()), u64_p(rel.as_ptr()), u64_p(ri.as_ptr())])?)

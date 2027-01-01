@@ -392,6 +392,7 @@ fn vn_rewrite_aggs(expr: *mut PgNode, rewrite: bool) -> Result<*mut PgNode, Sift
     let m4 = crate::pg::node_ptr(num_mut_step(m3, expr_null_aggregate)?);
     // SAFETY: both mutation passes return nodes owned by this expression context.
     crate::plan::rewrites::offset_sums::collapse_offset_sums_impl(unsafe { PgRef::from_raw(m4.cast()) })
+        .map(sift_pg_base::pg::borrow::PgRefOpt::as_ptr)
 }
 
 pub fn derive_vec_type(spec: &CSiftAggSpec, derive: &CSiftAggDerive) -> Result<u32, SiftError> {

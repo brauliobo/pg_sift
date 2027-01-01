@@ -244,7 +244,7 @@ pub(crate) unsafe fn sort_stored(cr: &CTwoPreaggCtx) -> Result<(), SiftError> {
             }
         }
         let (leaves, is_str): (Vec<c_int>, Vec<bool>) = req.into_iter().filter(|&(leaf, _)| leaf >= 0).unzip();
-        let periods = usize::try_from(cr.range_dim).ok().and_then(|d| StarDimView::from_raw((&*u.pipe).dim[d]));
+        let periods = usize::try_from(cr.range_dim).ok().and_then(|d| (&*u.pipe).dim[d].as_ref().map(StarDimView::new));
         let req = CSiftPreaggCovReq {
             preds: u.ps.pred,
             npred: u.ps.npred,

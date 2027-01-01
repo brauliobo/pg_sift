@@ -6,15 +6,16 @@ use sift_pg_agg_exec::gather::sift_gather_width;
 use sift_pg_agg_exec::unnest::plan::CSiftUnEmit;
 use sift_pg_agg_exec::{CSiftBatchSel, CSiftVec, CSiftVecParts};
 use sift_pg_agg_plan::plan::views::UnnestPipeView;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 /// The vectors that a run hands to its groups, by slot, with the rows of their batch that count.
 #[derive(Copy, Clone, Debug)]
 pub struct OutCols<'r> {
     vecs: &'r [Cell<*mut CSiftVec>],
-    data: &'r [*mut u8],
-    valid: &'r [*mut u64],
+    data: &'r [Option<PgRef<'r, core::mem::MaybeUninit<u8>>>],
+    valid: &'r [Option<PgRef<'r, [u64; VEC_WORDS]>>],
     types: &'r [u32],
     elem_used: &'r [bool],
     first_elem: usize,
@@ -64,7 +65,8 @@ impl<'r> OutCols<'r> {
     pub(crate) fn start(&self, slot: c_int, vtype: u32, n: u32) -> Result<(), SiftError> {
         assert!(n as usize <= VEC_LEN, "more rows than a vector holds");
         assert!(sift_gather_width(vtype) <= sift_gather_width(self.vtype(slot)), "values wider than their slot");
-        let (data, valid) = (self.data[slot as usize], self.valid[slot as usize]);
+        let (data, valid) =
+            (self.data[slot as usize].as_ptr().cast::<u8>(), self.valid[slot as usize].as_ptr().cast::<u64>());
         let vec = unsafe {
             CSiftVec::from_parts(CSiftVecParts {
                 data,
@@ -91,17 +93,17 @@ impl<'r> OutCols<'r> {
     }
     pub(crate) fn clear_valid(&self, slot: c_int) {
         // SAFETY: by `new`, each slot has a bitmap for a whole vector that nobody else uses now.
-        unsafe { opt_slice_mut(self.valid[slot as usize], VEC_WORDS) }.fill(0);
+        unsafe { &mut *self.valid[slot as usize].as_ptr() }.fill(0);
     }
     pub(crate) fn mark_valid(&self, slot: c_int, row: usize) {
         // SAFETY: as for `clear_valid`.
-        let words = unsafe { opt_slice_mut(self.valid[slot as usize], VEC_WORDS) };
+        let words = unsafe { &mut *self.valid[slot as usize].as_ptr() };
         words[row >> 6] |= 1 << (row & 63);
     }
     pub(crate) fn put_i64(&self, slot: c_int, row: usize, value: i64) {
         assert!(row < VEC_LEN && sift_gather_width(self.vtype(slot)) >= size_of::<i64>(), "a value outside its slot");
         // SAFETY: by `new`, the buffer of a slot holds `VEC_LEN` values of its type, and nobody else uses it now.
-        unsafe { self.data[slot as usize].cast::<i64>().add(row).write_unaligned(value) }
+        unsafe { self.data[slot as usize].as_ptr().cast::<u8>().cast::<i64>().add(row).write_unaligned(value) }
         self.mark_valid(slot, row);
     }
 }

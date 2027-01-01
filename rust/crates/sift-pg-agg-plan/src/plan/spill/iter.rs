@@ -214,7 +214,7 @@ impl RsGroupSpillIter<'_, '_> {
                     key.extend_from_slice(k_bytes);
                 }
                 if k.value.is_null() {
-                    slot = sift_r3_rec_merge_state(&mut m, &self.rec)?;
+                    slot = sift_pg_base::pg::borrow::PgRefOpt::as_ptr(sift_r3_rec_merge_state(&mut m, &self.rec)?);
                 } else {
                     // SAFETY: `k.value` holds `k.vlen` bytes inside `self.rec`.
                     let v_bytes = if k.vlen > 0 { unsafe { opt_slice(k.value, k.vlen as usize) } } else { &[] };

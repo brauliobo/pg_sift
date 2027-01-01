@@ -1,6 +1,6 @@
 use crate::abi::consts::{SIFT_ERR_ARENA_FULL, SIFT_ERR_SERIAL};
 use crate::guard::{opt_slice, opt_slice_mut};
-use core::ffi::{c_char, c_int};
+use core::ffi::{CStr, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::SVEC_I64;
@@ -8,13 +8,14 @@ use sift_pg_agg_abi::core_group_cmp::CSiftArena;
 use sift_pg_agg_abi::core_par_tseries::CSiftErr;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec, CSiftVecParts};
 pub use sift_pg_agg_exec::shared::plan::par_compute::CParSizes;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_sys::pg::get_hash_memory_limit;
 use sift_vec::par_compute::{
     ParArenaSizes, ParDistinctSizesArgs, ParGroupSizesArgs, pack_valid_from_isnull, par_affine_holds,
     par_arenas_state_size, par_cmp_commute, par_distinct_sizes, par_group_sizes, par_rows_sizes, pin_arenas_fit,
     pin_fit_threads, slice_active_mask,
 };
-use sift_vec::{VEC_LEN, VEC_WORDS};
+pub use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
 fn par_thread_hash_bytes(nthreads: c_int) -> u64 {
     let lim = get_hash_memory_limit() as u64;
@@ -22,33 +23,29 @@ fn par_thread_hash_bytes(nthreads: c_int) -> u64 {
 }
 pub use sift_pg_agg_exec::par::tseries::CSiftParCol;
 pub unsafe fn sift_rs_par_star_slice(
-    nfact: c_int,
-    fact: *const CSiftParCol,
-    vec: *mut CSiftVec,
-    data: *const *mut i64,
-    valid_base: *mut u64,
+    facts: &[CSiftParCol],
+    vecs: &mut [CSiftVec],
+    dsts: &[sift_pg_base::pg::borrow::PgRef<'_, i64>],
+    valids: &mut [u64],
     at: c_int,
     cnt: c_int,
 ) {
     unsafe {
-        let nf = nfact.max(0) as usize;
+        let nf = facts.len();
         let a = at.max(0) as usize;
         let c = cnt.max(0) as usize;
-        let (facts, vecs, dsts, valids) = (
-            opt_slice(fact, nf),
-            opt_slice_mut(vec, nf),
-            opt_slice(data, nf),
-            opt_slice_mut(valid_base, nf * VEC_WORDS),
-        );
         for i in 0..nf {
-            let (src_v, src_null, dst_v) =
-                (opt_slice(facts[i].v.add(a), c), opt_slice(facts[i].isnull.add(a), c), opt_slice_mut(dsts[i], c));
+            let (src_v, src_null, dst_v) = (
+                opt_slice(facts[i].v.add(a), c),
+                opt_slice(facts[i].isnull.add(a), c),
+                opt_slice_mut(dsts[i].as_ptr(), c),
+            );
             dst_v.copy_from_slice(src_v);
             let valid_slice = &mut valids[i * VEC_WORDS..(i + 1) * VEC_WORDS];
             let nulls = pack_valid_from_isnull(src_null, valid_slice);
             let valid = if nulls { valid_slice.as_mut_ptr() } else { ptr::null_mut() };
             vecs[i] = CSiftVec::from_parts(CSiftVecParts {
-                data: dsts[i].cast(),
+                data: dsts[i].as_ptr().cast(),
                 valid,
                 len: c as u16,
                 all_valid: !nulls,
@@ -60,11 +57,7 @@ pub unsafe fn sift_rs_par_star_slice(
         }
     }
 }
-pub unsafe fn sift_rs_par_star_sel(bs: *mut CSiftBatchSel, active: *const u64, at: c_int, cnt: c_int) -> u16 {
-    let a = at.max(0) as usize;
-    let c = (cnt.max(0) as usize).min(VEC_LEN);
-    let total_words = (a / 64) + c.div_ceil(64);
-    let (b, act_s) = unsafe { (&mut *bs, opt_slice(active, total_words)) };
+pub fn sift_rs_par_star_sel(b: &mut CSiftBatchSel, act_s: &[u64], a: usize, c: usize) -> u16 {
     let na = slice_active_mask(act_s, a, c, &mut b.mask);
     b.n_raw = c as u16;
     b.n_active = na;
@@ -75,11 +68,11 @@ pub unsafe fn sift_rs_par_star_sel(bs: *mut CSiftBatchSel, active: *const u64, a
 pub fn sift_rs_par_cmp_commute(op: u32) -> u32 {
     par_cmp_commute(op)
 }
-pub unsafe fn par_arena_full(a: *mut CSiftArena, err: *mut CSiftErr) -> bool {
+pub unsafe fn par_arena_full(a: &CSiftArena, err: Option<sift_pg_base::pg::borrow::PgRef<'_, CSiftErr>>) -> bool {
     unsafe {
-        let rem = (*a).cap.saturating_sub((*a).used) as u32;
+        let rem = a.cap.saturating_sub(a.used) as u32;
         crate::hooks::sift_err_fill(
-            err.cast(),
+            err.as_ptr().cast(),
             SIFT_ERR_ARENA_FULL,
             0,
             rem,
@@ -88,22 +81,22 @@ pub unsafe fn par_arena_full(a: *mut CSiftArena, err: *mut CSiftErr) -> bool {
     }
     false
 }
-pub unsafe fn par_rows_array(
-    scratch: *mut CSiftArena,
+pub unsafe fn par_rows_array<'a>(
+    scratch: &'a mut CSiftArena,
     n: u32,
     size: usize,
-    err: *mut CSiftErr,
-) -> *mut sift_abi::PgNode {
+    err: Option<sift_pg_base::pg::borrow::PgRef<'_, CSiftErr>>,
+) -> Option<sift_pg_base::pg::borrow::PgRef<'a, core::mem::MaybeUninit<u8>>> {
     unsafe {
-        let p = (*scratch).alloc((n as usize) * size, 8, false);
+        let p = scratch.alloc((n as usize) * size, 8, false);
         if p.is_null() {
             par_arena_full(scratch, err);
         }
-        p.cast()
+        sift_pg_base::pg::borrow::PgRef::from_raw(p.cast())
     }
 }
-pub unsafe fn par_serial(err: *mut CSiftErr, why: *const c_char) -> bool {
-    unsafe { crate::hooks::sift_err_fill(err.cast(), SIFT_ERR_SERIAL, 0, 0, why) };
+pub unsafe fn par_serial(err: Option<sift_pg_base::pg::borrow::PgRef<'_, CSiftErr>>, why: &CStr) -> bool {
+    unsafe { crate::hooks::sift_err_fill(err.as_ptr().cast(), SIFT_ERR_SERIAL, 0, 0, why.as_ptr()) };
     false
 }
 pub fn sift_rs_pin_fit_threads(scratch_bytes: usize, max_threads: c_int) -> c_int {
@@ -122,18 +115,11 @@ pub fn sift_rs_pin_arenas_fit(
 ) -> Option<(usize, usize)> {
     pin_arenas_fit(par_thread_hash_bytes(nthreads), has_strs, words, rows, out_rec, scratch_bytes, nthreads)
 }
-pub unsafe fn sift_rs_par_arenas_size(nthreads: c_int, sz: *const CParSizes, state_out: *mut usize) -> bool {
-    unsafe {
-        let s = &*sz;
-        let Some(state) = par_arenas_state_size(
-            par_thread_hash_bytes(nthreads),
-            ParArenaSizes { scratch: s.scratch, work: s.work, state_min: s.state_min, state_want: s.state_want },
-        ) else {
-            return false;
-        };
-        *state_out = state;
-        true
-    }
+pub fn sift_rs_par_arenas_size(nthreads: c_int, s: &CParSizes) -> Option<usize> {
+    par_arenas_state_size(
+        par_thread_hash_bytes(nthreads),
+        ParArenaSizes { scratch: s.scratch, work: s.work, state_min: s.state_min, state_want: s.state_want },
+    )
 }
 #[derive(Debug)]
 pub struct SiftRsParGroupSizesArgs {
@@ -213,12 +199,9 @@ pub fn sift_rs_par_distinct_sizes(
     })
     .into()
 }
-pub unsafe fn sift_rs_par_rows_sizes(k: u32, work_mem_kb: u64, nthreads: c_int, sz: *mut CParSizes) {
-    let res = par_rows_sizes(k, work_mem_kb, nthreads, size_of::<*const sift_abi::PgNode>());
-    unsafe { *sz = res.into() };
+pub fn sift_rs_par_rows_sizes(k: u32, work_mem_kb: u64, nthreads: c_int) -> CParSizes {
+    par_rows_sizes(k, work_mem_kb, nthreads, size_of::<*const sift_abi::PgNode>()).into()
 }
-pub unsafe fn sift_rs_par_affine_holds(aff_lo: i64, aff_hi: i64, key: *const u64, knulls: *const u64, n: u32) -> bool {
-    let len = n as usize;
-    let (ks, kn) = unsafe { (opt_slice(key, len), (!knulls.is_null()).then(|| opt_slice(knulls, len))) };
-    par_affine_holds(aff_lo, aff_hi, ks, kn)
+pub fn sift_rs_par_affine_holds(lo: i64, hi: i64, keys: &[u64], nulls: Option<&[u64]>) -> bool {
+    par_affine_holds(lo, hi, keys, nulls)
 }

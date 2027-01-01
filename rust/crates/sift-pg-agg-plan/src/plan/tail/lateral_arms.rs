@@ -505,13 +505,13 @@ pub fn sift_agg_lateral_union(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, 
     enter_lateral(2, [u64_p(q.as_ptr())])
 }
 pub fn sift_agg_is_lateral_arm_case(
-    root: *const sift_abi::HostPlannerInfo,
-    cx: *const c_void,
+    root: crate::pg::NodeOpt<'_>,
+    cx: crate::pg::NodeOpt<'_>,
 ) -> Result<bool, sift_host::SiftError> {
-    if root.is_null() || cx.is_null() {
+    let (Some(root), Some(cx)) = (root, cx) else {
         return Ok(false);
-    }
-    enter_lateral(3, [u64_p(root), u64_p(cx)])
+    };
+    enter_lateral(3, [u64_p(root.as_ptr()), u64_p(cx.as_ptr())])
 }
 pub unsafe extern "C" fn sift_agg_short_mutator(
     n: *mut c_void,

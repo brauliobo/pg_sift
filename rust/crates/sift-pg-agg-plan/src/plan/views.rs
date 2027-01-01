@@ -81,27 +81,30 @@ impl<'a> UnnestPipeView<'a> {
     }
 
     #[inline]
-    pub fn out(&self, nslots: usize) -> &'a [*mut CSiftVec] {
+    pub fn out(
+        &self,
+        nslots: usize,
+    ) -> &'a [Option<sift_pg_base::pg::borrow::PgRef<'a, core::mem::MaybeUninit<CSiftVec>>>] {
         // SAFETY: `out` holds `nslots` vector pointers when non-null.
-        unsafe { opt_slice(self.em.out, nslots) }
+        unsafe { opt_slice(self.em.out.cast(), nslots) }
     }
 
     #[inline]
-    pub fn out_valid(&self, nslots: usize) -> &'a [*mut u64] {
+    pub fn out_valid(
+        &self,
+        nslots: usize,
+    ) -> &'a [Option<sift_pg_base::pg::borrow::PgRef<'a, [u64; sift_vec::VEC_WORDS]>>] {
         // SAFETY: `out_valid` holds `nslots` bitmap pointers when non-null.
-        unsafe { opt_slice(self.em.out_valid, nslots) }
+        unsafe { opt_slice(self.em.out_valid.cast(), nslots) }
     }
 
     #[inline]
-    pub fn out_nan(&self, nslots: usize) -> &'a [*mut u64] {
-        // SAFETY: `out_nan` holds `nslots` bitmap pointers when non-null.
-        unsafe { opt_slice(self.em.out_nan, nslots) }
-    }
-
-    #[inline]
-    pub fn out_data(&self, nslots: usize) -> &'a [*mut u8] {
+    pub fn out_data(
+        &self,
+        nslots: usize,
+    ) -> &'a [Option<sift_pg_base::pg::borrow::PgRef<'a, core::mem::MaybeUninit<u8>>>] {
         // SAFETY: `out_data` holds `nslots` buffer pointers when non-null.
-        unsafe { opt_slice(self.em.out_data.cast::<*mut u8>(), nslots) }
+        unsafe { opt_slice(self.em.out_data.cast(), nslots) }
     }
 
     #[inline]
@@ -184,14 +187,6 @@ impl<'a> StarDimView<'a> {
     #[inline]
     pub const fn new(dim: &'a CSiftStarDim) -> Self {
         Self { dim }
-    }
-
-    /// # Safety
-    /// `dim` is null or valid for `'a`.
-    #[inline]
-    pub unsafe fn from_raw(dim: *const CSiftStarDim) -> Option<Self> {
-        // SAFETY: the caller promises a null or valid table.
-        unsafe { dim.as_ref().map(Self::new) }
     }
 
     #[inline]

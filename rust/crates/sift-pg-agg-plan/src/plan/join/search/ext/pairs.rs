@@ -26,7 +26,7 @@ fn source(plan: &mut CAggPlan, n: Node<'_>) -> Result<Option<CSiftAggCol>, SiftE
     let mut col = CSiftAggCol::default();
     let raw = n.as_ptr().cast();
     let p = ptr::from_mut(plan).cast();
-    if crate::plan::tail::rows_out::ph_below_join(raw) {
+    if crate::plan::tail::rows_out::ph_below_join(crate::pg::opt_abi(Some(n))) {
         return Ok(crate::plan::cte::cols_api::pg_derived_col_rs(p, raw, false, &mut col)?.then_some(col));
     }
     let var = n.cast::<sys::Var>();
@@ -79,7 +79,9 @@ impl PairCtx<'_> {
         let raw = cb_mutate_unnulled(u64_p(n.as_ptr()))?;
         // SAFETY: the mutator returns a node in the current expression context.
         let Some(src) = (unsafe { PgRef::<sys::Node>::from_raw(p_u64(raw)) }) else { return Ok(None) };
-        if src.tag() != sys::NodeTag::T_Var && !crate::plan::tail::rows_out::ph_below_join(src.as_ptr().cast()) {
+        if src.tag() != sys::NodeTag::T_Var
+            && !crate::plan::tail::rows_out::ph_below_join(crate::pg::opt_abi(Some(src)))
+        {
             // SAFETY: the expression and element mapping belong to the current plan.
             let each = unsafe {
                 crate::plan::unnest::jsonb_seed::each_value_read_impl(self.plan, crate::pg::opt_abi(Some(src)))?
@@ -160,7 +162,7 @@ impl ExprMutate for PairCtx<'_> {
             if super::super::placeholder::placeholder_is_expr(self.plan.inputs().planner, ph)? {
                 return self.step(ph.phexpr().map_or(0, |expr| u64_p(expr.as_ptr())));
             }
-            if crate::plan::tail::rows_out::ph_below_join(node.as_ptr().cast())
+            if crate::plan::tail::rows_out::ph_below_join(crate::pg::opt_abi(Some(node)))
                 && let Some(var) = self.column(node)?
             {
                 return Ok(var);

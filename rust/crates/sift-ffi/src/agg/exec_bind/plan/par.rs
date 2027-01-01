@@ -1,15 +1,25 @@
 use sift_pg_agg_exec::host::PlanParHooks;
+#[cfg(feature = "host-pg")]
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     #[cfg(feature = "host-pg")]
-    par_arena_full: crate::agg::plan::par::compute::par_arena_full,
+    par_arena_full: |a, e| unsafe { crate::agg::plan::par::compute::par_arena_full(&*a, PgRef::from_raw(e)) },
     #[cfg(feature = "host-pg")]
-    par_rows_array: |a0, a1, a2, a3| unsafe { crate::agg::plan::par::compute::par_rows_array(a0, a1, a2, a3).cast() },
+    par_rows_array: |a0, a1, a2, a3| unsafe {
+        crate::agg::plan::par::compute::par_rows_array(&mut *a0, a1, a2, PgRef::from_raw(a3)).as_ptr().cast()
+    },
     #[cfg(feature = "host-pg")]
-    par_serial: crate::agg::plan::par::compute::par_serial,
+    par_serial: |e, why| unsafe {
+        crate::agg::plan::par::compute::par_serial(PgRef::from_raw(e), core::ffi::CStr::from_ptr(why))
+    },
     #[cfg(feature = "host-pg")]
     sift_rs_par_affine_holds: crate::agg::plan::par::compute::sift_rs_par_affine_holds,
     #[cfg(feature = "host-pg")]
-    sift_rs_par_arenas_size: crate::agg::plan::par::compute::sift_rs_par_arenas_size,
+    sift_rs_par_arenas_size: |n, s, out| unsafe {
+        let Some(size) = crate::agg::plan::par::compute::sift_rs_par_arenas_size(n, &*s) else { return false };
+        *out = size;
+        true
+    },
     #[cfg(feature = "host-pg")]
     sift_rs_par_cmp_commute: crate::agg::plan::par::compute::sift_rs_par_cmp_commute,
     #[cfg(feature = "host-pg")]
@@ -55,13 +65,13 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
         );
     },
     #[cfg(feature = "host-pg")]
-    sift_rs_par_rows_sizes: crate::agg::plan::par::compute::sift_rs_par_rows_sizes,
+    sift_rs_par_rows_sizes: |k, w, n, out| unsafe {
+        *out = crate::agg::plan::par::compute::sift_rs_par_rows_sizes(k, w, n)
+    },
     #[cfg(feature = "host-pg")]
     sift_rs_par_star_sel: crate::agg::plan::par::compute::sift_rs_par_star_sel,
     #[cfg(feature = "host-pg")]
-    sift_rs_par_star_slice: |a0, a1, a2, a3, a4, a5, a6| unsafe {
-        crate::agg::plan::par::compute::sift_rs_par_star_slice(a0, a1.cast(), a2, a3, a4, a5, a6)
-    },
+    sift_rs_par_star_slice: crate::agg::plan::par::compute::sift_rs_par_star_slice,
     #[cfg(feature = "host-pg")]
     sift_rs_pin_arenas_fit: |has_strs, words, rows, out_rec, scratch_bytes, nthreads, state_out, sink_out| unsafe {
         let Some((state, sink)) = crate::agg::plan::par::compute::sift_rs_pin_arenas_fit(
@@ -236,7 +246,7 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     #[cfg(feature = "host-pg")]
     sift_rs_par_coord_size_custom: crate::agg::plan::par::radix::sift_rs_par_coord_size_custom,
     #[cfg(feature = "host-pg")]
-    sift_rs_par_dist_lean_aggs: |a0| unsafe { crate::agg::plan::par::radix::sift_rs_par_dist_lean_aggs(a0.cast()) },
+    sift_rs_par_dist_lean_aggs: |a0| unsafe { crate::agg::plan::par::radix::sift_rs_par_dist_lean_aggs(&*a0.cast()) },
     #[cfg(feature = "host-pg")]
     sift_rs_par_mq_size_for: crate::agg::plan::par::radix::sift_rs_par_mq_size_for,
     #[cfg(feature = "host-pg")]
@@ -274,7 +284,9 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
         *target_out = b.target;
     },
     #[cfg(feature = "host-pg")]
-    sift_rs_par_win_cell_of: crate::agg::plan::par::window::sift_rs_par_win_cell_of,
+    sift_rs_par_win_cell_of: |t, v, n, out| unsafe {
+        crate::agg::plan::par::window::sift_rs_par_win_cell_of(t, v, n, &mut *out)
+    },
     #[cfg(feature = "host-pg")]
     sift_rs_par_win_col_type: crate::agg::plan::par::window::sift_rs_par_win_col_type,
     #[cfg(feature = "host-pg")]
@@ -282,5 +294,7 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     #[cfg(feature = "host-pg")]
     sift_rs_par_win_seal_col: crate::agg::plan::par::window::sift_rs_par_win_seal_col,
     #[cfg(feature = "host-pg")]
-    sift_rs_par_win_vec_cell: crate::agg::plan::par::window::sift_rs_par_win_vec_cell,
+    sift_rs_par_win_vec_cell: |v, r, out| unsafe {
+        crate::agg::plan::par::window::sift_rs_par_win_vec_cell(&*v, r, &mut *out)
+    },
 };

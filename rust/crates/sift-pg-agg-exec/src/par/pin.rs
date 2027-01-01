@@ -61,12 +61,23 @@ pub unsafe extern "C" fn sift_par_star_batch(
     unsafe {
         let w = &*(*st).w[worker as usize];
         sift_par_words_reset(w.words.cast());
+        let nf = w.nfact as usize;
+        let active = opt_slice(active, (n as usize).div_ceil(64));
+        let facts = opt_slice(fact, nf);
+        let data = opt_slice(w.data.cast(), nf);
         for at in (0..n).step_by(VEC_LEN) {
             let cnt = (VEC_LEN as i32).min(n - at);
-            if sift_rs_par_star_sel(w.bs, active, at, cnt) == 0 {
+            if sift_rs_par_star_sel(&mut *w.bs, active, at as usize, cnt as usize) == 0 {
                 continue;
             }
-            sift_rs_par_star_slice(w.nfact, fact.cast(), w.vec, w.data, w.valid, at, cnt);
+            sift_rs_par_star_slice(
+                facts,
+                opt_slice_mut(w.vec, nf),
+                data,
+                opt_slice_mut(w.valid, nf * VEC_WORDS),
+                at,
+                cnt,
+            );
             sift_agg_pipe_run(w.pipe.cast(), w.fact, w.bs);
             if sift_par_words_refused(w.words.cast(), err.cast()) {
                 return false;

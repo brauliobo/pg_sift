@@ -282,7 +282,7 @@ fn star_str_bytes(sh: &CSiftStarShape, width: f64) -> f64 {
         pcls[c] = u8::from(sh.pcls[c] == SSC_STR);
     }
     let max_align = max_align_f64();
-    unsafe { sift_rs_star_str_bytes(kcls.as_ptr(), sh.nkeys as u32, pcls.as_ptr(), sh.npay as u32, width, max_align) }
+    sift_rs_star_str_bytes(&kcls[..sh.nkeys as usize], &pcls[..sh.npay as usize], width, max_align)
 }
 pub(crate) unsafe fn star_dim_bytes(
     mode: u32,
@@ -372,12 +372,7 @@ fn star_pass_cost(ext: &CSiftAggExt, children: PgListRef<'_, sys::Node>, scan: f
         *slot = SiftRsStarDimPassIn { reads, parts, bytes, reread_cost: f64::from_bits(reread_bits) };
     }
     let seq_cost = seq_page_cost();
-    let (mut passes, mut cost) = (1.0, 0.0);
-    if unsafe { sift_rs_star_pass_cost(dims.as_ptr(), n as u32, scan, seq_cost, &mut passes, &mut cost) } {
-        Ok((passes, cost))
-    } else {
-        Ok((passes, -1.0))
-    }
+    Ok(sift_rs_star_pass_cost(&dims[..n as usize], scan, seq_cost))
 }
 /* ---- 4. Rank Sort Plan Rewriter ---- */
 fn rank_sort_ok(

@@ -200,10 +200,13 @@ pub fn plan_table_rs(p: *mut PgNode, relid: u32) -> Result<bool, SiftError> {
                 crate::guard::opt_slice(own_opfam.cast(), slots),
             )
         };
-        let (pf, pnl, pof) = remap_parent_schema_rs(map, first, leaves, families);
-        fd_set_ptr(sch, FD_SCH_ATT_FIRST, pf);
-        fd_set_ptr(sch, FD_SCH_ATT_NLEAVES, pnl);
-        fd_set_ptr(sch, FD_SCH_ATT_OPFAM, pof);
+        sift_pg_base::pg::mcxt::with_current(|memory| {
+            let (pf, pnl, pof) = remap_parent_schema_rs(memory, map, first, leaves, families)?;
+            fd_set_ptr(sch, FD_SCH_ATT_FIRST, pf.as_mut_ptr());
+            fd_set_ptr(sch, FD_SCH_ATT_NLEAVES, pnl.as_mut_ptr());
+            fd_set_ptr(sch, FD_SCH_ATT_OPFAM, pof.as_mut_ptr());
+            Ok::<_, sift_host::SiftError>(())
+        })?;
         if !as_ptr.is_null() {
             for (i, &ta) in map.iter().enumerate() {
                 if ta > 0 {

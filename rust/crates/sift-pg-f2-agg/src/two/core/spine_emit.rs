@@ -103,7 +103,7 @@ pub(crate) unsafe fn sift_two_put_payload(
         return Ok(());
     }
     unsafe {
-        let (Some(view), row, col) = (StarDimView::from_raw(dim), row1 - 1, pay as usize) else {
+        let (Some(view), row, col) = (dim.as_ref().map(StarDimView::new), row1 - 1, pay as usize) else {
             return Ok(());
         };
         let nu = n as usize;

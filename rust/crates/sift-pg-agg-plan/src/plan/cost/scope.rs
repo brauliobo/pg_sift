@@ -1,4 +1,4 @@
-use core::ffi::c_char;
+use core::ffi::CStr;
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_cost::{PartitionLeafPrice, price_partitioned_scan};
 use sift_plan_ir::refusal_tracker::slug_to_c_enum;
@@ -19,59 +19,23 @@ pub fn sift_rs_price_partitioned_scan(
     let priced = price_partitioned_scan(&rust_leaves, all_alike, start_prune_share, &params);
     Some((priced.startup, priced.total, priced.rows))
 }
-pub unsafe fn sift_rs_star_str_bytes(
-    kcls: *const u8,
-    nkeys: u32,
-    pcls: *const u8,
-    npay: u32,
-    row_width: f64,
-    align_bytes: f64,
-) -> f64 {
-    unsafe {
-        let mut nstr = 0usize;
-        if !kcls.is_null() && nkeys > 0 {
-            let ks = crate::guard::opt_slice(kcls, nkeys as usize);
-            nstr += ks.iter().filter(|&&c| c == 1).count();
-        }
-        if !pcls.is_null() && npay > 0 {
-            let ps = crate::guard::opt_slice(pcls, npay as usize);
-            nstr += ps.iter().filter(|&&c| c == 1).count();
-        }
-        if nstr > 0 { row_width + align_bytes * (nstr as f64) } else { 0.0 }
-    }
+pub fn sift_rs_star_str_bytes(keys: &[u8], pay: &[u8], row_width: f64, align_bytes: f64) -> f64 {
+    let nstr = keys.iter().chain(pay).filter(|&&c| c == 1).count();
+    if nstr > 0 { row_width + align_bytes * nstr as f64 } else { 0.0 }
 }
-pub unsafe fn sift_rs_star_pass_cost(
-    dims: *const SiftRsStarDimPassIn,
-    ndims: u32,
-    fact_scan_cost: f64,
-    seq_page_cost: f64,
-    passes_out: *mut f64,
-    cost_out: *mut f64,
-) -> bool {
-    unsafe {
-        let (Some(p_out), Some(c_out)) = (passes_out.as_mut(), cost_out.as_mut()) else {
-            return false;
-        };
-        let (mut passes, mut cost) = (1.0_f64, 0.0_f64);
-        if !dims.is_null() && ndims > 0 {
-            let ds = crate::guard::opt_slice(dims, ndims as usize);
-            for d in ds.iter().rev() {
-                if passes > 1.0 && d.parts > 1.0 {
-                    *p_out = passes;
-                    *c_out = -1.0;
-                    return false;
-                }
-                cost += (d.reads * passes - 1.0) * d.reread_cost;
-                if d.parts > 1.0 && d.bytes > 0.0 {
-                    cost += 2.0 * (d.bytes / (SIFT_RS_BLCKSZ as f64)).ceil() * seq_page_cost;
-                }
-                passes *= d.parts;
-            }
+pub fn sift_rs_star_pass_cost(ds: &[SiftRsStarDimPassIn], fact_scan_cost: f64, seq_page_cost: f64) -> (f64, f64) {
+    let (mut passes, mut cost) = (1.0_f64, 0.0_f64);
+    for d in ds.iter().rev() {
+        if passes > 1.0 && d.parts > 1.0 {
+            return (passes, -1.0);
         }
-        *p_out = passes;
-        *c_out = cost + (passes - 1.0) * fact_scan_cost;
-        true
+        cost += (d.reads * passes - 1.0) * d.reread_cost;
+        if d.parts > 1.0 && d.bytes > 0.0 {
+            cost += 2.0 * (d.bytes / (SIFT_RS_BLCKSZ as f64)).ceil() * seq_page_cost;
+        }
+        passes *= d.parts;
     }
+    (passes, cost + (passes - 1.0) * fact_scan_cost)
 }
 pub fn sift_rs_scope_readiness_refusal(readiness: u8) -> u32 {
     let r = match readiness {
@@ -89,17 +53,17 @@ pub fn sift_rs_scope_readiness_refusal(readiness: u8) -> u32 {
         Some(slug) => slug_to_c_enum(slug),
     }
 }
-pub fn sift_rs_scope_repair_reason(distinct: bool, minmax: bool, updated: bool) -> *const c_char {
+pub fn sift_rs_scope_repair_reason(distinct: bool, minmax: bool, updated: bool) -> &'static CStr {
     if distinct {
-        c"distinct values cannot be repaired".as_ptr()
+        c"distinct values cannot be repaired"
     } else if minmax {
         if updated {
-            c"minimum or maximum cannot be repaired after column updates".as_ptr()
+            c"minimum or maximum cannot be repaired after column updates"
         } else {
-            c"minimum or maximum cannot be repaired after pair edits".as_ptr()
+            c"minimum or maximum cannot be repaired after pair edits"
         }
     } else {
-        c"aggregate values cannot be represented exactly".as_ptr()
+        c"aggregate values cannot be represented exactly"
     }
 }
 pub fn sift_rs_scope_dim_set_elem_ok(dim_kind: u8, elem_typid: u32, coll_valid: bool, coll_det: bool) -> bool {

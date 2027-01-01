@@ -2,7 +2,7 @@ use super::api;
 use crate::guard::call_host;
 use crate::plan::abi::join::visit_spec_base_cols;
 use core::ffi::{CStr, c_int};
-use sift_abi::{HostPlannerInfo, PgNode};
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_ht::fuse_safety::{
     FS_AGG_AVG, FS_AGG_AVG_DISTINCT, FS_AGG_STDDEV_POP, FS_AGG_SUM, FS_AGG_SUM_DISTINCT, FS_AGG_VAR_SAMP,
@@ -11,6 +11,7 @@ use sift_ht::fuse_safety::{
 };
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec, CSiftAggXElem};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_planner::fusion_safety::fuse_sort_op_safe;
 #[inline]
 fn col_from_c(c: &CSiftAggCol) -> FuseColIr {
@@ -77,25 +78,30 @@ impl PgFuseHost<'_> {
     fn raises(
         &self,
         kind: i64,
-        root: *const HostPlannerInfo,
-        node: *const PgNode,
+        root: crate::pg::NodeOpt<'_>,
+        node: crate::pg::NodeOpt<'_>,
         written: bool,
     ) -> Result<[bool; 2], SiftError> {
         let mut flags = [written, false];
         unsafe {
             sift_pg_base::host_result!(api::sift_fuse_raises(
-                [root, node.cast()].as_mut_ptr().cast(),
+                [root.as_ptr(), node.as_ptr()].as_mut_ptr().cast(),
                 &mut { kind },
                 flags.as_mut_ptr(),
             ))?;
         }
         Ok(flags)
     }
-    fn expr_bad(&self, kind: c_int, root: *const HostPlannerInfo, node: *const PgNode) -> Result<bool, SiftError> {
-        if node.is_null() {
+    fn expr_bad(
+        &self,
+        kind: c_int,
+        root: crate::pg::NodeOpt<'_>,
+        node: crate::pg::NodeOpt<'_>,
+    ) -> Result<bool, SiftError> {
+        if node.is_none() {
             return Ok(false);
         }
-        let [raises, _] = self.raises(i64::from(kind), root.cast(), node, false)?;
+        let [raises, _] = self.raises(i64::from(kind), root, node, false)?;
         Ok(raises)
     }
     pub(super) fn plan_ok(
@@ -103,13 +109,10 @@ impl PgFuseHost<'_> {
         root: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>>,
     ) -> Result<(bool, bool), SiftError> {
         let s = self.spec()?;
-        let root: *const HostPlannerInfo = root.map_or(core::ptr::null(), |r| r.as_ptr().cast());
+        let root = crate::pg::opt_abi(root);
         let mut date_raises = false;
-        if s.affine
-            || self.expr_bad(1, root, s.vqual.cast())?
-            || self.expr_bad(1, root, s.filter.cast())?
-            || self.expr_bad(1, root, s.indexqual.cast())?
-        {
+        let bad = |kind, field| self.expr_bad(kind, root, unsafe { crate::pg::borrow_node(field) });
+        if s.affine || bad(1, s.vqual)? || bad(1, s.filter)? || bad(1, s.indexqual)? {
             return Ok((false, false));
         }
         for b in 0..s.nbins.max(0) as usize {
@@ -125,16 +128,16 @@ impl PgFuseHost<'_> {
             }
         }
         if !s.pgexpr.is_null() {
-            let [raises, date] = self.raises(6, root.cast(), s.pgexpr.cast(), false)?;
+            let [raises, date] = self.raises(6, root, unsafe { crate::pg::borrow_node(s.pgexpr) }, false)?;
             if raises {
                 return Ok((false, date_raises));
             }
             date_raises |= date;
         }
-        let use_written = !root.is_null() && !s.gen_written.is_null();
+        let use_written = root.is_some() && !s.gen_written.is_null();
         let gen_list = if use_written { s.gen_written } else { s.genref };
         if !gen_list.is_null() {
-            let [raises, _] = self.raises(3, root.cast(), gen_list.cast(), use_written)?;
+            let [raises, _] = self.raises(3, root, unsafe { crate::pg::borrow_node(gen_list) }, use_written)?;
             if raises {
                 return Ok((false, date_raises));
             }
@@ -143,28 +146,24 @@ impl PgFuseHost<'_> {
             return Ok((true, date_raises));
         }
         let x = unsafe { &*s.ext };
-        if (x.series.lo > 0 && x.series.step == 0)
-            || self.expr_bad(1, root, x.kexpr.cast())?
-            || self.expr_bad(1, root, x.jexpr.cast())?
-            || self.expr_bad(1, root, x.resid.cast())?
-        {
+        if (x.series.lo > 0 && x.series.step == 0) || bad(1, x.kexpr)? || bad(1, x.jexpr)? || bad(1, x.resid)? {
             return Ok((false, date_raises));
         }
         for d in 0..x.ndims.clamp(0, 16) as usize {
-            if self.expr_bad(1, root, x.on[d].cast())? {
+            if bad(1, x.on[d])? {
                 return Ok((false, date_raises));
             }
         }
         if !x.unnest {
             return Ok((true, date_raises));
         }
-        if self.expr_bad(5, root, x.elem_where.cast())?
-            || self.expr_bad(1, root, x.r#where.cast())?
-            || self.expr_bad(0, root, x.heap_where.cast())?
-            || self.expr_bad(1, root, x.late_where.cast())?
-            || self.expr_bad(4, root, x.test_quals.cast())?
-            || self.expr_bad(0, root, x.elem_array.cast())?
-            || self.expr_bad(0, root, x.stream_arrays.cast())?
+        if bad(5, x.elem_where)?
+            || bad(1, x.r#where)?
+            || bad(0, x.heap_where)?
+            || bad(1, x.late_where)?
+            || bad(4, x.test_quals)?
+            || bad(0, x.elem_array)?
+            || bad(0, x.stream_arrays)?
         {
             return Ok((false, date_raises));
         }
@@ -175,7 +174,7 @@ impl PgFuseHost<'_> {
         if s.nord <= 0 {
             return Ok(false);
         }
-        if self.expr_bad(1, core::ptr::null(), s.ord_expr.cast())? {
+        if self.expr_bad(1, None, unsafe { crate::pg::borrow_node(s.ord_expr) })? {
             return Ok(true);
         }
         let keys = &*s.keys;
@@ -205,16 +204,17 @@ impl FuseSafetyHost for PgFuseHost<'_> {
         let s = self.spec()?;
         let (plan_ok, plan_dr) = if check_arm { (true, false) } else { self.plan_ok(None)? };
         let group_order_bad = self.group_order_raises()?;
+        let bad = |kind, field| self.expr_bad(kind, None, unsafe { crate::pg::borrow_node(field) });
         let has_ext = !s.ext.is_null();
         let (unnest, ext_probe_bad, late_probe_raises) = if has_ext {
             let x = unsafe { &*s.ext };
-            let lp = x.unnest && self.expr_bad(1, core::ptr::null(), x.late_probe.cast())?;
+            let lp = x.unnest && bad(1, x.late_probe)?;
             let pb = x.key_raises
                 || x.jexpr_row
                 || x.late_joined
                 || !x.test_inits.is_null()
-                || self.expr_bad(0, core::ptr::null(), x.first_quals.cast())?
-                || self.expr_bad(1, core::ptr::null(), x.late_probe.cast())?;
+                || bad(0, x.first_quals)?
+                || bad(1, x.late_probe)?;
             (x.unnest, pb, lp)
         } else {
             (false, false, false)
@@ -226,11 +226,7 @@ impl FuseSafetyHost for PgFuseHost<'_> {
         }
         let [has_ops, session_dependent, custom_plans_raise, has_planned] = flags;
         let arm_early_bad = check_arm
-            && (s.may_raise
-                || session_dependent
-                || self.expr_bad(0, core::ptr::null(), s.vqual.cast())?
-                || self.expr_bad(0, core::ptr::null(), s.filter.cast())?
-                || self.expr_bad(0, core::ptr::null(), s.indexqual.cast())?);
+            && (s.may_raise || session_dependent || bad(0, s.vqual)? || bad(0, s.filter)? || bad(0, s.indexqual)?);
         let disqualified_spec = s.topk != 0
             || s.ntopk > 0
             || !s.topk_count.is_null()

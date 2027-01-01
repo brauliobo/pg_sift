@@ -79,16 +79,19 @@ pub fn derive_unpack_rs(sp: &mut CSiftAggSpec, slice: &[i32]) -> Result<(), Sift
             derive_from_rs(&mut sp.derive[i], d);
             sift_vn_derive_restore(&mut sp.derive[i]);
         }
-        let keys = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()).alloc_slice(&sp.keys)?;
-        for (k, &v) in keys.iter_mut().zip(dps.key_derives.iter()) {
-            k.derive = v;
-        }
-        sp.keys = sift_pg_base::abi::counted::CountedArray::from_raw(keys.as_ptr(), keys.len())?;
-        let calls = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()).alloc_slice(&sp.calls)?;
-        for (a, &v) in calls.iter_mut().zip(dps.agg_derives.iter()) {
-            a.arg.derive = v;
-        }
-        sp.calls = sift_pg_base::abi::counted::CountedArray::from_raw(calls.as_ptr(), calls.len())?;
+        sift_pg_base::pg::mcxt::with_current(|memory| {
+            let keys = memory.alloc_slice(&sp.keys)?;
+            for (k, &v) in keys.iter_mut().zip(dps.key_derives.iter()) {
+                k.derive = v;
+            }
+            sp.keys = sift_pg_base::abi::counted::CountedArray::from_raw(keys.as_ptr(), keys.len())?;
+            let calls = memory.alloc_slice(&sp.calls)?;
+            for (a, &v) in calls.iter_mut().zip(dps.agg_derives.iter()) {
+                a.arg.derive = v;
+            }
+            sp.calls = sift_pg_base::abi::counted::CountedArray::from_raw(calls.as_ptr(), calls.len())?;
+            Ok::<_, SiftError>(())
+        })?;
         for (f, &v) in sp.fcol[..nfcols].iter_mut().zip(dps.fcol_derives.iter()) {
             f.derive = v;
         }
@@ -156,36 +159,28 @@ pub fn add_derive_rs(sp: &mut CSiftAggSpec, dv: &CSiftAggDerive, max_derive: c_i
     sp.nderive = (n + 1) as i32;
     sp.nderive
 }
-pub fn remap_parent_schema_rs(
+pub fn remap_parent_schema_rs<'a>(
+    memory: sift_pg_base::pg::McxtRef<'a>,
     map: &[i16],
     src_f: &[c_int],
     src_nl: &[c_int],
     src_of: &[u32],
-) -> (*mut c_int, *mut c_int, *mut u32) {
-    let n = map.len();
-    let own_n = src_f.len().min(src_nl.len()).min(src_of.len()).saturating_sub(1);
-    unsafe {
-        let pf = host_alloc_in(ptr::null_mut(), (n + 1) * core::mem::size_of::<c_int>(), false) as *mut c_int;
-        let pnl = host_alloc_in(ptr::null_mut(), (n + 1) * core::mem::size_of::<c_int>(), true) as *mut c_int;
-        let pof = host_alloc_in(ptr::null_mut(), (n + 1) * core::mem::size_of::<u32>(), true) as *mut u32;
-        if !pf.is_null() && !pnl.is_null() && !pof.is_null() {
-            let (dst_f, dst_nl, dst_of) =
-                (opt_slice_mut(pf, n + 1), opt_slice_mut(pnl, n + 1), opt_slice_mut(pof, n + 1));
-            dst_f[0] = -1;
-            for a in 1..=n {
-                let s = i32::from(map[a - 1]);
-                if s > 0 && (s as usize) <= own_n {
-                    let su = s as usize;
-                    dst_f[a] = src_f[su];
-                    dst_nl[a] = src_nl[su];
-                    dst_of[a] = src_of[su];
-                } else {
-                    dst_f[a] = -1;
-                }
-            }
+) -> Result<(&'a mut [c_int], &'a mut [c_int], &'a mut [u32]), SiftError> {
+    let n = map.len() + 1;
+    let first = memory.alloc_zeroed_slice(n)?;
+    let leaves = memory.alloc_zeroed_slice(n)?;
+    let families = memory.alloc_zeroed_slice(n)?;
+    first.fill(-1);
+    let slots = src_f.len().min(src_nl.len()).min(src_of.len());
+    for (i, &source) in map.iter().enumerate() {
+        let j = source as usize;
+        if j > 0 && j < slots {
+            first[i + 1] = src_f[j];
+            leaves[i + 1] = src_nl[j];
+            families[i + 1] = src_of[j];
         }
-        (pf, pnl, pof)
     }
+    Ok((first, leaves, families))
 }
 /// Fills `dst` with a derivation that the planner crate built or unpacked.
 pub(crate) fn derive_from_rs(dst: &mut CSiftAggDerive, d: &DeriveEntry) {

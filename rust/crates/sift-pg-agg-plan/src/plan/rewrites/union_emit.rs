@@ -296,9 +296,10 @@ pub fn emit_collapsed_body_impl<'pg>(
                     let Some(wrap_r) = PgRef::from_raw(wrap.cast()) else {
                         return Ok(None);
                     };
-                    let base = list_first(crate::pg::planner_list(&(read::op_args(date_shift_op(wrap_r)?)).cast()))
-                        .as_ptr()
-                        .cast::<c_void>();
+                    let base =
+                        list_first(crate::pg::planner_list(&(read::op_args(date_shift_op(wrap_r)?.as_ptr())).cast()))
+                            .as_ptr()
+                            .cast::<c_void>();
                     let Some(base_r) = PgRef::from_raw(base.cast()) else {
                         return Ok(None);
                     };
@@ -310,9 +311,12 @@ pub fn emit_collapsed_body_impl<'pg>(
                             )? {
                                 crate::pg::node_ptr(make_const(INTERVALOID, -1, 0, 16, palloc0(16)?, false, false)?)
                             } else if let Some(er) = PgRef::from_raw(exprs[i].cast()) {
-                                list_nth(crate::pg::planner_list(&(read::op_args(date_shift_op(er)?)).cast()), 1)
-                                    .as_ptr()
-                                    .cast()
+                                list_nth(
+                                    crate::pg::planner_list(&(read::op_args(date_shift_op(er)?.as_ptr())).cast()),
+                                    1,
+                                )
+                                .as_ptr()
+                                .cast()
                             } else {
                                 ptr::null_mut()
                             },
@@ -392,8 +396,8 @@ pub fn emit_collapsed_body_impl<'pg>(
                 ),
                 make_rtr(vals_rti)?,
             )?;
-            set::join_quals(crate::pg::required_node(&join)?, contains);
-            list_make1(join)?
+            set::join_quals(crate::pg::required_node(&join.as_ptr())?, contains);
+            list_make1(join.as_ptr())?
         } else {
             quals = lappend(quals.cast(), contains)?.cast();
             lappend(list_copy(first_fl.cast())?, make_rtr(vals_rti)?)?

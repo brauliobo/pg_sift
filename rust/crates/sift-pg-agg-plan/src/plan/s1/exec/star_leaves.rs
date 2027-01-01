@@ -56,15 +56,12 @@ pub fn table_open<'pg>(
     let snap = fd_ptr(a2.as_ptr(), FD_ESTATE_ES_SNAPSHOT);
     source_enter_impl(relation.node().as_ptr().cast(), a1 != 0, snap.cast())?;
     let reader = unsafe {
-        PgRef::from_raw(
-            rel_open_impl(
-                sift_pg_base::pg::planner::live(a2.as_ptr())?,
-                &*a3.as_ptr().cast(),
-                PgRef::from_raw(a4.as_ptr().cast()),
-                false,
-            )?
-            .cast(),
-        )
+        crate::pg::opt_abi(rel_open_impl(
+            sift_pg_base::pg::planner::live(a2.as_ptr())?,
+            &*a3.as_ptr().cast(),
+            PgRef::from_raw(a4.as_ptr().cast()),
+            false,
+        )?)
     };
     Ok((relation, reader))
 }
@@ -207,7 +204,10 @@ pub fn subplan_is_quiet(run: NodeOpt<'_>, dim: u64) -> Result<u64, SiftError> {
     }
     let planned = fd_ptr(fd_ptr(state.as_ptr(), FD_PLANSTATE_STATE), FD_ESTATE_ES_PLANNEDSTMT);
     let plan = fd_ptr(state.as_ptr(), FD_PLANSTATE_PLAN);
-    let quiet = u64::from(crate::plan::fuse::exec_safety::subplan_is_quiet(planned.cast(), plan.cast())?);
+    let quiet = u64::from(crate::plan::fuse::exec_safety::subplan_is_quiet(
+        unsafe { crate::pg::borrow_node(planned) },
+        unsafe { crate::pg::borrow_node(plan) },
+    )?);
     Ok(u64::from(quiet == 0))
 }
 pub fn heap_live_rows(a0: NodeOpt<'_>) -> Result<u64, SiftError> {

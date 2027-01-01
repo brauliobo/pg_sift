@@ -216,7 +216,7 @@ pub unsafe extern "C" fn sift_two_unused_left_dim(x_ptr: *const CSiftAggExt, sta
             if xd.at_most_one
                 && xd.npay == 0
                 && x.on[d].is_null()
-                && !lookup_skip_unsafe(state, i32::from(xd.probed) != 0, ptr::null())?
+                && !lookup_skip_unsafe(crate::pg::borrow_node(state), xd.probed, None)?
             {
                 elig |= 1u32 << (d as u32);
             }

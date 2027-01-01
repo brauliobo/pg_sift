@@ -302,11 +302,11 @@ fn rows_out_ext(
     Ok(out)
 }
 
-pub fn rows_window_aggs_impl(expr: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+pub fn rows_window_aggs_impl<'pg>(expr: NodeOpt<'pg>) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
     let host = PtRestHost::new(&|_, a, b, c, d, _, i| rows_out_ext(None, a, b, c, d, i));
     let mut out = [0u64; 2];
     run_plan_tail_entry(28, &host, &[(expr.as_ptr()) as usize as u64], &mut out)?;
-    Ok(crate::pg::node_ptr(out[0]))
+    Ok(unsafe { crate::pg::borrow_node(crate::pg::node_ptr(out[0])) })
 }
 
 pub fn rows_outputs_impl(ap: &mut CAggPlan) -> Result<bool, SiftError> {
@@ -413,7 +413,7 @@ fn ph_ext(ap_opt: Option<&CAggPlan>, a: u64, b: u64, c: u64, d: i32, in_u64: &[u
             // SAFETY: `ap.xseed` is null or a live `CSiftAggExt` with valid `elem_stream`.
             if !ap.elem_rel.is_null()
                 && !ap.xseed.is_null()
-                && unsafe { (*agg_ext_stream(ap.xseed, ap.elem_stream)).left }
+                && unsafe { agg_ext_stream(&*ap.xseed, ap.elem_stream).left }
             {
                 let erelid = (nodes::relation(ap.inputs().element)[0] & 0xFFFF) as i32;
                 let joins = ap.inputs().planner.map(|root| root.join_info_list()).unwrap_or_default();
@@ -475,29 +475,27 @@ fn has_phv_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
     super::any_expr_kid(n, &mut has_phv_walk)
 }
 
-pub(crate) fn ph_below_join(n: *mut PgNode) -> bool {
-    !n.is_null()
-        && tag_of(crate::pg::planner_node(&n)) == TAG_PHV
-        && bms_is_empty(nodes::placeholder(crate::pg::planner_node(&n))[2])
+pub(crate) fn ph_below_join(n: NodeOpt<'_>) -> bool {
+    crate::pg::tagged(n)
+        .and_then(PgRef::cast::<sift_pg_sys::pg::PlaceHolderVar>)
+        .is_some_and(|ph| bms_is_empty(nodes::placeholder(Some(ph))[2]))
 }
-
-pub(crate) fn below_join_strip_mut(n: *mut PgNode) -> Result<u64, SiftError> {
-    tree::mutate_expr(n, &mut |xp| {
-        if ph_below_join(xp) {
-            return Ok(Some(crate::pg::node_ptr(below_join_strip_mut(crate::pg::node_ptr(
-                nodes::placeholder(crate::pg::planner_node(&xp))[0],
-            ))?)));
+pub(crate) fn below_join_strip_mut(n: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {
+    let result = tree::mutate_expr(n.as_ptr(), &mut |xp| {
+        let node = unsafe { PgRef::from_raw(xp) };
+        if ph_below_join(node) {
+            let arg = nodes::placeholder(crate::pg::planner_node(&xp))[0];
+            return Ok(Some(below_join_strip_mut(unsafe { PgRef::from_raw(crate::pg::node_ptr(arg)) })?.as_ptr()));
         }
         Ok(None)
-    })
-    .map(|p| crate::plan::join::pg::u64_p(p))
+    })?;
+    Ok(unsafe { PgRef::from_raw(result) })
 }
-
 fn nonstrict_below_join_walk(n: NodeOpt<'_>) -> Result<bool, SiftError> {
     if n.is_none() {
         return Ok(false);
     }
-    if ph_below_join(n.node()) {
+    if ph_below_join(n) {
         let pe = crate::pg::node_ptr(nodes::placeholder(crate::pg::tagged(n).and_then(|node| node.cast()))[0]);
         return Ok(!crate::ile::safety::node_null_on_null_impl(crate::pg::planner_node(&pe))?);
     }
@@ -523,22 +521,25 @@ pub fn placeholder_values_impl(ap: Option<&CAggPlan>, n: u64) -> Result<(bool, u
     Ok((out[0] != 0, out[1]))
 }
 
-pub fn placeholder_key_impl(ap: Option<&CAggPlan>, n: NodeOpt<'_>) -> Result<(bool, *mut PgNode, bool), SiftError> {
+pub fn placeholder_key_impl<'pg>(
+    ap: Option<&CAggPlan>,
+    n: NodeOpt<'pg>,
+) -> Result<(bool, crate::pg::NodeOpt<'pg>, bool), SiftError> {
     let Some(ap) = ap else {
-        return Ok((true, crate::pg::node_ptr(copy_object(n.as_ptr())?), false));
+        return Ok((true, unsafe { crate::pg::borrow_node(crate::pg::node_ptr(copy_object(n.as_ptr())?)) }, false));
     };
     if n.is_none()
         || ap.root.is_null()
         || ap.inputs().planner.is_none_or(|root| root.placeholder_list().is_empty())
         || !has_phv_walk(n)?
     {
-        return Ok((true, crate::pg::node_ptr(copy_object(n.as_ptr())?), false));
+        return Ok((true, unsafe { crate::pg::borrow_node(crate::pg::node_ptr(copy_object(n.as_ptr())?)) }, false));
     }
     let _ext = PtRestHost::bind(|_, a, b, c, d, u, _| ph_ext(Some(ap), a, b, c, d, u));
     let host = PtRestHost::new(&_ext);
     let mut out = [0u64; 3];
     run_plan_tail_entry(23, &host, &[n.as_ptr() as usize as u64], &mut out)?;
-    Ok((out[0] != 0, crate::pg::node_ptr(out[1]), out[2] != 0))
+    Ok((out[0] != 0, unsafe { crate::pg::borrow_node(crate::pg::node_ptr(out[1])) }, out[2] != 0))
 }
 
 // ---- Exported C-ABI entrypoints ----
@@ -557,26 +558,31 @@ pub fn sift_agg_nulled_placeholder(n: NodeOpt<'_>, root: PlanRootOpt<'_>) -> Res
     Ok(out[0] != 0)
 }
 
-pub(crate) fn placeholder_unwrap_impl(root: *mut PgNode, n: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn placeholder_unwrap_impl<'pg>(
+    root: crate::pg::NodeOpt<'pg>,
+    n: crate::pg::NodeOpt<'pg>,
+) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
+    let root = root.as_ptr();
+    let n = n.as_ptr();
     if n.is_null()
         || root.is_null()
         || unsafe { PgRef::<sift_pg_sys::pg::PlannerInfo>::from_raw(root.cast()) }
             .is_none_or(|r| r.placeholder_list().is_empty())
         || tag_of(crate::pg::planner_node(&n)) != TAG_PHV
     {
-        return Ok(n);
+        return Ok(unsafe { crate::pg::borrow_node(n) });
     }
     let host = PtRestHost::new(&|_, a, b, c, d, u, _| ph_ext(None, a, b, c, d, u));
     let mut out = [0u64; 2];
     run_plan_tail_entry(21, &host, &[(root) as usize as u64, (n) as usize as u64], &mut out)?;
-    Ok(crate::pg::node_ptr(out[0]))
+    Ok(unsafe { crate::pg::borrow_node(crate::pg::node_ptr(out[0])) })
 }
 
-pub(crate) fn placeholder_strip_strict(n: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+pub(crate) fn placeholder_strip_strict<'pg>(n: NodeOpt<'pg>) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
     if nonstrict_below_join_walk(n)? {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
-    below_join_strip_mut(n.cast()).map(|out| crate::pg::node_ptr(out))
+    below_join_strip_mut(n)
 }
 
 pub(crate) fn placeholder_above_join(n: NodeOpt<'_>) -> Result<NodeOpt<'_>, SiftError> {

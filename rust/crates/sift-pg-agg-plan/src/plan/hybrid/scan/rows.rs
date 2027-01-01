@@ -1,13 +1,13 @@
 use super::*;
+use crate::plan::common::StoredHandle;
 use crate::plan::host::pg;
-use crate::plan::hybrid::state::scan_ptr;
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::hybrid::exec;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::borrow::PgRefOpt;
-pub fn start_scan(sh: HybShell) -> Result<(), SiftError> {
+pub fn start_scan(sh: HybShell<'_>) -> Result<(), SiftError> {
     let cxt = sh.with_state(|st| st.cxt)?;
     // SAFETY: `cxt` is the live scan memory context owned by `sh`.
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(crate::pg::node_ptr(cxt).cast()) };
@@ -113,7 +113,7 @@ pub fn start_scan(sh: HybShell) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn store_row(
-    sh: HybShell,
+    sh: HybShell<'_>,
     st: &RustHybState,
     slot: PgRef<'_, PgNode>,
     val_at: Option<usize>,
@@ -141,28 +141,32 @@ pub fn store_row(
             let (d, nl) = (st.chunk_buf.vals[va + c], st.chunk_buf.nulls[va + c]);
             let _ = executor::set_slot_value(unsafe { PgRef::from_raw(slot_p) }, c as u64, d as u64, nl)?;
         } else {
-            let got = executor::slot_value(unsafe { PgRef::from_raw(scan_ptr(st.heapslot)) }, i64::from(col.attno))?;
+            let got = executor::slot_value(unsafe { crate::pg::opt_abi(st.heapslot.borrow()) }, i64::from(col.attno))?;
             let _ = executor::set_slot_value(unsafe { PgRef::from_raw(slot_p) }, c as u64, got.0, got.1 != 0)?;
         }
     }
     let _ = pg::store_virtual(slot_p)?;
     Ok(())
 }
-pub fn next_a(sh: HybShell, slot: PgRef<'_, PgNode>, has_rank: bool) -> Result<*mut PgNode, SiftError> {
+pub fn next_a<'pg>(
+    sh: HybShell<'_>,
+    slot: PgRef<'pg, PgNode>,
+    has_rank: bool,
+) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
     if !has_rank {
-        return Ok(core::ptr::null_mut());
+        return Ok(None);
     }
     let Some((key, sc)) = hybrid_next_hit(sh)? else {
-        return Ok(core::ptr::null_mut());
+        return Ok(None);
     };
     let got = exec::fetch_visible(sh, key)?;
     if got.0 == 0 {
         return Err(SiftError::invalid("sift: a hit of the hybrid scan is no longer visible"));
     }
     sh.with_state(|st| store_row(sh, st, slot, None, got.1, sc))??;
-    Ok(slot.as_ptr())
+    Ok(Some(slot))
 }
-pub fn hybrid_next(sh: HybShell, slot: PgRef<'_, PgNode>) -> Result<*mut PgNode, SiftError> {
+pub fn hybrid_next<'pg>(sh: HybShell<'_>, slot: PgRef<'pg, PgNode>) -> Result<crate::pg::NodeOpt<'pg>, SiftError> {
     let slot_p = slot.as_ptr();
     if !sh.with_state(|st| st.started)? {
         start_scan(sh)?;
@@ -179,17 +183,17 @@ pub fn hybrid_next(sh: HybShell, slot: PgRef<'_, PgNode>) -> Result<*mut PgNode,
             st.point,
             st.ranked,
             st.or_matches,
-            scan_ptr(st.or_rows),
-            scan_ptr(st.or_slot),
+            unsafe { st.or_rows.borrow() }.as_ptr().cast::<sift_abi::PgNode>(),
+            unsafe { st.or_slot.borrow() }.as_ptr().cast::<sift_abi::PgNode>(),
         )
     })?;
     if empty {
-        return Ok(core::ptr::null_mut());
+        return Ok(None);
     }
     if dir == SIFT_HYB_OR {
         if !or_matches {
             if exec::or_rows_next(sh, unsafe { PgRef::from_raw(or_rows) }, unsafe { PgRef::from_raw(or_slot) })? != 0 {
-                return Ok(pg::copy_slot(slot_p, or_slot)?);
+                return Ok(unsafe { crate::pg::borrow_node(pg::copy_slot(slot_p, or_slot)?) });
             }
             sh.with_state_mut(|st| st.or_matches = true)?;
         }
@@ -198,7 +202,7 @@ pub fn hybrid_next(sh: HybShell, slot: PgRef<'_, PgNode>) -> Result<*mut PgNode,
         }
         loop {
             let Some((key, _)) = sh.with_state_mut(|st| match_keys_next_impl(st.matches_mut()?))?? else {
-                return Ok(core::ptr::null_mut());
+                return Ok(None);
             };
             let _ = pg::clear_tuple(slot_p)?;
             check_interrupts()?;
@@ -206,14 +210,14 @@ pub fn hybrid_next(sh: HybShell, slot: PgRef<'_, PgNode>) -> Result<*mut PgNode,
             if hybrid_rest_row(sh, &mut tid)? {
                 let live_key = sift_hybrid_key_of_tid(tid);
                 sh.with_state(|st| store_row(sh, st, slot, None, live_key, 0.0))??;
-                return Ok(slot_p);
+                return Ok(Some(slot));
             }
         }
     }
     if dir == SIFT_HYB_COL_TO_BM25 && has_it {
         loop {
             let Some((key, _)) = hybrid_next_candidate(sh)? else {
-                return Ok(core::ptr::null_mut());
+                return Ok(None);
             };
             let mut tid = sift_hybrid_tid_of_core(key);
             if hybrid_verify_a(sh, &mut tid, 0, false)? {
@@ -228,7 +232,7 @@ pub fn hybrid_next(sh: HybShell, slot: PgRef<'_, PgNode>) -> Result<*mut PgNode,
                     got.1
                 };
                 sh.with_state(|st| store_row(sh, st, slot, None, live_key, 0.0))??;
-                return Ok(slot_p);
+                return Ok(Some(slot));
             }
         }
     }
@@ -244,7 +248,7 @@ pub fn hybrid_next(sh: HybShell, slot: PgRef<'_, PgNode>) -> Result<*mut PgNode,
                 fill_chunk(sh, ranked)?;
                 match sh.with_state_mut(|st| st.chunk_buf.pop())? {
                     Some(x) => x,
-                    None => return Ok(core::ptr::null_mut()),
+                    None => return Ok(None),
                 }
             }
         };
@@ -259,7 +263,7 @@ pub fn hybrid_next(sh: HybShell, slot: PgRef<'_, PgNode>) -> Result<*mut PgNode,
             got.1
         };
         sh.with_state(|st| store_row(sh, st, slot, val_at, live_key, row.score))??;
-        return Ok(slot_p);
+        return Ok(Some(slot));
     }
 }
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
@@ -305,7 +309,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             251 => {
                 let slot = PgRef::from_raw(crate::pg::node_ptr(r.input))
                     .ok_or_else(|| SiftError::invalid("sift: null hybrid scan slot"))?;
-                r.out[0] = u64_p(hybrid_next(sh, slot)?);
+                r.out[0] = u64_p(hybrid_next(sh, slot)?.as_ptr());
             }
             252 => {
                 hybrid_finish(sh)?;

@@ -182,16 +182,16 @@ pub(crate) fn join_passes<'a>(
         if !nb {
             pg::list1(orc)?
         } else {
-            let nt = make_null_test(pg::ast_copy(dc)?, 1)?;
-            let q = index_test(nt)?;
+            let nt = make_null_test(crate::pg::required_node(&dc)?, 1)?;
+            let q = index_test(nt.as_ptr().cast::<PgNode>())?;
             if !q.is_null() { pg::list2(orc, q)? } else { ptr::null_mut() }
         }
     } else if ps == 5 {
         let ws = fd_get(p, FD_AGGPLAN_IN_FILTER);
         fd_set(p, FD_AGGPLAN_IN_FILTER, 1);
         let q = if nb {
-            let nt = make_null_test(pg::ast_copy(dc)?, 0)?;
-            index_test(nt)?
+            let nt = make_null_test(crate::pg::required_node(&dc)?, 0)?;
+            index_test(nt.as_ptr().cast::<PgNode>())?
         } else {
             ptr::null_mut()
         };

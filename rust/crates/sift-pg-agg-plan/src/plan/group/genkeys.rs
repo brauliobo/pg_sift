@@ -269,7 +269,7 @@ pub fn genkeys_new_res<'pg>(
             gk.typid[i] = b;
             gk.scale[i] = i32::from(col.scale);
             let cx_r = PgRef::from_raw(cx).ok_or_else(|| SiftError::invalid("sift: null genkeys context"))?;
-            gk.agen[i] = RsGenKey::new(cx_r, b, col.collid)?.cast();
+            gk.agen[i] = RsGenKey::new(cx_r, b, col.collid)?.as_ptr().cast();
             let tc = ca::type_info(b, None)?;
             gk.typlen[i] = tc.index0 as i16;
             gk.typbyval[i] = tc.flag2;

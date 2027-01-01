@@ -91,8 +91,8 @@ pub const PLAN_GROUP: PlanGroupHooks = unsafe {
             })
         },
         sift_rs_du64g_add_batch: |d, g, v, n, st, out| {
-            let set = req_mut(d, "sift_rs_du64g_add_batch")?;
-            let done = req_mut(out, "sift_rs_du64g_add_batch: done_out")?;
+            let set = req_mut(d.as_mut(), "sift_rs_du64g_add_batch")?;
+            let done = req_mut(out.as_mut(), "sift_rs_du64g_add_batch: done_out")?;
             *done = if g.is_null() || v.is_null() {
                 0
             } else {
@@ -110,7 +110,7 @@ pub const PLAN_GROUP: PlanGroupHooks = unsafe {
         },
         sift_rs_du64g_groups_prepare: |set, limit, stats, err| {
             sift_pg_base::guard::run_ffi(err, || {
-                grouped::prepare_groups(req_mut(set, "sift_rs_du64g_groups_prepare")?, limit, stats.as_mut())
+                grouped::prepare_groups(req_mut(set.as_mut(), "sift_rs_du64g_groups_prepare")?, limit, stats.as_mut())
             })
         },
         sift_rs_du64g_pairs_next: |set, cursor, gid, value| {
@@ -120,7 +120,7 @@ pub const PLAN_GROUP: PlanGroupHooks = unsafe {
         },
         sift_rs_du64g_pairs_prepare: |set, limit, stats, err| {
             sift_pg_base::guard::run_ffi(err, || {
-                grouped::prepare_pairs(req_mut(set, "sift_rs_du64g_pairs_prepare")?, limit, stats.as_mut())
+                grouped::prepare_pairs(req_mut(set.as_mut(), "sift_rs_du64g_pairs_prepare")?, limit, stats.as_mut())
             })
         },
         sift_rs_du64g_set_budget: |d, n| {
@@ -135,18 +135,19 @@ pub const PLAN_GROUP: PlanGroupHooks = unsafe {
         #[cfg(feature = "host-pg")]
         sift_agg_genkeys_equal: |a0, a1, a2, a3| {
             crate::agg::plan::group::genkeys::sift_agg_genkeys_equal(&*a0.cast(), a1, || {
-                let (left, a) = crate::agg::plan::node::ca::deserialize_datum((*a2).cast())?;
-                *a2 = left.cast();
-                let (right, b) = crate::agg::plan::node::ca::deserialize_datum((*a3).cast())?;
-                *a3 = right.cast();
+                let (left, a) = crate::agg::plan::node::ca::deserialize_datum(sift_pg_base::pg::planner::live(*a2)?)?;
+                *a2 = (*a2).add(left);
+                let (right, b) = crate::agg::plan::node::ca::deserialize_datum(sift_pg_base::pg::planner::live(*a3)?)?;
+                *a3 = (*a3).add(right);
                 Ok((a as usize, b as usize))
             })
         },
         #[cfg(feature = "host-pg")]
         sift_agg_genkeys_get: |a0, a1, a2| {
             crate::agg::plan::group::genkeys::sift_agg_genkeys_get(&mut *a0.cast(), a1, || {
-                let (next, value) = crate::agg::plan::node::ca::deserialize_datum((*a2).cast())?;
-                Ok((value as usize, move || *a2 = next.cast()))
+                let (next, value) =
+                    crate::agg::plan::node::ca::deserialize_datum(sift_pg_base::pg::planner::live(*a2)?)?;
+                Ok((value as usize, move || *a2 = (*a2).add(next)))
             })
         },
         #[cfg(feature = "host-pg")]

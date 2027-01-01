@@ -500,13 +500,14 @@ pub(super) fn score_list<'p>(
         Ok(PgListRef::from_raw(list.cast()))
     }
 }
-pub(super) fn build_scan_plan(
+pub(super) fn build_scan_plan<'pg>(
+    memory: sift_pg_base::pg::McxtRef<'pg>,
     root: PgRef<'_, sys::PlannerInfo>,
     rel: PgRef<'_, sys::RelOptInfo>,
     best: NodeOpt<'_>,
     tlist: PgListRef<'_, sys::TargetEntry>,
     clauses: PgListRef<'_, sys::RestrictInfo>,
-) -> Result<*mut PgNode, SiftError> {
+) -> Result<PgRef<'pg, PgNode>, SiftError> {
     let cp = custom_scan::custompath_custom_private(best)?.as_ptr().cast::<PgList>();
     let ints = native_ast::nth(cp.cast_const(), 0);
     let exprs = pg_fields::nth(cp.cast_const(), 2);
@@ -551,22 +552,20 @@ pub(super) fn build_scan_plan(
         &[ints, u64_p(out_tl), u64_p(kept), u64_p(stlist), u64_p(exprs), priv_l],
         false,
     )?);
-    Ok(with_current(|memory| {
-        custom_scan::make_or_copy(
-            memory,
-            crate::pg::opt_abi(Some(root)),
-            best,
-            unsafe { PgRef::from_raw(pack) },
-            Some(relid),
-        )
-        .map(|node| node.as_ptr())
-    })?)
+    custom_scan::make_or_copy(
+        memory,
+        crate::pg::opt_abi(Some(root)),
+        best,
+        unsafe { PgRef::from_raw(pack) },
+        Some(relid),
+    )
 }
-pub(super) fn build_agg_plan(
+pub(super) fn build_agg_plan<'pg>(
+    memory: sift_pg_base::pg::McxtRef<'pg>,
     root: NodeOpt<'_>,
     best: NodeOpt<'_>,
     tlist: PgListRef<'_, sys::Node>,
-) -> Result<*mut PgNode, SiftError> {
+) -> Result<PgRef<'pg, PgNode>, SiftError> {
     let tlist = u64_p(tlist.as_ptr());
     let cp = custom_scan::custompath_custom_private(best)?.as_ptr().cast::<PgList>();
     let priv0 = pg_fields::nth(cp.cast_const(), 0).cast::<PgList>();
@@ -587,7 +586,5 @@ pub(super) fn build_agg_plan(
     )?;
     let pack =
         crate::pg::node_ptr(pg_node_list(&[ints, tlist, u64_p(qual), u64_p(stlist), u64_p(exprs), priv_l], false)?);
-    Ok(with_current(|memory| {
-        custom_scan::make_or_copy(memory, root, best, unsafe { PgRef::from_raw(pack) }, None).map(|node| node.as_ptr())
-    })?)
+    custom_scan::make_or_copy(memory, root, best, unsafe { PgRef::from_raw(pack) }, None)
 }

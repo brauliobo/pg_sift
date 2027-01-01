@@ -5,19 +5,19 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn par_arena_full(a: *mut crate::group::cmp::CSiftArena, err: *mut crate::par::tseries::CSiftErr) -> bool;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn par_rows_array(scratch: *mut crate::group::cmp::CSiftArena, n: u32, size: usize, err: *mut crate::par::tseries::CSiftErr) -> *mut core::ffi::c_void;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn par_serial(err: *mut crate::par::tseries::CSiftErr, why: *const core::ffi::c_char) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_affine_holds(aff_lo: i64, aff_hi: i64, key: *const u64, knulls: *const u64, n: u32) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_affine_holds(aff_lo: i64, aff_hi: i64, key: &[u64], knulls: Option<&[u64]>) -> bool;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_arenas_size(nthreads: core::ffi::c_int, sz: *const crate::shared::plan::par_compute::CParSizes, state_out: *mut usize) -> bool;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_cmp_commute(op: u32) -> u32;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_distinct_sizes(kw_raw: u32, kstr: bool, vstr: bool, nsum: u32, nmm: u32, groups_est: u32, rows: u64, nthreads: core::ffi::c_int, sz: *mut crate::shared::plan::par_compute::CParSizes);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_group_sizes(nk: u32, nsum: u32, strs_mask: u64, nleaves: core::ffi::c_int, topk: u32, word_rec_size: u64, slot_words: u64, groups_est: u32, rows: u64, nthreads: core::ffi::c_int, sz: *mut crate::shared::plan::par_compute::CParSizes);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_rows_sizes(k: u32, work_mem_kb: u64, nthreads: core::ffi::c_int, sz: *mut crate::shared::plan::par_compute::CParSizes);
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_star_sel(bs: *mut crate::abi::vec::CSiftBatchSel, active: *const u64, at: core::ffi::c_int, cnt: core::ffi::c_int) -> u16;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_star_slice(nfact: core::ffi::c_int, fact: *const core::ffi::c_void, vec: *mut crate::shared::exec_abi_vec::CSiftVec, data: *const *mut i64, valid_base: *mut u64, at: core::ffi::c_int, cnt: core::ffi::c_int);
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_star_sel(bs: &mut crate::abi::vec::CSiftBatchSel, active: &[u64], at: usize, cnt: usize) -> u16;
+    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_star_slice(fact: &[crate::par::tseries::CSiftParCol], vec: &mut [crate::shared::exec_abi_vec::CSiftVec], data: &[sift_pg_base::pg::borrow::PgRef<'_, i64>], valid_base: &mut [u64], at: i32, cnt: i32);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_pin_arenas_fit(has_strs: bool, words: u32, rows: u64, out_rec: u64, scratch_bytes: usize, nthreads: core::ffi::c_int, state_out: *mut usize, sink_out: *mut usize) -> bool;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_pin_fit_threads(scratch_bytes: usize, max_threads: core::ffi::c_int) -> core::ffi::c_int;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_par_count_distinct(spec: *const sift_abi::handles::SiftAggSpec) -> u32;
     #[cfg(feature = "host-pg")] [] safe fn sift_agg_par_strategy_name(strategy: core::ffi::c_int) -> &'static core::ffi::CStr;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_add_u64s(dst: *mut u64, src: *const u64, n: usize);
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_add_u64s(dst: &mut [u64], src: &[u64]);
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_chunk_budget(rows: f64, groups_est: f64, nparticipants: core::ffi::c_int, radix_nparts: u32, naggs: core::ffi::c_int, nkeys: core::ffi::c_int, ndist: u32, lean_dist: bool, rec_hdr_size: usize, dist_rec_size: usize, agg_acc_size: usize, hash_mem_limit: u64) -> f64;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_ht_growth(count: u32, capacity: u32, grow_at: u32, inline_ext: bool, ext_cap: u32, ext_stride: u32, rows: u32) -> u64;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_local_cap(slot_bytes: u64, budget: u64, direct_bytes: usize, scan_bytes: usize, is_ungrouped_dist: bool) -> u64;
@@ -45,6 +45,6 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_win_cell_of(col_type: u32, v: i64, is_null: bool, cell_out: *mut i64) -> u8;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_win_col_type(t: u32) -> u32;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_win_elem_size(t: u32) -> usize;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_win_seal_col(state: *const u8, m: u16, valid: *mut u64, nan: *mut u64) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_win_seal_col(state: &[u8], valid: &mut [u64], nan: &mut [u64]) -> bool;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_win_vec_cell(v: *const crate::shared::exec_abi_vec::CSiftVec, r: u32, null_out: *mut u8) -> i64;
 }

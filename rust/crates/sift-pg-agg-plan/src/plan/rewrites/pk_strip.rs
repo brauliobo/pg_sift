@@ -10,7 +10,7 @@ use crate::plan::join::pg::u64_p;
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::PgRefOpt as _;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg as sys;
 
@@ -123,7 +123,7 @@ fn replace_var_mut(
         let varno = read::var_no(nd_p) as u32;
         let vatt = read::var_attno(nd_p) as i16;
         if lvl == d && varno == e_rti && vatt == e_att {
-            let r = copy_object(super::node_ptr(rep))?;
+            let r = copy_object(rep.as_ptr().cast::<sift_abi::PgNode>())?;
             set::var_level(
                 crate::pg::required_node(&crate::pg::node_ptr(r).cast())?,
                 d as u64,
@@ -135,7 +135,7 @@ fn replace_var_mut(
             let jr = rt_fetch(
                 collapsed_jrti,
                 crate::pg::planner_list(
-                    &read::query_rtable(crate::pg::planner_node(&super::node_ptr(top_q).cast())).cast(),
+                    &read::query_rtable(crate::pg::planner_node(&crate::pg::opt_abi(top_q).as_ptr().cast())).cast(),
                 ),
             )
             .as_ptr()
@@ -165,26 +165,6 @@ struct QueryLevel<'a> {
     depth: u64,
 }
 
-struct CteReadVisitor<'a> {
-    name: Option<PgRef<'a, c_char>>,
-    scope: &'a QueryLevel<'a>,
-    read: &'a mut dyn FnMut(i32) -> Result<(), SiftError>,
-    all: &'a mut bool,
-}
-
-impl crate::plan::cte::tree_walk::WalkVisitor for CteReadVisitor<'_> {
-    #[inline(always)]
-    fn visit(&mut self, p: crate::pg::NodeOpt<'_>) -> Result<WalkCtrl, SiftError> {
-        let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p.as_ptr()) as i32)[0];
-        self.visit_tagged(p, ast)
-    }
-
-    #[inline(always)]
-    fn visit_tagged(&mut self, p: crate::pg::NodeOpt<'_>, ast: u8) -> Result<WalkCtrl, SiftError> {
-        cte_read_visit(crate::pg::tagged(p), ast, self.name, self.scope, self.read, self.all)
-    }
-}
-
 fn cte_read_query(
     n: Option<PgRef<'_, sys::Node>>,
     name: Option<PgRef<'_, c_char>>,
@@ -194,14 +174,11 @@ fn cte_read_query(
 ) -> Result<(), SiftError> {
     let Some(query) = n.and_then(PgRef::cast::<sys::Query>) else { return Ok(()) };
     let scope = QueryLevel::new(query.rtable(), parent);
-    let n = super::node_ptr(n);
-    crate::plan::cte::tree_walk::deep_walk_with(
-        n,
-        Some(QTW_IGNORE_JOINALIASES),
-        TAG_VAR,
-        true,
-        CteReadVisitor { name, scope: &scope, read, all },
-    )?;
+    let n = n.as_ptr().cast::<sift_abi::PgNode>();
+    crate::plan::cte::tree_walk::deep_walk(n, Some(QTW_IGNORE_JOINALIASES), TAG_VAR, true, &mut |p| {
+        let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p) as i32)[0];
+        cte_read_visit(unsafe { PgRef::from_raw(p.cast()) }, ast, name, &scope, read, all)
+    })?;
     Ok(())
 }
 
@@ -217,7 +194,7 @@ fn cte_read_visit(
         return Ok(WalkCtrl::Stop);
     }
     if ast == 6 {
-        let n = super::node_ptr(n);
+        let n = n.as_ptr().cast::<sift_abi::PgNode>();
         let varno = read::var_no(n) as u32;
         let vatt = read::var_attno(n) as i16;
         let lvl = read::var_levelsup(n);
@@ -236,13 +213,10 @@ fn cte_read_visit(
                 )));
                 let idx = (i32::from(vatt) - 1) as usize;
                 let target = jvars.get(idx).copied().unwrap_or(ptr::null_mut());
-                crate::plan::cte::tree_walk::deep_walk_with(
-                    target,
-                    None,
-                    TAG_VAR,
-                    true,
-                    CteReadVisitor { name, scope, read, all },
-                )?;
+                crate::plan::cte::tree_walk::deep_walk(target, None, TAG_VAR, true, &mut |p| {
+                    let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p) as i32)[0];
+                    cte_read_visit(unsafe { PgRef::from_raw(p.cast()) }, ast, name, scope, read, all)
+                })?;
             }
         } else if rk == layout.rte_cte
             && read::rte_ctelevelsup(crate::pg::planner_node(&rte)) == level.depth

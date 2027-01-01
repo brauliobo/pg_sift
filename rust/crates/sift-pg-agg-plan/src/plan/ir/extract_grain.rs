@@ -198,7 +198,7 @@ pub fn date_trunc_unit(node: Option<PgRef<'_, sys::Node>>) -> Result<Option<i64>
 /// What `expr` truncates to a unit, and the length of the unit in microseconds.
 pub fn date_trunc_source(
     expr: Option<PgRef<'_, sys::Node>>,
-) -> Result<Option<(*const sift_abi::PgNode, i64)>, sift_host::SiftError> {
+) -> Result<Option<(PgRef<'_, sys::Node>, i64)>, sift_host::SiftError> {
     let Some(fe) = expr.and_then(PgRef::cast::<sys::FuncExpr>) else {
         return Ok(None);
     };
@@ -234,7 +234,7 @@ pub fn date_trunc_source(
         };
         src = inner;
     }
-    Ok(date_trunc_unit(Some(unit))?.map(|stride| (src.as_ptr().cast_const().cast(), stride)))
+    Ok(date_trunc_unit(Some(unit))?.map(|stride| (src, stride)))
 }
 pub unsafe extern "C" fn sift_agg_date_trunc_source(expr: *const c_void, stride_us: *mut i64) -> *const c_void {
     let mut source = ptr::null();
@@ -242,7 +242,7 @@ pub unsafe extern "C" fn sift_agg_date_trunc_source(expr: *const c_void, stride_
         if let Some((found, stride)) = date_trunc_source(unsafe { PgRef::from_raw(expr.cast()) })? {
             // SAFETY: C passes the address of its result.
             unsafe { *stride_us = stride };
-            source = found;
+            source = found.as_ptr().cast_const();
         }
         Ok(())
     });

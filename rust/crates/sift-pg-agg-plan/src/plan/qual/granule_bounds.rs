@@ -1,7 +1,6 @@
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::expr::lower::sift_agg_cmp_op_of;
 use crate::plan::node::ca::{self, RewriteSrc};
-use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::{build::PgListBuf, context};
 
 use crate::plan::node::{SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, cstring_lossy, pg_alloc_cx, pg_list_nth, rs_out, rs_void};
@@ -80,7 +79,8 @@ pub unsafe extern "C" fn sift_agg_bind_params(spec_ptr: *mut CSiftAggSpec, param
             spec.text_queries = bind_param_node_res(PgRef::from_raw(spec.text_queries.cast()), p)?.as_ptr().cast();
             spec.topk_count = bind_param_node_res(PgRef::from_raw(spec.topk_count.cast()), p)?.as_ptr().cast();
             spec.skip = bind_param_node_res(PgRef::from_raw(spec.skip.cast()), p)?.as_ptr().cast();
-            let mut pgexpr = ptr::null_mut();
+            let cx = context(ptr::null_mut());
+            let mut pgexpr = PgListBuf::<sift_pg_base::pg::borrow::PgListRef<'_, sift_abi::PgNode>>::new_in(cx);
             for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(spec.pgexpr.cast()) {
                 let e0 = bind_param_node_res(
                     PgRef::from_raw(pg_list_nth(crate::pg::planner_list(&item.cast()), 0)?.as_ptr().cast()),
@@ -257,7 +257,7 @@ fn bound_of_op(
 }
 
 fn scalar_array_ints<'a>(
-    c: &BoundCtx<'_>,
+    c: &BoundCtx<'a>,
     sa: PgRef<'a, ScalarArrayOpExpr>,
 ) -> Result<Option<(PgRef<'a, Var>, &'a [i64])>, SiftError> {
     if !sa.use_or() {
@@ -279,7 +279,7 @@ fn scalar_array_ints<'a>(
     let Some(vals) = ca::array_ints(arr_n, var.vartype(), c.params, c.input)? else {
         return Ok(None);
     };
-    Ok(Some((var, vals.as_ptr(), vals.len())))
+    Ok(Some((var, vals)))
 }
 
 fn bounds_of_res(

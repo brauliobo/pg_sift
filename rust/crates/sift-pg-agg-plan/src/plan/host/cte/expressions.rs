@@ -143,7 +143,7 @@ cte_expr_ops! {
     vars_at_level(node: NodeOpt<'pg>, other: u64) -> Result<u64, SiftError> => pg::ast_vars_at_level(node.cast(), other as i64);
     has_sublink(node: NodeOpt<'pg>) -> Result<u64, SiftError> => pg::ast_sublink(node.cast());
     is_not(node: NodeOpt<'pg>) -> Result<u64, SiftError> => Ok(pg::ast_is_not(node.cast()));
-    strip_below_join(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> => Ok(crate::pg::node_ptr(rows_out::below_join_strip_mut(node)?));
+    strip_below_join(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> => Ok(sift_pg_base::pg::borrow::PgRefOpt::as_ptr(rows_out::below_join_strip_mut(unsafe {crate::pg::borrow_node(node)})?));
     list_slot(node: NodeOpt<'pg>, other: u64) -> Result<*mut sift_abi::PgNode, SiftError> => Ok(crate::plan::host::client::list_slot( node.cast(), other as i64, ));
     table_open(node: u64, lock: sift_pg_base::pg::LockMode) -> Result<*mut sift_abi::PgNode, SiftError> => pg::table_open(node, lock);
     relation_indexes(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> => pg::relation_indexes(node);

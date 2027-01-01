@@ -3,11 +3,11 @@ use crate::pg::NodeOpt;
 use crate::plan::join::pg::u64_p;
 use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::PgRefOpt;
-pub fn fold_end(a0: HybShell, a1: u64, a3: u64, f: &mut [f64; 4]) -> Result<(), SiftError> {
+pub fn fold_end(a0: HybShell<'_>, a1: u64, a3: u64, f: &mut [f64; 4]) -> Result<(), SiftError> {
     let mut ap = operations::ApStarExec::default();
     pack!(
         ap,
-        p = [a0.as_ptr(), crate::pg::node_ptr(a1), crate::pg::node_ptr(a3)],
+        p = [a0.node().as_ptr(), crate::pg::node_ptr(a1), crate::pg::node_ptr(a3)],
         u[1] = [7, 1],
         i = [10, f[0] as i64]
     );
@@ -15,7 +15,7 @@ pub fn fold_end(a0: HybShell, a1: u64, a3: u64, f: &mut [f64; 4]) -> Result<(), 
     Ok(())
 }
 pub fn parallel_shape(
-    a0: HybShell,
+    a0: HybShell<'_>,
     a1: NodeOpt<'_>,
     a2: NodeOpt<'_>,
     a3: NodeOpt<'_>,
@@ -25,7 +25,7 @@ pub fn parallel_shape(
     let mut ap = operations::ApStarExec::default();
     pack!(
         ap,
-        p = [a0.as_ptr(), a1.as_ptr(), a2.as_ptr(), a3.as_ptr(), a4.as_ptr()].map(|p| p.cast::<c_void>()),
+        p = [a0.node().as_ptr(), a1.as_ptr(), a2.as_ptr(), a3.as_ptr(), a4.as_ptr()].map(|p| p.cast::<c_void>()),
         u[1] = [8, 0],
         i = [10]
     );
@@ -40,7 +40,7 @@ pub fn parallel_shape(
     Ok((r.action, r.value, r.flags, r.count))
 }
 pub fn parallel_initialize(
-    a0: HybShell,
+    a0: HybShell<'_>,
     a1: NodeOpt<'_>,
     a2: NodeOpt<'_>,
     a3: u64,
@@ -52,7 +52,7 @@ pub fn parallel_initialize(
     let mut ap = operations::ApStarExec::default();
     pack!(
         ap,
-        p = [a0.as_ptr(), a1.as_ptr(), a2.as_ptr(), a4.as_ptr()].map(|p| p.cast::<c_void>()),
+        p = [a0.node().as_ptr(), a1.as_ptr(), a2.as_ptr(), a4.as_ptr()].map(|p| p.cast::<c_void>()),
         u[1] = [8, 1, a3, a5],
         d = [f[0]],
         i = [10, i2]
@@ -60,17 +60,17 @@ pub fn parallel_initialize(
     Ok(op_e(operations::star_exec, 4, ap)?.action)
 }
 pub fn parallel_attach<'pg>(
-    a0: HybShell,
+    a0: HybShell<'_>,
     a2: NodeOpt<'pg>,
     a3: u64,
 ) -> Result<(NodeOpt<'pg>, NodeOpt<'pg>), SiftError> {
     let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [a0.as_ptr(), a2.as_ptr()], u[1] = [8, 3, a3], i = [10]);
+    pack!(ap, p = [a0.node().as_ptr(), a2.as_ptr()], u[1] = [8, 3, a3], i = [10]);
     let r = op_e(operations::star_exec, 4, ap)?;
     Ok(unsafe { (PgRef::from_raw(r.state.cast()), PgRef::from_raw(r.input.cast())) })
 }
 pub fn fold_begin(
-    a0: HybShell,
+    a0: HybShell<'_>,
     a1: u64,
     a3: u64,
     a4: NodeOpt<'_>,
@@ -83,7 +83,7 @@ pub fn fold_begin(
     out[0] = {
         pack!(
             ap,
-            p = [u64_p(a0.as_ptr()), a1, a3, u64_p(a4.as_ptr()), a5, i2 as u64, 0].map(p_u64::<c_void>),
+            p = [u64_p(a0.node().as_ptr()), a1, a3, u64_p(a4.as_ptr()), a5, i2 as u64, 0].map(p_u64::<c_void>),
             u[1] = [7, 0],
             i = [10, f[0] as i64]
         );
@@ -93,18 +93,18 @@ pub fn fold_begin(
     };
     Ok(out)
 }
-pub fn rank_begin(a0: HybShell, a1: u64, a2: u64, a3: u64, a4: u64) -> Result<u64, SiftError> {
+pub fn rank_begin(a0: HybShell<'_>, a1: u64, a2: u64, a3: u64, a4: u64) -> Result<u64, SiftError> {
     let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [a0.as_ptr(), p_u64::<PgNode>(a1).cast()], u[1] = [3, a3, a4], i = [10, a2 as i64]);
+    pack!(ap, p = [a0.node().as_ptr(), p_u64::<PgNode>(a1).cast()], u[1] = [3, a3, a4], i = [10, a2 as i64]);
     Ok(u64_p(op_e(operations::star_exec, 4, ap)?.state))
 }
-pub fn parallel_end(a0: HybShell, a2: u64, a3: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
+pub fn parallel_end(a0: HybShell<'_>, a2: u64, a3: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let mut ap = operations::ApStarExec::default();
     out[0] = {
         pack!(
             ap,
-            p = [a0.as_ptr(), crate::pg::node_ptr(a2), a3.as_ptr()].map(|p| p.cast::<c_void>()),
+            p = [a0.node().as_ptr(), crate::pg::node_ptr(a2), a3.as_ptr()].map(|p| p.cast::<c_void>()),
             u[1] = [8, 4],
             i = [10]
         );
@@ -115,7 +115,7 @@ pub fn parallel_end(a0: HybShell, a2: u64, a3: NodeOpt<'_>) -> Result<(u64, u64)
     Ok((out[0], out[1]))
 }
 pub fn parallel_launch(
-    a0: HybShell,
+    a0: HybShell<'_>,
     a1: NodeOpt<'_>,
     a2: NodeOpt<'_>,
     a3: u64,
@@ -125,7 +125,7 @@ pub fn parallel_launch(
     let mut ap = operations::ApStarExec::default();
     pack!(
         ap,
-        p = [a0.as_ptr(), a1.as_ptr(), a2.as_ptr(), a4.as_ptr()].map(|p| p.cast::<c_void>()),
+        p = [a0.node().as_ptr(), a1.as_ptr(), a2.as_ptr(), a4.as_ptr()].map(|p| p.cast::<c_void>()),
         u[1] = [8, 2, a3],
         i = [10, i2]
     );
@@ -152,7 +152,7 @@ pub fn fold_batch(
     Ok(())
 }
 pub fn fold_scored(
-    a0: HybShell,
+    a0: HybShell<'_>,
     a1: u64,
     a3: u64,
     a4: NodeOpt<'_>,
@@ -164,7 +164,7 @@ pub fn fold_scored(
     let mut ap = operations::ApStarExec::default();
     pack!(
         ap,
-        p = [u64_p(a0.as_ptr()), a1, a3, u64_p(a4.as_ptr()), u64_p(a5.as_ptr()), i2 as u64, i3 as u64]
+        p = [u64_p(a0.node().as_ptr()), a1, a3, u64_p(a4.as_ptr()), u64_p(a5.as_ptr()), i2 as u64, i3 as u64]
             .map(p_u64::<c_void>),
         u[1] = [7, 3],
         i = [10, f[0] as i64]
@@ -172,9 +172,14 @@ pub fn fold_scored(
     op_e(operations::star_exec, 4, ap)?;
     Ok(())
 }
-pub fn or_rows_next(a0: HybShell, a2: NodeOpt<'_>, a3: NodeOpt<'_>) -> Result<u64, SiftError> {
+pub fn or_rows_next(a0: HybShell<'_>, a2: NodeOpt<'_>, a3: NodeOpt<'_>) -> Result<u64, SiftError> {
     let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [a0.as_ptr(), a2.as_ptr(), a3.as_ptr()].map(|p| p.cast::<c_void>()), u[1] = [8, 10, 4], i = [10]);
+    pack!(
+        ap,
+        p = [a0.node().as_ptr(), a2.as_ptr(), a3.as_ptr()].map(|p| p.cast::<c_void>()),
+        u[1] = [8, 10, 4],
+        i = [10]
+    );
     Ok(op_e(operations::star_exec, 4, ap)?.action)
 }
 pub fn parallel_bind(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> Result<(), SiftError> {
@@ -183,9 +188,14 @@ pub fn parallel_bind(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64) -> Re
     op_e(operations::star_exec, 4, ap)?;
     Ok(())
 }
-pub fn or_rows_put(a0: HybShell, a2: NodeOpt<'_>, a3: NodeOpt<'_>) -> Result<(), SiftError> {
+pub fn or_rows_put(a0: HybShell<'_>, a2: NodeOpt<'_>, a3: NodeOpt<'_>) -> Result<(), SiftError> {
     let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [a0.as_ptr(), a2.as_ptr(), a3.as_ptr()].map(|p| p.cast::<c_void>()), u[1] = [8, 10, 3], i = [10]);
+    pack!(
+        ap,
+        p = [a0.node().as_ptr(), a2.as_ptr(), a3.as_ptr()].map(|p| p.cast::<c_void>()),
+        u[1] = [8, 10, 3],
+        i = [10]
+    );
     op_e(operations::star_exec, 4, ap)?;
     Ok(())
 }
@@ -212,17 +222,17 @@ pub fn plan_bind_bridge<'pg>(
         })
     }
 }
-pub fn or_rows_end(a0: HybShell, a2: NodeOpt<'_>) -> Result<(), SiftError> {
+pub fn or_rows_end(a0: HybShell<'_>, a2: NodeOpt<'_>) -> Result<(), SiftError> {
     let mut ap = operations::ApStarExec::default();
-    pack!(ap, p = [a0.as_ptr(), a2.as_ptr()], u[1] = [8, 10, 5], i = [10]);
+    pack!(ap, p = [a0.node().as_ptr(), a2.as_ptr()], u[1] = [8, 10, 5], i = [10]);
     op_e(operations::star_exec, 4, ap)?;
     Ok(())
 }
-pub fn rank_next(a0: HybShell, a1: NodeOpt<'_>, f: &mut [f64; 4]) -> Result<(u64, u64), SiftError> {
+pub fn rank_next(a0: HybShell<'_>, a1: NodeOpt<'_>, f: &mut [f64; 4]) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let mut ap = operations::ApStarExec::default();
     out[0] = {
-        pack!(ap, p = [a0.as_ptr(), a1.as_ptr()], u[1] = [8, 9], u[4] = [1], i = [10]);
+        pack!(ap, p = [a0.node().as_ptr(), a1.as_ptr()], u[1] = [8, 9], u[4] = [1], i = [10]);
         let r = op_e(operations::star_exec, 4, ap)?;
         out[1] = r.value;
         f[0] = r.rows;

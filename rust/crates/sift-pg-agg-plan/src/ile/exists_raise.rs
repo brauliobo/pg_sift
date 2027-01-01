@@ -1,7 +1,6 @@
 //! Whether the query of a keyed lateral dimension can raise an error that the original query does not.
 use super::key_rels::{
-    Clause, Expr, KeyDim, KeyShape, Rel, Root, clauses, has_rls, implied, is_mapped, is_steady, key_map, raw_root,
-    rels, same,
+    Clause, Expr, KeyDim, KeyShape, Rel, Root, clauses, has_rls, implied, is_mapped, is_steady, key_map, rels, same,
 };
 use super::native;
 use super::safety::{planned_expression_raises, planned_query_may_raise_impl};

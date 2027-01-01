@@ -126,9 +126,9 @@ pub unsafe fn elem_qual_inner(
             }
         }
         if cn.tag == TAG_DISTINCTEXPR {
-            let tests = sift_agg_distinct_tests(clause.as_ptr().cast())?;
-            if !tests.is_null() {
-                return elem_qual_inner(p, PgRef::from_raw(tests.cast()), allow_param);
+            let tests = sift_agg_distinct_tests(crate::pg::opt_abi(clause))?;
+            if let Some(tests) = tests {
+                return elem_qual_inner(p, PgRef::from_raw(tests.as_ptr().cast()), allow_param);
             }
         }
         if cn.tag == TAG_BOOLEXPR {

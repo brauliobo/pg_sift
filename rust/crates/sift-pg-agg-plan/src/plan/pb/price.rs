@@ -160,7 +160,7 @@ pub(crate) fn key_skew_or_excess(
                     PgColStatIr { is_default: false, ndistinct: nd, null_frac, mcv_freqs, ..PgColStatIr::default() };
                 key_top_excess(&stat, keys, share)
             }
-            None => sift_rs_f6_key_skew(nd, null_frac, freqs.as_ptr(), freqs.len() as u32),
+            None => sift_rs_f6_key_skew(nd, null_frac, &freqs),
         };
         if !sa.slot.is_null() {
             pg::free_stats_slot(sa.slot)?;

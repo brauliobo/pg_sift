@@ -164,7 +164,7 @@ fn prune_ranges_share(
     let gf = query::guc_flags();
     let max_ranges = (((gf.work_mem.max(64) as u64) * 1024 / 2) / 16).clamp(1, 256) as core::ffi::c_int;
     unsafe {
-        let nr = sift_rs_range_join_merge_intervals(raw.as_mut_ptr(), raw.len() as u32) as usize;
+        let nr = sift_rs_range_join_merge_intervals(&mut raw);
         raw.truncate(nr);
         let nr2 = sift_star_coalesce_ranges(crate::guard::opt_slice_mut(raw.as_mut_ptr().cast(), raw.len()), max_ranges)
             as usize;

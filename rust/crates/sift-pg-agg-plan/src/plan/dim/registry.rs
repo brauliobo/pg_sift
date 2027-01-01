@@ -2,16 +2,17 @@ use super::cache::DimEnt;
 use core::cell::RefCell;
 use core::ptr;
 use core::ptr::NonNull;
-use sift_abi::{HostMemCtx, PgNode};
+use sift_abi::HostMemCtx;
 use sift_agg_vexpr::dim_cache::{DimCacheEntry, DimCacheRegistry};
+use sift_pg_base::pg::borrow::PgRef;
 sift_pg_base::pg_backend_local! {
     static DIM_CACHE: RefCell<DimCacheRegistry> = RefCell::new(DimCacheRegistry::new());
 }
-pub fn dimcache_retire_key_inner(key: &str) -> (Vec<*mut PgNode>, Vec<*mut PgNode>) {
+pub(super) fn dimcache_retire_key_inner(key: &str) -> (Vec<PgRef<'_, DimEnt>>, Vec<PgRef<'_, HostMemCtx>>) {
     let (dead, drops) = DIM_CACHE.with(|c| c.borrow_mut().retire_by_key(key));
     (
-        dead.into_iter().map(|p| (p as *mut u8).cast()).collect(),
-        drops.into_iter().map(|p| (p as *mut u8).cast()).collect(),
+        dead.into_iter().filter_map(|p| unsafe { PgRef::from_raw(p as *const _) }).collect(),
+        drops.into_iter().filter_map(|p| unsafe { PgRef::from_raw(p as *const _) }).collect(),
     )
 }
 pub(super) fn dimcache_publish_inner(entry: &DimEnt) {
@@ -54,15 +55,23 @@ pub fn bump_type_epoch() -> u64 {
 pub fn dimcache_expr_changed_inner(ent_expr_epoch: u64, ent_type_epoch: u64, type_sensitive: bool) -> bool {
     DIM_CACHE.with(|c| c.borrow().expr_changed(ent_expr_epoch, ent_type_epoch, type_sensitive))
 }
-pub fn dimcache_inval_inner(hash: u32) -> Vec<*mut PgNode> {
-    DIM_CACHE.with(|c| c.borrow_mut().invalidate(hash).into_iter().map(|p| (p as *mut u8).cast()).collect())
+pub(super) fn dimcache_inval_inner(hash: u32) {
+    DIM_CACHE.with(|c| {
+        for entry in c.borrow_mut().invalidate(hash) {
+            unsafe { (*(entry as *mut DimEnt)).stale = true };
+        }
+    })
 }
-pub fn dimcache_find_live_inner(key: &str) -> *mut PgNode {
-    (DIM_CACHE.with(|c| c.borrow().find_live(key).map_or(ptr::null_mut(), |p| p as *mut u8))).cast()
+pub(super) fn dimcache_find_live_inner(key: &str) -> Option<PgRef<'_, DimEnt>> {
+    DIM_CACHE.with(|c| c.borrow().find_live(key).and_then(|p| unsafe { PgRef::from_raw(p as *const DimEnt) }))
 }
 pub fn dimcache_oldest_inner() -> u64 {
     DIM_CACHE.with(|c| c.borrow().oldest_unpinned_used())
 }
-pub fn dimcache_evict_one_inner() -> *mut PgNode {
-    (DIM_CACHE.with(|c| c.borrow_mut().evict_oldest_unpinned().map_or(ptr::null_mut(), |cx| cx as *mut u8))).cast()
+pub(super) fn dimcache_evict_one_inner() -> bool {
+    let Some(cx) = DIM_CACHE.with(|c| c.borrow_mut().evict_oldest_unpinned()) else {
+        return false;
+    };
+    unsafe { crate::hooks::cachebudget_ops_sift_cache_delete_context(cx as *mut HostMemCtx) };
+    true
 }

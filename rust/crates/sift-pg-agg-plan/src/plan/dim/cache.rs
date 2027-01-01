@@ -33,20 +33,10 @@ unsafe extern "C" fn dimcache_oldest_cb(_ctx: *mut c_void) -> u64 {
     dimcache_oldest_inner()
 }
 unsafe extern "C" fn dimcache_evict_one_cb(_ctx: *mut c_void) -> bool {
-    let cx = dimcache_evict_one_inner();
-    if cx.is_null() {
-        return false;
-    }
-    unsafe { sift_cache_delete_context(cx.cast::<HostMemCtx>()) };
-    true
+    dimcache_evict_one_inner()
 }
 pub unsafe extern "C" fn dimcache_inval_cb(_arg: usize, _cacheid: i32, hash: u32) {
-    let ents = dimcache_inval_inner(hash);
-    for ptr in ents {
-        if !ptr.is_null() {
-            unsafe { (*ptr.cast::<DimEnt>()).stale = true };
-        }
-    }
+    dimcache_inval_inner(hash);
     crate::plan::star::lazy::lazy_persist_inval(hash);
 }
 pub unsafe extern "C" fn keyed_expr_inval_cb(_arg: usize, _cacheid: i32, _hash: u32) {
@@ -56,9 +46,6 @@ pub unsafe extern "C" fn keyed_expr_inval_cb(_arg: usize, _cacheid: i32, _hash: 
 pub unsafe extern "C" fn dim_type_inval_cb(_arg: usize, _cacheid: i32, _hash: u32) {
     let _ = bump_type_epoch();
     shm_bump_type();
-}
-pub(super) fn cache_ptr<T>(handle: Option<NonNull<T>>) -> *mut T {
-    handle.map_or(ptr::null_mut(), NonNull::as_ptr)
 }
 #[derive(Copy, Clone, Default, Debug)]
 pub struct DimStamp {

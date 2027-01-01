@@ -2,7 +2,7 @@ use super::mm_test;
 use super::two_level::{InnerCol, ST_AGGREF, ST_BOOLEXPR, ST_OPEXPR, ST_VAR, addr_ptr, resolve_sub_var};
 use crate::guard::opt_slice_mut;
 use crate::pg::NodeOpt;
-use crate::plan::abi::scope::{ScopePlan, pg_regrow_array, plain_agg_col};
+use crate::plan::abi::scope::{ScopeArray, ScopePlan, plain_agg_col};
 use crate::plan::consts::OID_INT8;
 use crate::plan::scope::columns::column_path;
 use crate::plan::scope::lookup_map::map_each::const_double;
@@ -291,7 +291,7 @@ unsafe fn compile_outer_agg(
                 _ => return Ok(false),
             }
         }
-        pg_regrow_array(&mut pl.spec.agg, pl.spec.naggs, &mut pl.cap_aggs, 16);
+        pl.spec.agg.reserve_one(pl.spec.naggs, &mut pl.cap_aggs, 16)?;
         let idx = pl.spec.naggs;
         opt_slice_mut(pl.spec.agg, (idx + 1).max(0) as usize)[idx as usize] = call;
         pl.spec.naggs += 1;

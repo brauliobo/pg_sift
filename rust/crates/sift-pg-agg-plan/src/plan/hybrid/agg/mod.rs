@@ -32,7 +32,7 @@ use sift_planner::hybrid_scan::{
 const SIFT_HYB_PAR_MAGIC: u32 = 0x5348_5041;
 /* ---- Hybrid Aggregate ---- */
 fn agg_fold_begin(
-    sh: HybShell,
+    sh: HybShell<'_>,
     ops: u64,
     spec: u64,
     group: NodeOpt<'_>,
@@ -41,7 +41,7 @@ fn agg_fold_begin(
 ) -> Result<[u64; 4], SiftError> {
     crate::plan::s1::hybrid::exec::fold_begin(sh, ops, spec, group, heap, store_index as i64, &mut [0.0; 4])
 }
-fn hyb_run_point_fold(sh: HybShell) -> Result<(), SiftError> {
+fn hyb_run_point_fold(sh: HybShell<'_>) -> Result<(), SiftError> {
     let (has_rank, has_mit, p3) = sh.with_state(|st| (st.rank != 0, st.has_matches(), st.plan))?;
     if !has_rank && !has_mit {
         let rk = crate::plan::s1::hybrid::exec::rank_begin(sh, p3, 0, 2, 0)?;
@@ -50,7 +50,7 @@ fn hyb_run_point_fold(sh: HybShell) -> Result<(), SiftError> {
     hyb_point_fold_loop_impl(sh, false)?;
     sh.with_state_mut(|st| st.point_rows = true)
 }
-fn fold_rows(sh: HybShell, cols: &[CSiftAggFoldCol]) -> Result<(), SiftError> {
+fn fold_rows(sh: HybShell<'_>, cols: &[CSiftAggFoldCol]) -> Result<(), SiftError> {
     let wm_kb = sh.work_mem_kb()?;
     let (
         dir,
@@ -163,7 +163,7 @@ fn fold_rows(sh: HybShell, cols: &[CSiftAggFoldCol]) -> Result<(), SiftError> {
     }
     Ok(())
 }
-fn agg_par_publish(sh: HybShell) -> Result<(), SiftError> {
+fn agg_par_publish(sh: HybShell<'_>) -> Result<(), SiftError> {
     let Some((hdr, run, stats, gs, gsk)) = sh.with_state_mut(|st| {
         let par = st.agg_par.as_mut()?;
         if par.hdr.is_none() || par.published {
@@ -184,7 +184,7 @@ fn agg_par_publish(sh: HybShell) -> Result<(), SiftError> {
     }
     Ok(())
 }
-fn agg_par_shutdown(sh: HybShell, is_rescan: bool) -> Result<(), SiftError> {
+fn agg_par_shutdown(sh: HybShell<'_>, is_rescan: bool) -> Result<(), SiftError> {
     let Some((run, agg_hdr, hdr, have_total, dir_dp, dir_buf)) = sh.with_state(|st| {
         let par = st.agg_par.as_ref()?;
         Some((
@@ -245,7 +245,7 @@ fn agg_par_shutdown(sh: HybShell, is_rescan: bool) -> Result<(), SiftError> {
     Ok(())
 }
 fn agg_par_init_or_reinit(
-    sh: HybShell,
+    sh: HybShell<'_>,
     pcxt: PgRef<'_, sift_abi::PgNode>,
     chunk: PgRef<'_, sift_abi::PgNode>,
     reinit: bool,

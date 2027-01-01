@@ -1,7 +1,7 @@
 use super::*;
 use crate::hooks::pg_fields;
+use crate::plan::common::StoredHandle;
 use crate::plan::host::pg;
-use crate::plan::hybrid::state::scan_ptr;
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::executor;
@@ -10,7 +10,7 @@ use core::mem;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_planner::hybrid_scan::HybridParChunkBudgetArgs;
-fn release_groups(sh: HybShell) -> Result<(), SiftError> {
+fn release_groups(sh: HybShell<'_>) -> Result<(), SiftError> {
     let (group, context) = sh.with_state_mut(|st| {
         st.batch_cx = None;
         (st.group.take(), st.gcx.take())
@@ -83,7 +83,15 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         .as_ref()
                         .filter(|par| par.hdr.is_some() && par.agg_hdr != 0)
                         .map(|par| (par.agg_hdr, par.run, par.mcx));
-                    (pi.is_some(), pi, st.ran, st.ngroup, st.spec, st.group_desc, scan_ptr(st.tuple_cx))
+                    (
+                        pi.is_some(),
+                        pi,
+                        st.ran,
+                        st.ngroup,
+                        st.spec,
+                        st.group_desc,
+                        st.tuple_cx.borrow().as_ptr().cast::<sift_abi::PgNode>(),
+                    )
                 })?;
                 if par_attached {
                     let (agg_hdr, par_run, mcx) =
@@ -117,7 +125,13 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
                 if !ran {
                     let (es_query_cxt, ops, heap, store_index, reads_score) = sh.with_state(|st| {
-                        (scan_ptr(st.es_query_cxt), st.ops, st.heap, st.store_index, st.reads_score)
+                        (
+                            st.es_query_cxt.borrow().as_ptr().cast::<sift_abi::PgNode>(),
+                            st.ops,
+                            st.heap,
+                            st.store_index,
+                            st.reads_score,
+                        )
                     })?;
                     let _mcxt_q = sift_pg_base::pg::PgMcxtGuard::switch(es_query_cxt.cast());
                     let gcx = pg::create_context(es_query_cxt, c"sift hybrid agg groups".as_ptr().cast())?;
@@ -160,7 +174,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 check_interrupts()?;
                 let _ = pg::clear_tuple(slot)?;
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tuple_cx.cast());
-                let group = sh.with_state(|st| scan_ptr(st.group))?;
+                let group = sh.with_state(|st| st.group.borrow().as_ptr().cast::<sift_abi::PgNode>())?;
                 let cells = pg::slot_info(slot, 0)?;
                 if crate::plan::group::driver::lifecycle::group_next_run(
                     &mut *group.cast(),
@@ -255,7 +269,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         fs.1,
                         st.recheck_all,
                         st.point_rows,
-                        scan_ptr(st.group),
+                        st.group.borrow().as_ptr().cast::<sift_abi::PgNode>(),
                         ps,
                     )
                 })?;
@@ -415,8 +429,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         Ok::<_, SiftError>((
                             (*hdr.as_ptr()).n_units,
                             (*hdr.as_ptr()).blk_step,
-                            scan_ptr(st.es_query_cxt),
-                            scan_ptr(st.gcx),
+                            st.es_query_cxt.borrow().as_ptr().cast::<sift_abi::PgNode>(),
+                            st.gcx.borrow().as_ptr().cast::<sift_abi::PgNode>(),
                             st.par_bound,
                             st.par_empty,
                             st.spec,

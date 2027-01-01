@@ -271,11 +271,7 @@ fn inspect_dead_dim_plan(
         }
     };
     out.parameterized = join.is_some();
-    if lookup_skip_unsafe(
-        dim_ps.as_ptr().cast(),
-        i32::from(out.parameterized) != 0,
-        fact.map_or(ptr::null(), |f| f.as_ptr().cast()),
-    )? {
+    if lookup_skip_unsafe(crate::pg::opt_abi(Some(dim_ps)), out.parameterized, crate::pg::opt_abi(fact))? {
         return Ok(false);
     }
     let (index_quals, index_pred) = match pl.i32s[0] {

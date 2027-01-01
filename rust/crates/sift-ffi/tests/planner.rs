@@ -95,12 +95,12 @@ fn cost_and_cardinality_ffi_parity() {
 
     let owns = [100.0, 200.0, 300.0];
     // SAFETY: `owns` has 3 valid elements.
-    let sav = unsafe { sift_rs_f6_two_shared_savings(owns.as_ptr(), 3) };
+    let sav = sift_rs_f6_two_shared_savings(&owns);
     assert!((sav - 225.0).abs() < 1e-9);
 
     let mcv = [0.4f32, 0.2f32];
     // SAFETY: `mcv` has 2 valid elements.
-    let skew = unsafe { sift_rs_f6_key_skew(100.0, 0.0, mcv.as_ptr(), 2) };
+    let skew = sift_rs_f6_key_skew(100.0, 0.0, &mcv);
     assert!(skew > 1.0);
     let stat = PgColStatIr { ndistinct: 100.0, mcv_freqs: vec![0.4, 0.2], ..PgColStatIr::default() };
     assert!(key_top_excess(&stat, 2.0, 0.02) > 0.5);

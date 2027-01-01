@@ -100,8 +100,7 @@ pub unsafe fn sift_rs_dist_fill_value(
         }
     }
 }
-pub unsafe fn sift_rs_par_dist_lean_aggs(spec: *const sift_abi::PgNode) -> bool {
-    let spec = unsafe { &*spec.cast::<CSiftAggSpec>() };
+pub fn sift_rs_par_dist_lean_aggs(spec: &CSiftAggSpec) -> bool {
     if !spec.sets.is_empty() {
         return false;
     }

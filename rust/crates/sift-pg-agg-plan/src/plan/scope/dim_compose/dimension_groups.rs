@@ -577,7 +577,7 @@ pub fn register_dim_out_expr(
             let ne = null_expr(dr_id, PgRef::from_raw(e))?;
             crate::plan::scope::pg_leaf::append_expr(&mut pl.dim_null_exprs, crate::pg::opt_abi(Some(ne)))?;
         }
-        let slot = sift_agg_scope_add_dim_group(pl);
+        let slot = sift_agg_scope_add_dim_group(pl)?;
         if is_group_key {
             pl.spec.ngroup_key_dims += 1;
         }

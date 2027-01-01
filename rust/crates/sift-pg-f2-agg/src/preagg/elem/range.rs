@@ -134,7 +134,7 @@ pub(crate) fn whole_months(dim: StarDimView<'_>) -> bool {
 }
 pub unsafe extern "C" fn sift_agg_preagg_range_month_aligned(dim: *const CSiftStarDim) -> bool {
     // SAFETY: C passes null or a finished table.
-    unsafe { StarDimView::from_raw(dim) }.is_none_or(whole_months)
+    unsafe { dim.as_ref().map(StarDimView::new) }.is_none_or(whole_months)
 }
 pub unsafe fn sift_agg_preagg_load_range_zone(
     o: &GranuleOffer<'_>,

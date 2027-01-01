@@ -1,8 +1,7 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::pg::NodeOpt;
 use crate::plan::abi::scope::{
-    CScopeDimFilter, CScopeDimGroup, CScopeDimJoin, CScopeSpec, CSiftScopeLayout, ScopePlan, pg_palloc_map,
-    pg_regrow_array,
+    CScopeDimFilter, CScopeDimGroup, CScopeDimJoin, CScopeSpec, CSiftScopeLayout, ScopeArray, ScopePlan,
 };
 use crate::plan::scope::dim_compose::dimension_groups::expr_hashable_det;
 use crate::plan::scope::dim_compose::{add_dim_str, dim_extract_pred, scalar_dim};
@@ -58,7 +57,7 @@ pub(crate) fn add_dim_group_entry(
         let s = if reuse_existing {
             0
         } else {
-            let s = sift_agg_scope_add_dim_group(plan);
+            let s = sift_agg_scope_add_dim_group(plan)?;
             let ng = plan.spec.ngroup_dims.max(0) as usize;
             opt_slice_mut(plan.spec.dim_groups, ng)[s as usize] = entry;
             s
@@ -77,22 +76,23 @@ fn append_dim_str_node(plan: &mut ScopePlan<'_>, node: NodeOpt<'_>) -> Result<c_
     plan.spec.dim_strs = u2p(lappend((plan.spec.dim_strs) as usize as u64, (node.as_ptr()) as usize as u64)?);
     Ok(idx)
 }
-pub unsafe fn sift_agg_scope_add_dim_group(plan: &mut ScopePlan<'_>) -> c_int {
-    unsafe { pg_regrow_array(&mut plan.spec.dim_groups, plan.spec.ngroup_dims, &mut plan.cap_groups, 4) };
+pub unsafe fn sift_agg_scope_add_dim_group(plan: &mut ScopePlan<'_>) -> Result<c_int, SiftError> {
+    unsafe { plan.spec.dim_groups.reserve_one(plan.spec.ngroup_dims, &mut plan.cap_groups, 4)? };
     plan.spec.ngroup_dims += 1;
-    plan.spec.ngroup_dims - 1
+    Ok(plan.spec.ngroup_dims - 1)
 }
-pub fn add_dim_filter(plan: &mut ScopePlan<'_>, filter: CScopeDimFilter) {
+pub fn add_dim_filter(plan: &mut ScopePlan<'_>, filter: CScopeDimFilter) -> Result<(), SiftError> {
     let at = plan.spec.ndim_filters as usize;
     // SAFETY: the array of a plan holds its filters, and now one more.
     unsafe {
-        pg_regrow_array(&mut plan.spec.dim_filters, plan.spec.ndim_filters, &mut plan.cap_filters, 4);
+        plan.spec.dim_filters.reserve_one(plan.spec.ndim_filters, &mut plan.cap_filters, 4)?;
         opt_slice_mut(plan.spec.dim_filters, at + 1)[at] = filter;
     }
     plan.spec.ndim_filters += 1;
     if (0..32).contains(&filter.dim) {
         plan.spec.dim_mask |= 1u32 << (filter.dim as u32);
     }
+    Ok(())
 }
 pub unsafe fn sift_agg_scope_compile_dim_out_group(p: &mut ScopePlan<'_>, g: NodeOpt<'_>) -> bool {
     unsafe { sift_agg_scope_dim_out_slot(p, g) >= 0 }
@@ -120,7 +120,7 @@ pub unsafe fn sift_agg_scope_compile_dim_joins(plan: &mut ScopePlan<'_>) -> bool
                 if !dr.left {
                     let flt =
                         CScopeDimFilter { dim: d, op: 4, neg: 0, ival: k as i64, str_idx: 0, funcid: 0, collid: 0 };
-                    add_dim_filter(plan, flt);
+                    add_dim_filter(plan, flt)?;
                 } else if dr.check_dup && (0..32).contains(&d) {
                     plan.spec.dim_mask |= 1u32 << (d as u32);
                 }
@@ -248,33 +248,35 @@ pub fn unpack_dimensions(packed: PgListRef<'_, Node>, spec: &mut CScopeSpec) -> 
     spec.has_dim_usage = hdr.has_dim_usage;
     spec.ngroup_dims = hdr.ngroup_dims;
     spec.ngroup_key_dims = hdr.ngroup_key_dims;
-    spec.dim_filters = pg_palloc_map(&fs, |src| CScopeDimFilter {
-        dim: src.dim,
-        op: src.op,
-        neg: src.neg,
-        ival: src.ival,
-        str_idx: src.str_idx,
-        funcid: src.funcid,
-        collid: src.collid,
-    })?;
-    spec.dim_groups = pg_palloc_map(&gs, |src| CScopeDimGroup {
-        expr: ptr::null_mut(),
-        dim: src.dim,
-        r#type: src.ty,
-        coll: src.coll,
-        join: src.join,
-        attr: src.attr,
-    })?;
-    spec.dim_joins = pg_palloc_map(&js, |src| CScopeDimJoin {
-        dim: src.dim,
-        nout: src.nout,
-        nfilters: src.nfilters,
-        left: src.left,
-        check_dup: src.check_dup,
-        out_exprs: ptr::null_mut(),
-        filter_exprs: ptr::null_mut(),
-    })?;
-    Ok(())
+    sift_pg_base::pg::mcxt::with_current(|memory| {
+        spec.dim_filters.copy_mapped(memory, &fs, |src| CScopeDimFilter {
+            dim: src.dim,
+            op: src.op,
+            neg: src.neg,
+            ival: src.ival,
+            str_idx: src.str_idx,
+            funcid: src.funcid,
+            collid: src.collid,
+        })?;
+        spec.dim_groups.copy_mapped(memory, &gs, |src| CScopeDimGroup {
+            expr: ptr::null_mut(),
+            dim: src.dim,
+            r#type: src.ty,
+            coll: src.coll,
+            join: src.join,
+            attr: src.attr,
+        })?;
+        spec.dim_joins.copy_mapped(memory, &js, |src| CScopeDimJoin {
+            dim: src.dim,
+            nout: src.nout,
+            nfilters: src.nfilters,
+            left: src.left,
+            check_dup: src.check_dup,
+            out_exprs: ptr::null_mut(),
+            filter_exprs: ptr::null_mut(),
+        })?;
+        Ok(())
+    })
 }
 pub unsafe fn sift_agg_scope_compile_dim_filter(
     plan: &mut ScopePlan<'_>,
@@ -343,7 +345,7 @@ pub unsafe fn sift_agg_scope_compile_dim_qual(p: &mut ScopePlan<'_>, clause: *mu
                 0
             };
             let flt = CScopeDimFilter { dim: r.dim, op: r.op, neg: r.neg, ival: r.ival, str_idx, funcid: 0, collid: 0 };
-            add_dim_filter(p, flt);
+            add_dim_filter(p, flt)?;
             ok = true;
             Ok(())
         })();
@@ -374,7 +376,7 @@ pub unsafe fn sift_agg_scope_compile_dim_group(plan: &mut ScopePlan<'_>, g: Node
             } else {
                 (d, 1u32 << (d as u32), false)
             };
-            let slot = sift_agg_scope_add_dim_group(plan);
+            let slot = sift_agg_scope_add_dim_group(plan)?;
             let (ty, _, coll) = expr_type_mod_coll((g.as_ptr()) as usize as u64)?;
             plan.spec.ngroup_key_dims += 1;
             let dst = opt_slice_mut(plan.spec.dim_groups, (slot + 1).max(0) as usize);

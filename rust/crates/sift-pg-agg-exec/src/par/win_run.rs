@@ -261,7 +261,8 @@ unsafe extern "C" fn spill_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> b
                 let c = arg_col[f];
                 if c >= 0 {
                     let cu = c as usize;
-                    let hn = sift_rs_par_win_seal_col(s.state[cu], m, s.valid[cu].as_mut_ptr(), s.nan[cu].as_mut_ptr());
+                    let hn =
+                        sift_rs_par_win_seal_col(opt_slice(s.state[cu], m as usize), &mut s.valid[cu], &mut s.nan[cu]);
                     s.vec[cu] = CSiftVec::from_parts(CSiftVecParts {
                         data: s.buf[cu].cast(),
                         valid: s.valid[cu].as_mut_ptr(),

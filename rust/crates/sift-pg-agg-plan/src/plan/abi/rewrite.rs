@@ -247,16 +247,12 @@ pub fn agg_spec_rows_fetch(spec: &CSiftAggSpec) -> bool {
     false
 }
 #[inline]
-pub fn agg_ext_piped(ext: *const CSiftAggExt) -> bool {
-    if ext.is_null() {
-        return false;
-    }
-    let x = unsafe { &*ext };
-    x.ndims > 0 || x.series.lo > 0
+pub fn agg_ext_piped(ext: Option<&CSiftAggExt>) -> bool {
+    ext.is_some_and(|x| x.ndims > 0 || x.series.lo > 0)
 }
 #[inline]
-pub fn agg_ext_stream(ext: *const CSiftAggExt, stream: i32) -> *const CSiftAggXElem {
-    unsafe { if stream <= 0 { &raw const (*ext).elem } else { &raw const (*ext).streams[(stream - 1) as usize] } }
+pub fn agg_ext_stream(ext: &CSiftAggExt, stream: i32) -> &CSiftAggXElem {
+    if stream <= 0 { &ext.elem } else { &ext.streams[(stream - 1) as usize] }
 }
 #[inline]
 pub fn agg_refused_at(p: &mut CAggPlan, why: u32, at: NodeOpt<'_>) -> bool {
@@ -383,7 +379,7 @@ impl CAggPlan {
         self.numeric_fallback = if self.spec.exact_numeric_paths.is_null() {
             ptr::null_mut()
         } else {
-            crate::plan::rewrites::path_build::postgres_join_path_impl(self)?.cast()
+            crate::plan::rewrites::path_build::postgres_join_path_impl(self)?.as_ptr().cast()
         };
         if self.numeric_fallback.is_null() {
             self.spec.exact_numeric_paths = ptr::null_mut();
@@ -411,8 +407,7 @@ impl CAggPlan {
         use crate::plan::host::rewrite::set;
         use sift_pg_base::pg::McxtOps;
         // SAFETY: copy the live partition bindings into the current context before releasing their owner.
-        unsafe {
-            let cx = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
+        sift_pg_base::pg::mcxt::with_current(|cx| unsafe {
             if let Some(ix) = self.inputs().source_index {
                 let cp = crate::plan::host::pg::make_or_copy(25, ix.as_ptr().cast())?;
                 set::index_expressions(
@@ -432,8 +427,8 @@ impl CAggPlan {
                 let attrs = sift_pg_base::guard::opt_slice(self.tab_att, (parent.max_attr() as usize).max(1));
                 self.tab_att = cx.alloc_slice(attrs)?.as_ptr();
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     pub(crate) fn intersect_store(&mut self, oid: u64, table: u64) -> Result<(), SiftError> {

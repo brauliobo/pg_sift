@@ -27,7 +27,6 @@ pub struct ApLit {
 use crate::hooks::{sift_store_ops_any, sift_vexpr_ctx_new};
 use crate::ile::util::input_holds_impl;
 use crate::plan::expr::lower::{sift_agg_input_add_text, sift_agg_input_add_var, sift_agg_input_init_info};
-use crate::plan::pb::exports::join::sift_agg_step_open;
 pub fn index_key_columns(a0: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
@@ -84,7 +83,7 @@ pub fn text_qual_of(
 ) -> Result<i32, SiftError> {
     let mut qbuf = [0u64; 16];
     let dst = out.or_else(|| unsafe { PgRef::from_raw(qbuf.as_mut_ptr().cast()) });
-    let (holds, col) = crate::plan::pb::misc::text_qual_of_rs(crate::pg::planner_node(&clause), 1, dst)?;
+    let (holds, col) = crate::plan::pb::misc::text_qual_of_rs(crate::plan::pb::expr_ref(clause), 1, dst)?;
     if !holds {
         return Ok(-1);
     }
@@ -208,17 +207,17 @@ pub fn qual_context_zero(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: NodeOpt<'_>) -> R
     let mut out = [0u64; 4];
 
     out[0] = {
-        let st = pg::context_zero(a0, 128)?;
+        let st = pg::context_zero(a0.as_ptr(), 128)?;
         let v = unsafe {
             crate::plan::pb::qual_fuse::open_step(
-                PgRef::from_raw(a0.cast()),
-                crate::pg::planner_node(&a1),
+                PgRef::from_raw(a0.as_ptr().cast()),
+                crate::plan::pb::expr_ref(a1),
                 PgRef::from_raw(st.cast()),
             )
         }?;
         out[1] = unsafe {
             sift_pg_base::pg::pg_try_call(|| {
-                sift_agg_input_add_var(a2.cast(), v.map_or(ptr::null_mut(), |v| v.as_ptr().cast()))
+                sift_agg_input_add_var(a2.as_ptr().cast(), v.map_or(ptr::null_mut(), |v| v.as_ptr().cast()))
             })
         }? as u64;
         (st) as usize as u64

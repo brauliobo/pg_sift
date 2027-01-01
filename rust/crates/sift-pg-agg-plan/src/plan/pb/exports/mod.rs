@@ -34,7 +34,11 @@ pub unsafe extern "C" fn sift_card_estimate(s: *mut PgNode, q: *mut PgNode, o: *
             let payload = guard::opt_slice(qv.payload_cols, qv.npayload.max(0) as usize);
             crate::plan::pb::core::card_ensure_query_cols(sv, preds, payload, qv.lead_col)?;
         }
-        crate::plan::cost::model::sift_rs_card_estimate(sp, qp, o.cast());
+        if let (Some(s), Some(q), Some(out)) =
+            (sp.as_ref(), qp.as_ref(), o.cast::<crate::plan::cost::model::SiftCardEst>().as_mut())
+        {
+            crate::plan::cost::model::sift_rs_card_estimate(s, q, out);
+        }
         Ok(())
     })
 }

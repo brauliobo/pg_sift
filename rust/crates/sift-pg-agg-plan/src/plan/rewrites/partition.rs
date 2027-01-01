@@ -24,6 +24,7 @@ use sift_pg_agg_exec::shared::ile_keys_src::CSiftAggRelSource;
 use sift_pg_base::abi::agg_types::CSiftAggPart;
 use sift_pg_base::abi::counted::CountedArray;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::mcxt::with_current;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, pg_try_call, planner};
 use sift_pg_sys::pg as sys;
 use sift_planner::plan_rewrites::part::{self, PartTemplate, PartTree, Partition, Scan, Slot};
@@ -200,7 +201,7 @@ impl<'a> PartTree for QueryPartitions<'a> {
 
     fn with_attnos(&self, source: CSiftAggRelSource, attnos: Option<&[i16]>) -> Result<CSiftAggRelSource, SiftError> {
         let part_att = match attnos {
-            Some(attnos) => planner_memory().alloc_slice(attnos)?.as_ptr(),
+            Some(attnos) => with_current(|cx| cx.alloc_slice(attnos).map(|a| a.as_ptr()))?,
             None => ptr::null(),
         };
         Ok(CSiftAggRelSource { part_att, ..source })
@@ -216,34 +217,25 @@ fn source_index<'a>(source: &CSiftAggRelSource) -> Option<Index<'a>> {
     unsafe { PgRef::from_raw(source.ix.cast()) }
 }
 
-/// The current context of the planner.
-fn planner_memory<'a>() -> McxtRef<'a> {
-    // SAFETY: planning allocates in contexts that outlive the borrows of the planner nodes.
-    unsafe { McxtRef::from_raw(ptr::null_mut()) }
-}
-
-fn open_source(source: &CSiftAggRelSource) -> Result<*mut PgNode, SiftError> {
-    crate::plan::host::pg::open_scan_source(source.reloid, source.is_table)
-}
-
 /// Binds `source` into `plan` and hands its open relation to `bound`.
 fn with_bound<R>(
     plan: &mut CAggPlan,
     source: &CSiftAggRelSource,
-    body: impl FnOnce(&mut CAggPlan, bool, *mut PgNode) -> Result<R, SiftError>,
+    body: impl FnOnce(&mut CAggPlan, bool, crate::pg::NodeOpt<'_>) -> Result<R, SiftError>,
 ) -> Result<R, SiftError> {
-    let rel = open_source(source)?;
+    let rel = crate::plan::host::pg::open_scan_source(source.reloid, source.is_table)?;
+    let relation = unsafe { PgRef::from_raw(rel) };
     let mut read = *source;
     // SAFETY: the plan and the open relation live until the relation is closed below; binding copies the source.
-    let bound = unsafe {
-        plan_bind_impl(PgRef::from_raw(ptr::from_mut(plan).cast()), ptr::from_mut(&mut read), PgRef::from_raw(rel))?
-    };
-    let result = body(plan, bound, rel)?;
+    let bound =
+        unsafe { plan_bind_impl(PgRef::from_raw(ptr::from_mut(plan).cast()), ptr::from_mut(&mut read), relation) };
+    let result = bound.and_then(|bound| body(plan, bound, relation));
     crate::plan::host::pg::close_scan_source(rel, source.is_table)?;
-    Ok(result)
+    result
 }
 
-struct Template<'a, 'p> {
+struct Template<'a, 'p, 'cx> {
+    memory: McxtRef<'cx>,
     root: Root<'a>,
     parent: Rel<'a>,
     out: Rel<'a>,
@@ -252,7 +244,7 @@ struct Template<'a, 'p> {
     scratch: Box<CAggPlan>,
 }
 
-impl Template<'_, '_> {
+impl Template<'_, '_, '_> {
     fn plan(&mut self, slot: Slot) -> &mut CAggPlan {
         match slot {
             Slot::First => &mut *self.first,
@@ -261,22 +253,22 @@ impl Template<'_, '_> {
     }
 }
 
-impl<'a> PartTemplate for Template<'a, '_> {
+impl<'a, 'cx> PartTemplate for Template<'a, '_, 'cx> {
     type Error = SiftError;
     type Source = CSiftAggRelSource;
     type Keys = [Nodes<'a>; 2];
     type Layout = PgRef<'a, sys::Node>;
-    type Context = PgMemCtx<'a>;
+    type Context = PgMemCtx<'cx>;
 
-    fn context(&mut self, name: &'static CStr) -> Result<PgMemCtx<'a>, SiftError> {
-        Ok(PgMemCtx::growing(planner_memory(), name)?)
+    fn context(&mut self, name: &'static CStr) -> Result<PgMemCtx<'cx>, SiftError> {
+        Ok(PgMemCtx::growing(self.memory, name)?)
     }
 
-    fn in_context<R>(&mut self, cx: &PgMemCtx<'a>, body: impl FnOnce(&mut Self) -> R) -> R {
+    fn in_context<R>(&mut self, cx: &PgMemCtx<'cx>, body: impl FnOnce(&mut Self) -> R) -> R {
         cx.mcxt().switch(|| body(self))
     }
 
-    fn reset(&mut self, cx: &mut PgMemCtx<'a>) -> Result<(), SiftError> {
+    fn reset(&mut self, cx: &mut PgMemCtx<'cx>) -> Result<(), SiftError> {
         cx.reset()
     }
 
@@ -295,7 +287,7 @@ impl<'a> PartTemplate for Template<'a, '_> {
                 return Ok(None);
             }
             // SAFETY: the relation stays open while its signature is built.
-            let sig = match unsafe { PgRef::from_raw(rel.cast()) } {
+            let sig = match unsafe { PgRef::from_raw(sift_pg_base::pg::borrow::PgRefOpt::as_ptr(rel).cast()) } {
                 Some(rel) => build_source_sig_rs(plan, rel)?,
                 None => Vec::new(),
             };
@@ -380,7 +372,7 @@ impl<'a> PartTemplate for Template<'a, '_> {
         template: &CSiftAggRelSource,
         sources: &[CSiftAggRelSource],
         attnos: &[i16],
-        cx: PgMemCtx<'a>,
+        cx: PgMemCtx<'cx>,
     ) -> Result<(), SiftError> {
         let plan = &mut *self.first;
         cx.mcxt().switch(|| {
@@ -393,8 +385,8 @@ impl<'a> PartTemplate for Template<'a, '_> {
             plan.spec.is_table = false;
             // SAFETY: both arrays are in `cx`, which lives as long as the plan.
             unsafe {
-                plan.spec.parts = CountedArray::copy_in(planner_memory(), &parts)?;
-                plan.spec.part_atts = CountedArray::copy_in(planner_memory(), attnos)?;
+                plan.spec.parts = CountedArray::copy_in(cx.mcxt(), &parts)?;
+                plan.spec.part_atts = CountedArray::copy_in(cx.mcxt(), attnos)?;
             }
             Ok::<_, SiftError>(())
         })?;
@@ -413,19 +405,18 @@ fn compile_leaves<'a>(
 ) -> Result<bool, SiftError> {
     let leaves = part::live_leaves(tree, parent)?;
     let list: Nodes<'_> = rel_list(&leaves)?;
-    let sources = {
+    with_current(|memory| {
         let scratch = Box::new(CAggPlan::zero());
-        let mut template = Template { root: tree.root, parent, out, stmt, first: &mut *first, scratch };
-        part::compile_partitions(tree, &mut template, parent, &leaves)?
-    };
-    let Some(sources) = sources else { return Ok(false) };
-    first.retain_source(parent)?;
-    drop(sources);
-    // SAFETY: a list of nodes is a list of pointers.
-    let pruned = unsafe { PgListRef::from_raw(list.as_ptr()) };
-    sift_agg_part_prune_plan(tree.root, parent, pruned, &mut first.spec)?;
-    first.set_leaves(list);
-    Ok(true)
+        let mut template = Template { memory, root: tree.root, parent, out, stmt, first: &mut *first, scratch };
+        let Some(sources) = part::compile_partitions(tree, &mut template, parent, &leaves)? else { return Ok(false) };
+        first.retain_source(parent)?;
+        drop(sources);
+        // SAFETY: a list of nodes is a list of pointers.
+        let pruned = unsafe { PgListRef::from_raw(list.as_ptr()) };
+        sift_agg_part_prune_plan(tree.root, parent, pruned, &mut first.spec)?;
+        first.set_leaves(list);
+        Ok(true)
+    })
 }
 
 fn rel_list<'a, T>(rels: &[Rel<'a>]) -> Result<PgListRef<'a, T>, SiftError> {
@@ -566,9 +557,8 @@ pub fn table_attnos<'a>(
     root: PgRef<'a, sys::PlannerInfo>,
     leaf: PgRef<'a, sys::RelOptInfo>,
     top: PgRef<'a, sys::RelOptInfo>,
-) -> Result<Option<&'a [i16]>, SiftError> {
-    let attnos = part::table_attnos(&QueryPartitions { root }, leaf, top)?;
-    Ok(attnos.map(|attnos| planner_memory().alloc_slice(&attnos)).transpose()?.map(|attnos| &*attnos))
+) -> Result<Option<Vec<i16>>, SiftError> {
+    part::table_attnos(&QueryPartitions { root }, leaf, top)
 }
 
 pub(crate) fn fact_paths(

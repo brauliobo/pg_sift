@@ -293,6 +293,9 @@ impl LatestHost for RsLatestHost {
                     native_ast::collation(p)? as u32,
                 ))
             };
+            let make_var = |vno, att, typ, tm, col, rel: Option<i32>| {
+                ca::entry_op(rel.is_some(), false, false, None, None, att, tm, rel.unwrap_or(0), vno, typ, col)
+            };
             let find_eq = |slice: &[u64], target: u64| -> Result<Option<usize>, SiftError> {
                 for (i, &x) in slice.iter().enumerate() {
                     if native_ast::equal(x as *const _, target as *const _)? != 0 {
@@ -309,7 +312,7 @@ impl LatestHost for RsLatestHost {
                 }
                 let new_expr = if te == crate::pg::node_ptr(rn) {
                     if cut_kind != SIFT_CUT_ROWS {
-                        crate::pg::node_ptr(native_ast::copy(e_u64 as *const _)?)
+                        sift_pg_base::pg::planner::live(crate::pg::node_ptr(native_ast::copy(e_u64 as *const _)?))?
                     } else {
                         make_var(2, nfields + 1, INT8OID, -1, 0, None)?
                     }
@@ -326,10 +329,10 @@ impl LatestHost for RsLatestHost {
                         let mut nargs = PgListBuf::<PgRef<'_, sift_pg_sys::Node>>::new_in(cx);
                         for arg in row_args(e_u64).iter().flatten() {
                             let (t, m, co) = expr_tmc(arg.as_ptr().cast())?;
-                            nargs.push(PgRef::from_raw(make_var(2, field, t, m, co, None)?.cast()))?;
+                            nargs.push(Some(make_var(2, field, t, m, co, None)?))?;
                             field += 1;
                         }
-                        ca::row_expr(nargs.into_list())?.as_ptr().cast()
+                        ca::row_expr(nargs.into_list())?.node()
                     } else {
                         let (t, m, co) = expr_tmc(e_u64 as *const _)?;
                         if cols.len() > 1 {
@@ -344,7 +347,7 @@ impl LatestHost for RsLatestHost {
                     cut_kind == SIFT_CUT_ROWS,
                     false,
                     Some(te_r),
-                    PgRef::from_raw(new_expr.cast()),
+                    Some(new_expr),
                     0,
                     0,
                     0,

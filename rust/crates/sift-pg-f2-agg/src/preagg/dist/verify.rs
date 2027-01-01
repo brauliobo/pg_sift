@@ -330,7 +330,10 @@ pub(crate) unsafe fn elem_cell_passes_inner(
                     return Ok(false);
                 }
                 let fdim = (*ebr.fdims.add(i)).dim;
-                if !StarDimView::from_raw(fdim.cast())
+                if !fdim
+                    .cast::<sift_pg_agg_abi::plan_star::CSiftStarDim>()
+                    .as_ref()
+                    .map(StarDimView::new)
                     .is_some_and(|dim| crate::map::dim::dim_has(dim, gr.keys[fd as usize]))
                 {
                     return Ok(false);

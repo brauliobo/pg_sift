@@ -274,8 +274,8 @@ pub fn strip_placeholders(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     let value: Result<*mut PgNode, SiftError> = {
         let jv = crate::pg::node_ptr(cols_api::plan_json_vars_or_test_rs(crate::pg::node_ptr(a0), a2, true, false)?);
         let st = placeholder_strip_strict(unsafe { crate::pg::borrow_node(jv) })?;
-        fd_set_ptr(u2p(a1), FD_TARGETENTRY_EXPR, st);
-        Ok(st)
+        fd_set_ptr(u2p(a1), FD_TARGETENTRY_EXPR, st.as_ptr());
+        Ok(st.as_ptr())
     };
     Ok(value? as usize as u64)
 }
@@ -532,7 +532,8 @@ pub fn next(a0: NodeOpt<'_>, i1: i64) -> Result<u64, SiftError> {
     Ok(crate::plan::host::client::bitmap(a0.as_ptr().cast()).next((i1) as i32) as u64)
 }
 pub fn plan_init_is_simple(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
-    crate::ile::safety::initplan_ok_impl(a0.as_ptr().cast(), planner_node(&a1.as_ptr())).map(u64::from)
+    crate::ile::safety::initplan_ok_impl(crate::pg::required_node(&a0.as_ptr())?, planner_node(&a1.as_ptr()))
+        .map(u64::from)
 }
 pub fn membership(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(crate::plan::host::client::bitmap(a0.as_ptr().cast()).membership())
@@ -570,5 +571,6 @@ pub fn relabel_type(a0: NodeOpt<'_>) -> Result<u64, SiftError> {
     Ok(fd_get(a0.as_ptr(), FD_RELABELTYPE_RESULTTYPE))
 }
 pub fn subplan_init_is_simple(a0: NodeOpt<'_>, a1: NodeOpt<'_>) -> Result<u64, SiftError> {
-    crate::ile::safety::subplan_ok_impl(a0.as_ptr().cast(), planner_node(&a1.as_ptr())).map(u64::from)
+    crate::ile::safety::subplan_ok_impl(crate::pg::required_node(&a0.as_ptr())?, planner_node(&a1.as_ptr()))
+        .map(u64::from)
 }

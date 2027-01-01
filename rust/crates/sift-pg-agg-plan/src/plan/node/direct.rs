@@ -7,7 +7,6 @@ use crate::hooks::{
 use crate::pg::NodeOpt;
 use crate::plan::fuse::scope;
 use crate::plan::order::bsort::{SiftBsRawCmp, bsort_begin_raw_impl, bsort_mut};
-use crate::plan::pb::exports::join::sift_agg_marker_explain;
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
 use crate::plan::scope::route_plan;
 use crate::plan::star::host::key_filters;
@@ -362,7 +361,7 @@ pub(crate) fn cohort_info(state: Ptr, cohort: Ptr) -> (Ptr, i32, bool) {
 #[inline]
 pub(crate) fn cohort_arm_owner(cohort: NodeOpt<'_>, idx: i32) -> Ptr {
     unsafe {
-        let arm = scope::cohort_arms(&*cohort.as_ptr().cast())[idx as usize];
+        let arm = scope::cohort_arms(&*cohort.as_ptr().cast())[idx as usize].as_ptr();
         (&*arm).owner.cast()
     }
 }

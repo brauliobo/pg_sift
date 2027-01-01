@@ -7,7 +7,14 @@ pub const PLAN_SPILL: PlanSpillHooks = PlanSpillHooks {
     #[cfg(feature = "host-pg")]
     sift_genkey_intern: |a0, a1| unsafe { ht::sift_genkey_intern(&mut *a0.cast(), a1) },
     #[cfg(feature = "host-pg")]
-    sift_genkey_new: |a0, a1, a2| unsafe { ht::sift_genkey_new(sift_pg_base::pg::borrow::PgRef::from_raw(a0), a1, a2) },
+    sift_genkey_new: |a0, a1, a2| unsafe {
+        sift_pg_base::pg::borrow::PgRefOpt::as_ptr(ht::sift_genkey_new(
+            sift_pg_base::pg::borrow::PgRef::from_raw(a0),
+            a1,
+            a2,
+        ))
+        .cast()
+    },
     #[cfg(feature = "host-pg")]
     sift_genkey_supported: crate::agg::plan::spill::ht::sift_genkey_supported,
     #[cfg(feature = "host-pg")]

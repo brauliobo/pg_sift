@@ -15,7 +15,15 @@ static TABLE: Bm25Host = Bm25Host {
     #[cfg(feature = "host-pg")]
     sift_agg_subquery_ordered: sift_pg_agg_plan::plan::tail::topk_hooks::sift_agg_subquery_ordered,
     #[cfg(feature = "host-pg")]
-    sift_agg_upper_paths: sift_pg_agg_plan::plan::rewrites::plan::sift_agg_upper_paths,
+    sift_agg_upper_paths: |r, s, i, o, x| unsafe {
+        sift_pg_agg_plan::plan::rewrites::plan::sift_agg_upper_paths(
+            r,
+            s,
+            i,
+            o,
+            sift_pg_base::pg::borrow::PgRef::from_raw(x.cast()),
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_strip_relabel: sift_pg_agg_exec::abi::inline::sift_strip_relabel,
     #[cfg(feature = "host-pg")]

@@ -2,7 +2,11 @@ use sift_pg_f2_storage::host::AggHost;
 pub(super) const AGG_HOST: AggHost = AggHost {
     sift_f2_bridge_granule_excluded: sift_pg_agg_exec::f2::bridge_stream::sift_f2_bridge_granule_excluded,
     sift_f2_tid_range_excludes: sift_pg_agg_exec::f2::bridge_stream::sift_f2_tid_range_excludes,
-    sift_rs_card_estimate: sift_pg_agg_plan::plan::cost::model::sift_rs_card_estimate,
+    sift_rs_card_estimate: |s, q, o| unsafe {
+        if let (Some(s), Some(q), Some(out)) = (s.as_ref(), q.as_ref(), o.as_mut()) {
+            sift_pg_agg_plan::plan::cost::model::sift_rs_card_estimate(s, q, out);
+        }
+    },
     sift_agg_spec_count_only: sift_pg_agg_plan::plan::group::driver::sift_agg_spec_count_only,
     sift_index_quarantined: sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined,
     sift_agg_spec_cubeable: sift_pg_agg_plan::plan::node::misc::sift_agg_spec_cubeable,

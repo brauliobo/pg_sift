@@ -3,8 +3,9 @@ use crate::hooks::{
     caches_sift_cache_adopt_in as sift_cache_adopt_in, caches_sift_cache_commit as sift_cache_commit,
     caches_sift_cache_room as sift_cache_room, caches_sift_cache_tick as sift_cache_tick, sift_cache_cx_bytes,
 };
+use crate::plan::common::StoredHandle;
 use crate::plan::dim::cache::{
-    CACHE_CX, DimEnt, DimStamp, SiftDimTry, cache_ptr, dimcache_ent_pin, dimcache_expr_changed, dimcache_init,
+    CACHE_CX, DimEnt, DimStamp, SiftDimTry, dimcache_ent_pin, dimcache_expr_changed, dimcache_init,
     dimcache_journal_stamp, dimcache_journal_try, dimcache_pin_release_cb, dimcache_readable, dimcache_same_storage,
     dimcache_type_sensitive, dimcache_unstable, index_loc_and_hash, journal_index, node_to_string, plain_scan,
     rel_meta, scan_expr,
@@ -26,6 +27,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg::Node;
 struct RsDimPlanHost<'a> {
@@ -188,12 +190,12 @@ pub(crate) unsafe fn sift_dimcache_try(
         let np = sh.npay.max(0) as usize;
         if let Some(s) = plain_scan(state)? {
             let p0 = crate::plan::node::snapshot::plan_tree(a.plan, ptr::null_mut())?;
-            let sp0 = crate::plan::node::snapshot::plan_state(cache_ptr(s.scan).cast(), false)?;
+            let sp0 = crate::plan::node::snapshot::plan_state(s.scan.borrow().as_ptr().cast(), false)?;
             let sp_plan = crate::plan::node::snapshot::plan_tree(sp0.plan, ptr::null_mut())?;
             let (Some(heap_r), Some(snap_r)) = (s.heap.map(|h| h.as_ref()), snap) else {
                 return Ok(None);
             };
-            let fl_r = PgRef::<Node>::from_raw(cache_ptr(s.filters).cast());
+            let fl_r = PgRef::<Node>::from_raw(s.filters.borrow().as_ptr().cast());
             if dimcache_unstable(fl_r)?
                 || dimcache_unstable(PgRef::from_raw(p0.targets.cast()))?
                 || dimcache_unstable(PgRef::from_raw(sp_plan.targets.cast()))?
@@ -207,14 +209,14 @@ pub(crate) unsafe fn sift_dimcache_try(
             let mut kexprs = Vec::with_capacity(nk);
             for k in 0..nk {
                 let e = scan_expr(state, xd.kcol[k])?;
-                let e = PgRef::from_raw(cache_ptr(e));
+                let e = e.borrow();
                 t.type_sensitive |= dimcache_type_sensitive(e)?;
                 kexprs.push(node_to_string(e, Some(scanrelid))?);
             }
             let mut pexprs = Vec::with_capacity(np);
             for c in 0..np {
                 let e = scan_expr(state, xd.pcol[c])?;
-                let e = PgRef::from_raw(cache_ptr(e));
+                let e = e.borrow();
                 t.type_sensitive |= dimcache_type_sensitive(e)?;
                 pexprs.push(node_to_string(e, Some(scanrelid))?);
             }
@@ -294,7 +296,7 @@ pub unsafe fn sift_dimcache_find(t: &mut SiftDimTry, budget: u64, out: &mut CSif
                 return Ok(false);
             }
         }
-        let mcx = PgRef::from_raw(cache_ptr(t.mcx)).ok_or_else(|| SiftError::invalid("sift: null dimcache context"))?;
+        let mcx = t.mcx.borrow().ok_or_else(|| SiftError::invalid("sift: null dimcache context"))?;
         let pin = dimcache_ent_pin(found_ptr.as_mut(), mcx)?;
         let found = found_ptr.as_ref();
         let ok =
@@ -307,7 +309,7 @@ pub unsafe fn sift_dimcache_find(t: &mut SiftDimTry, budget: u64, out: &mut CSif
         *out = *dim.as_ptr();
         if !out.matched.is_null() {
             let bytes = (usize::try_from(out.nrows).unwrap_or(0).div_ceil(64)) * 8;
-            out.matched = pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(cache_ptr(t.mcx)), bytes, 8, true)?
+            out.matched = pg_alloc_cx(sift_pg_base::pg::McxtRef::from_raw(t.mcx.borrow().as_ptr()), bytes, 8, true)?
                 .into_raw()
                 .cast::<u64>();
         }
@@ -319,7 +321,7 @@ pub fn dimcache_read_cx_res(t: &mut SiftDimTry) -> Result<NonNull<HostMemCtx>, S
         t.rcx = NonNull::new(
             pg_mcxt_create(
                 4,
-                unsafe { (cache_ptr(t.mcx)).cast::<sift_abi::HostMemCtx>().as_ref() },
+                unsafe { (t.mcx.borrow().as_ptr()).cast::<sift_abi::HostMemCtx>().as_ref() },
                 c"sift cache dimension",
             )?
             .as_ptr(),
@@ -329,7 +331,7 @@ pub fn dimcache_read_cx_res(t: &mut SiftDimTry) -> Result<NonNull<HostMemCtx>, S
 }
 pub fn dimcache_ent_new(t: &SiftDimTry) -> Result<NonNull<DimEnt>, SiftError> {
     unsafe {
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cache_ptr(t.rcx));
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(t.rcx.borrow().as_ptr());
         let res: Result<NonNull<DimEnt>, SiftError> = (|| {
             let rcx_ref = t.rcx.map(|cx| McxtRef::from_raw(cx.as_ptr()));
             let mut e = DimEnt::new(t.key.clone(), t.expr_epoch, t.type_epoch, rcx_ref);
@@ -355,7 +357,7 @@ pub fn dimcache_ent_new(t: &SiftDimTry) -> Result<NonNull<DimEnt>, SiftError> {
                 e.index_loc = t.index_loc;
                 e.stamp = t.stamp;
             }
-            let (raw, _) = sift_pg_base::pg::mcxt::pg_own_box(cache_ptr(t.rcx), e)?;
+            let (raw, _) = sift_pg_base::pg::mcxt::pg_own_box(t.rcx.borrow().as_ptr(), e)?;
             NonNull::new(raw).ok_or_else(|| SiftError::invariant("missing dimension entry"))
         })();
         drop(_old_mcxt);
@@ -368,27 +370,23 @@ pub fn dimcache_ent_publish(t: &SiftDimTry, e: &mut DimEnt) -> Result<bool, Sift
         if dimcache_expr_changed(e, t) {
             return Ok(false);
         }
-        let bytes = sift_cache_cx_bytes(cache_ptr(e.cx));
+        let bytes = sift_cache_cx_bytes(e.cx.borrow().as_ptr());
         if !sift_cache_room(bytes)? {
             return Ok(false);
         }
         let (dead, drops) = dimcache_retire_key_inner(&t.key);
         for d in dead {
-            if !d.is_null() {
-                (*d.cast::<DimEnt>()).dead = true;
-            }
+            (*d.as_ptr()).dead = true;
         }
         for cx in drops {
-            if !cx.is_null() {
-                sift_cache_delete_context(cx.cast::<HostMemCtx>());
-            }
+            sift_cache_delete_context(cx.as_ptr());
         }
         e.used = sift_cache_tick();
         let cache_cx = CACHE_CX.with(Cell::get);
-        sift_cache_adopt_in(cache_ptr(e.cx), cache_cx.cast::<HostMemCtx>())?;
+        sift_cache_adopt_in(e.cx.borrow().as_ptr(), cache_cx.cast::<HostMemCtx>())?;
         let committed = sift_cache_commit();
         if !matches!(committed, Ok(true)) {
-            sift_cache_adopt_in(cache_ptr(e.cx), cache_ptr(t.mcx))?;
+            sift_cache_adopt_in(e.cx.borrow().as_ptr(), t.mcx.borrow().as_ptr())?;
             return committed;
         }
         dimcache_publish_inner(e);
@@ -407,7 +405,7 @@ pub unsafe fn sift_dimcache_keep(t: &SiftDimTry, dim: &CSiftStarDim) -> Result<b
         }
         let mut e = dimcache_ent_new(t)?;
         let dst = pg_alloc_cx(
-            sift_pg_base::pg::McxtRef::from_raw(cache_ptr(t.rcx)),
+            sift_pg_base::pg::McxtRef::from_raw(t.rcx.borrow().as_ptr()),
             size_of::<CSiftStarDim>(),
             align_of::<CSiftStarDim>(),
             false,
@@ -419,7 +417,7 @@ pub unsafe fn sift_dimcache_keep(t: &SiftDimTry, dim: &CSiftStarDim) -> Result<b
         if !dimcache_ent_publish(t, e.as_mut())? {
             return Ok(false);
         }
-        let mcx = PgRef::from_raw(cache_ptr(t.mcx)).ok_or_else(|| SiftError::invalid("sift: null dimcache context"))?;
+        let mcx = t.mcx.borrow().ok_or_else(|| SiftError::invalid("sift: null dimcache context"))?;
         let _ = dimcache_ent_pin(e.as_mut(), mcx)?;
         Ok(true)
     }
@@ -439,5 +437,5 @@ fn shape_id(sh: &CSiftStarShape) -> DimShapeId {
     }
 }
 pub fn dimcache_ent_find(t: &SiftDimTry) -> Option<NonNull<DimEnt>> {
-    NonNull::new(dimcache_find_live_inner(&t.key).cast())
+    dimcache_find_live_inner(&t.key).and_then(|entry| NonNull::new(entry.as_ptr()))
 }

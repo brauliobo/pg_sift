@@ -371,9 +371,9 @@ pub unsafe fn sift_agg_par_node_shutdown(pn: &mut CSiftAggParNode) {
                 return Ok(());
             }
             let n_pids = h.next_pid.load(Ordering::Acquire);
-            let n_u64 = size_of::<CSiftAggParWorkerStats>() / size_of::<u64>();
+            type Counters = [u64; size_of::<CSiftAggParWorkerStats>() / size_of::<u64>()];
             for pid in 0..n_pids {
-                sift_rs_par_add_u64s((&raw mut pn.total).cast::<u64>(), h.stats(pid).cast::<u64>(), n_u64);
+                sift_rs_par_add_u64s(&mut *(&raw mut pn.total).cast::<Counters>(), &*h.stats(pid).cast::<Counters>());
             }
             #[cfg(feature = "testing")]
             if !is_parallel_worker() {

@@ -31,7 +31,7 @@ pub struct RsGenKey<'a> {
 }
 
 impl<'a> RsGenKey<'a> {
-    pub(crate) fn new(cx: PgRef<'a, HostMemCtx>, typid: u32, collid: u32) -> Result<*mut Self, SiftError> {
+    pub(crate) fn new(cx: PgRef<'a, HostMemCtx>, typid: u32, collid: u32) -> Result<PgRef<'a, Self>, SiftError> {
         let cx_p = cx.as_ptr();
         let context = unsafe { &*cx_p };
         let finfos =
@@ -55,7 +55,7 @@ impl<'a> RsGenKey<'a> {
                 vcx: PgRef::from_raw(vcx).ok_or_else(|| SiftError::invariant("missing key values context"))?,
             });
         }
-        Ok(k)
+        unsafe { sift_pg_base::pg::planner::live(k) }
     }
 
     pub(crate) fn value_hash(&self, value: usize) -> Result<u32, SiftError> {
@@ -214,9 +214,13 @@ pub fn rec_table_init(ht: &mut CSiftSaltedHT, slots: u32, shape: &CSiftRadixShap
 pub fn rec_merge(m: &mut CSiftRecMerge, rec: &[u8]) -> Result<(), SiftError> {
     crate::plan::node::direct::rec_merge((m as *mut CSiftRecMerge).cast(), rec.as_ptr().cast_mut().cast())
 }
-pub fn rec_merge_state(m: &mut CSiftRecMerge, rec: &[u8]) -> Result<*mut CSiftAggSlot64, SiftError> {
-    Ok(crate::plan::node::direct::rec_merge_state((m as *mut CSiftRecMerge).cast(), rec.as_ptr().cast_mut().cast())?
-        .cast())
+pub fn rec_merge_state<'a>(
+    m: &'a mut CSiftRecMerge,
+    rec: &[u8],
+) -> Result<Option<PgRef<'a, CSiftAggSlot64>>, SiftError> {
+    let slot =
+        crate::plan::node::direct::rec_merge_state(core::ptr::from_mut(m).cast(), rec.as_ptr().cast_mut().cast())?;
+    Ok(unsafe { PgRef::from_raw(slot.cast()) })
 }
 pub fn rec_distinct_count(m: &mut CSiftRecMerge, slot: &mut CSiftAggSlot64, count: u64) -> Result<(), SiftError> {
     crate::plan::node::direct::rec_distinct_count(
@@ -352,10 +356,14 @@ pub unsafe extern "C" fn sift_gspill_free(sp: *mut sift_abi::handles::SiftGroupS
         sift_r3_mcxt_delete(cxt);
     }
 }
-pub fn sift_genkey_new(cx: Option<PgRef<'_, HostMemCtx>>, typid: u32, collid: u32) -> *mut c_void {
+pub fn sift_genkey_new<'a>(
+    cx: Option<PgRef<'a, HostMemCtx>>,
+    typid: u32,
+    collid: u32,
+) -> Option<PgRef<'a, RsGenKey<'a>>> {
     rs_out(|| {
         let cx = cx.ok_or_else(|| SiftError::invalid("sift: null genkey context"))?;
-        Ok(RsGenKey::new(cx, typid, collid)?.cast())
+        RsGenKey::new(cx, typid, collid).map(Some)
     })
 }
 pub unsafe fn sift_genkey_intern(k: &mut RsGenKey<'_>, value: usize) -> u32 {

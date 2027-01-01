@@ -7,8 +7,8 @@ use sift_cost::{
 };
 use sift_plan_ir::{PgColStatIr, PgCostParams};
 #[inline]
-unsafe fn read_params(p: *const SiftRsPgCostParams) -> PgCostParams {
-    unsafe { p.as_ref() }.copied().map(PgCostParams::from).unwrap_or_default()
+fn read_params(p: Option<&SiftRsPgCostParams>) -> PgCostParams {
+    p.copied().map(PgCostParams::from).unwrap_or_default()
 }
 #[derive(Debug)]
 pub struct SiftRsF6GroupSpillCostArgs {
@@ -36,7 +36,7 @@ pub unsafe fn sift_rs_f6_group_spill_cost(
     }: SiftRsF6GroupSpillCostArgs,
 ) -> f64 {
     unsafe {
-        let p = read_params(params);
+        let p = read_params(params.as_ref());
         let (cost, need) =
             group_spill_cost_exact(nkeys, naggs, slot64_bytes, acc_bytes, eff_groups, rows, budget_bytes, &p);
         if let Some(out) = need_bytes_out.as_mut() {
@@ -81,7 +81,7 @@ pub unsafe fn sift_rs_f6_agg_scan_cost(
     }: SiftRsF6AggScanCostArgs,
 ) {
     unsafe {
-        let p = read_params(params);
+        let p = read_params(params.as_ref());
         let pair = agg_scan_cost_exact(
             open, qual_row, tuples, rows, pages, f_prune, row_frac, groups, f_join, ncols_read, natts, &p,
         );
@@ -93,12 +93,8 @@ pub unsafe fn sift_rs_f6_agg_scan_cost(
         }
     }
 }
-pub unsafe fn sift_rs_f6_two_shared_savings(own_costs: *const f64, n: u32) -> f64 {
-    if own_costs.is_null() || n <= 1 {
-        return 0.0;
-    }
-    let s = unsafe { crate::guard::opt_slice(own_costs, n as usize) };
-    two_shared_savings(s)
+pub fn sift_rs_f6_two_shared_savings(own_costs: &[f64]) -> f64 {
+    two_shared_savings(own_costs)
 }
 pub fn sift_rs_f6_lookups_guess(atts: &[i16], per_dim: &[f64], n: u32, fact_rows: f64, input_rows: f64) -> f64 {
     if atts.is_empty() || per_dim.is_empty() || n == 0 {
@@ -107,11 +103,10 @@ pub fn sift_rs_f6_lookups_guess(atts: &[i16], per_dim: &[f64], n: u32, fact_rows
     let (a, g) = (atts, per_dim);
     lookups_guess(a, g, fact_rows, input_rows)
 }
-pub unsafe fn sift_rs_f6_key_skew(ndistinct: f64, null_frac: f64, mcv_freqs: *const f32, n_mcv: u32) -> f64 {
-    if mcv_freqs.is_null() || n_mcv == 0 {
+pub fn sift_rs_f6_key_skew(ndistinct: f64, null_frac: f64, raw: &[f32]) -> f64 {
+    if raw.is_empty() {
         return 1.0;
     }
-    let raw = unsafe { crate::guard::opt_slice(mcv_freqs, n_mcv as usize) };
     let stat = PgColStatIr {
         is_default: false,
         ndistinct,

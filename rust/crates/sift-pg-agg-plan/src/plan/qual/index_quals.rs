@@ -61,7 +61,7 @@ pub(super) fn has_unnest_seed(plan: &CAggPlan) -> bool {
 }
 fn stable_op_rs(node: Option<PgRef<'_, sift_pg_sys::pg::Node>>) -> Result<bool, SiftError> {
     let n = crate::pg::opt_abi(node).as_ptr();
-    let t = tag_of(n);
+    let t = tag_of(crate::pg::planner_node(&n));
     if t == TAG_CONST || t == TAG_PARAM {
         return Ok(false);
     }
@@ -73,7 +73,7 @@ fn stable_op_rs(node: Option<PgRef<'_, sift_pg_sys::pg::Node>>) -> Result<bool, 
 }
 pub fn idx_var_rs(expr: Option<PgRef<'_, sift_pg_sys::pg::Node>>, col: i32) -> Result<u64, SiftError> {
     let e = crate::pg::opt_abi(expr).as_ptr();
-    let att = if tag_of(e) == TAG_VAR {
+    let att = if tag_of(crate::pg::planner_node(&e)) == TAG_VAR {
         let va = read::var_attno(e) as i32;
         if agg_vatt_is_json(va) { va } else { col + 1 }
     } else {
@@ -197,7 +197,7 @@ fn unsafe_initplan_walk(
         return Ok(false);
     };
     let n = node.as_ptr().cast();
-    let t = tag_of(n);
+    let t = tag_of(crate::pg::planner_node(&n));
     if t == TAG_SUBPLAN {
         return unsafe_initplan_walk(
             crate::pg::planner_node(&crate::pg::node_ptr(nodes::subplan_inputs(n as usize as u64)[1])),
@@ -412,7 +412,7 @@ fn ql_ext_tail(
                 let pc = (nodes::restriction(b)[1] & 1) != 0;
                 *out = [(ap.root) as usize as u64, (ap.rel) as usize as u64, u64::from(pc) | (u64::from(hz) << 1), 0];
             }
-            1 => out[0] = (tests_bool_qual_impl(ap, b)?) as usize as u64,
+            1 => out[0] = (tests_bool_qual_impl(ap, b)?).as_ptr() as usize as u64,
             2 => {
                 let qt = tag_of(crate::pg::planner_node(&b_p));
                 let arg = if qt == TAG_NULL_TEST {
@@ -523,7 +523,7 @@ fn ql_ext_tail(
                         let hz = !ap.ops.is_null() && nodes::store_ops(ap.ops.cast())[0] != 0;
                         if c != 0 && hz {
                             let rel = plan_rel_impl(ap)?;
-                            let im = implied_qual_impl(ap.root.cast(), b)?;
+                            let im = implied_qual_impl(unsafe { crate::pg::borrow_node(ap.root) }, b)?;
                             let iq = if im != 0 {
                                 index_qual_impl(ap.into(), im)?.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr)
                             } else {
@@ -534,7 +534,7 @@ fn ql_ext_tail(
                                 ptr::null_mut::<PgNode>()
                             } else {
                                 let clause = crate::pg::planner_node::<sift_pg_sys::pg::Node>(&b_p);
-                                json_length_qual(&rel, clause.and_then(|n| n.cast()))?
+                                json_length_qual(&rel, clause.and_then(|n| n.cast()))?.as_ptr()
                             };
                             if !iq.is_null() {
                                 ap.spec.indexqual =
@@ -590,7 +590,7 @@ pub fn ql_ext_dispatch(
         }
         901 => match c {
             0 => {
-                let t = tag_of(b_p);
+                let t = tag_of(crate::pg::planner_node(&b_p));
                 out[0] = u64::from(t == TAG_CONST || t == TAG_PARAM || stable_op_rs(crate::pg::planner_node(&b_p))?);
             }
             2 => {
@@ -603,7 +603,7 @@ pub fn ql_ext_dispatch(
             _ => {
                 let inf = unsafe { (&*p_ptr).in_filter };
                 let sb = stable_op_rs(crate::pg::planner_node(&b_p))?;
-                let t = tag_of(b_p);
+                let t = tag_of(crate::pg::planner_node(&b_p));
                 let ok = if t == TAG_PARAM {
                     let pk = nodes::parameter(crate::pg::planner_node(&b_p))[0];
                     pk == 0 || (!inf && pk == 1)

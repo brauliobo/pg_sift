@@ -44,15 +44,15 @@ use sift_pg_base::pg::{McxtOps, pg_try_call};
 use sift_pg_sys::pg as sys;
 use sift_vec::cte_plan::plan::{compile_keys_finish, should_fuse_plan_paths};
 fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Result<bool, SiftError> {
-    unsafe {
+    sift_pg_base::pg::mcxt::with_current(|planner| unsafe {
         let ge_raw = group_exprs.as_ptr().cast::<PgNode>();
         let planner_info = ap.inputs().planner;
         let query = planner_info.and_then(|r| r.parse());
         let sets = query.is_some_and(|q| !q.grouping_sets().is_empty());
         let grouped = query.is_some_and(|q| !q.group_clause().is_empty());
-        let root = super::node_ptr(planner_info);
+        let root = planner_info.as_ptr().cast::<sift_abi::PgNode>();
         let glen = group_exprs.len() as i32;
-        let planner = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
+
         let mut bits = planner.zeroed_slice::<i32>(group_exprs.len().max(1))?;
         bits.fill(-1);
         for (idx, out_r) in group_exprs.iter().flatten().enumerate() {
@@ -71,6 +71,7 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
             }
             ap.jexpr_order = group_key_resno(PgRef::from_raw(root), idx)?;
             let (ph_ok, e, unm) = placeholder_key_impl(Some(ap), PgRef::from_raw(out_e))?;
+            let e = e.as_ptr();
             ap.unmatched_null = unm;
             let mut key = CSiftAggCol::default();
             let ok = ph_ok
@@ -123,7 +124,7 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
         }
         ap.spec.sets = sift_pg_base::abi::counted::CountedArray::copy_in(planner, &masks)?;
         Ok(true)
-    }
+    })
 }
 pub fn index_owned_impl(ix: Option<PgRef<'_, sys::IndexOptInfo>>) -> Result<bool, SiftError> {
     let Some(ix) = ix else { return Ok(false) };
@@ -190,7 +191,7 @@ pub fn compile_head_impl(
         let tlen = inputs.planner.and_then(|r| r.parse()).map_or(0, |q| q.target_list().len() as i32);
         let target = inputs.output.and_then(|r| r.reltarget());
         let exprs = vn_rewrite_target_opts_impl(target, !ap.no_rewrite)?;
-        let h_in = super::node_ptr(crate::pg::opt_abi(extra).and_then(nodes::group_having));
+        let h_in = crate::pg::opt_abi(extra).and_then(nodes::group_having).as_ptr().cast::<sift_abi::PgNode>();
         let having = if h_in.is_null() {
             ptr::null_mut()
         } else {
@@ -282,10 +283,10 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 let spec_l = list_first(crate::pg::planner_list(&crate::pg::node_ptr(b2[2])))
                     .as_ptr()
                     .cast::<sift_abi::PgList>();
-                let Some(mut sp) = OwnedAggSpec::unpack(spec_l)? else {
+                let Some(mut sp) = OwnedAggSpec::unpack(crate::pg::planner_list(&spec_l.cast()))? else {
                     return Err(SiftError::invariant("null unpacked agg spec"));
                 };
-                let spec = sp.as_mut_ptr();
+
                 let q_lvl = root.query_level();
                 let arm = if sp.rows { "topn" } else { "single" };
                 crate::plan::pb::refuse::export_arm_used(arm, q_lvl as i32)?;
@@ -293,11 +294,11 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 let par_safe = ((b0[0] >> 17) & 1) != 0;
                 let mut tl = crate::plan::expr::compile::vn_rewrite_tlist_opts_impl(tlist, !par_aware)?;
                 if sp.rows {
-                    tl = rows_window_aggs_impl(PgRef::from_raw(tl))?;
+                    tl = rows_window_aggs_impl(PgRef::from_raw(tl))?.as_ptr();
                 }
                 let mut scan = set::ScanPlan::new(query, b2[3], par_safe)?;
                 let mut cexprs = ptr::null_mut::<PgNode>();
-                spec_collect_params_impl(&*spec, &mut |v| {
+                spec_collect_params_impl(&sp, &mut |v| {
                     cexprs = crate::plan::bridge::pg::lappend(cexprs.cast(), v.as_ptr() as u64)?.cast();
                     Ok(())
                 })?;
@@ -312,7 +313,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                     root.glob().is_some_and(|g| !g.subplans().is_empty()),
                 ) {
                     fuse_plan_paths(&mut sp)?;
-                    cpriv = crate::ile::host_spec::spec_pack_impl(spec)?.cast();
+                    cpriv = crate::ile::host_spec::spec_pack_impl(&*sp)?.cast();
                 }
                 if !sp.ext.is_null() {
                     let ndims = (*sp.ext).ndims;
@@ -401,7 +402,7 @@ pub unsafe fn sift_agg_upper_paths(
     stage: u32,
     input_rel: PgRef<'_, sys::RelOptInfo>,
     output_rel: PgRef<'_, sys::RelOptInfo>,
-    extra: *mut c_void,
+    extra: Option<PgRef<'_, sys::Node>>,
 ) {
-    unsafe { run_pg((), || upper_paths_impl(root, stage, input_rel, output_rel, PgRef::from_raw(extra.cast()))) }
+    unsafe { run_pg((), || upper_paths_impl(root, stage, input_rel, output_rel, extra)) }
 }

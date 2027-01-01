@@ -1,6 +1,7 @@
 use crate::guard::opt_slice;
+use crate::plan::common::StoredHandle;
 use crate::plan::hybrid::bitmask::{CHybridRow, sift_hybrid_tid_of_core};
-use crate::plan::hybrid::state::{CSiftAggFoldCol, CSiftHybridBatch, HybShell, PointColBuf, RustHybState, scan_ptr};
+use crate::plan::hybrid::state::{CSiftAggFoldCol, CSiftHybridBatch, HybShell, PointColBuf, RustHybState};
 use crate::plan::hybrid::store::{
     hybrid_heap_check, hybrid_next_candidate, hybrid_next_hit, hybrid_recheck_tid, hybrid_rest_row,
 };
@@ -20,7 +21,7 @@ use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_planner::hybrid_scan::{hybrid_fold_partition_masks, hybrid_row_cmp};
 pub const POINT_BATCH: usize = 256;
-pub fn setup_point_cols(sh: HybShell, st: &mut RustHybState, cols: &[CSiftAggFoldCol]) -> Result<bool, SiftError> {
+pub fn setup_point_cols(sh: HybShell<'_>, st: &mut RustHybState, cols: &[CSiftAggFoldCol]) -> Result<bool, SiftError> {
     let store_index = crate::pg::node_ptr(st.store_index);
     let indkey_p = if !store_index.is_null() {
         exec::index_key_columns(unsafe { PgRef::from_raw(store_index) })?.as_ptr().cast::<i16>()
@@ -176,7 +177,7 @@ impl HybridChunkBuf {
         }
     }
 }
-pub fn hyb_fold_sink_impl(sh: HybShell, b: &CSiftHybridBatch, is_or: bool) -> Result<(), SiftError> {
+pub fn hyb_fold_sink_impl(sh: HybShell<'_>, b: &CSiftHybridBatch, is_or: bool) -> Result<(), SiftError> {
     // SAFETY: `b.sel`, `b.live`, `b.maybe`, and `b.tid` cover `b.n` rows for this batch callback.
     unsafe {
         if !b.sel.is_null() && (*b.sel).kind == 0 {
@@ -203,7 +204,7 @@ pub fn hyb_fold_sink_impl(sh: HybShell, b: &CSiftHybridBatch, is_or: bool) -> Re
         }
         let mut io_f: [f64; 4] = [0.0; 4];
         exec::fold_batch(
-            crate::plan::join::pg::u64_p(sh.as_ptr()),
+            crate::plan::join::pg::u64_p(sh.node().as_ptr()),
             ops,
             fold,
             crate::plan::join::pg::u64_p(b as *const CSiftHybridBatch as *mut CSiftHybridBatch),
@@ -233,7 +234,7 @@ pub fn hyb_fold_sink_impl(sh: HybShell, b: &CSiftHybridBatch, is_or: bool) -> Re
     }
 }
 pub use sift_pg_base::pg::check_interrupts;
-fn next_visible_hit(sh: HybShell) -> Result<Option<(u64, f32)>, SiftError> {
+fn next_visible_hit(sh: HybShell<'_>) -> Result<Option<(u64, f32)>, SiftError> {
     loop {
         check_interrupts()?;
         let Some((key, score)) = hybrid_next_hit(sh)? else {
@@ -244,7 +245,7 @@ fn next_visible_hit(sh: HybShell) -> Result<Option<(u64, f32)>, SiftError> {
         }
     }
 }
-fn pull_point_row(sh: HybShell) -> Result<Option<(u64, f32)>, SiftError> {
+fn pull_point_row(sh: HybShell<'_>) -> Result<Option<(u64, f32)>, SiftError> {
     let has_mit = sh.with_state(|st| st.has_matches())?;
     if !has_mit {
         return next_visible_hit(sh);
@@ -259,7 +260,7 @@ fn pull_point_row(sh: HybShell) -> Result<Option<(u64, f32)>, SiftError> {
         }
     }
 }
-fn pull_or_match_row(sh: HybShell) -> Result<Option<u64>, SiftError> {
+fn pull_or_match_row(sh: HybShell<'_>) -> Result<Option<u64>, SiftError> {
     let has_rank = sh.with_state(|st| st.rank != 0)?;
     if has_rank {
         return Ok(next_visible_hit(sh)?.map(|(k, _)| k));
@@ -274,7 +275,10 @@ fn pull_or_match_row(sh: HybShell) -> Result<Option<u64>, SiftError> {
     }
 }
 fn fill_point_row(st: &mut RustHybState, r: usize) -> Result<(), SiftError> {
-    let (batch_cx, heapslot) = (scan_ptr(st.batch_cx), scan_ptr(st.heapslot));
+    let (batch_cx, heapslot) = (
+        unsafe { st.batch_cx.borrow() }.as_ptr().cast::<sift_abi::PgNode>(),
+        unsafe { st.heapslot.borrow() }.as_ptr().cast::<sift_abi::PgNode>(),
+    );
     // SAFETY: `batch_cx` is a live PostgreSQL `MemoryContext` owned by `st`.
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(batch_cx.cast()) };
     for c in &mut st.point_cols {
@@ -331,15 +335,19 @@ fn fill_point_row(st: &mut RustHybState, r: usize) -> Result<(), SiftError> {
     Ok(())
 }
 fn flush_point_batch(
-    sh: HybShell,
+    sh: HybShell<'_>,
     st: &RustHybState,
     keys: &[u64; POINT_BATCH],
     scores: &[f32; POINT_BATCH],
     live: &[u64; POINT_BATCH / 64],
     n: usize,
 ) -> Result<(), SiftError> {
-    let (ops, fold, batch_cx, views_p) =
-        (st.ops, st.fold, scan_ptr(st.batch_cx), st.point_views.as_ptr() as usize as i64);
+    let (ops, fold, batch_cx, views_p) = (
+        st.ops,
+        st.fold,
+        unsafe { st.batch_cx.borrow() }.as_ptr().cast::<sift_abi::PgNode>(),
+        st.point_views.as_ptr() as usize as i64,
+    );
     let mut io_f: [f64; 4] = [n as f64, 0.0, 0.0, 0.0];
     exec::fold_scored(
         sh,
@@ -354,7 +362,7 @@ fn flush_point_batch(
     let _ = crate::plan::host::pg::reset_context(batch_cx)?;
     Ok(())
 }
-pub fn hyb_point_fold_loop_impl(sh: HybShell, is_or_matches: bool) -> Result<(), SiftError> {
+pub fn hyb_point_fold_loop_impl(sh: HybShell<'_>, is_or_matches: bool) -> Result<(), SiftError> {
     let mut keys = [0u64; POINT_BATCH];
     let mut scores = [0f32; POINT_BATCH];
     let mut n = 0usize;
@@ -383,7 +391,7 @@ pub fn hyb_point_fold_loop_impl(sh: HybShell, is_or_matches: bool) -> Result<(),
     }
     Ok(())
 }
-pub fn hyb_par_iter_hit_impl(sh: HybShell) -> Result<Option<(u64, f32)>, SiftError> {
+pub fn hyb_par_iter_hit_impl(sh: HybShell<'_>) -> Result<Option<(u64, f32)>, SiftError> {
     loop {
         let Some((k, sure)) = sh.next_hit(true)? else { return Ok(None) };
         if !sure {
