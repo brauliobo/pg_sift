@@ -212,7 +212,29 @@ LATERAL rjp_check('SELECT v, count(*), sum(k) FROM rjp_fact f JOIN (VALUES ' || 
  over16_merged_to_2 | t      | t         | t           | t
 (1 row)
 
+-- 5. A joined column at any position of the index is found by its attribute number: both tables price the narrow join
+-- below half of the join that keeps every granule
+CREATE TABLE rjp_second (v int4, k int4) WITH (autovacuum_enabled = false);
+INSERT INTO rjp_second SELECT g % 17, g FROM generate_series(1, 49152) g;
+CREATE INDEX rjp_second_idx ON rjp_second USING sift_col (v, k);
+VACUUM (FREEZE, ANALYZE) rjp_second;
+CREATE FUNCTION rjp_cost(fact text, a int4range, b int4range) RETURNS float8 LANGUAGE plpgsql AS $$
+DECLARE
+    q text := format('SELECT f.v, count(*), sum(f.k) FROM %I f JOIN (VALUES (%L::int4range), (%L::int4range)) p(r) '
+                     'ON f.k <@ p.r GROUP BY f.v', fact, a, b);
+BEGIN
+    RETURN (SELECT scan_cost FROM sift.explain_why(q) WHERE scan_cost IS NOT NULL);
+END $$;
+SELECT t.fact,
+       rjp_cost(t.fact, '[9000,9200]', '[34000,34500]') < rjp_cost(t.fact, '[1,30000]', '[20000,49152]') / 2 AS priced
+FROM (VALUES ('rjp_fact'), ('rjp_second')) t(fact);
+    fact    | priced 
+------------+--------
+ rjp_fact   | t
+ rjp_second | t
+(2 rows)
+
 RESET seq_page_cost;
-DROP FUNCTION rjp_check(text);
+DROP FUNCTION rjp_check(text), rjp_cost(text, int4range, int4range);
 DROP FUNCTION runq(text, bool), pushed(text), outcome(text, bool), runs_in_scan(text);
-DROP TABLE rjp_dim, rjp_fact;
+DROP TABLE rjp_dim, rjp_fact, rjp_second;
