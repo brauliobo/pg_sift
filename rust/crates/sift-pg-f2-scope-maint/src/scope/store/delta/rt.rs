@@ -249,7 +249,7 @@ fn copy_cube_in_cx(cx: &HostMemCtx, cube: &SiftScopeCubeAccC) -> Result<*mut c_v
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
         let copy = sift_pg_base::pg::palloc_checked(size_of::<SiftScopeCubeAccC>())?;
-        sift_scube_copy(copy.cast(), cube)?;
+        copy.cast::<SiftScopeCubeAccC>().write(sift_scube_copy(cube)?);
         Ok(copy.cast())
     }
 }

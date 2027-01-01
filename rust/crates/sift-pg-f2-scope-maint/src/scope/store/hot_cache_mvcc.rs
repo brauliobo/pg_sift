@@ -378,7 +378,7 @@ pub(crate) fn sift_scope_live_cube_get(
         Some(None) => Ok(Some(false)),
         Some(Some(hit)) => {
             let cube = hit.pin()?;
-            unsafe { crate::cube::cube::sift_scube_copy(out, &*cube)? };
+            *out = unsafe { crate::cube::cube::sift_scube_copy(&cube)? };
             Ok(Some(true))
         }
     }
