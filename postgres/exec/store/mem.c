@@ -566,11 +566,6 @@ sift_ile_free(void *arg0, uint64 *out, SiftErrBuf *err)
 	out[0] = 0;
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_ile_owned(void *arg0, void *arg1, void *arg2, uint64 arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		out[0] = ((
-			arg3 != 0 ? ((P(SiftRsOwned, arg0)->ptr = NULL), 0)
-					  : U(sift_rs_own(P(MemoryContextData, arg0), arg1, (void (*)(void *))(uintptr_t)arg2))));
-	); }
 SiftStatus sift_ile_reset(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		out[0] = ((arg0 == 2   ? (MemoryContextReset(P(MemoryContextData, arg1)), 0)
 				   : arg0 == 3 ? (MemoryContextDelete(P(MemoryContextData, arg1)), 0)

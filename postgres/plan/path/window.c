@@ -405,16 +405,6 @@ SiftStatus sift_ca_custom(bool flag0, bool flag1, bool *flag2, bool flag3, bool 
 				  (*arg3) = ((CustomScanState *)input_p0)->custom_ps));
 	); }
 SiftStatus sift_ca_change_var(Expr *arg0, void **arg1, int32 index0, SiftErrBuf *err) { SIFT_LEAF_TRY(ChangeVarNodes((Node *)((*arg1) = copyObject((Expr *)arg0)), index0, 1, 0)); }
-SiftStatus sift_ca_window(const WindowFunc *win, void **filter, Oid *fn, Oid *type, Oid *collation, Oid *input_collation, int32 *location, bool *star) {
-	*filter = win->aggfilter;
-	*fn = win->winfnoid;
-	*type = win->wintype;
-	*collation = win->wincollid;
-	*input_collation = win->inputcollid;
-	*location = win->location;
-	*star = win->winstar;
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_ca_limit(Query *arg0, uint64 *value0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Query *s = (Query *)arg0;
 		Query sh = *s;
@@ -605,10 +595,6 @@ uint64 sift_pg_plan_read_min(const void *p0, const void *p1) {
 						(uintptr_t) (p->index ? p->index->indexkeys : NULL), (uint64) (int64) p->sch.natts,
 						(uintptr_t) p->leaves.first, (uintptr_t) p->leaves.schema, p->why},
 		   88);
-	return 1;
-}
-uint64 sift_pg_plan_read_batch_ok(const void *p0) {
-	((AggPlan *) p0)->batch_ok = true;
 	return 1;
 }
 uint64 sift_pg_plan_read_agg_two_input_states(const void *p0, const void *p1) {

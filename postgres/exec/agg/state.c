@@ -415,28 +415,11 @@ SiftStatus sift_ca_first_plan(CustomPath *arg0, List *arg1, List *arg2, void **a
 		(*arg3) = &cs->scan.plan;
 	); }
 
-SiftStatus sift_ca_sortref(bool *flag0, int32 *index0, int32 *index1, uint32 *oid0, uint32 *oid1, uint32 *oid2, uint32 *oid3, uint32 *oid4, void *input_p0, void *input_p1, void *input_p2, int32 input_s0) {
-	(void)(((*oid0) = 0,
-			(*oid1) = input_p0 ? get_pathtarget_sortgroupref((PathTarget *)input_p0, input_s0) : 0,
-			(*oid2) = input_p1 ? ((const SortGroupClause *)input_p1)->tleSortGroupRef : 0,
-			(*oid3) = input_p1 ? ((const SortGroupClause *)input_p1)->eqop : 0,
-			(*oid4) = input_p1 ? ((const SortGroupClause *)input_p1)->sortop : 0, (*index0) = 0,
-			(*index1) = input_p2 ? intVal(input_p2) : 0,
-			(*flag0) = input_p1 && ((const SortGroupClause *)input_p1)->nulls_first));
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_ca_gather(bool flag0, double *cost0, PlannerInfo *arg0, RelOptInfo *arg1, Path *arg2, void **arg3, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(void)((*arg3) = create_gather_path((PlannerInfo *)arg0, (RelOptInfo *)arg1, (Path *)arg2,
 											((Path *)arg2)->pathtarget, NULL, flag0 ? &(*cost0) : NULL));
 	); }
 
-SiftStatus sift_ca_slot(void **arg0, void **arg1, void **arg2, void **arg3, void **arg4, void **arg5, void **arg6, void *input_p1, void *input_p2, void *input_p3) {
-	(void)(((*arg0) = NULL, (*arg1) = NULL, (*arg2) = NULL, (*arg3) = NULL,
-			(*arg4) = ((EState *)input_p1)->es_query_cxt,
-			(*arg5) = ((TupleTableSlot *)input_p2)->tts_tupleDescriptor,
-			(*arg6) = ((ExprContext *)input_p3)->ecxt_per_tuple_memory));
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_ca_scan(bool flag0, ScanState *arg0, void **arg1, int32 index0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(void)((*arg1) = index0 == 0
 							 ? (void *)MakeSingleTupleTableSlot((TupleDesc)arg0, &TTSOpsMinimalTuple)
