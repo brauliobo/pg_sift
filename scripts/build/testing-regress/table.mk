@@ -64,6 +64,7 @@ TESTING_REGRESS += table/f2/key_order_check
 TESTING_REGRESS += table/f2/l2_defaults_shred_guards
 TESTING_REGRESS += table/f2/lock_escalation
 TESTING_REGRESS += table/f2/lock_savepoint_promote
+TESTING_REGRESS += table/f2/maint_ring
 TESTING_REGRESS += table/f2/maintain_noop_cleanup
 TESTING_REGRESS += table/f2/merge_promote
 TESTING_REGRESS += table/f2/native_strings_legacy

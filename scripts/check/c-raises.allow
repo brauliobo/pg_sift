@@ -100,7 +100,6 @@ getBaseType
 get_collation_isdeterministic
 get_commutator
 get_element_type
-get_fn_expr_argtype
 get_func_namespace
 get_negator
 get_op_opfamily_strategy

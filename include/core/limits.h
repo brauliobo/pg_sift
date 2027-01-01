@@ -234,7 +234,7 @@
 	  "leader and worker records per operation", "continue the operation and mark reporting incomplete", "-", 0) \
 	X(progress_summary, "-", "rust/crates/sift-pg-runtime/src/crt/progress.rs", 65536, "bytes", \
 	  "storage for the last operation of a session", "continue the operation and mark reporting incomplete", "-", 0) \
-	X(progress_total, "PROGRESS_TOTAL", "rust/crates/sift-pg-runtime/src/crt/host/leaf/q.rs", 528384, "bytes", \
+	X(progress_total, "PROGRESS_TOTAL", "rust/crates/sift-pg-runtime/src/crt/host/cache_prog.rs", 528384, "bytes", \
 	  "shared progress segment including its header", "continue the operation and mark reporting incomplete", "-", 0) \
 	X(progress_slots, "PROGRESS_SLOTS", "postgres/rt/session.c", 256, "jobs", \
 	  "operations that can publish live progress at one time", \

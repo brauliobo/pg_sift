@@ -42,6 +42,7 @@
 1	const	SIFT_XID_CACHE_SIZE
 1	const	SIFT_XLOG_CDDIR_APPEND
 1	const	SIFT_XLOG_CD_APPEND_ONE
+1	const	SIFT_XSTAT_SELF
 1	const	SK_SEARCHARRAY
 1	const	SK_SEARCHNULL
 1	const	sift_test_col_gorder_choice

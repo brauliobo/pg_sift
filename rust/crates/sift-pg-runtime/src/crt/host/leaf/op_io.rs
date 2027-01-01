@@ -385,6 +385,10 @@ pub(crate) unsafe fn sr_read_range(sr: &mut CStreamReader, first: u32, end: u32)
         })
     }
 }
+unsafe fn page_bytes<'a>(data: *const u8, off: usize, len: usize) -> &'a [u8] {
+    // SAFETY: caller validated `data` holds at least `off + len` bytes of a pinned page.
+    unsafe { sift_pg_base::guard::opt_slice(data.add(off), len) }
+}
 /// Fills `dst` from the payloads of the pages from `first` to `end`, starting `in_off` bytes into the first.
 pub(crate) unsafe fn sr_copy_stream(
     sr: &mut CStreamReader,
@@ -404,7 +408,7 @@ pub(crate) unsafe fn sr_copy_stream(
                 ReleaseBuffer(buf);
                 return Err(e);
             }
-            dst[done..done + take].copy_from_slice(sift_pg_base::guard::opt_slice(data.add(in_off), take));
+            dst[done..done + take].copy_from_slice(page_bytes(data, in_off, take));
             UnlockReleaseBuffer(buf);
             done += take;
             in_off = 0;
@@ -419,7 +423,7 @@ pub(crate) unsafe fn sr_lock_check(sr: &mut CStreamReader, in_off: usize, len: u
     unsafe {
         pg::sift_crt_pg_page_data(sr.index, sr.gen_id, !sr.locked, sr.buf, in_off + len, &mut data)?;
         sr.locked = true;
-        Ok(sift_pg_base::guard::opt_slice(data.add(in_off), len))
+        Ok(page_bytes(data, in_off, len))
     }
 }
 /// Prefetches the pages of `ranges`, and counts those that were not in shared buffers.

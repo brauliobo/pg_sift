@@ -129,6 +129,7 @@
 4	fn	dims_mut
 8	fn	dirty_has_cb
 9	fn	drop
+6	fn	drop_if_unchanged
 3	fn	em_mem_used
 10	fn	emit_key_bin
 12	fn	excl_acc_free
@@ -160,7 +161,6 @@
 8	fn	group_has_rollup
 3	fn	has_u16
 5	fn	hash_u32
-5	fn	hot_finish_commit
 9	fn	images_free_cb
 3	fn	join_sec_within
 8	fn	kept_gen_cb

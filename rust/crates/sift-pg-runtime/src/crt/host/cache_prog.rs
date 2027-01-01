@@ -41,19 +41,17 @@ unsafe extern "C" fn progress_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
     }
 }
 /// The declared phases and resources of C.
+unsafe fn static_table<T>(ptr: *const T, count: u64) -> &'static [T] {
+    // SAFETY: C gives its static table and the number of its rows.
+    unsafe { sift_pg_base::guard::opt_slice(ptr, count as usize) }
+}
 fn phases() -> &'static [CSiftPhase] {
     // SAFETY: C gives its static table and the number of its rows.
-    unsafe {
-        let table = pg::sift_crt_pg_phases().cast::<CSiftPhase>();
-        sift_pg_base::guard::opt_slice(table, pg::sift_crt_pg_phase_count() as usize)
-    }
+    unsafe { static_table(pg::sift_crt_pg_phases().cast(), pg::sift_crt_pg_phase_count()) }
 }
 fn resources() -> &'static [CSiftResource] {
     // SAFETY: as above.
-    unsafe {
-        let table = pg::sift_crt_pg_resources().cast::<CSiftResource>();
-        sift_pg_base::guard::opt_slice(table, pg::sift_crt_pg_resource_count() as usize)
-    }
+    unsafe { static_table(pg::sift_crt_pg_resources().cast(), pg::sift_crt_pg_resource_count()) }
 }
 #[cfg(feature = "testing")]
 fn record_phase_visit(which: usize) {

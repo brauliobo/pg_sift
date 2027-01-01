@@ -515,8 +515,8 @@
 3	fn	sift_star_min_hash_bytes
 3	fn	sift_star_table_est
 22	fn	sift_table_beginscan
-12	fn	sift_tdigest_disc
-7	fn	sift_tdigest_encode
+10	fn	sift_tdigest_disc
+6	fn	sift_tdigest_encode
 14	fn	sift_unnest_int_cells
 5	fn	sift_unnest_semi
 5	fn	sift_unnest_weights

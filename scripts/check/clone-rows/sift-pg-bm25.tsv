@@ -49,6 +49,7 @@
 6	fn	count_row
 2	fn	dict_cost
 5	fn	ensure_room
+7	fn	eval_dir_seg
 7	fn	eval_index_k1_b
 3	fn	from
 14	fn	from
@@ -56,7 +57,6 @@
 3	fn	header_add_fields
 2	fn	header_or_bloom
 3	fn	hit_better
-3	fn	host_phase_visit
 3	fn	in_work_context
 3	fn	is_intlike
 2	fn	item_key
@@ -71,10 +71,11 @@
 4	fn	node_match
 3	fn	packed_bytes
 4	fn	packed_w_of
-2	fn	pg_bulkdelete_stats_add
-8	fn	pg_dir_segs
-8	fn	pg_dir_version
-7	fn	pg_lz4_decompress
+5	fn	pg_bulkdelete_stats_add
+9	fn	pg_dir_segs
+9	fn	pg_dir_version
+5	fn	pg_lz4_compress
+5	fn	pg_lz4_decompress
 13	fn	post_group_read
 4	fn	progress_write
 12	fn	prune_gt_scalar_rs
@@ -84,8 +85,9 @@
 6	fn	raise_corrupt_blob
 11	fn	raise_query_array_too_long
 6	fn	range
+9	fn	rank_bridge_intersect_pages
 4	fn	rank_cur_reset_ops
-4	fn	rank_cur_rewind_list
+5	fn	rank_cur_rewind_list
 2	fn	rank_note_stream
 6	fn	res_out_to_status
 6	fn	run_open_read_res

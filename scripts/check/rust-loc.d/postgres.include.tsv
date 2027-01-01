@@ -1,2 +1,3 @@
-28176
+28177
 +2	per-member SLC1 v2 list-cube section flag and field
++1	bug fix: lost error propagation

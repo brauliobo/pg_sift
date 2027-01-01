@@ -7,7 +7,6 @@
 14	block	read_one_chunk
 12	block	sift_cpagg_rollup_decode_need
 10	block	sift_live2_set_bounds
-8	block	sift_rs_b2_ext_cb
 10	block	sift_rs_col_gorder_strrank
 14	block	sift_rs_test_unit_cube_damage
 9	block	sift_rs_test_unit_run_damage
@@ -106,7 +105,7 @@
 19	fn	cseg_gorder_tids_group_range_try
 21	fn	cseg_gorder_tids_groups_try
 21	fn	cseg_gorder_tids_keys_try
-8	fn	cseg_open_op
+4	fn	cseg_open_op
 8	fn	cseg_point_stream_open_places_try
 3	fn	cstr_datum
 3	fn	cstr_datum
@@ -195,8 +194,6 @@
 8	fn	set_kept_for
 9	fn	set_release_cb
 6	fn	sift_agg_key_bin_ptr
-6	fn	sift_cache_room
-6	fn	sift_cache_room
 8	fn	sift_col_amgettuple
 5	fn	sift_col_gorder_groups
 14	fn	sift_col_index_attno_in
