@@ -32,6 +32,7 @@ use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftPartDe
 use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET, SiftPageType};
 use sift_host::SiftError;
 
+use sift_pg_base::pg::OnRelation;
 use sift_pg_base::read_page::ReadPage;
 const SIFT_BLK_META: u32 = 0;
 const SIFT_BLK_DIR: u32 = 1;
@@ -221,10 +222,9 @@ fn walk_part(run: &mut WalkRun<'_, '_>, d: &SiftPartDesc, part_id: u32) -> Resul
             }
         }
         if d.dv_blk != INVALID_BLOCK_NUMBER {
-            let ext = crate::storage::l0::delvec::dv_exports::sift_r3_dv_extents(
-                run.w.rel(),
-                &*core::ptr::from_ref(d).cast(),
-            )?;
+            let rel = run.w.rel();
+            let ext = crate::storage::l0::delvec::dv_exports::sift_r3_dv_extents(rel, &*core::ptr::from_ref(d).cast())
+                .on_relation(rel)?;
             emit_extents(run.w, SIFT_BLK_DV, d.part_gen, &ext);
         }
         if (d.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {

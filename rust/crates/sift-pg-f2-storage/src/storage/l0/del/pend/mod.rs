@@ -21,6 +21,7 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_host::SiftError;
+use sift_pg_base::pg::OnRelation;
 use sift_pg_core::sys::common::AlignedPage;
 /// C-ABI mirror of `SiftPendDelIndex` (64 bytes).
 #[repr(C)]
@@ -203,7 +204,7 @@ pub fn read_chain(rel: &HostRel, part_id: u64, head: u32, scope: c_int) -> Resul
     let mut page_buf = AlignedPage::zero();
     let mut steps = 0u32;
     while blk != INVALID_BLOCK_NUMBER {
-        let pd = read_pd_chain_page(rel, blk, part_id as u32, &mut steps, &mut page_buf)?;
+        let pd = read_pd_chain_page(rel, blk, part_id as u32, &mut steps, &mut page_buf).on_relation(rel)?;
         if scope == SIFT_PD_CHAIN_UNSETTLED && pd.flags & SIFT_PEND_DEL_SETTLED != 0 {
             chain.settled = blk;
             break;
@@ -221,7 +222,7 @@ pub fn read_chain(rel: &HostRel, part_id: u64, head: u32, scope: c_int) -> Resul
             snap.rev = rev;
         }
         let nr = pd.nrecs as usize;
-        let decoded = decode_pending(&page_buf.0, nr, blk, part_id)?;
+        let decoded = decode_pending(&page_buf.0, nr, blk, part_id).on_relation(rel)?;
         blks.push(blk);
         chunks.push(decoded);
         total += nr as i64;
