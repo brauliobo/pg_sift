@@ -244,8 +244,8 @@ fn run_filter_pt(entry: u32, ap: &mut CAggPlan, clause: u64) -> Result<*mut PgNo
             2 => out[0] = filter_qual(ap, PgPtr::new(crate::pg::node_ptr(a)))?.node() as usize as u64,
             3 => out[0] = cols_api::plan_json_vars_or_test_rs(p.cast(), a, true, false)?,
             4 => {
-                out[0] =
-                    (unsafe { unnest_test_qual_impl(&*p, PgRef::from_raw(crate::pg::node_ptr(a)))? }) as usize as u64
+                out[0] = unsafe { unnest_test_qual_impl(&*p, PgRef::from_raw(crate::pg::node_ptr(a)))? }
+                    .map_or(0, |q| q.as_ptr() as usize as u64)
             }
             5 => {
                 let rel = plan_rel_impl(unsafe { &*p })?;

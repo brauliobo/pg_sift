@@ -132,7 +132,7 @@ pub(crate) fn join_passes<'a>(
     rs: &mut NodeOpt<'a>,
     ps: u32,
 ) -> Result<NodeOpt<'a>, SiftError> {
-    let (p, c) = (p.as_ptr(), c.as_ptr());
+    let p = p.as_ptr();
     let mut rs_p = ptr::null_mut();
     let fl = member_flags(p, c, &mut rs_p)?;
     if ps == 1 || fl.is_null() {
@@ -145,7 +145,7 @@ pub(crate) fn join_passes<'a>(
         *rs = None;
         return Ok(None);
     }
-    let dc = unnest_path_doc_impl(unsafe { PgRef::from_raw(c) })?.cast_mut().cast();
+    let dc = unnest_path_doc_impl(c)?.cast_mut().cast();
     let rel_nn = fd_ptr(field_pointer(p, FD_AGGPLAN_REL), FD_RELOPTINFO_NOTNULLATTNUMS);
     let nb = node_tags(dc, false).1 != 6
         || !crate::plan::host::client::bitmap(rel_nn.cast()).member((read::var_attno(dc) as i64) as i32);
@@ -197,13 +197,13 @@ pub(crate) fn join_passes<'a>(
     Ok(unsafe { PgRef::from_raw(out) })
 }
 pub(crate) fn residuals<'a>(p: NodeOpt<'a>, c: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
-    let (p, c) = (p.as_ptr(), c.as_ptr());
+    let p = p.as_ptr();
     let mut rs = ptr::null_mut();
     let pt0 = member_flags(p, c, &mut rs)?;
     if pt0.is_null() {
         return Ok(None);
     }
-    let pt = unnest_path_members_inner(c.cast(), &mut rs)?;
+    let pt = unnest_path_members_inner(c, &mut rs)?;
     let op0 = list_node(pt.cast(), 0);
     let op1 = list_node(read::op_args(op0).cast(), 0);
     let dc = list_node(read::op_args(op1).cast(), 0);

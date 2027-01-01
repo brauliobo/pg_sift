@@ -384,7 +384,7 @@ pub fn cte_columns(a: &mut crate::plan::host::operations::ApCteColumns) -> Resul
             unsafe { unnest_column_inner(plan_mut(p.cast()), PgRef::from_raw(e.cast()))? },
             co.cast(),
         )),
-        12 => (unsafe { unnest_test_vatt_impl(plan_mut(p.cast()), e.cast())? }) as i64 as u64,
+        12 => (unsafe { unnest_test_vatt_impl(plan_mut(p.cast()), PgRef::from_raw(e.cast()))? }) as i64 as u64,
         _ => return Ok(false),
     };
     Ok(true)

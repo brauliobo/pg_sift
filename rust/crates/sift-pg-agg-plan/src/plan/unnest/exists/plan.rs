@@ -478,23 +478,29 @@ unsafe fn test_flag(p: &CAggPlan, node: NodeOpt<'_>) -> Result<c_int, SiftError>
     Ok(-1)
 }
 
-pub(crate) unsafe fn unnest_test_qual_impl(
-    p: &CAggPlan,
+pub(crate) unsafe fn unnest_test_qual_impl<'a>(
+    p: &'a CAggPlan,
     conjunct: NodeOpt<'_>,
-) -> Result<*mut sift_pg_sys::pg::Expr, SiftError> {
+) -> Result<Option<PgRef<'a, sift_pg_sys::pg::Expr>>, SiftError> {
     let mut negated = false;
     let node = test_node(p.root, conjunct.as_ptr(), p.is_table, &mut negated)?;
     // SAFETY: `p.tests` is null or owned by `store_plan_tests`.
-    let k = if !node.is_null() { unsafe { test_flag(p, PgRef::from_raw(node.cast()))? } } else { -1 };
-    if k < 0 {
-        return Ok(ptr::null_mut());
+    unsafe {
+        let k = if !node.is_null() { test_flag(p, PgRef::from_raw(node.cast()))? } else { -1 };
+        if k < 0 {
+            return Ok(None);
+        }
+        let flag = make_var(INDEX_VAR as u32, SIFT_AGG_XFLAG_VATT + k, BOOLOID, -1, 0, 0)?;
+        make_opclause(BOOLEAN_EQUAL_OPERATOR, BOOLOID, false, flag, make_bool_const(!negated, false)?, 0, 0, false)
+            .map(|p| PgRef::from_raw(p.cast()))
     }
-    let flag = make_var(INDEX_VAR as u32, SIFT_AGG_XFLAG_VATT + k, BOOLOID, -1, 0, 0)?;
-    make_opclause(BOOLEAN_EQUAL_OPERATOR, BOOLOID, false, flag, make_bool_const(!negated, false)?, 0, 0, false)
-        .map(|p| p.cast())
 }
 
-pub(crate) unsafe fn unnest_test_vatt_impl(p: &CAggPlan, e: *const sift_pg_sys::pg::Expr) -> Result<c_int, SiftError> {
+pub(crate) unsafe fn unnest_test_vatt_impl(
+    p: &CAggPlan,
+    e: Option<PgRef<'_, sift_pg_sys::pg::Expr>>,
+) -> Result<c_int, SiftError> {
+    let e = e.map_or(ptr::null_mut(), PgRef::as_ptr);
     let mut negated = false;
     let node = test_node(p.root, e.cast(), p.is_table, &mut negated)?;
     // SAFETY: `p.tests` is null or owned by `store_plan_tests`.
@@ -509,14 +515,14 @@ pub(crate) unsafe fn unnest_test_vatt_impl(p: &CAggPlan, e: *const sift_pg_sys::
 pub(crate) unsafe fn unnest_split_flag_impl(
     p: &CAggPlan,
     sp: Option<PgRef<'_, sift_pg_sys::pg::SubPlan>>,
-    value: Option<PgRef<'_, sift_pg_sys::pg::Const>>,
+    value: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
 ) -> Result<c_int, SiftError> {
     // SAFETY: `p.tests` is null or owned by `store_plan_tests`.
     for b in unsafe { tests_slice(p)? } {
         let c = b.cand;
-        if c.sp == sp.as_ptr().cast_const().cast()
+        if c.sp == sp.map_or(ptr::null_mut(), |v| v.as_ptr().cast())
             && !c.bind.is_null()
-            && pg_equal(c.value.cast(), value.as_ptr().cast())?
+            && pg_equal(c.value.cast(), value.map_or(ptr::null(), |v| v.as_ptr().cast()))?
         {
             return Ok(b.index);
         }

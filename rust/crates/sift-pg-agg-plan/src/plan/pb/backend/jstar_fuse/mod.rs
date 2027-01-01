@@ -45,19 +45,18 @@ pub fn make_null_test(arg: *mut PgNode, ntt: u64) -> Result<*mut PgNode, SiftErr
     )?;
     Ok(nt)
 }
-pub fn member_flags(p: *mut PgNode, c: *mut PgNode, rs: &mut *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub fn member_flags(p: *mut PgNode, c: crate::pg::NodeOpt<'_>, rs: &mut *mut PgNode) -> Result<*mut PgNode, SiftError> {
     *rs = ptr::null_mut();
     if fd_get(p, FD_AGGPLAN_TESTS) == 0 {
         return Ok(ptr::null_mut());
     }
-    let ms = unnest_path_members_inner(c.cast(), rs)?;
+    let ms = unnest_path_members_inner(c, rs)?;
     let mut fl = ptr::null_mut();
-    for i_item in crate::plan::host::client::list_ptrs((ms).cast()) {
-        let q = unsafe { unnest_test_qual_impl(&*p.cast(), PgRef::from_raw(i_item.cast()))? }.cast::<PgNode>();
-        if q.is_null() {
+    for i_item in crate::plan::host::client::list_ptrs(ms.cast()) {
+        let Some(q) = (unsafe { unnest_test_qual_impl(&*p.cast(), PgRef::from_raw(i_item.cast()))? }) else {
             return Ok(ptr::null_mut());
-        }
-        fl = pg::append(fl, q)?;
+        };
+        fl = pg::append(fl, q.as_ptr().cast())?;
     }
     Ok(fl)
 }
