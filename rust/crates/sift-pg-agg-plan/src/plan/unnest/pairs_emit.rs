@@ -11,13 +11,14 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SIFT_GATHER_NONE;
-use crate::plan::unnest::host::{get_typlenbyvalalign, mcxt_alloc, node_inspect, pull_var_clause, requests, rs_own};
+use crate::plan::unnest::host::{get_typlenbyvalalign, node_inspect, pull_var_clause, requests, rs_own};
 use crate::plan::unnest::host_plan::{pgexpr_eval, pgexpr_info, pipe_gated, pipe_run};
 use crate::plan::unnest::late::late_probe_check_inner;
-use crate::plan::unnest::pairs::{join_reads, late_row_gate_inner, slot_holds};
+use crate::plan::unnest::pairs::{join_reads, sift_un_late_row_gate, slot_holds};
 use crate::plan::views::UnnestPipeView;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+
 use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::agg::{SVEC_DATUM, SVEC_F64};
@@ -29,7 +30,6 @@ use sift_pg_agg_abi::exec_unnest_plan::CSiftUnEmit;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 pub unsafe fn emit_arith_pairs_inner(em: &CSiftUnEmit, k: c_int, m: u32) -> Result<(), SiftError> {
     let view = UnnestPipeView::new(em);
@@ -233,14 +233,18 @@ pub unsafe extern "C" fn sift_un_emit_late_row_stage(
         };
         let di = sift_un_emit_derive_ins(em_ptr);
         let mut on = [false; SIFT_AGG_MAX_DERIVE];
-        let all = mcxt_alloc(None, ((di.ncols + 1) as usize) * size_of::<*mut PgNode>(), true)?.cast::<*mut PgNode>();
-        if !read.is_null() {
-            sift_pg_base::guard::copy_opt(read, all.cast(), di.ncols.max(0) as usize);
+        let nc = di.ncols as usize;
+        let mut all = [None; SIFT_AGG_MAX_COLS + 1];
+        for (dst, &ed) in all.iter_mut().zip(opt_slice(read, nc)) {
+            *dst = PgRef::from_raw(ed);
         }
-        crate::guard::opt_slice_mut(all, di.ncols as usize + 1)[di.ncols as usize] =
-            if at == SIFT_UN_FN_JOIN { err.cast() } else { ptr::null_mut() };
-        let mut g = late_row_gate_inner(em.pipe.cast(), &di, all, ptr::null(), on.as_mut_ptr(), ptr::null_mut())?;
-        crate::guard::opt_slice_mut(all, di.ncols as usize + 1)[di.ncols as usize] = err.cast();
+        let error = PgRef::from_raw(err);
+        if at == SIFT_UN_FN_JOIN {
+            all[nc] = error;
+        }
+        let (mut g, _) = sift_un_late_row_gate(&*em.pipe.cast(), &di, &all[..=nc], &[], &mut on)?;
+        all[nc] = error;
+        g.raise_arg = all.as_ptr().cast();
         let eff_stage = if stage >= 0 { stage } else { x.td_after };
         if at == SIFT_UN_FN_EXISTS && (if x.elem.semi { x.nmain < x.ndims } else { eff_stage < x.nmain }) {
             g.exists_err = err.cast();
@@ -392,7 +396,7 @@ unsafe fn emit_late_pair_inner(
             di.late_elem = &x.elem;
             g.raise = raise_fn.cast_const().cast();
             g.raise_arg = read.as_ptr().cast();
-            join_reads(pipe, &di, read.as_ptr(), &mut g)?;
+            join_reads(pipe, &di, opt_slice(read.as_ptr().cast(), di.ncols as usize + 1), &mut g)?;
         }
         *em.pidx = row;
         *em.eidx = k;
@@ -431,7 +435,7 @@ pub unsafe extern "C" fn sift_un_emit_chunk(
         )
     })
 }
-pub unsafe fn sift_un_pair_buf_free(buf: *mut CSiftUnPairBuf) {
+pub unsafe fn sift_un_pair_buf_free(buf: &mut CSiftUnPairBuf) {
     pg_call(|| unsafe {
         let buffer = &*buf;
         if buffer.rs.is_null() {

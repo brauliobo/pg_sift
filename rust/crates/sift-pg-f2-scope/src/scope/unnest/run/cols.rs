@@ -380,7 +380,7 @@ pub unsafe fn sift_f2_unnest_close(u_ptr: *mut UnRun) {
                 u_pg_free_exec(ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), u.st[s].rec);
             }
         }
-        sift_un_pair_buf_free(u.hb.as_mut_ptr().cast());
+        sift_un_pair_buf_free(&mut *u.hb.as_mut_ptr().cast());
         if !u.mat_cx.is_null() {
             sift_agg_budget_release(u.budget, UN_AMEM_DECODE, u.mat_reserved);
             u.mat_reserved = 0;

@@ -13,13 +13,9 @@ pub const PLAN_UNNEST: PlanUnnestHooks = PlanUnnestHooks {
     #[cfg(feature = "host-pg")]
     sift_un_pairs_new: crate::agg::plan::unnest::pairs::sift_un_pairs_new,
     #[cfg(feature = "host-pg")]
-    un_pairs_eidx: |a0| unsafe { crate::agg::plan::unnest::pairs::un_pairs_eidx(PgRef::from_raw(a0.cast())) },
-    #[cfg(feature = "host-pg")]
-    un_pairs_emit: |a0, a1, a2, a3| unsafe {
-        crate::agg::plan::unnest::pairs::un_pairs_emit(PgRef::from_raw(a0.cast()), a1, a2, a3)
+    un_pairs_emit: |pairs, fact, elems, parents, elements| unsafe {
+        crate::agg::plan::unnest::pairs::un_pairs_emit(&mut *pairs.cast(), fact, elems, parents, elements)
     },
-    #[cfg(feature = "host-pg")]
-    un_pairs_pidx: |a0| unsafe { crate::agg::plan::unnest::pairs::un_pairs_pidx(PgRef::from_raw(a0.cast())) },
     #[cfg(feature = "host-pg")]
     sift_rs_un_bs_set_all: crate::agg::plan::unnest::pairs_api::sift_rs_un_bs_set_all,
     #[cfg(feature = "host-pg")]

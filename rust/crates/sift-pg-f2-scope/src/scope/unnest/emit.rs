@@ -317,18 +317,15 @@ unsafe fn heap_pairs(
             let mut on = [true; SIFT_AGG_MAX_DERIVE];
             let mut lazy_vec: Vec<bool> = Vec::new();
             let (x, pipe_ext) = (&*u.x, &*(*(*u.pipe).spec).ext);
-            let lazy_ptr = if x.row_tests && !pipe_ext.jexpr.is_null() {
+            if x.row_tests && !pipe_ext.jexpr.is_null() {
                 lazy_vec.resize(u.ncols.max(1) as usize, false);
                 for (i, slot) in lazy_vec.iter_mut().enumerate().take(u.ncols as usize) {
                     let c = &*u.cols.add(i);
                     *slot = c.member && c.length;
                 }
-                lazy_vec.as_ptr()
-            } else {
-                ptr::null()
-            };
-            let mut lje = false;
-            let mut g = sift_un_late_row_gate(u.pipe, &di, read.cast(), lazy_ptr, gon.as_mut_ptr(), &mut lje);
+            }
+            let errors = crate::guard::opt_slice(read.cast(), di.ncols as usize + 1);
+            let (mut g, lje) = sift_un_late_row_gate(&*u.pipe, &di, errors, &lazy_vec, &mut gon)?;
             let mut hr = HeapRowCb { u: u as *mut CUnRun, fact, row, whole, st: SiftStatus::Ok };
             if lje || sift_agg_gate_reads(&g) {
                 u_pg_pipe_gated(u, &mut g, read, lje, heap_row_run_cb, (&raw mut hr).cast())?;

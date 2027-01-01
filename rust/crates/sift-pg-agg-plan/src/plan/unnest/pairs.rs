@@ -70,8 +70,6 @@ pub struct SiftUnPairs {
     nel: c_int,
     eused: u32,
     bs: CSiftBatchSel,
-    pidx: [u32; SIFT_UN_BATCH],
-    eidx: [u32; SIFT_UN_BATCH],
     out: [*mut CSiftVec; SIFT_UN_SLOTS],
     outv: [CSiftVec; SIFT_UN_SLOTS],
     out_valid: [*mut u64; SIFT_UN_SLOTS],
@@ -401,14 +399,13 @@ pub unsafe extern "C" fn sift_un_pairs_new(
 }
 
 pub unsafe fn un_pairs_emit(
-    p: NodeOpt<'_>,
-    fact: *const CSiftVec,
-    elems: *const CSiftVec,
-    m: u32,
-) -> Result<(), SiftError> {
-    // SAFETY: caller provides a live `SiftUnPairs` and `fact`/`elems` vectors for `m` rows.
+    up: &mut SiftUnPairs,
+    fact: &[CSiftVec],
+    elems: &[CSiftVec],
+    parents: &[u32],
+    elements: &[u32],
+) {
     unsafe {
-        let up = &mut *p.as_ptr().cast::<SiftUnPairs>();
         sift_rs_un_pairs_gather(SiftRsUnPairsGatherArgs {
             ncols: up.ncols,
             nel: up.nel,
@@ -417,13 +414,13 @@ pub unsafe fn un_pairs_emit(
             out: up.out.as_ptr(),
             out_valid: up.out_valid.as_ptr(),
             out_data: up.out_data.as_ptr(),
-            fact,
-            elems,
-            pidx: up.pidx.as_ptr(),
-            eidx: up.eidx.as_ptr(),
+            fact: fact.as_ptr(),
+            elems: elems.as_ptr(),
+            pidx: parents.as_ptr(),
+            eidx: elements.as_ptr(),
             bs: &mut up.bs,
-            m,
-        })?;
+            m: parents.len() as u32,
+        });
         crate::hooks::sift_agg_pipe_run(up.pipe, up.out.as_ptr(), &raw mut up.bs);
     }
     Ok(())
@@ -441,7 +438,7 @@ unsafe fn vars_raising(
     pipe: &CSiftAggPipe,
     di: &CSiftUnDeriveIns,
     e: NodeOpt<'_>,
-    read: *const *mut PgNode,
+    read: &[Option<PgRef<'_, sift_abi::PgErrorData>>],
 ) -> Result<c_int, SiftError> {
     let vars = pull_var_clause(e.as_ptr().cast(), PVC_RECURSE_PLACEHOLDERS)?;
     for v in crate::plan::unnest::host::list_ptrs(vars.cast()) {
@@ -460,7 +457,7 @@ unsafe fn first_read(
     pipe: &CSiftAggPipe,
     di: &CSiftUnDeriveIns,
     conds: PgListRef<'_, sift_pg_sys::pg::Node>,
-    read: *const *mut PgNode,
+    read: &[Option<PgRef<'_, sift_abi::PgErrorData>>],
     col_out: &mut c_int,
 ) -> Result<u32, SiftError> {
     for (i, e) in crate::plan::unnest::host::list_ptrs(conds.as_ptr().cast()).enumerate() {
@@ -474,24 +471,23 @@ unsafe fn first_read(
     Ok(0)
 }
 
-#[repr(C)]
-struct PairsRaiseCtx {
-    di: *const CSiftUnDeriveIns,
-    read: *const *mut c_void,
+struct PairsRaiseCtx<'a> {
+    di: &'a CSiftUnDeriveIns,
+    read: &'a [Option<PgRef<'a, sift_abi::PgErrorData>>],
 }
 
 unsafe extern "C" fn pairs_slot_raising_cb(arg: *mut c_void, slot: c_int) -> c_int {
     // SAFETY: `late_row_gate_inner` passes `&PairsRaiseCtx` live for the request.
     unsafe {
-        let c = &*arg.cast::<PairsRaiseCtx>();
-        slot_raising(&*c.di, slot, c.read.cast())
+        let c = &*arg.cast::<PairsRaiseCtx<'_>>();
+        slot_raising(c.di, slot, c.read)
     }
 }
 
 pub unsafe fn join_reads(
     pipe: &CSiftAggPipe,
     di: &CSiftUnDeriveIns,
-    read: *const *mut PgNode,
+    read: &[Option<PgRef<'_, sift_abi::PgErrorData>>],
     g: &mut CSiftAggPipeGate,
 ) -> Result<(), SiftError> {
     // SAFETY: `pipe.spec` and `read` are live for the duration of this call.
@@ -507,7 +503,9 @@ pub unsafe fn join_reads(
                 list_make2(list_nth(x.kexpr.cast(), x.series.lo - 1)?, list_nth(x.kexpr.cast(), x.series.hi - 1)?)?;
             let col = vars_raising(pipe, di, PgRef::from_raw(pair), read)?;
             if col >= 0 {
-                throw_errdata(PgRef::from_raw(opt_slice(read, di.ncols as usize + 1)[col as usize]))?;
+                if let Some(err) = read[col as usize] {
+                    throw_errdata(PgRef::from_raw(err.as_ptr().cast()))?;
+                }
             }
         }
         for d in 0..x.ndims as usize {
@@ -536,17 +534,15 @@ pub unsafe fn join_reads(
     }
 }
 
-pub unsafe fn late_row_gate_inner(
-    pipe_ptr: *const CSiftAggPipe,
-    di_ptr: *const CSiftUnDeriveIns,
-    read: *const *mut PgNode,
-    lazy: *const bool,
-    on: *mut bool,
-    lazy_out: *mut bool,
-) -> Result<CSiftAggPipeGate, SiftError> {
-    // SAFETY: caller provides live `pipe_ptr`, `di_ptr`, `read`, optional `lazy`/`lazy_out`, and `on`.
+pub unsafe fn sift_un_late_row_gate(
+    pipe: &CSiftAggPipe,
+    di: &CSiftUnDeriveIns,
+    read: &[Option<PgRef<'_, sift_abi::PgErrorData>>],
+    lazy: &[bool],
+    on: &mut [bool],
+) -> Result<(CSiftAggPipeGate, bool), SiftError> {
     unsafe {
-        let (pipe, di) = (&*pipe_ptr, &*di_ptr);
+        let mut lazy_out = false;
         let spec = &*pipe.spec;
         let x = &*spec.ext;
         let mut raise_req = requests::PipeExec::default();
@@ -554,11 +550,11 @@ pub unsafe fn late_row_gate_inner(
         let raise_fn = raise_req.execute()?.arg0;
         let mut g = CSiftAggPipeGate::zero();
         g.raise = raise_fn.cast_const().cast();
-        g.raise_arg = read.cast();
-        g.derive_on = on;
+        g.raise_arg = read.as_ptr().cast();
+        g.derive_on = on.as_ptr();
         let nd = di.nderive.max(0) as usize;
-        opt_slice_mut(on, nd.max(1)).fill(false);
-        let on_s = opt_slice_mut(on, nd);
+        on[..nd.max(1)].fill(false);
+        let on_s = &mut on[..nd];
         let mut conds = list_concat(list_copy(x.kexpr.cast())?, x.resid.cast())?;
         for d in 0..x.ndims as usize {
             conds = list_concat(conds, x.on[d].cast_const().cast())?;
@@ -589,7 +585,7 @@ pub unsafe fn late_row_gate_inner(
             on_s,
         );
         join_reads(pipe, di, read, &mut g)?;
-        sift_un_derive_clear(di_ptr, read.cast(), on);
+        sift_un_derive_clear(di, read.as_ptr().cast(), on.as_mut_ptr());
         let mut col = -1;
         let jvars = pull_var_clause(x.jexpr.cast(), PVC_RECURSE_PLACEHOLDERS)?;
         for item in crate::plan::unnest::host::list_ptrs(jvars.cast()) {
@@ -599,11 +595,11 @@ pub unsafe fn late_row_gate_inner(
             if rc < 0 {
                 continue;
             }
-            if lazy.is_null() || slot != rc || !opt_slice(lazy, di.ncols as usize)[rc as usize] {
+            if slot != rc || !lazy.get(rc as usize).copied().unwrap_or(false) {
                 col = rc;
                 break;
             }
-            sift_pg_base::guard::write_opt(lazy_out, true);
+            lazy_out = true;
         }
         for k in 0..spec.keys.len() {
             if col >= 0 {
@@ -624,7 +620,7 @@ pub unsafe fn late_row_gate_inner(
                 if col >= 0 {
                     break;
                 }
-                if !opt_slice(read, di.ncols as usize)[c as usize].is_null() {
+                if read[c as usize].is_some() {
                     col = c;
                 }
             }
@@ -632,35 +628,25 @@ pub unsafe fn late_row_gate_inner(
         g.groups_col = col;
         g.raise_groups = col >= 0;
         if !g.raise_groups {
-            let mut ctx = PairsRaiseCtx { di: di_ptr, read: read.cast() };
+            let mut ctx = PairsRaiseCtx { di, read };
             let mut fr = requests::PipeExec::default();
             fr.i32s[0] = 6;
-            fr.arg0 = pipe_ptr as *mut PgNode;
+            fr.arg0 = ptr::from_ref(pipe).cast_mut().cast();
             fr.arg1 = (pairs_slot_raising_cb as *mut u8).cast();
             fr.arg2 = (&raw mut ctx).cast();
             g.filter_col = fr.execute()?.arg0.cast();
         }
-        Ok(g)
+        Ok((g, lazy_out))
     }
 }
 
-pub unsafe fn un_pairs_pidx(p: NodeOpt<'_>) -> *mut u32 {
-    // SAFETY: caller provides a live `SiftUnPairs`.
-    unsafe { (*p.as_ptr().cast::<SiftUnPairs>()).pidx.as_mut_ptr() }
-}
-
-pub unsafe fn un_pairs_eidx(p: NodeOpt<'_>) -> *mut u32 {
-    // SAFETY: caller provides a live `SiftUnPairs`.
-    unsafe { (*p.as_ptr().cast::<SiftUnPairs>()).eidx.as_mut_ptr() }
-}
-
-unsafe fn slot_raising(di: &CSiftUnDeriveIns, slot: c_int, read: *const *mut PgNode) -> c_int {
+unsafe fn slot_raising(di: &CSiftUnDeriveIns, slot: c_int, read: &[Option<PgRef<'_, sift_abi::PgErrorData>>]) -> c_int {
     // SAFETY: `di.late_elem` (if non-null) and `read` are live.
     unsafe {
         sift_rs_un_slot_raising(
             di,
             sift_rs_un_late_elem_mask(di.late_elem),
-            opt_slice(read.cast(), di.ncols.max(0) as usize + 1),
+            opt_slice(read.as_ptr().cast(), read.len()),
             slot,
         )
     }
@@ -668,15 +654,4 @@ unsafe fn slot_raising(di: &CSiftUnDeriveIns, slot: c_int, read: *const *mut PgN
 
 pub fn slot_holds(e: &CSiftAggXElem, di: &CSiftUnDeriveIns, on: &[bool], slot: c_int, below: c_int) -> bool {
     sift_rs_un_slot_holds(di.ncols, di.nel, late_elem_mask(e), on, slot, below)
-}
-
-pub unsafe fn sift_un_late_row_gate(
-    pipe: *const CSiftAggPipe,
-    di: *const CSiftUnDeriveIns,
-    read: *const *mut PgNode,
-    lazy: *const bool,
-    on: *mut bool,
-    lazy_out: *mut bool,
-) -> CSiftAggPipeGate {
-    pg_call_ret(CSiftAggPipeGate::zero(), || unsafe { late_row_gate_inner(pipe, di, read, lazy, on, lazy_out) })
 }

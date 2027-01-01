@@ -165,12 +165,19 @@ pub(super) unsafe fn slot_pairs(
         };
         let mut cur = CSiftUnnestCursor::default();
         let mut none = [0u64; VEC_WORDS];
-        let pidx = crate::host::un_pairs_pidx(p.cast());
-        let eidx = crate::host::un_pairs_eidx(p.cast());
+        let mut pidx = [0; SIFT_UN_BATCH_UINT as usize];
+        let mut eidx = [0; SIFT_UN_BATCH_UINT as usize];
         while !sift_unnest_done(&input, &cur) && (halt.is_null() || !sift_par_words_halted(halt.cast())) {
-            let m = sift_unnest_expand(&input, &mut cur, pidx, eidx, SIFT_UN_BATCH_UINT, none.as_mut_ptr());
+            let m = sift_unnest_expand(
+                &input,
+                &mut cur,
+                pidx.as_mut_ptr(),
+                eidx.as_mut_ptr(),
+                SIFT_UN_BATCH_UINT,
+                none.as_mut_ptr(),
+            );
             if m > 0 {
-                crate::host::un_pairs_emit(p.cast(), s.col.as_ptr(), s.elem.as_ptr(), m)?;
+                crate::host::un_pairs_emit(p.cast(), &s.col, &s.elem, &pidx[..m as usize], &eidx[..m as usize]);
             }
         }
     }
