@@ -35,43 +35,43 @@ pub(super) struct OrdRow {
 }
 /// An array in a memory context that may grow past 1 GB.
 struct OrdBuf<T> {
-    ptr: NonNull<T>,
-    len: usize,
-    cap: usize,
+    chunk: NonNull<T>,
+    filled: usize,
+    room: usize,
 }
 impl<T: Copy> OrdBuf<T> {
     const fn new() -> Self {
-        Self { ptr: NonNull::dangling(), len: 0, cap: 0 }
+        Self { chunk: NonNull::dangling(), filled: 0, room: 0 }
     }
     /// # Safety
     /// `cx` is the context of the earlier calls, and lives as long as this array is used.
-    unsafe fn grow(&mut self, cx: *mut HostMemCtx, cap: usize) -> Result<(), SiftError> {
-        let cur = if self.cap == 0 { ptr::null_mut() } else { self.ptr.as_ptr().cast() };
+    unsafe fn grow(&mut self, cx: *mut HostMemCtx, room: usize) -> Result<(), SiftError> {
+        let cur = if self.room == 0 { ptr::null_mut() } else { self.chunk.as_ptr().cast() };
         // SAFETY: `cur` is the chunk of this array.
-        let raw = unsafe { regrow_huge_in(cx, cur, cap * size_of::<T>())? };
-        self.ptr = NonNull::new(raw.cast()).ok_or_else(|| SiftError::invariant("null host allocation"))?;
-        self.cap = cap;
+        let raw = unsafe { regrow_huge_in(cx, cur, room * size_of::<T>())? };
+        self.chunk = NonNull::new(raw.cast()).ok_or_else(|| SiftError::invariant("null host allocation"))?;
+        self.room = room;
         Ok(())
     }
     fn push(&mut self, value: T) {
-        assert!(self.len < self.cap);
+        assert!(self.filled < self.room);
         // SAFETY: the slot is inside the chunk.
-        unsafe { self.ptr.add(self.len).write(value) };
-        self.len += 1;
+        unsafe { self.chunk.add(self.filled).write(value) };
+        self.filled += 1;
     }
     fn as_slice(&self) -> &[T] {
         // SAFETY: the first `len` values are written.
-        unsafe { NonNull::slice_from_raw_parts(self.ptr, self.len).as_ref() }
+        unsafe { NonNull::slice_from_raw_parts(self.chunk, self.filled).as_ref() }
     }
     fn as_mut_slice(&mut self) -> &mut [T] {
         // SAFETY: as above, borrowed exclusively.
-        unsafe { NonNull::slice_from_raw_parts(self.ptr, self.len).as_mut() }
+        unsafe { NonNull::slice_from_raw_parts(self.chunk, self.filled).as_mut() }
     }
     /// Gives the chunk back.
     fn free(&mut self) {
-        if self.cap > 0 {
+        if self.room > 0 {
             // SAFETY: this array owns its chunk.
-            unsafe { crate::common::pg_free(self.ptr.as_ptr()) };
+            unsafe { crate::common::pg_free(self.chunk.as_ptr()) };
             *self = Self::new();
         }
     }
@@ -119,8 +119,8 @@ impl Marks {
     /// # Safety
     /// `cx` lives as long as the marks.
     unsafe fn remember(&mut self, cx: McxtRef<'static>, mark: OrdMark) -> Result<(), SiftError> {
-        if self.file.is_none() && self.count >= self.mem.cap {
-            let cap = (self.mem.cap * 2).max(64);
+        if self.file.is_none() && self.count >= self.mem.room {
+            let cap = (self.mem.room * 2).max(64);
             if cap * size_of::<OrdMark>() > ord_budget() {
                 let mut file = TempFile::create(cx)?;
                 for (at, mark) in self.mem.as_slice().iter().enumerate() {
@@ -164,7 +164,7 @@ impl Marks {
             self.base = if self.count == self.replay { 0 } else { self.base + self.replay as u64 };
         } else if self.replay > 0 {
             self.mem.as_mut_slice().copy_within(self.replay.., 0);
-            self.mem.len -= self.replay;
+            self.mem.filled -= self.replay;
         }
         self.count -= self.replay;
         self.replay = 0;
@@ -210,15 +210,15 @@ fn ord_budget() -> usize {
 }
 impl OrdScan {
     fn held(&self) -> usize {
-        self.pairs.cap * size_of::<GOrdPairC>()
-            + self.nulls.cap * size_of::<u64>()
-            + self.rows.cap * size_of::<OrdRow>()
+        self.pairs.room * size_of::<GOrdPairC>()
+            + self.nulls.room * size_of::<u64>()
+            + self.rows.room * size_of::<OrdRow>()
     }
     /// Makes room in one of the arrays, or moves all of them into a sort when the budget is spent.
     fn room<T: Copy>(&mut self, buf: fn(&mut Self) -> &mut OrdBuf<T>) -> Result<bool, SiftError> {
         let (len, cap) = {
             let b = buf(self);
-            (b.len, b.cap)
+            (b.filled, b.room)
         };
         if len < cap {
             return Ok(true);
@@ -290,7 +290,7 @@ impl OrdScan {
             sort.perform()?;
         } else if self.pair {
             sift_host::sort::sort_unstable(self.rows.as_mut_slice());
-            self.runs.left = self.rows.len;
+            self.runs.left = self.rows.filled;
         } else {
             sift_host::sort::sort_unstable(self.pairs.as_mut_slice());
         }
@@ -499,7 +499,7 @@ impl OrdScan {
                     return Ok(false);
                 }
                 self.runs.nulls = (run == 0) == self.desc;
-                self.runs.left = if self.runs.nulls { self.nulls.len } else { self.pairs.len };
+                self.runs.left = if self.runs.nulls { self.nulls.filled } else { self.pairs.filled };
                 self.idx = if self.desc { self.runs.left.wrapping_sub(1) } else { 0 };
             }
             self.runs.left -= 1;
