@@ -27,12 +27,13 @@ use crate::tomb::runtime::{sift_rs_f1_tomb_sync, sift_tomb_xact_end};
 use core::cell::{Cell, UnsafeCell};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
+use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, HostTableState};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_table_f1::wbuf::write_buffer_capacity;
 /// C-ABI mirror of `SiftTblRel` (`postgres/include/table/f1/ffi.h`).
 ///
@@ -42,12 +43,12 @@ use sift_table_f1::wbuf::write_buffer_capacity;
 pub(crate) struct F1TblRel {
     pub(crate) relid: Cell<u32>,
     pub(crate) relnumber: Cell<u32>,
-    cxt: Cell<*mut HostMemCtx>,
+    cxt: NonNull<HostMemCtx>,
     pub(crate) initialized: Cell<bool>,
     pub(crate) invalid: Cell<bool>,
-    dir: Cell<*mut SiftDirSnapshotC>,
+    dir: Cell<NonNull<SiftDirSnapshotC>>,
     nwbuf: Cell<c_int>,
-    wbuf: Cell<*mut CSiftTblSeg>,
+    wbuf: Cell<Option<NonNull<CSiftTblSeg>>>,
     pub(crate) wbuf_version: Cell<u32>,
     pub(crate) tomb: UnsafeCell<CSiftTombLog>,
     hops: Cell<*mut c_void>,
@@ -55,7 +56,7 @@ pub(crate) struct F1TblRel {
     pub(crate) tgt_gen: Cell<u64>,
     pub(crate) tgt_blk: Cell<u32>,
     pub(crate) tgt_room: Cell<usize>,
-    layout: Cell<*mut super::seg_layout::TableLayout>,
+    layout: Cell<Option<NonNull<super::seg_layout::TableLayout>>>,
     gcache: Cell<*mut c_void>,
     pub(crate) fresh: Cell<bool>,
     pub(crate) defrag_tombs: Cell<u64>,
@@ -64,7 +65,7 @@ pub(crate) struct F1TblRel {
     pub(crate) defrag_at: Cell<i64>,
     pub(crate) defrag_vblock: Cell<u64>,
     pub(crate) settle_horizon: Cell<u32>,
-    opts: Cell<*const SiftTblOptsRs>,
+    opts: NonNull<SiftTblOptsRs>,
 }
 const _: () = {
     assert!(offset_of!(F1TblRel, dir) == rel_off::DIR && offset_of!(F1TblRel, tomb) == rel_off::TOMB);
@@ -87,14 +88,14 @@ impl F1TblRel {
     #[inline]
     pub(crate) fn options(&self) -> &SiftTblOptsRs {
         // SAFETY: new_state loads these once before publishing the state.
-        unsafe { &*self.opts.get() }
+        unsafe { self.opts.as_ref() }
     }
     pub(crate) fn context(&self) -> &HostMemCtx {
         // SAFETY: this context owns the state and all its cached layouts.
-        unsafe { &*self.cxt.get() }
+        unsafe { self.cxt.as_ref() }
     }
     pub(crate) fn has_wbuf_storage(&self) -> bool {
-        !self.wbuf.get().is_null()
+        self.wbuf.get().is_some()
     }
     pub(crate) fn cached_layout(
         &self,
@@ -102,12 +103,12 @@ impl F1TblRel {
         from: &HostRel,
     ) -> Result<&super::seg_layout::TableLayout, SiftError> {
         // SAFETY: the cached layout is initialized once in this state's context.
-        if let Some(layout) = unsafe { self.layout.get().as_ref() } {
-            return Ok(layout);
+        if let Some(layout) = self.layout.get() {
+            return Ok(unsafe { layout.as_ref() });
         }
         let paths = super::seg_layout::declared_paths_rs(from, 0, None)?;
         let layout = super::seg_layout::layout_build_rs(rel, self.context(), paths.as_deref())?;
-        self.layout.set(ptr::from_ref(layout).cast_mut());
+        self.layout.set(Some(NonNull::from(layout)));
         Ok(layout)
     }
     pub(crate) fn as_host(&self) -> *mut HostTableState {
@@ -119,7 +120,7 @@ impl F1TblRel {
     }
     #[inline]
     fn dir_slot(&self) -> *mut *mut SiftDirSnapshotC {
-        self.dir.as_ptr()
+        self.dir.as_ptr().cast()
     }
     #[inline]
     pub(crate) fn reload_dir(&self, rel: &HostRel) {
@@ -129,7 +130,7 @@ impl F1TblRel {
     #[inline]
     fn dir_ref(&self) -> &SiftDirSnapshotC {
         // SAFETY: `self.dir` always points to a live `SiftDirSnapshotC` allocated in `self.cxt`.
-        unsafe { &*self.dir.get() }
+        unsafe { self.dir.get().as_ref() }
     }
     #[inline]
     fn dir_segs(&self) -> &[CSiftSegEntry] {
@@ -156,7 +157,7 @@ impl F1TblRel {
     }
     #[inline]
     pub(crate) fn dir_meta_ptr(&self) -> *mut c_void {
-        self.dir.get().cast()
+        self.dir.get().as_ptr().cast()
     }
     #[inline]
     pub(crate) fn dir_meta_reads_ptr(&self) -> *mut c_void {
@@ -167,7 +168,7 @@ impl F1TblRel {
     pub(crate) fn clear_directory(&self) {
         self.nwbuf.set(0);
         // SAFETY: `self.dir` points to this state's mutable `SiftDirSnapshotC`.
-        unsafe { (*self.dir.get()).nsegs = 0 };
+        unsafe { (*self.dir.get().as_ptr()).nsegs = 0 };
     }
     fn directory_header(&self) -> SiftDirSnapshotC {
         SiftDirSnapshotC { chain: ptr::null_mut(), nchain: 0, ..*self.dir_ref() }
@@ -213,37 +214,33 @@ impl F1TblRel {
         self.wbufs().to_vec()
     }
     fn wbufs(&self) -> &[CSiftTblSeg] {
-        // SAFETY: `self.wbuf` holds `self.nwbuf.max(0)` initialized `CSiftTblSeg` entries.
-        unsafe { opt_slice(self.wbuf.get(), self.nwbuf.get().max(0) as usize) }
+        let Some(buf) = self.wbuf.get() else { return &[] };
+        // SAFETY: replace_wbuf publishes the initialized length with the allocation.
+        unsafe { opt_slice(buf.as_ptr(), self.nwbuf.get() as usize) }
     }
     pub(super) fn copy_wbufs_in<'a>(&self, cx: &'a HostMemCtx) -> Result<&'a mut [CSiftTblSeg], SiftError> {
-        let entries = self.wbufs();
-        let copy = Self::allocate_wbufs(cx, entries)?;
-        // SAFETY: the context owns this independent copy.
-        Ok(unsafe { opt_slice_mut(copy, entries.len()) })
-    }
-    fn allocate_wbufs(cx: &HostMemCtx, entries: &[CSiftTblSeg]) -> Result<*mut CSiftTblSeg, SiftError> {
-        let out =
-            pg_alloc_in(cx.as_ptr(), entries.len().max(1) * size_of::<CSiftTblSeg>(), false)?.cast::<CSiftTblSeg>();
-        // SAFETY: the new allocation has space for every initialized entry.
-        unsafe { sift_pg_base::guard::copy_opt(entries.as_ptr(), out, entries.len()) };
-        Ok(out)
+        // SAFETY: the independent copy belongs to cx for the returned borrow.
+        unsafe { McxtRef::from_raw(cx.as_ptr()) }.alloc_slice(self.wbufs())
     }
     /// # Safety
     /// No other code may hold a reference to this state's `wbuf` slice during the lifetime.
     #[inline]
     pub(crate) unsafe fn wbufs_mut(&self) -> &mut [CSiftTblSeg] {
-        // SAFETY: `self.wbuf` holds `self.nwbuf.max(0)` entries and caller ensures exclusive access.
-        unsafe { opt_slice_mut(self.wbuf.get(), self.nwbuf.get().max(0) as usize) }
+        let Some(buf) = self.wbuf.get() else { return &mut [] };
+        // SAFETY: the caller has exclusive access to the initialized buffer.
+        unsafe { opt_slice_mut(buf.as_ptr(), self.nwbuf.get() as usize) }
     }
     pub(crate) fn replace_wbuf(&self, segs: &[CSiftTblSeg], ver: u32) -> Result<(), SiftError> {
-        let new_wbuf = Self::allocate_wbufs(self.context(), segs)?;
-        let old = self.wbuf.replace(new_wbuf);
-        self.nwbuf.set(segs.len() as c_int);
+        let count = c_int::try_from(segs.len()).map_err(|_| SiftError::invariant("too many write buffers"))?;
+        // SAFETY: this context owns the buffer until replacement or relcache retirement.
+        let cx = unsafe { McxtRef::from_raw(self.context().as_ptr()) };
+        let copy = cx.alloc_slice(segs)?;
+        let old = self.wbuf.replace(Some(NonNull::from(copy).cast()));
+        self.nwbuf.set(count);
         self.wbuf_version.set(ver);
-        if !old.is_null() {
-            // SAFETY: `old` was allocated in `self.cxt` by `replace_wbuf`.
-            unsafe { pfree(old.cast()) };
+        if let Some(old) = old {
+            // SAFETY: no borrow survives replacement and the old chunk belongs to this state.
+            unsafe { pfree(old.as_ptr().cast()) };
         }
         Ok(())
     }
@@ -355,18 +352,23 @@ fn new_state(_rel: &HostRel, relid: u32, relnumber: u32, tick: u64) -> Result<&F
     // SAFETY: `cxt` is a live cache context and `raw` lives in `cxt`.
     unsafe { mcxt_reg_cb(cxt_ref, sift_rs_f1_gcache_drop, raw.cast())? };
     let dir = pg_alloc_in(cxt.cast(), dir_off::SEGS, true)?.cast::<SiftDirSnapshotC>();
-    // SAFETY: `raw` is zeroed, aligned, and at least `size_of::<F1TblRel>()` bytes in `cxt`.
-    let st =
-        unsafe { raw.cast::<F1TblRel>().as_ref() }.ok_or_else(|| SiftError::invariant("pg_alloc_in returned null"))?;
+    let dir = NonNull::new(dir).ok_or_else(|| SiftError::invariant("missing initial directory"))?;
+    let opts = NonNull::new(f1_opts_load_rs(relid, cxt.cast())?)
+        .ok_or_else(|| SiftError::invariant("missing table options"))?;
+    let state = raw.cast::<F1TblRel>();
+    // SAFETY: initialize the non-null fields before borrowing the zeroed relcache allocation.
+    let st = unsafe {
+        (&raw mut (*state).cxt).write(NonNull::from(cxt_ref));
+        (&raw mut (*state).dir).write(Cell::new(dir));
+        (&raw mut (*state).opts).write(opts);
+        &*state
+    };
     st.relid.set(relid);
     st.relnumber.set(relnumber);
-    st.cxt.set(cxt);
     st.tgt_blk.set(INVALID_BLOCK_NUMBER);
-    st.dir.set(dir);
     host::tomb_init(st.tomb_ptr().cast(), cxt, st.dir_slot().cast())?;
     // SAFETY: `tomb_init` just initialized `st.tomb`.
     unsafe { (*st.tomb.get()).enable_spill() };
-    st.opts.set(f1_opts_load_rs(relid, cxt.cast())?);
     // SAFETY: the new cache context owns this state until the backend retires it.
     unsafe { relcache_install(relid, relnumber, tick, st, cxt_ref) };
     Ok(st)
