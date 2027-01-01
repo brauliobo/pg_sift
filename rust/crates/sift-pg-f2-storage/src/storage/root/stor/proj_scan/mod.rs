@@ -2,7 +2,7 @@ pub(super) use crate::abi::consts::SIFT_PROJ_LAYOUT_MAX;
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 use crate::c::sift_host_free;
 use crate::f2::manifest::mf::rt_parts::new_gen_inner;
-use crate::f2::storage::abi::base::{CGranuleDesc, CPartDesc};
+use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartDesc};
 use crate::f2::storage::abi::granule::{CExcReader, CGranuleView, CStrCell};
 use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, sift_r3_mcxt_current};
 use crate::f2::storage::build::du::{WriteDeletes, res_to_status, reset_mcxt};
@@ -53,8 +53,8 @@ use crate::f2::storage::abi::consts::{
 };
 #[repr(C)]
 #[derive(Debug)]
-pub(crate) struct SiftProjRead<'a> {
-    rel: &'a HostRel,
+pub(crate) struct SiftProjRead {
+    rel: *mut HostRel,
     pub part: *mut sift_pg_col::host::types::CSiftPart,
     pub dir: *mut CGranuleDesc,
     pub dv: *mut c_void,
@@ -128,8 +128,8 @@ impl ProjectionWrite {
             sift_rowbuf_sort(rows, spec);
             let mut moved = false;
             { sift_r3_rowbuf_cluster_ex(rows, spec, tier, None, ptr::null(), true, None, &mut moved) }?;
-            let mut col_in = [0u64; SIFT_PROJ_LAYOUT_MAX * 12];
-            let mut r = sift_rowbuf_rows(rows, col_in.as_mut_ptr().cast(), spec);
+            let mut col_in = vec![CColIn::default(); spec.ncols.max(0) as usize];
+            let mut r = sift_rowbuf_rows(rows, &mut col_in, spec)?;
             r.bulk_tail = true;
             part_rows_writer_append_impl(&mut *self.writer, &*(&raw const r).cast())?;
             Ok(())
@@ -284,13 +284,12 @@ impl ProjectionWrite {
     }
 }
 /* ---- `proj_ffi/mod.rs` scan hooks + `sift_proj_read_open` ---- */
-unsafe fn proj_read_open_inner<'a>(
-    rel: &'a HostRel,
-    d: &CPartDesc,
-    part_id: u32,
-) -> Result<*mut SiftProjRead<'a>, SiftError> {
+fn proj_read_rel(read: &SiftProjRead) -> Result<&HostRel, SiftError> {
+    unsafe { read.rel.as_ref() }.ok_or_else(|| SiftError::invariant("the projection reader has no relation"))
+}
+unsafe fn proj_read_open_inner(rel: &HostRel, d: &CPartDesc, part_id: u32) -> Result<*mut SiftProjRead, SiftError> {
     unsafe {
-        let read = scope_alloc(size_of::<SiftProjRead<'_>>(), true)?.cast::<SiftProjRead<'_>>();
+        let read = scope_alloc(size_of::<SiftProjRead>(), true)?.cast::<SiftProjRead>();
         let part = sift_r3_part_open_desc(rel, &*d, part_id)?.into_raw();
         let dir = { WriteDeletes::granule_directory(rel, part.cast()) }?;
         let mut dv: *mut c_void = ptr::null_mut();
@@ -306,7 +305,13 @@ unsafe fn proj_read_open_inner<'a>(
             })?;
             dv = dv_typed.cast();
         }
-        read.write(SiftProjRead { rel, part, dir, dv, marks: sift_pg_base::zero::FromZeros::new_zeroed() });
+        read.write(SiftProjRead {
+            rel: ptr::from_ref(rel).cast_mut(),
+            part,
+            dir,
+            dv,
+            marks: sift_pg_base::zero::FromZeros::new_zeroed(),
+        });
         Ok(read)
     }
 }
@@ -349,7 +354,7 @@ pub(crate) unsafe fn open_proj_cursor<'a>(
     }
 }
 pub(crate) unsafe fn sift_r3_proj_seek_try(
-    read: &mut SiftProjRead<'_>,
+    read: &mut SiftProjRead,
     ks: &sift_f2_wire::key_marks::enc::SiftKeySpec,
     plan: Option<&crate::storage::meta::key_plan::SiftKeyPlanC>,
 ) -> Result<Option<(Vec<[u32; 2]>, u32)>, SiftError> {
@@ -364,7 +369,7 @@ pub(crate) unsafe fn sift_r3_proj_seek_try(
             cr.access_result()?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cr.result.cast());
             let blob = sift_r3_part_read_section(
-                sift_pg_col::host::types::PartReader::borrow(&*read.rel, read.part)?,
+                sift_pg_col::host::types::PartReader::borrow(proj_read_rel(read)?, read.part)?,
                 SIFT_PROJ_SEC_KEY_MARKS,
             )?
             .map(|bytes| bytes.leak());
@@ -386,7 +391,7 @@ pub(crate) unsafe fn sift_r3_proj_seek_try(
     }
 }
 pub(crate) unsafe fn sift_r3_proj_open_granule_try(
-    read: &SiftProjRead<'_>,
+    read: &SiftProjRead,
     gcx: &sift_abi::HostMemCtx,
     io: &mut ProjIo,
     want: Option<&[bool]>,
@@ -400,7 +405,7 @@ pub(crate) unsafe fn sift_r3_proj_open_granule_try(
         let r = (|| -> Result<(), SiftError> {
             let rec = sift_f2d_alloc_huge(Some(gcx), gd.data_len as usize, false)?;
             io.rec = rec.cast();
-            let reader = sift_pg_col::host::types::PartReader::borrow(&*read.rel, read.part)?;
+            let reader = sift_pg_col::host::types::PartReader::borrow(proj_read_rel(read)?, read.part)?;
             let rec_slice = sift_pg_base::guard::opt_slice_mut(rec.cast(), gd.data_len as usize);
             sift_r3_part_read_granule_into(reader, g, want, gd, rec_slice)?;
             io.view = sift_rs_granule_open_part(reader, rec_slice, Some(gd))?;

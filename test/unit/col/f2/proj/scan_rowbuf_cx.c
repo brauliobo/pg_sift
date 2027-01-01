@@ -7,6 +7,8 @@
 
 #include "postgres.h"
 
+#include "utils/rel.h"
+
 #undef printf
 #undef fprintf
 #undef snprintf
@@ -33,6 +35,9 @@ struct SiftProjRead
 #define FEW_ROWS	3
 #define PROJ_WIN_FIRST	64
 #define WIN_ROWS	(PROJ_WIN_FIRST + 2)
+
+static FormData_pg_class fake_class;
+static RelationData fake_rel = {.rd_rel = &fake_class};
 
 static MemoryContext granule_cx;
 static MemoryContext made_in;
@@ -101,6 +106,7 @@ read_from(const char *what, bool progressive, int nrows, int nbufs)
 	part.secdir = &sec;
 	part.inline_payload = gbuf.data;
 	part.inline_len = gbuf.len;
+	read.rel = &fake_rel;
 	read.part = &part;
 	read.dir = &gd;
 

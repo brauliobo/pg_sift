@@ -561,8 +561,8 @@ pub(crate) unsafe fn part_baseline_inner(
         for g in 0..ng {
             *rows.add(g as usize) = dir[g as usize].nrows as u16;
         }
-        let mut hz = [0u8; 552];
-        pp_dvd_horizon_open(hz.as_mut_ptr().cast())?;
+        let mut hz: sift_pg_f2_storage::storage::l0::delvec::CDvHorizon = sift_pg_base::zero::FromZeros::new_zeroed();
+        pp_dvd_horizon_open(&mut hz)?;
         let mut why = ptr::null();
         let mut dv_out: *mut c_void = ptr::null_mut();
         sift_r3_dvd_deserialize(SiftR3DvdDeserializeArgs {
@@ -571,10 +571,16 @@ pub(crate) unsafe fn part_baseline_inner(
             part_gen: rr.link.src_gen,
             dv_gen: hdr.dv_gen,
             granule_rows: rows,
-            ops: hz.as_ptr().cast(),
+            ops: &hz.ops,
             why: &mut why,
             out: ptr::addr_of_mut!(dv_out).cast(),
         })?;
+        if !why.is_null() {
+            let reason = sift_pg_base::guard::opt_cstr(why).unwrap_or("damaged");
+            return Err(sift_pg_f2_storage::storage::common::corrupt_err(format!(
+                "The baseline deletion vector is damaged: {reason}."
+            )));
+        }
         Ok(NonNull::new(dv_out.cast()))
     }
 }

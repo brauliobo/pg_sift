@@ -12,7 +12,6 @@ use crate::f2::storage::compact::digest::{sift_col_digest_cols, sift_col_lineage
 use crate::f2::storage::compact::hybrid::ops::{sift_rs_hyb_classify_xids, sift_rs_hyb_encode_zones_and_strides};
 use crate::f2::storage::granule::core::{sift_colin_slice, sift_xid_to_fxid};
 use crate::f2::storage::granule::part::sift_exc_classify_col;
-use crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows;
 use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_tuple};
 use crate::f2::storage::preagg::v2_add::sift_preagg_v2_finish;
 use crate::f2::storage::root::trampolines::sift_skip_build;
@@ -92,7 +91,8 @@ pub unsafe fn sift_hybrid_encode_slice(
         let cols = pg_alloc(None, nc_u * size_of::<CColIn>(), false).cast::<CColIn>();
         let gcols = pg_alloc(None, nc_u * size_of::<CColIn>(), false).cast::<CColIn>();
         let mut rows: CSiftRows = FromZeros::new_zeroed();
-        let r_tmp = sift_rowbuf_rows(&*ptr::from_ref(rb).cast(), cols, core::ptr::from_ref(h.spec).cast());
+        let r_tmp =
+            crate::f2::storage::l0::rowbuf::api::sift_rowbuf_rows(ptr::from_mut(rb), cols, core::ptr::from_ref(h.spec));
         sift_pg_base::guard::copy_opt(
             (&raw const r_tmp).cast::<u8>(),
             (&raw mut rows).cast::<u8>(),

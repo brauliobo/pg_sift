@@ -22,8 +22,8 @@ use crate::f2::storage::compact::sink::CompactRowFilter;
 use crate::f2::storage::compact::walk::sift_compact_filter_row;
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::l0::rowbuf::api::{sift_rowbuf_cluster_compact, sift_rowbuf_copy_row};
+use crate::f2::storage::l0::rowbuf::buf_granule::RowBufGuard;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_add_granule_ex;
-use crate::f2::storage::l0::rowbuf::buf_granule::{RowBufGuard, sift_rowbuf_rows};
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if;
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::f2::storage::root::pg_prims::{pace_pay, vac_delay_point};
@@ -283,7 +283,11 @@ unsafe fn interleave_side<'a>(
             };
             let mut rows: CSiftRows = FromZeros::new_zeroed();
             if let Some(rb) = rb.as_deref_mut().filter(|_| rn > 0) {
-                let r_tmp = sift_rowbuf_rows(&*ptr::from_ref(rb).cast(), cols, core::ptr::from_ref(hx.spec).cast());
+                let r_tmp = crate::f2::storage::l0::rowbuf::api::sift_rowbuf_rows(
+                    ptr::from_mut(rb),
+                    cols,
+                    core::ptr::from_ref(hx.spec),
+                );
                 sift_pg_base::guard::copy_opt(
                     (&raw const r_tmp).cast::<u8>(),
                     (&raw mut rows).cast::<u8>(),

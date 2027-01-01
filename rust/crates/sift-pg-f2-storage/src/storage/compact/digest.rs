@@ -136,14 +136,8 @@ pub unsafe fn sift_col_digest_rowbuf(
         return Ok(None);
     }
     let mut cols = vec![CColIn::default(); rb.ncols as usize];
-    unsafe {
-        crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows(
-            &*core::ptr::from_ref(rb).cast(),
-            cols.as_mut_ptr(),
-            core::ptr::from_ref(spec).cast(),
-        );
-        sift_col_digest_cols(rel, &cols, rb.n)
-    }
+    crate::f2::storage::l0::rowbuf::buf_granule::sift_rowbuf_rows(rb, &mut cols, spec)?;
+    unsafe { sift_col_digest_cols(rel, &cols, rb.n) }
 }
 pub unsafe fn sift_hybrid_match_col_lineage(
     hxr: &CSiftHybridCtx<'_>,
