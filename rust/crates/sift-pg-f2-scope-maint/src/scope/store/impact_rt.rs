@@ -15,7 +15,7 @@ pub(crate) use crate::scope::store::pg::{
 };
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::refresh::rt::sift_f2b_hook_diff_parts_run;
-use crate::shared::CSiftPartitionEntry;
+use crate::scope::store::types::CManifestRead;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -27,13 +27,6 @@ use std::collections::HashSet;
 use crate::f2::consts::SIFT_SMETA_L2_ONLY;
 use crate::f2::scope::common::{SIFT_DERIVED_READY, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS};
 use sift_pg_table::types::CSiftPlanSnapshot as PlanSnapshotPrefixC;
-#[repr(C)]
-struct ManifestReadC {
-    entries: *const CSiftPartitionEntry,
-    n: i32,
-    pad: u32,
-    version: u64,
-}
 #[inline]
 fn part_at_watermark(pd: &CSiftPartDesc, meta_flags: u32) -> bool {
     (meta_flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2
@@ -61,10 +54,15 @@ unsafe fn plan_base_impact(
         }
         sift_pg_plan_ensure_inputs(base.cast(), &mut plan_ptr)?;
         let plan = &*plan_ptr.cast::<PlanSnapshotPrefixC>();
-        let mr =
-            ManifestReadC { entries: plan.partitions, n: plan.npartitions, pad: 0, version: plan.manifest_version };
+        let mr = CManifestRead {
+            entries: plan.partitions,
+            n: plan.npartitions,
+            _pad: 0,
+            version: plan.manifest_version,
+            _rest: 0,
+        };
         let mut diff = CSiftF2PartDiff::default();
-        sift_f2b_hook_diff_parts_run(base.cast(), core::ptr::from_ref(meta), (&raw const mr).cast(), true, &mut diff)?;
+        sift_f2b_hook_diff_parts_run(base.cast(), meta, &mr, true, &mut diff)?;
         let (mut have_handoff, mut extra_gens, mut nextra) = (false, ptr::null_mut(), 0u32);
         if diff.nretired > 0 {
             let st = sift_pg_cur_lineage_handoff_extra(
