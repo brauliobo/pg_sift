@@ -361,20 +361,21 @@ pub fn keyed_query(
     Ok(q)
 }
 pub fn dimension_rel(
-    root: *mut sift_abi::HostPlannerInfo,
-    lateral: *const PgNode,
+    root: super::key_rels::Root<'_>,
+    lateral: super::key_rels::Rel<'_>,
     relid: u32,
-    sub: *mut PgNode,
+    sub: super::key_rels::Root<'_>,
     t: &Ties<'_>,
-    attrs: *const PgNode,
+    attrs: sift_pg_base::pg::borrow::PgSet<'_>,
     map: Option<&[u32]>,
     out: &mut CSiftAggLateralDim,
     fl_low: i32,
 ) -> Result<*mut PgNode, SiftError> {
-    if needed_column(attrs, 0, fl_low)? {
+    if needed_column(attrs.as_ptr().cast(), 0, fl_low)? {
         return Ok(ptr::null_mut());
     }
-    let ptl = u64_ptr::<c_void>(native::make_raw(11, sub, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[2]);
+    let ptl =
+        u64_ptr::<c_void>(native::make_raw(11, sub.as_ptr(), 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[2]);
     let mut nvis = 0i32;
     for item in crate::plan::host::client::list_ptrs(ptl.cast()) {
         if (pg_fields::target_info((item) as *const _) & 1) == 0 {
@@ -384,8 +385,8 @@ pub fn dimension_rel(
     let target = planner::empty_target()?;
     // SAFETY: every column is a new node.
     let add_column = |column| planner::add_to_target(target, unsafe { planner::live(column)? });
-    let lexprs = u64_ptr::<c_void>(native::rel_paths_raw(lateral as *mut _)?[1]);
-    for n in crate::plan::host::client::list_ptrs(lexprs.cast()) {
+    for expr in lateral.reltarget().into_iter().flat_map(|target| target.exprs().iter().flatten()) {
+        let n = expr.as_ptr().cast();
         if node_tag(n) != TAG_VAR || ((pg_fields::var_info(n.cast()) >> 16) & 0xffff) as i16 <= 0 {
             return Ok(ptr::null_mut());
         }
@@ -425,11 +426,10 @@ pub fn dimension_rel(
             }
         }
     }
-    // SAFETY: `root` is a live `PlannerInfo`.
-    let dim = crate::ile::pg::make_subquery_dim_rel(unsafe { planner::live(root)? }, lateral, relid, target, sub)?;
-    let lbr = u64_ptr::<c_void>(native::rel_info_raw(lateral as *mut _)?[6]);
+    let dim = crate::ile::pg::make_subquery_dim_rel(root, lateral.as_ptr().cast(), relid, target, sub.as_ptr().cast())?;
     let mut qok = true;
-    for ri in crate::plan::host::client::list_ptrs(lbr.cast()) {
+    for restriction in lateral.baserestrictinfo().of::<sift_pg_sys::pg::RestrictInfo>() {
+        let ri = restriction.as_ptr().cast::<PgNode>();
         let c = if let Some(map) = map {
             let cl = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
             let (rem, ok) = remap_columns_impl(cl.cast(), map)?;
@@ -442,7 +442,8 @@ pub fn dimension_rel(
     }
     Ok(if qok { dim } else { ptr::null_mut() })
 }
-pub fn attach_dim_path(dim: *mut PgNode, subpath: *mut PgNode) -> Result<(), SiftError> {
+pub fn attach_dim_path(dim: *mut PgNode, subpath: PgRef<'_, sift_pg_sys::pg::Path>) -> Result<(), SiftError> {
+    let subpath = subpath.as_ptr().cast::<PgNode>();
     let spw = native::path_facts_raw(subpath)?;
     let g = pg_globals()?;
     let tot = f64::from_bits(spw[4]) + g.cpu_tuple_cost * f64::from_bits(spw[5]);

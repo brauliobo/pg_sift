@@ -1,11 +1,11 @@
 mod side;
 use super::exists_raise::keyed_dim_may_raise;
-use super::key_rels::{Expr, KeyShape, Rel, Root, key_rels, key_rows, key_ties, keys_query, raw_root};
+use super::key_rels::{Expr, KeyShape, Rel, Root, key_rels, key_rows, key_ties, keys_query};
 use super::keys_src::{CSiftAggKey, unique_index_on};
 use super::lat_keys::{gated_probe_impl, keys_order, outer_cols_impl, outer_cols_match};
 use super::lat_memo::{
-    CSiftAggLatLevels, lat_levels_of_impl, lat_levels_query, lat_lift_columns_impl, lateral_memo_find_dim_impl,
-    lateral_memo_plan_keyed_impl, lateral_memo_put_dim_impl,
+    CSiftAggLatLevels, DimPlan, lat_levels_of_impl, lat_levels_query, lat_lift_columns_impl,
+    lateral_memo_find_dim_impl, lateral_memo_plan_keyed_impl, lateral_memo_put_dim_impl,
 };
 use super::native;
 use super::safety::{agg_planned_dim_may_raise, node_may_raise_impl, planned_query_may_raise_impl, rte_has_rls_impl};
@@ -19,7 +19,6 @@ use crate::ile::pg::{
 };
 use crate::plan::abi::join::{CSiftAggJoinShape, CSiftAggLateralDim};
 use crate::plan::consts::FORWARD_SCAN;
-use crate::plan::dim::lateral_memo::CLatDimPlan;
 use crate::plan::expr::compile::pgexpr_plan_ok;
 use crate::plan::host::pg::bms_free;
 use crate::plan::join::pg::u64_p;
@@ -66,21 +65,10 @@ struct IleLatHost<'a> {
 }
 fn build_dim_rel(
     h: &IleLatHost<'_>,
-    sub: *mut PgNode,
+    sub: Root<'_>,
     out: &mut CSiftAggLateralDim,
 ) -> Result<*mut sift_abi::HostRelOptInfo, SiftError> {
-    Ok(dimension_rel(
-        raw_root(h.root),
-        h.lateral.as_ptr().cast(),
-        h.relid,
-        sub,
-        &h.t,
-        h.attrs.as_ptr().cast(),
-        h.map,
-        out,
-        h.fl_low,
-    )?
-    .cast())
+    Ok(dimension_rel(h.root, h.lateral, h.relid, sub, &h.t, h.attrs, h.map, out, h.fl_low)?.cast())
 }
 impl LatPlanHost for IleLatHost<'_> {
     fn precheck_and_shape(&mut self) -> Result<Option<LatShapeIn>, SiftError> {
@@ -451,96 +439,70 @@ impl LatPlanHost for IleLatHost<'_> {
             }
             lat_levels_query(dq, &mut r)?;
         }
-        let mut plan = CLatDimPlan::default();
-        let mut ok = false;
-        if !dq.is_null() && !r.up1 && !r.up2 && !r.deeper {
-            let ix_oid = if let Some(index) = ix {
-                native::index_info_raw(index.as_ptr().cast::<PgNode>())?[1] as u32
-            } else {
-                0
-            };
-            let mut sup = DimSup { sub, t: &self.t, ix, unique: strat == 2, fl_low: self.fl_low };
-            if let Some((hit_ok, hit_plan)) = lateral_memo_find_dim_impl(
-                raw_root(self.root),
-                dq,
-                ix_oid,
-                self.attrs.as_ptr().cast(),
-                unread,
-                strat == 1,
-                dim_sup_cb as *const () as *const PgNode,
-                (&raw mut sup).cast(),
-            )? {
-                ok = hit_ok;
-                if ok {
-                    plan = hit_plan;
-                }
-            } else {
-                let dqk = copy_object(dq)?;
-                #[cfg(feature = "testing")]
-                crate::plan::dim::lateral_memo::sift_agg_lateral_memo_note_dim_plan();
-                // SAFETY: the planner state, the new query and the entry it is named after are live.
-                let planned =
-                    unsafe { planner::plan_subquery(self.root, planner::live(dq)?, planner::entry_name(self.lrte)?)? };
-                plan.sub = planned.as_ptr().cast();
-                let cheap: *mut c_void =
-                    planner::final_path(planned, true)?.map_or(ptr::null_mut(), |path| path.as_ptr().cast());
-                if ix.is_none() {
-                    plan.subpath = cheap;
-                } else {
-                    let brel = native::make_raw(11, plan.sub, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[5];
-                    let bplist = u64_ptr::<c_void>(native::rel_facts_raw(brel)?[2]);
-                    let nk = self.t.keys.len();
-                    let cheap_rows = f64::from_bits(native::path_facts_raw(cheap)?[5]);
-                    let f_ut = native::make_raw(11, plan.sub, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[4];
-                    for p in crate::plan::host::client::list_ptrs(bplist.cast()) {
-                        let sp = scan_of(p)?;
-                        if node_tag(sp) != TAG_INDEX_PATH {
-                            continue;
-                        }
-                        let spw = native::path_info_raw(sp as *mut _)?;
-                        let sp_oid = native::index_info_raw((spw[2]) as *mut _)?[1] as u32;
-                        let p_has_param = (native::path_facts_raw(p)?[0] & 1) != 0;
-                        let pks = u64_ptr::<c_void>(native::path_info_raw(p as *mut _)?[3]);
-                        if sp_oid == ix_oid
-                            && !p_has_param
-                            && spw[7] == FORWARD_SCAN
-                            && list_len(pks.cast_const().cast()) as usize >= nk
-                        {
-                            // SAFETY: the planner state of the subquery keeps its paths and its target.
-                            plan.subpath = unsafe {
-                                let target = planner::live(crate::pg::node_ptr(f_ut))?;
-                                planner::distinct_projection(planned, planner::live(p)?, nk, cheap_rows, target)?
-                            }
-                            .cast();
-                            break;
-                        }
+        if dq.is_null() || r.up1 || r.up2 || r.deeper {
+            return Ok(false);
+        }
+        // SAFETY: the dimension builder returned a query in the current planner context.
+        let dq: PgRef<'_, sys::Query> = unsafe { planner::live(dq)? };
+        let ix_oid =
+            if let Some(index) = ix { native::index_info_raw(index.as_ptr().cast::<PgNode>())?[1] as u32 } else { 0 };
+        let mut sup = DimSup { sub, t: &self.t, ix, unique: strat == 2, fl_low: self.fl_low };
+        let plan = if let Some(hit) =
+            lateral_memo_find_dim_impl(self.root, dq, ix_oid, self.attrs, unread, strat == 1, &mut sup)?
+        {
+            hit
+        } else {
+            // SAFETY: copyObject preserves the query type and allocates in this context.
+            let dqk = unsafe { planner::live(copy_object(dq.as_ptr().cast())?)? };
+            #[cfg(feature = "testing")]
+            crate::plan::dim::lateral_memo::sift_agg_lateral_memo_note_dim_plan();
+            let planned = planner::plan_subquery(self.root, dq, planner::entry_name(self.lrte))?;
+            let cheap = planner::final_path(planned, true)?;
+            let mut plan = DimPlan { sub: planned, subpath: cheap };
+            if ix.is_some() {
+                plan.subpath = None;
+                let nk = self.t.keys.len();
+                let cheap_rows =
+                    f64::from_bits(native::path_facts_raw(cheap.map_or(ptr::null_mut(), |p| p.as_ptr()))?[5]);
+                let f_ut = native::make_raw(11, planned.as_ptr(), 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?[4];
+                for path in planned.rel(1).into_iter().flat_map(|rel| rel.pathlist().of::<sys::Path>()) {
+                    let p = path.as_ptr().cast::<PgNode>();
+                    let sp = scan_of(p)?;
+                    if node_tag(sp) != TAG_INDEX_PATH {
+                        continue;
+                    }
+                    let spw = native::path_info_raw(sp as *mut _)?;
+                    let sp_oid = native::index_info_raw((spw[2]) as *mut _)?[1] as u32;
+                    let p_has_param = (native::path_facts_raw(p)?[0] & 1) != 0;
+                    let pks = u64_ptr::<c_void>(native::path_info_raw(p as *mut _)?[3]);
+                    if sp_oid == ix_oid
+                        && !p_has_param
+                        && spw[7] == FORWARD_SCAN
+                        && list_len(pks.cast_const().cast()) as usize >= nk
+                    {
+                        // SAFETY: the planner state of the subquery keeps its paths and its target.
+                        plan.subpath = unsafe {
+                            let target = planner::live(crate::pg::node_ptr(f_ut))?;
+                            PgRef::from_raw(planner::distinct_projection(planned, path, nk, cheap_rows, target)?)
+                        };
+                        break;
                     }
                 }
-                ok = !plan.subpath.is_null();
-                lateral_memo_put_dim_impl(
-                    raw_root(self.root),
-                    dqk,
-                    ix_oid,
-                    self.attrs.as_ptr().cast(),
-                    unread,
-                    strat == 1,
-                    ok,
-                    &plan,
-                )?;
             }
+            lateral_memo_put_dim_impl(self.root, dqk, ix_oid, self.attrs, unread, strat == 1, &plan)?;
+            plan
+        };
+        let Some(path) = plan.subpath else { return Ok(false) };
+        let mut ld = self.dims[0];
+        ld.ranked = strat == 1;
+        ld.gates = self.t.gates.as_ptr().cast();
+        ld.rel = build_dim_rel(self, plan.sub, &mut ld)?;
+        self.dims[0] = ld;
+        if ld.rel.is_null() {
+            return Ok(false);
         }
-        if ok {
-            let mut ld = self.dims[0];
-            ld.ranked = strat == 1;
-            ld.gates = self.t.gates.as_ptr().cast();
-            ld.rel = build_dim_rel(self, plan.sub.cast(), &mut ld)?;
-            self.dims[0] = ld;
-            ok = !ld.rel.is_null();
-            if ok {
-                attach_dim_path(ld.rel.cast(), plan.subpath.cast())?;
-            }
-        }
-        Ok(ok)
+        attach_dim_path(ld.rel.cast(), path)?;
+        Ok(true)
     }
     fn dim_rel_ok(&mut self, keyed: bool) -> Result<bool, SiftError> {
         let rel = self.used_dim(keyed).rel;
@@ -609,29 +571,22 @@ impl LatPlanHost for IleLatHost<'_> {
         }
         let kq = keyed_query(self.attrs.as_ptr().cast(), query, keys.as_ptr().cast(), &self.t, columns, self.fl_low)?;
         let mut sup = KeyedSup { sub: subq, map: self.map, keys, t: &self.t, cols: columns, fl_low: self.fl_low };
-        let Some(kp) = lateral_memo_plan_keyed_impl(
-            raw_root(self.root),
-            kq,
-            keys.as_ptr().cast(),
-            self.attrs.as_ptr().cast(),
-            self.lrte.as_ptr().cast(),
-            keyed_sup_cb as *const () as *const PgNode,
-            (&raw mut sup).cast(),
-        )?
-        else {
+        // SAFETY: keyed_query builds a fresh Query in the current context.
+        let kq = unsafe { planner::live(kq)? };
+        let Some(kp) = lateral_memo_plan_keyed_impl(self.root, kq, self.attrs, self.lrte, &mut sup)? else {
             return Ok(None);
         };
         let mut kld = self.dims[1];
-        kld.rel = build_dim_rel(self, kp.planned.cast(), &mut kld)?;
+        kld.rel = build_dim_rel(self, kp.planned, &mut kld)?;
         self.dims[1] = kld;
         if kld.rel.is_null() {
             return Ok(None);
         }
-        attach_dim_path(kld.rel.cast(), kp.final_path.cast())?;
+        attach_dim_path(kld.rel.cast(), kp.final_path)?;
         let krows = key_rows(root, &among, columns)?;
         self.krels = among;
-        let orows = f64::from_bits(native::path_facts_raw(kp.outerjoinpath)?[5]);
-        let dcost = export_dim_cost(self.root.as_ptr().cast(), kp.outerjoinpath.cast(), self.sh.fact.cast())?;
+        let orows = f64::from_bits(native::path_facts_raw(kp.outerjoinpath.as_ptr())?[5]);
+        let dcost = export_dim_cost(self.root.as_ptr().cast(), kp.outerjoinpath.as_ptr().cast(), self.sh.fact.cast())?;
         let g = pg_globals()?;
         Ok(Some((krows, orows, dcost, kp.run_cost, g.cpu_tuple_cost)))
     }

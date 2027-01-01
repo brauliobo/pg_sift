@@ -1,4 +1,6 @@
+use super::key_rels::Root;
 use super::lat_keys::subquery_rte_impl;
+use super::lat_plan::{DimSup, KeyedSup, dim_sup_cb, keyed_sup_cb};
 use super::native;
 use crate::abi::consts::{RTE_CTE, RTE_FUNCTION, RTE_SUBQUERY};
 use crate::hooks::{pg_children_iter, pg_fields};
@@ -10,7 +12,7 @@ use crate::ile::pg::{
 };
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
 use crate::plan::bridge::ast_helpers::make_query_impl;
-use crate::plan::dim::lateral_memo::{CLatDimPlan, CLatKeyedPlan, lat_memo_with_reg, sift_rs_lat_memo_gone};
+use crate::plan::dim::lateral_memo::{lat_memo_with_reg, sift_rs_lat_memo_gone};
 use crate::plan::host::client::{fd_get, fd_set, fd_set_ptr};
 use crate::plan::host::fields::{
     FD_FUNCEXPR_LOCATION, FD_QUERY_JOINTREE, FD_QUERY_LIMITOFFSET, FD_QUERY_RTABLE, FD_QUERY_RTEPERMINFOS,
@@ -22,14 +24,14 @@ use crate::plan::pb::read_plan::export_probe_run_cost;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::pg::INT8OID;
-use sift_abi::{HostPlannerInfo, PgList, PgNode};
+use sift_abi::{PgList, PgNode};
 use sift_agg_vexpr::ast::PgPtr;
 use sift_agg_vexpr::lateral_memo::{
     LatKeyedPlanSnap, LateralMemoHost, SIFT_DEFERRED_LOC_BASE, memo_find_dim, memo_plan_keyed, memo_put_dim,
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::{McxtOps, McxtRef, guard, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
@@ -388,98 +390,117 @@ impl LateralMemoHost for IleMemoBridge {
         Ok(u64_p(copy_object(u64_ptr(node))?))
     }
 }
-pub fn lateral_memo_find_dim_impl(
-    root: *mut HostPlannerInfo,
-    dq: *const PgNode,
+pub(super) struct DimPlan<'a> {
+    pub sub: Root<'a>,
+    pub subpath: Option<PgRef<'a, sys::Path>>,
+}
+pub(super) struct KeyedPlan<'a> {
+    pub planned: Root<'a>,
+    pub final_path: PgRef<'a, sys::Path>,
+    pub outerjoinpath: PgRef<'a, sys::Path>,
+    pub run_cost: f64,
+}
+pub(super) fn lateral_memo_find_dim_impl<'a>(
+    root: Root<'a>,
+    dq: PgRef<'_, sys::Query>,
     ix_oid: u32,
-    attrs: *const PgNode,
+    attrs: PgSet<'_>,
     unread: bool,
     ranked: bool,
-    build_sup: *const PgNode,
-    sup_arg: *mut PgNode,
-) -> Result<Option<(bool, CLatDimPlan)>, SiftError> {
+    sup: &mut DimSup<'_>,
+) -> Result<Option<DimPlan<'a>>, SiftError> {
     let mut h = IleMemoBridge(PgAstBridge);
     let res = lat_memo_with_reg(|reg| {
         memo_find_dim(
             sift_agg_vexpr::lateral_memo::MemoFindDimArgs {
                 reg,
-                root: u64_p(root),
-                dq: u64_p(dq),
+                root: u64_p(root.as_ptr()),
+                dq: u64_p(dq.as_ptr()),
                 ix_oid,
-                attrs: u64_p(attrs),
+                attrs: u64_p(attrs.as_ptr()),
                 unread,
                 ranked,
-                build_sup: u64_p(build_sup),
-                sup_arg: u64_p(sup_arg),
+                build_sup: u64_p(dim_sup_cb as *const ()),
+                sup_arg: u64_p(ptr::from_mut(sup)),
             },
             &mut h,
         )
     })?;
-    Ok(res.map(|(ok, plan)| (ok, CLatDimPlan { sub: u64_ptr(plan.sub), subpath: u64_ptr(plan.subpath) })))
+    let Some((ok, snap)) = res else { return Ok(None) };
+    // SAFETY: this global's reset callback evicts its subplans before their context is freed.
+    unsafe {
+        Ok(Some(DimPlan {
+            sub: planner::live(crate::pg::node_ptr(snap.sub))?,
+            subpath: if ok { Some(planner::live(crate::pg::node_ptr(snap.subpath))?) } else { None },
+        }))
+    }
 }
-pub fn lateral_memo_put_dim_impl(
-    root: *mut HostPlannerInfo,
-    dq: *const PgNode,
+pub(super) fn lateral_memo_put_dim_impl<'a>(
+    root: Root<'a>,
+    dq: PgRef<'_, sys::Query>,
     ix_oid: u32,
-    attrs: *const PgNode,
+    attrs: PgSet<'_>,
     unread: bool,
     ranked: bool,
-    ok: bool,
-    plan: &CLatDimPlan,
+    plan: &DimPlan<'a>,
 ) -> Result<(), SiftError> {
     let mut h = IleMemoBridge(PgAstBridge);
-    let snap = {
-        let p = plan;
-        sift_agg_vexpr::lateral_memo::LatDimPlanSnap { sub: u64_p(p.sub), subpath: u64_p(p.subpath) }
+    let snap = sift_agg_vexpr::lateral_memo::LatDimPlanSnap {
+        sub: u64_p(plan.sub.as_ptr()),
+        subpath: plan.subpath.map_or(0, |p| u64_p(p.as_ptr())),
     };
     lat_memo_with_reg(|reg| {
         memo_put_dim(
             sift_agg_vexpr::lateral_memo::MemoPutDimArgs {
                 reg,
-                root: u64_p(root),
-                dq: u64_p(dq),
+                root: u64_p(root.as_ptr()),
+                dq: u64_p(dq.as_ptr()),
                 ix_oid,
-                attrs: u64_p(attrs),
+                attrs: u64_p(attrs.as_ptr()),
                 unread,
                 ranked,
-                ok,
+                ok: plan.subpath.is_some(),
                 plan: snap,
             },
             &mut h,
         )
     })
 }
-pub fn lateral_memo_plan_keyed_impl(
-    root: *mut HostPlannerInfo,
-    kq: *mut PgNode,
-    keys: *const PgNode,
-    attrs: *const PgNode,
-    entry: *const PgNode,
-    build_sup: *const PgNode,
-    sup_arg: *mut PgNode,
-) -> Result<Option<CLatKeyedPlan>, SiftError> {
+pub(super) fn lateral_memo_plan_keyed_impl<'a>(
+    root: Root<'a>,
+    kq: PgRef<'_, sys::Query>,
+    attrs: PgSet<'_>,
+    entry: PgRef<'_, sys::RangeTblEntry>,
+    sup: &mut KeyedSup<'_>,
+) -> Result<Option<KeyedPlan<'a>>, SiftError> {
     let mut h = IleMemoBridge(PgAstBridge);
     let (ok, p) = lat_memo_with_reg(|reg| {
         memo_plan_keyed(
             sift_agg_vexpr::lateral_memo::MemoPlanKeyedArgs {
                 reg,
-                root: u64_p(root),
-                kq: u64_p(kq),
-                keys: u64_p(keys),
-                attrs: u64_p(attrs),
-                entry: u64_p(entry),
-                build_sup: u64_p(build_sup),
-                sup_arg: u64_p(sup_arg),
+                root: u64_p(root.as_ptr()),
+                kq: u64_p(kq.as_ptr()),
+                keys: u64_p(sup.keys.as_ptr()),
+                attrs: u64_p(attrs.as_ptr()),
+                entry: u64_p(entry.as_ptr()),
+                build_sup: u64_p(keyed_sup_cb as *const ()),
+                sup_arg: u64_p(ptr::from_mut(sup)),
             },
             &mut h,
         )
     })?;
-    Ok(ok.then(|| CLatKeyedPlan {
-        planned: u64_ptr(p.planned),
-        final_path: u64_ptr(p.final_path),
-        outerjoinpath: u64_ptr(p.outerjoinpath),
-        run_cost: p.run_cost,
-    }))
+    if !ok {
+        return Ok(None);
+    }
+    // SAFETY: a successful entry holds the final path and its nested loop's outer path in this planner.
+    unsafe {
+        Ok(Some(KeyedPlan {
+            planned: planner::live(crate::pg::node_ptr(p.planned))?,
+            final_path: planner::live(crate::pg::node_ptr(p.final_path))?,
+            outerjoinpath: planner::live(crate::pg::node_ptr(p.outerjoinpath))?,
+            run_cost: p.run_cost,
+        }))
+    }
 }
 /* ---- 2. exists_rel (`sift_agg_exists_plain_rel_dim`) ---- */
 fn outer_join_tree(out_from: *mut PgList, out_quals: *mut PgList) -> Result<*mut PgNode, SiftError> {

@@ -216,9 +216,9 @@ fn is_value_text(p: &CAggPlan, n: *const PgNode) -> Result<bool, SiftError> {
 fn is_typeof_number(
     p: &CAggPlan,
     case: &crate::plan::unnest::host::SiftUnPgNode,
-    test: NodeOpt<'_>,
+    test: *const PgNode,
 ) -> Result<bool, SiftError> {
-    let op = node_inspect(test.as_ptr().cast())?;
+    let op = node_inspect(test.cast())?;
     if op.tag != TAG_OPEXPR || get_opcode(op.u32s[0])? != F_TEXTEQ || list_len(op.ptrs[0].cast())? != 2 {
         return Ok(false);
     }
@@ -258,7 +258,7 @@ fn is_number_guard(p: &CAggPlan, e: NodeOpt<'_>) -> Result<bool, SiftError> {
     Ok(cast.tag == TAG_FUNCEXPR
         && cast.u32s[0] == F_FLOAT8_JSONB
         && is_value_var(p, list_first(cast.ptrs[0].cast())?.cast(), JSONBOID)?
-        && is_typeof_number(p, &c, unsafe { PgRef::from_raw(w.ptrs[0].cast()) })?)
+        && is_typeof_number(p, &c, w.ptrs[0].cast())?)
 }
 fn value_read(p: &CAggPlan, el: &CSiftAggXElem, e: NodeOpt<'_>) -> Result<u32, SiftError> {
     let en = node_inspect(e.as_ptr().cast())?;

@@ -3,20 +3,6 @@ use sift_agg_vexpr::lateral_memo::LateralMemoRegistry;
 sift_pg_base::pg_backend_local! {
     static LAT_MEMO: LateralMemoRegistry = LateralMemoRegistry::new();
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CLatDimPlan {
-    pub sub: *mut c_void,
-    pub subpath: *mut c_void,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CLatKeyedPlan {
-    pub planned: *mut c_void,
-    pub final_path: *mut c_void,
-    pub outerjoinpath: *mut c_void,
-    pub run_cost: f64,
-}
 pub fn lat_memo_with_reg<R>(f: impl FnOnce(&LateralMemoRegistry) -> R) -> R {
     LAT_MEMO.with(f)
 }
