@@ -86,28 +86,48 @@ sift_cm_root_tuples(void *p0, uint64 blk, void *p1, SiftErrBuf *eb)
 															   heap_get_root_tuples(BufferGetPage(buf), p1),
 															   UnlockReleaseBuffer(buf));
 }
-SiftStatus sift_r3_pred_handed_sel_try(void *root, void *p1, bool infix, double *out_sel, SiftErrBuf *err) { CF_TRY(err, const IndexPath *path = p1;
+static int
+handed_pattern(const char *pat, bool infix, char **hpat)
+{
+	int kind;
+	SIFT_RS_CALL(NULL, sift_rs_col_like_handed_pattern(pat, (int) strlen(pat), infix, hpat, &kind, &_sift_eb));
+	return kind;
+}
+static double
+pred_handed_sel(PlannerInfo *root, const IndexPath *path, bool infix)
+{
 	List *quals = NIL;
 	foreach_node(IndexClause, ic, path->indexclauses)
-	foreach_node(RestrictInfo, ri, ic->indexquals) {
-	const OpExpr *oe = (const OpExpr *) ri->clause;
-	Expr *handed = NULL;
-	if (IsA(oe, OpExpr) && list_length(oe->args) == 2 && IsA(lsecond(oe->args), Const) && !((const Const *) lsecond(oe->args))->constisnull && get_op_opfamily_strategy(oe->opno, path->indexinfo->opfamily[ic->indexcol]) == COL_STRAT_LIKE) {
-	const Const *cn = lsecond(oe->args);
-	const char *pat = TextDatumGetCString(cn->constvalue);
-	char *hpat = NULL;
-	int kind = 0;
-	SIFT_RS_CALL(NULL, sift_rs_col_like_handed_pattern(pat, (int) strlen(pat), infix, &hpat, &kind, &_sift_eb));
-	if (kind == 1)
-	handed = make_opclause(oe->opno, oe->opresulttype, false, linitial(oe->args), (Expr *) makeConst(cn->consttype, cn->consttypmod, cn->constcollid, -1, CStringGetTextDatum(hpat), false, false), oe->opcollid, oe->inputcollid);
-	else if (kind == 2) {
-	NullTest *nt = makeNode(NullTest);
-	(nt->arg = linitial(oe->args)), (nt->nulltesttype = IS_NOT_NULL), (nt->location = -1), (handed = (Expr *) nt);
-	}
-	}
-	quals = lappend(quals, handed ? (Node *) handed : (Node *) ri);
-	}
-	*out_sel = quals == NIL ? 1.0 : clauselist_selectivity(root, quals, path->indexinfo->rel->relid, JOIN_INNER, NULL));
+		foreach_node(RestrictInfo, ri, ic->indexquals) {
+			const OpExpr *oe = (const OpExpr *) ri->clause;
+			Expr *handed = NULL;
+			if (IsA(oe, OpExpr) && list_length(oe->args) == 2 && IsA(lsecond(oe->args), Const) &&
+				!((const Const *) lsecond(oe->args))->constisnull &&
+				get_op_opfamily_strategy(oe->opno, path->indexinfo->opfamily[ic->indexcol]) == COL_STRAT_LIKE) {
+				const Const *cn = lsecond(oe->args);
+				const char *pat = TextDatumGetCString(cn->constvalue);
+				char *hpat = NULL;
+				int kind = handed_pattern(pat, infix, &hpat);
+				if (kind == 1)
+					handed = make_opclause(oe->opno, oe->opresulttype, false, linitial(oe->args),
+										   (Expr *) makeConst(cn->consttype, cn->consttypmod, cn->constcollid, -1,
+															  CStringGetTextDatum(hpat), false, false),
+										   oe->opcollid, oe->inputcollid);
+				else if (kind == 2) {
+					NullTest *nt = makeNode(NullTest);
+					nt->arg = linitial(oe->args);
+					nt->nulltesttype = IS_NOT_NULL;
+					nt->location = -1;
+					handed = (Expr *) nt;
+				}
+			}
+			quals = lappend(quals, handed ? (Node *) handed : (Node *) ri);
+		}
+	return quals == NIL ? 1.0 : clauselist_selectivity(root, quals, path->indexinfo->rel->relid, JOIN_INNER, NULL);
+}
+SiftStatus sift_r3_pred_handed_sel_try(void *root, void *p1, bool infix, double *out_sel, SiftErrBuf *err)
+{
+	CF_TRY(err, *out_sel = pred_handed_sel(root, p1, infix));
 }
 SiftStatus sift_cm_sql_callback(bool b2, uint64 relid, uint64 u1, int64 sql_fn, void *fcinfo, uint64 *result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, SiftErrCtx ctx;
