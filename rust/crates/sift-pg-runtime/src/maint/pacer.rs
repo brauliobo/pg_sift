@@ -92,8 +92,8 @@ fn telemetry() -> &'static PacerTelemetry {
                 loc.own = Some(b);
             }
             loc.tel = ptr_out;
-        });
-        &*ptr_out
+            &*ptr_out
+        })
     }
 }
 fn count_backends_matching(mut pred: impl FnMut(&CBackendActivity) -> bool) -> c_int {
