@@ -133,7 +133,9 @@ pub unsafe fn sift_rs_f2a_scope_member_pairmap(
     unsafe {
         *out = ptr::null_mut();
         if !m.pair_ckpt_v2.is_empty() {
-            return crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_pairmap(m.pair_ckpt_v2.get(), out);
+            *out = crate::cube::pair_ckpt::view::sift_rs_f2a_pck2_pairmap(m.pair_ckpt_v2.get())?
+                .map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
+            return Ok(());
         }
         let mut v = SiftRouteViewC::default();
         match ent_route_view_open_inner(m.member_keys.get(), &mut v) {
@@ -159,14 +161,15 @@ pub unsafe fn sift_rs_f2a_scope_member_pairmap(
                 }
             }
         }
-        sift_f2a_route_init_probe(
+        *out = sift_f2a_route_init_probe(
             &v,
             npairs,
             nsingle,
             (v.h.flags & SIFT_ENT_ROUTE_MULT) != 0,
             has_multi,
             first_multi,
-            out,
-        )
+        )?
+        .as_ptr();
+        Ok(())
     }
 }

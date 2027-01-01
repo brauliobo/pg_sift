@@ -26,32 +26,18 @@ pub unsafe fn sift_f2a_probe_member_at(
     Ok(())
 }
 #[inline]
-unsafe fn probe_dispatch_at<F: Copy, P: Copy, R>(
-    pr: &SiftScopePairProbeC,
-    getter: impl FnOnce(&SiftScopePairProbeC) -> Option<F>,
-    try_fast: unsafe fn(F, *mut u8, P) -> Option<R>,
-    call_slow: impl FnOnce(F, *mut u8, P) -> R,
-    pos: P,
-) -> Result<Option<R>, sift_host::SiftError> {
-    if let Some(f) = getter(pr) {
-        let v = if let Some(v) = unsafe { try_fast(f, pr.arg, pos) } {
-            v
-        } else {
-            unsafe { sift_pg_base::pg::pg_try_call(|| call_slow(f, pr.arg, pos)) }?
-        };
-        return Ok(Some(v));
-    }
-    Ok(None)
-}
-#[inline]
 pub unsafe fn sift_f2a_probe_ordinal_at(
     pr: &SiftScopePairProbeC,
     pos: u64,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    use super::super::probe_trampolines::try_call_infallible_ordinal_at as fast;
-    if let Some(value) = unsafe { probe_dispatch_at(pr, |p| p.ordinal_at, fast, |f, a, p| f(a, p), pos) }? {
-        *out = value;
+    if let Some(f) = pr.ordinal_at {
+        let call = || unsafe { f(pr.arg, pos) };
+        *out = if super::super::probe_trampolines::infallible_ordinal(f as usize) {
+            call()
+        } else {
+            unsafe { sift_pg_base::pg::pg_try_call(call)? }
+        };
     }
     Ok(())
 }
@@ -61,9 +47,13 @@ pub unsafe fn sift_f2a_probe_key_at(
     pos: u32,
     out: &mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    use super::super::probe_trampolines::try_call_infallible_key_at as fast;
-    if let Some(value) = unsafe { probe_dispatch_at(pr, |p| p.key_at, fast, |f, a, p| f(a, p), pos) }? {
-        *out = value;
+    if let Some(f) = pr.key_at {
+        let call = || unsafe { f(pr.arg, pos) };
+        *out = if super::super::probe_trampolines::infallible_key(f as usize) {
+            call()
+        } else {
+            unsafe { sift_pg_base::pg::pg_try_call(call)? }
+        };
     }
     Ok(())
 }

@@ -24,7 +24,7 @@ pub(crate) unsafe fn rs_ret<T>(f: impl FnOnce() -> Result<T, sift_host::SiftErro
     unsafe { out.unwrap_unchecked() }
 }
 #[inline]
-pub(super) unsafe fn rs_out<T: Copy>(init: T, f: impl FnOnce(*mut T) -> Result<(), sift_host::SiftError>) -> T {
+pub(super) unsafe fn rs_out<T: Copy>(init: T, f: impl FnOnce(&mut T) -> Result<(), sift_host::SiftError>) -> T {
     let mut out = init;
     unsafe { rs_void(|| f(&mut out)) };
     out

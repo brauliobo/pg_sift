@@ -257,21 +257,19 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_key_at(arg: &mut Pck2ProbeState<'_>,
     };
     p.keys[pos as usize]
 }
-pub(crate) unsafe fn sift_rs_f2a_pck2_probe_close(arg: *mut Pck2ProbeState<'_>) {
+pub(crate) unsafe fn sift_rs_f2a_pck2_probe_close(arg: core::ptr::NonNull<Pck2ProbeState<'_>>) {
     unsafe {
         sift_f2a_phase_visit_pck2(20);
-        if !arg.is_null() && !(&*arg).owner.is_null() {
-            sift_pg_base::pg::externs::sift_rs_owned_drop((&*arg).owner);
-        }
+        sift_pg_base::pg::externs::sift_rs_owned_drop(arg.as_ref().owner);
     }
 }
 pub unsafe fn sift_rs_f2a_pck2_pairmap(
     s: Section<'_>,
-    out: *mut *mut SiftScopePairMapC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Option<core::ptr::NonNull<SiftScopePairMapC>>, sift_host::SiftError> {
     unsafe {
-        let Some(h) = pck2_begin_open(s, 21, out)? else {
-            return Ok(());
+        sift_f2a_phase_visit_pck2(21);
+        let Some(h) = pck2_read_hdr_opt(s)? else {
+            return Ok(None);
         };
         let mut blk_mem_base = Vec::with_capacity((h.nblocks as usize) + 1);
         let mut mem_base = 0u32;
@@ -333,7 +331,7 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
         let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(mcxt, state)?;
         (&mut *raw).owner = owner;
         let res = sift_f2a_pck2_init_probe(
-            raw.cast(),
+            core::ptr::NonNull::from(&mut *raw),
             h.nmembers as u32,
             nk,
             h.npairs,
@@ -341,12 +339,10 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
             (h.flags & SIFT_PCK2_MULT) != 0,
             has_multi,
             first_multi,
-            out,
         );
         if res.is_err() {
             sift_pg_base::pg::externs::sift_rs_owned_drop(owner);
         }
-        let _ = palloc;
-        res
+        res.map(Some)
     }
 }

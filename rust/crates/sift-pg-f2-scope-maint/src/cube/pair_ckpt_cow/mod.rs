@@ -19,7 +19,6 @@ use crate::f2::cube::pool::{
 };
 use crate::f2::cube::wire::WireCursor;
 use crate::host::sift_host_current_mcxt;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
@@ -80,16 +79,13 @@ pub struct CowOverlayState {
     cblk: CowBlockBuf,
     raw_buf: Vec<u8>,
     cur_keys: Vec<i64>,
-    mat_pool: [u64; 184],
-    mat_sec: SiftScopeSectionC,
-    has_mat: bool,
+    mat_pool: Option<Box<SiftScopePoolC>>,
 }
 impl Drop for CowOverlayState {
     fn drop(&mut self) {
         unsafe {
-            if self.has_mat {
-                self.has_mat = false;
-                sift_scpool_close(&mut *self.mat_pool.as_mut_ptr().cast());
+            if let Some(pool) = self.mat_pool.as_deref_mut() {
+                sift_scpool_close(pool);
             }
             if !self.edits.is_null() {
                 let edits = self.edits;
@@ -208,9 +204,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_lookup_member(
         Ok(())
     }
 }
-pub fn sift_rs_f2a_cow_ordinal_at(_arg: *mut c_void, pos: u64) -> u32 {
-    pos as u32
-}
+
 pub(crate) unsafe fn sift_rs_f2a_cow_key_at(arg: &mut CowOverlayState, pos: u32) -> i64 {
     let p = &*arg;
     p.cur_keys[pos as usize]

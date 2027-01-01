@@ -8,10 +8,10 @@ use crate::f2::cube::abi::{
     sift_f2a_scope_stream_range,
 };
 use crate::f2::cube::pairmap::{spm_key_of_res, spm_member_at_res, spm_member_lower_bound_res, spm_ordinal_at_res};
+use crate::f2::cube::pfree;
 use crate::f2::cube::pool::{sift_scpool_close, sift_scpool_init, sift_scpool_section};
 use crate::f2::cube::route::ent_route_view_open_inner;
 use crate::f2::cube::wire::{WireCursor, put_var, wire_unzig, wire_zig};
-use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::mem::size_of;
 use core::ptr;
@@ -19,17 +19,6 @@ use sift_abi::{HostMemCtx, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use std::collections::HashSet;
-pub(super) unsafe fn pck2_begin_open<T>(
-    s: Section<'_>,
-    phase: u32,
-    out: *mut *mut T,
-) -> Result<Option<SiftPairCkptV2HdrC>, sift_host::SiftError> {
-    unsafe {
-        sift_f2a_phase_visit_pck2(phase);
-        *out = ptr::null_mut();
-        pck2_read_hdr_opt(s)
-    }
-}
 pub(super) unsafe fn pck2_read_hdr_opt(s: Section<'_>) -> Result<Option<SiftPairCkptV2HdrC>, sift_host::SiftError> {
     unsafe { crate::f2::cube::read_init_opt(|out, ok| sift_rs_f2a_pck2_read_hdr(s, out, &mut *ok)) }
 }

@@ -1,9 +1,11 @@
 use super::{SiftRouteViewC, SiftScopeMemberSpanC, SiftScopePairMapC, sift_f2a_phase_visit};
 use crate::cube::out::ScopeOut;
+use crate::cube::route_api::rs_ret;
 use crate::f2::cube::abi::pg::{PairScanFn, PairWriteFn, cube};
 use crate::f2::cube::route_api::rs_out;
 use core::ffi::c_void;
 use core::ptr;
+use core::ptr::NonNull;
 use sift_abi::SiftStatus;
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
@@ -46,20 +48,19 @@ impl Default for F2aProbeVtableC {
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_probe_box_new(
-    vt: *const F2aProbeVtableC,
-    rs_state: *mut c_void,
+unsafe fn sift_f2a_probe_box_new<T>(
+    vt: &F2aProbeVtableC,
+    rs_state: NonNull<T>,
     nmembers: u32,
     nkeys: u32,
     npairs: u64,
-    out: *mut *mut SiftScopePairMapC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<NonNull<SiftScopePairMapC>, sift_host::SiftError> {
+    let mut a_ptr2 = ptr::null_mut::<u8>();
     sift_pg_base::guard::call_host(|err| {
-        let mut a_ptr2: *mut u8 = core::ptr::null_mut();
         let st = unsafe {
             cube::sift_pg_cube_palloc0(
-                vt.cast::<sift_abi::handles::F2aProbeVtable>().cast_mut(),
-                rs_state,
+                ptr::from_ref(vt).cast_mut().cast(),
+                rs_state.as_ptr().cast(),
                 (&raw mut a_ptr2).cast(),
                 npairs,
                 nmembers,
@@ -67,18 +68,16 @@ pub unsafe fn sift_f2a_probe_box_new(
                 err,
             )
         };
-        if st == SiftStatus::Ok {
-            unsafe { *out = a_ptr2.cast() };
-        }
         st
-    })
+    })?;
+    NonNull::new(a_ptr2.cast()).ok_or_else(|| crate::err_of(SiftStatus::ErrInvariant, "scope probe missing pair map"))
 }
 #[inline]
 unsafe fn box_state<T>(arg: *mut T) -> *mut u8 {
     unsafe { *arg.cast::<*mut u8>() }
 }
-unsafe fn pck2_out<T: Default + Copy>(f: impl FnOnce(*mut T) -> Result<(), sift_host::SiftError>) -> T {
-    unsafe { rs_out(T::default(), |o| f(o)) }
+unsafe fn pck2_out<T: Default + Copy>(f: impl FnOnce(&mut T) -> Result<(), sift_host::SiftError>) -> T {
+    unsafe { rs_out(T::default(), f) }
 }
 unsafe extern "C" fn pck2_pr_lb(arg: *mut c_void, member: i64) -> u32 {
     unsafe {
@@ -107,7 +106,7 @@ unsafe extern "C" fn pck2_pr_key(arg: *mut c_void, pos: u32) -> i64 {
 unsafe extern "C" fn pck2_pr_close(arg: *mut c_void) {
     unsafe {
         let st = box_state(arg);
-        crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_close(st.cast());
+        crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_probe_close(NonNull::from(&mut *st.cast()));
         crate::f2::cube::pfree(arg);
     }
 }
@@ -125,9 +124,8 @@ unsafe extern "C" fn cow_pr_lookup(arg: *mut c_void, member: i64, first: *mut u6
         })
     }
 }
-unsafe extern "C" fn cow_pr_ord(arg: *mut c_void, pos: u64) -> u32 {
-    let st = unsafe { box_state(arg) };
-    crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_ordinal_at(st.cast(), pos)
+unsafe extern "C" fn cow_pr_ord(_: *mut c_void, pos: u64) -> u32 {
+    pos as u32
 }
 unsafe extern "C" fn cow_pr_key(arg: *mut c_void, pos: u32) -> i64 {
     unsafe {
@@ -136,27 +134,11 @@ unsafe extern "C" fn cow_pr_key(arg: *mut c_void, pos: u32) -> i64 {
     }
 }
 #[inline]
-pub(crate) unsafe fn try_call_infallible_ordinal_at(
-    f: unsafe extern "C" fn(*mut u8, u64) -> u32,
-    arg: *mut u8,
-    pos: u64,
-) -> Option<u32> {
-    if (f as usize) == (cow_pr_ord as *const () as usize) { Some(unsafe { cow_pr_ord(arg.cast(), pos) }) } else { None }
+pub(crate) fn infallible_ordinal(addr: usize) -> bool {
+    addr == cow_pr_ord as *const () as usize
 }
-#[inline]
-pub(crate) unsafe fn try_call_infallible_key_at(
-    f: unsafe extern "C" fn(*mut u8, u32) -> i64,
-    arg: *mut u8,
-    pos: u32,
-) -> Option<i64> {
-    let addr = f as usize;
-    if addr == (cow_pr_key as *const () as usize) {
-        Some(unsafe { cow_pr_key(arg.cast(), pos) })
-    } else if addr == (pck2_pr_key as *const () as usize) {
-        Some(unsafe { pck2_pr_key(arg.cast(), pos) })
-    } else {
-        None
-    }
+pub(crate) fn infallible_key(addr: usize) -> bool {
+    addr == cow_pr_key as *const () as usize || addr == pck2_pr_key as *const () as usize
 }
 unsafe extern "C" fn cow_pr_range(arg: *mut c_void, lo: i64, hi: i64) -> bool {
     unsafe {
@@ -178,13 +160,14 @@ unsafe fn cow_pr_write(arg: *mut u8, out: &mut dyn ScopeOut) -> Result<(), sift_
 unsafe extern "C" fn cow_pr_mat(arg: *mut c_void) -> *mut SiftScopePairMapC {
     unsafe {
         let st = box_state(arg);
-        rs_out(ptr::null_mut(), |o| crate::f2::cube::pair_ckpt_cow::write::sift_rs_f2a_cow_materialize(st.cast(), o))
+        rs_ret(|| crate::cube::pair_ckpt_cow::write::sift_rs_f2a_cow_materialize(&mut *st.cast()))
+            .map_or(ptr::null_mut(), NonNull::as_ptr)
     }
 }
 unsafe extern "C" fn cow_pr_close(arg: *mut c_void) {
     unsafe {
         let st = box_state(arg);
-        crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_close(st.cast());
+        crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_close(NonNull::from(&mut *st.cast()));
         crate::f2::cube::pfree(arg);
     }
 }
@@ -224,7 +207,7 @@ unsafe extern "C" fn route_pr_close(arg: *mut c_void) {
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_pck2_init_probe(
-    state: *mut c_void,
+    state: NonNull<crate::cube::pair_ckpt::view::Pck2ProbeState<'_>>,
     nmembers: u32,
     nkeys: u32,
     npairs: u64,
@@ -232,8 +215,7 @@ pub(crate) unsafe fn sift_f2a_pck2_init_probe(
     repeat: bool,
     has_multi: bool,
     first_multi: i64,
-    out: *mut *mut SiftScopePairMapC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<NonNull<SiftScopePairMapC>, sift_host::SiftError> {
     let vt = F2aProbeVtableC {
         lower_bound: pck2_pr_lb as *const _,
         member_at: pck2_pr_mem as *const _,
@@ -246,17 +228,16 @@ pub(crate) unsafe fn sift_f2a_pck2_init_probe(
         first_multi,
         ..F2aProbeVtableC::default()
     };
-    unsafe { sift_f2a_probe_box_new(&vt, state, nmembers, nkeys, npairs, out) }
+    unsafe { sift_f2a_probe_box_new(&vt, state, nmembers, nkeys, npairs) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_cow_init_probe(
-    state: *mut c_void,
+    state: NonNull<crate::cube::pair_ckpt_cow::CowOverlayState>,
     nmembers: u32,
     nkeys: u32,
     npairs: u64,
     repeat: bool,
-    out: *mut *mut SiftScopePairMapC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<NonNull<SiftScopePairMapC>, sift_host::SiftError> {
     let vt = F2aProbeVtableC {
         lookup_member: (cow_pr_lookup as *const u8).cast(),
         ordinal_at: (cow_pr_ord as *const u8).cast(),
@@ -270,7 +251,7 @@ pub(crate) unsafe fn sift_f2a_cow_init_probe(
         lazy_keys: true,
         ..F2aProbeVtableC::default()
     };
-    unsafe { sift_f2a_probe_box_new(&vt, state, nmembers, nkeys, npairs, out) }
+    unsafe { sift_f2a_probe_box_new(&vt, state, nmembers, nkeys, npairs) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_route_init_probe(
@@ -280,8 +261,7 @@ pub(crate) unsafe fn sift_f2a_route_init_probe(
     repeat: bool,
     has_multi: bool,
     first_multi: i64,
-    out: *mut *mut SiftScopePairMapC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<NonNull<SiftScopePairMapC>, sift_host::SiftError> {
     unsafe {
         let view = crate::f2::cube::palloc(core::mem::size_of::<SiftRouteViewC<'_>>(), false);
         if view.is_null() {
@@ -304,6 +284,6 @@ pub(crate) unsafe fn sift_f2a_route_init_probe(
             first_multi,
             ..F2aProbeVtableC::default()
         };
-        sift_f2a_probe_box_new(&vt, view.cast(), nmembers, nkeys, npairs, out)
+        sift_f2a_probe_box_new(&vt, NonNull::from(&mut *view.cast::<SiftRouteViewC<'_>>()), nmembers, nkeys, npairs)
     }
 }

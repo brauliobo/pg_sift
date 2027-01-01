@@ -180,36 +180,27 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
     }
 }
 pub unsafe fn sift_rs_f2a_cow_materialize(
-    arg: *mut CowOverlayState,
-    out: *mut *mut SiftScopePairMapC,
-) -> Result<(), sift_host::SiftError> {
+    p: &mut CowOverlayState,
+) -> Result<Option<ptr::NonNull<SiftScopePairMapC>>, sift_host::SiftError> {
     unsafe {
-        let p = &mut *arg.cast::<CowOverlayState>();
-        if !p.has_mat {
+        let pool = if let Some(pool) = p.mat_pool.as_deref() {
+            pool
+        } else {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.mcxt);
-            let mat_pool = &mut *p.mat_pool.as_mut_ptr().cast::<SiftScopePoolC>();
-            let st = sift_scpool_init(mat_pool, sift_pg_base::pg::context(p.mcxt), SIFT_SCOPE_POOL_INLINE);
-            if !st.is_ok() {
-                drop(_mcxt);
-                return st;
+            let mut pool = Box::<SiftScopePoolC>::default();
+            sift_scpool_init(&mut pool, sift_pg_base::pg::context(p.mcxt), SIFT_SCOPE_POOL_INLINE)?;
+            if let Err(err) = sift_rs_f2a_cow_write_pck2(p, &mut *pool) {
+                sift_scpool_close(&mut pool);
+                return Err(err);
             }
-            let st = sift_rs_f2a_cow_write_pck2(&mut *arg, mat_pool);
-            if !st.is_ok() {
-                drop(_mcxt);
-                return st;
-            }
-            p.mat_sec.set(sift_scpool_section(mat_pool));
-            p.has_mat = true;
-            drop(_mcxt);
-        }
-        sift_rs_f2a_pck2_pairmap(p.mat_sec.get(), out)
+            p.mat_pool.insert(pool)
+        };
+        sift_rs_f2a_pck2_pairmap(sift_scpool_section(pool))
     }
 }
-pub(crate) unsafe fn sift_rs_f2a_cow_close(arg: *mut CowOverlayState) {
+pub(crate) unsafe fn sift_rs_f2a_cow_close(arg: ptr::NonNull<CowOverlayState>) {
     unsafe {
-        if !arg.is_null() && !(&*arg).owner.is_null() {
-            sift_pg_base::pg::externs::sift_rs_owned_drop((&*arg).owner);
-        }
+        sift_pg_base::pg::externs::sift_rs_owned_drop(arg.as_ref().owner);
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
@@ -250,13 +241,12 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
             cblk: CowBlockBuf::new(),
             raw_buf: Vec::new(),
             cur_keys: Vec::new(),
-            mat_pool: [0u64; 184],
-            mat_sec: SiftScopeSectionC::default(),
-            has_mat: false,
+            mat_pool: None,
         };
         let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(mcxt, state)?;
         (&mut *raw).owner = owner;
-        let st = sift_f2a_cow_init_probe(raw.cast(), h.nmembers as u32, nkeys, h.npairs, repeat, out);
+        let st = sift_f2a_cow_init_probe(ptr::NonNull::from(&mut *raw), h.nmembers as u32, nkeys, h.npairs, repeat)
+            .map(|pm| *out = pm.as_ptr());
         if !st.is_ok() {
             sift_pg_base::pg::externs::sift_rs_owned_drop(owner);
         }
