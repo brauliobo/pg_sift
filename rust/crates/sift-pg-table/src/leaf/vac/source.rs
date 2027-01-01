@@ -94,15 +94,17 @@ impl<'a> PinnedPart<'a> {
         Ok(Self { table, pin: pin.cast() })
     }
 
+    fn directory(&self) -> &[CGranuleDesc] {
+        // SAFETY: the held pin retains the directory until this part is released.
+        unsafe { (*self.pin).granules() }
+    }
+
     pub fn granules(&self) -> u32 {
-        // SAFETY: the pin keeps the header of the part.
-        unsafe { (*(*self.pin).part).hdr().ngranules }
+        self.directory().len() as u32
     }
 
     pub fn granule(&self, at: u32) -> &CGranuleDesc {
-        assert!(at < self.granules(), "granule {at} of {}", self.granules());
-        // SAFETY: the pin keeps one descriptor for each granule.
-        unsafe { &*(*self.pin).gdir.add(at as usize) }
+        &self.directory()[at as usize]
     }
 
     /// The rows of a granule that have a delete mark, and who deleted each of them.
@@ -140,7 +142,12 @@ impl<'a> PinnedPart<'a> {
                 _ => GranuleInserts::PerRow,
             };
             let versions: *mut CSiftRowVer = if inserts == GranuleInserts::PerRow {
-                sift_part_read_vers(self.table.rel.as_raw(), (*self.pin).part.cast(), (*self.pin).gdir.cast(), at)
+                sift_part_read_vers(
+                    self.table.rel.as_raw(),
+                    (*self.pin).part_ptr().cast(),
+                    self.directory().as_ptr(),
+                    at,
+                )
             } else {
                 ptr::null_mut()
             };

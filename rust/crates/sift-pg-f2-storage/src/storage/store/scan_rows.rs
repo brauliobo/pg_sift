@@ -446,7 +446,7 @@ pub(crate) unsafe fn part_order_granules(p: &mut CSiftStorePart) -> Result<(), S
                 o.bound_leaf,
                 pr.phys,
                 (*s.store).ncols.max(0) as usize,
-                (*(*p.pin).part).hdr().ngranules,
+                (*p.pin).granules().len() as u32,
                 &*o.bound,
                 p.cx,
                 pr.spans.items,

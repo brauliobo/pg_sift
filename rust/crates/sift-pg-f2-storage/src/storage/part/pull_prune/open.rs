@@ -9,8 +9,8 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
 ) -> Result<(), sift_host::SiftError> {
     let cd = cd.map_or(ptr::null(), |c| c.as_ptr().cast_const());
     unsafe {
-        let part = pin.part.cast_const();
-        let gdir = pin.gdir.cast_const();
+        let part = pin.part_ptr().cast_const();
+        let gdir = pin.granules().as_ptr();
         let phdr = (&*part).hdr();
         let part_ncols = u32::from(phdr.ncols);
         let ng = phdr.ngranules;

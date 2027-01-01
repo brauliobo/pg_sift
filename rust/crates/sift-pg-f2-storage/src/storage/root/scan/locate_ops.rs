@@ -19,7 +19,7 @@ use sift_abi::format::SIFT_PART_EXT_ROW_PACK;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::{
-    GranSlotC, GranuleDescC, build_gran_interval_from_gdir, pack_order_key, point_granule, query_gran_interval,
+    GranSlotC, build_gran_interval_from_gdir, pack_order_key, point_granule, query_gran_interval,
     validate_dedup_hash_hits_gdir,
 };
 use sift_host::SiftError;
@@ -46,14 +46,14 @@ unsafe fn try_tid_dir_grans(
         Ok(Some(v))
     }
 }
+
 unsafe fn gran_index<'a>(pin: &'a mut CSiftF2PartPin) -> Result<&'a CGranIntervalIdx, SiftError> {
     unsafe {
         let cur = pin.gidx;
         if !cur.is_null() {
             return Ok(&*cur.cast());
         }
-        let pm = sift_f2s3_loc_pin_meta(pin);
-        let (ng, gdir) = (pm.ng, pm.gdir);
+        let ng = pin.granules().len() as u32;
         let cx = pin.cx.cast::<u8>();
         let leaves = ng.max(1).next_power_of_two();
         let (mut ix_p, mut sl_p, mut mx_p) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
@@ -64,10 +64,7 @@ unsafe fn gran_index<'a>(pin: &'a mut CSiftF2PartPin) -> Result<&'a CGranInterva
         ] {
             *dst = sift_f2s3_tail_mcxt_alloc_in_try(cx.cast::<sift_abi::HostMemCtx>().as_ref(), sz, zero)?;
         }
-        let gd = {
-            let ptr: *const GranuleDescC = gdir.cast();
-            opt_slice(ptr, ng as usize)
-        };
+        let gd = pin.granules();
         let slots = {
             let ptr: *mut GranSlotC = sl_p.cast();
             sift_pg_base::guard::opt_slice_mut(ptr, ng as usize)
@@ -144,9 +141,8 @@ unsafe fn visit_desc(
         let mut eb = SiftErrBuf::default();
         let mut guard = sift_f2s3_loc_pin_open_try(rel, store, desc, entry.part_id as u32)?;
         let pin = guard.as_mut();
-        let pm = sift_f2s3_loc_pin_meta(pin);
-        let (ng, gdir, tmin, tmax, _nrows, eflags, part_p) =
-            (pm.ng, pm.gdir, pm.tid_min, pm.tid_max, pm.nrows, pm.ext_flags, pm.part);
+        let ng = pin.granules().len() as u32;
+        let (tmin, tmax, eflags, part_p) = (pin.tid_min, pin.tid_max, pin.desc.ext_flags, pin.part_ptr());
         let in_part = tmax >= lo && tmin <= hi;
         let point = lo == hi;
         let hashed = point && !sift_part_section(part_p, SEC_TID_HASH).is_null();
@@ -183,10 +179,7 @@ unsafe fn visit_desc(
             let gids = if hashed {
                 let mut hits = sift_f2s3_loc_hash_find_try(rel, pin, lo)?;
                 let nh = hits.len();
-                let gd = {
-                    let ptr: *const GranuleDescC = gdir.cast();
-                    opt_slice(ptr, ng as usize)
-                };
+                let gd = pin.granules();
                 let mut out = vec![0u32; nh];
                 let ok_n = validate_dedup_hash_hits_gdir(&hits, gd, &mut out);
                 let mut packed_taken = false;
@@ -404,9 +397,8 @@ pub unsafe fn sift_f2_locate_order(rel: &HostRel, store: &CSiftF2Store, tid: u64
                             }
                         };
                         let pin = guard.as_mut();
-                        let pm = sift_f2s3_loc_pin_meta(pin);
-                        let in_part = pm.tid_max >= tid && pm.tid_min <= tid;
-                        let indexed = pm.ng > GRAN_INDEX_MIN_GRANULES;
+                        let in_part = pin.tid_max >= tid && pin.tid_min <= tid;
+                        let indexed = pin.granules().len() > GRAN_INDEX_MIN_GRANULES as usize;
                         if in_part && indexed {
                             match part_granules(rel, pin, tid, tid, None) {
                                 Ok(gids) => {

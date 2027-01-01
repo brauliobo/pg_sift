@@ -171,10 +171,7 @@ pub(crate) unsafe fn smp_sparse_part_try(
         col.push(flo, fhi);
         return Ok(());
     }
-    let gdir = unsafe {
-        let ng = (*held.data().part).hdr().ngranules as usize;
-        sift_pg_base::guard::opt_slice(held.data().gdir, ng)
-    };
+    let gdir = held.data().granules();
     let mut tids = Vec::new();
     'granules: for (g, gd) in gdir.iter().enumerate() {
         crate::leaf::check_interrupts()?;

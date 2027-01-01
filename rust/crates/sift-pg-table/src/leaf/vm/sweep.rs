@@ -198,16 +198,13 @@ impl<'a> VmHostCtx<'a> {
             hold(Hold::Pin(held))?;
             let res = (|| -> Result<(), SiftError> {
                 let pin = &*held.as_ptr();
-                let ng = (*pin.part).hdr().ngranules;
-                let gdir = pin.gdir;
                 let mut tids = vec![0u64; SIFT_GRANULE_ROWS];
-                for g in 0..ng {
-                    let gd = &*gdir.add(g as usize);
+                for (g, gd) in pin.granules().iter().enumerate() {
                     host_result!(sift_f2_pg_vac_delay_point_try())?;
                     if (gd.tid_max >> 16) < lo || (gd.tid_min >> 16) >= hi {
                         continue;
                     }
-                    sift_r3_pin_granule_tids(rel.as_ptr(), pin_raw, g, tids.as_mut_ptr())?;
+                    sift_r3_pin_granule_tids(rel.as_ptr(), pin_raw, g as u32, tids.as_mut_ptr())?;
                     for &t in tids.iter().take(usize::from(gd.nrows)) {
                         cb(t);
                     }

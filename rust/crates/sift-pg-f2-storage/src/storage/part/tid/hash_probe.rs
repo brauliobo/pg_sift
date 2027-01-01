@@ -148,10 +148,9 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
         let state = &*pin;
         let (mut d, denied) = (state.tdir.cast::<CTidDir>(), state.tdir_denied);
         if d.is_null() && make && !denied {
-            let (part, gdir, uncached) = (state.part, state.gdir.cast_const(), state.uncached.get());
+            let (part, gdir, uncached) = (state.part_ptr(), state.granules(), state.uncached.get());
             let ng = (&*part).hdr().ngranules;
-            let rows: u64 =
-                sift_pg_base::guard::opt_slice(gdir, ng as usize).iter().map(|gd| u64::from(gd.nrows)).sum();
+            let rows: u64 = gdir.iter().map(|gd| u64::from(gd.nrows)).sum();
             if u64::from(ng) <= GRANULE_MASK + 1 && !uncached && sift_f2d_cache_room(rows * 8) {
                 let dcx = crate::f2::storage::part::sec_comp::create_mcxt(c"sift f2 tid directory")?;
                 let dir_ptr = pg_alloc(dcx.as_ref(), core::mem::size_of::<CTidDir>(), false).cast::<CTidDir>();
@@ -183,7 +182,7 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
                                 tids.as_mut_ptr(),
                             )?;
                         }
-                        let gnrows = usize::from(sift_pg_base::guard::opt_slice(gdir, ng as usize)[g as usize].nrows);
+                        let gnrows = usize::from(gdir[g as usize].nrows);
                         for &t in &tids[..gnrows] {
                             buffer[filled] = (t << GRANULE_BITS) | u64::from(g);
                             filled += 1;

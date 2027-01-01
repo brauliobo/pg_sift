@@ -68,7 +68,7 @@ pub unsafe extern "C" fn sift_part_wide_extents(
 ) {
     unsafe {
         let mut ng: c_int = 0;
-        let g = exception_granules(&*rel, (*pin).part, &mut ng);
+        let g = exception_granules(&*rel, (*pin).part_ptr(), &mut ng);
         sift_f2v_drop_dsm_wide_fail();
         for k in 0..ng.max(0) as usize {
             let gb = sift_f2_gbuf_load(rel, store, pin.cast(), *g.add(k));

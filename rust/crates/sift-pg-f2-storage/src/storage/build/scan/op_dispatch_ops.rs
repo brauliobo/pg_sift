@@ -528,7 +528,6 @@ pub(super) fn scan_prefetch_window(
     rel: &HostRel,
     s: &HostF2Scan,
     pin: &mut CSiftF2PartPin,
-    gdir: Option<&CGranuleDesc>,
     pp: &CPartPreds,
     schema: &CSiftColSchema,
     g0: u32,
@@ -544,7 +543,7 @@ pub(super) fn scan_prefetch_window(
     let (pin_ptr, win_ptr, oz_ptr, oe_ptr) =
         (from_mut(pin), from_mut(win), offer_zones.as_mut_ptr(), offer_exc.as_mut_ptr());
     let (gdir_ptr, bz_ptr, tix_ptr, snap_ptr, px_ptr) =
-        (opt_ptr(gdir), opt_ptr(bound_zones), opt_ptr(tix), opt_snap(snap), opt_px(px));
+        (opt_ptr(pin.granules().first()), opt_ptr(bound_zones), opt_ptr(tix), opt_snap(snap), opt_px(px));
     unsafe {
         pg_try(move || {
             (crate::host::bindings().agg.sift_f2_prefetch_window)(

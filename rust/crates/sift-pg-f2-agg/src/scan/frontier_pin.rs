@@ -58,7 +58,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_pinned_frontier(
             }
             return;
         }
-        let part = (*f2_part_pin).part;
+        let part = (*f2_part_pin).part_ptr();
         let ng = (*part).hdr().ngranules;
         let mut total = 0usize;
         for &sp in sift_pg_base::guard::opt_slice(sp_items, nspans.max(0) as usize) {

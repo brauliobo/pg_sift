@@ -597,7 +597,7 @@ pub(crate) unsafe fn store_deferred_leaf_zone(
             }
             let map = (*(*r.gb).pin).col_map.cast::<CSiftF2ColMap>().as_ref();
             let phys = sift_cmap_direct_col(map, leaf);
-            if phys < 0 || (phys as u32) >= u32::from((*(*pin).part).hdr().ncols) {
+            if phys < 0 || (*pin).header().is_none_or(|hdr| phys >= i32::from(hdr.ncols)) {
                 return Ok(false);
             }
             let (exc_p, nexc_v) = pg_pin_exc(&*o.rel, &mut *pin)?;

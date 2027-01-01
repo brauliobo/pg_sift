@@ -311,7 +311,7 @@ pub(super) unsafe fn loc_point_rs(
                             loc_arg.parts.set(loc_arg.parts.get() + 1);
                             let mut guard = sift_f2s3_loc_pin_open_try(rel, store, d, entry.part_id as u32)?;
                             let pin = guard.as_mut();
-                            let ng = (*pin.part).hdr().ngranules;
+                            let ng = pin.granules().len() as u32;
                             let mut hit = false;
                             if pin.tid_max >= tid && pin.tid_min <= tid {
                                 let visit_gran =
@@ -340,7 +340,7 @@ pub(super) unsafe fn loc_point_rs(
                                 } else {
                                     let mut gids = Vec::with_capacity(ng as usize);
                                     for g in 0..ng {
-                                        let gd = &*pin.gdir.add(g as usize);
+                                        let gd = &pin.granules()[g as usize];
                                         if gd.tid_min <= tid && gd.tid_max >= tid {
                                             gids.push(g);
                                         }

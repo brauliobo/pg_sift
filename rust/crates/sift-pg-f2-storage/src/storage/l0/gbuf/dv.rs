@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
-use crate::f2::storage::common::{err_from_buf, raw_slice, scope_alloc, scope_free, status_from_eb};
+use crate::f2::storage::common::{err_from_buf, raw_slice, scope_free, status_from_eb};
 use crate::f2::storage::l0::delvec::dv::dv_read_stream_impl;
 use crate::f2::storage::l0::delvec::dv_delta::dv_stamp_impl;
 use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
@@ -62,19 +62,8 @@ fn pin_load_dv(rel: &HostRel, pin: &CSiftF2PartPin, d: &CSiftPartDesc) -> Result
                 return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
             }
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-            let (ng, gdir) =
-                ((*pin.part.cast::<sift_pg_col::host::types::CSiftPart>()).hdr().ngranules as usize, pin.gdir);
-            let res = (|| -> Result<*mut CDv, SiftError> {
-                let rows = scope_alloc(ng.max(1) * 2, false)?.cast::<u16>();
-                let gd_bytes = raw_slice(gdir.cast::<u8>(), ng * 64);
-                for g in 0..ng {
-                    let off = g * 64 + 12;
-                    *rows.add(g) = u16::from_ne_bytes([gd_bytes[off], gd_bytes[off + 1]]);
-                }
-                let r = dv_read_stream_impl(rel, d, rows, &mut len);
-                scope_free(rows);
-                r
-            })();
+            let rows: Vec<_> = pin.granules().iter().map(|gd| gd.nrows).collect();
+            let res = dv_read_stream_impl(rel, d, rows.as_ptr(), &mut len);
             drop(_mcxt);
             match res {
                 Ok(p) => {

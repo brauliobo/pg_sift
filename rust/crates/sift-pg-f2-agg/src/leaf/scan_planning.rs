@@ -131,12 +131,12 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_op(p: *mut c_void, cur_g: u32, close:
             store_part.remote_pf = ptr::null_mut();
         } else {
             let pin = &*store_part.pin;
-            let part = &*pin.part;
-            let gs = sift_part_section(pin.part, 3); // SEC_GRANULES == 3
+            let part = &*pin.part_ptr();
+            let gs = sift_part_section(pin.part_ptr(), 3); // SEC_GRANULES == 3
             let off = if let Some(gsr) = gs.as_ref()
                 && cur_g < part.hdr().ngranules
             {
-                let gdirs = sift_pg_base::guard::opt_slice(pin.gdir, part.hdr().ngranules as usize);
+                let gdirs = pin.granules();
                 gsr.off + u64::from(gdirs[cur_g as usize].data_off)
             } else {
                 0
@@ -154,7 +154,7 @@ pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(p: *mut c_void, g: u32, err: 
         let pin = sp.pin;
         let hcd = sp.has_col_delta;
         let pr = &mut *sp.r;
-        let gd = &*(*pin).gdir.add(g as usize);
+        let gd = &(*pin).granules()[g as usize];
         let mask = if let Some(rm) = o.row_mask.cast::<CSiftScanRowMask>().as_ref() {
             let mut mr = expr::F2AsLookup {
                 callback: (rm.rows as *mut u8).cast(),
@@ -228,8 +228,8 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_emit(
         let sp = &mut *p.cast::<CSiftStorePart>();
         let o = &*(*sp.s).o;
         let pin = &*sp.pin;
-        let part = &*pin.part;
-        let Some(gs) = sift_part_section(pin.part, 3).as_ref() else {
+        let part = &*pin.part_ptr();
+        let Some(gs) = sift_part_section(pin.part_ptr(), 3).as_ref() else {
             return false;
         };
         let mut rpf = sp.remote_pf;
@@ -245,8 +245,7 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_emit(
             sp.remote_pf = rpf;
         }
         let gs_off = gs.off;
-        let ngran = part.hdr().ngranules;
-        let dirs = sift_pg_base::guard::opt_slice(pin.gdir, ngran as usize);
+        let dirs = pin.granules();
         #[derive(Copy, Clone, Default)]
         #[repr(C)]
         struct RawRange {

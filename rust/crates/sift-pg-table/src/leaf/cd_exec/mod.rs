@@ -346,11 +346,7 @@ pub unsafe fn cds_entry_pin_info(
     tv_p: Option<&CSiftPartTailView>,
     g: u32,
 ) -> CdsEntryPinInfo {
-    let (pgen, pgrans) = if let Some(pin) = pin_p {
-        (pin.part_gen, unsafe { pin.part.as_ref() }.map_or(0, |part| part.hdr().ngranules))
-    } else {
-        (0, 0)
-    };
+    let (pgen, pgrans) = if let Some(pin) = pin_p { (pin.part_gen, pin.granules().len() as u32) } else { (0, 0) };
     let (has_cd, cov_clean) = if let Some(tv) = tv_p {
         (
             tv.has_col_delta,

@@ -63,7 +63,7 @@ unsafe fn req_all(cursor: &OrderedCursor, gi: u32) -> OrdReq {
     unsafe {
         let g = ord_cur_granule(cursor, gi);
         let pin = &*cursor.pin;
-        let hi = (*pin.gdir.add(g as usize)).nrows;
+        let hi = pin.granules()[g as usize].nrows;
         OrdReq { w: OrdWin { gi, lo: 0, hi }, keep: 0 }
     }
 }

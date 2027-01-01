@@ -169,10 +169,10 @@ unsafe fn emit_prefetch_spans(p: *mut c_void, spans: &[[u32; 2]]) -> Result<(), 
         let o = &*(*sp.s).o;
         let r = &mut *sp.r;
         let pin = &*sp.pin;
-        let (part, dir) = (pin.part, pin.gdir);
+        let (part, dir) = (pin.part_ptr(), pin.granules());
         let flags: u32 = (*part).hdr().flags;
         if !spans.is_empty()
-            && !dir.is_null()
+            && !dir.is_empty()
             && o.pinwin.is_null()
             && (flags & SIFT_PART_FLAG_INLINE_STREAM) == 0
             && !r.has_cands
@@ -200,7 +200,7 @@ unsafe fn emit_prefetch_spans(p: *mut c_void, spans: &[[u32; 2]]) -> Result<(), 
                         sift_f2as_pg_prefetch_cols(
                             o.rel,
                             part,
-                            dir,
+                            dir.as_ptr(),
                             spans.as_ptr(),
                             spans.len() as i32,
                             want,
@@ -233,7 +233,7 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(p: *mut c_void, cur_g: u32
             if !r.order.is_null() || s.replaying || r.has_cands {
                 return Ok(());
             }
-            let is_remote = !(*(*sp.pin).part).remote.is_null();
+            let is_remote = !(*(*sp.pin).part_ptr()).remote.is_null();
             let span = r.span;
             let nspans = r.nspans;
             let spans_items = r.spans.items;
@@ -295,7 +295,7 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_morsel(p: *mut c_void, g_lo: u32,
             if (*sp.s).replaying || r.has_cands {
                 return Ok(());
             }
-            let is_remote = !(*(*sp.pin).part).remote.is_null();
+            let is_remote = !(*(*sp.pin).part_ptr()).remote.is_null();
             let win = if is_remote { SIFT_TIER_PF_WINDOW_GRANULES } else { SIFT_PF_WINDOW_GRANULES };
             r.pf_nchecked = 0u8;
             r.pf_check_cur = 0u8;

@@ -243,13 +243,13 @@ pub unsafe fn sift_r3_pin_tidx(
                 let mut eb = SiftErrBuf::uninit_header();
                 let st = sift_r3_del_part_read_sec_try(
                     rel,
-                    pin.part.cast(),
+                    pin.part_ptr().cast(),
                     SEC_TID_INDEX,
                     &mut len,
                     &mut sec,
                     eb.as_mut_ptr(),
                 );
-                let ng = (*pin.part.cast::<sift_pg_col::host::types::CSiftPart>()).hdr().ngranules as u64;
+                let ng = pin.granules().len() as u64;
                 (st, eb, sec, len, ng)
             };
             if st != SiftStatus::Ok {
@@ -393,7 +393,7 @@ pub unsafe fn sift_r3_pin_granule_tids(
 ) -> Result<(), SiftError> {
     unsafe {
         let pin = &*pin_p.cast::<CSiftF2PartPin>();
-        let (part, gd) = (pin.part.cast_const(), pin.gdir.add(g as usize));
+        let (part, gd) = (pin.part_ptr().cast_const(), core::ptr::from_ref(&pin.granules()[g as usize]));
         let mut lg: CLazyGranule = FromZeros::new_zeroed();
         sift_r3_lazy_granule_open_desc(rel, part.cast(), g, gd, &raw mut lg)?;
         let _record = PgFreePtr(lg.rec.cast());

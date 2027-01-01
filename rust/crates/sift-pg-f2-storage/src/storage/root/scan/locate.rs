@@ -86,7 +86,7 @@ pub(super) struct CGranIntervalIdx {
 }
 pub(super) use crate::storage::root::scan::prims::{
     sift_f2s3_loc_filter_key_marks_try, sift_f2s3_loc_gcache_has_try, sift_f2s3_loc_hash_find_try,
-    sift_f2s3_loc_ordinal_try, sift_f2s3_loc_packed_call_try, sift_f2s3_loc_pin_meta, sift_f2s3_loc_pin_open_try,
+    sift_f2s3_loc_ordinal_try, sift_f2s3_loc_packed_call_try, sift_f2s3_loc_pin_open_try,
     sift_f2s3_loc_pin_uncache_if_over, sift_f2s3_loc_point_try, sift_f2s3_loc_register_cache, sift_f2s3_loc_rel_meta,
     sift_f2s3_loc_slab_env_try, sift_f2s3_loc_stage_flush_if_try, sift_f2s3_loc_stress, sift_f2s3_loc_tail_at,
     sift_f2s3_loc_tid_limit, sift_f2s3_loc_tidx_try, sift_f2s3_loc_visit_build, sift_f2s3_loc_visit_gran_try,

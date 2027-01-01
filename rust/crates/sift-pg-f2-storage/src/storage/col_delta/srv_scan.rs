@@ -192,7 +192,7 @@ unsafe fn point_row_impl(
 ) -> Result<c_int, SiftError> {
     unsafe {
         super::pg_op::cd_phase(90);
-        let n = (*pin.gdir.add(g as usize)).nrows as usize;
+        let n = pin.granules()[g as usize].nrows as usize;
         let cur = sift_pg_base::pg::externs::CurrentMemoryContext;
         let mut tmp = ptr::null_mut();
         sift_pg_base::host_result!(sift_r3_host_alloc_exact_cx(cur, c"sift delta key".as_ptr(), &mut tmp))?;
@@ -275,7 +275,7 @@ unsafe fn point_map_impl(
         let _g = sift_pg_base::pg::PgMcxtGuard::switch(dst.cx);
         let cx = McxtRef::from_raw(dst.cx);
         let mut collector = sift_rs_col_delta_collector_new(cx)?;
-        let (part_gen, ngranules) = (pin.part_gen, (*pin.part).hdr().ngranules);
+        let (part_gen, ngranules) = (pin.part_gen, pin.granules().len() as u32);
         let mut target = CSiftColDeltaTarget { part_gen, granule_id: g, row_ordinal: row as u16, tid: 0 };
         let ops = CCdOps::visibility(Some(&mut (*cd).xc), snapshot_sees_cb);
         if let Err(e) =
@@ -423,7 +423,7 @@ pub(crate) unsafe fn sift_cdi_pin_exceptions(
             };
             let map = match point {
                 Some(map) => map,
-                None => scan_begin_part_impl(s, slot, rel, schema, e, tv, ver, &*pin.part, snap)?,
+                None => scan_begin_part_impl(s, slot, rel, schema, e, tv, ver, &*pin.part_ptr(), snap)?,
             };
             let entries = sift_pg_base::guard::opt_slice(exc, (*nexc).max(0) as usize);
             Ok((map_exceptions_impl(s, map.as_ref(), schema, entries, nexc)?, map))

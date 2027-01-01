@@ -453,8 +453,8 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
         call_eb(|eb| sift_f2as_pg_f2agg_pin_attach(pin, p.cast(), cx, &mut *eb))?;
         let agg_part = &mut *p.cast::<CF2AggPart>();
         let pinr = &*pin;
-        let (part, dir) = (pinr.part, pinr.gdir);
-        let ngranules = (&*part).hdr().ngranules;
+        let (part, dir) = (pinr.part_ptr(), pinr.granules());
+        let ngranules = dir.len() as u32;
         let ctx = &mut *c;
         let tv = sift_f2as_pg_cd_view_tail(ctx.plan.cast(), e);
         let mver = (&*ctx.plan).manifest_version;
@@ -464,7 +464,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
         let ctx = &mut *c;
         ctx.vm_untrusted = ctx.vm_untrusted || dvd_part_takes(&*d);
         agg_part.part = part.cast();
-        agg_part.dir = dir.cast();
+        agg_part.dir = dir.as_ptr().cast_mut().cast();
         agg_part.cd = cd;
         agg_part.ngranules = ngranules;
         Ok(p.cast())

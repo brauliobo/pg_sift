@@ -421,7 +421,7 @@ pub(crate) unsafe fn read_pack_block<'a>(
             cx
         };
         let _context = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let block = row_pack_read_block_rs(&*cx, rel, &*pin.part.cast(), blk)?
+        let block = row_pack_read_block_rs(&*cx, rel, &*pin.part_ptr().cast(), blk)?
             .into_raw()
             .cast::<crate::row::pack::SiftRowPackBlkC>();
         if !cached {

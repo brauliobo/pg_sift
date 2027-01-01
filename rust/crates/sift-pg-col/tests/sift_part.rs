@@ -76,3 +76,31 @@ fn constructor_refuses_part_with_wrong_lengths_or_alignment() {
     p.inline_payload = ptr::null_mut();
     assert!(unsafe { CSiftPart::from_parts(p) }.is_err());
 }
+
+#[test]
+fn pin_checks_directory_length_before_exposing_granules() {
+    use sift_pg_col::host::types::{CGranuleDesc, CSiftF2PartPin};
+
+    let mut parts: CSiftPartParts = FromZeros::new_zeroed();
+    parts.hdr.ngranules = 2;
+    // SAFETY: all variable-length part sections are empty.
+    let mut part = unsafe { CSiftPart::from_parts(parts).unwrap() };
+    let directory = [3, 17].map(|nrows| CGranuleDesc { nrows, ..Default::default() });
+    let mut pin: CSiftF2PartPin = FromZeros::new_zeroed();
+    assert!(pin.header().is_none());
+    assert!(pin.granules().is_empty());
+    assert!(pin.exceptions().is_none());
+    assert!(pin.range_zones().is_none());
+    // SAFETY: the directory and part outlive the pin and remain unchanged.
+    unsafe {
+        assert!(pin.set_part(&mut part, &directory[..1]).is_err());
+        assert!(pin.header().is_none());
+        pin.set_part(&mut part, &directory).unwrap();
+        pin.set_exceptions(&[]);
+        pin.set_range_zones(&[]);
+    }
+    assert_eq!(pin.granules().len(), 2);
+    assert_eq!(pin.granules()[1].nrows, 17);
+    assert!(pin.exceptions().unwrap().is_empty());
+    assert!(pin.range_zones().unwrap().is_empty());
+}

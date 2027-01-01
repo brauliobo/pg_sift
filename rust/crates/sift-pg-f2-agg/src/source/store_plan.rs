@@ -99,7 +99,7 @@ unsafe fn f2as_excl_add_part_units(
             let mut gsr_index1: i32 = Default::default();
             let st = scan::sift_pg_f2scan_f2_granule_spans(
                 o.rel.cast(),
-                (*pin).part.cast(),
+                (*pin).part_ptr().cast(),
                 (&raw mut scan.f).cast(),
                 (&raw mut scan.ks).cast(),
                 (&raw mut scan.plan).cast(),

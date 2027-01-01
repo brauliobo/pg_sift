@@ -124,7 +124,6 @@ unsafe fn granule_ruled_out(
     schema: &CSiftColSchema,
     pin: &mut CSiftF2PartPin,
     pp: &CPartPreds,
-    dir: Option<&[CGranuleDesc]>,
     zones: &[*const SiftZone],
     g0: u32,
     g: u32,
@@ -135,7 +134,7 @@ unsafe fn granule_ruled_out(
 ) -> Result<bool, SiftError> {
     unsafe {
         let info = CScanPgInfo::load(s);
-        let part = &*pin.part;
+        let part = &*pin.part_ptr();
         let tix_ptr = tix.map_or(ptr::null(), |t| t.as_ptr().cast());
         let bridge_miss =
             (crate::host::bindings().agg.sift_f2_scan_bridge_granule_miss)(s.as_ptr(), pp.cd_map, g, tix_ptr);
@@ -162,7 +161,7 @@ unsafe fn granule_ruled_out(
                 exceptions[k] = has_exc;
             }
         }
-        let nrows = dir.and_then(|d| d.get(g as usize)).map_or(0, |gd| u32::from(gd.nrows));
+        let nrows = pin.granules().get(g as usize).map_or(0, |gd| u32::from(gd.nrows));
         let mut zone_skip = false;
         for k in 0..np {
             if zone_skip || zones[k].is_null() {
@@ -251,9 +250,8 @@ unsafe fn scan_granules(
     snap: Option<&HostSnap>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (part, dir_ptr) = (&*pin.part, pin.gdir);
+        let part = &*pin.part_ptr();
         let ng = part.hdr().ngranules as usize;
-        let dir = (!dir_ptr.is_null()).then(|| sift_pg_base::guard::opt_slice(dir_ptr, ng));
         let info = CScanPgInfo::load(s);
         let tix_ptr =
             if scan_needs_tix(s, px) { super::op_dispatch_ops::scan_pin_tidx(rel, pin)? } else { ptr::null() };
@@ -293,7 +291,7 @@ unsafe fn scan_granules(
             check_interrupts()?;
             let tix_g = tix.and_then(|t| t.get(g as usize)).map_or(ptr::null(), |x| from_ref(x).cast());
             let pend_hit = (crate::host::bindings().agg.sift_f2_pending_granule)(pp.cd_map, g, px_ptr, tix_g);
-            let nr = dir.and_then(|d| d.get(g as usize)).map_or(0, |gd| usize::from(gd.nrows));
+            let nr = pin.granules().get(g as usize).map_or(0, |gd| usize::from(gd.nrows));
             let mask = row_mask_for_granule(s, has_rm, g, nr);
             if g == win.end && info.preloaded.is_null() {
                 {
@@ -311,7 +309,6 @@ unsafe fn scan_granules(
                             schema,
                             pin,
                             pp,
-                            dir,
                             &zones,
                             g0,
                             g + i as u32,
@@ -327,7 +324,6 @@ unsafe fn scan_granules(
                     rel,
                     s,
                     pin,
-                    dir_ptr.as_ref(),
                     pp,
                     schema,
                     g0,
@@ -402,7 +398,7 @@ unsafe fn scan_granules(
                     &exc_buf
                 };
                 sift_scan_pg_stat(STAT_READ, 1);
-                let gd_opt = dir.and_then(|d| d.get(g as usize));
+                let gd_opt = pin.granules().get(g as usize);
                 let ncand = if !info.preloaded.is_null() {
                     -1
                 } else if !info.cands.is_null() {
@@ -421,7 +417,7 @@ unsafe fn scan_granules(
                         rel,
                         part,
                         g,
-                        &*dir_ptr.add(g as usize),
+                        &pin.granules()[g as usize],
                         &mut lg,
                     )?;
                     sift_scan_pg_gran_stat(s, GSTAT_BYTES_COMP, u64::from(lg.prefix_len));
@@ -509,7 +505,7 @@ unsafe fn price_filter(
         let order = &mut *info.order;
         let mut init: Vec<SiftConjunctInit> = order.states().iter().map(SiftConjunctInit::from).collect();
         let sv = crate::f2::storage::abi::ColSchemaRef::from_ref(schema);
-        let ng = crate::f2::storage::abi::PartViewRef::from_ptr(pin.part).map_or(0, |pv| pv.ngranules() as usize);
+        let ng = pin.granules().len();
         for (k, slot) in init.iter_mut().enumerate().take(np) {
             let p = &*info.preds.add(k);
             let dc = (*pp.cf.add(k)).part.cast::<CSiftDictPredCache>().as_ref();
@@ -572,7 +568,7 @@ pub(crate) unsafe fn part_open_slot_impl(
             cx.pp.patch = sift_cdi_part_patches(s, cd_map.as_ref(), schema, &mut cx.pp.npatch);
         }
         let exc_sl = sift_pg_base::guard::opt_slice(cx.pp.exc, cx.pp.nexc.max(0) as usize);
-        let part_ref = &*pin.part;
+        let part_ref = &*pin.part_ptr();
         if !(scan_part_preds_impl(rel, s, schema, part_ref, exc_sl, &mut cx.pp)?) {
             sift_scan_pg_stat(STAT_PART_PRUNED, 1);
             return Ok(false);

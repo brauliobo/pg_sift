@@ -77,7 +77,7 @@ pub(crate) unsafe fn pg_pin_open_and_attach(
 }
 pub(crate) unsafe fn pg_pin_ensure_read_page(pin: &mut CSiftF2PartPin) -> Result<(), SiftError> {
     unsafe {
-        let part = &mut *pin.part;
+        let part = &mut *pin.part_ptr();
         if part.read_page.is_null() {
             let rp =
                 super::types::pg_alloc0(pin.cx, core::mem::size_of::<sift_pg_col::host::types::CSiftPartReadPage>())?;

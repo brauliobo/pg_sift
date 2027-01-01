@@ -111,7 +111,7 @@ unsafe fn scan_pinned(
     unsafe {
         let has_cd = tv.is_some_and(|t| t.has_col_delta);
         let info_d = CScanPgInfo::load(s);
-        let part = &*pin.part;
+        let part = &*pin.part_ptr();
         let dict_cd = has_cd
             && (!info_d.flag(FLG_HAS_PART_DICT_SINK) || sink_leaves_patched(rel, s, schema, e, tv, part, ver, snap)?);
         if super::op_dispatch_ops::scan_part_dicts_answer(rel, s, e, dict_cd, pin, px)? {
@@ -131,7 +131,7 @@ unsafe fn scan_pinned(
             if part_open_slot_impl(rel, s, None, schema, e, tv, ver, pin, snap, only_g, &mut cx)? {
                 if items.len() > 1 && !info.router.is_null() && !info.flag(FLG_SURVEY) && !info.flag(FLG_HAS_GRAN_SINK)
                 {
-                    let directory = crate::guard::opt_slice(pin.gdir, part.hdr().ngranules as usize);
+                    let directory = pin.granules();
                     pg_try(|| {
                         crate::host::sift_f2_prefetch_cols(
                             rel,
@@ -199,7 +199,7 @@ fn scan_part(
     } else {
         None
     };
-    let part_ref = unsafe { &*pin.part };
+    let part_ref = unsafe { &*pin.part_ptr() };
     let zone_cd =
         has_cd && (!info.flag(FLG_HAS_ZONE_SINK) || sink_leaves_patched(rel, s, schema, e, tv, part_ref, ver, snap)?);
     if !super::op_dispatch_ops::scan_zones_answer(rel, s, &mut pin, e, zone_cd, d, px)? {

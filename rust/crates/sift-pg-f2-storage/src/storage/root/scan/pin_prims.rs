@@ -26,7 +26,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
     z_out: &mut CSiftZone,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let gd = &*pin.gdir.add(g as usize);
+        let gd = &pin.granules()[g as usize];
         *nrows_out = gd.nrows;
         *data_len_out = gd.data_len;
         let mut eligible_out = false;
@@ -108,7 +108,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pin = *part_entry.c_part.cast::<*mut CSiftF2PartPin>();
-        let gd = &*(*pin).gdir.add(g as usize);
+        let gd = &(*pin).granules()[g as usize];
         let mut wmask = [false; 1024];
         let nc = want.len().min(wmask.len());
         wmask[..nc].copy_from_slice(&want[..nc]);
@@ -119,7 +119,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
         let slab = slot.slab;
         crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
             rel.as_ptr(),
-            (*pin).part,
+            (*pin).part_ptr(),
             g,
             wmask.as_ptr(),
             gd,
@@ -127,7 +127,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
         )?;
         crate::f2::storage::granule::core::sift_rs_granule_open_part(
             rel.as_ptr(),
-            (*pin).part,
+            (*pin).part_ptr(),
             slab.cast(),
             gd.data_len,
             gd,
@@ -166,8 +166,8 @@ pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pin = *part_entry.c_part.cast::<*mut CSiftF2PartPin>();
-        let part = (*pin).part;
-        let gd = &*(*pin).gdir.add(g as usize);
+        let part = (*pin).part_ptr();
+        let gd = &(*pin).granules()[g as usize];
         let ncols = usize::from((*part).hdr().ncols).max(1);
         let none = vec![false; ncols];
         let rec = crate::f2::storage::common::pg_alloc_cur(usize::try_from(gd.data_len).unwrap_or(0).max(1), false)?;
@@ -193,8 +193,8 @@ pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
         Ok(())
     }
 }
-pub(super) unsafe fn sift_f2s3_pin_win_gran_len(pin: &CSiftF2PartPin, g: u32) -> usize {
-    let raw = unsafe { (*pin.gdir.add(g as usize)).data_len as usize };
+pub(super) fn sift_f2s3_pin_win_gran_len(pin: &CSiftF2PartPin, g: u32) -> usize {
+    let raw = pin.granules()[g as usize].data_len as usize;
     (raw + 7) & !7
 }
 pub(super) fn sift_f2s3_pin_slot_mask_and(dst: &mut [u64], mask: &[u64], nrows: u16) -> u32 {

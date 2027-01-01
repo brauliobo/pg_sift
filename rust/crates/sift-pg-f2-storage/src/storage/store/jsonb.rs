@@ -173,7 +173,7 @@ unsafe fn part_float8_paths_bounded(
             let phys = store_part_phys_impl(store, col_map, None)?;
             let (ep, ne) = pg_pin_exc(rel, &mut *pin)?;
             let exc = crate::guard::opt_slice(ep, ne.max(0) as usize);
-            let ng = (*(*pin).part).hdr().ngranules;
+            let ng = (*pin).granules().len() as u32;
             for &leaf in leaves {
                 let col = if phys.is_null() { leaf } else { c_int::from(*phys.add(leaf as usize)) };
                 let scalar = ((*store.schema).cols()[leaf as usize]).parent < 0;

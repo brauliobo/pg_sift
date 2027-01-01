@@ -203,7 +203,7 @@ fn ensure_chunks(rel: &HostRel, gb: &CSiftF2GranuleBuf, chunks: &[c_int]) -> Res
         if reqs.len() > 1 {
             sift_host::sort::sort_unstable_by_key(&mut reqs[..], |r| r.off);
         }
-        let part = (*gb.pin).part;
+        let part = (*gb.pin).part_ptr();
         let mut bytes_read = 0u64;
         let mut from = 0usize;
         while from != reqs.len() {
@@ -256,7 +256,7 @@ unsafe fn init_sliced(
 ) -> Result<(), SiftError> {
     unsafe {
         let gb = &*gb_p;
-        let part = (*gb.pin).part;
+        let part = (*gb.pin).part_ptr();
         let part_ref = &*part.cast::<sift_pg_col::host::types::CSiftPart>();
         let gs = sift_r3_del_part_section(part.cast(), SEC_GRANULES);
         let ncols = u32::from(part_ref.hdr().ncols);

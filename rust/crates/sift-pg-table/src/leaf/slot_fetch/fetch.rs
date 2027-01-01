@@ -180,7 +180,7 @@ unsafe extern "C" fn ft_pk_hit_cb(
                     return true;
                 }
             }
-            let gd = &*pin.gdir.add(h.granule_id as usize);
+            let gd = &pin.granules()[h.granule_id as usize];
             let xm = gd.min_xid as u32;
             let mut vis = f.vis.borrow_mut();
             let ins = (gd.flags & SIFT_GDESC_ALL_FROZEN) != 0

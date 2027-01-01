@@ -450,11 +450,12 @@ pub(crate) unsafe fn dyn_prune_granule_impl(
     patches: Option<&CSiftColDeltaGranMap>,
     all_patched: bool,
 ) -> Result<StorePrune, SiftError> {
-    if dyn_preds.is_empty() || unsafe { ((*pin.part).hdr().fmt21_flags & SIFT_PART_F21_DYN_JSONB) == 0 } {
+    let Some(header) = pin.header() else { return Ok(StorePrune::Keep) };
+    if dyn_preds.is_empty() || header.fmt21_flags & SIFT_PART_F21_DYN_JSONB == 0 {
         return Ok(StorePrune::Keep);
     }
-    let (ng, part_nrows) = unsafe { ((*pin.part).hdr().ngranules, (*pin.part).hdr().nrows) };
-    let gnr: Vec<u32> = (0..ng).map(|i| u32::from(unsafe { pin_gdir(pin, i).nrows })).collect();
+    let (ng, part_nrows) = (header.ngranules, header.nrows);
+    let gnr: Vec<u32> = pin.granules().iter().map(|gd| u32::from(gd.nrows)).collect();
     let Some(part) = (unsafe { pin_dyn_part(rel, pin)? }) else {
         return Ok(StorePrune::Keep);
     };
@@ -619,7 +620,8 @@ pub(crate) unsafe fn store_granule_prune_impl(
         false
     };
     let all_patched = pv.sv.delta.is_none() && p.has_col_delta;
-    let mut host = StorePruneHost { p, g, nrows, all_patched, patches: None, exc: &[] };
+    let mut host =
+        StorePruneHost { p, g, nrows: u32::from(pin_gdir(pv.pin, g).nrows), all_patched, patches: None, exc: &[] };
     let shape = PruneShape {
         leaves: unsafe { pv.read.view(np, 0, 0) }.leaves,
         nzones: pv.sv.opts.nzones.max(0) as usize,

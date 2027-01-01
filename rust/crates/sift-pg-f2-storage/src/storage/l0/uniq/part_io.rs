@@ -1,6 +1,5 @@
 //! What a published part keeps for a unique index: its rows and the filter of its keys.
 
-use crate::f2::storage::granule::part::part_ngranules;
 use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
 use crate::f2::storage::granule::part::write_abi::SEC_UNIQUE_FILTER;
 use crate::f2::storage::l0::uniq::bloom::Block;
@@ -17,7 +16,7 @@ use core::ptr::{self, NonNull};
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::guard::{host_out, opt_slice};
+use sift_pg_base::guard::host_out;
 use sift_pg_base::kept;
 use sift_pg_base::pg::{McxtOps as _, McxtRef, PgBox, PgMemCtx, PgSlice, PgVec, guard};
 use sift_pg_col::host::types::{CGranuleDesc, CSiftF2PartPin, CSiftPart};
@@ -53,12 +52,12 @@ impl<'a> PinnedKeyPart<'a> {
 
     const fn part(&self) -> *const CSiftPart {
         // SAFETY: the pin is held.
-        unsafe { self.pin.as_ref() }.part
+        unsafe { self.pin.as_ref() }.part_ptr()
     }
 
     fn granules(&self) -> &[CGranuleDesc] {
         // SAFETY: a pinned part has an entry for each granule.
-        unsafe { opt_slice(self.pin.as_ref().gdir, part_ngranules(&*self.part().cast()) as usize) }
+        unsafe { self.pin.as_ref().granules() }
     }
 
     /// The rows of a granule, in memory of the current context.
@@ -66,7 +65,7 @@ impl<'a> PinnedKeyPart<'a> {
         let rows = self.granules()[granule].nrows as usize;
         // SAFETY: the part is pinned and has this granule. The new array has an entry for each row.
         unsafe {
-            let (index, dir) = (self.index.as_ptr(), self.pin.as_ref().gdir);
+            let (index, dir) = (self.index.as_ptr(), self.granules().as_ptr());
             let read =
                 |out: &mut *mut u64, err| sift_r3_part_read_tids(index, self.part(), dir, granule as u32, out, err);
             let tids = host_out(ptr::null_mut(), |out, err| read(out, err))?;

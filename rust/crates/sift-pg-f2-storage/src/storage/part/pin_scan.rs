@@ -204,18 +204,18 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
             return Ok(class_blocks_pred(&cls, def, pred));
         }
         if let Some(pr) = pin {
-            let gdir = pr.gdir.cast_const();
-            let pin_exc = pr.exc.cast_const();
-            let pin_nexc = pr.nexc;
-            if ptr::eq(ex.as_ptr(), pin_exc) && (idx as c_int) < pin_nexc {
+            let gdir = pr.granules().as_ptr();
+            let entries = pr.exceptions().unwrap_or_default();
+            if ptr::eq(ex.as_ptr(), entries.as_ptr()) && idx < entries.len() {
+                let pin_nexc = entries.len();
                 let mut cache = pr.exc_class.cast::<ExcClassEntry>();
                 if cache.is_null() {
-                    let bytes = (pin_nexc.max(1) as usize) * core::mem::size_of::<ExcClassEntry>();
+                    let bytes = pin_nexc * core::mem::size_of::<ExcClassEntry>();
                     cache = pg_alloc(pr.cx.as_ref(), bytes, true).cast::<ExcClassEntry>();
                     pr.exc_class = cache.cast();
                     sift_f2d_pin_sync_growth(ptr::from_mut(pr).cast());
                 }
-                let ent = &mut sift_pg_base::guard::opt_slice_mut(cache, pin_nexc as usize)[idx];
+                let ent = &mut sift_pg_base::guard::opt_slice_mut(cache, pin_nexc)[idx];
                 if (ent.flags & EXC_CLS_LOADED) == 0 {
                     let (tm, fl) = sift_f2d_part_classify_exc_try(rel, part, gdir, g, col)?;
                     *ent = ExcClassEntry { tag_mask: tm, flags: fl, pad: 0 };
@@ -312,7 +312,7 @@ unsafe fn pin_read_optional_sec(
     pin: &mut CSiftF2PartPin,
     tag: u16,
 ) -> Result<Option<(*const CSiftPart, *mut u8, u64)>, sift_host::SiftError> {
-    let part = pin.part.cast_const();
+    let part = pin.part_ptr().cast_const();
     if unsafe { sift_f2d_part_section(part, tag) }.is_null() {
         return Ok(None);
     }
@@ -382,21 +382,17 @@ pub unsafe fn sift_rs_f2_pin_exc<'a>(
     state: &'a mut CSiftF2PartPin,
 ) -> Result<&'a [CVariantExcSummary], sift_host::SiftError> {
     unsafe {
-        if !state.exc_read {
-            let (kept, nexc) = if let Some((_part, raw, len)) = pin_read_optional_sec(rel, state, SEC_VARIANT_EXC)? {
-                let k = pin_keep(state, raw, len).cast::<CVariantExcSummary>();
-                let n =
-                    if k.is_null() { 0 } else { (len as usize / core::mem::size_of::<CVariantExcSummary>()) as c_int };
-                (k, n)
+        if state.exceptions().is_none() {
+            let entries = if let Some((_part, raw, len)) = pin_read_optional_sec(rel, state, SEC_VARIANT_EXC)? {
+                let kept = pin_keep(state, raw, len).cast::<CVariantExcSummary>();
+                sift_pg_base::guard::opt_slice(kept, len as usize / core::mem::size_of::<CVariantExcSummary>())
             } else {
-                (ptr::null_mut(), 0)
+                &[]
             };
-            state.exc = kept;
-            state.nexc = nexc;
-            state.exc_read = true;
+            state.set_exceptions(entries);
             sift_f2d_pin_sync_growth(ptr::from_mut(state).cast());
         }
-        Ok(sift_pg_base::guard::opt_slice(state.exc.cast_const(), state.nexc.max(0) as usize))
+        Ok(state.exceptions().unwrap_or_default())
     }
 }
 pub unsafe fn sift_rs_f2_pin_zones<'a>(
@@ -405,7 +401,7 @@ pub unsafe fn sift_rs_f2_pin_zones<'a>(
     leaf: c_int,
 ) -> Result<Option<&'a [CZone]>, sift_host::SiftError> {
     unsafe {
-        let part = state.part;
+        let part = state.part_ptr();
         let hdr = (&*part).hdr();
         let zs = sift_f2d_part_section(part, SEC_ZONES);
         let ng = hdr.ngranules;
@@ -448,7 +444,7 @@ pub unsafe fn sift_rs_f2_pin_point<'a>(
 ) -> Result<Option<&'a sift_abi::handles::SiftPointDir>, sift_host::SiftError> {
     unsafe {
         if !state.point_read {
-            let (part, cx) = (state.part.cast::<u8>(), state.cx);
+            let (part, cx) = (state.part_ptr().cast::<u8>(), state.cx);
             let mut pd = ptr::null_mut();
             crate::f2::storage::part::point_dir::sift_rs_point_dir_open(rel, part.cast(), cx, &mut pd)?;
             state.point = pd.cast();
@@ -466,21 +462,20 @@ pub unsafe fn sift_rs_f2_pin_range_zone<'a>(
     type_oid: u32,
 ) -> Result<Option<&'a CRangeZone>, sift_host::SiftError> {
     unsafe {
-        if !state.range_zones_read {
-            let part = crate::storage::part::base::api::open_part(state.part.cast())?;
-            if let Some(zones) = sift_f2d_range_zone_read_try(rel, part)? {
+        if state.range_zones().is_none() {
+            let part = crate::storage::part::base::api::open_part(state.part_ptr().cast())?;
+            let entries = if let Some(zones) = sift_f2d_range_zone_read_try(rel, part)? {
                 let len = core::mem::size_of_val(&*zones);
-                state.nrange_zones = zones.len() as c_int;
-                state.range_zones = pin_keep(state, zones.into_raw().cast(), len as u64).cast();
-            }
-            state.range_zones_read = true;
+                let n = zones.len();
+                let kept = pin_keep(state, zones.into_raw().cast(), len as u64);
+                sift_pg_base::guard::opt_slice(kept.cast(), n)
+            } else {
+                &[]
+            };
+            state.set_range_zones(entries);
             sift_f2d_pin_sync_growth(ptr::from_mut(state).cast());
         }
-        let (rz_ptr, n) = (state.range_zones, state.nrange_zones);
-        if rz_ptr.is_null() || n <= 0 {
-            return Ok(None);
-        }
-        let rzs = sift_pg_base::guard::opt_slice(rz_ptr, n.max(0) as usize);
+        let rzs = state.range_zones().unwrap_or_default();
         Ok(rzs
             .binary_search_by(|z| z.granule.cmp(&g).then_with(|| i32::from(z.col).cmp(&col)))
             .ok()

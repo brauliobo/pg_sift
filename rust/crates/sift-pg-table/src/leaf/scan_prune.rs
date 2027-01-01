@@ -142,7 +142,7 @@ pub(crate) unsafe fn pr_spans_try<'a>(
     if prune.is_some() || ng == 0 {
         let held =
             unsafe { crate::leaf::scan::F2ScanPin::open(rel, store, &part.desc, part.entry.part_id as u32, false)? };
-        let (data, mapped) = (held.data().part, !held.data().col_map.is_null());
+        let (data, mapped) = (held.data().part_ptr(), !held.data().col_map.is_null());
         if let Some(p) = prune.filter(|_| !mapped) {
             let n = unsafe {
                 sift_f2_granule_spans(
@@ -197,7 +197,7 @@ pub(crate) unsafe fn pr_granule_try(
         let schema = &*st.schema;
         let psets_ptr = pm.psets;
         (
-            pin.part,
+            pin.part_ptr(),
             map,
             np,
             schema.cols(),

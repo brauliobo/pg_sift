@@ -172,7 +172,7 @@ impl Pull {
                 }
                 self.place.pin = pin;
                 let pin_ref = &*pin;
-                let (part, dir) = (pin_ref.part, pin_ref.gdir);
+                let (part, dir) = (pin_ref.part_ptr(), pin_ref.granules().as_ptr());
                 self.place.part = part;
                 self.place.reading = !part.is_null();
                 self.place.dir = dir;

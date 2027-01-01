@@ -410,7 +410,7 @@ pub unsafe fn sift_f2as_pg_ord_part_open(
         let mut sr_index1: i32 = 0;
         let nspans = if scan::sift_pg_f2scan_f2_granule_spans(
             os.rel.cast(),
-            (*pin).part.cast(),
+            (*pin).part_ptr().cast(),
             crate::common::host_arg(os.f),
             s.keys.as_ptr().cast(),
             s.keyplan.as_ptr().cast(),

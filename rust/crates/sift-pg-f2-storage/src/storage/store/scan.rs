@@ -392,7 +392,7 @@ pub unsafe fn sift_f2_store_zones_exclude(
                 else {
                     continue;
                 };
-                let part = &*pin.part;
+                let part = &*pin.part_ptr();
                 let exc_blk = pg_exc_blocks_pred(rel, pin, part, Some(cdef), pr, exc_slice, g, leaf)?;
                 let pset = psets
                     .as_deref_mut()

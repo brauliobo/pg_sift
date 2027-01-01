@@ -491,8 +491,8 @@ pub unsafe fn pg_free(p: *mut c_void) {
 }
 pub(crate) use sift_pg_base::pg::check_interrupts as pg_check_interrupts;
 #[inline]
-pub(crate) unsafe fn pin_gdir(pin: &CSiftF2PartPin, g: u32) -> &CGranuleDesc {
-    unsafe { &*pin.gdir.add(g as usize) }
+pub(crate) fn pin_gdir(pin: &CSiftF2PartPin, g: u32) -> &CGranuleDesc {
+    &pin.granules()[g as usize]
 }
 const _: () = assert!(size_of::<CSiftF2GranOffer>() == 168);
 const _: () = assert!(size_of::<CScanBatchView>() == 88);

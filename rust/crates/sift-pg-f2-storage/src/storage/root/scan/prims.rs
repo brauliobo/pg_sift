@@ -1,4 +1,4 @@
-use crate::f2::storage::abi::base::{CGranuleDesc, CRelFileLocator};
+use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::meta::key_marks::HeldKeyMarks;
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
@@ -10,15 +10,6 @@ use core::ptr::{self, NonNull};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::{TidHashHitC, TidIndexEntryC};
 use sift_pg_table::types::CSiftF2Store;
-pub(super) struct LocPinMeta {
-    pub(super) ng: u32,
-    pub(super) gdir: *const CGranuleDesc,
-    pub(super) tid_min: u64,
-    pub(super) tid_max: u64,
-    pub(super) nrows: u64,
-    pub(super) ext_flags: u8,
-    pub(super) part: *const sift_pg_col::host::types::CSiftPart,
-}
 pub(super) fn sift_f2s3_slab_rel_loc(rel: &HostRel, loc_out: &mut CRelFileLocator) {
     *loc_out = sift_pg_base::pg::RelFields::locator(rel);
 }
@@ -40,20 +31,6 @@ pub(super) unsafe fn sift_f2s3_par_morsel_set_tids_unneeded(scan: &sift_abi::Hos
 }
 pub(super) use crate::storage::root::scan::morsel::par_morsel_run_rs as sift_f2s3_par_morsel_run_try;
 
-pub(super) unsafe fn sift_f2s3_loc_pin_meta(pin: &CSiftF2PartPin) -> LocPinMeta {
-    unsafe {
-        LocPinMeta {
-            ng: (*pin.part).hdr().ngranules,
-            gdir: pin.gdir,
-            tid_min: pin.tid_min,
-            tid_max: pin.tid_max,
-            nrows: pin.desc.nrows,
-            ext_flags: (*(&raw const pin.desc).cast::<CSiftPartDesc>()).ext_flags,
-            part: pin.part,
-        }
-    }
-}
-
 pub(crate) use crate::f2::storage::part::tid::sift_rs_f2_tid_dir_granules;
 pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
     rel: &HostRel,
@@ -68,7 +45,7 @@ pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
         if f.is_null() {
             return Ok(());
         }
-        let marks = crate::f2::storage::part::marks::sift_rs_part_key_marks(rel, &*pin.part, &*f.cast())?;
+        let marks = crate::f2::storage::part::marks::sift_rs_part_key_marks(rel, &*pin.part_ptr(), &*f.cast())?;
         let Some(km) = marks.and_then(HeldKeyMarks::get) else { return Ok(()) };
         let mut plan: crate::f2::storage::abi::structs::CSiftKeyPlan = sift_pg_base::zero::FromZeros::new_zeroed();
         if !crate::f2::storage::part::prune::sift_f2_key_range_plan(&*f.cast(), range, &mut plan) {
@@ -141,7 +118,7 @@ pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
         let mut nhits: c_int = 0;
         crate::f2::storage::part::tid::sift_rs_tid_hash_find(
             rel,
-            pin.part,
+            pin.part_ptr(),
             pin.desc.nrows,
             tid,
             (&raw mut pin.tid_hash).cast(),
@@ -191,7 +168,7 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
     visitor: &mut GranuleVisitor<'_, '_>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let gd = &*pin.gdir.add(g as usize);
+        let gd = &pin.granules()[g as usize];
         let Some(load_nn) = load_fn else {
             return Ok(false);
         };
@@ -271,7 +248,7 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
         }
         let pg = PinRel(pin_raw);
         let pin = pg.0.cast::<CSiftF2PartPin>();
-        if granule >= (*(*pin).part).hdr().ngranules || row >= (*(*pin).gdir.add(granule as usize)).nrows {
+        if (*pin).granules().get(granule as usize).is_none_or(|gd| row >= gd.nrows) {
             return Err(sift_host::SiftError::corrupt_data("sift: a column delta names a row outside its granule"));
         }
         let gb = crate::host::sift_rs_f2_gcache_get(rel, store, &*pin, granule)?.as_ptr().cast();

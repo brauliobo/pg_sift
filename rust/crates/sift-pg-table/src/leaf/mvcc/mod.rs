@@ -85,7 +85,7 @@ unsafe fn pin_dv_granule_res<'a>(
 unsafe fn pin_tidx_res<'a>(rel: &HostRel, g: &'a CSiftF2GranuleBuf) -> Result<&'a CSiftTidIndexEntry, SiftError> {
     let mut out = ptr::null();
     unsafe {
-        let count = (*(*g.pin).part).hdr().ngranules as usize;
+        let count = (*g.pin).granules().len();
         sift_r3_pin_tidx(rel.as_ptr(), g.pin.cast(), &mut out)?;
         sift_pg_base::guard::opt_slice(out.cast(), count)
             .get(g.granule_id as usize)

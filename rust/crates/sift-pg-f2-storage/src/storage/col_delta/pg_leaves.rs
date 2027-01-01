@@ -161,16 +161,16 @@ pub(crate) unsafe fn sift_cd_pg_point_row_read_try(
         sift_pg_base::pg::pg_try_call(move || {
             let mut lg: CSiftLazyGranule = sift_pg_base::zero::FromZeros::new_zeroed();
             let chunk = leaf + 1;
-            let gd = pin.gdir.add(g as usize);
+            let gd = ptr::from_ref(&pin.granules()[g as usize]);
             crate::host::sift_lazy_granule_open_desc(
                 rel.as_ptr().cast(),
-                pin.part.cast(),
+                pin.part_ptr().cast(),
                 g,
                 gd.cast(),
                 (&raw mut lg).cast(),
             );
             crate::host::sift_lazy_granule_load(rel.as_ptr().cast(), (&raw mut lg).cast(), &chunk, 1);
-            let v = abi_granule_open_part(rel, pin.part, lg.rec, lg.gd.data_len, (&raw const lg.gd).cast());
+            let v = abi_granule_open_part(rel, pin.part_ptr(), lg.rec, lg.gd.data_len, (&raw const lg.gd).cast());
             crate::host::sift_granule_ints(&v, leaf, vals.as_mut_ptr(), nulls.as_mut_ptr());
         })
     }

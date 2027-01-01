@@ -521,7 +521,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
             }
             let pin = sift_f2_pin_hold((sift_f2_pin_open(rel, w.store, d, part_id as u32)).cast());
             let pp = &*pin.cast::<CSiftF2PartPin>();
-            let part = pp.part;
+            let part = pp.part_ptr();
             let ng = part_ngranules(&*part.cast());
             let has_cd = (*tv).has_col_delta;
             let mut ok = true;
@@ -622,16 +622,16 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                         { stor_mcxt_alloc_zero(plan_cx.as_ref(), (ng.max(1) as usize) * size_of::<*mut u64>())? }
                             .cast::<*mut u64>();
                     let tidx = sift_f2_pin_tidx(rel, pin);
-                    let gdir = pp.gdir;
+                    let gdir = pp.granules();
                     for g in 0..ng {
                         if !{ sift_f2d_pdel_idx_may_hit(w.cur_pdel, (tidx.byte_add((g as usize) * 24)).cast()) } {
                             continue;
                         }
                         let tids = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                            sift_r3_part_read_tids(rel, part.cast(), gdir, g, output, eb)
+                            sift_r3_part_read_tids(rel, part.cast(), gdir.as_ptr(), g, output, eb)
                         })?;
                         let mask = { stor_mcxt_alloc_zero(plan_cx.as_ref(), SIFT_DV_MASK_WORDS * 8)? }.cast::<u64>();
-                        let nrows = usize::from((*gdir.add(g as usize)).nrows);
+                        let nrows = usize::from(gdir[g as usize].nrows);
                         for r in 0..nrows {
                             if sift_f2d_pdel_idx_has(w.cur_pdel, *tids.add(r)) {
                                 *mask.add(r >> 6) |= 1u64 << (r & 63);
@@ -656,7 +656,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 o.pin = pin.cast();
                 o.pin_slot = pslot.cast();
                 o.part = part.cast();
-                o.gdir = pp.gdir;
+                o.gdir = pp.granules().as_ptr().cast_mut();
                 o.part_id = part_id as u32;
                 o.part_gen = (*d).part_gen;
                 o.ng = ng;

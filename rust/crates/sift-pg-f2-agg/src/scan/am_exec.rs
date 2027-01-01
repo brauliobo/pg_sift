@@ -318,11 +318,11 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
         let pin_ref = &*pin.cast::<CSiftF2PartPin>();
         let offer = GranuleOffer::new(CSiftF2GranOffer {
             rel,
-            part: pin_ref.part,
+            part: pin_ref.part_ptr(),
             desc: state.part.get().cast::<CSiftPartDescHead>(),
             schema,
             g,
-            gd: pin_ref.gdir.add(g as usize),
+            gd: &pin_ref.granules()[g as usize],
             dead: dg,
             snap,
             preds,
@@ -598,7 +598,7 @@ pub(crate) unsafe fn pa_prefetch_window_impl(
                         nu
                     };
                     if nused > 0 || want_tids {
-                        let part = (&*f2_part_pin).part;
+                        let part = (&*f2_part_pin).part_ptr();
                         let pf = call_eb(|eb| {
                             sift_f2as_pg_prefetch_cols(
                                 rel,
@@ -657,7 +657,7 @@ pub(crate) unsafe fn pa_part_dicts_answer_impl(
             {
                 if want {
                     call_eb(|eb| {
-                        sift_f2as_pg_part_dict_load(rel, pin_ref.part, lf, dict, &mut *eb);
+                        sift_f2as_pg_part_dict_load(rel, pin_ref.part_ptr(), lf, dict, &mut *eb);
                     })?;
                 }
             }
@@ -700,7 +700,7 @@ pub(crate) unsafe fn pa_zones_check_impl(
             let _ = result_to_status(err, Err(e));
             return false;
         }
-        *ng_out = (&*(&*pin_p).part).hdr().ngranules;
+        *ng_out = (&*pin_p).granules().len() as u32;
         nexc == 0
     }
 }

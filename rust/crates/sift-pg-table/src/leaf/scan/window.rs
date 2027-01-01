@@ -339,7 +339,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
             )?));
         }
         let pin = s.pin()?.as_ptr();
-        let gd = &*(*pin).gdir.add(g as usize);
+        let gd = &(*pin).granules()[g as usize];
         if s.has_range && (gd.tid_max < s.mintid || gd.tid_min > s.maxtid) {
             return Ok(false);
         }
@@ -363,7 +363,7 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         } else {
             s.parallel_read = true;
         }
-        let is_remote = !(*(*pin).part).remote.is_null();
+        let is_remote = !(*(*pin).part_ptr()).remote.is_null();
         if is_remote {
             sift_tier_pf_table_step(
                 s.rel,

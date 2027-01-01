@@ -81,7 +81,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
                 (cursor.pin, ord_cur_granule(cursor, cursor.win.gi), cursor.pcx_pp.cd_map)
             };
             let pin = &*pin_ptr;
-            let pgen = (*pin.part).hdr().part_gen;
+            let pgen = (*pin.part_ptr()).hdr().part_gen;
             let nbyref = ordered.nbyref_leaves.max(0) as usize;
             let byref = ordered.byref_leaves.as_ptr();
             let mat_lg = &raw mut ordered.mat_lg;
@@ -92,9 +92,9 @@ pub(crate) unsafe fn ord_emit_row_impl(
                 call_eb(|eb| {
                     sift_f2as_pg_lazy_gran_open(
                         ordered.rel.cast(),
-                        pin.part,
+                        pin.part_ptr(),
                         g,
-                        pin.gdir.add(g as usize),
+                        &pin.granules()[g as usize],
                         mat_lg,
                         mat_v,
                         eb,

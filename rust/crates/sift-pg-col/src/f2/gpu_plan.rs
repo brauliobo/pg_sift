@@ -156,9 +156,8 @@ fn in_spans(spans: &[[u32; 2]], gl: u32) -> bool {
     let idx = spans.partition_point(|s| s[1] <= gl);
     idx < spans.len() && gl >= spans[idx][0]
 }
-fn zone_rules_out(q: &GpuColumns<'_>, in_sorted: &[Option<Vec<i64>>], pp: &PlanPart, gl: usize) -> bool {
-    // SAFETY: a part has one zone of each column for each of its granules.
-    let zone = |slot: usize| unsafe { &*pp.zone[slot].add(gl) };
+fn zone_rules_out(q: &GpuColumns<'_>, in_sorted: &[Option<Vec<i64>>], zones: &[&[CZone]], gl: usize) -> bool {
+    let zone = |slot: usize| &zones[slot][gl];
     let test = |t: &GpuZoneTest| {
         let z = zone(t.slot);
         (z.flags & SIFT_ZONE_NONE) != 0
@@ -393,11 +392,17 @@ pub(crate) unsafe fn plan_granules(
                     pv.parts[pi].spans = sift_pg_base::guard::opt_slice(sp_ptr, nsp.max(0) as usize).to_vec();
                 }
             }
-            for gl in 0..ng {
-                if !in_spans(&pv.parts[pi].spans, gl) || zone_rules_out(q, &in_sorted, &pv.parts[pi], gl as usize) {
+            let part = &pv.parts[pi];
+            let directory = sift_pg_base::guard::opt_slice(part.gdir, ng as usize);
+            let mut zones: [&[CZone]; SIFT_VK_MAXCOLS] = [&[]; SIFT_VK_MAXCOLS];
+            for (column, &data) in zones[..ncols].iter_mut().zip(&part.zone) {
+                *column = sift_pg_base::guard::opt_slice(data, directory.len());
+            }
+            for (index, gd) in directory.iter().enumerate() {
+                let gl = index as u32;
+                if !in_spans(&part.spans, gl) || zone_rules_out(q, &in_sorted, &zones[..ncols], index) {
                     continue;
                 }
-                let gd = &*pv.parts[pi].gdir.add(gl as usize);
                 let pend_ptr =
                     if pv.parts[pi].pend.is_null() { ptr::null() } else { *pv.parts[pi].pend.add(gl as usize) };
                 let mut mask_buf = [0u64; SIFT_DV_MASK_WORDS];
@@ -428,8 +433,7 @@ pub(crate) unsafe fn plan_granules(
                 p.enc_bytes += u64::from(gd.data_len) * (ncols as u64) / u64::from(pv.parts[pi].part_ncols.max(1));
                 let mut est = 0u32;
                 for c in 0..ncols {
-                    let z = &*pv.parts[pi].zone[c].add(gl as usize);
-                    let part = &pv.parts[pi];
+                    let z = &zones[c][index];
                     let (rel, phys) = (u64::from(loc.rel_number), part.phys[c]);
                     let key = sift_gpu_chunk_key(loc.spc_oid, loc.db_oid, rel, part.part_id, part.part_gen, phys, gl);
                     pv.keys.push(key);

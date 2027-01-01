@@ -300,9 +300,9 @@ impl CSiftStorePart {
                 entry: &*self.e,
                 desc: &*self.d,
                 px: self.px.cast::<super::op_dispatch::CSiftPendDelIndex>().as_ref(),
-                pin: core::ptr::NonNull::new(self.pin),
-                part: pin.and_then(|pin| pin.part.as_ref()),
-                col_map: pin.and_then(|pin| pin.col_map.cast::<CSiftF2ColMap>().as_ref()),
+                pin,
+                part: &*pin.part_ptr(),
+                col_map: pin.col_map.cast::<CSiftF2ColMap>().as_ref(),
                 read: &*self.r,
                 cx: &*self.cx,
             }

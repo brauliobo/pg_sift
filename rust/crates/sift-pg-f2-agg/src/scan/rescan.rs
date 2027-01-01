@@ -523,9 +523,9 @@ unsafe fn fill_granule(
             let mut gv = [0u8; 64];
             sift_f2as_pg_lazy_gran_open(
                 rel,
-                pin_ref.part,
+                pin_ref.part_ptr(),
                 g,
-                pin_ref.gdir.add(g as usize),
+                &pin_ref.granules()[g as usize],
                 &mut lg,
                 gv.as_mut_ptr().cast(),
                 err,

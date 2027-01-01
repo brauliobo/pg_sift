@@ -378,13 +378,13 @@ pub unsafe fn sift_r3_gb_pin_build_try(
             };
             vr.buffer_result()?;
             let part = vr.predicate.cast::<CSiftPart>();
-            pin.part = part;
             (*part).pin = pin_ptr;
             let mut gr =
                 WriteDeletes { kind: 12, relation: rel.as_ptr().cast(), snapshot: part.cast(), ..Default::default() };
             gr.delete_result()?;
             let gdir = gr.snapshot.cast::<CGranuleDesc>();
-            pin.gdir = gdir;
+            let directory = sift_pg_base::guard::opt_slice(gdir, part_ngranules(&*part) as usize);
+            pin.set_part(&mut *part, directory)?;
             if !store.host.is_null() && (*store.host).build_col_map.is_some() {
                 let mut cmr = PartitionTier {
                     partition: crate::host::input_ptr(store),
@@ -395,10 +395,9 @@ pub unsafe fn sift_r3_gb_pin_build_try(
                 cmr.partition_result()?;
                 pin.col_map = core::ptr::with_exposed_provenance_mut(cmr.value as usize);
             }
-            let ng = part_ngranules(&*part.cast());
             let mut tmin = u64::MAX;
             let mut tmax = 0u64;
-            for gd in sift_pg_base::guard::opt_slice(gdir, ng as usize) {
+            for gd in directory {
                 tmin = tmin.min(gd.tid_min);
                 tmax = tmax.max(gd.tid_max);
             }
@@ -507,12 +506,12 @@ unsafe fn gbuf_make_inner(
             pin.ext_holds += 1;
             stor_mcxt_reg_cb(cx.as_ref(), sift_r3_gbuf_gone_cb, gb_ptr.cast(), ptr::null_mut())?;
             gb.gid = g;
-            let part = pin.part;
-            let gdir = pin.gdir;
+            let part = pin.part_ptr();
+            let gdir = pin.granules();
             if lazy {
                 let lg_ptr = stor_mcxt_alloc_zero(cx.as_ref(), size_of::<CLazyGranule>())?.cast::<CLazyGranule>();
                 gb.lazy = lg_ptr;
-                sift_r3_lazy_granule_open_desc(rel.as_ptr(), part, g, gdir.add(g as usize), lg_ptr)?;
+                sift_r3_lazy_granule_open_desc(rel.as_ptr(), part, g, &gdir[g as usize], lg_ptr)?;
                 let lg = &*lg_ptr;
                 let gd = lg.gd;
                 gb.gdesc = gd;
@@ -526,7 +525,7 @@ unsafe fn gbuf_make_inner(
                     &raw mut gb.view,
                 )?;
             } else {
-                gb.gdesc = *gdir.add(g as usize);
+                gb.gdesc = gdir[g as usize];
                 sift_f2_gbuf_init_sliced(rel.as_ptr(), gb_ptr.cast(), ptr::null(), load_chunks);
             }
             let gdesc = gb.gdesc;
@@ -541,7 +540,7 @@ unsafe fn gbuf_make_inner(
                 gb.scmin = gdesc.single_cmin;
             } else if !all_frozen {
                 let mut vers = ptr::null_mut();
-                sift_r3_part_read_vers(rel.as_ptr(), part, gdir, g, &mut vers)?;
+                sift_r3_part_read_vers(rel.as_ptr(), part, gdir.as_ptr(), g, &mut vers)?;
                 gb.vers = vers.cast();
             }
             gb.all_frozen = all_frozen || (!single_xact && gb.vers.is_null());
