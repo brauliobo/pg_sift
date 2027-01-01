@@ -225,7 +225,7 @@ pub(super) unsafe fn load_node_months(
             sift_rs_f2a_scube_read_bytes(
                 blk.add((cell.cube_off - cbase) as usize),
                 cell.cube_len,
-                &raw mut mc,
+                &mut mc,
                 true,
                 true,
                 &mut ok,
@@ -264,7 +264,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_load_l1_node_state(
         let mut status = sift_rs_f2a_scube_read_bytes(
             blk.as_ptr().cast::<c_char>().add((ndr.all_cube_off - base) as usize),
             ndr.all_cube_len,
-            all,
+            &mut *all,
             true,
             true,
             &mut ok,
@@ -343,7 +343,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
         let (oldr, rr) = { (old, &*r) };
         let mut all: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let mut have = false;
-        sift_f2a_scope_key_cube(old, &*r, SIFT_SCOPE_NO_MONTH, &raw mut all, &mut have)?;
+        sift_f2a_scope_key_cube(old, &*r, SIFT_SCOPE_NO_MONTH, &mut all, &mut have)?;
         if !have {
             return Ok(false);
         }

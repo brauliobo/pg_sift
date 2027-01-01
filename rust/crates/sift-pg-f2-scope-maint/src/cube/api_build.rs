@@ -42,7 +42,7 @@ pub(crate) unsafe fn sift_scope_cube_live(
     r: *const SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
     e: crate::scope::store::entity::ScopeEntity<'_>,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     st_in: *mut SiftScopeDeltaStatsC,
 ) -> bool {
     unsafe {

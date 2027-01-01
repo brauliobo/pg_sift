@@ -220,23 +220,20 @@ pub unsafe fn sift_rs_f2a_smonth_get(
     t: &mut SiftScopeMonthTableC,
     month_id: i32,
     shape: SiftScopeShapeC,
-    out: *mut *mut SiftScopeCubeAccC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<&mut SiftScopeCubeAccC, sift_host::SiftError> {
     unsafe {
         let tr = &mut *t;
         if tr.last < tr.n {
             let last_ent = &mut sift_pg_base::guard::opt_slice_mut(tr.e, (tr.n) as usize)[tr.last as usize];
             if last_ent.month_id == month_id {
-                *out = &mut last_ent.cube;
-                return Ok(());
+                return Ok(&mut last_ent.cube);
             }
         }
         let esz = size_of::<SiftScopeMonthEntryC>();
         let (found, mut at) = crate::f2::cube::topk::IdixTable::from_months(tr).lookup(month_id);
         if found {
             tr.last = at;
-            *out = &mut sift_pg_base::guard::opt_slice_mut(tr.e, tr.n as usize)[at as usize].cube;
-            return Ok(());
+            return Ok(&mut sift_pg_base::guard::opt_slice_mut(tr.e, tr.n as usize)[at as usize].cube);
         }
         if tr.n == tr.cap {
             let old = (tr.cap as usize) * esz;
@@ -256,8 +253,7 @@ pub unsafe fn sift_rs_f2a_smonth_get(
         let new_n = tr.n;
         crate::f2::cube::topk::IdixTable::from_months(tr).after_insert(new_n, at)?;
         tr.last = at;
-        *out = &mut ent.cube;
-        Ok(())
+        Ok(&mut ent.cube)
     }
 }
 pub(crate) use self::sift_rs_f2a_smonth_get as smonth_get_inner;
@@ -314,8 +310,7 @@ pub unsafe fn sift_rs_f2a_smonth_add_rows(
                 flush(tr, cur_c, cur_flat, cur_before, cur_nl);
                 cur_c = ptr::null_mut();
                 cur_mid = None;
-                let mut c = ptr::null_mut();
-                smonth_get_inner(&mut *t, mid, shape, &mut c)?;
+                let c = smonth_get_inner(tr, mid, shape)?;
                 cur_mid = Some(mid);
                 cur_c = c;
                 let cs = (&*c).shape;
@@ -340,8 +335,7 @@ pub unsafe fn sift_rs_f2a_smonth_merge_cube(
     src: &SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut c = ptr::null_mut();
-        smonth_get_inner(&mut *t, month_id, shape, &mut c)?;
+        let c = smonth_get_inner(&mut *t, month_id, shape)?;
         let before = sift_scube_bytes(&*c);
         scube_merge_inner(&mut *c, src)?;
         let after = sift_scube_bytes(&*c);

@@ -322,32 +322,30 @@ fn key_takes(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC, ord: u32, gidx: u32) -
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_member_note(
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
     member: i64,
     coded: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let kr = &mut *k;
-        if kr.nrefs == 0 && kr.mcount == 0 {
-            kr.mlo = member;
-            kr.mhi = member;
+        if k.nrefs == 0 && k.mcount == 0 {
+            k.mlo = member;
+            k.mhi = member;
         }
-        kr.mlo = kr.mlo.min(member);
-        kr.mhi = kr.mhi.max(member);
-        if kr.mcount == 0 || member != kr.last_member {
-            kr.mcount += 1;
+        k.mlo = k.mlo.min(member);
+        k.mhi = k.mhi.max(member);
+        if k.mcount == 0 || member != k.last_member {
+            k.mcount += 1;
         }
-        kr.last_member = member;
+        k.last_member = member;
         if coded {
-            if kr.nmembers > 0
-                && sift_pg_base::guard::opt_slice(kr.members, (kr.nmembers) as usize)[(kr.nmembers - 1) as usize]
-                    == member
+            if k.nmembers > 0
+                && sift_pg_base::guard::opt_slice(k.members, (k.nmembers) as usize)[(k.nmembers - 1) as usize] == member
             {
                 return Ok(());
             }
-            if kr.nmembers == kr.capmembers {
-                if kr.capmembers >= L1_MEMBERS_CAP {
-                    let ms = sift_pg_base::guard::opt_slice_mut(kr.members, kr.nmembers as usize);
+            if k.nmembers == k.capmembers {
+                if k.capmembers >= L1_MEMBERS_CAP {
+                    let ms = sift_pg_base::guard::opt_slice_mut(k.members, k.nmembers as usize);
                     ms.sort_unstable();
                     let mut w = 1usize;
                     for r in 1..ms.len() {
@@ -356,24 +354,24 @@ pub unsafe fn sift_rs_f2a_sbld_member_note(
                             w += 1;
                         }
                     }
-                    kr.nmembers = w as u32;
-                    if kr.nmembers > (L1_MEMBERS_CAP * 3) / 4 {
-                        pfree(kr.members);
-                        kr.members = ptr::null_mut();
-                        kr.nmembers = 0;
-                        kr.capmembers = 0;
-                        kr.members_unknown = true;
+                    k.nmembers = w as u32;
+                    if k.nmembers > (L1_MEMBERS_CAP * 3) / 4 {
+                        pfree(k.members);
+                        k.members = ptr::null_mut();
+                        k.nmembers = 0;
+                        k.capmembers = 0;
+                        k.members_unknown = true;
                         return Ok(());
                     }
                 } else {
-                    kr.capmembers = if kr.capmembers == 0 { 64 } else { (kr.capmembers * 2).min(L1_MEMBERS_CAP) };
-                    let bytes = (kr.capmembers as usize) * size_of::<i64>();
-                    kr.members =
-                        crate::cube::common::regrow_in(core::ptr::null_mut(), kr.members.cast(), bytes).cast::<i64>();
+                    k.capmembers = if k.capmembers == 0 { 64 } else { (k.capmembers * 2).min(L1_MEMBERS_CAP) };
+                    let bytes = (k.capmembers as usize) * size_of::<i64>();
+                    k.members =
+                        crate::cube::common::regrow_in(core::ptr::null_mut(), k.members.cast(), bytes).cast::<i64>();
                 }
             }
-            kr.members.add(kr.nmembers as usize).write(member);
-            kr.nmembers += 1;
+            k.members.add(k.nmembers as usize).write(member);
+            k.nmembers += 1;
         }
         Ok(())
     }
@@ -397,8 +395,8 @@ pub(super) unsafe fn sbld_prepare_key(
     unsafe {
         sift_rs_f2a_sbld_cut_if_full(b)?;
         let id = b.key_id(ord)?;
-        let k = ptr::from_mut(b.key_mut(id));
-        sift_rs_f2a_sbld_part_switch(b, k)?;
+        let mut key = b.key_ptr(id);
+        sift_rs_f2a_sbld_part_switch(b, key.as_mut())?;
         Ok(id)
     }
 }

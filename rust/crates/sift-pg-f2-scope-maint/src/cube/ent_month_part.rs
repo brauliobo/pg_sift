@@ -485,18 +485,23 @@ pub unsafe fn sift_rs_f2a_em_fold_rows(
             if !sift_em_live(Some(a)) {
                 break;
             }
-            let ri = r as usize;
-            let excl =
-                !rb.excluded.is_null() && { sift_pg_base::guard::opt_slice(rb.excluded, rb.n as usize)[ri] != 0 };
-            if !rb.member_null.is_null() && sift_pg_base::guard::opt_slice(rb.member_null, rb.n as usize)[ri] != 0 {
-                continue;
-            }
-            if excl && !dual {
-                continue;
-            }
-            let mem = sift_pg_base::guard::opt_slice(rb.member, rb.n as usize)[ri];
+            let Some((mem, excl)) = crate::cube::ent_month_part::member_row(rb, r, dual) else { continue };
             sift_rs_f2a_em_add_row_map(Some(a), mem, rb, r, u8::from(excl))?;
         }
         Ok(true)
+    }
+}
+
+pub(crate) unsafe fn member_row(rows: &crate::cube::abi::SiftScopeRowsC, row: u32, dual: bool) -> Option<(i64, bool)> {
+    unsafe {
+        let i = row as usize;
+        let n = rows.n as usize;
+        let excluded = !rows.excluded.is_null() && sift_pg_base::guard::opt_slice(rows.excluded, n)[i] != 0;
+        if (excluded && !dual)
+            || (!rows.member_null.is_null() && sift_pg_base::guard::opt_slice(rows.member_null, n)[i] != 0)
+        {
+            return None;
+        }
+        Some((sift_pg_base::guard::opt_slice(rows.member, n)[i], excluded))
     }
 }

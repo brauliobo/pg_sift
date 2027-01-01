@@ -144,20 +144,27 @@ pub fn sift_rs_f2a_scope_sections_equal(a: Section<'_>, b: Section<'_>) -> Resul
     Ok(*a == *b.view(0, b.len())?)
 }
 /* ---- Bounded external merge sort (SiftScopeSort) ---- */
+pub(crate) fn sort_budget(
+    budget: *mut SiftScopePoolBudgetC,
+) -> Result<core::ptr::NonNull<SiftScopePoolBudgetC>, SiftError> {
+    core::ptr::NonNull::new(budget)
+        .ok_or_else(|| crate::err_of(sift_abi::SiftStatus::ErrInvariant, "scope sort: missing pool budget"))
+}
+
 pub(crate) unsafe fn sift_scsort_init(
     sr: &mut SiftScopeSortC,
     cx: &HostMemCtx,
-    budget: *mut SiftScopePoolBudgetC,
+    budget: core::ptr::NonNull<SiftScopePoolBudgetC>,
     size: u32,
     cmp: Option<crate::f2::cube::abi::SiftSortCmpFn>,
     unique: bool,
 ) {
     unsafe {
-        let blim = (&*budget).limit;
+        let blim = budget.as_ref().limit;
         let max_bytes = (blim / 16).clamp(BLCKSZ as u64, 16 * (BLCKSZ as u64));
         *sr = sift_pg_base::zero::FromZeros::new_zeroed();
         sr.cx = cx.as_ptr();
-        sr.budget = budget;
+        sr.budget = budget.as_ptr();
         sr.size = size;
         sr.cmp = cmp;
         sr.unique = unique;

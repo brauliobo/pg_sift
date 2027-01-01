@@ -91,7 +91,7 @@ pub(crate) unsafe fn sift_f2a_v3_excl_days_cubes(
 #[inline]
 pub(crate) unsafe fn sift_f2a_sbld_preagg_fold_key(
     b: *mut crate::cube::abi::RustScopeBuild,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
     gc: &SiftScopeGranCubeC,
     member: i64,
     coded: bool,

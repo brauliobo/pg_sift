@@ -246,7 +246,7 @@ unsafe fn add_preagg_cell(ctx: &mut PreaggPartCtx, cr: &SiftScopePreaggCellC) ->
             sift_f2a_sbld_preagg_em_add(&mut *ctx.b, cr.member, em_mo, &ctx.cell_cube)?;
         }
         let mut owners = crate::f2::cube::empty_owners();
-        spm_owners_res(ctx.pm, cr.member, &mut owners)?;
+        spm_owners_res(&*ctx.pm, cr.member, &mut owners)?;
         let mut ord = 0u32;
         loop {
             let mut more = false;
@@ -267,18 +267,18 @@ unsafe fn add_preagg_cell(ctx: &mut PreaggPartCtx, cr: &SiftScopePreaggCellC) ->
                 (idx, true)
             };
             if added {
-                let k = core::ptr::from_mut((*ctx.b).key_mut(id));
+                let k = (*ctx.b).key_ptr(id).as_mut();
                 sift_f2a_sbld_preagg_part_switch(ctx.b, k)?;
-                if (*k).nrefs > 0 {
+                if k.nrefs > 0 {
                     sift_rs_f2a_sbld_flush_l1(ctx.b, k, false)?;
                 }
-                let ring_s = sift_pg_base::guard::opt_slice_mut((*k).ring, ctx.nrings as usize);
+                let ring_s = sift_pg_base::guard::opt_slice_mut(k.ring, ctx.nrings as usize);
                 for q in 0..(ctx.nrings as usize) {
                     sift_topk_invalidate(&mut ring_s[q]);
                 }
             }
-            let k = core::ptr::from_mut((*ctx.b).key_mut(id));
-            sift_f2a_sbld_preagg_fold_key(ctx.b, k, &gc, cr.member, !(*k).members_unknown)?;
+            let k = (*ctx.b).key_ptr(id).as_mut();
+            sift_f2a_sbld_preagg_fold_key(ctx.b, k, &gc, cr.member, !k.members_unknown)?;
             if ctx.has_time {
                 if cr.has_time {
                     let months = &mut ctx.touched[tk_idx].months;
@@ -286,7 +286,7 @@ unsafe fn add_preagg_cell(ctx: &mut PreaggPartCtx, cr: &SiftScopePreaggCellC) ->
                         months.push(month_id);
                     }
                 } else {
-                    (*ctx.b).key_mut(id).has_null_time = true;
+                    (*ctx.b).key_ptr(id).as_mut().has_null_time = true;
                 }
             }
         }
@@ -392,7 +392,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
             let mut cell_cube: SiftScopeCubeAccC = FromZeros::new_zeroed();
             let mut cell_months: SiftScopeMonthTableC = FromZeros::new_zeroed();
             let mut cell_days: SiftScopeDayTableC = FromZeros::new_zeroed();
-            let init_res = scube_init_inner(&raw mut cell_cube, shape);
+            let init_res = scube_init_inner(&mut cell_cube, shape);
             if init_res.is_ok() {
                 sift_smonth_init(&raw mut cell_months);
                 sift_sday_init(&raw mut cell_days);
@@ -443,7 +443,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
             }
             for tk in &ctx.touched {
                 let id = (*b).key_id(tk.ord)?;
-                let kr = (*b).key_mut(id);
+                let kr = (*b).key_ptr(id).as_mut();
                 if !kr.members.is_null() && !kr.members_unknown && kr.nmembers > 0 {
                     let s = sift_pg_base::guard::opt_slice_mut(kr.members, kr.nmembers as usize);
                     s.sort_unstable();
@@ -485,7 +485,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
                 if kr.nrefs > 0 {
                     sift_rs_f2a_sbld_flush_l1(b, kr, false)?;
                 }
-                let k = core::ptr::from_mut((*b).key_mut(id));
+                let k = (*b).key_ptr(id).as_mut();
                 crate::f2::cube::abi::sift_f2a_sbld_preagg_account(&mut *b, k)?;
             }
             Ok(true)

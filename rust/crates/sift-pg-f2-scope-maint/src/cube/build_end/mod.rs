@@ -130,33 +130,31 @@ fn end_node_section<'a>(l1_sec: Section<'a>, nd: &NodeRecC) -> Result<Section<'a
     }
     l1_sec.range(nd.block_off, len)
 }
-unsafe fn raw_node_at(
+pub fn raw_node_val(
     ev_nodes: Section<'_>,
     ev_n: u32,
-    final_node: *const NodeRecC,
+    final_node: Option<&NodeRecC>,
     idx: u32,
-    out: &mut NodeRecC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if idx == ev_n {
-            *out = *final_node;
-            return Ok(());
-        }
-        sbld_node_at(ev_nodes, idx, out)
+) -> Result<NodeRecC, sift_host::SiftError> {
+    if idx < ev_n {
+        return ev_nodes.read_nth(0, idx);
     }
+    final_node
+        .filter(|_| idx == ev_n)
+        .copied()
+        .ok_or_else(|| crate::err_of(SiftStatus::ErrInvariant, "scope build: missing L1 node"))
 }
 unsafe fn load_end_node_at(
     end: &mut EndNode,
     l1_sec: Section<'_>,
     ev_nodes: Section<'_>,
     ev_n: u32,
-    final_node: &NodeRecC,
+    final_node: Option<&NodeRecC>,
     final_blk: &[u8],
     idx: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut node: NodeRecC = FromZeros::new_zeroed();
-        raw_node_at(ev_nodes, ev_n, final_node, idx, &mut node)?;
+        let node = raw_node_val(ev_nodes, ev_n, final_node, idx)?;
         if idx == ev_n {
             end.block.set(final_blk.into());
         } else {
@@ -186,7 +184,7 @@ unsafe fn view_read_cube_from_block(
         let bytes = block.view(u64::from(off), u64::from(len))?;
         let mut c = SiftScopeCubeAccC::default();
         let mut ok = false;
-        let res = sift_rs_f2a_scube_read_bytes(bytes.as_ptr().cast(), len, &raw mut c, true, true, &mut ok);
+        let res = sift_rs_f2a_scube_read_bytes(bytes.as_ptr().cast(), len, &mut c, true, true, &mut ok);
         res?;
         if !ok {
             return Err(crate::err_of(SiftStatus::ErrInvariant, err_msg));
@@ -319,29 +317,28 @@ unsafe fn decode_end_block(
 unsafe fn fold_coalesced_to_l2(
     b: *mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
     c_months: &SiftScopeMonthTableC,
     c_days: &SiftScopeDayTableC,
     c_excl: *const KeyExclAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let l1_sh = sbld_l1_shape(sp);
-        let kr = &mut *k;
         if c_months.n > 0 {
-            sift_rs_f2a_smonth_merge(&mut kr.l2_months, l1_sh, c_months)?;
+            sift_rs_f2a_smonth_merge(&mut k.l2_months, l1_sh, c_months)?;
         }
         if c_days.n > 0 {
-            sift_rs_f2a_sday_merge(&mut kr.l2_days, l1_sh, c_days)?;
+            sift_rs_f2a_sday_merge(&mut k.l2_days, l1_sh, c_days)?;
         }
         if (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0 && !c_excl.is_null() {
             let ce = &*c_excl;
             if ce.months.n > 0 || ce.days.n > 0 {
-                if kr.excl.is_null() {
+                if k.excl.is_null() {
                     let e = palloc(size_of::<KeyExclAccC>(), true).cast::<KeyExclAccC>();
                     scube_init_inner(&mut (&mut *e).all, l1_sh)?;
-                    kr.excl = e;
+                    k.excl = e;
                 }
-                let ke = &mut *kr.excl;
+                let ke = &mut *k.excl;
                 if ce.months.n > 0 {
                     sift_rs_f2a_smonth_merge(&mut ke.months, l1_sh, &ce.months)?;
                 }
@@ -355,7 +352,7 @@ unsafe fn fold_coalesced_to_l2(
 }
 pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
     b: *mut crate::cube::abi::RustScopeBuild,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
     l1_sec: Section<'_>,
     nodes: Section<'_>,
     n: u32,
@@ -370,11 +367,10 @@ pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
             sbld_node_at(nodes, j, &mut node)?;
             let block = end_node_section(l1r, &node)?;
             sift_pg_base::pg::error::check_interrupts()?;
-            let k_ref = &mut *k;
-            decode_end_block(&sp, &node.d, block, None, &mut k_ref.l2_months, &mut k_ref.l2_days, &mut k_ref.excl)?;
+            decode_end_block(&sp, &node.d, block, None, &mut k.l2_months, &mut k.l2_days, &mut k.excl)?;
             sift_rs_f2a_sbld_time_cut(b, k, false)?;
         }
-        (&mut *k).l2_from_l1 = false;
+        k.l2_from_l1 = false;
         Ok(())
     }
 }

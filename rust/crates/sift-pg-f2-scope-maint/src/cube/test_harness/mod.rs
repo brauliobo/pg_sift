@@ -246,8 +246,8 @@ fn scenario_probed(t: &mut TCheck) {
             let (mut lo, mut hi, mut has) = (0u64, 0u64, false);
             let (mut plo, mut phi, mut phas) = (0u64, 0u64, false);
             {
-                let _ = super::pairmap::diff::sift_rs_f2a_spm_find(held, member, &mut lo, &mut hi, &mut has);
-                let _ = super::pairmap::diff::sift_rs_f2a_spm_find(probed, member, &mut plo, &mut phi, &mut phas);
+                let _ = super::pairmap::diff::sift_rs_f2a_spm_find(&*held, member, &mut lo, &mut hi, &mut has);
+                let _ = super::pairmap::diff::sift_rs_f2a_spm_find(&*probed, member, &mut plo, &mut phi, &mut phas);
             }
             t.chk(has == phas && hi - lo == phi - plo, "probed find span mismatch");
             if has && phas {
@@ -264,8 +264,8 @@ fn scenario_probed(t: &mut TCheck) {
             }
             let (mut hpk, mut ppk) = (0i64, 0i64);
             {
-                let _ = super::pairmap::diff::sift_rs_f2a_spm_primary_key(held, member, None, &mut hpk);
-                let _ = super::pairmap::diff::sift_rs_f2a_spm_primary_key(probed, member, None, &mut ppk);
+                let _ = super::pairmap::diff::sift_rs_f2a_spm_primary_key(&*held, member, None, &mut hpk);
+                let _ = super::pairmap::diff::sift_rs_f2a_spm_primary_key(&*probed, member, None, &mut ppk);
             }
             t.chk(hpk == ppk, "probed primary_key mismatch");
         }
@@ -293,14 +293,14 @@ fn scenario_probed(t: &mut TCheck) {
             sift_pg_base::guard::opt_slice(held_ref.scope_keys, held_ref.nkeys as usize)[held_ref.nkeys as usize / 2],
             sift_pg_base::guard::opt_slice(held_ref.scope_keys, held_ref.nkeys as usize)[held_ref.nkeys as usize - 1],
         ];
-        let mut sub = ptr::null_mut();
-        let _ = super::pairmap::sift_rs_f2a_spm_probed_subset(&*probed, want.as_ptr(), 3, &mut sub);
+        let sub =
+            crate::pg_result_val(None, || super::pairmap::sift_rs_f2a_spm_probed_subset(&*probed, &want)).as_ptr();
         let sub_nkeys = (&*sub).nkeys;
         t.chk(sub_nkeys <= 3, "probed subset nkeys");
         for member in -5i64..2200 {
             let mut it = super::empty_owners();
             {
-                let _ = super::pairmap::diff::sift_rs_f2a_spm_owners(sub, member, &mut it);
+                let _ = super::pairmap::diff::sift_rs_f2a_spm_owners(&*sub, member, &mut it);
             }
             let (mut count, mut exp) = (0u32, 0u32);
             loop {
@@ -314,7 +314,7 @@ fn scenario_probed(t: &mut TCheck) {
                 let (mut sk, mut owns) = (0i64, false);
                 {
                     let _ = super::pairmap::sift_rs_f2a_spm_key_of(&*sub, ord, &mut sk);
-                    let _ = super::pairmap::diff::sift_rs_f2a_spm_owns_key(held, member, sk, &mut owns);
+                    let _ = super::pairmap::diff::sift_rs_f2a_spm_owns_key(&*held, member, sk, &mut owns);
                 }
                 t.chk(ord < sub_nkeys && owns, "probed subset owner mismatch");
                 count += 1;
@@ -323,7 +323,7 @@ fn scenario_probed(t: &mut TCheck) {
                 let mut owns = false;
                 {
                     let sk = *(&*sub).scope_keys.add(w as usize);
-                    let _ = super::pairmap::diff::sift_rs_f2a_spm_owns_key(held, member, sk, &mut owns);
+                    let _ = super::pairmap::diff::sift_rs_f2a_spm_owns_key(&*held, member, sk, &mut owns);
                 }
                 if owns {
                     exp += 1;

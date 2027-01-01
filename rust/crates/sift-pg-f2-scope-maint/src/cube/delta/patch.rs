@@ -8,7 +8,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
     r: &SiftScopeL2RootC,
     q: &SiftScopeQueryNeedsC,
     e: ScopeEntity<'_>,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     st_in: *mut SiftScopeDeltaStatsC,
     has_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {

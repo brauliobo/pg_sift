@@ -35,7 +35,7 @@ pub unsafe fn sift_rs_f2a_homes_init(
         crate::f2::cube::pool::sort::sift_scsort_init(
             &mut *sr.parts.as_mut_ptr().cast(),
             mcxt,
-            budget.cast(),
+            crate::cube::pool::sort::sort_budget(budget.cast())?,
             core::mem::size_of::<SiftEntRoutePartRecC>() as u32,
             Some(crate::f2::cube::route::sift_ent_route_part_rec_cmp),
             false,
@@ -86,7 +86,7 @@ pub unsafe fn sift_rs_f2a_homes_keep_part(s: &mut SiftHomeSetC, part_gen: u64) -
 }
 pub unsafe fn sift_rs_f2a_homes_fit(
     s: &SiftHomeSetC,
-    pm: *mut SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     ord: u32,
     fit_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {

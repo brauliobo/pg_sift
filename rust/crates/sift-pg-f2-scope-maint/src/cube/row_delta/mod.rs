@@ -286,7 +286,7 @@ unsafe fn fold_granule(
                     prev_owns
                 } else {
                     let mut o = false;
-                    status = sift_rs_f2a_spm_owns_key(dl.pm, mem, dl.key, &mut o);
+                    status = sift_rs_f2a_spm_owns_key(&*dl.pm, mem, dl.key, &mut o);
                     if !status.is_ok() {
                         break;
                     }
@@ -467,7 +467,7 @@ unsafe fn take_node(
             }
             let mut slice: SiftScopeCubeAccC = FromZeros::new_zeroed();
             if sliced {
-                status = scube_init_inner(&raw mut slice, dl.spec_shape);
+                status = scube_init_inner(&mut slice, dl.spec_shape);
                 if status.is_err() {
                     break;
                 }

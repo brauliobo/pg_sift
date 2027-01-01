@@ -6,10 +6,10 @@ use sift_pg_f2_storage::host::record_bytes;
 pub(super) unsafe fn close_ref(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if usize::from((&*k).nrefs) == SIFT_SCOPE_L1_CAP {
+        if usize::from(k.nrefs) == SIFT_SCOPE_L1_CAP {
             let release = *v.open_live > *v.acc_room / 2;
             sift_rs_f2a_sbld_flush_l1(b, k, release)?;
         }
@@ -123,7 +123,7 @@ pub(super) unsafe fn store_slice(
     }
 }
 pub(super) unsafe fn first_owner(
-    pm: *const SiftScopePairMapC,
+    pm: &SiftScopePairMapC,
     member: i64,
     owners: &mut SiftScopeOwnersC,
     first: &mut u32,
@@ -175,7 +175,7 @@ pub(super) unsafe fn granule_whole(
                     }
                 }
                 let k = match sbld_prepare_key(&mut *b, ord) {
-                    Ok(id) => ptr::from_mut((*b).key_mut(id)),
+                    Ok(id) => (*b).key_ptr(id).as_mut(),
                     Err(e) => {
                         status = Err(e);
                         break;
@@ -186,7 +186,7 @@ pub(super) unsafe fn granule_whole(
                     break;
                 }
                 if single {
-                    let coded = !(&*k).members_unknown;
+                    let coded = !k.members_unknown;
                     status = sift_rs_f2a_sbld_member_note(k, h.member.min, coded);
                     if !status.is_ok() {
                         break;
@@ -238,7 +238,7 @@ pub(super) unsafe fn granule_whole(
                         break;
                     }
                 }
-                sift_rs_f2a_sbld_ref_append(&mut *k, gidx, slice);
+                sift_rs_f2a_sbld_ref_append(k, gidx, slice);
                 status = close_ref(b, v, k);
                 if !status.is_ok() {
                     break;

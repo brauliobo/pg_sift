@@ -33,7 +33,7 @@ unsafe fn run_write(
         let (nactive, nnodes) = ((*v.nactive) as usize, (*v.nnodes) as usize);
         if nactive > 1 {
             let ks = sift_pg_base::guard::opt_slice_mut(*v.keys_ptr, nactive);
-            sift_host::sort::sort_unstable_by_key(&mut ks[..], |kp| (**kp).ord);
+            sift_host::sort::sort_unstable_by_key(&mut ks[..], |kp| kp.as_ref().ord);
         }
         if nnodes > 1 {
             let ns = sift_pg_base::guard::opt_slice_mut(*v.nodes_ptr, nnodes);
@@ -46,7 +46,8 @@ unsafe fn run_write(
         let track_pc = sbld_track_pcontrib(v, sp);
         let mut from = sift_f2a_bld_mem_used(b);
         for i in 0..nactive {
-            let k = sift_pg_base::guard::opt_slice(*v.keys_ptr, nactive)[i];
+            let mut key = sift_pg_base::guard::opt_slice(*v.keys_ptr, nactive)[i];
+            let k = key.as_mut();
             let (k_ord, first) = ((&*k).ord, n);
             let nodes_sl = sift_pg_base::guard::opt_slice(*v.nodes_ptr, nnodes);
             n += nodes_sl[n..].iter().take_while(|nd| nd.pm_ord == k_ord).count();
@@ -187,7 +188,7 @@ unsafe fn fold_raw_for_merge(
     b: &mut RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
     r: &mut RawRd,
     nodes: &mut Vec<NodeRecC>,
     folded_out: &mut bool,
@@ -201,7 +202,6 @@ unsafe fn fold_raw_for_merge(
         }
         let mut run_nodes = Section::EMPTY;
         fold_key_body(b, v, sp, k, r, &rk, &mut run_nodes)?;
-        let k = &mut *k;
         k.l2_from_l1 |= rk.l2_from_l1 != 0;
         let narr = k.narrivals;
         for j in 0..rk.nnodes {
@@ -270,7 +270,7 @@ unsafe fn runs_merge_level(
                     }
                 } else {
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(merge_cx);
-                    let mut k: *mut KeyAccC = ptr::null_mut();
+                    let mut acc = None;
                     nodes.clear();
                     while status.is_ok() {
                         let Some((top_ord, j)) = c.heap.peek_min() else {
@@ -290,10 +290,20 @@ unsafe fn runs_merge_level(
                                 }
                             };
                             status = sift_pg_base::pg::check_interrupts();
-                            if status.is_ok() && k.is_null() {
-                                status = new_key(v, sp, ord).map(|key| k = key);
+                            if status.is_err() {
+                                break;
                             }
-                            if status.is_ok() {
+                            if acc.is_none() {
+                                acc = match new_key(v, sp, ord) {
+                                    Ok(key) => Some(key),
+                                    Err(e) => {
+                                        status = Err(e);
+                                        break;
+                                    }
+                                };
+                            }
+                            if let Some(key) = &mut acc {
+                                let k = key.as_mut();
                                 let mut r = RawRd { p: raw.as_ptr(), end: raw.as_ptr().add(raw.len()) };
                                 let mut folded = false;
                                 status = fold_raw_for_merge(b, v, sp, k, &mut r, &mut nodes, &mut folded);
@@ -301,7 +311,7 @@ unsafe fn runs_merge_level(
                                     if (&*k).narrivals > 0 || !nodes.is_empty() {
                                         status = write_key(v, &mut *next, &*k, &nodes, None, &mut rec);
                                         sift_f2a_mcxt_reset(merge_cx);
-                                        k = ptr::null_mut();
+                                        acc = None;
                                         nodes.clear();
                                     }
                                     if status.is_ok() {
@@ -319,8 +329,10 @@ unsafe fn runs_merge_level(
                             c.heap.replace_root(c.head[j].ord, j);
                         }
                     }
-                    if status.is_ok() && !k.is_null() && ((&*k).narrivals > 0 || !nodes.is_empty()) {
-                        status = write_key(v, &mut *next, &*k, &nodes, None, &mut rec);
+                    if let Some(key) =
+                        acc.filter(|key| status.is_ok() && (key.as_ref().narrivals > 0 || !nodes.is_empty()))
+                    {
+                        status = write_key(v, &mut *next, key.as_ref(), &nodes, None, &mut rec);
                     }
                     drop(_mcxt);
                     sift_f2a_mcxt_reset(merge_cx);
@@ -410,18 +422,16 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
     l1_sec: Section<'_>,
     nodes: &mut Section<'static>,
     nnodes: &mut u32,
-    out: &mut *mut KeyAccC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Option<core::ptr::NonNull<KeyAccC>>, sift_host::SiftError> {
     unsafe {
         let (v, sp, itr) = {
             let v = bld_view(b);
             let sp = bld_spec(&v);
             *nnodes = 0;
-            *out = ptr::null_mut();
             (v, sp, &mut *it)
         };
         let Some((ord, _first_i)) = itr.c.heap.peek_min() else {
-            return Ok(());
+            return Ok(None);
         };
         let pool = &mut *v.end_nodes;
         let cur_cx = crate::host::sift_host_current_mcxt();
@@ -430,7 +440,8 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
             pool.limit = *v.budget as u64;
         }
         sift_scpool_attach_budget(pool, *v.pool_budget_ptr);
-        let k = new_key(&v, &sp, ord)?;
+        let mut key = new_key(&v, &sp, ord)?;
+        let k = key.as_mut();
         while let Some((top_ord, i)) = itr.c.heap.peek_min() {
             if top_ord != ord {
                 break;
@@ -448,8 +459,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
         }
         *nodes = sift_scpool_section(pool);
         *nnodes = (pool.len / (size_of::<NodeRecC>() as u64)) as u32;
-        *out = k;
-        Ok(())
+        Ok(Some(key))
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_raw_close(mut it: Option<&mut SiftSbldRawIterState>) {

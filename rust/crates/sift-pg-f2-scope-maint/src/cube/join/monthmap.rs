@@ -15,7 +15,7 @@ pub(crate) unsafe fn merge_and_free_days(
             st = sift_rs_f2a_smonth_from_days(months, shape, &*td);
         }
         if st.is_ok() && !days.is_null() {
-            st = sift_rs_f2a_sday_merge(days, shape, &*td);
+            st = sift_rs_f2a_sday_merge(&mut *days, shape, &*td);
         }
         sift_sday_free(td);
         st
@@ -23,7 +23,7 @@ pub(crate) unsafe fn merge_and_free_days(
 }
 unsafe fn merge_excl_into(
     shape: SiftScopeShapeC,
-    dstp: *mut *mut SiftKeyExclC,
+    dstp: &mut *mut SiftKeyExclC,
     ea: *const SiftScopeCubeAccC,
     em: *const SiftScopeMonthTableC,
     ed: *const SiftScopeDayTableC,
@@ -57,27 +57,22 @@ pub(super) unsafe fn decode_node_block(
         let bsec = Section::from(sift_pg_base::guard::opt_slice(blk.cast::<u8>(), blk_len as usize));
         let base = if (nd.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { nd.ref_off };
         let cbase = if (nd.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 { 0 } else { base };
-        let read_blk_cube =
-            |off: u32, len: u32, rel_base: u32, msg: &str| -> Result<SiftScopeCubeAccC, sift_host::SiftError> {
-                if !block_fits(rel_base, blk_len, off, len) {
-                    return Err(crate::err_of(SiftStatus::ErrInvariant, msg));
-                }
-                let mut c = SiftScopeCubeAccC::default();
-                let mut ok = false;
-                sift_rs_f2a_scube_read_ext(
-                    Some(meta),
-                    bsec,
-                    u64::from(off - rel_base),
-                    len,
-                    need_all(),
-                    &raw mut c,
-                    &mut ok,
-                )?;
-                if !ok {
-                    return Err(crate::err_of(SiftStatus::ErrInvariant, msg));
-                }
-                Ok(c)
-            };
+        let read_blk_cube = |off: u32,
+                             len: u32,
+                             rel_base: u32,
+                             msg: &str|
+         -> Result<SiftScopeCubeAccC, sift_host::SiftError> {
+            if !block_fits(rel_base, blk_len, off, len) {
+                return Err(crate::err_of(SiftStatus::ErrInvariant, msg));
+            }
+            let mut c = SiftScopeCubeAccC::default();
+            let mut ok = false;
+            sift_rs_f2a_scube_read_ext(Some(meta), bsec, u64::from(off - rel_base), len, need_all(), &mut c, &mut ok)?;
+            if !ok {
+                return Err(crate::err_of(SiftStatus::ErrInvariant, msg));
+            }
+            Ok(c)
+        };
         let mut c =
             read_blk_cube(nd.all_cube_off, nd.all_cube_len, base, "scope join: a node whose cube does not read")?;
         let mut merge_st: Result<(), sift_host::SiftError> = Ok(());
@@ -169,7 +164,7 @@ pub(super) unsafe fn decode_node_block(
                     st = sift_rs_f2a_smonth_from_days(months, spec_shape, &td);
                 }
                 if st.is_ok() && !days.is_null() {
-                    st = sift_rs_f2a_sday_merge(days, spec_shape, &td);
+                    st = sift_rs_f2a_sday_merge(&mut *days, spec_shape, &td);
                 }
                 let st2 = if st.is_ok() {
                     merge_and_free_days(&raw mut td, c_shape, if need_mo { c_months } else { ptr::null_mut() }, c_days)
@@ -199,10 +194,10 @@ pub(super) unsafe fn decode_node_block(
             if st.is_ok() && !eok {
                 st = Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: damaged L1 excl block"));
             }
-            if st.is_ok() && !excl.is_null() {
+            if let Some(excl) = excl.as_mut().filter(|_| st.is_ok()) {
                 st = merge_excl_into(spec_shape, excl, &raw const ea, &raw const em, &raw const ed);
             }
-            if st.is_ok() && !c_excl.is_null() {
+            if let Some(c_excl) = c_excl.as_mut().filter(|_| st.is_ok()) {
                 st = merge_excl_into(c_shape, c_excl, &raw const ea, &raw const em, &raw const ed);
             }
             if eok {

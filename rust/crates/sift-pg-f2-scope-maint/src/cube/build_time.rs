@@ -124,7 +124,7 @@ unsafe fn save_time(
 }
 pub unsafe fn sift_rs_f2a_sbld_time_cut(
     b: *mut crate::cube::abi::RustScopeBuild,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
     finish: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -132,11 +132,10 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
             sbld_time_info(&mut *b);
         let order = &mut *order.cast::<SiftScopeSortC>();
         let cubes = &mut *cubes;
-        let kr = &mut *k;
-        let mut used = sift_smonth_bytes(&kr.l2_months) + sift_sday_bytes(&kr.l2_days);
-        let mut key_used = used + sift_scube_bytes(&kr.l2_all);
-        if !kr.excl.is_null() {
-            let ex = &*kr.excl;
+        let mut used = sift_smonth_bytes(&k.l2_months) + sift_sday_bytes(&k.l2_days);
+        let mut key_used = used + sift_scube_bytes(&k.l2_all);
+        if !k.excl.is_null() {
+            let ex = &*k.excl;
             let excl_time = sift_smonth_bytes(&ex.months) + sift_sday_bytes(&ex.days);
             used += excl_time;
             key_used += excl_time + sift_scube_bytes(&ex.all);
@@ -150,7 +149,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
             sift_scsort_init(
                 order,
                 sift_pg_base::pg::context(mcxt),
-                pool_budget.cast(),
+                crate::cube::pool::sort::sort_budget(pool_budget.cast())?,
                 size_of::<TimeCellC>() as u32,
                 Some(crate::f2::cube::build_time::sift_f2a_time_cell_cmp),
                 false,
@@ -164,10 +163,10 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
             )?;
             sift_scpool_attach_budget(cubes, pool_budget.cast());
         }
-        save_time(order, cubes, &mut kr.l2_months, &mut kr.l2_days, false)?;
-        if !kr.excl.is_null() {
+        save_time(order, cubes, &mut k.l2_months, &mut k.l2_days, false)?;
+        if !k.excl.is_null() {
             return {
-                let ex = &mut *kr.excl;
+                let ex = &mut *k.excl;
                 save_time(order, cubes, &mut ex.months, &mut ex.days, true)
             };
         }
@@ -310,7 +309,7 @@ unsafe fn merge_time(
             let mut days: SiftScopeDayTableC = FromZeros::new_zeroed();
             let mut cube: SiftScopeCubeAccC = FromZeros::new_zeroed();
             sift_sday_init(&raw mut days);
-            let st = scube_init_inner(&raw mut cube, shape);
+            let st = scube_init_inner(&mut cube, shape);
             if !st.is_ok() {
                 sift_sday_free(&raw mut days);
                 return st;
@@ -331,8 +330,7 @@ unsafe fn merge_time(
                 };
                 let mut part: SiftScopeCubeAccC = FromZeros::new_zeroed();
                 let mut ok = false;
-                status =
-                    sift_rs_f2a_scube_read_bytes(bytes.as_ptr().cast(), cell.len, &raw mut part, true, true, &mut ok);
+                status = sift_rs_f2a_scube_read_bytes(bytes.as_ptr().cast(), cell.len, &mut part, true, true, &mut ok);
                 drop(bytes);
                 if !status.is_ok() {
                     break;
@@ -383,7 +381,7 @@ unsafe fn merge_time(
 pub unsafe fn sift_rs_f2a_sbld_time_emit(
     b: *mut crate::cube::abi::RustScopeBuild,
     st_stream: *mut c_void,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
     rec: &mut SiftKeyRecC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -419,8 +417,8 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
         sift_rs_f2a_scpool_init_blk(blk_pool, sift_pg_base::pg::context(mcxt), budget as u64, SIFT_SCOPE_SPILL_BLK, 1)?;
         sift_scpool_attach_budget(blk_pool, pool_budget.cast());
         cubes_pool.seal()?;
-        let (kr, recr) = (&mut *k, &mut *rec);
-        write_cube(blk_pool, &kr.l2_all, &mut recr.root.all_cube_len)?;
+        let recr = &mut *rec;
+        write_cube(blk_pool, &k.l2_all, &mut recr.root.all_cube_len)?;
         if !recr.excl.is_null() {
             let ex = &*recr.excl;
             out.excl.key_ord = *out.st.nkeys;

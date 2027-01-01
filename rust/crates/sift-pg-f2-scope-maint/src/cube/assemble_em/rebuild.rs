@@ -90,19 +90,10 @@ unsafe fn rebuild_affected_em(
                                     let rb = rows.as_rows();
                                     sift_f2a_rjob_add_stats(&mut *job.cast_mut(), 0, 0, 0, u64::from(rb.n));
                                     for r in 0..rb.n {
-                                        let ri = r as usize;
-                                        let excl = !rb.excluded.is_null() && {
-                                            sift_pg_base::guard::opt_slice(rb.excluded, rb.n as usize)[ri] != 0
+                                        let Some((mem, excl)) = crate::cube::ent_month_part::member_row(rb, r, dual)
+                                        else {
+                                            continue;
                                         };
-                                        if !rb.member_null.is_null()
-                                            && sift_pg_base::guard::opt_slice(rb.member_null, rb.n as usize)[ri] != 0
-                                        {
-                                            continue;
-                                        }
-                                        if excl && !dual {
-                                            continue;
-                                        }
-                                        let mem = sift_pg_base::guard::opt_slice(rb.member, rb.n as usize)[ri];
                                         if affected.is_some_and(|a| a.binary_search(&mem).is_err()) {
                                             continue;
                                         }

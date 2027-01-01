@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_lookup_member(
         p.cur_keys.clear();
         if !p.changed.is_empty() && p.changed.binary_search(&member).is_ok() {
             if !p.edits.is_null() {
-                crate::f2::cube::pairmap::for_each_owner_key(p.edits, member, |kv| {
+                crate::f2::cube::pairmap::for_each_owner_key(&*p.edits, member, |kv| {
                     p.cur_keys.push(kv);
                     Ok(())
                 })?;
@@ -393,7 +393,7 @@ unsafe fn cow_emit_edited_member(
         }
         ek.clear();
         em.clear();
-        crate::f2::cube::pairmap::for_each_owner_key(p.edits, member, |k| {
+        crate::f2::cube::pairmap::for_each_owner_key(&*p.edits, member, |k| {
             if ek.last().copied() == Some(k) {
                 if let Some(last_m) = em.last_mut() {
                     *last_m += 1;

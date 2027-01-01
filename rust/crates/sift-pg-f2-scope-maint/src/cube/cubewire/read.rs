@@ -579,14 +579,14 @@ pub unsafe fn sift_rs_f2a_scube_read_ext(
     off: u64,
     len: u32,
     need: SiftScopeNeedMaskC,
-    a: *mut SiftScopeCubeAccC,
+    a: &mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cube = scube_read_ext_inner(m, s, off, len, need)?;
         *ok_out = cube.is_some();
         if let Some(cube) = cube {
-            a.write(cube.into_inner());
+            *a = cube.into_inner();
         }
         Ok(())
     }

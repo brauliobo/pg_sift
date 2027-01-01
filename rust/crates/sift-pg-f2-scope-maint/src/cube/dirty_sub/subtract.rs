@@ -69,7 +69,7 @@ unsafe fn repair_l2_from_slices(
             return Ok(false);
         }
         let mut repair = crate::cube::cube::CubeGuard::default();
-        scube_init_inner(&raw mut repair.0, l2r.shape)?;
+        scube_init_inner(&mut repair.0, l2r.shape)?;
         let mut seen = mm_zero();
         let mut exact = true;
         let (l1_first, l1_count) = ((&*p.old).l1_first, (&*p.old).l1_count);
@@ -100,7 +100,7 @@ unsafe fn repair_l2_from_slices(
                 }
                 let mut cube = SiftScopeCubeAccC::default();
                 let mut ok = false;
-                sift_f2a_scope_slice_cube_needs(old, gref.slice_id, true, true, &raw mut cube, &mut ok)?;
+                sift_f2a_scope_slice_cube_needs(old, gref.slice_id, true, true, &mut cube, &mut ok)?;
                 exact = ok;
                 if exact {
                     sift_scope_fold_repair(&mut repair.0, &cube, &mut l2r.all, loss_all, &mut seen)?;

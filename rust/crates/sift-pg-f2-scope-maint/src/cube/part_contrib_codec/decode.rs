@@ -11,10 +11,10 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
     shape: SiftScopeShapeC,
     has_time: bool,
     dual_excl: bool,
-    all: *mut SiftScopeCubeAccC,
+    all: &mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
-    days: *mut SiftScopeDayTableC,
-    excl: *mut *mut SiftKeyExclC,
+    days: Option<&mut SiftScopeDayTableC>,
+    excl: &mut *mut SiftKeyExclC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let hsz_min = size_of::<SiftScopePartContribBlobHdrC>();
@@ -37,21 +37,21 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
         }
         if hdr.all_len > 0 {
             let Some(c) = scube_read_slice(&sl[pos..pos + hdr.all_len as usize], true, true)? else { return Ok(false) };
-            scube_merge_inner(&mut *all, &c.0)?;
+            scube_merge_inner(all, &c.0)?;
             pos += hdr.all_len as usize;
         }
         if hdr.months_len > 0 {
             if (has_time && !months.is_null()) || hdr.all_len == 0 {
                 let mp = if has_time { months } else { ptr::null_mut() };
-                let ap = if hdr.all_len == 0 { all } else { ptr::null_mut() };
-                if !fold_months_blob(&sl[pos..pos + hdr.months_len as usize], hdr.nmonths, shape, mp, ap.as_mut())? {
+                let ap = (hdr.all_len == 0).then_some(all);
+                if !fold_months_blob(&sl[pos..pos + hdr.months_len as usize], hdr.nmonths, shape, mp, ap)? {
                     return Ok(false);
                 }
             }
             pos += hdr.months_len as usize;
         }
         if hdr.days_len > 0 {
-            if has_time && !days.is_null() {
+            if let Some(days) = days.filter(|_| has_time) {
                 let mut dok = false;
                 crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
                     bytes.add(pos),
@@ -59,7 +59,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
                     i32::MIN,
                     i32::MAX,
                     crate::f2::cube::extrema::mm_all(),
-                    &mut *days,
+                    days,
                     &mut dok,
                 )?;
                 if !dok {
@@ -68,7 +68,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
             }
             pos += hdr.days_len as usize;
         }
-        if hdr.excl_len > 0 && dual_excl && !excl.is_null() {
+        if hdr.excl_len > 0 && dual_excl {
             crate::cube::ensure_key_excl(excl, shape)?;
             let ex = &mut **excl;
             let mut ea: SiftScopeCubeAccC = FromZeros::new_zeroed();
@@ -89,9 +89,9 @@ pub unsafe fn sift_rs_f2a_pcontrib_fold_blob(
     shape: SiftScopeShapeC,
     has_time: bool,
     dual_excl: bool,
-    all: *mut SiftScopeCubeAccC,
+    all: &mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
-    days: *mut SiftScopeDayTableC,
+    days: Option<&mut SiftScopeDayTableC>,
     excl: &mut *mut SiftKeyExclC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -174,9 +174,9 @@ pub(crate) unsafe fn load_cold_opts(
                         shape,
                         has_time,
                         dual,
-                        tables.all,
+                        &mut *tables.all,
                         tables.months,
-                        tables.days,
+                        tables.days.as_mut(),
                         &mut tables.excl,
                     )?;
                 }
@@ -217,9 +217,9 @@ pub(crate) unsafe fn load_cold_opts(
                     shape,
                     has_time,
                     dual,
-                    tables.all,
+                    &mut *tables.all,
                     tables.months,
-                    tables.days,
+                    tables.days.as_mut(),
                     &mut tables.excl,
                 );
                 if !fres? {

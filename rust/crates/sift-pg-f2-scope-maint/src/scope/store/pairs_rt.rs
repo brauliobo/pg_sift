@@ -227,7 +227,7 @@ pub(crate) unsafe fn object_pairs(p: &CScopeParts) -> Result<*mut SiftScopePairM
                 let mut nw: Vec<SiftScopeMemberKeyC> = Vec::new();
                 for &m in opt_slice(p.pair_changed.get(), p.npair_changed.get() as usize) {
                     let mut it = SiftScopeOwnersC::default();
-                    sift_rs_f2a_spm_owners(lv, m, &mut it)?;
+                    sift_rs_f2a_spm_owners(&*lv, m, &mut it)?;
                     loop {
                         let (mut o, mut has) = (0u32, false);
                         sift_rs_f2a_spm_next(&mut it, &mut o, &mut has)?;

@@ -261,12 +261,11 @@ pub fn em_seek(m: &SiftScopeMetaC, entity_id: i64) -> Result<Option<(SiftScopeEn
 /// any leaf top2 synthesized when `scube_merge` combines single-value partial
 /// cubes; otherwise parallel/spilled builds diverge from in-memory serial builds.
 #[inline]
-pub(crate) unsafe fn em_clear_leaf_top2(acc: *mut SiftScopeCubeAccC) {
+pub(crate) unsafe fn em_clear_leaf_top2(acc: &mut SiftScopeCubeAccC) {
     unsafe {
-        if acc.is_null() || (&*acc).leaf.is_null() {
+        if acc.leaf.is_null() {
             return;
         }
-        let acc = &*acc;
         let leaf_s = sift_pg_base::guard::opt_slice_mut(acc.leaf, usize::from(acc.shape.nmeas));
         for m in 0..usize::from(acc.shape.nmeas) {
             let l = &mut leaf_s[m];
@@ -275,9 +274,9 @@ pub(crate) unsafe fn em_clear_leaf_top2(acc: *mut SiftScopeCubeAccC) {
         }
     }
 }
-unsafe fn em_merge_cube(acc: *mut SiftScopeCubeAccC, c: *mut SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
+unsafe fn em_merge_cube(acc: &mut SiftScopeCubeAccC, c: &mut SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let compat = sift_scope_shape_compatible(&(&*acc).shape, &(&*c).shape);
+        let compat = sift_scope_shape_compatible(&acc.shape, &c.shape);
         if !compat {
             sift_scube_free(c);
             return Err(crate::err_of(
@@ -285,7 +284,7 @@ unsafe fn em_merge_cube(acc: *mut SiftScopeCubeAccC, c: *mut SiftScopeCubeAccC) 
                 "corrupt scope object: the cubes of an entity and month differ in shape",
             ));
         }
-        let st = sift_rs_f2a_scube_merge(&mut *acc, &*c);
+        let st = sift_rs_f2a_scube_merge(acc, c);
         if st.is_ok() {
             em_clear_leaf_top2(acc);
         }

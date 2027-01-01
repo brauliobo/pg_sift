@@ -72,7 +72,7 @@ impl<'a> StackRowBuf<'a> {
 }
 pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
     b: &mut crate::cube::abi::RustScopeBuild,
-    k: *mut KeyAccC,
+    k: &mut KeyAccC,
     rows: &SiftScopeRowsC,
     sel: *const u32,
     nsel: u32,
@@ -81,14 +81,14 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
         let (mut sh, mut time_leaf) = (SiftScopeShapeC::default(), -1i16);
         sift_f2a_sbld_evict_l1_info(&*b, &mut sh, &mut time_leaf);
         let ht = time_leaf >= 0;
-        let (kr, rr) = (&mut *k, &*rows);
-        if kr.l1_rows.data.is_null() {
-            kr.l1_rows.data = palloc(1024, false).cast::<c_char>();
-            kr.l1_rows.len = 0;
-            kr.l1_rows.maxlen = 1024;
-            kr.l1_rows.cursor = 0;
-            if !kr.l1_rows.data.is_null() {
-                *kr.l1_rows.data = 0;
+        let rr = &*rows;
+        if k.l1_rows.data.is_null() {
+            k.l1_rows.data = palloc(1024, false).cast::<c_char>();
+            k.l1_rows.len = 0;
+            k.l1_rows.maxlen = 1024;
+            k.l1_rows.cursor = 0;
+            if !k.l1_rows.data.is_null() {
+                *k.l1_rows.data = 0;
             }
         }
         let sel_s = if nsel > 0 && !sel.is_null() { sift_pg_base::guard::opt_slice(sel, nsel as usize) } else { &[] };
@@ -113,7 +113,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                 dim_mask |= 1u16 << d;
             }
         }
-        let mut sbuf = StackRowBuf::new(PgBytes::from_mut((&raw mut kr.l1_rows).cast()));
+        let mut sbuf = StackRowBuf::new(PgBytes::from_mut((&raw mut k.l1_rows).cast()));
         for &r in sel_s {
             let ri = r as usize;
             let has_t = !rr.time.is_null()
@@ -165,7 +165,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                 let t = sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[ri];
                 sbuf.push_pod(&t)?;
                 if ht {
-                    sift_rs_f2a_mmap_add(&mut kr.mmap, scope_month_of(t), kr.narrivals)?;
+                    sift_rs_f2a_mmap_add(&mut k.mmap, scope_month_of(t), k.narrivals)?;
                 }
             }
             for d in 0..u32::from(sh.ndims) {
@@ -188,9 +188,9 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
             }
         }
         sbuf.flush()?;
-        let fold_at = if kr.nrefs + 1 < SIFT_SCOPE_L1_MIN { SIFT_L1_ROWBUF_FOLD_SMALL } else { SIFT_L1_ROWBUF_FOLD };
-        if (kr.l1_rows.len as usize) >= fold_at.min(rowbuf_share(*bld_view(b).budget)) {
-            return sift_f2a_sbld_l1_materialize(b, &mut *k);
+        let fold_at = if k.nrefs + 1 < SIFT_SCOPE_L1_MIN { SIFT_L1_ROWBUF_FOLD_SMALL } else { SIFT_L1_ROWBUF_FOLD };
+        if (k.l1_rows.len as usize) >= fold_at.min(rowbuf_share(*bld_view(b).budget)) {
+            return sift_f2a_sbld_l1_materialize(b, k);
         }
         Ok(())
     }

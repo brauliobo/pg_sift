@@ -201,7 +201,7 @@ pub unsafe fn sift_f2a_pcw_pools_create(
         crate::f2::cube::pool::sort::sift_scsort_init(
             &mut p_ref.entry_sort,
             sift_pg_base::pg::context(own_cx),
-            budget,
+            crate::cube::pool::sort::sort_budget(budget)?,
             core::mem::size_of::<SiftScopePartContribEntryC>() as u32,
             Some(crate::f2::cube::part_contrib::sift_f2a_pcontrib_entry_cmp),
             false,

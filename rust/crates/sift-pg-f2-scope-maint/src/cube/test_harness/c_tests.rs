@@ -14,9 +14,9 @@ use sift_pg_base::zero::FromZeros;
 
 const MAX_WALK: u32 = 64;
 
-unsafe extern "C" fn sift_test_scpool_close(p: *mut SiftScopePoolC) {
-    if !p.is_null() {
-        crate::cube::pool::sort::sift_scpool_close(unsafe { &mut *p });
+unsafe extern "C" fn sift_scpool_close(p: *mut SiftScopePoolC) {
+    if let Some(pool) = unsafe { p.as_mut() } {
+        crate::cube::pool::sort::sift_scpool_close(pool);
     }
 }
 
@@ -31,7 +31,7 @@ pub static sift_vtbl_cube_c_tests: sift_pg_base::FnTable<14> = sift_pg_base::FnT
     sift_test_months as *const (),
     sift_test_cube as *const (),
     sift_test_pool_init as *const (),
-    sift_test_scpool_close as *const (),
+    sift_scpool_close as *const (),
     sift_test_mpost_build as *const (),
     sift_test_mpost_check as *const (),
     sift_mpost_lookup_parts as *const (),
@@ -46,7 +46,7 @@ unsafe fn buffer<'a>(bytes: *const u8, len: u32) -> &'a [u8] {
     unsafe { sift_pg_base::guard::opt_slice(bytes, len as usize) }
 }
 
-fn read_cube(read: impl FnOnce(*mut SiftScopeCubeAccC, *mut bool) -> Result<(), SiftError>) -> Result<(), SiftError> {
+fn read_cube(read: impl FnOnce(&mut SiftScopeCubeAccC, &mut bool) -> Result<(), SiftError>) -> Result<(), SiftError> {
     let (mut acc, mut ok) = (SiftScopeCubeAccC::default(), false);
     read(&mut acc, &mut ok)?;
     if ok {
@@ -241,9 +241,7 @@ fn one_measure() -> SiftScopeShapeC {
 unsafe extern "C" fn sift_test_months(n: i32) -> bool {
     let mut months = SiftScopeMonthTableC::default();
     unsafe {
-        rs_void(|| {
-            (0..n).try_for_each(|i| sift_rs_f2a_smonth_get(&mut months, i, one_measure(), &mut ptr::null_mut()))
-        });
+        rs_void(|| (0..n).try_for_each(|i| sift_rs_f2a_smonth_get(&mut months, i, one_measure()).map(|_| ())));
         let found = (0..n).all(|i| !sift_smonth_find(&months, i).is_null());
         sift_smonth_free(&mut months);
         found

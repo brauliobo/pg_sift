@@ -6,7 +6,7 @@ unsafe fn merge_kept_src(
     all: &mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
     days: *mut SiftScopeDayTableC,
-    excl: *mut *mut SiftKeyExclC,
+    excl: &mut *mut SiftKeyExclC,
     sr: &SiftJoinSrcC,
     shape: SiftScopeShapeC,
 ) -> Result<(), SiftError> {
@@ -16,9 +16,9 @@ unsafe fn merge_kept_src(
             sift_rs_f2a_smonth_merge(months, shape, &*sr.kept_months)?;
         }
         if !days.is_null() && !sr.kept_days.is_null() {
-            sift_rs_f2a_sday_merge(days, shape, &*sr.kept_days)?;
+            sift_rs_f2a_sday_merge(&mut *days, shape, &*sr.kept_days)?;
         }
-        if !excl.is_null() && !sr.kept_excl.is_null() {
+        if !sr.kept_excl.is_null() {
             merge_excl_into(excl, &*sr.kept_excl, shape)?;
         }
         Ok(())
@@ -79,9 +79,9 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_unpack_key(
     }
 }
 
-unsafe fn excl_ensure(dstp: *mut *mut SiftKeyExclC, shape: SiftScopeShapeC) -> Result<(), SiftError> {
+unsafe fn excl_ensure(dstp: &mut *mut SiftKeyExclC, shape: SiftScopeShapeC) -> Result<(), SiftError> {
     unsafe {
-        if !(&*dstp).is_null() {
+        if !dstp.is_null() {
             return Ok(());
         }
         sift_f2a_phase_visit_join_coal(2);
@@ -93,7 +93,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_merge_key(
     m: &SiftScopeMetaC,
     key_ord: u32,
     shape: SiftScopeShapeC,
-    dstp: *mut *mut SiftKeyExclC,
+    dstp: &mut *mut SiftKeyExclC,
 ) -> Result<(), SiftError> {
     unsafe {
         let mr = m;
@@ -147,7 +147,7 @@ pub unsafe fn sift_rs_f2a_scope_excl_merge_key(
 }
 
 unsafe fn merge_excl_into(
-    dst: *mut *mut SiftKeyExclC,
+    dst: &mut *mut SiftKeyExclC,
     src: &SiftKeyExclC,
     shape: SiftScopeShapeC,
 ) -> Result<(), SiftError> {
@@ -167,7 +167,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
     all: &mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
     days: *mut SiftScopeDayTableC,
-    excl: *mut *mut SiftKeyExclC,
+    excl: &mut *mut SiftKeyExclC,
 ) -> Result<(), SiftError> {
     unsafe {
         sift_f2a_phase_visit_join_coal(4);
@@ -219,16 +219,16 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                     sift_rs_f2a_smonth_merge(months, shape, &*tables.months)?;
                 }
                 if !tables.days.is_null() && !days.is_null() {
-                    sift_rs_f2a_sday_merge(days, shape, &*tables.days)?;
+                    sift_rs_f2a_sday_merge(&mut *days, shape, &*tables.days)?;
                 }
-                if !tables.excl.is_null() && (flags & SIFT_SMETA_DUAL_EXCL) != 0 && !excl.is_null() {
+                if !tables.excl.is_null() && (flags & SIFT_SMETA_DUAL_EXCL) != 0 {
                     merge_excl_into(excl, &*tables.excl, shape)?;
                 }
                 continue;
             }
             let mut c = SiftScopeCubeAccC::default();
             let mut ok = false;
-            sift_f2a_scope_key_cube(&*m, &*sr.root, SIFT_SCOPE_NO_MONTH, &raw mut c, &mut ok)?;
+            sift_f2a_scope_key_cube(&*m, &*sr.root, SIFT_SCOPE_NO_MONTH, &mut c, &mut ok)?;
             if !ok {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join L2 merge: damaged L2 all cube"));
             }

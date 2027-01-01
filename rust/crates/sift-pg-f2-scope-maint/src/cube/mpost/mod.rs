@@ -66,7 +66,7 @@ pub unsafe fn sift_rs_f2a_mpost_init(
         sift_scsort_init(
             recs,
             mcxt,
-            budget.cast(),
+            crate::cube::pool::sort::sort_budget(budget.cast())?,
             size_of::<SiftMpostRecC>() as u32,
             Some(crate::f2::cube::mpost::sift_f2a_mpost_rec_cmp),
             true,

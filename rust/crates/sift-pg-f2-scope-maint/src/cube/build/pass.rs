@@ -105,7 +105,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 let mut owners = crate::f2::cube::empty_owners();
                 let (mut first, mut found) = (0u32, false);
                 if h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max {
-                    status = first_owner(v.pm, h.member.min, &mut owners, &mut first, &mut found);
+                    status = first_owner(&*v.pm, h.member.min, &mut owners, &mut first, &mut found);
                 }
                 if status.is_ok() {
                     if found {
@@ -127,7 +127,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
             } else if h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max {
                 let mut owners = crate::f2::cube::empty_owners();
                 let (mut first, mut found) = (0u32, false);
-                status = first_owner(v.pm, h.member.min, &mut owners, &mut first, &mut found);
+                status = first_owner(&*v.pm, h.member.min, &mut owners, &mut first, &mut found);
                 if status.is_ok() {
                     if found {
                         sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_PURE] += 1;
@@ -161,7 +161,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 }
                 let (mut fit, o) = (0u32, ord as u32);
                 if status.is_ok() {
-                    status = sift_rs_f2a_homes_fit(&*v.homes, v.pm, o, &mut fit);
+                    status = sift_rs_f2a_homes_fit(&*v.homes, &*v.pm, o, &mut fit);
                 }
                 if status.is_ok() && ord >= 0 && (fit & SIFT_HOMES_LACK) == 0 {
                     sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_PURE] += 1;

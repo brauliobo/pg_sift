@@ -130,41 +130,39 @@ pub(crate) fn sift_dim_size(shape: &SiftScopeShapeC, dim: &mut SiftScopeDimC, ng
     dim.ngroups = ngroups;
     Ok(())
 }
-unsafe fn init_group(a: *mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), SiftError> {
-    unsafe {
-        let nrollups = usize::from(shape.nrollups);
-        if u32::from(shape.nmeas) > SIFT_SCOPE_MEAS_CAP
-            || usize::from(shape.ndims) > SIFT_SCOPE_DIMS_CAP
-            || nrollups > SIFT_SCOPE_ROLLUPS_CAP
-            || usize::from(shape.ndsets) > SIFT_SCOPE_DSETS_CAP
-        {
-            return Err(SiftError::invariant("scope cube shape out of range"));
-        }
-        let rollups = &shape.rollup[..nrollups];
-        for rollup in rollups {
-            let nd = usize::from(rollup.nd);
-            if !(1..=SIFT_SCOPE_RDIMS_CAP).contains(&nd) {
-                return Err(SiftError::invariant("scope cube: invalid rollup dimension count"));
-            }
-            if rollup.dim[..nd].iter().any(|&dim| u16::from(dim) >= shape.ndims) {
-                return Err(SiftError::invariant("scope cube: a rollup of a dim that is not there"));
-            }
-        }
-        *a = sift_pg_base::zero::FromZeros::new_zeroed();
-        let cube = &mut *a;
-        cube.shape = shape;
-        cube.null_leaves = mm_low_bits(u32::from(shape.nmeas));
-        for dim in &mut cube.dim[..usize::from(shape.ndims)] {
-            dim.nk = 1;
-        }
-        for (dest, src) in cube.rollup.iter_mut().zip(rollups) {
-            dest.nk = src.nd;
-        }
-        Ok(())
+fn init_group(a: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), SiftError> {
+    let nrollups = usize::from(shape.nrollups);
+    if u32::from(shape.nmeas) > SIFT_SCOPE_MEAS_CAP
+        || usize::from(shape.ndims) > SIFT_SCOPE_DIMS_CAP
+        || nrollups > SIFT_SCOPE_ROLLUPS_CAP
+        || usize::from(shape.ndsets) > SIFT_SCOPE_DSETS_CAP
+    {
+        return Err(SiftError::invariant("scope cube shape out of range"));
     }
+    let rollups = &shape.rollup[..nrollups];
+    for rollup in rollups {
+        let nd = usize::from(rollup.nd);
+        if !(1..=SIFT_SCOPE_RDIMS_CAP).contains(&nd) {
+            return Err(SiftError::invariant("scope cube: invalid rollup dimension count"));
+        }
+        if rollup.dim[..nd].iter().any(|&dim| u16::from(dim) >= shape.ndims) {
+            return Err(SiftError::invariant("scope cube: a rollup of a dim that is not there"));
+        }
+    }
+    *a = sift_pg_base::zero::FromZeros::new_zeroed();
+    let cube = &mut *a;
+    cube.shape = shape;
+    cube.null_leaves = mm_low_bits(u32::from(shape.nmeas));
+    for dim in &mut cube.dim[..usize::from(shape.ndims)] {
+        dim.nk = 1;
+    }
+    for (dest, src) in cube.rollup.iter_mut().zip(rollups) {
+        dest.nk = src.nd;
+    }
+    Ok(())
 }
 unsafe fn init_view(
-    a: *mut SiftScopeCubeAccC,
+    a: &mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
     leaf: *mut SiftScopeLeafAggC,
 ) -> Result<(), SiftError> {
@@ -183,25 +181,25 @@ unsafe fn init_view(
         Ok(())
     }
 }
-pub(crate) unsafe fn init_cube(a: *mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), SiftError> {
+pub(crate) unsafe fn init_cube(a: &mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), SiftError> {
     let bytes = usize::from(shape.nmeas) * size_of::<SiftScopeLeafAggC>();
     unsafe { init_view(a, shape, sift_pg_base::pg::palloc_checked(bytes)?.cast()) }
 }
 pub unsafe fn sift_rs_f2a_scube_init_group(
-    a: *mut SiftScopeCubeAccC,
+    a: &mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { init_group(a, shape) }
+    init_group(a, shape)
 }
 pub unsafe fn sift_rs_f2a_scube_view(
-    a: *mut SiftScopeCubeAccC,
+    a: &mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
     leaf: *mut SiftScopeLeafAggC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { init_view(a, shape, leaf) }
 }
 pub unsafe fn sift_rs_f2a_scube_init(
-    a: *mut SiftScopeCubeAccC,
+    a: &mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { init_cube(a, shape) }
@@ -351,7 +349,7 @@ static NONE_CUBE: SyncCube = SyncCube(SiftScopeCubeAccC {
     rollup: [ZERO_DIM; SIFT_SCOPE_ROLLUPS_CAP],
     dset: [ptr::null_mut(); SIFT_SCOPE_DSETS_CAP],
 });
-pub fn sift_scube_none() -> *const SiftScopeCubeAccC {
+pub fn sift_scube_none() -> &'static SiftScopeCubeAccC {
     &NONE_CUBE.0
 }
 pub(crate) unsafe fn sift_scube_clear(a: &mut SiftScopeCubeAccC) {
@@ -391,7 +389,7 @@ pub(crate) unsafe fn sift_scube_clear(a: &mut SiftScopeCubeAccC) {
         }
     }
 }
-pub(crate) unsafe fn sift_scube_free_tables(a: *mut SiftScopeCubeAccC) {
+pub(crate) unsafe fn sift_scube_free_tables(a: &mut SiftScopeCubeAccC) {
     unsafe {
         let ar = &mut *a;
         for i in 0..ndim_all(ar) {
@@ -411,7 +409,7 @@ pub(crate) unsafe fn sift_scube_free_tables(a: *mut SiftScopeCubeAccC) {
 }
 pub unsafe fn sift_scube_free(a: *mut SiftScopeCubeAccC) {
     unsafe {
-        sift_scube_free_tables(a);
+        sift_scube_free_tables(&mut *a);
         let a = &mut *a;
         pfree(a.leaf);
         a.leaf = ptr::null_mut();

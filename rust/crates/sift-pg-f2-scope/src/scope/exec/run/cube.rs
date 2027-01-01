@@ -113,9 +113,8 @@ pub unsafe fn smonth_add_row(
 ) -> Result<(), SiftError> {
     let cut_p = cut.map_or(ptr::null(), ptr::from_ref);
     unsafe {
-        let mut mc_ptr = ptr::null_mut();
-        crate::f2::cube::cube::sift_rs_f2a_smonth_get(mt, mo, *&raw const sh, &mut mc_ptr)?;
-        crate::f2::cube::cube::sift_rs_f2a_scube_add_row(&mut *mc_ptr, rows, idx, cut_p)
+        let cube = crate::f2::cube::cube::sift_rs_f2a_smonth_get(mt, mo, sh)?;
+        crate::f2::cube::cube::sift_rs_f2a_scube_add_row(cube, rows, idx, cut_p)
     }
 }
 
