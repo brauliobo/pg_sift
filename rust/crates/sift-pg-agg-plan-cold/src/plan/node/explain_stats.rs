@@ -1,7 +1,5 @@
-use super::explain::{
-    cstr_owned, emit_explain_ops, explain_col_name, explain_list, explain_meta, explain_text, explain_uint,
-};
-use super::{DEFAULT_COLLATION_OID, pg_lappend, pg_strdup_cx, rs_void};
+use super::explain::{Explain, cstr_owned, explain_col_name, explain_meta};
+use super::{DEFAULT_COLLATION_OID, rs_void};
 use crate::guard::opt_slice;
 use crate::plan::group::root::cstr_opt;
 use crate::plan::node::ca::{self, Request};
@@ -35,9 +33,9 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
                 .number0
             };
             if k < 0 {
-                explain_text(es, "Group Bound", "runtime")?;
+                Explain(&*es).text("Group Bound", "runtime")?;
             } else {
-                explain_uint(es, "Group Bound", None, k as u64)?;
+                Explain(&*es).uint("Group Bound", None, k as u64)?;
             }
             let ntopk = spec.ntopk.max(0) as usize;
             let Some(topk_items) = spec.topk_item.get(..ntopk) else {
@@ -49,7 +47,7 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
             let keys = slice_i32(spec.keys.as_ptr(), spec.keys.count());
             let oid0 = spec.source_relid(0);
             let tbl0 = spec.source_is_table(0);
-            let mut labels = ptr::null_mut();
+            let mut labels = Vec::new();
             for item in topk_items {
                 let Some(col) = keys.get(item.pos as usize) else {
                     return Ok(());
@@ -65,10 +63,9 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
                 };
                 let oa = ca::Column { oid0: 1, oid2: item.sortop, ..Default::default() }.run()?;
                 let label = format_topn_key_label(&qname, coll.as_deref(), oa.flag0, item.nulls_first);
-                let p = pg_strdup_cx(ptr::null_mut(), &label)?;
-                labels = pg_lappend(labels, p.cast())?.cast();
+                labels.push(label);
             }
-            explain_list(es, "Sort Key", labels, false)
+            Explain(&*es).labels(c"Sort Key", labels)
         });
     }
 }
@@ -85,7 +82,7 @@ pub unsafe extern "C" fn sift_agg_explain_heap_checks(
             w.copy_from_slice(opt_slice(why, VET_NWHY));
         }
         let ops = build_heap_checks_ops(is_text, blocks, dead, &w);
-        emit_explain_ops(es, &ops)
+        Explain(&*es).emit(&ops)
     });
 }
 fn rel_name_opt(oid: u32) -> Result<Option<String>, SiftError> {
@@ -139,6 +136,6 @@ pub unsafe extern "C" fn sift_agg_explain(
             workers_planned,
             flags,
         );
-        emit_explain_ops(es, &ops)
+        Explain(es_ref).emit(&ops)
     });
 }

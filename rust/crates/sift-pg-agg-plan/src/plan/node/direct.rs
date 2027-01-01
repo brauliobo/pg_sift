@@ -11,12 +11,11 @@ use crate::plan::order::bsort_cursor::{bsort_get_slot_impl, bsort_next_raw_impl}
 use crate::plan::pb::exports::join::sift_agg_marker_explain;
 use crate::plan::scope::route_plan;
 use crate::plan::star::host::key_filters;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc;
 use sift_pg_agg_abi::externs::{
-    ExplainPropertyFloat, ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, ExplainPropertyUInteger,
     FunctionCall1Coll, FunctionCall2Coll, MemoryContextAllocAligned, cstring_to_text_with_len, datum_copy_try,
     datumGetSize, estimate_num_groups, float_overflow_error,
 };
@@ -30,19 +29,6 @@ use sift_pg_base::zero::FromZeros;
 type Ptr = *mut sift_abi::PgNode;
 
 unsafe extern "C" {
-    fn ExplainOpenGroup(
-        objtype: *const c_char,
-        labelname: *const c_char,
-        labeled: bool,
-        es: *mut sift_abi::PgExplainState,
-    );
-    fn ExplainCloseGroup(
-        objtype: *const c_char,
-        labelname: *const c_char,
-        labeled: bool,
-        es: *mut sift_abi::PgExplainState,
-    );
-    fn ExplainPropertyListNested(qlabel: *const c_char, data: *mut c_void, es: *mut sift_abi::PgExplainState);
     pub fn tuplestore_gettupleslot(ts: *mut c_void, fwd: bool, copy: bool, slot: *mut sift_abi::HostSlot) -> bool;
 }
 
@@ -96,68 +82,6 @@ pub(crate) fn fn_call1_coll(finfo: Ptr, coll: u32, val: u64) -> Result<u32, Sift
 #[inline]
 pub(crate) fn fn_call2_coll(finfo: Ptr, coll: u32, a: u64, b: u64) -> Result<bool, SiftError> {
     Ok(unsafe { c_try(|| FunctionCall2Coll(finfo.cast(), coll, a, b))? } != 0)
-}
-
-#[inline]
-pub(crate) fn explain_group(
-    es: Ptr,
-    label: *const core::ffi::c_char,
-    labeled: bool,
-    close: bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        if close {
-            c_try(|| ExplainCloseGroup(label, label, labeled, es.cast()))
-        } else {
-            c_try(|| ExplainOpenGroup(label, label, labeled, es.cast()))
-        }
-    }
-}
-
-#[inline]
-pub(crate) fn explain_text(
-    es: Ptr,
-    label: *const core::ffi::c_char,
-    val: *const core::ffi::c_char,
-) -> Result<(), SiftError> {
-    unsafe { c_try(|| ExplainPropertyText(label, val, es.cast())) }
-}
-
-#[inline]
-pub(crate) fn explain_int(es: Ptr, label: Ptr, unit: Ptr, val: i64) -> Result<(), SiftError> {
-    unsafe { c_try(|| ExplainPropertyInteger(label.cast(), unit.cast(), val, es.cast())) }
-}
-
-#[inline]
-pub(crate) fn explain_uint(
-    es: Ptr,
-    label: *const core::ffi::c_char,
-    unit: *const core::ffi::c_char,
-    val: u64,
-) -> Result<(), SiftError> {
-    unsafe { c_try(|| ExplainPropertyUInteger(label, unit, val, es.cast())) }
-}
-
-#[inline]
-pub(crate) fn explain_float(
-    es: Ptr,
-    label: *const core::ffi::c_char,
-    unit: *const core::ffi::c_char,
-    val: f64,
-    ndigits: i32,
-) -> Result<(), SiftError> {
-    unsafe { c_try(|| ExplainPropertyFloat(label, unit, val, ndigits, es.cast())) }
-}
-
-#[inline]
-pub(crate) fn explain_list(es: Ptr, label: *const core::ffi::c_char, data: Ptr, nested: bool) -> Result<(), SiftError> {
-    unsafe {
-        if nested {
-            c_try(|| ExplainPropertyListNested(label, data.cast(), es.cast()))
-        } else {
-            c_try(|| ExplainPropertyList(label, data.cast(), es.cast()))
-        }
-    }
 }
 
 #[inline]

@@ -29,68 +29,86 @@ pub fn cstr_owned(p: *const c_char) -> String {
 pub fn explain_meta(es: &PgExplainState) -> Result<(bool, bool, bool, bool), SiftError> {
     ca::explain_flags(es)
 }
-pub fn explain_text(es: *mut sift_abi::PgExplainState, prop: &str, val: &str) -> Result<(), SiftError> {
-    let p = cstring_lossy(prop);
-    let v = cstring_lossy(val);
-    super::direct::explain_text(es.cast(), p.as_ptr(), v.as_ptr())
-}
-fn explain_int(es: *mut sift_abi::PgExplainState, prop: &str, unit: Option<&str>, val: i64) -> Result<(), SiftError> {
-    let p = cstring_lossy(prop);
-    let u = unit.map(cstring_lossy);
-    super::direct::explain_int(
-        es.cast(),
-        p.as_ptr() as *mut sift_abi::PgNode,
-        u.as_ref().map_or(ptr::null_mut(), |c| c.as_ptr() as *mut sift_abi::PgNode),
-        val,
-    )
-}
-pub fn explain_uint(
-    es: *mut sift_abi::PgExplainState,
-    prop: &str,
-    unit: Option<&str>,
-    val: u64,
-) -> Result<(), SiftError> {
-    let p = cstring_lossy(prop);
-    let u = unit.map(cstring_lossy);
-    super::direct::explain_uint(es.cast(), p.as_ptr(), u.as_ref().map_or(ptr::null(), |c| c.as_ptr()), val)
-}
-pub fn explain_list(
-    es: *mut sift_abi::PgExplainState,
-    prop: &str,
-    list: *mut PgList,
-    nested: bool,
-) -> Result<(), SiftError> {
-    let p = cstring_lossy(prop);
-    super::direct::explain_list(es.cast(), p.as_ptr(), list.cast(), nested)
-}
-pub fn emit_explain_ops(es: *mut sift_abi::PgExplainState, ops: &[ExplainOp]) -> Result<(), SiftError> {
-    for op in ops {
-        match op {
-            ExplainOp::OpenGroup { label, labeled } => {
-                let l = cstring_lossy(label);
-                super::direct::explain_group(es.cast(), l.as_ptr(), *labeled, false)?;
-            }
-            ExplainOp::CloseGroup { label, labeled } => {
-                let l = cstring_lossy(label);
-                super::direct::explain_group(es.cast(), l.as_ptr(), *labeled, true)?;
-            }
-            ExplainOp::PropText { prop, val } => explain_text(es, prop, val)?,
-            ExplainOp::PropInt { prop, unit, val } => explain_int(es, prop, unit.as_deref(), *val)?,
-            ExplainOp::PropUInt { prop, unit, val } => explain_uint(es, prop, unit.as_deref(), *val)?,
-            ExplainOp::PropFloat { prop, unit, val, ndigits } => {
-                let p = cstring_lossy(prop);
-                let u = unit.as_deref().map(cstring_lossy);
-                super::direct::explain_float(
-                    es.cast(),
-                    p.as_ptr(),
-                    u.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
-                    *val,
-                    *ndigits,
-                )?;
-            }
+use sift_pg_agg_abi::pwt_pg_leaves::c_try;
+use sift_pg_base::host_result;
+use sift_pg_sys::pg::{ExplainPropertyFloat, ExplainPropertyList, ExplainPropertyListNested};
+#[derive(Debug, Clone, Copy)]
+pub struct Explain<'a>(pub &'a PgExplainState);
+impl<'a> Explain<'a> {
+    pub fn text(self, prop: &str, val: &str) -> Result<(), SiftError> {
+        let p = cstring_lossy(prop);
+        let v = cstring_lossy(val);
+        unsafe { host_result!(crate::hooks::explain_text(self.0.as_ptr(), p.as_ptr(), v.as_ptr())) }
+    }
+    pub(crate) fn int(self, prop: &CStr, unit: Option<&str>, val: i64) -> Result<(), SiftError> {
+        let u = unit.map(cstring_lossy);
+        unsafe {
+            host_result!(crate::hooks::explain_int(
+                self.0.as_ptr(),
+                prop.as_ptr(),
+                u.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
+                val
+            ))
         }
     }
-    Ok(())
+    pub fn uint(self, prop: &str, unit: Option<&str>, val: u64) -> Result<(), SiftError> {
+        let p = cstring_lossy(prop);
+        let u = unit.map(cstring_lossy);
+        unsafe {
+            host_result!(crate::hooks::explain_uint(
+                self.0.as_ptr(),
+                p.as_ptr(),
+                u.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
+                val
+            ))
+        }
+    }
+    pub fn labels(self, prop: &CStr, names: Vec<String>) -> Result<(), SiftError> {
+        if names.is_empty() {
+            return Ok(());
+        }
+        let mut labels = ptr::null_mut::<PgList>();
+        for name in names {
+            labels = pg_lappend(labels, pg_strdup_cx(ptr::null_mut(), &name)?.cast())?.cast();
+        }
+        self.list(prop, unsafe { PgListRef::from_raw(labels.cast()) }, false)
+    }
+    pub fn list(self, prop: &CStr, labels: PgListRef<'_, c_char>, nested: bool) -> Result<(), SiftError> {
+        let emit = if nested { ExplainPropertyListNested } else { ExplainPropertyList };
+        unsafe { c_try(|| emit(prop.as_ptr(), labels.as_ptr(), self.0.as_ptr().cast())) }
+    }
+    fn group(self, label: &CStr, labeled: bool, open: bool) -> Result<(), SiftError> {
+        unsafe {
+            host_result!(crate::hooks::explain_group(open, self.0.as_ptr(), label.as_ptr(), label.as_ptr(), labeled))
+        }
+    }
+    pub fn emit(self, ops: &[ExplainOp]) -> Result<(), SiftError> {
+        for op in ops {
+            match op {
+                ExplainOp::OpenGroup { label, labeled } => self.group(&cstring_lossy(label), *labeled, true)?,
+                ExplainOp::CloseGroup { label, labeled } => self.group(&cstring_lossy(label), *labeled, false)?,
+                ExplainOp::PropText { prop, val } => self.text(prop, val)?,
+                ExplainOp::PropInt { prop, unit, val } => self.int(&cstring_lossy(prop), unit.as_deref(), *val)?,
+                ExplainOp::PropUInt { prop, unit, val } => self.uint(prop, unit.as_deref(), *val)?,
+                ExplainOp::PropFloat { prop, unit, val, ndigits } => {
+                    let p = cstring_lossy(prop);
+                    let u = unit.as_deref().map(cstring_lossy);
+                    unsafe {
+                        c_try(|| {
+                            ExplainPropertyFloat(
+                                p.as_ptr(),
+                                u.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
+                                *val,
+                                *ndigits,
+                                self.0.as_ptr().cast(),
+                            )
+                        })?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
 }
 fn reads_json_type(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if node.is_null() {
@@ -216,7 +234,7 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
                 }
             }
             if !buf.is_empty() {
-                explain_text(es, "Pushed Filter", &buf)?;
+                Explain(&*es).text("Pushed Filter", &buf)?;
             }
             super::direct::explain_marker(spec.marker.cast(), spec.route.cast(), es.cast(), spec.relid)?;
             if spec.text_indexoid != 0 {
@@ -247,7 +265,7 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
                         sb.push(')');
                     }
                 }
-                explain_text(es, "Search Condition", &sb)?;
+                Explain(&*es).text("Search Condition", &sb)?;
             }
             Ok(())
         });
@@ -284,7 +302,7 @@ pub(crate) fn explain_join_names(
         names = dimension_names(ps, mode, es, names)?;
     }
     if !names.is_null() {
-        explain_list(es.as_ptr(), "Lookup Joins", names.cast(), false)?;
+        Explain(es).list(c"Lookup Joins", unsafe { PgListRef::from_raw(names.cast()) }, false)?;
     }
     Ok(())
 }
@@ -309,7 +327,7 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
                 }
             }
             if !names.is_null() {
-                explain_list(es, "Lookup Joins", names.cast(), false)?;
+                Explain(&*es).list(c"Lookup Joins", PgListRef::from_raw(names.cast()), false)?;
             }
             let (is_text, verbose, analyze, _) = explain_meta(es_ref)?;
             if analyze {
@@ -334,16 +352,20 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
                     first_rows,
                     probes: probes as i64,
                 });
-                emit_explain_ops(es, &ops)?;
+                Explain(es_ref).emit(&ops)?;
             }
             Ok(())
         });
     }
 }
-fn explain_grouping_res(spec: &CSiftAggSpec, keys: PgListRef<'_, Node>, es: &PgExplainState) -> Result<(), SiftError> {
+fn explain_grouping_res(
+    spec: &CSiftAggSpec,
+    keys: PgListRef<'_, c_char>,
+    es: &PgExplainState,
+) -> Result<(), SiftError> {
     if spec.sets.count() == 0 {
         if !keys.is_empty() {
-            explain_list(es.as_ptr(), "Group Key", keys.as_ptr().cast(), false)?;
+            Explain(es).list(c"Group Key", keys, false)?;
         }
         return Ok(());
     }
@@ -353,19 +375,19 @@ fn explain_grouping_res(spec: &CSiftAggSpec, keys: PgListRef<'_, Node>, es: &PgE
         let kstrs: Vec<String> = keys.iter().flatten().map(|p| cstr_owned(p.as_ptr().cast())).collect();
         let krefs: Vec<&str> = kstrs.iter().map(String::as_str).collect();
         let txt = format_grouping_sets_text(&krefs, &spec.sets[..nsets]);
-        return explain_text(es.as_ptr(), "Grouping Sets", &txt);
+        return Explain(es).text("Grouping Sets", &txt);
     }
-    super::direct::explain_group(es.as_ptr().cast(), c"Grouping Sets".as_ptr(), false, false)?;
+    Explain(es).group(c"Grouping Sets", false, true)?;
     for &mask in &spec.sets[..nsets] {
-        let mut set = ptr::null_mut();
+        let mut set = ptr::null_mut::<PgList>();
         for (j, key) in keys.iter().flatten().enumerate() {
             if (mask & (1u32 << j)) != 0 {
                 set = pg_lappend(set, key.as_ptr().cast())?.cast();
             }
         }
-        explain_list(es.as_ptr(), "Grouping Set", set, true)?;
+        Explain(es).list(c"Grouping Set", unsafe { PgListRef::from_raw(set.cast()) }, true)?;
     }
-    super::direct::explain_group(es.as_ptr().cast(), c"Grouping Sets".as_ptr(), false, true)
+    Explain(es).group(c"Grouping Sets", false, false)
 }
 pub unsafe fn sift_agg_explain_grouping(
     spec: *const CSiftAggSpec,
@@ -386,7 +408,7 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
             let (spec, es_ref, css_ref) = (&*spec_ptr, &*es, &*css.cast::<PgCustomScanState>());
             let (_, tlist, _) = snapshot::custom_scan(css_ref)?;
             let dpctx = ca::context(DeparseContext::Plan(es_ref, css_ref, PgListRef::from_raw(ancestors.cast())))?;
-            explain_text(es, "Strategy", if spec.keys.is_empty() { "Plain" } else { "Hashed" })?;
+            Explain(&*es).text("Strategy", if spec.keys.is_empty() { "Plain" } else { "Hashed" })?;
             if spec.affine || pg_list_len(tlist.cast())? < spec.keys.len() {
                 return Ok(());
             }
@@ -432,7 +454,7 @@ pub unsafe extern "C" fn sift_agg_explain_sets(spec: *const CSiftAggSpec, es: *m
             let (_, _, analyze, _) = explain_meta(&*es)?;
             if analyze && sift_agg_spec_fold_set(&*spec) >= 0 {
                 let nsets = (&*spec).sets.count();
-                explain_int(es, "Grouping Sets Derived From Finer Groups", None, i64::from(nsets - 1))?;
+                Explain(&*es).int(c"Grouping Sets Derived From Finer Groups", None, i64::from(nsets - 1))?;
             }
             Ok(())
         });
@@ -459,7 +481,7 @@ pub unsafe extern "C" fn sift_agg_explain_rows_counted(
             if !names.is_empty() {
                 let refs: Vec<&str> = names.iter().map(String::as_str).collect();
                 if let Some(txt) = format_rows_counted(&refs) {
-                    explain_text(es, "Distinct Row Key", &txt)?;
+                    Explain(&*es).text("Distinct Row Key", &txt)?;
                 }
             }
             Ok(())
@@ -479,7 +501,7 @@ pub unsafe extern "C" fn sift_agg_explain_stream_keys(
             let is_table = pg_list_nth_int(ints.cast(), 2)? != 0;
             let heapoid = if is_table { relid } else { ca::column_op(1, 0, 0, 0, 0, relid)?.oid4 };
             let dpctx = ca::context(DeparseContext::Oid(es_ref, heapoid))?;
-            let mut labels = ptr::null_mut();
+            let mut labels = ptr::null_mut::<PgList>();
             for key in PgListRef::<Node>::from_raw(keys.cast()).iter().flatten() {
                 let e = ca::change_var(key, varno)?;
                 let e_ref = PgRef::<Node>::from_raw(e).ok_or_else(|| SiftError::invariant("missing stream key"))?;
@@ -491,7 +513,7 @@ pub unsafe extern "C" fn sift_agg_explain_stream_keys(
                 let p = pg_strdup_cx(ptr::null_mut(), &s)?;
                 labels = pg_lappend(labels, p.cast())?.cast();
             }
-            explain_list(es, "Group Key", labels, false)
+            Explain(&*es).list(c"Group Key", PgListRef::from_raw(labels.cast()), false)
         });
     }
 }
@@ -508,14 +530,14 @@ pub unsafe extern "C" fn sift_agg_explain_pushed_aggs(
             let (rewritten, _, _) = snapshot::custom_scan(css_ref)?;
             let mut aggs = Vec::new();
             collect_aggs_preorder(rewritten, &mut aggs)?;
-            let mut labels = ptr::null_mut();
+            let mut labels = ptr::null_mut::<PgList>();
             for a_ptr in aggs {
                 if let Some(a_ref) = PgRef::<Node>::from_raw(a_ptr.cast()) {
                     labels = pg_lappend(labels, ca::cut_agg(a_ref, dpctx)?.cast())?.cast();
                 }
             }
             if !labels.is_null() {
-                explain_list(es, "Aggregates", labels, false)?;
+                Explain(&*es).list(c"Aggregates", PgListRef::from_raw(labels.cast()), false)?;
             }
             Ok(())
         });

@@ -225,14 +225,7 @@ pub unsafe extern "C" fn sift_ca_first_explain(
             return Ok(());
         };
         let (_, _, analyze, _) = ca::explain_flags(&*es)?;
-        let emit_i = |prop: &'static CStr, v: i64| -> Result<(), SiftError> {
-            crate::plan::node::direct::explain_int(
-                es.cast(),
-                prop.as_ptr() as *mut sift_abi::PgNode,
-                ptr::null_mut(),
-                v,
-            )
-        };
+        let emit_i = |prop: &'static CStr, v: i64| crate::plan::node::explain::Explain(&*es).int(prop, None, v);
         emit_i(c"Distinct On Key Count", i64::from(nkey))?;
         emit_i(c"Order Key Count", i64::from(nord))?;
         if bound > 0 {
