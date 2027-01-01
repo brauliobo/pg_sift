@@ -1,3 +1,4 @@
+use super::key_rels::{Expr, raw};
 use crate::guard::opt_slice;
 use crate::hooks::{pg_fields, sift_rs_agg_inset_index, sift_rs_agg_inset_sort_dedup, sift_rs_agg_inset_types_ok};
 use crate::ile::pg::{
@@ -6,7 +7,6 @@ use crate::ile::pg::{
 };
 use crate::ile::{leaf, native};
 use crate::ile_pg_entry;
-use crate::pg::NodeOpt;
 use core::ffi::{c_char, c_int, c_void};
 use core::{mem, ptr};
 use sift_abi::PgList;
@@ -14,18 +14,14 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::core_inset::CSiftAggInSet;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_base::pg::planner;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::{McxtOps, McxtRef, planner};
 use sift_pg_bm25::planner_maintenance::plan::path::dict_cost;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
 /* ---- 1. Inset & array helpers ---- */
-unsafe fn inset_index_impl(keep: *mut sift_abi::HostMemCtx, s: *mut CSiftAggInSet) -> Result<(), SiftError> {
-    // SAFETY: caller provides a live `HostMemCtx` and initialized `CSiftAggInSet`.
-    unsafe { host_result!(sift_rs_agg_inset_index(keep, s)) }
-}
 pub unsafe extern "C" fn sift_agg_inset_index(keep: *mut sift_abi::HostMemCtx, s: *mut CSiftAggInSet) {
-    ile_pg_entry!((), { unsafe { inset_index_impl(keep, s) } })
+    ile_pg_entry!((), { unsafe { host_result!(sift_rs_agg_inset_index(keep, s)) } })
 }
 pub(super) unsafe fn array<'p>(value: u64) -> Result<PgRef<'p, sys::ArrayType>, SiftError> {
     unsafe { planner::live(sift_pg_base::pg::guard(|| sys::pg_detoast_datum(sys::DatumGetPointer(value as usize)))?) }
@@ -98,25 +94,21 @@ pub(super) fn binding(
 }
 
 unsafe fn array_ints_impl(
-    keep: *mut sift_abi::HostMemCtx,
-    arr: NodeOpt<'_>,
+    keep: McxtRef<'_>,
+    arr: Expr<'_>,
     vartype: u32,
-    params: NodeOpt<'_>,
-    estate: *mut sift_abi::PgExecutorState,
+    params: Option<PgRef<'_, sys::ParamListInfoData>>,
+    estate: Option<PgRef<'_, sys::EState>>,
     allow_unbound: bool,
 ) -> Result<Option<(*const i64, c_int)>, SiftError> {
     // SAFETY: caller provides live `keep`, `arr`, `params`, and `estate` handles.
     unsafe {
-        let et = expr_type(arr.as_ptr())?;
+        let et = expr_type(raw(arr))?;
         let t = native_ast::element_type(u32::from(et))? as u32;
         if t == 0 || !sift_rs_agg_inset_types_ok(t, vartype) {
             return Ok(None);
         }
-        let d = match binding(
-            planner::live(arr.as_ptr())?,
-            PgRef::from_raw(params.as_ptr().cast()),
-            PgRef::from_raw(estate.cast()),
-        )? {
+        let d = match binding(planner::live(raw(arr))?, params, estate)? {
             Binding::Value(value) => value as u64,
             Binding::Null => return Ok(Some((ptr::null(), 0))),
             Binding::Unbound if allow_unbound => return Ok(Some((ptr::null(), 0))),
@@ -124,7 +116,7 @@ unsafe fn array_ints_impl(
         };
         let array = array(d)?;
         let planner::ArrayValues { values: el, nulls: nl, count: cnt, .. } = planner::deconstruct(array)?;
-        let v = pg_alloc_in(keep, (cnt.max(1) as usize) * mem::size_of::<i64>(), false)?.cast::<i64>();
+        let v = pg_alloc_in(keep.as_ptr(), (cnt.max(1) as usize) * mem::size_of::<i64>(), false)?.cast::<i64>();
         let mut out = 0usize;
         let (el_s, nl_s) = (opt_slice(el, cnt.max(0) as usize), opt_slice(nl, cnt.max(0) as usize));
         for (&item, &is_null) in el_s.iter().zip(nl_s) {
@@ -157,11 +149,11 @@ pub unsafe extern "C" fn sift_agg_array_ints(
         // SAFETY: C caller provides live handles and writable `vals`/`n`.
         unsafe {
             let Some((v, cnt)) = array_ints_impl(
-                keep,
+                McxtRef::from_raw(keep),
                 PgRef::from_raw(arr.cast()),
                 vartype,
                 PgRef::from_raw(params.cast()),
-                estate,
+                PgRef::from_raw(estate.cast()),
                 allow_unbound,
             )?
             else {
@@ -216,11 +208,11 @@ pub unsafe extern "C" fn sift_agg_inset_of(
             }
             let estate = (*inp).estate;
             let Some((vals, n)) = array_ints_impl(
-                keep,
-                PgRef::from_raw(list_nth(args.cast_const().cast(), 1)),
+                McxtRef::from_raw(keep),
+                PgRef::from_raw(list_nth(args.cast_const().cast(), 1).cast()),
                 vtype,
                 PgRef::from_raw(params.cast()),
-                estate,
+                PgRef::from_raw(estate.cast()),
                 true,
             )?
             else {
@@ -233,7 +225,7 @@ pub unsafe extern "C" fn sift_agg_inset_of(
             (*out).slot = slot;
             (*out).vals = vals;
             (*out).n = n;
-            inset_index_impl(keep, out)?;
+            host_result!(sift_rs_agg_inset_index(keep, out))?;
             Ok(true)
         })
     }
