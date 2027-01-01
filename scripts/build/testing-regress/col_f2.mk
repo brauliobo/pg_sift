@@ -320,6 +320,7 @@ TESTING_REGRESS += col/f2/scope_build_low_mem
 TESTING_REGRESS += col/f2/scope_build_tight_mem_temp
 TESTING_REGRESS += col/f2/scope_build_windows
 TESTING_REGRESS += col/f2/scope_cache_safety
+TESTING_REGRESS += col/f2/scope_checkpoint_count
 TESTING_REGRESS += col/f2/scope_chunk_part_4gb
 TESTING_REGRESS += col/f2/scope_coded_refresh_and_edit
 TESTING_REGRESS += col/f2/scope_compaction_lineage

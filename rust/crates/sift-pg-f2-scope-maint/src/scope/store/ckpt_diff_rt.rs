@@ -29,7 +29,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 pub(crate) struct CCkptDiff {
     members: *mut i64,
-    n: u32,
+    pub(super) n: u32,
     cap: u32,
     limit: u32,
     more: bool,
@@ -41,7 +41,7 @@ pub(crate) struct CCkptDiff {
     ckpt_members: u64,
     ckpt_pairs: u64,
     live: *mut SiftScopePairMapC,
-    cx: *mut sift_abi::HostMemCtx,
+    pub(super) cx: *mut sift_abi::HostMemCtx,
 }
 sift_pg_base::from_zeros!(CCkptDiff);
 use crate::shared::CConnKeys;

@@ -38,7 +38,6 @@ use crate::scope::store::pg::{
 use crate::scope::store::rt::scope_part_at as sift_scope_part_at;
 use crate::scope::store::types::{CGenMap, sift_pg_rel_locator_copy};
 use core::ffi::c_char;
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
@@ -53,13 +52,6 @@ pub(super) use crate::f2::scope::common::{
     SIFT_CONN_OK, SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS, SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_PREBUILT, SIFT_SMETA_MULTISET,
     SIFT_SMETA_OPEN_LAZY_TOPK,
 };
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CCkptDiffWire {
-    pub raw: [u8; 64],
-    pub cx: *mut sift_abi::HostMemCtx,
-}
-const _: () = assert!(size_of::<CCkptDiffWire>() == 72);
 use crate::host::{sift_conn_keys_free, sift_mem_budget_bytes};
 use crate::scope::store::rt::{
     sift_pg_horizon_vac_begin as sift_pg_w4_horizon_begin, sift_pg_horizon_vac_end as sift_pg_w4_horizon_end,
@@ -622,5 +614,3 @@ pub(crate) unsafe fn sift_f2s_changed_pairs(
         sift_f2s_changed_pairs_open(owner, fact.as_ptr(), ord, old, snap, changed, allow_write, fb)
     }
 }
-
-sift_pg_base::from_zeros!(CCkptDiffWire);

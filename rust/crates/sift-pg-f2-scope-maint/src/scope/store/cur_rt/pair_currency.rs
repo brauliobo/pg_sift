@@ -14,7 +14,7 @@ use crate::scope::store::build_cur::sift_rs_f2b_snapshot_same;
 use crate::scope::store::cfg::api::sift_f2s_cfg;
 use crate::scope::store::cfg::maps::sift_f2s_supported;
 use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull};
-use crate::scope::store::ckpt_diff_rt::sift_f2b_hook_checkpoint_diff_free;
+use crate::scope::store::ckpt_diff_rt::{CCkptDiff, sift_f2b_hook_checkpoint_diff_free};
 use crate::scope::store::cow::api::sift_f2_scope_open_ref;
 use crate::scope::store::lineage::api::sift_f2s_checkpoint_diff;
 use crate::scope::store::pg::pg_try_copy;
@@ -57,7 +57,7 @@ pub(super) struct PairDelta {
     changed: CConnKeysFull,
     edits: *mut SiftScopePairMapC,
     fallback: *const c_char,
-    ckpt: CCkptDiffWire,
+    ckpt: CCkptDiff,
 }
 sift_pg_base::pg_backend_local! {
     static PARKED: Cell<*mut PairDelta> = const { Cell::new(ptr::null_mut()) };
@@ -128,7 +128,7 @@ pub(super) unsafe fn delta_park(
             let prev = &mut *prev;
             {
                 if !prev.ckpt.cx.is_null() {
-                    sift_f2b_hook_checkpoint_diff_free((&raw mut prev.ckpt).cast());
+                    sift_f2b_hook_checkpoint_diff_free(&mut prev.ckpt);
                 }
                 sift_pg_base::pg::mcxt::pg_mcxt_delete((prev.cx).cast());
             }
@@ -344,7 +344,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_changed(
         let parkable = ((*old).hdr.flags & SIFT_SMETA_CODED_MEM) == 0;
         let d_ptr =
             if park && parkable { delta_park(owner.cast(), (*cfg_ptr).ord, old, snap, true) } else { ptr::null_mut() };
-        let mut diff: CCkptDiffWire = FromZeros::new_zeroed();
+        let mut diff: CCkptDiff = FromZeros::new_zeroed();
         let cap = CSiftScopeRefreshBudget::default().member_cap();
         let exact = sift_f2s_checkpoint_diff(
             heap,
@@ -356,18 +356,11 @@ pub(crate) unsafe fn sift_f2s_checkpoint_changed(
             cap,
             (&raw mut diff).cast(),
         );
-        #[repr(C)]
-        struct CkptDiffHdr {
-            _head: [u8; 24],
-            n: u32,
-        }
-        const _: () = assert!(core::mem::offset_of!(CkptDiffHdr, n) == 24);
-        let diff_n = core::ptr::read_unaligned(&raw const (*(&raw const diff.raw).cast::<CkptDiffHdr>()).n);
-        let changed = !exact || diff_n > 0;
+        let changed = !exact || diff.n > 0;
         if !d_ptr.is_null() {
             let d = &mut *d_ptr;
             if !d.ckpt.cx.is_null() {
-                sift_f2b_hook_checkpoint_diff_free((&raw mut d.ckpt).cast());
+                sift_f2b_hook_checkpoint_diff_free(&mut d.ckpt);
             }
             if exact {
                 sift_pg_w5b_mcxt_reparent(diff.cx, d.cx);
@@ -376,7 +369,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_changed(
                 d.ckpt.cx = ptr::null_mut();
             }
         } else if exact {
-            sift_f2b_hook_checkpoint_diff_free((&raw mut diff).cast());
+            sift_f2b_hook_checkpoint_diff_free(&mut diff);
         }
         changed
     }
@@ -387,7 +380,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_changes(
     cfg_ptr: *const CScopeCfgFull,
     old: *const SiftScopeMetaC,
     snap: *mut sift_abi::HostSnap,
-    out: *mut CCkptDiffWire,
+    out: *mut CCkptDiff,
 ) -> bool {
     unsafe {
         let parkable = ((*old).hdr.flags & SIFT_SMETA_CODED_MEM) == 0;
@@ -398,8 +391,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_changes(
         }
         let d = &mut *d_ptr;
         sift_pg_w5b_mcxt_reparent(d.ckpt.cx, sift_host_current_mcxt());
-        *out = d.ckpt;
-        d.ckpt.cx = ptr::null_mut();
+        *out = core::mem::replace(&mut d.ckpt, FromZeros::new_zeroed());
         true
     }
 }

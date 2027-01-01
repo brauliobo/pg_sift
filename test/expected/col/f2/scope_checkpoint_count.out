@@ -1,0 +1,6 @@
+\set ECHO none
+initial|t|f
+zero|t|t
+maintained|f|t
+wide|t|t
+maintained|f|t
