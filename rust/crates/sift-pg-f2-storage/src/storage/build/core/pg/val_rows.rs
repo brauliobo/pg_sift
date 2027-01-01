@@ -81,7 +81,7 @@ unsafe fn next_row(
         let is_new = xmin == pg::FrozenTransactionId
             || (!pg::HeapTupleHeaderXminFrozen((*tuple).t_data)
                 && if (*build_snapshot).suboverflowed {
-                    !pg::TransactionIdPrecedes(xmin, (*build_snapshot).xmin)
+                    !sift_abi::xid::xid_precedes(xmin, (*build_snapshot).xmin)
                 } else {
                     pg::XidInMVCCSnapshot(xmin, build_snapshot)
                 });
@@ -208,7 +208,7 @@ pub unsafe fn sift_r3_val_cands_begin_try(
     Ok(guard(|| unsafe {
         let desc = pg::CreateTemplateTupleDesc(1);
         pg::TupleDescInitEntry(desc, 1, ptr::null(), pg::INT8OID, -1, 0);
-        pg::TupleDescFinalize(desc);
+        sift_pg_sys::version::finalize_tuple_desc(desc);
         (desc.cast(), pg::tuplestore_begin_heap(false, false, payload_kb))
     })?)
 }

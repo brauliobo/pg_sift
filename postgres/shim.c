@@ -158,13 +158,6 @@ ssize_t sift_shim_file_write(File file, const void *buffer, size_t amount, pgoff
 	return FileWrite(file, buffer, amount, offset, wait);
 }
 
-void sift_shim_tupdesc_finalize(TupleDesc desc)
-{
-#if PG_VERSION_NUM >= 190000
-	TupleDescFinalize(desc);
-#endif
-}
-
 int sift_shim_parallel_workers(Relation rel, int fallback)
 {
 	return RelationGetParallelWorkers(rel, fallback);

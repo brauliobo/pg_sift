@@ -36,8 +36,7 @@ impl<'p> RowSorter<'p> {
                         pg::TupleDescInitEntry(descriptor, key, c"k".as_ptr(), pg::INT8OID, -1, 0);
                     }
                     pg::TupleDescInitEntry(descriptor, keys as i16 + 1, c"row".as_ptr(), pg::BYTEAOID, -1, 0);
-                    #[cfg(feature = "pg19")]
-                    pg::TupleDescFinalize(descriptor);
+                    sift_pg_sys::version::finalize_tuple_desc(descriptor);
                     let slot = |kind| pg::MakeSingleTupleTableSlot(descriptor, kind);
                     (descriptor, slot(&raw const pg::TTSOpsVirtual), slot(&raw const pg::TTSOpsMinimalTuple))
                 }

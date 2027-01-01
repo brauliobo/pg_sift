@@ -247,8 +247,6 @@ unsafe extern "C-unwind" {
         offset: i64,
         wait: u32,
     ) -> isize;
-    #[link_name = "sift_shim_tupdesc_finalize"]
-    pub fn TupleDescFinalize(desc: super::TupleDesc);
     #[link_name = "sift_shim_parallel_workers"]
     pub fn RelationGetParallelWorkers(rel: Relation, fallback: ::core::ffi::c_int) -> ::core::ffi::c_int;
     #[link_name = "sift_shim_per_tuple_context"]
