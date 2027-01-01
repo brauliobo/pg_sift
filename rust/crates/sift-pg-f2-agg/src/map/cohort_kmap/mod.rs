@@ -357,7 +357,7 @@ pub unsafe extern "C" fn sift_rs_cohort_worth_stored(
                     h
                 };
                 let body_res = (|| -> Result<(), sift_host::SiftError> {
-                    let index = (!s0.is_table).then_some(&*base);
+                    let index = (!s0.is_table).then(|| &*base);
                     let base_rows = sift_f2pg_two_rel_tuples(heap).max(1.0);
                     let (mut full_days, mut window_days, mut span_days) = (0.0, 0.0, 0.0);
                     let has_range = spec_range_days(
