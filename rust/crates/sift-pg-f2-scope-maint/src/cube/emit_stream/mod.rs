@@ -26,7 +26,7 @@ use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_close};
 use crate::f2::cube::topk::{sift_hdr_rings, sift_rings_bytes};
 use crate::f2::cube::{align8_u64, palloc_in};
 use crate::host::sift_host_current_mcxt;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
@@ -243,20 +243,23 @@ fn stream_share_room(s: &mut SiftEmitStreamState) {
         }
     }
 }
-pub unsafe fn sift_emit_stream_set_budget(st: &mut SiftEmitStreamState, budget: *mut SiftScopePoolBudgetC) {
+pub unsafe fn sift_emit_stream_set_budget(
+    st: &mut SiftEmitStreamState,
+    budget: core::ptr::NonNull<SiftScopePoolBudgetC>,
+) {
     unsafe {
         let s = &mut *st;
-        s.pool_budget = budget;
+        s.pool_budget = budget.as_ptr();
         for (p, flag) in s.all_pools_mut() {
             if *flag {
-                if !budget.is_null() && !p.spill.is_open() {
+                if !p.spill.is_open() {
                     p.spill.plan_block(SIFT_SCOPE_SPILL_BLK);
                 }
-                sift_scpool_attach_budget(p, budget);
+                sift_scpool_attach_budget(p, budget.as_ptr());
             }
         }
         if !s.opt.is_null() {
-            sift_opt_writers_set_budget(&mut *s.opt, budget.cast::<c_void>());
+            sift_opt_writers_set_budget(&mut *s.opt, budget);
         }
     }
 }

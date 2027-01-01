@@ -6,7 +6,7 @@ pub(crate) unsafe fn sift_scope_merge(job: *const SiftScopeMergeJobC) {
     unsafe {
         rs_void(|| {
             crate::f2::cube::merge::sift_rs_f2a_scope_merge_with(
-                job,
+                &*job,
                 |pass| crate::f2::cube::merge::sift_rs_f2a_merge_keys_serial(&*job, pass),
                 None,
             )

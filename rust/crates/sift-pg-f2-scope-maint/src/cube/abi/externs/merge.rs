@@ -1,5 +1,5 @@
 use crate::cube::abi::*;
-use crate::cube::out::OutRef;
+
 use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::pg::{cube, cube_reads};
 use crate::host::{sift_mem_delete_release, sift_mem_reset_release, sift_progress_build_count};
@@ -142,65 +142,27 @@ pub unsafe fn sift_f2a_scope_merge_granules(job: &SiftScopeMergeJobC) -> u32 {
         last.base_granule_idx + last.ngranules
     }
 }
-pub unsafe fn sift_f2a_merge_spec_info(
-    job: &SiftScopeMergeJobC,
-    total_out: &mut u32,
-    part_budget_out: &mut usize,
-    pool_limit_out: &mut u64,
-    pool_budget_out: &mut *mut SiftScopePoolBudgetC,
-    output_out: &mut OutRef,
-    source_out: &mut *const c_void,
-    schema_hash_out: &mut u64,
-    meta_epoch_out: &mut u64,
-    stamps_out: &mut [u64],
-    absorbed_out: &mut *const SiftScopeAbsorbedC,
-    nrows_out: &mut u64,
-    legacy_f2_out: &mut bool,
-    opt_v2_out: &mut bool,
-) {
+pub(crate) fn merge_limits(spec: &SiftScopeBuildSpecC, workers: u32, divisor: u32) -> (usize, u64) {
+    let (mut part, mut pool) = (0, 0);
     unsafe {
-        let sp = &*(&*job).spec.cast::<SiftScopeBuildSpecC>();
-        let mut a_value2: u64 = Default::default();
-        let mut a_value3: u64 = Default::default();
         cube_reads::sift_pg_cube_read_mem_par_budget(
-            sp.mem_budget,
-            sp.pool_limit,
-            &raw mut a_value2,
-            &raw mut a_value3,
-            1,
-            8,
+            spec.mem_budget,
+            spec.pool_limit,
+            &mut part,
+            &mut pool,
+            workers,
+            divisor,
         );
-        *total_out = sift_f2a_scope_merge_granules(job);
-        *part_budget_out = a_value2 as usize;
-        *pool_limit_out = a_value3;
-        *pool_budget_out = sp.pool_budget;
-        *output_out = sp.output;
-        *source_out = sp.source.cast();
-        *schema_hash_out = sp.schema_hash;
-        *meta_epoch_out = sp.meta_epoch;
-        sift_pg_base::guard::copy_opt(sp.stamps_u32.as_ptr().cast::<u8>(), stamps_out.as_mut_ptr().cast::<u8>(), 72);
-        *absorbed_out = sp.absorbed;
-        *nrows_out = sp.nrows;
-        *legacy_f2_out = sp.legacy_f2;
-        *opt_v2_out = sp.opt_stream_v2;
     }
-}
-#[inline]
-pub unsafe fn sift_f2a_par_plan_next_order_init(plan: *mut SiftScopeParMergePlanC) {
-    unsafe {
-        core::sync::atomic::AtomicU32::from_ptr(
-            plan.byte_add(core::mem::offset_of!(SiftScopeParMergePlanC, next_order)).cast(),
-        )
-        .store(0, core::sync::atomic::Ordering::Relaxed);
-    }
+    (part as usize, pool)
 }
 sift_pg_base::pg_plain_fns! {
     pub sift_f2a_par_plan_next_order_add(plan: *mut SiftScopeParMergePlanC) -> u32 => core::sync::atomic::AtomicU32::from_ptr(plan.byte_add(core::mem::offset_of!(SiftScopeParMergePlanC, next_order)).cast()) .fetch_add(1, core::sync::atomic::Ordering::SeqCst);
 }
 #[inline]
-pub unsafe fn sift_f2a_par_plan_spin_init(plan: *mut SiftScopeParMergePlanC) {
+pub unsafe fn sift_f2a_par_plan_spin_init(plan: &mut SiftScopeParMergePlanC) {
     unsafe {
-        sift_cf2_rt_spin_init(plan.byte_add(core::mem::offset_of!(SiftScopeParMergePlanC, pool_lock)).cast());
+        sift_cf2_rt_spin_init((&raw mut plan.pool_lock).cast());
     }
 }
 #[inline]
@@ -236,30 +198,6 @@ pub unsafe fn sift_f2a_par_plan_slot_release(plan: &mut SiftScopeParMergePlanC, 
         pl.pool_free[pl.pool_free_n as usize] = slot as u32;
         pl.pool_free_n += 1;
         sift_cf2_rt_spin_release((&raw mut pl.pool_lock).cast());
-    }
-}
-pub unsafe fn sift_f2a_par_worker_budgets(
-    job: &SiftScopeMergeJobC,
-    part_budget_out: &mut usize,
-    shard_lim_out: &mut u64,
-    pb_out: &mut *mut SiftScopePoolBudgetC,
-) {
-    unsafe {
-        let j = &*job;
-        let sp = &*j.spec.cast::<SiftScopeBuildSpecC>();
-        let mut a_value2: u64 = Default::default();
-        let mut a_value3: u64 = Default::default();
-        cube_reads::sift_pg_cube_read_mem_par_budget(
-            sp.mem_budget,
-            sp.pool_limit,
-            &raw mut a_value2,
-            &raw mut a_value3,
-            j.nsrc.max(1),
-            16,
-        );
-        *part_budget_out = a_value2 as usize;
-        *shard_lim_out = 8192u64.max(a_value3.min(SIFT_EMIT_STREAM_POOL_CAP));
-        *pb_out = sp.pool_budget;
     }
 }
 #[inline]

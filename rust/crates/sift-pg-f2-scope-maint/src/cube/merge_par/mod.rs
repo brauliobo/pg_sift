@@ -7,14 +7,13 @@ use crate::f2::cube::abi::{
     SIFT_SCOPE_PAR_MERGE_MAX_SRC, SIFT_SMETA_DUAL_EXCL, SIFT_TOPK_COMPACT_GRANS, SiftEmitStreamStitchC,
     SiftHandoffLenC, SiftOptWritersC, SiftParShardFooterC, SiftScopeDayBlockEntryC, SiftScopeExclKeyC,
     SiftScopeExclMonthCellC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeParMergeItemC,
-    SiftScopeParMergePlanC, SiftScopePoolBudgetC, SiftScopeYearCellC, sift_f2a_allocset_exact_create,
+    SiftScopeParMergePlanC, SiftScopePoolBudgetC, SiftScopeYearCellC, merge_limits, sift_f2a_allocset_exact_create,
     sift_f2a_handoff_delete_file, sift_f2a_handoff_finish, sift_f2a_handoff_reader_close, sift_f2a_handoff_reader_open,
     sift_f2a_handoff_writer_abort, sift_f2a_handoff_writer_init, sift_f2a_mcxt_delete_release,
     sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset_release, sift_f2a_merge_job_await_ranges,
-    sift_f2a_merge_job_range_done, sift_f2a_par_plan_next_order_add, sift_f2a_par_plan_next_order_init,
-    sift_f2a_par_plan_slot_acquire, sift_f2a_par_plan_slot_release, sift_f2a_par_plan_spin_init,
-    sift_f2a_par_stitch_hook, sift_f2a_par_worker_budgets, sift_f2a_phase_visit_merge_par,
-    sift_f2a_scope_merge_granules, sift_f2a_scope_ring_depth,
+    sift_f2a_merge_job_range_done, sift_f2a_par_plan_next_order_add, sift_f2a_par_plan_slot_acquire,
+    sift_f2a_par_plan_slot_release, sift_f2a_par_plan_spin_init, sift_f2a_par_stitch_hook,
+    sift_f2a_phase_visit_merge_par, sift_f2a_scope_merge_granules, sift_f2a_scope_ring_depth,
 };
 use crate::f2::cube::emit::{scope_l2_base, sift_block_end};
 use crate::f2::cube::emit_stream::{
@@ -184,7 +183,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
         }
         let max_items = (SIFT_SCOPE_PAR_MERGE_MAX_ITEMS as u32).min(nkeys);
         let target_items = max_items.min(12 * (np as u32));
-        sift_f2a_par_plan_next_order_init(plan);
+
         sift_rs_f2a_em_split(jr, &mut pr.em_cuts, (np as u32).min(jr.nsrc), &mut pr.em_ranges)?;
         if target_items < 2 || total_l1 < 64 {
             *ok_out = pr.em_ranges > 0;
@@ -266,7 +265,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_scope_par_merge_set_handoff(plan: *mut SiftScopeParMergePlanC, shm_cap: u64) {
+pub(crate) unsafe fn sift_scope_par_merge_set_handoff(plan: &mut SiftScopeParMergePlanC, shm_cap: u64) {
     unsafe {
         let pr = &mut *plan;
         let max_shards = (SIFT_SCOPE_PAR_MERGE_MAX_ITEMS + SIFT_SCOPE_PAR_MERGE_MAX_SRC) as u32;
@@ -286,7 +285,7 @@ pub(crate) unsafe fn sift_scope_par_merge_set_handoff(plan: *mut SiftScopeParMer
         if pr.pool_slot_cap == 0 {
             return;
         }
-        sift_f2a_par_plan_spin_init(plan);
+        sift_f2a_par_plan_spin_init(pr);
         pr.pool_nslots = nslots;
     }
 }
@@ -296,7 +295,7 @@ unsafe fn merge_members(
     range: u32,
     wr: &mut dyn ScopeOut,
     pool_limit: u64,
-    budget: *mut SiftScopePoolBudgetC,
+    budget: core::ptr::NonNull<SiftScopePoolBudgetC>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_merge_par(0);
@@ -309,7 +308,7 @@ unsafe fn merge_members(
             lo: (range > 0).then(|| plan.em_cuts[range as usize]),
             hi: (range + 1 < plan.em_ranges).then(|| plan.em_cuts[range as usize + 1]),
             pool_limit,
-            budget,
+            budget: Some(budget),
             ..Default::default()
         };
         em_merge_sections(&secs, &opts, wr)
@@ -326,10 +325,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
         let (jr, pr, m0) = (&*job, &mut *plan, &*(*(&*job).src).meta);
         let has_time = m0.hdr.time_leaf >= 0;
         let has_excl = (m0.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
-        let mut part_budget = 0usize;
-        let mut shard_lim = 0u64;
-        let mut spec_pb = ptr::null_mut();
-        sift_f2a_par_worker_budgets(job, &mut part_budget, &mut shard_lim, &mut spec_pb);
+        let spec = &*jr.spec;
+        let (part_budget, limit) = merge_limits(spec, jr.nsrc.max(1), 16);
+        let shard_lim = 8192u64.max(limit.min(crate::cube::abi::SIFT_EMIT_STREAM_POOL_CAP));
         let cur_cx = sift_host_current_mcxt();
         let mut wcx = ptr::null_mut();
         sift_f2a_allocset_exact_create(
@@ -338,7 +336,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
             &mut wcx,
         )?;
         let mut local_budget = crate::f2::cube::new_pool_budget(part_budget, sift_pg_base::pg::context(wcx));
-        let pb = if !spec_pb.is_null() { spec_pb } else { &mut local_budget };
+        let pb =
+            core::ptr::NonNull::new(spec.pool_budget).unwrap_or_else(|| core::ptr::NonNull::from(&mut local_budget));
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         loop {
             let ord = sift_f2a_par_plan_next_order_add(plan);

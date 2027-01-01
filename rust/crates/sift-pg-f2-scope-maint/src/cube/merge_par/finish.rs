@@ -375,7 +375,7 @@ pub unsafe fn sift_rs_f2a_par_stitch_members(
     unsafe {
         sift_f2a_phase_visit_merge_par(1);
         let plan = &mut *ctx.plan;
-        let mut eo = EmOut::new(out, 0, ptr::null_mut())?;
+        let mut eo = EmOut::new(out, 0, None)?;
         for i in 0..plan.em_ranges {
             let idx = plan.nitems + i;
             let slen = plan.shard_len[idx as usize];

@@ -9,9 +9,9 @@ use crate::f2::cube::abi::{
     SIFT_SMETA_MEMBER_LIST_CUBE, SIFT_SMETA_NATIVE_V3, SIFT_SMETA_OFF64, SIFT_SMETA_PART_ALIGNED, SIFT_SMETA_TOPK_WIDE,
     SIFT_TOPK_COMPACT_GRANS, SiftEmitC, SiftJoinSrcC, SiftPartContribWriterC, SiftScopeExclFooterC, SiftScopeExclKeyC,
     SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeMetaC,
-    SiftScopePoolC, SiftScopeSectionC, sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete_release,
-    sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset, sift_f2a_merge_spec_info, sift_f2a_part_source_info,
-    sift_f2a_phase_visit_merge, sift_f2a_progress_build_count, sift_f2a_scope_ring_depth, sift_f2a_src_map_gidx,
+    SiftScopePoolC, SiftScopeSectionC, merge_limits, sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete_release,
+    sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset, sift_f2a_part_source_info, sift_f2a_phase_visit_merge,
+    sift_f2a_progress_build_count, sift_f2a_scope_merge_granules, sift_f2a_scope_ring_depth, sift_f2a_src_map_gidx,
 };
 use crate::f2::cube::emit::{sift_emit_parts, sift_rs_f2a_scope_stream_range};
 use crate::f2::cube::emit_stream::{

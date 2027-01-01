@@ -3,7 +3,6 @@ use crate::cube::abi::*;
 use crate::f2::cube::palloc;
 use crate::host::sift_mem_end;
 use core::ptr;
-use sift_pg_base::guard::opt_slice;
 #[inline]
 pub fn sift_f2a_sbld_evict_l1_info(br: &RustScopeBuild, shape: &mut SiftScopeShapeC, time_leaf: &mut i16) {
     {
@@ -155,41 +154,5 @@ pub fn sift_f2a_sbld_pcontrib_set_ready(b_v: &mut RustScopeBuild, set_multi: boo
     }
     if set_ready {
         b.pcw_ready = ready;
-    }
-}
-pub unsafe fn sift_f2a_merge_job_pcontrib_info(
-    job_v: &SiftScopeMergeJobC,
-    nsrc: &mut u32,
-    metas_out: &mut *const *const SiftScopeMetaC,
-    shape: &mut SiftScopeShapeC,
-    time_leaf: &mut i16,
-    has_multi: &mut bool,
-    pool_budget: &mut *mut SiftScopePoolBudgetC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let job = &*job_v;
-        let sp = &*job.spec;
-        *nsrc = job.nsrc;
-        *metas_out = ptr::null();
-        *shape = sp.shape;
-        *time_leaf = sp.time_leaf;
-        *has_multi = part_ids_has_multi(opt_slice(job.part_ids, job.nparts as usize))
-            || (!sp.source.is_null() && (&*sp.source).multi_part_ids);
-        *pool_budget = sp.pool_budget;
-        if job.nsrc == 0 {
-            return Ok(());
-        }
-        let arr = palloc((job.nsrc as usize) * core::mem::size_of::<*const SiftScopeMetaC>(), false)
-            .cast::<*const SiftScopeMetaC>();
-        if arr.is_null() {
-            return Err(crate::err_of(SiftStatus::ErrOom, "palloc failed"));
-        }
-        let arr_s = sift_pg_base::guard::opt_slice_mut(arr, job.nsrc as usize);
-        let src_s = sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize);
-        for i in 0..job.nsrc as usize {
-            arr_s[i] = src_s[i].meta;
-        }
-        *metas_out = arr.cast_const();
-        Ok(())
     }
 }

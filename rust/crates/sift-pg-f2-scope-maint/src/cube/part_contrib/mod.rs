@@ -6,8 +6,8 @@ use crate::f2::cube::abi::{
     SIFT_SMETA_L1_MEAS_ONLY, SiftCubeKeyPlanC, SiftPartContribWriterC, SiftScopeCubeAccC, SiftScopeGranRefC,
     SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthTableC, SiftScopePartContribEntryC,
     SiftScopePartContribHdrC, SiftScopePoolBudgetC, SiftScopePoolC, SiftScopeSectionC, SiftScopeShapeC,
-    sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset, sift_f2a_merge_job_pcontrib_info,
-    sift_f2a_pcw_pools_abort, sift_f2a_pcw_pools_create, sift_f2a_phase_visit_pcontrib, sift_f2a_sbld_ensure_excl,
+    sift_f2a_allocset_exact_create, sift_f2a_mcxt_delete, sift_f2a_mcxt_reset, sift_f2a_pcw_pools_abort,
+    sift_f2a_pcw_pools_create, sift_f2a_phase_visit_pcontrib, sift_f2a_sbld_ensure_excl,
     sift_f2a_sbld_pcontrib_set_ready, sift_f2a_spec_join_info, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
@@ -170,7 +170,7 @@ pub unsafe fn sift_rs_f2a_pcw_init_budget(
     w: &mut SiftPartContribWriterC,
     cx: &HostMemCtx,
     pool_inline: u64,
-    mut budget: *mut SiftScopePoolBudgetC,
+    budget: Option<core::ptr::NonNull<SiftScopePoolBudgetC>>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let wr = {
@@ -180,12 +180,12 @@ pub unsafe fn sift_rs_f2a_pcw_init_budget(
         };
         wr.cx = cx.as_ptr();
         wr.pool_inline = pool_inline;
-        if budget.is_null() {
+        let budget = budget.unwrap_or_else(|| {
             wr.local_budget =
                 SiftScopePoolBudgetC { used: 0, peak: 0, limit: pool_inline.max(8192), live_cx: ptr::null_mut() };
-            budget = &mut wr.local_budget;
-        }
-        sift_f2a_pcw_pools_create(cx, pool_inline, budget, &mut wr.own_cx, &mut wr.p)?;
+            core::ptr::NonNull::from(&mut wr.local_budget)
+        });
+        sift_f2a_pcw_pools_create(cx, pool_inline, budget.as_ptr(), &mut wr.own_cx, &mut wr.p)?;
         wr.inited = true;
         Ok(())
     }

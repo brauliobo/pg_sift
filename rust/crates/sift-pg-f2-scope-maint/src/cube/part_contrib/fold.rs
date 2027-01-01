@@ -204,64 +204,46 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
             } else {
                 pool_limit.min(u64::from(SIFT_SCOPE_SPILL_BLK))
             };
-            return sift_rs_f2a_pcw_init_budget(out_pcw, sift_pg_base::pg::context(run_cx), plim, pool_budget);
+            return sift_rs_f2a_pcw_init_budget(
+                out_pcw,
+                sift_pg_base::pg::context(run_cx),
+                plim,
+                core::ptr::NonNull::new(pool_budget),
+            );
         }
         Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
-    job: *const c_void,
+    job: &crate::cube::abi::SiftScopeMergeJobC,
     pcw: &mut SiftPartContribWriterC,
     pool_limit: u64,
     out_sec: &mut SiftScopeSectionC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out_sec = Default::default();
-        let mut nsrc = 0u32;
-        let mut metas: *const *const SiftScopeMetaC = ptr::null();
-        let mut shape = SiftScopeShapeC::default();
-        let mut time_leaf = -1i16;
-        let mut has_multi = false;
-        let mut pool_budget = ptr::null_mut();
-        sift_f2a_merge_job_pcontrib_info(
-            &*job.cast(),
-            &mut nsrc,
-            &mut metas,
-            &mut shape,
-            &mut time_leaf,
-            &mut has_multi,
-            &mut pool_budget,
-        )?;
-        if nsrc == 0 {
-            pfree(metas.cast_mut());
-            return Ok(());
-        }
-        let m0_flags = (*(*metas)).hdr.flags;
+        let spec = &*job.spec;
+        let sources = sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize);
+        let Some(first) = sources.first() else { return Ok(()) };
+        let shape = spec.shape;
+        let has_multi =
+            crate::cube::abi::part_ids_has_multi(sift_pg_base::guard::opt_slice(job.part_ids, job.nparts as usize))
+                || spec.source.as_ref().is_some_and(|s| s.multi_part_ids);
+        let m0_flags = (*first.meta).hdr.flags;
         if (m0_flags & SIFT_SMETA_L1_MEAS_ONLY) == 0 || !shape_needs_pcontrib(shape) || !has_multi {
-            pfree(metas.cast_mut());
             return Ok(());
         }
         sift_f2a_phase_visit_pcontrib(11);
-        let has_time = time_leaf >= 0;
+        let has_time = spec.time_leaf >= 0;
         let dual = (m0_flags & SIFT_SMETA_DUAL_EXCL) != 0;
-        let ns = nsrc as usize;
-        let mut curs = vec![ContribCursor::default(); ns];
-        for s in 0..ns {
-            let ms = sift_pg_base::guard::opt_slice(metas, ns)[s];
-            match ContribCursor::open(&*ms) {
-                Ok(cur) => curs[s] = cur,
-                Err(e) => {
-                    pfree(metas.cast_mut());
-                    return Err(e);
-                }
-            }
-        }
-        let mcxt = sift_host_current_mcxt();
-        if let Err(e) = sift_rs_f2a_pcw_init_budget(pcw, sift_pg_base::pg::context(mcxt), pool_limit, pool_budget) {
-            pfree(metas.cast_mut());
-            return Err(e);
-        }
-        let sources = sift_pg_base::guard::opt_slice(metas, ns);
+        let ns = sources.len();
+        let mut curs = sources.iter().map(|s| ContribCursor::open(&*s.meta)).collect::<Result<Vec<_>, _>>()?;
+        sift_rs_f2a_pcw_init_budget(
+            pcw,
+            sift_pg_base::pg::context(sift_host_current_mcxt()),
+            pool_limit,
+            core::ptr::NonNull::new(spec.pool_budget),
+        )?;
         enum MergedPcontribSrc<'a> {
             Stored(Section<'a>, ContribCube),
             SinglePart { src_idx: usize, src_ord: u32, root_idx: usize },
@@ -275,7 +257,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         let status = sift_f2_cube::part_local::merge_sorted_sources_grouped(
             ns,
             |s, ord| {
-                let ms = sources[s];
+                let ms = sources[s].meta;
                 if ord >= (&*ms).hdr.nkeys {
                     return Ok(None);
                 }
@@ -288,7 +270,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                     return sift_rs_f2a_pcw_copy_key_filtered(
                         pcw,
                         dst_ord,
-                        &*sources[s],
+                        &*sources[s].meta,
                         rbuf,
                         ord,
                         &[],
@@ -299,7 +281,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                 sift_f2a_phase_visit_pcontrib(6);
                 key_items.clear();
                 for (gi, &(s, ord, ref rbuf)) in group.iter().enumerate() {
-                    let src = sources[s];
+                    let src = sources[s].meta;
                     if !(*src).is_part_aligned() {
                         continue;
                     }
@@ -344,7 +326,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                             blob.clear();
                             let mut ok = false;
                             sift_rs_f2a_pcontrib_encode_l2(
-                                &*sources[src_idx],
+                                &*sources[src_idx].meta,
                                 &group[root_idx].2,
                                 src_ord,
                                 &mut blob,
@@ -369,7 +351,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
                 Ok(())
             },
         );
-        pfree(metas.cast_mut());
+
         status?;
         (*out_sec).set(sift_rs_f2a_pcw_finish(&mut *pcw, shape, has_time, dual, true)?);
         Ok(())

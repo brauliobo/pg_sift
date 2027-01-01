@@ -128,7 +128,9 @@ unsafe fn build_end_emit(
             drop(_out_mcxt);
             res_begin?;
             *stp = st;
-            sift_emit_stream_set_budget(&mut *st, b.pool_budget);
+            if let Some(budget) = core::ptr::NonNull::new(b.pool_budget) {
+                sift_emit_stream_set_budget(&mut *st, budget);
+            }
             if !sp.end_peak_bytes.is_null() {
                 sift_emit_stream_set_peak(&mut *st, sift_pg_base::pg::context(b.mcxt), sp.end_peak_bytes);
             }

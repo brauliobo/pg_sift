@@ -107,7 +107,7 @@ pub(crate) struct EmMerge<'a> {
     pub(crate) lo: Option<i64>,
     pub(crate) hi: Option<i64>,
     pub(crate) pool_limit: u64,
-    pub(crate) budget: *mut SiftScopePoolBudgetC,
+    pub(crate) budget: Option<core::ptr::NonNull<SiftScopePoolBudgetC>>,
 }
 
 pub(crate) unsafe fn em_merge_sections(

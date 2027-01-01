@@ -25,7 +25,7 @@ use crate::f2::cube::wire::{
     put_dim_ext_counts, put_dim_ext_top2, put_mm, put_pod, put_u8, put_var, put_var128, skip_dim_ext_counts,
     skip_dim_ext_top2, wire_unzig, wire_unzig128, wire_zig, wire_zig128,
 };
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
@@ -60,22 +60,6 @@ pub static sift_f2_scope_opt_stats: sift_pg_base::backend_cell::PgBackendRaw<
     membership_spills: 0,
 });
 use crate::abi::consts::MAXIMUM_ALIGNOF;
-unsafe fn writer_init_one(
-    w: *mut SiftOptStreamWriterC,
-    magic: u32,
-    mcxt: &HostMemCtx,
-    limit: u64,
-    budget: *mut crate::cube::abi::SiftScopePoolBudgetC,
-) {
-    unsafe {
-        let w = &mut *w;
-        *w = sift_pg_base::zero::FromZeros::new_zeroed();
-        w.magic = magic;
-        w.mcxt = mcxt.as_ptr();
-        w.limit = limit;
-        w.budget = budget.cast();
-    }
-}
 unsafe fn writer_activate(w: &mut SiftOptStreamWriterC) -> Result<(), sift_host::SiftError> {
     unsafe {
         if w.active {
@@ -93,12 +77,8 @@ unsafe fn writer_activate(w: &mut SiftOptStreamWriterC) -> Result<(), sift_host:
         for (pool, lim) in [(&mut w.restarts, rlim), (&mut w.lengths, llim)] {
             sift_scpool_init(&mut *pool.as_mut_ptr().cast(), sift_pg_base::pg::context(w.mcxt), lim)?;
         }
-        if !w.budget.is_null() {
-            sift_scpool_attach_budget(&mut *w.payload.as_mut_ptr().cast(), w.budget.cast());
-            sift_scpool_attach_budget(&mut *w.restarts.as_mut_ptr().cast(), w.budget.cast());
-            sift_scpool_attach_budget(&mut *w.lengths.as_mut_ptr().cast(), w.budget.cast());
-        }
         w.active = true;
+        attach_writer_budget(w);
         Ok(())
     }
 }
@@ -109,27 +89,32 @@ unsafe fn writer_close_one(w: &mut SiftOptStreamWriterC) {
         }
     }
 }
-pub unsafe fn sift_opt_writers_init(w: *mut SiftOptWritersC, mcxt: &HostMemCtx, limit: u64, budget: *mut c_void) {
-    unsafe {
-        let w = &mut *w;
-        writer_init_one(ptr::addr_of_mut!(w.dset), SIFT_OPT_STREAM_MAGIC_DSET, mcxt, limit, budget.cast());
-        writer_init_one(ptr::addr_of_mut!(w.group), SIFT_OPT_STREAM_MAGIC_GROUP, mcxt, limit, budget.cast());
+pub fn sift_opt_writers_init(w: &mut SiftOptWritersC, mcxt: &HostMemCtx, limit: u64) {
+    for (writer, magic) in [(&mut w.dset, SIFT_OPT_STREAM_MAGIC_DSET), (&mut w.group, SIFT_OPT_STREAM_MAGIC_GROUP)] {
+        *writer = sift_pg_base::zero::FromZeros::new_zeroed();
+        writer.magic = magic;
+        writer.mcxt = mcxt.as_ptr();
+        writer.limit = limit;
     }
 }
-unsafe fn writer_set_budget_one(w: &mut SiftOptStreamWriterC, budget: *mut crate::cube::abi::SiftScopePoolBudgetC) {
-    w.budget = budget.cast();
-    if w.active && !budget.is_null() {
-        unsafe {
-            sift_scpool_attach_budget(&mut *w.payload.as_mut_ptr().cast(), budget);
-            sift_scpool_attach_budget(&mut *w.restarts.as_mut_ptr().cast(), budget);
-            sift_scpool_attach_budget(&mut *w.lengths.as_mut_ptr().cast(), budget);
+unsafe fn attach_writer_budget(w: &mut SiftOptStreamWriterC) {
+    if w.active && !w.budget.is_null() {
+        for pool in [&mut w.payload, &mut w.restarts, &mut w.lengths] {
+            unsafe {
+                sift_scpool_attach_budget(&mut *pool.as_mut_ptr().cast(), w.budget.cast());
+            }
         }
     }
 }
-pub unsafe fn sift_opt_writers_set_budget(w: &mut SiftOptWritersC, budget: *mut c_void) {
-    unsafe {
-        writer_set_budget_one(&mut w.dset, budget.cast());
-        writer_set_budget_one(&mut w.group, budget.cast());
+pub unsafe fn sift_opt_writers_set_budget(
+    w: &mut SiftOptWritersC,
+    budget: core::ptr::NonNull<crate::cube::abi::SiftScopePoolBudgetC>,
+) {
+    for writer in [&mut w.dset, &mut w.group] {
+        writer.budget = budget.as_ptr().cast();
+        unsafe {
+            attach_writer_budget(writer);
+        }
     }
 }
 unsafe fn writer_seed_one(
@@ -204,18 +189,18 @@ pub(crate) unsafe fn opt_stream_append_inner(
 unsafe fn stream_part(
     out: &mut dyn ScopeOut,
     base: Section<'_>,
-    pool: Option<*mut c_void>,
+    pool: Option<&mut SiftScopePoolC>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !base.is_empty() {
             sift_f2a_scope_stream_range(out, base, 0, base.len())?;
         }
-        pool.map_or(Ok(()), |pool| sift_rs_f2a_scpool_stream_and_close(out, &mut *pool.cast::<SiftScopePoolC>()))
+        pool.map_or(Ok(()), |pool| sift_rs_f2a_scpool_stream_and_close(out, pool))
     }
 }
 unsafe fn stream_payload(w: &mut SiftOptStreamWriterC, out: &mut dyn ScopeOut) -> Result<(), sift_host::SiftError> {
     let base = w.base_sec.get().range(0, w.base_pay_len)?;
-    unsafe { stream_part(out, base, w.active.then_some(w.payload.as_mut_ptr().cast())) }
+    unsafe { stream_part(out, base, w.active.then(|| &mut *w.payload.as_mut_ptr().cast())) }
 }
 /// Writes the restarts and lengths, which ends the writer, and returns where each of them starts in `out`.
 unsafe fn stream_index(
@@ -227,9 +212,9 @@ unsafe fn stream_index(
         let restarts = dir.range(w.base_restarts_off, u64::from(w.base_nrestarts) * 8)?;
         let lengths = dir.range(w.base_lengths_off, u64::from(w.base_nframes) * 4)?;
         let restarts_at = out.len();
-        stream_part(out, restarts, w.active.then_some(w.restarts.as_mut_ptr().cast()))?;
+        stream_part(out, restarts, w.active.then(|| &mut *w.restarts.as_mut_ptr().cast()))?;
         let lengths_at = out.len();
-        stream_part(out, lengths, w.active.then_some(w.lengths.as_mut_ptr().cast()))?;
+        stream_part(out, lengths, w.active.then(|| &mut *w.lengths.as_mut_ptr().cast()))?;
         w.active = false;
         Ok((restarts_at, lengths_at))
     }

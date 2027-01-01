@@ -63,7 +63,7 @@ impl<'a> EmOut<'a> {
     pub(crate) unsafe fn new(
         out: &'a mut dyn ScopeOut,
         pool_limit: u64,
-        budget: *mut SiftScopePoolBudgetC,
+        budget: Option<core::ptr::NonNull<SiftScopePoolBudgetC>>,
     ) -> Result<Self, SiftError> {
         let limit = if pool_limit == 0 { sift_f2a_em_default_pool_limit() } else { pool_limit };
         let pool = || unsafe {
@@ -75,7 +75,9 @@ impl<'a> EmOut<'a> {
                 crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
                 crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
             )?;
-            sift_scpool_attach_budget(&mut pool, budget);
+            if let Some(budget) = budget {
+                sift_scpool_attach_budget(&mut pool, budget.as_ptr());
+            }
             Ok::<_, SiftError>(pool)
         };
         let (base, entries) = (out.len(), pool()?);

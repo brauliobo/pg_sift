@@ -66,7 +66,7 @@ unsafe fn emit_stream_alloc_init(
         if !shard_mode && use_opt {
             let ow = palloc_in(sift_pg_base::pg::context(mcxt), size_of::<SiftOptWritersC>(), true)
                 .cast::<SiftOptWritersC>();
-            sift_opt_writers_init(ow, sift_pg_base::pg::context(mcxt), cap, ptr::null_mut());
+            sift_opt_writers_init(&mut *ow, sift_pg_base::pg::context(mcxt), cap);
             s.opt = ow;
         }
         Ok(raw)

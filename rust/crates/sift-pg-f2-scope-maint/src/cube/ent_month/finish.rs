@@ -325,7 +325,7 @@ pub unsafe fn sift_rs_f2a_em_finish(
             em_release_dims(ar, false);
             ar.n = 0;
         }
-        let mut eo = EmOut::new(out, 0, ptr::null_mut())?;
+        let mut eo = EmOut::new(out, 0, None)?;
         let (max_entries, abort_flag) = (ar.max_entries, ar.abort_flag);
         let res = em_merge(ar, 0, &mut EmSink::Finish(&mut eo, max_entries, abort_flag));
         em_release_dims(ar, true);
