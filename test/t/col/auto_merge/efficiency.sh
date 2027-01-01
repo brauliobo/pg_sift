@@ -11,6 +11,7 @@
 done_testing
 node_init ae 1 "autovacuum = off
 sift.test_create_format1 = off
+sift.test_phase_gate = 45000
 sift.async_maintenance = on
 sift.maintenance_naptime = 200
 sift.backend_cache_kb = 2MB
@@ -23,6 +24,7 @@ LOG=$(dir ae)/postgres.log
 CAP_MS=${SIFT_AE_CAP_MS:-10000}  # a healthy merge of 65536 rows needs far less, but loaded runners can cross 1 s; alpha_merge_time gates scaling, and a stalled run gives up here (12 waits)
 declare -A V                                # V[case.metric.scale]
 NOT_MEASURED=n/a                             # a value a gate fails on
+COMPACT_ROWS_GATE=$((45000 + $(phase SIFT_F2_GATE_COMPACT_ROWS)))
 SCALES=("1x:16384" "2x:32768" "4x:65536")
 
 now_ms() { date +%s%3N; }
@@ -81,6 +83,14 @@ settle() {
 	cond="NOT EXISTS (SELECT 1 FROM sift_internal.maint_queue() WHERE relation IN ($(IFS=,; echo "${rels[*]}"))) AND ($*)"
 	t0=$(now_ms) CONV_OK=0
 	touch "$flag"; anon_peak "$flag" "$peak" "$cpu" & sampler=$!
+	if [[ -n ${TAP_TX_PID[compaction]:-} ]]; then
+		local pid
+		tap_tx_wait_blocked ae 1 advisory "$COMPACT_ROWS_GATE" || bail "worker did not reach live compaction rows"
+		pid=$(sql ae "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND objid = $COMPACT_ROWS_GATE AND NOT granted")
+		COMPACT_KB=$(leak_anon_kb "$pid")
+		tap_tx_release compaction
+		[[ -n $COMPACT_KB ]] || bail "could not read the worker's anonymous memory"
+	fi
 	while :; do
 		[[ $(sql ae "SELECT $cond") != t ]] || { CONV_OK=1; break; }
 		(( $(now_ms) - t0 < CAP_MS )) || break
@@ -110,9 +120,11 @@ run_scale() {
 			hashtext(g || 'e'), hashtext(g || 'f'), hashtext(g || 'g'), md5(g::text), md5(g || 'x') FROM generate_series(1, $n) g" "VACUUM t_cd_$tag"
 	chain_pages="SELECT coalesce(sum(nblocks), 0) FROM sift.col_extents('t_cd_$tag') WHERE what = 'col_delta' AND NOT pending"
 	temp0=$(temp_bytes)
+	tap_tx_hold ae compaction "SELECT pg_advisory_lock($COMPACT_ROWS_GATE)"
 	snap "t_cd_$tag" "UPDATE t_cd_$tag SET c1 = c1 + 1 WHERE id <= $q"
 	V[tbl_f2_narrow_cd.chain_blocks0.$tag]=$(sql ae "$chain_pages"); dirty=$S_BYTES; lsn0=$S_LSN
 	settle "t_cd_$tag" -- "($chain_pages) = 0 AND (SELECT coalesce(dirty_rows, 0) = 0 AND dead_pct < 15 FROM sift.status('t_cd_$tag'))"
+	V[tbl_f2_narrow_cd.compact_kb.$tag]=$COMPACT_KB
 	V[tbl_f2_narrow_cd.converged.$tag]=$CONV_OK; V[tbl_f2_narrow_cd.converge_ms.$tag]=$CONV_MS; V[tbl_f2_narrow_cd.worker_rss_kb.$tag]=$RSS_KB
 	snap "t_cd_$tag"
 	V[tbl_f2_narrow_cd.chain_blocks.$tag]=$(sql ae "$chain_pages"); V[tbl_f2_narrow_cd.dirty_rows.$tag]=$S_DIRTY
@@ -187,7 +199,7 @@ for s in "${SCALES[@]}"; do run_scale "${s%%:*}" "${s##*:}"; diag "scale ${s%%:*
 
 # the bytes the worker keeps for each row more than at 1x
 V[tbl_f2_narrow_cd.alpha_mem.4x]=$(ratio "${V[tbl_f2_narrow_cd.worker_rss_kb.4x]}" "${V[tbl_f2_narrow_cd.worker_rss_kb.1x]}")
-V[tbl_f2_narrow_cd.rss_b_per_row.4x]=$(bytes_per_row "${V[tbl_f2_narrow_cd.worker_rss_kb.1x]}" "${V[tbl_f2_narrow_cd.worker_rss_kb.4x]}")
+V[tbl_f2_narrow_cd.rss_b_per_row.4x]=$(bytes_per_row "${V[tbl_f2_narrow_cd.compact_kb.1x]}" "${V[tbl_f2_narrow_cd.compact_kb.4x]}")
 
 for c in tbl_f2_narrow_cd tbl_f2_delete col_f2_churn bm25_delete_25; do gate $c.converge_ms growth 4.5 "alpha_merge_time <= 4.5" 500; done
 gate tbl_f2_narrow_cd.chain_blocks0 ge 4 "the UPDATE left a chain of at least 4 blocks to fold"
@@ -198,6 +210,7 @@ gate tbl_f2_narrow_cd.wa_merge le 2.5 "WA_merge <= 2.5"
 gate tbl_f2_narrow_cd.wal_eff le 2.5 "WAL_eff <= 2.5"
 gate tbl_f2_narrow_cd.temp_bytes le 0 "temp_bytes == 0"
 gate tbl_f2_narrow_cd.worker_rss_kb ge 1 "a worker ran"
+gate tbl_f2_narrow_cd.compact_kb ge 1 "worker memory with compaction rows live"
 gate tbl_f2_narrow_cd.alpha_mem le 1.15 "alpha_mem <= 1.15"
 gate tbl_f2_narrow_cd.rss_b_per_row le 8 "beta_rss <= 8 B/row"
 gate tbl_f2_delete.dead_pct0 ge 25 "the DELETE left 25% dead rows"

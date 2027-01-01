@@ -1,10 +1,10 @@
 # per crate: safe functions that dereference a raw pointer parameter, extern C functions no production C names (only lower)
 sift-ffi	0	4
 sift-pg-agg-exec	8	166
-sift-pg-agg-plan	277	123
+sift-pg-agg-plan	276	122
 sift-pg-agg-plan-cold	0	2
 sift-pg-base	3	2
-sift-pg-bm25	32	115
+sift-pg-bm25	32	114
 sift-pg-col	0	19
 sift-pg-core	8	38
 sift-pg-f1	2	179
