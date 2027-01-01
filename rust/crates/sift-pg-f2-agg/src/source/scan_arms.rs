@@ -403,7 +403,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_run_arms(
         for i in 0..narms {
             let arm_i = &*agg_scan_arm.add(i);
             let state = CAggScan::init_at(scans.add(i), &*arm_i.spec.cast());
-            state.group = arm_i.group.cast::<sift_abi::handles::SiftAggGroup>().as_ref();
+            state.group = core::ptr::NonNull::new(arm_i.group.cast());
             state.stats = core::ptr::NonNull::new(arm_i.stats);
             state.gate = arm_i.gate.cast::<CSiftClause>().as_ref();
             state.shared_batch = narms > 1;

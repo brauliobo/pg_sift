@@ -370,12 +370,11 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run<'a>(
             if next_chunk.is_null() && sift_f2_agg_can_part_dict(agg_scan) {
                 o.part_dict_sink = sift_f2as_pg_part_dict_offer_fn().cast_mut();
             }
-            let (rows, group, scope_member) =
-                (opt_ptr(agg_scan.rows), opt_ptr(agg_scan.group), agg_scan.scope_member());
-            o.tids_unneeded = rows.is_null() && !agg_scan.members && !tid_range;
+            let (rows, group) = (agg_scan.rows.is_some(), agg_scan.group.is_some());
+            let scope_member = agg_scan.scope_member();
+            o.tids_unneeded = !rows && !agg_scan.members && !tid_range;
             o.deferred_leaves = true;
-            let want_preagg =
-                scope_member.is_null() && use_q.possible && !tid_range && rows.is_null() && !group.is_null();
+            let want_preagg = scope_member.is_null() && use_q.possible && !tid_range && !rows && group;
             let want_cover = reads && next_chunk.is_null() && o.ndyn_preds == 0 && o.row_mask.is_null();
             if want_preagg {
                 let pa = call_eb(|eb| {
@@ -408,7 +407,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run<'a>(
                 && !tid_range
                 && next_chunk.is_null()
                 && pipe.is_null()
-                && (!group.is_null()) != (!rows.is_null())
+                && group != rows
             {
                 call_eb(|eb| {
                     sift_f2as_pg_agg_par_attach(s.cast(), rel.as_ptr(), snapshot, store_ref.att_first, &mut o, eb);
@@ -454,7 +453,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table(
         let router = call_eb(|eb| sift_f2as_pg_agg_scope_router(spec, eb))?;
         let mut slot = Box::<CAggScan<'_>>::new_uninit();
         let s_buf = CAggScan::init_at(slot.as_mut_ptr(), &*spec.cast());
-        s_buf.group = g.cast::<sift_abi::handles::SiftAggGroup>().as_ref();
+        s_buf.group = core::ptr::NonNull::new(g.cast());
         s_buf.stats = core::ptr::NonNull::new(stats.cast());
         s_buf.router = router.cast::<sift_abi::handles::SiftScopeRouter>().as_ref();
         sift_r3_rs_agg_scan_table_run(s_buf, rel, quals, snap, skip, nskip, star, next_chunk, chunk_arg)
@@ -478,7 +477,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_fold_begin<'a>(
         let heap = heap.map_or(ptr::null_mut(), HostRel::as_ptr);
         let is_table = index.is_null();
         let host = if is_table { heap } else { index };
-        agg_scan.group = g.cast::<sift_abi::handles::SiftAggGroup>().as_ref();
+        agg_scan.group = core::ptr::NonNull::new(g.cast());
         agg_scan.stats = core::ptr::NonNull::new(stats.cast());
         agg_scan.recheck = recheck;
         agg_scan.recheck_arg = recheck_arg;

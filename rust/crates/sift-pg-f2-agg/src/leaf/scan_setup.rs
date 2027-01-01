@@ -277,7 +277,7 @@ pub unsafe fn sift_f2as_pg_agg_preagg_setup(
     unsafe {
         let scan = &*s;
         let spec = core::ptr::from_ref(scan.spec).cast_mut();
-        let (group, stats, router) = (opt_ptr(scan.group), scan.stats_ptr(), opt_ptr(scan.router));
+        let (group, stats, router) = (scan.group_ptr(), scan.stats_ptr(), opt_ptr(scan.router));
         let (st, pa_out) = crate::leaf::pg_req::try_pg_err(err, || {
             crate::preagg::core::sift_agg_preagg_begin(
                 spec.cast(),
@@ -335,7 +335,7 @@ pub unsafe fn sift_f2as_pg_agg_par_attach(
         let mut r_ptr7: *mut u8 = core::ptr::null_mut();
         if scan::sift_pg_f2scan_agg_par_begin(
             crate::common::host_arg(fields.spec),
-            opt_ptr(fields.group).cast(),
+            fields.group_ptr().cast(),
             opt_ptr(fields.rows).cast(),
             fields.stats_ptr().cast(),
             first.cast_mut(),
