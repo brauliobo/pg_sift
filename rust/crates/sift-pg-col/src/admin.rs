@@ -11,22 +11,6 @@ const NOTES_MAX: usize = 24;
 const NOTE_REASON_LEN: usize = 200;
 const SIFT_IXSCAN_ATTS: usize = 2;
 const SIFT_IXSCAN_ROW: c_int = -1;
-/// C-ABI mirror of `CacheRow` emitted to `sift.cache_stats()`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CR3CacheRow {
-    pub scope: *const c_char,
-    pub name: *const c_char,
-    pub counted: bool,
-    pub hits: u64,
-    pub misses: u64,
-    pub evictions: u64,
-    pub sized: bool,
-    pub bytes_used: u64,
-    pub bytes_budget: u64,
-    pub standby: bool,
-    pub standby_bypassed: u64,
-}
 /// C-ABI mirror of `ShmNote` from `src/col/shmstatus.c`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -53,19 +37,14 @@ pub struct CSiftIxScan {
 }
 const _: () = assert!(core::mem::size_of::<CSiftIxScan>() == 80);
 use crate::am::relation_access::{
-    sift_r3_cache_kind_next, sift_r3_cache_stats_init, sift_r3_cache_stats_put, sift_r3_ix_att_pos_pg,
-    sift_r3_ix_rel_can_ios, sift_r3_ixscan_end_pg, sift_r3_ixscan_fetch_heap, sift_r3_ixscan_index_row,
-    sift_r3_ixscan_next_non_ios, sift_r3_ixscan_next_tid, sift_r3_ixscan_open_and_rescan, sift_r3_ixscan_slot_pair,
-    sift_r3_ixscan_vm_all_visible, sift_r3_proj_filter_served_pg, sift_r3_proj_quote_ident,
-    sift_r3_proj_source_qualname, sift_r3_proj_validate_stmt, sift_r3_require_stats_reader, sift_r3_shm_notes_copy,
-    sift_r3_shm_put_row,
+    put_backend_cache_stats, sift_r3_cache_stats_init, sift_r3_ix_att_pos_pg, sift_r3_ix_rel_can_ios,
+    sift_r3_ixscan_end_pg, sift_r3_ixscan_fetch_heap, sift_r3_ixscan_index_row, sift_r3_ixscan_next_non_ios,
+    sift_r3_ixscan_next_tid, sift_r3_ixscan_open_and_rescan, sift_r3_ixscan_slot_pair, sift_r3_ixscan_vm_all_visible,
+    sift_r3_proj_filter_served_pg, sift_r3_proj_quote_ident, sift_r3_proj_source_qualname, sift_r3_proj_validate_stmt,
+    sift_r3_require_stats_reader, sift_r3_shm_notes_copy, sift_r3_shm_put_row,
 };
-pub unsafe fn sift_rs_cache_stats(
-    fcinfo: &sift_abi::HostCallInfo,
-    scope: *const c_char,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_cache_stats(fcinfo: &sift_abi::HostCallInfo, scope_s: &str) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let scope_s = sift_pg_base::cstr::cstr_lossy(scope);
         let all = scope_s == "all";
         let shared = all || scope_s == "shared";
         let backend = all || scope_s == "backend";
@@ -79,30 +58,7 @@ pub unsafe fn sift_rs_cache_stats(
         }
         sift_r3_cache_stats_init(fcinfo)?;
         if backend {
-            let mut i = 0;
-            loop {
-                let mut row = CR3CacheRow {
-                    scope: c"backend".as_ptr(),
-                    name: ptr::null(),
-                    counted: false,
-                    hits: 0,
-                    misses: 0,
-                    evictions: 0,
-                    sized: false,
-                    bytes_used: 0,
-                    bytes_budget: 0,
-                    standby: false,
-                    standby_bypassed: 0,
-                };
-                let mut found = false;
-                sift_r3_cache_kind_next(i, &mut row, &mut found);
-                if !found {
-                    break;
-                }
-                row.scope = c"backend".as_ptr();
-                sift_r3_cache_stats_put(fcinfo, &row)?;
-                i += 1;
-            }
+            put_backend_cache_stats(fcinfo)?;
         }
         Ok(())
     }
@@ -116,15 +72,11 @@ fn display_name(table: &[u8]) -> Vec<u8> {
                 out.extend_from_slice(&table[..i]);
                 out.extend_from_slice(&table[q..]);
                 out.truncate(SIFT_DSM_NAME_LEN - 1);
-                out.push(0);
                 return out;
             }
         }
     }
-    let mut out = Vec::with_capacity(table.len().min(SIFT_DSM_NAME_LEN - 1) + 1);
-    out.extend_from_slice(&table[..table.len().min(SIFT_DSM_NAME_LEN - 1)]);
-    out.push(0);
-    out
+    table[..table.len().min(SIFT_DSM_NAME_LEN - 1)].to_vec()
 }
 fn cbytes_of(buf: &[u8]) -> &[u8] {
     let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
@@ -145,21 +97,21 @@ pub unsafe fn sift_rs_shared_memory(fcinfo: &sift_abi::HostCallInfo) -> Result<(
                 continue;
             }
             let dname = display_name(tbytes);
-            let mut reason: *const c_char = ptr::null();
+            let mut reason = None;
             for j in 0..ncopy {
                 if cbytes_of(&copy[j].name) == tbytes {
-                    reason = copy[j].reason.as_ptr().cast();
+                    reason = Some(cbytes_of(&copy[j].reason));
                     listed[j] = true;
                 }
             }
-            sift_r3_shm_put_row(fcinfo, dname.as_ptr().cast(), true, size, true, reason)?;
+            sift_r3_shm_put_row(fcinfo, &dname, Some(size), reason)?;
         }
         for j in 0..ncopy {
             if listed[j] {
                 continue;
             }
             let dname = display_name(cbytes_of(&copy[j].name));
-            sift_r3_shm_put_row(fcinfo, dname.as_ptr().cast(), false, 0, false, copy[j].reason.as_ptr().cast())?;
+            sift_r3_shm_put_row(fcinfo, &dname, None, Some(cbytes_of(&copy[j].reason)))?;
         }
         Ok(())
     }
@@ -332,4 +284,12 @@ pub unsafe fn sift_rs_ixscan_next(s: &mut CSiftIxScan) -> Result<Option<[(usize,
 /// End a live scan once, before its relations and snapshot are released.
 pub unsafe fn sift_rs_ixscan_end(s: &mut CSiftIxScan) -> Result<(), SiftError> {
     unsafe { host_result!(sift_r3_ixscan_end_pg(s)) }
+}
+
+#[test]
+fn shared_memory_names_hide_instance_numbers() {
+    assert_eq!(display_name(b"cache_17"), b"cache");
+    assert_eq!(display_name(b"cache_17_seg2"), b"cache_seg2");
+    assert_eq!(display_name(b"cache_17_rows"), b"cache_17_rows");
+    assert_eq!(cbytes_of(b"reason\0tail"), b"reason");
 }

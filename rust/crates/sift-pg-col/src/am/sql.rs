@@ -467,7 +467,7 @@ pub unsafe extern "C" fn sift_rs_col_am_sql_dispatch(
             match id {
                 1 => {
                     let scope = host_out(ptr::null_mut(), |o, eb| sift_cpg_arg_cstr(fcinfo, 0, o, eb))?;
-                    sift_rs_cache_stats(&*fcinfo, scope)?;
+                    sift_rs_cache_stats(&*fcinfo, &sift_pg_base::cstr::cstr_lossy(scope))?;
                 }
                 2 => sift_rs_shared_memory(&*fcinfo)?,
                 3 => {
