@@ -76,35 +76,28 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(fcinfo: *mut sift_abi::Host
                 .map(|&bits| f64::from_bits(bits))
                 .collect()
             };
-            let np = ps_vec.len() as u32;
-            let mut out_vals = vec![0.0f64; ps_vec.len().max(1)];
-            let mut exact: usize = 0;
-            let mut mode: c_int = 0;
-            sift_rs_approx_quantile(sift_pg_col::f2::kll_sql::SiftRsApproxQuantileArgs {
+            use sift_pg_col::f2::kll_sql::QuantileResult;
+            let out_vals = match sift_rs_approx_quantile(
                 relid,
-                col: col_cstr,
-                ps: ps_vec.as_ptr(),
-                np,
-                where_sql: where_cstr,
+                CStr::from_ptr(col_cstr),
+                &ps_vec,
+                (!where_cstr.is_null()).then(|| CStr::from_ptr(where_cstr)),
                 scalar,
                 ps_datum,
-                out_vals: out_vals.as_mut_ptr(),
-                exact_out: &mut exact,
-                mode_out: &mut mode,
-            })?;
-            if mode == 0 {
-                let mut nr = StorageAccess::new(10, 3, fcinfo);
-                nr.access_result()?;
-                return Ok(0);
-            }
-            if mode == 2 {
-                return Ok(exact);
-            }
+            )? {
+                QuantileResult::Null => {
+                    let mut nr = StorageAccess::new(10, 3, fcinfo);
+                    nr.access_result()?;
+                    return Ok(0);
+                }
+                QuantileResult::Exact(exact) => return Ok(exact),
+                QuantileResult::Values(values) => values,
+            };
             if scalar {
                 return Ok(out_vals[0].to_bits() as usize);
             }
             let mut cr = StorageAccess {
-                result_code: np as i32,
+                result_code: out_vals.len() as i32,
                 context: crate::host::input_ptr(out_vals.as_ptr()),
                 ..StorageAccess::new(10, 2, fcinfo)
             };
