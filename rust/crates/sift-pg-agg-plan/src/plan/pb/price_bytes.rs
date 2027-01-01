@@ -14,7 +14,6 @@ use crate::plan::host::pg;
 use crate::plan::pb::core::{
     AggSpecExt, AggSpecRef, CardStatsExt, CardStatsView, sift_agg_choose_workers, snapshot_cost_params,
 };
-use core::ptr;
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
 use sift_abi::pg::NUMERICOID;
 use sift_cost::{
