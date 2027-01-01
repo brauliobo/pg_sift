@@ -119,6 +119,7 @@ impl CSiftSaltedHT {
         // SAFETY: `hash` allocates and initializes the control bytes together with `capacity`.
         unsafe { sift_pg_base::guard::opt_slice(self.ctrl, len) }
     }
+    #[cfg(feature = "host-pg")]
     #[inline]
     pub(super) fn ctrl_mut(&mut self) -> &mut [u8] {
         let len = if self.ctrl.is_null() { 0 } else { self.capacity as usize + SIFT_HT_GROUP_WIDTH };
@@ -135,6 +136,7 @@ impl CSiftSaltedHT {
     ///
     /// # Safety
     /// `slot` must be an occupied slot of this table.
+    #[cfg(feature = "host-pg")]
     #[inline]
     pub(super) unsafe fn wide_key_bytes<'a>(&'a self, slot: &'a CSiftAggSlot64) -> &'a [u8] {
         if !self.key_is_wide {
@@ -204,10 +206,7 @@ impl CSiftSaltedHT {
             // SAFETY: the slot is occupied, and the table is borrowed for writing.
             return Some(unsafe { &mut (&mut (*self.slot_ptr(at)).agg_raw)[..stride] });
         }
-        let len = if self.ext_slab.is_null() { 0 } else { self.ext_cap as usize * stride };
-        // SAFETY: as in `state`, and the table is borrowed for writing.
-        let states = unsafe { sift_pg_base::guard::opt_slice_mut(self.ext_slab, len) };
-        Some(&mut states[ext_idx as usize * stride..][..stride])
+        Some(&mut self.ext_slab_mut()[ext_idx as usize * stride..][..stride])
     }
     /// The address of the state with the number `ext_idx`, for a writer that cannot borrow the table.
     ///
