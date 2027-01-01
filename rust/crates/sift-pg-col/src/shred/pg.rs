@@ -193,17 +193,18 @@ fn walk_plain(sh: &mut CSiftShred, v: JbVal<'_>, rc: Option<&mut CSiftShredReche
 
 fn walk_value(sh: &mut CSiftShred, v: JbVal<'_>, rc: Option<&mut CSiftShredRecheck>) -> Result<(), SiftError> {
     let jbv = v.to_pg_jbv();
-    sh.with_event(&jbv, |sh| {
-        if let Some(rc) = rc {
-            if !rc.value(sh, v)? {
-                walk_plain(sh, v, Some(rc))?;
-            }
-            rc.settle(sh);
-            Ok(())
-        } else {
-            walk_plain(sh, v, None)
+    // walk_plain drops its frame before the event and the borrowed JSONB value.
+    let event = unsafe { super::host::EventGuard::enter(sh, &jbv) };
+    let sh = &mut *event.shred;
+    if let Some(rc) = rc {
+        if !rc.value(sh, v)? {
+            walk_plain(sh, v, Some(rc))?;
         }
-    })
+        rc.settle(sh);
+        Ok(())
+    } else {
+        walk_plain(sh, v, None)
+    }
 }
 
 pub(crate) fn shred_value_rc(

@@ -156,11 +156,11 @@ impl CSiftShred {
         self.frames_slice_len_is_docdepth() && (self.docdepth > 0 || !self.root_done)
     }
     pub const fn clear_event(&mut self) {
-        self.ev = ptr::null();
+        self.ev = None;
     }
     #[cfg(feature = "host-pg")]
     pub fn enable_jsonb_payloads(&mut self) {
-        self.pay_fn = Some(crate::shred::host::sift_shred_pay_jsonb);
+        self.keep_payloads = true;
     }
     #[cfg(feature = "host-pg")]
     pub fn with_recheck_limits<R>(
@@ -170,14 +170,14 @@ impl CSiftShred {
         bytes: u32,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        let (saved_limits, saved_pay) = (self.limits, self.pay_fn);
+        let (saved_limits, saved_pay) = (self.limits, self.keep_payloads);
         if active {
             self.limits.max_elems = saved_limits.max_elems.max(elems);
             self.limits.max_bytes = saved_limits.max_bytes.max(bytes);
-            self.pay_fn = None;
+            self.keep_payloads = false;
         }
         let res = f(self);
-        (self.limits, self.pay_fn) = (saved_limits, saved_pay);
+        (self.limits, self.keep_payloads) = (saved_limits, saved_pay);
         res
     }
     #[cfg(feature = "host-pg")]
@@ -187,14 +187,6 @@ impl CSiftShred {
         self.any_length = prev;
         res
     }
-    #[cfg(feature = "host-pg")]
-    pub(crate) fn with_event<R>(&mut self, jbv: &sift_pg_sys::pg::JsonbValue, f: impl FnOnce(&mut Self) -> R) -> R {
-        let prev = core::mem::replace(&mut self.ev, ptr::from_ref(jbv).cast());
-        let res = f(self);
-        self.ev = prev;
-        res
-    }
-
     fn flag_leaves_node(&mut self, node: Option<ShredNodeView<'_>>, reason: u32) {
         let Some(nv) = node else {
             return;

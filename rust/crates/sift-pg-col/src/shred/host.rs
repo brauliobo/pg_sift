@@ -1,7 +1,7 @@
 pub(super) use crate::am::index_options::SIFT_COL_PRESENT_NULLABLE;
 use crate::host::sys::sift_col_numeric_key_exact;
 use crate::leaves::values;
-use crate::shred::abi::PayFn;
+use crate::shred::abi::CSiftShred;
 pub(super) use crate::shred::abi::{SIFT_SHRED_MAP, SIFT_SHRED_SKIP};
 #[cfg(feature = "testing")]
 pub use crate::shred::jsonb_values::sift_r3_recheck_init_fmgr;
@@ -373,13 +373,36 @@ impl<'a> Iterator for JbArrayIter<'a> {
     }
 }
 
-pub unsafe fn sift_r3_shred_call_pay_fn(pay_fn: PayFn, ev: *const c_void) -> Result<(*const c_char, u32), SiftError> {
-    sift_pg_base::pg::guard(|| {
-        let mut len = 0u32;
-        // SAFETY: caller guarantees `pay_fn` is callable with `ev` inside a PG guard.
-        (unsafe { pay_fn(ev, &mut len) }, len)
-    })
-    .map_err(Into::into)
+#[derive(Clone, Copy, Debug)]
+pub(super) struct PayloadEvent(core::ptr::NonNull<PgJbv>);
+
+impl PayloadEvent {
+    pub(super) fn payload(&self) -> Result<sift_pg_base::pg::PgSlice<'_, u8>, SiftError> {
+        let mut len = 0;
+        let data = sift_pg_base::pg::guard(|| unsafe { sift_shred_pay_jsonb(self.0.as_ptr().cast(), &mut len) })?;
+        // JsonbValueToJsonb returns a fresh allocation in the current context.
+        unsafe {
+            sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(data.cast_mut().cast(), len as usize))
+        }
+        .ok_or_else(|| SiftError::invariant("null JSONB payload"))
+    }
+}
+pub(super) struct EventGuard<'a> {
+    pub(super) shred: &'a mut CSiftShred,
+    previous: Option<PayloadEvent>,
+    _value: &'a PgJbv,
+}
+impl<'a> EventGuard<'a> {
+    /// The value and its backing bytes must remain live until all frames entered here have been popped.
+    pub(super) unsafe fn enter(shred: &'a mut CSiftShred, value: &'a PgJbv) -> Self {
+        let previous = shred.ev.replace(PayloadEvent(value.into()));
+        Self { shred, previous, _value: value }
+    }
+}
+impl Drop for EventGuard<'_> {
+    fn drop(&mut self) {
+        self.shred.ev = self.previous;
+    }
 }
 #[inline]
 pub fn sift_r3_check_stack_depth() -> Result<(), SiftError> {

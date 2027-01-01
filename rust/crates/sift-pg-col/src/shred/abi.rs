@@ -9,7 +9,7 @@ pub use sift_shred::shred_abi_consts::*;
 use crate::host::table::{sift_cdict_create, sift_cdict_find, sift_rs_cdict_intern};
 use crate::host::types::{CSiftShredNode, CSiftShredSpec, SiftCDictC};
 use crate::views::{ShredNodeView, ShredSpecView};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::ManuallyDrop;
 use core::ops::Deref;
 use core::ptr::{self, NonNull};
@@ -124,7 +124,7 @@ pub struct CSiftShredFrame {
     pub(super) keyid: u32,
     pub(super) matched: u32,
     pub(super) truncated: bool,
-    pub(super) ev: *const c_void,
+    pub(super) ev: Option<PayloadEvent>,
     pub(super) evtag: u8,
 }
 
@@ -136,7 +136,18 @@ impl CSiftShredFrame {
     }
 }
 
-pub type PayFn = unsafe extern "C" fn(ev: *const c_void, len: *mut u32) -> *const c_char;
+#[cfg(feature = "host-pg")]
+use super::host::PayloadEvent;
+#[cfg(not(feature = "host-pg"))]
+#[derive(Clone, Copy, Debug)]
+pub(super) struct PayloadEvent(&'static core::convert::Infallible);
+
+#[cfg(not(feature = "host-pg"))]
+impl PayloadEvent {
+    fn payload(&self) -> Result<&[u8], SiftError> {
+        match *self.0 {}
+    }
+}
 
 #[repr(C)]
 #[derive(Debug)]
@@ -154,8 +165,8 @@ pub struct CSiftShred {
     pub(super) docdepth: c_int,
     pub(super) any_length: bool,
     pub(super) evtag: u8,
-    pub(super) ev: *const c_void,
-    pub(super) pay_fn: Option<PayFn>,
+    pub(super) ev: Option<PayloadEvent>,
+    pub(super) keep_payloads: bool,
 }
 
 const _: () = assert!(core::mem::size_of::<CSiftShredVal>() == 8);
@@ -224,7 +235,7 @@ impl Drop for OwnedShred {
 }
 
 #[cfg(feature = "host-pg")]
-use crate::shred::host::{sift_r3_shred_call_pay_fn, sift_r3_shred_limit};
+use crate::shred::host::sift_r3_shred_limit;
 
 #[cfg(not(feature = "host-pg"))]
 unsafe extern "C" {
@@ -290,20 +301,6 @@ impl Drop for ShredContext {
         unsafe {
             crate::abi::externs::MemoryContextDelete(self.0.as_ptr().cast())
         };
-    }
-}
-
-fn call_pay_fn(pay_fn: PayFn, ev: *const c_void) -> Result<(*const c_char, u32), SiftError> {
-    #[cfg(feature = "host-pg")]
-    // SAFETY: `pay_fn` and `ev` were paired by `enable_jsonb_payloads` / `with_event`.
-    {
-        unsafe { sift_r3_shred_call_pay_fn(pay_fn, ev) }
-    }
-    #[cfg(not(feature = "host-pg"))]
-    {
-        let mut len = 0u32;
-        // SAFETY: embedded caller guarantees `pay_fn` is callable with `ev`.
-        Ok((unsafe { pay_fn(ev, &mut len) }, len))
     }
 }
 
@@ -569,7 +566,7 @@ impl CSiftShred {
             }
         }
         (self.doc.ntext, self.doc.nelems, self.doc.npay, self.doc.npaytext, self.doc.pay_own_bytes) = (0, 0, 0, 0, 0);
-        (self.ev, self.nframes, self.root_done, self.docdepth) = (ptr::null(), 0, false, 0);
+        (self.ev, self.nframes, self.root_done, self.docdepth) = (None, 0, false, 0);
         self.open_element(0, 0)
     }
 
@@ -850,23 +847,21 @@ impl CSiftShred {
         Ok(())
     }
 
-    pub(super) fn pay_keep_ev(&mut self, ev: *const c_void, key: i32, slot: u32, tag: u8) -> Result<(), SiftError> {
-        let Some(pay_fn) = self.pay_fn else { return Ok(()) };
-        if ev.is_null() || tag == SIFT_COLTAG_UNKNOWN || tag == SIFT_COLTAG_NONE {
+    pub(super) fn pay_keep_ev(
+        &mut self,
+        ev: Option<PayloadEvent>,
+        key: i32,
+        slot: u32,
+        tag: u8,
+    ) -> Result<(), SiftError> {
+        let Some(event) = ev else {
+            return Ok(());
+        };
+        if !self.keep_payloads || tag == SIFT_COLTAG_UNKNOWN || tag == SIFT_COLTAG_NONE {
             return Ok(());
         }
-        let (bytes, len) = call_pay_fn(pay_fn, ev)?;
-        struct FreeBytes(*const c_char);
-        impl Drop for FreeBytes {
-            fn drop(&mut self) {
-                if !self.0.is_null() {
-                    // SAFETY: `pay_fn` returns a `palloc`'d buffer owned by the shredder.
-                    unsafe { sift_host_free(self.0.cast_mut()) };
-                }
-            }
-        }
-        let _free_bytes = FreeBytes(bytes);
-
+        let bytes = event.payload()?;
+        let len = bytes.len() as u32;
         let total = (self.doc.npaytext as u64).saturating_add(self.doc.pay_own_bytes).saturating_add(u64::from(len));
         if total > PG_MAX_ALLOC_SIZE as u64 {
             return Err(pay_limit_err());
@@ -880,7 +875,7 @@ impl CSiftShred {
             let copy = self.mcxt.alloc::<c_char>(len as usize, false)?;
             // SAFETY: `bytes` and `copy` are non-overlapping buffers of `len` bytes.
             unsafe {
-                copy_opt(bytes, copy, len as usize);
+                copy_opt(bytes.as_ptr().cast(), copy, len as usize);
                 self.doc
                     .pay
                     .write(self.doc.npay as usize, CSiftShredPay { key, slot, off: 0, len, tag, hslot: 0, ptr: copy });
@@ -897,7 +892,7 @@ impl CSiftShred {
             // SAFETY: `paytext` has room for `need_text` and `pay` has room for `npay + 1`.
             unsafe {
                 if len > 0 {
-                    self.doc.paytext.copy_at(self.doc.npaytext as usize, opt_slice(bytes.cast(), len as usize));
+                    self.doc.paytext.copy_at(self.doc.npaytext as usize, &bytes);
                 }
                 self.doc.pay.write(
                     self.doc.npay as usize,
