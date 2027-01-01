@@ -1,62 +1,43 @@
+use crate::leaf::segment_callbacks::sift_r3_unit_cache_init;
 use crate::seg::{SIFT_COL_PAD, SegPriv, SiftColSegmentC};
-use crate::table::host_helpers::host_free;
+use core::cell::{Ref, RefCell};
 use core::ffi::c_void;
+use core::mem::ManuallyDrop;
 use core::ptr;
-use sift_abi::HostMemCtx;
-use sift_pg_base::pg::{McxtOps, McxtRef};
-use std::sync::Mutex;
+use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
+use sift_pg_col::host::types::UnitBuffer;
 const UNIT_KEEP: usize = 4;
 const UNIT_KEEP_BYTES: usize = 4usize << 20;
-#[derive(Copy, Clone)]
-struct SpareBuf {
-    buf: *mut u8,
-    cap: usize,
-}
-unsafe impl Send for SpareBuf {}
+#[derive(Default)]
 struct UnitPool {
-    cx: *mut HostMemCtx,
-    spares: Vec<SpareBuf>,
+    memory: Option<McxtRef<'static>>,
+    spares: Vec<ManuallyDrop<UnitBuffer>>,
     tick: u64,
 }
-unsafe impl Send for UnitPool {}
-static UNIT_POOL: Mutex<UnitPool> = Mutex::new(UnitPool { cx: ptr::null_mut(), spares: Vec::new(), tick: 0 });
-use crate::leaf::segment_callbacks::sift_r3_unit_cache_init;
+sift_pg_base::pg_backend_local! {
+    static UNIT_POOL: RefCell<UnitPool> = RefCell::new(UnitPool::default());
+}
 pub extern "C" fn sift_rs_unit_spare_oldest() -> u64 {
-    let pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
-    if pool.spares.is_empty() { u64::MAX } else { pool.tick }
+    UNIT_POOL.with_borrow(|pool| if pool.spares.is_empty() { u64::MAX } else { pool.tick })
 }
 pub extern "C" fn sift_rs_unit_spare_evict_one() -> bool {
-    let popped = {
-        let mut pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
-        pool.spares.pop()
-    };
-    if let Some(sp) = popped {
-        unsafe { crate::host::sift_cache_free(sp.buf.cast()) };
-        true
-    } else {
-        false
-    }
+    let Some(spare) = UNIT_POOL.with_borrow_mut(|pool| pool.spares.pop()) else { return false };
+    // SAFETY: eviction transfers this chunk to the cache for release and budget resynchronization.
+    unsafe { crate::host::sift_cache_free(ManuallyDrop::into_inner(spare).into_raw().cast()) };
+    true
 }
-pub(crate) unsafe fn unit_give_back(pvr: &SegPriv<'_>) {
-    unsafe {
-        if pvr.unitbuf.get().is_null() {
-            return;
-        }
-        let (buf, cap) = (pvr.unitbuf.replace(ptr::null_mut()), pvr.unitcap.replace(0));
-        let limit = UNIT_KEEP_BYTES.min(crate::host::sift_cache_scan_bytes());
-        let mut keep = false;
-        {
-            let mut pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
-            if pool.spares.len() < UNIT_KEEP && cap <= limit {
-                pool.spares.push(SpareBuf { buf, cap });
-                pool.tick = crate::host::sift_cache_tick();
-                keep = true;
-            }
-        }
-        if !keep {
-            host_free(buf);
-        }
+fn unit_give_back(state: &SegPriv<'_>) {
+    let Some(buf) = state.unitbuf.borrow_mut().take() else { return };
+    let limit = UNIT_KEEP_BYTES.min(crate::host::sift_cache_scan_bytes());
+    if buf.len() > limit || UNIT_POOL.with_borrow(|pool| pool.spares.len() == UNIT_KEEP) {
+        drop(ManuallyDrop::into_inner(buf));
+        return;
     }
+    UNIT_POOL.with_borrow_mut(|pool| {
+        pool.spares.push(buf);
+        pool.tick = crate::host::sift_cache_tick();
+    });
 }
 pub unsafe extern "C" fn sift_rs_unit_release_cb(arg: *mut c_void) {
     unsafe { unit_give_back(&*arg.cast::<SegPriv<'_>>()) };
@@ -65,58 +46,59 @@ pub unsafe fn sift_cseg_unit_release(seg: *mut SiftColSegmentC) {
     unsafe { unit_give_back((*seg).state()) };
 }
 pub fn sift_cseg_unit_bytes(seg: &SiftColSegmentC) -> usize {
-    seg.state().unitcap.get()
+    seg.state().unitbuf.borrow().as_ref().map_or(0, |b| b.len())
 }
-/// Makes room for a unit of `len` bytes and the padding that its readers run over.
-///
+fn take_spare(need: usize) -> Option<ManuallyDrop<UnitBuffer>> {
+    UNIT_POOL.with_borrow_mut(|pool| {
+        let best = pool
+            .spares
+            .iter()
+            .enumerate()
+            .rev()
+            .min_by_key(|(_, buf)| {
+                let cap = buf.len();
+                if cap >= need { (false, cap) } else { (true, usize::MAX - cap) }
+            })?
+            .0;
+        Some(pool.spares.swap_remove(best))
+    })
+}
 /// # Safety
-/// `pvr` must remain live through the reset callback of `mcxt`.
-pub(crate) unsafe fn unit_room(mcxt: McxtRef<'_>, pvr: &SegPriv<'_>, len: u32) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let need = (len as usize) + SIFT_COL_PAD;
-        let grow = pvr.unitcap.get().saturating_mul(2);
-        if need <= pvr.unitcap.get() {
-            return Ok(());
+/// The state must live through its context's reset callback.
+pub(crate) unsafe fn unit_room<'s>(
+    mcxt: McxtRef<'_>,
+    state: &'s SegPriv<'_>,
+    len: u32,
+) -> Result<Ref<'s, UnitBuffer>, SiftError> {
+    let need = len as usize + SIFT_COL_PAD;
+    let mut slot = state.unitbuf.borrow_mut();
+    let cap = slot.as_ref().map_or(0, |buf| buf.len());
+    if need > cap {
+        let memory = if let Some(cx) = UNIT_POOL.with_borrow(|pool| pool.memory) {
+            cx
+        } else {
+            // SAFETY: the registered pool context lives for the backend.
+            let cx = unsafe { McxtRef::from_raw(sift_r3_unit_cache_init()?) };
+            UNIT_POOL.with_borrow_mut(|pool| pool.memory = Some(cx));
+            cx
+        };
+        if !state.unit_kept.get() {
+            unsafe { mcxt.on_reset(sift_rs_unit_release_cb, ptr::from_ref(state).cast_mut().cast())? };
+            state.unit_kept.set(true);
         }
-        if !pvr.unit_kept.get() {
-            let need_init = {
-                let pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
-                pool.cx.is_null()
-            };
-            if need_init {
-                let cx = sift_r3_unit_cache_init()?;
-                let mut pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
-                pool.cx = cx;
-            }
-            mcxt.on_reset(sift_rs_unit_release_cb, ptr::from_ref(pvr).cast_mut().cast())?;
-            pvr.unit_kept.set(true);
+        if slot.is_none() {
+            *slot = take_spare(need);
         }
-        if pvr.unitbuf.get().is_null() {
-            let mut pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
-            if !pool.spares.is_empty() {
-                let last = pool.spares.len() - 1;
-                let mut best = last;
-                for i in 0..last {
-                    let cap = pool.spares[i].cap;
-                    let pick = pool.spares[best].cap;
-                    if if pick < need { cap > pick } else { cap >= need && cap < pick } {
-                        best = i;
-                    }
-                }
-                let sp = pool.spares.swap_remove(best);
-                pvr.unitbuf.set(sp.buf);
-                pvr.unitcap.set(sp.cap);
-            }
+        if slot.as_ref().is_none_or(|buf| buf.len() < need) {
+            let next = need.max(cap.saturating_mul(2));
+            let old = slot.as_ref().map_or(ptr::null_mut(), |buf| buf.as_ptr().cast_mut().cast());
+            // SAFETY: the slot owns this chunk. A failed growth leaves it intact. Cells may contain unread bytes.
+            let data = unsafe { crate::common::regrow_huge_in(memory.as_ptr(), old, next)? };
+            let grown = unsafe { PgSlice::from_raw(ptr::slice_from_raw_parts_mut(data.cast(), next)) };
+            *slot = grown.map(ManuallyDrop::new);
         }
-        if need > pvr.unitcap.get() {
-            let cap = need.max(grow);
-            let cx = {
-                let pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
-                pool.cx
-            };
-            pvr.unitbuf.set(crate::common::regrow_huge_in(cx, pvr.unitbuf.get().cast(), cap)?.cast());
-            pvr.unitcap.set(cap);
-        }
-        Ok(())
     }
+    drop(slot);
+    Ref::filter_map(state.unitbuf.borrow(), |slot| slot.as_deref())
+        .map_err(|_| SiftError::invariant("missing unit buffer"))
 }

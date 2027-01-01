@@ -1,7 +1,6 @@
 //! Reads and builds net (post-delete) pre-aggregates for dirty Format 1 segments.
 use crate::common::host_out;
 use crate::core::enc::sift_cchunk_zone_keys;
-use crate::core::unit_read::sift_cunit_parse;
 use crate::core::wide::SiftW128C;
 use crate::core::{SIFT_COLENC_ISTR, SIFT_COLZ_JNULL, SiftCChunkC, SiftCUnitViewC, SiftCZoneC};
 use crate::pagg::build::sift_cpagg_leaf_in;
@@ -181,7 +180,7 @@ pub(crate) unsafe fn net_unit(
     unsafe {
         let r = seg.units()[u as usize];
         let (ncols, nl) = (seg.columns().len(), r.nrows - ndead);
-        let (rec, len) = cseg_unit(seg, u)?;
+        let record = cseg_unit(seg, u)?;
         let base = unit_cube(seg, u)?;
         let elements = unit_ecube(seg, u)?;
         let (cb, clen) = base.address();
@@ -190,7 +189,7 @@ pub(crate) unsafe fn net_unit(
             return Ok(false);
         }
         let mut v = SiftCUnitViewC::default();
-        if !sift_cunit_parse(rec, len, seg.schema, &mut v) || v.nrows != r.nrows {
+        if !record.parse(&mut v) || v.nrows != r.nrows {
             return Err(seg_corrupt(format!("Unit {u} (SB {}) does not parse.", r.id)));
         }
         let mut dead = Vec::with_capacity((ndead as usize) + 1);

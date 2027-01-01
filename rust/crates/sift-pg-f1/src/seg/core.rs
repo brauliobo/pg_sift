@@ -10,7 +10,7 @@ pub use crate::abi::consts_shared::{SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_MI
 use crate::bm25::SiftSegEntry;
 use crate::common::{align8, align8_u64};
 use crate::core::unit::sift_cunit_head_need;
-use crate::core::unit_read::sift_cunit_parse_head;
+use crate::core::unit_read::{sift_cunit_parse, sift_cunit_parse_head};
 use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SiftCUnitViewC};
 use crate::host::{sift_cseg_head_find, sift_cseg_head_keep};
 use crate::lane::live::CSiftLiveBridge;
@@ -446,36 +446,65 @@ pub(crate) fn unit_head_span(seg: Segment<'_>, u: u32) -> (u64, u64) {
     let r = &seg.units()[u as usize];
     (seg.section(SIFT_SEC_POSTINGS).off + r.off, u64::from(r.len).min(SIFT_COL_UNIT_HEAD))
 }
-pub(crate) fn cseg_unit(seg: Segment<'_>, u: u32) -> Result<(*const u8, u32), SiftError> {
+pub(crate) struct UnitRecord<'s> {
+    buf: core::cell::Ref<'s, sift_pg_col::host::types::UnitBuffer>,
+    seg: Segment<'s>,
+    len: u32,
+}
+impl UnitRecord<'_> {
+    pub(crate) fn address(&self) -> (*const u8, u32) {
+        (self.buf.as_ptr().cast(), self.len)
+    }
+    pub(crate) fn parse(&self, view: &mut SiftCUnitViewC) -> bool {
+        let (rec, len) = self.address();
+        // SAFETY: only complete records are exposed and the borrow pins the buffer through parsing.
+        unsafe { sift_cunit_parse(rec, len, self.seg.schema, view) }
+    }
+}
+pub(crate) fn cseg_unit(seg: Segment<'_>, u: u32) -> Result<UnitRecord<'_>, SiftError> {
     let len = seg.units()[u as usize].len;
     // SAFETY: the segment owns its state until its context resets.
-    unsafe { unit_room(seg.memory(), seg.state(), len)? };
+    let buf = unsafe { unit_room(seg.memory(), seg.state(), len)? };
     cseg_unit_fill(seg, u, 0, len)?;
-    Ok((seg.state().unitbuf.get(), len))
+    Ok(UnitRecord { buf, seg, len })
+}
+pub(super) fn full_unit_view<'s>(
+    seg: Segment<'s>,
+    u: u32,
+    view: &mut SiftCUnitViewC,
+) -> Result<UnitRecord<'s>, SiftError> {
+    let record = cseg_unit(seg, u)?;
+    let r = &seg.units()[u as usize];
+    if !record.parse(view) || view.nrows != r.nrows {
+        return Err(seg_corrupt(format!("Unit {u} (SB {}) does not parse.", r.id)));
+    }
+    Ok(record)
 }
 pub(crate) fn cseg_unit_fill(seg: Segment<'_>, u: u32, off: u32, len: u32) -> Result<(), SiftError> {
-    let pv = seg.state();
+    let held = seg.state().unitbuf.borrow();
     let r = &seg.units()[u as usize];
-    if u64::from(off) + u64::from(len) > u64::from(r.len) || r.len as usize + SIFT_COL_PAD > pv.unitcap.get() {
+    let size = r.len as usize;
+    let end = off as usize + len as usize;
+    let Some(buf) = held.as_ref().filter(|b| end <= size && b.len() >= size + SIFT_COL_PAD) else {
         return Err(seg_corrupt(format!("Read of {len} bytes at {off} exceeds the buffer for unit {u}.")));
-    }
+    };
     let stream_off = seg.section(SIFT_SEC_POSTINGS).off + r.off + u64::from(off);
-    // SAFETY: both writes fit the allocation. Other chunks and the directory can still be borrowed.
-    unsafe {
-        let buf = pv.unitbuf.get();
-        seg_read(seg, stream_off, opt_slice_mut(buf.add(off as usize).cast(), len as usize))?;
-        sift_pg_base::zero::zero_slice(buf.add(r.len as usize), SIFT_COL_PAD);
+    let dst = &buf[off as usize..end];
+    // SAFETY: the unit reader fills only this range of cells. Other chunks can remain borrowed.
+    seg_read(seg, stream_off, unsafe { opt_slice_mut(dst.as_ptr().cast_mut().cast(), dst.len()) })?;
+    for byte in &buf[size..size + SIFT_COL_PAD] {
+        byte.set(MaybeUninit::new(0));
     }
     Ok(())
 }
-pub(crate) fn cseg_unit_head(seg: Segment<'_>, u: u32) -> Result<(*const u8, u32, u32), SiftError> {
+pub(super) fn unit_head_view(seg: Segment<'_>, u: u32, view: &mut SiftCUnitViewC) -> Result<bool, SiftError> {
     let len = seg.units()[u as usize].len;
     let mut avail = 0;
     let mut need = unit_head_span(seg, u).1 as u32;
     let ncols = seg.columns().len() as c_int;
     // SAFETY: the segment owns its state until its context resets.
-    unsafe { unit_room(seg.memory(), seg.state(), len)? };
-    let buf = seg.state().unitbuf.get();
+    let held = unsafe { unit_room(seg.memory(), seg.state(), len)? };
+    let buf = held.as_ptr().cast();
     loop {
         cseg_unit_fill(seg, u, avail, need - avail)?;
         avail = need;
@@ -488,12 +517,11 @@ pub(crate) fn cseg_unit_head(seg: Segment<'_>, u: u32) -> Result<(*const u8, u32
             break;
         }
     }
-    Ok((buf, len, avail))
+    // SAFETY: the reader initialized the prefix and the segment holds its schema.
+    Ok(unsafe { sift_cunit_parse_head(buf, avail, len, seg.schema, view) })
 }
 pub(crate) fn cseg_unit_view(seg: Segment<'_>, u: u32, v: &mut SiftCUnitViewC) -> Result<bool, SiftError> {
-    let (rec, len, avail) = cseg_unit_head(seg, u)?;
-    // SAFETY: `rec` holds `avail` bytes of `len`; `seg.schema` is valid.
-    let ok = unsafe { sift_cunit_parse_head(rec, avail, len, seg.schema, v) };
+    let ok = unit_head_view(seg, u, v)?;
     if !ok || v.nrows != seg.units()[u as usize].nrows {
         return Ok(false);
     }

@@ -317,6 +317,7 @@ impl fmt::Debug for NetSidecar<'_> {
         f.debug_struct("NetSidecar").field("at", &self.at).field("header", &self.header).finish_non_exhaustive()
     }
 }
+pub type UnitBuffer = PgSlice<'static, Cell<core::mem::MaybeUninit<u8>>>;
 /// What an open segment keeps between reads. The memory context of the segment owns it and all that it points to.
 #[derive(Default)]
 pub struct SegPriv<'cx> {
@@ -326,8 +327,7 @@ pub struct SegPriv<'cx> {
     /// One for each leaf of the schema.
     pub leaves: Cell<&'cx [Cell<SegLeaf<'cx>>]>,
     pub key_tables_read: Cell<bool>,
-    pub unitbuf: Cell<*mut u8>,
-    pub unitcap: Cell<usize>,
+    pub unitbuf: RefCell<Option<ManuallyDrop<UnitBuffer>>>,
     /// `unitbuf` goes back to the backend's spare buffers when the segment's context ends
     pub unit_kept: Cell<bool>,
     /// The sidecar's header, read on first use

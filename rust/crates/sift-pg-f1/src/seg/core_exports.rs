@@ -1,11 +1,11 @@
 //! Segment core accessors on `Segment` and C-ABI entrypoints.
 use crate::abi::bm::{SIFT_SEC_POSTINGS, SIFT_SEG_DIRTY, SIFT_SEG_IMMUTABLE};
 use crate::bm25::SiftSegEntry;
-use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys, sift_rs_cunit_page_offmask};
+use crate::core::unit_read::{sift_rs_cunit_keys, sift_rs_cunit_page_offmask};
 use crate::core::{SIFT_SB_PAGES, SiftCUnitViewC};
 use crate::host::sift_cdict_retire;
 use crate::seg::core::{
-    SiftSrRangeC, cseg_close_impl, cseg_open_impl, cseg_unit, cseg_unit_view, seg_is_scope, sift_r3_dir_copy,
+    SiftSrRangeC, cseg_close_impl, cseg_open_impl, cseg_unit_view, full_unit_view, seg_is_scope, sift_r3_dir_copy,
     sift_r3_dir_read, sift_r3_dir_segs, sift_r3_dir_set_nsegs, sift_r3_live_dirty_scan, sift_r3_live_ndead,
     sift_r3_sr_read_ranges, unit_head_span,
 };
@@ -209,14 +209,13 @@ pub(crate) fn page_rows(
     Ok(None)
 }
 pub(crate) fn unit_keys(seg: Segment<'_>, u: u32, keys: &mut [u64]) -> Result<(), SiftError> {
-    let (rec, len) = cseg_unit(seg, u)?;
     let mut v = SiftCUnitViewC::default();
     let r = &seg.units()[u as usize];
-    // SAFETY: `rec` holds `len` bytes and `seg.schema` is valid.
-    if !unsafe { sift_cunit_parse(rec, len, seg.schema, &mut v) } || v.nrows != r.nrows {
+    let _record = full_unit_view(seg, u, &mut v)?;
+    if r.nrows as usize > keys.len() {
         return Err(seg_corrupt(format!("Unit {u} (SB {}) does not parse.", r.id)));
     }
     // SAFETY: `v` is parsed and `keys` has room for `r.nrows` keys.
-    unsafe { host_result!(sift_rs_cunit_keys(&v, r.id, keys.as_mut_ptr()))? };
+    unsafe { host_result!(sift_rs_cunit_keys(&raw mut v, r.id, keys.as_mut_ptr()))? };
     Ok(())
 }

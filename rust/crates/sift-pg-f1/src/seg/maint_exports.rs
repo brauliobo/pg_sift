@@ -2,16 +2,16 @@
 use super::maint::*;
 use crate::abi::bm::{SIFT_SEG_SCOPE, SiftMemTrackerC, sift_r3_mem_init_sub};
 use crate::core::batch::sift_cbatch_create;
-use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys};
 use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_COLZ_OVERFLOW, SiftCUnitViewC};
-use crate::seg::core::{cseg_live, cseg_unit, cseg_unit_view, unit_dirty};
+use crate::seg::core::{cseg_live, cseg_unit_view, unit_dirty};
 use crate::seg::seg_corrupt;
 use crate::seg::segment::Segment;
 use crate::seg::zone_prune::zone_arrays;
 use core::ffi::c_void;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 fn mark_dead_and_check(seg: Segment<'_>, r: &super::SiftColSBRefC, dead: &[u64]) -> Result<(), SiftError> {
     let sbidx = r.id - seg.header().sb_lo;
     sift_r3_mark_dirty_clear(seg, sbidx, dead)?;
@@ -136,17 +136,14 @@ pub(crate) unsafe fn bulkdelete(
         let max_rows = sbdir.iter().map(|r| r.nrows).max().unwrap_or(0).min(SIFT_COL_UNIT_MAX_ROWS) as usize;
         let live_words = crate::seg::net::col_nwords(max_rows as u32);
         let total = 2 * max_rows + live_words;
-        let p: *mut u64 = crate::common::pg_alloc_aligned(core::ptr::null_mut(), total.max(1) * 8, 8, true)?.cast();
-        let (dead, rest) = opt_slice_mut(p, total).split_at_mut(max_rows);
+        let memory = McxtRef::from_raw(core::ptr::null_mut());
+        let mut scratch = memory.zeroed_slice::<u64>(total)?;
+        let (dead, rest) = scratch.split_at_mut(max_rows);
         let (keys, live) = rest.split_at_mut(max_rows);
         let (mut removed, mut kept_tuples) = (0i64, 0i64);
         for (u_idx, r) in sbdir.iter().enumerate() {
-            let (u, mut v) = (u_idx as u32, SiftCUnitViewC::default());
-            let (rec, len) = cseg_unit(seg, u)?;
-            if !sift_cunit_parse(rec, len, seg.schema, &mut v) || v.nrows != r.nrows || (r.nrows as usize) > max_rows {
-                return Err(seg_corrupt(format!("Unit {u} (SB {}) does not parse.", r.id)));
-            }
-            host_result!(sift_rs_cunit_keys(&v, r.id, keys.as_mut_ptr()))?;
+            let u = u_idx as u32;
+            crate::seg::core_exports::unit_keys(seg, u, keys)?;
             cseg_live(seg, u, live)?;
             let mut nd = 0usize;
             for i in 0..r.nrows {

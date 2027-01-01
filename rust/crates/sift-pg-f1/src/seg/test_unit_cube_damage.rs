@@ -268,7 +268,7 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                     if !sift_cunit_parse(p.as_ptr(), p.len() as u32, d.sc, &raw mut v) {
                         return Ok(false);
                     }
-                    let vv = v;
+                    let mut vv = v;
                     d.needed = 0;
                     let ncols = (&*d.sc).ncols();
                     let coff = opt_slice(vv.chunk_off, ncols);
@@ -284,7 +284,7 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                         }
                     }
                     let mut keys = vec![0u64; vv.nrows as usize + 1];
-                    host_result!(sift_rs_cunit_keys(&vv, 7, keys.as_mut_ptr()))?;
+                    host_result!(sift_rs_cunit_keys(&raw mut vv, 7, keys.as_mut_ptr()))?;
                     for r in 1..(vv.nrows as usize) {
                         d.sound &= keys[r - 1] < keys[r];
                     }
@@ -413,7 +413,8 @@ pub unsafe fn sift_rs_test_col_damage_step(
             if section == 2 {
                 damage_object(&mut d, &cschema_serialize_vec(sc), sc, &mut t);
             } else {
-                let (rec, rlen) = cseg_unit(Segment::from_raw(seg), u)?;
+                let record = cseg_unit(Segment::from_raw(seg), u)?;
+                let (rec, rlen) = record.address();
                 let rslice = crate::guard::opt_slice(rec, rlen as usize);
                 if section == 0 {
                     damage_object(&mut d, rslice, ptr::null(), &mut t);

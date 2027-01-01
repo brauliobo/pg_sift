@@ -4,12 +4,11 @@ use crate::abi::bm::{
     SIFT_COLK_GROUP, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEG_LSTATS, ZONES_MAGIC, ZoneArraysC,
 };
 use crate::common::{align8, align8_u64, host_out};
-use crate::core::unit_read::sift_cunit_parse_head;
 use crate::core::{
     SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SIFT_COLZ_OVERFLOW, SiftCChunkC, SiftCUnitViewC, SiftCZoneC,
 };
 use crate::host::{sift_cseg_zones_find, sift_cseg_zones_keep};
-use crate::seg::core::{cseg_unit_fill, cseg_unit_head};
+use crate::seg::core::{cseg_unit_fill, unit_head_view};
 use crate::seg::gorder::sub::{gord_leaf, gorder_has};
 use crate::seg::pagg::zone_block_size;
 use crate::seg::points_read::point_leaves;
@@ -380,10 +379,8 @@ fn sample_overflow(seg: Segment<'_>, col: c_int, z: &Zones<'_>, acc: &mut SiftCo
         if !cur.is_multiple_of(stride) {
             continue;
         }
-        let (rec, len, avail) = cseg_unit_head(seg, u)?;
         let mut v = SiftCUnitViewC::default();
-        // SAFETY: `rec` holds `avail` bytes of `len`, and `seg.schema` is valid.
-        if !unsafe { sift_cunit_parse_head(rec, avail, len, seg.schema, &mut v) } {
+        if !unit_head_view(seg, u, &mut v)? {
             continue;
         }
         // SAFETY: `v.chunk_len` and `v.chunk_off` hold `ncols` entries for a parsed unit view.

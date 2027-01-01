@@ -24,12 +24,12 @@ pub fn unit_room_after_failure() -> Result<bool, SiftError> {
     drop(failed);
     let next = PgMemCtx::small(outer, c"sift test next segment")?;
     let private = next.mcxt().alloc(SegPriv::default())?;
-    // SAFETY: `next` owns `private`, and the buffer has `unitcap` bytes.
-    unsafe {
-        unit_room(next.mcxt(), private, 100_000)?;
-        private.unitbuf.get().write_bytes(0x5a, private.unitcap.get());
+    // SAFETY: the second context owns its segment state.
+    let buf = unsafe { unit_room(next.mcxt(), private, 100_000)? };
+    for byte in buf.iter() {
+        byte.set(core::mem::MaybeUninit::new(0x5a));
     }
-    Ok(private.unitcap.get() >= 100_000 + SIFT_COL_PAD)
+    Ok(buf.len() >= 100_000 + SIFT_COL_PAD)
 }
 pub(super) struct DamageSpan<'a> {
     pub offset: u64,

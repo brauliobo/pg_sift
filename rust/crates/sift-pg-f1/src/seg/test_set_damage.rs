@@ -1,10 +1,10 @@
 use crate::common::host_out;
 use crate::consts::{SIFT_COL_PAD, SIFT_CRUN_HDR, SIFT_CRUN_ORD};
 use crate::core::chunk_dec::sift_rs_cchunk_decode;
-use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_chunk, sift_rs_cunit_keys};
+use crate::core::unit_read::{sift_rs_cunit_chunk, sift_rs_cunit_keys};
 use crate::core::{SiftCChunkC, SiftCUnitViewC};
 use crate::seg::SiftColSegmentC;
-use crate::seg::core::cseg_unit;
+use crate::seg::core::{UnitRecord, cseg_unit};
 use crate::seg::segment::Segment;
 use crate::seg::sets::{SETS, unit_run};
 use crate::seg::sets_exports::run_blob;
@@ -22,16 +22,13 @@ use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 pub use sift_pg_col::host::types::CBlobDamage;
 pub(crate) const TEST_VALS: [u8; 6] = [0x00, 0x01, 0x02, 0x7F, 0x80, 0xFF];
-fn parse_seg_unit_view(seg: Segment<'_>, u: u32) -> Result<(usize, SiftCUnitViewC), SiftError> {
-    unsafe {
-        let (sc, ncols) = (seg.schema(), seg.columns().len());
-        let (rec, rlen) = cseg_unit(seg, u)?;
-        let mut uv = SiftCUnitViewC::default();
-        if !sift_cunit_parse(rec, rlen, sc, &raw mut uv) {
-            return Err(SiftError::invariant("unit does not parse"));
-        }
-        Ok((ncols, uv))
+fn parse_seg_unit_view(seg: Segment<'_>, u: u32) -> Result<(UnitRecord<'_>, SiftCUnitViewC), SiftError> {
+    let mut uv = SiftCUnitViewC::default();
+    let record = cseg_unit(seg, u)?;
+    if !record.parse(&mut uv) {
+        return Err(SiftError::invariant("unit does not parse"));
     }
+    Ok((record, uv))
 }
 fn decode_unit_chunk_keys(uv: &SiftCUnitViewC, c: usize) -> Result<(SiftCChunkC, Vec<i64>), SiftError> {
     unsafe {
@@ -55,9 +52,9 @@ pub unsafe fn sift_rs_test_unit_set_damage(
     unsafe {
         let _f = || {
             let seg = Segment::from_raw(seg);
-            let (ncols, uv) = parse_seg_unit_view(seg, u)?;
+            let (_record, uv) = parse_seg_unit_view(seg, u)?;
             let d = &mut *d;
-            for c in 0..ncols {
+            for c in 0..seg.columns().len() {
                 if d.blobs >= max_blobs {
                     break;
                 }
@@ -193,9 +190,9 @@ pub unsafe fn sift_rs_test_unit_run_damage(
         let _f = || {
             let seg = Segment::from_raw(seg);
             let sb_id = seg.units()[u as usize].id;
-            let (ncols, uv) = parse_seg_unit_view(seg, u)?;
+            let (_record, mut uv) = parse_seg_unit_view(seg, u)?;
             let d = &mut *d;
-            for c in 0..ncols {
+            for c in 0..seg.columns().len() {
                 if d.blobs >= max_blobs {
                     break;
                 }
@@ -209,7 +206,7 @@ pub unsafe fn sift_rs_test_unit_run_damage(
                 let mut ords = vec![0u32; r.n as usize + 1];
                 let (ch, keys) = decode_unit_chunk_keys(&uv, c)?;
                 let mut addr = vec![0u64; ch.n as usize];
-                host_result!(sift_rs_cunit_keys(&uv, sb_id, addr.as_mut_ptr()))?;
+                host_result!(sift_rs_cunit_keys(&raw mut uv, sb_id, addr.as_mut_ptr()))?;
                 let pcol = SiftCPaggColC {
                     key: keys.as_ptr(),
                     nulls: ch.nulls,

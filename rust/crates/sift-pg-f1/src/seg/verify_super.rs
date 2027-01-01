@@ -4,7 +4,6 @@ use crate::abi::bm::{
 };
 use crate::common::host_out;
 use crate::common::zero_si;
-use crate::core::unit_read::sift_cunit_parse;
 use crate::core::{SIFT_COLENC_ISTR, SIFT_PAGEMASK_WORDS, SiftCChunkC, SiftCUnitViewC};
 use crate::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_leaves};
 use crate::pagg::super_leaf::{sift_cpagg_super_cube, sift_cpagg_super_leaf};
@@ -141,9 +140,9 @@ fn verify_key_cube(
         for (i, unit) in units.iter().enumerate() {
             let u = first + i as u32;
             let nrows = unit.nrows;
-            let (rec, ulen) = cseg_unit(s, u)?;
+            let record = cseg_unit(s, u)?;
             let mut v = SiftCUnitViewC::default();
-            if !sift_cunit_parse(rec, ulen, s.schema, &mut v) {
+            if !record.parse(&mut v) {
                 return Err(seg_corrupt(format!("Unit {u} of key group {k} does not parse.")));
             }
             for (c, def) in defs.iter().enumerate() {
@@ -275,12 +274,12 @@ pub(crate) fn verify_super(s: Segment<'_>) -> Result<(), SiftError> {
             let (defs, directory) = (s.columns(), s.units());
             let scope_key = defs.iter().rposition(|def| def.flags & SIFT_COLD_SCOPE != 0);
             for u in 0..s.nsb {
-                let (rec, ulen) = cseg_unit(s, u)?;
+                let record = cseg_unit(s, u)?;
                 let mut pm = [[0u64; SIFT_PAGEMASK_WORDS]];
                 read_page_masks(s, u, &mut pm)?;
                 let [pm] = pm;
                 let mut v = SiftCUnitViewC::default();
-                let ok_pm = sift_cunit_parse(rec, ulen, s.schema, &mut v)
+                let ok_pm = record.parse(&mut v)
                     && if v.keyed {
                         let tail_zero = pm[1..].iter().all(|&w| w == 0);
                         pm[0] == ((u64::from(v.kblk1) << 32) | u64::from(v.kblk0)) && tail_zero

@@ -6,7 +6,7 @@ use crate::abi::bm::{
 };
 use crate::common::host_out;
 use crate::core::enc::sift_rs_cchunk_zone;
-use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys};
+use crate::core::unit_read::sift_rs_cunit_keys;
 use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_COLENC_ISTR, SiftCChunkC, SiftCUnitViewC, SiftCZoneC};
 use crate::pagg::build::sift_cpagg_leaf;
 use crate::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_check_excepts, sift_cpagg_leaves};
@@ -51,11 +51,11 @@ unsafe fn verify_unit(
         let sc = s.schema;
         let sc_cols = s.columns();
         let ncols = sc_cols.len();
-        let (rec, len) = cseg_unit(s, u)?;
+        let record = cseg_unit(s, u)?;
         let (cubes, elem_cubes) = (unit_cube(s, u)?, unit_ecube(s, u)?);
         let ((cube, clen), (ecube, elen)) = (cubes.address(), elem_cubes.address());
         let mut v = SiftCUnitViewC::default();
-        if !sift_cunit_parse(rec, len, sc, &mut v) || v.nrows != r.nrows {
+        if !record.parse(&mut v) || v.nrows != r.nrows {
             return Err(seg_corrupt(format!("Unit {u} (SB {}) does not parse or lists another row count.", r.id)));
         }
         let mut need = [false; SIFT_COL_MAX_COLS];
@@ -65,7 +65,7 @@ unsafe fn verify_unit(
                 r.id
             )));
         }
-        host_result!(sift_rs_cunit_keys(&v, r.id, keys.as_mut_ptr()))?;
+        host_result!(sift_rs_cunit_keys(&raw mut v, r.id, keys.as_mut_ptr()))?;
         for i in 0..(r.nrows as usize) {
             let ki = keys[i];
             let bad_sb = !v.keyed && (((ki >> 16) as u32) >> SIFT_SB_SHIFT) != r.id;

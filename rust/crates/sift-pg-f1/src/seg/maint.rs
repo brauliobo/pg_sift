@@ -4,13 +4,13 @@ use crate::common::xid_precedes;
 use crate::core::batch::{sift_cbatch_reset, sift_cbatch_set_ver};
 use crate::core::batch_unit::sift_rs_cunit_decode;
 use crate::core::unit_find::sift_rs_cunit_find_addrs;
-use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_find_hits};
+use crate::core::unit_read::sift_rs_cunit_find_hits;
 use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_SB_PAGES, SiftCUnitViewC, SiftColBatchC};
 pub(super) use crate::leaf::segment_callbacks::{
     sift_r3_bulkdelete_stats_add, sift_r3_call_dead_cb, sift_r3_call_freeze_cb, sift_r3_cunit_row_keys,
     sift_r3_mark_dirty_clear,
 };
-use crate::seg::core::{cseg_live, cseg_unit, cseg_unit_fill, cseg_unit_view, unit_dirty};
+use crate::seg::core::{cseg_live, cseg_unit_fill, cseg_unit_view, full_unit_view, unit_dirty};
 use crate::seg::dict::{cseg_dict, cseg_dict_release};
 use crate::seg::dict_exports::dict_stream;
 use crate::seg::segment::Segment;
@@ -39,11 +39,9 @@ pub(crate) unsafe fn decode_unit(
         let ncols = seg.columns().len();
         let mut v = SiftCUnitViewC::default();
         let dirty = unit_dirty(seg, u)?;
+        let _record;
         if want.is_none() {
-            let (rec, len) = cseg_unit(seg, u)?;
-            if !sift_cunit_parse(rec, len, seg.schema, &mut v) || v.nrows != r.nrows {
-                return Err(seg_corrupt(format!("Unit {u} (SB {}) does not parse.", r.id)));
-            }
+            _record = full_unit_view(seg, u, &mut v)?;
         } else if !cseg_unit_view(seg, u, &mut v)? {
             return Err(seg_corrupt(format!("Unit {u} (SB {}) does not parse.", r.id)));
         }
