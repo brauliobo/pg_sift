@@ -7,7 +7,7 @@ use crate::dml::c_prims::{mcxt_create_small_here, mcxt_delete, small_mcxt};
 use crate::dml::common::sift_col_format_minor;
 use crate::dml::core_orch::{F1TblRel, tbl_rel};
 use crate::dml::leaf::{
-    CSiftTblLayout, SIFT_COL_FORMAT_VERS, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SEG_VERS, SIFT_TBL_LOOKUP_PCT,
+    SIFT_COL_FORMAT_VERS, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SEG_VERS, SIFT_TBL_LOOKUP_PCT,
     SIFT_TBL_OPT_COMPRESSION, SIFT_TBL_OPT_DICT_LOOKUP, SIFT_TBL_OPT_KEY_TABLE,
 };
 pub(crate) use crate::dml::seg_maint::{
@@ -25,20 +25,21 @@ use crate::table::col::dict_ser::SiftCcPolicyC;
 use crate::table::col::runs::sift_crun_leaf_ok;
 use crate::table::common::{
     INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_INVALID_PARAM, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
-    TABLE_ERR_UNDEFINED_COLUMN, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_void,
+    TABLE_ERR_UNDEFINED_COLUMN, cstr_str, raise_pg_err, tbl_pg_void,
 };
 use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, list_free, sift_tbl_is_table, tbl_q, tbl_q_cstr};
 use core::ffi::{CStr, c_char, c_int};
-use core::mem::size_of;
 use core::ptr;
+use core::ptr::NonNull;
 use sift_abi::col::{
     SIFT_COLK_SCALAR, SIFT_COLS_VAR, SIFT_COLT_BYTEA, SIFT_COLT_OTHER, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
 };
 use sift_abi::pg::JSONBOID;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_col::host::types::SiftColShredAdapter;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_col::host::types::{ShredAttr, SiftColSchema, SiftColShredAdapter};
 pub(crate) fn tbl_col_format_rs(vers: bool) -> c_int {
     // SAFETY: `sift_col_format_minor` is a plain `c_int` global.
     let minor = unsafe { sift_col_format_minor };
@@ -104,9 +105,23 @@ pub(crate) fn declared_paths_rs(
     Ok(std::ffi::CString::new(joined.join(", ")).ok())
 }
 /// Only the layout builder can install the schema and both attribute maps.
-#[repr(transparent)]
 #[derive(Debug)]
-pub(crate) struct TableLayout(CSiftTblLayout);
+pub(crate) struct TableLayout {
+    schema: NonNull<SiftColSchema>,
+    leaf: NonNull<[c_int]>,
+    first: NonNull<[c_int]>,
+    shred: Option<NonNull<sift_abi::handles::SiftColShredAdapter>>,
+    exc: usize,
+}
+/// # Safety
+/// The adapter must come from shred_create and remain live for the borrow.
+unsafe fn attributes(adapter: &SiftColShredAdapter, natts: usize) -> Result<&[ShredAttr], SiftError> {
+    if adapter.natts != natts as c_int || adapter.attr.is_null() {
+        return Err(SiftError::invariant("shred adapter does not match the descriptor"));
+    }
+    // SAFETY: shred_create reserves slot zero before the descriptor attributes.
+    Ok(unsafe { opt_slice(adapter.attr, natts + 1) })
+}
 pub(crate) struct LayoutView<'a> {
     pub schema: F1SchemaView<'a>,
     pub leaf: &'a [c_int],
@@ -116,16 +131,14 @@ pub(crate) struct LayoutView<'a> {
 }
 impl TableLayout {
     pub(crate) fn view(&self) -> LayoutView<'_> {
-        let l = &self.0;
-        let n = l.natts as usize + 1;
-        // SAFETY: layout_build_rs allocates the schema, adapter and both maps in the layout context.
+        // SAFETY: the layout context owns the schema, adapter and both initialized maps.
         unsafe {
             LayoutView {
-                schema: F1SchemaView::from_ref(&*l.schema.cast()),
-                leaf: opt_slice(l.leaf, n),
-                first: opt_slice(l.first, n),
-                shred: l.shred.cast::<sift_abi::handles::SiftColShredAdapter>().as_ref(),
-                exc: l.exc as usize,
+                schema: F1SchemaView::from_ref(self.schema.as_ref()),
+                leaf: self.leaf.as_ref(),
+                first: self.first.as_ref(),
+                shred: self.shred.map(|adapter| adapter.as_ref()),
+                exc: self.exc,
             }
         }
     }
@@ -140,27 +153,28 @@ pub(crate) fn layout_build_rs<'a>(
     let descriptor = super::seal::descriptor(rel);
     let desc = ptr::from_ref(descriptor).cast_mut();
     let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
-    let l = pg_alloc_in(cxt_ptr, size_of::<TableLayout>(), true)?.cast::<TableLayout>();
-    let leaf = pg_alloc_in(cxt_ptr, (natts + 1) * size_of::<c_int>(), true)?.cast::<c_int>();
-    let first = pg_alloc_in(cxt_ptr, (natts + 1) * size_of::<c_int>(), true)?.cast::<c_int>();
-    // SAFETY: `leaf` and `first` were just allocated for `natts + 1` `c_int` entries.
-    let (leaf_sl, first_sl) = unsafe { (opt_slice_mut(leaf, natts + 1), opt_slice_mut(first, natts + 1)) };
+    // SAFETY: all layout storage is borrowed from cxt and returned with its lifetime.
+    let cx = unsafe { McxtRef::from_raw(cxt_ptr) };
+    let leaf_sl = cx.alloc_zeroed_slice::<c_int>(natts + 1)?;
+    let first_sl = cx.alloc_zeroed_slice::<c_int>(natts + 1)?;
     let shred = if let Some(p) = paths {
         crate::table::f2::pg::shred_create(cxt_ptr.cast(), desc.cast(), p.as_ptr().cast_mut(), natts as i32)?
     } else {
         ptr::null_mut()
     };
-    // SAFETY: shred_create provides one slot per attribute and a reserved slot zero.
-    let attrs =
-        unsafe { shred.cast::<SiftColShredAdapter>().as_ref().map_or(&[][..], |ad| opt_slice(ad.attr, natts + 1)) };
+    // SAFETY: the new adapter belongs to cxt and is used only during layout construction.
+    let attrs = unsafe {
+        match shred.cast::<SiftColShredAdapter>().as_ref() {
+            Some(ad) => attributes(ad, natts)?,
+            None => &[],
+        }
+    };
     let npath: usize = attrs.iter().skip(1).map(|attr| attr.n.max(0) as usize).sum();
     let mut defs = vec![SiftColDef { parent: -1, path: c"".as_ptr(), ..SiftColDef::default() }; natts + npath + 1];
     let mut n = 0usize;
-    let mut att_names: Vec<*const c_char> = vec![ptr::null(); natts + 1];
     for a in 1..=natts {
         leaf_sl[a] = -1;
         let ai = super::datum_io::attribute(descriptor, a)?;
-        att_names[a] = ai.name.as_ptr();
         if ai.dropped {
             continue;
         }
@@ -178,7 +192,7 @@ pub(crate) fn layout_build_rs<'a>(
             col_type: ty,
             path: c"".as_ptr(),
             scale,
-            name: att_names[a],
+            name: ai.name.as_ptr(),
             ..SiftColDef::default()
         };
         if def_needs_wide(&defs[n]) {
@@ -189,14 +203,21 @@ pub(crate) fn layout_build_rs<'a>(
     for (a, attr) in attrs.iter().enumerate().skip(1) {
         let k = attr.n.max(0) as usize;
         first_sl[a] = n as i32;
-        for i in 0..k {
-            let d = &mut defs[n + i];
-            // SAFETY: `shred` is live and `d` is writable `SiftColDef`.
-            unsafe { sift_col_shred_leaf(shred.cast(), a as i32, i as i32, ptr::from_mut(d).cast()) };
-            d.id = (n + i) as i16;
-            d.attno = a as i16;
-            d.name = att_names[a];
-            d.parent = if d.parent < 0 { -1 } else { (n as i16) + d.parent };
+        if k == 0 {
+            continue;
+        }
+        let name = super::datum_io::attribute(descriptor, a)?.name;
+        for (i, def) in defs[n..n + k].iter_mut().enumerate() {
+            let mut path = *def;
+            // SAFETY: the adapter owns k path definitions for this attribute.
+            unsafe { sift_col_shred_leaf(shred.cast(), a as i32, i as i32, ptr::from_mut(&mut path).cast()) };
+            *def = SiftColDef {
+                id: (n + i) as i16,
+                attno: a as i16,
+                name: name.as_ptr(),
+                parent: if path.parent < 0 { -1 } else { (n as i16) + path.parent },
+                ..path
+            };
         }
         n += k;
     }
@@ -226,20 +247,13 @@ pub(crate) fn layout_build_rs<'a>(
         ));
     }
     let schema = crate::table::f2::pg::schema_create(cxt_ptr.cast(), defs.as_mut_ptr().cast(), n as i32)?;
-    // SAFETY: `l` was just palloc'd for `CSiftTblLayout`.
-    unsafe {
-        l.write(TableLayout(CSiftTblLayout {
-            schema: schema.cast(),
-            natts: natts as i32,
-            _pad0: 0,
-            leaf,
-            exc,
-            _pad1: 0,
-            shred: shred.cast(),
-            first,
-        }));
-        Ok(&*l)
-    }
+    Ok(cx.alloc(TableLayout {
+        schema: NonNull::new(schema.cast()).ok_or_else(|| SiftError::invariant("missing layout schema"))?,
+        leaf: NonNull::from(leaf_sl),
+        first: NonNull::from(first_sl),
+        exc: exc as usize,
+        shred: NonNull::new(shred.cast()),
+    })?)
 }
 pub(crate) fn layout_policy_rs(rel: &HostRel, layout: &LayoutView<'_>) -> Result<Vec<SiftCcPolicyC>, SiftError> {
     let st = tbl_rel(rel)?;
@@ -390,7 +404,7 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCa
                             natts as i32,
                         )?;
                         let adapter = &*ad.cast::<SiftColShredAdapter>();
-                        for (i, attr) in opt_slice(adapter.attr, natts + 1).iter().enumerate().skip(1) {
+                        for (i, attr) in attributes(adapter, natts)?.iter().enumerate().skip(1) {
                             if (attr.n > 0) != (i as i16 == attno) {
                                 return Err(raise_pg_err(
                                     TABLE_ERR_INVALID_PARAM,

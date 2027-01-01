@@ -1,7 +1,7 @@
 pub(crate) use crate::abi::consts::{SIFT_COL_MAX_COLS, SIFT_DIR_POLICY_MAX, SIFT_PAGEMASK_WORDS, SIFT_PT_WBUFDATA};
 pub(crate) use crate::consts::SIFT_COL_IDXPAD;
 pub(crate) const SIFT_SB_PAGES: u32 = crate::core::SIFT_SB_PAGES as u32;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::ffi::CItemPointerData;
 pub(crate) use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 pub(crate) use sift_abi::pg::BLCKSZ;
@@ -50,19 +50,6 @@ impl Default for CSiftTblSeg {
 }
 pub use crate::abi::sift_types::CSiftTblScanState;
 pub use crate::dml::scan::reader::CSiftTblScanSeg;
-/// C-ABI `SiftTblLayout` (`src/table/f1/ffi.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTblLayout {
-    pub schema: *mut c_void,
-    pub natts: c_int,
-    pub _pad0: u32,
-    pub leaf: *mut c_int,
-    pub exc: c_int,
-    pub _pad1: u32,
-    pub shred: *mut c_void,
-    pub first: *mut c_int,
-}
 #[inline]
 pub(crate) fn tid_key(tid: CItemPointerData) -> u64 {
     (u64::from(tid.block()) << 16) | u64::from(tid.ip_posid)
