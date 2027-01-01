@@ -7,20 +7,14 @@ pub fn exists_in_stmt(
     out: Option<PgRef<'_, Node>>,
     extra: Option<PgRef<'_, Node>>,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        sift_agg_exists_in_stmt(
-            rel.as_ptr().cast(),
-            out.map_or(ptr::null(), |p| p.as_ptr().cast()),
-            extra.map_or(ptr::null(), |p| p.as_ptr().cast()),
-        )
-    }
+    unsafe { sift_agg_exists_in_stmt(rel, out, extra) }
 }
 pub fn exists_join_clause(
     root: PgRef<'_, PlannerInfo>,
     sh: &CSiftAggJoinShape,
     ri: PgRef<'_, RestrictInfo>,
 ) -> Result<bool, SiftError> {
-    unsafe { sift_agg_exists_join_clause(root.as_ptr().cast(), sh, ri.as_ptr().cast()) }
+    unsafe { sift_agg_exists_join_clause(root, sh, ri) }
 }
 pub fn exists_join(
     root: PgRef<'_, PlannerInfo>,
@@ -30,10 +24,10 @@ pub fn exists_join(
     sift_agg_exists_join(root, sh, ri)
 }
 pub(crate) use crate::ile::exists_plan::exists_plan as exists_subplan;
-pub fn exists_exists_split(
-    root: PgRef<'_, PlannerInfo>,
+pub fn exists_exists_split<'a>(
+    root: PgRef<'a, PlannerInfo>,
     sh: &mut CSiftAggJoinShape,
-    ri: PgRef<'_, RestrictInfo>,
+    ri: PgRef<'a, RestrictInfo>,
 ) -> Result<bool, SiftError> {
-    unsafe { sift_agg_exists_split(root.as_ptr().cast(), sh, ri.as_ptr().cast()) }
+    unsafe { sift_agg_exists_split(root, sh, ri) }
 }

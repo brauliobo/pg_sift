@@ -119,22 +119,25 @@ fn contains_exists(expr: Expr<'_>) -> Result<bool, SiftError> {
 fn target_exprs(rel: Option<Rel<'_>>) -> Expr<'_> {
     rel?.reltarget()?.exprs().node()
 }
+/// # Safety
+/// `rel` and `out` are relations of the planner, `extra` is its grouping data.
 pub unsafe fn sift_agg_exists_in_stmt(
-    rel: *const PgNode,
-    out: *const PgNode,
-    extra: *const PgNode,
+    rel: PgRef<'_, Node>,
+    out: Option<PgRef<'_, Node>>,
+    extra: Option<PgRef<'_, Node>>,
 ) -> Result<bool, SiftError> {
     // SAFETY: both relation inputs belong to the planner invocation.
-    let (rel, out) = unsafe { (planner::live::<pg::RelOptInfo, _>(rel)?, PgRef::from_raw(out.cast())) };
+    let (rel, out) = unsafe {
+        let out = out.and_then(|out| PgRef::from_raw(out.as_ptr().cast()));
+        (planner::live::<pg::RelOptInfo, _>(rel.as_ptr())?, out)
+    };
     if clauses(rel.baserestrictinfo()).any(|ri| ri.clause().and_then(exists_plan).is_some())
         || contains_exists(target_exprs(out))?
     {
         return Ok(true);
     }
-    if extra.is_null() {
-        return Ok(false);
-    }
-    let having = native::having_ptr(extra.cast_mut())?;
+    let Some(extra) = extra else { return Ok(false) };
+    let having = native::having_ptr(extra.as_ptr().cast())?;
     // SAFETY: the HAVING clause belongs to the grouping planner.
     contains_exists(unsafe { PgRef::from_raw(having.cast()) })
 }
@@ -249,13 +252,13 @@ impl<'a> Split<'a> {
         tree::any_child(node, |child| self.rejects(child))
     }
 }
-pub unsafe fn sift_agg_exists_split(
-    root: *mut HostPlannerInfo,
+/// # Safety
+/// The relations of `sh` belong to the planner of `root`.
+pub unsafe fn sift_agg_exists_split<'a>(
+    root: Root<'a>,
     sh: &mut CSiftAggJoinShape,
-    ri: *const PgNode,
+    ri: Clause<'a>,
 ) -> Result<bool, SiftError> {
-    // SAFETY: the planner owns this restriction and the relation of the join shape.
-    let (root, ri) = unsafe { (planner::live(root)?, planner::live::<pg::RestrictInfo, _>(ri)?) };
     let Some(sp) = ri.clause().and_then(PgRef::cast::<pg::SubPlan>) else { return Ok(false) };
     if !ri.is_pushed_down()
         || ri.is_clone()
@@ -389,16 +392,16 @@ pub fn sift_agg_exists_join(
     *sh = trial;
     Ok(true)
 }
+/// # Safety
+/// The relations of `s` belong to the planner of `root`.
 pub unsafe fn sift_agg_exists_join_clause(
-    root: *mut HostPlannerInfo,
+    root: Root<'_>,
     s: &CSiftAggJoinShape,
-    ri: *const PgNode,
+    ri: Clause<'_>,
 ) -> Result<bool, SiftError> {
     let ci = closing_dimension(s);
     let d = (ci >= 0 && s.dim[ci as usize].mode as i32 == sift_ht::exists_plan::EX_J_RIGHT_EQUI)
         .then(|| &s.dim[ci as usize]);
-    // SAFETY: both objects are inputs from the join planner.
-    let (root, ri) = unsafe { (planner::live(root)?, planner::live(ri)?) };
     let has_sp = guarded(root, s, ri)?.and_then(exists_plan).is_some();
     let pushed = ri.is_pushed_down();
     let is_clone = ri.is_clone();
