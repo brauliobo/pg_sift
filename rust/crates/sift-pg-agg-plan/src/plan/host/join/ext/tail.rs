@@ -67,27 +67,6 @@ pub fn order_push_paths(
     sift_agg_order_push_paths(a.cast(), b.cast(), value0.cast())?;
     Ok(0)
 }
-pub fn plan_rows_scan_price(
-    a: &mut crate::plan::abi::rewrite::CAggPlan,
-    b: u64,
-    value0: u64,
-    value1: *mut sift_abi::PgNode,
-    value2: u64,
-    value3: u64,
-) -> Result<u64, SiftError> {
-    let pr = crate::plan::ir::emit_cost::plan_rows_scan_price(a, f64::from_bits(value0))?.to_bits();
-    crate::plan::tail::topn_cost::rows_add_impl(
-        a,
-        b as u32,
-        f64::from_bits(value0),
-        f64::from_bits(value0),
-        f64::from_bits(pr),
-        value1,
-        f64::from_bits(value2),
-        f64::from_bits(value3),
-    )?;
-    Ok(0)
-}
 pub fn add_join_path(
     ap: &mut crate::plan::abi::rewrite::CAggPlan,
     b: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,

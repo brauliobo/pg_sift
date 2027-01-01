@@ -322,7 +322,7 @@ impl JoinStmt<'_> {
             }
             let compiled = if js.topk > 0 {
                 join_rows_quiet(u64_p(p), u64_p(ptr::from_ref(sh)))?
-                    && join_host::ext::rows_compile(&mut *p.cast(), u64::from(js.topk))? != 0
+                    && crate::plan::tail::topn_rows::rows_compile_impl(&mut *p.cast(), js.topk)?
             } else {
                 let ge = js.group_exprs.unwrap_or_else(|| PgListRef::from_raw(ptr::null()));
                 p.cast::<crate::plan::abi::rewrite::CAggPlan>()

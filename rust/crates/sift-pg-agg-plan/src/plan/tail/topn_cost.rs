@@ -177,7 +177,7 @@ pub(crate) fn rows_path(
     offered: f64,
     scan: f64,
     fed: f64,
-    dims: PgPtr,
+    dims: PgListRef<'_, sift_pg_sys::pg::Node>,
     dims_startup: f64,
     dims_total: f64,
 ) -> Result<PgPtr, SiftError> {
@@ -208,7 +208,7 @@ pub(crate) fn rows_path(
     ap.spec.topn_desc = (unsafe { pg_try_call(|| sift_agg_topn_desc(root.cast(), ap.spec.ntopk as i32)) }?
         .cast::<sift_abi::PgNode>())
     .cast();
-    let has_tests = !ap.tests.is_null() && dims.is_null();
+    let has_tests = !ap.tests.is_null() && dims.is_empty();
     let ex_c =
         if has_tests { unsafe { crate::plan::unnest::exists::plan::unnest_exists_cost_inner(ap)? } } else { 0.0 };
     let roc = rows_order_cost(ap, sz0, sz1, fed, sz2)?;
@@ -244,7 +244,7 @@ pub(crate) fn rows_path(
             sz1,
             PgListRef::from_raw(order.cast()),
             PgListRef::from_raw(ptr::null()),
-            PgListRef::from_raw(dims.cast()),
+            dims,
         )
     }?;
     let has_morsels = !ap.ops.is_null() && ((nodes::features(ap.ops.cast())[1] as u8) & SIFT_ROWS_MORSELS) != 0;
@@ -266,7 +266,7 @@ pub(crate) fn rows_path(
         )?
         .cast()
     } else {
-        unsafe { pg_try_call(|| sift_agg_par_rows_serial_why(root.cast(), ap.rel.cast(), !dims.is_null())) }?
+        unsafe { pg_try_call(|| sift_agg_par_rows_serial_why(root.cast(), ap.rel.cast(), !dims.is_empty())) }?
             .cast_mut()
             .cast::<sift_abi::PgNode>()
             .cast()
@@ -282,15 +282,14 @@ pub fn rows_add_impl(
     offered: f64,
     fed: f64,
     scan: f64,
-    dims: *mut sift_abi::PgNode,
+    dims: PgListRef<'_, sift_pg_sys::pg::Node>,
     dims_startup: f64,
     dims_total: f64,
 ) -> Result<(), SiftError> {
-    let (ext, out_rel, dims_list) =
-        unsafe { (ap.spec.ext.as_ref(), ap.out, sift_pg_base::pg::borrow::PgListRef::from_raw(dims.cast())) };
-    let (_, extra) = crate::plan::ir::emit_cost::star_pass_cost_impl(ext, dims_list, scan)?;
+    let (ext, out_rel) = (unsafe { ap.spec.ext.as_ref() }, ap.out);
+    let (_, extra) = crate::plan::ir::emit_cost::star_pass_cost_impl(ext, dims, scan)?;
     if extra >= 0.0 {
-        let rp = rows_path(ap, k, offered, scan, fed, PgPtr::new(dims), dims_startup + extra, dims_total + extra)?;
+        let rp = rows_path(ap, k, offered, scan, fed, dims, dims_startup + extra, dims_total + extra)?;
         let _ = catalog::add_path(out_rel.cast(), rp.node())?;
     }
     Ok(())

@@ -566,7 +566,7 @@ pub fn add_rows_partition_paths_impl(
         unsafe { pg_try_call(|| sift_agg_part_prune_at_start((&raw const first.spec).cast_mut().cast())) }?;
     let rows = f64::from_bits(nodes::relation_cost(input_rel.map_or(ptr::null_mut(), |v| v.as_ptr().cast()))[0]);
     let div = if prune_start { f64::from(first.spec.parts.count()) } else { 1.0 };
-    rows_add_impl(&mut first, k, rows / div, fed, scan, ptr::null_mut(), 0.0, 0.0)
+    rows_add_impl(&mut first, k, rows / div, fed, scan, PgListRef::NIL, 0.0, 0.0)
 }
 pub unsafe extern "C" fn sift_agg_top_attno_of(
     root: *mut sift_abi::HostPlannerInfo,

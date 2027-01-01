@@ -61,9 +61,6 @@ pub fn plan_json_vars(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Res
         false,
     )?))
 }
-pub fn rows_compile(a: &mut crate::plan::abi::rewrite::CAggPlan, b: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::tail::topn_rows::rows_compile_impl(a, b as u32)?))
-}
 pub fn compile_on(
     ap: &mut crate::plan::abi::rewrite::CAggPlan,
     b: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,

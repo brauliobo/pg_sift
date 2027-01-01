@@ -9,12 +9,12 @@ use crate::ile::safety::agg_planned_expr_may_raise;
 use crate::ile::safety::agg_planned_qual_may_raise;
 use crate::ile::util::rel_row_frac_impl;
 use crate::plan::abi::rewrite::{
-    AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, AGG_REFUSE_NONE, AGG_REFUSE_TOPN_SHAPE, CAggPlan, CSiftAggCostIn,
-    RELOPT_BASEREL, RELOPT_JOINREL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
+    AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, AGG_REFUSE_TOPN_SHAPE, CAggPlan, CSiftAggCostIn, RELOPT_BASEREL,
+    RELOPT_JOINREL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
     REWRITE_TAG_GATHER_MERGE_PATH as TAG_GATHER_MERGE_PATH, REWRITE_TAG_INCSORT_PATH as TAG_INCSORT_PATH,
     REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH, REWRITE_TAG_SORT_PATH as TAG_SORT_PATH, REWRITE_TAG_VAR as TAG_VAR,
     SAGG_SRC_DIM, SIFT_AGG_ARM_TOPN, SIFT_AGG_ROWS_ALL, SIFT_AGG_SCORE_ATTNO, SIFT_OPEN_PART_OPS, SIFT_ROWS_MORSELS,
-    agg_refused_at, zero_spec,
+    agg_refused_at,
 };
 use crate::plan::bridge::pg::{
     bms_membership, bms_singleton_member, expr_type_mod_coll, lappend, list_copy_head, list_first, list_len, list_nth,
@@ -22,7 +22,6 @@ use crate::plan::bridge::pg::{
 };
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pt::PtRestHost;
-use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::SIFT_OPEN_OPS;
 use crate::plan::cte::cols_api;
 use crate::plan::host::client::{field_pointer, read};
@@ -31,7 +30,7 @@ use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::{invoke, rewrite as nodes, snapshot};
 use crate::plan::join::pg::{p_u64, u64_pm};
 use crate::plan::join::plan::lookup::join_rows_paths;
-use crate::plan::join::search::exports::{agg_spec_ext, join_cut_rels};
+use crate::plan::join::search::exports::join_cut_rels;
 use crate::plan::order::jsonb::json_cast_order_ok_impl;
 use crate::plan::pb::cost_scan::{scan_cost, spec_ncols_read_rs};
 use crate::plan::qual::filter::{compile_quals_impl, index_complete_impl};
@@ -49,7 +48,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 use sift_pg_base::guard;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{McxtOps, pg_try_call};
 use sift_plan_ir::pg_ast::PgPtr;
 fn rows_keys(ap: &mut CAggPlan) -> Result<bool, SiftError> {
@@ -143,7 +142,7 @@ fn rows_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
         && rows_tests_ok(ap)
         && unsafe { crate::plan::unnest::exists::plan::unnest_exists_seed_inner(ap, ptr::null_mut()) }?;
     if seeded {
-        ap.spec.ext = ap.xseed;
+        ap.use_seed();
     }
     let mut ok = compile_quals_impl(ap)?;
     if ok && seeded {
@@ -237,19 +236,11 @@ fn rows_quiet(ap: &mut CAggPlan) -> Result<bool, SiftError> {
 }
 pub fn rows_compile_impl(ap: &mut CAggPlan, k: u32) -> Result<bool, SiftError> {
     let parse = crate::pg::node_ptr(nodes::planner(ap.root.cast())[0]);
-    let ext = agg_spec_ext(ap)?;
-    let jmem = ap.spec.jmembers;
-    ap.spec = zero_spec();
-    ap.spec.relid = ap.relid;
-    ap.spec.is_table = ap.is_table;
+    ap.reset_spec()?;
     ap.spec.rows = true;
     ap.spec.topk = k;
     ap.spec.topk_count = rows_count_of_impl(PgPtr::new(parse))?.cast();
-    ap.spec.ext = ext.cast();
-    ap.spec.jmembers = jmem;
-    ap.freg = u2p(invoke::new_registry()?);
-    ap.why = AGG_REFUSE_NONE;
-    ap.why_at = ptr::null_mut();
+    ap.reset_registry()?;
     Ok(!ap.ops.is_null()
         && index_complete_impl(ap)?
         && rows_keys(ap)?
@@ -365,7 +356,7 @@ fn rows_rel_path(root: PgPtr, rel: PgPtr, out_rel: PgPtr, k: u32, from_store: bo
     if crate::ile::util::rel_owned_impl(relid, true)? {
         let mut p = make_rows_plan(root, rel, out_rel, relid, PgPtr::default(), from_store);
         return if rows_table_scan(&mut p, relid, k, &mut scan)? {
-            rows_path(&mut p, k, rows, scan, rows, PgPtr::default(), 0.0, 0.0)
+            rows_path(&mut p, k, rows, scan, rows, PgListRef::NIL, 0.0, 0.0)
         } else {
             Ok(PgPtr::default())
         };
@@ -386,7 +377,7 @@ fn rows_rel_path(root: PgPtr, rel: PgPtr, out_rel: PgPtr, k: u32, from_store: bo
         }
         let (mut open, mut walks) = (0.0f64, false);
         let fed = rows_index_price_impl(root, rel, PgPtr::new(ix), &p.spec, &mut open, &mut scan, &mut walks)?;
-        let path = rows_path(&mut p, k, rows, scan, fed, PgPtr::default(), 0.0, 0.0)?;
+        let path = rows_path(&mut p, k, rows, scan, fed, PgListRef::NIL, 0.0, 0.0)?;
         if best.is_null()
             || f64::from_bits(read::path_total(path.node())) < f64::from_bits(read::path_total(best.node()))
         {

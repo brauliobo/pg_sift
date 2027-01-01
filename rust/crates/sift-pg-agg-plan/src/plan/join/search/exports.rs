@@ -118,24 +118,16 @@ pub struct JoinAddResultArgs<'a> {
 pub fn join_add_result(
     JoinAddResultArgs { p, topk, extra, group_exprs, children, startup, total, input_rows }: JoinAddResultArgs<'_>,
 ) -> Result<(), SiftError> {
+    let ap = p;
+    let ch = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(p_u64(children)) };
     if topk > 0 {
-        join_host::ext::tail::plan_rows_scan_price(
-            p,
-            u64::from(topk),
-            input_rows.to_bits(),
-            p_u64(children),
-            startup.to_bits(),
-            total.to_bits(),
-        )?;
+        let scan = crate::plan::ir::emit_cost::plan_rows_scan_price(ap, input_rows)?;
+        crate::plan::tail::topn_cost::rows_add_impl(ap, topk, input_rows, input_rows, scan, ch, startup, total)?;
     } else {
-        let (ge, ch) = unsafe {
-            (
-                sift_pg_base::pg::borrow::PgListRef::from_raw(p_u64(group_exprs)),
-                sift_pg_base::pg::borrow::PgListRef::from_raw(p_u64(children)),
-            )
-        };
+        let ge = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(p_u64(group_exprs)) };
+
         join_host::ext::tail::add_join_path(
-            p,
+            ap,
             ge,
             p_u64(extra),
             ch,

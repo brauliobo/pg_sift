@@ -434,11 +434,7 @@ impl CAggPlan {
         self.why_at = ptr::null_mut();
     }
 
-    pub(crate) fn begin_compile(
-        &mut self,
-        exprs: PgListRef<'_, sys::Node>,
-        having: Option<PgRef<'_, sys::Node>>,
-    ) -> Result<(), SiftError> {
+    pub(crate) fn reset_spec(&mut self) -> Result<(), SiftError> {
         let ext = agg_spec_ext(self)?;
         let jmem = self.spec.jmembers;
         self.spec = zero_spec();
@@ -446,15 +442,30 @@ impl CAggPlan {
         self.spec.is_table = self.is_table;
         self.spec.ext = ext.cast();
         self.spec.jmembers = jmem;
+        Ok(())
+    }
+    pub(crate) fn reset_registry(&mut self) -> Result<(), SiftError> {
         let cx = crate::plan::host::snapshot::planner_settings().current_context;
         self.freg = crate::plan::pb::core::freg_create_rs(cx.cast())?.cast();
+        self.clear_refusal();
+        Ok(())
+    }
+    pub(crate) fn use_seed(&mut self) {
+        self.spec.ext = self.xseed;
+    }
+    pub(crate) fn begin_compile(
+        &mut self,
+        exprs: PgListRef<'_, sys::Node>,
+        having: Option<PgRef<'_, sys::Node>>,
+    ) -> Result<(), SiftError> {
+        self.reset_spec()?;
+        self.reset_registry()?;
         self.scan_tlist = ptr::null_mut();
         self.gen_vars = ptr::null_mut();
         self.text_quals = ptr::null_mut();
         self.text_queries = ptr::null_mut();
         self.scan_lookup = ptr::null_mut();
         self.text = ptr::null_mut();
-        self.clear_refusal();
         self.jexpr_order = 0;
         self.jexpr_last_order = 0;
         self.jexpr_unordered = false;
