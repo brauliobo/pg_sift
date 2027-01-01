@@ -814,7 +814,7 @@ pub(crate) fn join_push_paths_impl(
         let mut charged = 1.0;
         let guess = crate::plan::pb::cost_share::export_lookup_keys_guess(
             r.cast(),
-            fact.cast(),
+            unsafe { PgRef::from_raw(fact.cast()) },
             dim.cast(),
             j.fact_attno as i16,
         )?;

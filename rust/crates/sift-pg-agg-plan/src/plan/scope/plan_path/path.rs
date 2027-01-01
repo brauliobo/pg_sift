@@ -175,7 +175,7 @@ pub fn compile_scan_fact(
         let mt = cat::copy_target(saved_target)?;
         let mt_exprs = mut_mask(nodes::pathtarget_exprs(saved_target as usize as u64)?)?;
         let _ = cat::tail::set_pathtarget_exprs(mt, mt_exprs)?;
-        let _ = cat::tail::set_reloptinfo_reltarget(out_rel.as_ptr(), mt)?;
+        let _ = cat::tail::set_reloptinfo_reltarget(out_rel, mt)?;
         if !saved_upper.is_null() {
             let um = cat::copy_target(saved_upper)?;
             let um_exprs = mut_mask(nodes::pathtarget_exprs(saved_upper as usize as u64)?)?;
@@ -187,7 +187,7 @@ pub fn compile_scan_fact(
     let ok = compile_facts(pl, extra.cast(), out_rel)?;
     if masked.is_some() {
         let _ = cat::tail::planner_parse(root.cast(), saved_tlist)?;
-        let _ = cat::tail::set_reloptinfo_reltarget(out_rel.as_ptr(), saved_target)?;
+        let _ = cat::tail::set_reloptinfo_reltarget(out_rel, saved_target)?;
         let _ = cat::tail::set_plannerinfo_upper_targets_upperrel_group_agg(root.cast(), saved_upper)?;
         let _ = cat::tail::set_grouppathextradata_havingqual(extra.cast(), saved_having)?;
     }

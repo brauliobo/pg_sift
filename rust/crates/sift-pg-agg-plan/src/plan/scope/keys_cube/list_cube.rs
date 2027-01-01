@@ -229,7 +229,7 @@ pub fn list_cube_out_col(plan: &mut ScopePlan<'_>, expr: Option<Expr<'_>>) -> Op
 
 /// The kind of an aggregate of one argument, without its filter.
 pub(super) fn aggregate_of(call: PgRef<'_, Aggref>) -> Result<Option<(u32, Option<Expr<'_>>)>, SiftError> {
-    let (is_known, kind) = unfiltered_aggregate_kind(call.as_ptr().cast())?;
+    let (is_known, kind) = unfiltered_aggregate_kind(crate::pg::opt_abi(Some(call)))?;
     let argument = call.args().get(0).and_then(PgRef::cast::<TargetEntry>);
     Ok(argument.filter(|_| is_known != 0 && call.args().len() == 1).map(|entry| (kind as u32, entry.expr())))
 }

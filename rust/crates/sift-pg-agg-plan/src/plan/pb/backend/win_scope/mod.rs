@@ -1,5 +1,5 @@
 use crate::pg::NodeOpt;
-use crate::plan::pb::opt_ptr as ptr_of;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 #[cfg(feature = "host-pg")]
 pub mod range_win;
@@ -18,7 +18,6 @@ use core::ffi::{CStr, c_void};
 use core::ptr;
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_sys::pg as sys;
 
 pub fn is_marker(n: NodeOpt<'_>) -> Result<bool, SiftError> {
@@ -68,7 +67,7 @@ pub unsafe extern "C" fn holds_marker_walk(
     }
 }
 pub fn collect_legs_buf(ix: NodeOpt<'_>, out: &mut [[u64; 3]], cnt: &mut usize) -> Result<bool, SiftError> {
-    let ix = ptr_of(ix);
+    let ix = ix.as_ptr();
     let ss = unsafe { pg_try_call(|| (sift_scope_specs(ix.cast())).cast::<PgNode>()) }?;
     if ss.is_null() {
         return Ok(false);
@@ -112,7 +111,7 @@ pub(crate) fn union_column(query: Option<PgRef<'_, sys::Query>>, group: NodeOpt<
     else {
         return 0;
     };
-    let group_p = ptr_of(group);
+    let group_p = group.as_ptr();
     let lrel = fd_get(group_p, FD_SIFTSCOPELEG_REL) as u32;
     let lkey = fd_get(group_p, FD_SIFTSCOPELEG_KEY) as i16;
     let art = aq.rtable();

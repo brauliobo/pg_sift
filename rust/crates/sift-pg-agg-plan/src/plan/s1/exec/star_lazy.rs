@@ -54,18 +54,18 @@ pub fn on_reset(a0: NodeOpt<'_>, a1: NodeOpt<'_>, a2: NodeOpt<'_>) -> Result<(),
     Ok(())
 }
 pub fn set_starlazy_spec_qual_nodes_fields(
-    a0: *mut PgNode,
+    a0: NodeOpt<'_>,
     a1: *mut PgNode,
     a2: *mut PgNode,
     a3: u64,
     a4: u64,
     a5: u64,
 ) -> Result<(), SiftError> {
-    fd_set_ptr(a0, FD_SIFTSTARLAZY_SPEC_QUAL_NODES, a1);
-    fd_set_ptr(a0, FD_SIFTSTARLAZY_QUAL, a2);
-    fd_set(a0, FD_SIFTSTARLAZY_SHARED, a3);
-    fd_set(a0, FD_SIFTSTARLAZY_SHARED_HIT, u64::from(a4 != 0));
-    fd_set(a0, FD_SIFTSTARLAZY_SHARED_PAY_MASK, a5 & 0xFFFF_FFFF);
+    fd_set_ptr(a0.as_ptr(), FD_SIFTSTARLAZY_SPEC_QUAL_NODES, a1);
+    fd_set_ptr(a0.as_ptr(), FD_SIFTSTARLAZY_QUAL, a2);
+    fd_set(a0.as_ptr(), FD_SIFTSTARLAZY_SHARED, a3);
+    fd_set(a0.as_ptr(), FD_SIFTSTARLAZY_SHARED_HIT, u64::from(a4 != 0));
+    fd_set(a0.as_ptr(), FD_SIFTSTARLAZY_SHARED_PAY_MASK, a5 & 0xFFFF_FFFF);
     Ok(())
 }
 pub fn set_planstate_state_fields(
@@ -331,8 +331,8 @@ pub fn save_tid(a0: NodeOpt<'_>) -> Result<(), SiftError> {
     lazy::save_tid(a0)?;
     Ok(())
 }
-pub fn star_lazy_resolve_ios_var(a0: *mut PgNode, a1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(unsafe { sift_star_lazy_resolve_ios_var(PgRef::from_raw((a0).cast()), PgRef::from_raw((a1).cast())) }
+pub fn star_lazy_resolve_ios_var(a0: NodeOpt<'_>, a1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+    Ok(unsafe { sift_star_lazy_resolve_ios_var(PgRef::from_raw((a0.as_ptr()).cast()), PgRef::from_raw((a1).cast())) }
         .map(|p| p.cast::<PgNode>())?)
 }
 pub fn allocate(a1: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
@@ -350,20 +350,20 @@ pub fn tle_by_resno(a0: *mut PgNode, a1: u64) -> Result<*mut PgNode, SiftError> 
     Ok(pg::ast_tle_by_resno(field_pointer(field_pointer(a0, FD_PLANSTATE_PLAN), FD_PLAN_TARGETLIST), a1 as i64))
 }
 pub fn star_lazy_match_const_col(
-    a0: *mut PgNode,
+    a0: NodeOpt<'_>,
     a1: u64,
     a2: *mut PgNode,
     a3: u64,
-    a4: *mut PgNode,
+    a4: NodeOpt<'_>,
     a5: *mut PgNode,
 ) -> Result<u64, SiftError> {
     Ok(unsafe {
         sift_star_lazy_match_const_col(
-            (a0).cast(),
+            (a0.as_ptr()).cast(),
             (a1) as i32,
             PgRef::from_raw((a2).cast()),
             (a3) as u32,
-            (a4).cast(),
+            (a4.as_ptr()).cast(),
             (a5).cast(),
         )
     }
@@ -395,7 +395,7 @@ pub fn init_scan_key(
     Ok(())
 }
 pub fn match_index_keys(
-    a0: *mut PgNode,
+    a0: NodeOpt<'_>,
     a1: u64,
     a2: u64,
     a3: *mut PgNode,
@@ -406,7 +406,7 @@ pub fn match_index_keys(
 ) -> Result<u64, SiftError> {
     unsafe {
         sift_star_lazy_match_index_keys_at(
-            (a0).cast(),
+            (a0.as_ptr()).cast(),
             (a1) as i32,
             (a2) as i32,
             PgRef::from_raw((a3).cast()),
@@ -419,7 +419,7 @@ pub fn match_index_keys(
     .map(u64::from)
 }
 pub fn set_lazy_index(
-    a0: *mut PgNode,
+    a0: NodeOpt<'_>,
     a1: *mut PgNode,
     a2: *mut PgNode,
     a3: *mut PgNode,
@@ -429,7 +429,7 @@ pub fn set_lazy_index(
 ) -> Result<(), SiftError> {
     unsafe {
         sift_star_lazy_set_index(
-            (a0).cast(),
+            (a0.as_ptr()).cast(),
             (a1).cast(),
             PgRef::from_raw((a2).cast()),
             PgRef::from_raw((a3).cast()),

@@ -110,10 +110,10 @@ pub fn copy(a0: *mut PgNode, i0: i64) -> Result<*mut PgNode, SiftError> {
     fd_set(v, FD_VAR_VARTYPE, ap);
     Ok(v)
 }
-pub fn ast_u2p(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> Result<(u64, u64), SiftError> {
+pub fn ast_u2p(a0: NodeOpt<'_>, a1: *mut PgNode, a2: *mut PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
-    let cfn = fd_ptr(a0, FD_SIFTAGGRESOLVER_COLUMN);
-    let ctx = fd_ptr(a0, FD_SIFTAGGRESOLVER_CTX);
+    let cfn = fd_ptr(a0.as_ptr(), FD_SIFTAGGRESOLVER_COLUMN);
+    let ctx = fd_ptr(a0.as_ptr(), FD_SIFTAGGRESOLVER_CTX);
     let ok = invoke::bool_ptr_ptr_bool_ptr(cfn, ctx, a1, 1, a2)?;
     if ok != 0 {
         out[1] = crate::plan::host::inlines::sift_agg_col_input_attno(a2) as u64;

@@ -42,8 +42,7 @@ use sift_agg_exec::unnest::path::{PathAtomSpec, PathExprNode, PathPredTerm, path
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::borrow::PgListRef;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 fn lit_datum(typid: u32, lit: Option<&CLit>, iv: i64, fv: f64) -> Result<u64, SiftError> {
     match typid {
         TEXTOID => {

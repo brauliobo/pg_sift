@@ -142,7 +142,7 @@ pub fn range_join_dim_range_consts(root: PlanRootOpt<'_>, rng: NodeOpt<'_>) -> R
             return Ok(Some(found.cast()));
         }
     }
-    if let Some(found) = backend::sift_range::range::range_var(unsafe { PgRef::from_raw(root.as_ptr().cast()) }, rng)? {
+    if let Some(found) = backend::sift_range::range::range_var(crate::pg::opt_abi(root), rng)? {
         return Ok(Some(found.cast()));
     }
     Ok(None)
@@ -155,7 +155,7 @@ pub fn range_join_rows_rs(root: PlanRootOpt<'_>, rel: PlanRelOpt<'_>) -> Result<
     let rli = query::rel_lists(rel.as_ptr().cast());
     let joininfo = rli.joins;
     for item in list_ptrs(joininfo) {
-        backend::sift_range::range::range_clause_selec(root.as_ptr().cast(), rel.as_ptr().cast(), item)?;
+        backend::sift_range::range::range_clause_selec(crate::pg::opt_abi(root), crate::pg::opt_abi(rel), item)?;
     }
     Ok(())
 }
@@ -178,8 +178,8 @@ fn sample_intervals_share(
     Ok(sift_rs_range_join_sample_share(&zs, &nrows, ns as u32, ivs, ivs.len() as u32, granules))
 }
 fn prune_ranges_share(
-    root: *mut HostPlannerInfo,
-    ix: *const sift_abi::HostIndexOptInfo,
+    root: PlanRootOpt<'_>,
+    ix: PlanIndexOpt<'_>,
     view: Option<CardStatsView<'_>>,
     granules: f64,
     col: *mut PgNode,
@@ -209,25 +209,29 @@ fn prune_ranges_share(
             sift_star_coalesce_ranges(raw.as_mut_ptr().cast(), raw.len() as core::ffi::c_int, max_ranges) as usize;
         raw.truncate(nr2);
     }
-    if !ix.is_null()
+    if ix.is_some()
         && let Some(sv) = view
         && sv.get().n_sample > 0
     {
-        let ca = backend::sift_range::index_column(ix.cast_mut(), cvi.attno, 0)?;
+        let ca = backend::sift_range::index_column(ix, cvi.attno, 0)?;
         if ca.column >= 0 {
-            let leaf = card_leaf_rs(ix, ca.column as i32)?;
+            let leaf = card_leaf_rs(ix.as_ptr(), ca.column as i32)?;
             if leaf >= 0 && (leaf as u32) < sv.get().ncols {
                 return sample_intervals_share(sv, leaf as u32, &raw, granules);
             }
         }
     }
-    let merged =
-        backend::sift_range::range::merge_clause(root.cast(), col.cast(), raw.as_ptr() as *mut PgNode, raw.len())?;
+    let merged = backend::sift_range::range::merge_clause(
+        root.as_ptr().cast(),
+        col.cast(),
+        raw.as_ptr() as *mut PgNode,
+        raw.len(),
+    )?;
     if merged.is_null() {
         return Ok(1.0);
     }
-    let lead = if !ix.is_null() { lead_heap_att_rs(ix)? } else { 0 };
-    let share = clause_prune_rs(root, merged.cast(), lead)?;
+    let lead = if ix.is_some() { lead_heap_att_rs(ix.as_ptr())? } else { 0 };
+    let share = clause_prune_rs(root.as_ptr(), merged.cast(), lead)?;
     Ok(share.max(floor_share).min(1.0))
 }
 fn const_range_qual(q: *const PgNode, relid: u32) -> Result<Option<(*mut PgNode, *mut PgNode)>, SiftError> {
@@ -358,14 +362,7 @@ pub fn range_join_prune_rs(
                 }
                 if let Some(ranges) = range_join_dim_range_consts(root, unsafe { PgRef::from_raw(rng) })? {
                     let rl = unsafe { PgListRef::from_raw(ranges.cast()) };
-                    share = share.min(prune_ranges_share(
-                        root.as_ptr(),
-                        ix.as_ptr(),
-                        view_ref,
-                        granules,
-                        col.cast_mut(),
-                        rl,
-                    )?);
+                    share = share.min(prune_ranges_share(root, ix, view_ref, granules, col.cast_mut(), rl)?);
                 }
             }
         }
@@ -377,12 +374,12 @@ pub fn range_join_prune_rs(
                 true
             } else {
                 let cvi = query::var_info(col.cast());
-                let ca = backend::sift_range::index_column(ix.as_ptr(), cvi.attno, 0)?;
+                let ca = backend::sift_range::index_column(ix, cvi.attno, 0)?;
                 ca.column >= 0
             };
             if indexed {
                 let rl = unsafe { PgListRef::from_raw(ranges.cast()) };
-                share = share.min(prune_ranges_share(root.as_ptr(), ix.as_ptr(), view_ref, granules, col, rl)?);
+                share = share.min(prune_ranges_share(root, ix, view_ref, granules, col, rl)?);
             }
         }
     }

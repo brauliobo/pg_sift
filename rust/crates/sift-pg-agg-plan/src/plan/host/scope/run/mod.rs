@@ -8,7 +8,7 @@ use crate::plan::host::{inspect, invoke, operations, pg, snapshot};
 use core::{mem, ptr};
 use sift_abi::PgNode;
 use sift_pg_base::guard;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 fn hash_enter<T>(tab: *mut PgNode, key: *const PgNode) -> Result<(*mut T, bool), SiftError> {
     let mut found = false;
@@ -442,12 +442,8 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
             let mut rtype: u32 = 0;
             let ok = if a.mode == 0 {
                 let input = unsafe { a.input.cast::<sift_pg_agg_abi::core_expr_str::CSiftAggDerive>().as_mut() };
-                let derived = sift_agg_derive_of(
-                    &rs,
-                    unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(a.context.cast()) },
-                    a.flags != 0,
-                    input,
-                )?;
+                let derived =
+                    sift_agg_derive_of(&rs, unsafe { PgRef::from_raw(a.context.cast()) }, a.flags != 0, input)?;
                 rtype = derived.unwrap_or(0);
                 derived.is_some() && (xs.is_null() || un || derive_vec_typed(unsafe { &*a.input.cast() }))
             } else {
@@ -457,7 +453,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                 let (d_ref, items_ref) = unsafe { (&mut *a.input.cast(), &mut *pgx.cast::<*mut PgNode>()) };
                 pgexpr_derive_of(
                     rt_p.cast(),
-                    (&raw const rs).cast(),
+                    unsafe { PgRef::from_raw((&raw const rs).cast()) },
                     read::relopt_relid(rl) as u32,
                     a.context.cast(),
                     a.flags != 0,

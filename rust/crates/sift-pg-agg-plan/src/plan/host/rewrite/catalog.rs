@@ -217,11 +217,11 @@ pub fn subquery_path(
     value1: *mut PgNode,
     value2: *mut PgNode,
     value3: u64,
-    value4: *mut PgNode,
+    value4: NodeOpt<'_>,
     value5: *mut PgNode,
 ) -> Result<*mut PgNode, SiftError> {
     let (root, rel, path) = (value0, value1, value2);
-    Ok(pg::subquery_path(root, rel, path, u64::from(value3 != 0), value4, value5)?)
+    Ok(pg::subquery_path(root, rel, path, u64::from(value3 != 0), value4.as_ptr(), value5)?)
 }
 pub fn pg_try_cat_format_string(value1: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let msg =
@@ -345,13 +345,13 @@ pub fn cost_target(value0: *mut PgNode, value1: *mut PgNode) -> Result<(), SiftE
     Ok(())
 }
 pub fn aggregate_path(
-    value0: *mut PgNode,
-    value1: *mut PgNode,
-    value2: *mut PgNode,
-    value3: *mut PgNode,
+    value0: NodeOpt<'_>,
+    value1: NodeOpt<'_>,
+    value2: NodeOpt<'_>,
+    value3: NodeOpt<'_>,
     value4: u64,
-    value5: *mut PgNode,
-    value6: *mut PgNode,
+    value5: NodeOpt<'_>,
+    value6: NodeOpt<'_>,
     value7: u64,
 ) -> Result<*mut PgNode, SiftError> {
     Ok(pg::aggregate_path(value0, value1, value2, value3, value4, value5, value6, f64::from_bits(value7))?)
@@ -409,7 +409,7 @@ pub fn pg_try_cat_construct_array(
 pub(crate) use pg::copy_custom;
 pub(crate) use pg::sort_operator;
 pub(crate) use pg::sort_pathkeys;
-pub fn adjust_disabled(value0: *mut PgNode, value1: *mut PgNode, value2: *mut PgNode) -> Result<(), SiftError> {
+pub fn adjust_disabled(value0: NodeOpt<'_>, value1: NodeOpt<'_>, value2: NodeOpt<'_>) -> Result<(), SiftError> {
     pg::adjust_disabled(value0, value1, value2)?;
     Ok(())
 }

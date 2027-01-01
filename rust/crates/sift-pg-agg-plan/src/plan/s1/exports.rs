@@ -15,7 +15,7 @@ pub fn clause_make(
     q: *const PgNode,
     s: *mut PgNode,
     o: *mut PgNode,
-    c: *mut PgNode,
+    c: NodeOpt<'_>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         s1_filter::bind_clause(
@@ -24,7 +24,7 @@ pub fn clause_make(
             q,
             &mut *s.cast(),
             &mut *o.cast(),
-            c,
+            c.as_ptr(),
             ptr::null_mut(),
             false,
         )
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_open(
             let cx_r = PgRef::from_raw(cx.cast()).ok_or_else(|| SiftError::invalid("sift: null pgexpr context"))?;
             let pin_p: *const sift_pg_agg_abi::f2_agg_two_core::CSiftAggPgIn = inp.cast();
             let pin = opt_slice(pin_p, (nin.max(0) as usize).min(MAX_COLS));
-            s1_expr::pgexpr_open(cx_r, ps.cast(), e.cast(), pin).map(|p| p.cast())
+            s1_expr::pgexpr_open(cx_r, PgRef::from_raw(ps.cast()), e.cast(), pin).map(|p| p.cast())
         })
         .cast()
     }

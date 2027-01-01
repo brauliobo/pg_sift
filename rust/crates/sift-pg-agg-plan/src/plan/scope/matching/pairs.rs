@@ -322,12 +322,12 @@ pub fn ec_column(ec: u64, rel: u32) -> Result<i16, SiftError> {
     }
     Ok(att)
 }
-pub fn match_covers(root: *mut PgNode, a: *mut PgNode, b: *mut PgNode) -> Result<bool, SiftError> {
+pub fn match_covers(root: NodeOpt<'_>, a: *mut PgNode, b: *mut PgNode) -> Result<bool, SiftError> {
     let a0 = scope_pg::relation_base(a)?;
     let b0 = scope_pg::relation_base(b)?;
     let b3 = scope_pg::relation_shape(b)?;
-    let rte_a = rte_fetch(root, a0.0 as u32)?;
-    let rte_b = rte_fetch(root, b0.0 as u32)?;
+    let rte_a = rte_fetch(root.as_ptr(), a0.0 as u32)?;
+    let rte_b = rte_fetch(root.as_ptr(), b0.0 as u32)?;
     if (b3.0 & 1) == 0
         || !plain_table(rte_b)?
         || scope_pg::range_relation(rte_a)?.0 != scope_pg::range_relation(rte_b)?.0
@@ -351,7 +351,7 @@ pub fn match_covers(root: *mut PgNode, a: *mut PgNode, b: *mut PgNode) -> Result
         }
     }
     let b_nn = scope_pg::relation_paths(b)?.2;
-    let ecs = scope_pg::planner_join_info(root)?.0;
+    let ecs = scope_pg::planner_join_info(root.as_ptr())?.0;
     for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
         let e0 = scope_pg::equivalence(ec, 0)?;
         if !bms_is_member(a0.0 as i32, e0[2])? {

@@ -2,9 +2,8 @@ use super::*;
 use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::{inlines, inspect, operations, pg};
-use crate::plan::pb::opt_ptr as ptr_of;
 use sift_abi::{HostMemCtx, PgNode};
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
 
@@ -20,7 +19,7 @@ pub(crate) struct FuseArmInfo<'a> {
     pub(crate) keys_b: i64,
 }
 pub(crate) fn fuse_arm<'a>(arm: NodeOpt<'a>, spec: NodeOpt<'a>) -> FuseArmInfo<'a> {
-    let (arm, spec) = (ptr_of(arm), ptr_of(spec));
+    let (arm, spec) = (arm.as_ptr(), spec.as_ptr());
     let s0 = fd_ptr(arm, FD_SIFTAGGFUSEARM_SPEC);
     let s1 = fd_ptr(spec, FD_SIFTAGGFUSEARM_SPEC);
     let p0 = u64::from(inlines::sift_agg_ext_piped(fd_ptr(s0, FD_SIFTAGGSPEC_EXT)));
@@ -48,7 +47,7 @@ pub(crate) fn arm_keys<'a>(
     sp: NodeOpt<'a>,
     tb: bool,
 ) -> Result<(i32, PgListRef<'a, sys::Node>, u32), SiftError> {
-    let (ar, rl, sp) = (ptr_of(ar), ptr_of(rl), ptr_of(sp));
+    let (ar, rl, sp) = (ar.as_ptr(), rl.as_ptr(), sp.as_ptr());
     let rid = inspect::relation_info(rl).oid;
     let ops = store_ops_for_oid(rid as u32, tb)?.cast_mut().cast::<PgNode>();
     let iq_list = unsafe { PgListRef::from_raw(fd_ptr(sp, FD_SIFTAGGSPEC_INDEXQUAL).cast()) };
@@ -81,21 +80,21 @@ pub(crate) fn arm_keys<'a>(
     Ok((la as i32, iq_list, opf as u32))
 }
 pub(crate) fn zone_text_is_utc(constant: PgRef<'_, sys::Const>) -> Result<bool, SiftError> {
-    let ta = pg::text_cstring(constant.constvalue() as u64)?;
+    let ta = pg::text_to_cstring(constant.constvalue() as u64)?;
     unsafe {
         let tz = pg_try_call(|| (sift_agg_resolve_tz(ta.cast())).cast::<PgNode>())?;
         Ok(!tz.is_null() && pg_try_call(|| u64::from(zone_is_utc(tz.cast())))? != 0)
     }
 }
 pub(crate) fn calendar_step(zone: CxOpt<'_>, step: NodeOpt<'_>, micros: i64, local: bool) -> Result<(), SiftError> {
-    let step = ptr_of(step);
+    let step = step.as_ptr();
     fd_set(step, FD_SIFTAGGSTEP_US, micros as u64);
-    let z = if micros > 0 && local { pg::session_zone(ptr_of(zone).cast())? } else { ptr::null_mut::<PgNode>() };
+    let z = if micros > 0 && local { pg::session_zone(zone.as_ptr().cast())? } else { ptr::null_mut::<PgNode>() };
     fd_set_ptr(step, FD_SIFTAGGSTEP_ZONE, z);
     Ok(())
 }
 pub(crate) fn gate_context<'a>(cohort: NodeOpt<'a>) -> Result<(CxOpt<'a>, bool, usize, usize), SiftError> {
-    let cohort = ptr_of(cohort);
+    let cohort = cohort.as_ptr();
     let cx = pg::small_context(ptr::null_mut(), c"sift fuse gate check".as_ptr().cast())?;
     let same_keys = (fd_get(cohort, FD_SIFTAGGFUSECOHORT_SAME_KEYS) & 1) != 0;
     let narms = fd_get(cohort, FD_SIFTAGGFUSECOHORT_NARMS) as usize;
@@ -104,7 +103,7 @@ pub(crate) fn gate_context<'a>(cohort: NodeOpt<'a>) -> Result<(CxOpt<'a>, bool, 
     Ok((unsafe { PgRef::from_raw(cx.cast()) }, same_keys, narms, union_n))
 }
 pub(crate) fn cohort_arm<'a>(cohort: NodeOpt<'a>, index: usize) -> (NodeOpt<'a>, PgListRef<'a, sys::Node>, bool) {
-    let ar = u2p(arr_rw(fd_addr(ptr_of(cohort), FD_SIFTAGGFUSECOHORT_ARMS), 8, index as u64, false, 0));
+    let ar = u2p(arr_rw(fd_addr(cohort.as_ptr(), FD_SIFTAGGFUSECOHORT_ARMS), 8, index as u64, false, 0));
     let sp = field_pointer(ar, FD_SIFTAGGFUSEARM_SPEC);
     let iq = fd_ptr(sp, FD_SIFTAGGSPEC_INDEXQUAL);
     let pp = inlines::sift_agg_ext_piped(fd_ptr(sp, FD_SIFTAGGSPEC_EXT));
@@ -112,7 +111,7 @@ pub(crate) fn cohort_arm<'a>(cohort: NodeOpt<'a>, index: usize) -> (NodeOpt<'a>,
     unsafe { (PgRef::from_raw(sp), PgListRef::from_raw(iq.cast()), pp) }
 }
 pub(crate) fn cohort_info(cohort: NodeOpt<'_>) -> (usize, bool) {
-    let cohort = ptr_of(cohort);
+    let cohort = cohort.as_ptr();
     let narms = fd_get(cohort, FD_SIFTAGGFUSECOHORT_NARMS) as usize;
     let same_keys = (fd_get(cohort, FD_SIFTAGGFUSECOHORT_SAME_KEYS) & 1) != 0;
     (narms, same_keys)
@@ -125,10 +124,10 @@ pub(crate) fn fuse_scan_arm<'a>(
 ) -> PgListRef<'a, sys::Node> {
     unsafe {
         let sp = if is_part {
-            let a = ptr_of(spec).cast::<u8>().add(index * 40).cast::<PgNode>();
+            let a = spec.as_ptr().cast::<u8>().add(index * 40).cast::<PgNode>();
             field_pointer(a, FD_SIFTAGGSCANARM_SPEC)
         } else {
-            let ar = u2p(arr_rw(fd_addr(ptr_of(arm), FD_SIFTAGGFUSECOHORT_ARMS), 8, index as u64, false, 0));
+            let ar = u2p(arr_rw(fd_addr(arm.as_ptr(), FD_SIFTAGGFUSECOHORT_ARMS), 8, index as u64, false, 0));
             field_pointer(ar, FD_SIFTAGGFUSEARM_SPEC)
         };
         PgListRef::from_raw(field_pointer(sp, FD_SIFTAGGSPEC_INDEXQUAL).cast())
@@ -139,7 +138,7 @@ pub(crate) fn arm_quals<'a>(
     sr: NodeOpt<'a>,
     base_q: PgListRef<'a, sys::Node>,
 ) -> Result<PgListRef<'a, sys::Node>, SiftError> {
-    let (c, sr) = (ptr_of(c), ptr_of(sr));
+    let (c, sr) = (c.as_ptr(), sr.as_ptr());
     let ld = u2p(arr_rw(fd_addr(c, FD_SIFTAGGFUSECOHORT_ARMS), 8, 0, false, 0));
     let un = fd_get(c, FD_SIFTAGGFUSECOHORT_UNION_KEYS_N) as usize;
     let la = fd_get(ld, FD_SIFTAGGFUSEARM_LEAD_ATT) as i64;

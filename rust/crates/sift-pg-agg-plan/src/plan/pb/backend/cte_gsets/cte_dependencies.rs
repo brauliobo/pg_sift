@@ -3,11 +3,10 @@ use crate::pg::NodeOpt;
 use crate::plan::cte::scan;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, read};
 use crate::plan::host::pg;
-use crate::plan::pb::opt_ptr as ptr_of;
 use core::ffi::CStr;
 use core::ptr;
 use sift_abi::{HostMemCtx, PgNode};
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgOidList, PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 use sift_plan_ir::cte::hoist_fences::DeferredFence;
 
@@ -20,7 +19,7 @@ pub(crate) struct WalkFlags {
     pub(crate) flags: u64,
 }
 pub(crate) fn walk_flags(walk: NodeOpt<'_>) -> WalkFlags {
-    let walk = ptr_of(walk);
+    let walk = walk.as_ptr();
     let uc = fd_get(walk, FD_CTEWALK_UNION_COLLAPSED);
     let sa = fd_get(walk, FD_CTEWALK_SERIAL_APPEND_NEEDED);
     let fj = fd_get(walk, FD_CTEWALK_FULL_JOIN_ORDER_NEEDED);
@@ -57,14 +56,14 @@ pub(crate) fn deferred_wrap<'a>(
     predicates: NodeOpt<'a>,
     partial: bool,
 ) -> Result<NodeOpt<'a>, sift_host::SiftError> {
-    let mut pq = ptr_of(predicates);
+    let mut pq = predicates.as_ptr();
     sift_cte_wrap_deferred_fences(fences, walk)?;
     if partial {
         sift_cte_tag_deferred_fences(fences, walk);
         pq = pg::ast_copy(pq)?;
         sift_cte_restore_deferred_fences(fences);
     }
-    let _ = pg::bms_free(ptr_of(walk))?;
+    let _ = pg::bms_free(walk.as_ptr())?;
     // SAFETY: `pq` is null or a live copied `Query`.
     Ok(unsafe { PgRef::from_raw(pq) })
 }
@@ -72,7 +71,7 @@ pub(crate) fn deferred_fences<'a>(
     query: NodeOpt<'a>,
     walk: NodeOpt<'a>,
 ) -> Result<(NodeOpt<'a>, Vec<DeferredFence>), sift_host::SiftError> {
-    let walk_p = ptr_of(walk);
+    let walk_p = walk.as_ptr();
     let df = fd_ptr(walk_p, FD_CTEWALK_DEFERRED_FENCE_RTES);
     // SAFETY: `df` is null or a live PG node list from `walk`.
     unsafe {
@@ -81,7 +80,7 @@ pub(crate) fn deferred_fences<'a>(
         fd_set_ptr(walk_p, FD_CTEWALK_DEFERRED_FENCE_RTES, ptr::null_mut::<PgNode>());
         let q = if !fences.is_empty() {
             sift_cte_tag_deferred_fences(&fences, None);
-            let cp = pg::ast_copy(ptr_of(query))?;
+            let cp = pg::ast_copy(query.as_ptr())?;
             sift_cte_restore_deferred_fences(&fences);
             PgRef::from_raw(cp)
         } else {
@@ -97,31 +96,31 @@ pub(crate) fn join_order(
     swapped: bool,
 ) -> Result<bool, sift_host::SiftError> {
     use crate::plan::cte::{join_order::JoinPlans, leaf::JoinOriginsRs};
-    let origins = fd_ptr(ptr_of(walk), FD_CTEWALK_JOIN_ORIGINS).cast::<JoinOriginsRs>();
+    let origins = fd_ptr(walk.as_ptr(), FD_CTEWALK_JOIN_ORIGINS).cast::<JoinOriginsRs>();
     let Some(origins) = (unsafe { origins.as_ref() }) else { return Ok(false) };
     sift_plan_ir::cte::join_order_driver::run_join_orders_match(&mut JoinPlans(origins), plain, trial, swapped)
 }
 pub(crate) fn union_safe(query: NodeOpt<'_>, walk: NodeOpt<'_>, plain: bool) -> bool {
     let (qr, rels) = unsafe {
         (
-            PgRef::from_raw(ptr_of(query).cast()),
-            sift_pg_base::pg::borrow::PgOidList::from_raw(fd_ptr(ptr_of(walk), FD_CTEWALK_UNION_RAISING_RELS).cast()),
+            PgRef::from_raw(query.as_ptr().cast()),
+            PgOidList::from_raw(fd_ptr(walk.as_ptr(), FD_CTEWALK_UNION_RAISING_RELS).cast()),
         )
     };
     crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe(qr, rels, plain)
 }
 pub(crate) fn tag_inputs(query: NodeOpt<'_>, walk: NodeOpt<'_>) -> Result<(), sift_host::SiftError> {
-    let origins = fd_ptr(ptr_of(walk), FD_CTEWALK_JOIN_ORIGINS);
+    let origins = fd_ptr(walk.as_ptr(), FD_CTEWALK_JOIN_ORIGINS);
     // SAFETY: `origins` is null or a live PG node.
     sift_cte_tag_join_inputs(query, unsafe { PgRef::from_raw(origins) })
 }
 pub(crate) fn reader_context<'a>(parent: CxOpt<'a>, name: &'static CStr) -> Result<CxOpt<'a>, sift_host::SiftError> {
-    let cx = pg::create_context(ptr_of(parent).cast(), name.as_ptr().cast_mut().cast())?.cast();
+    let cx = pg::create_context(parent.as_ptr().cast(), name.as_ptr().cast_mut().cast())?.cast();
     // SAFETY: `cx` is a newly created live PostgreSQL memory context.
     Ok(unsafe { PgRef::from_raw(cx) })
 }
 pub(crate) fn prepare_filters(query: NodeOpt<'_>, walk: NodeOpt<'_>) -> Result<(), sift_host::SiftError> {
-    let walk = ptr_of(walk);
+    let walk = walk.as_ptr();
     let km = crate::plan::cte::exports::prepare_filters_impl(query, true)?;
     fd_set_ptr(walk, FD_CTEWALK_KEEP_MATERIALIZED, km);
     let (collapsed, raising_rels, exact) = crate::plan::rewrites::union_collapse::union_cte_collapse(query)?;
@@ -145,7 +144,7 @@ pub(crate) fn values_relation(
     vl: NodeOpt<'_>,
     index: i64,
 ) -> Result<(), sift_host::SiftError> {
-    let (copy, rt, vl) = (ptr_of(copy), ptr_of(rt), ptr_of(vl));
+    let (copy, rt, vl) = (copy.as_ptr(), rt.as_ptr(), vl.as_ptr());
     let vr = pg::make_or_copy(2, ptr::null_mut())?;
     fd_set(vr, FD_RANGETBLENTRY_RTEKIND, 5);
     fd_set_ptr(vr, FD_RANGETBLENTRY_VALUES_LISTS, vl);
@@ -174,14 +173,14 @@ pub(crate) fn copy_values<'a>(
     ap.set_p_slice(
         0,
         &[
-            ptr_of(pp.parse),
+            pp.parse.as_ptr(),
             pp.query_string.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
-            ptr_of(pp.bound_params),
-            ptr_of(alt_snap),
-            ptr_of(plan_cx).cast(),
-            ptr_of(caller_cx).cast(),
-            ptr_of(plain),
-            ptr_of(rewritten).cast(),
+            pp.bound_params.as_ptr(),
+            alt_snap.as_ptr(),
+            plan_cx.as_ptr().cast(),
+            caller_cx.as_ptr().cast(),
+            plain.as_ptr(),
+            rewritten.as_ptr().cast(),
         ],
     );
     ap.kind = pp.cursor_options as i64;
@@ -196,8 +195,8 @@ pub(crate) fn local_walk<'a>(
 ) -> Result<NodeOpt<'a>, sift_host::SiftError> {
     let lw = pg::alloc_zero(struct_size(SZ_CTEWALK))?;
     let km = crate::plan::cte::exports::prepare_filters_impl(query, true)?;
-    fd_set_ptr(lw, FD_CTEWALK_MEMO, ptr_of(walk));
-    fd_set_ptr(lw, FD_CTEWALK_JOIN_ORIGINS, ptr_of(filters));
+    fd_set_ptr(lw, FD_CTEWALK_MEMO, walk.as_ptr());
+    fd_set_ptr(lw, FD_CTEWALK_JOIN_ORIGINS, filters.as_ptr());
     fd_set(lw, FD_CTEWALK_SHARE_LATERAL, 1);
     fd_set_ptr(lw, FD_CTEWALK_KEEP_MATERIALIZED, km);
     // SAFETY: `lw` is a newly allocated `CteWalk`.
@@ -205,14 +204,14 @@ pub(crate) fn local_walk<'a>(
 }
 pub(crate) fn store_cost(query: NodeOpt<'_>, walk: NodeOpt<'_>) -> Result<f64, sift_host::SiftError> {
     // SAFETY: `FD_CTEWALK_SHARED_LATERAL_NAMES` is a live string list on `walk`.
-    let names = unsafe { PgListRef::from_raw(fd_ptr(ptr_of(walk), FD_CTEWALK_SHARED_LATERAL_NAMES).cast()) };
+    let names = unsafe { PgListRef::from_raw(fd_ptr(walk.as_ptr(), FD_CTEWALK_SHARED_LATERAL_NAMES).cast()) };
     sift_cte_tuplestore_cost(query, names)
 }
 pub(crate) fn union_budget(query: NodeOpt<'_>) -> Result<(bool, i32), sift_host::SiftError> {
     let mut ma: c_int = 0;
     let allowed = crate::plan::host::invoke::bool_ptr_ptr(
         sift_agg_union_buckets_rewrite as *mut PgNode,
-        ptr_of(query),
+        query.as_ptr(),
         (&raw mut ma).cast(),
     )? != 0;
     Ok((allowed, ma))
@@ -223,7 +222,7 @@ pub(crate) fn prepare_proof(
     wk: NodeOpt<'_>,
     mark_dimensions: bool,
 ) -> Result<bool, sift_host::SiftError> {
-    let (ow_p, cte_p, wk_p) = (ptr_of(ow), ptr_of(cte), ptr_of(wk));
+    let (ow_p, cte_p, wk_p) = (ow.as_ptr(), cte.as_ptr(), wk.as_ptr());
     let ap = crate::plan::host::operations::ApPlanHooks {
         query: ow_p.cast(),
         sql: cte_p.cast(),
@@ -262,7 +261,7 @@ pub(crate) fn prepare_proof(
     Ok(true)
 }
 pub(crate) fn end_proof(owner: NodeOpt<'_>, w: NodeOpt<'_>, scope_only: bool) -> Result<(), sift_host::SiftError> {
-    let w = ptr_of(w);
+    let w = w.as_ptr();
     let pcx = fd_ptr(w, FD_CTEWALK_PROOF_CX);
     let mm = fd_ptr(w, FD_CTEWALK_MEMO);
     let km = fd_ptr(w, FD_CTEWALK_KEEP_MATERIALIZED);
@@ -304,7 +303,7 @@ pub(crate) fn end_proof(owner: NodeOpt<'_>, w: NodeOpt<'_>, scope_only: bool) ->
 }
 pub(crate) fn new_walk<'a>(walk: NodeOpt<'a>) -> Result<NodeOpt<'a>, sift_host::SiftError> {
     let aw = pg::alloc_zero(struct_size(SZ_CTEWALK))?;
-    fd_set_ptr(aw, FD_CTEWALK_MEMO, fd_ptr(ptr_of(walk), FD_CTEWALK_MEMO));
+    fd_set_ptr(aw, FD_CTEWALK_MEMO, fd_ptr(walk.as_ptr(), FD_CTEWALK_MEMO));
     // SAFETY: `aw` is a newly allocated `CteWalk`.
     Ok(unsafe { PgRef::from_raw(aw) })
 }
@@ -313,7 +312,7 @@ pub fn plan_readers<'a>(
     query: NodeOpt<'a>,
     walk: NodeOpt<'a>,
 ) -> Result<NodeOpt<'a>, SiftError> {
-    let (query_p, walk_p) = (ptr_of(query), ptr_of(walk));
+    let (query_p, walk_p) = (query.as_ptr(), walk.as_ptr());
     if fd_get(walk_p, FD_CTEWALK_FULL_JOIN_ORDER_NEEDED) != 0 {
         sift_plan_ir::cte::join_pin_driver::run_tag_join_inputs(
             &mut crate::plan::bridge::pg_ast::PgCteHost,

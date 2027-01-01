@@ -190,7 +190,7 @@ unsafe fn finish_lazy_shared_bind(
         let qn = (*lz_spec).qual_nodes;
         let qst = star_lazy::lazy_slot_state(lz)?[3];
         let _ = star_lazy::set_starlazy_spec_qual_nodes_fields(
-            lz.as_ptr(),
+            lz,
             qn.cast(),
             qst,
             chosen,
@@ -312,7 +312,7 @@ pub fn lazy_trace_var_att(
     var_expr: NodeOpt<'_>,
     srel: u32,
 ) -> Result<Option<(*mut PgNode, i16)>, SiftError> {
-    let v = star_lazy::star_lazy_resolve_ios_var(cur.as_ptr(), var_expr.as_ptr())?.cast::<PgNode>();
+    let v = star_lazy::star_lazy_resolve_ios_var(cur, var_expr.as_ptr())?.cast::<PgNode>();
     if v.is_null() {
         return Ok(None);
     }

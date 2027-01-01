@@ -254,15 +254,21 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
         211 => run_hybrid_plan(r, true)?,
         212 => {
             r.out[0] = u64_p(build_scan_plan(
-                crate::pg::node_ptr(r.subject),
+                unsafe { PgRef::from_raw(crate::pg::node_ptr(r.subject)) },
                 crate::pg::node_ptr(r.input),
-                crate::pg::node_ptr(r.context),
+                unsafe { PgRef::from_raw(crate::pg::node_ptr(r.context)) },
                 crate::pg::node_ptr(r.target),
                 crate::pg::u64_ptr::<PgList>(r.data),
             )?)
         }
         213 => {
-            r.out[0] = u64_p(build_agg_plan(crate::pg::node_ptr(r.subject), crate::pg::node_ptr(r.input), r.context)?)
+            r.out[0] = u64_p(unsafe {
+                build_agg_plan(
+                    PgRef::from_raw(crate::pg::node_ptr(r.subject)),
+                    PgRef::from_raw(crate::pg::node_ptr(r.input)),
+                    r.context,
+                )
+            }?)
         }
         214 => {
             let (parse, bound_params) = (r.subject, r.input);

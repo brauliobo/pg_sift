@@ -111,7 +111,7 @@ fn pt_ext_dispatch(
         match op {
             700 => {
                 let relid = read::relopt_relid(b) & 0xFFFF;
-                let app = nodes::append_rel(a, relid);
+                let app = nodes::append_rel(PgRef::from_raw(a), relid);
                 let a0 = nodes::append_relation(app);
                 out[0] = a0[2];
                 out[1] = a0[0];
@@ -178,7 +178,7 @@ fn pt_ext_dispatch(
                             let lrelid = lr0 & 0xFFFF;
                             let prel = read::relopt_relid(b) & 0xFFFF;
                             let rte = catalog::planner_rte(lrelid, a)?;
-                            let app = nodes::append_rel(a, lrelid);
+                            let app = nodes::append_rel(PgRef::from_raw(a), lrelid);
                             let app_par = nodes::append_relation(app)[0];
                             let r0 = nodes::rte(PgRef::from_raw(rte.cast()))[0];
                             let rk = ((r0 >> 8) & 0xFF) as u8;

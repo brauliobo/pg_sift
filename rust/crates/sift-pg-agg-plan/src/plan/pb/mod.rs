@@ -1,4 +1,5 @@
 use crate::pg::NodeOpt;
+pub(crate) use crate::pg::opt_abi;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 pub use sift_plan_ir::pb_consts::*;
@@ -82,11 +83,9 @@ pub fn pg_pfree<T>(p: *mut T) -> Result<(), SiftError> {
     Ok(())
 }
 pub use sift_pg_base::guard::opt_cstr as cstr_opt;
-struct PlannerWalkContext<'a> {
-    f: &'a mut dyn FnMut(*mut sift_abi::PgNode) -> Result<bool, SiftError>,
-}
-struct MutCtx<'a> {
-    f: &'a mut dyn FnMut(*mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError>,
+type Expr<'a> = Option<PgRef<'a, sys::Node>>;
+struct PlannerCallback<'f, 'a, R> {
+    visit: &'f mut dyn FnMut(Expr<'a>) -> Result<R, SiftError>,
 }
 fn walk_query_tree(
     node: *mut sift_abi::PgNode,
@@ -109,52 +108,36 @@ fn walk_query_tree(
     }
     walk_expr(node, false, &mut |child| step(child, flags, visit))
 }
-pub fn pg_expr_walk(
-    node: *mut sift_abi::PgNode,
-    f: &mut dyn FnMut(*mut sift_abi::PgNode) -> Result<bool, SiftError>,
+fn pg_expr_walk<'a>(
+    node: Expr<'a>,
+    visit: &mut dyn FnMut(Expr<'a>) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
-    if let Some(hit) = crate::plan::host::client::try_visit_expr_children(node, false, |c| f(c))? {
+    let raw = node.as_ptr().cast();
+    if let Some(hit) = crate::plan::host::client::try_visit_expr_children(raw, false, |child| {
+        visit(unsafe { PgRef::from_raw(child.cast()) })
+    })? {
         return Ok(hit);
     }
-    let mut ctx = PlannerWalkContext { f };
-    Ok(pg::walk_expr(node, run::ap_pb_walk_tramp as *mut sift_abi::PgNode, (&raw mut ctx).cast())? != 0)
+    let mut ctx = PlannerCallback { visit };
+    Ok(pg::walk_expr(raw, run::ap_pb_walk_tramp as *mut sift_abi::PgNode, (&raw mut ctx).cast())? != 0)
 }
-pub fn pg_query_walk(
-    q: *mut sift_abi::PgNode,
+fn pg_query_walk<'a>(
+    q: PgRef<'a, sys::Query>,
     flags: i32,
-    f: &mut dyn FnMut(*mut sift_abi::PgNode) -> Result<bool, SiftError>,
+    visit: &mut dyn FnMut(Expr<'a>) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
-    let mut ctx = PlannerWalkContext { f };
-    Ok(pg::walk_query(q, run::ap_pb_walk_tramp as *mut sift_abi::PgNode, (&raw mut ctx).cast(), flags)? != 0)
+    let mut ctx = PlannerCallback { visit };
+    Ok(pg::walk_query(q.as_ptr().cast(), run::ap_pb_walk_tramp as *mut sift_abi::PgNode, (&raw mut ctx).cast(), flags)?
+        != 0)
 }
-pub fn pg_expr_mut(
-    node: NodeOpt<'_>,
-    f: &mut dyn FnMut(*mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError>,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut ctx = MutCtx { f };
-    pg::mutate_expr(node.as_ptr(), run::ap_pb_mut_tramp as *mut sift_abi::PgNode, (&raw mut ctx).cast())
-}
-pub unsafe fn sift_rs_pb_walk_step(
-    ctx: NodeOpt<'_>,
-    node: NodeOpt<'_>,
-    stop_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let w = unsafe { &mut *ctx.as_ptr().cast::<PlannerWalkContext<'_>>() };
-    let stop = (w.f)(node.as_ptr())?;
-    *stop_out = stop;
-    Ok(())
-}
-pub unsafe fn sift_rs_pb_mut_step(
-    ctx: NodeOpt<'_>,
-    node: NodeOpt<'_>,
-    out: &mut *mut sift_abi::PgNode,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let m = &mut *ctx.as_ptr().cast::<MutCtx<'_>>();
-        let res = (m.f)(node.as_ptr())?;
-        *out = res;
-        Ok(())
-    }
+fn pg_expr_mut<'a>(
+    node: Expr<'a>,
+    visit: &mut dyn FnMut(Expr<'a>) -> Result<Expr<'a>, SiftError>,
+) -> Result<Expr<'a>, SiftError> {
+    let mut ctx = PlannerCallback { visit };
+    let out =
+        pg::mutate_expr(node.as_ptr().cast(), run::ap_pb_mut_tramp as *mut sift_abi::PgNode, (&raw mut ctx).cast())?;
+    Ok(unsafe { PgRef::from_raw(out.cast()) })
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_agg_plan_plan_pb: sift_pg_base::FnTable<8> = sift_pg_base::FnTable([
@@ -214,24 +197,15 @@ pub fn pg_check_interrupts() -> Result<(), SiftError> {
 #[inline]
 pub(crate) fn switch_cx(cx: Option<PgRef<'_, HostMemCtx>>) -> sift_pg_base::pg::PgMcxtGuard {
     // SAFETY: `cx` is null or a live PostgreSQL memory context.
-    unsafe { sift_pg_base::pg::PgMcxtGuard::switch(opt_ptr(cx)) }
+    unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) }
 }
 #[inline]
 pub(crate) fn bms_members<'a>(bms: *const PgBitmapset) -> sift_pg_base::pg::ast::PgBmsIter<'a> {
     // SAFETY: `bms` is null or a live PostgreSQL `Bitmapset`.
     unsafe { bms_iter(bms.cast()) }
 }
-#[inline]
-pub(crate) fn opt_ptr<T>(r: Option<PgRef<'_, T>>) -> *mut T {
-    r.map_or(ptr::null_mut(), PgRef::as_ptr)
-}
-#[inline]
-pub(crate) fn opt_abi<'a, T>(r: Option<PgRef<'a, T>>) -> NodeOpt<'a> {
-    // SAFETY: `r` is null or a live PostgreSQL/planner object; `PgNode` is an opaque node handle.
-    r.and_then(|r| unsafe { PgRef::from_raw(r.as_ptr().cast()) })
-}
 pub(crate) fn pg_copy_ref<'a, T>(node: Option<PgRef<'a, T>>) -> Result<Option<PgRef<'a, T>>, SiftError> {
-    let copied = pg_copy_object(opt_ptr(node).cast())?;
+    let copied = pg_copy_object(node.as_ptr().cast())?;
     // SAFETY: `pg_copy_object` returns null or a live copy of the same node type `T`.
     Ok(unsafe { PgRef::from_raw(copied.cast()) })
 }
@@ -239,40 +213,9 @@ pub(crate) fn pg_lappend_ref<'a>(
     list: PgListRef<'a, sys::Node>,
     item: Option<PgRef<'a, sys::Node>>,
 ) -> Result<PgListRef<'a, sys::Node>, SiftError> {
-    let next = pg_lappend(list.as_ptr().cast(), opt_ptr(item).cast())?;
+    let next = pg_lappend(list.as_ptr().cast(), item.as_ptr().cast())?;
     // SAFETY: `pg_lappend` returns NIL or a live PG `List`.
     Ok(unsafe { PgListRef::from_raw(next.cast()) })
-}
-pub(crate) fn pg_expr_walk_ref<'a>(
-    node: Option<PgRef<'a, sys::Node>>,
-    f: &mut dyn FnMut(Option<PgRef<'a, sys::Node>>) -> Result<bool, SiftError>,
-) -> Result<bool, SiftError> {
-    pg_expr_walk(opt_ptr(node).cast(), &mut |child| {
-        // SAFETY: `child` is null or a live PG node passed by `pg_expr_walk`.
-        f(unsafe { PgRef::from_raw(child.cast()) })
-    })
-}
-pub(crate) fn pg_expr_mut_ref<'a>(
-    node: Option<PgRef<'a, sys::Node>>,
-    f: &mut dyn FnMut(Option<PgRef<'a, sys::Node>>) -> Result<Option<PgRef<'a, sys::Node>>, SiftError>,
-) -> Result<Option<PgRef<'a, sys::Node>>, SiftError> {
-    // SAFETY: `child` and `out` are null or live PG nodes passed through `pg_expr_mut`.
-    unsafe {
-        let out = pg_expr_mut(PgRef::from_raw(opt_ptr(node).cast()), &mut |child| {
-            Ok(opt_ptr(f(PgRef::from_raw(child.cast()))?).cast())
-        })?;
-        Ok(PgRef::from_raw(out.cast()))
-    }
-}
-pub(crate) fn pg_query_walk_ref<'a>(
-    q: PgRef<'a, sys::Query>,
-    flags: i32,
-    f: &mut dyn FnMut(Option<PgRef<'a, sys::Node>>) -> Result<bool, SiftError>,
-) -> Result<bool, SiftError> {
-    pg_query_walk(q.as_ptr().cast(), flags, &mut |child| {
-        // SAFETY: `child` is null or a live PG node passed by `pg_query_walk`.
-        f(unsafe { PgRef::from_raw(child.cast()) })
-    })
 }
 use crate::plan::consts::{
     F_FLOAT8_FLOAT4, F_FLOAT8_INT2, F_FLOAT8_INT4, F_FLOAT8_INT8, F_INT4_INT2, F_INT8_INT2, F_INT8_INT4,

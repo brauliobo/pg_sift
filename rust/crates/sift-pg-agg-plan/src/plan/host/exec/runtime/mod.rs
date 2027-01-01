@@ -38,7 +38,6 @@ use crate::plan::host::externs::{
 use crate::plan::node::datum::vec_datum_res;
 use crate::plan::node::direct::tuplestore_gettupleslot;
 use crate::plan::node::misc::sift_agg_exec_begin;
-use crate::plan::pb::exports::join::sift_agg_json_exception_read;
 use crate::plan::qual::exports::sift_agg_qual_scankeys;
 use crate::plan::s1::exports::{
     sift_agg_clause_bind, sift_agg_clause_make_params, sift_agg_pgexpr_derive, sift_agg_pgexpr_eval,
@@ -51,6 +50,7 @@ use sift_pg_agg_abi::externs::{
     fmgr_info, index_endscan, table_slot_create, tuplesort_begin_heap, tuplesort_end, tuplesort_gettupleslot,
     tuplesort_performsort, tuplesort_puttupleslot, tuplestore_end,
 };
+use sift_pg_base::pg::{McxtOps, McxtRef};
 unsafe extern "C" {
     fn sift_agg_pipe_gated(p: *mut c_void, gt: *const c_void, cb: *mut c_void, arg: *mut c_void);
     fn ExecPrepareQual(qs: *mut c_void, es: *mut c_void) -> *mut c_void;
@@ -165,21 +165,13 @@ pub(crate) fn record_function(a: &mut requests::RecordFunction) -> Result<(), Si
                     *doc.cast::<u8>().add(2),
                     *doc.cast::<u8>().add(3),
                 ]) >> 2;
-                let mut val = [0u64; 3]; // SiftAggJsonValue: { text: *const, tlen: u32, value: u64 } -> value at [2]
-                let vt = fd_get(f, FD_SIFTAGGRECFN_VTYPE);
-                let ex = pg_try_call(|| {
-                    (sift_agg_json_exception_read(
-                        (vt) as u32,
-                        true,
-                        doc.cast(),
-                        (u64::from(vsz)) as u32,
-                        (a.arg1).cast(),
-                        val.as_mut_ptr().cast(),
-                    )) as u64
-                })?;
+                let payload = sift_pg_base::guard::opt_slice(doc.cast::<u8>(), vsz as usize);
+                let ty = fd_get(f, FD_SIFTAGGRECFN_VTYPE) as u32;
+                let (status, value) =
+                    McxtRef::from_raw(a.arg1.cast()).switch(|| super::bridge::extract_json(payload, ty, true))?;
                 *a = requests::RecordFunction::default();
-                a.u32s[0] = ex as u32;
-                a.u64s[0] = val[2];
+                a.u32s[0] = status;
+                a.u64s[0] = value.value;
             }
             5 => {
                 let sr = fd_ptr(f, FD_SIFTAGGRECFN_RSINFO_SETRESULT);

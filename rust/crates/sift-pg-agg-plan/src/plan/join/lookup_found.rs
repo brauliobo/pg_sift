@@ -180,7 +180,7 @@ pub fn sift_agg_found_apply(found: &CSiftAggFound, fv: &CSiftVec, kv: &CSiftVec,
     }
 }
 fn columns_of(quals: PgRef<'_, sift_pg_sys::pg::Node>) -> Result<u64, SiftError> {
-    let vars = join_host::complex::varattnos(quals.as_ptr().cast())?;
+    let vars = join_host::complex::varattnos(crate::pg::opt_abi(Some(quals)))?;
     let mut cols = 0u64;
     for a in bms_members(vars)? {
         cols = bms_add(cols, a as i32 + FIRST_LOW_INVALID_ATTNO - 1)?;
@@ -431,8 +431,11 @@ fn found_shape(x: &CSiftAggExt, d: usize) -> bool {
 }
 pub fn sift_agg_found_serves(sp: &CSiftAggSpec, f: &CSiftAggFoundFact) -> Result<bool, SiftError> {
     unsafe {
-        let has_conn =
-            if f.ops.is_null() { false } else { join_host::complex::tail::storeops_conn(f.ops as *mut PgNode)? != 0 };
+        let has_conn = if f.ops.is_null() {
+            false
+        } else {
+            join_host::complex::tail::storeops_conn(PgRef::from_raw(f.ops as *mut PgNode))? != 0
+        };
         let (unnest, has_resid) = {
             let x = &*sp.ext;
             (x.unnest, !x.resid.is_null())
@@ -449,7 +452,7 @@ pub fn sift_agg_found_planned(
     child: PgRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<bool, SiftError> {
     let di = d as usize;
-    if join_host::complex::tail::storeops_conn(ops.as_ptr().cast())? == 0 || !found_shape(ext, di) {
+    if join_host::complex::tail::storeops_conn(crate::pg::opt_abi(Some(ops)))? == 0 || !found_shape(ext, di) {
         return Ok(false);
     }
     let xd = &ext.dim[di];
@@ -471,7 +474,7 @@ pub fn sift_agg_found_planned(
         join_host::complex::tail::planner_entry(unsafe { PgRef::from_raw(root.as_ptr().cast()) }, child_relid)
             .map_or(0, |r| u64::from(r.relid()));
     let conn = join_host::complex::tail::dimension_cache_open(
-        ops.as_ptr().cast(),
+        crate::pg::opt_abi(Some(ops)),
         heap,
         index,
         i64::from(xd.fatt[0]) as u64,
@@ -517,7 +520,7 @@ pub fn sift_agg_found_open(
         }
         let parent_oid = join_host::structs::tail::relation_info(parent)?[0];
         let cr = join_host::complex::tail::dimension_cache_open(
-            f_in.ops as *mut PgNode,
+            PgRef::from_raw(f_in.ops as *mut PgNode),
             f_in.heap.cast(),
             f_in.index.cast(),
             i64::from(xd.fatt[0]) as u64,

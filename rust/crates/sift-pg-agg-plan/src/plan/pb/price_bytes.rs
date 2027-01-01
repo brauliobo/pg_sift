@@ -67,7 +67,7 @@ fn heap_leaf(ix: PlanIndexOpt<'_>, attno: i32) -> Result<i32, SiftError> {
     if ix.is_none() {
         return Ok(-1);
     }
-    let ca = backend::sift_range::index_column(ix.as_ptr(), attno as i64, 0)?;
+    let ca = backend::sift_range::index_column(ix, attno as i64, 0)?;
     if ca.column >= 0 { card_leaf_rs(ix.as_ptr(), ca.column as i32) } else { Ok(-1) }
 }
 fn leaf_stat_bytes(view: Option<CardStatsView<'_>>, leaf: i32, stored: bool, unsized_b: f64) -> f64 {
@@ -93,7 +93,7 @@ fn one_col_bytes(
     let icol = if index_cols {
         col - 1
     } else if ix.is_some() {
-        let ca = backend::sift_range::index_column(ix.as_ptr(), col as i64, 0)?;
+        let ca = backend::sift_range::index_column(ix, col as i64, 0)?;
         ca.column as i32
     } else {
         -1
@@ -187,7 +187,7 @@ fn image_ops(
     let mut ops = 0.0;
     for a in cols {
         let ia = backend::sift_range::index_paths::column_estimate(
-            unsafe { PgRef::from_raw(root.as_ptr().cast()) },
+            crate::pg::opt_abi(root),
             rel,
             ix,
             (a as i32 + FIRST_LOW_INVALID_HEAP_ATT) as i64,
@@ -272,12 +272,12 @@ pub(super) fn in_lists_cost(
     let gc = query::guc_costs();
     Ok(ops * gc.operator_cost)
 }
-fn match_walk(node: *mut PgNode, ops: &mut f64) -> Result<bool, SiftError> {
-    if node.is_null() {
+fn match_walk(node: super::Expr<'_>, ops: &mut f64) -> Result<bool, SiftError> {
+    if node.is_none() {
         return Ok(false);
     }
-    if node_tag(node.cast_const().cast()) == TAG_OPEXPR {
-        let oi = query::tail::op_func_info(node.cast());
+    if node_tag(node.as_ptr().cast()) == TAG_OPEXPR {
+        let oi = query::tail::op_func_info(node.as_ptr().cast());
         let rest = pg::operator_info(oi.op_or_result_type)?.restriction;
         if rest == F_ARRAYCONTSEL {
             *ops += SIFT_PG_ARRAY_MATCH_OPS;
@@ -295,7 +295,7 @@ fn match_walk(node: *mut PgNode, ops: &mut f64) -> Result<bool, SiftError> {
             *ops += SIFT_PG_PATTERN_OPS;
         }
     }
-    pg_expr_walk(node.cast(), &mut |child| match_walk(child.cast(), ops))
+    pg_expr_walk(node, &mut |child| match_walk(child, ops))
 }
 fn pg_qual_rows_cost(
     root: PlanRootOpt<'_>,
@@ -315,7 +315,7 @@ fn pg_qual_rows_cost(
         let own = pg_copy_object(own_src.cast())?;
         let ex = backend::run::remap_columns(own.cast(), cols, relid as u64)?;
         cols = ex.cast();
-        let _ = match_walk(own.cast(), &mut ops)?;
+        let _ = match_walk(unsafe { PgRef::from_raw(own.cast()) }, &mut ops)?;
         pg = pg_lappend(pg, own)?;
     }
     for a in crate::plan::pb::bms_members((cols).cast()) {
@@ -361,7 +361,17 @@ fn scan_bytes_init<'a>(
         .map_or(SIFT_WORD_BYTES, |sv| ((sv.get().total_bytes as f64) / (ix_ncols * table_rows)).min(SIFT_WORD_BYTES));
     let pages = ix_pages.max(1.0);
     let surv = ri.rows.max(1.0).min(table_rows);
-    let fp = f_prune(root, rel, ix, view, granules, lead, unsafe { PgListRef::from_raw(rli.restrictions.cast()) })?;
+    let fp = unsafe {
+        f_prune(
+            PgRef::from_raw(root),
+            rel,
+            PgRef::from_raw(ix),
+            view,
+            granules,
+            lead,
+            PgListRef::from_raw(rli.restrictions.cast()),
+        )
+    }?;
     Ok(ScanBytes { view, table_rows, granules, pages, f_prune: fp, surv, io_col_row })
 }
 fn fill_scan_price_inputs(
@@ -470,7 +480,7 @@ pub(super) fn agg_price_rs(
     b.f_prune = b.f_prune.min(range_share.min(join_range_share));
     let range_prune = b.f_prune;
     let mut open_prune = b.f_prune;
-    let keep = card_undecided_rs(root.as_ptr(), rel.as_ptr(), ix.as_ptr(), b.view)?;
+    let keep = card_undecided_rs(root, rel.as_ptr(), ix, b.view)?;
     let ri = query::rel_info(rel.as_ptr().cast());
     let rli = query::rel_lists(rel.as_ptr().cast());
     if nparts > 0 {
@@ -599,9 +609,11 @@ pub(crate) fn scan_price_rs(
     let (filter, measure, read, pg_vquals) = (sa.filter, sa.measure, sa.combined, sa.clauses);
     let lead = lead_heap_att_rs(ix)?;
     let b = scan_bytes_init(root, rel, ix, lead)?;
+    let (root, ix) = unsafe { (PgRef::from_raw(root), PgRef::from_raw(ix)) };
     let keep = card_undecided_rs(root, rel, ix, b.view)?;
-    let (filter_s, read_s, measure_s, pg_vquals_l, rest_l) = unsafe {
+    let (rel, filter_s, read_s, measure_s, pg_vquals_l, rest_l) = unsafe {
         (
+            PgRef::from_raw(rel),
             PgSet::from_raw(filter.cast()),
             PgSet::from_raw(read.cast()),
             PgSet::from_raw(measure.cast()),
@@ -610,9 +622,9 @@ pub(crate) fn scan_price_rs(
         )
     };
     let inp = fill_scan_price_inputs(
-        unsafe { PgRef::from_raw(root) },
-        unsafe { PgRef::from_raw(rel) },
-        unsafe { PgRef::from_raw(ix) },
+        root,
+        rel,
+        ix,
         &b,
         filter_s,
         PgSet::EMPTY,

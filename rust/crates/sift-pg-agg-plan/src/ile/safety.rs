@@ -393,10 +393,10 @@ fn virtual_walk<'a>(planner: *mut HostPlannerInfo) -> RaiseWalk<'a> {
 /// The columns of `node` are those of a relation that the planner made for the query.
 pub(crate) fn planned_virtual_expr_may_raise_after_impl(
     planner: *mut HostPlannerInfo,
-    node: *mut PgNode,
+    node: NodeOpt<'_>,
     quals: *mut PgNode,
 ) -> Found {
-    RaiseWalk { quals: expr(quals), base_queries: 1, ..virtual_walk(planner) }.answer(expr(node))
+    RaiseWalk { quals: expr(quals), base_queries: 1, ..virtual_walk(planner) }.answer(expr(node.as_ptr()))
 }
 pub(crate) fn planned_virtual_opt_impl(
     planner: *mut HostPlannerInfo,

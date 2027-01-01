@@ -80,16 +80,7 @@ fn to_comb_mut(
 }
 fn collect_plain_arms(s: PgPtr) -> Result<(bool, u64), SiftError> {
     let mut refs = ptr::null_mut::<PgNode>();
-    if !collect_union_arms_impl(
-        s.node(),
-        read::query_set_operations(s.node()).cast(),
-        true,
-        true,
-        0,
-        ptr::null_mut(),
-        ptr::null_mut(),
-        &mut refs,
-    )? {
+    if !collect_union_arms_impl(s.node(), read::query_set_operations(s.node()).cast(), true, 0, &mut refs)? {
         return Ok((false, 0));
     }
     let rt = read::query_rtable(s.node()).cast::<c_void>();

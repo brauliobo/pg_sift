@@ -136,7 +136,7 @@ pub unsafe fn filter_dims_f2(
         Ok(sift_rs_un_filter_dims_f2(x_ptr, fb.as_ptr(), kb.as_ptr(), ldim_out, kdim_out))
     }
 }
-fn safe_subplan_walk(n: *const PgNode, own_params: *mut PgNode, bad: &mut bool) -> Result<bool, SiftError> {
+fn safe_subplan_walk(n: *const PgNode, own_params: NodeOpt<'_>, bad: &mut bool) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
@@ -158,14 +158,14 @@ fn safe_subplan_walk(n: *const PgNode, own_params: *mut PgNode, bad: &mut bool) 
             return Ok(true);
         }
         let next_params = list_concat_copy(own_params, ni.ptrs[4].cast_const().cast())?;
-        let r = safe_subplan_walk(ni.ptrs[0].cast(), next_params, bad);
+        let r = safe_subplan_walk(ni.ptrs[0].cast(), unsafe { PgRef::from_raw(next_params) }, bad);
         let _ = list_free(next_params.cast());
         r?;
         return Ok(*bad);
     }
     if ni.tag == TAG_PARAM {
         if ni.i32s[0] != crate::plan::abi::unnest::PARAM_EXTERN
-            && !(ni.i32s[0] == PARAM_EXEC && list_member_int(own_params.cast(), ni.i32s[1])?)
+            && !(ni.i32s[0] == PARAM_EXEC && list_member_int(own_params, ni.i32s[1])?)
         {
             *bad = true;
             return Ok(true);
@@ -208,7 +208,7 @@ pub fn cells_pgexpr_ok_inner(e: NodeOpt<'_>) -> Result<bool, SiftError> {
         return Ok(!agg_node_may_raise(e.as_ptr().cast())?);
     }
     let mut bad = false;
-    let _ = safe_subplan_walk(e.as_ptr().cast(), ptr::null_mut(), &mut bad)?;
+    let _ = safe_subplan_walk(e.as_ptr().cast(), None, &mut bad)?;
     if bad {
         return Ok(false);
     }

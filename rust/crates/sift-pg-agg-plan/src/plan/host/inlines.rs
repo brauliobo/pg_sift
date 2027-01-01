@@ -1,7 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::hooks;
-use crate::pg::NodeOpt;
-use crate::pg::{PlanRelOpt, PlanRootOpt};
+use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::bridge::support;
 use crate::plan::host::client::{fd_addr, fd_batch, fd_get, fd_set, list_length, read, struct_size};
 use crate::plan::host::client::{fd_ptr, fd_set_ptr};
@@ -82,7 +81,7 @@ pub fn sift_table_beginscan(
     hp: *mut sift_abi::PgNode,
     snap: *mut sift_abi::HostSnap,
     nkeys: i64,
-    keys: *mut sift_abi::PgNode,
+    keys: NodeOpt<'_>,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe extern "C" {
         fn sift_ap_table_beginscan(
@@ -96,7 +95,13 @@ pub fn sift_table_beginscan(
     }
     let mut out = Default::default();
     unsafe {
-        sift_pg_base::host_result!(sift_ap_table_beginscan(hp.cast(), snap, nkeys as _, keys.cast(), &raw mut out))
+        sift_pg_base::host_result!(sift_ap_table_beginscan(
+            hp.cast(),
+            snap,
+            nkeys as _,
+            keys.as_ptr().cast(),
+            &raw mut out
+        ))
     }?;
     Ok(out.cast())
 }

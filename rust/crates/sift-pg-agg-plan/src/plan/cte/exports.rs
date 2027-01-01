@@ -23,10 +23,9 @@ use crate::plan::cte::scan::{plan_has_repeated_lateral_work_rs, tuplestore_cost_
 use crate::plan::cte::tree::{child_cols_read, planner_replaces};
 use crate::plan::pb::exports::planner_entry;
 use core::ffi::{c_char, c_int};
-use core::ptr;
 use sift_abi::{PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg::Node;
 use sift_plan_ir::cte::fold_driver::run_fold_consts;
 use sift_plan_ir::cte::hoist_driver::{
@@ -45,12 +44,8 @@ use sift_plan_ir::gsets_driver::{run_plain_grouping_sets, run_prune_grouping_set
 use sift_plan_ir::pg_ast::PgPtr;
 
 #[inline]
-fn opt_ptr(r: NodeOpt<'_>) -> *mut PgNode {
-    r.map_or(ptr::null_mut(), PgRef::as_ptr)
-}
-#[inline]
 pub(super) fn opt_pg(r: NodeOpt<'_>) -> PgPtr {
-    from_ptr(opt_ptr(r))
+    from_ptr(r.as_ptr())
 }
 pub unsafe extern "C" fn sift_agg_adaptive_branch(r: *mut sift_abi::HostPlannerInfo) -> u32 {
     // SAFETY: caller passes null or a live `PlannerInfo`.
@@ -69,7 +64,7 @@ pub fn sift_agg_plan_read_column(
     n: bool,
     o: &mut sift_pg_agg_abi::core_expr_str::CSiftAggCol,
 ) -> Result<bool, SiftError> {
-    plan_read_column_rs(opt_ptr(p), opt_ptr(e), n, o)
+    plan_read_column_rs(p.as_ptr(), e.as_ptr(), n, o)
 }
 pub unsafe extern "C" fn sift_agg_plan_table(p: *mut PgNode, r: u32) -> bool {
     planner_entry(|| plan_table_rs(p, r))
@@ -82,16 +77,16 @@ pub unsafe extern "C" fn sift_agg_drop_unused_laterals(q: *mut PgNode) {
     planner_entry(|| lateral_drop_unused_rs((q) as usize as u64))
 }
 pub fn sift_agg_inline_laterals(q: NodeOpt<'_>) -> Result<bool, SiftError> {
-    lateral_inline_laterals_rs(crate::plan::join::pg::u64_pm(opt_ptr(q)))
+    lateral_inline_laterals_rs(crate::plan::join::pg::u64_pm(q.as_ptr()))
 }
 pub fn sift_agg_inline_mappings(q: NodeOpt<'_>) -> Result<bool, SiftError> {
-    lateral_inline_mappings_rs(crate::plan::join::pg::u64_pm(opt_ptr(q)))
+    lateral_inline_mappings_rs(crate::plan::join::pg::u64_pm(q.as_ptr()))
 }
 pub fn sift_agg_lateral_raising_ok(q: NodeOpt<'_>, rti: u32, r: NodeOpt<'_>) -> Result<bool, SiftError> {
-    lateral_raising_ok_rs(crate::plan::join::pg::u64_pm(opt_ptr(q)), rti, r)
+    lateral_raising_ok_rs(crate::plan::join::pg::u64_pm(q.as_ptr()), rti, r)
 }
 pub fn sift_agg_place_dimension_unnests(q: NodeOpt<'_>) -> Result<bool, SiftError> {
-    lateral_place_dimension_unnests_rs(crate::plan::join::pg::u64_pm(opt_ptr(q)))
+    lateral_place_dimension_unnests_rs(crate::plan::join::pg::u64_pm(q.as_ptr()))
 }
 pub unsafe extern "C" fn sift_agg_plain_grouping_sets(q: *mut PgNode) {
     planner_entry(|| unsafe {
@@ -156,7 +151,7 @@ pub fn sift_cte_plan_has_repeated_lateral_work(
     planner_entry(|| plan_has_repeated_lateral_work_rs(stmt, memo))
 }
 pub fn sift_cte_planner_replaces(n: NodeOpt<'_>) -> Result<bool, SiftError> {
-    planner_replaces(opt_ptr(n))
+    planner_replaces(n.as_ptr())
 }
 pub(crate) fn prepare_filters_impl(q: NodeOpt<'_>, pr: bool) -> Result<*mut PgNode, SiftError> {
     let filters = run_prepare_filters(&mut PgCteHost, opt_pg(q), pr)?;

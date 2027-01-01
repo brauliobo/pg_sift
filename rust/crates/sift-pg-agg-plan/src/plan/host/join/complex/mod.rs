@@ -394,8 +394,8 @@ pub fn equal_image(a: u64) -> Result<u64, SiftError> {
 pub fn window(a: NodeOpt<'_>, b: u64) -> Result<[u64; 4], SiftError> {
     Ok(crate::plan::host::client::bitmap(a.as_ptr().cast()).window(b as i32))
 }
-pub fn varattnos(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::ast_varattnos(a, 1)
+pub fn varattnos(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+    pg::ast_varattnos(a.as_ptr(), 1)
 }
 pub fn walk_expr_children(a: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     pg::walk_expr_children(a.as_ptr())

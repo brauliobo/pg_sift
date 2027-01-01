@@ -302,7 +302,7 @@ impl requests::Datum {
                 let a = pg::text_datum(r.arg0)?;
                 r.u64s[0] = a;
             }
-            2 => r.arg0 = pg::text_cstring(r.u64s[0])?,
+            2 => r.arg0 = pg::text_to_cstring(r.u64s[0])?.cast(),
             3 => {
                 let a = pg::text_with_len(r.arg0, i64::from(r.i32s[1]))?;
                 r.arg0 = a;

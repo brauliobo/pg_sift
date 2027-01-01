@@ -25,7 +25,7 @@ use sift_cost::{
     plan_no_costlier_plain,
 };
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_plan_ir::PathCost;
 fn rel_class_info(relid: u32) -> Result<Option<(u32, f64, f64, u32)>, SiftError> {
     if relid == 0 {
@@ -52,7 +52,7 @@ fn plan_under_wrappers(mut p: *const PgNode) -> *const PgNode {
     }
     p
 }
-fn plan_cached_probe_run_cost(stmt: *const PgNode, inner: *const PgNode) -> Result<f64, SiftError> {
+fn plan_cached_probe_run_cost(stmt: NodeOpt<'_>, inner: *const PgNode) -> Result<f64, SiftError> {
     let params = pg_cost_params();
     let scan = plan_under_wrappers(inner);
     if scan.is_null() {
@@ -89,7 +89,7 @@ fn plan_cached_probe_run_cost(stmt: *const PgNode, inner: *const PgNode) -> Resu
     if f1 != 0 {
         return Ok(scan_total + if scan != inner { SIFT_SUBSELECT_RUN_OPS * params.cpu_operator_cost } else { 0.0 });
     }
-    let psi = query::tail::pstmt_info(stmt);
+    let psi = query::tail::pstmt_info(stmt.as_ptr());
     let rtable = psi.rtable;
     if scanrelid == 0 || (scanrelid as i32) > list_len(rtable.cast()) {
         return Ok(-1.0);
@@ -119,12 +119,8 @@ fn plan_cached_probe_run_cost(stmt: *const PgNode, inner: *const PgNode) -> Resu
             && count == index.keys
             && index.flags & 16 != 0;
         if !unique {
-            let (sel, rt) = backend::run::path_properties::plan_qual_sel(
-                stmt.cast_mut(),
-                scan_qual,
-                scanrelid as u64,
-                relid as u64,
-            )?;
+            let (sel, rt) =
+                backend::run::path_properties::plan_qual_sel(stmt, scan_qual, scanrelid as u64, relid as u64)?;
             let mut est = if sel > 0.0 { scan_rows / sel } else { rt };
             if rt > 0.0 {
                 est = est.min(rt);
@@ -144,11 +140,11 @@ fn plan_cached_probe_run_cost(stmt: *const PgNode, inner: *const PgNode) -> Resu
         &params,
     ))
 }
-fn is_lateral_jsonb_unnest(stmt: *const PgNode, fs: *const PgNode) -> bool {
+fn is_lateral_jsonb_unnest(stmt: NodeOpt<'_>, fs: *const PgNode) -> bool {
     let pe = query::tail::plan_extra(fs);
     let (mut funcs, scanrelid) = (pe.children, pe.relid as i32);
     if funcs.is_null() && scanrelid > 0 {
-        let psi = query::tail::pstmt_info(stmt);
+        let psi = query::tail::pstmt_info(stmt.as_ptr());
         let rtable = psi.rtable;
         if scanrelid <= list_len(rtable.cast()) {
             let rti = query::rte_info(list_nth(rtable.cast(), scanrelid - 1));
@@ -294,15 +290,15 @@ fn same_cte_self_join(node: *const PgNode) -> bool {
     }
     cte_id >= 0
 }
-fn plan_cte_scan_est_rows(stmt: *const PgNode, node: *const PgNode) -> f64 {
-    if stmt.is_null() || node.is_null() || node_tag(node) != TAG_CTE_SCAN {
+fn plan_cte_scan_est_rows(stmt: NodeOpt<'_>, node: *const PgNode) -> f64 {
+    if stmt.is_none() || node.is_null() || node_tag(node) != TAG_CTE_SCAN {
         return 0.0;
     }
     let pi = query::tail::plan_info(node);
     let node_rows = pi.rows;
     let pe = query::tail::plan_extra(node);
     let cte_id = pe.cte_plan_id as i32;
-    let psi = query::tail::pstmt_info(stmt);
+    let psi = query::tail::pstmt_info(stmt.as_ptr());
     let subplans = psi.subplans;
     if cte_id <= 0 || cte_id > list_len(subplans.cast()) {
         return node_rows;
@@ -348,7 +344,7 @@ fn plan_cte_scan_est_rows(stmt: *const PgNode, node: *const PgNode) -> f64 {
     est
 }
 fn plan_equiv_walk(
-    stmt: *const PgNode,
+    stmt: NodeOpt<'_>,
     node: *const PgNode,
     unnest_fanout: f64,
 ) -> Result<(f64, f64, f64, bool), SiftError> {
@@ -442,11 +438,11 @@ fn plan_equiv_walk(
     }
     Ok((plan_equiv_cost(node_total, (node_total - (ltot + rtot)).max(0.0), lc + rc, scale), scale, eff, lp || rp))
 }
-pub fn plan_equiv_cost_rs(plain: *const PgNode, rewritten: *const PgNode) -> Result<f64, SiftError> {
-    if plain.is_null() {
+pub fn plan_equiv_cost_rs(plain: NodeOpt<'_>, rewritten: *const PgNode) -> Result<f64, SiftError> {
+    if plain.is_none() {
         return Ok(0.0);
     }
-    let ppsi = query::tail::pstmt_info(plain);
+    let ppsi = query::tail::pstmt_info(plain.as_ptr());
     if ppsi.plan.is_null() {
         return Ok(0.0);
     }
@@ -480,7 +476,7 @@ pub fn plan_no_costlier_plain_rs(
     let (has_equiv, equiv) = if da == db && db == 0 {
         let scratch = pg::create_context(core::ptr::null_mut(), c"sift cost compare".as_ptr().cast())?;
         let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast()) };
-        let res = plan_equiv_cost_rs(plain, rewritten);
+        let res = plan_equiv_cost_rs(unsafe { PgRef::from_raw(plain) }, rewritten);
         drop(_old_mcxt);
         let _ = pg_mcxt_delete(scratch.cast());
         (true, res?)

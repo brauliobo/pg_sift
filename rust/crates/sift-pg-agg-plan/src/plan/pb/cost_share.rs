@@ -163,8 +163,7 @@ pub(super) fn join_key_share_rs(
         return Ok((sa, keys));
     }
     let dri = query::rel_info(dim.as_ptr().cast());
-    let mut keys =
-        dri.rows.max(1.0) * lookup_keys_guess_rs(root.as_ptr(), fact.as_ptr(), fvi.attno as i16, dim.as_ptr())?;
+    let mut keys = dri.rows.max(1.0) * lookup_keys_guess_rs(root, fact, fvi.attno as i16, dim.as_ptr())?;
     let lim = subquery_limit(root, dim);
     if lim >= 0.0 {
         keys = keys.min(lim.max(1.0));
@@ -244,7 +243,7 @@ pub fn stat_int_span_rs(
     v: NodeOpt<'_>,
     require_unique: bool,
 ) -> Result<Option<(i64, i64, f64, bool)>, SiftError> {
-    let stats = pg::variable_range(unsafe { PgRef::from_raw(root.as_ptr().cast()) }, v, u64::from(require_unique))?;
+    let stats = pg::variable_range(crate::pg::opt_abi(root), v, u64::from(require_unique))?;
     if stats.found != 0 {
         Ok(Some((stats.lo, stats.hi, stats.distinct_count, stats.default_estimate != 0)))
     } else {
@@ -270,8 +269,8 @@ pub(super) fn stat_int_span(
     Ok((false, i64::MAX, i64::MIN, stats.distinct_count, stats.default_estimate != 0))
 }
 pub(crate) fn export_lookups_guess(
-    r: *mut PgNode,
-    l: *mut HostRelOptInfo,
+    r: NodeOpt<'_>,
+    l: PlanRelOpt<'_>,
     at: *mut PgNode,
     lk: *mut PgNode,
     n: c_int,
@@ -283,7 +282,7 @@ pub(crate) fn export_lookups_guess(
         let lk_p: *const *mut HostRelOptInfo = lk.cast();
         (crate::guard::opt_slice(at_p, n), crate::guard::opt_slice(lk_p, n))
     };
-    lookups_guess_rs(r.cast(), l, atts, lookups, ir)
+    lookups_guess_rs(unsafe { PgRef::from_raw(r.as_ptr().cast()) }, l, atts, lookups, ir)
 }
 pub(crate) fn export_cte_root(r: *mut PgNode, t: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(cte_root_rs(r.cast(), t).cast())
@@ -293,9 +292,9 @@ pub(crate) fn export_group_spill_cost(s: *mut PgNode, nb: *mut f64, g: f64, r: f
 }
 pub(crate) fn export_lookup_keys_guess(
     r: *mut PgNode,
-    l: *mut HostRelOptInfo,
+    l: PlanRelOpt<'_>,
     lk: *mut HostRelOptInfo,
     a: i16,
 ) -> Result<f64, SiftError> {
-    Ok(lookup_keys_guess_rs(r.cast(), l, a, lk)?)
+    Ok(lookup_keys_guess_rs(unsafe { PgRef::from_raw(r.cast()) }, l, a, lk)?)
 }

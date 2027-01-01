@@ -314,11 +314,11 @@ pub fn append_json_scan_key(
     a0: *mut PgNode,
     a1: u64,
     a2: u64,
-    a3: *mut PgNode,
+    a3: NodeOpt<'_>,
     a4: *mut PgNode,
 ) -> Result<(), SiftError> {
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
-    pack!(ap, p = [a0, a3, a4].map(|p| p.cast::<c_void>()), u[1] = [a1, a2]);
+    pack!(ap, p = [a0, a3.as_ptr(), a4].map(|p| p.cast::<c_void>()), u[1] = [a1, a2]);
     let _ = op_d(9, ap)?;
     Ok(())
 }
@@ -374,7 +374,7 @@ pub fn text_cstring(a0: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
                         }
                     }
                 }
-                let ap = pg::text_cstring(cv)?;
+                let ap = pg::text_to_cstring(cv)?;
                 let len = if ap.is_null() { 0 } else { CStr::from_ptr(ap.cast()).to_bytes().len() };
                 out[1] = len as u64;
                 Ok((ap) as usize as u64)
@@ -447,7 +447,7 @@ pub fn const_value(a0: *mut PgNode, i1: i64) -> Result<(u64, u64, u64), SiftErro
                 };
             }
             let d = core::ptr::read_unaligned(da.values.cast::<u64>().add(i1 as usize));
-            let ta = pg::text_cstring(d)?;
+            let ta = pg::text_to_cstring(d)?;
             let len = if ta.is_null() { 0 } else { CStr::from_ptr(ta.cast()).to_bytes().len() };
             out[1..3].copy_from_slice(&[(ta) as usize as u64, len as u64]);
             1

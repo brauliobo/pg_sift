@@ -154,7 +154,7 @@ unsafe fn gate_node(p: &CAggPlan, n: NodeOpt<'_>) -> Result<(GateKind, *mut PgNo
         if ni.tag == TAG_ROWCOMPARE {
             return Ok((
                 GateKind::RowCompare,
-                list_concat_copy(ni.ptrs[0].cast_const().cast(), ni.ptrs[1].cast_const().cast())?,
+                list_concat_copy(PgRef::from_raw(ni.ptrs[0].cast_const().cast()), ni.ptrs[1].cast_const().cast())?,
             ));
         }
         if ni.tag == TAG_JSONEXPR {

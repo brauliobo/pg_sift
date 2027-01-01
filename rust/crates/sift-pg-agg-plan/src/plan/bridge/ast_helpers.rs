@@ -238,10 +238,7 @@ pub fn collect_union_arms_impl(
     sq: *mut PgNode,
     node: *mut PgNode,
     want_all: bool,
-    rej_sb: bool,
     max_arms: i32,
-    arm_ok_fn: *mut PgNode,
-    arm_ok_arg: *mut PgNode,
     refs: &mut *mut PgNode,
 ) -> Result<bool, SiftError> {
     sift_pg_base::pg::error::check_interrupts()?;
@@ -256,11 +253,7 @@ pub fn collect_union_arms_impl(
         let r0 = nodes::rte(entry)[0];
         let rkind = r0 & 0xFF;
         let sb = ((r0 >> 18) & 1) != 0;
-        let sub = crate::pg::node_ptr(nodes::rte_source(entry)[0]);
-        if rkind != 2 || (rej_sb && sb) {
-            return Ok(false);
-        }
-        if !arm_ok_fn.is_null() && invoke::bool_ptr_ptr_ptr(arm_ok_fn, rte.cast(), sub, arm_ok_arg)? == 0 {
+        if rkind != 2 || sb {
             return Ok(false);
         }
         *refs = lappend(*refs, (node) as usize as u64)?;
@@ -274,26 +267,8 @@ pub fn collect_union_arms_impl(
     let is_all = ((so[0] >> 8) & 1) != 0;
     Ok(is_union
         && is_all == want_all
-        && collect_union_arms_impl(
-            sq,
-            crate::pg::node_ptr(so[1]),
-            want_all,
-            rej_sb,
-            max_arms,
-            arm_ok_fn,
-            arm_ok_arg,
-            refs,
-        )?
-        && collect_union_arms_impl(
-            sq,
-            crate::pg::node_ptr(so[2]),
-            want_all,
-            rej_sb,
-            max_arms,
-            arm_ok_fn,
-            arm_ok_arg,
-            refs,
-        )?)
+        && collect_union_arms_impl(sq, crate::pg::node_ptr(so[1]), want_all, max_arms, refs)?
+        && collect_union_arms_impl(sq, crate::pg::node_ptr(so[2]), want_all, max_arms, refs)?)
 }
 
 pub fn ungroup_expr_impl(q: *mut PgNode, n: *mut PgNode) -> Result<u64, SiftError> {

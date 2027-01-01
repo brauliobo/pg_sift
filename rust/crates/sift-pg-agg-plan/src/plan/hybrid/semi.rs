@@ -470,9 +470,9 @@ pub fn is_hybrid_plan_tree(root: u64) -> Result<bool, SiftError> {
     Ok(false)
 }
 pub fn build_scan_plan(
-    root: *mut PgNode,
+    root: NodeOpt<'_>,
     rel: *mut PgNode,
-    best: *mut PgNode,
+    best: NodeOpt<'_>,
     tlist: *mut PgNode,
     clauses: *mut PgList,
 ) -> Result<*mut PgNode, SiftError> {
@@ -488,8 +488,8 @@ pub fn build_scan_plan(
             kept = ast::append(kept.cast(), cl)?.cast();
         }
     }
-    let info = hybrid::plannerinfo_processed_tlist_fields(root, rel, 0)?;
-    let relid = hybrid::plan_shape(root, rel, ptr::null_mut(), ptr::null_mut(), 0)?.2 & 0xffff_ffff;
+    let info = hybrid::plannerinfo_processed_tlist_fields(root.as_ptr(), rel, 0)?;
+    let relid = hybrid::plan_shape(root.as_ptr(), rel, ptr::null_mut(), ptr::null_mut(), 0)?.2 & 0xffff_ffff;
     let all_ex = ast::concat(ast::copy_list(all)?, exprs)?;
     let comb = ast::concat(ast::copy_list(info.0.cast())?, all_ex)?;
     let vars = ast::var_clause(comb, PVC_RECURSE_PLACEHOLDERS)?.cast::<PgList>();
@@ -500,7 +500,7 @@ pub fn build_scan_plan(
             tlexprs = custom_scan::append_unique(tlexprs.cast(), v.cast())?.cast();
         }
     }
-    let ses = crate::pg::node_ptr(hybrid::plan_shape(root, rel, ptr::null_mut(), ptr::null_mut(), 0)?.1);
+    let ses = crate::pg::node_ptr(hybrid::plan_shape(root.as_ptr(), rel, ptr::null_mut(), ptr::null_mut(), 0)?.1);
     tlexprs = ast::concat(tlexprs.cast(), ast::copy_list(ses)?)?.cast();
     let mut stlist = ptr::null_mut::<PgNode>();
     for i in 0..(pg_fields::length(tlexprs.cast_const()) as i64) {
@@ -508,7 +508,7 @@ pub fn build_scan_plan(
         stlist = ast::append(stlist.cast(), te)?.cast();
     }
     let out_tl = unsafe {
-        sift_pg_base::pg::pg_try_call(|| crate::hooks::score_outputs(root.cast(), rel.cast(), tlist.cast()))
+        sift_pg_base::pg::pg_try_call(|| crate::hooks::score_outputs(root.as_ptr().cast(), rel.cast(), tlist.cast()))
     }?;
     let priv_l =
         pg_node_list(&[ints, native_ast::nth(cp.cast_const(), 1), native_ast::nth(cp.cast_const(), 4)], false)?;
@@ -518,7 +518,7 @@ pub fn build_scan_plan(
     )?);
     Ok(custom_scan::make_or_copy(root, best, pack, relid)?)
 }
-pub fn build_agg_plan(root: *mut PgNode, best: *mut PgNode, tlist: u64) -> Result<*mut PgNode, SiftError> {
+pub fn build_agg_plan(root: NodeOpt<'_>, best: NodeOpt<'_>, tlist: u64) -> Result<*mut PgNode, SiftError> {
     let cp = custom_scan::custompath_custom_private(best)?.cast::<PgList>();
     let priv0 = pg_fields::nth(cp.cast_const(), 0).cast::<PgList>();
     let ints = native_ast::nth(priv0.cast_const(), 0);

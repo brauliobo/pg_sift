@@ -24,7 +24,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_filter_eval;
 use sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec, CSiftVecParts};
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 #[derive(Debug)]
@@ -94,7 +94,7 @@ impl QualPipeHost for S1QualPipeHost {
     fn bq_add_text(&self, clause: u64, clause_idx: i32) -> Result<bool, SiftError> {
         let bq = unsafe { &mut *self.bq };
         let tq_ptr = crate::plan::s1::qual::context_zero(self.cx)?;
-        let sl = bq_text_slot(bq.in_ptr.cast(), clause, tq_ptr)?;
+        let sl = bq_text_slot(bq.in_ptr.cast(), clause, unsafe { PgRef::from_raw(tq_ptr) })?;
         if sl < 0 {
             let _ = crate::plan::host::pg::free(tq_ptr)?;
             return Ok(false);
@@ -354,8 +354,8 @@ fn vexpr_filter_call(
     n_raw: u16,
 ) -> Result<u16, SiftError> {
     Ok(crate::plan::s1::qual::filter_batch(
-        ctx.as_ptr(),
-        vx_ptr.as_ptr(),
+        ctx,
+        vx_ptr,
         cols.as_ptr() as *mut PgNode,
         in_mask.as_ptr() as *mut PgNode,
         out_mask.as_mut_ptr().cast(),
@@ -366,8 +366,8 @@ pub fn bq_open(
     cx: PgRef<'_, PgNode>,
     quals: u64,
     inp: &CSiftAggInput,
-    col_fn: *mut PgNode,
-    arg: *mut PgNode,
+    col_fn: NodeOpt<'_>,
+    arg: NodeOpt<'_>,
     prepared: Option<PgRef<'_, CSiftAggPgExpr>>,
     ordered: bool,
 ) -> Result<*mut RustBq, SiftError> {

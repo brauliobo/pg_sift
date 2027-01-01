@@ -428,12 +428,13 @@ pub(crate) fn card_ensure_col(stats: NodeOpt<'_>, col: u64) -> Result<(), SiftEr
     Ok(())
 }
 pub(crate) fn plan_qual_sel(
-    stmt: *mut PgNode,
+    stmt: NodeOpt<'_>,
     qual: *mut PgNode,
     scan: u64,
     rel: u64,
 ) -> Result<(f64, f64), SiftError> {
-    let ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((stmt, qual)).with_u(&[0, 0, scan, rel]);
+    let ap =
+        crate::plan::host::operations::ApPlanHooks::default().ptrs((stmt.as_ptr(), qual)).with_u(&[0, 0, scan, rel]);
     let r = op_d(4, 1, ap)?;
     Ok((r.cost, r.rows))
 }

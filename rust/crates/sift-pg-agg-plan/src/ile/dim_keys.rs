@@ -48,8 +48,8 @@ const DIM_TAG_APPEND: i32 = 88;
 const TAG_HASH_JOIN: i32 = 89;
 const TAG_MERGE_JOIN: i32 = 90;
 const TAG_NEST_LOOP: i32 = 91;
-fn fact_key_list(fact: *const PgNode, attno: i16) -> Result<*const PgNode, SiftError> {
-    let fw = native::rel_info_raw(fact as *mut _)?;
+fn fact_key_list(fact: NodeOpt<'_>, attno: i16) -> Result<*const PgNode, SiftError> {
+    let fw = native::rel_info_raw(fact.as_ptr() as *mut _)?;
     let fact_id = fw[0] as u32;
     let br = u64_ptr::<c_void>(fw[6]);
     for item in crate::plan::host::client::list_ptrs(br.cast()) {
@@ -185,7 +185,7 @@ pub unsafe fn sift_agg_dim_path(
             if pa == 0 {
                 continue;
             }
-            let sa = fact_key_list(fact.cast(), pa)?;
+            let sa = fact_key_list(PgRef::from_raw(fact.cast()), pa)?;
             if sa.is_null() {
                 continue;
             }
@@ -507,7 +507,7 @@ fn find_tlist_expr(tl: PgListRef<'_, Node>, e: *const PgNode) -> Result<Option<i
     }
     Ok(None)
 }
-fn push_key_to_leaves(plan: *mut PgNode, col_idx: i32, fact: *const PgNode, fatt: i16) -> Result<bool, SiftError> {
+fn push_key_to_leaves(plan: *mut PgNode, col_idx: i32, fact: NodeOpt<'_>, fatt: i16) -> Result<bool, SiftError> {
     if plan.is_null() {
         return Ok(false);
     }
@@ -589,7 +589,7 @@ fn push_key_to_leaves(plan: *mut PgNode, col_idx: i32, fact: *const PgNode, fatt
                 }
             }
             if ex.is_null() {
-                let fw = native::rel_info_raw(fact as *mut _)?;
+                let fw = native::rel_info_raw(fact.as_ptr() as *mut _)?;
                 let fid = fw[0] as u32;
                 let fbr = u64_ptr::<c_void>(fw[6]);
                 for item in crate::plan::host::client::list_ptrs(fbr.cast()) {
@@ -697,7 +697,7 @@ pub(crate) unsafe fn dim_keys_filter_impl(
                     leaf::close_index(idx, sift_pg_base::pg::LockMode::NO_LOCK.as_raw() as u64)?;
                 }
                 if fatt > 0 {
-                    let _ = push_key_to_leaves(plan, i32::from(xd.kcol[k]), fact, fatt)?;
+                    let _ = push_key_to_leaves(plan, i32::from(xd.kcol[k]), PgRef::from_raw(fact), fatt)?;
                 }
             }
         }

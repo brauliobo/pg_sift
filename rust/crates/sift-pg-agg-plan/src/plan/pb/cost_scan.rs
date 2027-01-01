@@ -162,7 +162,7 @@ pub fn spec_cols_keys_derive_rs(
         if let Some(leaf) = vatt_json_leaf(att)? {
             filter_leaves = bms_add_member_raw(filter_leaves, leaf)?.cast();
         } else if att > 0 {
-            let ca = backend::sift_range::index_column(ix.as_ptr(), att as i64, 0)?;
+            let ca = backend::sift_range::index_column(ix, att as i64, 0)?;
             if ca.column >= 0 {
                 filter = bms_add_att(filter, (ca.column + 1) as i32)?.cast();
             }
@@ -193,7 +193,7 @@ pub fn spec_cols_keys_derive_rs(
     for i in 0..(sp.nderive.max(0) as usize) {
         if sp.derive[i].kind == SVD_PG_EXPR {
             let pi = backend::sift_range::index_paths::expression_cost(
-                root.as_ptr().cast(),
+                crate::pg::opt_abi(root),
                 spec.as_ptr() as *mut PgNode,
                 read,
                 i as i64,
@@ -288,7 +288,7 @@ pub(crate) fn aggs_row_cost_rs(root: *mut HostPlannerInfo, spec: *const CSiftAgg
 }
 pub(super) fn distinct_sort_cost_rs(root: PlanRootOpt<'_>, group_rows: f64) -> Result<f64, SiftError> {
     let p = PgCostParams::from(snapshot_cost_params());
-    let pi = query::node_fields::aggregate_infos(unsafe { PgRef::from_raw(root.as_ptr().cast()) });
+    let pi = query::node_fields::aggregate_infos(crate::pg::opt_abi(root));
     let agginfos = pi;
     let mut seen: Vec<i32> = Vec::new();
     let mut cost = 0.0f64;
@@ -352,24 +352,24 @@ fn cheap_native_path(rel: *const HostRelOptInfo, mut path: *const PgNode, is_tab
     }
     Ok(false)
 }
-fn row_search_walk(node: *mut PgNode, match_op: u64, match_fn: u64, match_idx_fn: u64) -> Result<bool, SiftError> {
-    if node.is_null() {
+fn row_search_walk(node: super::Expr<'_>, match_op: u64, match_fn: u64, match_idx_fn: u64) -> Result<bool, SiftError> {
+    if node.is_none() {
         return Ok(false);
     }
-    let tag = node_tag(node.cast_const().cast());
+    let tag = node_tag(node.as_ptr().cast());
     if tag == TAG_OPEXPR {
-        let oi = query::tail::op_func_info(node.cast());
+        let oi = query::tail::op_func_info(node.as_ptr().cast());
         if oi.op_or_result_type == match_op {
             return Ok(true);
         }
     }
     if tag == TAG_FUNCEXPR {
-        let fi = query::tail::op_func_info(node.cast());
+        let fi = query::tail::op_func_info(node.as_ptr().cast());
         if fi.function == match_fn || fi.function == match_idx_fn {
             return Ok(true);
         }
     }
-    pg_expr_walk(node.cast(), &mut |child| row_search_walk(child.cast(), match_op, match_fn, match_idx_fn))
+    pg_expr_walk(node, &mut |child| row_search_walk(child, match_op, match_fn, match_idx_fn))
 }
 pub fn open_cost_rs(
     root: *mut HostPlannerInfo,
@@ -403,7 +403,7 @@ pub fn open_cost_rs(
         && !cheap_native;
     let cached_ok = base_cached_ok
         && (targeted_open || single_ok)
-        && !row_search_walk(vqual.cast(), cat.match_op, cat.match_func, cat.match_index)?;
+        && !row_search_walk(unsafe { PgRef::from_raw(vqual.cast()) }, cat.match_op, cat.match_func, cat.match_index)?;
     let cached = if cached_ok {
         let co = backend::sift_range::index_paths::cached_open(relid as u64, u64::from(is_table))?;
         co != 0

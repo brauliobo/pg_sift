@@ -28,8 +28,7 @@ use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXDim, SIFT_STAR_MAX_DIMS, SIFT_S
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftVxOut};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec, CSiftVecParts};
-use sift_pg_base::pg::borrow::PgListRef;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_vec::VEC_LEN;
 
 fn vx_out_zero() -> CSiftVxOut {
@@ -201,7 +200,7 @@ unsafe fn open_pred(
             )?;
         }
     }
-    pr.pg = pgexpr_open(cx, ptr::null_mut(), list_first(spec.as_ptr().cast())?, nin, pin.as_ptr())?;
+    pr.pg = pgexpr_open(cx, None, list_first(spec.as_ptr().cast())?, nin, pin.as_ptr())?;
     if !params.is_null() {
         let _ = pgexpr_info(pr.pg, params.cast(), 0)?;
     }
@@ -267,7 +266,7 @@ pub unsafe fn dim_test_open_inner(
                         }
                     }
                     let renum = pgexpr_renumber(PgRef::from_raw(ke), 1, 0, PgRef::from_raw(vars))?;
-                    lk.kpg[c] = pgexpr_open(cx, ptr::null_mut(), renum, knin, kpin.as_ptr())?;
+                    lk.kpg[c] = pgexpr_open(cx, None, renum, knin, kpin.as_ptr())?;
                     let rt = get_base_type(expr_type(ke)?)?;
                     let _ = pgexpr_info(lk.kpg[c], params.as_ptr(), rt)?;
                     crate::hooks::sift_vx_out_init(&mut lk.kout[c], cx);

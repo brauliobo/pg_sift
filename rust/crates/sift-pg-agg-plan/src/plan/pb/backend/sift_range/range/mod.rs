@@ -168,8 +168,8 @@ fn constant_list(value: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     if read::const_isnull(value) != 0 { Ok(ptr::null_mut()) } else { pg::list1(value) }
 }
 pub(crate) fn range_clause_selec(
-    rt: *mut PgNode,
-    rl: *mut PgNode,
+    rt: NodeOpt<'_>,
+    rl: NodeOpt<'_>,
     ri: *mut PgNode,
 ) -> Result<(), sift_host::SiftError> {
     let cl = fd_ptr(ri, FD_RESTRICTINFO_CLAUSE);
@@ -187,8 +187,8 @@ pub(crate) fn range_clause_selec(
     if node_tags(na, false).1 != 6 || node_tags(nb, false).1 != 6 {
         return Ok(());
     }
-    let relid = fd_get(rl, FD_RELOPTINFO_RELID);
-    let rs = fd_ptr(rl, FD_RELOPTINFO_BASERESTRICTINFO);
+    let relid = fd_get(rl.as_ptr(), FD_RELOPTINFO_RELID);
+    let rs = fd_ptr(rl.as_ptr(), FD_RELOPTINFO_BASERESTRICTINFO);
     let cl_no = fd_get(na, FD_VAR_VARNO);
     let cl_att = fd_get(na, FD_VAR_VARATTNO);
     let cl_lvl = fd_get(na, FD_VAR_VARLEVELSUP);
@@ -202,11 +202,11 @@ pub(crate) fn range_clause_selec(
     if cl_no != relid || cl_lvl != 0 || rn_lvl != 0 || rn_no == relid || (cl_att as i64) <= 0 || (rn_att as i64) <= 0 {
         return Ok(());
     }
-    let rta = pg::planner_rte(rt.cast(), rn_no)?;
+    let rta = pg::planner_rte(rt.as_ptr().cast(), rn_no)?;
     let mut rgs: *mut PgNode = ptr::null_mut();
     if unsafe {
         sift_agg_range_join_list_vals(
-            PgRef::from_raw(rt.cast()),
+            crate::pg::opt_abi(rt),
             PgRef::from_raw(rta.cast()),
             (rn_att) as i32,
             (0) != 0,
@@ -220,7 +220,7 @@ pub(crate) fn range_clause_selec(
         return Ok(());
     }
     let sel = |l: *mut PgNode| -> Result<f64, SiftError> {
-        pg::clauselist_selectivity(rt, l, relid as i64, 0, core::ptr::null_mut())
+        pg::clauselist_selectivity(rt.as_ptr(), l, relid as i64, 0, core::ptr::null_mut())
     };
     let bs = if !rs.is_null() { sel(rs)? } else { 1.0 };
     if bs <= 0.0 {

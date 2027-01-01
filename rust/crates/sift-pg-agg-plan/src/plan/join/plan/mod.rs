@@ -205,7 +205,7 @@ pub fn dim_rels_ok(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> 
                     sh,
                     i as i32,
                     false,
-                    ptr::null(),
+                    None,
                     0,
                     nd,
                 )?

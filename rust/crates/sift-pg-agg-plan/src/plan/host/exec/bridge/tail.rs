@@ -304,7 +304,7 @@ pub fn preagg_flags(store: *mut PgNode) -> Result<u64, SiftError> {
 }
 pub fn answer_fraction(
     store: *mut PgNode,
-    spec: *mut PgNode,
+    spec: NodeOpt<'_>,
     clauses: *mut sift_abi::PgList,
     index_id: u64,
 ) -> Result<f64, SiftError> {
@@ -314,7 +314,7 @@ pub fn answer_fraction(
         field_pointer(pa, FD_SIFTPREAGGOPS_ANSWERED),
         index_id,
         0,
-        spec,
+        spec.as_ptr(),
         clauses.cast(),
     )?);
     Ok(result)

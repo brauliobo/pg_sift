@@ -330,8 +330,8 @@ fn agg_par_init_or_reinit(
     }
     let io_out = crate::plan::s1::hybrid::exec::parallel_launch(
         sh_ptr,
-        pcxt.as_ptr(),
-        chunk.as_ptr(),
+        Some(pcxt),
+        Some(chunk),
         u64::from(n_units),
         if reinit { mcx } else { core::ptr::null_mut() },
         mem::size_of::<CHybridParHdr>() as i64,

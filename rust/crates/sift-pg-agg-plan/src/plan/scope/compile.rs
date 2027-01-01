@@ -82,7 +82,7 @@ unsafe fn distinct_member_phv(
     if !has_distinct || single_arg.is_none() || aggfilter.is_some() || !plan.layout.has_dsets {
         return Ok(false);
     }
-    let kr = tail::unfiltered_aggregate_kind(a.as_ptr())?;
+    let kr = tail::unfiltered_aggregate_kind(a)?;
     if kr.0 == 0 || kr.1 as u32 != SAGG_COUNT_DISTINCT {
         return Ok(false);
     }
@@ -176,7 +176,7 @@ pub fn compile_agg(plan: &mut ScopePlan<'_>, written: *mut PgNode) -> Result<boo
                     }
                 }
             } else {
-                let kr0 = tail::aggregate_kind(a)?;
+                let kr0 = tail::aggregate_kind(PgRef::from_raw(a))?;
                 let plain_ok = kr0.0 != 0;
                 if plain_ok {
                     g.kind = kr0.1 as u32;
@@ -199,7 +199,7 @@ pub fn compile_agg(plan: &mut ScopePlan<'_>, written: *mut PgNode) -> Result<boo
                     &mut g,
                 )? {
                 } else if !aggfilter.is_null() {
-                    let kr1 = tail::unfiltered_aggregate_kind(a)?;
+                    let kr1 = tail::unfiltered_aggregate_kind(PgRef::from_raw(a))?;
                     if kr1.0 == 0 {
                         return Ok(false);
                     }

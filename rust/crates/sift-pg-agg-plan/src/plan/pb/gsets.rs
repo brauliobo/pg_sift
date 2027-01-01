@@ -3,8 +3,7 @@ use super::backend::query;
 use super::rules_cte::const_keys_as_written_rs;
 use super::{
     PB_TAG_LIST as TAG_LIST, PB_TAG_QUERY as TAG_QUERY, PB_TAG_SUBPLAN as TAG_SUBPLAN, backend, is_widening_int_cast,
-    list_first, list_len, list_nth, node_tag, opt_abi, opt_ptr as ptr_of, pg_check_interrupts, pg_expr_mut_ref,
-    pg_expr_walk_ref, pg_list_make3,
+    list_first, list_len, list_nth, node_tag, opt_abi, pg_check_interrupts, pg_expr_mut, pg_expr_walk, pg_list_make3,
 };
 use crate::pg::NodeOpt;
 use crate::plan::consts::EXPR_SUBLINK_WORD as EXPR_SUBLINK;
@@ -20,7 +19,7 @@ use sift_abi::PgNode;
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPTZOID, VARHDRSZ};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 use sift_planner::{
     ArithBound, advice_trunc_unit, agg_members_again, arith_add_sub, arith_const_bound, arith_div, arith_mul,
@@ -62,7 +61,7 @@ fn having_disallowed_walk(n: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftE
     if matches!(tag, TAG_SUBLINK | TAG_SUBPLAN | TAG_WINDOWFUNC) {
         return Ok(true);
     }
-    pg_expr_walk_ref(Some(n), &mut having_disallowed_walk)
+    pg_expr_walk(Some(n), &mut having_disallowed_walk)
 }
 pub(super) fn gset_having_safe_rs(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, SiftError> {
     let Some(hq) = q.and_then(|q| q.having_qual()) else {
@@ -281,14 +280,14 @@ pub(super) fn strip_bounded_arith_mut<'a>(
             return Ok(unsafe { PgRef::from_raw(crate::plan::host::pg::null_const(ty as u64, -1, 0)?.cast()) });
         }
     }
-    pg_expr_mut_ref(Some(n), &mut |child| strip_bounded_arith_mut(child, q))
+    pg_expr_mut(Some(n), &mut |child| strip_bounded_arith_mut(child, q))
 }
 pub(super) fn index_advice_rs(base: NodeOpt<'_>, sp: &CSiftAggSpec) -> Result<Option<String>, SiftError> {
     unsafe {
         if !sp.ext.is_null() {
             return Ok(None);
         }
-        let rmeta = crate::plan::host::inspect::index_relation(ptr_of(base));
+        let rmeta = crate::plan::host::inspect::index_relation(base.as_ptr());
         let base_oid = rmeta.oid;
         let is_index = rmeta.has_index;
         let heapoid = if is_index { rmeta.index_relid } else { base_oid };
@@ -435,14 +434,14 @@ fn asked_walk(n: Option<PgRef<'_, sys::Node>>, asked: &mut i32) -> Result<bool, 
     if tag == TAG_PARAM && query::node_fields::param_kind(np) == PARAM_EXTERN {
         *asked += 1;
     }
-    pg_expr_walk_ref(Some(n), &mut |child| asked_walk(child, asked))
+    pg_expr_walk(Some(n), &mut |child| asked_walk(child, asked))
 }
 fn same_for_every_row(n: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftError> {
     let mut asked = 0;
     if asked_walk(n, &mut asked)? || asked <= 0 {
         return Ok(false);
     }
-    let np = ptr_of(n).cast();
+    let np = n.as_ptr().cast();
     if (pg::ast_vars_at_level(np, 0)? != 0) || (pg::ast_aggs_at_level(np, 0)? != 0) || (pg::ast_volatile(np)? != 0) {
         return Ok(false);
     }
@@ -511,9 +510,9 @@ fn factor_mut<'a>(
         if u64::from(mul.opfuncid()) == F_NUMERIC_MUL {
             let (l, r) = (mul.args().get(0), mul.args().get(1));
             if bounded_numeric(l)? && bounded_numeric(r)? {
-                let col = if same_for_every_row(r)? && (pg::ast_vars_at_level(ptr_of(l).cast(), 0)? != 0) {
+                let col = if same_for_every_row(r)? && (pg::ast_vars_at_level(l.as_ptr().cast(), 0)? != 0) {
                     l
-                } else if same_for_every_row(l)? && (pg::ast_vars_at_level(ptr_of(r).cast(), 0)? != 0) {
+                } else if same_for_every_row(l)? && (pg::ast_vars_at_level(r.as_ptr().cast(), 0)? != 0) {
                     r
                 } else {
                     None
@@ -534,7 +533,7 @@ fn factor_mut<'a>(
             }
         }
     }
-    pg_expr_mut_ref(Some(n_ref), &mut |child| factor_mut(child, changed))
+    pg_expr_mut(Some(n_ref), &mut |child| factor_mut(child, changed))
 }
 pub fn factor_constants_rs(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, SiftError> {
     let Some(q) = q else {
@@ -547,7 +546,7 @@ pub fn factor_constants_rs(q: Option<PgRef<'_, sys::Query>>) -> Result<bool, Sif
     let new_tl = factor_mut(q.target_list().node(), &mut changed)?;
     let new_hq = factor_mut(q.having_qual(), &mut changed)?;
     query::node_fields::set_targets(
-        q.as_ptr().cast(),
+        crate::pg::opt_abi(Some(q)),
         new_tl.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
         new_hq.map_or(ptr::null_mut(), |r| r.as_ptr().cast()),
     );
@@ -599,7 +598,7 @@ fn other_score_walk(n: NodeOpt<'_>, relid: u32, score_fn: u64, max_score_fn: u64
     )
 }
 pub fn reads_other_score_rs(root: RootOpt<'_>, relid: u32) -> Result<bool, SiftError> {
-    let pi = query::node_fields::scores(ptr_of(root).cast());
+    let pi = query::node_fields::scores(root.as_ptr().cast());
     if pi.score == 0 && pi.max_score == 0 {
         return Ok(false);
     }
@@ -640,13 +639,7 @@ pub(super) fn source_group_path_rs<'a>(
                 continue;
             }
             if ok {
-                group::add_path(
-                    &group,
-                    plan,
-                    source,
-                    rel,
-                    max_par > 0 && const_keys_as_written_rs(unsafe { PgRef::from_raw(ptr_of(plan)) })?,
-                )?;
+                group::add_path(&group, plan, source, rel, max_par > 0 && const_keys_as_written_rs(plan)?)?;
             }
             break;
         }
@@ -668,7 +661,7 @@ pub(super) fn compile_aggregate_rs<'a>(
     expressions: &mut PgListRef<'a, sys::Node>,
 ) -> Result<bool, SiftError> {
     // SAFETY: `group_exprs_of_rs` returns NIL or a live PG `List`.
-    let group_exprs = unsafe { PgListRef::from_raw(group_exprs_of_rs(ptr_of(root).cast())?.cast()) };
+    let group_exprs = unsafe { PgListRef::from_raw(group_exprs_of_rs(root.as_ptr().cast())?.cast()) };
     *expressions = group_exprs;
     for attempt in 0..2 {
         let group = group::GroupPlan { root, input, output, extra, expressions: group_exprs };

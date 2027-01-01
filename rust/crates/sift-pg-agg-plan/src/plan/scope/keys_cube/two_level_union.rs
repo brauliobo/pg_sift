@@ -239,7 +239,7 @@ fn collect_pulled_up_union_arms(
     let nrt = list_len(rtable)?;
     let mut found = 0usize;
     for rti in 1..=nrt {
-        let app = crate::plan::host::inspect::append_rel(root.as_ptr().cast(), rti as u64);
+        let app = crate::plan::host::inspect::append_rel(crate::pg::opt_abi(root), rti as u64);
         if app.is_null() {
             continue;
         }
@@ -331,7 +331,7 @@ pub(super) fn collect_outer_union_arms(
     let nrt = list_len(rtable)?;
     let mut nc = 0usize;
     for rti in 1..=nrt {
-        let app = crate::plan::host::inspect::append_rel(root.as_ptr().cast(), rti as u64);
+        let app = crate::plan::host::inspect::append_rel(crate::pg::opt_abi(root), rti as u64);
         if !app.is_null() {
             let a0 = crate::plan::host::rewrite::append_relation(app);
             if a0[0] == sub_rti as u64 {

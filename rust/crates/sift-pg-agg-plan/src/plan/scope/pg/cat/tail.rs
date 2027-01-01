@@ -10,22 +10,22 @@ use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_base::guard;
 use sift_pg_base::pg::borrow::PgRefOpt;
-pub fn aggregate_kind(a: *mut PgNode) -> Result<(u64, u64), SiftError> {
+pub fn aggregate_kind(a: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
     ap.action = 6;
     ap.kind = 0;
-    ap.object = a.cast();
+    ap.object = a.as_ptr().cast();
     ap.flags = 0;
     operations::scope_catalog(&mut ap)?;
     Ok((ap.action, ap.lookup))
 }
-pub fn unfiltered_aggregate_kind(a: *mut PgNode) -> Result<(u64, u64), SiftError> {
+pub fn unfiltered_aggregate_kind(a: NodeOpt<'_>) -> Result<(u64, u64), SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
     ap.action = 6;
     ap.kind = 0;
-    ap.object = a.cast();
+    ap.object = a.as_ptr().cast();
     ap.flags = 1;
     operations::scope_catalog(&mut ap)?;
     Ok((ap.action, ap.lookup))
@@ -494,7 +494,7 @@ pub fn lookup_class(a: u64) -> Result<u64, SiftError> {
     }
     Ok(out)
 }
-pub(crate) use pg::{index_predicate, relation_indexes, relation_name, text_cstring, text_cstring as text_to_cstring};
+pub(crate) use pg::{index_predicate, relation_indexes, relation_name, text_to_cstring};
 pub fn image_equal(value0: u64, value1: u64, value2: u64, value3: u64) -> Result<u64, SiftError> {
     pg::image_equal(value0, value1, i64::from(value2 != 0), value3 as i64)
 }
@@ -520,8 +520,8 @@ pub fn set_pathtarget_exprs(value1: *mut PgNode, value2: u64) -> Result<(), Sift
     fd_set(value1, FD_PATHTARGET_EXPRS, value2);
     Ok(())
 }
-pub fn set_reloptinfo_reltarget(value1: *mut PgNode, value2: *mut PgNode) -> Result<(), SiftError> {
-    fd_set_ptr(value1, FD_RELOPTINFO_RELTARGET, value2);
+pub fn set_reloptinfo_reltarget(value1: NodeOpt<'_>, value2: *mut PgNode) -> Result<(), SiftError> {
+    fd_set_ptr(value1.as_ptr(), FD_RELOPTINFO_RELTARGET, value2);
     Ok(())
 }
 pub fn set_plannerinfo_upper_targets_upperrel_group_agg(a: *mut PgNode, value1: *mut PgNode) -> Result<(), SiftError> {

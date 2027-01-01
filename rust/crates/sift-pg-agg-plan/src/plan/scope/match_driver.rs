@@ -203,7 +203,7 @@ pub fn folded_semi(root: PlanRootOpt<'_>, rels: NodeOpt<'_>) -> Result<u32, Sift
     }
     for rti in relids(rels.as_ptr()).filter(|&rti| rti != member) {
         let rel = rel_at(root.as_ptr().cast(), rti)?;
-        if !rel.is_null() && match_covers(root.as_ptr().cast(), semi, rel)? {
+        if !rel.is_null() && match_covers(crate::pg::opt_abi(root), semi, rel)? {
             return Ok(member as u32);
         }
     }

@@ -547,7 +547,7 @@ pub unsafe fn collect_cands(
         }
         let out_exprs = crate::plan::unnest::host::rel_paths(out.as_ptr().cast())?.arg5;
         collect_filters_walk(PgRef::from_raw(out_exprs.cast()), &mut filters)?;
-        let parse = crate::plan::unnest::host::planner_info(root.as_ptr().cast())?.arg0;
+        let parse = crate::plan::unnest::host::planner_info(crate::pg::opt_abi(root))?.arg0;
         if (node_inspect(parse)?.u32s[0] & 64) != 0 {
             let mut gpr = requests::PlanAction::default();
             gpr.arg0 = root.as_ptr().cast();

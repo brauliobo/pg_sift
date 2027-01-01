@@ -300,16 +300,18 @@ pub fn postgres_path_for(
         in_p = catalog::sort_path(root, input_rel, in_p, gpks.cast(), (-1.0f64).to_bits())?;
     }
     let _ = catalog::cost_target(root, agg_target)?;
-    Ok(catalog::aggregate_path(
-        root,
-        out_rel,
-        in_p,
-        agg_target,
-        u64::from(strategy),
-        crate::pg::node_ptr(p0[2]),
-        agg_having,
-        groups.to_bits(),
-    )?)
+    Ok(unsafe {
+        catalog::aggregate_path(
+            PgRef::from_raw(root),
+            PgRef::from_raw(out_rel),
+            PgRef::from_raw(in_p),
+            PgRef::from_raw(agg_target),
+            u64::from(strategy),
+            PgRef::from_raw(crate::pg::node_ptr(p0[2])),
+            PgRef::from_raw(agg_having),
+            groups.to_bits(),
+        )
+    }?)
 }
 
 pub fn postgres_join_path_impl(ap: &CAggPlan) -> Result<*mut PgNode, SiftError> {

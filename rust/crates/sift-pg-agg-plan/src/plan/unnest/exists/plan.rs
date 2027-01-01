@@ -696,10 +696,10 @@ pub(crate) unsafe fn unnest_exists_paths_impl(
         return Ok(());
     }
     for_each_source_plan(
-        root.as_ptr(),
+        root,
         rel.cast(),
-        ptr::null_mut(),
-        out.as_ptr().cast(),
+        None,
+        crate::pg::opt_abi(out),
         |s_i| {
             let is_table = s_i.i32s[0] != 0;
             // SAFETY: `root`, `rel`, `out`, `extra` are live planner handles.

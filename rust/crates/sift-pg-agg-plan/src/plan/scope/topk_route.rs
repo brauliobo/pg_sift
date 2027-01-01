@@ -19,7 +19,7 @@ use core::{iter, ptr};
 use sift_abi::handles::SiftScopeOps;
 use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::planning::{Planning, planning};
 use sift_pg_sys::pg::{Expr, IndexOptInfo};
 use sift_scope_plan::plan_core::is_int_oid;
@@ -64,7 +64,8 @@ fn add_topk_paths<'p>(
 ) -> Result<(), SiftError> {
     let query = planning.root();
     let root = query.as_ptr().cast();
-    let Some((rtis, base_rels, target, limit, offset)) = plan_topk_precheck(root, input_rel.as_ptr().cast())? else {
+    let Some((rtis, base_rels, target, limit, offset)) = plan_topk_precheck(root, crate::pg::opt_abi(input_rel))?
+    else {
         return Ok(());
     };
     let mut why = ptr::null::<c_char>();

@@ -299,8 +299,8 @@ fn prune_keys(
             let mut known: Option<(f64, f64)> = None;
             for &rel in &rels[..1 + usize::from(is_joined)] {
                 let (share, keys) = join_host::complex::tail::base_lead_att(
-                    p.root.cast(),
-                    p.rel.cast(),
+                    unsafe { PgRef::from_raw(p.root.cast()) },
+                    unsafe { PgRef::from_raw(p.rel.cast()) },
                     column,
                     rel,
                     u64::from(p.relid),

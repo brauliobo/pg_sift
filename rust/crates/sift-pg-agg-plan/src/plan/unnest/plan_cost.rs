@@ -264,7 +264,7 @@ pub(crate) unsafe fn unnest_native_wins_impl(p: &CAggPlan, startup_cost: f64) ->
         if per_row < 0.0 {
             return Ok(false);
         }
-        let all_base = crate::plan::unnest::host::planner_info(p.root.cast())?.arg3;
+        let all_base = crate::plan::unnest::host::planner_info(PgRef::from_raw(p.root.cast()))?.arg3;
         if PgSet::from_raw(all_base.cast()).iter().take(3).count() != 2 {
             return Ok(false);
         }
@@ -333,10 +333,10 @@ unsafe fn try_fact(
         let having = extra_having(extra)?;
         let in_rows = rel_info(input_rel.as_ptr().cast())?.f64s[0];
         for_each_source_plan(
-            root.as_ptr(),
+            root,
             fact.as_ptr(),
-            input_rel.as_ptr(),
-            output_rel.as_ptr().cast(),
+            input_rel,
+            PgRef::from_raw(output_rel.as_ptr().cast()),
             |_| Ok(true),
             |p, _s_i, _rel| {
                 if unnest_seed_inner(p, elem_rel, &rte, left)? {
@@ -367,7 +367,7 @@ pub unsafe fn sift_agg_unnest_apply_rel(
         pg_call(|| {
             let rte = node_inspect(rte_ptr.cast())?;
             let ri = crate::plan::unnest::host::rel_paths(rel.cast())?;
-            let pi = crate::plan::unnest::host::planner_info(root.cast())?;
+            let pi = crate::plan::unnest::host::planner_info(PgRef::from_raw(root.cast()))?;
             if rte.i32s[0] != RTE_FUNCTION
                 || rte.i32s[5] == 0
                 || ri.i32s[1] != RELOPT_BASEREL
@@ -412,10 +412,10 @@ pub unsafe fn sift_agg_unnest_apply_rel(
                 return Ok(());
             }
             for_each_source_plan(
-                root,
+                PgRef::from_raw(root),
                 fact,
-                ptr::null_mut(),
-                ptr::null_mut(),
+                None,
+                None,
                 |_| Ok(true),
                 |p, _s_i, _srel| {
                     let per_row = if unnest_seed_inner(p, PgRef::from_raw(rel.cast()), &erte, false)? {

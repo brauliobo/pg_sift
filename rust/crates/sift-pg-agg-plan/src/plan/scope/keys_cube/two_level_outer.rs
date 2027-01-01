@@ -14,7 +14,7 @@ use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_MAX, SAGG_MI
 use sift_abi::pg::FLOAT8OID;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftAggCall;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::Node;
 use sift_scope_plan::map_each::map_bin_cmp_mask;
 
@@ -224,7 +224,7 @@ unsafe fn compile_outer_agg(
                 if list_len(af.0)? != 1 {
                     return Ok(false);
                 }
-                let ak = cat::tail::unfiltered_aggregate_kind(agg.as_ptr())?;
+                let ak = cat::tail::unfiltered_aggregate_kind(agg)?;
                 let kind = ak.1 as u32;
                 let arg = nodes::target_entry_fields(list_first(af.0)?)?.0;
                 let arg_col = resolve_sub_var(arg, sub_rti, cols)?;
@@ -253,7 +253,7 @@ unsafe fn compile_outer_agg(
             if list_len(af.0)? != 1 {
                 return Ok(false);
             }
-            let ak = cat::tail::unfiltered_aggregate_kind(agg.as_ptr())?;
+            let ak = cat::tail::unfiltered_aggregate_kind(agg)?;
             if ak.0 == 0 {
                 return Ok(false);
             }

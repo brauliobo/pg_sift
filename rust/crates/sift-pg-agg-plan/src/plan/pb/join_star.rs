@@ -1,5 +1,5 @@
 use super::backend::query;
-use super::{backend, opt_ptr as ptr_of, pg_copy_object, pg_equal, pg_expr_mut_ref};
+use super::{backend, pg_copy_object, pg_equal, pg_expr_mut};
 use crate::hooks::{
     SiftRsStarLazyMatchIndexKeysAtArgs, sift_rs_star_lazy_const_op_ok, sift_rs_star_lazy_match_index_keys_at,
 };
@@ -147,8 +147,8 @@ fn series_bound_ok(
     fact_relids: PgSet<'_>,
     e: Option<PgRef<'_, sys::Node>>,
 ) -> Result<bool, SiftError> {
-    let ep = ptr_of(e).cast::<PgNode>();
-    let ex = backend::run::vars_within(root.as_ptr().cast(), ep, fact_relids.as_ptr().cast())?;
+    let ep = e.as_ptr().cast::<PgNode>();
+    let ex = backend::run::vars_within(crate::pg::opt_abi(Some(root)), ep, fact_relids.as_ptr().cast())?;
     if !ex {
         return Ok(false);
     }
@@ -349,7 +349,7 @@ pub(super) fn star_lazy_rewrite_ios_mut<'a>(
     if let Some(v) = node.cast::<sys::Var>()
         && v.varno() as u32 == (-3i32) as u32
     {
-        let ex = pg::ast_tle_by_resno(ptr_of(ctx), i64::from(v.varattno()));
+        let ex = pg::ast_tle_by_resno(ctx.as_ptr(), i64::from(v.varattno()));
         let copied = if !ex.is_null() {
             let ti = query::tail::tle_info(ex);
             pg_copy_object(ti.expr)?
@@ -358,7 +358,7 @@ pub(super) fn star_lazy_rewrite_ios_mut<'a>(
         };
         return Ok(unsafe { PgRef::from_raw(copied.cast()) });
     }
-    pg_expr_mut_ref(Some(node), &mut |child| star_lazy_rewrite_ios_mut(child, ctx))
+    pg_expr_mut(Some(node), &mut |child| star_lazy_rewrite_ios_mut(child, ctx))
 }
 pub(super) fn star_lazy_match_const_col_rs(
     ix: NodeOpt<'_>,
@@ -377,7 +377,7 @@ pub(super) fn star_lazy_match_const_col_rs(
         if args.len() != 2 {
             continue;
         }
-        let (left, right) = (ptr_of(args.get(0)).cast(), ptr_of(args.get(1)).cast());
+        let (left, right) = (args.get(0).as_ptr().cast(), args.get(1).as_ptr().cast());
         for (side, (a, b)) in [(left, right), (right, left)].into_iter().enumerate() {
             let st = backend::sift_range::strip_operands(a, b)?;
             let (Some(lhs), Some(rhs)) = (unsafe {
@@ -463,15 +463,15 @@ pub(super) fn export_star_lazy_match_keys(
             indnkeyatts,
             offset: of,
             nkeys: nk,
-            indkey: ptr_of(indkey).cast(),
-            indcollation: ptr_of(indcollation).cast(),
-            key_attnum: ptr_of(ka).cast(),
-            key_typid: ptr_of(kt).cast(),
-            key_coll: ptr_of(kc).cast(),
-            idx_col_out: ptr_of(ic).cast(),
-            eq_proc_out: ptr_of(ep).cast(),
+            indkey: indkey.as_ptr().cast(),
+            indcollation: indcollation.as_ptr().cast(),
+            key_attnum: ka.as_ptr().cast(),
+            key_typid: kt.as_ptr().cast(),
+            key_coll: kc.as_ptr().cast(),
+            idx_col_out: ic.as_ptr().cast(),
+            eq_proc_out: ep.as_ptr().cast(),
             resolve_eq_cb: Some(pb_lazy_resolve_eq_cb),
-            cb_ctx: ptr_of(ix).cast(),
+            cb_ctx: ix.as_ptr().cast(),
         })
     };
     Ok(ok)

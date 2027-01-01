@@ -80,7 +80,7 @@ pub(crate) struct ApTypeCache {
 }
 pg_call!(type_cache, sift_ap_type_cache, (oid:u64, flags:i64), ApTypeCache);
 pg_call!(constraint_info, sift_ap_constraint_info, (foreign_key:i64, oid:u64, attno:i64, ref_oid:u64, ref_attno:i64, op:u64, family:u64, collation:u64), ApConstraint);
-pg_action!(attribute_statistics, sift_ap_attribute_statistics, (entry:Ptr, data:Ptr, attno:i64));
+pg_action!(attribute_statistics, sift_ap_attribute_statistics, (entry: Borrowed, data: Borrowed, attno:i64));
 pg_direct!(pub(crate) attribute_type(oid: u64, attno: i64) -> u64 => u64::from(externs::get_atttype(oid as u32, attno as i16)));
 pg_direct!(pub(crate) relation_kind(oid: u64) -> u64 => u64::from(externs::get_rel_relkind(oid as u32) as u8));
 pg_direct!(pub(crate) relation_am(oid: u64) -> u64 => u64::from(sift_pg_sys::pg::get_rel_relam(oid as u32)));
@@ -131,7 +131,7 @@ pub(crate) struct ApVariableStats {
 }
 pg_call!(variable_stats, sift_ap_variable_stats, (root:Ptr, node:Ptr, kind:i64, initial:f64), ApVariableStats);
 pg_call!(restriction_stats, sift_ap_restriction_stats, (root:Ptr, node:Ptr, rel:i64), ApRestrictionStats);
-pg_call!(mcv_hit, sift_ap_mcv_hit, (root:Ptr, node:Ptr, rel:i64), u64);
+pg_call!(mcv_hit, sift_ap_mcv_hit, (root: Borrowed, node: Borrowed, rel:i64), u64);
 pg_call!(variable_range, sift_ap_variable_range, (root: Borrowed, node: Borrowed, unique_only:u64), ApVariableRange);
 #[repr(C)]
 #[derive(Default)]
@@ -150,7 +150,14 @@ pg_call!(packed_bytes, sift_ap_packed_bytes, (value:u64), ApPacked);
 pg_call!(bytea_const, sift_ap_bytea_const, (len:u64, data: Borrowed), Ptr);
 pg_action!(copy_interval, sift_ap_copy_interval, (value:u64, dest:Ptr));
 pg_call!(text_datum, sift_ap_text_datum, (value:Ptr), u64);
-pg_call!(text_cstring, sift_ap_text_cstring, (value:u64), Ptr);
+unsafe extern "C" {
+    fn sift_ap_text_cstring(value: u64, out: *mut *mut core::ffi::c_char, err: *mut SiftErrBuf) -> SiftStatus;
+}
+pub(crate) fn text_to_cstring(value: u64) -> Result<*mut core::ffi::c_char, SiftError> {
+    let mut out = ptr::null_mut();
+    unsafe { sift_pg_base::host_result!(sift_ap_text_cstring(value, &raw mut out)) }?;
+    Ok(out)
+}
 pg_direct!(pub(crate) text_with_len(value: Ptr, len: i64) -> Ptr => server::cstring_to_text_with_len(value.cast(), len as c_int).cast());
 pg_direct!(pub(crate) call_unary(fn_oid: u64, coll: u64, value: u64) -> u64 => externs::OidFunctionCall1Coll(fn_oid as u32, coll as u32, value as usize) as u64);
 pg_direct!(pub(crate) call_binary_bool(fn_oid: u64, coll: u64, lhs: u64, rhs: u64) -> u64 => u64::from(externs::OidFunctionCall2Coll(fn_oid as u32, coll as u32, lhs as usize, rhs as usize) != 0));
@@ -318,20 +325,20 @@ pg_call!(sort_path, sift_ap_sort_path, (root:Ptr, rel:Ptr, path:Ptr, keys:Ptr, l
 pg_call!(incremental_sort, sift_ap_incremental_sort, (root:Ptr, rel:Ptr, path:Ptr, keys:Ptr, presorted:i64, limit:f64), Ptr);
 pg_call!(project_path, sift_ap_project_path, (root:Ptr, rel:Ptr, path:Ptr, target:Ptr), Ptr);
 pg_call!(subquery_path, sift_ap_subquery_path, (root:Ptr, rel:Ptr, path:Ptr, trivial:u64, keys:Ptr, outer:Ptr), Ptr);
-pg_call!(aggregate_path, sift_ap_aggregate_path, (root:Ptr, rel:Ptr, path:Ptr, target:Ptr, strategy:u64, group:Ptr, qual:Ptr, groups:f64), Ptr);
+pg_call!(aggregate_path, sift_ap_aggregate_path, (root: Borrowed, rel: Borrowed, path: Borrowed, target: Borrowed, strategy:u64, group: Borrowed, qual: Borrowed, groups:f64), Ptr);
 pg_call!(grouping_path, sift_ap_grouping_path, (root:Ptr, rel:Ptr, path:Ptr, having:Ptr, strategy:u64, rollups:Ptr), Ptr);
 pg_direct!(pub(crate) empty_target() -> Ptr => server::create_empty_pathtarget().cast());
 pg_direct!(pub(crate) copy_target(target: Ptr) -> Ptr => externs::copy_pathtarget(target.cast()).cast());
 pg_direct!(pub(crate) add_column(target: Ptr, expr: Ptr, refno: u64) -> () => server::add_column_to_pathtarget(target.cast(), expr, refno as u32));
 pg_direct!(pub(crate) cost_target(root: Ptr, target: Ptr) -> () => server::set_pathtarget_cost_width(root.cast(), target.cast()));
-pg_action!(adjust_disabled, sift_ap_adjust_disabled, (path:Ptr, lhs:Ptr, rhs:Ptr));
+pg_action!(adjust_disabled, sift_ap_adjust_disabled, (path: Borrowed, lhs: Borrowed, rhs: Borrowed));
 pg_call!(sort_operator, sift_ap_sort_operator, (key:Ptr, ty:u64), u64);
 pg_call!(nulls_equal, sift_ap_nulls_equal, (index:Ptr), u64);
 pg_call!(outer_nulling, sift_ap_outer_nulling, (root:Ptr, var:Ptr), Ptr);
 pg_call!(copy_custom, sift_ap_copy_custom, (path:Ptr), Ptr);
 pg_call!(hashjoin_path, sift_ap_hashjoin_path, (root:Ptr, rel:Ptr, kind:u64, outer:Ptr, inner:Ptr, extra:Ptr, clauses:Ptr, parallel:i64, aware:u64, restricts:Ptr, required:Ptr), Ptr);
 pg_direct!(pub(crate) target_from_list(targets: NodeOpt<'_>) -> Ptr => externs::make_pathtarget_from_tlist(targets.as_ptr().cast()).cast());
-pg_call!(custom_path, sift_ap_custom_path, (rel:Ptr, paths:Ptr, private_data:Ptr, keys:Ptr, methods:Ptr, rows:f64, startup:f64, total:f64), Ptr);
+pg_call!(custom_path, sift_ap_custom_path, (rel: Borrowed, paths: Borrowed, private_data: Borrowed, keys: Borrowed, methods: Borrowed, rows:f64, startup:f64, total:f64), Ptr);
 pg_call!(postgres_path, sift_ap_postgres_path, (root: Borrowed, rel: Borrowed, input: Borrowed, target: Borrowed, keys: Borrowed, rows:f64), Ptr);
 pg_call!(copy_path, sift_ap_copy_path, (path: Borrowed), Ptr);
 pg_call!(sort_tle, sift_ap_sort_tle, (clause:Ptr, targets:Ptr), Ptr);
@@ -347,7 +354,7 @@ pg_call!(unique_path, sift_ap_unique_path, (root:Ptr, rel:Ptr, path:Ptr, info:Pt
 pg_call!(boolean_node, sift_ap_boolean_node, (value:u64), Ptr);
 pg_call!(join_callback, sift_ap_join_callback, (index:u64), Ptr);
 pg_action!(left_join_paths, sift_ap_left_join_paths, (planner:Ptr, left_rel:Ptr, right_rel:Ptr, info:Ptr, ids:Ptr));
-pg_action!(materialize_paths, sift_ap_materialize_paths, (planner:Ptr, join_rel:Ptr, inner_rel:Ptr, extra:Ptr, kind:u64, paths:Ptr, count:i64));
+pg_action!(materialize_paths, sift_ap_materialize_paths, (planner: Borrowed, join_rel: Borrowed, inner_rel: Borrowed, extra: Borrowed, kind:u64, paths: Borrowed, count:i64));
 pg_action!(count_join, sift_ap_count_join, ());
 pg_call!(disabled_nodes, sift_ap_disabled_nodes, (path:Ptr), u64);
 pg_call!(compare_disabled, sift_ap_compare_disabled, (lhs: Borrowed, rhs: Borrowed), ApDisabled);
@@ -436,10 +443,23 @@ pub(crate) struct ApJsonScalar {
     pub(crate) scalar: bool,
     pub(crate) boolean: bool,
 }
-pg_call!(json_scalar, sift_ap_json_scalar, (data: Borrowed, length: u64, render: bool), ApJsonScalar);
+unsafe extern "C" {
+    fn sift_ap_json_scalar(
+        data: *const u8,
+        length: u64,
+        render: bool,
+        out: *mut ApJsonScalar,
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
+pub(crate) fn json_scalar(data: &[u8], render: bool) -> Result<ApJsonScalar, SiftError> {
+    let mut out = ApJsonScalar::default();
+    unsafe { sift_pg_base::host_result!(sift_ap_json_scalar(data.as_ptr(), data.len() as u64, render, &raw mut out)) }?;
+    Ok(out)
+}
 pg_call!(parse_input, sift_ap_parse_input, (input: Ptr, text: Ptr), ApRecordValue);
 pg_call!(session_zone, sift_ap_session_zone, (name: Ptr), Ptr);
-pg_call!(window_run, sift_ap_window_run, (context: Ptr, spec: Ptr, source: Ptr, carry: Ptr, emit: Ptr, arg: Ptr), Ptr);
+pg_call!(window_run, sift_ap_window_run, (context: Borrowed, spec: Borrowed, source: Borrowed, carry: Borrowed, emit: Borrowed, arg: Borrowed), Ptr);
 pg_action!(datebin_check, sift_ap_datebin_check, (status: u64));
 pg_action!(bigint_overflow, sift_ap_bigint_overflow, ());
 pub(crate) fn widen(value: u64) -> Result<f64, SiftError> {

@@ -339,8 +339,8 @@ pub(crate) fn handle_er_ext(
                 out[2] = rcx[0];
                 out[3] = cx[2];
             } else if c == 4 {
-                let cw = join_host::structs::case_when(a.cast(), ptr::null_mut())?;
-                let rw = join_host::structs::case_when(b.cast(), ptr::null_mut())?;
+                let cw = join_host::structs::case_when(a.cast(), None)?;
+                let rw = join_host::structs::case_when(b.cast(), None)?;
                 out[0] = cw[0];
                 out[1] = rw[0];
                 out[2] = cw[1];
@@ -355,9 +355,8 @@ pub(crate) fn handle_er_ext(
                     return Ok(out);
                 }
                 let rcx_args = p_u64::<u8>(join_host::structs::case_expr(b.cast())?[0]);
-                let w0_res = p_u64::<u8>(
-                    join_host::structs::case_when(client::list_node(rcx_args.cast(), 0), ptr::null_mut())?[1],
-                );
+                let w0_res =
+                    p_u64::<u8>(join_host::structs::case_when(client::list_node(rcx_args.cast(), 0), None)?[1]);
                 let sp = unsafe { &*p1.spec.cast::<CSiftAggSpec>() };
                 let parse = join_host::structs::planner(p_u64(p0[0]))?[0];
                 let having = p_u64::<u8>(join_host::structs::query_limits(parse)?[0]);

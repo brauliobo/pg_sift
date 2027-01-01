@@ -1,10 +1,12 @@
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
+use crate::plan::host::exec::bridge;
 use crate::plan::pb::backend::jstar_fuse::join_inputs;
 use crate::plan::pb::exports::*;
 use crate::plan::pb::{fuse, qual_fuse};
 use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg as sys;
 pub unsafe fn sift_agg_join_fact_probe_quals(r: NodeOpt<'_>, sh: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     unsafe {
@@ -94,13 +96,14 @@ pub unsafe extern "C" fn sift_agg_json_exception_read(
     cx: *mut sift_abi::HostMemCtx,
     o: *mut sift_abi::handles::SiftAggJsonValue,
 ) -> u32 {
-    (planner_entry(|| unsafe {
-        use sift_pg_base::pg::McxtOps as _;
+    planner_entry(|| unsafe {
         let payload = sift_pg_base::guard::opt_slice(pl.cast::<u8>(), ln as usize);
-        let cx_ref = sift_pg_base::pg::McxtRef::from_raw(cx);
-        let out_ref = PgRef::from_raw(o.cast());
-        Ok(fuse::json_exc_read_rs(ty, jc, payload, cx_ref, out_ref)? as u64)
-    })) as u32
+        let (status, value) = McxtRef::from_raw(cx).switch(|| bridge::extract_json(payload, ty, jc))?;
+        if status == crate::plan::consts::SAGG_JX_VALUE_ID {
+            o.cast::<bridge::SiftAggJsonValue>().write(value);
+        }
+        Ok(status)
+    })
 }
 pub unsafe extern "C" fn sift_agg_json_exception_raise(
     ty: u32,
@@ -109,8 +112,9 @@ pub unsafe extern "C" fn sift_agg_json_exception_raise(
     ln: u32,
     cx: *mut sift_abi::HostMemCtx,
 ) {
-    planner_entry(|| {
-        crate::plan::host::exec::bridge::check_json_cast(pl.cast(), cx.cast(), ty.into(), jc.into(), ln.into())
+    planner_entry(|| unsafe {
+        let payload = sift_pg_base::guard::opt_slice(pl.cast::<u8>(), ln as usize);
+        McxtRef::from_raw(cx).switch(|| bridge::check_json_cast(payload, ty, jc))
     })
 }
 pub unsafe extern "C" fn sift_agg_json_float_int(ty: u32, f: f64, o: *mut u64) -> u32 {
@@ -364,7 +368,7 @@ pub unsafe fn sift_agg_win_frame(
 ) -> bool {
     (planner_entry(|| {
         Ok(u64::from(crate::plan::pb::range_win::win_frame_rs(
-            wc.as_ptr().cast(),
+            unsafe { PgRef::from_raw(wc.as_ptr().cast()) },
             unsafe { &mut *rg.as_ptr().cast() },
             unsafe { &mut *hf.as_ptr().cast() },
             fr.as_ptr(),
@@ -402,8 +406,8 @@ pub unsafe fn sift_agg_window_open(
     em: NodeOpt<'_>,
     ea: NodeOpt<'_>,
 ) -> *mut PgNode {
-    planner_entry(|| {
-        crate::plan::host::pg::window_run(cx.cast(), sp.as_ptr(), sr.cast(), cy.as_ptr(), em.as_ptr(), ea.as_ptr())
+    planner_entry(|| unsafe {
+        crate::plan::host::pg::window_run(PgRef::from_raw(cx.cast()), sp, PgRef::from_raw(sr.cast()), cy, em, ea)
     })
 }
 pub unsafe fn sift_agg_window_step(r: NodeOpt<'_>) -> bool {

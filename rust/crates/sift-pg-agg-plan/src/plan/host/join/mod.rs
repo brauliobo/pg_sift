@@ -135,14 +135,14 @@ pub fn make_not(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
 pub fn text_datum(
     a: u64,
     b: u64,
-    value0: *mut PgNode,
-    value1: *mut PgNode,
+    value0: NodeOpt<'_>,
+    value1: NodeOpt<'_>,
     value2: *mut PgNode,
 ) -> Result<[*mut PgNode; 4], SiftError> {
     let mut out = [ptr::null_mut(); 4];
     let da = pg::text_datum(value2)?;
     let tc = pg::make_const(25, -1, 100, -1, da, 0, 0)?;
-    let items = pg::list3(value0, value1, tc)?;
+    let items = pg::list3(value0.as_ptr(), value1.as_ptr(), tc)?;
     out[0] = pg::make_func(a, b, items, 0, 100, 0)?.cast();
     Ok(out)
 }
@@ -193,8 +193,8 @@ pub fn store_virtual(a: *mut PgNode) -> Result<[*mut PgNode; 4], SiftError> {
     out[0] = pg::store_virtual(a)?.cast();
     Ok(out)
 }
-pub fn resize(a: *mut PgNode, b: u64, value0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(if !a.is_null() { pg::resize(a, b)? } else { pg::context_alloc(value0, b)? })
+pub fn resize(a: *mut PgNode, b: u64, value0: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
+    Ok(if !a.is_null() { pg::resize(a, b)? } else { pg::context_alloc(value0.as_ptr(), b)? })
 }
 pub fn construct_array(
     a: *mut PgNode,

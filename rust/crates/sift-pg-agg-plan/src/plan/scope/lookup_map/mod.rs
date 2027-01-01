@@ -516,14 +516,16 @@ pub fn lookup_try_pair_rels(
     if ok {
         for &rti in rtis.iter().filter(|&&rti| rti as u32 != f_id && rti as u32 != p_id) {
             let lrel = rel_at(root.cast(), rti)?;
-            if !add_lookup_rel(
-                pl,
-                unsafe { PgRef::from_raw(lrel) },
-                unsafe { PgRef::from_raw(map_rel) },
-                &mut lookup_relids,
-                &sj.pool,
-                &sj.sjs,
-            )? {
+            if !unsafe {
+                add_lookup_rel(
+                    pl,
+                    PgRef::from_raw(lrel),
+                    PgRef::from_raw(map_rel),
+                    &mut lookup_relids,
+                    &sj.pool,
+                    &sj.sjs,
+                )
+            }? {
                 unmatched.push(lrel);
             }
         }

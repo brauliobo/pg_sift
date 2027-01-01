@@ -30,12 +30,12 @@ pub fn cost_settings(spec: NodeOpt<'_>) -> Result<CostSettingsResult, SiftError>
     })
 }
 pub fn can_use_index(
-    root: *mut PgNode,
-    rel: *mut HostRelOptInfo,
-    index: *mut HostIndexOptInfo,
+    root: NodeOpt<'_>,
+    rel: PlanRelOpt<'_>,
+    index: PlanIndexOpt<'_>,
     spec: *mut PgNode,
 ) -> Result<u64, SiftError> {
-    let [rt, rl, ix, sp] = [root, rel.cast(), index.cast(), spec];
+    let [rt, rl, ix, sp] = [root.as_ptr(), rel.as_ptr().cast(), index.as_ptr().cast(), spec];
     let ops = if !ix.is_null() && fd_get(ix, FD_INDEXOPTINFO_HYPOTHETICAL) == 0 {
         store_ops_for_oid(fd_get(ix, FD_INDEXOPTINFO_INDEXOID) as u32, false)?.cast_mut().cast::<PgNode>()
     } else {
@@ -56,12 +56,8 @@ pub fn can_use_index(
             },
     ))
 }
-pub fn index_selectivity(
-    index: *mut HostIndexOptInfo,
-    spec: *mut PgNode,
-    clauses: *mut PgList,
-) -> Result<f64, SiftError> {
-    let ioid = fd_get(index.cast(), FD_INDEXOPTINFO_INDEXOID);
+pub fn index_selectivity(index: PlanIndexOpt<'_>, spec: NodeOpt<'_>, clauses: *mut PgList) -> Result<f64, SiftError> {
+    let ioid = fd_get(index.as_ptr().cast(), FD_INDEXOPTINFO_INDEXOID);
     let ops = store_ops_for_oid(ioid as u32, false)?.cast_mut().cast::<PgNode>();
     bridge::tail::answer_fraction(ops, spec, clauses, ioid)
 }
@@ -292,13 +288,13 @@ pub struct ExpressionCostResult {
     pub cost: f64,
 }
 pub fn expression_cost(
-    root: *mut PgNode,
+    root: NodeOpt<'_>,
     spec: *mut PgNode,
     read: *mut sift_abi::PgBitmapset,
     position: i64,
 ) -> Result<ExpressionCostResult, SiftError> {
     let mut ap = crate::plan::host::operations::ApPlanHooks::default();
-    pack!(ap, p = [root, spec, read.cast()], i = [position]);
+    pack!(ap, p = [root.as_ptr(), spec, read.cast()], i = [position]);
     let r = op_d(4, 3, ap)?;
     Ok(ExpressionCostResult { columns: r.query.cast(), cost: r.cost })
 }
@@ -332,7 +328,7 @@ pub fn read_columns(
     } else {
         m
     };
-    let bq = crate::plan::qual::batch::bq_pg_clauses(index.cast(), quals.cast())?;
+    let bq = crate::plan::qual::batch::bq_pg_clauses(unsafe { PgRef::from_raw(index.cast()) }, quals.cast())?;
     Ok(ReadColumnsResult { filter: f.cast(), measure: m.cast(), combined: m2.cast(), clauses: bq.cast() })
 }
 pub fn compatible_types(left: *mut PgNode, right: *mut PgNode) -> Result<u64, SiftError> {
@@ -368,5 +364,5 @@ pub fn has_param(node: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(safety::has_any_param_impl(node)?))
 }
 pub fn base_clauses(index: PlanIndexOpt<'_>, quals: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    Ok(crate::plan::qual::batch::bq_pg_clauses(index.as_ptr().cast(), quals.as_ptr().cast())?)
+    Ok(crate::plan::qual::batch::bq_pg_clauses(crate::pg::opt_abi(index), quals.as_ptr().cast())?)
 }

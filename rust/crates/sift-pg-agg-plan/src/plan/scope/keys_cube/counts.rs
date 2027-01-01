@@ -37,7 +37,7 @@ pub fn is_key_count(plan: &ScopePlan<'_>, call: PgRef<'_, Aggref>) -> Result<boo
     if call.args().len() != 1 || !argument.is_some_and(|argument| is_key(plan, argument)) {
         return Ok(false);
     }
-    let (is_known, kind) = aggregate_kind(call.as_ptr().cast())?;
+    let (is_known, kind) = aggregate_kind(crate::pg::opt_abi(Some(call)))?;
     Ok(is_known != 0 && kind as u32 == SAGG_COUNT_DISTINCT && exprs::is_deterministic(call.inputcollid())?)
 }
 

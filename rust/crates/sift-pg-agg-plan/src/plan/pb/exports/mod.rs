@@ -135,8 +135,8 @@ pub unsafe extern "C" fn sift_agg_cut_desc(b: *mut PgNode, a: *mut PgNode) {
 }
 pub fn sift_hybrid_par_shape_ok(
     r: *mut PgNode,
-    l: *mut HostRelOptInfo,
-    t: *mut PgNode,
+    l: PlanRelOpt<'_>,
+    t: NodeOpt<'_>,
     fa: bool,
 ) -> Result<bool, SiftError> {
     misc::hybrid_par_shape_ok_rs(r.cast(), l, t, fa)
@@ -205,7 +205,9 @@ pub unsafe extern "C" fn sift_agg_const_array_len(e: *mut PgNode) -> u32 {
     (planner_entry(|| card_prune::export_const_array_len(e.cast()))) as u32
 }
 pub unsafe extern "C" fn sift_agg_card_query(cl: *mut PgNode, ri: u32, ix: *mut HostIndexOptInfo, o: *mut PgNode) {
-    planner_entry(|| card_prune::export_card_query(cl.cast(), ix, o.cast(), ri))
+    planner_entry(|| unsafe {
+        card_prune::export_card_query(cl.cast(), PgRef::from_raw(ix), PgRef::from_raw(o.cast()), ri)
+    })
 }
 pub unsafe extern "C" fn sift_agg_card_rel(
     r: *mut PgNode,
@@ -353,5 +355,5 @@ pub unsafe fn sift_agg_const_keys_output(
     .cast())
 }
 pub unsafe fn sift_agg_lookup_keys_guess(r: NodeOpt<'_>, l: PlanRelOpt<'_>, a: i16, lk: PlanRelOpt<'_>) -> f64 {
-    planner_entry(|| cost_share::export_lookup_keys_guess(r.as_ptr().cast(), l.as_ptr(), lk.as_ptr(), a))
+    planner_entry(|| cost_share::export_lookup_keys_guess(r.as_ptr().cast(), l, lk.as_ptr(), a))
 }

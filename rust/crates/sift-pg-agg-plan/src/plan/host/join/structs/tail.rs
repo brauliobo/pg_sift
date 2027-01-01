@@ -380,9 +380,9 @@ pub fn aggplan_pair_src(a: NodeOpt<'_>, b: u64) -> Result<*mut PgNode, SiftError
 
     Ok(crate::pg::node_ptr(ap_host::arr_rw(fd_addr(p, FD_AGGPLAN_PAIR_SRC), 8, b, false, 0)))
 }
-pub fn pair_source_aggplan_pair_src(a: *mut PgNode, b: u64, value0: *mut PgNode) -> Result<u64, SiftError> {
+pub fn pair_source_aggplan_pair_src(a: *mut PgNode, b: u64, value0: NodeOpt<'_>) -> Result<u64, SiftError> {
     let p = a;
-    ap_host::arr_rw(fd_addr(p, FD_AGGPLAN_PAIR_SRC), 8, b, true, value0 as usize as u64);
+    ap_host::arr_rw(fd_addr(p, FD_AGGPLAN_PAIR_SRC), 8, b, true, value0.as_ptr() as usize as u64);
     Ok(0)
 }
 pub fn set_aggplan_test_dims(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<u64, SiftError> {

@@ -110,21 +110,21 @@ pub(crate) fn unique_target(path: PgRef<'_, sys::UniquePath>) -> (u64, u64) {
 }
 fn join_custom_path(
     kind: u64,
-    rel: *mut PgNode,
+    rel: NodeOpt<'_>,
     [startup, total, rows]: [u64; 3],
-    private: *mut PgNode,
-    children: *mut PgNode,
+    private: NodeOpt<'_>,
+    children: NodeOpt<'_>,
 ) -> Result<*mut PgNode, SiftError> {
     let [startup, total, rows] = [startup, total, rows].map(f64::from_bits);
-    pg::custom_path(rel, core::ptr::null_mut(), private, children, join_cb(17 + kind)?, startup, total, rows)
+    pg::custom_path(rel, None, private, children, unsafe { PgRef::from_raw(join_cb(17 + kind)?) }, startup, total, rows)
 }
 pub fn cost_join_cb(
-    a: *mut PgNode,
+    a: NodeOpt<'_>,
     value0: u64,
     value1: u64,
     value2: u64,
-    value3: *mut PgNode,
-    value4: *mut PgNode,
+    value3: NodeOpt<'_>,
+    value4: NodeOpt<'_>,
 ) -> Result<*mut PgNode, SiftError> {
     let cp = join_custom_path(1, a, [value0, value1, value2], value3, value4)?;
 
@@ -160,12 +160,12 @@ pub fn custom_scan_plan(
     Ok(out)
 }
 pub fn custom_path_for_dimension(
-    a: *mut PgNode,
+    a: NodeOpt<'_>,
     value0: u64,
     value1: u64,
     value2: u64,
-    value3: *mut PgNode,
-    value4: *mut PgNode,
+    value3: NodeOpt<'_>,
+    value4: NodeOpt<'_>,
     value5: u64,
 ) -> Result<*mut PgNode, SiftError> {
     let cp = join_custom_path(2, a, [value0, value1, value2], value3, value4)?;
@@ -187,7 +187,7 @@ pub fn cost_join_cb_0_3_5(
     value3: NodeOpt<'_>,
     value4: NodeOpt<'_>,
 ) -> Result<*mut PgNode, SiftError> {
-    let cp = join_custom_path(3, a.as_ptr(), [value0, value1, value2], value3.as_ptr(), value4.as_ptr())?;
+    let cp = join_custom_path(3, a, [value0, value1, value2], value3, value4)?;
     pg::set_disabled(cp, 0)?;
     summary::force_price(cp)?;
     Ok(cp)
@@ -270,12 +270,12 @@ pub(crate) fn materialize_paths(
     paths: &[u64],
 ) -> Result<(), SiftError> {
     pg::materialize_paths(
-        root.as_ptr().cast(),
-        join.as_ptr().cast(),
-        inner.as_ptr().cast(),
-        extra.as_ptr().cast(),
+        crate::pg::opt_abi(Some(root)),
+        crate::pg::opt_abi(Some(join)),
+        crate::pg::opt_abi(Some(inner)),
+        crate::pg::opt_abi(Some(extra)),
         kind as u64,
-        paths.as_ptr().cast_mut().cast(),
+        unsafe { PgRef::from_raw(paths.as_ptr().cast_mut().cast()) },
         paths.len() as i64,
     )?;
     Ok(())
@@ -354,7 +354,7 @@ pub fn store_attribute_info(a: *mut PgNode, b: u64, value0: u64, value1: u64) ->
     Ok((ap.action, ap.tag))
 }
 pub fn dimension_cache_open(
-    a: *mut PgNode,
+    a: NodeOpt<'_>,
     value0: *mut PgNode,
     value1: *mut PgNode,
     value2: u64,
@@ -362,7 +362,7 @@ pub fn dimension_cache_open(
     value4: u64,
 ) -> Result<(u64, u64), SiftError> {
     let args = [(value0) as usize as u64, (value1) as usize as u64, value2, value3, value4];
-    let ap = dimcache_exec(a, 0, args.as_ptr().cast())?;
+    let ap = dimcache_exec(a.as_ptr(), 0, args.as_ptr().cast())?;
     Ok((ap.kind as u64, ap.action))
 }
 fn dimcache_exec(
@@ -465,7 +465,7 @@ pub fn lead_heap_att(
     value6: NodeOpt<'_>,
 ) -> Result<(u64, u64), SiftError> {
     let lead = i64::from(unsafe { ext::sift_agg_lead_heap_att(PgRef::from_raw(value3.as_ptr().cast())) }?) as u64;
-    join_key_share(a.as_ptr(), b.as_ptr(), lead, [value0.as_ptr(), value1.as_ptr(), value6.as_ptr()])
+    join_key_share(a, b, lead, [value0.as_ptr(), value1.as_ptr(), value6.as_ptr()])
 }
 pub fn agg_cost(
     a: NodeOpt<'_>,
@@ -532,8 +532,8 @@ pub fn group_spill_cost(a: NodeOpt<'_>, b: u64, value0: u64) -> Result<u64, Sift
     }?)
 }
 pub fn base_lead_att(
-    a: *mut PgNode,
-    b: *mut PgNode,
+    a: NodeOpt<'_>,
+    b: NodeOpt<'_>,
     value0: *mut PgNode,
     value1: *mut PgNode,
     value3: u64,
@@ -577,8 +577,8 @@ pub fn stat_int_span(a: *mut PgNode, b: *mut PgNode) -> Result<[u64; 4], SiftErr
     Ok([ok, lo as u64, hi as u64, 0])
 }
 fn join_key_share(
-    root: *mut PgNode,
-    rel: *mut PgNode,
+    root: NodeOpt<'_>,
+    rel: NodeOpt<'_>,
     lead: u64,
     [fact, dimension, distinct]: [*mut PgNode; 3],
 ) -> Result<(u64, u64), SiftError> {
@@ -586,8 +586,8 @@ fn join_key_share(
     let share = unsafe {
         pg_try_call(|| {
             (ext::sift_agg_join_key_share(
-                PgRef::from_raw(root.cast()),
-                PgRef::from_raw(rel.cast()),
+                root,
+                PgRef::from_raw(rel.as_ptr().cast()),
                 (lead) as i16,
                 PgRef::from_raw(fact.cast()),
                 PgRef::from_raw(dimension.cast()),
@@ -599,8 +599,8 @@ fn join_key_share(
     }?;
     Ok((share, rows.to_bits()))
 }
-pub fn storeops_conn(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(!a.is_null() && fd_get(a, FD_SIFTSTOREOPS_CONN) != 0))
+pub fn storeops_conn(a: NodeOpt<'_>) -> Result<u64, SiftError> {
+    Ok(u64::from(a.is_some() && fd_get(a.as_ptr(), FD_SIFTSTOREOPS_CONN) != 0))
 }
 pub fn store_ops_require(relid: u64, is_table: u64) -> Result<*mut PgNode, SiftError> {
     unsafe { pg_try_call(|| hooks::sift_store_ops_require(relid as u32, is_table != 0) as *mut PgNode) }

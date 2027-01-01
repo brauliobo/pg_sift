@@ -235,8 +235,8 @@ pub fn join_guessed_keys(
     let mut rels = [0usize; SIFT_STAR_MAX_DIMS];
     fill_probe_atts(sh, true, &mut atts, Some(&mut rels))?;
     crate::plan::pb::cost_share::export_lookups_guess(
-        root.as_ptr().cast(),
-        sh.fact.cast(),
+        crate::pg::opt_abi(Some(root)),
+        unsafe { PgRef::from_raw(sh.fact.cast()) },
         atts.as_ptr() as *mut PgNode,
         rels.as_ptr() as *mut PgNode,
         sh.nd as i32,
@@ -283,7 +283,7 @@ pub fn join_elem_nest_ok(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
                     pr = crate::pg::node_ptr(
                         join_host::structs::case_when(
                             list_first(crate::pg::u64_ptr::<sift_abi::PgList>(cx[0]))?.cast(),
-                            ptr::null_mut(),
+                            None,
                         )?[1],
                     )
                     .cast();

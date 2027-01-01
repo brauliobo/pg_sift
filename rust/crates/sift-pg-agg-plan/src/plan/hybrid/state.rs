@@ -1,4 +1,5 @@
 use crate::hooks;
+use crate::pg::NodeOpt;
 use crate::plan::hybrid::bitmask::{CHybridParHdr, CHybridParTotals, CSiftMatchKeys};
 use crate::plan::hybrid::exec::{HybridChunkBuf, POINT_BATCH};
 use crate::plan::s1::hybrid::exec;
@@ -418,7 +419,7 @@ impl HybShell {
         Ok(f(unsafe { &mut *ptr }))
     }
 
-    pub fn attach_state(self, estate: Option<PgRef<'_, PgNode>>) -> Result<(*mut RustHybState, [u64; 24]), SiftError> {
+    pub fn attach_state(self, estate: NodeOpt<'_>) -> Result<(*mut RustHybState, [u64; 24]), SiftError> {
         let (_, p) = self.shell_ptrs()?;
         let mut st = Box::new(RustHybState::default());
         st.cs = p[1];
@@ -506,8 +507,7 @@ pub fn hyb_plan_recheck_needed(plan: u64) -> bool {
     unsafe { hooks::sift_plan_recheck_needed(crate::pg::u64_const(plan)) }
 }
 pub fn hyb_explain_text(es: PgRef<'_, PgNode>, label: &core::ffi::CStr, val: *const c_char) -> Result<(), SiftError> {
-    let _ =
-        crate::plan::s1::hybrid::exec::explain_text(es.as_ptr(), label.as_ptr() as *mut PgNode, val as *mut PgNode)?;
+    let _ = crate::plan::s1::hybrid::exec::explain_text(Some(es), label.as_ptr() as *mut PgNode, val as *mut PgNode)?;
     Ok(())
 }
 pub fn hyb_explain_cstr(
@@ -524,16 +524,15 @@ pub fn hyb_explain_int(
     val: i64,
 ) -> Result<(), SiftError> {
     let up = unit.map_or(core::ptr::null_mut::<PgNode>(), |u| u.as_ptr() as *mut PgNode);
-    let _ =
-        crate::plan::s1::hybrid::exec::join_exec(es.as_ptr(), label.as_ptr() as *mut PgNode, val as u64, up.cast())?;
+    let _ = crate::plan::s1::hybrid::exec::join_exec(Some(es), label.as_ptr() as *mut PgNode, val as u64, up.cast())?;
     Ok(())
 }
 pub fn hyb_explain_bool(es: PgRef<'_, PgNode>, label: &core::ffi::CStr, val: bool) -> Result<(), SiftError> {
-    let _ = crate::plan::s1::hybrid::exec::put_group_value(es.as_ptr(), label.as_ptr() as *mut PgNode, u64::from(val))?;
+    let _ = crate::plan::s1::hybrid::exec::put_group_value(Some(es), label.as_ptr() as *mut PgNode, u64::from(val))?;
     Ok(())
 }
 #[inline]
-pub fn hyb_plan_docs(plan: Option<PgRef<'_, PgNode>>) -> Result<f64, SiftError> {
+pub fn hyb_plan_docs(plan: NodeOpt<'_>) -> Result<f64, SiftError> {
     let Some(plan) = plan else {
         return Ok(0.0);
     };

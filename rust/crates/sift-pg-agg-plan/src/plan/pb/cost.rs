@@ -5,7 +5,7 @@ use super::{
     PB_TAG_SAOP as TAG_SAOP, backend, bms_is_member, list_first, list_len, list_nth, node_tag, pg_expr_mut, pg_lappend,
     pg_list_free, pg_list_make1,
 };
-use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
+use crate::pg::{PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{
     RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE, RTE_FUNCTION, RTE_RELATION_WORD as RTE_RELATION,
     RTE_SUBQUERY_WORD as RTE_SUBQUERY, RTE_VALUES, SIFT_CSTAT_HAS_NDV, TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR,
@@ -149,23 +149,20 @@ pub fn group_spill_cost_rs(
         Ok(cost)
     }
 }
-fn probe_qual_mut(node: NodeOpt<'_>, relid: u32) -> Result<*mut PgNode, SiftError> {
-    if node.is_none() {
-        return Ok(ptr::null_mut());
-    }
-    let tag = node_tag(node.as_ptr().cast());
-    if tag == TAG_VAR {
-        let vi = query::var_info(node.as_ptr().cast());
-        if vi.varno as u32 == relid && vi.levelsup == 0 {
-            let b = backend::run::copy_base_var(node)?;
-            return Ok(b);
-        }
-    }
-    if tag == crate::plan::consts::TAG_PARAM {
-        let b = backend::run::parameter_value(node)?;
-        return Ok(b);
-    }
-    pg_expr_mut(node, &mut |child| probe_qual_mut(unsafe { PgRef::from_raw(child.cast()) }, relid))
+fn probe_qual_mut(node: super::Expr<'_>, relid: u32) -> Result<super::Expr<'_>, SiftError> {
+    let Some(n) = node else { return Ok(None) };
+    let tag = node_tag(n.as_ptr().cast());
+    let value = if tag == TAG_VAR && {
+        let vi = query::var_info(n.as_ptr().cast());
+        vi.varno as u32 == relid && vi.levelsup == 0
+    } {
+        backend::run::copy_base_var(crate::pg::opt_abi(node))?
+    } else if tag == crate::plan::consts::TAG_PARAM {
+        backend::run::parameter_value(crate::pg::opt_abi(node))?
+    } else {
+        return pg_expr_mut(node, &mut |child| probe_qual_mut(child, relid));
+    };
+    Ok(unsafe { PgRef::from_raw(value.cast()) })
 }
 pub fn preagg_answered_rs(
     root: PlanRootOpt<'_>,
@@ -173,12 +170,7 @@ pub fn preagg_answered_rs(
     ix: PlanIndexOpt<'_>,
     spec: *const sift_abi::handles::SiftAggSpec,
 ) -> Result<f64, SiftError> {
-    let ca = backend::sift_range::index_paths::can_use_index(
-        root.as_ptr().cast(),
-        rel.as_ptr(),
-        ix.as_ptr(),
-        spec as *mut PgNode,
-    )?;
+    let ca = backend::sift_range::index_paths::can_use_index(crate::pg::opt_abi(root), rel, ix, spec as *mut PgNode)?;
     if ca == 0 {
         return Ok(0.0);
     }
@@ -188,9 +180,14 @@ pub fn preagg_answered_rs(
     let mut quals: *mut PgNode = ptr::null_mut();
     for item in crate::plan::host::client::list_ptrs((rli.restrictions).cast()) {
         let rii = query::restrict_info(item.cast());
-        quals = pg_lappend(quals, probe_qual_mut(unsafe { PgRef::from_raw(rii.clause.cast()) }, relid)?)?;
+        quals =
+            pg_lappend(quals, probe_qual_mut(unsafe { PgRef::from_raw(rii.clause.cast()) }, relid)?.as_ptr().cast())?;
     }
-    let ans = backend::sift_range::index_paths::index_selectivity(ix.as_ptr(), spec as *mut PgNode, quals.cast())?;
+    let ans = backend::sift_range::index_paths::index_selectivity(
+        ix,
+        unsafe { PgRef::from_raw(spec as *mut PgNode) },
+        quals.cast(),
+    )?;
     Ok(ans)
 }
 pub fn cte_root_rs(root: *mut HostPlannerInfo, rte: *mut PgNode) -> *mut HostPlannerInfo {
@@ -226,7 +223,7 @@ pub fn cte_root_rs(root: *mut HostPlannerInfo, rte: *mut PgNode) -> *mut HostPla
         ptr::null_mut()
     }
 }
-fn filter_counted(root: *mut HostPlannerInfo, ri: *const PgNode) -> Result<bool, SiftError> {
+fn filter_counted(root: PlanRootOpt<'_>, ri: *const PgNode) -> Result<bool, SiftError> {
     let rii = query::restrict_info(ri.cast());
     let cl = rii.clause;
     let tag = node_tag(cl);
@@ -238,25 +235,25 @@ fn filter_counted(root: *mut HostPlannerInfo, ri: *const PgNode) -> Result<bool,
     if list_len(args) != 2 {
         return Ok(true);
     }
-    let sa = pg::restriction_stats(root.cast(), args.cast(), 0)?;
+    let sa = pg::restriction_stats(root.as_ptr().cast(), args.cast(), 0)?;
     if sa.found == 0 {
         return Ok((pg::ast_has_vars(list_first(args))? != 0) && (pg::ast_has_vars(list_nth(args, 1))? != 0));
     }
     Ok(sa.has_stats != 0)
 }
-fn lookup_counted(root: *mut HostPlannerInfo, lookup: *const HostRelOptInfo) -> Result<bool, SiftError> {
+fn lookup_counted(root: PlanRootOpt<'_>, lookup: *const HostRelOptInfo) -> Result<bool, SiftError> {
     let ri = query::rel_info(lookup.cast());
     if ri.kind == RELOPT_JOINREL {
         let mut all = true;
         for r in crate::plan::pb::bms_members((ri.relids).cast()) {
-            let pr = query::planner_rel(root, r as i64);
+            let pr = query::planner_rel(root.as_ptr(), r as i64);
             if !pr.is_null() {
                 all &= lookup_counted(root, pr)?;
             }
         }
         return Ok(all);
     }
-    let rta = query::planner_rt(root, ri.relid);
+    let rta = query::planner_rt(root.as_ptr(), ri.relid);
     let rti = query::rte_info(rta.cast());
     if rti.kind == RTE_VALUES {
         return Ok(true);
@@ -338,21 +335,21 @@ fn correlated_join_cap(root: PlanRootOpt<'_>, lookup: PlanRelOpt<'_>) -> (bool, 
     (false, 0.0)
 }
 pub fn lookup_keys_guess_rs(
-    root: *mut HostPlannerInfo,
-    rel: *mut HostRelOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
     att: i16,
     lookup: *const HostRelOptInfo,
 ) -> Result<f64, SiftError> {
-    let (is_corr, corr_cap) = unsafe { correlated_join_cap(PgRef::from_raw(root), PgRef::from_raw(lookup)) };
+    let (is_corr, corr_cap) = unsafe { correlated_join_cap(root, PgRef::from_raw(lookup)) };
     let counted = lookup_counted(root, lookup)?;
     let lri = query::rel_info(lookup.cast());
     let lrows = lri.rows;
     let rows = lrows.max(1.0);
     let mut stat = None;
     if (is_corr && corr_cap > rows) || !counted {
-        let ri = query::rel_info(rel.cast());
+        let ri = query::rel_info(rel.as_ptr().cast());
         let var = pg::make_var(ri.relid, att as i64, 0, 0, 0, 0)?;
-        let stats = pg::variable_stats(root.cast(), var, 0, 0.0)?;
+        let stats = pg::variable_stats(root.as_ptr().cast(), var, 0, 0.0)?;
         stat = Some(PgColStatIr {
             is_default: stats.default_estimate != 0,
             ndistinct: stats.distinct_count,
@@ -362,8 +359,8 @@ pub fn lookup_keys_guess_rs(
     Ok(lookup_keys_guess(stat.as_ref(), lrows, counted, is_corr.then_some(corr_cap)))
 }
 pub fn lookups_guess_rs(
-    root: *mut HostPlannerInfo,
-    rel: *mut HostRelOptInfo,
+    root: PlanRootOpt<'_>,
+    rel: PlanRelOpt<'_>,
     atts: &[i16],
     lookups: &[*mut HostRelOptInfo],
     input_rows: f64,
@@ -373,6 +370,6 @@ pub fn lookups_guess_rs(
     for (&att, &lk) in atts[..n].iter().zip(&lookups[..n]) {
         g.push(if att > 0 { lookup_keys_guess_rs(root, rel, att, lk)? } else { 1.0 });
     }
-    let ri = query::rel_info(rel.cast());
+    let ri = query::rel_info(rel.as_ptr().cast());
     Ok(sift_rs_f6_lookups_guess(&atts[..n], &g, n as u32, ri.rows, input_rows))
 }

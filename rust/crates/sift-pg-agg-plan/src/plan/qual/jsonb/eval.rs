@@ -476,7 +476,7 @@ pub fn json_append_scankeys(
     jsonqual: *mut PgList,
     reloid: u32,
     is_table: bool,
-    keys: *mut PgNode,
+    keys: NodeOpt<'_>,
     nkeys: &mut c_int,
 ) -> Result<(), SiftError> {
     if jsonqual.is_null() {

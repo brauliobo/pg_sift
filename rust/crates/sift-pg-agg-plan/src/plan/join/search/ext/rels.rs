@@ -126,8 +126,8 @@ fn mk_range_call(
     join_host::text_datum(
         u64::from(ctor),
         u64::from(range),
-        lo.as_ptr().cast(),
-        hi.as_ptr().cast(),
+        crate::pg::opt_abi(Some(lo)),
+        crate::pg::opt_abi(Some(hi)),
         crate::plan::join::search::ptr_cast(flags.as_ptr()),
     )
     .map(|out| out[0])

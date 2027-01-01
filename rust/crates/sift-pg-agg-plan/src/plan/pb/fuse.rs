@@ -1,5 +1,5 @@
 use super::backend::query;
-use super::{backend, bms_is_member, opt_ptr as ptr_of, pg_equal, pg_lappend_ref, pg_mcxt_delete, switch_cx};
+use super::{backend, bms_is_member, pg_equal, pg_lappend_ref, pg_mcxt_delete, switch_cx};
 use crate::pg::NodeOpt;
 use crate::plan::consts::{BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR};
 use crate::plan::host::pg;
@@ -8,8 +8,7 @@ use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZ
 use sift_abi::{HostMemCtx, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::consts::SIFT_FUSE_MAX_SPANS;
-use sift_pg_base::pg::McxtRef;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::nodes::OperatorKind;
 use sift_pg_sys::pg as sys;
 use sift_planner::{fuse_finalize_spans, fuse_narrow_bound};
@@ -52,7 +51,7 @@ fn bounded_keys_rs(
             if !lead_var(a0, att) {
                 return Ok(None);
             }
-            let tp = backend::sift_range::index_paths::compatible_types(ptr_of(a0).cast(), ptr_of(a1).cast())?;
+            let tp = backend::sift_range::index_paths::compatible_types(a0.as_ptr().cast(), a1.as_ptr().cast())?;
             if tp == 0 {
                 return Ok(None);
             }
@@ -165,7 +164,7 @@ pub fn fuse_describe_rs(
             hi_v[i] = h;
         }
         crate::plan::host::exec::bridge::tail::set_key_spans(
-            ptr_of(arm),
+            arm.as_ptr(),
             lo_v.as_ptr() as *mut PgNode,
             hi_v.as_ptr() as *mut PgNode,
             n as i64,
@@ -221,7 +220,7 @@ pub fn fuse_gates_fit_rs(c: NodeOpt<'_>) -> Result<bool, SiftError> {
         let shared = QualSet::build(common)?;
         for i in 0..narms {
             let own = own_quals_from_sets(&qsets[i], &shared)?;
-            if crate::plan::host::exec::bridge::make_clause(ptr_of(cx).cast(), own.as_ptr().cast(), ptr_of(specs[i]))?
+            if crate::plan::host::exec::bridge::make_clause(cx.as_ptr().cast(), own.as_ptr().cast(), specs[i].as_ptr())?
                 == 0
             {
                 return Ok(false);
@@ -230,7 +229,7 @@ pub fn fuse_gates_fit_rs(c: NodeOpt<'_>) -> Result<bool, SiftError> {
         Ok(true)
     })();
     drop(_old_mcxt);
-    let _ = pg_mcxt_delete(ptr_of(cx));
+    let _ = pg_mcxt_delete(cx.as_ptr());
     res
 }
 pub fn fuse_prep_pass_rs<'a>(
@@ -255,9 +254,9 @@ pub fn fuse_prep_pass_rs<'a>(
         quals = if !is_part { backend::jstar_fuse::fuse::arm_quals(c, src, common)? } else { common };
     }
     let keys = crate::plan::host::exec::bridge::scan_keys(
-        ptr_of(ps).cast(),
-        ptr_of(cx).cast(),
-        ptr_of(src),
+        ps.as_ptr().cast(),
+        cx.as_ptr().cast(),
+        src.as_ptr(),
         quals.as_ptr().cast(),
         ptr::from_mut(nkeys_out).cast(),
         u64::from(same_keys),
@@ -265,31 +264,13 @@ pub fn fuse_prep_pass_rs<'a>(
     let shared = if !same_keys { Some(QualSet::build(common)?) } else { None };
     for i in 0..narms {
         let own = if let Some(ref sh) = shared { own_quals_from_sets(&qsets[i], sh)? } else { PgListRef::NIL };
-        crate::plan::host::exec::bridge::set_arm_gate(ptr_of(cx).cast(), ptr_of(arms), own.as_ptr().cast(), i as i64)?;
+        crate::plan::host::exec::bridge::set_arm_gate(
+            cx.as_ptr().cast(),
+            arms.as_ptr(),
+            own.as_ptr().cast(),
+            i as i64,
+        )?;
     }
     // SAFETY: `keys` is null or a live `ScanKeyData` array returned by `scan_keys`.
     Ok(unsafe { PgRef::from_raw(keys.cast()) })
-}
-pub(super) fn json_exc_read_rs(
-    typid: u32,
-    jsonb_cast: bool,
-    payload: &[u8],
-    cx: McxtRef<'_>,
-    out: NodeOpt<'_>,
-) -> Result<u32, SiftError> {
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
-    let res = (|| -> Result<u32, SiftError> {
-        let cls_a = backend::sift_range::type_features(None, typid as u64)?;
-        let cls = cls_a.class as u32;
-        let v = crate::plan::host::exec::bridge::extract_json(
-            unsafe { PgRef::from_raw(payload.as_ptr() as *mut PgNode) },
-            unsafe { PgRef::from_raw(ptr_of(out)) },
-            typid as u64,
-            (cls as u64) | (u64::from(jsonb_cast) << 8),
-            payload.len() as u64,
-        )?;
-        Ok(v as u32)
-    })();
-    drop(_old_mcxt);
-    res
 }

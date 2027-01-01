@@ -159,12 +159,12 @@ fn load_side(
     let l = bytes.len();
     if l > *cap {
         *cap = grow_side_buf_cap(*cap, l, MAX_ALLOC_SIZE);
-        *buf = join_host::resize(*buf, *cap as u64, cx.as_ptr().cast())?;
+        *buf = join_host::resize(*buf, *cap as u64, crate::pg::opt_abi(Some(cx)))?;
     }
     if l > 0 {
         unsafe { sift_pg_base::guard::copy_opt(bytes.as_ptr(), (*buf).cast::<u8>(), l) };
     }
-    join_host::store_minimal(unsafe { PgRef::from_raw(*buf) }, unsafe { PgRef::from_raw(slot.as_ptr().cast()) })?;
+    join_host::store_minimal(unsafe { PgRef::from_raw(*buf) }, crate::pg::opt_abi(Some(slot)))?;
     Ok(())
 }
 fn load_pair_sides(

@@ -32,7 +32,7 @@ impl StatsSlot {
     ) -> Result<(), SiftError> {
         let out = self.0.as_ptr().cast::<PgNode>();
         fd_set_ptr(out, FD_VSD_REL, rel.as_ptr());
-        pg::attribute_statistics(rte.as_ptr().cast(), out, i64::from(attnum))
+        pg::attribute_statistics(crate::pg::opt_abi(Some(rte)), unsafe { PgRef::from_raw(out) }, i64::from(attnum))
     }
 
     /// Lets an earlier hook answer first.

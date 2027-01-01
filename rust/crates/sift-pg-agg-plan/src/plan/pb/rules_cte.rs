@@ -362,16 +362,16 @@ pub(super) fn const_key_groupings_rs(p: NodeOpt<'_>, out: &mut *mut PgNode) -> R
         Ok(true)
     }
 }
-fn phv_mut(node: *mut PgNode, phvs: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    if !node.is_null() && node_tag(node) == TAG_PHV {
-        let nid = query::node_fields::placeholder_id(node);
-        for phv in list_ptrs(phvs) {
-            if query::node_fields::placeholder_id(phv) == nid {
-                return pg_copy_object(phv);
+fn phv_mut<'a>(node: super::Expr<'a>, phvs: &[PgRef<'a, sift_pg_sys::pg::Node>]) -> Result<super::Expr<'a>, SiftError> {
+    if node.is_some() && node_tag(node.as_ptr().cast()) == TAG_PHV {
+        let nid = query::node_fields::placeholder_id(node.as_ptr().cast());
+        for &phv in phvs {
+            if query::node_fields::placeholder_id(phv.as_ptr().cast()) == nid {
+                return super::pg_copy_ref(Some(phv));
             }
         }
     }
-    pg_expr_mut(unsafe { PgRef::from_raw(node) }, &mut |child| phv_mut(child, phvs))
+    pg_expr_mut(node, &mut |child| phv_mut(child, phvs))
 }
 pub(super) fn const_keys_output_rs(
     root: *mut sift_abi::HostPlannerInfo,
@@ -385,7 +385,7 @@ pub(super) fn const_keys_output_rs(
     if gsets.is_empty() {
         return Ok(tlist.as_ptr().cast());
     }
-    let mut phvs: *mut PgNode = ptr::null_mut();
+    let mut phvs = Vec::new();
     for te in tlist.iter().flatten() {
         let te: *mut PgNode = te.as_ptr().cast();
         let ti = query::tail::tle_info(te);
@@ -399,13 +399,13 @@ pub(super) fn const_keys_output_rs(
         if node_tag(ti.expr) == TAG_PHV {
             let phv = pg_copy_object(ti.expr)?;
             query::node_fields::set_placeholder_expr(phv, out_expr);
-            phvs = pg_lappend(phvs, phv)?;
+            phvs.push(unsafe { sift_pg_base::pg::planner::live(phv)? });
             out_expr = phv;
         }
         query::node_fields::set_target_expr(te, out_expr);
     }
-    *qual = phv_mut(*qual, phvs)?;
-    phv_mut(tlist.as_ptr().cast(), phvs)
+    *qual = phv_mut(unsafe { PgRef::from_raw((*qual).cast()) }, &phvs)?.as_ptr().cast();
+    Ok(phv_mut(tlist.node(), &phvs)?.as_ptr().cast())
 }
 fn rel_att_notnull(rte: *const PgNode, att: i16) -> Result<bool, SiftError> {
     if att < 0 {

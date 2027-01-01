@@ -95,7 +95,7 @@ fn virtual_expr_may_raise_after(
     Ok(if root != 0 {
         crate::ile::safety::planned_virtual_expr_may_raise_after_impl(
             p_u64(root),
-            expr.as_ptr().cast(),
+            crate::pg::opt_abi(Some(expr)),
             quals.map_or(ptr::null_mut(), |q| q.as_ptr().cast()),
         )?
     } else {
@@ -167,7 +167,7 @@ pub(crate) fn handle_ro_ext(op: u32, a_raw: u64, b: u64, c: i32, in_u64: &[u64])
             }
             242 => {
                 if c == 0 {
-                    let rc = join_host::structs::case_when(ptr::null_mut(), a.cast())?;
+                    let rc = join_host::structs::case_when(ptr::null_mut(), PgRef::from_raw(a.cast()))?;
                     out[0] = rc[2];
                     out[1] = rc[3];
                 } else {

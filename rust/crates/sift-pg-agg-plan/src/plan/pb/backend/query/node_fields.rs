@@ -282,21 +282,21 @@ pub struct TextQualInfo {
     pub shape: u64,
     pub len: u64,
 }
-pub fn text_qual_info(p0: *mut PgNode) -> TextQualInfo {
-    let lk = fd_get(p0, FD_SIFTTEXTQUAL_LIKE);
-    let ng = fd_get(p0, FD_SIFTTEXTQUAL_NEGATE);
-    let sh = fd_get(p0, FD_SIFTTEXTQUAL_SHAPE);
-    let by = fd_ptr(p0, FD_SIFTTEXTQUAL_BYTES);
-    let ln = fd_get(p0, FD_SIFTTEXTQUAL_LEN);
-    let nd = fd_addr(p0, FD_SIFTTEXTQUAL_NEEDLE);
+pub fn text_qual_info(p0: NodeOpt<'_>) -> TextQualInfo {
+    let lk = fd_get(p0.as_ptr(), FD_SIFTTEXTQUAL_LIKE);
+    let ng = fd_get(p0.as_ptr(), FD_SIFTTEXTQUAL_NEGATE);
+    let sh = fd_get(p0.as_ptr(), FD_SIFTTEXTQUAL_SHAPE);
+    let by = fd_ptr(p0.as_ptr(), FD_SIFTTEXTQUAL_BYTES);
+    let ln = fd_get(p0.as_ptr(), FD_SIFTTEXTQUAL_LEN);
+    let nd = fd_addr(p0.as_ptr(), FD_SIFTTEXTQUAL_NEEDLE);
     TextQualInfo { bytes: by, needle: nd, flags: lk | (ng << 1), shape: sh, len: ln }
 }
-pub fn write_text_qual(p0: *mut PgNode, p1: *mut PgNode, u0: u64, shape: u64, len: u64) {
-    fd_set(p0, FD_SIFTTEXTQUAL_LIKE, u64::from((u0 & 1) != 0));
-    fd_set(p0, FD_SIFTTEXTQUAL_NEGATE, u64::from((u0 & 2) != 0));
-    fd_set(p0, FD_SIFTTEXTQUAL_SHAPE, shape);
-    fd_set_ptr(p0, FD_SIFTTEXTQUAL_BYTES, p1);
-    fd_set(p0, FD_SIFTTEXTQUAL_LEN, len & 0xFFFF_FFFF);
+pub fn write_text_qual(p0: NodeOpt<'_>, p1: *mut PgNode, u0: u64, shape: u64, len: u64) {
+    fd_set(p0.as_ptr(), FD_SIFTTEXTQUAL_LIKE, u64::from((u0 & 1) != 0));
+    fd_set(p0.as_ptr(), FD_SIFTTEXTQUAL_NEGATE, u64::from((u0 & 2) != 0));
+    fd_set(p0.as_ptr(), FD_SIFTTEXTQUAL_SHAPE, shape);
+    fd_set_ptr(p0.as_ptr(), FD_SIFTTEXTQUAL_BYTES, p1);
+    fd_set(p0.as_ptr(), FD_SIFTTEXTQUAL_LEN, len & 0xFFFF_FFFF);
 }
 pub fn agg_call_info(p0: NodeOpt<'_>) -> AggCallInfo {
     let k = fd_get(p0.as_ptr(), FD_SIFTAGGCALL_KIND);
@@ -304,9 +304,9 @@ pub fn agg_call_info(p0: NodeOpt<'_>) -> AggCallInfo {
     let jl = fd_get(p0.as_ptr(), FD_SIFTAGGCALL_ARG_JLEAF);
     AggCallInfo { kind: k, arg_type: ty, json_leaf: jl as i64 }
 }
-pub fn set_targets(p: *mut PgNode, targets: *mut PgNode, having: *mut PgNode) {
-    fd_set_ptr(p, FD_QUERY_TARGETLIST, targets);
-    fd_set_ptr(p, FD_QUERY_HAVINGQUAL, having);
+pub fn set_targets(p: NodeOpt<'_>, targets: *mut PgNode, having: *mut PgNode) {
+    fd_set_ptr(p.as_ptr(), FD_QUERY_TARGETLIST, targets);
+    fd_set_ptr(p.as_ptr(), FD_QUERY_HAVINGQUAL, having);
 }
 pub fn count_specs() {
     unsafe { snapshot::sift_ap_count_specs() }
@@ -366,8 +366,8 @@ pub fn set_target_expr(p: *mut PgNode, expr: *mut PgNode) {
 pub fn set_placeholder_expr(p: *mut PgNode, expr: *mut PgNode) {
     fd_set_ptr(p, FD_PLACEHOLDERVAR_PHEXPR, expr)
 }
-pub fn set_rows(p: *mut PgNode, rows: f64) {
-    fd_set(p, FD_RELOPTINFO_ROWS, rows.to_bits())
+pub fn set_rows(p: NodeOpt<'_>, rows: f64) {
+    fd_set(p.as_ptr(), FD_RELOPTINFO_ROWS, rows.to_bits())
 }
 pub fn set_quals(p: *mut PgNode, quals: *mut PgNode) {
     fd_set_ptr(p, FD_FROMEXPR_QUALS, quals)

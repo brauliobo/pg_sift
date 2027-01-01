@@ -9,8 +9,7 @@ use crate::plan::qual::jsonb;
 use crate::plan::tail::rows_out;
 use core::ptr;
 use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::PgListRef;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 use sift_plan_ir::pg_ast::PgPtr;
 

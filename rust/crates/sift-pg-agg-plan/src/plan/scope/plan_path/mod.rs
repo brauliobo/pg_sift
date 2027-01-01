@@ -42,8 +42,8 @@ use crate::plan::scope::pg::{cat, exec, nodes};
 use crate::plan::scope::pg_leaf::{
     bms_add_range, bms_count, bms_equal, bms_intersect, bms_is_member, collect_rtis, copy_obj, cost_snapshot,
     cstr_to_pg, expr_eq, expr_type_mod_coll, guc_snapshot, lappend, linitial_set, list_concat, list_copy_tail,
-    list_delete_ptr, list_first, list_len, list_make1, list_member, list_member_ptr, list_nth, list_nth_int, p2u,
-    pg_alloc_typed, raw, rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
+    list_first, list_len, list_make1, list_member, list_member_ptr, list_nth, list_nth_int, p2u, pg_alloc_typed, raw,
+    rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
 use crate::plan::scope::route_plan::plan::route_share_summary;
@@ -323,7 +323,7 @@ pub fn plan_agg_prep(
             && att > 0
             && (bms_is_member(i32::from(att), fnn)? || index_col(p, u2p(single_arg))? == pl.layout.member_col)
         {
-            let kr = tail::unfiltered_aggregate_kind(written.as_ptr())?;
+            let kr = tail::unfiltered_aggregate_kind(written)?;
             if kr.0 != 0 {
                 let kind = kr.1 as u32;
                 let dist_row = kind == 6
@@ -419,14 +419,14 @@ fn topk_limit_param(limit: u64) -> Result<bool, SiftError> {
 }
 pub fn plan_topk_precheck(
     root: *mut HostPlannerInfo,
-    in_rel: *mut PgNode,
+    in_rel: NodeOpt<'_>,
 ) -> Result<Option<(Vec<i32>, *mut PgNode, *mut PgNode, i32, i32)>, SiftError> {
     let guc = guc_snapshot()?.0;
     let r6 = scope_pg::planner_query(root.cast())?;
     let r7 = scope_pg::upper_targets(root.cast())?;
     let r8 = scope_pg::planner_limits(root.cast())?;
     let target = r7.1;
-    let brels = bms_intersect(scope_pg::relation_shape(in_rel)?.1, r6.1)?;
+    let brels = bms_intersect(scope_pg::relation_shape(in_rel.as_ptr())?.1, r6.1)?;
     let q = r6.0;
     let q0 = scope_pg::query_shape(q)?;
     let q1 = scope_pg::query_clauses(q)?;

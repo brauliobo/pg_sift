@@ -23,7 +23,7 @@ use crate::plan::host::fields::*;
 use crate::plan::ir::extract_grain::sift_agg_distinct_semi_scope;
 use crate::plan::order::latest::{first_value_distinct_impl, window_cut_impl};
 use crate::plan::pb::backend::{op_d, pb_cb, u2p};
-use crate::plan::pb::{sift_rs_pb_mut_step, sift_rs_pb_walk_step};
+use crate::plan::pb::{Expr, PlannerCallback};
 use crate::plan::rewrites::flat::sift_agg_flat_decorrelate;
 use crate::plan::scope::route_plan::sift_plan_extra_children;
 use crate::plan::tail::key_push::sift_agg_mark_join_unnest;
@@ -72,7 +72,9 @@ pub unsafe extern "C" fn ap_pb_walk_tramp(
     unsafe {
         let mut stop = false;
         let rc = crate::guard::run_ffi(err, || {
-            sift_rs_pb_walk_step(PgRef::from_raw(ctx.cast()), PgRef::from_raw(node.cast()), &mut stop)
+            let callback = &mut *ctx.cast::<PlannerCallback<'_, '_, bool>>();
+            stop = (callback.visit)(PgRef::from_raw(node.cast()))?;
+            Ok(())
         });
         if rc != SiftStatus::Ok {
             *st = rc;
@@ -88,20 +90,22 @@ pub unsafe extern "C" fn ap_pb_mut_tramp(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
-        let mut out = ptr::null_mut();
+        let mut out = None;
         let rc = crate::guard::run_ffi(err, || {
-            sift_rs_pb_mut_step(PgRef::from_raw(ctx.cast()), PgRef::from_raw(node.cast()), &mut out)
+            let callback = &mut *ctx.cast::<PlannerCallback<'_, '_, Expr<'_>>>();
+            out = (callback.visit)(PgRef::from_raw(node.cast()))?;
+            Ok(())
         });
         if rc != SiftStatus::Ok {
             *st = rc;
             return node;
         }
-        out.cast()
+        out.as_ptr().cast()
     }
 }
-pub fn vars_within(root: *mut PgNode, expr: *mut PgNode, relids: *mut PgBitmapset) -> Result<bool, SiftError> {
+pub fn vars_within(root: NodeOpt<'_>, expr: *mut PgNode, relids: *mut PgBitmapset) -> Result<bool, SiftError> {
     use crate::plan::host::client::bitmap;
-    Ok(bitmap(pg::ast_varnos(expr, root)?.cast()).subset(bitmap(relids)))
+    Ok(bitmap(pg::ast_varnos(expr, root.as_ptr())?.cast()).subset(bitmap(relids)))
 }
 pub fn clause_vars(clauses: *mut sift_abi::PgList) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
     let actual = pg::ast_actual_clauses(clauses.cast(), 0)?;
@@ -346,12 +350,12 @@ pub(crate) fn prepared_plan(stmt: *mut PgNode, sql: *mut PgNode) -> Result<([*mu
 pub(crate) fn replan(
     raw: *mut PgNode,
     sql: Option<&core::ffi::CStr>,
-    types: *mut PgNode,
+    types: NodeOpt<'_>,
     params: *mut PgNode,
     count: i32,
 ) -> Result<*mut PgNode, SiftError> {
     let ap = crate::plan::host::operations::ApPlanHooks::default()
-        .ptrs((raw, sql.map_or(core::ptr::null_mut(), |s| s.as_ptr().cast_mut()), types, params))
+        .ptrs((raw, sql.map_or(core::ptr::null_mut(), |s| s.as_ptr().cast_mut()), types.as_ptr(), params))
         .with_i(&[i64::from(count)]);
     Ok(op_d(0, 0, ap)?.query.cast())
 }
@@ -359,7 +363,7 @@ pub(crate) fn array_count(value: *mut PgNode) -> Result<u32, SiftError> {
     Ok(pg::array_info(fd_get(value, FD_CONST_CONSTVALUE))?.count.max(0) as u32)
 }
 pub(crate) fn constant_text(value: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::text_cstring(fd_get(value, FD_CONST_CONSTVALUE))
+    Ok(pg::text_to_cstring(fd_get(value, FD_CONST_CONSTVALUE))?.cast())
 }
 pub(crate) fn release_plan(cached: *mut PgNode, estate: *mut sift_abi::PgExecutorState) -> Result<(), SiftError> {
     op_d(0, 3, crate::plan::host::operations::ApPlanHooks::default().ptrs((cached, estate)))?;

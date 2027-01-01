@@ -126,10 +126,11 @@ pub fn case_expr(a: *mut PgNode) -> Result<[u64; 4], SiftError> {
     let cc = fd_get(p, FD_CASEEXPR_CASECOLLID);
     Ok([args, arg, def, ct | (cc << 32)])
 }
-pub fn case_when(a: *mut PgNode, b: *mut PgNode) -> Result<[u64; 4], SiftError> {
+pub fn case_when(a: *mut PgNode, b: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
     let p = a;
     let [ce, cr] = if !a.is_null() { fd_batch(p, [FD_CASEWHEN_EXPR, FD_CASEWHEN_RESULT]) } else { [0; 2] };
-    let [rl, rr] = if !b.is_null() { fd_batch(b, [FD_ROWCOMPAREEXPR_LARGS, FD_ROWCOMPAREEXPR_RARGS]) } else { [0; 2] };
+    let [rl, rr] =
+        if b.is_some() { fd_batch(b.as_ptr(), [FD_ROWCOMPAREEXPR_LARGS, FD_ROWCOMPAREEXPR_RARGS]) } else { [0; 2] };
     Ok([ce, cr, rl, rr])
 }
 pub fn placeholder(a: NodeOpt<'_>, b: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {

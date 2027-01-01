@@ -1,6 +1,6 @@
 use crate::pg::NodeOpt;
 use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::pnstrdup;
 #[cfg(feature = "host-pg")]
@@ -40,14 +40,6 @@ use sift_pg_agg_abi::externs::{
 };
 unsafe extern "C" {
     pub fn ScanKeyEntryInitialize(sk: *mut c_void, fl: c_int, att: i16, st: u16, sub: u32, col: u32, pr: u32, arg: u64);
-    pub fn DirectInputFunctionCallSafe(
-        func: *mut c_void,
-        s: *mut c_void,
-        iop: u32,
-        tm: i32,
-        es: *mut c_void,
-        out: *mut u64,
-    ) -> bool;
     pub fn float4in(fc: *mut c_void) -> u64;
     pub fn float8in(fc: *mut c_void) -> u64;
     pub fn int2in(fc: *mut c_void) -> u64;
@@ -66,11 +58,11 @@ unsafe extern "C" {
     pub fn numeric_out(fc: *mut c_void) -> u64;
 }
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct SiftAggJsonValue {
     text: *const c_void,
     tlen: u32,
-    value: u64,
+    pub(super) value: u64,
 }
 #[repr(C)]
 #[derive(Debug)]
@@ -91,8 +83,8 @@ pub fn text_in_fn(ty: u32) -> *mut PgNode {
         _ => boolin as *mut PgNode,
     }
 }
-pub fn jb_exc_text(pl: NodeOpt<'_>, ln: u64) -> Result<*mut PgNode, SiftError> {
-    let scalar = pg::json_scalar(pl, ln, true)?;
+fn jb_exc_text(payload: &[u8]) -> Result<*mut PgNode, SiftError> {
+    let scalar = pg::json_scalar(payload, true)?;
     if !scalar.scalar {
         return Ok(scalar.data);
     }
@@ -219,43 +211,34 @@ pub fn prepare_batch(
         micros: us as i64,
     })
 }
-pub fn extract_json(
-    payload: NodeOpt<'_>,
-    output: NodeOpt<'_>,
-    type_id: u64,
-    flags: u64,
-    length: u64,
-) -> Result<u64, SiftError> {
-    let ty = type_id as u32;
-    let cls = (flags & 0xFF) as u32;
-    let jc = (flags >> 8) != 0;
-    let ln = length;
-    let out = unsafe { &mut *output.as_ptr().cast::<SiftAggJsonValue>() };
+pub fn extract_json(payload: &[u8], ty: u32, jc: bool) -> Result<(u32, SiftAggJsonValue), SiftError> {
+    let mut out = SiftAggJsonValue::default();
+    let cls = crate::plan::host::inlines::sift_agg_class(u64::from(ty));
     if jc && cls != 3 {
-        let scalar = pg::json_scalar(payload, ln, false)?;
+        let scalar = pg::json_scalar(payload, false)?;
         let want = if ty == 16 { 3 } else { 2 };
         if !scalar.scalar || (scalar.kind != want && scalar.kind != 0) {
-            return Ok(2);
+            return Ok((2, out));
         } else if scalar.kind == 0 {
-            return Ok(0);
+            return Ok((0, out));
         } else if ty == 16 {
             out.value = u64::from(scalar.boolean);
-            return Ok(1);
+            return Ok((1, out));
         } else {
             let (v, err) = crate::plan::host::inlines::sift_numeric_int8(scalar.data)?;
             if err
                 || (ty == 23 && (v < i64::from(i32::MIN) || v > i64::from(i32::MAX)))
                 || (ty == 21 && (v < i64::from(i16::MIN) || v > i64::from(i16::MAX)))
             {
-                return Ok(2);
+                return Ok((2, out));
             } else {
                 out.value = sift_abi::datum::from_int(ty, v) as u64;
-                return Ok(1);
+                return Ok((1, out));
             }
         }
     }
     let (s, rz) = if jc {
-        let scalar = pg::json_scalar(payload, ln, false)?;
+        let scalar = pg::json_scalar(payload, false)?;
         let bad = !scalar.scalar || (scalar.kind != 2 && scalar.kind != 0);
         let sp = if scalar.scalar && scalar.kind == 2 {
             u2p(invoke::u64_ptr_u32_u64(
@@ -269,10 +252,10 @@ pub fn extract_json(
         };
         (sp, bad)
     } else {
-        (jb_exc_text(payload, ln)?, false)
+        (jb_exc_text(payload)?, false)
     };
     let mut res = if rz {
-        2u64
+        2
     } else if s.is_null() {
         0
     } else {
@@ -280,7 +263,7 @@ pub fn extract_json(
     };
     if res == 1 && cls == 5 {
         let slen = unsafe { sift_pg_base::cstr::cstr_bytes(s.cast()).len() } as u32;
-        *out = SiftAggJsonValue { text: s.cast_const().cast(), tlen: slen, value: 0 };
+        out = SiftAggJsonValue { text: s.cast_const().cast(), tlen: slen, value: 0 };
     } else if res == 1 {
         let parsed = pg::parse_input(text_in_fn(ty), s)?;
         if parsed.valid == 0 {
@@ -289,20 +272,12 @@ pub fn extract_json(
             out.value = parsed.value;
         }
     }
-    Ok(res)
+    Ok((res, out))
 }
-pub fn check_json_cast(
-    payload: *mut PgNode,
-    context: *mut PgNode,
-    type_id: u64,
-    json_cast: u64,
-    length: u64,
-) -> Result<(), SiftError> {
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(context.cast()) };
-    let ty = type_id as u32;
-    if json_cast != 0 {
-        let jb = pg::alloc(length)?;
-        unsafe { sift_pg_base::guard::copy_opt(payload.cast::<u8>(), jb.cast::<u8>(), length as usize) };
+pub fn check_json_cast(payload: &[u8], ty: u32, json_cast: bool) -> Result<(), SiftError> {
+    if json_cast {
+        let jb = pg::alloc(payload.len() as u64)?;
+        unsafe { sift_pg_base::guard::copy_opt(payload.as_ptr(), jb.cast::<u8>(), payload.len()) };
         let f = match ty {
             21 => jsonb_int2 as *mut PgNode,
             23 => jsonb_int4 as *mut PgNode,
@@ -313,7 +288,7 @@ pub fn check_json_cast(
         };
         crate::plan::host::invoke::u64_ptr_u32_u64(DirectFunctionCall1Coll as *mut PgNode, f, 0, jb as usize as u64)?;
     } else {
-        let s = jb_exc_text(unsafe { PgRef::from_raw(payload) }, length)?;
+        let s = jb_exc_text(payload)?;
         if !s.is_null() {
             crate::plan::host::invoke::u64_ptr_u32_u64(
                 DirectFunctionCall1Coll as *mut PgNode,
@@ -323,7 +298,6 @@ pub fn check_json_cast(
             )?;
         }
     }
-    let _ = DirectInputFunctionCallSafe as *const PgNode;
     Ok(())
 }
 pub fn check_numeric_cast(type_id: u64, value: f64) -> Result<(), SiftError> {
@@ -351,8 +325,7 @@ pub fn make_clause(
     let sp = pg::alloc(ssz as u64)?;
     unsafe { sift_pg_base::guard::copy_opt(spec.cast::<u8>(), sp.cast::<u8>(), ssz) };
     let gt = pg::alloc_zero(struct_size(SZ_SIFTCLAUSE))?;
-    crate::plan::s1::exports::clause_make(context.cast(), clause.cast(), sp.cast(), gt.cast(), ptr::null_mut())
-        .map(u64::from)
+    crate::plan::s1::exports::clause_make(context.cast(), clause.cast(), sp.cast(), gt.cast(), None).map(u64::from)
 }
 pub fn scan_keys(
     state: *mut PgNode,
@@ -452,7 +425,7 @@ pub fn set_arm_gate(context: *mut PgNode, arms: *mut PgNode, clause: *mut PgNode
         let gt = pg::context_alloc(context, struct_size(SZ_SIFTCLAUSE))?;
         let old_sp = field_pointer(ar, FD_SIFTAGGSCANARM_SPEC);
         unsafe { sift_pg_base::guard::copy_opt(old_sp.cast::<u8>(), ps.cast::<u8>(), ssz) };
-        crate::plan::s1::exports::clause_make(context.cast(), clause.cast(), ps.cast(), gt.cast(), ptr::null_mut())?;
+        crate::plan::s1::exports::clause_make(context.cast(), clause.cast(), ps.cast(), gt.cast(), None)?;
         fd_set_ptr(ar, FD_SIFTAGGSCANARM_SPEC, ps);
         fd_set_ptr(ar, FD_SIFTAGGSCANARM_GATE, gt);
     }
@@ -558,7 +531,7 @@ pub fn allocate_columns(spec: *mut PgNode, counts: *mut PgNode) -> Result<[*mut 
     Ok([p0, p1, p2])
 }
 pub fn init_equal_key(
-    key: *mut PgNode,
+    key: NodeOpt<'_>,
     attribute: i64,
     collation: u64,
     procedure: u64,
@@ -567,7 +540,7 @@ pub fn init_equal_key(
     unsafe {
         pg_try_call(|| {
             ScanKeyEntryInitialize(
-                key.cast(),
+                key.as_ptr().cast(),
                 (0) as i32,
                 (attribute as u64) as i16,
                 (3) as u16,

@@ -29,3 +29,10 @@ pub(crate) type PlanRootOpt<'a> = Option<borrow::PgRef<'a, sift_abi::HostPlanner
 pub(crate) type PlanRelOpt<'a> = Option<borrow::PgRef<'a, sift_abi::HostRelOptInfo>>;
 #[cfg(feature = "host-pg")]
 pub(crate) type PlanIndexOpt<'a> = Option<borrow::PgRef<'a, sift_abi::HostIndexOptInfo>>;
+
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn opt_abi<'a, T>(r: Option<borrow::PgRef<'a, T>>) -> NodeOpt<'a> {
+    // SAFETY: `r` is null or a live PostgreSQL/planner object; `PgNode` is an opaque node handle.
+    r.and_then(|r| unsafe { borrow::PgRef::from_raw(r.as_ptr().cast()) })
+}

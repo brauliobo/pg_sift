@@ -172,6 +172,16 @@ pub(in crate::plan::scope) fn relation_paths(out: PgRef<'_, sys::RelOptInfo>) ->
     unsafe { PgListRef::from_raw(out.pathlist().as_ptr()) }
 }
 
+fn list_delete_ptr(rel: PgRef<'_, sys::RelOptInfo>, path: PgRef<'_, sys::Path>) -> Result<(), SiftError> {
+    let remaining = crate::plan::host::pg::delete_ptr(rel.pathlist().as_ptr().cast(), path.as_ptr().cast())?;
+    crate::plan::host::client::fd_set_ptr(
+        rel.as_ptr().cast(),
+        crate::plan::host::fields::FD_RELOPTINFO_PATHLIST,
+        remaining,
+    );
+    Ok(())
+}
+
 pub(super) fn take_child(
     out: PgRef<'_, sys::RelOptInfo>,
     limit: f64,
@@ -190,8 +200,7 @@ pub(super) fn take_child(
         }
     }
     if let Some(path) = best {
-        let remaining = list_delete_ptr(paths.as_ptr().cast(), path.as_ptr().cast())?;
-        cat::set_reloptinfo_pathlist(out.as_ptr().cast(), remaining)?;
+        list_delete_ptr(out, path)?;
     }
     Ok(best)
 }
@@ -239,8 +248,7 @@ pub(crate) fn with_summary_paths_detached(
         }
     }
     for path in &to_detach {
-        let remaining = list_delete_ptr(rel.pathlist().as_ptr().cast(), path.as_ptr().cast())?;
-        cat::set_reloptinfo_pathlist(out, remaining)?;
+        list_delete_ptr(rel, *path)?;
     }
     let current = if best_skip_cost.is_finite() { rel.as_ptr().cast_const() } else { ptr::null() };
     let previous = DETACHED_SKIP_PREAGG.with(|cell| cell.replace((current, best_skip_cost)));

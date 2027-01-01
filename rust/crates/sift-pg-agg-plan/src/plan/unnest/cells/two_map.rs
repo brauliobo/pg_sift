@@ -32,8 +32,7 @@ use sift_abi::agg::{
 use sift_abi::pg::INT8OID;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
-use sift_pg_base::pg::borrow::PgListRef;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 unsafe fn two_map_agg(
     outer: &CSiftAggSpec,
     j: usize,

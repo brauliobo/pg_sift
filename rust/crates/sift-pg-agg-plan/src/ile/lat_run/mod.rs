@@ -17,6 +17,7 @@ use crate::ile::pg::{
     TAG_BITMAP_HEAP_PATH, TAG_INDEX_PATH, TAG_OPEXPR, TAG_RANGETBLREF, TAG_VAR, copy_object, expr_type, index_opt_keys,
     list_append, list_concat, list_first, list_len, list_nth, node_tag, pg_globals, set_join_quals, u64_ptr,
 };
+use crate::pg::NodeOpt;
 use crate::plan::abi::join::{CSiftAggJoinShape, CSiftAggLateralDim};
 use crate::plan::consts::FORWARD_SCAN;
 use crate::plan::dim::lateral_memo::CLatDimPlan;
@@ -36,7 +37,7 @@ use sift_ht::lateral_driver::{
 };
 use sift_ht::lateral_plan::{LatQualIr, LatShapeIn, LatSideIr};
 use sift_pg_agg_exec::shared::fields;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::{exprs, planner};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -721,7 +722,7 @@ pub fn lateral_join_dim_impl(
     sh: &mut CSiftAggJoinShape,
     at: c_int,
     check_raise: bool,
-    sp: *const PgNode,
+    sp: NodeOpt<'_>,
     outer_resid_len: c_int,
     ndims: c_int,
 ) -> Result<bool, SiftError> {
@@ -738,7 +739,7 @@ pub fn lateral_join_dim_impl(
         at: at.clamp(0, 15) as usize,
         outer_resid_len,
         ndims,
-        sp,
+        sp: sp.as_ptr(),
         lrte,
         source: ptr::null(),
         t: Ties::default(),

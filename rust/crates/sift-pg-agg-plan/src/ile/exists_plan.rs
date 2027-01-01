@@ -470,7 +470,7 @@ impl ExistsPlanHost for IleExHost<'_> {
                 self.sh,
                 at,
                 true,
-                raw(Some(self.sp.node())),
+                PgRef::from_raw(raw(Some(self.sp.node()))),
                 self.outer_resid_len,
                 ndims,
             )? {

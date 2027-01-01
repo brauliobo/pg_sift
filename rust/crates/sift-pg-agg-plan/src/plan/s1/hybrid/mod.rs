@@ -58,7 +58,9 @@ pub fn plan_shape(
             sift_agg_plan_shape(PgRef::from_raw(a0), PgRef::from_raw(a1), PgRef::from_raw(a2))
         })?)
         && !a3.is_null()
-        && sift_hybrid_par_shape_ok(a0.cast(), a1.cast(), a3.cast(), sub != 0)?;
+        && unsafe {
+            sift_hybrid_par_shape_ok(a0.cast(), PgRef::from_raw(a1.cast()), PgRef::from_raw(a3.cast()), sub != 0)
+        }?;
     out[1] = (unsafe { pg_try_call(|| score_exprs(a0.cast(), a1.cast())) }?.cast::<PgNode>()) as usize as u64;
     let relid = fd_get(a1, FD_RELOPTINFO_RELID);
     let il = fd_get(a1, FD_RELOPTINFO_INDEXLIST);

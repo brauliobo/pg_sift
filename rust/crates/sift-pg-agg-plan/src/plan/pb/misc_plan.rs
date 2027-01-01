@@ -265,5 +265,5 @@ pub(crate) fn export_slice_cuts(e: NodeOpt<'_>, h: NodeOpt<'_>) -> Result<*mut P
     Ok(slice_cuts_rs(e.as_ptr().cast(), h)?)
 }
 pub(crate) fn export_text_qual_of(cl: *mut PgNode, q: *mut PgNode, co: *mut PgNode, ri: u32) -> Result<u64, SiftError> {
-    Ok(u64::from(text_qual_of_rs(cl.cast_const().cast(), ri, q, co.cast())?))
+    Ok(u64::from(text_qual_of_rs(cl.cast_const().cast(), ri, unsafe { PgRef::from_raw(q) }, co.cast())?))
 }

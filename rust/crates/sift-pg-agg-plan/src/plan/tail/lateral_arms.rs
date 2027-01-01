@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use crate::pg::NodeOpt;
 use crate::plan::abi::rewrite::{
     AGG_CMP_NE, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_ARRAY_EXPR as TAG_ARRAY_EXPR,
     REWRITE_TAG_BOOL_TEST as TAG_BOOL_TEST, REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR,
@@ -149,7 +150,7 @@ fn lu_ext_dispatch(
     short_ctx: PgPtr,
     in_short: Option<&core::cell::Cell<c_int>>,
     op: u32,
-    a_opt: Option<PgRef<'_, PgNode>>,
+    a_opt: NodeOpt<'_>,
     b: u64,
     c: i32,
     in_u64: &[u64],
@@ -168,16 +169,7 @@ fn lu_ext_dispatch(
             let (s0, s1) = (nodes::set_operation(bp), nodes::set_columns(bp));
             let want_all = ((s0[0] >> 8) & 1) != 0;
             let mut refs = ptr::null_mut::<PgNode>();
-            let mut ok = collect_union_arms_impl(
-                a,
-                read::query_set_operations(a).cast(),
-                want_all,
-                true,
-                c,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut refs,
-            )?;
+            let mut ok = collect_union_arms_impl(a, read::query_set_operations(a).cast(), want_all, c, &mut refs)?;
             if ok {
                 let rt = read::query_rtable(a).cast::<c_void>();
                 for rf in list_ptrs(refs.cast()) {

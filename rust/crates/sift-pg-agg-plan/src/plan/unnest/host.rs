@@ -91,8 +91,8 @@ pub(crate) use crate::plan::host::client::{list_ints, list_oids, list_ptrs};
 pub(crate) use pg::append as lappend;
 pub(crate) use pg::{list1 as list_make1, list2 as list_make2, list3 as list_make3};
 #[inline]
-pub(crate) fn planner_info(root: *const PgNode) -> Result<requests::PlannerInfo, SiftError> {
-    requests::PlannerInfo { arg0: root.cast_mut(), ..Default::default() }.execute()
+pub(crate) fn planner_info(root: NodeOpt<'_>) -> Result<requests::PlannerInfo, SiftError> {
+    requests::PlannerInfo { arg0: root.as_ptr(), ..Default::default() }.execute()
 }
 #[inline]
 pub(crate) fn rel_paths(rel: *mut PgNode) -> Result<requests::RelationPaths, SiftError> {
@@ -311,8 +311,8 @@ pub fn list_nth_cell_ptr_addr(l: *const PgNode, i: i32) -> Result<*mut *mut PgNo
 pub fn list_copy(l: *const PgNode) -> Result<*mut PgNode, SiftError> {
     pg::copy_list(l.cast_mut())
 }
-pub fn list_concat_copy(a: *const PgNode, b: *const PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::concat_copy(a.cast_mut(), b.cast_mut())
+pub fn list_concat_copy(a: NodeOpt<'_>, b: *const PgNode) -> Result<*mut PgNode, SiftError> {
+    pg::concat_copy(a.as_ptr(), b.cast_mut())
 }
 pub fn list_member(l: *const PgNode, x: *const PgNode) -> Result<bool, SiftError> {
     Ok(pg::list_member(l.cast_mut(), x.cast_mut())? != 0)
@@ -320,8 +320,8 @@ pub fn list_member(l: *const PgNode, x: *const PgNode) -> Result<bool, SiftError
 pub fn list_member_ptr(l: NodeOpt<'_>, x: NodeOpt<'_>) -> Result<bool, SiftError> {
     Ok(crate::plan::host::client::contains_ptr(l.as_ptr().cast(), x.as_ptr()) != 0)
 }
-pub fn list_member_int(l: *const PgNode, x: i32) -> Result<bool, SiftError> {
-    Ok(crate::plan::host::client::contains_int(l.cast(), x.into()) != 0)
+pub fn list_member_int(l: NodeOpt<'_>, x: i32) -> Result<bool, SiftError> {
+    Ok(crate::plan::host::client::contains_int(l.as_ptr().cast(), x.into()) != 0)
 }
 pub fn pg_equal(a: *const PgNode, b: *const PgNode) -> Result<bool, SiftError> {
     Ok(pg::ast_equal(a.cast_mut(), b.cast_mut())? != 0)

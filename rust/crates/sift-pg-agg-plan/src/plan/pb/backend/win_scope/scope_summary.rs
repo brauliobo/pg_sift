@@ -10,12 +10,12 @@ use sift_pg_sys::pg as sys;
 pub(crate) fn marker_flags(clause: NodeOpt<'_>) -> Result<(bool, bool), SiftError> {
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::default();
-    let hm = unsafe { holds_marker_walk(ptr_of(clause).cast(), ptr::null_mut(), &mut st, &mut eb) };
+    let hm = unsafe { holds_marker_walk(clause.as_ptr().cast(), ptr::null_mut(), &mut st, &mut eb) };
     let im = is_marker(clause)?;
     Ok((hm, im))
 }
 pub(crate) fn marker_note(plan: NodeOpt<'_>, reason: Option<&'static CStr>) -> Result<(), SiftError> {
-    let sp_addr = fd_addr(ptr_of(plan), FD_AGGPLAN_SPEC);
+    let sp_addr = fd_addr(plan.as_ptr(), FD_AGGPLAN_SPEC);
     let mut mk = field_pointer(sp_addr, FD_SIFTAGGSPEC_MARKER);
     if mk.is_null() {
         mk = pg::alloc_zero(64)?;
@@ -37,7 +37,7 @@ pub(crate) enum MarkerKeysResult {
     Reason(&'static CStr),
 }
 pub(crate) fn marker_keys(p: NodeOpt<'_>, f: NodeOpt<'_>, top_level: bool) -> Result<MarkerKeysResult, SiftError> {
-    let (p, f) = (ptr_of(p), ptr_of(f));
+    let (p, f) = (p.as_ptr(), f.as_ptr());
     let ix = fd_ptr(p, FD_AGGPLAN_INDEX);
     let inf = fd_get(p, FD_AGGPLAN_IN_FILTER);
     let ops = fd_ptr(p, FD_AGGPLAN_OPS);
@@ -104,7 +104,7 @@ pub(crate) fn marker_keys(p: NodeOpt<'_>, f: NodeOpt<'_>, top_level: bool) -> Re
         ord = -2;
     } else {
         let ss = unsafe { pg_try_call(|| (sift_scope_specs(ir.cast())).cast::<PgNode>()) }?;
-        let ta = pg::text_cstring(read::const_value(a1))?;
+        let ta = pg::text_to_cstring(read::const_value(a1))?;
         let kn = unsafe { sift_pg_base::cstr::cstr_bytes(ta.cast()) };
         let nsp = if ss.is_null() { 0 } else { fd_get(ss, FD_SIFTSCOPESPECS_N) as i64 };
         for o in 0..nsp {
@@ -144,7 +144,7 @@ pub(crate) fn marker_keys(p: NodeOpt<'_>, f: NodeOpt<'_>, top_level: bool) -> Re
     Ok(MarkerKeysResult::Taken)
 }
 pub(crate) fn marker_order<'a>(marker: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
-    let marker = ptr_of(marker);
+    let marker = marker.as_ptr();
     let ord = fd_get(marker, FD_SIFTAGGMARKER_ORD);
     let mc = fd_get(marker, FD_SIFTAGGMARKER_MEMBER_COL);
     let ks = fd_ptr(marker, FD_SIFTAGGMARKER_KEYS);
@@ -185,7 +185,7 @@ pub(crate) fn bind_marker(
     estate: Option<PgRef<'_, PgExecutorState>>,
     flags: i64,
 ) -> Result<(), SiftError> {
-    bridge::tail::bind_marker(ptr_of(state), ptr_of(estate), flags)
+    bridge::tail::bind_marker(state.as_ptr(), estate.as_ptr(), flags)
 }
 pub(crate) fn explain_scope_marker(
     m: NodeOpt<'_>,
@@ -196,7 +196,7 @@ pub(crate) fn explain_scope_marker(
         return Ok(());
     };
     let m = m_ref.as_ptr();
-    let es = ptr_of(explain).cast::<PgNode>();
+    let es = explain.as_ptr().cast::<PgNode>();
     let ord = fd_get(m, FD_SIFTAGGMARKER_ORD);
     let ks = fd_ptr(m, FD_SIFTAGGMARKER_KEYS);
     let qual = fd_ptr(m, FD_SIFTAGGMARKER_QUAL);

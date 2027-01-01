@@ -467,6 +467,8 @@ pub unsafe extern "C" fn sift_agg_json_append_scankeys(
 ) {
     // SAFETY: caller passes live jsonqual list, keys array, and `nkeys` out pointer.
     unsafe {
-        s1_pg_call((), || eval::json_append_scankeys(jsonqual.cast(), reloid, is_table, keys, &mut *nkeys));
+        s1_pg_call((), || {
+            eval::json_append_scankeys(jsonqual.cast(), reloid, is_table, PgRef::from_raw(keys), &mut *nkeys)
+        });
     }
 }

@@ -449,7 +449,6 @@ pub fn node_fields(a: u64, _: u64, c: i32) -> Result<[u64; 4], SiftError> {
 pub fn list_copy(l: *mut PgNode) -> Result<u64, SiftError> {
     Ok((pg::copy_list(l)?) as usize as u64)
 }
-pub(crate) use pg::delete_ptr as list_delete_ptr;
 pub fn lappend_int(l: *mut PgNode, v: i32) -> Result<*mut PgNode, SiftError> {
     pg::append_int(l, i64::from(v))
 }

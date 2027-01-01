@@ -168,7 +168,6 @@ pub fn strip_relabel(n: u64) -> Result<(u64, u64), SiftError> {
     let r = scope_pg::node_tag(n, 1)?;
     Ok((r[0], r[1]))
 }
-pub(crate) use scope_pg::list_delete_ptr;
 pub use scope_pg::{
     bms_add, bms_add_range, bms_copy, bms_count, bms_del, bms_equal, bms_free, bms_intersect, bms_is_empty,
     bms_is_member, bms_is_subset, bms_overlap, bms_singleton, bms_singleton_member, bms_union, lappend, lappend_int,
@@ -223,8 +222,8 @@ pub fn pg_free(ptr: *mut sift_abi::PgNode) -> Result<(), SiftError> {
 }
 pub fn text_datum_to_string(d: u64) -> Result<String, SiftError> {
     let ptr = tail::text_to_cstring(d)?;
-    let s = unsafe { crate::guard::cstr_or_empty(ptr.cast::<c_char>()) }.to_owned();
-    pg_free(ptr)?;
+    let s = unsafe { crate::guard::cstr_or_empty(ptr) }.to_owned();
+    pg_free(ptr.cast())?;
     Ok(s)
 }
 #[inline]

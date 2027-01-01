@@ -5,8 +5,7 @@ use super::cost::{card_leaf_value_rs, card_mixed_groups_rs, card_ndistinct_stats
 use super::cost_share::stat_int_span_rs;
 use super::qual_fuse::calendar_values_rs;
 use super::{
-    backend, list_first, list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_expr_mut, pg_lappend, pg_list_free,
-    pg_list_make1,
+    backend, list_first, list_len, list_nth, node_tag, pg_equal, pg_expr_mut, pg_lappend, pg_list_free, pg_list_make1,
 };
 use crate::pg::{NodeOpt, PlanIndexOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::consts::{
@@ -94,22 +93,23 @@ fn span_groups(
     }
     Ok(if ndv >= 0.0 { n.min(ndv.max(1.0)) } else { n })
 }
-fn strip_other_vars(node: NodeOpt<'_>, relid: u32, ok: &mut bool) -> Result<*mut PgNode, SiftError> {
+fn strip_other_vars<'a>(node: super::Expr<'a>, relid: u32, ok: &mut bool) -> Result<super::Expr<'a>, SiftError> {
     if node.is_none() || !*ok {
-        return Ok(node.as_ptr().cast());
+        return Ok(node);
     }
     if node_tag(node.as_ptr().cast()) == TAG_VAR {
         let vi = query::var_info(node.as_ptr().cast());
         if vi.levelsup != 0 {
             *ok = false;
-            return Ok(node.as_ptr().cast());
+            return Ok(node);
         }
         if vi.varno as u32 == relid {
-            return pg_copy_object(node.as_ptr().cast_const().cast());
+            return super::pg_copy_ref(node);
         }
-        return Ok(crate::plan::host::pg::null_const(vi.typid, vi.typmod, vi.collation)?);
+        let value = crate::plan::host::pg::null_const(vi.typid, vi.typmod, vi.collation)?;
+        return Ok(unsafe { PgRef::from_raw(value.cast()) });
     }
-    pg_expr_mut(node, &mut |child| strip_other_vars(unsafe { PgRef::from_raw(child.cast()) }, relid, ok))
+    pg_expr_mut(node, &mut |child| strip_other_vars(child, relid, ok))
 }
 fn calendar_groups(
     root: PlanRootOpt<'_>,
@@ -174,13 +174,13 @@ fn calendar_groups(
             }
         }
         let mut strip_ok = true;
-        cal_e = strip_other_vars(e, relid, &mut strip_ok)?.cast();
+        cal_e = strip_other_vars(unsafe { PgRef::from_raw(e.as_ptr().cast()) }, relid, &mut strip_ok)?.as_ptr().cast();
         if !strip_ok {
             return Ok(-1.0);
         }
     }
     let cs_opt = if let Some(sv) = view {
-        let leaf = leaf_of(ix.as_ptr(), relid, v.cast())?;
+        let leaf = leaf_of(ix, relid, v.cast())?;
         sv.leaf_stats(leaf)?
     } else {
         None
@@ -244,7 +244,7 @@ fn modulo_groups(
         return Ok(-1.0);
     }
     let ri = query::rel_info(rel.as_ptr().cast());
-    let leaf = leaf_of(ix.as_ptr(), ri.relid as u32, list_first(oi.args).cast())?;
+    let leaf = leaf_of(ix, ri.relid as u32, list_first(oi.args).cast())?;
     let Some(cs) = sv.leaf_stats(leaf)? else {
         return Ok(-1.0);
     };
@@ -268,7 +268,7 @@ fn key_groups(
     let ri = query::rel_info(rel.as_ptr().cast());
     let relid = ri.relid as u32;
     if let Some(sv) = view {
-        let leaf = leaf_of(ix.as_ptr(), relid, e.as_ptr())?;
+        let leaf = leaf_of(ix, relid, e.as_ptr())?;
         if leaf >= 0 {
             if let Some(cs) = sv.leaf_stats(leaf)?
                 && (cs.flags & SIFT_CSTAT_HAS_NDV) != 0
@@ -310,7 +310,7 @@ fn mstats_pg_fresh(
     let mut pg_est = Vec::with_capacity(d.len());
     for expr in group_exprs.iter().flatten().take(d.len()) {
         let stripped = strip_relabel(expr.as_ptr().cast())?;
-        let leaf = leaf_of(ix.as_ptr(), relid, stripped)?;
+        let leaf = leaf_of(ix, relid, stripped)?;
         let Some(cs) = sv.leaf_stats(leaf)? else {
             return Ok(false);
         };
@@ -334,7 +334,7 @@ pub fn card_groups_rs(
     rows: f64,
 ) -> Result<f64, SiftError> {
     let nge = group_exprs.len();
-    if may_leak(root.as_ptr(), rel.as_ptr())? || nge > CARD_MAX_PREDS {
+    if may_leak(root, rel.as_ptr())? || nge > CARD_MAX_PREDS {
         return Ok(-1.0);
     }
     let ri = query::rel_info(rel.as_ptr().cast());
@@ -361,8 +361,7 @@ pub fn card_groups_rs(
         let _ = pg_list_free(vars.cast());
     }
     let rli = query::rel_lists(rel.as_ptr().cast());
-    let cq =
-        if view.is_some() { build_card_query(rli.restrictions, relid, ix.as_ptr())? } else { CardQueryBuf::new(1) };
+    let cq = if view.is_some() { build_card_query(rli.restrictions, relid, ix)? } else { CardQueryBuf::new(1) };
     let mut d = vec![-1.0f64; nge];
     let mut known = 0usize;
     let dim_set = unsafe { PgSet::from_raw(dim_key_rels.cast()) };

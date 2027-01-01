@@ -129,7 +129,7 @@ pub fn pgexpr_reset_cache(x: Option<&mut CSiftAggPgExpr>) -> Result<(), SiftErro
 
 fn pgexpr_open_pg(
     cx: PgRef<'_, PgNode>,
-    ps: *mut PgNode,
+    ps: NodeOpt<'_>,
     e: *mut PgNode,
     xr: &mut CSiftAggPgExpr,
 ) -> Result<(), SiftError> {
@@ -149,9 +149,9 @@ fn pgexpr_open_pg(
     }
     let _ = executor::finish_tuple_desc(desc)?;
     let slot = crate::plan::host::pg::single_slot(desc, 0)?;
-    let ec = executor::expression_context(ps)?.cast::<sift_abi::PgExprContext>();
+    let ec = executor::expression_context(ps.as_ptr())?.cast::<sift_abi::PgExprContext>();
     let _ = executor::set_scan_tuple(ec.cast(), slot);
-    let state = crate::plan::host::pg::init_expr(e.cast(), ps)?;
+    let state = crate::plan::host::pg::init_expr(e.cast(), ps.as_ptr())?;
     let ety = native_ast::expr_type(e.cast_const())?;
     let tb = ast::type_layout(ety)?;
     xr.slot = slot.cast();
@@ -169,7 +169,7 @@ fn pgexpr_open_pg(
 
 pub fn pgexpr_open(
     cx: PgRef<'_, PgNode>,
-    ps: *mut PgNode,
+    ps: NodeOpt<'_>,
     e: *mut PgNode,
     pin: &[CSiftAggPgIn],
 ) -> Result<*mut CSiftAggPgExpr, SiftError> {
@@ -195,7 +195,7 @@ pub fn pgexpr_open(
         && !xr.coal.active
         && !(native_ast::volatile(e.cast_const())? != 0)
         && matches!(xr.inputs[0].typid, DATEOID | INT2OID | INT4OID | INT8OID | TEXTOID | VARCHAROID | BPCHAROID)
-        && expr_cache_ok(u64_pm(ps), e.expose_provenance() as u64)?
+        && expr_cache_ok(u64_pm(ps.as_ptr()), e.expose_provenance() as u64)?
     {
         let cache = crate::plan::host::pg::context_zero(cx_p, size_of::<ValueCache>() as u64)?.cast::<ValueCache>();
         let ccx = crate::plan::host::pg::create_context(cx_p, c"sift expr cache".as_ptr().cast())?;
@@ -220,7 +220,7 @@ pub fn pgexpr_of(
             return Ok(crate::pg::u64_ptr::<CSiftAggPgExpr>(cached));
         }
     }
-    let xp = pgexpr_open(cx, ptr::null_mut(), it.expr.cast(), pin)?;
+    let xp = pgexpr_open(cx, None, it.expr.cast(), pin)?;
     // SAFETY: `xp` is a freshly opened `CSiftAggPgExpr`.
     unsafe { (*xp).restype = it.restype };
     Ok(xp)
@@ -401,7 +401,7 @@ pub fn pgexpr_vars(e: *const PgNode, relid: u32, elem_relid: u32) -> Result<(boo
 #[allow(clippy::too_many_arguments)]
 pub fn pgexpr_derive_of(
     root: *mut HostPlannerInfo,
-    rs: *const PgNode,
+    rs: NodeOpt<'_>,
     relid: u32,
     e: *mut PgNode,
     needs_col: bool,
@@ -409,7 +409,7 @@ pub fn pgexpr_derive_of(
     restype_out: Option<&mut u32>,
     items_slot: &mut *mut PgNode,
 ) -> Result<bool, SiftError> {
-    let elem_relid = ast::aggresolver_elem_relid(unsafe { PgRef::from_raw(rs.cast_mut()) })?;
+    let elem_relid = ast::aggresolver_elem_relid(rs)?;
     if pg_fields::tag(e.cast_const()) == TAG_VAR || !expr_plan_ok(u64_pm(root), e.expose_provenance() as u64, false)? {
         return Ok(false);
     }
@@ -423,7 +423,7 @@ pub fn pgexpr_derive_of(
     for i in 0..(pg_fields::length(vl) as i64) {
         let v = pg_fields::nth(vl, i);
         let mut col = CSiftAggCol::default();
-        let res = ast::ast_u2p(rs.cast_mut(), v, (&raw mut col).cast())?;
+        let res = ast::ast_u2p(rs, v, (&raw mut col).cast())?;
         if res.0 == 0 {
             return Ok(false);
         }

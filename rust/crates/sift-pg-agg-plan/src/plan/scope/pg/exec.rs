@@ -58,8 +58,8 @@ fn union_memo<const N: usize>(
     host_op!(ap, scope_exec, u = [2, action], p = [memo.as_ptr(), ptr::null_mut(), args.as_mut_ptr().cast()])?;
     Ok(ap)
 }
-pub fn eval_switch(a: *mut PgNode, b: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
-    let v = pg::eval_switch(a, b)?;
+pub fn eval_switch(a: NodeOpt<'_>, b: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
+    let v = pg::eval_switch(a.as_ptr(), b)?;
     Ok((v.value, v.is_null, v.ty))
 }
 pub fn route_callback(a: *mut PgNode) -> Result<(), SiftError> {

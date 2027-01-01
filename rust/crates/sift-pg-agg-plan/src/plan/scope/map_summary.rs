@@ -24,9 +24,9 @@ pub struct SiftRsMapMeasCand {
     pub has_bin: bool,
     pub matches_group: bool,
 }
-fn find_in_expr_list(list: *const PgNode, target: *const PgNode) -> Result<Option<c_int>, SiftError> {
+fn find_in_expr_list(list: *const PgNode, target: NodeOpt<'_>) -> Result<Option<c_int>, SiftError> {
     for (i, item) in crate::plan::host::client::list_ptrs(list.cast()).enumerate() {
-        if expr_eq(item, target.cast_mut())? {
+        if expr_eq(item, target.as_ptr())? {
             return Ok(Some(i as c_int));
         }
     }
@@ -38,7 +38,7 @@ pub unsafe fn sift_agg_scope_map_each_group(plan: &mut ScopePlan<'_>, g: NodeOpt
         if !plan.spec.map_each || !expr_hashable_det(g.as_ptr())? || !map_key_safe(plan, g, true)? {
             return Ok(());
         }
-        if find_in_expr_list(plan.map_out_exprs.cast_const().cast(), g.as_ptr())?.is_none() {
+        if find_in_expr_list(plan.map_out_exprs.cast_const().cast(), g)?.is_none() {
             plan.map_out_exprs = u2p(lappend((plan.map_out_exprs) as usize as u64, (g.as_ptr()) as usize as u64)?);
             plan.spec.nmap_groups += 1;
         }
@@ -53,7 +53,7 @@ pub unsafe fn sift_agg_scope_map_each_out_col(plan: &mut ScopePlan<'_>, n: NodeO
         if !plan.spec.map_each || n.is_none() {
             return Ok(());
         }
-        if let Some(idx) = find_in_expr_list(plan.map_out_exprs.cast_const().cast(), n.as_ptr())? {
+        if let Some(idx) = find_in_expr_list(plan.map_out_exprs.cast_const().cast(), n)? {
             col = idx;
             return Ok(());
         }

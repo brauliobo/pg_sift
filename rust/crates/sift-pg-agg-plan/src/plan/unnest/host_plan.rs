@@ -1,4 +1,4 @@
-use crate::pg::{NodeOpt, PlanRootOpt};
+use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::abi::star::CSiftStarProbe;
 use crate::plan::abi::unnest::{CSiftAggKey, CSiftAggPgIn, CSiftAggPgItem, SVD_PG_EXPR, pgexpr_item_zero};
@@ -7,7 +7,7 @@ use crate::plan::unnest::host::{UNNEST_TAG_LIST as TAG_LIST, requests};
 use crate::plan::unnest::host::{list_first, list_len, mcxt_pfree, node_inspect};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostPlannerInfo, PgNode};
+use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive, CSiftVxOut};
@@ -15,8 +15,7 @@ use sift_pg_agg_abi::core_filter_eval::CSiftClause;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_exec::abi::win_topn::CSiftStoreOps;
-use sift_pg_base::pg::borrow::PgListRef;
-use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 impl CAggPlan {
     fn store_ops(&self) -> Option<&CSiftStoreOps> {
         // SAFETY: a plan has no store or the operations of its store, which are static.
@@ -51,7 +50,7 @@ impl CAggPlan {
     }
 }
 pub(crate) fn root_info(root: PlanRootOpt<'_>) -> Result<requests::PlannerInfo, SiftError> {
-    super::host::planner_info(root.as_ptr().cast())
+    super::host::planner_info(crate::pg::opt_abi(root))
 }
 pub(crate) fn rel_info(rel: *mut sift_abi::HostRel) -> Result<requests::RelationPaths, SiftError> {
     super::host::rel_paths(rel.cast())
@@ -93,17 +92,17 @@ pub fn plan_add_path(
     Ok(())
 }
 pub(crate) fn for_each_source_plan<F>(
-    root: *mut HostPlannerInfo,
+    root: PlanRootOpt<'_>,
     fact: *mut PgNode,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    out_rel: *mut PgNode,
+    input_rel: PlanRelOpt<'_>,
+    out_rel: NodeOpt<'_>,
     mut precheck: impl FnMut(&requests::SourceInfo) -> Result<bool, SiftError>,
     mut f: F,
 ) -> Result<(), SiftError>
 where
     F: FnMut(&mut CAggPlan, &requests::SourceInfo, *mut PgNode) -> Result<bool, SiftError>,
 {
-    let so = requests::Sources { arg0: root.cast(), arg1: fact, ..Default::default() }.execute()?;
+    let so = requests::Sources { arg0: root.as_ptr().cast(), arg1: fact, ..Default::default() }.execute()?;
     let srcs = so.arg0;
     let nsrc = so.i32s[0];
     for i in 0..nsrc {
@@ -115,10 +114,10 @@ where
             continue;
         }
         let p = requests::AllocatePlan {
-            arg0: root.cast(),
+            arg0: root.as_ptr().cast(),
             arg1: fact,
-            arg2: input_rel.cast(),
-            arg3: out_rel,
+            arg2: input_rel.as_ptr().cast(),
+            arg3: out_rel.as_ptr(),
             ..Default::default()
         }
         .execute()?
@@ -229,7 +228,7 @@ pub fn pgexpr_renumber(e: NodeOpt<'_>, relid: u32, level: i32, vars: NodeOpt<'_>
 }
 pub fn pgexpr_open(
     cx: *mut sift_abi::HostMemCtx,
-    ps: *mut sift_pg_sys::pg::PlanState,
+    ps: Option<PgRef<'_, sift_pg_sys::pg::PlanState>>,
     e: *mut PgNode,
     nin: i32,
     pin: *const CSiftAggPgIn,
@@ -238,7 +237,7 @@ pub fn pgexpr_open(
     r.i32s[0] = 3;
     r.i32s[1] = nin;
     r.arg0 = cx.cast();
-    r.arg1 = ps.cast();
+    r.arg1 = ps.as_ptr().cast();
     r.arg2 = e;
     r.arg3 = pin as *mut PgNode;
     Ok(r.execute()?.arg0)

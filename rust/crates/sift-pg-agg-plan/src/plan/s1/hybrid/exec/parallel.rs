@@ -126,8 +126,8 @@ pub fn parallel_end(a0: *mut PgNode, a2: u64, a3: *mut PgNode) -> Result<(u64, u
 }
 pub fn parallel_launch(
     a0: *mut PgNode,
-    a1: *mut PgNode,
-    a2: *mut PgNode,
+    a1: NodeOpt<'_>,
+    a2: NodeOpt<'_>,
     a3: u64,
     a4: *mut PgNode,
     i2: i64,
@@ -135,7 +135,7 @@ pub fn parallel_launch(
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     out[0] = {
-        pack!(ap, p = [a0, a1, a2, a4].map(|p| p.cast::<c_void>()), u[1] = [8, 2, a3], i = [10, i2]);
+        pack!(ap, p = [a0, a1.as_ptr(), a2.as_ptr(), a4].map(|p| p.cast::<c_void>()), u[1] = [8, 2, a3], i = [10, i2]);
         let r = op_e(operations::star_exec, 4, ap)?;
         out[1..3].copy_from_slice(&[u64_p(r.input), r.action]);
         u64_p(r.state)

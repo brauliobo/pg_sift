@@ -293,7 +293,13 @@ fn order_ext(
             let ns = f64::from_bits(wp1[1]) + f64::from_bits(b1[1]) - f64::from_bits(os1[1]);
             let nt = f64::from_bits(wp1[2]) + f64::from_bits(b1[2]) - f64::from_bits(os1[2]);
             set::path_cost(np, ns.to_bits(), nt.to_bits());
-            let _ = catalog::adjust_disabled(np, crate::pg::node_ptr(c_arg), old_sub)?;
+            let _ = unsafe {
+                catalog::adjust_disabled(
+                    PgRef::from_raw(np),
+                    PgRef::from_raw(crate::pg::node_ptr(c_arg)),
+                    PgRef::from_raw(old_sub),
+                )
+            }?;
             out[0] = (np) as usize as u64;
         }
         8 => {
@@ -309,7 +315,7 @@ fn order_ext(
                 rel.cast(),
                 c.node(),
                 u64::from(trivial_target(PgPtr::new(rel), rti)?),
-                ptr::null_mut(),
+                None,
                 req,
             )?) as usize as u64;
         }
@@ -505,7 +511,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_order_pathlist(
                     relu.cast(),
                     crate::pg::node_ptr(out[0]),
                     u64::from(trivial_target(PgPtr::new(relu), rti)?),
-                    crate::pg::node_ptr(qpks),
+                    PgRef::from_raw(crate::pg::node_ptr(qpks)),
                     lat,
                 )?;
                 let _ = catalog::add_path(relu.cast(), sp)?;

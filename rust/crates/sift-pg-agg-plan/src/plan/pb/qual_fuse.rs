@@ -1,4 +1,4 @@
-use super::{backend, opt_ptr as ptr_of, pg_expr_walk_ref};
+use super::{backend, pg_expr_walk};
 use crate::abi::consts::USECS_PER_MINUTE;
 use crate::pg::NodeOpt;
 use crate::plan::host::pg;
@@ -7,7 +7,7 @@ use sift_abi::HostMemCtx;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY, USECS_PER_SEC};
 use sift_agg_vexpr::cal::USECS_PER_HOUR;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 use sift_plan_ir::pb_qual_fuse_records::{
     F_DATE_BIN_TS, F_DATE_BIN_TSTZ, F_DATE_PART_DATE, F_DATE_PART_TS, F_DATE_PART_TSTZ, F_DATE_TRUNC_TS,
@@ -140,7 +140,7 @@ fn chain_step<'a>(c: &mut StepCtx<'a>, n: SysOpt<'a>) -> Result<i64, SiftError> 
     if inner == 0 {
         return Ok(0);
     }
-    let et = pg::expression_info(ptr_of(arg).cast())?.ty;
+    let et = pg::expression_info(arg.as_ptr().cast())?.ty;
     let want_clk = if instant { StepClock::Instant } else { StepClock::Session };
     if (et as u32) == TIMESTAMPTZOID && c.clock != want_clk {
         return Ok(inner);
@@ -164,7 +164,7 @@ fn step_walk<'a>(n: SysOpt<'a>, c: &mut StepCtx<'a>) -> Result<bool, SiftError> 
         c.ok = false;
         return Ok(true);
     }
-    pg_expr_walk_ref(Some(n), &mut |child| step_walk(child, c))
+    pg_expr_walk(Some(n), &mut |child| step_walk(child, c))
 }
 pub fn calendar_step_rs<'a>(e: SysOpt<'a>, relid: u32) -> Result<(i64, Option<PgRef<'a, sys::Var>>, bool), SiftError> {
     let mut c =
@@ -205,7 +205,7 @@ fn units_walk(n: SysOpt<'_>, cu: &mut CalUnits) -> Result<bool, SiftError> {
     let Some(n) = n else {
         return Ok(false);
     };
-    let walk_into = |target: &mut CalUnits| pg_expr_walk_ref(Some(n), &mut |child| units_walk(child, target));
+    let walk_into = |target: &mut CalUnits| pg_expr_walk(Some(n), &mut |child| units_walk(child, target));
     if let Some(mut u) = call_unit(Some(n))? {
         let mut inner = CalUnits::default();
         let _ = walk_into(&mut inner)?;
@@ -244,8 +244,8 @@ pub(super) fn step_runs_rs(
     heads: NodeOpt<'_>,
     head_of: Option<PgRef<'_, u16>>,
 ) -> Result<(), SiftError> {
-    let heads_p = ptr_of(heads);
-    let batch = crate::plan::host::exec::bridge::prepare_batch(ptr_of(st), ptr_of(v), ptr_of(bs), heads_p)?;
+    let heads_p = heads.as_ptr();
+    let batch = crate::plan::host::exec::bridge::prepare_batch(st.as_ptr(), v.as_ptr(), bs.as_ptr(), heads_p)?;
     let n_raw = batch.rows as u16;
     let us = batch.micros;
     let data = batch.data.cast::<i64>();
@@ -260,7 +260,7 @@ pub(super) fn step_runs_rs(
         let in_m = sift_pg_base::guard::opt_slice(in_mask, nwords);
         let off_opt = (!offsets.is_null()).then(|| sift_pg_base::guard::opt_slice(offsets, n_raw as usize));
         let hm = sift_pg_base::guard::opt_slice_mut(heads_mask, nwords);
-        let ho = sift_pg_base::guard::opt_slice_mut(ptr_of(head_of), n_raw as usize);
+        let ho = sift_pg_base::guard::opt_slice_mut(head_of.as_ptr(), n_raw as usize);
         step_runs_group(StepRunsGroupArgs {
             n_raw,
             us,

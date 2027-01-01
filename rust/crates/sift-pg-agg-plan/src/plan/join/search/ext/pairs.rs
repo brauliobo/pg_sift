@@ -109,7 +109,7 @@ fn pair_make_var(
         if !pair_source(p_r, src_r, &mut x.rcol[idx])? {
             return Ok(ptr::null_mut());
         }
-        join_host::structs::tail::pair_source_aggplan_pair_src(p, idx as u64, src_r.as_ptr().cast())?;
+        join_host::structs::tail::pair_source_aggplan_pair_src(p, idx as u64, crate::pg::opt_abi(Some(src_r)))?;
         x.nrcol += 1;
     }
     let (_, typmod, coll) = pg_expr_type_mod_coll(n_r.as_ptr().cast())?;
@@ -273,7 +273,7 @@ pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: 
                     let args = p_u64::<u8>(join_host::structs::case_expr(cx)?[0]);
                     let mut ok = true;
                     for w in client::list_ptrs(args.cast()) {
-                        let wres = p_u64::<u8>(join_host::structs::case_when(w.cast(), ptr::null_mut())?[1]);
+                        let wres = p_u64::<u8>(join_host::structs::case_when(w.cast(), None)?[1]);
                         let flag = crate::plan::unnest::exists::plan::unnest_split_flag_impl(
                             &*a.cast(),
                             PgRef::from_raw(sx.sp.cast()),

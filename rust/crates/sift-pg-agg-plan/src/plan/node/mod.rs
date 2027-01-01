@@ -4,8 +4,7 @@ use sift_abi::{PgList, PgNode};
 use sift_pg_agg_abi::pwt_pg_leaves;
 use sift_pg_agg_exec::abi::pg_sys;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::borrow::PgOidList;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgOidList, PgRef, PgRefOpt};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 #[cfg(feature = "host-pg")]

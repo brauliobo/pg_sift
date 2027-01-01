@@ -201,12 +201,12 @@ fn win_frame_off_const(n: *const PgNode) -> Option<i64> {
     if ci.is_null != 0 || (ci.typid as u32 != INT8OID && ci.typid as u32 != INT4OID) { None } else { Some(ci.integer) }
 }
 pub(super) fn win_frame_rs(
-    wc: *const PgNode,
+    wc: NodeOpt<'_>,
     range_out: &mut c_int,
     has_frame_out: &mut bool,
     fr_out: *mut PgNode,
 ) -> bool {
-    let wi = query::node_fields::window(wc.cast_mut());
+    let wi = query::node_fields::window(wc.as_ptr());
     let (opts, start_off, end_off) = (wi.options as c_int, wi.start, wi.end);
     let s = win_frame_off_const(start_off);
     let e = win_frame_off_const(end_off);
@@ -233,7 +233,7 @@ pub(super) fn win_rolling_frame_rs(wc: NodeOpt<'_>, out: NodeOpt<'_>) -> Result<
     let mut range: c_int = 0;
     let mut custom = false;
     let mut fr = [0u64; 8];
-    if !win_frame_rs(wc.as_ptr(), &mut range, &mut custom, fr.as_mut_ptr().cast()) {
+    if !win_frame_rs(wc, &mut range, &mut custom, fr.as_mut_ptr().cast()) {
         return Ok(false);
     }
     let (mut fstart, mut fend) = (0i32, 0i32);

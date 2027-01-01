@@ -59,7 +59,6 @@ unsafe extern "C" {
     fn build_aggregate_serialfn_expr(serialfn: u32, out_expr: *mut *mut PgNode);
     fn build_aggregate_deserialfn_expr(deserialfn: u32, out_expr: *mut *mut PgNode);
     fn OidInputFunctionCall(fnid: u32, s: *mut core::ffi::c_char, iop: u32, tm: i32) -> u64;
-    fn text_to_cstring(t: *const PgNode) -> *mut core::ffi::c_char;
     fn DeleteExpandedObject(d: u64);
 }
 fn check_execute(oid: u32, role: u32, kind: i32) -> Result<(), SiftError> {
@@ -323,12 +322,11 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                 fd_set_ptr(nga, FD_AGGGENAGG_DFC, dfc);
             }
             if !init_null {
-                // SAFETY: the catalog supplies non-null initial text and PostgreSQL owns its conversion.
+                let cs = pg::text_to_cstring(init_txt)?;
                 let iv = unsafe {
                     pg_try_call(|| {
                         let (mut infn, mut iop) = (0u32, 0u32);
                         getTypeInputInfo(tty as u32, &raw mut infn, &raw mut iop);
-                        let cs = text_to_cstring(crate::pg::node_ptr(init_txt));
                         OidInputFunctionCall(infn, cs, iop, -1)
                     })
                 }?;

@@ -33,8 +33,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred};
 use sift_pg_agg_abi::exec_unnest_test::CSiftAggStreamIn;
 use sift_pg_agg_abi::vector::{CSiftVec, CSiftVecParts};
-use sift_pg_base::pg::borrow::PgListRef;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::OpExpr;
@@ -193,7 +192,7 @@ fn elem_eval_open_exec(
                 st.pcol[i] = ints_iter.next().unwrap_or(0);
                 pin[i] = CSiftAggPgIn { typid: ints_iter.next().unwrap_or(0) as u32, scale: 0 };
             }
-            st.pg = pgexpr_open(cx, ptr::null_mut(), list_first(q.cast())?, nin, pin.as_ptr())?.cast();
+            st.pg = pgexpr_open(cx, None, list_first(q.cast())?, nin, pin.as_ptr())?.cast();
         } else {
             let Some((clause, cols, nvec)) =
                 unnest_elem_clause_exec_inner(cx, list_make1(q)?.cast(), params.cast(), estate, false)?

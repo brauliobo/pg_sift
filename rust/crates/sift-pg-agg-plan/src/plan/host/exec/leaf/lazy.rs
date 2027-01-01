@@ -257,7 +257,7 @@ pub(crate) fn first_row(first: NodeOpt<'_>, quals: NodeOpt<'_>) -> Result<[*mut 
     let ec = unsafe { pg_try_call(|| (CreateExprContext(es.cast())).cast::<PgNode>()) }?;
     let s1 = unsafe { pg_try_call(|| (table_slot_create(hp.cast(), core::ptr::null_mut())).cast::<PgNode>()) }?;
     let s2a = pg::single_slot(inspect::relation_desc(hp), 0)?;
-    let sc = inlines::sift_table_beginscan(hp, snap.cast(), 0, ptr::null_mut())?;
+    let sc = inlines::sift_table_beginscan(hp, snap.cast(), 0, None)?;
     Ok([ec, s1, s2a, sc])
 }
 pub(crate) fn bind_pipe(

@@ -200,20 +200,20 @@ fn member_name(p: &CAggPlan, n: NodeOpt<'_>) -> Result<*mut c_char, SiftError> {
     }
     text_datum_to_cstr(k.u64s[0])
 }
-fn counts_nulls(n: *const PgNode, e: *const PgNode) -> Result<bool, SiftError> {
+fn counts_nulls(n: *const PgNode, e: NodeOpt<'_>) -> Result<bool, SiftError> {
     let ni = node_inspect(n.cast())?;
     if ni.tag != TAG_AGGREF || ni.u32s[0] != F_COUNT_ANY || !ni.ptrs[3].is_null() || list_len(ni.ptrs[0].cast())? != 1 {
         return Ok(false);
     }
     let te = node_inspect(list_first(ni.ptrs[0].cast())?)?;
-    pg_equal(te.ptrs[0].cast_const().cast(), e.cast())
+    pg_equal(te.ptrs[0].cast_const().cast(), e.as_ptr().cast())
 }
-fn null_reads_walk(n: *const PgNode, e: *const PgNode, nulls: &mut i32, values: &mut i32) -> Result<bool, SiftError> {
+fn null_reads_walk(n: *const PgNode, e: NodeOpt<'_>, nulls: &mut i32, values: &mut i32) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
     }
     let ni = node_inspect(n.cast())?;
-    if (ni.tag == TAG_NULLTEST && pg_equal(ni.ptrs[0].cast_const().cast(), e.cast())?) || counts_nulls(n, e)? {
+    if (ni.tag == TAG_NULLTEST && pg_equal(ni.ptrs[0].cast_const().cast(), e.as_ptr().cast())?) || counts_nulls(n, e)? {
         *nulls += 1;
         if ni.tag == TAG_AGGREF {
             if !ni.ptrs[1].is_null() {
@@ -225,13 +225,13 @@ fn null_reads_walk(n: *const PgNode, e: *const PgNode, nulls: &mut i32, values: 
         }
         return Ok(false);
     }
-    if pg_equal(n.cast(), e.cast())? {
+    if pg_equal(n.cast(), e.as_ptr().cast())? {
         *values += 1;
         return Ok(false);
     }
     if ni.tag == TAG_COERCEVIAIO
         && sift_rs_un_members_cast_type_ok(ni.u32s[0])
-        && pg_equal(ni.ptrs[0].cast_const().cast(), e.cast())?
+        && pg_equal(ni.ptrs[0].cast_const().cast(), e.as_ptr().cast())?
     {
         return Ok(false);
     }
@@ -244,13 +244,13 @@ fn null_reads_walk(n: *const PgNode, e: *const PgNode, nulls: &mut i32, values: 
     Ok(false)
 }
 fn reads_nulls_only(root: PlanRootOpt<'_>, e: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let parse = crate::plan::unnest::host::planner_info(root.as_ptr().cast())?.arg0;
+    let parse = crate::plan::unnest::host::planner_info(crate::pg::opt_abi(root))?.arg0;
     let qn = node_inspect(parse)?;
     let mut nulls = 0;
     let mut values = 0;
-    let _ = null_reads_walk(qn.ptrs[2].cast(), e.as_ptr(), &mut nulls, &mut values)?;
-    let _ = null_reads_walk(qn.ptrs[3].cast(), e.as_ptr(), &mut nulls, &mut values)?;
-    let _ = null_reads_walk(qn.ptrs[0].cast(), e.as_ptr(), &mut nulls, &mut values)?;
+    let _ = null_reads_walk(qn.ptrs[2].cast(), e, &mut nulls, &mut values)?;
+    let _ = null_reads_walk(qn.ptrs[3].cast(), e, &mut nulls, &mut values)?;
+    let _ = null_reads_walk(qn.ptrs[0].cast(), e, &mut nulls, &mut values)?;
     Ok(nulls > 0 && values == 0)
 }
 pub unsafe fn members_column_inner(p: &CAggPlan, e: NodeOpt<'_>) -> Result<Option<CSiftAggCol>, SiftError> {

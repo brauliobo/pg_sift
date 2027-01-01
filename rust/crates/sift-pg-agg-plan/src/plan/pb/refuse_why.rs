@@ -9,6 +9,7 @@ use super::{
     PB_TAG_INDEX_SCAN as TAG_INDEX_SCAN, PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, TAG_BITMAP_INDEX_SCAN,
     TAG_EXECUTESTMT, TAG_GROUP, backend, cstr_opt, list_nth, node_tag, pg_copy_object, pg_lappend,
 };
+use crate::pg::NodeOpt;
 use crate::plan::consts::RTE_RELATION_WORD as RTE_RELATION;
 use crate::plan::consts::{
     AGG_REFUSE_COST, AGG_REFUSE_NO_SOURCE, AGG_REFUSE_NONE, AGG_REFUSE_OTHER, AGG_REFUSE_SCOPE, AGG_REFUSE_WHERE,
@@ -21,7 +22,7 @@ use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_sys::pg::PlannedStmt;
 use sift_plan_ir::plan_arm_from_name;
 pub fn plan_has_rs(
@@ -139,10 +140,10 @@ fn why_arms_rs(ps: *const sift_pg_sys::pg::PlanState) -> Result<bool, SiftError>
     }
     Ok(!top.is_empty())
 }
-fn tables_have_source(ps: *const sift_pg_sys::pg::PlannedStmt, amoid: u32) -> Result<bool, SiftError> {
+fn tables_have_source(ps: Option<PgRef<'_, sift_pg_sys::pg::PlannedStmt>>, amoid: u32) -> Result<bool, SiftError> {
     let cat = query::catalog_oids();
     let tbl_am = cat.table_am as u32;
-    let psi = query::tail::pstmt_info(ps.cast());
+    let psi = query::tail::pstmt_info(ps.as_ptr().cast());
     let rtable = psi.rtable;
     for rte in crate::plan::host::client::list_ptrs((rtable).cast()) {
         let rti = query::rte_info(rte.cast());
@@ -190,14 +191,14 @@ fn reads_index(p: *const PgNode, amoid: u32) -> Result<bool, SiftError> {
 fn why_index_arm(
     raw: *mut u8,
     sql: Option<&CStr>,
-    ps: *const sift_pg_sys::pg::PlannedStmt,
-    ptypes: *const PgNode,
+    ps: Option<PgRef<'_, sift_pg_sys::pg::PlannedStmt>>,
+    ptypes: NodeOpt<'_>,
     nparams: i32,
     params: *mut sift_pg_sys::pg::ParamListInfoData,
 ) -> Result<(), SiftError> {
     let cat = query::catalog_oids();
     let amoid = cat.col_am as u32;
-    let psi = query::tail::pstmt_info(ps.cast());
+    let psi = query::tail::pstmt_info(ps.as_ptr().cast());
     let plan_tree = psi.plan;
     let subplans = psi.subplans;
     let cmd_type = psi.command;
@@ -224,7 +225,7 @@ fn why_index_arm(
     if has_aggs {
         return report_arm("single", AGG_REFUSE_OTHER, None, false, 0.0, -1.0, None, None);
     }
-    let again = backend::run::replan(raw.cast(), sql, ptypes.cast_mut(), params.cast(), nparams)?;
+    let again = backend::run::replan(raw.cast(), sql, ptypes, params.cast(), nparams)?;
     if !again.is_null() {
         let apsi = query::tail::pstmt_info(again.cast());
         if plan_has_rs(apsi.plan, apsi.subplans, &|n| reads_index(n.cast(), amoid))? {
@@ -238,7 +239,7 @@ fn why_select(
     raw: *mut u8,
     sql: Option<&CStr>,
     ps: *const sift_pg_sys::pg::PlannedStmt,
-    ptypes: *const PgNode,
+    ptypes: NodeOpt<'_>,
     nparams: i32,
     params: *mut sift_pg_sys::pg::ParamListInfoData,
 ) -> Result<(), SiftError> {
@@ -259,7 +260,7 @@ fn why_select(
     let why_store = REFUSE.with(|r| r.borrow().why_store);
     let count = backend::run::path_properties::tuple_count(why_store.cast())?;
     if !had_arms && count == 0 {
-        why_index_arm(raw, sql, ps, ptypes, nparams, params)?;
+        why_index_arm(raw, sql, unsafe { PgRef::from_raw(ps) }, ptypes, nparams, params)?;
     }
     let has_scope_arm = REFUSE.with(|r| r.borrow().arms.iter().any(|a| a.name == "scope"));
     if !has_scope_arm {
@@ -297,7 +298,14 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
             for ps in crate::plan::host::client::list_ptrs((stmt_list).cast()) {
                 let psi = query::tail::pstmt_info(ps.cast());
                 if psi.command == CMD_SELECT {
-                    if let Err(e) = why_select(eraw.cast(), qstr, ps.cast(), ptypes, nparams, params.cast()) {
+                    if let Err(e) = why_select(
+                        eraw.cast(),
+                        qstr,
+                        ps.cast(),
+                        unsafe { PgRef::from_raw(ptypes) },
+                        nparams,
+                        params.cast(),
+                    ) {
                         inner_res = Err(e);
                         break;
                     }
@@ -311,7 +319,7 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
             for ps in crate::plan::host::client::list_ptrs((stmts).cast()) {
                 let psi = query::tail::pstmt_info(ps.cast());
                 if psi.command == CMD_SELECT {
-                    why_select(again_raw.cast(), query, ps.cast(), ptr::null(), 0, ptr::null_mut())?;
+                    why_select(again_raw.cast(), query, ps.cast(), None, 0, ptr::null_mut())?;
                 }
             }
             Ok(())

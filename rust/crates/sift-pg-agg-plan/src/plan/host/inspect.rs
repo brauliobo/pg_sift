@@ -122,8 +122,16 @@ unsafe extern "C" {
 pub(crate) fn upper_target(p: *const PgNode, i: u64) -> u64 {
     unsafe { u64_p(p.byte_add(pg::pg_layout().planner_upper).cast::<*mut PgNode>().add(i as usize).read()) }
 }
-pub(crate) fn append_rel(p: *const PgNode, i: u64) -> *mut PgNode {
-    unsafe { p.byte_add(pg::pg_layout().planner_append).cast::<*mut *mut PgNode>().read().add(i as usize).read() }
+pub(crate) fn append_rel(p: NodeOpt<'_>, i: u64) -> *mut PgNode {
+    unsafe {
+        p.as_ptr()
+            .cast_const()
+            .byte_add(pg::pg_layout().planner_append)
+            .cast::<*mut *mut PgNode>()
+            .read()
+            .add(i as usize)
+            .read()
+    }
 }
 pub(crate) fn partition_rel(p: NodeOpt<'_>, i: u64) -> *mut PgNode {
     unsafe { (pg::pg_relopt_parts(p.as_ptr().cast()).add(i as usize).read().cast::<c_void>()).cast() }

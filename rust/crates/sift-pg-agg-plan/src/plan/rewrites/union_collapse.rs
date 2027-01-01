@@ -104,16 +104,7 @@ impl UnionCollapseHost for PlIrHost {
         let qu = q.cast::<c_void>();
         let setops = read::query_set_operations(qu).cast::<c_void>();
         let mut refs = ptr::null_mut::<PgNode>();
-        if !collect_union_arms_impl(
-            qu.cast(),
-            setops.cast(),
-            true,
-            true,
-            nrtes,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            unsafe { &mut *(&raw mut refs).cast() },
-        )? {
+        if !collect_union_arms_impl(qu.cast(), setops.cast(), true, nrtes, &mut refs)? {
             return Ok(Vec::new());
         }
         let rtable = read::query_rtable(qu).cast::<c_void>();

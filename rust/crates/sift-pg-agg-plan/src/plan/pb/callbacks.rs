@@ -84,12 +84,9 @@ pub unsafe extern "C" fn sift_rs_ap_agg_price(
         let Some(spec) = (unsafe { super::core::AggSpecRef::from_raw(spec.cast()) }) else {
             return Ok(());
         };
-        let price = price_bytes::agg_price_rs(
-            unsafe { PgRef::from_raw(root) },
-            unsafe { PgRef::from_raw(rel) },
-            unsafe { PgRef::from_raw(ix.cast_mut()) },
-            spec,
-        )?;
+        let price = unsafe {
+            price_bytes::agg_price_rs(PgRef::from_raw(root), PgRef::from_raw(rel), PgRef::from_raw(ix.cast_mut()), spec)
+        }?;
         unsafe { *out = price };
         Ok(())
     };

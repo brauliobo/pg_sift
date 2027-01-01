@@ -455,16 +455,16 @@ pub fn attach_state(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode, a3: *mut 
     op_e(operations::star_exec, 4, ap)?;
     Ok(())
 }
-pub fn join_exec(a0: *mut PgNode, a3: *mut PgNode, a4: u64, a5: *mut PgNode) -> Result<(), SiftError> {
+pub fn join_exec(a0: NodeOpt<'_>, a3: *mut PgNode, a4: u64, a5: *mut PgNode) -> Result<(), SiftError> {
     let mut ap = crate::plan::host::operations::ApJoinExec::default();
     let ins = [a5, crate::pg::node_ptr(a4)];
-    host_op!(ap, join_exec, u = [7], p = [a0, a3, ins.as_ptr() as *mut PgNode], i = [2])?;
+    host_op!(ap, join_exec, u = [7], p = [a0.as_ptr(), a3, ins.as_ptr() as *mut PgNode], i = [2])?;
     Ok(())
 }
-pub fn put_group_value(a0: *mut PgNode, a3: *mut PgNode, a4: u64) -> Result<(), SiftError> {
+pub fn put_group_value(a0: NodeOpt<'_>, a3: *mut PgNode, a4: u64) -> Result<(), SiftError> {
     let mut ap = crate::plan::host::operations::ApJoinExec::default();
     let ins = [a4];
-    host_op!(ap, join_exec, u = [7], p = [a0, a3, ins.as_ptr() as *mut PgNode], i = [1])?;
+    host_op!(ap, join_exec, u = [7], p = [a0.as_ptr(), a3, ins.as_ptr() as *mut PgNode], i = [1])?;
     Ok(())
 }
 pub fn plan_docs(a2: *mut PgNode, f: &mut [f64; 4]) -> Result<(), SiftError> {
@@ -618,8 +618,8 @@ pub fn float4_datum(f: &mut [f64; 4]) -> Result<u64, SiftError> {
 pub fn hybrid_stats(a2: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(crate::pg::node_ptr(invoke::hybrid_stats(a2)?))
 }
-pub fn explain_text(a0: *mut PgNode, a3: *mut PgNode, a4: *mut PgNode) -> Result<(), SiftError> {
-    pg::explain_text(a0, a3, a4)?;
+pub fn explain_text(a0: NodeOpt<'_>, a3: *mut PgNode, a4: *mut PgNode) -> Result<(), SiftError> {
+    pg::explain_text(a0.as_ptr(), a3, a4)?;
     Ok(())
 }
 pub fn index_close(a1: u64) -> Result<(), SiftError> {

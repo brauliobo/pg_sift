@@ -207,7 +207,7 @@ pub fn eval_map_key_expr(map_relid: u32, key_ptr: *const c_char, expr: u64) -> R
     let kc = make_text_const_cstr(key_ptr, DEFAULT_COLLATION_OID)?;
     let node = unsafe { sift_pg_base::pg::planner::live(crate::pg::node_ptr(expr))? };
     let sub = replace_map_key(node, map_relid, kc)?;
-    cat::eval_const(unsafe { PgRef::from_raw(sub.as_ptr().cast()) }, expr)
+    cat::eval_const(crate::pg::opt_abi(Some(sub)), expr)
 }
 pub fn map_prepare_cands(
     pl: &mut ScopePlan<'_>,
@@ -373,7 +373,7 @@ pub fn map_agg_inspect(
     *is_star_out = (ar.3 & 4) != 0;
     *filter_out = u2p(ar.1);
     *arg_typid_out = 0;
-    let kr = cat::tail::unfiltered_aggregate_kind(a_raw.as_ptr())?;
+    let kr = cat::tail::unfiltered_aggregate_kind(a_raw)?;
     *plain_valid_out = list_len(ar.0)? == 1 && (ar.3 & 3) == 0 && kr.0 != 0;
     if *plain_valid_out {
         let arg = nodes::target_entry_fields(list_first(ar.0)?)?.0;

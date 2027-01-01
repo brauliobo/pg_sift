@@ -402,17 +402,17 @@ pub(crate) fn cohort_arm_owner(cohort: NodeOpt<'_>, idx: i32) -> Ptr {
 }
 
 #[inline]
-pub(crate) fn state_attach_cohort(state: Ptr, gcx: Ptr, budget: Ptr, group: Ptr) {
+pub(crate) fn state_attach_cohort(state: Ptr, gcx: Ptr, budget: NodeOpt<'_>, group: NodeOpt<'_>) {
     unsafe {
         let st = agg_state_tail(state.cast());
         if !gcx.is_null() {
             st.gcx = gcx.cast();
         }
-        if !budget.is_null() {
-            st.exec_budget = budget.cast();
+        if budget.is_some() {
+            st.exec_budget = budget.as_ptr().cast();
         }
-        if !group.is_null() {
-            st.group = group.cast();
+        if group.is_some() {
+            st.group = group.as_ptr().cast();
         }
         st.ran = true;
     }

@@ -34,8 +34,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_unnest_leaf::CPgInterval;
-use sift_pg_base::pg::borrow::PgListRef;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 fn unwrap_num_cast(n: *const PgNode) -> Result<*mut PgNode, SiftError> {
     let mut cur = strip_relabel_const(n.cast())?;
     while !cur.is_null() {
@@ -253,7 +252,7 @@ unsafe fn two_bin_atom(
         *val_out = 0.0;
         unwrap_num_cast(ni.ptrs[0].cast())?
     } else if ni.tag == TAG_OPEXPR {
-        let args = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(ni.ptrs[0].cast()) };
+        let args = unsafe { PgListRef::from_raw(ni.ptrs[0].cast()) };
         let (2, Some(a0), Some(a1)) = (args.len(), args.get(0), args.get(1)) else {
             return Ok(false);
         };

@@ -34,8 +34,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 use sift_pg_base::pg::ast::list_iter_ptr;
-use sift_pg_base::pg::borrow::PgListRef;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 fn vqual_atom_ok(atom: NodeOpt<'_>, attno: &mut i32, vartype: &mut u32) -> Result<bool, SiftError> {
     let an = node_inspect(atom.as_ptr().cast())?;
     if an.tag != TAG_OPEXPR || list_len(an.ptrs[0].cast())? != 2 {

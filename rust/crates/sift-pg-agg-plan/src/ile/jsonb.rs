@@ -136,7 +136,7 @@ pub fn jp_const_numeric_impl(
     Ok((type_cmp(&left, op, b"number")? && type_cmp(&right, op, b"null")?)
         || (type_cmp(&left, op, b"null")? && type_cmp(&right, op, b"number")?))
 }
-fn numeric_cast_path(p: *mut PgNode, n: *mut PgNode, col: &mut CSiftAggCol) -> Result<bool, SiftError> {
+fn numeric_cast_path(p: NodeOpt<'_>, n: *mut PgNode, col: &mut CSiftAggCol) -> Result<bool, SiftError> {
     if !matches!(node_tag(n), TAG_COERCE_VIA_IO | TAG_FUNCEXPR) {
         return Ok(false);
     }
@@ -144,10 +144,10 @@ fn numeric_cast_path(p: *mut PgNode, n: *mut PgNode, col: &mut CSiftAggCol) -> R
     if !is_numeric_cast_type(et) {
         return Ok(false);
     }
-    native::json_bool(2, p, n, ptr::from_mut(col).cast::<c_void>(), 0, 0, 0)
+    native::json_bool(2, p.as_ptr(), n, ptr::from_mut(col).cast::<c_void>(), 0, 0, 0)
 }
 fn walk_fact_numeric_paths(
-    p: *mut PgNode,
+    p: NodeOpt<'_>,
     n: *mut PgNode,
     leaves: &mut *mut sift_abi::PgBitmapset,
     found: &mut bool,
@@ -193,7 +193,7 @@ pub unsafe fn sift_agg_fact_numeric_paths(p: *mut c_void) -> Result<*mut c_void,
             continue;
         }
         let mut found = false;
-        walk_fact_numeric_paths(p.cast(), u64_ptr(riw[0]), &mut leaves_bms, &mut found)?;
+        walk_fact_numeric_paths(unsafe { PgRef::from_raw(p.cast()) }, u64_ptr(riw[0]), &mut leaves_bms, &mut found)?;
         if found {
             min_cast_cost = min_cast_cost.min(clause_cost(unsafe { planner::live(root)? }, unsafe {
                 planner::live(crate::pg::node_ptr(riw[0]))?
@@ -406,7 +406,7 @@ pub(crate) fn strip_safe_json_casts(p: *mut PgNode, node: *mut PgNode) -> Result
                     let spec = &*spec_p;
                     let mut col = CSiftAggCol::default();
                     if !spec.exact_numeric_paths.is_null()
-                        && numeric_cast_path(p.cast(), n, &mut col)?
+                        && numeric_cast_path(PgRef::from_raw(p.cast()), n, &mut col)?
                         && guarded_numeric_path(spec, &col)?
                     {
                         return Ok(MutAction::Replace(quiet_param_impl(n)?));

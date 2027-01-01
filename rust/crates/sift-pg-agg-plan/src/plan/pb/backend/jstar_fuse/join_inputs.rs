@@ -5,9 +5,8 @@ use crate::pg::NodeOpt;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::inlines::{host_op, new_node};
 use crate::plan::host::pg;
-use crate::plan::pb::opt_ptr as ptr_of;
 use sift_abi::PgNode;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
 
@@ -73,15 +72,15 @@ pub(crate) fn owned_paths<'a>(
     paths: NodeOpt<'a>,
 ) -> Result<(PgListRef<'a, sys::Node>, bool), SiftError> {
     let root = root.ok_or_else(|| SiftError::invariant("the planner has no such object"))?;
-    let (paths, block) = join_own_paths(root, unsafe { sift_pg_base::pg::planner::live(ptr_of(paths))? })?;
+    let (paths, block) = join_own_paths(root, unsafe { sift_pg_base::pg::planner::live(paths.as_ptr())? })?;
     Ok((unsafe { PgListRef::from_raw(paths.as_ptr()) }, block))
 }
 pub(crate) fn probe_quals<'a>(root: RootOpt<'a>, shape: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
-    let rt = ptr_of(root).cast::<PgNode>();
+    let rt = root.as_ptr().cast::<PgNode>();
     let jt = field_pointer(field_pointer(rt, FD_PLANNERINFO_PARSE), FD_QUERY_JOINTREE);
     let jq = if !jt.is_null() { field_pointer(jt, FD_FROMEXPR_QUALS) } else { ptr::null_mut() };
     let mut qs = if !jq.is_null() { pg::copy_list(pg::ast_ands_implicit(jq)?)? } else { ptr::null_mut() };
-    let bri = field_pointer(field_pointer(ptr_of(shape), FD_SIFTAGGJOINSHAPE_FACT), FD_RELOPTINFO_BASERESTRICTINFO);
+    let bri = field_pointer(field_pointer(shape.as_ptr(), FD_SIFTAGGJOINSHAPE_FACT), FD_RELOPTINFO_BASERESTRICTINFO);
     if !bri.is_null() {
         qs = pg::concat(qs, pg::ast_actual_clauses(bri, 0)?)?;
     }
@@ -90,7 +89,7 @@ pub(crate) fn probe_quals<'a>(root: RootOpt<'a>, shape: NodeOpt<'a>) -> Result<N
     Ok(unsafe { PgRef::from_raw(out) })
 }
 pub(crate) fn dimension_quals(rt: RootOpt<'_>, d: NodeOpt<'_>, pq: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let (rt, d, pq) = (ptr_of(rt).cast::<PgNode>(), ptr_of(d), ptr_of(pq));
+    let (rt, d, pq) = (rt.as_ptr().cast::<PgNode>(), d.as_ptr(), pq.as_ptr());
     let on = fd_ptr(d, FD_SIFTAGGJOINDIM_ON);
     let nk = fd_get(d, FD_SIFTAGGJOINDIM_NKEYS);
     let mut rz = rinfos_may_raise_impl(on.cast())?
@@ -103,7 +102,7 @@ pub(crate) fn dimension_quals(rt: RootOpt<'_>, d: NodeOpt<'_>, pq: NodeOpt<'_>) 
     Ok(rz)
 }
 pub(crate) fn element_column(shape: NodeOpt<'_>) -> Result<bool, SiftError> {
-    let shape = ptr_of(shape);
+    let shape = shape.as_ptr();
     let el = fd_get(shape, FD_SIFTAGGJOINSHAPE_ELEM_LEFT);
     let elem = fd_ptr(shape, FD_SIFTAGGJOINSHAPE_ELEM);
     let resid = fd_ptr(shape, FD_SIFTAGGJOINSHAPE_RESID);
@@ -116,7 +115,7 @@ pub(crate) fn element_column(shape: NodeOpt<'_>) -> Result<bool, SiftError> {
     Ok(ok)
 }
 pub(crate) fn coercion<'a>(n: NodeOpt<'a>) -> (NodeOpt<'a>, bool, u8) {
-    let n = ptr_of(n);
+    let n = n.as_ptr();
     let (inner, present, kind) = if node_tags(n, false).1 == 13 {
         (fd_ptr(n, FD_BOOLEANTEST_ARG), true, fd_get(n, FD_BOOLEANTEST_BOOLTESTTYPE) as u8)
     } else if pg::ast_is_not(n) != 0 {
@@ -133,7 +132,7 @@ pub(crate) fn join_passes<'a>(
     rs: &mut NodeOpt<'a>,
     ps: u32,
 ) -> Result<NodeOpt<'a>, SiftError> {
-    let (p, c) = (ptr_of(p), ptr_of(c));
+    let (p, c) = (p.as_ptr(), c.as_ptr());
     let mut rs_p = ptr::null_mut();
     let fl = member_flags(p, c, &mut rs_p)?;
     if ps == 1 || fl.is_null() {
@@ -198,7 +197,7 @@ pub(crate) fn join_passes<'a>(
     Ok(unsafe { PgRef::from_raw(out) })
 }
 pub(crate) fn residuals<'a>(p: NodeOpt<'a>, c: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
-    let (p, c) = (ptr_of(p), ptr_of(c));
+    let (p, c) = (p.as_ptr(), c.as_ptr());
     let mut rs = ptr::null_mut();
     let pt0 = member_flags(p, c, &mut rs)?;
     if pt0.is_null() {
@@ -241,7 +240,7 @@ pub(crate) fn residuals<'a>(p: NodeOpt<'a>, c: NodeOpt<'a>) -> Result<NodeOpt<'a
 }
 pub(crate) fn index_column(index: NodeOpt<'_>, column: i32) -> Result<(i16, u32, u32), SiftError> {
     let mut ap = crate::plan::host::operations::ApStarExec::default();
-    host_op!(ap, star_exec, u = [2], p = [ptr_of(index)], i = [2])?;
+    host_op!(ap, star_exec, u = [2], p = [index.as_ptr()], i = [2])?;
     let idx = column as u64;
     Ok((
         arr_rw(ap.state.cast(), 2, idx, false, 1) as i16,
@@ -258,7 +257,7 @@ pub(crate) fn scan_key(
 ) -> Result<(), SiftError> {
     let dc =
         pg::copy_datum(constant.constvalue() as u64, i64::from(constant.constbyval()), i64::from(constant.constlen()))?;
-    bridge::init_equal_key(key.as_ptr().cast(), column, collation, procedure, dc)?;
+    bridge::init_equal_key(crate::pg::opt_abi(Some(key)), column, collation, procedure, dc)?;
     Ok(())
 }
 pub(crate) fn planned_var<'a>(
@@ -266,7 +265,7 @@ pub(crate) fn planned_var<'a>(
     v: Option<PgRef<'a, sys::Var>>,
 ) -> Option<PgRef<'a, sys::Var>> {
     let v_ref = v?;
-    let pl = field_pointer(ptr_of(ps).cast(), FD_PLANSTATE_PLAN);
+    let pl = field_pointer(ps.as_ptr().cast(), FD_PLANSTATE_PLAN);
     let idx_var = sift_pg_sys::pg_layout().index_var as u32;
     if node_tags(pl, false).2 == 19 && v_ref.varno() as u32 == idx_var {
         let te = pg::ast_tle_by_resno(field_pointer(pl, FD_INDEXONLYSCAN_INDEXTLIST), i64::from(v_ref.varattno()));
@@ -281,7 +280,7 @@ pub(crate) fn planned_var<'a>(
 }
 pub(crate) fn index_metadata<'a>(index: NodeOpt<'a>) -> Result<(i32, NodeOpt<'a>, NodeOpt<'a>), SiftError> {
     let mut ap = crate::plan::host::operations::ApStarExec::default();
-    host_op!(ap, star_exec, u = [2], p = [ptr_of(index)], i = [2])?;
+    host_op!(ap, star_exec, u = [2], p = [index.as_ptr()], i = [2])?;
     // SAFETY: `ap.state` and `ap.context` are live index key/collation arrays.
     Ok(unsafe {
         ((ap.action & 0xFFFF_FFFF) as i32, PgRef::from_raw(ap.state.cast()), PgRef::from_raw(ap.context.cast()))
@@ -296,7 +295,7 @@ pub(crate) fn lazy_index(
     nc: i32,
     dir: i32,
 ) -> Result<(), SiftError> {
-    let lz = ptr_of(lz);
+    let lz = lz.as_ptr();
     let ci = fd_get(lz, FD_SIFTSTARLAZY_CLOSE_INDEX);
     let oix = fd_ptr(lz, FD_SIFTSTARLAZY_INDEX);
     if ci != 0 && !oix.is_null() {
@@ -306,25 +305,25 @@ pub(crate) fn lazy_index(
     let nc = nc as usize;
     unsafe {
         sift_pg_base::guard::copy_opt(
-            ptr_of(ic).cast::<u8>(),
+            ic.as_ptr().cast::<u8>(),
             fd_addr(lz, FD_SIFTSTARLAZY_IDX_COL).cast::<u8>(),
             nkeys * 2,
         );
         sift_pg_base::guard::copy_opt(
-            ptr_of(ep).cast::<u8>(),
+            ep.as_ptr().cast::<u8>(),
             fd_addr(lz, FD_SIFTSTARLAZY_KEY_EQ_PROC).cast::<u8>(),
             nkeys * 4,
         );
         if nc > 0 {
             sift_pg_base::guard::copy_opt(
-                ptr_of(cs).cast::<u8>(),
+                cs.as_ptr().cast::<u8>(),
                 fd_addr(lz, FD_SIFTSTARLAZY_CONST_SKEY).cast::<u8>(),
                 nc * 72,
             ); // sizeof(ScanKeyData) = 72
         }
     }
     fd_set(lz, FD_SIFTSTARLAZY_SPEC_NCONST, nc as u64);
-    fd_set_ptr(lz, FD_SIFTSTARLAZY_INDEX, ptr_of(ix));
+    fd_set_ptr(lz, FD_SIFTSTARLAZY_INDEX, ix.as_ptr());
     fd_set(lz, FD_SIFTSTARLAZY_CLOSE_INDEX, 1);
     fd_set(lz, FD_SIFTSTARLAZY_SPEC_DIR, dir as u64);
     Ok(())
@@ -333,7 +332,7 @@ pub(crate) fn expression_safety(
     root: RootOpt<'_>,
     expression: Option<PgRef<'_, sys::Node>>,
 ) -> Result<bool, SiftError> {
-    safety::planned_expr_may_raise_after_impl(ptr_of(root).cast(), ptr_of(expression).cast(), ptr::null_mut())
+    safety::planned_expr_may_raise_after_impl(root.as_ptr().cast(), expression.as_ptr().cast(), ptr::null_mut())
 }
 pub(crate) struct JoinTestsInfo<'a> {
     pub(crate) resid: PgListRef<'a, sys::Node>,
@@ -343,7 +342,7 @@ pub(crate) struct JoinTestsInfo<'a> {
     pub(crate) nd: i32,
 }
 pub(crate) fn join_tests<'a>(shape: NodeOpt<'a>) -> JoinTestsInfo<'a> {
-    let shape = ptr_of(shape);
+    let shape = shape.as_ptr();
     let fc = fd_ptr(shape, FD_SIFTAGGJOINSHAPE_FACT);
     let sr = fd_ptr(shape, FD_SIFTAGGJOINSHAPE_SERIES);
     unsafe {
@@ -357,10 +356,10 @@ pub(crate) fn join_tests<'a>(shape: NodeOpt<'a>) -> JoinTestsInfo<'a> {
     }
 }
 pub(crate) fn deferred_safety(root: RootOpt<'_>, expression: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftError> {
-    safety::planned_expr_may_raise_impl(ptr_of(root).cast(), ptr_of(expression).cast())
+    safety::planned_expr_may_raise_impl(root.as_ptr().cast(), expression.as_ptr().cast())
 }
 pub(crate) fn dimension<'a>(shape: NodeOpt<'a>, idx: i32) -> (PgListRef<'a, sys::Node>, PgListRef<'a, sys::Node>, i32) {
-    let dim_base = fd_addr(ptr_of(shape), FD_SIFTAGGJOINSHAPE_DIM) as usize as u64;
+    let dim_base = fd_addr(shape.as_ptr(), FD_SIFTAGGJOINSHAPE_DIM) as usize as u64;
     let d = crate::pg::node_ptr(dim_base + (idx as u64) * 384);
     let on = fd_ptr(d, FD_SIFTAGGJOINDIM_ON);
     let rel = fd_ptr(d, FD_SIFTAGGJOINDIM_REL);
@@ -375,11 +374,11 @@ pub(crate) fn probe_safety(
     dim: i32,
     key: i32,
 ) -> Result<bool, SiftError> {
-    let dim_base = fd_addr(ptr_of(shape), FD_SIFTAGGJOINSHAPE_DIM) as usize as u64;
+    let dim_base = fd_addr(shape.as_ptr(), FD_SIFTAGGJOINSHAPE_DIM) as usize as u64;
     let d = crate::pg::node_ptr(dim_base + (dim as u64) * 384);
     let pr = crate::pg::node_ptr(arr_rw(fd_addr(d, FD_SIFTAGGJOINDIM_PROBE), 8, key as u64, false, 0));
-    safety::planned_expr_may_raise_after_impl(ptr_of(root).cast(), pr, ptr_of(quals))
+    safety::planned_expr_may_raise_after_impl(root.as_ptr().cast(), pr, quals.as_ptr())
 }
 pub(crate) fn has_tests(plan: NodeOpt<'_>) -> bool {
-    fd_get(ptr_of(plan), FD_AGGPLAN_TESTS) != 0
+    fd_get(plan.as_ptr(), FD_AGGPLAN_TESTS) != 0
 }

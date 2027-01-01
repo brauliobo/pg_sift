@@ -7,7 +7,7 @@ use super::{
     PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_SAOP as TAG_SAOP, backend, list_first, list_len, list_nth, node_tag,
     pg_lappend, pg_list_free,
 };
-use crate::pg::NodeOpt;
+use crate::pg::{NodeOpt, PlanIndexOpt, PlanRootOpt};
 use crate::plan::consts::{
     AND_EXPR, F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, OR_EXPR, SELF_ITEM_POINTER_ATTNO, TAG_CONST, TAG_NULLTEST,
     TAG_OPEXPR, TAG_PARAM, TAG_VAR,
@@ -21,7 +21,7 @@ use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgList, PgNode
 use sift_cost::key_top_excess;
 use sift_cost::{block_share_exact, clause_share_exact, parts_open_cost_exact, tid_share_exact, var_clustered};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg::Node;
 use sift_plan_ir::PgColStatIr;
 const F_SCALARLTSEL: u64 = 103;
@@ -363,7 +363,7 @@ pub fn lead_heap_att_rs(ix: *const HostIndexOptInfo) -> Result<i16, SiftError> {
 }
 fn clause_indexed(
     relid: u32,
-    ix: *const HostIndexOptInfo,
+    ix: PlanIndexOpt<'_>,
     tid_ok: bool,
     ri: *const sift_pg_sys::pg::RestrictInfo,
 ) -> Result<bool, SiftError> {
@@ -375,7 +375,7 @@ fn clause_indexed(
         if tid_ok && att == SELF_ITEM_POINTER_ATTNO {
             continue;
         }
-        let ca = backend::sift_range::index_column(ix.cast_mut(), att as i64, 0)?;
+        let ca = backend::sift_range::index_column(ix, att as i64, 0)?;
         if ca.column < 0 {
             return Ok(false);
         }
@@ -399,9 +399,9 @@ fn param_zone_clause(ri: *const sift_pg_sys::pg::RestrictInfo) -> Result<bool, S
     Ok(ca != 0)
 }
 pub fn f_prune(
-    root: *mut HostPlannerInfo,
+    root: PlanRootOpt<'_>,
     rel: *mut HostRelOptInfo,
-    ix: *const HostIndexOptInfo,
+    ix: PlanIndexOpt<'_>,
     view: Option<CardStatsView<'_>>,
     granules: f64,
     lead: i16,
@@ -426,7 +426,7 @@ pub fn f_prune(
     let mut share = shape_sh * (if zones < 0.0 { 1.0 } else { zones }) * (if tids < 0.0 { 1.0 } else { tids });
     for ri in crate::plan::host::client::list_ptrs((rest2).cast()) {
         let eff_lead = if lead > 0 || (view.is_some() && param_zone_clause(ri.cast())?) { lead } else { -1 };
-        share *= clause_share(root, rel, ri, eff_lead, true)?;
+        share *= clause_share(root.as_ptr(), rel, ri, eff_lead, true)?;
     }
     Ok(share.max(1.0 / granules).min(1.0))
 }
@@ -445,7 +445,17 @@ pub fn index_prune_rs(
         (ri.tuples.max(1.0) / (gc.granule_rows as f64)).ceil().max(1.0)
     };
     let lead = lead_heap_att_rs(ix)?;
-    f_prune(root, rel, ix, view, granules, lead, unsafe { PgListRef::from_raw(clauses.cast()) })
+    unsafe {
+        f_prune(
+            PgRef::from_raw(root),
+            rel,
+            PgRef::from_raw(ix),
+            view,
+            granules,
+            lead,
+            PgListRef::from_raw(clauses.cast()),
+        )
+    }
 }
 pub(crate) fn parts_open_cost_rs(
     base: f64,

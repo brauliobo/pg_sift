@@ -1,14 +1,14 @@
 use super::backend::query;
 use super::refuse::{arms_restore_rs, arms_save_rs};
 use super::rules_cte::cte_rewrite_rs;
-use super::{backend, opt_abi, opt_ptr as ptr_of, pg_copy_ref as copy_node, pg_mcxt_delete, switch_cx};
+use super::{backend, opt_abi, pg_copy_ref as copy_node, pg_mcxt_delete, switch_cx};
 use crate::pg::NodeOpt;
 use crate::plan::host::{invoke, pg};
 use core::ffi::CStr;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
 use sift_plan_ir::cte::hoist_fences::DeferredFence;
 use sift_planner::{cte_alt_agg_ok, cte_alt_order_ok};
@@ -42,10 +42,10 @@ impl<'a> PlannerParams<'a> {
     pub(super) fn hybrid_plan(self, query: NodeOpt<'a>) -> Result<NodeOpt<'a>, SiftError> {
         let p = invoke::hybrid_plan(
             ptr::null_mut(),
-            ptr_of(query),
+            query.as_ptr(),
             self.query_string.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
             self.cursor_options as u64,
-            ptr_of(self.bound_params),
+            self.bound_params.as_ptr(),
         )
         .map(backend::u2p)?;
         // SAFETY: `p` is null or a live `PlannedStmt` returned by the planner hook.
@@ -83,7 +83,7 @@ pub fn stmt_total_cost(stmt: NodeOpt<'_>) -> f64 {
     pi.total
 }
 pub fn trial_reset_arms(t: &mut CteTrial<'_>, scan_cost: f64, normal_cost: f64) -> Result<(), SiftError> {
-    arms_restore_rs(ptr_of(t.saved), None, 0, scan_cost, normal_cost)?;
+    arms_restore_rs(t.saved.as_ptr(), None, 0, scan_cost, normal_cost)?;
     t.saved = save_arms_ref();
     Ok(())
 }
@@ -175,7 +175,7 @@ pub fn plan_with_fences<'a>(
             }
             let plan_q = backend::cte_gsets::cte_dependencies::deferred_wrap(fences, hit_q, alt_orig, partial)?;
             let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
-            *rewrites = cte_rewrite_rs(ptr_of(plan_q), wi.fences as i32, wi.skipped as i32, (wi.flags & 1) != 0)?;
+            *rewrites = cte_rewrite_rs(plan_q.as_ptr(), wi.fences as i32, wi.skipped as i32, (wi.flags & 1) != 0)?;
             rewritten = backend::cte_gsets::cte_dependencies::plan_readers(pp, plan_q, w)?;
             if !partial {
                 break;
@@ -260,7 +260,7 @@ fn collect_inner_join_quals<'a>(n: Option<PgRef<'a, sys::Node>>, quals: &mut Nod
     fn append_quals<'a>(quals: &mut NodeOpt<'a>, q: PgRef<'a, sys::Node>) -> Result<(), SiftError> {
         let ex = pg::ast_ands_implicit(q.as_ptr().cast())?;
         // SAFETY: `pg::concat` returns NIL or a live PG list.
-        *quals = unsafe { PgRef::from_raw(pg::concat(ptr_of(*quals), ex)?) };
+        *quals = unsafe { PgRef::from_raw(pg::concat((*quals).as_ptr(), ex)?) };
         Ok(())
     }
     let Some(n) = n else {

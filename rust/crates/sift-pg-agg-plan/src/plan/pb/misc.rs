@@ -1,7 +1,6 @@
 use super::backend::query;
 use super::{
-    PB_TAG_AGGREF as TAG_AGGREF, TAG_SUBSCR, backend, bms_membership, list_first, list_len, list_nth, node_tag,
-    pg_copy_object, pg_equal, pg_expr_walk, pg_lappend, pg_palloc,
+    backend, bms_membership, list_first, list_len, list_nth, node_tag, pg_equal, pg_expr_walk, pg_lappend, pg_palloc,
 };
 use crate::hooks::sift_like_parse;
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
@@ -15,11 +14,11 @@ use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_abi::pg::{INT4OID, TEXTOID, VARCHAROID};
-use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
+use sift_abi::{HostPlannerInfo, PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_core::shred::{SiftLikeNeedle, SiftLikeShape};
-use sift_pg_sys::pg::Aggref;
+use sift_pg_sys::pg::{Aggref, Const, SubscriptingRef};
 use sift_plan_ir::text_qual_op_classify;
 use sift_planner::{cut_decode, cut_encode, hybrid_par_scale, hybrid_par_shape_ok};
 use sift_scope_plan::memo_ring_oldest_idx;
@@ -45,72 +44,50 @@ pub fn cut_mark_rs(a: NodeOpt<'_>, cut: CSiftCut) {
 pub extern "C" fn sift_agg_cut_mark(a: *mut Aggref, cut: CSiftCut) {
     cut_mark_rs(unsafe { PgRef::from_raw(a.cast()) }, cut);
 }
-fn cuttable(a: *const PgNode) -> bool {
-    let ai = query::tail::aggref_info(a.cast());
-    let aggfnoid = ai.function;
-    let aggkind = ai.kind;
-    let agglevelsup = ai.levelsup;
-    let aggorder = ai.order;
-    let aggdistinct = ai.distinct;
-    let (ck, _) = cut_decode(ai.location as i32);
-    aggfnoid == F_ARRAY_AGG_ANYNONARRAY
-        && aggkind == AGGKIND_NORMAL
-        && agglevelsup == 0
-        && !aggorder.is_null()
-        && aggdistinct.is_null()
-        && ck == SIFT_CUT_NONE
+fn cuttable(a: PgRef<'_, Aggref>) -> bool {
+    u64::from(a.aggfnoid()) == F_ARRAY_AGG_ANYNONARRAY
+        && a.aggkind() as u64 == AGGKIND_NORMAL
+        && a.agglevelsup() == 0
+        && !a.aggorder().is_empty()
+        && a.aggdistinct().is_empty()
+        && cut_decode(a.location()).0 == SIFT_CUT_NONE
 }
-fn bound_of(e: *const PgNode) -> i32 {
-    if e.is_null() || node_tag(e.cast()) != TAG_CONST {
+fn bound_of(e: super::Expr<'_>) -> i32 {
+    let Some(c) = e.and_then(PgRef::cast::<Const>) else { return 0 };
+    if c.consttype() == INT4OID && !c.constisnull() { c.constvalue() as i32 } else { 0 }
+}
+fn first_n(s: PgRef<'_, SubscriptingRef>) -> i32 {
+    let upper = s.refupperindexpr();
+    let lower = s.reflowerindexpr();
+    if s.refassgnexpr().is_some() || upper.len() != 1 || lower.len() > 1 {
         return 0;
     }
-    let ci = query::const_info(e.cast());
-    let consttype = ci.typid as u32;
-    let isnull = ci.is_null != 0;
-    if consttype == INT4OID && !isnull { ci.integer as i32 } else { 0 }
-}
-fn first_n(s: *const sift_pg_sys::pg::SubscriptingRef) -> i32 {
-    let si = query::tail::subscr_info(s as *mut PgNode);
-    let refassgnexpr = si.assignment;
-    let refupper = si.upper;
-    let reflower = si.lower;
-    if !refassgnexpr.is_null() || list_len(refupper.cast()) != 1 {
+    if let Some(lo) = lower.get(0)
+        && bound_of(Some(lo)) != 1
+    {
         return 0;
     }
-    if !reflower.is_null() {
-        if list_len(reflower.cast()) != 1 {
-            return 0;
-        }
-        let lo = list_first(reflower.cast());
-        if !lo.is_null() && bound_of(lo.cast()) != 1 {
-            return 0;
-        }
-    }
-    bound_of(list_first(refupper).cast()).max(0)
+    bound_of(upper.get(0)).max(0)
 }
-fn uses_walk(node: *mut PgNode, uses: &mut Vec<(*mut PgNode, i32)>) -> Result<bool, SiftError> {
-    if node.is_null() {
+fn uses_walk<'a>(node: super::Expr<'a>, uses: &mut Vec<(PgRef<'a, Aggref>, i32)>) -> Result<bool, SiftError> {
+    let Some(n) = node else { return Ok(false) };
+    if let Some(sub) = n.cast::<SubscriptingRef>()
+        && let Some(agg) = sub.refexpr().and_then(PgRef::cast::<Aggref>)
+        && cuttable(agg)
+    {
+        uses.push((agg, first_n(sub)));
         return Ok(false);
     }
-    let tag = node_tag(node.cast());
-    if tag == TAG_SUBSCR {
-        let si = query::tail::subscr_info(node.cast());
-        let refexpr = si.expr;
-        if node_tag(refexpr.cast()) == TAG_AGGREF && cuttable(refexpr.cast()) {
-            uses.push((refexpr.cast(), first_n(node.cast())));
-            return Ok(false);
-        }
-    }
-    if tag == TAG_AGGREF {
-        uses.push((node.cast(), 0));
+    if let Some(agg) = n.cast::<Aggref>() {
+        uses.push((agg, 0));
         return Ok(false);
     }
-    pg_expr_walk(node.cast(), &mut |child| uses_walk(child.cast(), uses))
+    pg_expr_walk(node, &mut |child| uses_walk(child, uses))
 }
-fn cut_rows(uses: &[(*mut PgNode, i32)], a: NodeOpt<'_>) -> Result<i32, SiftError> {
-    let mut n = 0i32;
+fn cut_rows(uses: &[(PgRef<'_, Aggref>, i32)], a: PgRef<'_, Aggref>) -> Result<i32, SiftError> {
+    let mut n = 0;
     for &(ua, un) in uses {
-        if pg_equal(ua, a.as_ptr())? {
+        if pg_equal(ua.as_ptr().cast(), a.as_ptr().cast())? {
             if un == 0 || !cuttable(ua) {
                 return Ok(0);
             }
@@ -128,18 +105,20 @@ pub fn cut_find_rs(cuts: *mut PgList, a: *mut PgNode) -> Result<*mut PgNode, Sif
     Ok(a)
 }
 pub fn slice_cuts_rs(exprs: *mut PgList, having: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
-    let mut uses: Vec<(*mut PgNode, i32)> = Vec::new();
-    let _ = uses_walk(exprs.cast(), &mut uses)?;
-    let _ = uses_walk(having.as_ptr().cast(), &mut uses)?;
-    let mut cuts: *mut PgNode = ptr::null_mut();
-    for &(ua, _) in &uses {
-        let n = cut_rows(&uses, unsafe { PgRef::from_raw(ua) })?;
+    let mut uses = Vec::new();
+    let (targets, having) = unsafe { (PgRef::from_raw(exprs.cast()), PgRef::from_raw(having.as_ptr().cast())) };
+    uses_walk(targets, &mut uses)?;
+    uses_walk(having, &mut uses)?;
+    let mut cuts = ptr::null_mut::<PgNode>();
+    for &(agg, _) in &uses {
+        let n = cut_rows(&uses, agg)?;
+        let ua = agg.as_ptr().cast();
         if n == 0 || n > SIFT_CUT_MAX || cut_find_rs(cuts.cast(), ua)? != ua {
             continue;
         }
-        let copy = pg_copy_object(ua.cast())?;
-        cut_mark_rs(unsafe { PgRef::from_raw(copy) }, CSiftCut { kind: SIFT_CUT_ROWS, n });
-        cuts = pg_lappend(cuts, copy)?;
+        let copy = crate::pg::opt_abi(super::pg_copy_ref(Some(agg))?);
+        cut_mark_rs(copy, CSiftCut { kind: SIFT_CUT_ROWS, n });
+        cuts = pg_lappend(cuts, copy.as_ptr())?;
     }
     Ok(cuts)
 }
@@ -160,22 +139,23 @@ pub fn cut_desc_rs(buf: *mut u8, a: NodeOpt<'_>) -> Result<(), SiftError> {
 }
 pub fn hybrid_par_shape_ok_rs(
     root: *mut HostPlannerInfo,
-    rel: *mut HostRelOptInfo,
-    rte: *mut PgNode,
+    rel: PlanRelOpt<'_>,
+    rte: NodeOpt<'_>,
     for_agg: bool,
 ) -> Result<bool, SiftError> {
     let gf = query::guc_flags();
     let enable_scan = (gf.flags & (1 << 2)) != 0;
     let fmt_ver = gf.format_version;
-    let rti = query::rte_info(rte.cast());
-    let ri = query::rel_info(rel.cast());
+    let rti = query::rte_info(rte.as_ptr().cast());
+    let ri = query::rel_info(rel.as_ptr().cast());
     let pi = query::planner_info(root);
     let qi = query::query_info(pi.parse.cast());
-    let secured = if let (Some(r), Some(l)) = unsafe { (PgRef::from_raw(root.cast()), PgRef::from_raw(rel.cast())) } {
-        backend::run::path_properties::secured(r, l)?
-    } else {
-        false
-    };
+    let secured =
+        if let (Some(r), Some(l)) = unsafe { (PgRef::from_raw(root.cast()), PgRef::from_raw(rel.as_ptr().cast())) } {
+            backend::run::path_properties::secured(r, l)?
+        } else {
+            false
+        };
     let (rtekind, relkind, inh, tablesample, security_quals) =
         (rti.kind, rti.relkind, (rti.flags & 1) != 0, rti.sample, rti.security_quals);
     let (reloptkind, lateral_relids, indexlist) = (ri.kind, ri.lateral_relids, ri.indexes);
@@ -223,7 +203,7 @@ pub fn hybrid_par_can_parallel_rs(
     if !par_mode_ok || !consider_par {
         return Ok(false);
     }
-    let has_score = backend::run::path_properties::has_score(unsafe { PgRef::from_raw(root.as_ptr().cast()) }, rel)?;
+    let has_score = backend::run::path_properties::has_score(crate::pg::opt_abi(root), rel)?;
     if has_score {
         return Ok(false);
     }
@@ -262,7 +242,7 @@ pub fn hybrid_par_add_partial_rs(
 }
 pub fn text_qual_holds_rs(q: *const PgNode, p: *const u8, len: u32) -> bool {
     unsafe {
-        let tq = query::node_fields::text_qual_info(q.cast_mut());
+        let tq = query::node_fields::text_qual_info(PgRef::from_raw(q.cast_mut()));
         let like = (tq.flags & 1) != 0;
         let negate = (tq.flags & 2) != 0;
         let (shape, qlen) = (tq.shape as u32, tq.len as u32);
@@ -296,7 +276,7 @@ pub unsafe fn sift_text_qual_holds(q: *const sift_abi::handles::SiftTextQual, p:
 pub fn text_qual_of_rs(
     clause: *const PgNode,
     relid: u32,
-    q: *mut PgNode,
+    q: NodeOpt<'_>,
     col_out: *mut *const PgNode,
 ) -> Result<bool, SiftError> {
     if node_tag(clause.cast()) != TAG_OPEXPR {

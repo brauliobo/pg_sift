@@ -134,7 +134,8 @@ pub(crate) fn build_route(
     snap: Option<PgRef<'_, sift_abi::HostSnap>>,
     cx: sift_pg_base::pg::McxtRef<'_>,
 ) -> Result<*const c_void, SiftError> {
-    let ev = exec::eval_switch(keys.as_ptr().cast(), econtext.map_or(ptr::null_mut(), |v| v.as_ptr().cast()))?;
+    let ev =
+        exec::eval_switch(crate::pg::opt_abi(Some(keys)), econtext.map_or(ptr::null_mut(), |v| v.as_ptr().cast()))?;
     if ev.1 != 0 {
         return Ok(ptr::null());
     }
@@ -254,7 +255,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_begin(spec: *mut c_void, ps: *mut 
                 let r = &mut *cur;
                 if !r.keys.is_null() {
                     let es = exec::init_expr(r.keys.cast(), ps.cast())?;
-                    let ev = exec::eval_switch(es, ps0.0)?;
+                    let ev = exec::eval_switch(PgRef::from_raw(es), ps0.0)?;
                     if ev.1 == 0 {
                         let mut stack = [0i64; 64];
                         let (n, k) = route_keys_eval(ev.2 as u32, ev.0, &mut stack)?;

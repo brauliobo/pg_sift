@@ -89,7 +89,7 @@ pub fn fused_run_alone(owner: &SiftAggState, estate: &PgExecutorState) -> Result
     } else {
         ptr::null_mut()
     };
-    direct::state_attach_cohort(owner.as_ptr().cast(), gcx.cast(), ptr::null_mut(), ptr::null_mut());
+    direct::state_attach_cohort(owner.as_ptr().cast(), gcx.cast(), None, None);
     ca::finish_scan(false, owner, Some(estate))
 }
 
@@ -126,7 +126,12 @@ fn begin_arms<'a>(
             let spec_p = os.spec.map_or(ptr::null_mut(), |s| s.as_ptr());
             let grp = group_new_run(spec_p.cast(), gcx, PgRef::from_raw(desc.cast()), share, false)?;
             crate::hooks::sift_agg_group_set_budget(grp.cast(), shared_budget.cast());
-            direct::state_attach_cohort(owner.as_ptr().cast(), gcx.cast(), shared_budget.cast(), grp.cast());
+            direct::state_attach_cohort(
+                owner.as_ptr().cast(),
+                gcx.cast(),
+                PgRef::from_raw(shared_budget.cast()),
+                PgRef::from_raw(grp.cast()),
+            );
             let (_, stats) = ca::run_done(owner)?;
             arms.push(CSiftAggScanArm {
                 spec: spec_p.cast(),

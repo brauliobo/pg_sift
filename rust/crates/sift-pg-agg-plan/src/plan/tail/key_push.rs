@@ -592,16 +592,7 @@ fn build_values_and_join_rs(
     }
     set::eref(rte_val, make_alias(b"_sift_ub", val_names)?);
     let mut refs = ptr::null_mut::<PgNode>();
-    let _ = collect_union_arms_impl(
-        q.node(),
-        read::query_set_operations(q.node()).cast(),
-        true,
-        true,
-        narms,
-        ptr::null_mut(),
-        ptr::null_mut(),
-        &mut refs,
-    )?;
+    let _ = collect_union_arms_impl(q.node(), read::query_set_operations(q.node()).cast(), true, narms, &mut refs)?;
     let mut vlists = ptr::null_mut::<PgNode>();
     for (arm_i, rf) in list_ptrs(refs.cast()).enumerate() {
         let aq = crate::pg::node_ptr(

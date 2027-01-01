@@ -363,7 +363,7 @@ pub fn dim_extract_pred(
                 if rc[1] as u32 != OID_TEXT || (incoll != 0 && nodes::deterministic(u64::from(incoll))? == 0) {
                     return Ok(None);
                 }
-                let s_ptr = tail::text_cstring(rc[2])?;
+                let s_ptr = tail::text_to_cstring(rc[2])?;
                 return Ok(Some(DimPredOut { kind: 5, dim, neg, ival: 0, bit: -1, sval: s_ptr.cast() }));
             }
         }

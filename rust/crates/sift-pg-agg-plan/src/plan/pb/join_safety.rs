@@ -1,9 +1,9 @@
-use super::{backend, opt_ptr as ptr_of, pg_expr_mut_ref, pg_lappend_ref, pg_list_make2};
+use super::{backend, pg_expr_mut, pg_lappend_ref, pg_list_make2};
 use crate::pg::NodeOpt;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_sys::pg as sys;
 
 type RootOpt<'a> = Option<PgRef<'a, sys::PlannerInfo>>;
@@ -47,7 +47,7 @@ pub fn join_rel_raises_impl(
     let scanned: *mut PgNode = match rte.map(|r| r.rtekind()) {
         Some(sys::RTEKind::RTE_VALUES) => rte.map_or(ptr::null_mut(), |r| r.values_lists().as_ptr().cast()),
         Some(sys::RTEKind::RTE_FUNCTION) => rte.map_or(ptr::null_mut(), |r| r.functions().as_ptr().cast()),
-        Some(sys::RTEKind::RTE_CTE) => ptr_of(rte).cast(),
+        Some(sys::RTEKind::RTE_CTE) => rte.as_ptr().cast(),
         _ => ptr::null_mut(),
     };
     let c1 = dim_clauses(rel.baserestrictinfo(), rels_s, PgListRef::NIL)?;
@@ -125,7 +125,7 @@ fn split_mut<'a>(n: Option<PgRef<'a, sys::Node>>, p: NodeOpt<'a>) -> Result<Opti
     {
         return Ok(unsafe { PgRef::from_raw(plan.as_ptr().cast()) });
     }
-    pg_expr_mut_ref(n, &mut |child| split_mut(child, p))
+    pg_expr_mut(n, &mut |child| split_mut(child, p))
 }
 pub fn tests_split_impl<'a>(
     p: NodeOpt<'a>,

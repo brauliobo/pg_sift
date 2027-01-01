@@ -62,10 +62,10 @@ pub fn planned_query_may_raise(a: *mut PgNode) -> Result<u64, SiftError> {
     host_op!(ap, scope_catalog, u = [6, u64_p(a), 41], i = [6], p = [a, pb])?;
     Ok(ap.action)
 }
-pub fn planned_rinfos_may_raise(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
+pub fn planned_rinfos_may_raise(a: NodeOpt<'_>, b: *mut PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApUnnestPlan::default();
     let pb = b;
-    host_op!(ap, unnest_plan, u = [10], i = [7], p = [a, pb])?;
+    host_op!(ap, unnest_plan, u = [10], i = [7], p = [a.as_ptr(), pb])?;
     Ok(ap.action)
 }
 pub fn rel_has_placeholder(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
