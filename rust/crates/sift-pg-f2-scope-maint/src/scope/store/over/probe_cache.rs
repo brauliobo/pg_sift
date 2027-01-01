@@ -489,7 +489,7 @@ impl<'a> ProbedPairs<'a> {
         // SAFETY: the relations and the snapshot are live.
         unsafe { sift_f2b_hook_probe_env(rel.as_ptr(), index.as_ptr(), snap, &mut env) };
         let kept = env.is_mvcc && !env.is_serializable && sift_cache_limit_bytes() > 0;
-        kept.then(|| Self { snap, env, columns: (code, key) })
+        kept.then_some(Self { snap, env, columns: (code, key) })
     }
     fn key(&self, key: i64) -> ProbeKey {
         ProbeKey { relid: self.env.relid, ix_oid: self.env.ix_oid, a_att: self.columns.0, b_att: self.columns.1, key }

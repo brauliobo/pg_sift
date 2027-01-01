@@ -24,7 +24,7 @@ impl<'a> SegHeaderPage<'a> {
     pub fn parse(payload: &'a [u8]) -> Option<Self> {
         let n = try_u32_at(payload, NEXTENTS_OFF)? as usize;
         let sound = n <= SIFT_MAX_EXTENTS && payload.len() >= SIFT_SEG_HEADER_BASE_SIZE + n * SIFT_EXTENT_SIZE;
-        sound.then(|| Self { payload })
+        sound.then_some(Self { payload })
     }
 
     pub fn bytes(&self) -> &'a [u8] {

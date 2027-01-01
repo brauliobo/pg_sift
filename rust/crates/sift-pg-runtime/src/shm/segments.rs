@@ -282,7 +282,7 @@ impl TidArea {
     pub(crate) fn mapped() -> Option<Self> {
         let area = TID_AREA.with(Cell::get);
         let dynamic = TID_DYNAMIC.with(Cell::get).flatten()?;
-        (!area.is_null()).then(|| Self { area, dynamic })
+        (!area.is_null()).then_some(Self { area, dynamic })
     }
 
     pub(crate) fn attach(create: bool) -> Result<Option<Self>, SiftError> {
@@ -311,7 +311,7 @@ impl TidArea {
             TID_AREA_CONTEXT.with(|cell| cell.set(context));
             TID_EXIT_REGISTERED.with(|cell| cell.set(registered));
         }
-        Ok((!area.is_null()).then(|| Self { area, dynamic }))
+        Ok((!area.is_null()).then_some(Self { area, dynamic }))
     }
 
     /// The chunks of a shard, also without the memory that holds them.

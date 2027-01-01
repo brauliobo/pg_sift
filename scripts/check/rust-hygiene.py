@@ -109,8 +109,10 @@ ZERO_EXTENDED_RE = re.compile(r"\bas i(?:16|32)\)* as u(?:16|32)\)* as (?:u64|us
 IGNORED_RES = (
     (re.compile(r"\blet _ = (?:unsafe \{\s*)?(?:\w+::)*si_(?:append|pad)\(|\bsi_(?:append|pad)\([^;]*\)\.(?:ok|is_ok|is_err)\(\);"), "the bytes are lost when the buffer is full or memory is short: return the error of the append to the caller"),
     (re.compile(r"\blet _ = (?:unsafe \{\s*)?(?:\w+::)*\w*check_interrupts(?:_try)?\(|\bcheck_interrupts(?:_try)?\([^;]*\)\.(?:ok|is_ok|is_err)\(\);"), "the cancel is taken and lost, and the statement goes on: return the error of the interrupt check to the caller"),
-    (re.compile(r"\bthen_some\((?:Self\b|(?:[A-Z][a-z0-9]+)+\))"), "then_some builds the value when the condition is false too, and a guard built so releases what it never took: use then(|| ..)"),
 )
+DROP_RE = re.compile(r"^impl(?:<[^>]*>)? (?:[\w:]+::)?Drop for (\w+)", re.M)
+IMPL_RE = re.compile(r"^impl(?:<[^>]*>)? (?:[\w:<>']+ for )?(\w+)", re.M)
+EAGER_RE = re.compile(r"\bthen_some\((\w+)\b")
 BAD_FILENAME_RE = re.compile(
     r'(?:_[0-9]+|part[0-9]+|_(?:a|b|c|d|ext|extra|rest|aux|misc|util|utils|common|rs))\.rs$'
 )
@@ -133,6 +135,11 @@ class Source:
         self.indexed_slots = []
         self.zero_extended = [text.count("\n", 0, m.start()) + 1 for m in ZERO_EXTENDED_RE.finditer(text)]
         self.ignored = [(text.count("\n", 0, m.start()) + 1, why) for pattern, why in IGNORED_RES for m in pattern.finditer(text)]
+        self.drop_types, self.eager = set(DROP_RE.findall(text)), []
+        for m in EAGER_RE.finditer(text):
+            impls = IMPL_RE.findall(text, 0, m.start())
+            name = impls[-1] if m[1] == "Self" and impls else m[1]
+            self.eager.append((text.count("\n", 0, m.start()) + 1, name))
         self.abi_pub_consts, self.abi_pub_structs = set(), set()
         self.local_consts, self.local_repr_c_structs = [], []
         self.ffi_exports, self.extern_c_imports = set(), []
@@ -268,7 +275,7 @@ class Source:
             self.path, self.callbacks, self.norm,
             array("I", self.anchors), array(al_type, self.anchor_lines), self.body_anchors,
             self.nlines, self.cfg_test_lines, self.has_forbid_unsafe,
-            self.indexed_slots, self.zero_extended, self.ignored,
+            self.indexed_slots, self.zero_extended, self.ignored, self.drop_types, self.eager,
             self.abi_pub_consts, self.abi_pub_structs,
             self.local_consts, self.local_repr_c_structs,
             self.ffi_exports, self.extern_c_imports,
@@ -288,7 +295,7 @@ class Source:
             self.path, self.callbacks, self.norm,
             self.anchors, self.anchor_lines, self.body_anchors,
             self.nlines, self.cfg_test_lines, self.has_forbid_unsafe,
-            self.indexed_slots, self.zero_extended, self.ignored,
+            self.indexed_slots, self.zero_extended, self.ignored, self.drop_types, self.eager,
             self.abi_pub_consts, self.abi_pub_structs,
             self.local_consts, self.local_repr_c_structs,
             self.ffi_exports, self.extern_c_imports,
@@ -804,7 +811,12 @@ def check_hygiene(tree, paths, sources, update):
         abi_consts |= src.abi_pub_consts
         abi_structs |= src.abi_pub_structs
         ffi_exports |= src.ffi_exports
+    drop_types = set().union(*(src.drop_types for src in sources))
     for src in sources:
+        for ln, name in src.eager:
+            if name in drop_types:
+                print(f"{src.path}:{ln}: then_some builds `{name}` when the condition is false too, and its drop releases what it never took: use then(|| ..)", file=sys.stderr)
+                ok = False
         if src.nlines > LOC_LIMIT:
             print(f"{src.path}: {src.nlines} lines (limit {LOC_LIMIT}): split into submodules", file=sys.stderr)
             ok = False
