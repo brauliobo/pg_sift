@@ -1,4 +1,4 @@
-192912
+192914
 +1362	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +450	by_month all_dates generate_series and 2-col join support in two-level list-cube
 +5	temporary: relation, snapshot and context handles replace the raw pointers of the signatures, the pointer forms go with the conversion of the other crates
@@ -9,3 +9,4 @@
 +1	bug fix: copy text join keys to aligned memory before they are read
 +4	unsafe removal: one declaration of AllocSetContextCreateInternal
 +8	bug fix: a refused lookup names the error order
++2	bug fix: rerun a parallel grouping in the leader only under a tuple bound

@@ -7,6 +7,7 @@ use crate::abi::pg_leaves::{
     my_proc_pid, phase_visit, pwt_pg_entry, sift_agg_par_dsm_init, sift_agg_par_dsm_reinit, sift_par_budget_close,
     sift_par_budget_join, sift_par_budget_leave, test_phase_gate, u64_p,
 };
+use crate::abi::pg_sys::shm_toc_lookup;
 use crate::abi::spec::{CSiftAggExplainStats, CSiftAggScanStats};
 use crate::host::{
     sift_agg_par_strategy_name, sift_agg_star_close, sift_agg_star_map, sift_agg_star_reusable,
@@ -79,6 +80,21 @@ pub unsafe fn sift_agg_par_node_initialize(
         });
     }
 }
+/// `PARALLEL_KEY_EXECUTOR_FIXED` of execParallel.c: the state there starts with the tuple bound, negative for none.
+const EXECUTOR_FIXED_KEY: u64 = 0xE000_0000_0000_0001;
+
+/// Whether the workers of this context run under a tuple bound. PostgreSQL gives the workers of a rerun the bound of
+/// the first run, not the new one.
+///
+/// # Safety
+/// `pcxt` is a live parallel context.
+pub unsafe fn workers_keep_a_tuple_bound(pcxt: *mut sift_pg_base::sys::pg::ParallelContext) -> bool {
+    unsafe {
+        let bound = shm_toc_lookup((*pcxt).toc.cast(), EXECUTOR_FIXED_KEY, true).cast::<i64>();
+        !bound.is_null() && *bound >= 0
+    }
+}
+
 pub unsafe fn sift_agg_par_node_reinitialize(
     pn: *mut CSiftAggParNode,
     pcxt: *mut sift_pg_base::sys::pg::ParallelContext,
@@ -96,7 +112,7 @@ pub unsafe fn sift_agg_par_node_reinitialize(
             pn.hdr = h_ptr;
             // PostgreSQL keeps the workers of a rerun at the tuple bound of the first run, and a worker that stops
             // there takes the groups of its partitions with it.
-            let groups = u32::from(h.strategy) != SAGG_P_ROWS;
+            let groups = u32::from(h.strategy) != SAGG_P_ROWS && workers_keep_a_tuple_bound(pcxt);
             if pn.force_alone || h.nworkers_planned == 0 || groups {
                 return set_alone(pn, pcxt, h, true);
             }

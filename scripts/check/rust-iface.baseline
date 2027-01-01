@@ -62,7 +62,7 @@ sift-pg-agg-abi raw_ptr 19
 sift-pg-agg-exec extern_c 500
 sift-pg-agg-exec many_args 172
 sift-pg-agg-exec out_param 316
-sift-pg-agg-exec raw_ptr 3326
+sift-pg-agg-exec raw_ptr 3327
 sift-pg-agg-plan extern_c 712
 sift-pg-agg-plan many_args 244
 sift-pg-agg-plan out_param 370

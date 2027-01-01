@@ -424,7 +424,9 @@ fn handle_state_flags_low(
                     })
                 }?;
                 // A worker of a rerun would stop at the tuple bound of the first run and take its groups with it.
-                unsafe { pg_try_call(|| ReinitializeParallelWorkers(a.input.cast(), 0)) }?;
+                if unsafe { sift_pg_agg_exec::par::node_exec::workers_keep_a_tuple_bound(a.input.cast()) } {
+                    unsafe { pg_try_call(|| ReinitializeParallelWorkers(a.input.cast(), 0)) }?;
+                }
                 b
             } else {
                 let seg = fd_ptr(a.input.cast_const().cast(), FD_PARALLELCONTEXT_SEG);
