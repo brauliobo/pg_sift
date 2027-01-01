@@ -148,12 +148,11 @@ pub unsafe fn sift_f2a_pck2_probe_write(
     handled_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pr = (&*pm).probe.cast::<SiftScopePairProbeC>();
-        if !pr.is_null()
-            && let Some(f) = (&*pr).write_pck2
+        if let Some(pr) = probe_of(pm)
+            && let Some(f) = pr.write_pck2
         {
             *handled_out = true;
-            f((*pr).arg, out)?;
+            f(pr.arg, out)?;
         } else {
             *handled_out = false;
         }

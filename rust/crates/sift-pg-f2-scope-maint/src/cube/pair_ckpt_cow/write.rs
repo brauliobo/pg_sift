@@ -293,7 +293,7 @@ pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
             *n += 1;
             Ok(())
         };
-        let probe = (&*pm).probe.cast::<crate::cube::abi::SiftScopePairProbeC>().as_ref();
+        let probe = crate::cube::abi::probe_of(&*pm);
         match probe.filter(|pr| pr.lazy_keys).and_then(|pr| Some((pr.scan_range?, pr.arg))) {
             Some((scan, arg)) => scan(arg, nd.member_lo, nd.member_hi, &mut |member, _| add(member)),
             None => for_each_member_span_in_range(&*pm, nd.member_lo, nd.member_hi, |sp| add(sp.id)),

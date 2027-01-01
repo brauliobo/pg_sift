@@ -341,7 +341,7 @@ pub(crate) unsafe fn sift_f2a_refresh_compact_rebuild(
         bs.flags |= old.hdr.flags
             & (super::SIFT_SMETA_ENTITY_MONTH | super::SIFT_SMETA_EM_DAY_MASKS | super::SIFT_SMETA_L1_MEAS_ONLY);
         let src = (*src).renumbered(&moves);
-        let probe = (&*pm).probe.cast::<super::SiftScopePairProbeC>().as_ref();
+        let probe = super::probe_of(&*pm);
         let mat = match probe.and_then(|pr| Some((pr.materialize?, pr.arg))) {
             Some((materialize, arg)) => sift_pg_base::pg::pg_try_call(|| materialize(arg))?,
             None => ptr::null_mut(),

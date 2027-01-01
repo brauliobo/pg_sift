@@ -199,15 +199,8 @@ pub(super) unsafe fn keys_touched(
     out: &mut Vec<i64>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (pmr, mut lazy) = (&*pm, false);
-        if !pmr.probe.is_null() {
-            let (mut _ns, mut _rep, mut _hm, mut _fm) = (0u32, false, false, 0i64);
-            let (mut _hlb, mut _hlm, mut _hrh) = (false, false, false);
-            crate::f2::cube::abi::sift_f2a_probe_meta(
-                pmr.probe, &mut _ns, &mut _rep, &mut _hm, &mut lazy, &mut _fm, &mut _hlb, &mut _hlm, &mut _hrh,
-            );
-        }
-        if lazy {
+        let pmr = pm;
+        if crate::f2::cube::abi::probe_of(pm).is_some_and(|pr| pr.lazy_keys) {
             let mut keys = HashSet::with_capacity(64);
             (*src).visit_members(pm, lo..hi, &mut |member| {
                 for_each_owner_key(pm, member, |key| {

@@ -11,56 +11,21 @@ pub unsafe fn sift_f2a_call_keep_part(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe { Ok(sift_pg_base::pg::pg_try_call(|| keep(arg, part_gen))?) }
 }
-#[inline]
-pub unsafe fn sift_f2a_probe_meta(
-    probe: *const c_void,
-    nsingle: &mut u32,
-    repeat: &mut bool,
-    has_multi: &mut bool,
-    lazy_keys: &mut bool,
-    first_multi: &mut i64,
-    has_lower_bound: &mut bool,
-    has_lookup_member: &mut bool,
-    has_range_hits: &mut bool,
-) {
-    let pr = unsafe { &*probe.cast::<SiftScopePairProbeC>() };
-    *nsingle = pr.nsingle;
-    *repeat = pr.repeat;
-    *has_multi = pr.has_multi;
-    *lazy_keys = pr.lazy_keys;
-    *first_multi = pr.first_multi;
-    *has_lower_bound = pr.lower_bound.is_some();
-    *has_lookup_member = pr.lookup_member.is_some();
-    *has_range_hits = pr.range_hits.is_some();
-}
-#[inline]
-pub unsafe fn sift_f2a_probe_bump_lookups(probe: *mut c_void) {
-    {
-        #[cfg(feature = "testing")]
-        unsafe {
-            let pr = probe.cast::<SiftScopePairProbeC>();
-            if !pr.is_null() && !(&*pr).quiet {
-                (&mut *pr).lookups += 1;
-            }
-        }
-        #[cfg(not(feature = "testing"))]
-        let _ = probe;
-    }
+/// The probe of a map that reads its pairs through callbacks; None for a map held in memory.
+pub(crate) fn probe_of(pm: &SiftScopePairMapC) -> Option<&SiftScopePairProbeC> {
+    // SAFETY: a set probe is the probe record the map was made with, and it lives as long as the map.
+    unsafe { pm.probe.cast::<SiftScopePairProbeC>().as_ref() }
 }
 #[inline]
 pub unsafe fn sift_f2a_probe_member_at(
-    probe: *const c_void,
+    pr: &SiftScopePairProbeC,
     pos: u32,
-    out: *mut SiftScopeMemberSpanC,
+    out: &mut SiftScopeMemberSpanC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let pr = &*probe.cast::<SiftScopePairProbeC>();
-        if let Some(f) = pr.member_at {
-            let v = sift_pg_base::pg::pg_try_call(|| f(pr.arg, pos))?;
-            *out = v;
-        }
-        Ok(())
+    if let Some(f) = pr.member_at {
+        *out = unsafe { sift_pg_base::pg::pg_try_call(|| f(pr.arg, pos)) }?;
     }
+    Ok(())
 }
 #[inline]
 unsafe fn probe_dispatch_at<F: Copy, P: Copy, R>(
@@ -82,53 +47,46 @@ unsafe fn probe_dispatch_at<F: Copy, P: Copy, R>(
 }
 #[inline]
 pub unsafe fn sift_f2a_probe_ordinal_at(
-    probe: *const c_void,
+    pr: &SiftScopePairProbeC,
     pos: u64,
-    out: *mut u32,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     use super::super::probe_trampolines::try_call_infallible_ordinal_at as fast;
-    unsafe {
-        let pr = &*probe.cast::<SiftScopePairProbeC>();
-        if let Some(value) = probe_dispatch_at(pr, |p| p.ordinal_at, fast, |f, a, p| f(a, p), pos)? {
-            *out = value;
-        }
-        Ok(())
+    if let Some(value) = unsafe { probe_dispatch_at(pr, |p| p.ordinal_at, fast, |f, a, p| f(a, p), pos) }? {
+        *out = value;
     }
+    Ok(())
 }
 #[inline]
-pub unsafe fn sift_f2a_probe_key_at(probe: *const c_void, pos: u32, out: *mut i64) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_f2a_probe_key_at(
+    pr: &SiftScopePairProbeC,
+    pos: u32,
+    out: &mut i64,
+) -> Result<(), sift_host::SiftError> {
     use super::super::probe_trampolines::try_call_infallible_key_at as fast;
-    unsafe {
-        let pr = &*probe.cast::<SiftScopePairProbeC>();
-        if let Some(value) = probe_dispatch_at(pr, |p| p.key_at, fast, |f, a, p| f(a, p), pos)? {
-            *out = value;
-        }
-        Ok(())
+    if let Some(value) = unsafe { probe_dispatch_at(pr, |p| p.key_at, fast, |f, a, p| f(a, p), pos) }? {
+        *out = value;
     }
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2a_probe_lower_bound(
-    probe: *const c_void,
+    pr: &SiftScopePairProbeC,
     member: i64,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let pr = &*probe.cast::<SiftScopePairProbeC>();
-        let lb = sift_pg_base::guard::require_cb(pr.lower_bound, "lower_bound")?;
-        let v = sift_pg_base::pg::pg_try_call(|| lb(pr.arg, member))?;
-        *out = v;
-        Ok(())
-    }
+    let lb = sift_pg_base::guard::require_cb(pr.lower_bound, "lower_bound")?;
+    *out = unsafe { sift_pg_base::pg::pg_try_call(|| lb(pr.arg, member)) }?;
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2a_probe_lookup_member(
-    probe: *const c_void,
+    pr: &SiftScopePairProbeC,
     member: i64,
     first: &mut u64,
     end: &mut u64,
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let pr = unsafe { &*probe.cast::<SiftScopePairProbeC>() };
     let (mut start, mut limit) = (0u64, 0u64);
     let found = unsafe {
         sift_pg_base::pg::pg_try_call(|| {
@@ -140,25 +98,19 @@ pub unsafe fn sift_f2a_probe_lookup_member(
 }
 #[inline]
 pub unsafe fn sift_f2a_probe_range_hits(
-    probe: *const c_void,
+    pr: &SiftScopePairProbeC,
     lo: i64,
     hi: i64,
     hit_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let pr = &*probe.cast::<SiftScopePairProbeC>();
-        let hit =
-            sift_pg_base::pg::pg_try_call(|| if let Some(f) = pr.range_hits { f(pr.arg, lo, hi) } else { false })?;
-        *hit_out = hit;
-        Ok(())
-    }
+    *hit_out = unsafe {
+        sift_pg_base::pg::pg_try_call(|| if let Some(f) = pr.range_hits { f(pr.arg, lo, hi) } else { false })
+    }?;
+    Ok(())
 }
 #[inline]
-pub unsafe fn sift_f2a_probe_close(probe: *mut c_void) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let pr = &*probe.cast::<SiftScopePairProbeC>();
-        if let Some(f) = pr.close { sift_pg_base::pg::pg_try_call(|| f(pr.arg)) } else { Ok(()) }
-    }
+pub unsafe fn sift_f2a_probe_close(pr: &SiftScopePairProbeC) -> Result<(), sift_host::SiftError> {
+    if let Some(f) = pr.close { unsafe { sift_pg_base::pg::pg_try_call(|| f(pr.arg)) } } else { Ok(()) }
 }
 pub unsafe fn sift_f2a_scope_excl_cube_mask(
     meta: &crate::cube::abi::SiftScopeMetaC,

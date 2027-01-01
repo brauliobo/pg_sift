@@ -19,8 +19,8 @@ impl PairMapSource for FfiPairMapSrc<'_> {
         let mut out = 0i64;
         unsafe {
             spm_ordinal_at_res(self.pm, pos, &mut ord)?;
-            if !self.pm.probe.is_null() && probe_meta(self.pm.probe).lazy_keys {
-                sift_f2a_probe_key_at(self.pm.probe, ord, &mut out)?;
+            if let Some(pr) = probe_of(self.pm).filter(|pr| pr.lazy_keys) {
+                sift_f2a_probe_key_at(pr, ord, &mut out)?;
             } else {
                 spm_key_of_res(self.pm, ord, &mut out)?;
             }
@@ -50,12 +50,12 @@ pub(crate) unsafe fn spm_next_res(
             let pos = it.pos;
             it.pos += 1;
             spm_ordinal_at_res(pm, pos, ord)?;
-            if pm.probe.is_null() || pm.scope_keys.is_null() {
+            let Some(pr) = probe_of(pm).filter(|_| !pm.scope_keys.is_null()) else {
                 *has_out = true;
                 return Ok(());
-            }
+            };
             let mut raw_k = 0i64;
-            sift_f2a_probe_key_at(pm.probe, *ord, &mut raw_k)?;
+            sift_f2a_probe_key_at(pr, *ord, &mut raw_k)?;
             let mut sub = -1i32;
             spm_key_ordinal_res(pm, raw_k, &mut sub)?;
             if sub >= 0 {
@@ -107,8 +107,8 @@ pub unsafe fn sift_rs_f2a_spm_owns_key(
             let (it_pm, mut raw) = (&*it.pm, 0u32);
             spm_ordinal_at_res(it_pm, mid, &mut raw)?;
             let mut k = 0i64;
-            if !it_pm.probe.is_null() {
-                sift_f2a_probe_key_at(it_pm.probe, raw, &mut k)?;
+            if let Some(pr) = probe_of(it_pm) {
+                sift_f2a_probe_key_at(pr, raw, &mut k)?;
             } else {
                 spm_key_of_res(pmr, raw, &mut k)?;
             }
@@ -136,12 +136,12 @@ pub unsafe fn sift_rs_f2a_spm_range_hits(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pmr = &*pm;
-        if pmr.probe.is_null() {
+        let Some(pr) = probe_of(pmr) else {
             *hit_out = csr_view(pmr).range_hits(lo, hi);
             return Ok(());
-        }
-        if probe_meta(pmr.probe).has_range_hits {
-            return sift_f2a_probe_range_hits(pmr.probe, lo, hi, hit_out);
+        };
+        if pr.range_hits.is_some() {
+            return sift_f2a_probe_range_hits(pr, lo, hi, hit_out);
         }
         let mut at = 0u32;
         spm_member_lower_bound_res(pmr, lo, &mut at)?;
@@ -156,12 +156,11 @@ pub unsafe fn sift_rs_f2a_spm_range_hits(
     Ok(())
 }
 pub(crate) unsafe fn sift_spm_first_multi(pm: &SiftScopePairMapC, member: &mut i64) -> bool {
-    unsafe {
+    {
         let pmr = &*pm;
-        if !pmr.probe.is_null() {
-            let meta = probe_meta(pmr.probe);
-            *member = meta.first_multi;
-            return meta.has_multi;
+        if let Some(pr) = probe_of(pmr) {
+            *member = pr.first_multi;
+            return pr.has_multi;
         }
         if let Some(id) = csr_view(pmr).first_multi() {
             *member = id;
@@ -197,22 +196,18 @@ pub unsafe fn sift_rs_f2a_spm_primary_key(
     }
 }
 pub(crate) unsafe fn sift_spm_single_pct(pmr: &SiftScopePairMapC) -> u32 {
-    unsafe {
-        if !pmr.probe.is_null() {
-            let single = u64::from(probe_meta(pmr.probe).nsingle);
-            return if pmr.nmembers == 0 { 100 } else { (single * 100 / u64::from(pmr.nmembers)) as u32 };
-        }
-        csr_view(pmr).single_pct()
+    if let Some(pr) = probe_of(pmr) {
+        let single = u64::from(pr.nsingle);
+        return if pmr.nmembers == 0 { 100 } else { (single * 100 / u64::from(pmr.nmembers)) as u32 };
     }
+    csr_view(pmr).single_pct()
 }
 pub unsafe fn sift_spm_has_repeat(pm: &SiftScopePairMapC) -> bool {
-    unsafe {
-        let pmr = &*pm;
-        if !pmr.probe.is_null() {
-            return probe_meta(pmr.probe).repeat;
-        }
-        csr_view(pmr).has_repeat()
+    let pmr = &*pm;
+    if let Some(pr) = probe_of(pmr) {
+        return pr.repeat;
     }
+    csr_view(pmr).has_repeat()
 }
 pub(crate) unsafe fn sift_spm_cluster_auto(pm: &SiftScopePairMapC) -> u32 {
     unsafe {

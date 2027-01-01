@@ -1,11 +1,9 @@
 use crate::f2::cube::abi::{
     SIFT_SCOPE_UNASSIGNED_KEY, SiftScopeDirtyC, SiftScopeMemberKeyC, SiftScopeMemberSpanC, SiftScopeOwnersC,
-    SiftScopePairMapC, sift_f2a_probe_bump_lookups, sift_f2a_probe_close, sift_f2a_probe_key_at,
-    sift_f2a_probe_lookup_member, sift_f2a_probe_lower_bound, sift_f2a_probe_member_at, sift_f2a_probe_meta,
-    sift_f2a_probe_ordinal_at, sift_f2a_probe_range_hits,
+    SiftScopePairMapC, probe_of, sift_f2a_probe_close, sift_f2a_probe_key_at, sift_f2a_probe_lookup_member,
+    sift_f2a_probe_lower_bound, sift_f2a_probe_member_at, sift_f2a_probe_ordinal_at, sift_f2a_probe_range_hits,
 };
 use crate::f2::cube::{palloc, palloc_huge, pfree};
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_cube::pairmap::{CsrPairMapView, build_csr, sort_dedup_keys};
@@ -70,42 +68,6 @@ pub(crate) unsafe fn for_each_owner_key(
         Ok(())
     }
 }
-pub(super) struct ProbeMeta {
-    pub nsingle: u32,
-    pub repeat: bool,
-    pub has_multi: bool,
-    pub lazy_keys: bool,
-    pub first_multi: i64,
-    pub has_lower_bound: bool,
-    pub has_lookup_member: bool,
-    pub has_range_hits: bool,
-}
-pub(super) unsafe fn probe_meta(probe: *const c_void) -> ProbeMeta {
-    let mut m = ProbeMeta {
-        nsingle: 0,
-        repeat: false,
-        has_multi: false,
-        lazy_keys: false,
-        first_multi: 0,
-        has_lower_bound: false,
-        has_lookup_member: false,
-        has_range_hits: false,
-    };
-    unsafe {
-        sift_f2a_probe_meta(
-            probe,
-            &mut m.nsingle,
-            &mut m.repeat,
-            &mut m.has_multi,
-            &mut m.lazy_keys,
-            &mut m.first_multi,
-            &mut m.has_lower_bound,
-            &mut m.has_lookup_member,
-            &mut m.has_range_hits,
-        );
-    }
-    m
-}
 fn alloc_huge_copy<T: Copy>(src: &[T]) -> *mut T {
     let count = src.len().max(1);
     unsafe {
@@ -139,9 +101,8 @@ pub unsafe fn sift_rs_f2a_spm_probed_subset(
     key_slice: &[i64],
 ) -> Result<core::ptr::NonNull<SiftScopePairMapC>, sift_host::SiftError> {
     unsafe {
-        let meta = probe_meta(pmr.probe);
         let mut kept = Vec::new();
-        if meta.lazy_keys {
+        if probe_of(pmr).is_some_and(|pr| pr.lazy_keys) {
             kept.extend_from_slice(key_slice);
         } else {
             for &k in key_slice {
@@ -169,8 +130,8 @@ pub(crate) unsafe fn spm_member_at_res(
     pos: u32,
     out: &mut SiftScopeMemberSpanC,
 ) -> Result<(), sift_host::SiftError> {
-    if !pm.probe.is_null() {
-        return unsafe { sift_f2a_probe_member_at(pm.probe, pos, out) };
+    if let Some(pr) = probe_of(pm) {
+        return unsafe { sift_f2a_probe_member_at(pr, pos, out) };
     }
     let sp = csr_view(pm).member_at(pos);
     *out = SiftScopeMemberSpanC { id: sp.id, first: sp.first, end: sp.end };
@@ -189,8 +150,8 @@ pub(crate) unsafe fn spm_ordinal_at_res(
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if !pm.probe.is_null() {
-            return sift_f2a_probe_ordinal_at(pm.probe, pos, out);
+        if let Some(pr) = probe_of(pm) {
+            return sift_f2a_probe_ordinal_at(pr, pos, out);
         }
         *out = sift_pg_base::guard::opt_slice(pm.key_ordinals, pm.npairs as usize)[pos as usize];
         Ok(())
@@ -209,12 +170,12 @@ pub(crate) unsafe fn spm_member_lower_bound_res(
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if pm.probe.is_null() {
+        let Some(pr) = probe_of(pm) else {
             *out = csr_view(pm).member_lower_bound(member);
             return Ok(());
-        }
-        if probe_meta(pm.probe).has_lower_bound {
-            return sift_f2a_probe_lower_bound(pm.probe, member, out);
+        };
+        if pr.lower_bound.is_some() {
+            return sift_f2a_probe_lower_bound(pr, member, out);
         }
         *out = crate::cube::common::lower_bound_u32(pm.nmembers, |mid| {
             let mut sp = SiftScopeMemberSpanC::default();
@@ -249,7 +210,9 @@ pub(crate) unsafe fn spm_key_of_res(
             *out = sift_pg_base::guard::opt_slice(pm.scope_keys, pm.nkeys as usize)[ord as usize];
             return Ok(());
         }
-        sift_f2a_probe_key_at(pm.probe, ord, out)
+        let pr = probe_of(pm)
+            .ok_or_else(|| crate::err_of(sift_abi::SiftStatus::ErrInvariant, "scope pair map: no keys and no probe"))?;
+        sift_f2a_probe_key_at(pr, ord, out)
     }
 }
 pub unsafe fn sift_rs_f2a_spm_key_of(
@@ -368,10 +331,10 @@ pub unsafe fn sift_rs_f2a_spm_free(pm: *mut SiftScopePairMapC) -> Result<(), sif
     }
     unsafe {
         let pmr = &mut *pm;
-        if !pmr.probe.is_null() {
+        if let Some(pr) = probe_of(pmr) {
             let mut st: Result<(), sift_host::SiftError> = Ok(());
             if pmr.scope_keys.is_null() {
-                st = sift_f2a_probe_close(pmr.probe);
+                st = sift_f2a_probe_close(pr);
             } else {
                 pfree(pmr.scope_keys);
             }
@@ -407,14 +370,10 @@ pub(crate) unsafe fn spm_owners_res(
                 return spm_owners_res(&*pm.base, member, out);
             }
         }
-        if !pm.probe.is_null() {
-            let has_lookup = {
-                sift_f2a_probe_bump_lookups(pm.probe);
-                probe_meta(pm.probe).has_lookup_member
-            };
-            if has_lookup {
+        if let Some(pr) = probe_of(pm) {
+            if pr.lookup_member.is_some() {
                 let (mut first, mut end, mut found) = (0u64, 0u64, false);
-                sift_f2a_probe_lookup_member(pm.probe, member, &mut first, &mut end, &mut found)?;
+                sift_f2a_probe_lookup_member(pr, member, &mut first, &mut end, &mut found)?;
                 *out = if found { SiftScopeOwnersC { pm, pos: first, end } } else { crate::f2::cube::empty_owners() };
                 return Ok(());
             }
