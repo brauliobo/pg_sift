@@ -130,6 +130,8 @@ def our_calls(root, wanted):
             if hidden:
                 calls[name].update(hidden.intersection(words))
         for wname, head_words, direct, words in wrap_recs:
+            if wname == "AP_PG_CALL":
+                head_words = head_words[:1]
             for name in [w for w in head_words if w in wanted][:1]:
                 s = calls.setdefault(name, set())
                 s.update(direct)
@@ -200,6 +202,12 @@ def _run_selftest(root):
             return [fault.split(": ")[1].split()[0] for fault in check(root)[0]]
         put(QUIET, "pfree\tcaller\n")
         put(ALLOW, "")
+        put("postgres/wrapper.c", "AP_PG_CALL(read_value, (void *p, SiftErrBuf *err), server_read(p))\n")
+        put("rust/crates/a/src/wrapper.rs", 'unsafe extern "C" { fn read_value(p: *mut u8, err: *mut SiftErrBuf); fn server_read(p: *mut u8); }\n')
+        assert not names(), "a call inside a status wrapper is not its definition"
+        put("rust/crates/a/src/wrapper.rs", 'unsafe extern "C" { fn read_value(p: *mut u8); fn server_read(p: *mut u8); }\n')
+        assert names() == ["read_value"], names()
+        put("rust/crates/a/src/wrapper.rs", "")
         put("include/a.h", "#define HIDDEN work_that_raises()\n#define QUERY(proto, ...) proto { __VA_ARGS__ }\n#define NUMBER 7\n")
         put("postgres/a.c", 'void plain(void *p) {\n\tpfree(p); /* elog(ERROR) */\n}\nint named(void) { return NUMBER; }\nvoid raises(void) { elog(ERROR, "x"); }\nvoid deep(void) { raises(); }\n'
             "void pointer(struct s *s) { s->run(1); }\nvoid hidden(void) { HIDDEN; }\nQUERY(int wrapped(void), return named();)\nQUERY(int wrapped_raise(void), return palloc(1);)\nvoid told(void) { raises(); }\n")
