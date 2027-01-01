@@ -38,12 +38,12 @@ enum SkipColData<'a> {
     Str(Vec<&'a [u8]>),
     Dict { codes: &'a [u32], strings: Vec<&'a [u8]> },
 }
-struct ColView<'a> {
+struct SkipColumn<'a> {
     nulls: &'a [bool],
     data: SkipColData<'a>,
     slen: &'a [u32],
 }
-impl<'a> ColView<'a> {
+impl<'a> SkipColumn<'a> {
     unsafe fn from_col(c: &CColIn, nrows: usize) -> Self {
         unsafe {
             let str_vec = |p: *const *const c_char, l: *const u32, n: usize| -> Vec<&'a [u8]> {
@@ -119,13 +119,13 @@ impl<'a> ColView<'a> {
         bytes.checked_div(cnt).unwrap_or(0)
     }
 }
-fn distinct_hashes(b: &mut Builder, c: &ColView<'_>, from: usize, n: usize, cap: usize) -> usize {
+fn distinct_hashes(b: &mut Builder, c: &SkipColumn<'_>, from: usize, n: usize, cap: usize) -> usize {
     b.distinct_hashes_with(n, cap, |r| if c.is_null(from + r) { None } else { Some(c.row_hash(from + r)) })
 }
 fn table_sorted(b: &Builder, out: &mut [u64]) -> usize {
     b.table_sorted(out)
 }
-fn int_granule(b: &mut Builder, col: usize, g: usize, c: &ColView<'_>, from: usize, n: usize) -> (bool, bool) {
+fn int_granule(b: &mut Builder, col: usize, g: usize, c: &SkipColumn<'_>, from: usize, n: usize) -> (bool, bool) {
     match build_int_granule_skip(n, |r| if c.is_null(from + r) { None } else { Some(c.int_at(from + r)) }) {
         IntGranuleSkip::AllNull => (false, true),
         IntGranuleSkip::Bitset64(pay) => {
@@ -145,7 +145,7 @@ fn str_granule(
     b: &mut Builder,
     col: usize,
     g: usize,
-    c: &ColView<'_>,
+    c: &SkipColumn<'_>,
     from: usize,
     n: usize,
     dcode: &[u32],
@@ -187,7 +187,7 @@ fn bloom_granule(
     b: &mut Builder,
     s: &mut Stream,
     g: usize,
-    c: &ColView<'_>,
+    c: &SkipColumn<'_>,
     from: usize,
     n: usize,
     bpk: u32,
@@ -212,7 +212,7 @@ fn bloom_granule(
 }
 fn distinct_trigrams(
     b: &mut Builder,
-    c: &ColView<'_>,
+    c: &SkipColumn<'_>,
     from: usize,
     n: usize,
 ) -> Result<Option<usize>, sift_host::SiftError> {
@@ -269,7 +269,7 @@ fn trigram_granule(
     b: &mut Builder,
     s: &mut Stream,
     g: usize,
-    c: &ColView<'_>,
+    c: &SkipColumn<'_>,
     from: usize,
     n: usize,
     bpk: u32,
@@ -295,7 +295,7 @@ fn trigram_granule(
 }
 fn filter_build(
     b: &mut Builder,
-    col: &ColView<'_>,
+    col: &SkipColumn<'_>,
     gstart: &[c_int],
     cd: &Candidate,
     bpk: u32,
@@ -318,7 +318,7 @@ fn filter_build(
 }
 fn filter_stream(
     b: &mut Builder,
-    col: &ColView<'_>,
+    col: &SkipColumn<'_>,
     gstart: &[c_int],
     cd: &Candidate,
     budget: u64,
@@ -434,7 +434,7 @@ pub unsafe fn sift_rs_skip_build(
             sidx: vec![-1i32; ncols.max(1) * (SKIP_NKINDS + 1)],
         };
         let mut empty: Vec<Option<Vec<bool>>> = vec![None; ncols];
-        let mut views: Vec<Option<ColView<'_>>> = (0..ncols).map(|_| None).collect();
+        let mut views: Vec<Option<SkipColumn<'_>>> = (0..ncols).map(|_| None).collect();
         let mut cands: Vec<Candidate> = Vec::new();
         for c in 0..ncols {
             let col = &cols[c];
@@ -447,7 +447,7 @@ pub unsafe fn sift_rs_skip_build(
             let dict = if dicts.is_null() { core::ptr::null() } else { *dicts.add(c) };
             let dictionary = dict.as_ref();
             let small_dict = dictionary.is_some_and(|d| d.n as usize <= SKIP_DICT_MAX);
-            let view = ColView::from_col(col, nrows);
+            let view = SkipColumn::from_col(col, nrows);
             let dcode_ptr = if !col.dcode.is_null() {
                 col.dcode
             } else if col.pdict.is_null() {

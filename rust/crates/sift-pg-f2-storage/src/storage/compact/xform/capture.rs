@@ -107,6 +107,9 @@ struct SourceDict<'a> {
     codes: Option<&'a [u32]>,
 }
 
+unsafe fn source_kinds(spec: &CSiftPartSpec) -> &[i32] {
+    unsafe { opt_slice(spec.kinds, spec.ncols.max(0) as usize) }
+}
 impl<'a> Sources<'a> {
     pub(crate) fn len(self) -> usize {
         match self {
@@ -166,9 +169,7 @@ pub(crate) unsafe fn sift_rs_lineage_build_from_inputs(
         if n == 0 {
             return Ok(());
         }
-        let sp = &*spec;
-        let nc = sp.ncols.max(0) as usize;
-        let kinds = opt_slice(sp.kinds, nc);
+        let kinds = source_kinds(&*spec);
         let mut srcs = Vec::with_capacity(n);
         let mut changed: Vec<LineageDictInput<'_>> = Vec::new();
         let mut any_fold = false;
@@ -323,9 +324,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
         if n == 0 {
             return Ok(());
         }
-        let sp = &*spec;
-        let nc = sp.ncols.max(0) as usize;
-        let kinds = opt_slice(sp.kinds, nc);
+        let kinds = source_kinds(&*spec);
         let mut srcs_in = Vec::with_capacity(n);
         let mut dicts_in: Vec<DraftDictInput<'_>> = Vec::new();
         let mut gran_folds: Vec<DraftGranFoldInput> = Vec::new();
@@ -400,6 +399,7 @@ pub(crate) unsafe fn sift_rs_xform_capture_draft_direct(
         };
         let cgrs = if grans.is_null() { &[][..] } else { opt_slice(grans, ng as usize) };
         let mut col_lins: Vec<DraftColLineageInput<'_>> = Vec::new();
+        let nc = kinds.len();
         if allow_v2 && !cgrs.is_empty() && nc > 0 {
             for og in cgrs {
                 if !og.has_col_lineage || og.out_col_digests.is_null() {

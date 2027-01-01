@@ -277,10 +277,8 @@ pub(crate) unsafe fn pull_begin_entry(
     unsafe {
         let ecx = pf::<*mut HostMemCtx>(p, OFF_ECX);
         host_mcxt_reset(ecx)?;
-        let (parts_arr, tails_arr) = (
-            plan.partitions.cast::<CSiftPartitionEntry>(),
-            plan.tails.cast::<CSiftPartTailView>(),
-        );
+        let (parts_arr, tails_arr) =
+            (plan.partitions.cast::<CSiftPartitionEntry>(), plan.tails.cast::<CSiftPartTailView>());
         let index = pf::<*mut HostRel>(p, OFF_INDEX);
         let pvec = plan.parts_vec(&*index, ent)?;
         let list_ptr =

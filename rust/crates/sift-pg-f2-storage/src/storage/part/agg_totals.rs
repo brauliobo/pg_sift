@@ -37,6 +37,12 @@ struct TotalsBuildCol {
 pub struct CAggTotalsBuilder {
     cols: Vec<TotalsBuildCol>,
 }
+fn granule_sum(sums: &mut Vec<GranSum>, index: usize) -> &mut GranSum {
+    if index >= sums.len() {
+        sums.resize(index + 1, GranSum { lo: 0, hi: 0 });
+    }
+    &mut sums[index]
+}
 impl core::fmt::Debug for TotalsBuildCol {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("TotalsBuildCol").field("leaf", &self.leaf).finish()
@@ -117,17 +123,15 @@ pub unsafe extern "C" fn sift_part_agg_totals_add_granule(
         let nrows = cnt as usize;
         let gu = g as usize;
         for tc in &mut br.cols {
-            if gu >= tc.sums.len() {
-                tc.sums.resize(gu + 1, GranSum { lo: 0, hi: 0 });
-            }
+            let sum = granule_sum(&mut tc.sums, gu);
             let Some(col) = cslice.get(usize::from(tc.leaf)) else {
                 continue;
             };
             f2d_phase_visit(3);
             let has_exc = !col.tag.is_null() && sift_pg_base::guard::opt_slice(col.tag, nrows).iter().any(|&t| t != 0);
             if has_exc {
+                *sum = GranSum { lo: 0, hi: 0 };
                 tc.flags |= SIFT_AGGTOT_F_HAS_EXC;
-                tc.sums[gu] = GranSum { lo: 0, hi: 0 };
                 continue;
             }
             f2d_phase_visit(4);
@@ -144,7 +148,7 @@ pub unsafe extern "C" fn sift_part_agg_totals_add_granule(
                 gmax = gmax.max(v);
             }
             let gs = GranSum { lo: total as u64, hi: (total >> 64) as i64 };
-            tc.sums[gu] = gs;
+            *sum = gs;
             tc.nn += gnn;
             if !i128_add_checked(&mut tc.sum_lo, &mut tc.sum_hi, gs.lo, gs.hi) {
                 tc.flags |= SIFT_AGGTOT_F_OVERFLOW;
@@ -201,7 +205,7 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
             let dst = sift_pg_base::guard::opt_slice_mut(buf.add(off as usize), col_bytes as usize);
             let copy_n = tc.sums.len().min(ngranules as usize) * core::mem::size_of::<GranSum>();
             sift_pg_base::guard::copy_opt(tc.sums.as_ptr().cast::<u8>(), dst.as_mut_ptr(), copy_n);
-            dst[copy_n..].fill(0);
+            dst.split_at_mut(copy_n).1.fill(0);
             let crc = crc32c(dst);
             let has_mm = (tc.flags & SIFT_AGGTOT_F_HAS_MINMAX) != 0;
             let col = AggTotalsCol {

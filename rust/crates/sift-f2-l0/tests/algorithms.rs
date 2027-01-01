@@ -421,7 +421,6 @@ fn p1_observe_counts_and_hll_independent_of_batch_size() {
 
 #[test]
 fn rowbuf_sort_and_reorder_helpers() {
-
     // Rowbuf sort/reorder helpers
     assert_eq!(cmp_nulls(true, false, SIFT_KEY_NULLS_FIRST as u8), Ordering::Less);
     assert_eq!(cmp_nulls(true, false, 0), Ordering::Greater);

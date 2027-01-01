@@ -29,6 +29,14 @@ pub(crate) fn records_as_bytes_mut<T: Plain>(records: &mut [T]) -> &mut [u8] {
     unsafe { opt_slice_mut(records.as_mut_ptr().cast::<u8>(), size_of_val(records)) }
 }
 
+pub(crate) fn records<T: Plain>(bytes: &[u8]) -> Result<&[T], sift_host::SiftError> {
+    // SAFETY: every bit pattern is valid for a plain record.
+    let (prefix, records, tail) = unsafe { bytes.align_to::<T>() };
+    if !prefix.is_empty() || !tail.is_empty() {
+        return Err(crate::storage::common::corrupt_err("Misaligned or incomplete storage record."));
+    }
+    Ok(records)
+}
 macro_rules! plain {
     ($($ty:ty: $size:literal),* $(,)?) => { $(
         const _: () = assert!(size_of::<$ty>() == $size);
@@ -40,6 +48,8 @@ plain!(
     u32: 4,
     u64: 8,
     CChunkRef: 16,
+    sift_pg_col::host::types::CTidIndexEntry: 24,
+    sift_pg_table::types::CPendDelRec: 16,
     CRowVer: 8,
     CTStrideHeader: 8,
     CTimeStride: 16,

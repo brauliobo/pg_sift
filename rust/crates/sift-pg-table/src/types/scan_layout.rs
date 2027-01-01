@@ -1,6 +1,5 @@
 use crate::types::{
-    CColPred, CGranuleView, CSiftF2PartPin, CSiftF2Store, CSiftTidBridge,
-    CXidCache, SIFT_F2_MAX_RANGES,
+    CColPred, CGranuleView, CSiftF2PartPin, CSiftF2Store, CSiftTidBridge, CXidCache, SIFT_F2_MAX_RANGES,
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CSiftRowVer;

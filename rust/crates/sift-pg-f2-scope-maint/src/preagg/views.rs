@@ -121,11 +121,7 @@ impl<'a> PlanSnapshotView<'a> {
     }
 
     #[inline]
-    pub fn parts_vec(
-        &self,
-        rel: &sift_abi::HostRel,
-        pi: usize,
-    ) -> Result<Vec<CSiftPartDesc>, sift_host::SiftError> {
+    pub fn parts_vec(&self, rel: &sift_abi::HostRel, pi: usize) -> Result<Vec<CSiftPartDesc>, sift_host::SiftError> {
         self.0.parts_vec(rel, pi)
     }
 

@@ -24,10 +24,11 @@ use crate::f2::storage::compact::dict::DictMerge;
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::runner::part_io::sift_compact_open_input;
 use crate::f2::storage::compact::runner::pg_try::{CSiftCompactDead, CSiftCompactIn, pg_try};
-use crate::f2::storage::compact::sink::{CSiftGranuleSource, CSiftGranuleView};
+use crate::f2::storage::compact::sink::CSiftGranuleView;
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::lookup::route::CDerivedListBuildView;
 use crate::host::{CSiftLineageFoldBuf, CXidHorizonCache, SiftPreaggShare};
+use crate::storage::granule::part::write_abi::CGranuleSource;
 
 /// The parts that a compaction reads.
 #[derive(Debug)]
@@ -172,9 +173,9 @@ impl Inputs<'_> {
         self.at_mut(i).dir = dir;
     }
 
-    pub(crate) fn source(&self, i: usize) -> CSiftGranuleSource {
+    pub(crate) fn source(&self, i: usize) -> CGranuleSource {
         let input = &self.all()[i];
-        CSiftGranuleSource { part_gen: input.d.part_gen, ngranules: input.ngranules, _pad: 0, grows: input.grows }
+        CGranuleSource { part_gen: input.d.part_gen, count: input.ngranules, _pad: 0, rows: input.grows }
     }
 }
 
@@ -250,9 +251,9 @@ impl<T: Copy> HostList<'_, T> {
 
 /// The column deltas that a compaction folds into the rows; null when there are none.
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct Fold(*mut c_void);
+pub(crate) struct CompactFold(*mut c_void);
 
-impl Fold {
+impl CompactFold {
     pub(crate) const NONE: Self = Self(ptr::null_mut());
 
     /// # Safety
@@ -295,7 +296,7 @@ pub(crate) struct CompactJob<'a> {
     pub res: &'a mut CSiftCompactResult,
     pub mem: &'a mut CMemTracker,
     pub horizon: &'a mut CXidHorizonCache,
-    pub fold: Fold,
+    pub fold: CompactFold,
     pub derived: Option<&'a mut CDerivedListBuildView>,
     pub fold_buf: Option<&'a mut CSiftLineageFoldBuf>,
     pub draft: Option<&'a mut CSiftTransformDraft>,
@@ -330,7 +331,7 @@ pub(crate) struct Merging {
     /// Whether the cut puts the rows into different parts.
     pub split: bool,
     pub order: MergeOrder<[u8; SIFT_BOUND_BYTES]>,
-    pub sources: Vec<CSiftGranuleSource>,
+    pub sources: Vec<CGranuleSource>,
     pub adopted: AdoptedDicts,
     /// The plan of the pre-aggregates that the parts of an epoch share.
     pub preaggs: EpochTable<Option<Box<SiftPreaggShare>>>,
@@ -469,7 +470,7 @@ impl<'a> CompactJob<'a> {
             res,
             mem,
             horizon,
-            fold: Fold::NONE,
+            fold: CompactFold::NONE,
             derived: None,
             fold_buf: None,
             draft: None,

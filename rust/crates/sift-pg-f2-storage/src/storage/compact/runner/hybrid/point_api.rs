@@ -66,36 +66,7 @@ unsafe fn sift_chunk_strs_own(
     unsafe { crate::host::sift_chunk_strs_own(ch.cast(), from, n, sp, slen, own.cast()) };
 }
 use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_stringinfo_init;
-#[inline]
-pub const fn fmix64(mut x: u64) -> u64 {
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    x ^ (x >> 33)
-}
-#[inline]
-fn point_hash_bytes(bytes: &[u8]) -> u64 {
-    let mut h = fmix64(bytes.len() as u64);
-    let mut chunks = bytes.chunks_exact(8);
-    for chunk in &mut chunks {
-        let mut w = [0u8; 8];
-        w.copy_from_slice(chunk);
-        h = fmix64(h ^ u64::from_ne_bytes(w));
-    }
-    let rem = chunks.remainder();
-    if !rem.is_empty() {
-        let mut w = [0u8; 8];
-        w[..rem.len()].copy_from_slice(rem);
-        h = fmix64(h ^ u64::from_ne_bytes(w));
-    }
-    h
-}
-#[inline]
-const fn point_hash_combine(h: u64, x: u64) -> u64 {
-    let rhs = x.wrapping_add(0x9e37_79b9_7f4a_7c15).wrapping_add(h << 6).wrapping_add(h >> 2);
-    fmix64(h ^ rhs)
-}
+use sift_f2_part::point_dir::{point_hash_bytes, point_hash_combine, point_hash_i64};
 unsafe fn build_point_rew_dicts(h: &CSiftHybridCtx, pd: *const CPointDir, cx: *mut HostMemCtx) -> *mut CSiftPartDicts {
     unsafe {
         let dp = &h.dp;
@@ -232,7 +203,7 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
                         }
                         let leaf = usize::from(sr.leaves[i]);
                         let x = if *(*hx.spec).kinds.add(leaf) == (SIFT_CELL_INT as i32) {
-                            fmix64(*ints[i].add(ru) as u64)
+                            point_hash_i64(*ints[i].add(ru))
                         } else {
                             let p = nn_pos[i];
                             nn_pos[i] = p + 1;

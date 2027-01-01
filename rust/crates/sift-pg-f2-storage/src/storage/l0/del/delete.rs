@@ -363,7 +363,10 @@ fn locate_ordered_impl(
         if sec_ptr.is_null() || len != (ng as u64) * (core::mem::size_of::<CTidIndexEntry>() as u64) {
             return Err(corrupt_err("The part has no usable TID index.".to_string()));
         }
-        let tix = sift_pg_base::guard::opt_slice(sec_ptr.cast::<CTidIndexEntry>(), ng);
+        let tix = crate::storage::abi::plain::records::<CTidIndexEntry>(sift_pg_base::guard::opt_slice(
+            sec_ptr.cast::<u8>(),
+            len as usize,
+        ))?;
         let mut hits: Vec<(u32, u16)> = Vec::new();
         for (g, te) in tix.iter().enumerate() {
             if mk.len() >= remaining {

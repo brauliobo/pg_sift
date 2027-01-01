@@ -69,7 +69,12 @@ pub unsafe fn sift_part_build_desc(
         d.col_delta_blk = INVALID_BLOCK_NUMBER;
         (d.tid_min, d.tid_max) = match tid_bounds.cast::<[u64; 2]>().as_ref() {
             Some(&[lo, hi]) => (lo, hi),
-            None => tid_envelope(sections),
+            None => tid_envelope(
+                sections
+                    .iter()
+                    .filter(|s| s.tag == SEC_TID_INDEX)
+                    .map(|s| sift_pg_base::guard::opt_slice(s.data.cast::<u8>(), s.len as usize)),
+            ),
         };
         d.min_xid = r.min_xid;
         d.max_xid = r.max_xid;

@@ -53,9 +53,9 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
     let mut fg = 0u64;
     let mut fb = sift_abi::pg::INVALID_BLOCK_NUMBER;
     for i in 0..plan_ref.npartitions() {
-        if let core::ops::ControlFlow::Break((g, b)) = plan_ref.visit_parts(unsafe { &*rel }, i, |d| {
-            core::ops::ControlFlow::Break((d.part_gen, d.header_blk))
-        })? {
+        if let core::ops::ControlFlow::Break((g, b)) =
+            plan_ref.visit_parts(unsafe { &*rel }, i, |d| core::ops::ControlFlow::Break((d.part_gen, d.header_blk)))?
+        {
             fg = g;
             fb = b;
             break;

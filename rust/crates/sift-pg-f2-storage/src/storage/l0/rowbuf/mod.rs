@@ -75,7 +75,7 @@ pub struct CRows {
     pub col_ids: *const c_void,
     pub ncol_ids: c_int,
     pub _pad4: c_int,
-    pub sources: *const c_void,
+    pub sources: *const crate::storage::granule::part::write_abi::CGranuleSource,
     pub source_order: bool,
     pub _pad5: [u8; 3],
     pub nsource_gens: c_int,

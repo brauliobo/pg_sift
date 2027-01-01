@@ -82,7 +82,7 @@ impl CompactJob<'_> {
         r.defer_preagg = plan.defer_preagg;
         r.bulk_tail = true;
         if all_rows {
-            r.sources = merging.sources.as_ptr().cast();
+            r.sources = merging.sources.as_ptr();
             r.nsource_gens = merging.sources.len() as i32;
             *granules_preserved = !at.reordered && !moved;
             r.source_order = *granules_preserved;

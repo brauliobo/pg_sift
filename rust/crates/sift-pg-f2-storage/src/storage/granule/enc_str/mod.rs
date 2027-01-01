@@ -143,7 +143,7 @@ unsafe fn put_dict(
             sb_init(&mut blob)?;
             for (d, &ord) in order.iter().enumerate() {
                 let f = first[ord] as usize;
-                sb_append(&mut bytes, strings.get(f).unwrap())?;
+                sb_append(&mut bytes, strings.get(f).ok_or_else(|| invalid_err("missing string dictionary value"))?)?;
                 off[d + 1] = bytes.len as u32;
             }
             let mut pol = SiftCcPolicy { mode: 0, alg: 0, level: 0, explicit_encs: 0, encs: 0, fast_decode: 0 };
@@ -467,7 +467,7 @@ fn put_halves(s: &mut CStringInfoData, strings: Strings<'_>, nn: c_int, opt: &CC
     let mut lane = vec![0i64; nn as usize];
     for start in [0, 8] {
         for (dst, value) in lane.iter_mut().zip(strings.values()) {
-            *dst = i64::from_ne_bytes(value[start..start + 8].try_into().unwrap());
+            *dst = sift_abi::bytes::i64_at(value, start);
         }
         put_cc_ints_impl(s, &lane, opt)?;
     }
@@ -478,7 +478,7 @@ fn uuid_clustered(strings: Strings<'_>) -> bool {
     let mut ns = 0;
     let step = (strings.n / UUID_PROBE_ROWS as usize).max(1);
     for row in (0..strings.n).step_by(step).filter_map(|i| strings.get(i)).take(UUID_PROBE_ROWS as usize) {
-        let top = u32::from_ne_bytes(row[..4].try_into().unwrap());
+        let top = sift_abi::bytes::u32_at(row, 0);
         if !seen[..ns].contains(&top) {
             if ns == UUID_PREFIX_MAX {
                 return false;

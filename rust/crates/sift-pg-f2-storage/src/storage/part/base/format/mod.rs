@@ -129,17 +129,13 @@ fn init_part_hdr(
     h.extents_off = extents_off;
     h.fmt21_flags = pin.fmt21_flags;
 }
-unsafe fn tid_envelope(sections: &[CSecInput]) -> (u64, u64) {
-    let mut lo = u64::MAX;
-    let mut hi = 0;
-    for section in sections.iter().filter(|s| s.tag == SEC_TID_INDEX) {
-        let count = section.len as usize / size_of::<CTidIndexEntry>();
-        for e in unsafe { sift_pg_base::guard::opt_slice(section.data.cast::<CTidIndexEntry>(), count) } {
-            lo = lo.min(e.tid_min);
-            hi = hi.max(e.tid_max);
-        }
-    }
-    (lo, hi)
+fn tid_envelope<'a>(indexes: impl Iterator<Item = &'a [u8]>) -> (u64, u64) {
+    let records = indexes.flat_map(|bytes| bytes.chunks_exact(size_of::<CTidIndexEntry>()));
+    records.fold((u64::MAX, 0), |(lo, hi), record| {
+        let min = sift_abi::bytes::u64_at(record, core::mem::offset_of!(CTidIndexEntry, tid_min));
+        let max = sift_abi::bytes::u64_at(record, core::mem::offset_of!(CTidIndexEntry, tid_max));
+        (lo.min(min), hi.max(max))
+    })
 }
 
 unsafe fn write_stream_impl(

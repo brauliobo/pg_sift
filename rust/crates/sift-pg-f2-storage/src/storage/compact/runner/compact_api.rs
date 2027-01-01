@@ -2,8 +2,10 @@ use crate::f2::storage::abi::base::{CExtent, pg_alloc, sift_f2d_current_mcxt};
 use crate::f2::storage::abi::consts::{SIFT_COMPACT_JOIN_ONLY, SIFT_COMPACT_TRY_JOIN};
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
-use crate::f2::storage::compact::job::{Asked, CompactJob, Fold, Inputs, Outputs, Released};
-use crate::f2::storage::compact::runner::online::{DerivedView, Held, LineagePrepared, OnlineLocks, OnlineRun, Target};
+use crate::f2::storage::compact::job::{Asked, CompactFold, CompactJob, Inputs, Outputs, Released};
+use crate::f2::storage::compact::runner::online::{
+    CompactLocks, DerivedView, LineagePrepared, OnlineLocks, OnlineRun, Target,
+};
 use crate::f2::storage::compact::runner::part_io::{sift_compact_release_outputs, sift_compact_release_outputs_quiet};
 use crate::f2::storage::compact::runner::{sift_compact_read_inputs, sift_rs_compact_bits_of};
 use crate::f2::storage::compact::sink::{PgCompact, sift_f2c_fold_finish};
@@ -311,8 +313,8 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
             let mut fold_buf: CSiftLineageFoldBuf = FromZeros::new_zeroed();
             let mut draft: CSiftTransformDraft = FromZeros::new_zeroed();
             let mut lineage: LineagePrepared = FromZeros::new_zeroed();
-            let mut held = Held::default();
-            let mut fold = Fold::NONE;
+            let mut held = CompactLocks::default();
+            let mut fold = CompactFold::NONE;
             let target = Target { key_lo: &*key_lo.cast(), gens: opt_slice(gens, ngens.max(0) as usize), horizon };
             let asked = Asked { action, keep_level, keep_dead, ..Asked::default() };
             let plan = OnlinePlan {

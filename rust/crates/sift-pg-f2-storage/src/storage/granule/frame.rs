@@ -44,7 +44,7 @@ impl<'a> Frames<'a> {
         if size < FRAME_HDR_BYTES {
             return Err(corrupt_err("sift: a framed chunk is shorter than its header"));
         }
-        let u32_at = |off: usize| u32::from_ne_bytes(body[off..off + 4].try_into().unwrap());
+        let u32_at = |off: usize| sift_abi::bytes::u32_at(body, off);
         let (nframes, frame_rows) = (u32_at(0), u32_at(4));
         let expect_nf = (self.nnonnull as u32).div_ceil(GRANULE_FRAME_ROWS);
         if frame_rows != GRANULE_FRAME_ROWS || nframes != expect_nf || f >= nframes {
@@ -71,7 +71,7 @@ impl<'a> Frames<'a> {
         if avail < 8 {
             return Err(corrupt_err("sift: a frame of strings is shorter than its length"));
         }
-        let blen = u32::from_ne_bytes(bytes[..4].try_into().unwrap()) as usize;
+        let blen = sift_abi::bytes::u32_at(bytes, 0) as usize;
         if blen > avail - 8 {
             return Err(corrupt_err(format!(
                 "sift: a frame of strings of {blen} bytes does not fit its chunk of {avail}"

@@ -24,7 +24,7 @@ use sift_pg_base::zero::FromZeros;
 
 /// The columns to read of a granule, and where its part has them.
 #[derive(Copy, Clone, Debug)]
-struct GranuleColumns<'a> {
+struct RowBufColumns<'a> {
     remap: Option<Remap<'a>>,
     want: Option<&'a [bool]>,
 }
@@ -37,7 +37,7 @@ struct Remap<'a> {
     scales: &'a [i16],
 }
 
-impl<'a> GranuleColumns<'a> {
+impl<'a> RowBufColumns<'a> {
     /// # Safety
     /// `remap` and `want` must be null or readable for `'a`, `want` for `ncols` columns.
     unsafe fn new(remap: *const CSiftColRemap, want: *const bool, ncols: usize) -> Result<Self, SiftError> {
@@ -84,7 +84,7 @@ struct DecodedCol {
 /// A granule that is read into a row buffer, and the memory for one of its columns at a time.
 struct GranuleReader<'a> {
     view: GranuleViewRef<'a>,
-    columns: GranuleColumns<'a>,
+    columns: RowBufColumns<'a>,
     code_maps: &'a [Option<CodeMap>],
     column_cx: *mut sift_abi::HostMemCtx,
 }
@@ -465,7 +465,7 @@ pub unsafe fn sift_r3_rowbuf_add_granule_ex(
     // SAFETY: the caller hands over a row buffer, a granule of the same columns and a version per row of it.
     unsafe {
         let at = r0.max(0) as usize..r1.max(r0).max(0) as usize;
-        let columns = GranuleColumns::new(remap, want, rb.columns())?;
+        let columns = RowBufColumns::new(remap, want, rb.columns())?;
         let versions = (!vers.is_null()).then(|| opt_slice(vers.add(at.start), at.len()));
         let (names, parent) = ((c"sift granule rows", c"sift granule column"), sift_r3_mcxt_current());
         let (rows_cx, column_cx) = rb_ctx_create_pair(parent, names.0, names.1, true, |cx| pg_mcxt_delete(cx.cast()))?;

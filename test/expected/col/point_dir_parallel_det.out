@@ -5,11 +5,13 @@ DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THE
 CREATE TABLE pdir_text (id int NOT NULL, code text, a float8, b float8, c float8, d float8) WITH (autovacuum_enabled = false);
 INSERT INTO pdir_text
 SELECT i, CASE WHEN i % 2 = 0 THEN 'code-' || i END, sin(i), cos(i), sin(i * 7), cos(i * 7)
+-- Half the rows are NULL. Keep 55000 distinct values across parallel scan batches.
 FROM generate_series(1, 110000) i;
 VACUUM (FREEZE, ANALYZE) pdir_text;
 CREATE TABLE pdir_int (id int NOT NULL, num bigint, a float8, b float8, c float8, d float8) WITH (autovacuum_enabled = false);
 INSERT INTO pdir_int
 SELECT i, CASE WHEN i % 2 = 0 THEN i::bigint END, sin(i), cos(i), sin(i * 7), cos(i * 7)
+-- Half the rows are NULL. Keep 55000 distinct values across parallel scan batches.
 FROM generate_series(1, 110000) i;
 VACUUM (FREEZE, ANALYZE) pdir_int;
 CREATE FUNCTION has_point_dir(idx regclass) RETURNS bool LANGUAGE sql AS $$

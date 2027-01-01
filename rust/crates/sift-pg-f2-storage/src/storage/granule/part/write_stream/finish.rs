@@ -144,7 +144,7 @@ pub(crate) unsafe fn part_rows_writer_finish_impl(writer: *mut CPartRowsWriter) 
             }
             let gens: Vec<u64>;
             if let Some(input) = batch.filter(|r| r.nsource_gens > 0) {
-                let sources = unsafe { opt_slice(input.sources.cast::<CGranuleSource>(), input.nsource_gens as usize) };
+                let sources = unsafe { opt_slice(input.sources, input.nsource_gens as usize) };
                 let starts = unsafe { opt_slice(w.gstart, w.ng as usize + 1) };
                 let tag = if unsafe { source_granules_match(input.source_order, sources, starts) } {
                     SEC_GRANULE_SOURCE_GENS

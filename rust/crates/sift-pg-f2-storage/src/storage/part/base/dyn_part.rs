@@ -77,7 +77,10 @@ pub(crate) fn dyn_part_build_sec_impl(
         {
             return Ok(false);
         }
-        let gdir = sift_pg_base::guard::opt_slice(gdir_sec.data.cast::<CGranuleDesc>(), pin.ngranules as usize);
+        let gdir = crate::storage::abi::plain::records::<CGranuleDesc>(sift_pg_base::guard::opt_slice(
+            gdir_sec.data.cast::<u8>(),
+            gdir_sec.len as usize,
+        ))?;
         let old = sift_r3_mcxt_current();
         let scratch = bs_allocset_create(old, c"sift dyn part build".as_ptr())?;
         let row_cx = match bs_allocset_create(scratch, c"sift dyn part row".as_ptr()) {

@@ -1,6 +1,7 @@
 use crate::shared::*;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::handles::AggVisMap;
+pub use sift_abi::hash::fmix64;
 use sift_abi::{HostMemCtx, HostParallelLeader, HostRel, HostSnap, PgList, SiftErrBuf, SiftStatus};
 pub use sift_pg_f2_storage::manifest::col_delta::cd_att_bit;
 pub use sift_pg_f2_storage::manifest::col_delta::chain::sift_col_delta_chain_free;
@@ -62,7 +63,6 @@ pub use sift_pg_f2_storage::storage::compact::corr_row::{
 pub use sift_pg_f2_storage::storage::compact::hybrid::exec::sift_dicts_section;
 pub use sift_pg_f2_storage::storage::compact::hybrid::splice::sift_derived_list_assemble;
 pub use sift_pg_f2_storage::storage::compact::runner::hybrid::dict_api::sift_hybrid_encode_col_dcodes;
-pub use sift_pg_f2_storage::storage::compact::runner::hybrid::point_api::fmix64;
 pub use sift_pg_f2_storage::storage::compact::runner::par_api::maxalign;
 pub use sift_pg_f2_storage::storage::compact::runner::pg_leaves::sift_mem_allocset_create as compact_sift_mem_allocset_create;
 pub use sift_pg_f2_storage::storage::compact::runner::vac::req_plan_api::{

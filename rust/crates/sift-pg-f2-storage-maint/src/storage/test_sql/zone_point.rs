@@ -293,32 +293,9 @@ pub fn sql_tid_hash_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
     SqlRet::text(&format!("{lookups} {granules}"))
 }
 /* ---- point_dir ---- */
-use crate::host::fmix64 as pt_fmix64;
-#[inline]
-fn pt_hash_i64(v: i64) -> u64 {
-    pt_fmix64(v as u64)
-}
-#[inline]
-fn pt_hash_bytes(s: &[u8]) -> u64 {
-    let mut h = pt_fmix64(s.len() as u64);
-    let mut chunks = s.chunks_exact(8);
-    for ch in &mut chunks {
-        let mut b = [0u8; 8];
-        b.copy_from_slice(ch);
-        h = pt_fmix64(h ^ u64::from_ne_bytes(b));
-    }
-    let rem = chunks.remainder();
-    if !rem.is_empty() {
-        let mut b = [0u8; 8];
-        b[..rem.len()].copy_from_slice(rem);
-        h = pt_fmix64(h ^ u64::from_ne_bytes(b));
-    }
-    h
-}
-#[inline]
-fn pt_hash_combine(h: u64, x: u64) -> u64 {
-    pt_fmix64(h ^ x.wrapping_add(0x9e37_79b9_7f4a_7c15).wrapping_add(h << 6).wrapping_add(h >> 2))
-}
+use sift_f2_part::point_dir::{
+    point_hash_bytes as pt_hash_bytes, point_hash_combine as pt_hash_combine, point_hash_i64 as pt_hash_i64,
+};
 #[inline]
 fn pt_bucket(h: u64, log2_buckets: u8) -> u32 {
     if log2_buckets == 0 { 0 } else { (h >> (64 - u32::from(log2_buckets))) as u32 }

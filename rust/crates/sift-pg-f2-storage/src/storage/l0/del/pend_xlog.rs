@@ -40,8 +40,8 @@ pub fn sift_pd_encode(
 ) -> (usize, usize) {
     let (mut done, mut held) = (0, 0);
     let limit = (PD_MAX_RECS as usize).saturating_sub(have);
-    while done < recs.len() && held < room && done < limit {
-        let cur = &recs[done..];
+    let mut cur = recs;
+    while !cur.is_empty() && held < room && done < limit {
         let pair = matches!(cur, [a,b,..] if a.tid & SIFT_PD_TID_UPDATED != 0 && b.tid & SIFT_PD_TID_SUCC != 0);
         let width = if pair { 2 } else { 1 };
         if held + width > room || done + width > limit {
@@ -56,7 +56,9 @@ pub fn sift_pd_encode(
             }
         }
         held += width;
-        done += (2 * pairs).max(1);
+        let consumed = (2 * pairs).max(1);
+        cur = &cur[consumed..];
+        done += consumed;
     }
     (done, held)
 }

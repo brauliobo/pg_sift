@@ -23,7 +23,10 @@ pub(crate) unsafe fn wide_write_impl(
             .ok_or_else(|| corrupt_err("Wide write: missing SEC_GRANULE_DIR"))?;
         let (gran_idx, gran_sec) =
             find_sec_in(&secs[..n_cur], SEC_GRANULES).ok_or_else(|| corrupt_err("Wide write: missing SEC_GRANULES"))?;
-        let gdir = sift_pg_base::guard::opt_slice(gdir_sec.data.cast::<CGranuleDesc>(), pin.ngranules as usize);
+        let gdir = crate::storage::abi::plain::records::<CGranuleDesc>(sift_pg_base::guard::opt_slice(
+            gdir_sec.data.cast::<u8>(),
+            gdir_sec.len as usize,
+        ))?;
         let nstreams = pin.ncols as u32 + 1;
         let ng = pin.ngranules;
         let budget = crate::c::sift_host_mem_budget_bytes(sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM as u8, 1, 8);

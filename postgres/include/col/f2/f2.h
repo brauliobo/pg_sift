@@ -306,11 +306,7 @@ extern uint64 sift_dv_part_ndead(Relation rel, const SiftPartDesc *d);
 typedef enum SiftEpochKind
 {
 	SIFT_EPOCH_NONE = 0,
-	SIFT_EPOCH_DAY,
-	SIFT_EPOCH_WEEK,
-	SIFT_EPOCH_MONTH,
-	SIFT_EPOCH_QUARTER,
-	SIFT_EPOCH_YEAR
+	SIFT_EPOCH_DAY
 } SiftEpochKind;
 typedef struct SiftCompactCut
 {

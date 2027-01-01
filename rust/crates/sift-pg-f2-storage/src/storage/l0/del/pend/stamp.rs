@@ -294,8 +294,12 @@ pub unsafe fn sift_r3_pend_del_settleable(
             let blk = *pages.add(idx as usize);
             sift_r3_del_pd_read_page_try(rel, blk, part_id as u32, page_ptr)?;
             let pd = &*page_ptr.add(24).cast::<CPendDelPageData>();
-            let held = pd_held(sift_pg_base::guard::opt_slice(page_ptr, BLCKSZ));
-            let recs = sift_pg_base::guard::opt_slice(page_ptr.add(24 + hdr_sz).cast::<CPendDelRec>(), held);
+            let page = sift_pg_base::guard::opt_slice(page_ptr, BLCKSZ);
+            let held = pd_held(page);
+            let start = 24 + hdr_sz;
+            let recs = crate::storage::abi::plain::records::<CPendDelRec>(
+                &page[start..start + held * size_of::<CPendDelRec>()],
+            )?;
             let all_kept = (0..held).all(|i| (recs[i].tid & SIFT_PD_TID_SUCC) != 0 || pair_kept(recs, i));
             let ok = (pd.flags & (SIFT_PEND_DEL_REV | SIFT_PEND_DEL_WAIT_MASK)) == SIFT_PEND_DEL_REV
                 && nrecs + (pd.nrecs as i32) < nsettle

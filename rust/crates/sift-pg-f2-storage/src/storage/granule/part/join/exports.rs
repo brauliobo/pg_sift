@@ -9,8 +9,7 @@ pub unsafe fn sift_r3_part_write_joined(
     part_gen: u64,
     level: u16,
     src: *const *mut sift_pg_col::host::types::CSiftPart,
-    sdesc: *const CPartDesc,
-    n: c_int,
+    descs: &[CSiftPartDesc],
     freeze: bool,
     preagg_decl: *const c_void,
     kll: *mut c_void,
@@ -19,15 +18,17 @@ pub unsafe fn sift_r3_part_write_joined(
     out: *mut CPartDesc,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let parts = opt_slice(src, n as usize);
+        let n = descs.len() as c_int;
+        let parts = opt_slice(src, descs.len());
         let sources = parts.iter().map(|&p| open_part(p)).collect::<Result<Vec<_>, _>>()?;
-        let descs = opt_slice(sdesc.cast::<CSiftPartDesc>(), sources.len());
+        let Some((&s0, rest)) = sources.split_first() else {
+            return Err(corrupt_err("A join requires a source part."));
+        };
         let ng64: u64 = sources.iter().map(|&p| u64::from(p.ngranules())).sum();
         if ng64 > u32::MAX as u64 {
             return Err(corrupt_err(format!("A join of parts would hold {ng64} granules.")));
         }
         let ng = ng64 as u32;
-        let s0 = sources[0];
         let nc = s0.ncols() as u32;
         let cx = sift_r3_mcxt_current();
         let alloc_huge = |bytes: usize, zero: bool| -> Result<*mut c_void, SiftError> {
@@ -329,7 +330,7 @@ pub unsafe fn sift_r3_part_write_joined(
         let mut tmax = [0i64; SIFT_MANIFEST_TIME_COLS];
         let mut gr = SIFT_GRANULE_ROWS as u32;
         if cfg!(feature = "testing") {
-            gr = sources.iter().map(|p| p.hdr().granule_rows).max().unwrap();
+            gr = rest.iter().fold(s0.hdr().granule_rows, |rows, p| rows.max(p.hdr().granule_rows));
         }
         let fx_frozen = sift_r3_gpw_xid_to_fxid(FROZEN_XID);
         let pin = CPartIn {
@@ -365,7 +366,7 @@ pub unsafe fn sift_r3_part_write_joined(
         let full = &mut *ptr::from_mut(&mut d).cast::<CSiftPartDesc>();
         full.ext_flags |= ext_flags | if has_preagg { SIFT_PART_EXT_PREAGG } else { 0 };
         full.key_lo = descs[0].key_lo;
-        full.key_hi = descs.last().unwrap().key_hi;
+        full.key_hi = descs[rest.len()].key_hi;
         full.time_min = tmin;
         full.time_max = tmax;
         *writer_bytes_out = wb;

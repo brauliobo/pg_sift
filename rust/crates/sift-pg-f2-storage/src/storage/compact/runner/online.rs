@@ -4,7 +4,7 @@ use crate::f2::storage::abi::base::{pg_free, sift_f2d_current_mcxt};
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::compact::epoch::bounds_hold;
 use crate::f2::storage::compact::exec::CSiftCompactDeletes;
-use crate::f2::storage::compact::job::{CompactJob, Fold, Inputs};
+use crate::f2::storage::compact::job::{CompactFold, CompactJob, Inputs};
 use crate::f2::storage::compact::runner::adopt_api::{
     sift_compact_adopt_deletes, sift_compact_collect_meanwhile, sift_compact_collect_settled_dead,
     sift_compact_collect_unsettled_dead,
@@ -68,7 +68,7 @@ impl Drop for DerivedView {
 
 /// What a compaction holds until its commit is done.
 #[derive(Debug)]
-pub(crate) struct Held {
+pub(crate) struct CompactLocks {
     split: bool,
     lineage: bool,
     partition: bool,
@@ -79,7 +79,7 @@ pub(crate) struct Held {
     pub committed: bool,
 }
 
-impl Default for Held {
+impl Default for CompactLocks {
     fn default() -> Self {
         Self {
             split: false,
@@ -97,13 +97,13 @@ impl Default for Held {
 pub(crate) struct OnlineLocks<'a> {
     rel: &'a HostRel,
     part_id: u32,
-    pub held: &'a mut Held,
+    pub held: &'a mut CompactLocks,
 }
 
 impl<'a> OnlineLocks<'a> {
     /// # Safety
     /// The caller holds the compaction lock of the partition, which the drop releases.
-    pub(crate) unsafe fn new(rel: &'a HostRel, part_id: u32, held: &'a mut Held) -> Self {
+    pub(crate) unsafe fn new(rel: &'a HostRel, part_id: u32, held: &'a mut CompactLocks) -> Self {
         Self { rel, part_id, held }
     }
 }
@@ -157,7 +157,7 @@ pub(crate) struct OnlineRun<'a> {
     fold_buf: Option<&'a mut CSiftLineageFoldBuf>,
     draft: Option<&'a mut CSiftTransformDraft>,
     lineage: &'a mut LineagePrepared,
-    held: &'a mut Held,
+    held: &'a mut CompactLocks,
 }
 
 impl<'a> OnlineRun<'a> {
@@ -168,7 +168,7 @@ impl<'a> OnlineRun<'a> {
         fold_buf: &'a mut CSiftLineageFoldBuf,
         draft: &'a mut CSiftTransformDraft,
         lineage: &'a mut LineagePrepared,
-        held: &'a mut Held,
+        held: &'a mut CompactLocks,
     ) -> Self {
         Self {
             target,
@@ -286,8 +286,15 @@ impl OnlineHost for PgCompact<'_> {
             if packed {
                 sift_manifest_require_owners(rel.as_ptr());
             }
-            job.fold =
-                Fold::new(sift_f2c_fold_open(rel.as_ptr(), &run.entry, parts, nparts, gens.as_ptr(), n, horizon));
+            job.fold = CompactFold::new(sift_f2c_fold_open(
+                rel.as_ptr(),
+                &run.entry,
+                parts,
+                nparts,
+                gens.as_ptr(),
+                n,
+                horizon,
+            ));
             job.asked.slack = sift_compact_preagg_slack(parts.cast(), nparts, gens, n);
             pg_free(parts);
             if let Some(view) = job.derived.as_deref_mut() {
@@ -537,7 +544,7 @@ impl OnlineHost for PgCompact<'_> {
         let (rel, part_id) = (*rel, *part_id);
         let (out, nout) = (outputs.as_mut_slice().as_mut_ptr(), outputs.len() as c_int);
         outputs.truncate(0);
-        let fold = core::mem::replace(fold, Fold::NONE);
+        let fold = core::mem::replace(fold, CompactFold::NONE);
         // SAFETY: nothing of the compaction was published.
         pg_try_void(|| unsafe {
             sift_f2s_lineage_abort(rel.as_ptr(), ptr::from_mut(run.lineage).cast());

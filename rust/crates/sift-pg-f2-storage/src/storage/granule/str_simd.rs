@@ -143,11 +143,11 @@ impl<'a> StrSrc<'a> {
             Self::Offsets(offs, bytes) => &bytes[offs[k] as usize..offs[k + 1] as usize],
             Self::Views(views, heap) => {
                 let row = &views[k];
-                let len = u32::from_ne_bytes(row[..4].try_into().unwrap()) as usize;
+                let len = sift_abi::bytes::u32_at(row, 0) as usize;
                 if len <= 12 {
                     &row[4..4 + len]
                 } else {
-                    let start = u64::from_ne_bytes(row[8..].try_into().unwrap()) as usize;
+                    let start = sift_abi::bytes::u64_at(row, 8) as usize;
                     &heap[start..start + len]
                 }
             }

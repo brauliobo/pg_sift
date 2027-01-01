@@ -9,14 +9,6 @@ use core::ffi::c_void;
 use sift_abi::HostRel;
 use sift_pg_core::sys::root::extent::SiftExtVec;
 pub(crate) const SIFT_COMPACT_DICT_SHARE: usize = 8;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CSiftGranuleSource {
-    pub part_gen: u64,
-    pub ngranules: u32,
-    pub _pad: u32,
-    pub grows: *const u16,
-}
 pub use crate::f2::storage::abi::granule::CGranuleView as CSiftGranuleView;
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -34,7 +26,6 @@ pub(crate) struct CSiftCompactRowFilter {
     pub(crate) keep_dead: bool,
     pub(crate) _pad: [u8; 7],
 }
-const _: () = assert!(size_of::<CSiftGranuleSource>() == 24);
 const _: () = assert!(size_of::<CSiftGranuleView>() == 64);
 const _: () = assert!(size_of::<CSiftCompactRowFilter>() == 80);
 pub(crate) use crate::f2::storage::abi::sift_granule_open_part;

@@ -286,7 +286,7 @@ pub(crate) fn chunk_ints_impl(c: &CChunk, k0: c_int, k1: c_int, out: &mut [i64])
             }
             SIFT_CENC_INT_CONST => {
                 body_holds(c, 8)?;
-                let v = i64::from_ne_bytes(body[..8].try_into().unwrap());
+                let v = sift_abi::bytes::i64_at(body, 0);
                 out[..n].fill(v);
                 Ok(())
             }
@@ -467,7 +467,7 @@ pub(crate) fn chunk_dict_impl(
             return Err(corrupt_err("sift: a dictionary chunk is shorter than its header"));
         }
         let body = opt_slice(c.body.cast::<u8>(), c.body_len as usize);
-        let nd = u32::from_ne_bytes(body[..4].try_into().unwrap());
+        let nd = sift_abi::bytes::u32_at(body, 0);
         if nd > SIFT_DICT_GRANULE_MAX {
             return Err(corrupt_err(format!("sift: a dictionary of {nd} strings in a granule")));
         }

@@ -178,13 +178,14 @@ pub unsafe fn sift_rs_granule_open(
         if hdrlen > len {
             return Err(corrupt_err("The header or the chunk table of a granule does not match its checksum."));
         }
+        let header = opt_slice(rec.cast::<u8>(), hdrlen as usize);
         if let Some(desc) = desc {
-            let got = crc32c(sift_pg_base::guard::opt_slice(rec.cast::<u8>(), hdrlen as usize));
+            let got = crc32c(header);
             if got != desc.crc32c {
                 return Err(corrupt_err("The header or the chunk table of a granule does not match its checksum."));
             }
         }
-        let chunks = opt_slice(rec.cast::<CGranuleHeader>().add(1).cast::<CChunkRef>(), usize::from(h.nchunks));
+        let chunks = crate::storage::abi::plain::records::<CChunkRef>(&header[hdr_base as usize..])?;
         for (c, ch) in chunks.iter().enumerate() {
             if !ch.off.is_multiple_of(8) || u64::from(ch.off) + u64::from(ch.len) > u64::from(len) || ch.off < hdrlen {
                 return Err(corrupt_err(format!("Chunk {c} of a granule lies outside it.")));

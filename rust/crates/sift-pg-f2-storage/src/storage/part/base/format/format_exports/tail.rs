@@ -261,6 +261,6 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
 }
 fn save_extents(extents: &[CExtent]) -> Result<*mut CExtent, SiftError> {
     let dst = scope_alloc(core::mem::size_of_val(extents), false)?.cast();
-    unsafe { ptr::copy_nonoverlapping(extents.as_ptr(), dst, extents.len()) };
+    unsafe { sift_pg_base::guard::write_slice(dst, extents) };
     Ok(dst)
 }

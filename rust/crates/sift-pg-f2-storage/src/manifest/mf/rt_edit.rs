@@ -27,8 +27,8 @@ use sift_f2_manifest::wire::{
     SIFT_PARTLIST_CAP, SIFT_SCOPEDIR_CAP, SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry,
 };
 use sift_f2_wire::page::BLCKSZ;
-use sift_pg_base::pg::RelFields as _;
 use sift_host::{BlockNo, SiftError};
+use sift_pg_base::pg::RelFields as _;
 /// Writes a new part list; it holds one page of parts and the page images of one log record.
 struct PartListWriter<'a> {
     rel: &'a sift_abi::HostRel,
