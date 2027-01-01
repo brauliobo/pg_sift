@@ -8,6 +8,7 @@ use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostBufFile, HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
+use sift_pg_agg_plan::plan::common::host_regrow_in;
 use sift_pg_agg_plan::plan::cost::model::{
     SiftCardEst, SiftCardMcv, SiftCardPartition, SiftCardPred, SiftCardQuery, SiftCardScopeRoot, SiftCardStatsView,
     SiftCardZone, SiftColCardStats, SiftCostInputs, SiftRsAggChooseWorkersArgs, SiftRsAggEstimateCostArgs,
@@ -41,6 +42,10 @@ pub extern "C" fn sift_host_check_interrupts(_err: *mut SiftErrBuf) -> SiftStatu
     SiftStatus::Ok
 }
 
+std::thread_local! {
+    static OUT_OF_MEMORY: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
+}
+
 /// # Safety
 /// Test-only C-ABI allocator stub.
 #[unsafe(no_mangle)]
@@ -52,6 +57,9 @@ pub unsafe extern "C" fn sift_host_alloc(
     zero: bool,
     _err: *mut SiftErrBuf,
 ) -> *mut c_void {
+    if OUT_OF_MEMORY.get() {
+        return ptr::null_mut();
+    }
     let a = align.max(16);
     let total = bytes.saturating_add(a);
     let layout = Layout::from_size_align(total, a).unwrap();
@@ -447,4 +455,15 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
         assert!(sift_agg_refusal_row(26).is_none());
         assert_eq!(sift_rs_refuse_candidate_label(c"single"), c"Aggregate");
     }
+}
+
+#[test]
+fn a_buffer_that_cannot_grow_is_an_error() {
+    let (mut buf, mut cap) = (ptr::null_mut::<f64>(), 0u32);
+    OUT_OF_MEMORY.set(true);
+    let failed = unsafe { host_regrow_in(ptr::null_mut(), &mut buf, 0, &mut cap, 8, 64) };
+    OUT_OF_MEMORY.set(false);
+    assert!(failed.is_err() && buf.is_null() && cap == 0);
+    unsafe { host_regrow_in(ptr::null_mut(), &mut buf, 0, &mut cap, 8, 64) }.unwrap();
+    assert!(!buf.is_null() && cap >= 8);
 }

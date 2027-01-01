@@ -1,7 +1,6 @@
-use crate::c::{sift_host_alloc, sift_host_free};
+use crate::c::sift_host_free;
 pub use crate::guard::{opt_slice as c_slice, opt_slice_mut as c_slice_mut};
-use core::mem::{align_of, size_of};
-use core::ptr;
+use core::mem::size_of;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub use sift_pg_base::guard::write_opt;
@@ -22,19 +21,15 @@ pub unsafe fn host_regrow_in<T>(
     cap: &mut u32,
     need: u32,
     first_cap: u32,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         if need <= *cap {
-            return;
+            return Ok(());
         }
         let base = if *cap != 0 { cap.saturating_mul(2) } else { first_cap };
         let ncap = need.checked_next_power_of_two().unwrap_or(u32::MAX).max(base);
         let bytes = (ncap as usize) * size_of::<T>();
-        let mut eb = SiftErrBuf::default();
-        let raw = sift_host_alloc(cxt, ptr::null_mut(), bytes, align_of::<T>(), false, &mut eb).cast::<T>();
-        if raw.is_null() {
-            return;
-        }
+        let raw = sift_pg_base::pg::mcxt::pg_alloc_in(cxt, bytes, false)?.cast::<T>();
         let old = *buf;
         if !old.is_null() {
             if len > 0 {
@@ -44,6 +39,7 @@ pub unsafe fn host_regrow_in<T>(
         }
         *buf = raw;
         *cap = ncap;
+        Ok(())
     }
 }
 #[cfg(feature = "host-pg")]

@@ -236,17 +236,12 @@ pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
 }
 pub unsafe fn sift_f2_track_defer_seal(index: &HostRel, witness: u32, reindex: bool) {
     let oid = unsafe { sift_f2s3_meta_rel_id(index.as_ptr()) };
-    let need_reg = PENDING_SEALS.with(|c| {
-        let mut st = c.borrow_mut();
-        st.0.push(PendingTrackSeal { index: oid, witness, reindex });
-        if !st.1 {
-            st.1 = true;
-            true
-        } else {
-            false
-        }
-    });
-    if need_reg {
+    if !PENDING_SEALS.with(|c| c.borrow().1) {
         meta_reg_seal_xact(false);
     }
+    PENDING_SEALS.with(|c| {
+        let mut st = c.borrow_mut();
+        st.0.push(PendingTrackSeal { index: oid, witness, reindex });
+        st.1 = true;
+    });
 }

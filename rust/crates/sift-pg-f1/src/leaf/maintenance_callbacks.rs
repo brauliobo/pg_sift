@@ -131,12 +131,15 @@ pub unsafe extern "C" fn sift_rs_b2_ext_cb(a: *mut c_void, w: *const c_char, g: 
         if r.n == r.max {
             r.max = (r.max * 2).max(256);
             let bytes = (r.max as usize) * core::mem::size_of::<ExtRowC>();
-            let mut eb = SiftErrBuf::default();
-            let nr = sift_pg_agg_exec::sift_host_realloc_huge(r.row.cast(), bytes, &mut eb);
-            if nr.is_null() {
-                return;
-            }
-            r.row = nr.cast();
+            pg_global::result(|| {
+                let mut eb = SiftErrBuf::default();
+                let nr = sift_pg_agg_exec::sift_host_realloc_huge(r.row.cast(), bytes, &mut eb);
+                if nr.is_null() {
+                    return Err(sift_pg_base::guard::err_from_buf(sift_abi::SiftStatus::ErrOom, &eb));
+                }
+                r.row = nr.cast();
+                Ok(())
+            });
         }
         *r.row.add(r.n as usize) =
             ExtRowC { what: w, seg_gen: g, start: s, _pad0: 0, nblocks: nb, pending: p, _pad1: [0; 7] };

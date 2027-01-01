@@ -4,16 +4,14 @@ use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::rel::meta_ops::meta_edit_inner;
 use crate::f2::storage::root::rel::rel::{CColDefInfo, CRelBuildCtx, CSiftCell, CSiftF2Rel};
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_manifest::meta::edit::MetaEdit;
 use sift_host::SiftError;
 use sift_pg_base::guard::{call_host, host_out};
 use sift_pg_base::host_result;
 
 pub(super) fn meta_reg_seal_xact(unreg: bool) {
-    unsafe {
-        let _ = leaf::f2r_seal_callback(unreg, &mut SiftErrBuf::default());
-    }
+    unsafe { sift_pg_base::pg::frame::global::call(|eb| leaf::f2r_seal_callback(unreg, eb)) };
 }
 pub(super) fn meta_run_seal_one(index_oid: u32, witness: u32, reindex: bool) -> Result<(bool, bool), SiftError> {
     unsafe {

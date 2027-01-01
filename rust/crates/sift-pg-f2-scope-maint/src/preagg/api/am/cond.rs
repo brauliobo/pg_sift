@@ -12,15 +12,15 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
     ng: u32,
     by_granule: bool,
     len_out: &mut u64,
-) -> *mut c_void {
+) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
         *len_out = 0;
         if spec.is_null() || pag_sec.is_null() || pag_len < size_of::<SiftPreaggSecHdr>() as u64 {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         let cspec = &*spec;
         if cspec.ncond_streams == 0 {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         let raw = pag_sec.cast::<u8>();
         let mut hdr = SiftPreaggSecHdr::default();
@@ -31,7 +31,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
             || hdr.ncubes < 1
             || (hdr.ncubes as usize) > SIFT_PREAGG_MAX_CUBES
         {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         let ncubes = hdr.ncubes as usize;
         let layout = sift_preagg_wire_layout_buf(pag_sec.cast(), pag_len);
@@ -114,7 +114,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
                     selected,
                     gran_cells.as_ptr(),
                     gran_ncells.as_ptr(),
-                );
+                )?;
             }
             drop(_mcxt);
             MemoryContextReset(gran_cx.cast());
@@ -124,7 +124,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
         sift_host_free(cols);
         sift_host_free(phys_want);
         sift_host_free(want);
-        out_buf
+        Ok(out_buf)
     }
 }
 pub(crate) unsafe fn sift_preagg_f24_append_sections(
@@ -189,18 +189,21 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
         }
         if cspec.ncond_streams > 0 && !input.is_null() && !dir.is_null() && *nsections < max_sections {
             let mut cs_len = 0u64;
-            let cs_data = sift_preagg_cond_build_from_sec(
-                spec,
-                input,
-                dicts,
-                dir,
-                pag_sec.data.cast(),
-                pag_sec.len,
-                first_gran,
-                ng,
-                cspec.granularity == SIFT_PREAGG_GRANULE as i32,
-                &mut cs_len,
-            );
+            let cs_data = sift_pg_base::pg::frame::global::result_out(ptr::null_mut(), |out| {
+                *out = sift_preagg_cond_build_from_sec(
+                    spec,
+                    input,
+                    dicts,
+                    dir,
+                    pag_sec.data.cast(),
+                    pag_sec.len,
+                    first_gran,
+                    ng,
+                    cspec.granularity == SIFT_PREAGG_GRANULE as i32,
+                    &mut cs_len,
+                )?;
+                Ok(())
+            });
             if !cs_data.is_null() {
                 sift_preagg_family_meta_ensure_compat(index);
                 let idx = *nsections as usize;

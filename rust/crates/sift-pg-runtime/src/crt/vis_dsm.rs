@@ -114,7 +114,7 @@ impl AddinLock {
     fn take(exclusive: bool) -> Self {
         let mut r = EntryInitLock { b0: exclusive, ..Default::default() };
         // SAFETY: takes a lock of the server on the backend thread.
-        let _ = unsafe { r.call(&mut SiftErrBuf::default()) };
+        unsafe { sift_pg_base::pg::frame::global::call(|eb| r.call(eb)) };
         Self(PhantomData)
     }
 }

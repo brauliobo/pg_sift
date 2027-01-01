@@ -6,7 +6,7 @@ use crate::guard::run_ffi;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, HostSnap, SiftErrBuf};
+use sift_abi::{HostRel, HostSnap};
 use sift_f2_manifest::journal::{SIFT_KJ_MAGIC, SiftKeyJrnlHeader};
 use sift_f2_wire::key_journal::read::{self, NoKeys, Totals};
 use sift_f2_wire::key_journal::{Edit, write};
@@ -483,7 +483,6 @@ pub(crate) unsafe fn journal_enable_inner(
 ) -> Result<(), SiftError> {
     unsafe {
         let _ = check_key_and_bind(heap, index, referenced_key)?;
-        let mut ceb = SiftErrBuf::default();
         let mut meta = CJrnlRelMeta::default();
         sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(ptr::null_mut(), index.as_ptr(), false, &mut meta))?;
         if meta.track_on {
@@ -494,8 +493,9 @@ pub(crate) unsafe fn journal_enable_inner(
             }
         }
         let res = make_journal_impl(heap, index, true, referenced_key);
-        let _ = sift_f2s3_jrnl_send_inval_try(index.as_ptr(), true, &mut ceb);
-        res.map(|_| ())
+        let sent = sift_pg_base::host_result!(sift_f2s3_jrnl_send_inval_try(index.as_ptr(), true));
+        res?;
+        sent
     }
 }
 pub unsafe extern "C" fn sift_f2_journal_ready(heap: *mut HostRel, index: *mut HostRel) -> bool {

@@ -85,7 +85,7 @@ pub unsafe fn sift_f2_pull_image_elems(
             alloc_typed_in::<u64>(ptr::null_mut(), (words as usize) + 1, true)?,
         );
         if lengths.is_null() || offsets.is_null() || blocks.is_null() || doc_valid.is_null() {
-            return Ok(());
+            return Err(SiftError::oom("out of memory", ""));
         }
         let (imgs, tags) =
             (sift_pg_base::guard::opt_slice(img, n as usize), sift_pg_base::guard::opt_slice(tag, n as usize));
@@ -119,7 +119,7 @@ pub unsafe fn sift_f2_pull_image_elems(
         let data = sift_host_alloc_huge(ptr::null_mut(), data_bytes, 64, true, &mut eb);
         let valid = sift_host_alloc_huge(ptr::null_mut(), valid_bytes, 8, true, &mut eb).cast::<u64>();
         if data.is_null() || valid.is_null() {
-            return Ok(());
+            return Err(sift_pg_base::guard::err_from_buf(sift_abi::SiftStatus::ErrOom, &eb));
         }
         for (r, img_cell) in imgs.iter().enumerate().take(n as usize) {
             let is_doc = ((*doc_valid.add(r >> 6)) >> (r & 63)) & 1 != 0;

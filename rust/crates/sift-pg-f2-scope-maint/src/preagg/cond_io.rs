@@ -5,7 +5,6 @@ use super::plan::{
     SIFT_PMEAS_NUM64, SiftColIn, SiftPreaggPlan, fmix64,
 };
 use crate::abi::consts::MAX_ALLOC_SIZE;
-use crate::c::sift_host_alloc;
 use crate::f2::consts::{SIFT_PAG_COND_MAGIC, SIFT_PREAGG_COND_COUNT_STAR, SIFT_PREAGG_COND_MAX_STREAMS};
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::SIFT_PAG_COND_VERSION;
@@ -16,7 +15,7 @@ use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::HostMemCtx;
 use sift_f2_preagg::spec::{date_month, trunc_stride, trunc_value};
 use sift_f2_preagg::wire::{DimKind, PreaggMeasure, SIFT_PM_IS_NUM64, SIFT_PREAGG_MAX_DIMS};
 /// C-ABI mirror of `SiftPreaggCondStreamDesc` (344 bytes).
@@ -159,17 +158,13 @@ fn cond_entry_merge(dst: &mut SiftPreaggCondEntry, src: &SiftPreaggCondEntry, sd
     let _ = dm.merge(&sm);
     dst.meas = SiftPreaggMeasure::from(dm);
 }
-fn cond_build_push(cb: &mut SiftPreaggCondBuild, e: SiftPreaggCondEntry) {
+fn cond_build_push(cb: &mut SiftPreaggCondBuild, e: SiftPreaggCondEntry) -> Result<(), sift_host::SiftError> {
     unsafe {
         if cb.nentries == cb.cap {
             let max_cap = (MAX_ALLOC_SIZE / size_of::<SiftPreaggCondEntry>()) as u32;
             let next_cap = if cb.cap == 0 { 64 } else { cb.cap.saturating_mul(2).min(max_cap) };
             let bytes = (next_cap as usize) * size_of::<SiftPreaggCondEntry>();
-            let mut eb = SiftErrBuf::default();
-            let dst = sift_host_alloc(cb.cx, ptr::null_mut(), bytes, 0, false, &mut eb).cast::<SiftPreaggCondEntry>();
-            if dst.is_null() {
-                return;
-            }
+            let dst = sift_pg_base::pg::mcxt::pg_alloc_in(cb.cx, bytes, false)?.cast::<SiftPreaggCondEntry>();
             if !cb.entries.is_null() && cb.nentries > 0 {
                 sift_pg_base::guard::copy_opt(cb.entries, dst, cb.nentries as usize);
                 host_free_ptr(cb.entries);
@@ -180,6 +175,7 @@ fn cond_build_push(cb: &mut SiftPreaggCondBuild, e: SiftPreaggCondEntry) {
         *cb.entries.add(cb.nentries as usize) = e;
         cb.nentries += 1;
     }
+    Ok(())
 }
 pub(crate) unsafe fn sift_preagg_cond_build_begin(
     plan: *const SiftPreaggPlan,
@@ -216,15 +212,15 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
     selected: *const bool,
     gran_cells: *const *const c_void,
     gran_ncells: *const u32,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if cb.is_null() || nrows <= 0 {
-            return;
+            return Ok(());
         }
         let b = &mut *cb;
         let ns = usize::from(b.nstreams);
         if ns == 0 {
-            return;
+            return Ok(());
         }
         let nu = nrows as usize;
         let nwords = nu.div_ceil(64);
@@ -250,7 +246,7 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
             }
         }
         if match_rows.is_empty() {
-            return;
+            return Ok(());
         }
         let nc_total = ncubes.max(0) as usize;
         for (k, cd) in sift_pg_base::guard::opt_slice(cubes, nc_total).iter().enumerate() {
@@ -314,12 +310,13 @@ pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
                         e.stream_idx = s as u16;
                         e.granule = g;
                         e.cell_idx = c as u32;
-                        cond_build_push(b, e);
+                        cond_build_push(b, e)?;
                     }
                 }
             }
         }
     }
+    Ok(())
 }
 pub(crate) unsafe fn sift_preagg_cond_build_finish(cb: *mut SiftPreaggCondBuild, len_out: &mut u64) -> *mut c_void {
     unsafe {

@@ -7,8 +7,8 @@ use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::rel::meta_ops::meta_edit_inner;
 use crate::f2::storage::root::rel::meta_ops::{meta_copies_trigger_inner, read_meta_inner, read_meta_now_inner};
 use core::ffi::{c_int, c_void};
+use sift_abi::HostRel;
 use sift_abi::pg::{FROZEN_XID, USECS_PER_SEC};
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::meta::edit::MetaEdit;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
@@ -20,9 +20,7 @@ const fn xid_is_normal(x: u32) -> bool {
     x >= 3
 }
 pub(super) fn trk_reg_xact_cbs(xact_cb: unsafe extern "C" fn(), subxact_cb: unsafe extern "C" fn(u32)) {
-    unsafe {
-        let _ = leaf::f2r_register_track(xact_cb, subxact_cb, &mut SiftErrBuf::default());
-    }
+    unsafe { sift_pg_base::pg::frame::global::call(|eb| leaf::f2r_register_track(xact_cb, subxact_cb, eb)) };
 }
 
 pub(super) unsafe fn trk_note_info(index: &HostRel, new_tid: *const c_void) -> leaf::RootNoteTid {
