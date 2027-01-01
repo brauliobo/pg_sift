@@ -270,21 +270,19 @@ pub unsafe extern "C" fn sift_state_close(st: *mut CSiftIndexState) {
         }
     }
 }
-pub unsafe fn sift_plan_stats(plan: *const CSiftPlan) -> *const CSiftPlanStats {
-    unsafe { &raw const (&*plan).stats }
+pub fn sift_plan_stats(plan: &CSiftPlan) -> *const CSiftPlanStats {
+    &raw const (plan).stats
 }
-pub unsafe fn sift_plan_set_filter(plan: *mut CSiftPlan, filter: *const crate::eval_abi::CSiftFilter) {
-    unsafe { (&mut *plan).filter = filter };
+pub unsafe fn sift_plan_set_filter(plan: &mut CSiftPlan, filter: *const crate::eval_abi::CSiftFilter) {
+    (&mut *plan).filter = filter;
 }
 pub unsafe fn sift_plan_set_tidbridge(plan: *mut CSiftPlan, bridge: *const CSiftTidBridge) {
     unsafe { (&mut *plan).bridge = bridge };
 }
-pub unsafe fn sift_plan_set_attrs(plan: *mut CSiftPlan, tests: *const CSiftAttrTest, n: c_int) {
-    unsafe {
-        let plan = &mut *plan;
-        plan.attrs = tests;
-        plan.nattrs = n;
-    }
+pub unsafe fn sift_plan_set_attrs(plan: &mut CSiftPlan, tests: *const CSiftAttrTest, n: c_int) {
+    let plan = &mut *plan;
+    plan.attrs = tests;
+    plan.nattrs = n;
 }
 /* ---- Fallible C-ABI entrypoints ---- */
 pub unsafe fn sift_rs_r3_state_open_dir(
@@ -305,7 +303,7 @@ pub unsafe fn sift_rs_r3_state_query(
     out: *mut *mut CSiftQuery,
     _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *out = eval_state_query(st, q, len) };
+    unsafe { *out = eval_state_query(&*st, q, len) };
     SiftStatus::Ok
 }
 #[allow(clippy::too_many_arguments)]
@@ -381,7 +379,7 @@ pub unsafe fn sift_rs_r3_plan_bind(
                         seg_live_totals_rs(&mut *seg, &raw mut n, &raw mut sum)?;
                         p.seg_ndocs += n;
                         p.seg_sum_dl += sum;
-                        seg_sr_release(&raw mut (&mut *seg).sr);
+                        seg_sr_release(&mut (&mut *seg).sr);
                     }
                 }
                 p.stats.ndocs = p.seg_ndocs as f64;
@@ -428,7 +426,7 @@ pub unsafe fn sift_rs_r3_plan_bind(
                         resolve_leaf(p, i)?;
                     }
                 }
-                crate::eval_api::bind_field_totals_rs(p, shared)?;
+                crate::eval_api::bind_field_totals_rs(&mut *p, shared)?;
                 if !shared.is_null() {
                     import_wbuf_rs(p, &*shared)?;
                 } else {

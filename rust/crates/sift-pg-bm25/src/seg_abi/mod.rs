@@ -1,12 +1,19 @@
 pub use sift_bm25::seg_abi_consts::*;
-mod host_externs;
 mod types;
 pub(crate) use crate::consts::{
     SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_BLK_SHIFT, SIFT_BLKS_PER_SB, SIFT_FIELD_BASE, SIFT_KERN_PAD,
     SIFT_MAX_FIELDS, SIFT_MAX_OFFSET, SIFT_MAX_TERM_BYTES, SIFT_SB_SHIFT, SIFT_SEC_DICT, SIFT_SEG_DIRTY,
     SIFT_SEG_POSITIONS, SIFT_SIMD_ALIGN, SIFT_TERM_INLINE, SIFT_TERM_POS,
 };
-pub(crate) use host_externs::*;
+pub(crate) use crate::dispatch::io::seg_bad_format_err;
+pub(crate) use crate::dispatch::io::{
+    seg_bump_dead_windows, seg_corrupt_hdr, seg_corrupt_msg, seg_live_copy, seg_live_dirty, seg_live_ndead,
+    seg_live_write, seg_live2_dead, seg_live2_dirty, seg_live2_header, seg_live2_region, seg_live2_set_dead,
+    seg_live2_write, seg_maint_budget, seg_note_docdir_read, seg_read_header, seg_sr_init, seg_sr_read, seg_sr_release,
+    seg_sr_unlock, seg_sw_begin, seg_sw_finish, seg_sw_tell, seg_sw_write, seg_test_segfmt, seg_wt_bm25_f21,
+    seg_wt_write_seghdr, segcache_get, segcache_has, segcache_ready,
+};
+pub(crate) use crate::dispatch::stats::seg_note_stream_docs;
 pub(crate) use sift_pg_base::abi::consts::{SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES};
 pub use sift_pg_base::abi::consts_shared::{SIFT_NSECTIONS, SIFT_SEGFMT_FMT11};
 pub use types::*;

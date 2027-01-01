@@ -2,6 +2,7 @@ use crate::SiftTermInfo;
 use crate::bitmap_api::cur_next as sift_next;
 use crate::chunk::sift_grp_tids;
 use crate::consts::{SIFT_FIELD_BASE, SIFT_GRP_MAXTIDS, SIFT_KERN_PAD, SIFT_PREFIX_SEP};
+use crate::dispatch::live::Cached;
 use crate::host::{
     host_alloc_arr_checked, host_mcxt_create_checked, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_pfree,
     unwrap_or_raise,
@@ -60,22 +61,17 @@ struct FdlCtx<'a> {
     dc: CSiftDocChunk,
 }
 impl<'a> FdlCtx<'a> {
-    unsafe fn new(seg: &'a mut CSiftSegment, nf: c_int) -> Self {
+    fn new(seg: &'a mut CSiftSegment, nf: c_int) -> Self {
         Self { seg, nf, dc: FromZeros::new_zeroed() }
     }
 }
 #[inline]
-pub(crate) unsafe fn doc_rank_local(dc: *const CSiftDocChunk, dm: *const CDocMap, page: c_int, off: c_int) -> u64 {
+pub(crate) unsafe fn doc_rank_local(dc: &CSiftDocChunk, dm: &CDocMap, page: c_int, off: c_int) -> u64 {
     unsafe {
         let p = page as usize;
-        let dm = &*dm;
+        let dm = dm;
         let ix = &*dm.ix;
-        sift_rs_doc_rank(
-            (&*dc).rank_base,
-            ix.before[p],
-            dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS),
-            off,
-        )
+        sift_rs_doc_rank((dc).rank_base, ix.before[p], dm.om.add(usize::from(ix.maskidx[p]) * SIFT_OFFMASK_WORDS), off)
     }
 }
 impl FieldDlHost<SIFT_BLK_PAGES> for FdlCtx<'_> {
@@ -104,7 +100,7 @@ impl FieldDlHost<SIFT_BLK_PAGES> for FdlCtx<'_> {
 
     fn doc_rank(&mut self, p: i32, off: i32) -> Result<u64, SiftError> {
         let dm = unsafe { indexed_rs(self.seg, &self.dc)? };
-        Ok(unsafe { doc_rank_local(&raw const self.dc, dm, p, off) })
+        Ok(unsafe { doc_rank_local(&self.dc, &*dm, p, off) })
     }
 
     fn doc_fields(&mut self, p: i32, off: i32, out: &mut [u16]) -> Result<(), SiftError> {
@@ -140,7 +136,7 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *m
             let l = seg_live_of(&*seg);
             let l2 = &*unwrap_or_raise(live2_rs(&mut *seg));
             let mut dead = [0u64; SIFT_MAX_FIELDS];
-            let ok = unwrap_or_raise(pg_live2_dead_fields(&l, &raw const l2.h, dead.as_mut_ptr()));
+            let ok = unwrap_or_raise(pg_live2_dead_fields(&l, &l2.h, &mut dead));
             if ok {
                 for (dst, &d) in sum_sl.iter_mut().zip(dead.iter()) {
                     *dst -= d;
@@ -152,15 +148,11 @@ pub(crate) unsafe fn sift_seg_live_field_sums(seg: *mut CSiftSegment, sum_dl: *m
         let mut sum: u64 = 0;
         unwrap_or_raise(seg_live_totals_rs(&mut *seg, &mut ndocs, &mut sum));
         if ndocs < hdr.ndocs {
-            let mut obj = ptr::null_mut();
-            let mut handle = ptr::null_mut();
-            let hit = unwrap_or_raise(segcache_get(
-                seg,
+            let Cached { hit, obj, handle } = unwrap_or_raise(segcache_get(
+                &mut *seg,
                 SIFT_SEGCACHE_FIELDDEAD,
                 hdr.ndocs - ndocs,
                 nf_u * size_of::<u64>(),
-                &mut obj,
-                &mut handle,
             ));
             let dead_ptr = obj.cast::<u64>();
             let dead = opt_slice_mut(dead_ptr, nf_u);
@@ -191,7 +183,7 @@ unsafe fn add_legacy_term(lf: &LegacyFields, tbytes: &[u8], info: &SiftTermInfo)
             return Ok(true);
         }
         let f = usize::from(tbytes[0] - SIFT_FIELD_BASE);
-        let c = seg_post_open_local(lf.seg, info, lf.cx.as_ref());
+        let c = seg_post_open_local(&mut *lf.seg, info, lf.cx.as_ref());
         let cur = sift_post_cursor(c);
         let ndocs = (&*(&*lf.seg).hdr).ndocs as usize;
         let nf_u = lf.nf as usize;
@@ -226,7 +218,7 @@ unsafe fn add_legacy_term(lf: &LegacyFields, tbytes: &[u8], info: &SiftTermInfo)
                     let seg_ref = &*lf.seg;
                     seg_corrupt_msg(sift_pg_base::pg::held(seg_ref.index), seg_ref.entry.seg_gen, msg.as_ptr().cast())?;
                 }
-                let rank = doc_rank_local(&dc, dm, page as i32, off) as usize;
+                let rank = doc_rank_local(&dc, &*dm, page as i32, off) as usize;
                 let slot = &mut dl_sl[rank * nf_u + f];
                 *slot = slot.saturating_add(u16::from(tf_v));
             }
@@ -269,10 +261,10 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
         lf.dl
     }
 }
-pub(crate) unsafe fn sift_seg_field_avgdl_ref(seg: *mut CSiftSegment, field: c_int) -> f32 {
+pub(crate) unsafe fn sift_seg_field_avgdl_ref(seg: &mut CSiftSegment, field: c_int) -> f32 {
     unsafe {
         let dm = &*unwrap_or_raise(docmap_rs(&mut *seg));
-        let hdr = &*(&*seg).hdr;
+        let hdr = &*(seg).hdr;
         let ft = dm.ft;
         if ft.is_null() || (field as u32) >= (&*ft).nfields {
             return hdr.avgdl_ref;
@@ -292,7 +284,7 @@ pub(crate) unsafe fn sift_seg_doc_field_dl(
     unsafe {
         if !legacy.is_null() {
             let dm = unwrap_or_raise(indexed_rs(&mut *seg, &*dc));
-            let rank = doc_rank_local(dc, dm, page, off) as usize;
+            let rank = doc_rank_local(&*dc, &*dm, page, off) as usize;
             let idx = rank * (nf as usize) + (field as usize);
             return opt_slice(legacy, idx + 1)[idx];
         }
@@ -316,7 +308,7 @@ pub(crate) unsafe fn sift_seg_doc_fields(
         let nf_u = nf.max(0) as usize;
         if !legacy.is_null() {
             let dm = unwrap_or_raise(indexed_rs(&mut *seg, &*dc));
-            let rank = doc_rank_local(dc, dm, page, off) as usize;
+            let rank = doc_rank_local(&*dc, &*dm, page, off) as usize;
             let base = rank * nf_u;
             let src = &opt_slice(legacy, base + nf_u)[base..base + nf_u];
             sift_pg_base::guard::copy_opt(src.as_ptr(), out, nf_u);

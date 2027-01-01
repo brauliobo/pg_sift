@@ -14,8 +14,8 @@ pub fn sift_rs_fst_builder_new() -> *mut RsFstBuilder {
 pub unsafe fn sift_rs_fst_builder_drop(b: *mut RsFstBuilder) {
     unsafe { sift_pg_base::guard::drop_raw_box(b) };
 }
-pub unsafe fn sift_rs_fst_builder_set_hash(b: *mut RsFstBuilder, fn_ptr: SiftFstHashFn) {
-    if let Some(builder) = unsafe { b.as_mut() } {
+pub fn sift_rs_fst_builder_set_hash(b: Option<&mut RsFstBuilder>, fn_ptr: SiftFstHashFn) {
+    if let Some(builder) = b {
         builder.hash_fn = fn_ptr;
     }
 }
@@ -39,18 +39,18 @@ pub unsafe fn sift_rs_fst_builder_add(
         }
     }
 }
-pub unsafe fn sift_rs_fst_builder_buffered(b: *const RsFstBuilder) -> usize {
-    unsafe { b.as_ref() }.map_or(0, |builder| builder.inner.buffered_len())
+pub fn sift_rs_fst_builder_buffered(b: Option<&RsFstBuilder>) -> usize {
+    b.map_or(0, |builder| builder.inner.buffered_len())
 }
-pub unsafe fn sift_rs_fst_builder_written(b: *const RsFstBuilder) -> u64 {
-    unsafe { b.as_ref() }.map_or(0, |builder| builder.inner.written_bytes())
+pub fn sift_rs_fst_builder_written(b: Option<&RsFstBuilder>) -> u64 {
+    b.map_or(0, |builder| builder.inner.written_bytes())
 }
-pub unsafe fn sift_rs_fst_builder_bytes(b: *const RsFstBuilder) -> u64 {
-    unsafe { b.as_ref() }.map_or(0, |builder| builder.inner.estimated_bytes())
+pub fn sift_rs_fst_builder_bytes(b: Option<&RsFstBuilder>) -> u64 {
+    b.map_or(0, |builder| builder.inner.estimated_bytes())
 }
-pub unsafe fn sift_rs_fst_builder_seal(b: *mut RsFstBuilder) {
+pub unsafe fn sift_rs_fst_builder_seal(b: Option<&mut RsFstBuilder>) {
     unsafe {
-        let Some(builder) = b.as_mut() else {
+        let Some(builder) = b else {
             return;
         };
         if let Some(hf) = builder.hash_fn {
@@ -61,22 +61,6 @@ pub unsafe fn sift_rs_fst_builder_seal(b: *mut RsFstBuilder) {
         }
     }
 }
-pub unsafe fn sift_rs_fst_builder_take_chunk(
-    b: *mut RsFstBuilder,
-    out_ptr: &mut *mut u8,
-    out_len: *mut usize,
-    out_cap: &mut usize,
-) {
-    unsafe {
-        if out_len.is_null() {
-            return;
-        }
-        let Some(builder) = b.as_mut() else {
-            *out_ptr = core::ptr::null_mut();
-            *out_len = 0;
-            *out_cap = 0;
-            return;
-        };
-        crate::guard::export_vec_parts(builder.inner.take_chunk(), out_ptr, out_len, out_cap);
-    }
+pub fn sift_rs_fst_builder_take_chunk(builder: &mut RsFstBuilder) -> Vec<u8> {
+    builder.inner.take_chunk()
 }

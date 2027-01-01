@@ -1,5 +1,4 @@
 use crate::bm25::{sift_vis_begin, sift_vis_end, sift_vis_fetch};
-use crate::host::unwrap_or_raise;
 use crate::index_access::document::Document;
 use crate::index_access::key_values::RowKeys;
 use crate::index_access::{pack_tid, unpack_tid};
@@ -110,23 +109,24 @@ impl<'a> VisibleRows<'a> {
 /// # Safety
 /// `rows` must be a [`VisibleRows`] that nothing else uses meanwhile, and `tid` the row to look for. The
 /// result in `document` lives until the next call. Can raise an error.
-pub(crate) unsafe extern "C" fn verify_row(
+#[sift_pg_base::pg::pg_entry(entry = verify_row_entry, abi = "C")]
+pub(crate) unsafe fn verify_row(
     rows: *mut c_void,
     tid: *mut CItemPointerData,
     needs_document: bool,
     document: *mut *mut Varlena,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     // SAFETY: the caller's.
     let (rows, tid) = unsafe { (&mut *rows.cast::<VisibleRows<'_>>(), &mut *tid.cast::<ItemPointerData>()) };
-    let Some(version) = unwrap_or_raise(rows.fetch(item_key(*tid))) else {
-        return false;
+    let Some(version) = rows.fetch(item_key(*tid))? else {
+        return Ok(false);
     };
     *tid = item_pointer(version);
     if !needs_document {
-        return true;
+        return Ok(true);
     }
-    let found = unwrap_or_raise(rows.fetched_document());
+    let found = rows.fetched_document()?;
     // SAFETY: the caller's.
     unsafe { *document = found.map_or(core::ptr::null_mut(), Document::as_ptr) };
-    found.is_some()
+    Ok(found.is_some())
 }

@@ -1,7 +1,7 @@
 use sift_host::SiftError;
 use sift_page::ByteSink;
 
-use super::segment::largest_part;
+use super::segment::WriteLimits;
 use super::workspace::{Spool, Workspace, read_all};
 use crate::dict::block::DecodedTermMeta;
 use crate::dict::driver::{DictWriteHost, DictWriterState};
@@ -16,6 +16,7 @@ const TREE_CHUNK: usize = 4096;
 #[derive(Debug)]
 pub(super) struct Dictionary<S> {
     state: DictWriterState,
+    dict_max: u64,
     block_bytes: u32,
     parts: Parts<S>,
 }
@@ -63,19 +64,21 @@ impl<S: Spool> Dictionary<S> {
         format: u8,
         start: u64,
         memory: usize,
+        limits: WriteLimits,
         work: &W,
     ) -> Result<Self, SiftError> {
         let large = format >= SIFT_SEGFMT_F21;
         let tree = if large { Some(Tree { builder: FstBuilder::new(), bytes: work.spool(memory / 8)? }) } else { None };
         Ok(Self {
-            block_bytes: work.dict_block_bytes(),
             state: DictWriterState::new(format >= SIFT_SEGFMT_PACKED, format >= SIFT_SEGFMT_POSBLK, large, start),
+            dict_max: limits.dict_max,
+            block_bytes: limits.dict_block_bytes,
             parts: Parts { blocks: work.spool(memory / 4 * 3)?, index: work.spool(memory / 8)?, tree },
         })
     }
 
     pub(super) fn add(&mut self, term: &[u8], meta: &DecodedTermMeta, positions: &[u8]) -> Result<(), SiftError> {
-        self.state.add(&mut self.parts, term, meta, positions, largest_part(self.state.fmt64), self.block_bytes)
+        self.state.add(&mut self.parts, term, meta, positions, self.dict_max, self.block_bytes)
     }
 
     /// Returns how many terms have postings outside the dictionary.

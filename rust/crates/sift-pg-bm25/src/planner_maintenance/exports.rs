@@ -42,8 +42,9 @@ unsafe extern "C" fn bm25_stamp_failure(flags: *mut u32, total: *mut u32) {
     unsafe { (*flags, *total) = sift_bm25::planner_rules::step_stamp_failure_meta(*flags, *total) }
 }
 #[unsafe(no_mangle)]
-unsafe extern "C" fn bm25_flush_stages() {
-    unsafe { call_void(None, wbuf::flush_all_stages) }
+#[sift_pg_base::pg::pg_entry(entry = bm25_flush_stages_entry)]
+unsafe fn bm25_flush_stages() -> Result<(), sift_host::SiftError> {
+    (wbuf::flush_all_stages)()
 }
 #[cfg(not(feature = "host-embed"))]
 #[unsafe(no_mangle)]

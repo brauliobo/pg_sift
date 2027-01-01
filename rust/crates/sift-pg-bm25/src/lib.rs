@@ -18,6 +18,7 @@ pub mod entry;
 pub mod eval_direct;
 pub mod rank;
 pub mod rank_direct;
+mod record;
 pub use abi::*;
 pub use bitmap_abi::*;
 pub use terms::SiftTermFreq;

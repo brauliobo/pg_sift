@@ -8,6 +8,7 @@ use crate::fielddl_api::sift_seg_field_avgdl_ref;
 use crate::host::pg_alloc_res;
 use crate::host::{alloc_cur_pair, alloc_typed, mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_pfree};
 use crate::livebounds_api::seg_post_open_local;
+use crate::phrase_api::CPosCtx;
 use crate::phrase_api::{doc_pass, phrases_hold, posctx_create, posctx_group};
 use crate::posting_api::{
     CSiftPostingCursor, sift_post_blob_cached, sift_post_blob_range, sift_post_cursor, sift_post_open,
@@ -25,10 +26,10 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::bm25::simd::SiftGrp;
 #[inline]
-pub(crate) unsafe fn eval_state_query(st: *mut CSiftIndexState, q: *const c_char, len: c_int) -> *mut CSiftQuery {
+pub(crate) unsafe fn eval_state_query(st: &CSiftIndexState, q: *const c_char, len: c_int) -> *mut CSiftQuery {
     unsafe {
         let parsed = sift_query_parse(q, len);
-        sift_query_analyze(parsed, (&*st).analyzer.cast()).cast()
+        sift_query_analyze(parsed, (st).analyzer.cast()).cast()
     }
 }
 pub(crate) unsafe fn eval_state_query_any(
@@ -95,7 +96,7 @@ pub(crate) unsafe fn eval_post_open_blob_or_seg(
 ) -> *mut c_void {
     unsafe {
         let pc = if !blob.is_null() {
-            sift_post_open_blob(info, blob, cx)
+            sift_post_open_blob(&*info, blob, cx)
         } else {
             sift_post_open(&raw mut (&mut *seg).sr, info, crate::host::context_ptr(cx))
         };
@@ -110,9 +111,9 @@ pub(crate) unsafe fn eval_post_bounds_span(
     unsafe {
         let tcxt = mcxt_create(pg_mcxt_current().as_ref(), c"sift conj sb", false)?;
         let pc = if !blob.is_null() {
-            sift_post_open_blob(info, blob, tcxt.as_ref())
+            sift_post_open_blob(&*info, blob, tcxt.as_ref())
         } else {
-            seg_post_open_local(seg, info, tcxt.as_ref())
+            seg_post_open_local(&mut *seg, &*info, tcxt.as_ref())
         };
         let mut ngb = 0;
         let gb = sift_post_bounds(pc, &mut ngb);
@@ -121,7 +122,7 @@ pub(crate) unsafe fn eval_post_bounds_span(
             bounds => (bounds[0].gid, bounds[bounds.len() - 1].gid),
         });
         pg_mcxt_delete(tcxt);
-        seg_sr_release(&raw mut (&mut *seg).sr);
+        seg_sr_release(&mut (&mut *seg).sr);
         Ok(span)
     }
 }
@@ -132,14 +133,14 @@ pub(crate) unsafe fn eval_post_blob_range_uncached(
     off: *mut u64,
     len: *mut u64,
 ) -> bool {
-    unsafe { sift_post_blob_range(info, off, len) && !sift_post_blob_cached(&raw const (&*seg).sr, info) }
+    unsafe { sift_post_blob_range(&*info, off, len) && !sift_post_blob_cached(&raw const (&*seg).sr, &*info) }
 }
 #[inline]
-pub(crate) unsafe fn eval_seg_field_avgdl_ref(seg: *mut CSiftSegment, field: c_int) -> f32 {
+pub(crate) unsafe fn eval_seg_field_avgdl_ref(seg: &mut CSiftSegment, field: c_int) -> f32 {
     unsafe { sift_seg_field_avgdl_ref(seg, field) }
 }
 #[inline]
-pub(crate) unsafe fn eval_leaf_ub_weight(p: *const CSiftPlan, l: *const CEvalLeaf, s: c_int, w: f32) -> f32 {
+pub(crate) unsafe fn eval_leaf_ub_weight(p: &CSiftPlan, l: &CEvalLeaf, s: c_int, w: f32) -> f32 {
     unsafe { sift_leaf_ub_weight(p, l, s, w) }
 }
 unsafe fn finish_op_cursor(
@@ -213,7 +214,7 @@ pub(crate) unsafe fn eval_posctx_bind_leaf(
 }
 #[inline]
 pub(crate) unsafe fn eval_phrases_hold(pos: *mut c_void, s: c_int, page: c_int, off: c_int) -> bool {
-    unsafe { phrases_hold(pos.cast(), s, page, off) }
+    unsafe { phrases_hold(&mut *pos.cast::<CPosCtx>(), s, page, off) }
 }
 #[inline]
 pub(crate) unsafe fn eval_cur_seek_eq(c: *mut c_void, gid: u32) -> *const SiftGrp {
@@ -221,5 +222,5 @@ pub(crate) unsafe fn eval_cur_seek_eq(c: *mut c_void, gid: u32) -> *const SiftGr
 }
 #[inline]
 pub(crate) unsafe fn eval_doc_pass(plan: *mut CSiftPlan, doc: *mut c_void) -> bool {
-    unsafe { doc_pass(plan, doc.cast(), ptr::null_mut()) }
+    unsafe { doc_pass(&*plan, doc.cast(), ptr::null_mut()) }
 }

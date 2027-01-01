@@ -31,7 +31,7 @@ pub(crate) unsafe fn live2_rs(seg: &mut CSiftSegment) -> Result<*mut CLive2, Sif
         let l = seg_live_of(seg);
         let raw = alloc_typed::<CLive2>(seg.mcxt.as_ref(), 1, true, false)?;
         let l2 = &mut *raw;
-        seg_live2_header(&raw const l, &raw mut l2.h)?;
+        l2.h = seg_live2_header(&l)?;
         let nfields = crate::segment::seg_nfields_rs(seg)?;
         let has_fl = (seg.fmt >= SIFT_SEGFMT_FIELDLIVE && seg.fmt < SIFT_SEGFMT_F21)
             || (seg.fmt >= SIFT_SEGFMT_F21 && nfields > 0);
@@ -65,8 +65,8 @@ pub(crate) unsafe fn live2_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result<*c
             if sb < sb_lo || sb > sb_hi {
                 return Ok(ptr::null());
             }
-            let mut len = 0u64;
-            l2.rstart = seg_live2_region(&raw const l, &raw const l2.h, sb - sb_lo, &raw mut len)?;
+            let (rstart, len) = seg_live2_region(&l, &l2.h, sb - sb_lo)?;
+            l2.rstart = rstart;
             if len == 0 {
                 return Ok(ptr::null());
             }
@@ -77,7 +77,7 @@ pub(crate) unsafe fn live2_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result<*c
             }
             let need = (len as usize) + 24;
             host_ensure_aligned_buf(seg.mcxt.as_ref(), &mut l2.rbuf, &mut l2.rcap, need, 4096, SIFT_SIMD_ALIGN)?;
-            seg_live_copy(&raw const l, l2.rstart, len as usize, l2.rbuf.add(24))?;
+            seg_live_copy(&l, l2.rstart, opt_slice_mut(l2.rbuf.add(24), len as usize))?;
             let r = &*l2.rbuf.add(24).cast::<CSiftLive2RegionData>();
             let mut pc_pages = 0u32;
             for w in &r.pages {
@@ -183,7 +183,7 @@ unsafe fn live_sb_bits(seg: &mut CSiftSegment, dm: &mut CDocMap, dc: &CSiftDocCh
                 1024,
                 SIFT_SIMD_ALIGN,
             )?;
-            seg_live_copy(&raw const l, first, len, dm.live_bits)?;
+            seg_live_copy(&l, first, opt_slice_mut(dm.live_bits, len))?;
             sift_pg_base::guard::opt_slice_mut(dm.live_bits.add(len), pad).fill(0);
             dm.live_sb = dc.sb;
             dm.live_ok = true;
@@ -363,7 +363,7 @@ pub(crate) unsafe fn seg_term_stats_rs(seg: &mut CSiftSegment, info: &mut SiftTe
         if info.slot >= 0 {
             let l = seg_live_of(seg);
             let kh = (*live2_rs(seg)?).h;
-            let dead = seg_live2_dead(&raw const l, &raw const kh, info.slot as u32)?;
+            let dead = seg_live2_dead(&l, &kh, info.slot as u32)?;
             info.ldf -= info.df.min(dead);
             if kh.tbl_ndead < kh.ndead && info.ldf > 0 {
                 let ndocs = (*seg.hdr).ndocs;

@@ -122,7 +122,7 @@ unsafe extern "C" fn gr_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
 unsafe extern "C" fn ls_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
     unsafe {
         let mut err = ptr::null();
-        let g = sift_rs_ls_seek(c, target, &mut err);
+        let g = sift_rs_ls_seek(&mut *c, target, &mut err);
         corrupt_if_err(err);
         g
     }
@@ -176,7 +176,7 @@ pub(crate) unsafe fn sift_cur_gids(c: *mut SiftCur, out: *mut u32) -> u32 {
         ng
     }
 }
-pub(crate) unsafe fn sift_cur_gid_span(c: *const SiftCur, lo: &mut u32, hi: &mut u32) {
+pub(crate) unsafe fn sift_cur_gid_span(c: &SiftCur, lo: &mut u32, hi: &mut u32) {
     let mut err = ptr::null();
     unsafe {
         sift_rs_cur_gid_span(c, lo, hi, &mut err);
@@ -188,7 +188,7 @@ pub unsafe extern "C" fn sift_cur_tids(c: *mut SiftCur, t: *const u64, n: u32, b
     unsafe { sift_rs_cur_tids_init(c, t, n, buf, Some(ls_seek)) };
 }
 pub(crate) unsafe fn sift_cur_window(
-    c: *mut SiftCur,
+    c: &mut SiftCur,
     ng: u32,
     total: u32,
     plen: u64,
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn sift_cur_and(c: *mut SiftCur, kid: *mut *mut SiftCur, k
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cur_or(c: *mut SiftCur, kid: *mut *mut SiftCur, k: c_int, buf: *mut u8) {
-    unsafe { sift_rs_cur_init_or(&CUR_HOST_OPS, c, kid, k, buf) };
+    unsafe { sift_rs_cur_init_or(&CUR_HOST_OPS, &mut *c, kid, k, buf) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cur_or_heap(c: *mut SiftCur, hp: *mut *mut SiftCur) {

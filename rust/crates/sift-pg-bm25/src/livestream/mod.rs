@@ -1,10 +1,12 @@
 use super::host::{pg_mcxt_delete, pg_pfree};
 use super::seg_abi::{
-    CDocCache, CDocIndex, CDocMap, CDocSet, CLive2, CSBDocs, CSiftDocChunk, CSiftDocSBRef, CSiftSegSink, CSiftSegment,
+    CDocCache, CDocIndex, CDocMap, CDocSet, CLive2, CSBDocs, CSiftDocChunk, CSiftDocSBRef, CSiftSegment,
     SIFT_DOCDIR_RANKS, SIFT_DOCDIR_WINDOW, SIFT_MAX_FIELDS, SIFT_SB_PAGES,
 };
 use crate::SiftTermInfo;
-use core::ffi::{c_int, c_void};
+use crate::pos_api::CSiftPosReader;
+use crate::posting_api::CSiftPostingCursor;
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -13,13 +15,12 @@ use sift_pg_core::bm25::simd::SiftGrp;
 mod cursor;
 mod doccache;
 mod stream;
+pub(crate) use cursor::open_cursor;
+pub use cursor::sift_rs_r3_seg_live_stats;
 use cursor::term_close;
-pub use cursor::{
-    sift_rs_r3_seg_cursor, sift_rs_r3_seg_cursor_doc, sift_rs_r3_seg_cursor_posting, sift_rs_r3_seg_cursor_term,
-    sift_rs_r3_seg_live_stats,
-};
 pub use doccache::{sift_rs_r3_doccache_init, sift_rs_r3_sbdocs_get, sift_rs_r3_sbdocs_raw};
-pub use stream::{sift_rs_r3_seg_readers, sift_rs_r3_seg_stream};
+pub(crate) use stream::open_pool;
+pub(crate) use stream::{SegmentSink, stream_segment};
 pub(super) const DOCSET_MAX_RESERVE: usize = 16 << 20;
 pub(super) const STREAM_POSTINGS: u32 = crate::consts::SIFT_GRP_MAXTIDS as u32;
 pub(super) const STREAM_POS_KEEP: usize = 128 * 1024;
@@ -57,12 +58,9 @@ pub struct CSiftSegReaders {
 #[derive(Debug)]
 pub(super) struct CStream {
     pub(super) seg: *mut CSiftSegment,
-    pub(super) sink: *const CSiftSegSink,
-    pub(super) arg: *mut c_void,
     pub(super) dc: CDocCache,
     pub(super) w: *mut CStreamWork,
     pub(super) dirty: bool,
-    pub(super) streaming: bool,
     pub(super) field: c_int,
     pub(super) nf: c_int,
     pub(super) legacy: *mut u16,
@@ -87,8 +85,8 @@ pub struct CSiftSegCursor {
     pub(super) fdl: [u16; SIFT_MAX_FIELDS],
     pub(super) dit: *mut crate::dict::DictIter,
     pub(super) found: SiftTermInfo,
-    pub(super) pc: *mut c_void,
-    pub(super) pr: *mut c_void,
+    pub(super) pc: *mut CSiftPostingCursor,
+    pub(super) pr: *mut CSiftPosReader,
     pub(super) g: *const SiftGrp,
     pub(super) w: c_int,
     pub(super) rank: u32,

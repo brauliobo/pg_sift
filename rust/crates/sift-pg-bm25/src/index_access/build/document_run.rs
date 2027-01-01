@@ -1,6 +1,5 @@
 use crate::analyze_doc::unique_term;
 use crate::consts::SIFT_MAX_TF;
-use crate::guard::copy_opt;
 use crate::index_access::build::text::BuildText;
 use crate::index_access::build::{BuildCtx, PageDoc, source::analyze_source};
 use crate::index_access::byte_sort::{ByteSort, Reads, SortedBytes};
@@ -13,8 +12,8 @@ use crate::index_access::temp_file::SearchTempFile;
 use crate::index_access::{check_interrupts, pack_tid};
 use crate::runs::entry::{run_new_home, runs_run_note_term};
 use crate::runs::{
-    CRunIO, CSiftRun, io_put_attrs_rs, io_put_rs, io_varint_rs, sift_rs_r3_io_init_write, sift_rs_r3_run_finish,
-    sift_rs_r3_run_sample,
+    CRunIO, CSiftRun, io_put_attrs_rs, io_put_rs, io_varint_rs, run_sample_rs, sift_rs_r3_io_init_write,
+    sift_rs_r3_run_finish,
 };
 use core::ffi::c_int;
 use sift_abi::varint::write_varint;
@@ -249,33 +248,32 @@ impl DocumentRun {
     fn begin(bs: &BuildCtx<'_>, doc: &PageDoc, length: u32, field_lengths: &[u16]) -> Result<Self, SiftError> {
         let fields = field_lengths.len();
         // SAFETY: the build owns the home of its runs, and a run lives in the context of the build.
-        let run = guard(|| unsafe { run_new_home(bs.cxt.as_ref(), bs.home.cast(), fields as c_int) })?;
+        let run = guard(|| unsafe { run_new_home(bs.cxt.as_ref(), &mut *bs.home.cast(), fields as c_int) })?;
         let mut writer = Self { io: CRunIO::new_zeroed(), run, key: pack_tid(doc.blk, doc.off_num) };
         let io = &mut writer.io;
-        let run_lengths: Vec<u64> = field_lengths.iter().map(|&length| length.into()).collect();
-        // SAFETY: the run is new, and it has room for the length of each field after it.
+        // SAFETY: the build owns the new run.
         unsafe {
-            sift_rs_r3_io_init_write(io, run, bs.budget)?;
+            sift_rs_r3_io_init_write(io, &mut *run, bs.budget)?;
             (*run).ndocs = 1;
             (*run).sum_dl = u64::from(length);
-            copy_opt(run_lengths.as_ptr(), run.add(1).cast(), fields);
+            for (sum, &length) in (*run).sum_fdl.iter_mut().zip(field_lengths) {
+                *sum = u64::from(length);
+            }
         }
         for value in [1, u64::from(bs.positions), fields as u64, u64::from(bs.attr_layout), writer.key, length.into()] {
             io_varint_rs(io, value)?;
         }
-        for length in run_lengths {
-            io_varint_rs(io, length)?;
+        for &length in field_lengths {
+            io_varint_rs(io, u64::from(length))?;
         }
         if bs.attr_layout != 0 {
-            // SAFETY: the document has a value for every column that a layout can name.
-            unsafe { io_put_attrs_rs(io, bs.attr_layout, doc.attrs.as_ptr(), doc.nulls) }?;
+            io_put_attrs_rs(io, bs.attr_layout, &doc.attrs, doc.nulls)?;
         }
         Ok(writer)
     }
 
     fn put(&mut self, bytes: &[u8]) -> Result<(), SiftError> {
-        // SAFETY: the bytes are borrowed for the call.
-        unsafe { io_put_rs(&mut self.io, bytes.as_ptr(), bytes.len()) }
+        io_put_rs(&mut self.io, bytes)
     }
 
     fn write_term(
@@ -289,8 +287,7 @@ impl DocumentRun {
         let Term { count, first, positioned, position_bytes, .. } = *term;
         let (head_bytes, position_head) =
             encode_doc_term_prefix(term.name(), count, first, positioned, self.key, length, max_count, &mut head);
-        // SAFETY: the name is borrowed for the call.
-        unsafe { sift_rs_r3_run_sample(&raw mut self.io, term.name.as_ptr(), term.len as c_int) }?;
+        run_sample_rs(&mut self.io, term.name())?;
         self.put(&head[..head_bytes])?;
         if let Some(file) = positions.filter(|_| position_bytes > 0) {
             let mut block = [0; POSITION_BLOCK];
@@ -303,13 +300,13 @@ impl DocumentRun {
             file.seek(0)?;
         }
         // SAFETY: this writer owns the run until `finish`.
-        unsafe { runs_run_note_term(self.run, term.len as c_int, 1, (position_head + position_bytes) as u64) };
+        unsafe { runs_run_note_term(&mut *self.run, term.len as c_int, 1, (position_head + position_bytes) as u64) };
         Ok(())
     }
 
     fn finish(mut self) -> Result<*mut CSiftRun, SiftError> {
         // SAFETY: as above.
-        unsafe { sift_rs_r3_run_finish(self.run, &raw mut self.io) }?;
+        unsafe { sift_rs_r3_run_finish(&mut *self.run, &mut self.io) }?;
         Ok(self.run)
     }
 }

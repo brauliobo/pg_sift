@@ -7,11 +7,13 @@ use crate::eval_abi::{CSiftIndexState, CWbufTermEnt};
 use crate::host::alloc_typed;
 use crate::host::unwrap_or_raise;
 use crate::posting_tf_api::sift_post_rewind;
-use crate::seg_abi::{CItemPointerData, SIFT_MAX_TERM_BYTES};
+use crate::seg_abi::{CItemPointerData, SIFT_MAX_TERM_BYTES, SIFT_PAGEMASK_WORDS};
 use crate::{SiftCur, SiftSegEntry};
 use core::ffi::{c_int, c_void};
+use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::abi::engine::CSiftVis;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 use std::collections::HashMap;
@@ -29,11 +31,18 @@ pub(crate) struct RsWbufMtab {
 unsafe extern "C" fn drop_wbuf_mtab(p: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsWbufMtab>()) };
 }
-pub(crate) unsafe fn eval_mtab_count(mtab: *mut RsWbufMtab) -> c_int {
-    if mtab.is_null() {
-        return 0;
+impl RsWbufMtab {
+    pub(crate) fn len(&self) -> usize {
+        self.map.len()
     }
-    unsafe { (*mtab).map.len() as c_int }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+
+    pub(crate) fn entries(&self) -> impl Iterator<Item = &CWbufTermEnt> {
+        self.map.values().map(AsRef::as_ref)
+    }
 }
 pub(crate) unsafe fn eval_mtab_inc(
     mtab_slot: *mut *mut RsWbufMtab,
@@ -58,23 +67,6 @@ pub(crate) unsafe fn eval_mtab_inc(
             ent.df += delta;
         }
         &raw mut **ent
-    }
-}
-pub(crate) unsafe fn eval_mtab_dump(mtab: *mut RsWbufMtab, out: *mut CWbufTermEnt, cap: c_int) -> c_int {
-    unsafe {
-        if mtab.is_null() || cap <= 0 {
-            return 0;
-        }
-        let tab = &*mtab.cast::<RsWbufMtab>();
-        let (mut n, lim) = (0usize, cap as usize);
-        for ent in tab.map.values() {
-            if n >= lim {
-                break;
-            }
-            *out.add(n) = **ent;
-            n += 1;
-        }
-        n as c_int
     }
 }
 /* ---- Eval knobs, dir, state open, prefetch, list, vis, callbacks ---- */
@@ -168,21 +160,23 @@ pub(crate) unsafe fn eval_dir_read(index: &HostRel) -> Result<*mut c_void, SiftE
         })
     }
 }
+/// The k1 and b of the index of a directory.
+///
+/// # Safety
+/// `dir` must be a live directory snapshot.
 #[inline]
-pub(crate) unsafe fn eval_dir_k1_b(dir: *const c_void, k1: *mut f32, b: *mut f32) {
+pub(crate) unsafe fn eval_dir_k1_b(dir: *const c_void) -> (f32, f32) {
+    // SAFETY: the caller upholds the contract.
     let c = unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Directory; i0: 0, p0: dir.cast_mut()).try_run()) };
-    unsafe {
-        *k1 = c.f0 as f32;
-        *b = c.f1 as f32;
-    }
+    (c.f0 as f32, c.f1 as f32)
 }
+/// # Safety
+/// `index` must be an open index.
 #[inline]
-pub(crate) unsafe fn eval_index_k1_b(index: &HostRel, k1: *mut f32, b: *mut f32) {
+pub(crate) unsafe fn eval_index_k1_b(index: &HostRel) -> (f32, f32) {
+    // SAFETY: the caller upholds the contract.
     let c = unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Directory; i0: 2, p0: index.as_ptr()).try_run()) };
-    unsafe {
-        *k1 = c.f0 as f32;
-        *b = c.f1 as f32;
-    }
+    (c.f0 as f32, c.f1 as f32)
 }
 #[inline]
 pub(crate) unsafe fn eval_query_leaves_err(max_leaves: c_int) -> Result<(), SiftError> {
@@ -272,31 +266,13 @@ pub(crate) unsafe fn eval_call_next_range(
 ) -> Result<bool, SiftError> {
     unsafe { host_try(|| cb(arg, lo, hi)) }
 }
-#[inline]
-pub(crate) unsafe fn eval_vis_sb_mask(vis: *mut c_void, sb: u32, allvis: *mut u64) -> Result<(), SiftError> {
-    unsafe {
-        host_try(|| {
-            #[cfg(feature = "host-pg")]
-            crate::bm25::sift_vis_sb_mask(vis.cast(), sb, allvis);
-            #[cfg(not(feature = "host-pg"))]
-            embed_vis_sb_mask(vis, sb, allvis);
-        })
-    }
-}
-#[inline]
-pub(crate) unsafe fn eval_vis_filter_page(vis: *mut c_void, blk: u32, offmask: *mut u64) -> Result<c_int, SiftError> {
-    unsafe {
-        host_try(|| {
-            #[cfg(feature = "host-pg")]
-            {
-                crate::bm25::sift_vis_filter_page(vis.cast(), blk, offmask)
-            }
-            #[cfg(not(feature = "host-pg"))]
-            {
-                embed_vis_filter_page(vis, blk, offmask)
-            }
-        })
-    }
+crate::dispatch::bm25_dual_try! {
+    safe eval_vis_sb_mask(vis: &mut CSiftVis, sb: u32, allvis: &mut [u64; SIFT_PAGEMASK_WORDS]) -> ()
+        => pg: crate::bm25::sift_vis_sb_mask(vis, sb, allvis.as_mut_ptr());
+           embed: embed_vis_sb_mask(core::ptr::from_mut(vis).cast(), sb, allvis.as_mut_ptr());
+    safe eval_vis_filter_page(vis: &mut CSiftVis, blk: u32, offmask: &mut [u64; SIFT_OFFMASK_WORDS]) -> c_int
+        => pg: crate::bm25::sift_vis_filter_page(vis, blk, offmask.as_mut_ptr());
+           embed: embed_vis_filter_page(core::ptr::from_mut(vis).cast(), blk, offmask.as_mut_ptr());
 }
 #[inline]
 pub(crate) unsafe fn eval_call_verify(
@@ -373,17 +349,14 @@ pub(crate) unsafe fn rank_cur_reset_ops(ops_list: *mut sift_abi::PgList) {
     }
 }
 #[inline]
-pub(crate) unsafe fn rank_bridge_intersect_pages(
-    bsb: *const crate::eval_abi::CSiftTidBridgeSB,
-    fs_pages: *const u64,
-    out: *mut u64,
+pub(crate) fn rank_bridge_intersect_pages(
+    bsb: &crate::eval_abi::CSiftTidBridgeSB,
+    fs_pages: &[u64; SIFT_PAGEMASK_WORDS],
+    out: &mut [u64; SIFT_PAGEMASK_WORDS],
 ) -> bool {
-    unsafe {
-        unwrap_or_raise(
-            pg_leaf!(crate::dispatch::Bm25Query; i0: 3, p0: bsb.cast_mut(), p1: fs_pages.cast_mut(), p2: out).try_run(),
-        )
-    }
-    .b0
+    let (bsb, fs, out) = (core::ptr::from_ref(bsb).cast_mut(), fs_pages.as_ptr().cast_mut(), out.as_mut_ptr());
+    // SAFETY: the host reads one bridge and one page mask and writes one page mask.
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Query; i0: 3, p0: bsb, p1: fs, p2: out).try_run()) }.b0
 }
 #[inline]
 pub(crate) unsafe fn rank_hitspill_begin(

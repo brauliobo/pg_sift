@@ -191,7 +191,7 @@ unsafe fn count_group_grouped(
             let mut excl = false;
             host_result!(sift_rs_r3_seg_attr_excludes(seg, g.gid, plan.attrs, plan.nattrs, &raw mut excl))?;
             if excl {
-                seg_sr_release(&raw mut (&mut *seg).sr);
+                seg_sr_release(&mut (&mut *seg).sr);
                 return Ok(0);
             }
         }
@@ -282,7 +282,7 @@ unsafe fn count_group_grouped(
                 m &= m - 1;
             }
         }
-        seg_sr_release(&raw mut (&mut *seg).sr);
+        seg_sr_release(&mut (&mut *seg).sr);
         Ok(total)
     }
 }
@@ -462,7 +462,7 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                                 let all_in = gcols.iter().all(|&c| c < seg_ncols);
                                 let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
                                 if !all_in || !seg_docs_rs(&mut *seg, sb, &mut dc)? {
-                                    seg_sr_release(&raw mut (&mut *seg).sr);
+                                    seg_sr_release(&mut (&mut *seg).sr);
                                     continue;
                                 }
                                 let mut live = [0u64; SIFT_OFFMASK_WORDS];
@@ -491,7 +491,7 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                                         gc_ref,
                                     )?;
                                 }
-                                seg_sr_release(&raw mut (&mut *seg).sr);
+                                seg_sr_release(&mut (&mut *seg).sr);
                             }
                             for (k, &word) in sure.iter().enumerate() {
                                 let mut bits = word;

@@ -2,9 +2,6 @@ use super::{active_kernels, swar_pc64};
 use core::ffi::c_int;
 use core::ptr;
 use sift_bm25::posting::phrase::pos_next_record;
-use sift_bm25::posting::posblk_stream::{
-    PosStreamBits, PosblkStreamPlan, posblk_stream_put_gap, posblk_stream_write_preamble,
-};
 pub unsafe fn sift_rs_pos_next(p: *const u8, end: *const u8, n_out: &mut u32, last_out: &mut u32) -> *const u8 {
     unsafe {
         if p.is_null() || end.is_null() || p >= end {
@@ -58,53 +55,5 @@ pub unsafe fn sift_rs_posctx_rank(
         let full_bytes = pop(m, off_u >> 3) as u32;
         let rem_bits = swar_pc64(u64::from(*m.add(off_u >> 3) & ((1u8 << (off_u & 7)) - 1)));
         base + *wrank_io + full_bytes + rem_bits
-    }
-}
-pub fn sift_rs_posblk_bits_new() -> *mut PosStreamBits {
-    Box::into_raw(Box::new(PosStreamBits::with_capacity(8192)))
-}
-pub unsafe fn sift_rs_posblk_bits_free(w: *mut PosStreamBits) {
-    unsafe { sift_pg_base::guard::drop_raw_box(w) };
-}
-pub unsafe fn sift_rs_posblk_bits_preamble(
-    w: *mut PosStreamBits,
-    header: u8,
-    width: u32,
-    multi: u32,
-    kr: c_int,
-    first: &[u32],
-    count: &[u32],
-) {
-    if w.is_null() {
-        return;
-    }
-    let (wr, fs, cs) = unsafe { (&mut *w, first, count) };
-    let plan = PosblkStreamPlan { header, width, multi, kr: kr.max(0) as u32 };
-    posblk_stream_write_preamble(wr, plan, fs, cs);
-}
-pub unsafe fn sift_rs_posblk_bits_gap(w: *mut PosStreamBits, gap: u32, kr: c_int, upper: bool) -> usize {
-    if w.is_null() {
-        return 0;
-    }
-    let wr = unsafe { &mut *w };
-    posblk_stream_put_gap(wr, gap, kr.max(0) as u32, upper);
-    wr.buffered_len()
-}
-pub unsafe fn sift_rs_posblk_bits_take(
-    w: *mut PosStreamBits,
-    flush_pad: bool,
-    ptr_out: &mut *mut u8,
-    len_out: &mut usize,
-    cap_out: &mut usize,
-) {
-    unsafe {
-        if w.is_null() {
-            return;
-        }
-        let wr = &mut *w;
-        if flush_pad {
-            wr.flush_pad();
-        }
-        crate::guard::export_vec_parts(wr.take_bytes(), ptr_out, len_out, cap_out);
     }
 }

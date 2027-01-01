@@ -17,6 +17,40 @@ pub struct SiftTermInfo {
     pub slot: i32,
 }
 sift_pg_base::from_zeros!(SiftTermInfo);
+impl SiftTermInfo {
+    pub(crate) fn range_bytes(&self) -> [u8; size_of::<Self>()] {
+        let mut data = [0u8; size_of::<Self>()];
+        macro_rules! field {
+            ($name:ident) => {{
+                let start = core::mem::offset_of!(Self, $name);
+                let bytes = self.$name.to_ne_bytes();
+                data[start..start + bytes.len()].copy_from_slice(&bytes);
+            }};
+        }
+        field!(df);
+        field!(ldf);
+        field!(post_off);
+        field!(post_len);
+        field!(codec_len);
+        field!(nnib);
+        field!(pos_len);
+        let keys = core::mem::offset_of!(Self, inline_keys);
+        for (i, key) in self.inline_keys.iter().enumerate() {
+            data[keys + i * 8..keys + (i + 1) * 8].copy_from_slice(&key.to_ne_bytes());
+        }
+        let tf = core::mem::offset_of!(Self, inline_tf);
+        data[tf..tf + 2].copy_from_slice(&self.inline_tf);
+        field!(flags);
+        field!(max_bound);
+        field!(slot);
+        data
+    }
+    pub(crate) fn from_range_bytes(bytes: [u8; size_of::<Self>()]) -> Self {
+        // SAFETY: the range record contains native integers and a null position pointer.
+        unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast()) }
+    }
+}
+
 use core::ffi::{c_char, c_int};
 use core::ptr;
 pub use sift_bm25::bitmap_abi_types::{

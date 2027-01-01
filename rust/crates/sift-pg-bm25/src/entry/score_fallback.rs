@@ -77,10 +77,10 @@ fn call_doc_out<T: Default>(f: impl FnOnce(*mut T, &mut SiftErrBuf) -> SiftStatu
 }
 impl FbDocHost for DocAdapter<'_> {
     fn ntokens(&self) -> usize {
-        (unsafe { sift_doc_ntokens(self.doc.cast_const()) }).max(0) as usize
+        (unsafe { sift_doc_ntokens(self.doc.as_ref()) }).max(0) as usize
     }
     fn field_dl(&mut self, field: u8) -> usize {
-        (unsafe { sift_doc_field_dl(self.doc, c_int::from(field)) }).max(0) as usize
+        (unsafe { sift_doc_field_dl(self.doc.as_mut(), c_int::from(field)) }).max(0) as usize
     }
     fn term_tf(&mut self, term: &[u8]) -> i32 {
         unsafe { sift_rs_doc_term_tf(self.doc, term.as_ptr().cast::<c_char>(), term.len() as i32, self.max_term_bytes) }

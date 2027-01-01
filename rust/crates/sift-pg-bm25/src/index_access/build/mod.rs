@@ -3,6 +3,7 @@ pub(crate) mod io;
 pub(crate) mod progress;
 pub(crate) mod ranges;
 pub(crate) mod runs;
+pub(crate) use runs::WriteProgress;
 mod source;
 mod text;
 use crate::analyze::RsAnalyzer;
@@ -41,6 +42,7 @@ use crate::index_access::shared_build::BuildShare;
 use crate::index_access::sqlstate::INSUFFICIENT_RESOURCES;
 use crate::index_access::unique::UniqueBuilder;
 use crate::index_access::{pg_call, status_from_err, with_mcxt};
+use crate::runs::RunSpool;
 use crate::seg_abi::{CSiftScoreRef, SIFT_ATTR_MAXCOLS};
 use crate::{SiftAnalyzerConfig, SiftSegEntry};
 use core::ffi::{CStr, c_int, c_void};
@@ -85,7 +87,7 @@ pub(crate) struct BuildCtx<'a> {
     pub attr_types: [u32; SIFT_ATTR_MAXCOLS],
     pub attr_layout: u16,
     pub uniq: Option<UniqueBuilder<'a>>,
-    pub unique_keys: [*mut c_void; UNIQUE_PARTITIONS],
+    pub unique_keys: [Option<RunSpool>; UNIQUE_PARTITIONS],
     pub unique_partitions: usize,
     pub budget: usize,
     pub scan_budget: usize,
@@ -205,7 +207,7 @@ pub(crate) fn build_begin<'a>(
                 attr_types,
                 attr_layout,
                 uniq: None,
-                unique_keys: [ptr::null_mut(); UNIQUE_PARTITIONS],
+                unique_keys: [const { None }; UNIQUE_PARTITIONS],
                 unique_partitions: 0,
                 budget,
                 scan_budget,
@@ -422,10 +424,6 @@ pub(crate) fn build_scan(
         Ok(reltuples)
     }
 }
-unsafe fn adopt_run_cb(ctx: *mut c_void, run: *mut c_void) {
-    let bs = unsafe { &mut *(ctx.cast::<BuildCtx<'_>>()) };
-    bs.runs.push(run);
-}
 fn build_participant_minimum(index: &HostRel, unique: bool) -> Result<usize, SiftError> {
     unsafe {
         let mut types = [0u32; SIFT_ATTR_MAXCOLS];
@@ -569,12 +567,7 @@ fn ambuild_impl(heap: &HostRel, index: &HostRel, info: &sift_abi::PgIndexInfo) -
                 bs.free_inv()?;
                 shared.add_counts(heap_tuples, bs.indexed)?;
                 export_keys(&mut bs)?;
-                build_par_adopt_runs_rs(
-                    ldr,
-                    bs.cxt.cast::<sift_abi::HostMemCtx>().as_ref(),
-                    adopt_run_cb,
-                    (&raw mut bs).cast(),
-                )?;
+                build_par_adopt_runs_rs(ldr, <*mut sift_abi::HostMemCtx>::as_ref(bs.cxt), &mut bs.runs)?;
                 let sinfo = shared.info()?;
                 heap_tuples = sinfo.reltuples;
                 index_tuples = sinfo.indexed;
@@ -605,6 +598,8 @@ fn ambuild_impl(heap: &HostRel, index: &HostRel, info: &sift_abi::PgIndexInfo) -
             build_progress_end_rs(index, index_tuples as u64, bs.segs.len(), elapsed)?;
             Ok((heap_tuples, index_tuples))
         });
+        // The spools that an error left open live in the context.
+        drop(bs);
         bm25a_mcxt_delete(build_cxt);
         res
     }

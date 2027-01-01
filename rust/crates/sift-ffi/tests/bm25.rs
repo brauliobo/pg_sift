@@ -6,7 +6,6 @@ mod no_server;
 
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use core::slice;
 use sift_bm25::dict::fst::FstView;
 use sift_pg_base::abi::consts_shared::SIFT_BLKS_PER_SB;
 use sift_pg_base::zero::FromZeros;
@@ -25,9 +24,7 @@ use sift_pg_bm25::fst::{
     sift_rs_fst_builder_add, sift_rs_fst_builder_bytes, sift_rs_fst_builder_drop, sift_rs_fst_builder_new,
     sift_rs_fst_builder_seal, sift_rs_fst_builder_set_hash, sift_rs_fst_builder_take_chunk,
 };
-use sift_pg_bm25::posblk::{
-    sift_posblk_get, sift_posblk_open, sift_rs_posblk_encode, sift_rs_posblk_record_vec, sift_rs_vec_u8_free,
-};
+use sift_pg_bm25::posblk::{sift_posblk_get, sift_posblk_open, sift_rs_posblk_encode, sift_rs_posblk_record_vec};
 use sift_pg_bm25::query::{
     sift_rs_query_analyze, sift_rs_query_deparse, sift_rs_query_parse, sift_rs_query_parse_any, sift_rs_query_weigh,
 };
@@ -302,18 +299,13 @@ fn bm25_fst_streaming_build_lookup_and_scan() {
     let items: &[(&[u8], u64)] = &[(b"apple", 1), (b"apply", 2), (b"banana", 3), (b"cat", 4), (b"caterpillar", 5)];
     // SAFETY: valid FST builder pointer and static slices.
     unsafe {
-        sift_rs_fst_builder_set_hash(b, Some(const_hash));
+        sift_rs_fst_builder_set_hash(b.as_mut(), Some(const_hash));
         for &(t, v) in items {
             assert!(sift_rs_fst_builder_add(b, t.as_ptr().cast::<c_char>(), t.len() as i32, v).is_ok());
         }
-        assert!(sift_rs_fst_builder_bytes(b) > 24);
-        sift_rs_fst_builder_seal(b);
-        let mut ptr: *mut u8 = ptr::null_mut();
-        let mut len = 0usize;
-        let mut cap = 0usize;
-        sift_rs_fst_builder_take_chunk(b, &mut ptr, &mut len, &mut cap);
-        payload.extend_from_slice(slice::from_raw_parts(ptr, len));
-        sift_rs_vec_u8_free(ptr, len, cap);
+        assert!(sift_rs_fst_builder_bytes(b.as_ref()) > 24);
+        sift_rs_fst_builder_seal(b.as_mut());
+        payload.extend_from_slice(&sift_rs_fst_builder_take_chunk(&mut *b));
         sift_rs_fst_builder_drop(b);
     }
 
@@ -381,10 +373,12 @@ fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
 
         // SiftDoc open/recheck/term_tf/field_dl/leaf_tf
         let mut doc_ptr = ptr::null_mut();
-        assert!(sift_rs_doc_open(an, ok_doc.as_ptr().cast::<c_char>(), ok_doc.len() as i32, &mut doc_ptr).is_ok());
-        assert_eq!(sift_doc_ntokens(doc_ptr), 3);
-        assert_eq!(sift_doc_field_dl(doc_ptr, 1), 2);
-        assert_eq!(sift_doc_field_dl(doc_ptr, 2), 1);
+        assert!(
+            sift_rs_doc_open(an.as_ref(), ok_doc.as_ptr().cast::<c_char>(), ok_doc.len() as i32, &mut doc_ptr).is_ok()
+        );
+        assert_eq!(sift_doc_ntokens(doc_ptr.as_ref()), 3);
+        assert_eq!(sift_doc_field_dl(doc_ptr.as_mut(), 1), 2);
+        assert_eq!(sift_doc_field_dl(doc_ptr.as_mut(), 2), 1);
         assert_eq!(sift_rs_doc_term_tf(doc_ptr, c"fast".as_ptr(), 4, 255), 1);
         assert_eq!(sift_rs_doc_recheck(analyzed, doc_ptr, 255, &mut matched, &mut eb), SiftStatus::Ok);
         assert!(matched);
@@ -434,7 +428,7 @@ fn bm25_query_parse_analyze_weigh_deparse_and_doc_match() {
         };
         assert_eq!(sift_rs_query_leaf_match(&fz, c"serch".as_ptr(), 5, true, &mut matched, &mut eb), SiftStatus::Ok);
         assert!(matched);
-        assert!(sift_rs_query_leaf_dead_prefix(&fz, c"szzzzzz".as_ptr(), 7, true) > 0);
+        assert!(sift_rs_query_leaf_dead_prefix(Some(&fz), c"szzzzzz".as_ptr(), 7, true) > 0);
     }
 }
 
@@ -479,27 +473,12 @@ fn bm25_bmw128_live2_and_posblk_roundtrip() {
     for &ps in postings {
         raw.extend_from_slice(&encode_pos_record(ps));
     }
-    let mut enc_ptr: *mut u8 = ptr::null_mut();
-    let mut enc_len = 0usize;
-    let mut enc_cap = 0usize;
+    let enc = sift_rs_posblk_encode(&raw, postings.len() as u32).unwrap();
+    let enc_len = enc.len();
     // SAFETY: valid pointers.
     unsafe {
-        assert_eq!(
-            sift_rs_posblk_encode(
-                raw.as_ptr(),
-                raw.len(),
-                postings.len() as u32,
-                &mut enc_ptr,
-                &mut enc_len,
-                &mut enc_cap,
-                &mut eb
-            ),
-            SiftStatus::Ok
-        );
-        let mut padded = Vec::with_capacity(enc_len + 8);
-        padded.extend_from_slice(slice::from_raw_parts(enc_ptr, enc_len));
+        let mut padded = enc;
         padded.resize(enc_len + 8, 0);
-        sift_rs_vec_u8_free(enc_ptr, enc_len, enc_cap);
 
         let mut bk = core::mem::MaybeUninit::new(<SiftPosBlk as FromZeros>::new_zeroed()).assume_init();
         assert!(sift_posblk_open(&mut bk, padded.as_ptr(), enc_len as u32, postings.len() as u32));
@@ -510,12 +489,7 @@ fn bm25_bmw128_live2_and_posblk_roundtrip() {
             assert!(sift_posblk_get(&mut bk, i as u32, got.as_mut_ptr()));
             assert_eq!(got, exp);
 
-            let mut rp: *mut u8 = ptr::null_mut();
-            let mut rl = 0usize;
-            let mut rc = 0usize;
-            assert!(sift_rs_posblk_record_vec(&mut bk, i as u32, &mut rp, &mut rl, &mut rc));
-            rebuilt.extend_from_slice(slice::from_raw_parts(rp, rl));
-            sift_rs_vec_u8_free(rp, rl, rc);
+            rebuilt.extend_from_slice(&sift_rs_posblk_record_vec(&mut bk, i as u32).unwrap());
         }
         assert_eq!(rebuilt, raw);
     }

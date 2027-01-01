@@ -1,58 +1,46 @@
-use crate::dispatch::io::{pg_spool_close, spool_read, spool_rewind, spool_seek, spool_shared, spool_write};
-use sift_abi::handles::{SiftSpool, SiftSpoolArena};
+use crate::runs::RunSpool;
+use sift_abi::handles::SiftSpoolArena;
 use sift_abi::pg::BLCKSZ;
 use sift_bm25::write::{Spool, SpoolMark};
 use sift_host::SiftError;
 use sift_page::{ByteSink, ByteSource};
-use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{SpillFile, SpillPos};
 
 const WRITTEN_AT_ONCE: usize = 8 * BLCKSZ;
 
 #[derive(Debug)]
-enum Overflow<'a> {
+enum Overflow {
     Local(SpillFile),
-    Shared(PgRef<'a, SiftSpool>),
+    Shared(RunSpool),
 }
 
-impl<'a> Overflow<'a> {
-    fn open(arena: Option<&'a SiftSpoolArena>) -> Result<Self, SiftError> {
+impl Overflow {
+    fn open(arena: Option<&SiftSpoolArena>) -> Result<Self, SiftError> {
         let Some(arena) = arena else { return SpillFile::for_query().map(Self::Local) };
         // SAFETY: the segment merge owns this spool and finishes before the build detaches its arena.
-        unsafe {
-            let spool = spool_shared(arena.as_ptr().cast())?;
-            PgRef::from_raw(spool.cast()).map(Self::Shared).ok_or_else(|| SiftError::invariant("sift: no build spool"))
-        }
+        unsafe { RunSpool::in_arena(arena.into()).map(Self::Shared) }
     }
 
     fn write(&self, bytes: &[u8]) -> Result<(), SiftError> {
         match self {
             Self::Local(file) => file.write(bytes),
-            Self::Shared(spool) => unsafe { spool_write(spool.as_ptr().cast(), bytes.as_ptr().cast(), bytes.len()) },
-        }
-    }
-}
-impl Drop for Overflow<'_> {
-    fn drop(&mut self) {
-        if let Self::Shared(spool) = self {
-            unsafe { pg_spool_close(spool.as_ptr().cast()) };
+            Self::Shared(spool) => spool.write(bytes),
         }
     }
 }
 
 /// The leader can use the build arena for whole blocks beyond a spool's local budget.
-
 #[derive(Debug)]
-pub(crate) struct SegmentSpill<'a> {
+pub(crate) struct Spill<'a> {
     /// The bytes after those in the file.
     memory: Vec<u8>,
     limit: usize,
     arena: Option<&'a SiftSpoolArena>,
-    file: Option<Overflow<'a>>,
+    file: Option<Overflow>,
     stored: u64,
 }
 
-impl<'a> SegmentSpill<'a> {
+impl<'a> Spill<'a> {
     pub(super) fn new(memory: usize, arena: Option<&'a SiftSpoolArena>) -> Self {
         Self { memory: Vec::new(), limit: memory.max(WRITTEN_AT_ONCE), arena, file: None, stored: 0 }
     }
@@ -71,7 +59,7 @@ impl<'a> SegmentSpill<'a> {
     }
 }
 
-impl ByteSink for SegmentSpill<'_> {
+impl ByteSink for Spill<'_> {
     fn tell(&self) -> u64 {
         self.stored + self.memory.len() as u64
     }
@@ -82,7 +70,7 @@ impl ByteSink for SegmentSpill<'_> {
     }
 }
 
-impl Spool for SegmentSpill<'_> {
+impl Spool for Spill<'_> {
     type Reader<'s>
         = SpillReader<'s>
     where
@@ -94,9 +82,7 @@ impl Spool for SegmentSpill<'_> {
 
     fn reader(&self, from: SpoolMark) -> Result<SpillReader<'_>, SiftError> {
         if let Some(Overflow::Shared(spool)) = &self.file {
-            unsafe {
-                spool_rewind(spool.as_ptr().cast())?;
-            }
+            spool.rewind()?;
         }
         Ok(SpillReader { of: self, from: from.0, block: Vec::new(), held: None })
     }
@@ -108,7 +94,7 @@ impl Spool for SegmentSpill<'_> {
 
 #[derive(Debug)]
 pub(crate) struct SpillReader<'s> {
-    of: &'s SegmentSpill<'s>,
+    of: &'s Spill<'s>,
     from: u64,
     block: Vec<u8>,
     held: Option<u64>,
@@ -155,10 +141,10 @@ impl ByteSource for SpillReader<'_> {
         if let Some(file) = self.of.file.as_ref().filter(|_| !stored.is_empty()) {
             match file {
                 Overflow::Local(file) => self.read_file(file, at, stored)?,
-                Overflow::Shared(spool) => unsafe {
-                    spool_seek(spool.as_ptr().cast(), at)?;
-                    spool_read(spool.as_ptr().cast(), stored.as_mut_ptr().cast(), stored.len())?;
-                },
+                Overflow::Shared(spool) => {
+                    spool.seek(at)?;
+                    spool.read(stored)?;
+                }
             }
         }
         if !held.is_empty() {

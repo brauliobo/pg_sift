@@ -2,7 +2,6 @@ use crate::SiftSegEntry;
 use crate::consts::MAX_MERGE_FANIN;
 #[cfg(feature = "testing")]
 use crate::index_access::build::io::{UniqueGate, hold_at_unique_gate};
-use crate::index_access::build::runs::progress_segment_cb;
 use crate::index_access::build::{BuildCtx, build_unique_partition};
 use crate::index_access::host::build::Bm25aRunMeta;
 use crate::index_access::ranges_exec::{
@@ -13,7 +12,7 @@ use crate::index_access::safe_requests::{count_visit, test_setting};
 use crate::index_access::shared_build::{BuildShare, Wait};
 use crate::seg_abi::{SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDLIVE};
 use crate::writer::CSiftSegmentWriter;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::handles::DsmSegment;
@@ -86,7 +85,7 @@ pub(crate) fn ranges_worker_impl(
 pub(crate) fn ranges_stitch_impl(
     shared: &BuildShare,
     index: &HostRel,
-    writer: &mut CSiftSegmentWriter,
+    writer: &mut CSiftSegmentWriter<'_>,
     entry: &mut SiftSegEntry,
 ) -> Result<(), SiftError> {
     let (sinfo, rinfo) = (shared.info()?, shared.ranges()?);
@@ -187,26 +186,22 @@ pub(crate) fn ranges_write(
         if ncuts <= 0 {
             return Ok(false);
         }
-        sift_pg_base::guard::call_host(|__err| {
-            crate::index_access::ranges_exec::ranges_exec_write_rs(
-                shared,
-                bs.pcxt,
-                bs.index,
-                bs.wt,
-                bs.runs[first..].as_mut_ptr(),
-                nruns as i32,
-                spool,
-                bs.attr_layout != 0,
-                ncuts,
-                writers,
-                seg_gen,
-                &bs.sref,
-                progress_segment_cb,
-                core::ptr::from_mut(bs).cast::<c_void>(),
-                entry,
-                __err,
-            )
-        })?;
+        crate::index_access::ranges_exec::ranges_exec_write_rs(
+            shared,
+            bs.pcxt,
+            bs.index,
+            bs.wt,
+            bs.runs[first..].as_mut_ptr(),
+            nruns as i32,
+            spool,
+            bs.attr_layout != 0,
+            ncuts,
+            writers,
+            seg_gen,
+            &bs.sref,
+            bs.write_progress(),
+            entry,
+        )?;
         Ok(true)
     }
 }

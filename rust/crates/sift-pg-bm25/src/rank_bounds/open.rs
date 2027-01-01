@@ -3,6 +3,7 @@ use crate::eval_abi::{CIterCurs, CSegCurs, CSiftPlan, EN_AND, EN_LEAF, eval_leaf
 use crate::host::{alloc_typed, check_interrupts_err, mcxt_create, own_box_early};
 use crate::iter::{seg_cursor_rs, sift_rs_r3_seg_rank_cursor};
 use crate::parallel::CSiftPar;
+use crate::posting_api::CSiftPostingCursor;
 use crate::rank_abi::{
     BLK_SLOTS, CUnit, RankHandle, RankSeg, RankWork, Ranker, RkTerm, SIFT_POST_WINDOW, SIFT_RM_BATCH_BMW,
     SIFT_RM_CONJUNCTIVE, SIFT_RM_MAXSCORE_SB, Units, rank_has_live_bounds, rank_limit_batch_leaves,
@@ -98,7 +99,11 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
                     r.windowed = true;
                     rank_note_stream();
                 }
-                let top = if t.ngb > 0 { crate::posting_api::sift_post_max_bound(t.pc.cast()) } else { 0 };
+                let top = if t.ngb > 0 {
+                    crate::posting_api::sift_post_max_bound(&*t.pc.cast::<CSiftPostingCursor>())
+                } else {
+                    0
+                };
                 if !t.gb.is_null() && (t.ngb as u32) >= SIFT_POST_WINDOW as u32 {
                     let gbs = opt_slice(t.gb, t.ngb as usize);
                     let nwin = (t.ngb as u32).div_ceil(SIFT_POST_WINDOW as u32);
@@ -117,7 +122,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize) -> Result<(), SiftError> {
                         t.win_max = wmax;
                     }
                 }
-                t.ubw = eval_leaf_ub_weight(p, l, s as i32, t.w);
+                t.ubw = eval_leaf_ub_weight(&*p, &*l, s as i32, t.w);
                 t.tub = t.ubw * f32::from(top);
                 if t.tub > rs.lmax[i] {
                     rs.lmax[i] = t.tub;
@@ -290,7 +295,7 @@ pub(crate) unsafe fn rank_open_rs(r: &mut Ranker) -> Result<(), SiftError> {
         for (s, &seg) in segs.iter().enumerate() {
             check_interrupts_err()?;
             rank_open_seg(r, s)?;
-            seg_sr_release(&raw mut (&mut *seg).sr);
+            seg_sr_release(&mut (&mut *seg).sr);
         }
         r.mode = choose_mode_fast(r);
     }

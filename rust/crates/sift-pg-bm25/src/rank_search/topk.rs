@@ -1,3 +1,5 @@
+use crate::SiftCur;
+use crate::bitmap_api::cur_seek;
 use crate::eval_abi::{
     CSiftPageMatch, CSiftPlan, SIFT_TIDPROBE_NO, eval_phrases_hold, eval_tidbridge_probe_tid, sift_key_from_tid,
     sift_key_to_tid,
@@ -17,8 +19,7 @@ use crate::rank_abi::{
 use crate::rank_bounds::rank_make_units;
 use crate::rank_stream::{rank_seed_units_rs, unit_stream_batch_rs, unit_stream_open_range_rs};
 use crate::seg_abi::{
-    CSiftDocChunk, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_SB_PAGES, SIFT_SB_SHIFT, seg_cur_seek, seg_sr_release,
-    sift_key_block,
+    CSiftDocChunk, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_SB_PAGES, SIFT_SB_SHIFT, seg_sr_release, sift_key_block,
 };
 use crate::segment::{seg_docs_rs, sift_rs_r3_seg_attr_excludes};
 use core::ffi::c_int;
@@ -314,7 +315,7 @@ unsafe fn term_seek_rs(p: &CSiftPlan, rs: &mut RankSeg, ti: usize, gid: u32) {
             }
             t.gc = t.sc;
         }
-        let g = seg_cur_seek(crate::posting_api::sift_post_cursor(t.gc.cast()).cast(), gid);
+        let g = cur_seek(crate::posting_api::sift_post_cursor(t.gc.cast()), gid);
         t.g = g;
     }
 }
@@ -391,7 +392,11 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
                         }
                         r.kids_scratch.push(crate::posting_api::sift_post_cursor(t0.pc.cast()));
                     }
-                    rank_cur_set_or_kids(orc.cast(), r.kids_scratch.as_ptr(), r.kids_scratch.len() as i32);
+                    rank_cur_set_or_kids(
+                        &mut *orc.cast::<SiftCur>(),
+                        r.kids_scratch.as_ptr(),
+                        r.kids_scratch.len() as i32,
+                    );
                 }
             }
             rank_cur_reset_ops(r.seg[s].cs.ops);
@@ -485,7 +490,7 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
                 }
                 (*r.plan).stats.blocks_scored += 1;
                 let nsel = score_block_rs(r, s, g, fs, bsb, &dc, b, theta, live)?;
-                seg_sr_release(&raw mut (*seg).sr);
+                seg_sr_release(&mut (*seg).sr);
                 for j in 0..(nsel as usize) {
                     let slot = usize::from(r.wk.slot[j]);
                     let val = r.wk.vals[j];
@@ -499,7 +504,7 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
             }
             Ok(())
         })();
-        seg_sr_release(&raw mut (*seg).sr);
+        seg_sr_release(&mut (*seg).sr);
         res
     }
 }

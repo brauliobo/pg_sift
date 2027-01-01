@@ -74,7 +74,7 @@ pub(crate) unsafe fn bm25a_build_inv_create_try(
         guarded_call(|| {
             let inv = crate::inv_api::sift_inv_create(budget, cxt, positions);
             crate::inv_api::sift_inv_set_build_limit(inv, scan_budget, fill);
-            crate::inv_api::sift_inv_f21(inv, f21);
+            crate::inv_api::sift_inv_f21(&*inv, f21);
             crate::inv_api::sift_inv_attrs(inv, attr_layout);
             if nfields > 0 {
                 crate::inv_api::sift_inv_fields(inv, nfields);
@@ -85,7 +85,7 @@ pub(crate) unsafe fn bm25a_build_inv_create_try(
 }
 pub(crate) unsafe fn bm25a_build_inv_after(inv: *mut crate::inv_api::CSiftInvBuf, blk: u32, off: u16) -> bool {
     let tid: [u16; 3] = [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off];
-    unsafe { crate::inv_api::sift_inv_after(inv, tid.as_ptr().cast()) }
+    unsafe { crate::inv_api::sift_inv_after(&*inv, tid.as_ptr().cast()) }
 }
 pub(crate) unsafe fn bm25a_build_inv_spill_try(
     inv: *mut crate::inv_api::CSiftInvBuf,
@@ -153,8 +153,11 @@ pub(crate) unsafe fn bm25a_build_merge_to_run_try(
     out_run: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     guarded_call(|| unsafe {
-        *out_run = crate::runs::entry::sift_merge_to_run(runs.cast(), count, budget, home.cast()).cast()
-    })
+        let inputs = crate::guard::opt_slice(runs, count.max(0) as usize).iter().map(|&run| &mut *run.cast()).collect();
+        let merged = crate::runs::entry::sift_merge_to_run(inputs, budget, &mut *home.cast())?;
+        *out_run = core::ptr::from_mut(merged).cast();
+        Ok(())
+    })?
 }
 pub(crate) unsafe fn bm25a_build_shrink_runs_try(
     runs: *mut *mut c_void,
@@ -163,7 +166,16 @@ pub(crate) unsafe fn bm25a_build_shrink_runs_try(
     budget: usize,
     home: *mut c_void,
 ) -> Result<c_int, SiftError> {
-    guarded_call(|| unsafe { crate::runs::entry::sift_shrink_runs(runs.cast(), n, target, budget, home.cast()) })
+    guarded_call(|| unsafe {
+        let slots = crate::guard::opt_slice_mut(runs, n.max(0) as usize);
+        let inputs = slots.iter().map(|&run| &mut *run.cast()).collect();
+        let kept = crate::runs::entry::sift_shrink_runs(inputs, target, budget, &mut *home.cast())?;
+        let count = kept.len() as c_int;
+        for (slot, run) in slots.iter_mut().zip(kept) {
+            *slot = core::ptr::from_mut(run).cast();
+        }
+        Ok(count)
+    })?
 }
 pub(crate) use crate::bm25::sift_par_divisor as bm25a_build_par_divisor;
 #[allow(clippy::too_many_arguments)]

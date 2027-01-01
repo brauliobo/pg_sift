@@ -10,7 +10,7 @@ use sift_bm25::read::SegmentMeta;
 use sift_bm25::segment::attributes::{AttributeLayout, AttributeState};
 use sift_bm25::segment::header::SegmentHeader;
 use sift_bm25::varint::term_hash;
-use sift_bm25::write::{Added, InvertedBuffer, Run, SegmentSpec, merge_runs, shrink_runs};
+use sift_bm25::write::{Added, InvertedBuffer, Run, SegmentSpec, WriteLimits, merge_runs, shrink_runs};
 use sift_host::SiftError;
 use sift_page::page::{SIFT_PAGE_PAYLOAD, page_used};
 
@@ -109,7 +109,16 @@ fn write_with(
 }
 
 fn spec(format: u8, positions: bool, fields: usize) -> SegmentSpec {
-    SegmentSpec { generation: 9, format, positions, k1: 1.2, b: 0.75, fields, attributes: AttributeLayout::default() }
+    SegmentSpec {
+        generation: 9,
+        format,
+        positions,
+        k1: 1.2,
+        b: 0.75,
+        fields,
+        attributes: AttributeLayout::default(),
+        limits: WriteLimits::for_format(format),
+    }
 }
 
 #[test]
@@ -436,5 +445,23 @@ fn sorted_build_runs_preserve_the_eighth_null_bit_and_term_order() -> Result<(),
     let (actual, merged) = write_sorted_runs(runs, Pages::default(), spec, &work)?;
     assert_eq!(format!("{expected:?}"), format!("{actual:?}"));
     assert!(pages.0 == merged.0);
+    Ok(())
+}
+
+#[test]
+fn write_limits_control_dict_blocks_and_grouped_threshold() -> Result<(), SiftError> {
+    let input = docs(512, false, false);
+    let small_block = SegmentSpec {
+        limits: WriteLimits { dict_block_bytes: 16, ..WriteLimits::for_format(11) },
+        ..spec(11, false, 0)
+    };
+    let err = write(&input, small_block, &Work::new(AMPLE)).unwrap_err();
+    assert!(format!("{err:?}").contains("dictionary block"), "unexpected error: {err:?}");
+
+    let low_grouped =
+        SegmentSpec { limits: WriteLimits { grouped_min_df: 10, ..WriteLimits::for_format(11) }, ..spec(11, false, 0) };
+    let (_, entry, pages) = write(&input, low_grouped, &Work::new(AMPLE))?;
+    let result = sift_bm25::read::verify_segment(&pages, &entry, 1.2, 0.75, false)?;
+    assert!(result.parts.grouped_dir > 0);
     Ok(())
 }

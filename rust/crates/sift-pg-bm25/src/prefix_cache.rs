@@ -158,8 +158,8 @@ pub extern "C" fn sift_rs_prefix_evict_all(_ctx: *mut c_void) {
 pub extern "C" fn sift_rs_prefix_bytes(_ctx: *mut c_void) -> usize {
     lock_unpoison(&PREFIX_CACHE).lru.total_bytes
 }
-pub unsafe fn sift_prefix_drop_file(loc: *const CRelFileLocator) {
-    let target = unsafe { *loc };
+pub fn sift_prefix_drop_file(loc: &CRelFileLocator) {
+    let target = *loc;
     let mut cache = lock_unpoison(&PREFIX_CACHE);
     let (mut to_drop, mut to_stale) = (Vec::new(), Vec::new());
     for (&id, e) in &cache.lru.map {

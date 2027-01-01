@@ -5,7 +5,6 @@ use crate::deadkeys::{
     sift_rs_deadkeys_evict_all, sift_rs_deadkeys_evict_one, sift_rs_deadkeys_has_bounds, sift_rs_deadkeys_note,
     sift_rs_deadkeys_note_bound, sift_rs_deadkeys_oldest,
 };
-pub(super) use crate::dispatch::eval::eval_mtab_count;
 use crate::dispatch::io::pg_cache_register;
 pub(super) use crate::dispatch::io::{
     pg_cache_limit_bytes, pg_cache_lock, pg_cache_stress, pg_cache_tick, pg_cache_unlock, pg_rel_locator,
@@ -161,7 +160,7 @@ pub(crate) unsafe fn deadkeys_tighten_bound_status(
                 let mut dl: [*const u16; SIFT_BLK_PAGES] = [ptr::null(); SIFT_BLK_PAGES];
                 let nf = if field != 0 { seg_nfields_rs(&mut *seg)? } else { 0 };
                 if field != 0 && nf >= c_int::from(field) {
-                    r.avgdl = sift_seg_field_avgdl_ref(seg, c_int::from(field) - 1);
+                    r.avgdl = sift_seg_field_avgdl_ref(&mut *seg, c_int::from(field) - 1);
                     seg_block_field_dl_rs(
                         &mut *seg,
                         dc_ref,

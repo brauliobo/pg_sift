@@ -1,9 +1,6 @@
 use crate::SiftTermInfo;
 use crate::dict::DictIter;
-use crate::eval_abi::{
-    CEvalLeaf, CLeafTerm, CSiftPlan, CTopTerm, CTopTerms, CWbufTermEnt, WIDE_MAX_MAX, eval_max_expansions,
-    eval_mtab_count, eval_mtab_dump,
-};
+use crate::eval_abi::{CEvalLeaf, CLeafTerm, CSiftPlan, CTopTerm, CTopTerms, WIDE_MAX_MAX, eval_max_expansions};
 use crate::host::{alloc_typed, check_interrupts_err, pg_alloc_res, pg_pfree};
 use crate::liveness::{seg_term_live_rs, seg_term_stats_rs};
 use crate::seg_abi::{CSiftSegment, SIFT_MAX_TERM_BYTES, SIFT_SEG_DIRTY, SIFT_TERM_INLINE, seg_sr_release};
@@ -15,17 +12,11 @@ use sift_pg_base::zero::FromZeros;
 use std::collections::BinaryHeap;
 /* ---- Wide blended DF & top-term selection ---- */
 pub(crate) unsafe fn tail_wbuf_terms_rs(l: &CEvalLeaf, out: *mut *mut CLeafTerm) -> Result<c_int, SiftError> {
-    if l.mtab.is_null() {
-        return Ok(0);
-    }
     unsafe {
-        let count = eval_mtab_count(l.mtab).max(0) as usize;
-        if count == 0 {
+        let Some(tab) = l.mtab.as_ref().filter(|tab| !tab.is_empty()) else {
             return Ok(0);
-        }
-        let mut ents = vec![<CWbufTermEnt as FromZeros>::new_zeroed(); count];
-        let got = eval_mtab_dump(l.mtab, ents.as_mut_ptr(), count as i32) as usize;
-        for (idx, e) in ents.iter().take(got).enumerate() {
+        };
+        for (idx, e) in tab.entries().enumerate() {
             let raw_t = alloc_typed::<CLeafTerm>(None, 1, true, false)?;
             let tlen = e.term.iter().position(|&b| b == 0).unwrap_or(SIFT_MAX_TERM_BYTES);
             let raw_s = pg_alloc_res::<u8>(None, tlen + 1, false, false)?;
@@ -38,7 +29,7 @@ pub(crate) unsafe fn tail_wbuf_terms_rs(l: &CEvalLeaf, out: *mut *mut CLeafTerm)
             lt.info.ldf = e.df;
             *out.add(idx) = lt;
         }
-        Ok(got as i32)
+        Ok(tab.len() as i32)
     }
 }
 struct TopItem {
@@ -187,17 +178,12 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
             });
         }
         let mut wb_terms: Vec<(Vec<u8>, f64)> = Vec::new();
-        if !l.mtab.is_null() {
-            let cnt = eval_mtab_count(l.mtab).max(0) as usize;
-            if cnt > 0 {
-                let mut ents = vec![<CWbufTermEnt as FromZeros>::new_zeroed(); cnt];
-                let got = eval_mtab_dump(l.mtab, ents.as_mut_ptr(), cnt as i32) as usize;
-                for e in &ents[..got] {
-                    let tlen = e.term.iter().position(|&b| b == 0).unwrap_or(SIFT_MAX_TERM_BYTES);
-                    wb_terms.push((e.term[..tlen].to_vec(), f64::from(e.df)));
-                }
-                sift_host::sort::sort_by(&mut wb_terms[..], &mut |a, b| a.0.cmp(&b.0));
+        if let Some(tab) = l.mtab.as_ref() {
+            for e in tab.entries() {
+                let tlen = e.term.iter().position(|&b| b == 0).unwrap_or(SIFT_MAX_TERM_BYTES);
+                wb_terms.push((e.term[..tlen].to_vec(), f64::from(e.df)));
             }
+            sift_host::sort::sort_by(&mut wb_terms[..], &mut |a, b| a.0.cmp(&b.0));
         }
         streams.push(TermStream {
             seg: ptr::null_mut(),
@@ -288,7 +274,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
             Ok(())
         })();
         for &seg in sift_pg_base::guard::opt_slice(p.seg, ns) {
-            seg_sr_release(&raw mut (*seg).sr);
+            seg_sr_release(&mut (*seg).sr);
         }
         res?;
         if let Some(tt) = tt_opt {

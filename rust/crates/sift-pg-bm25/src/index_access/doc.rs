@@ -1,19 +1,15 @@
-use crate::bm25::sift_wt_index;
 use crate::consts::INDEX_MAX_KEYS;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::unwrap_or_raise;
 use crate::index_access::build::progress::doc_deconstruct_array_rs;
 use crate::index_access::document::{Document, KeyColumns};
 use crate::index_access::host::system::*;
 use crate::index_access::pg_call;
 use crate::index_access::safe_requests::stored_columns;
-use crate::seg_abi::{AttrOffsets, AttrStates, AttrValues, CSiftAttrSrc, SIFT_ATTR_MAXCOLS};
-use crate::write::TableColumns;
-use core::ffi::{c_int, c_void};
+use crate::seg_abi::SIFT_ATTR_MAXCOLS;
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_bm25::segment::attributes::AttributeState;
 use sift_host::SiftError;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[inline]
@@ -85,46 +81,6 @@ pub(crate) fn build_attr_layout(index: &HostRel, types_out: &mut [u32; SIFT_ATTR
     let numbers = (0..columns.count).filter(|&column| is_intlike(columns.types[column]));
     Ok(numbers.fold(columns.count as u16, |layout, column| layout | 1 << (8 + column)))
 }
-unsafe extern "C" fn attr_fetch_cb(
-    columns: *mut c_void,
-    block: u32,
-    offsets: &AttrOffsets,
-    rows: c_int,
-    values: &mut AttrValues,
-    states: &mut AttrStates,
-) {
-    // SAFETY: the writer passes the columns of `attr_src_impl`.
-    let columns = unsafe { &*columns.cast::<TableColumns<'_>>() };
-    let (rows, cells) = (rows as usize, rows as usize * columns.layout().columns());
-    states[..cells].fill(AttributeState::Unknown);
-    unwrap_or_raise(columns.read(block, &offsets[..rows], &mut values[..cells], &mut states[..cells]));
-}
-unsafe extern "C" fn attr_close_cb(columns: *mut c_void) {
-    // SAFETY: the writer closes the columns of `attr_src_impl` once.
-    drop(unsafe { sift_pg_base::guard::take_raw_box(columns.cast::<TableColumns<'_>>()) });
-}
-fn attr_src_impl(wt: &sift_abi::HostWriteTarget, mcxt: McxtRef<'_>) -> Result<*mut CSiftAttrSrc, SiftError> {
-    // SAFETY: the target has its index open, and the context lives until the writer has closed the columns.
-    let columns = unsafe { TableColumns::open(&*sift_wt_index(wt.as_ptr()), mcxt) }?;
-    let Some(columns) = columns else {
-        return Ok(ptr::null_mut());
-    };
-    let layout = columns.layout();
-    let raw_src = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        bm25a_palloc_try(mcxt.as_ptr(), core::mem::size_of::<CSiftAttrSrc>(), true, false, output, eb)
-    })?;
-    // SAFETY: the memory has the size of the source.
-    unsafe {
-        *raw_src.cast::<CSiftAttrSrc>() = CSiftAttrSrc {
-            ncols: layout.columns() as c_int,
-            intlike: core::array::from_fn(|column| layout.is_integer(column)),
-            fetch: Some(attr_fetch_cb),
-            arg: Box::into_raw(Box::new(columns)).cast(),
-            close: Some(attr_close_cb),
-        };
-    }
-    Ok(raw_src.cast::<CSiftAttrSrc>())
-}
 /* ---- Direct C-linkage entrypoints (non-dlsym) ---- */
 fn text_of(
     index: &HostRel,
@@ -165,13 +121,6 @@ pub unsafe extern "C" fn sift_bm25_slot_doc(
 }
 pub fn sift_attr_array_set(d: u64, max_n: c_int, out_set: &mut *mut i64, any_null: &mut bool) -> c_int {
     pg_call(ptr::null_mut(), || attr_array_set_impl(d, max_n, out_set, any_null))
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_attr_src(
-    wt: *mut sift_abi::HostWriteTarget,
-    mcxt: *mut sift_abi::HostMemCtx,
-) -> *mut CSiftAttrSrc {
-    pg_call(ptr::null_mut(), || unsafe { attr_src_impl(&*wt, McxtRef::from_raw(mcxt)) })
 }
 #[cfg(not(feature = "host-embed"))]
 #[unsafe(no_mangle)]

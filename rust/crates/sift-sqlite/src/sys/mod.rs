@@ -134,14 +134,16 @@ impl Options {
     }
 
     fn segment(&self, generation: u64, positions: bool) -> sift_bm25::write::SegmentSpec {
+        let format = sift_bm25::seg_abi_consts::SIFT_SEGFMT_RANKBITS;
         sift_bm25::write::SegmentSpec {
             generation,
-            format: sift_bm25::seg_abi_consts::SIFT_SEGFMT_RANKBITS,
+            format,
             positions,
             k1: self.k1 as f32,
             b: self.b as f32,
             fields: 0,
             attributes: Default::default(),
+            limits: sift_bm25::write::WriteLimits::for_format(format),
         }
     }
 }

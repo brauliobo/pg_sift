@@ -106,7 +106,11 @@ unsafe fn phrase_match_rs(c: &mut CPosCtx, ph: &CPhraseCheck) -> Result<bool, si
                     &raw mut widx[idx],
                     &raw mut wrank[idx],
                 );
-                post_positions_rs(opt_slice(c.pc, n)[idx], rank, &raw mut pbs[idx])?;
+                post_positions_rs(
+                    &mut *(opt_slice(c.pc, n)[idx]).cast::<CSiftPostingCursor>(),
+                    rank,
+                    &raw mut pbs[idx],
+                )?;
                 stamps[idx] = c.doc;
             }
             let pb = &pbs[idx];
@@ -114,7 +118,7 @@ unsafe fn phrase_match_rs(c: &mut CPosCtx, ph: &CPhraseCheck) -> Result<bool, si
         })
     }
 }
-pub(crate) unsafe fn phrases_hold(c: *mut CPosCtx, s: c_int, page: c_int, off: c_int) -> bool {
+pub(crate) unsafe fn phrases_hold(c: &mut CPosCtx, s: c_int, page: c_int, off: c_int) -> bool {
     unsafe {
         let c = &mut *c;
         let p = &*c.plan;
@@ -221,7 +225,7 @@ unsafe extern "C" fn phrase_seek(c: *mut SiftCur, mut target: u32) -> *const Sif
     })
 }
 pub(crate) unsafe fn phrase_cursor(
-    p: *mut CSiftPlan,
+    p: &CSiftPlan,
     s: c_int,
     ph: c_int,
     kid: *mut SiftCur,
@@ -229,7 +233,7 @@ pub(crate) unsafe fn phrase_cursor(
     cx: Option<&HostMemCtx>,
 ) -> *mut SiftCur {
     unsafe {
-        let p = &*p;
+        let p = p;
         let phok = opt_slice(p.phok, ((s + 1).max(0) * p.nphr.max(0)) as usize)[(s * p.nphr + ph) as usize];
         if kid.is_null() || ic.is_null() || !phok {
             return if opt_slice(p.phr, p.nphr.max(0) as usize)[ph as usize].exclude { ptr::null_mut() } else { kid };
@@ -287,13 +291,13 @@ unsafe fn doc_leaf_score(l: &CEvalLeaf, d: *mut RsDoc, kn: f32) -> f32 {
 }
 unsafe fn doc_score(p: &CSiftPlan, d: *mut RsDoc) -> f32 {
     unsafe {
-        let ntok = sift_doc_ntokens(d).min(c_int::from(SIFT_MAX_DL)).max(0) as u16;
+        let ntok = sift_doc_ntokens(d.as_ref()).min(c_int::from(SIFT_MAX_DL)).max(0) as u16;
         let kn = kern_knorm1(&p.bm, ntok);
         let mut score = 0.0f32;
         for l in opt_slice(p.leaves, p.nleaves.max(0) as usize) {
             if l.scoring && (l.phrase.is_null() || sift_doc_match(d, l.phrase.cast::<SiftQNode>())) {
                 let lkn = if l.field != 0 && p.fscored {
-                    let fdl = sift_doc_field_dl(d, c_int::from(l.field)).max(0) as u16;
+                    let fdl = sift_doc_field_dl(d.as_mut(), c_int::from(l.field)).max(0) as u16;
                     kern_knorm1(&p.bmf[(l.field - 1) as usize], fdl)
                 } else {
                     kn
@@ -304,13 +308,13 @@ unsafe fn doc_score(p: &CSiftPlan, d: *mut RsDoc) -> f32 {
         score
     }
 }
-pub(crate) unsafe fn doc_pass(p: *mut CSiftPlan, doc: *mut sift_abi::handles::Varlena, score: *mut f32) -> bool {
+pub(crate) unsafe fn doc_pass(p: &CSiftPlan, doc: *mut sift_abi::handles::Varlena, score: *mut f32) -> bool {
     let mut ptr = ptr::null();
     let mut len: c_int = 0;
     unsafe {
-        let p = &*p;
+        let p = p;
         pos_text_slice(doc, &mut ptr, &mut len);
-        let d = sift_doc_open((&*p.st).analyzer.cast::<RsAnalyzer>(), ptr, len);
+        let d = sift_doc_open(((&*p.st).analyzer.cast::<RsAnalyzer>()).as_ref(), ptr, len);
         for &q in opt_slice(p.queries, p.nqueries.max(0) as usize) {
             if !sift_doc_recheck(q.cast::<SiftQuery>(), d) {
                 return false;
@@ -322,13 +326,13 @@ pub(crate) unsafe fn doc_pass(p: *mut CSiftPlan, doc: *mut sift_abi::handles::Va
     }
     true
 }
-pub unsafe fn sift_plan_eval_doc(p: *mut CSiftPlan, doc: *mut sift_abi::handles::Varlena, score: &mut f32) -> bool {
+pub unsafe fn sift_plan_eval_doc(p: &CSiftPlan, doc: *mut sift_abi::handles::Varlena, score: &mut f32) -> bool {
     let mut ptr = ptr::null();
     let mut len: c_int = 0;
     unsafe {
-        let p = &*p;
+        let p = p;
         pos_text_slice(doc, &mut ptr, &mut len);
-        let d = sift_doc_open((&*p.st).analyzer.cast::<RsAnalyzer>(), ptr, len);
+        let d = sift_doc_open(((&*p.st).analyzer.cast::<RsAnalyzer>()).as_ref(), ptr, len);
         for &q in opt_slice(p.queries, p.nqueries.max(0) as usize) {
             if !sift_doc_match(d, (&*q).root.cast::<SiftQNode>()) {
                 return false;
@@ -340,7 +344,7 @@ pub unsafe fn sift_plan_eval_doc(p: *mut CSiftPlan, doc: *mut sift_abi::handles:
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_recheck(plan: *mut CSiftPlan, doc: *mut sift_abi::handles::Varlena) -> bool {
-    unsafe { doc_pass(plan, doc.cast(), ptr::null_mut()) }
+    unsafe { doc_pass(&*plan, doc.cast(), ptr::null_mut()) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_recheck_needed(plan: *const CSiftPlan) -> bool {

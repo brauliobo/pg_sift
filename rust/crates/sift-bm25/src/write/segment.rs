@@ -15,6 +15,7 @@ use crate::abi_consts::SIFT_SEG_POSITIONS;
 use crate::bitmap::ContainerType;
 use crate::dict::block::DecodedTermMeta;
 use crate::dict::{SIFT_TERM_INLINE, SIFT_TERM_POS};
+use crate::posting::SIFT_GROUPED_MIN_DF;
 use crate::posting::postw_driver::PostwDriver;
 use crate::seg_abi_consts::{SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDLIVE, SIFT_SEGFMT_PACKED, SIFT_SEGFMT_POSBLK};
 use crate::segment::attributes::AttributeLayout;
@@ -31,6 +32,29 @@ pub(super) const fn largest_part(large: bool) -> u64 {
     if large { 256 << 30 } else { u32::MAX as u64 }
 }
 
+/// Bounds on one segment's postings and dictionary blocks.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct WriteLimits {
+    pub grouped_min_df: u32,
+    pub dict_block_bytes: u32,
+    pub blob_max: u64,
+    pub dict_max: u64,
+}
+
+impl WriteLimits {
+    /// Default limits for segment `format`.
+    #[must_use]
+    pub const fn for_format(format: u8) -> Self {
+        let max = largest_part(format >= SIFT_SEGFMT_F21);
+        Self {
+            grouped_min_df: SIFT_GROUPED_MIN_DF as u32,
+            dict_block_bytes: u16::MAX as u32,
+            blob_max: max,
+            dict_max: max,
+        }
+    }
+}
+
 /// What a segment is to be.
 #[derive(Copy, Clone, Debug)]
 pub struct SegmentSpec {
@@ -41,6 +65,7 @@ pub struct SegmentSpec {
     pub b: f32,
     pub fields: usize,
     pub attributes: AttributeLayout,
+    pub limits: WriteLimits,
 }
 
 /// Writes a segment: first its documents, then its terms, both in ascending order.
@@ -187,7 +212,13 @@ impl<'w, K: PageSink, W: Workspace> SegmentWriter<'w, K, W> {
         let Some(terms) = &mut self.terms else {
             return Err(SiftError::invariant("sift: postings before the first term of a segment"));
         };
-        let out = &mut TermOut { out: &mut self.out, work: self.work, spools: &mut terms.spools, record };
+        let out = &mut TermOut {
+            out: &mut self.out,
+            work: self.work,
+            spools: &mut terms.spools,
+            record,
+            blob_max: self.spec.limits.blob_max,
+        };
         write(&mut terms.postings, out)
     }
 
@@ -213,7 +244,13 @@ impl<'w, K: PageSink, W: Workspace> SegmentWriter<'w, K, W> {
             self.terms = Some(Terms {
                 postings: self.postings(average, of_fields),
                 spools: TermSpools::default(),
-                dictionary: Dictionary::new(self.spec.format, start, self.work.budget() / 8, self.work)?,
+                dictionary: Dictionary::new(
+                    self.spec.format,
+                    start,
+                    self.work.budget() / 8,
+                    self.spec.limits,
+                    self.work,
+                )?,
                 term: Vec::new(),
             });
         }
@@ -221,8 +258,8 @@ impl<'w, K: PageSink, W: Workspace> SegmentWriter<'w, K, W> {
     }
 
     fn postings(&self, average: f32, of_fields: [f32; SIFT_MAX_FIELDS]) -> PostwDriver {
-        let SegmentSpec { k1, b, format, .. } = self.spec;
-        let mut postings = PostwDriver::new(true, k1, b, average, of_fields, self.work.grouped_min_df());
+        let SegmentSpec { k1, b, format, limits, .. } = self.spec;
+        let mut postings = PostwDriver::new(true, k1, b, average, of_fields, limits.grouped_min_df);
         postings.enable_spool(self.work.budget() / 8);
         postings.ctype = if format >= SIFT_SEGFMT_PACKED { ContainerType::Packed } else { ContainerType::Auto };
         postings.posblk = format >= SIFT_SEGFMT_POSBLK;

@@ -34,7 +34,7 @@ pub(super) fn state_segment(st: &mut CSiftIndexState, i: usize) -> Result<*mut C
             let entry = eval_dir_seg(st.dir, i as i32);
             let mut seg = ptr::null_mut();
             host_result!(sift_rs_r3_seg_open(st.index, entry, st.mcxt.as_ref(), false, &raw mut seg))?;
-            seg_sr_release(&raw mut (&mut *seg).sr);
+            seg_sr_release(&mut (&mut *seg).sr);
             *slot = seg;
         }
         Ok(*slot)
@@ -391,11 +391,11 @@ pub(crate) unsafe fn expand_bounded_rs(
         } else {
             let scanned = (*seg).dict_mut().scan_matcher(&*l.m, |term, info| expand_visit(&mut e, term, info));
             if scanned.is_err() {
-                seg_sr_release(&raw mut (*seg).sr);
+                seg_sr_release(&mut (*seg).sr);
             }
             scanned?;
         }
-        seg_sr_release(&raw mut (*seg).sr);
+        seg_sr_release(&mut (*seg).sr);
         *l.nterms.add(s) = e.n;
         *l.terms.add(s) = e.terms;
         l.tail_none *= e.tail_none;

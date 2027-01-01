@@ -1,54 +1,11 @@
 use crate::dispatch::{host_try_out, host_try_void};
 use crate::host::unwrap_or_raise;
-use crate::runs::CSiftSpoolRef;
-use crate::seg_abi::CSiftSpoolPool;
 use crate::{SiftCur, SiftSegEntry, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg_leaf;
 use sift_pg_core::bm25::simd::SiftGrp;
-use sift_pg_core::sys::runtime::spool::{
-    SpoolOwner, sift_spool_budget, sift_spool_close, sift_spool_delete, sift_spool_limit_resident, sift_spool_open,
-    sift_spool_pool, sift_spool_read, sift_spool_rewind, sift_spool_seek, sift_spool_shared, sift_spool_write,
-};
-/* ---- Spool (direct C calls under pg_try) & LZ4 (op 21) ---- */
-crate::dispatch::bm25_res_fns! {
-    spool_budget(bytes: usize) -> *mut c_void => sift_spool_budget(bytes).cast();
-    spool_shared_named(arena: *mut c_void, fileset: *mut sift_pg_base::sys::pg::FileSet, name: *const c_char) -> *mut c_void
-        => sift_spool_shared(arena.cast(), fileset.cast(), name).cast();
-    spool_open(arena: *mut c_void, fileset: *mut sift_pg_base::sys::pg::FileSet, name: *const c_char, storage: CSiftSpoolRef) -> *mut c_void
-        => sift_spool_open(arena.cast(), fileset.cast(), name, storage).cast();
-    spool_pool(pool: *mut CSiftSpoolPool) -> *mut c_void => sift_spool_pool(pool).cast();
-    spool_export(sp: *mut sift_abi::handles::SiftSpool) -> CSiftSpoolRef => SpoolOwner::from_raw(sp).export();
-    spool_write(s: *mut c_void, src: *const u8, bytes: usize) -> () => sift_spool_write(s.cast(), src.cast(), bytes);
-    spool_read(s: *mut c_void, dst: *mut u8, bytes: usize) -> () => sift_spool_read(s.cast(), dst.cast(), bytes);
-    spool_seek(s: *mut c_void, off: u64) -> () => sift_spool_seek(&mut *s.cast(), off);
-    spool_rewind(s: *mut c_void) -> () => sift_spool_rewind(s.cast());
-}
-#[inline]
-pub(crate) unsafe fn spool_shared(arena: *mut c_void) -> Result<*mut c_void, sift_host::SiftError> {
-    unsafe { spool_shared_named(arena, ptr::null_mut(), ptr::null()) }
-}
-#[inline]
-pub(crate) unsafe fn pg_spool_close(s: *mut c_void) {
-    if !s.is_null() {
-        let _ = unsafe { crate::dispatch::host_try(|| sift_spool_close(s.cast())) };
-    }
-}
-#[inline]
-pub(crate) unsafe fn pg_spool_limit_resident(sp: *mut sift_abi::handles::SiftAggSpec, limit: usize) {
-    let _ = unsafe { crate::dispatch::host_try(|| sift_spool_limit_resident(&mut *sp.cast(), limit)) };
-}
-#[inline]
-pub(crate) unsafe fn pg_spool_delete(
-    arena: *mut c_void,
-    fileset: *mut sift_pg_base::sys::pg::FileSet,
-    name: *const c_char,
-    storage: CSiftSpoolRef,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::dispatch::host_try(|| sift_spool_delete(arena.cast(), fileset.cast(), name, storage)) }
-}
 #[inline]
 pub(crate) fn pg_lz4_supported() -> bool {
     unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Lz4; i0: 0).try_run()) }.b0
@@ -57,21 +14,21 @@ pub(crate) fn pg_lz4_supported() -> bool {
 pub(crate) fn pg_lz4_bound(n: c_int) -> c_int {
     unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Lz4; i0: 1, i1: i64::from(n)).try_run()) }.i1 as i32
 }
+/// Compresses `src` into `dst` and returns the compressed length, or 0 when it does not fit.
 #[inline]
-pub(crate) unsafe fn pg_lz4_compress(src: *const u8, dst: *mut u8, src_len: c_int, dst_cap: c_int) -> c_int {
-    unsafe {
-        unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Lz4; i0: 2, p0: src.cast_mut(), p1: dst, i1: i64::from(src_len), i2: i64::from(dst_cap))
-        .try_run())
-    }
-    .i3 as i32
+pub(crate) fn pg_lz4_compress(src: &[u8], dst: &mut [u8]) -> c_int {
+    let (from, to, n, cap) = (src.as_ptr().cast_mut(), dst.as_mut_ptr(), src.len() as i64, dst.len() as i64);
+    // SAFETY: the host reads `n` bytes and writes at most `cap`.
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Lz4; i0: 2, p0: from, p1: to, i1: n, i2: cap).try_run()) }.i3
+        as i32
 }
+/// Decompresses `src` into `dst` and returns the number of bytes, or a negative number on damaged input.
 #[inline]
-pub(crate) unsafe fn pg_lz4_decompress(src: *const u8, dst: *mut u8, comp_len: c_int, raw_len: c_int) -> c_int {
-    unsafe {
-        unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Lz4; i0: 3, p0: src.cast_mut(), p1: dst, i1: i64::from(comp_len), i2: i64::from(raw_len))
-        .try_run())
-    }
-    .i3 as i32
+pub(crate) fn pg_lz4_decompress(src: &[u8], dst: &mut [u8]) -> c_int {
+    let (from, to, n, raw) = (src.as_ptr().cast_mut(), dst.as_mut_ptr(), src.len() as i64, dst.len() as i64);
+    // SAFETY: the host reads `n` bytes and writes at most `raw`.
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Lz4; i0: 3, p0: from, p1: to, i1: n, i2: raw).try_run()) }.i3
+        as i32
 }
 /* ---- Cursor, pos, walk callbacks (direct under pg_try) ---- */
 #[inline]
@@ -164,15 +121,6 @@ pub(crate) unsafe fn pg_call_mostly_dead_try(
     e: *const SiftSegEntry,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe { crate::dispatch::host_try(|| cb(index.as_ptr().cast(), e)) }
-}
-#[inline]
-pub(crate) unsafe fn pos_sr_read_try(
-    sr: *mut c_void,
-    off: u64,
-    dst: *mut u8,
-    len: usize,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { seg_sr_read(sr.cast(), off, len, dst.cast()) }
 }
 /* ---- Knobs & phase visits (op 23) ---- */
 #[inline]

@@ -1,21 +1,19 @@
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
 
+use sift_bm25::bitmap::{chunk_check_cstr, chunk_count, chunk_offsets, chunk_pagemask, chunk_width};
 use sift_pg_bm25::blob::{
     sift_blob_check, sift_blob_kind, sift_encode, sift_encode_bound, sift_keylist_encode, sift_rs_blob_n,
     sift_tf_quant, sift_w_for,
 };
-use sift_pg_bm25::chunk::{
-    sift_chunk_check, sift_chunk_count, sift_chunk_encode, sift_chunk_offsets, sift_chunk_pagemask, sift_chunk_width,
-    sift_rs_keylist_decode,
-};
+use sift_pg_bm25::chunk::{encode_chunk, sift_rs_keylist_decode};
 use sift_pg_bm25::livebounds_walk::{
     SiftLive2BoundEntry, SiftPartStats, SiftRsWalkAccountTermArgs, sift_rs_df_class, sift_rs_doc_rank,
     sift_rs_verify_live2_bounds, sift_rs_walk_account_term,
 };
 use sift_pg_bm25::merge::irreducible_segments;
 use sift_pg_bm25::pos_phrase::sift_rs_pos_next;
-use sift_pg_bm25::{SIFT_CT_AUTO, SIFT_GROUPED, SIFT_LIST, SiftEncOpts, SiftSegEntry, SiftTermInfo};
+use sift_pg_bm25::{SIFT_GROUPED, SIFT_LIST, SiftEncOpts, SiftSegEntry, SiftTermInfo};
 
 fn make_tid(blk: u32, off: u32) -> u64 {
     (u64::from(blk) << 16) | u64::from(off)
@@ -54,22 +52,15 @@ fn blob_keylist_and_chunk_ffi_roundtrip() {
     // Chunk encode/check/pagemask/offsets roundtrip
     let pm: [u64; 4] = [0b101, 0, 0, 0];
     let om: [u64; 16] = [0b1001, 0, 0, 0, 0, 0, 0, 0, 0b0110, 0, 0, 0, 0, 0, 0, 0];
-    let mut chunk = vec![0u8; 256];
-    // SAFETY: `pm`, `om`, and `chunk` are valid.
-    unsafe {
-        let clen = sift_chunk_encode(pm.as_ptr(), om.as_ptr(), SIFT_CT_AUTO, chunk.as_mut_ptr());
-        assert!(sift_chunk_check(chunk.as_ptr(), clen as u32).is_null());
-        assert_eq!(sift_chunk_count(chunk.as_ptr()), 4);
-        assert_eq!(sift_chunk_width(opt_slice(chunk.as_ptr(), 4)), 1);
-        let mut out_pm = [0u64; 4];
-        sift_chunk_pagemask(chunk.as_ptr(), out_pm.as_mut_ptr());
-        assert_eq!(out_pm, pm);
-        let mut out_om = [0u64; 16];
-        let np = sift_chunk_offsets(chunk.as_ptr(), pm.as_ptr(), out_om.as_mut_ptr());
-        assert_eq!(np, 2);
-        assert_eq!(out_om[0], 0b1001);
-        assert_eq!(out_om[8], 0b0110);
-    }
+    let chunk = encode_chunk(&pm, &om);
+    assert!(chunk_check_cstr(&chunk).is_none());
+    assert_eq!(chunk_count(&chunk), 4);
+    assert_eq!(chunk_width(&chunk), 1);
+    assert_eq!(chunk_pagemask(&chunk), pm);
+    let mut out_om = [0u64; 16];
+    assert_eq!(chunk_offsets(&chunk, &pm, &mut out_om), 2);
+    assert_eq!(out_om[0], 0b1001);
+    assert_eq!(out_om[8], 0b0110);
 
     let _ = SIFT_GROUPED;
     let _ = SiftEncOpts::default();

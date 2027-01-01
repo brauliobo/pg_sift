@@ -472,7 +472,7 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
         let seg = *p.seg.add(s);
         let mut cand = [0u64; 4];
         let cmask: *const u64 = if !fs.is_null() && !bsb.is_null() {
-            if !rank_bridge_intersect_pages(bsb, (*fs).pages.as_ptr(), cand.as_mut_ptr()) {
+            if !rank_bridge_intersect_pages(&*bsb, &(*fs).pages, &mut cand) {
                 rank_stat_inc(STAT_BRIDGE_DOCMAP_SKIPS, 1);
                 *gp = ptr::null();
                 return false;
@@ -589,7 +589,7 @@ pub unsafe fn rank_end(rank: RankHandle) {
         let rk = &mut *rank.rs;
         let p = &*rk.plan;
         for s in 0..(p.nsegs as usize) {
-            seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
+            seg_sr_release(&mut (*(*p.seg.add(s))).sr);
         }
         if !rk.tmpcx.is_null() {
             pg_mcxt_delete(rk.tmpcx);

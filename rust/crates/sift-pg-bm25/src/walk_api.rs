@@ -180,7 +180,7 @@ unsafe fn check_record(
 ) {
     unsafe {
         let (mut reclen, mut cnt, mut last) = (0u32, 0u32, 0u32);
-        let ckpt = sift_post_pos_ckpt_ok(pr, rank);
+        let ckpt = sift_post_pos_ckpt_ok(&*pr, rank);
         let rec = sift_post_pos_next(pr, &mut reclen);
         let end = rec.add(reclen as usize);
         let tbytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
@@ -325,7 +325,7 @@ unsafe fn walk_term(w: &mut Walk, tbytes: &[u8], info_ref: &SiftTermInfo) -> Res
             let field_term = w.verify && nf > 0 && first_b >= SIFT_FIELD_BASE && first_b < SIFT_FIELD_BASE + (nf as u8);
             let bdl = if field_term { host_alloc_arr_checked::<u16>(None, k as usize, false, false) } else { w.gdl };
             let avgdl = if field_term {
-                sift_seg_field_avgdl_ref(seg, c_int::from(first_b - SIFT_FIELD_BASE))
+                sift_seg_field_avgdl_ref(&mut *seg, c_int::from(first_b - SIFT_FIELD_BASE))
             } else {
                 w.ref_s.avgdl
             };
@@ -391,7 +391,7 @@ unsafe fn walk_term(w: &mut Walk, tbytes: &[u8], info_ref: &SiftTermInfo) -> Res
             walk_corrupt_fmt(seg, format_args!("Term \"{tstr}\" has {n} postings, df {}.", info_ref.df));
         }
         if !pr.is_null() {
-            let rest = sift_post_pos_rest(pr);
+            let rest = sift_post_pos_rest(&*pr);
             if rest != 0 {
                 walk_corrupt_fmt(
                     seg,

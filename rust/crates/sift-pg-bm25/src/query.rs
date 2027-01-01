@@ -1,5 +1,5 @@
 use crate::analyze::RsAnalyzer;
-use crate::dispatch::{sift_bm25_host_float_shortest, sift_bm25_host_regex_compile};
+use crate::dispatch::{float_shortest, sift_bm25_host_regex_compile};
 use crate::guard::opt_slice;
 use crate::host::check_stack_err;
 use crate::{SiftBm25Limits, SiftQNode, SiftQuery, c_str_bytes, host_alloc_checked, host_pnstrdup};
@@ -84,8 +84,8 @@ pub(crate) unsafe fn c_node_to_rust(n: *const SiftQNode) -> Result<QNode, SiftEr
 fn alloc_c_slice<T>(n: usize, zero: bool) -> Result<*mut T, SiftError> {
     Ok(unsafe { host_alloc_checked(None, n * core::mem::size_of::<T>(), zero)? }.cast::<T>())
 }
-unsafe fn query_lim_from_ptr(lim: *const SiftBm25Limits) -> sift_bm25::query::QueryLimits {
-    unsafe { lim.as_ref() }.copied().unwrap_or_default().to_query_limits()
+fn query_lim_from_ptr(lim: Option<&SiftBm25Limits>) -> sift_bm25::query::QueryLimits {
+    lim.copied().unwrap_or_default().to_query_limits()
 }
 unsafe fn rust_node_to_c(
     n: &QNode,
@@ -246,7 +246,7 @@ pub unsafe fn sift_rs_query_parse_any(
         if srcs.is_null() || lens.is_null() || n <= 0 {
             return Err(SiftError::invalid("sift_query_parse_any: invalid arguments"));
         }
-        let qlim = query_lim_from_ptr(lim);
+        let qlim = query_lim_from_ptr(Some(lim));
         let nu = n as usize;
         let src_slice = opt_slice(srcs, nu);
         let len_slice = opt_slice(lens, nu);
@@ -334,7 +334,7 @@ pub unsafe fn sift_rs_query_weigh(
             if nf <= 0 || names.is_null() || weights.is_null() {
                 return Err(SiftError::invalid("sift_query_weigh: invalid field weights"));
             }
-            let qlim = query_lim_from_ptr(lim);
+            let qlim = query_lim_from_ptr(Some(lim));
             let nfu = nf as usize;
             let name_ptrs = opt_slice(names, nfu);
             let w_slice = opt_slice(weights, nfu);
@@ -373,12 +373,7 @@ pub unsafe fn sift_rs_query_deparse(
         analyzed: cq.analyzed,
         needs_recheck: cq.needs_recheck,
     };
-    let bytes = deparse_query_with_fmt(&rust_q, utf8, |f| {
-        let mut buf: [c_char; 32] = [0; 32];
-        unsafe { sift_bm25_host_float_shortest(f, buf.as_mut_ptr()) };
-        let b = unsafe { c_str_bytes(buf.as_ptr()) };
-        String::from_utf8_lossy(b).into_owned()
-    });
+    let bytes = deparse_query_with_fmt(&rust_q, utf8, float_shortest);
     let ptr = host_pnstrdup(&bytes)?;
     *out_str = ptr;
     Ok(())

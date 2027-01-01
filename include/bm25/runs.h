@@ -437,26 +437,6 @@ extern void mem_sample(void);
 #define TEST_KNOB(knob, normal)	(normal)
 #endif
 typedef struct SiftInvBuf SiftInvBuf;
-typedef struct SiftRun SiftRun;
-struct SiftRun
-{
-	SiftSpool  *spool;
-	SiftSpoolArena *arena;
-	SiftSpoolRef storage;
-	Size		resident_limit;
-	uint64		ndocs;
-	uint64		maxdf;			/* postings of its largest term */
-	uint64		maxblob;		/* bytes the largest term takes of a segment, at most */
-	uint64		dict;			/* bytes the terms take of a segment's dictionary, at most */
-	uint64		sum_dl;			/* of its docs */
-	uint64		trailer;		/* where the term samples start after its end, 0 for a run without (see run_finish) */
-	int			level;			/* merge passes the run has been through (spill cascade) */
-	FileSet *fileset;		/* NULL for a temporary file, else the file sift_run_file(worker, id) of the set */
-	int			worker;
-	int			id;
-	int			nfields;
-	uint64		sum_fdl[FLEXIBLE_ARRAY_MEMBER];
-};
 typedef struct RunHome
 {
 	FileSet *fileset;

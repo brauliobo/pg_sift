@@ -1,12 +1,14 @@
 use crate::eval_abi::{CSiftPlan, sum_ub_slack};
 use crate::host::check_interrupts_err;
 use crate::kernels::sift_kern;
+use crate::posting_api::CSiftPostingCursor;
+use crate::posting_tf_api::sift_post_group_tf;
 use crate::rank_abi::{
     BlockMask, RankSeg, RankWork, RkTerm, SIFT_KERN_SLOTS, rank_cur_rewind_list, rank_offmask_and, rank_offmask_or,
     rank_post_block_tf, sum_margin, term_blk_bounds,
 };
 use crate::rank_bounds::term_bound_find_rs;
-use crate::seg_abi::{CSiftSegment, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_KERN_PAD, pc64, seg_post_group_tf};
+use crate::seg_abi::{CSiftSegment, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_KERN_PAD, pc64};
 use crate::segment::seg_nfields_rs;
 use core::ffi::c_int;
 use core::ptr;
@@ -148,7 +150,7 @@ fn term_bases(t: &mut RkTerm) {
         t.tf_whole = false;
         t.nblk_tf = 0;
         t.all_tf1 = crate::posting_tf_api::sift_post_group_all_tf1(t.gc.cast());
-        if t.all_tf1 && !crate::posting_api::sift_post_has_bmw128(t.gc.cast()) {
+        if t.all_tf1 && !crate::posting_api::sift_post_has_bmw128(&*t.gc.cast::<CSiftPostingCursor>()) {
             return;
         }
         for b in 0..SIFT_BLKS_PER_SB {
@@ -181,7 +183,7 @@ pub(super) unsafe fn term_block_tf(
             if t.tf.len() < need {
                 t.tf.resize(need.max(t.tf.len() * 2), 0);
             }
-            seg_post_group_tf(t.gc, t.tf.as_mut_ptr());
+            sift_post_group_tf(t.gc.cast(), t.tf.as_mut_ptr());
             t.tf_whole = true;
         }
         if t.tf_whole {
@@ -220,7 +222,7 @@ pub(crate) unsafe fn block_terms_rs(
                 t.act = term_has(t, b);
                 if t.act {
                     let mut v = t.ubw * f32::from(t.eff_bb[b]);
-                    if crate::posting_api::sift_post_has_bmw128(t.gc.cast()) {
+                    if crate::posting_api::sift_post_has_bmw128(&*t.gc.cast::<CSiftPostingCursor>()) {
                         let bm = if l.field != 0 && p.fscored && seg_nf > 0 {
                             &p.bmf[usize::from(l.field - 1)]
                         } else {

@@ -103,16 +103,6 @@ pub(crate) fn bm25a_unique_dir_read_try(
     let a = unsafe { request.invoke() }?;
     Ok(a.directory)
 }
-/// # Safety
-/// `dir` must be a live directory snapshot returned by `bm25a_unique_dir_read_try`.
-pub(crate) unsafe fn bm25a_unique_dir_entries<'a>(dir: *const c_void) -> &'a [SiftSegEntry] {
-    let mut n: c_int = 0;
-    // SAFETY: `dir` is a live directory snapshot whose segment array has `n` entries.
-    unsafe {
-        let segs = crate::dispatch::live::pg_dir_segs(dir.cast(), &mut n);
-        sift_pg_base::guard::opt_slice(segs, n.max(0) as usize)
-    }
-}
 pub(crate) fn bm25a_unique_seg_open_try(
     index: &HostRel,
     entry: &SiftSegEntry,

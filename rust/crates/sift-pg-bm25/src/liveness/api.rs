@@ -1,10 +1,11 @@
 use super::core::{live2_key, live2_mask, live2_rs, seg_page_live_rs, seg_page_mask_live_rs, seg_term_stats_rs};
 use crate::SiftTermInfo;
+use crate::bitmap_api::cur_next;
 use crate::host::{mcxt_create, pg_mcxt_current, pg_mcxt_delete};
+use crate::livebounds_api::seg_post_open;
 use crate::seg_abi::{
-    CSiftDocChunk, CSiftLive2HeaderData, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY,
-    SIFT_SEGFMT_LIVEROWS, pc64, seg_cur_next, seg_live_of, seg_live2_header, seg_post_open, seg_sr_release,
-    sift_block_sb, sift_key_block,
+    CSiftDocChunk, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS, pc64,
+    seg_live_of, seg_live2_header, seg_sr_release, sift_block_sb, sift_key_block,
 };
 use crate::segment::{docmap_rs, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs};
 use core::ffi::c_int;
@@ -53,8 +54,7 @@ pub(crate) unsafe fn seg_live_stable_rs(s: &mut CSiftSegment) -> Result<bool, Si
             return Ok(false);
         }
         let l = seg_live_of(s);
-        let mut h = CSiftLive2HeaderData::default();
-        seg_live2_header(&raw const l, &raw mut h)?;
+        let h = seg_live2_header(&l)?;
         let kept = (*live2_rs(s)?).h;
         Ok(kept.tbl_ndead == kept.ndead && h.ndead == kept.ndead)
     }
@@ -95,11 +95,11 @@ pub(crate) unsafe fn seg_term_live_rs(s: &mut CSiftSegment, info: *const SiftTer
             return Ok(t.ldf > 0);
         }
         let cx = mcxt_create(pg_mcxt_current().as_ref(), c"sift term live", true)?;
-        let pc = seg_post_open(s, info, cx.as_ref(), false);
-        let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
+        let pc = seg_post_open(s, &*info, cx.as_ref(), false);
+        let cur = crate::posting_api::sift_post_cursor(pc);
         let res = (|| -> Result<bool, SiftError> {
             loop {
-                let g_ptr = seg_cur_next(cur);
+                let g_ptr = cur_next(cur);
                 if g_ptr.is_null() {
                     return Ok(false);
                 }
@@ -128,7 +128,7 @@ pub(crate) unsafe fn seg_term_live_rs(s: &mut CSiftSegment, info: *const SiftTer
                 }
             }
         })();
-        seg_sr_release(&raw mut s.sr);
+        seg_sr_release(&mut s.sr);
         pg_mcxt_delete(cx);
         res
     }
@@ -162,7 +162,7 @@ pub(crate) unsafe fn seg_live_rank_rs(s: &mut CSiftSegment, key: u64) -> Result<
             }
             Ok(-1)
         })();
-        seg_sr_release(&raw mut s.sr);
+        seg_sr_release(&mut s.sr);
         res
     }
 }

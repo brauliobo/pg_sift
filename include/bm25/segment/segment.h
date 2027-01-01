@@ -177,15 +177,6 @@ StaticAssertDecl(offsetof(SiftDocSBRef, sb) == 0, "SiftDocSBRef.sb at offset 0")
 StaticAssertDecl(offsetof(SiftDocSBRef, ndocs) == 4, "SiftDocSBRef.ndocs at offset 4");
 StaticAssertDecl(offsetof(SiftDocSBRef, off) == 8, "SiftDocSBRef.off at offset 8");
 #define SIFT_ATTR_TABLE		16384	/* codes of a block for which an IN test is a table of bytes, not a search of its set */
-typedef struct SiftAttrSrc
-{
-	int			ncols;
-	bool		intlike[SIFT_ATTR_MAXCOLS];
-	void		(*fetch) (void *arg, BlockNumber blk, const OffsetNumber *offs, int n, int64 *vals, uint8 *state);
-	void	   *arg;
-	void		(*close) (void *arg);	/* run by sift_segw_finish: a context callback would drop the slot after the contexts of the slot */
-} SiftAttrSrc;
-extern SiftAttrSrc *sift_attr_src(SiftWriteTarget *wt, MemoryContext mcxt);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_segfmt;
 extern PGDLLIMPORT int sift_test_dead_windows;

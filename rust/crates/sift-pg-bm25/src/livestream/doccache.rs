@@ -164,7 +164,7 @@ pub(super) unsafe fn sbdocs_get_rs(dc: &mut CDocCache, sb: u32) -> Result<*mut C
             *bucket = built;
         }
         if dc.set != (&raw mut dc.own) {
-            sift_seg_release_sb(dc.seg);
+            sift_seg_release_sb(&mut *dc.seg);
         }
         Ok(built)
     }

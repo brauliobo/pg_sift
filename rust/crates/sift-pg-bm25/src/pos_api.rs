@@ -4,7 +4,7 @@ use super::pos_driver::{
 };
 use super::pos_phrase::sift_rs_pos_next;
 use crate::SiftPosBuf;
-use crate::dispatch::io::pos_sr_read_try;
+use crate::dispatch::io::seg_sr_read;
 use crate::dispatch::stats::pos_on_ckpt_bytes;
 use crate::host::{alloc_typed, raise_sift_err, rs_register_drop, unwrap_or_raise};
 use crate::posblk_api::sift_posbuf_grow;
@@ -28,7 +28,7 @@ struct PosCursorHost<'a>(&'a CSiftPostingCursor);
 impl PosIoHost for PosCursorHost<'_> {
     fn read_pos(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
         let cursor = self.0;
-        unsafe { pos_sr_read_try(cursor.sr.cast(), cursor.posoff.wrapping_add(off), dst.as_mut_ptr(), dst.len()) }
+        unsafe { seg_sr_read(&mut *cursor.sr.cast(), cursor.posoff.wrapping_add(off), dst) }
     }
 
     fn on_ckpt_bytes(&mut self, bytes: u64) {
@@ -72,10 +72,14 @@ unsafe extern "C" fn pr_drop_void(p: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsPosReader>()) };
 }
 
-pub(super) unsafe fn post_positions_rs(c: *mut c_void, rank: u32, out: *mut SiftPosBuf) -> Result<(), SiftError> {
+pub(super) unsafe fn post_positions_rs(
+    c: &mut CSiftPostingCursor,
+    rank: u32,
+    out: *mut SiftPosBuf,
+) -> Result<(), SiftError> {
     // SAFETY: `c` is a valid posting cursor and `out` is a valid `SiftPosBuf`.
     unsafe {
-        let cursor = &mut *c.cast::<CSiftPostingCursor>();
+        let cursor = &mut *c;
         if cursor.pos_cache.is_null() {
             cursor.pos_cache = sift_rs_pos_cache_new();
             rs_register_drop(cursor.mcxt, cursor.pos_cache.cast(), pos_cache_drop_void);
@@ -94,7 +98,7 @@ pub(super) unsafe fn post_positions_rs(c: *mut c_void, rank: u32, out: *mut Sift
 }
 
 pub unsafe extern "C" fn sift_post_positions(c: *mut SiftPostingCursor, rank: u32, out: *mut SiftPosBuf) {
-    unwrap_or_raise(unsafe { post_positions_rs(c.cast(), rank, out) });
+    unwrap_or_raise(unsafe { post_positions_rs(&mut *c.cast::<CSiftPostingCursor>(), rank, out) });
 }
 
 pub unsafe extern "C" fn sift_post_pos_reader(c: *mut SiftPostingCursor, mcxt: *mut HostMemCtx) -> *mut CSiftPosReader {
@@ -133,16 +137,16 @@ pub(crate) unsafe fn sift_post_pos_record(r: *mut CSiftPosReader, rank: u32, len
     }
 }
 
-pub(crate) unsafe fn sift_post_pos_ckpt_ok(r: *mut CSiftPosReader, rank: u32) -> bool {
+pub(crate) unsafe fn sift_post_pos_ckpt_ok(r: &CSiftPosReader, rank: u32) -> bool {
     // SAFETY: `r` is valid.
     unsafe {
-        let r = &*r;
+        let r = r;
         let mut host = PosCursorHost(&*r.c.cast::<CSiftPostingCursor>());
         unwrap_or_raise(sift_rs_pr_ckpt_ok(&*r.rs, &mut host, rank))
     }
 }
 
-pub(crate) unsafe fn sift_post_pos_rest(r: *const CSiftPosReader) -> u64 {
+pub(crate) unsafe fn sift_post_pos_rest(r: &CSiftPosReader) -> u64 {
     // SAFETY: `r` is valid.
-    unsafe { sift_rs_pr_rest(&*(&*r).rs) }
+    unsafe { sift_rs_pr_rest(&*(r).rs) }
 }

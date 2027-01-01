@@ -15,11 +15,10 @@ use crate::inv_driver::{RsInvBuf, sift_rs_ib_add, sift_rs_ib_f21, sift_rs_ib_new
 use crate::runs::entry::run_new;
 #[cfg(feature = "host-pg")]
 use crate::runs::entry::run_new_home;
-use crate::runs::{
-    CRunIO, CSiftRun, io_put_rs, sift_rs_r3_io_init_write, sift_rs_r3_run_finish, sift_rs_r3_run_sample,
-};
+use crate::runs::{CRunIO, CSiftRun, io_put_rs, run_sample_rs, sift_rs_r3_io_init_write, sift_rs_r3_run_finish};
 use crate::seg_abi::CItemPointerData;
 use core::ffi::{c_int, c_void};
+#[cfg(feature = "host-pg")]
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_bm25::inv_driver::{InvHost, POOL_MAX_BLOCKS};
@@ -35,7 +34,6 @@ pub struct CSiftInvBuf {
     pub parent: *mut HostMemCtx,
     pub rs: *mut RsInvBuf,
     pub drop_handle: *mut c_void,
-    pub io: *mut CRunIO,
 }
 
 #[inline]
@@ -91,13 +89,17 @@ impl InvHost for CSiftInvBuf {
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
         check_interrupts_err()
     }
+}
 
-    fn run_sample(&mut self, term: &[u8]) -> Result<(), SiftError> {
-        unsafe { sift_rs_r3_run_sample(self.io, term.as_ptr(), term.len() as i32) }
+impl InvHost for CRunIO {
+    fn check_interrupts(&mut self) -> Result<(), SiftError> {
+        check_interrupts_err()
     }
-
+    fn run_sample(&mut self, term: &[u8]) -> Result<(), SiftError> {
+        run_sample_rs(self, term)
+    }
     fn run_put(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        unsafe { io_put_rs(&mut *self.io, data.as_ptr(), data.len()) }
+        io_put_rs(self, data)
     }
 }
 
@@ -136,10 +138,10 @@ pub(crate) unsafe fn sift_inv_free(b: *mut CSiftInvBuf) {
     }
 }
 
-pub unsafe fn sift_inv_f21(b: *mut CSiftInvBuf, f21: bool) {
+pub unsafe fn sift_inv_f21(b: &CSiftInvBuf, f21: bool) {
     // SAFETY: `b` and `b.rs` are valid.
     unsafe {
-        let rs = (&*b).rs;
+        let rs = (b).rs;
         let budget = sift_rs_ib_stat(&*rs, 2);
         sift_rs_ib_f21(&mut *rs, f21, seg_postings_for(budget), pg_blob_max(f21));
     }
@@ -181,9 +183,9 @@ pub unsafe fn sift_inv_small_doc(b: &CSiftInvBuf) -> usize {
 }
 
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_inv_after(b: *const CSiftInvBuf, tid: *const CItemPointerData) -> bool {
+pub(crate) unsafe fn sift_inv_after(b: &CSiftInvBuf, tid: *const CItemPointerData) -> bool {
     // SAFETY: `b` and `b.rs` are valid.
-    unsafe { sift_rs_ib_after(&*(&*b).rs, tid_to_key(tid)) }
+    unsafe { sift_rs_ib_after(&*(b).rs, tid_to_key(tid)) }
 }
 
 #[cfg(feature = "host-pg")]
@@ -264,21 +266,15 @@ unsafe fn spill_to_inner(b: &mut CSiftInvBuf, run_ptr: *mut CSiftRun) -> Result<
             let rs = b.rs;
             let mut io = CRunIO::default();
             let budget = sift_rs_ib_stat(&*rs, 2);
-            sift_rs_r3_io_init_write(&mut io, run_ptr, budget)?;
-            b.io = &mut io;
-            let meta_res = sift_rs_ib_spill(&mut *rs, b);
-            b.io = ptr::null_mut();
-            let meta = meta_res?;
+            sift_rs_r3_io_init_write(&mut io, &mut *run_ptr, budget)?;
+            let meta = sift_rs_ib_spill(&mut *rs, &mut io)?;
             {
                 let run = &mut *run_ptr;
                 run.ndocs = u64::from(meta.ndocs);
                 run.sum_dl = meta.sum_dl;
-                if run.nfields > 0 {
-                    let fdl_dst = run_ptr.add(1).cast::<u64>();
-                    sift_pg_base::guard::copy_opt(meta.sum_fdl.as_ptr(), fdl_dst, run.nfields.max(0) as usize);
-                }
+                run.sum_fdl = meta.sum_fdl;
             }
-            sift_rs_r3_run_finish(run_ptr, &mut io)?;
+            sift_rs_r3_run_finish(&mut *run_ptr, &mut io)?;
             let run = &mut *run_ptr;
             run.maxdf = meta.maxdf;
             run.maxblob = meta.maxblob;
@@ -288,12 +284,12 @@ unsafe fn spill_to_inner(b: &mut CSiftInvBuf, run_ptr: *mut CSiftRun) -> Result<
     }
 }
 
-pub unsafe fn sift_inv_spill(b: *mut CSiftInvBuf) -> *mut CSiftRun {
+pub unsafe fn sift_inv_spill(b: &mut CSiftInvBuf) -> *mut CSiftRun {
     // SAFETY: allocates run in `b.parent` and spills inverted buffer to it.
     unsafe {
         let bm = &mut *b;
         let nf = sift_rs_ib_stat(&*bm.rs, 3) as i32;
-        let run = run_new(bm.parent.as_ref(), ptr::null_mut(), ptr::null_mut(), 0, 0, nf);
+        let run = run_new(bm.parent.as_ref(), crate::runs::RunFiles::default(), 0, 0, nf);
         unwrap_or_raise(spill_to_inner(bm, run));
         run
     }
@@ -305,7 +301,7 @@ pub(crate) unsafe fn sift_inv_spill_fileset(b: *mut CSiftInvBuf, home: *mut c_vo
     unsafe {
         let bm = &mut *b;
         let nf = sift_rs_ib_stat(&*bm.rs, 3) as i32;
-        let run = run_new_home(bm.parent.as_ref(), home.cast(), nf);
+        let run = run_new_home(bm.parent.as_ref(), &mut *home.cast(), nf);
         unwrap_or_raise(spill_to_inner(bm, run));
         run
     }

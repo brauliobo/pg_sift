@@ -11,10 +11,10 @@ use crate::dispatch::seg::seg_sr_read;
 #[cfg(feature = "testing")]
 use crate::liveness::seg_lookup_rs;
 use crate::liveness::{seg_page_live_rs, sift_rs_r3_seg_live_docs, sift_rs_r3_seg_refresh_dead};
-use crate::livestream::{sift_rs_r3_seg_live_stats, sift_rs_r3_seg_stream};
+use crate::livestream::{sift_rs_r3_seg_live_stats, stream_segment};
 #[cfg(feature = "testing")]
 use crate::seg_abi::{CSiftAttrBlock, SIFT_BLK_PAGES};
-use crate::seg_abi::{CSiftDocChunk, CSiftLive, CSiftScoreRef, CSiftSegHeaderData, CSiftSegSink, CSiftSegment};
+use crate::seg_abi::{CSiftDocChunk, CSiftLive, CSiftScoreRef, CSiftSegHeaderData, CSiftSegment};
 use crate::segment::{seg_docs_next_rs, sift_rs_r3_seg_open, sift_seg_close};
 #[cfg(feature = "testing")]
 use crate::segment::{seg_page_rs, sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr};
@@ -135,7 +135,7 @@ impl<'cx> TextSegment<'cx> {
         // SAFETY: as above, and nothing refers to it any more.
         unsafe { pg_pfree(header) };
         // SAFETY: the index is open.
-        unsafe { seg_live_ndead(&raw const live) }
+        seg_live_ndead(&live)
     }
 
     #[cfg(feature = "testing")]
@@ -150,7 +150,7 @@ impl<'cx> TextSegment<'cx> {
     pub(crate) fn read(&mut self, offset: u64, length: usize) -> Result<Vec<u8>, SiftError> {
         let mut bytes = vec![0; length];
         // SAFETY: as in `release`; the buffer has `length` bytes.
-        unsafe { seg_sr_read(&raw mut (*self.as_ptr()).sr, offset, length, bytes.as_mut_ptr()) }?;
+        unsafe { seg_sr_read(&mut (*self.as_ptr()).sr, offset, &mut bytes) }?;
         Ok(bytes)
     }
 
@@ -233,18 +233,13 @@ impl<'cx> TextSegment<'cx> {
         Ok(stats)
     }
 
-    /// Shows the live documents and postings to `sink`.
-    ///
-    /// # Safety
-    /// The functions of `sink` must accept `state`.
-    pub(crate) unsafe fn stream(
+    pub(crate) fn stream(
         &mut self,
         budget: usize,
-        sink: &CSiftSegSink,
-        state: *mut c_void,
+        sink: &mut dyn crate::livestream::SegmentSink,
     ) -> Result<(), SiftError> {
-        // SAFETY: as in `release`, and the caller's.
-        unsafe { host_status!(sift_rs_r3_seg_stream, self.as_ptr(), budget, sink, state) }
+        // SAFETY: this open segment remains exclusively borrowed throughout the scan.
+        pg_try(|| unsafe { stream_segment(&mut *self.as_ptr(), budget, sink) })?
     }
 }
 

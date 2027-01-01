@@ -227,7 +227,7 @@ pub unsafe fn sift_state_open_shared(
 }
 /* ---- Eval fields & probability estimation (`bm25/eval/fields.c`) ---- */
 pub(crate) unsafe fn bind_field_totals_rs(
-    p: *mut CSiftPlan,
+    p: &mut CSiftPlan,
     shared: *const CSharedBind,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -244,14 +244,14 @@ pub(crate) unsafe fn bind_field_totals_rs(
         for &seg in opt_slice(p.seg, p.nsegs.max(0) as usize) {
             let nf = seg_nfields_rs(&mut *seg)?;
             if nf == 0 {
-                seg_sr_release(&raw mut (&mut *seg).sr);
+                seg_sr_release(&mut (&mut *seg).sr);
                 continue;
             }
             let mut sums = [0u64; SIFT_MAX_FIELDS];
             let (mut n, mut sum_dl) = (0u64, 0u64);
             sift_seg_live_field_sums(seg, sums.as_mut_ptr());
             let res2 = seg_live_totals_rs(&mut *seg, &mut n, &mut sum_dl);
-            seg_sr_release(&raw mut (&mut *seg).sr);
+            seg_sr_release(&mut (&mut *seg).sr);
             res2?;
             p.seg_fdocs += n;
             for (f, &sum_f) in sums.iter().enumerate().take(nf as usize) {
@@ -261,9 +261,8 @@ pub(crate) unsafe fn bind_field_totals_rs(
         Ok(())
     }
 }
-pub unsafe fn bind_field_params(p: *mut CSiftPlan, k1: f32, b: f32) {
+pub unsafe fn bind_field_params(p: &mut CSiftPlan, k1: f32, b: f32) {
     unsafe {
-        let p = &mut *p;
         let (scored, avgs) = sift_rs_eval_field_avgs(p.seg_fdocs, p.wbuf_fdocs, &p.seg_fsum, &p.wbuf_fsum);
         p.fscored = scored;
         for (f, &avg) in avgs.iter().enumerate().take(p.nfields as usize) {
@@ -273,10 +272,10 @@ pub unsafe fn bind_field_params(p: *mut CSiftPlan, k1: f32, b: f32) {
         }
     }
 }
-pub unsafe fn sift_leaf_ub_weight(p: *const CSiftPlan, l: *const CEvalLeaf, s: c_int, weight: f32) -> f32 {
+pub unsafe fn sift_leaf_ub_weight(p: &CSiftPlan, l: &CEvalLeaf, s: c_int, weight: f32) -> f32 {
     unsafe {
-        let p = &*p;
-        let l = &*l;
+        let p = p;
+        let l = l;
         let seg = opt_slice(p.seg, p.nsegs.max(0) as usize)[s as usize];
         let mut avg = p.stats.avgdl;
         let mut ref_v = f64::from((&*(&*seg).hdr).avgdl_ref);
@@ -285,7 +284,7 @@ pub unsafe fn sift_leaf_ub_weight(p: *const CSiftPlan, l: *const CEvalLeaf, s: c
             if nf >= c_int::from(l.field) {
                 let fi = usize::from(l.field) - 1;
                 avg = f64::from(p.bmf[fi].avgdl);
-                ref_v = f64::from(sift_seg_field_avgdl_ref(seg, fi as c_int));
+                ref_v = f64::from(sift_seg_field_avgdl_ref(&mut *seg, fi as c_int));
             }
         }
         sift_kern_ub_weight(weight, avg, if ref_v > 0.0 { ref_v } else { 1.0 }, p.nleaves)

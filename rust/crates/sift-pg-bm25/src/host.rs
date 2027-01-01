@@ -1,7 +1,4 @@
-pub(crate) use crate::dispatch::io::{
-    pg_lz4_bound, pg_lz4_compress, pg_lz4_decompress, pg_lz4_supported, pg_spool_close, spool_budget, spool_export,
-    spool_open, spool_pool, spool_read, spool_rewind, spool_seek, spool_shared, spool_shared_named, spool_write,
-};
+pub(crate) use crate::dispatch::io::{pg_lz4_bound, pg_lz4_compress, pg_lz4_decompress, pg_lz4_supported};
 pub(crate) use crate::dispatch::{
     bm25_raise, pg_alloc, pg_alloc_aligned, pg_check_interrupts, pg_check_stack, pg_mcxt_create, pg_mcxt_current,
     pg_mcxt_delete, pg_mcxt_reset, pg_mem_sample, pg_pfree, pg_raise_err, rs_register_drop, rs_register_drop_handle,

@@ -3,7 +3,7 @@ use crate::consts::SIFT_SEG_DIRTY;
 use crate::dispatch::io::{pg_call_mostly_dead_try, pg_dir_segs, pg_merge_phase};
 #[cfg(all(feature = "testing", feature = "host-pg"))]
 use crate::dispatch::stats::update_merge_work;
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice_mut;
 use crate::host::{mcxt_create, pg_mcxt_current, pg_mcxt_delete, unwrap_or_raise};
 use crate::liveness::sift_rs_r3_seg_live_docs;
 use crate::segment::{sift_rs_r3_seg_open, sift_seg_close};
@@ -209,9 +209,7 @@ unsafe fn pick_into(
     ) -> Result<Vec<SiftSegEntry>, SiftError>,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let mut nsegs = 0;
-        let segs = pg_dir_segs(snap, &mut nsegs);
-        let segs = opt_slice(segs, nsegs.max(0) as usize);
+        let segs = pg_dir_segs(snap);
         let picked = pick(&mut MergeQueue::new(segs, pol.max_merge_bytes), segs, &mut |entry| match pol.mostly_dead {
             Some(test) => pg_call_mostly_dead_try(
                 test,

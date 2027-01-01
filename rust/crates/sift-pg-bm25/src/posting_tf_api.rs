@@ -3,6 +3,7 @@ use crate::bitmap_api::{
 };
 use crate::bmw128::sift_post_bmw128_ub_scan;
 use crate::chunk::sift_grp_count;
+use crate::dispatch::live::Cached;
 use crate::host::{host_alloc_arr_checked, pg_alloc, pg_mcxt_current, pg_pfree, pg_repalloc, sift_codec_corrupt};
 use crate::kernels::sift_kern;
 use crate::post_stream::{
@@ -75,7 +76,7 @@ unsafe extern "C" fn list_restart_seek(cur: *mut SiftCur, target: u32) -> *const
             let restarts = decode_list_restarts(opt_slice(c.list_restarts, count * 24), count);
             let plan = list_restart_seek_plan(&restarts, tkey, c.cur.u.ls.i, c.info.codec_len);
             let Ok(place) = plan else {
-                raise_corrupt_blob(&raw const c.info);
+                raise_corrupt_blob(&c.info);
             };
             if let Some((off, prev, rr)) = place {
                 c.cur.u.ls.p = opt_slice(c.blob, c.bloblen)[off as usize..].as_ptr();
@@ -133,7 +134,7 @@ fn post_rewind(c: &mut CSiftPostingCursor) {
             c.cur.u.ls.lim = 1u64 << (32 + u32::from(ob));
         } else if !c.stream.is_null() {
             sift_cur_window(
-                &raw mut c.cur,
+                &mut c.cur,
                 c.ng,
                 c.info.df,
                 sift_rs_ps_plen(&*c.stream),
@@ -219,19 +220,18 @@ pub unsafe extern "C" fn sift_post_bounds(c: *mut CSiftPostingCursor, n: *mut c_
             return c.bounds;
         }
         if c.bounds.is_null() && !c.gs.is_null() {
-            let (mut handle, mut obj) = (ptr::null_mut(), ptr::null_mut());
+            let mut handle = ptr::null_mut();
             let bytes = (c.ng.max(1) as usize) * core::mem::size_of::<CGroupBounds>();
             let kept = !c.sr.is_null() && !c.uncached && c.ng >= BOUNDS_CACHE_MIN_NG;
             if kept {
-                let hit = crate::host::unwrap_or_raise(pg_segcache_get_sr(
-                    c.sr,
+                let Cached { hit, obj, handle: pin } = crate::host::unwrap_or_raise(pg_segcache_get_sr(
+                    &mut *c.sr,
                     SIFT_SEGCACHE_BOUNDS,
                     c.info.post_off,
                     bytes,
                     c.mcxt,
-                    &mut obj,
-                    &mut handle,
                 ));
+                handle = pin;
                 if hit {
                     c.bounds = obj.cast::<CGroupBounds>();
                     c.nbounds = c.ng as i32;
@@ -257,11 +257,11 @@ pub unsafe extern "C" fn sift_post_bounds(c: *mut CSiftPostingCursor, n: *mut c_
             let (mut lo, mut hi, mut cnt) = (0u32, 0u32, 0usize);
             post_rewind(c);
             if !c.blob.is_null() && c.info.df > SIFT_SPAN_MIN_DF {
-                sift_cur_gid_span(&raw mut c.cur, &mut lo, &mut hi);
+                sift_cur_gid_span(&mut c.cur, &mut lo, &mut hi);
             }
             let mode = sift_rs_post_bounds_span_plan(!c.blob.is_null(), c.info.df, lo, hi, &mut cnt);
             if mode < 0 {
-                raise_corrupt_blob(&raw const c.info);
+                raise_corrupt_blob(&c.info);
             }
             if mode > 0 {
                 fill_uniform_bounds_free(c, ptr::null_mut(), lo, cnt as u32);
@@ -432,7 +432,7 @@ pub unsafe extern "C" fn sift_post_check(c: *mut CSiftPostingCursor) {
     unsafe {
         let c = &*c;
         if !sift_rs_post_check_mem(
-            &raw const c.info,
+            &c.info,
             c.blob,
             c.bloblen,
             c.ng,
@@ -446,7 +446,7 @@ pub unsafe extern "C" fn sift_post_check(c: *mut CSiftPostingCursor) {
             c.nib,
             c.esc,
         ) {
-            raise_corrupt_blob(&raw const c.info);
+            raise_corrupt_blob(&c.info);
         }
     }
 }

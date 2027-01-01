@@ -9,10 +9,8 @@ use crate::eval_abi::{CSiftIndexState, CSiftPlan};
 use crate::eval_api::{
     sift_eval_pages_ranges, sift_plan_bind, sift_plan_dir_version, sift_state_open, sift_state_query,
 };
-use crate::guard::opt_slice;
-use crate::host::unwrap_or_raise;
 use crate::index_access::facets::readable::ReadableRows;
-use crate::index_access::visible_rows::{ReadDirectory, VisibleRows, verify_row};
+use crate::index_access::visible_rows::{ReadDirectory, VisibleRows, verify_row_entry};
 use core::ffi::{c_int, c_void};
 use core::marker::PhantomData;
 use sift_abi::HostRel;
@@ -63,9 +61,8 @@ impl<'a> IndexState<'a> {
     }
 
     pub(super) fn segments(&self) -> &[SiftSegEntry] {
-        let mut count = 0;
-        // SAFETY: the state keeps its directory, which has `count` entries.
-        unsafe { opt_slice(pg_dir_segs(self.get().dir.cast(), &mut count), count.max(0) as usize) }
+        // SAFETY: the state keeps its directory.
+        unsafe { pg_dir_segs(self.get().dir.cast()) }
     }
 
     pub(super) fn plan(&self, query: &[u8]) -> Result<SearchPlan<'_>, PgError> {
@@ -120,10 +117,11 @@ impl MatchPages<'_, '_> {
     }
 }
 
-unsafe extern "C" fn next_page(pages: *mut c_void, block: u32, rows: *const u64) -> bool {
+#[sift_pg_base::pg::pg_entry(entry = next_page_entry, abi = "C")]
+unsafe fn next_page(pages: *mut c_void, block: u32, rows: *const u64) -> Result<bool, sift_host::SiftError> {
     // SAFETY: the search passes the pages of `SearchPlan::run`, and the rows of one page.
     let (pages, rows) = unsafe { (&mut *pages.cast::<MatchPages<'_, '_>>(), &*rows.cast::<PageRows>()) };
-    unwrap_or_raise(pages.add(block, rows))
+    Ok(pages.add(block, rows)?)
 }
 
 unsafe extern "C" fn next_range(first: *mut c_void, low: *mut u32, high: *mut u32) -> bool {
@@ -157,9 +155,9 @@ impl SearchPlan<'_> {
                 sift_eval_pages_ranges(
                     self.plan,
                     visibility,
-                    Some(verify_row),
+                    Some(verify_row_entry),
                     (&raw mut rows).cast(),
-                    Some(next_page),
+                    Some(next_page_entry),
                     (&raw mut pages).cast(),
                     Some(next_range),
                     (&raw mut start).cast(),

@@ -45,12 +45,8 @@ struct FbScanState {
 }
 impl FbScanState {
     fn op(&self, op: FallbackOp, idx: usize, keep: bool, score: f32) -> Result<(bool, *mut c_void), SiftError> {
-        sift_pg_base::guard::host_out((false, ptr::null_mut()), |(ok, p), eb| {
-            // SAFETY: `self` owns live `pg_handles` until `end` consumes `self`.
-            unsafe {
-                fb_scan_op_rs(op as c_int, &self.pg_handles, idx as c_int, keep, score, self.max_score, ok, p, eb)
-            }
-        })
+        // SAFETY: `self` owns live `pg_handles` until `end` consumes `self`.
+        unsafe { fb_scan_op_rs(op as c_int, &self.pg_handles, idx as c_int, keep, score, self.max_score) }
     }
     fn count_row(&mut self) -> Result<(), SiftError> {
         let lim = limit(LIMIT_TERM_BYTES, SIFT_MAX_TERM_BYTES as u64) as c_int;
@@ -158,10 +154,8 @@ impl FbScanState {
         }
         self.op(FallbackOp::EpqFill, 0, false, 0.0)?;
         let score = self.row_score()?;
-        sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            // SAFETY: `self.pg_handles` is live.
-            unsafe { cscan_epq_finish_rs(&self.pg_handles, score, self.max_score, output, eb) }
-        })
+        // SAFETY: `self.pg_handles` is live.
+        unsafe { cscan_epq_finish_rs(&self.pg_handles, score, self.max_score) }
     }
     fn release(&mut self) -> Result<(), SiftError> {
         self.clauses.clear();

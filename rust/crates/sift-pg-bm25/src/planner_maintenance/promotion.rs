@@ -17,7 +17,7 @@ use crate::index_access::{check_interrupts, in_context};
 use crate::inv_driver::buffer_terms;
 use crate::seg_abi::CSiftScoreRef;
 use crate::text_index::TextIndex;
-use crate::write::{IndexWorkspace, SegmentSpill, TableColumns, TargetPages, segment_format};
+use crate::write::{IndexWorkspace, Spill, TableColumns, TargetPages, segment_spec};
 use crate::{SiftSegEntry, SiftTermFreq};
 use core::{mem, ptr};
 use sift_abi::HostWriteTarget;
@@ -50,7 +50,7 @@ struct GatheredDocs<'t> {
     fields: usize,
     spec: SegmentSpec,
     buffer: InvertedBuffer,
-    runs: Vec<Run<SegmentSpill<'t>>>,
+    runs: Vec<Run<Spill<'t>>>,
 }
 
 impl<'t> GatheredDocs<'t> {
@@ -67,9 +67,7 @@ impl<'t> GatheredDocs<'t> {
         let large = guard(|| unsafe { sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT) })?;
         let work = IndexWorkspace { budget, arena: None, columns: TableColumns::open(index, cx)?, progress: None };
         let attributes = work.layout();
-        let (format, stored) = segment_format(large, fields, attributes);
-        let spec =
-            SegmentSpec { generation: 0, format, positions, k1: score.k1, b: score.b, fields: stored, attributes };
+        let spec = segment_spec(0, large, fields, attributes, positions, score.k1, score.b);
         let buffer = InvertedBuffer::new(&SegmentSpec { fields, ..spec }, budget)?;
         Ok(Self { work, fields, spec, buffer, runs: Vec::new() })
     }
@@ -90,7 +88,9 @@ impl<'t> GatheredDocs<'t> {
 
     /// Adds the live documents of a stored segment as they are.
     fn add_segment(&mut self, index: &TextIndex, entry: &SiftSegEntry) -> Result<(), SiftError> {
-        let (pages, entry) = (sift_index_pages(index).with_runs(Runs::Maintenance), (*entry).into());
+        // SAFETY: the index is open, and every pin is dropped before this call returns.
+        let pages = sift_index_pages(index).with_runs(Runs::Maintenance);
+        let entry = (*entry).into();
         let meta = SegmentMeta::open(pages, &entry)?;
         let mut live = StoredLiveness::new(pages, &meta, &entry)?;
         self.runs.extend(Run::from_segment(pages, &meta, self.fields, &mut live, &self.work)?);
@@ -289,7 +289,9 @@ pub(super) fn heal(
             runs.add_segment(index, entry)?;
             continue;
         }
-        let (pages, entry) = (sift_index_pages(index).with_runs(Runs::Maintenance), (*entry).into());
+        // SAFETY: the index is open, and every pin is dropped before this step ends.
+        let pages = sift_index_pages(index).with_runs(Runs::Maintenance);
+        let entry = (*entry).into();
         let meta = SegmentMeta::open(pages, &entry)?;
         let mut live = StoredLiveness::new(pages, &meta, &entry)?;
         stream_documents(pages, &meta, &mut live, &mut Healer { texts: &mut texts, runs: &mut runs })?;

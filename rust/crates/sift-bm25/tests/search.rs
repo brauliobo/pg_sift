@@ -9,7 +9,7 @@ use sift_bm25::inv_buf::InvTermInput;
 use sift_bm25::query::{QueryLimits, read_query};
 use sift_bm25::read::{Filter, Matches, Search, SearchOptions, Segment, SegmentMeta, Verify};
 use sift_bm25::segment::masks::{OffsetMask, PageMask, PageMasks, bits_of, pages_of};
-use sift_bm25::write::{InvertedBuffer, SegmentSpec};
+use sift_bm25::write::{InvertedBuffer, SegmentSpec, WriteLimits};
 use sift_host::SiftError;
 
 const WORDS: [&str; 14] = [
@@ -255,8 +255,16 @@ fn keys(sb: u32, rows: &PageMasks) -> impl Iterator<Item = u64> {
 }
 
 fn write(analyzer: &Analyzer, docs: &[(u64, String)], generation: u64, positions: bool) -> (CSiftSegEntry, Pages) {
-    let spec =
-        SegmentSpec { generation, format: 1, positions, k1: 1.2, b: 0.75, fields: 0, attributes: Default::default() };
+    let spec = SegmentSpec {
+        generation,
+        format: 1,
+        positions,
+        k1: 1.2,
+        b: 0.75,
+        fields: 0,
+        attributes: Default::default(),
+        limits: WriteLimits::for_format(1),
+    };
     let (work, mut words) = (Work::new(64 << 20), DocBagScratch::default());
     let mut buffer = InvertedBuffer::new(&spec, work.budget).unwrap();
     for (key, text) in docs {

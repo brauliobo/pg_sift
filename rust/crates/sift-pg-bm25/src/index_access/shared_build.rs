@@ -1,12 +1,15 @@
 //! The state that the participants of a parallel build or merge of an index share.
 use super::host::build::{Bm25aRangesInfo, Bm25aSharedInfo};
 use super::safe_requests::{Field, fields, safe_request};
+use crate::SiftSegEntry;
 use crate::consts::{MAX_MERGE_FANIN, MAX_RANGES};
 use crate::runs::CSiftSpoolRef;
+use crate::runs::{CSiftTermCut, RunFiles};
 use crate::seg_abi::CSiftScoreRef;
 use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
 use core::marker::PhantomData;
+use core::ptr::NonNull;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
@@ -23,9 +26,9 @@ pub(crate) struct BuildShare {
 pub(crate) struct BuildStorage {
     pub fs: *mut sift_pg_base::sys::pg::FileSet,
     pub arena: *mut c_void,
-    pub ref_p: *mut c_void,
-    pub cut_ptr: *mut c_void,
-    pub seg_ptr: *mut c_void,
+    pub ref_p: *mut CSiftScoreRef,
+    pub cut_ptr: *mut CSiftTermCut,
+    pub seg_ptr: *mut SiftSegEntry,
     pub budget: usize,
     pub npart: c_int,
     pub f21: bool,
@@ -143,6 +146,12 @@ impl BuildShare {
     pub(crate) fn storage(&self) -> BuildStorage {
         // SAFETY: the state is live, and C computes the addresses of its parts.
         unsafe { bm25a_build_storage(self) }
+    }
+
+    /// The arena and the file set that the spools of the build live in.
+    pub(crate) fn files(&self) -> RunFiles {
+        let BuildStorage { fs, arena, .. } = self.storage();
+        RunFiles { fileset: NonNull::new(fs), arena: NonNull::new(arena.cast()) }
     }
 
     pub(crate) fn add_counts(&self, tuples: f64, indexed: f64) -> Result<(), SiftError> {

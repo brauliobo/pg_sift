@@ -1,6 +1,6 @@
 use crate::{SiftPosBlk, SiftPosBytes};
 use sift_abi::varint::put_varint;
-use sift_abi::{SiftErrBuf, SiftStatus};
+
 use sift_bm25::posting::posblk::{SIFT_POS_EVERY, br_get, br_load64, br_unary, posblk_put};
 use sift_bm25::varint::get_varint_u32;
 use sift_host::SiftError;
@@ -242,60 +242,21 @@ pub unsafe fn sift_posblk_get(bk: *mut SiftPosBlk, i: u32, v: *mut u32) -> bool 
         true
     }
 }
-pub unsafe fn sift_rs_posblk_encode(
-    p: *const u8,
-    len: usize,
-    k: u32,
-    out_vec: *mut *mut u8,
-    out_len: &mut usize,
-    out_cap: &mut usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            if p.is_null() || out_vec.is_null() {
-                return Err(SiftError::invalid("sift_rs_posblk_encode: null pointer"));
-            }
-            let raw = sift_pg_base::guard::opt_slice(p, len);
-            let mut buf = Vec::with_capacity(len.min(4096) + 16);
-            posblk_put(raw, k as usize, &mut buf)?;
-            let blen = buf.len();
-            let bcap = buf.capacity();
-            let bptr = buf.as_mut_ptr();
-            core::mem::forget(buf);
-            *out_vec = bptr;
-            *out_len = blen;
-            *out_cap = bcap;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
+pub fn sift_rs_posblk_encode(raw: &[u8], k: u32) -> Result<Vec<u8>, SiftError> {
+    let mut buf = Vec::with_capacity(raw.len().min(4096) + 16);
+    posblk_put(raw, k as usize, &mut buf)?;
+    Ok(buf)
 }
-pub unsafe fn sift_rs_vec_u8_free(ptr: *mut u8, len: usize, cap: usize) {
-    drop(unsafe { sift_pg_base::guard::reclaim_vec(ptr, len, cap) });
-}
-pub unsafe fn sift_rs_posblk_record_vec(
-    bk: *mut SiftPosBlk,
-    i: u32,
-    out_vec: *mut *mut u8,
-    out_len: &mut usize,
-    out_cap: &mut usize,
-) -> bool {
+pub unsafe fn sift_rs_posblk_record_vec(bk: &mut SiftPosBlk, i: u32) -> Option<Vec<u8>> {
     unsafe {
-        if bk.is_null() || out_vec.is_null() {
-            return false;
-        }
-        let bk = &mut *bk;
         let idx = i as usize;
-        let Some(bytes) = record_bytes(bk, idx) else {
-            return false;
-        };
+        let bytes = record_bytes(bk, idx)?;
         let mut rec = Vec::new();
         if (bytes[0] & BLK_RAW) != 0 {
             let start = bk.gofs[idx] as usize;
             let end = bk.gofs[idx + 1] as usize;
             if end > bytes.len() || start > end {
-                return false;
+                return None;
             }
             rec.extend_from_slice(&bytes[start..end]);
         } else {
@@ -304,14 +265,12 @@ pub unsafe fn sift_rs_posblk_record_vec(
             put_varint(&mut rec, (first << 1) | u64::from(n > 1));
             if n > 1 {
                 if !unary_seek_in_place(bk, bytes, bk.gofs[idx]) {
-                    return false;
+                    return None;
                 }
                 put_varint(&mut rec, u64::from(n - 2));
                 let mut rbp = bk.rb + bk.gofs[idx] * u64::from(bk.kr);
                 for _ in 1..n {
-                    let Some(g) = next_gap_in_place(bk, bytes, &mut rbp) else {
-                        return false;
-                    };
+                    let g = next_gap_in_place(bk, bytes, &mut rbp)?;
                     if g < 0x80 {
                         rec.push(g as u8);
                     } else {
@@ -322,22 +281,15 @@ pub unsafe fn sift_rs_posblk_record_vec(
             }
             if i + 1 == bk.k {
                 if bk.multi != 0 && !unary_seek_in_place(bk, bytes, bk.gofs[bk.k as usize]) {
-                    return false;
+                    return None;
                 }
                 let end_bits = if bk.multi != 0 { bk.upos } else { bk.end_bp };
                 if end_bits.div_ceil(8) != bk.nbits / 8 {
-                    return false;
+                    return None;
                 }
             }
         }
-        let rlen = rec.len();
-        let rcap = rec.capacity();
-        let rptr = rec.as_mut_ptr();
-        core::mem::forget(rec);
-        *out_vec = rptr;
-        *out_len = rlen;
-        *out_cap = rcap;
-        true
+        Some(rec)
     }
 }
 const _: () = {

@@ -1,5 +1,6 @@
 use super::{seg_corrupt_err, seg_read_rs, window_grow};
 use crate::dispatch::io::pg_segcache_get_sr;
+use crate::dispatch::live::Cached;
 use crate::host::{alloc_aligned, alloc_typed, check_interrupts_err, pg_alloc_res};
 use crate::liveness::live2_rs;
 use crate::seg_abi::{
@@ -7,15 +8,17 @@ use crate::seg_abi::{
     CSiftSegment, SIFT_ATTR_HAS_FIELDDL, SIFT_ATTR_MAXCOLS, SIFT_ATTR_ZONES, SIFT_DIRTY_WINDOW, SIFT_DL_CODE_SHIFT,
     SIFT_DOCDIR_RANKS, SIFT_DOCDIR_WINDOW, SIFT_FIELDDL_MAGIC, SIFT_MAX_FIELDS, SIFT_MAX_OFFSET, SIFT_PAGEMASK_WORDS,
     SIFT_SB_PAGES, SIFT_SEC_DOCMAP, SIFT_SEG_DIRTY, SIFT_SEGFMT_ATTR, SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDDL,
-    SIFT_SEGFMT_LIVEROWS, SIFT_SIMD_ALIGN, dl_row_bytes, live2_dirty_start, pc64, seg_chunk_inspect, seg_corrupt_msg,
-    seg_live_copy, seg_live_dirty, seg_live_of, seg_live2_dirty, seg_note_docdir_read, seg_sr_release, segcache_ready,
+    SIFT_SEGFMT_LIVEROWS, SIFT_SIMD_ALIGN, dl_row_bytes, live2_dirty_start, pc64, seg_corrupt_msg, seg_live_copy,
+    seg_live_dirty, seg_live_of, seg_live2_dirty, seg_note_docdir_read, seg_sr_release, segcache_ready,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_bm25::bitmap::{chunk_check_cstr, chunk_count, chunk_offsets, chunk_pagemask, chunk_width};
 use sift_bm25::varint::align4;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice_mut;
 const SIFT_SEGCACHE_DOCDIR: c_int = 0;
 unsafe extern "C" {
     static sift_docdir_min_sb: c_int;
@@ -87,16 +90,14 @@ unsafe fn docdir_cached(seg: &mut CSiftSegment, dm: &mut CDocMap, nsb: u32) -> R
             dm.rank_base = alloc_typed::<u64>(seg.mcxt.as_ref(), n + 1, false, false)?;
             return Ok((false, handle));
         }
-        let mut obj = ptr::null_mut();
-        let cached = pg_segcache_get_sr(
-            &raw mut seg.sr,
+        let Cached { hit: cached, obj, handle: pin } = pg_segcache_get_sr(
+            &mut seg.sr,
             SIFT_SEGCACHE_DOCDIR,
             u64::from(seg.entry.header_blk),
             n * (size_of::<CSiftDocSBRef>() + size_of::<u64>()) + size_of::<u64>(),
             seg.mcxt,
-            &raw mut obj,
-            &raw mut handle,
         )?;
+        handle = pin;
         dm.rank_base = obj.cast();
         dm.dir = dm.rank_base.add(n + 1).cast();
         #[cfg(feature = "host-pg")]
@@ -211,7 +212,7 @@ pub(crate) unsafe fn docmap_rs(seg: &mut CSiftSegment) -> Result<*mut CDocMap, S
         }
         dm.cur = -1;
         seg.docmap = raw_dm;
-        seg_sr_release(&raw mut seg.sr);
+        seg_sr_release(&mut seg.sr);
         Ok(seg.docmap)
     }
 }
@@ -303,24 +304,25 @@ pub(crate) unsafe fn load_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64
         if dm.dlcode > 2 {
             return Err(seg_corrupt_err(seg, c"DOCMAP record has invalid dl width code."));
         }
-        let mut pm = [0u64; 4];
-        let (count, bad, got_np, width) = seg_chunk_inspect(dm.rec.add(8), h1, pm.as_mut_ptr(), dm.om);
-        if count != h0 {
+        let chunk = crate::guard::opt_slice(dm.rec.add(8), h1 as usize);
+        if chunk_count(chunk) != h0 {
             return Err(seg_corrupt_err(seg, c"DOCMAP chunk count does not match doc count."));
         }
-        if !bad.is_null() {
+        if chunk_check_cstr(chunk).is_some() {
             return Err(seg_corrupt_err(seg, c"DOCMAP page chunk is corrupt."));
         }
+        let pm = chunk_pagemask(chunk);
         dm.pagemask.copy_from_slice(&pm[..SIFT_PAGEMASK_WORDS]);
-        let mut np = 0i32;
-        for w in &dm.pagemask {
-            np += pc64(*w) as i32;
-        }
-        if got_np != np {
+        let np = dm.pagemask.iter().map(|&w| pc64(w) as usize).sum::<usize>();
+        let om = crate::guard::opt_slice_mut(dm.om, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS);
+        if pm.iter().map(|&w| pc64(w) as usize).sum::<usize>() != np
+            || np > SIFT_SB_PAGES
+            || chunk_offsets(chunk, &pm, &mut om[..np * SIFT_OFFMASK_WORDS]) != np
+        {
             return Err(seg_corrupt_err(seg, c"DOCMAP chunk offsets count mismatch."));
         }
-        dm.np = np;
-        dm.nwmax = (width + 7) / 8;
+        dm.np = np as i32;
+        dm.nwmax = (chunk_width(chunk) as i32 + 7) / 8;
         dm.row0 = dm.rec.add(align4(8 + u64::from(h1)) as usize);
         dm.reclen = len;
         dm.current = r;
@@ -354,7 +356,7 @@ pub(super) unsafe fn sb_bit_dirty(seg: &mut CSiftSegment, sb: u32) -> Result<boo
                 let start = if seg.fmt >= SIFT_SEGFMT_LIVEROWS { live2_dirty_start(&(*live2_rs(seg)?).h) } else { 8 };
                 dm.dirty_first = (byte / SIFT_DIRTY_WINDOW) * SIFT_DIRTY_WINDOW;
                 let nbytes = SIFT_DIRTY_WINDOW.min(l.nsb.div_ceil(8) - dm.dirty_first) as usize;
-                seg_live_copy(&raw const l, start + u64::from(dm.dirty_first), nbytes, dm.dirty.as_mut_ptr())?;
+                seg_live_copy(&l, start + u64::from(dm.dirty_first), &mut dm.dirty[..nbytes])?;
             }
             return Ok(((dm.dirty[(byte - dm.dirty_first) as usize] >> (idx % 8)) & 1) != 0);
         }
@@ -362,9 +364,9 @@ pub(super) unsafe fn sb_bit_dirty(seg: &mut CSiftSegment, sb: u32) -> Result<boo
             seg.live = pg_alloc_res(seg.mcxt.as_ref(), l.nsb.div_ceil(8) as usize, false, false)?;
             if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
                 let h = (*live2_rs(seg)?).h;
-                seg_live2_dirty(&raw const l, &raw const h, seg.live.cast())?;
+                seg_live2_dirty(&l, &h, opt_slice_mut(seg.live.cast(), l.nsb.div_ceil(8) as usize))?;
             } else {
-                seg_live_dirty(&raw const l, seg.live.cast())?;
+                seg_live_dirty(&l, opt_slice_mut(seg.live.cast(), l.nsb.div_ceil(8) as usize))?;
             }
         }
         let b = *seg.live.cast::<u8>().add(byte as usize);

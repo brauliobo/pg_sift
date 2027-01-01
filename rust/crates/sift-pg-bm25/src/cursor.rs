@@ -71,7 +71,7 @@ impl GroupBuilder {
 }
 #[inline]
 pub(crate) unsafe fn cur_found(
-    c: *mut SiftCur,
+    c: &mut SiftCur,
     gid: u32,
     w: u32,
     pages: [u64; 4],
@@ -79,12 +79,10 @@ pub(crate) unsafe fn cur_found(
     base: u32,
     n: u32,
 ) -> *const SiftGrp {
-    unsafe {
-        let c = &mut *c;
-        c.g = SiftGrp { gid, w, base, n, pages, off };
-        c.state = 1;
-        &c.g
-    }
+    let c = &mut *c;
+    c.g = SiftGrp { gid, w, base, n, pages, off };
+    c.state = 1;
+    &c.g
 }
 #[inline]
 pub(crate) fn cur_ended(c: &mut SiftCur) -> *const SiftGrp {
@@ -183,7 +181,7 @@ unsafe fn packed_decode(
             set_err(err_out, c"GROUPED packed group does not match its page mask".as_ptr());
             return ptr::null();
         }
-        cur_found(c, gid, w, pages, buf, base, n)
+        cur_found(&mut *c, gid, w, pages, buf, base, n)
     }
 }
 pub unsafe fn sift_rs_gr_prep_read(
@@ -254,7 +252,7 @@ pub unsafe fn sift_rs_gr_decode(
                 set_err(err_out, c"GROUPED bitmap group does not match its page mask".as_ptr());
                 return ptr::null();
             }
-            return cur_found(c, key >> 8, w, pages, p_sl[32..].as_ptr(), base, n);
+            return cur_found(&mut *c, key >> 8, w, pages, p_sl[32..].as_ptr(), base, n);
         }
         let es = if w <= 32 { 2u64 } else { 4u64 };
         if u64::from(len) != u64::from(n) * es {
@@ -277,10 +275,10 @@ pub unsafe fn sift_rs_gr_decode(
             return ptr::null();
         }
         b.flush();
-        cur_found(c, key >> 8, w, b.pages, buf, base, n)
+        cur_found(&mut *c, key >> 8, w, b.pages, buf, base, n)
     }
 }
-pub unsafe fn sift_rs_gr_seek_mem(c: *mut SiftCur, target: u32, err_out: &mut *const c_char) -> *const SiftGrp {
+pub unsafe fn sift_rs_gr_seek_mem(c: &mut SiftCur, target: u32, err_out: &mut *const c_char) -> *const SiftGrp {
     unsafe {
         set_err(err_out, ptr::null());
         let cm = &mut *c;

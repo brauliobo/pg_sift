@@ -40,7 +40,7 @@ pub unsafe fn sift_plan_remember_theta(p: *const CSiftPlan, k: i64, theta: f32) 
             for i in 0..(plan.nleaves as usize) {
                 let l = plan.leaves.add(i);
                 if (*l).deferred {
-                    crate::wmemo_prefix_api::sift_wide_memo_hint(p, l, k, theta);
+                    crate::wmemo_prefix_api::sift_wide_memo_hint(&*p, &*l, k, theta);
                 }
             }
         }

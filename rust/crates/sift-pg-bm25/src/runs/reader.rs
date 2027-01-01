@@ -1,92 +1,78 @@
 use super::io::{
     attr_intlike, io_byte_rs, io_flush_rs, io_get_varint_rs, io_read_exact_rs, io_read_rs, io_seek_phys_rs,
-    io_varint_rs, io_write_rs, put_varint, reader_buf,
+    io_varint_rs, io_write_rs, reader_buf,
 };
 use super::*;
-use crate::host::{
-    alloc_typed, check_interrupts_err, pg_alloc_res, pg_lz4_bound, pg_lz4_supported, pg_spool_close, repalloc_res,
-    spool_budget, spool_read, spool_rewind, spool_write,
-};
-use core::ffi::c_int;
+use crate::host::{alloc_typed, check_interrupts_err, pg_alloc_res, pg_lz4_bound, pg_lz4_supported, repalloc_res};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::varint::unzigzag;
 use sift_host::SiftError;
-pub(super) unsafe fn run_sample_rs(io: &mut CRunIO, term: *const u8, len: c_int) -> Result<(), SiftError> {
-    let at = io.off + (io.len as u64);
-    unsafe {
-        let sample_bytes = runs_test_sample_bytes();
-        if io.nsmp > 0 && at.saturating_sub(io.smp_at) < sample_bytes {
-            return Ok(());
+pub(crate) fn run_sample_rs(io: &mut CRunIO, term: &[u8]) -> Result<(), SiftError> {
+    let at = io.off + io.len as u64;
+    if io.nsmp > 0 && at.saturating_sub(io.smp_at) < runs_test_sample_bytes() {
+        return Ok(());
+    }
+    if io.lz4 {
+        io_flush_rs(io)?;
+    }
+    let samples = match &mut io.samples {
+        Some(samples) => samples,
+        empty => empty.insert(unsafe { RunSpool::local(io.cap as usize)? }),
+    };
+    use sift_abi::varint::write_varint;
+    let mut record = [0u8; SIFT_MAX_TERM_BYTES + 30];
+    let mut n = write_varint(&mut record, term.len() as u64);
+    record[n..n + term.len()].copy_from_slice(term);
+    n += term.len();
+    n += write_varint(&mut record[n..], if io.lz4 { io.phys_off } else { at });
+    n += write_varint(&mut record[n..], at);
+    samples.write(&record[..n])?;
+    io.smp_at = at;
+    io.nsmp += 1;
+    Ok(())
+}
+pub fn sift_rs_r3_run_finish(run: &mut CSiftRun, io: &mut CRunIO) -> Result<(), SiftError> {
+    runs_visit_finish();
+    let end = io.off + io.len as u64;
+    io_varint_rs(io, 0)?;
+    io_flush_rs(io)?;
+    run.trailer = io.phys_off;
+    io.lz4 = false;
+    io_varint_rs(io, u64::from(io.nsmp))?;
+    io_varint_rs(io, end)?;
+    io_flush_rs(io)?;
+    if let Some(samples) = io.samples.take() {
+        let mut left = samples.len();
+        samples.rewind()?;
+        while left > 0 {
+            let n = left.min(io.cap as u64) as usize;
+            let buf = unsafe { crate::guard::opt_slice_mut(io.buf, n) };
+            samples.read(buf)?;
+            io_write_rs(io, buf)?;
+            left -= n as u64;
+            check_interrupts_err()?;
         }
-        if io.lz4 {
-            io_flush_rs(io)?;
-        }
-        if io.samples.is_null() {
-            io.samples = spool_budget(io.cap as usize)?;
-        }
-        let mut record = [0u8; SIFT_MAX_TERM_BYTES + 30];
-        let ulen = len.max(0) as usize;
-        let mut p = put_varint(record.as_mut_ptr(), ulen as u64);
-        sift_pg_base::guard::copy_opt(term, p, ulen);
-        p = put_varint(p.add(ulen), if io.lz4 { io.phys_off } else { at });
-        p = put_varint(p, at);
-        let nbytes = p.offset_from(record.as_ptr()) as usize;
-        spool_write(io.samples, record.as_ptr().cast(), nbytes)?;
-        io.smp_at = at;
-        io.nsmp += 1;
+    }
+    let spool = io.spool.take().ok_or_else(|| SiftError::invariant("sift: finishing an unopened build run"))?;
+    if run.files.fileset.is_none() {
+        spool.rewind()?;
+        run.spool = Some(spool);
+    } else {
+        run.storage = spool.export()?;
     }
     Ok(())
 }
-pub unsafe fn sift_rs_r3_run_sample(io: *mut CRunIO, term: *const u8, len: c_int) -> Result<(), SiftError> {
-    unsafe { run_sample_rs(&mut *io, term, len) }
-}
-pub unsafe fn sift_rs_r3_run_finish(run: *mut CSiftRun, io: *mut CRunIO) -> Result<(), SiftError> {
+pub(super) fn reader_next_term_rs(rd: &mut CRunReader<'_>) -> Result<(), SiftError> {
     unsafe {
-        runs_visit_finish();
-        let io_ref = &mut *io;
-        let run_ref = &mut *run;
-        let end = io_ref.off + (io_ref.len as u64);
-        io_varint_rs(io_ref, 0)?;
-        io_flush_rs(io_ref)?;
-        run_ref.trailer = io_ref.phys_off;
-        io_ref.lz4 = false;
-        io_varint_rs(io_ref, u64::from(io_ref.nsmp))?;
-        io_varint_rs(io_ref, end)?;
-        io_flush_rs(io_ref)?;
-        if !io_ref.samples.is_null() {
-            let mut left = sift_pg_core::sys::runtime::spool::sift_spool_len(io_ref.samples.cast());
-            spool_rewind(io_ref.samples)?;
-            while left > 0 {
-                let n = left.min(io_ref.cap as u64) as usize;
-                spool_read(io_ref.samples, io_ref.buf.cast(), n)?;
-                io_write_rs(io_ref, io_ref.buf, n)?;
-                left -= n as u64;
-                check_interrupts_err()?;
-            }
-            pg_spool_close(io_ref.samples);
-        }
-        if !run_ref.fileset.is_null() {
-            run_ref.storage = spool_export(run_ref.spool.cast())?;
-            run_ref.spool = ptr::null_mut();
-        } else {
-            spool_rewind(run_ref.spool)?;
-        }
-    }
-    Ok(())
-}
-pub(super) fn reader_next_term_rs(rd: &mut CRunReader) -> Result<(), SiftError> {
-    unsafe {
-        if !rd.sc.is_null() {
-            let mut term = ptr::null();
-            let mut len: c_int = 0;
-            let Some((df, haspos)) = runs_seg_cursor_term(rd.sc, &raw mut term, &raw mut len)? else {
+        if let Some(cursor) = rd.sc.as_deref_mut() {
+            let Some((term, df, haspos)) = cursor.next_term()? else {
                 rd.len = 0;
                 return Ok(());
             };
-            rd.len = len;
-            sift_pg_base::guard::copy_opt(term, rd.term.as_mut_ptr(), len.max(0) as usize);
+            rd.len = term.len() as i32;
+            rd.term[..term.len()].copy_from_slice(term);
             rd.df = df;
             rd.thaspos = haspos;
             return Ok(());
@@ -110,29 +96,13 @@ pub(super) fn reader_next_term_rs(rd: &mut CRunReader) -> Result<(), SiftError> 
     }
     Ok(())
 }
-pub unsafe fn sift_rs_r3_runs_reader_next_term(rd: *mut CRunReader) -> Result<(), SiftError> {
-    unsafe { reader_next_term_rs(&mut *rd) }
-}
-pub(super) fn reader_next_doc_rs(rd: &mut CRunReader) -> Result<bool, SiftError> {
+pub(super) fn reader_next_doc_rs(rd: &mut CRunReader<'_>) -> Result<bool, SiftError> {
     unsafe {
-        if !rd.sc.is_null() {
-            let (mut fdl, mut ok) = (ptr::null(), false);
-            crate::host::call_host(|err| {
-                crate::livestream::sift_rs_r3_seg_cursor_doc(
-                    rd.sc.cast(),
-                    &raw mut rd.dkey,
-                    &raw mut rd.ddl,
-                    &raw mut fdl,
-                    &raw mut ok,
-                    err,
-                )
-            })?;
-            if !ok {
-                return Ok(false);
-            }
-            if !fdl.is_null() && rd.nf > 0 {
-                sift_pg_base::guard::copy_opt(fdl, rd.dfdl.as_mut_ptr(), rd.nf.max(0) as usize);
-            }
+        if let Some(cursor) = rd.sc.as_deref_mut() {
+            let Some((key, dl, fdl)) = cursor.next_doc()? else { return Ok(false) };
+            rd.dkey = key;
+            rd.ddl = dl;
+            rd.dfdl[..fdl.len()].copy_from_slice(fdl);
             return Ok(true);
         }
         if rd.dleft == 0 {
@@ -156,64 +126,50 @@ pub(super) fn reader_next_doc_rs(rd: &mut CRunReader) -> Result<bool, SiftError>
     }
     Ok(true)
 }
-pub(super) unsafe fn post_read_rs(rd: &mut CRunReader, dst: *mut u8, cap: usize) -> Result<usize, SiftError> {
+pub(super) fn post_read_rs(rd: &mut CRunReader<'_>, mut dst: Option<&mut [u8]>) -> Result<usize, SiftError> {
     let mut n = 0usize;
-    unsafe {
-        while rd.pos_left != 0 && n < cap {
-            let c = io_byte_rs(&mut rd.io)?;
-            if !dst.is_null() {
-                *dst.add(n) = c;
-            }
-            n += 1;
-            if rd.pos_header || rd.pos_count {
-                rd.pos_value |= u64::from(c & 0x7f) << (rd.pos_shift as u32);
-            }
-            if (c & 0x80) != 0 {
-                rd.pos_shift += 7;
-                if rd.pos_shift >= 35 {
-                    return Err(SiftError::invariant("sift: invalid build run position"));
-                }
-                continue;
-            }
-            rd.pos_shift = 0;
-            rd.pos_left -= 1;
-            if rd.pos_header {
-                rd.pos_header = false;
-                rd.pos_count = (rd.pos_value & 1) != 0;
-                rd.pos_left = u64::from(rd.pos_count);
-            } else if rd.pos_count {
-                rd.pos_count = false;
-                rd.pos_left = rd.pos_value + 1;
-            }
-            rd.pos_value = 0;
+    let cap = dst.as_ref().map_or(BLCKSZ, |buf| buf.len());
+    while rd.pos_left != 0 && n < cap {
+        let c = io_byte_rs(&mut rd.io)?;
+        if let Some(buf) = &mut dst {
+            buf[n] = c;
         }
+        n += 1;
+        if rd.pos_header || rd.pos_count {
+            rd.pos_value |= u64::from(c & 0x7f) << (rd.pos_shift as u32);
+        }
+        if (c & 0x80) != 0 {
+            rd.pos_shift += 7;
+            if rd.pos_shift >= 35 {
+                return Err(SiftError::invariant("sift: invalid build run position"));
+            }
+            continue;
+        }
+        rd.pos_shift = 0;
+        rd.pos_left -= 1;
+        if rd.pos_header {
+            rd.pos_header = false;
+            rd.pos_count = (rd.pos_value & 1) != 0;
+            rd.pos_left = u64::from(rd.pos_count);
+        } else if rd.pos_count {
+            rd.pos_count = false;
+            rd.pos_left = rd.pos_value + 1;
+        }
+        rd.pos_value = 0;
     }
     Ok(n)
 }
-pub(super) fn post_next_rs(rd: &mut CRunReader) -> Result<bool, SiftError> {
+pub(super) fn post_next_rs(rd: &mut CRunReader<'_>) -> Result<bool, SiftError> {
     unsafe {
-        if !rd.sc.is_null() {
-            let (mut rec, mut ok) = (ptr::null(), false);
-            crate::host::call_host(|err| {
-                crate::livestream::sift_rs_r3_seg_cursor_posting(
-                    rd.sc.cast(),
-                    &raw mut rd.pkey,
-                    &raw mut rd.ptf,
-                    &raw mut rd.pdl,
-                    &raw mut rec,
-                    &raw mut rd.prlen,
-                    &raw mut ok,
-                    err,
-                )
-            })?;
-            if !ok {
-                return Ok(false);
-            }
-            rd.prec = rec.cast_mut();
+        if let Some(cursor) = rd.sc.as_deref_mut() {
+            let Some((key, tf, dl)) = cursor.next_posting()? else { return Ok(false) };
+            rd.pkey = key;
+            rd.ptf = tf;
+            rd.pdl = dl;
             return Ok(true);
         }
         while rd.pos_left != 0 {
-            post_read_rs(rd, ptr::null_mut(), BLCKSZ)?;
+            post_read_rs(rd, None)?;
             check_interrupts_err()?;
         }
         if rd.pleft == 0 {
@@ -223,52 +179,57 @@ pub(super) fn post_next_rs(rd: &mut CRunReader) -> Result<bool, SiftError> {
         rd.ptf = if (v & 1) != 0 { io_byte_rs(&mut rd.io)? } else { 1 };
         rd.pkey = rd.pkey.wrapping_add(v >> 1);
         rd.pdl = io_get_varint_rs(&mut rd.io)? as u16;
-        rd.prlen = 0;
         rd.pos_header = rd.thaspos;
         rd.pos_left = u64::from(rd.thaspos);
         rd.pleft -= 1;
     }
     Ok(true)
 }
-pub unsafe fn sift_rs_r3_runs_open_readers(
-    runs: *mut *mut CSiftRun,
-    nruns: c_int,
+pub unsafe fn sift_rs_r3_runs_open_readers<'a>(
+    runs: &'a mut [&mut CSiftRun],
     budget: usize,
-) -> Result<(*mut CRunReader, bool, u64), SiftError> {
+) -> Result<(&'a mut [CRunReader<'a>], bool, u64), SiftError> {
     unsafe {
-        let nr = nruns.max(0) as usize;
-        let rd = alloc_typed::<CRunReader>(None, nr.max(1), true, false)?;
+        let nr = runs.len();
+        let nruns = nr as i32;
+        let rd = alloc_typed::<CRunReader<'_>>(None, nr.max(1), true, false)?;
+        let rd = crate::guard::opt_slice_mut(rd, nr);
+        let mut layout = None;
         let mut compressed: *mut u8 = ptr::null_mut();
         let mut frame_max = 0u32;
+        let mut scratch_len = 0;
         let lz4_ok = pg_lz4_supported();
         let (mut positions, mut ndocs) = (true, 0u64);
-        for i in 0..nr {
-            let r = &mut *rd.add(i);
+        for (i, (r, run)) in rd.iter_mut().zip(runs.iter_mut()).enumerate() {
             r.idx = i as i32;
             r.khi = u64::MAX;
-            r.io.spool = crate::runs::entry::run_open_read_res(*runs.add(i))?;
+            r.io.spool = Some(crate::runs::entry::run_open_read(run)?);
             io_seek_phys_rs(&mut r.io, 0)?;
             let mut used_lz4 = false;
             if lz4_ok {
-                let mut magic = 0u32;
-                let got = io_read_rs(&mut r.io, (&raw mut magic).cast(), size_of::<u32>())?;
-                if got == size_of::<u32>() && magic == RUN_LZ4_MAGIC {
-                    let mut frame = 0u32;
-                    io_read_exact_rs(&mut r.io, (&raw mut frame).cast(), size_of::<u32>())?;
+                let mut magic = [0u8; 4];
+                let got = io_read_rs(&mut r.io, &mut magic)?;
+                if got == size_of::<u32>() && u32::from_ne_bytes(magic) == RUN_LZ4_MAGIC {
+                    let mut frame = [0u8; 4];
+                    io_read_exact_rs(&mut r.io, &mut frame)?;
+                    let frame = u32::from_ne_bytes(frame);
                     if (frame as usize) < BLCKSZ || (frame as usize) > IO_BUF {
                         return Err(SiftError::invariant("sift: invalid compressed build run frame size"));
                     }
                     r.io.lz4 = true;
                     r.io.cap = frame as i32;
-                    r.io.buf = pg_alloc_res(None, frame as usize, false, false)?;
+                    r.io.buf = pg_alloc_res(None, frame as usize, true, false)?;
                     if frame > frame_max {
                         frame_max = frame;
                         let bound = pg_lz4_bound(frame_max as i32).max(1) as usize;
                         compressed = if compressed.is_null() {
-                            pg_alloc_res(None, bound, false, false)?
+                            pg_alloc_res(None, bound, true, false)?
                         } else {
-                            repalloc_res(compressed, bound, false)?
+                            let grown = repalloc_res(compressed, bound, false)?;
+                            grown.add(scratch_len).write_bytes(0, bound - scratch_len);
+                            grown
                         };
+                        scratch_len = bound;
                     }
                     r.io.cbuf = compressed;
                     used_lz4 = true;
@@ -278,25 +239,24 @@ pub unsafe fn sift_rs_r3_runs_open_readers(
             }
             if !used_lz4 {
                 r.io.cap = reader_buf(budget, nruns);
-                r.io.buf = pg_alloc_res(None, r.io.cap as usize, false, false)?;
+                r.io.buf = pg_alloc_res(None, r.io.cap as usize, true, false)?;
             }
             r.dleft = io_get_varint_rs(&mut r.io)?;
             r.haspos = io_get_varint_rs(&mut r.io)? != 0;
             r.nf = io_get_varint_rs(&mut r.io)? as i32;
             r.attr_layout = io_get_varint_rs(&mut r.io)? as u16;
-            let r0 = &*rd;
-            if r.attr_layout != r0.attr_layout {
+            let (attr_layout, nf) = *layout.get_or_insert((r.attr_layout, r.nf));
+            if r.attr_layout != attr_layout {
                 return Err(SiftError::invariant("sift: inconsistent captured attributes in build runs"));
             }
-            if r.nf != r0.nf {
+            if r.nf != nf {
                 return Err(SiftError::invariant("sift: runs with different field counts cannot merge"));
             }
             ndocs += r.dleft;
             positions &= r.haspos;
         }
         if lz4_ok {
-            for i in 0..nr {
-                let r = &mut *rd.add(i);
+            for r in rd.iter_mut() {
                 if r.io.lz4 {
                     r.io.cbuf = compressed;
                 }
@@ -307,13 +267,13 @@ pub unsafe fn sift_rs_r3_runs_open_readers(
 }
 
 #[cfg(feature = "host-pg")]
-pub(crate) struct BuildInput<'a> {
-    io: &'a mut CRunIO,
+pub(crate) struct BuildInput<'a, 's> {
+    io: &'a mut InputIo<'s>,
     positions: bool,
 }
 
 #[cfg(feature = "host-pg")]
-impl sift_bm25::write::RunInput for BuildInput<'_> {
+impl sift_bm25::write::RunInput for BuildInput<'_, '_> {
     fn byte(&mut self) -> Result<u8, SiftError> {
         io_byte_rs(self.io)
     }
@@ -337,10 +297,10 @@ impl sift_bm25::write::RunInput for BuildInput<'_> {
 }
 
 #[cfg(feature = "host-pg")]
-impl CRunReader {
+impl<'s> CRunReader<'s> {
     /// # Safety
     /// The reader must be open and its run must stay open until the input is consumed.
-    pub(crate) unsafe fn build_input(&mut self) -> Result<sift_bm25::write::Run<BuildInput<'_>>, SiftError> {
+    pub(crate) fn build_input(&mut self) -> Result<sift_bm25::write::Run<BuildInput<'_, 's>>, SiftError> {
         use sift_bm25::segment::attributes::AttributeLayout;
         use sift_bm25::write::{Run, RunInfo};
         let attributes = AttributeLayout::new(io::attr_cols(self.attr_layout), attr_intlike(self.attr_layout))?;

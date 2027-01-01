@@ -1,5 +1,4 @@
 use core::ffi::{c_int, c_void};
-use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 
 pub mod cuts_api;
@@ -9,32 +8,27 @@ mod io;
 mod merge_docs;
 mod merge_terms;
 mod reader;
+mod spool;
+pub use spool::{RunFiles, RunSpool};
 pub mod segs_api;
 pub(super) use crate::consts::{MAX_MERGE_FANIN, SIFT_ATTR_MAXCOLS, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES};
-pub use cuts_shrink::{
-    sift_rs_r3_dump_postings, sift_rs_r3_dump_term, sift_rs_r3_runs_cuts, sift_rs_r3_runs_seek_range,
-    sift_rs_r3_runs_shrink,
-};
+
 pub(crate) use io::io_put_rs;
 #[cfg(feature = "host-pg")]
 pub(crate) use io::{io_put_attrs_rs, io_varint_rs};
-pub use io::{sift_merge_fanin, sift_rs_r3_io_flush, sift_rs_r3_io_init_write, sift_runs_reader_mem};
-pub use merge_docs::sift_rs_r3_runs_merge_docs;
-pub use merge_terms::{sift_rs_r3_runs_merge_readers, sift_rs_r3_runs_merge_terms};
-pub use reader::{
-    sift_rs_r3_run_finish, sift_rs_r3_run_sample, sift_rs_r3_runs_open_readers, sift_rs_r3_runs_reader_next_term,
-};
+pub use io::{sift_merge_fanin, sift_rs_r3_io_init_write, sift_runs_reader_mem};
+pub(crate) use merge_terms::{sift_rs_r3_runs_merge_readers, sift_rs_r3_runs_merge_terms};
+pub(crate) use reader::run_sample_rs;
+pub use reader::{sift_rs_r3_run_finish, sift_rs_r3_runs_open_readers};
 pub(super) const BATCH: usize = 1024;
 pub(super) const IO_BUF: usize = 65536;
 pub(super) const RUN_LZ4_MAGIC: u32 = 0x5352_5A31;
 /// C-ABI mirror of `SiftSpoolRef`.
 pub use sift_pg_base::abi::engine::CSiftSpoolRef;
-/// C-ABI mirror of `SiftRun` (header up to flexible array `sum_fdl`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CSiftRun {
-    pub spool: *mut c_void,
-    pub arena: *mut c_void,
+    pub(crate) spool: Option<RunSpool>,
+    pub files: RunFiles,
     pub storage: CSiftSpoolRef,
     pub resident_limit: usize,
     pub ndocs: u64,
@@ -44,16 +38,17 @@ pub struct CSiftRun {
     pub sum_dl: u64,
     pub trailer: u64,
     pub level: c_int,
-    pub fileset: *mut sift_pg_base::sys::pg::FileSet,
     pub worker: c_int,
     pub id: c_int,
     pub nfields: c_int,
+    pub sum_fdl: [u64; SIFT_MAX_FIELDS],
 }
-/// C-ABI mirror of `RunIO` in `src/bm25/runs_int.h`.
+pub type CRunIO = RunIo<RunSpool>;
+pub(super) type InputIo<'a> = RunIo<&'a RunSpool>;
+#[derive(Debug)]
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CRunIO {
-    pub spool: *mut c_void,
+pub struct RunIo<S> {
+    pub(super) spool: Option<S>,
     pub buf: *mut u8,
     pub cbuf: *mut u8,
     pub cap: c_int,
@@ -63,16 +58,20 @@ pub struct CRunIO {
     pub off: u64,
     pub phys_off: u64,
     pub slice_end: u64,
-    pub samples: *mut c_void,
+    pub(super) samples: Option<RunSpool>,
     pub nsmp: u32,
     pub smp_at: u64,
 }
 sift_pg_base::from_zeros!(CRunIO);
-/// C-ABI mirror of `RunReader` in `src/bm25/runs/int.h`.
+impl Default for CRunIO {
+    fn default() -> Self {
+        Self::new_zeroed()
+    }
+}
+#[derive(Debug)]
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CRunReader {
-    pub io: CRunIO,
+pub struct CRunReader<'a> {
+    pub(super) io: InputIo<'a>,
     pub idx: c_int,
     pub term: [u8; SIFT_MAX_TERM_BYTES],
     pub len: c_int,
@@ -91,35 +90,15 @@ pub struct CRunReader {
     pub pkey: u64,
     pub ptf: u8,
     pub pdl: u16,
-    pub prec: *mut u8,
-    pub prlen: u32,
     pub pos_value: u64,
     pub pos_left: u64,
     pub pos_shift: c_int,
     pub pos_header: bool,
     pub pos_count: bool,
-    pub sc: *mut c_void,
+    pub(super) sc: Option<&'a mut crate::livestream::CSiftSegCursor>,
     pub klo: u64,
     pub khi: u64,
 }
-#[derive(Copy, Clone, Debug)]
-pub struct CBatch {
-    pub pw: *mut crate::postw_api::CSiftPostingWriter,
-    pub run: *mut CRunIO,
-    pub prev: u64,
-    pub n: c_int,
-    pub keys: [u64; BATCH],
-    pub tf: [u8; BATCH],
-    pub dl: [u16; BATCH],
-    pub haspos: bool,
-    pub termpos: u64,
-    pub pos: *mut u8,
-    pub poslen: usize,
-    pub poscap: usize,
-    pub pos_limit: usize,
-    pub plen: [u32; BATCH],
-}
-sift_pg_base::from_zeros!(CBatch);
 /// C-ABI mirror of `RunHome` in `src/bm25/runs.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -135,52 +114,12 @@ pub struct CRunHome {
     pub progress: Option<unsafe extern "C" fn(u64, u64)>,
 }
 sift_pg_base::from_zeros!(CRunHome);
-/// C-ABI mirror of `MergeOut` in `src/bm25/runs/int.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CMergeOut {
-    pub sw: *mut c_void,
-    pub budget: usize,
-    pub run: *mut CSiftRun,
-    pub io: CRunIO,
-    pub prev: u64,
-    pub home: *mut CRunHome,
-}
-/// C-ABI mirror of `SiftTermCut` in `src/bm25/runs.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTermCut {
-    pub len: c_int,
-    pub term: [u8; SIFT_MAX_TERM_BYTES],
+pub(crate) enum MergeOutput<'a, 'cx> {
+    Segment(&'a mut crate::writer::CSiftSegmentWriter<'cx>),
+    Run { run: &'a mut CSiftRun, home: &'a CRunHome, io: &'a mut CRunIO, prev: u64 },
 }
 pub(super) use crate::dispatch::eval::{
     runs_limit_resident, runs_report_progress, runs_test_fanin, runs_test_merge_term, runs_test_sample_bytes,
     runs_visit_finish,
 };
-pub(super) use crate::dispatch::io::spool_export;
-pub(super) unsafe fn runs_segw_begin_term(
-    sw: *mut c_void,
-    term: *const u8,
-    len: c_int,
-    df: u64,
-) -> Result<*mut crate::postw_api::CSiftPostingWriter, SiftError> {
-    unsafe {
-        let pw = crate::writer::sift_rs_r3_segw_begin_term(sw.cast(), term, len)?;
-        (&mut *pw).expect_df(df);
-        Ok(pw)
-    }
-}
-pub(super) unsafe fn runs_seg_cursor_term(
-    sc: *mut c_void,
-    out_term: *mut *const u8,
-    out_len: *mut c_int,
-) -> Result<Option<(u64, bool)>, SiftError> {
-    unsafe {
-        let mut info = <crate::SiftTermInfo as FromZeros>::new_zeroed();
-        let mut ok = false;
-        crate::host::call_host(|err| {
-            crate::livestream::sift_rs_r3_seg_cursor_term(sc.cast(), out_term, out_len, &mut info, &mut ok, err)
-        })?;
-        Ok(ok.then_some((u64::from(info.df), (info.flags & crate::seg_abi::SIFT_TERM_POS) != 0)))
-    }
-}
+pub use sift_bm25::seg_read_plan::CTermCut as CSiftTermCut;

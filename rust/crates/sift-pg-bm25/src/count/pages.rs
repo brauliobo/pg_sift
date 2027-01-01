@@ -73,7 +73,7 @@ fn offmask_popcount(m: &[u64; SIFT_OFFMASK_WORDS]) -> c_int {
 unsafe fn allvisible(cc: &mut CountCtx, sb: u32) -> Result<[u64; SIFT_PAGEMASK_WORDS], SiftError> {
     if sb != cc.sb {
         cc.sb = sb;
-        unsafe { eval_vis_sb_mask(cc.vis, sb, cc.allvis.as_mut_ptr())? };
+        unsafe { eval_vis_sb_mask(&mut *cc.vis.cast(), sb, &mut cc.allvis)? };
     }
     Ok(cc.allvis)
 }
@@ -88,7 +88,7 @@ pub(super) unsafe fn visible_offsets(
         if ((av[page / 64] >> (page % 64)) & 1) != 0 {
             return Ok(offmask_popcount(offmask));
         }
-        eval_vis_filter_page(cc.vis.cast(), blk, offmask.as_mut_ptr())
+        eval_vis_filter_page(&mut *cc.vis.cast(), blk, offmask)
     }
 }
 unsafe fn recheck_page(cc: &mut CountCtx, pm: &mut CSiftPageMatch) -> Result<c_int, SiftError> {
@@ -268,7 +268,7 @@ unsafe fn count_group_rs(
                 }
             }
         }
-        seg_sr_release(&raw mut (&mut *seg).sr);
+        seg_sr_release(&mut (&mut *seg).sr);
         Ok(n)
     }
 }

@@ -11,7 +11,7 @@ use sift_bm25::query::{QueryLimits, read_query};
 use sift_bm25::read::{
     DocCache, Hit, RankOptions, RankVerify, Ranked, Scoring, SearchOptions, Segment, SegmentMeta, Verdict,
 };
-use sift_bm25::write::{InvertedBuffer, SegmentSpec};
+use sift_bm25::write::{InvertedBuffer, SegmentSpec, WriteLimits};
 use sift_host::SiftError;
 
 const FIELD_SEPARATOR: char = '\u{1d}';
@@ -42,6 +42,7 @@ impl Corpus {
             b,
             fields: fields.len(),
             attributes: Default::default(),
+            limits: WriteLimits::for_format(11),
         };
 
         // Split documents across two segments so multi-segment IDF/avgdl/merging is always exercised.

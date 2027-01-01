@@ -220,8 +220,8 @@ pub fn sift_rs_deadkeys_note_bound(
         },
     );
 }
-pub unsafe fn sift_deadkeys_drop_file(loc: *const CRelFileLocator) {
-    let target = unsafe { *loc };
+pub unsafe fn sift_deadkeys_drop_file(loc: &CRelFileLocator) {
+    let target = *loc;
     lock_unpoison(&DEADKEYS).retain_entries(|k, _| k.rel != target);
 }
 #[allow(clippy::too_many_arguments)]

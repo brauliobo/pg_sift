@@ -39,7 +39,7 @@ pub(crate) unsafe fn seg_corrupt_err(seg: &CSiftSegment, msg: &core::ffi::CStr) 
     }
 }
 pub(super) unsafe fn seg_read_rs(seg: &mut CSiftSegment, off: u64, len: usize, dst: *mut u8) -> Result<(), SiftError> {
-    unsafe { seg_sr_read(&raw mut seg.sr, off, len, dst) }
+    unsafe { seg_sr_read(&mut seg.sr, off, crate::guard::opt_slice_mut(dst, len)) }
 }
 pub(super) unsafe fn window_grow(
     mcxt: Option<&sift_abi::HostMemCtx>,
@@ -67,7 +67,7 @@ unsafe fn drop_ptr<T>(p: &mut *mut T) {
     }
 }
 pub fn sift_seg_init() {}
-pub unsafe fn sift_seg_release_sb(seg: *mut CSiftSegment) {
+pub unsafe fn sift_seg_release_sb(seg: &mut CSiftSegment) {
     unsafe {
         let seg = &mut *seg;
         if !seg.docmap.is_null() {
@@ -108,9 +108,9 @@ pub unsafe fn sift_seg_release_sb(seg: *mut CSiftSegment) {
 }
 pub unsafe fn sift_seg_close(seg: *mut CSiftSegment) {
     unsafe {
-        seg_sr_release(&raw mut (*seg).sr);
+        seg_sr_release(&mut (*seg).sr);
         if (*seg).uncached {
-            sift_seg_release_sb(seg);
+            sift_seg_release_sb(&mut *seg);
         }
     }
 }
@@ -179,7 +179,7 @@ pub unsafe fn sift_rs_r3_seg_open(
                 slots: seg.fmt >= SIFT_SEGFMT_LIVEROWS && (ent.flags & SIFT_SEG_DIRTY) != 0,
             };
             seg.dict = crate::dict::SegDict::open(&raw mut seg.sr, h, format, mcxt)?;
-            seg_sr_release(&raw mut seg.sr);
+            seg_sr_release(&mut seg.sr);
             Ok(raw)
         })();
         drop(_old_mcxt);

@@ -131,7 +131,7 @@ impl CurHost for FfiCurHost {
             let (has_loc, has_read) = (cr.u.gr.locate.is_some(), cr.group_read.is_some());
             if !has_loc && !has_read {
                 let mut err = ptr::null();
-                let g = sift_rs_gr_seek_mem(c, target, &mut err);
+                let g = sift_rs_gr_seek_mem(&mut *c, target, &mut err);
                 if !err.is_null() {
                     return Err(HostErr::Corrupt(cstr_to_static(err)));
                 }
@@ -224,7 +224,7 @@ impl CurHost for FfiCurHost {
         let c = Self::cur_ptr(id);
         if self.kind(id) == CurKind::List {
             let mut err = ptr::null();
-            let g = unsafe { sift_rs_ls_seek(c, target, &mut err) };
+            let g = unsafe { sift_rs_ls_seek(&mut *c, target, &mut err) };
             if !err.is_null() {
                 return Err(HostErr::Corrupt(cstr_to_static(err)));
             }
@@ -267,7 +267,7 @@ impl CurHost for FfiCurHost {
         }
     }
     fn or_merge_at(&mut self, id: usize, mg: u32, hlen: usize) {
-        unsafe { sift_rs_or_merge_at(Self::cur_ptr(id), mg, hlen as i32) };
+        unsafe { sift_rs_or_merge_at(&mut *Self::cur_ptr(id), mg, hlen as i32) };
     }
     fn and2_into(&mut self, dst: usize, a: usize, b: usize, mask: [u64; 4]) {
         unsafe {
@@ -370,7 +370,7 @@ fn init_op_common(
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cur_init_window(
-    c: *mut SiftCur,
+    c: &mut SiftCur,
     ng: u32,
     total: u32,
     plen: u64,
@@ -425,7 +425,7 @@ pub unsafe fn sift_rs_cur_init_and(
 }
 pub unsafe fn sift_rs_cur_init_or(
     ops: &SiftCurHostOps,
-    c: *mut SiftCur,
+    c: &mut SiftCur,
     kid: *mut *mut SiftCur,
     k: c_int,
     buf: *mut u8,

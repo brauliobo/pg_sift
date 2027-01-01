@@ -121,7 +121,10 @@ pub unsafe extern "C" fn sift_query_parse(src: *const c_char, len: c_int) -> *mu
         if i64::from(len) > lim.query_bytes {
             raise_query_too_long(len, lim.query_bytes);
         }
-        crate::host::unwrap_or_raise(sift_bm25_host_verify_mbstr_try(src, len));
+        crate::host::unwrap_or_raise(sift_bm25_host_verify_mbstr_try(crate::guard::opt_slice(
+            src.cast(),
+            len.max(0) as usize,
+        )));
         let mut q = ptr::null_mut();
         checked_call(|eb| crate::guard::run_ffi(eb, || sift_rs_query_parse(src, len, &lim, is_utf8(), &mut q)));
         q
@@ -142,7 +145,10 @@ pub unsafe fn sift_query_parse_any(srcs: *const *const c_char, lens: *const c_in
             if i64::from(l) > lim.query_bytes {
                 raise_query_too_long(l, lim.query_bytes);
             }
-            crate::host::unwrap_or_raise(sift_bm25_host_verify_mbstr_try(s, l));
+            crate::host::unwrap_or_raise(sift_bm25_host_verify_mbstr_try(crate::guard::opt_slice(
+                s.cast(),
+                l.max(0) as usize,
+            )));
             crate::host::unwrap_or_raise(crate::host::check_interrupts_err());
         }
         let mut q = ptr::null_mut();
@@ -192,7 +198,7 @@ pub unsafe fn sift_query_leaf_match(leaf: *const SiftQNode, term: *const c_char,
     checked_call(|eb| unsafe { sift_rs_query_leaf_match(leaf, term, len, is_utf8(), &mut matched, eb) });
     matched
 }
-pub unsafe fn sift_doc_open(a: *mut RsAnalyzer, text: *const c_char, len: c_int) -> *mut RsDoc {
+pub unsafe fn sift_doc_open(a: Option<&RsAnalyzer>, text: *const c_char, len: c_int) -> *mut RsDoc {
     unsafe {
         let mut d = ptr::null_mut();
         checked_call(|eb| crate::guard::run_ffi(eb, || sift_rs_doc_open(a, text, len, &mut d)));
@@ -237,5 +243,5 @@ pub unsafe extern "C" fn sift_query_recheck_doc(
     text: *const c_char,
     len: c_int,
 ) -> bool {
-    unsafe { sift_doc_recheck(q, sift_doc_open(a, text, len)) }
+    unsafe { sift_doc_recheck(q, sift_doc_open(a.as_ref(), text, len)) }
 }

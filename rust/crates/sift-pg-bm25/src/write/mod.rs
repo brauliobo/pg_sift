@@ -3,23 +3,28 @@ mod columns;
 mod pages;
 mod spill;
 
+use crate::dict_api::dict_block_bytes_limit;
+use crate::dispatch::io::{pg_blob_max, pg_dict_max};
 use crate::index_access::check_interrupts;
-use crate::seg_abi::{SIFT_SEGFMT_ATTR, SIFT_SEGFMT_FIELDDL, SIFT_SEGFMT_FIELDLIVE, SIFT_SEGFMT_FMT11};
+use crate::postw_api::grouped_min_df;
+use crate::seg_abi::{
+    SIFT_SEGFMT_ATTR, SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDDL, SIFT_SEGFMT_FIELDLIVE, SIFT_SEGFMT_FMT11,
+};
 use crate::seg_abi::{SIFT_WRITE_SEGFMT, seg_test_segfmt};
 use sift_bm25::segment::attributes::{AttributeLayout, AttributeState};
-use sift_bm25::write::Workspace;
+use sift_bm25::write::{SegmentSpec, Workspace, WriteLimits};
 use sift_host::SiftError;
 
 pub(crate) use columns::TableColumns;
 pub(crate) use pages::TargetPages;
-pub(crate) use spill::SegmentSpill;
+pub(crate) use spill::Spill;
 
 /// The memory of a write, and the table that has the stored columns of its documents.
 pub(crate) struct IndexWorkspace<'t> {
     pub budget: usize,
     pub arena: Option<&'t sift_abi::handles::SiftSpoolArena>,
     pub columns: Option<TableColumns<'t>>,
-    pub progress: Option<&'t dyn Fn(u64) -> Result<(), SiftError>>,
+    pub progress: Option<crate::index_access::build::WriteProgress>,
 }
 
 impl IndexWorkspace<'_> {
@@ -29,22 +34,14 @@ impl IndexWorkspace<'_> {
 }
 
 impl<'t> Workspace for IndexWorkspace<'t> {
-    type Spool = SegmentSpill<'t>;
+    type Spool = Spill<'t>;
 
     fn budget(&self) -> usize {
         self.budget
     }
 
-    fn grouped_min_df(&self) -> u32 {
-        crate::postw_api::grouped_min_df()
-    }
-
-    fn dict_block_bytes(&self) -> u32 {
-        crate::dict_api::dict_block_bytes_limit()
-    }
-
     fn spool(&self, memory: usize) -> Result<Self::Spool, SiftError> {
-        Ok(SegmentSpill::new(memory, self.arena))
+        Ok(Spill::new(memory, self.arena))
     }
 
     fn check(&self) -> Result<(), SiftError> {
@@ -52,7 +49,7 @@ impl<'t> Workspace for IndexWorkspace<'t> {
     }
 
     fn docs_written(&self, done: u64) -> Result<(), SiftError> {
-        self.progress.map_or(Ok(()), |report| report(done))
+        self.progress.map_or(Ok(()), |progress| progress.report(done))
     }
 
     fn read_attributes(
@@ -76,4 +73,25 @@ pub(crate) fn segment_format(large: bool, fields: usize, attributes: AttributeLa
         return (format, 0);
     }
     (format.max(SIFT_SEGFMT_FIELDLIVE).min(limit), fields)
+}
+
+/// Reads all host write limits once and builds the `SegmentSpec` for a segment write.
+pub(crate) fn segment_spec(
+    generation: u64,
+    large: bool,
+    fields: usize,
+    attributes: AttributeLayout,
+    positions: bool,
+    k1: f32,
+    b: f32,
+) -> SegmentSpec {
+    let (format, fields) = segment_format(large, fields, attributes);
+    let fmt64 = format >= SIFT_SEGFMT_F21;
+    let limits = WriteLimits {
+        grouped_min_df: grouped_min_df(),
+        dict_block_bytes: dict_block_bytes_limit(),
+        blob_max: pg_blob_max(fmt64),
+        dict_max: pg_dict_max(fmt64),
+    };
+    SegmentSpec { generation, format, positions, k1, b, fields, attributes, limits }
 }

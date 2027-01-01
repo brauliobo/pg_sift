@@ -367,8 +367,6 @@ pub(crate) use crate::dispatch::eval::eval_index_k1_b;
 pub(crate) use crate::dispatch::eval::eval_limit_plan_expansions;
 pub(crate) use crate::dispatch::eval::eval_limit_query_leaves;
 pub(crate) use crate::dispatch::eval::eval_max_expansions;
-pub(crate) use crate::dispatch::eval::eval_mtab_count;
-pub(crate) use crate::dispatch::eval::eval_mtab_dump;
 pub(crate) use crate::dispatch::eval::eval_mtab_inc;
 pub(crate) use crate::dispatch::eval::eval_prefix_budget;
 pub(crate) use crate::dispatch::eval::eval_query_leaves_err;

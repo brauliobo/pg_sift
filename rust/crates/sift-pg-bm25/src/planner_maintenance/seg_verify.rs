@@ -10,17 +10,17 @@ use crate::bm25::{sift_check_maintain, sift_inspect_expect};
 use crate::consts::SIFT_SEG_WBUF_SEALED;
 use crate::dispatch::io::seg_maint_budget;
 use crate::dispatch::live::index_analyzer_config;
-use crate::guard::opt_slice;
 use crate::index_access::document::{BuildRow, KeyColumns};
 use crate::index_access::{child_context, in_context, pack_tid, unpack_tid};
-use crate::seg_abi::{CItemPointerData, CSiftDocChunk, CSiftSegSink};
+use crate::seg_abi::{CItemPointerData, CSiftDocChunk};
 use crate::text_index::TextIndex;
 use crate::{SiftSegEntry, SiftTermFreq, SiftTermInfo};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostCallInfo, HostRel, HostSnap};
 use sift_bm25::highlight::SeenBlocks;
+use sift_bm25::segment::batch::{DocBatch, PostingBatch};
 use sift_bm25::varint::term_hash64;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_SB_PAGES;
@@ -257,16 +257,9 @@ struct HeldRows {
 
 impl HeldRows {
     fn add_segment(&mut self, index: &TextIndex, entry: &SiftSegEntry) -> Result<(), SiftError> {
-        let sink = CSiftSegSink {
-            docs: Some(held_docs),
-            term: Some(held_term),
-            postings: Some(held_postings),
-            field_posting_dl: false,
-        };
         in_context(c"sift verify heap seg", false, |cx| {
             let mut seg = TextSegment::open(index, entry, cx, false)?;
-            // SAFETY: the functions of the sink take this state.
-            unsafe { seg.stream(seg_maint_budget() / 2, &sink, ptr::from_mut(self).cast()) }
+            seg.stream(seg_maint_budget() / 2, self)
         })
     }
 
@@ -312,35 +305,26 @@ impl HeldRows {
     }
 }
 
-unsafe extern "C" fn held_docs(held: *mut c_void, keys: *const u64, _dl: *const u16, _fdl: *const u16, n: c_int) {
-    // SAFETY: `add_segment` passes the state, and the stream `n` rows.
-    let (held, keys) = unsafe { (&mut *held.cast::<HeldRows>(), opt_slice(keys, n.max(0) as usize)) };
-    keys.iter().for_each(|&key| held.bf.add(0, key, 0));
-}
-
-unsafe extern "C" fn held_term(held: *mut c_void, term: *const u8, len: c_int, _info: *const SiftTermInfo) {
-    // SAFETY: as in `held_docs`; the term has `len` bytes.
-    let (held, term) = unsafe { (&mut *held.cast::<HeldRows>(), opt_slice(term, len.max(0) as usize)) };
-    held.th = term_hash64(term);
-}
-
-unsafe extern "C" fn held_postings(
-    held: *mut c_void,
-    keys: *const u64,
-    tfs: *const u8,
-    _dl: *const u16,
-    _pos: *const u8,
-    _plen: *const u32,
-    n: c_int,
-) {
-    sift_pg_base::ffi_catch_keep!((), {
-        // SAFETY: as in `held_docs`; each row has a frequency.
-        let (held, keys, tfs) = unsafe {
-            let n = n.max(0) as usize;
-            (&mut *held.cast::<HeldRows>(), opt_slice(keys, n), opt_slice(tfs, n))
-        };
-        keys.iter().zip(tfs).for_each(|(&key, &tf)| held.bf.add(held.th, key, tf));
-    })
+impl crate::livestream::SegmentSink for HeldRows {
+    fn field_posting_dl(&self) -> bool {
+        false
+    }
+    fn docs(&mut self, docs: DocBatch<'_>) -> Result<(), SiftError> {
+        for &key in docs.keys {
+            self.bf.add(0, key, 0);
+        }
+        Ok(())
+    }
+    fn term(&mut self, term: &[u8], _: &SiftTermInfo) -> Result<(), SiftError> {
+        self.th = term_hash64(term);
+        Ok(())
+    }
+    fn postings(&mut self, batch: PostingBatch<'_>) -> Result<(), SiftError> {
+        for (&key, &tf) in batch.keys.iter().zip(batch.tf) {
+            self.bf.add(self.th, key, tf);
+        }
+        Ok(())
+    }
 }
 
 struct HeapCheck<'a> {

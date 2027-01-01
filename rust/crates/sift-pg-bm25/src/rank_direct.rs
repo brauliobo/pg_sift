@@ -70,7 +70,7 @@ pub(crate) unsafe fn rank_post_clone(pc: *mut c_void, mcxt: *mut sift_abi::HostM
     unsafe { sift_post_clone(pc.cast(), mcxt.as_ref()).cast() }
 }
 #[inline]
-pub(crate) unsafe fn rank_cur_set_or_kids(orc: *mut SiftCur, kids: *const *mut SiftCur, k: c_int) {
+pub(crate) unsafe fn rank_cur_set_or_kids(orc: &mut SiftCur, kids: *const *mut SiftCur, k: c_int) {
     unsafe {
         let c = &mut *orc;
         sift_pg_base::guard::copy_opt(kids, c.u.op.kid, k.max(0) as usize);
@@ -220,5 +220,5 @@ pub(crate) unsafe fn rank_deadkeys_tighten(
 }
 #[inline]
 pub(crate) unsafe fn rank_doc_pass_score(plan: *mut CSiftPlan, doc: *mut c_void, score: *mut f32) -> bool {
-    unsafe { doc_pass(plan, doc.cast(), score) }
+    unsafe { doc_pass(&*plan, doc.cast(), score) }
 }

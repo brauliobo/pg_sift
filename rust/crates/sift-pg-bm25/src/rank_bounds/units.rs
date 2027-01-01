@@ -304,7 +304,7 @@ unsafe fn leaf_bounds_list(
         if nt == 1 {
             let mut n = 0;
             let g = rank_post_bounds(pcs[0], &raw mut n);
-            let wt = eval_leaf_ub_weight(p, l, rs.s as i32, terms[0].w);
+            let wt = eval_leaf_ub_weight(p, &*l, rs.s as i32, terms[0].w);
             let post_off =
                 if (terms[0].info.flags & SIFT_TERM_INLINE) != 0 { u64::MAX } else { terms[0].info.post_off };
             let g_sl = opt_slice(g, n.max(0) as usize);
@@ -328,7 +328,7 @@ unsafe fn leaf_bounds_list(
             let mut n = 0;
             let g = rank_post_bounds(pcs[i], &raw mut n);
             let sl = opt_slice(g, n.max(0) as usize);
-            ws[i] = eval_leaf_ub_weight(p, l, rs.s as i32, terms[i].w);
+            ws[i] = eval_leaf_ub_weight(p, &*l, rs.s as i32, terms[i].w);
             if !sl.is_empty() {
                 heap.push(MinGid { gid: sl[0].gid, idx: i });
             }
@@ -458,7 +458,7 @@ pub(crate) unsafe fn rank_make_units(r: &mut Ranker) -> Result<Vec<CUnit>, SiftE
                     }
                 }
             }
-            seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
+            seg_sr_release(&mut (*(*p.seg.add(s))).sr);
         }
         sift_host::sort::sort_by(&mut collected[..], &mut |a, b| unit_cmp_rs(a, b));
         Ok(collected)

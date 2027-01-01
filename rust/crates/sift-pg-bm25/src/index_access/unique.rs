@@ -7,10 +7,9 @@ use crate::index_access::byte_sort::{ByteSort, Reads};
 use crate::index_access::document::KeyColumns;
 use crate::index_access::host::system::{
     Bm25aDirMeta, Bm25aProbeRowOut, bm25a_mcxt_delete, bm25a_mcxt_mem_allocated, bm25a_mcxt_reset,
-    bm25a_mcxt_set_parent, bm25a_mem_sample, bm25a_unique_dir_entries, bm25a_unique_dir_read_try,
-    bm25a_unique_fetch_begin_try, bm25a_unique_fetch_end, bm25a_unique_fetch_row_values_try,
-    bm25a_unique_probe_row_try, bm25a_unique_prober_open_try, bm25a_unique_seg_close, bm25a_unique_seg_open_try,
-    bm25a_work_mem_kb,
+    bm25a_mcxt_set_parent, bm25a_mem_sample, bm25a_unique_dir_read_try, bm25a_unique_fetch_begin_try,
+    bm25a_unique_fetch_end, bm25a_unique_fetch_row_values_try, bm25a_unique_probe_row_try,
+    bm25a_unique_prober_open_try, bm25a_unique_seg_close, bm25a_unique_seg_open_try, bm25a_work_mem_kb,
 };
 use crate::index_access::safe_requests::count_visit;
 use crate::index_access::{check_interrupts, child_context, guarded_call, pack_tid, unpack_tid, with_current};
@@ -219,7 +218,7 @@ fn scan_candidates(
     let dir = bm25a_unique_dir_read_try(p.index(), layout, &mut meta)?;
     let mut segcx = child_context(cx, c"sift unique key probe")?;
     // SAFETY: `dir` was returned by `bm25a_unique_dir_read_try` in `cx`.
-    let entries = unsafe { bm25a_unique_dir_entries(dir) };
+    let entries = unsafe { crate::dispatch::live::pg_dir_segs(dir.cast()) };
     let nsegs = (meta.nsegs.max(0) as usize).min(entries.len());
     let budget = (bm25a_work_mem_kb().max(0) as usize) * 1024;
     if seen.is_some_and(|s| s.version != meta.version) {

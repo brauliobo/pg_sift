@@ -25,7 +25,7 @@ impl StreamRef {
 
     pub(crate) fn read(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
         // SAFETY: `new` guarantees an open reader; `dst` is writable for its length.
-        unsafe { seg_sr_read(self.0.as_ptr(), off, dst.len(), dst.as_mut_ptr().cast()) }
+        unsafe { seg_sr_read(&mut *self.0.as_ptr(), off, dst) }
     }
 }
 

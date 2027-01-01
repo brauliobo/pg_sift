@@ -2,7 +2,6 @@ use crate::bm25::{sift_mem_allocset_create, sift_sr_release};
 use crate::dispatch::pos_text_slice;
 use crate::eval_abi::{CSiftIndexState, CSiftPlan, CSiftQuery};
 use crate::eval_api::{sift_iter_begin, sift_plan_bind, sift_plan_bind_shared, sift_state_query, sift_state_query_any};
-use crate::index_access::guarded_status;
 use crate::index_access::requests::Request;
 use crate::index_access::scan_exec::{CScanHead, SIFT_MODE_RANKED, ScanHandles};
 use crate::index_access::{guarded_call, requests};
@@ -19,7 +18,6 @@ use crate::seg_live_api::sift_seg_page_live;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 unsafe extern "C" {
     pub(crate) fn bm25a_csc_ranked_vis(h: *mut c_void, tid: *mut CItemPointerData) -> bool;
@@ -159,7 +157,7 @@ unsafe fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int 
                 continue;
             }
             let mut dc: CSiftDocChunk = sift_pg_base::zero::FromZeros::new_zeroed();
-            if !sift_seg_docs(seg, sb, &mut dc) {
+            if !sift_seg_docs(&mut *seg, sb, &mut dc) {
                 sift_sr_release((&raw mut (&mut *seg).sr).cast());
                 continue;
             }
@@ -200,10 +198,9 @@ pub(crate) unsafe fn cscan_keyed_sub_rs(
     pg_handles: &ScanHandles,
     key: u64,
     out_bool: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let h = pg_handles.as_ptr();
             if op == 0 {
                 if !(*h).kcx.is_null() {

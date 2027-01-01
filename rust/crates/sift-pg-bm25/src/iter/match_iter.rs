@@ -1,4 +1,5 @@
 use super::cursor::seg_cursor_rs;
+use crate::bitmap_api::cur_seek;
 use crate::eval_abi::{
     CIterCurs, CSiftFilter, CSiftFilterSB, CSiftMatchIter, CSiftPageMatch, CSiftPlan, CSiftTidBridge, CSiftTidBridgeSB,
     SIFT_TIDPROBE_NO, eval_andnot_cursor, eval_call_next_range, eval_cur_seek_eq, eval_phrases_hold,
@@ -8,7 +9,7 @@ use crate::host::{alloc_aligned, alloc_typed, check_interrupts_err, res_out_to_s
 use crate::liveness::seg_live_mask_rs;
 use crate::seg_abi::{
     CSiftAttrBlock, CSiftDocChunk, SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
-    SIFT_SB_SHIFT, SIFT_SEG_DIRTY, SIFT_SIMD_ALIGN, pc64, seg_cur_seek, seg_sr_release, sift_block_sb, sift_key_block,
+    SIFT_SB_SHIFT, SIFT_SEG_DIRTY, SIFT_SIMD_ALIGN, pc64, seg_sr_release, sift_block_sb, sift_key_block,
 };
 use crate::segment::{
     seg_docs_rs, seg_sb_dirty_rs, sift_rs_r3_seg_attr_excludes, sift_rs_r3_seg_attr_ncols, sift_seg_attr_page_mask,
@@ -61,7 +62,7 @@ pub unsafe extern "C" fn sift_iter_end(it: *mut CSiftMatchIter) {
     unsafe {
         let pv = Bm25PlanView::from_ref(&*(&*it).plan);
         for &segment in pv.segs {
-            seg_sr_release(&raw mut (&mut *segment).sr);
+            seg_sr_release(&mut (&mut *segment).sr);
         }
     }
 }
@@ -121,7 +122,7 @@ unsafe fn iter_merge(
             let mut excl = false;
             host_result!(sift_rs_r3_seg_attr_excludes(seg, g.gid, p.attrs, p.nattrs, &raw mut excl))?;
             if excl {
-                seg_sr_release(&raw mut (&mut *seg).sr);
+                seg_sr_release(&mut (&mut *seg).sr);
                 return Ok(());
             }
             seg_docs_rs(&mut *seg, g.gid, &mut dc)?;
@@ -233,7 +234,7 @@ unsafe fn iter_merge(
             }
             off = if bridge.is_some() { off.add((pc64(pages) as usize) * (g.w as usize)) } else { page_data };
         }
-        seg_sr_release(&raw mut (&mut *seg).sr);
+        seg_sr_release(&mut (&mut *seg).sr);
     }
     Ok(())
 }
@@ -300,7 +301,7 @@ pub(crate) unsafe fn iter_find_sb_rs(it: &mut CSiftMatchIter, sbp: &mut u32) -> 
             let ns = p.nsegs.max(0) as usize;
             let grps = opt_slice_mut(it.grp, ns);
             for (slot, &r) in grps.iter_mut().zip(opt_slice(it.root, ns).iter()) {
-                let g = if r.is_null() { ptr::null() } else { seg_cur_seek(r, it.next_sb) };
+                let g = if r.is_null() { ptr::null() } else { cur_seek(r.cast(), it.next_sb) };
                 *slot = g;
                 if !g.is_null() && (&*g).gid < sb {
                     sb = (&*g).gid;
@@ -403,7 +404,7 @@ pub(crate) unsafe fn iter_begin_rs(plan: *mut CSiftPlan, zero: bool) -> Result<*
                 opt_slice_mut(it.sure, nsegs)[s] =
                     seg_cursor_rs(p, s, p.sure, ptr::null_mut(), ptr::null(), cx)?.cast();
             }
-            seg_sr_release(&raw mut (&mut *segs_sl[s]).sr);
+            seg_sr_release(&mut (&mut *segs_sl[s]).sr);
         }
         Ok(raw)
     }

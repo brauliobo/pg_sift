@@ -12,7 +12,7 @@ use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CLeafTerm, CPhraseCheck, CSiftFilter, CSiftFilterSB, CSiftPlan, CSiftQNode, CSiftQuery,
     CWbufHit, CWbufTfs,
 };
-use crate::runs::{CBatch, CRunReader};
+
 use crate::seg_abi::{CSiftAttrTest, CSiftSegment, pc64};
 
 /// Returns the term byte slice of a [`CLeafTerm`].
@@ -343,62 +343,5 @@ impl<'a> Bm25PlanView<'a> {
         let leaf = self.leaves.get(leaf_idx)?;
         // SAFETY: caller guarantees `leaf`'s segment arrays match `self.segs.len()`.
         Some(unsafe { EvalLeafView::from_ref(leaf, self.segs.len()) })
-    }
-}
-
-/// Borrowed view over a [`CRunReader`]'s current term, field lengths, attributes, and position record.
-#[derive(Copy, Clone, Debug)]
-pub struct RunReaderView<'a> {
-    pub term: &'a [u8],
-    pub dfdl: &'a [u16],
-    pub attrs: &'a [i64],
-    pub prec: &'a [u8],
-}
-
-impl<'a> RunReaderView<'a> {
-    /// Constructs a borrowed view of `r`.
-    ///
-    /// # Safety
-    /// `r.prec` must be null or valid for `r.prlen` bytes for `'a`.
-    #[inline]
-    pub unsafe fn from_ref(r: &'a CRunReader) -> Self {
-        let tlen = (r.len.max(0) as usize).min(r.term.len());
-        let nf = (r.nf.max(0) as usize).min(r.dfdl.len());
-        Self {
-            term: &r.term[..tlen],
-            dfdl: &r.dfdl[..nf],
-            attrs: &r.attrs,
-            // SAFETY: caller guarantees `prec` is valid for `prlen` bytes when non-null.
-            prec: unsafe { opt_slice(r.prec, r.prlen as usize) },
-        }
-    }
-}
-
-/// Borrowed slice view over the active postings buffered in a [`CBatch`].
-#[derive(Copy, Clone, Debug)]
-pub struct BatchView<'a> {
-    pub keys: &'a [u64],
-    pub tf: &'a [u8],
-    pub dl: &'a [u16],
-    pub plen: &'a [u32],
-    pub pos: &'a [u8],
-}
-
-impl<'a> BatchView<'a> {
-    /// Constructs a borrowed view of the `n` active postings in `bt`.
-    ///
-    /// # Safety
-    /// `bt.pos` must be null or valid for `bt.poslen` bytes for `'a`.
-    #[inline]
-    pub unsafe fn from_ref(bt: &'a CBatch) -> Self {
-        let n = (bt.n.max(0) as usize).min(bt.keys.len());
-        Self {
-            keys: &bt.keys[..n],
-            tf: &bt.tf[..n],
-            dl: &bt.dl[..n],
-            plen: &bt.plen[..n],
-            // SAFETY: caller guarantees `bt.pos` is valid for `bt.poslen` bytes when non-null.
-            pos: unsafe { opt_slice(bt.pos, bt.poslen) },
-        }
     }
 }

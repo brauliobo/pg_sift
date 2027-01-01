@@ -5,7 +5,7 @@ use crate::livebounds_api::{CSiftLive2BoundsHdr, seg_live_of};
 use crate::livebounds_walk::{SiftLive2BoundEntry, sift_rs_verify_live2_bounds};
 use crate::liveness::{live2_rows_rs, live2_rs, sift_rs_r3_count_dead};
 use crate::query_api::check_r3;
-use crate::seg_abi::{CSiftLive2HeaderData, CSiftLive2RegionData, SIFT_SB_PAGES, SIFT_SEG_DIRTY};
+use crate::seg_abi::{CSiftLive2RegionData, SIFT_SB_PAGES, SIFT_SEG_DIRTY};
 use crate::segment::{dl_row_rs, docmap_rs, docref_rs, index_sb_rs, load_sb_rs};
 use crate::walk_api::{
     CSiftLiveHeaderData, Walk, pg_live2_bounds_header, pg_live2_dead_all, seg_live_copy, seg_live2_dirty,
@@ -16,7 +16,7 @@ use core::mem::size_of;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::walk_verify::{verify_live_legacy, verify_live2_page};
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub(super) fn verify_live(w: &mut Walk) {
     unsafe {
         let seg = w.seg;
@@ -27,12 +27,8 @@ pub(super) fn verify_live(w: &mut Walk) {
         let dlen = (nsb as usize).div_ceil(8);
         let llen = (h.ndocs as usize).div_ceil(8);
         let mut lh = CSiftLiveHeaderData::default();
-        crate::host::unwrap_or_raise(seg_live_copy(
-            &l,
-            0,
-            size_of::<CSiftLiveHeaderData>(),
-            (&raw mut lh).cast::<u8>(),
-        ));
+        let lh_bytes = opt_slice_mut((&raw mut lh).cast::<u8>(), size_of::<CSiftLiveHeaderData>());
+        crate::host::unwrap_or_raise(seg_live_copy(&l, 0, lh_bytes));
         let verify = |dirty: &[u8], live: &[u8], flag| {
             verify_live_legacy(nsb, h.live_npages, h.ndocs, lh.nsb, lh.ndead, dirty, live, flag)
         };
@@ -44,9 +40,10 @@ pub(super) fn verify_live(w: &mut Walk) {
         }
         let d_raw = host_alloc_arr_checked::<u8>(None, dlen, false, false);
         let l_raw = host_alloc_arr_checked::<u8>(None, llen, false, false);
-        crate::host::unwrap_or_raise(seg_live_copy(&l, size_of::<CSiftLiveHeaderData>() as u64, dlen, d_raw));
+        let d_bytes = opt_slice_mut(d_raw, dlen);
+        crate::host::unwrap_or_raise(seg_live_copy(&l, size_of::<CSiftLiveHeaderData>() as u64, d_bytes));
         let live_start = typealign8((size_of::<CSiftLiveHeaderData>() as u64) + (dlen as u64));
-        crate::host::unwrap_or_raise(seg_live_copy(&l, live_start, llen, l_raw));
+        crate::host::unwrap_or_raise(seg_live_copy(&l, live_start, opt_slice_mut(l_raw, llen)));
         let dirty_flag = (seg_ref.entry.flags & SIFT_SEG_DIRTY) != 0;
         let checked = verify(opt_slice(d_raw, dlen), opt_slice(l_raw, llen), dirty_flag);
         let (rc, live) = checked.err().unwrap_or_default();
@@ -74,12 +71,11 @@ pub(super) fn verify_live2(w: &mut Walk) {
         let seg_hdr = &*(&*seg).hdr;
         let dirty_flag = ((&*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
         let l = seg_live_of(&*seg);
-        let mut h = CSiftLive2HeaderData::default();
-        crate::host::unwrap_or_raise(seg_live2_header(&l, &mut h));
+        let h = crate::host::unwrap_or_raise(seg_live2_header(&l));
         let dm = &mut *unwrap_or_raise(docmap_rs(&mut *seg));
         let dbytes = (h.nsb as usize).div_ceil(8);
         let dirty = host_alloc_arr_checked::<u8>(None, dbytes, false, false);
-        unwrap_or_raise(seg_live2_dirty(&l, &h, dirty));
+        unwrap_or_raise(seg_live2_dirty(&l, &h, opt_slice_mut(dirty, dbytes)));
         let dirty_sl = opt_slice(dirty, dbytes);
         let anydirty = dirty_sl.iter().any(|&b| b != 0);
         let l2 = &mut *unwrap_or_raise(live2_rs(&mut *seg));
@@ -146,19 +142,14 @@ pub(super) fn verify_live2(w: &mut Walk) {
             );
         }
         pg_pfree(dirty);
-        let mut bh = CSiftLive2BoundsHdr::default();
-        let has_bh = crate::host::unwrap_or_raise(pg_live2_bounds_header(&l, &h, &mut bh));
-        if has_bh && bh.nentries > 0 {
+        let found = crate::host::unwrap_or_raise(pg_live2_bounds_header(&l, &h));
+        if let Some(bh) = found.filter(|bh| bh.nentries > 0) {
             let off = typealign8(h.tbl_off + u64::from(h.nslots) * (size_of::<u32>() as u64))
                 + (size_of::<CSiftLive2BoundsHdr>() as u64);
             let n = bh.nentries.min(SIFT_LIVE2_BOUNDS_MAX);
             let entries = host_alloc_arr_checked::<SiftLive2BoundEntry>(None, n as usize, false, false);
-            crate::host::unwrap_or_raise(seg_live_copy(
-                &l,
-                off,
-                (n as usize) * size_of::<SiftLive2BoundEntry>(),
-                entries.cast::<u8>(),
-            ));
+            let bytes = opt_slice_mut(entries.cast::<u8>(), (n as usize) * size_of::<SiftLive2BoundEntry>());
+            crate::host::unwrap_or_raise(seg_live_copy(&l, off, bytes));
             if sift_live2_bounds_checksum(entries.cast(), bh.nentries) != bh.checksum {
                 pg_pfree(entries);
                 walk_corrupt_fmt(seg, format_args!("Bound override checksum mismatch ({} entries).", bh.nentries));
@@ -189,10 +180,9 @@ pub(super) fn verify_dead2(w: &mut Walk) {
     unsafe {
         let seg = w.seg;
         let l = seg_live_of(&*seg);
-        let mut h = CSiftLive2HeaderData::default();
-        crate::host::unwrap_or_raise(seg_live2_header(&l, &mut h));
+        let h = crate::host::unwrap_or_raise(seg_live2_header(&l));
         if h.tbl_ndead == h.ndead {
-            let nslots = h.nslots.max(1) as usize;
+            let nslots = h.nslots as usize;
             let have = host_alloc_arr_checked::<u32>(None, nslots, false, false);
             let want = host_alloc_arr_checked::<u32>(None, nslots, false, false);
             if w.nslots != h.nslots {
@@ -201,10 +191,10 @@ pub(super) fn verify_dead2(w: &mut Walk) {
                     format_args!("The dictionary has {} terms with a slot, the table {}.", w.nslots, h.nslots),
                 );
             }
-            crate::host::unwrap_or_raise(pg_live2_dead_all(&l, &h, have));
+            crate::host::unwrap_or_raise(pg_live2_dead_all(&l, &h, opt_slice_mut(have, nslots)));
             check_r3(sift_rs_r3_count_dead(&mut *seg, &h, want, &mut eb), &eb);
-            let have_sl = opt_slice(have, h.nslots as usize);
-            let want_sl = opt_slice(want, h.nslots as usize);
+            let have_sl = opt_slice(have, nslots);
+            let want_sl = opt_slice(want, nslots);
             for (i, (&hv, &wv)) in have_sl.iter().zip(want_sl.iter()).enumerate() {
                 if hv != wv {
                     pg_pfree(have);

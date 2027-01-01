@@ -13,7 +13,9 @@ use crate::guard::opt_slice;
 use crate::planner_maintenance::plan::ast::{PlanList, PlanNode, plan_live};
 use crate::planner_maintenance::plan::{build, path};
 use crate::text_index::TextIndex;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
+#[cfg(feature = "testing")]
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::handles::SiftDirSnapshot;
 use sift_host::SiftError;
@@ -65,52 +67,61 @@ pub unsafe extern "C" fn score_walker(node: *mut sift_abi::PgNode, refs: *mut CS
 /// Runs a step of the check with what the steps before it saw.
 ///
 /// # Safety
-/// `check` must be a `CBm25VerifyWrap` of a running check, after its first step.
+/// `check` must belong to a running check, after its first step.
 unsafe fn verify_step(
     check: &CBm25VerifyWrap,
     step: impl FnOnce(&CBm25VerifyWrap, &TextIndex, &mut VerifyCtx) -> Result<(), SiftError>,
-) {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: the caller's; the check holds its index open.
     unsafe {
-        call_void(check.index.cast::<sift_abi::HostRel>().as_ref(), || {
-            let seen = (*check.seen).as_mut().ok_or_else(|| SiftError::invariant("a check has not begun"))?;
-            step(check, TextIndex::from_raw(check.index), seen)
-        });
+        sift_pg_base::pg::OnRelation::on_relation(
+            (|| -> Result<_, sift_host::SiftError> {
+                let seen = (*check.seen).as_mut().ok_or_else(|| SiftError::invariant("a check has not begun"))?;
+                step(check, TextIndex::from_raw(check.index), seen)
+            })(),
+            check.index.cast::<sift_abi::HostRel>().as_ref(),
+        )
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bm25_v_step_store_rs(check: *mut c_void) {
+#[sift_pg_base::pg::pg_entry(entry = bm25_v_step_store_rs_entry)]
+pub unsafe fn bm25_v_step_store_rs(check: &mut CBm25VerifyWrap) -> Result<(), sift_host::SiftError> {
     // SAFETY: as in `verify_step`; the snapshot lives as long as the check.
     unsafe {
-        let check = &mut *check.cast::<CBm25VerifyWrap>();
-        call_void(check.index.cast::<sift_abi::HostRel>().as_ref(), || {
-            check.snap = pg_try(|| {
-                sift_store_verify(check.index);
-                sift_dir_read(check.index)
-            })?;
-            *check.seen = Some(VerifyCtx::begin(TextIndex::from_raw(check.index), check.snap)?);
-            Ok(())
-        });
+        sift_pg_base::pg::OnRelation::on_relation(
+            (|| -> Result<_, sift_host::SiftError> {
+                check.snap = pg_try(|| {
+                    sift_store_verify(check.index);
+                    sift_dir_read(check.index)
+                })?;
+                *check.seen = Some(VerifyCtx::begin(TextIndex::from_raw(check.index), check.snap)?);
+                Ok(())
+            })(),
+            check.index.cast::<sift_abi::HostRel>().as_ref(),
+        )?;
     }
+    Ok(())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bm25_v_step_seg(check: *mut c_void) {
+#[sift_pg_base::pg::pg_entry(entry = bm25_v_step_seg_entry)]
+pub unsafe fn bm25_v_step_seg(check: &mut CBm25VerifyWrap) -> Result<(), sift_host::SiftError> {
     // SAFETY: as in `verify_step`; the check sets the segment of the step.
-    unsafe {
-        verify_step(&*check.cast::<CBm25VerifyWrap>(), |check, index, seen| {
-            seen.segment(index, &*check.seg, &*check.cxt)
-        })
-    }
+    unsafe { verify_step(check, |check, index, seen| seen.segment(index, &*check.seg, &*check.cxt))? }
+    Ok(())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bm25_v_step_totals(check: *mut c_void) {
+#[sift_pg_base::pg::pg_entry(entry = bm25_v_step_totals_entry)]
+pub unsafe fn bm25_v_step_totals(check: &mut CBm25VerifyWrap) -> Result<(), sift_host::SiftError> {
     // SAFETY: as in `verify_step`.
-    unsafe { verify_step(&*check.cast::<CBm25VerifyWrap>(), |_, _, seen| seen.totals()) }
+    unsafe { verify_step(check, |_, _, seen| seen.totals())? }
+    Ok(())
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bm25_v_step_heap(check: *mut c_void) {
+#[sift_pg_base::pg::pg_entry(entry = bm25_v_step_heap_entry)]
+pub unsafe fn bm25_v_step_heap(check: &mut CBm25VerifyWrap) -> Result<(), sift_host::SiftError> {
     // SAFETY: as in `verify_step`; the check has a snapshot of the table.
-    unsafe { verify_step(&*check.cast::<CBm25VerifyWrap>(), |check, index, seen| seen.heap(index, &*check.snapshot)) }
+    unsafe { verify_step(check, |check, index, seen| seen.heap(index, &*check.snapshot))? }
+    Ok(())
 }
 #[cfg(feature = "testing")]
 pub(crate) use segment_diagnostics::mem_clear_rs as mem_clear;
@@ -118,8 +129,10 @@ pub(crate) use segment_diagnostics::mem_clear_rs as mem_clear;
 pub(crate) use segment_diagnostics::mem_track_rs as mem_track;
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mem_sample() {
-    unsafe { call_void(None, segment_diagnostics::mem_sample_rs) };
+#[sift_pg_base::pg::pg_entry(entry = mem_sample_entry)]
+pub unsafe fn mem_sample() -> Result<(), sift_host::SiftError> {
+    (segment_diagnostics::mem_sample_rs)()?;
+    Ok(())
 }
 #[cfg(feature = "testing")]
 pub unsafe extern "C" fn mem_watch(cx: *mut sift_abi::HostMemCtx) {

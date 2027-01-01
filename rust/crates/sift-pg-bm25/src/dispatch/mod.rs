@@ -46,6 +46,23 @@ pub(crate) unsafe fn host_try_out<T>(out: *mut T, err: *mut SiftErrBuf, f: impl 
 }
 macro_rules! bm25_dual_try {
     ($(
+        safe $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $out_ty:ty => pg: $pg:expr; embed: $emb:expr;
+    )*) => {$(
+        #[inline]
+        #[allow(clippy::too_many_arguments)]
+        pub(crate) fn $name($($arg: $ty),*) -> Result<$out_ty, sift_host::SiftError> {
+            // SAFETY: the arguments are live borrows, and each body keeps within the lengths it is given.
+            unsafe {
+                $crate::dispatch::host_try(|| {
+                    #[cfg(feature = "host-pg")]
+                    { $pg }
+                    #[cfg(not(feature = "host-pg"))]
+                    { $emb }
+                })
+            }
+        }
+    )*};
+    ($(
         void $name:ident($($arg:ident: $ty:ty),* $(,)?) => pg: $pg:expr; embed: $emb:expr;
     )*) => {$(
         #[inline]
@@ -79,18 +96,6 @@ macro_rules! bm25_dual_try {
     )*};
 }
 pub(crate) use bm25_dual_try;
-macro_rules! bm25_res_fns {
-    ($(
-        $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr;
-    )*) => {$(
-        #[inline]
-        #[allow(clippy::too_many_arguments)]
-        pub(crate) unsafe fn $name($($arg: $ty),*) -> Result<$ret, sift_host::SiftError> {
-            unsafe { $crate::dispatch::host_try(|| $body) }
-        }
-    )*};
-}
-pub(crate) use bm25_res_fns;
 #[cfg(not(feature = "host-pg"))]
 sift_pg_base::pg_leaf!(ContextReset, sift_host_context_reset, call(err: *mut SiftErrBuf) -> SiftStatus, in cx: *mut HostMemCtx);
 #[cfg(not(feature = "host-pg"))]
@@ -306,9 +311,13 @@ pub(crate) unsafe fn pos_text_slice(
         }
     }
 }
+/// The shortest text that reads back as `f`.
 #[inline]
-pub(crate) unsafe fn sift_bm25_host_float_shortest(f: f32, buf: *mut c_char) {
-    unsafe { unwrap_or_raise(crate::dispatch::Bm25Float { f0: f64::from(f), p0: buf.cast() }.try_run()) };
+pub(crate) fn float_shortest(f: f32) -> String {
+    let mut buf = [0u8; 32];
+    // SAFETY: the host writes a terminated text of at most 32 bytes.
+    unsafe { unwrap_or_raise(crate::dispatch::Bm25Float { f0: f64::from(f), p0: buf.as_mut_ptr().cast() }.try_run()) };
+    String::from_utf8_lossy(CStr::from_bytes_until_nul(&buf).map_or(&[], CStr::to_bytes)).into_owned()
 }
 unsafe fn compile_one_regex(pat: &[u8], loc: c_int) -> Result<(*mut c_void, bool), sift_host::SiftError> {
     let mut rmsg = [0u8; 128];
@@ -447,9 +456,8 @@ pub(crate) unsafe fn sift_bm25_host_options_read(
     *fields = c.p2.cast();
 }
 #[inline]
-pub(crate) unsafe fn sift_bm25_host_verify_mbstr_try(
-    src: *const c_char,
-    len: c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 6, p0: src.cast_mut(), i1: i64::from(len)).try_call() }
+pub(crate) fn sift_bm25_host_verify_mbstr_try(src: &[u8]) -> Result<(), sift_host::SiftError> {
+    let (text, len) = (src.as_ptr().cast::<c_char>().cast_mut(), src.len() as i64);
+    // SAFETY: the host reads `len` bytes.
+    unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 6, p0: text.cast::<c_void>(), i1: len).try_call() }
 }

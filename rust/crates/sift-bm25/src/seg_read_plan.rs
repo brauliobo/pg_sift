@@ -1,7 +1,6 @@
 //! Pure-Rust BM25 segment merge read-plan and run-shrink scheduling
 //! (`#![forbid(unsafe_code)]`).
 
-use core::cmp::Ordering;
 use sift_host::pg_consts_shared::MAX_MERGE_FANIN;
 
 pub const SIFT_MAX_TERM_BYTES: usize = 255;
@@ -41,9 +40,42 @@ const _: () = assert!(core::mem::offset_of!(CSegReadPlan, nedges) == 2 * MAX_MER
 const _: () = assert!(core::mem::offset_of!(CSegReadPlan, depth) == 2 * MAX_MERGE_FANIN * 8 + 4);
 const _: () = assert!(core::mem::offset_of!(CSegReadPlan, inputs) == 2 * MAX_MERGE_FANIN * 8 + 8);
 
-#[inline]
-pub fn cmp_terms(a: &[u8], b: &[u8]) -> Ordering {
-    a.cmp(b)
+impl CTermCut {
+    pub fn bytes(&self) -> &[u8] {
+        &self.term[..(self.len.max(0) as usize).min(self.term.len())]
+    }
+}
+
+#[derive(Debug)]
+pub struct SegmentSample {
+    pub term: Box<[u8]>,
+    pub volume: u64,
+}
+
+pub fn choose_cuts(samples: &mut [SegmentSample], min_bytes: u64, target: usize) -> Vec<CTermCut> {
+    let total = samples.iter().fold(0u64, |acc, s| acc.wrapping_add(s.volume));
+    let ranges = (target as u64).min(total / min_bytes.max(1)).min(samples.len() as u64);
+    if ranges < 2 {
+        return Vec::new();
+    }
+    sift_host::sort::sort_by(samples, &mut |x, y| x.term.cmp(&y.term));
+    let mut cuts: Vec<CTermCut> = Vec::with_capacity(ranges as usize - 1);
+    let mut acc = 0u64;
+    for sample in samples {
+        if acc.saturating_mul(ranges) >= total.saturating_mul((cuts.len() + 1) as u64)
+            && cuts.last().is_none_or(|prev| sample.term.as_ref() > prev.bytes())
+        {
+            let len = sample.term.len().min(SIFT_MAX_TERM_BYTES);
+            let mut cut = CTermCut { len: len as i32, ..CTermCut::default() };
+            cut.term[..len].copy_from_slice(&sample.term[..len]);
+            cuts.push(cut);
+            if cuts.len() == ranges as usize - 1 {
+                break;
+            }
+        }
+        acc = acc.wrapping_add(sample.volume);
+    }
+    cuts
 }
 
 fn read_plan_edge(plan: &mut CSegReadPlan, edge: u64) {

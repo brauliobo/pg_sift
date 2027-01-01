@@ -62,7 +62,7 @@ impl Drop for DictionarySegment<'_> {
 impl DictionarySegment<'_> {
     fn release(&mut self) {
         // SAFETY: this value owns the segment, and nothing points into its pages any more.
-        unsafe { seg_sr_release(&raw mut (*self.segment).sr) };
+        unsafe { seg_sr_release(&mut (*self.segment).sr) };
     }
 
     /// Tells if the superblock has deleted rows, or `None` when the segment has no rows there.

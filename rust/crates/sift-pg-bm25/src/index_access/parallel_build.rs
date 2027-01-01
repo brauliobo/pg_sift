@@ -26,10 +26,8 @@ pub(crate) fn export_keys(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
         return Ok(());
     };
     for p in 0..bs.unique_partitions {
-        if !bs.unique_keys[p].is_null() {
-            let sp = bs.unique_keys[p];
-            bs.unique_keys[p] = ptr::null_mut();
-            unsafe { build_unique_spool_export_rs(shared, bs.worker, p as c_int, sp) }?;
+        if let Some(spool) = bs.unique_keys[p].take() {
+            build_unique_spool_export_rs(shared, bs.worker, p as c_int, spool)?;
         }
     }
     Ok(())

@@ -1,10 +1,11 @@
 //! Direct C-ABI entrypoints for wide-leaf memo and prefix union cache
 use crate::SiftTermInfo;
 use crate::caches_api::{
-    ensure_cache_reg, eval_mtab_count, pg_cache_limit_bytes, pg_cache_lock, pg_cache_stress, pg_cache_tick,
-    pg_cache_unlock, pg_rel_locator, seg_sr_release,
+    ensure_cache_reg, pg_cache_limit_bytes, pg_cache_lock, pg_cache_stress, pg_cache_tick, pg_cache_unlock,
+    pg_rel_locator, seg_sr_release,
 };
 use crate::consts::SIFT_PREFIX_KEY_MAX;
+use crate::dispatch::eval::RsWbufMtab;
 use crate::eval_abi::{CEvalLeaf, CSiftPlan};
 use crate::host::{call_host, pg_alloc_res, pg_pfree, rs_register_drop, unwrap_or_raise};
 use crate::liveness::seg_live_totals_rs;
@@ -44,7 +45,7 @@ fn memo_eligible(p: &CSiftPlan, l: &CEvalLeaf) -> bool {
             && l.deferred
             && !l.wide_key.is_null()
             && p.nsegs > 0
-            && (l.mtab.is_null() || eval_mtab_count(l.mtab.cast()) == 0)
+            && l.mtab.as_ref().is_none_or(RsWbufMtab::is_empty)
     }
 }
 fn memo_name_key(p: &CSiftPlan, key: *const c_char, keylen: c_int) -> Result<(*mut u8, usize), SiftError> {
@@ -73,11 +74,11 @@ fn memo_name_key(p: &CSiftPlan, key: *const c_char, keylen: c_int) -> Result<(*m
         for &seg in segs {
             let live_ndocs = match seg_live_ndocs(&mut *seg) {
                 Ok(n) => {
-                    seg_sr_release(&raw mut (&mut *seg).sr);
+                    seg_sr_release(&mut (&mut *seg).sr);
                     n
                 }
                 Err(e) => {
-                    seg_sr_release(&raw mut (&mut *seg).sr);
+                    seg_sr_release(&mut (&mut *seg).sr);
                     pg_pfree(b);
                     return Err(e);
                 }
@@ -91,9 +92,9 @@ fn memo_name_key(p: &CSiftPlan, key: *const c_char, keylen: c_int) -> Result<(*m
         Ok((b, total))
     }
 }
-pub(crate) unsafe fn sift_wide_memo_check(p: *const CSiftPlan, key: *const c_char, keylen: c_int, lim: c_int) -> bool {
+pub(crate) unsafe fn sift_wide_memo_check(p: &CSiftPlan, key: *const c_char, keylen: c_int, lim: c_int) -> bool {
     unsafe {
-        let p = &*p;
+        let p = p;
         if pg_cache_limit_bytes() == 0 || key.is_null() || keylen <= 0 || p.nsegs == 0 || p.nwbuf > 0 {
             return false;
         }
@@ -148,8 +149,8 @@ pub(crate) unsafe fn sift_wide_memo_store(
         });
     }
 }
-pub(crate) unsafe fn sift_wide_memo_hint(p: *const CSiftPlan, l: *const CEvalLeaf, k: i64, theta: f32) {
-    unsafe { with_memo_name(&*p, &*l, |name, len| sift_rs_wmemo_hint(opt_slice(name, len), k, theta)) };
+pub(crate) unsafe fn sift_wide_memo_hint(p: &CSiftPlan, l: &CEvalLeaf, k: i64, theta: f32) {
+    unsafe { with_memo_name(p, l, |name, len| sift_rs_wmemo_hint(opt_slice(name, len), k, theta)) };
 }
 pub(crate) unsafe fn sift_wide_memo_warm(p: *mut CSiftPlan, l: *mut CEvalLeaf, df_blend: *mut f64) -> bool {
     unsafe {

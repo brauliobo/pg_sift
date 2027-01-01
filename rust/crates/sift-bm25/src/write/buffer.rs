@@ -4,7 +4,7 @@ use sift_page::PageSink;
 
 use super::output::{Output, RunOutput, SegmentOutput};
 use super::runs::{Run, RunInfo};
-use super::segment::{SegmentSpec, SegmentWriter, largest_part};
+use super::segment::{SegmentSpec, SegmentWriter};
 use super::workspace::Workspace;
 use crate::inv_buf::InvTermInput;
 use crate::inv_driver::{InvDriver, InvHost, POOL_MAX_BLOCKS};
@@ -27,19 +27,18 @@ pub enum Added {
 #[derive(Debug)]
 pub struct InvertedBuffer {
     driver: InvDriver,
-    largest: u64,
+    dict_max: u64,
     attributes: AttributeLayout,
 }
 
 impl InvertedBuffer {
     pub fn new(spec: &SegmentSpec, budget: usize) -> Result<Self, SiftError> {
         let large = spec.format >= SIFT_SEGFMT_F21;
-        let largest = largest_part(large);
         let postings = sift_rs_seg_postings(budget.min(BUDGET_MAX), 0);
-        let mut driver = InvDriver::new(budget, spec.positions, postings, largest, POOL_MAX_BLOCKS);
-        driver.set_f21(large, postings, largest);
+        let mut driver = InvDriver::new(budget, spec.positions, postings, spec.limits.blob_max, POOL_MAX_BLOCKS);
+        driver.set_f21(large, postings, spec.limits.blob_max);
         driver.set_fields(spec.fields as i32)?;
-        Ok(Self { driver, largest, attributes: AttributeLayout::default() })
+        Ok(Self { driver, dict_max: spec.limits.dict_max, attributes: AttributeLayout::default() })
     }
 
     /// Lets the documents of an empty buffer bring the values of their stored columns.
@@ -70,21 +69,12 @@ impl InvertedBuffer {
         if values.len() != self.attributes.columns() {
             return Err(SiftError::invariant("sift: a document without a value for each stored column"));
         }
-        if !self.is_empty() && (self.driver.is_full(POOL_MAX_BLOCKS, u32::MAX, self.largest) || !self.fits(terms)) {
+        let limit = self.dict_max;
+        if !self.is_empty() && (self.driver.is_full(POOL_MAX_BLOCKS, u32::MAX, limit) || !self.fits(terms)) {
             return Ok(Added::Full);
         }
         self.driver.resolve_only(terms);
-        self.driver.add_attrs(
-            &mut Unlimited,
-            key,
-            terms,
-            length,
-            values,
-            nulls,
-            POOL_MAX_BLOCKS,
-            u32::MAX,
-            self.largest,
-        )?;
+        self.driver.add_attrs(&mut Unlimited, key, terms, length, values, nulls, POOL_MAX_BLOCKS, u32::MAX, limit)?;
         Ok(Added::Yes)
     }
 

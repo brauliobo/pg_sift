@@ -3,7 +3,6 @@ use sift_host::SiftError;
 use sift_page::{ByteSink, ByteSource};
 
 use super::positions::encode_block;
-use super::segment::largest_part;
 use super::workspace::{Spool, Workspace, read_all};
 use crate::posting::pos_driver::{KeySpoolHost, KeySpoolReader, keyspool_add_all, keyspool_encode_list};
 use crate::posting::postw_driver::{EmittedTermMeta, PostwHost, SpoolSlot};
@@ -43,6 +42,7 @@ pub(super) struct TermOut<'a, 'r, B, W: Workspace> {
     pub(super) work: &'a W,
     pub(super) spools: &'a mut TermSpools<W::Spool>,
     pub(super) record: Option<ReadRecord<'r>>,
+    pub(super) blob_max: u64,
 }
 
 fn missing() -> SiftError {
@@ -64,8 +64,8 @@ impl<B: ByteSink, W: Workspace> TermOut<'_, '_, B, W> {
 }
 
 impl<B: ByteSink, W: Workspace> PostwHost for TermOut<'_, '_, B, W> {
-    fn blob_max(&self, fmt64: bool) -> u64 {
-        largest_part(fmt64)
+    fn blob_max(&self, _fmt64: bool) -> u64 {
+        self.blob_max
     }
 
     fn check_interrupts(&mut self) -> Result<(), SiftError> {

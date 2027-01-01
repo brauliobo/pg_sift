@@ -26,7 +26,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::DsmSegment;
 use sift_abi::{HostParallelLeader, HostRel, HostWriteTarget};
-use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_bm25::build_plan::merge_range_bytes;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
@@ -61,8 +60,8 @@ impl<'cx> Live<'cx> {
         Ok(live)
     }
 
-    fn pointers(&self) -> Vec<*mut CSiftSegment> {
-        self.segs.iter().map(TextSegment::as_ptr).collect()
+    fn readers(&mut self) -> Vec<&mut CSiftSegment> {
+        self.segs.iter_mut().map(|seg| unsafe { &mut *seg.as_ptr() }).collect()
     }
 
     fn release(&mut self) {
@@ -83,9 +82,9 @@ fn merge_runs(
             let run = in_context(c"sift segment dump", false, |seg_cx| {
                 let seg = TextSegment::open(index, entry, seg_cx, true)?;
                 // SAFETY: the segment is open, and the run is made in the context of the merge.
-                cx.switch(|| pg_try(|| unsafe { sift_run_from_segment(seg.as_ptr(), score, cx.as_ptr()) }))
+                cx.switch(|| pg_try(|| unsafe { sift_run_from_segment(&mut *seg.as_ptr(), cx) }))
             })?;
-            if !run.is_null() {
+            if let Some(run) = run {
                 runs.push(run);
             }
         }
@@ -95,10 +94,9 @@ fn merge_runs(
         let mut merged = SiftSegEntry::default();
         // SAFETY: the runs live in the context of the merge.
         pg_try(|| unsafe {
-            let (list, count, generation) =
-                (runs.as_mut_ptr(), runs.len() as c_int, sift_store_new_gen(index.as_ptr()));
-            sift_runs_write(list, count, writer.as_ptr(), generation, score, &mut merged)
-        })?;
+            let generation = sift_store_new_gen(index.as_ptr());
+            sift_runs_write(core::mem::take(&mut runs), writer, generation, score, &mut merged)
+        })??;
         Ok(Some(merged))
     })
 }
@@ -110,18 +108,17 @@ fn merge_alone(
     score: &CSiftScoreRef,
 ) -> Result<Option<SiftSegEntry>, SiftError> {
     in_merge_context(c"sift segment merge", false, |cx, budget| {
-        let live = Live::open(index, inputs, cx)?;
-        let mut segs = live.pointers();
+        let mut live = Live::open(index, inputs, cx)?;
+        let mut segs = live.readers();
         if segs.is_empty() {
             return Ok(None);
         }
         let mut merged = SiftSegEntry::default();
         // SAFETY: the segments are open until `live` is dropped.
         pg_try(|| unsafe {
-            let (list, count, generation) =
-                (segs.as_mut_ptr(), segs.len() as c_int, sift_store_new_gen(index.as_ptr()));
-            sift_segs_write(list, count, budget.bytes, writer.as_ptr(), generation, score, &mut merged)
-        })?;
+            let generation = sift_store_new_gen(index.as_ptr());
+            sift_segs_write(&mut segs, budget.bytes, writer, generation, score, &mut merged)
+        })??;
         Ok(Some(merged))
     })
 }
@@ -146,22 +143,16 @@ pub(super) fn admit(inputs: &[SiftSegEntry]) -> Result<Admission, SiftError> {
     // SAFETY: the function reads the entries of `inputs`.
     let admitted = pg_try(|| unsafe {
         let (workers, in_runs) = (&mut admission.workers, &mut admission.in_runs);
-        sift_seg_read_plan_admit(inputs.as_ptr(), inputs.len() as c_int, most, budget_for, workers, in_runs)
+        sift_seg_read_plan_admit(inputs, most, budget_for, workers, in_runs)
     })?;
     admission.inputs = admitted.max(0) as usize;
     Ok(admission)
 }
 
 /// The terms that part the postings of `live` into ranges of about `bytes`.
-fn term_cuts(live: &Live<'_>, bytes: u64, ranges: usize) -> Result<Vec<CSiftTermCut>, SiftError> {
-    let mut segs = live.pointers();
-    let mut cuts = vec![CSiftTermCut { len: 0, term: [0; SIFT_MAX_TERM_BYTES] }; MAX_RANGES - 1];
-    // SAFETY: the segments are open, and there are at most `MAX_RANGES` ranges.
-    let count = pg_try(|| unsafe {
-        sift_segs_cuts(segs.as_mut_ptr(), segs.len() as c_int, bytes, ranges as c_int, cuts.as_mut_ptr())
-    })?;
-    cuts.truncate(count.max(0) as usize);
-    Ok(cuts)
+fn term_cuts(live: &mut Live<'_>, bytes: u64, ranges: usize) -> Result<Vec<CSiftTermCut>, SiftError> {
+    let mut segs = live.readers();
+    pg_try(|| unsafe { sift_segs_cuts(&mut segs, bytes, ranges) })?
 }
 
 /// Workers that merge ranges of terms for this backend, which writes the segment.
@@ -224,8 +215,8 @@ impl<'a> ParallelMerge<'a> {
         score: &CSiftScoreRef,
         cx: McxtRef<'_>,
     ) -> Result<SiftSegEntry, SiftError> {
-        let mut segs = live.pointers();
         let avgdl = (live.length as f64 / live.docs as f64) as f32;
+        let mut segs = live.readers();
         let (shared, count) = (self.shared, segs.len() as c_int);
         // SAFETY: the segments can be read, and the workers wait for the score before they start.
         let docs = pg_try(|| unsafe {
@@ -233,23 +224,28 @@ impl<'a> ParallelMerge<'a> {
                 unwrap_or_raise(shared.plan(0, count as usize, 0, score));
                 unwrap_or_raise(shared.publish_ranges(self.cuts, self.workers, false));
             };
-            let fields = sift_seg_index_nfields(segs[0]) > 0;
+            let fields = sift_seg_index_nfields(&mut *segs[0]) > 0;
             if !fields {
                 publish(&CSiftScoreRef { avgdl, ..*score });
             }
-            let (list, target) = (segs.as_mut_ptr(), writer.as_ptr());
-            let docs =
-                sift_segs_write_docs(list, count, shared.storage().budget, target, self.generation, score, Some(cx));
+            let docs = unwrap_or_raise(sift_segs_write_docs(
+                &mut segs,
+                shared.storage().budget,
+                writer,
+                self.generation,
+                score,
+                cx,
+            ));
             if fields {
-                publish(&sift_segw_score_ref(&*docs));
+                publish(&sift_segw_score_ref(docs));
             }
             docs
         })?;
         live.release();
         let mut merged = SiftSegEntry::default();
         // SAFETY: the writer of the documents lives in `cx`, and nothing else uses it.
-        pg_try(|| unsafe {
-            unwrap_or_raise(ranges_stitch_impl(shared, index, &mut *docs, &mut merged));
+        pg_try(|| {
+            unwrap_or_raise(ranges_stitch_impl(shared, index, docs, &mut merged));
             pg_mem_sample();
         })?;
         Ok(merged)
@@ -294,7 +290,7 @@ fn merge_parallel(
             }
             let bytes = merge_range_bytes(seg_maint_budget(), host::range_bytes() as c_int);
             let most = MAX_RANGES.min((RANGES_PER_PARTICIPANT * (workers + 1)) as usize);
-            let cuts = term_cuts(&live, bytes, most)?;
+            let cuts = term_cuts(&mut live, bytes, most)?;
             if cuts.is_empty() {
                 return Ok(Parallel::NotStarted);
             }

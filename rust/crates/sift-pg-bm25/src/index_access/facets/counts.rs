@@ -1,11 +1,12 @@
 use super::Request;
 use super::stats::{self, Stat};
 use crate::bm25::sift_mem_sort_kb;
-use crate::host::{pg_spool_close, spool_budget, spool_read, spool_rewind, spool_write, unwrap_or_raise};
+use crate::host::unwrap_or_raise;
 use crate::index_access::byte_sort::{ByteSort, Reads, SortedBytes};
 use crate::index_access::check_interrupts;
 use crate::index_access::safe_requests::{count_visit, limit};
-use core::ffi::{c_int, c_void};
+use crate::runs::RunSpool;
+use core::ffi::c_int;
 use core::marker::PhantomData;
 use core::ptr;
 use sift_abi::HostCallInfo;
@@ -25,7 +26,7 @@ const SPOOL_HEADER: usize = size_of::<i64>() + size_of::<u32>();
 
 /// Values with their counts, in the order in which they came, on disk when they need more memory.
 struct CountSpool {
-    spool: *mut c_void,
+    spool: RunSpool,
     bytes: u64,
     record: Vec<u8>,
 }
@@ -75,7 +76,7 @@ pub(super) struct Sums<'a> {
 impl CountSpool {
     fn new(memory: usize, cx: McxtRef<'_>) -> Result<Self, SiftError> {
         // SAFETY: the spool lives in the context, which outlives this value.
-        let spool = cx.switch(|| unsafe { spool_budget(memory) })?;
+        let spool = cx.switch(|| unsafe { RunSpool::local(memory) })?;
         Ok(Self { spool, bytes: 0, record: Vec::new() })
     }
 
@@ -85,22 +86,19 @@ impl CountSpool {
         self.record.extend_from_slice(&(value.len() as u32).to_ne_bytes());
         self.record.extend_from_slice(value);
         self.bytes += self.record.len() as u64;
-        // SAFETY: this value owns the spool.
-        unsafe { spool_write(self.spool, self.record.as_ptr(), self.record.len()) }
+        self.spool.write(&self.record)
     }
 
     fn read(&mut self, bytes: usize) -> Result<&[u8], SiftError> {
         self.record.resize(bytes, 0);
-        // SAFETY: this value owns the spool, and the record has room for `bytes`.
-        unsafe { spool_read(self.spool, self.record.as_mut_ptr(), bytes) }?;
+        self.spool.read(&mut self.record)?;
         Ok(&self.record)
     }
 
     /// Passes each value and its count to `visit`.
     fn drain(mut self, mut visit: impl FnMut(&[u8], i64) -> Result<(), SiftError>) -> Result<(), SiftError> {
         stats::add(Stat::HandoffBytes, self.bytes);
-        // SAFETY: this value owns the spool.
-        unsafe { spool_rewind(self.spool) }?;
+        self.spool.rewind()?;
         let mut left = self.bytes;
         while left > 0 {
             check_interrupts()?;
@@ -112,13 +110,6 @@ impl CountSpool {
             left -= (SPOOL_HEADER + length) as u64;
         }
         Ok(())
-    }
-}
-
-impl Drop for CountSpool {
-    fn drop(&mut self) {
-        // SAFETY: this value owns the spool.
-        unsafe { pg_spool_close(self.spool) };
     }
 }
 

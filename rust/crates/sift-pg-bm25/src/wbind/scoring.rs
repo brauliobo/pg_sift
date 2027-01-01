@@ -1,11 +1,13 @@
+use crate::dispatch::eval::RsWbufMtab;
 use crate::eval_abi::{
     CEvalLeaf, CLeafTerm, CSharedBind, CSharedHit, CSiftIndexState, CSiftPlan, CTopTerms, CWbufTermEnt, eval_dir_bytes,
-    eval_dir_read, eval_index_k1_b, eval_mtab_count, eval_mtab_dump,
+    eval_dir_read, eval_index_k1_b,
 };
 use crate::host::{alloc_typed, pg_pfree};
 use crate::kernels::{sift_kern_bm25_init, sift_kern_idf, sift_kern_term_weight};
 use crate::tail::{tail_top_install_rs, tail_wbuf_terms_rs, tail_weigh_top_rs, tail_wide_blended_df_rs};
 use crate::views::{Bm25PlanView, EvalLeafView, WbufTfsView, leaf_term_bytes};
+use core::ffi::c_int;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -39,7 +41,7 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
             let nsegs = p.nsegs.max(0) as usize;
             let lv = EvalLeafView::from_ref(l, nsegs);
             let seg_n = lv.total_seg_terms();
-            let wb_n = eval_mtab_count(l.mtab.cast()).max(0) as usize;
+            let wb_n = l.mtab.as_ref().map_or(0, RsWbufMtab::len);
             let total = (seg_n + wb_n).max(1);
             all_ptr = alloc_typed::<*mut CLeafTerm>(p.mcxt.as_ref(), total, false, true)?;
             let mut idx = 0usize;
@@ -103,8 +105,7 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
 }
 pub(crate) fn bind_scoring_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
     unsafe {
-        let (mut k1, mut b) = (0.0f32, 0.0f32);
-        eval_index_k1_b(&*((*p.st).index), &raw mut k1, &raw mut b);
+        let (k1, b) = eval_index_k1_b(&*((*p.st).index));
         let avgdl = if p.stats.avgdl > 0.0 { p.stats.avgdl as f32 } else { 1.0f32 };
         sift_kern_bm25_init(&raw mut p.bm, k1, b, avgdl);
         crate::eval_api::bind_field_params(p, k1, b);
@@ -182,7 +183,7 @@ pub unsafe fn sift_rs_r3_plan_export(
         };
         let mut total = size_of::<CSharedBind>() + dir_len + pv.mhit.len() * size_of::<CSharedHit>();
         for leaf in pv.leaves {
-            let n = eval_mtab_count(leaf.mtab.cast()).max(0) as usize;
+            let n = leaf.mtab.as_ref().map_or(0, RsWbufMtab::len);
             total += size_of::<i32>() + n * size_of::<CWbufTermEnt>();
         }
         let raw = match crate::host::pg_alloc_res::<u8>(None, total, false, true) {
@@ -200,15 +201,13 @@ pub unsafe fn sift_rs_r3_plan_export(
             at = at.add(size_of::<CSharedHit>());
         }
         for leaf in pv.leaves {
-            let mtab = leaf.mtab;
-            let n = eval_mtab_count(mtab.cast()).max(0);
+            let tab = leaf.mtab.as_ref();
+            let n = tab.map_or(0, RsWbufMtab::len) as c_int;
             sift_pg_base::guard::copy_opt((&raw const n).cast(), at, size_of::<i32>());
             at = at.add(size_of::<i32>());
-            if n > 0 {
-                let mut tmp = vec![<CWbufTermEnt as sift_pg_base::zero::FromZeros>::new_zeroed(); n as usize];
-                let got = eval_mtab_dump(mtab.cast(), tmp.as_mut_ptr(), n) as usize;
-                sift_pg_base::guard::copy_opt(tmp.as_ptr().cast::<u8>(), at, got * size_of::<CWbufTermEnt>());
-                at = at.add(got * size_of::<CWbufTermEnt>());
+            for ent in tab.into_iter().flat_map(RsWbufMtab::entries) {
+                sift_pg_base::guard::copy_opt(ptr::from_ref(ent).cast::<u8>(), at, size_of::<CWbufTermEnt>());
+                at = at.add(size_of::<CWbufTermEnt>());
             }
         }
         *len_out = total;

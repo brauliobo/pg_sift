@@ -33,3 +33,22 @@ fn shrink_work_docs_and_budget_helpers() {
     assert_eq!(sift_rs_merge_term_bytes(800, 0), 100);
     assert_eq!(sift_rs_merge_term_bytes(800, 16), 40);
 }
+
+#[test]
+fn segment_cuts_use_volume_before_each_distinct_term() {
+    use sift_bm25::seg_read_plan::{SegmentSample, choose_cuts};
+    for (terms, minimum, target, expected) in [
+        (vec!["date", "apple", "cherry", "banana"], 500, 3, vec!["cherry", "date"]),
+        (vec!["a", "b", "b", "b", "c"], 1, 5, vec!["b", "c"]),
+        (vec!["a", "b"], 2000, 2, vec![]),
+        (vec![], 1, 4, vec![]),
+    ] {
+        let mut samples: Vec<_> =
+            terms.iter().map(|s| SegmentSample { term: s.as_bytes().into(), volume: 1000 }).collect();
+        let cuts = choose_cuts(&mut samples, minimum, target);
+        assert_eq!(
+            cuts.iter().map(|c| c.bytes()).collect::<Vec<_>>(),
+            expected.iter().map(|s| s.as_bytes()).collect::<Vec<_>>()
+        );
+    }
+}

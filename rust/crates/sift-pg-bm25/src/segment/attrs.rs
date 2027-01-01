@@ -1,6 +1,7 @@
 use super::docmap::{docmap_rs, docref_rs};
 use super::rows::{indexed_rs, sb_search_rs};
 use super::{ATTR_POINT_MIN, ATTR_POINT_READS, seg_corrupt_err, seg_read_rs, window_grow};
+use crate::dispatch::live::Cached;
 use crate::guard::opt_slice;
 use crate::host::{alloc_typed, res_out_to_status, res_to_status};
 use crate::seg_abi::{
@@ -29,14 +30,13 @@ unsafe fn attr_dir_ref(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64, col: us
         if seg.uncached
             || (bytes > ATTR_POINT_MIN
                 && dm.areads < ATTR_POINT_READS
-                && !segcache_has(&raw const seg.sr, SIFT_SEGCACHE_ATTRDIR, off, bytes))
+                && !segcache_has(&seg.sr, SIFT_SEGCACHE_ATTRDIR, off, bytes))
         {
             dm.areads += 1;
             seg_read_rs(seg, off + pos as u64, stride, (&raw mut dm.atmp).cast())?;
             return Ok((&raw const dm.atmp).cast());
         }
-        let (mut dir, mut handle) = (ptr::null_mut(), ptr::null_mut());
-        let hit = segcache_get(seg, SIFT_SEGCACHE_ATTRDIR, off, bytes, &raw mut dir, &raw mut handle)?;
+        let Cached { hit, obj: dir, handle } = segcache_get(seg, SIFT_SEGCACHE_ATTRDIR, off, bytes)?;
         if !hit {
             seg_read_rs(seg, off, bytes, dir.cast())?;
             if !handle.is_null() {

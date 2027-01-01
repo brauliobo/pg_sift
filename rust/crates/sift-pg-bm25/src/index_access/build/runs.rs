@@ -67,6 +67,21 @@ fn next_seg_gen(bs: &mut BuildCtx<'_>) -> Result<u64, SiftError> {
     progress_write(bs)?;
     Ok(seg_gen)
 }
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct WriteProgress {
+    total: u64,
+    written: u64,
+    blocks: u64,
+}
+
+impl WriteProgress {
+    pub(crate) fn report(self, docs: u64) -> Result<(), SiftError> {
+        // SAFETY: only the leader reports writes after its scan.
+        unsafe { build_progress_write_rs(true, false, self.total, self.written, self.blocks, docs, false) }
+    }
+}
+
 impl BuildCtx<'_> {
     fn buffer(&self) -> Option<&sift_bm25::inv_driver::InvDriver> {
         // SAFETY: the build owns the driver until free_inv clears the handle.
@@ -156,19 +171,15 @@ pub(crate) fn spill(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
     build_add_run(bs, run)?;
     progress_phase(bs, phase)
 }
-pub(crate) unsafe extern "C" fn progress_segment_cb(arg: *mut c_void, docs: u64) {
-    unsafe {
-        let bs = &*(arg.cast::<BuildCtx<'_>>());
-        crate::host::unwrap_or_raise(bs.write_progress(docs));
-    }
-}
-unsafe extern "C" fn progress_merge_cb(done: u64, total: u64) {
+#[sift_pg_base::pg::pg_entry(entry = progress_merge_cb_entry, abi = "C")]
+unsafe fn progress_merge_cb(done: u64, total: u64) -> Result<(), sift_host::SiftError> {
     unsafe {
         if total == 0 {
-            return;
+            return Ok(());
         }
-        crate::host::unwrap_or_raise(build_progress_merge_rs(done, total, false));
+        build_progress_merge_rs(done, total, false)?;
     }
+    Ok(())
 }
 fn spool_ranges(bs: &BuildCtx<'_>, runs: &[*mut c_void]) -> bool {
     if bs.shared.is_none() {
@@ -208,42 +219,34 @@ fn progress_written(bs: &mut BuildCtx<'_>, entry: &SiftSegEntry) -> Result<(), S
     Ok(())
 }
 impl BuildCtx<'_> {
-    fn write_progress(&self, docs: u64) -> Result<(), SiftError> {
-        unsafe {
-            build_progress_write_rs(
-                self.scanned,
-                self.is_worker,
-                self.write_docs,
-                self.written,
-                self.write_blocks,
-                docs,
-                false,
-            )
-        }
+    pub(crate) fn write_progress(&self) -> Option<WriteProgress> {
+        (self.scanned && !self.is_worker).then_some(WriteProgress {
+            total: self.write_docs,
+            written: self.written,
+            blocks: self.write_blocks,
+        })
     }
 
     fn segment_spec(&self, generation: u64) -> Result<sift_bm25::write::SegmentSpec, SiftError> {
         use sift_bm25::segment::attributes::AttributeLayout;
         let attributes = AttributeLayout::new(usize::from(self.attr_layout & 255), (self.attr_layout >> 8) as u8)?;
         let large = unsafe { crate::seg_abi::seg_wt_bm25_f21(self.wt) };
-        let (format, fields) = crate::write::segment_format(large, self.cfg.nfields as usize, attributes);
-        Ok(sift_bm25::write::SegmentSpec {
+        Ok(crate::write::segment_spec(
             generation,
-            format,
-            fields,
+            large,
+            self.cfg.nfields as usize,
             attributes,
-            positions: self.positions,
-            k1: self.sref.k1,
-            b: self.sref.b,
-        })
+            self.positions,
+            self.sref.k1,
+            self.sref.b,
+        ))
     }
 
     fn write_buffer(&mut self, generation: u64) -> Result<SiftSegEntry, SiftError> {
         let spec = self.segment_spec(generation)?;
         let driver = unsafe { &mut (*(*self.inv).rs).0 };
-        let report = |docs| self.write_progress(docs);
-        let work =
-            crate::write::IndexWorkspace { budget: driver.budget, arena: None, columns: None, progress: Some(&report) };
+        let progress = self.write_progress();
+        let work = crate::write::IndexWorkspace { budget: driver.budget, arena: None, columns: None, progress };
         let pages = crate::write::TargetPages::new(unsafe { &*self.wt });
         driver.write_to_segment(pages, spec, &work).map(|(entry, _)| entry.into())
     }
@@ -256,20 +259,19 @@ impl BuildCtx<'_> {
     ) -> Result<SiftSegEntry, SiftError> {
         let mut spec = self.segment_spec(generation)?;
         crate::index_access::in_context(c"sift run merge", true, |_| unsafe {
-            let count = group.len();
-            let runs = self.runs[group].as_mut_ptr().cast();
-            let (raw, positions, _) = crate::runs::sift_rs_r3_runs_open_readers(runs, count as i32, budget)?;
-            let readers = sift_pg_base::guard::opt_slice_mut(raw, count);
+            let mut runs: Vec<_> =
+                self.runs[group].iter().map(|&run| &mut *run.cast::<crate::runs::CSiftRun>()).collect();
+            let (readers, positions, _) = crate::runs::sift_rs_r3_runs_open_readers(&mut runs, budget)?;
             let inputs = readers.iter_mut().map(|reader| reader.build_input()).collect::<Result<Vec<_>, _>>()?;
             spec.positions = positions;
-            let report = |docs| self.write_progress(docs);
+            let progress = self.write_progress();
             let arena = self
                 .shared
                 .and_then(|shared| shared.storage().arena.cast::<sift_abi::handles::SiftSpoolArena>().as_ref());
-            let work = crate::write::IndexWorkspace { budget, arena, columns: None, progress: Some(&report) };
+            let work = crate::write::IndexWorkspace { budget, arena, columns: None, progress };
             let pages = crate::write::TargetPages::new(&*self.wt);
             let (entry, _) = sift_bm25::write::write_sorted_runs(inputs, pages, spec, &work)?;
-            crate::runs::entry::sift_runs_close(runs, count as i32)?;
+            crate::runs::entry::sift_runs_close(&mut runs)?;
             Ok(entry.into())
         })
     }
@@ -328,21 +330,16 @@ pub(crate) fn end_segment(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
             let mut total_work = 0u64;
             let mut i = 0usize;
             for &end in &ends {
-                let n = end - i;
                 let sp = spool_ranges(bs, &bs.runs[i..end]);
-                total_work += crate::runs::entry::sift_shrink_work(
-                    (bs.runs[i..].as_mut_ptr()).cast(),
-                    n as i32,
-                    group_fanin(bs, sp),
-                    bs.budget,
-                );
+                let docs: Vec<_> = metrics[i..end].iter().map(|run| run.ndocs).collect();
+                total_work += crate::runs::entry::sift_shrink_work(&docs, group_fanin(bs, sp), bs.budget);
                 i = end;
             }
             let (mut _d, mut _t) = (0u64, 0u64);
             build_home_merge_progress_rs(
                 bs.home.cast(),
                 true,
-                if bs.is_worker { None } else { Some(progress_merge_cb) },
+                if bs.is_worker { None } else { Some(progress_merge_cb_entry) },
                 &mut _d,
                 &mut _t,
                 total_work,

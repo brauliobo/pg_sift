@@ -5,8 +5,8 @@ use sift_pg_base::guard::opt_slice;
 
 use sift_pg_core::sys::shm::bm25_eval_par::{CEstimate, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob};
 use sift_pg_core::sys::shm::bm25_runs::{
-    CSegReadPlan, RunSample, runs_choose_cuts, sift_rs_merge_term_bytes, sift_rs_run_file_fmt, sift_rs_seg_postings,
-    sift_rs_seg_read_plan_add, sift_rs_seg_read_plan_fits, sift_rs_shrink_work_docs,
+    CSegReadPlan, sift_rs_merge_term_bytes, sift_rs_run_file_fmt, sift_rs_seg_postings, sift_rs_seg_read_plan_add,
+    sift_rs_seg_read_plan_fits, sift_rs_shrink_work_docs,
 };
 use sift_pg_core::sys::shm::col_track::sift_rs_ioss_add;
 use sift_pg_core::sys::shm::col_track::sift_rs_ioss_cur;
@@ -25,22 +25,7 @@ fn shm_lease_slot_scaling() {
 }
 
 #[test]
-fn bm25_runs_cuts_plan_and_shrink() {
-    let t0 = b"apple";
-    let t1 = b"banana";
-    let t2 = b"cherry";
-    let t3 = b"date";
-    let mut samples = [
-        RunSample { off: 0, vol: 1000, term: t3 },
-        RunSample { off: 0, vol: 1000, term: t0 },
-        RunSample { off: 0, vol: 1000, term: t2 },
-        RunSample { off: 0, vol: 1000, term: t1 },
-    ];
-    let cuts = runs_choose_cuts(&mut samples, 500, 3);
-    assert_eq!(cuts.len(), 2);
-    assert_eq!(&cuts[0].term[..cuts[0].len as usize], b"cherry");
-    assert_eq!(&cuts[1].term[..cuts[1].len as usize], b"date");
-
+fn bm25_runs_plan_and_shrink() {
     let mut plan = CSegReadPlan { edges: [0; 512], nedges: 0, depth: 0, inputs: 0 };
     // SAFETY: `plan` is valid.
     {

@@ -1,13 +1,11 @@
 use super::SiftTermInfo;
 use super::postw_driver::meta_to_c;
 use crate::consts::{SIFT_KERN_PAD, SIFT_SIMD_ALIGN};
-use crate::dispatch::io::{pg_blob_max, seg_sw_tell, seg_sw_write, seg_sw_write_spool};
-use crate::host::{
-    alloc_aligned, alloc_typed, check_interrupts_err, pg_pfree, pg_spool_close, rs_register_drop, spool_budget,
-    spool_pool, spool_write, unwrap_or_raise,
-};
+use crate::dispatch::io::{pg_blob_max, seg_sw_tell, seg_sw_write};
+use crate::host::{alloc_aligned, alloc_typed, check_interrupts_err, pg_pfree, rs_register_drop};
 use crate::posblk_api::posblk_stream;
 use crate::postw_driver::KeySpool;
+use crate::runs::RunSpool;
 /// C-ABI mirror of `SiftScoreRef` in `src/bm25/posting/posting.h`.
 pub use crate::seg_abi::CSiftScoreRef;
 use crate::seg_abi::{CSiftSpoolPool, SIFT_TERM_INLINE, SIFT_TERM_POS, SegFormat};
@@ -53,8 +51,8 @@ unsafe extern "C" {
     static sift_grouped_min_df: c_int;
 }
 
+#[inline]
 pub(crate) fn grouped_min_df() -> u32 {
-    // SAFETY: the backend reads its own posting threshold.
     unsafe { sift_grouped_min_df as u32 }
 }
 
@@ -64,12 +62,30 @@ const POSTW_NSLOTS: usize = SpoolSlot::OutRestarts as usize + 1;
 struct TermSpool {
     pool: *mut CSiftSpoolPool,
     keys: Option<KeySpool>,
-    slot: [*mut c_void; POSTW_NSLOTS],
+    slot: [Option<RunSpool>; POSTW_NSLOTS],
+}
+/// A context reset drops the posting writer; its spools go with their context, without a close.
+impl Drop for TermSpool {
+    fn drop(&mut self) {
+        self.slot.iter_mut().filter_map(Option::take).for_each(core::mem::forget);
+    }
 }
 
+fn keys_closed() -> SiftError {
+    SiftError::invariant("sift: posting key spool is not open")
+}
+fn slot_closed() -> SiftError {
+    SiftError::invariant("sift: posting spool is not open")
+}
 impl TermSpool {
     fn keys(&mut self) -> Result<&mut KeySpool, SiftError> {
-        self.keys.as_mut().ok_or_else(|| SiftError::invariant("sift: posting key spool is not open"))
+        self.keys.as_mut().ok_or_else(keys_closed)
+    }
+    fn opened(&self, slot: SpoolSlot) -> Result<&RunSpool, SiftError> {
+        self.slot[slot as usize].as_ref().ok_or_else(slot_closed)
+    }
+    fn taken(&mut self, slot: SpoolSlot) -> Result<RunSpool, SiftError> {
+        self.slot[slot as usize].take().ok_or_else(slot_closed)
     }
 }
 
@@ -101,31 +117,26 @@ impl PostwHost for PostingHost<'_> {
 
     fn sw_tell(&self) -> u64 {
         // SAFETY: `self.output.sw` is a valid stream writer when `sw_tell` is called.
-        unsafe { seg_sw_tell(self.output.sw) }
+        unsafe { seg_sw_tell(&*self.output.sw) }
     }
 
     fn sw_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
         // SAFETY: `self.output.sw` and `data` are valid for the duration of the write.
-        unsafe { seg_sw_write(self.output.sw, data.as_ptr().cast(), data.len()) }
+        unsafe { seg_sw_write(&mut *self.output.sw, crate::guard::opt_slice(data.as_ptr().cast(), data.len())) }
     }
 
     fn sw_write_spool(&mut self, slot: SpoolSlot) -> Result<(), SiftError> {
-        let sp = &mut self.output.spool;
-        let idx = slot as usize;
-        let s = sp.slot[idx];
-        unsafe { seg_sw_write_spool(self.output.sw, s.cast())? };
-        sp.slot[idx] = ptr::null_mut();
-        Ok(())
+        let spool = self.output.spool.taken(slot)?;
+        // SAFETY: the stream is open while its posting writer is.
+        unsafe { spool.drain_into(&mut *self.output.sw) }
     }
 
     fn sw_write_spool32(&mut self, slot: SpoolSlot) -> Result<(), SiftError> {
-        let sp = &mut self.output.spool;
-        let idx = slot as usize;
-        let s = sp.slot[idx];
+        let spool = self.output.spool.opened(slot)?.as_ptr();
         crate::host::call_host(|eb| unsafe {
-            pg_leaf!(crate::dispatch::Bm25Spool; i0: 0, p0: self.output.sw, p1: s).with_status(eb).0
+            pg_leaf!(crate::dispatch::Bm25Spool; i0: 0, p0: self.output.sw, p1: spool).with_status(eb).0
         })?;
-        sp.slot[idx] = ptr::null_mut();
+        core::mem::forget(self.output.spool.taken(slot)?);
         Ok(())
     }
 
@@ -143,17 +154,18 @@ impl PostwHost for PostingHost<'_> {
             let _context = crate::dispatch::PgMcxtGuard::switch(self.output.mcxt);
             let pool = alloc_typed::<CSiftSpoolPool>(self.output.mcxt.as_ref(), 1, true, false)?;
             (*pool).budget = pool_budget;
-            let mut sp = TermSpool { pool, keys: Some(KeySpool::open(keys_budget)?), ..TermSpool::default() };
+            let mut sp = TermSpool::default();
+            (sp.pool, sp.keys) = (pool, Some(KeySpool::open(keys_budget)?));
             let last = if fmt11 { SpoolSlot::ListTfRestarts } else { SpoolSlot::Rows };
             for slot in &mut sp.slot[SpoolSlot::Gs as usize..=last as usize] {
-                *slot = spool_pool(pool)?;
+                *slot = Some(RunSpool::pooled(&mut *pool)?);
             }
             if fmt64 {
-                sp.slot[SpoolSlot::Bmw as usize] = spool_pool(pool)?;
+                sp.slot[SpoolSlot::Bmw as usize] = Some(RunSpool::pooled(&mut *pool)?);
             }
             if haspos {
-                sp.slot[SpoolSlot::Ckpt as usize] = spool_pool(pool)?;
-                sp.slot[SpoolSlot::Pos as usize] = spool_budget(pos_share)?;
+                sp.slot[SpoolSlot::Ckpt as usize] = Some(RunSpool::pooled(&mut *pool)?);
+                sp.slot[SpoolSlot::Pos as usize] = Some(RunSpool::local(pos_share)?);
             }
             self.output.spool = sp;
         }
@@ -162,17 +174,16 @@ impl PostwHost for PostingHost<'_> {
 
     fn spool_open_slot(&mut self, slot: SpoolSlot) -> Result<(), SiftError> {
         let sp = &mut self.output.spool;
-        sp.slot[slot as usize] = unsafe { spool_pool(sp.pool)? };
+        sp.slot[slot as usize] = Some(unsafe { RunSpool::pooled(&mut *sp.pool)? });
         Ok(())
     }
 
     fn spool_write(&mut self, slot: SpoolSlot, data: &[u8]) -> Result<(), SiftError> {
-        unsafe { spool_write(self.output.spool.slot[slot as usize], data.as_ptr().cast(), data.len()) }
+        self.output.spool.opened(slot)?.write(data)
     }
 
     fn spool_close(&mut self, slot: SpoolSlot) {
-        let spool = core::mem::take(&mut self.output.spool.slot[slot as usize]);
-        unsafe { pg_spool_close(spool) };
+        self.output.spool.slot[slot as usize] = None;
     }
 
     fn spool_finish_cleanup(&mut self) {
@@ -204,13 +215,12 @@ impl PostwHost for PostingHost<'_> {
     }
 
     fn ks_encode_list(&mut self, write_sw: bool, has_tf: bool, has_out: bool) -> Result<u64, SiftError> {
-        unsafe {
-            let sp = &mut self.output.spool;
-            let sw = if write_sw { self.output.sw } else { ptr::null_mut() };
-            let tf = if has_out && has_tf { sp.slot[SpoolSlot::ListTfRestarts as usize] } else { ptr::null_mut() };
-            let out_sp = if has_out { sp.slot[SpoolSlot::OutRestarts as usize] } else { ptr::null_mut() };
-            sp.keys()?.encode_list(sw, tf, out_sp)
-        }
+        // SAFETY: the stream is open while its posting writer is.
+        let sw = if write_sw { unsafe { self.output.sw.as_mut() } } else { None };
+        let sp = &self.output.spool;
+        let tf = (has_out && has_tf).then(|| sp.opened(SpoolSlot::ListTfRestarts)).transpose()?;
+        let out = has_out.then(|| sp.opened(SpoolSlot::OutRestarts)).transpose()?;
+        sp.keys.as_ref().ok_or_else(keys_closed)?.encode_list(sw, tf, out)
     }
 
     fn ks_close(&mut self) {
@@ -239,14 +249,18 @@ impl PostwHost for PostingHost<'_> {
 
     fn rawfile_stream_to_pos(&mut self, rawlen: usize, n: u32) -> Result<usize, SiftError> {
         // SAFETY: the raw file and position spool are open.
-        unsafe { posblk_stream(self.output.rawfile, self.output.spool.slot[SpoolSlot::Pos as usize].cast(), rawlen, n) }
+        let pos = self.output.spool.opened(SpoolSlot::Pos)?;
+        // SAFETY: the raw file is open.
+        unsafe { posblk_stream(self.output.rawfile, pos, rawlen, n) }
     }
 
     fn rawfile_close(&mut self) {
         if !self.output.rawfile.is_null() {
             // SAFETY: closes open `self.output.rawfile`.
             unsafe {
-                unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Spool; i0: 5, p0: self.output.rawfile).try_run());
+                crate::host::unwrap_or_raise(
+                    pg_leaf!(crate::dispatch::Bm25Spool; i0: 5, p0: self.output.rawfile).try_run(),
+                );
             }
             self.output.rawfile = ptr::null_mut();
         }
@@ -368,6 +382,10 @@ impl CSiftPostingWriter {
     }
 }
 
+unsafe extern "C" fn pw_drop_void(p: *mut c_void) {
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<CSiftPostingWriter>()) };
+}
+
 pub unsafe fn sift_postw_begin(
     sw: *mut CStreamWriter,
     ref_p: *const CSiftScoreRef,
@@ -379,7 +397,7 @@ pub unsafe fn sift_postw_begin(
         let driver = PostwDriver::new(!sw.is_null(), r.k1, r.b, r.avgdl, r.avgdl_ref, grouped_min_df());
         let output = PostingWriterOutput { sw, mcxt, ..PostingWriterOutput::default() };
         let writer = Box::into_raw(Box::new(CSiftPostingWriter { driver, output }));
-        rs_register_drop(mcxt, writer.cast(), crate::dict_api::drop_box_void::<CSiftPostingWriter>);
+        rs_register_drop(mcxt, writer.cast(), pw_drop_void);
         writer
     }
 }

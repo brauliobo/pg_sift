@@ -58,13 +58,13 @@ pub unsafe fn sift_rs_query_leaf_match(
     }
 }
 pub unsafe fn sift_rs_query_leaf_dead_prefix(
-    leaf: *const SiftQNode,
+    leaf: Option<&SiftQNode>,
     term: *const c_char,
     len: c_int,
     utf8: bool,
 ) -> c_int {
     unsafe {
-        let Some(node) = leaf.as_ref() else {
+        let Some(node) = leaf else {
             return 0;
         };
         leaf_dead_prefix(node, opt_slice(term.cast::<u8>(), len.max(0) as usize), utf8) as i32
@@ -272,12 +272,12 @@ impl RsDoc {
     }
 }
 pub unsafe fn sift_rs_doc_open(
-    a: *mut RsAnalyzer,
+    a: Option<&RsAnalyzer>,
     text: *const c_char,
     len: c_int,
     out_doc: &mut *mut RsDoc,
 ) -> Result<(), sift_host::SiftError> {
-    let an = unsafe { a.as_ref() }.ok_or_else(|| SiftError::invalid("sift_doc_open: null analyzer"))?;
+    let an = a.ok_or_else(|| SiftError::invalid("sift_doc_open: null analyzer"))?;
     let src = unsafe { opt_slice(text.cast::<u8>(), len.max(0) as usize) };
     let doc = RsDoc::open(an, src)?;
     *out_doc = Box::into_raw(Box::new(doc));
@@ -286,11 +286,11 @@ pub unsafe fn sift_rs_doc_open(
 pub unsafe extern "C" fn sift_rs_doc_drop(d: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(d.cast::<RsDoc>()) };
 }
-pub unsafe fn sift_doc_ntokens(d: *const RsDoc) -> c_int {
-    unsafe { d.as_ref() }.map_or(0, |doc| doc.toks.len() as i32)
+pub fn sift_doc_ntokens(d: Option<&RsDoc>) -> c_int {
+    d.map_or(0, |doc| doc.toks.len() as i32)
 }
-pub unsafe fn sift_doc_field_dl(d: *mut RsDoc, field: c_int) -> c_int {
-    let Some(doc) = (unsafe { d.as_mut() }) else {
+pub fn sift_doc_field_dl(d: Option<&mut RsDoc>, field: c_int) -> c_int {
+    let Some(doc) = d else {
         return 0;
     };
     if field >= 1 && (field as usize) <= SIFT_MAX_FIELDS {

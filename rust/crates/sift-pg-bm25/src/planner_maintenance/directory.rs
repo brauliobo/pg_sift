@@ -14,7 +14,6 @@ use sift_f1_store::store_abi_types::CSiftF1MetaPage;
 use sift_host::SiftError;
 use sift_host::pg_consts::SIFT_META_FAILURES_MASK;
 use sift_pg_base::abi::engine::CSiftDirSnapshot;
-use sift_pg_base::guard::opt_slice;
 
 /// The metapage of an index and its list of segments, as they were at one moment.
 #[derive(Debug)]
@@ -38,14 +37,12 @@ impl IndexDirectory {
     /// # Safety
     /// `snap` must be a live snapshot.
     pub(crate) unsafe fn copy_of(snap: *const CSiftDirSnapshot) -> Self {
-        let mut count = 0;
         // SAFETY: the caller's; `CSiftF1MetaPage` is the layout of `meta`.
         unsafe {
-            let segs = pg_dir_segs(snap, &mut count);
             Self {
                 meta: ptr::read_unaligned((&raw const (*snap).meta).cast::<CSiftF1MetaPage>()),
                 version: (*snap).version,
-                segs: opt_slice(segs, count.max(0) as usize).to_vec(),
+                segs: pg_dir_segs(snap).to_vec(),
             }
         }
     }

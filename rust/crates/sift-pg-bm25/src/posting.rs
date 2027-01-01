@@ -279,7 +279,7 @@ pub(crate) unsafe fn sift_rs_post_expand_bounds(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_post_check_mem(
-    info: *const SiftTermInfo,
+    inf: &SiftTermInfo,
     blob: *const u8,
     bloblen: usize,
     ng: u32,
@@ -294,7 +294,6 @@ pub(crate) unsafe fn sift_rs_post_check_mem(
     esc: *const u8,
 ) -> bool {
     unsafe {
-        let inf = &*info;
         let blob_opt = if blob.is_null() { None } else { Some(opt_slice(blob, bloblen)) };
         let gs_opt = if gs.is_null() { None } else { Some(opt_slice(gs, ng as usize)) };
         let nrows = gs_opt.map_or(0, |s| s.iter().filter(|g| (g.flags & SIFT_GS_BLKBOUND) != 0).count());

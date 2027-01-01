@@ -1,4 +1,5 @@
 use crate::SiftAnalyzerConfig;
+use crate::analyze::RsAnalyzer;
 use crate::analyze_api::sift_analyzer_create;
 use crate::bm25::{index_analyzer_options, sift_explain_index, sift_vis_fetch};
 #[cfg(feature = "testing")]
@@ -8,13 +9,13 @@ use crate::dispatch::eval::eval_vis_sb_mask;
 use crate::dispatch::pos_text_slice;
 use crate::entry::cache_api::{sift_semi_cache_get, sift_semi_cache_put};
 use crate::eval::sift_plan_stats;
+use crate::eval_abi::CSiftPlan;
 use crate::eval_abi::CSiftPlanStats;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::pg_mcxt_reset;
 use crate::host::unwrap_or_raise;
 use crate::index_access::doc::sift_attr_array_set;
 use crate::index_access::fallback::sift_rs_bm25a_fb_select_key_index;
-use crate::index_access::guarded_status;
 use crate::index_access::host::system::bm25a_check_interrupts_try;
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::requests::Request;
@@ -37,7 +38,7 @@ use crate::seg_abi::{CItemPointerData, CSiftAttrTest, SIFT_AT_IN, SIFT_AT_NOT_IN
 use core::ffi::CStr;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostSlot, PgList, SiftErrBuf, SiftStatus};
+use sift_abi::{HostSlot, PgList, SiftErrBuf};
 use sift_bm25::{SIFT_DEFAULT_B, SIFT_DEFAULT_K1, SIFT_PAGEMASK_WORDS};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftVis;
@@ -145,7 +146,7 @@ pub(crate) unsafe fn cscan_explain_rs(
         if es_analyze && !secure {
             let mut tt = *tot;
             if !plan_p.is_null() {
-                let ps: &CSiftPlanStats = &*sift_plan_stats(plan_p.cast());
+                let ps: &CSiftPlanStats = &*sift_plan_stats(&*plan_p.cast::<CSiftPlan>());
                 tt.searches += ps.searches;
                 tt.sb_scanned += ps.sb_scanned;
                 tt.blocks_scored += ps.blocks_scored;
@@ -370,12 +371,9 @@ pub(crate) unsafe fn fb_scan_op_rs(
     keep: bool,
     score: f32,
     max_score: f32,
-    ok_out: &mut bool,
-    ptr_out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(bool, *mut c_void), SiftError> {
     if matches!(op, 0 | 1 | 2 | 4 | 6 | 9) {
-        let mut a = requests::FallbackScan {
+        let a = requests::FallbackScan {
             action: i64::from(op),
             count: i64::from(idx),
             score: score.into(),
@@ -384,16 +382,12 @@ pub(crate) unsafe fn fb_scan_op_rs(
             scan: pg_handles.as_ptr().cast(),
             ..Default::default()
         };
-        let st = unsafe { a.call(err) };
-        if st == SiftStatus::Ok {
-            (*ok_out, *ptr_out) = (a.matched, a.slot.cast());
-        }
-        return st;
+        let a = unsafe { a.invoke() }?;
+        return Ok((a.matched, a.slot.cast()));
     }
     unsafe {
-        guarded_status(err, || {
-            *ok_out = false;
-            *ptr_out = ptr::null_mut();
+        guarded_call(|| {
+            let (ok, mut out): (bool, *mut c_void) = (false, ptr::null_mut());
             if op == 3 {
                 let a = requests::FallbackScan::run_checked(|r| {
                     r.action = 3;
@@ -401,11 +395,11 @@ pub(crate) unsafe fn fb_scan_op_rs(
                     r.scan = pg_handles.as_ptr().cast();
                 });
                 if a.matched {
-                    *ptr_out = McxtRef::from_raw(a.slot.cast()).switch(|| {
+                    out = McxtRef::from_raw(a.slot.cast()).switch(|| {
                         let t = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(a.value as usize));
                         let (mut dp, mut dl) = (ptr::null(), 0i32);
                         pos_text_slice(t.cast(), &mut dp, &mut dl);
-                        sift_doc_open(a.context.cast(), dp, dl).cast()
+                        sift_doc_open(a.context.cast::<RsAnalyzer>().as_ref(), dp, dl).cast()
                     });
                 }
             } else if op == 5 || op == 7 || op == 8 {
@@ -430,6 +424,7 @@ pub(crate) unsafe fn fb_scan_op_rs(
                     }
                 }
             }
+            (ok, out)
         })
     }
 }
@@ -617,12 +612,9 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
     vm_sb_io: &mut u32,
     allvis: &mut [u64; SIFT_PAGEMASK_WORDS],
     _kept_only: bool,
-    ok_out: &mut bool,
-    doc_out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(bool, *mut c_void), SiftError> {
     unsafe {
-        guarded_status(err, || {
+        guarded_call(|| {
             let h = pg_handles.as_ptr();
             let blk = *blk_io;
             let mut tid = CItemPointerData::new(blk, *off_io);
@@ -640,7 +632,7 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
                 let pg = (blk as usize) & (SIFT_SB_PAGES - 1);
                 if sb != *vm_sb_io {
                     *vm_sb_io = sb;
-                    crate::host::unwrap_or_raise(eval_vis_sb_mask((*h).vis_ptr, sb, allvis.as_mut_ptr()));
+                    crate::host::unwrap_or_raise(eval_vis_sb_mask(&mut *(*h).vis_ptr.cast(), sb, allvis));
                 }
                 (((allvis[pg / 64] >> (pg % 64)) & 1) != 0)
                     || bm25a_csc_ranked_vis(pg_handles.as_ptr().cast(), &mut tid)
@@ -672,8 +664,7 @@ pub(crate) unsafe fn cscan_verify_leaf_rs(
             };
             *blk_io = tid.block();
             *off_io = tid.ip_posid;
-            *ok_out = ok;
-            sift_pg_base::guard::write_opt(doc_out, doc.cast());
+            (ok, doc.cast())
         })
     }
 }
@@ -681,22 +672,16 @@ pub(crate) unsafe fn cscan_epq_finish_rs(
     pg_handles: &ScanHandles,
     score: f32,
     max_score: f32,
-    slot_out: &mut *mut HostSlot,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut HostSlot, SiftError> {
     unsafe {
-        let mut q = requests::ScanExpression {
+        let q = requests::ScanExpression {
             action: 3,
             scan: pg_handles.as_ptr().cast(),
             score: score.into(),
             max_score: max_score.into(),
             ..Default::default()
         };
-        let st = q.call(err);
-        if st == SiftStatus::Ok {
-            *slot_out = q.result.cast();
-        }
-        st
+        Ok(q.invoke()?.result.cast())
     }
 }
 pub(crate) unsafe fn cscan_eval_param_attrs_inner(pg_handles: &ScanHandles) -> (bool, *mut CSiftAttrTest, c_int) {

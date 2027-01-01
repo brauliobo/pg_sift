@@ -1,11 +1,11 @@
 use crate::consts::SIFT_SIMD_ALIGN;
 use crate::dispatch::io::{pg_cache_limit_bytes, pg_cache_tick, pg_rel_locator};
 use crate::host::{
-    alloc_aligned, alloc_typed, pg_alloc_res, pg_mcxt_current, pg_pfree, pg_spool_close, rs_register_drop,
-    spool_budget, spool_read, spool_rewind, spool_write, unwrap_or_raise,
+    alloc_aligned, alloc_typed, pg_alloc_res, pg_mcxt_current, pg_pfree, rs_register_drop, unwrap_or_raise,
 };
 use crate::index_access::byte_sort::{ByteSort, Reads, SortedBytes};
 use crate::index_access::requests::Request;
+use crate::runs::RunSpool;
 use crate::seg_abi::CSiftStreamReader;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
@@ -30,7 +30,7 @@ pub struct HitSpill {
 enum Hits {
     Unsorted(ByteSort<'static>),
     Sorted(SortedBytes<'static>),
-    InOrder { spool: *mut c_void, remaining: u64 },
+    InOrder { spool: RunSpool, remaining: u64 },
     Failed,
 }
 #[inline]
@@ -118,7 +118,7 @@ pub(crate) unsafe fn hitspill_begin(
     let cx = unsafe { McxtRef::<'static>::from_raw(mcxt.as_ptr()) };
     let hits = if ordered {
         // SAFETY: the spool belongs to this value until the end.
-        let spool = cx.switch(|| unsafe { spool_budget((work_mem_kb.max(0) as usize) * 1024) })?;
+        let spool = cx.switch(|| unsafe { RunSpool::local((work_mem_kb.max(0) as usize) * 1024) })?;
         Hits::InOrder { spool, remaining: 0 }
     } else {
         Hits::Unsorted(ByteSort::begin(work_mem_kb, Reads::Once, cx)?)
@@ -136,8 +136,7 @@ impl HitSpill {
         match &mut self.hits {
             Hits::Unsorted(sort) => sort.put(&hit)?,
             Hits::InOrder { spool, remaining } => {
-                // SAFETY: the spool is open.
-                unsafe { spool_write(*spool, hit.as_ptr().cast(), HIT_BYTES) }?;
+                spool.write(&hit)?;
                 *remaining += 1;
             }
             Hits::Sorted(_) | Hits::Failed => {
@@ -150,8 +149,7 @@ impl HitSpill {
         self.hits = match core::mem::replace(&mut self.hits, Hits::Failed) {
             Hits::Unsorted(sort) => Hits::Sorted(sort.finish()?),
             Hits::InOrder { spool, remaining } => {
-                // SAFETY: the spool is open.
-                let rewound = unsafe { spool_rewind(spool) };
+                let rewound = spool.rewind();
                 self.hits = Hits::InOrder { spool, remaining };
                 return rewound;
             }
@@ -168,21 +166,12 @@ impl HitSpill {
                 None => return Ok(None),
             },
             Hits::InOrder { spool, remaining } if *remaining > 0 => {
-                // SAFETY: the spool is open, and the buffer has the size of a hit.
-                unsafe { spool_read(*spool, hit.as_mut_ptr().cast(), HIT_BYTES) }?;
+                spool.read(&mut hit)?;
                 *remaining -= 1;
             }
             _ => return Ok(None),
         }
         Ok(Some(hit_from_bytes(&hit)))
-    }
-}
-impl Drop for HitSpill {
-    fn drop(&mut self) {
-        if let Hits::InOrder { spool, .. } = self.hits {
-            // SAFETY: this value owns the spool.
-            unsafe { pg_spool_close(spool) };
-        }
     }
 }
 pub(crate) unsafe fn hitspill_put(s: *mut HitSpill, key: u64, root: u64, score: f32) -> Result<(), SiftError> {

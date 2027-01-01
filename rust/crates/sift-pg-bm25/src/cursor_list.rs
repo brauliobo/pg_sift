@@ -156,7 +156,7 @@ fn ls_at(ls: &mut super::SiftCurLs, no_tf: bool, i: &mut u32, target: u32) -> Re
         Ok(ls.blk[(*i - ls.bi) as usize])
     }
 }
-pub unsafe fn sift_rs_ls_seek(c: *mut SiftCur, target: u32, err_out: &mut *const c_char) -> *const SiftGrp {
+pub unsafe fn sift_rs_ls_seek(c: &mut SiftCur, target: u32, err_out: &mut *const c_char) -> *const SiftGrp {
     unsafe {
         let c = &mut *c;
         set_err(err_out, ptr::null());
@@ -296,9 +296,9 @@ unsafe fn read_ef_blk(
         }
     }
 }
-pub unsafe fn sift_rs_cur_gid_span(c: *const SiftCur, lo: &mut u32, hi: &mut u32, err_out: &mut *const c_char) {
+pub unsafe fn sift_rs_cur_gid_span(c: &SiftCur, lo: &mut u32, hi: &mut u32, err_out: &mut *const c_char) {
     unsafe {
-        let c = &*c;
+        let c = c;
         set_err(err_out, ptr::null());
         let n = c.u.ls.n;
         if !c.u.ls.t.is_null() {
@@ -564,7 +564,7 @@ pub unsafe fn sift_rs_or_heap_build(hp: *mut *mut SiftCur, kid: *const *mut Sift
     }
     n as i32
 }
-pub unsafe fn sift_rs_or_merge_at(c: *mut SiftCur, mg: u32, hlen: c_int) {
+pub unsafe fn sift_rs_or_merge_at(c: &mut SiftCur, mg: u32, hlen: c_int) {
     unsafe {
         let c = &mut *c;
         let hlen_u = hlen.max(0) as usize;

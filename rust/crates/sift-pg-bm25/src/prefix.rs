@@ -6,18 +6,20 @@ use super::host::{
 use super::liveness::seg_key_live_rs;
 use super::seg_abi::{
     CSiftDocChunk, CSiftScoreRef, CSiftSegment, SIFT_BLK_PAGES, SIFT_FIELD_BASE, SIFT_KERN_PAD, SIFT_SB_PAGES,
-    SIFT_SB_SHIFT, SIFT_TERM_INLINE, seg_cur_next, seg_cur_seek, seg_post_group_tf, seg_post_open, seg_sr_release,
-    seg_sr_unlock, sift_field_term, sift_key_block,
+    SIFT_SB_SHIFT, SIFT_TERM_INLINE, seg_sr_release, seg_sr_unlock, sift_field_term, sift_key_block,
 };
 use super::segment::{
     seg_block_field_dl_rs, seg_corrupt_err, seg_docs_rs, seg_nfields_rs, seg_page_rs, seg_sb_dirty_rs,
 };
 use crate::SiftTermInfo;
+use crate::bitmap_api::{cur_next, cur_seek};
 use crate::c::{
     sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek,
     sift_host_buffile_write,
 };
+use crate::livebounds_api::seg_post_open;
 use crate::matcher::TermMatcher;
+use crate::posting_tf_api::sift_post_group_tf;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -216,10 +218,10 @@ fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftError
             }
             return Ok(());
         }
-        let pc = seg_post_open(u.seg, info, u.tcxt.as_ref(), false);
-        seg_sr_unlock(&raw mut (*u.seg).sr);
-        let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
-        let mut g_ptr = seg_cur_seek(cur, u.from);
+        let pc = seg_post_open(&mut *u.seg, info, u.tcxt.as_ref(), false);
+        seg_sr_unlock(&mut (*u.seg).sr);
+        let cur = crate::posting_api::sift_post_cursor(pc);
+        let mut g_ptr = cur_seek(cur, u.from);
         while !g_ptr.is_null() && (*g_ptr).gid <= u.to {
             let g = &*g_ptr;
             let n = u64::from(crate::chunk::sift_grp_count(g) as u32);
@@ -234,7 +236,7 @@ fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftError
             }
             let k = crate::chunk::sift_grp_tids(g, ptr::null(), u.tids.as_mut_ptr()) as usize;
             if u.scoring {
-                seg_post_group_tf(pc, u.tf.as_mut_ptr());
+                sift_post_group_tf(pc, u.tf.as_mut_ptr());
             }
             if u.spilled {
                 u.check_key(g.gid, 1)?;
@@ -256,7 +258,7 @@ fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftError
                     u.add_posting(g.gid, key, tf)?;
                 }
             }
-            g_ptr = seg_cur_next(cur);
+            g_ptr = cur_next(cur);
         }
         pg_mcxt_reset(u.tcxt);
     }
@@ -571,7 +573,7 @@ pub unsafe fn sift_rs_r3_prefix_union_build(
                     eval_prefix_stat(STAT_PASSES, 1);
                     eval_prefix_stat(STAT_DICT_SCANS, 1);
                     let scanned = (*seg).dict_mut().scan_matcher(m, |_, info| union_term(&mut u, info));
-                    seg_sr_release(&raw mut (*seg).sr);
+                    seg_sr_release(&mut (*seg).sr);
                     scanned?;
                     if !u.direct() && !u.spilled {
                         eval_prefix_stat(STAT_PEAK, u.total);

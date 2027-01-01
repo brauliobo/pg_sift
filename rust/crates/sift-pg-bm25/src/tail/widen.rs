@@ -185,12 +185,12 @@ unsafe fn union_seg(
         }
         let seg = opt_slice(p.seg, p.nsegs.max(0) as usize)[s];
         let mut rf = CSiftScoreRef::default();
-        eval_dir_k1_b((&*p.st).dir, &raw mut rf.k1, &raw mut rf.b);
+        (rf.k1, rf.b) = eval_dir_k1_b((&*p.st).dir);
         rf.avgdl = (&*(&*seg).hdr).avgdl_ref;
         if l.field != 0 {
             let nf = seg_nfields_rs(&mut *seg)?;
             if nf >= c_int::from(l.field) {
-                let fref = eval_seg_field_avgdl_ref(seg, c_int::from(l.field - 1));
+                let fref = eval_seg_field_avgdl_ref(&mut *seg, c_int::from(l.field - 1));
                 rf.avgdl_ref[usize::from(l.field - 1)] = fref;
             }
         }
@@ -216,7 +216,7 @@ unsafe fn union_seg(
         t.len = l.widelen;
         opt_slice_mut(l.nterms, s + 1)[s] = c_int::from(t.info.df > 0);
         opt_slice_mut(l.terms, s + 1)[s] = t_ptr;
-        seg_sr_release(&raw mut (&mut *seg).sr);
+        seg_sr_release(&mut (&mut *seg).sr);
     }
     Ok(())
 }
@@ -282,7 +282,7 @@ pub(super) unsafe fn seg_settled(p: &CSiftPlan, i: usize, s: usize, theta: f32, 
         }
         let own = if lf.scoring { f64::from(leaf_ub_max(p, lf, s)) } else { 0.0 };
         let others = sum[s] - own;
-        let ubw = eval_leaf_ub_weight(p, lf, s as i32, lf.wide_w);
+        let ubw = eval_leaf_ub_weight(p, &*lf, s as i32, lf.wide_w);
         let bound = f64::from(ubw) * f64::from(mb) + others;
         bound * sum_ub_slack(p.nleaves) <= f64::from(theta)
     }
@@ -300,7 +300,7 @@ pub(super) unsafe fn widen_seg(
         let own = if lf.scoring { f64::from(leaf_ub_max(p, lf, s)) } else { 0.0 };
         let others = sum[s] - own;
         let slack = sum_ub_slack(p.nleaves);
-        let ubw_f = eval_leaf_ub_weight(p, lf, s as i32, lf.wide_w);
+        let ubw_f = eval_leaf_ub_weight(p, &*lf, s as i32, lf.wide_w);
         let ubw = f64::from(ubw_f);
         let bound = if others * slack > f64::from(theta) {
             0

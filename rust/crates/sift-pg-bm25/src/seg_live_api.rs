@@ -4,14 +4,14 @@ use crate::liveness::{
     seg_live_mask_rs, seg_live_rows_rs, seg_lookup_rs, seg_page_live_rs, sift_rs_r3_count_dead,
     sift_rs_r3_seg_live_docs,
 };
-use crate::livestream::{sift_rs_r3_seg_cursor, sift_rs_r3_seg_readers, sift_rs_r3_seg_stream};
+
 use crate::query_api::checked_call;
-use crate::seg_abi::{CSiftDocChunk, CSiftLive2HeaderData, CSiftSegSink, CSiftSegment};
+use crate::seg_abi::{CSiftDocChunk, CSiftLive2HeaderData, CSiftSegment};
 use crate::seg_api::sift_seg_docs_next;
 use crate::{SiftCur, SiftTermInfo, swar_pc64};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::handles::{SiftSegCursor, SiftSegReaders};
+
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 #[repr(C)]
@@ -33,7 +33,7 @@ unsafe extern "C" fn live_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
             let mut legacy = SiftGrp::default();
             let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
             let mut sb = target.max((&*(&*seg).hdr).sb_lo);
-            while sift_seg_docs_next(seg, sb, &mut dc) {
+            while sift_seg_docs_next(&mut *seg, sb, &mut dc) {
                 let g_ptr = sift_seg_live_rows(&mut *seg, dc.sb, &mut legacy);
                 if !g_ptr.is_null() {
                     let g = &*g_ptr;
@@ -94,24 +94,4 @@ pub unsafe fn sift_seg_live_docs(seg: *mut CSiftSegment) -> u64 {
     let mut n = 0u64;
     unsafe { checked_call(|eb| sift_rs_r3_seg_live_docs(seg, &mut n, eb)) };
     n
-}
-pub unsafe fn sift_seg_readers(budget: usize, depth: c_int) -> *mut c_void {
-    let mut p: *mut c_void = core::ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_seg_readers(budget, depth, (&raw mut p).cast(), eb)) };
-    p
-}
-pub unsafe fn sift_seg_stream(seg: *mut CSiftSegment, budget: usize, sink: *const CSiftSegSink, arg: *mut c_void) {
-    unsafe { checked_call(|eb| sift_rs_r3_seg_stream(seg, budget, sink, arg, eb)) };
-}
-pub unsafe fn sift_seg_cursor(
-    seg: *mut CSiftSegment,
-    pool: *mut SiftSegReaders,
-    lo: *const c_char,
-    lolen: c_int,
-) -> *mut SiftSegCursor {
-    let mut c: *mut SiftSegCursor = core::ptr::null_mut();
-    unsafe {
-        checked_call(|eb| sift_rs_r3_seg_cursor(seg, pool.cast(), lo.cast::<u8>(), lolen, (&raw mut c).cast(), eb))
-    };
-    c
 }

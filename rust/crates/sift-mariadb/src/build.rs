@@ -2,7 +2,7 @@
 use sift_bm25::analyze::{Analyzer, AnalyzerConfig, DocBagScratch};
 use sift_bm25::inv_buf::InvTermInput;
 use sift_bm25::segment::attributes::AttributeLayout;
-use sift_bm25::write::{Added, InvertedBuffer, Run, SegmentSpec, TemporaryFile, merge_runs};
+use sift_bm25::write::{Added, InvertedBuffer, Run, SegmentSpec, TemporaryFile, WriteLimits, merge_runs};
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF};
 use sift_host::SiftError;
 
@@ -45,6 +45,7 @@ impl Recipe {
             b,
             fields: FIELDS,
             attributes: AttributeLayout::default(),
+            limits: WriteLimits::for_format(FORMAT),
         }
     }
 

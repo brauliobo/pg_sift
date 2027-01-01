@@ -9,6 +9,7 @@ use super::rank_bounds::{
     cand_iter_init_rs, cand_iter_next_rs, cand_sb_count_rs, leaf_bound_at_rs, unit_cmp_rs, unit_make_rs,
 };
 use super::seg_abi::{CSiftSegment, SIFT_BLKS_PER_SB};
+use crate::posting_api::CSiftPostingCursor;
 use core::ffi::c_int;
 use core::sync::atomic::Ordering as AtomOrd;
 use sift_host::SiftError;
@@ -488,7 +489,7 @@ pub(crate) unsafe fn rank_seed_units_rs(r: &mut Ranker) -> Vec<CUnit> {
                     let ti = first + j;
                     let t = &r.seg[s].term[ti];
                     if t.gb.is_null() {
-                        let nwin = crate::posting_api::sift_post_window_count(t.pc.cast());
+                        let nwin = crate::posting_api::sift_post_window_count(&*t.pc.cast::<CSiftPostingCursor>());
                         for wi in 0..nwin {
                             let wm = crate::posting_api::sift_post_window_max_bound(t.pc.cast(), wi);
                             if wm <= 0 {
