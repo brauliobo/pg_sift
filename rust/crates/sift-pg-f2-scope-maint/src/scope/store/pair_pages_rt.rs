@@ -280,7 +280,7 @@ unsafe fn pview(p: *mut PPages) -> SiftScopePairMapC {
         pr.probe = SiftScopePairProbeC {
             arg: p.cast(),
             #[cfg(feature = "testing")]
-            lookups: 0,
+            lookups: Default::default(),
             #[cfg(feature = "testing")]
             quiet: false,
             lower_bound: if pr.packed { None } else { Some(plb_cb) },
@@ -299,15 +299,14 @@ unsafe fn pview(p: *mut PPages) -> SiftScopePairMapC {
             lazy_keys: false,
             first_multi: r.first_multi,
         };
-        let pm = SiftScopePairMapC {
+        SiftScopePairMapC {
             probe: (&raw mut pr.probe).cast(),
             nmembers: r.nmembers,
             nkeys: r.nkeys,
             npairs: r.npairs,
             from_btree: r.from_btree,
             ..Default::default()
-        };
-        pm
+        }
     }
 }
 pub(crate) fn pair_bytes(pm: &SiftScopePairMapC) -> usize {
@@ -317,16 +316,12 @@ pub(crate) fn pair_bytes(pm: &SiftScopePairMapC) -> usize {
     (pm.nkeys as usize) * 8 + (pm.nmembers as usize) * 8 + (pm.nmembers as usize + 1) * 8 + (pm.npairs as usize) * 4
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn sift_f2b_hook_pair_fold_run(pm_ptr: &SiftScopePairMapC, begin: bool) {
+pub(crate) unsafe fn sift_f2b_hook_pair_fold_run(pm: &SiftScopePairMapC, begin: bool) {
     unsafe {
-        let pm = pm_ptr;
-        if pm.probe.is_null() {
-            return;
-        }
-        let probe = &*pm.probe.cast::<SiftScopePairProbeC>();
+        let Some(probe) = crate::f2::cube::abi::probe_of(pm) else { return };
         let p = &mut *probe.arg.cast::<PPages>();
         if begin {
-            p.sp = p.probe.lookups;
+            p.sp = p.probe.lookups.get();
             p.so = p.nords;
             p.srq = p.reads.requests;
             p.srd = p.reads.misses;
@@ -337,7 +332,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_fold_run(pm_ptr: &SiftScopePairMapC, beg
             super::pg_leaf::debug1_str(&format!(
                 "scope pair fold: pid={} lookups={} ordinals={} requests={} reads={} max_pages={} bytes={bytes}",
                 core::ptr::read(&raw const sift_pg_base::pg::externs::MyProcPid),
-                p.probe.lookups - p.sp,
+                p.probe.lookups.get() - p.sp,
                 p.nords - p.so,
                 p.reads.requests - p.srq,
                 p.reads.misses - p.srd,

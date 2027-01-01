@@ -377,6 +377,10 @@ pub(crate) unsafe fn spm_owners_res(
             }
         }
         if let Some(pr) = probe_of(pm) {
+            #[cfg(feature = "testing")]
+            if !pr.quiet {
+                pr.lookups.set(pr.lookups.get() + 1);
+            }
             if pr.lookup_member.is_some() {
                 let (mut first, mut end, mut found) = (0u64, 0u64, false);
                 sift_f2a_probe_lookup_member(pr, member, &mut first, &mut end, &mut found)?;

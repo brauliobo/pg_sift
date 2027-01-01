@@ -197,10 +197,15 @@ test_exceptions(const GranuleFixture *fx)
 	Damaged		d;
 	SiftVariantExcEntry *e;
 	const SiftVariantExcEntry *orig;
+	uint32		len;
 
 	SIFT_CHECK(damaged_find(fx, stored_exceptions, &d));
 	e = damaged_entries(&d);
 	orig = (const SiftVariantExcEntry *) (d.gr->rec + ((const uint8 *) e - d.rec));
+	e[1].payload_off = e[0].payload_off;
+	SIFT_CHECK(sift_granule_exc_payload(&d.v, d.col, e[0].row_idx, &len) == NULL);
+	SIFT_CHECK(len == 0);
+	e[1] = orig[1];
 	e[0].row_idx = UINT16_MAX;
 	expect_corrupt(open_damaged, &d, "an exception past the rows of its chunk", "out of order or past its rows");
 	e[0] = orig[0];

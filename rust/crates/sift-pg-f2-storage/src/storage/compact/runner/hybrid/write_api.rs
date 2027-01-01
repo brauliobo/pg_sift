@@ -5,7 +5,7 @@ use crate::f2::storage::abi::base::{
     sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
 };
 use crate::f2::storage::abi::consts::{PG_FROZEN_XID, SIFT_KEY_BYTES_MAX};
-use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftHybridOutGran, CSiftPart, CSiftPartSpec, CSiftRowBuf};
+use crate::f2::storage::abi::structs::{CSiftHybridCtx, CSiftHybridOutGran, CSiftPartSpec, CSiftRowBuf};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::hybrid::emit::HybridInput;
 use crate::f2::storage::compact::hybrid::ops::sift_rs_hyb_fill_plan;
@@ -283,19 +283,16 @@ pub(crate) unsafe fn add_kll_section(
             wanted[usize::from(col)] = true;
         }
         for og in grans {
-            let part = if og.is_pass {
-                h.in_parts[usize::from(og.src_part)].part.as_ptr().cast_mut().cast::<CSiftPart>()
-            } else {
-                ptr::null()
-            };
             let mut gd = og.gd;
-            let rec = if !part.is_null() {
-                sift_part_read_granule_cols(h.rel.as_ptr(), part.cast(), og.src_g, want, (&raw mut gd).cast())
+            let rel = h.rel.as_ptr();
+            let v = if og.is_pass {
+                let part = h.in_parts[usize::from(og.src_part)].part.as_ptr().cast_mut();
+                let rec = sift_part_read_granule_cols(rel, part.cast(), og.src_g, want, (&raw mut gd).cast());
+                crate::host::sift_granule_open_part(rel, part.cast(), rec, gd.data_len, ptr::from_ref(&gd).cast())
             } else {
-                og.rec
+                crate::host::sift_granule_open(rel, og.rec, gd.data_len, ptr::from_ref(&gd).cast())
             };
-            let v = sift_granule_open_part(h.rel, part, rec, gd.data_len, &gd);
-            sift_f2_kll_add_granule(&mut kll, &*ptr::from_ref(&v).cast(), kinds, scales);
+            sift_f2_kll_add_granule(&mut kll, &v, kinds, scales);
             sift_f2d_mcxt_reset(scratch);
         }
         drop(_mcxt);

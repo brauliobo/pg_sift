@@ -35,11 +35,11 @@ pub type PairScanFn = unsafe fn(*mut u8, i64, i64, PairVisitor<'_>) -> Result<()
 pub type PairVisitor<'a> = &'a mut dyn FnMut(i64, i64) -> Result<(), sift_host::SiftError>;
 /// C-ABI mirror of `SiftScopePairProbe` (`col/f2/cube/int.h`).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct SiftScopePairProbeC {
     pub arg: *mut u8,
     #[cfg(feature = "testing")]
-    pub lookups: u64,
+    pub lookups: core::cell::Cell<u64>,
     #[cfg(feature = "testing")]
     pub quiet: bool,
     pub lower_bound: Option<unsafe extern "C" fn(*mut u8, i64) -> u32>,

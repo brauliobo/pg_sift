@@ -179,7 +179,7 @@ pub unsafe fn sift_rs_granule_exc_payload_in<'a>(
         if (cref.flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) == 0 {
             return Ok(None);
         }
-        if (cref.flags & (SIFT_CHUNK_COMPRESSED | SIFT_CHUNK_ELEMS)) == 0 {
+        let (base, offsets, owned) = if (cref.flags & (SIFT_CHUNK_COMPRESSED | SIFT_CHUNK_ELEMS)) == 0 {
             let nrows = c_int::from(view.nrows());
             let vlen = sift_chunk_validity_len(cref, nrows);
             if u64::from(vlen) + 8 > u64::from(cref.len) {
@@ -198,34 +198,37 @@ pub unsafe fn sift_rs_granule_exc_payload_in<'a>(
             }
             let nent = usize::from(hr.n_entries);
             let ents_ptr = exc_entries(h);
-            let ents = sift_pg_base::guard::opt_slice(ents_ptr, nent + 1);
+            let ents = opt_slice(ents_ptr, nent + 1);
             let pos = ents[..nent].partition_point(|e| c_int::from(e.row_idx) < row);
             if pos >= nent || c_int::from(ents[pos].row_idx) != row {
                 return Ok(None);
             }
-            let p0 = ents[pos].payload_off;
-            let p1 = ents[pos + 1].payload_off;
+            let (p0, p1) = (ents[pos].payload_off, ents[pos + 1].payload_off);
             if p1 < p0 || p1 > hr.payload_bytes {
                 return Err(corrupt_err(format!(
                     "sift: the payloads of the exceptions of a chunk do not fit their {} bytes",
                     hr.payload_bytes
                 )));
             }
-            let payloads = ents_ptr.add(nent + 1).cast::<u8>().add(p0 as usize);
-            return Ok(Some(opt_slice(payloads, (p1 - p0) as usize)));
-        }
-        if !er.open {
-            sift_rs_exc_reader_open(v, col, er)?;
-        }
-        let mask = opt_slice(er.mask, SIFT_GRANULE_ROWS.div_ceil(64));
-        let entries = opt_slice(er.entries, er.n_entries as usize + 1);
-        let Some(entries) = exc_seek(entries, &mut er.cursor, mask, row as u32) else {
-            return Ok(None);
+            (ents_ptr.add(nent + 1).cast::<u8>(), p0..p1, false)
+        } else {
+            if !er.open {
+                sift_rs_exc_reader_open(v, col, er)?;
+            }
+            let mask = opt_slice(er.mask, SIFT_GRANULE_ROWS.div_ceil(64));
+            let entries = opt_slice(er.entries, er.n_entries as usize + 1);
+            let Some(entries) = exc_seek(entries, &mut er.cursor, mask, row as u32) else {
+                return Ok(None);
+            };
+            let offsets = entries[0].payload_off..entries[1].payload_off;
+            (er.payloads.cast::<u8>(), offsets, (er.chunk.owned & SIFT_CHUNK_OWN_RAW) != 0)
         };
-        let (p0, p1) = (entries[0].payload_off, entries[1].payload_off);
-        let plen = (p1 - p0) as usize;
-        let mut pay = er.payloads.add(p0 as usize).cast::<u8>();
-        if plen > 0 && (er.chunk.owned & SIFT_CHUNK_OWN_RAW) != 0 {
+        if offsets.is_empty() {
+            return Ok(None);
+        }
+        let plen = offsets.len();
+        let mut pay = base.add(offsets.start as usize);
+        if owned {
             let copy = crate::f2::storage::common::scope_alloc(plen, false)?.cast::<u8>();
             sift_pg_base::guard::copy_opt(pay, copy, plen);
             pay = copy;
