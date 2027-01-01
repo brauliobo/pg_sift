@@ -197,13 +197,13 @@ pub unsafe extern "C" fn sift_ca_first_end(node: *mut sift_abi::PgCustomScanStat
 }
 pub unsafe extern "C" fn sift_ca_first_rescan(node: *mut sift_abi::PgCustomScanState) {
     rs_void(|| {
-        FIRST_STATES.with(|m| {
-            if let Some(st) = m.borrow_mut().get_mut(&(node as usize)) {
-                // SAFETY: `st` holds live PG resources from `first_run`.
-                unsafe { first_release(st) };
-                st.done = CSiftAggFirstStats::default();
-            }
-        });
+        // Releasing a spilled sort can run the query context callback, which takes the map.
+        if let Some(mut st) = FIRST_STATES.with(|m| m.borrow_mut().remove(&(node as usize))) {
+            // SAFETY: `st` holds live PG resources from `first_run`.
+            unsafe { first_release(&mut st) };
+            st.done = CSiftAggFirstStats::default();
+            FIRST_STATES.with(|m| m.borrow_mut().insert(node as usize, st));
+        }
         ca::rescan_op(RescanOp::CustomScan(unsafe { &*node }))?;
         Ok(())
     });
