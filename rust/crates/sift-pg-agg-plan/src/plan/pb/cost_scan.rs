@@ -29,7 +29,7 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::planner;
 use sift_pg_sys::pg::{self as sys, Node, NodeTag};
 use sift_plan_ir::PgCostParams;
-pub extern "C" fn sift_agg_topk_offset_cost(n: f64, k: f64, page: f64) -> f64 {
+pub fn sift_agg_topk_offset_cost(n: f64, k: f64, page: f64) -> f64 {
     let p = PgCostParams::from(snapshot_cost_params());
     topk_offset_cost(n, k, page, &p)
 }

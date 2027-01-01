@@ -7,7 +7,7 @@ use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgList, PgNode
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg as sys;
-pub unsafe extern "C" fn sift_agg_base_lead_att(ri: u32, tb: bool, ix: *mut HostIndexOptInfo) -> i16 {
+pub unsafe fn sift_agg_base_lead_att(ri: u32, tb: bool, ix: *mut HostIndexOptInfo) -> i16 {
     // SAFETY: the C caller passes an index of the planner or NULL.
     planner_entry(|| crate::plan::pb::cost_share::base_lead_att(ri, tb, unsafe { PgRef::from_raw(ix) }))
 }
@@ -31,7 +31,7 @@ pub unsafe extern "C" fn sift_agg_card_leaf(ix: *mut HostIndexOptInfo, c: c_int)
     // SAFETY: the C caller passes an index of the planner or NULL.
     planner_entry(|| crate::plan::pb::cost::card_leaf_rs(unsafe { PgRef::from_raw(ix) }, c))
 }
-pub unsafe extern "C" fn sift_agg_quals_sel(r: *mut HostPlannerInfo, q: *mut PgList, vr: c_int) -> f64 {
+pub unsafe fn sift_agg_quals_sel(r: *mut HostPlannerInfo, q: *mut PgList, vr: c_int) -> f64 {
     planner_entry(|| {
         // SAFETY: the C caller passes the planner state and a list of clauses.
         let (root, quals) = unsafe { (PgRef::from_raw(r), PgListRef::from_raw(q.cast())) };
@@ -54,7 +54,7 @@ pub unsafe extern "C" fn sift_agg_open_cost(
         crate::plan::pb::cost_scan::open_cost_rs(root, rel, spec, ri, tb)
     })
 }
-pub unsafe extern "C" fn sift_agg_clause_prune(r: *mut HostPlannerInfo, cl: *mut PgList, ld: i16) -> f64 {
+pub unsafe fn sift_agg_clause_prune(r: *mut HostPlannerInfo, cl: *mut PgList, ld: i16) -> f64 {
     planner_entry(|| {
         // SAFETY: the C caller passes the planner state and a list of restrictions.
         let (root, clauses) = unsafe { (PgRef::from_raw(r), PgListRef::from_raw(cl.cast())) };
@@ -180,7 +180,7 @@ pub unsafe extern "C" fn sift_agg_star_scan_keys(
 pub unsafe fn sift_agg_series_quals(sh: NodeOpt<'_>) -> Result<bool, SiftError> {
     jstar_fuse::join_inputs::element_column(sh)
 }
-pub unsafe extern "C" fn sift_agg_semi_paths(
+pub unsafe fn sift_agg_semi_paths(
     r: *mut HostPlannerInfo,
     j: *mut HostRelOptInfo,
     o: *mut HostRelOptInfo,

@@ -92,7 +92,7 @@ pub unsafe extern "C" fn agg_explain_planned(ps: *mut PgNode) {
 pub unsafe extern "C" fn agg_explain_take() -> *mut PgNode {
     planner_entry(|| refuse::export_explain_take()).cast()
 }
-pub unsafe extern "C" fn sift_agg_refuse(ar: *mut c_void, w: u32, dt: *mut c_void, sc: f64, nm: f64) {
+pub unsafe fn sift_agg_refuse(ar: *mut c_void, w: u32, dt: *mut c_void, sc: f64, nm: f64) {
     planner_entry(|| refuse::export_agg_refuse(ar.cast(), dt.cast(), w, sc, nm))
 }
 pub unsafe extern "C" fn sift_agg_arm_candidate_priced(ar: *mut PgNode, c: *mut PgNode, sc: f64, nm: f64) {
@@ -109,14 +109,14 @@ pub unsafe extern "C" fn sift_agg_arm_candidate_refused(
 ) {
     planner_entry(|| refuse::export_arm_cand_refused(ar.cast(), c.cast(), dt.cast(), w, os))
 }
-pub unsafe extern "C" fn sift_agg_arm_priced(ar: *mut c_void, sc: f64, nm: f64) {
+pub unsafe fn sift_agg_arm_priced(ar: *mut c_void, sc: f64, nm: f64) {
     planner_entry(|| refuse::arm_priced_spill(ar.cast(), 0.0, sc, nm, 0.0, ptr::null_mut()))
 }
 pub unsafe extern "C" fn sift_agg_arm_used(lv: c_int, ar: *mut core::ffi::c_char) {
     let ar: *mut PgNode = ar.cast();
     planner_entry(|| refuse::export_arm_used(ar, lv))
 }
-pub unsafe extern "C" fn sift_agg_arm_refused_by(ar: *mut c_void, w: u32, dt: *mut c_void) {
+pub unsafe fn sift_agg_arm_refused_by(ar: *mut c_void, w: u32, dt: *mut c_void) {
     planner_entry(|| refuse::export_arm_refused_by(ar.cast(), dt.cast(), w))
 }
 pub unsafe extern "C" fn sift_agg_arms_save() -> *mut PgNode {
@@ -199,7 +199,7 @@ pub unsafe extern "C" fn sift_agg_agg_kind(a: *mut c_void, k: *mut c_void) -> bo
         kind.map_or(Ok(false), |kind| rules::agg_kind_rs(agg, kind))
     })
 }
-pub unsafe extern "C" fn sift_agg_kind_takes(k: u32, t: u32) -> bool {
+pub unsafe fn sift_agg_kind_takes(k: u32, t: u32) -> bool {
     planner_entry(|| rules::agg_kind_takes_rs(k, t))
 }
 pub fn sift_agg_kind_takes_col(a: NodeOpt<'_>, c: bool) -> Result<bool, SiftError> {

@@ -92,7 +92,7 @@ c_safe fn sift_agg_path_has_sift_op(root: *mut sift_abi::HostPlannerInfo, p: *co
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_agg_adaptive_branch(r: *mut sift_abi::HostPlannerInfo) -> u32;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_agg_semi_paths(
+rs_unsafe fn sift_agg_semi_paths(
     r: *mut sift_abi::HostPlannerInfo,
     j: *mut sift_abi::HostRelOptInfo,
     o: *mut sift_abi::HostRelOptInfo,
@@ -101,7 +101,7 @@ c_unsafe fn sift_agg_semi_paths(
     ex: *mut sift_pg_base::sys::pg::JoinPathExtraData,
 );
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_agg_refuse(ar: *mut c_void, w: u32, dt: *mut c_void, sc: f64, nm: f64);
+rs_unsafe fn sift_agg_refuse(ar: *mut c_void, w: u32, dt: *mut c_void, sc: f64, nm: f64);
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_agg_rel_paths(r: *mut sift_abi::HostPlannerInfo, l: *mut sift_abi::HostRelOptInfo, ri: u32, t: *mut sift_pg_base::sys::pg::RangeTblEntry);
 #[cfg(feature = "host-pg")]
