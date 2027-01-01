@@ -27,7 +27,4 @@ pub use sift_pg_agg_exec::compat::execution_kernels::unnest_plan_ffi::{
     sift_rs_un_late_pair_derive_on, sift_rs_un_match_type, sift_rs_un_matches_native, sift_rs_un_native_map_cost,
     sift_rs_un_rows_from_heap, sift_un_derive_clear,
 };
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::{SiftRsUnDimFilterOnArgs, sift_rs_un_dim_filter_on};
-pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::{
-    eval_keep_cmps, sift_rs_un_dim_apply_res, sift_rs_un_dim_pay_vec_type,
-};
+pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::{eval_keep_cmps, sift_rs_un_dim_pay_vec_type};

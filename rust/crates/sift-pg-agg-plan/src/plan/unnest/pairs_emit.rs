@@ -12,7 +12,7 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SIFT_GATHER_NONE;
 use crate::plan::unnest::host::{get_typlenbyvalalign, mcxt_alloc, node_inspect, pull_var_clause, requests, rs_own};
-use crate::plan::unnest::host_plan::{pgexpr_derive, pgexpr_info, pipe_gated, pipe_run};
+use crate::plan::unnest::host_plan::{pgexpr_eval, pgexpr_info, pipe_gated, pipe_run};
 use crate::plan::unnest::late::late_probe_check_inner;
 use crate::plan::unnest::pairs::{join_reads, late_row_gate_inner, slot_holds};
 use crate::plan::views::UnnestPipeView;
@@ -81,12 +81,17 @@ pub unsafe fn emit_pg_pairs_inner(em: &CSiftUnEmit, k: c_int) -> Result<(), Sift
         let pg = opt_slice(em.pg, nd)[k as usize];
         let (nin, _, _) = pgexpr_info(pg.cast(), ptr::null_mut(), 0)?;
         let slots = opt_slice(opt_slice(em.pgslot, nd)[k as usize], nin as usize);
-        let mut inp = [ptr::null::<CSiftVec>(); SIFT_AGG_MAX_COLS];
+        let mut inp = [None; SIFT_AGG_MAX_COLS];
         for c in 0..nin as usize {
-            inp[c] = opt_slice(em.out, nslots)[slots[c] as usize].cast_const();
+            inp[c] = opt_slice(em.out, nslots)[slots[c] as usize].as_ref();
         }
         let pgout = em.pgout.cast::<CSiftVxOut>().add(k as usize);
-        pgexpr_derive(PgRef::from_raw(pg.cast()), &inp, &*em.obs, &mut *pgout)?;
+        pgexpr_eval(
+            PgRef::from_raw(pg.cast()).ok_or_else(|| SiftError::invariant("missing unnest expression"))?,
+            &inp,
+            &*em.obs,
+            Some(&mut *pgout),
+        )?;
         crate::guard::opt_slice_mut(em.out, nslots)[(em.ncols + em.nel + k) as usize] = &raw mut (*pgout).vec;
         Ok(())
     }

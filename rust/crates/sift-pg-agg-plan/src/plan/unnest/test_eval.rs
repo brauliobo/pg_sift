@@ -318,7 +318,6 @@ impl ElemStep {
                 let mut bs = batch_sel_zero(cnt as u16);
                 bs.mask[..words].copy_from_slice(chunk);
                 let mut in_v = [sift_vec_zero(); SIFT_AGG_MAX_COLS];
-                let mut inp = [ptr::null::<CSiftVec>(); SIFT_AGG_MAX_COLS];
                 for i in 0..nin as usize {
                     let e = &crate::guard::opt_slice(ev, st.pcol[i] as usize + 1)[st.pcol[i] as usize];
                     in_v[i] = CSiftVec::from_parts(CSiftVecParts {
@@ -336,9 +335,13 @@ impl ElemStep {
                         typlen: 0,
                         typbyval: false,
                     })?;
-                    inp[i] = &raw const in_v[i];
                 }
-                pgexpr_eval(PgRef::from_raw(st.pg), &inp, &bs)?;
+                pgexpr_eval(
+                    PgRef::from_raw(st.pg.cast()).ok_or_else(|| SiftError::invariant("missing unnest expression"))?,
+                    &in_v.each_ref().map(Some),
+                    &bs,
+                    None,
+                )?;
                 let vals = crate::guard::opt_slice(vals, cnt as usize);
                 let isnull = crate::guard::opt_slice(isnull, cnt as usize);
 
@@ -499,8 +502,7 @@ pub unsafe extern "C" fn sift_agg_row_tests_bind_dims(
                     x,
                     dr,
                     x.test[k].dim,
-                    slot,
-                    PgRef::from_raw(arg.cast()),
+                    &|col| slot.map(|f| f(arg, col)),
                     &mut t.rcol_slot,
                     &mut t.main_key_slot,
                 )?;
@@ -541,7 +543,7 @@ impl SiftAggRowTests {
             if x.test[k].dim >= 0
                 && let Some(dr) = &mut self.dim_res[k]
             {
-                let par = if row.is_some() { ptr::null() } else { buf.par.as_ptr() };
+                let par = row.is_none().then_some(buf.par.as_slice());
                 dim_test_eval_inner(
                     x,
                     PgRef::from_raw(self.star.cast()),
@@ -549,7 +551,7 @@ impl SiftAggRowTests {
                     &self.rcol_slot,
                     &self.main_key_slot,
                     &mut buf.row_idx,
-                    buf.keep.as_mut_ptr(),
+                    &mut buf.keep,
                     ev,
                     col,
                     par,

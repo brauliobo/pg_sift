@@ -4,14 +4,13 @@ use crate::guard::opt_slice;
 use crate::scan::gather::gather_rows;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::ops::cmp_to_simd_op;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::SVEC_F64;
 use sift_abi::ffi::CSiftArrayLayout;
-use sift_abi::{SiftErrBuf, SiftStatus};
+
 use sift_agg_exec::unnest::test::{
-    RowTestsScratch, advance_lookup_on_retry, apply_res_pred_to_keep, bitset_and_range, bitset_fill_range,
-    bitset_or_range, build_matched_mask, dim_pay_vec_type_code,
+    RowTestsScratch, bitset_and_range, bitset_fill_range, bitset_or_range, dim_pay_vec_type_code,
 };
 use sift_simd::agg::{cmp_pairs_f64, cmp_pairs_i64};
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -23,8 +22,6 @@ pub struct CSiftAggStreamIn {
     pub doc_valid: *const u64,
     pub ev: *const CSiftVec,
 }
-type DimOnPredCb =
-    unsafe fn(*mut c_void, *const u64, *mut *const bool, *mut *const usize, *mut SiftErrBuf) -> SiftStatus;
 unsafe fn eval_cmp_rows(
     buf: &mut RowTestsScratch,
     cmp: &CSiftAggXCmp,
@@ -121,103 +118,4 @@ pub unsafe fn eval_keep_cmps(
 pub fn sift_rs_un_dim_pay_vec_type(is_native: bool, agg_class: u32) -> u32 {
     dim_pay_vec_type_code(is_native, agg_class)
 }
-#[derive(Debug)]
-pub struct SiftRsUnDimFilterOnArgs<'a0> {
-    pub cnt: u32,
-    pub bs_mask: *const u64,
-    pub matches: *mut u32,
-    pub dense: bool,
-    pub next_chain: *const u32,
-    pub dim_nrows: u32,
-    pub cb_ctx: *mut c_void,
-    pub eval_cb: DimOnPredCb,
-    pub err: &'a0 mut SiftErrBuf,
-}
-pub unsafe fn sift_rs_un_dim_filter_on(
-    SiftRsUnDimFilterOnArgs {
-        cnt,
-        bs_mask,
-        matches,
-        dense,
-        next_chain,
-        dim_nrows,
-        cb_ctx,
-        eval_cb,
-        err,
-    }: SiftRsUnDimFilterOnArgs<'_>,
-) -> SiftStatus {
-    unsafe {
-        let words = (cnt as usize).div_ceil(64).min(VEC_WORDS);
-        if words == 0 || bs_mask.is_null() || matches.is_null() {
-            return SiftStatus::Ok;
-        }
-        let (bs_m, mat, next_s) = (
-            crate::guard::opt_slice(bs_mask, words),
-            crate::guard::opt_slice_mut(matches, cnt as usize),
-            if dense || next_chain.is_null() {
-                &[][..]
-            } else {
-                crate::guard::opt_slice(next_chain, dim_nrows as usize)
-            },
-        );
-        let mut obs_mask = [0u64; VEC_WORDS];
-        let mut pending = build_matched_mask(bs_m, words, mat, &mut obs_mask);
-        let mut truthy = [false; VEC_LEN];
-        crate::common::status(
-            (|| -> Result<(), sift_host::SiftError> {
-                while pending != 0 {
-                    let (mut isnull_ptr, mut vals_ptr) = (ptr::null(), ptr::null());
-                    crate::guard::call_host(|eb| {
-                        eval_cb(cb_ctx, obs_mask.as_ptr(), &mut isnull_ptr, &mut vals_ptr, eb)
-                    })?;
-                    let (nul_s, val_s) = (
-                        crate::guard::opt_slice(isnull_ptr, cnt as usize),
-                        crate::guard::opt_slice(vals_ptr, cnt as usize),
-                    );
-                    for r in 0..(cnt as usize) {
-                        truthy[r] = val_s[r] != 0;
-                    }
-                    pending = advance_lookup_on_retry(
-                        &mut obs_mask,
-                        words,
-                        nul_s,
-                        &truthy[..cnt as usize],
-                        mat,
-                        dense,
-                        next_s,
-                    );
-                }
-                Ok(())
-            })(),
-            err,
-        )
-    }
-}
-pub unsafe fn sift_rs_un_dim_apply_res(
-    keep: *mut u64,
-    at_word: u32,
-    bs_mask: *const u64,
-    cnt: u32,
-    isnull: *const bool,
-    vals: *const usize,
-) {
-    let words = (cnt as usize).div_ceil(64).min(VEC_WORDS);
-    if words == 0 || keep.is_null() || bs_mask.is_null() || isnull.is_null() || vals.is_null() {
-        return;
-    }
-    let (k_s, b_s, n_s, v_s) = unsafe {
-        (
-            crate::guard::opt_slice_mut(keep, (at_word as usize) + words),
-            crate::guard::opt_slice(bs_mask, words),
-            crate::guard::opt_slice(isnull, cnt as usize),
-            crate::guard::opt_slice(vals, cnt as usize),
-        )
-    };
-    let mut truthy = [false; VEC_LEN];
-    for r in 0..(cnt as usize) {
-        truthy[r] = v_s[r] != 0;
-    }
-    apply_res_pred_to_keep(k_s, at_word as usize, b_s, words, n_s, &truthy[..cnt as usize]);
-}
-
 sift_pg_base::from_zeros!(CSiftAggStreamIn);

@@ -233,27 +233,18 @@ pub fn pgexpr_open(
     r.arg3 = pin.as_ptr() as *mut PgNode;
     Ok(r.execute()?.arg0)
 }
-pub fn pgexpr_eval(pg: NodeOpt<'_>, in_vecs: &[*const CSiftVec], bs: &CSiftBatchSel) -> Result<(), SiftError> {
-    let mut r = requests::VectorExpr::default();
-    r.i32s[0] = 4;
-    r.arg0 = pg.as_ptr();
-    r.arg1 = in_vecs.as_ptr() as *mut PgNode;
-    r.arg2 = ptr::from_ref(bs).cast_mut().cast();
-    r.execute()?;
-    Ok(())
-}
-pub fn pgexpr_derive(
-    pg: NodeOpt<'_>,
-    in_vecs: &[*const CSiftVec],
+pub(super) fn pgexpr_eval(
+    pg: PgRef<'_, sift_abi::handles::SiftAggPgExpr>,
+    inputs: &[Option<&CSiftVec>; crate::plan::abi::unnest::SIFT_AGG_MAX_COLS],
     bs: &CSiftBatchSel,
-    out: &mut CSiftVxOut,
+    out: Option<&mut CSiftVxOut>,
 ) -> Result<(), SiftError> {
     let mut r = requests::VectorExpr::default();
-    r.i32s[0] = 5;
-    r.arg0 = pg.as_ptr();
-    r.arg1 = in_vecs.as_ptr() as *mut PgNode;
+    r.i32s[0] = if out.is_some() { 5 } else { 4 };
+    r.arg0 = pg.as_ptr().cast();
+    r.arg1 = inputs.as_ptr().cast_mut().cast();
     r.arg2 = ptr::from_ref(bs).cast_mut().cast();
-    r.arg3 = ptr::from_mut(out).cast();
+    r.arg3 = out.map_or(ptr::null_mut(), |v| ptr::from_mut(v).cast());
     r.execute()?;
     Ok(())
 }
