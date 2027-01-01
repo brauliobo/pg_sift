@@ -29,7 +29,7 @@ use sift_pg_base::cstr::cstr_bytes;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::build::PgListBuf;
 use sift_pg_base::pg::planning::{Planning, planning};
-use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, PgOwned, exprs, guard, planner};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard, PgMemCtx, PgOwned, exprs, guard, planner};
 use sift_pg_bm25::eval_abi::CSiftPageMatch;
 use sift_pg_bm25::planner_maintenance::plan_match::match_clause;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -251,20 +251,18 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 pg_alloc_in(keep, (256 + 2) * mem::size_of::<CSiftAggRange>(), false)?.cast::<CSiftAggRange>();
             *out = CSiftAggRangeSet { nranges: 0, range: ranges_ptr, periodic: true };
             let step = PeriodicStep { function, format, ttype, operand };
-            let calls = PgMemCtx::small(McxtRef::from_raw(ptr::null_mut()), c"sift periodic calendar")?;
-            let cx = calls.mcxt();
-            let (kept, ranges) = cx.switch(|| {
-                sift_rs_periodic_windows_ranges(
-                    |value| step.compare(value),
-                    |value, next| step.window(win, value, next),
-                    || leaf::reset_context(cx.as_ptr().cast()).map(|_| ()),
-                    win,
-                    slot,
-                    min_i64,
-                    max_i64,
-                    &cuts,
-                )
-            })?;
+            let mut calls = PgMemCtx::small(McxtRef::from_raw(ptr::null_mut()), c"sift periodic calendar")?;
+            let _guard = PgMcxtGuard::switch(calls.mcxt().as_ptr());
+            let (kept, ranges) = sift_rs_periodic_windows_ranges(
+                |value| step.compare(value),
+                |value, next| step.window(win, value, next),
+                || calls.reset(),
+                win,
+                slot,
+                min_i64,
+                max_i64,
+                &cuts,
+            )?;
             ranges_ptr.copy_from_nonoverlapping(ranges.as_ptr(), ranges.len());
             (*out).nranges = ranges.len() as i32;
             Ok(kept)
