@@ -434,19 +434,21 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
     e: *const CSiftPartitionEntry,
     d: *const CSiftPartDesc,
     px: Option<&sift_abi::HostPendingIndex>,
-) -> Result<*mut CF2AggPart, SiftError> {
+) -> Result<core::ptr::NonNull<CF2AggPart>, SiftError> {
     unsafe {
         let index = c.index;
+        let mver =
+            c.plan.as_ref().ok_or_else(|| SiftError::invariant("aggregate part requires a plan"))?.manifest_version;
         let cx = call_eb(|eb| sift_f2agg_mcxt_create(ptr::null_mut(), c"sift f2 agg part".as_ptr(), eb))?;
         if cx.is_null() {
-            return Ok(ptr::null_mut());
+            return Err(SiftError::invariant("aggregate part context was not created"));
         }
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let p = alloc_typed_in::<CF2AggPart>(cx, 1, true)?;
         let agg_part = &mut *p.cast::<CF2AggPart>();
         let pin = call_eb(|eb| sift_f2as_pg_pin_open(index, d, (&*e).part_id as u32, false, false, eb))?;
         if pin.is_null() {
-            return Ok(ptr::null_mut());
+            return Err(SiftError::invariant("aggregate part was not pinned"));
         }
         agg_part.cx = cx;
         agg_part.e = e;
@@ -459,7 +461,6 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
         let ngranules = dir.len() as u32;
         let ctx = &mut *c;
         let tv = sift_f2as_pg_cd_view_tail(ctx.plan.cast(), e);
-        let mver = (&*ctx.plan).manifest_version;
         let xc = (&raw mut ctx.xc).cast();
         let cd = call_eb(|eb| sift_f2as_pg_cdi_snapshot_map(index, e, tv, mver, part, xc, eb))?;
         drop(_old_mcxt);
@@ -469,7 +470,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
         agg_part.dir = dir.as_ptr().cast_mut().cast();
         agg_part.cd = cd;
         agg_part.ngranules = ngranules;
-        Ok(p.cast())
+        Ok(core::ptr::NonNull::from(agg_part))
     }
 }
 pub(crate) unsafe fn sift_r3_rs_f2agg_part_close(p: Option<&mut CF2AggPart>) -> Result<(), SiftError> {

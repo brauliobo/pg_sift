@@ -60,7 +60,7 @@ pub(crate) unsafe fn free_prior_cd(map: PriorCdMap) -> Result<(), SiftError> {
 }
 unsafe fn elem_prior_cd_for_offer(
     stored: &mut CSiftPreaggStored,
-    record: *const SiftDerivedRecord,
+    record: &SiftDerivedRecord,
     o: &GranuleOffer<'_>,
 ) -> Result<(PriorCdMap, *const CLiveGranMap), SiftError> {
     unsafe {
@@ -68,7 +68,7 @@ unsafe fn elem_prior_cd_for_offer(
         if cd_map.is_null() {
             return Ok((ptr::null_mut(), ptr::null()));
         }
-        let applied = cd_slot_digest(cd_map.cast(), derived_payload_slot(&*record, o.g()));
+        let applied = cd_slot_digest(cd_map.cast(), derived_payload_slot(record, o.g()));
         if cd_is_zero(applied) {
             return Ok((ptr::null_mut(), ptr::null()));
         }
@@ -150,15 +150,15 @@ unsafe fn elem_cd_check(
     unsafe {
         let eff_bloom = if !rel_inputs.is_null() { rel_att_bloom } else { stored.att_bloom };
         let eff_inputs = if !rel_inputs.is_null() { rel_inputs } else { stored.inputs.cast() };
-        let has_batch_cd = record.as_ref().is_some_and(|r| (r.link.flags & SIFT_DERIVED_BATCH_CD) != 0);
+        let batch = record.as_ref().filter(|r| (r.link.flags & SIFT_DERIVED_BATCH_CD) != 0);
         let (matched, has_applied) = cd_matches_offer_inner(stored, record, o, eff_bloom, eff_inputs.cast())?;
         *has_applied_cd = has_applied;
         if !matched {
-            let rel_patch = ((o.patch_attnum_bloom() & eff_bloom) != 0) || has_batch_cd;
+            let rel_patch = ((o.patch_attnum_bloom() & eff_bloom) != 0) || batch.is_some();
             if !rel_patch || !stored.live || (cd.nsketches > 0 && reads_sketches) {
                 return Ok(CdCheckOutcome::Stop(false));
             }
-            if has_batch_cd {
+            if let Some(record) = batch {
                 let (g, gm) = elem_prior_cd_for_offer(stored, record, o)?;
                 *prior_cd = g;
                 *prior_gm = gm;
@@ -174,7 +174,7 @@ unsafe fn elem_cd_check(
             if !has_live_patch {
                 return Ok(CdCheckOutcome::Stop(false));
             }
-        } else if has_applied && has_batch_cd {
+        } else if has_applied && let Some(record) = batch {
             let (g, gm) = elem_prior_cd_for_offer(stored, record, o)?;
             *prior_cd = g;
             *prior_gm = gm;

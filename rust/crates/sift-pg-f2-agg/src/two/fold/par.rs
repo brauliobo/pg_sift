@@ -2,13 +2,13 @@ use super::try_gran::{two_preagg_fold_cells, two_preagg_fold_dist};
 use crate::preagg::cells::sift_agg_preagg_try_meas_acc;
 use crate::preagg::dist::sift_agg_preagg_cal_value;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
-use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::two::core::abi::{
     CInterval, CMemoryContextCallback, CSiftTwoExtPlan, CTwoCompIndex, CTwoKeyValue, CTwoPartBind, CTwoPreaggCtx,
     NullSubBinOverride, TWO_DIST_BINS, TWO_KEY_ATTR, TWO_KEY_CONST, TWO_KEY_DIM, TWO_KEY_MONTH, TWO_KEY_SHIFTED_MONTH,
     TWO_MAX_AGGS, TWO_MAX_DIST, TWO_MAX_KEYS, TWO_MUNIT_MONTH, TWO_PDIM_DATE_DAY, TWO_PG_DATEOID, TWO_STAR_MAX_DIMS,
-    TWO_SVEC_BOOL, TWO_SVEC_I32, TWO_SVEC_STRVIEW, agg_class, cell_day, pag_bins, pag_dist_ref, pag_fact_bins,
-    pag_fact_meas, pag_group, pag_measure, two_preagg_cell_fcnt, vstr_make,
+    TWO_SVEC_I32, agg_class, cell_day, pag_bins, pag_dist_ref, pag_fact_bins, pag_fact_meas, pag_group, pag_measure,
+    two_preagg_cell_fcnt,
 };
 use crate::two::core::comp::{two_preagg_comp_count, two_preagg_lookup_rows};
 use crate::two::core::pg::sift_f2pg_two_exact_float;
@@ -465,27 +465,6 @@ pub(crate) unsafe fn two_preagg_cal_key(
         true
     }
 }
-unsafe fn native_attr(v: &CSiftVec, dict: *const CSiftKeyDict, value: i64, out: &mut CTwoKeyValue) -> bool {
-    unsafe {
-        if v.ty() == TWO_SVEC_STRVIEW {
-            let dr = &*dict;
-            let offs = opt_slice(dr.d.off, dr.d.n as usize + 1);
-            let idx = usize::try_from(value).ok();
-            let (Some(&o0), Some(&o1)) = (idx.and_then(|j| offs.get(j)), idx.and_then(|j| offs.get(j + 1))) else {
-                return false;
-            };
-            let o_bytes = dr.d.bytes.cast::<u8>().add(o0 as usize);
-            *out = vstr_make(sift_pg_base::guard::opt_slice(o_bytes, (o1 - o0) as usize));
-        } else if v.ty() == TWO_SVEC_I32 {
-            out.words[0] = u64::from(value as u32);
-        } else if v.ty() == TWO_SVEC_BOOL {
-            out.words[0] = u64::from(value != 0);
-        } else {
-            out.words[0] = value as u64;
-        }
-        true
-    }
-}
 fn project_native(
     ctx: &CTwoPreaggCtx,
     f: &mut TwoFoldGran,
@@ -588,10 +567,9 @@ fn project_native(
                 }
                 z.lo_bits as i64
             };
-            let dict_ptr = if dim >= 0 { &raw const pb.dict[dim as usize] } else { ptr::null() };
-            if !native_attr(v, dict_ptr, value, dst) {
-                return Ok(false);
-            }
+            let dict = usize::try_from(dim).ok().and_then(|d| pb.dict.get(d));
+            let Some(key) = super::native_attr(v.ty(), dict, value) else { return Ok(false) };
+            *dst = key;
             valid |= 1u32 << (i as u32);
         }
         if let Some(kv) = opt_slice_mut(f.key_valid, nc).get_mut(c as usize) {

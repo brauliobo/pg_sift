@@ -74,7 +74,7 @@ pub(super) unsafe fn bind_payload_cb_rs(
     incompat: *mut bool,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        if !map_bind_payload_rs(mr, o, stored, stored_idx, rec, incompat)? {
+        if !map_bind_payload_rs(mr, o, stored, stored_idx, rec.as_ref(), incompat)? {
             return Ok(false);
         }
         let mr_u = mr.run;

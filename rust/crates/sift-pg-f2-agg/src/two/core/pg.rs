@@ -65,11 +65,13 @@ pub(crate) unsafe fn sift_f2_def_top_key(
     unsafe { sift_pg_f2_storage::storage::root::rel::rel::sift_f2_def_top_key(d.cast(), name_out, len_out) }
 }
 #[inline]
-pub(crate) unsafe fn sift_preagg_bind_same_layout(
-    layout: *const CSiftPreaggBindLayout,
-    pp: *const CPreaggPart,
-) -> bool {
-    unsafe { crate::preagg::core::source::sift_preagg_bind_same_layout(layout, pp.cast()) }
+pub(crate) unsafe fn sift_preagg_bind_same_layout(layout: &CSiftPreaggBindLayout, pp: *const CPreaggPart) -> bool {
+    unsafe {
+        crate::preagg::core::source::sift_preagg_bind_same_layout(
+            layout,
+            pp.cast::<crate::preagg::core::abi::CSiftPreaggPart>().as_ref(),
+        )
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_preagg_bind_save_layout(layout: *mut CSiftPreaggBindLayout, pp: *const CPreaggPart) {

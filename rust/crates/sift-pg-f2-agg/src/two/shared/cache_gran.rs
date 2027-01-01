@@ -9,9 +9,9 @@ use crate::preagg::source_plan::sift_preagg_cube_has_cal_leaf;
 use crate::two::core::abi::{
     CInterval, CSiftPreaggStored, CTwoCompIndex, CTwoKeyValue, CTwoPartBind, CTwoPreaggCtx, TWO_DATEBIN_MONTH,
     TWO_KEY_ATTR, TWO_KEY_ELEM, TWO_KEY_MONTH, TWO_KEY_SHIFTED_MONTH, TWO_MUNIT_MONTH, TWO_PDIM_DATE_DAY,
-    TWO_PDIST_EMPTY, TWO_PDIST_MODE_MASK, TWO_PG_BLCKSZ, TWO_PG_MAX_ALLOC, TWO_PREAGG_PART, TWO_SVEC_BOOL,
-    TWO_SVEC_I32, TWO_SVEC_STRVIEW, cell_day, is_any_month_dim, pag_dist_ref, pag_group, pg_list_ptrs, preagg_span_ref,
-    resolve_key_kind, vstr_make,
+    TWO_PDIST_EMPTY, TWO_PDIST_MODE_MASK, TWO_PG_BLCKSZ, TWO_PG_MAX_ALLOC, TWO_PREAGG_PART, TWO_SVEC_I32,
+    TWO_SVEC_STRVIEW, cell_day, is_any_month_dim, pag_dist_ref, pag_group, pg_list_ptrs, preagg_span_ref,
+    resolve_key_kind,
 };
 use crate::two::core::comp::two_preagg_build_comp_index;
 use crate::two::core::pg::{
@@ -24,7 +24,7 @@ use core::ptr;
 use sift_f2_agg::two_preagg::comp_exec::{two_ctx_needs_hybrid_month, two_dist_span_ok};
 use sift_f2_agg::two_preagg::shared_coord::{SharedCompKey, SharedDimKey, SharedDistKey, SharedGranKey, SharedSelKey};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
@@ -221,26 +221,11 @@ unsafe fn two_preagg_shared_dim_get(
                 } else {
                     grp.keys[du]
                 };
-                if u32::from(vec_type) == TWO_SVEC_STRVIEW {
-                    let dict = &pb.dict[du];
-                    let offs = opt_slice(dict.d.off, dict.d.n as usize + 1);
-                    let idx = usize::try_from(value).ok();
-                    let (Some(&o0), Some(&o1)) = (idx.and_then(|j| offs.get(j)), idx.and_then(|j| offs.get(j + 1)))
-                    else {
-                        ok = false;
-                        break;
-                    };
-                    vals[cu] = vstr_make(sift_pg_base::guard::opt_slice(
-                        dict.d.bytes.cast::<u8>().add(o0 as usize),
-                        (o1 - o0) as usize,
-                    ));
-                } else if u32::from(vec_type) == TWO_SVEC_I32 {
-                    vals[cu].words[0] = u64::from(value as u32);
-                } else if u32::from(vec_type) == TWO_SVEC_BOOL {
-                    vals[cu].words[0] = u64::from(value != 0);
-                } else {
-                    vals[cu].words[0] = value as u64;
-                }
+                let Some(key) = crate::two::fold::native_attr(u32::from(vec_type), Some(&pb.dict[du]), value) else {
+                    ok = false;
+                    break;
+                };
+                vals[cu] = key;
                 valid[cu] = 1;
             }
         }

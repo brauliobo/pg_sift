@@ -141,23 +141,13 @@ pub(super) fn preagg_record_covers_offer(
             || preagg_offer_reads_partials(stored, record, offer)
     }
 }
-pub unsafe fn sift_preagg_bind_same_layout(
-    layout: *const CSiftPreaggBindLayout,
-    pp: *const super::abi::CSiftPreaggPart,
+pub(crate) fn sift_preagg_bind_same_layout(
+    layout: &CSiftPreaggBindLayout,
+    part: Option<&super::abi::CSiftPreaggPart>,
 ) -> bool {
-    unsafe {
-        let lr = &*layout;
-        let pn = if pp.is_null() { 0 } else { c_int::from((*pp).ncubes) };
-        if lr.ncubes != pn {
-            return false;
-        }
-        for k in 0..(lr.ncubes.max(0) as usize) {
-            if !sift_preagg_same_cube(ptr::from_ref(&lr.cube[k]), ptr::from_ref(&(*pp).cube[k])) {
-                return false;
-            }
-        }
-        true
-    }
+    let Some(part) = part else { return layout.ncubes == 0 };
+    layout.ncubes == c_int::from(part.ncubes)
+        && (0..part.ncubes as usize).all(|k| unsafe { sift_preagg_same_cube(&layout.cube[k], &part.cube[k]) })
 }
 pub unsafe fn sift_preagg_bind_save_layout(layout: *mut CSiftPreaggBindLayout, pp: *const super::abi::CSiftPreaggPart) {
     unsafe {

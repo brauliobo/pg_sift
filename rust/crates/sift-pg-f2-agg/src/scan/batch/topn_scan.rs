@@ -62,10 +62,13 @@ pub(super) unsafe extern "C" fn top_expand_cb(src: *mut c_void, t: *mut c_void, 
                 if c_int::from(tk.kind) == STOK_PARTITION {
                     return expand_partition(s, t, tk.part_slot);
                 }
-                let p = part_of(s, tk.part_slot, tk.part_idx)?;
-                let ng = (*(*p).part).ngranules;
-                if (*p).r#match != SF2_ORDER_NONE {
-                    let first_g = if (*p).r#match == SF2_ORDER_REVERSE { ng - 1 } else { 0 };
+                part_of(s, tk.part_slot, tk.part_idx)?;
+                let ng = (*s.current.part).ngranules;
+                if ng == 0 {
+                    return part_close(s, &mut *stats);
+                }
+                if s.current.r#match != SF2_ORDER_NONE {
+                    let first_g = if s.current.r#match == SF2_ORDER_REVERSE { ng - 1 } else { 0 };
                     push_granule(s, t, STOK_KEY_FRONTIER, tk.part_slot, tk.part_idx, first_g)?;
                     sift_pg_base::pg::error::pg_try(|e| {
                         leaf::preaggregate::tourn_run(t, crate::common::host_arg(ptr::addr_of!(TOP_OPS)), src, e)
