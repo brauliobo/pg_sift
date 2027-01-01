@@ -451,11 +451,6 @@ fn dimension_state(run: *mut sift_abi::PgNode, dim: u64) -> *mut sift_abi::PgNod
 pub fn star_run_aggstarrun_ps_fields(run: *mut sift_abi::PgNode, dim: u64) -> Result<u64, SiftError> {
     Ok(fd_get(fd_ptr(dimension_state(run, dim), FD_PLANSTATE_PLAN), FD_PLAN_TOTAL_COST))
 }
-/// Notes how much memory the tracker's context holds now, for its peak and its budget.
-pub fn mem_used(tracker: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    unsafe { pg_try_call(|| sift_mem_used(tracker.cast())) }?;
-    Ok(())
-}
 pub fn star_dense_shape(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::sift_star_dense_shape(a0)))
 }

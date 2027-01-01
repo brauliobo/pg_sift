@@ -406,7 +406,7 @@ pub fn json_type_col(rel: *const PgNode, v: *const PgNode) -> Result<Option<CSif
     let leaf = (vatt - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN;
     // SAFETY: `sch` is null or points to the live leaf schema for `rel`.
     if let Some(schema) = unsafe { sch.as_ref() }
-        && let Some(col) = unsafe { leaf_columns(schema) }.get(leaf as usize)
+        && let Some(col) = leaf_columns(schema).get(leaf as usize)
     {
         let att = i32::from(col.attno);
         let is_type = (vatt >= SIFT_AGG_JTYPE_VATT && vatt < SIFT_AGG_JTEXT_VATT)

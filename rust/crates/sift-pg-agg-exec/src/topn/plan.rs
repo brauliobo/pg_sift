@@ -73,10 +73,7 @@ pub unsafe fn topn_desc(
         Ok(keys)
     }
 }
-pub unsafe fn sift_agg_topn_desc(
-    root: *mut sift_abi::HostPlannerInfo,
-    nkeys: c_int,
-) -> *mut sift_abi::PgList {
+pub unsafe fn sift_agg_topn_desc(root: *mut sift_abi::HostPlannerInfo, nkeys: c_int) -> *mut sift_abi::PgList {
     pg_run(ptr::null_mut(), || unsafe { topn_desc(root, nkeys) })
 }
 /// `LIMIT` plus `OFFSET`, or -1 when they are no constants or their sum is too large.

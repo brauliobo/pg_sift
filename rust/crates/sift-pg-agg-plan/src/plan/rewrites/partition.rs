@@ -27,9 +27,9 @@ use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_pg_base::abi::agg_types::CSiftAggPart;
 use sift_pg_base::abi::counted::CountedArray;
-use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::pg_try_call;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg as sys;
 use sift_planner::plan_rewrites::dispatch_entry;
 /// One way to turn a plan over a fact table into a path; called once per source of the fact table.

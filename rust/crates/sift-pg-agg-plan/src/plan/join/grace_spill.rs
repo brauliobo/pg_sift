@@ -253,26 +253,24 @@ impl GraceJoin {
         }
     }
     fn enter_part_top(&mut self, part: u32) -> Result<(), SiftError> {
-        unsafe {
-            let f_idx = self.frames.len() - 1;
-            let f = &mut self.frames[f_idx];
-            f.part = part;
-            if f.pset.records(part) == 0 {
-                if gj_preserves_build(self.jtype) && f.bset.records(part) > 0 {
-                    f.bset.read(part)?;
-                    f.step = GjStep::BuildOnly;
-                } else {
-                    f.bset.drop_part(part);
-                }
-                return Ok(());
-            }
-            if Self::est_bytes(&f.bset, part) <= self.budget {
-                self.load_top()
-            } else if f.level < SIFT_GJOIN_MAX_LEVEL {
-                self.resplit_top()
+        let f_idx = self.frames.len() - 1;
+        let f = &mut self.frames[f_idx];
+        f.part = part;
+        if f.pset.records(part) == 0 {
+            if gj_preserves_build(self.jtype) && f.bset.records(part) > 0 {
+                f.bset.read(part)?;
+                f.step = GjStep::BuildOnly;
             } else {
-                self.chunk_begin_top()
+                f.bset.drop_part(part);
             }
+            return Ok(());
+        }
+        if Self::est_bytes(&f.bset, part) <= self.budget {
+            self.load_top()
+        } else if f.level < SIFT_GJOIN_MAX_LEVEL {
+            self.resplit_top()
+        } else {
+            self.chunk_begin_top()
         }
     }
     unsafe fn start_spilled_frames(&mut self) {

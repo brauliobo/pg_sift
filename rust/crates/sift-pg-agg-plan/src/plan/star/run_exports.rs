@@ -236,8 +236,9 @@ pub unsafe extern "C" fn sift_agg_star_scan_end(r: *mut CSiftAggStarRun, p: *mut
                 if (last || star_dim_split(r, d)) && star_streams_nulls(r, d)? {
                     let b = star_dim_budget_impl(r, d)?;
                     let sh = crate::plan::star::run::star_fill_shape(r.ext_ptr(), d, b)?;
+                    let cx = r.cx();
                     if let Some(nulls) = r.radix[d].get().and_then(StarRadix::nulls) {
-                        star_leaves::stream_null_keys(nulls, r.cx().cast(), &sh, d, p.cast())?;
+                        star_leaves::stream_null_keys(nulls, cx.cast(), &sh, d, p.cast())?;
                     }
                 }
             }
