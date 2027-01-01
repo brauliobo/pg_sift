@@ -309,7 +309,7 @@ unsafe fn read_one_source(
                 let limit = st.limit.cast::<ExprState>().as_mut();
                 let offset = st.offset.cast::<ExprState>().as_mut();
                 let mut fetches = st.heap_fetches;
-                let rows = topk_run(
+                let result = topk_run(
                     st_ref,
                     sp,
                     scan_sp,
@@ -329,15 +329,7 @@ unsafe fn read_one_source(
                 if let Some(msg) = fb {
                     st.fallback = msg.as_ptr();
                 }
-                if let Some(r) = rows? {
-                    st.vals = r.vals;
-                    st.nulls = r.nulls;
-                    st.nrows = r.nrows;
-                    st.cap_rows = r.cap;
-                    true
-                } else {
-                    false
-                }
+                result?
             } else {
                 read_summary(sp, st_ref, sc, w, &os.inputs)?
             };

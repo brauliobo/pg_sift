@@ -3,31 +3,36 @@ use super::topk::{cell_datum, convert_int_fk, rel_schema_first, topn_multi};
 use crate::f2::scope::common::Datum;
 use crate::scope::exec::run::core::scope_key_datum;
 use crate::scope::exec::run::pg::{
-    BtreeCursor, btree_eq_col, css_meta, datum_copy, eval_expr, init_expr, list_first_int, list_nth, pg_alloc,
-    slot_col, tlist_varattno, type_ops,
+    BtreeCursor, btree_eq_col, css_meta, datum_copy, eval_expr, init_expr, list_first_int, list_nth, slot_col,
+    state_tail, tlist_varattno, type_ops,
 };
 use crate::scope::exec::views::SpecView;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, ExecCSiftAggSpec as CSiftAggSpec};
 use core::ffi::c_void;
-use core::mem::size_of;
 use sift_abi::HostRel;
 use sift_f2_agg::scope::merge_lookup::scope_col_decode;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_sys::pg::ExprState;
 
 const SCOPE_COL_TOPK_DIM: i32 = 2;
 
-/// Materialized row arrays produced by `topk_run` in the scan's result memory context.
-#[derive(Debug)]
-pub struct TopkRows {
-    pub vals: *mut *mut Datum,
-    pub nulls: *mut *mut bool,
-    pub nrows: i32,
-    pub cap: i32,
+struct TopkRows<'a> {
+    vals: &'a mut [Datum],
+    nulls: &'a mut [bool],
+    stride: usize,
+}
+
+impl TopkRows<'_> {
+    fn row_mut(&mut self, row: usize) -> (&mut [Datum], &mut [bool]) {
+        let start = row * self.stride;
+        let range = start..start + self.stride;
+        (&mut self.vals[range.clone()], &mut self.nulls[range])
+    }
 }
 
 struct TopkFetchDim {
@@ -57,13 +62,13 @@ pub unsafe fn topk_run(
     ring: Option<i32>,
     heap_fetches: &mut u64,
     fallback: &mut Option<&'static core::ffi::CStr>,
-) -> Result<Option<TopkRows>, SiftError> {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut sp = *sp_in;
         let meta_flags = sc.meta().hdr.flags;
         if sp.excl_col == 0 && (meta_flags & SIFT_SMETA_NULL_FILTERED) != 0 {
             *fallback = Some(c"the summary leaves out the rows of a column the statement does not exclude");
-            return Ok(None);
+            return Ok(false);
         }
         let cm = css_meta(css);
         let (mut limit, mut offset) = (i64::from(sp.limit), i64::from(sp.offset));
@@ -72,7 +77,7 @@ pub unsafe fn topk_run(
             limit = d as i64;
             if isnull || limit < 1 || limit > SCOPE_TOPK_MAX {
                 *fallback = Some(c"the LIMIT is NULL or out of the range a ring keeps");
-                return Ok(None);
+                return Ok(false);
             }
         }
         if let Some(oe) = offset_expr {
@@ -81,7 +86,7 @@ pub unsafe fn topk_run(
         }
         if offset < 0 || limit < 1 || offset > SCOPE_TOPK_MAX - limit {
             *fallback = Some(c"the LIMIT + OFFSET is out of the range a ring keeps");
-            return Ok(None);
+            return Ok(false);
         }
         sp.limit = (limit + offset) as i32;
         sp.offset = offset as i32;
@@ -146,24 +151,24 @@ pub unsafe fn topk_run(
         }
         if patched {
             *fallback = Some(c"stored top rows need updated column values");
-            return Ok(None);
+            return Ok(false);
         }
         let tie_leaf = if sp.tie_col > 0 { first_of(sp.tie_col) } else { 0 };
         let Some((cells, row_keys)) = topn_multi(sc, &sp, w, keys, ring, tie_leaf, &leaves, fallback)? else {
-            return Ok(None);
+            return Ok(false);
         };
         let (n, nleaves) = (row_keys.len(), leaves.len());
-        let vals = pg_alloc(n.max(1) * size_of::<*mut Datum>(), true)?.cast::<*mut Datum>();
-        let nulls = pg_alloc(n.max(1) * size_of::<*mut bool>(), true)?.cast::<*mut bool>();
-        let vals_s = opt_slice_mut(vals, n);
-        let nulls_s = opt_slice_mut(nulls, n);
+        let stride = nk.max(1);
+        let count = n.checked_mul(stride).ok_or_else(|| SiftError::invariant("top row size overflow"))?;
+        let vals = alloc_typed::<*mut Datum>(n.max(1), true)?;
+        let nulls = alloc_typed::<*mut bool>(n.max(1), true)?;
+        let mut rows = TopkRows {
+            vals: opt_slice_mut(alloc_typed(count.max(1), true)?, count),
+            nulls: opt_slice_mut(alloc_typed(count.max(1), true)?, count),
+            stride,
+        };
         for k in 0..n {
-            let rv = pg_alloc(nk.max(1) * size_of::<Datum>(), true)?.cast::<Datum>();
-            let rn = pg_alloc(nk.max(1) * size_of::<bool>(), true)?.cast::<bool>();
-            vals_s[k] = rv;
-            nulls_s[k] = rn;
-            let rv_s = opt_slice_mut(rv, nk);
-            let rn_s = opt_slice_mut(rn, nk);
+            let (rv_s, rn_s) = rows.row_mut(k);
             let mut lf = 0usize;
             for (j, kc) in scan_keys.iter().enumerate() {
                 rn_s[j] = kc.attno != SCOPE_COL_KEY;
@@ -178,14 +183,13 @@ pub unsafe fn topk_run(
                 let c = &cells[k * nleaves + lf];
                 if c.isnull && c.tag != 0 {
                     *fallback = Some(c"a column of a row holds a value its leaf keeps aside");
-                    return Ok(None);
+                    return Ok(false);
                 }
                 rn_s[j] = c.isnull;
                 rv_s[j] = if c.isnull { 0 } else { cell_datum(col_scale(leaves[lf]), kc.typid, c)? };
                 lf += 1;
             }
         }
-        let rows = TopkRows { vals, nulls, nrows: n as i32, cap: n as i32 };
         let out_start = (sp.offset as usize).min(n);
         if sp.fetch_index != 0 {
             let start = if inner_heap_fk { 0 } else { out_start };
@@ -199,7 +203,7 @@ pub unsafe fn topk_run(
                 let key_at = nleaves - if sp.tie_col > 0 { 3 } else { 2 };
                 let Some(mut bctx) = BtreeCursor::open(sp.fetch_index, sp.is_table, cm.snap, Some(rel))? else {
                     *fallback = Some(c"a row of the ring is not the row its unique key fetches");
-                    return Ok(None);
+                    return Ok(false);
                 };
                 let ktype = bctx.key_type();
                 let mut ok = true;
@@ -238,8 +242,7 @@ pub unsafe fn topk_run(
                         && (sp.tie_col <= 0 || check_col(sp.tie_col, key_at + 2)?);
                     if ok {
                         if k >= out_start {
-                            let rv_s = opt_slice_mut(vals_s[k], nk);
-                            let rn_s = opt_slice_mut(nulls_s[k], nk);
+                            let (rv_s, rn_s) = rows.row_mut(k);
                             for (j, kc) in scan_keys.iter().enumerate() {
                                 if kc.attno == SCOPE_COL_HEAP {
                                     let tlist =
@@ -262,7 +265,7 @@ pub unsafe fn topk_run(
                 }
                 if !ok {
                     *fallback = Some(c"a row of the ring is not the row its unique key fetches");
-                    return Ok(None);
+                    return Ok(false);
                 }
             }
         }
@@ -273,7 +276,7 @@ pub unsafe fn topk_run(
             }
             let Some(mut bctx) = BtreeCursor::open(td.pk_index, false, cm.snap, None)? else {
                 *fallback = Some(c"the dimension unique key has no equality operator");
-                return Ok(None);
+                return Ok(false);
             };
             let ktype = bctx.key_type();
             let quals_it = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(td.quals.cast());
@@ -302,7 +305,7 @@ pub unsafe fn topk_run(
                     let c = &cells[r * nleaves + dims[d].leaf_pos];
                     if c.isnull && c.tag != 0 {
                         *fallback = Some(c"a column of a row holds a value its leaf keeps aside");
-                        return Ok(None);
+                        return Ok(false);
                     }
                     if c.isnull {
                         (0, true)
@@ -332,13 +335,12 @@ pub unsafe fn topk_run(
                 }
                 if !matched && !td.left {
                     *fallback = Some(c"a row of the ring has no matching dimension row");
-                    return Ok(None);
+                    return Ok(false);
                 }
                 if r < out_start {
                     continue;
                 }
-                let rv_s = opt_slice_mut(vals_s[r], nk);
-                let rn_s = opt_slice_mut(nulls_s[r], nk);
+                let (rv_s, rn_s) = rows.row_mut(r);
                 for &(j, es, len, byval) in &outs {
                     let (od, on) = bctx.eval(matched, cm.context()?, &mut *es)?;
                     let copied = if on { 0 } else { datum_copy(od, byval, len)?.0 };
@@ -347,6 +349,18 @@ pub unsafe fn topk_run(
                 }
             }
         }
-        Ok(Some(rows))
+        // The scan reads these row pointers until the result context is reset.
+        for (dst, row) in opt_slice_mut(vals, n).iter_mut().zip(rows.vals.chunks_exact_mut(stride)) {
+            *dst = row.as_mut_ptr();
+        }
+        for (dst, row) in opt_slice_mut(nulls, n).iter_mut().zip(rows.nulls.chunks_exact_mut(stride)) {
+            *dst = row.as_mut_ptr();
+        }
+        let st = state_tail(css);
+        st.vals = vals;
+        st.nulls = nulls;
+        st.nrows = n as i32;
+        st.cap_rows = st.nrows;
+        Ok(true)
     }
 }
