@@ -32,6 +32,36 @@ use crate::col::shred::host::{
     sift_flip7_jsonb_shred_set_pay_fn, sift_flip7_jsonb_spec_col, sift_flip7_jsonb_spec_group,
     sift_flip7_jsonb_spec_parse,
 };
+trait AdapterEntries {
+    /// The attributes of the relation, after an unused entry 0.
+    fn attrs(&self) -> &[ShredAttr];
+    fn attrs_mut(&mut self) -> &mut [ShredAttr];
+}
+impl AdapterEntries for SiftColShredAdapter {
+    fn attrs(&self) -> &[ShredAttr] {
+        // SAFETY: the adapter is made with `natts + 1` entries, which live as long as it does.
+        unsafe { sift_pg_base::guard::opt_slice(self.attr, self.natts.max(0) as usize + 1) }
+    }
+    fn attrs_mut(&mut self) -> &mut [ShredAttr] {
+        // SAFETY: as in `attrs`, and the adapter is borrowed for writing.
+        unsafe { sift_pg_base::guard::opt_slice_mut(self.attr, self.natts.max(0) as usize + 1) }
+    }
+}
+trait AttrEntries {
+    fn leaves(&self) -> &[ShredLeaf];
+    /// The name of an attribute that can be shredded, empty for the others.
+    fn name_bytes(&self) -> &[u8];
+}
+impl AttrEntries for ShredAttr {
+    fn leaves(&self) -> &[ShredLeaf] {
+        // SAFETY: the first `n` leaves were added one by one.
+        unsafe { sift_pg_base::guard::opt_slice(self.leaf, self.n.max(0) as usize) }
+    }
+    fn name_bytes(&self) -> &[u8] {
+        // SAFETY: null, or a string that the adapter copied.
+        unsafe { sift_pg_base::cstr::cstr_bytes(self.name) }
+    }
+}
 fn leading_key(path: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     if path.first() == Some(&b'"') {
@@ -117,9 +147,9 @@ pub unsafe fn sift_col_shred_strip_image_marks(paths: *const c_char) -> *mut c_c
     }
     unsafe { take_image_marks(ptr::null_mut(), paths, ptr::null_mut(), 0) }
 }
-fn attr_of(a: &SiftColShredAdapter, path: &CStr) -> Result<usize, Vec<u8>> {
-    let key = leading_key(path.to_bytes());
-    let named = |at: &ShredAttr| at.name().is_some_and(|name| name.to_bytes() == key.as_slice());
+fn attr_of(a: &SiftColShredAdapter, path: &[u8]) -> Result<usize, Vec<u8>> {
+    let key = leading_key(path);
+    let named = |at: &ShredAttr| !at.name.is_null() && at.name_bytes() == key.as_slice();
     a.attrs().iter().skip(1).position(named).map_or(Err(key), |at| Ok(at + 1))
 }
 unsafe fn add_leaf(
@@ -210,7 +240,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
             let mut ci = SpecColInfo::default();
             sift_flip7_jsonb_spec_col(a.spec.cast(), c, &mut ci);
             if ci.group == 0 {
-                let idx = match attr_of(a, CStr::from_ptr(ci.name)) {
+                let idx = match attr_of(a, sift_pg_base::cstr::cstr_bytes(ci.name)) {
                     Ok(i) => i,
                     Err(bad) => {
                         write_bad_key(&bad);
@@ -230,7 +260,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
         for g in 1..ngroups {
             let mut gi = SpecGroupInfo::default();
             sift_flip7_jsonb_spec_group(a.spec.cast(), g, &mut gi);
-            let idx = match attr_of(a, CStr::from_ptr(gi.name)) {
+            let idx = match attr_of(a, sift_pg_base::cstr::cstr_bytes(gi.name)) {
                 Ok(i) => i,
                 Err(bad) => {
                     write_bad_key(&bad);
@@ -275,8 +305,10 @@ pub fn sift_rs_col_shred_add_present(a: &mut SiftColShredAdapter, present: u32) 
         if at.n == 0 || at.array || i >= 32 || (present >> i) & 1 == 0 {
             continue;
         }
-        let Some(name) = at.name() else { continue };
-        let named = [name.to_bytes(), b"#present"].concat();
+        if at.name.is_null() {
+            continue;
+        }
+        let named = [at.name_bytes(), b"#present"].concat();
         // SAFETY: the context of the adapter lives, and the leaves have room for the marker.
         unsafe {
             let path = host_strdup_bytes(mcxt, &named);

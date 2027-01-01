@@ -355,7 +355,13 @@ pub unsafe fn vmr_mutate(
         let s = cell.borrow_mut();
         unsafe {
             let mutate = &mut |value: &[Cell<u8>], created| cb(value.as_ptr().cast_mut().cast(), created, arg);
-            sift_shm_dhash_mutate(&s.loc, locator_key(loc), h, create, mutate)
+            sift_shm_dhash_mutate(
+                &s.loc,
+                sift_pg_base::guard::opt_slice(loc.cast(), size_of::<RelFileLocator>()),
+                h,
+                create,
+                mutate,
+            )
         }
     })
 }
@@ -364,21 +370,22 @@ pub unsafe fn vmr_lookup_copy(loc: *const RelFileLocator, h: u64, snap: *mut CSi
         let s = cell.borrow_mut();
         unsafe {
             let out = sift_pg_base::guard::opt_slice_mut(snap.cast::<u8>(), size_of::<CSiftVblkRelPool>());
-            sift_shm_dhash_lookup_copy(&s.loc, locator_key(loc), h, out)
+            sift_shm_dhash_lookup_copy(
+                &s.loc,
+                sift_pg_base::guard::opt_slice(loc.cast(), size_of::<RelFileLocator>()),
+                h,
+                out,
+            )
         }
     })
 }
 pub unsafe fn vmr_delete(loc: *const RelFileLocator, h: u64) {
     RECYCLE_SHM.with(|cell| {
         let s = cell.borrow_mut();
-        let _ = unsafe { sift_shm_dhash_delete(&s.loc, locator_key(loc), h) };
+        let _ = unsafe {
+            sift_shm_dhash_delete(&s.loc, sift_pg_base::guard::opt_slice(loc.cast(), size_of::<RelFileLocator>()), h)
+        };
     });
-}
-/// # Safety
-/// `loc` points to a locator.
-unsafe fn locator_key<'a>(loc: *const RelFileLocator) -> &'a [u8] {
-    // SAFETY: as the caller promises; the locator has no padding.
-    unsafe { sift_pg_base::guard::opt_slice(loc.cast(), size_of::<RelFileLocator>()) }
 }
 pub unsafe fn vmr_delete_db(db: u32) {
     RECYCLE_SHM.with(|cell| {
@@ -484,11 +491,7 @@ fn orphan_attach() -> bool {
         }
     })
 }
-fn orphan_key(k: &OrphanKey) -> &[u8] {
-    // SAFETY: the key is two integers without padding.
-    unsafe { sift_pg_base::guard::opt_slice(core::ptr::from_ref(k).cast(), size_of::<OrphanKey>()) }
-}
-unsafe extern "C" fn orphan_make_cb(val: *mut c_void, created: bool, raw_shm: *mut c_void) {
+unsafe fn orphan_make_cb(val: *mut c_void, created: bool, raw_shm: *mut c_void) {
     unsafe {
         if !created {
             return;
@@ -520,8 +523,10 @@ pub unsafe fn vmo_ensure(db: u32, relid: u32, h: u64) -> bool {
             let make = &mut |value: &[Cell<u8>], created| {
                 orphan_make_cb(value.as_ptr().cast_mut().cast(), created, raw.cast())
             };
-            sift_shm_dhash_visit(&s.loc, orphan_key(&k), h, &mut |_| ())
-                || sift_shm_dhash_insert_capped(&s.loc, orphan_key(&k), h, ORPHAN_SHARD_CAP, make)
+            // SAFETY: the key is two integers without padding.
+            let key = sift_pg_base::guard::opt_slice((&raw const k).cast(), size_of::<OrphanKey>());
+            sift_shm_dhash_visit(&s.loc, key, h, &mut |_| ())
+                || sift_shm_dhash_insert_capped(&s.loc, key, h, ORPHAN_SHARD_CAP, make)
         }
     })
 }
@@ -542,7 +547,8 @@ pub unsafe fn vmo_visit(
         let s = cell.borrow_mut();
         unsafe {
             let visit = &mut |value: &[Cell<u8>]| cb(value.as_ptr().cast_mut().cast(), arg);
-            sift_shm_dhash_visit(&s.loc, orphan_key(&k), h, visit)
+            let key = sift_pg_base::guard::opt_slice((&raw const k).cast(), size_of::<OrphanKey>());
+            sift_shm_dhash_visit(&s.loc, key, h, visit)
         }
     })
 }

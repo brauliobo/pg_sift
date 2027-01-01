@@ -64,7 +64,7 @@ fn mc_rel_hash64(loc: &CRelFileLocator) -> u64 {
     x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
     x ^ (x >> 33)
 }
-unsafe extern "C" fn mc_queue_init_cb(val: *mut c_void, arg: *mut c_void) {
+unsafe fn mc_queue_init_cb(val: *mut c_void, arg: *mut c_void) {
     unsafe {
         let q = align_cl(val.cast::<u8>()).cast();
         sift_comb_queue_init(q, *arg.cast::<core::ffi::c_int>());

@@ -243,8 +243,7 @@ pub unsafe fn sift_col_att_leaves(att: *const c_void, defs: *mut SiftColDef, arr
         }
         let (mut typid, mut typmod) = (0u32, -1i32);
         let attname = sift_flip7_types_att_info(att, &mut typid, &mut typmod);
-        // SAFETY: null, or the name in the attribute that the caller passed.
-        let attname = attname.as_ref().map(|first| CStr::from_ptr(first).to_str().unwrap_or("")).unwrap_or("");
+        let attname = core::str::from_utf8(sift_pg_base::cstr::cstr_bytes(attname)).unwrap_or("");
         sift_pg_base::zero::zero_slice(defs, SIFT_COL_MAX_LANES);
         let slice = sift_pg_base::guard::opt_slice_mut(defs, SIFT_COL_MAX_LANES);
         slice[0].col_type = sift_col_type_of_oid(typid);

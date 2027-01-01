@@ -105,14 +105,14 @@ unsafe extern "C" fn probe_abort_cb(arg: *mut c_void) {
         }
     }
 }
-unsafe extern "C" fn keyed_probe_store_cb(val: *mut c_void, created: bool, arg: *mut c_void) {
+unsafe fn keyed_probe_store_cb(val: *mut c_void, created: bool, arg: *mut c_void) {
     if !created || val.is_null() || arg.is_null() {
         return;
     }
     // SAFETY: `arg` and `val` are valid `CShmKeyedProbeVal` slots provided by `sift_shm_dhash_insert_capped`.
     unsafe { keyed_probe_read_cb(arg, val) };
 }
-unsafe extern "C" fn keyed_probe_read_cb(src: *mut c_void, dst: *mut c_void) {
+unsafe fn keyed_probe_read_cb(src: *mut c_void, dst: *mut c_void) {
     // SAFETY: `src` and `dst` point to valid `CShmKeyedProbeVal` storage with inline payload bytes.
     unsafe {
         let probe = src.cast::<CShmKeyedProbeVal>();
