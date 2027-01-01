@@ -6,3 +6,5 @@ sift-sqlite	sift-pg-bm25	extern_c+5
 sift-sqlite	sift-pg-bm25	extern_c+4 raw_ptr+1
 sift-pg-core	sift-pg-agg-exec	blocks+3 functions+13 c_void+11 raw_ptr+2
 sift-pg-agg-plan-cold	sift-pg-agg-abi	many_args+1
+sift-pg-bm25	sift-pg-f1	opt_slice+8
+sift-pg-base	sift-pg-f1	blocks+2 functions+2 c_void+5 extern_c+1 raw_ptr+2
