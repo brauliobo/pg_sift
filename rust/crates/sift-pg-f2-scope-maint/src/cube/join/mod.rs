@@ -29,9 +29,8 @@ use crate::f2::cube::emit_stream::{
 };
 use crate::f2::cube::heap::{sift_topk_offer_excl, sift_topk_release};
 use crate::f2::cube::join_coal::{
-    sift_join_bloom_pair_candidate, sift_join_coalescible_pair, sift_join_coalescible_state,
-    sift_rs_f2a_join_bloom_nodes_fit, sift_rs_f2a_join_bloom_union_fits, sift_rs_f2a_join_coal_fold_members,
-    sift_rs_f2a_join_merge_l2_sources,
+    Members, sift_join_bloom_pair_candidate, sift_join_coalescible_pair, sift_join_coalescible_state,
+    sift_rs_f2a_join_bloom_nodes_fit, sift_rs_f2a_join_bloom_union_fits, sift_rs_f2a_join_merge_l2_sources,
 };
 use crate::f2::cube::object::{sift_rs_f2a_scope_l1_base, sift_rs_f2a_scope_node_refs, sift_rs_f2a_scope_root_ordinal};
 use crate::f2::cube::object_excl::sift_rs_f2a_scope_ring_excl_mask_ord;
@@ -55,7 +54,7 @@ pub(crate) mod monthmap;
 pub(crate) mod stream;
 pub(crate) use stream::sift_rs_f2a_join_key_stream;
 const NO_ORD: u32 = u32::MAX;
-use crate::f2::cube::common::{SIFT_COAL_MEM_BLOOM, SIFT_COAL_MEM_EXACT, SIFT_COAL_MEM_RANGE};
+use crate::cube::common::SIFT_COAL_MEM_BLOOM;
 #[inline]
 const fn need_all() -> SiftScopeNeedMaskC {
     crate::f2::cube::delta::need_all_mask()
@@ -132,18 +131,13 @@ fn finish_node_refs(nr: &mut SiftKeyNodeRecC, mut blk: PgBytes<'_>, old_len: u32
 }
 unsafe fn rewrite_node_refs_buf(
     nr: &mut SiftKeyNodeRecC,
-    src_blk: *const c_char,
-    src_len: u32,
+    src_blk: &[u8],
     refs: &[SiftScopeGranRefC],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let old_len = nr.node.ref_len;
         let mut blk = encode_refs_si(refs, u32::from(nr.node.nrefs))?;
-        let tail_len = (src_len - old_len) as usize;
-        if tail_len > 0 {
-            let tail = sift_pg_base::guard::opt_slice(src_blk.add(old_len as usize).cast::<u8>(), tail_len);
-            blk.append(tail)?;
-        }
+        blk.append(&src_blk[old_len as usize..])?;
         finish_node_refs(nr, blk, old_len)
     }
 }
@@ -376,5 +370,11 @@ unsafe fn load_node(
             return ensure_refs(nl, ns, s, remap);
         }
         Ok(())
+    }
+}
+
+impl NodeLoaded {
+    fn block_bytes(&self) -> &[u8] {
+        unsafe { sift_pg_base::guard::opt_slice(self.blk.cast(), self.blk_len as usize) }
     }
 }

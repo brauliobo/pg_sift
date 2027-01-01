@@ -21,12 +21,11 @@ use crate::f2::cube::dirty::mm_any;
 use crate::f2::cube::object::{sift_bloom_add, sift_bloom_blocks, sift_rs_f2a_scope_root_ordinal};
 use crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id;
 use crate::f2::cube::part_contrib_codec::load_cold_opts;
-use crate::f2::cube::{palloc, pfree};
-use core::ffi::c_char;
+
 use core::mem::size_of;
-use core::ptr;
+
 use sift_abi::SiftStatus;
-use sift_pg_base::guard::opt_slice;
+
 use sift_pg_base::pg::PgBytes;
 pub(crate) mod merge_l2;
 use crate::f2::consts::SIFT_SCOPE_L1_MIN;
@@ -53,20 +52,9 @@ const fn bloom_fits_density(members: u64, bloom_len: u32) -> bool {
 const fn bloom_pop_fits(set_bits: u64, bloom_len: u32) -> bool {
     bloom_len >= 32 && bloom_len.is_multiple_of(32) && set_bits * 5 <= (bloom_len as u64) * 8 * 4
 }
-unsafe fn bloom_popcount(a: *const c_char, b: *const c_char, bloom_len: u32) -> u64 {
-    unsafe {
-        sift_f2a_phase_visit_join_coal(0);
-        let mut bits = 0u64;
-        let mut off = 0usize;
-        let bl = bloom_len as usize;
-        while off + 8 <= bl {
-            let wa = ptr::read_unaligned(a.add(off).cast::<u64>());
-            let wb = if !b.is_null() { ptr::read_unaligned(b.add(off).cast::<u64>()) } else { 0 };
-            bits += u64::from((wa | wb).count_ones());
-            off += 8;
-        }
-        bits
-    }
+fn bloom_popcount(bits: &[u8]) -> u64 {
+    sift_f2a_phase_visit_join_coal(0);
+    bits.iter().map(|b| u64::from(b.count_ones())).sum()
 }
 fn bloom_est_members(set_bits: u64, bloom_len: u32) -> u64 {
     let total = u64::from(bloom_len) * 8;
@@ -81,12 +69,9 @@ fn bloom_est_members(set_bits: u64, bloom_len: u32) -> u64 {
 pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
     blk: &mut PgBytes<'_>,
     d: &mut SiftScopeL1NodeC,
-    refs: *const SiftScopeGranRefC,
-    nrefs: u32,
-    members: *const i64,
-    nmembers: u32,
-    raw_bloom: *const c_char,
-    raw_bloom_len: u32,
+    refs: &[SiftScopeGranRefC],
+    members: &[i64],
+    raw_bloom: &[u8],
     all: &SiftScopeCubeAccC,
     months: &SiftScopeMonthTableC,
     days: &mut SiftScopeDayTableC,
@@ -96,19 +81,22 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
     unsafe {
         sift_f2a_phase_visit_join_coal(1);
         let (dr, ar, mr) = (&mut *d, &*all, &*months);
+        let nrefs = refs.len() as u32;
+        let nmembers = members.len() as u32;
+        let raw_bloom_len = raw_bloom.len() as u32;
         dr.nrefs = nrefs as u16;
         dr.row_count = ar.row_count;
         dr.time_min = if ar.has_time { ar.time_min } else { 0 };
         dr.time_max = if ar.has_time { ar.time_max } else { 0 };
         dr.ref_off = blk.len() as u32;
-        sift_f2a_put_refs(blk, refs, nrefs)?;
+        sift_f2a_put_refs(blk, refs.as_ptr(), nrefs)?;
         dr.ref_len = blk.len() as u32 - dr.ref_off;
-        if !members.is_null() && nmembers > 0 {
+        if !members.is_empty() {
             dr.member_count = nmembers;
             if nmembers <= SIFT_SCOPE_EXACT_MEMBERS {
                 dr.bloom_off = blk.len() as u32;
                 let bytes_len = (nmembers as usize) * size_of::<i64>();
-                let slice = sift_pg_base::guard::opt_slice(members.cast::<u8>(), bytes_len);
+                let slice = sift_pg_base::guard::opt_slice(members.as_ptr().cast::<u8>(), bytes_len);
                 blk.append(slice)?;
                 dr.bloom_len = bytes_len as u32;
             } else if nmembers <= L1_JOIN_MEMBERS_CAP {
@@ -116,20 +104,19 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                 let blen = (nb as usize) * 32;
                 let mut bits = vec![0u8; blen];
                 dr.bloom_off = blk.len() as u32;
-                for &mem in opt_slice(members, nmembers as usize) {
-                    sift_bloom_add(bits.as_mut_ptr().cast::<c_char>(), nb, mem);
+                for &mem in members {
+                    sift_bloom_add(&mut bits, mem);
                 }
                 blk.append(&bits)?;
                 dr.bloom_len = blen as u32;
                 dr.flags |= SIFT_L1_HAS_BLOOM;
             }
-        } else if !raw_bloom.is_null() && raw_bloom_len > 0 {
+        } else if !raw_bloom.is_empty() {
             if !raw_bloom_len.is_multiple_of(32) {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: invalid coalesced bloom length"));
             }
             dr.bloom_off = blk.len() as u32;
-            let slice = sift_pg_base::guard::opt_slice(raw_bloom.cast::<u8>(), raw_bloom_len as usize);
-            blk.append(slice)?;
+            blk.append(raw_bloom)?;
             dr.bloom_len = raw_bloom_len;
             dr.flags |= SIFT_L1_HAS_BLOOM;
         }
@@ -270,55 +257,41 @@ pub fn sift_join_bloom_pair_candidate(amode: u32, arefs: u32, abloom_len: u32, b
         && abloom_len.is_multiple_of(32)
         && abloom_len == br.bloom_len
 }
-pub unsafe fn sift_rs_f2a_join_bloom_union_fits(
-    cbloom: *const c_char,
-    cbloom_len: u32,
-    ndr: &SiftScopeL1NodeC,
-    blk: *const c_char,
-    blk_len: u32,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { ndr.ref_off };
-        if cbloom.is_null() || ndr.bloom_len != cbloom_len || node_mem_mode(ndr) != SIFT_COAL_MEM_BLOOM {
-            *ok_out = false;
-            return Ok(());
-        }
-        if !block_fits(base, blk_len, ndr.bloom_off, ndr.bloom_len) {
-            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: level-1 member filter outside block"));
-        }
-        let pop = bloom_popcount(cbloom, blk.add((ndr.bloom_off - base) as usize), cbloom_len);
-        *ok_out = bloom_pop_fits(pop, cbloom_len);
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_f2a_join_bloom_nodes_fit(
-    ar: &SiftScopeL1NodeC,
-    ablk: *const c_char,
-    ablk_len: u32,
-    b: &SiftScopeL1NodeC,
-    bblk: *const c_char,
-    bblk_len: u32,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let abase = if (ar.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { ar.ref_off };
-    if node_mem_mode(ar) != SIFT_COAL_MEM_BLOOM {
-        *ok_out = false;
-        return Ok(());
-    }
-    if !block_fits(abase, ablk_len, ar.bloom_off, ar.bloom_len) {
+pub(crate) fn filter_bytes<'a>(nd: &SiftScopeL1NodeC, blk: &'a [u8]) -> Result<&'a [u8], sift_host::SiftError> {
+    let base = if nd.flags & SIFT_L1_REL_OFF != 0 { 0 } else { nd.ref_off };
+    if !block_fits(base, blk.len() as u32, nd.bloom_off, nd.bloom_len) {
         return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: level-1 member filter outside block"));
     }
-    unsafe {
-        sift_rs_f2a_join_bloom_union_fits(
-            ablk.add((ar.bloom_off - abase) as usize),
-            ar.bloom_len,
-            b,
-            bblk,
-            bblk_len,
-            ok_out,
-        )
+    let start = (nd.bloom_off - base) as usize;
+    Ok(&blk[start..start + nd.bloom_len as usize])
+}
+pub(crate) fn sift_rs_f2a_join_bloom_union_fits(
+    a: &[u8],
+    nd: &SiftScopeL1NodeC,
+    blk: &[u8],
+    ok: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    *ok = false;
+    if !a.is_empty() && nd.bloom_len as usize == a.len() && node_mem_mode(nd) == SIFT_COAL_MEM_BLOOM {
+        let b = filter_bytes(nd, blk)?;
+        sift_f2a_phase_visit_join_coal(0);
+        let pop = a.iter().zip(b).map(|(x, y)| u64::from((x | y).count_ones())).sum();
+        *ok = bloom_pop_fits(pop, nd.bloom_len);
     }
+    Ok(())
+}
+pub(crate) fn sift_rs_f2a_join_bloom_nodes_fit(
+    a: &SiftScopeL1NodeC,
+    ablk: &[u8],
+    b: &SiftScopeL1NodeC,
+    bblk: &[u8],
+    ok: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    if node_mem_mode(a) != SIFT_COAL_MEM_BLOOM {
+        *ok = false;
+        return Ok(());
+    }
+    sift_rs_f2a_join_bloom_union_fits(filter_bytes(a, ablk)?, b, bblk, ok)
 }
 pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
     m: &SiftScopeMetaC,
@@ -353,128 +326,94 @@ pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
     }
 }
 
-pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
-    nd: &SiftScopeL1NodeC,
-    blk: *const c_char,
-    blk_len: u32,
-    first: bool,
-    mode: &mut u32,
-    cmembers: &mut *mut i64,
-    ncmembers: &mut u32,
-    cmembers_cap: &mut u32,
-    cbloom: &mut *mut c_char,
-    cbloom_len: &mut u32,
-    cbloom_members: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (ndr, mr) = (&*nd, &mut *mode);
-        let nmode = node_mem_mode(ndr);
-        let old_base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 { 0 } else { ndr.ref_off };
-        if nmode == SIFT_COAL_MEM_RANGE {
-            *mr = SIFT_COAL_MEM_RANGE;
+#[derive(Debug, Default)]
+pub(crate) enum Members {
+    #[default]
+    Empty,
+    Exact(Vec<i64>),
+    Bloom(Vec<u8>, u64),
+    Range,
+}
+impl Members {
+    pub(crate) fn summary(&self) -> (u32, &[u8], u64) {
+        match self {
+            Self::Exact(ids) => (SIFT_COAL_MEM_EXACT, &[], ids.len() as u64),
+            Self::Bloom(bits, count) => (SIFT_COAL_MEM_BLOOM, bits, *count),
+            _ => (SIFT_COAL_MEM_RANGE, &[], 0),
+        }
+    }
+    pub(crate) fn encoded(&mut self) -> (&[i64], &[u8]) {
+        match self {
+            Self::Exact(ids) => {
+                ids.sort_unstable();
+                ids.dedup();
+                (ids, &[])
+            }
+            Self::Bloom(bits, _) => (&[], bits),
+            _ => (&[], &[]),
+        }
+    }
+    pub(crate) fn fold(&mut self, nd: &SiftScopeL1NodeC, blk: &[u8]) -> Result<(), sift_host::SiftError> {
+        let mode = node_mem_mode(nd);
+        if mode == SIFT_COAL_MEM_RANGE {
+            *self = Self::Range;
             return Ok(());
         }
-        if !block_fits(old_base, blk_len, ndr.bloom_off, ndr.bloom_len) {
-            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: level-1 member filter outside block"));
+        let src = filter_bytes(nd, blk)?;
+        let count = u64::from(nd.member_count);
+        let (words, tail) = src.as_chunks::<8>();
+        if (mode == SIFT_COAL_MEM_EXACT && !tail.is_empty())
+            || (mode == SIFT_COAL_MEM_BLOOM && !src.len().is_multiple_of(32))
+        {
+            return Err(crate::err_of(SiftStatus::ErrInvariant, "scope join: invalid member filter length"));
         }
-        let src_ptr = blk.add((ndr.bloom_off - old_base) as usize);
-        if first {
-            *mr = nmode;
-            if nmode == SIFT_COAL_MEM_EXACT {
-                let nm = ndr.bloom_len / 8;
-                let cap = nm.max(SIFT_SCOPE_EXACT_MEMBERS * 2);
-                {
-                    let p = palloc((cap as usize) * size_of::<i64>(), false).cast::<i64>();
-                    sift_pg_base::guard::copy_opt(src_ptr.cast::<u8>(), p.cast::<u8>(), ndr.bloom_len as usize);
-                    *cmembers_cap = cap;
-                    *cmembers = p;
-                    *ncmembers = nm;
+        let exact = words.iter().copied().map(i64::from_ne_bytes);
+        let mut first = false;
+        match self {
+            Self::Range => return Ok(()),
+            Self::Empty if mode == SIFT_COAL_MEM_EXACT => {
+                *self = Self::Exact(exact.collect());
+                return Ok(());
+            }
+            Self::Empty => {
+                *self = Self::Bloom(src.to_vec(), count);
+                first = true;
+            }
+            Self::Exact(ids) if mode == SIFT_COAL_MEM_EXACT => {
+                ids.extend(exact);
+                return Ok(());
+            }
+            Self::Exact(ids) => {
+                let mut bits = src.to_vec();
+                for &id in ids.iter() {
+                    unsafe { sift_bloom_add(&mut bits, id) }
                 }
+                *self = Self::Bloom(bits, ids.len() as u64 + count);
+            }
+            Self::Bloom(bits, n) if mode == SIFT_COAL_MEM_EXACT => {
+                for id in exact {
+                    unsafe { sift_bloom_add(bits, id) }
+                }
+                *n += words.len() as u64;
+            }
+            Self::Bloom(bits, n) if bits.len() == src.len() => {
+                for (dst, b) in bits.iter_mut().zip(src) {
+                    *dst |= b;
+                }
+                *n += count;
+            }
+            Self::Bloom(..) => {
+                *self = Self::Range;
+                return Ok(());
+            }
+        }
+        if let Self::Bloom(bits, n) = self {
+            let pop = bloom_popcount(bits);
+            let len = bits.len() as u32;
+            if first || bloom_pop_fits(pop, len) {
+                *n = (*n).min(bloom_est_members(pop, len));
             } else {
-                {
-                    let p = palloc(ndr.bloom_len as usize, false).cast::<c_char>();
-                    sift_pg_base::guard::copy_opt(src_ptr.cast::<u8>(), p.cast::<u8>(), ndr.bloom_len as usize);
-                    let pop = bloom_popcount(p, ptr::null(), ndr.bloom_len);
-                    *cbloom_len = ndr.bloom_len;
-                    *cbloom = p;
-                    *cbloom_members = u64::from(ndr.member_count).min(bloom_est_members(pop, ndr.bloom_len));
-                }
-            }
-            return Ok(());
-        }
-        if *mr == SIFT_COAL_MEM_RANGE {
-            return Ok(());
-        }
-        if *mr == SIFT_COAL_MEM_EXACT && nmode == SIFT_COAL_MEM_EXACT {
-            let nm = ndr.bloom_len / 8;
-            let need = *ncmembers + nm;
-            if need > *cmembers_cap {
-                while *cmembers_cap < need {
-                    *cmembers_cap *= 2;
-                }
-                *cmembers = crate::cube::common::regrow_in(
-                    core::ptr::null_mut(),
-                    cmembers.cast(),
-                    (*cmembers_cap as usize) * size_of::<i64>(),
-                )
-                .cast::<i64>();
-            }
-            sift_pg_base::guard::copy_opt(
-                src_ptr.cast::<u8>(),
-                cmembers.add(*ncmembers as usize).cast::<u8>(),
-                ndr.bloom_len as usize,
-            );
-            *ncmembers = need;
-        } else if *mr == SIFT_COAL_MEM_EXACT && nmode == SIFT_COAL_MEM_BLOOM {
-            let nb = ndr.bloom_len / 32;
-            {
-                let tmp = palloc(ndr.bloom_len as usize, false).cast::<c_char>();
-                sift_pg_base::guard::copy_opt(src_ptr.cast::<u8>(), tmp.cast::<u8>(), ndr.bloom_len as usize);
-                for &member in sift_pg_base::guard::opt_slice(*cmembers, *ncmembers as usize) {
-                    sift_bloom_add(tmp, nb, member);
-                }
-                let pop = bloom_popcount(tmp, ptr::null(), ndr.bloom_len);
-                if bloom_pop_fits(pop, ndr.bloom_len) {
-                    *cbloom_len = ndr.bloom_len;
-                    *cbloom = tmp;
-                    *cbloom_members = (u64::from(*ncmembers) + u64::from(ndr.member_count))
-                        .min(bloom_est_members(pop, ndr.bloom_len));
-                    *mr = SIFT_COAL_MEM_BLOOM;
-                } else {
-                    pfree(tmp);
-                    *mr = SIFT_COAL_MEM_RANGE;
-                }
-            }
-        } else if *mr == SIFT_COAL_MEM_BLOOM && nmode == SIFT_COAL_MEM_BLOOM {
-            {
-                let cbl = *cbloom_len;
-                let pop = if ndr.bloom_len == cbl { bloom_popcount(*cbloom, src_ptr, cbl) } else { u64::MAX };
-                if ndr.bloom_len == cbl && bloom_pop_fits(pop, cbl) {
-                    let dst_b = sift_pg_base::guard::opt_slice_mut((&*cbloom).cast::<u8>(), cbl as usize);
-                    let src_b = sift_pg_base::guard::opt_slice(src_ptr.cast::<u8>(), cbl as usize);
-                    for (db, &sb) in dst_b.iter_mut().zip(src_b.iter()) {
-                        *db |= sb;
-                    }
-                    *cbloom_members = (*cbloom_members + u64::from(ndr.member_count)).min(bloom_est_members(pop, cbl));
-                } else {
-                    *mr = SIFT_COAL_MEM_RANGE;
-                }
-            }
-        } else if *mr == SIFT_COAL_MEM_BLOOM && nmode == SIFT_COAL_MEM_EXACT {
-            let nm = ndr.bloom_len / 8;
-            {
-                let cbl = *cbloom_len;
-                let nb = cbl / 32;
-                for j in 0..(nm as usize) {
-                    let v = ptr::read_unaligned(src_ptr.add(j * 8).cast::<i64>());
-                    sift_bloom_add(*cbloom, nb, v);
-                }
-                let pop = bloom_popcount(*cbloom, ptr::null(), cbl);
-                if bloom_pop_fits(pop, cbl) {
-                    *cbloom_members = (*cbloom_members + u64::from(nm)).min(bloom_est_members(pop, cbl));
-                } else {
-                    *mr = SIFT_COAL_MEM_RANGE;
-                }
+                *self = Self::Range;
             }
         }
         Ok(())

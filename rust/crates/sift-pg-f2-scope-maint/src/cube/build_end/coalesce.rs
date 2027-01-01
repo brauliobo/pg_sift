@@ -2,7 +2,7 @@ use super::*;
 use crate::cube::abi::Section;
 use crate::cube::common::pg_bytes;
 use crate::cube::out::ScopeOut;
-use sift_pg_base::guard::opt_slice_mut;
+
 use sift_pg_base::pg::PgBytes;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::record_bytes;
@@ -23,11 +23,8 @@ unsafe fn coalesce_end_run<'a>(
         let raw_n = ev_n + u32::from(final_node.is_some());
         let first_nd = raw_node_val(ev_nodes, ev_n, final_node, start)?;
         let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
-        let (mut nrefs, mut j, mut mode) = (0u32, start, SIFT_COAL_MEM_RANGE);
-        let mut cmembers: *mut i64 = ptr::null_mut();
-        let (mut ncmembers, mut cmembers_cap) = (0u32, 0u32);
-        let mut bloom: *mut c_char = ptr::null_mut();
-        let (mut bloom_len, mut bloom_members, mut mcount_sum) = (0u32, 0u64, 0u64);
+        let (mut nrefs, mut j, mut mcount_sum) = (0u32, start, 0u64);
+        let mut filter = Members::default();
         let mut c_all = SiftScopeCubeAccC::default();
         let mut c_months = SiftScopeMonthTableC::default();
         let mut c_days = SiftScopeDayTableC::default();
@@ -70,19 +67,7 @@ unsafe fn coalesce_end_run<'a>(
             d_ref.member_lo = d_ref.member_lo.min(nd.member_lo);
             d_ref.member_hi = d_ref.member_hi.max(nd.member_hi);
             mcount_sum += u64::from(nd.member_count);
-            status = sift_rs_f2a_join_coal_fold_members(
-                nd,
-                members.as_ptr().cast(),
-                member_end,
-                j == start,
-                &mut mode,
-                &mut cmembers,
-                &mut ncmembers,
-                &mut cmembers_cap,
-                &mut bloom,
-                &mut bloom_len,
-                &mut bloom_members,
-            );
+            status = filter.fold(nd, &members);
             drop(members);
             if !status.is_ok() {
                 break;
@@ -134,11 +119,7 @@ unsafe fn coalesce_end_run<'a>(
                 d,
                 &refs,
                 nrefs,
-                mode,
-                cmembers,
-                ncmembers,
-                bloom,
-                bloom_len,
+                &mut filter,
                 &c_all,
                 &mut c_months,
                 &mut c_days,
@@ -151,12 +132,6 @@ unsafe fn coalesce_end_run<'a>(
             Ok(blk)
         });
         {
-            if !cmembers.is_null() {
-                pfree(cmembers);
-            }
-            if !bloom.is_null() {
-                pfree(bloom);
-            }
             sbld_excl_free(&mut c_excl);
             sift_scube_free(&mut c_all);
             sift_smonth_free(&mut c_months);
@@ -170,11 +145,7 @@ pub(crate) unsafe fn encode_coalesced_l1(
     d: &mut SiftScopeL1NodeC,
     refs: &[SiftScopeGranRefC],
     nrefs: u32,
-    mode: u32,
-    cmembers: *mut i64,
-    mut ncmembers: u32,
-    bloom: *const c_char,
-    bloom_len: u32,
+    filter: &mut Members,
     c_all: &SiftScopeCubeAccC,
     c_months: &mut SiftScopeMonthTableC,
     c_days: &mut SiftScopeDayTableC,
@@ -183,21 +154,13 @@ pub(crate) unsafe fn encode_coalesced_l1(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_smonth_sort(c_months);
-        if mode == SIFT_COAL_MEM_EXACT && !cmembers.is_null() && ncmembers > 1 {
-            ncmembers = sift_abi::sorted::sort_dedup(opt_slice_mut(cmembers, ncmembers as usize)) as u32;
-        }
-        let (m_ptr, m_n) =
-            if mode == SIFT_COAL_MEM_EXACT { (cmembers.cast_const(), ncmembers) } else { (ptr::null(), 0) };
-        let (b_ptr, b_len) = if mode == SIFT_COAL_MEM_BLOOM { (bloom, bloom_len) } else { (ptr::null(), 0) };
+        let (ids, bits) = filter.encoded();
         sift_rs_f2a_l1_encode_full_ex(
             blk,
-            &mut *d,
-            refs.as_ptr(),
-            nrefs,
-            m_ptr,
-            m_n,
-            b_ptr,
-            b_len,
+            d,
+            &refs[..nrefs as usize],
+            ids,
+            bits,
             c_all,
             c_months,
             c_days,

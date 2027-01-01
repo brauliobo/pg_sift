@@ -21,11 +21,8 @@ unsafe fn coalesce_run(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
-        let (mut nrefs, mut mode) = (0u32, SIFT_COAL_MEM_RANGE);
-        let mut cmembers: *mut i64 = ptr::null_mut();
-        let (mut ncmembers, mut cmembers_cap) = (0u32, 0u32);
-        let mut cbloom: *mut c_char = ptr::null_mut();
-        let (mut cbloom_len, mut cbloom_members, mut sum_members) = (0u32, 0u64, 0u64);
+        let (mut nrefs, mut sum_members) = (0u32, 0u64);
+        let mut filter = Members::default();
         let l1_meas = (spec_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
         let l1_sh = if l1_meas { meas_only_shape(spec_shape) } else { spec_shape };
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -55,19 +52,7 @@ unsafe fn coalesce_run(
                 out.node.member_hi = nd.member_hi;
             }
             sum_members += u64::from(nd.member_count);
-            status = sift_rs_f2a_join_coal_fold_members(
-                nd,
-                cur.blk,
-                cur.blk_len,
-                k == start,
-                &mut mode,
-                &mut cmembers,
-                &mut ncmembers,
-                &mut cmembers_cap,
-                &mut cbloom,
-                &mut cbloom_len,
-                &mut cbloom_members,
-            );
+            status = filter.fold(nd, cur.block_bytes());
             if !status.is_ok() {
                 break;
             }
@@ -97,7 +82,8 @@ unsafe fn coalesce_run(
                 continue;
             }
             if k + 1 < ns.len() && ns[k].part_id == ns[k + 1].part_id {
-                let amem = if mode == SIFT_COAL_MEM_EXACT { u64::from(ncmembers) } else { cbloom_members };
+                let (mode, cbloom, amem) = filter.summary();
+                let cbloom_len = cbloom.len() as u32;
                 let meta_ok = sift_join_coalescible_state(mode, nrefs, cbloom_len, amem, &ns[k + 1].nd);
                 let bloom_chk = !meta_ok && sift_join_bloom_pair_candidate(mode, nrefs, cbloom_len, &ns[k + 1].nd);
                 if meta_ok || bloom_chk {
@@ -108,14 +94,8 @@ unsafe fn coalesce_run(
                     let mut fits = refs[(nrefs - 1) as usize].global_granule_idx < next.refs[0].global_granule_idx;
                     if fits && !meta_ok {
                         let mut bfits = false;
-                        status = sift_rs_f2a_join_bloom_union_fits(
-                            cbloom,
-                            cbloom_len,
-                            &ns[k + 1].nd,
-                            next.blk,
-                            next.blk_len,
-                            &mut bfits,
-                        );
+                        status =
+                            sift_rs_f2a_join_bloom_union_fits(cbloom, &ns[k + 1].nd, next.block_bytes(), &mut bfits);
                         if !status.is_ok() {
                             break;
                         }
@@ -142,11 +122,7 @@ unsafe fn coalesce_run(
                     &mut out.node,
                     &refs,
                     nrefs,
-                    mode,
-                    cmembers,
-                    ncmembers,
-                    cbloom,
-                    cbloom_len,
+                    &mut filter,
                     &c_all,
                     &mut c_months,
                     &mut c_days,
@@ -159,9 +135,6 @@ unsafe fn coalesce_run(
             });
         }
         {
-            pfree(cmembers);
-            pfree(cbloom);
-
             sift_scube_free(&mut c_all);
             sift_smonth_free(&mut c_months);
             sift_sday_free(&mut c_days);
@@ -350,11 +323,9 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     let mut bfit = false;
                     status = sift_rs_f2a_join_bloom_nodes_fit(
                         &ns[i].nd,
-                        cur.blk,
-                        cur.blk_len,
+                        cur.block_bytes(),
                         &ns[i + 1].nd,
-                        next.blk,
-                        next.blk_len,
+                        next.block_bytes(),
                         &mut bfit,
                     );
                     if !status.is_ok() {
@@ -398,7 +369,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 if status.is_ok() && src_needs_ref_rewrite(s, &ns[i].nd, remap.is_some()) {
                     status = ensure_refs(&mut cur, &ns[i], s, remap);
                     if status.is_ok() {
-                        status = rewrite_node_refs_buf(nr, cur.blk, cur.blk_len, &cur.refs);
+                        status = rewrite_node_refs_buf(nr, cur.block_bytes(), &cur.refs);
                     }
                 }
                 if status.is_ok() && !l1_meas {

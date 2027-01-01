@@ -21,7 +21,7 @@ use crate::f2::cube::build_run::{
     sift_rs_f2a_sbld_runs_end,
 };
 use crate::f2::cube::build_time::{sift_rs_f2a_sbld_time_cut, sift_rs_f2a_sbld_time_emit, sift_scope_build_abort};
-use crate::f2::cube::common::{SIFT_COAL_MEM_BLOOM, SIFT_COAL_MEM_EXACT, SIFT_COAL_MEM_RANGE};
+
 use crate::f2::cube::cube::{
     scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
     sift_scube_free, sift_scube_sort, sift_smonth_free, sift_smonth_sort,
@@ -44,7 +44,7 @@ use crate::f2::cube::evict::{
 };
 use crate::f2::cube::extrema::{mm_and, mm_any, mm_low_bits};
 use crate::f2::cube::heap::sift_topk_release;
-use crate::f2::cube::join_coal::{sift_rs_f2a_join_coal_fold_members, sift_rs_f2a_l1_encode_full_ex};
+use crate::f2::cube::join_coal::{Members, sift_rs_f2a_l1_encode_full_ex};
 use crate::f2::cube::mpost::{sift_rs_f2a_mpost_close, sift_rs_f2a_mpost_finish_source};
 use crate::f2::cube::part_contrib::{
     sift_rs_f2a_pcw_close, sift_rs_f2a_pcw_finish, sift_rs_f2a_sbld_pcontrib_fold_key,
@@ -58,7 +58,7 @@ use crate::f2::cube::topk::{sift_mmap_free, sift_rings_excl_masks, sift_rs_f2a_m
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::cmp::Ordering;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;

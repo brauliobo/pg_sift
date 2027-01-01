@@ -140,16 +140,13 @@ pub unsafe fn sift_rs_f2a_scope_key_refs(
 pub fn sift_bloom_blocks(members: u32) -> u32 {
     ((members.wrapping_mul(10).wrapping_add(255)) / 256).max(1)
 }
-pub unsafe fn sift_bloom_add(bits: *mut c_char, nblocks: u32, member: i64) {
-    unsafe {
-        let h = sift_f2a_member_hash(member);
-        let blk_off = ((h >> 32) % u64::from(nblocks)) * 32;
-        let blk = bits.add(blk_off as usize).cast::<u32>();
-        for (i, &salt) in BLOOM_SALT.iter().enumerate() {
-            let bit = 1u32 << (((h as u32).wrapping_mul(salt)) >> 27);
-            let cur = ptr::read_unaligned(blk.add(i));
-            ptr::write_unaligned(blk.add(i), cur | bit);
-        }
+pub unsafe fn sift_bloom_add(bits: &mut [u8], member: i64) {
+    let h = unsafe { sift_f2a_member_hash(member) };
+    let blocks = bits.as_chunks_mut::<32>().0;
+    let block = &mut blocks[((h >> 32) % blocks.len() as u64) as usize];
+    for (word, salt) in block.as_chunks_mut::<4>().0.iter_mut().zip(BLOOM_SALT) {
+        let bit = 1u32 << ((h as u32).wrapping_mul(salt) >> 27);
+        *word = (u32::from_ne_bytes(*word) | bit).to_ne_bytes();
     }
 }
 fn bloom_block_has(block: &[u8; 32], h: u64) -> bool {

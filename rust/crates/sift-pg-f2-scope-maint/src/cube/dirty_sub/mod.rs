@@ -34,7 +34,7 @@ use crate::f2::cube::repair_plan::{
 use crate::f2::cube::route::sift_rs_f2a_scope_ent_route;
 use crate::f2::cube::row_delta::sift_scope_keep_l2;
 use crate::f2::cube::{palloc, pfree};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;

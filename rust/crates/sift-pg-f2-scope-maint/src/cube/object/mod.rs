@@ -39,7 +39,7 @@ use crate::f2::cube::route::sift_rs_f2a_ent_route_check;
 use crate::f2::cube::wire::{WireCursor, wire_unzig};
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;

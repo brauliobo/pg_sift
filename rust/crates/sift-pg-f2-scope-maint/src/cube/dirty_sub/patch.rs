@@ -300,18 +300,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
                 recompute_time_bounds(&mut nex.all, &nex.days, &nex.months);
             }
         }
-        let mut members: *const i64 = ptr::null();
-        let mut nmembers = 0u32;
-        let mut raw_bloom: *const c_char = ptr::null();
-        let mut raw_bloom_len = 0u32;
+        let mut members = Vec::new();
+        let mut raw_bloom: &[u8] = &[];
         if ndr.bloom_len > 0 {
-            let bptr = blk[(ndr.bloom_off - old_base) as usize..].as_ptr();
-            if (ndr.flags & SIFT_L1_HAS_BLOOM) != 0 {
-                raw_bloom = bptr.cast();
-                raw_bloom_len = ndr.bloom_len;
+            let bytes = crate::cube::join_coal::filter_bytes(ndr, &blk)?;
+            if ndr.flags & SIFT_L1_HAS_BLOOM != 0 {
+                raw_bloom = bytes;
             } else {
-                members = bptr.cast::<i64>();
-                nmembers = ndr.bloom_len / 8;
+                members.extend(bytes.as_chunks::<8>().0.iter().copied().map(i64::from_ne_bytes));
             }
         }
         let mut d = SiftScopeL1NodeC {
@@ -325,19 +321,16 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
         sift_f2a_l1_encode_full_ex(
             &mut new_blk,
             &mut d,
-            clean_refs.as_ptr(),
-            nclean as u32,
-            members,
-            nmembers,
+            &clean_refs[..nclean as usize],
+            &members,
             raw_bloom,
-            raw_bloom_len,
             &g.all,
             &g.months,
             &mut g.days,
             excl.map(|ex| (&ex.all, &mut ex.months, &mut ex.days)),
             crate::cube::build_end::ext_top2_key_min(g.all.row_count),
         )?;
-        if members.is_null() {
+        if members.is_empty() {
             d.member_count = ndr.member_count;
         }
         out.node = d;
