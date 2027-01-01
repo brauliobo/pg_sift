@@ -19,7 +19,9 @@ use sift_pg_base::abi::agg_types::{
     CSiftAggSpec, CSiftGpuDictQual, CSiftStoreSchemaFull, CSiftVexprProg, CSiftVkTopk, SIFT_GPU_ZONE_TESTS,
     SIFT_VEXPR_MAX_MASKS,
 };
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::{McxtOps, McxtRef};
+use std::borrow::Cow;
 /// Full C-ABI mirror of `SiftGpuQuery` (`src/agg/ext.h`, size 736).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -148,43 +150,31 @@ const _: () = assert!(core::mem::size_of::<CSiftVkGranule>() == 144);
 const _: () = assert!(core::mem::size_of::<CSiftGpuDictView>() == 24);
 const _: () = assert!(core::mem::size_of::<CSiftGpuPlan>() == 480);
 #[derive(Debug)]
-pub struct PlanPart {
-    pub pin: *mut c_void,
-    pub pin_slot: *mut c_void,
-    pub part: *const c_void,
-    pub gdir: *const CGranuleDesc,
-    pub part_id: u32,
-    pub part_gen: u64,
-    pub g0: u32,
-    pub ng: u32,
-    pub nsel: u32,
-    pub part_ncols: u16,
-    pub has_col_map: bool,
-    pub phys: [u32; SIFT_VK_MAXCOLS],
-    pub zone: [*mut CZone; SIFT_VK_MAXCOLS],
-    pub dict: [CSiftGpuDictView; SIFT_VK_MAXCOLS],
-    pub pend: *mut *mut u64,
-    pub spans: Vec<[u32; 2]>,
+pub(super) struct PlanPart {
+    pub(super) admitted: CR3AdmittedPart,
+    pub(super) g0: u32,
+    pub(super) nsel: u32,
+    spans: Vec<[u32; 2]>,
 }
 #[derive(Debug)]
 pub struct GpuPlanPriv {
-    pub rel: *mut HostRel,
-    pub loc: CRelFileLocator,
-    pub ncols: usize,
-    pub leaf: [c_int; SIFT_VK_MAXCOLS],
-    pub kinds: [c_int; SIFT_VK_MAXCOLS],
-    pub parts: Vec<PlanPart>,
-    pub part_of: Vec<u32>,
-    pub local: Vec<u32>,
+    pub(super) rel: *mut HostRel,
+    pub(super) loc: CRelFileLocator,
+    pub(super) ncols: usize,
+    pub(super) leaf: [c_int; SIFT_VK_MAXCOLS],
+    pub(super) kinds: [c_int; SIFT_VK_MAXCOLS],
+    pub(super) parts: Vec<PlanPart>,
+    pub(super) part_of: Vec<u32>,
+    pub(super) local: Vec<u32>,
     pub view: *const sift_abi::handles::SiftPlanSnapshot,
-    pub manifest: u64,
-    pub col_mask: [u64; 4],
-    pub sig: u64,
-    pub plan_cx: *mut HostMemCtx,
-    pub load_cx: *mut HostMemCtx,
-    pub loaded_lo: u32,
-    pub loaded_hi: u32,
-    pub released: bool,
+    pub(super) manifest: u64,
+    pub(super) col_mask: [u64; 4],
+    pub(super) sig: u64,
+    pub(super) plan_cx: *mut HostMemCtx,
+    pub(super) load_cx: *mut HostMemCtx,
+    pub(super) loaded_lo: u32,
+    pub(super) loaded_hi: u32,
+    pub(super) released: bool,
 }
 #[inline]
 pub fn pg_hash_combine64(a: u64, b: u64) -> u64 {
@@ -251,47 +241,37 @@ fn in_spans(spans: &[[u32; 2]], gl: u32) -> bool {
     let idx = spans.partition_point(|s| s[1] <= gl);
     idx < spans.len() && gl >= spans[idx][0]
 }
-fn zone_rules_out(qv: &CR3GpuQueryView, in_sorted: &[Option<Vec<i64>>], pp: &PlanPart, gl: usize) -> bool {
-    unsafe {
-        for i in 0..qv.nzone.max(0) as usize {
-            let t = &qv.zone[i];
-            let z = &*pp.zone[t.col as usize].add(gl);
-            if (z.flags & SIFT_ZONE_NONE) != 0 {
-                return true;
-            }
-            let ruled_out = match t.op {
-                SCMP_EQ => t.val < z.min || t.val > z.max,
-                SCMP_LT => z.min >= t.val,
-                SCMP_LE => z.min > t.val,
-                SCMP_GT => z.max <= t.val,
-                SCMP_GE => z.max < t.val,
-                _ => false,
-            };
-            if ruled_out {
-                return true;
-            }
+fn zone_rules_out(
+    comparisons: &[CSiftGpuZoneCmp],
+    sets: &[(usize, Cow<'_, [i64]>)],
+    zones: &[&[CZone]],
+    gl: usize,
+) -> bool {
+    for t in comparisons {
+        let z = &zones[t.col as usize][gl];
+        if (z.flags & SIFT_ZONE_NONE) != 0 {
+            return true;
         }
-        for (i, sorted_opt) in in_sorted.iter().enumerate().take(qv.nin.max(0) as usize) {
-            let inv = &*qv.in_arr.add(i);
-            if inv.negate {
-                continue;
-            }
-            let z = &*pp.zone[inv.col as usize].add(gl);
-            if (z.flags & SIFT_ZONE_NONE) != 0 {
-                return true;
-            }
-            let any = if let Some(sorted) = sorted_opt {
-                set_meets_i64(sorted, z.min, z.max)
-            } else {
-                let vals = sift_pg_base::guard::opt_slice(inv.vals, inv.n as usize);
-                vals.iter().any(|&v| v >= z.min && v <= z.max)
-            };
-            if !any {
-                return true;
-            }
+        let ruled_out = match t.op {
+            SCMP_EQ => t.val < z.min || t.val > z.max,
+            SCMP_LT => z.min >= t.val,
+            SCMP_LE => z.min > t.val,
+            SCMP_GT => z.max <= t.val,
+            SCMP_GE => z.max < t.val,
+            _ => false,
+        };
+        if ruled_out {
+            return true;
         }
-        false
     }
+    sets.iter().any(|(col, values)| {
+        let z = &zones[*col][gl];
+        (z.flags & SIFT_ZONE_NONE) != 0
+            || !match values {
+                Cow::Owned(sorted) => set_meets_i64(sorted, z.min, z.max),
+                Cow::Borrowed(vals) => vals.iter().any(|&v| v >= z.min && v <= z.max),
+            }
+    })
 }
 use crate::f2::gpu_plan_ops::sift_r3_gpu_dv_mask;
 pub use crate::host::f2_part::sift_r3_gpu_load_granule_view;
@@ -303,14 +283,14 @@ use crate::{
     host::f2_store::sift_r3_gpu_plan_part_end, host::f2_store::sift_r3_gpu_plan_walk_end,
     host::f2_store::sift_r3_gpu_query_view, host::f2_store::sift_r3_gpu_release_pin,
 };
-pub fn release_pins(pv: &mut GpuPlanPriv) {
+pub(super) fn release_pins(pv: &mut GpuPlanPriv) {
     if pv.released {
         return;
     }
     pv.released = true;
     for pp in &pv.parts {
-        if !pp.pin_slot.is_null() {
-            unsafe { sift_r3_gpu_release_pin(pp.pin_slot) };
+        if !pp.admitted.pin_slot.is_null() {
+            unsafe { sift_r3_gpu_release_pin(pp.admitted.pin_slot) };
         }
     }
 }
@@ -323,11 +303,11 @@ fn fold_signature(pv: &mut GpuPlanPriv) {
     }
     for pp in &pv.parts {
         sig = pg_hash_combine64(
-            pg_hash_combine64(pg_hash_combine64(sig, u64::from(pp.part_id)), pp.part_gen),
-            u64::from(pp.ng),
+            pg_hash_combine64(pg_hash_combine64(sig, u64::from(pp.admitted.part_id)), pp.admitted.part_gen),
+            u64::from(pp.admitted.ng),
         );
         for c in 0..pv.ncols {
-            sig = pg_hash_combine64(sig, u64::from(pp.phys[c]));
+            sig = pg_hash_combine64(sig, u64::from(pp.admitted.phys[c]));
         }
         for k in 0..pp.nsel {
             sig = pg_hash_combine64(sig, u64::from(pv.local[(pp.g0 + k) as usize]));
@@ -400,15 +380,14 @@ pub(super) unsafe fn sift_rs_gpu_f2_plan<'cx>(
         for c in 0..ncols {
             p.zrange[c] = true;
         }
-        let mut in_sorted: Vec<Option<Vec<i64>>> = Vec::with_capacity(qv.nin.max(0) as usize);
-        for inv in sift_pg_base::guard::opt_slice(qv.in_arr, qv.nin.max(0) as usize) {
+        let comparisons = &qv.zone[..qv.nzone.max(0) as usize];
+        let mut sets = Vec::new();
+        for inv in opt_slice(qv.in_arr, qv.nin.max(0) as usize).iter().filter(|inv| !inv.negate) {
+            let mut values = Cow::Borrowed(opt_slice(inv.vals, inv.n as usize));
             if inv.n >= ZONE_IN_SORT_MIN {
-                let mut v = sift_pg_base::guard::opt_slice(inv.vals, inv.n as usize).to_vec();
-                v.sort_unstable();
-                in_sorted.push(Some(v));
-            } else {
-                in_sorted.push(None);
+                values.to_mut().sort_unstable();
             }
+            sets.push((inv.col as usize, values));
         }
         let (mut kp, mut kp_possible, mut kp_has_in) = (ptr::null_mut(), false, false);
         let mut kp_nkey = 0;
@@ -512,24 +491,7 @@ pub(super) unsafe fn sift_rs_gpu_f2_plan<'cx>(
                                         continue;
                                     }
                                 }
-                                pv.parts.push(PlanPart {
-                                    pin: adm.pin,
-                                    pin_slot: adm.pin_slot,
-                                    part: adm.part,
-                                    gdir: adm.gdir,
-                                    part_id: adm.part_id,
-                                    part_gen: adm.part_gen,
-                                    g0: 0,
-                                    ng: adm.ng,
-                                    nsel: 0,
-                                    part_ncols: adm.part_ncols,
-                                    has_col_map: adm.has_col_map,
-                                    phys: adm.phys,
-                                    zone: adm.zone,
-                                    dict: adm.dict,
-                                    pend: adm.pend,
-                                    spans: Vec::new(),
-                                });
+                                pv.parts.push(PlanPart { admitted: adm, g0: 0, nsel: 0, spans: Vec::new() });
                             }
                             Ok(())
                         })();
@@ -543,45 +505,46 @@ pub(super) unsafe fn sift_rs_gpu_f2_plan<'cx>(
                 p.ndevice = pv.parts.len() as u32;
             }
         }
-        let total_ng: usize = pv.parts.iter().map(|pp| pp.ng as usize).sum();
+        let total_ng: usize = pv.parts.iter().map(|pp| pp.admitted.ng as usize).sum();
         let alloc_ng = total_ng.max(1);
         let storage = McxtRef::from_raw(plan_cx);
         let granules = storage.alloc_zeroed_slice::<CSiftVkGranule>(alloc_ng)?;
         let chunks = storage.alloc_zeroed_slice::<CSiftVkChunk>(alloc_ng * ncols.max(1))?;
         let estimates = storage.alloc_zeroed_slice::<u32>(alloc_ng)?;
-        p.gran = granules.as_mut_ptr();
-        p.chunk = chunks.as_mut_ptr();
-        p.est_chunk = estimates.as_mut_ptr();
         pv.part_of = vec![0u32; alloc_ng];
         pv.local = vec![0u32; alloc_ng];
         let mut seen = [false; SIFT_VK_MAXCOLS];
         for pi in 0..pv.parts.len() {
             pv.parts[pi].g0 = p.ngran;
-            let ng = pv.parts[pi].ng;
+            let part = &mut pv.parts[pi];
+            let admitted = &part.admitted;
+            let ng = admitted.ng;
+            let directory = opt_slice(admitted.gdir, ng as usize);
+            let zones = admitted.zone.map(|z| opt_slice(z, ng as usize));
+            let pending = opt_slice(admitted.pend, ng as usize);
             if !kp_possible {
-                pv.parts[pi].spans.clear();
-            } else if kp_nkey == 0 || pv.parts[pi].has_col_map {
+                part.spans.clear();
+            } else if kp_nkey == 0 || admitted.has_col_map {
                 if ng > 0 {
-                    pv.parts[pi].spans.push([0, ng]);
+                    part.spans.push([0, ng]);
                 }
             } else {
                 let mut sp_ptr: *mut [u32; 2] = ptr::null_mut();
                 let nsp = sift_pg_base::guard::host_out(0, |output, eb| {
-                    sift_r3_gpu_part_spans(q, pv.parts[pi].part.cast(), kp, plan_cx, &mut sp_ptr, output, eb)
+                    sift_r3_gpu_part_spans(q, admitted.part.cast(), kp, plan_cx, &mut sp_ptr, output, eb)
                 })?;
                 if nsp > 0 && !sp_ptr.is_null() {
-                    pv.parts[pi].spans = sift_pg_base::guard::opt_slice(sp_ptr, nsp.max(0) as usize).to_vec();
+                    part.spans = sift_pg_base::guard::opt_slice(sp_ptr, nsp.max(0) as usize).to_vec();
                 }
             }
             for gl in 0..ng {
-                if !in_spans(&pv.parts[pi].spans, gl) || zone_rules_out(&qv, &in_sorted, &pv.parts[pi], gl as usize) {
+                if !in_spans(&part.spans, gl) || zone_rules_out(comparisons, &sets, &zones, gl as usize) {
                     continue;
                 }
                 let gi = p.ngran as usize;
-                let gd = &*pv.parts[pi].gdir.add(gl as usize);
-                let pend_ptr =
-                    if pv.parts[pi].pend.is_null() { ptr::null() } else { *pv.parts[pi].pend.add(gl as usize) };
-                let mask = sift_r3_gpu_dv_mask(&*qv.rel, &*pv.parts[pi].pin.cast(), gl, qv.snap.as_ref())?;
+                let gd = &directory[gl as usize];
+                let pend_ptr = pending.get(gl as usize).copied().unwrap_or(ptr::null_mut());
+                let mask = sift_r3_gpu_dv_mask(&*qv.rel, &*admitted.pin.cast(), gl, qv.snap.as_ref())?;
                 let mut ndead = 0u32;
                 let mut dead_ptr: *const u32 = ptr::null();
                 if mask.is_some() || !pend_ptr.is_null() {
@@ -608,35 +571,36 @@ pub(super) unsafe fn sift_rs_gpu_f2_plan<'cx>(
                 let live = u64::from(gd.nrows) - u64::from(ndead);
                 p.rows += live;
                 p.scan_rows += live;
-                p.enc_bytes += u64::from(gd.data_len) * (ncols as u64) / u64::from(pv.parts[pi].part_ncols.max(1));
+                p.enc_bytes += u64::from(gd.data_len) * (ncols as u64) / u64::from(admitted.part_ncols.max(1));
                 let mut est = 0u32;
                 for c in 0..ncols {
-                    let z = &*pv.parts[pi].zone[c].add(gl as usize);
+                    let z = &zones[c][gl as usize];
                     let chunk = &mut chunks[gi * ncols + c];
-                    g.col[c] = ptr::from_ref(chunk);
-                    chunk.key = sift_gpu_chunk_key(
-                        &qv.loc,
-                        pv.parts[pi].part_id,
-                        pv.parts[pi].part_gen,
-                        pv.parts[pi].phys[c],
-                        gl,
-                    );
+                    chunk.key = sift_gpu_chunk_key(&qv.loc, admitted.part_id, admitted.part_gen, admitted.phys[c], gl);
                     est = est.wrapping_add(width_of(z, qv.kinds[c]) * u32::from(gd.nrows) + u32::from(gd.nrows) / 8);
                     fold_zone(p, c, z, u32::from(gd.nrows), qv.kinds[c], &mut seen);
                 }
                 estimates[gi] = est;
             }
-            pv.parts[pi].nsel = p.ngran - pv.parts[pi].g0;
+            part.nsel = p.ngran - part.g0;
         }
         for c in 0..ncols {
             if !dict_leaf_ok(qv.kinds[c], qv.hints[c]) {
                 continue;
             }
-            let n = pv.parts.iter().map(|pp| pp.dict[c].n).max().unwrap_or(0);
+            let n = pv.parts.iter().map(|pp| pp.admitted.dict[c].n).max().unwrap_or(0);
             p.zmin[c] = 0;
             p.zmax[c] = i64::from(n) - 1;
             p.zrange[c] = n > 0;
         }
+        p.chunk = chunks.as_mut_ptr();
+        for (gi, g) in granules[..p.ngran as usize].iter_mut().enumerate() {
+            for c in 0..ncols {
+                g.col[c] = p.chunk.add(gi * ncols + c);
+            }
+        }
+        p.gran = granules.as_mut_ptr();
+        p.est_chunk = estimates.as_mut_ptr();
         fold_signature(pv);
         pv.loaded_lo = p.ngran;
         Ok(p)
@@ -652,4 +616,20 @@ fn gpu_refusal_is_terminated_and_replaces_the_previous_reason() {
     copy_why(&mut dst, b"cpu");
     assert_eq!(&dst[..3], b"cpu");
     assert!(dst[3..].iter().all(|&b| b == 0));
+}
+
+#[test]
+fn zone_filters_include_endpoints_and_reject_empty_granules() {
+    let zones =
+        [CZone { min: 3, max: 7, nnull: 0, flags: 0 }, CZone { min: 3, max: 7, nnull: 2, flags: SIFT_ZONE_NONE }];
+    let columns = [&zones[..]];
+    for values in [Cow::Borrowed(&[9, 3][..]), Cow::Owned(vec![1, 7])] {
+        let sets = [(0, values)];
+        assert!(!zone_rules_out(&[], &sets, &columns, 0));
+        assert!(zone_rules_out(&[], &sets, &columns, 1));
+    }
+    assert!(zone_rules_out(&[], &[(0, Cow::Borrowed(&[2, 8]))], &columns, 0));
+    let cmp = CSiftGpuZoneCmp { col: 0, op: SCMP_GT, val: 7 };
+    assert!(zone_rules_out(&[cmp], &[], &columns, 0));
+    assert!(!zone_rules_out(&[CSiftGpuZoneCmp { op: SCMP_GE, ..cmp }], &[], &columns, 0));
 }

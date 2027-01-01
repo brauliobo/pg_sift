@@ -56,8 +56,8 @@ pub unsafe extern "C" fn sift_gpu_f2_locate(
         let pv = plan_private(&*p);
         let idx = i as usize;
         let pp = &pv.parts[pv.part_of[idx] as usize];
-        *part_id = pp.part_id;
-        *part_gen = pp.part_gen;
+        *part_id = pp.admitted.part_id;
+        *part_gen = pp.admitted.part_gen;
         *granule = pv.local[idx];
     }
 }
@@ -72,7 +72,7 @@ pub unsafe extern "C" fn sift_gpu_f2_part(p: *const CSiftGpuPlan, i: u32, g0: *m
 pub unsafe extern "C" fn sift_gpu_f2_dict(p: *const CSiftGpuPlan, i: u32, slot: c_int) -> CSiftGpuDictView {
     unsafe {
         let pv = plan_private(&*p);
-        pv.parts[i as usize].dict[slot as usize]
+        pv.parts[i as usize].admitted.dict[slot as usize]
     }
 }
 pub(super) unsafe fn sift_r3_gpu_dv_mask(
@@ -172,7 +172,7 @@ unsafe fn load_granules(
                     ch.key = key;
                     let is_res = resident.get(start + c).is_some_and(|&r| r != 0);
                     if !is_res {
-                        chunks[n] = (pp.phys[c] as c_int) + 1;
+                        chunks[n] = (pp.admitted.phys[c] as c_int) + 1;
                         col[n] = c;
                         n += 1;
                     }
@@ -184,7 +184,7 @@ unsafe fn load_granules(
                     let mut nrows_ok = false;
                     sift_r3_gpu_load_granule_view(
                         pv.rel,
-                        pp.part.cast(),
+                        pp.admitted.part.cast(),
                         gl,
                         expected_nrows,
                         chunks.as_ptr(),
@@ -198,9 +198,11 @@ unsafe fn load_granules(
                         break;
                     }
                     for &c in col.iter().take(n) {
-                        let zone = &*pp.zone[c].add(gl as usize);
+                        let zone = &*pp.admitted.zone[c].add(gl as usize);
                         let chunk = &mut row[c];
-                        if let Err(why) = sift_gpu_chunk_fill(&v, pp.phys[c] as c_int, pv.kinds[c], zone, chunk) {
+                        if let Err(why) =
+                            sift_gpu_chunk_fill(&v, pp.admitted.phys[c] as c_int, pv.kinds[c], zone, chunk)
+                        {
                             reason = Some(why);
                             break;
                         }
