@@ -208,21 +208,23 @@ pub unsafe extern "C" fn sift_test_scope_fold(
     out: *mut Acc,
 ) -> bool {
     unsafe {
+        use crate::plan::group::driver::lifecycle::{group_finish_run, group_free_run, group_new_run};
+        use sift_pg_base::pg::{McxtOps, McxtRef};
         let cx = sift_pg_base::pg::externs::CurrentMemoryContext;
-        let g = match crate::plan::group::driver::lifecycle::group_new_run(spec.cast(), cx, None, 0, true) {
-            Ok(g) => g,
+        let g = match group_new_run(&*spec, McxtRef::from_raw(cx), None, 0, true) {
+            Ok(g) => &mut *g.as_ptr(),
             Err(_) => return false,
         };
-        (*g).frozen = frozen;
-        (*g).filter_cached = true;
-        sift_agg_scope_fold(w, member, g.cast(), bs, core::ptr::null(), args);
-        let cleared = !(*g).filter_cached;
-        if crate::plan::group::driver::lifecycle::group_finish_run(g).is_err() {
-            return crate::plan::group::driver::lifecycle::group_free_run(g).is_ok() && false;
+        g.frozen = frozen;
+        g.filter_cached = true;
+        sift_agg_scope_fold(w, member, core::ptr::from_mut(g).cast(), bs, core::ptr::null(), args);
+        let cleared = !g.filter_cached;
+        let finished = group_finish_run(g).is_ok();
+        if finished {
+            let naggs = (&(*spec).calls).len();
+            let plain = (*g.set_ptr(0)).plain;
+            opt_slice_mut(out, naggs).copy_from_slice(opt_slice(plain, naggs));
         }
-        let naggs = (&(*spec).calls).len();
-        let plain = (*(*g).set_ptr(0)).plain;
-        opt_slice_mut(out, naggs).copy_from_slice(opt_slice(plain, naggs));
-        crate::plan::group::driver::lifecycle::group_free_run(g).is_ok() && cleared
+        group_free_run(g).is_ok() && finished && cleared
     }
 }

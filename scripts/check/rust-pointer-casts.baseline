@@ -156,7 +156,6 @@ rust/crates/sift-pg-agg-plan/src/plan/tail/topk_hooks.rs	7
 rust/crates/sift-pg-agg-plan/src/plan/tail/topn_cost.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/tail/topn_rows.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/unnest/late.rs	1
-rust/crates/sift-pg-agg-plan/src/plan/unnest/path.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/unnest/path_filter.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/unnest/recordset.rs	2
 rust/crates/sift-pg-bm25/src/entry/cache_api.rs	2
