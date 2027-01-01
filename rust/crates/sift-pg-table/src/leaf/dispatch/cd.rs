@@ -156,8 +156,7 @@ pub fn cd_blk_new(rel: &HostRel, flags: u32) -> Result<i32, SiftError> {
 #[inline]
 pub unsafe fn cd_bump_part_append_counters(rel: &HostRel, part_id: u32) {
     unsafe {
-        let mut loc = CRelFileLocator::default();
-        sift_f2_pg_rel_info(rel.as_ptr(), &mut loc, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+        let loc = crate::leaf::file_locator(rel);
         let c1 = sift_part_append_counter(&loc, part_id);
         let c2 = sift_part_cd_append_counter(&loc, part_id);
         if !c1.is_null() {

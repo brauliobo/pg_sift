@@ -40,7 +40,7 @@ impl RewriteBatch {
         horizon: u64,
     ) -> Result<Self, PgError> {
         let mut raw = Box::new(CSiftCompactBatch::new_zeroed());
-        raw.rel = table.raw();
+        raw.rel = table.rel.as_raw();
         raw.entry = Rc::as_ptr(&entry).cast();
         raw.spec = table.spec();
         raw.cut = table.cut()?;
@@ -73,7 +73,8 @@ impl RewriteBatch {
                     *part = *stored;
                 }
             }
-            raw.changed |= sift_part_try_seal(&*raw.rel, part_id, part.cast(), seal.as_raw().cast());
+            raw.changed |=
+                sift_part_try_seal(&*raw.rel, part_id, part.cast(), core::ptr::from_mut(seal.cache()).cast());
             raw.plan_rewrites |= (*part).level > 0 || u32::from((*part).flags) & SIFT_PART_FLAG_UNFROZEN != 0;
             sift_manifest_batch_put(raw.list.cast(), part);
             Ok::<_, SiftError>(())
@@ -87,9 +88,9 @@ impl RewriteBatch {
     }
 
     /// Writes the next `count` parts of the group as new ones and returns the bytes written.
-    fn rewrite(&mut self, group: &Spool<SiftPartDesc>, count: i32) -> Result<u64, PgError> {
+    fn rewrite(&mut self, group: &mut Spool<SiftPartDesc>, count: i32) -> Result<u64, PgError> {
         // SAFETY: the batch is open, and the group holds that many parts.
-        Ok(guard(|| unsafe { sift_f2_vac_stage_chunk(&raw mut *self.raw, group.as_raw(), count) })??)
+        Ok(guard(|| unsafe { sift_f2_vac_stage_chunk(&raw mut *self.raw, group.reader().as_ptr().cast(), count) })??)
     }
 
     fn publish(&mut self) -> Result<bool, PgError> {
@@ -185,7 +186,7 @@ impl F2VacStageHost for Stage<'_, '_> {
         }
         // SAFETY: the table is open.
         if has_column_updates(&entry)
-            || guard(|| unsafe { sift_f2s_lineage_has_consumers(table.raw()) })?
+            || guard(|| unsafe { sift_f2s_lineage_has_consumers(table.rel.as_raw()) })?
             || (entry.total_dead > 0 && table.needs_bridge()?)
         {
             return Ok(StageStart::NotPossible);

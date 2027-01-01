@@ -9,6 +9,7 @@ use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{SIFT_PARTENTRY_HAS_COL_DELTA, SNAPSHOT_ANY, SNAPSHOT_DIRTY, SNAPSHOT_MVCC};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_pg_base::pg::borrow::PgRef;
 use std::collections::{HashMap, HashSet};
 fn watch_ahead(from: &CSiftColDeltaWatch, s: &CSiftColDeltaWatch) -> bool {
     from.npages > s.npages
@@ -224,8 +225,8 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
                 && (want & s.skipped_bloom) == 0
                 && slot_settled_for(s, &info, vis)?
             {
-                let mut pm_ref = ptr::null_mut();
-                if !sift_r3_mc_map_ref_checked(s.get_map(part_gen), ngranules, &mut pm_ref) {
+                let pm_ref = s.get_map(part_gen);
+                if !sift_r3_mc_map_ref_checked(PgRef::from_raw(pm_ref.cast()), ngranules) {
                     return Ok(Some(None));
                 }
                 if let Some(sm) = st.slots.get_mut(&key) {
@@ -314,13 +315,13 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
             }
             s.clear_maps();
             if s.key.part_gen != 0 {
-                let r = sift_r3_mc_map_ref(from.map.cast());
-                s.set_map(s.key.part_gen, r, from.map_bytes);
+                sift_r3_mc_map_ref(PgRef::from_raw(from.map.cast()));
+                s.set_map(s.key.part_gen, from.map, from.map_bytes);
             } else {
                 for (&pg, &(m, mb)) in &from.part_maps {
                     if !m.is_null() {
-                        let r = sift_r3_mc_map_ref(m.cast());
-                        s.set_map(pg, r, mb);
+                        sift_r3_mc_map_ref(PgRef::from_raw(m.cast()));
+                        s.set_map(pg, m, mb);
                     }
                 }
             }
@@ -346,9 +347,10 @@ pub unsafe fn sift_rs_col_delta_mapcache_get(
         if hit_now {
             let ok = MC.with(|c| {
                 let st = c.borrow();
-                st.slots
-                    .get(&key)
-                    .is_some_and(|s| sift_r3_mc_map_ref_checked(s.get_map(part_gen), ngranules, &mut result_map))
+                st.slots.get(&key).is_some_and(|s| {
+                    result_map = s.get_map(part_gen);
+                    sift_r3_mc_map_ref_checked(PgRef::from_raw(result_map.cast()), ngranules)
+                })
             });
             if !ok {
                 *hit_out = false;

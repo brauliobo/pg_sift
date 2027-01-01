@@ -63,7 +63,6 @@ pub struct CSiftColDeltaPageReader {
 }
 pub use crate::leaf::cd_disk::{
     cdd_extract_blk_try as sift_r3_cdd_extract_blk_try, cdd_inc_v2_neg_hits as sift_r3_cdd_inc_v2_neg_hits,
-    cdd_read_page_try as sift_r3_cdd_read_page_try,
 };
 pub use sift_abi::ffi::CSiftExtent;
 use sift_pg_base::pg::externs::sift_pg_raise_status;
@@ -376,7 +375,8 @@ pub unsafe fn sift_rs_cddir_read_entries(
             }
             sift_pg_base::pg::check_interrupts()?;
             let dst = chain.arena.add((chain.npages as usize) * BLCKSZ);
-            why = sift_r3_cdd_read_page_try(rdr.read, rdr.ctx, e_cur.blkno, dst.cast())?;
+            let page = sift_pg_base::guard::opt_slice_mut(dst, BLCKSZ);
+            why = rdr.read_page(false, e_cur.blkno, page)?.map_or(ptr::null(), core::ffi::CStr::as_ptr);
             if why.is_null() {
                 why = sift_col_delta_page_check(dst);
             }

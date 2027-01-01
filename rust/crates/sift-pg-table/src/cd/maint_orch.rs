@@ -24,8 +24,8 @@ struct McNews {
     c: Option<OwnedCollector>,
     tail: OwnedCollector,
     gens: McGenTracker<OwnedCollector>,
-    ops: [usize; 5],
-    tail_ops: [usize; 5],
+    ops: CSiftColDeltaOps,
+    tail_ops: CSiftColDeltaOps,
     spg: u64,
     rpg: u64,
     rng: u32,
@@ -35,10 +35,17 @@ struct McNews {
     cut_blk: u32,
     cut_used: u32,
 }
+use crate::host::sift_col_delta_collector_new;
+use crate::leaf::cd_exec::{CSiftColDeltaOps, col_delta_ops_init, col_delta_ops_make};
+use crate::leaf::cd_fold::{PageVisit, WatchVisitFn};
 use crate::leaf::cd_maint::{
-    CdMcWatchReadReq, cd_collector_new, cd_mc_map_with_try, cd_mc_vis_init, cd_mc_watch_read_try, cd_mem_trim,
-    cd_page_chain_pages,
+    CdMcWatchReadReq, cd_mc_map_with_try, cd_mc_watch_read_try, cd_mem_trim, cd_page_chain_pages, mc_s_vis_cb,
 };
+use sift_pg_base::pg::borrow::PgRef;
+/// A part map the caller holds a reference on, or none.
+unsafe fn part_map<'a>(map: *mut c_void) -> Option<PgRef<'a, crate::types::CSiftColDeltaPartMap>> {
+    unsafe { PgRef::from_raw(map.cast()) }
+}
 unsafe extern "C" fn mc_for_gen_cb(ctx: *mut c_void, pg: u64, gid: u32) -> *mut c_void {
     unsafe {
         let gens = &mut *ctx.cast::<McGenTracker<OwnedCollector>>();
@@ -63,8 +70,8 @@ unsafe extern "C" fn mc_collect_cb(arg: *mut c_void, blk: u32, pg: *const c_char
                 sk_ctx: n.sk_ctx,
                 c: n.c.as_ref().map_or(ptr::null_mut(), |c| c.0.get()),
                 tail: n.tail.0.get(),
-                ops: n.ops.as_ptr().cast(),
-                tail_ops: n.tail_ops.as_ptr().cast(),
+                ops: ptr::from_ref(&n.ops).cast(),
+                tail_ops: ptr::from_ref(&n.tail_ops).cast(),
                 for_gen_fn: mc_for_gen_cb as *const () as *const c_void,
                 for_gen_ctx: ptr::from_mut(&mut n.gens).cast(),
                 cut_pg_io: &mut n.cut_pg,
@@ -80,7 +87,7 @@ unsafe extern "C" fn mc_collect_cb(arg: *mut c_void, blk: u32, pg: *const c_char
 struct OwnedCollector(Cell<*mut CSiftColDeltaCollector>);
 impl OwnedCollector {
     fn new() -> Self {
-        Self(Cell::new(cd_collector_new().cast()))
+        Self(Cell::new(sift_col_delta_collector_new().cast()))
     }
     fn release(&self) {
         let c = self.0.replace(ptr::null_mut());
@@ -183,8 +190,8 @@ pub(super) unsafe fn mc_build_slot_rs(
             c: (spg != 0).then(OwnedCollector::new),
             tail: OwnedCollector::new(),
             gens: McGenTracker::new(),
-            ops: [0; 5],
-            tail_ops: [0; 5],
+            ops: col_delta_ops_init(None),
+            tail_ops: col_delta_ops_init(None),
             spg,
             rpg,
             rng: ng,
@@ -194,7 +201,8 @@ pub(super) unsafe fn mc_build_slot_rs(
             cut_blk: 0,
             cut_used: 0,
         };
-        cd_mc_vis_init(n.ops.as_mut_ptr().cast(), n.tail_ops.as_mut_ptr().cast(), (&raw mut n).cast(), vis);
+        n.ops = col_delta_ops_make(Some(&mut n), mc_s_vis_cb);
+        n.tail_ops = col_delta_ops_init(vis.cast::<crate::types::CSiftTblVis>().as_mut());
         let tid_bit = 1u64 << ((SIFT_CD_ATT_TID_REMAP as i32) & 63);
         let pr = CSiftColDeltaPrune {
             part_gen: spg,
@@ -213,8 +221,7 @@ pub(super) unsafe fn mc_build_slot_rs(
                 anchor: a,
                 watch: w,
                 prune: &pr,
-                visit: mc_collect_cb,
-                arg: (&raw mut n).cast(),
+                visit: PageVisit::new(mc_collect_cb as WatchVisitFn, &mut n),
             },
             &mut r,
         )?;
@@ -231,7 +238,7 @@ pub(super) unsafe fn mc_build_slot_rs(
         let mut req_base = bmap;
         let has_cut = !n.cut_pg.is_null();
         if has_cut {
-            let cp = cd_page_chain_pages(n.cut_pg);
+            let cp = cd_page_chain_pages(&*n.cut_pg.cast());
             sift_col_delta_watch_cover(
                 w,
                 &r,
@@ -247,8 +254,9 @@ pub(super) unsafe fn mc_build_slot_rs(
         }
 
         let mut store = |pg, base: *mut c_void, collector: &OwnedCollector, count| -> Result<(), SiftError> {
-            let mut map = ptr::null_mut();
-            cd_mc_map_with_try(base.cast(), !base.is_null(), collector.0.get().cast(), pg, count, &mut map)?;
+            let col = PgRef::from_raw(collector.0.get().cast()).ok_or_else(|| SiftError::invariant("no collector"))?;
+            let map = cd_mc_map_with_try(part_map(base), !base.is_null(), col, pg, count)?;
+            let map = map.map_or(ptr::null_mut(), |m| m.as_ptr().cast::<c_void>());
             collector.release();
             let map_bytes = map.cast::<crate::types::CSiftColDeltaPartMap>().as_ref().map_or(0, |map| map.bytes);
             result.gens.push(CMapGenResult { part_gen: pg, map, map_bytes });
@@ -277,9 +285,12 @@ pub(super) unsafe fn mc_build_slot_rs(
             }
         }
         if sift_col_delta_collected(n.tail.0.get()) == 0 {
-            result.stmt_map = sift_r3_mc_map_ref(req_base.cast());
+            sift_r3_mc_map_ref(part_map(req_base));
+            result.stmt_map = req_base;
         } else {
-            cd_mc_map_with_try(req_base.cast(), false, n.tail.0.get().cast(), rpg, ng, &mut result.stmt_map)?;
+            let col = PgRef::from_raw(n.tail.0.get().cast()).ok_or_else(|| SiftError::invariant("no collector"))?;
+            let map = cd_mc_map_with_try(part_map(req_base), false, col, rpg, ng)?;
+            result.stmt_map = map.map_or(ptr::null_mut(), |m| m.as_ptr().cast());
         }
         Ok(Some(result))
     }

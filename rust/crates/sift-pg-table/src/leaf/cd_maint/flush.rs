@@ -166,7 +166,7 @@ fn cdf_table_fallback(
         let natts = crate::leaf::slot_inspect(vs).natts as usize;
         let ncols = store.ncols.max(1) as usize;
         let mut cells = vec![CSiftCell::default(); ncols];
-        let mut elem = if store.has_groups { vec![ptr::null_mut::<CSiftCell>(); ncols] } else { Vec::new() };
+        let mut elem = if store.has_groups { vec![None::<&CSiftCell>; ncols] } else { Vec::new() };
         let mut remap = std::collections::HashMap::<u64, u64>::new();
         let store_ref = sift_pg_base::pg::borrow::PgRef::from_raw(store_p)
             .ok_or_else(|| SiftError::invariant("missing TID store"))?;
@@ -257,7 +257,7 @@ fn cdf_table_fallback(
                     attrs.isnull,
                     true,
                     cells.as_mut_ptr(),
-                    if elem.is_empty() { ptr::null_mut() } else { elem.as_mut_ptr() },
+                    if elem.is_empty() { ptr::null_mut() } else { elem.as_mut_ptr().cast() },
                     nk.as_mut_ptr(),
                 );
                 crate::leaf::stage_add_packed(rel, &mut *ts, &nk, nt, by, &cells, &elem)?;

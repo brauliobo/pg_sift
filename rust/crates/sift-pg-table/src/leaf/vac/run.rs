@@ -255,10 +255,6 @@ impl<'a> Vacuum<'a> {
 }
 
 impl<'a> VacuumRun<'a> {
-    fn raw(&self) -> *mut sift_abi::HostRel {
-        self.table.raw()
-    }
-
     /// Moves the rows and deletes of a partition that are old enough into parts, and finds its dead rows.
     fn collect(&mut self, at: i32) -> Result<(), PgError> {
         let candidate = self.partitions.get(at)?;
@@ -298,7 +294,8 @@ impl<'a> VacuumRun<'a> {
     /// session is at it.
     fn flush(&self, candidate: &SiftPartitionEntry) -> Result<bool, PgError> {
         let SettleLimits { horizon, raw, aggressive, .. } = self.limits;
-        let (rel, part_id, key, spec) = (self.raw(), candidate.part_id, candidate.key_lo.as_ptr(), self.table.spec());
+        let (rel, part_id, key, spec) =
+            (self.table.rel.as_raw(), candidate.part_id, candidate.key_lo.as_ptr(), self.table.spec());
         let tail = self.table.tail(candidate)?;
         let (has_slab, has_deletes) = (tail.l0_head != INVALID_BLOCK_NUMBER, tail.pd_head != INVALID_BLOCK_NUMBER);
         let mut slab = Oldest::below(self.table, raw);
@@ -425,7 +422,7 @@ impl<'a> VacuumRun<'a> {
             // SAFETY: both types describe the same C struct.
             *slot = unsafe { ptr::from_ref(&entry).cast::<crate::types::CSiftPartitionEntry>().read() };
         }
-        let rel = self.table.raw();
+        let rel = self.table.rel.as_raw();
         // SAFETY: the table is open, and the window outlives the call.
         let parallel = guard(|| unsafe { sift_maint_window(rel, &raw mut **window) })?;
         Ok(parallel.then(|| window.steps[..partitions.len()].iter().map(|&step| step != 0).collect()))
@@ -434,7 +431,7 @@ impl<'a> VacuumRun<'a> {
     /// What is left once every partition is settled. Returns whether every entry of a dead row is gone, and whether
     /// `pg_class` needs new numbers.
     fn finish_table(&mut self) -> Result<(bool, bool), PgError> {
-        let (rel, store, limits) = (self.raw(), self.table.store, self.limits);
+        let (rel, store, limits) = (self.table.rel.as_raw(), self.table.store, self.limits);
         let keep_dead = self.dead.rule_for_all().keeps();
         // SAFETY: the table is open.
         guard(|| unsafe { sift_f2_tier_maintain(rel, store, limits.horizon, keep_dead) })?;
@@ -508,7 +505,7 @@ impl<'a> VacuumRun<'a> {
 
     /// Gives pages back, and tells what the VACUUM did.
     fn finish_file(&mut self) -> Result<(), PgError> {
-        let (rel, table) = (self.raw(), self.table.rel.handle());
+        let (rel, table) = (self.table.rel.as_raw(), self.table.rel.handle());
         // SAFETY: the table is open.
         unsafe {
             guard(|| sift_f2s_bridge_prune(rel))?;
@@ -536,7 +533,7 @@ impl<'a> VacuumRun<'a> {
     }
 
     fn shrink(&self) -> Result<(), PgError> {
-        let (rel, horizon) = (self.raw(), self.limits.horizon);
+        let (rel, horizon) = (self.table.rel.as_raw(), self.limits.horizon);
         let keep_dead = self.dead.rule_for_all().keeps();
         let skip_from = if self.explicit || sift_maint_step_active() { self.next_part } else { 0 };
         sift_colz_thread_fini();

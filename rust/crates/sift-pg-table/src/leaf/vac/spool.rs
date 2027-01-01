@@ -4,7 +4,6 @@
 
 use crate::common::sift_tbl_f2_pg_log;
 use core::cell::UnsafeCell;
-use core::ffi::c_void;
 use core::marker::PhantomData;
 use sift_abi::handles::SiftSpool;
 use sift_f2_manifest::wire::SiftPartDesc;
@@ -76,8 +75,8 @@ impl<T: Copy + FromZeros> Spool<T> {
     }
 
     /// For a reader outside this module, which takes the items in order from the current position.
-    pub const fn as_raw(&self) -> *mut c_void {
-        self.raw.cast()
+    pub fn reader(&mut self) -> &SiftSpool {
+        unsafe { &*self.raw }
     }
 
     pub fn push(&mut self, item: &T) -> Result<(), PgError> {

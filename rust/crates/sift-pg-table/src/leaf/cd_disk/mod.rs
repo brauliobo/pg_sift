@@ -40,7 +40,6 @@ use crate::leaf::CSiftF2PgIo;
 pub use crate::leaf::cd_disk::cb::*;
 pub use crate::leaf::cd_disk::writer::*;
 use crate::leaf::cd_exec::sift_col_delta_disk_reader;
-use crate::leaf::sift_f2_pg_rel_info;
 use crate::rows::FoldRows;
 use crate::types::{
     CSiftColDeltaMove, CSiftColDeltaRun, CSiftPartTailView, CSiftPartitionEntry, CSiftPlanSnapshot, CXidHorizonCache,
@@ -49,7 +48,7 @@ use crate::types::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
-use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
+use sift_abi::ffi::CSiftExtent;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_l0::rows::{Cell, Kind, Value};
 use sift_f2_manifest::wire::SiftPartitionEntry;
@@ -210,19 +209,6 @@ pub unsafe fn cdc_run_feed<'a>(
 }
 pub unsafe fn cdc_batch_add(batch: &mut CSiftColDeltaBatch, next: u64, rec: &[u8]) {
     unsafe { sift_col_delta_batch_add(batch, next, rec.as_ptr()) }
-}
-pub unsafe fn cdc_emit_try(
-    emit: unsafe extern "C" fn(*mut c_void, *mut CSiftColDeltaBatch),
-    ctx: *mut c_void,
-    pg: *mut CSiftColDeltaBatch,
-) -> Result<(), SiftError> {
-    crate::leaf::cd_callback_op(&mut CSiftF2PgIo {
-        a: 6,
-        p1: (emit as *mut u8).cast(),
-        p2: ctx,
-        p3: pg.cast(),
-        ..Default::default()
-    })
 }
 /// Puts the value of a patch in place of that of `row`, and returns the reference to a wide value that goes away.
 ///

@@ -1,4 +1,5 @@
 use crate::common::{sift_f2_pg_tranche, sift_tbl_f2_pg_log};
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::externs::{
     sift_r3_host_read_next_fxid, sift_shm_host_backoff_no_cfi, sift_shm_host_dsa_alloc_nooom,
 };
@@ -112,18 +113,18 @@ const _: () = {
 unsafe extern "C" {
     fn sift_esc_init();
     fn sift_mx_lowered_try(
-        s: *const CSiftMxMembers,
+        s: &CSiftMxMembers,
         xid: u32,
         keep_mode: c_int,
-        out: *mut u32,
-        err: *mut SiftErrBuf,
+        out: &mut u32,
+        err: &mut SiftErrBuf,
     ) -> SiftStatus;
 }
 use sift_pg_base::pg::externs::sift_shm_first;
 use sift_pg_base::pg::shmem::{CacheLine, ShmGuard, ShmLock, ShmReadGuard};
 use sift_table_f2::lock::fast_intent::FastCounts;
 sift_pg_base::pg_backend_local! {
-    static ESC_TXN_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
+    static ESC_TXN_CX: Cell<Option<McxtRef<'static>>> = const { Cell::new(None) };
 }
 pub unsafe fn sift_tbl_f2_locks_init() {
     unsafe {
@@ -132,19 +133,17 @@ pub unsafe fn sift_tbl_f2_locks_init() {
         sift_subxact_callback(Some(sift_tbl_rowlock_subxact_cb), ptr::null_mut());
     }
 }
-pub unsafe fn sift_rowlock_txn_cx() -> *mut sift_abi::HostMemCtx {
+pub fn sift_rowlock_txn_cx() -> Option<McxtRef<'static>> {
     let mut cx = ESC_TXN_CX.get();
-    if cx.is_null() {
-        let top = unsafe { &*sift_f2_pg_top_xact_cx().cast() };
-        if let Ok(new_cx) = crate::leaf::alloc_mcxt(top, c"sift f2 row locks of the transaction") {
-            cx = new_cx.cast();
-        }
-        if !cx.is_null() {
-            unsafe { sift_cache_charge(cx.cast()) };
+    if cx.is_none() {
+        // SAFETY: the transaction callback forgets the context when the transaction ends.
+        cx = crate::leaf::alloc_mcxt(unsafe { sift_f2_pg_top_xact_cx() }, c"sift f2 row locks of the transaction").ok();
+        if let Some(new) = cx {
+            unsafe { sift_cache_charge(new.as_ptr().cast()) };
             ESC_TXN_CX.set(cx);
         }
     }
-    cx.cast()
+    cx
 }
 #[inline]
 const fn citem_to_tid(c: CItemPointer) -> u64 {
@@ -190,17 +189,14 @@ pub unsafe fn lock_dirty_snap_apply(
     snap: &sift_abi::HostSnap,
     tok: u32,
     updater: u32,
-    entry: *const CSiftPartitionEntry,
+    entry: &CSiftPartitionEntry,
     part_id_out: &mut u64,
     apply: bool,
 ) {
     let (xmin, xmax, cur_tok) = crate::leaf::snap_dirty(snap);
     if !apply {
-        unsafe {
-            crate::leaf::snap_set_dirty(snap, xmin, xmax, tok);
-            *part_id_out =
-                if !entry.is_null() { (*entry.cast::<CSiftPartitionEntry>()).part_id } else { SIFT_ESC_PART_ALL };
-        }
+        crate::leaf::snap_set_dirty(snap, xmin, xmax, tok);
+        *part_id_out = entry.part_id;
     } else {
         let fl = unsafe { sift_f2_pg_xid_flags(updater) };
         if (fl & 1) == 0 && (fl & 2) != 0 && xmax == 0 {
@@ -222,7 +218,7 @@ pub fn lock_2pc_probe(
     tmfd: &mut CTmFailureData,
 ) -> Result<c_int, SiftError> {
     let lm = sift_rs_lock_2pc_mode(mode);
-    Ok(if lock_2pc_probe_host(dbid, relid, tid, lm, ptr::from_mut(tmfd).cast())? { TM_BEING_MODIFIED } else { TM_OK })
+    Ok(if lock_2pc_probe_host(dbid, relid, tid, lm, tmfd)? { TM_BEING_MODIFIED } else { TM_OK })
 }
 pub unsafe fn wait_staged(rel: &HostRel, tid: u64, snap: &sift_abi::HostSnap) -> bool {
     let mut xmin = 0u32;
@@ -256,7 +252,7 @@ pub unsafe fn mx_free(m: &mut CSiftMxMembers) {
 pub unsafe fn mx_read_try(m: &mut CSiftMxMembers, mx: u32) -> Result<(), SiftError> {
     unsafe { mx_free(m) };
     m.mx = mx;
-    m.n = lock_mx_read(mx, ptr::from_mut(&mut m.members).cast())?;
+    lock_mx_read(mx, m)?;
     if m.n > 0 {
         let mut eb = SiftErrBuf::default();
         let raw = unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), m.n as usize, 1, false, &mut eb) };

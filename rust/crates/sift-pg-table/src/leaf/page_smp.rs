@@ -181,15 +181,16 @@ pub(crate) unsafe fn smp_sparse_part_try(
     col: &mut sift_table_am::page_sample::SampleSpanCollector,
 ) -> Result<(), SiftError> {
     let held = unsafe { crate::leaf::scan::F2ScanPin::open(rel, store, d, pid, true)? };
+    let pin = held.borrow()?;
     let mut tidx_raw = ptr::null();
-    unsafe { sift_r3_pin_tidx(rel.as_ptr(), held.as_ptr().cast(), &mut tidx_raw) }?;
+    unsafe { sift_r3_pin_tidx(rel.as_ptr(), pin.as_ptr().cast(), &mut tidx_raw) }?;
     if tidx_raw.is_null() {
         col.push(flo, fhi);
         return Ok(());
     }
     let gdir = unsafe {
-        let ng = (*(*held.as_ptr()).part).hdr().ngranules as usize;
-        sift_pg_base::guard::opt_slice((*held.as_ptr()).gdir, ng)
+        let ng = (*held.data().part).hdr().ngranules as usize;
+        sift_pg_base::guard::opt_slice(held.data().gdir, ng)
     };
     let mut tids = Vec::new();
     'granules: for (g, gd) in gdir.iter().enumerate() {
@@ -215,7 +216,7 @@ pub(crate) unsafe fn smp_sparse_part_try(
         if tids.is_empty() {
             tids.resize(SIFT_GRANULE_ROWS, 0u64);
         }
-        unsafe { sift_r3_pin_granule_tids(rel.as_ptr(), held.as_ptr().cast(), g as u32, tids.as_mut_ptr()) }?;
+        unsafe { sift_r3_pin_granule_tids(rel.as_ptr(), pin.as_ptr().cast(), g as u32, tids.as_mut_ptr()) }?;
         for &t in tids.iter().take(nr as usize) {
             let blk = t >> 16;
             if blk >= u64::from(INVALID_BLOCK_NUMBER - 1) {

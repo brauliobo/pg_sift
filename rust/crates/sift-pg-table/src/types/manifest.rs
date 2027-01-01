@@ -175,6 +175,7 @@ pub struct CSiftColDeltaStage {
     /// The outermost subtransaction of the changes that a flush began to move to new row versions and did not finish, or 0.
     pub half_moved: u32,
 }
+sift_pg_base::from_zeros!(CSiftColDeltaStage);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftStageColDelta {

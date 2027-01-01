@@ -1,11 +1,11 @@
 use super::fold_orch::Trail;
 use crate::common::init_page_recs;
 use crate::host::sift_col_delta_recs_next;
+use crate::host::{pg_mcxt_reset, sift_col_delta_collect_record};
 use crate::host::{sift_col_delta_collector_set_cut, sift_col_delta_patches_all};
 use crate::host::{sift_col_delta_gran_map, sift_rs_col_delta_part_map_take};
 use crate::host::{sift_granule_state_digest_col_patch, sift_granule_state_digest_finish};
 use crate::host_helpers::host_free;
-use crate::leaf::cd_fold::{cd_fold_collect_rec_try, cd_mcxt_reset};
 use crate::types::CSiftColDeltaPartMap;
 use crate::types::SIFT_CDCOL_KIND_SHIFT;
 use crate::types::{CSiftColDeltaCollector, CSiftColDeltaGranMap, CSiftColDeltaPatchIter};
@@ -85,7 +85,7 @@ impl SiftRsFoldIdx {
         self.inner.win_set(false, 0, 0, 0, false);
         self.win_map = ptr::null_mut();
         if let Some(cx) = self.wcx {
-            unsafe { cd_mcxt_reset(cx.as_ptr()) };
+            unsafe { pg_mcxt_reset(cx.as_ptr()) };
         }
     }
 }
@@ -206,7 +206,7 @@ impl SiftRsFoldIdx {
                         let end_off = (recs.p as usize).saturating_sub(first_ptr as usize);
                         let cut = cd_record_cut(page_bytes, end_off);
                         sift_col_delta_collector_set_cut(collector, cut);
-                        cd_fold_collect_rec_try(collector, rec_ptr, &h)?;
+                        sift_col_delta_collect_record(collector, rec_ptr, &h);
                     }
                 }
             }

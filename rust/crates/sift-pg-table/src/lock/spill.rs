@@ -1,10 +1,6 @@
 use crate::common::CSiftTouched;
-use crate::leaf::{
-    lock_spill_append, lock_spill_close, lock_spill_create_write, lock_spill_read, lock_spill_reset_host,
-    lock_spill_rewind,
-};
+use crate::leaf::{LockSpillFile, lock_spill_reset_host};
 use core::cell::RefCell;
-use core::mem::size_of;
 use sift_host::SiftError;
 
 use sift_shm::RelFileLocator;
@@ -24,7 +20,7 @@ impl From<TouchedSpillRec> for CSiftTouched {
 }
 #[derive(Copy, Clone, Debug)]
 struct SpillRun {
-    file: *mut sift_abi::HostBufFile,
+    file: LockSpillFile,
     nrecs: u32,
 }
 #[derive(Default, Debug)]
@@ -45,24 +41,24 @@ pub fn sift_rs_rowlock_spill_write_run(recs: &[TouchedSpillRec]) -> Result<(), S
     let mut sorted = recs.to_vec();
     let uniq = spill::sort_dedup_spill_recs(&mut sorted);
     let c_sorted: Vec<CSiftTouched> = sorted.into_iter().take(uniq).map(CSiftTouched::from).collect();
-    let bf = lock_spill_create_write(c_sorted.as_ptr().cast(), (c_sorted.len() * size_of::<CSiftTouched>()) as u64)?;
+    let file = LockSpillFile::create(&c_sorted)?;
     let stored = SPILL.with(|cell| {
         let mut st = cell.borrow_mut();
         if st.runs.len() < SIFT_SPILL_MAX_RUNS {
-            st.runs.push(SpillRun { file: bf, nrecs: c_sorted.len() as u32 });
+            st.runs.push(SpillRun { file, nrecs: c_sorted.len() as u32 });
             true
         } else {
             false
         }
     });
-    if !stored && !bf.is_null() {
-        lock_spill_close(bf);
+    if !stored {
+        file.close();
     }
     Ok(())
 }
 
 struct SpillCursor {
-    file: *mut sift_abi::HostBufFile,
+    file: LockSpillFile,
     buf: [TouchedSpillRec; SIFT_SPILL_READ_BUF],
     pos: usize,
     len: usize,
@@ -89,17 +85,11 @@ impl SpillCursor {
         }
         let want = self.rem.min(SIFT_SPILL_READ_BUF as u32);
         let mut raw = [CSiftTouched::default(); SIFT_SPILL_READ_BUF];
-        let read_bytes = match lock_spill_read(
-            self.file,
-            raw.as_mut_ptr().cast(),
-            (want as u64) * (size_of::<CSiftTouched>() as u64),
-            aborting,
-        ) {
-            Ok(b) => b,
+        let got = match self.file.read(&mut raw[..want as usize], aborting) {
+            Ok(rows) => rows as u32,
             Err(_) if aborting => return Ok(false),
             Err(e) => return Err(e),
         };
-        let got = (read_bytes / (size_of::<CSiftTouched>() as u64)) as u32;
         let n = (got as usize).min(SIFT_SPILL_READ_BUF);
         for (dst, &src) in self.buf.iter_mut().zip(raw.iter()).take(n) {
             *dst = TouchedSpillRec::from(src);
@@ -119,7 +109,7 @@ impl SpillCursor {
 fn init_cursors(runs: &[SpillRun], aborting: bool) -> Result<(Vec<SpillCursor>, bool), SiftError> {
     let mut cursors: Vec<SpillCursor> = runs.iter().copied().map(SpillCursor::new).collect();
     for c in &mut cursors {
-        let ok = match lock_spill_rewind(c.file, aborting) {
+        let ok = match c.file.rewind(aborting) {
             Ok(v) => v,
             Err(_) if aborting => return Ok((cursors, false)),
             Err(e) => return Err(e),
@@ -169,20 +159,18 @@ fn dispatch_batch(
     }
 }
 
-impl SpillRun {
-    fn append(&mut self, keep_buf: &mut Vec<CSiftTouched>) -> Result<(), SiftError> {
-        if keep_buf.is_empty() {
-            return Ok(());
-        }
-        lock_spill_append(
-            &mut self.file,
-            keep_buf.as_ptr().cast(),
-            (keep_buf.len() * size_of::<CSiftTouched>()) as u64,
-        )?;
-        self.nrecs += keep_buf.len() as u32;
-        keep_buf.clear();
-        Ok(())
+fn append_keep(
+    keep_bf: &mut Option<LockSpillFile>,
+    keep_buf: &mut Vec<CSiftTouched>,
+    keep_nrecs: &mut u32,
+) -> Result<(), SiftError> {
+    if keep_buf.is_empty() {
+        return Ok(());
     }
+    LockSpillFile::append(keep_bf, keep_buf)?;
+    *keep_nrecs += keep_buf.len() as u32;
+    keep_buf.clear();
+    Ok(())
 }
 pub fn sift_rs_rowlock_spill_merge_batches(
     loc: Option<RelFileLocator>,
@@ -230,7 +218,7 @@ pub fn sift_rs_rowlock_spill_consume_batches(
     if runs.is_empty() {
         return Ok(());
     }
-    let mut keep = SpillRun { file: core::ptr::null_mut(), nrecs: 0 };
+    let (mut keep_bf, mut keep_nrecs) = (None, 0u32);
     let res: Result<(), SiftError> = (|| {
         let (mut cursors, _) = init_cursors(&runs, false)?;
         let mut batch = Vec::with_capacity(SIFT_SPILL_BATCH);
@@ -245,43 +233,36 @@ pub fn sift_rs_rowlock_spill_consume_batches(
             } else {
                 keep_buf.push(CSiftTouched::from(rec));
                 if keep_buf.len() >= SIFT_SPILL_READ_BUF {
-                    keep.append(&mut keep_buf)?;
+                    append_keep(&mut keep_bf, &mut keep_buf, &mut keep_nrecs)?;
                 }
             }
         }
         let _ = dispatch_batch(each, &mut batch, false)?;
-        keep.append(&mut keep_buf)?;
+        append_keep(&mut keep_bf, &mut keep_buf, &mut keep_nrecs)?;
         Ok(())
     })();
     if let Err(e) = res {
-        if !keep.file.is_null() {
-            lock_spill_close(keep.file);
+        if let Some(file) = keep_bf {
+            file.close();
         }
         return Err(e);
     }
-    if keep.nrecs == 0 {
-        sift_rs_rowlock_spill_reset();
-    } else {
-        for r in &runs {
-            if !r.file.is_null() {
-                lock_spill_close(r.file);
-            }
+    match keep_bf.filter(|_| keep_nrecs != 0) {
+        None => sift_rs_rowlock_spill_reset(),
+        Some(file) => {
+            runs.iter().for_each(|r| r.file.close());
+            SPILL.with(|cell| {
+                let mut st = cell.borrow_mut();
+                st.runs.clear();
+                st.runs.push(SpillRun { file, nrecs: keep_nrecs });
+            });
         }
-        SPILL.with(|cell| {
-            let mut st = cell.borrow_mut();
-            st.runs.clear();
-            st.runs.push(keep);
-        });
     }
     Ok(())
 }
 
 pub fn sift_rs_rowlock_spill_reset() {
     let runs = SPILL.with(|cell| core::mem::take(&mut cell.borrow_mut().runs));
-    for r in runs {
-        if !r.file.is_null() {
-            lock_spill_close(r.file);
-        }
-    }
+    runs.iter().for_each(|r| r.file.close());
     lock_spill_reset_host();
 }

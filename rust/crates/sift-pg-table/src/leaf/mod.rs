@@ -1,6 +1,7 @@
 use crate::am::opts::sift_tbl_f2_load_options;
 use crate::types::CSiftColDeltaPartMap;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 pub mod am;
 pub mod aux;
@@ -30,7 +31,8 @@ pub mod vm;
 pub mod wide_spill;
 use crate::host::visit_range_inner;
 use crate::types::CSiftF2Store;
-use core::ffi::{c_char, c_int, c_void};
+use core::cell::UnsafeCell;
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::offset_of;
 use sift_abi::ffi::CRelFileLocator;
 pub use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_DV_SETTLED};
@@ -76,6 +78,7 @@ pub struct CSiftTblF2ExtraPrefix {
     pub path_parts: *mut std::collections::HashSet<u64>,
     pub defaults: *mut c_void,
 }
+sift_pg_base::from_zeros!(CSiftTblF2ExtraPrefix);
 const _: () = assert!(offset_of!(CSiftTblF2ExtraPrefix, pool) == 0);
 const _: () = assert!(offset_of!(CSiftTblF2ExtraPrefix, initialized) == 40);
 /// Mirror of `SiftF2PackedTry` (`src/table/f2/ffi.h`).
@@ -95,8 +98,9 @@ pub use crate::types::CSiftPendDelIndex;
 const _: () = assert!(offset_of!(CSiftPendDelIndex, mask) == 28);
 const _: () = assert!(offset_of!(CSiftPendDelIndex, htab) == 32);
 #[inline]
-pub fn tbl_extra(store: &crate::types::CSiftF2Store) -> *mut CSiftTblF2ExtraPrefix {
-    store.host_data.cast()
+pub fn tbl_extra(store: &crate::types::CSiftF2Store) -> &UnsafeCell<CSiftTblF2ExtraPrefix> {
+    // SAFETY: the host data of a table store starts with this prefix and lives as long as the store.
+    unsafe { &*store.host_data.cast() }
 }
 #[inline]
 pub fn pdel_idx_may_hit_granule(px: &CSiftPendDelIndex, ti: &sift_abi::ffi::CSiftTidIndexEntry) -> bool {
@@ -175,15 +179,16 @@ pub fn partitions(
     })?;
     Ok(found)
 }
-pub fn alloc_mcxt(
-    parent: sift_pg_base::pg::McxtRef<'_>,
-    name: &'static core::ffi::CStr,
-) -> Result<*mut c_void, SiftError> {
+pub fn alloc_mcxt<'a>(
+    parent: sift_pg_base::pg::McxtRef<'a>,
+    name: &'static CStr,
+) -> Result<sift_pg_base::pg::McxtRef<'a>, SiftError> {
     let mut io = CSiftF2PgIo { a: 11, p1: parent.as_ptr().cast(), p2: name.as_ptr() as *mut _, ..Default::default() };
     crate::leaf::dispatch::pg_call(129, &mut io)?;
-    Ok(io.p3)
+    // SAFETY: the new context is a child of `parent`.
+    unsafe { io.p3.cast::<HostMemCtx>().as_ref() }.ok_or_else(|| SiftError::invariant("no memory context"))
 }
-pub fn def_att_info(rel: &HostRel, att: c_int) -> Result<(u64, *const c_char), SiftError> {
+pub fn def_att_info(rel: &HostRel, att: c_int) -> Result<(u64, &CStr), SiftError> {
     let mut nm = core::ptr::null::<c_char>();
     let mut io = CSiftF2PgIo {
         p0: rel.as_ptr().cast(),
@@ -193,7 +198,8 @@ pub fn def_att_info(rel: &HostRel, att: c_int) -> Result<(u64, *const c_char), S
         ..Default::default()
     };
     def_pth_op(&mut io)?;
-    Ok((io.u0, nm))
+    // SAFETY: the name is in the tuple descriptor of the open relation.
+    Ok((io.u0, unsafe { CStr::from_ptr(nm) }))
 }
 pub unsafe fn stage_add_packed(
     rel: &HostRel,
@@ -202,24 +208,13 @@ pub unsafe fn stage_add_packed(
     tid: u64,
     by: crate::types::CStageBy,
     cells: &[sift_pg_base::abi::sift_types::CSiftCell],
-    elems: &[*mut sift_pg_base::abi::sift_types::CSiftCell],
+    elems: &[Option<&sift_pg_base::abi::sift_types::CSiftCell>],
 ) -> Result<(), SiftError> {
     let groups = if elems.is_empty() { core::ptr::null() } else { elems.as_ptr().cast() };
     unsafe { crate::host::sift_r3_stage_add(rel.as_ptr(), ts, key.as_ptr(), tid, by, cells.as_ptr().cast(), groups) }
 }
-pub unsafe fn cd_cb_read_try(
-    fn_ptr: *mut c_void,
-    ctx: *mut c_void,
-    blk: u32,
-    dst: *mut c_char,
-) -> Result<*const c_char, SiftError> {
-    let mut io = CSiftF2PgIo { a: 0, p1: fn_ptr, p2: ctx, p3: dst.cast(), b: blk, ..Default::default() };
-    cd_callback_op(&mut io)?;
-    Ok(io.cp1.cast())
-}
-pub unsafe fn col_delta_part_map_ref(map: *mut CSiftColDeltaPartMap) -> *mut c_void {
-    if !map.is_null() {
-        let m = unsafe { &mut *map };
+pub fn col_delta_part_map_ref(map: Option<PgRef<'_, CSiftColDeltaPartMap>>) {
+    if let Some(m) = map.map(|m| unsafe { &mut *m.as_ptr() }) {
         if m.refcnt == 1 {
             for owner in m.owners {
                 if !owner.is_null() {
@@ -229,19 +224,6 @@ pub unsafe fn col_delta_part_map_ref(map: *mut CSiftColDeltaPartMap) -> *mut c_v
         }
         m.refcnt += 1;
     }
-    map.cast()
-}
-pub unsafe fn cd_cb_bool_try(
-    a: u32,
-    cb: (*mut c_void, *mut c_void),
-    cp0: *const c_void,
-    b: u32,
-    c: u32,
-) -> Result<bool, SiftError> {
-    let (fn_ptr, ctx) = cb;
-    let mut io = CSiftF2PgIo { a, p1: fn_ptr, p2: ctx, cp0, b, c, ..Default::default() };
-    cd_callback_op(&mut io)?;
-    Ok(io.b0)
 }
 pub use crate::leaf::dispatch::c_op_dispatch as c_op;
 pub use crate::leaf::dispatch::cd::*;
@@ -353,7 +335,7 @@ pub static sift_tbl_host_ops: CSiftF2HostOps = CSiftF2HostOps {
     reset_shred_keys: tbl_reset_shred_keys_rs,
     key_leaf: Some(crate::f2::api_ddl::sift_tbl_f2_key_leaf_c),
 };
-pub unsafe fn sift_f2_pg_cd_op_try(op: c_int, io_p: *mut CSiftF2PgIo, err: &mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_f2_pg_cd_op_try(op: c_int, io_p: &mut CSiftF2PgIo, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_f2_pg_c_op_try(230 + op, io_p, err) }
 }
 #[inline]
@@ -377,10 +359,12 @@ pub unsafe fn sift_f2_pg_phase_visit_tbl(which: c_int) {
     unsafe { sift_f2_pg_misc_op(&mut io) };
 }
 #[inline]
-pub unsafe fn sift_f2_pg_top_xact_cx() -> *mut c_void {
+/// # Safety
+/// The context is not used past the transaction.
+pub unsafe fn sift_f2_pg_top_xact_cx<'a>() -> McxtRef<'a> {
     let mut io = CSiftF2PgIo { a: 4, ..Default::default() };
     unsafe { sift_f2_pg_misc_op(&mut io) };
-    io.p1
+    unsafe { McxtRef::from_raw(io.p1.cast()) }
 }
 enum Serializable<'a> {
     Needed(&'a sift_abi::HostSnap),
@@ -424,16 +408,39 @@ pub fn def_pth_op(io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
     c_op(131, io)
 }
 unsafe extern "C" {
-    pub fn sift_f2_pg_misc_op(io: *mut CSiftF2PgIo);
-    pub fn sift_f2_pg_rel_info(
-        rel: *mut HostRel,
-        loc: *mut CRelFileLocator,
-        relid: *mut u32,
-        relhash: *mut u32,
-        flags: *mut u8,
+    pub fn sift_f2_pg_misc_op(io: &mut CSiftF2PgIo);
+    fn sift_f2_pg_rel_info(
+        rel: &HostRel,
+        loc: Option<&mut CRelFileLocator>,
+        relid: Option<&mut u32>,
+        relhash: Option<&mut u32>,
+        flags: Option<&mut u8>,
     );
-    pub fn sift_f2_pg_xid_nonmvcc_sees(s: *mut sift_abi::HostSnap, xid: u32, ins: bool) -> bool;
+    pub fn sift_f2_pg_xid_nonmvcc_sees(s: &sift_abi::HostSnap, xid: u32, ins: bool) -> bool;
     pub fn sift_f2_pg_pr_init_hook();
+}
+#[derive(Debug, Default)]
+pub struct HostRelFacts {
+    pub loc: CRelFileLocator,
+    pub relid: u32,
+    pub relhash: u32,
+    pub flags: u8,
+}
+pub fn rel_info(rel: &HostRel) -> HostRelFacts {
+    let mut i = HostRelFacts::default();
+    let (loc, relid, relhash, flags) = (&mut i.loc, &mut i.relid, &mut i.relhash, &mut i.flags);
+    unsafe { sift_f2_pg_rel_info(rel, Some(loc), Some(relid), Some(relhash), Some(flags)) };
+    i
+}
+pub(crate) fn file_locator(rel: &HostRel) -> CRelFileLocator {
+    let mut loc = CRelFileLocator::default();
+    unsafe { sift_f2_pg_rel_info(rel, Some(&mut loc), None, None, None) };
+    loc
+}
+pub(crate) fn rel_flags(rel: &HostRel) -> u8 {
+    let mut flags = 0;
+    unsafe { sift_f2_pg_rel_info(rel, None, None, None, Some(&mut flags)) };
+    flags
 }
 #[inline]
 pub unsafe fn sift_f2_pg_xid_flags(xid: u32) -> u8 {
@@ -444,7 +451,7 @@ pub unsafe fn sift_f2_pg_xid_flags(xid: u32) -> u8 {
     }
 }
 sift_pg_base::pg_status! {
-    pub fn sift_f2_pg_c_op_try(op: c_int, io: *mut CSiftF2PgIo);
-    pub fn sift_f2_pg_lock_op_try(op: c_int, io: *mut CSiftF2PgIo);
+    pub fn sift_f2_pg_c_op_try(op: c_int, io: &mut CSiftF2PgIo);
+    pub fn sift_f2_pg_lock_op_try(op: c_int, io: &mut CSiftF2PgIo);
 }
 use crate::host::sift_r3_lru_hold;

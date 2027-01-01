@@ -41,7 +41,7 @@ impl<'a> EntryParts<'a> {
     pub fn next(&mut self) -> Result<Option<&mut [SiftPartDesc]>, PgError> {
         let (cursor, page) = &mut *self.state;
         // SAFETY: the table is open, and the cursor belongs to this entry.
-        let more = guard(|| unsafe { sift_source_next(self.table.raw(), &raw const self.entry, cursor, page) })?;
+        let more = guard(|| unsafe { sift_source_next(self.table.rel.as_raw(), &raw const self.entry, cursor, page) })?;
         Ok(more.then(|| &mut page.parts[..page.n as usize]))
     }
 
@@ -67,8 +67,8 @@ impl HorizonCache {
         Ok(Self(cache))
     }
 
-    pub fn as_raw(&mut self) -> *mut CXidHorizonCache {
-        &raw mut *self.0
+    pub fn cache(&mut self) -> &mut CXidHorizonCache {
+        &mut self.0
     }
 }
 
@@ -85,7 +85,7 @@ impl<'a> PinnedPart<'a> {
         // SAFETY: the table is open; the resource owner of the transaction holds the pin.
         let pin = guard(|| unsafe {
             let part = ptr::from_ref(part).cast();
-            sift_r3_pin_open(table.raw(), table.store, part, part_id as u32, true, &raw mut pin)?;
+            sift_r3_pin_open(table.rel.as_raw(), table.store, part, part_id as u32, true, &raw mut pin)?;
             let held = sift_pg_base::pg::borrow::PgRef::from_raw(pin.cast())
                 .ok_or_else(|| sift_host::SiftError::invariant("missing vacuum pin"))?;
             hold(Hold::Pin(held))?;
@@ -110,7 +110,7 @@ impl<'a> PinnedPart<'a> {
         let mut marks = ptr::null();
         // SAFETY: the pin keeps the marks until it is released, with as many rows as they tell.
         unsafe {
-            guard(|| sift_r3_pin_dv_granule(self.table.raw(), self.pin.cast(), at, &raw mut marks))??;
+            guard(|| sift_r3_pin_dv_granule(self.table.rel.as_raw(), self.pin.cast(), at, &raw mut marks))??;
             Ok(marks.as_ref().map(|marks: &CDvGran| {
                 let count = marks.ndead.max(0) as usize;
                 (opt_slice(marks.rows.cast_const(), count), opt_slice(marks.xmax.cast_const(), count))
@@ -132,7 +132,7 @@ impl<'a> PinnedPart<'a> {
         let (marked, deleters) = self.marks(at)?.unwrap_or_default();
         // SAFETY: the pin keeps the part; `versions` has one entry for each row.
         guard(|| unsafe {
-            let mut aborted = |xid| sift_xid_horizon_status(horizon.as_raw(), xid) == SIFT_H_ABORTED;
+            let mut aborted = |xid| sift_xid_horizon_status(horizon.cache(), xid) == SIFT_H_ABORTED;
             let inserts = match (frozen, single) {
                 (true, _) => GranuleInserts::Kept,
                 (_, true) if aborted(granule.min_xid as u32) => GranuleInserts::Aborted,
@@ -140,7 +140,7 @@ impl<'a> PinnedPart<'a> {
                 _ => GranuleInserts::PerRow,
             };
             let versions: *mut CSiftRowVer = if inserts == GranuleInserts::PerRow {
-                sift_part_read_vers(self.table.raw(), (*self.pin).part.cast(), (*self.pin).gdir.cast(), at)
+                sift_part_read_vers(self.table.rel.as_raw(), (*self.pin).part.cast(), (*self.pin).gdir.cast(), at)
             } else {
                 ptr::null_mut()
             };
@@ -166,7 +166,7 @@ impl<'a> PinnedPart<'a> {
     /// Where the table has each row of a granule, as block and offset in one number.
     pub fn row_ids(&self, at: u32, out: &mut [u64; SIFT_GRANULE_ROWS]) -> Result<(), PgError> {
         // SAFETY: `out` has room for the most rows a granule can have.
-        guard(|| unsafe { sift_r3_pin_granule_tids(self.table.raw(), self.pin.cast(), at, out.as_mut_ptr()) })??;
+        guard(|| unsafe { sift_r3_pin_granule_tids(self.table.rel.as_raw(), self.pin.cast(), at, out.as_mut_ptr()) })??;
         Ok(())
     }
 

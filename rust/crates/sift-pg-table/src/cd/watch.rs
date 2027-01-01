@@ -7,7 +7,9 @@ use crate::cd::dir_io::sift_rs_cddir_read_dir_chain;
 use crate::col_delta_abi::{CSiftColDeltaHeadSeen, CSiftColDeltaWatch};
 use crate::common::{sift_col_delta_check_link, sift_col_delta_page_check};
 use crate::host_helpers::host_free;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use crate::leaf::cd_fold::{PageVisit, ReverseVisitFn};
+use core::ffi::{CStr, c_char, c_int};
+use core::ptr;
 
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_host::SiftError;
@@ -114,8 +116,7 @@ struct PgWatchReadHost<'a, F> {
 impl<F: FnMut(u32, &[u8], u32) -> Result<bool, SiftError>> WatchReadHost for PgWatchReadHost<'_, F> {
     fn read_and_check_page(&mut self, blk: u32) -> Result<bool, SiftError> {
         unsafe {
-            let why = crate::leaf::cd_fold::cd_trail_read_blk_try(self.reader, blk, self.page.0.as_mut_ptr().cast())?;
-            if !why.is_null() {
+            if self.reader.read_page(false, blk, &mut self.page.0)?.is_some() {
                 return Ok(false);
             }
             Ok(sift_col_delta_page_check(self.page.0.as_ptr().cast()).is_null())
@@ -237,22 +238,11 @@ pub unsafe fn sift_rs_watch_read_run(
         skipped_bloom: outcome.skipped_bloom,
     }))
 }
-pub type WalkReadTryFn = unsafe fn(
-    reader: *const CSiftColDeltaPageReader,
-    is_dir: bool,
-    blk: u32,
-    dst: *mut c_char,
-) -> Result<*const c_char, SiftError>;
-pub type WalkRevVisitTryFn =
-    unsafe fn(visit_fn: *mut c_void, arg: *mut c_void, page: *const c_char, depth: c_int) -> Result<(), SiftError>;
-pub(crate) struct PgWalkReverseHost {
+pub(crate) struct PgWalkReverseHost<'v> {
     pub(crate) reader: *const CSiftColDeltaPageReader,
-    pub(crate) read_try: WalkReadTryFn,
-    pub(crate) visit_try: WalkRevVisitTryFn,
-    pub(crate) visit_fn: *mut c_void,
-    pub(crate) visit_arg: *mut c_void,
+    pub(crate) visit: PageVisit<'v, ReverseVisitFn>,
 }
-impl WalkReverseHost for PgWalkReverseHost {
+impl WalkReverseHost for PgWalkReverseHost<'_> {
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
         crate::pg::check_interrupts()
     }
@@ -264,7 +254,7 @@ impl WalkReverseHost for PgWalkReverseHost {
         dir_buf: &mut [u8],
     ) -> Result<Result<(i32, i32), &'static CStr>, SiftError> {
         unsafe {
-            let mut why = (self.read_try)(self.reader, true, blk, dir_buf.as_mut_ptr().cast::<c_char>())?;
+            let mut why = (&*self.reader).read_page(true, blk, dir_buf)?.map_or(ptr::null(), CStr::as_ptr);
             let mut lo: c_int = 0;
             let mut hi: c_int = 0;
             if why.is_null() {
@@ -283,7 +273,7 @@ impl WalkReverseHost for PgWalkReverseHost {
         data_buf: &mut [u8],
     ) -> Result<Result<u32, &'static CStr>, SiftError> {
         unsafe {
-            let why = (self.read_try)(self.reader, false, blk, data_buf.as_mut_ptr().cast::<c_char>())?;
+            let why = (&*self.reader).read_page(false, blk, data_buf)?.map_or(ptr::null(), CStr::as_ptr);
             if let Some(msg) = crate::common::finish_page_check(data_buf, why) {
                 return Ok(Err(msg));
             }
@@ -304,6 +294,6 @@ impl WalkReverseHost for PgWalkReverseHost {
         }
     }
     fn visit_reverse(&mut self, data_buf: &[u8], depth: i32) -> Result<(), SiftError> {
-        unsafe { (self.visit_try)(self.visit_fn, self.visit_arg, data_buf.as_ptr().cast::<c_char>(), depth) }
+        self.visit.visit(data_buf, depth)
     }
 }

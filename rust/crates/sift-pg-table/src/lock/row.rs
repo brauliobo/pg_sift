@@ -227,7 +227,7 @@ pub unsafe fn sift_tbl_f2_lock_for_modify(
         tbl_pg_val(rel.as_ptr(), || {
             let eff_snap = match snap {
                 Some(snap) => Some(snap),
-                None => crate::leaf::lock_latest_snap()?.cast::<sift_abi::HostSnap>().as_ref(),
+                None => crate::leaf::lock_latest_snap()?,
             };
             let mut w = false;
             let wp = if wait { LOCK_WAIT_BLOCK } else { LOCK_WAIT_ERROR };

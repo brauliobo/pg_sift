@@ -26,8 +26,7 @@ pub use crate::leaf::dml::ops::*;
 use crate::leaf::{
     CSiftTblTidPool, RowChange, SIFT_TBL_ROWS_PER_VBLOCK, att_datum_equal, cell_of_datum, cur_xid_sub_trigs,
     hold_location, make_single_slot, pgstat_count_delete, pgstat_count_insert, pgstat_count_update, sift_f2_pg_gate,
-    sift_f2_pg_rel_info, sift_f2_pg_slot_tid, slot_get_all_attrs, slot_set_tid, snap_is_mvcc, tbl_extra, tbl_log_key,
-    vblock_lease_take,
+    sift_f2_pg_slot_tid, slot_get_all_attrs, slot_set_tid, snap_is_mvcc, tbl_extra, tbl_log_key, vblock_lease_take,
 };
 use crate::lock::api::{sift_tbl_rowlock_spec_done, sift_tbl_rowlock_staged_flushed, sift_tbl_rowlock_staged_written};
 use crate::lock::row::{
@@ -39,7 +38,6 @@ use crate::lock::tier1::{
 };
 use crate::types::{CSiftF2Loc, CSiftF2Store, CStageBy, SIFT_TBL_VM_IDLE_LEASES};
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::HostRel;
@@ -80,6 +78,7 @@ struct CSiftTblBulkState {
     batch_cx: *mut sift_abi::HostMemCtx,
     row_bytes: u64,
 }
+sift_pg_base::from_zeros!(CSiftTblBulkState);
 use crate::leaf::cd_exec::CSiftColDeltaPlan;
 pub(crate) struct TidAllocator<'a> {
     rel: &'a HostRel,
@@ -90,8 +89,7 @@ pub(crate) struct TidAllocator<'a> {
 }
 impl<'a> TidAllocator<'a> {
     pub(crate) unsafe fn new(rel: &'a HostRel, store: &'a CSiftF2Store) -> Result<Self, SiftError> {
-        let (mut relid, mut flags) = (0, 0);
-        unsafe { sift_f2_pg_rel_info(rel.as_ptr(), ptr::null_mut(), &mut relid, ptr::null_mut(), &mut flags) };
+        let (relid, flags) = (crate::leaf::rel_id(rel), crate::leaf::rel_flags(rel));
         let (_, sub, _) = cur_xid_sub_trigs(None)?;
         Ok(Self { rel, store, relid, sub, flags })
     }
@@ -120,7 +118,7 @@ pub unsafe fn dml_register_tid_cbs() {
     }
 }
 pub unsafe fn sift_tbl_f2_tid_reset(s: &CSiftF2Store) {
-    unsafe { (*tbl_extra(s)).pool = FromZeros::new_zeroed() };
+    unsafe { (*tbl_extra(s).get()).pool = FromZeros::new_zeroed() };
 }
 fn bi_rbytes(s: &CSiftF2Store) -> u64 {
     let mut ns = 0i32;
@@ -135,7 +133,6 @@ fn stage_by(xid: u32, cid: u32) -> Result<CStageBy, SiftError> {
     let (_, sub, _) = cur_xid_sub_trigs(None)?;
     Ok(CStageBy { xid, cid, sub, provisional: false, unchanged: false, _pad: [0; 2], row_bounds: ptr::null() })
 }
-use crate::leaf::helpers::alloc_cx;
 use sift_pg_base::pg::McxtOps;
 pub(super) unsafe fn bi_stage_bulk_try<'a>(
     rel: &'a HostRel,
@@ -158,18 +155,17 @@ unsafe fn bi_bulk_insert_try(
     fr: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let x = &mut *tbl_extra(s);
+        let x = &mut *tbl_extra(s).get();
         if x.bulk.is_null() {
             let cx = s.cx;
             let ncols = s.ncols.max(1) as usize;
             let mcxt = sift_pg_base::pg::McxtRef::from_raw(cx);
-            let b_raw = alloc_cx(mcxt, size_of::<CSiftTblBulkState>(), true)?;
-            let b = &mut *b_raw.cast::<CSiftTblBulkState>();
-            b.cells = alloc_cx(mcxt, size_of::<CSiftCell>() * ncols * SIFT_BULK_PACK_ROWS, false)?.cast();
-            b.keys = alloc_cx(mcxt, SIFT_BOUND_BYTES * SIFT_BULK_PACK_ROWS, false)?.cast();
-            b.tids = alloc_cx(mcxt, 8 * SIFT_BULK_PACK_ROWS, false)?.cast();
+            let b = mcxt.zeroed::<CSiftTblBulkState>()?.leak();
+            b.cells = mcxt.alloc_zeroed_slice(ncols * SIFT_BULK_PACK_ROWS)?.as_mut_ptr();
+            b.keys = mcxt.alloc_zeroed_slice::<u8>(SIFT_BOUND_BYTES * SIFT_BULK_PACK_ROWS)?.as_mut_ptr().cast();
+            b.tids = mcxt.alloc_zeroed_slice(SIFT_BULK_PACK_ROWS)?.as_mut_ptr();
             b.elem = if s.has_groups {
-                alloc_cx(mcxt, size_of::<*mut CSiftCell>() * ncols * SIFT_BULK_PACK_ROWS, false)?.cast()
+                mcxt.alloc_zeroed_slice(ncols * SIFT_BULK_PACK_ROWS)?.as_mut_ptr()
             } else {
                 ptr::null_mut()
             };
@@ -183,7 +179,7 @@ unsafe fn bi_bulk_insert_try(
             r?;
             b.batch_cx = bcx;
             b.row_bytes = bi_rbytes(s);
-            x.bulk = b_raw.cast();
+            x.bulk = ptr::from_mut(b).cast();
         }
         let b = &mut *x.bulk.cast::<CSiftTblBulkState>();
         let ts = bi_stage_bulk_try(rel, s)?;
@@ -270,7 +266,7 @@ impl TidAllocator<'_> {
     pub(crate) fn next(&self) -> Result<CItemPointerData, SiftError> {
         unsafe {
             let ep = self.wake();
-            let p = &mut (*tbl_extra(self.store)).pool;
+            let p = &mut (*tbl_extra(self.store).get()).pool;
             if p.next_vblock >= p.end_vblock {
                 sift_tbl_vm_lease_open(self.rel.as_ptr());
                 let exhausted = if p.ensure_nrows > 0 && p.ensure_epoch == ep {
@@ -305,7 +301,7 @@ impl TidAllocator<'_> {
     fn ensure(&self, nr: u64) -> Result<(), SiftError> {
         unsafe {
             let ep = self.wake();
-            let p = &mut (*tbl_extra(self.store)).pool;
+            let p = &mut (*tbl_extra(self.store).get()).pool;
             let left = if p.end_vblock > p.next_vblock {
                 (p.end_vblock - p.next_vblock) * u64::from(SIFT_TBL_ROWS_PER_VBLOCK)
                     - u64::from(p.next_off.saturating_sub(1))
@@ -335,7 +331,7 @@ pub unsafe fn dml_publish_staged_try(
     by: &CStageBy,
     tok: u32,
 ) -> Result<(), sift_host::SiftError> {
-    let x = unsafe { &*tbl_extra(store) };
+    let x = unsafe { &*tbl_extra(store).get() };
     let ok = if tok != 0 {
         sift_tbl_rowlock_set_staged(rel, tid, tok)
     } else if x.has_unique {
@@ -353,7 +349,7 @@ pub unsafe fn dml_finish_bulk_try(rel: &HostRel) -> Result<(), sift_host::SiftEr
         sift_r3_stage_flush_with_deletes(rel.as_ptr())?;
         sift_r3_stage_discard(rel.as_ptr())?;
         let s = store_open_impl(rel.as_ptr())?;
-        if (*tbl_extra(&*s)).has_unique {
+        if (*tbl_extra(&*s).get()).has_unique {
             sift_tbl_rowlock_staged_written(rel.as_ptr());
         }
         Ok(())
@@ -371,7 +367,7 @@ pub(super) fn dml_stage_ver(
     let store_p = ptr::from_ref(s).cast_mut();
     let ncols = s.ncols.max(1) as usize;
     let mut cells = vec![<CSiftCell as FromZeros>::new_zeroed(); ncols];
-    let mut elems = if s.has_groups { vec![ptr::null_mut::<CSiftCell>(); ncols] } else { Vec::new() };
+    let mut elems = if s.has_groups { vec![None::<&CSiftCell>; ncols] } else { Vec::new() };
     let attrs = slot_get_all_attrs(sl, s.natts)?;
     let tid = unsafe { TidAllocator::new(rel, s)? }.next()?;
     let pk = tid.to_u64();
@@ -387,7 +383,7 @@ pub(super) fn dml_stage_ver(
                 attrs.isnull,
                 true,
                 cells.as_mut_ptr(),
-                if elems.is_empty() { ptr::null_mut() } else { elems.as_mut_ptr() },
+                if elems.is_empty() { ptr::null_mut() } else { elems.as_mut_ptr().cast() },
                 key.as_mut_ptr(),
             );
         }
@@ -442,8 +438,8 @@ impl RowScopeGuard {
     fn enter(name: &'static core::ffi::CStr) -> Result<Self, SiftError> {
         let cur = unsafe { &*sift_r3_mcxt_current() };
         let cx = crate::leaf::alloc_mcxt(cur, name)?;
-        let mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) });
-        Ok(Self { mcxt, cx: cx.cast() })
+        let mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast()) });
+        Ok(Self { mcxt, cx: cx.as_ptr().cast() })
     }
 }
 impl Drop for RowScopeGuard {
@@ -489,7 +485,7 @@ pub unsafe fn dml_multi_insert_try(
     crate::leaf::ser_insert_check(rel)?;
     if sift_batch_route(n, pub_on, has_tr) == SIFT_BATCH_DIRECT {
         unsafe { bi_bulk_insert_try(rel, &*s, slots, cid, fr) }?;
-        let x = unsafe { &*tbl_extra(&*s) };
+        let x = unsafe { &*tbl_extra(&*s).get() };
         if x.has_exclusion {
             unsafe { sift_r3_stage_flush(rel.as_ptr()) }?;
         }

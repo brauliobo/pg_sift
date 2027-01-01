@@ -137,9 +137,7 @@ pub fn ensure_lock(st: &mut EscState, loc: RelFileLocator, dbid: u32, relid: u32
         let _ = ensure_lock(st, loc, dbid, relid, SIFT_ESC_PART_ALL);
     }
     if st.locks.is_empty() {
-        unsafe {
-            let _ = sift_rowlock_txn_cx();
-        }
+        let _ = sift_rowlock_txn_cx();
     }
     let idx = st.locks.len();
     st.locks.push(LocalLock::new_empty(loc, dbid, relid, part_id));

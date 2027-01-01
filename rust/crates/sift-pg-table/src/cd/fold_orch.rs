@@ -7,6 +7,7 @@ use crate::cd::fold_engine::sift_rs_fold_open_scan;
 use crate::cd::fold_idx::{
     SiftRsFoldIdx, sift_col_delta_fold_idx_has_part, sift_rs_fold_apply_row_tids, sift_rs_fold_idx_gran_patches,
 };
+use crate::host::sift_r3_mcxt_current;
 use crate::types::CSiftColDeltaGranMap;
 
 use crate::cd::orch::CarryChain;
@@ -96,16 +97,12 @@ pub use crate::leaf::cd_fold::cd_gc_replace_segment as sift_pg_cd_gc_replace_seg
 pub use crate::leaf::cd_fold::cd_holdoff as sift_pg_cd_holdoff;
 pub use crate::leaf::cd_fold::cd_horizon;
 pub use crate::leaf::cd_fold::cd_manifest_read_cd as sift_pg_cd_manifest_read_cd;
-pub use crate::leaf::cd_fold::cd_manifest_read_parts as sift_pg_cd_manifest_read_parts;
-pub use crate::leaf::cd_fold::cd_own as sift_pg_cd_own;
 pub use crate::leaf::cd_fold::cd_phase_visit as sift_pg_cd_phase_visit;
 pub use crate::leaf::cd_fold::cd_read_next_fxid as sift_pg_cd_read_next_fxid;
 pub use crate::leaf::cd_fold::cd_rel_is_index as sift_pg_cd_rel_is_index;
 #[cfg(feature = "testing")]
 pub use crate::leaf::cd_fold::cd_test_classify_bytes as sift_pg_cd_test_classify_bytes;
-pub use crate::leaf::cd_fold::{
-    cd_trail_read_blk_try as sift_pg_cd_trail_read_blk_try, cd_xlog_pages_written as sift_pg_cd_xlog_pages_written,
-};
+pub use crate::leaf::cd_fold::cd_xlog_pages_written as sift_pg_cd_xlog_pages_written;
 pub unsafe fn trail_free(t: &mut Trail) {
     t.rs.pages.clear();
     t.rs.dir_blks.clear();
@@ -246,7 +243,10 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
         })();
         // Register the MemoryContext drop callback before any diverging PG call
         // so `FoldState` (and its owned `Vec`s / `Trail`s) cannot leak on `ereport`.
-        pg_result(rel, || sift_pg_cd_own(f_ptr, fold_state_drop));
+        pg_result(rel, || {
+            sift_pg_base::pg::mcxt::register_owned_wrap(sift_r3_mcxt_current(), f_ptr.cast(), fold_state_drop)
+                .map(|_| ())
+        });
         if trail_open(&mut (*f_ptr).trail, rel, e, None) {
             let live = sift_col_delta_sorted_gens(
                 crate::guard::opt_slice(parts.cast::<sift_pg_base::abi::CSiftPartDesc>(), np.max(0) as usize)
@@ -495,7 +495,7 @@ pub unsafe fn fo_carry_plan(
                     sift_pg_cd_phase_visit(9);
                     let (want, next_id) = store.leaf_keys(id)?;
                     let mut pl_buf = [crate::cd::bridge::CPlaced::default(); SIFT_FOLD_PAGE_ITEMS];
-                    let (npl, twice) = sift_pg_cd_fo_place_leaf(f.rel, pid, out_parts, &want, &mut pl_buf)?;
+                    let (npl, twice) = sift_pg_cd_fo_place_leaf(&*f.rel, pid, out_parts, &want, &mut pl_buf)?;
                     if twice || store.leaf_apply_placed(id, &mut pl_buf[..npl])? {
                         return Ok(false);
                     }

@@ -209,9 +209,7 @@ pub unsafe fn sift_rs_cddir_xlog_append(
     let (dbuf, tbuf) = bufs;
     let (cov, ncov) = cov_slice;
     unsafe {
-        let mut loc = sift_abi::ffi::CRelFileLocator::default();
-        let mut flags = 0u8;
-        crate::leaf::sift_f2_pg_rel_info(rel, &mut loc, ptr::null_mut(), ptr::null_mut(), &mut flags);
+        let (loc, flags) = (crate::leaf::file_locator(&*rel), crate::leaf::rel_flags(&*rel));
         let rec_ref = &*rec;
         let is_new = (rec_ref.flags & SIFT_XL_CDDIR_NEW_PAGE) != 0;
         let has_tail = (rec_ref.flags & SIFT_XL_CDDIR_HAS_TAIL) != 0;

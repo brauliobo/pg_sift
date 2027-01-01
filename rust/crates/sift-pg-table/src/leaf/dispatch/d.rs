@@ -2,6 +2,7 @@ use crate::leaf::dispatch::*;
 use crate::types::{rd_at, wr_at};
 use sift_abi::handles::FormDataPgAttribute;
 use sift_abi::{HostScan, HostSlot, HostSnap};
+use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::PgRef;
 pub fn slot_get_all_attrs(slot: &HostSlot, natts: i32) -> Result<SlotInfo, SiftError> {
@@ -353,7 +354,7 @@ pub struct SlotInfo {
 pub fn slot_inspect(slot: &HostSlot) -> SlotInfo {
     unsafe {
         let s = slot.as_ptr().cast::<u8>();
-        let is_f2 = rd_at::<*const c_void>(s, pg_layout().slot_ops) == sift_f2_slot_ops();
+        let is_f2 = core::ptr::eq(rd_at::<*const c_void>(s, pg_layout().slot_ops), sift_f2_slot_ops());
         let desc = rd_at::<*const c_void>(s, pg_layout().slot_desc);
         let pos = s.add(pg_layout().slot_pos).cast::<u16>().read_unaligned();
         SlotInfo {
@@ -456,7 +457,7 @@ pub unsafe fn datum_from_bytes(
     if borrow_ok && (bytes.as_ptr() as usize).is_multiple_of(al) {
         Ok(bytes.as_ptr() as usize)
     } else {
-        Ok(crate::leaf::copy_bytes_in_cx(mcxt, bytes)? as usize)
+        Ok(mcxt.alloc_slice(bytes)?.as_ptr() as usize)
     }
 }
 pub unsafe fn granule_exc_payload(

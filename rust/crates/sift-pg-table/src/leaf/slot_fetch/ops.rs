@@ -15,7 +15,7 @@ pub unsafe extern "C" fn sift_rs_f2_sl_init(s: *mut sift_abi::HostSlot) {
     unsafe {
         common::tbl_pg_void(ptr::null_mut(), || {
             let mut state = SlotStateRs::default();
-            state.rowcx = crate::leaf::alloc_mcxt(&*si.mcxt, c"sift f2 slot row")?.cast();
+            state.rowcx = crate::leaf::alloc_mcxt(&*si.mcxt, c"sift f2 slot row")?.as_ptr().cast();
             let (st, owner) = pg_own_box(si.mcxt, state)?;
             (*st).owner = owner.cast();
             set_state(slot, Some(&mut *st));
@@ -288,7 +288,8 @@ pub unsafe fn sl_store_source_try(
         ss.gm = gm;
         if !gm.is_null() && ss.part_map != map {
             let old_m = ss.part_map;
-            ss.part_map = unsafe { crate::leaf::col_delta_part_map_ref(map.cast()) };
+            crate::leaf::col_delta_part_map_ref(unsafe { PgRef::from_raw(map.cast()) });
+            ss.part_map = map.cast();
             if !old_m.is_null() {
                 unsafe { sift_col_delta_part_map_unref(old_m.cast()) };
             }

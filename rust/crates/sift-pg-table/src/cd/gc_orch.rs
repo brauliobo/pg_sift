@@ -1,4 +1,5 @@
 use crate::cd::api::{sift_col_delta_compact_stream, sift_col_delta_sorted_gens};
+use crate::host::sift_manifest_read_parts;
 
 use crate::cd::bridge::sift_rs_all_gens_present_sorted;
 use crate::cd::compact::{
@@ -9,15 +10,15 @@ use crate::cd::compact::{
 use crate::cd::dir_cov_pg::{CSiftExtent, sift_cddir_page_span};
 use crate::cd::fold::CSiftColDeltaGc;
 use crate::cd::fold_engine::sift_rs_cdfo_fold_gens_collect;
+#[cfg(feature = "testing")]
+use crate::cd::fold_orch::sift_pg_cd_test_classify_bytes;
 use crate::cd::fold_orch::{
     FoldState, Trail, cd_horizon, dummy_hz, fo_carry_plan, sift_pg_cd_corrupt_why, sift_pg_cd_fo_commit_edit,
     sift_pg_cd_fo_hz_reinit, sift_pg_cd_fo_prepare_check, sift_pg_cd_fold_due, sift_pg_cd_gc_commit_empty,
-    sift_pg_cd_gc_replace_segment, sift_pg_cd_holdoff, sift_pg_cd_manifest_read_cd, sift_pg_cd_manifest_read_parts,
-    sift_pg_cd_read_next_fxid, sift_pg_cd_rel_is_index, sift_pg_cd_xlog_pages_written, sift_tbl_cd_fo_finish,
-    trail_free, trail_open, trail_open_anchor, trail_page_cb,
+    sift_pg_cd_gc_replace_segment, sift_pg_cd_holdoff, sift_pg_cd_manifest_read_cd, sift_pg_cd_read_next_fxid,
+    sift_pg_cd_rel_is_index, sift_pg_cd_xlog_pages_written, sift_tbl_cd_fo_finish, trail_free, trail_open,
+    trail_open_anchor, trail_page_cb,
 };
-#[cfg(feature = "testing")]
-use crate::cd::fold_orch::{sift_pg_cd_test_classify_bytes, trail_page_at_cb};
 use crate::cd::orch::CarryChain;
 use crate::cd::trail::{sift_rs_trail_extents, sift_rs_trail_read_page};
 use crate::cd::xlog::CSiftColDeltaAnchor;
@@ -92,7 +93,7 @@ impl GcPassHost for GcHostCtx<'_> {
                 page: trail_page_cb,
                 skip: 0,
             };
-            g.parts = sift_pg_cd_manifest_read_parts(g.rel, ptr::from_ref(&g.e).cast(), &mut g.np);
+            g.parts = sift_manifest_read_parts(g.rel, ptr::from_ref(&g.e).cast(), &mut g.np).cast();
             g.live = sift_col_delta_sorted_gens(
                 opt_slice(g.parts.cast::<sift_pg_base::abi::CSiftPartDesc>(), g.np.max(0) as usize)
                     .iter()
@@ -117,24 +118,15 @@ impl GcPassHost for GcHostCtx<'_> {
     }
     fn commit_drop_chain(&mut self) -> Result<(), sift_host::SiftError> {
         unsafe {
-            let mut rl = sift_rs_trail_extents(&self.t.rs, 0, usize::MAX);
-            let db = &mut self.t.rs.dir_blks;
-            sift_pg_cd_gc_commit_empty(
-                self.rel,
-                self.pid,
-                &self.e,
-                rl.as_mut_ptr(),
-                rl.len() as i32,
-                db.as_mut_ptr(),
-                db.len() as i32,
-            );
+            let rl = sift_rs_trail_extents(&self.t.rs, 0, usize::MAX);
+            sift_pg_cd_gc_commit_empty(&*self.rel, self.pid, &self.e, &rl, &self.t.rs.dir_blks);
             Ok(())
         }
     }
     fn replace_full(&mut self) -> Result<(), sift_host::SiftError> {
         unsafe {
             let none = CSiftColDeltaAnchor { delta_head_blkno: u32::MAX, ..Default::default() };
-            sift_pg_cd_gc_replace_segment(self.rel, &self.e, &mut self.t, self.npages, &self.plan, &none);
+            sift_pg_cd_gc_replace_segment(&*self.rel, &self.e, &mut self.t, self.npages, &self.plan, &none);
             Ok(())
         }
     }
@@ -199,7 +191,14 @@ impl GcPassHost for GcHostCtx<'_> {
     }
     fn replace_shrunk(&mut self) -> Result<(), sift_host::SiftError> {
         unsafe {
-            sift_pg_cd_gc_replace_segment(self.rel, &self.e, &mut self.t, self.npages, &self.plan, &self.shrink_prefix);
+            sift_pg_cd_gc_replace_segment(
+                &*self.rel,
+                &self.e,
+                &mut self.t,
+                self.npages,
+                &self.plan,
+                &self.shrink_prefix,
+            );
             Ok(())
         }
     }
@@ -307,8 +306,7 @@ pub unsafe fn sift_tbl_cd_test_classify_entry(
         if !trail_open(&mut t, rel, e, None) {
             return Ok(0);
         }
-        let result =
-            sift_pg_cd_test_classify_bytes(rel, e.cast(), hz.value, t.npages, trail_page_at_cb, (&raw mut t).cast());
+        let result = sift_pg_cd_test_classify_bytes(&*rel, &*e.cast(), hz.value, &mut t);
         trail_free(&mut t);
         result
     }
@@ -341,7 +339,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
             skip: 0,
         };
         let mut n = 0;
-        let parts = sift_pg_cd_manifest_read_parts(f.rel, f.pre_entry, &mut n);
+        let parts = sift_manifest_read_parts(f.rel, f.pre_entry.cast(), &mut n);
         f.pre_live = sift_col_delta_sorted_gens(
             opt_slice(parts.cast::<sift_pg_base::abi::CSiftPartDesc>(), n.max(0) as usize).iter().map(|p| p.part_gen),
         );

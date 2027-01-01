@@ -3,7 +3,7 @@ use crate::cd::compact::{
     sift_rs_col_delta_carry_end, sift_rs_col_delta_carry_feed,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
-use crate::leaf::cd_disk::{DiskChainRs, cd_anchor_none, cd_disk_release_and_free, cdc_emit_try, disk_writer};
+use crate::leaf::cd_disk::{DiskChainRs, cd_anchor_none, cd_disk_release_and_free, disk_writer};
 use crate::types::CSiftPartitionEntry;
 use core::{ffi::c_void, ptr};
 use sift_pg_core::sys::common::CFullTransactionId;
@@ -25,7 +25,9 @@ unsafe extern "C" fn chain_out_page_cb(ctx: *mut c_void, p: *mut CSiftColDeltaBa
 }
 impl CarryPages {
     fn emit(&mut self, p: &mut CSiftColDeltaBatch) -> Result<(), sift_host::SiftError> {
-        unsafe { cdc_emit_try(chain_out_page_cb, ptr::from_mut(self).cast(), p) }
+        let (p1, p3) = (chain_out_page_cb as *mut c_void, ptr::from_mut(p).cast());
+        let p2 = ptr::from_mut(self).cast();
+        crate::leaf::cd_callback_op(&mut crate::leaf::CSiftF2PgIo { a: 6, p1, p2, p3, ..Default::default() })
     }
 }
 pub struct CarryChain {

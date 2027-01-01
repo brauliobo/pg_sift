@@ -258,7 +258,7 @@ pub unsafe fn def_attach_scan_try(rel: &HostRel, store: &mut CSiftF2Store) -> Re
         store.spec.defaults = bytes.cast();
         store.spec.defaults_len = len;
         store.spec.defaults_stamp = d.stamp;
-        (*tbl_extra(store)).defaults = ptr::from_mut(d).cast();
+        (*tbl_extra(store).get()).defaults = ptr::from_mut(d).cast();
         core::mem::forget(defaults);
         Ok(())
     }
@@ -343,7 +343,7 @@ pub unsafe fn def_build_col_remap_try<'a>(
                 sift_pg_base::guard::free_opt(num_ptr);
             }
             let none: CSiftSchemaDefaults = FromZeros::new_zeroed();
-            let cat = (*tbl_extra(store)).defaults.cast::<CSiftSchemaDefaults>();
+            let cat = (*tbl_extra(store).get()).defaults.cast::<CSiftSchemaDefaults>();
             let mut bad = 0i16;
             let chk = sift_defaults_check(defaults.0, if cat.is_null() { &none } else { cat }, &mut bad);
             if chk != SIFT_DEFAULTS_OK {

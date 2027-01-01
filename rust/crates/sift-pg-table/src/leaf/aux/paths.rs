@@ -26,8 +26,8 @@ pub fn pth_table_paths_try(
             continue;
         }
         let (f, nm) = crate::leaf::def_att_info(rel, i)?;
-        if (f & 12) == 12 && !nm.is_null() {
-            ctx.allowed.push(unsafe { cstr_str(nm) }.to_owned());
+        if (f & 12) == 12 {
+            ctx.allowed.push(unsafe { cstr_str(nm.as_ptr()) }.to_owned());
         }
     }
     def_pth_op(&mut CSiftF2PgIo {
@@ -121,13 +121,10 @@ pub fn pth_validate_spec_try(rel: &HostRel, paths: Option<&core::ffi::CStr>) -> 
                 for i in 0..k {
                     let mut d = crate::types::CColDef::new_zeroed();
                     unsafe { sift_col_shred_leaf(&*sh.cast(), a, i, &mut *ptr::from_mut(&mut d).cast()) };
-                    d.name = nm;
+                    d.name = nm.as_ptr();
                     metas.push(d);
                 }
-                unsafe {
-                    let nm = (!nm.is_null()).then(|| core::ffi::CStr::from_ptr(nm));
-                    sift_rs_tbl_f2_paths_distinct(rel, &metas, nm)
-                }?;
+                unsafe { sift_rs_tbl_f2_paths_distinct(rel, &metas, Some(nm)) }?;
             }
             n += 1 + k;
         }
@@ -156,7 +153,7 @@ pub unsafe fn pth_add_leaves_try(
         unsafe { sift_col_shred_leaf(&*store.paths.cast(), a, i, &mut *ptr::from_mut(d).cast()) };
         let _old_cx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(store.cx) };
         let mut eb = SiftErrBuf::default();
-        let dup_name = unsafe { sift_r3_host_pstrdup_in_cur(name, &mut eb) };
+        let dup_name = unsafe { sift_r3_host_pstrdup_in_cur(name.as_ptr(), &mut eb) };
         drop(_old_cx_mcxt);
         if dup_name.is_null() {
             return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
@@ -179,8 +176,7 @@ pub unsafe fn pth_add_leaves_try(
     if k > 0 {
         unsafe {
             let defs = opt_slice(store.path_def.add(n as usize), k as usize);
-            let name = (!name.is_null()).then(|| CStr::from_ptr(name));
-            sift_rs_tbl_f2_paths_distinct(rel, defs, name)?;
+            sift_rs_tbl_f2_paths_distinct(rel, defs, Some(name))?;
         }
     }
     Ok(n + k)
@@ -189,7 +185,7 @@ pub unsafe fn pth_ready_try(rel: &HostRel, store: &CSiftF2Store) -> Result<bool,
     unsafe {
         let cur = sift_r3_mcxt_current();
         let snap = sift_plan_cache_get(rel.as_ptr(), cur);
-        let extra = &mut *tbl_extra(store);
+        let extra = &mut *tbl_extra(store).get();
         if extra.path_parts.is_null() {
             extra.path_parts = sift_pg_base::pg::mcxt::pg_own_box(store.cx, std::collections::HashSet::new())?.0;
         }
@@ -274,9 +270,9 @@ pub unsafe fn blob_decompress_datum_try(
     cx: sift_pg_base::pg::McxtRef<'_>,
 ) -> Result<usize, sift_host::SiftError> {
     if !is_lz4 {
-        return Ok(crate::leaf::helpers::copy_bytes_in_cx(cx, stored)? as usize);
+        return Ok(cx.alloc_slice(stored)?.as_ptr() as usize);
     }
-    let raw = crate::leaf::alloc_cx(cx, rlen as usize, false)?;
+    let raw = cx.alloc_zeroed_slice::<u8>(rlen as usize)?.as_mut_ptr();
     unsafe {
         if !sift_colz_available(c_int::from(SIFT_CC_ALG_LZ4)) {
             return Err(raise_pg_err(

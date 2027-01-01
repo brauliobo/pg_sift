@@ -4,12 +4,12 @@ use crate::cd::dir_cov_pg::{
     ERR_LONG, ERR_SHORT, ERR_SPAN, SIFT_CDCOV_PAGE_CAP, SIFT_CDDIR_MAX_ENTRIES, sift_cddir_cov_extract_page,
     sift_cddir_cov_extract_records, sift_cddir_cov_page_items, sift_cddir_cov_sort_merge, sift_cddir_entry_of_page,
     sift_cddir_page_is_v2, sift_cddir_page_span, sift_col_delta_check_link, sift_col_delta_page_check,
-    sift_r3_cdd_extract_blk_try, sift_r3_cdd_read_page_try, sift_rs_decode_cd_page_prev_xids,
+    sift_r3_cdd_extract_blk_try, sift_rs_decode_cd_page_prev_xids,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR, SIFT_CDPG_LEAVES, pg_alloc_in};
 use crate::leaf::cd_disk::{DiskChainRs, append_in_place_rs, cdio_dir_newest_data_try};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
@@ -105,18 +105,6 @@ fn merge_coverage(all: &mut Vec<CSiftCdCoverage>) {
     let n = sift_cddir_cov_sort_merge(all) as usize;
     all.truncate(n);
 }
-unsafe fn read_cdd_page_checked(
-    read_fn: unsafe extern "C" fn(*mut c_void, u32, *mut c_char) -> *const c_char,
-    ctx: *mut c_void,
-    blk: u32,
-    page: &mut [u8],
-    why: &mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *why = sift_r3_cdd_read_page_try(read_fn, ctx, blk, page.as_mut_ptr().cast::<c_char>())?;
-        Ok(())
-    }
-}
 pub unsafe fn sift_rs_cddir_cov_chunk_take(
     rel: &HostRel,
     blks: &[u32],
@@ -160,7 +148,7 @@ pub unsafe fn promote_entries(
 
         let (mut blk, mut why) = (head, ptr::null());
         for i in (0..n).rev() {
-            read_cdd_page_checked(rdr.read, rdr.ctx, blk, &mut page[..], &mut why)?;
+            why = rdr.read_page(false, blk, &mut page[..])?.map_or(ptr::null(), core::ffi::CStr::as_ptr);
             let p_ptr = page.as_ptr().cast::<c_char>();
             if why.is_null() {
                 why = sift_col_delta_page_check(p_ptr.cast());
@@ -236,7 +224,7 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
                 why = ERR_SHORT.as_ptr();
                 break;
             }
-            read_cdd_page_checked(reader.read_dir, reader.ctx, blk, &mut page, &mut why)?;
+            why = reader.read_page(true, blk, &mut page)?.map_or(ptr::null(), core::ffi::CStr::as_ptr);
             let p_ptr = page.as_ptr().cast::<c_char>();
             let mut lo = 0;
             let mut hi = 0;

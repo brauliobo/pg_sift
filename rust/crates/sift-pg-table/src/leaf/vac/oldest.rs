@@ -61,7 +61,7 @@ impl<'a> Oldest<'a> {
         (page_type, generation, part_id): (u16, u64, u32),
         read: impl FnOnce(&[u8; BLCKSZ]) -> T,
     ) -> Result<T, PgError> {
-        let rel = self.table.raw();
+        let rel = self.table.rel.as_raw();
         let (mut buffer, mut page) = (0i32, ptr::null_mut());
         // SAFETY: the page stays pinned and locked until it is read.
         unsafe {
@@ -98,7 +98,7 @@ impl<'a> Oldest<'a> {
     }
 
     pub fn slab(&mut self, part_id: u64, head: u32) -> Result<(), PgError> {
-        let rel = self.table.raw();
+        let rel = self.table.rel.as_raw();
         // SAFETY: the table is open; the callback gets this value back.
         unsafe {
             if head == INVALID_BLOCK_NUMBER || !guard(|| sift_l0_slab_is_dir(rel, part_id, head))? {
@@ -114,7 +114,7 @@ impl<'a> Oldest<'a> {
         self.slab(entry.part_id, tail.l0_head)?;
         self.chain(entry.part_id, tail.pd_head, SIFT_PT_PEND_DEL)?;
         if tail.has_col_delta {
-            let rel = self.table.raw();
+            let rel = self.table.rel.as_raw();
             // SAFETY: the table is open, and the entry outlives the call.
             self.note(guard(|| unsafe { sift_rs_col_delta_oldest(rel, ptr::from_ref(entry).cast()) })??);
         }

@@ -142,7 +142,7 @@ pub(crate) unsafe fn pr_spans_try<'a>(
     if prune.is_some() || ng == 0 {
         let held =
             unsafe { crate::leaf::scan::F2ScanPin::open(rel, store, &part.desc, part.entry.part_id as u32, false)? };
-        let (data, mapped) = unsafe { ((*held.as_ptr()).part, !(*held.as_ptr()).col_map.is_null()) };
+        let (data, mapped) = (held.data().part, !held.data().col_map.is_null());
         if let Some(p) = prune.filter(|_| !mapped) {
             let n = unsafe {
                 sift_f2_granule_spans(
@@ -209,7 +209,7 @@ pub(crate) unsafe fn pr_granule_try(
     if pm.part_cached != part.cast() {
         if pm.part_cxt.is_null() {
             let cur = unsafe { &*sift_r3_mcxt_current() };
-            pm.part_cxt = crate::leaf::alloc_mcxt(cur, c"sift_tbl_f2_prune_part")?.cast();
+            pm.part_cxt = crate::leaf::alloc_mcxt(cur, c"sift_tbl_f2_prune_part")?.as_ptr().cast();
         } else {
             unsafe { pg_mcxt_reset(pm.part_cxt) };
         }
@@ -559,22 +559,18 @@ fn sp_rd_dir(rel: &HostRel, c: &mut CUnitCursor, blk: u32, lv: usize, w: &mut CS
         Ok(())
     }
 }
-pub unsafe fn sp_next_partition_try(
+pub(super) fn sp_next_partition_try(
     rel: &HostRel,
     rt: CScanRoot,
-    c_raw: *mut CUnitCursor,
-    w_raw: *mut CSiftScanWork,
-    o: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let c = unsafe { &mut *c_raw };
-    let w = unsafe { &mut *w_raw };
+    c: &mut CUnitCursor,
+    w: &mut CSiftScanWork,
+) -> Result<bool, sift_host::SiftError> {
     if !c.started {
         sp_rd_dir(rel, c, rt.block, usize::from(rt.level), w)?;
         c.started = true;
     }
     let Some(mut lv) = (0..=usize::from(rt.level)).find(|&lv| c.next[lv] != c.count[lv]) else {
-        *o = false;
-        return Ok(());
+        return Ok(false);
     };
     while lv > 0 {
         let b = c.children[lv - 1][c.next[lv] as usize];
@@ -585,11 +581,10 @@ pub unsafe fn sp_next_partition_try(
     let e = c.entries[c.next[0] as usize];
     c.next[0] += 1;
     let entry = ptr::from_ref(&e).cast::<SiftPartitionEntry>();
-    unsafe { part_tail_read_captured_inner(rel, &*entry, rt.version, &mut *ptr::from_mut(&mut c.tail)) }?;
+    unsafe { part_tail_read_captured_inner(rel, &*entry, rt.version, &mut c.tail) }?;
     unsafe { sift_source_begin(&mut c.source, ptr::from_ref(&e).cast()) };
     c.open = true;
-    *o = true;
-    Ok(())
+    Ok(true)
 }
 #[derive(Copy, Clone)]
 struct ParRegEntry {

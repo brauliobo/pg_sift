@@ -46,13 +46,13 @@ unsafe fn chg_vis(vr: &mut CSiftTblVis, xid: u32, cid: u32, ins: bool) -> Result
         return Ok(ins || stype != SNAPSHOT_ANY);
     }
     if stype != SNAPSHOT_MVCC {
-        return Ok(unsafe { sift_f2_pg_xid_nonmvcc_sees(vr.snap.cast(), xid, ins) });
+        return Ok(unsafe { sift_f2_pg_xid_nonmvcc_sees(&*vr.snap.cast(), xid, ins) });
     }
     let vis = if vr.xc.is_mvcc {
         let status = unsafe { sift_xid_cache_status(&mut vr.xc, xid) };
         status == SIFT_XSTAT_COMMITTED || (status == SIFT_XSTAT_SELF && cid < unsafe { snap_curcid_of(&*vr.snap) })
     } else {
-        unsafe { sift_f2_pg_xid_nonmvcc_sees(vr.xc.snap.cast(), xid, ins) }
+        unsafe { sift_f2_pg_xid_nonmvcc_sees(&*vr.xc.snap.cast(), xid, ins) }
     };
     if vis {
         return Ok(true);

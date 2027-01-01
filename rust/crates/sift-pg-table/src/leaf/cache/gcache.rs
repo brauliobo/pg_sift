@@ -1,6 +1,7 @@
 use crate::f2::gcache::{HostFSlot, HostGSlot};
 use crate::host::{sift_f2_gbuf_track_xact, sift_f2_gbuf_untrack_xact};
 use crate::leaf::cache::*;
+use crate::leaf::cd_fold::{PageVisit, ReverseVisitFn};
 use sift_pg_base::backend_cell::PgBackendRaw;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
@@ -96,13 +97,8 @@ pub(crate) unsafe fn cc_cd_fits_read_try(
             };
             let r = sift_col_delta_disk_reader(&mut d);
             let mut rows = 0u64;
-            let mut host = PgWalkReverseHost {
-                reader: ptr::from_ref(&r),
-                read_try: sift_pg_cd_walk_rev_read_try,
-                visit_try: sift_pg_cd_walk_rev_visit_try,
-                visit_fn: (cc_cnt_rows_cb as *mut u8).cast(),
-                visit_arg: ptr::from_mut(&mut rows).cast(),
-            };
+            let visit = PageVisit::new(cc_cnt_rows_cb as ReverseVisitFn, &mut rows);
+            let mut host = PgWalkReverseHost { reader: ptr::from_ref(&r), visit };
             if run_walk_reverse(&mut host, to_walk_anchor(a))?.is_none() {
                 return Ok(Some(rows));
             }
@@ -252,7 +248,7 @@ pub(crate) unsafe fn gc_g_load_lazy_try<'a>(
 pub(crate) unsafe fn gc_g_track_uncached(buffer: PgRef<'_, CSiftF2GranuleBuf>) {
     let gb = buffer.as_ptr();
     unsafe {
-        sift_cache_adopt_in_raw((*gb).cx.cast(), sift_f2_pg_top_xact_cx().cast());
+        sift_cache_adopt_in_raw((*gb).cx.cast(), sift_f2_pg_top_xact_cx().as_ptr().cast());
         sift_f2_gbuf_track_xact(gb.cast());
     }
 }
@@ -393,24 +389,22 @@ pub(crate) unsafe fn gc_f_install_unkept_try(slot: HostFSlot) -> Result<HostFSlo
         gc_f_drop_unkept();
         let cx = make_unkept_cx(c"sift f2 unkept frame", gc_fu_gone)?;
         let mut s = CACHE_CX.get();
-        s.gc_fu_cx = cx.cast();
+        s.gc_fu_cx = cx.as_ptr().cast();
         CACHE_CX.set(s);
-        gc_f_copy_keep_try(&*cx.cast(), slot)
+        gc_f_copy_keep_try(&*cx.as_ptr().cast(), slot)
     }
 }
 pub(crate) unsafe fn gc_f_copy_keep_try(cx: McxtRef<'_>, slot: HostFSlot) -> Result<HostFSlot, SiftError> {
     unsafe {
         if !slot.f8.is_null() {
-            let f8 = crate::leaf::alloc_cx(cx, SIFT_FRAME_ROWS * size_of::<f64>(), false)?.cast();
-            sift_pg_base::guard::copy_opt(slot.f8, f8, SIFT_FRAME_ROWS);
+            let f8 = cx.alloc_slice(sift_pg_base::guard::opt_slice(slot.f8, SIFT_FRAME_ROWS))?.as_mut_ptr();
             return Ok(HostFSlot { f8, ..slot });
         }
         let count = slot.nstr as usize;
         let offsets = sift_pg_base::guard::opt_slice(slot.off, count + 1);
         let bytes = sift_pg_base::guard::opt_slice(slot.bytes_buf.cast::<u8>(), offsets[count] as usize);
-        let off = crate::leaf::alloc_cx(cx, core::mem::size_of_val(offsets), false)?.cast();
-        sift_pg_base::guard::copy_opt(offsets.as_ptr(), off, offsets.len());
-        let bytes_buf = crate::leaf::copy_bytes_in_cx(cx, bytes)?.cast();
+        let off = cx.alloc_slice(offsets)?.as_mut_ptr();
+        let bytes_buf = cx.alloc_slice(bytes)?.as_mut_ptr().cast();
         Ok(HostFSlot { off, bytes_buf, ..slot })
     }
 }
@@ -447,7 +441,7 @@ pub(crate) unsafe fn read_pack_block<'a>(
             CACHE_CX.get().gc_b_cx
         } else {
             gc_b_drop_unkept();
-            let cx = make_unkept_cx(c"sift f2 unkept block", gc_bu_gone)?.cast();
+            let cx = make_unkept_cx(c"sift f2 unkept block", gc_bu_gone)?.as_ptr().cast();
             let mut state = CACHE_CX.get();
             state.gc_bu_cx = cx;
             CACHE_CX.set(state);

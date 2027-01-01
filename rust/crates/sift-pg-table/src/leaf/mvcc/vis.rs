@@ -231,16 +231,16 @@ unsafe extern "C" fn chk_vis_cb(_rel: *mut c_void, tid: u64, loc: *const CSiftF2
         sift_f2_pg_gate(SIFT_F2_GATE_LOCATE_VISIBLE);
     }
 }
-pub unsafe fn locate_visible_res(
-    rel: &sift_abi::HostRel,
-    store_slot: &mut *mut c_void,
+pub unsafe fn locate_visible_res<'r>(
+    rel: &'r sift_abi::HostRel,
+    store_slot: &mut &'r crate::types::CSiftF2Store,
     tid: u64,
     vis: &RefCell<CSiftTblVis>,
     hold_gb: bool,
-    loc: *mut CSiftF2Loc,
-    out: (*mut u64, *mut bool, *mut CSiftF2PackedTry),
+    loc: &mut CSiftF2Loc,
+    out: (&mut u64, &mut bool, Option<&mut CSiftF2PackedTry>),
 ) -> Result<bool, SiftError> {
-    let (mver, waiting, packed_p) = out;
+    let (mver, waiting, mut packed_p) = out;
     unsafe {
         *waiting = false;
         let snap = vis.borrow().snap;
@@ -257,8 +257,8 @@ pub unsafe fn locate_visible_res(
                 return Ok(false);
             }
         }
-        let store = store_open_impl(rel.as_ptr())?.cast();
-        *store_slot = store;
+        let store = store_open_impl(rel.as_ptr())?;
+        *store_slot = &*store;
         let mut p = PtVisCtx { vis, vis_ok: false, err: None };
         let mut found = locate_checked_packed_res(
             rel,
@@ -266,7 +266,7 @@ pub unsafe fn locate_visible_res(
             tid,
             (chk_vis_cb as *const u8).cast(),
             (&raw mut p).cast(),
-            packed_p.cast(),
+            packed_p.as_deref_mut().map_or(ptr::null_mut(), |p| ptr::from_mut(p).cast()),
             loc,
             mver,
         )?;
@@ -299,7 +299,7 @@ pub unsafe fn locate_visible_res(
                 return Ok(false);
             }
         }
-        if !packed_p.is_null() && (*packed_p.cast::<CSiftF2PackedTry>()).found {
+        if packed_p.is_some_and(|p| p.found) {
             return Ok(true);
         }
         if !p.vis_ok {
@@ -316,7 +316,7 @@ pub unsafe fn tuple_satisfies_try(
     slot: &sift_abi::HostSlot,
     snap: &sift_abi::HostSnap,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut store = store_open_impl(rel.as_ptr())?.cast();
+    let mut store = unsafe { &*store_open_impl(rel.as_ptr())? };
     let tid = sift_f2_pg_slot_tid(slot);
     let mut v: CSiftTblVis = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut loc: CSiftF2Loc = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -325,15 +325,7 @@ pub unsafe fn tuple_satisfies_try(
     crate::leaf::ser_op(rel, crate::leaf::Serializable::Page(snap, tid))?;
     sift_rs_tbl_f2_vis_begin(&mut v, rel, snap);
     let ok = unsafe {
-        locate_visible_res(
-            rel,
-            &mut store,
-            tid,
-            &RefCell::new(v),
-            false,
-            (&raw mut loc).cast(),
-            (ptr::null_mut(), &mut wait, ptr::null_mut()),
-        )?
+        locate_visible_res(rel, &mut store, tid, &RefCell::new(v), false, &mut loc, (&mut 0, &mut wait, None))?
     };
     if ok && !wait {
         unsafe { sift_f2_gbuf_unref(loc.gb) };

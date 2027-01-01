@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_table_f2::lock::directory::{DirOutcome, Directory};
 use sift_table_f2::lock::esc::PartEscEntry;
 use sift_table_f2::lock::esc_state::{DirArg, DirOp};
@@ -25,12 +26,9 @@ fn table_bytes() -> usize {
 }
 /// Room to start the table at a cache line.
 const SLACK: usize = 128;
-fn aligned(raw: *mut c_void) -> *mut CSiftRowLockShmLayout {
-    raw.wrapping_byte_add(raw.align_offset(SLACK)).cast()
-}
 unsafe extern "C" fn esc_shm_init_cb(raw: *mut c_void, _arg: *mut c_void) {
     sift_pg_base::ffi_catch_keep!((), {
-        let at = aligned(raw);
+        let at = raw.map_addr(|a| a.next_multiple_of(SLACK)).cast::<CSiftRowLockShmLayout>();
         // SAFETY: the memory is new, has `table_bytes` after `at`, and only this process knows it. Zeros are a valid
         // table: no entry, no intent, no page.
         unsafe {
@@ -58,9 +56,10 @@ pub fn esc_attach_shm(create: bool) -> Result<Option<RowLockShm>, SiftError> {
     } else {
         dsm_find(name)?.map_or(ptr::null_mut(), |(at, _)| at)
     };
-    if !raw.is_null() {
+    let at = raw.map_addr(|a| a.next_multiple_of(SLACK)).cast::<CSiftRowLockShmLayout>();
+    if let Some(at) = unsafe { PgRef::from_raw(at) } {
         // SAFETY: `esc_shm_init_cb` of this build made the table, and it stays mapped for the life of the backend.
-        return Ok(Some(unsafe { RowLockShm::mapped(aligned(raw)) }));
+        return Ok(Some(unsafe { RowLockShm::mapped(at) }));
     }
     if create {
         let why = sift_dsm_why();
@@ -81,7 +80,8 @@ fn wait_briefly() -> impl FnMut() {
 impl RowLockShm {
     /// # Safety
     /// `at` is the table that `esc_shm_init_cb` made, and stays mapped.
-    unsafe fn mapped(at: *const CSiftRowLockShmLayout) -> Self {
+    unsafe fn mapped(at: PgRef<'static, CSiftRowLockShmLayout>) -> Self {
+        let at = at.as_ptr();
         let n = backends();
         // SAFETY: the parts follow the table in this order, as `table_bytes` counts them. What several processes write
         // is atomic or in a cell.
@@ -109,22 +109,25 @@ impl RowLockShm {
     pub fn rows(self) -> &'static CSiftRowLockTable {
         &self.layout.rows
     }
-    fn entries(self, stripe: usize) -> (*mut PartEscEntry, usize) {
+    fn entries(&self, stripe: usize) -> &[UnsafeCell<PartEscEntry>] {
         let n = self.layout.buckets as usize;
-        (self.entries[stripe * n..][..n].as_ptr().cast_mut().cast(), n)
+        &self.entries[stripe * n..][..n]
     }
     fn change<R>(self, stripe: usize, change: impl FnOnce(&mut Directory<'_>) -> R) -> R {
         let mut n = self.layout.directory[stripe].n.lock();
-        let (first, buckets) = self.entries(stripe);
+        let cells = self.entries(stripe);
         // SAFETY: the stripe is locked exclusively until `n` goes, after the entries.
-        change(&mut Directory { n: &mut n, entries: unsafe { sift_pg_base::guard::opt_slice_mut(first, buckets) } })
+        change(&mut Directory {
+            n: &mut n,
+            entries: unsafe { sift_pg_base::guard::opt_slice_mut(cells.as_ptr().cast_mut().cast(), cells.len()) },
+        })
     }
     fn holders(self, stripe: usize, holds: impl Fn(&PartEscEntry) -> bool) -> Vec<u32> {
         let n = self.layout.directory[stripe].n.read();
-        let (first, _) = self.entries(stripe);
+        let cells = &self.entries(stripe)[..*n as usize];
         // SAFETY: the stripe is locked against changes until `n` goes, after the entries.
-        let entries = unsafe { sift_pg_base::guard::opt_slice(first, *n as usize) };
-        entries.iter().filter(|e| holds(e)).map(|e| e.top_xid).collect()
+        let entries = cells.iter().map(|cell| unsafe { &*cell.get() });
+        entries.filter(|e| holds(e)).map(|e| e.top_xid).collect()
     }
     fn directory_cap(self) -> u32 {
         let test_cap = (crate::leaf::lock_rowlock_gucs().u0 >> 32) as i32;

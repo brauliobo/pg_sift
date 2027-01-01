@@ -160,11 +160,11 @@ impl F2ScanPin {
         hold(Hold::Pin(pin))?;
         Ok(Self { raw: pin.as_ptr() })
     }
-    pub(super) fn as_ptr(&self) -> *mut CSiftF2PartPin {
-        self.raw
+    pub(super) fn borrow(&self) -> Result<PgRef<'_, CSiftF2PartPin>, SiftError> {
+        unsafe { PgRef::from_raw(self.raw) }.ok_or_else(|| SiftError::invariant("missing scan part pin"))
     }
-    fn into_raw(self) -> *mut CSiftF2PartPin {
-        core::mem::ManuallyDrop::new(self).raw
+    pub(super) fn data(&self) -> &CSiftF2PartPin {
+        unsafe { &*self.raw }
     }
 }
 impl Drop for F2ScanPin {
@@ -200,7 +200,7 @@ pub(crate) struct ScanStateRs {
     gb: *mut CSiftF2GranuleBuf,
     pin_part_id: u64,
     saw_col_delta: bool,
-    pin: *mut CSiftF2PartPin,
+    pin: Option<core::mem::ManuallyDrop<F2ScanPin>>,
     remote_pf: *mut c_void,
     pf_next_g: u32,
     pf_cb_armed: bool,
@@ -256,8 +256,9 @@ unsafe extern "C" fn sc_par_sub(e: c_int, sub: u32, par: u32, _a: *mut c_void) {
 }
 pub unsafe fn sc_par_estimate_try(rel: &HostRel) -> Result<usize, SiftError> {
     unsafe { sift_r3_stage_flush_with_deletes(rel.as_ptr()) }?;
-    let cx =
-        unsafe { alloc_exact_mcxt(&*crate::leaf::sift_f2_pg_top_xact_cx().cast(), c"sift table parallel scan units") }?;
+    let cx = unsafe {
+        alloc_exact_mcxt(&*crate::leaf::sift_f2_pg_top_xact_cx().as_ptr().cast(), c"sift table parallel scan units")
+    }?;
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
     let res = (|| -> Result<ParImage, SiftError> {
         let store = store_open_impl(rel.as_ptr())?;
@@ -288,7 +289,7 @@ pub unsafe fn sc_par_estimate_try(rel: &HostRel) -> Result<usize, SiftError> {
     let rid = crate::leaf::rel_id(rel);
     let subid = sift_pg_base::pg::xact::current_subxact();
     let top = unsafe { crate::leaf::sift_f2_pg_top_xact_cx() };
-    let _old2_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(top.cast()) };
+    let _old2_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(top.as_ptr().cast()) };
     sift_xact_touch();
     if !SC_PAR_HOOKED.get() {
         sift_xact_callback(Some(sc_par_xend), ptr::null_mut());
@@ -395,7 +396,7 @@ pub(crate) unsafe fn sc_page_try(
             let owner = sift_pg_base::pg::PgMemCtx::from_owned(raw)
                 .ok_or_else(|| SiftError::invariant("missing TID scan context"))?;
             let tid_scan = crate::host::tid_scan_open_res(&*s.rel, s.store, raw)?;
-            let patch_cx = crate::leaf::alloc_mcxt(owner.mcxt(), c"sift f2 page patches")?;
+            let patch_cx = crate::leaf::alloc_mcxt(owner.mcxt(), c"sift f2 page patches")?.as_ptr();
             sift_col_delta_scan_set_view(s.delta.cast(), crate::host::sift_f2_tid_scan_view(tid_scan.cast()).cast());
             crate::leaf::sift_f2_pg_gate(sift_table_f2::leaf_page_smp_records::SIFT_F2_GATE_BITMAP_VIEW);
             empty.insert(Box::new(SiftTblF2PageRs {

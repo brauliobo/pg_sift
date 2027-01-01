@@ -1,9 +1,12 @@
+use crate::cd::fold_orch::Trail;
+#[cfg(feature = "testing")]
+use crate::cd::fold_orch::trail_page_at_cb;
 #[cfg(feature = "testing")]
 use crate::host::pg_mcxt_delete;
 use crate::leaf::cd_fold::*;
-pub unsafe fn cd_manifest_read_parts(rel: *mut sift_abi::HostRel, e: *const c_void, np: *mut c_int) -> *mut c_void {
-    unsafe { sift_manifest_read_parts(rel, e.cast(), np).cast() }
-}
+use core::marker::PhantomData;
+use sift_abi::pg::BLCKSZ;
+use sift_pg_base::pg::McxtOps;
 pub fn cd_rel_is_index(rel: &sift_abi::HostRel) -> bool {
     let rfl = crate::leaf::rel_flags(rel);
     (rfl & (1 << 4)) != 0
@@ -12,38 +15,35 @@ pub fn cd_xlog_pages_written() -> u64 {
     crate::leaf::cd_env_io().map_or(0, |e| e.u2)
 }
 pub unsafe fn cd_gc_commit_empty(
-    rel: *mut sift_abi::HostRel,
+    rel: &HostRel,
     pid: u64,
-    e: *const CSiftPartitionEntry,
-    rl: *mut CSiftExtent,
-    nr: c_int,
-    db: *mut u32,
-    ndir: c_int,
+    e: &CSiftPartitionEntry,
+    release: &[CSiftExtent],
+    dirs: &[u32],
 ) {
     let edit = crate::types::CSiftManifestEdit {
         part_id: pid,
-        key_lo: unsafe { (*e).key_lo.as_ptr() },
+        key_lo: e.key_lo.as_ptr(),
         set_col_delta: true,
         new_col_delta: unsafe { core::ptr::read(ptr::from_ref(&cd_anchor_none()).cast()) },
-        release: rl,
-        nrelease: nr,
-        struct_release: db,
-        nstruct_release: ndir,
+        release: release.as_ptr().cast_mut(),
+        nrelease: release.len() as c_int,
+        struct_release: dirs.as_ptr().cast_mut(),
+        nstruct_release: dirs.len() as c_int,
         ..Default::default()
     };
-    unsafe { sift_manifest_commit(rel, ptr::from_ref(&edit)) };
+    unsafe { sift_manifest_commit(rel.as_ptr(), ptr::from_ref(&edit)) };
 }
 pub unsafe fn cd_gc_replace_segment(
-    rel: *mut sift_abi::HostRel,
-    e_p: *const CSiftPartitionEntry,
-    trail: &mut crate::cd::fold_orch::Trail,
+    rel: &HostRel,
+    e: &CSiftPartitionEntry,
+    trail: &mut Trail,
     npages: c_int,
     plan: &CSiftColDeltaCompactPlan,
     pfx: &CSiftColDeltaAnchor,
 ) {
     crate::leaf::cd_visit_id(22);
-    let e = unsafe { &*e_p };
-    let mut co = unsafe { CarryChain::new(&*rel, e) };
+    let mut co = unsafe { CarryChain::new(rel, e) };
     let pfx_a = *pfx;
     if cd_anchor_has_chain(&pfx_a) {
         co.set_prefix(pfx_a);
@@ -76,7 +76,7 @@ pub unsafe fn cd_gc_replace_segment(
             blk1,
         );
         if !ok {
-            cd_corrupt_raise(unsafe { &*rel }, "GC replace_segment release mismatch");
+            cd_corrupt_raise(rel, "GC replace_segment release mismatch");
         }
         sr_vec.extend_from_slice(&d.replace_blks);
     }
@@ -92,7 +92,7 @@ pub unsafe fn cd_gc_replace_segment(
         ..Default::default()
     };
     unsafe {
-        sift_manifest_commit(rel, ptr::from_ref(&edit));
+        sift_manifest_commit(rel.as_ptr(), ptr::from_ref(&edit));
         d.replace_blks.clear();
         co.finish(true);
     }
@@ -111,15 +111,13 @@ pub fn cd_horizon(hz: CFullTransactionId) -> Result<CSiftColDeltaHorizon, SiftEr
 }
 #[cfg(feature = "testing")]
 pub unsafe fn cd_test_classify_bytes(
-    rel: *mut sift_abi::HostRel,
-    e: *const SiftPartitionEntry,
+    rel: &HostRel,
+    e: &SiftPartitionEntry,
     hz_u64: u64,
-    npages: c_int,
-    page_fn: unsafe extern "C" fn(*mut c_void, c_int, *mut u32, *mut u32) -> *const c_char,
-    page_ctx: *mut c_void,
+    trail: &mut Trail,
 ) -> Result<i64, SiftError> {
     unsafe {
-        let parts = read_parts_vec(&*rel, &*e, None, None, None, None)?
+        let parts = read_parts_vec(rel, e, None, None, None, None)?
             .ok_or_else(|| SiftError::invariant("incomplete unbounded part list read"))?;
         let mut cx = ptr::null_mut();
         host_result!(sift_f2s3_chk_mcxt_create_try(c"sift delta classification".as_ptr(), &mut cx))?;
@@ -129,9 +127,9 @@ pub unsafe fn cd_test_classify_bytes(
         let hz = CSiftColDeltaHorizon { ctx: &mut hc, status: sift_col_delta_horizon_status };
         let _outer_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut pass = sift_col_delta_pass_begin(&live, &live, &hz, u32::MAX);
-        for j in 0..npages {
-            let (mut seq, mut left) = (0u32, 0u32);
-            let pg = page_fn(page_ctx, j, &mut seq, &mut left);
+        for j in 0..trail.npages {
+            let (mut seq, mut left, page) = cd_trail_page(trail, j)?;
+            let pg = page.as_ptr();
             let used = usize::from(sift_pg_base::pg::buf::page_lower(pg.cast())).saturating_sub(SIFT_PAGE_HDR_SIZE);
             let first = pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + 64);
             let end = pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE + used);
@@ -200,13 +198,12 @@ pub(super) fn sift_col_delta_patch_widen(p: &mut CSiftColDeltaPatch, scale: u8) 
     p.flags = (p.flags & !SIFT_CDCOL_KIND_MASK) | ((SIFT_CELL_STR as u8) << 1);
     Ok(())
 }
+/// Hands each row of a column that has a newer value in the granule to `set`, as text in the current context.
 pub unsafe fn sift_col_delta_patch_widened(
     gb: &CSiftF2GranuleBuf,
     attnum: i16,
     scale: u8,
-    isnull: &mut [bool],
-    strings: &mut [*const c_char],
-    lengths: &mut [u32],
+    mut set: impl FnMut(usize, Option<&[u8]>),
 ) -> Result<(), SiftError> {
     let mut it: CSiftColDeltaPatchIter = FromZeros::new_zeroed();
     let arg = if gb.patch.is_some() { gb.patch_arg.cast() } else { ptr::null() };
@@ -214,16 +211,13 @@ pub unsafe fn sift_col_delta_patch_widened(
     let cx = unsafe { &*sift_r3_mcxt_current() };
     while let Some(mut p) = unsafe { patch_iter_next(&mut it) } {
         sift_col_delta_patch_widen(&mut p, scale)?;
-        let r = usize::from(p.row_ordinal);
-        isnull[r] = p.flags & SIFT_CDCOL_IS_NULL != 0;
-        if isnull[r] {
-            strings[r] = ptr::null();
-            lengths[r] = 0;
+        let value = if p.flags & SIFT_CDCOL_IS_NULL != 0 {
+            None
         } else {
             let bytes = unsafe { opt_slice(p.val_bits as *const u8, usize::from(p.vlen)) };
-            strings[r] = crate::leaf::helpers::copy_bytes_in_cx(cx, bytes)?.cast();
-            lengths[r] = u32::from(p.vlen);
-        }
+            Some(&*cx.alloc_slice(bytes)?)
+        };
+        set(usize::from(p.row_ordinal), value);
     }
     Ok(())
 }
@@ -241,63 +235,44 @@ pub fn cd_entry_watch_fields(e: &CSiftPartitionEntry, pid: &mut u64, mblk: &mut 
     *mgen = e.manifest_gen;
     *tblk = crate::host::partentry_disk_tail_blk(e);
 }
-pub unsafe fn cd_watch_visit_try(
-    fn_p: *mut c_void,
-    arg: *mut c_void,
-    blk: u32,
-    pg: *const c_char,
-    from_used: u32,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe { crate::leaf::cd_cb_bool_try(2, (fn_p, arg), pg.cast(), blk, from_used) }
+pub type WatchVisitFn = unsafe extern "C" fn(*mut c_void, u32, *const c_char, u32) -> bool;
+pub type ReverseVisitFn = unsafe extern "C" fn(*mut c_void, *const c_char, c_int);
+/// A C callback for the pages of a delta chain, with the state that it changes.
+#[derive(Copy, Clone, Debug)]
+pub struct PageVisit<'a, F> {
+    call: F,
+    state: *mut c_void,
+    borrow: PhantomData<&'a mut ()>,
 }
-pub unsafe fn cd_walk_rev_read_try(
-    r: *const CSiftColDeltaPageReader,
-    is_dir: bool,
-    blk: u32,
-    dst: *mut c_char,
-) -> Result<*const c_char, sift_host::SiftError> {
-    let rd = unsafe { &*r };
-    let f = if is_dir { rd.read_dir } else { rd.read };
-    unsafe { crate::leaf::cd_cb_read_try((f as *mut u8).cast(), rd.ctx, blk, dst) }
+impl<'a, F: Copy> PageVisit<'a, F> {
+    /// # Safety
+    /// `call` takes a `T` as its first argument.
+    pub unsafe fn new<T>(call: F, state: &'a mut T) -> Self {
+        Self { call, state: ptr::from_mut(state).cast(), borrow: PhantomData }
+    }
 }
-pub unsafe fn cd_walk_rev_visit_try(
-    fn_p: *mut c_void,
-    arg: *mut c_void,
-    pg: *const c_char,
-    depth: c_int,
-) -> Result<(), sift_host::SiftError> {
-    crate::leaf::cd_callback_op(&mut CSiftF2PgIo {
-        a: 3,
-        p1: fn_p,
-        p2: arg,
-        cp0: pg.cast(),
-        i0: i64::from(depth),
-        ..Default::default()
-    })
+impl PageVisit<'_, WatchVisitFn> {
+    pub fn visit(&self, blk: u32, page: &[u8], from_used: u32) -> Result<bool, SiftError> {
+        let (p1, cp0) = (self.call as *mut c_void, page.as_ptr().cast());
+        let mut io = CSiftF2PgIo { a: 2, p1, p2: self.state, cp0, b: blk, c: from_used, ..Default::default() };
+        crate::leaf::cd_callback_op(&mut io)?;
+        Ok(io.b0)
+    }
 }
-pub unsafe fn cd_own<T>(p: *mut T, drop_fn: sift_pg_base::callback::HostCallback) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::pg::mcxt::register_owned_wrap(sift_r3_mcxt_current(), p.cast(), drop_fn)? };
-    Ok(())
+impl PageVisit<'_, ReverseVisitFn> {
+    pub fn visit(&self, page: &[u8], depth: c_int) -> Result<(), SiftError> {
+        let (p1, cp0) = (self.call as *mut c_void, page.as_ptr().cast());
+        let i0 = i64::from(depth);
+        crate::leaf::cd_callback_op(&mut CSiftF2PgIo { a: 3, p1, p2: self.state, cp0, i0, ..Default::default() })
+    }
 }
-pub unsafe fn cd_mcxt_reset(cx: *mut sift_abi::HostMemCtx) {
-    unsafe { pg_mcxt_reset(cx) };
-}
-pub unsafe fn cd_fold_page_read_try(
-    fn_p: *mut c_void,
-    ctx: *mut c_void,
-    i: c_int,
-) -> Result<(u32, u32, *const c_char), sift_host::SiftError> {
-    let mut io = CSiftF2PgIo { a: 4, p1: fn_p, p2: ctx, i0: i64::from(i), ..Default::default() };
+/// Page `i` of a trail: the sequence of its first record, how many records it holds, and its bytes.
+#[cfg(feature = "testing")]
+pub fn cd_trail_page(trail: &mut Trail, i: c_int) -> Result<(u32, u32, &[u8]), SiftError> {
+    let (p1, p2) = (trail_page_at_cb as *mut c_void, ptr::from_mut(trail).cast());
+    let mut io = CSiftF2PgIo { a: 4, p1, p2, i0: i64::from(i), ..Default::default() };
     crate::leaf::cd_callback_op(&mut io)?;
-    Ok((io.b, io.c, io.cp1.cast()))
-}
-pub unsafe fn cd_fold_collect_rec_try(
-    c: *mut CSiftColDeltaCollector,
-    rec: *const u8,
-    h: *const sift_f2_manifest::col_delta::SiftColDeltaEntryHdr,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_col_delta_collect_record(c, rec, h) };
-    Ok(())
+    Ok((io.b, io.c, unsafe { opt_slice(io.cp1.cast::<u8>(), BLCKSZ) }))
 }
 pub fn cd_foreign_env(
     rel: Option<&HostRel>,
@@ -312,9 +287,8 @@ pub fn cd_foreign_env(
     }
     let mut rfl = 0u8;
     if let Some(rel) = rel {
-        let mut rloc = CRelFileLocator::default();
-        unsafe { sift_f2_pg_rel_info(rel.as_ptr(), &mut rloc, ptr::null_mut(), ptr::null_mut(), &mut rfl) };
-        *loc = RelFileLocator { spc_oid: rloc.spc_oid, db_oid: rloc.db_oid, rel_number: rloc.rel_number };
+        rfl = crate::leaf::rel_flags(rel);
+        *loc = crate::leaf::rel_locator(rel);
     }
     let env = crate::leaf::cd_env_io().unwrap_or_default();
     *prim = (rfl & (1 << 1)) == 0;

@@ -1,5 +1,8 @@
+use crate::common::CSiftTouched;
 use crate::leaf::{CSiftF2PgIo, sift_f2_pg_lock_op_try};
 use core::ffi::c_int;
+use core::mem::{size_of, size_of_val};
+use core::ptr::NonNull;
 use sift_abi::{HostBufFile, HostRel, PgDsaArea};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
@@ -11,37 +14,40 @@ fn raw_lock_op(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
 
 /* ---- Spill Buffile ops (1..6) ---- */
 
-#[inline]
-pub fn lock_spill_create_write(src: *const u8, bytes: u64) -> Result<*mut HostBufFile, SiftError> {
-    let mut io = CSiftF2PgIo { cp0: src.cast(), u0: bytes, ..Default::default() };
-    raw_lock_op(1, &mut io)?;
-    Ok(io.p1.cast())
-}
+/// A temporary file of the row lock spill. The spill keeps it until `close` or `lock_spill_reset_host`.
+#[derive(Copy, Clone, Debug)]
+#[repr(transparent)]
+pub struct LockSpillFile(NonNull<HostBufFile>);
+impl LockSpillFile {
+    pub fn create(rows: &[CSiftTouched]) -> Result<Self, SiftError> {
+        let mut io = CSiftF2PgIo { cp0: rows.as_ptr().cast(), u0: size_of_val(rows) as u64, ..Default::default() };
+        raw_lock_op(1, &mut io)?;
+        NonNull::new(io.p1.cast()).map(Self).ok_or_else(|| SiftError::invariant("no spill file"))
+    }
 
-#[inline]
-pub fn lock_spill_append(bf_slot: &mut *mut HostBufFile, src: *const u8, bytes: u64) -> Result<(), SiftError> {
-    let mut io =
-        CSiftF2PgIo { p1: core::ptr::from_mut(bf_slot).cast(), cp0: src.cast(), u0: bytes, ..Default::default() };
-    raw_lock_op(2, &mut io)
-}
+    /// Writes after the rows of the file in `slot`, which is created first if there is none.
+    pub fn append(slot: &mut Option<Self>, rows: &[CSiftTouched]) -> Result<(), SiftError> {
+        let (p1, cp0) = (core::ptr::from_mut(slot).cast(), rows.as_ptr().cast());
+        raw_lock_op(2, &mut CSiftF2PgIo { p1, cp0, u0: size_of_val(rows) as u64, ..Default::default() })
+    }
 
-#[inline]
-pub fn lock_spill_rewind(file: *mut HostBufFile, aborting: bool) -> Result<bool, SiftError> {
-    let mut io = CSiftF2PgIo { p1: file.cast(), b0: aborting, b1: true, ..Default::default() };
-    raw_lock_op(3, &mut io)?;
-    Ok(io.b1)
-}
+    pub fn rewind(self, aborting: bool) -> Result<bool, SiftError> {
+        let mut io = CSiftF2PgIo { p1: self.0.as_ptr().cast(), b0: aborting, b1: true, ..Default::default() };
+        raw_lock_op(3, &mut io)?;
+        Ok(io.b1)
+    }
 
-#[inline]
-pub fn lock_spill_read(file: *mut HostBufFile, dst: *mut u8, bytes: u64, aborting: bool) -> Result<u64, SiftError> {
-    let mut io = CSiftF2PgIo { p1: file.cast(), p2: dst.cast(), u0: bytes, b0: aborting, ..Default::default() };
-    raw_lock_op(4, &mut io)?;
-    Ok(io.u1)
-}
+    /// The number of whole rows read.
+    pub fn read(self, rows: &mut [CSiftTouched], aborting: bool) -> Result<usize, SiftError> {
+        let (p1, p2) = (self.0.as_ptr().cast(), rows.as_mut_ptr().cast());
+        let mut io = CSiftF2PgIo { p1, p2, u0: size_of_val(rows) as u64, b0: aborting, ..Default::default() };
+        raw_lock_op(4, &mut io)?;
+        Ok(io.u1 as usize / size_of::<CSiftTouched>())
+    }
 
-#[inline]
-pub fn lock_spill_close(file: *mut HostBufFile) {
-    let _ = raw_lock_op(5, &mut CSiftF2PgIo { p1: file.cast(), ..Default::default() });
+    pub fn close(self) {
+        let _ = raw_lock_op(5, &mut CSiftF2PgIo { p1: self.0.as_ptr().cast(), ..Default::default() });
+    }
 }
 
 #[inline]
@@ -91,10 +97,10 @@ pub fn lock_in_recovery() -> bool {
 }
 
 #[inline]
-pub fn lock_latest_snap() -> Result<*mut u8, SiftError> {
+pub unsafe fn lock_latest_snap<'a>() -> Result<Option<&'a sift_abi::HostSnap>, SiftError> {
     let mut io = CSiftF2PgIo { a: 5, ..Default::default() };
     raw_lock_op(8, &mut io)?;
-    Ok(io.p1.cast())
+    Ok(unsafe { io.p1.cast::<sift_abi::HostSnap>().as_ref() })
 }
 
 /* ---- 2PC & Page locks (op 9) ---- */
@@ -115,9 +121,22 @@ pub fn lock_2pc_present_host(dbid: u32, relid: u32) -> bool {
 }
 
 #[inline]
-pub fn lock_2pc_probe_host(dbid: u32, relid: u32, tid: u64, lm: c_int, tmfd: *mut u8) -> Result<bool, SiftError> {
-    let mut io =
-        CSiftF2PgIo { a: 2, b: dbid, c: relid, u0: tid, i0: i64::from(lm), p1: tmfd.cast(), ..Default::default() };
+pub fn lock_2pc_probe_host(
+    dbid: u32,
+    relid: u32,
+    tid: u64,
+    lm: c_int,
+    tmfd: &mut crate::leaf::lock::CTmFailureData,
+) -> Result<bool, SiftError> {
+    let mut io = CSiftF2PgIo {
+        a: 2,
+        b: dbid,
+        c: relid,
+        u0: tid,
+        i0: i64::from(lm),
+        p1: core::ptr::from_mut(tmfd).cast(),
+        ..Default::default()
+    };
     raw_lock_op(9, &mut io)?;
     Ok(io.u1 != 0)
 }
@@ -162,10 +181,12 @@ pub fn lock_page_release(db: u32, rel: u32, blk: u32, mode: c_int) {
 /* ---- MultiXact ops (op 10) ---- */
 
 #[inline]
-pub fn lock_mx_read(mx: u32, members_out: *mut u8) -> Result<c_int, SiftError> {
-    let mut io = CSiftF2PgIo { a: 0, b: mx, p1: members_out.cast(), ..Default::default() };
+pub fn lock_mx_read(mx: u32, members: &mut crate::common::CSiftMxMembers) -> Result<(), SiftError> {
+    let mut io =
+        CSiftF2PgIo { a: 0, b: mx, p1: core::ptr::from_mut(&mut members.members).cast(), ..Default::default() };
     raw_lock_op(10, &mut io)?;
-    Ok(io.i0 as c_int)
+    members.n = io.i0 as c_int;
+    Ok(())
 }
 
 #[inline]
@@ -201,9 +222,9 @@ pub fn lock_ovf_dsa_area(
     tranche: c_int,
     init: bool,
     create: bool,
-) -> *mut PgDsaArea {
+) -> Option<&'static PgDsaArea> {
     let p1 = core::ptr::from_ref(handle).cast_mut().cast();
     let mut io = CSiftF2PgIo { p1, a: tranche as u32, b0: init, b1: create, ..Default::default() };
     let _ = raw_lock_op(14, &mut io);
-    io.p2.cast()
+    unsafe { io.p2.cast::<PgDsaArea>().as_ref() }
 }

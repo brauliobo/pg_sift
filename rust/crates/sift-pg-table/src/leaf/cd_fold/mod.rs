@@ -12,7 +12,7 @@ use crate::cd::compact::{CSiftColDeltaCompactPlan, CSiftColDeltaHorizon, CSiftCo
 use crate::cd::compact::{CSiftColDeltaEntryHdr, sift_col_delta_pass_begin, sift_col_delta_pass_class};
 use crate::cd::delta_events::sift_tbl_cd_foreign_writers_into;
 
-use crate::cd::dir_cov_pg::{CSiftColDeltaDirEntry, CSiftColDeltaPageReader};
+use crate::cd::dir_cov_pg::CSiftColDeltaDirEntry;
 
 use crate::cd::foreign::CSiftColDeltaEntryHdr as ForeignEntryHdr;
 use crate::cd::foreign::{sift_rs_foreign_evict_one, sift_rs_foreign_oldest};
@@ -27,10 +27,10 @@ use crate::common::{
 use crate::f2::api_ddl::sift_tbl_blob_release_ref;
 use crate::host::{
     pg_mcxt_reset, sift_cache_commit, sift_cache_register, sift_cache_tick, sift_cache_used_in_xact,
-    sift_cdi_walk_group, sift_col_delta_collect_record, sift_col_delta_patches_of, sift_f2_fold_due,
-    sift_f2d_read_next_fxid, sift_f2s3_chk_mcxt_create_try, sift_manifest_commit, sift_manifest_read_col_delta,
-    sift_manifest_read_parts, sift_part_open, sift_part_read_section, sift_part_section, sift_r3_l0_pace_pay_try,
-    sift_r3_mcxt_current, sift_tid_hash_probe, sift_xid_horizon_init, store_open_impl,
+    sift_cdi_walk_group, sift_col_delta_patches_of, sift_f2_fold_due, sift_f2d_read_next_fxid,
+    sift_f2s3_chk_mcxt_create_try, sift_manifest_commit, sift_manifest_read_col_delta, sift_part_open,
+    sift_part_read_section, sift_part_section, sift_r3_l0_pace_pay_try, sift_r3_mcxt_current, sift_tid_hash_probe,
+    sift_xid_horizon_init, store_open_impl,
 };
 #[cfg(feature = "testing")]
 use crate::host::{read_parts_vec, sift_col_delta_recs_init, sift_col_delta_recs_next};
@@ -41,22 +41,21 @@ use crate::leaf::cd_disk::{
 };
 use crate::leaf::cd_exec::{CSiftColDeltaOps, CSiftColDeltaWriters, cd_rec_is_of_row, cd_writers_add};
 pub use crate::leaf::cd_fold::api::*;
-use crate::leaf::{sift_f2_pg_point, sift_f2_pg_rel_info};
+use crate::leaf::sift_f2_pg_point;
 use crate::rows::{FoldRows, kind_code};
 #[cfg(feature = "testing")]
 use crate::types::CSiftColDeltaRecs;
 use crate::types::{
-    CCacheKind, CGranuleDesc, CSiftColDeltaCollector, CSiftColDeltaPatchIter, CSiftF2GranuleBuf, CSiftPartitionEntry,
-    CXidHorizonCache, sift_f2_pg_vac_delay_point_try,
+    CCacheKind, CGranuleDesc, CSiftColDeltaPatchIter, CSiftF2GranuleBuf, CSiftPartitionEntry, CXidHorizonCache,
+    sift_f2_pg_vac_delay_point_try,
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
+use sift_abi::ffi::CSiftExtent;
 use sift_abi::ffi::CSiftTidIndexEntry;
-use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
-
 use sift_abi::{HostRel, SiftErrBuf};
 #[cfg(feature = "testing")]
 use sift_f2_manifest::wire::SiftPartitionEntry;
@@ -135,13 +134,6 @@ static FOREIGN_CACHE_KIND: SyncCacheKind = SyncCacheKind(CCacheKind {
 /* ---- Fold/GC leaf hooks (`cd_fold_orch.rs`) ---- */
 pub fn cd_phase_visit(id: u32) {
     crate::leaf::cd_visit_id(id);
-}
-pub unsafe fn cd_trail_read_blk_try(
-    r: &CSiftColDeltaPageReader,
-    blk: u32,
-    dst: *mut c_char,
-) -> Result<*const c_char, sift_host::SiftError> {
-    unsafe { crate::leaf::cd_cb_read_try((r.read as *mut u8).cast(), r.ctx, blk, dst) }
 }
 #[derive(Debug)]
 pub struct FoldEnv {
@@ -280,10 +272,10 @@ unsafe extern "C" fn place_match_cb(arg: *mut c_void, granule: u32, row: u16) {
     }
 }
 pub unsafe fn sift_col_delta_fold_place_hashed(
-    rel: *mut HostRel,
+    rel: &HostRel,
     d: &CSiftPartDesc,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    dir: *const CGranuleDesc,
+    part: &sift_pg_col::host::types::CSiftPart,
+    dir: &[CGranuleDesc],
     want: &[u64],
     pl: &mut [CPlaced],
     npl: &mut usize,
@@ -301,9 +293,9 @@ pub unsafe fn sift_col_delta_fold_place_hashed(
         m.tid = w;
         unsafe {
             sift_tid_hash_probe(
-                &*rel,
+                rel,
                 part,
-                dir,
+                dir.as_ptr(),
                 d.nrows,
                 m.tid,
                 probe.as_mut_ptr().cast(),
@@ -316,7 +308,7 @@ pub unsafe fn sift_col_delta_fold_place_hashed(
     Ok(m.twice)
 }
 pub unsafe fn cd_fo_place_leaf(
-    rel: *mut HostRel,
+    rel: &HostRel,
     pid: u64,
     out_parts: &[CSiftPartDesc],
     want: &[u64],
@@ -339,18 +331,21 @@ pub unsafe fn cd_fo_place_leaf(
         }
         let _pcx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pcx) };
         let (pt, dir, ngrans, has_hash) = unsafe {
-            let pt = sift_part_open(rel, d.header_blk, d.part_gen, pid as u32).cast::<crate::types::CSiftPart>();
-            let dir = sift_part_granule_dir(rel, pt).cast::<CGranuleDesc>();
+            let pt =
+                sift_part_open(rel.as_ptr(), d.header_blk, d.part_gen, pid as u32).cast::<crate::types::CSiftPart>();
+            let dir = sift_part_granule_dir(rel.as_ptr(), pt).cast::<CGranuleDesc>();
             let ngrans = (*pt).hdr().ngranules;
             let has_hash = !sift_part_section(pt, SEC_TID_HASH).is_null();
             (pt, dir, ngrans, has_hash)
         };
         if has_hash && want.len() <= (ngrans as usize * 4).max(16) {
+            let (pt, dir) = unsafe { (&*pt, opt_slice(dir, ngrans as usize)) };
             twice = unsafe { sift_col_delta_fold_place_hashed(rel, d, pt, dir, want, pl, &mut npl) }?;
         } else {
             let mut len = 0u64;
             let (tix_slice, dir_slice) = unsafe {
-                let tix = sift_part_read_section(rel, pt, SEC_TID_INDEX, &mut len).cast::<CSiftTidIndexEntry>();
+                let tix =
+                    sift_part_read_section(rel.as_ptr(), pt, SEC_TID_INDEX, &mut len).cast::<CSiftTidIndexEntry>();
                 (opt_slice(tix, ngrans as usize), opt_slice(dir, ngrans as usize))
             };
             for (g_idx, (te, gd)) in tix_slice.iter().zip(dir_slice.iter()).enumerate() {
@@ -365,7 +360,7 @@ pub unsafe fn cd_fo_place_leaf(
                 {
                     let _gcx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gcx) };
                     let tids = unsafe {
-                        let ptr = sift_part_read_tids(rel, pt.cast(), dir.cast(), g_idx as u32);
+                        let ptr = sift_part_read_tids(rel.as_ptr(), pt.cast(), dir.cast(), g_idx as u32);
                         opt_slice(ptr, usize::from(gd.nrows))
                     };
                     for (r, &t) in tids.iter().enumerate() {

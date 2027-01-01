@@ -1,6 +1,8 @@
 use crate::common::SyncCacheKind;
 use crate::host::sift_part_appends;
+use crate::leaf::cd_fold::{PageVisit, WatchVisitFn};
 use sift_f2_wire::page::{PgPageHeader, SIFT_PAGE_CRC_OFF, SIFT_PAGE_DATA_OFFSET, SiftPageOpaque, page_used};
+use sift_pg_base::callback::HostCallback;
 use sift_pg_base::zero::FromZeros;
 use sift_table_f2::col_delta::watch::WatchFields;
 use sift_table_f2::col_delta::watch_exec::run_walk_reverse;
@@ -35,20 +37,18 @@ use crate::host::{
 };
 pub use crate::leaf::cache::gcache::*;
 use crate::leaf::{
-    CSiftF2PgIo, SIFT_PD_TID_SUCC, pd_lock_page, sift_f2_pg_gate, sift_f2_pg_point, sift_f2_pg_rel_info,
-    sift_f2_pg_top_xact_cx,
+    CSiftF2PgIo, SIFT_PD_TID_SUCC, pd_lock_page, rel_info, sift_f2_pg_gate, sift_f2_pg_point, sift_f2_pg_top_xact_cx,
 };
 use crate::row::orch::row_pack_read_block_rs;
 use crate::types::{
     CCacheKind, CPendDelRec, CSiftColDeltaRecs, CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftPartTailView,
-    CSiftPartitionEntry, SIFT_PARTENTRY_TAIL_BACKED, SIFT_PD_CHAIN_ALL, sift_host_mcxt_register_cb,
+    CSiftPartitionEntry, SIFT_PARTENTRY_TAIL_BACKED, SIFT_PD_CHAIN_ALL,
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::SiftPartitionEntry;
@@ -79,10 +79,6 @@ pub extern "C" fn sift_rs_test_chain_cache_pages() -> i64 {
 use crate::common::sift_f2_invalidator_register;
 use crate::leaf::cd_disk::sift_col_delta_safe_cddir_entries;
 use crate::leaf::cd_exec::sift_col_delta_disk_reader;
-use crate::leaf::cd_fold::{
-    cd_walk_rev_read_try as sift_pg_cd_walk_rev_read_try, cd_walk_rev_visit_try as sift_pg_cd_walk_rev_visit_try,
-    cd_watch_visit_try as sift_pg_cd_watch_visit_try,
-};
 #[repr(C)]
 struct PendDelPageHdr {
     magic: u32,
@@ -331,26 +327,20 @@ impl CacheKind {
         Ok(())
     }
 }
-unsafe fn make_unkept_cx(
-    name: &'static core::ffi::CStr,
-    cb: unsafe extern "C" fn(*mut c_void),
-) -> Result<*mut c_void, SiftError> {
-    let cx = crate::leaf::alloc_mcxt(unsafe { &*sift_f2_pg_top_xact_cx().cast() }, name)?;
-    unsafe { sift_pg_base::host_result!(sift_host_mcxt_register_cb(cx.cast::<HostMemCtx>(), cb, ptr::null_mut())) }?;
+unsafe fn make_unkept_cx<'a>(name: &'static core::ffi::CStr, cb: HostCallback) -> Result<McxtRef<'a>, SiftError> {
+    let cx = crate::leaf::alloc_mcxt(unsafe { sift_f2_pg_top_xact_cx() }, name)?;
+    unsafe { cx.on_reset(cb, ptr::null_mut()) }?;
     Ok(cx)
 }
 fn cache_relation(rel: &HostRel) -> (RelFileLocator, u32) {
-    let mut loc = CRelFileLocator::default();
-    let mut hash = 0;
-    unsafe { sift_f2_pg_rel_info(rel.as_ptr(), &mut loc, ptr::null_mut(), &mut hash, ptr::null_mut()) };
-    (RelFileLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number }, hash)
+    (crate::leaf::rel_locator(rel), rel_info(rel).relhash)
 }
 /// Without the callback the chain cache would keep a context that is gone.
 pub unsafe fn cc_adopt_uncached(cx: McxtRef<'_>, is_cd: bool) -> Result<(), SiftError> {
     unsafe {
         let cb: unsafe extern "C" fn(*mut c_void) = if is_cd { cc_uc_cd_gone } else { cc_uc_pd_gone };
         cx.on_reset(cb, ptr::null_mut())?;
-        sift_cache_adopt_in_raw(cx.as_ptr(), sift_f2_pg_top_xact_cx().cast());
+        sift_cache_adopt_in_raw(cx.as_ptr(), sift_f2_pg_top_xact_cx().as_ptr().cast());
         Ok(())
     }
 }
@@ -374,8 +364,7 @@ pub struct CcRawRelInfo {
 }
 pub(crate) unsafe fn cc_rel_info(rel: &HostRel, e: &CSiftPartitionEntry) -> CcRawRelInfo {
     unsafe {
-        let (mut cloc, mut relhash, mut flags) = (CRelFileLocator::default(), 0u32, 0u8);
-        sift_f2_pg_rel_info(rel.as_ptr(), &mut cloc, ptr::null_mut(), &mut relhash, &mut flags);
+        let crate::leaf::HostRelFacts { loc: cloc, relhash, flags, .. } = rel_info(rel);
         let recovery = (flags & (1 << 1)) != 0;
         let tail_backed = (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;
         CcRawRelInfo {
@@ -657,15 +646,7 @@ fn run_cd_watch_read(
                 prune: None,
                 reader,
             },
-            |blk, page, used| {
-                sift_pg_cd_watch_visit_try(
-                    (cc_cd_idx_pg_cb as *mut u8).cast(),
-                    ptr::from_mut(log).cast(),
-                    blk,
-                    page.as_ptr().cast(),
-                    used,
-                )
-            },
+            |blk, page, used| PageVisit::new(cc_cd_idx_pg_cb as WatchVisitFn, log).visit(blk, page, used),
         )?;
         *ok_out = result.is_some();
         *r = result.unwrap_or_default();

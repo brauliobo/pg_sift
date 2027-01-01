@@ -1,24 +1,24 @@
 use super::*;
 use core::ops::Deref;
-use core::ptr::NonNull;
 use sift_pg_base::pg::externs::IsTransactionState;
 use sift_pg_base::pg::server::{dsa_free, dsa_get_address};
 use sift_table_f2::lock::{PageKind, Pages, RowLockChunk, StripeMut, StripeRef};
 sift_pg_base::pg_backend_local! {
     static ROWS: Cell<Option<&'static CSiftRowLockTable>> = const { Cell::new(None) };
-    static AREA: Cell<Option<NonNull<sift_abi::PgDsaArea>>> = const { Cell::new(None) };
+    static AREA: Cell<Option<&'static sift_abi::PgDsaArea>> = const { Cell::new(None) };
     /// Pages that a stripe gave back; each one names the next, and they are freed once its lock is.
     static EMPTIED: Cell<u64> = const { Cell::new(0) };
     static SPARE: Cell<u64> = const { Cell::new(0) };
 }
 /// The pages past the tables of the stripes, as far as this backend has mapped them.
 #[derive(Debug)]
-pub struct AreaPages(Option<NonNull<sift_abi::PgDsaArea>>);
+pub struct AreaPages(Option<&'static sift_abi::PgDsaArea>);
 impl AreaPages {
-    fn address<T: PageKind>(&self, at: u64) -> *mut T {
+    fn page_cell<T: PageKind>(&self, at: u64) -> &UnsafeCell<T> {
         assert!(self.0.is_some() && at != 0, "a page of the row locks that is not mapped");
         // SAFETY: the area is mapped, and page numbers come from the stripes, which name only pages of it.
-        self.0.map_or(ptr::null_mut(), |area| unsafe { dsa_get_address(area.as_ptr(), at) }.cast())
+        let address = self.0.map_or(ptr::null_mut(), |area| unsafe { dsa_get_address(area.as_ptr(), at) });
+        unsafe { &*address.cast() }
     }
     fn free(&self, at: u64) {
         if let (Some(area), Some(rows)) = (self.0, ROWS.get()) {
@@ -35,11 +35,11 @@ impl Pages for AreaPages {
     fn page<T: PageKind>(&self, at: u64) -> &T {
         // SAFETY: a page has the size of every kind, any bytes are a value of one, and the stripe that names it is
         // locked while `self` is in use.
-        unsafe { &*self.address(at) }
+        unsafe { &*self.page_cell(at).get() }
     }
     fn page_mut<T: PageKind>(&mut self, at: u64) -> &mut T {
         // SAFETY: as above; the stripe is locked exclusively.
-        unsafe { &mut *self.address(at) }
+        unsafe { &mut *self.page_cell(at).get() }
     }
     fn take_spare(&mut self) -> u64 {
         SPARE.replace(0)
@@ -105,19 +105,19 @@ impl CSiftRowLockTable {
     }
     fn ensure_area(&self, create: bool) {
         if AREA.get().is_none() {
-            AREA.set(NonNull::new(self.open_area(create)));
+            AREA.set(self.open_area(create));
         }
     }
-    fn open_area(&self, create: bool) -> *mut sift_abi::PgDsaArea {
+    fn open_area(&self, create: bool) -> Option<&'static sift_abi::PgDsaArea> {
         let is_made = || self.area_handle.load(Ordering::SeqCst) != 0;
-        let mut area = ptr::null_mut();
+        let mut area = None;
         if create && !is_made() {
             let _making = self.area_lock.lock();
             if !is_made() {
                 area = crate::leaf::lock_ovf_dsa_area(&self.area_handle, self.area_lock.tranche(), true, true);
             }
         }
-        if area.is_null() && is_made() {
+        if area.is_none() && is_made() {
             area = crate::leaf::lock_ovf_dsa_area(&self.area_handle, self.area_lock.tranche(), false, create);
         }
         area

@@ -18,8 +18,7 @@ pub unsafe fn cds_map_key_now_try(
         if !latest && (snap_ty != SNAPSHOT_MVCC || snap_xcc == 0) {
             return Ok(None);
         }
-        let (mut loc, mut rfl) = (CRelFileLocator::default(), 0u8);
-        sift_f2_pg_rel_info(rel.as_ptr(), &mut loc, ptr::null_mut(), ptr::null_mut(), &mut rfl);
+        let (loc, rfl) = (crate::leaf::file_locator(rel), crate::leaf::rel_flags(rel));
         let rec = (rfl & (1 << 1)) != 0;
         let env = crate::leaf::cd_env_io()?;
         let mut k = CScanMapKey::default();
@@ -209,8 +208,7 @@ pub unsafe fn cds_point_read_try(
         sift_f2_pg_gate(SIFT_F2_GATE_CD_FETCH);
         let guard = StructReadGuard::begin(rel)?;
         let snap_ty = crate::leaf::snap_type_of(&*v.snap);
-        let (mut loc, mut rfl) = (CRelFileLocator::default(), 0u8);
-        sift_f2_pg_rel_info(rel.as_ptr(), &mut loc, ptr::null_mut(), ptr::null_mut(), &mut rfl);
+        let (loc, rfl) = (crate::leaf::file_locator(rel), crate::leaf::rel_flags(rel));
         let recovery = (rfl & (1 << 1)) != 0;
         let mut meta = SiftColMetaPageData::default();
         let cacheable = if !recovery && ver != 0 && snap_ty == SNAPSHOT_MVCC && !v.serializable {
@@ -273,8 +271,7 @@ pub unsafe fn sift_col_delta_writers_of(
         let t = CSiftColDeltaTarget { part_gen: pin.part_gen, granule_id: gb.granule_id, row_ordinal: loc.row, tid };
         crate::common::tbl_pg_val(rel.as_ptr(), || {
             let guard = StructReadGuard::begin(rel)?;
-            let mut rloc = CRelFileLocator::default();
-            sift_f2_pg_rel_info(rel.as_ptr(), &mut rloc, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+            let rloc = crate::leaf::file_locator(rel);
             let app = sift_part_appends(&rloc, e.part_id as u32);
             let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
             if loc.captured_version != 0 {
@@ -360,12 +357,11 @@ pub unsafe fn cd_modify_verdict(
     if !last.found {
         return CSiftColDeltaVerdict::default();
     }
-    let mut rloc = CRelFileLocator::default();
+    let rloc = crate::leaf::file_locator(rel);
     let mut vis: CSiftTblVis = FromZeros::new_zeroed();
     unsafe {
         crate::f2::mvcc::sift_rs_tbl_f2_vis_begin(&mut vis, rel, snap);
         let ops = col_delta_ops_init(Some(&mut vis));
-        sift_f2_pg_rel_info(rel.as_ptr(), &mut rloc, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         sift_col_delta_judge(ptr::from_ref(&rloc).cast(), tid, cid, &last, ptr::from_ref(&ops).cast())
     }
 }

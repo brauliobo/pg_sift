@@ -10,7 +10,7 @@ use sift_table_f2::lock::spill::TouchedSpillRec;
 use sift_table_f2::lock::touched::{TOUCHED_CHUNK, TouchedCore, TouchedRowSlot, TouchedStorage};
 #[derive(Copy, Clone, Debug)]
 pub struct CTouchedHostOps {
-    pub txn_cx: unsafe fn() -> Result<*mut HostMemCtx, SiftError>,
+    pub txn_cx: unsafe fn() -> Result<&'static HostMemCtx, SiftError>,
     pub cache_room: unsafe extern "C" fn(bytes: usize) -> bool,
     pub release_os: unsafe extern "C" fn(bytes: usize),
 }
@@ -59,7 +59,7 @@ impl TouchedStorage for PgTouchedStorage {
         let chunk_bytes = TOUCHED_CHUNK * size_of::<TouchedRowSlot>();
         let buf = if let Some(ops) = host {
             let p = unsafe {
-                let cx = (ops.txn_cx)()?;
+                let cx = (ops.txn_cx)()?.as_ptr();
                 host_alloc(cx, chunk_bytes, align_of::<TouchedRowSlot>(), false).cast::<TouchedRowSlot>()
             };
             if p.is_null() {
@@ -107,7 +107,7 @@ impl TouchedStorage for PgTouchedStorage {
         let bytes = cap * size_of::<u32>();
         let new_ix = if let Some(ops) = host {
             let p = unsafe {
-                let cx = (ops.txn_cx)()?;
+                let cx = (ops.txn_cx)()?.as_ptr();
                 host_alloc(cx, bytes, align_of::<u32>(), true).cast::<u32>()
             };
             if p.is_null() {

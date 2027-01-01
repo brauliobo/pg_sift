@@ -79,7 +79,7 @@ fn ft_new<'a>(
         rel: rel_p,
         store,
         cx: par_p,
-        rowcx: rowcx.cast(),
+        rowcx: rowcx.as_ptr().cast(),
         gb: ptr::null_mut(),
         gb_version: 0,
         held,
@@ -106,8 +106,7 @@ fn ft_new<'a>(
     unsafe {
         sift_rs_col_delta_scan_begin(rel_p, fr.vis.as_ptr().cast(), par_p, true, ptr::from_mut(&mut fr.delta).cast())
     }?;
-    let shell = crate::leaf::alloc_cx(par, size_of::<F2FetchShell>(), false)?.cast::<F2FetchShell>();
-    unsafe { shell.write(F2FetchShell { rel: rel_p, header_room: [0; 2], rs }) };
+    let shell = par.alloc(F2FetchShell { rel: rel_p, header_room: [0; 2], rs })?;
     unsafe { PgRef::from_raw(shell) }.ok_or_else(|| SiftError::invariant("missing fetch shell"))
 }
 pub(super) fn ft_snap(f: &mut FetchStateRs, s: &sift_abi::HostSnap) -> Result<(), SiftError> {
@@ -192,7 +191,7 @@ unsafe extern "C" fn ft_pk_hit_cb(
                             let cid = crate::leaf::snap_curcid_of(&*vis.snap);
                             st == SIFT_XSTAT_COMMITTED || (st == SIFT_XSTAT_SELF && gd.single_cmin < cid)
                         } else {
-                            sift_f2_pg_xid_nonmvcc_sees(vis.snap.cast(), xm, true)
+                            sift_f2_pg_xid_nonmvcc_sees(&*vis.snap.cast(), xm, true)
                         }));
             let mut ver = p.try_packed.manifest_ver;
             let res = (|| -> Result<(), SiftError> {
@@ -308,21 +307,13 @@ fn ft_attempt(
             pk.try_packed.arg = ptr::from_mut(&mut pk).cast();
             let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
             let (mut lver, mut wait) = (0u64, false);
-            let mut st_p: *mut c_void = f.store.cast();
-            let pk_ptr =
-                if stype == SNAPSHOT_MVCC { ptr::from_mut(&mut pk.try_packed).cast() } else { ptr::null_mut() };
-            let found = locate_visible_res(
-                &*rel,
-                &mut st_p,
-                tid,
-                &f.vis,
-                f.held,
-                ptr::from_mut(&mut loc).cast(),
-                (&mut lver, &mut wait, pk_ptr),
-            )?;
+            let mut store = &*f.store;
+            let packed = (stype == SNAPSHOT_MVCC).then_some(&mut pk.try_packed);
+            let found =
+                locate_visible_res(&*rel, &mut store, tid, &f.vis, f.held, &mut loc, (&mut lver, &mut wait, packed))?;
             let packed_found = pk.try_packed.found;
             let packed_error = pk.err;
-            f.store = st_p.cast();
+            f.store = ptr::from_ref(store).cast_mut();
             if let Some(e) = packed_error {
                 return Err(e);
             }
@@ -413,7 +404,7 @@ pub(crate) unsafe fn ft_index_begin_try(rel: &sift_abi::HostRel) -> Result<PgRef
     unsafe { sift_r3_stage_flush_host_pending(rel.as_ptr()) }?;
     let cur = unsafe { &*sift_r3_mcxt_current() };
     let cx = crate::leaf::alloc_mcxt(cur, c"sift f2 fetch")?;
-    ft_new(rel, unsafe { sift_pg_base::pg::McxtRef::from_raw(cx.cast()) }, true)
+    ft_new(rel, unsafe { sift_pg_base::pg::McxtRef::from_raw(cx.as_ptr().cast()) }, true)
 }
 pub(crate) fn ft_index_reset_try(d: &mut F2FetchShell) -> Result<(), sift_host::SiftError> {
     let f = d.state();
@@ -437,7 +428,7 @@ pub(crate) unsafe fn ft_filter_page_try(
     unsafe { sift_r3_stage_flush(f.rel) }?;
     ft_snap(f, snap)?;
     if f.page_cx.is_null() {
-        f.page_cx = crate::leaf::alloc_mcxt(unsafe { &*f.cx }, c"sift f2 filter page")?.cast();
+        f.page_cx = crate::leaf::alloc_mcxt(unsafe { &*f.cx }, c"sift f2 filter page")?.as_ptr().cast();
     }
     unsafe { crate::leaf::mvcc::filter_page_visit_try(&mut f.vis.borrow_mut(), vb, m, &mut f.page_pdel, &*f.page_cx) }?;
     let stype = crate::leaf::snap_type_of(snap);
@@ -526,9 +517,11 @@ pub(crate) unsafe fn with_tx_fetch<T>(
             if !stale.is_null() {
                 unsafe { ft_index_end(stale.read()) };
             }
-            let cx =
-                crate::leaf::alloc_mcxt(unsafe { &*sift_f2_pg_top_xact_cx().cast() }, c"sift f2 transaction fetch")?;
-            let shell = ft_new(rel, unsafe { sift_pg_base::pg::McxtRef::from_raw(cx.cast()) }, false)?.as_ptr();
+            let cx = crate::leaf::alloc_mcxt(
+                unsafe { &*sift_f2_pg_top_xact_cx().as_ptr().cast() },
+                c"sift f2 transaction fetch",
+            )?;
+            let shell = ft_new(rel, unsafe { sift_pg_base::pg::McxtRef::from_raw(cx.as_ptr().cast()) }, false)?.as_ptr();
             sift_xact_touch();
             let first = FT_TX.with(|cell| {
                 let mut tx = cell.borrow_mut();

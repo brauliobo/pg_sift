@@ -43,9 +43,7 @@ pub use crate::leaf::cd_exec::stage::*;
 use crate::leaf::cd_fold::sift_col_delta_foreign_writers;
 use crate::leaf::cd_maint::{cdf_flush_rs, cdf_stage_rs};
 use crate::leaf::mvcc::delta_visible;
-use crate::leaf::{
-    att_datum_equal, sift_f2_pg_gate, sift_f2_pg_rel_info, sift_f2_pg_xid_flags, slot_get_all_attrs, tbl_extra,
-};
+use crate::leaf::{att_datum_equal, sift_f2_pg_gate, sift_f2_pg_xid_flags, slot_get_all_attrs, tbl_extra};
 use crate::types::{
     CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry, CSiftPlanSnapshot,
     CSiftTblVis, SIFT_PARTENTRY_TAIL_BACKED, StructReadGuard,
@@ -55,7 +53,6 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::HostRel;
-use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
@@ -204,7 +201,10 @@ pub fn cdp_page_link_try(rel: &HostRel, blk: u32, depth: u32, page: &PageCopy) -
     Ok(link)
 }
 pub(crate) unsafe fn cdp_visible_try(ops: &CSiftColDeltaOps, xmin: u32, cid: u32) -> Result<bool, SiftError> {
-    unsafe { crate::leaf::cd_cb_bool_try(1, ((ops.visible as *mut u8).cast(), ops.ctx), ptr::null(), xmin, cid) }
+    let p1 = ops.visible as *mut c_void;
+    let mut io = crate::leaf::CSiftF2PgIo { a: 1, p1, p2: ops.ctx, b: xmin, c: cid, ..Default::default() };
+    crate::leaf::cd_callback_op(&mut io)?;
+    Ok(io.b0)
 }
 pub(crate) unsafe fn cdp_visit_page_try(
     page: &PageCopy,

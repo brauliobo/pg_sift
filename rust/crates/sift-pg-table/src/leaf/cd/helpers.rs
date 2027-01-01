@@ -32,33 +32,29 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 use sift_table_f2::col_delta::chain::{AnchorXidState, cddir_apply_tail_anchor};
 sift_pg_base::pg_backend_local! {
-    static TOUCHED_CB_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
+    static TOUCHED_CB_CX: Cell<*const HostMemCtx> = const { Cell::new(ptr::null()) };
     static FOREIGN_CX: Cell<*mut c_void> = const { Cell::new(ptr::null_mut()) };
 }
 unsafe extern "C" fn touched_cx_gone_cb(_arg: *mut c_void) {
-    TOUCHED_CB_CX.set(ptr::null_mut());
+    TOUCHED_CB_CX.set(ptr::null());
     sift_rs_touched_cx_gone();
 }
-unsafe fn touched_host_txn_cx() -> Result<*mut HostMemCtx, SiftError> {
-    unsafe {
-        let cx = sift_rowlock_txn_cx();
-        if cx.is_null() {
-            return Err(SiftError::oom("out of memory for the row locks of the transaction", String::new()));
-        }
-        if cx != TOUCHED_CB_CX.get().cast() {
-            McxtRef::from_raw(cx).on_reset(touched_cx_gone_cb, ptr::null_mut())?;
-            TOUCHED_CB_CX.set(cx.cast());
-        }
-        Ok(cx)
+unsafe fn touched_host_txn_cx() -> Result<McxtRef<'static>, SiftError> {
+    let cx = sift_rowlock_txn_cx()
+        .ok_or_else(|| SiftError::oom("out of memory for the row locks of the transaction", String::new()))?;
+    if !ptr::eq(TOUCHED_CB_CX.get(), cx) {
+        unsafe { cx.on_reset(touched_cx_gone_cb, ptr::null_mut()) }?;
+        TOUCHED_CB_CX.set(cx);
     }
+    Ok(cx)
 }
-unsafe fn foreign_host_shared_cx() -> *mut HostMemCtx {
+unsafe fn foreign_host_shared_cx() -> Option<McxtRef<'static>> {
     let mut cx = FOREIGN_CX.get();
     if cx.is_null() {
         cx = unsafe { sift_cache_create_context(c"sift cache f2 column delta foreign log".as_ptr()).cast() };
         FOREIGN_CX.set(cx);
     }
-    cx.cast()
+    unsafe { cx.cast::<HostMemCtx>().as_ref() }
 }
 unsafe fn foreign_host_resync_cx() {
     let cx = FOREIGN_CX.get();

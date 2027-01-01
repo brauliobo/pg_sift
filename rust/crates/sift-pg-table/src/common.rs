@@ -435,6 +435,8 @@ pub struct CSiftF2ColMap {
     pub missing_cell: *mut sift_pg_base::abi::sift_types::CSiftCell,
 }
 #[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CSiftF2ColMap);
+#[cfg(feature = "host-pg")]
 pub use sift_pg_base::abi::sift_types::CSiftF2Spans;
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {

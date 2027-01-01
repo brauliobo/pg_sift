@@ -92,7 +92,7 @@ pub unsafe fn lrow_drop_overflow_try(
         let mut cur = 0u32;
         lrow_cur_xid_try(&mut cur)?;
         let lowered = sift_pg_base::guard::host_out(0u32, |out, eb| unsafe {
-            sift_mx_lowered_try(&members, cur, keep_mode, out, eb)
+            sift_mx_lowered_try(&members, cur, keep_mode, &mut *out, &mut *eb)
         })?;
         if lowered != mx {
             if let Some(mut entry) = ExclusiveEntry::of_row(rel, tid)?
@@ -162,7 +162,7 @@ pub(crate) fn vm_oldest_xmin_fxid(rel: Option<&sift_abi::HostRel>) -> u64 {
 pub fn t1_oldest_needed() -> u64 {
     vm_oldest_xmin_fxid(None)
 }
-pub unsafe fn t1_spin_backoff(spins: *mut u32) -> Result<(), sift_host::SiftError> {
+pub fn t1_spin_backoff(spins: &mut u32) -> Result<(), sift_host::SiftError> {
     sift_pg_base::pg::check_interrupts()?;
     unsafe {
         let n = *spins;
@@ -186,9 +186,8 @@ pub fn log_warning(text: String) {
     }
 }
 pub fn esc_reset_txn_cx() {
-    let cx = ESC_TXN_CX.replace(ptr::null_mut());
-    if !cx.is_null() {
-        unsafe { sift_shm_host_mcxt_delete(cx.cast()) };
+    if let Some(cx) = ESC_TXN_CX.take() {
+        unsafe { sift_shm_host_mcxt_delete(cx.as_ptr().cast()) };
     }
 }
 pub fn esc_rel_ids(rel: &sift_abi::HostRel) -> (RelFileLocator, u32, u32) {

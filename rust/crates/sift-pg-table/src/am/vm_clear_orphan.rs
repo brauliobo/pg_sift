@@ -3,8 +3,6 @@ use crate::common::{TABLE_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_voi
 use crate::f2::dml::sift_tbl_tid_written;
 use crate::host::sift_shm_tid_vm_changes;
 use core::cell::RefCell;
-use core::ffi::c_void;
-use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::HostRel;
 use sift_f2_wire::caps::{SIFT_META_FLAG_VM_ORPHANS, SIFT_ROCOMPAT_TABLE_VM};
@@ -155,22 +153,6 @@ pub fn sift_tbl_vm_clear_ranges(rel: &HostRel, ranges: &mut [CSiftVmClearRange])
         });
     }
 }
-unsafe extern "C" fn orphan_add_cb(val: *mut c_void, _arg: *mut c_void) {
-    unsafe { (*val.cast::<COrphanCount>()).add() };
-}
-unsafe extern "C" fn orphan_read_cb(val: *mut c_void, arg: *mut c_void) {
-    unsafe { *arg.cast::<CSiftVmOrphanSeen>() = (*val.cast::<COrphanCount>()).snapshot() };
-}
-struct OrphanClearArg {
-    seen: CSiftVmOrphanSeen,
-    cleared: bool,
-}
-unsafe extern "C" fn orphan_clear_cb(val: *mut c_void, arg: *mut c_void) {
-    unsafe {
-        let a = &mut *arg.cast::<OrphanClearArg>();
-        a.cleared = (*val.cast::<COrphanCount>()).clear(a.seen);
-    }
-}
 pub fn sift_tbl_vm_orphan_ensure(relid: u32) {
     unsafe {
         let db = vmo_my_db();
@@ -182,15 +164,13 @@ pub fn sift_tbl_vm_orphan_note(relid: u32) {
         let db = vmo_my_db();
         let h = vm_orphan_hash(db, relid);
         if vmo_ensure(db, relid, h) {
-            let _ = vmo_visit(db, relid, h, false, orphan_add_cb, ptr::null_mut());
+            let _ = vmo_visit(db, relid, h, false, |count| count.add());
         }
     }
 }
 pub fn sift_tbl_vm_orphan_note_ensured(relid: u32) {
-    unsafe {
-        let db = vmo_my_db();
-        let _ = vmo_visit(db, relid, vm_orphan_hash(db, relid), true, orphan_add_cb, ptr::null_mut());
-    }
+    let db = vmo_my_db();
+    let _ = vmo_visit(db, relid, vm_orphan_hash(db, relid), true, |count| count.add());
 }
 pub extern "C" fn sift_tbl_vm_orphan_dropping(relid: u32) {
     if sift_tbl_tid_written(relid) {
@@ -204,7 +184,7 @@ pub fn sift_tbl_vm_orphan_read(rel: &HostRel) -> CSiftVmOrphanSeen {
         let relid = vmo_relid(rel);
         let h = vm_orphan_hash(db, relid);
         if vmo_ensure(db, relid, h) {
-            let _ = vmo_visit(db, relid, h, false, orphan_read_cb, (&raw mut seen).cast());
+            let _ = vmo_visit(db, relid, h, false, |count| seen = count.snapshot());
         }
     }
     seen
@@ -213,13 +193,11 @@ pub fn sift_tbl_vm_orphan_clear(rel: &HostRel, seen: CSiftVmOrphanSeen) -> bool 
     if seen.made == 0 {
         return false;
     }
-    let mut a = OrphanClearArg { seen, cleared: false };
-    unsafe {
-        let db = vmo_my_db();
-        let relid = vmo_relid(rel);
-        let _ = vmo_visit(db, relid, vm_orphan_hash(db, relid), false, orphan_clear_cb, (&raw mut a).cast());
-    }
-    a.cleared
+    let mut cleared = false;
+    let db = vmo_my_db();
+    let relid = vmo_relid(rel);
+    let _ = vmo_visit(db, relid, vm_orphan_hash(db, relid), false, |count| cleared = count.clear(seen));
+    cleared
 }
 pub fn sift_vm_mark_orphans(rel: &HostRel) {
     let _ = SIFT_ROCOMPAT_TABLE_VM;

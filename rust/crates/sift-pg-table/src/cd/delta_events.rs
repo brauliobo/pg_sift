@@ -12,15 +12,12 @@ use crate::cd::watch::{
     to_walk_anchor, watch_matches,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
+use crate::leaf::cd_fold::{PageVisit, ReverseVisitFn, WatchVisitFn};
 
 use crate::leaf::cd_exec::sift_col_delta_disk_reader;
 use crate::leaf::cd_fold::{
     cd_corrupt_chain, cd_entry_watch_fields, cd_epq_arm_xact, cd_foreign_emit_one, cd_foreign_env,
     cd_foreign_finish_commit, cd_foreign_visit_hooks, cd_rel_loc, cd_snap_mvcc_cid,
-};
-use crate::leaf::cd_fold::{
-    cd_walk_rev_read_try as sift_pg_cd_walk_rev_read_try, cd_walk_rev_visit_try as sift_pg_cd_walk_rev_visit_try,
-    cd_watch_visit_try as sift_pg_cd_watch_visit_try,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -101,18 +98,11 @@ pub unsafe fn sift_col_delta_watch_read(
 pub unsafe fn sift_col_delta_walk_reverse(
     anchor: *const CSiftColDeltaAnchor,
     reader: *const CSiftColDeltaPageReader,
-    visit: *mut c_void,
-    arg: *mut c_void,
+    visit: PageVisit<'_, ReverseVisitFn>,
 ) -> *const c_char {
     unsafe {
         pg_global::result_out(ptr::null(), |why| {
-            let mut host = PgWalkReverseHost {
-                reader,
-                read_try: sift_pg_cd_walk_rev_read_try,
-                visit_try: sift_pg_cd_walk_rev_visit_try,
-                visit_fn: visit,
-                visit_arg: arg,
-            };
+            let mut host = PgWalkReverseHost { reader, visit };
             *why = run_walk_reverse(&mut host, to_walk_anchor(&*anchor))?.map_or(ptr::null(), core::ffi::CStr::as_ptr);
             Ok(())
         })
@@ -183,13 +173,7 @@ pub unsafe fn sift_tbl_cd_foreign_writers_into(
                     (0, w),
                     Some(&prune),
                     |blk, page, used| {
-                        sift_pg_cd_watch_visit_try(
-                            foreign_visit_page_cb as *mut c_void,
-                            ptr::from_mut(&mut vc).cast(),
-                            blk,
-                            page.as_ptr().cast(),
-                            used,
-                        )
+                        PageVisit::new(foreign_visit_page_cb as WatchVisitFn, &mut vc).visit(blk, page, used)
                     },
                 )
             };

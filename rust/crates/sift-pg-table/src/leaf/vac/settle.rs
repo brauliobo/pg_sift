@@ -62,7 +62,7 @@ struct Settle<'a, 's> {
 impl Settle<'_, '_> {
     fn compaction_lock(&self) -> HeavyLock {
         // SAFETY: the table is open.
-        PartLock::Compact.of(unsafe { &*self.table.raw() }, self.candidate.part_id)
+        PartLock::Compact.of(self.table.rel.handle(), self.candidate.part_id)
     }
 
     /// Seals all parts, or only settles and seals the ones named.
@@ -72,14 +72,14 @@ impl Settle<'_, '_> {
         // SAFETY: the partition is locked, and the entry and the list outlive the call.
         guard(|| unsafe {
             sift_f2_vac_settle_or_seal_parts(
-                self.table.raw(),
+                self.table.rel.as_raw(),
                 ptr::from_ref(entry).cast(),
                 only.is_none(),
                 named,
                 gens.len() as c_int,
                 only.is_some(),
                 self.limits.horizon,
-                seal.as_raw().cast(),
+                core::ptr::from_mut(seal.cache()).cast(),
                 ptr::null(),
                 0,
             );
@@ -99,7 +99,7 @@ fn fold_column_updates(
     let mut gens = rewrite.to_vec();
     guard(|| unsafe {
         cd_phase_visit(2);
-        sift_rs_col_delta_fold_gens(table.raw(), entry, parts, horizon, fold_short, &mut gens)
+        sift_rs_col_delta_fold_gens(table.rel.as_raw(), entry, parts, horizon, fold_short, &mut gens)
     })??;
     Ok(gens)
 }
@@ -198,7 +198,7 @@ fn compact_group(
     // SAFETY: the partition is locked; the entry, the list and the result outlive the call.
     guard(|| unsafe {
         sift_f2_vac_compact_group(
-            table.raw(),
+            table.rel.as_raw(),
             table.spec(),
             ptr::from_ref(entry).cast(),
             gens.as_ptr(),

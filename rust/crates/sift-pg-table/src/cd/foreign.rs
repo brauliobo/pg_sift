@@ -18,7 +18,7 @@ use std::collections::HashMap;
 const INITIAL_RUN_CAP: usize = 8;
 #[derive(Copy, Clone, Debug)]
 pub struct CForeignHostOps {
-    pub shared_cx: unsafe fn() -> *mut HostMemCtx,
+    pub shared_cx: unsafe fn() -> Option<&'static HostMemCtx>,
     pub resync_cx: unsafe fn(),
     pub reset_cx: unsafe fn(),
     pub cache_room: unsafe extern "C" fn(bytes: usize) -> bool,
@@ -73,10 +73,9 @@ impl ForeignRuns {
                     let new_cap = (*cap * 2).max(INITIAL_RUN_CAP);
                     let need = new_cap * size_of::<ForeignRun>();
                     let new_ptr = unsafe {
-                        let cx = (ops.shared_cx)();
-                        if cx.is_null() {
+                        let Some(cx) = (ops.shared_cx)().map(|cx| cx.as_ptr()) else {
                             return false;
-                        }
+                        };
                         let p = host_alloc(cx, need, align_of::<ForeignRun>(), false).cast::<ForeignRun>();
                         if p.is_null() {
                             return false;

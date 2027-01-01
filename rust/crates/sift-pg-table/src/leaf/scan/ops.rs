@@ -20,7 +20,7 @@ pub unsafe fn sc_begin_try<'a>(
         par: pscan.map_or(ptr::null_mut(), PgRef::as_ptr),
         store,
         cx: cx.as_ptr().cast(),
-        rowcx: rowcx.cast(),
+        rowcx: rowcx.as_ptr().cast(),
         slabs: ptr::null_mut(),
         work: CSiftScanWork::default(),
         parallel_read: false,
@@ -41,7 +41,7 @@ pub unsafe fn sc_begin_try<'a>(
         gb: ptr::null_mut(),
         pin_part_id: 0,
         saw_col_delta: false,
-        pin: ptr::null_mut(),
+        pin: None,
         remote_pf: ptr::null_mut(),
         pf_next_g: 0,
         pf_cb_armed: false,
@@ -199,7 +199,7 @@ pub unsafe fn sc_next_try(sc: &mut sift_abi::HostScan, dir: c_int, sl: &sift_abi
                 DirtyPoint::Visible => (),
                 DirtyPoint::Hidden => continue,
                 DirtyPoint::Retry(tid) => {
-                    let mut store = s.store.cast();
+                    let mut store = unsafe { &*s.store };
                     let mut waiting = false;
                     let found = unsafe {
                         locate_visible_res(
@@ -209,10 +209,10 @@ pub unsafe fn sc_next_try(sc: &mut sift_abi::HostScan, dir: c_int, sl: &sift_abi
                             &s.vis,
                             false,
                             &mut loc,
-                            (ptr::null_mut(), &mut waiting, ptr::null_mut()),
+                            (&mut 0, &mut waiting, None),
                         )
                     }?;
-                    s.store = store.cast();
+                    s.store = ptr::from_ref(store).cast_mut();
                     if !found || waiting {
                         continue;
                     }

@@ -13,7 +13,6 @@ use crate::host::{
     store_open_impl,
 };
 use crate::leaf::aux::{def_attach_scan_try, pth_leaf_count_try, rel_natts, upg_peek_try};
-use crate::leaf::helpers::alloc_cx;
 use crate::leaf::{CSiftF2PgIo, CSiftTblF2ExtraPrefix, c_op, tbl_extra};
 use crate::types::{CSiftF2Store, CSiftPartTailView, CSiftTtlPolicy};
 use core::ffi::{CStr, c_char, c_int};
@@ -21,13 +20,11 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::agg::SIFT_CELL_STR;
-use sift_abi::ffi::CSiftColDef;
 use sift_abi::pg::{DATEOID, FLOAT4OID, JSONBOID, USECS_PER_DAY, UUIDOID};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_FMT_EMPTY, SIFT_FORMAT_MAJOR};
 use sift_pg_base::abi::consts_shared::{SEC_SCHEMA, SIFT_MANIFEST_TIME_COLS};
 use sift_pg_base::abi::consts_shared::{SIFT_CHINT_F4, SIFT_CHINT_NUM64, SIFT_CHINT_UUID};
-use sift_pg_base::abi::sift_types::CSiftCell;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::borrow::PgRef;
@@ -58,23 +55,22 @@ fn ddl_define_from(rel: &HostRel, st: &mut CSiftF2Store, prid: u32) -> Result<()
     unsafe {
         let cx = sift_pg_base::pg::McxtRef::from_raw(st.cx);
         let natts = rel_natts(rel)?;
-        let x_ptr = alloc_cx(cx, size_of::<CSiftTblF2ExtraPrefix>(), true)?;
-        st.host_data = x_ptr.cast();
+        st.host_data = ptr::from_mut(cx.zeroed::<CSiftTblF2ExtraPrefix>()?.leak()).cast();
         st.natts = natts;
         st.paths = ptr::null_mut();
         st.has_groups = false;
         let paths = resolved_paths(&*rel, prid, 0, None)?;
         let plc = pth_leaf_count_try(rel, st, paths.as_deref())?;
         let cap = (natts + plc).max(1) as usize;
-        st.att_first = alloc_cx(cx, (natts as usize + 1) * size_of::<c_int>(), false)?.cast();
-        st.leaf_attno = alloc_cx(cx, cap * size_of::<i16>(), false)?.cast();
-        st.kinds = alloc_cx(cx, cap * size_of::<c_int>(), false)?.cast();
-        st.hints = alloc_cx(cx, cap, true)?.cast();
-        st.scales = alloc_cx(cx, cap, true)?.cast();
+        st.att_first = cx.alloc_zeroed_slice(natts as usize + 1)?.as_mut_ptr();
+        st.leaf_attno = cx.alloc_zeroed_slice(cap)?.as_mut_ptr();
+        st.kinds = cx.alloc_zeroed_slice(cap)?.as_mut_ptr();
+        st.hints = cx.alloc_zeroed_slice(cap)?.as_mut_ptr();
+        st.scales = cx.alloc_zeroed_slice(cap)?.as_mut_ptr();
         if !st.paths.is_null() {
-            st.parent = alloc_cx(cx, cap * size_of::<i16>(), false)?.cast();
-            st.path_def = alloc_cx(cx, cap * size_of::<CSiftColDef>(), true)?.cast();
-            st.path_first = alloc_cx(cx, (natts as usize + 1) * size_of::<c_int>(), false)?.cast();
+            st.parent = cx.alloc_zeroed_slice(cap)?.as_mut_ptr();
+            st.path_def = cx.alloc_zeroed_slice(cap)?.as_mut_ptr();
+            st.path_first = cx.alloc_zeroed_slice(natts as usize + 1)?.as_mut_ptr();
             sift_pg_base::guard::opt_slice_mut(st.parent.cast::<u8>(), cap * size_of::<i16>()).fill(0xFF);
             sift_pg_base::guard::opt_slice_mut(
                 st.path_first.cast::<u8>(),
@@ -92,7 +88,7 @@ fn ddl_define_from(rel: &HostRel, st: &mut CSiftF2Store, prid: u32) -> Result<()
         } else {
             false
         };
-        let x = &mut *tbl_extra(st);
+        let x = &mut *tbl_extra(st).get();
         let mut n = 0i32;
         for a in 1..=natts {
             opt_slice_mut(st.att_first, natts as usize + 1)[a as usize] = -1;
@@ -135,7 +131,7 @@ fn ddl_define_from(rel: &HostRel, st: &mut CSiftF2Store, prid: u32) -> Result<()
                 c_op(44, &mut mio)?;
                 if mio.b0 {
                     if mk.is_null() {
-                        mk = alloc_cx(cx, nu_total, true)?.cast();
+                        mk = cx.alloc_zeroed_slice(nu_total)?.as_mut_ptr();
                     }
                     opt_slice_mut(mk, nu_total)[c] = true;
                 }
@@ -210,7 +206,7 @@ fn ddl_define_from(rel: &HostRel, st: &mut CSiftF2Store, prid: u32) -> Result<()
             42,
             &mut CSiftF2PgIo { p0: rel.as_ptr().cast(), p1: ptr::from_mut(st).cast(), a: 2, ..Default::default() },
         )?;
-        let pd = alloc_cx(cx, 1024, true)?;
+        let pd = cx.alloc_zeroed_slice::<u8>(1024)?.as_mut_ptr();
         let mut off = false;
         let bad = sift_preagg_decl_parse(st.opts.preagg, st.schema.cast(), false, pd.cast(), &mut off);
         if !bad.is_null() {
@@ -311,18 +307,17 @@ pub unsafe fn ddl_build_col_map_try<'a>(
                 (cs[c].path_flags, cs[c].path_hash16) = sift_rs_tbl_f2_path_identity(&*s.path_def.add(c));
             }
         }
-        let m_raw = alloc_cx(cx, size_of::<CSiftF2ColMap>(), true)?;
-        let m = &mut *m_raw.cast::<CSiftF2ColMap>();
+        let m = cx.zeroed::<CSiftF2ColMap>()?.leak();
         m.cur_ncols = s.ncols as u16;
         m.phys_ncols = nids;
-        m.leaf_of_phys = alloc_cx(cx, (nids.max(1) as usize) * 2, false)?.cast();
-        m.phys_col = alloc_cx(cx, ncols.max(1) * 2, false)?.cast();
-        m.mode = alloc_cx(cx, ncols.max(1) * 4, false)?.cast();
-        m.old_scale = alloc_cx(cx, ncols.max(1), true)?.cast();
-        m.phys_kind = alloc_cx(cx, ncols.max(1), true)?.cast();
-        m.missing_val = alloc_cx(cx, ncols.max(1) * size_of::<usize>(), true)?.cast();
-        m.missing_null = alloc_cx(cx, ncols.max(1), true)?.cast();
-        m.missing_cell = alloc_cx(cx, ncols.max(1) * size_of::<CSiftCell>(), true)?.cast();
+        m.leaf_of_phys = cx.alloc_zeroed_slice(nids.max(1) as usize)?.as_mut_ptr();
+        m.phys_col = cx.alloc_zeroed_slice(ncols.max(1))?.as_mut_ptr();
+        m.mode = cx.alloc_zeroed_slice(ncols.max(1))?.as_mut_ptr();
+        m.old_scale = cx.alloc_zeroed_slice(ncols.max(1))?.as_mut_ptr();
+        m.phys_kind = cx.alloc_zeroed_slice(ncols.max(1))?.as_mut_ptr();
+        m.missing_val = cx.alloc_zeroed_slice(ncols.max(1))?.as_mut_ptr();
+        m.missing_null = cx.alloc_zeroed_slice(ncols.max(1))?.as_mut_ptr();
+        m.missing_cell = cx.alloc_zeroed_slice(ncols.max(1))?.as_mut_ptr();
         let (leaves, missing) = sift_rs_f2_ddl_col_map_plan(&ids, &cs[..ncols], &mut pe[..ncols]);
         sift_pg_base::guard::write_slice(m.leaf_of_phys, &leaves);
         m.has_missing = missing;
@@ -347,7 +342,7 @@ pub unsafe fn ddl_build_col_map_try<'a>(
                 (*m.missing_cell.add(c)).isnull |= mio.b1;
             }
         }
-        Ok(sift_pg_base::pg::borrow::PgRef::from_raw(m_raw.cast()))
+        Ok(sift_pg_base::pg::borrow::PgRef::from_raw(ptr::from_mut(m)))
     }
 }
 pub unsafe fn ddl_flush_all_slabs_try(rel: &HostRel) -> Result<(), sift_host::SiftError> {

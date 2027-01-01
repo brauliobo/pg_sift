@@ -23,7 +23,6 @@ use crate::leaf::lock::xid_fxid_at;
 use crate::leaf::{find_manifest_entry_res, read_col_meta};
 use crate::types::{CSiftCompactCut, CSiftF2Store, CSiftPartTailView};
 use core::ptr;
-use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_UNFROZEN};
 use sift_abi::pg::FIRST_NORMAL_XID;
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftPartDesc, SiftPartitionEntry};
@@ -49,17 +48,13 @@ impl<'a> VacuumTable<'a> {
         Ok(Self { rel, store })
     }
 
-    const fn raw(self) -> *mut HostRel {
-        self.rel.as_raw()
-    }
-
     fn store(&self) -> &CSiftF2Store {
         // SAFETY: the store lives as long as the table is open.
         unsafe { &*self.store }
     }
 
-    fn spec(&self) -> *const CSiftPartSpec {
-        &raw const self.store().spec
+    fn spec(&self) -> &CSiftPartSpec {
+        &self.store().spec
     }
 
     fn cut(self) -> Result<CSiftCompactCut, PgError> {
@@ -91,18 +86,18 @@ impl<'a> VacuumTable<'a> {
 
     fn needs_bridge(self) -> Result<bool, PgError> {
         // SAFETY: the table is open.
-        guard(|| unsafe { sift_f2s_bridge_needed(self.raw()) })
+        guard(|| unsafe { sift_f2s_bridge_needed(self.rel.as_raw()) })
     }
 
     fn drop_old_column_updates(self, entry: &SiftPartitionEntry, horizon: u64) -> Result<(), PgError> {
         // SAFETY: the table is open, and the key outlives the call.
-        guard(|| unsafe { sift_rs_col_delta_gc(self.raw(), entry.part_id, &entry.key_lo, horizon) })??;
+        guard(|| unsafe { sift_rs_col_delta_gc(self.rel.as_raw(), entry.part_id, &entry.key_lo, horizon) })??;
         Ok(())
     }
 
     fn rewrite_rule(self, target: u64, dead: DeadRowRule) -> Result<RewriteRule, PgError> {
         // SAFETY: the table is open.
-        let dead_share = guard(|| unsafe { sift_f2_compact_policy(self.raw()) })?.dead_scale;
+        let dead_share = guard(|| unsafe { sift_f2_compact_policy(self.rel.as_raw()) })?.dead_scale;
         Ok(RewriteRule { target, dead_share, dead })
     }
 }

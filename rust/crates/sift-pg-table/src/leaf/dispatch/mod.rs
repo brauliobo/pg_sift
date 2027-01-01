@@ -23,14 +23,11 @@ use crate::host::{sift_r3_host_guc_work_mem, sift_r3_host_snap_is_mvcc};
 pub use crate::leaf::dispatch::cd::*;
 pub use crate::leaf::dispatch::d::*;
 use crate::leaf::scan_prune::CSiftTblF2Parallel;
-use crate::leaf::{
-    CSiftF2PgIo, CSiftTblF2ExtraPrefix, def_pth_op, sift_f2_pg_c_op_try, sift_f2_pg_rel_info, sift_tbl_host_ops,
-};
+use crate::leaf::{CSiftF2PgIo, CSiftTblF2ExtraPrefix, def_pth_op, sift_f2_pg_c_op_try, sift_tbl_host_ops};
 use crate::types::{CSiftF2Store, CSiftManifestPublish, CSiftXlog, sift_manifest_publish_unlock};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
-use sift_abi::ffi::CRelFileLocator;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::meta::meta_seal_buf;
@@ -44,7 +41,7 @@ use sift_pg_base::hash::hash_bytes;
 use sift_pg_base::sys::pg_layout;
 unsafe extern "C" {
     pub static sift_tbl_v2_ops: c_void;
-    fn sift_f2_slot_ops() -> *const c_void;
+    fn sift_f2_slot_ops() -> &'static c_void;
     fn sift_f2_pg_epq_arm_xact();
     static mut sift_pacer_fg_ops: u32;
     #[cfg(feature = "testing")]
@@ -219,7 +216,7 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             33 => {
                 let oids = rel_index_oids(&*io.p0.cast())?;
                 let st = &*io.p1.cast::<CSiftF2Store>();
-                let x = crate::leaf::tbl_extra(st);
+                let x = crate::leaf::tbl_extra(st).get();
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
                 let res = (|| -> Result<(), SiftError> {
                     let mut hb = ptr::null_mut();

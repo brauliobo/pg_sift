@@ -29,8 +29,7 @@ pub unsafe fn dml_complete_spec_try(
     if !ok {
         let mut ts = ptr::null_mut();
         unsafe { sift_r3_stage_get(rel.as_ptr(), ptr::from_ref(&(*s).spec).cast(), &mut ts) }?;
-        let (mut rid, mut flags) = (0u32, 0u8);
-        unsafe { sift_f2_pg_rel_info(rel.as_ptr(), ptr::null_mut(), &mut rid, ptr::null_mut(), &mut flags) };
+        let (rid, flags) = (crate::leaf::rel_id(rel), crate::leaf::rel_flags(rel));
         if (flags & 1) == 0 && (flags & (1 << 5)) != 0 {
             sift_tbl_vm_orphan_note(rid);
         }
@@ -160,7 +159,7 @@ pub unsafe fn dml_tuple_update_try(
         {
             let mut res;
             let mut wt = false;
-            let key_attrs = (*tbl_extra(&*s)).key_attrs;
+            let key_attrs = (*tbl_extra(&*s).get()).key_attrs;
             if !key_attrs.is_null() {
                 if let Some(found) = crate::leaf::cache::locate_cached(rel, store_ref, op)? {
                     loc = found;
@@ -260,10 +259,8 @@ pub unsafe fn dml_tuple_update_try(
                     crate::leaf::ser_op(rel, crate::leaf::Serializable::ConflictIn(op))?;
                     if use_col_delta {
                         cdi_stage_plan_try(rel, &patch, cid)?;
-                        let mut rid = 0u32;
                         sift_tbl_rowlock_mark_col_delta(rel, op, cid);
-                        sift_f2_pg_rel_info(rel.as_ptr(), ptr::null_mut(), &mut rid, ptr::null_mut(), ptr::null_mut());
-                        slot_set_tid(sl, op, rid);
+                        slot_set_tid(sl, op, crate::leaf::rel_id(rel));
                         sift_f2_slot_mark_written(sl, cid);
                         ui_p.write(if patch.summarizing { TU_SUMMARIZING } else { TU_NONE });
                     } else {

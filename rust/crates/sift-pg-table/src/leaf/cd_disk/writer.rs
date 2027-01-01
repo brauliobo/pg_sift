@@ -1,13 +1,28 @@
+use crate::cd::dir_cov_pg::CSiftColDeltaPageReader;
+use crate::leaf::CSiftF2PgIo;
 use crate::leaf::cd_disk::*;
 use crate::leaf::dispatch::cd::*;
+use core::ffi::CStr;
+use sift_abi::pg::BLCKSZ;
 use sift_f2_wire::page::page_seal;
-pub unsafe fn cdd_read_page_try(
-    fn_ptr: unsafe extern "C" fn(*mut c_void, u32, *mut c_char) -> *const c_char,
-    ctx: *mut c_void,
-    blk: u32,
-    dst: *mut c_char,
-) -> Result<*const c_char, sift_host::SiftError> {
-    unsafe { crate::leaf::cd_cb_read_try((fn_ptr as *mut u8).cast(), ctx, blk, dst) }
+impl CSiftColDeltaPageReader {
+    /// Reads a page of a chain, or of its directory, and tells why it cannot be used, if it cannot.
+    ///
+    /// # Safety
+    /// The callbacks and the context of the reader are live.
+    pub unsafe fn read_page(
+        &self,
+        directory: bool,
+        blk: u32,
+        page: &mut [u8],
+    ) -> Result<Option<&'static CStr>, SiftError> {
+        assert!(page.len() >= BLCKSZ, "a delta page does not fit the buffer");
+        let read = if directory { self.read_dir } else { self.read };
+        let (p1, p3) = (read as *mut c_void, page.as_mut_ptr().cast());
+        let mut io = CSiftF2PgIo { a: 0, p1, p2: self.ctx, p3, b: blk, ..Default::default() };
+        crate::leaf::cd_callback_op(&mut io)?;
+        Ok((!io.cp1.is_null()).then(|| unsafe { CStr::from_ptr(io.cp1.cast()) }))
+    }
 }
 pub unsafe fn cdd_extract_blk_try(
     rel: &sift_abi::HostRel,
@@ -258,11 +273,7 @@ impl<'a> DiskDirCtx<'a> {
         self.unlock_tail();
         self.unlock_head();
         disk_release_blks_quiet(Some(self.rel), created);
-        let mut loc = CRelFileLocator::default();
-        unsafe {
-            sift_f2_pg_rel_info(self.rel.as_ptr(), &mut loc, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-            sift_fsm_note_orphans(&loc);
-        }
+        sift_fsm_note_orphans(&crate::leaf::file_locator(self.rel));
     }
     pub(crate) fn append(
         &mut self,

@@ -3,7 +3,7 @@ use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 impl ScanStateRs {
     fn pin(&self) -> Result<PgRef<'_, CSiftF2PartPin>, SiftError> {
-        unsafe { PgRef::from_raw(self.pin) }.ok_or_else(|| SiftError::invariant("missing scan part pin"))
+        self.pin.as_ref().ok_or_else(|| SiftError::invariant("scan has no open part"))?.borrow()
     }
 }
 fn sc_drop_pin(s: &mut ScanStateRs) {
@@ -13,9 +13,8 @@ fn sc_drop_pin(s: &mut ScanStateRs) {
             s.remote_pf = ptr::null_mut();
         }
         s.pf_next_g = 0;
-        if !s.pin.is_null() {
-            sift_f2_pin_unhold(s.pin.cast());
-            s.pin = ptr::null_mut();
+        if let Some(pin) = s.pin.take() {
+            drop(core::mem::ManuallyDrop::into_inner(pin));
         }
     }
 }
@@ -75,18 +74,8 @@ fn sc_next_src(
 ) -> Result<Option<CScanPartRef>, SiftError> {
     unsafe {
         loop {
-            if !c.open {
-                let mut got = false;
-                crate::leaf::scan_prune::sp_next_partition_try(
-                    &*s.rel,
-                    s.root,
-                    ptr::from_mut(c).cast(),
-                    ptr::from_mut(work).cast(),
-                    &mut got,
-                )?;
-                if !got {
-                    return Ok(None);
-                }
+            if !c.open && !crate::leaf::scan_prune::sp_next_partition_try(&*s.rel, s.root, c, work)? {
+                return Ok(None);
             }
             let e = c.entries[(c.next[0] - 1) as usize];
             if c.index == c.page.n {
@@ -322,10 +311,11 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         let g = u.first + (g_idx - w.prefix[lo]) as u32;
         sc_drop_gb(s);
         s.deleted = 0;
-        let same_pin = !s.pin.is_null()
-            && s.pin_part_id == p.entry.part_id
-            && (*s.pin).desc.part_gen == p.desc.part_gen
-            && (*s.pin).desc.header_blk == p.desc.header_blk;
+        let same_pin = s.pin_part_id == p.entry.part_id
+            && s.pin.as_ref().is_some_and(|pin| {
+                let desc = &pin.data().desc;
+                desc.part_gen == p.desc.part_gen && desc.header_blk == p.desc.header_blk
+            });
         if !same_pin {
             sc_drop_pin(s);
             s.saw_col_delta |= p.tail.has_col_delta;
@@ -340,15 +330,22 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
                 ptr::from_ref(&tv).cast(),
                 p.manifest_ver,
             );
-            s.pin = F2ScanPin::open(&*s.rel, &*s.store, &p.desc, p.entry.part_id as u32, false)?.into_raw();
+            s.pin = Some(core::mem::ManuallyDrop::new(F2ScanPin::open(
+                &*s.rel,
+                &*s.store,
+                &p.desc,
+                p.entry.part_id as u32,
+                false,
+            )?));
         }
-        let gd = &*(*s.pin).gdir.add(g as usize);
+        let pin = s.pin()?.as_ptr();
+        let gd = &*(*pin).gdir.add(g as usize);
         if s.has_range && (gd.tid_max < s.mintid || gd.tid_min > s.maxtid) {
             return Ok(false);
         }
         if !s.prune.is_null() {
             let mut gm = ptr::null();
-            sift_rs_col_delta_scan_granule(s.delta.cast(), ptr::from_ref(&p.entry).cast(), s.pin.cast(), g, &mut gm)?;
+            sift_rs_col_delta_scan_granule(s.delta.cast(), ptr::from_ref(&p.entry).cast(), pin.cast(), g, &mut gm)?;
             if pr_granule_try(
                 &mut *s.prune,
                 &*s.rel,
@@ -366,11 +363,11 @@ pub(super) fn sc_load_g(s: &mut ScanStateRs, g_idx: i64) -> Result<bool, SiftErr
         } else {
             s.parallel_read = true;
         }
-        let is_remote = !(*(*s.pin).part).remote.is_null();
+        let is_remote = !(*(*pin).part).remote.is_null();
         if is_remote {
             sift_tier_pf_table_step(
                 s.rel,
-                s.pin.cast(),
+                pin.cast(),
                 g,
                 s.cx,
                 ptr::from_mut(&mut s.remote_pf),
