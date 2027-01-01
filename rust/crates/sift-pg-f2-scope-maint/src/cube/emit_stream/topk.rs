@@ -343,7 +343,12 @@ pub(super) unsafe fn finish_topk_section(
             }
         }
         s.dir[s.nsec as usize].flags = flags as u16;
-        sift_emit_end_section(out, s.dir.as_mut_ptr(), &mut s.nsec, start);
+        sift_emit_end_section(
+            out,
+            sift_pg_base::guard::opt_slice_mut(s.dir.as_mut_ptr(), (*(&mut s.nsec) as usize) + 1),
+            &mut s.nsec,
+            start,
+        );
         s.topk_blk = Vec::new();
         s.topk_dir.clear();
         Ok(())

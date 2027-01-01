@@ -225,7 +225,12 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_dir(
             &mut s,
         )?;
         out.append(&buf)?;
-        crate::f2::cube::emit::sections::sift_emit_end_section(out, dir.cast(), nsec, s);
+        crate::f2::cube::emit::sections::sift_emit_end_section(
+            out,
+            sift_pg_base::guard::opt_slice_mut(dir.cast(), (*nsec as usize) + 1),
+            nsec,
+            s,
+        );
         Ok(())
     }
 }
@@ -292,7 +297,14 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_cubes(
         };
         out.put(&re)?;
     }
-    unsafe { crate::f2::cube::emit::sections::sift_emit_end_section(out, dir.cast(), nsec, s) };
+    unsafe {
+        crate::f2::cube::emit::sections::sift_emit_end_section(
+            out,
+            sift_pg_base::guard::opt_slice_mut(dir.cast(), (*nsec as usize) + 1),
+            nsec,
+            s,
+        )
+    };
     unsafe {
         crate::f2::cube::emit::sections::sift_rs_f2a_emit_begin_section(
             out,
@@ -306,7 +318,12 @@ pub unsafe fn sift_rs_f2a_v3_emit_part_cubes(
         sift_f2a_scope_stream_range(out, pcontrib, 0, pchdr.dir_off)?;
     }
     unsafe {
-        crate::f2::cube::emit::sections::sift_emit_end_section(out, dir.cast(), nsec, s);
+        crate::f2::cube::emit::sections::sift_emit_end_section(
+            out,
+            sift_pg_base::guard::opt_slice_mut(dir.cast(), (*nsec as usize) + 1),
+            nsec,
+            s,
+        );
         Ok(())
     }
 }

@@ -46,13 +46,11 @@ unsafe fn end_sec_footer(
     flags: u32,
     pool_len: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let st = crate::f2::cube::common::write_sec_footer(out, cnt, flags, pool_len);
-        if st.is_ok() {
-            sift_emit_end_section(out, dir.as_mut_ptr(), nsec, s);
-        }
-        st
+    let st = crate::f2::cube::common::write_sec_footer(out, cnt, flags, pool_len);
+    if st.is_ok() {
+        sift_emit_end_section(out, &mut dir[..(*nsec as usize) + 1], nsec, s);
     }
+    st
 }
 unsafe fn sum_sec_recs<T: Record + Default>(
     sec: Section<'_>,
@@ -458,7 +456,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         sift_rs_f2a_emit_begin_section(out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_TOPK, &mut s)?;
         let (topk_flags, topk_delta) = sift_rs_f2a_scope_topk_append_blocks(old, patched.topk.get(), out)?;
         dir[nsec as usize].flags = topk_flags;
-        sift_emit_end_section(out, dir.as_mut_ptr(), &mut nsec, s);
+        sift_emit_end_section(out, &mut dir[..(*(&mut nsec) as usize) + 1], &mut nsec, s);
         let (s_mm, mm_delta, _) = concat_sec_vals(
             &mut *out,
             &mut dir,
@@ -470,7 +468,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             patched.monthmap.len(),
         )?;
         s = s_mm;
-        sift_emit_end_section(out, dir.as_mut_ptr(), &mut nsec, s);
+        sift_emit_end_section(out, &mut dir[..(*(&mut nsec) as usize) + 1], &mut nsec, s);
         let (s_l2, l2_delta, pool_l2) = concat_sec_vals(
             &mut *out,
             &mut dir,

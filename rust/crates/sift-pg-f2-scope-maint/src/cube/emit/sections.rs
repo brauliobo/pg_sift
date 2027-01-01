@@ -163,12 +163,10 @@ pub unsafe fn sift_rs_f2a_emit_begin_section(
         Ok(())
     }
 }
-pub unsafe fn sift_emit_end_section(out: &mut dyn ScopeOut, dir: *mut SiftScopeSecEntryC, nsec: &mut u32, start: u64) {
-    unsafe {
-        let i = *nsec as usize;
-        sift_pg_base::guard::opt_slice_mut(dir, i + 1)[i].len = out.len() - start;
-        *nsec += 1;
-    }
+pub fn sift_emit_end_section(out: &mut dyn ScopeOut, dir: &mut [SiftScopeSecEntryC], nsec: &mut u32, start: u64) {
+    let i = *nsec as usize;
+    dir[i].len = out.len() - start;
+    *nsec += 1;
 }
 unsafe fn l0_read_batch(
     em: &SiftEmitC,
@@ -285,7 +283,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
         let f: [u32; 2] = [emr.l0_nentries, if use64 { SIFT_SEC_FOOTER_OFF64 } else { 0 }];
         out.put(&f)?;
         out.put(&emr.l0.len())?;
-        sift_emit_end_section(out, dir.as_mut_ptr(), nsec, 0);
+        sift_emit_end_section(out, &mut dir[..(*nsec as usize) + 1], nsec, 0);
         Ok(())
     }
 }

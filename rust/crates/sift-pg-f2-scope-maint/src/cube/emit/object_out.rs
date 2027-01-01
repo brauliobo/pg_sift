@@ -168,7 +168,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
             any_off64 = true;
         }
         crate::f2::cube::common::write_sec_footer(out, nnodes, if l1_off64 { SIFT_SEC_FOOTER_OFF64 } else { 0 }, pool)?;
-        sift_emit_end_section(out, dir.as_mut_ptr(), &mut nsec, s);
+        sift_emit_end_section(out, &mut dir[..(*(&mut nsec) as usize) + 1], &mut nsec, s);
         let topk_idx = nsec as usize;
         super::tail::emit_sec_with(out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_TOPK, |out, _| {
             let topk_flags = sift_rs_f2a_scope_topk_write(out, recs, nrecs, nrings, wide)?;
