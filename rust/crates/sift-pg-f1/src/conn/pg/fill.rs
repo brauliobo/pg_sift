@@ -61,7 +61,7 @@ unsafe fn probe_batch(
     unsafe {
         let mut scan = SiftConnProbeScanC::default();
         conn_probe_reads_rs(&mut *probe, 0, 0);
-        conn_probe_open_rs(probe, &mut scan)?;
+        conn_probe_open_rs(&*probe, &mut scan)?;
         let probed = crate::conn::keys_probe::probe_rows(&*probe, &mut scan, keys, nulls, one);
         let _ = conn_probe_close_rs(&mut scan);
         probed
@@ -267,10 +267,15 @@ pub unsafe extern "C" fn sift_conn_probe_codec(
     p: *mut SiftConnProbeC,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
 ) {
-    unsafe { conn_probe_codec_rs(p, km) };
+    unsafe { conn_probe_codec_rs(&mut *p, km) };
 }
 pub unsafe extern "C" fn sift_conn_probe_open(p: *mut SiftConnProbeC, s: *mut SiftConnProbeScanC) {
-    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || conn_probe_open_rs(p, s)) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            s.write(SiftConnProbeScanC::default());
+            conn_probe_open_rs(&*p, &mut *s)
+        })
+    };
 }
 pub unsafe extern "C" fn sift_conn_probe_key(
     p: *mut SiftConnProbeC,
@@ -281,12 +286,12 @@ pub unsafe extern "C" fn sift_conn_probe_key(
 ) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            conn_probe_key_rs(p, s, key, &mut |slot| Ok(each(arg, slot)))
+            conn_probe_key_rs(&*p, &mut *s, key, &mut |slot| Ok(each(arg, slot)))
         });
     }
 }
 pub unsafe extern "C" fn sift_conn_probe_close(s: *mut SiftConnProbeScanC) {
-    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || conn_probe_close_rs(s)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || conn_probe_close_rs(&mut *s)) };
 }
 pub unsafe fn sift_conn_probe_batch(
     p: *mut SiftConnProbeC,
@@ -357,7 +362,7 @@ pub unsafe extern "C" fn sift_conn_probe_keys(
 ) {
     unsafe {
         sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
-            conn_probe_keys_rs(&*p, s, sift_pg_base::guard::opt_slice(keys, n as usize), n, &mut |slot| {
+            conn_probe_keys_rs(&*p, &mut *s, sift_pg_base::guard::opt_slice(keys, n as usize), &mut |slot| {
                 Ok(each(arg, slot))
             })
         });

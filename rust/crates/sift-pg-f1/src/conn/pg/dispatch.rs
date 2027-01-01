@@ -32,12 +32,23 @@ pub struct SiftConnProbeC {
     pub seen: *mut sift_pg_base::sys::pg::HTAB,
 }
 #[repr(C)]
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct SiftConnProbeScanC {
     pub heap: *mut HostRel,
     pub idx: *mut HostRel,
-    pub ix: [u64; 10],
+    pub ix: sift_pg_col::admin::CSiftIxScan,
 }
+impl Default for SiftConnProbeScanC {
+    fn default() -> Self {
+        Self { heap: ptr::null_mut(), idx: ptr::null_mut(), ix: sift_pg_base::zero::FromZeros::new_zeroed() }
+    }
+}
+const _: () = {
+    assert!(size_of::<SiftConnProbeScanC>() == 96);
+    assert!(core::mem::offset_of!(SiftConnProbeScanC, heap) == 0);
+    assert!(core::mem::offset_of!(SiftConnProbeScanC, idx) == 8);
+    assert!(core::mem::offset_of!(SiftConnProbeScanC, ix) == 16);
+};
 #[repr(C)]
 pub(crate) struct FillConnC {
     pub(crate) found: c_int,
@@ -208,10 +219,10 @@ pub(crate) unsafe fn sift_r3_scope_probe_begin(
         let p = conn_probe_begin_on_rs(cx, s.rel.cast(), s.btree, by, snap)?;
         conn_probe_reads_rs(&mut *p, out_att, 0);
         if by == s.b && !s.km.is_null() {
-            conn_probe_codec_rs(p, s.km);
+            conn_probe_codec_rs(&mut *p, s.km);
         }
         if by == s.a && !s.kma.is_null() {
-            conn_probe_codec_rs(p, s.kma);
+            conn_probe_codec_rs(&mut *p, s.kma);
         }
         Ok(p.cast())
     }
@@ -223,7 +234,7 @@ pub(crate) unsafe fn sift_r3_scope_probe_open_run(
     unsafe {
         let s =
             crate::root::pg_callbacks::palloc_cur(size_of::<SiftConnProbeScanC>(), true)?.cast::<SiftConnProbeScanC>();
-        conn_probe_open_rs(probe.cast(), s)?;
+        conn_probe_open_rs(&*probe.cast(), &mut *s)?;
         if !km.is_null() {
             pg::run(|err| pg::raw::keymap_hold(km, err))?;
         }
@@ -242,7 +253,7 @@ pub(crate) unsafe fn sift_r3_scope_probe_key(
         keys.extend(conn_slot_code_rs(TableRow::new(&mut *slot.cast()), out_att, km)?);
         Ok(true)
     };
-    unsafe { conn_probe_key_rs(probe.cast(), run.cast(), val, &mut collect) }
+    unsafe { conn_probe_key_rs(&*probe.cast(), &mut *run.cast(), val, &mut collect) }
 }
 pub(crate) unsafe fn sift_r3_scope_probe_close_run(
     run: *mut c_void,
@@ -252,7 +263,7 @@ pub(crate) unsafe fn sift_r3_scope_probe_close_run(
         if !km.is_null() {
             pg::run(|err| pg::raw::keymap_release(km, err))?;
         }
-        conn_probe_close_rs(run.cast())?;
+        conn_probe_close_rs(&mut *run.cast())?;
         crate::table::host_helpers::host_free(run);
         Ok(())
     }
