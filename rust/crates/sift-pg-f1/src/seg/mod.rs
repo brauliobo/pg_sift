@@ -198,7 +198,7 @@ pub(crate) fn head_cached() -> bool {
         true
     }
 }
-fn segment_damage(seg: segment::Segment<'_>, detail: String) -> SiftError {
+fn segment_damage<const OPEN: bool>(seg: segment::Reader<'_, OPEN>, detail: String) -> SiftError {
     let name = crate::store::store::rel_name(unsafe { &*seg.index });
     crate::common::corrupt_index_err(
         format!("sift index \"{name}\" segment {} is corrupted", seg.entry.seg_gen),
@@ -258,11 +258,11 @@ pub(crate) unsafe fn with_open_seg<F>(
     f: F,
 ) -> Result<(), SiftError>
 where
-    F: FnOnce(*mut SiftColSegmentC) -> Result<(), SiftError>,
+    F: for<'s> FnOnce(segment::Segment<'s>) -> Result<(), SiftError>,
 {
     unsafe {
         let seg = cseg_open_impl(index, e, mcxt)?;
-        let step = f(seg);
+        let step = f(segment::Segment::from_raw(seg));
         let cl = cseg_close_impl(seg);
         step?;
         cl

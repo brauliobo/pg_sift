@@ -8,7 +8,7 @@ use crate::seg::gorder::core_exports::gorder_chunk;
 use crate::seg::gorder::sub::{gord_dir_read, gord_dirent, gord_gat, gord_leaf, gord_perm, gord_strs, gorder_str};
 use crate::seg::points::{Addresses, read_codes, row_list_len};
 use crate::seg::points_read::point_leaves;
-use crate::seg::segment::Segment;
+use crate::seg::segment::{Reader, Segment, Stream};
 use crate::seg::{
     PointLeafC, SIFT_CGORD_CAP, SIFT_CGORD_DIRENT, SIFT_SB_SHIFT, cgord_anchor_bytes, cgord_anchors, payload_bytes,
     seg_corrupt, seg_hdrlen,
@@ -17,9 +17,9 @@ use crate::table::col::gorder::read::{SiftCGOrdGrpRunC, sift_cgord_groups_check,
 use crate::table::col::gorder::seek::SiftCGOrdGrpC;
 use crate::table::col::point::SiftCPackParC;
 use core::ffi::c_int;
+use core::mem::MaybeUninit;
 use sift_f1_store::mirror::{Mirror, MirrorDamage};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 const VERIFY_GROUPS: u32 = 1024;
 use crate::consts::{SIFT_CPOINT_DENSE, SIFT_CPOINT_EMPTY, SIFT_CPOINT_LIST};
@@ -344,7 +344,7 @@ pub(crate) fn verify_points(handle: Segment<'_>) -> Result<Vec<u32>, SiftError> 
     }
     Ok(dense)
 }
-fn mirror_check_sum(seg: Segment<'_>, mirror: Mirror<'_>) -> Result<(), SiftError> {
+fn mirror_check_sum<const OPEN: bool>(seg: Reader<'_, OPEN>, mirror: Mirror<'_>) -> Result<(), SiftError> {
     if mirror.is_sound() {
         return Ok(());
     }
@@ -352,10 +352,7 @@ fn mirror_check_sum(seg: Segment<'_>, mirror: Mirror<'_>) -> Result<(), SiftErro
     let detail = format!("The mirror in the header page ({len} bytes, {nranges} ranges) is damaged.");
     Err(super::segment_damage(seg, detail))
 }
-/// Finds the mirror behind the header, in the `used` bytes of the header page.
-pub(crate) fn mirror_attach(seg: Segment<'_>, used: usize) -> Result<(), SiftError> {
-    // SAFETY: `seg.hdr` points to the header page holding `used` bytes.
-    let page = unsafe { opt_slice(seg.hdr.cast::<u8>(), used) };
+pub(super) fn mirror_attach<'s>(seg: Stream<'s>, page: &'s [u8]) -> Result<(), SiftError> {
     let behind = page.get(seg_hdrlen(seg.header())..).unwrap_or_default();
     let mirror = Mirror::parse(behind, payload_bytes(seg.npages())).map_err(|damage| {
         let detail = match damage {
@@ -372,7 +369,11 @@ pub(crate) fn mirror_attach(seg: Segment<'_>, used: usize) -> Result<(), SiftErr
     Ok(())
 }
 /// Copies `dst.len()` bytes from `off` of the stream when the mirror has them.
-pub(crate) fn mirror_copy(seg: Segment<'_>, off: u64, dst: &mut [u8]) -> Result<bool, SiftError> {
+pub(crate) fn mirror_copy<const OPEN: bool>(
+    seg: Reader<'_, OPEN>,
+    off: u64,
+    dst: &mut [MaybeUninit<u8>],
+) -> Result<bool, SiftError> {
     let pv = seg.state();
     let Some((mirror, copy)) = pv.mirror.get().and_then(|mirror| Some((mirror, mirror.find(off, dst.len())?))) else {
         return Ok(false);
@@ -384,7 +385,9 @@ pub(crate) fn mirror_copy(seg: Segment<'_>, off: u64, dst: &mut [u8]) -> Result<
             head.mirror_sound.set(true);
         }
     }
-    dst.copy_from_slice(copy);
+    for (slot, &byte) in dst.iter_mut().zip(copy) {
+        slot.write(byte);
+    }
     Ok(true)
 }
 /// Compares the mirror with the stream.
@@ -395,10 +398,8 @@ pub(crate) fn verify_mirror(seg: Segment<'_>) -> Result<(), SiftError> {
     mirror_check_sum(seg, mirror)?;
     let mut buf = Vec::new();
     for (r, copy) in mirror.ranges() {
-        buf.clear();
-        buf.resize(copy.len(), 0u8);
-        seg_read_stream(seg, r.off, &mut buf)?;
-        if buf != copy {
+        buf.resize(copy.len(), MaybeUninit::uninit());
+        if seg_read_stream(seg, r.off, &mut buf)? != copy {
             let detail =
                 format!("The mirror of the header page differs from the stream at {} ({} bytes).", r.off, r.len);
             return Err(super::segment_damage(seg, detail));

@@ -20,13 +20,13 @@ pub fn unit_room_after_failure() -> Result<bool, SiftError> {
     let failed = PgMemCtx::small(outer, c"sift test failed segment")?;
     let private = failed.mcxt().alloc(SegPriv::default())?;
     // SAFETY: `failed` owns `private`.
-    let _ = unsafe { unit_room(failed.mcxt().as_ptr(), private, 1 << 31) };
+    let _ = unsafe { unit_room(failed.mcxt(), private, 1 << 31) };
     drop(failed);
     let next = PgMemCtx::small(outer, c"sift test next segment")?;
     let private = next.mcxt().alloc(SegPriv::default())?;
     // SAFETY: `next` owns `private`, and the buffer has `unitcap` bytes.
     unsafe {
-        unit_room(next.mcxt().as_ptr(), private, 100_000)?;
+        unit_room(next.mcxt(), private, 100_000)?;
         private.unitbuf.get().write_bytes(0x5a, private.unitcap.get());
     }
     Ok(private.unitcap.get() >= 100_000 + SIFT_COL_PAD)

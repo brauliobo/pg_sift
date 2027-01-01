@@ -39,6 +39,8 @@ stored!(
     u64,
     i32,
     i64,
+    SiftColSBRefC,
+    crate::abi::bm::SiftConnStampC,
     SetsHeaderC,
     SetsLeafC,
     SuperHeaderC,
@@ -55,18 +57,20 @@ stored!(
 );
 // SAFETY: an array has no bytes but those of its elements.
 unsafe impl<T: Stored, const N: usize> Stored for [T; N] {}
-/// An open segment for as long as the memory context that it lies in.
+/// A stream reader gains schema and unit access once the segment is open.
 ///
 /// `'s` neither grows nor shrinks, so what a reader keeps in the state of the segment lives as long as the segment.
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct Segment<'s> {
+pub(crate) struct Reader<'s, const OPEN: bool> {
     seg: &'s SiftColSegmentC,
     exact: PhantomData<Cell<&'s ()>>,
 }
-impl<'s> Segment<'s> {
+pub(super) type Stream<'s> = Reader<'s, false>;
+pub(crate) type Segment<'s> = Reader<'s, true>;
+impl<'s, const OPEN: bool> Reader<'s, OPEN> {
     /// # Safety
-    /// `seg` is an open segment that is not closed during `'s`, `'s` is the time that its memory context lives, and
-    /// nothing borrows the segment mutably.
+    /// The stream is initialized and OPEN requires a complete schema and directory.
+    /// The segment and context stay alive without mutable borrows throughout 's.
     #[inline]
     pub(crate) const unsafe fn from_raw(seg: *const SiftColSegmentC) -> Self {
         // SAFETY: the caller keeps the segment open.
@@ -94,6 +98,18 @@ impl<'s> Segment<'s> {
     pub(crate) const fn section(self, section: usize) -> &'s SiftSectionRefC {
         &self.header().sections[section]
     }
+    /// Fills `into` with what the stream of the segment holds from `at` on.
+    pub(crate) fn read<T: Stored>(self, at: u64, into: &mut [T]) -> Result<(), SiftError> {
+        // SAFETY: the stream writes bytes only, and every bit pattern is valid for Stored.
+        seg_read(self, at, unsafe { opt_slice_mut(into.as_mut_ptr().cast(), size_of_val(into)) })
+    }
+    pub(crate) fn read_one<T: Stored + Default>(self, at: u64) -> Result<T, SiftError> {
+        let mut one = [T::default()];
+        self.read(at, &mut one)?;
+        Ok(one[0])
+    }
+}
+impl<'s> Segment<'s> {
     #[inline]
     pub(crate) const fn schema(self) -> &'s SiftColSchema {
         // SAFETY: an open segment has its schema.
@@ -128,22 +144,16 @@ impl<'s> Segment<'s> {
     pub(crate) fn rows(self) -> u64 {
         self.units().last().map_or(0, |last| last.rank_base + u64::from(last.nrows))
     }
-    /// Fills `into` with what the stream of the segment holds from `at` on.
-    pub(crate) fn read<T: Stored>(self, at: u64, into: &mut [T]) -> Result<(), SiftError> {
-        // SAFETY: `T: Stored` has no padding or invalid bit patterns.
-        let bytes = unsafe { opt_slice_mut(into.as_mut_ptr().cast::<u8>(), size_of_val(into)) };
-        seg_read(self, at, bytes)
-    }
-    pub(crate) fn read_one<T: Stored + Default>(self, at: u64) -> Result<T, SiftError> {
-        let mut one = [T::default()];
-        self.read(at, &mut one)?;
-        Ok(one[0])
-    }
 }
-impl Deref for Segment<'_> {
+impl<const OPEN: bool> Deref for Reader<'_, OPEN> {
     type Target = SiftColSegmentC;
     #[inline]
     fn deref(&self) -> &SiftColSegmentC {
         self.seg
     }
+}
+
+pub(super) fn stored_bytes<T: Stored>(into: &mut [T]) -> &mut [u8] {
+    // SAFETY: Stored values have no padding or invalid bit patterns.
+    unsafe { opt_slice_mut(into.as_mut_ptr().cast(), size_of_val(into)) }
 }

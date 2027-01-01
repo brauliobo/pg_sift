@@ -3,7 +3,7 @@ use crate::table::host_helpers::host_free;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostMemCtx;
-use sift_pg_base::host_result;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use std::sync::Mutex;
 const UNIT_KEEP: usize = 4;
 const UNIT_KEEP_BYTES: usize = 4usize << 20;
@@ -70,8 +70,8 @@ pub fn sift_cseg_unit_bytes(seg: &SiftColSegmentC) -> usize {
 /// Makes room for a unit of `len` bytes and the padding that its readers run over.
 ///
 /// # Safety
-/// `mcxt` owns `pvr`, or outlives it: its end hands the buffer back through a pointer to `pvr`.
-pub(crate) unsafe fn unit_room(mcxt: *mut HostMemCtx, pvr: &SegPriv<'_>, len: u32) -> Result<(), sift_host::SiftError> {
+/// `pvr` must remain live through the reset callback of `mcxt`.
+pub(crate) unsafe fn unit_room(mcxt: McxtRef<'_>, pvr: &SegPriv<'_>, len: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
         let need = (len as usize) + SIFT_COL_PAD;
         let grow = pvr.unitcap.get().saturating_mul(2);
@@ -88,11 +88,7 @@ pub(crate) unsafe fn unit_room(mcxt: *mut HostMemCtx, pvr: &SegPriv<'_>, len: u3
                 let mut pool = UNIT_POOL.lock().unwrap_or_else(|e| e.into_inner());
                 pool.cx = cx;
             }
-            host_result!(crate::execution_kernels::sift_host_mcxt_register_cb(
-                mcxt,
-                sift_rs_unit_release_cb,
-                ptr::from_ref(pvr).cast_mut().cast()
-            ))?;
+            mcxt.on_reset(sift_rs_unit_release_cb, ptr::from_ref(pvr).cast_mut().cast())?;
             pvr.unit_kept.set(true);
         }
         if pvr.unitbuf.get().is_null() {
