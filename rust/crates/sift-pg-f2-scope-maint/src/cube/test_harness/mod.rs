@@ -458,6 +458,41 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
         }
     }
 }
+fn spill_copy_budget(t: &mut TCheck) -> Result<(), sift_host::SiftError> {
+    use super::abi::SiftScopePoolC;
+    use super::pool::{sift_rs_f2a_scpool_init, sift_scpool_attach_budget, sift_scpool_close};
+    use super::spill::Spill;
+    use crate::scope::store::spill_handoff::CSiftHandoffReader;
+
+    let mut reader = CSiftHandoffReader::new_zeroed();
+    let mut pool = SiftScopePoolC::new_zeroed();
+    let mut budget = super::common::new_pool_budget(160 << 10, ptr::null_mut());
+    let bytes: Vec<u8> = (0..3 * 65536).map(|i| (i % 251) as u8).collect();
+    unsafe {
+        let cx = xact::current_context();
+        reader.lz4 = Spill::new(ptr::null_mut(), cx, c"handoff", 65536, 1);
+        reader.lz4.create_file()?;
+        reader.lz4.append(&bytes)?;
+        reader.lz4.seal()?;
+        sift_rs_f2a_scpool_init(&mut pool, cx, 96 << 10)?;
+        sift_scpool_attach_budget(&mut pool, &mut budget);
+        let section = Section::shared(&raw mut reader, bytes.len() as u64);
+        t.chk(pool.borrow(section, 0, section.len())?, "copy handoff into pool");
+        t.chk(pool.spill.block() == 32768, "inline growth reduces spill budget");
+        t.chk(pool.spill.blocks() == 6, "six destination blocks");
+        let mut result = Vec::new();
+        let read = pool.spill.for_each_block(|block| {
+            result.extend_from_slice(block);
+            Ok(())
+        });
+        reader.lz4.close();
+        sift_scpool_close(&mut pool);
+        read?;
+        t.chk(result == bytes, "handoff bytes survive a smaller spill budget");
+    }
+    Ok(())
+}
+
 pub unsafe extern "C" fn sift_rs_f2a_test_scope_summary(
     name: *const c_char,
     seed: i64,
@@ -490,6 +525,9 @@ pub unsafe extern "C" fn sift_rs_f2a_test_scope_summary(
                 }
                 "lookup" | "spill" | "evict" | "spans" | "delta" | "merge" | "refresh" | "compact_em"
                 | "stream_merge" => {
+                    if scenario == "spill" {
+                        spill_copy_budget(&mut t)?;
+                    }
                     world::run_world_scenario(scenario, &mut t);
                     true
                 }

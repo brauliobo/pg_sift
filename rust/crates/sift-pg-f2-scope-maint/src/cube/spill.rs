@@ -72,6 +72,13 @@ sift_pg_base::from_zeros!(Spill);
 unsafe fn seek(file: *mut HostBufFile, off: u64) -> Result<(), SiftError> {
     unsafe { buffile_seek(file, (off / SEGMENT_BYTES) as i32, (off % SEGMENT_BYTES) as i64, 0) }
 }
+struct EncodedBlock {
+    start: u64,
+    span: usize,
+    raw: usize,
+    packed: bool,
+}
+
 fn damaged(msg: &str) -> Result<(), SiftError> {
     let (msg, hint) = (cstring_lossy(msg), c"Retry the scope build and check temporary storage.");
     unsafe { sift_pg_damage_other_data(msg.as_ptr(), hint.as_ptr()) }
@@ -348,8 +355,8 @@ impl Spill {
         Ok(())
     }
 
-    /// Finds the stored bytes of `block`: their offset, their length and whether they are compressed.
-    fn locate(&mut self, block: u32, raw: usize) -> Result<(u64, usize, bool), SiftError> {
+    fn locate(&mut self, block: u32) -> Result<EncodedBlock, SiftError> {
+        let raw = self.block_len(block);
         sift_f2a_phase_visit_spill(3);
         if block >= self.nblocks {
             return Err(SiftError::invariant(format!("{}: block {block} of {}", self.name(), self.nblocks)));
@@ -364,7 +371,7 @@ impl Spill {
         if !fits {
             damaged(&format!("{}: block {block} spans {span} bytes for {raw}", self.name()))?;
         }
-        Ok((start, span as usize, packed))
+        Ok(EncodedBlock { start, span: span as usize, raw, packed })
     }
     fn load_directory(&mut self, first: u32) -> Result<(), SiftError> {
         let count = (DIRECTORY_PAGE as u32).min(self.nblocks - first);
@@ -393,7 +400,8 @@ impl Spill {
         self.refills += 1;
         Ok(())
     }
-    unsafe fn read_encoded(&mut self, off: u64, mut dst: *mut u8, mut len: usize) -> Result<(), SiftError> {
+    unsafe fn read_encoded(&mut self, block: &EncodedBlock, mut dst: *mut u8) -> Result<(), SiftError> {
+        let (off, mut len) = (block.start, block.span);
         sift_f2a_phase_visit_spill(4);
         if off < self.prefix_cap {
             let take = (len as u64).min(self.prefix_cap - off) as usize;
@@ -414,18 +422,19 @@ impl Spill {
         let start = u64::from(block) * u64::from(self.block);
         u64::from(self.block).min(self.raw_len.saturating_sub(start)) as usize
     }
-    unsafe fn read_block(&mut self, block: u32, dst: *mut u8) -> Result<(), SiftError> {
+    unsafe fn read_block(&mut self, encoded: EncodedBlock, dst: *mut u8) -> Result<(), SiftError> {
         sift_f2a_phase_visit_spill(2);
-        let raw = self.block_len(block);
-        let (start, span, packed) = self.locate(block, raw)?;
-        if !packed {
-            return unsafe { self.read_encoded(start, dst, raw) };
+        if !encoded.packed {
+            return unsafe { self.read_encoded(&encoded, dst) };
         }
-        let encoded = self.buffer(span)?;
-        let read = unsafe { self.read_encoded(start, encoded, span) };
-        let whole = read.is_ok() && unsafe { sift_colz_decompress(spill_codec(), encoded, span, dst, raw) };
-        unsafe { pfree(encoded) };
-        read?;
+        let src = self.buffer(encoded.span)?;
+        let whole = unsafe {
+            let read = self.read_encoded(&encoded, src);
+            let ok = read.is_ok() && sift_colz_decompress(spill_codec(), src, encoded.span, dst, encoded.raw);
+            pfree(src);
+            read?;
+            ok
+        };
         if whole {
             Ok(())
         } else {
@@ -448,7 +457,8 @@ impl Spill {
             self.cached[victim] = self.buffer(self.block as usize)?;
         }
         self.cached_use[victim] = 0;
-        unsafe { self.read_block(block, self.cached[victim]) }?;
+        let encoded = self.locate(block)?;
+        unsafe { self.read_block(encoded, self.cached[victim]) }?;
         self.cached_block[victim] = block;
         self.cached_use[victim] = self.uses;
         self.decompressed += 1;
@@ -462,8 +472,10 @@ impl Spill {
         let mut bytes = vec![0u8; self.block as usize];
         for block in 0..self.nblocks {
             check_interrupts()?;
-            unsafe { self.read_block(block, bytes.as_mut_ptr()) }?;
-            each(&bytes[..self.block_len(block)])?;
+            let encoded = self.locate(block)?;
+            let dst = &mut bytes[..encoded.raw];
+            unsafe { self.read_block(encoded, dst.as_mut_ptr()) }?;
+            each(dst)?;
         }
         let tail = self.pending_len as usize;
         if tail == 0 {
@@ -472,14 +484,16 @@ impl Spill {
         unsafe { copy_opt(self.pending, bytes.as_mut_ptr(), tail) };
         each(&bytes[..tail])
     }
-    /// Copies a whole block of `from`, which has the same block size, without decompressing it.
     pub(crate) fn append_block(&mut self, from: &mut Self, block: u32, buf: &mut Vec<u8>) -> Result<(), SiftError> {
-        let raw = from.block;
-        let (start, span, packed) = from.locate(block, raw as usize)?;
-        buf.resize(raw as usize, 0);
-        unsafe { from.read_encoded(start, buf.as_mut_ptr(), span) }?;
-        self.store_block(&buf[..span], packed)?;
-        self.raw_len += u64::from(raw);
+        let encoded = from.locate(block)?;
+        buf.resize(encoded.raw, 0);
+        if encoded.raw != self.block as usize || self.pending_len != 0 {
+            unsafe { from.read_block(encoded, buf.as_mut_ptr()) }?;
+            return self.append(buf);
+        }
+        unsafe { from.read_encoded(&encoded, buf.as_mut_ptr()) }?;
+        self.store_block(&buf[..encoded.span], encoded.packed)?;
+        self.raw_len += encoded.raw as u64;
         Ok(())
     }
     pub(crate) fn seal(&mut self) -> Result<(), SiftError> {
