@@ -2,6 +2,8 @@ use super::is_int_type;
 use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeSemi, ScopePlan};
 use crate::plan::consts::JOIN_INNER;
+use crate::plan::host::client::fd_ptr;
+use crate::plan::host::fields::FD_SIFTSCOPEOPS_TOPK_WINDOW_IN_REACH;
 use crate::plan::host::scope::summary;
 use crate::plan::scope::keys_cube::given_keys::key_bound;
 use crate::plan::scope::match_driver::folded_semi;
@@ -195,31 +197,55 @@ fn covers_constant(p: &ScopePlan<'_>, members: &[i64]) -> Result<bool, SiftError
 /// The newest rows of the scope key reach the constant upper bounds of the query within its limit.
 pub fn topk_in_reach(p: &ScopePlan<'_>) -> Result<bool, SiftError> {
     let Some(key) = p.key_expr.and_then(|key| key.cast::<Const>()) else { return Ok(true) };
-    if !p.spec.ranged
-        || p.spec.nhi <= 0
-        || exec::host_operation(exec::HostOperation::Scope, p.scope_node(), 1, [])?[0] == 2
-    {
+    if !p.spec.ranged || p.spec.nhi <= 0 || fd_ptr(p.scope_node(), FD_SIFTSCOPEOPS_TOPK_WINDOW_IN_REACH).is_null() {
         return Ok(true);
     }
     let keys = exprs::integer_keys(key)?;
     let (Some(time), false) = (TimeType::from_oid(p.spec.time_type), keys.is_empty()) else {
         return Ok(true);
     };
-    let mut last = None;
-    for (bound, &strategy) in list_ptrs(p2u(p.hi_exprs)).zip(p.spec.bounds().1) {
+    let bounds = list_ptrs(p2u(p.hi_exprs)).zip(p.spec.bounds().1).map(|(bound, &strategy)| {
         if tag(bound)? != ST_CONST {
-            continue;
+            return Ok(None);
         }
         let [null, typid, datum, _] = scope_pg::constant(bound, 0)?;
-        if null == 0 && typid as u32 == time.oid() {
-            let inclusive = strategy & !BOUND_UTC_ONLY == BT_LESS_EQUAL;
-            let value = if time == TimeType::Date { i64::from(datum as i32) } else { datum as i64 };
-            last = last.into_iter().chain(time.last_micros(value, inclusive)).min();
+        if null != 0 || typid as u32 != time.oid() {
+            return Ok(None);
         }
+        let inclusive = strategy & !BOUND_UTC_ONLY == BT_LESS_EQUAL;
+        let value = if time == TimeType::Date { i64::from(datum as i32) } else { datum as i64 };
+        Ok(time.last_micros(value, inclusive))
+    });
+    topk_window(bounds, p.spec.limit, p.spec.offset, |last, want| {
+        Ok(scope_key_op(p, 1, &keys, [last as u64, want as u64])?[0] != 0)
+    })
+}
+
+fn topk_window(
+    bounds: impl Iterator<Item = Result<Option<i64>, SiftError>>,
+    limit: i32,
+    offset: i32,
+    check: impl FnOnce(i64, i32) -> Result<bool, SiftError>,
+) -> Result<bool, SiftError> {
+    let mut last = None;
+    for bound in bounds {
+        last = last.into_iter().chain(bound?).min();
     }
     let Some(last) = last else { return Ok(true) };
-    let limit = p.spec.limit.max(1) + p.spec.offset.max(0);
-    Ok(scope_key_op(p, 1, &keys, [last as u64, limit as u64])?[0] != 0)
+    check(last, limit.max(1) + offset.max(0))
+}
+
+#[test]
+fn topk_checks_only_the_tightest_known_window() -> Result<(), SiftError> {
+    let mut calls = Vec::new();
+    let mut check = |last, want| {
+        calls.push((last, want));
+        Ok(false)
+    };
+    assert!(topk_window([Ok(None)].into_iter(), 3, 2, &mut check)?);
+    assert!(!topk_window([Ok(Some(9)), Ok(None), Ok(Some(7))].into_iter(), 3, 2, check)?);
+    assert_eq!(calls, [(7, 5)]);
+    Ok(())
 }
 /// A relation that only repeats the members which the join already has.
 #[derive(Clone, Copy, Debug)]
