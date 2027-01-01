@@ -3,7 +3,7 @@ use crate::abi_consts::SIFT_SEG_DIRTY;
 use crate::dict::{
     SIFT_DICT_BLOCK, SIFT_TERM_ALL_TF1, SIFT_TERM_BMW128, SIFT_TERM_INLINE, SIFT_TERM_POS, SIFT_TERM_SPARSE,
 };
-use crate::seg_abi_consts::{SIFT_SEGFMT_F21, SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_PACKED};
+use crate::seg_abi_consts::{SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_PACKED};
 use crate::segment::masks::{has_page, pages_before, pages_of, rows_of};
 use crate::walk_verify::{
     CDfClassStats, CPartStats, account_df_class, df_class, verify_group_bounds, walk_account_term, walk_check_dl_row,
@@ -194,8 +194,7 @@ fn account<B: ByteSource>(
     len: usize,
 ) -> Result<(), SiftError> {
     let m = post.term();
-    let (ng, nrows, extra) = post.accounting();
-    let wide = format >= SIFT_SEGFMT_F21;
+    let (ng, nrows, extra, wide) = post.accounting();
     if m.flags & SIFT_TERM_INLINE == 0 {
         let pos = if m.flags & SIFT_TERM_POS != 0 { m.pos_len } else { 0 };
         let side = m
@@ -203,7 +202,7 @@ fn account<B: ByteSource>(
             .checked_sub(m.codec_len)
             .and_then(|n| n.checked_sub(pos))
             .ok_or_else(|| invalid("Invalid posting length."))?;
-        let dir = if wide { 24 + 16 * u64::from(ng) } else { 20 + 12 * u64::from(ng) };
+        let dir = crate::bitmap::grouped_table_bytes(ng, wide) as u64;
         let df = u64::from(m.df);
         let tf = if m.flags & SIFT_TERM_ALL_TF1 != 0 { 0 } else { df.div_ceil(8) + u64::from(m.nnib).div_ceil(2) };
         let bmw = if m.flags & SIFT_TERM_BMW128 != 0 { df.div_ceil(128) * 4 } else { 0 };

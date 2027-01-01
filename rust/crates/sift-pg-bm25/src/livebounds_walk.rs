@@ -18,7 +18,7 @@ pub fn sift_rs_df_class(df: u32) -> c_int {
 pub struct SiftRsWalkAccountTermArgs<'a0, 'a1> {
     pub ps: &'a0 mut SiftPartStats,
     pub packed: bool,
-    pub fmt64: bool,
+    pub poff64: bool,
     pub shared: c_int,
     pub len: c_int,
     pub info: &'a1 SiftTermInfo,
@@ -30,7 +30,7 @@ pub fn sift_rs_walk_account_term(
     SiftRsWalkAccountTermArgs {
         ps,
         packed,
-        fmt64,
+        poff64,
         shared,
         len,
         info,
@@ -43,7 +43,7 @@ pub fn sift_rs_walk_account_term(
     walk_account_term(
         ps_ref,
         packed,
-        fmt64,
+        poff64,
         shared as usize,
         len as usize,
         inf.flags,

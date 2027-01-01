@@ -674,10 +674,12 @@ impl<B: ByteSource> Group<'_, B> {
 }
 
 impl<B: ByteSource> Postings<B> {
-    pub(super) fn accounting(&self) -> (u32, u32, u64) {
+    pub(super) fn accounting(&self) -> (u32, u32, u64, bool) {
         match &self.form {
-            Form::Grouped { stream, .. } | Form::List { stream, .. } => (stream.ng, stream.nrows, stream.fmt11_bytes()),
-            _ => (0, 0, 0),
+            Form::Grouped { stream, .. } | Form::List { stream, .. } => {
+                (stream.ng, stream.nrows, stream.fmt11_bytes(), stream.wide)
+            }
+            _ => (0, 0, 0, false),
         }
     }
 

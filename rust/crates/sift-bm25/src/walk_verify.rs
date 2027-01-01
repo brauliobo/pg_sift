@@ -236,7 +236,7 @@ const fn pack_key(k: u64) -> u64 {
 pub fn walk_account_term(
     ps: &mut CPartStats,
     packed: bool,
-    fmt64: bool,
+    poff64: bool,
     shared: usize,
     len: usize,
     flags: u8,
@@ -294,7 +294,7 @@ pub fn walk_account_term(
     if (flags & SIFT_TERM_SPARSE) != 0 {
         ps.list_codec += codec_len;
     } else {
-        let gdir = if fmt64 { 24 + 16 * u64::from(ng) } else { 12 + 4 * (3 * u64::from(ng) + 2) };
+        let gdir = crate::bitmap::grouped_table_bytes(ng, poff64) as u64;
         ps.grouped_dir += gdir;
         ps.grouped_payload += codec_len - gdir;
     }

@@ -126,7 +126,7 @@ fn merge_pos_and_livebounds_ffi() {
         sift_rs_walk_account_term(SiftRsWalkAccountTermArgs {
             ps: &mut ps,
             packed: true,
-            fmt64: true,
+            poff64: true,
             shared: 0,
             len: 5,
             info: &inf,

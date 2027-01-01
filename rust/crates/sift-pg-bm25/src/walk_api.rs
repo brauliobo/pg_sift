@@ -22,8 +22,8 @@ use crate::posting_api::{
 use crate::posting_tf_api::{sift_post_bounds, sift_post_check, sift_post_group_tf};
 use crate::query_api::check_r3;
 use crate::seg_abi::{
-    CDocCache, CSiftDocChunk, CSiftScoreRef, CSiftSegment, SIFT_BLK_SHIFT, SIFT_SB_PAGES, SIFT_SEGFMT_F21,
-    SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_PACKED,
+    CDocCache, CSiftDocChunk, CSiftScoreRef, CSiftSegment, SIFT_BLK_SHIFT, SIFT_SB_PAGES, SIFT_SEGFMT_LIVEROWS,
+    SIFT_SEGFMT_PACKED,
 };
 use crate::segment::{dl_row_rs, docmap_rs, index_sb_rs, load_sb_rs, seg_docs_next_rs, seg_nfields_rs};
 use crate::walk_verify_api::{verify_dead2, verify_live, verify_live2};
@@ -253,12 +253,11 @@ unsafe fn walk_term(w: &mut Walk, tbytes: &[u8], info_ref: &SiftTermInfo) -> Res
         };
         let mut nb: c_int = 0;
         let b = sift_post_bounds(c, &mut nb);
-        let (mut ng, mut nrows) = (0u32, 0u32);
-        sift_post_group_stats(&*c, &mut ng, &mut nrows);
+        let (ng, nrows, poff64) = sift_post_group_stats(&*c);
         sift_rs_walk_account_term(SiftRsWalkAccountTermArgs {
             ps: &mut (&mut *w.st).parts,
             packed: seg_fmt >= SIFT_SEGFMT_PACKED,
-            fmt64: seg_fmt >= SIFT_SEGFMT_F21,
+            poff64,
             shared: shared as c_int,
             len,
             info: info_ref,

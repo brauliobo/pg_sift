@@ -619,14 +619,13 @@ pub(crate) unsafe fn sift_post_has_bmw128(c: *const CSiftPostingCursor) -> bool 
 pub(crate) unsafe fn sift_post_max_bound(c: *const CSiftPostingCursor) -> u8 {
     unsafe { (&*c).info.max_bound }
 }
-pub unsafe fn sift_post_group_stats(c: &CSiftPostingCursor, ng: &mut u32, nrows: &mut u32) {
+pub(crate) unsafe fn sift_post_group_stats(c: &CSiftPostingCursor) -> (u32, u32, bool) {
     unsafe {
-        *ng = c.ng;
-        *nrows = if !c.stream.is_null() {
-            sift_rs_ps_nrows(&*c.stream)
-        } else {
-            sift_rs_post_count_blkbound(opt_slice(c.gs, c.ng as usize))
-        };
+        if let Some(stream) = c.stream.as_ref() {
+            return (c.ng, sift_rs_ps_nrows(stream), stream.0.wide);
+        }
+        let nrows = sift_rs_post_count_blkbound(opt_slice(c.gs, c.ng as usize));
+        (c.ng, nrows, c.ng != 0 && c.cur.u.gr.poff_is_64 != 0)
     }
 }
 pub(crate) unsafe fn sift_post_fmt11_bytes(c: &CSiftPostingCursor) -> u64 {
