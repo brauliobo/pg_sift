@@ -1,6 +1,6 @@
 use crate::plan::abi::join::CSiftAggJoinDim as Dim;
 use crate::plan::host::{join, pg};
-use crate::plan::join::pg::{ExprMutate, p_u64, pg_copy_object, pg_node_tag, pg_var_info};
+use crate::plan::join::pg::{ExprMutate, p_u64, pg_var_info};
 use sift_col_api::agg_join::host::{JM_INNER_EQUI, JM_LEFT_EQUI, JM_RANGE_LEFT, JM_RANGE_SMALL};
 use sift_host::SiftError;
 use sift_pg_base::pg::{
@@ -28,15 +28,15 @@ impl ExprMutate for ValuesSubstitution<'_> {
         if n == 0 || !self.ok {
             return Ok(0);
         }
-        if pg_node_tag(p_u64(n))? != 1 {
+        if (crate::plan::host::join::jpg_node_tag(p_u64(n))? as u32) != 1 {
             return join::mutate_expr(n, self);
         }
-        let (id, att, _, level, ..) = pg_var_info(p_u64(n))?;
+        let (id, att, _, level, ..) = pg_var_info(crate::pg::planner_node(&p_u64(n)))?;
         if level == 0
             && id == self.rti
             && let Some(value) = cell(self.row, att)
         {
-            return pg_copy_object(value.as_ptr().cast());
+            return crate::plan::bridge::pg::copy_object(value.as_ptr().cast());
         }
         self.ok = false;
         Ok(0)
@@ -51,7 +51,7 @@ fn range_cell<'a>(
 ) -> Result<Option<Constant<'a>>, SiftError> {
     let Some(key) = key else { return Ok(cell(row, att)) };
     let mut vars = ValuesSubstitution { rti, row, ok: true };
-    let sub = vars.step(pg_copy_object(key.as_ptr().cast())?)?;
+    let sub = vars.step(crate::plan::bridge::pg::copy_object(key.as_ptr().cast())?)?;
     if !vars.ok {
         return Ok(None);
     }

@@ -100,8 +100,10 @@ pg_services! {
     sift_member_hash_bytes: |s| crate::agg::plan::scope::col_keys::sift_member_hash_bytes(s.as_ptr().cast(), s.len() as u32),
     sift_agg_spec_cubeable: |spec| crate::agg::plan::node::misc::sift_agg_spec_cubeable(spec, false, false, false),
     sift_agg_bq_text: |bq, next, attno| {
-        let bq = bq.map_or(ptr::null(), ptr::from_ref);
-        crate::agg::plan::qual::exports::sift_agg_bq_text(bq, next, attno).as_ref()
+        let bq=&*ptr::from_ref(bq?).cast::<crate::agg::plan::qual::batch_pipe::RustBq<'_>>();
+        let (qual,att)=crate::agg::plan::qual::batch::bq_text(bq,next)?;
+        *attno=att;
+        qual.as_ptr().cast::<sift_abi::handles::SiftTextQual>().as_ref()
     },
     sift_agg_elem_leaf_pred: |el, eq, p, v| crate::agg::plan::unnest::test_eval::sift_agg_elem_leaf_pred(
             ptr::from_ref(el).cast(),

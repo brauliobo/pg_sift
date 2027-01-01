@@ -209,7 +209,7 @@ fn table_qual_cost_impl(
     for clause in clauses.iter().flatten() {
         // SAFETY: `SiftAggInputC` and `CSiftAggInput` are identical C-ABI layouts of `SiftAggInput`.
         let inp_ref = unsafe { &*(&raw const inp).cast() };
-        if bq_runs_pg(inp_ref, crate::plan::join::pg::u64_pm(clause.as_ptr()))? {
+        if bq_runs_pg(inp_ref, crate::plan::join::pg::u64_p(clause.as_ptr()))? {
             per += planner::eval_cost(root, clause)?.1;
         }
     }

@@ -252,7 +252,7 @@ fn rows_out_ext(
         6 => {
             if let Some(ap) = ap_opt.as_deref_mut() {
                 let rel = plan_rel_impl(ap)?;
-                if crate::plan::qual::jsonb::eval::values_exact((&raw const rel).cast())?
+                if crate::plan::qual::jsonb::eval::values_exact(Some(&rel))?
                     && unsafe { PgRef::from_raw(crate::pg::node_ptr(a).cast()) }
                         .map_or(Ok(false), |er| compile_sort_key_impl(ap, er, &mut col))?
                 {

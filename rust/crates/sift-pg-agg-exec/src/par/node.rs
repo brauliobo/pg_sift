@@ -151,9 +151,9 @@ pub unsafe fn lookup_keys(pn: &mut CSiftAggParNode) -> Result<(), SiftError> {
 }
 pub unsafe fn lookup_read(pn: &mut CSiftAggParNode) -> Result<usize, SiftError> {
     unsafe {
-        let st = pn.star;
-        let rc = c_try(|| sift_agg_star_open(st.cast(), 0, pn.nsources as u32))?;
-        pn.alone = rc != SSO_SCAN as u32 || !sift_agg_star_one_pass(st.cast());
+        let star = sift_pg_base::pg::planner::live(pn.star)?;
+        let rc = c_try(|| sift_agg_star_open(star, 0, pn.nsources as u32))?;
+        pn.alone = rc != SSO_SCAN as u32 || !sift_agg_star_one_pass(star);
         if pn.alone {
             let n = pn.nsources;
             c_try(|| sift_agg_scope_route_clear_star(pn.spec.cast::<c_void>().cast_mut(), pn.sources.cast(), n))?;
@@ -167,13 +167,13 @@ pub unsafe fn lookup_read(pn: &mut CSiftAggParNode) -> Result<usize, SiftError> 
                 pn.spec.cast::<c_void>().cast_mut(),
                 pn.sources.cast(),
                 pn.nsources,
-                st.cast(),
+                pn.star.cast(),
                 pn.snap,
                 pn.mcx.cast(),
             )
         })?;
         lookup_keys(pn)?;
-        Ok(sift_agg_star_flat_bytes(st.cast()) as usize)
+        Ok(sift_agg_star_flat_bytes(star) as usize)
     }
 }
 pub unsafe fn set_alone(
@@ -202,11 +202,11 @@ pub unsafe fn lookup_share(
     unsafe {
         set_alone(pn, pcxt, h, pn.alone || bytes > h.lookup_bytes)?;
         if !h.alone.load(Ordering::Relaxed) {
-            let lk = h.lookup();
-            let st = pn.star;
-            pn.lookup_rows = sift_agg_star_flat_write(st.cast(), lk);
-            c_try(|| sift_agg_star_map(st.cast(), lk))?;
-            pn.lookup_valid = sift_agg_star_immutable(st);
+            let lk = opt_slice_mut(h.lookup().cast(), bytes);
+            let star = sift_pg_base::pg::planner::live(pn.star)?;
+            pn.lookup_rows = sift_agg_star_flat_write(star, lk);
+            c_try(|| sift_agg_star_map(star, lk))?;
+            pn.lookup_valid = sift_agg_star_immutable(star);
         } else {
             pn.lookup_valid = false;
         }

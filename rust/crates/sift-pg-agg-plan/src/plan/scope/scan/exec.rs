@@ -21,7 +21,7 @@ use sift_abi::{HostMemCtx, HostSlot, PgCustomScanState, PgExplainState, PgNode};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_abi::group::CSiftAggGroup;
 use sift_pg_base::guard::call_host;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::custom_scan::{CustomNode, NodeScanMethods};
 use sift_pg_base::pg::executor::{Child, Executor, ExprScope, ScanNode, Slot};
 use sift_pg_base::pg::explain::Explain;
@@ -157,15 +157,15 @@ impl ScopeScanSource {
             let (keys, nkeys, runtime, nrt) = unsafe {
                 qual_scankeys(
                     PgRef::from_raw(node.as_ptr().cast()),
-                    json.cast(),
+                    PgListRef::from_raw(json.cast()),
                     PgRef::from_raw(rel.as_ptr().cast()),
-                    quals.cast(),
+                    PgListRef::from_raw(quals.cast()),
                     1,
                 )
             }?;
-            scan.keys = keys.cast();
+            scan.keys = keys.as_ptr().cast();
             scan.nkeys = nkeys;
-            scan.rtkeys = runtime.cast();
+            scan.rtkeys = runtime.as_ptr().cast();
             scan.nrt = nrt;
             scan.heap = heap.into_raw();
             scan.index = rel.into_raw();

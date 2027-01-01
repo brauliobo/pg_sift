@@ -2,8 +2,7 @@ use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::host::join as join_host;
 use crate::plan::ir::shape_refuse::sift_shape_build_bytes;
 use crate::plan::join::pg::{
-    ExprMutate, INDEX_VAR, OID_BOOL, list_make_ints, list_make_ptrs, p_u64, pg_cost_gucs, pg_equal,
-    pg_expr_type_mod_coll, pg_node_tag, u64_p,
+    ExprMutate, INDEX_VAR, OID_BOOL, list_make_ints, p_u64, pg_cost_gucs, pg_expr_type_mod_coll, u64_p,
 };
 use core::ptr;
 use sift_col_api::agg_join::join_path::{JoinPathCostIn, compute_join_path_costs};
@@ -63,7 +62,7 @@ fn source(plan: &mut CAggPlan, n: Node<'_>) -> Result<Option<CSiftAggCol>, SiftE
     .then_some(col))
 }
 pub fn cb_mutate_unnulled(n: u64) -> Result<u64, SiftError> {
-    if n != 0 && pg_node_tag(p_u64(n))? == 1 {
+    if n != 0 && (join_host::jpg_node_tag(p_u64(n))? as u32) == 1 {
         return join_host::complex::ast_copy(p_u64(n)).map(|out| u64_p(out[0]));
     }
     struct Unnulled;
@@ -100,7 +99,7 @@ impl PairCtx<'_> {
         let count = self.plan.seed_mut()?.nrcol as usize;
         let mut found = None;
         for (i, &old) in self.plan.pair_src.iter().take(count).enumerate() {
-            if pg_equal(old.cast(), src.as_ptr().cast())? {
+            if join_host::equal(old.cast(), src.as_ptr().cast())? != 0 {
                 found = Some(i);
                 break;
             }
@@ -113,7 +112,7 @@ impl PairCtx<'_> {
             seed.rcol[i] = col;
             seed.nrcol += 1;
         }
-        let (_, typmod, coll) = pg_expr_type_mod_coll(n.as_ptr().cast())?;
+        let (_, typmod, coll) = pg_expr_type_mod_coll(crate::pg::planner_node(&n.as_ptr().cast()))?;
         let typid = self.plan.seed_mut()?.rcol[i].typid;
         Ok(Some(u64_p(
             join_host::complex::ast_make_var((i + 1) as u64, typid.into(), typmod as u32 as u64, coll.into())?[0],
@@ -301,8 +300,9 @@ pub(in crate::plan::join::search) fn make_join_path<'a>(
     let hdr = list_make_ints(&[jtype as i32, (bbu as u32) as i32, ((bbu >> 32) as u32) as i32])?;
     let jt_node = join_host::make_integer(jointype as i64 as u64)?;
     let [okeys, ikeys, resid, post] = lists.map(|l| u64_p(l.as_ptr()));
-    let priv_list = list_make_ptrs(&[hdr, okeys, ikeys, resid, post, jt_node, u64_p(restrictlist.as_ptr())])?;
-    let cpaths = list_make_ptrs(&[u64_p(op.as_ptr()), u64_p(ip.as_ptr())])?;
+    let priv_list =
+        join_host::complex::make_list(&[hdr, okeys, ikeys, resid, post, jt_node, u64_p(restrictlist.as_ptr())])?[0];
+    let cpaths = join_host::complex::make_list(&[u64_p(op.as_ptr()), u64_p(ip.as_ptr())])?[0];
     // SAFETY: the fresh lists contain private nodes and the two live input paths respectively.
     let (private, children) = unsafe { (PgListRef::from_raw(priv_list.cast()), PgListRef::from_raw(cpaths.cast())) };
     join_host::complex::tail::join_custom_path(

@@ -4,9 +4,8 @@ use crate::plan::star::exec::{
     star_dim_add_key,
 };
 use crate::plan::star::probe::{sift_star_dim_splits, sift_star_row_part};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
-use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_agg_exec::spill::set::SpillPartitions;
@@ -49,9 +48,8 @@ impl RadixSlot {
     ///
     /// # Safety
     /// `cx` is null or a context that outlives the slot.
-    pub unsafe fn open(&mut self, cx: *mut HostMemCtx) -> Result<&mut StarRadix, SiftError> {
+    pub unsafe fn open(&mut self, cx: McxtRef<'_>) -> Result<&mut StarRadix, SiftError> {
         if self.0.is_null() {
-            let cx = unsafe { McxtRef::from_raw(cx) };
             self.0 = cx.own(StarRadix::default())?.as_opaque();
         }
         self.get().ok_or_else(|| SiftError::invariant("star join: the rows of a dimension are gone"))
@@ -63,42 +61,50 @@ impl RadixSlot {
         unsafe { PgOwned::<StarRadix>::from_opaque(store) }.ok().and_then(PgOwned::take).is_some()
     }
 }
-#[inline]
-fn encode_cells(
-    buf: &mut Vec<u8>,
-    n: usize,
-    cls: &[u32],
-    null: &[bool],
-    len: &[u32],
-    str_p: &[*const c_char],
-    ival: &[i64],
-) {
-    for i in 0..n {
-        let isnull = u8::from(null[i]);
-        buf.push(isnull);
-        if isnull != 0 {
-            continue;
+#[derive(Clone, Copy)]
+enum Cells {
+    Key,
+    Payload,
+}
+impl Cells {
+    fn classes(self, sh: &CSiftStarShape) -> &[u32] {
+        match self {
+            Self::Key => &sh.kcls[..sh.nkeys as usize],
+            Self::Payload => &sh.pcls[..sh.npay as usize],
         }
-        if cls[i] == SSC_STR {
-            buf.extend_from_slice(&len[i].to_ne_bytes());
-            if len[i] > 0 {
-                buf.extend_from_slice(unsafe { crate::guard::opt_slice(str_p[i].cast::<u8>(), len[i] as usize) });
+    }
+    fn encode(self, buf: &mut Vec<u8>, sh: &CSiftStarShape, row: &CSiftStarRow) {
+        let (null, len, str_p, ival) = match self {
+            Self::Key => (&row.key_null[..], &row.key_len[..], &row.key_p[..], &row.key_i[..]),
+            Self::Payload => (&row.pay_null[..], &row.pay_len[..], &row.pay_p[..], &row.pay_i[..]),
+        };
+        for (i, &class) in self.classes(sh).iter().enumerate() {
+            let isnull = u8::from(null[i]);
+            buf.push(isnull);
+            if isnull != 0 {
+                continue;
             }
-        } else {
-            buf.extend_from_slice(&ival[i].to_ne_bytes());
+            if class == SSC_STR {
+                buf.extend_from_slice(&len[i].to_ne_bytes());
+                if len[i] > 0 {
+                    buf.extend_from_slice(unsafe { crate::guard::opt_slice(str_p[i].cast::<u8>(), len[i] as usize) });
+                }
+            } else {
+                buf.extend_from_slice(&ival[i].to_ne_bytes());
+            }
         }
     }
 }
 fn encode_row(buf: &mut Vec<u8>, sh: &CSiftStarShape, row: &CSiftStarRow) {
     buf.clear();
-    encode_cells(buf, sh.nkeys as usize, &sh.kcls, &row.key_null, &row.key_len, &row.key_p, &row.key_i);
+    Cells::Key.encode(buf, sh, row);
     if star_period(sh.mode) {
         buf.push(u8::from(row.lo_null));
         buf.push(u8::from(row.hi_null));
         buf.extend_from_slice(&row.lo.to_ne_bytes());
         buf.extend_from_slice(&row.hi.to_ne_bytes());
     }
-    encode_cells(buf, sh.npay as usize, &sh.pcls, &row.pay_null, &row.pay_len, &row.pay_p, &row.pay_i);
+    Cells::Payload.encode(buf, sh, row);
 }
 fn split<'a>(from: &mut &'a [u8], len: usize) -> Result<&'a [u8], SiftError> {
     let (now, later) =
@@ -111,39 +117,37 @@ fn split_array<const N: usize>(from: &mut &[u8]) -> Result<[u8; N], SiftError> {
     bytes.copy_from_slice(split(from, N)?);
     Ok(bytes)
 }
-fn decode_cells(
-    from: &mut &[u8],
-    cls: &[u32],
-    null: &mut [bool],
-    len: &mut [u32],
-    str_p: &mut [*const c_char],
-    ival: &mut [i64],
-) -> Result<(), SiftError> {
-    for (i, &cls) in cls.iter().enumerate() {
-        null[i] = split_array::<1>(from)? != [0];
-        if null[i] {
-            continue;
+impl Cells {
+    fn decode(self, from: &mut &[u8], sh: &CSiftStarShape, row: &mut CSiftStarRow) -> Result<(), SiftError> {
+        let (null, len, str_p, ival) = match self {
+            Self::Key => (&mut row.key_null[..], &mut row.key_len[..], &mut row.key_p[..], &mut row.key_i[..]),
+            Self::Payload => (&mut row.pay_null[..], &mut row.pay_len[..], &mut row.pay_p[..], &mut row.pay_i[..]),
+        };
+        for (i, &cls) in self.classes(sh).iter().enumerate() {
+            null[i] = split_array::<1>(from)? != [0];
+            if null[i] {
+                continue;
+            }
+            if cls == SSC_STR {
+                len[i] = u32::from_ne_bytes(split_array(from)?);
+                str_p[i] = split(from, len[i] as usize)?.as_ptr().cast();
+            } else {
+                ival[i] = i64::from_ne_bytes(split_array(from)?);
+            }
         }
-        if cls == SSC_STR {
-            len[i] = u32::from_ne_bytes(split_array(from)?);
-            str_p[i] = split(from, len[i] as usize)?.as_ptr().cast();
-        } else {
-            ival[i] = i64::from_ne_bytes(split_array(from)?);
-        }
+        Ok(())
     }
-    Ok(())
 }
 /// The strings of the row point into `from`.
 pub(crate) fn decode_row(mut from: &[u8], sh: &CSiftStarShape, row: &mut CSiftStarRow) -> Result<(), SiftError> {
     *row = FromZeros::new_zeroed();
-    let (kcls, pcls) = (&sh.kcls[..sh.nkeys as usize], &sh.pcls[..sh.npay as usize]);
-    decode_cells(&mut from, kcls, &mut row.key_null, &mut row.key_len, &mut row.key_p, &mut row.key_i)?;
+    Cells::Key.decode(&mut from, sh, row)?;
     if star_period(sh.mode) {
         [row.lo_null, row.hi_null] = split_array::<2>(&mut from)?.map(|null| null != 0);
         row.lo = i64::from_ne_bytes(split_array(&mut from)?);
         row.hi = i64::from_ne_bytes(split_array(&mut from)?);
     }
-    decode_cells(&mut from, pcls, &mut row.pay_null, &mut row.pay_len, &mut row.pay_p, &mut row.pay_i)
+    Cells::Payload.decode(&mut from, sh, row)
 }
 fn row_too_long() -> SiftError {
     SiftError::limit("a row of a dimension of the star join does not fit one allocation", "")
@@ -315,16 +319,18 @@ impl StarRadix {
                               lens: &mut [u32],
                               ints: &mut [i64]| {
                 for j in 0..n {
-                    load_dim_slot(
-                        dim,
-                        base_col + j,
-                        idx,
-                        cls[j],
-                        &mut nulls[j],
-                        &mut ptrs[j],
-                        &mut lens[j],
-                        &mut ints[j],
-                    );
+                    let col = base_col + j;
+                    nulls[j] = *dim.null[col].add(idx) != 0;
+                    if nulls[j] {
+                        continue;
+                    }
+                    let value = *dim.col[col].add(idx);
+                    if cls[j] == SSC_STR {
+                        ptrs[j] = dim.arena.add(value as usize);
+                        lens[j] = *dim.len[col].add(idx);
+                    } else {
+                        ints[j] = value as i64;
+                    }
                 }
             };
             for i in 0..dim.nrows {
@@ -362,28 +368,5 @@ impl StarRadix {
             }
         }
         Ok(())
-    }
-}
-unsafe fn load_dim_slot(
-    dim: &CSiftStarDim,
-    col: usize,
-    idx: usize,
-    cls: u32,
-    out_null: &mut bool,
-    out_p: &mut *const core::ffi::c_char,
-    out_len: &mut u32,
-    out_i: &mut i64,
-) {
-    unsafe {
-        *out_null = *dim.null[col].add(idx) != 0;
-        if *out_null {
-            return;
-        }
-        if cls == SSC_STR {
-            *out_p = dim.arena.add(*dim.col[col].add(idx) as usize);
-            *out_len = *dim.len[col].add(idx);
-        } else {
-            *out_i = *dim.col[col].add(idx) as i64;
-        }
     }
 }

@@ -33,7 +33,12 @@ pub unsafe fn sift_gjoin_create(
     est_build_bytes: u64,
 ) -> Result<*mut CSiftGraceJoin, SiftError> {
     let j = pg_alloc_in(cx.as_ptr().cast(), size_of::<CSiftGraceJoin>(), true)?.cast::<CSiftGraceJoin>();
-    let rs = sift_rs_gjoin_create(cx.as_ptr().cast(), jtype, hash_mem_bytes, est_build_bytes);
+    let rs = Box::into_raw(sift_rs_gjoin_create(
+        unsafe { PgRef::from_raw(cx.as_ptr()) },
+        jtype,
+        hash_mem_bytes,
+        est_build_bytes,
+    ));
     unsafe {
         let owned = sift_pg_base::pg::pg_try_call(|| {
             sift_pg_base::pg::server::sift_rs_own(cx.as_ptr().cast(), rs.cast(), sift_rs_gjoin_drop)

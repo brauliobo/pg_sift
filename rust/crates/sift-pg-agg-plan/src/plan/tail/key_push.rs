@@ -283,7 +283,7 @@ fn presence_qual<'pg>(ap: &CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, Si
         read::var_attno(arg) as i64 as i32
     } else {
         let rel = plan_rel_impl(ap)?;
-        crate::plan::qual::jsonb::eval::json_presence((&raw const rel).cast_mut().cast(), arg.cast())?
+        crate::plan::qual::jsonb::eval::json_presence(Some(&rel), unsafe { PgRef::from_raw(arg.cast()) })?
     };
     if attno == 0 {
         return Ok(None);
@@ -296,7 +296,11 @@ fn presence_qual<'pg>(ap: &CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, Si
         make_bool_const(has, false)?,
         0,
     )?;
-    Ok(unsafe { borrow_node(index_qual_impl(p, op)?) })
+    Ok(unsafe {
+        borrow_node(
+            index_qual_impl(core::ptr::NonNull::from(&*ap), op)?.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr),
+        )
+    })
 }
 fn filter_qual<'pg>(ap: &mut CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     let p = ptr::from_mut(ap);
@@ -315,7 +319,11 @@ fn filter_qual<'pg>(ap: &mut CAggPlan, c: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, 
         return Ok(pq);
     }
     let jt = cols_api::plan_json_vars_or_test_rs(p.cast(), c.node() as usize as u64, true, true)?;
-    Ok(unsafe { borrow_node(index_qual_impl(p, jt)?) })
+    Ok(unsafe {
+        borrow_node(
+            index_qual_impl(core::ptr::NonNull::from(&*ap), jt)?.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr),
+        )
+    })
 }
 fn derived_qual<'pg>(ap: &mut CAggPlan, e: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     if expr_type_mod_coll(e.node())?.0 != BOOLOID {
@@ -362,14 +370,17 @@ fn run_filter_pt(entry: u32, ap: &mut CAggPlan, clause: u64) -> Result<*mut PgNo
                 .map_or(ptr::null_mut(), PgRef::as_ptr);
                 let rest = rest.map_or(ptr::null_mut(), PgRef::as_ptr);
                 let tests = if !quals.is_null() && !rest.is_null() {
-                    crate::plan::qual::contains::contains_quals((&raw const rel).cast(), rest.cast())?
+                    crate::plan::qual::contains::contains_quals(Some(&rel), crate::pg::planner_node(&rest))?.as_ptr()
                 } else {
                     ptr::null_mut()
                 };
                 out = [(quals) as usize as u64, (rest) as usize as u64, (tests) as usize as u64, 0];
             }
             6 => out[0] = derived_qual(ap, unsafe { borrow_node(crate::pg::node_ptr(a)) })?.node() as usize as u64,
-            7 => out[0] = (index_qual_impl(p, a)?) as usize as u64,
+            7 => {
+                out[0] = (index_qual_impl(core::ptr::NonNull::from(&*ap), a)?
+                    .map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr)) as usize as u64
+            }
             8 => ap.in_filter = a != 0,
             9 => {
                 let att = a as i64 as i32;

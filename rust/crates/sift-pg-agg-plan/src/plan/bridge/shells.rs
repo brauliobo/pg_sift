@@ -68,13 +68,17 @@ pub unsafe extern "C" fn sift_star_dim_free(d: *mut CSiftStarDim) {
             crate::plan::star::lazy::exec::sift_star_lazy_close(lazy.cast());
             (&mut *d).lazy = ptr::null_mut();
         }
-        sift_rs_star_dim_free_buffers(d);
+        sift_rs_star_dim_free_buffers(&mut *d);
     }
 }
 pub unsafe extern "C" fn sift_star_probe(d: *const CSiftStarDim, p: *const CSiftStarProbe, match_out: *mut u32) -> u32 {
     unsafe {
         if !(&*d).lazy.is_null() {
-            return crate::plan::star::host::sift_star_lazy_probe(d.cast_mut(), p.cast_mut(), match_out.cast());
+            return crate::plan::star::host::sift_star_lazy_probe(
+                &mut *d.cast_mut(),
+                &*p,
+                crate::guard::opt_slice_mut(match_out.cast(), usize::from((*p).n)),
+            );
         }
         sift_rs_star_probe(&*d, &*p, crate::guard::opt_slice_mut(match_out.cast(), usize::from((*p).n)))
     }

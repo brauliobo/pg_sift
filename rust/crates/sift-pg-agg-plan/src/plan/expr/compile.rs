@@ -4,7 +4,7 @@
 use crate::hooks::{pg_fields, pg_node_list};
 use crate::pg::NodeOpt;
 use crate::plan::cte::tree;
-use crate::plan::join::pg::{u64_p, u64_pm};
+use crate::plan::join::pg::u64_p;
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::executor;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -202,7 +202,7 @@ pub fn pgexpr_open(
         && !xr.coal.active
         && !(native_ast::volatile(e.cast_const())? != 0)
         && matches!(xr.inputs[0].typid, DATEOID | INT2OID | INT4OID | INT8OID | TEXTOID | VARCHAROID | BPCHAROID)
-        && expr_cache_ok(u64_pm(ps.as_ptr()), e.expose_provenance() as u64)?
+        && expr_cache_ok(u64_p(ps.as_ptr()), e.expose_provenance() as u64)?
     {
         let cache = crate::plan::host::pg::context_zero(cx_p, size_of::<ValueCache<'static>>() as u64)?
             .cast::<ValueCache<'static>>();
@@ -263,7 +263,7 @@ fn ext_exprs(x: &CSiftAggExt) -> Result<u64, SiftError> {
 }
 
 pub fn spec_expr_serial_why(root: NodeOpt<'_>, s: &CSiftAggSpec) -> Result<*const c_char, SiftError> {
-    let root_u = u64_pm(root.as_ptr());
+    let root_u = u64_p(root.as_ptr());
     let pgl = (s.pgexpr).cast::<PgList>();
     for item in crate::plan::host::client::list_ptrs(pgl.cast()).map(|p| p.cast::<PgList>()) {
         if leader_only(root_u, pg_fields::nth(item.cast_const(), 0))? {
@@ -418,7 +418,7 @@ pub fn pgexpr_derive_of(
     items_slot: &mut *mut PgNode,
 ) -> Result<bool, SiftError> {
     let elem_relid = ast::aggresolver_elem_relid(rs)?;
-    if pg_fields::tag(e.cast_const()) == TAG_VAR || !expr_plan_ok(u64_pm(root), e.expose_provenance() as u64, false)? {
+    if pg_fields::tag(e.cast_const()) == TAG_VAR || !expr_plan_ok(u64_p(root), e.expose_provenance() as u64, false)? {
         return Ok(false);
     }
     let (vars, vok) = expr_collect_vars(e.expose_provenance() as u64, relid, elem_relid as u32)?;
@@ -651,5 +651,5 @@ pub fn strip_zero_interval(e: *const PgNode) -> Result<*const PgNode, SiftError>
     Ok(crate::pg::u64_const::<PgNode>(expr_strip_zero_interval(u64_p(e))?))
 }
 pub fn pgexpr_plan_ok(root: *mut HostPlannerInfo, e: *const PgNode) -> Result<bool, SiftError> {
-    expr_plan_ok(u64_pm(root), u64_p(e), false)
+    expr_plan_ok(u64_p(root), u64_p(e), false)
 }

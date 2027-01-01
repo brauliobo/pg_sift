@@ -38,7 +38,6 @@ use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_unnest_leaf::CPgInterval;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_base::pg::pg_try_call;
 fn unwrap_num_cast(n: *const PgNode) -> Result<*mut PgNode, SiftError> {
     let mut cur = strip_relabel_const(n.cast())?;
     while !cur.is_null() {
@@ -382,8 +381,7 @@ fn set_ext_month(
     }
 }
 pub fn month_key_ok(spec: &CSiftAggSpec, key_idx: c_int) -> Result<bool, SiftError> {
-    // SAFETY: `spec` is a live specification.
-    unsafe { pg_try_call(|| sift_agg_cells_month_key_ok(spec, key_idx)) }
+    Ok(sift_agg_cells_month_key_ok(spec, key_idx))
 }
 pub unsafe fn two_inner_ok(
     inner: &CSiftAggSpec,

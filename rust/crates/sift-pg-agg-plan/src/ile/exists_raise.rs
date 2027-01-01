@@ -139,9 +139,9 @@ impl<'a> Coverage<'a> {
         for clause in clauses(list) {
             let is_test = match self.test {
                 Some(test) => {
-                    let (rel, node) = (self.shape.fact.as_ptr().cast(), clause.as_ptr().cast());
                     clause.clause().is_some_and(|own| same(own, test))
-                        || std::ptr::eq(guarded_qual_impl(raw_root(self.root), rel, node)?.cast(), test.as_ptr())
+                        || crate::pg::tagged(guarded_qual_impl(Some(self.root), Some(self.shape.fact), Some(clause))?)
+                            == Some(test)
                 }
                 None => false,
             };

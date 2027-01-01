@@ -3,7 +3,7 @@ use crate::ile::safety;
 use crate::plan::abi::join::{CSiftAggJoinDim as Dim, CSiftAggJoinShape as Shape, SIFT_STAR_MAX_DIMS};
 use crate::plan::bridge::ast_helpers::plain_var;
 use crate::plan::host::{join as host, pg};
-use crate::plan::join::pg::{list_free, list_make_ptrs, u64_p};
+use crate::plan::join::pg::{list_free, u64_p};
 use crate::plan::join::search::ext::rels::build_bounds_range_ast;
 use core::ptr;
 use sift_col_api::agg_join::period::{
@@ -42,7 +42,7 @@ pub(super) struct DimensionPeriods<'a> {
     entries: [JoinPeriodClauses<'a>; SIFT_STAR_MAX_DIMS],
 }
 fn role(shape: &Shape, var: Var<'_>) -> Result<i32, SiftError> {
-    join_role(shape, var.as_ptr().cast())
+    join_role(shape, var.varno() as u32)
 }
 fn eligible(shape: &Shape, id: i32, ri: Clause<'_>) -> Option<usize> {
     let d = shape.dim.get(id as usize)?;
@@ -172,9 +172,9 @@ impl<'a> DimensionPeriods<'a> {
             }
         }
         if reordered {
-            reorder(&mut shape.resid, seen)?;
+            shape.resid = reorder(unsafe { PgListRef::from_raw(shape.resid.cast()) }, seen)?.as_ptr().cast();
             for d in shape.dim.iter_mut().take(count) {
-                reorder(&mut d.on, seen)?
+                d.on = reorder(unsafe { PgListRef::from_raw(d.on.cast()) }, seen)?.as_ptr().cast()
             }
         }
         Ok(true)
@@ -187,8 +187,6 @@ fn pair(d: &mut Dim, lo: JoinPeriodBound<'_>, hi: JoinPeriodBound<'_>) -> Found 
     let ty = lo.column.vartype();
     let (range, ctor) = range_of(ty);
     let expr = build_bounds_range_ast(lo.value, hi.value, ty, range, ctor, lo.inclusive, hi.inclusive)?;
-    // SAFETY: the range expression and the new key are allocated in the current planner.
-    let expr = unsafe { planner::live(expr)? };
     if !usable(expr)? {
         return Ok(false);
     }
@@ -199,18 +197,16 @@ fn pair(d: &mut Dim, lo: JoinPeriodBound<'_>, hi: JoinPeriodBound<'_>) -> Found 
     set_period(d, lo.column, unsafe { planner::live(crate::pg::node_ptr(key))? }, Some(expr));
     Ok(true)
 }
-fn reorder(list: &mut *mut sift_abi::PgList, seen: &[Clause<'_>]) -> Result<(), SiftError> {
-    // SAFETY: only the list cells are replaced. The restrictions remain live in the planner.
-    let old = unsafe { PgListRef::<sys::Node>::from_raw((*list).cast()) };
+fn reorder<'a>(old: PgListRef<'a, sys::Node>, seen: &[Clause<'_>]) -> Result<PgListRef<'a, sys::Node>, SiftError> {
     if old.len() >= 2 {
         let ordered: Vec<_> = seen
             .iter()
             .filter(|ri| old.of::<sys::RestrictInfo>().any(|n| n == **ri))
             .map(|ri| u64_p(ri.as_ptr()))
             .collect();
-        let replacement = list_make_ptrs(&ordered)?;
-        list_free(u64_p(*list))?;
-        *list = replacement.cast();
+        let replacement = crate::plan::host::join::complex::make_list(&ordered)?[0];
+        list_free(u64_p(old.as_ptr()))?;
+        return Ok(unsafe { PgListRef::from_raw(replacement.cast()) });
     }
-    Ok(())
+    Ok(old)
 }

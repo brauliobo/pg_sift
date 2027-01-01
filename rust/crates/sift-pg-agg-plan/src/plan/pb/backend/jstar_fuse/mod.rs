@@ -26,7 +26,7 @@ use crate::plan::join::search::exports::{
 };
 use crate::plan::node::datum;
 use crate::plan::pb::exports::join::sift_agg_resolve_tz;
-use crate::plan::qual::filter::sift_agg_index_qual;
+use crate::plan::qual::filter::index_qual_impl;
 use crate::plan::rewrites::plan::sift_agg_scan_paths;
 use crate::plan::unnest::exists::plan::unnest_test_qual_impl;
 use crate::plan::unnest::path::{unnest_path_doc_impl, unnest_path_members_inner};

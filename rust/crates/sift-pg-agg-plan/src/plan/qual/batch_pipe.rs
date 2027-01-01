@@ -17,6 +17,7 @@ use crate::plan::s1::ast;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use core::ptr::NonNull;
 use sift_abi::PgNode;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_DICT32, SVEC_I32};
 use sift_col_am::qual_pipeline::{QualPipeHost, run_bq_open};
@@ -53,13 +54,13 @@ pub struct RustBq<'cx> {
     pub end_unsafe: c_int,
     vexpr_ctx: NodeOpt<'cx>,
     pub input: Box<CSiftAggInput>,
-    pub src: Vec<*const CSiftVec>,
+    pub src: Vec<NonNull<CSiftVec>>,
     pub col: Vec<CSiftVec>,
     pub narrow: Vec<*mut i32>,
 }
 impl RustBq<'_> {
-    fn input_ptr(&mut self) -> *mut PgNode {
-        ptr::from_mut(&mut *self.input).cast()
+    fn input_ptr(&mut self) -> NonNull<CSiftAggInput> {
+        NonNull::from(&mut *self.input)
     }
 }
 unsafe extern "C" fn drop_bq(p: *mut c_void) {
@@ -137,7 +138,7 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         // SAFETY: `self.bq` is live for the duration of `run_bq_open`.
         let bq = unsafe { &mut *self.bq };
         let ql = ast::single_item_list(clause)?;
-        let input = bq.input_ptr();
+        let input = bq.input_ptr().as_ptr().cast();
         let out = crate::plan::s1::qual::qual_context_zero(cx.as_ptr(), crate::pg::node_ptr(clause), input)?;
         // SAFETY: the list was just made in the context of the filter.
         let list: PgListRef<'_, PgNode> = unsafe { PgListRef::from_raw(crate::pg::u64_const(ql)) };
@@ -169,7 +170,7 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         let bq = unsafe { &mut *self.bq };
         let trial = crate::plan::host::pg::small_context(self.cx.as_ptr(), c"sift batch qual program".as_ptr().cast())?;
         let ql = pg_list(clauses)?;
-        let input = bq.input_ptr().expose_provenance() as u64;
+        let input = bq.input_ptr().as_ptr().expose_provenance() as u64;
         let words = crate::plan::s1::qual::compile_machine(trial, ql, input)?;
         // SAFETY: the program lies in `trial`, which stays a child of the context of the filter.
         let program = unsafe { PgRef::from_raw(crate::pg::node_ptr(words)) };
@@ -183,7 +184,7 @@ impl QualPipeHost for S1QualPipeHost<'_> {
     }
     fn bq_machine_probe_slice(&self, clauses: &[u64]) -> Result<bool, SiftError> {
         // SAFETY: `self.bq` is live during `run_bq_open`.
-        let input = unsafe { (*self.bq).input_ptr() }.expose_provenance() as u64;
+        let input = unsafe { (*self.bq).input_ptr() }.as_ptr().expose_provenance() as u64;
         let tr = crate::plan::host::pg::small_context(self.cx.as_ptr(), c"sift batch qual probe".as_ptr().cast())?;
         let ok = crate::plan::s1::qual::machine_eligible(tr, pg_list(clauses)?, input, 0)? != 0;
         let _ = crate::plan::host::pg::delete_context(tr)?;
@@ -261,7 +262,10 @@ impl QualPipeHost for S1QualPipeHost<'_> {
     }
     fn split_check_clause(&self, clause: u64) -> Result<i32, SiftError> {
         // SAFETY: the clause is one of the quals that are being split.
-        let is_txt = sq_text_clause(unsafe { PgRef::from_raw(crate::pg::node_ptr(clause)) }, self.relid)?;
+        let is_txt = sq_text_clause(
+            crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::pg::Node>(&crate::pg::node_ptr(clause))),
+            self.relid,
+        )?;
         if !is_txt {
             let ql = crate::pg::node_ptr(ast::single_item_list(clause)?);
             if crate::plan::s1::qual::split_machine_clause(
@@ -351,7 +355,10 @@ impl QualPipeHost for S1QualPipeHost<'_> {
         bq_machine_eligible(clause)
     }
     fn eval_const_nulltest(&self, nt: u64) -> Result<Option<bool>, SiftError> {
-        eval_null_test(unsafe { PgRef::from_raw(crate::pg::node_ptr(nt)) }, None)
+        eval_null_test(
+            crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::pg::Node>(&crate::pg::node_ptr(nt))),
+            None,
+        )
     }
     fn promote_op_ok(&self, strat: i32, ct: u32, cls: i32, teq: bool) -> bool {
         sift_rs_qual_promote_op_ok(strat, ct, cls as u32, teq)
@@ -407,10 +414,12 @@ pub fn bq_open<'a>(
     cx: PgRef<'a, PgNode>,
     quals: u64,
     inp: &CSiftAggInput,
-    column: impl Fn(&sift_pg_agg_exec::shared::plan::abi_unnest::CSiftAggInCol) -> Result<*const CSiftVec, SiftError>,
+    column: impl Fn(
+        &sift_pg_agg_exec::shared::plan::abi_unnest::CSiftAggInCol,
+    ) -> Result<Option<NonNull<CSiftVec>>, SiftError>,
     prepared: Option<PgRef<'a, CSiftAggPgExpr>>,
     ordered: bool,
-) -> Result<*mut RustBq<'a>, SiftError> {
+) -> Result<NonNull<RustBq<'a>>, SiftError> {
     let cx_p = cx.as_ptr();
     // SAFETY: `cx` is a live PostgreSQL `MemoryContext`.
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_p.cast()) };
@@ -437,21 +446,20 @@ pub fn bq_open<'a>(
     // SAFETY: the expression context was just made in the context of the filter.
     bq.vexpr_ctx = unsafe { PgRef::from_raw(words) };
     let ncols = bq.input.ncols as usize;
-    bq.src.resize(ncols, ptr::null());
+    bq.src.reserve(ncols);
     bq.col.resize(ncols, FromZeros::new_zeroed());
     bq.narrow.resize(ncols, ptr::null_mut());
     for i in 0..ncols {
-        let ci = column(&bq.input.col[i])?;
-        if ci.is_null() {
+        let Some(ci) = column(&bq.input.col[i])? else {
             return Err(SiftError::invalid("the scan decodes the columns of its batch quals"));
-        }
-        bq.src[i] = ci;
+        };
+        bq.src.push(ci);
         if bq.input.col[i].r#type == SVEC_I32 {
             let bytes = (SIFT_VEC_LEN * size_of::<i32>() + SIFT_VEC_PAD) as u64;
             bq.narrow[i] = crate::plan::host::pg::aligned(cx_p, bytes, 64, 0)?.cast();
         }
     }
-    Ok(bq_raw)
+    Ok(NonNull::from(bq))
 }
 pub fn bq_filter(bq: &mut RustBq<'_>, bs: &mut CSiftBatchSel) -> Result<(), SiftError> {
     if bs.n_active == 0 {
@@ -463,7 +471,7 @@ pub fn bq_filter(bq: &mut RustBq<'_>, bs: &mut CSiftBatchSel) -> Result<(), Sift
             let mut out = [0u64; SIFT_VEC_WORDS];
             let inp_ref = &*bq.input;
             for i in 0..bq.src.len() {
-                let sv = &*bq.src[i];
+                let sv = bq.src[i].as_ref();
                 let ctype = inp_ref.col[i].r#type;
                 let cscale = inp_ref.col[i].scale;
                 let mut parts = sv.parts();
@@ -502,7 +510,7 @@ pub fn bq_filter(bq: &mut RustBq<'_>, bs: &mut CSiftBatchSel) -> Result<(), Sift
             use sift_pg_agg_exec::views::{SelView, VecView};
             let selection = SelView::new(bs);
             let nw = selection.words();
-            let input = VecView::with_len(&*bq.src[st.slot as usize], selection.n_raw());
+            let input = VecView::with_len(bq.src[st.slot as usize].as_ref(), selection.n_raw());
             let active = crate::plan::host::exec::bridge::step_runs(
                 &*st.step.as_ptr().cast(),
                 input,
@@ -518,7 +526,7 @@ pub fn bq_filter(bq: &mut RustBq<'_>, bs: &mut CSiftBatchSel) -> Result<(), Sift
             } else {
                 let sl = st.slot as usize;
                 let ctype = bq.input.col[sl].r#type;
-                bq.col[sl] = CSiftVec::from_parts(CSiftVecParts { r#type: ctype, ..(*bq.src[sl]).parts() })?;
+                bq.col[sl] = CSiftVec::from_parts(CSiftVecParts { r#type: ctype, ..bq.src[sl].as_ref().parts() })?;
                 let _ = vexpr_filter_call(bq.vexpr_ctx, st.program, &bq.col, &heads.mask, &mut pass, bs.n_raw)?;
             }
             let n = usize::from(bs.n_raw);
@@ -530,7 +538,7 @@ pub fn bq_filter(bq: &mut RustBq<'_>, bs: &mut CSiftBatchSel) -> Result<(), Sift
             if bs.n_active == 0 {
                 break;
             }
-            apply_bq_text_qual(Some(t.qual), &*bq.src[t.slot as usize], bs);
+            apply_bq_text_qual(Some(t.qual), bq.src[t.slot as usize].as_ref(), bs);
         }
         for pg in bq.pg.iter().chain(&bq.pgx) {
             pgqual_filter(pg, bs, &bq.src)?;

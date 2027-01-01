@@ -16,8 +16,8 @@ use crate::host::{
     sift_agg_group_next, sift_agg_input_bind, sift_agg_input_init_rel, sift_agg_input_init_table, sift_agg_rel_open,
     sift_agg_scope_route_bind_star, sift_agg_scope_route_clear_star, sift_agg_source_enter, sift_agg_star_close,
     sift_agg_star_one_pass, sift_agg_star_open, sift_agg_star_open_deferred, sift_agg_star_passes,
-    sift_agg_star_scan_keys, sift_agg_star_shared, sift_agg_text_chunk, sift_agg_text_close, sift_agg_text_open,
-    sift_agg_vexpr_quals, sift_mem_allocset_create,
+    sift_agg_star_scan_keys, sift_agg_text_chunk, sift_agg_text_close, sift_agg_text_open, sift_agg_vexpr_quals,
+    sift_mem_allocset_create,
 };
 use crate::par::node::{sift_agg_par_node_attached, sift_agg_par_node_set_alone};
 use crate::par::node_exec::{
@@ -166,10 +166,9 @@ impl<'a> AggScanRun<'a> {
     pub(crate) fn finish_star(self) -> Result<(), SiftError> {
         unsafe {
             let st = agg_state_tail(self.0.as_ptr().cast());
-            let star = st.star;
+            let star = sift_pg_base::pg::planner::live(st.star)?;
             c_try(|| {
-                st.star_passes = sift_agg_star_passes(star);
-                st.star_shared = sift_agg_star_shared(star);
+                (st.star_passes, st.star_shared) = sift_agg_star_passes(star);
                 sift_agg_star_close(star);
             })
         }
@@ -365,14 +364,15 @@ impl<'a> AggScanRun<'a> {
     pub(crate) fn open_star_initial(self, snap: &HostSnap, defer: c_int) -> Result<(i64, bool), SiftError> {
         unsafe {
             let st = agg_state_tail(self.0.as_ptr().cast());
+            let star = sift_pg_base::pg::planner::live(st.star)?;
             let pass0 = if st.star_preopened {
                 st.star_preopened = false;
                 SSO_SCAN
             } else if defer >= 0 {
                 let nsrc = if !st.sources.is_null() { st.nsources } else { 1 };
-                c_try(|| sift_agg_star_open_deferred(st.star, nsrc as u32, defer) as c_int)?
+                c_try(|| sift_agg_star_open_deferred(star, nsrc as u32, defer) as c_int)?
             } else {
-                c_try(|| sift_agg_star_open(st.star.cast(), 0, st.nsources as u32))? as c_int
+                c_try(|| sift_agg_star_open(star, 0, st.nsources as u32))? as c_int
             };
             if pass0 == SSO_SCAN {
                 let qcx = u64_p::<c_void>(css_info(self.0)[5]);
@@ -391,7 +391,7 @@ impl<'a> AggScanRun<'a> {
                     sift_agg_scope_route_clear_star(st.spec.cast(), st.sources.cast(), st.nsources);
                 })?;
             }
-            let mp = pass0 != SSO_DONE as c_int && !c_try(|| sift_agg_star_one_pass(st.star.cast()))?;
+            let mp = pass0 != SSO_DONE as c_int && !c_try(|| sift_agg_star_one_pass(star))?;
             st.star_multipass |= mp;
             Ok((i64::from(pass0), mp))
         }
@@ -399,7 +399,8 @@ impl<'a> AggScanRun<'a> {
     pub(crate) fn open_star_next(self, pass: u32) -> Result<i64, SiftError> {
         unsafe {
             let st = agg_state_tail(self.0.as_ptr().cast());
-            Ok(i64::from(c_try(|| sift_agg_star_open(st.star.cast(), pass, st.nsources as u32))?))
+            let star = sift_pg_base::pg::planner::live(st.star)?;
+            Ok(i64::from(c_try(|| sift_agg_star_open(star, pass, st.nsources as u32))?))
         }
     }
     pub(crate) fn prepare_group(self, spec: &CSiftAggSpec, snap: &HostSnap) -> Result<bool, SiftError> {

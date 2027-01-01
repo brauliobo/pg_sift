@@ -354,7 +354,7 @@ pub fn vx_qual_prepass(
             params_p.cast(),
             (out as *mut string_lowering::CSiftAggVexprFull).cast(),
             u64::from(relid),
-            crate::plan::join::pg::u64_pm(input),
+            crate::plan::join::pg::u64_p(input),
             &raw mut added,
         ))?;
     }

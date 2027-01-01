@@ -30,7 +30,7 @@ use crate::plan::cte::cols_api;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::{rewrite as nodes, snapshot};
-use crate::plan::join::pg::{p_u64, u64_pm};
+use crate::plan::join::pg::{p_u64, u64_p};
 use crate::plan::join::plan::lookup::join_rows_paths;
 use crate::plan::join::search::exports::join_cut_rels;
 use crate::plan::order::jsonb::json_cast_order_ok_impl;
@@ -133,7 +133,7 @@ fn rows_served(ap: &CAggPlan) -> Result<bool, SiftError> {
         return Ok(true);
     }
     let rel = plan_rel_impl(ap)?;
-    Ok(crate::plan::qual::jsonb::eval::values_exact((&raw const rel).cast())?)
+    Ok(crate::plan::qual::jsonb::eval::values_exact(Some(&rel))?)
 }
 fn rows_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
     let seeded = ap.seed().is_none()
@@ -448,7 +448,7 @@ pub fn add_rows_paths_impl(
         if !join.is_null()
             && ((nodes::relation(unsafe { PgRef::from_raw(join.cast()) })[0] >> 16) & 0xFF) as u32 == RELOPT_JOINREL
         {
-            let cut = join_cut_rels(u64_pm(root), u64_pm(output_rel))?;
+            let cut = join_cut_rels(u64_p(root), u64_p(output_rel))?;
             set::rel_target(
                 required_node(&output_rel)?,
                 nodes::upper_target(root, snapshot::planner_constants().ordered),
@@ -592,7 +592,7 @@ pub unsafe extern "C" fn sift_agg_rows_store_path(root: *mut HostPlannerInfo, re
                 let tmp = crate::plan::host::pg::make_or_copy(26, relu.cast())?;
                 let temporary = sift_pg_base::pg::planner::live(tmp)?;
                 set::clear_paths(temporary);
-                let cut = join_cut_rels(u64_pm(ru), u64_pm(relu))?;
+                let cut = join_cut_rels(u64_p(ru), u64_p(relu))?;
                 if let (Some(rr), Some(jr), Some(or)) =
                     (PgRef::from_raw(ru.cast()), PgRef::from_raw(relu.cast()), PgRef::from_raw(tmp.cast()))
                 {

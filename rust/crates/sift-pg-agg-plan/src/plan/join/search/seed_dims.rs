@@ -1,11 +1,12 @@
 use super::{dense, ext::pairs, values};
+use crate::plan::host::client;
 use crate::plan::{
     abi::{
         join::{CSiftAggExistsTestDim, CSiftAggJoinShape as Shape},
         rewrite::CAggPlan,
     },
     host::{join, pg},
-    join::pg::{list_append, list_concat, list_copy, list_len, p_u64, u64_p},
+    join::pg::{list_append, list_concat, list_copy, p_u64, u64_p},
     unnest::{exists::plan as tests, jsonb_seed, test_dim_plan},
 };
 use sift_col_api::agg_join::{
@@ -138,7 +139,7 @@ fn expression(p: &mut CAggPlan, sh: &Shape, d: usize, k: usize, probe: Node<'_>)
         }
     }
     x.kexpr = p_u64(list_append(u64_p(x.kexpr), u64_p(e.as_ptr()))?);
-    x.dim[d].kx[k] = list_len(x.kexpr.cast())? as i32;
+    x.dim[d].kx[k] = client::list_length(x.kexpr.cast()) as i32;
     x.dim[d].ftype[k] = exprs::type_of(Some(probe))?;
     let mut q = 0;
     if let Some(qual) = p.inputs().planner.and_then(|r| r.parse()).and_then(|q| q.jointree()).and_then(|t| t.quals()) {
@@ -185,7 +186,7 @@ pub(crate) fn join_seed_dims(p: &mut CAggPlan, sh: &Shape, extra: Option<Node<'_
         let (rel, ids) = unsafe { (planner::live::<sys::RelOptInfo, _>(dim.rel)?, PgSet::from_raw(dim.rels.cast())) };
         let mut iter = ids.iter();
         let single = iter.next().filter(|_| iter.next().is_none());
-        let unique = dim.key_relid != 0 && crate::plan::join::plan::unique_on_keys(root.as_ptr().cast(), dim)?;
+        let unique = dim.key_relid != 0 && crate::plan::join::plan::unique_on_keys(root.node(), dim)?;
         let one = if dim.lateral { !dim.ranked } else { unique };
         no_fanout &= star_filters(dim.mode)
             || (matches!(dim.mode, JM_INNER_EQUI | JM_LEFT_EQUI) && one && (dim.lateral || single.is_some()))
@@ -266,7 +267,7 @@ fn seed_series(p: &mut CAggPlan, sh: &Shape, series: PgRef<'_, sys::FuncExpr>) -
             }
         }
         x.kexpr = p_u64(list_append(u64_p(x.kexpr), u64_p(e.as_ptr()))?);
-        let slot = list_len(x.kexpr.cast())? as i32;
+        let slot = client::list_length(x.kexpr.cast()) as i32;
         if side == 0 {
             x.series.lo = slot
         } else {

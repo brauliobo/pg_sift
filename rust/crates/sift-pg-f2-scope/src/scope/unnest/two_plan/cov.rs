@@ -37,7 +37,7 @@ unsafe fn spine_supported(dim: *mut c_void, nout: c_int, keys_out: &mut *mut c_v
 }
 unsafe fn close_stars(opened: &mut [*mut c_void; 32]) {
     for star in opened.iter_mut().filter(|s| !s.is_null()) {
-        unsafe { sift_agg_star_close(core::mem::replace(star, ptr::null_mut()).cast()) };
+        unsafe { sift_agg_star_close(&mut *core::mem::replace(star, ptr::null_mut()).cast()) };
     }
 }
 pub(crate) unsafe fn ts_can_add_inner(

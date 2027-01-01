@@ -145,9 +145,8 @@ rust/crates/sift-pg-agg-plan/src/plan/scope/route_plan/plan.rs	7
 rust/crates/sift-pg-agg-plan/src/plan/scope/scan/exec.rs	6
 rust/crates/sift-pg-agg-plan/src/plan/scope/scan/mod.rs	3
 rust/crates/sift-pg-agg-plan/src/plan/scope/union/mod.rs	5
-rust/crates/sift-pg-agg-plan/src/plan/star/host/mod.rs	7
 rust/crates/sift-pg-agg-plan/src/plan/star/lazy/exec.rs	3
-rust/crates/sift-pg-agg-plan/src/plan/star/lazy/mod.rs	4
+rust/crates/sift-pg-agg-plan/src/plan/star/lazy/mod.rs	3
 rust/crates/sift-pg-agg-plan/src/plan/star/leaves.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/tail/key_push.rs	29
 rust/crates/sift-pg-agg-plan/src/plan/tail/lateral_arms.rs	11

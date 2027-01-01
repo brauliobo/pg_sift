@@ -362,13 +362,9 @@ pub fn cte_fold_consts(a: u64) -> Result<(*mut PgNode, *mut PgNode), SiftError> 
     Ok((crate::pg::node_ptr(u64::from(ok)), f))
 }
 pub fn doc_present_var<'p>(a: NodeOpt<'p>, b: NodeOpt<'p>) -> Result<NodeOpt<'p>, SiftError> {
-    let mut iv = 0;
-    // SAFETY: the returned variable belongs to the planner inputs.
-    unsafe {
-        let var =
-            pg_try_call(|| ext::sift_agg_doc_present_var(a.as_ptr().cast(), b.as_ptr().cast(), (&raw mut iv).cast()))?;
-        Ok(crate::pg::borrow_node(var))
-    }
+    let Some(plan) = a else { return Ok(None) };
+    let plan = unsafe { &*plan.as_ptr().cast() };
+    crate::plan::qual::filter::doc_present_var(plan, b)
 }
 fn join_key_share(
     root: NodeOpt<'_>,

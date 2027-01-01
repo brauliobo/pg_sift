@@ -1,6 +1,6 @@
 use sift_abi::handles::SiftAggStarRun;
 pub unsafe fn sift_agg_star_close(a0: *mut sift_abi::PgNode) {
-    unsafe { crate::plan::star::run_exports::sift_agg_star_close(a0.cast()) }
+    unsafe { crate::plan::star::run_exports::sift_agg_star_close(&mut *a0.cast()) }
 }
 pub unsafe extern "C" fn sift_agg_star_one_pass(a0: *const SiftAggStarRun) -> bool {
     unsafe { crate::plan::star::run_exports::sift_agg_star_one_pass(a0.cast()) }

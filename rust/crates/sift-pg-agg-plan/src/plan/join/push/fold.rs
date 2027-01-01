@@ -9,7 +9,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::externs::ExecIndexEvalRuntimeKeys;
 use sift_pg_agg_exec::abi::win_topn::CSiftAggScanSrc;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg as sys;
 
@@ -34,16 +34,16 @@ pub(super) fn add_rows(
         let (keys, nkeys, runtime, nrt) = unsafe {
             qual_scankeys(
                 crate::pg::opt_abi(Some(node)),
-                spec.jsonqual.cast(),
+                PgListRef::from_raw(spec.jsonqual.cast()),
                 PgRef::from_raw(st.index),
-                spec.indexqual.cast(),
+                PgListRef::from_raw(spec.indexqual.cast()),
                 0,
             )
         }?;
         if nrt > 0 {
-            unsafe { pg_try_call(|| ExecIndexEvalRuntimeKeys(ecxt.cast(), runtime.cast(), nrt)) }?;
+            unsafe { pg_try_call(|| ExecIndexEvalRuntimeKeys(ecxt.cast(), runtime.as_ptr().cast(), nrt)) }?;
         }
-        source.keys = keys.cast();
+        source.keys = keys.as_ptr().cast();
         source.nkeys = nkeys;
         source.router = unsafe { pg_try_call(|| sift_agg_scope_router(source.spec.cast())) }?.cast();
     }

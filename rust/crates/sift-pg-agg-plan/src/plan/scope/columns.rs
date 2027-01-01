@@ -91,16 +91,17 @@ impl<'p> ScopePlan<'p> {
             None if self.index.is_some() => rel.colrel = self.index_schema()?.cast(),
             None => return Ok(None),
         }
-        let rel: *const sift_abi::PgNode = (&raw const rel).cast();
+        let rel = Some(&rel);
+        let expr = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(expr) };
         let (column, keys) = match eval::bind_json_column(6, rel, expr)? {
             Some(column) => (column, ptr::null_mut()),
             None if maps => match eval::json_map_member(rel, expr)? {
-                Some(pair) => pair,
+                Some((col, path)) => (col, sift_pg_base::pg::borrow::PgRefOpt::as_ptr(path)),
                 None => return Ok(None),
             },
             None => return Ok(None),
         };
-        let columns = columns_of(rel_leaves_schema(rel)?);
+        let columns = columns_of(rel_leaves_schema(rel)?.map_or(ptr::null(), ptr::from_ref));
         let Some(stored) = columns.get(column.jleaf as usize - 1) else {
             return Err(SiftError::invariant("a document has no such column"));
         };

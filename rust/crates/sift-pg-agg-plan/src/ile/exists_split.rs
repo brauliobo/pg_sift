@@ -1,4 +1,4 @@
-use super::key_rels::{Clause, Expr, Rel, Root, clauses, raw, raw_root};
+use super::key_rels::{Clause, Expr, Rel, Root, clauses, raw};
 use super::native;
 use super::safety::{node_may_raise_impl, node_quiet_impl};
 use crate::ile::pg::{MutAction, TAG_SUBPLAN, list_append, node_tag, nodes_equal, pg_alloc_in, tree_mutate, u64_ptr};
@@ -35,9 +35,7 @@ fn test_plan(mut node: PgRef<'_, Node>) -> Option<PgRef<'_, pg::SubPlan>> {
     exists_plan(node)
 }
 fn guarded<'a>(root: Root<'a>, sh: &CSiftAggJoinShape, ri: Clause<'a>) -> Result<Expr<'a>, SiftError> {
-    let q = guarded_qual_impl(raw_root(root), sh.fact.cast(), ri.as_ptr().cast())?;
-    // SAFETY: the returned expression belongs to the restriction or the current planner.
-    Ok(unsafe { PgRef::from_raw(q.cast()) })
+    Ok(crate::pg::tagged(guarded_qual_impl(Some(root), unsafe { PgRef::from_raw(sh.fact.cast()) }, Some(ri))?))
 }
 pub(crate) fn exists_test_subplan_impl<'a>(
     root: Root<'a>,

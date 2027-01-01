@@ -15,29 +15,29 @@ fn host() -> &'static AggExecHost {
 macro_rules! agg_exec_hooks {
     (
         $group:ident: $table:ident;
-        $($(#[$meta:meta])* [$($qual:tt)*] $kind:ident fn $name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?;)*
+        $($(#[$meta:meta])* [$($qual:tt)*] $kind:ident fn $name:ident $(<$lt:lifetime>)? ($($arg:ident: $ty:ty),*) $(-> $ret:ty)?;)*
     ) => {
         #[derive(Clone, Copy, Debug)]
         pub struct $table {
-            $($(#[$meta])* pub $name: $($qual)* fn($($ty),*) $(-> $ret)?,)*
+            $($(#[$meta])* pub $name: $(for<$lt>)? $($qual)* fn($($ty),*) $(-> $ret)?,)*
         }
-        $($crate::agg_exec_hook!($kind [$($qual)*] $group $(#[$meta])* $name($($arg: $ty),*) $(-> $ret)?);)*
+        $($crate::agg_exec_hook!($kind [$($qual)*] $group $(#[$meta])* $name $(<$lt>)? ($($arg: $ty),*) $(-> $ret)?);)*
     };
 }
 #[doc(hidden)]
 #[macro_export]
 macro_rules! agg_exec_hook {
-    (unsafe [$($qual:tt)*] $group:ident $(#[$meta:meta])* $name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?) => {
+    (unsafe [$($qual:tt)*] $group:ident $(#[$meta:meta])* $name:ident $(<$lt:lifetime>)? ($($arg:ident: $ty:ty),*) $(-> $ret:ty)?) => {
         $(#[$meta])*
         #[inline]
-        pub $($qual)* fn $name($($arg: $ty),*) $(-> $ret)? {
+        pub $($qual)* fn $name $(<$lt>)? ($($arg: $ty),*) $(-> $ret)? {
             unsafe { ($crate::host::host().$group.$name)($($arg),*) }
         }
     };
-    (safe [$($qual:tt)*] $group:ident $(#[$meta:meta])* $name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?) => {
+    (safe [$($qual:tt)*] $group:ident $(#[$meta:meta])* $name:ident $(<$lt:lifetime>)? ($($arg:ident: $ty:ty),*) $(-> $ret:ty)?) => {
         $(#[$meta])*
         #[inline]
-        pub $($qual)* fn $name($($arg: $ty),*) $(-> $ret)? {
+        pub $($qual)* fn $name $(<$lt>)? ($($arg: $ty),*) $(-> $ret)? {
             ($crate::host::host().$group.$name)($($arg),*)
         }
     };

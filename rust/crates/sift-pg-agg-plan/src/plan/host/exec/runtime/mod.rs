@@ -103,7 +103,10 @@ pub(crate) fn pipe_exec(a: &mut requests::PipeExec) -> Result<(), SiftError> {
             3 => pg_try_call(|| sift_agg_pipe_run(p0.cast(), p1.cast(), p2.cast()))?,
             4 => pg_try_call(|| sift_agg_pipe_cells(p0.cast(), p1.cast(), p2.cast(), p3.cast()))?,
             7 => pg_try_call(|| sift_agg_group_update(p0.cast(), p1.cast(), p2.cast(), p3.cast()))?,
-            9 => a.arg0 = star_dim(p0.cast(), a.i32s[1]).map(|d| d.cast_mut().cast())?,
+            9 => {
+                a.arg0 = star_dim(p0.cast::<crate::plan::star::run::CSiftAggStarRun>().as_ref(), a.i32s[1])?
+                    .map_or(core::ptr::null_mut(), |d| core::ptr::from_ref(d).cast_mut().cast())
+            }
             10 => pg_try_call(|| {
                 sift_star_probe(p0.cast(), p1.cast(), p2.cast());
             })?,

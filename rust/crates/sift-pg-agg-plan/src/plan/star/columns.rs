@@ -357,10 +357,6 @@ pub(crate) fn column(p: &mut CAggPlan, e: Node) -> Result<Option<CSiftAggCol>, S
     Ok(Some(col))
 }
 
-fn len(list: *const PgNode) -> i32 {
-    pg_fields::length(list.cast()) as i32
-}
-
 impl CSiftAggCompileSnap {
     pub(crate) fn take(p: &mut CAggPlan) -> Self {
         let mut s: Self = FromZeros::new_zeroed();
@@ -376,16 +372,16 @@ impl CSiftAggCompileSnap {
         s.jexpr_unordered = p.jexpr_unordered;
         s.heap_rows = p.heap_rows;
         let Some(x) = seeded_ext(p) else { return s };
-        s.njexpr = len(x.jexpr.cast());
+        s.njexpr = pg_fields::length(x.jexpr.cast()) as i32;
         s.jexpr_row = x.jexpr_row;
         s.nrcol = x.nrcol;
         s.elem = x.elem;
-        s.elem_nnames = len(x.elem_names.cast());
+        s.elem_nnames = pg_fields::length(x.elem_names.cast()) as i32;
         s.nstreams = x.nstreams;
         let n = x.nstreams.max(0) as usize;
         s.streams[..n].copy_from_slice(&x.streams[..n]);
         for (count, names) in s.stream_nnames[..n].iter_mut().zip(list_ptrs(x.stream_names.cast())) {
-            *count = len(names);
+            *count = pg_fields::length(names.cast()) as i32;
         }
         let n = x.ndims.max(0) as usize;
         for (npay, dim) in s.npay.iter_mut().zip(&x.dim[..n]) {
@@ -395,7 +391,7 @@ impl CSiftAggCompileSnap {
     }
 
     pub(crate) fn restore(&self, p: &mut CAggPlan) -> Result<(), SiftError> {
-        p.spec.filter = shorten(p.spec.filter, self.nfilters)?;
+        p.spec.filter = pg::truncate(p.spec.filter.cast(), i64::from(self.nfilters))?.cast();
         // SAFETY: `freg` is null or the plan's live filter registry.
         sift_rs_freg_truncate(unsafe { p.freg.as_mut() }, self.nfreg);
         p.spec.pgexpr = shorten(p.spec.pgexpr, self.npgexpr)?;
@@ -410,19 +406,19 @@ impl CSiftAggCompileSnap {
         let Some(x) = seeded_ext(p) else {
             return Ok(());
         };
-        x.jexpr = shorten(x.jexpr, self.njexpr)?;
+        x.jexpr = pg::truncate(x.jexpr.cast(), i64::from(self.njexpr))?.cast();
         x.jexpr_row = self.jexpr_row;
         x.nrcol = self.nrcol;
         x.elem = self.elem;
-        x.elem_names = shorten(x.elem_names, self.elem_nnames)?;
+        x.elem_names = pg::truncate(x.elem_names.cast(), i64::from(self.elem_nnames))?.cast();
         x.nstreams = self.nstreams;
-        x.stream_names = shorten(x.stream_names, self.nstreams)?;
+        x.stream_names = pg::truncate(x.stream_names.cast(), i64::from(self.nstreams))?.cast();
         let n = self.nstreams.max(0) as usize;
         x.streams[..n].copy_from_slice(&self.streams[..n]);
         let names = x.stream_names.cast::<PgList>();
-        for i in 0..n.min(len(names.cast()).max(0) as usize) {
+        for i in 0..n.min((pg_fields::length(names.cast()) as i32).max(0) as usize) {
             let list = pg_fields::nth(names, i as i64);
-            list_replace(names, i as i64, shorten(list, self.stream_nnames[i])?);
+            list_replace(names, i as i64, pg::truncate(list.cast(), i64::from(self.stream_nnames[i]))?.cast());
         }
         let ndims = x.ndims.max(0) as usize;
         let mut dropped = [(0, 0); sift_pg_agg_abi::agg::SIFT_STAR_MAX_DIMS];
@@ -437,8 +433,4 @@ impl CSiftAggCompileSnap {
         }
         Ok(())
     }
-}
-
-fn shorten<T>(list: *mut T, n: i32) -> Result<*mut T, SiftError> {
-    pg::truncate(list.cast(), i64::from(n)).map(|l| l.cast())
 }

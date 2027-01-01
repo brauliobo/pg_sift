@@ -30,25 +30,18 @@ fn put_value(pay: &mut [MaybeUninit<u8>], width: usize, slot: usize, value: u64)
     }
 }
 #[inline]
-unsafe fn extend_bitmap(bits: *mut u64, old_cap: u64, cap: u64) -> *mut u64 {
-    let old = star_bitmap_bytes(old_cap) as usize;
-    let new = star_bitmap_bytes(cap) as usize;
-    unsafe {
-        let nb = host_realloc_ptr(bits.cast(), new).cast::<u64>();
-        if new > old {
-            output_slots(nb.cast::<u8>(), new)[old..].fill(MaybeUninit::new(0));
-        }
-        nb
-    }
-}
 fn extend_grid(d: &mut CSiftStarDim, cap: u64) {
     let old_cap = u64::from(d.dcap);
     unsafe {
-        d.dhas = extend_bitmap(d.dhas, old_cap, cap);
+        let old = star_bitmap_bytes(old_cap) as usize;
+        let new = star_bitmap_bytes(cap) as usize;
+        for bits in core::iter::once(&mut d.dhas).chain(&mut d.dnull[..d.shape.npay as usize]) {
+            *bits = host_realloc_ptr((*bits).cast(), new).cast();
+            output_slots((*bits).cast::<u8>(), new)[old..].fill(MaybeUninit::new(0));
+        }
         for c in 0..(d.shape.npay as usize) {
             let w = d.shape.pay_width(c) as usize;
             d.dpay[c] = (host_realloc_ptr(d.dpay[c].cast(), (cap as usize) * w)).cast();
-            d.dnull[c] = extend_bitmap(d.dnull[c], old_cap, cap);
             if !d.dlen[c].is_null() {
                 d.dlen[c] = host_realloc_ptr(d.dlen[c].cast(), (cap as usize) * 4).cast();
             }
@@ -141,9 +134,8 @@ fn widen_payload(d: &mut CSiftStarDim, shape: &CSiftStarShape) {
         d.peak_bytes = d.peak_bytes.max(d.bytes);
     }
 }
-pub unsafe fn sift_star_dense_reserve(d_ptr: *mut CSiftStarDim, row_ptr: *const CSiftStarRow) -> bool {
+pub unsafe fn sift_star_dense_reserve(d: &mut CSiftStarDim, row: &CSiftStarRow) -> bool {
     unsafe {
-        let (d, row) = (&mut *d_ptr, &*row_ptr);
         let k = row.key_i[0];
         if row.key_null[0] || !(-STAR_DENSE_KEY_MAX..=STAR_DENSE_KEY_MAX).contains(&k) {
             return false;

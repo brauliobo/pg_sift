@@ -1,5 +1,6 @@
 use crate::ile::unique_key::UniqueIndexKey;
 use crate::pg::{planner_node, planner_operator};
+use crate::plan::host::client;
 use sift_abi::{PgList, PgNode};
 #[cfg(feature = "host-pg")]
 pub mod lookup;
@@ -9,9 +10,8 @@ pub use crate::plan::consts::SAGG_J_SEMI_EQUI;
 use crate::plan::consts::{F_JSONB_EQ, OID_BOOL};
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
-    C_COLLATION_OID, F_JSONB_BUILD_ARRAY_ANY, FIRST_NORMAL_OID, TEXT_EQUAL_OP, bms_intersect, bms_is_member,
-    bms_is_subset, bms_members, bms_num_members, bms_singleton, list_append, p_u64, pg_equal, pg_expr_type,
-    pg_expr_type_mod_coll, pg_node_tag, pg_plain_var, pg_pull_var_clause, pg_pull_varnos, pg_var_info, u64_p,
+    C_COLLATION_OID, F_JSONB_BUILD_ARRAY_ANY, FIRST_NORMAL_OID, TEXT_EQUAL_OP, bms_intersect, bms_is_subset,
+    bms_members, bms_singleton, list_append, p_u64, pg_expr_type_mod_coll, pg_var_info, u64_p,
 };
 use crate::plan::join::search::exports::{
     Dimension, date_ts_pair, join_dim_rel_ok, join_ec_equates, join_key_op, join_key_types_agree, join_std_ec_ops,
@@ -23,7 +23,7 @@ use sift_cost::join_plan::{
 };
 use sift_cost::star::cost::STAR_MAX_DIMS;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgSet};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_sys::pg as sys;
 fn bms_relmask(bms: PgSet<'_>) -> RelMask {
     let mut w = [0u64; 4];
@@ -76,8 +76,7 @@ pub fn shape_ir_basic(sh: &CSiftAggJoinShape) -> Result<JoinShapeIr, SiftError> 
         dims,
     })
 }
-pub fn join_role(sh: &CSiftAggJoinShape, v: *const PgNode) -> Result<i32, SiftError> {
-    let varno = pg_var_info(v)?.0;
+pub fn join_role(sh: &CSiftAggJoinShape, varno: u32) -> Result<i32, SiftError> {
     let fact_id = (join_host::structs::relation(planner_node(&sh.fact.cast()))?[0] >> 32) as u32;
     if varno == fact_id {
         return Ok(ROLE_FACT);
@@ -98,22 +97,27 @@ pub fn join_role(sh: &CSiftAggJoinShape, v: *const PgNode) -> Result<i32, SiftEr
         }
     }
     for i in 0..sh.nd.max(0) as usize {
-        if bms_is_member(sh.dim[i].rels, varno)? {
+        if client::bitmap(sh.dim[i].rels).member(varno as i32) {
             return Ok(i as i32);
         }
     }
     Ok(ROLE_NONE)
 }
-pub fn expr_role_impl(sh: &CSiftAggJoinShape, e: *mut PgNode, single: bool) -> Result<i32, SiftError> {
+pub fn expr_role_impl(
+    sh: &CSiftAggJoinShape,
+    expr: Option<PgRef<'_, sys::Node>>,
+    single: bool,
+) -> Result<i32, SiftError> {
+    let e = expr.as_ptr().cast();
     let agg_win = !single && (join_host::agg(e)? != 0 || join_host::window(e)? != 0);
     if agg_win {
         return Ok(ROLE_NONE);
     }
     let ir = shape_ir_basic(sh)?;
     let (mut vm, mut bad_lvl) = (RelMask::default(), false);
-    let vars = crate::pg::node_ptr(pg_pull_var_clause(e)?);
-    for v in crate::plan::host::client::list_ptrs(vars.cast()) {
-        let (varno, _, _, lvl, _, _, _) = pg_var_info(v)?;
+    let vars = crate::pg::node_ptr(join_host::variables(e, core::ptr::null_mut(), 1)?[0]);
+    for v in client::list_ptrs(vars.cast()) {
+        let (varno, _, _, lvl, _, _, _) = pg_var_info(crate::pg::planner_node(&v))?;
         if lvl != 0 || varno >= 256 {
             bad_lvl = true;
         } else {
@@ -124,18 +128,18 @@ pub fn expr_role_impl(sh: &CSiftAggJoinShape, e: *mut PgNode, single: bool) -> R
 }
 fn same_probe(a_r: PgRef<'_, sys::Node>, b_r: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
     let (a, b): (*mut PgNode, *mut PgNode) = (a_r.as_ptr().cast(), b_r.as_ptr().cast());
-    if pg_node_tag(a)? == 1 && pg_node_tag(b)? == 1 {
-        let va = pg_var_info(a)?;
-        let vb = pg_var_info(b)?;
+    if (join_host::jpg_node_tag(a)? as u32) == 1 && (join_host::jpg_node_tag(b)? as u32) == 1 {
+        let va = pg_var_info(crate::pg::planner_node(&a))?;
+        let vb = pg_var_info(crate::pg::planner_node(&b))?;
         return Ok(va.0 == vb.0 && va.1 == vb.1);
     }
-    pg_equal(a, b)
+    Ok(join_host::equal(a, b)? != 0)
 }
 pub fn add_key_expr_mode(
     d: &mut CSiftAggJoinDim,
-    probe: *mut PgNode,
-    key: *mut PgNode,
-    kexpr: *mut PgNode,
+    probe: Option<PgRef<'_, sys::Node>>,
+    key: Option<PgRef<'_, sys::Var>>,
+    kexpr: Option<PgRef<'_, sys::Node>>,
     opno: u32,
     inputcollid: u32,
     null_safe: bool,
@@ -143,56 +147,65 @@ pub fn add_key_expr_mode(
     let nk = d.nkeys.max(0) as usize;
     let (kvarno, kvaratt, kvtype, _, _, _, _) = pg_var_info(key)?;
     for k in 0..nk {
-        let key_eq = if !kexpr.is_null() {
+        let key_eq = if kexpr.is_some() {
             true
         } else {
-            let dk = pg_var_info(d.key[k].cast())?;
+            let dk = pg_var_info(crate::pg::planner_node(&d.key[k].cast_mut().cast()))?;
             dk.0 == kvarno && dk.1 == kvaratt
         };
-        let sp = match unsafe { (PgRef::from_raw(d.probe[k].cast()), PgRef::from_raw(probe.cast())) } {
+        let sp = match (unsafe { PgRef::from_raw(d.probe[k].cast()) }, probe) {
             (Some(a), Some(b)) => same_probe(a, b)?,
             _ => false,
         };
-        if d.null_safe[k] == null_safe && sp && pg_equal(d.kexpr[k].cast(), kexpr)? && key_eq {
+        if d.null_safe[k] == null_safe
+            && sp
+            && (join_host::equal(d.kexpr[k].cast_mut().cast(), kexpr.as_ptr().cast())? != 0)
+            && key_eq
+        {
             return Ok(true);
         }
     }
     if nk >= SIFT_STAR_MAX_KEYS
         || opno >= FIRST_NORMAL_OID
-        || !join_key_types_agree(pg_expr_type(probe)?, kvtype, inputcollid)?
+        || !join_key_types_agree(pg_expr_type_mod_coll(probe)?.0, kvtype, inputcollid)?
     {
         return Ok(false);
     }
-    d.probe[nk] = probe.cast_const().cast();
-    d.kexpr[nk] = kexpr.cast_const().cast();
+    d.probe[nk] = probe.as_ptr().cast();
+    d.kexpr[nk] = kexpr.as_ptr().cast();
     d.kcoll[nk] = inputcollid;
     d.kopno[nk] = opno;
     d.null_safe[nk] = null_safe;
-    d.key[nk] = key.cast_const().cast();
+    d.key[nk] = key.as_ptr().cast();
     d.nkeys += 1;
     Ok(true)
 }
-fn dim_key_of(sh: &CSiftAggJoinShape, e_r: PgRef<'_, sys::Node>) -> Result<(i32, *mut PgNode, *mut PgNode), SiftError> {
-    let e: *mut PgNode = e_r.as_ptr().cast();
-    let d = expr_role_impl(sh, e, false)?;
-    let pv = pg_plain_var(e)?;
-    if !pv.is_null() {
-        return Ok((join_role(sh, pv)?, pv, ptr::null_mut()));
+fn dim_key_of<'pg>(
+    sh: &CSiftAggJoinShape,
+    e_r: PgRef<'pg, sys::Node>,
+) -> Result<(i32, Option<PgRef<'pg, sys::Var>>, Option<PgRef<'pg, sys::Node>>), SiftError> {
+    let e = e_r.as_ptr().cast();
+    if let Some(var) = crate::plan::bridge::ast_helpers::plain_var(e_r) {
+        return Ok((join_role(sh, var.varno() as u32)?, Some(var), None));
     }
-    if d < 0 || !crate::plan::expr::compile::pgexpr_plan_ok(ptr::null_mut(), e)? || expr_role_impl(sh, e, true)? != d {
-        return Ok((ROLE_NONE, ptr::null_mut(), ptr::null_mut()));
+    let d = expr_role_impl(sh, Some(e_r), false)?;
+    if d < 0
+        || !crate::plan::expr::compile::pgexpr_plan_ok(ptr::null_mut(), e)?
+        || expr_role_impl(sh, Some(e_r), true)? != d
+    {
+        return Ok((ROLE_NONE, None, None));
     }
-    let first_rel = bms_members((sh.dim[d as usize].rels).cast())?.first().copied().unwrap_or(0);
-    let (ty, tmod, coll) = pg_expr_type_mod_coll(e)?;
+    let first_rel = bms_members(client::bitmap((sh.dim[d as usize].rels).cast())).first().copied().unwrap_or(0);
+    let (ty, tmod, coll) = pg_expr_type_mod_coll(crate::pg::planner_node(&e))?;
     let v = crate::pg::node_ptr(
         join_host::complex::make_var(u64::from(first_rel), 0, u64::from(ty), tmod as u32 as u64, u64::from(coll))?[0],
     );
-    Ok((d, v, e))
+    Ok((d, unsafe { PgRef::from_raw(v.cast()) }, Some(e_r)))
 }
 pub fn dim_rels_ok(planner: PgRef<'_, sys::PlannerInfo>, sh: &mut CSiftAggJoinShape) -> Result<bool, SiftError> {
     for i in 0..sh.nd.max(0) as usize {
         let rels = sh.dim[i].rels;
-        let mems = bms_members(rels.cast())?;
+        let mems = bms_members(client::bitmap(rels.cast()));
         let rel = if mems.len() == 1 {
             planner.rel(mems[0])
         } else {
@@ -253,10 +266,10 @@ fn class_equality(
     kexpr: Option<PgRef<'_, sys::Node>>,
 ) -> Result<u32, SiftError> {
     let ktype = match kexpr {
-        Some(ke) => pg_expr_type(ke.as_ptr().cast())?,
-        None => pg_var_info(key.as_ptr().cast())?.2,
+        Some(ke) => crate::plan::join::pg::pg_expr_type_mod_coll(crate::pg::planner_node(&ke.as_ptr().cast()))?.0,
+        None => pg_var_info(crate::pg::planner_node(&key.as_ptr().cast()))?.2,
     };
-    let ptype = pg_expr_type(probe.as_ptr().cast())?;
+    let ptype = crate::plan::join::pg::pg_expr_type_mod_coll(crate::pg::planner_node(&probe.as_ptr().cast()))?.0;
     for opf in ec.ec_opfamilies().iter() {
         if opf < FIRST_NORMAL_OID {
             let eq =
@@ -298,17 +311,22 @@ pub fn equivalence_keys(
                 let Some(e_r) = PgRef::from_raw(e.cast()) else {
                     continue;
                 };
-                let pv = pg_plain_var(e)?;
-                let vr = crate::pg::node_ptr(bms_intersect(pg_pull_varnos(root, e)?, base.as_ptr().cast())?);
+                let pv = crate::plan::bridge::ast_helpers::plain_var_impl(e);
+                let vr =
+                    crate::pg::node_ptr(bms_intersect(join_host::variables(root, e, 0)?[0], base.as_ptr().cast())?);
                 let mx = if !pv.is_null() { pv } else { e };
-                let role = if bms_num_members(vr.cast())? == 0 { ROLE_NONE } else { expr_role_impl(sh, e, false)? };
+                let role = if (client::bitmap(vr.cast()).count() as usize) == 0 {
+                    ROLE_NONE
+                } else {
+                    expr_role_impl(sh, Some(e_r), false)?
+                };
                 let (dkr, mkey, mkex) = dim_key_of(sh, e_r)?;
-                let sr = expr_role_impl(sh, e, true)?;
+                let sr = expr_role_impl(sh, Some(e_r), true)?;
                 let idx = mems.len();
                 if role != ROLE_NONE && best.is_none_or(|(_, br)| role < br) {
                     best = Some((idx, role));
                 }
-                mexprs.push(mx);
+                mexprs.push(PgRef::<sys::Node>::from_raw(mx.cast()));
                 mkeys.push(mkey);
                 mkexprs.push(mkex);
                 mems.push(EcMemberIr {
@@ -323,7 +341,8 @@ pub fn equivalence_keys(
             }
             if let Some((bi, _)) = best {
                 for (idx, m) in mems.iter_mut().enumerate() {
-                    m.matches_probe_later = idx != bi && pg_equal(mexprs[idx], mexprs[bi])?;
+                    m.matches_probe_later =
+                        idx != bi && (join_host::equal(mexprs[idx].as_ptr().cast(), mexprs[bi].as_ptr().cast())? != 0);
                 }
             }
             let mut kdims = [0i32; 64];
@@ -333,7 +352,7 @@ pub fn equivalence_keys(
             if act == 3 {
                 let mut types_ok = true;
                 for k in 0..nk {
-                    let pty = pg_expr_type(mexprs[pi as usize])?;
+                    let pty = crate::plan::join::pg::pg_expr_type_mod_coll(mexprs[pi as usize])?.0;
                     let kty = pg_var_info(mkeys[kmems[k] as usize])?.2;
                     if !join_key_types_agree(pty, kty, ec_coll)? {
                         types_ok = false;
@@ -356,8 +375,8 @@ pub fn equivalence_keys(
                 for k in 0..nk {
                     let d = kdims[k] as usize;
                     let mi = kmems[k] as usize;
-                    let eq = match (PgRef::from_raw(mexprs[pi as usize].cast()), PgRef::from_raw(mkeys[mi].cast())) {
-                        (Some(pr), Some(kr)) => class_equality(ec, pr, kr, PgRef::from_raw(mkexprs[mi].cast()))?,
+                    let eq = match (mexprs[pi as usize], mkeys[mi]) {
+                        (Some(pr), Some(kr)) => class_equality(ec, pr, kr.node(), mkexprs[mi])?,
                         _ => 0,
                     };
                     if !add_key_expr_mode(
@@ -391,7 +410,7 @@ fn place_key(
     let r0 = join_host::structs::restriction(planner_node(&ri), 0)?;
     let r1 = join_host::structs::restriction_relids(planner_node(&ri), 0)?;
     let stripped = crate::pg::node_ptr(crate::plan::tail::rows_out::below_join_strip_mut(crate::pg::node_ptr(arg))?);
-    let col = pg_plain_var(stripped)?;
+    let col = crate::plan::bridge::ast_helpers::plain_var_impl(stripped);
     let probe = if !col.is_null() { col } else { stripped };
     let other_s = crate::pg::node_ptr(crate::plan::tail::rows_out::below_join_strip_mut(crate::pg::node_ptr(other))?);
     let (req, cl, ou, other_r) = unsafe {
@@ -406,23 +425,24 @@ fn place_key(
         return Ok(false);
     };
     let (d, key, kexpr) = dim_key_of(sh, other_r)?;
-    let prole = expr_role_impl(sh, probe, false)?;
+    let probe_r = planner_node(&probe);
+    let prole = expr_role_impl(sh, probe_r, false)?;
     let p_ok = !col.is_null() || crate::plan::expr::compile::pgexpr_plan_ok(ptr::null_mut(), probe)?;
     if !join_can_place_key(&ir, ((r0[1] >> 2) & 1) != 0, &req, &cl, &ou, prole, p_ok, d) {
         return Ok(false);
     }
-    add_key_expr_mode(&mut sh.dim[d as usize], probe, key, kexpr, opno, inputcollid, null_safe)
+    add_key_expr_mode(&mut sh.dim[d as usize], probe_r, key, kexpr, opno, inputcollid, null_safe)
 }
 fn place_jsonb_array_key(sh: &mut CSiftAggJoinShape, ri_r: PgRef<'_, sys::RestrictInfo>) -> Result<bool, SiftError> {
     let ri: *mut PgNode = ri_r.as_ptr().cast();
     let op = crate::pg::node_ptr(join_host::structs::restriction(planner_node(&ri), 0)?[0]);
-    if pg_node_tag(op)? != 4 {
+    if (join_host::jpg_node_tag(op)? as u32) != 4 {
         return Ok(false);
     }
     let oe = join_host::structs::operator(planner_operator(&op))?;
     if crate::plan::host::pg::operator_info(oe[0])?.function as u32 != F_JSONB_EQ
-        || pg_node_tag(crate::pg::node_ptr(oe[2]))? != 5
-        || pg_node_tag(crate::pg::node_ptr(oe[3]))? != 5
+        || (join_host::jpg_node_tag(crate::pg::node_ptr(oe[2]))? as u32) != 5
+        || (join_host::jpg_node_tag(crate::pg::node_ptr(oe[3]))? as u32) != 5
     {
         return Ok(false);
     }
@@ -450,8 +470,8 @@ fn place_jsonb_array_key(sh: &mut CSiftAggJoinShape, ri_r: PgRef<'_, sys::Restri
     .take(n)
     .enumerate()
     {
-        at[i] = pg_expr_type(a)?;
-        bt[i] = pg_expr_type(b)?;
+        at[i] = crate::plan::join::pg::pg_expr_type_mod_coll(crate::pg::planner_node(&a))?.0;
+        bt[i] = crate::plan::join::pg::pg_expr_type_mod_coll(crate::pg::planner_node(&b))?.0;
         dt[i] = date_ts_pair(at[i], bt[i]);
         ag[i] = join_key_types_agree(at[i], bt[i], C_COLLATION_OID)?;
     }
@@ -608,13 +628,14 @@ pub fn join_clauses(
     }
     Ok(true)
 }
-pub fn unique_on_keys(root: *mut PgNode, d: &CSiftAggJoinDim) -> Result<bool, SiftError> {
+pub fn unique_on_keys(root: PgRef<'_, sys::Node>, d: &CSiftAggJoinDim) -> Result<bool, SiftError> {
+    let root = root.as_ptr().cast();
     let nk = d.nkeys.max(0) as usize;
     let mut keys = [UniqueIndexKey::default(); SIFT_STAR_MAX_KEYS];
     let krel_bms = bms_singleton(d.key_relid)?;
     for k in 0..nk {
         let key = if !d.kexpr[k].is_null() { d.kexpr[k].cast_mut() } else { d.key[k].cast_mut() };
-        if bms_is_subset(pg_pull_varnos(root, key.cast())?, krel_bms)? {
+        if bms_is_subset(join_host::variables(root, key.cast(), 0)?[0], krel_bms)? {
             keys[k] = UniqueIndexKey {
                 expr: unsafe { PgRef::from_raw(key.cast_const().cast()) },
                 opno: d.kopno[k],

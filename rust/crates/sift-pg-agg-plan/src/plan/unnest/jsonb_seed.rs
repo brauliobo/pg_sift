@@ -141,7 +141,10 @@ pub unsafe fn unnest_elem_seed_inner(
         if !p.is_table {
             return Ok(false);
         }
-        table_elems_seed(ptr::from_mut(p).cast(), e, rte, core::ptr::from_mut(names).cast())
+        let mut list = sift_pg_base::pg::borrow::PgListRef::from_raw((*names).cast());
+        let seeded = table_elems_seed(p, e, rte, &mut list)?;
+        *names = list.as_ptr().cast();
+        Ok(seeded)
     }
 }
 pub unsafe fn unnest_seed_inner(

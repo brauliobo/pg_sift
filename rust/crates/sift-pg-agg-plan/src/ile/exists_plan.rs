@@ -534,7 +534,7 @@ impl ExistsPlanHost for IleExHost<'_> {
                         varno: v.varno() as u32,
                         varattno: v.varattno(),
                         varlevelsup: v.varlevelsup(),
-                        role: join_role(s, raw(Some(v.node())))?,
+                        role: join_role(s, v.varno() as u32)?,
                     });
                     Ok(())
                 };
@@ -664,7 +664,7 @@ pub(crate) fn main_dims_meta(root: Root<'_>, s: &CSiftAggJoinShape) -> Result<Ex
         }
         let (mut ku, mut ru) = (false, false);
         if mode == EX_J_INNER_EQUI || mode == EX_J_LEFT_EQUI {
-            ku = jd.key_relid != 0 && unique_on_keys(root.as_ptr().cast(), jd)?;
+            ku = jd.key_relid != 0 && unique_on_keys(root.node(), jd)?;
             if !ku
                 && let (Some(rti), Some(entry)) = (singleton, rte)
                 && entry.rtekind() == sys::RTEKind::RTE_RELATION

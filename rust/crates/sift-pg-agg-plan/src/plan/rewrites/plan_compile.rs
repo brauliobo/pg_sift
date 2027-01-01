@@ -688,8 +688,11 @@ pub fn compile_sort_key_impl(
     }
     let rel = plan_rel_impl(ap)?;
     let no_xseed = ap.seed().is_none();
-    let json_col =
-        if no_xseed { crate::plan::qual::jsonb::eval::bind_json_column(5, (&raw const rel).cast(), e)? } else { None };
+    let json_col = if no_xseed {
+        crate::plan::qual::jsonb::eval::bind_json_column(5, Some(&rel), unsafe { PgRef::from_raw(e) })?
+    } else {
+        None
+    };
     let ok = if let Some(col) = json_col {
         *k = col;
         true

@@ -7,8 +7,8 @@ use crate::group::summary::{
     sift_agg_group_spill_stats,
 };
 use crate::host::{
-    sift_agg_explain_index, sift_agg_explain_parallel_strategy, sift_agg_star_cache, sift_agg_star_found_stats,
-    sift_agg_star_key_filters, sift_agg_star_leaf_reads, sift_rs_build_batch_sel_mask,
+    sift_agg_explain_index, sift_agg_explain_parallel_strategy, sift_agg_star_found_stats, sift_agg_star_metrics,
+    sift_rs_build_batch_sel_mask,
 };
 use crate::pipe::exec::{pipe_new_inner, pipe_run_inner};
 use crate::scan::direct::{
@@ -293,13 +293,13 @@ pub unsafe extern "C" fn exec_agg_explain(
         if s.star_passes > 1 {
             es.integer(c"Lookup Passes", i64::from(s.star_passes))?;
         }
-        if !s.star.is_null() {
-            let kf = sift_agg_star_key_filters(s.star);
+        let star = PgRef::from_raw(s.star.cast());
+        let metrics = star.map(sift_agg_star_metrics);
+        if let Some((kf, _, cache)) = metrics {
             if kf > 0 {
                 es.integer(c"Join Key Filters", i64::from(kf))?;
             }
-            let (mut hits, mut built) = (0u32, 0u32);
-            if sift_agg_star_cache(s.star, &mut hits, &mut built) {
+            if let Some((hits, built)) = cache {
                 let msg = std::ffi::CString::new(format!("{hits} hit, {built} built")).unwrap_or_default();
                 es.text(c"Lookup Cache", &msg)?;
             }
@@ -311,11 +311,10 @@ pub unsafe extern "C" fn exec_agg_explain(
             sift_explain_devices(
                 node.cast(),
                 es.as_ptr(),
-                if s.star.is_null() { ptr::null() } else { sift_agg_star_found_stats(s.star).cast() },
+                star.and_then(sift_agg_star_found_stats).map_or(ptr::null(), |stats| stats.as_ptr().cast()),
             )
         })?;
-        if !s.star.is_null() {
-            let lr = sift_agg_star_leaf_reads(s.star);
+        if let Some((_, lr, _)) = metrics {
             if lr > 0 {
                 es.integer(c"Parent Index Leaf Reads", lr as i64)?;
             }

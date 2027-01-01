@@ -5,8 +5,7 @@ use crate::plan::host::client;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
     ExprMutate, OID_BOOL, OID_DATERANGE, OID_INT4, OID_INT4RANGE, OID_INT8RANGE, OID_TSRANGE, OID_TSTZRANGE,
-    list_append, list_len, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_expr_type, pg_node_tag, pg_strip_relabel,
-    pg_var_info, u64_p,
+    list_append, p_u64, pc_u64, pg_strip_relabel, pg_var_info, u64_p,
 };
 use crate::plan::join::search::errors;
 use core::ffi::c_void;
@@ -36,13 +35,13 @@ impl ExprMutate for SubstCx {
             if n == 0 || !cx.ok {
                 return Ok(0);
             }
-            let tag = pg_node_tag(p_u64(n))?;
+            let tag = join_host::jpg_node_tag(p_u64(n))? as u32;
             if matches!(tag, 33 | 11 | 8 | 3) {
                 cx.ok = false;
                 return Ok(0);
             }
             if tag == 1 {
-                let (varno, mut attno, _, varlevelsup, _, _, _) = pg_var_info(p_u64(n))?;
+                let (varno, mut attno, _, varlevelsup, _, _, _) = pg_var_info(crate::pg::planner_node(&p_u64(n)))?;
                 let mut val = ptr::null_mut::<c_void>();
                 if varno == cx.rti && varlevelsup == 0 {
                     for &q in guard::opt_slice(cx.queries, cx.nqueries) {
@@ -58,11 +57,11 @@ impl ExprMutate for SubstCx {
                             attno = 0;
                             break;
                         }
-                        if pg_node_tag(p_u64(ti[0]))? != 1 {
+                        if (join_host::jpg_node_tag(p_u64(ti[0]))? as u32) != 1 {
                             val = p_u64(ti[0]);
                             break;
                         }
-                        attno = pg_var_info(p_u64(ti[0]))?.1;
+                        attno = pg_var_info(crate::pg::planner_node(&p_u64(ti[0])))?.1;
                     }
                     if val.is_null() && attno >= 1 {
                         val = sift_pg_base::sys::pg_list_nth_ptr::<c_void>(cx.row.cast(), (attno - 1) as usize)
@@ -73,13 +72,13 @@ impl ExprMutate for SubstCx {
                     cx.ok = false;
                     return Ok(0);
                 }
-                return pg_copy_object(val.cast());
+                return crate::plan::bridge::pg::copy_object(val.cast());
             }
             join_host::mutate_expr(n, cx)
         }
     }
 }
-fn fold_row(tmpl: &SubstCx, expr: u64) -> Result<*mut u8, SiftError> {
+fn fold_row(tmpl: &SubstCx, expr: u64) -> Result<Option<PgRef<'_, sift_pg_sys::pg::Const>>, SiftError> {
     let mut cx = SubstCx { rti: tmpl.rti, queries: tmpl.queries, nqueries: tmpl.nqueries, row: tmpl.row, ok: true };
     let sub = cx.step(expr)?;
     if !cx.ok
@@ -87,17 +86,18 @@ fn fold_row(tmpl: &SubstCx, expr: u64) -> Result<*mut u8, SiftError> {
         || crate::plan::host::pg::ast_has_vars(crate::pg::node_ptr(sub))? != 0
         || crate::plan::host::pg::ast_volatile(crate::pg::node_ptr(sub))? != 0
     {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let f = join_host::complex::tail::cte_fold_consts(sub)?;
-    if f.0.is_null() || pg_node_tag(f.1)? != 2 {
-        return Ok(ptr::null_mut());
+    if f.0.is_null() || (join_host::jpg_node_tag(f.1)? as u32) != 2 {
+        return Ok(None);
     }
-    let ci = join_host::structs::constant(planner_node(&f.1.cast()))?;
+    let node = unsafe { PgRef::from_raw(f.1.cast()) };
+    let ci = join_host::structs::constant(node)?;
     if (ci[0] >> 32) != 0 {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
-    Ok(f.1.cast())
+    Ok(node)
 }
 fn const_range_ok(cv: Option<PgRef<'_, sift_pg_sys::pg::Node>>) -> Result<bool, SiftError> {
     let Some(cv) = cv else {
@@ -146,7 +146,7 @@ pub(crate) fn handle_dg_ext(
                     let f = join_host::complex::tail::cte_fold_consts(a)?;
                     out[0] = u64::from(
                         !f.0.is_null()
-                            && pg_node_tag(f.1)? == 2
+                            && (join_host::jpg_node_tag(f.1)? as u32) == 2
                             && (join_host::structs::constant(sift_pg_base::pg::borrow::PgRef::from_raw(f.1.cast()))?
                                 [0]
                                 >> 32)
@@ -205,7 +205,7 @@ pub(crate) fn handle_dg_ext(
                                         .and_then(|r| r.ctename())
                                         .map_or(core::ptr::null_mut(), |name| name.as_ptr().cast_mut().cast()),
                                 )?;
-                                if ci[1] != 0 && pg_node_tag(p_u64(ci[0]))? == 33 {
+                                if ci[1] != 0 && (join_host::jpg_node_tag(p_u64(ci[0]))? as u32) == 33 {
                                     out[0] = 2;
                                     out[1] = ci[0];
                                     break;
@@ -236,8 +236,8 @@ pub(crate) fn handle_dg_ext(
                                 || ((q0[0] >> 12) & 1) != 0
                                 || q0[3] == 0
                                 || !q3[2].is_null()
-                                || list_len(q3[1].cast())? != 1
-                                || pg_node_tag(client::list_node(q3[1].cast(), 0))? != 34,
+                                || (client::list_length(q3[1].cast()) as usize) != 1
+                                || (join_host::jpg_node_tag(client::list_node(q3[1].cast(), 0))? as u32) != 34,
                         )
                     };
                     if values_query_header_ok(c, bad) {
@@ -269,14 +269,14 @@ pub(crate) fn handle_dg_ext(
                     }
                 } else if b == 1 {
                     let q0 = join_host::structs::query_flags(a)?;
-                    let mut n = if list_len(p_u64::<sift_abi::PgList>(q0[2]))? == 1 {
+                    let mut n = if (client::list_length(p_u64::<sift_abi::PgList>(q0[2])) as usize) == 1 {
                         let te = client::list_node(p_u64(q0[2]), 0);
                         let ti = join_host::structs::target(sift_pg_base::pg::borrow::PgRef::from_raw(te.cast()))?;
                         if ti[2] == 0 { pg_strip_relabel(ti[0])? } else { 0 }
                     } else {
                         0
                     };
-                    if n != 0 && pg_node_tag(p_u64(n))? == 5 {
+                    if n != 0 && (join_host::jpg_node_tag(p_u64(n))? as u32) == 5 {
                         let fe = join_host::structs::function(sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(n)))?;
                         if is_date_ts_cast_func(fe[0] as u32, fe[1] as i32) {
                             n = pg_strip_relabel(fe[3])?;
@@ -320,7 +320,7 @@ pub(crate) fn handle_dg_ext(
                         u64::from(dim_expr_func_non_null_kind(fe[0] as u32, (fe[0] >> 32) != 0, fe[1] as i32, jbo));
                     out[1] = fe[3];
                 } else {
-                    out[0] = u64::from(pg_node_tag(p_u64(a))? == 28);
+                    out[0] = u64::from((join_host::jpg_node_tag(p_u64(a))? as u32) == 28);
                 }
             }
             284 => {
@@ -329,8 +329,8 @@ pub(crate) fn handle_dg_ext(
                     let oe = join_host::structs::operator(sift_pg_base::pg::borrow::PgRef::from_raw(op_node.cast()))?;
                     let args = crate::plan::host::client::read::op_args(op_node).cast::<sift_abi::PgNode>();
                     let coll = (oe[1] >> 32) as u32;
-                    let lt = pg_expr_type(p_u64(oe[2]))?;
-                    let rt = pg_expr_type(p_u64(oe[3]))?;
+                    let lt = crate::plan::join::pg::pg_expr_type_mod_coll(crate::pg::planner_node(&p_u64(oe[2])))?.0;
+                    let rt = crate::plan::join::pg::pg_expr_type_mod_coll(crate::pg::planner_node(&p_u64(oe[3])))?.0;
                     let opno = oe[0] as u32;
                     let fn_oid = crate::plan::host::pg::operator_info(u64::from(opno))?.function as u32;
                     let hjop =
@@ -362,8 +362,8 @@ pub(crate) fn handle_dg_ext(
                         && join_host::ext::type_user_compared(u64::from(rt))? == 0
                         && (hjop == 0
                             || (call_safe(hfn, args.cast(), OID_BOOL)?
-                                && call_safe(lhash, list_make_ptrs(&[oe[2]])?.cast(), OID_INT4)?
-                                && call_safe(rhash, list_make_ptrs(&[oe[3]])?.cast(), OID_INT4)?));
+                                && call_safe(lhash, join_host::complex::make_list(&[oe[2]])?[0].cast(), OID_INT4)?
+                                && call_safe(rhash, join_host::complex::make_list(&[oe[3]])?[0].cast(), OID_INT4)?));
                     out[0] = u64::from(ok);
                     out[1] =
                         join_host::structs::restriction_relids(sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(b)), 2)?
@@ -404,14 +404,12 @@ pub(crate) fn handle_dg_ext(
                         row: p_u64(a),
                         ok: true,
                     };
-                    let cv = fold_row(&cx, b)?;
-                    if !cv.is_null() {
+                    if let Some(cv) = fold_row(&cx, b)? {
                         if c == 10 {
-                            out[0] = u64::from(const_range_ok(PgRef::from_raw(cv.cast()))?);
+                            out[0] = u64::from(const_range_ok(Some(cv.node()))?);
                         } else {
                             out[0] = 1;
-                            out[1] =
-                                join_host::structs::constant(sift_pg_base::pg::borrow::PgRef::from_raw(cv.cast()))?[2];
+                            out[1] = join_host::structs::constant(Some(cv))?[2];
                         }
                     }
                 } else {
@@ -437,7 +435,7 @@ pub(crate) fn handle_dg_ext(
                     let cl = p_u64::<u8>(
                         join_host::structs::restriction(sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(a)), 0)?[0],
                     );
-                    if pg_node_tag(cl.cast())? == 4 {
+                    if (join_host::jpg_node_tag(cl.cast())? as u32) == 4 {
                         if c == 1 {
                             let hjop = join_host::structs::restriction_relids(
                                 sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(a)),

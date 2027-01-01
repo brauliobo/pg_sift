@@ -256,7 +256,7 @@ pub(crate) fn par_set_alone(state: Ptr, alone: bool) -> Result<(), SiftError> {
 pub(crate) fn star_set_budget_one_pass(state: Ptr, budget: Ptr) -> Result<bool, SiftError> {
     unsafe {
         let st = agg_state_tail(state.cast());
-        c_try(|| key_filters::sift_agg_star_set_budget(st.star.cast(), PgRef::from_raw(budget)))?;
+        c_try(|| key_filters::sift_agg_star_set_budget(&mut *st.star.cast(), PgRef::from_raw(budget)))?;
         c_try(|| sift_agg_star_one_pass(st.star.cast_const().cast()))
     }
 }
@@ -274,7 +274,7 @@ pub(crate) fn star_cache(state: Ptr) -> Result<(u32, u32), SiftError> {
     let (mut hits, mut misses) = (0u32, 0u32);
     unsafe {
         let st = agg_state_tail(state.cast());
-        let _ = c_try(|| key_filters::sift_agg_star_cache(st.star.cast(), &raw mut hits, &raw mut misses))?;
+        let _ = c_try(|| key_filters::sift_agg_star_cache(&*st.star.cast(), &mut hits, &mut misses))?;
     }
     Ok((hits, misses))
 }

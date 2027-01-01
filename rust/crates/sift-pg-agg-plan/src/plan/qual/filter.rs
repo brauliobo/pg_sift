@@ -1,5 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::hooks::store_table_operand_exact;
+use crate::pg::NodeOpt;
 use crate::plan::abi::rewrite::{
     CAggPlan, MAX_TUPLE_ATTR_NUMBER, RELOPT_BASEREL, REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR,
     REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_JHELD_VATT, TAG_BOOL_EXPR, TAG_OPER_EXPR,
@@ -17,22 +18,23 @@ use crate::plan::host::rewrite::{catalog, set};
 use crate::plan::join::pg::u64_p;
 use crate::plan::qual::index_quals::{idx_var_rs, present_leaf_rs, ql_ext_dispatch};
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::ptr;
+use core::ptr::NonNull;
 use sift_abi::pg::{
     BOOLOID, BTGREATER_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID,
     TIMESTAMPTZOID,
 };
 use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
-use sift_pg_base::guard;
-use sift_pg_base::pg::borrow::PgRefOpt as _;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
+use sift_pg_sys::pg as sys;
 use sift_planner::plan_rewrites::dispatch_entry;
-fn run_ql(entry: u32, args: &[u64]) -> Result<*mut PgNode, SiftError> {
+fn run_ql(entry: u32, args: &[u64]) -> Result<u64, SiftError> {
     let host = PlanRestHost::new(&ql_ext_dispatch);
     let mut out = [0u64; 1];
     dispatch_entry(entry, &host, args, &mut out)?;
-    Ok(crate::pg::node_ptr(out[0]))
+    Ok(out[0])
 }
 pub fn index_complete_impl(ap: &CAggPlan) -> Result<bool, SiftError> {
     if ap.index.is_null() {
@@ -53,19 +55,18 @@ pub fn index_complete_impl(ap: &CAggPlan) -> Result<bool, SiftError> {
     }
     Ok(crate::plan::host::pg::ast_implied(indpred, cl.cast(), 0)? != 0)
 }
-pub fn index_qual_impl(p: *mut CAggPlan, clause: u64) -> Result<*mut PgNode, SiftError> {
-    run_ql(38, &[(p.cast::<c_void>()) as usize as u64, clause])
+pub fn index_qual_impl(p: NonNull<CAggPlan>, clause: u64) -> Result<Option<NonNull<PgNode>>, SiftError> {
+    Ok(NonNull::new(crate::pg::node_ptr(run_ql(38, &[u64_p(p.as_ptr()), clause])?)))
 }
-pub fn conjuncts_impl(clause: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    if clause.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    if tag_of(crate::pg::planner_node(&clause)) != TAG_BOOL_EXPR
-        || nodes::boolean(crate::pg::planner_node(&clause))[0] != 0
-    {
-        return list_make1(clause);
-    }
-    run_ql(39, &[clause as usize as u64])
+pub fn conjuncts_impl(clause: Option<PgRef<'_, sys::Node>>) -> Result<PgListRef<'_, sys::Node>, SiftError> {
+    let Some(clause) = clause else { return Ok(PgListRef::NIL) };
+    let p = clause.as_ptr().cast();
+    let list = if tag_of(p) != TAG_BOOL_EXPR || nodes::boolean(clause.cast())[0] != 0 {
+        list_make1(p)?
+    } else {
+        crate::pg::node_ptr(run_ql(39, &[u64_p(p)])?)
+    };
+    Ok(unsafe { PgListRef::from_raw(list.cast()) })
 }
 fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
     let p: *mut CAggPlan = ap;
@@ -151,7 +152,7 @@ fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
         } else {
             read::op_args(crate::pg::node_ptr(q))
         };
-        let iv = crate::pg::node_ptr(idx_var_rs(v.cast(), col.attno - 1)?);
+        let iv = crate::pg::node_ptr(idx_var_rs(crate::pg::planner_node(&v.cast()), col.attno - 1)?);
         crate::plan::host::client::list_replace(args, 0, iv);
         set::operator_args(q, args.cast(), u64::from(eff_op));
         set::operator_function(q, catalog::operator_info(u64::from(eff_op))?[0]);
@@ -178,9 +179,9 @@ pub fn compile_quals_impl(ap: &mut CAggPlan) -> Result<bool, SiftError> {
     if fast_plain_btree_quals(ap)? {
         return Ok(true);
     }
-    Ok(!run_ql(41, &[ptr::from_mut(ap).cast::<c_void>() as usize as u64])?.is_null())
+    Ok(run_ql(41, &[u64_p(ptr::from_mut(ap))])? != 0)
 }
-pub(crate) fn doc_present_var(ap: &CAggPlan, doc: *const c_void) -> Result<Option<(*mut PgNode, c_int)>, SiftError> {
+pub(crate) fn doc_present_var<'pg>(ap: &CAggPlan, doc: NodeOpt<'pg>) -> Result<NodeOpt<'pg>, SiftError> {
     if (!ap.is_table && ap.colrel.is_null()) || ap.ops.is_null() {
         return Ok(None);
     }
@@ -193,7 +194,7 @@ pub(crate) fn doc_present_var(ap: &CAggPlan, doc: *const c_void) -> Result<Optio
         return Ok(None);
     }
     let rel = plan_rel_impl(ap)?;
-    let Some(a_out) = crate::plan::qual::jsonb::doc_of((&raw const rel).cast(), doc.cast())? else {
+    let Some(a_out) = crate::plan::qual::jsonb::doc_of(Some(&rel), doc)? else {
         return Ok(None);
     };
     let leaf = present_leaf_rs(ap, a_out)?;
@@ -202,35 +203,21 @@ pub(crate) fn doc_present_var(ap: &CAggPlan, doc: *const c_void) -> Result<Optio
     }
     let relid = (nodes::relation(ap.inputs().base)[0] & 0xFFFF) as u32;
     let var = make_var(relid, (SIFT_AGG_JHELD_VATT + leaf) as i16, INT8OID, -1, 0, 0)?;
-    Ok(Some((crate::pg::node_ptr(var), a_out)))
+    Ok(unsafe { crate::pg::borrow_node(crate::pg::node_ptr(var)) })
 }
-pub unsafe fn sift_agg_doc_present_var(p: *const CAggPlan, doc: *const c_void, att: *mut c_int) -> *mut c_void {
-    unsafe {
-        run_pg(ptr::null_mut(), || {
-            let Some((var, a_out)) = doc_present_var(&*p, doc)? else {
-                return Ok(ptr::null_mut());
-            };
-            guard::write_opt(att, a_out);
-            Ok(var.cast())
-        })
-    }
-}
-pub fn sift_agg_index_qual(p: *mut CAggPlan, clause: *mut c_void) -> Result<*mut c_void, sift_host::SiftError> {
-    (index_qual_impl(p, (clause) as usize as u64)).map(|p| p.cast())
-}
-pub(crate) fn guarded_qual_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *const PgNode,
-    ri: *const PgNode,
-) -> Result<*mut PgNode, SiftError> {
-    if ri.is_null() {
-        return Ok(ptr::null_mut());
-    }
-    let cl = crate::pg::node_ptr(nodes::restriction((ri.cast_mut()) as usize as u64)[0]);
-    if tag_of(crate::pg::planner_node(&cl)) != TAG_CASE_EXPR {
-        return Ok(cl);
-    }
-    run_ql(40, &[u64_p(root), u64_p(rel), u64_p(ri)])
+pub(crate) fn guarded_qual_impl<'pg>(
+    root: Option<PgRef<'pg, sys::PlannerInfo>>,
+    rel: Option<PgRef<'pg, sys::RelOptInfo>>,
+    ri: Option<PgRef<'pg, sys::RestrictInfo>>,
+) -> Result<NodeOpt<'pg>, SiftError> {
+    let Some(ri) = ri else { return Ok(None) };
+    let cl = crate::pg::node_ptr(nodes::restriction(u64_p(ri.as_ptr()))[0]);
+    let q = if tag_of(cl) != TAG_CASE_EXPR {
+        cl
+    } else {
+        crate::pg::node_ptr(run_ql(40, &[u64_p(root.as_ptr()), u64_p(rel.as_ptr()), u64_p(ri.as_ptr())])?)
+    };
+    Ok(unsafe { PgRef::from_raw(q) })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_guarded_qual(
@@ -238,5 +225,10 @@ pub unsafe extern "C" fn sift_agg_guarded_qual(
     rel: *const c_void,
     ri: *const c_void,
 ) -> *mut c_void {
-    unsafe { run_pg(ptr::null_mut(), || guarded_qual_impl(root, rel.cast(), ri.cast()).map(|p| p.cast())) }
+    unsafe {
+        run_pg(ptr::null_mut(), || {
+            guarded_qual_impl(PgRef::from_raw(root.cast()), PgRef::from_raw(rel.cast()), PgRef::from_raw(ri.cast()))
+                .map(|p| p.as_ptr().cast())
+        })
+    }
 }

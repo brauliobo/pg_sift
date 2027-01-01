@@ -1,6 +1,7 @@
 use super::{BAGG_MAX_AGGS, BAGG_MAX_KEYS};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::pg::planner_node;
+use crate::plan::host::client;
 use crate::plan::host::join as join_host;
 use crate::plan::join::batch_pipe;
 use crate::plan::join::batch_pipe::{
@@ -8,9 +9,10 @@ use crate::plan::join::batch_pipe::{
     batch_pull, batch_puller_free, batch_puller_init, batch_puller_reset, batch_put_value, pipe_batch_eval_filters,
     pipe_batch_free, pipe_batch_init, pipe_batch_slot_cols, sift_batch_unregister,
 };
+use crate::plan::join::pg::ScanOutput;
 use crate::plan::join::pg::{
-    CSiftBatchFilter, JoinScanStep, cscan_end_owned, list_append, list_first, list_len, list_make_ptrs, list_nth,
-    list_nth_int, mcxt_delete, mcxt_reset, p_u64, pg_equal, pg_expr_type, pg_own_box, pump_pipe_batch, u64_p,
+    CSiftBatchFilter, JoinScanStep, cscan_end_owned, list_append, mcxt_delete, mcxt_reset, p_u64, pg_own_box,
+    pump_pipe_batch, u64_p,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -24,6 +26,7 @@ use sift_pg_agg_abi::f1_abi_ws::SIFT_VEC_PAD;
 use sift_pg_agg_abi::vector::{CSiftVec, CSiftVecParts};
 use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::zero::FromZeros;
 use sift_planner::join::batch_agg::{
     BAGG_EVAL_DONE_VEC, BAGG_EVAL_USE_SRC, bagg_compile_col, bagg_extract_active_rows, bagg_fill_count_filt,
@@ -106,13 +109,13 @@ fn setup_col(
     if dres == 0 {
         if let Some(expr) = expr_r {
             ce.expr = join_host::init_expr(expr.as_ptr().cast(), st.node)?;
-            ce.expr_cols = batch_outer_cols(Some(expr))?;
+            ce.expr_cols = batch_outer_cols(Some(expr))?.as_ptr().cast();
         }
     }
     if let Some(filt_ref) = filt_r {
         let filt: *mut PgNode = filt_ref.as_ptr().cast();
         for f in 0..st.nfilters {
-            if pg_equal(st.filters[f].node.cast(), filt)? {
+            if join_host::equal(st.filters[f].node.cast(), filt)? != 0 {
                 ce.filter_idx = f as i32;
                 break;
             }
@@ -124,7 +127,7 @@ fn setup_col(
             st.filters[fi].node = filt.cast();
             st.filters[fi].state = join_host::init_expr(filt, st.node)?.cast();
             let fcols = batch_outer_cols(Some(filt_ref))?;
-            st.filter_cols = join_host::add_members(st.filter_cols, fcols)?;
+            st.filter_cols = join_host::add_members(st.filter_cols, fcols.as_ptr().cast())?;
         }
     }
     if pl.need_buf {
@@ -151,7 +154,7 @@ fn setup_col(
     }
     Ok((pl.scale, pl.attno))
 }
-fn eval_batch_col(st: &mut BaggState, is_agg: bool, idx: usize) -> Result<*mut CSiftVec, SiftError> {
+fn eval_batch_col(st: &mut BaggState, is_agg: bool, idx: usize) -> Result<ptr::NonNull<CSiftVec>, SiftError> {
     unsafe {
         let ecxt =
             u64_p(join_host::structs::tail::plan_state(sift_pg_base::pg::borrow::PgRef::from_raw(st.node.cast()))?.3);
@@ -175,7 +178,7 @@ fn eval_batch_col(st: &mut BaggState, is_agg: bool, idx: usize) -> Result<*mut C
             let src = &*src_ptr;
             if src.ty() == ce.vtype {
                 if ce.filter_idx < 0 {
-                    return Ok(src_ptr.cast_mut());
+                    return Ok(ptr::NonNull::from(src));
                 }
                 ce.vec = CSiftVec::from_parts(CSiftVecParts { valid: ce.valid, all_valid: false, ..src.parts() })?;
                 {
@@ -210,7 +213,7 @@ fn eval_batch_col(st: &mut BaggState, is_agg: bool, idx: usize) -> Result<*mut C
                     opt_slice_mut(ptr, usize::from(n))
                 };
                 bagg_fill_count_filt(n, mask_opt, d64, dv);
-                return Ok(&raw mut ce.vec);
+                return Ok(ptr::NonNull::from(&mut ce.vec));
             }
             nrows = bagg_extract_active_rows(n, mask_opt, dv, &mut st.row_buf[..usize::from(n)]);
             let per_tuple = join_host::exprcontext_ecxt_per_tuple_memory(ecxt)?;
@@ -241,7 +244,7 @@ fn eval_batch_col(st: &mut BaggState, is_agg: bool, idx: usize) -> Result<*mut C
                 }
             }
         }
-        Ok(&raw mut ce.vec)
+        Ok(ptr::NonNull::from(&mut ce.vec))
     }
 }
 fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
@@ -278,11 +281,12 @@ fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
                 }
             }
             for k in 0..st.nkeys {
-                st.keyvec[k] = eval_batch_col(st, false, k)?;
+                st.keyvec[k] = eval_batch_col(st, false, k)?.as_ptr();
             }
             for j in 0..st.naggs {
                 let kind = st.spec.calls[j].kind;
-                st.argvec[j] = if kind == SAGG_COUNT_STAR { ptr::null_mut() } else { eval_batch_col(st, true, j)? };
+                st.argvec[j] =
+                    if kind == SAGG_COUNT_STAR { ptr::null_mut() } else { eval_batch_col(st, true, j)?.as_ptr() };
                 st.argvec[st.naggs + j] = ptr::null_mut();
             }
             {
@@ -305,7 +309,7 @@ fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
         Ok(())
     }
 }
-fn bagg_next_group(st: &mut BaggState) -> Result<*mut PgNode, SiftError> {
+fn bagg_next_group(st: &mut BaggState) -> Result<Option<ptr::NonNull<PgNode>>, SiftError> {
     let slot = join_host::structs::tail::update_state(st.node, ptr::null_mut(), 0)?[0];
     if !st.ran {
         bagg_run(st)?;
@@ -321,10 +325,10 @@ fn bagg_next_group(st: &mut BaggState) -> Result<*mut PgNode, SiftError> {
         })?
     };
     if !got {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     st.groups_out += 1;
-    crate::plan::host::pg::store_virtual(slot)
+    crate::plan::host::pg::store_virtual(slot).map(ptr::NonNull::new)
 }
 pub(crate) fn cb_bagg_batch_next(st: &mut BaggState, out: &mut CSiftPipeBatch) -> Result<u64, SiftError> {
     let Some(node_r) = (unsafe { PgRef::from_raw(st.node.cast()) }) else {
@@ -357,26 +361,27 @@ pub fn bagg_cscan_exec(
     a_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
     b_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
     flags: c_int,
-) -> Result<*mut PgNode, SiftError> {
-    let (node, a, b) = crate::plan::join::pg::unpack_cscan_args(node_r, a_r, b_r);
+) -> Result<ScanOutput, SiftError> {
+    let node = node_r.as_ptr().cast::<PgNode>();
+    let a = crate::pg::opt_abi(a_r).as_ptr();
+    let b = crate::pg::opt_abi(b_r).as_ptr();
     match op {
         JoinScanStep::Begin => {
             let plan = join_host::structs::tail::plan_state(planner_node(&node))?.1;
             let p2 = join_host::structs::tail::scan(planner_node(&plan))?;
             let priv_l = p2.3;
-            let keys_in = list_first(priv_l.cast())?.cast::<c_void>();
-            let aggs_in = list_nth(priv_l.cast(), 1)?.cast::<c_void>();
-            let groups_est = (crate::plan::host::inspect::integer_value(list_nth(priv_l.cast(), 2)?.cast()) as i64
-                as i32)
+            let keys_in = client::list_node(priv_l.cast(), 0).cast::<c_void>();
+            let aggs_in = client::list_node(priv_l.cast(), 1).cast::<c_void>();
+            let groups_est = (crate::plan::host::inspect::integer_value(client::list_node(priv_l.cast(), 2).cast())
+                as i64 as i32)
                 .max(1) as u32;
             let child =
-                crate::plan::host::pg::init_node(list_first(p2.2.cast())?.cast(), a, (i64::from(flags) as u64) as i64)?;
-            join_host::structs::tail::update_state(node, list_make_ptrs(&[u64_p(child)])?, 1)?[0];
+                crate::plan::join::pg::start_child(node_r, unsafe { PgRef::from_raw(p2.2) }, a_r, flags)?.as_ptr();
             let rdesc = join_host::result_desc(unsafe { PgRef::from_raw(child) })?;
             let in_slot = crate::plan::host::pg::single_slot(rdesc, 0)?;
             let qcx = join_host::structs::tail::executor(planner_node(&a), 0)?.0.cast();
-            let nkeys = list_len(keys_in.cast())?;
-            let naggs = list_len(aggs_in.cast())?;
+            let nkeys = client::list_length(keys_in.cast()) as usize;
+            let naggs = client::list_length(aggs_in.cast()) as usize;
             let (raw, own_slot) = unsafe { pg_own_box(qcx, BaggState::new_zeroed()) }?;
             let st = unsafe { &mut *raw };
             st.own_slot = own_slot.cast();
@@ -402,17 +407,15 @@ pub fn bagg_cscan_exec(
             }
             st.spec.groups_est = groups_est;
             let executor = unsafe { sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()) };
-            for (k, item) in crate::plan::host::client::list_ptrs(keys_in.cast())
-                .map(|p| p.cast::<sift_abi::PgList>())
-                .take(nkeys)
-                .enumerate()
+            for (k, item) in
+                client::list_ptrs(keys_in.cast()).map(|p| p.cast::<sift_abi::PgList>()).take(nkeys).enumerate()
             {
-                let expr = list_nth(item, 2)?;
-                let typid = pg_expr_type(expr.cast())?;
-                let dres = crate::plan::host::inspect::integer_value(list_first(item)?.cast()) as i64 as i32;
-                let coll = crate::plan::host::inspect::integer_value(list_nth(item, 1)?.cast()) as u32;
+                let expr = client::list_node(item, 2);
+                let typid = crate::plan::join::pg::pg_expr_type_mod_coll(crate::pg::planner_node(&expr.cast()))?.0;
+                let dres = crate::plan::host::inspect::integer_value(client::list_node(item, 0).cast()) as i64 as i32;
+                let coll = crate::plan::host::inspect::integer_value(client::list_node(item, 1).cast()) as u32;
                 let Some(cx) = qcx_r else {
-                    return Ok(ptr::null_mut());
+                    return Ok(ScanOutput::Done);
                 };
                 let (scale, attno) =
                     setup_col(st, false, k, cx, 0, typid, dres, unsafe { PgRef::from_raw(expr.cast()) }, None, false)?;
@@ -429,21 +432,19 @@ pub fn bagg_cscan_exec(
                     )?;
                 }
             }
-            for (j, item) in crate::plan::host::client::list_ptrs(aggs_in.cast())
-                .map(|p| p.cast::<sift_abi::PgList>())
-                .take(naggs)
-                .enumerate()
+            for (j, item) in
+                client::list_ptrs(aggs_in.cast()).map(|p| p.cast::<sift_abi::PgList>()).take(naggs).enumerate()
             {
-                let meta = list_first(item)?;
-                let kind = list_nth_int(meta.cast(), 0)? as u32;
-                let atyp = list_nth_int(meta.cast(), 1)? as u32;
-                let rtyp = list_nth_int(meta.cast(), 2)? as u32;
-                let is_gen = list_nth_int(meta.cast(), 3)? != 0;
-                let dres = crate::plan::host::inspect::integer_value(list_nth(item, 1)?.cast()) as i64 as i32;
-                let arg = list_nth(item, 2)?;
-                let filt = list_nth(item, 3)?;
+                let meta = client::list_node(item, 0);
+                let kind = (client::list_int(meta.cast(), 0) as i32) as u32;
+                let atyp = (client::list_int(meta.cast(), 1) as i32) as u32;
+                let rtyp = (client::list_int(meta.cast(), 2) as i32) as u32;
+                let is_gen = (client::list_int(meta.cast(), 3) as i32) != 0;
+                let dres = crate::plan::host::inspect::integer_value(client::list_node(item, 1).cast()) as i64 as i32;
+                let arg = client::list_node(item, 2);
+                let filt = client::list_node(item, 3);
                 let Some(cx) = qcx_r else {
-                    return Ok(ptr::null_mut());
+                    return Ok(ScanOutput::Done);
                 };
                 let (arg_r, filt_r) = unsafe { (PgRef::from_raw(arg.cast()), PgRef::from_raw(filt.cast())) };
                 let (scale, attno) = setup_col(st, true, j, cx, kind, atyp, dres, arg_r, filt_r, is_gen)?;
@@ -464,17 +465,18 @@ pub fn bagg_cscan_exec(
                     )?;
                 }
                 if is_gen {
-                    st.spec.genref = p_u64(list_append(u64_p(st.spec.genref), u64_p(list_nth(item.cast(), 4)?))?);
+                    st.spec.genref =
+                        p_u64(list_append(u64_p(st.spec.genref), u64_p(client::list_node(item.cast(), 4)))?);
                 }
             }
             if let (Some(er), Some(raw_r)) = (er, raw_r) {
                 batch_pipe::register_batches(er, node_r, c"SiftAgg", batch_pipe::Producer::Aggregate, raw_r)?;
             }
-            Ok(ptr::null_mut())
+            Ok(ScanOutput::Done)
         }
         JoinScanStep::Next => {
             let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
-            bagg_next_group(unsafe { &mut *cs[2].cast::<BaggState>() })
+            bagg_next_group(unsafe { &mut *cs[2].cast::<BaggState>() }).map(ScanOutput::from)
         }
         JoinScanStep::End => {
             let estate = join_host::structs::tail::plan_state(planner_node(&node))?.2.cast();
@@ -486,7 +488,7 @@ pub fn bagg_cscan_exec(
                 batch_emitter_free(&mut st.emitter)?;
                 crate::plan::host::pg::drop_slot(st.in_slot)?;
                 crate::plan::host::pg::end_node(st.child)?;
-                Ok(st.own_slot)
+                Ok(ptr::NonNull::new(st.own_slot))
             })
         }
         JoinScanStep::Rescan => {
@@ -496,7 +498,7 @@ pub fn bagg_cscan_exec(
                 sift_pg_base::pg::pg_try_call(|| join_host::ext::sift_agg_rescan_child(node.cast(), child.cast()))?
             };
             cb_bagg_batch_reset(unsafe { &mut *cs[2].cast::<BaggState>() })?;
-            Ok(ptr::null_mut())
+            Ok(ScanOutput::Done)
         }
         JoinScanStep::Explain => {
             let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
@@ -516,8 +518,8 @@ pub fn bagg_cscan_exec(
                     join_host::explain_count(b_r, c"Shared Filters", st.nfilters as u64)?;
                 }
             }
-            Ok(ptr::null_mut())
+            Ok(ScanOutput::Done)
         }
-        _ => Ok(ptr::null_mut()),
+        _ => Ok(ScanOutput::Done),
     }
 }

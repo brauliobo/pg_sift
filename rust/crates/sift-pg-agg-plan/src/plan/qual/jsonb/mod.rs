@@ -1,3 +1,5 @@
+use crate::plan::abi::rewrite::CSiftAggRel;
+use sift_pg_base::pg::borrow::PgRefOpt;
 #[cfg(feature = "host-pg")]
 pub mod eval;
 use crate::guard::opt_slice;
@@ -93,19 +95,18 @@ fn col_input_attno(c: &CSiftAggCol) -> i32 {
     base + c.jleaf - 1
 }
 #[derive(Default, Debug)]
-pub struct VarsState {
-    pub rel: *const PgNode,
+pub struct VarsState<'pg> {
+    pub rel: Option<&'pg CSiftAggRel>,
     values: bool,
     truth: bool,
     presence: bool,
     guarded: bool,
-    pub member_plan: *mut PgNode,
+    pub member_plan: NodeOpt<'pg>,
     unguarded_members: u64,
 }
-impl VarsState {
+impl VarsState<'_> {
     pub(crate) fn resolve_member(&self, expr: NodeOpt<'_>) -> Result<(i32, u32), SiftError> {
-        let plan = unsafe { PgRef::from_raw(self.member_plan) };
-        crate::plan::cte::cols_api::member_vatt_rs(plan, expr)
+        crate::plan::cte::cols_api::member_vatt_rs(self.member_plan, expr)
     }
 }
 fn expr_has_jsonb_rec(mut n: u64, depth: u32) -> Result<bool, SiftError> {
@@ -222,22 +223,22 @@ fn expr_has_jsonb_iter(root: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub fn doc_of(rel: *const PgNode, e: *const PgNode) -> Result<Option<c_int>, SiftError> {
-    let v = pg_fields::strip(e.cast()).cast::<PgNode>();
+pub fn doc_of(rel: Option<&CSiftAggRel>, e: NodeOpt<'_>) -> Result<Option<c_int>, SiftError> {
+    let v = pg_fields::strip(e.as_ptr()).cast::<PgNode>();
     if v.is_null() || pg_fields::tag(v.cast_const()) != TAG_VAR {
         return Ok(None);
     }
-    let ri = jsonb::features(rel)?;
+    let Some(rel) = rel else { return Ok(None) };
     let vp = pg_fields::var_info(v.cast_const());
     let vno = (vp & 0xffff) as u32;
     let vatt = ((vp >> 16) & 0xffff) as i16;
     let vls = (vp >> 32) & 0xffff;
     let vt = pg_fields::var_type(v.cast_const()) as u32;
-    if vno != (ri.0 as u32) || vls != 0 || vt != JSONBOID {
+    if vno != rel.relid || vls != 0 || vt != JSONBOID {
         return Ok(None);
     }
-    let att_info = jsonb::aggrel_relid_fields(unsafe { PgRef::from_raw(rel.cast_mut()) })?;
-    let is_table = ((ri.0 >> 32) & 1) != 0;
+    let att_info = jsonb::aggrel_relid_fields(rel_ptr(Some(rel)))?;
+    let is_table = !rel.table.is_null();
     let res = unsafe {
         if is_table {
             let nleaves = opt_slice(crate::pg::u64_const::<c_int>(att_info.0), att_info.1 as usize);
@@ -257,11 +258,11 @@ pub fn cstr_opt_ref<'a>(p: Option<PgRef<'a, c_char>>) -> &'a str {
     // SAFETY: `ptr` points to a live NUL-terminated C string from schema metadata.
     unsafe { CStr::from_ptr(ptr.as_ptr()) }.to_str().unwrap_or("")
 }
-struct S1JqHost<'a> {
-    rel: *const PgNode,
-    vs: Option<&'a mut VarsState>,
+struct S1JqHost<'a, 'pg> {
+    rel: Option<&'pg CSiftAggRel>,
+    vs: Option<&'a mut VarsState<'pg>>,
 }
-impl JqHost for S1JqHost<'_> {
+impl JqHost for S1JqHost<'_, '_> {
     fn inspect(&mut self, id: JqNodeId) -> Result<JqNodeView, SiftError> {
         let e = pg_fields::strip(id.0 as *const _).cast::<PgNode>();
         let mut v = JqNodeView {
@@ -409,7 +410,11 @@ impl JqHost for S1JqHost<'_> {
             path_nodes.push(make_pg_string(k)?);
         }
         let path = if path_nodes.is_empty() { 0 } else { pg_node_list(&path_nodes, false)? };
-        let Some(att) = doc_of(self.rel, crate::pg::node_ptr(doc.0))? else {
+        let Some(att) = doc_of(
+            self.rel,
+            crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::pg::Node>(&crate::pg::node_ptr(doc.0))),
+        )?
+        else {
             return Ok(JqLeafMeta {
                 att: 0,
                 leaf: -1,
@@ -431,7 +436,7 @@ impl JqHost for S1JqHost<'_> {
             });
         };
         let vatt = ((pg_fields::var_info(doc.0 as *const _) >> 16) & 0xffff) as i16 as i32;
-        let out = jsonb::json_path_leaf(self.rel, path, u64::from(member), i64::from(att))?;
+        let out = jsonb::json_path_leaf(rel_ptr(self.rel).as_ptr(), path, u64::from(member), i64::from(att))?;
         let leaf = (out.0 & 0xffff_ffff) as i32;
         let b = out.1;
         let cinfo = out.2;
@@ -457,7 +462,12 @@ impl JqHost for S1JqHost<'_> {
         })
     }
 }
-pub fn jq_run(mode: u8, flags: u8, rel: *const PgNode, e: u64) -> Result<Option<(JqEvalOut, CSiftAggCol)>, SiftError> {
+pub fn jq_run(
+    mode: u8,
+    flags: u8,
+    rel: Option<&CSiftAggRel>,
+    e: u64,
+) -> Result<Option<(JqEvalOut, CSiftAggCol)>, SiftError> {
     if e == 0 || !expr_has_jsonb(e)? {
         return Ok(None);
     }
@@ -491,8 +501,12 @@ pub fn col_def_has_kinds(d: &CSiftColDef) -> bool {
 pub(super) fn leaf_columns(schema: &CSiftColSchema) -> &[CSiftColDef] {
     schema.cols()
 }
-pub fn rel_leaves_schema(rel: *const PgNode) -> Result<*const CSiftColSchema, SiftError> {
-    Ok(crate::pg::u64_const::<CSiftColSchema>(jsonb::features(rel)?.3))
+pub fn rel_leaves_schema(rel: Option<&CSiftAggRel>) -> Result<Option<&CSiftColSchema>, SiftError> {
+    let Some(rel) = rel else { return Ok(None) };
+    Ok(unsafe { crate::pg::u64_const::<CSiftColSchema>(jsonb::features(core::ptr::from_ref(rel).cast())?.3).as_ref() })
+}
+pub(super) fn rel_ptr(rel: Option<&CSiftAggRel>) -> Option<PgRef<'_, PgNode>> {
+    rel.and_then(|r| unsafe { PgRef::from_raw(core::ptr::from_ref(r).cast()) })
 }
 pub(crate) fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
     expr_has_jsonb_rec(root, 0)

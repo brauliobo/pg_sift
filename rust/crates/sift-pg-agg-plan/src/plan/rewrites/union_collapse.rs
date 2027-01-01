@@ -132,7 +132,9 @@ impl<'pg> UnionCollapseHost for PgCteHost<'pg> {
     }
     fn arm_conjuncts(&mut self, arm_q: NodeOpt<'pg>) -> Result<Vec<NodeOpt<'pg>>, SiftError> {
         let jt = read::query_jointree(crate::pg::tagged(arm_q).and_then(|node| node.cast()));
-        let ql = conjuncts_impl(read::from_quals(crate::pg::planner_node(&jt.cast())).cast())?;
+        let ql =
+            conjuncts_impl(crate::pg::planner_node(&read::from_quals(crate::pg::planner_node(&jt.cast())).cast()))?
+                .as_ptr();
         Ok(list_to_vec(ql.cast())?.into_iter().map(pg_ptr).collect())
     }
     fn first_input_quiet(

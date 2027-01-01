@@ -1,6 +1,6 @@
 use crate::abi::spec::{CSiftAggPipe, CSiftAggPipeBatch};
 use crate::abi::vec::{SVEC_DATUM, SVEC_STRVIEW, allocate};
-use crate::host::{sift_star_gather_bits, sift_star_gather_datum, sift_star_gather_str};
+use crate::host::{sift_star_gather_bits, sift_star_gather_str};
 use crate::scan::gather::{gather_rows, sift_gather_width, sift_vec_gather_nan};
 use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::plan::abi_star::CSiftStarDim;
@@ -95,14 +95,6 @@ pub unsafe fn sift_agg_pipe_gather_payload(
                     opt_slice_mut(slot_data.cast(), dim_row.len()),
                     opt_slice_mut(valid, VEC_WORDS),
                 );
-            } else if slot_type == SVEC_DATUM && dim.shape.pcls[c as usize] == SSC_STR {
-                sift_star_gather_datum(
-                    dim,
-                    c,
-                    dim_row,
-                    opt_slice_mut(slot_data.cast(), dim_row.len()),
-                    opt_slice_mut(valid, VEC_WORDS),
-                );
             } else {
                 sift_star_gather_bits(
                     dim,
@@ -110,6 +102,7 @@ pub unsafe fn sift_agg_pipe_gather_payload(
                     dim_row,
                     opt_slice_mut(slot_data.cast(), dim_row.len()),
                     opt_slice_mut(valid, VEC_WORDS),
+                    slot_type == SVEC_DATUM && dim.shape.pcls[c as usize] == SSC_STR,
                 );
             }
             if slot_type == SVEC_DATUM {

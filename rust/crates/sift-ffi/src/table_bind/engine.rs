@@ -13,7 +13,7 @@ pub(super) static TABLE: EngineHost = EngineHost {
     key_order_check_rs: aux_bulk::key_order_check_rs,
     key_order_notice_rs: aux_bulk::key_order_notice_rs,
     mcxt_delete: c_prims::mcxt_delete,
-    pg_drop_owned_slot: crate::agg::plan::join::pg::pg_drop_owned_slot,
+    pg_drop_owned_slot: |slot| crate::agg::plan::join::pg::pg_drop_owned_slot(core::ptr::NonNull::new(slot.cast())),
     quarantine_state: pg_entry::quarantine_state,
     sift_col_wbuf_lookup_ok: point_scope::sift_col_wbuf_lookup_ok,
     sift_conn_parse: |text| unsafe { decl::sift_conn_parse(text).map(|s| decl::sift_conn_specs_free(s)).err() },

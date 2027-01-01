@@ -170,6 +170,11 @@ pub(crate) fn join_passes<'a>(
         let l2 = pg::list2(eqf, nt.as_ptr().cast())?;
         ar = pg::append(ar, pg::bool_expr(1, l2, -1)?)?;
     }
+    let index_test = |nt| {
+        let plan = core::ptr::NonNull::new(p.cast()).ok_or_else(|| SiftError::invalid("sift: missing join plan"))?;
+        index_qual_impl(plan, crate::plan::join::pg::u64_p(nt))
+            .map(|q| q.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr))
+    };
     let out = if ps == 6 {
         pg::list1(pg::ast_make_or(ar)?)?
     } else if ps == 2 {
@@ -177,16 +182,16 @@ pub(crate) fn join_passes<'a>(
         if !nb {
             pg::list1(orc)?
         } else {
-            let nt = make_null_test(crate::pg::required_node(&dc)?, 1)?;
-            let q = sift_agg_index_qual(p.cast(), nt.as_ptr().cast())?.cast::<PgNode>();
+            let nt = make_null_test(pg::ast_copy(dc)?, 1)?;
+            let q = index_test(nt)?;
             if !q.is_null() { pg::list2(orc, q)? } else { ptr::null_mut() }
         }
     } else if ps == 5 {
         let ws = fd_get(p, FD_AGGPLAN_IN_FILTER);
         fd_set(p, FD_AGGPLAN_IN_FILTER, 1);
         let q = if nb {
-            let nt = make_null_test(crate::pg::required_node(&dc)?, 0)?;
-            sift_agg_index_qual(p.cast(), nt.as_ptr().cast())?.cast::<PgNode>()
+            let nt = make_null_test(pg::ast_copy(dc)?, 0)?;
+            index_test(nt)?
         } else {
             ptr::null_mut()
         };

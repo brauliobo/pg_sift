@@ -1,7 +1,7 @@
 use crate::pg::planner_node;
 use crate::plan::abi::join::CSiftAggJoinShape;
 use crate::plan::host::join as join_host;
-use crate::plan::join::pg::{bms_from_u32s, bms_num_members, list_make_ptrs, p_u64, pc_u64, u64_p};
+use crate::plan::join::pg::{bms_from_u32s, p_u64, pc_u64, u64_p};
 use crate::plan::join::search::HOST;
 use core::ffi::c_void;
 use core::ptr;
@@ -49,10 +49,10 @@ fn shape_preserved_exists(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let ri = join_host::structs::restriction_relids(
-        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::plan::join::search::ptr_cast(sh.sub_qual)) },
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(sh.sub_qual.cast_mut().cast()) },
         0,
     )?;
-    Ok(ri[0] != 0 && bms_num_members(p_u64::<sift_abi::PgBitmapset>(ri[0]))? > 0)
+    Ok(ri[0] != 0 && (crate::plan::host::client::bitmap(p_u64::<sift_abi::PgBitmapset>(ri[0])).count() as usize) > 0)
 }
 pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
     unsafe {
@@ -69,7 +69,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                     .map_or(0, |cell| sift_pg_sys::pg_cell_int(cell) as u64)
             }
             6 => out[0] = join_host::equal(p_u64(a), p_u64(b))?,
-            7 => out[0] = crate::plan::host::join::jpg_node_tag(p_u64(a))?,
+            7 => out[0] = join_host::jpg_node_tag(p_u64(a))?,
             8 => {
                 let v = join_host::structs::variable(sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(a)))?;
                 if b == 1 {
@@ -107,12 +107,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 let p = join_host::complex::tail::path_info(p_u64(a))?;
                 out[0] = join_host::structs::relation_size(sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(p[2])))?[3];
             }
-            21 => {
-                out[0] = crate::plan::host::join::structs::path_whole_sub(
-                    sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(a)),
-                    0,
-                )?
-            }
+            21 => out[0] = join_host::structs::path_whole_sub(sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(a)), 0)?,
             22 => out[0] = u64::from(super::errors::has_custom_path(PgRef::from_raw(p_u64(a)), b != 0)?),
             23 => {
                 out[0] = u64_p(
@@ -342,9 +337,9 @@ pub(crate) fn handle_shared_ext(
     match op {
         2 => {
             let ids: Vec<u32> = in_i32.iter().map(|&x| x as u32).collect();
-            out[0] = u64_p(bms_from_u32s(&ids)?);
+            out[0] = u64_p(bms_from_u32s(&ids)?.map_or(core::ptr::null_mut(), |v| v.as_ptr().cast_const()));
         }
-        35 => out[0] = u64_p(list_make_ptrs(in_u64)?),
+        35 => out[0] = u64_p(join_host::complex::make_list(in_u64)?[0]),
         140 => out[0] = if b.is_null() { 0 } else { crate::plan::host::pg::in_family(u64_p(a), u64_p(b))? },
         141 => out[0] = u64_p(join_host::complex::tail::index_path_clauses(a.cast())?.0),
         142 => {

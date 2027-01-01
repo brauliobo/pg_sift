@@ -383,7 +383,7 @@ struct AggregatePages {
 impl AggregatePages {
     fn advance(&mut self) -> Result<bool, SiftError> {
         let out = core::ptr::from_mut(&mut self.page);
-        Ok(exec::iter_next(crate::plan::join::pg::u64_p(self.iter.as_ptr()), crate::plan::join::pg::u64_pm(out))? != 0)
+        Ok(exec::iter_next(crate::plan::join::pg::u64_p(self.iter.as_ptr()), crate::plan::join::pg::u64_p(out))? != 0)
     }
 
     fn next_hit(&mut self, lo: u32, hi: u32) -> Result<Option<(u64, bool)>, SiftError> {

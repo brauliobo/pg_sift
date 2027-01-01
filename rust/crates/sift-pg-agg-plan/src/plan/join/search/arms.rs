@@ -77,7 +77,7 @@ impl ExprMutate for CoveredArms<'_> {
         if let Some(case) = node.cast::<sys::CaseExpr>()
             && self.covers(case)?
         {
-            let (ty, typmod, coll) = pg_expr_type_mod_coll(node.as_ptr().cast())?;
+            let (ty, typmod, coll) = pg_expr_type_mod_coll(crate::pg::planner_node(&node.as_ptr().cast()))?;
             return join::complex::set_param_paramkind_fields(ty.into(), typmod as u32 as u64, coll.into())
                 .map(|out| u64_p(out[0]));
         }

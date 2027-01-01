@@ -87,14 +87,14 @@ pub(crate) fn unnest_test_vatt(plan: NodeOpt<'_>, expr: NodeOpt<'_>) -> Result<i
     unsafe { unnest_test_vatt_impl(&*plan.as_ptr().cast::<CAggPlan>(), PgRef::from_raw(expr.as_ptr().cast())) }
 }
 pub(crate) fn doc_chain(expr: NodeOpt<'_>) -> Result<(*const PgNode, *mut PgNode), SiftError> {
-    eval::doc_chain(expr.as_ptr())
+    eval::doc_chain(expr).map(|(doc, path)| (doc.as_ptr().cast_const(), path.as_ptr().cast()))
 }
 pub(crate) fn doc_present_var(plan: NodeOpt<'_>, arg: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     // SAFETY: `plan` is a live `CAggPlan` for this call.
     let Some(ap) = (unsafe { plan.as_ptr().cast::<CAggPlan>().as_ref() }) else {
         return Ok(ptr::null_mut());
     };
-    Ok(filter::doc_present_var(ap, arg.as_ptr().cast())?.map_or(ptr::null_mut(), |(var, _)| var))
+    Ok(filter::doc_present_var(ap, arg)?.as_ptr())
 }
 pub(crate) fn json_type_column(plan: NodeOpt<'_>, expr: NodeOpt<'_>, dst: &mut CSiftAggCol) -> Result<bool, SiftError> {
     with_plan_rel(
@@ -114,12 +114,7 @@ pub(crate) fn json_read_column(
     numeric_paths: bool,
     dst: &mut CSiftAggCol,
 ) -> Result<bool, SiftError> {
-    with_plan_rel(
-        plan,
-        numeric_paths,
-        |_, rel| Ok(write_col(dst, eval::bind_json_column(6, (&raw const *rel).cast(), expr.as_ptr())?)),
-        false,
-    )
+    with_plan_rel(plan, numeric_paths, |_, rel| Ok(write_col(dst, eval::bind_json_column(6, Some(rel), expr)?)), false)
 }
 pub(crate) fn json_map_member(
     plan: NodeOpt<'_>,
@@ -131,11 +126,11 @@ pub(crate) fn json_map_member(
         plan,
         numeric_paths,
         |_, rel| {
-            let Some((col, path)) = eval::json_map_member((&raw const *rel).cast(), expr.as_ptr())? else {
+            let Some((col, path)) = eval::json_map_member(Some(rel), expr)? else {
                 return Ok(None);
             };
             *dst = col;
-            Ok(Some(path))
+            Ok(Some(path.as_ptr()))
         },
         None,
     )
@@ -149,7 +144,7 @@ pub(crate) fn doc_unnest_group(
         plan,
         false,
         |ap, rel| {
-            let Some(att) = jsonb::doc_of((&raw const *rel).cast(), doc)? else {
+            let Some(att) = jsonb::doc_of(Some(rel), unsafe { PgRef::from_raw(doc) })? else {
                 return Ok(None);
             };
             let key =
@@ -166,9 +161,9 @@ pub(crate) fn json_rel_leaf(plan: NodeOpt<'_>, col: &CSiftAggCol) -> Result<(i32
         plan,
         false,
         |_, rel| {
-            let ls = jsonb::rel_leaves_schema((&raw const *rel).cast())?;
+            let ls = jsonb::rel_leaves_schema(Some(rel))?;
             // SAFETY: `ls` is null or points to the live leaf schema for `rel`.
-            if let Some(schema) = unsafe { ls.as_ref() }
+            if let Some(schema) = ls
                 && col.jleaf > 0
                 && let Some(leaf) = schema.cols().get((col.jleaf - 1) as usize)
             {
@@ -190,7 +185,7 @@ pub(crate) fn json_vars(
         .map(CAggPlan::relation_input)
         .transpose()?
         .unwrap_or_default();
-    eval::json_vars((&raw const rel).cast(), expr, values, truth, plan)
+    eval::json_vars(Some(&rel), expr, values, truth, plan).map(PgRefOpt::as_ptr)
 }
 pub(crate) fn custom_scan_indexes(scan: NodeOpt<'_>) -> Result<*mut PgNode, SiftError> {
     let cs = scan.as_ptr();

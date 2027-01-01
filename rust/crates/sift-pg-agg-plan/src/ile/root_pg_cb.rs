@@ -104,9 +104,9 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 out[0] = u64::from(a != 0 && b != 0 && cstr_or_empty(u64_ptr(a)) == cstr_or_empty(u64_ptr(b)));
             }
             40 => {
-                let (doc, path) = doc_chain(crate::pg::node_ptr(a))?;
-                out[0] = u64_p(doc);
-                out[1] = u64_p(path);
+                let (doc, path) = doc_chain(PgRef::from_raw(crate::pg::node_ptr(a)))?;
+                out[0] = u64_p(doc.as_ptr());
+                out[1] = u64_p(path.as_ptr());
             }
             45 => {
                 let qw = fields::query(crate::pg::u64_const::<PgNode>(a).cast());

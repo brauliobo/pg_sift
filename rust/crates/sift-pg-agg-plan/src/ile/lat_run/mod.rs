@@ -653,7 +653,7 @@ impl LatPlanHost for IleLatHost<'_> {
         let mut roles = vec![-2i32; n];
         if self.map.is_some() {
             for (k, r) in roles.iter_mut().enumerate() {
-                *r = expr_role_impl(self.sh, u.probe[k].cast_mut().cast(), false)?;
+                *r = expr_role_impl(self.sh, crate::pg::planner_node(&u.probe[k].cast_mut().cast()), false)?;
             }
         }
         Ok((true, self.map.is_some(), u.null_safe[..n].to_vec(), roles))
@@ -669,8 +669,8 @@ impl LatPlanHost for IleLatHost<'_> {
         let n = u.nkeys.clamp(0, 8) as usize;
         let (mut roles, mut iv, mut po) = (Vec::with_capacity(n), Vec::with_capacity(n), Vec::with_capacity(n));
         for k in 0..n {
-            roles.push(expr_role_impl(self.sh, u.probe[k].cast_mut().cast(), false)?);
-            let is_v = node_tag(crate::pg::planner_node(&u.probe[k].cast_mut().cast())) == TAG_VAR;
+            roles.push(expr_role_impl(self.sh, crate::pg::planner_node(&u.probe[k].cast_mut().cast()), false)?);
+            let is_v = node_tag(u.probe[k].cast()) == TAG_VAR;
             iv.push(is_v);
             po.push(is_v || pgexpr_plan_ok(ptr::null_mut(), u.probe[k].cast())?);
         }
@@ -686,9 +686,9 @@ impl LatPlanHost for IleLatHost<'_> {
         for k in 0..(u.nkeys.clamp(0, 8) as usize) {
             if !add_key_expr_mode(
                 d,
-                u.probe[k].cast_mut().cast(),
-                u.key[k].cast_mut().cast(),
-                ptr::null_mut(),
+                crate::pg::planner_node(&u.probe[k].cast_mut().cast()),
+                crate::pg::planner_node(&u.key[k].cast_mut().cast()),
+                None,
                 u.op[k],
                 u.coll[k],
                 u.null_safe[k],

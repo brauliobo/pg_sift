@@ -252,17 +252,11 @@ pub(super) fn resid_filter(
 ) -> Result<(), SiftError> {
     unsafe {
         let nrcol = (*(*p.spec).ext).nrcol as usize;
-        let mut rv = [ptr::null::<CSiftVec>(); SIFT_AGG_RESID_COLS];
-        for i in 0..nrcol {
-            rv[i] = b.vec.add(p.rslot[i] as usize);
+        let mut cols = [None; SIFT_AGG_RESID_COLS];
+        for (col, &slot) in cols[..nrcol].iter_mut().zip(&p.rslot) {
+            *col = PgRef::from_raw(b.vec.add(slot as usize));
         }
-        let target_p = ptr::from_mut(target);
-        c_try(|| {
-            if head {
-                crate::host::sift_agg_resid_filter_head(p.resid, start, end, rv.as_ptr(), target_p);
-            } else {
-                crate::host::sift_agg_resid_filter(p.resid.cast(), start, rv.as_ptr(), target_p);
-            }
-        })
+        let resid = live(p.resid)?;
+        c_try(|| crate::host::sift_agg_resid_filter(resid, start, head.then_some(end), &cols[..nrcol], target))
     }
 }

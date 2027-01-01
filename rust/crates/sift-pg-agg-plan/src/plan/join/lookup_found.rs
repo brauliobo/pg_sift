@@ -5,10 +5,10 @@ use crate::plan::abi::join::SIFT_STAR_MAX_DIMS;
 use crate::plan::abi::star::{SAGG_J_ANTI_EQUI, maxalign};
 use crate::plan::bridge::support::host_alloc_in;
 use crate::plan::consts::OID_BOOL;
+use crate::plan::host::client;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
-    CSiftAggFoundFact, CSiftAggFoundStats, CSiftLookupReads, bms_add, bms_members, list_len, pg_call, pg_call_ret,
-    u64_p,
+    CSiftAggFoundFact, CSiftAggFoundStats, CSiftLookupReads, bms_add, bms_members, pg_call, pg_call_ret, u64_p,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -115,7 +115,7 @@ pub fn sift_agg_found_flat_bytes(found: &CSiftAggFound) -> u64 {
     maxalign(size_of::<CFoundFlat>() as u64)
         + (u64::from(found.changed.n) + u64::from(found.present.n)) * size_of::<i64>() as u64
 }
-pub fn sift_agg_found_flat_write(found: &CSiftAggFound, dst: &mut [u8]) {
+pub fn sift_agg_found_flat_write(found: &CSiftAggFound, dst: &mut [core::mem::MaybeUninit<u8>]) {
     let hdr = CFoundFlat { conn: found.conn, mode: found.mode, nchanged: found.changed.n, npresent: found.present.n };
     let off = maxalign(size_of::<CFoundFlat>() as u64) as usize;
     unsafe {
@@ -133,7 +133,10 @@ pub fn sift_agg_found_flat_write(found: &CSiftAggFound, dst: &mut [u8]) {
         }
     }
 }
-pub unsafe fn sift_agg_found_flat_map(src_r: PgRef<'_, c_char>, cx_r: PgRef<'_, HostMemCtx>) -> *mut CSiftAggFound {
+pub unsafe fn sift_agg_found_flat_map(
+    src_r: PgRef<'_, c_char>,
+    cx_r: PgRef<'_, HostMemCtx>,
+) -> ptr::NonNull<CSiftAggFound> {
     let src = src_r.as_ptr().cast_const();
     let cx = cx_r.as_ptr();
     unsafe {
@@ -147,7 +150,7 @@ pub unsafe fn sift_agg_found_flat_map(src_r: PgRef<'_, c_char>, cx_r: PgRef<'_, 
         f.changed.n = h.nchanged;
         f.present.keys = keys.add(h.nchanged as usize);
         f.present.n = h.npresent;
-        f
+        ptr::NonNull::from(f)
     }
 }
 #[inline]
@@ -184,7 +187,7 @@ fn columns_of(quals: PgRef<'_, sift_pg_sys::pg::Node>) -> Result<u64, SiftError>
         1,
     )?;
     let mut cols = 0u64;
-    for a in bms_members(vars)? {
+    for a in bms_members(client::bitmap(vars.cast())) {
         cols = bms_add(cols, a as i32 + FIRST_LOW_INVALID_ATTNO - 1)?;
     }
     Ok(cols)
@@ -195,17 +198,17 @@ fn prepare_resid_qual(estate: u64, quals: PgRef<'_, sift_pg_sys::pg::Node>) -> R
         used: columns_of(quals)?,
     })
 }
-pub fn sift_agg_resid_new(cx_r: PgRef<'_, HostMemCtx>, ext: &CSiftAggExt) -> *mut CSiftAggResid {
+pub fn sift_agg_resid_new(cx_r: PgRef<'_, HostMemCtx>, ext: &CSiftAggExt) -> Option<ptr::NonNull<CSiftAggResid>> {
     let cx: *mut PgNode = cx_r.as_ptr().cast();
     unsafe {
-        pg_call_ret(ptr::null_mut(), || {
+        pg_call_ret(None, || {
             let ndims = ext.ndims.max(0) as usize;
             let mut any = !ext.resid.is_null();
             for d in 0..ndims {
                 any |= !ext.on[d].is_null();
             }
             if !any {
-                return Ok(ptr::null_mut());
+                return Ok(None);
             }
             let r_ptr = join_host::context_zero(cx, size_of::<CSiftAggResid>() as u64)?;
             let r = &mut *r_ptr.cast::<CSiftAggResid>();
@@ -243,7 +246,7 @@ pub fn sift_agg_resid_new(cx_r: PgRef<'_, HostMemCtx>, ext: &CSiftAggExt) -> *mu
                 sift_pg_base::guard::opt_slice_mut(sl.nulls.cast::<bool>(), r.ncols.max(0) as usize).fill(true);
             }
             join_host::set_exprcontext_ecxt_scantuple(r.econtext, PgRef::from_raw(crate::pg::node_ptr(r.slot)))?;
-            Ok(r as *mut CSiftAggResid)
+            Ok(Some(ptr::NonNull::from(r)))
         })
     }
 }
@@ -257,11 +260,11 @@ pub fn sift_agg_resid_free(res: &CSiftAggResid) {
 fn run_resid_filter(
     r: &CSiftAggResid,
     q: ResidQual,
-    cols: &[*const CSiftVec],
+    cols: &[Option<PgRef<'_, CSiftVec>>],
     bs: &mut CSiftBatchSel,
 ) -> Result<(), SiftError> {
     unsafe {
-        let used_cols = bms_members(crate::pg::node_ptr(q.used))?;
+        let used_cols = bms_members(client::bitmap(crate::pg::node_ptr(q.used).cast()));
         let len = r.ncols.max(0) as usize;
         let metadata = opt_slice(r.col, len);
         let nwords = usize::from(bs.n_raw).div_ceil(64);
@@ -287,14 +290,11 @@ fn run_resid_filter(
                             let c = &metadata[idx];
                             (cols[idx], c.typid, c.scale)
                         };
-                        let d = join_host::complex::tail::vec_datum_res(
-                            vptr.cast(),
-                            u64::from(row),
-                            u64::from(typid),
-                            i64::from(scale) as u64,
-                        )?;
-                        vals[idx] = d.0 as usize;
-                        nulls[idx] = d.1 != 0;
+                        let column = vptr.ok_or_else(|| SiftError::invariant("missing residual column"))?;
+                        let (value, is_null) =
+                            crate::plan::node::datum::vec_datum_res(&*column.as_ptr(), row as u16, typid, scale)?;
+                        vals[idx] = value as usize;
+                        nulls[idx] = is_null;
                     }
                     crate::plan::host::pg::store_virtual(crate::pg::node_ptr(r.slot))?;
                     crate::plan::host::pg::exec_qual(
@@ -318,33 +318,23 @@ pub fn resid_has(r: Option<&CSiftAggResid>, dim: c_int) -> bool {
     let idx = (1 + dim) as usize;
     idx < res.all.len() && res.all[idx].qual != 0
 }
-pub unsafe fn sift_agg_resid_filter(
-    r: *mut sift_abi::handles::SiftAggResid,
+pub fn sift_agg_resid_filter(
+    res: &CSiftAggResid,
     dim: c_int,
-    cols: *const *const CSiftVec,
-    bs: *mut CSiftBatchSel,
+    cols: &[Option<PgRef<'_, CSiftVec>>],
+    bs: &mut CSiftBatchSel,
 ) {
-    pg_call(|| {
-        let (res, sel, col_slice) = unsafe {
-            let res = &*r.cast::<CSiftAggResid>();
-            (res, &mut *bs, opt_slice(cols, res.ncols.max(0) as usize))
-        };
-        run_resid_filter(res, res.all[(1 + dim) as usize], col_slice, sel)
-    });
+    pg_call(|| run_resid_filter(res, res.all[(1 + dim) as usize], cols, bs));
 }
-pub unsafe fn sift_agg_resid_filter_head(
-    r: *mut c_void,
+pub fn sift_agg_resid_filter_head(
+    res: &mut CSiftAggResid,
     dim: c_int,
     n: c_int,
-    cols: *const *const CSiftVec,
-    bs: *mut CSiftBatchSel,
+    cols: &[Option<PgRef<'_, CSiftVec>>],
+    bs: &mut CSiftBatchSel,
 ) {
     unsafe {
         pg_call(|| {
-            if n == 0 {
-                return Ok(());
-            }
-            let res = &mut *r.cast::<CSiftAggResid>();
             let idx = (1 + dim) as usize;
             let qcx = join_host::structs::tail::executor(
                 sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(res.estate).cast()),
@@ -352,7 +342,7 @@ pub unsafe fn sift_agg_resid_filter_head(
             )?
             .0;
             if res.head[idx].is_null() {
-                let len = list_len(crate::pg::u64_ptr::<sift_abi::PgList>(res.quals[idx]))?;
+                let len = client::list_length(crate::pg::u64_ptr::<sift_abi::PgList>(res.quals[idx])) as usize;
                 res.head[idx] = join_host::context_zero(qcx, (len * size_of::<ResidQual>()) as u64)?.cast();
             }
             let slot_q = &mut crate::guard::opt_slice_mut(res.head[idx], n as usize)[(n - 1) as usize];
@@ -364,8 +354,7 @@ pub unsafe fn sift_agg_resid_filter_head(
                 }
             }
             let q = *slot_q;
-            let col_slice = opt_slice(cols, res.ncols.max(0) as usize);
-            run_resid_filter(res, q, col_slice, &mut *bs)
+            run_resid_filter(res, q, cols, bs)
         });
     }
 }
@@ -499,23 +488,23 @@ pub fn sift_agg_found_open(
     ps: PgRef<'_, sift_pg_sys::pg::PlanState>,
     cx: PgRef<'_, HostMemCtx>,
     st: &mut CSiftAggFoundStats,
-) -> Result<*mut CSiftAggFound, SiftError> {
+) -> Result<Option<ptr::NonNull<CSiftAggFound>>, SiftError> {
     use crate::plan::dim::cache::dimcache_whole_table;
     use sift_pg_base::pg::alloc_typed_in;
     let cx = cx.as_ptr();
     unsafe {
         let di = d as usize;
         if !found_shape(ext, di) {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let xd = &ext.dim[di];
         let Some((heap, key)) = dimcache_whole_table(ps, xd.kcol[0])? else {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         };
         let parent = heap.as_ptr().cast::<PgNode>();
         for c in 0..xd.npay.max(0) as usize {
             if dimcache_whole_table(ps, xd.pcol[c])?.is_none_or(|(_, att)| att != key) || xd.ptype[c] != xd.ktype[0] {
-                return Ok(ptr::null_mut());
+                return Ok(None);
             }
         }
         let parent_oid =
@@ -530,7 +519,7 @@ pub fn sift_agg_found_open(
         )?;
         let conn = cr.0;
         if conn < 0 {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let pidx_oid = cr.1;
         let f_ptr = join_host::context_zero(cx.cast(), size_of::<CSiftAggFound>() as u64)?;
@@ -587,7 +576,7 @@ pub fn sift_agg_found_open(
             }
             sift_conn_keys_free((&raw mut found.changed).cast());
             crate::plan::host::pg::free(f_ptr)?;
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let alloc_n = ch_n.max(1);
         let probe = alloc_typed_in::<i64>(cx, alloc_n, true)?;
@@ -608,7 +597,7 @@ pub fn sift_agg_found_open(
         st.probes += u64::from(np);
         st.proofs += 1;
         st.keys += u64::from(found.changed.n);
-        Ok(found as *mut CSiftAggFound)
+        Ok(Some(ptr::NonNull::from(found)))
     }
 }
 pub unsafe extern "C" fn sift_agg_found_col(f: *const CSiftAggFound) -> CSiftAggCol {

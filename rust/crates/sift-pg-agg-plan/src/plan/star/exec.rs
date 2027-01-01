@@ -101,43 +101,33 @@ fn grow_to(d: &mut CSiftStarDim, cap: u32) {
     unsafe {
         let (sh, csz) = (d.shape, cap as usize);
         for c in 0..ncols_of(&sh) {
-            d.col[c] = if d.col[c].is_null() {
-                host_alloc_in(ptr::null_mut(), csz * 8, false).cast()
-            } else {
-                host_realloc_ptr(d.col[c].cast(), csz * 8).cast()
-            };
-            d.null[c] = if d.null[c].is_null() {
-                host_alloc_in(ptr::null_mut(), csz, false).cast()
-            } else {
-                host_realloc_ptr(d.null[c].cast(), csz).cast()
-            };
+            d.col[c] = grow(ptr::NonNull::new(d.col[c]), csz).map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
+            d.null[c] = grow(ptr::NonNull::new(d.null[c]), csz).map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
             if cls_of(&sh, c) == SSC_STR {
-                d.len[c] = if d.len[c].is_null() {
-                    host_alloc_in(ptr::null_mut(), csz * 4, false).cast()
-                } else {
-                    host_realloc_ptr(d.len[c].cast(), csz * 4).cast()
-                };
+                d.len[c] = grow(ptr::NonNull::new(d.len[c]), csz).map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
             }
         }
         if star_period(sh.mode) {
-            d.lo = alloc_or_realloc(d.lo, csz * 8);
-            d.hi = alloc_or_realloc(d.hi, csz * 8);
-            d.period_ok = alloc_or_realloc(d.period_ok, csz);
+            d.lo = grow(ptr::NonNull::new(d.lo), csz).map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
+            d.hi = grow(ptr::NonNull::new(d.hi), csz).map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
+            d.period_ok = grow(ptr::NonNull::new(d.period_ok), csz).map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
         }
         d.cap = cap;
     }
 }
 #[inline]
-unsafe fn alloc_or_realloc<T>(p: *mut T, bytes: usize) -> *mut T {
+unsafe fn grow<T>(old: Option<ptr::NonNull<T>>, count: usize) -> Option<ptr::NonNull<T>> {
+    let bytes = count * size_of::<T>();
     unsafe {
-        if p.is_null() {
-            host_alloc_in(ptr::null_mut(), bytes, false).cast()
-        } else {
-            host_realloc_ptr(p.cast(), bytes).cast()
-        }
+        let p = match old {
+            None => host_alloc_in(ptr::null_mut(), bytes, false),
+            Some(p) => host_realloc_ptr(p.as_ptr().cast(), bytes),
+        };
+        ptr::NonNull::new(p.cast())
     }
 }
-unsafe fn arena_put(d: &mut CSiftStarDim, p: *const core::ffi::c_char, len: u32) -> u64 {
+unsafe fn arena_put(d: &mut CSiftStarDim, bytes: &[u8]) -> u64 {
+    let len = bytes.len() as u32;
     unsafe {
         let off = maxalign(d.arena_used);
         let cap = arena_grown_of(d, u64::from(len));
@@ -150,27 +140,26 @@ unsafe fn arena_put(d: &mut CSiftStarDim, p: *const core::ffi::c_char, len: u32)
             d.arena_cap = cap;
         }
         if len > 0 {
-            sift_pg_base::guard::copy_opt(p.cast::<u8>(), d.arena.cast::<u8>().add(off as usize), len as usize);
+            sift_pg_base::guard::copy_opt(bytes.as_ptr(), d.arena.cast::<u8>().add(off as usize), len as usize);
         }
         d.arena_used = off + u64::from(len);
         off
     }
 }
-unsafe fn put_cell(
-    d: &mut CSiftStarDim,
-    c: usize,
-    i: u32,
-    v: i64,
-    p: *const core::ffi::c_char,
-    len: u32,
-    isnull: bool,
-) {
+unsafe fn put_cell(d: &mut CSiftStarDim, c: usize, row: &CSiftStarRow) {
     unsafe {
-        let idx = i as usize;
+        let idx = d.nrows as usize;
+        let nk = d.shape.nkeys as usize;
+        let (v, p, len, isnull) = if c < nk {
+            (row.key_i[c], row.key_p[c], row.key_len[c], row.key_null[c])
+        } else {
+            let j = c - nk;
+            (row.pay_i[j], row.pay_p[j], row.pay_len[j], row.pay_null[j])
+        };
         *d.null[c].add(idx) = u8::from(isnull);
         let cls = cls_of(&d.shape, c);
         if cls == SSC_STR {
-            let off = if isnull { 0 } else { arena_put(d, p, len) };
+            let off = if isnull { 0 } else { arena_put(d, crate::guard::opt_slice(p.cast(), len as usize)) };
             *d.col[c].add(idx) = off;
             *d.len[c].add(idx) = if isnull { 0 } else { len };
         } else if !isnull && c < d.shape.nkeys as usize && cls == SSC_F64 {
@@ -212,11 +201,8 @@ fn hash_add(d: &mut CSiftStarDim, row: &CSiftStarRow) -> bool {
             grow_to(d, cap);
         }
         let row_i = d.nrows;
-        for k in 0..(sh.nkeys as usize) {
-            put_cell(d, k, row_i, row.key_i[k], row.key_p[k], row.key_len[k], row.key_null[k]);
-        }
-        for c in 0..(sh.npay as usize) {
-            put_cell(d, sh.nkeys as usize + c, row_i, row.pay_i[c], row.pay_p[c], row.pay_len[c], row.pay_null[c]);
+        for c in 0..ncols_of(&sh) {
+            put_cell(d, c, row);
         }
         if star_period(sh.mode) {
             let ok = !row.lo_null && !row.hi_null;
@@ -298,7 +284,7 @@ pub unsafe extern "C" fn sift_star_dim_add(d_ptr: *mut CSiftStarDim, row_ptr: *c
             let mut r = *row;
             for c in 0..(d.shape.npay as usize) {
                 if d.shape.pcls[c] == SSC_STR && !r.pay_null[c] {
-                    r.pay_i[c] = arena_put(d, r.pay_p[c], r.pay_len[c]) as i64;
+                    r.pay_i[c] = arena_put(d, crate::guard::opt_slice(r.pay_p[c].cast(), r.pay_len[c] as usize)) as i64;
                 }
             }
             sift_star_dense_put(&mut *d, &r);
@@ -632,9 +618,8 @@ pub unsafe extern "C" fn sift_star_dim_view(
         }
     }
 }
-pub unsafe fn sift_rs_star_dim_free_buffers(d_ptr: *mut CSiftStarDim) {
+pub unsafe fn sift_rs_star_dim_free_buffers(d: &mut CSiftStarDim) {
     unsafe {
-        let d = &mut *d_ptr;
         for c in 0..ncols_of(&d.shape) {
             host_free_ptr(d.col[c]);
             host_free_ptr(d.null[c]);
@@ -655,6 +640,6 @@ pub unsafe fn sift_rs_star_dim_free_buffers(d_ptr: *mut CSiftStarDim) {
         host_free_ptr(d.exact);
         host_free_ptr(d.matched);
         sift_star_dense_free(d);
-        *d_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
+        *d = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }

@@ -1,6 +1,6 @@
 use crate::plan::consts::{INNER_VAR, OUTER_VAR};
 use crate::plan::host::join as join_host;
-use crate::plan::join::pg::{ExprMutate, pg_node_tag, pg_var_info};
+use crate::plan::join::pg::{ExprMutate, pg_var_info};
 use crate::plan::join::search::exports::child_resno;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgListRef;
@@ -15,8 +15,9 @@ impl ExprMutate for JoinRemap<'_> {
         if n == 0 {
             return Ok(0);
         }
-        if pg_node_tag(crate::pg::node_ptr(n))? == 1 {
-            let (relation, attribute, ty, _, tm, co, _) = pg_var_info(crate::pg::node_ptr(n))?;
+        if (join_host::jpg_node_tag(crate::pg::node_ptr(n))? as u32) == 1 {
+            let (relation, attribute, ty, _, tm, co, _) =
+                pg_var_info(crate::pg::planner_node(&crate::pg::node_ptr(n)))?;
             for (varno, tlist) in [(OUTER_VAR, self.outer), (INNER_VAR, self.inner)] {
                 let resno = child_resno(tlist, relation, attribute);
                 if resno > 0 {

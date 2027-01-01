@@ -5,27 +5,26 @@ use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, field_pointer, list_ptrs, read};
 use crate::plan::host::fields::*;
 use crate::plan::host::pg;
-use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRefOpt;
 
-pub(crate) fn project_payload(
+pub(crate) fn project_payload<'pg>(
     p: &mut CAggPlan,
     d: usize,
     rel: NodeOpt<'_>,
-    child: NodeOpt<'_>,
-) -> Result<*mut PgNode, SiftError> {
+    child: NodeOpt<'pg>,
+) -> Result<NodeOpt<'pg>, SiftError> {
     // SAFETY: a plan's `spec.ext` is null or the extension record it owns.
     let Some(x) = (unsafe { p.spec.ext.as_mut() }) else {
-        return Ok(child.as_ptr());
+        return Ok(child);
     };
     if d >= x.ndims.max(0) as usize {
-        return Ok(child.as_ptr());
+        return Ok(child);
     }
     let dim = &mut x.dim[d];
     let exprs = &p.dim_pexpr[d][..dim.npay.max(0) as usize];
     if exprs.iter().all(|e| e.is_null()) {
-        return Ok(child.as_ptr());
+        return Ok(child);
     }
     let target = pg::copy_target(field_pointer(child.as_ptr(), FD_PATH_PATHTARGET))?;
     for (c, &expr) in exprs.iter().enumerate().filter(|(_, e)| !e.is_null()) {
@@ -37,7 +36,7 @@ pub(crate) fn project_payload(
     let parallel_safe = fd_get(child.as_ptr(), FD_PATH_PARALLEL_SAFE) != 0
         && pg::parallel_safe(p.root.cast(), field_pointer(target, FD_PATHTARGET_EXPRS))? != 0;
     fd_set(path, FD_PATH_PARALLEL_SAFE, u64::from(parallel_safe));
-    Ok(path)
+    Ok(unsafe { crate::pg::borrow_node(path) })
 }
 
 pub(crate) fn group_key_resno(root: NodeOpt<'_>, index: usize) -> Result<i32, SiftError> {

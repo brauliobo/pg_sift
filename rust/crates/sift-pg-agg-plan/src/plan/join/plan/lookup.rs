@@ -3,14 +3,12 @@ use crate::pg::planner_node;
 use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::consts::{AGG_REFUSE_JOIN, SAGG_J_INNER_EQUI};
+use crate::plan::host::client;
 use crate::plan::host::client::fd_get;
 use crate::plan::host::fields::FD_PLANNERINFO_HASLATERALRTES;
 use crate::plan::host::join as join_host;
 use crate::plan::join::lookup_found::sift_agg_found_planned;
-use crate::plan::join::pg::{
-    bms_is_member, bms_num_members, list_append, list_len, pg_call, pg_expr_type, pg_node_tag, pg_plain_var,
-    pg_pull_varnos, pg_var_info, u64_p,
-};
+use crate::plan::join::pg::{list_append, pg_call, pg_var_info, u64_p};
 use crate::plan::join::plan::join_role;
 use crate::plan::join::push::push_small_side;
 use crate::plan::join::search::exports::{
@@ -38,7 +36,7 @@ use sift_pg_sys::pg as sys;
 fn has_preagg(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
     let am = join_host::ext::catalog()?[1] as u32;
     let indexes = join_host::structs::relation_subquery_ptrs(planner_node(&sh.fact.cast()))[2];
-    for ix in crate::plan::host::client::list_ptrs(indexes.cast()) {
+    for ix in client::list_ptrs(indexes.cast()) {
         if am != 0 && join_host::structs::tail::index(planner_node(&ix))?[1] as u32 == am {
             return Ok(true);
         }
@@ -58,19 +56,23 @@ fn pushes_semi_keys(
         return Ok(false);
     }
     let probe = d.probe[0].cast_mut().cast();
-    if d.lateral || d.null_safe[0] || !d.kexpr[0].is_null() || pg_node_tag(probe)? != 1 || bms_num_members(d.rels)? != 1
+    if d.lateral
+        || d.null_safe[0]
+        || !d.kexpr[0].is_null()
+        || (join_host::jpg_node_tag(probe)? as u32) != 1
+        || (client::bitmap(d.rels).count() as usize) != 1
     {
         return Ok(false);
     }
-    let typid = pg_expr_type(probe)?;
+    let typid = crate::plan::join::pg::pg_expr_type_mod_coll(crate::pg::planner_node(&probe))?.0;
     let class = join_host::ext::aggregate_class(u64::from(typid), 0)?[0] as u32;
     let parse = join_host::structs::planner(planner_node(&root))?[0];
     let Some(dim_r) = (unsafe { PgRef::from_raw(d.rel.cast()) }) else {
         return Ok(false);
     };
     Ok(join_int_key(class, typid)
-        && join_role(sh, probe)? == ROLE_FACT
-        && !date_ts_pair(typid, pg_var_info(d.key[0].cast())?.2)
+        && join_role(sh, pg_var_info(planner_node(&probe))?.0)? == ROLE_FACT
+        && !date_ts_pair(typid, pg_var_info(crate::pg::planner_node(&d.key[0].cast_mut().cast()))?.2)
         && (join_host::structs::query_flags(parse)?[0] >> 8) & 1 != 0
         && join_host::structs::relation(planner_node(&d.rel.cast()))?[0] & 0xff == 0
         && join_dim_rel_ok(root_r, dim_r, sh.nd)?
@@ -121,7 +123,8 @@ fn shape_ok(
             return Ok(None);
         }
     }
-    if !crate::ile::exists_split::exists_main_unique_impl(planner, sh)? || list_len(sh.resid)? > 64 {
+    if !crate::ile::exists_split::exists_main_unique_impl(planner, sh)? || (client::list_length(sh.resid) as usize) > 64
+    {
         return Ok(None);
     }
     join_elem_keys_late(root_r, sh)?;
@@ -144,7 +147,7 @@ fn shape_ok(
             let cl = crate::pg::node_ptr(
                 join_host::structs::restriction(sift_pg_base::pg::borrow::PgRef::from_raw(ri.cast()), 0)?[0],
             );
-            let vnos = crate::pg::node_ptr(pg_pull_varnos(root, cl)?);
+            let vnos = crate::pg::node_ptr(join_host::variables(root, cl, 0)?[0]);
             rvars.push(bms_relmask(PgSet::from_raw(vnos.cast())));
         }
     }
@@ -160,7 +163,7 @@ fn shape_of(
     sh: &mut CSiftAggJoinShape,
     rows: bool,
 ) -> Result<Option<Vec<CSiftAggJoinDim>>, SiftError> {
-    let nbase = bms_num_members(base_set.as_ptr().cast())?;
+    let nbase = client::bitmap(base_set.as_ptr().cast()).count() as usize;
     if nbase == 1 || join_make_dims(root, base_set, sh)? {
         let merged = shape_ok(root, base_set, output_rel, extra, sh, rows)?;
         if merged.is_some() || nbase == 1 {
@@ -185,16 +188,16 @@ fn plan_dims(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result
         let mut probe_attno = [0i16; SIFT_STAR_MAX_KEYS];
         let mut has_kexpr = false;
         for k in 0..jd.nkeys.max(0) as usize {
-            let v = pg_plain_var(jd.probe[k].cast())?;
+            let v = crate::plan::bridge::ast_helpers::plain_var_impl(jd.probe[k].cast_mut().cast());
             if !v.is_null() && jd.kexpr[k].is_null() {
-                let (vno, vatt, _, _, _, _, _) = pg_var_info(v)?;
+                let (vno, vatt, _, _, _, _, _) = pg_var_info(crate::pg::planner_node(&v))?;
                 if vno == frelid {
                     probe_attno[k] = vatt;
                 }
             }
             has_kexpr |= !jd.kexpr[k].is_null();
         }
-        if bms_num_members(jd.rels)? == 1 && !jd.lateral {
+        if (client::bitmap(jd.rels).count() as usize) == 1 && !jd.lateral {
             jd.path = unsafe {
                 use sift_pg_base::pg::planner::live;
                 let keys = probe_attno
@@ -215,7 +218,7 @@ fn plan_dims(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinShape) -> Result
             for k in 0..jd.nkeys.max(0) as usize {
                 if !jd.kexpr[k].is_null() {
                     let exprs = crate::pg::node_ptr(join_host::pathtarget_exprs(target)?);
-                    jd.kpos[k] = (list_len(exprs.cast())? + 1) as i32;
+                    jd.kpos[k] = ((client::list_length(exprs.cast()) as usize) + 1) as i32;
                     crate::plan::host::pg::add_column(target, jd.kexpr[k] as *mut PgNode, 0)?;
                 }
             }
@@ -257,29 +260,26 @@ fn joins_only_matches(d: &CSiftAggJoinDim) -> bool {
     matches!(d.mode, SAGG_J_INNER_EQUI | SAGG_J_SEMI_EQUI)
 }
 /// The column of the fact table that `probe` equals: itself, or the one that `through` looks up by the same column.
-fn fact_column(
-    probe: Option<PgRef<'_, sys::Node>>,
+fn fact_column<'pg>(
+    probe: Option<PgRef<'pg, sys::Node>>,
     fact: u32,
-    through: Option<&CSiftAggJoinDim>,
-) -> Result<*mut PgNode, SiftError> {
-    let is_fact = |var: *mut PgNode| Ok::<_, SiftError>(!var.is_null() && pg_var_info(var)?.0 == fact);
-    let Some(probe_r) = probe else {
-        return Ok(ptr::null_mut());
-    };
-    let probe_p: *mut PgNode = probe_r.as_ptr().cast();
-    if is_fact(probe_p)? {
-        return Ok(probe_p);
+    through: Option<&'pg CSiftAggJoinDim>,
+) -> Result<Option<PgRef<'pg, sys::Var>>, SiftError> {
+    let Some(probe) = probe.and_then(PgRef::cast::<sys::Var>) else { return Ok(None) };
+    if probe.varno() as u32 == fact {
+        return Ok(Some(probe));
     }
-    let Some(d) = through else {
-        return Ok(ptr::null_mut());
-    };
+    let Some(d) = through else { return Ok(None) };
     for k in (0..d.nkeys.max(0) as usize).filter(|&k| d.kexpr[k].is_null() && !d.key[k].is_null()) {
-        let column = pg_plain_var(d.probe[k].cast())?;
-        if pg_equal(d.key[k].cast(), probe_p.cast())? && is_fact(column)? {
-            return Ok(column);
+        if join_host::equal(d.key[k].cast_mut().cast(), probe.as_ptr().cast())? != 0
+            && let Some(column) =
+                unsafe { PgRef::from_raw(d.probe[k].cast()) }.and_then(crate::plan::bridge::ast_helpers::plain_var)
+            && column.varno() as u32 == fact
+        {
+            return Ok(Some(column));
         }
     }
-    Ok(ptr::null_mut())
+    Ok(None)
 }
 /// Notes how few keys of the fact table `jd` leaves to read, directly or `through` the table it was joined into.
 fn prune_keys(
@@ -294,11 +294,14 @@ fn prune_keys(
         return Ok(());
     }
     for k in (0..jd.nkeys.max(0) as usize).filter(|&k| jd.kexpr[k].is_null() && !jd.key[k].is_null()) {
-        let pv = pg_plain_var(jd.probe[k].cast())?;
-        let column = fact_column(unsafe { PgRef::from_raw(pv.cast()) }, fact, through)?;
-        if !column.is_null() && bms_is_member(jd.rels, pg_var_info(jd.key[k].cast())?.0)? {
+        let pv = crate::plan::bridge::ast_helpers::plain_var_impl(jd.probe[k].cast_mut().cast());
+        let column = fact_column(unsafe { PgRef::from_raw(pv.cast()) }, fact, through)?.as_ptr().cast::<PgNode>();
+        if !column.is_null()
+            && client::bitmap(jd.rels)
+                .member(pg_var_info(crate::pg::planner_node(&jd.key[k].cast_mut().cast()))?.0 as i32)
+        {
             let own = {
-                let rti = pg_var_info(jd.key[k].cast())?.0;
+                let rti = pg_var_info(crate::pg::planner_node(&jd.key[k].cast_mut().cast()))?.0;
                 root.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(rti)).as_ptr().cast::<PgNode>()
             };
             let rels = [jd.rel.cast(), own];
@@ -408,14 +411,14 @@ impl FactPaths for JoinFact<'_> {
                     PgRef::from_raw(jd.rel.cast()),
                     PgRef::from_raw(jd.path.cast()),
                 )?;
-                children = list_append(children, u64_p(child))?;
+                children = list_append(children, u64_p(child.as_ptr()))?;
                 let x = (*ap).spec.ext;
                 let found = !(*ap).is_table
                     && match (
                         PgRef::from_raw(root.cast()),
                         PgRef::from_raw((*ap).ops),
                         x.as_ref(),
-                        PgRef::from_raw(child.cast()),
+                        crate::pg::tagged(child),
                     ) {
                         (Some(rr), Some(ops_r), Some(xr), Some(cr)) => {
                             sift_agg_found_planned(rr, ops_r, (*ap).relid, xr, d as i32, cr)?
@@ -592,7 +595,7 @@ fn try_facts(
         crate::plan::pb::host_ref(Some(planner)),
         crate::plan::pb::host_ref(js.input_rel.cast::<sys::RelOptInfo>()),
     )?;
-    let nrels = bms_num_members(base_set.as_ptr().cast())?;
+    let nrels = client::bitmap(base_set.as_ptr().cast()).count() as usize;
     if nrels < 1 || nrels > 2 + SIFT_STAR_MAX_DIMS || join_placeholder_in_quals(planner, base_set)? {
         return Ok(());
     }
@@ -675,7 +678,7 @@ pub(crate) fn lookup_paths_impl(
             crate::plan::pb::host_ref(Some(root)),
             crate::plan::pb::host_ref(Some(input_rel)),
         )?;
-        let tables = bms_num_members(base.as_ptr().cast())? as usize;
+        let tables = client::bitmap(base.as_ptr().cast()).count() as usize;
         let lateral = usize::from(fd_get(r, FD_PLANNERINFO_HASLATERALRTES) != 0);
         if tables > 1 + SIFT_STAR_MAX_DIMS + lateral {
             let why = format!("{tables} tables, the fact table and up to {SIFT_STAR_MAX_DIMS} it looks up");

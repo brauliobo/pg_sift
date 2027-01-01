@@ -2,14 +2,15 @@ use super::sort::PairSort;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::bridge::support::err_internal;
 use crate::plan::consts::{OID_DATE, OID_INT4, SIFT_AGG_MAX_COLS};
+use crate::plan::host::client;
 use crate::plan::host::join as join_host;
 use crate::plan::join::asof::{
     CSiftAsofBatch, CSiftAsofSpec, CSiftAsofStream, SIFT_ASOF_ACT_DONE, SIFT_ASOF_ACT_ERR_DIM_ORDER,
     SIFT_ASOF_ACT_ERR_FACT_ORDER, SIFT_ASOF_ACT_NEED_RETAIN, sift_rs_asof_probe_step,
 };
+use crate::plan::join::pg::ScanOutput;
 use crate::plan::join::pg::{
-    JoinScanStep, cscan_end_owned, list_first, list_make_ptrs, mcxt_create_small, mcxt_delete, mcxt_reset, opt_cstr,
-    pg_own_box, u64_p,
+    JoinScanStep, cscan_end_owned, mcxt_create_small, mcxt_delete, mcxt_reset, opt_cstr, pg_own_box,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -251,7 +252,7 @@ fn merge_open(st: &mut AggAsofState, estate_r: PgRef<'_, sift_pg_sys::pg::Node>)
         }
         crate::plan::host::pg::table_close(dim, sift_pg_base::pg::LockMode::NO_LOCK)?;
         if let Some(cx) = unsafe { PgRef::from_raw(st.cx.cast()) } {
-            feed.retained = mcxt_create_small(cx, c"sift asof candidate")?;
+            feed.retained = mcxt_create_small(cx, c"sift asof candidate")?.into_raw().cast();
         }
     }
     feed.ncols = inp.ncols as usize;
@@ -398,7 +399,7 @@ pub fn asof_cscan_exec(
     a_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
     b_r: Option<PgRef<'_, sift_pg_sys::pg::Node>>,
     flags: c_int,
-) -> Result<*mut PgNode, SiftError> {
+) -> Result<ScanOutput, SiftError> {
     let (node, a, b) = (
         node_r.as_ptr().cast::<PgNode>(),
         a_r.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<PgNode>()),
@@ -410,16 +411,11 @@ pub fn asof_cscan_exec(
                 let plan =
                     join_host::structs::tail::plan_state(sift_pg_base::pg::borrow::PgRef::from_raw(node.cast()))?.1;
                 let p2 = join_host::structs::tail::scan(sift_pg_base::pg::borrow::PgRef::from_raw(plan.cast()))?;
-                let ints = list_first(p2.3.cast())?.cast::<c_void>();
+                let ints = client::list_node(p2.3.cast(), 0).cast::<c_void>();
                 let ia: Vec<i32> = sift_pg_base::pg::ast::list_iter_int(ints.cast()).collect();
                 let mut hdr = [0i32; 13];
                 hdr.copy_from_slice(&ia[..13]);
-                let fps = crate::plan::host::pg::init_node(
-                    list_first(p2.2.cast())?.cast(),
-                    a,
-                    (i64::from(flags) as u64) as i64,
-                )?;
-                join_host::structs::tail::update_state(node, list_make_ptrs(&[u64_p(fps)])?, 1)?[0];
+                let fps = crate::plan::join::pg::start_child(node_r, PgRef::from_raw(p2.2), a_r, flags)?.as_ptr();
                 let nout = hdr[12].max(0) as usize;
                 let mut dim = vec![false; nout.max(1)];
                 let mut col = vec![0i16; nout.max(1)];
@@ -465,7 +461,7 @@ pub fn asof_cscan_exec(
                 )?;
                 (*raw).own_slot = slot.cast();
                 join_host::structs::tail::update_state(node, raw.cast(), 2)?[0];
-                Ok(ptr::null_mut())
+                Ok(ScanOutput::Done)
             }
             JoinScanStep::Next => {
                 let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
@@ -493,7 +489,7 @@ pub fn asof_cscan_exec(
                                 st.cx =
                                     crate::plan::host::pg::create_context(qcx, c"sift agg run".as_ptr().cast())?.cast();
                                 if let Some(cx) = PgRef::from_raw(st.cx.cast()) {
-                                    st.row_cx = mcxt_create_small(cx, c"sift agg tuple")?;
+                                    st.row_cx = mcxt_create_small(cx, c"sift agg tuple")?.into_raw().cast();
                                 }
                                 join_host::copy_slot(PgRef::from_raw(st.first), PgRef::from_raw(st.cur_slot))?;
                             }
@@ -532,7 +528,7 @@ pub fn asof_cscan_exec(
                         act = st.drv.next_action();
                     } else if (6..=9).contains(&act) {
                         let Some(estate_r) = PgRef::from_raw(estate.cast()) else {
-                            return Ok(ptr::null_mut());
+                            return Ok(ScanOutput::Done);
                         };
                         if act == 6 {
                             merge_close(st)?;
@@ -545,7 +541,7 @@ pub fn asof_cscan_exec(
                                 (PgRef::from_raw(cs[0].cast()), PgRef::from_raw(st.fslot.cast()))
                             {
                                 if merge_row(st, estate_r, sc, fs)? {
-                                    return Ok(cs[0]);
+                                    return Ok(ptr::NonNull::new(cs[0]).into());
                                 }
                             }
                             continue;
@@ -555,28 +551,28 @@ pub fn asof_cscan_exec(
                                 (PgRef::from_raw(cs[0].cast()), PgRef::from_raw(src_slot.cast()))
                             {
                                 if merge_row(st, estate_r, sc, ss)? {
-                                    return Ok(cs[0]);
+                                    return Ok(ptr::NonNull::new(cs[0]).into());
                                 }
                             }
                         }
                         act = st.drv.next_action();
                     } else {
                         merge_close(st)?;
-                        return Ok(ptr::null_mut());
+                        return Ok(ScanOutput::Done);
                     }
                 }
-                Ok(ptr::null_mut())
+                Ok(ScanOutput::Done)
             }
             JoinScanStep::End => cscan_end_owned::<AggAsofState, _>(node_r, |scan_slot, st| {
                 asof_release(st, scan_slot, true)?;
-                Ok(st.own_slot)
+                Ok(ptr::NonNull::new(st.own_slot))
             }),
             JoinScanStep::Rescan => {
                 let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
                 let st = &mut *cs[2].cast::<AggAsofState>();
                 asof_release(st, PgRef::from_raw(cs[0].cast()), false)?;
                 crate::plan::host::inlines::sift_cscan_rescan(PgRef::from_raw(node))?;
-                Ok(ptr::null_mut())
+                Ok(ScanOutput::Done)
             }
             JoinScanStep::Explain => {
                 let cs = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?;
@@ -602,9 +598,9 @@ pub fn asof_cscan_exec(
                         })?;
                     }
                 }
-                Ok(ptr::null_mut())
+                Ok(ScanOutput::Done)
             }
-            _ => Ok(ptr::null_mut()),
+            _ => Ok(ScanOutput::Done),
         }
     }
 }

@@ -27,7 +27,9 @@ use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const BT_GE_STRATEGY: u64 = 4;
 const BT_LE_STRATEGY: u64 = 2;
-use crate::plan::consts::{FORWARD_SCAN_INT as FORWARD_SCAN, SKEY_BYTES};
+use crate::plan::consts::FORWARD_SCAN_INT as FORWARD_SCAN;
+use core::mem::MaybeUninit;
+use sift_pg_sys::pg::ScanKeyData;
 /// C-ABI mirror of `LazySpec` (`src/agg/star/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -127,38 +129,41 @@ fn lazy_spec_eq(a: &SiftRsLazySpecPrefix, b: &SiftRsLazySpecPrefix, check_kcls: 
     let qeq = native_ast::equal(a.qual_nodes as *const _, b.qual_nodes as *const _)? != 0;
     Ok(lazy_spec_equal(&(*a).into(), &(*b).into(), check_kcls, qeq))
 }
-fn collect_chain(mut ps: *mut PgNode, probed: bool) -> Result<(Vec<*mut PgNode>, Vec<LazyChainNode>), SiftError> {
+fn collect_chain(mut ps: NodeOpt<'_>, probed: bool) -> Result<(Vec<PgRef<'_, PgNode>>, Vec<LazyChainNode>), SiftError> {
     let (mut pss, mut nodes) = (Vec::new(), Vec::new());
-    while !ps.is_null() && pss.len() < 32 {
-        let info = star_lazy::planstate_plan_fields(ps)?;
+    while let Some(node) = ps.filter(|_| pss.len() < 32) {
+        let info = star_lazy::planstate_plan_fields(node.as_ptr())?;
         let tag = (info.0 & 0xff) as u8;
         let flags = ((info.0 >> 8) & 0xff) as u8;
-        pss.push(ps);
+        pss.push(node);
         nodes.push(LazyChainNode { tag, flags });
         if tag == 1 || tag == 2 || (!probed && (tag == 3 || tag == 4)) {
             break;
         }
-        ps = if probed && tag == 5 {
-            crate::pg::node_ptr(info.2)
-        } else if info.3 != 0 {
-            crate::pg::node_ptr(info.3)
-        } else {
-            crate::pg::node_ptr(info.1)
+        ps = unsafe {
+            PgRef::from_raw(if probed && tag == 5 {
+                crate::pg::node_ptr(info.2)
+            } else if info.3 != 0 {
+                crate::pg::node_ptr(info.3)
+            } else {
+                crate::pg::node_ptr(info.1)
+            })
         };
     }
     Ok((pss, nodes))
 }
-fn trace_var(mut ps: *mut PgNode, stop: *mut PgNode, mut resno: i16) -> Result<*mut PgNode, SiftError> {
+fn trace_var<'pg>(ps: NodeOpt<'pg>, stop: NodeOpt<'pg>, mut resno: i16) -> Result<NodeOpt<'pg>, SiftError> {
+    let mut ps = ps.as_ptr();
     let (inner_v, outer_v, _) = s1_special_vars()?;
     let (inner16, outer16) = (inner_v & 0xffff, outer_v & 0xffff);
     loop {
         let te = star_lazy::tle_by_resno(ps, resno as u16 as u64)?.cast::<PgNode>();
         if te.is_null() {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let e = pg_fields::strip((pg_fields::target_expr(te.cast_const())).cast_const()).cast::<PgNode>();
         if e.is_null() || pg_fields::tag(e.cast_const()) != TAG_VAR {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let vp = pg_fields::var_info(e.cast_const());
         let vno = (vp & 0xffff) as u32;
@@ -166,16 +171,16 @@ fn trace_var(mut ps: *mut PgNode, stop: *mut PgNode, mut resno: i16) -> Result<*
         let vls = (vp >> 32) & 0xffff;
         let no_null = ((vp >> 48) & 1) != 0;
         if vls != 0 || !no_null {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
-        if ps == stop {
-            return Ok(e.cast());
+        if ps == stop.as_ptr() {
+            return Ok(unsafe { PgRef::from_raw(e) });
         }
         let info = star_lazy::planstate_plan_fields(ps)?;
         if info.3 != 0 {
             let srel = (info.0 >> 16) as u32;
             if vno != srel {
-                return Ok(ptr::null_mut());
+                return Ok(None);
             }
             ps = crate::pg::node_ptr(info.3);
         } else if vno == outer16 && info.1 != 0 {
@@ -183,7 +188,7 @@ fn trace_var(mut ps: *mut PgNode, stop: *mut PgNode, mut resno: i16) -> Result<*
         } else if vno == inner16 && info.2 != 0 {
             ps = crate::pg::node_ptr(info.2);
         } else {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         resno = vatt;
     }
@@ -199,7 +204,7 @@ fn match_ix(
     ic: &mut [i16; STAR_MAX_KEYS],
     eq: &mut [u32; STAR_MAX_KEYS],
     nco: Option<&mut i32>,
-    csk: *mut u8,
+    csk: &mut [MaybeUninit<ScanKeyData>],
 ) -> Result<bool, SiftError> {
     let hdr = star_lazy::index_shape(ix)?;
     let nka = ((hdr.0 as usize as u64) & 0xffff_ffff) as i32;
@@ -254,15 +259,9 @@ fn match_ix(
                 let _ = qual::change_vars(ie.cast(), 1, u64::from(srel))?;
             }
         }
-        let sk_p = if csk.is_null() { 0 } else { csk as usize as u64 + (c as usize * SKEY_BYTES) as u64 };
-        if star_lazy::star_lazy_match_const_col(
-            ix,
-            c as u64,
-            ie.cast(),
-            u64::from(srel),
-            sq,
-            crate::pg::node_ptr(sk_p),
-        )? == 0
+        let sk = &mut csk[c as usize];
+        if star_lazy::star_lazy_match_const_col(ix, c as u64, ie.cast(), u64::from(srel), sq, sk.as_mut_ptr().cast())?
+            == 0
         {
             break;
         }
@@ -343,8 +342,8 @@ fn extract_tb(
     spec.ntb = ntb;
     for i in 0..(ntb as usize) {
         let k = start as usize + i;
-        let tv = trace_var(sp.as_ptr(), scp.as_ptr(), cols[k])?;
-        let v = star_lazy::star_lazy_resolve_ios_var(scp, tv)?.cast::<PgNode>();
+        let tv = trace_var(sp, scp, cols[k])?;
+        let v = star_lazy::star_lazy_resolve_ios_var(scp, tv.as_ptr())?.cast::<PgNode>();
         if v.is_null() {
             return Ok(false);
         }
@@ -372,8 +371,8 @@ fn cols_match(
     let mut atts = [0i16; STAR_MAX_KEYS];
     let cols = unsafe { opt_slice(crate::pg::u64_const::<i16>(cols_ptr), nk.max(0) as usize) };
     for i in 0..(nk as usize) {
-        let tv = trace_var(top.as_ptr(), scp.as_ptr(), cols[i])?;
-        let v = star_lazy::star_lazy_resolve_ios_var(scp, tv)?.cast::<PgNode>();
+        let tv = trace_var(top, scp, cols[i])?;
+        let v = star_lazy::star_lazy_resolve_ios_var(scp, tv.as_ptr())?.cast::<PgNode>();
         if v.is_null() {
             return Ok(false);
         }
@@ -415,7 +414,7 @@ fn pick_ix(
             &mut ic,
             &mut eq,
             Some(&mut spec.nconst),
-            arrs[3].cast(),
+            unsafe { opt_slice_mut(arrs[3].cast(), STAR_MAX_KEYS) },
         )?
     {
         unsafe {
@@ -454,6 +453,7 @@ fn pick_ix(
                 continue;
             }
             let ix = star_leaves::index_open(u64::from(ioid))?.0;
+            let index = unsafe { PgRef::from_raw(ix) };
             let pred0 = star_leaves::index_predicate(ix)?.cast::<PgNode>();
             let mut pok = pred0.is_null() || (scix != 0 && star_leaves::relation_info(ix)? as u32 == scix);
             if !pok && quals.is_some() {
@@ -465,11 +465,11 @@ fn pick_ix(
             }
             let mut cc = [0i16; STAR_MAX_KEYS];
             let mut ceq = [0u32; STAR_MAX_KEYS];
-            let mut csk = [0u8; STAR_MAX_KEYS * SKEY_BYTES];
+            let mut csk = [const { MaybeUninit::<ScanKeyData>::zeroed() }; STAR_MAX_KEYS];
             let mut cnc = 0i32;
             if pok
                 && match_ix(
-                    unsafe { PgRef::from_raw(ix) },
+                    index,
                     nk,
                     &spec.key_attnum,
                     &spec.key_typid,
@@ -479,10 +479,10 @@ fn pick_ix(
                     &mut cc,
                     &mut ceq,
                     Some(&mut cnc),
-                    csk.as_mut_ptr(),
+                    &mut csk,
                 )?
             {
-                let td = if wtb { tb_dir(unsafe { PgRef::from_raw(ix) }, cnc, spec)? } else { 0 };
+                let td = if wtb { tb_dir(index, cnc, spec)? } else { 0 };
                 let (keep, stop, clr, dir) = lazy_pick_fallback_decision(have, wtb, td);
                 if keep {
                     star_lazy::set_lazy_index(
@@ -491,7 +491,7 @@ fn pick_ix(
                         cc.as_ptr() as *mut PgNode,
                         ceq.as_ptr() as *mut PgNode,
                         cnc as u64,
-                        csk.as_ptr() as *mut PgNode,
+                        csk.as_mut_ptr().cast(),
                         i64::from(dir),
                     )?;
                     have = true;

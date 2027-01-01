@@ -5,9 +5,8 @@ use crate::plan::abi::join::{
 use crate::plan::host::client;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
-    bms_copy, bms_del, bms_from_u32s, bms_is_member, bms_is_subset, bms_members, bms_num_members, bms_overlap,
-    bms_singleton, bms_union, list_append, list_concat_copy, list_first, list_len, list_nth, p_u64, pg_copy_object,
-    pg_cost_gucs, pg_equal, pg_node_tag, pg_plain_var, pg_pull_varnos, pg_var_info, u64_p,
+    bms_copy, bms_del, bms_from_u32s, bms_is_subset, bms_members, bms_overlap, bms_singleton, bms_union, list_append,
+    list_concat_copy, p_u64, pg_cost_gucs, pg_var_info, u64_p,
 };
 use crate::plan::join::push;
 use crate::plan::join::search::exports::{Dimension, join_dim_rel_ok};
@@ -127,8 +126,8 @@ pub fn join_make_dims(
     }
     for st in &res.left_func_steps {
         let dim_ids = st.pre_rels.as_slice();
-        let dim = bms_from_u32s(dim_ids)?.cast::<PgNode>();
-        let sj = list_nth(sj_list.cast(), st.sj_idx as usize)?.cast::<PgNode>();
+        let dim = bms_from_u32s(dim_ids)?.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr).cast::<PgNode>();
+        let sj = client::list_node(sj_list.cast(), st.sj_idx as usize as i64).cast::<PgNode>();
         let s0 = join_host::structs::tail::special_join(planner_node(&sj))?;
         let outer = if dim_ids.len() == 1 {
             root_r.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(dim_ids[0])).as_ptr().cast::<PgNode>()
@@ -138,7 +137,7 @@ pub fn join_make_dims(
         if outer.is_null() {
             return Ok(false);
         }
-        let mr = bms_members(crate::pg::node_ptr(s0[3]))?;
+        let mr = bms_members(client::bitmap(crate::pg::node_ptr(s0[3]).cast()));
         let inner = root_r.cast::<sys::PlannerInfo>().and_then(|planner| planner.rel(mr[0])).as_ptr().cast::<PgNode>();
         let inner_relids = join_host::structs::relation(planner_node(&inner))?[1];
         let jids =
@@ -150,14 +149,14 @@ pub fn join_make_dims(
     }
     sh.nd = res.dims.len() as i32;
     sh.elem_left = res.elem_left;
-    sh.elem_nest = bms_from_relset(&res.elem_nest)?.cast();
+    sh.elem_nest = bms_from_relset(&res.elem_nest)?.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr).cast();
     for (i, d) in res.dims.iter().enumerate() {
         let mut jd: CSiftAggJoinDim = FromZeros::new_zeroed();
-        jd.rels = bms_from_relset(&d.rels)?;
+        jd.rels = bms_from_relset(&d.rels)?.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr);
         jd.mode = d.mode;
         jd.closing = d.closing;
         jd.ojrelid = d.ojrelid;
-        jd.under = bms_from_relset(&d.under)?.cast();
+        jd.under = bms_from_relset(&d.under)?.map_or(core::ptr::null_mut(), core::ptr::NonNull::as_ptr).cast();
         sh.dim[i] = jd;
     }
     Ok(true)
@@ -170,8 +169,8 @@ pub fn join_one_dim(root: PgRef<'_, sys::Node>, rels: u64, sh: &mut CSiftAggJoin
     let frelid = (join_host::structs::relation(planner_node(&sh.fact.cast()))?[0] >> 32) as u32;
     for sj in client::list_ptrs(sj_list.cast()) {
         let s0 = join_host::structs::tail::special_join(planner_node(&sj))?;
-        if bms_is_member(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(s0[2]), frelid)?
-            || bms_is_member(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(s0[3]), frelid)?
+        if client::bitmap(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(s0[2])).member(frelid as i32)
+            || client::bitmap(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(s0[3])).member(frelid as i32)
         {
             return Ok(false);
         }
@@ -198,21 +197,24 @@ fn fill_probe_atts(
     let mut rels_opt = rels;
     for d in 0..nd {
         let jd = &sh.dim[d];
-        let p =
-            if jd.nkeys == 1 && jd.kexpr[0].is_null() { pg_plain_var(jd.probe[0].cast())? } else { ptr::null_mut() };
+        let p = if jd.nkeys == 1 && jd.kexpr[0].is_null() {
+            crate::plan::bridge::ast_helpers::plain_var_impl(jd.probe[0].cast_mut().cast())
+        } else {
+            ptr::null_mut()
+        };
         modes[d] = jd.mode;
         nkeys[d] = jd.nkeys;
         fl[d] = u8::from(!jd.kexpr[0].is_null()) | (u8::from(!jd.rel.is_null()) << 1);
         if jd.nkeys == 1 && !jd.key[0].is_null() {
-            let (vno, vatt, _, _, _, _, _) = pg_var_info(jd.key[0].cast())?;
+            let (vno, vatt, _, _, _, _, _) = pg_var_info(crate::pg::planner_node(&jd.key[0].cast_mut().cast()))?;
             kv[d] = vno;
             ka[d] = vatt;
         }
         if !p.is_null() {
-            let (vno, vatt, _, _, _, _, _) = pg_var_info(p)?;
+            let (vno, vatt, _, _, _, _, _) = pg_var_info(crate::pg::planner_node(&p))?;
             pv[d] = vno;
             pa[d] = vatt;
-            pr[d] = crate::plan::join::plan::join_role(sh, p)?;
+            pr[d] = crate::plan::join::plan::join_role(sh, vno)?;
         }
         if let Some(ref mut r_out) = rels_opt {
             r_out[d] = jd.rel as usize;
@@ -283,18 +285,18 @@ pub fn join_elem_nest_ok(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
         let mut keyed = false;
         for k in 0..jd.nkeys.max(0) as usize {
             let mut pr = jd.probe[k].cast_mut();
-            if pg_node_tag(pr.cast())? == 16 {
+            if (join_host::jpg_node_tag(pr.cast())? as u32) == 16 {
                 let cx = join_host::structs::case_expr(planner_node(&pr.cast()))?;
-                if list_len(crate::pg::u64_ptr::<sift_abi::PgList>(cx[0]))? == 1
+                if (client::list_length(crate::pg::u64_ptr::<sift_abi::PgList>(cx[0])) as usize) == 1
                     && cx[1] == 0
-                    && pg_node_tag(crate::pg::node_ptr(cx[2]))? == 2
+                    && (join_host::jpg_node_tag(crate::pg::node_ptr(cx[2]))? as u32) == 2
                     && (join_host::structs::constant(planner_node(&crate::pg::node_ptr(cx[2])))?[0] >> 32) != 0
                 {
                     pr = crate::pg::node_ptr(
                         join_host::structs::case_when(
                             unsafe {
                                 sift_pg_base::pg::borrow::PgRef::from_raw(
-                                    list_first(crate::pg::u64_ptr::<sift_abi::PgList>(cx[0]))?.cast(),
+                                    client::list_node(crate::pg::u64_ptr::<sift_abi::PgList>(cx[0]), 0).cast(),
                                 )
                             },
                             None,
@@ -304,11 +306,11 @@ pub fn join_elem_nest_ok(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
                 }
             }
             keyed |= !jd.null_safe[k]
-                && !crate::ile::safety::node_nonstrict_impl(crate::pg::planner_node(&pr.cast()))?
-                && bms_is_member(
-                    crate::pg::u64_ptr::<sift_abi::PgBitmapset>(pg_pull_varnos(ptr::null_mut(), pr.cast())?),
-                    erelid,
-                )?;
+                && !crate::ile::safety::node_nonstrict_impl(pr.cast())?
+                && client::bitmap(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(
+                    join_host::variables(ptr::null_mut(), pr.cast(), 0)?[0],
+                ))
+                .member(erelid as i32);
         }
         if !keyed || !jd.on.is_null() {
             return Ok(false);
@@ -450,8 +452,8 @@ pub fn join_chain_dims(
                 kx |= !d.kexpr[k].is_null();
             }
             let mut unp = false;
-            if d.nkeys == 0 && bms_num_members(d.rels)? == 1 {
-                let id = bms_members((d.rels).cast())?[0];
+            if d.nkeys == 0 && (client::bitmap(d.rels).count() as usize) == 1 {
+                let id = bms_members(client::bitmap((d.rels).cast()))[0];
                 let r = root_r.rel(id).as_ptr().cast::<PgNode>();
                 unp = join_host::join_clause(root, r, sh.fact.cast())? != 0
                     || (!sh.elem.is_null() && join_host::join_clause(root, r, sh.elem.cast())? != 0);
@@ -484,15 +486,16 @@ pub fn join_chain_dims(
                     if !ok {
                         break;
                     }
-                    let v = pg_plain_var(de.probe[i].cast())?;
-                    let in_d = !v.is_null() && bms_is_member(dd.rels, pg_var_info(v)?.0)?;
+                    let v = crate::plan::bridge::ast_helpers::plain_var_impl(de.probe[i].cast_mut().cast());
+                    let in_d = !v.is_null()
+                        && client::bitmap(dd.rels).member(pg_var_info(crate::pg::planner_node(&v))?.0 as i32);
                     reached &= in_d;
                     let mut found = in_d;
                     for k in 0..dd.nkeys.max(0) as usize {
                         if found {
                             break;
                         }
-                        found = pg_equal(de.probe[i].cast(), dd.probe[k].cast())?;
+                        found = join_host::equal(de.probe[i].cast_mut().cast(), dd.probe[k].cast_mut().cast())? != 0;
                     }
                     ok &= found;
                 }
@@ -588,17 +591,18 @@ pub fn join_elem_keys_late(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinSh
             }
             for ri in client::list_ptrs(lst.cast()) {
                 let cl = crate::pg::node_ptr(join_host::structs::restriction(planner_node(&ri), 0)?[0]);
-                let vn = pg_pull_varnos(root, cl)?;
+                let vn = join_host::variables(root, cl, 0)?[0];
                 non_elem |= bms_overlap(vn, u64_p(drels))? && !bms_overlap(vn, elem)?;
             }
         }
         let nkeys = sh.dim[i].nkeys.max(0) as usize;
         let mut ek = 0u32;
         for k in 0..nkeys {
-            if bms_is_member(
-                crate::pg::u64_ptr::<sift_abi::PgBitmapset>(pg_pull_varnos(root, sh.dim[i].probe[k] as *mut PgNode)?),
-                erelid,
-            )? {
+            if client::bitmap(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(
+                join_host::variables(root, sh.dim[i].probe[k] as *mut PgNode, 0)?[0],
+            ))
+            .member(erelid as i32)
+            {
                 ek |= 1u32 << k;
             }
         }
@@ -610,13 +614,13 @@ pub fn join_elem_keys_late(root_r: PgRef<'_, sys::Node>, sh: &mut CSiftAggJoinSh
         let mut n = 0usize;
         for k in 0..nkeys {
             if (demote & (1u32 << k)) != 0 {
-                let pr = crate::pg::node_ptr(pg_copy_object(sh.dim[i].probe[k] as *mut PgNode)?);
+                let pr = crate::plan::host::pg::ast_copy(sh.dim[i].probe[k] as *mut PgNode)?;
                 let rhs_src = if !sh.dim[i].kexpr[k].is_null() {
                     sh.dim[i].kexpr[k].cast_mut()
                 } else {
                     sh.dim[i].key[k].cast_mut()
                 };
-                let rhs = crate::pg::node_ptr(pg_copy_object(rhs_src.cast())?);
+                let rhs = crate::plan::host::pg::ast_copy(rhs_src.cast())?;
                 let tag_mode = if sh.dim[i].null_safe[k] { 2u64 } else { 0u64 };
                 let mut e = join_host::complex::make_op(
                     u64::from(sh.dim[i].kopno[k]),
@@ -699,13 +703,14 @@ fn rows_dim_ok(root: PgRef<'_, sys::Node>, sh: &CSiftAggJoinShape, d: &CSiftAggJ
     if !d.on.is_null() || d.lateral {
         return Ok(false);
     }
-    let mut of_fact = d.nkeys > 0 && bms_num_members(d.rels)? == 1;
+    let mut of_fact = d.nkeys > 0 && (client::bitmap(d.rels).count() as usize) == 1;
     for k in 0..d.nkeys.max(0) as usize {
-        let probe = pg_plain_var(d.probe[k].cast())?;
-        of_fact &=
-            d.kexpr[k].is_null() && !probe.is_null() && crate::plan::join::plan::join_role(sh, probe)? == ROLE_FACT;
+        let probe = crate::plan::bridge::ast_helpers::plain_var_impl(d.probe[k].cast_mut().cast());
+        of_fact &= d.kexpr[k].is_null()
+            && !probe.is_null()
+            && crate::plan::join::plan::join_role(sh, pg_var_info(crate::pg::planner_node(&probe))?.0)? == ROLE_FACT;
     }
-    let unique = || crate::plan::join::plan::unique_on_keys(root.as_ptr().cast(), d);
+    let unique = || crate::plan::join::plan::unique_on_keys(root, d);
     Ok(of_fact || (d.key_relid != 0 && unique()?))
 }
 pub fn join_rows_shape_ok(root: PgRef<'_, sys::Node>, sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
@@ -727,8 +732,8 @@ fn star_only_marks(mode: u32) -> bool {
     matches!(mode, SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI)
 }
 fn relset_from_bms(bms: u64) -> Result<RelSet, SiftError> {
-    Ok(RelSet::from_slice(&bms_members(crate::pg::node_ptr(bms))?))
+    Ok(RelSet::from_slice(&bms_members(client::bitmap(crate::pg::node_ptr(bms).cast()))))
 }
-fn bms_from_relset(set: &RelSet) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
+fn bms_from_relset(set: &RelSet) -> Result<Option<core::ptr::NonNull<sift_abi::PgBitmapset>>, SiftError> {
     bms_from_u32s(set.as_slice())
 }

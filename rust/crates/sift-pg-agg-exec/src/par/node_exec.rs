@@ -115,9 +115,10 @@ pub unsafe fn sift_agg_par_node_reinitialize(
             pn.alone = false;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pn.mcx);
             let res = (|| -> Result<(bool, usize), SiftError> {
-                let reuse = !pn.star.is_null() && pn.lookup_valid && sift_agg_star_reusable(pn.star);
-                let lkb = if reuse {
-                    c_try(|| sift_agg_star_map(pn.star.cast(), h.lookup()))?;
+                let reuse = sift_pg_base::pg::borrow::PgRef::from_raw(pn.star.cast())
+                    .filter(|&star| pn.lookup_valid && sift_agg_star_reusable(star));
+                let lkb = if let Some(star) = reuse {
+                    c_try(|| sift_agg_star_map(star, crate::guard::opt_slice(h.lookup().cast(), h.lookup_bytes)))?;
                     lookup_keys(pn)?;
                     h.lookup_bytes
                 } else {
@@ -125,7 +126,7 @@ pub unsafe fn sift_agg_par_node_reinitialize(
                     if !pn.star.is_null() { lookup_read(pn)? } else { 0 }
                 };
                 let _ = list_units(pn)?;
-                Ok((reuse, lkb))
+                Ok((reuse.is_some(), lkb))
             })();
             drop(_old_mcxt);
             let (reuse, lkb) = res?;
@@ -159,8 +160,8 @@ pub unsafe fn sift_agg_par_node_worker(pn: &mut CSiftAggParNode, chunk: *mut u8)
                 attach_worker(coord, seg.cast())?;
             }
             pn.hdr = h_ptr;
-            if !pn.star.is_null() && !alone {
-                c_try(|| sift_agg_star_map(pn.star.cast(), h.lookup()))?;
+            if !alone && let Some(star) = sift_pg_base::pg::borrow::PgRef::from_raw(pn.star.cast()) {
+                c_try(|| sift_agg_star_map(star, crate::guard::opt_slice(h.lookup().cast(), h.lookup_bytes)))?;
                 lookup_keys(pn)?;
             }
             Ok(())
@@ -331,8 +332,8 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
 }
 unsafe fn par_node_end_inner(pn: &mut CSiftAggParNode) -> Result<(), SiftError> {
     unsafe {
-        if !pn.star.is_null() {
-            c_try(|| sift_agg_star_close(pn.star))?;
+        if let Some(star) = sift_pg_base::pg::borrow::PgRef::from_raw(pn.star.cast()) {
+            c_try(|| sift_agg_star_close(star))?;
         }
         if pn.run.is_null() {
             return Ok(());

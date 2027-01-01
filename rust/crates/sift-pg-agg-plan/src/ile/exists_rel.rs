@@ -115,7 +115,7 @@ fn clause_has_later_dim(
     let vars = planner::vars(clause)?;
     let mut roles = Vec::with_capacity(vars.len());
     for var in vars.of::<pg::Var>() {
-        roles.push(if var.varno() as u32 == relid { at } else { join_role(sh, raw(Some(var.node())))? });
+        roles.push(if var.varno() as u32 == relid { at } else { join_role(sh, var.varno() as u32)? });
     }
     Ok(exists_rel_has_later_dim(&roles, at))
 }
@@ -173,15 +173,15 @@ fn add_rel_equi_keys<'a>(
             let key = key.ok_or_else(|| SiftError::invariant("missing equality key"))?;
             let eff_op = if key.left { opno } else { native_ast::commutator(opno)? as u32 };
             let probe = raw(Some(key.probe));
-            let role = expr_role_impl(sh, probe, false)?;
+            let role = expr_role_impl(sh, Some(key.probe), false)?;
             let plain = key.probe.tag() == pg::NodeTag::T_Var;
             let usable = plain || pgexpr_plan_ok(raw_root(root), probe.cast())?;
             if exists_rel_probe_ok(eff_op, role, at, plain, usable)
                 && add_key_expr_mode(
                     &mut sh.dim[dim],
-                    probe,
-                    raw(Some(key.column.node())),
-                    raw(key.expression),
+                    Some(key.probe),
+                    Some(key.column),
+                    key.expression,
                     eff_op,
                     coll,
                     false,

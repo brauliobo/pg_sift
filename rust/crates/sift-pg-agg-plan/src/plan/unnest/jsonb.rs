@@ -25,6 +25,7 @@ pub use crate::plan::unnest::jsonb_seed::{
 use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID, VARCHAROID};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::pg_try_call;
 
 use sift_host::SiftError;
@@ -45,8 +46,8 @@ fn unwrap_unnulled_phv(mut expr: Option<PgRef<'_, Node>>) -> Result<Option<PgRef
 fn set_field(expr: PgRef<'_, Node>, out: &mut CSiftAggElemRte) -> Result<(), SiftError> {
     if expr.tag() == pg::NodeTag::T_SubscriptingRef {
         if let Some((base, key)) = json_member(crate::pg::opt_abi(Some(expr)), false)? {
-            out.base = base.cast();
-            out.key = key.cast()
+            out.base = base.as_ptr().cast();
+            out.key = key.as_ptr().cast()
         }
         return Ok(());
     }

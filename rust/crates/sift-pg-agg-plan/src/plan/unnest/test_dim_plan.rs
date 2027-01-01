@@ -279,8 +279,7 @@ unsafe fn run_res_mutator(mut n: *mut PgNode, c: &mut TestResCtx<'_>) -> Result<
         }
         if ni.tag == TAG_NULLTEST && ni.i32s[1] == 0 {
             let plan = &*c.p.cast::<CAggPlan>();
-            let present = doc_present_var(plan, ni.ptrs[0].cast_const().cast())?;
-            let pres: *mut PgNode = present.map_or(ptr::null_mut(), |(var, _)| var);
+            let pres = doc_present_var(plan, PgRef::from_raw(ni.ptrs[0].cast()))?.as_ptr();
             if !pres.is_null() {
                 let nt = pg_copy(n.cast())?;
                 set_null_test_arg(sift_pg_base::pg::planner::live(nt)?, pres);

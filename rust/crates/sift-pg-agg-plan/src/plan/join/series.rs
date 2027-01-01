@@ -1,4 +1,4 @@
-use crate::plan::common::{c_slice, c_slice_mut};
+use crate::plan::common::c_slice;
 use core::ptr;
 use sift_abi::agg::SVEC_I32;
 use sift_abi::pg::INT4OID;
@@ -25,25 +25,17 @@ fn value_at(vec: &CSiftVec, r: u32) -> Option<i64> {
     }
 }
 pub unsafe fn sift_series_expand(
-    input: *const CSiftSeriesIn,
-    cur: *mut CSiftSeriesCursor,
-    row: *mut u32,
-    val: *mut i64,
-    valid: *mut u64,
-    cap: u32,
+    inp: &CSiftSeriesIn,
+    c: &mut CSiftSeriesCursor,
+    row_s: &mut [u32],
+    val_s: &mut [i64],
+    valid_s: &mut [u64],
 ) -> u32 {
     unsafe {
-        let (inp, c) = (&*input, &mut *cur);
         let (lo, hi) = (&*inp.lo, &*inp.hi);
         let n = u32::from(inp.n);
         let awords = n.div_ceil(64) as usize;
-        let vwords = cap.div_ceil(64) as usize;
-        let (active_s, row_s, val_s, valid_s) = (
-            c_slice(inp.active, awords),
-            c_slice_mut(row, cap as usize),
-            c_slice_mut(val, cap as usize),
-            c_slice_mut(valid, vwords),
-        );
+        let active_s = c_slice(inp.active, awords);
         series_expand(
             n,
             inp.step,

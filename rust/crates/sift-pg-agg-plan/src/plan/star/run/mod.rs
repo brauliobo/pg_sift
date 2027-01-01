@@ -1,5 +1,6 @@
 #[cfg(feature = "host-pg")]
 pub mod exec;
+use crate::pg::NodeOpt;
 use crate::plan::abi::star::{
     CSiftStarRow, SAGG_J_ANTI_EQUI, SAGG_J_INNER_EQUI, SAGG_J_RANGE_SEMI, SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI,
     star_filters, star_keeps_fact, star_period,
@@ -10,6 +11,7 @@ use crate::plan::consts::{
     MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE, SAGG_EMPTY_ALL, SAGG_J_FULL_EQUI, SAGG_J_RANGE_RIGHT, SAGG_J_RIGHT_ANTI,
     SAGG_J_RIGHT_EQUI, SSO_DONE_WORD as SSO_DONE, SSO_EMPTY, SSO_SCAN_WORD as SSO_SCAN,
 };
+use crate::plan::join::lookup_found::CSiftAggFound;
 use crate::plan::s1::ast;
 use crate::plan::s1::exec::star_leaves;
 use crate::plan::star::exec::{sift_star_dim_init, sift_star_min_hash_bytes, sift_star_table_est};
@@ -24,7 +26,7 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_planner::star_run_plan::{
     StarDimRunInfo, StarPassDim, star_budget, star_dim_budget, star_dim_none_empty, star_filters_fact, star_guards_ok,
     star_in_keys_budget, star_joins_none, star_next_pass, star_order_build_dims, star_pass_mode,
@@ -48,7 +50,7 @@ pub struct CSiftAggStarRun {
     pub read: [bool; SIFT_STAR_MAX_DIMS],
     pub fact: CSiftAggFoundFact,
     fact_src: *const c_void,
-    found: [*mut c_void; SIFT_STAR_MAX_DIMS],
+    pub(super) found: [*mut c_void; SIFT_STAR_MAX_DIMS],
     pub fstats: CSiftAggFoundStats,
     keyed_read: *mut c_void,
     dc: [*mut c_void; SIFT_STAR_MAX_DIMS],
@@ -87,14 +89,19 @@ impl CSiftAggStarRun {
     /// All pointers must be valid for the lifetime of this star run.
     pub(crate) unsafe fn init_ptrs(
         &mut self,
-        x: *const CSiftAggExt,
-        css: *mut sift_abi::PgCustomScanState,
-        first: *mut sift_abi::PgNode,
-        qcx: *mut sift_abi::HostMemCtx,
-        cx: *mut sift_abi::HostMemCtx,
-        rowcx: *mut sift_abi::HostMemCtx,
+        x: &CSiftAggExt,
+        css: Option<PgRef<'_, sift_abi::PgCustomScanState>>,
+        first: NodeOpt<'_>,
+        qcx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
+        cx: &sift_abi::HostMemCtx,
+        rowcx: &sift_abi::HostMemCtx,
     ) {
-        (self.x, self.css, self.first, self.qcx, self.cx, self.rowcx) = (x, css, first.cast(), qcx, cx, rowcx);
+        self.x = x;
+        self.css = css.as_ptr();
+        self.first = first.as_ptr().cast();
+        self.qcx = qcx.as_ptr();
+        self.cx = cx.as_ptr();
+        self.rowcx = rowcx.as_ptr();
     }
     #[inline]
     pub(crate) fn ext(&self) -> &CSiftAggExt {
@@ -102,16 +109,8 @@ impl CSiftAggStarRun {
         unsafe { &*self.x }
     }
     #[inline]
-    pub(crate) fn ext_ptr(&self) -> *const CSiftAggExt {
-        self.x
-    }
-    #[inline]
-    pub(crate) fn as_node_ptr(&self) -> *mut sift_abi::PgNode {
-        ptr::from_ref(self).cast_mut().cast()
-    }
-    #[inline]
-    pub(crate) fn found_ptr(&self) -> *const *mut sift_abi::PgNode {
-        self.found.as_ptr().cast()
+    pub(crate) fn as_node(&self) -> NodeOpt<'_> {
+        unsafe { PgRef::from_raw(ptr::from_ref(self).cast()) }
     }
     #[inline]
     pub(crate) fn leaves_ref(&self, d: usize) -> Option<&RustDimLeaves> {
@@ -122,25 +121,25 @@ impl CSiftAggStarRun {
         unsafe { self.leaves[d].as_mut() }
     }
     #[inline]
-    pub(crate) unsafe fn init_dim(&mut self, d: usize, ps: *mut c_void, leaves: *mut RustDimLeaves) {
-        self.ps[d] = ps;
-        self.leaves[d] = leaves;
+    pub(crate) unsafe fn init_dim(&mut self, d: usize, ps: NodeOpt<'_>, leaves: Option<ptr::NonNull<RustDimLeaves>>) {
+        self.ps[d] = ps.as_ptr().cast();
+        self.leaves[d] = leaves.map_or(ptr::null_mut(), ptr::NonNull::as_ptr);
     }
     #[inline]
-    pub(crate) fn ps(&self, d: usize) -> *mut sift_abi::PgNode {
-        self.ps[d].cast()
+    pub(crate) fn ps(&self, d: usize) -> NodeOpt<'_> {
+        unsafe { PgRef::from_raw(self.ps[d].cast()) }
     }
     #[inline]
-    pub(crate) unsafe fn set_ps(&mut self, d: usize, p: *mut sift_abi::PgNode) {
-        self.ps[d] = p.cast();
+    pub(crate) unsafe fn set_ps(&mut self, d: usize, p: NodeOpt<'_>) {
+        self.ps[d] = p.as_ptr().cast();
     }
     #[inline]
-    pub(crate) fn found(&self, d: usize) -> *mut sift_abi::PgNode {
-        self.found[d].cast()
+    pub(crate) fn found(&self, d: usize) -> Option<&CSiftAggFound> {
+        unsafe { self.found[d].cast::<CSiftAggFound>().as_ref() }
     }
     #[inline]
-    pub(crate) unsafe fn set_found(&mut self, d: usize, p: *mut sift_abi::PgNode) {
-        self.found[d] = p.cast();
+    pub(crate) unsafe fn set_found(&mut self, d: usize, p: Option<ptr::NonNull<CSiftAggFound>>) {
+        self.found[d] = p.map_or(ptr::null_mut(), |v| v.as_ptr().cast());
     }
     #[inline]
     pub(crate) fn clear_found(&mut self, d: usize) {
@@ -151,12 +150,12 @@ impl CSiftAggStarRun {
         self.dc[d] = ptr::null_mut();
     }
     #[inline]
-    pub(crate) unsafe fn set_fact_src<T>(&mut self, p: *const T) {
-        self.fact_src = p.cast();
+    pub(crate) unsafe fn set_fact_src(&mut self, p: NodeOpt<'_>) {
+        self.fact_src = p.as_ptr().cast();
     }
     #[inline]
-    pub(crate) unsafe fn set_exec_budget(&mut self, p: *mut sift_abi::PgNode) {
-        self.exec_budget = p.cast();
+    pub(crate) unsafe fn set_exec_budget(&mut self, p: NodeOpt<'_>) {
+        self.exec_budget = p.as_ptr().cast();
     }
     star_ptr_get!(
         css: css -> *mut sift_abi::PgCustomScanState,

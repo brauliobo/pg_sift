@@ -188,7 +188,7 @@ pub fn query_flags(a: u64) -> Result<[u64; 4], SiftError> {
 fn query_fields<T>(a: u64, fields: [fn(Option<PgRef<'_, sys::Query>>) -> *mut T; 4]) -> [u64; 4] {
     let p = u2p(a);
     let query = planner_node(&p);
-    fields.map(|field| crate::plan::join::pg::u64_pm(field(query)))
+    fields.map(|field| crate::plan::join::pg::u64_p(field(query)))
 }
 pub fn query_clauses(a: u64) -> Result<[u64; 4], SiftError> {
     Ok(query_fields(
@@ -312,7 +312,7 @@ pub fn planner(a: Option<PgRef<'_, sys::PlannerInfo>>) -> Result<[u64; 4], SiftE
     Ok([pr, par, sz, u64::from(hl != 0) | (u64::from(hpc != 0) << 1) | (u64::from(qsl > 0) << 2)])
 }
 pub fn planner_relids(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
-    Ok(planner_relids_ptrs(crate::pg::tagged(a).and_then(PgRef::cast)).map(crate::plan::join::pg::u64_pm))
+    Ok(planner_relids_ptrs(crate::pg::tagged(a).and_then(PgRef::cast)).map(|p| crate::plan::join::pg::u64_p(p)))
 }
 #[inline]
 pub(crate) fn planner_relids_ptrs(a: Option<PgRef<'_, sys::PlannerInfo>>) -> [*mut PgNode; 4] {
@@ -344,7 +344,7 @@ pub fn planner_keys(a: NodeOpt<'_>) -> Result<[u64; 4], SiftError> {
     Ok(fd_batch(p, PLANNER_KEYS_FIELDS))
 }
 pub fn planner_params(a: Option<PgRef<'_, sys::PlannerInfo>>) -> Result<[u64; 4], SiftError> {
-    Ok(planner_params_ptrs(a).map(crate::plan::join::pg::u64_pm))
+    Ok(planner_params_ptrs(a).map(|p| crate::plan::join::pg::u64_p(p)))
 }
 #[inline]
 pub(crate) fn planner_params_ptrs(a: Option<PgRef<'_, sys::PlannerInfo>>) -> [*mut PgNode; 4] {
@@ -396,7 +396,7 @@ pub fn relation_size(a: Option<PgRef<'_, sys::RelOptInfo>>) -> Result<[u64; 4], 
     ])
 }
 pub fn relation_paths(a: Option<PgRef<'_, sys::RelOptInfo>>) -> Result<[u64; 4], SiftError> {
-    Ok(relation_paths_ptrs(a).map(crate::plan::join::pg::u64_pm))
+    Ok(relation_paths_ptrs(a).map(|p| crate::plan::join::pg::u64_p(p)))
 }
 #[inline]
 pub(crate) fn relation_paths_ptrs(a: Option<PgRef<'_, sys::RelOptInfo>>) -> [*mut PgNode; 4] {
@@ -411,7 +411,7 @@ pub(crate) fn relation_paths_ptrs(a: Option<PgRef<'_, sys::RelOptInfo>>) -> [*mu
     })
 }
 pub fn relation_subquery(a: Option<PgRef<'_, sys::RelOptInfo>>) -> Result<[u64; 4], SiftError> {
-    Ok(relation_subquery_ptrs(a).map(crate::plan::join::pg::u64_pm))
+    Ok(relation_subquery_ptrs(a).map(|p| crate::plan::join::pg::u64_p(p)))
 }
 #[inline]
 pub(crate) fn relation_subquery_ptrs(a: Option<PgRef<'_, sys::RelOptInfo>>) -> [*mut PgNode; 4] {

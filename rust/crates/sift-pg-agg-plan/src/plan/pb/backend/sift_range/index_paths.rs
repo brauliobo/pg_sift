@@ -326,8 +326,8 @@ pub fn read_columns(
     } else {
         m
     };
-    let bq = crate::plan::qual::batch::bq_pg_clauses(crate::pg::opt_abi(index), quals.as_ptr().cast())?;
-    Ok(ReadColumnsResult { filter: f.cast(), measure: m.cast(), combined: m2.cast(), clauses: bq.cast() })
+    let bq = crate::plan::qual::batch::bq_pg_clauses(crate::pg::opt_abi(index), unsafe { PgListRef::from_raw(quals.as_ptr().cast()) })?;
+    Ok(ReadColumnsResult { filter: f.cast(), measure: m.cast(), combined: m2.cast(), clauses: bq.as_ptr().cast() })
 }
 pub fn compatible_types(left: Expr<'_>, right: Expr<'_>) -> Result<u64, SiftError> {
     let t0 = pg::expression_info(left.as_ptr().cast())?;
@@ -355,6 +355,5 @@ pub fn base_clauses<'a>(
     index: PlanIndexOpt<'a>,
     quals: PgListRef<'a, sys::Node>,
 ) -> Result<PgListRef<'a, sys::Node>, SiftError> {
-    let list = crate::plan::qual::batch::bq_pg_clauses(crate::pg::opt_abi(index), quals.as_ptr().cast())?;
-    Ok(unsafe { PgListRef::from_raw(list.cast()) })
+    crate::plan::qual::batch::bq_pg_clauses(crate::pg::opt_abi(index), quals)
 }

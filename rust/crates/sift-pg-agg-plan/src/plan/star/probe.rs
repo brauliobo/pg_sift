@@ -206,18 +206,10 @@ impl Default for ProbeCell {
 }
 
 #[inline]
-unsafe fn free_if_nonnull(p: *mut sift_abi::PgNode) {
-    if !p.is_null() {
-        // SAFETY: `p` was allocated by `sift_distinct_numeric_wire`.
-        unsafe { host_free_ptr(p) };
-    }
-}
-
-#[inline]
 pub unsafe fn free_cells(cells: &mut [ProbeCell], n: usize) {
     for c in cells.iter_mut().take(n) {
         // SAFETY: frees wire if non-null.
-        unsafe { free_if_nonnull(c.wire) };
+        unsafe { host_free_ptr(c.wire) };
         c.wire = ptr::null_mut();
     }
 }

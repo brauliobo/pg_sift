@@ -143,8 +143,8 @@ pub unsafe fn sift_r3_tf_run_raw(
             );
             let saved = crate::pg::externs::CurrentMemoryContext;
             crate::pg::externs::CurrentMemoryContext = cx.cast();
-            if !ist.star.is_null() {
-                crate::host::sift_agg_star_open_raw(ist.star.cast());
+            if let Some(star) = sift_pg_base::pg::borrow::PgRef::from_raw(ist.star.cast()) {
+                crate::host::sift_agg_star_open_raw(star);
             }
             loop {
                 unnest_run(
@@ -160,7 +160,9 @@ pub unsafe fn sift_r3_tf_run_raw(
                     ist.star.cast(),
                 );
                 crate::pg::externs::MemoryContextReset(cx.cast());
-                if ist.star.is_null() || !crate::host::sift_agg_star_next_raw(ist.star.cast()) {
+                if !sift_pg_base::pg::borrow::PgRef::from_raw(ist.star.cast())
+                    .is_some_and(crate::host::sift_agg_star_next_raw)
+                {
                     break;
                 }
             }

@@ -215,7 +215,7 @@ unsafe fn cand_of(
     if !aggplan_for_pres.is_null() && c.sp.is_null() {
         // SAFETY: `aggplan_for_pres` is the live plan being compiled.
         let rel = plan_rel_impl(unsafe { &*aggplan_for_pres.cast::<CAggPlan>() })?;
-        if json_presence((&raw const rel).cast(), c.node.cast())? != 0 {
+        if json_presence(Some(&rel), unsafe { PgRef::from_raw(c.node.cast()) })? != 0 {
             return Ok(None);
         }
     }
@@ -490,7 +490,12 @@ pub unsafe fn collect_cands(
             let c = if ri.i32s[0] != 0 {
                 None
             } else {
-                let gq = guarded_qual_impl(root.as_ptr().cast(), rel.cast(), ri_ptr.cast())?;
+                let gq = guarded_qual_impl(
+                    PgRef::from_raw(root.as_ptr().cast()),
+                    PgRef::from_raw(rel.cast()),
+                    PgRef::from_raw(ri_ptr.cast()),
+                )?
+                .as_ptr();
                 cand_of(root.as_ptr(), gq.cast(), table, ri_ptr.cast(), aggplan_for_pres, test_dims.cast())?
             };
             if let Some(cand) = c {
@@ -519,7 +524,12 @@ pub unsafe fn collect_cands(
                     && rin.ptrs[1].is_null()
                     && !list_member_ptr(PgRef::from_raw(br.cast()), PgRef::from_raw(td.ri.cast()))?
                 {
-                    let gq = guarded_qual_impl(root.as_ptr().cast(), rel.cast(), td.ri.cast())?;
+                    let gq = guarded_qual_impl(
+                        PgRef::from_raw(root.as_ptr().cast()),
+                        PgRef::from_raw(rel.cast()),
+                        PgRef::from_raw(td.ri.cast()),
+                    )?
+                    .as_ptr();
                     if let Some(cand) =
                         cand_of(root.as_ptr(), gq.cast(), table, td.ri.cast(), aggplan_for_pres, test_dims.cast())?
                     {

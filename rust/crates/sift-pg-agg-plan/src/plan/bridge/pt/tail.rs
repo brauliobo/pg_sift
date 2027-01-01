@@ -546,7 +546,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(u64::from(coll_det(a as u32)?))
     }
     fn expr_conjuncts(&self, a: u64) -> Result<u64, Self::Error> {
-        Ok(u64_p(conjuncts_impl(crate::pg::node_ptr(a))?))
+        Ok(u64_p(conjuncts_impl(crate::pg::planner_node(&crate::pg::node_ptr(a)))?.as_ptr()))
     }
     fn expr_copy(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(copy_object(crate::pg::node_ptr(a))?)

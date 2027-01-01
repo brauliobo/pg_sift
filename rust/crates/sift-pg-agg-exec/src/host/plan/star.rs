@@ -1,25 +1,23 @@
 #[cfg(feature = "host-pg")]
-use sift_abi::handles::SiftAggStarRun;
+use sift_abi::handles::{SiftAggFoundStats, SiftAggStarRun};
+#[cfg(feature = "host-pg")]
+use sift_pg_base::pg::borrow::PgRef;
 crate::agg_exec_hooks! {
     plan_star: PlanStarHooks;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_star_map(r: *mut sift_abi::handles::SiftAggStarRun, src: *const core::ffi::c_char);
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_passes(r: *const core::ffi::c_void) -> u32;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_cache(r: *const core::ffi::c_void, hits: *mut u32, built: *mut u32) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_key_filters(r: *const core::ffi::c_void) -> u32;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_leaf_reads(r: *const core::ffi::c_void) -> u64;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_shared(r: *const core::ffi::c_void) -> u32;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_star_gather_bits(d: &crate::shared::plan::abi_star::CSiftStarDim, pay: core::ffi::c_int, rows: &[u32], dst: &mut [core::mem::MaybeUninit<u64>], valid: &mut [u64]);
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_star_gather_datum(d: &crate::shared::plan::abi_star::CSiftStarDim, pay: core::ffi::c_int, rows: &[u32], dst: &mut [core::mem::MaybeUninit<u64>], valid: &mut [u64]);
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_star_gather_str(d: &crate::shared::plan::abi_star::CSiftStarDim, pay: core::ffi::c_int, rows: &[u32], dst: &mut [core::mem::MaybeUninit<crate::abi::vec::CSiftStrView>], valid: &mut [u64]);
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_close(r: *mut core::ffi::c_void);
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_found_stats(r: *const core::ffi::c_void) -> *const core::ffi::c_void;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_immutable(r: *const core::ffi::c_void) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_next_raw(r: *mut SiftAggStarRun) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_one_pass(r: *const SiftAggStarRun) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_open(r: *mut SiftAggStarRun, pass: u32, scans: u32) -> u32;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_open_deferred(r: *mut core::ffi::c_void, scans: u32, d: core::ffi::c_int) -> u32;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_open_raw(r: *mut SiftAggStarRun);
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_reusable(r: *const core::ffi::c_void) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_agg_star_flat_bytes(r: *const sift_abi::handles::SiftAggStarRun) -> u64;
-    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_star_flat_write(r: *const sift_abi::handles::SiftAggStarRun, dst: *mut core::ffi::c_char) -> u64;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_star_map(r: PgRef<'_, SiftAggStarRun>, src: &[core::mem::MaybeUninit<u8>]);
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_star_passes(r: PgRef<'_, SiftAggStarRun>) -> (u32, u32);
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_star_metrics(r: PgRef<'_, SiftAggStarRun>) -> (u32, u64, Option<(u32, u32)>);
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_star_gather_bits(dim: &crate::shared::plan::abi_star::CSiftStarDim, pay: i32, rows: &[u32], dst: &mut [core::mem::MaybeUninit<u64>], valid: &mut [u64], datum: bool);
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_star_gather_str(dim: &crate::shared::plan::abi_star::CSiftStarDim, pay: i32, rows: &[u32], dst: &mut [core::mem::MaybeUninit<crate::abi::vec::CSiftStrView>], valid: &mut [u64]);
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_star_close(r: PgRef<'_, SiftAggStarRun>);
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_star_found_stats(r: PgRef<'_, SiftAggStarRun>) -> Option<PgRef<'_, SiftAggFoundStats>>;
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_star_immutable(r: PgRef<'_, SiftAggStarRun>) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_star_next_raw(r: PgRef<'_, SiftAggStarRun>) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_star_one_pass(r: PgRef<'_, SiftAggStarRun>) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_star_open(r: PgRef<'_, SiftAggStarRun>, pass: u32, scans: u32) -> u32;
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_star_open_deferred(r: PgRef<'_, SiftAggStarRun>, scans: u32, d: i32) -> u32;
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_star_open_raw(r: PgRef<'_, SiftAggStarRun>);
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_star_reusable(r: PgRef<'_, SiftAggStarRun>) -> bool;
+    #[cfg(feature = "host-pg")] [] safe fn sift_agg_star_flat_bytes(r: PgRef<'_, SiftAggStarRun>) -> u64;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_star_flat_write(r: PgRef<'_, SiftAggStarRun>, dst: &mut [core::mem::MaybeUninit<u8>]) -> u64;
 }

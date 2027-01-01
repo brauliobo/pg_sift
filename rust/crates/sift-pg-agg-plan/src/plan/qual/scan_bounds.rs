@@ -316,49 +316,43 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
     });
     ref_var.cast()
 }
-pub unsafe fn sift_agg_cells_month_key_ok(spec: *const CSiftAggSpec, key_idx: c_int) -> bool {
-    unsafe {
-        let plan = &*spec;
-        let Some(k) = plan.keys.get(key_idx as usize) else {
-            return false;
-        };
-        let (has_bin, status_ok, origin, stride_ok) = match sift_agg_key_bin(plan, key_idx) {
-            None => (false, false, 0, false),
-            Some((st, origin, stride_ok)) => (true, st == SDB_OK as i32, origin, stride_ok),
-        };
-        sift_rs_cells_month_key_ok(SiftRsCellsMonthKeyOkArgs {
-            derive: k.derive,
-            src: k.src,
-            attno: k.attno,
-            scale: k.scale,
-            jleaf: k.jleaf,
-            jtype: k.jtype,
-            jsonb_cast: k.jsonb_cast,
-            jmember: k.jmember != 0,
-            jint: k.jint,
-            typid: k.typid,
-            has_bin,
-            bin_status_ok: status_ok,
-            bin_origin: origin,
-            stride_ok,
-        })
-    }
+pub fn sift_agg_cells_month_key_ok(plan: &CSiftAggSpec, key_idx: c_int) -> bool {
+    let Some(k) = plan.keys.get(key_idx as usize) else {
+        return false;
+    };
+    let (has_bin, status_ok, origin, stride_ok) = match sift_agg_key_bin(plan, key_idx) {
+        None => (false, false, 0, false),
+        Some((st, origin, stride_ok)) => (true, st == SDB_OK as i32, origin, stride_ok),
+    };
+    sift_rs_cells_month_key_ok(SiftRsCellsMonthKeyOkArgs {
+        derive: k.derive,
+        src: k.src,
+        attno: k.attno,
+        scale: k.scale,
+        jleaf: k.jleaf,
+        jtype: k.jtype,
+        jsonb_cast: k.jsonb_cast,
+        jmember: k.jmember != 0,
+        jint: k.jint,
+        typid: k.typid,
+        has_bin,
+        bin_status_ok: status_ok,
+        bin_origin: origin,
+        stride_ok,
+    })
 }
-/// # Safety
-/// The pointers are live: a plan, the element record to fill, its range table entry and the list of names.
-pub unsafe fn table_elems_seed(
-    p: *const c_void,
-    e: *mut CSiftAggXElem,
-    rte: *const CSiftAggElemRte,
-    names: *mut *mut c_void,
+pub fn table_elems_seed(
+    p: &CAggPlan,
+    xe: &mut CSiftAggXElem,
+    r: &CSiftAggElemRte,
+    names: &mut PgListRef<'_, pg_sys::Node>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let r = &*rte;
         let Some(var) = PgRef::<pg_sys::Node>::from_raw(r.base.cast()).and_then(PgRef::cast::<pg_sys::Var>) else {
             return Ok(false);
         };
         let (varattno, vartype) = (var.varattno(), var.vartype());
-        let pi = agg_plan_seed_fields(&*p.cast::<CAggPlan>());
+        let pi = agg_plan_seed_fields(p);
         let natts = pi[7] as i64;
         if varattno <= 0 || i64::from(varattno) > natts {
             return Ok(false);
@@ -367,7 +361,6 @@ pub unsafe fn table_elems_seed(
         if kind == 0 {
             return Ok(false);
         }
-        let xe = &mut *e;
         xe.attno = c_int::from(varattno);
         xe.group_leaf = -1;
         xe.col_leaf[0] = -1;
@@ -389,8 +382,7 @@ pub unsafe fn table_elems_seed(
                 xe.col_leaf[c] = -1;
                 xe.col_type[c] = t;
                 let sval = snode.and_then(PgRef::cast::<pg_sys::String>).and_then(PgRef::sval).unwrap_or(c"");
-                let list = PgListRef::from_raw((*names).cast());
-                *names = planner::lappend_str(list, sval)?.cast();
+                *names = PgListRef::from_raw(planner::lappend_str(*names, sval)?.cast());
                 ncols = (c + 1) as i32;
             }
             xe.ncols = ncols;
@@ -400,7 +392,7 @@ pub unsafe fn table_elems_seed(
             xe.col_type[0] = TEXTOID;
             xe.ncols = 1;
             let lbl = if r.r#fn == SAGG_E_OBJECT_KEYS { c"jsonb_object_keys" } else { c"value" };
-            *names = planner::lappend_str(PgListRef::NIL, lbl)?.cast();
+            *names = PgListRef::from_raw(planner::lappend_str(PgListRef::NIL, lbl)?.cast());
             return Ok(true);
         }
         if kind == 5 {

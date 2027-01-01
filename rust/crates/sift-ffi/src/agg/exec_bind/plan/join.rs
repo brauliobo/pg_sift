@@ -1,24 +1,32 @@
+#[cfg(feature = "host-pg")]
+use crate::agg::plan::join::lookup_found;
 use sift_pg_agg_exec::host::PlanJoinHooks;
-pub const PLAN_JOIN: PlanJoinHooks = PlanJoinHooks {
+#[cfg(feature = "host-pg")]
+use sift_pg_base::pg::borrow::PgRef;
+pub const PLAN_JOIN: PlanJoinHooks = {
+    #[cfg(not(feature = "host-pg"))]
+    {
+        PlanJoinHooks {}
+    }
     #[cfg(feature = "host-pg")]
-    sift_agg_resid_filter: crate::agg::plan::join::lookup_found::sift_agg_resid_filter,
-    #[cfg(feature = "host-pg")]
-    sift_agg_resid_filter_head: crate::agg::plan::join::lookup_found::sift_agg_resid_filter_head,
-    #[cfg(feature = "host-pg")]
-    sift_agg_resid_free: |a0| {
-        if let Some(r) = unsafe { a0.cast::<crate::agg::plan::join::lookup_found::CSiftAggResid>().as_ref() } {
-            crate::agg::plan::join::lookup_found::sift_agg_resid_free(r);
+    unsafe {
+        PlanJoinHooks {
+            sift_agg_resid_filter: |resid, dim, limit, cols, batch| {
+                let res = &mut *resid.as_ptr().cast();
+                match limit {
+                    Some(0) => (),
+                    Some(n) => lookup_found::sift_agg_resid_filter_head(res, dim, n, cols, batch),
+                    None => lookup_found::sift_agg_resid_filter(res, dim, cols, batch),
+                }
+            },
+            sift_agg_resid_free: |resid| lookup_found::sift_agg_resid_free(&*resid.as_ptr().cast()),
+            sift_agg_resid_new: |cx, ext| {
+                PgRef::from_raw(lookup_found::sift_agg_resid_new(PgRef::from_raw(cx.as_ptr())?, ext)?.as_ptr().cast())
+            },
+            sift_series_expand: |input, cur, row, val, valid| {
+                crate::agg::plan::join::series::sift_series_expand(input, cur, row, val, valid)
+            },
+            sift_series_in: crate::agg::plan::join::series::sift_series_in,
         }
-    },
-    #[cfg(feature = "host-pg")]
-    sift_agg_resid_new: |a0, a1| {
-        let (Some(cx), Some(ext)) = (unsafe { (sift_pg_base::pg::borrow::PgRef::from_raw(a0), a1.as_ref()) }) else {
-            return core::ptr::null_mut();
-        };
-        crate::agg::plan::join::lookup_found::sift_agg_resid_new(cx, ext).cast()
-    },
-    #[cfg(feature = "host-pg")]
-    sift_series_expand: crate::agg::plan::join::series::sift_series_expand,
-    #[cfg(feature = "host-pg")]
-    sift_series_in: crate::agg::plan::join::series::sift_series_in,
+    }
 };

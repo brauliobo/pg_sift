@@ -292,7 +292,7 @@ pub fn replay_into_impl(dsm: PgRef<'_, SiftJoinParDsm>, gj: &CSiftGraceJoin) -> 
             let Some((key, key_null, pay)) = sift_rs_jpar_next_rec(buf, &mut off) else {
                 break;
             };
-            sift_rs_gjoin_build(gj.rs, (!key_null).then_some(key), pay)?;
+            sift_rs_gjoin_build(&mut *gj.rs, (!key_null).then_some(key), pay)?;
         }
         Ok(())
     }

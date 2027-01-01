@@ -22,10 +22,6 @@ mod values;
 use crate::plan::join::pg::{p_u64, pc_u64, u64_p};
 use sift_col_api::agg_join::host::JoinHost;
 use sift_host::SiftError;
-#[inline]
-pub(crate) fn ptr_cast<T, U>(ptr: *const T) -> *mut U {
-    ptr.cast::<U>().cast_mut()
-}
 pub(crate) const HOST: PgJoinHost = PgJoinHost;
 pub(crate) struct PgJoinHost;
 impl JoinHost for PgJoinHost {

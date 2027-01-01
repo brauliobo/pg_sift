@@ -65,7 +65,7 @@ pub use crate::plan::pb::exports::card::{
 };
 pub use crate::plan::pb::exports::{sift_agg_arm_refused_rows, sift_agg_lookup_keys_guess};
 pub use crate::plan::pb::join_star::sift_agg_series_cost;
-pub use crate::plan::qual::filter::sift_agg_doc_present_var;
+
 pub use crate::plan::rewrites::path_build::{sift_agg_explain_count, sift_agg_explain_index};
 pub use crate::plan::rewrites::plan::sift_agg_index_owned;
 pub use crate::plan::s1::exports::sift_agg_pgexpr_item;

@@ -219,9 +219,10 @@ unsafe fn arm_star_open_inner(ist: *mut c_void, plan: *const sift_pg_base::sys::
             dead_left >= 0 && !guard_blocks && !lookup_valid && c_try(|| sift_cohort_skip(ist.cast(), dead_left))?;
         let eff_d =
             sift_agg_two::cohort_exec::cohort_effective_dead_dim(dead_left, guard_blocks, lookup_valid, skip_unsafe);
-        if c_try(|| crate::host::sift_agg_star_open_deferred(st.star, st.nsources as u32, eff_d))? == 2 {
+        let star = sift_pg_base::pg::planner::live(st.star)?;
+        if c_try(|| crate::host::sift_agg_star_open_deferred(star, st.nsources as u32, eff_d))? == 2 {
             st.star_preopened = true;
-            let one = c_try(|| crate::host::sift_agg_star_one_pass(st.star.cast()))?;
+            let one = c_try(|| crate::host::sift_agg_star_one_pass(star))?;
             if one {
                 let f: unsafe extern "C" fn(*const c_void, *const c_void) -> bool =
                     crate::abi::pg_leaves::fn_ptr((*(*(*st.sources).ops).jsonb).two_lookup_distinct_ok.cast());
@@ -258,9 +259,9 @@ pub unsafe extern "C" fn sift_two_arm_star_open(
 unsafe fn arm_star_close_inner(ist: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let st = agg_state_tail(ist);
-        if !st.star.is_null() {
+        if let Some(star) = sift_pg_base::pg::borrow::PgRef::from_raw(st.star.cast()) {
             st.star_preopened = false;
-            c_try(|| crate::host::sift_agg_star_close(st.star))?;
+            c_try(|| crate::host::sift_agg_star_close(star))?;
         }
     }
     Ok(())
@@ -468,9 +469,11 @@ unsafe fn run_one_cohort(
                     let st = agg_state_tail(ist_a);
                     c_try(|| {
                         crate::host::sift_agg_scope_route_clear_star(st.spec.cast(), st.sources.cast(), st.nsources);
-                        if !st.star_preopened && !st.star.is_null() {
+                        if !st.star_preopened
+                            && let Some(star) = sift_pg_base::pg::borrow::PgRef::from_raw(st.star.cast())
+                        {
                             st.star_preopened = false;
-                            crate::host::sift_agg_star_close(st.star);
+                            crate::host::sift_agg_star_close(star);
                         }
                     })?;
                 }

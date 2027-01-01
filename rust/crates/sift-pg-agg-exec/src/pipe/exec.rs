@@ -97,10 +97,9 @@ impl<'a> PipeSeriesCur<'a> {
             let m = sift_series_expand(
                 &self.input,
                 &mut self.cur,
-                (*p).series_row,
-                (*nb.data.add(s)).cast::<i64>(),
-                valid_ptr,
-                VEC_LEN as u32,
+                &mut *(*p).series_row.cast(),
+                &mut *(*nb.data.add(s)).cast(),
+                &mut *valid_ptr.cast(),
             );
             if m > 0 {
                 check_interrupts()?;
@@ -189,7 +188,9 @@ pub fn pipe_evaluate_key<'a>(
 pub fn pipe_free_residuals(pipe: Pipe<'_>) -> Result<(), SiftError> {
     unsafe {
         let p = pipe.as_ptr();
-        crate::host::sift_agg_resid_free((*p).resid.cast());
+        if let Some(resid) = PgRef::from_raw((*p).resid.cast()) {
+            crate::host::sift_agg_resid_free(resid);
+        }
         (*p).resid = ptr::null_mut();
     }
     Ok(())
@@ -546,7 +547,10 @@ pub fn pipe_new_inner<'a>(
         pr.arg_slot = pg_alloc_in::<c_int>(cx_p, nvec, 0, false)?;
         pr.keyvec = pg_alloc_in::<*mut CSiftVec>(cx_p, nkeys, 0, false)?;
         pr.argvec = pg_alloc_in::<*mut CSiftVec>(cx_p, nvec, 0, false)?;
-        pr.resid = crate::abi::pg_leaves::c_try(|| crate::host::sift_agg_resid_new(cx_p, spec.ext))?.cast();
+        if let Some(x) = spec.ext.as_ref() {
+            pr.resid = crate::abi::pg_leaves::c_try(|| crate::host::sift_agg_resid_new(cx, x))?
+                .map_or(ptr::null_mut(), |r| r.as_ptr().cast());
+        }
         if let Some(x) = x_opt {
             if !x.resid.is_null() && stop_dim > 0 {
                 let mut cdims = Vec::with_capacity(pg_list_len(x.resid.cast())?);

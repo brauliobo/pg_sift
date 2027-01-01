@@ -176,7 +176,7 @@ fn series_matching() {
     let mut vals = [0i64; 8];
     let mut valid = [0u64; 1];
     // SAFETY: valid buffers.
-    let k = unsafe { sift_series_expand(&sin, &mut cur, rows.as_mut_ptr(), vals.as_mut_ptr(), valid.as_mut_ptr(), 8) };
+    let k = unsafe { sift_series_expand(&sin, &mut cur, &mut rows[..8], &mut vals[..8], &mut valid[..1]) };
     assert_eq!(k, 5);
     assert_eq!(&rows[..5], &[0, 0, 0, 1, 2]);
     assert_eq!(&vals[..5], &[1, 2, 3, 0, 5]);
@@ -195,7 +195,7 @@ fn star_ranges_par_dsm_scope_keys_time_bounds_and_unnest_rules() {
         CSiftStarRange { lo: 107, hi: 110 },
     ];
     // SAFETY: `cr` has 4 elements.
-    let nr = unsafe { sift_star_coalesce_ranges(cr.as_mut_ptr(), 4, 2) };
+    let nr = sift_star_coalesce_ranges(&mut cr, 2);
     assert_eq!(nr, 2);
     assert_eq!((cr[0].lo, cr[0].hi, cr[1].lo, cr[1].hi), (1, 5, 100, 110));
     let mut pr = [(1, 2), (5, 6), (20, 21)];
