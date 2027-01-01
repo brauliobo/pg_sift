@@ -81,11 +81,11 @@ pub(crate) fn rehome_sparse(
 ) -> Result<(u32, bool, bool), SiftError> {
     let (rel, high_water) = (c.rel, c.high_water()?);
     let (loc, host) = (locator(rel), PgSparseHost { ctx: RefCell::new(c), rel, high_water, floor });
-    SPARSE_CURSORS.with(|cell| {
-        let mut cursors = cell.borrow_mut();
-        let (moved, scanned) = rehome_sparse_lists(&mut cursors, loc, &host, max_pages, scan_max)?;
-        Ok((moved, scanned, cursors.get_mut(loc).parked))
-    })
+    let mut cursors = SPARSE_CURSORS.with(RefCell::take);
+    let done = rehome_sparse_lists(&mut cursors, loc, &host, max_pages, scan_max)
+        .map(|(moved, scanned)| (moved, scanned, cursors.get_mut(loc).parked));
+    SPARSE_CURSORS.with(|cell| cell.replace(cursors));
+    done
 }
 
 pub(crate) fn with_online_reclaim_neg<R>(f: impl FnOnce(&OnlineReclaimNegativeCache) -> R) -> R {

@@ -283,11 +283,10 @@ pub(crate) fn reclaim_online_slabs(c: &mut FsmCtx<'_>, limit: u32) -> Result<u32
     let (rel, high_water) = (c.rel, c.high_water()?);
     let (empty_cap, suffix_cap) = (limit.min(SIFT_FSM_RECYCLE_PLAN_MAX), limit.min(SIFT_FSM_SUFFIX_PLAN_MAX));
     let root = reader(rel).read_root()?;
-    let mut plan = with_online_reclaim_neg(|clean| {
-        let (host, handle, loc) = (&CAbiHost, rel_handle(rel), locator(rel));
-        let (empty, suffix) = (empty_cap as usize, suffix_cap as usize);
-        plan_online_reclaim_coalesced(host, handle, &root, loc, high_water, empty, suffix, clean)
-    })?;
+    let clean = with_online_reclaim_neg(Clone::clone);
+    let (host, handle, loc) = (&CAbiHost, rel_handle(rel), locator(rel));
+    let (empty, suffix) = (empty_cap as usize, suffix_cap as usize);
+    let mut plan = plan_online_reclaim_coalesced(host, handle, &root, loc, high_water, empty, suffix, &clean)?;
     if !plan.scanned {
         return Ok(0);
     }
