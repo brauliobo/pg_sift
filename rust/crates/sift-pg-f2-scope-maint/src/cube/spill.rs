@@ -25,7 +25,7 @@ use sift_pg_base::pg::error::check_interrupts;
 use sift_pg_base::zero::FromZeros;
 
 pub(crate) const DIRECTORY_PAGE: usize = 64;
-const SLOTS: usize = SIFT_SCOPE_SPILL_SLOTS as usize;
+const SPILL_CACHE_SLOTS: usize = SIFT_SCOPE_SPILL_SLOTS as usize;
 const SEGMENT_BYTES: u64 = 1 << 30;
 const FOOTER_BYTES: usize = 24;
 const SMALL_BUDGET: usize = 2048 * 1024;
@@ -59,9 +59,9 @@ pub struct Spill {
     pending: *mut u8,
     pending_len: u32,
     file_moved: bool,
-    cached: [*mut u8; SLOTS],
-    cached_block: [u32; SLOTS],
-    cached_use: [u64; SLOTS],
+    cached: [*mut u8; SPILL_CACHE_SLOTS],
+    cached_block: [u32; SPILL_CACHE_SLOTS],
+    cached_use: [u64; SPILL_CACHE_SLOTS],
     uses: u64,
     decompressed: u64,
 }
@@ -128,7 +128,7 @@ impl Spill {
         block: u32,
         slots: u32,
     ) -> Self {
-        let slots = slots.min(SLOTS as u32);
+        let slots = slots.min(SPILL_CACHE_SLOTS as u32);
         Self { file, mcxt, name: Some(name), block, slots, ..Self::new_zeroed() }
     }
     /// A spill in a file that the caller made, with the block size of the build.
@@ -174,7 +174,7 @@ impl Spill {
         (self.decompressed, self.refills)
     }
     pub(crate) fn set_slots(&mut self, slots: u32) {
-        self.slots = slots.min(SLOTS as u32);
+        self.slots = slots.min(SPILL_CACHE_SLOTS as u32);
     }
     /// Sets the block size, until the first byte is appended.
     pub(crate) fn plan_block(&mut self, block: u32) {
