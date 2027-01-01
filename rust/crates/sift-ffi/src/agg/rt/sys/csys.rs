@@ -7,12 +7,7 @@ pub const SYS_CSYS: SysCsysHooks = SysCsysHooks {
     sift_par_pool_usable: crate::sys::csys::par_pool::sift_par_pool_usable,
     note_mapped_bytes: crate::sys::csys::shm_dsmreg::note_mapped_bytes,
     sift_store_ops_any: crate::sys::csys::store::sift_store_ops_any,
-    sift_store_ops_at: {
-        extern "C" fn sift_store_ops_at(a0: core::ffi::c_int) -> *const sift_abi::handles::SiftStoreOps {
-            crate::sys::csys::store::sift_store_ops_at(a0).cast()
-        }
-        sift_store_ops_at
-    },
+    sift_store_ops_at: |a0| crate::sys::csys::store::sift_store_ops_at(a0).cast(),
     sift_store_ops_count: crate::sys::csys::store::sift_store_ops_count,
     sift_store_ops_may_own: crate::sys::csys::store::sift_store_ops_may_own,
     store_table_col_exact: guarded!(|schema, attno| crate::sys::csys::store_qual::sift_store_table_col_exact(

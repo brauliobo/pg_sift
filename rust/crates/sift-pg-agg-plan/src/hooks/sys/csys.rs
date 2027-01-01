@@ -4,7 +4,7 @@ crate::agg_plan_hooks! {
     [extern "C" ] safe fn sift_par_pool_usable() -> bool;
     [] safe fn note_mapped_bytes(name: &core::ffi::CStr, bytes: u64);
     [extern "C" ] safe fn sift_store_ops_any() -> bool;
-    [extern "C" ] safe fn sift_store_ops_at(i: core::ffi::c_int) -> *const sift_abi::handles::SiftStoreOps;
+    [] safe fn sift_store_ops_at(i: core::ffi::c_int) -> *const sift_abi::handles::SiftStoreOps;
     [extern "C" ] safe fn sift_store_ops_count() -> core::ffi::c_int;
     [extern "C" ] safe fn sift_store_ops_may_own(relam: u32, is_table: bool) -> bool;
     [unsafe ] unsafe fn store_table_col_exact(schema: *const core::ffi::c_void, attno: i16) -> Result<bool, sift_host::SiftError>;

@@ -22,65 +22,24 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
     hybrid_a_bridge: |run, want_rowloc, plan_recheck| unsafe {
         Ok(crate::sys::crt::host::hybrid_driver::hybrid_a_bridge(run.cast(), want_rowloc, plan_recheck)?.cast())
     },
-    sift_hybrid_b_chunk: {
-        unsafe extern "C" fn sift_hybrid_b_chunk(
-            a0: *mut sift_abi::handles::SiftHybridRun,
-            a1: sift_pg_agg_abi::sys::hybrid_driver::SiftHybridHitFn,
-            a2: *mut core::ffi::c_void,
-            a3: bool,
-        ) -> bool {
-            unsafe { crate::sys::crt::host::hybrid_driver::sift_hybrid_b_chunk(a0.cast(), a1, a2, a3) }
-        }
-        sift_hybrid_b_chunk
+    sift_hybrid_b_chunk: |a0, a1, a2, a3| unsafe {
+        crate::sys::crt::host::hybrid_driver::sift_hybrid_b_chunk(a0.cast(), a1, a2, a3)
     },
-    sift_hybrid_b_chunk_pages: {
-        unsafe extern "C" fn sift_hybrid_b_chunk_pages(
-            a0: *mut sift_abi::handles::SiftHybridRun,
-            a1: sift_pg_agg_abi::sys::hybrid_driver::SiftHybridPageFn,
-            a2: *mut core::ffi::c_void,
-        ) -> bool {
-            unsafe { crate::sys::crt::host::hybrid_driver::sift_hybrid_b_chunk_pages(a0.cast(), a1, a2) }
-        }
-        sift_hybrid_b_chunk_pages
+    sift_hybrid_b_chunk_pages: |a0, a1, a2| unsafe {
+        crate::sys::crt::host::hybrid_driver::sift_hybrid_b_chunk_pages(a0.cast(), a1, a2)
     },
-    sift_hybrid_b_emit: {
-        unsafe extern "C" fn sift_hybrid_b_emit(
-            a0: *mut sift_abi::handles::SiftHybridRun,
-            a1: sift_pg_agg_abi::sys::hybrid_driver::SiftHybridSink,
-            a2: *mut core::ffi::c_void,
-        ) {
-            unsafe { crate::sys::crt::host::hybrid_driver::sift_hybrid_b_emit(a0.cast(), a1, a2) }
-        }
-        sift_hybrid_b_emit
+    sift_hybrid_b_emit: |a0, a1, a2| unsafe {
+        crate::sys::crt::host::hybrid_driver::sift_hybrid_b_emit(a0.cast(), a1, a2)
     },
-    sift_hybrid_begin: {
-        unsafe extern "C" fn sift_hybrid_begin(
-            a0: *mut sift_abi::HostMemCtx,
-            a1: core::ffi::c_int,
-            a2: *const core::ffi::c_void,
-            a3: usize,
-            a4: Option<sift_pg_agg_abi::sys::hybrid_driver::SiftHybridHeapCheck>,
-            a5: *mut core::ffi::c_void,
-        ) -> *mut sift_abi::handles::SiftHybridRun {
-            unsafe { crate::sys::crt::host::hybrid_driver::sift_hybrid_begin(a0, a1, a2.cast(), a3, a4, a5).cast() }
-        }
-        sift_hybrid_begin
+    sift_hybrid_begin: |a0, a1, a2, a3, a4, a5| unsafe {
+        crate::sys::crt::host::hybrid_driver::sift_hybrid_begin(a0, a1, a2.cast(), a3, a4, a5).cast()
     },
     hybrid_end: guarded!(|run| crate::sys::crt::host::hybrid_driver::sift_hybrid_end(run.cast())),
-    sift_hybrid_set_batch_check: {
-        unsafe extern "C" fn sift_hybrid_set_batch_check(
-            a0: *mut core::ffi::c_void,
-            a1: Option<sift_pg_agg_abi::sys::hybrid_driver::SiftHybridBatchCheck>,
-        ) {
-            unsafe { crate::sys::crt::host::hybrid_driver::sift_hybrid_set_batch_check(a0.cast(), a1) }
-        }
-        sift_hybrid_set_batch_check
+    sift_hybrid_set_batch_check: |a0, a1| unsafe {
+        crate::sys::crt::host::hybrid_driver::sift_hybrid_set_batch_check(a0.cast(), a1)
     },
-    sift_hybrid_set_limit: {
-        unsafe extern "C" fn sift_hybrid_set_limit(a0: *mut core::ffi::c_void, a1: i64) {
-            unsafe { crate::sys::crt::host::hybrid_driver::sift_hybrid_set_limit(a0.cast(), a1) }
-        }
-        sift_hybrid_set_limit
+    sift_hybrid_set_limit: |a0, a1| unsafe {
+        crate::sys::crt::host::hybrid_driver::sift_hybrid_set_limit(a0.cast(), a1)
     },
     default_btree_opclass: guarded!(|oid| crate::sys::crt::host::misc::sift_default_btree_opclass(oid)),
     explain_index: guarded!(|es, oid| crate::sys::crt::host::misc::sift_explain_index(es, oid)),
@@ -88,12 +47,7 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
     sift_mem_alloc: crate::sys::crt::host::runtime_ext::sift_mem_alloc,
     runtime_ext_sift_mem_allocset_create: crate::sys::crt::host::runtime_ext::sift_mem_allocset_create,
     runtime_ext_sift_mem_allocset_exact_create: crate::sys::crt::host::runtime_ext::sift_mem_allocset_exact_create,
-    sift_mem_commit: {
-        unsafe extern "C" fn sift_mem_commit(a0: *mut core::ffi::c_void, a1: *mut sift_abi::HostMemCtx, a2: usize) {
-            unsafe { crate::sys::crt::host::runtime_ext::sift_mem_commit(a0.cast(), a1, a2) }
-        }
-        sift_mem_commit
-    },
+    sift_mem_commit: |a0, a1, a2| unsafe { crate::sys::crt::host::runtime_ext::sift_mem_commit(a0.cast(), a1, a2) },
     mem_init: guarded!(|t, name, parent, child, cls, np, no| crate::sys::crt::host::runtime_ext::sift_mem_init(
         t, name, parent, child, cls, np, no
     )),
@@ -111,12 +65,7 @@ pub const SYS_CRT_HOST: SysCrtHostHooks = SysCrtHostHooks {
     store_ops_for_oid: guarded!(
         |oid, is_table| crate::sys::crt::host::store::sift_store_ops_for_oid(oid, is_table).cast()
     ),
-    sift_store_ops_require: {
-        unsafe extern "C" fn sift_store_ops_require(a0: u32, a1: bool) -> *const sift_abi::handles::SiftStoreOps {
-            unsafe { crate::sys::crt::host::store::sift_store_ops_require(a0, a1).cast() }
-        }
-        sift_store_ops_require
-    },
+    sift_store_ops_require: |a0, a1| unsafe { crate::sys::crt::host::store::sift_store_ops_require(a0, a1).cast() },
     store_order_ops: guarded!(|oid, is_table| crate::sys::crt::host::store::sift_store_order_ops(oid, is_table).cast()),
     store_table_operand_exact: crate::sys::csys::store_qual::sift_rs_store_table_operand_exact,
     store_table_qual: guarded!(|schema, clause| crate::sys::crt::host::store::sift_store_table_qual(schema, clause)),

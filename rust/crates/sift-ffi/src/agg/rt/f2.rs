@@ -6,17 +6,8 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
     sift_mstats_hash_bytes: sift_pg_f2_storage::storage::meta::mstats::sift_mstats_hash_bytes,
     sift_table_scope_option: sift_pg_f2_storage::storage::store::sift_table_scope_option,
     sift_agg_pgexpr_item: crate::f2::agg::map::kmap::sift_agg_pgexpr_item,
-    sift_arr_query_add: {
-        unsafe extern "C" fn sift_arr_query_add(
-            a0: *mut core::ffi::c_void,
-            a1: *const u8,
-            a2: u32,
-            a3: i64,
-            a4: *mut usize,
-        ) -> bool {
-            unsafe { crate::f2::agg::source::pred_ext::sift_arr_query_add(a0.cast(), a1, a2, a3, a4) }
-        }
-        sift_arr_query_add
+    sift_arr_query_add: |a0, a1, a2, a3, a4| unsafe {
+        crate::f2::agg::source::pred_ext::sift_arr_query_add(a0.cast(), a1, a2, a3, a4)
     },
     projection_scan_offered: crate::f2::agg::proj::node::offered,
     projection_of_scan: crate::f2::agg::proj::node::projection_of,

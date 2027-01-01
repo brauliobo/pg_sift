@@ -10,8 +10,8 @@ crate::agg_plan_hooks! {
     [extern "C" ] safe fn sift_col_nan_numeric() -> usize;
     [] safe fn sift_col_numeric_key_exact(scale: core::ffi::c_int, value: usize) -> Option<i64>;
     [extern "C" ] safe fn sift_col_numeric_key_fits(scale: core::ffi::c_int, value: usize) -> bool;
-    [unsafe extern "C" ] unsafe fn zone_cover(z: *mut sift_abi::handles::ZoneOff, lo: i64, hi: i64);
+    [unsafe ] unsafe fn zone_cover(z: *mut sift_abi::handles::ZoneOff, lo: i64, hi: i64);
     [unsafe extern "C" ] unsafe fn zone_is_utc(tz: *const core::ffi::c_void) -> bool;
-    [unsafe extern "C" ] unsafe fn zone_offset_at(z: *const core::ffi::c_void, t: i64) -> i64;
+    [unsafe ] unsafe fn zone_offset_at(z: *const core::ffi::c_void, t: i64) -> i64;
 }
 pub use sift_pg_core::sys::root::host_alloc_in;

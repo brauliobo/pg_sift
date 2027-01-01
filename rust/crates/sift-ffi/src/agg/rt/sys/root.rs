@@ -10,17 +10,7 @@ pub const SYS_ROOT: SysRootHooks = SysRootHooks {
     sift_col_nan_numeric: crate::sys::root::col::types::sift_col_nan_numeric,
     sift_col_numeric_key_exact: crate::sys::root::col::types::sift_col_numeric_key_exact,
     sift_col_numeric_key_fits: crate::sys::root::col::types::sift_col_numeric_key_fits,
-    zone_cover: {
-        unsafe extern "C" fn zone_cover(a0: *mut sift_abi::handles::ZoneOff, a1: i64, a2: i64) {
-            unsafe { crate::sys::root::zoneoff::zone_cover(a0.cast(), a1, a2) }
-        }
-        zone_cover
-    },
+    zone_cover: |a0, a1, a2| unsafe { crate::sys::root::zoneoff::zone_cover(a0.cast(), a1, a2) },
     zone_is_utc: crate::sys::root::zoneoff::zone_is_utc,
-    zone_offset_at: {
-        unsafe extern "C" fn zone_offset_at(a0: *const core::ffi::c_void, a1: i64) -> i64 {
-            unsafe { crate::sys::root::zoneoff::zone_offset_at(a0.cast(), a1) }
-        }
-        zone_offset_at
-    },
+    zone_offset_at: |a0, a1| unsafe { crate::sys::root::zoneoff::zone_offset_at(a0.cast(), a1) },
 };
