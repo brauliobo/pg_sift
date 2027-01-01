@@ -27,7 +27,7 @@ pub(crate) unsafe fn try_regrow_in(
     if let Some(nn) = core::ptr::NonNull::new(out) {
         return Ok(nn);
     }
-    Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb))
+    Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, unsafe { &*eb.as_mut_ptr() }))
 }
 #[inline]
 pub(crate) unsafe fn palloc_in(cx: &HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {
@@ -37,6 +37,10 @@ pub(crate) unsafe fn palloc_in(cx: &HostMemCtx, bytes: usize, zero: bool) -> *mu
 #[inline]
 pub(crate) unsafe fn palloc(bytes: usize, zero: bool) -> *mut u8 {
     unsafe { palloc_in(sift_pg_base::pg::context(ptr::null_mut()), bytes, zero) }
+}
+#[inline]
+pub(crate) unsafe fn repalloc_or_alloc(p: *mut u8, new_bytes: usize) -> *mut u8 {
+    unsafe { regrow_in(ptr::null_mut(), p, new_bytes) }
 }
 #[inline]
 pub(crate) unsafe fn regrow_in(cx: *mut HostMemCtx, p: *mut u8, new_bytes: usize) -> *mut u8 {
@@ -76,11 +80,11 @@ pub(crate) unsafe fn pg_bytes<'a>(cap: usize) -> Result<PgBytes<'a>, SiftError> 
 }
 #[inline]
 pub(crate) unsafe fn read_init_opt<T: FromZeros>(
-    init_fn: impl FnOnce(&mut T, &mut bool) -> Result<(), sift_host::SiftError>,
+    init_fn: impl FnOnce(*mut T, *mut bool) -> Result<(), sift_host::SiftError>,
 ) -> Result<Option<T>, sift_host::SiftError> {
     let mut val: T = FromZeros::new_zeroed();
     let mut ok = false;
-    init_fn(&mut val, &mut ok)?;
+    init_fn(&raw mut val, &mut ok)?;
     Ok(ok.then_some(val))
 }
 #[inline]
@@ -114,20 +118,20 @@ pub(crate) fn lower_bound_u32(
 #[inline]
 pub(crate) unsafe fn resolve_root_ord(
     m: &abi::SiftScopeMetaC,
-    root: &abi::SiftScopeL2RootC,
+    root: *const abi::SiftScopeL2RootC,
     cached_ord: u32,
 ) -> Result<u32, sift_host::SiftError> {
     if cached_ord != u32::MAX {
         return Ok(cached_ord);
     }
-    object::sift_rs_f2a_scope_root_ordinal(m, &*root)
+    object::sift_rs_f2a_scope_root_ordinal(m, unsafe { &*root })
 }
 pub(crate) unsafe fn ensure_key_excl(
-    ex: &mut *mut abi::SiftKeyExclC,
+    ex: *mut *mut abi::SiftKeyExclC,
     shape: abi::SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if !ex.is_null() {
+        if !(&*ex).is_null() {
             return Ok(());
         }
         let p =

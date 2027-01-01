@@ -16,7 +16,7 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
             return st;
         }
         let (mut bidx, mut blk, mut found) = (0u64, SiftPairBlockV2C::default(), false);
-        let st = sift_rs_f2a_pck2_find_block(s, &h, member, &mut bidx, Some(&mut blk), &mut found);
+        let st = sift_rs_f2a_pck2_find_block(s, &h, member, &mut bidx, &mut blk, &mut found);
         if !st.is_ok() || !found {
             return st;
         }
@@ -193,7 +193,7 @@ pub(crate) fn pck2_iter_open<'a>(s: Section<'a>, start_member: Option<i64>) -> R
         && st.h.nblocks > 0
     {
         let (mut bidx, mut found) = (0u64, false);
-        unsafe { sift_rs_f2a_pck2_find_block(s, &st.h, start_member, &mut bidx, None, &mut found)? };
+        unsafe { sift_rs_f2a_pck2_find_block(s, &st.h, start_member, &mut bidx, ptr::null_mut(), &mut found)? };
         if found {
             st.blk_idx = bidx + 1;
             st.fetch_block(bidx)?;

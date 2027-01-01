@@ -29,8 +29,8 @@ use crate::f2::cube::cube::{
 };
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_bytes;
 use crate::f2::cube::dayblock::{
-    sift_rs_f2a_l1_excl_fold, sift_rs_f2a_sday_merge, sift_rs_f2a_syear_from_months, sift_sday_free, sift_sday_init,
-    sift_sday_sort, sift_syear_free,
+    sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_fold, sift_rs_f2a_sday_merge, sift_rs_f2a_syear_from_months,
+    sift_sday_free, sift_sday_init, sift_sday_sort, sift_syear_free,
 };
 use crate::f2::cube::emit::{scope_l0_entry_bytes, sift_emit_parts, sift_rs_f2a_l2_block_ex};
 use crate::f2::cube::emit_stream::{
@@ -53,8 +53,8 @@ use crate::f2::cube::part_contrib::{
     sift_rs_f2a_sbld_pcontrib_prepare,
 };
 use crate::f2::cube::pool::{
-    sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put, sift_scpool_attach_budget,
-    sift_scpool_close, sift_scpool_section, sift_scsort_close, sift_scsort_init,
+    sift_rs_f2a_scpool_init, sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put,
+    sift_scpool_attach_budget, sift_scpool_close, sift_scpool_section, sift_scsort_close, sift_scsort_init,
 };
 use crate::f2::cube::topk::{sift_mmap_free, sift_rings_excl_masks, sift_rs_f2a_mmap_write, sift_rs_f2a_rings_write};
 use crate::f2::cube::{palloc, pfree};
@@ -130,31 +130,33 @@ fn end_node_section<'a>(l1_sec: Section<'a>, nd: &NodeRecC) -> Result<Section<'a
     }
     l1_sec.range(nd.block_off, len)
 }
-pub fn raw_node_val(
+unsafe fn raw_node_at(
     ev_nodes: Section<'_>,
     ev_n: u32,
-    final_node: Option<&NodeRecC>,
+    final_node: *const NodeRecC,
     idx: u32,
-) -> Result<NodeRecC, sift_host::SiftError> {
-    if idx < ev_n {
-        return ev_nodes.read_nth(0, idx);
+    out: &mut NodeRecC,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        if idx == ev_n {
+            *out = *final_node;
+            return Ok(());
+        }
+        sbld_node_at(ev_nodes, idx, out)
     }
-    final_node
-        .filter(|_| idx == ev_n)
-        .copied()
-        .ok_or_else(|| crate::err_of(SiftStatus::ErrInvariant, "scope build: missing L1 node"))
 }
 unsafe fn load_end_node_at(
     end: &mut EndNode,
     l1_sec: Section<'_>,
     ev_nodes: Section<'_>,
     ev_n: u32,
-    final_node: Option<&NodeRecC>,
+    final_node: *const NodeRecC,
     final_blk: &[u8],
     idx: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let node = raw_node_val(ev_nodes, ev_n, final_node, idx)?;
+        let mut node: NodeRecC = FromZeros::new_zeroed();
+        raw_node_at(ev_nodes, ev_n, final_node, idx, &mut node)?;
         if idx == ev_n {
             end.block.set(final_blk.into());
         } else {
@@ -184,7 +186,7 @@ unsafe fn view_read_cube_from_block(
         let bytes = block.view(u64::from(off), u64::from(len))?;
         let mut c = SiftScopeCubeAccC::default();
         let mut ok = false;
-        let res = sift_rs_f2a_scube_read_bytes(bytes.as_ptr().cast(), len, &mut c, true, true, &mut ok);
+        let res = sift_rs_f2a_scube_read_bytes(bytes.as_ptr().cast(), len, &raw mut c, true, true, &mut ok);
         res?;
         if !ok {
             return Err(crate::err_of(SiftStatus::ErrInvariant, err_msg));
@@ -210,20 +212,20 @@ unsafe fn decode_end_block(
     sp: &SiftBuildSpecSnapC,
     nd: &SiftScopeL1NodeC,
     block: Section<'_>,
-    mut c_all: Option<&mut SiftScopeCubeAccC>,
+    c_all: *mut SiftScopeCubeAccC,
     c_months: *mut SiftScopeMonthTableC,
     c_days: *mut SiftScopeDayTableC,
     c_excl: *mut *mut KeyExclAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let l1_sh = sbld_l1_shape(sp);
-        if let Some(c_all) = c_all.as_deref_mut() {
+        if !c_all.is_null() {
             decode_merge_block_cube(
                 block,
                 nd.all_cube_off,
                 nd.all_cube_len,
                 "scope build: damaged L1 all cube during coalesce",
-                |c| sift_rs_f2a_scube_merge(&mut *c_all, c),
+                |c| sift_rs_f2a_scube_merge(c_all, c),
             )?;
         }
         let mcsz = size_of::<SiftScopeMonthCellC>() as u64;
@@ -256,15 +258,7 @@ unsafe fn decode_end_block(
                 }
             };
             let mut ok = false;
-            let res = crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
-                bytes.as_ptr().cast(),
-                nd.day_len,
-                i32::MIN,
-                i32::MAX,
-                crate::f2::cube::extrema::mm_all(),
-                dtgt,
-                &mut ok,
-            );
+            let res = sift_rs_f2a_l1_days_read(bytes.as_ptr().cast(), nd.day_len, dtgt, &mut ok);
             drop(bytes);
             if res.is_err() || !ok {
                 if from_days {
@@ -292,7 +286,7 @@ unsafe fn decode_end_block(
             let res = sift_rs_f2a_l1_excl_fold(
                 bytes.as_ptr().cast(),
                 nd.excl_len,
-                if c_all.is_some() { &raw mut ea } else { ptr::null_mut() },
+                if !c_all.is_null() { &raw mut ea } else { ptr::null_mut() },
                 &mut ce.months,
                 &mut ce.days,
                 &mut ok,
@@ -305,8 +299,8 @@ unsafe fn decode_end_block(
                     "scope build: damaged L1 excl block during coalesce",
                 ));
             }
-            if c_all.is_some() {
-                let res = sift_rs_f2a_scube_merge(&mut ce.all, &ea);
+            if !c_all.is_null() {
+                let res = sift_rs_f2a_scube_merge(&mut ce.all, &raw const ea);
                 sift_scube_free(&raw mut ea);
                 res?;
             }
@@ -317,28 +311,29 @@ unsafe fn decode_end_block(
 unsafe fn fold_coalesced_to_l2(
     b: *mut crate::cube::abi::RustScopeBuild,
     sp: &SiftBuildSpecSnapC,
-    k: &mut KeyAccC,
+    k: *mut KeyAccC,
     c_months: &SiftScopeMonthTableC,
     c_days: &SiftScopeDayTableC,
     c_excl: *const KeyExclAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let l1_sh = sbld_l1_shape(sp);
+        let kr = &mut *k;
         if c_months.n > 0 {
-            sift_rs_f2a_smonth_merge(&mut k.l2_months, l1_sh, c_months)?;
+            sift_rs_f2a_smonth_merge(&mut kr.l2_months, l1_sh, c_months)?;
         }
         if c_days.n > 0 {
-            sift_rs_f2a_sday_merge(&mut k.l2_days, l1_sh, c_days)?;
+            sift_rs_f2a_sday_merge(&mut kr.l2_days, l1_sh, c_days)?;
         }
         if (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0 && !c_excl.is_null() {
             let ce = &*c_excl;
             if ce.months.n > 0 || ce.days.n > 0 {
-                if k.excl.is_null() {
+                if kr.excl.is_null() {
                     let e = palloc(size_of::<KeyExclAccC>(), true).cast::<KeyExclAccC>();
                     scube_init_inner(&mut (&mut *e).all, l1_sh)?;
-                    k.excl = e;
+                    kr.excl = e;
                 }
-                let ke = &mut *k.excl;
+                let ke = &mut *kr.excl;
                 if ce.months.n > 0 {
                     sift_rs_f2a_smonth_merge(&mut ke.months, l1_sh, &ce.months)?;
                 }
@@ -352,7 +347,7 @@ unsafe fn fold_coalesced_to_l2(
 }
 pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
     b: *mut crate::cube::abi::RustScopeBuild,
-    k: &mut KeyAccC,
+    k: *mut KeyAccC,
     l1_sec: Section<'_>,
     nodes: Section<'_>,
     n: u32,
@@ -367,10 +362,19 @@ pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
             sbld_node_at(nodes, j, &mut node)?;
             let block = end_node_section(l1r, &node)?;
             sift_pg_base::pg::error::check_interrupts()?;
-            decode_end_block(&sp, &node.d, block, None, &mut k.l2_months, &mut k.l2_days, &mut k.excl)?;
+            let k_ref = &mut *k;
+            decode_end_block(
+                &sp,
+                &node.d,
+                block,
+                ptr::null_mut(),
+                &mut k_ref.l2_months,
+                &mut k_ref.l2_days,
+                &mut k_ref.excl,
+            )?;
             sift_rs_f2a_sbld_time_cut(b, k, false)?;
         }
-        k.l2_from_l1 = false;
+        (&mut *k).l2_from_l1 = false;
         Ok(())
     }
 }

@@ -3,7 +3,7 @@ use crate::cube::abi::*;
 use crate::cube::route_api::{rs_out, rs_void};
 use core::ptr;
 pub(crate) unsafe fn sift_pck2_exact(s: Section<'_>) -> bool {
-    unsafe { rs_out(false, |o| crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(s, &mut *o)) }
+    unsafe { rs_out(false, |o| crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(s, o)) }
 }
 pub(crate) unsafe fn sift_pck2_overlay_pairmap(
     s: Section<'_>,
@@ -28,17 +28,15 @@ pub(crate) unsafe fn sift_scope_build_add_part_owned(
 ) -> u32 {
     unsafe {
         rs_out(0u32, |o| {
-            crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(
-                &mut *b, part_gen, ngranules, part_id, &mut *o,
-            )
+            crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(&mut *b, part_gen, ngranules, part_id, o)
         })
     }
 }
 pub(crate) unsafe fn sift_scope_build_begin(
-    spec: &crate::cube::abi::SiftScopeBuildSpecC,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
 ) -> *mut crate::cube::abi::RustScopeBuild {
-    unsafe { rs_out(ptr::null_mut(), |o| crate::f2::cube::build::sift_rs_f2a_scope_build_begin(&*spec, pm, o)) }
+    unsafe { rs_out(ptr::null_mut(), |o| crate::f2::cube::build::sift_rs_f2a_scope_build_begin(spec, pm, o)) }
 }
 pub(crate) use crate::f2::cube::build_run::sift_rs_f2a_scope_build_em_live as sift_scope_build_em_live;
 pub(crate) unsafe fn sift_scope_build_end(

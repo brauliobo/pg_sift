@@ -72,7 +72,7 @@ pub(super) unsafe fn for_each_handoff_batch<T: Record + Default>(
     }
 }
 pub(super) unsafe fn stitch_l1_nodes(
-    hr: &mut CSiftHandoffReader,
+    hr: *mut CSiftHandoffReader,
     ft: &SiftParShardFooterC,
     st: *mut SiftEmitStreamState,
     info: &SiftEmitStreamStitchC,
@@ -107,14 +107,14 @@ pub(super) unsafe fn stitch_l1_nodes(
                 d.key_ordinal += key_ord_base;
                 let (new_hi, need_off64) =
                     crate::f2::cube::emit::sections::relocate_l1_node_wide(&mut d, old_base, new_at, blen);
-                sift_rs_f2a_emit_stream_stitch_l1_desc(&mut *st, &d, new_hi, need_off64)?;
+                sift_rs_f2a_emit_stream_stitch_l1_desc(st, &d, new_hi, need_off64)?;
             }
             Ok(())
         })
     }
 }
 pub(super) unsafe fn stitch_roots_and_topk(
-    hr: &mut CSiftHandoffReader,
+    hr: *mut CSiftHandoffReader,
     ft: &SiftParShardFooterC,
     st: *mut SiftEmitStreamState,
     info: &SiftEmitStreamStitchC,
@@ -171,7 +171,7 @@ pub(super) unsafe fn stitch_roots_and_topk(
                     }
                 }
                 let tp = if tlens[i] > 0 { topk_buf.as_ptr().add(toff).cast::<c_char>() } else { ptr::null() };
-                sift_rs_f2a_emit_stream_stitch_root(&mut *st, &mut r, tp, tlens[i], need_off64)?;
+                sift_rs_f2a_emit_stream_stitch_root(st, &mut r, tp, tlens[i], need_off64)?;
                 toff += tlens[i] as usize;
             }
             Ok(())
@@ -187,7 +187,7 @@ pub(super) unsafe fn stitch_descs<T>(
     desc_off: u64,
     n: u32,
     off_at: usize,
-    dst_pool: &mut SiftScopePoolC,
+    dst_pool: *mut SiftScopePoolC,
     dst_count: *mut u32,
     key_ord_base: u32,
     byte_base: u64,
@@ -209,7 +209,7 @@ pub(super) unsafe fn stitch_descs<T>(
                     .wrapping_add(byte_base);
                 buf[base + off_at..base + off_at + 8].copy_from_slice(&bo.to_ne_bytes());
             }
-            dst_pool.append(&buf[..bytes as usize])?;
+            (*dst_pool).append(&buf[..bytes as usize])?;
         }
         *dst_count += n;
         Ok(())
@@ -219,7 +219,8 @@ unsafe fn stitch_batch_pool<T: Record + Default>(
     hr: *mut CSiftHandoffReader,
     off: u64,
     total: u32,
-    pool: &mut SiftScopePoolC,
+    pool: *mut SiftScopePoolC,
+
     mut fixup: impl FnMut(&mut T),
 ) -> Result<u32, sift_host::SiftError> {
     if total == 0 {
@@ -231,7 +232,7 @@ unsafe fn stitch_batch_pool<T: Record + Default>(
             for item in batch.iter_mut() {
                 fixup(item);
             }
-            pool.append(record_bytes(batch))
+            (*pool).append(record_bytes(batch))
         })?;
     }
     Ok(total)
@@ -250,7 +251,7 @@ pub(super) unsafe fn stitch_excl(
             hr.cast(),
             ft.excl_key_off,
             ft.nexcl_keys,
-            &mut *info.excl_key_pool,
+            info.excl_key_pool,
             |k| {
                 k.key_ord += key_ord_base;
                 k.all_off += excl_base;
@@ -262,7 +263,7 @@ pub(super) unsafe fn stitch_excl(
             hr.cast(),
             ft.excl_month_off,
             ft.nexcl_months,
-            &mut *info.excl_month_pool,
+            info.excl_month_pool,
             |c| c.cube_off += excl_base,
         )?;
         stitch_descs::<SiftScopeYearCellC>(
@@ -270,7 +271,7 @@ pub(super) unsafe fn stitch_excl(
             ft.excl_year_off,
             ft.nexcl_years,
             offset_of!(SiftScopeYearCellC, cube_off),
-            &mut *info.excl_year_pool,
+            info.excl_year_pool,
             info.nexcl_years,
             key_ord_base,
             excl_base,
@@ -280,7 +281,7 @@ pub(super) unsafe fn stitch_excl(
             ft.excl_db_off,
             ft.nexcl_dbs,
             offset_of!(SiftScopeDayBlockEntryC, off),
-            &mut *info.excl_db_pool,
+            info.excl_db_pool,
             info.nexcl_dbs,
             key_ord_base,
             excl_base,

@@ -538,7 +538,7 @@ pub(crate) unsafe fn sift_f2s_owns(p: &CScopeParts, member: i64, key: i64) -> bo
     unsafe {
         let pm = parts_pairs(p);
         let mut owns = false;
-        crate::pg_result(p.rel, || sift_rs_f2a_spm_owns_key(&*pm, member, key, &mut owns));
+        crate::pg_result(p.rel, || sift_rs_f2a_spm_owns_key(pm, member, key, &mut owns));
         owns
     }
 }
@@ -560,11 +560,11 @@ pub(crate) unsafe fn sift_f2s_owns_any(p: &CScopeParts, member: i64) -> bool {
         }
         crate::pg_result_val(p.rel.cast::<sift_abi::HostRel>().as_ref(), || {
             let mut it: SiftScopeOwnersC = sift_pg_base::zero::FromZeros::new_zeroed();
-            sift_rs_f2a_spm_owners(&*pm_ptr, member, &mut it)?;
+            sift_rs_f2a_spm_owners(pm_ptr, member, &mut it)?;
             if it.end - it.pos > keys.len() as u64 {
                 for &key in keys {
                     let mut hit = false;
-                    sift_rs_f2a_spm_owns_key(&*pm_ptr, member, key, &mut hit)?;
+                    sift_rs_f2a_spm_owns_key(pm_ptr, member, key, &mut hit)?;
                     if hit {
                         return Ok(true);
                     }
@@ -577,7 +577,7 @@ pub(crate) unsafe fn sift_f2s_owns_any(p: &CScopeParts, member: i64) -> bool {
                 if !has {
                     return Ok(false);
                 }
-                sift_rs_f2a_spm_key_of(&*pm_ptr, ord, &mut key)?;
+                sift_rs_f2a_spm_key_of(pm_ptr, ord, &mut key)?;
                 if keys.binary_search(&key).is_ok() {
                     return Ok(true);
                 }

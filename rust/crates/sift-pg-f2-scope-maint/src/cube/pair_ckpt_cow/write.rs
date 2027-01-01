@@ -3,7 +3,7 @@ use crate::cube::abi::Section;
 use crate::cube::abi::SiftScopePoolC;
 use crate::cube::out::ScopeOut;
 pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
-    arg: &mut CowOverlayState,
+    arg: *mut CowOverlayState,
     out: &mut dyn ScopeOut,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -14,7 +14,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
         if p.h.nblocks == 0 {
             if !p.edits.is_null() {
                 if (&*p.edits).nmembers > 0 {
-                    return sift_rs_f2a_pck2_write_pairs(out, &*p.edits);
+                    return sift_rs_f2a_pck2_write_pairs(out, p.edits);
                 }
             }
             let hsz = size_of::<SiftPairCkptV2HdrC>() as u64;
@@ -31,9 +31,9 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
             out.put(&hdr)?;
             return out.pad();
         }
-        let mut pool = SiftScopePoolC::default();
+        let mut pool = [0u64; 184];
         let mcxt = sift_host_current_mcxt();
-        sift_scpool_init(&mut pool, sift_pg_base::pg::context(mcxt), SIFT_SCOPE_POOL_INLINE)?;
+        sift_f2a_scpool_init(pool.as_mut_ptr().cast(), sift_pg_base::pg::context(mcxt), SIFT_SCOPE_POOL_INLINE)?;
         let mut stage = SiftPck2StageC::default_empty();
         let mut dec = CowBlockBuf::new();
         let mut raw = Vec::new();
@@ -68,10 +68,10 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
             };
             if ci_end == ci {
                 let mut out_blk = blk;
-                out_blk.data_off = pool.len;
+                out_blk.data_off = (*(pool.as_ptr()).cast::<crate::cube::abi::SiftScopePoolC>()).len;
                 if blk.data_len > 0 {
-                    status = sift_rs_f2a_scpool_append_section(
-                        &mut pool,
+                    status = sift_f2a_scpool_append_section(
+                        &mut (*pool.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>()),
                         p.sec.get(),
                         p.h.data_off + blk.data_off,
                         u64::from(blk.data_len),
@@ -85,12 +85,8 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                 }
                 if nblocks == bcap {
                     bcap = if bcap == 0 { 16 } else { bcap * 2 };
-                    blocks = crate::cube::common::regrow_in(
-                        core::ptr::null_mut(),
-                        blocks.cast(),
-                        (bcap as usize) * size_of::<SiftPairBlockV2C>(),
-                    )
-                    .cast::<SiftPairBlockV2C>();
+                    blocks = repalloc_or_alloc(blocks.cast(), (bcap as usize) * size_of::<SiftPairBlockV2C>())
+                        .cast::<SiftPairBlockV2C>();
                 }
                 blocks.add(nblocks as usize).write(out_blk);
                 nblocks += 1;
@@ -111,7 +107,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                         dec.members[oi],
                         &dec.keys[r0..r1],
                         &dec.mults[r0..r1],
-                        &mut pool,
+                        pool.as_mut_ptr().cast(),
                         &mut blocks,
                         &mut nblocks,
                         &mut bcap,
@@ -126,7 +122,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                         p,
                         p.changed[cj],
                         &mut stage,
-                        &mut pool,
+                        pool.as_mut_ptr().cast(),
                         &mut blocks,
                         &mut nblocks,
                         &mut bcap,
@@ -148,9 +144,9 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
             if !status.is_ok() {
                 break;
             }
-            status = crate::cube::pair_ckpt::sift_rs_f2a_pck2_stage_flush(
+            status = crate::f2::cube::pair_ckpt::pck2_stage_flush_pool(
                 &mut stage,
-                &mut pool,
+                pool.as_mut_ptr().cast(),
                 &mut blocks,
                 &mut nblocks,
                 &mut bcap,
@@ -175,7 +171,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
             nblocks,
             stage.keys,
             stage.mults,
-            &mut pool,
+            pool.as_mut_ptr().cast(),
         )
     }
 }
@@ -187,18 +183,21 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
         let p = &mut *arg.cast::<CowOverlayState>();
         if !p.has_mat {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.mcxt);
-            let mat_pool = &mut *p.mat_pool.as_mut_ptr().cast::<SiftScopePoolC>();
-            let st = sift_scpool_init(mat_pool, sift_pg_base::pg::context(p.mcxt), SIFT_SCOPE_POOL_INLINE);
+            let st = sift_f2a_scpool_init(
+                p.mat_pool.as_mut_ptr().cast(),
+                sift_pg_base::pg::context(p.mcxt),
+                SIFT_SCOPE_POOL_INLINE,
+            );
             if !st.is_ok() {
                 drop(_mcxt);
                 return st;
             }
-            let st = sift_rs_f2a_cow_write_pck2(&mut *arg, mat_pool);
+            let st = sift_rs_f2a_cow_write_pck2(arg, &mut *p.mat_pool.as_mut_ptr().cast::<SiftScopePoolC>());
             if !st.is_ok() {
                 drop(_mcxt);
                 return st;
             }
-            p.mat_sec.set(sift_scpool_section(mat_pool));
+            p.mat_sec.set(sift_f2a_scpool_section(p.mat_pool.as_ptr().cast()));
             p.has_mat = true;
             drop(_mcxt);
         }
@@ -235,7 +234,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
         ch.sort_unstable();
         ch.dedup();
         let mcxt = sift_host_current_mcxt();
-        let repeat = (h.flags & SIFT_PCK2_MULT) != 0 || (!edits.is_null() && { sift_spm_has_repeat(&*edits) });
+        let repeat = (h.flags & SIFT_PCK2_MULT) != 0 || (!edits.is_null() && { sift_spm_has_repeat(edits) });
         let nkeys = hint_nkeys + if !edits.is_null() { (&*edits).nkeys } else { 0 };
         let sec = SiftScopeSectionC::default();
         sec.set(s);
@@ -267,7 +266,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
 pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
-    pm: &SiftScopePairMapC,
+    pm: *const SiftScopePairMapC,
     ents: &mut *mut i64,
     n: &mut u32,
     cap: &mut u32,
@@ -285,8 +284,7 @@ pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
             }
             if *n == *cap {
                 let new_cap = if *cap == 0 { 64 } else { *cap * 2 };
-                *ents = crate::cube::common::regrow_in(core::ptr::null_mut(), (*ents).cast(), (new_cap as usize) * 8)
-                    .cast::<i64>();
+                *ents = repalloc_or_alloc((*ents).cast(), (new_cap as usize) * 8).cast::<i64>();
                 *cap = new_cap;
             }
             (*ents).add(*n as usize).write(member);

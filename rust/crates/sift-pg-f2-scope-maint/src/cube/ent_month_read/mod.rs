@@ -18,7 +18,7 @@ use crate::f2::cube::ent_month_day::{
 use crate::f2::cube::ent_month_part::em_key_cmp;
 use crate::f2::cube::extrema::{mm_and, mm_any, mm_eq, mm_or, mm_set, mm_test};
 use crate::f2::cube::out::ScopeOut;
-use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_close};
+use crate::f2::cube::pool::{sift_rs_f2a_scpool_init, sift_scpool_attach_budget, sift_scpool_close};
 use crate::host::sift_host_current_mcxt;
 use core::cell::RefCell;
 use core::cmp::Ordering;
@@ -69,13 +69,7 @@ impl<'a> EmOut<'a> {
         let limit = if pool_limit == 0 { sift_f2a_em_default_pool_limit() } else { pool_limit };
         let pool = || unsafe {
             let mut pool = SiftScopePoolC::new_zeroed();
-            crate::cube::pool::sift_rs_f2a_scpool_init_blk(
-                &mut pool,
-                sift_pg_base::pg::context(sift_host_current_mcxt()),
-                limit,
-                crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
-                crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
-            )?;
+            sift_rs_f2a_scpool_init(&mut pool, sift_pg_base::pg::context(sift_host_current_mcxt()), limit)?;
             sift_scpool_attach_budget(&mut pool, budget);
             Ok::<_, SiftError>(pool)
         };
@@ -139,7 +133,7 @@ impl<'a> EmOut<'a> {
         unsafe { sift_rs_f2a_scube_write(self.out, cube) }?;
         let cube_len = (self.len() - off) as u32;
         let mut day_mask_len = 0u8;
-        unsafe { sift_rs_f2a_em_dm_encode(Some(dm), u32::from(cube.shape.nmeas), self.out, &mut day_mask_len) }?;
+        unsafe { sift_rs_f2a_em_dm_encode(dm, u32::from(cube.shape.nmeas), self.out, &mut day_mask_len) }?;
         self.push(k, off, cube_len, day_mask_len)
     }
     pub(crate) fn finish(mut self) -> Result<(), SiftError> {
@@ -162,8 +156,10 @@ impl<'a> EmOut<'a> {
 }
 impl Drop for EmOut<'_> {
     fn drop(&mut self) {
-        sift_scpool_close(&mut self.entries);
-        sift_scpool_close(&mut self.fences);
+        unsafe {
+            sift_scpool_close(&mut self.entries);
+            sift_scpool_close(&mut self.fences);
+        }
     }
 }
 pub fn em_read_header(sec: Section<'_>) -> Result<Option<SiftScopeEntityMonthHeaderC>, SiftError> {
@@ -261,11 +257,12 @@ pub fn em_seek(m: &SiftScopeMetaC, entity_id: i64) -> Result<Option<(SiftScopeEn
 /// any leaf top2 synthesized when `scube_merge` combines single-value partial
 /// cubes; otherwise parallel/spilled builds diverge from in-memory serial builds.
 #[inline]
-pub(crate) unsafe fn em_clear_leaf_top2(acc: &mut SiftScopeCubeAccC) {
+pub(crate) unsafe fn em_clear_leaf_top2(acc: *mut SiftScopeCubeAccC) {
     unsafe {
-        if acc.leaf.is_null() {
+        if acc.is_null() || (&*acc).leaf.is_null() {
             return;
         }
+        let acc = &*acc;
         let leaf_s = sift_pg_base::guard::opt_slice_mut(acc.leaf, usize::from(acc.shape.nmeas));
         for m in 0..usize::from(acc.shape.nmeas) {
             let l = &mut leaf_s[m];
@@ -274,9 +271,9 @@ pub(crate) unsafe fn em_clear_leaf_top2(acc: &mut SiftScopeCubeAccC) {
         }
     }
 }
-unsafe fn em_merge_cube(acc: &mut SiftScopeCubeAccC, c: &mut SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
+unsafe fn em_merge_cube(acc: *mut SiftScopeCubeAccC, c: *mut SiftScopeCubeAccC) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let compat = sift_scope_shape_compatible(&acc.shape, &c.shape);
+        let compat = sift_scope_shape_compatible(&(&*acc).shape, &(&*c).shape);
         if !compat {
             sift_scube_free(c);
             return Err(crate::err_of(

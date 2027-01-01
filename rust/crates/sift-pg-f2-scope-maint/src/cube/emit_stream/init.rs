@@ -63,9 +63,9 @@ unsafe fn emit_stream_alloc_init(
         ]
         .into_iter()
         .filter(|(used, ..)| *used)
-        .try_for_each(|(_, pool, flag)| init_pool(&mut *pool, &mut *flag, sift_pg_base::pg::context(mcxt), cap));
+        .try_for_each(|(_, pool, flag)| init_pool(pool, &mut *flag, sift_pg_base::pg::context(mcxt), cap));
         if let Err(e) = status {
-            stream_close(raw.as_mut());
+            stream_close(raw);
             return Err(e);
         }
         if !shard_mode && use_opt {
@@ -79,7 +79,7 @@ unsafe fn emit_stream_alloc_init(
 }
 pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
     out: &mut (dyn ScopeOut + 'static),
-    em: &SiftEmitC,
+    em: *const SiftEmitC,
     pool_limit: u64,
     parent: &HostMemCtx,
     st_out: &mut *mut SiftEmitStreamState,
@@ -119,11 +119,12 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
             pool.borrow_source = source;
         }
         drop(_mcxt);
-        let res = sift_rs_f2a_emit_l0_section(out, &mut s.dir, &mut s.nsec, em, &mut s.l0_off64).and_then(|()| {
-            sift_rs_f2a_emit_begin_section(out, s.dir.as_mut_ptr(), &mut s.nsec, SEC_SCOPE_L1, &mut s.l1_start)
-        });
+        let res =
+            sift_rs_f2a_emit_l0_section(out, s.dir.as_mut_ptr(), &mut s.nsec, em, &mut s.l0_off64).and_then(|()| {
+                sift_rs_f2a_emit_begin_section(out, s.dir.as_mut_ptr(), &mut s.nsec, SEC_SCOPE_L1, &mut s.l1_start)
+            });
         if let Err(e) = res {
-            stream_close(raw.as_mut());
+            stream_close(raw);
             return Err(e);
         }
         s.out = OutRef::new(out);

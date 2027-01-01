@@ -29,8 +29,10 @@ pub(crate) unsafe fn sift_f2s_mem_open(
     }
     ret_val
 }
-pub(crate) unsafe fn sift_f2s_absorbed_verify(index: &sift_abi::HostRel, base: &sift_abi::HostRel, m: *const c_void) {
+pub(crate) unsafe fn sift_f2s_absorbed_verify(index: &sift_abi::HostRel, base: *mut u8, m: *const c_void) {
     unsafe {
-        crate::pg_try_fn(index.as_ptr(), || sift_rs_f2b_absorbed_verify(index, base, &*m.cast()));
+        crate::pg_try_fn(index.as_ptr(), || {
+            sift_rs_f2b_absorbed_verify(index, &*base.cast::<sift_abi::HostRel>(), &*m.cast())
+        });
     }
 }

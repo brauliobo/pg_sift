@@ -360,7 +360,7 @@ unsafe fn dim_col_meta_one(
             has_path,
             is_jkey,
             is_key_order: sift_f2s_key_order_leaf(store, leaf),
-            kept: kept(store, cfg.spec.cast::<crate::scope::store::cfg::structs::CScopeKeyDecl>().as_ref(), leaf),
+            kept: kept(store, cfg.spec.cast(), leaf),
             plain_leaf: sift_f2s_plain_leaf(&*d_ptr),
             inexact: st.is_some_and(|x| x.inexact),
             present: st.is_some_and(|x| x.present),

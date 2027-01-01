@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
             hv = sift_rs_f2a_scope_object_cube_live(
                 &sc.meta,
                 rb,
-                &*(core::ptr::from_ref(qq_ptr).cast::<SiftScopeQueryNeedsC>()),
+                core::ptr::from_ref(qq_ptr).cast::<SiftScopeQueryNeedsC>(),
                 sc.entity(),
                 out,
                 &mut dstats,
@@ -152,7 +152,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_changed(
         let mut ed = SiftScopeEditC::default();
         sift_rs_f2a_scope_overlay_classify(
             &*(&raw const sc.meta),
-            r_ptr.as_ref(),
+            r_ptr,
             key,
             sc.entity(),
             ch.as_ptr(),
@@ -212,11 +212,11 @@ pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
         let span = SiftScopeSpanC { lo, hi, all: false, hi_open: false };
         sift_rs_f2a_scope_overlay_slice(
             &*(&raw const sc.meta),
-            r.as_ref(),
+            r,
             key,
             core::ptr::from_ref(q_ptr).cast::<SiftScopeQueryNeedsC>(),
             sc.entity(),
-            sift_pg_base::guard::opt_slice(sc.changed, (sc.nchanged).max(0) as usize),
+            sc.changed,
             sc.nchanged,
             span,
             out_ptr,
@@ -302,7 +302,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
         let mut ex = SiftScopeCubeAccC::default();
         let (mut hv, mut ge) = (false, false);
         let st = if kind == 0 {
-            let s1 = sift_rs_f2a_scope_key_year_cube_mask_with_root(m, Some(rb), ord, a, need_c, out_ptr, &mut hv);
+            let s1 = sift_rs_f2a_scope_key_year_cube_mask_with_root(m, rb, ord, a, need_c, out_ptr, &mut hv);
             if s1.is_ok() && ue && hex {
                 sift_rs_f2a_scope_excl_year_cube_mask_stored(&*m_v, ord, a, need_c, &mut ex, &mut ge)
             } else {
@@ -331,8 +331,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
                 s1
             }
         } else {
-            let s1 =
-                sift_rs_f2a_scope_key_dayrange_cube_mask_with_root(m, Some(rb), ord, a, b, need_c, out_ptr, &mut hv);
+            let s1 = sift_rs_f2a_scope_key_dayrange_cube_mask_with_root(m, rb, ord, a, b, need_c, out_ptr, &mut hv);
             if s1.is_ok() && ue && hex {
                 if is_pl {
                     sift_rs_f2a_v3_dayrange_cube_with_root(

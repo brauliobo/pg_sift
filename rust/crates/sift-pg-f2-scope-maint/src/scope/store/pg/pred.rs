@@ -159,10 +159,12 @@ impl ScopePredicate {
                 if columns.iter().any(|column| column.att == i32::from(att)) {
                     continue;
                 }
-                let leaf = sift_f2b_hook_cfg_predicate_col(
+                let mut leaf = -1;
+                sift_f2b_hook_cfg_predicate_col(
                     p.rel.cast::<sift_abi::HostRel>().as_ref(),
                     &*p.store_ptr().cast(),
                     att,
+                    &mut leaf,
                 )?;
                 columns.push(ClauseColumn { att: att.into(), leaf, lanes: sift_pg_col_value_lanes(p.leaf_def(leaf)) });
             }

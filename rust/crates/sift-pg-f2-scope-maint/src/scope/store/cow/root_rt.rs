@@ -207,7 +207,7 @@ impl CScopeStorageFull {
                             ord,
                             &pk,
                             packed,
-                            old,
+                            &*old,
                             gen_id,
                             nk,
                             fl,

@@ -33,8 +33,9 @@ pub(super) use crate::scope::store::abi::{
     CF2ScopeRun, CHandoffLen, CMemTracker, CScopeBuildSpec, CScopeDimPlan, CScopeInput, CScopeStorageFull,
     SIFT_F2_PHASE_SCOPE, with_refreshes,
 };
+pub(super) use crate::scope::store::cfg::api::sift_f2s_maps_sort_put;
 pub(super) use crate::scope::store::cfg::maps::{
-    sift_f2s_bind_maps, sift_rs_f2b_maps_count, sift_rs_f2b_maps_pick, sift_rs_f2b_maps_sort, sift_rs_f2b_maps_sort_put,
+    sift_f2s_bind_maps, sift_rs_f2b_maps_count, sift_rs_f2b_maps_pick, sift_rs_f2b_maps_sort,
 };
 pub(super) use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull, CScopeMapMeasures};
 pub(super) use crate::scope::store::cow::api::{
@@ -261,6 +262,15 @@ pub(crate) unsafe fn sift_f2s_par_begin(
         res
     }
 }
+unsafe extern "C" fn map_sink(arg: *mut c_void, m: *const CSiftScopeMapMeasure, count: u64) {
+    unsafe {
+        let out: &mut dyn ScopeOut = &mut *arg.cast::<CSiftHandoffWriter>();
+        sift_pg_base::pg::frame::global::result(|| {
+            out.append(sift_pg_base::guard::opt_slice(m.cast(), size_of::<CSiftScopeMapMeasure>()))?;
+            out.put(&count)
+        });
+    }
+}
 impl ScopeOut for ParOutput {
     fn append(&mut self, bytes: &[u8]) -> Result<(), SiftError> {
         let out = unsafe { &mut *self.writer };
@@ -375,7 +385,7 @@ pub(super) unsafe fn participate(
             (*wc).mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx));
         }
     }
-    let mut cx_mcxt = wc.is_null().then(|| unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) });
+    let mut cx_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) });
     let out = host_palloc(size_of::<CSiftHandoffWriter>(), true)?.cast::<CSiftHandoffWriter>();
     let mem = host_palloc(size_of::<CMemTracker>(), true)?.cast::<CMemTracker>();
     unsafe {
@@ -463,7 +473,7 @@ pub(super) unsafe fn participate(
     format_handoff_name(&mut name_buf, pfx, who);
     unsafe {
         sift_handoff_writer_init(
-            out.cast(),
+            &mut *out.cast(),
             handoff_slot(sh, who).cast(),
             (*sh).handoff_slot,
             &mut *(*sh).fileset.as_mut_ptr().cast(),
@@ -498,14 +508,7 @@ pub(super) unsafe fn participate(
                 ));
                 crate::pg_try_fn((*p).rel, || {
                     let _prev_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan.cx);
-                    sift_rs_f2b_maps_count(&*p, s, |m, count| {
-                        let writer: &mut dyn ScopeOut = &mut *out;
-                        writer.append(sift_pg_base::guard::opt_slice(
-                            ptr::from_ref(m).cast(),
-                            size_of::<CSiftScopeMapMeasure>(),
-                        ))?;
-                        writer.put(&count)
-                    })
+                    sift_rs_f2b_maps_count(&*p, s, Some(map_sink), out.cast())
                 });
                 let _ = sift_pg_w6b_mem_used(&mut *mem);
             }
@@ -541,7 +544,7 @@ pub(super) unsafe fn participate(
         }
         #[cfg(feature = "testing")]
         super::pg_leaf::reset_directory_loads();
-        let b = unsafe { sift_scope_build_begin(&*((&raw const spec).cast()), &mut pm) };
+        let b = unsafe { sift_scope_build_begin((&raw const spec).cast(), &mut pm) };
         unsafe { (*pcb).build = b };
         unsafe {
             sift_f2s_dims_seed(&mut *b, &dim_plan)?;

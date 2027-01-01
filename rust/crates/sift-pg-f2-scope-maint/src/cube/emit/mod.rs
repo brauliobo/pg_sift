@@ -31,7 +31,7 @@ use crate::f2::cube::route_parts::{
 use crate::f2::cube::topk::sift_hdr_rings;
 use crate::f2::cube::wire::{put_var, wire_zig};
 use crate::f2::cube::{align8_u64, pfree};
-use core::ffi::{c_char, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
@@ -96,13 +96,13 @@ pub(crate) fn shift_u32_checked(off: u32, delta: i64, what: &str) -> Result<u32,
     Ok(v as u32)
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
-pub fn sift_rs_f2a_scope_shift_u32(
+pub unsafe fn sift_rs_f2a_scope_shift_u32(
     off: u32,
     delta: i64,
-    what: Option<&core::ffi::CStr>,
+    what: *const c_char,
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    let w = if what.is_none() { "scope" } else { what.unwrap_or_default().to_str().unwrap_or("scope") };
+    let w = if what.is_null() { "scope" } else { unsafe { CStr::from_ptr(what) }.to_str().unwrap_or("scope") };
     match shift_u32_checked(off, delta, w) {
         Ok(v) => {
             *out = v;
@@ -151,7 +151,7 @@ pub unsafe fn sift_rs_f2a_sdict_write(dr: &SiftScopeDictC, out: &mut dyn ScopeOu
 }
 pub unsafe fn sift_rs_f2a_sdict_write_stream(
     out: &mut dyn ScopeOut,
-    d: &SiftScopeDictC,
+    d: *const SiftScopeDictC,
     wide: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -232,12 +232,12 @@ pub unsafe fn sift_scope_months_cover(months: &SiftScopeMonthTableC, rows: u64) 
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
     blk: &mut PgBytes<'_>,
-    months: &SiftScopeMonthTableC,
+    months: *const SiftScopeMonthTableC,
     all_off: u32,
     all_len: u32,
     mut opt: Option<&mut SiftOptWritersC>,
     top2_min_rows: u32,
-    dir_out: &mut u32,
+    dir_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_emit(0);
@@ -283,8 +283,8 @@ fn same_cube_inline(
 pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
     blk: &mut PgBytes<'_>,
     root: &mut SiftScopeL2RootC,
-    all: &SiftScopeCubeAccC,
-    months: &SiftScopeMonthTableC,
+    all: *const SiftScopeCubeAccC,
+    months: *const SiftScopeMonthTableC,
     mut opt: Option<&mut SiftOptWritersC>,
     top2_min_rows: u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -316,7 +316,7 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
             }
             return sift_rs_f2a_scope_write_months_ex(
                 blk,
-                &*months,
+                months,
                 rr.all_cube_off,
                 rr.all_cube_len,
                 opt,

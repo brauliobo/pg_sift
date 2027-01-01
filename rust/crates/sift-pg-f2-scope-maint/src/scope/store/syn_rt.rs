@@ -1,4 +1,3 @@
-use super::open::StoredLayout;
 use super::pack_open::sift_rs_f2b_scope_open_part;
 use super::pg_leaf::{
     sift_pg_bms_add_member, sift_pg_col_meta_caps, sift_pg_col_meta_tail_apply, sift_pg_page_col_meta,
@@ -19,16 +18,16 @@ use crate::f2::preagg::derived::abi::SiftDerivedLedger;
 use crate::f2::scope::common::{
     SEC_SCOPE_DELTA_JOURNAL, SIFT_DERIVED_READY, SIFT_SDIM_ARR_FLAGS, SIFT_SMETA_DSETS, SIFT_SMETA_MULTI_TOPK,
 };
-use crate::scope::store::cfg::structs::CF2Store;
 use crate::scope::store::chunk::tree_opt::sift_rs_f2b_ctree_read;
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 use crate::scope::store::delta::journal::verify_journal;
 use crate::scope::store::over::core::CSiftMeasMask;
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_SCOPE};
-use sift_abi::{HostRel, PgBitmapset, SiftStatus};
+use sift_abi::{HostRel, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 pub(crate) use sift_f2_scope_store::store_syn_rt_records::CScopeLayoutListCube;
 use sift_f2_scope_store::store_syn_rt_records::{CScopeTopKDesc, SIFT_F25_SCOPE_SYNOPSIS};
@@ -122,15 +121,12 @@ pub(crate) unsafe fn ctree_verify_part(
 }
 pub(crate) unsafe fn syn_collect(
     index: Option<&HostRel>,
-    ledger: Option<&SiftDerivedLedger>,
-    raw: &mut CPlanSynopsisBuildRaw,
+    ledger_ptr: *const SiftDerivedLedger,
+    raw_out: *mut CPlanSynopsisBuildRaw,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *raw = sift_pg_base::zero::FromZeros::new_zeroed();
-        let Some(ledger) = ledger else {
-            return Ok(());
-        };
-        if index.is_none() {
+        *raw_out = sift_pg_base::zero::FromZeros::new_zeroed();
+        if index.is_none() || ledger_ptr.is_null() {
             return Ok(());
         }
         let (mut is_scope_am, mut minor, mut ext_ok, mut _f25) = (false, 0u16, false, false);
@@ -144,6 +140,7 @@ pub(crate) unsafe fn syn_collect(
         if !is_scope_am || !ext_ok || minor < SIFT_F2_FMT_2_4 {
             return Ok(());
         }
+        let (ledger, raw) = (&*ledger_ptr, &mut *raw_out);
         raw.eligible = true;
         sift_pg_base::guard::copy_opt(
             (&raw const ledger.header).cast::<u8>(),
@@ -330,34 +327,46 @@ pub(crate) fn syn_links_match(meta: &SiftColMetaPageData, link_gen: u64, link_bl
     let m = meta;
     link_gen == m.derived_link_gen && link_blk == m.derived_link_blk && nlinks == m.nderived_links
 }
-pub(crate) fn syn_fill_layout_apply(
+pub(crate) unsafe fn syn_fill_layout_apply(
     rel: &HostRel,
-    store: &CF2Store,
+    _owner: *mut c_void,
+    store: *const sift_abi::handles::SiftF2Store,
     time_leaf: i32,
-    syn: &CScopePlanSynopsis,
-    out: &mut StoredLayout,
-) -> Result<bool, sift_host::SiftError> {
+    syn_ptr: &CScopePlanSynopsis,
+    dims_layout_ptr: *mut CSiftF2ScopeLayout,
+    has_base_bins: &mut bool,
+    base_bins_ptr: *mut SiftScopeBaseBinsC,
+    summary_gen: &mut u64,
+    topk: &mut i32,
+    rings: &mut *mut c_void,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
+        {
+            *ok_out = false
+        };
         let mut loc = CRelFileLocator::default();
         let (mut shash, mut thash, mut is_tbl, mut ncols) = (0u64, 0u32, false, 0i32);
         let mut cols_ptr = ptr::null();
-        sift_pg_rel_and_store_meta(
-            rel,
-            ptr::from_ref(store).cast(),
-            &mut loc,
-            &mut shash,
-            &mut thash,
-            &mut is_tbl,
-            &mut ncols,
-            &mut cols_ptr,
-        );
-        let layout = &mut *ptr::from_mut(&mut out.dims).cast::<CSiftF2ScopeLayout>();
+        {
+            sift_pg_rel_and_store_meta(
+                rel,
+                store.cast(),
+                &mut loc,
+                &mut shash,
+                &mut thash,
+                &mut is_tbl,
+                &mut ncols,
+                &mut cols_ptr,
+            );
+        }
+        let (syn, layout) = (syn_ptr, &mut *dims_layout_ptr);
         if syn.hdr.link_hdr.base_relnumber != loc.rel_number
             || syn.hdr.link_hdr.base_spc_oid != loc.spc_oid
             || u64::from(syn.hdr.link_hdr.base_schema_hash) != shash
             || (is_tbl && syn.hdr.schema_hash != u64::from(thash))
         {
-            return Ok(false);
+            return Ok(());
         }
         layout.has_entity_month = (syn.hdr.flags & SIFT_SSYN_HAS_ENTITY_MONTH) != 0;
         layout.has_em_day_masks = (syn.hdr.flags & SIFT_SSYN_HAS_EM_DAY_MASKS) != 0;
@@ -367,7 +376,7 @@ pub(crate) fn syn_fill_layout_apply(
         for d in 0..usize::from(syn.hdr.ndims) {
             let leaf = i32::from(syn.hdr.dim_leaf[d]);
             if leaf < 0 || leaf >= ncols {
-                return Ok(false);
+                return Ok(());
             }
             let col = &cols[leaf as usize];
             let ld = &mut layout.dims[d];
@@ -383,33 +392,37 @@ pub(crate) fn syn_fill_layout_apply(
         for r in 0..usize::from(syn.hdr.nrollups) {
             layout.rollups[r] = syn.hdr.rollups[r];
         }
-        out.summary_gen = syn.hdr.summary_gen;
-        out.topk = i32::from(syn.hdr.topk);
-        let add_ring = |rings: &mut *mut PgBitmapset, lf: i32| -> Result<(), sift_host::SiftError> {
-            let attno = i32::from(cols[lf as usize].attno);
-            sift_pg_bms_add_member((*rings).cast(), attno, ptr::from_mut(rings).cast())
-        };
+        {
+            *summary_gen = syn.hdr.summary_gen;
+            *topk = i32::from(syn.hdr.topk);
+        }
         if syn.hdr.nrings > 0 && time_leaf >= 0 && time_leaf < ncols {
-            add_ring(&mut out.rings, time_leaf)?;
+            let attno = i32::from(cols[time_leaf as usize].attno);
+            { sift_pg_bms_add_member((*rings).cast(), attno, rings) }?;
         }
         let lim = usize::from(syn.hdr.nrings).min(usize::from(SIFT_SCOPE_TOPK_RINGS_CAP));
         for q in 1..lim {
             let lf = i32::from(syn.hdr.ring_leaf[q - 1]);
             if lf >= 0 && lf < ncols {
-                add_ring(&mut out.rings, lf)?;
+                let attno = i32::from(cols[lf as usize].attno);
+                { sift_pg_bms_add_member((*rings).cast(), attno, rings) }?;
             }
         }
-        layout.ring_cols = out.rings;
-        if (syn.hdr.flags & SIFT_SSYN_HAS_BASE_BINS) != 0 {
-            out.has_base_bins = true;
-            let bins = CSiftMeasMask::from_u32(syn.hdr.base_bin_meas);
-            out.base_bins.bin_meas.w = bins.w;
-            for m in 0..SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS {
-                if bins.test(m as u32) {
-                    out.base_bins.bin_cut[m] = syn.hdr.base_bin_cut[m];
+        {
+            layout.ring_cols = (*rings).cast();
+            if (syn.hdr.flags & SIFT_SSYN_HAS_BASE_BINS) != 0 {
+                *has_base_bins = true;
+                let bb = &mut *base_bins_ptr;
+                let bins = CSiftMeasMask::from_u32(syn.hdr.base_bin_meas);
+                bb.bin_meas.w = bins.w;
+                for m in 0..SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS {
+                    if bins.test(m as u32) {
+                        bb.bin_cut[m] = syn.hdr.base_bin_cut[m];
+                    }
                 }
             }
+            *ok_out = true;
         }
-        Ok(true)
+        Ok(())
     }
 }

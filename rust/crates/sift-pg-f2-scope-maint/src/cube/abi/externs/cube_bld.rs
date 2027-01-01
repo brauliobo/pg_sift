@@ -49,8 +49,8 @@ pub unsafe fn sift_f2a_sbld_key_rec_set_l2(rec: &mut SiftKeyRecC, sec: Section<'
     rec.l2block_len = len;
 }
 
-pub(crate) unsafe fn close_sort_files(s: &mut SiftScopeSortC) {
-    for pool in &mut (*s).pool {
+pub(crate) unsafe fn close_sort_files(s: *mut SiftScopeSortC) {
+    for pool in unsafe { &mut (*s).pool } {
         pool.spill.close_files();
     }
 }
@@ -72,13 +72,13 @@ pub unsafe fn sift_f2a_sbld_run_close_files(b: &mut RustScopeBuild) {
         }
         b.spills.spill.close_files();
         sift_f2a_sbld_end_close_files(&raw mut b.end_work);
-        close_sort_files(&mut *((&raw mut b.homes.parts).cast()));
+        close_sort_files((&raw mut b.homes.parts).cast());
         let [raw_a, raw_b] = &mut b.raw;
         for pool in [&mut b.l0pool, &mut b.entries_pool, &mut b.l1pool, raw_a, raw_b] {
             pool.spill.close_files();
         }
-        sift_f2a_mpost_close_files(&mut b.mpost);
-        crate::cube::ent_month::run_writer::em_drop_impl(b.em.as_mut(), true);
+        sift_f2a_mpost_close_files(&raw mut b.mpost);
+        crate::f2::cube::ent_month::run_writer::sift_em_drop_unwind(b.em);
         b.em = ptr::null_mut();
     }
 }
@@ -98,7 +98,7 @@ pub unsafe fn sift_f2a_sbld_build_close_files(b: &mut crate::cube::abi::RustScop
 }
 pub unsafe fn sift_f2a_sbld_preagg_info(
     b_v: *mut RustScopeBuild,
-    src_v: Option<&SiftScopeGranSourceC>,
+    src_v: *const SiftScopeGranSourceC,
     has_part_preagg: &mut bool,
     flags: &mut u32,
     shape: &mut SiftScopeShapeC,
@@ -117,7 +117,7 @@ pub unsafe fn sift_f2a_sbld_preagg_info(
 ) {
     unsafe {
         let b = &*b_v;
-        *has_part_preagg = src_v.is_some_and(SiftScopeGranSourceC::has_members);
+        *has_part_preagg = src_v.as_ref().is_some_and(SiftScopeGranSourceC::has_members);
         *flags = b.spec.flags;
         *shape = b.spec.shape;
         *time_leaf = b.spec.time_leaf;
@@ -134,7 +134,7 @@ pub unsafe fn sift_f2a_sbld_preagg_info(
             b.spec.map_meas.cast::<SiftScopeMapMeasuresC>().as_ref(),
             b.spec.list_meas.cast::<SiftScopeListMeasuresC>().as_ref(),
         );
-        *em_live = crate::f2::cube::ent_month_part::sift_em_live(b.em.as_ref());
+        *em_live = crate::f2::cube::ent_month_part::sift_em_live(b.em);
     }
 }
 #[inline]
@@ -170,7 +170,7 @@ pub fn sift_f2a_spec_join_info(spec: &SiftScopeBuildSpecC, shape: &mut SiftScope
     *flags = sp.flags;
 }
 unsafe extern "C" fn pcw_pools_reset_cb(arg: *mut c_void) {
-    unsafe { sift_f2a_pcw_pools_abort(&mut *arg.cast()) };
+    unsafe { sift_f2a_pcw_pools_abort(arg.cast()) };
 }
 pub unsafe fn sift_f2a_pcw_pools_create(
     cx: &HostMemCtx,
@@ -190,18 +190,16 @@ pub unsafe fn sift_f2a_pcw_pools_create(
         }
         crate::call_host_ptr(|err| crate::host::sift_host_mcxt_register_cb(own_cx, pcw_pools_reset_cb, p.cast(), err))?;
         let p_ref = &mut *p;
-        crate::cube::pool::sift_rs_f2a_scpool_init_blk(
-            &mut p_ref.blob_pool,
+        crate::f2::cube::pool::sift_rs_f2a_scpool_init(
+            &raw mut p_ref.blob_pool,
             sift_pg_base::pg::context(own_cx),
             pool_inline,
-            crate::f2::cube::abi::SIFT_SCOPE_POOL_BLK,
-            crate::f2::cube::abi::SIFT_SCOPE_SPILL_SLOTS,
         )?;
-        crate::f2::cube::pool::sift_scpool_attach_budget(&mut p_ref.blob_pool, budget);
+        crate::f2::cube::pool::sift_scpool_attach_budget(&raw mut p_ref.blob_pool, budget);
         crate::f2::cube::pool::sort::sift_scsort_init(
-            &mut p_ref.entry_sort,
+            &raw mut p_ref.entry_sort,
             sift_pg_base::pg::context(own_cx),
-            crate::cube::pool::sort::sort_budget(budget)?,
+            budget,
             core::mem::size_of::<SiftScopePartContribEntryC>() as u32,
             Some(crate::f2::cube::part_contrib::sift_f2a_pcontrib_entry_cmp),
             false,
@@ -212,14 +210,31 @@ pub unsafe fn sift_f2a_pcw_pools_create(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_pcw_pools_abort(p_v: &mut RustPcwPools) {
+pub unsafe fn sift_f2a_pcw_pools_abort(p_v: *mut RustPcwPools) {
     unsafe {
         let p = &mut *p_v;
         p.blob_pool.spill.close_files();
         p.dir_pool.spill.close_files();
-        close_sort_files(&mut p.entry_sort);
+        close_sort_files(&raw mut p.entry_sort);
     }
 }
+#[inline]
+pub unsafe fn sift_f2a_pcw_pools_fields(
+    p_v: *mut RustPcwPools,
+    blob_pool: &mut *mut c_void,
+    dir_pool: &mut *mut c_void,
+    entry_sort: &mut *mut c_void,
+    sort_budget: &mut *mut c_void,
+) {
+    unsafe {
+        let p = &mut *p_v;
+        *blob_pool = (&raw mut p.blob_pool).cast();
+        *dir_pool = (&raw mut p.dir_pool).cast();
+        *entry_sort = (&raw mut p.entry_sort).cast();
+        *sort_budget = p.entry_sort.budget.cast();
+    }
+}
+
 #[inline]
 pub fn sift_f2a_sbld_pcontrib_set_ready(b_v: &mut RustScopeBuild, set_multi: bool, set_ready: bool, ready: bool) {
     let b = &mut *b_v;
@@ -231,10 +246,10 @@ pub fn sift_f2a_sbld_pcontrib_set_ready(b_v: &mut RustScopeBuild, set_multi: boo
     }
 }
 pub unsafe fn sift_f2a_merge_job_pcontrib_info(
-    job_v: &SiftScopeMergeJobC,
+    job_v: *const SiftScopeMergeJobC,
     nsrc: &mut u32,
     metas_out: &mut *const *const SiftScopeMetaC,
-    shape: &mut SiftScopeShapeC,
+    shape: *mut SiftScopeShapeC,
     time_leaf: &mut i16,
     has_multi: &mut bool,
     pool_budget: &mut *mut SiftScopePoolBudgetC,
@@ -271,9 +286,9 @@ pub unsafe fn sift_f2a_refresh_job_dirty_parts_info(
     job_v: &RustRefreshJob,
     parts: *mut *const SiftScopePartMapEntryC,
     part_ids: *mut *const u64,
-    nparts: &mut u32,
+    nparts: *mut u32,
     dirty_part_ids: *mut *const u64,
-    ndirty_part_ids: &mut u32,
+    ndirty_part_ids: *mut u32,
 ) {
     unsafe {
         let j = job_v;

@@ -309,7 +309,8 @@ pub(crate) unsafe fn sift_f2s_part_preagg(
                     {
                         return Ok(false);
                     }
-                    let Some(dmaps) = load_dim_maps(p, s, sp, &*cand.stored.index, ppart, &pp.cube[ci], cand)? else {
+                    let Some(dmaps) = load_dim_maps(p, s, sp, &*cand.stored.index, &mut *ppart, &pp.cube[ci], cand)?
+                    else {
                         return Ok(false);
                     };
                     let dc_ptrs: [*const i64; SIFT_SCOPE_DIMS_CAP] = core::array::from_fn(|d| {

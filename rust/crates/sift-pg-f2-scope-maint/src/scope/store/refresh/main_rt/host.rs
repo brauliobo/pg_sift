@@ -62,8 +62,8 @@ struct Refresh<'a> {
     hplan: CScopeHandoffPlan,
     diff: CSiftF2PartDiff,
     changed: SiftConnKeysC,
-    edits: Option<&'a mut SiftScopePairMapC>,
-    pairs: Option<&'a mut SiftScopePairMapC>,
+    edits: *mut SiftScopePairMapC,
+    pairs: *mut SiftScopePairMapC,
     budget: CSiftScopeRefreshBudget,
     stamps: JournalStamps,
     out_ref: &'a mut CSiftManifestScopeRef,
@@ -101,8 +101,8 @@ impl<'a> Refresh<'a> {
             hplan: FromZeros::new_zeroed(),
             diff: CSiftF2PartDiff::default(),
             changed: SiftConnKeysC::default(),
-            edits: None,
-            pairs: None,
+            edits: ptr::null_mut(),
+            pairs: ptr::null_mut(),
             budget,
             stamps: JournalStamps::default(),
             out_ref,
@@ -143,9 +143,7 @@ impl<'a> Refresh<'a> {
         // SAFETY: the maps and the plan are ours and nothing reads them afterwards.
         unsafe {
             pg_try_copy(|| {
-                for map in [self.pairs.take(), self.edits.take()].into_iter().flatten() {
-                    spm_free(map);
-                }
+                free_pair_maps(&mut *self.pairs, &mut *self.edits);
                 handoff_cleanup(self.composed, &mut self.hplan, &mut self.handed_off);
             })?;
         }
@@ -184,15 +182,14 @@ impl RefreshHost for Refresh<'_> {
                 let (read, lagged) = PairJournal::new(&*owner, ord, &*self.old, &*snap).refresh_edits(cap, true);
                 self.pair_fallback = read.fallback;
                 self.changed = read.changed;
-                self.edits = read.edits.as_mut();
+                self.edits = read.edits;
                 if !read.known() {
                     return None;
                 }
-                let fits = self.edits.as_ref().is_none_or(|m| m.npairs <= self.budget.pair_cap());
+                let fits = self.edits.is_null() || (*self.edits).npairs <= self.budget.pair_cap();
                 if !fits {
-                    if let Some(edits) = self.edits.take() {
-                        spm_free(edits);
-                    }
+                    spm_free(self.edits);
+                    self.edits = ptr::null_mut();
                     sift_conn_keys_free(&mut self.changed);
                     return Some(JournalEdits { changed: 0, fits, lagged });
                 }
@@ -323,7 +320,8 @@ impl RefreshHost for Refresh<'_> {
     }
     fn merge_pairs(&mut self) -> Result<Option<&'static CStr>, SiftError> {
         let (old, changed) = (if self.composed { &self.handed_off } else { &*self.old }, &self.changed);
-        if let Some(edits) = self.edits.take() {
+        let edits = core::mem::replace(&mut self.edits, ptr::null_mut());
+        if !edits.is_null() {
             // SAFETY: the summary is open and its pairs take over the edits.
             self.pairs = unsafe {
                 let checkpoint = old.pair_ckpt_v2.get();
@@ -334,16 +332,15 @@ impl RefreshHost for Refresh<'_> {
                     let multiset = old.hdr.flags & SIFT_SMETA_MULTISET != 0;
                     let pairs = pg_try_copy(|| sift_scope_member_pairmap(old))?;
                     sift_f2s_merge_pairs(
-                        pairs.as_mut(),
-                        edits,
+                        &mut *pairs,
+                        &*edits,
                         sift_pg_base::guard::opt_slice(keys, n as usize),
                         multiset,
                     )?
                 }
-                .as_mut()
             };
         }
-        if self.pairs.is_some() {
+        if !self.pairs.is_null() {
             return Ok(None);
         }
         let why = self.pair_fallback;
@@ -361,7 +358,7 @@ impl RefreshHost for Refresh<'_> {
     fn write(&mut self, how: Rewrite) -> Result<bool, SiftError> {
         let input = &mut self.input;
         let old = if self.composed { &mut self.handed_off } else { &mut *self.old };
-        let pairs = self.pairs.take().map_or(ptr::null_mut(), ptr::from_mut);
+        let pairs = core::mem::replace(&mut self.pairs, ptr::null_mut());
         // SAFETY: the relations are open and the writer frees the pairs.
         let written = unsafe {
             pg_try_copy(|| {

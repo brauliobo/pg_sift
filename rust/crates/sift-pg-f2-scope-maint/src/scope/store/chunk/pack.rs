@@ -208,7 +208,7 @@ fn put_planned_chunk(
     unsafe {
         let cur_len = out.len();
         let mut copy_reused = |add_total: bool| -> Result<u64, SiftError> {
-            let off = copy_reused_chunk(out, old_ctree.as_mut(), p.old_off, p.old_len, is_hot)?;
+            let off = copy_reused_chunk(out, &mut *old_ctree, p.old_off, p.old_len, is_hot)?;
             #[cfg(feature = "testing")]
             {
                 let st = &mut *crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr();

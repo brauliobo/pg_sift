@@ -364,7 +364,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
                     heap,
                     &*base_rel.cast::<sift_abi::HostRel>(),
                     index,
-                    (&raw const *full).cast(),
+                    &*(&raw const *full).cast(),
                     plan.cast(),
                     (&raw mut splan).cast(),
                 )

@@ -30,9 +30,7 @@ pub(crate) unsafe fn sift_scope_build_try_preagg_part(
 ) -> bool {
     unsafe {
         rs_out(false, |o| {
-            crate::f2::cube::build_preagg::sift_rs_f2a_scope_build_try_preagg_part(
-                b, src, base_gidx, ngranules, &mut *o,
-            )
+            crate::f2::cube::build_preagg::sift_rs_f2a_scope_build_try_preagg_part(b, src, base_gidx, ngranules, o)
         })
     }
 }
@@ -42,14 +40,10 @@ pub(crate) unsafe fn sift_scope_cube_live(
     r: *const SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
     e: crate::scope::store::entity::ScopeEntity<'_>,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
     st_in: *mut SiftScopeDeltaStatsC,
 ) -> bool {
-    unsafe {
-        rs_out(false, |o| {
-            crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_live(m, &*r, &*q, e, out, st_in, &mut *o)
-        })
-    }
+    unsafe { rs_out(false, |o| crate::f2::cube::delta::patch::sift_rs_f2a_scope_cube_live(m, r, q, e, out, st_in, o)) }
 }
 pub(crate) unsafe fn sift_scope_dirty_rows(
     old: &SiftScopeMetaC,
@@ -63,7 +57,7 @@ pub(crate) unsafe fn sift_scope_dirty_rows(
 ) -> u32 {
     unsafe {
         rs_out(0u32, |o| {
-            crate::f2::cube::dirty::sift_rs_f2a_scope_dirty_rows(old, pm, members, nm, held, nh, whole, out, &mut *o)
+            crate::f2::cube::dirty::sift_rs_f2a_scope_dirty_rows(old, pm, members, nm, held, nh, whole, out, o)
         })
     }
 }
@@ -89,10 +83,10 @@ pub(crate) unsafe fn sift_scope_par_merge_plan(
     np: i32,
     plan: *mut SiftScopeParMergePlanC,
 ) -> bool {
-    unsafe { rs_out(false, |o| crate::f2::cube::merge_par::sift_rs_f2a_scope_par_merge_plan(job, np, plan, &mut *o)) }
+    unsafe { rs_out(false, |o| crate::f2::cube::merge_par::sift_rs_f2a_scope_par_merge_plan(job, np, plan, o)) }
 }
 pub(crate) unsafe fn sift_scope_par_merge_worker(
-    job: &SiftScopeMergeJobC,
+    job: *const SiftScopeMergeJobC,
     plan: *mut SiftScopeParMergePlanC,
     fs: *mut sift_abi::PgSharedFileSet,
     prefix: *const c_char,
@@ -113,7 +107,7 @@ pub(crate) unsafe fn sift_scope_refresh_combined(
     unsafe {
         rs_void(|| {
             crate::f2::cube::refresh::combined::sift_rs_f2a_scope_refresh_combined(
-                old, spec, pm, &*swap, dirty, ndirty, src, stats,
+                old, spec, pm, swap, dirty, ndirty, src, stats,
             )
         })
     };
@@ -142,9 +136,7 @@ pub(crate) unsafe fn sift_scope_refresh_parts(
     stats: *mut HostScopeBuildStats,
 ) {
     unsafe {
-        rs_void(|| {
-            crate::f2::cube::refresh::combined::sift_rs_f2a_scope_refresh_parts(old, spec, pm, &*swap, src, stats)
-        })
+        rs_void(|| crate::f2::cube::refresh::combined::sift_rs_f2a_scope_refresh_parts(old, spec, pm, swap, src, stats))
     };
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
@@ -153,9 +145,7 @@ pub(crate) unsafe fn sift_scope_ring_excl_mask(
     r: *const c_void,
     ring: u32,
 ) -> u64 {
-    unsafe {
-        rs_out(0u64, |o| crate::f2::cube::object_excl::sift_rs_f2a_scope_ring_excl_mask(m, &*r.cast(), ring, &mut *o))
-    }
+    unsafe { rs_out(0u64, |o| crate::f2::cube::object_excl::sift_rs_f2a_scope_ring_excl_mask(m, &*r.cast(), ring, o)) }
 }
 pub(crate) unsafe fn sift_scope_rmask_build(
     m: &crate::cube::abi::SiftScopeMetaC,
@@ -169,9 +159,7 @@ pub(crate) unsafe fn sift_scope_rmask_build(
 ) {
     unsafe {
         rs_void(|| {
-            crate::f2::cube::mask::sift_rs_f2a_scope_rmask_build(
-                m, keys, nkeys, changed, nchanged, src, &*span, &mut *out,
-            )
+            crate::f2::cube::mask::sift_rs_f2a_scope_rmask_build(m, keys, nkeys, changed, nchanged, src, &*span, out)
         })
     };
 }
@@ -185,8 +173,6 @@ pub unsafe fn sift_scope_rmask_members(
     out: *mut SiftScopeReadMaskC,
 ) {
     unsafe {
-        rs_void(|| {
-            crate::f2::cube::mask::sift_rs_f2a_scope_rmask_members(m, keys, nkeys, members, nmembers, src, &mut *out)
-        })
+        rs_void(|| crate::f2::cube::mask::sift_rs_f2a_scope_rmask_members(m, keys, nkeys, members, nmembers, src, out))
     };
 }

@@ -143,7 +143,7 @@ pub unsafe extern "C" fn sift_scope_root_read(
             sift_rs_f2b_scope_root_read(
                 rel.cast::<sift_abi::HostRel>().as_ref(),
                 &*part,
-                &*sec,
+                sec.cast(),
                 out,
                 &mut *count,
                 &mut ret_val,

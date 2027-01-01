@@ -4,16 +4,14 @@ use crate::f2::cube::abi::{
     SIFT_MPOST_BLOCK, SIFT_MPOST_HDR_RDEP, SIFT_MPOST_MAGIC, SIFT_MPOST_PART_BITMAP, SIFT_MPOST_PART_COARSE,
     SIFT_MPOST_V2_MAGIC, SIFT_MPOST_V2_VER, SIFT_MPOST_VER, SiftEntHomeC, SiftHomeSetC, SiftMemberPostBlockC,
     SiftMemberPostHdrC, SiftMemberPostPartC, SiftMpostAccC, SiftMpostCoarseC, SiftMpostLayoutC, SiftMpostRecC,
-    SiftMpostSpanC, SiftMpostWriterC, SiftScopeGranHeadC, SiftScopePartMapEntryC, SiftScopePoolBudgetC, SiftScopePoolC,
-    SiftScopeSortC, sift_f2a_mpost_build_rdep, sift_f2a_mpost_collect_source_parts, sift_f2a_mpost_write_v2,
-    sift_f2a_phase_visit_mpost, sift_f2a_scope_inline_pool_cap,
+    SiftMpostSpanC, SiftMpostWriterC, SiftScopeGranHeadC, SiftScopePartMapEntryC, SiftScopePoolBudgetC,
+    sift_f2a_mpost_build_rdep, sift_f2a_mpost_collect_source_parts, sift_f2a_mpost_write_v2,
+    sift_f2a_phase_visit_mpost, sift_f2a_scope_inline_pool_cap, sift_f2a_scpool_append_section,
+    sift_f2a_scpool_attach_budget, sift_f2a_scpool_init, sift_f2a_scpool_meta, sift_f2a_scpool_section,
+    sift_f2a_scsort_cap, sift_f2a_scsort_close, sift_f2a_scsort_finish, sift_f2a_scsort_init_mpost,
+    sift_f2a_scsort_len, sift_f2a_scsort_put,
 };
 use crate::f2::cube::part_contrib::sift_u64_sort_dedup;
-use crate::f2::cube::pool::sort::{
-    sift_rs_f2a_scpool_append_section, sift_rs_f2a_scsort_finish, sift_rs_f2a_scsort_put, sift_scpool_close,
-    sift_scpool_section, sift_scsort_close, sift_scsort_init,
-};
-use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_init};
 use crate::f2::cube::wire::{WireCursor, put_var};
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
@@ -62,16 +60,9 @@ pub unsafe fn sift_rs_f2a_mpost_init(
                 lim = lim.min(blim / (4 * rsz));
             }
         }
-        let recs = &mut *ar.recs.as_mut_ptr().cast::<SiftScopeSortC>();
-        sift_scsort_init(
-            recs,
-            mcxt,
-            crate::cube::pool::sort::sort_budget(budget.cast())?,
-            size_of::<SiftMpostRecC>() as u32,
-            Some(crate::f2::cube::mpost::sift_f2a_mpost_rec_cmp),
-            true,
-        );
-        ar.rec_limit = lim.min(u64::from(recs.cap));
+        sift_f2a_scsort_init_mpost(ar.recs.as_mut_ptr().cast(), mcxt, budget.cast(), size_of::<SiftMpostRecC>())?;
+        let cap = sift_f2a_scsort_cap((ar.recs.as_ptr()).cast());
+        ar.rec_limit = lim.min(cap);
         Ok(())
     }
 }
@@ -81,14 +72,14 @@ pub unsafe fn sift_rs_f2a_mpost_close(a: *mut SiftMpostAccC) -> Result<(), sift_
         if !ar.active {
             return Ok(());
         }
-        sift_scsort_close(&mut *ar.recs.as_mut_ptr().cast());
+        let st = sift_f2a_scsort_close(ar.recs.as_mut_ptr().cast());
         pfree(ar.coarse);
         *a = sift_pg_base::zero::FromZeros::new_zeroed();
-        Ok(())
+        st
     }
 }
 pub unsafe fn sift_rs_f2a_mpost_note(
-    a: &mut SiftMpostAccC,
+    a: *mut SiftMpostAccC,
     part_id: u64,
     member: i64,
     gidx: u32,
@@ -99,7 +90,7 @@ pub unsafe fn sift_rs_f2a_mpost_note(
             return Ok(());
         }
         let rec = SiftMpostRecC { part_id, member, gidx, pad: 0 };
-        sift_rs_f2a_scsort_put(&mut *ar.recs.as_mut_ptr().cast(), ptr::from_ref(&rec).cast())
+        sift_f2a_scsort_put(ar.recs.as_mut_ptr().cast(), ptr::from_ref(&rec).cast())
     }
 }
 pub unsafe fn sift_mpost_note_coarse(a: &mut SiftMpostAccC, part_id: u64, lo: i64, hi: i64) {
@@ -141,7 +132,7 @@ fn find_coarse(a: &SiftMpostAccC, part_id: u64) -> Option<SiftMpostCoarseC> {
 }
 fn mpost_can_fit(a: &SiftMpostAccC, extra: u32) -> bool {
     unsafe {
-        let rn = u64::from((*(a.recs.as_ptr().cast::<SiftScopeSortC>())).n);
+        let rn = sift_f2a_scsort_len((a.recs.as_ptr()).cast());
         if rn + u64::from(extra) > a.rec_limit {
             return false;
         }
@@ -180,12 +171,12 @@ unsafe fn mpost_begin_granule(a: &mut SiftMpostAccC, part_id: u64, h: &SiftScope
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
-    a: &mut SiftMpostAccC,
+    a: *mut SiftMpostAccC,
     part_id: u64,
     gidx: u32,
     hr: &SiftScopeGranHeadC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
-    homes: Option<&SiftHomeSetC>,
+    homes: *const SiftHomeSetC,
     caller: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -195,7 +186,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
         if hr.member.has_min_max && hr.member.nnull == 0 && hr.member.min == hr.member.max {
             return sift_rs_f2a_mpost_note(a, part_id, hr.member.min, gidx);
         }
-        if let Some(homes) = homes {
+        if !homes.is_null() {
             let hsr = &*homes;
             if hsr.nruns > 0 {
                 if !mpost_can_fit(&*a, hsr.nruns) {
@@ -225,21 +216,21 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_mpost_note_rows(
-    a: &mut SiftMpostAccC,
+    a: *mut SiftMpostAccC,
     part_id: u64,
     gidx: u32,
-    members: Option<&[i64]>,
+    members: *const i64,
     member_null: *const u8,
     n: u32,
-    h: &SiftScopeGranHeadC,
+    h: *const SiftScopeGranHeadC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let hr = &*h;
-        if !mpost_begin_granule(&mut *a, part_id, hr, n > 0 && !members.is_none()) {
+        if !mpost_begin_granule(&mut *a, part_id, hr, n > 0 && !members.is_null()) {
             return Ok(());
         }
         let mut uniq = Vec::with_capacity(n as usize);
-        let members_s = members.unwrap_or_default();
+        let members_s = sift_pg_base::guard::opt_slice(members, n as usize);
         for i in 0..(n as usize) {
             let is_null = !member_null.is_null() && { sift_pg_base::guard::opt_slice(member_null, n as usize)[i] != 0 };
             if !is_null {
@@ -330,7 +321,7 @@ pub unsafe fn sift_mpost_local_to_global(pl: &SiftMpostLayoutC, lg: u32, global_
     }
 }
 pub unsafe fn sift_rs_f2a_mpost_mw_init(
-    w: &mut SiftMpostWriterC,
+    w: *mut SiftMpostWriterC,
     mcxt: &HostMemCtx,
     pool_limit: u64,
     budget: *mut SiftScopePoolBudgetC,
@@ -342,10 +333,9 @@ pub unsafe fn sift_rs_f2a_mpost_mw_init(
         };
         wr.use_v2 = sift_f2a_mpost_write_v2();
         let lim = if pool_limit > 0 { pool_limit } else { SIFT_SCOPE_POOL_INLINE };
-        let data = &mut *wr.data.as_mut_ptr().cast::<SiftScopePoolC>();
-        sift_scpool_init(data, mcxt, lim)?;
+        sift_f2a_scpool_init(wr.data.as_mut_ptr().cast(), mcxt, lim)?;
         if !budget.is_null() {
-            sift_scpool_attach_budget(data, budget.cast());
+            sift_f2a_scpool_attach_budget(wr.data.as_mut_ptr().cast(), budget.cast());
         }
         Ok(())
     }
@@ -353,7 +343,7 @@ pub unsafe fn sift_rs_f2a_mpost_mw_init(
 pub(crate) unsafe fn mw_push_block_inner(
     w: &mut SiftMpostWriterC,
     first_member: i64,
-    bytes: &[u8],
+    bytes: *const u8,
     len: u32,
     nmem: u16,
 ) -> Result<(), sift_host::SiftError> {
@@ -362,7 +352,7 @@ pub(crate) unsafe fn mw_push_block_inner(
         let data_off = (*(w.data.as_ptr()).cast::<crate::cube::abi::SiftScopePoolC>()).len;
         if len > 0 {
             (*w.data.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>())
-                .append(sift_pg_base::guard::opt_slice(bytes.as_ptr().cast(), (u64::from(len)) as usize))?;
+                .append(sift_pg_base::guard::opt_slice(bytes.cast(), (u64::from(len)) as usize))?;
         }
         crate::f2::cube::pg_vec_push(
             &mut w.blocks,

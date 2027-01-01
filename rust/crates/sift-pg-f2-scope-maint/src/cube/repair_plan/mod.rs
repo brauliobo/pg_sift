@@ -60,7 +60,7 @@ pub(super) unsafe fn dirty_parts(
         for i in 0..root.l1_count {
             let nd = node_at(old, root.l1_first + i)?;
             let mut pid = 0;
-            sift_f2a_scope_node_part_id(old, Some(&nd), &mut pid)?;
+            sift_f2a_scope_node_part_id(old, &nd, &mut pid)?;
             if pid == 0 {
                 return Ok(None);
             }
@@ -319,7 +319,7 @@ unsafe fn sub_cube_dsets_exact(
         }
         dsr.retain(|id| {
             let mut is_gone = false;
-            unsafe { sift_f2a_call_dset_gone(&*gone, d, id, month, part_id, &mut is_gone) }?;
+            unsafe { sift_f2a_call_dset_gone(gone, d, id, month, part_id, &mut is_gone) }?;
             Ok(!is_gone)
         })?;
         loss.dsets &= !(1u32 << d);

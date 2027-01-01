@@ -53,7 +53,7 @@ impl CScopeObjectOutput {
         }
     }
     pub(crate) unsafe fn close(&mut self) {
-        sift_scpool_close(&mut self.pool)
+        unsafe { sift_scpool_close(&mut self.pool) }
     }
 }
 impl CScopeStorageFull {
@@ -97,7 +97,7 @@ impl CScopeStorageFull {
                 0,
                 old.hdr.nkeys,
                 flags,
-                reader,
+                &mut *reader,
                 dirty.as_ref().map_or(ptr::null(), Vec::as_ptr),
                 false,
                 summary.map_or(ptr::null_mut(), ptr::from_mut),
@@ -110,13 +110,13 @@ impl CScopeStorageFull {
 pub(crate) unsafe fn sift_f2b_hook_cow_root_read_run(
     rel: Option<&HostRel>,
     pt: &sift_pg_col::host::types::CSiftPart,
-    sec: &sift_abi::ffi::CSiftSecDirEntry,
+    sec: *const c_void,
     out: *mut *mut CScopeChunkExtent,
     cnt: &mut u32,
     bo: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let h = read_root_hdr(rel, pt, sec, out)?;
+        let h = read_root_hdr(rel, pt, &*sec.cast(), out)?;
         *cnt = h.nextents;
         *bo = (size_of::<RootHdr>() as u32) + h.nextents * (size_of::<CScopeChunkExtent>() as u32);
         Ok(())
@@ -458,15 +458,13 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
             *ext_out = blks.cast();
             return Ok(());
         }
-
+        let ns = if keep.is_null() { ptr::null() } else { sift_pg_part_section(&*keep, SEC_SCOPE_ROOT) };
         let mut ex = ptr::null_mut();
         let h = read_root_hdr(Some(rel), part_ptr, &*sec, &mut ex)?;
         let (mut kp, mut nk) = (ptr::null_mut(), 0u32);
-        if let Some(keep) = keep.as_ref()
-            && let Some(ns) = sift_pg_part_section(keep, SEC_SCOPE_ROOT).as_ref()
-        {
+        if !ns.is_null() {
             let mut bo = 0u32;
-            if let Err(e) = sift_rs_f2b_scope_root_read(Some(rel), keep, ns, &mut kp, &mut nk, &mut bo) {
+            if let Err(e) = sift_rs_f2b_scope_root_read(Some(rel), &*keep, ns.cast(), &mut kp, &mut nk, &mut bo) {
                 sift_host_free(ex);
                 return Err(e);
             }

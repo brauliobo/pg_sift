@@ -18,14 +18,12 @@ use super::step::{
     sift_host_derived_rel_nblocks, sift_host_derived_rel_oid, sift_host_derived_request_tail_shrink,
     sift_host_derived_scope_delta_only, sift_host_derived_skip_dep_quarantined, sift_host_derived_step_close,
     sift_host_derived_step_open, sift_host_derived_step_watch_rel, sift_host_derived_tail_shrink_standby,
-    sift_host_derived_wal_bytes,
+    sift_host_derived_wal_bytes, sift_host_derived_wants_restart_close, sift_host_derived_wants_restart_open,
 };
 use super::tail::{derived_fresh_tail, derived_reclaim_after, derived_reclaim_due, derived_reclaim_pre};
 use crate::host::sift_horizon_read_unguard;
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader};
 use crate::preagg::derived::demand::sift_derived_same_base;
-use crate::preagg::pdl::derived_run::sift_host_derived_index_heap_oid;
-use crate::scope::store::pg::probe::input_locks::InputLocks;
 use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -33,7 +31,6 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_derived::orchestrate::{
     Reclaim, eval_step_post_refresh, needs_refresh_by_state, reclaim_floor, reclaim_owed,
 };
-use sift_pg_base::pg::{LockMode, OpenRel};
 
 #[inline]
 pub const fn restart_self_heal_needed(check_refresh_mode: bool, failures_consec: u32) -> bool {
@@ -176,21 +173,13 @@ unsafe fn derived_needs_refresh_impl(
 }
 pub unsafe extern "C" fn sift_derived_wants_restart(index: *mut sift_abi::HostRel) -> bool {
     unsafe {
-        let index = &*index;
-        crate::pg_result_val(Some(index), || {
-            let oid = sift_host_derived_index_heap_oid(index);
-            let mut heap_lock = InputLocks::default();
-            if !heap_lock.add(oid)? {
-                return Ok(false);
-            }
-            let Some(heap) = OpenRel::existing(oid, LockMode::NO_LOCK)? else {
-                return Ok(false);
-            };
-            let Some(_inputs) = InputLocks::of_derived(&heap, index)? else {
-                return Ok(false);
-            };
-            Ok(derived_needs_refresh_impl(index, &heap, true))
-        })
+        let (mut heap, mut locks, mut heapoid) = (ptr::null_mut(), ptr::null_mut(), 0u32);
+        if !sift_host_derived_wants_restart_open(&*index, &mut heap, &mut locks, &mut heapoid) {
+            return false;
+        }
+        let needed = derived_needs_refresh_impl(&*index, sift_pg_base::pg::held(heap), true);
+        sift_host_derived_wants_restart_close(heap, locks, heapoid);
+        needed
     }
 }
 pub(crate) unsafe fn sift_derived_needs_refresh(heap: &sift_abi::HostRel, index: &sift_abi::HostRel) -> bool {
@@ -341,7 +330,7 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
         }
         let mut blocks_after = 0u32;
         sift_host_derived_step_close(
-            open,
+            &open,
             base_buf.as_mut_ptr().cast(),
             step,
             start,

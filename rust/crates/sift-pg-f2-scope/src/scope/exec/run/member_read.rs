@@ -300,8 +300,8 @@ where
             crate::f2::cube::delta::sift_rs_f2a_scope_key_gross_cube(
                 sc.meta(),
                 r,
-                &*((&raw const bq).cast()),
-                &mut base_all.0,
+                (&raw const bq).cast(),
+                &raw mut base_all.0,
                 &mut got,
             )?;
             if got {
@@ -517,7 +517,7 @@ where
                                 if *hr {
                                     scube_merge(ro, &acc.0)?;
                                 } else {
-                                    *ro = scube_copy(&acc.0)?;
+                                    scube_copy(ro, &acc.0)?;
                                     *hr = true;
                                 }
                             }
@@ -625,7 +625,7 @@ unsafe fn apply_ent_live_delta(
                 let mut loss: crate::f2::cube::abi::SiftScopeSubLossC = FromZeros::new_zeroed();
                 crate::f2::cube::cube::sift_rs_f2a_scube_sub_tracked(
                     ec,
-                    &gone.0,
+                    &raw const gone.0,
                     ALL_SCOPE_NEED,
                     &mut loss,
                     &mut mask_out,

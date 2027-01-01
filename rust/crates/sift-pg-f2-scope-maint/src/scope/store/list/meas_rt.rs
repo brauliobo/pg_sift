@@ -22,10 +22,10 @@ use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 /// Exact C ABI mirror of `SiftVariantExcSummary` (16 bytes).
 pub(crate) use crate::shared::CVariantExcSummary;
 use crate::shared::SiftMeasMaskC;
+use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
-use sift_f2_scope_store::list_meas::{EnumCandSet, ListInferHost};
-use sift_host::SiftError;
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::cube::core::{SiftScopeListMeasuresC, SiftScopeMapMeasuresC};
@@ -61,7 +61,7 @@ unsafe fn build_col_metas(store: &CF2Store, cfg: Option<&CScopeCfgFull>) -> Vec<
                 store: d.store,
                 col_type: d.r#type,
                 is_map_key: sift_pg_def_map_key(d_ptr),
-                kept: cfg.is_none_or(|c| kept(store, c.spec.as_ref(), i as i32)),
+                kept: cfg.is_none_or(|c| kept(store, c.spec, i as i32)),
                 selected: cfg.is_some_and(|c| {
                     if c.explicit_measures { sift_f2s_measure_option(c, i as i32).is_some() } else { cut.is_some() }
                 }),
@@ -239,12 +239,22 @@ pub(crate) unsafe fn phys_direct(p: &CScopeParts, s: &CScopeSlot, leaf: i32) -> 
     unsafe { sift_pg_slot_phys_direct(p, s, leaf, true, &mut ph)? };
     Ok(ph)
 }
-struct CursorListInferHost<'a>(&'a mut CScopeCursor);
-impl ListInferHost for CursorListInferHost<'_> {
-    type Error = SiftError;
-    fn scan_part_enums(&mut self, si: u32, parent: u16, val: u16, cands: &mut [EnumCandSet]) -> Result<(), SiftError> {
+unsafe extern "C" fn list_scan_part_cb(
+    ctx: *mut c_void,
+    si: u32,
+    parent: u16,
+    val: u16,
+    cand_leaves: *const u16,
+    ncands: u32,
+    cand_bad: *mut bool,
+    cand_exact: *mut bool,
+    add_ctx: *mut c_void,
+    add_fn: unsafe extern "C" fn(*mut c_void, u32, *const c_char, u32),
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    sift_pg_base::ffi_guard!(err, {
         unsafe {
-            let p_ptr = self.0.part_at(si)?;
+            let p_ptr = (*ctx.cast::<CScopeCursor>()).part_at(si)?;
             let p = &*p_ptr;
             let (s, mut part) = (&p.slots()[0], ptr::null_mut());
             sift_pg_over_slot_part(&*p_ptr, s, &mut part)?;
@@ -258,31 +268,34 @@ impl ListInferHost for CursorListInferHost<'_> {
                 pv_exact = pe && ve;
             }
             let part_ncols = ((*part).hdr().ncols) as usize;
-            for ec in cands.iter_mut() {
-                if ec.bad {
+            let cand_bad_s = sift_pg_base::guard::opt_slice_mut(cand_bad, (ncands) as usize);
+            let cand_leaves_s = sift_pg_base::guard::opt_slice(cand_leaves, (ncands) as usize);
+            let cand_exact_s = sift_pg_base::guard::opt_slice_mut(cand_exact, (ncands) as usize);
+            for ci in 0..ncands {
+                if cand_bad_s[ci as usize] {
                     continue;
                 }
-                let ephys = phys_direct(&*p_ptr, s, i32::from(ec.leaf))?;
+                let ephys = phys_direct(&*p_ptr, s, i32::from(cand_leaves_s[ci as usize]))?;
                 if pphys < 0 || ephys < 0 {
-                    ec.bad = true;
+                    cand_bad_s[ci as usize] = true;
                     continue;
                 }
                 let mut e_exact = false;
                 sift_pg_slot_leaf_exact(&*p_ptr, s, ephys, &mut e_exact)?;
                 if !pv_exact || !e_exact {
-                    ec.exact = false;
+                    cand_exact_s[ci as usize] = false;
                 }
                 let mut dict = ptr::null();
                 sift_pg_part_dict_load(p.rel.cast::<sift_abi::HostRel>().as_ref(), part, ephys, &mut dict)?;
                 if !dict.is_null() {
                     let d = &*dict;
                     if d.n > SIFT_PAG_ENUM_SLOTS {
-                        ec.bad = true;
+                        cand_bad_s[ci as usize] = true;
                         continue;
                     }
                     for c in 0..d.n as usize {
                         let (o0, o1) = (*d.off.add(c), *d.off.add(c + 1));
-                        ec.add(opt_slice(d.bytes.add(o0 as usize).cast(), (o1 - o0) as usize));
+                        add_fn(add_ctx, ci, d.bytes.add(o0 as usize), o1 - o0);
                     }
                 } else {
                     let mut want = vec![false; part_ncols.max(1)];
@@ -306,7 +319,7 @@ impl ListInferHost for CursorListInferHost<'_> {
                         if res.is_ok() {
                             for cell in opt_slice(cells, n as usize) {
                                 if !cell.isnull {
-                                    ec.add(opt_slice(cell.p.cast(), cell.len as usize));
+                                    add_fn(add_ctx, ci, cell.p, cell.len);
                                 }
                             }
                         }
@@ -322,7 +335,7 @@ impl ListInferHost for CursorListInferHost<'_> {
             }
             Ok(())
         }
-    }
+    })
 }
 pub(crate) unsafe fn sift_f2s_lists_infer(
     scan_ptr: &mut CScopeCursor,
@@ -337,14 +350,15 @@ pub(crate) unsafe fn sift_f2s_lists_infer(
         *lists = sift_pg_base::zero::FromZeros::new_zeroed();
         let nparts = (*scan.input).nparts();
         pg_global::result(|| {
-            *lists = sift_rs_f2b_lists_infer(
-                &mut CursorListInferHost(scan_ptr),
+            sift_rs_f2b_lists_infer(
                 !store.spec.parent.is_null(),
                 cfg.shape.nmeas,
                 nparts,
                 opt_slice(cols.as_ptr(), (store.ncols as u32) as usize),
-            )?;
-            Ok(())
+                core::ptr::from_mut(scan_ptr).cast(),
+                list_scan_part_cb,
+                lists,
+            )
         });
         if (*lists).n > 0 || sift_f2s_lists_possible(scan_store.cast(), cfg) {
             bind_lists(cfg, lists);

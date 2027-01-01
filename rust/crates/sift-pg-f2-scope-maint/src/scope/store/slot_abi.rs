@@ -1,9 +1,8 @@
-use super::caches::CSiftScopeSpan;
 use super::structs::{CScopeParts, CScopeSlot};
 /// Exact C ABI mirror of `SiftPlanPartList` (32 bytes).
 pub(crate) use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
-use crate::f2::cube::abi::{SiftScopeNeedMaskC, SiftScopePairMapC};
-use crate::scope::store::cfg::structs::{CGranuleView, CRowBuf};
+pub(crate) use crate::f2::cube::abi::SiftScopeRowsFullC;
+use crate::scope::store::cfg::structs::CGranuleView;
 pub(crate) use crate::scope::store::pg::{
     count_member_first_skip, sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room, sift_pg_w5a_build_col_map,
     sift_pg_w5a_cdi_read_tids, sift_pg_w5a_col_map_info, sift_pg_w5a_dv_read_stream, sift_pg_w5a_dv_stamp,
@@ -24,52 +23,18 @@ pub(crate) use crate::scope::store::pg::{count_nonmember_decode, count_sparse_cu
 pub(crate) use crate::shared::CChainStamp;
 /// Exact C ABI mirror of `SiftPlanSnapshot` (608 bytes).
 pub(crate) use crate::shared::CPlanSnapshot;
-use crate::shared::CSiftPartitionEntry;
+
 pub(crate) use crate::shared::CSiftZone;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use sift_abi::HostRel;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-/// Exact C ABI mirror of `SiftScopeRows` (full 2392 bytes).
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CScopeRowsFull {
-    pub n: u32,
-    pub _pad0: u32,
-    pub member: *const i64,
-    pub member_null: *const u8,
-    pub time: *const i64,
-    pub time_null: *const u8,
-    pub dim: [*mut i64; 8],
-    pub meas: [*const c_void; 128],
-    pub meas_null: [*const u8; 128],
-    pub _pad1: [u8; 64],
-    pub want_extra: u8,
-    pub _pad2: [u8; 7],
-    pub extra: [*const i64; 3],
-    pub extra_null: [*const u8; 3],
-    pub want_filter: bool,
-    pub _pad3: [u8; 7],
-    pub excluded: *const u8,
-    pub has_need: bool,
-    pub _pad4: [u8; 7],
-    pub need: SiftScopeNeedMaskC,
-    pub span: *const CSiftScopeSpan,
-    pub dset_filter_meas_p1: u8,
-    pub _pad5: [u8; 3],
-    pub first_owned_row: u32,
-    pub has_first_owners: bool,
-    pub _pad6: [u8; 7],
-    pub first_owners_pm: *const SiftScopePairMapC,
-    pub first_owners_pos: u64,
-    pub first_owners_end: u64,
-}
 /// Exact C ABI mirror of `SiftF2sGranView` (168 bytes).
 #[repr(C)]
 pub(crate) struct CGranViewWrap {
     pub p: *const CScopeParts,
-    pub s: *mut CScopeSlot,
+    pub s: *const CScopeSlot,
     pub g: u32,
     pub _pad0: u32,
     pub gd: CSiftGranuleDesc,
@@ -88,12 +53,15 @@ const _: () = {
     assert!(size_of::<CChainStamp>() == 32);
     assert!(size_of::<CPlanPartList>() == 32);
     assert!(size_of::<CPlanSnapshot>() == 608);
-    assert!(size_of::<CScopeRowsFull>() == 2392);
-    assert!(offset_of!(CScopeRowsFull, want_extra) == 2216);
-    assert!(offset_of!(CScopeRowsFull, want_filter) == 2272);
-    assert!(offset_of!(CScopeRowsFull, excluded) == 2280);
-    assert!(offset_of!(CScopeRowsFull, span) == 2344);
-    assert!(offset_of!(CScopeRowsFull, first_owners_pm) == 2368);
+    assert!(size_of::<SiftScopeRowsFullC>() == 2392);
+    assert!(offset_of!(SiftScopeRowsFullC, dim) == 40);
+    assert!(offset_of!(SiftScopeRowsFullC, meas) == 104);
+    assert!(offset_of!(SiftScopeRowsFullC, meas_null) == 1128);
+    assert!(offset_of!(SiftScopeRowsFullC, want_extra) == 2216);
+    assert!(offset_of!(SiftScopeRowsFullC, want_filter) == 2272);
+    assert!(offset_of!(SiftScopeRowsFullC, excluded) == 2280);
+    assert!(offset_of!(SiftScopeRowsFullC, span) == 2344);
+    assert!(offset_of!(SiftScopeRowsFullC, first_owners_pm) == 2368);
     assert!(size_of::<CGranViewWrap>() == 168);
     assert!(offset_of!(CGranViewWrap, want) == 152);
 };
@@ -104,63 +72,37 @@ use super::pg_leaf::{sift_pg_part_open_desc, sift_pg_part_read_sec};
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_part_open_desc(
     rel: *mut HostRel,
-    d: *const CSiftPartDesc,
+    d: &CSiftPartDesc,
     part_id: u32,
     out: &mut *mut sift_pg_col::host::types::CSiftPart,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_part_open_desc(rel, d.cast(), part_id, out) }
+    unsafe { sift_pg_part_open_desc(rel, core::ptr::from_ref(d).cast(), part_id, out) }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_part_read_section(
-    rel: *mut HostRel,
-    part: *mut sift_pg_col::host::types::CSiftPart,
+    rel: &HostRel,
+    part: &mut sift_pg_col::host::types::CSiftPart,
     tag: u16,
     out: *mut *mut c_void,
     len_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_part_read_sec(rel, part, tag, len_out, out.cast()) }
-}
-pub(crate) use crate::f2::scope::store::pg_leaf::sift_pg_part_section as sift_pg_w5a_part_section;
-#[inline]
-pub(crate) unsafe fn sift_pg_w5a_xid_cache_init(xc: *mut c_void, snap: *mut sift_abi::HostSnap) {
-    unsafe { crate::host::sift_xid_cache_init(xc.cast(), snap) };
-}
-pub(crate) use crate::host::sift_vis_inserted_cached as sift_pg_w5a_vis_inserted_cached;
-#[inline]
-pub(crate) unsafe fn sift_pg_w5a_vis_granule_inserts_settled(
-    d: *const CSiftPartDesc,
-    gd: *const CSiftGranuleDesc,
-    xmin: u64,
-) -> bool {
-    if d.is_null() || gd.is_null() {
-        return false;
-    }
-    unsafe { crate::host::sift_vis_granule_inserts_settled(&*d.cast(), &*gd.cast(), xmin) }
-}
-pub(crate) use crate::f2::scope::store::absorb_rt::sift_pg_dv_granule as sift_pg_w5a_dv_granule;
-#[inline]
-pub(crate) unsafe fn sift_pg_w5a_rowbuf_free(rb: *mut CRowBuf) {
-    unsafe { crate::host::sift_rowbuf_free(rb) };
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_w5a_entry_overlaps(e: *const CSiftPartitionEntry, ks: *const c_void) -> bool {
-    unsafe { crate::host::sift_f2_entry_overlaps(&*e.cast(), &*ks.cast()) }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_w5a_part_overlaps(d: *const CSiftPartDesc, ks: *const c_void) -> bool {
-    unsafe { crate::host::sift_f2_part_overlaps(d.cast(), ks.cast()) }
+    unsafe { sift_pg_part_read_sec(Some(rel), part, tag, len_out, out.cast()) }
 }
 pub(crate) use crate::f2::cube::api::sift_scope_build_em_live;
 pub(crate) use crate::f2::scope::common::sift_f2_rel_hash;
+pub(crate) use crate::f2::scope::store::absorb_rt::sift_pg_dv_granule as sift_pg_w5a_dv_granule;
 pub(crate) use crate::f2::scope::store::list::decode_rt::scale_time as scale_time_i64;
+pub(crate) use crate::f2::scope::store::pg_leaf::sift_pg_part_section as sift_pg_w5a_part_section;
+pub(crate) use crate::host::{
+    sift_f2_entry_overlaps as sift_pg_w5a_entry_overlaps, sift_f2_part_overlaps as sift_pg_w5a_part_overlaps,
+    sift_rowbuf_free as sift_pg_w5a_rowbuf_free,
+    sift_vis_granule_inserts_settled as sift_pg_w5a_vis_granule_inserts_settled,
+    sift_vis_inserted_cached as sift_pg_w5a_vis_inserted_cached, sift_xid_cache_init as sift_pg_w5a_xid_cache_init,
+};
 pub(crate) use sift_f2_rel_hash as sift_pg_w5a_f2_rel_hash;
 pub(crate) use sift_scope_build_em_live as sift_pg_w5a_scope_build_em_live;
-pub(crate) unsafe fn slot_part_open(
-    p_ptr: &CScopeParts,
-    s_ptr: *mut CScopeSlot,
-) -> *mut sift_pg_col::host::types::CSiftPart {
-    let s = unsafe { &mut *s_ptr };
-    if s.part.is_null() {
+pub(crate) unsafe fn slot_part_open(p_ptr: &CScopeParts, s: &CScopeSlot) -> *mut sift_pg_col::host::types::CSiftPart {
+    if s.part.get().is_null() {
         let mut part = core::ptr::null_mut();
         unsafe {
             let rel = p_ptr.rel;
@@ -170,10 +112,9 @@ pub(crate) unsafe fn slot_part_open(
                 sift_pg_w5a_part_open_desc(rel, &s.d, s.part_id as u32, &mut part)
             });
         }
-        s.part = part;
+        s.part.set(part);
     }
-    s.part
+    s.part.get()
 }
 
-sift_pg_base::from_zeros!(CScopeRowsFull);
 sift_pg_base::from_zeros!(CGranViewWrap);

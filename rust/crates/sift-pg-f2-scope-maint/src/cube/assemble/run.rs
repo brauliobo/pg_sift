@@ -12,8 +12,8 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         let (mut snap, sinfo) = {
-            sift_f2a_rjob_get(&*job, &mut snap);
-            sift_f2a_rjob_spec_info(&*job, &mut sinfo);
+            sift_f2a_rjob_get(&*job, &raw mut snap);
+            sift_f2a_rjob_spec_info(job, &raw mut sinfo);
             (snap, sinfo)
         };
         let old = snap.old;
@@ -56,7 +56,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                 dead[sid] = true;
             }
         }
-        let swap = sift_scope_slice_swaps(sift_pg_base::guard::opt_slice(snap.plans, (snap.nplans) as usize), nl0);
+        let swap = sift_scope_slice_swaps(snap.plans, snap.nplans, nl0);
         let mut base = nl0;
         if snap.new_l0_slices == 0 {
             while base > 0 && dead[(base - 1) as usize] {
@@ -119,23 +119,23 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         let mask = SiftScopeGranMaskC { off: off.as_ptr(), gidx: mgidx, all_lo: snap.all_lo, all_hi: snap.all_hi };
         let pool_inline = sift_refresh_pool_inline(&*snap.spec_ptr);
         let own_scratch = sinfo.scratch.is_null();
-        let mut scratch_pool = SiftScopePoolC::default();
+        let mut scratch_pool: SiftScopePoolC = FromZeros::new_zeroed();
         let mut rebuilt = Section::EMPTY;
         let st = sift_f2a_rjob_subbuild(
-            &mut *job,
+            job,
             src,
             &mask,
             base + snap.new_l0_slices,
             pool_inline,
             stats,
-            &mut scratch_pool,
+            &raw mut scratch_pool,
             &mut rebuilt,
         );
         pfree(mgidx);
         if !st.is_ok() {
             pfree(swap);
             if own_scratch {
-                sift_scpool_close(&mut scratch_pool);
+                sift_scpool_close(&raw mut scratch_pool);
             }
             sift_f2a_rjob_set_base_order(&mut *job, ptr::null_mut());
             pfree(base_order);
@@ -146,7 +146,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         if !matches!(opened, Ok(true)) {
             pfree(swap);
             if own_scratch {
-                sift_scpool_close(&mut scratch_pool);
+                sift_scpool_close(&raw mut scratch_pool);
             }
             sift_f2a_rjob_set_base_order(&mut *job, ptr::null_mut());
             pfree(base_order);
@@ -156,10 +156,10 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         }
         let fresh = &mut fresh;
         let cur_cx = sift_host_current_mcxt();
-        let mut pool = SiftScopePoolC::default();
-        let mut entries_pool = SiftScopePoolC::default();
-        crate::cube::pool::sift_scpool_init(&mut pool, sift_pg_base::pg::context(cur_cx), pool_inline)?;
-        sift_rs_f2a_scpool_init_entries(&mut entries_pool, sift_pg_base::pg::context(cur_cx))?;
+        let mut pool: SiftScopePoolC = FromZeros::new_zeroed();
+        let mut entries_pool: SiftScopePoolC = FromZeros::new_zeroed();
+        sift_rs_f2a_scpool_init(&raw mut pool, sift_pg_base::pg::context(cur_cx), pool_inline)?;
+        sift_rs_f2a_scpool_init_entries(&raw mut entries_pool, sift_pg_base::pg::context(cur_cx))?;
         let (pool, entries_pool) = (&mut pool, &mut entries_pool);
         pool.borrow_source = sinfo.output.borrow_source();
         let mut nentries = 0u32;
@@ -310,7 +310,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             sift_scpool_close(entries_pool);
             let _ = sift_rs_f2a_scope_meta_close(fresh);
             if own_scratch {
-                sift_scpool_close(&mut scratch_pool);
+                sift_scpool_close(&raw mut scratch_pool);
             }
             sift_f2a_rjob_set_base_order(&mut *job, ptr::null_mut());
             pfree(base_order);
@@ -336,7 +336,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             live_granules,
             sift_pg_base::pg::context(cur_cx),
             own_scratch,
-            &mut scratch_pool,
+            &raw mut scratch_pool,
             base_order,
             old_bloated,
         )

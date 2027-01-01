@@ -225,7 +225,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_small_run(
                         (*st).last_total_chunks += 1;
                         (*st).last_reused_chunks += 1;
                     }
-                    chunk_off = copy_reused_chunk(out, old_ctree.as_mut(), plan[c].old_off, plan[c].old_len, is_hot)?;
+                    chunk_off = copy_reused_chunk(out, &mut *old_ctree, plan[c].old_off, plan[c].old_len, is_hot)?;
                     chunk_len = plan[c].old_len;
                     chunk_crc = plan[c].crc;
                 } else if plan[c].action == 2 {

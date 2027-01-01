@@ -20,9 +20,9 @@ use crate::f2::cube::pairmap::sift_spm_cluster_auto;
 use crate::f2::cube::spill::Spill;
 use crate::scope::store::Phase;
 use crate::scope::store::abi::{
-    CF2ScopeFuse, CFuseParSrcs, CScopeBuildSpec, CScopeLeafShape, CScopeStorageFull, SIFT_SCOPE_PART_ALIGN_GRANS,
-    SIFT_SCOPEREF_PREBUILT, SIFT_SMETA_CLUSTERED, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_L2_ONLY,
-    SIFT_SMETA_OPEN_LAZY_TOPK, with_refreshes,
+    CF2ScopeFuse, CF2sShapes, CFuseParSrcs, CScopeBuildSpec, CScopeLeafShape, CScopeStorageFull,
+    SIFT_SCOPE_PART_ALIGN_GRANS, SIFT_SCOPEREF_PREBUILT, SIFT_SMETA_CLUSTERED, SIFT_SMETA_L1_MEAS_ONLY,
+    SIFT_SMETA_L2_ONLY, SIFT_SMETA_OPEN_LAZY_TOPK, with_refreshes,
 };
 use crate::scope::store::cfg::api::sift_f2s_cfg;
 use crate::scope::store::cfg::maps::sift_f2s_bind_maps;
@@ -33,6 +33,7 @@ use crate::scope::store::types::CManifestRead;
 use crate::scope::store::types::CScopeObjectOutput;
 use crate::shared::SiftPartDesc;
 use core::borrow::Borrow;
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_scope_store::fuse_plan::{
@@ -88,7 +89,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
                     if part_align { part_id } else { 0 },
                 );
                 sift_topk_order_add(
-                    &mut *wb.ring_order.as_mut_ptr().cast(),
+                    wb.ring_order.as_mut_ptr().cast(),
                     sift_pg_base::pg::context(fz.bcx.cast()),
                     local_base,
                     range as u32,
@@ -247,22 +248,23 @@ pub(super) fn parts_covered(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> b
     }
     covered
 }
-impl crate::scope::store::build_rt::ShapeSource for PartShapes<'_> {
-    fn direct(&self, leaf: i32) -> bool {
-        unsafe { sift_f2s_leaf_direct(self.p, leaf) }
-    }
-    fn shape(&self, leaf: i32) -> CScopeLeafShape {
+pub(super) unsafe extern "C" fn part_direct_cb(arg: *mut c_void, leaf: i32) -> bool {
+    unsafe { sift_f2s_leaf_direct(&*(*arg.cast::<PartShapes>()).p, leaf) }
+}
+pub(super) unsafe extern "C" fn part_shape_cb(arg: *mut c_void, leaf: i32, sh: *mut CScopeLeafShape) {
+    sift_pg_base::ffi_catch_or!((), {
         unsafe {
+            let ps = &*arg.cast::<PartShapes>();
             let mut raw = [0u64; 4];
-            sift_f2s_leaf_shape(self.p, leaf, &mut raw);
-            CScopeLeafShape {
+            sift_f2s_leaf_shape(&*ps.p, leaf, &mut raw);
+            *sh = CScopeLeafShape {
                 nrows: raw[0],
                 nnull: raw[1],
                 nzones: 1,
-                nrise: u64::from(self.store.nkey > 0 && i32::from(self.store.key_cols[0]) == leaf),
-            }
+                nrise: u64::from((*ps.store).nkey > 0 && i32::from((*ps.store).key_cols[0]) == leaf),
+            };
         }
-    }
+    })
 }
 pub(crate) unsafe fn sift_f2s_fuse_holds(
     fz_ptr: &mut CF2ScopeFuse,
@@ -280,7 +282,12 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
         }
         let mut cfg = CScopeCfgFull::default();
         let mut spec: CScopeBuildSpec = FromZeros::new_zeroed();
-        sift_f2s_cfg(sift_pg_base::pg::held(fz.index), &*core::ptr::from_mut(store).cast(), fs.ord, &mut cfg);
+        sift_f2s_cfg(
+            sift_pg_base::pg::held(fz.index),
+            &*core::ptr::from_mut(store).cast(),
+            fs.ord,
+            (&raw mut cfg).cast(),
+        );
         cfg.nrings = i32::from(cfg.time_leaf >= 0);
         if !sift_f2s_bind_maps(&mut cfg, &*core::ptr::from_mut(store).cast(), &*(&raw const fs.maps).cast()) {
             return false;
@@ -297,7 +304,8 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
             &mut spec,
         );
         spec.flags |= SIFT_SMETA_L2_ONLY;
-        let shapes = PartShapes { p: &*p_ptr, store };
+        let mut ps = PartShapes { p: p_ptr, store };
+        let shapes = CF2sShapes { arg: (&raw mut ps).cast(), direct: Some(part_direct_cb), shape: Some(part_shape_cb) };
         let excl = sift_f2s_decide(&shapes, &mut cfg, store, fcl, &mut spec);
         (*p_ptr).excl_leaf = i32::from(excl);
         if use_l1_meas_only(&*fz.index, &fs.spec.shape) {
@@ -453,7 +461,7 @@ unsafe fn fuse_finish_inner(fz_ptr: &mut CF2ScopeFuse, flags: u8) -> Result<u32,
             spec.output = OutRef::new(&mut out.pool);
             Phase::MergeScope.visit();
             let indexed = FuseParts::new(&parts)?;
-            open_sources(&*fz.h, s, shared_files(fz), fz.local.cast(), &indexed, &mut srcs)?;
+            open_sources(&*fz.h, s, &mut *fz.fs.cast(), fz.local.cast(), &indexed, &mut srcs)?;
             out.init(crate::scope::store::cow::root::sift_f2s_obj_limit())?;
             let use_pids =
                 parts_allow_part_align(&parts[..(pn as u32) as usize], &part_ids[..(pn as u32) as usize], pn as u32);

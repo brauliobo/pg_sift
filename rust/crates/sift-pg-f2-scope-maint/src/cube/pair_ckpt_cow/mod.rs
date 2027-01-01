@@ -2,8 +2,9 @@ use crate::cube::abi::Section;
 use crate::f2::cube::abi::{
     SIFT_PAIR_CKPT_V2_BLOCK, SIFT_PAIR_CKPT_V2_MAGIC, SIFT_PAIR_CKPT_V2_VER, SIFT_PCK2_BLK_HAS_MULT,
     SIFT_PCK2_BLK_SINGLETON, SIFT_PCK2_EXACT, SIFT_PCK2_MULT, SiftPairBlockV2C, SiftPairCkptV2HdrC, SiftPck2StageC,
-    SiftScopeL1NodeC, SiftScopeMemberSpanC, SiftScopeMetaC, SiftScopePairMapC, SiftScopePoolC, SiftScopeSectionC,
-    sift_f2a_cow_init_probe, sift_f2a_scope_stream_range,
+    SiftScopeL1NodeC, SiftScopeMemberSpanC, SiftScopeMetaC, SiftScopePairMapC, SiftScopeSectionC,
+    sift_f2a_cow_init_probe, sift_f2a_scope_stream_range, sift_f2a_scpool_append_section, sift_f2a_scpool_init,
+    sift_f2a_scpool_section,
 };
 use crate::f2::cube::object::sift_rs_f2a_scope_node_has_member;
 use crate::f2::cube::pair_ckpt::{
@@ -14,9 +15,8 @@ use crate::f2::cube::pairmap::{
     sift_rs_f2a_spm_free, sift_rs_f2a_spm_range_hits, sift_spm_has_repeat, spm_key_of_res, spm_member_at_res,
     spm_member_lower_bound_res, spm_ordinal_at_res,
 };
-use crate::f2::cube::pool::{
-    sift_rs_f2a_scpool_append_section, sift_scpool_close, sift_scpool_init, sift_scpool_section,
-};
+use crate::f2::cube::pool::sift_scpool_close;
+use crate::f2::cube::repalloc_or_alloc;
 use crate::f2::cube::wire::WireCursor;
 use crate::host::sift_host_current_mcxt;
 use core::ffi::c_void;
@@ -89,7 +89,7 @@ impl Drop for CowOverlayState {
         unsafe {
             if self.has_mat {
                 self.has_mat = false;
-                sift_scpool_close(&mut *self.mat_pool.as_mut_ptr().cast());
+                sift_scpool_close(self.mat_pool.as_mut_ptr().cast());
             }
             if !self.edits.is_null() {
                 let edits = self.edits;
@@ -163,9 +163,9 @@ impl CowOverlayState {
 pub(crate) unsafe fn sift_rs_f2a_cow_lookup_member(
     arg: *mut CowOverlayState,
     member: i64,
-    first: &mut u64,
-    end: &mut u64,
-    found_out: &mut bool,
+    first: *mut u64,
+    end: *mut u64,
+    found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = {
@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_lookup_member(
         p.cur_keys.clear();
         if !p.changed.is_empty() && p.changed.binary_search(&member).is_ok() {
             if !p.edits.is_null() {
-                crate::f2::cube::pairmap::for_each_owner_key(&*p.edits, member, |kv| {
+                crate::f2::cube::pairmap::for_each_owner_key(p.edits, member, |kv| {
                     p.cur_keys.push(kv);
                     Ok(())
                 })?;
@@ -211,8 +211,8 @@ pub(crate) unsafe fn sift_rs_f2a_cow_lookup_member(
 pub fn sift_rs_f2a_cow_ordinal_at(_arg: *mut c_void, pos: u64) -> u32 {
     pos as u32
 }
-pub(crate) unsafe fn sift_rs_f2a_cow_key_at(arg: &mut CowOverlayState, pos: u32) -> i64 {
-    let p = &*arg;
+pub(crate) unsafe fn sift_rs_f2a_cow_key_at(arg: *mut CowOverlayState, pos: u32) -> i64 {
+    let p = unsafe { &*arg };
     p.cur_keys[pos as usize]
 }
 unsafe fn cow_walk_blocks_range(
@@ -226,7 +226,7 @@ unsafe fn cow_walk_blocks_range(
             return Ok(());
         }
         let (mut bidx, mut found) = (0u64, false);
-        sift_rs_f2a_pck2_find_block(p.sec.get(), &p.h, lo, &mut bidx, None, &mut found)?;
+        sift_rs_f2a_pck2_find_block(p.sec.get(), &p.h, lo, &mut bidx, ptr::null_mut(), &mut found)?;
         if !found {
             bidx = 0;
         }
@@ -257,7 +257,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_range_hits(
         };
         if !p.edits.is_null() {
             let mut h = false;
-            sift_rs_f2a_spm_range_hits(&*p.edits, lo, hi, &mut h)?;
+            sift_rs_f2a_spm_range_hits(p.edits, lo, hi, &mut h)?;
             if h {
                 *hit_out = true;
                 return Ok(());
@@ -278,7 +278,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_range_hits(
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_cow_scan_range(
-    arg: &mut CowOverlayState,
+    arg: *mut CowOverlayState,
     lo: i64,
     hi: i64,
     on_pair: crate::cube::abi::PairVisitor<'_>,
@@ -326,7 +326,7 @@ unsafe fn cow_stage_emit_member(
     member: i64,
     keys: &[i64],
     mults: &[u64],
-    pool: &mut SiftScopePoolC,
+    pool: *mut crate::cube::abi::SiftScopePoolC,
     blocks: &mut *mut SiftPairBlockV2C,
     nblocks: &mut u64,
     bcap: &mut u64,
@@ -345,10 +345,8 @@ unsafe fn cow_stage_emit_member(
         let start = st.nruns;
         if st.nruns + nr > st.rcap {
             let ncap = (st.rcap * 2).max(st.nruns + nr).max(64);
-            st.keys = crate::cube::common::regrow_in(core::ptr::null_mut(), st.keys.cast(), (ncap as usize) * 8)
-                .cast::<i64>();
-            st.mults = crate::cube::common::regrow_in(core::ptr::null_mut(), st.mults.cast(), (ncap as usize) * 8)
-                .cast::<u64>();
+            st.keys = repalloc_or_alloc(st.keys.cast(), (ncap as usize) * 8).cast::<i64>();
+            st.mults = repalloc_or_alloc(st.mults.cast(), (ncap as usize) * 8).cast::<u64>();
             st.rcap = ncap;
         }
         for j in 0..(nr as usize) {
@@ -377,7 +375,7 @@ unsafe fn cow_emit_edited_member(
     p: &CowOverlayState,
     member: i64,
     st: &mut SiftPck2StageC,
-    pool: &mut crate::cube::abi::SiftScopePoolC,
+    pool: *mut crate::cube::abi::SiftScopePoolC,
     blocks: &mut *mut SiftPairBlockV2C,
     nblocks: &mut u64,
     bcap: &mut u64,
@@ -393,7 +391,7 @@ unsafe fn cow_emit_edited_member(
         }
         ek.clear();
         em.clear();
-        crate::f2::cube::pairmap::for_each_owner_key(&*p.edits, member, |k| {
+        crate::f2::cube::pairmap::for_each_owner_key(p.edits, member, |k| {
             if ek.last().copied() == Some(k) {
                 if let Some(last_m) = em.last_mut() {
                     *last_m += 1;

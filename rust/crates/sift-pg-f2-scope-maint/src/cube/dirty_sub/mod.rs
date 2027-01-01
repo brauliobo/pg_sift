@@ -5,7 +5,7 @@ use crate::f2::cube::abi::{
     SiftCubeKeyPlanC, SiftDsetGoneC, SiftKeyNodeRecC, SiftKeySubStateC, SiftMeasMaskC, SiftScopeCubeAccC,
     SiftScopeDayTableC, SiftScopeDirtyC, SiftScopeGranRangeC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeLeafAggC,
     SiftScopeMetaC, SiftScopeMonthTableC, SiftScopePairMapC, SiftScopeRowsC, SiftScopeRowsFullC, SiftScopeShapeC,
-    SiftScopeSubLossC, sift_f2a_l1_encode_full_ex, sift_f2a_mcxt_delete, sift_f2a_phase_visit_dirty_sub,
+    SiftScopeSubLossC, sift_f2a_l1_encode_full, sift_f2a_mcxt_delete, sift_f2a_phase_visit_dirty_sub,
     sift_f2a_scope_node_part_id, sift_f2a_scope_slice_cube_needs, sift_f2a_spec_sub_info,
 };
 use crate::f2::cube::cube::{
@@ -183,42 +183,44 @@ unsafe fn add_leaves(
     mo: *mut SiftScopeMonthTableC,
     day: *mut SiftScopeDayTableC,
     l1_sh: SiftScopeShapeC,
-    adds: &[SiftKeySubStateC],
+    adds: *const SiftKeySubStateC,
+    n: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_dirty_sub(0);
-        for ag in adds {
+        for ag in sift_pg_base::guard::opt_slice(adds, n as usize) {
             sift_rs_f2a_scube_merge_leaves(&mut *all, &ag.all)?;
             if !mo.is_null() {
                 let mor = &mut *mo;
                 for ame in sift_pg_base::guard::opt_slice(ag.months.e, ag.months.n as usize) {
-                    let c = smonth_get_inner(mor, ame.month_id, l1_sh)?;
-                    let before = sift_scube_bytes(&*c);
+                    let mut c = ptr::null_mut();
+                    smonth_get_inner(mo, ame.month_id, l1_sh, &mut c)?;
+                    let before = sift_scube_bytes(c);
                     sift_rs_f2a_scube_merge_leaves(&mut *c, &ame.cube)?;
-                    let after = sift_scube_bytes(&*c);
+                    let after = sift_scube_bytes(c);
                     mor.bytes = mor.bytes.wrapping_add(after.wrapping_sub(before));
                 }
             }
             if !day.is_null() {
-                sift_rs_f2a_sday_merge(&mut *day, l1_sh, &ag.days)?;
+                sift_rs_f2a_sday_merge(day, l1_sh, &ag.days)?;
             }
         }
         Ok(())
     }
 }
 unsafe fn sub_cube_proj(
-    dst: &mut SiftScopeCubeAccC,
-    src: &SiftScopeCubeAccC,
-    loss: &mut SiftScopeSubLossC,
+    dst: *mut SiftScopeCubeAccC,
+    src: *const SiftScopeCubeAccC,
+    loss: *mut SiftScopeSubLossC,
     as_l1: bool,
 ) -> Result<u32, SiftError> {
-    let (dsh, ssh) = (&(&*dst).shape, &(&*src).shape);
+    let (dsh, ssh) = unsafe { (&(&*dst).shape, &(&*src).shape) };
     let mut mask = 0u32;
     if !as_l1 || shape_equal_ref(dsh, ssh) {
         unsafe { sift_rs_f2a_scube_sub_tracked(dst, src, need_all_mask(), loss, &mut mask) }?;
         return Ok(mask);
     }
-    let source = &*src;
+    let source = unsafe { &*src };
     let proj = SiftScopeCubeAccC {
         shape: *dsh,
         dim: Default::default(),
@@ -261,7 +263,7 @@ unsafe fn sub_month_table(
                 continue;
             }
             let mut mloss = SiftScopeSubLossC::default();
-            let _ = sub_cube_proj(&mut *dm, &sme.cube, &mut mloss, as_l1)?;
+            let _ = sub_cube_proj(dm, &sme.cube, &mut mloss, as_l1)?;
             loss_or(loss, &mloss);
             if mloss.time_lost {
                 tl = true;
@@ -292,7 +294,7 @@ unsafe fn sub_month_table(
 unsafe fn old_member_owned(
     old: &SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
-    d: Option<&SiftScopeDirtyC>,
+    d: *const SiftScopeDirtyC,
     pm: *const SiftScopePairMapC,
     key: i64,
     member: i64,
@@ -309,7 +311,7 @@ unsafe fn old_member_owned(
             let kind = sift_rs_f2a_scope_ent_route(old, member, homes.as_mut_ptr(), 4, &mut nh)?;
             return Ok(Some(kind != 0 && nh > 0 && homes[0] == key));
         }
-        if let Some(d) = d {
+        if !d.is_null() {
             let dr = &*d;
             let dmems = if dr.nmembers > 0 && !dr.members.is_null() {
                 sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize)
@@ -332,13 +334,13 @@ unsafe fn old_member_owned(
             return Ok(Some(false));
         }
         let mut owns = false;
-        sift_rs_f2a_spm_owns_key(&*pm, member, key, &mut owns)?;
+        sift_rs_f2a_spm_owns_key(pm, member, key, &mut owns)?;
         Ok(Some(owns))
     }
 }
 pub unsafe fn sift_rs_f2a_scope_fold_row(
     dst: *mut SiftKeySubStateC,
-    rows: &SiftScopeRowsC,
+    rows: *const SiftScopeRowsC,
     r: u32,
     bin_cut: *const [f64; 2],
     is_excl: bool,
@@ -346,13 +348,13 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
     unsafe {
         let (dr, rr) = (&mut *dst, &*rows);
         let (all, months, days) = if is_excl {
-            sift_rs_f2a_scope_sub_state_ensure_excl(&mut *dst)?;
+            sift_rs_f2a_scope_sub_state_ensure_excl(dst)?;
             let ex = &mut *dr.excl;
             (ptr::from_mut(&mut ex.all), ptr::from_mut(&mut ex.months), ptr::from_mut(&mut ex.days))
         } else {
             (ptr::from_mut(&mut dr.all), ptr::from_mut(&mut dr.months), ptr::from_mut(&mut dr.days))
         };
-        scube_add_row_inner(&mut *all, &*rows, r, bin_cut)?;
+        scube_add_row_inner(all, rows, r, bin_cut)?;
         let has_t = dr.has_time
             && !rr.time.is_null()
             && (rr.time_null.is_null() || {
@@ -360,7 +362,7 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
             });
         if has_t {
             { sift_rs_f2a_smonth_add_rows(months, dr.shape, rows, &r, 1, bin_cut) }?;
-            sift_rs_f2a_sday_add_rows(&mut *days, dr.l1_sh, &*rows, &r, 1, bin_cut)?;
+            sift_rs_f2a_sday_add_rows(days, dr.l1_sh, &*rows, &r, 1, bin_cut)?;
         }
         Ok(())
     }

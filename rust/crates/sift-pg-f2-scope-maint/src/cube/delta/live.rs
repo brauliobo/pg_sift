@@ -2,9 +2,9 @@ use super::*;
 use crate::cube::object::node_at;
 pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
     m: &SiftScopeMetaC,
-    n: &SiftScopeL1NodeC,
-    q: &SiftScopeQueryNeedsC,
-    out: &mut SiftScopeCubeAccC,
+    n: *const SiftScopeL1NodeC,
+    q: *const SiftScopeQueryNeedsC,
+    out: *mut SiftScopeCubeAccC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (mr, nr, qr) = (m, &*n, &*q);
@@ -56,9 +56,9 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                     if !ex.is_null() {
                         if (&*ex).row_count > 0 {
                             if have {
-                                mst = scube_merge_inner(&mut *out, &*ex);
+                                mst = scube_merge_inner(out, ex);
                             } else {
-                                mst = sift_scube_copy(&*ex).map(|copy| *out = copy);
+                                mst = sift_scube_copy(out, &*ex);
                                 have = true;
                             }
                         }
@@ -80,16 +80,16 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
 }
 pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
     m: &SiftScopeMetaC,
-    r: &SiftScopeL2RootC,
-    q: &SiftScopeQueryNeedsC,
-    out: &mut SiftScopeCubeAccC,
+    r: *const SiftScopeL2RootC,
+    q: *const SiftScopeQueryNeedsC,
+    out: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mr, qr) = (m, &*q);
         let need = query_need_mask(qr);
         let mut have = false;
-        sift_f2a_scope_key_cube_mask(m, &*r, qr.month, need, out, &mut have)?;
+        sift_f2a_scope_key_cube_mask(m, r, qr.month, need, out, &mut have)?;
         if qr.unfiltered_excl && (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && mr.excl.len() > 0 {
             let ord = sift_rs_f2a_scope_root_ordinal(m, &*r).inspect_err(|_| {
                 if have {
@@ -99,7 +99,7 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
             if ord != u32::MAX {
                 let mut ex = SiftScopeCubeAccC::default();
                 let mut ex_ok = false;
-                let st = sift_f2a_scope_excl_cube_mask(m, ord, qr.month, need, &mut ex, &mut ex_ok);
+                let st = sift_f2a_scope_excl_cube_mask(m, ord, qr.month, need, &raw mut ex, &mut ex_ok);
                 if !st.is_ok() {
                     if have {
                         sift_scube_free(out);
@@ -108,7 +108,7 @@ pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
                 }
                 if ex_ok {
                     if have {
-                        let st = scube_merge_inner(&mut *out, &ex);
+                        let st = scube_merge_inner(out, &raw const ex);
                         sift_scube_free(&raw mut ex);
                         if !st.is_ok() {
                             sift_scube_free(out);
@@ -157,7 +157,7 @@ unsafe fn node_live(
         if !ok {
             let shape = out.shape;
             let mut rebuilt = SiftScopeCubeAccC::default();
-            if let Err(e) = scube_init_inner(&mut rebuilt, shape) {
+            if let Err(e) = scube_init_inner(&raw mut rebuilt, shape) {
                 sift_scube_free(out);
                 return Err(e);
             }
@@ -224,7 +224,7 @@ unsafe fn sum_nodes(
             );
             let mut nc = SiftScopeCubeAccC::default();
             let got = if ncov == SIFT_COV_DIRECT {
-                let ok = sift_rs_f2a_scope_node_gross_cube(m, &nd, q, &mut nc)?;
+                let ok = sift_rs_f2a_scope_node_gross_cube(m, &nd, q, &raw mut nc)?;
                 ok
             } else {
                 node_live(
@@ -243,7 +243,11 @@ unsafe fn sum_nodes(
                 )?
             };
             if got {
-                let mst = if l1_meas { sift_rs_f2a_scube_merge_leaves(sum, &nc) } else { scube_merge_inner(sum, &nc) };
+                let mst = if l1_meas {
+                    sift_rs_f2a_scube_merge_leaves(sum, &nc)
+                } else {
+                    scube_merge_inner(sum, &raw const nc)
+                };
                 sift_scube_free(&raw mut nc);
                 mst?;
             }
@@ -272,7 +276,7 @@ unsafe fn gone_taken_out(
         }
         if what == SIFT_GONE_ROWS as u32 {
             let mut ok = false;
-            let res = sift_rs_f2a_scope_cube_take_out(out, &gone, q, &mut ok);
+            let res = sift_rs_f2a_scope_cube_take_out(out, &raw const gone, q, &mut ok);
             st_out.dead_total = gone.row_count;
             sift_scube_free(&raw mut gone);
             res?;
@@ -288,10 +292,10 @@ unsafe fn gone_taken_out(
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
     m: &SiftScopeMetaC,
-    r: &SiftScopeL2RootC,
-    q: &SiftScopeQueryNeedsC,
+    r: *const SiftScopeL2RootC,
+    q: *const SiftScopeQueryNeedsC,
     e: ScopeEntity<'_>,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
     st_out: *mut SiftScopeDeltaStatsC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
@@ -417,7 +421,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
         if total > SIFT_SCOPE_DELTA_ROOT_MAX || !ok {
             let shape = (&*out).shape;
             let mut sum = SiftScopeCubeAccC::default();
-            if let Err(e) = scube_init_inner(&mut sum, shape) {
+            if let Err(e) = scube_init_inner(&raw mut sum, shape) {
                 sift_scube_free(out);
                 return Err(e);
             }

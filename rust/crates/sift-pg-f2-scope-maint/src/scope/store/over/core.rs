@@ -89,14 +89,14 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_index(
         for &first in rf {
             let m = *member.add(first as usize);
             let mut it = SiftScopeOwnersC::default();
-            sift_rs_f2a_spm_owners(&*pm, m, &mut it)?;
+            sift_rs_f2a_spm_owners(pm, m, &mut it)?;
             total += (it.end - it.pos) as usize;
         }
         let mut kr: Vec<(i64, u32)> = Vec::with_capacity(total);
         for (j, &first) in rf.iter().enumerate() {
             let m = *member.add(first as usize);
             let mut it = SiftScopeOwnersC::default();
-            sift_rs_f2a_spm_owners(&*pm, m, &mut it)?;
+            sift_rs_f2a_spm_owners(pm, m, &mut it)?;
             let mut ord = 0u32;
             loop {
                 let mut has = false;
@@ -105,7 +105,7 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_index(
                     break;
                 }
                 let mut key = 0;
-                sift_rs_f2a_spm_key_of(&*pm, ord, &mut key)?;
+                sift_rs_f2a_spm_key_of(pm, ord, &mut key)?;
                 kr.push((key, j as u32));
             }
         }
@@ -174,7 +174,7 @@ impl CSiftF2sSink {
         }
         unsafe {
             sift_scube_free(self.one.cast());
-            crate::cube::cube::init_cube(&mut *self.one.cast(), self.shape)
+            crate::cube::cube::init_cube(self.one.cast(), self.shape)
         }
     }
 }
@@ -195,13 +195,13 @@ pub(crate) unsafe fn sift_rs_f2b_sink_add(
             let slot = sink.day.add(at as usize);
             let mut cur = *slot;
             if cur.is_null() {
-                cur = host_palloc(size_of::<crate::cube::abi::SiftScopeCubeAccC>(), true)?.cast();
-                crate::cube::cube::init_cube(&mut *cur.cast(), sink.shape)?;
+                cur = host_palloc(size_of::<crate::cube::abi::SiftScopeCubeAccC>(), false)?.cast();
+                crate::cube::cube::init_cube(cur.cast(), sink.shape)?;
                 *slot = cur;
             }
             cur
         };
-        sift_rs_f2a_scube_add_row(&mut *c.cast(), &*ptr::from_ref(r).cast(), i, sink.bin_cut)
+        sift_rs_f2a_scube_add_row(c.cast(), ptr::from_ref(r).cast(), i, sink.bin_cut)
     }
 }
 pub fn sift_f2s_sink_take(sink: &mut CSiftF2sSink, d: i32) -> *mut c_void {

@@ -1,10 +1,10 @@
 use super::SEC_SCOPE_HDR;
 use super::absorb_rt::sift_pg_f2_store_open;
-use super::caches::{CSiftScopeSpan, LocalPool, LocalPoolKind, sift_cache_cx_bytes};
+use super::caches::{CSiftScopeSpan, sift_cache_cx_bytes};
 use super::cur_rt::{sift_f2s_readiness, sift_f2s_schema_matches};
 use super::ent_cb_rt::zone_of;
 use super::ent_rt::sift_f2s_parts_new;
-use super::hot_cache::{SlotKey, register_pin_cache_kind, sift_cache_adopt, sift_cache_commit, slot_matches};
+use super::hot_cache::{register_pin_cache_kind, sift_cache_adopt, sift_cache_commit};
 use super::open::add_named_parts;
 use super::pack_open::CSiftManifestScopeRef;
 use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
@@ -129,32 +129,17 @@ pub(super) unsafe extern "C" fn route_slot_release(s: *mut SiftCacheSlot) {
         *slot = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
-impl SlotKey<u32> for RouteMetaSlot {
-    fn matches(&self, hash: &u32) -> bool {
-        *hash == 0 || self.relhash == *hash
-    }
-}
-impl LocalPool for RouteCacheState {
-    fn try_with<R>(f: impl FnOnce(&mut SiftPinCache) -> R) -> Option<R> {
-        ROUTE_CACHE.with(|cell| {
-            let Ok(mut opt) = cell.try_borrow_mut() else {
-                return None;
-            };
-            opt.as_mut().map(|st| f(&mut st.pool))
-        })
+pub(super) unsafe extern "C" fn route_inval_hit(s: *const SiftCacheSlot, arg: *const c_void) -> bool {
+    unsafe {
+        let hash = core::ptr::read_unaligned(arg.cast::<u32>());
+        hash == 0 || { (*s.cast::<RouteMetaSlot>()).relhash } == hash
     }
 }
 pub(super) unsafe extern "C" fn route_inval_cb(hash: u32) {
     let _ = ROUTE_CACHE.try_with(|cell| {
         if let Ok(mut opt) = cell.try_borrow_mut() {
             if let Some(st) = opt.as_mut() {
-                unsafe {
-                    sift_pin_cache_drop_if(
-                        &raw mut *st.pool,
-                        slot_matches::<RouteMetaSlot, u32>,
-                        (&raw const hash).cast(),
-                    );
-                }
+                unsafe { sift_pin_cache_drop_if(&raw mut *st.pool, route_inval_hit, (&raw const hash).cast()) };
             }
         }
     });
@@ -174,7 +159,16 @@ pub(super) fn with_route_cache<R>(f: impl FnOnce(&mut RouteCacheState) -> R) -> 
             });
             if !st.registered {
                 st.registered = true;
-                register_pin_cache_kind::<LocalPoolKind<RouteCacheState>>(c"scope_reader", None, Some(route_inval_cb));
+                register_pin_cache_kind(
+                    c"scope_reader",
+                    Some(super::pairs_rt::pairs_oldest_cb),
+                    Some(super::pairs_rt::pairs_evict_one_cb),
+                    Some(super::pairs_rt::pairs_evict_all_cb),
+                    Some(super::pairs_rt::pairs_bytes_cb),
+                    ptr::null_mut(),
+                    (&raw mut *st.pool).cast(),
+                    Some(route_inval_cb),
+                );
             }
             f(st)
         })

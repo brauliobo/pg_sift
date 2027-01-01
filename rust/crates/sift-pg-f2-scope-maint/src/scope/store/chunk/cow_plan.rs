@@ -132,9 +132,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
                 continue;
             }
             s.crc = span_crc(packed, in_s.off, s.len)?;
-            if let Some(reader) = old.as_mut()
-                && !head.is_empty()
-            {
+            if !head.is_empty() {
                 let b = cow_span_bucket(s.tag, s.len, s.crc, mask);
                 let mut prev_link: Option<usize> = None;
                 let mut cur = head[b];
@@ -143,7 +141,7 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
                     let prev = &prior_spans[p];
                     let mut matched = false;
                     if prev.tag == s.tag && prev.len == s.len && prev.crc == s.crc {
-                        matched = sift_f2b_hook_cow_same_payload(reader, prev, packed, in_s.off)?;
+                        matched = sift_f2b_hook_cow_same_payload(&mut *old.cast(), &*prev, packed, in_s.off)?;
                     }
                     if matched {
                         s.part_gen = prev.part_gen;

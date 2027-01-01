@@ -5,20 +5,18 @@ use crate::f2::cube::abi::{
     SIFT_OPT_STREAM_MAGIC_GROUP, SIFT_OPT_STREAM_RESTART, SIFT_OPT_STREAM_VER, SIFT_SCOPE_DIMS_CAP,
     SIFT_SCOPE_DSET_CAP, SIFT_SCOPE_DSETS_CAP, SIFT_SCOPE_RDIMS_CAP, SIFT_SCOPE_ROLLUPS_CAP, SIFT_SCOPE_SPILL_BLK,
     SiftMeasMaskC, SiftOptStreamWriterC, SiftOptWritersC, SiftScopeCubeAccC, SiftScopeCubeHeaderC, SiftScopeDimC,
-    SiftScopeMonthCellC, SiftScopeOptStreamFooterC, SiftScopePoolC, SiftScopeSecEntryC, sift_f2a_scope_stream_range,
+    SiftScopeMonthCellC, SiftScopeOptStreamFooterC, SiftScopeSecEntryC, sift_f2a_scope_stream_range,
+    sift_f2a_scpool_attach_budget, sift_f2a_scpool_init, sift_f2a_scpool_init_blk, sift_f2a_scpool_stream_and_close,
 };
 use crate::f2::cube::cube::{sift_dim_limit, sift_dim_size, sift_scube_dset_ids};
 use crate::f2::cube::cubewire::{scube_read_ext_inner, scube_read_header_inner, scube_write_ex_vec};
 use crate::f2::cube::dim::sift_sdim_sort;
 use crate::f2::cube::emit::tail::emit_sec_with;
-use crate::f2::cube::emit_stream::sift_rs_f2a_scpool_stream_and_close;
 use crate::f2::cube::extrema::{
     dim_rec, i128_from_a8, i128_to_a8, meas_cmp_shape, mm_andnot, mm_any, mm_test, rec_bins_mut, rec_cnt_mut,
     rec_ext_mut, rec_key, rec_m_mut, rec_size, shape_bin_ord,
 };
-use crate::f2::cube::pool::{
-    sift_rs_f2a_scpool_init_blk, sift_scpool_attach_budget, sift_scpool_close, sift_scpool_init,
-};
+use crate::f2::cube::pool::sift_scpool_close;
 use crate::f2::cube::wire::{
     SIFT_EXT_TOP2_MIN_ROWS, SIFT_EXT_WIRE_COUNTS, SIFT_EXT_WIRE_TOP2, SIFT_SCUBE_EXTERNAL_DSETS,
     SIFT_SCUBE_EXTERNAL_GROUPS, WireCursor, ext_top2_min_rows, get_dim_ext_counts_nnc, get_dim_ext_top2,
@@ -83,20 +81,20 @@ unsafe fn writer_activate(w: &mut SiftOptStreamWriterC) -> Result<(), sift_host:
         }
         let rlim = (w.limit / 8).max(4096);
         let llim = (w.limit / 4).max(8192);
-        sift_rs_f2a_scpool_init_blk(
-            &mut *w.payload.as_mut_ptr().cast(),
+        sift_f2a_scpool_init_blk(
+            w.payload.as_mut_ptr().cast(),
             sift_pg_base::pg::context(w.mcxt),
             w.limit,
             SIFT_SCOPE_SPILL_BLK,
             1,
         )?;
-        for (pool, lim) in [(&mut w.restarts, rlim), (&mut w.lengths, llim)] {
-            sift_scpool_init(&mut *pool.as_mut_ptr().cast(), sift_pg_base::pg::context(w.mcxt), lim)?;
+        for (pool, lim) in [(w.restarts.as_mut_ptr().cast(), rlim), (w.lengths.as_mut_ptr().cast(), llim)] {
+            sift_f2a_scpool_init(pool, sift_pg_base::pg::context(w.mcxt), lim)?;
         }
         if !w.budget.is_null() {
-            sift_scpool_attach_budget(&mut *w.payload.as_mut_ptr().cast(), w.budget.cast());
-            sift_scpool_attach_budget(&mut *w.restarts.as_mut_ptr().cast(), w.budget.cast());
-            sift_scpool_attach_budget(&mut *w.lengths.as_mut_ptr().cast(), w.budget.cast());
+            sift_f2a_scpool_attach_budget(w.payload.as_mut_ptr().cast(), w.budget);
+            sift_f2a_scpool_attach_budget(w.restarts.as_mut_ptr().cast(), w.budget);
+            sift_f2a_scpool_attach_budget(w.lengths.as_mut_ptr().cast(), w.budget);
         }
         w.active = true;
         Ok(())
@@ -105,7 +103,7 @@ unsafe fn writer_activate(w: &mut SiftOptStreamWriterC) -> Result<(), sift_host:
 unsafe fn writer_close_one(w: &mut SiftOptStreamWriterC) {
     if core::mem::take(&mut w.active) {
         for pool in [w.payload.as_mut_ptr(), w.restarts.as_mut_ptr(), w.lengths.as_mut_ptr()] {
-            unsafe { sift_scpool_close(&mut *pool.cast()) };
+            unsafe { sift_scpool_close(pool.cast()) };
         }
     }
 }
@@ -120,9 +118,9 @@ unsafe fn writer_set_budget_one(w: &mut SiftOptStreamWriterC, budget: *mut crate
     w.budget = budget.cast();
     if w.active && !budget.is_null() {
         unsafe {
-            sift_scpool_attach_budget(&mut *w.payload.as_mut_ptr().cast(), budget);
-            sift_scpool_attach_budget(&mut *w.restarts.as_mut_ptr().cast(), budget);
-            sift_scpool_attach_budget(&mut *w.lengths.as_mut_ptr().cast(), budget);
+            sift_f2a_scpool_attach_budget(w.payload.as_mut_ptr().cast(), budget.cast());
+            sift_f2a_scpool_attach_budget(w.restarts.as_mut_ptr().cast(), budget.cast());
+            sift_f2a_scpool_attach_budget(w.lengths.as_mut_ptr().cast(), budget.cast());
         }
     }
 }
@@ -210,7 +208,7 @@ unsafe fn stream_part(
         if !base.is_empty() {
             sift_f2a_scope_stream_range(out, base, 0, base.len())?;
         }
-        pool.map_or(Ok(()), |pool| sift_rs_f2a_scpool_stream_and_close(out, &mut *pool.cast::<SiftScopePoolC>()))
+        pool.map_or(Ok(()), |pool| sift_f2a_scpool_stream_and_close(out, pool))
     }
 }
 unsafe fn stream_payload(w: &mut SiftOptStreamWriterC, out: &mut dyn ScopeOut) -> Result<(), sift_host::SiftError> {
@@ -237,7 +235,7 @@ unsafe fn stream_index(
 unsafe fn emit_stream(
     w: &mut SiftOptStreamWriterC,
     out: &mut dyn ScopeOut,
-    dir: &mut [SiftScopeSecEntryC],
+    dir: *mut SiftScopeSecEntryC,
     nsec: &mut u32,
     tag: u16,
     v2: bool,
@@ -247,7 +245,7 @@ unsafe fn emit_stream(
             writer_close_one(w);
             return Ok(());
         }
-        emit_sec_with(out, dir.as_mut_ptr(), nsec, tag, |out, start| {
+        emit_sec_with(out, dir, nsec, tag, |out, start| {
             stream_payload(w, out)?;
             if v2 {
                 return Ok(());
@@ -270,7 +268,7 @@ unsafe fn emit_stream(
 pub(crate) unsafe fn emit_opt_streams(
     w: &mut SiftOptWritersC,
     out: &mut dyn ScopeOut,
-    dir: &mut [SiftScopeSecEntryC],
+    dir: *mut SiftScopeSecEntryC,
     nsec: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -280,7 +278,7 @@ pub(crate) unsafe fn emit_opt_streams(
         if !w.v2 || !(has_dset || has_group) {
             return Ok(());
         }
-        emit_sec_with(out, dir.as_mut_ptr(), nsec, SEC_SCOPE_OPT_DIR, |out, _| {
+        emit_sec_with(out, dir, nsec, SEC_SCOPE_OPT_DIR, |out, _| {
             let frames =
                 |w: &SiftOptStreamWriterC| OptFrames { magic: w.magic, nframes: w.nframes, nrestarts: w.nrestarts };
             out.put(&OptDirHeader::plan(frames(&w.dset), frames(&w.group)))?;

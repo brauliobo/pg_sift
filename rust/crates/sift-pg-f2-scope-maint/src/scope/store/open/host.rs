@@ -85,7 +85,7 @@ impl ScopeOpenHost for Opener<'_, '_> {
         let present = hdr.flags & SIFT_SMETA_DSETS != 0;
         let (read, store, cfg) = (self.read, ptr::from_ref(self.store), ptr::from_mut(self.cfg));
         // SAFETY: the call fills `cfg`.
-        unsafe { pg_try_copy(|| sift_f2s_storage_cfg(&read.storage(), store, read.ord, cfg))? };
+        unsafe { pg_try_copy(|| sift_f2s_storage_cfg(&read.storage(), &*store, read.ord, cfg))? };
         let shape = &mut self.cfg.shape;
         let declared = u32::from(shape.ndsets);
         if !present {
@@ -303,9 +303,9 @@ impl ScopeOpenHost for Opener<'_, '_> {
         // SAFETY: the heap and the storage relation are open.
         let pairs = unsafe {
             let (heap, owner, snap) = (&*heap, &*owner, read.snap.as_ptr());
-            let mut pairs = probe_pairs(heap, owner, cfg, snap, read.key_map(), read.keys)?;
+            let mut pairs = probe_pairs(heap, owner, cfg, snap, &mut *read.key_map(), read.keys)?;
             if pairs.is_null() {
-                pairs = load_pairs(heap, owner, cfg, snap, read.key_map(), false)?;
+                pairs = load_pairs(heap, owner, cfg, snap, &mut *read.key_map(), false)?;
             }
             pairs
         };
@@ -323,7 +323,7 @@ impl ScopeOpenHost for Opener<'_, '_> {
                 let root = sift_scope_l2_find(&sc.meta, value, &mut root);
                 let kept = ptr::null();
                 let (changed, n) = (sc.changed, sc.nchanged);
-                sift_scope_overlay_classify(&sc.meta, root.as_ref(), value, entity, changed, kept, n, &mut edit);
+                sift_scope_overlay_classify(&sc.meta, root, value, entity, changed, kept, n, &mut edit);
                 let unmoved = edit.exact && edit.nadded == 0 && edit.nremoved == 0;
                 sift_scope_edit_free(&mut edit);
                 unmoved

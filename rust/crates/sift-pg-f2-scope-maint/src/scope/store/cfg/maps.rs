@@ -40,5 +40,5 @@ pub unsafe fn sift_f2s_kept(
     sp: *const core::ffi::c_void,
     leaf: i32,
 ) -> bool {
-    unsafe { kept(&*store.cast(), sp.cast::<crate::scope::store::cfg::structs::CScopeKeyDecl>().as_ref(), leaf) }
+    unsafe { kept(&*store.cast(), sp.cast(), leaf) }
 }

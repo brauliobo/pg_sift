@@ -112,7 +112,7 @@ impl CSiftScopeRefreshBudget {
         unsafe {
             sift_pg_base::pg::frame::global::result(|| {
                 out.init(self.pool_limit)?;
-                sift_scpool_attach_budget(&mut out.pool, &raw mut self.pool_budget);
+                sift_scpool_attach_budget(&raw mut out.pool, &raw mut self.pool_budget);
                 Ok(())
             });
         }

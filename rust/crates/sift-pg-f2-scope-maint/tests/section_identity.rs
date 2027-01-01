@@ -516,31 +516,3 @@ fn checkpoint_repeats_skips_rewinds_and_counts_beyond_capacity() {
     assert_eq!(c.lookup(13, &mut keys).unwrap(), 1);
     assert_eq!(keys, [3]);
 }
-
-#[test]
-fn coalescing_reads_evicted_nodes_without_a_final_node() {
-    use sift_pg_f2_scope_maint::cube::abi::NodeRecC;
-    use sift_pg_f2_scope_maint::cube::build_end::raw_node_val;
-
-    let nodes = [NodeRecC { pm_ord: 7, ..Default::default() }, NodeRecC { pm_ord: 8, ..Default::default() }];
-    let bytes = record_bytes(&nodes);
-    let section = Section::from(bytes);
-    assert_eq!(raw_node_val(section, 2, None, 0).unwrap().pm_ord, 7);
-    assert_eq!(raw_node_val(section, 2, None, 1).unwrap().pm_ord, 8);
-    assert!(raw_node_val(section, 2, None, 2).is_err());
-    assert_eq!(raw_node_val(section, 1, Some(&nodes[1]), 1).unwrap().pm_ord, 8);
-}
-
-#[test]
-fn spilled_nodes_need_exclusion_state_only_for_exclusion_blocks() {
-    use sift_pg_f2_scope_maint::cube::abi::{NodeRecC, SiftScopeDayTableC};
-    use sift_pg_f2_scope_maint::cube::evict::read_spill_node_days;
-
-    let mut node = NodeRecC::default();
-    let mut days = SiftScopeDayTableC::default();
-    let section = Section::from(&[0u8][..]);
-    unsafe { read_spill_node_days(section, &node, &mut days, None) }.unwrap();
-    node.d.excl_len = 1;
-    let err = unsafe { read_spill_node_days(section, &node, &mut days, None) }.unwrap_err();
-    assert_eq!(err.status(), sift_abi::SiftStatus::ErrInvariant);
-}

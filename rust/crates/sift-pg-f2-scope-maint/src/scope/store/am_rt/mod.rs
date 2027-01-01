@@ -5,7 +5,7 @@ pub(super) use super::build_rt::{ScopeBuild, sift_f2s_prepare_table_build};
 pub(super) use super::cur_rt::{PairJournal, sift_f2s_delta_only, sift_f2s_named_rows, sift_f2s_pairs_unchanged};
 use super::cur_twohop::SCOPE_ROOT_CACHE;
 use super::delta::journal::journal_header;
-pub(super) use super::io_api::sift_scope_plan_synopsis_read_meta_rs;
+pub(super) use super::io_api::sift_scope_plan_synopsis_read_meta;
 pub(super) use super::open::sift_f2s_storage_cfg;
 pub(super) use super::ops_api::sift_f2s_mem_open;
 pub(super) use super::pack_open::CSiftManifestScopeRef;
@@ -21,7 +21,7 @@ pub(super) use crate::f2::cube::route_api::object::sift_scope_meta_close;
 pub(super) use crate::f2::scope::common::SIFT_CONN_OK;
 pub(super) use crate::scope::store::abi::*;
 pub(super) use crate::scope::store::build_cur::{CCowBlockRef, sift_rs_f2b_diff_cow_superseded};
-pub(super) use crate::scope::store::cfg::api::{sift_f2s_cfg_options_rs, sift_f2s_predicate_col};
+pub(super) use crate::scope::store::cfg::api::{sift_f2s_cfg_options, sift_f2s_predicate_col};
 pub(super) use crate::scope::store::cfg::structs::CScopeCfgFull;
 pub(super) use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan};
 pub(super) use crate::scope::store::cow::api::{
@@ -63,10 +63,10 @@ pub(super) unsafe fn read_col_meta_eb(
     unsafe { sift_pg_col_meta_read_tail(rel, ptr::null_mut(), 0, &mut tlen, core::ptr::from_mut(meta).cast()) }
 }
 #[inline]
-pub(super) unsafe fn read_col_meta(rel: &sift_abi::HostRel) -> SiftColMetaPageData {
+pub(super) unsafe fn read_col_meta(rel: *mut sift_abi::HostRel) -> SiftColMetaPageData {
     unsafe {
         let mut meta: SiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
-        crate::pg_result(rel.as_ptr(), || read_col_meta_eb(rel, &mut meta));
+        crate::pg_result(rel, || read_col_meta_eb(&*rel, &mut meta));
         meta
     }
 }
@@ -118,14 +118,7 @@ pub unsafe extern "C" fn sift_rs_f2b_am_covers(index: *mut sift_abi::HostRel, ba
         let mut cfg = CScopeCfgFull::default();
         crate::pg_result(index, || sift_pg_w6a_am_options_read(&*index, &mut opts));
         let b = &*base;
-        sift_f2s_cfg_options_rs(
-            b.rel.cast::<sift_abi::HostRel>().as_ref(),
-            &*b.store.cast(),
-            0,
-            &*(&raw const opts).cast(),
-            &mut cfg,
-            true,
-        )
+        sift_f2s_cfg_options(b.rel.cast(), b.store.cast(), 0, (&raw const opts).cast(), (&raw mut cfg).cast(), true)
     }
 }
 pub unsafe extern "C" fn sift_rs_f2b_am_validate(
@@ -147,12 +140,12 @@ pub unsafe extern "C" fn sift_rs_f2b_am_validate(
         crate::pg_result(index, || sift_pg_w6a_am_options_read(&*index, &mut opts));
         let b = &*base;
         {
-            let _ = sift_f2s_cfg_options_rs(
-                b.rel.cast::<sift_abi::HostRel>().as_ref(),
-                &*b.store.cast(),
+            let _ = sift_f2s_cfg_options(
+                b.rel.cast(),
+                b.store.cast(),
                 0,
-                &*(&raw const opts).cast(),
-                &mut cfg,
+                (&raw const opts).cast(),
+                (&raw mut cfg).cast(),
                 false,
             );
             for i in 0..nattnos.max(0) as usize {
@@ -390,7 +383,7 @@ pub unsafe extern "C" fn sift_scope_am_current(
 ) -> bool {
     unsafe {
         let mut plan = ptr::null();
-        let cm = read_col_meta(&*summary);
+        let cm = read_col_meta(summary.cast());
         let mut ledger: SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
         crate::pg_result(base.cast(), || {
             sift_pg_w4_plan_cache_get(base.cast::<sift_abi::HostRel>().as_ref(), &mut plan)
@@ -406,8 +399,8 @@ pub unsafe extern "C" fn sift_scope_am_current(
             ledger.header.derived_state == SIFT_DERIVED_READY
                 && (sift_pg_w6a_rel_is_index(base.cast()) || !has_l0)
                 && (ledger.header.synced_base_manifest_version == (*plan).manifest_version
-                    || sift_f2s_delta_only(base, summary.cast(), meta, plan))
-                && sift_f2s_pairs_unchanged(summary.cast(), 0, meta, snap.as_ptr())
+                    || sift_f2s_delta_only(base, summary.cast(), meta, &*plan))
+                && sift_f2s_pairs_unchanged(summary.cast(), 0, &*meta, snap.as_ptr())
         })
     }
 }
@@ -422,12 +415,13 @@ pub(crate) unsafe fn sift_scope_am_links_base_rows(index: &sift_abi::HostRel) ->
     (flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS as u32) != 0
 }
 pub unsafe fn sift_scope_am_stored_share(base: *mut u8, summary: *mut sift_abi::HostRel) -> f64 {
-    let mut syn: crate::scope::store::plan_synopsis::CScopePlanSynopsis = sift_pg_base::zero::FromZeros::new_zeroed();
-    let (meta, has_syn) =
-        sift_scope_plan_synopsis_read_meta_rs(unsafe { sift_pg_base::pg::held(summary) }, Some(&mut syn));
-    let bmeta = unsafe { read_col_meta(&*base.cast()) };
+    let mut syn = [0u8; 2032];
+    let mut has_syn = false;
+    let meta =
+        unsafe { sift_scope_plan_synopsis_read_meta(summary.cast(), &mut *syn.as_mut_ptr().cast(), &mut has_syn) };
+    let bmeta = unsafe { read_col_meta(base.cast()) };
     let ready = if has_syn {
-        syn.hdr.link_hdr.derived_state == SIFT_DERIVED_READY
+        syn[48] == SIFT_DERIVED_READY
     } else {
         let (header, root) = unsafe {
             crate::pg_result_val(summary.cast::<sift_abi::HostRel>().as_ref(), || cached_scope_root(&*summary, &meta))
@@ -435,7 +429,7 @@ pub unsafe fn sift_scope_am_stored_share(base: *mut u8, summary: *mut sift_abi::
         root.is_some() && header.derived_state == SIFT_DERIVED_READY
     };
     let covered = if has_syn && unsafe { sift_scope_am_links_base_rows(&*summary) } {
-        syn.hdr.covered_base_rows
+        u64::from_ne_bytes(syn[88..96].try_into().unwrap_or([0; 8]))
     } else {
         meta.total_rows
     };

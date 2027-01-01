@@ -151,7 +151,7 @@ unsafe fn copy_dayblock_run(
             sift_f2a_scope_stream_range(out, s, e.off, u64::from(e.len))?;
             e.key_ord = new_ord;
             e.off = at;
-            excl::dir_push(dir_mcxt, entries, &mut *ne, &mut *cap, 64, e)?;
+            excl::dir_push(dir_mcxt, entries, ne, cap, 64, e)?;
         }
         Ok(())
     }
@@ -188,19 +188,19 @@ unsafe fn copy_year_from_meta(
             let at = out.len() - base;
             let clen = copy_or_rebind_cube(out, m, l2_year, cell.cube_off, cell.cube_len, opt.as_deref_mut())?;
             let yc = SiftScopeYearCellC { key_ord: new_ord, year: cell.year, cube_off: at, cube_len: clen, pad: 0 };
-            excl::dir_push(dir_mcxt, cells, &mut *nc, &mut *cap, 64, yc)?;
+            excl::dir_push(dir_mcxt, cells, nc, cap, 64, yc)?;
         }
         Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_emit_years_key(
     key_ord: u32,
-    r: &SiftKeyRecC,
+    r: *const SiftKeyRecC,
     out: &mut dyn ScopeOut,
     base: u64,
     cells: *mut *mut SiftScopeYearCellC,
-    nc: &mut u32,
-    cap: &mut u32,
+    nc: *mut u32,
+    cap: *mut u32,
     dir_mcxt: &HostMemCtx,
     opt: Option<&mut SiftOptWritersC>,
 ) -> Result<(), sift_host::SiftError> {
@@ -268,12 +268,12 @@ pub(crate) unsafe fn sift_rs_f2a_emit_years(
         emit_dir_section::<SiftScopeYearCellC>(out, nrecs, |out, i, base, dir, n, cap, mcxt| {
             sift_rs_f2a_emit_years_key(
                 i,
-                &*recs.add(i as usize),
+                recs.add(i as usize),
                 out,
                 base,
                 dir,
-                &mut *n,
-                &mut *cap,
+                n,
+                cap,
                 sift_pg_base::pg::context(mcxt),
                 None,
             )

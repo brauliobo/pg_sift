@@ -82,7 +82,7 @@ pub(crate) unsafe fn attach_journal(
         let m_v3 = (m.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
         let dm_v3 = (dmr.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
         if m_v3 != dm_v3 {
-            let _ = sift_rs_f2a_scope_meta_close(&mut *dm);
+            let _ = sift_rs_f2a_scope_meta_close(dm);
             let _ = sift_rs_f2a_scope_meta_close(m);
             sift_host_free(dm_raw);
             return Ok(false);
@@ -139,7 +139,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_verify_finish(
         close_res?;
         let mut base_part = ptr::null_mut();
         sift_pg_part_open(Some(rel), hdr.base_header_blk, hdr.base_part_gen, 0, &mut base_part)?;
-        sift_pg_base::guard::call_host(|err| sift_rs_f2b_ctree_verify(rel.as_ptr(), base_part, err))
+        sift_pg_base::guard::call_host(|err| sift_rs_f2b_ctree_verify(rel.as_ptr(), &*base_part, err))
     }
 }
 pub(crate) unsafe fn journal_base(old: &SiftScopeMetaC) -> Option<(u64, u32, u64)> {

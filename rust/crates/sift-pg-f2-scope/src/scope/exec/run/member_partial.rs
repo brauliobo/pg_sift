@@ -198,7 +198,7 @@ where
                         if *hr {
                             scube_merge(ro, &accs[i].0)?;
                         } else {
-                            *ro = scube_copy(&accs[i].0)?;
+                            scube_copy(ro, &accs[i].0)?;
                             *hr = true;
                         }
                     }

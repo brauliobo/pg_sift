@@ -11,7 +11,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
     covered: *mut bool,
     cb: *const c_void,
     cb_arg: *mut c_void,
-    ok_out: &mut bool,
+    ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let oldr = {
@@ -284,7 +284,7 @@ pub(super) unsafe fn mw_copy_part_verbatim(
                 let total_len = expected_off - first_off;
                 let dst_base_off = (*w.data.as_ptr().cast::<crate::cube::abi::SiftScopePoolC>()).len;
                 if total_len > 0 {
-                    crate::f2::cube::pool::sift_rs_f2a_scpool_append_section(
+                    crate::f2::cube::abi::sift_f2a_scpool_append_section(
                         &mut (*w.data.as_mut_ptr().cast::<crate::cube::abi::SiftScopePoolC>()),
                         src,
                         sh.data_off + first_off,
@@ -309,7 +309,7 @@ pub(super) unsafe fn mw_copy_part_verbatim(
             } else {
                 for sb in &blks {
                     let raw = src.view(sh.data_off + sb.data_off, u64::from(sb.data_len))?;
-                    let res = mw_push_block_inner(w, sb.first_member, &raw, sb.data_len, sb.nmembers);
+                    let res = mw_push_block_inner(w, sb.first_member, raw.as_ptr(), sb.data_len, sb.nmembers);
                     res?;
                 }
             }
@@ -362,9 +362,9 @@ pub(super) unsafe fn decode_part_to_acc(
                             return Ok(());
                         }
                         if !msrc.is_null() {
-                            gidx = sift_f2a_mpost_map_gidx(&*msrc.cast(), gidx);
+                            gidx = sift_f2a_mpost_map_gidx(msrc.cast(), gidx);
                         }
-                        sift_rs_f2a_mpost_note(&mut *acc, sp.part_id, cur_mem, gidx)?;
+                        sift_rs_f2a_mpost_note(acc, sp.part_id, cur_mem, gidx)?;
                     }
                 }
                 if cur.bad || !cur.is_empty() {

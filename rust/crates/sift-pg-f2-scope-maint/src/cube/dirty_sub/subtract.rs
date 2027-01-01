@@ -23,8 +23,8 @@ impl Drop for SubStateGuard {
 }
 
 unsafe fn sub_gran_checked(
-    l2: &mut SiftKeySubStateC,
-    src: &SiftKeySubStateC,
+    l2: *mut SiftKeySubStateC,
+    src: *const SiftKeySubStateC,
     losses: &mut SubLosses,
     exact: &mut bool,
 ) -> Result<(), SiftError> {
@@ -54,7 +54,7 @@ unsafe fn sub_gran_checked(
 unsafe fn repair_l2_from_slices(
     old: &SiftScopeMetaC,
     p: &SiftCubeKeyPlanC,
-    l2: &mut SiftKeySubStateC,
+    l2: *mut SiftKeySubStateC,
     loss_all: &SiftScopeSubLossC,
     loss_mo: &SiftScopeSubLossC,
 ) -> Result<bool, SiftError> {
@@ -69,7 +69,7 @@ unsafe fn repair_l2_from_slices(
             return Ok(false);
         }
         let mut repair = crate::cube::cube::CubeGuard::default();
-        scube_init_inner(&mut repair.0, l2r.shape)?;
+        scube_init_inner(&raw mut repair.0, l2r.shape)?;
         let mut seen = mm_zero();
         let mut exact = true;
         let (l1_first, l1_count) = ((&*p.old).l1_first, (&*p.old).l1_count);
@@ -100,7 +100,7 @@ unsafe fn repair_l2_from_slices(
                 }
                 let mut cube = SiftScopeCubeAccC::default();
                 let mut ok = false;
-                sift_f2a_scope_slice_cube_needs(old, gref.slice_id, true, true, &mut cube, &mut ok)?;
+                sift_f2a_scope_slice_cube_needs(old, gref.slice_id, true, true, &raw mut cube, &mut ok)?;
                 exact = ok;
                 if exact {
                     sift_scope_fold_repair(&mut repair.0, &cube, &mut l2r.all, loss_all, &mut seen)?;
@@ -134,7 +134,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
     unsafe {
         *exact_out = false;
         let pr = &mut *p;
-        let ord = crate::f2::cube::resolve_root_ord(old, &*pr.old, pr.old_ord)?;
+        let ord = crate::f2::cube::resolve_root_ord(old, pr.old, pr.old_ord)?;
         if ord == u32::MAX {
             return Ok(());
         }
@@ -148,7 +148,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
         let mut bin_cut: *const [f64; 2] = ptr::null();
         let mut retired_lossless = false;
         if !spec.is_null() {
-            sift_f2a_spec_sub_info(&*spec, &mut spec_shape, &mut old_src, &mut bin_cut, &mut retired_lossless);
+            sift_f2a_spec_sub_info(spec, &mut spec_shape, &mut old_src, &mut bin_cut, &mut retired_lossless);
         }
         let lossless_ret = nretired > 0 && !spec.is_null() && retired_lossless && dirty.is_null();
         let by_dirty = sift_dset_gone_dirty(dirty);
@@ -214,7 +214,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 if all_dirty && (shape_equal_ref(&l2.shape, &l2.l1_sh) || (node.flags & SIFT_L1_FULL_SHAPE) != 0) {
                     let nsh = if (node.flags & SIFT_L1_FULL_SHAPE) != 0 { l2.shape } else { l2.l1_sh };
                     let mut node_st = SubStateGuard(FromZeros::new_zeroed());
-                    sift_rs_f2a_scope_sub_state_init(&mut node_st.0, nsh, l2.has_time, l2.dual_excl, l2.null_filt)?;
+                    sift_rs_f2a_scope_sub_state_init(&raw mut node_st.0, nsh, l2.has_time, l2.dual_excl, l2.null_filt)?;
                     sift_scube_free(&mut node_st.0.all);
                     let mut lok2 = false;
                     sift_rs_f2a_scope_load_l1_node_state(
@@ -233,7 +233,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                     }
                     if exact && !psub.is_null() {
                         let mut pid = 0u64;
-                        sift_f2a_scope_node_part_id(old, Some(&node), &mut pid)?;
+                        sift_f2a_scope_node_part_id(old, &node, &mut pid)?;
                         let mut pok = false;
                         sift_rs_f2a_psub_sub(psub, pid, &node_st.0, &mut pok)?;
                         if !pok {
@@ -267,8 +267,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                         old,
                         &node,
                         mask,
-                        sift_pg_base::guard::opt_slice(grans.as_ptr().cast(), grans.len()),
-                        None,
+                        grans.as_ptr().cast(),
+                        grans.len() as u32,
+                        ptr::null(),
                         ptr::null(),
                         l2.l1_sh,
                         l2.has_time,
@@ -302,7 +303,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 }
                 if exact && !psub.is_null() && !grans.is_empty() {
                     let mut pid = 0u64;
-                    sift_f2a_scope_node_part_id(old, Some(&node), &mut pid)?;
+                    sift_f2a_scope_node_part_id(old, &node, &mut pid)?;
                     let mut pok = false;
                     sift_rs_f2a_psub_sub_many(psub, pid, grans.as_ptr().cast(), grans.len() as u32, &mut pok)?;
                     if !pok {
@@ -339,7 +340,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                     sift_rs_f2a_scope_node_refs(old, &node, refs.as_mut_ptr(), &mut nr)?;
                     let mut node_pid = 0u64;
                     if !psub.is_null() {
-                        sift_f2a_scope_node_part_id(old, Some(&node), &mut node_pid)?;
+                        sift_f2a_scope_node_part_id(old, &node, &mut node_pid)?;
                     }
                     for (q, &gref) in refs.iter().take(node.nrefs as usize).enumerate() {
                         if !exact {
@@ -368,7 +369,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 }
             }
             if exact && !gone.is_null() {
-                sift_rs_f2a_scope_sub_dsets_exact(l2, &*gone, 0, &mut losses.all, &mut losses.mo, &mut losses.ex)?;
+                sift_rs_f2a_scope_sub_dsets_exact(l2, gone, 0, &mut losses.all, &mut losses.mo, &mut losses.ex)?;
             }
             if exact && lossless_ret {
                 losses.all.dsets = 0;
@@ -384,7 +385,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             if exact {
                 sift_rs_f2a_scope_repair_l2_from_l1(
                     old,
-                    &*p,
+                    p,
                     if any_patched { patched } else { ptr::null() },
                     l2,
                     &losses.all,
@@ -399,7 +400,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 )?;
             }
             if exact {
-                sift_rs_f2a_psub_finish(psub.cast(), gone.as_ref(), l2, &mut *p, &mut exact)?;
+                sift_rs_f2a_psub_finish(psub.cast(), gone, l2, p, &mut exact)?;
             }
             Ok(())
         })();

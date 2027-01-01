@@ -191,7 +191,7 @@ pub(crate) unsafe fn checkpoint_pairs(
     live_rows: u64,
     rebuild_steps: u64,
     changed: &mut SiftConnKeysC,
-    edits: &mut Option<&mut SiftScopePairMapC>,
+    edits: &mut *mut SiftScopePairMapC,
 ) -> Result<CheckpointDiff, sift_host::SiftError> {
     unsafe {
         let mut mem = ptr::null_mut();
@@ -222,7 +222,7 @@ unsafe fn reconcile(
     live_rows: u64,
     rebuild_steps: u64,
     changed: &mut SiftConnKeysC,
-    edits: &mut Option<&mut SiftScopePairMapC>,
+    edits: &mut *mut SiftScopePairMapC,
 ) -> Result<CheckpointDiff, sift_host::SiftError> {
     unsafe {
         let mut ed: *mut SiftScopePairMapC = ptr::null_mut();
@@ -250,7 +250,7 @@ unsafe fn reconcile(
                     let mut ord = 0u32;
                     let mut key = 0i64;
                     sift_rs_f2a_spm_ordinal_at(&*d.live, q, &mut ord)?;
-                    sift_rs_f2a_spm_key_of(&*d.live, ord, &mut key)?;
+                    sift_rs_f2a_spm_key_of(d.live, ord, &mut key)?;
                     fl.push(SiftScopeMemberKeyC { member: m_id, key });
                 }
                 tk += 1;
@@ -286,7 +286,7 @@ unsafe fn reconcile(
         } else {
             ptr::null_mut()
         };
-        *edits = ed.as_mut();
+        *edits = ed;
         *changed = SiftConnKeysC { keys: keys_copy, n: tk, ..Default::default() };
         Ok(if ranged { CheckpointDiff::Range { changed: tk } } else { CheckpointDiff::Whole { changed: tk } })
     }

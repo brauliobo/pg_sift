@@ -158,7 +158,7 @@ pub(crate) unsafe fn add_unnamed_slot(
 unsafe fn overlay_open_inner(
     p_ptr: &mut CScopeParts,
     plan_ptr: &CPlanSnapshot,
-    m_ptr: &SiftScopeMetaC,
+    m_ptr: *const SiftScopeMetaC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let plan = &*plan_ptr;
@@ -202,8 +202,10 @@ unsafe fn overlay_open_inner(
         let mut ks: sift_pg_table::types::CF2KeySet = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut ks_empty = false;
         let use_ks = sift_rs_f2b_added_keyset(p, &mr, &f_buf, &mut ks, &mut ks_empty)?;
-        let have_mask =
-            !p.keys.is_empty() && p.nchanged == 0 && (p.bridge_rows != 0 || sift_f2s_pend_need_mask(p, &mr));
+        let have_mask = !p.keys.is_empty()
+            && p.nchanged == 0
+            && !m_ptr.is_null()
+            && (p.bridge_rows != 0 || sift_f2s_pend_need_mask(p, &mr));
         let mr_n = mr.n.max(0) as usize;
         let mut wanted = vec![!have_mask; mr_n.max(1)];
         let mut part_at = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };

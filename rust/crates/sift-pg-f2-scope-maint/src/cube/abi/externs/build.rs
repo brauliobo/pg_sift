@@ -5,11 +5,23 @@ use crate::f2::cube::abi::pg::{cube, cube_reads};
 use crate::f2::cube::{palloc, pg_bytes};
 use core::ptr;
 #[inline]
-pub unsafe fn sift_f2a_mpost_close_files(a: &mut SiftMpostAccC) {
-    unsafe { super::cube_bld::close_sort_files(&mut *((&raw mut (*a).recs).cast())) };
+pub unsafe fn sift_f2a_mpost_close_files(a: *mut SiftMpostAccC) {
+    unsafe { super::cube_bld::close_sort_files((&raw mut (*a).recs).cast()) };
 }
 sift_pg_base::pg_plain_fns! {
     pub sift_f2a_mpost_write_v2() -> bool => sift_format_version >= core::ffi::c_int::from(sift_abi::format::SIFT_F2_FMT_2_4);
+}
+#[inline]
+pub unsafe fn sift_f2a_scpool_meta(
+    p: *const SiftScopePoolC,
+    limit_out: &mut u64,
+    shared_out: &mut *mut SiftScopePoolBudgetC,
+) {
+    unsafe {
+        let pr = &*p;
+        *limit_out = pr.limit;
+        *shared_out = pr.shared;
+    }
 }
 /// The part map of `src` and the partitions that own the parts, or null when it does not know them, as palloc'd arrays.
 pub(super) unsafe fn collect_parts(
@@ -30,8 +42,8 @@ pub unsafe fn sift_f2a_mpost_collect_source_parts(
     src_v: *const SiftScopePartSourceC,
     parts_out: *mut *mut SiftScopePartMapEntryC,
     owners_out: *mut *mut u64,
-    nparts_out: &mut u32,
-    has_src_out: &mut bool,
+    nparts_out: *mut u32,
+    has_src_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *parts_out = ptr::null_mut();
@@ -78,22 +90,22 @@ pub unsafe fn sift_f2a_mpost_call_hit_cb(
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_mpost_map_gidx(msrc: &SiftScopeMergeSrcC, gidx: u32) -> u32 {
+pub unsafe fn sift_f2a_mpost_map_gidx(msrc: *const SiftScopeMergeSrcC, gidx: u32) -> u32 {
     unsafe {
         let m = &*msrc;
         sift_f2a_src_map_gidx(m.part_gidx_map.cast(), m.npart_gidx_map, m.gidx_shift, gidx)
     }
 }
 pub unsafe fn sift_f2a_merge_job_mpost_info(
-    job_v: &SiftScopeMergeJobC,
-    nsrc: &mut u32,
+    job_v: *const SiftScopeMergeJobC,
+    nsrc: *mut u32,
     srcs_out: *mut *const *const c_void,
     metas_out: *mut *const *const SiftScopeMetaC,
     part_source: *mut *const c_void,
-    has_part_source: &mut bool,
+    has_part_source: *mut bool,
     parts: *mut *const SiftScopePartMapEntryC,
     part_ids: *mut *const u64,
-    nparts: &mut u32,
+    nparts: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let job = &*job_v;
@@ -128,7 +140,7 @@ pub unsafe fn sift_f2a_merge_job_mpost_info(
 }
 #[inline]
 pub unsafe fn sift_f2a_refresh_job_mpost_info(
-    job_v: &RustRefreshJob,
+    job_v: *const RustRefreshJob,
     parts: *mut *const SiftScopePartMapEntryC,
     part_ids: *mut *const u64,
     nparts: &mut u32,
@@ -143,7 +155,7 @@ pub unsafe fn sift_f2a_refresh_job_mpost_info(
 sift_pg_base::pg_plain_fns! {}
 #[inline]
 pub unsafe fn sift_f2a_pck2_probe_write(
-    pm: &SiftScopePairMapC,
+    pm: *const SiftScopePairMapC,
     out: &mut dyn ScopeOut,
     handled_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -179,7 +191,7 @@ pub fn sift_f2a_em_default_pool_limit() -> u64 {
 }
 pub unsafe fn sift_f2a_scope_meta_fit(
     m: *const SiftScopeMetaC,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     let (m, a) = unsafe { (&*m, &mut *out) };
     let maps = &m.map_meas;

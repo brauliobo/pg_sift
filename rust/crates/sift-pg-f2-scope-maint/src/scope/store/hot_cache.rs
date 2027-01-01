@@ -1,8 +1,9 @@
 use super::CRelFileLocator;
+use crate::c::sift_host_alloc;
 use crate::host::{
     sift_pin_cache_bytes, sift_pin_cache_drop, sift_pin_cache_drop_all, sift_pin_cache_drop_if, sift_pin_cache_fill,
-    sift_pin_cache_pin, sift_pin_cache_replace, sift_pin_cache_touch, sift_pin_cache_unpin, sift_pin_cache_victim,
-    sift_snap_vis_bytes, sift_snap_vis_copy, sift_snap_vis_equal,
+    sift_pin_cache_pin, sift_pin_cache_replace, sift_pin_cache_touch, sift_pin_cache_victim, sift_snap_vis_bytes,
+    sift_snap_vis_copy, sift_snap_vis_equal,
 };
 use crate::scope::store::chunk::cow::CScopeHotSubKey;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
@@ -10,12 +11,10 @@ use crate::shared::{SiftCachePin, SiftCacheSlot, SiftPinCache};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostSnap};
+use sift_abi::{HostMemCtx, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::engine::SiftSnapVisKey;
-use sift_pg_base::pg::alloc_typed_in;
 use sift_pg_base::zero::FromZeros;
 use std::cell::RefCell;
-use std::ptr::NonNull;
 pub(crate) const HOT_SUB_SLOTS: usize = 1024;
 const HOT_SUB_BUCKETS: usize = 2048;
 const HOT_SUB_NONE: i16 = -1;
@@ -189,7 +188,7 @@ pub(crate) use crate::scope::store::delta::rt::{
 };
 pub(crate) struct HotState {
     registered: bool,
-    pub(crate) counts: SiftCacheCounts,
+    counts: SiftCacheCounts,
     pub(crate) exact_slots: Box<[ExactSlot; HOT_STREAM_SLOTS]>,
     pub(crate) dv_slots: Box<[DvSlot; HOT_DV_SLOTS]>,
     pub(crate) slab_slots: Box<[SlabSlot; HOT_SLAB_SLOTS]>,
@@ -382,23 +381,15 @@ fn hot_victim(st: &mut HotState) -> (*mut SiftPinCache, *mut SiftCacheSlot, u64)
         (best_pool, best_slot, oldest)
     }
 }
-/// The slots a pin cache can evict, one implementation for each registered cache.
-pub(crate) trait CacheKind {
-    /// The tick of the oldest slot, `u64::MAX` without one.
-    fn oldest() -> u64;
-    fn evict_one() -> bool;
-    fn evict_all();
-    fn bytes() -> usize;
+unsafe extern "C" fn hot_oldest_cb(_ctx: *mut c_void) -> u64 {
+    crate::ffi_catch_or!(u64::MAX, try_with_hot(|st| hot_victim(st).2).unwrap_or(u64::MAX))
 }
-impl CacheKind for HotState {
-    fn oldest() -> u64 {
-        try_with_hot(|st| hot_victim(st).2).unwrap_or(u64::MAX)
-    }
-    fn evict_one() -> bool {
+unsafe extern "C" fn hot_evict_one_cb(_ctx: *mut c_void) -> bool {
+    crate::ffi_catch_or!(
+        false,
         try_with_hot(|st| {
             let (pool, slot, _) = hot_victim(st);
             if !slot.is_null() {
-                // SAFETY: the victim is a slot of that pool.
                 unsafe { sift_pin_cache_drop(pool, slot) };
                 true
             } else if st.sub_lru_tail != HOT_SUB_NONE {
@@ -410,56 +401,42 @@ impl CacheKind for HotState {
             }
         })
         .unwrap_or(false)
-    }
-    fn evict_all() {
+    )
+}
+unsafe extern "C" fn hot_evict_all_cb(_ctx: *mut c_void) {
+    crate::ffi_catch_or!((), {
         let _ = try_with_hot(|st| {
             while st.sub_lru_tail != HOT_SUB_NONE {
                 let tail = st.sub_lru_tail;
                 sub_drop(st, tail);
             }
             for pool in st.pools_mut() {
-                // SAFETY: the pools belong to the state.
                 unsafe { sift_pin_cache_drop_all(pool.cast()) };
             }
         });
+    });
+}
+unsafe extern "C" fn hot_bytes_cb(_ctx: *mut c_void) -> usize {
+    unsafe {
+        crate::ffi_catch_or!(
+            0,
+            try_with_hot(|st| {
+                let mut bytes = 0usize;
+                for s in st.sub_slots.iter() {
+                    bytes += sift_cache_cx_bytes(s.cx);
+                }
+                for pool in st.pools_mut() {
+                    bytes += sift_pin_cache_bytes(pool.cast());
+                }
+                bytes
+            })
+            .unwrap_or(0)
+        )
     }
-    fn bytes() -> usize {
-        try_with_hot(|st| {
-            // SAFETY: a sub chunk owns its context and the pools belong to the state.
-            unsafe {
-                let chunks: usize = st.sub_slots.iter().map(|s| sift_cache_cx_bytes(s.cx)).sum();
-                chunks + st.pools_mut().into_iter().map(|pool| sift_pin_cache_bytes(pool.cast())).sum::<usize>()
-            }
-        })
-        .unwrap_or(0)
-    }
 }
-unsafe extern "C" fn kind_oldest<K: CacheKind>(_: *mut c_void) -> u64 {
-    crate::ffi_catch_or!(u64::MAX, K::oldest())
-}
-unsafe extern "C" fn kind_evict_one<K: CacheKind>(_: *mut c_void) -> bool {
-    crate::ffi_catch_or!(false, K::evict_one())
-}
-unsafe extern "C" fn kind_evict_all<K: CacheKind>(_: *mut c_void) {
-    crate::ffi_catch_or!((), K::evict_all());
-}
-unsafe extern "C" fn kind_bytes<K: CacheKind>(_: *mut c_void) -> usize {
-    crate::ffi_catch_or!(0, K::bytes())
-}
-/// What a lookup compares the slots of a pool with.
-pub(crate) trait SlotKey<K> {
-    fn matches(&self, key: &K) -> bool;
-}
-/// The comparator of a pool whose slots are `S`, looked up by a `K`.
-pub(crate) unsafe extern "C" fn slot_matches<S: SlotKey<K>, K>(slot: *const SiftCacheSlot, key: *const c_void) -> bool {
-    // SAFETY: a pool of `S` is only searched with this comparator and a `K`; a slot is the head of its `S`.
-    unsafe { (*slot.cast::<S>()).matches(&*key.cast::<K>()) }
-}
-impl SlotKey<u32> for HotHead {
-    /// Invalidation of the relation with this hash, of every relation for zero.
-    fn matches(&self, hash: &u32) -> bool {
-        !self.has_relhash || *hash == 0 || self.relhash == *hash
-    }
+unsafe extern "C" fn head_inval_hit(s: *const SiftCacheSlot, arg: *const c_void) -> bool {
+    let (h, hash) = unsafe { (&*(s.cast::<HotHead>()), core::ptr::read_unaligned(arg.cast::<u32>())) };
+    !h.has_relhash || hash == 0 || h.relhash == hash
 }
 unsafe extern "C" fn hot_invalidate_cb(hashvalue: u32) {
     sift_pg_base::ffi_catch_keep!((), {
@@ -472,25 +449,30 @@ unsafe extern "C" fn hot_invalidate_cb(hashvalue: u32) {
             }
             for pool in st.pools_mut() {
                 unsafe {
-                    sift_pin_cache_drop_if(pool, slot_matches::<HotHead, u32>, (&raw const hashvalue).cast());
+                    sift_pin_cache_drop_if(pool, head_inval_hit, (&raw const hashvalue).cast());
                 }
             }
         });
     });
 }
-pub(crate) fn register_pin_cache_kind<K: CacheKind>(
+pub(crate) fn register_pin_cache_kind(
     name: &'static core::ffi::CStr,
-    counts: Option<&mut SiftCacheCounts>,
+    oldest: Option<unsafe extern "C" fn(*mut c_void) -> u64>,
+    evict_one: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
+    evict_all: Option<unsafe extern "C" fn(*mut c_void)>,
+    bytes: Option<unsafe extern "C" fn(*mut c_void) -> usize>,
+    counts: *mut c_void,
+    ctx: *mut c_void,
     invalidator: Option<unsafe extern "C" fn(u32)>,
 ) {
     let kind = Box::leak(Box::new(crate::shared::CCacheKind {
         name: name.as_ptr(),
-        oldest: Some(kind_oldest::<K>),
-        evict_one: Some(kind_evict_one::<K>),
-        evict_all: Some(kind_evict_all::<K>),
-        counts: counts.map_or(ptr::null_mut(), ptr::from_mut).cast(),
-        bytes: Some(kind_bytes::<K>),
-        ctx: ptr::null_mut(),
+        oldest,
+        evict_one,
+        evict_all,
+        counts: counts.cast(),
+        bytes,
+        ctx,
     }));
     unsafe {
         crate::host::sift_cache_register(kind);
@@ -499,17 +481,26 @@ pub(crate) fn register_pin_cache_kind<K: CacheKind>(
         }
     }
 }
-pub(crate) fn registration_counts(
-    registered: &mut bool,
-    counts: &mut SiftCacheCounts,
-) -> Option<NonNull<SiftCacheCounts>> {
-    (!core::mem::replace(registered, true)).then(|| NonNull::from(counts))
-}
 pub(crate) fn ensure_hot_registered() {
-    let counts = with_hot(|st| registration_counts(&mut st.registered, &mut st.counts));
-    if let Some(mut counts) = counts {
-        // SAFETY: the state of the backend lives until the backend ends.
-        register_pin_cache_kind::<HotState>(c"scope_hot", Some(unsafe { counts.as_mut() }), Some(hot_invalidate_cb));
+    let counts = with_hot(|st| {
+        if st.registered {
+            None
+        } else {
+            st.registered = true;
+            Some((&raw mut st.counts).cast())
+        }
+    });
+    if let Some(counts) = counts {
+        register_pin_cache_kind(
+            c"scope_hot",
+            Some(hot_oldest_cb),
+            Some(hot_evict_one_cb),
+            Some(hot_evict_all_cb),
+            Some(hot_bytes_cb),
+            counts,
+            ptr::null_mut(),
+            Some(hot_invalidate_cb),
+        );
     }
 }
 #[inline]
@@ -547,7 +538,12 @@ pub(crate) fn build_hot_vis(
     unsafe {
         let bytes = sift_snap_vis_bytes(snap.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()));
         let xids = if bytes > 0 {
-            alloc_typed_in::<u32>(cx.as_ptr(), bytes / size_of::<u32>(), false)?
+            let mut eb = SiftErrBuf::default();
+            let p = sift_host_alloc(cx.as_ptr(), ptr::null_mut(), bytes, 4, false, &mut eb);
+            if p.is_null() {
+                return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+            }
+            p.cast::<u32>()
         } else {
             ptr::null_mut()
         };
@@ -555,109 +551,58 @@ pub(crate) fn build_hot_vis(
         Ok(HotVis { settled, settled_after, vis })
     }
 }
-/// Takes the slot that holds `key`, or a free one, and gives it the context `cx`.
-///
-/// # Safety
-/// The selected pool must contain slots of type `S` with a leading cache header.
-pub(crate) unsafe fn hot_claim_adopted<'a, S: SlotKey<K>, K>(
-    st: &'a mut HotState,
-    pool: impl FnOnce(&mut HotState) -> &mut SiftPinCache,
-    key: &K,
+pub(crate) fn hot_claim_adopted(
+    pool: *mut SiftPinCache,
+    same: unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool,
+    key: *const u8,
     cx: Option<&HostMemCtx>,
-) -> Option<(&'a mut SiftPinCache, &'a mut S)> {
-    let pool = ptr::from_mut(pool(st));
-    // SAFETY: the pool belongs to the state, its slots are `S` and live apart from it while the state is borrowed.
+) -> *mut HotHead {
     unsafe {
-        let slot = sift_pin_cache_replace(pool, slot_matches::<S, K>, ptr::from_ref(key).cast());
-        if slot.is_null() {
-            return None;
+        let s = sift_pin_cache_replace(pool, same, key.cast());
+        if s.is_null() {
+            return ptr::null_mut();
         }
-        sift_pin_cache_fill(pool, slot, sift_pg_base::pg::mem::context_ptr(cx));
-        Some((&mut *pool, &mut *slot.cast::<S>()))
+        sift_pin_cache_fill(pool, s, cx.map_or(ptr::null_mut(), |cx| cx.as_ptr()));
+        s.cast::<HotHead>()
     }
 }
-/// A claimed slot that the cache keeps once the transaction commits to it.
-pub(crate) struct HotSlotClaim {
-    pool: NonNull<SiftPinCache>,
-    head: NonNull<HotHead>,
+pub(crate) fn hot_finish_commit(
+    pool: *mut SiftPinCache,
+    h: *mut HotHead,
+    cx: &HostMemCtx,
     used: u64,
-}
-impl HotSlotClaim {
-    pub(crate) fn of(pool: &mut SiftPinCache, head: &mut HotHead) -> Self {
-        let used = head.slot.used;
-        Self { pool: NonNull::from(pool), head: NonNull::from(head), used }
-    }
-    pub(crate) fn commit(self, cx: Option<&HostMemCtx>) -> Result<(), sift_host::SiftError> {
-        // SAFETY: the slots and pools of the backend state live until the backend ends.
-        unsafe {
-            if !sift_cache_commit()? {
-                with_hot(|_st| {
-                    let slot = &mut (*self.head.as_ptr()).slot;
-                    if slot.in_use && slot.used == self.used && slot.cx == sift_pg_base::pg::mem::context_ptr(cx) {
-                        sift_pin_cache_drop(self.pool.as_ptr(), slot);
-                    }
-                });
-            }
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let h = &mut *h;
+        if !sift_cache_commit()? {
+            with_hot(|_st| {
+                if h.slot.in_use && h.slot.used == used && h.slot.cx == cx.as_ptr() {
+                    sift_pin_cache_drop(pool, &raw mut h.slot);
+                }
+            });
         }
         Ok(())
     }
 }
-/// A hit of a pool, which it counts; a miss for none.
-fn counted<'a>(counts: &mut SiftCacheCounts, head: Option<&'a mut HotHead>) -> Option<&'a mut HotHead> {
-    match head {
-        Some(_) => counts.hits += 1,
-        None => counts.misses += 1,
-    }
-    head
-}
-pub(crate) struct HotCacheHit<T> {
-    pool: NonNull<SiftPinCache>,
-    slot: NonNull<SiftCacheSlot>,
-    value: NonNull<T>,
-}
-impl<T> HotCacheHit<T> {
-    /// # Safety
-    /// The backend pool owns the slot and its value. Pin the hit before any other cache operation.
-    pub(crate) unsafe fn lookup(
-        counts: &mut SiftCacheCounts,
-        pool: &mut SiftPinCache,
-        head: Option<&mut HotHead>,
-        value: Option<&T>,
-    ) -> Option<Self> {
-        let head = counted(counts, head)?;
-        Some(Self { pool: NonNull::from(pool), slot: NonNull::from(&mut head.slot), value: NonNull::from(value?) })
-    }
-    pub(crate) fn pin(self) -> Result<PinnedHotValue<T>, sift_host::SiftError> {
-        // SAFETY: the backend slot stays live between lookup and pin. Registration runs outside the state borrow.
-        let pin = unsafe { sift_pin_cache_pin(self.pool.as_ptr(), self.slot.as_ptr(), sift_f2b_hook_current_mcxt()) };
-        let pin = NonNull::new(pin)
-            .ok_or_else(|| sift_host::SiftError::oom("could not pin a scope cache entry", String::new()))?;
-        Ok(PinnedHotValue { value: self.value, pin })
-    }
-}
-/// Counts the lookup and marks the hit as used.
-pub(crate) fn hit_touched(counts: &mut SiftCacheCounts, pool: &mut SiftPinCache, head: Option<&mut HotHead>) -> bool {
-    let Some(head) = counted(counts, head) else { return false };
-    // SAFETY: the head is the head of a live slot of the pool.
-    unsafe { sift_pin_cache_touch(pool, &mut head.slot) };
-    true
-}
-/// A value of a cache, pinned while this holds it.
-pub(crate) struct PinnedHotValue<T> {
-    value: NonNull<T>,
-    pin: NonNull<SiftCachePin>,
-}
-impl<T> core::ops::Deref for PinnedHotValue<T> {
-    type Target = T;
-    fn deref(&self) -> &T {
-        // SAFETY: the pin keeps the value.
-        unsafe { self.value.as_ref() }
-    }
-}
-impl<T> Drop for PinnedHotValue<T> {
-    fn drop(&mut self) {
-        // SAFETY: this value owns the pin and releases it once.
-        unsafe { sift_pin_cache_unpin(self.pin.as_ptr()) };
+pub(crate) fn hot_hit(
+    st: &mut HotState,
+    pool: *mut SiftPinCache,
+    h: *mut HotHead,
+    pin: *mut *mut SiftCachePin,
+) -> bool {
+    unsafe {
+        if h.is_null() {
+            st.counts.misses += 1;
+            return false;
+        }
+        let h = &mut *h;
+        st.counts.hits += 1;
+        if !pin.is_null() {
+            *pin = sift_pin_cache_pin(pool, &raw mut h.slot, sift_f2b_hook_current_mcxt());
+        } else {
+            sift_pin_cache_touch(pool, &raw mut h.slot);
+        }
+        true
     }
 }
 pub(crate) unsafe fn with_hot_sub<T>(key: &CScopeHotSubKey, read: impl FnOnce(&[u8]) -> T) -> Option<T> {
@@ -731,10 +676,17 @@ pub(crate) fn hot_put(key_ptr: &CScopeHotSubKey, relhash: u32, bytes: &[u8]) -> 
         if !sift_cache_room((len as usize).max(1))? {
             return Ok(false);
         }
-        let mut cx = ptr::null_mut();
-        sift_f2b_hook_cache_create_cx_in_current(c"sift cache scope hot stream".as_ptr(), &mut cx)?;
-        let copy = alloc_typed_in::<u8>(cx, bytes.len().max(1), false)
-            .inspect_err(|_| (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx))?;
+        let mut eb = SiftErrBuf::default();
+        let cx = {
+            let mut __ho_val = ptr::null_mut();
+            let cx = &mut __ho_val;
+            (sift_f2b_hook_cache_create_cx_in_current(c"sift cache scope hot stream".as_ptr(), cx)).map(|()| __ho_val)
+        }?;
+        let copy = sift_host_alloc(cx, ptr::null_mut(), (len as usize).max(1), 8, false, &mut eb).cast::<u8>();
+        if copy.is_null() {
+            (sift_pg_f2_storage::host::bindings().crt.sift_cache_delete_context)(cx);
+            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
+        }
         if len > 0 {
             sift_pg_base::guard::copy_opt(bytes.as_ptr(), copy, bytes.len());
         }

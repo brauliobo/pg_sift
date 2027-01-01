@@ -40,7 +40,7 @@ use crate::f2::cube::part_contrib::{
     sift_rs_f2a_pcw_init_budget, sift_rs_f2a_pcw_set_borrow_source, sift_scope_part_id_in, sift_u64_in_sorted,
 };
 use crate::f2::cube::part_contrib_codec::pcontrib_hdr;
-use crate::f2::cube::pool::{pool_take, sift_scpool_close, sift_scpool_section};
+use crate::f2::cube::pool::{pool_take, sift_rs_f2a_scpool_init, sift_scpool_close, sift_scpool_section};
 use crate::f2::cube::ring_io::{sift_rs_f2a_scope_topk_append_blocks, sift_rs_f2a_scope_topk_can_append};
 use crate::f2::cube::route::{sift_rs_f2a_scope_ent_route, sift_rs_f2a_scope_member_keys};
 use crate::f2::cube::{palloc, pfree};
@@ -93,11 +93,12 @@ unsafe fn em_collect_section_ents(sec: Section<'_>, out: &mut Vec<i64>) -> Resul
 }
 pub unsafe fn sift_rs_f2a_refresh_job_changed(
     job: &mut crate::cube::abi::RustRefreshJob,
-    dirty: &[SiftScopeDirtyC],
+    dirty: *const SiftScopeDirtyC,
+    ndirty: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut v: Vec<i64> = Vec::new();
-        for dr in dirty {
+        for dr in opt_slice(dirty, ndirty as usize) {
             if dr.nmembers > 0 && !dr.members.is_null() {
                 v.extend_from_slice(sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize));
             }
@@ -164,7 +165,7 @@ unsafe fn em_old_keys(
                 &[]
             };
             if changed.binary_search(&e).is_err() {
-                crate::f2::cube::pairmap::for_each_owner_key(&*snap.pairs, e, |kv| {
+                crate::f2::cube::pairmap::for_each_owner_key(snap.pairs, e, |kv| {
                     keys.push(kv);
                     Ok(())
                 })?;
@@ -233,7 +234,7 @@ unsafe fn em_collect_affected_ents(
                     let st = sift_rs_f2a_pck2_collect_node_ents(
                         &*snap.old,
                         &nd,
-                        &*snap.sub,
+                        snap.sub,
                         &mut pg_ents,
                         &mut pg_n,
                         &mut pg_cap,
@@ -302,16 +303,7 @@ unsafe fn em_mark_affected_granules(
                     if g < snap.all_lo && bit_test(&live_bits, g) {
                         if !snap.part_ids.is_null() && snap.ndirty_part_ids > 0 {
                             let pid = sift_scope_part_id_in(snap.parts, snap.base_order, snap.part_ids, snap.nparts, g);
-                            if pid != 0
-                                && !sift_u64_in_sorted(
-                                    sift_pg_base::guard::opt_slice(
-                                        snap.dirty_part_ids,
-                                        (snap.ndirty_part_ids) as usize,
-                                    ),
-                                    snap.ndirty_part_ids,
-                                    pid,
-                                )
-                            {
+                            if pid != 0 && !sift_u64_in_sorted(snap.dirty_part_ids, snap.ndirty_part_ids, pid) {
                                 return Ok(false);
                             }
                         }
@@ -338,31 +330,42 @@ unsafe fn em_mark_affected_granules(
     }
 }
 unsafe fn em_fold_whole(
-    acc: &mut crate::f2::cube::abi::SiftEntityMonthAccC,
-    src: &crate::cube::abi::SiftScopeGranSourceC,
+    acc: *mut crate::f2::cube::abi::SiftEntityMonthAccC,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     g: u32,
     h: &SiftScopeGranHeadC,
     has_time: bool,
     is_excl: u8,
     has_rows: bool,
-) -> Result<bool, sift_host::SiftError> {
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
+        *ok_out = false;
         if has_rows {
-            sift_rs_f2a_em_fold_granule(Some(acc), Some(src), g, h, None, has_time, is_excl)?;
-            return Ok(true);
+            let mut _used = false;
+            let st = sift_rs_f2a_em_fold_granule(acc, src, g, h, ptr::null(), has_time, is_excl, &mut _used);
+            if st.is_ok() {
+                *ok_out = true;
+            }
+            return st;
         }
         if has_time && h.time.nnull > 0 && h.time.nnull < h.nrows {
-            return Ok(false);
+            return Ok(());
         }
-        let gc = src.cube(g)?;
+        let gc = (*src).cube(g)?;
+        let gcr = &gc;
         if has_time && h.time.nnull == 0 {
-            let no_mo = gc.months.is_null() || (&*gc.months).n == 0;
+            let no_mo = gcr.months.is_null() || (&*gcr.months).n == 0;
             if no_mo {
-                return Ok(false);
+                return Ok(());
             }
         }
-        sift_rs_f2a_em_fold_granule(Some(acc), Some(src), g, h, Some(&gc), has_time, is_excl)?;
-        Ok(true)
+        let mut _used = false;
+        let st = sift_rs_f2a_em_fold_granule(acc, src, g, h, gcr, has_time, is_excl, &mut _used);
+        if st.is_ok() {
+            *ok_out = true;
+        }
+        st
     }
 }
 pub(crate) mod patch_sec;

@@ -10,7 +10,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 unsafe fn concat_sec_vals(
     out: &mut dyn ScopeOut,
-    dir: &mut [SiftScopeSecEntryC],
+    dir: *mut SiftScopeSecEntryC,
     nsec: &mut u32,
     tag: u16,
     old_s: Section<'_>,
@@ -39,18 +39,20 @@ fn stream_sec_recs(
 }
 unsafe fn end_sec_footer(
     out: &mut dyn ScopeOut,
-    dir: &mut [SiftScopeSecEntryC],
+    dir: *mut SiftScopeSecEntryC,
     nsec: &mut u32,
     s: u64,
     cnt: u32,
     flags: u32,
     pool_len: u64,
 ) -> Result<(), sift_host::SiftError> {
-    let st = crate::f2::cube::common::write_sec_footer(out, cnt, flags, pool_len);
-    if st.is_ok() {
-        sift_emit_end_section(out, &mut dir[..(*nsec as usize) + 1], nsec, s);
+    unsafe {
+        let st = crate::f2::cube::common::write_sec_footer(out, cnt, flags, pool_len);
+        if st.is_ok() {
+            sift_emit_end_section(out, dir, nsec, s);
+        }
+        st
     }
-    st
 }
 unsafe fn sum_sec_recs<T: Record + Default>(
     sec: Section<'_>,
@@ -141,8 +143,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
         let (snap, sinfo) = {
-            sift_f2a_rjob_get(&*job, &mut snap);
-            sift_f2a_rjob_spec_info(&*job, &mut sinfo);
+            sift_f2a_rjob_get(&*job, &raw mut snap);
+            sift_f2a_rjob_spec_info(job, &raw mut sinfo);
             (snap, sinfo)
         };
         let Some(out) = sinfo.output.get() else {
@@ -202,8 +204,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 sift_rs_f2a_opt_writers_seed(Some(&mut opt_wr), old)?;
             }
         }
-        let mut pat_pool = SiftScopePoolC::default();
-        crate::cube::pool::sift_scpool_init(&mut pat_pool, sift_pg_base::pg::context(cur_cx), pool_inline)?;
+        let mut pat_pool: SiftScopePoolC = FromZeros::new_zeroed();
+        sift_rs_f2a_scpool_init(&raw mut pat_pool, sift_pg_base::pg::context(cur_cx), pool_inline)?;
         let zero_sec = Section::EMPTY;
         let mut pat_em = emr.alias();
         pat_em.l0.set(zero_sec);
@@ -225,7 +227,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             &mut pst,
         )?;
         if use_opt {
-            sift_emit_stream_set_opt(pst.as_mut(), &raw mut opt_wr);
+            sift_emit_stream_set_opt(pst, &raw mut opt_wr);
         }
         let mut pat_pcw = SiftPartContribWriterC::default();
         let mut old_pcur = ContribCursor::default();
@@ -237,7 +239,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 pool_inline,
                 ptr::null_mut(),
             )?;
-            sift_rs_f2a_pcw_set_borrow_source(Some(&mut pat_pcw), out.borrow_source());
+            sift_rs_f2a_pcw_set_borrow_source(&raw mut pat_pcw, out.borrow_source());
             old_pcur = ContribCursor::open(old)?;
             fresh_pcur = ContribCursor::open(fresh)?;
         }
@@ -261,7 +263,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             }
             if status.is_ok() {
                 if !has_f && pl.ndrop == 0 && kp.kept_cube.is_null() {
-                    status = sift_rs_f2a_join_rec_copy_stream(&mut *pst, old, pl.old_ord, &*pl.old, None);
+                    status = sift_rs_f2a_join_rec_copy_stream(pst, old, pl.old_ord, pl.old, None);
                     if status.is_ok() && track_pcontrib {
                         status = sift_rs_f2a_pcw_copy_key_filtered(
                             &raw mut pat_pcw,
@@ -276,16 +278,15 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                     }
                 } else {
                     let mut emitted = false;
-                    status = crate::cube::assemble::sift_rs_f2a_refresh_join_key_stream(
+                    status = crate::f2::cube::assemble::join_key_plain(
                         pst,
                         &*job,
                         fresh,
                         &kp,
                         pl.old_ord,
-                        (has_f.then_some(&fbuf)).map_or(core::ptr::null(), core::ptr::from_ref),
+                        has_f.then_some(&fbuf),
                         wide,
                         track_pcontrib,
-                        None,
                         &mut emitted,
                     );
                     if status.is_ok() && emitted && track_pcontrib {
@@ -302,8 +303,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                         if status.is_ok() {
                             for pc in sift_pg_base::guard::opt_slice(pl.patched_pcontrib, pl.npatched_pcontrib as usize)
                             {
-                                status =
-                                    sift_rs_f2a_pcw_add_bytes(&mut pat_pcw, pl.old_ord, pc.part_id, pc.bytes, pc.len);
+                                status = sift_rs_f2a_pcw_add_bytes(
+                                    &raw mut pat_pcw,
+                                    pl.old_ord,
+                                    pc.part_id,
+                                    pc.bytes,
+                                    pc.len,
+                                );
                                 if !status.is_ok() {
                                     break;
                                 }
@@ -334,7 +340,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         }
         sift_f2a_mcxt_delete(key_cx);
         if use_opt {
-            sift_emit_stream_set_opt(pst.as_mut(), ptr::null_mut());
+            sift_emit_stream_set_opt(pst, ptr::null_mut());
         }
         if !status.is_ok() {
             if track_pcontrib {
@@ -343,7 +349,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             return status;
         }
         sift_rs_f2a_emit_stream_finish(pst, &mut pat_em)?;
-        let pat_sec = sift_scpool_section(&pat_pool);
+        let pat_sec = sift_scpool_section(&raw const pat_pool);
         let mut patched: SiftScopeMetaC = FromZeros::new_zeroed();
         let open_ok = sift_rs_f2a_scope_meta_open_range(&mut patched, pat_sec, 0)?;
         let patched = &mut patched;
@@ -416,16 +422,16 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                     sift_rs_f2a_opt_writers_close(&mut opt_wr);
                 }
                 let _ = sift_rs_f2a_scope_meta_close(patched);
-                sift_scpool_close(&mut pat_pool);
+                sift_scpool_close(&raw mut pat_pool);
             }
             return Ok(());
         }
         let mut dir = [SiftScopeSecEntryC::default(); SIFT_SCOPE_SECTIONS_CAP];
         let (mut nsec, mut l0_off64) = (0u32, false);
-        sift_rs_f2a_emit_l0_section(out, &mut dir, &mut nsec, &*em, &mut l0_off64)?;
+        sift_rs_f2a_emit_l0_section(out, dir.as_mut_ptr(), &mut nsec, em, &mut l0_off64)?;
         let (mut s, l1_delta, pool_l1) = concat_sec_vals(
             &mut *out,
-            &mut dir,
+            dir.as_mut_ptr(),
             &mut nsec,
             SEC_SCOPE_L1,
             oldr.l1.get(),
@@ -446,14 +452,14 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             sift_emit_relocate_l1_node(&mut d, old_base, at);
             out.put(&d)?;
         }
-        end_sec_footer(&mut *out, &mut dir, &mut nsec, s, old_nnodes + pat_nnodes, 0, pool_l1)?;
+        end_sec_footer(&mut *out, dir.as_mut_ptr(), &mut nsec, s, old_nnodes + pat_nnodes, 0, pool_l1)?;
         sift_rs_f2a_emit_begin_section(out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_TOPK, &mut s)?;
         let (topk_flags, topk_delta) = sift_rs_f2a_scope_topk_append_blocks(old, patched.topk.get(), out)?;
         dir[nsec as usize].flags = topk_flags;
-        sift_emit_end_section(out, &mut dir[..(*(&mut nsec) as usize) + 1], &mut nsec, s);
+        sift_emit_end_section(out, dir.as_mut_ptr(), &mut nsec, s);
         let (s_mm, mm_delta, _) = concat_sec_vals(
             &mut *out,
-            &mut dir,
+            dir.as_mut_ptr(),
             &mut nsec,
             SEC_SCOPE_MONTHMAP,
             oldr.monthmap.get(),
@@ -462,10 +468,10 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             patched.monthmap.len(),
         )?;
         s = s_mm;
-        sift_emit_end_section(out, &mut dir[..(*(&mut nsec) as usize) + 1], &mut nsec, s);
+        sift_emit_end_section(out, dir.as_mut_ptr(), &mut nsec, s);
         let (s_l2, l2_delta, pool_l2) = concat_sec_vals(
             &mut *out,
-            &mut dir,
+            dir.as_mut_ptr(),
             &mut nsec,
             SEC_SCOPE_L2,
             oldr.l2.get(),
@@ -508,7 +514,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             cur = ord + 1;
         }
         stream_sec_recs(&mut *out, oldr.l2.get(), old_l2_roff, cur, old_nl2.saturating_sub(cur), l2sz)?;
-        end_sec_footer(&mut *out, &mut dir, &mut nsec, s, old_nl2, 0, pool_l2)?;
+        end_sec_footer(&mut *out, dir.as_mut_ptr(), &mut nsec, s, old_nl2, 0, pool_l2)?;
         for (tag, old_s, pat_s, rsz, is_yr) in [
             (
                 SEC_SCOPE_L2_YEAR,
@@ -526,7 +532,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             ),
         ] {
             if !old_s.is_empty() && !pat_s.is_empty() {
-                patch_desc_section(out, &mut dir, &mut nsec, tag, old_s, pat_s, &snap, rsz, is_yr)?;
+                patch_desc_section(out, dir.as_mut_ptr(), &mut nsec, tag, old_s, pat_s, &snap, rsz, is_yr)?;
             }
         }
         let mut hdr = emr.hdr;
@@ -545,14 +551,14 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         if nkeydir > 0 {
             oldr.keydir.get().read_slice(0, &mut keydir[..nkeydir as usize])?;
         }
-        let mut mp_pool = SiftScopePoolC::default();
-        crate::cube::pool::sift_scpool_init(&mut mp_pool, sift_pg_base::pg::context(cur_cx), pool_inline)?;
-        let mut pc_pool = SiftScopePoolC::default();
+        let mut mp_pool: SiftScopePoolC = FromZeros::new_zeroed();
+        sift_rs_f2a_scpool_init(&raw mut mp_pool, sift_pg_base::pg::context(cur_cx), pool_inline)?;
+        let mut pc_pool: SiftScopePoolC = FromZeros::new_zeroed();
         let mut pc_pool_inited = false;
-        let mut em_pool = SiftScopePoolC::default();
+        let mut em_pool: SiftScopePoolC = FromZeros::new_zeroed();
         let mut have_em_pool = false;
         let mut status =
-            crate::f2::cube::assemble::merge_mpost_checked(old, fresh, &*job, &mut mp_pool, &mut emr.member_postings);
+            crate::f2::cube::assemble::merge_mpost_checked(old, fresh, job, &raw mut mp_pool, &mut emr.member_postings);
         if status.is_ok() && (oldr.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 {
             let added_grans = u64::from(snap.all_hi - snap.all_lo);
             let old_dm = (oldr.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
@@ -563,17 +569,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             } else if fresh_has_em {
                 if freshr.entity_month.len() > 0 && oldr.entity_month.len() > 0 {
                     let em_secs = [oldr.entity_month.get(), freshr.entity_month.get()];
-                    status = crate::cube::pool::sift_scpool_init(
-                        &mut em_pool,
-                        sift_pg_base::pg::context(cur_cx),
-                        pool_inline,
-                    );
+                    status = sift_rs_f2a_scpool_init(&raw mut em_pool, sift_pg_base::pg::context(cur_cx), pool_inline);
                     if status.is_ok() {
                         em_pool.borrow_source = out.borrow_source();
                         have_em_pool = true;
                         status = em_merge_sections(&em_secs, &EmMerge::default(), &mut em_pool);
                         if status.is_ok() {
-                            emr.entity_month.set(sift_scpool_section(&em_pool));
+                            emr.entity_month.set(sift_scpool_section(&raw const em_pool));
                             if !(old_dm && fresh_dm) {
                                 hdr.flags &= !SIFT_SMETA_EM_DAY_MASKS;
                             }
@@ -596,7 +598,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         if status.is_ok() && track_pcontrib {
             let mut pat_pcontrib = Section::EMPTY;
             status = sift_rs_f2a_pcw_finish(
-                &mut pat_pcw,
+                &raw mut pat_pcw,
                 sinfo.shape,
                 sinfo.time_leaf >= 0,
                 (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
@@ -604,8 +606,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             )
             .map(|sec| pat_pcontrib = sec);
             if status.is_ok() {
-                status =
-                    crate::cube::pool::sift_scpool_init(&mut pc_pool, sift_pg_base::pg::context(cur_cx), pool_inline);
+                status = sift_rs_f2a_scpool_init(&raw mut pc_pool, sift_pg_base::pg::context(cur_cx), pool_inline);
                 if status.is_ok() {
                     pc_pool_inited = true;
                     pc_pool.borrow_source = out.borrow_source();
@@ -617,7 +618,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         if status.is_ok() {
             status = sift_rs_f2a_emit_tail_sections(
                 out,
-                &mut dir,
+                dir.as_mut_ptr(),
                 &mut nsec,
                 em,
                 &mut hdr,
@@ -633,17 +634,17 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         emr.entity_month.set(zero_sec);
         {
             if have_em_pool {
-                sift_scpool_close(&mut em_pool);
+                sift_scpool_close(&raw mut em_pool);
             }
             if pc_pool_inited {
-                sift_scpool_close(&mut pc_pool);
+                sift_scpool_close(&raw mut pc_pool);
             }
             if track_pcontrib {
-                let _ = sift_rs_f2a_pcw_close(&mut pat_pcw);
+                let _ = sift_rs_f2a_pcw_close(&raw mut pat_pcw);
             }
-            sift_scpool_close(&mut mp_pool);
+            sift_scpool_close(&raw mut mp_pool);
             let _ = sift_rs_f2a_scope_meta_close(patched);
-            sift_scpool_close(&mut pat_pool);
+            sift_scpool_close(&raw mut pat_pool);
         }
         if status.is_ok() {
             *patched_out = true;

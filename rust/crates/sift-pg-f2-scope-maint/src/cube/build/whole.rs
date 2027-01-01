@@ -6,10 +6,10 @@ use sift_pg_f2_storage::host::record_bytes;
 pub(super) unsafe fn close_ref(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
-    k: &mut KeyAccC,
+    k: *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if usize::from(k.nrefs) == SIFT_SCOPE_L1_CAP {
+        if usize::from((&*k).nrefs) == SIFT_SCOPE_L1_CAP {
             let release = *v.open_live > *v.acc_room / 2;
             sift_rs_f2a_sbld_flush_l1(b, k, release)?;
         }
@@ -39,26 +39,20 @@ pub(super) unsafe fn em_fold_granule(
     sp: &SiftBuildSpecSnapC,
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
-    h: &SiftScopeGranHeadC,
+    h: *const SiftScopeGranHeadC,
     gc: *const SiftScopeGranCubeC,
     is_excl: u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let mut by_rows = false;
         let _mcxt_prev = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
-        let res = sift_rs_f2a_em_fold_granule(
-            (*v.em_ptr).as_mut(),
-            src.as_ref(),
-            gidx,
-            h,
-            gc.as_ref(),
-            sp.time_leaf >= 0,
-            is_excl,
-        );
+        let st = sift_rs_f2a_em_fold_granule(*v.em_ptr, src, gidx, h, gc, sp.time_leaf >= 0, is_excl, &mut by_rows);
         drop(_mcxt_prev);
-        let by_rows = res?;
-        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] += u64::from(by_rows);
-        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_CUBE_READS] += u64::from(!by_rows && gc.is_null());
-        Ok(())
+        if st.is_ok() {
+            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] += u64::from(by_rows);
+            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_CUBE_READS] += u64::from(!by_rows && gc.is_null());
+        }
+        st
     }
 }
 pub(super) unsafe fn em_fold_rows(
@@ -70,12 +64,14 @@ pub(super) unsafe fn em_fold_rows(
     unsafe {
         let dual = (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let filt = (sp.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
+        let mut by_rows = false;
         let _mcxt_prev = sift_pg_base::pg::PgMcxtGuard::switch(*v.caller_ptr);
-        let res = sift_rs_f2a_em_fold_rows((*v.em_ptr).as_mut(), src.as_ref(), gidx, filt, dual);
+        let st = sift_rs_f2a_em_fold_rows(*v.em_ptr, src, gidx, filt, dual, &mut by_rows);
         drop(_mcxt_prev);
-        let by_rows = res?;
-        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] += u64::from(by_rows);
-        Ok(())
+        if st.is_ok() {
+            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] += u64::from(by_rows);
+        }
+        st
     }
 }
 pub(super) unsafe fn store_slice(
@@ -123,7 +119,7 @@ pub(super) unsafe fn store_slice(
     }
 }
 pub(super) unsafe fn first_owner(
-    pm: &SiftScopePairMapC,
+    pm: *const SiftScopePairMapC,
     member: i64,
     owners: &mut SiftScopeOwnersC,
     first: &mut u32,
@@ -175,7 +171,7 @@ pub(super) unsafe fn granule_whole(
                     }
                 }
                 let k = match sbld_prepare_key(&mut *b, ord) {
-                    Ok(id) => (*b).key_ptr(id).as_mut(),
+                    Ok(id) => ptr::from_mut((*b).key_mut(id)),
                     Err(e) => {
                         status = Err(e);
                         break;
@@ -186,7 +182,7 @@ pub(super) unsafe fn granule_whole(
                     break;
                 }
                 if single {
-                    let coded = !k.members_unknown;
+                    let coded = !(&*k).members_unknown;
                     status = sift_rs_f2a_sbld_member_note(k, h.member.min, coded);
                     if !status.is_ok() {
                         break;
@@ -238,7 +234,7 @@ pub(super) unsafe fn granule_whole(
                         break;
                     }
                 }
-                sift_rs_f2a_sbld_ref_append(k, gidx, slice);
+                sift_rs_f2a_sbld_ref_append(&mut *k, gidx, slice);
                 status = close_ref(b, v, k);
                 if !status.is_ok() {
                     break;

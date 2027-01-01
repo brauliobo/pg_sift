@@ -23,7 +23,7 @@ use crate::f2::cube::emit::{
 };
 use crate::f2::cube::opt_stream::{sift_opt_writers_init, sift_opt_writers_set_budget, sift_rs_f2a_opt_writers_close};
 use crate::f2::cube::out::{OutRef, ScopeOut};
-use crate::f2::cube::pool::{sift_scpool_attach_budget, sift_scpool_close};
+use crate::f2::cube::pool::{sift_rs_f2a_scpool_init, sift_scpool_attach_budget, sift_scpool_close};
 use crate::f2::cube::topk::{sift_hdr_rings, sift_rings_bytes};
 use crate::f2::cube::{align8_u64, palloc_in, pfree};
 use crate::host::sift_host_current_mcxt;
@@ -177,7 +177,7 @@ impl SiftEmitStreamState {
     unsafe fn close_all_pools(&mut self) {
         for (p, flag) in self.all_pools_mut() {
             if core::mem::take(flag) {
-                sift_scpool_close(p);
+                unsafe { sift_scpool_close(p) };
             }
         }
     }
@@ -209,12 +209,12 @@ impl SiftEmitStreamState {
     }
 }
 unsafe fn init_pool(
-    p: &mut SiftScopePoolC,
+    p: *mut SiftScopePoolC,
     flag: &mut bool,
     mcxt: &HostMemCtx,
     limit: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::cube::pool::sift_scpool_init(p, mcxt, limit) }?;
+    unsafe { sift_rs_f2a_scpool_init(p, mcxt, limit) }?;
     *flag = true;
     Ok(())
 }
@@ -307,9 +307,9 @@ pub unsafe fn sift_emit_stream_opt(st: *mut SiftEmitStreamState) -> *mut SiftOpt
 pub unsafe fn sift_emit_stream_is_shard(st: *const SiftEmitStreamState) -> bool {
     !st.is_null() && unsafe { (&*st).shard_mode }
 }
-pub unsafe fn sift_emit_stream_set_opt(mut st: Option<&mut SiftEmitStreamState>, opt: *mut SiftOptWritersC) {
-    if let Some(st) = st.as_deref_mut() {
-        (&mut *st).opt = opt;
+pub unsafe fn sift_emit_stream_set_opt(st: *mut SiftEmitStreamState, opt: *mut SiftOptWritersC) {
+    if !st.is_null() {
+        unsafe { (&mut *st).opt = opt };
     }
 }
 impl Drop for SiftEmitStreamState {
@@ -326,11 +326,11 @@ impl Drop for SiftEmitStreamState {
         }
     }
 }
-unsafe fn stream_close(st: Option<&mut SiftEmitStreamState>) {
+unsafe fn stream_close(st: *mut SiftEmitStreamState) {
     unsafe {
-        let Some(st) = st else {
+        if st.is_null() {
             return;
-        };
+        }
         let b = &mut *st;
         if b.closed {
             return;

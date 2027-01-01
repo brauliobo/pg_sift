@@ -179,7 +179,7 @@ pub(crate) unsafe fn sift_pg_meta_map(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            crate::scope::store::cur_rt::sift_f2s_meta_map(m, out);
+            crate::scope::store::cur_rt::sift_f2s_meta_map(&*m, &mut *out);
         })
     }
 }

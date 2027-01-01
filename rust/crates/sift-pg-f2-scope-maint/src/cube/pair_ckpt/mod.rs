@@ -4,14 +4,14 @@ use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_ENT_ROUTE_MULTI, SIFT_PAIR_CKPT_V2_BLOCK, SIFT_PAIR_CKPT_V2_MAGIC, SIFT_PAIR_CKPT_V2_VER,
     SIFT_PCK2_BLK_HAS_MULT, SIFT_PCK2_BLK_SINGLETON, SIFT_PCK2_EXACT, SIFT_PCK2_MULT, SiftPairBlockV2C,
     SiftPairCkptV2HdrC, SiftPairRunC, SiftPck2StageC, SiftRouteViewC, SiftScopeMemberSpanC, SiftScopeMetaC,
-    SiftScopePairMapC, SiftScopePoolC, sift_f2a_pck2_init_probe, sift_f2a_pck2_probe_write, sift_f2a_phase_visit_pck2,
-    sift_f2a_scope_stream_range,
+    SiftScopePairMapC, sift_f2a_pck2_init_probe, sift_f2a_pck2_probe_write, sift_f2a_phase_visit_pck2,
+    sift_f2a_scope_stream_range, sift_f2a_scpool_init, sift_f2a_scpool_section,
 };
 use crate::f2::cube::pairmap::{spm_key_of_res, spm_member_at_res, spm_member_lower_bound_res, spm_ordinal_at_res};
-use crate::f2::cube::pool::{sift_scpool_close, sift_scpool_init, sift_scpool_section};
+use crate::f2::cube::pool::sift_scpool_close;
 use crate::f2::cube::route::ent_route_view_open_inner;
 use crate::f2::cube::wire::{WireCursor, put_var, wire_unzig, wire_zig};
-use crate::f2::cube::{palloc, pfree};
+use crate::f2::cube::{palloc, pfree, repalloc_or_alloc};
 use crate::host::sift_host_current_mcxt;
 use core::mem::size_of;
 use core::ptr;
@@ -31,7 +31,17 @@ pub(super) unsafe fn pck2_begin_open<T>(
     }
 }
 pub(super) unsafe fn pck2_read_hdr_opt(s: Section<'_>) -> Result<Option<SiftPairCkptV2HdrC>, sift_host::SiftError> {
-    unsafe { crate::f2::cube::read_init_opt(|out, ok| sift_rs_f2a_pck2_read_hdr(s, out, &mut *ok)) }
+    unsafe { crate::f2::cube::read_init_opt(|out, ok| sift_rs_f2a_pck2_read_hdr(s, out, ok)) }
+}
+pub(crate) unsafe fn pck2_stage_flush_pool(
+    stage: &mut SiftPck2StageC,
+    pool: *mut crate::cube::abi::SiftScopePoolC,
+    blocks: &mut *mut SiftPairBlockV2C,
+    nblocks: &mut u64,
+    bcap: &mut u64,
+    any_mult: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_rs_f2a_pck2_stage_flush(stage, pool, blocks, nblocks, bcap, any_mult) }
 }
 pub(crate) unsafe fn pck2_find_block_opt(
     s: Section<'_>,
@@ -43,7 +53,7 @@ pub(crate) unsafe fn pck2_find_block_opt(
     }
     let (mut bidx, mut found) = (0u64, false);
     unsafe {
-        sift_rs_f2a_pck2_find_block(s, h, member, &mut bidx, None, &mut found)?;
+        sift_rs_f2a_pck2_find_block(s, h, member, &mut bidx, ptr::null_mut(), &mut found)?;
     }
     Ok(found.then_some(bidx))
 }
@@ -62,7 +72,7 @@ pub(crate) unsafe fn pck2_finish_and_cleanup(
     nblocks: u64,
     stage_keys: *mut i64,
     stage_mults: *mut u64,
-    pool: &mut SiftScopePoolC,
+    pool: *mut crate::cube::abi::SiftScopePoolC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if status.is_ok() {
@@ -84,7 +94,7 @@ use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;
 pub unsafe fn sift_rs_f2a_pck2_read_hdr(
     s: Section<'_>,
     h: *mut SiftPairCkptV2HdrC,
-    ok_out: &mut bool,
+    ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (sr, hr) = {
@@ -157,7 +167,7 @@ pub unsafe fn sift_rs_f2a_pck2_check(s: Section<'_>) -> Result<bool, SiftError> 
         Ok(sum_mem == h.nmembers)
     }
 }
-pub unsafe fn sift_rs_f2a_pck2_exact(s: Section<'_>, exact_out: &mut bool) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_pck2_exact(s: Section<'_>, exact_out: *mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut h, mut ok) = (SiftPairCkptV2HdrC::default(), false);
         sift_rs_f2a_pck2_read_hdr(s, &mut h, &mut ok)?;
@@ -167,7 +177,7 @@ pub unsafe fn sift_rs_f2a_pck2_exact(s: Section<'_>, exact_out: &mut bool) -> Re
 }
 pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
     st: &mut SiftPck2StageC,
-    pool: &mut crate::cube::abi::SiftScopePoolC,
+    pool: *mut crate::cube::abi::SiftScopePoolC,
     blocks: &mut *mut SiftPairBlockV2C,
     nblocks: &mut u64,
     bcap: &mut u64,
@@ -227,12 +237,8 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
         }
         if *nblocks == *bcap {
             *bcap = if *bcap == 0 { 16 } else { *bcap * 2 };
-            *blocks = crate::cube::common::regrow_in(
-                core::ptr::null_mut(),
-                blocks.cast(),
-                (*bcap as usize) * size_of::<SiftPairBlockV2C>(),
-            )
-            .cast::<SiftPairBlockV2C>();
+            *blocks = repalloc_or_alloc(blocks.cast(), (*bcap as usize) * size_of::<SiftPairBlockV2C>())
+                .cast::<SiftPairBlockV2C>();
         }
         blocks.add(*nblocks as usize).write(blk);
         *nblocks += 1;
@@ -251,7 +257,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_assembled(
     any_mult: bool,
     blocks: *const SiftPairBlockV2C,
     nblocks: u64,
-    pool: &mut SiftScopePoolC,
+    pool: *mut crate::cube::abi::SiftScopePoolC,
 ) -> Result<(), sift_host::SiftError> {
     let hsz = size_of::<SiftPairCkptV2HdrC>() as u64;
     let bsz = size_of::<SiftPairBlockV2C>() as u64;
@@ -269,9 +275,12 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_assembled(
     if nblocks > 0 {
         unsafe { out.put_all(opt_slice(blocks, nblocks as usize)) }?;
     }
-    if pool.len > 0 {
-        let dsec = unsafe { sift_scpool_section(pool) };
-        sift_f2a_scope_stream_range(out, dsec, 0, dsec.len())?;
+    let plen = unsafe { (*pool).len };
+    if plen > 0 {
+        unsafe {
+            let dsec = sift_f2a_scpool_section(pool);
+            sift_f2a_scope_stream_range(out, dsec, 0, dsec.len())
+        }?;
     }
     out.pad()
 }
@@ -283,8 +292,8 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_iter(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_pck2(2);
-        let mut pool = SiftScopePoolC::default();
-        sift_scpool_init(&mut pool, mcxt, pool_limit)?;
+        let mut pool = [0u64; 184];
+        sift_f2a_scpool_init(pool.as_mut_ptr().cast(), mcxt, pool_limit)?;
         let mut stage = SiftPck2StageC::default_empty();
         let mut blocks: *mut SiftPairBlockV2C = ptr::null_mut();
         let (mut nblocks, mut bcap, mut total_members) = (0u64, 0u64, 0u64);
@@ -315,9 +324,9 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_iter(
                 }
                 total_members += 1;
                 if u32::from(stage.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK || stage.nruns >= PCK2_STAGE_RUNS {
-                    status = crate::cube::pair_ckpt::sift_rs_f2a_pck2_stage_flush(
+                    status = pck2_stage_flush_pool(
                         &mut stage,
-                        &mut pool,
+                        pool.as_mut_ptr().cast(),
                         &mut blocks,
                         &mut nblocks,
                         &mut bcap,
@@ -336,12 +345,8 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_iter(
             }
             if stage.nruns + 1 > stage.rcap {
                 let ncap = (stage.rcap * 2).max(stage.nruns + 1).max(64);
-                stage.keys =
-                    crate::cube::common::regrow_in(core::ptr::null_mut(), stage.keys.cast(), (ncap as usize) * 8)
-                        .cast::<i64>();
-                stage.mults =
-                    crate::cube::common::regrow_in(core::ptr::null_mut(), stage.mults.cast(), (ncap as usize) * 8)
-                        .cast::<u64>();
+                stage.keys = repalloc_or_alloc(stage.keys.cast(), (ncap as usize) * 8).cast::<i64>();
+                stage.mults = repalloc_or_alloc(stage.mults.cast(), (ncap as usize) * 8).cast::<u64>();
                 stage.rcap = ncap;
             }
             stage.keys.add(stage.nruns as usize).write(run.key);
@@ -367,7 +372,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_iter(
                 total_members += 1;
                 status = sift_rs_f2a_pck2_stage_flush(
                     &mut stage,
-                    &mut pool,
+                    pool.as_mut_ptr().cast(),
                     &mut blocks,
                     &mut nblocks,
                     &mut bcap,
@@ -385,13 +390,13 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_write_iter(
             nblocks,
             stage.keys,
             stage.mults,
-            &mut pool,
+            pool.as_mut_ptr().cast(),
         )
     }
 }
 pub unsafe fn sift_rs_f2a_pck2_write_pairs(
     out: &mut dyn ScopeOut,
-    pm: &SiftScopePairMapC,
+    pm: *const SiftScopePairMapC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut handled = false;
@@ -409,7 +414,7 @@ pub unsafe fn sift_rs_f2a_pck2_find_block(
     h: &SiftPairCkptV2HdrC,
     member: i64,
     bidx_out: &mut u64,
-    mut blk_out: Option<&mut SiftPairBlockV2C>,
+    blk_out: *mut SiftPairBlockV2C,
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -427,7 +432,7 @@ pub unsafe fn sift_rs_f2a_pck2_find_block(
             return Ok(());
         }
         *bidx_out = lo - 1;
-        if let Some(blk_out) = blk_out.as_deref_mut() {
+        if !blk_out.is_null() {
             pck2_read_block(s, hr, lo - 1, &mut *blk_out)?;
         }
         *found_out = true;

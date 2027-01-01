@@ -5,10 +5,10 @@ use crate::f2::cube::abi::{
     SIFT_ENT_ROUTE_MULTI, SIFT_ENT_ROUTE_PARTS_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_GRANULE_ROW_BITS, SIFT_HOMES_LACK,
     SIFT_HOMES_OTHER, SIFT_SMETA_MULTISET, SiftEntHomeC, SiftEntRouteHeaderC, SiftEntRoutePartRecC,
     SiftEntRoutePartTripleC, SiftEntRoutePartsHdrC, SiftHomeSetC, SiftRouteViewC, SiftScopeGranHeadC,
-    SiftScopeMemberSpanC, SiftScopePairMapC, SiftScopeSortC, sift_f2a_route_init_probe,
+    SiftScopeMemberSpanC, SiftScopePairMapC, sift_f2a_route_init_probe, sift_f2a_scsort_init_route,
+    sift_f2a_scsort_put,
 };
 use crate::f2::cube::pairmap::{spm_next_res, spm_owners_res};
-use crate::f2::cube::pool::sort::sift_rs_f2a_scsort_put;
 use crate::f2::cube::{align8_u64, palloc_in};
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -24,7 +24,7 @@ pub unsafe extern "C" fn sift_ent_route_part_rec_cmp(a: *const c_void, b: *const
     )
 }
 pub unsafe fn sift_rs_f2a_homes_init(
-    s: &mut SiftHomeSetC,
+    s: *mut SiftHomeSetC,
     mcxt: &HostMemCtx,
     budget: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
@@ -32,20 +32,12 @@ pub unsafe fn sift_rs_f2a_homes_init(
         let runs = palloc_in(mcxt, size_of::<SiftEntHomeC>() << SIFT_GRANULE_ROW_BITS, false).cast::<SiftEntHomeC>();
         let sr = &mut *s;
         sr.runs = runs;
-        crate::f2::cube::pool::sort::sift_scsort_init(
-            &mut *sr.parts.as_mut_ptr().cast(),
-            mcxt,
-            crate::cube::pool::sort::sort_budget(budget.cast())?,
-            core::mem::size_of::<SiftEntRoutePartRecC>() as u32,
-            Some(crate::f2::cube::route::sift_ent_route_part_rec_cmp),
-            false,
-        );
-        Ok(())
+        sift_f2a_scsort_init_route(sr.parts.as_mut_ptr().cast(), mcxt, budget)
     }
 }
 pub unsafe fn sift_rs_f2a_homes_runs(
     s: &mut SiftHomeSetC,
-    src: &crate::cube::abi::SiftScopeGranSourceC,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     h: &SiftScopeGranHeadC,
     caller: &HostMemCtx,
@@ -79,14 +71,14 @@ pub unsafe fn sift_rs_f2a_homes_keep_part(s: &mut SiftHomeSetC, part_gen: u64) -
         };
         for &r in sift_pg_base::guard::opt_slice(sr.runs, sr.nruns.max(0) as usize) {
             let rec = SiftEntRoutePartRecC { entity_id: r.entity_id, home: r.home, part_gen };
-            sift_rs_f2a_scsort_put(&mut *sr.parts.as_mut_ptr().cast::<SiftScopeSortC>(), ptr::from_ref(&rec).cast())?;
+            sift_f2a_scsort_put(sr.parts.as_mut_ptr().cast(), ptr::from_ref(&rec).cast())?;
         }
         Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_homes_fit(
     s: &SiftHomeSetC,
-    pm: &SiftScopePairMapC,
+    pm: *mut SiftScopePairMapC,
     ord: u32,
     fit_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {

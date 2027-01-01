@@ -23,49 +23,63 @@ pub unsafe fn sift_f2a_rjob_alloc(out: &mut *mut crate::cube::abi::RustRefreshJo
     }
 }
 #[inline]
-pub unsafe fn sift_f2a_rjob_get(job: &RustRefreshJob, out: &mut SiftRefreshJobSnapC) {
-    fill_rjob_snap(&*job, &mut *out);
+pub unsafe fn sift_f2a_rjob_get(job: *const RustRefreshJob, out: *mut SiftRefreshJobSnapC) {
+    unsafe {
+        fill_rjob_snap(&*job, &mut *out);
+    }
 }
 #[inline]
-pub unsafe fn sift_f2a_rjob_spec_info(job: &RustRefreshJob, out: &mut SiftRefreshSpecInfoC) {
-    fill_refresh_spec_info(&(&*job).spec, &mut *out);
+pub unsafe fn sift_f2a_rjob_spec_info(job: *const RustRefreshJob, out: *mut SiftRefreshSpecInfoC) {
+    unsafe {
+        fill_refresh_spec_info(&(&*job).spec, &mut *out);
+    }
 }
 #[inline]
-pub unsafe fn sift_f2a_refresh_spec_info_raw(spec: &SiftScopeBuildSpecC, out: &mut SiftRefreshSpecInfoC) {
-    fill_refresh_spec_info(&*spec, &mut *out);
+pub unsafe fn sift_f2a_refresh_spec_info_raw(spec: *const SiftScopeBuildSpecC, out: *mut SiftRefreshSpecInfoC) {
+    unsafe {
+        fill_refresh_spec_info(&*spec, &mut *out);
+    }
 }
 #[inline]
-pub unsafe fn sift_f2a_rjob_set_base_order(job: &mut RustRefreshJob, base_order: *mut u32) {
-    (&mut *job).base_order = base_order;
+pub unsafe fn sift_f2a_rjob_set_base_order(job: *mut RustRefreshJob, base_order: *mut u32) {
+    unsafe {
+        (&mut *job).base_order = base_order;
+    }
 }
 #[inline]
-pub unsafe fn sift_f2a_rjob_set_changed(job: &mut RustRefreshJob, changed: *mut i64, nchanged: u32) {
-    let j = &mut *job;
-    j.changed = changed;
-    j.nchanged = nchanged;
+pub unsafe fn sift_f2a_rjob_set_changed(job: *mut RustRefreshJob, changed: *mut i64, nchanged: u32) {
+    unsafe {
+        let j = &mut *job;
+        j.changed = changed;
+        j.nchanged = nchanged;
+    }
 }
 #[inline]
-pub unsafe fn sift_f2a_rjob_set_plans(job: &mut RustRefreshJob, plans: *mut SiftCubeKeyPlanC, nplans: u32) {
-    let j = &mut *job;
-    j.plans = plans;
-    j.nplans = nplans;
+pub unsafe fn sift_f2a_rjob_set_plans(job: *mut RustRefreshJob, plans: *mut SiftCubeKeyPlanC, nplans: u32) {
+    unsafe {
+        let j = &mut *job;
+        j.plans = plans;
+        j.nplans = nplans;
+    }
 }
 sift_pg_base::pg_plain_fns! {
     pub sift_f2a_rjob_sub_granules_ptr(job: *mut RustRefreshJob) -> *mut u64 => ptr::from_mut(&mut (&mut *job).sub_granules);
 }
 #[inline]
 pub unsafe fn sift_f2a_rjob_add_stats(
-    job: &mut RustRefreshJob,
+    job: *mut RustRefreshJob,
     exact_g: u64,
     after_part_g: u64,
     after_key_g: u64,
     em_rows: u64,
 ) {
-    let j = &mut *job;
-    j.exact_posting_hit_granules += exact_g;
-    j.granules_after_part_expand += after_part_g;
-    j.granules_after_key_expand += after_key_g;
-    j.em_repair_rows += em_rows;
+    unsafe {
+        let j = &mut *job;
+        j.exact_posting_hit_granules += exact_g;
+        j.granules_after_part_expand += after_part_g;
+        j.granules_after_key_expand += after_key_g;
+        j.em_repair_rows += em_rows;
+    }
 }
 
 #[inline]
@@ -87,9 +101,9 @@ pub unsafe fn sift_f2a_rjob_flush_stats(job: *const RustRefreshJob, stats: *mut 
 }
 
 pub unsafe fn sift_f2a_rjob_init_fields(
-    job: &mut RustRefreshJob,
+    job: *mut RustRefreshJob,
     old: &SiftScopeMetaC,
-    spec: &crate::cube::abi::SiftScopeBuildSpecC,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     sub: *mut SiftScopePairMapC,
     pairs: *const SiftScopePairMapC,
     plans: *mut SiftCubeKeyPlanC,
@@ -109,33 +123,35 @@ pub unsafe fn sift_f2a_rjob_init_fields(
     retired_gens: *const u64,
     nretired_gens: u32,
 ) {
-    let j = &mut *job;
-    j.old = old;
-    j.spec = *spec;
-    j.sub = sub;
-    j.pairs = pairs;
-    j.plans = plans;
-    j.nplans = nplans;
-    j.parts = parts;
-    j.part_ids = part_ids;
-    j.part_phys_first = part_phys_first;
-    j.dirty_part_ids = dirty_part_ids;
-    j.ndirty_part_ids = ndirty_part_ids;
-    j.nparts = nparts;
-    j.total_granules = total_granules;
-    j.max_part_gen = max_part_gen;
-    j.all_lo = all_lo;
-    j.all_hi = all_hi;
-    j.pass = pass;
-    j.npass = npass;
-    j.retired_gens = retired_gens;
-    j.nretired_gens = nretired_gens;
+    unsafe {
+        let j = &mut *job;
+        j.old = old;
+        j.spec = *spec;
+        j.sub = sub;
+        j.pairs = pairs;
+        j.plans = plans;
+        j.nplans = nplans;
+        j.parts = parts;
+        j.part_ids = part_ids;
+        j.part_phys_first = part_phys_first;
+        j.dirty_part_ids = dirty_part_ids;
+        j.ndirty_part_ids = ndirty_part_ids;
+        j.nparts = nparts;
+        j.total_granules = total_granules;
+        j.max_part_gen = max_part_gen;
+        j.all_lo = all_lo;
+        j.all_hi = all_hi;
+        j.pass = pass;
+        j.npass = npass;
+        j.retired_gens = retired_gens;
+        j.nretired_gens = nretired_gens;
+    }
 }
 
 #[inline]
 pub unsafe fn sift_f2a_refresh_rebuild_cost(
-    spec: &crate::cube::abi::SiftScopeBuildSpecC,
-    keys: &[i64],
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    keys: *const i64,
     nkeys: u32,
     cost_granules: u64,
     live: u64,
@@ -148,14 +164,14 @@ pub unsafe fn sift_f2a_refresh_rebuild_cost(
         } else {
             let f: unsafe extern "C" fn(*mut u8, *const i64, u32, u64, u64) -> bool =
                 crate::cast_fn_ptr(sp.rebuild_cost);
-            sift_pg_base::pg::pg_try_call(|| f(sp.rebuild_arg.cast(), keys.as_ptr(), nkeys, cost_granules, live))?
+            sift_pg_base::pg::pg_try_call(|| f(sp.rebuild_arg.cast(), keys, nkeys, cost_granules, live))?
         };
         Ok(())
     }
 }
 
 #[inline]
-pub unsafe fn sift_f2a_refresh_set_dirty_out(spec: &SiftScopeBuildSpecC, keys: *mut i64, nkeys: u32) {
+pub unsafe fn sift_f2a_refresh_set_dirty_out(spec: *const SiftScopeBuildSpecC, keys: *mut i64, nkeys: u32) {
     unsafe {
         let sp = &*spec;
         *sp.dirty_keys_out = keys;
@@ -164,12 +180,14 @@ pub unsafe fn sift_f2a_refresh_set_dirty_out(spec: &SiftScopeBuildSpecC, keys: *
 }
 
 #[inline]
-pub unsafe fn sift_f2a_bld_spec_snap(vspec: &SiftScopeBuildSpecC, out: &mut SiftBuildSpecSnapC) {
-    fill_spec_snap(&*vspec, &mut *out);
+pub unsafe fn sift_f2a_bld_spec_snap(vspec: *const SiftScopeBuildSpecC, out: *mut SiftBuildSpecSnapC) {
+    unsafe {
+        fill_spec_snap(&*vspec, &mut *out);
+    }
 }
 
 pub unsafe fn sift_f2a_bld_alloc_build(
-    vspec: &SiftScopeBuildSpecC,
+    vspec: *const SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     budget: u64,
     out_b: *mut *mut crate::cube::abi::RustScopeBuild,

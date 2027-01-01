@@ -21,7 +21,7 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
         }
         let pa = (*dl).preagg.cast::<CPreaggPart>();
         let d0 = &*(sift_derived_list_dict(dl.cast(), 0));
-        let d1 = paired.then(|| &*sift_derived_list_dict(dl.cast(), 1));
+        let d1 = if paired { sift_derived_list_dict(dl.cast(), 1) } else { ptr::null() };
         let current = sift_derived_list_mvcc_ok(dl, snap.as_ptr());
         for k in 0..c_int::from((*pa).hdr.ncubes) {
             let cd = &(*pa).cube[k as usize];
@@ -51,8 +51,9 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
                         (ptr::null(), 0)
                     };
                     let n1 = !paired || (gh.dim_null_mask & 2) != 0;
-                    let (p1, l1) = if let Some(d1) = d1.filter(|_| !n1) {
+                    let (p1, l1) = if paired && !n1 {
                         let code = gh.keys[1] as usize;
+                        let d1 = &*d1;
                         let o0 = *d1.off.add(code);
                         let o1 = *d1.off.add(code + 1);
                         (d1.bytes.add(o0 as usize).cast_const(), o1 - o0)

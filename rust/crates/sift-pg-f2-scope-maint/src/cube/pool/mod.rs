@@ -6,7 +6,7 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::out::ScopeOut;
 use crate::f2::cube::spill::Spill;
-use crate::f2::cube::{palloc, palloc_in, pfree, regrow_in};
+use crate::f2::cube::{palloc, palloc_in, pfree, regrow_in, repalloc_or_alloc};
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 use crate::scope::store::spill_handoff::CSiftHandoffReader;
 use core::ffi::{c_char, c_void};
@@ -108,7 +108,7 @@ fn pool_write(p: &mut SiftScopePoolC, bytes: &[u8]) -> Result<(), sift_host::Sif
     p.spill.append(bytes)
 }
 pub unsafe fn sift_rs_f2a_scpool_init_blk(
-    pr: &mut SiftScopePoolC,
+    p: *mut SiftScopePoolC,
     mcxt: &HostMemCtx,
     limit: u64,
     blk: u32,
@@ -116,7 +116,8 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
-        *pr = sift_pg_base::zero::FromZeros::new_zeroed();
+        p.write(sift_pg_base::zero::FromZeros::new_zeroed());
+        let pr = &mut *p;
         pr.mcxt = mcxt.as_ptr();
         pr.limit = scpool_clamp_inline_limit(limit);
         pr.spill = Spill::new(None, mcxt.as_ptr(), c"scope pool", blk, nslots);
@@ -127,15 +128,15 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_scpool_init(
-    pr: &mut SiftScopePoolC,
+pub unsafe fn sift_rs_f2a_scpool_init(
+    p: *mut SiftScopePoolC,
     mcxt: &HostMemCtx,
     limit: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_rs_f2a_scpool_init_blk(pr, mcxt, limit, SIFT_SCOPE_POOL_BLK, SIFT_SCOPE_SPILL_SLOTS) }
+    unsafe { sift_rs_f2a_scpool_init_blk(p, mcxt, limit, SIFT_SCOPE_POOL_BLK, SIFT_SCOPE_SPILL_SLOTS) }
 }
 pub unsafe fn sift_rs_f2a_scpool_init_entries(
-    pr: &mut SiftScopePoolC,
+    p: *mut SiftScopePoolC,
     parent: &HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -145,7 +146,8 @@ pub unsafe fn sift_rs_f2a_scpool_init_entries(
         if data.is_null() {
             return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
-        *pr = sift_pg_base::zero::FromZeros::new_zeroed();
+        p.write(sift_pg_base::zero::FromZeros::new_zeroed());
+        let pr = &mut *p;
         pr.mcxt = parent.as_ptr();
         pr.limit = (cap - 1) as u64;
         pr.spill = Spill::new(None, parent.as_ptr(), c"scope slice directory", 0, 0);
@@ -154,7 +156,7 @@ pub unsafe fn sift_rs_f2a_scpool_init_entries(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_scpool_attach_budget(p: &mut SiftScopePoolC, budget: *mut SiftScopePoolBudgetC) {
+pub(crate) unsafe fn sift_scpool_attach_budget(p: *mut SiftScopePoolC, budget: *mut SiftScopePoolBudgetC) {
     unsafe {
         let pr = &mut *p;
         pool_budget_release(pr);
@@ -280,12 +282,8 @@ impl ScopeOut for SiftScopePoolC {
                         want_cap = max_cap.min(grow);
                         if pool_budget_charge(self, want_cap) {
                             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.mcxt);
-                            self.bytes.data = crate::cube::common::regrow_in(
-                                core::ptr::null_mut(),
-                                self.bytes.data.cast(),
-                                want_cap as usize,
-                            )
-                            .cast::<c_char>();
+                            self.bytes.data =
+                                repalloc_or_alloc(self.bytes.data.cast(), want_cap as usize).cast::<c_char>();
                             self.bytes.maxlen = want_cap as i32;
                             drop(_mcxt);
                             over_shared = false;
@@ -404,7 +402,7 @@ impl ScopeOut for SiftScopePoolC {
                 }
                 _ => {
                     let take = next.map_or(len, |r| len.min(r.off - off));
-                    sift_rs_f2a_scpool_append_section(self, unsafe { sift_scpool_section(from) }, off, take)?;
+                    unsafe { sift_rs_f2a_scpool_append_section(self, sift_scpool_section(from), off, take) }?;
                     take
                 }
             };

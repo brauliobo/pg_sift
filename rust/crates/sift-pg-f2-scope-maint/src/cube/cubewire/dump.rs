@@ -23,8 +23,8 @@ pub unsafe fn sift_rs_f2a_scube_read_needs(
     len: u32,
     distinct: bool,
     dim_bins: bool,
-    a: &mut SiftScopeCubeAccC,
-    ok_out: &mut bool,
+    a: *mut SiftScopeCubeAccC,
+    ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let need = need_with_flags(distinct, dim_bins);
     unsafe { sift_rs_f2a_scube_read_ext(None, s, off, len, need, a, ok_out) }
@@ -32,17 +32,17 @@ pub unsafe fn sift_rs_f2a_scube_read_needs(
 pub unsafe fn sift_rs_f2a_scube_read_bytes(
     p: *const c_char,
     len: u32,
-    a: &mut SiftScopeCubeAccC,
+    a: *mut SiftScopeCubeAccC,
     distinct: bool,
     dim_bins: bool,
-    ok_out: &mut bool,
+    ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sl = if len == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) };
         let cube = scube_read_slice(sl, distinct, dim_bins)?;
         *ok_out = cube.is_some();
         if let Some(cube) = cube {
-            *a = cube.into_inner();
+            a.write(cube.into_inner());
         }
         Ok(())
     }
@@ -96,8 +96,8 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
     len: u32,
     meas_mask: SiftMeasMaskC,
     row_count_out: &mut u64,
-    nnull_out: &mut [u64],
-    zflags_out: &mut [u16],
+    nnull_out: *mut u64,
+    zflags_out: *mut u16,
     nmeas_out: &mut u16,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -111,9 +111,9 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
         }
         *row_count_out = h.row_count;
         *nmeas_out = h.nleaf_aggs;
-        let nnull_out = nnull_out.as_mut_ptr().cast::<core::mem::MaybeUninit<u64>>();
+        let nnull_out = nnull_out.cast::<core::mem::MaybeUninit<u64>>();
         let nnull_out = sift_pg_base::guard::opt_slice_mut(nnull_out, usize::from(h.nleaf_aggs));
-        let zflags_out = zflags_out.as_mut_ptr().cast::<core::mem::MaybeUninit<u16>>();
+        let zflags_out = zflags_out.cast::<core::mem::MaybeUninit<u16>>();
         let zflags_out = sift_pg_base::guard::opt_slice_mut(zflags_out, usize::from(h.nleaf_aggs));
         if (h.flags & SIFT_SCUBE_LZ4) == 0 {
             let ok = h.comp_len == h.raw_len
@@ -197,9 +197,13 @@ fn raw_take_pod<T: Copy>(c: &mut WireCursor<'_>, dst: &mut T) -> bool {
     unsafe { sift_pg_base::guard::write_slice(ptr::from_mut(dst).cast::<u8>(), sl.as_ref()) };
     true
 }
-pub unsafe fn sift_rs_f2a_scube_undump(p: &[u8], ar: &mut SiftScopeCubeAccC) -> Result<bool, sift_host::SiftError> {
+pub unsafe fn sift_rs_f2a_scube_undump(
+    p: *const c_char,
+    len: u32,
+    ar: &mut SiftScopeCubeAccC,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let mut c = WireCursor::new(p);
+        let mut c = WireCursor::new(sift_pg_base::guard::opt_slice(p.cast(), len as usize));
         let mut shape = SiftScopeShapeC::default();
         if !raw_take_pod(&mut c, &mut shape) {
             return Ok(false);

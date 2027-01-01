@@ -14,12 +14,6 @@ use sift_pg_base::zero::FromZeros;
 
 const MAX_WALK: u32 = 64;
 
-unsafe extern "C" fn sift_scpool_close(p: *mut SiftScopePoolC) {
-    if let Some(pool) = unsafe { p.as_mut() } {
-        crate::cube::pool::sort::sift_scpool_close(pool);
-    }
-}
-
 /// What `test/common/cube.h` calls, by position.
 #[unsafe(no_mangle)]
 pub static sift_vtbl_cube_c_tests: sift_pg_base::FnTable<14> = sift_pg_base::FnTable([
@@ -31,7 +25,7 @@ pub static sift_vtbl_cube_c_tests: sift_pg_base::FnTable<14> = sift_pg_base::FnT
     sift_test_months as *const (),
     sift_test_cube as *const (),
     sift_test_pool_init as *const (),
-    sift_scpool_close as *const (),
+    crate::cube::pool::sort::sift_scpool_close as *const (),
     sift_test_mpost_build as *const (),
     sift_test_mpost_check as *const (),
     sift_mpost_lookup_parts as *const (),
@@ -46,7 +40,7 @@ unsafe fn buffer<'a>(bytes: *const u8, len: u32) -> &'a [u8] {
     unsafe { sift_pg_base::guard::opt_slice(bytes, len as usize) }
 }
 
-fn read_cube(read: impl FnOnce(&mut SiftScopeCubeAccC, &mut bool) -> Result<(), SiftError>) -> Result<(), SiftError> {
+fn read_cube(read: impl FnOnce(*mut SiftScopeCubeAccC, *mut bool) -> Result<(), SiftError>) -> Result<(), SiftError> {
     let (mut acc, mut ok) = (SiftScopeCubeAccC::default(), false);
     read(&mut acc, &mut ok)?;
     if ok {
@@ -69,14 +63,14 @@ unsafe fn walk(m: &SiftScopeMetaC) -> Result<(), SiftError> {
     unsafe {
         for i in 0..m.hdr.nkeys.min(MAX_WALK) {
             let root = root_at(m, i)?;
-            read_cube(|acc, ok| sift_rs_f2a_scope_key_cube(m, &root, SIFT_SCOPE_NO_MONTH, acc, &mut *ok))?;
-            granule_refs(|refs, n| sift_rs_f2a_scope_key_refs(m, &root, refs, &mut *n))?;
+            read_cube(|acc, ok| sift_rs_f2a_scope_key_cube(m, &root, SIFT_SCOPE_NO_MONTH, acc, ok))?;
+            granule_refs(|refs, n| sift_rs_f2a_scope_key_refs(m, &root, refs, n))?;
             sift_scope_l2_find(m, root.scope_key, &mut SiftScopeL2RootC::default());
         }
         for i in 0..m.hdr.nl1_nodes.min(MAX_WALK) {
             let node = node_at(m, i)?;
             read_cube(|acc, ok| {
-                sift_rs_f2a_scope_node_cube_needs_stored(m, &node, SIFT_SCOPE_NO_MONTH, true, true, acc, &mut *ok)
+                sift_rs_f2a_scope_node_cube_needs_stored(m, &node, SIFT_SCOPE_NO_MONTH, true, true, acc, ok)
             })?;
             let mut refs = vec![SiftScopeGranRefC::default(); node.nrefs.max(1) as usize];
             sift_rs_f2a_scope_node_refs(m, &node, refs.as_mut_ptr(), &mut 0)?;
@@ -99,7 +93,7 @@ unsafe fn walk(m: &SiftScopeMetaC) -> Result<(), SiftError> {
                     true,
                     shape,
                     acc,
-                    &mut *ok,
+                    ok,
                 )
             })?;
         }
@@ -126,15 +120,7 @@ unsafe extern "C" fn sift_test_dayblocks_read(kind: u32, bytes: *const u8, len: 
     let (mut all, mut ok, p) = (SiftScopeCubeAccC::default(), false, bytes.cast::<c_char>());
     unsafe {
         rs_void(|| match kind {
-            0 => crate::cube::dayblock::unpack::sift_rs_f2a_l1_days_read_range(
-                p,
-                len,
-                i32::MIN,
-                i32::MAX,
-                crate::f2::cube::extrema::mm_all(),
-                &mut days,
-                &mut ok,
-            ),
+            0 => sift_rs_f2a_l1_days_read(p, len, &mut days, &mut ok),
             1 => sift_rs_f2a_l1_excl_read(p, len, &mut all, &mut months, &mut days, &mut ok),
             _ => {
                 let data = buffer(bytes, len);
@@ -173,7 +159,7 @@ unsafe extern "C" fn sift_test_cube_read(bytes: *const u8, len: u32) {
     unsafe {
         rs_void(|| {
             read_cube(|acc, ok| {
-                crate::cube::cubewire::sift_rs_f2a_scube_read_bytes(bytes.cast(), len, acc, true, true, &mut *ok)
+                crate::cube::cubewire::sift_rs_f2a_scube_read_bytes(bytes.cast(), len, acc, true, true, ok)
             })
         });
     }
@@ -209,16 +195,17 @@ unsafe fn seed_dayblocks(kind: u32, out: &mut dyn ScopeOut) -> Result<(), SiftEr
 
 unsafe fn seed_entity_months(out: &mut dyn ScopeOut) -> Result<(), SiftError> {
     use crate::cube::ent_month::{finish::*, run_writer::sift_rs_f2a_em_begin};
+    let (mut months, mut wrote) = (ptr::null_mut(), false);
     let cube = seed_cube(3, 0, 3600);
-    let wrote = unsafe {
+    unsafe {
         let cx = xact::current_context();
-        let mut months = sift_rs_f2a_em_begin(sift_pg_base::pg::context(cx), cube.shape, None, 1 << 20, 0)?;
+        sift_rs_f2a_em_begin(sift_pg_base::pg::context(cx), cube.shape, ptr::null(), 1 << 20, 0, &mut months)?;
         for entity in 0..40i32 {
             let (month, excluded) = (590 + entity % 5, (entity % 2) as u8);
-            sift_rs_f2a_em_add_cube(Some(months.as_mut()), i64::from(entity) * 7 - 20, month, excluded, &cube)?;
+            sift_rs_f2a_em_add_cube(months, i64::from(entity) * 7 - 20, month, excluded, &cube)?;
         }
-        sift_rs_f2a_em_finish(months.as_mut(), out)?
-    };
+        sift_rs_f2a_em_finish(months, out, &mut wrote)?;
+    }
     if wrote { Ok(()) } else { Err(SiftError::invariant("no entity months were written")) }
 }
 
@@ -241,7 +228,9 @@ fn one_measure() -> SiftScopeShapeC {
 unsafe extern "C" fn sift_test_months(n: i32) -> bool {
     let mut months = SiftScopeMonthTableC::default();
     unsafe {
-        rs_void(|| (0..n).try_for_each(|i| sift_rs_f2a_smonth_get(&mut months, i, one_measure()).map(|_| ())));
+        rs_void(|| {
+            (0..n).try_for_each(|i| sift_rs_f2a_smonth_get(&mut months, i, one_measure(), &mut ptr::null_mut()))
+        });
         let found = (0..n).all(|i| !sift_smonth_find(&months, i).is_null());
         sift_smonth_free(&mut months);
         found
@@ -267,7 +256,7 @@ unsafe extern "C" fn sift_test_cube(n: u32, keys: *const i64, values: *const i64
 unsafe extern "C" fn sift_test_pool_init(pool: *mut SiftScopePoolC, limit: u64) {
     unsafe {
         rs_void(|| {
-            crate::cube::pool::sift_scpool_init(&mut *pool, sift_pg_base::pg::context(xact::current_context()), limit)
+            crate::cube::pool::sift_rs_f2a_scpool_init(pool, sift_pg_base::pg::context(xact::current_context()), limit)
         })
     };
 }
@@ -300,7 +289,7 @@ unsafe extern "C" fn sift_test_mpost_build(
             for note in sift_pg_base::guard::opt_slice(notes, nnotes as usize) {
                 sift_rs_f2a_mpost_note(&mut acc, note.part_id, note.member, note.granule)?;
             }
-            (*section).set(sift_rs_f2a_mpost_finish_ver(&mut acc, parts, part_ids, nparts, use_v2, &mut *pool)?);
+            (*section).set(sift_rs_f2a_mpost_finish_ver(&mut acc, parts, part_ids, nparts, use_v2, pool)?);
             sift_rs_f2a_mpost_close(&mut acc)
         });
     }
@@ -338,7 +327,7 @@ unsafe extern "C" fn sift_mpost_lookup_parts(
                 covered,
                 cb,
                 cb_arg,
-                &mut *o,
+                o,
             )
         })
     }
@@ -350,12 +339,7 @@ unsafe extern "C" fn sift_mpost_merge_sources(
 ) -> bool {
     unsafe {
         rs_out(false, |o| {
-            crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_merge_sources(
-                job.cast(),
-                &mut *out_pool,
-                out_sec,
-                &mut *o,
-            )
+            crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_merge_sources(job.cast(), out_pool, out_sec, o)
         })
     }
 }
@@ -369,12 +353,7 @@ unsafe extern "C" fn sift_mpost_refresh_merge(
     unsafe {
         rs_out(false, |o| {
             crate::f2::cube::mpost_read::merge::sift_rs_f2a_mpost_refresh_merge(
-                &*old,
-                &*fresh,
-                &*job,
-                &mut *out_pool,
-                out_sec,
-                &mut *o,
+                &*old, &*fresh, job, out_pool, out_sec, o,
             )
         })
     }

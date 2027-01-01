@@ -38,7 +38,7 @@ fn sift_f2a_test_build_object(req: &mut TestBuildReq) -> Result<(), sift_host::S
         spec.time_leaf = r.time_leaf;
         spec.output = OutRef::new(&mut *r.out);
         let mut b = ptr::null_mut();
-        crate::f2::cube::build::sift_rs_f2a_scope_build_begin(&*(&raw const spec), r.pm, &mut b)?;
+        crate::f2::cube::build::sift_rs_f2a_scope_build_begin((&raw const spec), r.pm, &mut b)?;
         for p in 0..r.nparts {
             let mut pb = 0u32;
             crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(
@@ -318,17 +318,20 @@ pub(super) fn run_world_scenario(scenario: &str, t: &mut TCheck) {
             build_and_verify(&mut w, t, 0, SIFT_SMETA_ENTITY_MONTH);
             let mut shape = SiftScopeShapeC::default();
             shape.nmeas = 1;
-            let em_res = crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_begin(
+            let mut em_acc = ptr::null_mut();
+            let st_b = crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_begin(
                 sift_pg_base::pg::context(ptr::null_mut()),
                 shape,
-                None,
+                ptr::null(),
                 0,
                 0,
+                &mut em_acc,
             );
-            t.chk(em_res.is_ok(), "compact_em em_begin");
-            if let Ok(mut em_acc) = em_res {
+            t.chk(st_b.is_ok() && !em_acc.is_null(), "compact_em em_begin");
+            if !em_acc.is_null() {
                 let mut sec_buf = Vec::new();
-                let st_f = crate::f2::cube::ent_month::finish::sift_rs_f2a_em_finish(em_acc.as_mut(), &mut sec_buf);
+                let mut wrote = false;
+                let st_f = crate::f2::cube::ent_month::finish::sift_rs_f2a_em_finish(em_acc, &mut sec_buf, &mut wrote);
                 t.chk(st_f.is_ok(), "compact_em em_finish");
                 let sec = Section::from(sec_buf.as_slice());
                 t.chk(crate::f2::cube::ent_month_read::em_read_header(sec).is_ok(), "compact_em em_read_header");

@@ -400,6 +400,10 @@ pub struct CSiftF2Store {
     pub host_data: *mut c_void,
 }
 #[cfg(feature = "host-pg")]
+impl sift_pg_base::pg::Held for CSiftF2Store {
+    const KIND: &'static str = "column store";
+}
+#[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<crate::types::CSiftF2Store>() == 592);
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `SiftF2StoreOpts` (`src/col/f2/part/ffi.h`, 96 bytes).

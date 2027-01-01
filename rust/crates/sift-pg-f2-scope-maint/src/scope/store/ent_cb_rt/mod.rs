@@ -90,11 +90,11 @@ unsafe fn src_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, Sif
             (p.all.as_ptr(), p.months.as_ptr().cast::<c_void>(), p.days.as_ptr().cast::<c_void>());
         let live = p.cube_live.as_ptr();
         if *live {
-            sift_scube_clear(&mut *all_p);
-            sift_smonth_clear(&mut *months_p.cast());
-            sift_sday_clear(&mut *days_p.cast());
+            sift_scube_clear(all_p);
+            sift_smonth_clear(months_p.cast());
+            sift_sday_clear(days_p.cast());
         } else {
-            sift_scube_init(&mut *all_p, sc.shape);
+            sift_scube_init(all_p, sc.shape);
             sift_smonth_init(months_p.cast());
             sift_sday_init(days_p.cast());
             *live = true;
@@ -108,23 +108,23 @@ unsafe fn src_cube(p: &CScopeParts, gidx: u32) -> Result<SiftScopeGranCubeC, Sif
             })?;
             let last_r = last.rows();
             let n = last_r.n;
-            sift_scube_add_rows(&mut *all_p, &*ptr::from_ref(last_r).cast(), ptr::null(), n, &sc.bin_cut);
+            sift_scube_add_rows(all_p, ptr::from_ref(last_r).cast(), ptr::null(), n, sc.bin_cut.as_ptr());
             if sc.time_leaf >= 0 {
                 sift_smonth_add_rows(
                     months_p.cast(),
                     sc.shape,
-                    &*ptr::from_ref(last_r).cast(),
+                    ptr::from_ref(last_r).cast(),
                     ptr::null(),
                     n,
-                    &sc.bin_cut,
+                    sc.bin_cut.as_ptr(),
                 );
                 sift_sday_add_rows(
-                    &mut *days_p.cast(),
+                    days_p.cast(),
                     sc.shape,
-                    &*ptr::from_ref(last_r).cast(),
+                    ptr::from_ref(last_r).cast(),
                     ptr::null(),
                     n,
-                    &sc.bin_cut,
+                    sc.bin_cut.as_ptr(),
                 );
             }
         }
@@ -177,7 +177,7 @@ unsafe fn src_runs(p: &CScopeParts, gidx: u32, out: &mut [SiftEntHomeC]) -> Resu
         let pm = parts_pairs(p);
         let home = |entity_id: i64| -> Result<SiftEntHomeC, SiftError> {
             let (mut home, mut multi) = (0i64, false);
-            sift_rs_f2a_spm_primary_key(&*pm, entity_id, Some(&mut multi), &mut home)?;
+            sift_rs_f2a_spm_primary_key(pm, entity_id, &mut multi, &mut home)?;
             Ok(SiftEntHomeC { entity_id, home })
         };
         let z = sift_f2s_slot_zone(p, s, sc.member_leaf, g);

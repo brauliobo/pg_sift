@@ -1,5 +1,4 @@
 use crate::preagg::pdl::derived_run::*;
-use crate::scope::store::pg::probe::input_locks::InputLocks;
 use core::ffi::CStr;
 use sift_f2_derived::status::{DueInput, maint_due, state_label};
 use sift_pg_base::pg::subxact_read;
@@ -140,9 +139,13 @@ pub(crate) fn sift_host_derived_now_and_io(io_snap_out: *mut c_void) -> i64 {
 pub(crate) unsafe fn sift_host_derived_log_io_debug(has_io: bool, io_snap: *const c_void) {
     pg_call(|| sift_pdl_pg_elog(io_snap.cast_mut(), u64::from(has_io)));
 }
-pub(crate) unsafe fn sift_host_derived_step_open(indexoid: u32, is_manual: bool, out: &mut CStepOpen) -> bool {
+pub(crate) unsafe fn sift_host_derived_step_open(indexoid: u32, is_manual: bool, out: *mut CStepOpen) -> bool {
     unsafe {
+        let out = &mut *out;
         pg_call_val(|| {
+            {
+                *out = CStepOpen::default()
+            };
             let hr = sift_pdl_pg_index_get_relation(u64::from(indexoid), 1)?;
             let heapoid = hr as u32;
             {
@@ -214,12 +217,25 @@ pub(crate) unsafe fn sift_host_derived_step_open(indexoid: u32, is_manual: bool,
                     return Ok(false);
                 }
             }
-            let Some(locks) = InputLocks::of_derived(sift_pg_base::pg::held(heap.cast()), &*index.cast())? else {
+            let mut locks = ptr::null_mut();
+            let locked = {
+                crate::f2::scope::store::cur_rt::sift_derived_lock_inputs(
+                    sift_pg_base::pg::held(heap.cast::<sift_abi::HostRel>()),
+                    &*index.cast::<sift_abi::HostRel>(),
+                    &mut locks,
+                )
+            };
+            if !locked {
+                {
+                    crate::f2::scope::store::cur_rt::sift_f2s_scope_tables_unlock(&mut *locks.cast())
+                };
                 sift_pdl_pg_index_close(index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
                 sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?;
-                out.status = PDL_MSTEP_BUSY;
+                {
+                    out.status = PDL_MSTEP_BUSY
+                };
                 return Ok(false);
-            };
+            }
             {
                 out.heap = heap.cast();
                 out.index = index.cast();

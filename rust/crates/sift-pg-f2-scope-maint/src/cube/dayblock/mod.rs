@@ -22,7 +22,7 @@ use crate::f2::cube::wire::{
     SIFT_EXT_TOP2_MIN_ROWS, WireCursor, lz4_decompress_exact, lz4_try_compress, put_var, require_lz4, scope_inner_lz4,
     wire_unzig, wire_zig,
 };
-use crate::f2::cube::{pfree, try_regrow_in};
+use crate::f2::cube::{pfree, repalloc_or_alloc, try_regrow_in};
 use crate::host::sift_sday_null_leaves;
 use core::ffi::c_char;
 use core::mem::size_of;
@@ -241,8 +241,8 @@ pub unsafe fn sift_sday_init(t: *mut SiftScopeDayTableC) {
         unsafe { t.write(SiftScopeDayTableC::default()) };
     }
 }
-pub(crate) unsafe fn sift_sday_clear(t: &mut SiftScopeDayTableC) {
-    (*t).clear();
+pub(crate) unsafe fn sift_sday_clear(t: *mut SiftScopeDayTableC) {
+    unsafe { (*t).clear() };
 }
 pub unsafe fn sift_sday_free(t: *mut SiftScopeDayTableC) {
     if !t.is_null() {
@@ -362,7 +362,7 @@ unsafe fn sday_add_leaf_row(
     }
 }
 pub unsafe fn sift_rs_f2a_sday_add_rows(
-    t: &mut SiftScopeDayTableC,
+    t: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
     r: &SiftScopeRowsC,
     sel: *const u32,
@@ -494,11 +494,12 @@ pub(crate) fn sday_merge_slices(
     Ok(())
 }
 pub unsafe fn sift_rs_f2a_sday_merge(
-    dst: &mut SiftScopeDayTableC,
+    dst: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
-    src: &SiftScopeDayTableC,
+    src: *const SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
-    sday_merge_slices(dst, shape, src.shape, src.entries(), src.meas_all())
+    let (dst, sr) = unsafe { (&mut *dst, &*src) };
+    sday_merge_slices(dst, shape, sr.shape, sr.entries(), sr.meas_all())
 }
 pub fn sift_sday_bytes(t: &SiftScopeDayTableC) -> usize {
     let tr = &*t;

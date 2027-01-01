@@ -111,7 +111,7 @@ pub(crate) unsafe fn grand_record_cube(c: &SiftScopeCubeAccC) -> Result<(), Sift
         if acc.has_cube {
             unsafe { scube_merge(&mut acc.cube, c) }
         } else {
-            acc.cube = unsafe { scube_copy(c) }?;
+            unsafe { scube_copy(&mut acc.cube, c) }?;
             acc.has_cube = true;
             Ok(())
         }
@@ -157,7 +157,7 @@ pub(crate) unsafe fn emit_grand_total(
                 unsafe { bin_band_emit_total_row(st_ref, sp, leaf_opt, acc.members.len() as u64) }?;
             }
         } else if sp.nperiods > 0 {
-            let cube = if acc.has_cube { &acc.cube } else { scube_none() };
+            let cube = if acc.has_cube { &acc.cube } else { unsafe { &*scube_none() } };
             unsafe { emit_row(st_ref, 0, 0, cube) }?;
         }
         Ok(())

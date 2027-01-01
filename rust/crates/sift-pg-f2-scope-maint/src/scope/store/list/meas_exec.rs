@@ -1,10 +1,13 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::scope::store::state::CSiftScopeListMeasure;
 use crate::shared::SiftMeasMaskC;
+use core::ffi::c_void;
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::list_meas::{
-    InferredListMeasure, LIST_ENUM_MAX, LIST_MAX, LIST_VAL_BYTES, ListColMeta, ListInferHost, ListMeasureMeta,
-    P1ListColSummary, find_list_slot_owner, infer_lists_from_p1, infer_lists_from_parts, list_entry_slot_mask,
-    list_reads, list_value_leaf, lists_buckets_match, lists_possible, plan_decode_enum_leaves, validate_bind_lists,
+    EnumCandSet, InferredListMeasure, LIST_ENUM_MAX, LIST_MAX, LIST_VAL_BYTES, ListColMeta, ListInferHost,
+    ListMeasureMeta, P1ListColSummary, find_list_slot_owner, infer_lists_from_p1, infer_lists_from_parts,
+    list_entry_slot_mask, list_reads, list_value_leaf, lists_buckets_match, lists_possible, plan_decode_enum_leaves,
+    validate_bind_lists,
 };
 use sift_host::SiftError;
 #[derive(Copy, Clone, Debug, Default)]
@@ -32,6 +35,19 @@ pub struct ListP1ColFfi {
     pub dict_len: *const u32,
 }
 pub use sift_pg_f2_storage::host::CSiftScopeListMeasures;
+pub type ListScanPartCb = unsafe extern "C" fn(
+    ctx: *mut c_void,
+    part_idx: u32,
+    parent_leaf: u16,
+    val_leaf: u16,
+    cand_leaves: *const u16,
+    ncands: u32,
+    cand_bad: *mut bool,
+    cand_exact: *mut bool,
+    add_ctx: *mut c_void,
+    add_fn: unsafe extern "C" fn(*mut c_void, u32, *const core::ffi::c_char, u32),
+    err: *mut SiftErrBuf,
+) -> SiftStatus;
 fn to_col_metas(raw: &[ListColMetaFfi]) -> Vec<ListColMeta> {
     raw.iter()
         .map(|c| ListColMeta {
@@ -171,18 +187,73 @@ pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
         Ok(())
     }
 }
-pub(crate) fn sift_rs_f2b_lists_infer(
-    host: &mut impl ListInferHost<Error = SiftError>,
+unsafe extern "C" fn add_enum_val_trampoline(ctx: *mut c_void, cand_idx: u32, s: *const core::ffi::c_char, len: u32) {
+    unsafe {
+        let cands = &mut *ctx.cast::<&mut [EnumCandSet]>();
+        if let Some(ec) = cands.get_mut(cand_idx as usize) {
+            let bytes = opt_slice(s.cast::<u8>(), len as usize);
+            ec.add(bytes);
+        }
+    }
+}
+struct PgListInferHost {
+    ctx: *mut c_void,
+    scan_cb: ListScanPartCb,
+}
+impl ListInferHost for PgListInferHost {
+    type Error = SiftError;
+    fn scan_part_enums(
+        &mut self,
+        part_idx: u32,
+        parent_leaf: u16,
+        val_leaf: u16,
+        cands: &mut [EnumCandSet],
+    ) -> Result<(), SiftError> {
+        let leaves: Vec<u16> = cands.iter().map(|c| c.leaf).collect();
+        let mut bad: Vec<bool> = cands.iter().map(|c| c.bad).collect();
+        let mut exact: Vec<bool> = cands.iter().map(|c| c.exact).collect();
+        let mut slice_ref: &mut [EnumCandSet] = cands;
+        crate::guard::call_host(|eb| unsafe {
+            (self.scan_cb)(
+                self.ctx,
+                part_idx,
+                parent_leaf,
+                val_leaf,
+                leaves.as_ptr(),
+                leaves.len() as u32,
+                bad.as_mut_ptr(),
+                exact.as_mut_ptr(),
+                (&mut slice_ref as *mut &mut [EnumCandSet]).cast(),
+                add_enum_val_trampoline,
+                eb,
+            )
+        })?;
+        for (i, ec) in cands.iter_mut().enumerate() {
+            ec.bad |= bad[i];
+            ec.exact &= exact[i];
+        }
+        Ok(())
+    }
+}
+pub(crate) unsafe fn sift_rs_f2b_lists_infer(
     has_parent: bool,
     base_nmeas: u16,
     nparts: u32,
     cols: &[ListColMetaFfi],
-) -> Result<CSiftScopeListMeasures, SiftError> {
-    let cs = to_col_metas(cols);
-    let items = infer_lists_from_parts(host, has_parent, usize::from(base_nmeas), nparts, &cs)?;
-    let mut dst: CSiftScopeListMeasures = sift_pg_base::zero::FromZeros::new_zeroed();
-    write_inferred_lists(&mut dst, &items);
-    Ok(dst)
+
+    scan_ctx: *mut c_void,
+    scan_cb: ListScanPartCb,
+    lists_out: *mut CSiftScopeListMeasures,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let cs = to_col_metas(cols);
+        let mut host = PgListInferHost { ctx: scan_ctx, scan_cb };
+        let items = infer_lists_from_parts(&mut host, has_parent, usize::from(base_nmeas), nparts, &cs)?;
+        let dst = &mut *lists_out;
+        dst.n = 0;
+        write_inferred_lists(dst, &items);
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_rs_f2b_list_plan_decode_enums(
     lm: &CSiftScopeListMeasure,
@@ -207,10 +278,21 @@ pub(crate) unsafe fn sift_rs_f2b_list_plan_decode_enums(
 pub(crate) fn sift_rs_f2b_list_find_slot(
     lists: Option<&CSiftScopeListMeasures>,
     slot: u16,
-) -> Option<(usize, u8, i32)> {
-    let lists = lists?;
+    entry_idx_out: &mut i32,
+    kind_out: &mut u8,
+    enum_idx_out: &mut i32,
+) -> bool {
+    let Some(lists) = lists else {
+        return false;
+    };
     let ms = to_measure_metas(lists);
-    find_list_slot_owner(&ms, slot)
+    let Some((ei, kind, en)) = find_list_slot_owner(&ms, slot) else {
+        return false;
+    };
+    *entry_idx_out = ei as i32;
+    *kind_out = kind;
+    *enum_idx_out = en;
+    true
 }
 pub(crate) fn sift_rs_f2b_list_entry_mask(lm: &CSiftScopeListMeasure) -> SiftMeasMaskC {
     let ne = usize::from(lm.nenums).min(LIST_ENUM_MAX);

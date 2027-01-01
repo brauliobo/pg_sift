@@ -86,7 +86,7 @@ impl GranuleSearch<'_> {
         let owns = &mut |member| {
             let mut owns = false;
             // SAFETY: as above.
-            unsafe { sift_rs_f2a_spm_owns_key(&*pairs, member, self.key, &mut owns) }?;
+            unsafe { sift_rs_f2a_spm_owns_key(pairs, member, self.key, &mut owns) }?;
             Ok(owns)
         };
         let found = scan(&columns, owns)?;
@@ -233,9 +233,9 @@ unsafe fn read_granule_cube(p: &CScopeParts, gidx: u32, month: i32) -> Result<Op
         let sel = select_granule_cube_rows(n, month, excluded, opt_slice(r.time, n), opt_slice(r.time_null, n));
         let mut cube = SiftScopeCubeAccC::default();
         sift_scube_init(&mut cube, sc.shape);
-        let added = sel.into_iter().try_for_each(|row| {
-            sift_rs_f2a_scube_add_row(&mut cube, &*((&raw const r).cast()), row, sc.bin_cut.as_ptr())
-        });
+        let added = sel
+            .into_iter()
+            .try_for_each(|row| sift_rs_f2a_scube_add_row(&mut cube, (&raw const r).cast(), row, sc.bin_cut.as_ptr()));
         if added.is_err() || cube.row_count == 0 {
             sift_scube_free(&mut cube);
         }
@@ -298,7 +298,7 @@ impl<'a> ScopeEntity<'a> {
         }
         let mut owns = false;
         // SAFETY: the pairs are read once and live as long as the scope.
-        self.read(|_| unsafe { sift_rs_f2a_spm_owns_key(&*pairs.cast(), member, key, &mut owns) })?;
+        self.read(|_| unsafe { sift_rs_f2a_spm_owns_key(pairs.cast(), member, key, &mut owns) })?;
         Ok(Some(owns))
     }
     /// The rows the summary counts in a granule, and how many of them no longer count.
@@ -369,7 +369,8 @@ impl<'a> ScopeEntity<'a> {
         let n = members.len();
         let (out, has) = (&mut out[..n], &mut has[..n]);
         has.fill(false);
-        self.call(|p| unsafe { sift_f2s_members_cubes(p, members, span, out, has) })
+        let (out, has) = (out.as_mut_ptr(), has.as_mut_ptr());
+        self.call(|p| unsafe { sift_f2s_members_cubes(p, members, n as u32, span, &mut *out, has) })
     }
     /// The time strides of a granule.
     pub fn strides(self, gidx: u32) -> Result<Vec<CTimeStride>, SiftError> {

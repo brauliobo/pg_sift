@@ -171,7 +171,7 @@ pub(crate) fn align_chunk_out(out: &mut dyn ScopeOut, len: u32) -> Result<(), Si
 /// Appends a packed chunk of `old`, by reference when the output can, and returns where the chunk is.
 pub(crate) unsafe fn copy_reused_chunk(
     out: &mut dyn ScopeOut,
-    old: Option<&mut CScopeChunkReader>,
+    old: &mut CScopeChunkReader,
     old_off: u64,
     old_len: u32,
     align_page: bool,
@@ -180,7 +180,6 @@ pub(crate) unsafe fn copy_reused_chunk(
         return Ok(old_off);
     }
     let start = out.len();
-    let old = old.ok_or_else(|| sift_host::SiftError::invariant("reused chunk without a previous tree"))?;
     let old_has_cow = !old.cow.is_null();
     if old_has_cow && out.mark_reused(old_off, u64::from(old_len), SEC_SCOPE_COW_CHUNK)? {
         return Ok(start);

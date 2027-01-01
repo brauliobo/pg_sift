@@ -32,7 +32,6 @@ use crate::f2::cube::evict::{
 use crate::f2::cube::heap::sift_topk_offer_excl;
 use crate::f2::cube::mpost::sift_rs_f2a_mpost_init;
 use crate::f2::cube::pairmap::spm_key_of_res;
-use crate::f2::cube::palloc_in;
 use crate::f2::cube::part_contrib::sift_rs_f2a_sbld_pcontrib_flush_key;
 use crate::f2::cube::pool::{
     sift_rs_f2a_scpool_append_section, sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scpool_init_entries,
@@ -40,6 +39,7 @@ use crate::f2::cube::pool::{
 };
 use crate::f2::cube::route::sift_rs_f2a_homes_init;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
+use crate::f2::cube::{palloc, palloc_in, repalloc_or_alloc};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -125,8 +125,8 @@ unsafe fn raw_pool_init(
     }
 }
 #[inline]
-unsafe fn raw_pool_at<'a>(v: &SiftBuildViewC, idx: u32) -> &'a mut SiftScopePoolC {
-    unsafe { if idx == 0 { &mut *v.raw0 } else { &mut *v.raw1 } }
+fn raw_pool_at(v: &SiftBuildViewC, idx: u32) -> *mut SiftScopePoolC {
+    if idx == 0 { v.raw0 } else { v.raw1 }
 }
 pub unsafe fn sift_rs_f2a_sbld_state_begin(b: &mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -152,18 +152,18 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(b: &mut RustScopeBuild) -> Result<(),
         }
         let pool_limit = sbld_pool_limit(&v, &sp);
         sift_rs_f2a_scpool_init_blk(
-            &mut *v.l0pool,
+            v.l0pool,
             sift_pg_base::pg::context(v.run_cx),
             pool_limit,
             SIFT_SCOPE_SPILL_BLK,
             1,
         )?;
-        sift_rs_f2a_scpool_init_entries(&mut *v.entries_pool, sift_pg_base::pg::context(v.run_cx))?;
+        sift_rs_f2a_scpool_init_entries(v.entries_pool, sift_pg_base::pg::context(v.run_cx))?;
         if sift_f2a_temp_file_limit() == 0 {
             (&mut *v.entries_pool).limit = (*v.budget as u64).max((&*v.entries_pool).limit);
         }
         sift_rs_f2a_scpool_init_blk(
-            &mut *v.l1pool,
+            v.l1pool,
             sift_pg_base::pg::context(v.run_cx),
             pool_limit,
             SIFT_SCOPE_SPILL_BLK,
@@ -171,13 +171,13 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(b: &mut RustScopeBuild) -> Result<(),
         )?;
         {
             let pb = *v.pool_budget_ptr;
-            sift_scpool_attach_budget(&mut *v.l0pool, pb);
-            sift_scpool_attach_budget(&mut *v.entries_pool, pb);
-            sift_scpool_attach_budget(&mut *v.l1pool, pb);
+            sift_scpool_attach_budget(v.l0pool, pb);
+            sift_scpool_attach_budget(v.entries_pool, pb);
+            sift_scpool_attach_budget(v.l1pool, pb);
         }
         if (sp.flags & SIFT_SMETA_CLUSTERED) != 0 {
             sift_rs_f2a_homes_init(
-                &mut *v.homes,
+                v.homes,
                 sift_pg_base::pg::context(v.run_cx),
                 (*v.pool_budget_ptr).cast::<c_void>(),
             )?;
@@ -186,27 +186,28 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(b: &mut RustScopeBuild) -> Result<(),
             sift_rs_f2a_mpost_init(v.mpost, sift_pg_base::pg::context(v.run_cx), *v.pool_budget_ptr)?;
         }
         if (sp.flags & SIFT_SMETA_ENTITY_MONTH) != 0 {
-            let bin_cut = if sp.bin_cut_ptr.is_null() {
-                None
-            } else {
-                Some(sift_pg_base::guard::opt_slice(sp.bin_cut_ptr, crate::f2::cube::abi::SIFT_SCOPE_MEAS_CAP as usize))
-            };
-            let mut em =
-                sift_rs_f2a_em_begin(sift_pg_base::pg::context(v.run_cx), sp.shape, bin_cut, (*v.room) / 8, sp.nrows)?;
-            let em_ref = em.as_mut();
-            *v.em_ptr = em.as_ptr();
+            let mut em = ptr::null_mut();
+            sift_rs_f2a_em_begin(
+                sift_pg_base::pg::context(v.run_cx),
+                sp.shape,
+                sp.bin_cut_ptr,
+                (*v.room) / 8,
+                sp.nrows,
+                &mut em,
+            )?;
+            *v.em_ptr = em;
             if !sp.map_meas.is_null() && core::ptr::read_unaligned(sp.map_meas.cast::<u16>()) > 0 {
-                em_ref.map_sparse = true;
+                (&mut *em).map_sparse = true;
                 if sp.nrows > 0 {
-                    let min_rows = em_min_rows(true, em_ref.shape.ndims);
-                    em_ref.max_entries = (sp.nrows / min_rows).min(u64::from(u32::MAX)) as u32;
+                    let min_rows = em_min_rows(true, (&*em).shape.ndims);
+                    (&mut *em).max_entries = (sp.nrows / min_rows).min(u64::from(u32::MAX)) as u32;
                 }
             }
             if !sp.em_dropped.is_null() {
-                sift_em_share(em_ref, sp.em_dropped, sp.em_hll);
+                sift_em_share(&mut *em, sp.em_dropped, sp.em_hll);
             }
             if sp.key_shard_n > 1 {
-                sift_em_set_shard(em_ref, sp.key_shard_id, sp.key_shard_n);
+                sift_em_set_shard(em, sp.key_shard_id, sp.key_shard_n);
             }
         }
         raw_pool_init(&v, &sp, &mut b.raw[0])?;
@@ -215,7 +216,7 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(b: &mut RustScopeBuild) -> Result<(),
     }
 }
 pub unsafe fn sift_rs_f2a_scope_build_em_live(b: &RustScopeBuild) -> bool {
-    unsafe { sift_em_live(b.em.as_ref()) }
+    unsafe { sift_em_live(b.em) }
 }
 unsafe fn sift_rs_f2a_sbld_run_begin(b: &mut RustScopeBuild) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -247,7 +248,7 @@ impl RustScopeBuild {
             self.keys = try_regrow_in(
                 sift_pg_base::pg::context(ptr::null_mut()),
                 keys,
-                size_of::<core::ptr::NonNull<KeyAccC>>() * count,
+                size_of::<*mut KeyAccC>() * count,
                 false,
             )?
             .as_ptr()
@@ -291,34 +292,30 @@ impl RustScopeBuild {
             }
             let v = bld_view(self);
             let sp = bld_spec(&v);
-            let mut k = new_key(&v, &sp, ord)?;
+            let k = new_key(&v, &sp, ord)?;
             self.nactive = idx + 1;
             self.keys.add(idx as usize).write(k);
-            k.as_mut().idx = idx;
+            (*k).idx = idx;
             if self.nruns > 0 && !sbld_l1_meas_only(&sp) && !sbld_track_pcontrib(&v, &sp) {
-                k.as_mut().l2_from_l1 = true;
+                (*k).l2_from_l1 = true;
             }
             Ok(KeyId(idx))
         }
     }
-    pub(crate) unsafe fn key_ptr(&self, id: KeyId) -> core::ptr::NonNull<KeyAccC> {
+    pub(crate) unsafe fn key_mut(&mut self, id: KeyId) -> &mut KeyAccC {
         unsafe {
             let keys = sift_pg_base::guard::opt_slice(self.keys, self.nactive as usize);
-            keys[id.0 as usize]
+            &mut *keys[id.0 as usize]
         }
     }
 }
-unsafe fn new_key(
-    v: &SiftBuildViewC,
-    sp: &SiftBuildSpecSnapC,
-    ord: u32,
-) -> Result<core::ptr::NonNull<KeyAccC>, sift_host::SiftError> {
+unsafe fn new_key(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC, ord: u32) -> Result<*mut KeyAccC, sift_host::SiftError> {
     unsafe {
         let nrings = (*v.nrings) as usize;
         let (ring_order, mut sk) = (*v.ring_order_ptr, 0i64);
         spm_key_of_res(&*v.pm, ord, &mut sk)?;
-        let k = &mut *sift_pg_base::pg::alloc_typed::<KeyAccC>(1, true)?;
-        let ring = sift_pg_base::pg::alloc_typed::<SiftTopKHeapC>(nrings, true)?;
+        let k = palloc(size_of::<KeyAccC>(), true).cast::<KeyAccC>();
+        let ring = palloc(size_of::<SiftTopKHeapC>() * nrings, true).cast::<SiftTopKHeapC>();
         let ring_s = sift_pg_base::guard::opt_slice_mut(ring, nrings);
         let depth_s = sift_pg_base::guard::opt_slice(v.depth, nrings);
         for q in 0..nrings {
@@ -333,23 +330,24 @@ unsafe fn new_key(
                 order: ring_order.cast::<SiftTopKOrderC>(),
             };
         }
-        k.ring = ring;
-        k.ord = ord;
-        k.scope_key = sk;
-        k.spill_file = -1;
-        scube_init_group_inner(&mut k.l1_all, sbld_l1_shape(sp))?;
-        scube_init_group_inner(&mut k.l2_all, sp.shape)?;
-        sift_smonth_init(&mut k.l1_months);
-        sift_smonth_init(&mut k.l2_months);
-        sift_sday_init(&mut k.l1_days);
-        sift_sday_init(&mut k.l2_days);
-        Ok(core::ptr::NonNull::from(k))
+        let k_ref = &mut *k;
+        k_ref.ring = ring;
+        k_ref.ord = ord;
+        k_ref.scope_key = sk;
+        k_ref.spill_file = -1;
+        scube_init_group_inner(&mut k_ref.l1_all, sbld_l1_shape(sp))?;
+        scube_init_group_inner(&mut k_ref.l2_all, sp.shape)?;
+        sift_smonth_init(&mut k_ref.l1_months);
+        sift_smonth_init(&mut k_ref.l2_months);
+        sift_sday_init(&mut k_ref.l1_days);
+        sift_sday_init(&mut k_ref.l2_days);
+        Ok(k)
     }
 }
 pub unsafe fn sift_rs_f2a_scope_ring_depth(spec: &crate::cube::abi::SiftScopeBuildSpecC, nkeys: u32, ring: u32) -> u32 {
     let mut sp: SiftBuildSpecSnapC = FromZeros::new_zeroed();
     let sp = unsafe {
-        sift_f2a_bld_spec_snap(spec, &mut sp);
+        sift_f2a_bld_spec_snap(spec, &raw mut sp);
         sp
     };
     if sp.topk != 0 {

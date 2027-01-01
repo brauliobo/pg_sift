@@ -69,7 +69,7 @@ unsafe fn read_slice_cube_opt(
 ) -> Result<Option<CubeGuard>, sift_host::SiftError> {
     unsafe {
         crate::f2::cube::read_init_opt(|out, ok| {
-            sift_f2a_scope_slice_cube_needs(m, slice_id, q.distinct, q.dim_bins, out, &mut *ok)
+            sift_f2a_scope_slice_cube_needs(m, slice_id, q.distinct, q.dim_bins, out, ok)
         })
         .map(|cube| cube.map(CubeGuard))
     }
@@ -185,9 +185,9 @@ unsafe fn rows_cube(
     }
 }
 pub unsafe fn sift_rs_f2a_scope_cube_take_out(
-    acc: &mut SiftScopeCubeAccC,
-    sub: &SiftScopeCubeAccC,
-    q: &SiftScopeQueryNeedsC,
+    acc: *mut SiftScopeCubeAccC,
+    sub: *const SiftScopeCubeAccC,
+    q: *const SiftScopeQueryNeedsC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -258,7 +258,7 @@ unsafe fn replace_granule(
         let gross = granule_gross(m, r, gref, q, e, shape)?;
         let live = rows_cube(m, r, gref, q, e, RowMode::Live, shape)?;
         let mut work = CubeGuard::default();
-        work.0 = sift_scube_copy(acc)?;
+        sift_scube_copy(&mut work.0, acc)?;
         let mut ok = false;
         sift_rs_f2a_scope_cube_take_out(&mut work.0, &gross.0, q, &mut ok)?;
         if ok {

@@ -5,12 +5,12 @@ use crate::scope::store::entity::store_span;
 pub(crate) type MemberCubes = Vec<Option<SiftScopeCubeAccC>>;
 pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
     m: &SiftScopeMetaC,
-    r: &SiftScopeL2RootC,
-    q: &SiftScopeQueryNeedsC,
+    r: *const SiftScopeL2RootC,
+    q: *const SiftScopeQueryNeedsC,
     e: ScopeEntity<'_>,
-    out: &mut SiftScopeCubeAccC,
+    out: *mut SiftScopeCubeAccC,
     st_in: *mut SiftScopeDeltaStatsC,
-    has_out: &mut bool,
+    has_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut local = SiftScopeDeltaStatsC::default();
@@ -31,7 +31,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
             return Ok(());
         };
         if have {
-            let st = scube_merge_inner(&mut *out, &added);
+            let st = scube_merge_inner(out, &raw const added);
             sift_scube_free(&raw mut added);
             if !st.is_ok() {
                 sift_scube_free(out);
@@ -46,7 +46,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
 }
 pub unsafe fn sift_rs_f2a_scope_months_live(
     m: &SiftScopeMetaC,
-    r: &SiftScopeL2RootC,
+    r: *const SiftScopeL2RootC,
     e: ScopeEntity<'_>,
     months: &mut *mut i32,
     n_out: &mut u32,
@@ -66,7 +66,7 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
         let mut bk = vec![SiftScopeMonthBucketC::default(); (nm as usize).max(1)];
         if nm > 0 {
             let mut got = 0u32;
-            let st = sift_rs_f2a_scope_monthmap_buckets(m, &*r, &mut bk, nm, &mut got);
+            let st = sift_rs_f2a_scope_monthmap_buckets(m, &*r, bk.as_mut_ptr(), nm, &mut got);
             if !st.is_ok() {
                 pfree(excl_m);
                 return st;

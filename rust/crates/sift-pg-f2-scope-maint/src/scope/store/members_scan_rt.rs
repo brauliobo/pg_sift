@@ -137,10 +137,11 @@ pub(crate) unsafe fn member_mask_probe_rust(
 }
 unsafe fn members_cubes_scan_inner(
     p: &CScopeParts,
-    members_s: &[i64],
+    members: *const i64,
+    n: u32,
     span: CSiftScopeSpan,
     ws: *const bool,
-    out: &mut [SiftScopeCubeAccC],
+    out: *mut SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (sc, store) = (p.cfg(), p.f2_store());
@@ -150,9 +151,9 @@ unsafe fn members_cubes_scan_inner(
             sift_rs_f2b_mem_hold(&mut *mem.cast())?;
         }
         let mut vals = [CColVal { v: 0, len: 0, ..FromZeros::new_zeroed() }; SIFT_SCOPE_MEMBERS_BATCH];
-        let n = members_s.len() as u32;
-        for i in 0..members_s.len() {
-            sift_scube_init(&mut out[i], sc.shape);
+        let members_s = sift_pg_base::guard::opt_slice(members, (n as usize).min(SIFT_SCOPE_MEMBERS_BATCH));
+        for i in 0..(n as usize).min(SIFT_SCOPE_MEMBERS_BATCH) {
+            sift_scube_init(out.add(i), sc.shape);
             if !mem.is_null() {
                 let (mut slen, mut s) = (0u32, ptr::null());
                 sift_rs_f2b_mem_bytes(&mut *mem.cast(), members_s[i], &mut slen, &mut s)?;
@@ -303,7 +304,7 @@ unsafe fn members_cubes_scan_inner(
                                     decode_sel(p, s, g, None, SIFT_F2S_NEED_MEMBER, 0, &mut r);
                                     let rows = r.n as usize;
                                     let (sm, rw, ow) = match_granule_member_batch(
-                                        members_s,
+                                        opt_slice(members, n as usize),
                                         opt_slice(r.member, rows),
                                         opt_slice(r.member_null, rows),
                                         opt_some_slice(sift_pg_base::guard::some_slice(r.excluded, rows)),
@@ -329,10 +330,10 @@ unsafe fn members_cubes_scan_inner(
                                     for (ri, &owner) in ow.iter().enumerate() {
                                         if span.all || span_has(&span, *r.time.add(ri), *r.time_null.add(ri) != 0) {
                                             sift_scube_add_row(
-                                                &mut out[usize::from(owner)],
-                                                &*ptr::from_ref(&r).cast(),
+                                                out.add(usize::from(owner)),
+                                                ptr::from_ref(&r).cast(),
                                                 ri as u32,
-                                                &sc.bin_cut,
+                                                sc.bin_cut.as_ptr(),
                                             );
                                         }
                                     }
@@ -357,36 +358,60 @@ unsafe fn members_cubes_scan_inner(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2s_members_cubes(
-    p: &CScopeParts,
+unsafe fn members_cubes_inner(
+    arg: &crate::scope::store::structs::CScopeParts,
     members: &[i64],
+    n: u32,
     span: CSiftScopeSpan,
-    out: &mut [SiftScopeCubeAccC],
-    has: &mut [bool],
-) {
+    out: *mut SiftScopeCubeAccC,
+    has: *mut bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::pg_result(p.rel, || {
-            for ((batch, cubes), flags) in members
-                .chunks(SIFT_SCOPE_MEMBERS_BATCH)
-                .zip(out.chunks_mut(SIFT_SCOPE_MEMBERS_BATCH))
-                .zip(has.chunks_mut(SIFT_SCOPE_MEMBERS_BATCH))
-            {
-                let mut handled = false;
-                let mut ws = Vec::new();
-                let has_ws =
-                    super::maps_rt::members_cubes_try_em_or_route(p, batch, span, cubes, flags, &mut handled, &mut ws)?;
-                if !handled {
-                    let ws_ptr = if has_ws { ws.as_ptr() } else { ptr::null() };
-                    members_cubes_scan_inner(p, batch, span, ws_ptr, cubes)?;
-                    for (dst, flag) in cubes.iter_mut().zip(flags) {
-                        *flag = dst.row_count > 0;
-                        if !*flag {
-                            sift_scube_free(dst);
-                        }
+        let (p_ptr, total) = (arg, n as usize);
+        for first in (0..total).step_by(SIFT_SCOPE_MEMBERS_BATCH) {
+            let chunk = (total - first).min(SIFT_SCOPE_MEMBERS_BATCH);
+            let mut handled = false;
+            let mut ws_buf: Vec<bool> = Vec::new();
+            let has_ws = super::maps_rt::members_cubes_try_em_or_route(
+                arg,
+                members.as_ptr().add(first),
+                chunk as u32,
+                span,
+                &mut *out.add(first),
+                has.add(first),
+                &mut handled,
+                &mut ws_buf,
+            )?;
+            if !handled {
+                let ws_ptr = if has_ws { ws_buf.as_ptr() } else { ptr::null() };
+                members_cubes_scan_inner(
+                    p_ptr,
+                    members.as_ptr().add(first),
+                    chunk as u32,
+                    span,
+                    ws_ptr,
+                    out.add(first),
+                )?;
+                for i in 0..chunk {
+                    let dst = out.add(first + i);
+                    let got = (*dst).row_count > 0;
+                    *has.add(first + i) = got;
+                    if !got {
+                        sift_scube_free(dst);
                     }
                 }
             }
-            Ok(())
-        })
+        }
+        Ok(())
     }
+}
+pub(crate) unsafe fn sift_f2s_members_cubes(
+    p: &crate::scope::store::structs::CScopeParts,
+    members: &[i64],
+    n: u32,
+    span: CSiftScopeSpan,
+    out: &mut SiftScopeCubeAccC,
+    has: *mut bool,
+) {
+    unsafe { crate::pg_result(p.rel, || members_cubes_inner(p, members, n, span, out, has)) }
 }

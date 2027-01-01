@@ -38,7 +38,7 @@ use crate::f2::cube::pairmap::{sift_rs_f2a_spm_range_hits, spm_key_ordinal_res, 
 use crate::f2::cube::part_contrib::{sift_rs_f2a_sbld_part_switch, sift_scope_part_id_in};
 use crate::f2::cube::route::{sift_rs_f2a_homes_fit, sift_rs_f2a_homes_keep_part, sift_rs_f2a_homes_runs};
 use crate::f2::cube::sdict::{sift_rs_f2a_scope_dict_get, sift_sdict_init, sift_sdict_intern};
-use crate::f2::cube::{palloc_in, pfree};
+use crate::f2::cube::{palloc_in, pfree, repalloc_or_alloc};
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -82,7 +82,7 @@ fn sbld_mpost_want(v: &SiftBuildViewC, gidx: u32) -> bool {
 #[inline]
 fn em_want(v: &SiftBuildViewC, gidx: u32) -> bool {
     unsafe {
-        if !sift_em_live((*v.em_ptr).as_ref()) {
+        if !sift_em_live(*v.em_ptr) {
             return false;
         }
         let m = *v.mask_ptr;
@@ -90,14 +90,14 @@ fn em_want(v: &SiftBuildViewC, gidx: u32) -> bool {
     }
 }
 pub unsafe fn sift_rs_f2a_scope_build_begin(
-    spec: &crate::cube::abi::SiftScopeBuildSpecC,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
     pm: *mut SiftScopePairMapC,
     out: *mut *mut crate::cube::abi::RustScopeBuild,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut sp: SiftBuildSpecSnapC = FromZeros::new_zeroed();
         let sp = {
-            sift_f2a_bld_spec_snap(spec, &mut sp);
+            sift_f2a_bld_spec_snap(spec, &raw mut sp);
             sp
         };
         if u32::from(sp.ntopk_rings) > SIFT_SCOPE_TOPK_RINGS_CAP as u32 || (sp.ntopk_rings > 1 && sp.time_leaf < 0) {
@@ -177,7 +177,7 @@ pub unsafe fn sift_rs_f2a_scope_build_add_part_owned(
     part_gen: u64,
     ngranules: u32,
     part_id: u64,
-    base_out: &mut u32,
+    base_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let v = bld_view(b);
@@ -259,7 +259,7 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_strs(
             } else {
                 CStr::from_ptr(s).to_bytes().len() as u32
             };
-            let _ = sift_sdict_intern(&mut *v.dict, s, len);
+            let _ = sift_sdict_intern(v.dict, s, len);
         }
     }
     Ok(())
@@ -282,7 +282,7 @@ pub unsafe fn sift_rs_f2a_scope_build_seed_dict(
         }
         let mut code = 0u32;
         while let Some(text) = sift_rs_f2a_scope_dict_get(&flat, code)? {
-            if sift_sdict_intern(&mut *v.dict, text.as_ptr().cast(), text.len() as u32) != code {
+            if sift_sdict_intern(v.dict, text.as_ptr().cast(), text.len() as u32) != code {
                 return Err(crate::err_of(SiftStatus::ErrInvariant, "scope summary: a damaged dictionary"));
             }
             code += 1;
@@ -322,30 +322,32 @@ fn key_takes(v: &SiftBuildViewC, sp: &SiftBuildSpecSnapC, ord: u32, gidx: u32) -
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_member_note(
-    k: &mut KeyAccC,
+    k: *mut KeyAccC,
     member: i64,
     coded: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if k.nrefs == 0 && k.mcount == 0 {
-            k.mlo = member;
-            k.mhi = member;
+        let kr = &mut *k;
+        if kr.nrefs == 0 && kr.mcount == 0 {
+            kr.mlo = member;
+            kr.mhi = member;
         }
-        k.mlo = k.mlo.min(member);
-        k.mhi = k.mhi.max(member);
-        if k.mcount == 0 || member != k.last_member {
-            k.mcount += 1;
+        kr.mlo = kr.mlo.min(member);
+        kr.mhi = kr.mhi.max(member);
+        if kr.mcount == 0 || member != kr.last_member {
+            kr.mcount += 1;
         }
-        k.last_member = member;
+        kr.last_member = member;
         if coded {
-            if k.nmembers > 0
-                && sift_pg_base::guard::opt_slice(k.members, (k.nmembers) as usize)[(k.nmembers - 1) as usize] == member
+            if kr.nmembers > 0
+                && sift_pg_base::guard::opt_slice(kr.members, (kr.nmembers) as usize)[(kr.nmembers - 1) as usize]
+                    == member
             {
                 return Ok(());
             }
-            if k.nmembers == k.capmembers {
-                if k.capmembers >= L1_MEMBERS_CAP {
-                    let ms = sift_pg_base::guard::opt_slice_mut(k.members, k.nmembers as usize);
+            if kr.nmembers == kr.capmembers {
+                if kr.capmembers >= L1_MEMBERS_CAP {
+                    let ms = sift_pg_base::guard::opt_slice_mut(kr.members, kr.nmembers as usize);
                     ms.sort_unstable();
                     let mut w = 1usize;
                     for r in 1..ms.len() {
@@ -354,24 +356,23 @@ pub unsafe fn sift_rs_f2a_sbld_member_note(
                             w += 1;
                         }
                     }
-                    k.nmembers = w as u32;
-                    if k.nmembers > (L1_MEMBERS_CAP * 3) / 4 {
-                        pfree(k.members);
-                        k.members = ptr::null_mut();
-                        k.nmembers = 0;
-                        k.capmembers = 0;
-                        k.members_unknown = true;
+                    kr.nmembers = w as u32;
+                    if kr.nmembers > (L1_MEMBERS_CAP * 3) / 4 {
+                        pfree(kr.members);
+                        kr.members = ptr::null_mut();
+                        kr.nmembers = 0;
+                        kr.capmembers = 0;
+                        kr.members_unknown = true;
                         return Ok(());
                     }
                 } else {
-                    k.capmembers = if k.capmembers == 0 { 64 } else { (k.capmembers * 2).min(L1_MEMBERS_CAP) };
-                    let bytes = (k.capmembers as usize) * size_of::<i64>();
-                    k.members =
-                        crate::cube::common::regrow_in(core::ptr::null_mut(), k.members.cast(), bytes).cast::<i64>();
+                    kr.capmembers = if kr.capmembers == 0 { 64 } else { (kr.capmembers * 2).min(L1_MEMBERS_CAP) };
+                    let bytes = (kr.capmembers as usize) * size_of::<i64>();
+                    kr.members = repalloc_or_alloc(kr.members.cast(), bytes).cast::<i64>();
                 }
             }
-            k.members.add(k.nmembers as usize).write(member);
-            k.nmembers += 1;
+            kr.members.add(kr.nmembers as usize).write(member);
+            kr.nmembers += 1;
         }
         Ok(())
     }
@@ -395,8 +396,8 @@ pub(super) unsafe fn sbld_prepare_key(
     unsafe {
         sift_rs_f2a_sbld_cut_if_full(b)?;
         let id = b.key_id(ord)?;
-        let mut key = b.key_ptr(id);
-        sift_rs_f2a_sbld_part_switch(b, key.as_mut())?;
+        let k = ptr::from_mut(b.key_mut(id));
+        sift_rs_f2a_sbld_part_switch(b, k)?;
         Ok(id)
     }
 }

@@ -24,6 +24,10 @@ pub(crate) fn dim_limit_of(d: &SiftScopeDimC) -> u32 {
     if d.nk == 1 { SIFT_SCOPE_DIM_GROUPS } else { SIFT_SCOPE_ROLLUP_TUPLES }
 }
 #[inline]
+unsafe fn record_key<'a>(rec: *const c_char, nk: u32) -> &'a [i64] {
+    unsafe { opt_slice(rec_key(rec), nk as usize) }
+}
+#[inline]
 fn key_hash(key: &[i64]) -> u32 {
     let mut h: u64 = 0x9E37_79B9_7F4A_7C15;
     for &value in key {
@@ -44,8 +48,7 @@ pub(crate) fn sift_sdim_search(sr: &SiftScopeShapeC, dr: &SiftScopeDimC, key: &[
             })
         } else {
             sift_host::sort::binary_search_usize(0, dr.ngroups as usize, |mid| {
-                sift_pg_base::guard::opt_slice(crate::f2::cube::extrema::rec_key(dr.groups.add(mid * gs)), nk as usize)
-                    .cmp(key)
+                record_key(dr.groups.add(mid * gs), nk).cmp(key)
             })
         };
         res.map(|i| i as u32).map_err(|i| i as u32)
@@ -55,9 +58,7 @@ fn ht_put(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, idx: u32) {
     unsafe {
         let mask = d.ht_cap.get() - 1;
         let rec = dim_rec(s, d, idx);
-        let mut at =
-            key_hash(sift_pg_base::guard::opt_slice(crate::f2::cube::extrema::rec_key(rec), u32::from(d.nk) as usize))
-                & mask;
+        let mut at = key_hash(record_key(rec, u32::from(d.nk))) & mask;
         let slots = opt_slice_mut(d.ht.get(), d.ht_cap.get() as usize);
         while slots[at as usize] != 0 {
             at = (at + 1) & mask;
@@ -90,7 +91,7 @@ fn ht_find(s: &SiftScopeShapeC, d: &SiftScopeDimC, key: &[i64]) -> Option<u32> {
                 return None;
             }
             let rec = dim_rec(s, d, u32::from(slot - 1));
-            if sift_pg_base::guard::opt_slice(crate::f2::cube::extrema::rec_key(rec), nk as usize) == key {
+            if record_key(rec, nk) == key {
                 return Some(u32::from(slot - 1));
             }
             at = (at + 1) & mask;
@@ -122,8 +123,7 @@ pub unsafe fn sift_sdim_sort(sr: &SiftScopeShapeC, dr: &SiftScopeDimC) {
             let mut order: Vec<usize> = (0..ng).collect();
             sift_host::sort::sort_unstable_by(&mut order[..], &mut |&a, &b| {
                 let (ra, rb) = (dr.groups.add(a * gs), dr.groups.add(b * gs));
-                sift_pg_base::guard::opt_slice(crate::f2::cube::extrema::rec_key(ra), nk as usize)
-                    .cmp(sift_pg_base::guard::opt_slice(crate::f2::cube::extrema::rec_key(rb), nk as usize))
+                record_key(ra, nk).cmp(record_key(rb, nk))
             });
             crate::f2::cube::permute_fixed_records(dr.groups.cast::<u8>(), ng, gs, &order);
         }
@@ -210,8 +210,7 @@ unsafe fn cmp_rec_keys(x: *const c_char, y: *const c_char, nk: u32) -> Ordering 
         if nk == 1 {
             ptr::read_unaligned(x.cast::<i64>()).cmp(&ptr::read_unaligned(y.cast::<i64>()))
         } else {
-            sift_pg_base::guard::opt_slice(crate::f2::cube::extrema::rec_key(x), nk as usize)
-                .cmp(sift_pg_base::guard::opt_slice(crate::f2::cube::extrema::rec_key(y), nk as usize))
+            record_key(x, nk).cmp(record_key(y, nk))
         }
     }
 }
@@ -320,10 +319,7 @@ unsafe fn sdim_sub_with(
             let drec = dim_rec(s, ddr, r);
             if j < sdr.ngroups {
                 let srec = dim_rec(s, sdr, j);
-                if sift_pg_base::guard::opt_slice(crate::f2::cube::extrema::rec_key(drec), nk as usize)
-                    .cmp(sift_pg_base::guard::opt_slice(crate::f2::cube::extrema::rec_key(srec), nk as usize))
-                    == Ordering::Equal
-                {
+                if record_key(drec, nk).cmp(record_key(srec, nk)) == Ordering::Equal {
                     on_match(drec, srec, nk)?;
                     j += 1;
                     if *rec_cnt_mut(drec, nk) == 0 {
@@ -350,15 +346,10 @@ pub(crate) unsafe fn sdim_sub_checked(
     s: &SiftScopeShapeC,
     ddr: &mut SiftScopeDimC,
     sdr: &SiftScopeDimC,
-    meas_mask: SiftMeasMaskC,
     ext_loss: &mut SiftMeasMaskC,
     flt_loss: &mut SiftMeasMaskC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sdim_sub_with(s, ddr, sdr, |drec, srec, nk| {
-            scube_group_sub_inner(s, drec, srec, nk, meas_mask, ext_loss, flt_loss)
-        })
-    }
+    unsafe { sdim_sub_with(s, ddr, sdr, |drec, srec, nk| scube_group_sub_inner(s, drec, srec, nk, ext_loss, flt_loss)) }
 }
 pub(crate) mod idix_widen;
 pub(crate) use idix_widen::scube_widen_inner;

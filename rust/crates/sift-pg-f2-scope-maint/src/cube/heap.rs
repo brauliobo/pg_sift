@@ -1,6 +1,6 @@
 use crate::cube::out::ScopeOut;
 use crate::f2::cube::abi::{SiftMaxHeapC, SiftScopeNewestC, SiftTopKHeapC, SiftTopKOrderC};
-use crate::f2::cube::{pfree, regrow_in, try_regrow_in};
+use crate::f2::cube::{pfree, regrow_in, repalloc_or_alloc, try_regrow_in};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};
@@ -86,7 +86,7 @@ pub fn sift_newest_cmp(ar: &SiftScopeNewestC, br: &SiftScopeNewestC) -> i32 {
     newest_cmp(&ar.as_newest(), &br.as_newest())
 }
 pub unsafe fn sift_rs_f2a_topk_order_add(
-    o: &mut SiftTopKOrderC,
+    o: *mut SiftTopKOrderC,
     cx: &HostMemCtx,
     base: u32,
     rank: u32,
@@ -136,8 +136,7 @@ pub unsafe fn sift_topk_offer_excl(hr: &mut SiftTopKHeapC, time: i64, gidx: u32,
             if idx as u32 == hr.cap {
                 hr.cap = (hr.cap * 4).max(4).min(depth);
                 let bytes = (hr.cap as usize) * size_of::<SiftScopeNewestC>();
-                hr.e = crate::cube::common::regrow_in(core::ptr::null_mut(), hr.e.cast::<u8>(), bytes)
-                    .cast::<SiftScopeNewestC>();
+                hr.e = repalloc_or_alloc(hr.e.cast::<u8>(), bytes).cast::<SiftScopeNewestC>();
             }
             let entries = sift_pg_base::guard::opt_slice_mut(hr.e, hr.n as usize);
             topk_insert_sift_up(entries, &mut hr.excl_bits, ord, idx, cand, excl);

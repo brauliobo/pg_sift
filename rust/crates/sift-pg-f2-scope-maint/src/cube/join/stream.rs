@@ -30,7 +30,7 @@ unsafe fn coalesce_run(
         let l1_sh = if l1_meas { meas_only_shape(spec_shape) } else { spec_shape };
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut c_all = SiftScopeCubeAccC::default();
-        scube_init_inner(&mut c_all, l1_sh)?;
+        scube_init_inner(&raw mut c_all, l1_sh)?;
         let mut c_months = SiftScopeMonthTableC::default();
         let mut c_days = SiftScopeDayTableC::default();
         sift_smonth_init(&raw mut c_months);
@@ -137,20 +137,31 @@ unsafe fn coalesce_run(
         }
         if status.is_ok() {
             out.node.member_count = sum_members.min(u64::from(u32::MAX)) as u32;
-            let excl = c_excl.as_ref().filter(|ex| ex.all.row_count > 0).map(|ex| (&ex.all, &ex.months, &ex.days));
+            let excl = if !c_excl.is_null() {
+                {
+                    let ex = &*c_excl;
+                    (
+                        if ex.all.row_count > 0 { ptr::from_ref(&ex.all) } else { ptr::null() },
+                        ptr::from_ref(&ex.months),
+                        ptr::from_ref(&ex.days),
+                    )
+                }
+            } else {
+                (ptr::null(), ptr::null(), ptr::null())
+            };
             status = pg_bytes(1024).and_then(|mut blk| {
                 crate::f2::cube::build_end::coalesce::encode_coalesced_l1(
                     &mut blk,
                     &mut out.node,
-                    &refs,
+                    refs.as_ptr(),
                     nrefs,
                     mode,
                     cmembers,
                     ncmembers,
                     cbloom,
                     cbloom_len,
-                    &c_all,
-                    &c_months,
+                    &raw const c_all,
+                    &raw const c_months,
                     &raw const c_days,
                     excl,
                     None,
@@ -176,9 +187,9 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
     st: *mut SiftEmitStreamState,
     spec: &crate::cube::abi::SiftScopeBuildSpecC,
     key: i64,
-    src_ptr: &[SiftJoinSrcC],
+    src_ptr: *const SiftJoinSrcC,
     nsrc: u32,
-    depth: &[u32],
+    depth: *const u32,
     nrings: u32,
     wide: bool,
     coalesce_nodes: bool,
@@ -194,14 +205,14 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         let mut spec_legacy_f2 = false;
         sift_f2a_spec_join_full_info(
             spec,
-            &mut spec_shape,
+            &raw mut spec_shape,
             &mut spec_flags,
             &mut spec_time_leaf,
             &mut spec_meta_epoch,
             &mut spec_legacy_f2,
         );
         let l1_meas = (spec_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
-        let src = if nsrc == 0 { &[][..] } else { &src_ptr[..nsrc as usize] };
+        let src = if nsrc == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(src_ptr, nsrc as usize) };
         let mut cap = 1usize;
         for s in src {
             if !s.root.is_null() {
@@ -229,7 +240,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     stored
                 };
                 let mut pid = 0u64;
-                sift_rs_f2a_scope_node_part_id(&*s.meta, Some(&stored), &mut pid)?;
+                sift_rs_f2a_scope_node_part_id(&*s.meta, &stored, &mut pid)?;
                 ns.push(NodeSrc { meta: s.meta, nd, origin: si as u32, idx: i, part_id: pid });
             }
         }
@@ -272,7 +283,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         let mut all = SiftScopeCubeAccC::default();
         let all_inited = clean_part_local_meta.is_none();
         if all_inited {
-            scube_init_inner(&mut all, spec_shape)?;
+            scube_init_inner(&raw mut all, spec_shape)?;
         }
         let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
         sift_smonth_init(&raw mut months);
@@ -286,9 +297,9 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         if l1_meas && clean_part_local_meta.is_none() {
             status = sift_rs_f2a_join_merge_l2_sources(
                 spec,
-                &src_ptr[..nsrc as usize],
+                src_ptr,
                 nsrc,
-                &mut all,
+                &raw mut all,
                 &raw mut months,
                 rec.l2_days,
                 &mut rec.excl,
@@ -474,7 +485,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 let top2_min = ext_top2_key_min(all_r.row_count);
                 let (all, months, opt) = (&raw const all, &raw const months, sift_emit_stream_opt(st));
                 status = pg_bytes(1024).and_then(|mut l2| {
-                    sift_rs_f2a_l2_block_ex(&mut l2, &mut rec.root, &*all, &*months, opt.as_mut(), top2_min)?;
+                    sift_rs_f2a_l2_block_ex(&mut l2, &mut rec.root, all, months, opt.as_mut(), top2_min)?;
                     rec.l2block_len = l2.len() as u32;
                     rec.l2block = l2.into_raw().data;
                     rec.root.all_cube_off = 0;
@@ -485,17 +496,17 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 });
             }
             if status.is_ok() {
-                status = join_rings(src, nrings, depth.as_ptr(), wide, rec);
+                status = join_rings(src, nrings, depth, wide, rec);
             }
             if status.is_ok() {
                 status = join_monthmap(src, &ns, mo_r.n, rec);
             }
             if status.is_ok() && !part_local && mo_r.n > 1 {
                 rec.l2_years = palloc(size_of::<SiftScopeYearTableC>(), true).cast::<SiftScopeYearTableC>();
-                status = sift_rs_f2a_syear_from_months(rec.l2_years, spec_shape, &months);
+                status = sift_rs_f2a_syear_from_months(rec.l2_years, spec_shape, &raw const months);
             }
             if status.is_ok() {
-                status = sift_rs_f2a_emit_stream_key_finish(&mut *st, rec);
+                status = sift_rs_f2a_emit_stream_key_finish(st, rec);
             }
         }
         sift_key_rec_free(rec, false);

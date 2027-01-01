@@ -1,5 +1,5 @@
 //! The configuration a stored summary was built with and the layout the planner sees of it.
-use super::super::cfg::api::{sift_f2s_cfg, sift_f2s_cfg_options_rs};
+use super::super::cfg::api::{sift_f2s_cfg, sift_f2s_cfg_options};
 use super::super::cfg::maps::{
     kept, sift_f2s_bind_maps, sift_f2s_key_order_leaf, sift_f2s_map_cuts_match, sift_f2s_map_reads, sift_f2s_maps_of,
     sift_f2s_maps_possible, sift_f2s_measure_leaf, sift_f2s_nscopes, sift_f2s_plain_leaf, sift_f2s_ring_kind,
@@ -41,11 +41,12 @@ use crate::f2::scope::common::{
 use crate::host::{sift_f2_store_attr_leaves, sift_plan_scope_map_get};
 use crate::scope::store::pack_open::CSiftManifestScopeRef;
 use crate::scope::store::pg::fact_table::FactTable;
+use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_COLS_INT, SIFT_COLT_BOOL, SIFT_COLT_DATE};
 use sift_abi::pg::USECS_PER_DAY;
-use sift_abi::{HostRel, PgBitmapset};
 use sift_f2_cube::SiftMeasMask as MeasMask;
 use sift_f2_scope_store::build_scope_alg::base_bins_match;
 use sift_f2_scope_store::cur_twohop_exec::apply_layout_base_bins;
@@ -66,17 +67,16 @@ const _: () = {
     assert!(offset_of!(CScopeLayoutFull, nrollups) == 13116);
     assert!(offset_of!(CScopeLayoutFull, nlist_cubes) == 13136);
 };
-fn open_store(rel: &HostRel) -> &CF2Store {
+unsafe fn open_store(rel: *mut HostRel) -> *mut CF2Store {
     let mut store = ptr::null_mut();
-    unsafe {
-        crate::pg_result(rel.as_ptr(), || sift_pg_f2_store_open(Some(rel), &mut store));
-        &*store.cast()
-    }
+    unsafe { crate::pg_result(rel, || sift_pg_f2_store_open(rel.cast::<sift_abi::HostRel>().as_ref(), &mut store)) };
+    store.cast()
 }
 /// The table of a summary keeps its columns: one of an index is rebuilt with them.
-pub(crate) fn schema_matches_store(store: &CF2Store, meta: &SiftScopeMetaC) -> bool {
+pub(crate) unsafe fn schema_matches_store(store: &CF2Store, meta: &SiftScopeMetaC) -> bool {
     unsafe {
-        !sift_pg_store_is_table(ptr::from_ref(store).cast()) || meta.hdr.schema_hash == u64::from((*store.schema).hash)
+        !sift_pg_store_is_table(core::ptr::from_ref(store).cast())
+            || meta.hdr.schema_hash == u64::from((*(*store).schema).hash)
     }
 }
 /// The bins of the base measures, `None` when the summary does not record them.
@@ -85,11 +85,15 @@ pub(super) fn meta_base_bins(meta: &SiftScopeMetaC) -> Option<&SiftScopeBaseBins
     meta.has_base_bins.then(|| unsafe { &*(&raw const meta.base_bins).cast() })
 }
 /// Shape of the cube of key `key`, `None` when the key has none.
-pub(super) fn key_cube_shape(meta: &SiftScopeMetaC, key: u32, need: SiftScopeNeedMaskC) -> Option<SiftScopeShapeC> {
+pub(super) unsafe fn key_cube_shape(
+    meta: &SiftScopeMetaC,
+    key: u32,
+    need: SiftScopeNeedMaskC,
+) -> Option<SiftScopeShapeC> {
     let mut cube = SiftScopeCubeAccC::default();
     unsafe {
         let root = scope_root_at(meta, key);
-        if !sift_scope_key_cube_mask(meta, &*((&raw const root).cast()), SIFT_SCOPE_NO_MONTH, need, &mut cube) {
+        if !sift_scope_key_cube_mask(meta, (&raw const root).cast(), SIFT_SCOPE_NO_MONTH, need, &mut cube) {
             return None;
         }
         let shape = cube.shape;
@@ -97,7 +101,7 @@ pub(super) fn key_cube_shape(meta: &SiftScopeMetaC, key: u32, need: SiftScopeNee
         Some(shape)
     }
 }
-fn layout_dim_reads_leaf(store: &CF2Store, l: &CScopeLayoutFull, leaf: i32) -> bool {
+unsafe fn layout_dim_reads_leaf(store: &CF2Store, l: &CScopeLayoutFull, leaf: i32) -> bool {
     l.dims.iter().take(l.ndims.max(0) as usize).any(|dim| unsafe {
         let dim_leaf = match dim.path {
             path if path > 0 => path - 1,
@@ -111,18 +115,18 @@ fn layout_dim_reads_leaf(store: &CF2Store, l: &CScopeLayoutFull, leaf: i32) -> b
 }
 /// Whether a change of `leaf` changes the summary; the dimensions are those of `layout`, or the
 /// declared ones without it.
-pub(crate) fn sift_f2s_reads_leaf(
-    store: &CF2Store,
+pub(crate) unsafe fn sift_f2s_reads_leaf(
+    store_ptr: &CF2Store,
     sc: &CScopeCfgFull,
     layout: Option<&CScopeLayoutFull>,
     leaf: i32,
 ) -> bool {
     unsafe {
-        let col = (*store.schema).cols.add(leaf as usize);
+        let col = (*(*store_ptr).schema).cols.add(leaf as usize);
         let internal = u32::from(SIFT_COLD_DERIVED) | u32::from(SIFT_COLD_SCOPE);
         let reads_dim = || match layout {
-            Some(layout) => layout_dim_reads_leaf(store, layout, leaf),
-            None => sift_f2s_dim_reads(store, sc, leaf),
+            Some(layout) => layout_dim_reads_leaf(&*store_ptr, layout, leaf),
+            None => sift_f2s_dim_reads(&*store_ptr, sc, leaf),
         };
         let measured = || {
             sift_f2s_measure_leaf(&*col)
@@ -131,67 +135,71 @@ pub(crate) fn sift_f2s_reads_leaf(
         };
         leaf == sc.member_leaf
             || leaf == sc.time_leaf
-            || sift_f2s_key_order_leaf(store, leaf)
+            || sift_f2s_key_order_leaf(&*store_ptr, leaf)
             || u32::from((*col).flags) & internal != 0
-            || sift_f2s_map_reads(store, sc, leaf)
-            || sift_f2s_list_reads(store, sc, leaf)
+            || sift_f2s_map_reads(&*store_ptr, sc, leaf)
+            || sift_f2s_list_reads(&*store_ptr, sc, leaf)
             || reads_dim()
-            || (kept(store, sc.spec.as_ref(), leaf) && measured())
+            || (kept(&*store_ptr, sc.spec.cast(), leaf) && measured())
     }
 }
 pub unsafe fn sift_f2_scope_reads_any(rel: *mut HostRel, leaves: *const i16, n: i32) -> bool {
-    let rel = unsafe { sift_pg_base::pg::held(rel) };
-    let store = open_store(rel);
-    let (nscopes, mut plan) = (sift_f2s_nscopes(store), ptr::null());
-    if nscopes > 0 {
-        unsafe { crate::pg_result(rel.as_ptr(), || sift_pg_plan_cache_get(Some(rel), &mut plan)) };
-    }
-    let leaves = unsafe { opt_slice(leaves, n.max(0) as usize) };
-    (0..nscopes).any(|ord| {
-        if !sift_f2s_supported(store, ord) {
-            return true;
+    unsafe {
+        let store = open_store(rel);
+        let (nscopes, mut plan) = (sift_f2s_nscopes(&*store), ptr::null());
+        if nscopes > 0 {
+            crate::pg_result(rel, || sift_pg_plan_cache_get(rel.cast::<sift_abi::HostRel>().as_ref(), &mut plan));
         }
-        let mut sc = CScopeCfgFull::default();
-        sift_f2s_cfg(rel, store, ord, &mut sc);
-        let mut layout: CScopeLayoutFull = FromZeros::new_zeroed();
-        let stored = unsafe { !sift_f2_scope_ref(plan, ord).is_null() } && sift_f2_scope_layout(rel, ord, &mut layout);
-        let layout = stored.then_some(&layout);
-        leaves.iter().any(|&leaf| sift_f2s_reads_leaf(store, &sc, layout, leaf.into()))
-    })
+        let leaves = opt_slice(leaves, n.max(0) as usize);
+        (0..nscopes).any(|ord| {
+            if !sift_f2s_supported(&*store, ord) {
+                return true;
+            }
+            let mut sc = CScopeCfgFull::default();
+            sift_f2s_cfg(&*rel, &*store.cast(), ord, (&raw mut sc).cast());
+            let mut layout: CScopeLayoutFull = FromZeros::new_zeroed();
+            let stored = !sift_f2_scope_ref(plan, ord).is_null()
+                && sift_f2_scope_layout(rel.cast::<sift_abi::HostRel>().as_ref(), ord, &mut layout);
+            let layout = stored.then_some(&layout);
+            leaves.iter().any(|&leaf| sift_f2s_reads_leaf(&*store, &sc, layout, leaf.into()))
+        })
+    }
 }
 pub fn sift_f2s_pair_types(member: u32, key: u32) -> bool {
     sift_pg_w4_pair_types(member, key)
 }
 pub unsafe fn sift_f2_scope_keymap(rel: *mut HostRel, ord: i32) -> *mut CSiftKeyMap {
     unsafe {
-        let rel = sift_pg_base::pg::held(rel);
-        let fact = crate::pg_result_val(Some(rel), || FactTable::of(rel));
-        crate::pg_result_val(Some(rel), || {
-            super::super::pairs_rt::key_map(fact.as_ptr(), rel.as_ptr(), &*sift_pg_scope_spec_at(rel, ord), false)
+        let fact = crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || FactTable::of(&*rel));
+        crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
+            super::super::pairs_rt::key_map(fact.as_ptr(), rel, &*sift_pg_scope_spec_at(&*rel, ord), false)
         })
     }
 }
-pub(crate) fn sift_f2s_ready(rel: &HostRel, store: &CF2Store, ord: i32) -> bool {
+pub(crate) unsafe fn sift_f2s_ready(rel: &HostRel, store: &CF2Store, ord: i32) -> bool {
     unsafe {
         sift_f2s_supported(store, ord)
-            && (!sift_pg_store_is_table(ptr::from_ref(store).cast())
+            && (!sift_pg_store_is_table(core::ptr::from_ref(store).cast())
                 || crate::pg_result_val(Some(rel), || sift_pg_w4_scope_ready_check(rel, ord)))
     }
 }
 /// Sets the rings of the summary: the leaf of the time and up to three more.
-pub(crate) fn sift_f2s_cfg_rings_of(cfg: &mut CScopeCfgFull, store: &CF2Store, meta: &SiftScopeMetaC) {
-    cfg.topk = meta.hdr.topk as i32;
-    cfg.nrings = if cfg.time_leaf >= 0 { (meta.ntopk_rings as i32).max(1) } else { 0 };
-    let mut extra = [0i16; 3];
-    if meta.hdr.flags & SIFT_SMETA_MULTI_TOPK != 0 {
-        let raw = meta.hdr.reserved[0].to_ne_bytes();
-        extra = core::array::from_fn(|q| i16::from_ne_bytes([raw[2 + q * 2], raw[3 + q * 2]]));
-    }
-    let cols = unsafe { (*store.schema).cols };
-    for (q, leaf) in extra.into_iter().enumerate().take((cfg.nrings - 1).max(0) as usize) {
-        let is_date = unsafe { (*cols.add(leaf as usize)).r#type == SIFT_COLT_DATE };
-        cfg.ring_leaf[q] = leaf.into();
-        cfg.ring_unit[q] = if is_date { USECS_PER_DAY } else { 1 };
+pub(crate) unsafe fn sift_f2s_cfg_rings_of(cfg: &mut CScopeCfgFull, store: &CF2Store, meta: &SiftScopeMetaC) {
+    unsafe {
+        let (cfg, meta) = (&mut *cfg, &*meta);
+        cfg.topk = meta.hdr.topk as i32;
+        cfg.nrings = if cfg.time_leaf >= 0 { (meta.ntopk_rings as i32).max(1) } else { 0 };
+        let mut extra = [0i16; 3];
+        if meta.hdr.flags & SIFT_SMETA_MULTI_TOPK != 0 {
+            let raw = meta.hdr.reserved[0].to_ne_bytes();
+            extra = core::array::from_fn(|q| i16::from_ne_bytes([raw[2 + q * 2], raw[3 + q * 2]]));
+        }
+        let cols = (*(*store).schema).cols;
+        for (q, leaf) in extra.into_iter().enumerate().take((cfg.nrings - 1).max(0) as usize) {
+            let is_date = (*cols.add(leaf as usize)).r#type == SIFT_COLT_DATE;
+            cfg.ring_leaf[q] = leaf.into();
+            cfg.ring_unit[q] = if is_date { USECS_PER_DAY } else { 1 };
+        }
     }
 }
 pub(crate) fn sift_f2s_base_bins_match(base: &CScopeCfgFull, meta: &SiftScopeMetaC) -> bool {
@@ -203,7 +211,11 @@ pub(crate) fn sift_f2s_base_bins_match(base: &CScopeCfgFull, meta: &SiftScopeMet
     base_bins_match(true, mask, &bins.bin_cut, base_mask, &base.bin_cut, n)
 }
 /// Whether the summary holds the bins and cuts of the measures that `declared` asks for.
-pub(crate) fn cuts_as_declared(declared: &CScopeCfgFull, store: &CF2Store, summary: &SiftScopeMetaC) -> bool {
+///
+/// # Safety
+/// `store` is open and `declared` is a configuration of it.
+pub(crate) unsafe fn cuts_as_declared(declared: &CScopeCfgFull, store: &CF2Store, summary: &SiftScopeMetaC) -> bool {
+    // SAFETY: by contract; the measures are those of the borrowed summary.
     unsafe {
         sift_f2s_base_bins_match(declared, summary)
             && sift_f2s_map_cuts_match(declared, &*(&raw const summary.map_meas).cast::<CScopeMapMeasures>())
@@ -212,7 +224,11 @@ pub(crate) fn cuts_as_declared(declared: &CScopeCfgFull, store: &CF2Store, summa
 }
 /// Completes `cfg`, as declared, with the maps and lists the summary stores; `false` when the summary was built
 /// with another layout. The measures bound decide the dataset filter, so it is compared last.
-pub(crate) fn bind_summary(cfg: &mut CScopeCfgFull, store: &CF2Store, summary: &SiftScopeMetaC) -> bool {
+///
+/// # Safety
+/// As for [`cuts_as_declared`]; `cfg` is not used after `summary` is closed.
+pub(crate) unsafe fn bind_summary(cfg: &mut CScopeCfgFull, store: &CF2Store, summary: &SiftScopeMetaC) -> bool {
+    // SAFETY: by contract.
     unsafe {
         let bound = summary.hdr.schema_hash == u64::from((*store.schema).hash)
             && cuts_as_declared(cfg, store, summary)
@@ -226,10 +242,10 @@ pub(crate) fn bind_summary(cfg: &mut CScopeCfgFull, store: &CF2Store, summary: &
     }
 }
 pub unsafe extern "C" fn sift_f2_nscopes(rel: *mut HostRel) -> i32 {
-    sift_f2s_nscopes(open_store(unsafe { sift_pg_base::pg::held(rel) }))
+    unsafe { sift_f2s_nscopes(&*open_store(rel)) }
 }
 pub unsafe extern "C" fn sift_f2_scoped(rel: *mut HostRel) -> bool {
-    sift_f2s_nscopes(open_store(unsafe { sift_pg_base::pg::held(rel) })) > 0
+    unsafe { sift_f2_nscopes(rel) > 0 }
 }
 fn list_meas_end(lists: &CSiftScopeListMeasures) -> u16 {
     let lists = lists.entry.iter().take(usize::from(lists.n));
@@ -240,39 +256,21 @@ fn list_meas_end(lists: &CSiftScopeListMeasures) -> u16 {
     ends.max().unwrap_or(0)
 }
 /// Measures of the summary: the base ones, then those of the maps and of the lists.
-pub(crate) fn sift_f2s_stored_measures(sc: &CScopeCfgFull, meta: &SiftScopeMetaC) -> u16 {
+pub(crate) unsafe fn sift_f2s_stored_measures(sc: &CScopeCfgFull, meta: &SiftScopeMetaC) -> u16 {
     unsafe {
-        let lists = &*(&raw const meta.list_meas).cast::<CSiftScopeListMeasures>();
-        let maps = &*(&raw const meta.map_meas).cast::<CScopeMapMeasures>();
+        let (sc, m) = (&*sc, meta);
+        let lists = &*(&raw const m.list_meas).cast::<CSiftScopeListMeasures>();
+        let maps = &*(&raw const m.map_meas).cast::<CScopeMapMeasures>();
         if lists.n != 0 {
             return list_meas_end(lists);
         }
         if maps.n != 0 {
             return maps.entry[0].slot + maps.n;
         }
-        let keys = if sc.path_meas.any() { meta.hdr.nkeys } else { 0 };
+        let keys = if sc.path_meas.any() { m.hdr.nkeys } else { 0 };
         (0..keys)
             .find_map(|key| key_cube_shape(meta, key, SiftScopeNeedMaskC::default()))
             .map_or(sc.shape.nmeas, |shape| shape.nmeas)
-    }
-}
-pub(crate) fn sift_f2s_storage_cfg_rs(
-    storage: &CSiftScopeStorage,
-    store: &CF2Store,
-    ord: i32,
-    cfg: &mut CScopeCfgFull,
-) {
-    unsafe {
-        let base: &HostRel = sift_pg_base::pg::held(storage.base.cast());
-        let summaries: &HostRel = sift_pg_base::pg::held(storage.summaries.cast());
-        if summaries.as_ptr() == base.as_ptr() {
-            return sift_f2s_cfg(base, store, ord, cfg);
-        }
-        let mut options: CScopeOptions = FromZeros::new_zeroed();
-        crate::pg_result(summaries.as_ptr(), || sift_pg_w4_scope_am_options(summaries, &mut options));
-        sift_f2s_cfg_options_rs(Some(base), store, ord, &*(&raw const options).cast(), cfg, false);
-        sift_pg_rel_locator_copy(summaries.as_ptr(), &mut cfg.summary);
-        cfg.owner = summaries.as_ptr().cast();
     }
 }
 pub unsafe extern "C" fn sift_f2s_storage_cfg(
@@ -281,10 +279,21 @@ pub unsafe extern "C" fn sift_f2s_storage_cfg(
     ord: i32,
     cfg: *mut CScopeCfgFull,
 ) {
-    unsafe { sift_f2s_storage_cfg_rs(&*storage, &*store, ord, &mut *cfg) };
+    unsafe {
+        let (base, summaries) = ((*storage).base.cast::<HostRel>(), (*storage).summaries.cast());
+        if summaries == base {
+            return sift_f2s_cfg(sift_pg_base::pg::held(base), &*store.cast(), ord, cfg.cast());
+        }
+        let mut options: CScopeOptions = FromZeros::new_zeroed();
+        crate::pg_result(summaries, || sift_pg_w4_scope_am_options(sift_pg_base::pg::held(summaries), &mut options));
+        let options = (&raw const options).cast();
+        sift_f2s_cfg_options(base, store.cast(), ord, options, cfg.cast(), false);
+        sift_pg_rel_locator_copy(summaries, &mut (*cfg).summary);
+        (*cfg).owner = summaries.cast();
+    }
 }
 /// The leaf of column `col` when the column has exactly one.
-fn single_leaf(store: &CF2Store, col: i32) -> Option<usize> {
+unsafe fn single_leaf(store: &CF2Store, col: i32) -> Option<usize> {
     if !(1..=store.natts).contains(&col) || store.att_first.is_null() {
         return None;
     }
@@ -294,35 +303,36 @@ fn single_leaf(store: &CF2Store, col: i32) -> Option<usize> {
     }
 }
 pub unsafe extern "C" fn sift_f2_scope_ring_eligible(rel: *mut HostRel, col: i32) -> bool {
-    let store = open_store(unsafe { sift_pg_base::pg::held(rel) });
-    single_leaf(store, col).is_some_and(|leaf| sift_f2s_ring_kind(unsafe { &*(*store.schema).cols.add(leaf) }) != 0)
+    unsafe {
+        let store = &*open_store(rel);
+        single_leaf(store, col).is_some_and(|leaf| sift_f2s_ring_kind(&*(*store.schema).cols.add(leaf)) != 0)
+    }
 }
 pub unsafe extern "C" fn sift_f2_scope_excl_ok(rel: *mut HostRel, ord: i32, col: i32) -> bool {
-    let rel = unsafe { sift_pg_base::pg::held(rel) };
-    let store = open_store(rel);
-    single_leaf(store, col).is_some_and(|leaf| unsafe {
-        let (col, spec) = ((*store.schema).cols.add(leaf), sift_pg_scope_spec_at(rel, ord));
-        sift_f2s_plain_leaf(&*col)
-            && (*col).store == SIFT_COLS_INT
-            && kept(store, spec.cast::<crate::scope::store::cfg::structs::CScopeKeyDecl>().as_ref(), leaf as i32)
-    })
+    unsafe {
+        let store = &*open_store(rel);
+        single_leaf(store, col).is_some_and(|leaf| {
+            let (col, spec) = ((*store.schema).cols.add(leaf), sift_pg_scope_spec_at(&*rel, ord));
+            sift_f2s_plain_leaf(&*col) && (*col).store == SIFT_COLS_INT && kept(store, spec.cast(), leaf as i32)
+        })
+    }
 }
 /// What a stored summary adds to the declared layout.
-pub(crate) struct StoredLayout {
-    pub(crate) dims: CScopeLayoutFull,
-    pub(crate) has_base_bins: bool,
-    pub(crate) base_bins: SiftScopeBaseBinsC,
-    pub(crate) summary_gen: u64,
-    pub(crate) topk: i32,
-    pub(crate) rings: *mut PgBitmapset,
+struct StoredLayout {
+    dims: CScopeLayoutFull,
+    has_base_bins: bool,
+    base_bins: SiftScopeBaseBinsC,
+    summary_gen: u64,
+    topk: i32,
+    rings: *mut c_void,
 }
 sift_pg_base::from_zeros!(StoredLayout);
 struct LayoutReader<'a> {
     storage: &'a CSiftScopeStorage,
     ord: i32,
-    rel: &'a HostRel,
+    rel: *mut HostRel,
     /// The relation the summary is stored in.
-    owner: &'a HostRel,
+    owner: *mut HostRel,
     store: &'a CF2Store,
     cfg: CScopeCfgFull,
     maps: CScopeMapMeasures,
@@ -330,46 +340,60 @@ struct LayoutReader<'a> {
 }
 impl LayoutReader<'_> {
     fn separate(&self) -> bool {
-        self.owner.as_ptr() != self.rel.as_ptr()
+        self.owner != self.rel
     }
     /// Reads the layout of the summary, from the cheapest place that has it; `false` without one.
-    fn read(&mut self) -> Result<bool, SiftError> {
-        if self.separate() && self.read_synopsis()? {
-            return Ok(true);
+    unsafe fn read(&mut self) -> Result<bool, SiftError> {
+        unsafe {
+            if self.separate() && self.read_synopsis()? {
+                return Ok(true);
+            }
+            let (sref, owner_plan) = self.reference()?;
+            if sref.is_null() {
+                return Ok(false);
+            }
+            if self.read_plan_cache(owner_plan, (*sref).meta_gen)? {
+                return Ok(true);
+            }
+            let owner = self.owner;
+            sift_pg_horizon_vac_begin(owner)?;
+            let read = pg_try_copy(|| {
+                crate::pg_result_val(owner.cast::<sift_abi::HostRel>().as_ref(), || self.read_summary())
+            });
+            sift_pg_horizon_vac_end(owner);
+            read
         }
-        let (sref, owner_plan) = self.reference()?;
-        let Some(sref) = (unsafe { sref.as_ref() }) else {
-            return Ok(false);
-        };
-        if self.read_plan_cache(owner_plan, sref.meta_gen)? {
-            return Ok(true);
-        }
-        let owner = self.owner;
-        unsafe { sift_pg_horizon_vac_begin(owner.as_ptr())? };
-        let read = unsafe { pg_try_copy(|| crate::pg_result_val(Some(owner), || self.read_summary())) };
-        unsafe { sift_pg_horizon_vac_end(owner.as_ptr()) };
-        read
     }
-    fn read_synopsis(&mut self) -> Result<bool, SiftError> {
+    unsafe fn read_synopsis(&mut self) -> Result<bool, SiftError> {
+        let (rel, owner, store) = (self.rel, self.owner.cast(), ptr::from_ref(self.store).cast());
+        let (time_leaf, s) = (self.cfg.time_leaf, &mut self.stored);
+        let (dims, bins) = ((&raw mut s.dims).cast(), (&raw mut s.base_bins).cast());
+        let (has_bins, summary_gen) = (&mut s.has_base_bins, &mut s.summary_gen);
+        let (topk, rings) = (&mut s.topk, &mut s.rings);
         unsafe {
             pg_try_copy(|| {
                 sift_scope_plan_synopsis_fill_layout(
-                    self.rel,
-                    self.owner,
-                    self.store,
-                    self.cfg.time_leaf,
-                    &mut self.stored,
+                    sift_pg_base::pg::held(rel),
+                    owner,
+                    store,
+                    time_leaf,
+                    dims,
+                    has_bins,
+                    bins,
+                    summary_gen,
+                    topk,
+                    rings,
                 )
             })
         }
     }
     /// The reference to the summary and the plan of the relation that stores it.
-    fn reference(&self) -> Result<(*const CSiftManifestScopeRef, *const u8), SiftError> {
+    unsafe fn reference(&self) -> Result<(*const CSiftManifestScopeRef, *const u8), SiftError> {
         let (mut plan, mut owner_plan) = (ptr::null::<u8>(), ptr::null::<u8>());
         unsafe {
-            sift_pg_plan_cache_get(Some(self.rel), &mut plan)?;
+            sift_pg_plan_cache_get(self.rel.cast::<sift_abi::HostRel>().as_ref(), &mut plan)?;
             if self.separate() {
-                sift_pg_plan_cache_get(Some(self.owner), &mut owner_plan)?;
+                sift_pg_plan_cache_get(self.owner.cast::<sift_abi::HostRel>().as_ref(), &mut owner_plan)?;
             } else {
                 owner_plan = plan;
             }
@@ -377,14 +401,14 @@ impl LayoutReader<'_> {
             Ok((sref, owner_plan))
         }
     }
-    fn bind_maps(&mut self) {
+    unsafe fn bind_maps(&mut self) {
         unsafe {
             if sift_f2s_maps_possible(self.store, &self.cfg) {
-                sift_f2s_bind_maps(&mut self.cfg, self.store, &self.maps);
+                sift_f2s_bind_maps(&mut self.cfg, &*ptr::from_ref(self.store).cast(), &self.maps);
             }
         }
     }
-    fn read_plan_cache(&mut self, owner_plan: *const u8, summary_gen: u64) -> Result<bool, SiftError> {
+    unsafe fn read_plan_cache(&mut self, owner_plan: *const u8, summary_gen: u64) -> Result<bool, SiftError> {
         unsafe {
             let (mut schema_hash, s) = (0, &mut self.stored);
             if !sift_plan_scope_map_get(
@@ -408,25 +432,25 @@ impl LayoutReader<'_> {
             if self.separate() {
                 self.stored.summary_gen = summary_gen;
                 self.stored.topk = self.cfg.topk;
-                self.stored.rings = self.stored.dims.ring_cols.cast();
+                self.stored.rings = self.stored.dims.ring_cols;
             }
             Ok(true)
         }
     }
-    fn read_summary(&mut self) -> Result<bool, SiftError> {
+    unsafe fn read_summary(&mut self) -> Result<bool, SiftError> {
         unsafe {
             let (sref, owner_plan) = self.reference()?;
-            let Some(sref) = sref.as_ref() else {
+            if sref.is_null() {
                 return Ok(false);
-            };
+            }
             let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
             let out = (&raw mut meta).cast();
-            sift_f2_scope_open_ref(self.owner, sref, out, SIFT_SMETA_OPEN_LAZY_TOPK);
-            let read = self.read_meta(&meta, sref.meta_gen).and_then(|()| {
+            sift_f2_scope_open_ref(&*self.owner, &*sref, out, SIFT_SMETA_OPEN_LAZY_TOPK);
+            let read = self.read_meta(&meta, (*sref).meta_gen).and_then(|()| {
                 let (s, hash) = (&self.stored, meta.hdr.schema_hash as u32);
                 let maps = (&raw const meta.map_meas).cast();
                 let (plan, bins) = (owner_plan.cast(), &s.base_bins);
-                let summary_gen = sref.meta_gen;
+                let summary_gen = (*sref).meta_gen;
                 let (has_bins, ord) = (s.has_base_bins, self.ord);
                 sift_pg_w4_plan_map_put(plan, ord, summary_gen, hash, maps, &s.dims, has_bins, bins)
             });
@@ -434,7 +458,7 @@ impl LayoutReader<'_> {
             read.map(|()| true)
         }
     }
-    fn read_meta(&mut self, meta: &SiftScopeMetaC, summary_gen: u64) -> Result<(), SiftError> {
+    unsafe fn read_meta(&mut self, meta: &SiftScopeMetaC, summary_gen: u64) -> Result<(), SiftError> {
         unsafe {
             if !schema_matches_store(self.store, meta) {
                 return Ok(());
@@ -460,16 +484,16 @@ impl LayoutReader<'_> {
             Ok(())
         }
     }
-    fn add_rings(&mut self) -> Result<(), SiftError> {
+    unsafe fn add_rings(&mut self) -> Result<(), SiftError> {
         let leaves = core::iter::once(self.cfg.time_leaf).chain(self.cfg.ring_leaf);
         let rings = &mut self.stored.rings;
         for leaf in leaves.take(self.cfg.nrings.max(0) as usize) {
             unsafe {
                 let attno = (*(*self.store.schema).cols.add(leaf as usize)).attno;
-                sift_pg_bms_add_member((*rings).cast(), attno.into(), ptr::from_mut(rings).cast())?;
+                sift_pg_bms_add_member(*rings, attno.into(), rings)?;
             }
         }
-        self.stored.dims.ring_cols = (*rings).cast();
+        self.stored.dims.ring_cols = *rings;
         Ok(())
     }
     fn apply_base_bins(&mut self, nmeas: usize) {
@@ -480,12 +504,12 @@ impl LayoutReader<'_> {
         apply_layout_base_bins(nmeas, s.has_base_bins, bins, from, &mut mask, to);
         shape.bin_meas.w = mask.w;
     }
-    fn write(&self, out: &mut CScopeLayoutFull) {
+    unsafe fn write(&self, out: &mut CScopeLayoutFull) {
         let (sc, s) = (&self.cfg, &self.stored);
         let attno = |leaf: i32| unsafe { i32::from((*(*self.store.schema).cols.add(leaf as usize)).attno) };
         *out = CScopeLayoutFull {
             summary_gen: s.summary_gen,
-            ring_cols: s.rings.cast(),
+            ring_cols: s.rings,
             topk: s.topk,
             member_col: attno(sc.member_leaf),
             time_col: if sc.time_leaf >= 0 { attno(sc.time_leaf) } else { 0 },
@@ -533,46 +557,44 @@ impl LayoutReader<'_> {
         }
     }
 }
-pub(crate) fn sift_f2_scope_layout_storage_rs(
-    storage: &CSiftScopeStorage,
-    ord: i32,
-    out: &mut CScopeLayoutFull,
-) -> bool {
-    let rel: &HostRel = unsafe { sift_pg_base::pg::held(storage.base.cast()) };
-    let owner: &HostRel = unsafe { sift_pg_base::pg::held(storage.summaries.cast()) };
-    let store = open_store(rel);
-    if owner.as_ptr() == rel.as_ptr() && !sift_f2s_supported(store, ord) {
-        return false;
-    }
-    let mut reader = LayoutReader {
-        storage,
-        ord,
-        rel,
-        owner,
-        store,
-        cfg: CScopeCfgFull::default(),
-        maps: FromZeros::new_zeroed(),
-        stored: FromZeros::new_zeroed(),
-    };
-    sift_f2s_storage_cfg_rs(storage, store, ord, &mut reader.cfg);
-    let declared = reader.cfg.shape.nmeas.into();
-    let stored = unsafe { crate::pg_result_val(Some(rel), || reader.read()) };
-    if stored {
-        reader.apply_base_bins(declared);
-    } else if owner.as_ptr() != rel.as_ptr() {
-        return false;
-    }
-    reader.write(out);
-    true
-}
 pub unsafe fn sift_f2_scope_layout_storage(
     storage: *const CSiftScopeStorage,
     ord: i32,
     out: *mut CScopeLayoutFull,
 ) -> bool {
-    unsafe { sift_f2_scope_layout_storage_rs(&*storage, ord, &mut *out) }
+    unsafe {
+        let storage = &*storage;
+        let (rel, owner) = (storage.base.cast(), storage.summaries.cast());
+        let store = open_store(rel);
+        if owner == rel && !sift_f2s_supported(&*store, ord) {
+            return false;
+        }
+        let mut reader = LayoutReader {
+            storage,
+            ord,
+            rel,
+            owner,
+            store: &*store,
+            cfg: CScopeCfgFull::default(),
+            maps: FromZeros::new_zeroed(),
+            stored: FromZeros::new_zeroed(),
+        };
+        sift_f2s_storage_cfg(storage, store, ord, &mut reader.cfg);
+        let declared = reader.cfg.shape.nmeas.into();
+        let stored = crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || reader.read());
+        if stored {
+            reader.apply_base_bins(declared);
+        } else if owner != rel {
+            return false;
+        }
+        reader.write(&mut *out);
+        true
+    }
 }
-pub(crate) fn sift_f2_scope_layout(rel: &HostRel, ord: i32, out: &mut CScopeLayoutFull) -> bool {
-    let storage = CSiftScopeStorage::new(rel.as_ptr().cast(), rel.as_ptr().cast());
-    sift_f2_scope_layout_storage_rs(&storage, ord, out)
+pub(crate) unsafe fn sift_f2_scope_layout(rel: Option<&HostRel>, ord: i32, out: &mut CScopeLayoutFull) -> bool {
+    let storage = CSiftScopeStorage::new(
+        rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
+        rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast(),
+    );
+    unsafe { sift_f2_scope_layout_storage(&storage, ord, out) }
 }
