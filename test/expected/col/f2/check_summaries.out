@@ -40,6 +40,12 @@ SELECT count(*) AS rebuilt FROM sift.check('visits_scope', summaries => true);
 rebuilt
 0
 (1 row)
+SET sift.agg_scope = off;
+SELECT problem, detail LIKE '%planner used %' AS reason FROM sift.check('visits_scope', max_problems => 1, summaries => true);
+problem|reason
+scope summary unverified|t
+(1 row)
+RESET sift.agg_scope;
 BEGIN;
 SET LOCAL sift.test_no_track = on;
 DELETE FROM owners WHERE team = 7 AND member = 2;

@@ -99,7 +99,8 @@ BEGIN
 					END LOOP;
 				ELSE
 					problem := 'scope summary unverified';
-					detail := format('%s did not read the stored summary of %s', label, idx);
+					detail := format('%s expected %s, planner used %s', label, idx,
+						coalesce(plan->>'Scope Index' || ' via ' || (plan->>'Scope Source'), plan->>'Custom Plan Provider', plan->>'Node Type'));
 					RETURN NEXT;
 					reported := reported + 1;
 					IF reported >= lim THEN RETURN; END IF;
@@ -154,5 +155,5 @@ BEGIN
 	END IF;
 END $$;
 
-COMMENT ON FUNCTION sift.check(regclass, bool, int, bool) IS 'Checks Sift indexes and tables up to max_problems. heapallindexed checks heap row addresses. summaries compares scope counts, integer and numeric sums and distinct members by key, UTC month and day in one snapshot. Requires SELECT on facts and pairs. Reports unverified if the planner skips the summary. Excludes list and map values and standalone and embedded preaggregates.';
+COMMENT ON FUNCTION sift.check(regclass, bool, int, bool) IS 'Checks Sift objects up to max_problems. heapallindexed checks heap row addresses. summaries compares scope counts, sums and distinct members by visible key, UTC month and day. Needs SELECT on facts and pairs. Reports unverified if the planner skips the summary. Excludes floating sums, list or map measures, groups only in the summary, sift_preagg and embedded preaggregates.';
 COMMENT ON FUNCTION sift.verify(regclass, bool, bool) IS 'Deprecated: sift.check. Raises the first problem of the index. summaries also checks scope aggregates against the visible rows.';
