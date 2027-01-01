@@ -291,7 +291,7 @@ pub(crate) unsafe extern "C" fn sr_stream_cb(
     per_buffer_data: *mut c_void,
 ) -> u32 {
     unsafe {
-        let sr = &mut *private_data.cast::<super::pg_syms::CSiftStreamReader>();
+        let sr = &mut *private_data.cast::<crate::crt::reader::CStreamReader>();
         let page = sr.pf_page;
         if page >= sr.pf_end {
             return sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -300,15 +300,10 @@ pub(crate) unsafe extern "C" fn sr_stream_cb(
         if !per_buffer_data.is_null() {
             per_buffer_data.cast::<u32>().write_unaligned(page);
         }
-        io_stream::sift_crt_sr_page_block(sr.cast_const_sr(), page, &raw mut sr.pf_cur)
-    }
-}
-trait SrPtrHelper {
-    fn cast_const_sr(&self) -> *const crate::crt::reader::CStreamReader;
-}
-impl SrPtrHelper for super::pg_syms::CSiftStreamReader {
-    fn cast_const_sr(&self) -> *const crate::crt::reader::CStreamReader {
-        (self as *const Self).cast()
+        let mut hint = sr.pf_cur;
+        let block = io_stream::sift_crt_sr_page_block(sr, page, &mut hint);
+        sr.pf_cur = hint;
+        block
     }
 }
 pub(crate) use super::cb_hooks::{

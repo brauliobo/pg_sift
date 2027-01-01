@@ -6,11 +6,12 @@ use crate::crt::host::pg;
 #[cfg(feature = "testing")]
 use crate::crt::host::pg_err;
 use crate::crt::host::pg_syms::{
-    CSiftExtent, CSiftStreamReader, CSiftWriteTarget, INVALID_BUFFER, read_stream_end, sift_maint_ring,
-    sift_page_init_data, sift_page_set_used,
+    CSiftExtent, CSiftWriteTarget, INVALID_BUFFER, read_stream_end, sift_maint_ring, sift_page_init_data,
+    sift_page_set_used,
 };
 use crate::crt::progress_ops;
 use crate::crt::reader::CSrRange;
+use crate::crt::reader::CStreamReader;
 use crate::f1::store::{dirchain_memo, store};
 use crate::maint::pace_crash;
 use core::ffi::{c_char, c_int, c_void};
@@ -18,50 +19,36 @@ use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic;
 use core::{mem, ptr};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::{HostRel, HostWriteTarget};
+use sift_abi::pg::BLCKSZ;
+use sift_abi::{HostMemCtx, HostRel, HostWriteTarget};
 #[cfg(feature = "testing")]
 use sift_f1_store::wire;
 use sift_host::SiftError;
 #[cfg(feature = "testing")]
 use sift_pg_f1::store::entry;
 use sift_pg_sys::pg::{ReleaseBuffer, UnlockReleaseBuffer};
-unsafe fn wt_push_extent(
-    owner: *mut HostWriteTarget,
-    arr: &mut *mut CSiftExtent,
-    n: &mut c_int,
-    cap: &mut c_int,
-    ext: CSiftExtent,
-) -> Result<(), SiftError> {
+/// Which list of extents of a target grows.
+#[derive(Clone, Copy)]
+enum Extents {
+    Taken,
+    Spare,
+}
+fn wt_fill_layout_pages(wt: &CSiftWriteTarget, meta: &mut Page, dir: &mut Page) {
+    let extended = wt.meta[64..].iter().any(|&b| b != 0);
+    let used = if extended { wt.meta.len() } else { 64 };
+    // SAFETY: both are whole pages.
     unsafe {
-        if *n >= *cap {
-            let ncap = (*cap * 2).max(16);
-            let bytes = (ncap as u64) * 8;
-            *arr = if arr.is_null() {
-                pg::sift_crt_pg_alloc_owner(owner, bytes)?.cast()
-            } else {
-                pg::sift_crt_pg_resize((*arr).cast(), bytes)?.cast()
-            };
-            *cap = ncap;
-        }
-        *(*arr).add(*n as usize) = ext;
-        *n += 1;
-        Ok(())
+        sift_page_init_data(meta.as_mut_ptr(), 1, 0);
+        meta[24..24 + used].copy_from_slice(&wt.meta[..used]);
+        sift_page_set_used(meta.as_mut_ptr(), used as u16);
+        sift_page_init_data(dir.as_mut_ptr(), 2, 0);
+        sift_page_set_used(dir.as_mut_ptr(), 8);
     }
 }
-unsafe fn wt_fill_layout_pages(wt: &CSiftWriteTarget, meta_pg: *mut u8, dir_pg: *mut u8) {
-    unsafe {
-        sift_page_init_data(meta_pg.cast(), 1, 0);
-        let extended = wt.meta[64..].iter().any(|&b| b != 0);
-        let used = if extended { wt.meta.len() } else { 64 };
-        sift_pg_base::guard::copy_opt(wt.meta.as_ptr(), meta_pg.add(24), used);
-        sift_page_set_used(meta_pg.cast(), used as u16);
-        sift_page_init_data(dir_pg.cast(), 2, 0);
-        sift_page_set_used(dir_pg.cast(), 8);
-    }
-}
-#[repr(C)]
+/// A page of a relation.
+pub(crate) type Page = [u8; BLCKSZ];
 struct CRangeStream {
-    sr: *const CSiftStreamReader,
+    sr: *const CStreamReader,
     page: u32,
     end: u32,
     cur: c_int,
@@ -78,17 +65,17 @@ unsafe extern "C" fn sr_range_cb(
         }
         let p = r.page;
         r.page = p + 1;
-        io_stream::sift_crt_sr_page_block(r.sr.cast(), p, &raw mut r.cur)
+        io_stream::sift_crt_sr_page_block(&*r.sr, p, &mut r.cur)
     }
 }
 unsafe fn sr_walk_range(
-    sr: &mut CSiftStreamReader,
+    sr: &mut CStreamReader,
     first: u32,
     end: u32,
     mut on_buf: impl FnMut(c_int) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut st_r = CRangeStream { sr: sr as *const CSiftStreamReader, page: first, end, cur: sr.cur };
+        let mut st_r = CRangeStream { sr: ptr::from_ref(sr), page: first, end, cur: sr.cur };
         let s = pg::sift_crt_pg_begin_stream(
             sr.index.cast(),
             sr.bas.cast(),
@@ -138,6 +125,28 @@ impl CSiftWriteTarget {
     pub(crate) fn raw(&mut self) -> *mut HostWriteTarget {
         ptr::from_mut(self).cast()
     }
+    fn push_extent(&mut self, which: Extents, extent: CSiftExtent) -> Result<(), SiftError> {
+        let owner = self.raw();
+        let (list, n, cap) = match which {
+            Extents::Taken => (&mut self.taken, &mut self.ntaken, &mut self.maxtaken),
+            Extents::Spare => (&mut self.spare, &mut self.nspare, &mut self.maxspare),
+        };
+        // SAFETY: the list holds `cap` extents, `n` of them set, in the memory of the target.
+        unsafe {
+            if *n >= *cap {
+                let ncap = (*cap * 2).max(16);
+                let bytes = ncap as u64 * mem::size_of::<CSiftExtent>() as u64;
+                *list = match list.is_null() {
+                    true => pg::sift_crt_pg_alloc_owner(owner, bytes)?.cast(),
+                    false => pg::sift_crt_pg_resize(list.cast(), bytes)?.cast(),
+                };
+                *cap = ncap;
+            }
+            list.add(*n as usize).write(extent);
+        }
+        *n += 1;
+        Ok(())
+    }
     pub(crate) fn is_bulk(&self) -> bool {
         !self.bulk.is_null()
     }
@@ -164,13 +173,11 @@ impl CSiftWriteTarget {
     }
     /// Blocks of the existing store: the first one and how many, at least `min`.
     pub(crate) fn take_shared(&mut self, want: u32, min: u32) -> Result<(u32, u32), SiftError> {
-        let owner = self.raw();
         let mut got = 0u64;
         unsafe {
             let start =
                 pg::sift_crt_pg_reserve_below(self.index, u64::from(want), u64::from(min), 0, 0, &mut got)? as u32;
-            let ext = CSiftExtent { start, nblocks: got as u32 };
-            wt_push_extent(owner, &mut self.taken, &mut self.ntaken, &mut self.maxtaken, ext)?;
+            self.push_extent(Extents::Taken, CSiftExtent { start, nblocks: got as u32 })?;
             #[cfg(feature = "testing")]
             if sift_pg_f1::store::upd::sift_test_run_gap.load(atomic::Ordering::Relaxed) {
                 let page = entry::sift_alloc_page(&*self.index, wire::SiftPageType::Free as u32, 0);
@@ -185,12 +192,10 @@ impl CSiftWriteTarget {
         Ok((start as u32, got as u32))
     }
     pub(crate) fn push_spare(&mut self, start: u32, nblocks: u32) -> Result<(), SiftError> {
-        let (owner, ext) = (self.raw(), CSiftExtent { start, nblocks });
-        unsafe { wt_push_extent(owner, &mut self.spare, &mut self.nspare, &mut self.maxspare, ext) }
+        self.push_extent(Extents::Spare, CSiftExtent { start, nblocks })
     }
-    /// # Safety
-    /// `pages` holds one page for each block of `blocks`, at most 16.
-    pub(crate) unsafe fn log_pages(&mut self, blocks: &[u32], pages: *mut u8) -> Result<(), SiftError> {
+    /// Writes one page of `pages` to each block of `blocks`, at most 16, with their WAL.
+    pub(crate) fn log_pages(&mut self, blocks: &[u32], pages: &mut [u8]) -> Result<(), SiftError> {
         let n = blocks.len();
         if self.paced {
             pace_crash::sift_f2_pace_pages(n as u64);
@@ -213,9 +218,9 @@ impl CSiftWriteTarget {
         let mut bufs = [0i32; 16];
         let mut srcs = [ptr::null_mut::<c_char>(); 16];
         unsafe {
-            for (i, &blk) in blocks.iter().enumerate() {
+            for (i, (&blk, page)) in blocks.iter().zip(pages.chunks_exact_mut(BLCKSZ)).enumerate() {
                 bufs[i] = pg::sift_crt_pg_new_locked(self.index.cast(), u64::from(blk))? as i32;
-                srcs[i] = pages.add(i * 8192).cast();
+                srcs[i] = page.as_mut_ptr().cast();
             }
             let (to, from) = (bufs.as_mut_ptr().cast(), srcs.as_mut_ptr().cast());
             let res = pg::sift_crt_pg_log_pages(self.index.cast(), to, from, n as i64);
@@ -239,15 +244,14 @@ impl CSiftWriteTarget {
     pub(crate) fn page_or(&self, local: *mut u8) -> Result<*mut u8, SiftError> {
         if self.is_bulk() { self.bulk_page() } else { Ok(local) }
     }
-    /// # Safety
-    /// `page` holds one page.
-    pub(crate) unsafe fn put_page(&mut self, page: *mut u8, blk: u32) -> Result<(), SiftError> {
+    pub(crate) fn put_page(&mut self, page: &mut Page, blk: u32) -> Result<(), SiftError> {
+        if !self.is_bulk() {
+            return self.log_pages(&[blk], page);
+        }
+        let dst = self.bulk_page()?;
+        // SAFETY: a buffer of the bulk write holds a page, and is handed back to it at once.
         unsafe {
-            if !self.is_bulk() {
-                return self.log_pages(&[blk], page);
-            }
-            let dst = self.bulk_page()?;
-            sift_pg_base::guard::copy_opt(page, dst, 8192);
+            dst.cast::<Page>().write(*page);
             self.put_bulk(dst, blk)
         }
     }
@@ -255,11 +259,10 @@ impl CSiftWriteTarget {
         self.set_meta(52, self.next.to_ne_bytes());
         let mut meta_pg = common::AlignedPage::zero();
         let mut dir_pg = common::AlignedPage::zero();
+        wt_fill_layout_pages(self, &mut meta_pg.0, &mut dir_pg.0);
         let (meta, dir) = (meta_pg.0.as_mut_ptr(), dir_pg.0.as_mut_ptr());
-        unsafe {
-            wt_fill_layout_pages(self, meta, dir);
-            pg::sift_crt_pg_reserve_blocks(self.index.cast(), meta.cast(), dir.cast())
-        }
+        // SAFETY: both pages live through the call.
+        unsafe { pg::sift_crt_pg_reserve_blocks(self.index.cast(), meta.cast(), dir.cast()) }
     }
     /// Writes the spare blocks as pages of the list of free blocks.
     fn put_free_list(&mut self) -> Result<(), SiftError> {
@@ -294,8 +297,9 @@ impl CSiftWriteTarget {
         self.put_free_list()?;
         self.set_meta(52, self.next.to_ne_bytes());
         let (meta, dir) = (self.bulk_page()?, self.bulk_page()?);
+        // SAFETY: two buffers of the bulk write, each a page that is not written yet.
         unsafe {
-            wt_fill_layout_pages(self, meta, dir);
+            wt_fill_layout_pages(self, &mut *meta.cast(), &mut *dir.cast());
             self.put_bulk(meta, 0)?;
             self.put_bulk(dir, 1)?;
             pg::sift_crt_pg_bulk_finish(self.bulk.cast())?;
@@ -325,135 +329,134 @@ impl CSiftWriteTarget {
         Ok(())
     }
 }
-pub(crate) unsafe fn sr_init_env(a_i0: i64) -> Result<(*mut u8, *mut u8, *mut u8), SiftError> {
+/// What a new reader takes from the backend: its context, the ring of maintenance and room for `nextents + 1` starts.
+pub(crate) struct ReaderEnv {
+    pub(crate) mcxt: *mut HostMemCtx,
+    pub(crate) bas: *mut c_void,
+    pub(crate) pagestart: *mut u32,
+}
+pub(crate) fn sr_init_env(nextents: i32) -> Result<ReaderEnv, SiftError> {
+    // SAFETY: reads of the globals of this backend, and an allocation in the current context.
     unsafe {
         let mcxt = crate::crt::host::pg_syms::CurrentMemoryContext;
-        let p2 = pg::sift_crt_pg_alloc(mcxt.cast(), ((a_i0 as usize + 1) * 4) as u64)?;
-        Ok((mcxt.cast(), sift_maint_ring.cast(), p2))
+        let pagestart = pg::sift_crt_pg_alloc(mcxt.cast(), ((i64::from(nextents) + 1) * 4) as u64)?.cast();
+        Ok(ReaderEnv { mcxt: mcxt.cast(), bas: sift_maint_ring.cast(), pagestart })
     }
 }
-pub(crate) unsafe fn sr_stream_begin(a_p0: *mut u8, a_u0: u64, a_u1: u64, a_u2: u64) -> Result<(), SiftError> {
+/// Starts a read stream over the pages from `first` to `end`.
+pub(crate) unsafe fn sr_stream_begin(
+    sr: &mut CStreamReader,
+    first: u32,
+    end: u32,
+    full: bool,
+) -> Result<(), SiftError> {
+    // SAFETY: the reader and its relation are open, and the stream keeps the reader's address until it ends.
     unsafe {
-        let sr = &mut *a_p0.cast::<CSiftStreamReader>();
         if !sr.stream.is_null() {
             read_stream_end(sr.stream.cast());
             sr.stream = ptr::null_mut();
         }
-        sr.pf_page = a_u0 as u32;
-        sr.pf_end = a_u1 as u32;
+        sr.pf_page = first;
+        sr.pf_end = end;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.mcxt.cast());
         sr.stream = pg::sift_crt_pg_begin_stream(
             sr.index.cast(),
             sr.bas.cast(),
             (sr_stream_cb as *mut u8).cast(),
             ptr::from_mut(sr).cast(),
-            u64::from(a_u2 != 0), // READ_STREAM_FULL vs DEFAULT
-            4,                    // sizeof(uint32) per_buffer_data
+            u64::from(full), // READ_STREAM_FULL vs DEFAULT
+            4,               // sizeof(uint32) per_buffer_data
         )?
         .cast();
         Ok(())
     }
 }
-pub(crate) unsafe fn sr_stream_next(a_p0: *mut u8) -> Result<(i64, u64), SiftError> {
-    unsafe {
-        let sr = &mut *a_p0.cast::<CSiftStreamReader>();
-        let (mut i0, mut u0) = (0i64, 0u64);
-        pg::sift_crt_pg_next_buffer(sr.stream.cast(), 1, &mut u0, &mut i0)?;
-        Ok((i0, u0))
-    }
+/// The next buffer of the stream and its page.
+pub(crate) unsafe fn sr_stream_next(sr: &mut CStreamReader) -> Result<(i64, u64), SiftError> {
+    let (mut buffer, mut page) = (0i64, 0u64);
+    // SAFETY: the stream is running.
+    unsafe { pg::sift_crt_pg_next_buffer(sr.stream.cast(), 1, &mut page, &mut buffer)? };
+    Ok((buffer, page))
 }
-pub(crate) unsafe fn sr_read_range(a_p0: *mut u8, a_u0: u64, a_u1: u64) -> Result<(), SiftError> {
+pub(crate) unsafe fn sr_read_range(sr: &mut CStreamReader, first: u32, end: u32) -> Result<(), SiftError> {
     unsafe {
-        let sr = &mut *a_p0.cast::<CSiftStreamReader>();
-        sr_walk_range(sr, a_u0 as u32, a_u1 as u32, |buf| {
+        sr_walk_range(sr, first, end, |buf| {
             ReleaseBuffer(buf);
             Ok(())
         })
     }
 }
+/// Fills `dst` from the payloads of the pages from `first` to `end`, starting `in_off` bytes into the first.
 pub(crate) unsafe fn sr_copy_stream(
-    a_p0: *mut u8,
-    a_p1: *mut u8,
-    a_u0: u64,
-    a_u1: u64,
-    a_u2: u64,
-    a_u3: u64,
+    sr: &mut CStreamReader,
+    dst: &mut [u8],
+    first: u32,
+    end: u32,
+    mut in_off: usize,
 ) -> Result<(), SiftError> {
+    let (index, gen_id) = (sr.index, sr.gen_id);
+    let mut done = 0;
+    // SAFETY: each buffer of the stream is pinned, and the call that reads it locks it.
     unsafe {
-        let sr = &mut *a_p0.cast::<CSiftStreamReader>();
-        let dst = a_p1.cast::<u8>();
-        let mut in_off = a_u2 as usize;
-        let mut left = a_u3 as usize;
-        let mut out_off = 0usize;
-        let (index, gen_id) = (sr.index, sr.seg_gen);
-        sr_walk_range(sr, a_u0 as u32, a_u1 as u32, |buf| {
-            let take = left.min(SIFT_PAGE_PAYLOAD - in_off);
+        sr_walk_range(sr, first, end, |buf| {
+            let take = (dst.len() - done).min(SIFT_PAGE_PAYLOAD - in_off);
             let mut data = ptr::null();
             if let Err(e) = pg::sift_crt_pg_page_data(index, gen_id, true, buf, in_off + take, &mut data) {
                 ReleaseBuffer(buf);
                 return Err(e);
             }
-            sift_pg_base::guard::copy_opt(data.add(in_off), dst.add(out_off), take);
+            dst[done..done + take].copy_from_slice(sift_pg_base::guard::opt_slice(data.add(in_off), take));
             UnlockReleaseBuffer(buf);
-            out_off += take;
-            left -= take;
+            done += take;
             in_off = 0;
             Ok(())
         })
     }
 }
-pub(crate) unsafe fn sr_lock_check(a_p0: *mut u8, a_u0: u64, a_u1: u64) -> Result<*const u8, SiftError> {
+/// Locks the buffer of the reader, if it is not, and gives `len` bytes of its page.
+pub(crate) unsafe fn sr_lock_check(sr: &mut CStreamReader, in_off: usize, len: usize) -> Result<&[u8], SiftError> {
+    let mut data = ptr::null();
+    // SAFETY: the reader keeps the buffer pinned while it is borrowed.
     unsafe {
-        let sr = &mut *a_p0.cast::<CSiftStreamReader>();
-        let in_off = a_u0 as usize;
-        let len = a_u1 as usize;
-        let mut data = ptr::null();
-        pg::sift_crt_pg_page_data(sr.index, sr.seg_gen, !sr.locked, sr.buf, in_off + len, &mut data)?;
+        pg::sift_crt_pg_page_data(sr.index, sr.gen_id, !sr.locked, sr.buf, in_off + len, &mut data)?;
         sr.locked = true;
-        Ok(data.add(in_off))
+        Ok(sift_pg_base::guard::opt_slice(data.add(in_off), len))
     }
 }
-pub(crate) unsafe fn sr_read_ranges(a_p0: *mut u8, a_p1: *mut u8, a_i0: i64) -> Result<u64, SiftError> {
-    unsafe {
-        let sr = &*a_p0.cast::<CSiftStreamReader>();
-        let ranges = {
-            let ptr: *const CSrRange = a_p1.cast();
-            sift_pg_base::guard::opt_slice(ptr, a_i0.max(0) as usize)
-        };
-        let mut reads = 0u64;
-        for r in ranges {
-            let first = (r.off / SIFT_PAGE_PAYLOAD as u64) as u32;
-            let end = (r.off.saturating_add(r.len).div_ceil(SIFT_PAGE_PAYLOAD as u64)) as u32;
-            for p in first..end {
-                let mut cur = 0i32;
-                let blk = io_stream::sift_crt_sr_page_block(ptr::from_ref(sr).cast(), p, &mut cur);
-                prefetch_block(sr.index, blk, &mut reads)?;
+/// Prefetches the pages of `ranges`, and counts those that were not in shared buffers.
+pub(crate) unsafe fn sr_read_ranges(sr: &CStreamReader, ranges: &[CSrRange]) -> Result<u64, SiftError> {
+    let payload = SIFT_PAGE_PAYLOAD as u64;
+    let mut reads = 0;
+    for r in ranges {
+        let first = (r.off / payload) as u32;
+        let end = r.off.saturating_add(r.len).div_ceil(payload) as u32;
+        for p in first..end {
+            let mut hint = 0;
+            // SAFETY: the reader is open.
+            unsafe {
+                let blk = io_stream::sift_crt_sr_page_block(sr, p, &mut hint);
+                prefetch_block(&*sr.index, blk, &mut reads)?;
             }
         }
-        Ok(reads)
     }
+    Ok(reads)
 }
-pub(crate) unsafe fn sr_multi_wave(a_p0: *mut u8, a_p1: *mut u8, a_i0: i64) -> Result<(), SiftError> {
-    unsafe {
-        let sr = &*a_p0.cast::<CSiftStreamReader>();
-        let blks = {
-            let ptr: *const u32 = a_p1.cast();
-            sift_pg_base::guard::opt_slice(ptr, a_i0.max(0) as usize)
-        };
-        for &blk in blks {
-            prefetch_block(sr.index, blk, &mut 0)?;
-        }
-        Ok(())
+pub(crate) unsafe fn sr_multi_wave(sr: &CStreamReader, blocks: &[u32]) -> Result<(), SiftError> {
+    for &blk in blocks {
+        // SAFETY: the reader is open.
+        unsafe { prefetch_block(&*sr.index, blk, &mut 0)? };
     }
+    Ok(())
 }
-unsafe fn prefetch_block(index: *mut sift_abi::HostRel, blk: u32, reads: &mut u64) -> Result<(), SiftError> {
+fn prefetch_block(index: &HostRel, blk: u32, reads: &mut u64) -> Result<(), SiftError> {
+    let mut buf = 0;
+    // SAFETY: the relation is open, and a buffer that it gives is released at once.
     unsafe {
-        let mut buf = 0;
-        pg::sift_crt_pg_read_buffer(index, blk, false, &mut 0, &mut buf)?;
+        pg::sift_crt_pg_read_buffer(index.as_ptr(), blk, false, &mut 0, &mut buf)?;
         if buf != INVALID_BUFFER {
             ReleaseBuffer(buf);
             *reads += 1;
         }
-        Ok(())
     }
+    Ok(())
 }

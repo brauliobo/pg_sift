@@ -152,7 +152,8 @@ fn sw_log_local(sw: &mut CStreamWriter) -> Result<(), SiftError> {
     let n = sw.nlocal.max(0) as usize;
     if n > 0 {
         let (blocks, pages) = (sw.local_blk, sw.local);
-        unsafe { target(sw).log_pages(&blocks[..n], pages) }?;
+        // SAFETY: the writer holds `n` pages that are not logged yet.
+        target(sw).log_pages(&blocks[..n], unsafe { sift_pg_base::guard::opt_slice_mut(pages, n * 8192) })?;
         sw.nlocal = 0;
     }
     Ok(())

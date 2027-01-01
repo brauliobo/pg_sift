@@ -141,13 +141,13 @@ pub unsafe extern "C" fn sift_wt_reserve_below(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_wt_put_page(wt: *mut HostWriteTarget, blkno: u32, page: *mut c_char) {
-    unsafe { on_target(wt, |wt| wt.put_page(page.cast(), blkno)) }
+    unsafe { on_target(wt, |wt| wt.put_page(&mut *page.cast(), blkno)) }
 }
 pub(crate) unsafe fn wt_write_page_try(wt: *mut HostWriteTarget, page: *mut c_char) -> Result<u32, SiftError> {
     unsafe {
         let wt = target(wt);
         let blk = wt.reserve(1)?;
-        wt.put_page(page.cast(), blk)?;
+        wt.put_page(&mut *page.cast(), blk)?;
         Ok(blk)
     }
 }

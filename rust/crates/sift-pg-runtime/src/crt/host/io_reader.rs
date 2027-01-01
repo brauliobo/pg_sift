@@ -10,8 +10,9 @@ use sift_abi::HostRel;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 
-pub(crate) unsafe fn sift_crt_sr_page_block(sr: *const CStreamReader, lpage: u32, hint: *mut c_int) -> u32 {
-    unsafe { sift_rs_r3_sr_page_block(&*sr, lpage, hint) }
+pub(crate) fn sift_crt_sr_page_block(sr: &CStreamReader, lpage: u32, hint: &mut c_int) -> u32 {
+    // SAFETY: the hint is writable.
+    unsafe { sift_rs_r3_sr_page_block(sr, lpage, hint) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_sr_init(
