@@ -38,19 +38,15 @@ pub(crate) fn f1s_orphan_sweep_rs(index: &sift_abi::HostRel) -> Result<i64, Sift
     let run = (|| -> Result<i64, SiftError> {
         try_lock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true)?;
         let res = (|| -> Result<i64, SiftError> {
-            let snap = try_dir_read(index, true, ptr::null())?;
+            let snap = Directory::read(index)?;
             let mut ref_bms = ptr::null_mut();
-            if let Err(e) = crate::guard::call_host(|err| unsafe {
-                sift_rs_r3_store_segment_blocks_since(rel, snap, seen, &mut ref_bms, err)
-            }) {
-                unsafe { sift_dir_free(snap) };
-                return Err(e);
-            }
+            crate::guard::call_host(|err| unsafe {
+                sift_rs_r3_store_segment_blocks_since(rel, snap.as_ptr(), seen, &mut ref_bms, err)
+            })?;
             let da = match unsafe { pg_leaf!(StoreBitmap; n0: 1, p0: cand, p1: ref_bms).try_run() } {
                 Ok(da) => da,
                 Err(e) => {
                     unsafe {
-                        sift_dir_free(snap);
                         bms_free(ref_bms.cast());
                     }
                     return Err(e);
@@ -74,7 +70,6 @@ pub(crate) fn f1s_orphan_sweep_rs(index: &sift_abi::HostRel) -> Result<i64, Sift
                         }
                     });
             unsafe {
-                sift_dir_free(snap);
                 bms_free(ref_bms.cast());
                 sift_pg_base::guard::free_opt(ext);
             }
@@ -131,10 +126,9 @@ pub(crate) unsafe fn f1i_verify_run_rs(
         }
         if listed {
             let snap = unsafe { &*((*snap_p).cast::<CSiftDirSnapshot>()) };
-            for i in 0..snap.nsegs.max(0) as usize {
-                let ep = unsafe { snap.segs_ptr().add(i) };
-                unsafe { *seg_p = ep };
-                let g = unsafe { (*ep).generation };
+            for entry in unsafe { snap.segs_slice() } {
+                unsafe { *seg_p = entry };
+                let g = entry.generation;
                 unsafe { pg_leaf!(StoreBitmap; n0: 6, p0: errctx, u0: g).try_call()? };
                 sound &= check_step(g, ops.step_segment)?;
                 if ops.seg_test_gate != 0 {
@@ -235,48 +229,42 @@ pub(crate) unsafe fn insp_cb_dispatch(id: u32, p0: *mut c_void, p1: *mut c_void,
 }
 pub(crate) fn insp_space_dir_rs(r: &InspectRelation, s: &mut CApiSpace) -> Result<(), SiftError> {
     let (rel, am) = (r.rel, r.am);
-    let snap = try_dir_read(unsafe { &*rel }, true, ptr::null())?;
-    let res = (|| -> Result<(), SiftError> {
-        let fs = try_store_free_stats(unsafe { &*rel })?;
-        let mut ist = CSiftIndexStats::default();
-        unsafe {
-            pg_leaf!(StoreCatalog; n0: 6, p0: rel, p1: snap, p2: ptr::from_mut(&mut ist), b0: am == SIFT_API_BM25)
-                .try_call()?
-        };
-        let mut sum = CF1DirSummary::default();
-        let sn = unsafe { &*snap };
-        let flags = sn.meta_u32(20);
-        unsafe { sift_rs_f1_inspect_dir_summary(sn.segs_ptr(), sn.nsegs, flags, false, &mut sum) };
-        s.high_water = i64::from(sn.meta_u32(52));
-        s.free_blocks = fs.blocks;
-        s.reusable_blocks = fs.reusable;
-        s.pending_blocks = fs.blocks - fs.reusable;
-        s.used_blocks = if s.high_water > fs.blocks { s.high_water - fs.blocks } else { 0 };
-        s.free_extents = fs.records;
-        s.largest_free_extent = fs.largest;
-        s.has_largest = true;
-        s.parts = sn.nsegs;
-        s.rows = ist.rows + ist.buffered_rows;
-        s.dead_rows = ist.dead_rows;
-        s.has_buffered = true;
-        s.buffered_rows = ist.buffered_rows;
-        s.has_dir_summary = true;
-        s.maint_failures = sum.maint_failures;
-        s.last_maint_at = i64::from_ne_bytes(sn.meta[672..680].try_into().unwrap_or([0; 8]));
-        s.bytes += sum.data_bytes;
-        s.l1_parts = sum.l1_parts;
-        s.l0_sealed = sum.l0_sealed;
-        s.l0_open = sum.l0_open;
-        if am == SIFT_API_COL {
-            s.granules = unsafe { sift_cseg_dir_units(snap.cast()) } as i64;
-        }
-        s.last_shrink = i64::from_ne_bytes(sn.meta[680..688].try_into().unwrap_or([0; 8]));
-        let sb = u16::from_ne_bytes(sn.meta[698..700].try_into().unwrap_or([0; 2]));
-        s.shrink_blocked_by = sift_api_shrink_blocked_by(sb);
-        Ok(())
-    })();
-    unsafe { sift_dir_free(snap) };
-    res?;
+    let snap = Directory::read(unsafe { &*rel })?;
+    let fs = try_store_free_stats(unsafe { &*rel })?;
+    let mut ist = CSiftIndexStats::default();
+    unsafe {
+        pg_leaf!(StoreCatalog; n0: 6, p0: rel, p1: snap.as_ptr(), p2: ptr::from_mut(&mut ist), b0: am == SIFT_API_BM25)
+            .try_call()?
+    };
+    let sn = snap.header();
+    let sum = sift_rs_f1_inspect_dir_summary(snap.segments(), sn.meta_u32(20), false);
+    s.high_water = i64::from(sn.meta_u32(52));
+    s.free_blocks = fs.blocks;
+    s.reusable_blocks = fs.reusable;
+    s.pending_blocks = fs.blocks - fs.reusable;
+    s.used_blocks = if s.high_water > fs.blocks { s.high_water - fs.blocks } else { 0 };
+    s.free_extents = fs.records;
+    s.largest_free_extent = fs.largest;
+    s.has_largest = true;
+    s.parts = sn.nsegs;
+    s.rows = ist.rows + ist.buffered_rows;
+    s.dead_rows = ist.dead_rows;
+    s.has_buffered = true;
+    s.buffered_rows = ist.buffered_rows;
+    s.has_dir_summary = true;
+    s.maint_failures = sum.maint_failures;
+    s.last_maint_at = i64::from_ne_bytes(sn.meta[672..680].try_into().unwrap_or([0; 8]));
+    s.bytes += sum.data_bytes;
+    s.l1_parts = sum.l1_parts;
+    s.l0_sealed = sum.l0_sealed;
+    s.l0_open = sum.l0_open;
+    if am == SIFT_API_COL {
+        s.granules = unsafe { sift_cseg_dir_units(snap.as_ptr().cast()) } as i64;
+    }
+    s.last_shrink = i64::from_ne_bytes(sn.meta[680..688].try_into().unwrap_or([0; 8]));
+    let sb = u16::from_ne_bytes(sn.meta[698..700].try_into().unwrap_or([0; 2]));
+    s.shrink_blocked_by = sift_api_shrink_blocked_by(sb);
+
     unsafe { sift_inspect_set_busy(ptr::from_mut(s), sift_maintenance_busy(rel)) };
     Ok(())
 }
@@ -320,10 +308,9 @@ pub(crate) fn insp_space_tbl_rs(r: &InspectRelation, s: &mut CApiSpace) -> Resul
 }
 pub(crate) fn insp_parts_col_rs(row: &mut SegmentPartRow, rel: &sift_abi::HostRel) -> Result<(), SiftError> {
     let rel_ptr = rel.as_ptr();
-    let snap = try_dir_read(rel, true, ptr::null())?;
+    let snap = Directory::read(rel)?;
     let mcxt = current_mcxt();
-    let segs = unsafe { (*snap).segs_slice() };
-    for e in segs {
+    for e in snap.segments() {
         if e.kind == SiftSegKind::Immutable as u8 {
             let seg = crate::store::host::cseg_open_op(rel, ptr::from_ref(e).cast(), mcxt)?;
             let res = part_begin(row, c"immutable");
@@ -335,7 +322,7 @@ pub(crate) fn insp_parts_col_rs(row: &mut SegmentPartRow, rel: &sift_abi::HostRe
         } else if e.kind == SiftSegKind::Tomb as u8 {
             part_begin(row, c"tombstones")?;
             part_set(row, PC_PART_GEN, e.generation);
-            part_set(row, PC_ROWS, unsafe { sift_tomb_entries(rel_ptr, snap) });
+            part_set(row, PC_ROWS, unsafe { sift_tomb_entries(rel_ptr, snap.as_ptr()) });
         } else {
             let wa = unsafe { pg_leaf!(StoreCatalog; n0: 5, p0: rel_ptr, p1: ptr::from_ref(e).cast_mut()).try_run()? };
             let kind = if e.kind == SiftSegKind::WbufOpen as u8 { c"buffer" } else { c"sealed buffer" };

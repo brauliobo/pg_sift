@@ -8,8 +8,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::lane::live::seg_read_header_used_rs;
     pub(crate) use crate::lane::ops::segs_have_layout;
     pub(crate) use crate::store::dirchain::{
-        CSiftDirEntries, SiftRsF1DirchainReadArgs, sift_dir_flat_max, sift_dirchain_entries_release,
-        sift_rs_f1_dirchain_entries, sift_rs_f1_dirchain_load, sift_rs_f1_dirchain_read,
+        fill_c_chain_outputs, load_directory_chain, read_directory_chain, sift_dir_flat_max,
     };
     pub(crate) use crate::store::dirchain_write::sift_rs_f1_dirchain_write;
     pub(crate) use crate::store::eng::dirpart_arrange_rs;
@@ -234,111 +233,111 @@ fn promote_corrupt_index(index: &sift_abi::HostRel, err: SiftError) -> SiftError
 pub(crate) fn try_dir_read(
     index: &sift_abi::HostRel,
     with_meta: bool,
-    keys: *const c_void,
-) -> Result<*mut CSiftDirSnapshot, SiftError> {
+    keys: Option<&sift_abi::range::SiftKeyRange>,
+) -> Result<Directory, SiftError> {
     unsafe {
         let mb = LockedBuf::new(try_lock_meta(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
         let db = LockedBuf::new(try_lock_dir(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
         let m_info = buf_page_info(mb.buf);
         let d_info = buf_page_info(db.buf);
         let d_page = &*d_info.page.cast::<sift_abi::bytes::PageBytes>();
-        let d = dir_ptr(d_info.page);
-        let version = ptr::read_unaligned(d.cast::<u32>());
-        let d_nsegs = i32::from(ptr::read_unaligned(d.add(4).cast::<u16>()));
-        let root = if dir_is_chained(&d_page[SIFT_PAGE_DATA_OFFSET..]) {
-            ptr::read_unaligned(d.add(8).cast::<u32>())
+        let data = &d_page[SIFT_PAGE_DATA_OFFSET..];
+        let dir = if !dir_is_chained(data) {
+            Directory::flat(data)?
         } else {
-            0
-        };
-        let mut ents = CSiftDirEntries {
-            segs: d.add(8).cast(),
-            nsegs: d_nsegs,
-            _pad0: 0,
-            blocks: ptr::null_mut(),
-            nblocks: 0,
-            kept: true,
-            _pad1: [0; 3],
-        };
-        let mut partial = false;
-        if root != 0 && !keys.is_null() {
-            let mut segs = ptr::null_mut();
-            let mut chain = CSiftDirChain::default();
-            let mut n = 0i32;
-            if let Err(e) = sift_rs_f1_dirchain_read(SiftRsF1DirchainReadArgs {
-                index,
-                root,
-                version: u64::from(version),
-                room: 0,
-                keys,
-                segs_out: &mut segs,
-                chain_out: &mut chain,
-                n_out: &mut n,
-            }) {
-                drop(db);
-                drop(mb);
-                return Err(promote_corrupt_index(index, e));
-            }
-            if !chain.leaf.is_null() {
-                sift_host_free(chain.leaf);
-            }
-            if !chain.inner.is_null() {
-                sift_host_free(chain.inner);
-            }
-            partial = (n as u32) < chain.nall;
-            ents = CSiftDirEntries {
-                segs,
-                nsegs: n,
-                _pad0: 0,
-                blocks: chain.blocks,
-                nblocks: chain.nblocks,
-                kept: false,
-                _pad1: [0; 3],
+            let version = sift_abi::bytes::u32_at(data, 0);
+            let root = sift_abi::bytes::u32_at(data, 8);
+            let result = match keys {
+                Some(keys) => read_directory_chain(index, root, u64::from(version), Some(keys)).map(std::rc::Rc::new),
+                None => load_directory_chain(index, root, u64::from(version)),
             };
-        } else if root != 0
-            && let Err(e) = sift_rs_f1_dirchain_entries(index, root, u64::from(version), &mut ents)
-        {
-            drop(db);
-            drop(mb);
-            return Err(promote_corrupt_index(index, e));
-        }
-        let sz = size_of::<CSiftDirSnapshot>() + (ents.nsegs.max(0) as usize) * size_of::<CSiftSegEntry>();
-        let raw = match crate::common::pg_alloc_aligned(ptr::null_mut(), sz, 8, false) {
-            Ok(p) => p,
-            Err(e) => {
-                sift_dirchain_entries_release(&mut ents);
-                return Err(e);
-            }
-        };
-        sift_pg_base::zero::zero_slice(raw, size_of::<CSiftDirSnapshot>());
-        let snap = &mut *(raw.cast::<CSiftDirSnapshot>());
-        if with_meta {
-            copy_meta_into(snap, &*m_info.page.cast(), m_info.used);
-        }
-        snap.version = version;
-        snap.nsegs = ents.nsegs;
-        snap.partial = partial;
-        snap.nchain = ents.nblocks;
-        if ents.nblocks > 0 {
-            let bsz = ents.nblocks as usize * size_of::<u32>();
-            let cp = match crate::common::pg_alloc_aligned(ptr::null_mut(), bsz, 4, false) {
-                Ok(p) => p,
+            let chain = match result {
+                Ok(chain) => chain,
                 Err(e) => {
-                    sift_dirchain_entries_release(&mut ents);
-                    return Err(e);
+                    drop(db);
+                    drop(mb);
+                    return Err(promote_corrupt_index(index, e));
                 }
             };
-            sift_pg_base::guard::copy_opt(ents.blocks, cp.cast(), ents.nblocks.max(0) as usize);
-            snap.chain = cp.cast();
+            Directory::from_entries(
+                version,
+                &chain.segs,
+                &chain.blocks,
+                keys.is_some() && chain.segs.len() < chain.nall as usize,
+            )?
+        };
+        if with_meta {
+            copy_meta_into(&mut *dir.0, &*m_info.page.cast(), m_info.used);
         }
-        if ents.nsegs > 0 {
-            sift_pg_base::guard::copy_opt(ents.segs, snap.segs_mut_ptr(), ents.nsegs.max(0) as usize);
+        Ok(dir)
+    }
+}
+pub(crate) struct Directory(*mut CSiftDirSnapshot);
+impl Directory {
+    pub(crate) fn read(rel: &sift_abi::HostRel) -> Result<Self, SiftError> {
+        try_dir_read(rel, true, None)
+    }
+    pub(crate) fn read_segments(rel: &sift_abi::HostRel) -> Result<Self, SiftError> {
+        crate::store::abi::dir_read_segs_rs(rel)
+    }
+    pub(crate) unsafe fn flat(data: &[u8]) -> Result<Self, SiftError> {
+        let version = sift_abi::bytes::u32_at(data, 0);
+        let count = usize::from(sift_abi::bytes::u16_at(data, 4));
+        let entries = unsafe { crate::guard::opt_slice(data[8..].as_ptr().cast(), count) };
+        Self::from_entries(version, entries, &[], false)
+    }
+    fn from_entries(version: u32, segs: &[CSiftSegEntry], blocks: &[u32], partial: bool) -> Result<Self, SiftError> {
+        let size = size_of::<CSiftDirSnapshot>() + core::mem::size_of_val(segs);
+        unsafe {
+            let raw = crate::common::pg_alloc_aligned(ptr::null_mut(), size, 8, true)?.cast::<CSiftDirSnapshot>();
+            let dir = Self(raw);
+            (*raw).partial = partial;
+            (*raw).version = version;
+            (*raw).nsegs = segs.len() as i32;
+            sift_pg_base::guard::copy_opt(segs.as_ptr(), raw.add(1).cast(), segs.len());
+            if !blocks.is_empty() {
+                let chain =
+                    crate::common::pg_alloc_aligned(ptr::null_mut(), core::mem::size_of_val(blocks), 4, false)?.cast();
+                sift_pg_base::guard::copy_opt(blocks.as_ptr(), chain, blocks.len());
+                (*raw).chain = chain;
+                (*raw).nchain = blocks.len() as i32;
+            }
+            Ok(dir)
         }
-        sift_dirchain_entries_release(&mut ents);
-        Ok(snap)
+    }
+    pub(crate) fn cached(
+        meta: &[u8; SIFT_META_SIZE],
+        version: u32,
+        segments: &[CSiftSegEntry],
+    ) -> Result<Self, SiftError> {
+        let dir = Self::from_entries(version, segments, &[], false)?;
+        unsafe { (*dir.0).meta = *meta };
+        Ok(dir)
+    }
+    pub(crate) fn header(&self) -> &CSiftDirSnapshot {
+        unsafe { &*self.0 }
+    }
+    pub(crate) fn segments(&self) -> &[CSiftSegEntry] {
+        unsafe { crate::guard::opt_slice(self.0.add(1).cast(), self.header().nsegs as usize) }
+    }
+    pub(crate) fn chain(&self) -> &[u32] {
+        let d = self.header();
+        unsafe { crate::guard::opt_slice(d.chain, d.nchain as usize) }
+    }
+    pub(crate) fn as_ptr(&self) -> *mut CSiftDirSnapshot {
+        self.0
+    }
+    pub(crate) fn into_raw(self) -> *mut CSiftDirSnapshot {
+        core::mem::ManuallyDrop::new(self).0
+    }
+}
+impl Drop for Directory {
+    fn drop(&mut self) {
+        unsafe { sift_dir_free(self.0) }
     }
 }
 pub fn read_full_directory(index: &sift_abi::HostRel) -> Result<*mut CSiftDirSnapshot, SiftError> {
-    try_dir_read(index, true, ptr::null())
+    Directory::read(index).map(Directory::into_raw)
 }
 pub(crate) unsafe fn try_dir_reload(
     index: &sift_abi::HostRel,
@@ -361,9 +360,9 @@ pub(crate) unsafe fn try_dir_reload(
         }
         if !same {
             let old_cx = switch_mcxt(cxt.as_ptr());
-            let res = try_dir_read(index, true, ptr::null());
+            let res = try_dir_read(index, true, None);
             switch_mcxt(old_cx);
-            let fresh = res?;
+            let fresh = res?.into_raw();
             if !(*fresh).chain.is_null() {
                 sift_host_free((*fresh).chain);
             }

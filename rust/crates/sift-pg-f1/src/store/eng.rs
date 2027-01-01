@@ -24,9 +24,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::host::{sift_col_marks_take, sift_reads_pending};
 
     pub(crate) use crate::pagg::reader_preagg::sift_src_preagg_spec;
-    pub(crate) use crate::store::dirchain::{
-        SiftRsF1DirchainReadArgs, sift_dirchain_leaf_cap, sift_rs_f1_dirchain_read,
-    };
+    pub(crate) use crate::store::dirchain::{fill_c_chain_outputs, read_directory_chain, sift_dirchain_leaf_cap};
     pub(crate) use crate::store::entry::sift_dirchain_parts;
     pub(crate) use crate::store::host::{
         GetCurrentCommandId, GetCurrentTimestamp, MemoryContextDelete, MemoryContextReset, PG_BUF_SHARE,
@@ -204,18 +202,11 @@ pub unsafe extern "C" fn sift_dir_parts_read(
             return 0;
         }
         let mut chain = CSiftDirChain::default();
-        let mut n = 0;
         sift_pg_base::pg::frame::pg_result(index, || {
-            sift_rs_f1_dirchain_read(SiftRsF1DirchainReadArgs {
-                index: &*index,
-                root: *s.chain,
-                version: u64::from(s.version),
-                room: 0,
-                keys: ptr::null(),
-                segs_out: segs,
-                chain_out: &mut chain,
-                n_out: &mut n,
-            })
+            let root = *s.chain;
+            let read = read_directory_chain(&*index, root, u64::from(s.version), None)?;
+            (*segs, chain, _) = fill_c_chain_outputs(root, 0, &read)?;
+            Ok(())
         });
         sift_dirchain_parts(&chain, parts)
     }

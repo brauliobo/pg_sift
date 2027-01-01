@@ -1,5 +1,6 @@
 use crate::consts::SIFT_BLCKSZ;
 use crate::pg::externs::sift_xid_unassignable;
+use crate::store::ops::Directory;
 use crate::store::shrink_layout::{sift_rs_f1_shrink_layout, sift_store_shrink_above};
 use crate::store::space::{
     CUT_BUSY, CUT_BUSY_MS, CUT_FALLBACK, CUT_NOWAIT, SHRINK_SHARE, SIFT_SHRINK_OPEN, SKIP_FALLBACK, SPACE_COPIED,
@@ -82,22 +83,20 @@ pub fn sift_rs_f1_maint_truncate(rel: &HostRel, elevel: i32) -> Result<(), SiftE
     Ok(())
 }
 pub(crate) fn sift_rs_f1_shrink_target(rel: &HostRel) -> Result<(i64, u32), SiftError> {
-    let dir = crate::store::space::dir_read_snap(rel)?;
-    let (hwm, segs, chain) = (dir.hwm, dir.segs.clone(), dir.chain.clone());
-    drop(dir);
-    let l = sift_rs_f1_shrink_layout(rel, &segs, &chain)?;
+    let dir = Directory::read(rel)?;
+    let (hwm, segs, chain) = (dir.hwm(), dir.segments(), dir.chain());
+    let l = sift_rs_f1_shrink_layout(rel, segs, chain)?;
     let keep = shrink_fit(&l, hwm);
     let mov = sift_store_shrink_above(&l, keep);
     Ok((mov, keep))
 }
 pub(crate) fn sift_rs_f1_buffer_above_shrink(rel: &HostRel) -> Result<bool, SiftError> {
-    let dir = crate::store::space::dir_read_snap(rel)?;
-    let (hwm, segs_vec, chain_vec) = (dir.hwm, dir.segs.clone(), dir.chain.clone());
-    drop(dir);
-    let keep = shrink_keep(rel, &segs_vec, &chain_vec, hwm)?;
+    let dir = Directory::read(rel)?;
+    let (hwm, segs, chain) = (dir.hwm(), dir.segments(), dir.chain());
+    let keep = shrink_keep(rel, segs, chain, hwm)?;
     let (mut above, mut wbuf_blocks) = (false, 0u64);
     if keep < hwm {
-        for s in &segs_vec {
+        for s in segs {
             if s.kind == SiftSegKind::Immutable as u8 {
                 continue;
             }
@@ -123,18 +122,17 @@ pub(crate) fn sift_rs_f1_maint_shrink(rel: &HostRel, elevel: i32) -> Result<u64,
     let mut budget = (u64::from(nb) * (SIFT_BLCKSZ as u64) / SHRINK_SHARE).min(cap);
     let mut total = 0u64;
     while budget > 0 {
-        let dir = crate::store::space::dir_read_snap(rel)?;
-        if dir.backoff {
+        let dir = Directory::read(rel)?;
+        if dir.backoff() {
             break;
         }
-        let (hwm, segs_vec, chain_vec) = (dir.hwm, dir.segs.clone(), dir.chain.clone());
-        drop(dir);
-        let keep = shrink_keep(rel, &segs_vec, &chain_vec, hwm)?;
+        let (hwm, segs, chain) = (dir.hwm(), dir.segments(), dir.chain());
+        let keep = shrink_keep(rel, segs, chain, hwm)?;
         if keep >= hwm {
             break;
         }
         let mut cands: Vec<(u64, u32)> = Vec::new();
-        for s in &segs_vec {
+        for s in segs {
             if s.kind != SiftSegKind::Immutable as u8 {
                 continue;
             }
@@ -147,7 +145,7 @@ pub(crate) fn sift_rs_f1_maint_shrink(rel: &HostRel, elevel: i32) -> Result<u64,
         sift_host::sort::sort_unstable_by_key(&mut cands[..], |b| core::cmp::Reverse(b.1));
         let mut moved = 0u64;
         for (g, _) in cands {
-            let Some(e) = segs_vec.iter().find(|x| x.generation == g) else {
+            let Some(e) = segs.iter().find(|x| x.generation == g) else {
                 break;
             };
             let (done, written) = sift_f1s_run_shrink_step_try(rel, e, keep, budget)?;
@@ -160,7 +158,7 @@ pub(crate) fn sift_rs_f1_maint_shrink(rel: &HostRel, elevel: i32) -> Result<u64,
             }
         }
         if moved == 0 {
-            moved = shrink_chain(rel, &chain_vec, keep)?;
+            moved = shrink_chain(rel, chain, keep)?;
         }
         if moved == 0 {
             break;

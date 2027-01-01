@@ -4,23 +4,20 @@ use crate::store::types::CSiftSegEntry;
 use core::cell::RefCell;
 use core::mem::size_of;
 use sift_abi::ffi::CRelFileLocator;
-use sift_f1_store::dirchain::{ChainRef, DirInner};
+use sift_f1_store::dirchain::{Chain, ChainRef, DirInner};
 use std::collections::{HashMap, VecDeque};
+use std::rc::Rc;
 fn sift_cache_room(bytes: usize) -> bool {
     let mut ok = false;
     let mut eb = sift_abi::SiftErrBuf::default();
     let st = unsafe { crate::host::sift_rs_r3_cache_room(bytes, &mut ok, &mut eb) };
     st == sift_abi::SiftStatus::Ok && ok
 }
-pub(crate) struct DirMemoEntry {
-    pub root: u32,
-    pub version: u64,
-    pub used: u64,
-    pub segs: Vec<CSiftSegEntry>,
-    pub nall: u32,
-    pub inner: Vec<DirInner>,
-    pub leaf: Vec<ChainRef>,
-    pub blocks: Vec<u32>,
+struct DirMemoEntry {
+    root: u32,
+    version: u64,
+    used: u64,
+    chain: Rc<Chain>,
 }
 #[derive(Default)]
 struct DirChainMemoCache {
@@ -71,43 +68,27 @@ pub fn sift_dirchain_memo_drop(index: &sift_abi::HostRel) {
     });
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn memo_keep(
-    index: &sift_abi::HostRel,
-    root: u32,
-    version: u64,
-    segs: Vec<CSiftSegEntry>,
-    nall: u32,
-    inner: Vec<DirInner>,
-    leaf: Vec<ChainRef>,
-    blocks: Vec<u32>,
-) -> bool {
+pub(crate) fn memo_keep(index: &sift_abi::HostRel, root: u32, version: u64, chain: Rc<Chain>) {
     let loc = rel_locator_ref(index);
     sift_dirchain_memo_drop(index);
-    let bytes = memo_bytes(segs.len(), leaf.len(), inner.len(), blocks.len());
+    let bytes = memo_bytes(chain.segs.len(), chain.leaves.len(), chain.inner.len(), chain.blocks.len());
     if !sift_cache_room(bytes) {
-        return false;
+        return;
     }
     let tick = sift_cache_tick();
     let need_reg = CHAIN_MEMO.with(|cell| {
         let mut c = cell.borrow_mut();
         let first = !c.registered;
         c.registered = true;
-        c.map.insert(loc, DirMemoEntry { root, version, used: tick, segs, nall, inner, leaf, blocks });
+        c.map.insert(loc, DirMemoEntry { root, version, used: tick, chain });
         c.lru.push_back(loc);
         first
     });
     if need_reg {
         sift_f1c_dirchain_cache_register();
     }
-    true
 }
-fn memo_lookup<T>(
-    index: &sift_abi::HostRel,
-    root: u32,
-    version: u64,
-    project: impl FnOnce(&DirMemoEntry) -> T,
-) -> Option<T> {
+pub(crate) fn memo_lookup(index: &sift_abi::HostRel, root: u32, version: u64) -> Option<Rc<Chain>> {
     let loc = rel_locator_ref(index);
     CHAIN_MEMO.with(|cell| {
         let mut c = cell.borrow_mut();
@@ -117,7 +98,7 @@ fn memo_lookup<T>(
                 return None;
             }
             e.used = sift_cache_tick();
-            project(e)
+            Rc::clone(&e.chain)
         };
         if let Some(pos) = c.lru.iter().position(|k| *k == loc) {
             c.lru.remove(pos);
@@ -125,20 +106,4 @@ fn memo_lookup<T>(
         c.lru.push_back(loc);
         Some(res)
     })
-}
-pub(crate) fn memo_find_ptrs(
-    index: &sift_abi::HostRel,
-    root: u32,
-    version: u64,
-) -> Option<(*const CSiftSegEntry, i32, *const u32, i32)> {
-    memo_lookup(index, root, version, |e| {
-        (e.segs.as_ptr(), e.segs.len() as i32, e.blocks.as_ptr(), e.blocks.len() as i32)
-    })
-}
-pub(crate) fn memo_find_clone(
-    index: &sift_abi::HostRel,
-    root: u32,
-    version: u64,
-) -> Option<(Vec<CSiftSegEntry>, u32, Vec<DirInner>, Vec<ChainRef>, Vec<u32>)> {
-    memo_lookup(index, root, version, |e| (e.segs.clone(), e.nall, e.inner.clone(), e.leaf.clone(), e.blocks.clone()))
 }

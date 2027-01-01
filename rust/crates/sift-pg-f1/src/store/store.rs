@@ -1,17 +1,15 @@
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::consts::SIFT_PAGE_DATA_OFFSET;
-use crate::guard::opt_slice;
 use crate::store::host::buf_page_info;
+use crate::store::ops::{Directory, SIFT_META_SIZE};
 use crate::store::shims::{
-    sift_f1c_dir_has_page_try, sift_f1c_dir_memo_cache_register, sift_f1c_dir_read_raw_try,
-    sift_f1c_dir_snap_copy_bytes_try, sift_f1c_dir_snap_info, sift_f1c_dir_version_pin_peek_try,
+    sift_f1c_dir_has_page_try, sift_f1c_dir_memo_cache_register, sift_f1c_dir_version_pin_peek_try,
     sift_f1c_err_format_newer_try, sift_f1c_err_live_corrupt_try, sift_f1c_limit_max_segments, sift_f1c_meta_peek_try,
     sift_f1c_meta_upgrade_bm25_f21_try, sift_f1c_new_gen_try, sift_f1c_recovery_in_progress, sift_f1c_rekey_layout_try,
     sift_f1c_rel_oid_file, with_buffer_unlocked,
 };
 use crate::store::types::CSiftSegEntry;
 use core::cell::RefCell;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::bytes::{PageBytes, u16_at, u32_at};
@@ -32,12 +30,16 @@ pub struct CSiftSbRange {
     pub lo: u32,
     pub hi: u32,
 }
+struct CachedDirectory {
+    meta: [u8; SIFT_META_SIZE],
+    segments: Vec<CSiftSegEntry>,
+}
 struct DirMemoSlot {
     index_oid: u32,
     rel_file: u32,
     used: u64,
     version: u32,
-    bytes: Vec<u8>,
+    data: std::rc::Rc<CachedDirectory>,
 }
 #[derive(Default)]
 struct DirMemoCache {
@@ -108,91 +110,81 @@ pub fn sift_dir_memo_drop(index: &HostRel) {
         }
     });
 }
-pub(crate) fn sift_rs_f1_dir_read_memo(index: &HostRel) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let rel = index.as_ptr();
-        let (mut oid, mut file) = (0u32, 0u32);
-        sift_f1c_rel_oid_file(index, &mut oid, &mut file);
-        let candidate_ver = DIR_MEMO.with(|cell| {
-            let c = cell.borrow();
-            c.slots.iter().flatten().find(|s| s.index_oid == oid && s.rel_file == file).map(|s| s.version)
-        });
-        if let Some(ver) = candidate_ver {
-            let known_out = crate::host::sift_index_known_out(rel);
-            if !known_out {
-                let cur_ver = sift_f1c_dir_version_pin_peek_try(index)?;
-                if cur_ver == ver {
-                    let tick = sift_cache_tick();
-                    let bytes = DIR_MEMO.with(|cell| {
-                        let mut c = cell.borrow_mut();
-                        for slot in &mut c.slots {
-                            if let Some(s) = slot
-                                && s.index_oid == oid
-                                && s.rel_file == file
-                            {
-                                s.used = tick;
-                                return Some(s.bytes.clone());
-                            }
-                        }
-                        None
-                    });
-                    if let Some(b) = bytes {
-                        return sift_f1c_dir_snap_copy_bytes_try(&b);
-                    }
-                }
-            }
-        }
-        let (snap, nbytes, ver, cacheable) = sift_f1c_dir_read_raw_try(index)?;
-        if cacheable && nbytes > 0 {
-            if sift_cache_room(nbytes) {
-                let raw = crate::guard::opt_slice(snap.cast::<u8>(), nbytes).to_vec();
+pub(crate) fn sift_rs_f1_dir_read_memo(index: &HostRel) -> Result<Directory, SiftError> {
+    let (mut oid, mut file) = (0u32, 0u32);
+    sift_f1c_rel_oid_file(index, &mut oid, &mut file);
+    let candidate_ver = DIR_MEMO.with(|cell| {
+        let c = cell.borrow();
+        c.slots.iter().flatten().find(|s| s.index_oid == oid && s.rel_file == file).map(|s| s.version)
+    });
+    if let Some(ver) = candidate_ver {
+        let known_out = unsafe { crate::host::sift_index_known_out(index.as_ptr()) };
+        if !known_out {
+            let cur_ver = sift_f1c_dir_version_pin_peek_try(index)?;
+            if cur_ver == ver {
                 let tick = sift_cache_tick();
-                let need_reg = DIR_MEMO.with(|cell| {
+                let cached = DIR_MEMO.with(|cell| {
                     let mut c = cell.borrow_mut();
-                    let first = !c.registered;
-                    c.registered = true;
-                    let target = c
-                        .slots
-                        .iter()
-                        .position(|s| s.as_ref().is_some_and(|e| e.index_oid == oid && e.rel_file == file))
-                        .or_else(|| c.slots.iter().position(Option::is_none))
-                        .unwrap_or_else(|| {
-                            c.slots
-                                .iter()
-                                .enumerate()
-                                .min_by_key(|(_, s)| s.as_ref().map_or(u64::MAX, |e| e.used))
-                                .map_or(0, |(i, _)| i)
-                        });
-                    c.slots[target] =
-                        Some(DirMemoSlot { index_oid: oid, rel_file: file, used: tick, version: ver, bytes: raw });
-                    first
+                    for slot in &mut c.slots {
+                        if let Some(s) = slot
+                            && s.index_oid == oid
+                            && s.rel_file == file
+                        {
+                            s.used = tick;
+                            return Some(std::rc::Rc::clone(&s.data));
+                        }
+                    }
+                    None
                 });
-                if need_reg {
-                    sift_f1c_dir_memo_cache_register();
+                if let Some(data) = cached {
+                    return Directory::cached(&data.meta, ver, &data.segments);
                 }
             }
         }
-        Ok(snap)
     }
+    let snap = Directory::read(index)?;
+    let header = snap.header();
+    if header.nchain == 0 && !header.partial && sift_cache_room(header.total_bytes()) {
+        let tick = sift_cache_tick();
+        let need_reg = DIR_MEMO.with(|cell| {
+            let mut c = cell.borrow_mut();
+            let first = !c.registered;
+            c.registered = true;
+            let target = c
+                .slots
+                .iter()
+                .position(|s| s.as_ref().is_some_and(|e| e.index_oid == oid && e.rel_file == file))
+                .or_else(|| c.slots.iter().position(Option::is_none))
+                .unwrap_or_else(|| {
+                    c.slots
+                        .iter()
+                        .enumerate()
+                        .min_by_key(|(_, s)| s.as_ref().map_or(u64::MAX, |e| e.used))
+                        .map_or(0, |(i, _)| i)
+                });
+            c.slots[target] = Some(DirMemoSlot {
+                index_oid: oid,
+                rel_file: file,
+                used: tick,
+                version: header.version,
+                data: std::rc::Rc::new(CachedDirectory { meta: header.meta, segments: snap.segments().to_vec() }),
+            });
+            first
+        });
+        if need_reg {
+            sift_f1c_dir_memo_cache_register();
+        }
+    }
+    Ok(snap)
 }
 pub(crate) fn sift_rs_f1_dir_corpus_stats(index: &HostRel) -> Result<Option<(u64, u64, u64)>, SiftError> {
-    unsafe {
-        let snap = sift_rs_f1_dir_read_memo(index)?;
-        if snap.is_null() {
-            return Ok(None);
-        }
-        let mut ndocs = 0u64;
-        let mut sum_dl = 0u64;
-        let mut nsegs = 0i32;
-        let mut segs_ptr = ptr::null();
-        sift_f1c_dir_snap_info(snap.cast(), &mut ndocs, &mut sum_dl, &mut nsegs, &mut segs_ptr);
-        if ndocs == 0 || sum_dl == 0 {
-            return Ok(None);
-        }
-        let segs = opt_slice(segs_ptr, nsegs.max(0) as usize);
-        let bytes: u64 = segs.iter().map(|s| s.bytes).sum();
-        Ok(Some((ndocs, sum_dl, bytes)))
+    let snap = sift_rs_f1_dir_read_memo(index)?;
+    let (ndocs, sum_dl) = (snap.header().meta_u64(32), snap.header().meta_u64(40));
+    if ndocs == 0 || sum_dl == 0 {
+        return Ok(None);
     }
+    let bytes = snap.segments().iter().map(|s| s.bytes).sum();
+    Ok(Some((ndocs, sum_dl, bytes)))
 }
 pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
     segs_ptr: &[CSiftSegEntry],

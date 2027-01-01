@@ -8,7 +8,6 @@ use crate::store::space_relocation::{
     ST_L1_PARTS, ST_LAST_MAINT_AT, ST_MAINT_DUE, ST_META_BYTES, ST_UTIL_PCT, STATUS_GRANULES_COLUMN,
     STATUS_MAINT_FAILURES_COLUMN, STORE_JOB_MERGE, STORE_JOB_REWRITE, StoreMaintenanceResult, StoreStatusRow,
 };
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::UnlockRelationOid;
 pub(crate) fn insp_fill_f1_rs(row: &mut StoreStatusRow, r: &InspectRelation, sp: &CApiSpace) -> Result<(), SiftError> {
@@ -25,22 +24,20 @@ pub(crate) fn insp_fill_f1_rs(row: &mut StoreStatusRow, r: &InspectRelation, sp:
             granules = sp.granules;
             last_maint = sp.last_maint_at;
         } else {
-            let dir = if table {
+            if table {
                 let state = crate::dml::core_orch::tbl_rel(&*rel)?;
                 let mut da = pg_leaf!(InspectRuntime; n0: 19, p0: state.as_host().cast::<core::ffi::c_void>());
                 da.read();
-                da.p1.cast::<CSiftDirSnapshot>()
+                let d = &*da.p1.cast::<CSiftDirSnapshot>();
+                sum = sift_rs_f1_inspect_dir_summary(d.segs_slice(), d.meta_u32(20), true);
+                last_maint = 0;
             } else {
-                try_dir_read(&*rel, true, ptr::null())?
-            };
-            let d = &*dir;
-            sift_rs_f1_inspect_dir_summary(d.segs_ptr(), d.nsegs, d.meta_u32(20), table, &mut sum);
-            last_maint = if table { 0 } else { i64::from_ne_bytes(d.meta[672..680].try_into().unwrap_or([0; 8])) };
-            if am == SIFT_API_COL {
-                granules = sift_cseg_dir_units(dir.cast()) as i64;
-            }
-            if !table {
-                sift_dir_free(dir);
+                let dir = Directory::read(&*rel)?;
+                sum = sift_rs_f1_inspect_dir_summary(dir.segments(), dir.header().meta_u32(20), false);
+                last_maint = dir.header().meta_u64(672) as i64;
+                if am == SIFT_API_COL {
+                    granules = sift_cseg_dir_units(dir.as_ptr().cast()) as i64;
+                }
             }
         }
         let (mut size, mut meta_b, mut used_b) = (0i64, 0i64, 0i64);
@@ -168,17 +165,8 @@ pub(crate) fn insp_maint_tbl_rs(
     }
 }
 pub(crate) fn insp_prog_rs(idx: &sift_abi::HostRel, promote: bool) -> Result<i64, SiftError> {
-    let s = try_dir_read(idx, true, ptr::null())?;
-    let total = unsafe {
-        let v = sift_rs_f1_inspect_progress_total(
-            opt_slice((*s).segs_ptr(), (*s).nsegs.max(0) as usize),
-            (*s).nsegs,
-            promote,
-        );
-        sift_dir_free(s);
-        v
-    };
-    Ok(total)
+    let dir = Directory::read(idx)?;
+    Ok(sift_rs_f1_inspect_progress_total(dir.segments(), promote))
 }
 pub(crate) fn insp_q_mark_rs(rel: &sift_abi::HostRel, already: bool) -> Result<(), SiftError> {
     if already {
@@ -187,11 +175,6 @@ pub(crate) fn insp_q_mark_rs(rel: &sift_abi::HostRel, already: bool) -> Result<(
     update_dir(rel, 0, |dir| dir.meta.flags |= SIFT_META_QUARANTINED)
 }
 pub(crate) fn insp_long_words_rs(rel: &sift_abi::HostRel) -> Result<i64, SiftError> {
-    let s = try_dir_read(rel, true, ptr::null())?;
-    let v = unsafe {
-        let v = i64::from(((*s).meta_u32(20) & SIFT_META_LONG_WORDS) != 0);
-        sift_dir_free(s);
-        v
-    };
-    Ok(v)
+    let dir = Directory::read(rel)?;
+    Ok(i64::from((dir.header().meta_u32(20) & SIFT_META_LONG_WORDS) != 0))
 }

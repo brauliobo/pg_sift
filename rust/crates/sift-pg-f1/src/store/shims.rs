@@ -34,7 +34,6 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::ops::f1c_take_free_rs;
     pub(crate) use crate::store::ops::f1c_write_fl_chain_rs;
     pub(crate) use crate::store::ops::f1c_write_new_pages_rs;
-    pub(crate) use crate::store::ops::sift_dir_free;
     pub(crate) use crate::store::ops::sift_dir_version_peek;
 
     pub(crate) use crate::store::space_relocation::{
@@ -60,7 +59,7 @@ pub(crate) mod prelude {
 pub(crate) use self::prelude::*;
 #[cfg(feature = "testing")]
 use crate::store::host::InspectLimits;
-use crate::store::host::{InspectRuntime, StoreGate, StoreLock, StoreWal};
+use crate::store::host::{StoreGate, StoreLock, StoreWal};
 pub(crate) use crate::store::relation_hooks::{
     sift_f1i_verify_run_try, sift_f1lt_check_interrupts_try, sift_f1s_cut_lock_try, sift_f1s_lock_for_cut_try,
     sift_f1s_note_shrink_try, sift_f1s_online_fallback_possible, sift_f1s_orphan_sweep_try, sift_f1s_rel_file_is_new,
@@ -89,26 +88,11 @@ pub(crate) fn sift_f1c_rel_oid_file(index: &sift_abi::HostRel, oid_out: &mut u32
     *oid_out = ri.oid;
     *file_out = ri.rel_file;
 }
+pub(crate) use crate::store::host::try_rel_nblocks as sift_f1c_rel_nblocks_try;
+pub(crate) use crate::store::shims::prelude::f1c_lock_meta_rs as sift_f1c_lock_meta_try;
 pub(crate) use crate::store::shims::prelude::{
     f1c_apply_free_page as sift_f1c_apply_free_page, f1c_meta_hwm_head as sift_f1c_meta_hwm_head,
 };
-pub(crate) unsafe fn sift_f1c_dir_snap_info(
-    snap: *const CSiftDirSnapshot,
-    ndocs_out: &mut u64,
-    sum_dl_out: &mut u64,
-    nsegs_out: &mut i32,
-    segs_out: &mut *const CSiftSegEntry,
-) {
-    unsafe {
-        let s = &*(snap);
-        *ndocs_out = s.meta_u64(32);
-        *sum_dl_out = s.meta_u64(40);
-        *nsegs_out = s.nsegs;
-        *segs_out = s.segs_ptr();
-    }
-}
-pub(crate) use crate::store::host::try_rel_nblocks as sift_f1c_rel_nblocks_try;
-pub(crate) use crate::store::shims::prelude::f1c_lock_meta_rs as sift_f1c_lock_meta_try;
 pub(crate) fn sift_f1c_horizon_try(index: &sift_abi::HostRel) -> Result<u64, sift_host::SiftError> {
     Ok(unsafe { pg_leaf!(StoreLock; n0: 12, p0: index.as_ptr()).try_run()? }.u0)
 }
@@ -162,24 +146,6 @@ pub(crate) fn sift_f1c_dir_version_pin_peek_try(index: &sift_abi::HostRel) -> Re
     unsafe { ReleaseBuffer(b) };
     Ok(ver)
 }
-pub(crate) fn sift_f1c_dir_read_raw_try(
-    index: &sift_abi::HostRel,
-) -> Result<(*mut c_void, usize, u32, bool), sift_host::SiftError> {
-    let s = crate::store::ops::try_dir_read(index, true, ptr::null())?;
-    let sr = unsafe { &*s };
-    Ok((s.cast(), sr.total_bytes(), sr.version, sr.nchain == 0 && !sr.partial))
-}
-pub(crate) unsafe fn sift_f1c_dir_snap_copy_bytes_try(raw: &[u8]) -> Result<*mut c_void, sift_host::SiftError> {
-    unsafe {
-        let p = crate::common::pg_alloc_aligned(ptr::null_mut(), raw.len(), 8, false)?;
-        sift_pg_base::guard::opt_slice_mut(p.cast::<core::mem::MaybeUninit<u8>>(), raw.len()).write_copy_of_slice(raw);
-        let c = &mut *(p.cast::<CSiftDirSnapshot>());
-        c.chain = ptr::null_mut();
-        c.nchain = 0;
-        Ok(p.cast())
-    }
-}
-
 pub(crate) use crate::store::shims::prelude::f1c_dir_has_page_rs as sift_f1c_dir_has_page_try;
 pub(crate) use crate::store::shims::prelude::{
     f1c_meta_peek_rs as sift_f1c_meta_peek_try, f1c_meta_upgrade_bm25_f21_rs as sift_f1c_meta_upgrade_bm25_f21_try,
@@ -259,37 +225,6 @@ pub(crate) unsafe fn sift_f1s_lane_extents_try(
         Ok((ext, n))
     }
 }
-pub(crate) struct F1sDirRead {
-    pub(crate) snap: *mut c_void,
-    pub(crate) hwm: u32,
-    pub(crate) in_backoff: bool,
-    pub(crate) segs: *const CSiftSegEntry,
-    pub(crate) nsegs: i32,
-    pub(crate) chain: *const u32,
-    pub(crate) nchain: i32,
-}
-pub(crate) unsafe fn sift_f1s_dir_read_try(rel: &sift_abi::HostRel) -> Result<F1sDirRead, sift_host::SiftError> {
-    unsafe {
-        let s = crate::store::ops::try_dir_read(rel, true, ptr::null())?;
-        let mut ba = pg_leaf!(InspectRuntime; n0: 13);
-        ba.p0 = (*s).meta.as_ptr().cast::<core::ffi::c_void>().cast_mut();
-        ba.read();
-        let sr = &*s;
-        Ok(F1sDirRead {
-            snap: s.cast(),
-            hwm: sr.meta_u32(52),
-            in_backoff: ba.b0,
-            segs: sr.segs_ptr(),
-            nsegs: sr.nsegs,
-            chain: sr.chain,
-            nchain: sr.nchain,
-        })
-    }
-}
-pub(crate) unsafe fn sift_f1s_dir_free(snap: *mut sift_abi::HostSnap) {
-    unsafe { sift_dir_free(snap.cast()) };
-}
-
 pub(crate) use crate::store::space_relocation::{
     cut_say_relocated_rs as sift_cut_say_relocated, cut_say_truncated_rs as sift_cut_say_truncated,
 };

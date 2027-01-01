@@ -6,16 +6,17 @@ pub(crate) use crate::host::sift_vacuum_rewrite_cap;
 use crate::pg::externs::sift_xid_unassignable;
 use crate::store::fl::{store_free_below_rs, store_free_profile_rs, try_store_free_stats};
 use crate::store::freelist_ops::sift_store_cut_online;
+use crate::store::host::InspectRuntime;
+use crate::store::ops::Directory;
 use crate::store::relocate::RsShrinkLayout;
 pub(crate) use crate::store::shims::sift_store_space_exclusive;
 pub(crate) use crate::store::shims::{
     sift_cut_say_relocated, sift_cut_say_truncated, sift_f1s_check_interrupts_try, sift_f1s_cut_lock_try,
-    sift_f1s_dir_free, sift_f1s_dir_read_try, sift_f1s_imm_extents_rs, sift_f1s_lane_extents_try,
-    sift_f1s_lock_for_cut_try, sift_f1s_note_shrink_try, sift_f1s_online_fallback_possible, sift_f1s_orphan_sweep_try,
-    sift_f1s_rel_file_is_new, sift_f1s_rel_is_index, sift_f1s_run_chain_step_try, sift_f1s_run_move_step_try,
-    sift_f1s_run_shift_step_try, sift_f1s_run_shrink_step_try, sift_f1s_say_skipped, sift_f1s_skip_level,
-    sift_f1s_space_test_point, sift_f1s_standby_streams, sift_f1s_store_tail_blocks_try, sift_f1s_store_truncate_try,
-    sift_f1s_test_space_error_try, sift_f1s_unlock_rel,
+    sift_f1s_imm_extents_rs, sift_f1s_lane_extents_try, sift_f1s_lock_for_cut_try, sift_f1s_note_shrink_try,
+    sift_f1s_online_fallback_possible, sift_f1s_orphan_sweep_try, sift_f1s_rel_file_is_new, sift_f1s_rel_is_index,
+    sift_f1s_run_chain_step_try, sift_f1s_run_move_step_try, sift_f1s_run_shift_step_try, sift_f1s_run_shrink_step_try,
+    sift_f1s_say_skipped, sift_f1s_skip_level, sift_f1s_space_test_point, sift_f1s_standby_streams,
+    sift_f1s_store_tail_blocks_try, sift_f1s_store_truncate_try, sift_f1s_test_space_error_try, sift_f1s_unlock_rel,
 };
 use crate::store::shrink_layout::{sift_rs_f1_shrink_layout, sift_store_shrink_fits};
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
@@ -26,6 +27,7 @@ use sift_f1_store::dir_substrate::space::{TRUNCATE_FRACTION, TRUNCATE_MIN_BLOCKS
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg_leaf;
 const SPACE_MIN_RUN: u32 = 16;
 const SPACE_SMALL_RUN_FRACTION: i64 = 5;
 pub(crate) const SPACE_ROUNDS: usize = 64;
@@ -234,34 +236,22 @@ pub(crate) fn shrink_chain(rel: &HostRel, chain: &[u32], keep: u32) -> Result<u6
     let (done, deferred) = sift_f1s_run_chain_step_try(rel, keep)?;
     Ok(if done && !deferred { above * (SIFT_BLCKSZ as u64) } else { 0 })
 }
-pub(crate) struct DirSnapGuard {
-    pub(crate) snap: *mut c_void,
-    pub(crate) hwm: u32,
-    pub(crate) backoff: bool,
-    pub(crate) segs: Vec<CSiftSegEntry>,
-    pub(crate) chain: Vec<u32>,
-}
-impl Drop for DirSnapGuard {
-    fn drop(&mut self) {
-        if !self.snap.is_null() {
-            unsafe { sift_f1s_dir_free(self.snap.cast()) };
-        }
+impl Directory {
+    pub(crate) fn hwm(&self) -> u32 {
+        self.header().meta_u32(crate::store::ops::SIFT_META_OFF_HWM)
     }
-}
-pub(crate) fn dir_read_snap(rel: &HostRel) -> Result<DirSnapGuard, SiftError> {
-    unsafe {
-        let d = sift_f1s_dir_read_try(rel)?;
-        let segs = crate::guard::opt_slice(d.segs, d.nsegs.max(0) as usize).to_vec();
-        let chain = crate::guard::opt_slice(d.chain, d.nchain.max(0) as usize).to_vec();
-        Ok(DirSnapGuard { snap: d.snap, hwm: d.hwm, backoff: d.in_backoff, segs, chain })
+    pub(crate) fn backoff(&self) -> bool {
+        let mut ba = pg_leaf!(InspectRuntime; n0: 13, p0: self.header().meta.as_ptr().cast_mut());
+        unsafe { ba.read() };
+        ba.b0
     }
 }
 #[cfg(feature = "testing")]
 pub fn relocate_test(rel: &HostRel, recut: u64) -> Result<bool, SiftError> {
-    let dir = dir_read_snap(rel)?;
+    let dir = Directory::read(rel)?;
     let mut best = None;
     let mut top = 0;
-    for entry in dir.segs.iter().filter(|e| e.kind == SiftSegKind::Immutable as u8) {
+    for entry in dir.segments().iter().filter(|e| e.kind == SiftSegKind::Immutable as u8) {
         let release = seg_extents(rel, entry)?;
         let end = release.iter().map(|e| e.start + e.nblocks).max().unwrap_or(0);
         if end > top {
@@ -272,19 +262,18 @@ pub fn relocate_test(rel: &HostRel, recut: u64) -> Result<bool, SiftError> {
     let Some((entry, release)) = best else { return Ok(false) };
     sift_store_space_exclusive(true);
     let result = crate::store::freelist_ops::recycle_rel(rel)
-        .and_then(|_| sift_f1s_run_move_step_try(rel, entry, &release, dir.hwm, u64::MAX, recut));
+        .and_then(|_| sift_f1s_run_move_step_try(rel, entry, &release, dir.hwm(), u64::MAX, recut));
     sift_store_space_exclusive(false);
     result.map(|(_, written, _)| written > 0)
 }
 fn space_relocate(rel: &HostRel, mut budget: u64) -> Result<(), SiftError> {
     while budget > 0 {
-        let dir = dir_read_snap(rel)?;
-        let (hwm, backoff, segs_vec) = (dir.hwm, dir.backoff, dir.segs.clone());
-        drop(dir);
+        let dir = Directory::read(rel)?;
+        let (hwm, backoff, segs) = (dir.hwm(), dir.backoff(), dir.segments());
         if backoff {
             break;
         }
-        let ssegs = space_segments(rel, &segs_vec)?;
+        let ssegs = space_segments(rel, segs)?;
         let (mut n, _gain, mut limit) = space_plan_pass(rel, hwm, budget, &ssegs, SPACE_MIN_RUN)?;
         if n == 0 && !ssegs.is_empty() {
             let fb = store_free_below_rs(rel, ssegs[0].end, 1)?;
@@ -296,7 +285,7 @@ fn space_relocate(rel: &HostRel, mut budget: u64) -> Result<(), SiftError> {
         }
         if n == 0 {
             let Some(top_s) = ssegs.first() else { break };
-            let Some(e) = segs_vec.iter().find(|x| x.generation == top_s.generation) else {
+            let Some(e) = segs.iter().find(|x| x.generation == top_s.generation) else {
                 break;
             };
             if e.kind != SiftSegKind::Immutable as u8 {
@@ -325,8 +314,8 @@ fn space_relocate(rel: &HostRel, mut budget: u64) -> Result<(), SiftError> {
             continue;
         }
         for target in ssegs.iter().take(n) {
-            let dir2 = dir_read_snap(rel)?;
-            let e_opt = dir2.segs.iter().find(|x| x.generation == target.generation).copied();
+            let dir2 = Directory::read(rel)?;
+            let e_opt = dir2.segments().iter().find(|x| x.generation == target.generation).copied();
             drop(dir2);
             let Some(e) = e_opt else { continue };
             let ext_v = seg_extents(rel, &e)?;
@@ -346,25 +335,24 @@ fn space_relocate(rel: &HostRel, mut budget: u64) -> Result<(), SiftError> {
     Ok(())
 }
 fn space_chain(rel: &HostRel) -> Result<u64, SiftError> {
-    let dir = dir_read_snap(rel)?;
-    let (hwm, segs_vec, chain_vec) = (dir.hwm, dir.segs.clone(), dir.chain.clone());
-    drop(dir);
-    let lo = if !chain_vec.is_empty() {
-        let ssegs = space_segments(rel, &segs_vec)?;
+    let dir = Directory::read(rel)?;
+    let (hwm, segs, chain) = (dir.hwm(), dir.segments(), dir.chain());
+    let lo = if !chain.is_empty() {
+        let ssegs = space_segments(rel, segs)?;
         ssegs.first().map_or(0, |s| s.end)
     } else {
         0
     };
-    let hi = if !chain_vec.is_empty() { hwm } else { 0 };
+    let hi = if !chain.is_empty() { hwm } else { 0 };
     let fp = FreeProfileGuard::open(rel, 1)?;
     let lo = sift_host::sort::partition_point_usize(lo as usize, hi as usize, |mid| {
         let mid = mid as u32;
-        let above = chain_vec.iter().filter(|&&b| b >= mid).count();
-        let need = if above > 0 { (above * 2 + SPACE_CHAIN_SPARE as usize).min(chain_vec.len() + 1) as i64 } else { 0 };
+        let above = chain.iter().filter(|&&b| b >= mid).count();
+        let need = if above > 0 { (above * 2 + SPACE_CHAIN_SPARE as usize).min(chain.len() + 1) as i64 } else { 0 };
         fp.below(mid) < need
     }) as u32;
     drop(fp);
-    shrink_chain(rel, &chain_vec, lo)
+    shrink_chain(rel, chain, lo)
 }
 pub(crate) fn cut_locked(rel: &HostRel, elevel: i32, budget: u64) -> Result<u32, SiftError> {
     CUT_WHY.with(|c| c.set(SIFT_SHRINK_OPEN));

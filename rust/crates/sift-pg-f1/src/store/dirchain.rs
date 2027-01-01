@@ -1,24 +1,25 @@
 use crate::abi::consts::BUFFER_LOCK_SHARE;
-use crate::common::{corrupt_index_err, pg_alloc_u8 as pg_alloc, pg_free};
+use crate::common::{corrupt_index_err, pg_alloc_u8 as pg_alloc};
 use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET};
-use crate::store::dirchain_memo::{memo_find_clone, memo_find_ptrs, memo_keep};
+use crate::store::dirchain_memo::{memo_keep, memo_lookup};
 use crate::store::shims::{
     sift_f1c_buf_copy_page, sift_f1c_read_locked_try, sift_f1c_recovery_in_progress, sift_f1c_ref_span_try,
     sift_f1c_unlock_release_buf,
 };
 use crate::store::store::rel_name;
 use crate::store::types::{CSiftDirChain, CSiftSegEntry};
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicI32, Ordering};
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
+use sift_abi::range::SiftKeyRange;
 use sift_f1_store::dir_substrate::wire::{SIFT_CHAIN_LEAF_CAP, SIFT_CHAIN_ROOT_CAP, SIFT_DIR_FLAT_MAX, SiftPageType};
-use sift_f1_store::dirchain::{Chain, ChainPages, ChainRef, DirInner, KeySpan, read_chain};
+use sift_f1_store::dirchain::{Chain, ChainPages, ChainRef, read_chain};
 use sift_host::SiftError;
 use sift_page::page::{SiftPageOpaque, page_layout_ok, page_used};
+use std::rc::Rc;
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_dir_flat_max: AtomicI32 = AtomicI32::new(0);
@@ -63,17 +64,6 @@ pub fn flat_max() -> i32 {
 }
 pub use self::flat_max as sift_dir_flat_max;
 pub use self::leaf_cap as sift_dirchain_leaf_cap;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftDirEntries {
-    pub segs: *const CSiftSegEntry,
-    pub nsegs: i32,
-    pub _pad0: i32,
-    pub blocks: *const u32,
-    pub nblocks: i32,
-    pub kept: bool,
-    pub _pad1: [u8; 3],
-}
 fn check_chain_page(
     index: &HostRel,
     blk: u32,
@@ -126,21 +116,32 @@ impl ChainPages for DirChainPages<'_> {
 fn chain_corrupt(index: &HostRel, detail: String) -> SiftError {
     corrupt_index_err(format!("sift index \"{}\" is corrupted", rel_name(index)), detail)
 }
-fn chain_read_rs(index: &HostRel, root: u32, version: u64, keys: Option<KeySpan<'_>>) -> Result<Chain, SiftError> {
-    read_chain(&mut DirChainPages(index), root, version, root_cap(), keys)
+pub fn read_directory_chain(
+    index: &HostRel,
+    root: u32,
+    version: u64,
+    keys: Option<&SiftKeyRange>,
+) -> Result<Chain, SiftError> {
+    let Some(keys) = keys else { return read_chain(&mut DirChainPages(index), root, version, root_cap(), None) };
+    let span = |refs: &[ChainRef]| {
+        let (from, to) = sift_f1c_ref_span_try(index, refs, keys)?;
+        Ok(from as usize..to as usize)
+    };
+    read_chain(&mut DirChainPages(index), root, version, root_cap(), Some(&span))
 }
-#[allow(clippy::too_many_arguments)]
-fn fill_c_chain_outputs(
+pub(crate) fn load_directory_chain(index: &HostRel, root: u32, version: u64) -> Result<Rc<Chain>, SiftError> {
+    if let Some(chain) = memo_lookup(index, root, version) {
+        return Ok(chain);
+    }
+    let chain = Rc::new(read_directory_chain(index, root, version, None)?);
+    memo_keep(index, root, version, Rc::clone(&chain));
+    Ok(chain)
+}
+pub(crate) fn fill_c_chain_outputs(
     root: u32,
     room: i32,
-    segs_slice: &[CSiftSegEntry],
-    nall: u32,
-    inner_slice: &[DirInner],
-    leaf_slice: &[ChainRef],
-    blocks_slice: &[u32],
-    segs_out: *mut *mut CSiftSegEntry,
-    chain_out: &mut CSiftDirChain,
-) -> Result<i32, SiftError> {
+    chain: &Chain,
+) -> Result<(*mut CSiftSegEntry, CSiftDirChain, i32), SiftError> {
     fn alloc_copy_t<T: Copy>(src: &[T], cap: usize) -> Result<*mut T, SiftError> {
         unsafe {
             let p = (pg_alloc(ptr::null_mut(), cap.max(1) * size_of::<T>(), false))?.cast::<T>();
@@ -148,139 +149,20 @@ fn fill_c_chain_outputs(
             Ok(p)
         }
     }
-    let n = segs_slice.len();
-    let segs_p = alloc_copy_t(segs_slice, n + room.max(0) as usize)?;
-    let inner_p = alloc_copy_t(inner_slice, inner_slice.len())?;
-    let leaf_p = alloc_copy_t(leaf_slice, leaf_slice.len())?;
-    let blocks_p = alloc_copy_t(blocks_slice, blocks_slice.len())?;
-    unsafe {
-        *segs_out = segs_p;
-        *chain_out = CSiftDirChain {
-            root,
-            nall,
-            ninner: inner_slice.len() as u32,
-            _pad0: 0,
-            inner: inner_p,
-            nleaves: leaf_slice.len() as u32,
-            _pad1: 0,
-            leaf: leaf_p,
-            blocks: blocks_p,
-            nblocks: blocks_slice.len() as i32,
-            maxblocks: blocks_slice.len().max(1) as i32,
-        };
-    }
-    Ok(n as i32)
-}
-pub unsafe fn sift_dirchain_entries_release(ent: &mut CSiftDirEntries) {
-    if !ent.kept {
-        unsafe {
-            pg_free(ent.segs.cast_mut());
-            pg_free(ent.blocks.cast_mut());
-        }
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_dirchain_entries(
-    index: &HostRel,
-    root: u32,
-    version: u64,
-    out: &mut CSiftDirEntries,
-) -> Result<(), SiftError> {
-    unsafe {
-        if let Some((segs, nsegs, blocks, nblocks)) = memo_find_ptrs(index, root, version) {
-            *out = CSiftDirEntries { segs, nsegs, _pad0: 0, blocks, nblocks, kept: true, _pad1: [0; 3] };
-            return Ok(());
-        }
-        let r = chain_read_rs(index, root, version, None)?;
-        let kept = memo_keep(index, root, version, r.segs.clone(), r.nall, r.inner, r.leaves, r.blocks.clone());
-        if kept && let Some((segs, nsegs, blocks, nblocks)) = memo_find_ptrs(index, root, version) {
-            *out = CSiftDirEntries { segs, nsegs, _pad0: 0, blocks, nblocks, kept: true, _pad1: [0; 3] };
-            return Ok(());
-        }
-        let (n, nb) = (r.segs.len(), r.blocks.len());
-        let segs_p = pg_alloc(ptr::null_mut(), n.max(1) * size_of::<CSiftSegEntry>(), false)?.cast::<CSiftSegEntry>();
-        let blks_p = pg_alloc(ptr::null_mut(), nb.max(1) * size_of::<u32>(), false)?.cast::<u32>();
-        if n > 0 {
-            sift_pg_base::guard::copy_opt(r.segs.as_ptr(), segs_p, n);
-        }
-        if nb > 0 {
-            sift_pg_base::guard::copy_opt(r.blocks.as_ptr(), blks_p, nb);
-        }
-        *out = CSiftDirEntries {
-            segs: segs_p,
-            nsegs: n as i32,
-            _pad0: 0,
-            blocks: blks_p,
-            nblocks: nb as i32,
-            kept: false,
-            _pad1: [0; 3],
-        };
-        Ok(())
-    }
-}
-pub(crate) fn sift_rs_f1_dirchain_load(
-    index: &HostRel,
-    root: u32,
-    version: u64,
-    segs_out: &mut *mut CSiftSegEntry,
-    chain_out: &mut CSiftDirChain,
-    n_out: &mut i32,
-) -> Result<(), SiftError> {
-    let cached = memo_find_clone(index, root, version);
-    let (segs, nall, inner, leaf, blocks) = if let Some(s) = cached {
-        s
-    } else {
-        let r = chain_read_rs(index, root, version, None)?;
-        let _ = memo_keep(
-            index,
-            root,
-            version,
-            r.segs.clone(),
-            r.nall,
-            r.inner.clone(),
-            r.leaves.clone(),
-            r.blocks.clone(),
-        );
-        (r.segs, r.nall, r.inner, r.leaves, r.blocks)
+    let n = chain.segs.len();
+    let segs = alloc_copy_t(&chain.segs, n + room.max(0) as usize)?;
+    let out = CSiftDirChain {
+        root,
+        nall: chain.nall,
+        ninner: chain.inner.len() as u32,
+        _pad0: 0,
+        inner: alloc_copy_t(&chain.inner, chain.inner.len())?,
+        nleaves: chain.leaves.len() as u32,
+        _pad1: 0,
+        leaf: alloc_copy_t(&chain.leaves, chain.leaves.len())?,
+        blocks: alloc_copy_t(&chain.blocks, chain.blocks.len())?,
+        nblocks: chain.blocks.len() as i32,
+        maxblocks: chain.blocks.len().max(1) as i32,
     };
-    let n = fill_c_chain_outputs(root, 0, &segs, nall, &inner, &leaf, &blocks, segs_out, &mut *(chain_out))?;
-    *n_out = n;
-    Ok(())
-}
-#[derive(Debug)]
-pub struct SiftRsF1DirchainReadArgs<'a> {
-    pub index: &'a HostRel,
-    pub root: u32,
-    pub version: u64,
-    pub room: i32,
-    pub keys: *const c_void,
-    pub segs_out: *mut *mut CSiftSegEntry,
-    pub chain_out: *mut CSiftDirChain,
-    pub n_out: *mut i32,
-}
-pub unsafe fn sift_rs_f1_dirchain_read(
-    SiftRsF1DirchainReadArgs { index, root, version, room, keys, segs_out, chain_out, n_out }: SiftRsF1DirchainReadArgs<
-        '_,
-    >,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let span = |refs: &[ChainRef]| {
-            let (from, to) = sift_f1c_ref_span_try(index, refs, refs.len() as u32, keys)?;
-            Ok(from as usize..to as usize)
-        };
-        let keys: Option<KeySpan<'_>> = if keys.is_null() { None } else { Some(&span) };
-        let r = chain_read_rs(index, root, version, keys)?;
-        let n = fill_c_chain_outputs(
-            root,
-            room,
-            &r.segs,
-            r.nall,
-            &r.inner,
-            &r.leaves,
-            &r.blocks,
-            segs_out,
-            &mut *(chain_out),
-        )?;
-        *n_out = n;
-        Ok(())
-    }
+    Ok((segs, out, n as i32))
 }

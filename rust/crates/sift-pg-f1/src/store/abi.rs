@@ -1,5 +1,5 @@
 use crate::store::dir_edit::update_dir;
-use crate::store::directory_exports::sift_dir_free;
+use crate::store::ops::Directory;
 use crate::store::ops::prelude::*;
 use crate::store::ops::{
     CSiftDirChange, CSiftDirSnapshot, MAX_LOCKED_ALLOCATION_BLOCKS, SIFT_FREELIST_CAP, SIFT_META_OFF_ANALYZER_HASH,
@@ -8,7 +8,7 @@ use crate::store::ops::{
 };
 use crate::store::upd_run::try_store_update;
 use sift_abi::bytes::{put_u32_at, put_u64_at, u64_at};
-use sift_abi::range::SiftRange;
+use sift_abi::range::SiftKeyRange;
 use sift_col_am::range::range_span;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
@@ -106,22 +106,19 @@ pub(crate) fn f1c_live_rewrite_page_rs(
     })?;
     Ok(true)
 }
-pub(crate) unsafe fn f1c_ref_span_rs(
+pub(crate) fn f1c_ref_span_rs(
     index: &sift_abi::HostRel,
     refs: &[ChainRef],
-    n: u32,
-    keys: *const c_void,
+    keys: &SiftKeyRange,
 ) -> Result<(u32, u32), SiftError> {
-    let mut bounds = vec![<sift_pg_core::sys::root::range::SiftBound as FromZeros>::new_zeroed(); n.max(1) as usize];
+    let mut bounds = vec![<sift_pg_core::sys::root::range::SiftBound as FromZeros>::new_zeroed(); refs.len()];
     for (i, r) in refs.iter().enumerate() {
         if !unsafe { sift_bound_unpack(r.lo.as_ptr(), &mut bounds[i]) } {
             let msg = format!("The lower bound of directory reference {i} is no bound.");
             try_raise_store_corrupt(index, &msg)?;
         }
     }
-    let shared = unsafe { *keys.cast::<u8>().add(80) != 0 };
-    let keys = unsafe { keys.cast::<SiftRange>().as_ref() };
-    Ok(keys.map_or((0, 0), |keys| range_span(n, keys, shared, |i| bounds[i as usize])))
+    Ok(range_span(refs.len() as u32, &keys.keys, keys.shared, |i| bounds[i as usize]))
 }
 pub(crate) fn f1c_write_new_pages_rs(
     index: &sift_abi::HostRel,
@@ -184,10 +181,9 @@ pub(crate) fn f1c_dir_has_page_rs(
     blk: u32,
 ) -> Result<bool, SiftError> {
     let rel = index.as_ptr();
-    let snap = dir_read_segs_rs(index)?;
+    let snap = Directory::read_segments(index)?;
     let mut found = false;
-    let segs = unsafe { (*snap).segs_slice() };
-    for s in segs {
+    for s in snap.segments() {
         if s.generation != generation {
             continue;
         }
@@ -198,13 +194,7 @@ pub(crate) fn f1c_dir_has_page_rs(
         {
             found = true;
         } else {
-            let (_used, hdr_ptr) = match seg_read_header_used_rs(rel, s) {
-                Ok(v) => v,
-                Err(e) => {
-                    unsafe { sift_dir_free(snap) };
-                    return Err(e);
-                }
-            };
+            let (_used, hdr_ptr) = seg_read_header_used_rs(rel, s)?;
             unsafe {
                 let live_first = ptr::read_unaligned(hdr_ptr.add(44).cast::<u32>());
                 let live_npages = ptr::read_unaligned(hdr_ptr.add(48).cast::<u32>());
@@ -229,49 +219,27 @@ pub(crate) fn f1c_dir_has_page_rs(
             break;
         }
     }
-    unsafe { sift_dir_free(snap) };
     Ok(found)
 }
-pub(crate) fn dir_read_segs_rs(index: &sift_abi::HostRel) -> Result<*mut CSiftDirSnapshot, SiftError> {
+pub(crate) fn dir_read_segs_rs(index: &sift_abi::HostRel) -> Result<Directory, SiftError> {
     let b = LockedBuf::new(try_lock_dir_alone(index, PG_BUF_SHARE as i32)?, ptr::null_mut());
     let d_page = unsafe { &*buf_page_info(b.buf).page.cast::<sift_abi::bytes::PageBytes>() };
     let d_slice = &d_page[SIFT_PAGE_DATA_OFFSET..];
     if dir_is_chained(d_slice) {
         drop(b);
-        return try_dir_read(index, false, ptr::null());
+        return try_dir_read(index, false, None);
     }
-    let ver = sift_abi::bytes::u32_at(d_slice, 0);
-    let nsegs = i32::from(sift_abi::bytes::u16_at(d_slice, 4));
-    let sz = size_of::<CSiftDirSnapshot>() + nsegs as usize * size_of::<CSiftSegEntry>();
-    let raw = unsafe { crate::common::pg_alloc_aligned(ptr::null_mut(), sz, 8, true)? };
-    unsafe {
-        let s = &mut *(raw.cast::<CSiftDirSnapshot>());
-        s.version = ver;
-        s.nsegs = nsegs;
-        if nsegs > 0 {
-            sift_pg_base::guard::copy_opt(
-                d_slice.as_ptr().add(8).cast::<CSiftSegEntry>(),
-                s.segs_mut_ptr(),
-                nsegs.max(0) as usize,
-            );
-        }
-        Ok(s)
-    }
+    unsafe { Directory::flat(d_slice) }
 }
-
 pub(crate) fn f1c_meta_peek_rs(index: &sift_abi::HostRel) -> Result<(u32, u32, bool), SiftError> {
     let nblks = if !rel_info(index).is_partitioned_index { try_rel_nblocks(index)? } else { 0 };
     if nblks <= SIFT_DIRECTORY_BLKNO {
         return Ok((0, 0, false));
     }
-    let snap = try_dir_read(index, true, ptr::null())?;
-    unsafe {
-        let hash = (*snap).meta_u32(SIFT_META_OFF_ANALYZER_HASH);
-        let flags = (*snap).meta_u32(SIFT_META_OFF_FLAGS);
-        let written = segs_have_layout((*snap).segs_slice());
-        sift_dir_free(snap);
-        Ok((hash, flags, written))
-    }
+    let snap = Directory::read(index)?;
+    let hash = snap.header().meta_u32(SIFT_META_OFF_ANALYZER_HASH);
+    let flags = snap.header().meta_u32(SIFT_META_OFF_FLAGS);
+    Ok((hash, flags, segs_have_layout(snap.segments())))
 }
 #[repr(C)]
 pub(crate) struct F21Arg {
@@ -341,7 +309,7 @@ pub unsafe fn sift_dir_version(index: *mut sift_abi::HostRel) -> u32 {
 pub unsafe extern "C" fn sift_dir_read(index: *mut sift_abi::HostRel) -> *mut CSiftDirSnapshot {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |s| {
-            *s = try_dir_read(&*index, true, ptr::null())?;
+            *s = try_dir_read(&*index, true, None)?.into_raw();
             Ok(())
         })
     }
@@ -353,7 +321,7 @@ pub unsafe extern "C" fn sift_dir_read_range(
 ) -> *mut CSiftDirSnapshot {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |s| {
-            *s = try_dir_read(&*index, true, keys.cast())?;
+            *s = try_dir_read(&*index, true, keys.cast::<SiftKeyRange>().as_ref())?.into_raw();
             Ok(())
         })
     }
@@ -362,7 +330,7 @@ pub unsafe extern "C" fn sift_dir_read_range(
 pub unsafe extern "C" fn sift_dir_read_segs(index: *mut sift_abi::HostRel) -> *mut CSiftDirSnapshot {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |s| {
-            *s = dir_read_segs_rs(&*index)?;
+            *s = dir_read_segs_rs(&*index)?.into_raw();
             Ok(())
         })
     }

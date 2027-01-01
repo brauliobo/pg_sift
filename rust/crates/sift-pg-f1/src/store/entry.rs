@@ -1,5 +1,5 @@
 use crate::dml::store_ks::sift_rs_f1_dirchain_parts;
-use crate::store::dirchain::{SiftRsF1DirchainReadArgs, sift_rs_f1_dirchain_read};
+use crate::store::dirchain::{fill_c_chain_outputs, read_directory_chain};
 use crate::store::freelist_ops::{recycle_rel, sift_rs_f1_alloc_blocks, sift_rs_f1_alloc_blocks_below, try_alloc_page};
 use crate::store::shims::sift_f1i_verify_run_try;
 use crate::store::space_ops::{
@@ -65,16 +65,9 @@ pub unsafe extern "C" fn sift_dirchain_read(
 ) -> c_int {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, 0, |n| {
-            sift_rs_f1_dirchain_read(SiftRsF1DirchainReadArgs {
-                index: &*index,
-                root,
-                version,
-                room,
-                keys: ptr::null(),
-                segs_out: segs,
-                chain_out: chain,
-                n_out: n,
-            })
+            let read = read_directory_chain(&*index, root, version, None)?;
+            (*segs, *chain, *n) = fill_c_chain_outputs(root, room, &read)?;
+            Ok(())
         })
     }
 }
@@ -100,7 +93,7 @@ pub unsafe extern "C" fn sift_dirchain_parts(chain: *const CSiftDirChain, parts:
 pub unsafe extern "C" fn sift_dir_read_memo(index: *mut HostRel) -> *mut SiftDirSnapshot {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |s| {
-            *s = sift_rs_f1_dir_read_memo(&*index)?;
+            *s = sift_rs_f1_dir_read_memo(&*index)?.into_raw();
             Ok(())
         })
         .cast()

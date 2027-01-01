@@ -32,7 +32,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::ops::CSiftDirChange;
     pub(crate) use crate::store::ops::CSiftDirSnapshot;
     pub(crate) use crate::store::ops::sift_dir_free;
-    pub(crate) use crate::store::ops::{try_dir_read, try_meta_update};
+    pub(crate) use crate::store::ops::{Directory, try_meta_update};
     pub(crate) use crate::store::relocate::{sift_rs_f1_store_relocate, sift_rs_f1_store_shift};
     pub(crate) use crate::store::shrink_layout::sift_rs_f1_store_shrink;
     pub(crate) use crate::store::space::CFreeStats;

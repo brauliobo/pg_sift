@@ -110,11 +110,16 @@ pub(crate) fn try_store_update(
             let d_ver = ptr::read_unaligned(dpage.cast::<u32>());
             let (enold, oldp) = if echained {
                 let root = ptr::read_unaligned(dpage.add(8).cast::<u32>());
-                let (mut op, mut n) = (ptr::null_mut(), 0i32);
-                if let Err(e) = sift_rs_f1_dirchain_load(index, root, u64::from(d_ver), &mut op, &mut echain, &mut n) {
-                    let _ = try_xlog_abort(&mut xs);
-                    return Err(e);
-                }
+                let loaded = load_directory_chain(index, root, u64::from(d_ver))
+                    .and_then(|chain| fill_c_chain_outputs(root, 0, &chain));
+                let (op, chain, n) = match loaded {
+                    Ok(v) => v,
+                    Err(e) => {
+                        let _ = try_xlog_abort(&mut xs);
+                        return Err(e);
+                    }
+                };
+                echain = chain;
                 (n, op)
             } else {
                 let n = i32::from(ptr::read_unaligned(dpage.add(4).cast::<u16>()));
