@@ -552,7 +552,7 @@ pub(crate) fn walk_args(call_info: &HostCallInfo) -> Result<(&[u8], i64, i64, i6
 }
 #[cfg(feature = "testing")]
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct BridgeArgs<'a> {
+pub(crate) struct BridgeSearchInput<'a> {
     pub query: &'a [u8],
     pub array: *mut c_void,
     pub limit: i64,
@@ -560,12 +560,12 @@ pub(crate) struct BridgeArgs<'a> {
     pub flags: u64,
 }
 #[cfg(feature = "testing")]
-pub(crate) fn bridge_args(call_info: &HostCallInfo) -> Result<BridgeArgs<'_>, SiftError> {
+pub(crate) fn bridge_args(call_info: &HostCallInfo) -> Result<BridgeSearchInput<'_>, SiftError> {
     record!(RawBridgeArgs, query: *mut c_void, array: *mut c_void, limit: i64, oid: u64, len: u64, flags: u64);
     guarded!(bridge_args(call_info: &HostCallInfo) -> RawBridgeArgs);
     let r = bridge_args(call_info)?;
     // SAFETY: detoasted query text stays alive for `call_info`.
-    Ok(BridgeArgs {
+    Ok(BridgeSearchInput {
         query: unsafe { raw_slice(r.query, r.len) },
         array: r.array,
         limit: r.limit,

@@ -329,7 +329,7 @@ pub(super) fn bridge_search(call: &HostCallInfo) -> Result<Option<u64>, SiftErro
 
 fn search_listed(
     index: &HostRel,
-    args: &host::BridgeArgs<'_>,
+    args: &host::BridgeSearchInput<'_>,
     tids: &[CItemPointerData],
     cx: McxtRef<'_>,
     rows: &ResultSet<'_>,
