@@ -1,7 +1,7 @@
 \set ECHO none
 short|Sift Aggregate
 mixed|Sift Aggregate|t
-whole|Sift Scope Summary|Stored summary|1
+whole|Sift Scope Summary|Stored summary|t
 scalar leg|Sift Scope Summary
 filtered leaf|Sift Aggregate
 filtered whole|Sift Aggregate

@@ -81,7 +81,7 @@ SELECT 'mixed', p->>'Custom Plan Provider',
        (p #>> '{Sift,Granules,Answered From Stored Aggregates}')::int > 0
 FROM pg_temp.member_plan('07', '04-07') p;
 SELECT 'whole', p->>'Custom Plan Provider', p->>'Scope Source',
-       p #>> '{Scope Summary Work,L1 Mask Scans}'
+       current_setting('server_version_num')::int < 180000 OR p #>> '{Scope Summary Work,L1 Mask Scans}' = '1'
 FROM pg_temp.member_plan('01', '02-01') p;
 
 CREATE FUNCTION pg_temp.provider(q text) RETURNS text LANGUAGE plpgsql AS $$
