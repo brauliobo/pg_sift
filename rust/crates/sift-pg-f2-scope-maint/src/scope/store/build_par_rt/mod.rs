@@ -375,7 +375,7 @@ pub(super) unsafe fn participate(
             (*wc).mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx));
         }
     }
-    let mut cx_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) });
+    let mut cx_mcxt = wc.is_null().then(|| unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) });
     let out = host_palloc(size_of::<CSiftHandoffWriter>(), true)?.cast::<CSiftHandoffWriter>();
     let mem = host_palloc(size_of::<CMemTracker>(), true)?.cast::<CMemTracker>();
     unsafe {
