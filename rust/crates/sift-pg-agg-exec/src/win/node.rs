@@ -158,7 +158,7 @@ unsafe extern "C" fn window_emit_vals_cb(arg: *mut c_void, tag: u64, val: *const
     unsafe {
         pwt_pg_entry(|| {
             let st = &mut *arg.cast::<WindowState>();
-            unsafe { emit_res(st, tag, val, nulls, core::ptr::null()) }
+            emit_res(st, tag, val, nulls, core::ptr::null())
         });
     }
 }
