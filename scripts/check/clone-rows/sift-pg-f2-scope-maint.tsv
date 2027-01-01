@@ -446,7 +446,6 @@
 8	struct	CScopeSubLruSlot
 6	struct	CSiftDerivedBase
 9	struct	CSiftF2ScopeCell
-27	struct	CSiftF2ScopeLayout
 5	struct	CSiftHandoffLen
 6	struct	CSiftHandoffReader
 13	struct	CSiftHandoffWriter

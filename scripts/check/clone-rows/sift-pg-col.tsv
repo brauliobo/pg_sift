@@ -48,7 +48,6 @@
 10	fn	sift_conn_parents
 12	fn	sift_conn_route_serving
 6	fn	sift_f2_kll_type_ok
-3	fn	sift_flip7_types_numeric_key_slow
 7	fn	sift_granule_exc_payload
 10	fn	sift_granule_open
 10	fn	sift_granule_open_part
