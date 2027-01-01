@@ -201,7 +201,7 @@ fn kll_ffi_roundtrip_merge_section_and_spec() {
         assert!(sift_kll_dirty_ok(1000, 10, 10_000));
         assert!(!sift_kll_dirty_ok(1000, 11, 10_000));
 
-        let wlen = sift_kll_wire_size(b_ptr);
+        let wlen = sift_kll_wire_size(&*b_ptr);
         let mut wire = vec![0u8; wlen as usize];
         assert_eq!(sift_kll_encode(b_ptr, wire.as_mut_ptr(), wlen), wlen);
         assert!(sift_kll_check(wire.as_ptr(), wlen));
@@ -211,7 +211,7 @@ fn kll_ffi_roundtrip_merge_section_and_spec() {
         assert_eq!(sift_kll_weight(decoded.as_ptr()), 500);
         sift_kll_free(decoded.as_mut_ptr());
 
-        assert!(sift_kll_merge_wire(a_ptr, wire.as_ptr(), wlen));
+        assert!(sift_kll_merge_wire(a_ptr.as_mut(), &wire));
         assert_eq!(sift_kll_weight(a_ptr), 1000);
 
         let ps = [0.0, 0.5, 1.0];
@@ -223,9 +223,9 @@ fn kll_ffi_roundtrip_merge_section_and_spec() {
 
         let sec_in = [SiftKllSecIn { col: 3, granule: u32::MAX, sketch: a_ptr }];
         let mut sec_len = 0u32;
-        let sec_ptr = sift_kll_sec_build(opt_slice(sec_in.as_ptr(), 1), 1, ptr::null_mut(), &mut sec_len);
+        let sec_ptr = sift_kll_sec_build(&sec_in, None, &mut sec_len);
         assert!(!sec_ptr.is_null() && sec_len > 0);
-        assert!(sift_kll_sec_check(sec_ptr, sec_len));
+        assert!(sift_kll_sec_check(opt_slice(sec_ptr, sec_len as usize)));
         let found = sec_find(opt_slice(sec_ptr, sec_len as usize), 3, u32::MAX).unwrap().unwrap();
         assert_eq!(found.n, 1000);
         assert!(sift_kll_check(found.blob.as_ptr(), found.blob.len() as u32));

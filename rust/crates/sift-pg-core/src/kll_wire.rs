@@ -1,4 +1,4 @@
-use crate::kll::{SiftKll, SiftKllSecIn, SiftKllSpecCol, kll_alloc_in, kll_total_cap};
+use crate::kll::{KllLevels, SiftKll, SiftKllSecIn, SiftKllSpecCol, kll_alloc_in, kll_total_cap};
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -11,9 +11,10 @@ use sift_sketches::kll::{
 const fn kll_align8(n: u32) -> u32 {
     (n + 7) & !7
 }
-fn kll_encode_slice(s: &SiftKll, out: &mut [u8]) -> u32 {
+fn kll_encode_slice(levels: KllLevels<'_>, out: &mut [u8]) -> u32 {
+    let s = levels.sketch;
     let nlevels = usize::from(s.nlevels);
-    let nitems = s.lvl[nlevels] - s.lvl[0];
+    let nitems = s.retained();
     let pre = KLL_WIRE_HDR_LEN + kll_align8(2 * nlevels as u32) as usize;
     let len = pre + 8 * (nitems as usize);
     if out.len() < len {
@@ -33,36 +34,30 @@ fn kll_encode_slice(s: &SiftKll, out: &mut [u8]) -> u32 {
     buf[32..40].copy_from_slice(&s.rng.to_le_bytes());
     buf[40..48].copy_from_slice(&s.parity_bits.to_le_bytes());
     buf[48..52].copy_from_slice(&nitems.to_le_bytes());
-    let mut item_off = pre;
+    let (header, items) = buf.split_at_mut(pre);
+    let mut dst = items.as_chunks_mut::<8>().0.iter_mut();
     for h in 0..nlevels {
-        let lo = s.lvl[h] as usize;
-        let c = (s.lvl[h + 1] - s.lvl[h]) as usize;
+        let values = levels.level(h);
         let cnt_off = KLL_WIRE_HDR_LEN + 2 * h;
-        buf[cnt_off..cnt_off + 2].copy_from_slice(&(c as u16).to_le_bytes());
-        if c == 0 {
-            continue;
-        }
-        let lvl_slice = unsafe { sift_pg_base::guard::opt_slice(s.items.add(lo), c) };
-        if h == 0 && !s.l0_sorted && c > 1 {
-            let mut sorted = lvl_slice.to_vec();
-            sift_host::sort::sort_unstable_by(&mut sorted[..], &mut |a, b| f64::total_cmp(a, b));
-            for &v in &sorted {
-                buf[item_off..item_off + 8].copy_from_slice(&v.to_bits().to_le_bytes());
-                item_off += 8;
-            }
+        header[cnt_off..cnt_off + 2].copy_from_slice(&(values.len() as u16).to_le_bytes());
+        let mut sorted;
+        let values = if h == 0 && !s.l0_sorted && values.len() > 1 {
+            sorted = values.to_vec();
+            sift_host::sort::sort_unstable_by(&mut sorted, &mut |a, b| f64::total_cmp(a, b));
+            &sorted[..]
         } else {
-            for &v in lvl_slice {
-                buf[item_off..item_off + 8].copy_from_slice(&v.to_bits().to_le_bytes());
-                item_off += 8;
-            }
+            values
+        };
+        for (slot, v) in dst.by_ref().take(values.len()).zip(values) {
+            *slot = v.to_le_bytes();
         }
     }
     let crc = crc32c_without_field(buf, 52);
     buf[52..56].copy_from_slice(&crc.to_le_bytes());
     len as u32
 }
-fn kll_to_rust(s: &SiftKll) -> Option<Kll> {
-    let wlen = unsafe { sift_kll_wire_size(s) } as usize;
+fn kll_to_rust(s: KllLevels<'_>) -> Option<Kll> {
+    let wlen = sift_kll_wire_size(s.sketch) as usize;
     let mut buf = vec![0u8; wlen];
     let written = kll_encode_slice(s, &mut buf) as usize;
     if written != wlen {
@@ -76,7 +71,7 @@ pub unsafe extern "C" fn sift_kll_quantiles(s: *const SiftKll, ps: *const f64, n
             return false;
         }
         let ps_slice = if np == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(ps, np as usize) };
-        let Some(kll) = kll_to_rust(&*s) else {
+        let Some(kll) = kll_to_rust((*s).levels()) else {
             return false;
         };
         let Ok(res) = kll.quantiles(ps_slice) else {
@@ -88,19 +83,15 @@ pub unsafe extern "C" fn sift_kll_quantiles(s: *const SiftKll, ps: *const f64, n
         true
     }
 }
-pub unsafe fn sift_kll_wire_size(s: *const SiftKll) -> u32 {
-    if s.is_null() {
-        return 0;
-    }
-    let sk = unsafe { &*s };
-    let nitems = sk.lvl[usize::from(sk.nlevels)] - sk.lvl[0];
+pub fn sift_kll_wire_size(sk: &SiftKll) -> u32 {
+    let nitems = sk.retained();
     KLL_WIRE_HDR_LEN as u32 + kll_align8(2 * u32::from(sk.nlevels)) + 8 * nitems
 }
 pub unsafe extern "C" fn sift_kll_encode(s: *const SiftKll, out: *mut u8, cap: u32) -> u32 {
     if s.is_null() || out.is_null() {
         return 0;
     }
-    unsafe { kll_encode_slice(&*s, sift_pg_base::guard::opt_slice_mut(out, cap as usize)) }
+    unsafe { kll_encode_slice((*s).levels(), sift_pg_base::guard::opt_slice_mut(out, cap as usize)) }
 }
 pub unsafe extern "C" fn sift_kll_check(blob: *const u8, len: u32) -> bool {
     if blob.is_null() {
@@ -170,18 +161,17 @@ pub unsafe extern "C" fn sift_kll_decode(s: *mut SiftKll, blob: *const u8, len: 
         true
     }
 }
-pub unsafe fn sift_kll_sec_build(input: &[SiftKllSecIn], n: u32, cxt: *mut HostMemCtx, len: &mut u32) -> *mut u8 {
+pub unsafe fn sift_kll_sec_build(input: &[SiftKllSecIn], cxt: Option<&HostMemCtx>, len: &mut u32) -> *mut u8 {
     unsafe {
-        if n == 0 || input.is_empty() {
+        if input.is_empty() {
             return ptr::null_mut();
         }
-        let raw_in = input;
-        let mut owned = Vec::with_capacity(raw_in.len());
-        for entry in raw_in {
+        let mut owned = Vec::with_capacity(input.len());
+        for entry in input {
             if entry.sketch.is_null() {
                 return ptr::null_mut();
             }
-            let Some(kll) = kll_to_rust(&*entry.sketch) else {
+            let Some(kll) = kll_to_rust((*entry.sketch).levels()) else {
                 return ptr::null_mut();
             };
             owned.push((entry.col, entry.granule, kll));
@@ -191,7 +181,7 @@ pub unsafe fn sift_kll_sec_build(input: &[SiftKllSecIn], n: u32, cxt: *mut HostM
         let Ok(sec) = sec_build(&sec_inputs) else {
             return ptr::null_mut();
         };
-        let out = kll_alloc_in(cxt, sec.len(), 8).cast::<u8>();
+        let out = kll_alloc_in(cxt.map_or(ptr::null_mut(), |cx| cx.as_ptr()), sec.len(), 8);
         if out.is_null() {
             return ptr::null_mut();
         }
@@ -200,11 +190,7 @@ pub unsafe fn sift_kll_sec_build(input: &[SiftKllSecIn], n: u32, cxt: *mut HostM
         out
     }
 }
-pub unsafe fn sift_kll_sec_check(sec: *const u8, len: u32) -> bool {
-    if sec.is_null() {
-        return false;
-    }
-    let bytes = unsafe { sift_pg_base::guard::opt_slice(sec, len as usize) };
+pub fn sift_kll_sec_check(bytes: &[u8]) -> bool {
     sec_check(bytes).is_ok()
 }
 pub unsafe extern "C" fn sift_kll_spec_col_is(c: *const SiftKllSpecCol, name: *const c_char) -> bool {

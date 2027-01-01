@@ -1,6 +1,7 @@
 use crate::c::{sift_host_alloc, sift_host_free};
 use crate::kll_wire::sift_kll_decode;
 use core::ffi::c_char;
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -26,6 +27,31 @@ pub struct SiftKll {
     pub items: *mut f64,
 }
 sift_pg_base::from_zeros!(SiftKll);
+pub(crate) struct KllLevels<'a> {
+    pub(crate) sketch: &'a SiftKll,
+    values: &'a [f64],
+}
+impl SiftKll {
+    pub(crate) fn retained(&self) -> u32 {
+        self.lvl[usize::from(self.nlevels)] - self.lvl[0]
+    }
+
+    // Only the suffix starting at lvl[0] contains initialized samples.
+    pub(crate) unsafe fn levels(&self) -> KllLevels<'_> {
+        let values = unsafe { opt_slice(self.items.wrapping_add(self.lvl[0] as usize), self.retained() as usize) };
+        KllLevels { sketch: self, values }
+    }
+}
+impl KllLevels<'_> {
+    pub(crate) fn level(&self, h: usize) -> &[f64] {
+        let s = self.sketch;
+        if h >= usize::from(s.nlevels) {
+            return &[];
+        }
+        let offset = |i: usize| (s.lvl[i] - s.lvl[0]) as usize;
+        &self.values[offset(h)..offset(h + 1)]
+    }
+}
 /// C-ABI mirror of `SiftKllSecIn` in `src/col/kll.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -130,14 +156,17 @@ fn kll_compact_level(s: &mut SiftKll, h: usize) {
         if picks_ptr.is_null() {
             return;
         }
-        let it = opt_slice_mut(s.items, s.cap as usize);
-        let picks = opt_slice_mut(picks_ptr, count);
+        let start = s.lvl[0] as usize;
+        let it = opt_slice_mut(s.items.add(start), s.retained() as usize);
+        let lo = lo - start;
+        let picks = opt_slice_mut(picks_ptr.cast::<MaybeUninit<f64>>(), count);
         let keep = if left != 0 { it[lo] } else { 0.0 };
         let src_start = lo + left + par;
         for (j, slot) in picks.iter_mut().enumerate() {
-            *slot = it[src_start + 2 * j];
+            slot.write(it[src_start + 2 * j]);
         }
-        let up_lo = s.lvl[h + 1] as usize;
+        let picks = opt_slice(picks_ptr, count);
+        let up_lo = s.lvl[h + 1] as usize - start;
         let up_sz = (s.lvl[h + 2] - s.lvl[h + 1]) as usize;
         let w0 = up_lo - count;
         let (mut p, mut u) = (0usize, 0usize);
@@ -153,25 +182,21 @@ fn kll_compact_level(s: &mut SiftKll, h: usize) {
                 v
             };
         }
-        let l0_start = s.lvl[0] as usize;
-        let lower = lo - l0_start;
-        if lower > 0 {
-            it.copy_within(l0_start..l0_start + lower, l0_start + count);
-        }
+        it.copy_within(..lo, count);
         if left != 0 {
             it[lo + count] = keep;
         }
         for i in 0..=h {
             s.lvl[i] += count as u32;
         }
-        s.lvl[h + 1] = (lo + count + left) as u32;
+        s.lvl[h + 1] = (start + lo + count + left) as u32;
         if h == 0 {
             s.l0_sorted = true;
         }
     }
 }
 fn kll_compress(s: &mut SiftKll) {
-    while s.lvl[usize::from(s.nlevels)] - s.lvl[0] >= s.tcap {
+    while s.retained() >= s.tcap {
         let Some(h) = kll_level_to_compact(s) else {
             break;
         };
@@ -243,8 +268,7 @@ pub unsafe extern "C" fn sift_kll_size(s: *const SiftKll) -> u32 {
     if s.is_null() {
         return 0;
     }
-    let sk = unsafe { &*s };
-    sk.lvl[usize::from(sk.nlevels)] - sk.lvl[0]
+    unsafe { (*s).retained() }
 }
 pub unsafe extern "C" fn sift_kll_weight(s: *const SiftKll) -> u64 {
     if s.is_null() {
@@ -281,18 +305,41 @@ pub unsafe extern "C" fn sift_kll_add(s: *mut SiftKll, mut v: f64) -> bool {
         } else if v > sk.max {
             sk.max = v;
         }
-        let items = opt_slice_mut(sk.items, sk.cap as usize);
-        let l0_empty = sk.lvl[1] == sk.lvl[0];
-        let top_ok = l0_empty || v <= items[sk.lvl[0] as usize];
-        sk.l0_sorted = sk.l0_sorted && top_ok;
+        sk.l0_sorted &= sk.levels().level(0).first().is_none_or(|&first| v <= first);
         sk.lvl[0] -= 1;
-        items[sk.lvl[0] as usize] = v;
+        let slots = opt_slice_mut(sk.items.cast::<MaybeUninit<f64>>(), sk.cap as usize);
+        slots[sk.lvl[0] as usize].write(v);
         sk.n += 1;
-        if sk.lvl[usize::from(sk.nlevels)] - sk.lvl[0] >= sk.tcap {
+        if sk.retained() >= sk.tcap {
             kll_compress(sk);
         }
         true
     }
+}
+fn merge_levels(a: KllLevels<'_>, b: KllLevels<'_>, lvl: &mut [u32], dst: &mut [MaybeUninit<f64>]) -> bool {
+    for h in 0..lvl.len() - 1 {
+        let (x, y) = (a.level(h), b.level(h));
+        let start = lvl[h] as usize;
+        let end = start + x.len() + y.len();
+        let out = &mut dst[start..end];
+        if h == 0 {
+            out[..x.len()].write_copy_of_slice(x);
+            out[x.len()..].write_copy_of_slice(y);
+        } else {
+            let (mut i, mut j) = (0, 0);
+            for slot in out {
+                if j == y.len() || (i < x.len() && x[i] <= y[j]) {
+                    slot.write(x[i]);
+                    i += 1;
+                } else {
+                    slot.write(y[j]);
+                    j += 1;
+                }
+            }
+        }
+        lvl[h + 1] = end as u32;
+    }
+    a.sketch.l0_sorted && b.sketch.l0_sorted && a.level(0).last().zip(b.level(0).first()).is_none_or(|(x, y)| x <= y)
 }
 pub unsafe extern "C" fn sift_kll_merge(dst: *mut SiftKll, src: *const SiftKll) {
     unsafe {
@@ -304,9 +351,7 @@ pub unsafe extern "C" fn sift_kll_merge(dst: *mut SiftKll, src: *const SiftKll) 
             return;
         }
         let nl = usize::from(d.nlevels.max(s.nlevels));
-        let d_sz = d.lvl[usize::from(d.nlevels)] - d.lvl[0];
-        let s_sz = s.lvl[usize::from(s.nlevels)] - s.lvl[0];
-        let total = d_sz + s_sz;
+        let total = d.retained() + s.retained();
         let new_cap = total + 32;
         let bytes = (new_cap as usize) * core::mem::size_of::<f64>();
         let p = kll_alloc_in(d.cxt, bytes, 8).cast::<f64>();
@@ -315,55 +360,8 @@ pub unsafe extern "C" fn sift_kll_merge(dst: *mut SiftKll, src: *const SiftKll) 
         }
         let mut lvl = [0u32; KLL_MAX_LEVELS + 1];
         lvl[0] = new_cap - total;
-        let d_items = opt_slice(d.items, d.cap as usize);
-        let s_items = opt_slice(s.items, s.cap as usize);
-        let out_items = opt_slice_mut(p, new_cap as usize);
-        for h in 0..nl {
-            let da = if h < usize::from(d.nlevels) { (d.lvl[h + 1] - d.lvl[h]) as usize } else { 0 };
-            let sa = if h < usize::from(s.nlevels) { (s.lvl[h + 1] - s.lvl[h]) as usize } else { 0 };
-            let out_base = lvl[h] as usize;
-            if h == 0 {
-                if da > 0 {
-                    let dl0 = d.lvl[0] as usize;
-                    out_items[out_base..out_base + da].copy_from_slice(&d_items[dl0..dl0 + da]);
-                }
-                if sa > 0 {
-                    let sl0 = s.lvl[0] as usize;
-                    out_items[out_base + da..out_base + da + sa].copy_from_slice(&s_items[sl0..sl0 + sa]);
-                }
-            } else {
-                let a = if da > 0 {
-                    let lo = d.lvl[h] as usize;
-                    &d_items[lo..lo + da]
-                } else {
-                    &[]
-                };
-                let b = if sa > 0 {
-                    let lo = s.lvl[h] as usize;
-                    &s_items[lo..lo + sa]
-                } else {
-                    &[]
-                };
-                let (mut i, mut j) = (0usize, 0usize);
-                for slot in &mut out_items[out_base..out_base + da + sa] {
-                    let take_a = j == sa || (i < da && a[i] <= b[j]);
-                    *slot = if take_a {
-                        let v = a[i];
-                        i += 1;
-                        v
-                    } else {
-                        let v = b[j];
-                        j += 1;
-                        v
-                    };
-                }
-            }
-            lvl[h + 1] = lvl[h] + (da + sa) as u32;
-        }
-        let d_l0_empty = d.lvl[1] == d.lvl[0];
-        let s_l0_empty = s.lvl[1] == s.lvl[0];
-        let join_sorted = d_l0_empty || s_l0_empty || d_items[(d.lvl[1] - 1) as usize] <= s_items[s.lvl[0] as usize];
-        d.l0_sorted = d.l0_sorted && s.l0_sorted && join_sorted;
+        let dst = opt_slice_mut(p.cast::<MaybeUninit<f64>>(), new_cap as usize);
+        d.l0_sorted = merge_levels(d.levels(), s.levels(), &mut lvl[..=nl], dst);
         if !d.items.is_null() {
             sift_host_free(d.items);
         }
@@ -388,14 +386,12 @@ pub unsafe extern "C" fn sift_kll_merge(dst: *mut SiftKll, src: *const SiftKll) 
         kll_compress(d);
     }
 }
-pub unsafe fn sift_kll_merge_wire(dst: *mut SiftKll, blob: *const u8, len: u32) -> bool {
-    if dst.is_null() {
-        return false;
-    }
+pub unsafe fn sift_kll_merge_wire(dst: Option<&mut SiftKll>, blob: &[u8]) -> bool {
+    let (Some(dst), Ok(len)) = (dst, u32::try_from(blob.len())) else { return false };
     let mut tmp = core::mem::MaybeUninit::<SiftKll>::uninit();
     unsafe {
-        let cxt = (&*dst).cxt;
-        if !sift_kll_decode(tmp.as_mut_ptr(), blob, len, cxt) {
+        let cxt = dst.cxt;
+        if !sift_kll_decode(tmp.as_mut_ptr(), blob.as_ptr(), len, cxt) {
             return false;
         }
         sift_kll_merge(dst, tmp.as_ptr());

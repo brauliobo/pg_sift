@@ -593,7 +593,10 @@ unsafe fn kll_fold_part(
                 let slen = *sref.add(1);
                 if slen != 0 {
                     let blob = sift_preagg_dist_span_read(index, pp, u64::from(off), u64::from(slen));
-                    let ok = sift_kll_merge_wire(sketch.cast(), blob, slen);
+                    let ok = sift_kll_merge_wire(
+                        sketch.cast::<sift_pg_core::kll::SiftKll>().as_mut(),
+                        sift_pg_base::guard::opt_slice(blob, slen as usize),
+                    );
                     sift_host_free(blob);
                     if !ok {
                         sift_host_free(gran.cells);

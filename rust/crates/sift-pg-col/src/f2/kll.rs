@@ -241,7 +241,7 @@ pub fn sift_rs_f2_kll_add_section(build: &mut CSiftF2KllBuild<'_>) -> Option<CSe
         .map(|(&col, sketch)| SiftKllSecIn { col, granule: SIFT_KLL_WHOLE_PART, sketch })
         .collect();
     let mut len = 0u32;
-    let data = unsafe { sift_kll_sec_build(&inputs, inputs.len() as u32, build.cxt.as_ptr(), &mut len) };
+    let data = unsafe { sift_kll_sec_build(&inputs, build.cxt.as_ptr().as_ref(), &mut len) };
     (!data.is_null()).then(|| CSecInput { tag: 0x020C, data, len: u64::from(len), ..CSecInput::default() })
 }
 /// The current context must stay live until the returned section is dropped.
@@ -286,7 +286,7 @@ pub unsafe fn sift_f2_kll_merge_col(section: &[u8], col: u16, dst: &mut SiftKll)
     sec_find(section, col, SIFT_KLL_WHOLE_PART)
         .ok()
         .flatten()
-        .is_some_and(|found| unsafe { sift_kll_merge_wire(dst, found.blob.as_ptr(), found.blob.len() as u32) })
+        .is_some_and(|found| unsafe { sift_kll_merge_wire(Some(dst), found.blob) })
 }
 pub unsafe fn sift_rs_f2_kll_merge_part(
     build: &mut CSiftF2KllBuild<'_>,
