@@ -3,7 +3,6 @@
 use sift_abi::bytes::u32_at;
 use sift_host::SiftError;
 
-use crate::bitmap::blob::ef_decode;
 use crate::bitmap::{
     PACKED_TYPE, SIFT_BLOB_GROUPED, SIFT_BLOB_LIST, SIFT_F_POFF64, SIFT_F_TF, SIFT_GROUP_PAGES, SIFT_LIST_BLOCK,
     SIFT_LIST_OB_MAX, SiftTid, ef_highs, ef_l, ef_lows, group_width_ok, grouped_table_bytes, packed_bytes, packed_w_of,
@@ -285,35 +284,10 @@ pub(crate) fn decode_keylist(blob: &[u8]) -> Result<Vec<SiftTid>, SiftError> {
     let mut out = Vec::with_capacity(n as usize);
     let mut prev = 0u64;
     for i in (0..n).step_by(SIFT_LIST_BLOCK) {
-        let cnt = (n - i).min(SIFT_LIST_BLOCK as u32);
-        let (d, dlen) =
-            get_varint_n(&blob[pos..]).ok_or_else(|| SiftError::corrupt_data("LIST block header overruns the blob"))?;
-        pos += dlen;
-        let (u1, ulen) =
-            get_varint_n(&blob[pos..]).ok_or_else(|| SiftError::corrupt_data("LIST block header overruns the blob"))?;
-        pos += ulen;
-        let x0 = prev.saturating_add(d);
-        if u1 + 1 < u64::from(cnt) || x0.saturating_add(u1) >= lim {
-            return Err(SiftError::corrupt_data(crate::damage::LIST_BLOCK_HEADER_IS_OUT_OF_BOUNDS));
-        }
-        let u = u1 + 1;
-        let l = ef_l(u, cnt);
-        let lows_len = ef_lows(cnt, l);
-        let highs_len = ef_highs(u, cnt, l);
-        if blob.len() - pos < lows_len + highs_len {
-            return Err(SiftError::corrupt_data(crate::damage::LIST_BLOCK_OVERRUNS_THE_BLOB));
-        }
-        ef_decode(
-            x0,
-            cnt,
-            l,
-            ob,
-            &blob[pos..pos + lows_len],
-            &blob[pos + lows_len..pos + lows_len + highs_len],
-            &mut out,
-        )?;
-        pos += lows_len + highs_len;
-        prev = x0 + u - 1;
+        let block = super::blob::EfBlock::read(blob, pos, prev, n - i, lim)?;
+        block.decode_slice(blob, ob, 0, 0, block.count, |tid| out.push(tid))?;
+        pos = block.end;
+        prev = block.last_key();
     }
     Ok(out)
 }

@@ -12,7 +12,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use core::sync::atomic::{AtomicPtr, Ordering};
 use sift_abi::ffi::CRelFileLocator;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::SiftSnapVisKey;
@@ -43,25 +43,7 @@ use sift_pg_sys::pg::MCXT_ALLOC_NO_OOM;
 unsafe fn pg_cache_free(buf: SegmentBytes) {
     unsafe { crate::bm25::sift_cache_free(buf.0.as_ptr().cast()) }
 }
-#[inline]
-pub(crate) unsafe fn pg_cache_register_extra(
-    slot: c_int,
-    name: *const c_char,
-    oldest: unsafe extern "C" fn(*mut c_void) -> u64,
-    evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
-    evict_all: Option<unsafe extern "C" fn(*mut c_void)>,
-    bytes: Option<unsafe extern "C" fn(*mut c_void) -> usize>,
-) {
-    let mut a = crate::index_access::requests::CacheAction::default();
-    a.action = 0;
-    a.kind = i64::from(slot);
-    a.context = crate::host::ffi_input(name);
-    a.name = crate::host::ffi_input(oldest as *const ());
-    a.callback = (evict_one as *mut u8).cast();
-    a.release = evict_all.map_or(ptr::null_mut(), |f| (f as *mut u8).cast());
-    a.reset = bytes.map_or(ptr::null_mut(), |f| (f as *mut u8).cast());
-    let _ = unsafe { a.call(ptr::null_mut()) };
-}
+use crate::caches_api::CacheRegistration;
 #[inline]
 unsafe fn pg_cache_alloc_aligned_no_oom(cx: McxtRef<'_>, size: usize, align: usize) -> *mut c_void {
     unsafe { memory_context_alloc_aligned(cx, size, align, MCXT_ALLOC_HUGE | MCXT_ALLOC_NO_OOM).cast() }
@@ -71,7 +53,7 @@ unsafe fn pg_semi_snapshot_ok(snap: Option<&sift_abi::HostSnap>, xmax_out: &mut 
     let mut a = crate::index_access::requests::CacheAction::default();
     a.action = 1;
     a.context = snap.map_or(::core::ptr::null_mut(), |r| r.as_ptr()).cast();
-    let _ = unsafe { a.call(ptr::null_mut()) };
+    let a = unwrap_or_raise(unsafe { a.invoke() });
     *xmax_out = a.value;
     a.success
 }
@@ -102,7 +84,7 @@ pub(crate) fn pg_misc_stat_inc(kind: c_int) {
     let mut a = crate::index_access::requests::CacheAction::default();
     a.action = 2;
     a.kind = i64::from(kind);
-    let _ = unsafe { a.call(ptr::null_mut()) };
+    unwrap_or_raise(unsafe { a.invoke() });
 }
 /* =========================================================================
  * 3. HitSpill (`bm25/tbc_pg_host.c` part 1)
@@ -218,7 +200,6 @@ pub(crate) unsafe fn sift_hitspill_end(s: *mut HitSpill) {
 /* =========================================================================
  * 4. Semi-join cache (`bm25/tbc_pg_host.c` part 2)
  * ========================================================================= */
-static SEMI_REG: AtomicBool = AtomicBool::new(false);
 unsafe extern "C" fn semi_oldest_cb(_ctx: *mut c_void) -> u64 {
     SETS.with(|sets| sets.borrow().oldest())
 }
@@ -289,10 +270,9 @@ pub unsafe fn sift_semi_cache_put(
             crate::bm25::sift_snap_vis_equal(&set.vis, snapshot.map_or(ptr::null_mut(), |r| r.as_ptr()))
         };
         let need = quals.len() + 1 + (nset.max(0) as usize) * size_of::<i64>() + xbytes;
-        if !SEMI_REG.load(Ordering::Relaxed) {
-            pg_cache_register_extra(1, c"bm25_semi_sets".as_ptr(), semi_oldest_cb, semi_evict_cb, None, None);
-            SEMI_REG.store(true, Ordering::Relaxed);
-        }
+        static KIND: CacheRegistration =
+            CacheRegistration::new(c"bm25_semi_sets", semi_oldest_cb, semi_evict_cb, None, None);
+        KIND.register();
         if !crate::bm25::sift_cache_room(need + 1024)
             || SETS
                 .with(|sets| sets.borrow_mut().find(&SemiKey::new(dim, attno, quals, xmax), None, sees_same).is_some())
@@ -379,7 +359,9 @@ pub unsafe extern "C" fn sift_segcache_get(
             let mut scx = SEGCACHE_CX.load(Ordering::Relaxed);
             if scx.is_null() {
                 scx = crate::bm25::sift_cache_create_context(c"sift cache segments".as_ptr()).cast();
-                pg_cache_register_extra(2, c"bm25_segcache".as_ptr(), seg_oldest_cb, seg_evict_cb, None, None);
+                static KIND: CacheRegistration =
+                    CacheRegistration::new(c"bm25_segcache", seg_oldest_cb, seg_evict_cb, None, None);
+                KIND.register();
                 SEGCACHE_CX.store(scx, Ordering::Relaxed);
             }
             let key = seg_key(*pg_rel_locator(&*sr.index).cast(), sr, kind, id, size);

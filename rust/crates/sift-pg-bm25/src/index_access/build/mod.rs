@@ -25,8 +25,8 @@ use crate::index_access::doc::build_attr_layout;
 use crate::index_access::document::{BuildRow, Document, KeyColumns};
 use crate::index_access::host::build::{
     bm25a_build_heap_reltuples, bm25a_build_index_info_concurrent, bm25a_build_index_info_par_workers,
-    bm25a_build_inv_create_try, bm25a_build_key_space, bm25a_build_par_divisor, bm25a_build_result_alloc_try,
-    bm25a_build_table_scan_try, bm25a_build_wt_finish_try,
+    bm25a_build_key_space, bm25a_build_par_divisor, bm25a_build_result_alloc_try, bm25a_build_table_scan_try,
+    bm25a_build_wt_finish_try,
 };
 use crate::index_access::host::system::{
     Bm25aIndexInfo, bm25a_alloc_small_max, bm25a_attr_datum, bm25a_blcksz, bm25a_budget_bytes, bm25a_format_version,
@@ -83,7 +83,7 @@ pub(crate) struct BuildCtx<'a> {
     pub cfg: SiftAnalyzerConfig,
     pub keys: KeyColumns<'a>,
     pub analyzer: RsAnalyzer,
-    pub inv: *mut crate::inv_api::CSiftInvBuf,
+    pub inv: Option<crate::host::ContextBox<sift_bm25::inv_driver::InvDriver>>,
     pub attr_types: [u32; SIFT_ATTR_MAXCOLS],
     pub attr_layout: u16,
     pub uniq: Option<UniqueBuilder<'a>>,
@@ -178,16 +178,18 @@ pub(crate) fn build_begin<'a>(
             let keys = KeyColumns::open(index, McxtRef::from_raw(scancxt))?;
             let mut attr_types = [0u32; SIFT_ATTR_MAXCOLS];
             let attr_layout = build_attr_layout(index, &mut attr_types)?;
-            let inv = bm25a_build_inv_create_try(
-                budget,
-                scan_budget,
-                fill,
-                cxt,
-                positions,
-                f21,
-                attr_layout,
-                c_int::from(cfg.nfields),
-            )?;
+            let inv = crate::host::guarded(|| {
+                crate::inv_api::build_buffer(
+                    budget,
+                    scan_budget,
+                    fill,
+                    &*cxt,
+                    positions,
+                    f21,
+                    attr_layout,
+                    c_int::from(cfg.nfields),
+                )
+            })?;
             let blcksz = bm25a_blcksz();
             let pt_knob = test_setting(KNOB_PAGE_TEXT);
             let page_text = if pt_knob > 0 { (pt_knob as usize).min(blcksz) } else { blcksz };
@@ -203,7 +205,7 @@ pub(crate) fn build_begin<'a>(
                 cfg,
                 keys,
                 analyzer,
-                inv,
+                inv: Some(inv),
                 attr_types,
                 attr_layout,
                 uniq: None,
@@ -429,7 +431,7 @@ fn build_participant_minimum(index: &HostRel, unique: bool) -> Result<usize, Sif
         let mut types = [0u32; SIFT_ATTR_MAXCOLS];
         let attrs = build_attr_layout(index, &mut types)?;
         let cfg = index_analyzer_config(index.as_ptr())?;
-        let inv_sp = crate::inv_api::sift_inv_build_space(c_int::from(cfg.nfields), attrs);
+        let inv_sp = sift_bm25::inv_buf::build_space(c_int::from(cfg.nfields), c_int::from(attrs & 0xff));
         let doc_sp = build_document_space();
         let key_sp = bm25a_build_key_space(index);
         let blcksz = bm25a_blcksz();
@@ -456,7 +458,7 @@ fn ambuild_impl(heap: &HostRel, index: &HostRel, info: &sift_abi::PgIndexInfo) -
             total_budget,
             unique,
             attrs != 0,
-            crate::inv_api::sift_inv_build_space(0, attrs),
+            sift_bm25::inv_buf::build_space(0, c_int::from(attrs & 0xff)),
             blcksz,
         );
         let mut _tr = ptr::null_mut();

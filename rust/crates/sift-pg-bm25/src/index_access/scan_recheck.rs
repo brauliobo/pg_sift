@@ -59,7 +59,7 @@ fn attr_datum_rs(typid: u32, d: u64) -> i64 {
 pub(crate) unsafe fn cscan_end_rs(pg_handles: ScanHandles, node: *mut sift_abi::PgNode) {
     let _ = unsafe {
         guarded_call(|| {
-            let a = requests::InspectScan::run_infallible(|r| {
+            let a = requests::InspectScan::run_checked(|r| {
                 r.scan = pg_handles.as_ptr().cast();
                 r.node = node.cast();
             });
@@ -255,7 +255,7 @@ pub(crate) unsafe fn cscan_semi_scan_rs(
                             }
                         }
                     }
-                    requests::SemiEnd { scan: scan.cast() }.invoke_checked();
+                    sift_pg_sys::pg::table_endscan(scan.cast());
                     ExecDropSingleTupleTableSlot(sl);
                     FreeExprContext(ec, true);
                     table_close(dim, ACCESS_SHARE_LOCK);
@@ -515,16 +515,18 @@ pub(crate) unsafe fn fb_plan_build_rs(
             for (i, e) in list_iter_ptr::<sift_abi::PgNode>(ex.cast()).enumerate() {
                 stl = lappend(stl, makeTargetEntry(e.cast(), (i + 1) as i16, ptr::null_mut(), false).cast());
             }
-            let mk = requests::MakeScan {
-                root: root.cast(),
-                relation: rel.cast(),
-                target: best.cast(),
-                clauses: tlist.cast(),
-                expressions: stl.cast(),
-                scan: any_l.cast(),
-                output: ixs.cast(),
-            }
-            .invoke_checked();
+            let mk = crate::host::unwrap_or_raise(
+                requests::MakeScan {
+                    root: root.cast(),
+                    relation: rel.cast(),
+                    target: best.cast(),
+                    clauses: tlist.cast(),
+                    expressions: stl.cast(),
+                    scan: any_l.cast(),
+                    output: ixs.cast(),
+                }
+                .invoke(),
+            );
             let mut exprs = ptr::null_mut();
             for p in [ds.cast(), qs.cast(), sec.cast(), pln.cast(), cuts.cast()] {
                 exprs = crate::pg::server::lappend(exprs, p);

@@ -2,7 +2,6 @@ use super::CSiftSegmentWriter;
 use super::attrs::{report_write, sw_pad4, write_segfmt};
 use super::sb::{postw_open, start_terms};
 use super::taken;
-use crate::host::alloc_typed;
 use crate::runs::RunSpool;
 use crate::seg_abi::{
     CSiftScoreRef, SIFT_FIELD_BASE, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_SEC_POSTINGS, SIFT_SEG_POSITIONS,
@@ -21,9 +20,9 @@ pub(crate) unsafe fn begin_term<'a>(
     term: &[u8],
 ) -> Result<&'a mut crate::postw_api::CSiftPostingWriter, SiftError> {
     unsafe {
-        if w.pw.is_null() {
+        if w.postings_writer.is_none() {
             if w.range.is_some() {
-                postw_open(w);
+                postw_open(w)?;
             } else {
                 start_terms(w)?;
             }
@@ -33,7 +32,7 @@ pub(crate) unsafe fn begin_term<'a>(
         }
         let b0 = term[0];
         let field = if sift_field_term(b0, SIFT_MAX_FIELDS) { c_int::from(b0 - SIFT_FIELD_BASE) } else { -1 };
-        let writer = &mut *w.pw;
+        let writer = w.postings_writer.as_deref_mut().ok_or_else(missing_postings)?;
         writer.field(field);
         w.term[..term.len()].copy_from_slice(term);
         w.termlen = term.len() as i32;
@@ -42,7 +41,7 @@ pub(crate) unsafe fn begin_term<'a>(
 }
 pub(crate) unsafe fn end_term(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
     unsafe {
-        let writer = &mut *w.pw;
+        let writer = w.postings_writer.as_deref_mut().ok_or_else(missing_postings)?;
         if let Some(range) = w.range {
             let term = &w.term[..w.termlen as usize];
             if range.streaming() {
@@ -57,7 +56,7 @@ pub(crate) unsafe fn end_term(w: &mut CSiftSegmentWriter<'_>) -> Result<(), Sift
         }
         let info = writer.end_term(None)?;
         w.postings += u64::from(info.df);
-        crate::dict_api::dict_add(w.dw.cast(), w.term.as_ptr().cast(), w.termlen, &raw const info)?;
+        w.dictionary.as_mut().ok_or_else(missing_dictionary)?.add(&w.term[..w.termlen as usize], &info)?;
         w.nterms += 1;
         if (w.nterms & 1023) == 0 {
             report_write(w)?;
@@ -96,7 +95,7 @@ pub unsafe fn sift_segw_begin_range<'cx>(
     f21: bool,
 ) -> Result<&'cx mut CSiftSegmentWriter<'cx>, SiftError> {
     unsafe {
-        let w = &mut *alloc_typed::<CSiftSegmentWriter<'cx>>(Some(mcxt), 1, true, false)?;
+        let w = CSiftSegmentWriter::allocate(Some(mcxt))?;
         w.fmt = write_segfmt(f21);
         w.mcxt = Some(mcxt);
         w.rf = *score;
@@ -116,7 +115,7 @@ pub(crate) unsafe fn receive_term(
     let mut buf = [0u8; 4096];
     unsafe {
         let info_ref = &mut info;
-        if w.pw.is_null() {
+        if w.postings_writer.is_none() {
             start_terms(w)?;
         }
         if (info_ref.flags & SIFT_TERM_INLINE) != 0 {
@@ -138,7 +137,7 @@ pub(crate) unsafe fn receive_term(
                 left -= n as u64;
             }
         }
-        crate::dict_api::dict_add(w.dw.cast(), term.as_ptr().cast(), term.len() as i32, &info)?;
+        w.dictionary.as_mut().ok_or_else(missing_dictionary)?.add(term, &info)?;
         w.nterms += 1;
         if (w.nterms & 1023) == 0 {
             report_write(w)?;
@@ -146,10 +145,15 @@ pub(crate) unsafe fn receive_term(
     }
     Ok(())
 }
-pub unsafe fn sift_segw_adopt_fst(w: &mut CSiftSegmentWriter<'_>, spool: RunSpool, estimate: u64) {
-    let dict = unsafe { &mut *w.dw.cast::<crate::dict_api::CSiftDictWriter>() };
-    dict.fst_spool = Some(spool);
-    dict.fst_estimate = estimate;
+fn missing_postings() -> SiftError {
+    SiftError::invariant("sift: segment posting writer is not open")
+}
+fn missing_dictionary() -> SiftError {
+    SiftError::invariant("sift: segment dictionary is not open")
+}
+pub fn sift_segw_adopt_fst(w: &mut CSiftSegmentWriter<'_>, spool: RunSpool, estimate: u64) -> Result<(), SiftError> {
+    w.dictionary.as_mut().ok_or_else(missing_dictionary)?.adopt(spool, estimate);
+    Ok(())
 }
 
 pub fn sift_segw_range_entry(
@@ -173,7 +177,7 @@ pub unsafe fn sift_segw_adopt_range(
 ) -> Result<(), SiftError> {
     unsafe {
         let post_len = post.len();
-        if w.pw.is_null() {
+        if w.postings_writer.is_none() {
             start_terms(w)?;
         }
         let avg_eq = w.rf.avgdl == r.avgdl
@@ -206,7 +210,7 @@ pub unsafe fn sift_segw_adopt_range(
             } else {
                 info.post_off += base;
             }
-            crate::dict_api::dict_add(w.dw.cast(), term.as_ptr().cast(), tlen, &raw const info)?;
+            w.dictionary.as_mut().ok_or_else(missing_dictionary)?.add(&term[..tlen as usize], &info)?;
         }
     }
     Ok(())
@@ -217,13 +221,12 @@ pub unsafe fn sift_rs_r3_segw_finish(
 ) -> Result<(), SiftError> {
     unsafe {
         let w = &mut *w;
-        if w.pw.is_null() {
+        if w.postings_writer.is_none() {
             start_terms(w)?;
         }
         w.hdr.sections[SIFT_SEC_POSTINGS].len = seg_sw_tell(&*w.sw) - w.hdr.sections[SIFT_SEC_POSTINGS].off;
         report_write(w)?;
-        let nslots =
-            crate::dict_api::dict_writer_finish(&mut *w.dw.cast::<crate::dict_api::CSiftDictWriter>(), &raw mut w.hdr)?;
+        let nslots = w.dictionary.take().ok_or_else(missing_dictionary)?.finish(&mut *w.sw, &mut w.hdr)?;
         report_write(w)?;
         let (ext, n) = seg_sw_finish(&mut *w.sw)?;
         let nsb = w.hdr.sb_hi - w.hdr.sb_lo + 1;

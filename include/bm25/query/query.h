@@ -58,7 +58,7 @@ typedef struct
 {
 	uint64_t x0, u;
 	uint32_t cnt, l;
-	const uint8_t *lows, *highs, *end;
+	size_t lows, highs, end;
 } ef_blk;
 #define SIFT_GRP_BYTES   (SIFT_GROUP_PAGES * SIFT_MAX_W)
 #define SIFT_CUR_BUF     (2 * SIFT_GRP_BYTES)
@@ -90,25 +90,23 @@ struct sift_cur {
 	sift_grp g;
 	int state;           /* 0 unpositioned, 1 positioned, 2 exhausted */
 	uint8_t cur_kind;    /* 0 other, 1 grouped, 2 and */
-	uint8_t *buf;        /* SIFT_CUR_BUF bytes, caller owned */
-	const uint8_t *tf, *ub, *blk;  /* ub: per-group bounds, blk: 16-page block nibbles (GROUPED) */
-	const uint8_t *(*group_read)(sift_cur *c, uint64_t off, uint32_t len);
-	void (*group_peek)(const sift_cur *c, uint64_t off, uint8_t out[32]);
+	struct { uint8_t *ptr; size_t len; } buf;
+	struct { const uint8_t *ptr; size_t len; } tf, ub;
+	struct SiftPostStream *stream;
 	uint32_t ub1;               /* term bound (LIST), 255 if unknown */
 	union {
 		struct {
-			const uint8_t *payload, *poff64;
-			const uint32_t *key, *poff, *base;
+			struct { const uint8_t *ptr; size_t len; } blob;
+			struct { uint64_t lo, hi; uint32_t key, base, next; } current, peek;
 			uint64_t plen;
-			uint32_t ng, i, pi, first, total; /* i and pi are absolute, first is the index of key[0] */
-			uint8_t poff_is_64;
-			uint32_t (*locate)(sift_cur *, uint32_t, uint32_t);
+			uint32_t ng, i, total;
+			bool wide;
 		} gr;
 		struct {
-			const sift_tid *t;          /* raw tids, or NULL for a LIST blob */
-			const uint8_t *p;           /* next LIST block */
-			const uint8_t *end;         /* end of the blob */
-			uint64_t prev, lim;         /* last key of the block before p; keys are below lim, a power of two */
+			struct { const sift_tid *ptr; size_t len; } tids;
+			struct { const uint8_t *ptr; size_t len; } data, restarts;
+			uint64_t post_off;
+			uint64_t prev, lim;         /* last key before the next block; keys are below lim, a power of two */
 			uint32_t n, i, bi, bn, w, ob;  /* postings, position, window [bi, bi + bn) of decoded postings */
 			ef_blk cb;                  /* the block the window comes from: its first posting cstart, the postings decoded or passed ck, the next slice's size cw, */
 			uint32_t cstart, ck, cw;
@@ -116,11 +114,9 @@ struct sift_cur {
 			sift_tid blk[SIFT_LIST_BLOCK];
 		} ls;
 		struct {
-			sift_cur **kid;
-			int k;
-			sift_cur **hp;          /* OR of more than SIFT_OR_HEAP_MIN kids: k pointers of room for a heap of the kids, NULL without */
-			int hlen;               /* hp[0, hlen) is a min-heap on the group each kid is at */
-			uint8_t heapified;      /* hp and hlen are current */
+			struct { sift_cur **ptr; size_t capacity, len; } kids, heap;
+			int hlen;               /* heap[0, hlen) is a min-heap on the group each kid is at */
+			uint8_t heapified;      /* heap and hlen are current */
 			uint64_t est;           /* the postings the cursor can yield at most (cur_est), known when it is made */
 		} op;
 	};
@@ -153,8 +149,8 @@ uint64_t sift_grp_count_mask(const sift_grp *g, const uint64_t mask[4]);
 uint32_t sift_grp_tids(const sift_grp *g, const uint64_t *mask, sift_tid *out);  /* mask may be NULL */
 uint64_t sift_grp_and_count(const sift_grp *a, const sift_grp *b);
 uint32_t sift_grp_ranks(const sift_grp *src, const sift_grp *sub, uint32_t *rank);
-static inline uint32_t sift_tf_at(const sift_cur *c, uint32_t rank) { return c->tf[rank >> 1] >> ((rank & 1) * 4) & 15; }
-static inline uint32_t sift_grp_ub(const sift_cur *c) { return c->ub ? c->ub[c->gr.i] : c->ub1; }
+static inline uint32_t sift_tf_at(const sift_cur *c, uint32_t rank) { return c->tf.ptr[rank >> 1] >> ((rank & 1) * 4) & 15; }
+static inline uint32_t sift_grp_ub(const sift_cur *c) { return c->ub.ptr ? c->ub.ptr[c->gr.i] : c->ub1; }
 #ifndef SIFT_PAGEMASK_WORDS		/* core/sift.h defines it too, as SIFT_SB_PAGES / 64 */
 #define SIFT_PAGEMASK_WORDS 4
 #endif

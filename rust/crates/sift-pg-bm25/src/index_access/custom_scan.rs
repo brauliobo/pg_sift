@@ -254,7 +254,7 @@ fn load_semi(ss: &mut CScanState) -> Result<(), SiftError> {
         unsafe {
             cscan_semi_scan_rs(handles, i, max_set, &mut col, &mut set, &mut nset)?;
             if nset != SIFT_SEMI_OVER {
-                bm25a_cscan_attr_append(handles, col, set, nset);
+                bm25a_cscan_attr_append(handles, col, set, nset)?;
                 ss.nattr_total += 1;
             }
         }
@@ -399,7 +399,7 @@ fn count_next(ss: &mut CScanState) -> Result<*mut c_void, SiftError> {
                 let mut scalar = 0i64;
                 cscan_count_rs(handles, ss.empty, true, &mut ss.gcounts, &mut scalar)?;
                 ss.gdone = true;
-                bm25a_cscan_count_tuples(handles, scalar);
+                bm25a_cscan_count_tuples(handles, scalar)?;
             }
             if ss.gpos >= ss.gcounts.ngroups {
                 ss.done = true;
@@ -412,7 +412,7 @@ fn count_next(ss: &mut CScanState) -> Result<*mut c_void, SiftError> {
         let mut n = 0i64;
         cscan_count_rs(handles, ss.empty, false, &mut ss.gcounts, &mut n)?;
         ss.done = true;
-        bm25a_cscan_count_tuples(handles, n);
+        bm25a_cscan_count_tuples(handles, n)?;
         bm25a_cscan_count_slot_try(handles, false, &ss.gcounts, 0, n)
     }
 }
@@ -440,7 +440,7 @@ fn scan_next_impl(ss: &mut CScanState) -> Result<*mut c_void, SiftError> {
     if !slot.is_null() {
         let handles = active(&ss.pg_handles)?;
         // SAFETY: `handles` is live.
-        unsafe { bm25a_cscan_count_tuples(handles, 1) };
+        unsafe { bm25a_cscan_count_tuples(handles, 1) }?;
     }
     Ok(slot)
 }
@@ -510,32 +510,15 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_begin(
 ) -> SiftStatus {
     status_from_err(err, || {
         let mut info = Bm25aCScanPlanInfo::default();
-        let mut pg_handles = ptr::null_mut();
         let mut cols = [Bm25aColDesc::default(); 256];
         let mut lim_vals = [0i64; 2];
         let mut lim_nulls = [false; 2];
-        let lim_n = sift_pg_base::guard::host_out(0, |output, eb| {
-            // SAFETY: caller supplies live `node` and `estate`; stack buffers have fixed capacities.
-            unsafe {
-                bm25a_cscan_begin_leaf_try(
-                    node,
-                    &*estate,
-                    eflags,
-                    &mut info,
-                    &mut pg_handles,
-                    cols.as_mut_ptr(),
-                    256,
-                    lim_vals.as_mut_ptr(),
-                    lim_nulls.as_mut_ptr(),
-                    output,
-                    eb,
-                )
-            }
-        })?;
-        let pg_handles = ScanHandles::new(pg_handles)?;
+        let (pg_handles, lim_n) = unsafe {
+            bm25a_cscan_begin_leaf_try(&*node, &*estate, eflags, &mut info, &mut cols, &mut lim_vals, &mut lim_nulls)?
+        };
         let mut k = info.k;
         if k == 0 && !info.explain_only && lim_n > 0 {
-            let n = (lim_n as usize).min(2);
+            let n = lim_n.min(2);
             let opts: Vec<Option<i64>> = (0..n).map(|i| (!lim_nulls[i]).then_some(lim_vals[i])).collect();
             let hint_max = limit(LIMIT_CSCAN_HINT, LIMIT_HINT_MAX as u64) as i64;
             k = cscan_limit_hint(&opts, hint_max);
@@ -632,8 +615,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_rescan(
     unsafe {
         state_status(rs_ptr, err, |ss| {
             ss.close_scan()?;
-            bm25a_cscan_rescan_leaf(active(&ss.pg_handles)?, node);
-            Ok(())
+            bm25a_cscan_rescan_leaf(active(&ss.pg_handles)?, &*node)
         })
     }
 }

@@ -1,11 +1,8 @@
-use crate::dispatch::{host_try_out, host_try_void};
 use crate::host::unwrap_or_raise;
-use crate::{SiftCur, SiftSegEntry, SiftTermInfo};
+use crate::{SiftSegEntry, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_pg_base::pg_leaf;
-use sift_pg_core::bm25::simd::SiftGrp;
 #[inline]
 pub(crate) fn pg_lz4_supported() -> bool {
     unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Lz4; i0: 0).try_run()) }.b0
@@ -29,61 +26,6 @@ pub(crate) fn pg_lz4_decompress(src: &[u8], dst: &mut [u8]) -> c_int {
     // SAFETY: the host reads `n` bytes and writes at most `raw`.
     unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Lz4; i0: 3, p0: from, p1: to, i1: n, i2: raw).try_run()) }.i3
         as i32
-}
-/* ---- Cursor, pos, walk callbacks (direct under pg_try) ---- */
-#[inline]
-pub(crate) unsafe fn cur_seek_ext_try(
-    c: *mut SiftCur,
-    target: u32,
-    out: *mut *const SiftGrp,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        host_try_out(out, err, || match (*c).seek {
-            Some(f) => f(c, target),
-            None => ptr::null(),
-        })
-    }
-}
-#[inline]
-pub(crate) unsafe fn cur_locate_try(
-    c: *mut SiftCur,
-    start: u32,
-    target: u32,
-    out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        host_try_out(out, err, || match (*c).u.gr.locate {
-            Some(f) => f(c, start, target),
-            None => 0,
-        })
-    }
-}
-#[inline]
-pub(crate) unsafe fn cur_group_read_try(
-    c: *mut SiftCur,
-    off: u64,
-    len: u32,
-    out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        host_try_out(out, err, || match (*c).group_read {
-            Some(f) => f(c, off, len),
-            None => ptr::null(),
-        })
-    }
-}
-#[inline]
-pub(crate) unsafe fn cur_group_peek_try(c: *const SiftCur, off: u64, out: *mut u8, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        host_try_void(err, || {
-            if let Some(f) = (*c).group_peek {
-                f(c, off, out);
-            }
-        })
-    }
 }
 #[inline]
 #[allow(clippy::too_many_arguments)]
@@ -138,10 +80,13 @@ macro_rules! io_limits {
         })*
     };
 }
+#[cfg(feature = "host-pg")]
 io_limits! {
     pg_inv_run_docs_limit => (0, u2, u32),
-    seg_maint_budget => (0, u5, usize),
     pg_inv_pool_max => (1, i1, u32),
+}
+io_limits! {
+    seg_maint_budget => (0, u5, usize),
     pg_seg_postings_knob => (1, i2, c_int),
     seg_test_segfmt => (1, i3, c_int),
     pg_block_tf_check_on => (1, b0, bool),

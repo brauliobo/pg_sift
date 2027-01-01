@@ -5,40 +5,58 @@ use crate::deadkeys::{
     sift_rs_deadkeys_evict_all, sift_rs_deadkeys_evict_one, sift_rs_deadkeys_has_bounds, sift_rs_deadkeys_note,
     sift_rs_deadkeys_note_bound, sift_rs_deadkeys_oldest,
 };
-use crate::dispatch::io::pg_cache_register;
 pub(super) use crate::dispatch::io::{
     pg_cache_limit_bytes, pg_cache_lock, pg_cache_stress, pg_cache_tick, pg_cache_unlock, pg_rel_locator,
     seg_sr_release,
 };
 use crate::fielddl_api::sift_seg_field_avgdl_ref;
-use crate::host::res_to_status;
 use crate::liveness::seg_page_mask_live_rs;
-use crate::seg_abi::OffsetMask;
+use crate::rank_abi::BlockMask;
 use crate::seg_abi::{CSiftDocChunk, CSiftSegment};
 use crate::segment::{seg_block_dl_rs, seg_block_field_dl_rs, seg_nfields_rs};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{SiftErrBuf, SiftStatus};
+
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-/* =========================================================================
- * 1. bm25/deadkeys.h
- * ========================================================================= */
-static DEADKEYS_REG: AtomicBool = AtomicBool::new(false);
-pub(super) unsafe fn ensure_cache_reg(
-    flag: &AtomicBool,
-    slot: c_int,
-    name: &'static core::ffi::CStr,
-    oldest: unsafe extern "C" fn(*mut c_void) -> u64,
-    evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
-    evict_all: unsafe extern "C" fn(*mut c_void),
-    bytes: unsafe extern "C" fn(*mut c_void) -> usize,
-) {
-    if !flag.load(Ordering::Relaxed) {
-        unsafe { pg_cache_register(slot, name.as_ptr(), oldest, evict_one, evict_all, bytes) };
-        flag.store(true, Ordering::Relaxed);
+use sift_pg_base::abi::shared_types::{CCacheKind, SyncCacheKind};
+#[cfg(not(feature = "host-pg"))]
+unsafe extern "C" {
+    fn sift_cache_register(kind: &'static CCacheKind);
+}
+#[cfg(feature = "host-pg")]
+use crate::bm25::sift_cache_register;
+
+pub(crate) struct CacheRegistration {
+    registered: AtomicBool,
+    kind: SyncCacheKind,
+}
+impl CacheRegistration {
+    pub(crate) const fn new(
+        name: &'static core::ffi::CStr,
+        oldest: unsafe extern "C" fn(*mut c_void) -> u64,
+        evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
+        evict_all: Option<unsafe extern "C" fn(*mut c_void)>,
+        bytes: Option<unsafe extern "C" fn(*mut c_void) -> usize>,
+    ) -> Self {
+        Self {
+            registered: AtomicBool::new(false),
+            kind: SyncCacheKind(CCacheKind {
+                name: name.as_ptr(),
+                oldest: Some(oldest),
+                evict_one: Some(evict_one),
+                evict_all,
+                counts: ptr::null_mut(),
+                bytes,
+                ctx: ptr::null_mut(),
+            }),
+        }
+    }
+    pub(crate) unsafe fn register(&'static self) {
+        if !self.registered.load(Ordering::Relaxed) {
+            unsafe { sift_cache_register(&self.kind.0) };
+            self.registered.store(true, Ordering::Relaxed);
+        }
     }
 }
 fn with_deadkeys_locked(f: impl FnOnce(usize, u64, bool)) {
@@ -48,31 +66,26 @@ fn with_deadkeys_locked(f: impl FnOnce(usize, u64, bool)) {
             return;
         }
         pg_cache_lock();
-        ensure_cache_reg(
-            &DEADKEYS_REG,
-            0,
+        static KIND: CacheRegistration = CacheRegistration::new(
             c"bm25_dead_docs",
             sift_rs_deadkeys_oldest,
             sift_rs_deadkeys_evict_one,
-            sift_rs_deadkeys_evict_all,
-            sift_rs_deadkeys_bytes,
+            Some(sift_rs_deadkeys_evict_all),
+            Some(sift_rs_deadkeys_bytes),
         );
+        KIND.register();
         f(limit, pg_cache_tick(), pg_cache_stress());
         pg_cache_unlock();
     }
 }
-pub(crate) unsafe fn sift_deadkeys_has_bounds(seg: *const CSiftSegment) -> bool {
-    unsafe {
-        let seg = &*seg;
-        sift_rs_deadkeys_has_bounds(pg_rel_locator(&*seg.index), seg.entry.seg_gen)
-    }
+pub(crate) unsafe fn sift_deadkeys_has_bounds(seg: &CSiftSegment) -> bool {
+    unsafe { sift_rs_deadkeys_has_bounds(*pg_rel_locator(seg.index()), seg.entry.seg_gen) }
 }
-pub(crate) unsafe fn sift_deadkeys_note_bound(seg: *const CSiftSegment, term_off: u64, sb: u32, b: c_int, bound: u8) {
+pub(crate) unsafe fn sift_deadkeys_note_bound(seg: &CSiftSegment, term_off: u64, sb: u32, b: c_int, bound: u8) {
     unsafe {
-        let seg = &*seg;
         with_deadkeys_locked(|limit, tick, stress| {
             sift_rs_deadkeys_note_bound(
-                pg_rel_locator(&*seg.index),
+                *pg_rel_locator(seg.index()),
                 seg.entry.seg_gen,
                 term_off,
                 sb,
@@ -85,157 +98,100 @@ pub(crate) unsafe fn sift_deadkeys_note_bound(seg: *const CSiftSegment, term_off
         });
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn deadkeys_live_block_status(
-    seg: *mut CSiftSegment,
-    dc: *const CSiftDocChunk,
-    b: c_int,
-    tm: *const OffsetMask,
-    tmc: *mut OffsetMask,
-    live_pages: &mut u32,
-    changed_out: &mut bool,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        res_to_status(
-            (|| -> Result<(), SiftError> {
-                let dc_ref = &*dc;
-                sift_pg_base::guard::copy_opt(tm, tmc, SIFT_BLK_PAGES);
-                sift_deadkeys_clear(seg, dc_ref.sb, b, tmc);
-                let mut pages = 0u32;
-                for (pg, row) in opt_slice_mut(tmc, SIFT_BLK_PAGES).iter_mut().enumerate() {
-                    let mut has = 0u64;
-                    for &w in row.iter() {
-                        has |= w;
-                    }
-                    if has != 0 && dc_ref.dirty {
-                        has = seg_page_mask_live_rs(
-                            &mut *seg,
-                            dc_ref,
-                            (b as usize) * SIFT_BLK_PAGES + pg,
-                            row.as_mut_ptr(),
-                        )? as u64;
-                    }
-                    if has != 0 {
-                        pages |= 1u32 << pg;
-                    }
-                }
-                *live_pages = pages;
-                let a = opt_slice(tm.cast::<u8>(), SIFT_BLK_PAGES * SIFT_OFFMASK_WORDS * 8);
-                let c = opt_slice(tmc.cast::<u8>(), SIFT_BLK_PAGES * SIFT_OFFMASK_WORDS * 8);
-                *changed_out = a != c;
-                Ok(())
-            })(),
-            eb,
-        )
+pub(crate) unsafe fn deadkeys_live_block(
+    seg: &mut CSiftSegment,
+    dc: &CSiftDocChunk,
+    b: usize,
+    tm: &BlockMask,
+    tmc: &mut BlockMask,
+) -> Result<Option<u32>, SiftError> {
+    *tmc = *tm;
+    unsafe { sift_deadkeys_clear(seg, dc.sb, b as c_int, tmc) };
+    let mut pages = 0;
+    for (pg, row) in tmc.iter_mut().enumerate() {
+        if row.iter().all(|&word| word == 0) {
+            continue;
+        }
+        if !dc.dirty || unsafe { seg_page_mask_live_rs(seg, dc, b * SIFT_BLK_PAGES + pg, row) }? != 0 {
+            pages |= 1u32 << pg;
+        }
     }
+    Ok((tm != tmc).then_some(pages))
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn deadkeys_tighten_bound_status(
-    seg: *mut CSiftSegment,
-    dc: *const CSiftDocChunk,
+pub(crate) unsafe fn deadkeys_tighten_bound(
+    seg: &mut CSiftSegment,
+    dc_ref: &CSiftDocChunk,
     b: c_int,
     term_off: u64,
-    k1: f32,
-    bm_b: f32,
+    bm: &SiftBm25,
     field: u8,
     cur_bound: u8,
-    tm: *const OffsetMask,
-    tmc: *mut OffsetMask,
+    tm: &BlockMask,
+    tmc: &BlockMask,
     live_pages: u32,
-    tf: *const u8,
-    zero: *const u16,
-    out_bound: *mut u8,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+    tf: Option<&[u8]>,
+    zero: &[u16],
+) -> Result<u8, SiftError> {
     unsafe {
-        res_to_status(
-            (|| -> Result<(), SiftError> {
-                let dc_ref = &*dc;
-                if live_pages == 0 {
-                    sift_deadkeys_note_bound(seg, term_off, dc_ref.sb, b, 0);
-                    *out_bound = 0;
-                    return Ok(());
-                }
-                let mut r = SiftBm25 { k1, b: bm_b, avgdl: (&*(&*seg).hdr).avgdl_ref, c0: 0.0, c1: 0.0 };
-                let mut dl: [*const u16; SIFT_BLK_PAGES] = [ptr::null(); SIFT_BLK_PAGES];
-                let nf = if field != 0 { seg_nfields_rs(&mut *seg)? } else { 0 };
-                if field != 0 && nf >= c_int::from(field) {
-                    r.avgdl = sift_seg_field_avgdl_ref(&mut *seg, c_int::from(field) - 1);
-                    seg_block_field_dl_rs(
-                        &mut *seg,
-                        dc_ref,
-                        b as usize,
-                        live_pages,
-                        (c_int::from(field) - 1) as usize,
-                        dl.as_mut_ptr(),
-                    )?;
-                } else {
-                    seg_block_dl_rs(&mut *seg, dc_ref, b as usize, live_pages, dl.as_mut_ptr())?;
-                }
-                if r.avgdl <= 0.0 {
-                    r.avgdl = 1.0;
-                }
-                let tm_sl = opt_slice(tm, SIFT_BLK_PAGES);
-                let tmc_sl = opt_slice(tmc, SIFT_BLK_PAGES);
-                let (mut max_q, mut rank) = (0u8, 0u32);
-                for (pg, &dl_pg) in dl.iter().enumerate() {
-                    let drow = if !dl_pg.is_null() { dl_pg } else { zero };
-                    max_q = sift_bm25_row_max_bound(
-                        &r,
-                        tm_sl[pg].as_ptr(),
-                        tmc_sl[pg].as_ptr(),
-                        tf,
-                        drow,
-                        max_q,
-                        cur_bound,
-                        &mut rank,
-                    );
-                    if max_q >= cur_bound {
-                        *out_bound = cur_bound;
-                        return Ok(());
-                    }
-                }
-                if max_q < cur_bound {
-                    sift_deadkeys_note_bound(seg, term_off, dc_ref.sb, b, max_q);
-                }
-                *out_bound = max_q;
-                Ok(())
-            })(),
-            eb,
-        )
+        if live_pages == 0 {
+            sift_deadkeys_note_bound(seg, term_off, dc_ref.sb, b, 0);
+            return Ok(0);
+        }
+        let mut r = SiftBm25 { k1: bm.k1, b: bm.b, avgdl: seg.header().avgdl_ref, c0: 0.0, c1: 0.0 };
+        let mut dl: [*const u16; SIFT_BLK_PAGES] = [ptr::null(); SIFT_BLK_PAGES];
+        let nf = if field != 0 { seg_nfields_rs(seg)? } else { 0 };
+        if field != 0 && nf >= c_int::from(field) {
+            r.avgdl = sift_seg_field_avgdl_ref(seg, c_int::from(field) - 1);
+            seg_block_field_dl_rs(
+                seg,
+                dc_ref,
+                b as usize,
+                live_pages,
+                (c_int::from(field) - 1) as usize,
+                dl.as_mut_ptr(),
+            )?;
+        } else {
+            seg_block_dl_rs(seg, dc_ref, b as usize, live_pages, dl.as_mut_ptr())?;
+        }
+        if r.avgdl <= 0.0 {
+            r.avgdl = 1.0;
+        }
+        let (mut max_q, mut rank) = (0u8, 0u32);
+        for (pg, &dl_pg) in dl.iter().enumerate() {
+            let drow = if !dl_pg.is_null() { dl_pg } else { zero.as_ptr() };
+            max_q = sift_bm25_row_max_bound(&r, &tm[pg], &tmc[pg], tf, drow, max_q, cur_bound, &mut rank);
+            if max_q >= cur_bound {
+                return Ok(cur_bound);
+            }
+        }
+        sift_deadkeys_note_bound(seg, term_off, dc_ref.sb, b, max_q);
+        Ok(max_q)
     }
 }
-pub(crate) unsafe fn sift_deadkeys_note(seg: *const CSiftSegment, key: u64) {
+pub(crate) unsafe fn sift_deadkeys_note(seg: &CSiftSegment, key: u64) {
     unsafe {
-        let seg = &*seg;
         with_deadkeys_locked(|limit, tick, stress| {
-            sift_rs_deadkeys_note(pg_rel_locator(&*seg.index), seg.entry.seg_gen, key, limit, tick, stress);
+            sift_rs_deadkeys_note(*pg_rel_locator(seg.index()), seg.entry.seg_gen, key, limit, tick, stress);
         });
     }
 }
-pub(crate) unsafe fn sift_deadkeys_clear(seg: *const CSiftSegment, sb: u32, b: c_int, res: *mut OffsetMask) -> bool {
-    unsafe {
-        let seg = &*seg;
-        sift_rs_deadkeys_clear(pg_rel_locator(&*seg.index), seg.entry.seg_gen, sb, b, res, pg_cache_tick())
-    }
+pub(crate) unsafe fn sift_deadkeys_clear(seg: &CSiftSegment, sb: u32, b: c_int, res: &mut BlockMask) -> bool {
+    unsafe { sift_rs_deadkeys_clear(*pg_rel_locator(seg.index()), seg.entry.seg_gen, sb, b, res, pg_cache_tick()) }
 }
 pub(crate) unsafe fn sift_deadkeys_apply_bounds(
-    seg: *const CSiftSegment,
+    seg: &CSiftSegment,
     term_off: u64,
     sb: u32,
-    disk: *const u8,
-    out: *mut u8,
+    bounds: &mut [u8; crate::consts::SIFT_BLKS_PER_SB],
 ) -> bool {
     unsafe {
-        let seg = &*seg;
         sift_rs_deadkeys_apply_bounds(
-            pg_rel_locator(&*seg.index),
+            *pg_rel_locator(seg.index()),
             seg.entry.seg_gen,
             term_off,
             sb,
-            disk,
-            out,
+            bounds,
             pg_cache_tick(),
         )
     }

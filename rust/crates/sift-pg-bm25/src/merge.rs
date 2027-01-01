@@ -5,8 +5,8 @@ use crate::dispatch::io::{pg_call_mostly_dead_try, pg_dir_segs, pg_merge_phase};
 use crate::dispatch::stats::update_merge_work;
 use crate::guard::opt_slice_mut;
 use crate::host::{mcxt_create, pg_mcxt_current, pg_mcxt_delete, unwrap_or_raise};
-use crate::liveness::sift_rs_r3_seg_live_docs;
-use crate::segment::{sift_rs_r3_seg_open, sift_seg_close};
+use crate::liveness::live_docs;
+use crate::segment::{open_segment, sift_seg_close};
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -17,7 +17,6 @@ use sift_bm25::merge_policy::{
 };
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftDirSnapshot;
-use sift_pg_base::host_result;
 const DEAD_PCT: c_int = 25;
 /// When segments are merged.
 #[derive(Copy, Clone, Debug)]
@@ -185,11 +184,10 @@ pub fn segment_mostly_dead(index: &HostRel, entry: &SiftSegEntry, pct: c_int) ->
     unsafe {
         let segcx = mcxt_create(pg_mcxt_current().as_ref(), c"sift merge dead check", true)?;
         let live = (|| {
-            let (mut seg, mut live) = (ptr::null_mut(), 0u64);
-            host_result!(sift_rs_r3_seg_open(ptr::from_ref(index).cast_mut(), entry, segcx.as_ref(), false, &mut seg))?;
-            let counted = host_result!(sift_rs_r3_seg_live_docs(seg, &mut live));
+            let seg = open_segment(index, entry, &*segcx, false)?;
+            let counted = live_docs(seg);
             sift_seg_close(seg);
-            counted.map(|()| live)
+            counted
         })();
         pg_mcxt_delete(segcx);
         Ok(live? * 100 <= entry.ndocs * ((100 - pct) as u64))

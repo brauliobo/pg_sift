@@ -12,10 +12,9 @@ use crate::rank::{
 };
 use crate::rank_abi::block_pages;
 use crate::rank_abi::{
-    CUnit, RankSeg, Ranker, SIFT_KERN_SLOTS, SIFT_RM_BATCH_BMW, Units, rank_budget_check, rank_cur_is_at_gid,
-    rank_cur_reset_ops, rank_cur_set_or_kids, rank_doc_pass_score, rank_hitspill_begin, rank_hitspill_end,
-    rank_hitspill_next_pair, rank_hitspill_put, rank_post_clone, rank_stat_inc, rank_theta_rs, rank_visit_phase,
-    rank_work_mem_kb, unit_block_mask, unit_mask_pages,
+    CUnit, RankSeg, Ranker, SIFT_KERN_SLOTS, SIFT_RM_BATCH_BMW, Units, rank_budget_check, rank_cur_reset_ops,
+    rank_doc_pass_score, rank_hitspill_begin, rank_hitspill_end, rank_hitspill_next_pair, rank_hitspill_put,
+    rank_stat_inc, rank_theta_rs, rank_visit_phase, rank_work_mem_kb, unit_block_mask, unit_mask_pages,
 };
 use crate::rank_bounds::rank_make_units;
 use crate::rank_stream::{rank_seed_units_rs, unit_stream_batch_rs, unit_stream_open_range_rs};
@@ -23,13 +22,12 @@ use crate::seg_abi::PageMask;
 use crate::seg_abi::{
     CSiftDocChunk, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_SB_PAGES, SIFT_SB_SHIFT, seg_sr_release, sift_key_block,
 };
-use crate::segment::{seg_docs_rs, sift_rs_r3_seg_attr_excludes};
+use crate::segment::{attr_excludes, seg_docs_rs};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::filter::FilterRows;
 const RANK_FIRST_BATCH: usize = 4;
@@ -236,19 +234,13 @@ unsafe fn rank_candidate(
         }
         let mut tid = sift_key_to_tid(key);
         p.stats.candidates += 1;
-        r.verify_seg = seg;
-        let verify_res = crate::count::pages::verify_candidate_in_tmpcx(
-            r.tmpcx.as_ref(),
-            r.verify,
-            r.arg,
-            &mut tid,
-            heap,
-            |doc, ok_ref| {
-                *ok_ref = rank_doc_pass_score(r.plan, doc, &raw mut score);
-                Ok(())
-            },
-        );
-        r.verify_seg = -1;
+        r.verification.segment.set(seg);
+        let verify_res = crate::count::in_scratch(r.tmpcx.as_ref(), || {
+            crate::count::verify_candidate(r.verify, r.arg, &mut tid, heap, |doc| {
+                rank_doc_pass_score(r.plan, doc.cast(), &mut score)
+            })
+        });
+        r.verification.segment.set(-1);
         if !verify_res? {
             return Ok(());
         }
@@ -293,59 +285,56 @@ unsafe fn rank_candidate(
     }
     Ok(())
 }
-unsafe fn term_seek_rs(p: &CSiftPlan, rs: &mut RankSeg, ti: usize, gid: u32) {
+unsafe fn term_seek_rs(p: &mut CSiftPlan, rs: &mut RankSeg, ti: usize, gid: u32) {
     unsafe {
-        let seg = *p.seg.add(rs.s);
+        let seg = p.segments.get_mut(rs.s);
         let (hlb, epoch) = (rs.has_live_bounds, rs.epoch);
         let t = &mut rs.term[ti];
         if !t.located {
             term_locate_bound(seg, hlb, t, gid);
         }
         t.sought = true;
-        if t.bb.is_null() {
+        if !t.present {
             return;
         }
-        if rank_cur_is_at_gid(t.pc.cast(), gid) {
-            t.gc = t.pc;
+        let primary = &t.pc.read().cur;
+        t.gc = if primary.state == 1 && primary.g.gid == gid {
+            t.pc
         } else {
-            if t.sc.is_null() {
-                t.sc = rank_post_clone(t.pc, p.mcxt);
-            }
+            let sc = t.sc.get_or_insert_with(|| t.pc.fork(p.mcxt.as_ref()));
             if t.sce != epoch {
-                crate::posting_tf_api::sift_post_rewind(t.sc.cast());
+                crate::posting_tf_api::post_rewind(sc.write());
                 t.sce = epoch;
             }
-            t.gc = t.sc;
-        }
-        let g = cur_seek(crate::posting_api::sift_post_cursor(t.gc.cast()), gid);
-        t.g = g;
+            *sc
+        };
+        t.g = cur_seek(&mut t.gc.write().cur, gid).copied();
     }
 }
 pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStorage) -> Result<(), SiftError> {
     let s = u.seg as usize;
     unsafe {
         let p = &mut *r.plan;
-        let seg = *p.seg.add(s);
+
         let res = (|| -> Result<(), SiftError> {
             if p.nattrs > 0 {
-                let mut excl = false;
-                host_result!(sift_rs_r3_seg_attr_excludes(seg, u.gid, p.attrs, p.nattrs, &raw mut excl))?;
-                if excl {
+                let tests = crate::guard::opt_slice(p.attrs, p.nattrs as usize);
+                if attr_excludes(p.segments.get_mut(s), u.gid, tests)? {
                     rank_stat_inc(STAT_ZONE_DROPS, 1);
                     p.stats.blocks_skipped += i64::from(u.nblk);
                     return Ok(());
                 }
             }
-            let bsb = if !p.bridge.is_null() {
-                sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_sb(p.bridge.cast(), u.gid).cast()
-            } else {
-                ptr::null()
-            };
-            let fs = if !p.filter.is_null() {
-                sift_pg_core::sys::root::filter::sift_filter_sb(p.filter.cast(), u.gid).cast()
-            } else {
-                ptr::null()
-            };
+            let bsb = p.bridge.as_ref().and_then(|bridge| {
+                sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_probe_sb(ptr::from_ref(bridge).cast(), u.gid)
+                    .cast::<crate::eval_abi::CSiftTidBridgeSB>()
+                    .as_ref()
+            });
+            let fs = p.filter.as_ref().and_then(|filter| {
+                sift_pg_core::sys::root::filter::sift_filter_sb(ptr::from_ref(filter).cast(), u.gid)
+                    .cast::<crate::eval_abi::CSiftFilterSB>()
+                    .as_ref()
+            });
             let theta0 = rank_theta_rs(r, &stg.tk);
             let blk_mask = unit_block_mask(u, theta0, fs, bsb);
             if blk_mask == 0 {
@@ -366,43 +355,35 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
                 let nt = *l.nterms.add(s) as usize;
                 let other = total - f64::from(r.seg[s].lmax[i]);
                 let first = r.seg[s].first[i];
-                r.kids_scratch.clear();
+                let mut children = orc.cast::<SiftCur>().as_mut().map(|c| &mut c.u.op.kids);
+                if let Some(kids) = children.as_mut() {
+                    kids.clear();
+                }
                 for j in 0..nt {
                     if !l.scoring {
                         break;
                     }
                     let t = &mut r.seg[s].term[first + j];
-                    t.g = ptr::null();
+                    t.g = None;
                     t.based = false;
                     t.located = false;
                     t.sought = false;
                     t.live = nt == 1 || (other + f64::from(t.tub)) * slack > f64::from(theta0);
-                    if !orc.is_null() && t.live {
-                        if t.pce != epoch {
-                            crate::posting_tf_api::sift_post_rewind(t.pc.cast());
-                            t.pce = epoch;
-                        }
-                        r.kids_scratch.push(crate::posting_api::sift_post_cursor(t.pc.cast()));
+                    if t.live
+                        && let Some(kids) = children.as_mut()
+                    {
+                        add_posting(kids, t, epoch);
                     }
                 }
-                if !orc.is_null() {
-                    if r.kids_scratch.is_empty() && nt > 0 {
-                        let t0 = &mut r.seg[s].term[first];
-                        if t0.pce != epoch {
-                            crate::posting_tf_api::sift_post_rewind(t0.pc.cast());
-                            t0.pce = epoch;
-                        }
-                        r.kids_scratch.push(crate::posting_api::sift_post_cursor(t0.pc.cast()));
-                    }
-                    rank_cur_set_or_kids(
-                        &mut *orc.cast::<SiftCur>(),
-                        r.kids_scratch.as_ptr(),
-                        r.kids_scratch.len() as i32,
-                    );
+                if let Some(kids) = children
+                    && kids.entries().is_empty()
+                    && nt > 0
+                {
+                    add_posting(kids, &mut r.seg[s].term[first], epoch);
                 }
             }
             rank_cur_reset_ops(r.seg[s].cs.ops);
-            let mut g = ptr::null();
+            let mut g = None;
             let mut pages = PageMask::default();
             let mut have = rank_seek_unit_pages_rs(r, s, u.gid, blk_mask, theta0, fs, bsb, &mut g, &mut pages);
             (*r.plan).stats.sb_scanned += 1;
@@ -410,7 +391,7 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
                 have = unit_mask_pages(&mut *r.plan, u, blk_mask, theta0, &mut pages);
             }
             let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-            if !have || !seg_docs_rs(&mut *seg, u.gid, &mut dc)? {
+            if !have || !seg_docs_rs((&mut *r.plan).segments.get_mut(s), u.gid, &mut dc)? {
                 return Ok(());
             }
             let mut order = [0usize; SIFT_BLKS_PER_SB];
@@ -424,7 +405,7 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
             if nblk == 0 {
                 return Ok(());
             }
-            let p_ref = &*r.plan;
+            let p_ref = &mut *r.plan;
             for k in 0..(p_ref.npleaf as usize) {
                 let pl = *p_ref.pleaf.add(k) as usize;
                 let nt = *(*p_ref.leaves.add(pl)).nterms.add(s) as usize;
@@ -435,22 +416,20 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
                     }
                 }
             }
-            if !r.seg[s].phrase_score.is_empty() {
-                for i in 0..r.seg[s].phrase_score.len() {
-                    let ps = r.seg[s].phrase_score[i];
-                    r.seg[s].phrase_group[i] =
-                        if !ps.is_null() { crate::eval_abi::eval_cur_seek_eq(ps, u.gid) } else { ptr::null() };
-                }
+            let rs = &mut r.seg[s];
+            for (slot, phrase) in rs.phrase_group.iter_mut().zip(&rs.phrase_score) {
+                *slot = phrase.get().and_then(|mut c| crate::bitmap_api::cur_seek_eq(c.write(), u.gid).copied());
             }
             let mut posok = p_ref.npleaf > 0;
             for k in 0..(p_ref.npleaf as usize) {
                 let pl = *p_ref.pleaf.add(k) as usize;
                 let t = &r.seg[s].term[r.seg[s].first[pl]];
-                if t.g.is_null() {
+                let Some(group) = &t.g else {
                     posok = false;
                     break;
-                }
-                crate::phrase_api::posctx_group(r.phrpos.cast(), pl as i32, t.gc, t.g);
+                };
+                let mut gc = t.gc;
+                crate::phrase_api::posctx_group(r.phrpos.cast(), pl as i32, ptr::from_mut(gc.write()).cast(), group);
             }
             r.posok = posok;
             sift_host::sort::sort_by(&mut order[..nblk], &mut |&a, &b| u.ub[b].total_cmp(&u.ub[a]));
@@ -460,7 +439,7 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
                     (*r.plan).stats.blocks_skipped += 1;
                     continue;
                 }
-                let p_c = &*r.plan;
+                let p_c = &mut *r.plan;
                 for i in 0..(p_c.nleaves as usize) {
                     if !(*p_c.leaves.add(i)).scoring {
                         continue;
@@ -474,9 +453,9 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
                         }
                         if !r.seg[s].term[ti].located {
                             let hlb = r.seg[s].has_live_bounds;
-                            term_locate_bound(seg, hlb, &mut r.seg[s].term[ti], u.gid);
+                            term_locate_bound(p_c.segments.get_mut(s), hlb, &mut r.seg[s].term[ti], u.gid);
                         }
-                        if !r.seg[s].term[ti].bb.is_null() && r.seg[s].term[ti].eff_bb[b] > 0 {
+                        if r.seg[s].term[ti].present && r.seg[s].term[ti].eff_bb[b] > 0 {
                             term_seek_rs(p_c, &mut r.seg[s], ti, u.gid);
                         }
                     }
@@ -488,15 +467,15 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
                 let live = if theta > f32::NEG_INFINITY {
                     block_live_rs(p_c, &r.seg[s], b, theta)
                 } else {
-                    crate::rank_abi::BLOCK_PAGE_MASK as u32
+                    crate::rank_abi::RANK_BLOCK_PAGES_MASK as u32
                 };
                 if live == 0 {
                     (*r.plan).stats.blocks_skipped += 1;
                     continue;
                 }
                 (*r.plan).stats.blocks_scored += 1;
-                let nsel = score_block_rs(r, s, g, fs, bsb, &dc, b, theta, live)?;
-                seg_sr_release(&mut (*seg).sr);
+                let nsel = score_block_rs(r, s, g.as_ref(), fs, bsb, &dc, b, theta, live)?;
+                seg_sr_release(&mut (&mut *r.plan).segments.get_mut(s).sr);
                 for j in 0..(nsel as usize) {
                     let slot = usize::from(r.wk.slot[j]);
                     let val = r.wk.vals[j];
@@ -510,7 +489,7 @@ pub(super) unsafe fn rank_unit_stg(r: &mut Ranker, u: &CUnit, stg: &mut TopKStor
             }
             Ok(())
         })();
-        seg_sr_release(&mut (*seg).sr);
+        seg_sr_release(&mut (&mut *r.plan).segments.get_mut(s).sr);
         res
     }
 }
@@ -629,7 +608,7 @@ pub(super) unsafe fn rank_units_rs(r: &mut Ranker, stg: &mut TopKStorage) -> Res
             for u in &seed {
                 rank_ready_unit(r, stg, u)?;
             }
-            let ns = (*r.plan).nsegs as usize;
+            let ns = (&*r.plan).segments.len();
             for s in 0..ns {
                 if !unit_stream_open_range_rs(r, s, 0, u32::MAX, &seed) {
                     continue;
@@ -650,4 +629,14 @@ pub(super) unsafe fn rank_units_rs(r: &mut Ranker, stg: &mut TopKStorage) -> Res
         }
     }
     Ok(())
+}
+
+unsafe fn add_posting(kids: &mut crate::cursor_ops::CursorSlots, t: &mut crate::rank_abi::RkTerm, epoch: u32) {
+    unsafe {
+        if t.pce != epoch {
+            crate::posting_tf_api::post_rewind(t.pc.write());
+            t.pce = epoch;
+        }
+        kids.push(core::cell::Cell::from_mut(&mut t.pc.write().cur));
+    }
 }

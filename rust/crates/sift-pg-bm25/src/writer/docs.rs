@@ -28,8 +28,7 @@ pub unsafe fn sift_rs_r3_segw_begin<'cx>(
         let mcxt = Some(mcxt);
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(crate::host::context_ptr(mcxt));
         let res = (|| -> Result<&'cx mut CSiftSegmentWriter<'cx>, SiftError> {
-            let raw = alloc_typed::<CSiftSegmentWriter<'_>>(mcxt, 1, true, false)?;
-            let w = &mut *raw;
+            let w = CSiftSegmentWriter::allocate(mcxt)?;
             w.wt = wt;
             w.seg_gen = seg_gen;
             w.fmt = write_segfmt(seg_wt_bm25_f21(wt));
@@ -117,7 +116,7 @@ pub(crate) unsafe fn add_docs(
     docs: sift_bm25::segment::batch::DocBatch<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
-        if !w.pw.is_null() {
+        if w.postings_writer.is_some() {
             return Err(SiftError::invariant("sift: segment docs must be added before terms"));
         }
         if w.nf > 0 && docs.field_lengths.is_empty() {

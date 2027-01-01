@@ -414,9 +414,9 @@ pub fn verify_live2_page(
 
 /// Computes the 16-bit dirty-block bitmask for one superblock (`sb_dirty_blocks`).
 #[must_use]
-pub fn sb_dirty_blocks(
-    has_row: &[bool; SIFT_SB_PAGES],
-    maskidx: &[u8; SIFT_SB_PAGES],
+pub fn sb_dirty_blocks<const PAGES: usize>(
+    has_row: &[bool; PAGES],
+    maskidx: &[u8; PAGES],
     om_all: &[u64],
     rows_off: &[u8],
     rows_w: usize,
@@ -424,7 +424,7 @@ pub fn sb_dirty_blocks(
     let mut dirty_blks = 0u32;
     let live_words = rows_w / 8;
     let mut k = 0usize;
-    for p in 0..SIFT_SB_PAGES {
+    for p in 0..PAGES {
         if !has_row[p] {
             continue;
         }

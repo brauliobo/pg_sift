@@ -9,15 +9,14 @@ use crate::index_access::safe_requests::{index_info, notice, unique_error};
 use crate::index_access::shared_build::BuildShare;
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::pg_syms::{
-    ACL_SELECT, EXCLUSIVE_LOCK, ExecDropSingleTupleTableSlot, FileSetDeleteAll, FileSetInit, FreeExecutorState,
-    LockTuple, OidOutputFunctionCall, UnlockTuple, XactLockTableWait, deconstruct_array, get_typlenbyvalalign,
-    pg_class_aclcheck,
+    ACL_SELECT, EXCLUSIVE_LOCK, FileSetDeleteAll, FileSetInit, LockTuple, OidOutputFunctionCall, UnlockTuple,
+    XactLockTableWait, deconstruct_array, get_typlenbyvalalign, pg_class_aclcheck,
 };
 #[cfg(feature = "testing")]
 use crate::{consts::PROGRESS_DOCS, host::unwrap_or_raise, index_access::safe_requests::hold_build};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, HostSlot};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_maint::format_ux::{write_bytes, write_count, write_duration};
 use sift_pg_base::abi::consts::{
@@ -204,8 +203,8 @@ pub(crate) unsafe fn build_par_wait_end_rs(ldr: *mut sift_abi::HostParallelLeade
             sift_par_wait(ldr);
             #[cfg(feature = "testing")]
             {
-                let mut a = requests::FinishParallel { leader: ldr.cast() };
-                let _ = a.call(ptr::null_mut());
+                let a = requests::FinishParallel { leader: ldr.cast() };
+                crate::host::unwrap_or_raise(a.invoke());
             }
             sift_par_end(ldr);
         })
@@ -216,18 +215,6 @@ pub(crate) fn build_worker_signal_scanned_rs(shared: &BuildShare) -> Result<(), 
     shared.finish_scan()
 }
 /* ---- Unique & Funcs Rust implementations ---- */
-pub(crate) unsafe fn unique_end_rs(fetch: *mut c_void, slot: &HostSlot, estate: &sift_abi::PgExecutorState) {
-    let _ = unsafe {
-        guarded_call(|| {
-            if !fetch.is_null() {
-                let mut a = requests::ProbeEnd { fetch: fetch.cast() };
-                let _ = a.call(ptr::null_mut());
-            }
-            ExecDropSingleTupleTableSlot(slot.as_ptr());
-            FreeExecutorState(estate.as_ptr());
-        })
-    };
-}
 pub(crate) fn unique_lock_tid_rs(heap: &HostRel, blk: u32, off: u16, unlock: bool) -> Result<(), SiftError> {
     let mut tid: [u16; 3] = [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off];
     // SAFETY: `heap` is open and `tid` is a 6-byte ItemPointerData.
@@ -273,7 +260,7 @@ pub(crate) unsafe fn unique_raise_dup_rs(
         let mut cols = String::new();
         let mut vals = String::new();
         for k in 0..columns {
-            let a = requests::ColumnInfo::run_infallible(|r| {
+            let a = requests::ColumnInfo::run_checked(|r| {
                 r.index = index.as_ptr().cast();
                 r.column = i64::from(k);
             });

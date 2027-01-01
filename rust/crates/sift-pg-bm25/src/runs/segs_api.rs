@@ -3,6 +3,7 @@ use crate::host::{
     alloc_typed, host_in_temp_mcxt, host_mcxt_create_checked, pg_alloc_res, pg_mcxt_current, pg_mcxt_delete,
     pg_mem_sample, pg_pfree, raise_sift_err, unwrap_or_raise,
 };
+use crate::liveness::live_docs;
 use crate::livestream::{
     sift_seg_cursor_close, sift_seg_cursor_nfields, sift_seg_input_bytes, sift_seg_sb_bytes, sift_seg_term_bytes,
 };
@@ -18,7 +19,6 @@ use crate::seg_abi::{
     CSiftScoreRef, CSiftSegment, SIFT_SB_PAGES, SIFT_SEC_POSTINGS, SIFT_SEG_POSITIONS, SIFT_TERM_POS, seg_maint_budget,
 };
 use crate::seg_api::{sift_segw_finish, sift_segw_finish_docs};
-use crate::seg_live_api::sift_seg_live_docs;
 use crate::writer::{CSiftSegmentWriter, sift_segw_spool};
 use crate::{SiftSegEntry, SiftTermInfo};
 use core::ffi::c_int;
@@ -94,17 +94,17 @@ unsafe fn with_readers<T>(
                 sift_seg_term_bytes(),
                 sift_seg_sb_bytes(),
             );
-            readers = Some(crate::livestream::open_pool(docs_b, plan.depth)?);
+            readers = Some(crate::livestream::open_pool(&*pg_mcxt_current(), docs_b, plan.depth)?);
         }
         let mut positions = true;
         let lower = lo.map(CSiftTermCut::bytes);
         for (i, (r, seg_ref)) in rd.iter_mut().zip(segs.iter_mut()).enumerate() {
-            let hdr = &*seg_ref.hdr;
+            let hdr = seg_ref.header();
             r.idx = i as i32;
             r.klo = seg_ref.first_live.max((u64::from(hdr.sb_lo) * (SIFT_SB_PAGES as u64)) << 16);
             r.khi = (((u64::from(hdr.sb_hi) + 1) * (SIFT_SB_PAGES as u64)) << 16) - 1;
             r.haspos = (seg_ref.entry.flags & SIFT_SEG_POSITIONS) != 0;
-            let cursor = crate::livestream::open_cursor(seg_ref, readers, lower)?;
+            let cursor = crate::livestream::open_cursor(seg_ref, readers.as_ref(), lower)?;
             r.nf = sift_seg_cursor_nfields(cursor);
             r.sc = Some(cursor);
             positions &= r.haspos;
@@ -132,7 +132,7 @@ pub unsafe fn sift_segs_cuts(
         host_in_temp_mcxt(c"sift segment cuts", false, |_| {
             let mut samples: Vec<SegmentSample> = Vec::new();
             for seg_ref in segs {
-                let post = (&*seg_ref.hdr).sections[SIFT_SEC_POSTINGS];
+                let post = seg_ref.header().sections[SIFT_SEC_POSTINGS];
                 let first = samples.len();
                 let mut previous = 0;
                 seg_ref.dict_mut().samples(SEG_SAMPLES as usize, |term, off, nterms| {
@@ -273,7 +273,7 @@ pub unsafe fn sift_run_from_segment<'cx>(
     mcxt: &'cx sift_abi::HostMemCtx,
 ) -> Option<&'cx mut CSiftRun> {
     unsafe {
-        let ndocs = sift_seg_live_docs(seg);
+        let ndocs = unwrap_or_raise(live_docs(seg));
         if ndocs == 0 {
             return None;
         }

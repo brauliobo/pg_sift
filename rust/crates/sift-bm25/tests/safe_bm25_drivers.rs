@@ -42,7 +42,6 @@ struct MockCur {
 
 struct MockCurHost {
     curs: Vec<MockCur>,
-    tids: Vec<u64>,
 }
 
 impl MockCurHost {
@@ -70,6 +69,7 @@ impl MockCurHost {
 }
 
 impl CurHost for MockCurHost {
+    type Id = usize;
     type Err = ();
 
     fn kind(&self, id: usize) -> CurKind {
@@ -187,13 +187,6 @@ impl CurHost for MockCurHost {
     fn cur_total(&self, id: usize) -> Option<u64> {
         if self.curs[id].state == 0 && self.curs[id].kind == CurKind::List { Some(self.curs[id].est) } else { None }
     }
-    fn grp_tids_append(&mut self, id: usize, _out_pos: usize) -> usize {
-        let c = self.grp_count(id) as usize;
-        for _ in 0..c {
-            self.tids.push(u64::from(self.curs[id].gid));
-        }
-        c
-    }
     fn gr_total(&self, id: usize) -> u64 {
         self.curs[id].est
     }
@@ -207,7 +200,7 @@ impl CurHost for MockCurHost {
 
 #[test]
 fn bitmap_combinators_and_or_andnot_count_tids() {
-    let mut h = MockCurHost { curs: Vec::new(), tids: Vec::new() };
+    let mut h = MockCurHost { curs: Vec::new() };
     let a = h.leaf(vec![(1, [0b1011, 0, 0, 0]), (3, [0b1100, 0, 0, 0])]);
     let b = h.leaf(vec![(1, [0b0010, 0, 0, 0]), (2, [0b0100, 0, 0, 0]), (3, [0b0100, 0, 0, 0])]);
     assert_eq!(cur_est(&h, a), 5);
@@ -232,8 +225,15 @@ fn bitmap_combinators_and_or_andnot_count_tids() {
     assert_eq!(h.cur_pages(an_c)[0], 0b1010);
     assert!(or_seek_lim(&mut h, or_c, 0, u32::MAX).is_ok());
 
-    let a4 = h.leaf(vec![(5, [0b11, 0, 0, 0])]);
-    assert_eq!(cur_tids(&mut h, a4).unwrap(), 2);
+    let a4 = h.leaf(vec![(5, [0b11, 0, 0, 0]), (8, [1, 0, 0, 0])]);
+    let mut offsets = Vec::new();
+    let total = cur_tids(&mut h, a4, |host, id, at| {
+        offsets.push((host.cur_gid(id), at));
+        host.grp_count(id) as usize
+    })
+    .unwrap();
+    assert_eq!(total, 3);
+    assert_eq!(offsets, [(5, 0), (8, 2)]);
 }
 
 /* ---- 2. Dictionary driver + TermMatcher round-trip ---- */

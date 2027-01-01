@@ -23,43 +23,34 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
-    node: *mut sift_abi::PgNode,
+    node: &sift_abi::PgNode,
     estate: &sift_abi::PgExecutorState,
     eflags: c_int,
-    info_out: *mut Bm25aCScanPlanInfo,
-    pg_handles_out: *mut *mut crate::index_access::scan_exec::CScanHead,
-    cols_out: *mut Bm25aColDesc,
-    cols_cap: c_int,
-    limit_vals_out: *mut i64,
-    limit_nulls_out: *mut bool,
-    limit_n_out: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = requests::InitScan {
-        flags: i64::from(eflags),
-        count: i64::from(cols_cap),
-        node: node.cast(),
-        estate: estate.as_ptr().cast(),
-        scan: info_out.cast(),
-        context: cols_out.cast(),
-        index: limit_vals_out.cast(),
-        heap: limit_nulls_out.cast(),
-        ..Default::default()
-    };
-    let st = unsafe { a.call(err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *pg_handles_out = a.slot.cast();
-            *limit_n_out = a.limit as c_int;
-        }
-    }
-    st
+    info: &mut Bm25aCScanPlanInfo,
+    cols: &mut [Bm25aColDesc],
+    limits: &mut [i64; 2],
+    nulls: &mut [bool; 2],
+) -> Result<(ScanHandles, usize), SiftError> {
+    let a = unsafe {
+        requests::InitScan::run_ok(|r| {
+            r.flags = i64::from(eflags);
+            r.count = cols.len() as i64;
+            r.node = node.as_ptr();
+            r.estate = estate.as_ptr().cast();
+            r.scan = core::ptr::from_mut(info).cast();
+            r.context = cols.as_mut_ptr().cast();
+            r.index = limits.as_mut_ptr().cast();
+            r.heap = nulls.as_mut_ptr().cast();
+        })
+    }?;
+    Ok((ScanHandles::new(a.slot.cast())?, a.limit.max(0) as usize))
 }
-pub(crate) unsafe fn bm25a_cscan_rescan_leaf(pg_handles: &ScanHandles, node: *mut sift_abi::PgNode) {
-    let a = requests::Rescan { scan: pg_handles.as_ptr().cast(), state: node.cast() };
-    unsafe { a.invoke_infallible() };
+pub(crate) unsafe fn bm25a_cscan_rescan_leaf(
+    pg_handles: &ScanHandles,
+    node: &sift_abi::PgNode,
+) -> Result<(), SiftError> {
+    unsafe { requests::Rescan { scan: pg_handles.as_ptr().cast(), state: node.as_ptr().cast() }.invoke() }.map(drop)
 }
 pub(crate) unsafe fn bm25a_cscan_fill_slot_try(
     pg_handles: &ScanHandles,
@@ -91,53 +82,49 @@ pub(crate) unsafe fn bm25a_cscan_count_slot_try(
     }?;
     Ok(a.slot.cast())
 }
-pub(crate) unsafe fn bm25a_cscan_count_tuples(pg_handles: &ScanHandles, n: i64) {
+pub(crate) unsafe fn bm25a_cscan_count_tuples(pg_handles: &ScanHandles, n: i64) -> Result<(), SiftError> {
     let a = requests::CountTuples { count: n, scan: pg_handles.as_ptr().cast() };
-    unsafe { a.invoke_infallible() };
+    unsafe { a.invoke() }.map(drop)
 }
 pub(crate) unsafe fn bm25a_cscan_epq_fetch_try(pg_handles: &ScanHandles) -> Result<bool, SiftError> {
     let a = unsafe { requests::FetchEpq { scan: pg_handles.as_ptr().cast(), ..Default::default() }.invoke() }?;
     Ok(a.found)
 }
-pub(crate) unsafe fn bm25a_cscan_attr_append(pg_handles: &ScanHandles, col: c_int, set: *mut i64, nset: c_int) {
+pub(crate) unsafe fn bm25a_cscan_attr_append(
+    pg_handles: &ScanHandles,
+    col: c_int,
+    set: *mut i64,
+    nset: c_int,
+) -> Result<(), SiftError> {
     let a = requests::AppendAttribute {
         column: i64::from(col),
         kind: i64::from(nset),
         scan: pg_handles.as_ptr().cast(),
         data: set.cast(),
     };
-    unsafe { a.invoke_infallible() };
+    unsafe { a.invoke() }.map(drop)
 }
 pub(crate) use crate::index_access::scan_exec::cscan_keyed_row_bytes_rs as bm25a_cscan_keyed_row_bytes;
 pub(crate) use crate::rank_search::sift_rank_next_k as bm25a_cscan_rank_next_k;
 pub(crate) unsafe fn bm25a_fb_plan_leaf_try(
-    root: *mut HostPlannerInfo,
-    rel: *mut HostRelOptInfo,
-    _best: *mut c_void,
-    _tlist: *mut c_void,
-    clauses: *mut sift_abi::PgList,
-    n_out: &mut c_int,
-    levels: *mut u32,
-    pseudo: *mut bool,
-    rscore: *mut bool,
-    cap: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = requests::PlanClauses {
-        capacity: i64::from(cap),
-        root: root.cast(),
-        relation: rel.cast(),
-        clauses: clauses.cast(),
-        security_levels: levels.cast(),
-        pseudo: pseudo.cast(),
-        reads_score: rscore.cast(),
+    root: &HostPlannerInfo,
+    rel: &HostRelOptInfo,
+    clauses: Option<&sift_abi::PgList>,
+    levels: &mut [u32],
+    pseudo: &mut [bool],
+    rscore: &mut [bool],
+) -> Result<usize, SiftError> {
+    let request = requests::PlanClauses {
+        capacity: levels.len().min(pseudo.len()).min(rscore.len()) as i64,
+        root: root.as_ptr().cast(),
+        relation: rel.as_ptr().cast(),
+        clauses: clauses.map_or(core::ptr::null_mut(), |list| list.as_ptr().cast()),
+        security_levels: levels.as_mut_ptr().cast(),
+        pseudo: pseudo.as_mut_ptr().cast(),
+        reads_score: rscore.as_mut_ptr().cast(),
         ..Default::default()
     };
-    let st = unsafe { a.call(err) };
-    if st == SiftStatus::Ok {
-        *n_out = a.count as c_int;
-    }
-    st
+    Ok(unsafe { request.invoke() }?.count as usize)
 }
 pub(crate) unsafe fn bm25a_fb_publish_leaf_try(
     root: *mut HostPlannerInfo,

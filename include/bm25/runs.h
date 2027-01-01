@@ -161,62 +161,6 @@ typedef struct PhraseCheck
 	bool		exclude;
 	EvalNode   *node;
 } PhraseCheck;
-struct SiftPlan
-{
-	SiftIndexState *st;
-	MemoryContext mcxt;
-	int			nsegs;
-	int		   *segno;			/* directory index of each immutable segment */
-	SiftSegment **seg;
-	int			nwbuf;
-	int		   *wbufno;			/* directory index of each write buffer */
-	WbufHit	   *mhit;			/* live matches of the write buffers, ascending */
-	int64		nmhit;
-	uint64		seg_ndocs;		/* live documents and tokens of the immutable segments */
-	uint64		seg_sum_dl;
-	uint64		wbuf_ndocs;		/* live documents and tokens of the write buffers */
-	uint64		wbuf_sum_dl;
-	int			nleaves;
-	int			maxleaves;
-	int			exp_budget;		/* global expansion budget across all leaves of this plan */
-	int			exp_used;		/* expanded terms consumed so far in plan_bind */
-	int			ndeferred;		/* deferred leaves (EvalLeaf.deferred) */
-	EvalLeaf   *leaves;
-	EvalNode   *root;
-	EvalNode   *sure;			/* unranked plans with a phrase: the matches the bitmaps decide alone, NULL when none */
-	SiftQuery **queries;
-	int			nqueries;
-	bool		recheck;		/* ranked scans: a phrase that is not required, every candidate is rechecked in the heap */
-	PhraseCheck *phr;			/* phrases decided by positions where the segment has them; the heap decides the other candidates */
-	int			nphr;
-	int			phrcap;
-	int		   *pleaf;			/* the distinct leaves of the required phrases */
-	int			npleaf;
-	bool	   *phok;			/* [nsegs * nphr] the segment holds the positions of all terms of the phrase */
-	bool	   *segheap;		/* [nsegs] some phrase is not decided by the segment's positions */
-	bool		wbuf_heap;		/* some write buffer match needs heap phrase recheck */
-	bool		heap;			/* some candidates need the heap recheck */
-	EvalNode   *score_root;
-	bool		complement;		/* a branch matches documents that no leaf hits (NOT x alone, a NOT under an OR): the ranker also walks zero-score matches */
-	bool		rescore;		/* a phrase the score depends on: the exact score comes from the text */
-	bool		capped;			/* estimate: stop expanding at the limit */
-	bool		no_reads;		/* SIFT_BIND_NO_READS */
-	bool		scoring;
-	const SiftFilter *filter;	/* ranked search: the tuples worth scoring */
-	const SiftTidBridge *bridge;	/* ranked search: the tuples a structured scan kept, as page masks per superblock (a finalized bridge) */
-	const SiftAttrTest *attrs;	/* ranked search: tests of INCLUDE columns the docs of a block pass before they are scored */
-	int			nattrs;
-	SiftBm25	bm;
-	int			nfields;
-	uint32		fmask;			/* the fields (bit f - 1) a scoring leaf searches */
-	bool		fscored;		/* some doc has the lengths of its fields */
-	uint64		seg_fdocs;
-	uint64		seg_fsum[SIFT_MAX_FIELDS];
-	uint64		wbuf_fdocs;
-	uint64		wbuf_fsum[SIFT_MAX_FIELDS];
-	SiftBm25	bmf[SIFT_MAX_FIELDS];
-	SiftPlanStats stats;
-};
 typedef struct PosCtx
 {
 	const SiftPlan *plan;

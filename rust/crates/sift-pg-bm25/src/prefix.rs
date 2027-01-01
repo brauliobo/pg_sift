@@ -1,8 +1,5 @@
-use super::eval_abi::{eval_postw_mem_begin, eval_prefix_budget, eval_prefix_stat};
-use super::host::{
-    check_interrupts_err, check_stack_err, mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,
-    res_out_to_status,
-};
+use super::eval_abi::{eval_prefix_budget, eval_prefix_stat};
+use super::host::{check_interrupts_err, check_stack_err, mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset};
 use super::liveness::seg_key_live_rs;
 use super::seg_abi::{
     CSiftDocChunk, CSiftScoreRef, CSiftSegment, SIFT_BLK_PAGES, SIFT_FIELD_BASE, SIFT_KERN_PAD, SIFT_SB_PAGES,
@@ -25,7 +22,7 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
@@ -52,19 +49,18 @@ struct SpillPart {
     n: u64,
     file: *mut HostBufFile,
 }
-struct UnionCtx {
-    seg: *mut CSiftSegment,
+struct UnionCtx<'a> {
+    seg: &'a mut CSiftSegment,
     scoring: bool,
     min_bound: u8,
     left_out: u8,
-    cx: *mut sift_abi::HostMemCtx,
-    tcxt: *mut sift_abi::HostMemCtx,
+    cx: &'a HostMemCtx,
+    tcxt: &'a HostMemCtx,
     sb: BTreeMap<u32, Vec<u32>>,
     total: u64,
-    any: bool,
-    w: *mut crate::postw_api::CSiftPostingWriter,
+    writer: Option<crate::host::ContextBox<crate::postw_api::CSiftPostingWriter>>,
     field: c_int,
-    rf: *const CSiftScoreRef,
+    rf: &'a CSiftScoreRef,
     budget: u64,
     from: u32,
     to: u32,
@@ -90,18 +86,18 @@ fn slot_of(key: u64) -> u32 {
 fn gid_of(key: u64) -> u32 {
     (key >> (SIFT_SB_SHIFT + 16)) as u32
 }
-impl UnionCtx {
+impl UnionCtx<'_> {
     #[inline]
     fn direct(&self) -> bool {
         self.from == self.to
     }
     unsafe fn check_key(&self, gid: u32, key: u64) -> Result<(), SiftError> {
         unsafe {
-            let (sb_lo, sb_hi) = ((*(*self.seg).hdr).sb_lo, (*(*self.seg).hdr).sb_hi);
+            let (sb_lo, sb_hi) = (self.seg.header().sb_lo, self.seg.header().sb_hi);
             let off = (key & 0xFFFF) as u32;
             if gid < sb_lo || gid > sb_hi || off == 0 || off > SLOT_OFFS {
                 return Err(seg_corrupt_err(
-                    &*self.seg,
+                    self.seg,
                     c"a posting lies outside the segment's superblocks or has no offset",
                 ));
             }
@@ -168,7 +164,7 @@ fn spill_close_all(parts: &mut [SpillPart]) {
         }
     }
 }
-fn union_spill_start(u: &mut UnionCtx) -> Result<(), SiftError> {
+fn union_spill_start(u: &mut UnionCtx<'_>) -> Result<(), SiftError> {
     unsafe {
         eval_prefix_stat(STAT_PEAK, u.total);
         let (mut parts, w) = spill_init(u.from, u.to);
@@ -194,7 +190,7 @@ fn union_spill_start(u: &mut UnionCtx) -> Result<(), SiftError> {
     }
     Ok(())
 }
-fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftError> {
+fn union_postings(u: &mut UnionCtx<'_>, info: &SiftTermInfo) -> Result<(), SiftError> {
     let mut buf = [SpillRec::default(); SPILL_IO_CAP];
     unsafe {
         if (info.flags & SIFT_TERM_INLINE) != 0 {
@@ -219,12 +215,11 @@ fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftError
             }
             return Ok(());
         }
-        let pc = seg_post_open(&mut *u.seg, info, u.tcxt.as_ref(), false);
-        seg_sr_unlock(&mut (*u.seg).sr);
+        let pc = seg_post_open(u.seg, info, Some(u.tcxt), false);
+        seg_sr_unlock(&mut u.seg.sr);
         let cur = crate::posting_api::sift_post_cursor(pc);
-        let mut g_ptr = cur_seek(cur, u.from);
-        while !g_ptr.is_null() && (*g_ptr).gid <= u.to {
-            let g = &*g_ptr;
+        let mut group = cur_seek(&mut *cur, u.from);
+        while let Some(g) = group.filter(|g| g.gid <= u.to) {
             let n = u64::from(crate::chunk::sift_grp_count(g) as u32);
             check_interrupts_err()?;
             if !u.spilled && !u.direct() && (u.total + n) * 4 > u.budget {
@@ -235,7 +230,11 @@ fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftError
                 u.tids.resize(need, 0);
                 u.tf.resize(need + SIFT_KERN_PAD, 0);
             }
-            let k = crate::chunk::sift_grp_tids(g, ptr::null(), u.tids.as_mut_ptr()) as usize;
+            let k = crate::chunk::sift_grp_tids(
+                g,
+                None,
+                sift_pg_base::guard::opt_slice_mut(u.tids.as_mut_ptr().cast(), u.tids.len()),
+            ) as usize;
             if u.scoring {
                 sift_post_group_tf(pc, u.tf.as_mut_ptr());
             }
@@ -259,13 +258,13 @@ fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftError
                     u.add_posting(g.gid, key, tf)?;
                 }
             }
-            g_ptr = cur_next(cur);
+            group = cur_next(&mut *cur);
         }
-        pg_mcxt_reset(u.tcxt);
+        pg_mcxt_reset(u.tcxt.as_ptr());
     }
     Ok(())
 }
-fn union_term(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<bool, SiftError> {
+fn union_term(u: &mut UnionCtx<'_>, info: &SiftTermInfo) -> Result<bool, SiftError> {
     u.nterms += 1;
     if info.max_bound < u.min_bound {
         u.left_out = u.left_out.max(info.max_bound);
@@ -274,11 +273,11 @@ fn union_term(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<bool, SiftError> 
     }
     Ok(true)
 }
-fn union_dl(u: &mut UnionCtx, gid: u32, n: usize) -> Result<(), SiftError> {
+fn union_dl(u: &mut UnionCtx<'_>, gid: u32, n: usize) -> Result<(), SiftError> {
     unsafe {
         let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-        if !seg_docs_rs(&mut *u.seg, gid, &mut dc)? {
-            return Err(seg_corrupt_err(&*u.seg, c"a posting lies in a superblock without documents"));
+        if !seg_docs_rs(u.seg, gid, &mut dc)? {
+            return Err(seg_corrupt_err(u.seg, c"a posting lies in a superblock without documents"));
         }
         let mut j = 0usize;
         for group in u.keys[..n].chunk_by(|a, b| sift_key_block(*a) == sift_key_block(*b)) {
@@ -286,12 +285,12 @@ fn union_dl(u: &mut UnionCtx, gid: u32, n: usize) -> Result<(), SiftError> {
             let mut present = OffsetMask::default();
             let mut row = ptr::null();
             let page = (blk as usize) & (SIFT_SB_PAGES - 1);
-            seg_page_rs(&mut *u.seg, &dc, page, present.as_mut_ptr(), &raw mut row)?;
+            seg_page_rs(u.seg, &dc, page, present.as_mut_ptr(), &raw mut row)?;
             if u.field > 0 {
                 let mut rows = [ptr::null::<u16>(); SIFT_BLK_PAGES];
                 let pg = page % SIFT_BLK_PAGES;
                 seg_block_field_dl_rs(
-                    &mut *u.seg,
+                    u.seg,
                     &dc,
                     page / SIFT_BLK_PAGES,
                     1u32 << pg,
@@ -307,7 +306,7 @@ fn union_dl(u: &mut UnionCtx, gid: u32, n: usize) -> Result<(), SiftError> {
                     || (off as usize) >= SIFT_OFFMASK_WORDS * 64
                     || ((present[(off as usize) / 64] >> ((off as usize) % 64)) & 1) == 0
                 {
-                    return Err(seg_corrupt_err(&*u.seg, c"a posting is not a document of the segment"));
+                    return Err(seg_corrupt_err(u.seg, c"a posting is not a document of the segment"));
                 }
                 u.dl[j] = *row.add(off as usize);
                 j += 1;
@@ -316,7 +315,7 @@ fn union_dl(u: &mut UnionCtx, gid: u32, n: usize) -> Result<(), SiftError> {
     }
     Ok(())
 }
-fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftError> {
+fn union_emit(u: &mut UnionCtx<'_>, gid: u32) -> Result<(), SiftError> {
     let vals_opt = u.sb.remove(&gid);
     let has_vals = vals_opt.as_ref().is_some_and(|v| !v.is_empty());
     if !has_vals && !u.direct() {
@@ -344,10 +343,10 @@ fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftError> {
         drain_acc(u, base);
     }
     unsafe {
-        if seg_sb_dirty_rs(&mut *u.seg, gid)? {
+        if seg_sb_dirty_rs(u.seg, gid)? {
             let mut k = 0usize;
             for i in 0..u.keys.len() {
-                if seg_key_live_rs(&mut *u.seg, u.keys[i])? {
+                if seg_key_live_rs(u.seg, u.keys[i])? {
                     u.keys[k] = u.keys[i];
                     u.mtf[k] = u.mtf[i];
                     k += 1;
@@ -366,15 +365,19 @@ fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftError> {
         } else {
             u.dl[..n].fill(0);
         }
-        if u.w.is_null() {
-            u.w = eval_postw_mem_begin(u.rf, u.cx.as_ref(), u.field - 1);
-        }
-        (&mut *u.w).add(&u.keys[..n], &u.mtf[..n], &u.dl[..n], None)?;
-        u.any = true;
+        let writer = match &mut u.writer {
+            Some(writer) => writer,
+            slot @ None => {
+                let mut writer = crate::postw_api::CSiftPostingWriter::begin(ptr::null_mut(), u.rf, u.cx)?;
+                writer.field(u.field - 1);
+                slot.insert(writer)
+            }
+        };
+        writer.add(&u.keys[..n], &u.mtf[..n], &u.dl[..n], None)?;
     }
     Ok(())
 }
-fn drain_acc(u: &mut UnionCtx, base: u64) {
+fn drain_acc(u: &mut UnionCtx<'_>, base: u64) {
     for w in 0..u.dirty.len() {
         let mut m = u.dirty[w];
         u.dirty[w] = 0;
@@ -393,7 +396,7 @@ fn drain_acc(u: &mut UnionCtx, base: u64) {
         }
     }
 }
-fn union_emit_parts(u: &mut UnionCtx, mut parts: Vec<SpillPart>) -> Result<(), SiftError> {
+fn union_emit_parts(u: &mut UnionCtx<'_>, mut parts: Vec<SpillPart>) -> Result<(), SiftError> {
     let mut buf = [SpillRec::default(); SPILL_IO_CAP];
     unsafe {
         if let Err(e) = check_stack_err() {
@@ -479,7 +482,7 @@ fn union_emit_parts(u: &mut UnionCtx, mut parts: Vec<SpillPart>) -> Result<(), S
                     Ok(())
                 }
                 if sp.lo == sp.hi && rem * 4 > u.budget {
-                    let (h_lo, h_hi) = ((*(*u.seg).hdr).sb_lo, (*(*u.seg).hdr).sb_hi);
+                    let (h_lo, h_hi) = (u.seg.header().sb_lo, u.seg.header().sb_hi);
                     if h_lo != h_hi {
                         eval_prefix_stat(STAT_DIRECT, 1);
                     }
@@ -504,109 +507,96 @@ fn union_emit_parts(u: &mut UnionCtx, mut parts: Vec<SpillPart>) -> Result<(), S
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_r3_prefix_union_build(
-    seg: *mut CSiftSegment,
+pub(crate) unsafe fn build_union(
+    seg: &mut CSiftSegment,
     m: &TermMatcher,
-    rf: *const CSiftScoreRef,
+    rf: &CSiftScoreRef,
     scoring: bool,
     min_bound: c_int,
     sb_lo: u32,
     sb_hi: u32,
     mcxt: Option<&sift_abi::HostMemCtx>,
-    info: *mut SiftTermInfo,
-    left_out: *mut u8,
-    nterms_out: &mut u64,
-    out_blob: &mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    info: &mut SiftTermInfo,
+) -> Result<(*const u8, u8, u64), SiftError> {
     unsafe {
-        res_out_to_status(
-            (|| -> Result<*const u8, SiftError> {
-                let cx = mcxt_create(pg_mcxt_current().as_ref(), c"sift prefix union", false)?;
-                let tcxt = match mcxt_create(cx.as_ref(), c"sift prefix term", false) {
-                    Ok(t) => t,
-                    Err(e) => {
-                        pg_mcxt_delete(cx);
-                        return Err(e);
-                    }
-                };
-                *info = sift_pg_base::zero::FromZeros::new_zeroed();
-                let nfields = match seg_nfields_rs(&mut *seg) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        pg_mcxt_delete(cx);
-                        return Err(e);
-                    }
-                };
-                let field = match m.bounds().0.first() {
-                    Some(&b) if sift_field_term(b, nfields.max(0) as usize) => c_int::from(b - SIFT_FIELD_BASE) + 1,
-                    _ => 0,
-                };
-                let mut u = UnionCtx {
-                    seg,
-                    scoring,
-                    min_bound: min_bound.clamp(0, 255) as u8,
-                    left_out: 0,
-                    cx,
-                    tcxt,
-                    sb: BTreeMap::new(),
-                    total: 0,
-                    any: false,
-                    w: ptr::null_mut(),
-                    field,
-                    rf,
-                    budget: eval_prefix_budget(),
-                    from: sb_lo,
-                    to: sb_hi,
-                    acc: Vec::new(),
-                    dirty: [0; (1 << SLOT_BITS) / 64 / 64],
-                    spilled: false,
-                    nterms: 0,
-                    parts: Vec::new(),
-                    width: 0,
-                    tids: Vec::new(),
-                    tf: Vec::new(),
-                    keys: Vec::new(),
-                    mtf: Vec::new(),
-                    dl: Vec::new(),
-                };
-                let res = (|| -> Result<*const u8, SiftError> {
-                    eval_prefix_stat(STAT_PASSES, 1);
-                    eval_prefix_stat(STAT_DICT_SCANS, 1);
-                    let scanned = (*seg).dict_mut().scan_matcher(m, |_, info| union_term(&mut u, info));
-                    seg_sr_release(&mut (*seg).sr);
-                    scanned?;
-                    if !u.direct() && !u.spilled {
-                        eval_prefix_stat(STAT_PEAK, u.total);
-                    }
-                    if u.spilled {
-                        let parts = core::mem::take(&mut u.parts);
-                        union_emit_parts(&mut u, parts)?;
-                    } else if u.direct() {
-                        union_emit(&mut u, sb_lo)?;
-                    } else {
-                        for gid in sb_lo..=sb_hi {
-                            union_emit(&mut u, gid)?;
-                        }
-                    }
-                    let mut blob = ptr::null();
-                    if u.any {
-                        blob = (&mut *u.w).end_term_mem(&mut *info, mcxt)?;
-                    }
-                    (*info).ldf = (*info).df;
-                    (*info).slot = -1;
-                    if !left_out.is_null() {
-                        *left_out = u.left_out;
-                    }
-                    *nterms_out = u.nterms;
-                    Ok(blob)
-                })();
-                spill_close_all(&mut u.parts);
+        let cx = mcxt_create(pg_mcxt_current().as_ref(), c"sift prefix union", false)?;
+        let tcxt = match mcxt_create(cx.as_ref(), c"sift prefix term", false) {
+            Ok(t) => t,
+            Err(e) => {
                 pg_mcxt_delete(cx);
-                res
-            })(),
-            out_blob,
-            err,
-        )
+                return Err(e);
+            }
+        };
+        *info = sift_pg_base::zero::FromZeros::new_zeroed();
+        let nfields = match seg_nfields_rs(seg) {
+            Ok(v) => v,
+            Err(e) => {
+                pg_mcxt_delete(cx);
+                return Err(e);
+            }
+        };
+        let field = match m.bounds().0.first() {
+            Some(&b) if sift_field_term(b, nfields.max(0) as usize) => c_int::from(b - SIFT_FIELD_BASE) + 1,
+            _ => 0,
+        };
+        let dictionary = &mut *seg.dict;
+        let mut u = UnionCtx {
+            seg,
+            scoring,
+            min_bound: min_bound.clamp(0, 255) as u8,
+            left_out: 0,
+            cx: &*cx,
+            tcxt: &*tcxt,
+            sb: BTreeMap::new(),
+            total: 0,
+            writer: None,
+            field,
+            rf,
+            budget: eval_prefix_budget(),
+            from: sb_lo,
+            to: sb_hi,
+            acc: Vec::new(),
+            dirty: [0; (1 << SLOT_BITS) / 64 / 64],
+            spilled: false,
+            nterms: 0,
+            parts: Vec::new(),
+            width: 0,
+            tids: Vec::new(),
+            tf: Vec::new(),
+            keys: Vec::new(),
+            mtf: Vec::new(),
+            dl: Vec::new(),
+        };
+        let res = (|| -> Result<_, SiftError> {
+            eval_prefix_stat(STAT_PASSES, 1);
+            eval_prefix_stat(STAT_DICT_SCANS, 1);
+            let scanned = dictionary.scan_matcher(m, |_, info| union_term(&mut u, info));
+            seg_sr_release(&mut u.seg.sr);
+            scanned?;
+            if !u.direct() && !u.spilled {
+                eval_prefix_stat(STAT_PEAK, u.total);
+            }
+            if u.spilled {
+                let parts = core::mem::take(&mut u.parts);
+                union_emit_parts(&mut u, parts)?;
+            } else if u.direct() {
+                union_emit(&mut u, sb_lo)?;
+            } else {
+                for gid in sb_lo..=sb_hi {
+                    union_emit(&mut u, gid)?;
+                }
+            }
+            let blob = match &mut u.writer {
+                Some(writer) => writer.end_term_mem(info, mcxt)?,
+                None => ptr::null(),
+            };
+            info.ldf = info.df;
+            info.slot = -1;
+            Ok((blob, u.left_out, u.nterms))
+        })();
+        spill_close_all(&mut u.parts);
+        drop(u);
+        pg_mcxt_delete(cx);
+        res
     }
 }

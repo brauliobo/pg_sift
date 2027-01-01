@@ -33,6 +33,22 @@ pub struct Bmw128 {
     pub min_dl: u16,
 }
 
+impl Bmw128 {
+    pub const WIRE_SIZE: usize = 4;
+
+    pub fn to_le_bytes(self) -> [u8; 4] {
+        let mut out = [0u8; 4];
+        out[0] = self.max_tf;
+        out[1] = self.flags;
+        out[2..4].copy_from_slice(&self.min_dl.to_le_bytes());
+        out
+    }
+
+    pub fn from_le_bytes(src: [u8; 4]) -> Self {
+        Self { max_tf: src[0], flags: src[1], min_dl: u16::from_le_bytes([src[2], src[3]]) }
+    }
+}
+
 #[inline(always)]
 pub(super) const fn nbits64(x: u64) -> u32 {
     if x == 0 { 0 } else { 64 - x.leading_zeros() }

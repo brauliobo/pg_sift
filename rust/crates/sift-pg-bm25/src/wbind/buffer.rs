@@ -266,12 +266,12 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
         let (mut ndocs, mut sum_dl, mut dead_docs, mut dead_dl) = (0u64, 0u64, 0u64, 0u64);
         let (dir, index) = ((&*p.st).dir, (&*p.st).index);
         let fields = p.scoring && p.fmask != 0;
-        let nwbuf = p.nwbuf.max(0) as usize;
-        for wi in 0..nwbuf {
+
+        for &wi in p.wbufno.iter() {
             if p.capped {
                 break;
             }
-            let entry = &*eval_dir_seg(dir, opt_slice(p.wbufno, nwbuf)[wi]);
+            let entry = &*eval_dir_seg(dir, wi);
             let filtered = !fields || u16::from(entry.format) >= SIFT_WBUF_FORMAT_FIELDS;
             let mut docs = WbufReader::open(TextIndex::from_raw(index), entry, p.nphr > 0)?;
             let mut seen = 0u64;

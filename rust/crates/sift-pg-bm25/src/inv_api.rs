@@ -1,49 +1,27 @@
 use crate::SiftTermFreq;
 use crate::dispatch::io::{pg_blob_max, pg_dict_max, pg_inv_pool_max, pg_inv_run_docs_limit, pg_seg_postings_knob};
-#[cfg(feature = "host-pg")]
-use crate::dispatch::rs_drop_handle_now;
-use crate::dispatch::rs_register_drop_handle;
-#[cfg(feature = "host-pg")]
-use crate::host::pg_pfree;
-use crate::host::{check_interrupts_err, host_alloc_zero_checked, mcxt_create, pg_mcxt_delete, unwrap_or_raise};
-use crate::inv_driver::RowAttributes;
-#[cfg(feature = "host-pg")]
-use crate::inv_driver::sift_rs_ib_admit;
-#[cfg(feature = "host-pg")]
-use crate::inv_driver::sift_rs_ib_after;
-use crate::inv_driver::{RsInvBuf, sift_rs_ib_add, sift_rs_ib_f21, sift_rs_ib_new, sift_rs_ib_spill, sift_rs_ib_stat};
-use crate::runs::entry::run_new;
-#[cfg(feature = "host-pg")]
+use crate::host::{ContextBox, check_interrupts_err, mcxt_create, pg_mcxt_delete};
+use crate::index_access::host::system::bm25a_alloc_small_max;
 use crate::runs::entry::run_new_home;
 use crate::runs::{CRunIO, CSiftRun, io_put_rs, run_sample_rs, sift_rs_r3_io_init_write, sift_rs_r3_run_finish};
-use crate::seg_abi::CItemPointerData;
-use core::ffi::{c_int, c_void};
-#[cfg(feature = "host-pg")]
-use core::ptr;
 use sift_abi::HostMemCtx;
-use sift_bm25::inv_driver::{InvHost, POOL_MAX_BLOCKS};
+use sift_bm25::inv_buf::InvTermInput;
+use sift_bm25::inv_driver::{InvDriver, InvHost, POOL_MAX_BLOCKS};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice_mut;
 
-#[cfg(feature = "host-pg")]
-const ALLOCSET_SMALL_MAXSIZE: usize = 8 * 1024;
-
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftInvBuf {
-    pub parent: *mut HostMemCtx,
-    pub rs: *mut RsInvBuf,
-    pub drop_handle: *mut c_void,
+struct BuildMemory<'a> {
+    parent: &'a HostMemCtx,
 }
-
-#[inline]
-pub(crate) unsafe fn tid_to_key(tid: *const CItemPointerData) -> u64 {
-    // SAFETY: caller provides a valid `CItemPointerData`.
-    unsafe {
-        let t = &*tid;
-        let blk = t.block();
-        (u64::from(blk) << 16) | u64::from(t.ip_posid)
-    }
+/// The terms of a document as a buffer takes them.
+pub(crate) fn buffer_terms<'t>(terms: &[SiftTermFreq<'t>]) -> Vec<InvTermInput<'t>> {
+    let input = |t: &SiftTermFreq<'t>| InvTermInput {
+        term: t.term(),
+        hash: t.hash,
+        tf: t.tf,
+        pos: t.positions(),
+        r#ref: t.r#ref,
+    };
+    terms.iter().map(input).collect()
 }
 
 #[inline]
@@ -52,38 +30,26 @@ fn seg_postings_for(budget: usize) -> u64 {
     sift_pg_core::sys::shm::bm25_runs::sift_rs_seg_postings(budget, knob)
 }
 
-unsafe extern "C" fn ib_drop_void(p: *mut c_void) {
-    // SAFETY: registered by `sift_inv_create` via `rs_register_drop_handle`.
-    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsInvBuf>()) };
-}
-
-impl InvHost for CSiftInvBuf {
+impl InvHost for BuildMemory<'_> {
     fn check_reserve(&mut self, build_limit: usize, bytes: usize, rs_live: usize) -> Result<(), SiftError> {
-        #[cfg(feature = "host-pg")]
-        {
-            unsafe extern "C" {
-                fn sift_host_postings_limit(
-                    live: usize,
-                    bytes: usize,
-                    limit: usize,
-                    eb: *mut sift_abi::SiftErrBuf,
-                ) -> sift_abi::SiftStatus;
-            }
-            if build_limit == 0 {
-                return Ok(());
-            }
-            // SAFETY: `self.parent` is a valid PG memory context.
-            let live = unsafe { sift_pg_base::pg::mcxt::mcxt_allocated(self.parent, true) }.saturating_add(rs_live);
-            if bytes.checked_add(ALLOCSET_SMALL_MAXSIZE).is_some_and(|need| need <= build_limit.saturating_sub(live)) {
-                return Ok(());
-            }
-            crate::host::call_host(|eb| unsafe { sift_host_postings_limit(live, bytes, build_limit, eb) })
+        unsafe extern "C" {
+            fn sift_host_postings_limit(
+                live: usize,
+                bytes: usize,
+                limit: usize,
+                eb: *mut sift_abi::SiftErrBuf,
+            ) -> sift_abi::SiftStatus;
         }
-        #[cfg(not(feature = "host-pg"))]
-        {
-            let _ = (build_limit, bytes, rs_live);
-            Ok(())
+        if build_limit == 0 {
+            return Ok(());
         }
+        // SAFETY: `self.parent` is a valid PG memory context.
+        let live = unsafe { sift_pg_base::pg::mcxt::mcxt_allocated(crate::host::context_ptr(Some(self.parent)), true) }
+            .saturating_add(rs_live);
+        if bytes.checked_add(bm25a_alloc_small_max()).is_some_and(|need| need <= build_limit.saturating_sub(live)) {
+            return Ok(());
+        }
+        crate::host::call_host(|eb| unsafe { sift_host_postings_limit(live, bytes, build_limit, eb) })
     }
 
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
@@ -109,140 +75,57 @@ fn pool_max() -> u32 {
     if k > 0 { k } else { POOL_MAX_BLOCKS }
 }
 
-pub unsafe fn sift_inv_create(budget: usize, mcxt: *mut HostMemCtx, positions: bool) -> *mut CSiftInvBuf {
-    // SAFETY: allocates `CSiftInvBuf` in `mcxt` and registers drop handle for `RsInvBuf`.
-    unsafe {
-        let b_ptr = host_alloc_zero_checked::<CSiftInvBuf>(mcxt.as_ref());
-        let b = &mut *b_ptr;
-        b.parent = mcxt;
-        b.rs = sift_rs_ib_new(
-            budget,
-            positions,
-            seg_postings_for(budget.min(2usize << 30)),
-            pg_blob_max(false),
-            pool_max(),
-        );
-        b.drop_handle = rs_register_drop_handle(mcxt, b.rs.cast(), ib_drop_void);
-        b_ptr
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn build_buffer(
+    budget: usize,
+    scan_budget: usize,
+    fill: usize,
+    parent: &HostMemCtx,
+    positions: bool,
+    f21: bool,
+    attr_layout: u16,
+    nfields: i32,
+) -> Result<ContextBox<InvDriver>, SiftError> {
+    let mut driver =
+        InvDriver::new(budget, positions, seg_postings_for(budget.min(2usize << 30)), pg_blob_max(false), pool_max());
+    driver.set_build_limit(scan_budget, fill);
+    driver.set_f21(f21, seg_postings_for(driver.budget), pg_blob_max(f21));
+    driver.set_attrs(attr_layout)?;
+    if nfields > 0 {
+        driver.set_fields(nfields)?;
     }
+    unsafe { ContextBox::new(Some(parent), driver) }
 }
 
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_inv_free(b: *mut CSiftInvBuf) {
-    // SAFETY: drops `RsInvBuf` via handle and frees `b`.
-    unsafe {
-        let bm = &mut *b;
-        rs_drop_handle_now(bm.drop_handle);
-        bm.rs = ptr::null_mut();
-        pg_pfree(b);
-    }
-}
-
-pub unsafe fn sift_inv_f21(b: &CSiftInvBuf, f21: bool) {
-    // SAFETY: `b` and `b.rs` are valid.
-    unsafe {
-        let rs = (b).rs;
-        let budget = sift_rs_ib_stat(&*rs, 2);
-        sift_rs_ib_f21(&mut *rs, f21, seg_postings_for(budget), pg_blob_max(f21));
-    }
-}
-
-pub unsafe fn sift_inv_fields(b: *mut CSiftInvBuf, nfields: c_int) {
-    // SAFETY: `b` and `b.rs` are valid.
-    unsafe { crate::query_api::checked_result(|| (*(*b).rs).0.set_fields(nfields)) };
-}
-
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_inv_attrs(b: *mut CSiftInvBuf, layout: u16) {
-    // SAFETY: `b` and `b.rs` are valid.
-    unsafe { crate::query_api::checked_result(|| (*(*b).rs).0.set_attrs(layout)) };
-}
-
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_inv_set_build_limit(b: *mut CSiftInvBuf, bytes: usize, fill: usize) {
-    // SAFETY: `b` and `b.rs` are valid.
-    unsafe { (*(*b).rs).0.set_build_limit(bytes, fill) };
-}
-
-pub unsafe fn sift_inv_full(b: *const CSiftInvBuf) -> bool {
-    // SAFETY: `b` and `b.rs` are valid.
-    unsafe {
-        let driver = &(*(*b).rs).0;
-        driver.is_full(pool_max(), pg_inv_run_docs_limit(), pg_dict_max(driver.f21))
-    }
-}
-
-pub unsafe fn sift_inv_fits(b: *const CSiftInvBuf, nterms: c_int, textlen: usize) -> bool {
-    // SAFETY: `b` and `b.rs` are valid.
-    unsafe { (*(*b).rs).0.fits(nterms, textlen, pool_max()) }
-}
-
-pub unsafe fn sift_inv_small_doc(b: &CSiftInvBuf) -> usize {
-    // SAFETY: `b.rs` is valid.
-    unsafe { sift_rs_ib_stat(&*b.rs, 0) }
-}
-
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_inv_after(b: &CSiftInvBuf, tid: *const CItemPointerData) -> bool {
-    // SAFETY: `b` and `b.rs` are valid.
-    unsafe { sift_rs_ib_after(&*(b).rs, tid_to_key(tid)) }
-}
-
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_inv_write_fits(b: &CSiftInvBuf, available: usize) -> bool {
-    // SAFETY: `b.rs` is valid.
-    unsafe { (*b.rs).0.write_fits(available) }
-}
-
-#[cfg(feature = "host-pg")]
-pub(crate) fn sift_inv_build_space(fields: c_int, attrs: u16) -> usize {
-    sift_bm25::inv_buf::build_space(fields, c_int::from(attrs & 0xff))
-}
-
-/// Tells if the buffer has room for a document.
-///
-/// # Safety
-/// `b` must be a live buffer.
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn inv_admit(b: *const CSiftInvBuf, terms: &mut [SiftTermFreq<'_>], available: usize) -> bool {
-    // SAFETY: the caller passes a live buffer.
-    let buffer = unsafe { &*(*b).rs };
-    sift_rs_ib_admit(buffer, terms, pool_max(), ALLOCSET_SMALL_MAXSIZE, available)
-}
-
-/// Adds a document, and tells if the buffer is full. `resolved` terms were admitted before.
-///
-/// # Safety
-/// `b` must be a live buffer that nothing else uses.
-pub(crate) unsafe fn inv_add(
-    b: *mut CSiftInvBuf,
+pub(crate) fn add_document(
+    driver: &mut InvDriver,
+    parent: &HostMemCtx,
     key: u64,
-    terms: &mut [SiftTermFreq<'_>],
+    terms: &[SiftTermFreq<'_>],
     dl: u32,
-    attributes: RowAttributes<'_>,
-    resolved: bool,
-) -> Result<bool, SiftError> {
-    // SAFETY: the caller passes a live buffer, whose driver is another allocation.
-    let (host, driver) = unsafe { (&mut *b, &mut *(*b).rs) };
-    let f21 = sift_rs_ib_stat(driver, 6) != 0;
-    let (blocks, docs, dictionary) = (pool_max(), pg_inv_run_docs_limit(), pg_dict_max(f21));
-    sift_rs_ib_add(driver, host, key, terms, dl, attributes, !resolved, blocks, docs, dictionary)
-}
-
-pub unsafe fn sift_inv_add(
-    b: *mut CSiftInvBuf,
-    tid: *const CItemPointerData,
-    terms: *mut SiftTermFreq<'_>,
-    nterms: c_int,
-    dl: u32,
-) -> bool {
-    // SAFETY: the caller passes its buffer, a row and `nterms` terms.
-    unsafe {
-        let terms = opt_slice_mut(terms, nterms.max(0) as usize);
-        unwrap_or_raise(inv_add(b, tid_to_key(tid), terms, dl, RowAttributes::default(), false))
+    doc: &crate::index_access::build::PageDoc,
+    room: usize,
+) -> Result<Option<bool>, SiftError> {
+    let mut inputs = buffer_terms(terms);
+    let blocks = pool_max();
+    if !driver.admit(&mut inputs, blocks, bm25a_alloc_small_max(), room) {
+        return Ok(None);
     }
+    let attrs = &doc.attrs[..driver.nattrs()];
+    driver
+        .add_attrs(
+            &mut BuildMemory { parent },
+            key,
+            &mut inputs,
+            dl,
+            attrs,
+            doc.nulls,
+            blocks,
+            pg_inv_run_docs_limit(),
+            pg_dict_max(driver.f21),
+        )
+        .map(Some)
 }
-
 unsafe fn with_temp_mcxt<T>(
     parent: Option<&HostMemCtx>,
     name: &'static core::ffi::CStr,
@@ -259,50 +142,27 @@ unsafe fn with_temp_mcxt<T>(
     }
 }
 
-unsafe fn spill_to_inner(b: &mut CSiftInvBuf, run_ptr: *mut CSiftRun) -> Result<(), SiftError> {
-    // SAFETY: runs spill inside a scratch child memory context.
+pub(crate) unsafe fn spill_buffer(
+    driver: &mut InvDriver,
+    parent: &HostMemCtx,
+    home: &mut crate::runs::CRunHome,
+) -> Result<*mut CSiftRun, SiftError> {
     unsafe {
-        with_temp_mcxt(b.parent.as_ref(), c"sift inv spill", |_cx| {
-            let rs = b.rs;
+        let run = run_new_home(Some(parent), home, driver.nf);
+        with_temp_mcxt(Some(parent), c"sift inv spill", |_| {
             let mut io = CRunIO::default();
-            let budget = sift_rs_ib_stat(&*rs, 2);
-            sift_rs_r3_io_init_write(&mut io, &mut *run_ptr, budget)?;
-            let meta = sift_rs_ib_spill(&mut *rs, &mut io)?;
-            {
-                let run = &mut *run_ptr;
-                run.ndocs = u64::from(meta.ndocs);
-                run.sum_dl = meta.sum_dl;
-                run.sum_fdl = meta.sum_fdl;
-            }
-            sift_rs_r3_run_finish(&mut *run_ptr, &mut io)?;
-            let run = &mut *run_ptr;
+            let run = &mut *run;
+            sift_rs_r3_io_init_write(&mut io, run, driver.budget)?;
+            let meta = driver.spill_run(&mut io)?;
+            run.ndocs = u64::from(meta.ndocs);
+            run.sum_dl = meta.sum_dl;
+            run.sum_fdl = meta.sum_fdl;
+            sift_rs_r3_run_finish(run, &mut io)?;
             run.maxdf = meta.maxdf;
             run.maxblob = meta.maxblob;
             run.dict = meta.dict_bytes;
             Ok(())
-        })
-    }
-}
-
-pub unsafe fn sift_inv_spill(b: &mut CSiftInvBuf) -> *mut CSiftRun {
-    // SAFETY: allocates run in `b.parent` and spills inverted buffer to it.
-    unsafe {
-        let bm = &mut *b;
-        let nf = sift_rs_ib_stat(&*bm.rs, 3) as i32;
-        let run = run_new(bm.parent.as_ref(), crate::runs::RunFiles::default(), 0, 0, nf);
-        unwrap_or_raise(spill_to_inner(bm, run));
-        run
-    }
-}
-
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_inv_spill_fileset(b: *mut CSiftInvBuf, home: *mut c_void) -> *mut CSiftRun {
-    // SAFETY: allocates fileset-backed run in `b.parent` and spills inverted buffer to it.
-    unsafe {
-        let bm = &mut *b;
-        let nf = sift_rs_ib_stat(&*bm.rs, 3) as i32;
-        let run = run_new_home(bm.parent.as_ref(), &mut *home.cast(), nf);
-        unwrap_or_raise(spill_to_inner(bm, run));
-        run
+        })?;
+        Ok(run)
     }
 }

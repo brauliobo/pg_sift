@@ -2,9 +2,9 @@ use super::eval_abi::{CSegCurs, CSiftFilter, CSiftFilterSB, CSiftPlan, CSiftTidB
 use super::kernels::{SiftHit, SiftTopK};
 use super::seg_abi::{CSiftAttrTest, CSiftSegment, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_KERN_PAD, SIFT_MAX_FIELDS};
 pub(crate) use crate::bm25_kern::SIFT_KERN_SLOTS;
-pub(crate) use crate::posting::SIFT_POST_WINDOW;
 use crate::seg_abi::{OffsetMask, PageMask};
 use core::ffi::{c_int, c_void};
+pub(crate) use sift_bm25::posting::SIFT_POST_WINDOW;
 use sift_pg_core::bm25::simd::SiftGrp;
 use std::collections::HashMap;
 pub(crate) const BLK_SLOTS: usize = SIFT_BLK_PAGES * SIFT_KERN_SLOTS;
@@ -14,14 +14,7 @@ pub(crate) use sift_bm25::rank_records::{
     LeafBoundCur, RANK_SEED, SIFT_ATTR_TABLE, SIFT_RM_BATCH_BMW, SIFT_RM_CONJUNCTIVE, SIFT_RM_MAXSCORE_SB,
 };
 pub(crate) type BlockMask = [OffsetMask; SIFT_BLK_PAGES];
-/// C-ABI mirror of `SiftGroupBounds` in `src/bm25/posting/posting.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftGroupBounds {
-    pub gid: u32,
-    pub bound: u8,
-    pub blk_bound: [u8; SIFT_BLKS_PER_SB],
-}
+pub use sift_bm25::posting::tf::CGroupBounds as CSiftGroupBounds;
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct CandIter {
     pub flt: *const CSiftFilter,
@@ -30,20 +23,21 @@ pub(crate) struct CandIter {
     pub bi: u32,
     pub sb_hi: u32,
 }
+use crate::posting_api::RankPosting;
 #[derive(Debug)]
 pub(crate) struct RkTerm {
-    pub pc: *mut c_void,
-    pub sc: *mut c_void,
-    pub gc: *mut c_void,
+    pub pc: RankPosting,
+    pub sc: Option<RankPosting>,
+    pub gc: RankPosting,
     pub post_off: u64,
     pub w: f32,
-    pub gb: *const CSiftGroupBounds,
+    pub gb: Option<crate::posting::PostingSlice<CSiftGroupBounds>>,
     pub ngb: c_int,
     pub win_max: Vec<u8>,
     pub ubw: f32,
     pub tub: f32,
     pub blk_ub: f32,
-    pub bb: *const CSiftGroupBounds,
+    pub present: bool,
     pub eff_bb: [u8; SIFT_BLKS_PER_SB],
     pub located: bool,
     pub sought: bool,
@@ -51,45 +45,13 @@ pub(crate) struct RkTerm {
     pub act: bool,
     pub pce: u32,
     pub sce: u32,
-    pub g: *const SiftGrp,
+    pub g: Option<SiftGrp>,
     pub tf: Vec<u8>,
     pub based: bool,
     pub tf_whole: bool,
     pub nblk_tf: c_int,
     pub all_tf1: bool,
     pub base: [u32; SIFT_BLKS_PER_SB + 1],
-}
-impl Default for RkTerm {
-    fn default() -> Self {
-        Self {
-            pc: core::ptr::null_mut(),
-            sc: core::ptr::null_mut(),
-            gc: core::ptr::null_mut(),
-            post_off: u64::MAX,
-            w: 0.0,
-            gb: core::ptr::null(),
-            ngb: 0,
-            win_max: Vec::new(),
-            ubw: 0.0,
-            tub: 0.0,
-            blk_ub: 0.0,
-            bb: core::ptr::null(),
-            eff_bb: [0; SIFT_BLKS_PER_SB],
-            located: false,
-            sought: false,
-            live: false,
-            act: false,
-            pce: 0,
-            sce: 0,
-            g: core::ptr::null(),
-            tf: Vec::new(),
-            based: false,
-            tf_whole: false,
-            nblk_tf: 0,
-            all_tf1: false,
-            base: [0; SIFT_BLKS_PER_SB + 1],
-        }
-    }
 }
 #[derive(Debug)]
 pub(crate) struct UnitStream {
@@ -108,19 +70,19 @@ pub(crate) struct UnitStream {
     pub sb_hi: u32,
     pub cand: CandIter,
 }
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct RankSeg {
     pub s: usize,
     pub cs: CSegCurs,
-    pub phrase_score: Vec<*mut c_void>,
-    pub phrase_group: Vec<*const SiftGrp>,
-    pub root: *mut crate::SiftCur,
+    pub phrase_score: Vec<crate::cursor_ops::CursorLink>,
+    pub phrase_group: Vec<Option<SiftGrp>>,
+    pub root: crate::cursor_ops::CursorLink,
     pub last: i64,
     pub epoch: u32,
     pub lmax: Vec<f32>,
     pub term: Vec<RkTerm>,
     pub first: Vec<usize>,
-    pub ug: Vec<*const SiftGrp>,
+    pub ug: Vec<Option<SiftGrp>>,
     pub kidleaf: Vec<c_int>,
     pub kidskip: Vec<bool>,
     pub leaf_kid: Vec<bool>,
@@ -128,35 +90,6 @@ pub(crate) struct RankSeg {
     pub has_live_bounds: bool,
     pub ordpos: Vec<c_int>,
     pub stream: Option<UnitStream>,
-}
-impl Default for RankSeg {
-    fn default() -> Self {
-        Self {
-            s: 0,
-            cs: CSegCurs {
-                posting: core::ptr::null_mut(),
-                ops: core::ptr::null_mut(),
-                leafpc: core::ptr::null_mut(),
-                leafor: core::ptr::null_mut(),
-            },
-            phrase_score: Vec::new(),
-            phrase_group: Vec::new(),
-            root: core::ptr::null_mut(),
-            last: -1,
-            epoch: 0,
-            lmax: Vec::new(),
-            term: Vec::new(),
-            first: Vec::new(),
-            ug: Vec::new(),
-            kidleaf: Vec::new(),
-            kidskip: Vec::new(),
-            leaf_kid: Vec::new(),
-            inverted: false,
-            has_live_bounds: false,
-            ordpos: Vec::new(),
-            stream: None,
-        }
-    }
 }
 #[repr(C, align(64))]
 #[derive(Debug)]
@@ -223,11 +156,15 @@ pub(crate) type VerifyFn = Option<
         *mut *mut sift_abi::handles::Varlena,
     ) -> bool,
 >;
-/// A search, and what `rs_drop_handle_now` drops it through.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub struct RankHandle {
-    pub rs: *mut Ranker,
-    pub drop_handle: *mut c_void,
+    pub(crate) search: Option<crate::host::ContextBox<Ranker>>,
+    pub(crate) verification: std::rc::Rc<Verification>,
+}
+#[derive(Debug)]
+pub(crate) struct Verification {
+    pub(crate) plan: *mut CSiftPlan,
+    pub(crate) segment: core::cell::Cell<c_int>,
 }
 #[derive(Debug)]
 pub enum Units {
@@ -260,7 +197,6 @@ pub struct Ranker {
     pub leafub: Vec<f32>,
     pub ord: Vec<c_int>,
     pub rest: Vec<f64>,
-    pub kids_scratch: Vec<*mut crate::SiftCur>,
     pub leaf_has: Vec<bool>,
     pub ubp: Vec<Option<[f32; SIFT_BLKS_PER_SB]>>,
     pub k: i64,
@@ -288,7 +224,7 @@ pub struct Ranker {
     pub par_active: bool,
     pub par_seg: bool,
     pub phrpos: *mut c_void,
-    pub verify_seg: c_int,
+    pub(crate) verification: std::rc::Rc<Verification>,
     pub posok: bool,
 }
 #[inline]
@@ -297,30 +233,29 @@ pub(crate) fn sum_margin(nleaves: c_int, x: f32) -> f32 {
     let factor = if diff > (1.0 / 65536.0) { diff } else { 1.0 / 65536.0 };
     x.abs() * (factor as f32)
 }
-pub(crate) const BLOCK_PAGE_MASK: u64 = (1 << SIFT_BLK_PAGES) - 1;
+pub(crate) const RANK_BLOCK_PAGES_MASK: u64 = (1 << SIFT_BLK_PAGES) - 1;
 
 #[inline]
 pub(crate) fn block_pages(pages: &[u64], block: usize) -> u64 {
     let first = block * SIFT_BLK_PAGES;
-    (pages[first / 64] >> (first % 64)) & BLOCK_PAGE_MASK
+    (pages[first / 64] >> (first % 64)) & RANK_BLOCK_PAGES_MASK
 }
 
 #[inline]
-pub(crate) fn unit_block_mask(u: &CUnit, theta: f32, fs: *const CSiftFilterSB, bsb: *const CSiftTidBridgeSB) -> u32 {
-    unsafe {
-        let mut mask = 0u32;
-        for b in 0..SIFT_BLKS_PER_SB {
-            if u.ub[b] <= theta {
-                continue;
-            }
-            let fs_ok = fs.is_null() || block_pages(&(*fs).pages, b) != 0;
-            let bsb_ok = bsb.is_null() || block_pages(&(*bsb).page_mask, b) != 0;
-            if fs_ok && bsb_ok {
-                mask |= 1u32 << b;
-            }
+pub(crate) fn unit_block_mask(
+    u: &CUnit,
+    theta: f32,
+    fs: Option<&CSiftFilterSB>,
+    bsb: Option<&CSiftTidBridgeSB>,
+) -> u32 {
+    let mut mask = 0u32;
+    for b in 0..SIFT_BLKS_PER_SB {
+        let present = |pages: &PageMask| block_pages(pages, b) != 0;
+        if u.ub[b] > theta && fs.is_none_or(|f| present(&f.pages)) && bsb.is_none_or(|sb| present(&sb.page_mask)) {
+            mask |= 1u32 << b;
         }
-        mask
     }
+    mask
 }
 #[inline]
 pub(crate) fn unit_mask_pages(p: &mut CSiftPlan, u: &CUnit, blk_mask: u32, theta: f32, pages: &mut PageMask) -> bool {
@@ -330,7 +265,7 @@ pub(crate) fn unit_mask_pages(p: &mut CSiftPlan, u: &CUnit, blk_mask: u32, theta
             if u.ub[b] > 0.0 && u.ub[b] <= theta && block_pages(pages, b) != 0 {
                 p.stats.blocks_skipped += 1;
             }
-            pages[first / 64] &= !(BLOCK_PAGE_MASK << (first % 64));
+            pages[first / 64] &= !(RANK_BLOCK_PAGES_MASK << (first % 64));
         }
     }
     pages.iter().any(|&word| word != 0)
@@ -345,27 +280,22 @@ pub(crate) use crate::dispatch::stats::rank_note_stream;
 pub(crate) use crate::dispatch::stats::rank_stat_inc;
 pub(crate) use crate::rank_direct::*;
 #[inline]
-pub(crate) unsafe fn rank_group_bound(t: &RkTerm, i: c_int) -> *const CSiftGroupBounds {
-    unsafe {
-        if !t.gb.is_null() {
-            return t.gb.add(i as usize);
-        }
-        rank_post_window_bound(t.pc, i as u32)
+pub(crate) unsafe fn rank_group_bound(t: &RkTerm, i: c_int) -> CSiftGroupBounds {
+    match &t.gb {
+        Some(groups) => groups[i as usize],
+        None => unsafe { t.pc.window_bound(i as u32) },
     }
 }
 #[inline]
 pub(crate) unsafe fn term_blk_bounds(
-    seg: *mut CSiftSegment,
+    seg: &mut CSiftSegment,
     has_live_bounds: bool,
     post_off: u64,
     gid: u32,
     disk: &[u8; SIFT_BLKS_PER_SB],
 ) -> [u8; SIFT_BLKS_PER_SB] {
     if has_live_bounds && post_off != u64::MAX {
-        let mut eff = [0u8; SIFT_BLKS_PER_SB];
-        if unsafe { rank_apply_live_bounds(seg, post_off, gid, disk.as_ptr(), eff.as_mut_ptr()) } {
-            return eff;
-        }
+        return unsafe { rank_apply_live_bounds(seg, post_off, gid, disk) }.unwrap_or(*disk);
     }
     *disk
 }
@@ -378,26 +308,18 @@ pub(crate) fn rank_theta_rs(r: &Ranker, tk: &SiftTopK) -> f32 {
     }
 }
 #[inline]
-pub unsafe fn rank_offmask_and(dst: *mut u64, a: *const u64, b: *const u64, npages: c_int) {
-    unsafe { crate::chunk::sift_offmask_and(dst, a, b, npages as usize) }
-}
-#[inline]
-pub unsafe fn rank_offmask_or(dst: *mut u64, a: *const u64, b: *const u64, npages: c_int) {
-    unsafe { crate::chunk::sift_offmask_or(dst, a, b, npages as usize) }
-}
-#[inline]
 pub unsafe fn rank_bridge_block_mask(
-    br: *const CSiftTidBridge,
-    bsb: *const CSiftTidBridgeSB,
+    br: &CSiftTidBridge,
+    bsb: &CSiftTidBridgeSB,
     b: c_int,
-    out: *mut BlockMask,
+    out: &mut BlockMask,
 ) -> u64 {
     unsafe {
         sift_pg_core::sys::root::tidbridge_probe::sift_tidbridge_block_mask(
-            br.cast(),
-            bsb.cast(),
+            core::ptr::from_ref(br).cast(),
+            core::ptr::from_ref(bsb).cast(),
             b,
-            out.cast(),
+            core::ptr::from_mut(out).cast(),
             core::ptr::null_mut(),
         )
     }

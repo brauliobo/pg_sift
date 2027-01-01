@@ -1,9 +1,7 @@
 use crate::SiftCur;
-use crate::bitmap_api::{sift_cur_peek_gid, sift_cur_peek_pages, sift_seek_eq};
-use crate::caches_api::{
-    deadkeys_live_block_status, deadkeys_tighten_bound_status, sift_deadkeys_apply_bounds, sift_deadkeys_clear,
-    sift_deadkeys_has_bounds,
-};
+use crate::bitmap_api::{sift_cur_peek_gid, sift_cur_peek_pages};
+use crate::caches_api::{sift_deadkeys_apply_bounds, sift_deadkeys_has_bounds};
+use crate::consts::SIFT_BLKS_PER_SB;
 use crate::consts::SIFT_KERN_PAD;
 use crate::dispatch::io::pg_block_tf_check_on;
 use crate::dispatch::stats::{pg_post_stats_pop, pg_post_stats_push};
@@ -11,40 +9,23 @@ use crate::eval_abi::CSiftPlan;
 use crate::host::{pg_mcxt_current, pg_pfree};
 use crate::livebounds_api::{sift_seg_apply_live_bounds, sift_seg_has_live_bounds};
 use crate::phrase_api::doc_pass;
-use crate::posting_api::{
-    CSiftPostingCursor, sift_post_clone, sift_post_cursor, sift_post_window_bound, sift_post_window_seek,
-};
-use crate::posting_tf_api::{sift_post_block_tf, sift_post_bounds, sift_post_group_tf};
-use crate::rank_abi::{BlockMask, CSiftGroupBounds};
-use crate::seg_abi::{CSiftDocChunk, CSiftSegment};
-use crate::seg_abi::{GroupPages, PageMask};
-use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use crate::posting_api::CSiftPostingCursor;
+use crate::posting_tf_api::{sift_post_block_tf, sift_post_group_tf};
+use crate::seg_abi::CSiftSegment;
+use crate::seg_abi::PageMask;
+use core::ffi::c_void;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::bm25::simd::SiftGrp;
 #[inline]
-pub(crate) unsafe fn rank_post_bounds(pc: *mut c_void, n: *mut c_int) -> *const CSiftGroupBounds {
-    unsafe { sift_post_bounds(pc.cast(), n).cast() }
-}
-#[inline]
-pub(crate) unsafe fn rank_post_window_bound(pc: *mut c_void, i: u32) -> *const CSiftGroupBounds {
-    unsafe { sift_post_window_bound(pc.cast(), i).cast() }
-}
-#[inline]
-pub(crate) unsafe fn rank_post_window_seek(pc: *mut c_void, start: u32, gid: u32) -> u32 {
-    unsafe { sift_post_window_seek(pc.cast(), start, gid) }
-}
-#[inline]
 pub(crate) unsafe fn rank_post_block_tf(
-    pc: *mut c_void,
+    pc: &mut CSiftPostingCursor,
     rank: u32,
     cnt: u32,
     total_n: u32,
-    dst: *mut u8,
+    dst: &mut [u8],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_post_block_tf(pc.cast(), rank, cnt, dst);
+        sift_post_block_tf(pc, rank, cnt, crate::guard::opt_slice_mut(dst.as_mut_ptr().cast(), dst.len()));
         if pg_block_tf_check_on() {
             let all = crate::host::pg_alloc_res::<u8>(
                 pg_mcxt_current().as_ref(),
@@ -53,10 +34,10 @@ pub(crate) unsafe fn rank_post_block_tf(
                 false,
             )?;
             pg_post_stats_push();
-            sift_post_group_tf(pc.cast(), all);
+            sift_post_group_tf(pc, all);
             pg_post_stats_pop();
             let all_sl = opt_slice(all, total_n as usize);
-            let eq = &all_sl[rank as usize..(rank + cnt) as usize] == opt_slice(dst, cnt as usize);
+            let eq = &all_sl[rank as usize..(rank + cnt) as usize] == &dst[..cnt as usize];
             pg_pfree(all);
             if !eq {
                 let msg = format!("block tf differs from the group tf at rank {rank} of {cnt}");
@@ -66,153 +47,47 @@ pub(crate) unsafe fn rank_post_block_tf(
     }
     Ok(())
 }
-#[inline]
-pub(crate) unsafe fn rank_post_clone(pc: *mut c_void, mcxt: *mut sift_abi::HostMemCtx) -> *mut c_void {
-    unsafe { sift_post_clone(pc.cast(), mcxt.as_ref()).cast() }
-}
-#[inline]
-pub(crate) unsafe fn rank_cur_set_or_kids(orc: &mut SiftCur, kids: *const *mut SiftCur, k: c_int) {
-    unsafe {
-        let c = &mut *orc;
-        sift_pg_base::guard::copy_opt(kids, c.u.op.kid, k.max(0) as usize);
-        c.u.op.k = k;
+unsafe fn cur_pages_match(c: &mut SiftCur, gid: u32, mask: &PageMask) -> bool {
+    if c.cur_kind != 1 {
+        return true;
     }
-}
-#[inline]
-pub(crate) unsafe fn rank_cur_is_at_gid(pc: *mut CSiftPostingCursor, gid: u32) -> bool {
-    unsafe {
-        let c = &*sift_post_cursor(pc);
-        c.state == 1 && c.g.gid == gid
+    if unsafe { sift_cur_peek_gid(c, gid) } != gid {
+        return false;
     }
+    let pages = if c.state == 1 && c.g.gid == gid { Some(c.g.pages) } else { unsafe { sift_cur_peek_pages(c) } };
+    pages.is_none_or(|p| p.iter().zip(mask).any(|(a, b)| a & b != 0))
 }
-unsafe fn cur_pages_match(c: *mut SiftCur, gid: u32, mask: &PageMask) -> bool {
+pub(crate) unsafe fn rank_seek_eq_cand<'a>(
+    c: &'a mut SiftCur,
+    gid: u32,
+    mask: Option<&PageMask>,
+) -> Option<&'a SiftGrp> {
     unsafe {
-        if (*c).cur_kind != 1 {
-            return true;
-        }
-        if sift_cur_peek_gid(c, gid) != gid {
-            return false;
-        }
-        let cr = &*c;
-        let matches = |pages: &GroupPages| pages.iter().zip(mask).any(|(p, m)| p & m != 0);
-        if cr.state == 1 && cr.g.gid == gid {
-            return matches(&cr.g.pages);
-        }
-        let mut pbuf = GroupPages::default();
-        sift_cur_peek_pages(c, pbuf.as_mut_ptr()) == 0 || matches(&pbuf)
-    }
-}
-#[inline]
-pub(crate) unsafe fn rank_seek_eq_cand(c: *mut SiftCur, gid: u32, cmask: Option<&PageMask>) -> *const SiftGrp {
-    unsafe {
-        if let Some(cmask) = cmask {
-            match (*c).cur_kind {
-                1 if !cur_pages_match(c, gid, cmask) => return ptr::null(),
-                2 => {
-                    let op = &(*c).u.op;
-                    for &kid in opt_slice(op.kid, op.k.max(0) as usize) {
-                        if !cur_pages_match(kid, gid, cmask) {
-                            return ptr::null();
-                        }
-                    }
-                }
-                _ => {}
+        if let Some(mask) = mask {
+            if !cur_pages_match(c, gid, mask) {
+                return None;
+            }
+            if c.cur_kind == 2 && c.children().iter().any(|kid| !cur_pages_match(&mut *kid.0.as_ptr(), gid, mask)) {
+                return None;
             }
         }
-        sift_seek_eq(c, gid)
+        crate::bitmap_api::cur_seek_eq(c, gid)
     }
 }
 #[inline]
-pub(crate) unsafe fn rank_has_live_bounds(seg: *mut CSiftSegment) -> bool {
+pub(crate) unsafe fn rank_has_live_bounds(seg: &mut CSiftSegment) -> bool {
     unsafe { sift_seg_has_live_bounds(seg) || sift_deadkeys_has_bounds(seg) }
 }
-#[inline]
 pub(crate) unsafe fn rank_apply_live_bounds(
-    seg: *mut CSiftSegment,
+    seg: &mut CSiftSegment,
     post_off: u64,
     gid: u32,
-    disk: *const u8,
-    out: *mut u8,
-) -> bool {
-    unsafe {
-        let persisted = sift_seg_apply_live_bounds(seg, post_off, gid, disk, out);
-        if sift_deadkeys_apply_bounds(seg, post_off, gid, if persisted { out } else { disk }, out) {
-            return true;
-        }
-        persisted
-    }
-}
-#[inline]
-pub(crate) unsafe fn rank_deadkeys_clear(seg: *mut CSiftSegment, sb: u32, b: c_int, res: &mut BlockMask) -> bool {
-    unsafe { sift_deadkeys_clear(seg, sb, b, res.as_mut_ptr()) }
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn rank_deadkeys_tighten(
-    seg: *mut CSiftSegment,
-    dc: *const CSiftDocChunk,
-    b: c_int,
-    post_off: u64,
-    k1: f32,
-    bf: f32,
-    field: c_int,
-    cur_bound: u8,
-    tm: &BlockMask,
-    tmc: *mut BlockMask,
-    tf: *const u8,
-    zero: *const u16,
-    need_tf: *mut bool,
-    out_bound: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let (mut live_pages, mut changed) = (0u32, false);
-    unsafe {
-        let tmc_ptr = (&mut *tmc).as_mut_ptr();
-        sift_pg_base::guard::write_opt(need_tf, false);
-        let st1 = deadkeys_live_block_status(seg, dc, b, tm.as_ptr(), tmc_ptr, &mut live_pages, &mut changed, err);
-        if st1 != SiftStatus::Ok || !changed {
-            return st1;
-        }
-        if !need_tf.is_null() {
-            if live_pages != 0 {
-                *need_tf = true;
-                return SiftStatus::Ok;
-            }
-            return deadkeys_tighten_bound_status(
-                seg,
-                dc,
-                b,
-                post_off,
-                k1,
-                bf,
-                field as u8,
-                cur_bound,
-                tm.as_ptr(),
-                tmc_ptr,
-                0,
-                ptr::null(),
-                zero,
-                out_bound,
-                err,
-            );
-        }
-        deadkeys_tighten_bound_status(
-            seg,
-            dc,
-            b,
-            post_off,
-            k1,
-            bf,
-            field as u8,
-            cur_bound,
-            tm.as_ptr(),
-            tmc_ptr,
-            live_pages,
-            if live_pages != 0 { tf } else { ptr::null() },
-            zero,
-            out_bound,
-            err,
-        )
-    }
+    disk: &[u8; SIFT_BLKS_PER_SB],
+) -> Option<[u8; SIFT_BLKS_PER_SB]> {
+    let mut bounds = *disk;
+    let persisted = unsafe { sift_seg_apply_live_bounds(seg, post_off, gid, &mut bounds) };
+    let cached = unsafe { sift_deadkeys_apply_bounds(seg, post_off, gid, &mut bounds) };
+    (persisted || cached).then_some(bounds)
 }
 #[inline]
 pub(crate) unsafe fn rank_doc_pass_score(plan: *mut CSiftPlan, doc: *mut c_void, score: *mut f32) -> bool {

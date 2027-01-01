@@ -13,7 +13,7 @@ use crate::eval_abi::{
     CWbufHit, CWbufTfs,
 };
 
-use crate::seg_abi::{CSiftAttrTest, CSiftSegment, pc64};
+use crate::seg_abi::{CSiftAttrTest, pc64};
 
 /// Returns the term byte slice of a [`CLeafTerm`].
 ///
@@ -275,8 +275,6 @@ impl<'a> WbufTfsView<'a> {
 pub struct Bm25PlanView<'a> {
     pub raw: &'a CSiftPlan,
     pub leaves: &'a [CEvalLeaf],
-    pub segs: &'a [*mut CSiftSegment],
-    pub segno: &'a [c_int],
     pub wbufno: &'a [c_int],
     pub mhit: &'a [CWbufHit],
     pub queries: &'a [*mut CSiftQuery],
@@ -297,20 +295,15 @@ impl<'a> Bm25PlanView<'a> {
     /// All slice pointers on `plan` must be null or valid for their declared counts for `'a`.
     #[inline]
     pub unsafe fn from_ref(plan: &'a CSiftPlan) -> Self {
-        let nsegs = plan.nsegs.max(0) as usize;
-        let nwbuf = plan.nwbuf.max(0) as usize;
+        let nsegs = plan.segments.len();
+
         let nleaves = plan.nleaves.max(0) as usize;
         let nmhit = plan.nmhit.max(0) as usize;
         Self {
             raw: plan,
             // SAFETY: caller guarantees `leaves` is valid for `nleaves`.
             leaves: unsafe { opt_slice(plan.leaves, nleaves) },
-            // SAFETY: caller guarantees `seg` is valid for `nsegs`.
-            segs: unsafe { opt_slice(plan.seg, nsegs) },
-            // SAFETY: caller guarantees `segno` is valid for `nsegs`.
-            segno: unsafe { opt_slice(plan.segno, nsegs) },
-            // SAFETY: caller guarantees `wbufno` is valid for `nwbuf`.
-            wbufno: unsafe { opt_slice(plan.wbufno, nwbuf) },
+            wbufno: &plan.wbufno,
             // SAFETY: caller guarantees `mhit` is valid for `nmhit`.
             mhit: unsafe { opt_slice(plan.mhit, nmhit) },
             // SAFETY: caller guarantees `queries` is valid for `nqueries`.
@@ -337,11 +330,11 @@ impl<'a> Bm25PlanView<'a> {
     /// Returns a borrowed [`EvalLeafView`] for `leaf_idx` if in range.
     ///
     /// # Safety
-    /// The leaf's per-segment term tables must be valid for `self.segs.len()`.
+    /// The leaf's per-segment term tables must be valid for `self.raw.segments.len()`.
     #[inline]
     pub unsafe fn leaf_view(&self, leaf_idx: usize) -> Option<EvalLeafView<'a>> {
         let leaf = self.leaves.get(leaf_idx)?;
-        // SAFETY: caller guarantees `leaf`'s segment arrays match `self.segs.len()`.
-        Some(unsafe { EvalLeafView::from_ref(leaf, self.segs.len()) })
+        // SAFETY: caller guarantees `leaf`'s segment arrays match `self.raw.segments.len()`.
+        Some(unsafe { EvalLeafView::from_ref(leaf, self.raw.segments.len()) })
     }
 }

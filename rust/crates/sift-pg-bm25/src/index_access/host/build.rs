@@ -2,7 +2,7 @@ pub(crate) use crate::index_access::host::scan::*;
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
 use core::ffi::{c_int, c_void};
-use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostWriteTarget, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_FIELDS;
 pub use sift_bm25::build_abi_types::{
     Bm25aCScanPlanInfo, Bm25aColDesc, Bm25aRangesInfo, Bm25aScanStats, Bm25aSharedInfo,
@@ -58,40 +58,6 @@ pub(crate) fn bm25a_build_index_info_concurrent(info: &sift_abi::PgIndexInfo) ->
 }
 pub(crate) fn bm25a_build_progress_mem(scan_bytes: usize, budget: usize, spills: u64) {
     crate::bm25::sift_progress_build_mem(scan_bytes as u64, budget as u64, spills);
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn bm25a_build_inv_create_try(
-    budget: usize,
-    scan_budget: usize,
-    fill: usize,
-    cxt: *mut HostMemCtx,
-    positions: bool,
-    f21: bool,
-    attr_layout: u16,
-    nfields: c_int,
-) -> Result<*mut crate::inv_api::CSiftInvBuf, SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let inv = crate::inv_api::sift_inv_create(budget, cxt, positions);
-            crate::inv_api::sift_inv_set_build_limit(inv, scan_budget, fill);
-            crate::inv_api::sift_inv_f21(&*inv, f21);
-            crate::inv_api::sift_inv_attrs(inv, attr_layout);
-            if nfields > 0 {
-                crate::inv_api::sift_inv_fields(inv, nfields);
-            }
-            inv
-        })
-    }
-}
-pub(crate) unsafe fn bm25a_build_inv_after(inv: *mut crate::inv_api::CSiftInvBuf, blk: u32, off: u16) -> bool {
-    let tid: [u16; 3] = [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off];
-    unsafe { crate::inv_api::sift_inv_after(&*inv, tid.as_ptr().cast()) }
-}
-pub(crate) unsafe fn bm25a_build_inv_spill_try(
-    inv: *mut crate::inv_api::CSiftInvBuf,
-    home: *mut c_void,
-) -> Result<*mut c_void, SiftError> {
-    guarded_call(|| unsafe { crate::inv_api::sift_inv_spill_fileset(inv, home).cast() })
 }
 pub(crate) unsafe fn bm25a_build_key_space(index: &HostRel) -> usize {
     // SAFETY: `index` is a live index `Relation` with valid `rd_index` and `rd_att`.

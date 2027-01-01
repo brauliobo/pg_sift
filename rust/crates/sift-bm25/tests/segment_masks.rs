@@ -63,3 +63,16 @@ fn sets_of_rows_combine() {
     union.copy_to(&mut gathered);
     assert_eq!(gathered, masks(&[1, 5, 9, 70, 255]));
 }
+
+#[test]
+fn packed_rows_preserve_neighbors_at_every_alignment() {
+    for slot in 0..16 {
+        for rows in [0, 1, 1 << 63, 0x1050_0f00_b001_00ff, u64::MAX] {
+            let mut bytes = [0x42; 16];
+            let want = u128::from_le_bytes(bytes) | (u128::from(rows) << slot);
+            let end = (slot + (64 - rows.leading_zeros()) as usize).div_ceil(8);
+            sift_bm25::segment::masks::insert_rows(&mut bytes[..end], slot, rows);
+            assert_eq!(u128::from_le_bytes(bytes), want);
+        }
+    }
+}

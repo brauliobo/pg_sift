@@ -1,15 +1,10 @@
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 use crate::host::{alloc_cur_pair, unwrap_or_raise};
-use crate::liveness::{
-    seg_live_mask_rs, seg_live_rows_rs, seg_lookup_rs, seg_page_live_rs, sift_rs_r3_count_dead,
-    sift_rs_r3_seg_live_docs,
-};
+use crate::liveness::seg_live_rows_rs;
+use crate::seg_abi::{CSiftDocChunk, CSiftSegment};
+use crate::segment::seg_docs_next_rs;
+use crate::{SiftCur, swar_pc64};
 
-use crate::query_api::checked_call;
-use crate::seg_abi::{CSiftDocChunk, CSiftLive2HeaderData, CSiftSegment};
-use crate::seg_api::sift_seg_docs_next;
-use crate::{SiftCur, SiftTermInfo, swar_pc64};
-use core::ffi::{c_char, c_int};
 use core::ptr;
 
 use sift_pg_base::zero::FromZeros;
@@ -30,18 +25,15 @@ unsafe extern "C" fn live_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
                 return &raw const lc.c.g;
             }
             let seg = lc.seg;
-            let mut legacy = SiftGrp::default();
             let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-            let mut sb = target.max((&*(&*seg).hdr).sb_lo);
-            while sift_seg_docs_next(&mut *seg, sb, &mut dc) {
-                let g_ptr = sift_seg_live_rows(&mut *seg, dc.sb, &mut legacy);
-                if !g_ptr.is_null() {
-                    let g = &*g_ptr;
+            let mut sb = target.max((*seg).header().sb_lo);
+            while crate::host::unwrap_or_raise(seg_docs_next_rs(&mut *seg, sb, &mut dc)) {
+                if let Some(g) = unwrap_or_raise(seg_live_rows_rs(&mut *seg, dc.sb)) {
                     let len = g.pages.iter().map(|&word| swar_pc64(word) as usize).sum::<usize>();
-                    lc.c.g = *g;
+                    lc.c.g = g;
                     let nbytes = len * (g.w as usize);
-                    sift_pg_base::guard::copy_opt(g.off, lc.c.buf, nbytes);
-                    lc.c.g.off = lc.c.buf;
+                    let dst = &mut lc.c.buf.bytes()[..nbytes];
+                    lc.c.g.off = dst.write_copy_of_slice(crate::guard::opt_slice(g.off, nbytes)).as_ptr();
                     lc.c.state = 1;
                     return &raw const lc.c.g;
                 }
@@ -53,43 +45,17 @@ unsafe extern "C" fn live_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
     })
 }
 pub(crate) unsafe fn seg_live_cursor_new_rs(
-    seg: *mut CSiftSegment,
+    seg: &mut CSiftSegment,
     cx: Option<&sift_abi::HostMemCtx>,
 ) -> Result<*mut SiftCur, sift_host::SiftError> {
     unsafe {
         let (lc, buf) = alloc_cur_pair::<LiveCur>(cx, SIFT_CUR_BUF, SIFT_SIMD_ALIGN)?;
         let lc = &mut *lc;
         lc.c.seek = Some(live_seek);
-        lc.c.buf = buf;
+        lc.c.buf = crate::cursor_ops::CursorScratch::bind(crate::guard::opt_slice_mut(buf.cast(), SIFT_CUR_BUF));
         lc.c.ub1 = 255;
-        lc.c.u.op.est = (&*(&*seg).hdr).ndocs;
+        lc.c.u.op.est = seg.header().ndocs;
         lc.seg = seg;
         Ok(&raw mut lc.c)
     }
-}
-/* ---- Liveness & Livestream C-ABI entrypoints ---- */
-pub unsafe fn sift_seg_live_rows(seg: &mut CSiftSegment, sb: u32, legacy: &mut SiftGrp) -> *const SiftGrp {
-    unwrap_or_raise(unsafe { seg_live_rows_rs(seg, sb, legacy) })
-}
-pub unsafe fn sift_seg_live_mask(seg: *mut CSiftSegment, sb: u32, page: c_int, mask: *mut u64) -> c_int {
-    unwrap_or_raise(unsafe { seg_live_mask_rs(&mut *seg, sb, page, mask) })
-}
-pub unsafe fn sift_seg_page_live(seg: *mut CSiftSegment, dc: *const CSiftDocChunk, page: c_int, live: *mut u64) {
-    unwrap_or_raise(unsafe { seg_page_live_rs(&mut *seg, &*dc, page as usize, live) });
-}
-pub unsafe fn sift_seg_lookup(
-    seg: *mut CSiftSegment,
-    term: *const c_char,
-    len: c_int,
-    info: &mut SiftTermInfo,
-) -> bool {
-    unwrap_or_raise(unsafe { seg_lookup_rs(&mut *seg, term.cast::<u8>(), len, info) })
-}
-pub unsafe fn count_dead(seg: *mut CSiftSegment, h: *const CSiftLive2HeaderData, dead: *mut u32) {
-    unsafe { checked_call(|eb| sift_rs_r3_count_dead(&mut *seg, &*h, dead, eb)) };
-}
-pub unsafe fn sift_seg_live_docs(seg: *mut CSiftSegment) -> u64 {
-    let mut n = 0u64;
-    unsafe { checked_call(|eb| sift_rs_r3_seg_live_docs(seg, &mut n, eb)) };
-    n
 }

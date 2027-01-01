@@ -7,7 +7,7 @@ use crate::seg_abi::PageMask;
 use core::ptr::NonNull;
 use sift_abi::handles::SiftSpoolArena;
 
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
@@ -53,7 +53,6 @@ pub(super) fn opened(spool: &Option<RunSpool>) -> Result<&RunSpool, SiftError> {
 pub(super) fn taken(spool: &mut Option<RunSpool>) -> Result<RunSpool, SiftError> {
     spool.take().ok_or_else(|| SiftError::invariant("sift: segment writer spool is closed"))
 }
-#[repr(C)]
 #[derive(Debug)]
 pub struct CSiftSegmentWriter<'cx> {
     pub(super) wt: *mut sift_abi::HostWriteTarget,
@@ -96,8 +95,8 @@ pub struct CSiftSegmentWriter<'cx> {
     pub(super) frec_len: u64,
     pub(super) fdir: Option<RunSpool>,
     pub(super) ft: CSiftFieldDlTrailer,
-    pub(super) pw: *mut crate::postw_api::CSiftPostingWriter,
-    pub(super) dw: *mut c_void,
+    pub(super) postings_writer: Option<crate::host::ContextBox<crate::postw_api::CSiftPostingWriter>>,
+    pub(super) dictionary: Option<crate::dict_api::TermDictionaryWriter>,
     pub(super) term: [u8; SIFT_MAX_TERM_BYTES],
     pub(super) termlen: c_int,
     pub(super) range: Option<&'cx dyn RangeSink>,
@@ -106,7 +105,16 @@ pub struct CSiftSegmentWriter<'cx> {
     pub(crate) external_fst: bool,
     pub(super) hdr: CSiftSegHeaderData,
 }
-/* ---- Direct C-ABI exports (infallible) ---- */
+impl<'cx> CSiftSegmentWriter<'cx> {
+    unsafe fn allocate(mcxt: Option<&'cx sift_abi::HostMemCtx>) -> Result<&'cx mut Self, SiftError> {
+        unsafe {
+            let raw = crate::host::alloc_typed::<Self>(mcxt, 1, true, false)?;
+            (&raw mut (*raw).postings_writer).write(None);
+            (&raw mut (*raw).dictionary).write(None);
+            Ok(&mut *raw)
+        }
+    }
+}
 pub fn sift_segw_spool(w: &mut CSiftSegmentWriter<'_>, term_bytes: usize) {
     w.spool_bytes = term_bytes;
 }

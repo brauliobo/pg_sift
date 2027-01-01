@@ -259,11 +259,6 @@ typedef struct
 extern SiftStatus bm25_pg_semi_next(Bm25PgSemiNext *a, SiftErrBuf *err);
 typedef struct
 {
-	void *scan;
-} Bm25PgSemiEnd;
-extern SiftStatus bm25_pg_semi_end(Bm25PgSemiEnd *a, SiftErrBuf *err);
-typedef struct
-{
 	int64 column;
 	int64 kind;
 	void *scan;
@@ -402,49 +397,28 @@ extern SiftStatus bm25_pg_publish_path(Bm25PgPublishPath *a, SiftErrBuf *err);
 typedef struct
 {
 	bool copy_slot;
-	void *heap;
-	void *index;
-	void *info;
-	void *estate;
-	void *slot;
-	void *fetch;
-	void *keys;
+	Relation heap;
+	Relation index;
+	IndexInfo *info;
+	EState *estate;
+	TupleTableSlot *slot;
+	IndexFetchTableData *fetch;
+	ExprState *predicate;
 } Bm25PgProbeBegin;
 extern SiftStatus bm25_pg_probe_begin(Bm25PgProbeBegin *a, SiftErrBuf *err);
 typedef struct
 {
-	void *fetch;
-} Bm25PgProbeEnd;
-extern SiftStatus bm25_pg_probe_end(Bm25PgProbeEnd *a, SiftErrBuf *err);
-typedef struct
-{
-	void *heap;
-	void *fetch;
-} Bm25PgProbeFetch;
-extern SiftStatus bm25_pg_probe_fetch(Bm25PgProbeFetch *a, SiftErrBuf *err);
-typedef struct
-{
-	void *slot;
-	void *fetch;
-} Bm25PgProbeClear;
-extern SiftStatus bm25_pg_probe_clear(Bm25PgProbeClear *a, SiftErrBuf *err);
-typedef struct
-{
+	const Bm25PgProbeBegin *probe;
+	const Datum *keys;
+	const bool *nulls;
+	Datum *values;
+	bool *isnull;
+	BlockNumber block;
+	OffsetNumber offset;
 	bool found;
-	int64 count;
-	void *heap;
-	void *index;
-	void *info;
-	void *estate;
-	void *slot;
-	void *fetch;
-	void *keys;
-	void *output;
-	uint64 block;
-	uint64 offset;
-	uint64 xid;
-	uint64 token;
-	bool check_existing;
+	int32 status;
+	TransactionId xid;
+	uint32 token;
 } Bm25PgProbeRow;
 extern SiftStatus bm25_pg_probe_row(Bm25PgProbeRow *a, SiftErrBuf *err);
 typedef struct

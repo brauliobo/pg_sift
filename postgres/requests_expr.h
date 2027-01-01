@@ -591,9 +591,9 @@ typedef struct
 	int64 action, kind, count;
 	void *context;
 	void *name;
-	void *callback;
-	void *release;
-	void *reset;
+	const void *options;
+	const char *fields;
+	const char *index_name;
 	uint64 value;
 } Bm25PgCacheAction;
 extern SiftStatus bm25_pg_cache_action(Bm25PgCacheAction *a, SiftErrBuf *err);

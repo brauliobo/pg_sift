@@ -5,6 +5,7 @@ use crate::eval_api::{sift_iter_begin, sift_plan_bind, sift_plan_bind_shared, si
 use crate::index_access::requests::Request;
 use crate::index_access::scan_exec::{CScanHead, SIFT_MODE_RANKED, ScanHandles};
 use crate::index_access::{guarded_call, requests};
+use crate::liveness::seg_page_live_rs;
 use crate::planner_maintenance::pg_syms::{
     MakeSingleTupleTableSlot, MemoryContextDelete, PredicateLockRelation, TIDOID, TupleDescInitEntry,
     deconstruct_array, palloc, palloc0, pfree, pg_detoast_datum_packed, table_slot_create,
@@ -14,8 +15,7 @@ use crate::seg_abi::{
     CItemPointerData, CSiftAttrBlock, CSiftDocChunk, SIFT_ATTR_RAW, SIFT_AV_NULL, SIFT_AV_UNKNOWN, SIFT_AV_VALUE,
     SIFT_BLK_PAGES, SIFT_SB_PAGES, SIFT_SB_SHIFT,
 };
-use crate::seg_api::{sift_seg_attr_ncols, sift_seg_block_attr, sift_seg_docs};
-use crate::seg_live_api::sift_seg_page_live;
+use crate::segment::{attr_ncols, block_attr, seg_docs_rs};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -134,7 +134,7 @@ pub(crate) unsafe fn csc_bind_queries_inner(
 unsafe fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
     // SAFETY: the caller guarantees `h.plan` and `kc` buffers are live.
     unsafe {
-        let pl = &*h.plan;
+        let pl = &mut *h.plan;
         let blk = (key >> 16) as u32;
         let sb = blk >> SIFT_SB_SHIFT;
         let page = (blk as usize) % SIFT_SB_PAGES;
@@ -144,33 +144,40 @@ unsafe fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int 
             return pg as c_int;
         }
         kc.blk = INVALID_BLOCK_NUMBER;
-        let nsegs = pl.nsegs.max(0) as usize;
-        let segs = opt_slice(pl.seg, nsegs);
+        let nsegs = pl.segments.len();
+
         let nkeys = h.nkeys.max(0) as usize;
         let attrs_sl = opt_slice_mut(kc.attrs, nkeys);
         let keyinclude_sl = opt_slice(kc.keyinclude, nkeys);
         let rows_sl = opt_slice_mut(kc.rows, nkeys * KEYED_ROW_BYTES);
         for i in 0..nsegs {
             let s = ((kc.hint as usize) + i) % nsegs;
-            let seg = segs[s];
-            let hdr = &*(&*seg).hdr;
+            let seg = pl.segments.get_mut(s);
+            let hdr = seg.header();
             if sb < hdr.sb_lo || sb > hdr.sb_hi {
                 continue;
             }
             let mut dc: CSiftDocChunk = sift_pg_base::zero::FromZeros::new_zeroed();
-            if !sift_seg_docs(&mut *seg, sb, &mut dc) {
-                sift_sr_release((&raw mut (&mut *seg).sr).cast());
+            if !crate::host::unwrap_or_raise(seg_docs_rs(seg, sb, &mut dc)) {
+                sift_sr_release((&raw mut seg.sr).cast());
                 continue;
             }
-            sift_seg_page_live(seg, &dc, page as c_int, kc.live.as_mut_ptr());
+            crate::host::unwrap_or_raise(seg_page_live_rs(seg, &dc, page as usize, &mut kc.live));
             if ((kc.live[off / 64] >> (off % 64)) & 1) != 0 {
-                let ncols = sift_seg_attr_ncols(seg);
+                let ncols = crate::host::unwrap_or_raise(attr_ncols(seg));
                 for (k, (ab, &col)) in attrs_sl.iter_mut().zip(keyinclude_sl.iter()).enumerate() {
                     ab.row[pg] = ptr::null();
                     if col < 0 || col >= ncols {
                         continue;
                     }
-                    sift_seg_block_attr(&mut *seg, &dc, (page / SIFT_BLK_PAGES) as c_int, 1u32 << pg, col, ab);
+                    crate::host::unwrap_or_raise(block_attr(
+                        seg,
+                        &dc,
+                        (page / SIFT_BLK_PAGES) as c_int,
+                        1u32 << pg,
+                        col,
+                        ab,
+                    ));
                     if !ab.row[pg].is_null() {
                         let row_chunk = &mut rows_sl[k * KEYED_ROW_BYTES..(k + 1) * KEYED_ROW_BYTES];
                         let bs = if ab.width == c_int::from(SIFT_ATTR_RAW) {
@@ -186,7 +193,7 @@ unsafe fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int 
                 kc.blk = blk;
                 kc.hint = s as c_int;
             }
-            sift_sr_release((&raw mut (&mut *seg).sr).cast());
+            sift_sr_release((&raw mut seg.sr).cast());
             if kc.blk == blk {
                 return pg as c_int;
             }

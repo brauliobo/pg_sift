@@ -1,9 +1,7 @@
 use super::index_support::{QueueEndpoint, attach_queue, receive_range, send_range};
 use crate::bm25::sift_sw_begin_emit;
 use crate::consts::{KNOB_RANGE_BYTES, MAX_RANGES, RANGE_QUEUE_BYTES, RANGES_PER_PARTICIPANT};
-use crate::fst_api::{
-    sift_fst_builder_add, sift_fst_builder_bytes, sift_fst_builder_finish_stream, sift_fst_builder_stream,
-};
+use crate::fst_api::FstStream;
 use crate::host::{
     alloc_typed, check_interrupts_err, host_alloc_zero_checked, pg_mcxt_current, pg_mcxt_delete, pg_mem_sample,
     unwrap_or_raise,
@@ -24,8 +22,8 @@ use crate::runs::entry::{CSiftRunPlan, sift_merge_term_bytes, sift_runs_close, s
 use crate::runs::segs_api::{sift_seg_read_plan_add, sift_seg_read_plan_fits, sift_segs_write_range};
 use crate::runs::{CSiftRun, CSiftSpoolRef, sift_runs_reader_mem};
 use crate::seg_abi::{CSiftScoreRef, SIFT_TERM_INLINE, SIFT_TERM_POS};
-use crate::seg_api::{sift_seg_open_once, sift_segw_finish, sift_segw_finish_docs};
-use crate::segment::sift_seg_close;
+use crate::seg_api::{sift_segw_finish, sift_segw_finish_docs};
+use crate::segment::{open_segment, sift_seg_close};
 use crate::writer::{CSiftSegmentWriter, sift_segw_range_postings, sift_segw_range_terms, sift_segw_spool};
 use crate::writer::{
     RangeSink, sift_segw_adopt_fst, sift_segw_adopt_range, sift_segw_begin_range, sift_segw_range_entry,
@@ -181,7 +179,7 @@ unsafe fn rwrite_terms(
         let cxt = pg_mcxt_current();
         let mut segs = Vec::with_capacity(rinfo.nsegs as usize);
         for entry in opt_slice(seg_entries, rinfo.nsegs as usize) {
-            segs.push(&mut *sift_seg_open_once(&*idx.as_ptr(), entry, cxt.as_ref()));
+            segs.push(open_segment(idx, entry, &*cxt, true)?);
         }
         let result = sift_segs_write_range(&mut segs, budget, lo.as_ref(), hi.as_ref(), &mut *rw);
         for seg in segs {
@@ -231,7 +229,8 @@ pub(crate) fn ranges_write_fst_rs(sh: &BuildShare, g: c_int) -> Result<(), SiftE
                 let (cx, old) = mcxt_enter_small(c"sift range fst")?;
                 let files = sh.files();
                 let mut out = RunSpool::shared(files, fmt_rfile(&mut [0; 48], g, 0, 'f'))?;
-                let fst = sift_fst_builder_stream(out.begin_stream()?);
+                let stream = out.begin_stream()?;
+                let mut fst = FstStream::new()?;
                 let rinfo = unwrap_or_raise(sh.ranges());
                 let nr = if rinfo.seg_gen == g { rinfo.nranges } else { 0 };
                 let mut ord = 0u64;
@@ -242,12 +241,9 @@ pub(crate) fn ranges_write_fst_rs(sh: &BuildShare, g: c_int) -> Result<(), SiftE
                     for j in 0..nterms {
                         let mut term = [0u8; SIFT_MAX_TERM_BYTES];
                         let (l, info) = sift_segw_range_entry(&ent, &mut term)?;
-                        sift_fst_builder_add(
-                            fst,
-                            term.as_ptr().cast(),
-                            l,
-                            ord / (sift_bm25::dict::SIFT_DICT_BLOCK as u64),
-                        );
+                        fst.add(&term[..l as usize], ord / (sift_bm25::dict::SIFT_DICT_BLOCK as u64), |chunk| {
+                            crate::seg_abi::seg_sw_write(stream, chunk)
+                        })?;
                         ord += 1;
                         if ord == 1 {
                             unwrap_or_raise(sh.test_step(TestStep::DictionaryProgress));
@@ -261,8 +257,8 @@ pub(crate) fn ranges_write_fst_rs(sh: &BuildShare, g: c_int) -> Result<(), SiftE
                     }
                     rclose_ent(sh, g, i, ent)?;
                 }
-                let est = sift_fst_builder_bytes(&*fst);
-                sift_fst_builder_finish_stream(fst);
+                let est = fst.estimate();
+                fst.finish(|chunk| crate::seg_abi::seg_sw_write(stream, chunk))?;
                 unwrap_or_raise(sh.set_dictionary(out.export()?, est));
                 drop(old);
                 pg_mcxt_delete(cx.cast());
@@ -358,7 +354,7 @@ pub(crate) fn ranges_stitch_finish_rs(
                 let estimate;
                 (fref, estimate) = unwrap_or_raise(sh.dictionary());
                 let fst = unwrap_or_raise(RunSpool::open(files, fmt_rfile(&mut fnm, g, 0, 'f'), fref));
-                sift_segw_adopt_fst(writer, fst, estimate);
+                unwrap_or_raise(sift_segw_adopt_fst(writer, fst, estimate));
             }
             sift_segw_finish(writer, entry_out);
             if external_fst {

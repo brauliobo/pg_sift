@@ -30,20 +30,6 @@ unsafe extern "C" {
 pub unsafe fn host_try<T, F: FnOnce() -> T>(f: F) -> Result<T, sift_host::SiftError> {
     unsafe { sift_pg_base::guard::try_result(pg_try, f) }
 }
-#[inline]
-pub(crate) unsafe fn host_try_void(err: *mut SiftErrBuf, f: impl FnOnce()) -> SiftStatus {
-    unsafe { host_try_out(&mut (), err, f) }
-}
-#[inline]
-pub(crate) unsafe fn host_try_out<T>(out: *mut T, err: *mut SiftErrBuf, f: impl FnOnce() -> T) -> SiftStatus {
-    match unsafe { sift_pg_base::guard::try_in_frame(pg_try, err, f, |st| st) } {
-        Ok(value) => {
-            unsafe { *out = value };
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
-}
 macro_rules! bm25_dual_try {
     ($(
         safe $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $out_ty:ty => pg: $pg:expr; embed: $emb:expr;
@@ -121,7 +107,7 @@ sift_pg_base::pg_leaf!(Bm25Lz4, sift_bm25_pg_lz4, call(err: *mut SiftErrBuf) -> 
 sift_pg_base::pg_leaf!(Bm25Spool, sift_bm25_pg_spool, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, in p0: *mut sift_pg_base::abi::engine::CStreamWriter, out p1: *mut sift_pg_base::abi::engine::CStreamWriter, in u0: u64, in p2: *mut c_void, out u1: u64);
 sift_pg_base::pg_leaf!(Bm25Limits, sift_bm25_pg_limits, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out i1: i64, out i2: i64, out i3: i64, out i4: i64, out i5: i64, out i6: i64, out u0: u64, out b0: bool, out u1: u64, out u2: u64, out u3: u64, out u4: u64, out u5: u64);
 sift_pg_base::pg_leaf!(Bm25Corrupt, sift_bm25_pg_corrupt, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, in p0: *mut sift_abi::HostRel, in u0: u64, in p1: *mut core::ffi::c_char, in u1: u64, in u2: u64, in u3: u64, in u4: u64, in f0: f64);
-sift_pg_base::pg_leaf!(Bm25Cache, sift_bm25_pg_cache, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out p1: *mut sift_abi::ffi::CRelFileLocator, in p0: *mut c_void, out u0: u64, out u1: u64, out b0: bool, in i1: i64, in p2: *mut c_void, in p3: *mut c_void, in p4: *mut c_void);
+sift_pg_base::pg_leaf!(Bm25Cache, sift_bm25_pg_cache, call(err: *mut SiftErrBuf) -> SiftStatus, out p1: *mut sift_abi::ffi::CRelFileLocator, in p0: *mut c_void, out u0: u64, out u1: u64, out b0: bool);
 sift_pg_base::pg_leaf!(Bm25Directory, sift_bm25_pg_directory, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, in p0: *mut c_void, out p1: *mut c_void, out i1: i64, out u0: u64, out u1: u64, out f0: f64, out f1: f64);
 sift_pg_base::pg_leaf!(Bm25Query, sift_bm25_pg_query, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out i1: i64, in p2: *mut c_void, out p0: *mut c_void, out p1: *mut c_void, out b0: bool);
 #[cfg(feature = "host-pg")]

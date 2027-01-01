@@ -282,7 +282,7 @@ pub(crate) fn keyed_indexes_rs(
     }
     Ok(count)
 }
-fn conjunct_matches_rs(n: Option<PlanNode<'_>>, varno: i64, match_fn: u64, match_idx_fn: u64) -> bool {
+fn conjunct_matches_rs(n: Option<PlanNode<'_>>, varno: i64, functions: [sift_pg_base::sys::pg::Oid; 2]) -> bool {
     let Some(n) = n else {
         return false;
     };
@@ -290,14 +290,13 @@ fn conjunct_matches_rs(n: Option<PlanNode<'_>>, varno: i64, match_fn: u64, match
     let mut a = unsafe { requests::Conjunction::run_checked(|r| r.node = n_p) };
     match a.kind {
         1 => unsafe { list_iter_ptr::<PgNode>(a.args.cast()) }
-            .any(|elem| conjunct_matches_rs(unsafe { PlanNode::from_raw(elem.cast()) }, varno, match_fn, match_idx_fn)),
+            .any(|elem| conjunct_matches_rs(unsafe { PlanNode::from_raw(elem.cast()) }, varno, functions)),
         2 => {
             if a.count == 1 {
                 unsafe { set_opfuncid(n_p.cast()) };
                 a.oid = unsafe { requests::Conjunction::run_checked(|r| r.node = n_p) }.oid;
             }
-            let fid = a.oid;
-            if fid != match_fn && fid != match_idx_fn {
+            if !functions.contains(&(a.oid as u32)) {
                 return false;
             }
             let arg0 = unsafe { list_iter_ptr::<PgNode>(a.args.cast()) }.next().unwrap_or(ptr::null_mut());
@@ -326,7 +325,8 @@ pub(crate) fn call_quiet_check_rs(
             *mode_out = 0;
             if a.kind == 1 {
                 let (relid, inh, is_max, varno) = (a.function as u32, a.valid, a.flag, a.count);
-                let (quals, match_fn, match_idx_fn) = (a.result, a.oid, a.value);
+                let quals = a.result;
+                let functions = [a.oid as u32, a.value as u32];
                 let mut ok = true;
                 if inh {
                     let rels = find_all_inheritors(relid, ACCESS_SHARE_LOCK, ptr::null_mut());
@@ -345,7 +345,7 @@ pub(crate) fn call_quiet_check_rs(
                         ok = false;
                     }
                 }
-                if ok && conjunct_matches_rs(PlanNode::from_raw(quals.cast()), varno, match_fn, match_idx_fn) {
+                if ok && conjunct_matches_rs(PlanNode::from_raw(quals.cast()), varno, functions) {
                     *mode_out = 1;
                 }
             } else if a.kind == 2 {
@@ -396,7 +396,7 @@ pub(crate) unsafe fn build_par_enter_setup_rs(
                 r.leader_participates = concurrent;
             });
             sift_spool_arena_init(init_a.fileset.cast(), lay.spool_budget);
-            requests::ParallelScan { heap: heap.as_ptr().cast(), scan: ldr.cast() }.invoke_checked();
+            unwrap_or_raise(requests::ParallelScan { heap: heap.as_ptr().cast(), scan: ldr.cast() }.invoke());
             if sift_par_launch(ldr, c"sift".as_ptr(), index.as_ptr(), nworkers, ptr::null_mut()) {
                 *out_ldr = ldr;
                 *out_shared = init_a.shared.cast();

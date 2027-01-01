@@ -1,13 +1,10 @@
-use super::{SIFT_CT_ARRAY, SIFT_CT_AUTO, SIFT_CT_PACKED, SIFT_GRP_BYTES, active_kernels, ld32};
-use crate::guard::{opt_slice, opt_slice_mut};
+use super::{SIFT_CT_ARRAY, SIFT_CT_AUTO, SIFT_CT_PACKED, active_kernels};
 use crate::seg_abi::GroupPages;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_bm25::bitmap::{
-    ContainerType, chunk_decode_array_into, chunk_encode_with_scan, chunk_pagemask, decode_keylist_cstr, pages_count,
-};
-use sift_pg_core::bm25::simd::{SIFT_VEC_PRED_AND, SIFT_VEC_PRED_OR, SiftGrp};
+use sift_bm25::bitmap::{ContainerType, chunk_encode_with_scan, pages_count};
+use sift_pg_core::bm25::simd::SiftGrp;
 #[inline]
 pub(crate) const fn ctype_from_c(ctype: c_int) -> ContainerType {
     match ctype {
@@ -17,29 +14,18 @@ pub(crate) const fn ctype_from_c(ctype: c_int) -> ContainerType {
         _ => ContainerType::Bitmap,
     }
 }
-pub(crate) unsafe fn sift_popcount(p: *const u8, n: usize) -> u64 {
-    unsafe { (active_kernels().popcount)(p, n) }
+pub unsafe fn sift_grp_count(g: &SiftGrp) -> u64 {
+    if g.n != 0 { u64::from(g.n) } else { unsafe { (active_kernels().count_mask)(g, ptr::null()) } }
 }
-pub unsafe fn sift_grp_count(g: *const SiftGrp) -> u64 {
-    unsafe {
-        let gr = &*g;
-        if gr.n != 0 { u64::from(gr.n) } else { (active_kernels().count_mask)(g, ptr::null()) }
-    }
+pub unsafe fn sift_grp_count_mask(g: &SiftGrp, mask: &GroupPages) -> u64 {
+    unsafe { (active_kernels().count_mask)(g, mask.as_ptr()) }
 }
-pub unsafe fn sift_grp_count_mask(g: *const SiftGrp, mask: *const u64) -> u64 {
-    unsafe { (active_kernels().count_mask)(g, mask) }
+pub unsafe fn sift_grp_tids(g: &SiftGrp, mask: Option<&GroupPages>, tids: &mut [core::mem::MaybeUninit<u64>]) -> u32 {
+    let pages = mask.unwrap_or(&g.pages).as_ptr();
+    unsafe { (active_kernels().tids)(g, pages, tids.as_mut_ptr().cast()) }
 }
-pub unsafe fn sift_grp_tids(g: *const SiftGrp, mask: *const u64, out: *mut u64) -> u32 {
-    unsafe { (active_kernels().tids)(g, mask, out) }
-}
-pub unsafe fn sift_grp_and_count(a: *const SiftGrp, b: *const SiftGrp) -> u64 {
+pub unsafe fn sift_grp_and_count(a: &SiftGrp, b: &SiftGrp) -> u64 {
     unsafe { (active_kernels().and_count)(a, b) }
-}
-pub unsafe fn sift_offmask_and(o: *mut u64, a: *const u64, b: *const u64, np: usize) {
-    unsafe { (active_kernels().vop)(o, a, b, np * SIFT_OFFMASK_WORDS, SIFT_VEC_PRED_AND) };
-}
-pub unsafe fn sift_offmask_or(o: *mut u64, a: *const u64, b: *const u64, np: usize) {
-    unsafe { (active_kernels().vop)(o, a, b, np * SIFT_OFFMASK_WORDS, SIFT_VEC_PRED_OR) };
 }
 /// The chunk of the pages in `pm`, whose offset masks are `om`, in the smallest container.
 pub fn encode_chunk(pm: &GroupPages, om: &[u64]) -> Vec<u8> {
@@ -51,58 +37,10 @@ pub fn encode_chunk(pm: &GroupPages, om: &[u64]) -> Vec<u8> {
     chunk_encode_with_scan(pm, om, count, maxbit, ContainerType::Auto, Some(&mut chunk));
     chunk
 }
-#[inline]
-pub(crate) unsafe fn read_array_entry(p: *const u8, w: u32, k: u32) -> (u32, u32) {
-    let e = unsafe {
-        if w <= 32 {
-            u32::from(*p.add(2 * k as usize)) | (u32::from(*p.add(2 * k as usize + 1)) << 8)
-        } else {
-            ld32(p.add(4 * k as usize))
-        }
-    };
-    if w <= 32 { (e >> 8, e & 0xff) } else { (e >> 16, e & 0xffff) }
-}
-pub unsafe fn sift_rs_chunk_grp(
-    chunk: *const u8,
-    gid: u32,
-    g: *mut SiftGrp,
-    buf: *mut u8,
-    err_out: &mut *const c_char,
-) {
-    unsafe {
-        *err_out = ptr::null();
-        let h = ld32(chunk);
-        let w = h & 0x7f;
-        let n = h >> 8;
-        if (h & 0x80) == 0 {
-            let pages = chunk_pagemask(opt_slice(chunk, 36));
-            *g = SiftGrp { gid, w, base: 0, n, pages, off: chunk.add(36) };
-            return;
-        }
-        let es = if w <= 32 { 2usize } else { 4usize };
-        let (entries, dst_buf) = (opt_slice(chunk.add(4), (n as usize) * es), opt_slice_mut(buf, SIFT_GRP_BYTES));
-        let mut pages = GroupPages::default();
-        if let Err(msg) = chunk_decode_array_into(entries, n, w as usize, &mut pages, dst_buf) {
-            *err_out = msg.as_ptr();
-            return;
-        }
-        *g = SiftGrp { gid, w, base: 0, n, pages, off: buf };
-    }
-}
-pub unsafe fn sift_rs_keylist_decode(blob: &[u8], out: *mut u64, err_out: &mut *const c_char) -> u32 {
-    unsafe {
-        *err_out = ptr::null();
-        let data = blob;
-        let tids = match decode_keylist_cstr(data) {
-            Ok(v) => v,
-            Err(msg) => {
-                *err_out = msg.as_ptr();
-                return 0;
-            }
-        };
-        if !tids.is_empty() && !out.is_null() {
-            opt_slice_mut(out, tids.len()).copy_from_slice(&tids);
-        }
-        tids.len() as u32
+pub(crate) fn mask_writer(buf: &mut [core::mem::MaybeUninit<u8>]) -> impl FnMut(&[u8]) + '_ {
+    let mut written = 0;
+    move |mask| {
+        buf[written..written + mask.len()].write_copy_of_slice(mask);
+        written += mask.len();
     }
 }

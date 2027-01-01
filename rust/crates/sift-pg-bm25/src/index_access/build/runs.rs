@@ -7,8 +7,8 @@ use crate::index_access::build::{
     BuildCtx, PHASE_MERGE, PHASE_SPILL, PHASE_WRITE, PageDoc, build_analyzer_reset, progress_docs, progress_phase,
 };
 use crate::index_access::host::build::{
-    Bm25aRunMeta, bm25a_build_inv_after, bm25a_build_inv_spill_try, bm25a_build_merge_limits,
-    bm25a_build_merge_to_run_try, bm25a_build_progress_mem, bm25a_build_shrink_runs_try,
+    Bm25aRunMeta, bm25a_build_merge_limits, bm25a_build_merge_to_run_try, bm25a_build_progress_mem,
+    bm25a_build_shrink_runs_try,
 };
 use crate::index_access::host::system::{
     bm25a_mcxt_mem_allocated, bm25a_mcxt_reset, bm25a_mem_sample, bm25a_pfree, bm25a_rel_name,
@@ -18,9 +18,7 @@ use crate::index_access::ranges_exec::{build_home_merge_progress_rs, build_run_m
 use crate::index_access::safe_requests::{limit, test_setting};
 use crate::index_access::sqlstate::PROGRAM_LIMIT_EXCEEDED;
 use crate::index_access::{check_interrupts, with_mcxt};
-use crate::inv_api::inv_add;
-use crate::inv_api::inv_admit;
-use crate::inv_driver::RowAttributes;
+use crate::inv_api::{add_document, spill_buffer};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::MAX_DIRECTORY_SEGMENTS as SIFT_DIR_WIDE_MAX;
@@ -53,7 +51,7 @@ pub(crate) fn compute_group_ends(runs: &[RunMetric], lim: RunLimits) -> Vec<usiz
 }
 pub(crate) fn build_scan_left(bs: &mut BuildCtx<'_>) -> usize {
     unsafe {
-        let inv_bytes = bs.buffer().map_or(0, |driver| driver.allocated_bytes());
+        let inv_bytes = bs.inv.as_deref().map_or(0, |driver| driver.allocated_bytes());
         bs.scan_bytes = bm25a_mcxt_mem_allocated(bs.cxt, true) + inv_bytes;
         bs.scan_budget.saturating_sub(bs.scan_bytes)
     }
@@ -82,30 +80,26 @@ impl WriteProgress {
     }
 }
 
+fn closed_buffer() -> SiftError {
+    SiftError::invariant("sift: posting buffer is closed")
+}
 impl BuildCtx<'_> {
-    fn buffer(&self) -> Option<&sift_bm25::inv_driver::InvDriver> {
-        // SAFETY: the build owns the driver until free_inv clears the handle.
-        unsafe { self.inv.as_ref().map(|inv| &(*inv.rs).0) }
-    }
-    fn buffer_mut(&mut self) -> &mut sift_bm25::inv_driver::InvDriver {
-        // SAFETY: only the scanning participant parks or resets its live driver.
-        unsafe { &mut (*(*self.inv).rs).0 }
-    }
     pub(crate) fn inv_empty(&self) -> bool {
-        self.buffer().is_none_or(|driver| driver.ndocs == 0)
+        self.inv.as_deref().is_none_or(|driver| driver.ndocs == 0)
     }
     pub(crate) fn spill_space(&self) -> usize {
-        self.buffer().map_or(0, |driver| driver.spill_space())
+        self.inv.as_deref().map_or(0, |driver| driver.spill_space())
     }
     fn park_inv(&mut self) -> Result<(), SiftError> {
-        crate::index_access::guarded_call(|| self.buffer_mut().park())
+        let driver = self.inv.as_deref_mut().ok_or_else(closed_buffer)?;
+        crate::index_access::guarded_call(|| driver.park())
     }
     pub(crate) fn unpark_inv(&mut self) -> Result<(), SiftError> {
-        crate::index_access::guarded_call(|| self.buffer_mut().reset())
+        let driver = self.inv.as_deref_mut().ok_or_else(closed_buffer)?;
+        crate::index_access::guarded_call(|| driver.reset())
     }
     pub(crate) fn free_inv(&mut self) -> Result<(), SiftError> {
-        crate::index_access::guarded_call(|| unsafe { crate::inv_api::sift_inv_free(self.inv) })?;
-        self.inv = ptr::null_mut();
+        self.inv.take().ok_or_else(closed_buffer)?.finish();
         Ok(())
     }
 }
@@ -167,8 +161,10 @@ pub(crate) fn spill(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
     let phase = bs.phase;
     bm25a_mem_sample();
     progress_phase(bs, PHASE_SPILL)?;
-    let run = unsafe { bm25a_build_inv_spill_try(bs.inv, bs.home) }?;
-    build_add_run(bs, run)?;
+    let run = crate::host::guarded(|| unsafe {
+        spill_buffer(bs.inv.as_deref_mut().ok_or_else(closed_buffer)?, &*bs.cxt, &mut *bs.home.cast())
+    })?;
+    build_add_run(bs, run.cast())?;
     progress_phase(bs, phase)
 }
 #[sift_pg_base::pg::pg_entry(entry = progress_merge_cb_entry, abi = "C")]
@@ -244,8 +240,8 @@ impl BuildCtx<'_> {
 
     fn write_buffer(&mut self, generation: u64) -> Result<SiftSegEntry, SiftError> {
         let spec = self.segment_spec(generation)?;
-        let driver = unsafe { &mut (*(*self.inv).rs).0 };
         let progress = self.write_progress();
+        let driver = self.inv.as_deref_mut().ok_or_else(closed_buffer)?;
         let work = crate::write::IndexWorkspace { budget: driver.budget, arena: None, columns: None, progress };
         let pages = crate::write::TargetPages::new(unsafe { &*self.wt });
         driver.write_to_segment(pages, spec, &work).map(|(entry, _)| entry.into())
@@ -290,8 +286,11 @@ pub(crate) fn end_segment(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
         let wide_room = (SIFT_DIR_WIDE_MAX as i32) - (bs.segs.len() as i32) - remaining_bounds;
         let phase = bs.phase;
         let inv_empty = bs.inv_empty();
-        if bs.runs.is_empty() && !inv_empty && !crate::inv_api::sift_inv_write_fits(&*bs.inv, build_scan_left(bs)) {
-            spill(bs)?;
+        if bs.runs.is_empty() && !inv_empty {
+            let room = build_scan_left(bs);
+            if !bs.inv.as_deref().ok_or_else(closed_buffer)?.write_fits(room) {
+                spill(bs)?;
+            }
         }
         if bs.runs.is_empty() {
             let inv_empty2 = bs.inv_empty();
@@ -304,7 +303,7 @@ pub(crate) fn end_segment(bs: &mut BuildCtx<'_>) -> Result<(), SiftError> {
             progress_phase(bs, if bs.scanned { PHASE_WRITE } else { phase })?;
             return Ok(());
         }
-        if !bs.inv.is_null() {
+        if bs.inv.is_some() {
             let ie = bs.inv_empty();
             if !ie {
                 spill(bs)?;
@@ -449,19 +448,19 @@ fn add_doc(bs: &mut BuildCtx<'_>, doc: &PageDoc, text: &[u8]) -> Result<Option<b
     let Some(words) = bs.analyzer.document(text, doc.keyed.then_some(doc.key))? else {
         return Ok(None);
     };
-    let (key, attributes) = (pack_tid(doc.blk, doc.off_num), RowAttributes { values: &doc.attrs, nulls: doc.nulls });
     let room = room.saturating_sub(words.terms.len() * 16);
-    // SAFETY: the build owns the buffer.
-    unsafe {
-        if !inv_admit(bs.inv, words.terms, room) {
-            return Ok(None);
-        }
-        inv_add(bs.inv, key, words.terms, words.length, attributes, true).map(Some)
-    }
+    add_document(
+        bs.inv.as_deref_mut().ok_or_else(closed_buffer)?,
+        unsafe { &*bs.cxt },
+        pack_tid(doc.blk, doc.off_num),
+        words.terms,
+        words.length,
+        doc,
+        room,
+    )
 }
 pub(crate) fn analyze_doc(bs: &mut BuildCtx<'_>, doc: &PageDoc, text: &[u8]) -> Result<(), SiftError> {
-    // SAFETY: the build owns the buffer.
-    if !unsafe { bm25a_build_inv_after(bs.inv, doc.blk, doc.off_num) } {
+    if !bs.inv.as_deref().ok_or_else(closed_buffer)?.after(pack_tid(doc.blk, doc.off_num)) {
         spill(bs)?;
     }
     let mut added = add_doc(bs, doc, text)?;

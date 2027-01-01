@@ -66,14 +66,7 @@ pub struct SiftQuery {
     pub analyzed: bool,
     pub needs_recheck: bool,
 }
-/// C-ABI mirror of `SiftBmw128` in `src/bm25/posting/posting.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftBmw128 {
-    pub max_tf: u8,
-    pub flags: u8,
-    pub min_dl: u16,
-}
+pub use sift_bm25::posting::SiftBmw128;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftPosBlk {

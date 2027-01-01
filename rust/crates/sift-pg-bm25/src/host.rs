@@ -5,7 +5,7 @@ pub(crate) use crate::dispatch::{
     sift_bm25_repalloc as pg_repalloc, sift_codec_corrupt,
 };
 use core::ffi::{c_int, c_void};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 pub(crate) use sift_pg_base::guard::{call_host, host_out};
 pub(crate) use sift_pg_base::pg::mem::context_ptr;
@@ -77,23 +77,6 @@ pub(crate) unsafe fn alloc_cur_pair<T>(
         let raw = alloc_typed::<T>(cx, 1, true, false)?;
         let buf = alloc_aligned::<u8>(cx, buf_bytes, align, false)?;
         Ok((raw, buf))
-    }
-}
-#[inline]
-pub(crate) unsafe fn res_to_status(res: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
-    match res {
-        Ok(()) => SiftStatus::Ok,
-        Err(e) => unsafe { sift_pg_base::guard::write_error(err, &e) },
-    }
-}
-#[inline]
-pub(crate) unsafe fn res_out_to_status<T>(res: Result<T, SiftError>, out: *mut T, err: *mut SiftErrBuf) -> SiftStatus {
-    match res {
-        Ok(v) => {
-            unsafe { *out = v };
-            SiftStatus::Ok
-        }
-        Err(e) => unsafe { sift_pg_base::guard::write_error(err, &e) },
     }
 }
 #[inline]
@@ -197,22 +180,46 @@ pub(crate) fn guarded<T>(mut f: impl FnMut() -> Result<T, SiftError>) -> Result<
 }
 /// Moves `value` into a box that `mcxt` drops when it is reset or deleted.
 pub(crate) unsafe fn own_box<T>(mcxt: Option<&HostMemCtx>, value: T) -> Result<*mut T, SiftError> {
-    // SAFETY: the caller keeps the contract of `own_box_early`.
-    Ok(unsafe { own_box_early(mcxt, value) }?.0)
+    Ok(unsafe { ContextBox::new(mcxt, value) }?.value.as_ptr())
 }
-/// `own_box` for a value that can end before `mcxt`: `rs_drop_handle_now` drops it through the second pointer.
-pub(crate) unsafe fn own_box_early<T>(mcxt: Option<&HostMemCtx>, value: T) -> Result<(*mut T, *mut c_void), SiftError> {
-    unsafe extern "C" fn drop_box<T>(p: *mut c_void) {
-        // SAFETY: `p` came from `Box::into_raw` below and the context runs this once.
-        sift_pg_base::ffi_catch_or!((), unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<T>()) });
+
+#[derive(Debug)]
+pub(crate) struct ContextBox<T> {
+    value: core::ptr::NonNull<T>,
+    handle: *mut c_void,
+}
+impl<T> core::ops::Deref for ContextBox<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        unsafe { self.value.as_ref() }
     }
-    let raw = Box::into_raw(Box::new(value));
-    // SAFETY: the caller passes a live context; on failure the box was not registered and is still ours.
-    let handle = unsafe {
-        guarded(|| Ok(rs_register_drop_handle(context_ptr(mcxt), raw.cast(), drop_box::<T>)))
-            .inspect_err(|_| sift_pg_base::guard::drop_raw_box(raw))?
-    };
-    Ok((raw, handle))
+}
+impl<T> core::ops::DerefMut for ContextBox<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        unsafe { self.value.as_mut() }
+    }
+}
+impl<T> ContextBox<T> {
+    pub(crate) fn finish(self) {
+        unsafe { crate::dispatch::rs_drop_handle_now(self.handle) }
+    }
+
+    /// # Safety
+    /// The context must stay live through every use of this owner and its borrows.
+    pub(crate) unsafe fn new(mcxt: Option<&HostMemCtx>, value: T) -> Result<Self, SiftError> {
+        unsafe extern "C" fn drop_box<T>(p: *mut c_void) {
+            // SAFETY: `p` came from `Box::leak` below and the context runs this once.
+            sift_pg_base::ffi_catch_or!((), unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<T>()) });
+        }
+        let value = core::ptr::NonNull::from(Box::leak(Box::new(value)));
+        let raw = value.as_ptr();
+        // SAFETY: the caller passes a live context; on failure the box was not registered and is still ours.
+        let handle = unsafe {
+            guarded(|| Ok(rs_register_drop_handle(context_ptr(mcxt), raw.cast(), drop_box::<T>)))
+                .inspect_err(|_| sift_pg_base::guard::drop_raw_box(raw))?
+        };
+        Ok(Self { value, handle })
+    }
 }
 #[cfg(feature = "host-pg")]
 #[inline]

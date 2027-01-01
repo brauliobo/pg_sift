@@ -12,6 +12,50 @@ use crate::bitmap::{
 };
 use crate::segment::masks::PageMasksBuilder;
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EfBlock {
+    pub first_key: u64,
+    pub keys: u64,
+    pub count: u32,
+    pub low_bits: u32,
+    lows: usize,
+    highs: usize,
+    pub end: usize,
+}
+
+impl EfBlock {
+    pub fn read(bytes: &[u8], at: usize, prev: u64, remaining: u32, limit: u64) -> Result<Self, SiftError> {
+        use crate::varint::get_varint_n;
+        let overruns = || SiftError::corrupt_data(crate::damage::LIST_BLOCK_OVERRUNS_THE_BLOB);
+        let count = remaining.min(SIFT_LIST_BLOCK as u32);
+        let rest = bytes.get(at..).ok_or_else(overruns)?;
+        let (gap, gap_len) = get_varint_n(rest).ok_or_else(overruns)?;
+        let (span, span_len) = get_varint_n(&rest[gap_len..]).ok_or_else(overruns)?;
+        let first_key = prev.saturating_add(gap);
+        if count == 0 || span + 1 < u64::from(count) || first_key.saturating_add(span) >= limit {
+            return Err(SiftError::corrupt_data(crate::damage::LIST_BLOCK_HEADER_IS_OUT_OF_BOUNDS));
+        }
+        let keys = span + 1;
+        let low_bits = ef_l(keys, count);
+        let lows = at + gap_len + span_len;
+        let highs = lows + ef_lows(count, low_bits);
+        let end = highs + ef_highs(keys, count, low_bits);
+        if end > bytes.len() {
+            return Err(overruns());
+        }
+        Ok(Self { first_key, keys, count, low_bits, lows, highs, end })
+    }
+
+    pub fn streams(self, bytes: &[u8]) -> (&[u8], &[u8]) {
+        (&bytes[self.lows..self.highs], &bytes[self.highs..self.end])
+    }
+
+    pub fn last_key(self) -> u64 {
+        self.first_key + self.keys - 1
+    }
+}
+
 /// Packs one Elias-Fano block (`ef_pack` in `kern.h`).
 pub(crate) fn ef_pack(tids: &[SiftTid], ob: u32, x0: u64, l: u32, lows: &mut [u8], highs: &mut [u8]) {
     let cnt = tids.len();
@@ -55,83 +99,71 @@ pub(crate) fn ef_pack(tids: &[SiftTid], ob: u32, x0: u64, l: u32, lows: &mut [u8
     }
 }
 
-/// Decodes one Elias-Fano block in ascending key order.
-#[inline(always)]
-fn ef_decode_with(
-    x0: u64,
-    cnt: u32,
-    l: u32,
-    lows: &[u8],
-    highs: &[u8],
-    mut emit: impl FnMut(u64) -> Result<(), SiftError>,
-) -> Result<(), SiftError> {
-    let mask = if l == 64 { u64::MAX } else { (1u64 << l) - 1 };
-    let nw = highs.len().div_ceil(8);
-    let mut k = 0u32;
-    let mut lp = 0u64;
-    let l64 = u64::from(l);
-    for wi in 0..nw {
-        if k >= cnt {
-            break;
+impl EfBlock {
+    #[inline]
+    fn visit(
+        self,
+        bytes: &[u8],
+        mut k: u32,
+        mut pos: u64,
+        count: u32,
+        mut emit: impl FnMut(u64) -> Result<(), SiftError>,
+    ) -> Result<u64, SiftError> {
+        let (lows, highs) = self.streams(bytes);
+        let mask = (1u64 << self.low_bits) - 1;
+        let end = k + count;
+        let start = (pos / 64) as usize;
+        for wi in start..highs.len().div_ceil(8) {
+            if k == end {
+                break;
+            }
+            let mut word = ld_upto8(&highs[8 * wi..]);
+            if wi == start {
+                word &= u64::MAX << (pos % 64);
+            }
+            while word != 0 && k < end {
+                let bit = (64 * wi) as u64 + u64::from(word.trailing_zeros());
+                let lp = u64::from(k) * u64::from(self.low_bits);
+                let low = (ld_upto8(&lows[(lp >> 3) as usize..]) >> (lp & 7)) & mask;
+                emit(self.first_key + (((bit - u64::from(k)) << self.low_bits) | low))?;
+                pos = bit + 1;
+                word &= word - 1;
+                k += 1;
+            }
         }
-        let h_off = wi * 8;
-        let mut w = ld_upto8(&highs[h_off..]);
-        let bit_base = (wi as u64) * 64;
-        while w != 0 && k < cnt {
-            let bit = bit_base + u64::from(w.trailing_zeros());
-            let low = if l == 0 {
-                0
-            } else {
-                let lo_off = (lp >> 3) as usize;
-                let word = ld_upto8(&lows[lo_off..]);
-                (word >> (lp & 7)) & mask
-            };
-            emit(x0 + (((bit - u64::from(k)) << l) | low))?;
-            w &= w - 1;
-            k += 1;
-            lp += l64;
+        if k != end {
+            return Err(SiftError::corrupt_data("LIST block high bits do not count its postings"));
         }
+        Ok(pos)
     }
-    if k != cnt {
-        return Err(SiftError::corrupt_data("LIST block high bits do not count its postings"));
+
+    pub fn decode_slice(
+        self,
+        bytes: &[u8],
+        ob: u32,
+        k: u32,
+        pos: u64,
+        count: u32,
+        mut emit: impl FnMut(SiftTid),
+    ) -> Result<u64, SiftError> {
+        let omask = (1u64 << ob) - 1;
+        self.visit(bytes, k, pos, count, |x| {
+            emit(sift_tid((x >> ob) as u32, ((x & omask) + 1) as u16));
+            Ok(())
+        })
     }
-    Ok(())
-}
 
-pub(crate) fn ef_decode(
-    x0: u64,
-    cnt: u32,
-    l: u32,
-    ob: u32,
-    lows: &[u8],
-    highs: &[u8],
-    out: &mut Vec<SiftTid>,
-) -> Result<(), SiftError> {
-    let omask = (1u64 << ob) - 1;
-    out.reserve(cnt as usize);
-    ef_decode_with(x0, cnt, l, lows, highs, |x| {
-        out.push(sift_tid((x >> ob) as u32, ((x & omask) + 1) as u16));
+    pub(crate) fn decode_masks(self, bytes: &[u8], ob: u32, masks: &mut PageMasksBuilder<'_>) -> Result<(), SiftError> {
+        let omask = (1u64 << ob) - 1;
+        let page_mask = (SIFT_SB_PAGES as u32) - 1;
+        self.visit(bytes, 0, 0, self.count, |x| {
+            if !masks.add(((x >> ob) as u32) & page_mask, (x & omask) as u32) {
+                return Err(SiftError::corrupt_data(crate::damage::GROUPED_ARRAY_ENTRY_LIES_OUTSIDE_ITS_PAGE_BITMAP));
+            }
+            Ok(())
+        })?;
         Ok(())
-    })
-}
-
-/// Decodes an Elias-Fano LIST block whose keys all lie in one superblock directly into `masks`.
-pub(crate) fn ef_decode_masks(
-    x0: u64,
-    cnt: u32,
-    l: u32,
-    ob: u32,
-    streams: (&[u8], &[u8]),
-    masks: &mut PageMasksBuilder<'_>,
-) -> Result<(), SiftError> {
-    let omask = (1u64 << ob) - 1;
-    let page_mask = (SIFT_SB_PAGES as u32) - 1;
-    ef_decode_with(x0, cnt, l, streams.0, streams.1, |x| {
-        if !masks.add(((x >> ob) as u32) & page_mask, (x & omask) as u32) {
-            return Err(SiftError::corrupt_data(crate::damage::GROUPED_ARRAY_ENTRY_LIES_OUTSIDE_ITS_PAGE_BITMAP));
-        }
-        Ok(())
-    })
+    }
 }
 
 /// Incremental `LIST` encoder matching `sift_list_enc` / `sift_list_head` / `sift_list_block`.

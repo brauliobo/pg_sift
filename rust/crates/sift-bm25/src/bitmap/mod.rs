@@ -214,8 +214,8 @@ pub(crate) fn decode_array_entry(entries: &[u8], k: usize, w: usize) -> (u32, u3
     }
 }
 
-#[derive(Copy, Clone)]
-pub(crate) struct GroupedTableLayout {
+#[derive(Copy, Clone, Debug)]
+pub struct GroupedTableLayout {
     pub(crate) key_off: usize,
     pub(crate) base_off: usize,
     pub(crate) poff_off: usize,
@@ -224,7 +224,7 @@ pub(crate) struct GroupedTableLayout {
 
 impl GroupedTableLayout {
     #[inline]
-    pub(crate) const fn new(ng: u32, p64: bool) -> Self {
+    pub const fn new(ng: u32, p64: bool) -> Self {
         let key_off = 12usize;
         let n = ng as usize;
         let base_off = if p64 { key_off + 4 * n } else { key_off + 4 * n + 4 * (n + 1) };
@@ -233,22 +233,18 @@ impl GroupedTableLayout {
     }
 
     #[inline]
-    pub(crate) fn read_poff(&self, blob: &[u8], idx: usize) -> u64 {
+    pub fn read_poff(&self, blob: &[u8], idx: usize) -> u64 {
         if self.p64 {
-            let o = self.poff_off + 8 * idx;
-            u64::from_le_bytes([
-                blob[o],
-                blob[o + 1],
-                blob[o + 2],
-                blob[o + 3],
-                blob[o + 4],
-                blob[o + 5],
-                blob[o + 6],
-                blob[o + 7],
-            ])
+            sift_abi::bytes::u64_at(blob, self.poff_off + idx * 8)
         } else {
-            u64::from(u32_at(blob, self.poff_off + 4 * idx))
+            u64::from(u32_at(blob, self.poff_off + idx * 4))
         }
+    }
+    pub fn base(&self, blob: &[u8], idx: usize) -> u32 {
+        u32_at(blob, self.base_off + idx * 4)
+    }
+    pub fn keys<'a>(&self, blob: &'a [u8], ng: u32) -> &'a [[u8; 4]] {
+        blob[self.key_off..][..ng as usize * 4].as_chunks().0
     }
 }
 
@@ -258,7 +254,7 @@ pub(crate) const fn key_of(t: SiftTid, ob: u32) -> u64 {
 }
 
 #[inline]
-pub(crate) fn ld_upto8(src: &[u8]) -> u64 {
+pub fn ld_upto8(src: &[u8]) -> u64 {
     if let Some(word) = src.first_chunk() {
         return u64::from_le_bytes(*word);
     }
@@ -279,12 +275,18 @@ pub(crate) fn stn(p: &mut [u8], w: usize, x: u64) {
 }
 
 #[inline]
-fn gallop_ge<T: Ord>(slice: &[T], start: usize, target: T, below: impl FnOnce(&[T], T) -> usize) -> usize {
+fn gallop_ge<T: Copy, K: Ord>(
+    slice: &[T],
+    start: usize,
+    target: K,
+    key: impl Fn(T) -> K,
+    below: impl FnOnce(&[T], K) -> usize,
+) -> usize {
     let mut step = 1usize;
     let mut lo = start;
     let mut hi = start;
     while let Some(v) = slice.get(hi) {
-        if *v >= target {
+        if key(*v) >= target {
             break;
         }
         lo = hi + 1;
@@ -294,7 +296,7 @@ fn gallop_ge<T: Ord>(slice: &[T], start: usize, target: T, below: impl FnOnce(&[
     hi = hi.min(slice.len());
     while hi > lo + 64 {
         let mid = lo + (hi - lo) / 2;
-        if slice[mid] < target {
+        if key(slice[mid]) < target {
             lo = mid + 1;
         } else {
             hi = mid;
@@ -303,17 +305,19 @@ fn gallop_ge<T: Ord>(slice: &[T], start: usize, target: T, below: impl FnOnce(&[
     if hi > lo + 8 {
         return lo + below(&slice[lo..hi], target);
     }
-    lo + slice[lo..hi].partition_point(|x| *x < target)
+    lo + slice[lo..hi].partition_point(|x| key(*x) < target)
 }
 
 #[inline]
 pub fn gallop_tid(tids: &[SiftTid], start: usize, gid: u32, below: impl FnOnce(&[u64], u64) -> usize) -> usize {
-    gallop_ge(tids, start, u64::from(gid) << (16 + SIFT_GROUP_SHIFT), below)
+    gallop_ge(tids, start, u64::from(gid) << (16 + SIFT_GROUP_SHIFT), core::convert::identity, below)
 }
 
-pub fn gallop32(keys: &[u32], start: usize, target: u64) -> usize {
+pub fn gallop32(keys: &[[u8; 4]], start: usize, target: u64) -> usize {
     let Ok(t) = u32::try_from(target) else {
         return keys.len();
     };
-    gallop_ge(keys, start, t, |values, limit| values.iter().filter(|&&x| x < limit).count())
+    gallop_ge(keys, start, t, u32::from_le_bytes, |values, limit| {
+        values.iter().filter(|&&x| u32::from_le_bytes(x) < limit).count()
+    })
 }

@@ -387,12 +387,7 @@ pub(super) fn blob_stats(call: &sift_abi::HostCallInfo) -> Result<BlobStats, Sif
             let tf = tf_raw.cast::<u8>();
             let (mut posts, mut tfsum, mut grps) = (0u64, 0u64, 0u64);
             let limit = u64::from(info.df).min(1u64 << 24);
-            while let Some(seek_fn) = (*cur).seek {
-                let target = if (*cur).state != 0 { (*cur).g.gid + 1 } else { 0 };
-                let g = seek_fn(cur, target);
-                if g.is_null() {
-                    break;
-                }
+            while let Some(g) = crate::bitmap_api::cur_next(&mut *cur) {
                 let cnt = sift_grp_count(g);
                 grps += 1;
                 if cnt > SIFT_GRP_MAXTIDS as u64 || grps > limit {

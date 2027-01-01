@@ -1,7 +1,7 @@
-use super::host::{pg_mcxt_delete, pg_pfree};
+use super::host::pg_mcxt_delete;
 use super::seg_abi::{
-    CDocCache, CDocIndex, CDocMap, CDocSet, CLive2, CSBDocs, CSiftDocChunk, CSiftDocSBRef, CSiftSegment,
-    SIFT_DOCDIR_RANKS, SIFT_DOCDIR_WINDOW, SIFT_MAX_FIELDS, SIFT_SB_PAGES,
+    CDocIndex, CDocMap, CLive2, CSiftDocChunk, CSiftDocSBRef, CSiftSegment, SIFT_DOCDIR_RANKS, SIFT_DOCDIR_WINDOW,
+    SIFT_MAX_FIELDS, SIFT_SB_PAGES,
 };
 use crate::SiftTermInfo;
 use crate::pos_api::CSiftPosReader;
@@ -9,7 +9,6 @@ use crate::posting_api::CSiftPostingCursor;
 use crate::seg_abi::OffsetMask;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::BLCKSZ;
 use sift_pg_core::bm25::simd::SiftGrp;
@@ -19,7 +18,8 @@ mod stream;
 pub(crate) use cursor::open_cursor;
 pub use cursor::sift_rs_r3_seg_live_stats;
 use cursor::term_close;
-pub use doccache::{sift_rs_r3_doccache_init, sift_rs_r3_sbdocs_get, sift_rs_r3_sbdocs_raw};
+use doccache::CSBDocs;
+pub(crate) use doccache::{DocSet, Spare};
 pub(crate) use stream::open_pool;
 pub(crate) use stream::{SegmentSink, stream_segment};
 pub(super) const DOCSET_MAX_RESERVE: usize = 16 << 20;
@@ -28,53 +28,49 @@ pub(super) const STREAM_POS_KEEP: usize = 128 * 1024;
 pub(super) const STREAM_SLICE_PAGES: usize = 32;
 pub(super) const STREAM_SLICES: usize = SIFT_SB_PAGES.div_ceil(STREAM_SLICE_PAGES);
 pub(super) const LIVE_GROUP_BYTES: usize = SIFT_SB_PAGES * 64;
-#[repr(C)]
+use core::cell::RefCell;
+use core::mem::MaybeUninit;
+use sift_abi::HostMemCtx;
 #[derive(Debug)]
-pub(super) struct CStreamWork {
-    pub(super) cxt: *mut sift_abi::HostMemCtx,
-    pub(super) tcxt: *mut sift_abi::HostMemCtx,
-    pub(super) next: *mut CStreamWork,
-    pub(super) tids: *mut u64,
-    pub(super) gtf: *mut u8,
-    pub(super) pcap: u32,
-    pub(super) tcap: u32,
-    pub(super) gcap: u32,
-    pub(super) keys: *mut u64,
-    pub(super) tf: *mut u8,
-    pub(super) dl: *mut u16,
-    pub(super) plen: *mut u32,
-    pub(super) pos: *mut u8,
-    pub(super) poscap: usize,
+struct StreamWork<'a> {
+    cxt: &'a HostMemCtx,
+    tcxt: &'a HostMemCtx,
+    next: Option<&'a mut StreamWork<'a>>,
+    tids: &'a mut [MaybeUninit<u64>],
+    gtf: &'a mut [u8],
+    keys: &'a mut [u64],
+    tf: &'a mut [u8],
+    dl: &'a mut [u16],
+    plen: &'a mut [u32],
+    pos: &'a mut [u8],
 }
-#[repr(C)]
 #[derive(Debug)]
-pub struct CSiftSegReaders {
-    pub(super) cxt: *mut sift_abi::HostMemCtx,
-    pub(super) docs: CDocSet,
-    pub(super) free: *mut CStreamWork,
-    pub(super) made: c_int,
-    pub(super) want: c_int,
+pub(crate) struct Readers<'a> {
+    cxt: &'a HostMemCtx,
+    docs: DocSet,
+    free: Option<&'a mut StreamWork<'a>>,
+    made: c_int,
+    want: c_int,
 }
 #[repr(C)]
 #[derive(Debug)]
 pub(super) struct CStream {
     pub(super) seg: *mut CSiftSegment,
-    pub(super) dc: CDocCache,
-    pub(super) w: *mut CStreamWork,
     pub(super) dirty: bool,
     pub(super) field: c_int,
     pub(super) nf: c_int,
-    pub(super) legacy: *mut u16,
+    pub(super) legacy: crate::posting::PostingSlice<u16>,
     pub(super) n: u32,
     pub(super) poslen: usize,
 }
 sift_pg_base::from_zeros!(CStream);
-#[repr(C)]
 #[derive(Debug)]
-pub struct CSiftSegCursor {
+pub struct CSiftSegCursor<'a> {
+    work: Option<&'a mut StreamWork<'a>>,
     pub(super) s: CStream,
+    pub(super) spare: Spare,
     pub(super) cxt: *mut sift_abi::HostMemCtx,
-    pub(super) pool: *mut CSiftSegReaders,
+    pool: Option<&'a RefCell<Readers<'a>>>,
     pub(super) next_sb: u32,
     pub(super) docs_started: bool,
     pub(super) ch: CSiftDocChunk,
@@ -88,28 +84,19 @@ pub struct CSiftSegCursor {
     pub(super) found: SiftTermInfo,
     pub(super) pc: *mut CSiftPostingCursor,
     pub(super) pr: *mut CSiftPosReader,
-    pub(super) g: *const SiftGrp,
+    pub(super) group: SiftGrp,
     pub(super) w: c_int,
     pub(super) rank: u32,
     pub(super) ri: u32,
     pub(super) group_rank: u32,
 }
-/* ---- Direct infallible C-ABI exports ---- */
-pub unsafe fn doccache_release(dc: *mut CDocCache) {
-    unsafe {
-        if !(*dc).spare.is_null() {
-            pg_pfree((*dc).spare);
-            (*dc).spare = ptr::null_mut();
-        }
-    }
+pub fn sift_seg_cursor_nfields(c: &CSiftSegCursor<'_>) -> c_int {
+    c.s.nf
 }
-pub unsafe fn sift_seg_cursor_nfields(c: *const CSiftSegCursor) -> c_int {
-    unsafe { (*c).s.nf }
-}
-pub unsafe fn sift_seg_cursor_close(c: *mut CSiftSegCursor) {
+pub unsafe fn sift_seg_cursor_close(c: &mut CSiftSegCursor<'_>) {
     unsafe {
-        term_close(&mut *c);
-        pg_mcxt_delete((*c).cxt);
+        term_close(c);
+        pg_mcxt_delete(c.cxt);
     }
 }
 pub fn sift_seg_input_bytes() -> usize {
@@ -119,12 +106,12 @@ pub fn sift_seg_input_bytes() -> usize {
         + (SIFT_DOCDIR_WINDOW as usize) * size_of::<CSiftDocSBRef>()
         + (SIFT_DOCDIR_RANKS as usize) * size_of::<u64>()
         + size_of::<CLive2>()
-        + size_of::<CSiftSegCursor>()
+        + size_of::<CSiftSegCursor<'_>>()
         + size_of::<CSBDocs>()
         + BLCKSZ
 }
 pub fn sift_seg_term_bytes() -> usize {
-    size_of::<CStreamWork>()
+    size_of::<StreamWork<'_>>()
         + LIVE_GROUP_BYTES
         + BLCKSZ
         + 256 * (size_of::<u64>() + size_of::<u64>() + 1 + size_of::<u16>() + size_of::<u32>())

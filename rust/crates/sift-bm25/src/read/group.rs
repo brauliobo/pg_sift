@@ -2,10 +2,10 @@ use sift_abi::bytes::u64_at;
 use sift_host::SiftError;
 
 use crate::bitmap::{
-    PACKED_TYPE, decode_array_entry, group_width_ok, ld_upto8, packed_bytes, packed_w_of, pages_count, stn,
+    PACKED_TYPE, chunk_decode_array_into, group_width_ok, ld_upto8, packed_bytes, packed_w_of, pages_count, stn,
 };
 use crate::segment::masks::{OffsetMask, PageMask, PageMasks, bits_of, pages_of};
-use crate::{SIFT_OFFMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT};
+use crate::{SIFT_OFFMASK_WORDS, SIFT_SB_SHIFT};
 
 const ARRAY: u8 = 0x80;
 const MASK_BYTES: usize = 32;
@@ -28,41 +28,14 @@ fn corrupt(detail: &str) -> SiftError {
     SiftError::corrupt_data(detail)
 }
 
-/// Collects rows of offsets that arrive in page order.
-pub(super) struct RowBuilder<'a> {
-    pub(super) pages: PageMask,
-    width: usize,
-    last: u32,
-    row_start: usize,
-    rows: &'a mut Vec<u8>,
+pub(super) fn group_error(msg: &'static core::ffi::CStr) -> SiftError {
+    corrupt(&msg.to_string_lossy())
 }
 
-impl<'a> RowBuilder<'a> {
-    pub(super) fn new(width: usize, rows: &'a mut Vec<u8>) -> Self {
-        rows.clear();
-        if rows.capacity() < 32 * width {
-            rows.reserve(32 * width);
-        }
-        Self { pages: PageMask::default(), width, last: u32::MAX, row_start: 0, rows }
-    }
-
-    #[inline]
-    pub(super) fn add(&mut self, page: u32, offset: u32) -> Result<(), SiftError> {
-        if page as usize >= SIFT_SB_PAGES || offset as usize >= self.width * 8 {
-            return Err(corrupt(crate::damage::GROUPED_ARRAY_ENTRY_LIES_OUTSIDE_ITS_PAGE_BITMAP));
-        }
-        if self.last != page {
-            if self.last != u32::MAX && page < self.last {
-                return Err(corrupt(&crate::damage::GROUP_ORDER.to_string_lossy()));
-            }
-            self.last = page;
-            self.pages[page as usize / 64] |= 1 << (page % 64);
-            self.row_start = self.rows.len();
-            self.rows.resize(self.row_start + self.width, 0);
-        }
-        self.rows[self.row_start + (offset as usize >> 3)] |= 1 << (offset & 7);
-        Ok(())
-    }
+pub(super) fn collect_rows(rows: &mut Vec<u8>, width: usize) -> impl FnMut(&[u8]) + '_ {
+    rows.clear();
+    rows.reserve(32 * width);
+    |mask| rows.extend_from_slice(mask)
 }
 
 impl<'a> GroupRows<'a> {
@@ -111,23 +84,30 @@ impl<'a> GroupRows<'a> {
         payload: &'a [u8],
         scratch: &'a mut Vec<u8>,
     ) -> Result<Self, SiftError> {
-        let (sb, kind) = (key >> 8, key as u8);
+        let (width, pages, rows) = Self::decode_into(key, count, payload, |width| collect_rows(scratch, width))?;
+        Ok(Self { sb: key >> 8, width, pages, rows: rows.unwrap_or(scratch), rank, count })
+    }
+
+    pub fn decode_into<F: FnMut(&[u8])>(
+        key: u32,
+        count: u32,
+        payload: &'a [u8],
+        emit: impl FnOnce(usize) -> F,
+    ) -> Result<(usize, PageMask, Option<&'a [u8]>), SiftError> {
+        let kind = key as u8;
         let width = if kind >= PACKED_TYPE { packed_w_of(kind) } else { usize::from(kind & !ARRAY) };
         if !group_width_ok(width) || width > MAX_WIDTH || count == 0 || payload.is_empty() {
             return Err(corrupt(crate::damage::GROUPED_GROUP_EXTENTS_ARE_OUT_OF_ORDER));
         }
         let (pages, rows) = if kind >= PACKED_TYPE {
-            (unpack(width, count, payload, scratch)?, &scratch[..])
+            let pages = unpack(width, count, payload, emit(width))?;
+            (pages, None)
         } else if kind & ARRAY != 0 {
             if payload.len() as u64 != u64::from(count) * if width <= 32 { 2 } else { 4 } {
                 return Err(corrupt(crate::damage::GROUPED_ARRAY_GROUP_HAS_THE_WRONG_SIZE));
             }
-            let mut built = RowBuilder::new(width, scratch);
-            for k in 0..count as usize {
-                let (page, offset) = decode_array_entry(payload, k, width);
-                built.add(page, offset)?;
-            }
-            (built.pages, &scratch[..])
+            let pages = chunk_decode_array_into(payload, width, emit(width)).map_err(group_error)?;
+            (pages, None)
         } else {
             let (mask, rows) = payload
                 .split_at_checked(MASK_BYTES)
@@ -136,9 +116,9 @@ impl<'a> GroupRows<'a> {
             if rows.len() != pages_count(&pages) as usize * width {
                 return Err(corrupt(crate::damage::GROUPED_BITMAP_GROUP_DOES_NOT_MATCH_ITS_PAGE_MASK));
             }
-            (pages, rows)
+            (pages, Some(rows))
         };
-        Ok(Self { sb, width, pages, rows, rank, count })
+        Ok((width, pages, rows))
     }
 }
 
@@ -147,9 +127,13 @@ fn mask_at(bytes: &[u8]) -> PageMask {
 }
 
 /// Offsets of a fixed number of bits, then a bit for each posting that ends its page.
-fn unpack(width: usize, count: u32, payload: &[u8], rows: &mut Vec<u8>) -> Result<PageMask, SiftError> {
-    let bits = u32::from(payload[0]);
-    let fits = payload.len() >= PACKED_HEAD && (1..=16).contains(&bits) && bits as usize <= 8 * width;
+fn unpack(width: usize, count: u32, payload: &[u8], mut emit: impl FnMut(&[u8])) -> Result<PageMask, SiftError> {
+    let bits = u32::from(payload.first().copied().unwrap_or_default());
+    let fits = group_width_ok(width)
+        && width <= MAX_WIDTH
+        && payload.len() >= PACKED_HEAD
+        && (1..=16).contains(&bits)
+        && bits as usize <= 8 * width;
     if !fits || payload.len() != packed_bytes(count, bits) {
         return Err(corrupt(crate::damage::GROUPED_PACKED_GROUP_HAS_THE_WRONG_SIZE));
     }
@@ -157,16 +141,10 @@ fn unpack(width: usize, count: u32, payload: &[u8], rows: &mut Vec<u8>) -> Resul
     let pages = mask_at(&payload[1..PACKED_HEAD]);
     let offsets_len = (u64::from(count) * u64::from(bits)).div_ceil(8) as usize;
     let (offsets, ends) = payload[PACKED_HEAD..].split_at(offsets_len);
-    rows.clear();
-    rows.resize(pages_count(&pages) as usize * width, 0);
-    let mut row = rows.chunks_exact_mut(width);
-    let mut current = row.next().ok_or_else(mismatch)?;
-    let (mut words, mut open) = ([0u64; SIFT_OFFMASK_WORDS], true);
+    let mut remaining = pages_count(&pages);
+    let mut words = [0u64; SIFT_OFFMASK_WORDS];
+    let mut mask = [0u8; MAX_WIDTH];
     for k in 0..count as usize {
-        if !open {
-            current = row.next().ok_or_else(|| corrupt("GROUPED packed group has more postings than pages"))?;
-            (words, open) = ([0; SIFT_OFFMASK_WORDS], true);
-        }
         let at = k as u64 * u64::from(bits);
         let offset = (ld_upto8(&offsets[(at / 8) as usize..]) >> (at % 8)) as usize & ((1 << bits) - 1);
         if offset >= 8 * width {
@@ -174,11 +152,13 @@ fn unpack(width: usize, count: u32, payload: &[u8], rows: &mut Vec<u8>) -> Resul
         }
         words[offset / 64] |= 1 << (offset % 64);
         if ends[k / 8] >> (k % 8) & 1 != 0 || k + 1 == count as usize {
-            store_row(current, &words);
-            open = false;
+            remaining = remaining.checked_sub(1).ok_or_else(mismatch)?;
+            store_row(&mut mask[..width], &words);
+            emit(&mask[..width]);
+            words.fill(0);
         }
     }
-    if row.next().is_some() { Err(mismatch()) } else { Ok(pages) }
+    if remaining != 0 { Err(mismatch()) } else { Ok(pages) }
 }
 
 fn store_row(row: &mut [u8], words: &[u64; SIFT_OFFMASK_WORDS]) {

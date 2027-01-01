@@ -1,32 +1,9 @@
-use crate::SiftBmw128;
 #[cfg(not(feature = "sb-shift-3"))]
 use sift_bm25::segment::live::{Live2BoundEntry, live2_bounds_checksum};
 use sift_bm25::varint::fnv1a_32;
-use sift_simd::bm25::{Bmw128, bmw128_ub};
-const _: () = {
-    assert!(core::mem::size_of::<SiftBmw128>() == core::mem::size_of::<Bmw128>());
-    assert!(core::mem::align_of::<SiftBmw128>() == core::mem::align_of::<Bmw128>());
-};
+pub use sift_simd::bm25::bmw128_ub as sift_post_bmw128_ub_scan;
 pub fn rebind_bmw128_simd() {}
 pub fn sift_post_init() {}
-pub unsafe fn sift_post_bmw128_ub_scan(
-    arr: *const SiftBmw128,
-    n: u32,
-    k1_1mb: f32,
-    k1_b_inv: f32,
-    w_scale: f32,
-) -> f32 {
-    if n == 0 || arr.is_null() {
-        return 0.0f32;
-    }
-    let slice = unsafe {
-        {
-            let ptr: *const Bmw128 = arr.cast();
-            sift_pg_base::guard::opt_slice(ptr, n as usize)
-        }
-    };
-    bmw128_ub(slice, k1_1mb, k1_b_inv, w_scale)
-}
 use crate::consts::SIFT_BLKS_PER_SB as LIVE2_BLKS_PER_SB;
 /// C-ABI mirror of `SiftLive2BoundEntry` in `src/core/f1/page.h`.
 #[repr(C)]
@@ -60,28 +37,17 @@ pub unsafe extern "C" fn sift_live2_bounds_checksum(entries: *const SiftLive2Bou
         }
     }
 }
-pub unsafe fn sift_rs_live2_apply_bounds(
-    entries: *const SiftLive2BoundEntryC,
-    nentries: u32,
+pub fn sift_rs_live2_apply_bounds(
+    entries: &[SiftLive2BoundEntryC],
     post_off: u64,
     sb: u32,
-    disk: *const u8,
-    out: *mut u8,
+    bounds: &mut [u8; LIVE2_BLKS_PER_SB],
 ) -> bool {
-    unsafe {
-        if nentries == 0 || entries.is_null() || disk.is_null() || out.is_null() {
-            return false;
-        }
-        let n = nentries as usize;
-        let slice = sift_pg_base::guard::opt_slice(entries, n);
-        let Ok(idx) = slice.binary_search_by(|e| e.post_off.cmp(&post_off).then_with(|| e.sb.cmp(&sb))) else {
-            return false;
-        };
-        let mut bounds = disk.cast::<[u8; LIVE2_BLKS_PER_SB]>().read();
-        for (value, limit) in bounds.iter_mut().zip(slice[idx].blk) {
-            *value = (*value).min(limit);
-        }
-        sift_pg_base::guard::write_slice(out, &bounds);
-        true
+    let Ok(idx) = entries.binary_search_by_key(&(post_off, sb), |e| (e.post_off, e.sb)) else {
+        return false;
+    };
+    for (value, limit) in bounds.iter_mut().zip(entries[idx].blk) {
+        *value = (*value).min(limit);
     }
+    true
 }

@@ -564,10 +564,10 @@ fn bitmap_serves(plan: PlanNode<'_>, match_expr: PlanNode<'_>) -> Result<bool, S
             }
         }
     } else if pi.tag == NT_BITMAPINDEXSCAN {
-        let mut it = list_iter(node_inspect(match_expr.as_ptr().cast()).child.cast());
-        let ma0 = it.next().unwrap_or(ptr::null_mut());
-        let ma1 = it.next().unwrap_or(ptr::null_mut());
-        let ma2 = node_inspect(it.next().unwrap_or(ptr::null_mut())).value;
+        let args = unsafe { PlanList::from_raw(node_inspect(match_expr.as_ptr().cast()).child.cast()) };
+        let ma0 = opt_node_ptr(args.get(0));
+        let ma1 = opt_node_ptr(args.get(1));
+        let ma2 = node_inspect(opt_node_ptr(args.get(2))).value;
         for q in list_iter(pi.child.cast()) {
             let qi = node_inspect(q);
             if qi.tag == NT_OPEXPR && qi.oid as u32 == cat.match_op {

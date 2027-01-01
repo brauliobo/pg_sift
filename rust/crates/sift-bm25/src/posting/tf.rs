@@ -4,6 +4,7 @@
 //! and exhaustive `sift_post_check` verification drained from
 //! `src/bm25/posting/{tf.h,window.h}`.
 
+use super::stream_tf::decode_list_restart;
 use crate::SIFT_BLKS_PER_SB;
 use crate::dict::{SIFT_TERM_ALL_TF1, SIFT_TERM_FMT11, SIFT_TERM_INLINE, SIFT_TERM_POS, SIFT_TERM_SPARSE};
 use crate::posting::postw_logic::{CGroupScore, CListRestart, CTfCkpt, CWinDirEnt};
@@ -109,7 +110,7 @@ pub(crate) fn tf_ckpt_find(ckpts: &[CTfCkpt], gidx: u32) -> Option<CTfCkpt> {
 pub fn list_tf_seek(
     next: CTfPos,
     r: u32,
-    restarts: &[CListRestart],
+    restarts: &[[u8; 24]],
     l1: &[u8],
     nib: &[u8],
     nnib: u32,
@@ -120,7 +121,7 @@ pub fn list_tf_seek(
         let ri = ((r / step) - 1).min((restarts.len() - 1) as u32);
         let rr = (ri + 1) * step;
         if rr > pos.rank {
-            let rec = restarts[ri as usize];
+            let rec = decode_list_restart(&restarts[ri as usize]);
             pos = CTfPos { rank: rr, nib: rec.nib_base, esc: rec.esc_base };
         }
     }
@@ -203,7 +204,7 @@ pub fn grouped_block_tf_seek(
 /// Binary searches resident `restarts` for `tkey`, returning `Ok(Some((codec_off, prev_key, rr)))`
 /// if a restart ahead of `cur_i` applies, `Ok(None)` if no jump, or `Err(())` on corrupt `codec_off`.
 pub fn list_restart_seek_plan(
-    restarts: &[CListRestart],
+    restarts: &[[u8; 24]],
     tkey: u64,
     cur_i: u32,
     codec_len: u64,
@@ -211,7 +212,7 @@ pub fn list_restart_seek_plan(
     if restarts.is_empty() {
         return Ok(None);
     }
-    let lo = restarts.partition_point(|rec| rec.prev_key < tkey);
+    let lo = restarts.partition_point(|rec| decode_list_restart(rec).prev_key < tkey);
     if lo == 0 {
         return Ok(None);
     }
@@ -220,7 +221,7 @@ pub fn list_restart_seek_plan(
     if rr <= cur_i {
         return Ok(None);
     }
-    let rec = restarts[r];
+    let rec = decode_list_restart(&restarts[r]);
     if rec.codec_off > codec_len {
         return Err(-1);
     }
@@ -267,7 +268,7 @@ pub fn post_check_mem(
     blkrows: &[u8],
     tf_ckpts: &[CTfCkpt],
     windir: &[CWinDirEnt],
-    list_restarts: &[CListRestart],
+    list_restarts: &[[u8; 24]],
     l1_off: Option<usize>,
     nib_off: Option<usize>,
     esc_off: Option<usize>,
@@ -406,7 +407,7 @@ pub fn post_check_mem(
         }
     } else if !list_restarts.is_empty() {
         let mut prev = CListRestart::default();
-        for (ri, &rec) in list_restarts.iter().enumerate() {
+        for (ri, rec) in list_restarts.iter().map(decode_list_restart).enumerate() {
             let rr = ((ri as u32) + 1) * (SIFT_LIST_RESTART_STEP as u32);
             let cn = if all_tf1 { 0 } else { l1_count(l1, 0, rr) };
             let ce = if all_tf1 { 0 } else { escapes_from(nib_s, 0, cn) };
@@ -560,10 +561,7 @@ pub(crate) fn stream_tf_after_nib(
 
 const SIFT_INLINE_MAX: u32 = 2;
 const SIFT_SPAN_MIN_DF: u32 = 1024;
-const SIFT_GROUP_PAGES_U32: u32 = 256;
 const SIFT_MAX_OFF_U32: u32 = 512;
-const SIFT_MAX_W_USIZE: usize = 64;
-const SIFT_GRP_BYTES_USIZE: usize = 256 * 64;
 const SIFT_KERN_PAD_USIZE: usize = 64;
 
 /// Computes posting blob byte length excluding trailing position bytes, or `None` if corrupt.
@@ -585,17 +583,17 @@ pub const fn post_stream_preferred(flags: u8, df: u32, blob_len: usize, blob_kee
     can_stream && blob_len >= blob_keep_min && !can_keep
 }
 
+#[must_use]
+pub fn group_scratch_bytes(count: u32) -> usize {
+    (count as usize).min(crate::bitmap::SIFT_GROUP_PAGES) * crate::bitmap::SIFT_MAX_W
+}
+
 /// Computes the SIMD-padded cursor scratch buffer size for one term (`cursor_buf`).
 #[inline]
 #[must_use]
 pub fn post_cursor_buf_size(flags: u8, df: u32) -> usize {
-    let full = SIFT_GRP_BYTES_USIZE + SIFT_KERN_PAD_USIZE;
-    if (flags & (SIFT_TERM_INLINE | SIFT_TERM_SPARSE)) != 0 {
-        let small = (df.min(SIFT_GROUP_PAGES_U32) as usize) * SIFT_MAX_W_USIZE + SIFT_KERN_PAD_USIZE;
-        full.min(small)
-    } else {
-        full
-    }
+    let count = if flags & (SIFT_TERM_INLINE | SIFT_TERM_SPARSE) != 0 { df } else { u32::MAX };
+    group_scratch_bytes(count) + SIFT_KERN_PAD_USIZE
 }
 
 /// Validates inline posting keys in a dictionary entry (`post_attach` inline branch).

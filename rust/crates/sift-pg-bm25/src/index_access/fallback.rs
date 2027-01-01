@@ -257,7 +257,7 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_rescan(
         unsafe {
             let fb = &mut *rs_ptr.cast::<FbScanState>();
             fb.release()?;
-            bm25a_cscan_rescan_leaf(&fb.pg_handles, node.cast());
+            bm25a_cscan_rescan_leaf(&fb.pg_handles, &*node.cast())?;
         }
         Ok(())
     })
@@ -278,25 +278,9 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
         let mut rscore = vec![false; 256];
         let nu = loop {
             let cap = levels.len();
-            let n = sift_pg_base::guard::host_out(0, |n, eb| {
-                // SAFETY: caller supplies live planner pointers; vectors have capacity `cap`.
-                unsafe {
-                    bm25a_fb_plan_leaf_try(
-                        root,
-                        rel,
-                        best.cast(),
-                        tlist.cast(),
-                        clauses.cast(),
-                        n,
-                        levels.as_mut_ptr(),
-                        pseudo.as_mut_ptr(),
-                        rscore.as_mut_ptr(),
-                        cap as c_int,
-                        eb,
-                    )
-                }
-            })?;
-            let nu = n.max(0) as usize;
+            let nu = unsafe {
+                bm25a_fb_plan_leaf_try(&*root, &*rel, clauses.as_ref(), &mut levels, &mut pseudo, &mut rscore)?
+            };
             if nu <= cap {
                 break nu;
             }

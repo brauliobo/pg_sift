@@ -34,31 +34,3 @@ sift_bm25_host_try(void (*fn) (void *), void *arg, SiftErrBuf *err pg_attribute_
 	fn(arg);
 	return SIFT_STATUS_OK;
 }
-
-__attribute__((weak)) SiftStatus
-r3_cur_seek_ext_try(sift_cur *c, uint32_t target, const sift_grp **out, SiftErrBuf *err pg_attribute_unused())
-{
-	*out = c->seek(c, target);
-	return SIFT_STATUS_OK;
-}
-
-__attribute__((weak)) SiftStatus
-r3_cur_locate_try(sift_cur *c, uint32_t start, uint32_t target, uint32_t *out, SiftErrBuf *err pg_attribute_unused())
-{
-	*out = c->gr.locate(c, start, target);
-	return SIFT_STATUS_OK;
-}
-
-__attribute__((weak)) SiftStatus
-r3_cur_group_read_try(sift_cur *c, uint64_t off, uint32_t len, const uint8_t **out, SiftErrBuf *err pg_attribute_unused())
-{
-	*out = c->group_read(c, off, len);
-	return SIFT_STATUS_OK;
-}
-
-__attribute__((weak)) SiftStatus
-r3_cur_group_peek_try(const sift_cur *c, uint64_t off, uint8_t *out, SiftErrBuf *err pg_attribute_unused())
-{
-	c->group_peek(c, off, out);
-	return SIFT_STATUS_OK;
-}

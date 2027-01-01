@@ -2,14 +2,14 @@ use super::SiftTermInfo;
 use super::postw_driver::meta_to_c;
 use crate::consts::{SIFT_KERN_PAD, SIFT_SIMD_ALIGN};
 use crate::dispatch::io::{pg_blob_max, seg_sw_tell, seg_sw_write};
-use crate::host::{alloc_aligned, alloc_typed, check_interrupts_err, pg_pfree, rs_register_drop};
+use crate::host::{ContextBox, alloc_aligned, alloc_typed, check_interrupts_err, pg_pfree};
 use crate::posblk_api::posblk_stream;
 use crate::postw_driver::KeySpool;
 use crate::runs::RunSpool;
 /// C-ABI mirror of `SiftScoreRef` in `src/bm25/posting/posting.h`.
 pub use crate::seg_abi::CSiftScoreRef;
 use crate::seg_abi::{CSiftSpoolPool, SIFT_TERM_INLINE, SIFT_TERM_POS, SegFormat};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_bm25::bitmap::ContainerType;
@@ -382,23 +382,15 @@ impl CSiftPostingWriter {
     }
 }
 
-unsafe extern "C" fn pw_drop_void(p: *mut c_void) {
-    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<CSiftPostingWriter>()) };
-}
-
-pub unsafe fn sift_postw_begin(
-    sw: *mut CStreamWriter,
-    ref_p: *const CSiftScoreRef,
-    mcxt: *mut HostMemCtx,
-) -> *mut CSiftPostingWriter {
-    // The stream and its context outlive all operations. Reset drops only Rust-owned state.
-    unsafe {
-        let r = &*ref_p;
-        let driver = PostwDriver::new(!sw.is_null(), r.k1, r.b, r.avgdl, r.avgdl_ref, grouped_min_df());
-        let output = PostingWriterOutput { sw, mcxt, ..PostingWriterOutput::default() };
-        let writer = Box::into_raw(Box::new(CSiftPostingWriter { driver, output }));
-        rs_register_drop(mcxt, writer.cast(), pw_drop_void);
-        writer
+impl CSiftPostingWriter {
+    pub(crate) unsafe fn begin(
+        sw: *mut CStreamWriter,
+        score: &CSiftScoreRef,
+        mcxt: &HostMemCtx,
+    ) -> Result<ContextBox<Self>, SiftError> {
+        let driver = PostwDriver::new(!sw.is_null(), score.k1, score.b, score.avgdl, score.avgdl_ref, grouped_min_df());
+        let output = PostingWriterOutput { sw, mcxt: mcxt.as_ptr(), ..PostingWriterOutput::default() };
+        unsafe { ContextBox::new(Some(mcxt), Self { driver, output }) }
     }
 }
 
@@ -428,7 +420,7 @@ pub unsafe extern "C" fn sift_fuzz_postw_encode(req: *const FuzzPostwReq) -> *co
         use crate::host::unwrap_or_raise;
         use sift_pg_base::guard::opt_slice;
         let r = &*req;
-        let w = &mut *sift_postw_begin(ptr::null_mut(), r.ref_p, r.mcxt);
+        let mut w = unwrap_or_raise(CSiftPostingWriter::begin(ptr::null_mut(), &*r.ref_p, &*r.mcxt));
         let positions = (!r.pos.is_null()).then(|| (opt_slice(r.pos, r.pos_bytes), opt_slice(r.poslen, r.n)));
         unwrap_or_raise(w.add(opt_slice(r.keys, r.n), opt_slice(r.tf, r.n), opt_slice(r.dl, r.n), positions));
         unwrap_or_raise(w.end_term_mem(&mut *r.info, r.mcxt.as_ref()))

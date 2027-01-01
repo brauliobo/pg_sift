@@ -17,14 +17,14 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 pub(crate) fn bm25a_fcinfo_inspect(fcinfo: &sift_abi::HostCallInfo, out: &mut Bm25aFuncArgs) {
-    let mut a = requests::FunctionArgs { call: fcinfo.as_ptr().cast(), args: core::ptr::from_mut(out).cast() };
+    let a = requests::FunctionArgs { call: fcinfo.as_ptr().cast(), args: core::ptr::from_mut(out).cast() };
     // SAFETY: `fcinfo` is the active PostgreSQL function call and `out` is writable.
-    let _ = unsafe { a.call(ptr::null_mut()) };
+    crate::host::unwrap_or_raise(unsafe { a.invoke() });
 }
 pub(crate) unsafe fn bm25a_fcinfo_set_extra(fcinfo: &sift_abi::HostCallInfo, extra: *mut c_void) {
-    let mut a = requests::FunctionExtra { call: fcinfo.as_ptr().cast(), extra: extra.cast() };
+    let a = requests::FunctionExtra { call: fcinfo.as_ptr().cast(), extra: extra.cast() };
     // SAFETY: `fcinfo` is active and caller ensures `extra` lives as long as `fn_mcxt`.
-    let _ = unsafe { a.call(ptr::null_mut()) };
+    crate::host::unwrap_or_raise(unsafe { a.invoke() });
 }
 /// The query of `text`, in the current context.
 pub(crate) fn bm25a_query_parse_analyze_try(
@@ -107,8 +107,8 @@ pub(crate) fn bm25a_matchsel_extract_try(
     Ok(a.valid.then_some(MatchStats { rel: rel.cast(), expr: expr.cast(), query: query.cast(), vardata }))
 }
 pub(crate) unsafe fn bm25a_release_varstats(vardata: *mut c_void) {
-    let mut a = requests::ReleaseStats { stats: vardata.cast() };
-    let _ = unsafe { a.call(ptr::null_mut()) };
+    let a = requests::ReleaseStats { stats: vardata.cast() };
+    crate::host::unwrap_or_raise(unsafe { a.invoke() });
 }
 pub(crate) fn bm25a_support_inspect_try(req: PlanNode<'_>, out: &mut Bm25aSupportInfo) -> Result<(), SiftError> {
     // SAFETY: `req` is a live planner support request node and `out` is writable.
@@ -122,7 +122,7 @@ pub(crate) fn bm25a_support_sel_try(req: PlanNode<'_>) -> Result<MatchStats, Sif
     Ok(MatchStats { rel: rel.cast(), expr: expr.cast(), query: query.cast(), vardata })
 }
 pub(crate) fn bm25a_support_set_sel(req: PlanNode<'_>, sel: f64) {
-    let mut a = requests::SetSelectivity { selectivity: sel, request: req.as_ptr().cast() };
+    let a = requests::SetSelectivity { selectivity: sel, request: req.as_ptr().cast() };
     // SAFETY: `req` is a live planner support request node.
-    let _ = unsafe { a.call(ptr::null_mut()) };
+    crate::host::unwrap_or_raise(unsafe { a.invoke() });
 }

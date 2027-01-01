@@ -47,15 +47,16 @@ pub(crate) unsafe fn docref_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: u32)
 unsafe fn docmap_read(seg: &mut CSiftSegment, dm: &mut CDocMap, handle: *mut c_void) -> Result<(), SiftError> {
     let (mut prev, mut rank) = (CSiftDocSBRef::default(), 0u64);
     unsafe {
-        let h = &*seg.hdr;
+        let h = seg.header();
+        let (lo, hi, ndocs, start) = (h.sb_lo, h.sb_hi, h.ndocs, h.sections[SIFT_SEC_DOCMAP].off);
         if !seg.uncached {
             read_docrefs(seg, dm, 0, dm.nsb)?;
         }
         for i in 0..dm.nsb {
             let r = docref_rs(seg, dm, i)?;
-            let min_off = if i > 0 { prev.off + 8 } else { h.sections[SIFT_SEC_DOCMAP].off };
-            if r.sb < h.sb_lo
-                || r.sb > h.sb_hi
+            let min_off = if i > 0 { prev.off + 8 } else { start };
+            if r.sb < lo
+                || r.sb > hi
                 || (i > 0 && r.sb <= prev.sb)
                 || (r.off & 3) != 0
                 || r.off < min_off
@@ -74,7 +75,7 @@ unsafe fn docmap_read(seg: &mut CSiftSegment, dm: &mut CDocMap, handle: *mut c_v
                 check_interrupts_err()?;
             }
         }
-        if rank != h.ndocs {
+        if rank != ndocs {
             return Err(seg_corrupt_err(seg, c"DOCMAP document count does not match header."));
         }
         segcache_ready(handle);
@@ -132,8 +133,8 @@ pub(crate) unsafe fn docmap_rs(seg: &mut CSiftSegment) -> Result<*mut CDocMap, S
         return Ok(seg.docmap);
     }
     unsafe {
-        let s = (*seg.hdr).sections[SIFT_SEC_DOCMAP];
-        let (h_sb_lo, h_sb_hi) = ((*seg.hdr).sb_lo, (*seg.hdr).sb_hi);
+        let s = seg.header().sections[SIFT_SEC_DOCMAP];
+        let (h_sb_lo, h_sb_hi) = (seg.header().sb_lo, seg.header().sb_hi);
         let raw_dm = alloc_typed::<CDocMap>(seg.mcxt.as_ref(), 1, true, false)?;
         let dm = &mut *raw_dm;
         dm.mcxt = seg.mcxt;
@@ -299,7 +300,7 @@ pub(crate) unsafe fn load_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64
                 r.sb, h0, h1
             ))
             .unwrap_or_else(|_| c"DOCMAP record has invalid header or chunk length.".to_owned());
-            seg_corrupt_msg(&*seg.index, seg.entry.seg_gen, msg.as_ptr())?;
+            seg_corrupt_msg(seg.index(), seg.entry.seg_gen, msg.as_ptr())?;
         }
         if dm.dlcode > 2 {
             return Err(seg_corrupt_err(seg, c"DOCMAP record has invalid dl width code."));
@@ -328,7 +329,7 @@ pub(crate) unsafe fn load_sb_rs(seg: &mut CSiftSegment, dm: &mut CDocMap, i: i64
 #[cfg(feature = "host-pg")]
 pub(crate) fn note_sb_dirty(seg: &mut CSiftSegment, sb: u32) {
     unsafe {
-        let idx = sb - (*seg.hdr).sb_lo;
+        let idx = sb - seg.header().sb_lo;
         if let Some(dm) = seg.docmap.as_mut() {
             dm.dirty_first = u32::MAX;
         }
@@ -343,7 +344,7 @@ pub(super) unsafe fn sb_bit_dirty(seg: &mut CSiftSegment, sb: u32) -> Result<boo
     }
     unsafe {
         let l = seg_live_of(seg);
-        let idx = sb - (*seg.hdr).sb_lo;
+        let idx = sb - seg.header().sb_lo;
         let byte = idx / 8;
         if seg.uncached {
             let dm = &mut *docmap_rs(seg)?;

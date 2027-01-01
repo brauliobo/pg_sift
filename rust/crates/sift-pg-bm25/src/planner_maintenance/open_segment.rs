@@ -2,7 +2,8 @@ use super::pg_syms::pg_try;
 use crate::SiftSegEntry;
 #[cfg(feature = "testing")]
 use crate::SiftTermInfo;
-use crate::bm25::RowIsDead;
+use crate::seg_abi::OffsetMask;
+
 use crate::dispatch::live::seg_live_ndead;
 use crate::dispatch::pg_pfree;
 use crate::dispatch::seg::seg_read_header;
@@ -10,15 +11,14 @@ use crate::dispatch::seg::seg_read_header;
 use crate::dispatch::seg::seg_sr_read;
 #[cfg(feature = "testing")]
 use crate::liveness::seg_lookup_rs;
-use crate::liveness::{seg_page_live_rs, sift_rs_r3_seg_live_docs, sift_rs_r3_seg_refresh_dead};
+use crate::liveness::{bulkdelete, live_docs, refresh_dead, seg_page_live_rs};
 use crate::livestream::{sift_rs_r3_seg_live_stats, stream_segment};
-use crate::seg_abi::OffsetMask;
 #[cfg(feature = "testing")]
 use crate::seg_abi::{CSiftAttrBlock, SIFT_BLK_PAGES};
 use crate::seg_abi::{CSiftDocChunk, CSiftLive, CSiftScoreRef, CSiftSegHeaderData, CSiftSegment};
-use crate::segment::{seg_docs_next_rs, sift_rs_r3_seg_open, sift_seg_close};
 #[cfg(feature = "testing")]
-use crate::segment::{seg_page_rs, sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr};
+use crate::segment::{attr_ncols, block_attr, seg_page_rs};
+use crate::segment::{open_segment, seg_docs_next_rs, sift_seg_close};
 use crate::text_index::TextIndex;
 use crate::walk_api::{CSiftSegStats, SiftWalkVisitFn, sift_seg_walk};
 #[cfg(feature = "testing")]
@@ -46,10 +46,7 @@ impl<'cx> TextSegment<'cx> {
         cx: McxtRef<'cx>,
         once: bool,
     ) -> Result<Self, SiftError> {
-        let mut seg = ptr::null_mut();
-        // SAFETY: the index and the context live for `'cx`.
-        unsafe { host_status!(sift_rs_r3_seg_open, index.as_ptr(), entry, Some(cx), once, &raw mut seg) }?;
-        let seg = NonNull::new(seg).ok_or_else(|| SiftError::invariant("a segment did not open"))?;
+        let seg = NonNull::from(unsafe { open_segment(index, entry, cx, once)? });
         Ok(Self { seg, home: PhantomData })
     }
 
@@ -64,7 +61,7 @@ impl<'cx> TextSegment<'cx> {
 
     pub(crate) const fn header(&self) -> &CSiftSegHeaderData {
         // SAFETY: as above; an open segment has its header.
-        unsafe { &*(*self.as_ptr()).hdr }
+        unsafe { (*self.as_ptr()).header() }
     }
 
     /// Reads the pages through `strategy`.
@@ -79,22 +76,16 @@ impl<'cx> TextSegment<'cx> {
     /// Gives back buffers and pages that the segment holds. It can be read again.
     pub(crate) fn release(&mut self) {
         // SAFETY: the segment is open, and this owner has the only reference.
-        unsafe { sift_seg_close(self.as_ptr()) }
+        unsafe { sift_seg_close(self.seg.as_mut()) }
     }
 
     pub(crate) fn live_docs(&mut self) -> Result<u64, SiftError> {
-        let mut docs = 0;
-        // SAFETY: as in `release`.
-        unsafe { host_status!(sift_rs_r3_seg_live_docs, self.as_ptr(), &raw mut docs) }?;
-        Ok(docs)
+        unsafe { live_docs(self.seg.as_ref()) }
     }
 
     /// The live documents and the sum of their lengths.
     pub(crate) fn live_totals(&mut self) -> Result<(u64, u64), SiftError> {
-        let (mut docs, mut length) = (0, 0);
-        // SAFETY: as in `release`.
-        unsafe { host_status!(sift_rs_r3_seg_live_stats, self.as_ptr(), &raw mut docs, &raw mut length) }?;
-        Ok((docs, length))
+        unsafe { sift_rs_r3_seg_live_stats(self.seg.as_mut()) }
     }
 
     /// The first group of pages with documents at or after group `sb`.
@@ -108,7 +99,7 @@ impl<'cx> TextSegment<'cx> {
     pub(crate) fn live_rows(&mut self, docs: &CSiftDocChunk, page: usize) -> Result<OffsetMask, SiftError> {
         let mut rows = OffsetMask::default();
         // SAFETY: as in `release`; the function writes one mask.
-        unsafe { seg_page_live_rs(self.seg.as_mut(), docs, page, rows.as_mut_ptr()) }?;
+        unsafe { seg_page_live_rs(self.seg.as_mut(), docs, page, &mut rows) }?;
         Ok(rows)
     }
 
@@ -136,10 +127,7 @@ impl<'cx> TextSegment<'cx> {
 
     #[cfg(feature = "testing")]
     pub(crate) fn lookup(&mut self, term: &[u8]) -> Result<Option<SiftTermInfo>, SiftError> {
-        let mut info = SiftTermInfo::default();
-        // SAFETY: as in `release`.
-        let found = unsafe { seg_lookup_rs(self.seg.as_mut(), term.as_ptr(), term.len() as c_int, &raw mut info) }?;
-        Ok(found.then_some(info))
+        unsafe { seg_lookup_rs(self.seg.as_mut(), term) }
     }
 
     #[cfg(feature = "testing")]
@@ -153,10 +141,7 @@ impl<'cx> TextSegment<'cx> {
     /// How many columns the segment has values of.
     #[cfg(feature = "testing")]
     pub(crate) fn attributes(&mut self) -> Result<c_int, SiftError> {
-        let mut columns = 0;
-        // SAFETY: as in `release`.
-        unsafe { host_status!(sift_rs_r3_seg_attr_ncols, self.as_ptr(), &raw mut columns) }?;
-        Ok(columns)
+        unsafe { attr_ncols(self.seg.as_mut()) }
     }
 
     /// The rows of a page of `docs`, live or dead; `None` when it has none.
@@ -179,27 +164,22 @@ impl<'cx> TextSegment<'cx> {
         let mut values = CSiftAttrBlock::new_zeroed();
         let (block, want) = ((page / SIFT_BLK_PAGES) as c_int, 1 << (page % SIFT_BLK_PAGES));
         // SAFETY: as in `live_rows`.
-        unsafe { host_status!(sift_rs_r3_seg_block_attr, self.as_ptr(), docs, block, want, column, &raw mut values) }?;
+        unsafe { block_attr(self.seg.as_mut(), docs, block, want, column, &mut values) }?;
         Ok(values)
     }
 
     /// Brings the bounds and counts of dead documents up to date.
     pub(crate) fn refresh_dead(&mut self, score: &CSiftScoreRef) -> Result<(), SiftError> {
         // SAFETY: as in `release`.
-        unsafe { host_status!(sift_rs_r3_seg_refresh_dead, self.as_ptr(), score) }
+        unsafe { refresh_dead(self.seg.as_mut(), score) }
     }
 
     /// Marks the rows dead that VACUUM removes. Returns how many were removed and kept.
-    ///
-    /// # Safety
-    /// `dead` must accept `state`.
-    pub(crate) unsafe fn bulkdelete(
+    pub(crate) fn bulkdelete(
         &mut self,
-        dead: RowIsDead,
-        state: *mut c_void,
+        dead: impl FnMut(&mut crate::seg_abi::CItemPointerData) -> Result<bool, SiftError>,
     ) -> Result<crate::liveness::VacuumCounts, SiftError> {
-        // SAFETY: as in `release`, and the caller's.
-        unsafe { crate::liveness::bulkdelete(&mut *self.as_ptr(), dead, state) }
+        unsafe { bulkdelete(self.seg.as_mut(), dead) }
     }
 
     /// Measures the segment; `verify` checks everything that it reads.

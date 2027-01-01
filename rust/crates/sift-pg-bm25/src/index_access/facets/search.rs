@@ -4,77 +4,61 @@ use crate::SiftTermFreq;
 use crate::analyze::RsAnalyzer;
 use crate::dispatch::live::index_analyzer_config;
 use crate::dispatch::live::pg_dir_segs;
-use crate::eval::sift_state_close;
+use crate::eval::{bind_plan, sift_state_close};
 use crate::eval_abi::{CSiftIndexState, CSiftPlan};
-use crate::eval_api::{
-    sift_eval_pages_ranges, sift_plan_bind, sift_plan_dir_version, sift_state_open, sift_state_query,
-};
+use crate::eval_api::sift_plan_dir_version;
 use crate::index_access::facets::readable::ReadableRows;
-use crate::index_access::visible_rows::{ReadDirectory, VisibleRows, verify_row_entry};
+use crate::index_access::visible_rows::{ReadDirectory, VisibleRows};
 use crate::seg_abi::OffsetMask;
-use core::ffi::{c_int, c_void};
-use core::marker::PhantomData;
+use core::ffi::c_int;
+
 use sift_abi::HostRel;
 use sift_host::SiftError;
-use sift_pg_base::pg::{McxtOps, McxtRef, PgError, guard};
+use sift_pg_base::pg::{McxtOps, McxtRef, guard};
 
 /// The rows of one page: bit `i` is offset `i + 1`.
 pub(super) type PageRows = OffsetMask;
 
 /// An index that is open for reading.
 pub(super) struct IndexState<'a> {
-    state: *mut CSiftIndexState,
-    context: PhantomData<McxtRef<'a>>,
+    state: &'a mut CSiftIndexState,
 }
 
 /// A query that is ready to run.
 pub(super) struct SearchPlan<'s> {
-    plan: *mut CSiftPlan,
-    state: PhantomData<&'s CSiftIndexState>,
+    plan: &'s mut CSiftPlan,
 }
 
 /// Finds the one value of a keyword index in the text of a row.
 pub(super) struct ValueAnalyzer(RsAnalyzer);
 
 impl<'a> IndexState<'a> {
-    /// # Safety
-    /// `index` must be a text index that stays open for `'a`.
-    unsafe fn open(index: *mut HostRel, cx: McxtRef<'a>) -> Result<Self, PgError> {
-        // SAFETY: the caller holds the index open.
-        let state = guard(|| unsafe { sift_state_open(index, cx.as_ptr()) })?;
-        Ok(Self { state, context: PhantomData })
+    fn open(index: &'a HostRel, cx: McxtRef<'a>) -> Result<Self, SiftError> {
+        let state =
+            guard(|| unsafe { crate::dispatch::eval::eval_state_open_dir_raw(index, Some(cx), core::ptr::null()) })??;
+        Ok(Self { state: unsafe { &mut *state } })
     }
-
-    pub(super) fn of_searched(relations: &'a Relations, cx: McxtRef<'a>) -> Result<Self, PgError> {
-        // SAFETY: the relations stay open while they are borrowed.
-        unsafe { Self::open(relations.index().as_ptr(), cx) }
+    pub(super) fn of_searched(relations: &'a Relations, cx: McxtRef<'a>) -> Result<Self, SiftError> {
+        Self::open(relations.index(), cx)
     }
-
-    pub(super) fn of_values(relations: &'a Relations, cx: McxtRef<'a>) -> Result<Self, PgError> {
-        // SAFETY: the relations stay open while they are borrowed.
-        unsafe { Self::open(relations.values().as_ptr(), cx) }
+    pub(super) fn of_values(relations: &'a Relations, cx: McxtRef<'a>) -> Result<Self, SiftError> {
+        Self::open(relations.values(), cx)
     }
-
     pub(super) const fn get(&self) -> &CSiftIndexState {
-        // SAFETY: this value keeps the state open.
-        unsafe { &*self.state }
+        self.state
     }
-
     pub(super) fn segments(&self) -> &[SiftSegEntry] {
         // SAFETY: the state keeps its directory.
         unsafe { pg_dir_segs(self.get().dir.cast()) }
     }
 
-    pub(super) fn plan(&self, query: &[u8]) -> Result<SearchPlan<'_>, PgError> {
-        let length = query.len() as c_int;
-        // SAFETY: the plan lives in the context of the state, which copies the query.
+    pub(super) fn plan(&mut self, query: &[u8]) -> Result<SearchPlan<'_>, SiftError> {
         let plan = guard(|| unsafe {
-            let mut query = sift_state_query(self.state, query.as_ptr().cast(), length);
-            sift_plan_bind(self.state, &raw mut query, 1, 0)
-        })?;
-        Ok(SearchPlan { plan, state: PhantomData })
+            let parsed = crate::eval_abi::eval_state_query(self.state, query.as_ptr().cast(), query.len() as c_int);
+            bind_plan(self.state, &[parsed], 0, None, None)
+        })??;
+        Ok(SearchPlan { plan })
     }
-
     pub(super) fn analyzer(&self) -> Result<ValueAnalyzer, SiftError> {
         // SAFETY: the state keeps its analyzer, whose options never change.
         let config = unsafe { (*self.get().analyzer.cast::<RsAnalyzer>()).config };
@@ -103,40 +87,11 @@ impl ValueAnalyzer {
     }
 }
 
-struct MatchPages<'c, 'a> {
-    readable: Option<ReadableRows<'a>>,
-    emit: &'c mut dyn FnMut(u32, &PageRows) -> Result<bool, SiftError>,
-}
-
-impl MatchPages<'_, '_> {
-    fn add(&mut self, block: u32, rows: &PageRows) -> Result<bool, SiftError> {
-        match &mut self.readable {
-            Some(readable) => readable.add_page(block, rows, self.emit),
-            None => (self.emit)(block, rows),
-        }
-    }
-}
-
-#[sift_pg_base::pg::pg_entry(entry = next_page_entry, abi = "C")]
-unsafe fn next_page(pages: *mut c_void, block: u32, rows: *const u64) -> Result<bool, sift_host::SiftError> {
-    // SAFETY: the search passes the pages of `SearchPlan::run`, and the rows of one page.
-    let (pages, rows) = unsafe { (&mut *pages.cast::<MatchPages<'_, '_>>(), &*rows.cast::<PageRows>()) };
-    Ok(pages.add(block, rows)?)
-}
-
-unsafe extern "C" fn next_range(first: *mut c_void, low: *mut u32, high: *mut u32) -> bool {
-    // SAFETY: the search passes the start of `SearchPlan::run`, and two places for the range.
-    let (first, low, high) = unsafe { (&mut *first.cast::<Option<u32>>(), &mut *low, &mut *high) };
-    let Some(start) = first.take() else { return false };
-    (*low, *high) = (start, u32::MAX);
-    true
-}
-
 impl SearchPlan<'_> {
     /// Passes the rows that match and that the user can read to `emit`, page by page from the superblock
     /// `first` on, until it returns false. Returns how many they are, with those of the page it refused.
     pub(super) fn run(
-        &self,
+        &mut self,
         relations: &Relations,
         first: u32,
         cx: McxtRef<'_>,
@@ -147,25 +102,31 @@ impl SearchPlan<'_> {
         let directory = ReadDirectory { index, version: unsafe { sift_plan_dir_version(self.plan) } };
         let mut rows = VisibleRows::open(table, Some(index), Some(directory), cx)?;
         let visibility = rows.visibility().cast();
-        let mut pages = MatchPages { readable: ReadableRows::open(relations, cx)?, emit };
-        let mut start = Some(first);
+        let mut readable = ReadableRows::open(relations, cx)?;
         let found = cx.switch(|| {
-            // SAFETY: each callback gets the value it expects, and none of them is used here meanwhile.
             guard(|| unsafe {
-                sift_eval_pages_ranges(
+                crate::count::pages_from(
                     self.plan,
                     visibility,
-                    Some(verify_row_entry),
-                    (&raw mut rows).cast(),
-                    Some(next_page_entry),
-                    (&raw mut pages).cast(),
-                    Some(next_range),
-                    (&raw mut start).cast(),
+                    first,
+                    |plan, tid, needs_doc| {
+                        let key = tid.to_u64();
+                        if !needs_doc {
+                            return Ok(rows.fetch(key)?.is_some());
+                        }
+                        Ok(rows
+                            .document(key)?
+                            .is_some_and(|doc| crate::phrase_api::doc_pass(plan, doc.as_ptr(), core::ptr::null_mut())))
+                    },
+                    |block, mask| match &mut readable {
+                        Some(reader) => reader.add_page(block, mask, emit),
+                        None => emit(block, mask),
+                    },
                 )
             })
-        })?;
-        let found = match pages.readable {
-            Some(readable) => readable.finish(pages.emit)?,
+        })??;
+        let found = match readable {
+            Some(reader) => reader.finish(emit)?,
             None => found,
         };
         rows.close()?;

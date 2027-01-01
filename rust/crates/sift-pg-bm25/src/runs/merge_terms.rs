@@ -103,7 +103,7 @@ impl<'a> TermOutput<'a> {
             let n = post_read_rs(r, Some(buf))?;
             Some(&buf[..n])
         } else {
-            r.sc.as_deref_mut().map(|cursor| unsafe { cursor.posting_positions() })
+            r.sc.as_deref_mut().map(|cursor| unsafe { cursor.posting_positions() }).transpose()?
         };
         match self {
             Self::Run { io, previous, bytes } => {

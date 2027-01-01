@@ -69,7 +69,6 @@ int			sift_test_segment_postings = 0, sift_test_pool_blocks = 0, sift_test_range
 bool		sift_test_block_tf_check = true;
 void		(*sift_test_merge_term) (uint32 nterms, uint64 df) = NULL;
 #endif
-static SiftCacheKind bm25_cache_kinds[3];
 void bm25_raise(SiftStatus st, const SiftErrBuf *err)
 {
 	const char *msg = (err != NULL && err->msg[0] != '\0') ? err->msg : "sift bm25 engine error";
@@ -407,21 +406,15 @@ BM25_RUNTIME_END BM25_RUNTIME_LEAF(sift_bm25_pg_corrupt, (int64 arg_i0, void *ar
 	else if (sub == 2)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift index \"%s\" uses segment format %u; this build supports up to %u", arg_p0 ? RelationGetRelationName((Relation) arg_p0) : "sift", (uint32) arg_u0, (uint32) arg_u1), errhint("Upgrade pg_sift to a version that reads format %u.", (uint32) arg_u0)));
 } BM25_RUNTIME_END
-BM25_RUNTIME_LEAF(sift_bm25_pg_cache, (int64 arg_i0, void **arg_p1, void *arg_p0, uint64 *arg_u0, uint64 *arg_u1, bool *arg_b0, int64 arg_i1, void *arg_p2, void *arg_p3, void *arg_p4, SiftErrBuf *err)) {
-	int sub = (int) arg_i0;
-	if (sub == 7) {
-		(*arg_p1) = arg_p0 ? (void *) &((Relation) arg_p0)->rd_locator : NULL;
-		(*arg_u0) = (uint64) sift_cache_limit_bytes();
-		(*arg_u1) = sift_cache_tick();
+BM25_RUNTIME_LEAF(sift_bm25_pg_cache, (void **arg_p1, void *arg_p0, uint64 *arg_u0, uint64 *arg_u1, bool *arg_b0, SiftErrBuf *err)) {
+	*arg_p1 = arg_p0 ? (void *) &((Relation) arg_p0)->rd_locator : NULL;
+	*arg_u0 = (uint64) sift_cache_limit_bytes();
+	*arg_u1 = sift_cache_tick();
 #ifdef SIFT_TESTING
-		*arg_b0 = sift_cache_stress;
+	*arg_b0 = sift_cache_stress;
 #else
-		*arg_b0 = false;
+	*arg_b0 = false;
 #endif
-	} else if (sub == 10 && arg_i1 >= 0 && arg_i1 < 3) {
-		bm25_cache_kinds[arg_i1] = (SiftCacheKind) {(const char *) arg_p0, (uint64 (*) (void *)) (*arg_p1), (bool (*) (void *)) arg_p2, (void (*) (void *)) arg_p3, NULL, (Size (*) (void *)) arg_p4, NULL};
-		sift_cache_register(&bm25_cache_kinds[arg_i1]);
-	}
 } BM25_RUNTIME_END
 BM25_RUNTIME_LEAF(sift_bm25_pg_directory, (int64 arg_i0, void *arg_p0, void **arg_p1, int64 *arg_i1, uint64 *arg_u0, uint64 *arg_u1, double *arg_f0, double *arg_f1, SiftErrBuf *err)) {
 	int sub = (int) arg_i0;

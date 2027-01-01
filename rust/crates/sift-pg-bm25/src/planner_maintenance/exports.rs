@@ -2,6 +2,7 @@ use super::run_step::{StepFn, run_step_callback};
 use super::{maint, step, wbuf, wbuf_open, wread};
 use crate::SiftSegEntry;
 use crate::bm25::{DeadRows, RowIsDead};
+
 use crate::guard::run_ffi;
 use crate::pg::frame::{pg_rs_call, pg_rs_call_out};
 use crate::planner_maintenance::write_buffer::InsertCall;
@@ -83,7 +84,7 @@ bm25_exports! {
     pub unsafe extern "C" fn sift_read_promote_worker_main(main_arg: usize) => void(ptr::null_mut(), { maint::worker_main(main_arg as u64, true) });
     pub unsafe extern "C" fn unclaim(index: *mut sift_abi::HostRel, seg_gen: u64) => void(index, step::unclaim(&*index, seg_gen));
     pub unsafe extern "C" fn sift_bm25_report_exhaustion(index: *mut sift_abi::HostRel) => void(index, step::report_exhaustion(TextIndex::from_raw(index)));
-    #[unsafe(no_mangle)] pub unsafe extern "C" fn bm25_bd_imm_cb(index: *mut sift_abi::HostRel, entry: *const SiftSegEntry, cb: RowIsDead, state: *mut c_void, stats: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult) => void(index, { let counts = maint::bulkdelete_immutable(TextIndex::from_raw(index), &*entry, cb, state)?; counts.add_to(&mut *stats); Ok(()) });
+    #[unsafe(no_mangle)] pub unsafe extern "C" fn bm25_bd_imm_cb(index: *mut sift_abi::HostRel, entry: *const SiftSegEntry, cb: RowIsDead, state: *mut c_void, stats: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult) => void(index, { let counts = maint::bulkdelete_immutable(TextIndex::from_raw(index), &*entry, |tid| crate::dispatch::host_try(|| cb(tid, state)))?; counts.add_to(&mut *stats); Ok(()) });
     #[unsafe(no_mangle)] pub unsafe extern "C" fn bm25_refresh_dead_cb(index: *mut sift_abi::HostRel) => void(index, maint::refresh_dead_tables(TextIndex::from_raw(index)));
     #[unsafe(no_mangle)] unsafe extern "C" fn bm25_stage_subxact(commit: bool, abort: bool, mine: u32, parent: u32) => void(ptr::null_mut(), { wbuf::stage_subxact(abort, commit, mine, parent); Ok(()) });
     #[unsafe(no_mangle)] unsafe extern "C" fn bm25_rel_paths(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, rti: u32, rte: *mut sift_pg_sys::pg::RangeTblEntry) => void(ptr::null_mut(), { sift_pg_base::pg::planning::planning(root.cast(), |query| super::plan::set_rel_pathlist(query.root(), query.required(rel.cast())?, rti, query.required(rte)?)) });

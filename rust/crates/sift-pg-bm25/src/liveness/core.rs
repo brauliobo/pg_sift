@@ -9,7 +9,7 @@ use crate::seg_abi::{
     SIFT_SIMD_ALIGN, live_start, live2_dirty_start, pc64, seg_live_copy, seg_live_of, seg_live2_dead, seg_live2_header,
     seg_live2_region, sift_block_sb, sift_key_block,
 };
-use crate::seg_abi::{GroupPages, OffsetMask};
+use crate::seg_abi::{GroupPages, OffsetMask, PageMask};
 #[cfg(feature = "host-pg")]
 use crate::segment::{docmap_rs, note_sb_dirty};
 use crate::segment::{indexed_rs, loaded_rs, seg_corrupt_err, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs};
@@ -23,6 +23,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::bm25::simd::SiftGrp;
 const PAGE_RANK_WORDS: usize = SIFT_MAX_OFFSET.div_ceil(64);
+#[cfg(feature = "host-pg")]
 pub(super) const SIFT_DEAD_RECOUNT_PCT: u64 = 5;
 pub(crate) unsafe fn live2_rs(seg: &mut CSiftSegment) -> Result<*mut CLive2, SiftError> {
     if !seg.l2.is_null() {
@@ -44,32 +45,36 @@ pub(crate) unsafe fn live2_rs(seg: &mut CSiftSegment) -> Result<*mut CLive2, Sif
         Ok(seg.l2)
     }
 }
-pub(super) fn grp_row(g: &SiftGrp, page: usize) -> *const u8 {
+unsafe fn grp_row(g: &SiftGrp, page: usize) -> &[[u8; 8]] {
     let (wd, bit) = (page / 64, page % 64);
     if ((g.pages[wd] >> bit) & 1) == 0 {
-        return ptr::null();
+        return &[];
     }
-    let mut idx = 0u32;
-    for j in 0..wd {
-        idx += pc64(g.pages[j]);
-    }
-    idx += pc64(g.pages[wd] & ((1u64 << bit) - 1));
-    unsafe { g.off.add((idx as usize) * (g.w as usize)) }
+    let idx = sift_bm25::segment::masks::pages_before(&g.pages, page);
+    let width = g.w as usize;
+    unsafe { opt_slice(g.off.add(idx * width), width) }.as_chunks::<8>().0
 }
-pub(crate) unsafe fn live2_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result<*const SiftGrp, SiftError> {
+pub(crate) unsafe fn live_rows_for(seg: &mut CSiftSegment, sb: u32, pages: &PageMask) -> Result<SiftGrp, SiftError> {
+    unsafe {
+        live2_rows_rs(seg, sb)?
+            .filter(|g| g.pages[..pages.len()] == *pages && g.pages[pages.len()..].iter().all(|&w| w == 0))
+            .ok_or_else(|| seg_corrupt_err(seg, c"The live rows of SB are not those of its pages."))
+    }
+}
+pub(crate) unsafe fn live2_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result<Option<SiftGrp>, SiftError> {
     unsafe {
         let l2 = &mut *live2_rs(seg)?;
         if !l2.rok || l2.rsb != sb {
             let l = seg_live_of(seg);
-            let (sb_lo, sb_hi) = ((*seg.hdr).sb_lo, (*seg.hdr).sb_hi);
+            let (sb_lo, sb_hi) = (seg.header().sb_lo, seg.header().sb_hi);
             l2.rok = false;
             if sb < sb_lo || sb > sb_hi {
-                return Ok(ptr::null());
+                return Ok(None);
             }
             let (rstart, len) = seg_live2_region(&l, &l2.h, sb - sb_lo)?;
             l2.rstart = rstart;
             if len == 0 {
-                return Ok(ptr::null());
+                return Ok(None);
             }
             let r_sz = size_of::<CSiftLive2RegionData>() as u64;
             let max_len = r_sz + (SIFT_SB_PAGES * SIFT_OFFMASK_WORDS * size_of::<u64>()) as u64;
@@ -106,27 +111,21 @@ pub(crate) unsafe fn live2_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result<*c
             l2.rsb = sb;
             l2.rok = true;
         }
-        Ok(&raw const l2.grp)
+        Ok(Some(l2.grp))
     }
 }
 pub(super) unsafe fn live2_mask(
     seg: &mut CSiftSegment,
     sb: u32,
     page: usize,
-    mask: *mut u64,
+    mask: &mut OffsetMask,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let g_ptr = live2_rows_rs(seg, sb)?;
-        let (row, nw) = if g_ptr.is_null() {
-            (ptr::null::<u64>(), 0usize)
-        } else {
-            let g = &*g_ptr;
-            (grp_row(g, page).cast::<u64>(), (g.w / 8) as usize)
-        };
-        let words = if row.is_null() { &[] } else { opt_slice(row, nw) };
+        let group = live2_rows_rs(seg, sb)?;
+        let words = group.as_ref().map_or(&[][..], |g| grp_row(g, page));
         let mut n = 0u32;
-        for (k, word) in opt_slice_mut(mask, SIFT_OFFMASK_WORDS).iter_mut().enumerate() {
-            *word &= words.get(k).copied().unwrap_or(0);
+        for (k, word) in mask.iter_mut().enumerate() {
+            *word &= words.get(k).copied().map_or(0, u64::from_ne_bytes);
             n += pc64(*word);
         }
         Ok(n as i32)
@@ -134,19 +133,19 @@ pub(super) unsafe fn live2_mask(
 }
 unsafe fn sum_grp_page_masks(
     g: &SiftGrp,
-    pages: *const u64,
-    mut count_page: impl FnMut(usize, *mut u64) -> Result<c_int, SiftError>,
+    pages: &GroupPages,
+    mut count_page: impl FnMut(usize, &mut OffsetMask) -> Result<c_int, SiftError>,
 ) -> Result<u64, SiftError> {
     let (mut off, mut n) = (g.off, 0u64);
     unsafe {
-        for (wd, &selected) in opt_slice(pages, SIFT_PAGEMASK_WORDS).iter().enumerate() {
+        for (wd, &selected) in pages[..SIFT_PAGEMASK_WORDS].iter().enumerate() {
             let mut m = g.pages[wd];
             while m != 0 {
                 let bit = m.trailing_zeros() as usize;
                 if ((selected >> bit) & 1) != 0 {
                     let mut mask = OffsetMask::default();
                     sift_pg_base::guard::copy_opt(off, mask.as_mut_ptr().cast(), g.w as usize);
-                    n += count_page(wd * 64 + bit, mask.as_mut_ptr())? as u64;
+                    n += count_page(wd * 64 + bit, &mut mask)? as u64;
                 }
                 off = off.add(g.w as usize);
                 m &= m - 1;
@@ -155,14 +154,13 @@ unsafe fn sum_grp_page_masks(
     }
     Ok(n)
 }
-unsafe fn live2_count(seg: &mut CSiftSegment, g: &SiftGrp, pages: *const u64) -> Result<u64, SiftError> {
+unsafe fn live2_count(seg: &mut CSiftSegment, g: &SiftGrp, pages: &GroupPages) -> Result<u64, SiftError> {
     unsafe {
-        let rows_ptr = live2_rows_rs(seg, g.gid)?;
-        if rows_ptr.is_null() {
+        let Some(rows) = live2_rows_rs(seg, g.gid)? else {
             return Ok(0);
-        }
-        if opt_slice(pages, SIFT_PAGEMASK_WORDS) == &g.pages[..SIFT_PAGEMASK_WORDS] {
-            return Ok(u64::from(crate::chunk::sift_grp_and_count(g, rows_ptr) as u32));
+        };
+        if pages[..SIFT_PAGEMASK_WORDS] == g.pages[..SIFT_PAGEMASK_WORDS] {
+            return Ok(u64::from(crate::chunk::sift_grp_and_count(g, &rows) as u32));
         }
         sum_grp_page_masks(g, pages, |page, mask| live2_mask(seg, g.gid, page, mask))
     }
@@ -196,7 +194,7 @@ pub(crate) unsafe fn seg_page_mask_live_rs(
     seg: &mut CSiftSegment,
     dc: &CSiftDocChunk,
     page: usize,
-    mask: *mut u64,
+    mask: &mut OffsetMask,
 ) -> Result<c_int, SiftError> {
     unsafe {
         if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
@@ -208,15 +206,15 @@ pub(crate) unsafe fn seg_page_mask_live_rs(
         let nw = if !ix.rows[page].is_null() { (ix.rowlen[page] as usize).div_ceil(64) } else { 0 };
         let expand = (*sift_kern.load(Ordering::Acquire)).expand;
         let left = expand(
-            mask,
-            mask,
+            mask.as_mut_ptr(),
+            mask.as_ptr(),
             dm.om.add(usize::from(ix.maskidx[page]) * SIFT_OFFMASK_WORDS),
             bits,
             ((dc.rank_base % 8) as u32) + ix.before[page],
             nw as i32,
         );
         if nw < SIFT_OFFMASK_WORDS {
-            sift_pg_base::guard::opt_slice_mut(mask.add(nw), SIFT_OFFMASK_WORDS - nw).fill(0);
+            mask[nw..].fill(0);
         }
         Ok(left)
     }
@@ -245,31 +243,27 @@ unsafe fn live_sb_offsets(
         Ok(rows)
     }
 }
-pub(crate) unsafe fn seg_live_rows_rs(
-    seg: &mut CSiftSegment,
-    sb: u32,
-    legacy: *mut SiftGrp,
-) -> Result<*const SiftGrp, SiftError> {
+pub(crate) unsafe fn seg_live_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result<Option<SiftGrp>, SiftError> {
     unsafe {
         if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
             return live2_rows_rs(seg, sb);
         }
         let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
         if !seg_docs_rs(seg, sb, &mut dc)? {
-            return Ok(ptr::null());
+            return Ok(None);
         }
         let dm = &mut *loaded_rs(seg, &dc)?;
         let off = live_sb_offsets(seg, dm, &dc)?;
-        *legacy =
+        let mut legacy =
             SiftGrp { gid: sb, w: (dm.nwmax * 8) as u32, pages: GroupPages::default(), off: off.cast(), base: 0, n: 0 };
-        (&mut (*legacy).pages)[..SIFT_PAGEMASK_WORDS].copy_from_slice(&dm.pagemask);
-        Ok(legacy)
+        legacy.pages[..SIFT_PAGEMASK_WORDS].copy_from_slice(&dm.pagemask);
+        Ok(Some(legacy))
     }
 }
 pub(crate) unsafe fn seg_live_count_rs(
     seg: &mut CSiftSegment,
     g: &SiftGrp,
-    pages: *const u64,
+    pages: &GroupPages,
 ) -> Result<u64, SiftError> {
     unsafe {
         if seg.fmt >= SIFT_SEGFMT_LIVEROWS {
@@ -281,7 +275,7 @@ pub(crate) unsafe fn seg_live_count_rs(
         }
         let dm = &mut *loaded_rs(seg, &dc)?;
         let (mut sel, mut same) = (0u32, true);
-        for (wd, &pw) in opt_slice(pages, SIFT_PAGEMASK_WORDS).iter().enumerate() {
+        for (wd, &pw) in pages[..SIFT_PAGEMASK_WORDS].iter().enumerate() {
             sel += pc64(pw);
             if pw != g.pages[wd] {
                 same = false;
@@ -297,7 +291,7 @@ pub(crate) unsafe fn seg_live_count_rs(
                 n: 0,
             };
             rows.pages[..SIFT_PAGEMASK_WORDS].copy_from_slice(&dm.pagemask);
-            return Ok(u64::from(crate::chunk::sift_grp_and_count(g, &raw const rows) as u32));
+            return Ok(u64::from(crate::chunk::sift_grp_and_count(g, &rows) as u32));
         }
         sum_grp_page_masks(g, pages, |page, mask| seg_page_mask_live_rs(seg, &dc, page, mask))
     }
@@ -306,31 +300,25 @@ pub(crate) unsafe fn seg_page_live_rs(
     seg: &mut CSiftSegment,
     dc: &CSiftDocChunk,
     page: usize,
-    live: *mut u64,
+    live: &mut OffsetMask,
 ) -> Result<(), SiftError> {
     unsafe {
-        if seg_page_rs(seg, dc, page, live, ptr::null_mut())? && dc.dirty {
+        if seg_page_rs(seg, dc, page, live.as_mut_ptr(), ptr::null_mut())? && dc.dirty {
             seg_page_mask_live_rs(seg, dc, page, live)?;
         }
     }
     Ok(())
 }
-pub(crate) unsafe fn seg_live_totals_rs(
-    seg: &mut CSiftSegment,
-    ndocs: *mut u64,
-    sum_dl: *mut u64,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn seg_live_totals_rs(seg: &mut CSiftSegment) -> Result<(u64, u64), SiftError> {
     unsafe {
-        let (mut n, mut s) = ((*seg.hdr).ndocs, (*seg.hdr).sum_dl);
+        let (mut n, mut s) = (seg.header().ndocs, seg.header().sum_dl);
         if seg.fmt >= SIFT_SEGFMT_LIVEROWS && (seg.entry.flags & SIFT_SEG_DIRTY) != 0 {
             let h = (*live2_rs(seg)?).h;
             n -= u64::from(h.ndead);
             s -= h.dead_dl;
         }
-        *ndocs = n;
-        *sum_dl = s;
+        Ok((n, s))
     }
-    Ok(())
 }
 pub(super) unsafe fn live2_key(seg: &mut CSiftSegment, key: u64) -> Result<bool, SiftError> {
     let blk = sift_key_block(key);
@@ -340,20 +328,12 @@ pub(super) unsafe fn live2_key(seg: &mut CSiftSegment, key: u64) -> Result<bool,
         if !seg_sb_dirty_rs(seg, sb)? {
             return Ok(true);
         }
-        let g = live2_rows_rs(seg, sb)?;
-        if g.is_null() {
+        let Some(g) = live2_rows_rs(seg, sb)? else {
             return Ok(false);
-        }
-        let row = grp_row(&*g, (blk as usize) & (SIFT_SB_PAGES - 1)).cast::<u64>();
-        if row.is_null()
-            || off < 0
-            || (off as usize) >= SIFT_OFFMASK_WORDS * 64
-            || (off as usize) / 64 >= ((*g).w / 8) as usize
-        {
-            return Ok(false);
-        }
-        let uoff = off as usize;
-        Ok(((*row.add(uoff / 64) >> (uoff % 64)) & 1) != 0)
+        };
+        let row = grp_row(&g, (blk as usize) & (SIFT_SB_PAGES - 1));
+        let off = off as usize;
+        Ok(row.get(off / 64).is_some_and(|word| u64::from_ne_bytes(*word) >> (off % 64) & 1 != 0))
     }
 }
 pub(crate) unsafe fn seg_term_stats_rs(seg: &mut CSiftSegment, info: &mut SiftTermInfo) -> Result<(), SiftError> {
@@ -368,7 +348,7 @@ pub(crate) unsafe fn seg_term_stats_rs(seg: &mut CSiftSegment, info: &mut SiftTe
             let dead = seg_live2_dead(&l, &kh, info.slot as u32)?;
             info.ldf -= info.df.min(dead);
             if kh.tbl_ndead < kh.ndead && info.ldf > 0 {
-                let ndocs = (*seg.hdr).ndocs;
+                let ndocs = seg.header().ndocs;
                 let f = (ndocs - u64::from(kh.ndead)) as f64 / (ndocs - u64::from(kh.tbl_ndead)) as f64;
                 info.ldf = if f == 0.0 { 0 } else { 1u32.max((f64::from(info.ldf) * f + 0.5) as u32) };
             }
@@ -386,9 +366,11 @@ pub(crate) unsafe fn seg_term_stats_rs(seg: &mut CSiftSegment, info: &mut SiftTe
 pub(super) unsafe fn delete_ranks(seg: &mut CSiftSegment, sb: u32, dead: &[u64]) -> Result<(), SiftError> {
     unsafe {
         let l = seg_live_of(seg);
-        crate::dispatch::host_try(|| crate::bm25::sift_seg_mark_dirty(seg.index, (&raw mut seg.entry).cast()))?;
         crate::dispatch::host_try(|| {
-            crate::bm25::sift_live_clear(&*ptr::from_ref(&l).cast(), sb - (*seg.hdr).sb_lo, dead)
+            crate::bm25::sift_seg_mark_dirty(seg.index().as_ptr(), ptr::from_mut(&mut seg.entry).cast())
+        })?;
+        crate::dispatch::host_try(|| {
+            crate::bm25::sift_live_clear(&*ptr::from_ref(&l).cast(), sb - seg.header().sb_lo, dead)
         })?;
         let dm = &mut *docmap_rs(seg)?;
         dm.live_ok = false;
@@ -406,15 +388,17 @@ pub(super) unsafe fn delete_bits2(
 ) -> Result<(), SiftError> {
     unsafe {
         let l = seg_live_of(seg);
-        crate::dispatch::host_try(|| crate::bm25::sift_seg_mark_dirty(seg.index, (&raw mut seg.entry).cast()))?;
+        crate::dispatch::host_try(|| {
+            crate::bm25::sift_seg_mark_dirty(seg.index().as_ptr(), ptr::from_mut(&mut seg.entry).cast())
+        })?;
         let l2 = &mut *live2_rs(seg)?;
         crate::dispatch::host_try(|| {
             crate::bm25::sift_live2_clear(
                 &*ptr::from_ref(&l).cast(),
                 &*ptr::from_ref(&l2.h).cast(),
-                sb - (*seg.hdr).sb_lo,
+                sb - seg.header().sb_lo,
                 bits,
-                &*ptr::from_ref(dead).cast(),
+                dead,
             )
         })?;
         l2.rok = false;

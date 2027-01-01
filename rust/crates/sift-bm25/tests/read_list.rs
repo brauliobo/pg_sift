@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use sift_bm25::bitmap::blob::encode_blob;
+use sift_bm25::bitmap::blob::{EfBlock, encode_blob};
 use sift_bm25::bitmap::{BlobKind, EncodeOpts, sift_tid};
 use sift_bm25::read::{GroupRows, ListBlocks};
 use sift_bm25::segment::masks::{PageMasks, rows_of};
@@ -124,4 +124,30 @@ fn damaged_lists_never_panic() {
         let _ = walk(bits, count as u32, &bytes);
     }
     assert!(refused > 0);
+}
+
+#[test]
+fn block_windows_resume_at_the_next_high_bit() {
+    for (blocks, offsets) in [(2, 512), (100_000, 1), (1 << 32, 512)] {
+        let keys = random_keys(7, 1024, blocks, offsets);
+        let (bits, bytes) = stored(&keys);
+        let expected = keys.iter().map(|&(page, offset)| sift_tid(page, offset)).collect::<Vec<_>>();
+        for window in [1, 7, 32, 63, 128, 256] {
+            let (mut at, mut prev, mut decoded) = (0, 0, Vec::new());
+            while decoded.len() < expected.len() {
+                let remaining = (expected.len() - decoded.len()) as u32;
+                let block = EfBlock::read(&bytes, at, prev, remaining, 1 << (32 + bits)).unwrap();
+                let (mut k, mut pos) = (0, 0);
+                while k < block.count {
+                    let n = window.min(block.count - k);
+                    pos = block.decode_slice(&bytes, bits, k, pos, n, |tid| decoded.push(tid)).unwrap();
+                    k += n;
+                }
+                at = block.end;
+                prev = block.last_key();
+            }
+            assert_eq!(at, bytes.len());
+            assert_eq!(decoded, expected);
+        }
+    }
 }

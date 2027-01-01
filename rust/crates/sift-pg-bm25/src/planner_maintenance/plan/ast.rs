@@ -19,7 +19,7 @@ pub(crate) type PlanSet<'a> = PgSet<'a>;
 
 #[inline(always)]
 pub(crate) fn opt_node_ptr(n: Option<PlanNode<'_>>) -> *mut sift_abi::PgNode {
-    n.map_or(ptr::null_mut(), |p| p.as_ptr().cast())
+    sift_pg_base::pg::borrow::PgRefOpt::as_ptr(n).cast()
 }
 /* ---- Normalized PG NodeTag discriminants ---- */
 /* ---- CustomScan / CustomPath private slot indices ---- */

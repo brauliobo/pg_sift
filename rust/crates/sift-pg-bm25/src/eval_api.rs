@@ -1,21 +1,19 @@
 use crate::consts::SIFT_BIND_CAPPED;
-use crate::count::{sift_rs_r3_eval_count_grouped, sift_rs_r3_eval_count_ranges, sift_rs_r3_eval_pages};
-use crate::eval::{sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir, sift_rs_r3_state_query, sift_state_close};
+use crate::eval::{bind_plan, sift_state_close};
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CSharedBind, CSiftIndexState, CSiftMatchIter, CSiftPageMatch, CSiftPlan, CSiftQuery,
     CSiftTidBridge, EN_ALL, EN_AND, EN_LEAF, EN_NOT, EN_OR,
 };
 use crate::fielddl_api::{sift_seg_field_avgdl_ref, sift_seg_live_field_sums};
+use crate::host::unwrap_or_raise;
 use crate::host::{host_alloc_arr_checked, host_in_temp_mcxt, pg_check_stack};
-use crate::iter::{sift_rs_r3_iter_begin, sift_rs_r3_iter_next};
+use crate::iter::{iter_begin_rs, iter_next_rs};
 use crate::kernels::{sift_kern_bm25_init, sift_kern_ub_weight};
 use crate::liveness::seg_live_totals_rs;
 use crate::query_api::checked_call;
 use crate::seg_abi::{SIFT_MAX_FIELDS, seg_sr_release};
 use crate::segment::seg_nfields_rs;
-use crate::wbind::{
-    sift_rs_r3_dir_export, sift_rs_r3_index_dir_export, sift_rs_r3_plan_export, sift_rs_r3_state_open_shared,
-};
+use crate::wbind::{export_bind, sift_shared_dir};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftDirSnapshot;
@@ -45,91 +43,11 @@ use crate::dispatch::pos_text_slice;
 /* ---- Eval public C-ABI entrypoints ---- */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_iter_begin(plan: *mut CSiftPlan) -> *mut CSiftMatchIter {
-    let mut it = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_iter_begin(plan, false, &mut it, eb)) };
-    it
+    unsafe { unwrap_or_raise(iter_begin_rs(plan, false)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_iter_next(it: *mut CSiftMatchIter, out: *mut CSiftPageMatch) -> bool {
-    let mut ok = false;
-    unsafe { checked_call(|eb| sift_rs_r3_iter_next(&mut *it, out, &mut ok, eb)) };
-    ok
-}
-pub unsafe fn sift_eval_pages_ranges(
-    plan: *mut CSiftPlan,
-    vis: *mut c_void,
-    verify: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *mut crate::seg_abi::CItemPointerData,
-            bool,
-            *mut *mut sift_abi::handles::Varlena,
-        ) -> bool,
-    >,
-    arg: *mut c_void,
-    fn_cb: Option<unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool>,
-    fnarg: *mut c_void,
-    next: Option<unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool>,
-    next_arg: *mut c_void,
-) -> i64 {
-    let mut n = 0i64;
-    unsafe {
-        checked_call(|eb| sift_rs_r3_eval_pages(plan, vis, verify, arg, fn_cb, fnarg, next, next_arg, &mut n, eb))
-    };
-    n
-}
-pub unsafe fn sift_eval_count_ranges(
-    plan: *mut CSiftPlan,
-    vis: *mut c_void,
-    verify: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *mut crate::seg_abi::CItemPointerData,
-            bool,
-            *mut *mut sift_abi::handles::Varlena,
-        ) -> bool,
-    >,
-    arg: *mut c_void,
-    next: Option<unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool>,
-    next_arg: *mut c_void,
-) -> i64 {
-    let mut n = 0i64;
-    unsafe { checked_call(|eb| sift_rs_r3_eval_count_ranges(plan, vis, verify, arg, next, next_arg, &mut n, eb)) };
-    n
-}
-pub unsafe fn sift_eval_count_grouped(
-    plan: *mut CSiftPlan,
-    vis: *mut c_void,
-    gcols: *const c_int,
-    ngcols: c_int,
-    verify: unsafe extern "C" fn(
-        *mut c_void,
-        *mut crate::seg_abi::CItemPointerData,
-        bool,
-        *mut *mut sift_abi::handles::Varlena,
-        *mut i64,
-        *mut u8,
-    ) -> bool,
-    arg: *mut c_void,
-    gc: *mut c_void,
-) -> i64 {
-    let mut n = 0i64;
-    unsafe {
-        checked_call(|eb| {
-            sift_rs_r3_eval_count_grouped(
-                plan,
-                vis,
-                opt_slice(gcols, ngcols.max(0) as usize),
-                ngcols,
-                verify,
-                arg,
-                gc.cast(),
-                &mut n,
-                eb,
-            )
-        })
-    };
-    n
+    unsafe { unwrap_or_raise(iter_next_rs(&mut *it, &mut *out)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_state_open_dir(
@@ -137,9 +55,7 @@ pub unsafe extern "C" fn sift_state_open_dir(
     mcxt: *mut HostMemCtx,
     dir: *const SiftDirSnapshot,
 ) -> *mut CSiftIndexState {
-    let mut s = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_state_open_dir(index, mcxt.as_ref(), dir.cast(), &mut s, eb)) };
-    s
+    unsafe { unwrap_or_raise(crate::dispatch::eval::eval_state_open_dir_raw(&*index, mcxt.as_ref(), dir.cast())) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_state_open(index: *mut HostRel, mcxt: *mut HostMemCtx) -> *mut CSiftIndexState {
@@ -151,9 +67,7 @@ pub unsafe extern "C" fn sift_state_query(
     q: *const c_char,
     len: c_int,
 ) -> *mut CSiftQuery {
-    let mut r = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_state_query(st_in, q, len, &mut r, eb)) };
-    r
+    unsafe { crate::eval_abi::eval_state_query(&*st_in, q, len) }
 }
 pub unsafe fn sift_state_query_any(
     st_in: *mut CSiftIndexState,
@@ -169,11 +83,15 @@ pub unsafe extern "C" fn sift_plan_bind(
     nqueries: c_int,
     flags: c_int,
 ) -> *mut CSiftPlan {
-    let mut p = ptr::null_mut();
     unsafe {
-        checked_call(|eb| sift_rs_r3_plan_bind(st_in, queries, nqueries, flags, ptr::null(), ptr::null(), &mut p, eb))
-    };
-    p
+        unwrap_or_raise::<&mut CSiftPlan, _>(bind_plan(
+            &mut *st_in,
+            opt_slice(queries, nqueries.max(0) as usize),
+            flags,
+            None,
+            None,
+        ))
+    }
 }
 pub unsafe fn sift_plan_bind_bridge(
     st_in: *mut CSiftIndexState,
@@ -182,11 +100,15 @@ pub unsafe fn sift_plan_bind_bridge(
     flags: c_int,
     bridge: *const CSiftTidBridge,
 ) -> *mut CSiftPlan {
-    let mut p = ptr::null_mut();
     unsafe {
-        checked_call(|eb| sift_rs_r3_plan_bind(st_in, queries, nqueries, flags, ptr::null(), bridge, &mut p, eb))
-    };
-    p
+        unwrap_or_raise::<&mut CSiftPlan, _>(bind_plan(
+            &mut *st_in,
+            opt_slice(queries, nqueries.max(0) as usize),
+            flags,
+            None,
+            bridge.as_ref(),
+        ))
+    }
 }
 pub unsafe extern "C" fn sift_plan_bind_shared(
     st_in: *mut CSiftIndexState,
@@ -195,64 +117,66 @@ pub unsafe extern "C" fn sift_plan_bind_shared(
     flags: c_int,
     shared: *const c_void,
 ) -> *mut CSiftPlan {
-    let mut p = ptr::null_mut();
     unsafe {
-        checked_call(|eb| sift_rs_r3_plan_bind(st_in, queries, nqueries, flags, shared.cast(), ptr::null(), &mut p, eb))
-    };
-    p
+        unwrap_or_raise::<&mut CSiftPlan, _>(bind_plan(
+            &mut *st_in,
+            opt_slice(queries, nqueries.max(0) as usize),
+            flags,
+            shared.cast::<CSharedBind>().as_ref(),
+            None,
+        ))
+    }
 }
 pub unsafe extern "C" fn sift_plan_export(p: *const CSiftPlan, len: *mut usize) -> *mut c_void {
-    let mut r = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_plan_export(p, len, &mut r, eb)) };
-    r
+    unsafe { unwrap_or_raise(export_bind((*(*p).st).dir, Some(&*p), &mut *len)) }
 }
 pub unsafe fn sift_dir_export(dir: *const c_void, len: *mut usize) -> *mut c_void {
-    let mut r = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_dir_export(dir, len, &mut r, eb)) };
-    r
+    unsafe { unwrap_or_raise(export_bind(dir, None, &mut *len)) }
 }
 pub unsafe fn sift_index_dir_export(index: &HostRel, len: *mut usize) -> *mut c_void {
-    let mut r = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_index_dir_export(index, len, &mut r, eb)) };
-    r
+    unsafe {
+        let dir = unwrap_or_raise(crate::eval_abi::eval_dir_read(index));
+        let result = export_bind(dir, None, &mut *len);
+        crate::host::pg_pfree(dir);
+        unwrap_or_raise(result)
+    }
 }
 pub unsafe fn sift_state_open_shared(
     index: *mut HostRel,
     mcxt: Option<&HostMemCtx>,
     shared: *const c_void,
 ) -> *mut CSiftIndexState {
-    let mut s = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_state_open_shared(&*index, mcxt, shared, &mut s, eb)) };
-    s
+    unsafe {
+        let dir = if shared.is_null() { ptr::null() } else { sift_shared_dir(shared) };
+        unwrap_or_raise(crate::dispatch::eval::eval_state_open_dir_raw(&*index, mcxt, dir.cast()))
+    }
 }
 /* ---- Eval fields & probability estimation (`bm25/eval/fields.c`) ---- */
 pub(crate) unsafe fn bind_field_totals_rs(
     p: &mut CSiftPlan,
-    shared: *const CSharedBind,
+    shared: Option<&CSharedBind>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = &mut *p;
         if !p.scoring || p.fmask == 0 {
             return Ok(());
         }
-        if !shared.is_null() {
-            let h = &*shared;
+        if let Some(h) = shared {
             p.seg_fdocs = h.seg_fdocs;
             p.seg_fsum = h.seg_fsum;
             return Ok(());
         }
-        for &seg in opt_slice(p.seg, p.nsegs.max(0) as usize) {
-            let nf = seg_nfields_rs(&mut *seg)?;
+        for seg in p.segments.iter_mut() {
+            let nf = seg_nfields_rs(seg)?;
             if nf == 0 {
-                seg_sr_release(&mut (&mut *seg).sr);
+                seg_sr_release(&mut seg.sr);
                 continue;
             }
             let mut sums = [0u64; SIFT_MAX_FIELDS];
-            let (mut n, mut sum_dl) = (0u64, 0u64);
-            sift_seg_live_field_sums(seg, sums.as_mut_ptr());
-            let res2 = seg_live_totals_rs(&mut *seg, &mut n, &mut sum_dl);
-            seg_sr_release(&mut (&mut *seg).sr);
-            res2?;
+            sift_seg_live_field_sums(seg, &mut sums);
+            let res2 = seg_live_totals_rs(seg);
+            seg_sr_release(&mut seg.sr);
+            let (n, _) = res2?;
             p.seg_fdocs += n;
             for (f, &sum_f) in sums.iter().enumerate().take(nf as usize) {
                 p.seg_fsum[f] += sum_f;
@@ -272,17 +196,17 @@ pub unsafe fn bind_field_params(p: &mut CSiftPlan, k1: f32, b: f32) {
         }
     }
 }
-pub unsafe fn sift_leaf_ub_weight(p: &CSiftPlan, l: &CEvalLeaf, s: c_int, weight: f32) -> f32 {
+pub unsafe fn sift_leaf_ub_weight(p: &mut CSiftPlan, l: &CEvalLeaf, s: c_int, weight: f32) -> f32 {
     unsafe {
-        let seg = opt_slice(p.seg, p.nsegs.max(0) as usize)[s as usize];
+        let seg = p.segments.get_mut(s as usize);
         let mut avg = p.stats.avgdl;
-        let mut ref_v = f64::from((&*(&*seg).hdr).avgdl_ref);
+        let mut ref_v = f64::from(seg.header().avgdl_ref);
         if l.field != 0 {
-            let nf = crate::host::unwrap_or_raise(seg_nfields_rs(&mut *seg));
+            let nf = crate::host::unwrap_or_raise(seg_nfields_rs(seg));
             if nf >= c_int::from(l.field) {
                 let fi = usize::from(l.field) - 1;
                 avg = f64::from(p.bmf[fi].avgdl);
-                ref_v = f64::from(sift_seg_field_avgdl_ref(&mut *seg, fi as c_int));
+                ref_v = f64::from(sift_seg_field_avgdl_ref(seg, fi as c_int));
             }
         }
         sift_kern_ub_weight(weight, avg, if ref_v > 0.0 { ref_v } else { 1.0 }, p.nleaves)
@@ -290,7 +214,7 @@ pub unsafe fn sift_leaf_ub_weight(p: &CSiftPlan, l: &CEvalLeaf, s: c_int, weight
 }
 unsafe fn leaf_prob(p: &CSiftPlan, l: &CEvalLeaf, est: &mut CEstimate) -> f64 {
     unsafe {
-        let nsegs = p.nsegs.max(0) as usize;
+        let nsegs = p.segments.len();
         let nterms = opt_slice(l.nterms, nsegs);
         let terms_arr = opt_slice(l.terms, nsegs);
         let segments = nterms

@@ -1,12 +1,10 @@
-use core::ops::Range;
-
 use sift_host::SiftError;
 
-use super::group::{GroupRows, RowBuilder};
-use crate::bitmap::blob::{ef_decode, ef_decode_masks};
-use crate::bitmap::{SIFT_LIST_BLOCK, SiftTid, ef_highs, ef_l, ef_lows, tid_blk, tid_gid, tid_off, w_for};
+use super::group::{GroupRows, collect_rows, group_error};
+use crate::bitmap::blob::EfBlock;
+use crate::bitmap::ffi_wrap::GroupBuilder;
+use crate::bitmap::{SiftTid, tid_blk, tid_gid, tid_off, w_for};
 use crate::segment::masks::PageMasks;
-use crate::varint::get_varint_n;
 use crate::{SIFT_SB_PAGES, SIFT_SB_SHIFT};
 
 fn corrupt(detail: &str) -> SiftError {
@@ -25,14 +23,6 @@ pub struct ListBlocks {
     last_key: u64,
     decoded: Vec<SiftTid>,
     decoded_from: u32,
-}
-
-struct Block {
-    first_key: u64,
-    keys: u64,
-    count: u32,
-    lows: Range<usize>,
-    highs: Range<usize>,
 }
 
 impl ListBlocks {
@@ -57,33 +47,16 @@ impl ListBlocks {
         self.decoded_from + self.decoded.len() as u32
     }
 
-    fn header(&self, bytes: &[u8]) -> Result<Block, SiftError> {
-        let overruns = || corrupt(crate::damage::LIST_BLOCK_OVERRUNS_THE_BLOB);
-        let count = (self.count - self.next).min(SIFT_LIST_BLOCK as u32);
-        let rest = bytes.get(self.at..).ok_or_else(overruns)?;
-        let (gap, gap_len) = get_varint_n(rest).ok_or_else(overruns)?;
-        let (span, span_len) = get_varint_n(&rest[gap_len..]).ok_or_else(overruns)?;
-        let first_key = self.last_key.saturating_add(gap);
-        let limit = 1 << (32 + self.offset_bits);
-        if span >= limit || span + 1 < u64::from(count) || first_key.saturating_add(span) >= limit {
-            return Err(corrupt(crate::damage::LIST_BLOCK_HEADER_IS_OUT_OF_BOUNDS));
-        }
-        let (keys, start) = (span + 1, self.at + gap_len + span_len);
-        let low_bits = ef_l(keys, count);
-        let lows = start..start + ef_lows(count, low_bits);
-        let highs = lows.end..lows.end + ef_highs(keys, count, low_bits);
-        if highs.end > bytes.len() {
-            return Err(overruns());
-        }
-        Ok(Block { first_key, keys, count, lows, highs })
+    fn header(&self, bytes: &[u8]) -> Result<EfBlock, SiftError> {
+        EfBlock::read(bytes, self.at, self.last_key, self.count - self.next, 1 << (32 + self.offset_bits))
     }
 
     /// Decodes the next block that reaches superblock `sb`. False at the end.
     fn load(&mut self, bytes: &[u8], sb: u32) -> Result<bool, SiftError> {
         while self.next < self.count {
             let block = self.header(bytes)?;
-            self.at = block.highs.end;
-            self.last_key = block.first_key + block.keys - 1;
+            self.at = block.end;
+            self.last_key = block.last_key();
             self.decoded.clear();
             self.decoded_from = self.next;
             if self.last_key >> self.offset_bits >> SIFT_SB_SHIFT < u64::from(sb) {
@@ -91,9 +64,7 @@ impl ListBlocks {
                 self.decoded_from = self.next;
                 continue;
             }
-            let low_bits = ef_l(block.keys, block.count);
-            let (lows, highs) = (&bytes[block.lows], &bytes[block.highs]);
-            ef_decode(block.first_key, block.count, low_bits, self.offset_bits, lows, highs, &mut self.decoded)?;
+            block.decode_slice(bytes, self.offset_bits, 0, 0, block.count, |tid| self.decoded.push(tid))?;
             return Ok(true);
         }
         Ok(false)
@@ -122,7 +93,7 @@ impl ListBlocks {
             return Err(corrupt(crate::damage::LIST_BLOCK_POSTINGS_ARE_NOT_STRICTLY_INCREASING));
         }
         let sb = found;
-        let mut built = RowBuilder::new(width, rows);
+        let mut built = GroupBuilder::new(width, collect_rows(rows, width)).map_err(group_error)?;
         loop {
             let left = &self.decoded[(self.next - self.decoded_from) as usize..];
             let mut taken = 0_usize;
@@ -130,7 +101,7 @@ impl ListBlocks {
                 if tid_gid(tid) != sb {
                     break;
                 }
-                built.add(tid_blk(tid) & (SIFT_SB_PAGES as u32 - 1), tid_off(tid) - 1)?;
+                built.add(tid_blk(tid) & (SIFT_SB_PAGES as u32 - 1), tid_off(tid) - 1).map_err(group_error)?;
                 taken += 1;
             }
             self.next += taken as u32;
@@ -138,7 +109,7 @@ impl ListBlocks {
                 break;
             }
         }
-        let pages = built.pages;
+        let pages = built.finish();
         Ok(Some(GroupRows { sb, width, pages, rows: &rows[..], rank, count: self.next - rank }))
     }
 
@@ -176,24 +147,17 @@ impl ListBlocks {
             if group.is_some_and(|(found, _)| first > found) {
                 break;
             }
-            let last_key = block.first_key + block.keys - 1;
+            let last_key = block.last_key();
             let last = (last_key >> self.offset_bits >> SIFT_SB_SHIFT) as u32;
             if last >= sb && first != last {
                 self.load(bytes, sb)?;
                 continue;
             }
-            self.at = block.highs.end;
+            self.at = block.end;
             self.last_key = last_key;
             if first >= sb {
                 group.get_or_insert((first, self.next));
-                ef_decode_masks(
-                    block.first_key,
-                    block.count,
-                    ef_l(block.keys, block.count),
-                    self.offset_bits,
-                    (&bytes[block.lows], &bytes[block.highs]),
-                    &mut built,
-                )?;
+                block.decode_masks(bytes, self.offset_bits, &mut built)?;
             }
             self.next += block.count;
             self.decoded.clear();

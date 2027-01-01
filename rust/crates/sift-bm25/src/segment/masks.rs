@@ -243,3 +243,14 @@ impl Drop for PageMasksBuilder<'_> {
         }
     }
 }
+
+/// Adds a page's row mask at its first slot in a packed bitmap.
+pub fn insert_rows(bits: &mut [u8], slot: usize, rows: u64) {
+    let mut chunk = u128::from(rows) << (slot % 8);
+    let mut at = slot / 8;
+    while chunk != 0 {
+        bits[at] |= chunk as u8;
+        chunk >>= 8;
+        at += 1;
+    }
+}

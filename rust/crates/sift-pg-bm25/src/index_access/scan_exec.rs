@@ -6,12 +6,11 @@ use crate::entry::cache_api::{
 use crate::eval::{sift_plan_set_attrs, sift_plan_set_filter, sift_plan_stats, sift_state_close};
 use crate::eval_abi::{CSiftFilter, CSiftGroupCounts, CSiftIndexState, CSiftMatchIter, CSiftPageMatch, CSiftPlan};
 use crate::eval_api::{
-    sift_dir_export, sift_eval_count_grouped, sift_eval_count_ranges, sift_iter_begin, sift_iter_next, sift_plan_docs,
-    sift_plan_export, sift_state_open, sift_state_open_dir,
+    sift_dir_export, sift_iter_begin, sift_iter_next, sift_plan_docs, sift_plan_export, sift_state_open,
+    sift_state_open_dir,
 };
 use crate::host::{alloc_typed, pg_mcxt_reset, pg_pfree, unwrap_or_raise};
 use crate::index_access::host::build::Bm25aScanStats;
-use crate::index_access::ranges_exec::check_st;
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, in_context, requests};
 use crate::iter::{sift_iter_end, sift_iter_ranges};
@@ -31,7 +30,7 @@ use crate::views::FilterView;
 use crate::wbind::scoring::sift_shared_dir;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::SiftFilter;
 use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -112,12 +111,12 @@ unsafe extern "C" {
 }
 #[inline]
 fn csc_op20(sub: i64, fill: impl FnOnce(&mut requests::ScanAction)) -> requests::ScanAction {
-    let mut a = requests::ScanAction { action: sub, ..Default::default() };
-    fill(&mut a);
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { a.call(&mut eb) };
-    check_st(st, &eb);
-    a
+    unsafe {
+        requests::ScanAction::run_checked(|a| {
+            a.action = sub;
+            fill(a);
+        })
+    }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_start_op_rs(
@@ -202,10 +201,10 @@ pub(crate) unsafe fn cscan_start_op_rs(
                         }
                         (*h).rank = sift_rank_begin((*h).plan, k, (*h).vcb, (*h).varg);
                         if ties {
-                            sift_rank_ties(&*(*h).rank);
+                            sift_rank_ties(&mut *(*h).rank);
                         }
                         if !(*h).group_floor.is_null() {
-                            sift_rank_group_floor(&*(*h).rank, (*h).group_floor);
+                            sift_rank_group_floor(&mut *(*h).rank, (*h).group_floor);
                         }
                         if !(*(*h).par_ptr).sh.is_null() {
                             sift_rank_parallel((*h).rank, (*h).par_ptr.cast());
@@ -445,7 +444,7 @@ pub(crate) unsafe fn cscan_rank_next_rs(
 pub(crate) unsafe fn cscan_rank_reopen_rs(pg_handles: &ScanHandles) {
     unsafe {
         let h = pg_handles.as_ptr();
-        sift_rank_reopen(&*(*h).rank);
+        sift_rank_reopen(&mut *(*h).rank);
     }
 }
 pub(crate) unsafe fn cscan_count_rs(
@@ -456,39 +455,36 @@ pub(crate) unsafe fn cscan_count_rs(
     scalar_out: &mut i64,
 ) -> Result<(), SiftError> {
     unsafe {
-        guarded_call(|| {
+        *scalar_out = guarded_call(|| {
             let h = pg_handles.as_ptr();
-            *scalar_out = 0;
-            if !empty {
-                if grouped {
-                    McxtRef::from_raw((*h).cxt).switch(|| {
-                        *scalar_out = sift_eval_count_grouped(
-                            (*h).plan,
-                            (*h).vis_ptr,
-                            (*h).gcol.as_ptr(),
-                            (*h).ngcols,
-                            bm25a_csc_group_verify,
-                            pg_handles.as_ptr().cast(),
-                            ptr::from_mut(gcounts_out).cast(),
-                        );
-                    });
-                } else {
-                    let next_fn = if !(*(*h).par_ptr).sh.is_null() {
-                        Some(sift_par_next_range as unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool)
-                    } else {
-                        None
-                    };
-                    *scalar_out = sift_eval_count_ranges(
+            if empty {
+                return Ok(0);
+            }
+            if grouped {
+                return McxtRef::from_raw((*h).cxt).switch(|| {
+                    crate::count::count_grouped(
                         (*h).plan,
                         (*h).vis_ptr,
-                        (*h).vcb,
-                        (*h).varg,
-                        next_fn,
-                        (*h).par_ptr.cast(),
-                    );
-                }
+                        &(&(*h).gcol)[..(*h).ngcols as usize],
+                        &mut |tid, needs_doc, keys, nulls| {
+                            let mut doc = ptr::null_mut();
+                            let found = crate::dispatch::host_try(|| {
+                                bm25a_csc_group_verify(h.cast(), tid, needs_doc, &mut doc, keys.as_mut_ptr(), nulls)
+                            })?;
+                            Ok(found && (!needs_doc || crate::phrase_api::doc_pass(&*(*h).plan, doc, ptr::null_mut())))
+                        },
+                        gcounts_out,
+                    )
+                });
             }
-        })
+            let next = if (*(*h).par_ptr).sh.is_null() {
+                None
+            } else {
+                Some(sift_par_next_range as unsafe extern "C" fn(*mut c_void, *mut u32, *mut u32) -> bool)
+            };
+            crate::count::count_ranges((*h).plan, (*h).vis_ptr, (*h).vcb, (*h).varg, next, (*h).par_ptr.cast())
+        })??;
+        Ok(())
     }
 }
 pub(crate) unsafe fn cscan_epq_eval_doc_rs(

@@ -1,4 +1,4 @@
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
 use core::ffi::c_int;
 use sift_bm25::posting::pos_driver::{PosCache, PosIoHost, PosMeta, PosReaderState, filter_phrase_group};
 use sift_host::SiftError;
@@ -72,27 +72,19 @@ pub fn sift_rs_pr_rest(r: &RsPosReader) -> u64 {
 
 /* ---- Phrase Group Filter ---- */
 
-pub unsafe fn sift_rs_phrase_filter_group(
-    g: *const SiftGrp,
-    dst_buf: *mut u8,
-    mut pred: impl FnMut(c_int, c_int) -> Result<bool, SiftError>,
-    out_grp: *mut SiftGrp,
+pub(super) unsafe fn sift_rs_phrase_filter_group(
+    g: &SiftGrp,
+    dst: &mut [core::mem::MaybeUninit<u8>],
+    pred: impl FnMut(c_int, c_int) -> Result<bool, SiftError>,
+    out: &mut SiftGrp,
 ) -> Result<bool, SiftError> {
-    // SAFETY: `g` and `dst_buf` cover `np * gr.w` bytes and `out_grp` is valid.
-    unsafe {
-        let gr = &*g;
-        let np: usize = gr.pages.iter().map(|w| w.count_ones() as usize).sum();
-        let bytes = np * (gr.w as usize);
-        let (src, dst) = (opt_slice(gr.off, bytes), opt_slice_mut(dst_buf, bytes));
-        let res = filter_phrase_group(gr.pages, gr.w as usize, src, dst, |page, off| pred(page, off))?;
-        match res {
-            Some(pages) => {
-                *out_grp = SiftGrp { gid: gr.gid, w: gr.w, base: 0, n: 0, pages, off: dst_buf };
-                Ok(true)
-            }
-            None => Ok(false),
-        }
-    }
+    let bytes = sift_bm25::bitmap::pages_count(&g.pages) as usize * g.w as usize;
+    let src = unsafe { opt_slice(g.off, bytes) };
+    let Some(pages) = filter_phrase_group(g.pages, g.w as usize, src, dst, pred)? else {
+        return Ok(false);
+    };
+    *out = SiftGrp { gid: g.gid, w: g.w, base: 0, n: 0, pages, off: dst.as_ptr().cast() };
+    Ok(true)
 }
 
 pub unsafe fn sift_rs_phrase_match_eval(

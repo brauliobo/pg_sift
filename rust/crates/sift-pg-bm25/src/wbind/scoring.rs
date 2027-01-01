@@ -1,9 +1,8 @@
 use crate::dispatch::eval::RsWbufMtab;
 use crate::eval_abi::{
-    CEvalLeaf, CLeafTerm, CSharedBind, CSharedHit, CSiftIndexState, CSiftPlan, CTopTerms, CWbufTermEnt, eval_dir_bytes,
-    eval_dir_read, eval_index_k1_b,
+    CEvalLeaf, CLeafTerm, CSharedBind, CSharedHit, CSiftPlan, CTopTerms, CWbufTermEnt, eval_dir_bytes, eval_index_k1_b,
 };
-use crate::host::{alloc_typed, pg_pfree};
+use crate::host::alloc_typed;
 use crate::kernels::{sift_kern_bm25_init, sift_kern_idf, sift_kern_term_weight};
 use crate::tail::{tail_top_install_rs, tail_wbuf_terms_rs, tail_weigh_top_rs, tail_wide_blended_df_rs};
 use crate::views::{Bm25PlanView, EvalLeafView, WbufTfsView, leaf_term_bytes};
@@ -12,7 +11,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::handles::SiftDirSnapshot;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+
 use sift_bm25::rank::leaf_blended_df;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -28,7 +27,7 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
                 tail_wide_blended_df_rs(p, l, None, None)?
             } else {
                 let mut warm_df = 0.0f64;
-                if crate::wmemo_prefix_api::sift_wide_memo_warm(p, l, &raw mut warm_df) {
+                if crate::wmemo_prefix_api::sift_wide_memo_warm(p, l, &mut warm_df) {
                     warm_df
                 } else {
                     let mut nterms = 0u64;
@@ -38,7 +37,7 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
                 }
             }
         } else {
-            let nsegs = p.nsegs.max(0) as usize;
+            let nsegs = p.segments.len();
             let lv = EvalLeafView::from_ref(l, nsegs);
             let seg_n = lv.total_seg_terms();
             let wb_n = l.mtab.as_ref().map_or(0, RsWbufMtab::len);
@@ -77,7 +76,7 @@ fn weigh_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
                     tail_top_install_rs(p, l, &mut tt, w)?;
                 }
             } else {
-                for s in 0..(p.nsegs as usize) {
+                for s in 0..p.segments.len() {
                     if *l.nterms.add(s) > 0 {
                         (*(*l.terms.add(s))).w = w;
                     }
@@ -155,46 +154,47 @@ pub unsafe fn leaf_weighed(leaf: &CEvalLeaf, term: &[c_char]) -> *const CLeafTer
         uniq.get(idx).copied().unwrap_or(ptr::null_mut())
     }
 }
-/* ---- Fallible C-ABI entrypoints ---- */
-pub unsafe fn sift_rs_r3_plan_export(
-    p: *const CSiftPlan,
-    len_out: *mut usize,
-    out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller guarantees `p`, `len_out`, and plan arrays are valid.
+pub(crate) unsafe fn export_bind(
+    dir: *const c_void,
+    plan: Option<&CSiftPlan>,
+    len: &mut usize,
+) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let plan = &*p;
-        let pv = Bm25PlanView::from_ref(plan);
-        let dir = (*plan.st).dir;
         let dir_len = eval_dir_bytes(dir);
-        let h = CSharedBind {
-            dir_len,
-            seg_ndocs: plan.seg_ndocs,
-            seg_sum_dl: plan.seg_sum_dl,
-            wbuf_ndocs: plan.wbuf_ndocs,
-            wbuf_sum_dl: plan.wbuf_sum_dl,
-            seg_fdocs: plan.seg_fdocs,
-            seg_fsum: plan.seg_fsum,
-            wbuf_fdocs: plan.wbuf_fdocs,
-            wbuf_fsum: plan.wbuf_fsum,
-            nmhit: plan.nmhit,
-            nleaves: plan.nleaves,
+        let pv = plan.map(|p| Bm25PlanView::from_ref(p));
+        let h = if let Some(plan) = plan {
+            CSharedBind {
+                dir_len,
+                seg_ndocs: plan.seg_ndocs,
+                seg_sum_dl: plan.seg_sum_dl,
+                wbuf_ndocs: plan.wbuf_ndocs,
+                wbuf_sum_dl: plan.wbuf_sum_dl,
+                seg_fdocs: plan.seg_fdocs,
+                seg_fsum: plan.seg_fsum,
+                wbuf_fdocs: plan.wbuf_fdocs,
+                wbuf_fsum: plan.wbuf_fsum,
+                nmhit: plan.nmhit,
+                nleaves: plan.nleaves,
+            }
+        } else {
+            CSharedBind { dir_len, ..sift_pg_base::zero::FromZeros::new_zeroed() }
         };
-        let mut total = size_of::<CSharedBind>() + dir_len + pv.mhit.len() * size_of::<CSharedHit>();
-        for leaf in pv.leaves {
-            let n = leaf.mtab.as_ref().map_or(0, RsWbufMtab::len);
-            total += size_of::<i32>() + n * size_of::<CWbufTermEnt>();
+        let mut total = size_of::<CSharedBind>() + dir_len;
+        if let Some(pv) = &pv {
+            total += pv.mhit.len() * size_of::<CSharedHit>();
+            for leaf in pv.leaves {
+                let n = leaf.mtab.as_ref().map_or(0, RsWbufMtab::len);
+                total += size_of::<i32>() + n * size_of::<CWbufTermEnt>();
+            }
         }
-        let raw = match crate::host::pg_alloc_res::<u8>(None, total, false, true) {
-            Ok(p) => p,
-            Err(e) => return sift_pg_base::guard::write_error(err, &e),
-        };
+        let raw = crate::host::pg_alloc_res::<u8>(None, total, false, pv.is_some())?;
+        *len = total;
         let mut at = raw;
         sift_pg_base::guard::copy_opt((&raw const h).cast(), at, size_of::<CSharedBind>());
         at = at.add(size_of::<CSharedBind>());
         sift_pg_base::guard::copy_opt(dir.cast::<u8>(), at, dir_len);
         at = at.add(dir_len);
+        let Some(pv) = pv else { return Ok(raw.cast()) };
         for mh in pv.mhit {
             let sh = CSharedHit { key: mh.key, score: mh.score, needs_heap: mh.needs_heap };
             sift_pg_base::guard::copy_opt((&raw const sh).cast(), at, size_of::<CSharedHit>());
@@ -210,62 +210,6 @@ pub unsafe fn sift_rs_r3_plan_export(
                 at = at.add(size_of::<CWbufTermEnt>());
             }
         }
-        *len_out = total;
-        *out = raw.cast();
-    }
-    SiftStatus::Ok
-}
-pub unsafe fn sift_rs_r3_dir_export(
-    dir: *const c_void,
-    len_out: *mut usize,
-    out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let dir_len = eval_dir_bytes(dir);
-        let mut h: CSharedBind = sift_pg_base::zero::FromZeros::new_zeroed();
-        h.dir_len = dir_len;
-        let total = size_of::<CSharedBind>() + dir_len;
-        let dst = match crate::host::pg_alloc_res::<u8>(None, total, false, false) {
-            Ok(p) => p,
-            Err(e) => return sift_pg_base::guard::write_error(err, &e),
-        };
-        sift_pg_base::guard::copy_opt((&raw const h).cast(), dst, size_of::<CSharedBind>());
-        sift_pg_base::guard::copy_opt(dir.cast::<u8>(), dst.add(size_of::<CSharedBind>()), dir_len);
-        *len_out = total;
-        *out = dst.cast();
-    }
-    SiftStatus::Ok
-}
-pub unsafe fn sift_rs_r3_index_dir_export(
-    index: &HostRel,
-    len_out: *mut usize,
-    out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let dir = match eval_dir_read(index) {
-            Ok(d) => d,
-            Err(e) => return sift_pg_base::guard::write_error(err, &e),
-        };
-        let st = sift_rs_r3_dir_export(dir, len_out, out, err);
-        pg_pfree(dir);
-        st
-    }
-}
-pub unsafe fn sift_rs_r3_state_open_shared(
-    index: &HostRel,
-    mcxt: Option<&sift_abi::HostMemCtx>,
-    shared: *const c_void,
-    out: &mut *mut CSiftIndexState,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let dir = if shared.is_null() { ptr::null() } else { sift_shared_dir(shared) };
-        crate::host::res_out_to_status(
-            crate::dispatch::eval::eval_state_open_dir_raw(index, mcxt, dir.cast()),
-            out,
-            err,
-        )
+        Ok(raw.cast())
     }
 }

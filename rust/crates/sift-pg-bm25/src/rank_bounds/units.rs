@@ -1,16 +1,10 @@
-use crate::eval_abi::{
-    CEvalNode, CSiftFilter, CSiftPlan, CSiftTidBridge, EN_AND, EN_LEAF, EN_NOT, EN_OR, eval_leaf_ub_weight,
-};
+use crate::eval_abi::{CEvalNode, CSiftFilter, CSiftPlan, CSiftTidBridge, EN_AND, EN_LEAF, EN_NOT, EN_OR};
 use crate::host::check_interrupts_err;
 use crate::kernels::sift_kern;
 use crate::rank_abi::block_pages;
-use crate::rank_abi::{
-    CSiftGroupBounds, CUnit, CandIter, RankSeg, Ranker, RkTerm, rank_group_bound, rank_post_bounds,
-    rank_post_window_seek, term_blk_bounds,
-};
-use crate::seg_abi::{SIFT_BLKS_PER_SB, SIFT_PAGEMASK_WORDS, SIFT_TERM_INLINE, seg_sr_release};
+use crate::rank_abi::{CSiftGroupBounds, CUnit, CandIter, RankSeg, Ranker, RkTerm, rank_group_bound, term_blk_bounds};
+use crate::seg_abi::{SIFT_BLKS_PER_SB, SIFT_PAGEMASK_WORDS, seg_sr_release};
 use core::cmp::Ordering;
-use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::Ordering as AtomOrd;
 use sift_host::SiftError;
@@ -148,19 +142,9 @@ pub(crate) fn cand_iter_next_rs(it: &mut CandIter) -> u32 {
         u32::MAX
     }
 }
-pub(crate) unsafe fn term_bound_find_rs(t: &RkTerm, gid: u32) -> *const CSiftGroupBounds {
-    unsafe {
-        let lo = if !t.gb.is_null() {
-            opt_slice(t.gb, t.ngb.max(0) as usize).partition_point(|g| g.gid < gid) as c_int
-        } else {
-            rank_post_window_seek(t.pc, 0, gid) as i32
-        };
-        if lo >= t.ngb {
-            return ptr::null();
-        }
-        let b = rank_group_bound(t, lo);
-        if !b.is_null() && (&*b).gid == gid { b } else { ptr::null() }
-    }
+pub(crate) unsafe fn term_bound_find_rs(t: &RkTerm, gid: u32) -> Option<CSiftGroupBounds> {
+    let i = unsafe { crate::rank_stream::gb_lower(t, 0, gid) };
+    (i < t.ngb).then(|| unsafe { rank_group_bound(t, i) }).filter(|g| g.gid == gid)
 }
 #[inline]
 pub(crate) fn ub_accum_max(ub: &mut [f32; SIFT_BLKS_PER_SB], bb: &[u8; SIFT_BLKS_PER_SB], ubw: f32) {
@@ -176,7 +160,7 @@ pub(crate) fn ub_accum_max(ub: &mut [f32; SIFT_BLKS_PER_SB], bb: &[u8; SIFT_BLKS
     }
 }
 pub(crate) unsafe fn leaf_bound_at_rs(
-    p: &CSiftPlan,
+    p: &mut CSiftPlan,
     rs: &RankSeg,
     leaf: usize,
     gid: u32,
@@ -187,16 +171,13 @@ pub(crate) unsafe fn leaf_bound_at_rs(
         let first = rs.first[leaf];
         let lf = &opt_slice(p.leaves, p.nleaves.max(0) as usize)[leaf];
         let nt = opt_slice(lf.nterms, rs.s + 1)[rs.s] as usize;
-        let seg = opt_slice(p.seg, p.nsegs.max(0) as usize)[rs.s];
+        let seg = p.segments.get_mut(rs.s);
         let mut any = false;
         for j in 0..nt {
             let t = &rs.term[first + j];
-            let gb = term_bound_find_rs(t, gid);
-            if gb.is_null() {
-                continue;
-            }
+            let Some(gb) = term_bound_find_rs(t, gid) else { continue };
             any = true;
-            let bb = term_blk_bounds(seg, rs.has_live_bounds, t.post_off, gid, &(&*gb).blk_bound);
+            let bb = term_blk_bounds(seg, rs.has_live_bounds, t.post_off, gid, &gb.blk_bound);
             ub_accum_max(ub, &bb, t.ubw);
         }
         any
@@ -283,7 +264,7 @@ pub(crate) fn unit_make_rs(
     }
 }
 unsafe fn leaf_bounds_list(
-    p: &CSiftPlan,
+    p: &mut CSiftPlan,
     rs: &RankSeg,
     leaf: usize,
 ) -> Result<Vec<(u32, [f32; SIFT_BLKS_PER_SB])>, SiftError> {
@@ -293,17 +274,16 @@ unsafe fn leaf_bounds_list(
         if nt == 0 {
             return Ok(Vec::new());
         }
-        let seg = opt_slice(p.seg, p.nsegs.max(0) as usize)[rs.s];
-        let pcs = opt_slice(opt_slice(rs.cs.leafpc, leaf + 1)[leaf], nt);
-        let terms = opt_slice(opt_slice(l.terms, rs.s + 1)[rs.s], nt);
+        let seg = p.segments.get_mut(rs.s);
+        let terms = &rs.term[rs.first[leaf]..][..nt];
+        let groups = |i: usize| {
+            terms[i].gb.as_deref().ok_or_else(|| SiftError::invariant("batch ranking requires resident bounds"))
+        };
         let ub_accum = (&*sift_kern.load(AtomOrd::Acquire)).ub_accum;
         if nt == 1 {
-            let mut n = 0;
-            let g = rank_post_bounds(pcs[0], &raw mut n);
-            let wt = eval_leaf_ub_weight(p, &*l, rs.s as i32, terms[0].w);
-            let post_off =
-                if (terms[0].info.flags & SIFT_TERM_INLINE) != 0 { u64::MAX } else { terms[0].info.post_off };
-            let g_sl = opt_slice(g, n.max(0) as usize);
+            let g_sl = groups(0)?;
+            let wt = terms[0].ubw;
+            let post_off = terms[0].post_off;
             let mut out = Vec::with_capacity(g_sl.len());
             for (j, gb) in g_sl.iter().enumerate() {
                 if (j & 1023) == 0 {
@@ -318,13 +298,9 @@ unsafe fn leaf_bounds_list(
         }
         let mut gbs: Vec<&[CSiftGroupBounds]> = Vec::with_capacity(nt);
         let mut pos = vec![0usize; nt];
-        let mut ws = vec![0.0f32; nt];
         let mut heap: BinaryHeap<MinGid> = BinaryHeap::with_capacity(nt);
         for i in 0..nt {
-            let mut n = 0;
-            let g = rank_post_bounds(pcs[i], &raw mut n);
-            let sl = opt_slice(g, n.max(0) as usize);
-            ws[i] = eval_leaf_ub_weight(p, &*l, rs.s as i32, terms[i].w);
+            let sl = groups(i)?;
             if !sl.is_empty() {
                 heap.push(MinGid { gid: sl[0].gid, idx: i });
             }
@@ -347,16 +323,9 @@ unsafe fn leaf_bounds_list(
                 let i = cur.idx;
                 hit.push(i);
                 let t = &terms[i];
-                let post_off = if (t.info.flags & SIFT_TERM_INLINE) != 0 { u64::MAX } else { t.info.post_off };
                 let gb = &gbs[i][pos[i]];
-                let bb = term_blk_bounds(seg, rs.has_live_bounds, post_off, gid, &gb.blk_bound);
-                let mut v = [0.0f32; SIFT_BLKS_PER_SB];
-                ub_accum(v.as_mut_ptr(), bb.as_ptr(), ws[i], SIFT_BLKS_PER_SB as i32);
-                for k in 0..SIFT_BLKS_PER_SB {
-                    if v[k] > ub[k] {
-                        ub[k] = v[k];
-                    }
-                }
+                let bb = term_blk_bounds(seg, rs.has_live_bounds, t.post_off, gid, &gb.blk_bound);
+                ub_accum_max(&mut ub, &bb, t.ubw);
             }
             out.push((gid, ub));
             for &i in &hit {
@@ -372,18 +341,18 @@ unsafe fn leaf_bounds_list(
 /// The units of all segments, the best first.
 pub(crate) unsafe fn rank_make_units(r: &mut Ranker) -> Result<Vec<CUnit>, SiftError> {
     unsafe {
-        let p = &*r.plan;
+        let p = &mut *r.plan;
         let nl = p.nleaves as usize;
-        let nsegs = p.nsegs.max(0) as usize;
-        let segs = opt_slice(p.seg, nsegs);
+        let nsegs = p.segments.len();
+
         let mut collected: Vec<CUnit> = Vec::new();
         let mut ubp: Vec<Option<[f32; SIFT_BLKS_PER_SB]>> = vec![None; nl];
         for s in 0..nsegs {
-            if r.seg[s].root.is_null() {
+            if r.seg[s].root.get().is_none() {
                 continue;
             }
             if r.seg[s].inverted {
-                let h = &*(&*segs[s]).hdr;
+                let h = p.segments.get(s).header();
                 let mut ci = cand_iter_init_rs(p.filter, p.bridge, h.sb_lo, h.sb_hi);
                 let mut steps = 0u32;
                 loop {
@@ -454,7 +423,7 @@ pub(crate) unsafe fn rank_make_units(r: &mut Ranker) -> Result<Vec<CUnit>, SiftE
                     }
                 }
             }
-            seg_sr_release(&mut (*(*p.seg.add(s))).sr);
+            seg_sr_release(&mut p.segments.get_mut(s).sr);
         }
         sift_host::sort::sort_by(&mut collected[..], &mut |a, b| unit_cmp_rs(a, b));
         Ok(collected)

@@ -42,9 +42,8 @@ SiftSegCacheStats sift_segcache_stats;
 SiftDocDirStats sift_docdir_stats;
 int sift_test_range_pieces = 0, sift_test_build_worker_postings = 0;
 #endif
-static SiftCacheKind pg_misc_cache_kinds[4];
 #define sift_rs_bm25a_build_worker ((SiftStatus (*)(dsm_segment *, shm_toc *, SiftErrBuf *)) sift_vtbl_bm25_host_pg[9])
-extern void bm25a_ts_register_hooks(SyscacheCallbackFunction cb, uint64 (*o) (void *), bool (*ev) (void *), Size (*b) (void *));
+extern void bm25a_ts_register_hooks(SyscacheCallbackFunction cb);
 extern SiftStatus bm25a_build_table_scan_try(Relation h, Relation idx, IndexInfo *info, SiftBuildShared *sh, bool prog, void (*cb) (void *, uint32, uint16, Datum *, bool *, bool), void *ctx, double *rt, SiftErrBuf *e);
 PGDLLEXPORT void sift_build_worker(dsm_segment *seg, shm_toc *toc);
 void sift_build_worker(dsm_segment *seg, shm_toc *toc) { SIFT_RS_CALL(NULL, sift_rs_bm25a_build_worker(seg, toc, &_sift_eb)); }
@@ -61,11 +60,9 @@ Datum sift_attr_to_datum(Oid t, int64 v) { return t == BOOLOID ? BoolGetDatum(v 
 Oid bm25a_rel_must_exist(Oid r) { return sift_rel_must_exist(r); }
 bool bm25a_relid_is_sift_table(Oid r) { return sift_relid_is_sift_table(r); }
 
-void bm25a_ts_register_hooks(SyscacheCallbackFunction cb, uint64 (*o) (void *), bool (*ev) (void *), Size (*b) (void *)) {
+void bm25a_ts_register_hooks(SyscacheCallbackFunction cb) {
 	static const int caches[] = {TSCONFIGOID, TSCONFIGMAP, TSDICTOID, TSPARSEROID, NAMESPACEOID};
 	(void) sift_cache_create_context("sift cache stem memos");
-	pg_misc_cache_kinds[3] = (SiftCacheKind) {"bm25_analyze_ts", o, ev, NULL, NULL, b, NULL};
-	sift_cache_register(&pg_misc_cache_kinds[3]);
 	for (size_t i = 0; i < lengthof(caches); i++)
 		sift_syscache_register(caches[i], cb, (Datum) 0);
 }
@@ -247,10 +244,7 @@ BM25_REQUEST_BEGIN(bm25_pg_lexize, Bm25PgLexize)
 BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_cache_action, Bm25PgCacheAction)
 		int sub = (int) a->action;
-		if (sub == 0 && a->kind >= 0 && a->kind < 4) {
-			pg_misc_cache_kinds[a->kind] = (SiftCacheKind) {a->context, a->name, a->callback, a->release, NULL, a->reset, NULL};
-			sift_cache_register(&pg_misc_cache_kinds[a->kind]);
-		} else if (sub == 1) {
+		if (sub == 1) {
 			Snapshot snap = a->context;
 			a->success = snap->snapshot_type == SNAPSHOT_MVCC && !snap->suboverflowed &&
 					  !snap->takenDuringRecovery && !IsolationIsSerializable() &&
@@ -270,7 +264,7 @@ BM25_REQUEST_BEGIN(bm25_pg_cache_action, Bm25PgCacheAction)
 			int nkey = IndexRelationGetNumberOfKeyAttributes(idx);
 			for (int k = 0; k < Min(nkey, (int) a->kind); k++)
 				((const char **) a->name)[k] = NameStr(TupleDescAttr(RelationGetDescr(idx), k)->attname);
-			*a = (Bm25PgCacheAction){.context = idx, .name = a->name, .callback = (void *) opts, .release = (void *) sift_options_fields(opts), .reset = (void *) RelationGetRelationName(idx), .action = 0, .kind = 0, .count = nkey};
+			*a = (Bm25PgCacheAction){.context = idx, .name = a->name, .options = opts, .fields = sift_options_fields(opts), .index_name = RelationGetRelationName(idx), .action = 0, .kind = 0, .count = nkey};
 		}
 BM25_REQUEST_END
 
@@ -278,10 +272,10 @@ BM25_REQUEST_BEGIN(bm25_pg_form_keys, Bm25PgFormKeys)
 		IndexInfo *ii = a->info;
 		if (ii->ii_Expressions == NIL)
 			for (int i = 0; i < ii->ii_NumIndexKeyAttrs; i++)
-				((Datum *) a->values)[i] = sift_tbl_slot_getattr(a->slot, a->heap, ii->ii_IndexAttrNumbers[i], &((bool *) a->nulls)[i]);
+				((Datum *) a->values)[i] = sift_tbl_slot_getattr(a->heap, a->slot, ii->ii_IndexAttrNumbers[i], &((bool *) a->nulls)[i]);
 		else {
-			GetPerTupleExprContext((EState *) a->estate)->ecxt_scantuple = a->heap;
-			FormIndexDatum(ii, a->heap, a->estate, a->values, a->nulls);
+			GetPerTupleExprContext((EState *) a->estate)->ecxt_scantuple = a->slot;
+			FormIndexDatum(ii, a->slot, a->estate, a->values, a->nulls);
 		}
 BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_array_info, Bm25PgArrayInfo)

@@ -19,49 +19,49 @@ pub enum CurKind {
 /// Minimum OR fan-in above which heap-based seeking is used (matches `SIFT_OR_HEAP_MIN`).
 pub(crate) const OR_HEAP_MIN: usize = 8;
 
-/// Host operations over opaque cursor handles (`usize`).
+/// Host operations over cursor handles.
 pub trait CurHost {
     type Err;
+    type Id: Copy;
 
-    fn kind(&self, id: usize) -> CurKind;
-    fn state(&self, id: usize) -> i32;
-    fn set_state(&mut self, id: usize, st: i32);
-    fn cur_gid(&self, id: usize) -> u32;
-    fn cur_pages(&self, id: usize) -> [u64; 4];
+    fn kind(&self, id: Self::Id) -> CurKind;
+    fn state(&self, id: Self::Id) -> i32;
+    fn set_state(&mut self, id: Self::Id, st: i32);
+    fn cur_gid(&self, id: Self::Id) -> u32;
+    fn cur_pages(&self, id: Self::Id) -> [u64; 4];
 
-    fn kids_len(&self, id: usize) -> usize;
-    fn kid(&self, id: usize, idx: usize) -> usize;
+    fn kids_len(&self, id: Self::Id) -> usize;
+    fn kid(&self, id: Self::Id, idx: usize) -> Self::Id;
 
-    fn gr_locate_and_decode(&mut self, id: usize, target: u32) -> Result<bool, Self::Err>;
-    fn gr_peek_gid(&mut self, id: usize, target: u32) -> Result<u32, Self::Err>;
-    fn gr_peek_pages(&mut self, id: usize) -> Result<Option<[u64; 4]>, Self::Err>;
-    fn leaf_seek(&mut self, id: usize, target: u32) -> Result<bool, Self::Err>;
+    fn gr_locate_and_decode(&mut self, id: Self::Id, target: u32) -> Result<bool, Self::Err>;
+    fn gr_peek_gid(&mut self, id: Self::Id, target: u32) -> Result<u32, Self::Err>;
+    fn gr_peek_pages(&mut self, id: Self::Id) -> Result<Option<[u64; 4]>, Self::Err>;
+    fn leaf_seek(&mut self, id: Self::Id, target: u32) -> Result<bool, Self::Err>;
 
-    fn or_has_heap(&self, id: usize) -> bool;
-    fn or_heapified(&self, id: usize) -> bool;
-    fn set_or_heapified(&mut self, id: usize, v: bool);
-    fn or_hlen(&self, id: usize) -> usize;
-    fn set_or_hlen(&mut self, id: usize, n: usize);
-    fn or_heap_build(&mut self, id: usize) -> usize;
-    fn or_heap_top(&self, id: usize) -> usize;
-    fn or_heap_sift_down(&mut self, id: usize, hlen: usize, i: usize);
-    fn or_heap_park_top(&mut self, id: usize, hlen: usize);
-    fn or_merge_at(&mut self, id: usize, mg: u32, hlen: usize);
+    fn or_has_heap(&self, id: Self::Id) -> bool;
+    fn or_heapified(&self, id: Self::Id) -> bool;
+    fn set_or_heapified(&mut self, id: Self::Id, v: bool);
+    fn or_hlen(&self, id: Self::Id) -> usize;
+    fn set_or_hlen(&mut self, id: Self::Id, n: usize);
+    fn or_heap_build(&mut self, id: Self::Id) -> usize;
+    fn or_heap_top(&self, id: Self::Id) -> Self::Id;
+    fn or_heap_sift_down(&mut self, id: Self::Id, hlen: usize, i: usize);
+    fn or_heap_park_top(&mut self, id: Self::Id, hlen: usize);
+    fn or_merge_at(&mut self, id: Self::Id, mg: u32, hlen: usize);
 
-    fn and2_into(&mut self, dst: usize, a: usize, b: usize, mask: [u64; 4]);
-    fn and2_self(&mut self, dst: usize, b: usize);
-    fn or2_into(&mut self, dst: usize, acc_is_dst: bool, acc_id: usize, b: usize, buf_slot: usize);
-    fn andnot_into(&mut self, dst: usize, a: usize, b: usize);
-    fn copy_grp(&mut self, dst: usize, src: usize);
+    fn and2_into(&mut self, dst: Self::Id, a: Self::Id, b: Self::Id, mask: [u64; 4]);
+    fn and2_self(&mut self, dst: Self::Id, b: Self::Id);
+    fn or2_into(&mut self, dst: Self::Id, acc_is_dst: bool, acc_id: Self::Id, b: Self::Id, buf_slot: usize);
+    fn andnot_into(&mut self, dst: Self::Id, a: Self::Id, b: Self::Id);
+    fn copy_grp(&mut self, dst: Self::Id, src: Self::Id);
 
-    fn and_count2(&self, a: usize, b: usize) -> u64;
-    fn grp_count(&self, id: usize) -> u64;
-    fn cur_total(&self, id: usize) -> Option<u64>;
-    fn grp_tids_append(&mut self, id: usize, out_pos: usize) -> usize;
+    fn and_count2(&self, a: Self::Id, b: Self::Id) -> u64;
+    fn grp_count(&self, id: Self::Id) -> u64;
+    fn cur_total(&self, id: Self::Id) -> Option<u64>;
 
-    fn gr_total(&self, id: usize) -> u64;
-    fn ls_total(&self, id: usize) -> u64;
-    fn op_est(&self, id: usize) -> u64;
+    fn gr_total(&self, id: Self::Id) -> u64;
+    fn ls_total(&self, id: Self::Id) -> u64;
+    fn op_est(&self, id: Self::Id) -> u64;
 }
 
 #[inline]
@@ -70,7 +70,7 @@ pub const fn pages_empty(p: [u64; 4]) -> bool {
 }
 
 #[inline]
-fn or_cur_gid<H: CurHost>(h: &H, id: usize) -> i64 {
+fn or_cur_gid<H: CurHost>(h: &H, id: H::Id) -> i64 {
     match h.state(id) {
         1 => i64::from(h.cur_gid(id)),
         0 => -1,
@@ -79,7 +79,7 @@ fn or_cur_gid<H: CurHost>(h: &H, id: usize) -> i64 {
 }
 
 /// Estimates the upper bound of postings a cursor can yield (`cur_est`).
-pub fn cur_est<H: CurHost>(h: &H, id: usize) -> u64 {
+pub fn cur_est<H: CurHost>(h: &H, id: H::Id) -> u64 {
     match h.kind(id) {
         CurKind::Grouped => h.gr_total(id),
         CurKind::List => h.ls_total(id),
@@ -91,7 +91,7 @@ pub fn cur_est<H: CurHost>(h: &H, id: usize) -> u64 {
 }
 
 /// Seeks cursor `id` to the first group with `gid >= target`, stopping early past `limit`.
-pub(crate) fn cur_seek_lim<H: CurHost>(h: &mut H, id: usize, target: u32, limit: u32) -> Result<bool, H::Err> {
+pub(crate) fn cur_seek_lim<H: CurHost>(h: &mut H, id: H::Id, target: u32, limit: u32) -> Result<bool, H::Err> {
     match h.kind(id) {
         CurKind::And => and_seek_lim(h, id, target, limit),
         CurKind::Or => or_seek_lim(h, id, target, limit),
@@ -102,7 +102,7 @@ pub(crate) fn cur_seek_lim<H: CurHost>(h: &mut H, id: usize, target: u32, limit:
 }
 
 /// Peeks the first `gid >= target` without decoding a GROUPED group's offsets.
-pub fn peek_gid_lim<H: CurHost>(h: &mut H, id: usize, target: u32, limit: u32) -> Result<u32, H::Err> {
+pub fn peek_gid_lim<H: CurHost>(h: &mut H, id: H::Id, target: u32, limit: u32) -> Result<u32, H::Err> {
     if h.kind(id) != CurKind::Grouped {
         return Ok(if cur_seek_lim(h, id, target, limit)? { h.cur_gid(id) } else { u32::MAX });
     }
@@ -115,7 +115,7 @@ pub fn peek_gid_lim<H: CurHost>(h: &mut H, id: usize, target: u32, limit: u32) -
     h.gr_peek_gid(id, target)
 }
 
-fn kid_pages<H: CurHost>(h: &mut H, kid: usize, gid: u32, limit: u32) -> Result<[u64; 4], H::Err> {
+fn kid_pages<H: CurHost>(h: &mut H, kid: H::Id, gid: u32, limit: u32) -> Result<[u64; 4], H::Err> {
     if h.state(kid) == 1 && h.cur_gid(kid) == gid {
         return Ok(h.cur_pages(kid));
     }
@@ -130,7 +130,7 @@ fn kid_pages<H: CurHost>(h: &mut H, kid: usize, gid: u32, limit: u32) -> Result<
 /// Returns `1` on match, `0` when exhausted, or `-1` when stopped at `limit`.
 pub(crate) fn and_align_lim<H: CurHost>(
     h: &mut H,
-    kids: &[usize],
+    kids: &[H::Id],
     target: &mut u32,
     mask_dst: &mut [u64; 4],
     limit: u32,
@@ -181,7 +181,7 @@ pub(crate) fn and_align_lim<H: CurHost>(
 }
 
 /// Seeks an `AND` cursor to the first non-empty group with `gid >= target` (stopping past `limit`).
-pub fn and_seek_lim<H: CurHost>(h: &mut H, id: usize, mut target: u32, limit: u32) -> Result<bool, H::Err> {
+pub fn and_seek_lim<H: CurHost>(h: &mut H, id: H::Id, mut target: u32, limit: u32) -> Result<bool, H::Err> {
     if h.state(id) == 2 {
         return Ok(false);
     }
@@ -189,9 +189,9 @@ pub fn and_seek_lim<H: CurHost>(h: &mut H, id: usize, mut target: u32, limit: u3
         return Ok(true);
     }
     let k = h.kids_len(id);
-    let mut kids_stack = [0usize; 32];
+    let mut kids_stack = [id; 32];
     let mut kids_vec = Vec::new();
-    let kids: &[usize] = if k <= kids_stack.len() {
+    let kids: &[H::Id] = if k <= kids_stack.len() {
         for (idx, slot) in kids_stack.iter_mut().take(k).enumerate() {
             *slot = h.kid(id, idx);
         }
@@ -225,7 +225,7 @@ pub fn and_seek_lim<H: CurHost>(h: &mut H, id: usize, mut target: u32, limit: u3
     }
 }
 
-fn or_seek_heap_lim<H: CurHost>(h: &mut H, id: usize, target: u32, limit: u32) -> Result<bool, H::Err> {
+fn or_seek_heap_lim<H: CurHost>(h: &mut H, id: H::Id, target: u32, limit: u32) -> Result<bool, H::Err> {
     if !h.or_heapified(id) || h.state(id) == 0 {
         let built = h.or_heap_build(id);
         h.set_or_hlen(id, built);
@@ -262,7 +262,7 @@ fn or_seek_heap_lim<H: CurHost>(h: &mut H, id: usize, target: u32, limit: u32) -
 }
 
 /// Seeks an `OR` cursor to the first group with `gid >= target` (stopping past `limit`).
-pub fn or_seek_lim<H: CurHost>(h: &mut H, id: usize, target: u32, limit: u32) -> Result<bool, H::Err> {
+pub fn or_seek_lim<H: CurHost>(h: &mut H, id: H::Id, target: u32, limit: u32) -> Result<bool, H::Err> {
     if h.state(id) == 2 {
         return Ok(false);
     }
@@ -292,7 +292,7 @@ pub fn or_seek_lim<H: CurHost>(h: &mut H, id: usize, target: u32, limit: u32) ->
     if mg > limit {
         return Ok(false);
     }
-    let mut acc: Option<usize> = None;
+    let mut acc = None;
     let mut acc_is_dst = false;
     let mut nb = 0usize;
     for i in 0..k {
@@ -320,7 +320,7 @@ pub fn or_seek_lim<H: CurHost>(h: &mut H, id: usize, target: u32, limit: u32) ->
 }
 
 /// Seeks an `ANDNOT` cursor (`kid[0] AND NOT kid[1]`) to `gid >= target` (stopping past `limit`).
-pub fn andnot_seek_lim<H: CurHost>(h: &mut H, id: usize, mut target: u32, limit: u32) -> Result<bool, H::Err> {
+pub fn andnot_seek_lim<H: CurHost>(h: &mut H, id: H::Id, mut target: u32, limit: u32) -> Result<bool, H::Err> {
     if h.state(id) == 2 {
         return Ok(false);
     }
@@ -353,11 +353,11 @@ pub fn andnot_seek_lim<H: CurHost>(h: &mut H, id: usize, mut target: u32, limit:
 }
 
 /// Seeks cursor `id` to exact `gid` without looking past `gid`.
-pub fn seek_eq<H: CurHost>(h: &mut H, id: usize, gid: u32) -> Result<bool, H::Err> {
+pub fn seek_eq<H: CurHost>(h: &mut H, id: H::Id, gid: u32) -> Result<bool, H::Err> {
     Ok(cur_seek_lim(h, id, gid, gid)? && h.cur_gid(id) == gid)
 }
 
-fn and_count2<H: CurHost>(h: &mut H, k0: usize, k1: usize) -> Result<u64, H::Err> {
+fn and_count2<H: CurHost>(h: &mut H, k0: H::Id, k1: H::Id) -> Result<u64, H::Err> {
     let kids = [k0, k1];
     let mut total = 0u64;
     let mut t = 0u32;
@@ -369,13 +369,13 @@ fn and_count2<H: CurHost>(h: &mut H, k0: usize, k1: usize) -> Result<u64, H::Err
     Ok(total)
 }
 
-fn cur_next_group<H: CurHost>(h: &mut H, id: usize) -> Result<bool, H::Err> {
+fn cur_next_group<H: CurHost>(h: &mut H, id: H::Id) -> Result<bool, H::Err> {
     let target = if h.state(id) != 0 { h.cur_gid(id).saturating_add(1) } else { 0 };
     cur_seek_lim(h, id, target, u32::MAX)
 }
 
 /// Counts all postings yielded by cursor `id`, using fast 2-way `and_count` when applicable.
-pub fn cur_count<H: CurHost>(h: &mut H, id: usize) -> Result<u64, H::Err> {
+pub fn cur_count<H: CurHost>(h: &mut H, id: H::Id) -> Result<u64, H::Err> {
     let kind = h.kind(id);
     if matches!(kind, CurKind::And | CurKind::Or | CurKind::AndNot) && h.kids_len(id) == 2 {
         let k0 = h.kid(id, 0);
@@ -396,10 +396,14 @@ pub fn cur_count<H: CurHost>(h: &mut H, id: usize) -> Result<u64, H::Err> {
 }
 
 /// Decodes all TIDs yielded by cursor `id`, returning the total number written.
-pub fn cur_tids<H: CurHost>(h: &mut H, id: usize) -> Result<usize, H::Err> {
+pub fn cur_tids<H: CurHost>(
+    h: &mut H,
+    id: H::Id,
+    mut append: impl FnMut(&H, H::Id, usize) -> usize,
+) -> Result<usize, H::Err> {
     let mut n = 0usize;
     while cur_next_group(h, id)? {
-        n += h.grp_tids_append(id, n);
+        n += append(h, id, n);
     }
     Ok(n)
 }

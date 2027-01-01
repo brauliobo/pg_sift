@@ -16,7 +16,6 @@ use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
-use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::analyze::SIFT_FIELDS_BYTES;
@@ -35,9 +34,9 @@ struct EstimateKeyHead {
     dirver: u32,
     max_expansions: c_int,
 }
+use crate::caches_api::CacheRegistration;
 use crate::dispatch::io::{pg_cache_limit_bytes, pg_cache_stress, pg_cache_tick, pg_rel_locator};
 use crate::dispatch::pos_text_slice;
-use crate::entry::cache_api::pg_cache_register_extra;
 unsafe fn pg_eval_estimate_with_errctx(
     index: &HostRel,
     srcs: *const CSiftQuerySrc,
@@ -52,7 +51,6 @@ unsafe fn pg_eval_estimate_with_errctx(
         crate::bm25::sift_errctx_pop(ctx.as_mut_ptr().cast());
     }
 }
-static EST_REG: AtomicBool = AtomicBool::new(false);
 fn build_estimate_key(index: &HostRel, srcs: *const CSiftQuerySrc, nqueries: c_int) -> Option<Vec<u8>> {
     unsafe {
         let head = EstimateKeyHead {
@@ -155,17 +153,14 @@ pub unsafe fn sift_estimate_cached_src(
             if !key_copy.is_null() {
                 let limit = pg_cache_limit_bytes();
                 if limit > 0 && crate::bm25::sift_cache_room(key_len + 2048) {
-                    if !EST_REG.load(Ordering::Relaxed) {
-                        pg_cache_register_extra(
-                            0,
-                            c"bm25_estimate".as_ptr(),
-                            sift_rs_est_cache_oldest,
-                            sift_rs_est_cache_evict_one,
-                            Some(sift_rs_est_cache_evict_all),
-                            Some(sift_rs_est_cache_bytes),
-                        );
-                        EST_REG.store(true, Ordering::Relaxed);
-                    }
+                    static KIND: CacheRegistration = CacheRegistration::new(
+                        c"bm25_estimate",
+                        sift_rs_est_cache_oldest,
+                        sift_rs_est_cache_evict_one,
+                        Some(sift_rs_est_cache_evict_all),
+                        Some(sift_rs_est_cache_bytes),
+                    );
+                    KIND.register();
                     sift_rs_est_cache_store(
                         opt_slice(key_copy, key_len),
                         est.cast(),
@@ -200,15 +195,15 @@ pub unsafe fn index_analyzer_config(index: *mut HostRel) -> Result<SiftAnalyzerC
             request.name = names.as_mut_ptr().cast();
         })
     }?;
-    let (options, columns) = (info.callback.cast_const(), info.count as usize);
+    let (options, columns) = (info.options, info.count as usize);
     // SAFETY: the options and the names belong to the index.
     let (named, derived) = unsafe {
         let columns: Vec<_> = names[..columns.min(names.len())].iter().map(|&name| c_str_bytes(name)).collect();
-        (count_explicit_fields(c_str_bytes(info.release.cast())), derive_key_field_names(&columns, SIFT_FIELDS_BYTES))
+        (count_explicit_fields(c_str_bytes(info.fields)), derive_key_field_names(&columns, SIFT_FIELDS_BYTES))
     };
     if columns > 1 && named > 0 && named != columns {
         // SAFETY: as above.
-        let name = String::from_utf8_lossy(unsafe { c_str_bytes(info.reset.cast()) });
+        let name = String::from_utf8_lossy(unsafe { c_str_bytes(info.index_name) });
         return Err(invalid_option(
             format!("sift index \"{name}\": fields names {named} sections, the index has {columns} key columns"),
             "Name one field for each key column, or leave fields out to take the column names.",

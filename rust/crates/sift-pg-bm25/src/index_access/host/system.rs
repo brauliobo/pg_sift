@@ -47,12 +47,7 @@ pub(crate) struct Bm25aSupportInfo {
 }
 use sift_pg_base::pg::externs::sift_format_version;
 unsafe extern "C" {
-    pub(crate) fn bm25a_ts_register_hooks(
-        inval_cb: unsafe extern "C" fn(u64, c_int, u32),
-        oldest: unsafe extern "C" fn(*mut c_void) -> u64,
-        evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
-        bytes: unsafe extern "C" fn(*mut c_void) -> usize,
-    );
+    pub(crate) fn bm25a_ts_register_hooks(inval_cb: unsafe extern "C" fn(u64, c_int, u32));
     static work_mem: c_int;
 }
 use crate::pg::server::cstring_to_text_with_len;

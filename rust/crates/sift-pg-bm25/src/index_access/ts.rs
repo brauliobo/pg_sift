@@ -90,7 +90,15 @@ unsafe extern "C" fn ts_slots_bytes(_ctx: *mut c_void) -> usize {
 fn ensure_memo_init() {
     if !MEMO_REG.swap(true, Ordering::AcqRel) {
         unsafe {
-            bm25a_ts_register_hooks(ts_memo_invalidate, ts_slots_oldest, ts_slots_evict_one, ts_slots_bytes);
+            static KIND: crate::caches_api::CacheRegistration = crate::caches_api::CacheRegistration::new(
+                c"bm25_analyze_ts",
+                ts_slots_oldest,
+                ts_slots_evict_one,
+                None,
+                Some(ts_slots_bytes),
+            );
+            bm25a_ts_register_hooks(ts_memo_invalidate);
+            KIND.register();
         }
     }
 }

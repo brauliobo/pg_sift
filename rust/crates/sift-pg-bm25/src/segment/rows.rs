@@ -116,7 +116,7 @@ pub(crate) unsafe fn seg_docs_rs(seg: &mut CSiftSegment, sb: u32, dc: &mut CSift
 }
 pub(crate) unsafe fn seg_sb_dirty_rs(seg: &mut CSiftSegment, sb: u32) -> Result<bool, SiftError> {
     unsafe {
-        let (lo, hi) = ((*seg.hdr).sb_lo, (*seg.hdr).sb_hi);
+        let (lo, hi) = (seg.header().sb_lo, seg.header().sb_hi);
         if sb < lo || sb > hi {
             return Ok(false);
         }
@@ -267,11 +267,15 @@ pub(crate) unsafe fn seg_nfields_rs(seg: &mut CSiftSegment) -> Result<c_int, Sif
         Ok(if ft.is_null() { 0 } else { (*ft).nfields as c_int })
     }
 }
-pub(crate) unsafe fn seg_field_sums_rs(seg: &mut CSiftSegment, sum_dl: *mut u64) -> Result<(), SiftError> {
+pub(crate) unsafe fn seg_field_sums_rs(
+    seg: &mut CSiftSegment,
+    sum_dl: &mut [u64; crate::seg_abi::SIFT_MAX_FIELDS],
+) -> Result<(), SiftError> {
     unsafe {
         let dm = docmap_rs(seg)?;
         let ft = &*(*dm).ft;
-        sift_pg_base::guard::copy_opt(ft.sum_dl.as_ptr(), sum_dl, ft.nfields as usize);
+        let n = ft.nfields as usize;
+        sum_dl[..n].copy_from_slice(&ft.sum_dl[..n]);
         Ok(())
     }
 }

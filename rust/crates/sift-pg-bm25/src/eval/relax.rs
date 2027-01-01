@@ -7,14 +7,13 @@ use crate::eval_abi::{
 use crate::host::{alloc_typed, check_interrupts_err, check_stack_err, host_grow_typed, pg_alloc_res, repalloc_res};
 use crate::liveness::{seg_lookup_rs, seg_term_live_rs, seg_term_stats_rs};
 use crate::seg_abi::{CSiftSegment, SIFT_FIELD_BASE, SIFT_MAX_TERM_BYTES, SIFT_TERM_INLINE, seg_sr_release};
-use crate::segment::sift_rs_r3_seg_open;
+use crate::segment::open_segment;
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::host_result;
-use sift_pg_base::zero::FromZeros;
+
 #[repr(transparent)]
 struct SyncEvalNode(CEvalNode);
 unsafe impl Sync for SyncEvalNode {}
@@ -27,17 +26,14 @@ pub(super) struct Place {
     pub(super) positive: bool,
     pub(super) required: bool,
 }
-pub(super) fn state_segment(st: &mut CSiftIndexState, i: usize) -> Result<*mut CSiftSegment, SiftError> {
+pub(crate) fn state_segment(st: &mut CSiftIndexState, i: usize) -> Result<&mut CSiftSegment, SiftError> {
     unsafe {
         let slot = &mut opt_slice_mut(st.priv_segs, i + 1)[i];
         if slot.is_null() {
             let entry = eval_dir_seg(st.dir, i as i32);
-            let mut seg = ptr::null_mut();
-            host_result!(sift_rs_r3_seg_open(st.index, entry, st.mcxt.as_ref(), false, &raw mut seg))?;
-            seg_sr_release(&mut (&mut *seg).sr);
-            *slot = seg;
+            *slot = open_segment(&*st.index, &*entry, &*st.mcxt, false)?;
         }
-        Ok(*slot)
+        Ok(&mut **slot)
     }
 }
 pub(super) unsafe fn en_make(
@@ -279,7 +275,9 @@ pub(super) unsafe fn complement_branch(n: *const CEvalNode) -> Result<bool, Sift
     }
 }
 struct ExpandCtx {
-    plan: *mut CSiftPlan,
+    mcxt: *mut sift_abi::HostMemCtx,
+    capped: bool,
+    ndocs: f64,
     kind: c_int,
     seg: *mut CSiftSegment,
     live_in: *mut CSiftSegment,
@@ -296,7 +294,7 @@ struct ExpandCtx {
 }
 unsafe fn expand_add(e: &mut ExpandCtx, term: *const u8, len: c_int, info: &SiftTermInfo) -> Result<(), SiftError> {
     unsafe {
-        let mcxt = (*e.plan).mcxt;
+        let mcxt = e.mcxt;
         if e.n == e.cap {
             let ncap = (e.cap * 2).max(4);
             let bytes = (ncap as usize) * size_of::<CLeafTerm>();
@@ -342,10 +340,10 @@ unsafe fn expand_visit(e: &mut ExpandCtx, term: &[u8], info: &SiftTermInfo) -> R
         }
         if e.n == e.limit {
             e.over = true;
-            if !(*e.plan).capped || e.kind != SQ_PREFIX as i32 {
+            if !e.capped || e.kind != SQ_PREFIX as i32 {
                 return Ok(false);
             }
-            let ndocs = (*e.plan).stats.ndocs.max(1.0);
+            let ndocs = e.ndocs.max(1.0);
             e.tail_none *= 1.0 - (f64::from(live_info.ldf) / ndocs).min(1.0);
             e.tail_postings += f64::from(live_info.ldf);
             e.tail_terms += 1.0;
@@ -366,9 +364,11 @@ pub(crate) unsafe fn expand_bounded_rs(
     left_out: Option<&mut u8>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let seg = *p.seg.add(s);
+        let seg = p.segments.get_mut(s);
         let mut e = ExpandCtx {
-            plan: p,
+            mcxt: p.mcxt,
+            capped: p.capped,
+            ndocs: p.stats.ndocs,
             kind: (*l.node).kind,
             seg,
             live_in: if live_only { seg } else { ptr::null_mut() },
@@ -384,8 +384,8 @@ pub(crate) unsafe fn expand_bounded_rs(
             tail_terms: 0.0,
         };
         if l.m.is_null() {
-            let mut info = <SiftTermInfo as FromZeros>::new_zeroed();
-            if seg_lookup_rs(&mut *seg, (*l.node).text.cast(), (*l.node).textlen, &raw mut info)? {
+            let term = crate::guard::opt_slice((*l.node).text.cast(), (*l.node).textlen.max(0) as usize);
+            if let Some(info) = seg_lookup_rs(&mut *seg, term)? {
                 expand_add(&mut e, (*l.node).text.cast(), (*l.node).textlen, &info)?;
             }
         } else {

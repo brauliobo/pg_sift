@@ -1,21 +1,5 @@
 use super::{active_kernels, swar_pc64};
 use core::ffi::c_int;
-use core::ptr;
-use sift_bm25::posting::phrase::pos_next_record;
-pub unsafe fn sift_rs_pos_next(p: *const u8, end: *const u8, n_out: &mut u32, last_out: &mut u32) -> *const u8 {
-    unsafe {
-        if p.is_null() || end.is_null() || p >= end {
-            return ptr::null();
-        }
-        let data = sift_pg_base::guard::opt_slice(p, end.offset_from(p).max(0) as usize);
-        let Some((consumed, cnt, last)) = pos_next_record(data) else {
-            return ptr::null();
-        };
-        *n_out = cnt;
-        *last_out = last;
-        p.add(consumed)
-    }
-}
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_posctx_rank(
     pages: *const u64,

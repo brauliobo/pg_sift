@@ -32,12 +32,30 @@ fn bitmap_ffi_wrap_and_keylist_roundtrip() {
     let mut buf = vec![0u8; sz];
     assert_eq!(chunk_encode_with_scan(&pm, &om, 4, 4, ContainerType::Array, Some(&mut buf)), sz);
     assert!(chunk_check_cstr(&buf).is_none());
-    let mut pages = [0u64; 4];
-    let mut grp_buf = vec![0u8; 64];
-    chunk_decode_array_into(&buf[4..], 4, 1, &mut pages, &mut grp_buf).unwrap();
+    let mut grp_buf = Vec::new();
+    let pages = chunk_decode_array_into(&buf[4..], 1, |mask| grp_buf.extend_from_slice(mask)).unwrap();
     assert_eq!(pages, pm);
     assert_eq!(grp_buf[0], 0b1011);
     assert_eq!(grp_buf[1], 0b100);
+}
+
+#[test]
+fn array_masks_validate_entries_and_widths() {
+    for (w, entries) in [(0, &[][..]), (72, &[]), (1, &[1]), (1, &[8, 0]), (1, &[1, 2, 1, 0]), (64, &[0, 0, 0, 1])] {
+        assert!(chunk_decode_array_into(entries, w, |_| {}).is_err());
+    }
+    for w in [1, 2, 4, 8, 16, 24, 32, 40, 48, 56, 64] {
+        let offset = (w * 8 - 1) as u32;
+        let entry = if w <= 32 { offset | (255 << 8) } else { offset | (255 << 16) };
+        let mut masks = Vec::new();
+        let bytes = entry.to_le_bytes();
+        let pages =
+            chunk_decode_array_into(&bytes[..if w <= 32 { 2 } else { 4 }], w, |mask| masks.extend_from_slice(mask))
+                .unwrap();
+        assert_eq!(pages, [0, 0, 0, 1 << 63]);
+        assert_eq!(masks.len(), w);
+        assert_eq!(masks[w - 1], 128);
+    }
 }
 
 #[test]
@@ -198,4 +216,18 @@ fn wbuf_field_header_c_rc18_1136_layout_roundtrip() {
     let collected = wbuf_collect_page_docs(&page[SIFT_WBUF_HDR_FIELD..used], SIFT_WBUF_HDR_FIELD)
         .expect("collect docs at offset 1136");
     assert_eq!(collected, vec![(SIFT_WBUF_HDR_FIELD, tid)]);
+}
+
+#[test]
+fn group_scratch_fits_the_cursor_allocation() {
+    use sift_bm25::dict::{SIFT_TERM_INLINE, SIFT_TERM_SPARSE};
+    use sift_bm25::posting::tf::{group_scratch_bytes, post_cursor_buf_size};
+    for df in [0u32, 1, 2, 3, 255, 256, 257, u32::MAX] {
+        for flags in [SIFT_TERM_INLINE, SIFT_TERM_SPARSE, 0] {
+            let scratch = group_scratch_bytes(df);
+            assert_eq!(scratch, df.min(256) as usize * 64);
+            let allocated = post_cursor_buf_size(flags, df);
+            assert_eq!(allocated, if flags == 0 { 256 * 64 + 64 } else { scratch + 64 });
+        }
+    }
 }

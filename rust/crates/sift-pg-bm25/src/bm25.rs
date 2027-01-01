@@ -368,6 +368,8 @@ rs_unsafe fn sift_agg_window_finish_tlist(plan: sift_pg_base::pg::borrow::PgRef<
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_uniq_persist_stats(stores: *mut u64, hits: *mut u64);
 #[cfg(feature = "host-pg")]
+c_unsafe fn sift_cache_register(kind: *const sift_pg_base::abi::shared_types::CCacheKind);
+#[cfg(feature = "host-pg")]
 c_safe fn sift_cache_tick() -> u64;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_cache_delete_context(cx: *mut sift_abi::HostMemCtx);

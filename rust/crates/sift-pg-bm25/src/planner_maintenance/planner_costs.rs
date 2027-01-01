@@ -17,7 +17,7 @@ use crate::planner_maintenance::pg_syms::{
 };
 use crate::planner_maintenance::plan::ast::{
     BOOLOID, NT_ARRAYEXPR, NT_CONST, NT_VAR, PgRef, PlanIndex, PlanList, PlanNode, PlanRel, PlanRoot, PlanSet,
-    TEXTARRAYOID, TEXTOID, list_iter, list_ptr_at, node_inspect, plan_live,
+    TEXTARRAYOID, TEXTOID, list_iter, list_ptr_at, node_inspect, opt_node_ptr, plan_live,
 };
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -70,7 +70,6 @@ pub(super) fn opclause_sel(
 }
 pub(super) fn sections_elems<'a>(args: PlanList<'a>, func: u64) -> Result<PlanList<'a>, SiftError> {
     let fid = func as u32;
-    let args_p = args.as_ptr().cast();
     let mut output_value = ptr::null_mut();
     let is_sections = pg_try(|| unsafe {
         let fn_p = get_func_name(fid);
@@ -83,7 +82,7 @@ pub(super) fn sections_elems<'a>(args: PlanList<'a>, func: u64) -> Result<PlanLi
     })?;
     if is_sections {
         if args.len() == 1 {
-            let a0 = node_inspect(list_ptr_at(args_p, 0));
+            let a0 = node_inspect(opt_node_ptr(args.get(0)));
             if a0.tag == NT_ARRAYEXPR {
                 output_value = a0.child;
             }
@@ -92,10 +91,7 @@ pub(super) fn sections_elems<'a>(args: PlanList<'a>, func: u64) -> Result<PlanLi
         return Ok(unsafe { PlanList::from_raw(output_value.cast()) });
     }
     if fid == F_ARRAY_TO_STRING_ANYARRAY_TEXT_TEXT && args.len() >= 3 {
-        let mut it = list_iter(args_p);
-        let a0 = node_inspect(it.next().unwrap_or(ptr::null_mut()));
-        let a1 = node_inspect(it.next().unwrap_or(ptr::null_mut()));
-        let a2 = node_inspect(it.next().unwrap_or(ptr::null_mut()));
+        let [a0, a1, a2] = [0, 1, 2].map(|i| node_inspect(opt_node_ptr(args.get(i))));
         if a0.tag == NT_ARRAYEXPR && a1.tag == NT_CONST && a2.tag == NT_CONST && !a1.is_null && !a2.is_null {
             let sep_ok = pg_try(|| unsafe {
                 let s1 = pg_detoast_datum_packed((a1.value as *mut u8).cast());
@@ -300,7 +296,7 @@ pub(super) fn join_agg_paths(
         outer.as_ptr().cast(),
         inner.as_ptr().cast(),
         kind as c_int,
-        extra.map_or(ptr::null_mut(), |e| e.as_ptr()),
+        sift_pg_base::pg::borrow::PgRefOpt::as_ptr(extra),
         rels.as_ptr().cast(),
         scored,
         aggregate,

@@ -106,9 +106,8 @@ impl WideAcc {
         (self.ndocs * (1.0 - self.none.exp())).max(self.max_df).min(self.ndocs)
     }
 }
-struct TermStream {
-    seg: *mut CSiftSegment,
-    it: Option<DictIter>,
+struct TermStream<'a> {
+    reader: Option<(&'a mut CSiftSegment, DictIter)>,
     wb: Vec<(Vec<u8>, f64)>,
     iwb: usize,
     more: bool,
@@ -116,9 +115,9 @@ struct TermStream {
     ldf: f64,
     info: SiftTermInfo,
 }
-unsafe fn stream_next(ts: &mut TermStream, l: &CEvalLeaf, hi: Option<&[u8]>) -> Result<(), SiftError> {
+unsafe fn stream_next(ts: &mut TermStream<'_>, l: &CEvalLeaf, hi: Option<&[u8]>) -> Result<(), SiftError> {
     ts.more = false;
-    let Some(it) = ts.it.as_mut() else {
+    let Some((seg, it)) = ts.reader.as_mut() else {
         if ts.iwb < ts.wb.len() {
             ts.term.clear();
             ts.term.extend_from_slice(&ts.wb[ts.iwb].0);
@@ -130,19 +129,19 @@ unsafe fn stream_next(ts: &mut TermStream, l: &CEvalLeaf, hi: Option<&[u8]>) -> 
     };
     unsafe {
         let matcher = &*l.m;
-        let dict = (*ts.seg).dict_mut();
-        let dirty = ((*ts.seg).entry.flags & SIFT_SEG_DIRTY) != 0;
+
+        let dirty = (seg.entry.flags & SIFT_SEG_DIRTY) != 0;
         loop {
-            let Some((term, mut info)) = it.advance(dict, hi, Some(matcher))? else {
+            let Some((term, mut info)) = it.advance(seg.dict_mut(), hi, Some(matcher))? else {
                 return Ok(());
             };
             if !matcher.matches(term)? {
                 continue;
             }
-            if dirty && !seg_term_live_rs(&mut *ts.seg, &raw const info)? {
+            if dirty && !seg_term_live_rs(seg, &info)? {
                 continue;
             }
-            seg_term_stats_rs(&mut *ts.seg, &mut info)?;
+            seg_term_stats_rs(seg, &mut info)?;
             ts.term.clear();
             ts.term.extend_from_slice(term);
             ts.info = info;
@@ -153,22 +152,22 @@ unsafe fn stream_next(ts: &mut TermStream, l: &CEvalLeaf, hi: Option<&[u8]>) -> 
     }
 }
 pub(crate) unsafe fn tail_wide_blended_df_rs(
-    p: &CSiftPlan,
+    p: &mut CSiftPlan,
     l: &mut CEvalLeaf,
     tt_opt: Option<&mut CTopTerms>,
     nterms_out: Option<&mut u64>,
 ) -> Result<f64, SiftError> {
-    let ns = p.nsegs as usize;
+    let ns = p.segments.len();
     let mut acc = WideAcc { ndocs: p.stats.ndocs, max_df: 0.0, none: 0.0, first: 0.0, n: 0, saturated: false };
     let mut heap_top: BinaryHeap<TopItem> = BinaryHeap::new();
     let top_cap = tt_opt.as_ref().map_or(0, |t| t.e.max(0) as usize);
     unsafe {
         let (lo, hi) = (*l.m).bounds();
-        let mut streams: Vec<TermStream> = Vec::with_capacity(ns + 1);
-        for &seg in sift_pg_base::guard::opt_slice(p.seg, ns) {
+        let mut streams = Vec::with_capacity(ns + 1);
+        for seg in p.segments.iter_mut() {
+            let it = seg.dict_mut().iter(Some(lo))?;
             streams.push(TermStream {
-                seg,
-                it: Some((*seg).dict_mut().iter(Some(lo))?),
+                reader: Some((seg, it)),
                 wb: Vec::new(),
                 iwb: 0,
                 more: false,
@@ -186,8 +185,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
             sift_host::sort::sort_by(&mut wb_terms[..], &mut |a, b| a.0.cmp(&b.0));
         }
         streams.push(TermStream {
-            seg: ptr::null_mut(),
-            it: None,
+            reader: None,
             wb: wb_terms,
             iwb: 0,
             more: false,
@@ -273,8 +271,8 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
             }
             Ok(())
         })();
-        for &seg in sift_pg_base::guard::opt_slice(p.seg, ns) {
-            seg_sr_release(&mut (*seg).sr);
+        for (seg, _) in streams.into_iter().filter_map(|ts| ts.reader) {
+            seg_sr_release(&mut seg.sr);
         }
         res?;
         if let Some(tt) = tt_opt {
@@ -301,7 +299,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
     }
 }
 pub(crate) unsafe fn tail_weigh_top_rs(
-    p: &CSiftPlan,
+    p: &mut CSiftPlan,
     l: &mut CEvalLeaf,
     tt: &mut CTopTerms,
     nterms: Option<&mut u64>,
@@ -310,7 +308,7 @@ pub(crate) unsafe fn tail_weigh_top_rs(
         tt.e = eval_max_expansions().clamp(1, WIDE_MAX_MAX);
         tt.n = 0;
         tt.t = alloc_typed::<CTopTerm>(None, tt.e as usize, true, false)?;
-        let ns = p.nsegs.max(1) as usize;
+        let ns = p.segments.len().max(1);
         l.tail_mb = pg_alloc_res(p.mcxt.as_ref(), ns, true, false)?;
         l.all_mb = pg_alloc_res(p.mcxt.as_ref(), ns, true, false)?;
         tail_wide_blended_df_rs(p, l, Some(tt), nterms)
@@ -330,7 +328,7 @@ pub(crate) unsafe fn tail_top_install_rs(
             let sb = sift_pg_base::guard::opt_slice(b.term.cast::<u8>(), b.len.max(0) as usize);
             sa.cmp(sb)
         });
-        for s in 0..(p.nsegs as usize) {
+        for s in 0..p.segments.len() {
             let n = items.iter().filter(|it| (*it.info.add(s)).ldf > 0).count();
             *l.nterms.add(s) = n as i32;
             if n == 0 {

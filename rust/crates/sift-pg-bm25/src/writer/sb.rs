@@ -3,9 +3,9 @@ use super::attrs::{
 };
 use super::{CSiftSegmentWriter, OFFMASK_BYTES, docs_finished, opened, taken};
 use crate::chunk::encode_chunk;
-use crate::dict_api::{dict_writer_begin, sift_dict_writer_external_fst};
+use crate::dict_api::TermDictionaryWriter;
 use crate::host::pg_pfree;
-use crate::postw_api::sift_postw_begin;
+use crate::postw_api::CSiftPostingWriter;
 use crate::record::{bytes_of, bytes_of_mut};
 use crate::seg_abi::GroupPages;
 use crate::seg_abi::SegFormat;
@@ -100,11 +100,12 @@ pub(super) unsafe fn reserve_slots(w: &mut CSiftSegmentWriter<'_>, need: u32) ->
     }
     Ok(())
 }
-pub(super) unsafe fn postw_open(w: &mut CSiftSegmentWriter<'_>) {
-    // SAFETY: `w` holds valid writer handles.
-    w.pw = unsafe { sift_postw_begin(w.sw, &raw const w.rf, crate::host::context_ptr(w.mcxt)) };
-    // SAFETY: the posting writer just began.
-    unsafe { &mut *w.pw }.configure(w.spool_bytes, SegFormat(w.fmt));
+pub(super) unsafe fn postw_open(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
+    let cx = w.mcxt.ok_or_else(|| SiftError::invariant("sift: missing segment writer context"))?;
+    let mut writer = unsafe { CSiftPostingWriter::begin(w.sw, &w.rf, cx) }?;
+    writer.configure(w.spool_bytes, SegFormat(w.fmt));
+    w.postings_writer = Some(writer);
+    Ok(())
 }
 unsafe fn write_trailer(w: &mut CSiftSegmentWriter<'_>) -> Result<(), SiftError> {
     unsafe {
@@ -205,14 +206,11 @@ pub(super) unsafe fn start_terms(w: &mut CSiftSegmentWriter<'_>) -> Result<(), S
             if w.slots.is_some() {
                 finish_docs_rs(w)?;
             }
-            postw_open(w);
+            postw_open(w)?;
             let (packed, posblk, f21) =
                 (w.fmt >= SIFT_SEGFMT_PACKED, w.fmt >= SIFT_SEGFMT_POSBLK, w.fmt >= SIFT_SEGFMT_F21);
-            let dw = dict_writer_begin(w.sw, packed, posblk, f21, &mut w.pool, w.arena)?;
-            if w.external_fst {
-                sift_dict_writer_external_fst(&mut *dw);
-            }
-            w.dw = dw.cast();
+            w.dictionary =
+                Some(TermDictionaryWriter::begin(&*w.sw, packed, posblk, f21, w.external_fst, &mut w.pool, w.arena)?);
             Ok(())
         })();
         drop(_old_mcxt);

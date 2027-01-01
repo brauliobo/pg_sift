@@ -2,9 +2,8 @@ use super::{
     SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_DIRTY_WINDOW, SIFT_MAX_BM25_FIELDS, SIFT_MAX_FIELDS, SIFT_NSECTIONS,
     SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
 };
-use crate::SiftSegEntry;
 use crate::seg_abi::PageMask;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::ffi::CSiftSectionRef;
 pub use sift_bm25::seg_abi_types::{
     CSiftAttrColHdr, CSiftAttrDirEntry, CSiftAttrRef, CSiftDocSBRef, CSiftFieldDlRef, CSiftLive2HeaderData,
@@ -12,7 +11,7 @@ pub use sift_bm25::seg_abi_types::{
 };
 use sift_pg_core::bm25::simd::SiftGrp;
 #[cfg(feature = "host-embed")]
-pub type CBuffer = *mut c_void;
+pub type CBuffer = *mut core::ffi::c_void;
 #[cfg(not(feature = "host-embed"))]
 pub type CBuffer = i32;
 pub use sift_abi::ffi::CItemPointerData;
@@ -71,31 +70,8 @@ pub struct CSiftAttrBlock {
     pub nslots: [c_int; SIFT_BLK_PAGES],
 }
 sift_pg_base::from_zeros!(CSiftAttrBlock);
+pub use crate::segment::CSiftSegment;
 pub use sift_pg_base::abi::shared_types::CSiftStreamReader;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftSegment {
-    pub index: *mut sift_abi::HostRel,
-    pub entry: SiftSegEntry,
-    pub hdr: *mut CSiftSegHeaderData,
-    pub sr: CSiftStreamReader,
-    pub dict: *mut crate::dict::SegDict,
-    pub mcxt: *mut sift_abi::HostMemCtx,
-    pub docmap: *mut CDocMap,
-    pub live: *mut c_void,
-    pub l2: *mut CLive2,
-    pub first_live: u64,
-    pub fmt: u8,
-    pub uncached: bool,
-}
-impl CSiftSegment {
-    /// # Safety
-    /// The segment must be open and no other borrow of its dictionary may be live.
-    pub(crate) unsafe fn dict_mut<'a>(&self) -> &'a mut crate::dict::SegDict {
-        // SAFETY: an open segment owns an initialized dictionary.
-        unsafe { &mut *self.dict }
-    }
-}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftDocChunk {
@@ -205,7 +181,7 @@ pub struct CLive2 {
     pub grp: SiftGrp,
     pub bounds_loaded: bool,
     pub nbounds: u32,
-    pub bounds: *mut c_void,
+    pub bounds: *mut crate::bmw128::SiftLive2BoundEntryC,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -214,34 +190,3 @@ pub struct CSBDocSlots {
     pub start: [u16; SIFT_SB_PAGES + 1],
 }
 sift_pg_base::from_zeros!(CSBDocSlots);
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSBDocs {
-    pub dc: *mut CDocCache,
-    pub collision: *mut CSBDocs,
-    pub sb: u32,
-    pub dl: *mut u8,
-    pub dead: *mut u8,
-    pub bits: u8,
-    pub slots: CSBDocSlots,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDocSet {
-    pub used: usize,
-    pub budget: usize,
-    pub entries: *mut sift_abi::HostMemCtx,
-    pub share: *mut u8,
-    pub buckets: *mut *mut CSBDocs,
-    pub nbuckets: usize,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CDocCache {
-    pub seg: *mut CSiftSegment,
-    pub mcxt: *mut sift_abi::HostMemCtx,
-    pub own: CDocSet,
-    pub set: *mut CDocSet,
-    pub spare: *mut CSBDocs,
-}
-sift_pg_base::from_zeros!(CDocCache);

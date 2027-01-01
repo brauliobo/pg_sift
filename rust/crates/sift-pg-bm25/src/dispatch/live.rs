@@ -5,9 +5,8 @@ use crate::SiftSegEntry;
 use crate::bm25::{
     sift_live_copy, sift_live_dirty, sift_live_ndead, sift_live2_bounds_header, sift_live2_bounds_read,
     sift_live2_dead, sift_live2_dead_all, sift_live2_dead_fields, sift_live2_dirty, sift_live2_header,
-    sift_live2_region, sift_live2_set_bounds, sift_live2_set_dead, sift_live2_write,
+    sift_live2_region, sift_live2_write,
 };
-use crate::bmw128::SiftLive2BoundEntryC;
 use crate::runs::RunSpool;
 
 use crate::dispatch::host_try;
@@ -21,8 +20,6 @@ use sift_abi::ffi::CRelFileLocator;
 #[cfg(feature = "host-pg")]
 use sift_f1_store::live::SiftLive2BoundsHdrC;
 use sift_host::SiftError;
-#[cfg(feature = "host-pg")]
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 sift_pg_base::pg_extern! {
     pub(crate) fn bm25_budget_check(bytes: usize, limit_kb: c_int, what: *const c_char, guc: *const c_char, hint: *const c_char);
@@ -66,14 +63,6 @@ unsafe extern "C" {
     fn embed_live2_region(l: *const CSiftLive, h: *const CSiftLive2HeaderData, sbidx: u32, len: *mut u64) -> u64;
     #[link_name = "sift_live2_dead"]
     fn embed_live2_dead(l: *const CSiftLive, h: *const CSiftLive2HeaderData, slot: u32) -> u32;
-    #[link_name = "sift_live2_set_dead"]
-    fn embed_live2_set_dead(
-        l: *const CSiftLive,
-        h: *const CSiftLive2HeaderData,
-        slot: u32,
-        nslots: u32,
-        dead: *const u32,
-    );
     #[link_name = "sift_live2_bounds_read"]
     fn embed_live2_bounds_read(
         l: *const CSiftLive,
@@ -87,14 +76,6 @@ unsafe extern "C" {
         h: *const CSiftLive2HeaderData,
         bh: *mut CSiftLive2BoundsHdr,
     ) -> bool;
-    #[link_name = "sift_live2_set_bounds"]
-    fn embed_live2_set_bounds(
-        l: *const CSiftLive,
-        h: *const CSiftLive2HeaderData,
-        entries: *const SiftLive2BoundEntryC,
-        nout: u32,
-        ndead: u32,
-    );
     #[link_name = "sift_live2_dead_fields"]
     fn embed_live2_dead_fields(l: *const CSiftLive, h: *const CSiftLive2HeaderData, out: *mut u64) -> bool;
     #[link_name = "sift_live2_dead_all"]
@@ -147,9 +128,6 @@ crate::dispatch::bm25_dual_try! {
     safe seg_live2_dead(l: &CSiftLive, h: &CSiftLive2HeaderData, slot: u32) -> u32
         => pg: sift_live2_dead(&*ptr::from_ref(l).cast(), &*ptr::from_ref(h).cast(), slot);
            embed: embed_live2_dead(l, h, slot);
-    safe seg_live2_set_dead(l: &CSiftLive, h: &CSiftLive2HeaderData, slot: u32, dead: &[u32]) -> ()
-        => pg: sift_live2_set_dead(&*ptr::from_ref(l).cast(), &*ptr::from_ref(h).cast(), slot, dead);
-           embed: embed_live2_set_dead(l, h, slot, dead.len() as u32, dead.as_ptr());
     safe pg_live2_dead_all(l: &CSiftLive, h: &CSiftLive2HeaderData, out: &mut [u32]) -> ()
         => pg: sift_live2_dead_all(&*ptr::from_ref(l).cast(), &*ptr::from_ref(h).cast(), out);
            embed: embed_live2_dead_all(l, h, room(out, h.nslots));
@@ -159,9 +137,6 @@ crate::dispatch::bm25_dual_try! {
     safe pg_live2_bounds_header(l: &CSiftLive, h: &CSiftLive2HeaderData) -> Option<CSiftLive2BoundsHdr>
         => pg: sift_live2_bounds_header(&*ptr::from_ref(l).cast(), &*ptr::from_ref(h).cast()).map(|b: SiftLive2BoundsHdrC| *ptr::from_ref(&b).cast::<CSiftLive2BoundsHdr>());
            embed: { let mut b = CSiftLive2BoundsHdr::default(); embed_live2_bounds_header(l, h, &raw mut b).then_some(b) };
-    safe pg_live2_set_bounds(l: &CSiftLive, h: &CSiftLive2HeaderData, entries: &[SiftLive2BoundEntryC], ndead: u32) -> ()
-        => pg: sift_live2_set_bounds(&*ptr::from_ref(l).cast(), &*ptr::from_ref(h).cast(), opt_slice(entries.as_ptr().cast(), entries.len()), ndead);
-           embed: embed_live2_set_bounds(l, h, entries.as_ptr(), entries.len() as u32, ndead);
 }
 // The callers of these keep the host handles that they pass open.
 crate::dispatch::bm25_dual_try! {
@@ -233,19 +208,19 @@ pub(crate) fn pg_segcache_can_keep(bytes: usize) -> bool {
 }
 #[inline]
 pub(crate) unsafe fn pg_rel_locator(rel: &HostRel) -> *const CRelFileLocator {
-    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Cache; i0: 7, p0: rel.as_ptr()).try_run()) }.p1.cast()
+    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Cache; p0: rel.as_ptr()).try_run()) }.p1.cast()
 }
 #[inline]
 pub(crate) fn pg_cache_limit_bytes() -> usize {
-    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Cache; i0: 7).try_run()) }.u0 as usize
+    unsafe { unwrap_or_raise(crate::dispatch::Bm25Cache::default().try_run()) }.u0 as usize
 }
 #[inline]
 pub(crate) fn pg_cache_tick() -> u64 {
-    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Cache; i0: 7).try_run()) }.u1
+    unsafe { unwrap_or_raise(crate::dispatch::Bm25Cache::default().try_run()) }.u1
 }
 #[inline]
 pub(crate) fn pg_cache_stress() -> bool {
-    unsafe { unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Cache; i0: 7).try_run()) }.b0
+    unsafe { unwrap_or_raise(crate::dispatch::Bm25Cache::default().try_run()) }.b0
 }
 #[inline]
 pub(crate) fn pg_cache_lock() {
@@ -259,20 +234,6 @@ pub(crate) fn pg_cache_unlock() {
     #[cfg(not(feature = "host-pg"))]
     unsafe {
         sift_host_cache_unlock()
-    };
-}
-#[inline]
-pub(crate) unsafe fn pg_cache_register(
-    slot: c_int,
-    name: *const c_char,
-    oldest: unsafe extern "C" fn(*mut c_void) -> u64,
-    evict_one: unsafe extern "C" fn(*mut c_void) -> bool,
-    evict_all: unsafe extern "C" fn(*mut c_void),
-    bytes: unsafe extern "C" fn(*mut c_void) -> usize,
-) {
-    unsafe {
-        unwrap_or_raise(pg_leaf!(crate::dispatch::Bm25Cache; i0: 10, i1: i64::from(slot), p0: name.cast_mut(), p1: oldest as *mut u8, p2: evict_one as *mut u8, p3: evict_all as *mut u8, p4: bytes as *mut u8)
-        .try_run())
     };
 }
 /// # Safety

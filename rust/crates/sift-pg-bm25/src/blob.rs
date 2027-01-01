@@ -29,19 +29,12 @@ pub extern "C" fn sift_tf_quant(tf: u32) -> u32 {
 pub unsafe extern "C" fn sift_blob_kind(blob: *const u8) -> c_int {
     c_int::from(unsafe { *blob } & 0x0f)
 }
-pub unsafe fn sift_rs_blob_n(blob: *const u8, err_out: &mut *const c_char) -> u32 {
+pub unsafe fn sift_rs_blob_n(blob: *const u8) -> Result<u32, &'static core::ffi::CStr> {
     unsafe {
-        *err_out = ptr::null();
         if sift_blob_kind(blob) == SIFT_GROUPED {
-            return ld32(blob.add(4));
+            return Ok(ld32(blob.add(4)));
         }
-        match get_varint_padded(blob.add(2)) {
-            Ok((n, _)) => n as u32,
-            Err(msg) => {
-                *err_out = msg;
-                0
-            }
-        }
+        get_varint_padded(blob.add(2)).map(|(n, _)| n as u32)
     }
 }
 #[unsafe(no_mangle)]

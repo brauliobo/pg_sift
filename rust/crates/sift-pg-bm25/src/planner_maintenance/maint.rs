@@ -11,7 +11,7 @@ use super::wbuf::wbuf_seal;
 use super::wbuf_open::wbuf_summary;
 use crate::SiftSegEntry;
 use crate::bm25::{
-    RowIsDead, maint_lock_mode, maint_unlock_mode, sift_index_known_out, sift_log_maint, sift_maint_register_worker,
+    maint_lock_mode, maint_unlock_mode, sift_index_known_out, sift_log_maint, sift_maint_register_worker,
     sift_maint_request_worker, sift_maint_worker_options, sift_maint_worker_stay, sift_worker_ok,
 };
 use crate::consts::SIFT_SEG_WBUF_OPEN;
@@ -19,7 +19,7 @@ pub(crate) use crate::consts::SIFT_STEP_IDLE;
 use crate::index_access::in_context;
 use crate::text_index::{self, TextIndex};
 use core::cell::RefCell;
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{CStr, c_int};
 pub use sift_abi::engine::SIFT_STEP_FAILED;
 pub(crate) use sift_abi::engine::{SIFT_GOAL_BACKGROUND, SIFT_GOAL_VACUUM};
 use sift_host::SiftError;
@@ -71,17 +71,12 @@ fn with_segment<T>(
 }
 
 /// Marks the rows dead that VACUUM removes. Returns how many were removed and kept.
-///
-/// # Safety
-/// `dead` must accept `state`.
-pub(crate) unsafe fn bulkdelete_immutable(
+pub(crate) fn bulkdelete_immutable(
     index: &TextIndex,
     entry: &SiftSegEntry,
-    dead: RowIsDead,
-    state: *mut c_void,
+    dead: impl FnMut(&mut crate::seg_abi::CItemPointerData) -> Result<bool, SiftError>,
 ) -> Result<crate::liveness::VacuumCounts, SiftError> {
-    // SAFETY: the caller's.
-    with_segment(c"sift bulkdelete segment", index, entry, |seg| unsafe { seg.bulkdelete(dead, state) })
+    with_segment(c"sift bulkdelete segment", index, entry, |seg| seg.bulkdelete(dead))
 }
 
 /// Brings the bounds and counts of dead documents up to date in the segments that lost some.

@@ -483,7 +483,7 @@ pub fn filter_phrase_group<F>(
     pages: [u64; 4],
     w: usize,
     src_off: &[u8],
-    dst_buf: &mut [u8],
+    dst_buf: &mut [core::mem::MaybeUninit<u8>],
     mut pred: F,
 ) -> Result<Option<[u64; 4]>, SiftError>
 where
@@ -521,7 +521,7 @@ where
             if any != 0 {
                 out_pages[wd] |= 1u64 << (page & 63);
                 for (bi, slot) in dst_buf[dst_at..dst_at + w].iter_mut().enumerate() {
-                    *slot = ((mask[bi >> 3] >> ((bi & 7) * 8)) & 0xff) as u8;
+                    slot.write(((mask[bi >> 3] >> ((bi & 7) * 8)) & 0xff) as u8);
                 }
                 dst_at += w;
             }

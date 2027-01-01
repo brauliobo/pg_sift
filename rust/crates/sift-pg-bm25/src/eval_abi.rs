@@ -3,6 +3,7 @@
 
 use crate::seg_abi::{OffsetMask, PageMask};
 use core::ffi::{c_char, c_int, c_void};
+use core::ptr::NonNull;
 
 use crate::SiftTermInfo;
 use crate::bm25_kern::SiftBm25;
@@ -185,16 +186,72 @@ pub struct CSiftFilter {
 
 pub use sift_pg_base::abi::shared_types::{CSiftPageMatch, CSiftTidBridge, CSiftTidBridgeMap, CSiftTidBridgeSB};
 
+#[derive(Debug)]
+struct PlanSegmentSlot(NonNull<CSiftSegment>);
+
+#[repr(transparent)]
+#[derive(Debug, Default)]
+pub(crate) struct PlanSegments(Option<NonNull<[PlanSegmentSlot]>>);
+
+impl PlanSegments {
+    fn slots(&self) -> &[PlanSegmentSlot] {
+        self.0.map_or(&[], |slots| unsafe { slots.as_ref() })
+    }
+    fn slots_mut(&mut self) -> &mut [PlanSegmentSlot] {
+        self.0.as_mut().map_or(&mut [], |slots| unsafe { slots.as_mut() })
+    }
+    pub(crate) fn len(&self) -> usize {
+        self.slots().len()
+    }
+    pub(crate) fn get(&self, i: usize) -> &CSiftSegment {
+        unsafe { self.slots()[i].0.as_ref() }
+    }
+    pub(crate) fn get_mut(&mut self, i: usize) -> &mut CSiftSegment {
+        unsafe { self.slots_mut()[i].0.as_mut() }
+    }
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &CSiftSegment> {
+        self.slots().iter().map(|slot| unsafe { slot.0.as_ref() })
+    }
+    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = &mut CSiftSegment> {
+        self.slots_mut().iter_mut().map(|slot| unsafe { slot.0.as_mut() })
+    }
+    /// Each directory entry has a separate segment. Plans bound to one state must run sequentially.
+    pub(crate) unsafe fn bind(
+        st: &mut CSiftIndexState,
+    ) -> Result<(Self, crate::posting::PostingSlice<i32>), sift_host::SiftError> {
+        unsafe {
+            let count = eval_dir_nsegs(st.dir);
+            let n = count.max(1) as usize;
+            let cx = st.mcxt.as_ref();
+            let slots = crate::host::alloc_typed::<PlanSegmentSlot>(cx, n, false, false)?;
+            let buffers = crate::host::alloc_typed::<i32>(cx, n, false, false)?;
+            let mut len = 0;
+            let mut nw = 0;
+            for i in 0..count {
+                if (*eval_dir_seg(st.dir, i)).kind == sift_abi::format::SIFT_SEG_IMMUTABLE {
+                    slots
+                        .add(len)
+                        .write(PlanSegmentSlot(NonNull::from(crate::eval::relax::state_segment(st, i as usize)?)));
+                    len += 1;
+                } else {
+                    buffers.add(nw).write(i);
+                    nw += 1;
+                }
+            }
+            Ok((
+                Self(Some(NonNull::from(crate::guard::opt_slice_mut(slots, len)))),
+                crate::posting::PostingSlice::bind(crate::guard::opt_slice(buffers, nw)),
+            ))
+        }
+    }
+}
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CSiftPlan {
     pub st: *mut CSiftIndexState,
     pub mcxt: *mut sift_abi::HostMemCtx,
-    pub nsegs: c_int,
-    pub segno: *mut c_int,
-    pub seg: *mut *mut CSiftSegment,
-    pub nwbuf: c_int,
-    pub wbufno: *mut c_int,
+    pub(crate) segments: PlanSegments,
+    pub(crate) wbufno: crate::posting::PostingSlice<i32>,
     pub mhit: *mut CWbufHit,
     pub nmhit: i64,
     pub seg_ndocs: u64,
@@ -267,7 +324,7 @@ pub struct CIterCurs {
     pub pos: *mut c_void,
 }
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSegCurs {
     pub posting: *mut sift_abi::PgList,
     pub ops: *mut sift_abi::PgList,
@@ -304,7 +361,7 @@ pub struct CSiftMatchIter {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftGroupCounts {
     pub nkeys: c_int,
     pub ngroups: c_int,
@@ -350,10 +407,8 @@ pub(crate) const fn sift_key_to_tid(k: u64) -> CItemPointerData {
 
 pub(crate) use crate::eval_direct::*;
 
-pub(crate) use crate::dispatch::eval::eval_call_group_verify;
 pub(crate) use crate::dispatch::eval::eval_call_next_range;
-pub(crate) use crate::dispatch::eval::eval_call_page_step;
-pub(crate) use crate::dispatch::eval::eval_call_verify;
+#[cfg(feature = "host-pg")]
 pub(crate) use crate::dispatch::eval::eval_count_gate;
 pub(crate) use crate::dispatch::eval::eval_cs_append;
 pub(crate) use crate::dispatch::eval::eval_dir_bytes;
@@ -369,7 +424,9 @@ pub(crate) use crate::dispatch::eval::eval_mtab_inc;
 pub(crate) use crate::dispatch::eval::eval_prefix_budget;
 pub(crate) use crate::dispatch::eval::eval_query_leaves_err;
 pub(crate) use crate::dispatch::eval::eval_sr_prefetch_multi;
+#[cfg(feature = "host-pg")]
 pub(crate) use crate::dispatch::eval::eval_vis_filter_page;
+#[cfg(feature = "host-pg")]
 pub(crate) use crate::dispatch::eval::eval_vis_sb_mask;
 pub(crate) use crate::dispatch::stats::eval_prefix_stat;
 pub(crate) use crate::dispatch::stats::eval_tail_stat;

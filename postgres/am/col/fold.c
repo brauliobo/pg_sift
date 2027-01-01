@@ -590,50 +590,44 @@ BM25_REQUEST_BEGIN(bm25_pg_probe_begin, Bm25PgProbeBegin)
 		Relation h = a->heap, idx = a->index;
 		IndexInfo *ii = BuildIndexInfo(idx);
 		EState *es = CreateExecutorState();
-		*a =
-			(Bm25PgProbeBegin){.heap = h, .index = idx, .info = ii, .estate = es, .slot = a->copy_slot ? MakeSingleTupleTableSlot(CreateTupleDescCopyConstr(RelationGetDescr(h)),
-																 table_slot_callbacks(h))
-									  : table_slot_create(h, NULL), .fetch = a->copy_slot ? NULL : sift_table_index_fetch_begin(h), .keys = ii->ii_Predicate ? ExecPrepareQual(ii->ii_Predicate, es) : NULL};
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_probe_end, Bm25PgProbeEnd)
-		table_index_fetch_end(a->fetch);
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_probe_fetch, Bm25PgProbeFetch)
-		a->fetch = sift_table_index_fetch_begin(a->heap);
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_probe_clear, Bm25PgProbeClear)
-		ExecClearTuple(a->slot);
-		table_index_fetch_end(a->fetch);
+		a->info = ii;
+		a->estate = es;
+		a->slot = a->copy_slot ? MakeSingleTupleTableSlot(CreateTupleDescCopyConstr(RelationGetDescr(h)),
+														  table_slot_callbacks(h))
+							   : table_slot_create(h, NULL);
+		a->fetch = a->copy_slot ? NULL : sift_table_index_fetch_begin(h);
+		a->predicate = ii->ii_Predicate ? ExecPrepareQual(ii->ii_Predicate, es) : NULL;
 BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_probe_row, Bm25PgProbeRow)
 		SnapshotData dirty;
 		ItemPointerData tid;
 		Datum rv[INDEX_MAX_KEYS];
 		bool rn[INDEX_MAX_KEYS], ag = false, ad = false;
-		EState *es = !a->check_existing ? a->info : a->index;
-		TupleTableSlot *sl = !a->check_existing ? a->estate : a->info;
+		const Bm25PgProbeBegin *p = a->probe;
+		EState *es = p->estate;
+		TupleTableSlot *sl = p->slot;
 		InitDirtySnapshot(dirty);
-		ItemPointerSet(&tid, (BlockNumber) a->block, (OffsetNumber) a->offset);
-		a->count = 0;
-		a->found = table_index_fetch_tuple(!a->check_existing ? a->slot : a->estate, &tid, &dirty, sl, &ag, &ad);
+		ItemPointerSet(&tid, a->block, a->offset);
+		a->status = 0;
+		a->found = table_index_fetch_tuple(p->fetch, &tid, &dirty, sl, &ag, &ad);
 		if (a->found) {
 			ExprContext *ec = GetPerTupleExprContext(es);
-			if (a->check_existing) {
+			if (a->values) {
 				ResetExprContext(ec);
 				ec->ecxt_scantuple = sl;
-				FormIndexDatum(a->heap, sl, es, a->slot, a->fetch);
+				FormIndexDatum(p->info, sl, es, a->values, a->isnull);
 			} else if (TransactionIdIsValid(dirty.xmin))
-				a->count = 2;
+				a->status = 2;
 			else {
 				ResetExprContext(ec);
 				ec->ecxt_scantuple = sl;
-				if (!a->fetch || ExecQual(a->fetch, ec)) {
-					FormIndexDatum(a->index, sl, es, rv, rn);
-					if (bm25a_same_key(a->heap, a->keys, a->output, rv, rn))
-						a->count = !TransactionIdIsValid(dirty.xmax) ? 1 : 2;
+				if (!p->predicate || ExecQual(p->predicate, ec)) {
+					FormIndexDatum(p->info, sl, es, rv, rn);
+					if (bm25a_same_key(p->index, a->keys, a->nulls, rv, rn))
+						a->status = !TransactionIdIsValid(dirty.xmax) ? 1 : 2;
 				}
 			}
-			if (!a->check_existing && a->count == 2) {
+			if (a->status == 2) {
 				a->xid = TransactionIdIsValid(dirty.xmin) ? dirty.xmin : dirty.xmax;
 				a->token = dirty.speculativeToken;
 			}

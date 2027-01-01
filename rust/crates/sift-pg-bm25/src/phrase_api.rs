@@ -40,7 +40,7 @@ pub struct CPosCtx {
 #[repr(C)]
 struct PhraseCur {
     c: SiftCur,
-    kidp: [*mut SiftCur; 1],
+    kid: core::mem::MaybeUninit<crate::cursor_ops::CursorLink>,
     ic: *const CIterCurs,
     ph: c_int,
 }
@@ -163,9 +163,8 @@ fn raise_phrase_invariant(gid: u32) -> ! {
     eb.set_msg(&tmp[..len]);
     unsafe { bm25_raise(SiftStatus::ErrInvariant, &eb) };
 }
-unsafe fn phrase_group(pc: &mut PhraseCur, g_ptr: *const SiftGrp) -> bool {
+unsafe fn phrase_group(pc: &mut PhraseCur, g: &SiftGrp) -> bool {
     unsafe {
-        let g = &*g_ptr;
         let ic = &*pc.ic;
         let ctx = &mut *ic.pos.cast::<CPosCtx>();
         let plan = &*ctx.plan;
@@ -180,15 +179,15 @@ unsafe fn phrase_group(pc: &mut PhraseCur, g_ptr: *const SiftGrp) -> bool {
             posctx_group(ctx, leaf, tc, &raw const cur.g);
         }
         unwrap_or_raise(sift_rs_phrase_filter_group(
-            g_ptr,
-            pc.c.buf,
+            g,
+            pc.c.buf.bytes(),
             |page, off| {
                 ctx.doc = ctx.doc.wrapping_add(1);
                 ctx.page = page;
                 ctx.off = off;
                 phrase_match_rs(ctx, ph)
             },
-            &raw mut pc.c.g,
+            &mut pc.c.g,
         ))
     }
 }
@@ -202,7 +201,7 @@ unsafe extern "C" fn phrase_seek(c: *mut SiftCur, mut target: u32) -> *const Sif
             if pc.c.state == 1 && pc.c.g.gid >= target {
                 return &raw const pc.c.g;
             }
-            let kid = pc.kidp[0];
+            let kid = pc.c.children()[0].0.as_ptr();
             let Some(seek_fn) = (&*kid).seek else {
                 pc.c.state = 2;
                 return ptr::null();
@@ -213,7 +212,7 @@ unsafe extern "C" fn phrase_seek(c: *mut SiftCur, mut target: u32) -> *const Sif
                     break;
                 }
                 unwrap_or_raise(check_interrupts_err());
-                if phrase_group(pc, g) {
+                if phrase_group(pc, &*g) {
                     pc.c.state = 1;
                     return &raw const pc.c.g;
                 }
@@ -246,11 +245,10 @@ pub(crate) unsafe fn phrase_cursor(
             pg_alloc_aligned(crate::host::context_ptr(cx), SIFT_CUR_BUF, SIFT_SIMD_ALIGN, false, &mut buf, &mut eb);
         raise_r3_if_err(st, &eb);
         pc.c.seek = Some(phrase_seek);
-        pc.c.buf = buf.cast::<u8>();
+        pc.c.buf = crate::cursor_ops::CursorScratch::bind(crate::guard::opt_slice_mut(buf.cast(), SIFT_CUR_BUF));
         pc.c.ub1 = 255;
-        pc.kidp[0] = kid;
-        pc.c.u.op.kid = pc.kidp.as_mut_ptr();
-        pc.c.u.op.k = 1;
+        pc.c.u.op.kids = crate::cursor_ops::CursorSlots::bind(core::slice::from_mut(&mut pc.kid));
+        pc.c.u.op.kids.push(core::cell::Cell::from_mut(&mut *kid));
         pc.ic = ic;
         pc.ph = ph;
         &raw mut pc.c

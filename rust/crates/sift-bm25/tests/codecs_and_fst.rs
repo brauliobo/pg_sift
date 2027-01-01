@@ -45,10 +45,11 @@ fn wire_struct_sizes_and_roundtrips_match_c_spec() {
 #[test]
 fn galloping_matches_lower_bound_from_every_start() {
     let keys: Vec<_> = (0..257u32).map(|i| i / 3 * 5).collect();
+    let encoded: Vec<_> = keys.iter().copied().map(u32::to_le_bytes).collect();
     for start in 0..=keys.len() {
         for target in (0..435u64).chain([u64::MAX]) {
             let expected = start + keys[start..].partition_point(|&k| u64::from(k) < target);
-            assert_eq!(sift_bm25::bitmap::gallop32(&keys, start, target), expected);
+            assert_eq!(sift_bm25::bitmap::gallop32(&encoded, start, target), expected);
         }
     }
 }

@@ -25,14 +25,14 @@ pub struct DirtySb {
     pub dirty_blks: u32,
 }
 
-/// Host callbacks for `refresh_bounds` (`src/bm25/bridge/livebounds_fielddl.c`).
-pub trait LiveBoundsHost {
+pub trait DirtyBlocks {
     fn docref_sb(&mut self, i: i64) -> Result<u32, SiftError>;
     fn read_dirty_chunk(&mut self, base: u64, dst: &mut [u8]) -> Result<(), SiftError>;
     fn sb_dirty_blocks(&mut self, i: i64) -> Result<u32, SiftError>;
     fn release_sr(&mut self);
     fn check_interrupts(&mut self) -> Result<(), SiftError>;
-
+}
+pub trait LiveBoundsHost {
     fn peek_gid(&mut self, target_sb: u32) -> Result<u32, SiftError>;
     fn lookup_disk_bounds(
         &mut self,
@@ -59,7 +59,7 @@ pub trait LiveBoundsHost {
 }
 
 /// Collects all dirty superblocks and their 16-bit dirty block masks (`sift_seg_refresh_bounds`).
-pub fn collect_dirty_sbs<H: LiveBoundsHost>(
+pub fn collect_dirty_sbs<H: DirtyBlocks>(
     host: &mut H,
     nsb_dm: i64,
     sb_lo: u32,

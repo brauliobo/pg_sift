@@ -1,43 +1,15 @@
-use crate::bitmap_api::{cur_seek as sift_seek, sift_cur_peek_gid};
-use crate::bmw128::{SiftLive2BoundEntryC, sift_rs_live2_apply_bounds};
-use crate::consts::{SIFT_FIELD_BASE, SIFT_KERN_PAD, SIFT_LIVE2_BOUNDS_MAX, SIFT_TERM_INLINE};
-use crate::deadkeys::sift_bm25_row_max_bound;
-use crate::fielddl_api::sift_seg_field_avgdl_ref;
-use crate::host::{
-    check_interrupts_err, host_mcxt_create_checked, mcxt_create, pg_alloc, pg_alloc_res, pg_mcxt_current,
-    pg_mcxt_delete, pg_mcxt_reset, pg_repalloc, rs_register_drop, unwrap_or_raise,
-};
-use crate::liveness::{live2_rows_rs, live2_rs, seg_page_mask_live_rs};
-use crate::posting_api::{
-    CSiftPostingCursor, sift_post_cursor, sift_post_open, sift_post_open_uncached, sift_post_window_bound,
-    sift_post_window_seek,
-};
-use crate::posting_tf_api::{sift_post_block_tf, sift_post_bounds, sift_post_group_all_tf1};
-use crate::seg_abi::{
-    CDocMap, CSiftDocChunk, CSiftLive, CSiftLive2HeaderData, CSiftScoreRef, CSiftSegment, SIFT_BLK_PAGES,
-    SIFT_MAX_FIELDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS,
-};
-use crate::seg_abi::{GroupPages, OffsetMask};
-use crate::segment::{
-    docmap_rs, docref_rs, index_sb_rs, load_sb_rs, seg_block_dl_rs, seg_block_field_dl_rs, seg_docs_next_rs,
-    seg_nfields_rs,
-};
-use crate::walk_driver::{
-    RsBoundSession, sift_rs_lb_collect, sift_rs_lb_drain, sift_rs_lb_drop, sift_rs_lb_len, sift_rs_lb_term,
-};
-use crate::{SiftBm25, SiftCur, SiftTermInfo};
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_bm25::SIFT_BLKS_PER_SB;
-use sift_bm25::posting::tf::CGroupBounds;
-use sift_bm25::walk_driver::LiveBoundsHost;
-use sift_bm25::walk_verify::sb_dirty_blocks;
-use sift_host::SiftError;
+use crate::SiftTermInfo;
+use crate::bmw128::sift_rs_live2_apply_bounds;
+use crate::host::unwrap_or_raise;
+use crate::liveness::live2_rs;
+use crate::posting_api::{CSiftPostingCursor, sift_post_open, sift_post_open_uncached};
+use crate::seg_abi::SIFT_BLKS_PER_SB;
+use crate::seg_abi::{CSiftSegment, SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
-use sift_pg_core::bm25::simd::SiftGrp;
+#[cfg(feature = "host-pg")]
+mod refresh;
+#[cfg(feature = "host-pg")]
+pub(crate) use refresh::sift_seg_refresh_bounds;
 /// C-ABI mirror of `SiftLive2BoundsHdr` in `src/core/f1/page.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -49,38 +21,13 @@ pub struct CSiftLive2BoundsHdr {
     pub checksum: u32,
     pub pad: u32,
 }
+use crate::dispatch::io::pg_live2_bounds_read;
 #[cfg(feature = "host-pg")]
 pub(super) use crate::dispatch::io::pg_seg_index_nfields_pg;
 pub(super) use crate::dispatch::io::{pg_budget_check_label, pg_live2_dead_fields};
-use crate::dispatch::io::{pg_live2_bounds_header, pg_live2_bounds_read};
 pub(super) use crate::dispatch::io::{seg_corrupt_msg, seg_maint_budget, segcache_get, segcache_ready};
-use crate::dispatch::io::{seg_live_copy, seg_live2_header, seg_sr_release, seg_sr_unlock};
-#[inline]
-pub(crate) unsafe fn seg_live_of(seg: &CSiftSegment) -> CSiftLive {
-    unsafe {
-        let h = &*seg.hdr;
-        CSiftLive {
-            index: seg.index,
-            seg_gen: seg.entry.seg_gen,
-            first: h.live_first,
-            npages: h.live_npages,
-            nsb: h.sb_hi.saturating_sub(h.sb_lo).saturating_add(1),
-            nbits: h.ndocs,
-        }
-    }
-}
-#[inline]
-const fn typealign8(v: u64) -> u64 {
-    (v + 7) & !7
-}
-#[inline]
-fn live2_dirty_start(h: &CSiftLive2HeaderData) -> u64 {
-    h.reg_off - typealign8(u64::from(h.nsb).div_ceil(8))
-}
-#[inline]
-fn is_field_term(first: u8, nfields: c_int) -> bool {
-    nfields > 0 && first >= SIFT_FIELD_BASE && first < SIFT_FIELD_BASE + (nfields as u8)
-}
+
+pub(crate) use crate::seg_abi::seg_live_of;
 #[inline]
 pub(crate) unsafe fn seg_post_open(
     seg: &mut CSiftSegment,
@@ -110,7 +57,7 @@ pub(crate) unsafe fn seg_post_open_local(
     }
 }
 /* ---- 1. bm25/livebounds.c ---- */
-pub(crate) unsafe fn sift_seg_has_live_bounds(seg: *mut CSiftSegment) -> bool {
+pub(crate) unsafe fn sift_seg_has_live_bounds(seg: &mut CSiftSegment) -> bool {
     unsafe {
         let seg_ref = &*seg;
         if seg_ref.fmt < SIFT_SEGFMT_LIVEROWS || (seg_ref.entry.flags & SIFT_SEG_DIRTY) == 0 {
@@ -128,338 +75,16 @@ pub(crate) unsafe fn sift_seg_has_live_bounds(seg: *mut CSiftSegment) -> bool {
     }
 }
 pub(crate) unsafe fn sift_seg_apply_live_bounds(
-    seg: *mut CSiftSegment,
+    seg: &mut CSiftSegment,
     post_off: u64,
     sb: u32,
-    disk: *const u8,
-    out: *mut u8,
+    bounds: &mut [u8; SIFT_BLKS_PER_SB],
 ) -> bool {
     unsafe {
         if !sift_seg_has_live_bounds(seg) {
             return false;
         }
         let l2 = &*unwrap_or_raise(live2_rs(&mut *seg));
-        sift_rs_live2_apply_bounds(l2.bounds.cast::<SiftLive2BoundEntryC>(), l2.nbounds, post_off, sb, disk, out)
-    }
-}
-struct BoundScan {
-    seg: *mut CSiftSegment,
-    live: CSiftLive,
-    h: CSiftLive2HeaderData,
-    dm: *mut CDocMap,
-    ref_s: CSiftScoreRef,
-    nfields: c_int,
-    cx: *mut sift_abi::HostMemCtx,
-    termcx: *mut sift_abi::HostMemCtx,
-    sess: *mut RsBoundSession,
-    pc: *mut CSiftPostingCursor,
-    cur: *mut SiftCur,
-    gb: *const CGroupBounds,
-    ngb: c_int,
-    dc: CSiftDocChunk,
-    bm: SiftBm25,
-    blk_tf: *mut u8,
-    tfcap: u32,
-    cur_grp: *const SiftGrp,
-    dl: [*const u16; SIFT_BLK_PAGES],
-    zero: [u16; SIFT_OFFMASK_WORDS * 64],
-}
-unsafe extern "C" fn lb_drop_void(p: *mut c_void) {
-    unsafe { sift_rs_lb_drop(p.cast::<RsBoundSession>()) };
-}
-unsafe fn sb_dirty_blocks_res(seg: *mut CSiftSegment, dm: &mut CDocMap, i: i64) -> Result<u32, SiftError> {
-    unsafe {
-        let r = docref_rs(&mut *seg, dm, i as u32)?;
-        let sb = r.sb;
-        load_sb_rs(&mut *seg, dm, i)?;
-        index_sb_rs(&mut *seg, dm)?;
-        let rows_ptr = live2_rows_rs(&mut *seg, sb)?;
-        let pages_match = if rows_ptr.is_null() {
-            false
-        } else {
-            let (rp, dp) = ((&*rows_ptr).pages, dm.pagemask);
-            rp[..dp.len()] == dp[..] && rp[dp.len()..].iter().all(|&w| w == 0)
-        };
-        if !pages_match {
-            let seg_ref = &*seg;
-            let msg = format!("The live rows of SB {sb} are not those of its pages.\0");
-            seg_corrupt_msg(sift_pg_base::pg::held(seg_ref.index), seg_ref.entry.seg_gen, msg.as_ptr().cast())?;
-        }
-        let rows = &*rows_ptr;
-        let ix = &*dm.ix;
-        let mut has_row = [false; SIFT_SB_PAGES];
-        for (p, hr) in has_row.iter_mut().enumerate() {
-            *hr = !ix.rows[p].is_null();
-        }
-        Ok(sb_dirty_blocks(
-            &has_row,
-            &ix.maskidx,
-            opt_slice(dm.om, SIFT_SB_PAGES * SIFT_OFFMASK_WORDS),
-            opt_slice(rows.off, (dm.np.max(0) as usize) * (rows.w as usize)),
-            rows.w as usize,
-        ))
-    }
-}
-impl LiveBoundsHost for BoundScan {
-    fn docref_sb(&mut self, i: i64) -> Result<u32, SiftError> {
-        unsafe { docref_rs(&mut *self.seg, &mut *self.dm, i as u32) }.map(|r| r.sb)
-    }
-
-    fn read_dirty_chunk(&mut self, base: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        seg_live_copy(&self.live, live2_dirty_start(&self.h) + base, dst)
-    }
-
-    fn sb_dirty_blocks(&mut self, i: i64) -> Result<u32, SiftError> {
-        unsafe { sb_dirty_blocks_res(self.seg, &mut *self.dm, i) }
-    }
-
-    fn release_sr(&mut self) {
-        // SAFETY: `self.seg` is valid.
-        unsafe { seg_sr_release(&mut (&mut *self.seg).sr) };
-    }
-
-    fn check_interrupts(&mut self) -> Result<(), SiftError> {
-        check_interrupts_err()
-    }
-
-    fn peek_gid(&mut self, target_sb: u32) -> Result<u32, SiftError> {
-        // SAFETY: `self.cur` is valid during term tightening.
-        Ok(unsafe { sift_cur_peek_gid(self.cur, target_sb) })
-    }
-
-    fn lookup_disk_bounds(
-        &mut self,
-        gid: u32,
-        wpos: &mut u32,
-        out: &mut [u8; SIFT_BLKS_PER_SB],
-    ) -> Result<bool, SiftError> {
-        // SAFETY: `self.gb` or `self.pc` is valid during term tightening.
-        unsafe {
-            if !self.gb.is_null() {
-                let gbs = opt_slice(self.gb, self.ngb.max(0) as usize);
-                if let Ok(idx) = gbs.binary_search_by_key(&gid, |g| g.gid) {
-                    out.copy_from_slice(&gbs[idx].blk_bound);
-                    return Ok(true);
-                }
-                return Ok(false);
-            }
-            *wpos = sift_post_window_seek(self.pc, *wpos, gid);
-            if *wpos < (self.ngb as u32) {
-                let wb = &*sift_post_window_bound(self.pc, *wpos);
-                if wb.gid == gid {
-                    out.copy_from_slice(&wb.blk_bound);
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        }
-    }
-
-    fn seek_and_load_docs(&mut self, gid: u32) -> Result<bool, SiftError> {
-        // SAFETY: `self.cur` and `self.seg` are valid.
-        unsafe {
-            self.cur_grp = sift_seek(self.cur, gid);
-            seg_sr_unlock(&mut (&mut *self.seg).sr);
-            if self.cur_grp.is_null() {
-                return Ok(false);
-            }
-            let has = seg_docs_next_rs(&mut *self.seg, gid, &mut self.dc)?;
-            Ok(has && self.dc.sb == gid)
-        }
-    }
-
-    fn grp_data(&self) -> (GroupPages, usize, &[u8]) {
-        // SAFETY: `self.cur_grp` is non-null after `seek_and_load_docs` returns `Ok(true)`.
-        unsafe {
-            let g = &*self.cur_grp;
-            let np: usize = g.pages.iter().map(|w| w.count_ones() as usize).sum();
-            (g.pages, g.w as usize, opt_slice(g.off, np * (g.w as usize)))
-        }
-    }
-
-    fn page_mask_live(&mut self, page: i32, mask: &mut OffsetMask) -> Result<bool, SiftError> {
-        let cnt = unsafe { seg_page_mask_live_rs(&mut *self.seg, &self.dc, page as usize, mask.as_mut_ptr())? };
-        Ok(cnt != 0)
-    }
-
-    fn group_all_tf1(&mut self) -> Result<bool, SiftError> {
-        // SAFETY: `self.pc` is valid.
-        Ok(unsafe { sift_post_group_all_tf1(self.pc) })
-    }
-
-    fn read_block_tf(&mut self, base: u32, cnt: u32) -> Result<(), SiftError> {
-        // SAFETY: grows `self.blk_tf` in `self.cx` as needed and decodes block TFs.
-        unsafe {
-            let need = cnt + (SIFT_KERN_PAD as u32);
-            if need > self.tfcap {
-                let ncap = need.max(if self.tfcap != 0 { self.tfcap * 2 } else { 1024 });
-                let nb = crate::host::host_out(ptr::null_mut(), |nb, eb| {
-                    if self.blk_tf.is_null() {
-                        pg_alloc(self.cx, ncap as usize, false, false, nb, eb)
-                    } else {
-                        pg_repalloc(self.blk_tf.cast(), ncap as usize, false, nb, eb)
-                    }
-                })?;
-                self.blk_tf = nb.cast::<u8>();
-                self.tfcap = ncap;
-            }
-            sift_post_block_tf(self.pc, base, cnt, self.blk_tf);
-        }
-        Ok(())
-    }
-
-    fn load_block_dl(&mut self, blk: i32, live_pages: u32, field: i32) -> Result<(), SiftError> {
-        unsafe {
-            if field >= 0 {
-                seg_block_field_dl_rs(
-                    &mut *self.seg,
-                    &self.dc,
-                    blk as usize,
-                    live_pages,
-                    field as usize,
-                    self.dl.as_mut_ptr(),
-                )
-            } else {
-                seg_block_dl_rs(&mut *self.seg, &self.dc, blk as usize, live_pages, self.dl.as_mut_ptr())
-            }
-        }
-    }
-
-    fn row_max_bound(
-        &self,
-        pg: usize,
-        tm: &OffsetMask,
-        tmc: &OffsetMask,
-        all_tf1: bool,
-        max_q: u8,
-        cur_bound: u8,
-        rank: &mut u32,
-    ) -> u8 {
-        let drow = if !self.dl[pg].is_null() { self.dl[pg] } else { self.zero.as_ptr() };
-        let tf = if all_tf1 { ptr::null() } else { self.blk_tf };
-        // SAFETY: `self.bm`, `tm`, `tmc`, `tf`, `drow`, and `rank` are valid.
-        unsafe { sift_bm25_row_max_bound(&self.bm, tm.as_ptr(), tmc.as_ptr(), tf, drow, max_q, cur_bound, rank) }
-    }
-}
-unsafe fn bound_term(bs: &mut BoundScan, term: &[u8], info_ref: &SiftTermInfo) -> Result<bool, SiftError> {
-    unsafe {
-        if (info_ref.flags & SIFT_TERM_INLINE) != 0 || info_ref.df == 0 {
-            return Ok(true);
-        }
-        let field = match term.first() {
-            Some(&b) if is_field_term(b, bs.nfields) => c_int::from(b - SIFT_FIELD_BASE),
-            _ => -1,
-        };
-        let mut avgdl =
-            if field >= 0 { sift_seg_field_avgdl_ref(&mut *bs.seg, field) } else { (&*(&*bs.seg).hdr).avgdl_ref };
-        if avgdl <= 0.0 {
-            avgdl = 1.0;
-        }
-        bs.bm = SiftBm25 { k1: bs.ref_s.k1, b: bs.ref_s.b, avgdl, c0: 0.0, c1: 0.0 };
-        bs.pc = seg_post_open_local(&mut *bs.seg, info_ref, bs.termcx.as_ref());
-        bs.gb = sift_post_bounds(bs.pc, &raw mut bs.ngb);
-        bs.cur = sift_post_cursor(bs.pc);
-        let sess = bs.sess;
-        let res = sift_rs_lb_term(&mut *sess, bs, info_ref.post_off, info_ref.df, field);
-        seg_sr_release(&mut (&mut *bs.seg).sr);
-        pg_mcxt_reset(bs.termcx);
-        res?;
-        check_interrupts_err()?;
-        Ok(true)
-    }
-}
-pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *const CSiftScoreRef) {
-    unsafe {
-        if (&*seg).fmt < SIFT_SEGFMT_LIVEROWS {
-            return;
-        }
-        let l = seg_live_of(&*seg);
-        let h = unwrap_or_raise(seg_live2_header(&l));
-        let Some(bh) = unwrap_or_raise(pg_live2_bounds_header(&l, &h)).filter(|bh| bh.ndead != h.ndead) else {
-            return;
-        };
-        let cx = host_mcxt_create_checked(pg_mcxt_current().as_ref(), c"sift live bounds refresh", false);
-        let termcx = match mcxt_create(cx.as_ref(), c"sift live bounds term", false) {
-            Ok(p) => p,
-            Err(e) => {
-                pg_mcxt_delete(cx);
-                crate::host::raise_sift_err(e);
-            }
-        };
-        let dm = unwrap_or_raise(docmap_rs(&mut *seg));
-        let nf = unwrap_or_raise(seg_nfields_rs(&mut *seg));
-        let l2 = &mut *unwrap_or_raise(live2_rs(&mut *seg));
-        l2.rok = false;
-        let ref_s = if !ref_p.is_null() {
-            *ref_p
-        } else {
-            CSiftScoreRef { k1: 1.2, b: 0.75, avgdl: 0.0, avgdl_ref: [0.0; SIFT_MAX_FIELDS] }
-        };
-        let mut bs = BoundScan {
-            seg,
-            live: l,
-            h,
-            dm,
-            ref_s,
-            nfields: nf,
-            cx,
-            termcx,
-            sess: ptr::null_mut(),
-            pc: ptr::null_mut(),
-            cur: ptr::null_mut(),
-            gb: ptr::null(),
-            ngb: 0,
-            dc: FromZeros::new_zeroed(),
-            bm: SiftBm25::default(),
-            blk_tf: ptr::null_mut(),
-            tfcap: 0,
-            cur_grp: ptr::null(),
-            dl: [ptr::null(); SIFT_BLK_PAGES],
-            zero: [0u16; SIFT_OFFMASK_WORDS * 64],
-        };
-        let sb_lo = (&*(&*seg).hdr).sb_lo;
-        let dm_nsb = i64::from((&*dm).nsb);
-        let (sess, ndirty) = match sift_rs_lb_collect(
-            &mut bs,
-            bh.cap.min(SIFT_LIVE2_BOUNDS_MAX),
-            dm_nsb,
-            sb_lo,
-            u64::from(h.nsb).div_ceil(8),
-        ) {
-            Ok(pair) => pair,
-            Err(e) => {
-                pg_mcxt_delete(cx);
-                crate::host::raise_sift_err(e);
-            }
-        };
-        bs.sess = sess;
-        rs_register_drop(cx, bs.sess.cast(), lb_drop_void);
-        if ndirty > 0 {
-            unwrap_or_raise((*seg).dict_mut().scan(None, None, |term, info| bound_term(&mut bs, term, info)));
-        }
-        let nout = sift_rs_lb_len(&*bs.sess);
-        let mut entries: *mut SiftLive2BoundEntryC = ptr::null_mut();
-        if nout > 0 {
-            entries = match pg_alloc_res::<SiftLive2BoundEntryC>(
-                cx.as_ref(),
-                (nout as usize) * size_of::<SiftLive2BoundEntryC>(),
-                false,
-                false,
-            ) {
-                Ok(p) => p,
-                Err(e) => {
-                    pg_mcxt_delete(cx);
-                    crate::host::raise_sift_err(e);
-                }
-            };
-            sift_rs_lb_drain(&mut *bs.sess, entries.cast());
-        }
-        let res_set =
-            crate::dispatch::io::pg_live2_set_bounds(&l, &h, opt_slice(entries.cast(), nout as usize), h.ndead);
-        l2.bounds_loaded = false;
-        l2.rok = false;
-        seg_sr_release(&mut (&mut *seg).sr);
-        pg_mcxt_delete(cx);
-        unwrap_or_raise(res_set);
+        sift_rs_live2_apply_bounds(opt_slice(l2.bounds, l2.nbounds as usize), post_off, sb, bounds)
     }
 }

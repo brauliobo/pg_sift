@@ -1,16 +1,12 @@
 use super::SiftTermInfo;
 use core::ffi::c_int;
 use sift_bm25::walk_verify::{
-    CDfClassStats, CLive2BoundEntry, CPartStats, account_df_class, df_class, doc_rank, verify_live2_bounds,
-    walk_account_term, walk_check_tids,
+    CDfClassStats, CLive2BoundEntry, CPartStats, account_df_class, df_class, verify_live2_bounds, walk_account_term,
+    walk_check_tids,
 };
 pub type SiftLive2BoundEntry = CLive2BoundEntry;
 pub type SiftPartStats = CPartStats;
 pub type SiftDfClassStats = CDfClassStats;
-pub unsafe fn sift_rs_doc_rank(rank_base: u64, before_page: u32, om: *const u64, off: c_int) -> u64 {
-    let om_ref = unsafe { &*(om.cast::<[u64; 8]>()) };
-    doc_rank(rank_base, before_page, om_ref, off as usize)
-}
 pub fn sift_rs_df_class(df: u32) -> c_int {
     df_class(df)
 }

@@ -5,13 +5,13 @@ use core::ffi::CStr;
 use sift_host::SiftError;
 
 use crate::bitmap::{
-    ContainerType, SiftTid, check_blob, chunk_check, chunk_encode, decode_array_entry, decode_keylist, pages_count,
-    stn, w_for,
+    ContainerType, SIFT_GROUP_PAGES, SIFT_MAX_W, SiftTid, check_blob, chunk_check, chunk_encode, decode_array_entry,
+    decode_keylist, pages_count, w_for,
 };
 
 /// Maps a `chunk_check` / `check_blob` / `decode_keylist` error message to a static C string.
 #[must_use]
-pub(crate) fn bitmap_err_cstr(err: &SiftError) -> &'static CStr {
+pub fn bitmap_err_cstr(err: &SiftError) -> &'static CStr {
     let msg = match err.kind() {
         sift_host::SiftErrorKind::CorruptData { msg, .. } => msg.as_str(),
         _ => "",
@@ -106,43 +106,59 @@ pub fn chunk_encode_with_scan(
     if is_arr { 4 + (count as usize) * es } else { 36 + np * w }
 }
 
-/// Decodes an array chunk's payload (`entries` after the 4-byte header) into `pages` and `buf`.
-pub fn chunk_decode_array_into(
-    entries: &[u8],
-    n: u32,
-    w: usize,
-    pages: &mut [u64; 4],
-    buf: &mut [u8],
-) -> Result<(), &'static CStr> {
-    *pages = [0u64; 4];
-    let mut cur = 0u64;
-    let mut r = 0usize;
-    let mut last = u32::MAX;
-    for k in 0..n as usize {
-        let (pg, o) = decode_array_entry(entries, k, w);
-        if pg != last {
-            if last != u32::MAX && pg < last {
-                return Err(crate::damage::GROUP_ORDER);
-            }
-            if w <= 8 && last != u32::MAX {
-                stn(&mut buf[(r - 1) * w..r * w], w, cur);
-            }
-            cur = 0;
-            r += 1;
-            last = pg;
-            pages[(pg >> 6) as usize] |= 1u64 << (pg & 63);
-            if w > 8 {
-                buf[(r - 1) * w..r * w].fill(0);
-            }
+#[derive(Debug)]
+pub struct GroupBuilder<F> {
+    pages: [u64; 4],
+    mask: [u8; SIFT_MAX_W],
+    last: Option<u32>,
+    width: usize,
+    emit: F,
+}
+
+impl<F: FnMut(&[u8])> GroupBuilder<F> {
+    pub fn new(width: usize, emit: F) -> Result<Self, &'static CStr> {
+        if !super::group_width_ok(width) {
+            return Err(c"GROUPED group width is invalid");
         }
-        if w <= 8 {
-            cur |= 1u64 << o;
-        } else {
-            buf[(r - 1) * w + (o >> 3) as usize] |= 1u8 << (o & 7);
+        Ok(Self { pages: [0; 4], mask: [0; SIFT_MAX_W], last: None, width, emit })
+    }
+
+    pub fn add(&mut self, page: u32, offset: u32) -> Result<(), &'static CStr> {
+        if page as usize >= SIFT_GROUP_PAGES || offset as usize >= self.width * 8 {
+            return Err(c"GROUPED array entry lies outside its page bitmap");
         }
+        if self.last != Some(page) {
+            if let Some(last) = self.last {
+                if page < last {
+                    return Err(crate::damage::GROUP_ORDER);
+                }
+                (self.emit)(&self.mask[..self.width]);
+                self.mask[..self.width].fill(0);
+            }
+            self.last = Some(page);
+            self.pages[(page >> 6) as usize] |= 1u64 << (page & 63);
+        }
+        self.mask[(offset >> 3) as usize] |= 1 << (offset & 7);
+        Ok(())
     }
-    if w <= 8 && last != u32::MAX {
-        stn(&mut buf[(r - 1) * w..r * w], w, cur);
+
+    pub fn finish(mut self) -> [u64; 4] {
+        if self.last.is_some() {
+            (self.emit)(&self.mask[..self.width]);
+        }
+        self.pages
     }
-    Ok(())
+}
+
+pub fn chunk_decode_array_into(entries: &[u8], w: usize, emit: impl FnMut(&[u8])) -> Result<[u64; 4], &'static CStr> {
+    let stride = if w <= 32 { 2 } else { 4 };
+    if !entries.len().is_multiple_of(stride) {
+        return Err(c"GROUPED array group has the wrong size");
+    }
+    let mut group = GroupBuilder::new(w, emit)?;
+    for k in 0..entries.len() / stride {
+        let (pg, offset) = decode_array_entry(entries, k, w);
+        group.add(pg, offset)?;
+    }
+    Ok(group.finish())
 }

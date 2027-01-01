@@ -2,20 +2,21 @@ use crate::SiftSegEntry;
 use crate::analyze_doc::unique_term;
 use crate::dispatch::live::index_analyzer_config;
 use crate::guard::opt_slice;
-use crate::index_access::build::progress::{unique_end_rs, unique_lock_tid_rs, unique_raise_dup_rs, unique_wait_rs};
+use crate::index_access::build::progress::{unique_lock_tid_rs, unique_raise_dup_rs, unique_wait_rs};
 use crate::index_access::byte_sort::{ByteSort, Reads};
 use crate::index_access::document::KeyColumns;
 use crate::index_access::host::system::{
     Bm25aDirMeta, Bm25aProbeRowOut, bm25a_mcxt_delete, bm25a_mcxt_mem_allocated, bm25a_mcxt_reset,
-    bm25a_mcxt_set_parent, bm25a_mem_sample, bm25a_unique_dir_read_try, bm25a_unique_fetch_begin_try,
-    bm25a_unique_fetch_end, bm25a_unique_fetch_row_values_try, bm25a_unique_probe_row_try,
-    bm25a_unique_prober_open_try, bm25a_unique_seg_close, bm25a_unique_seg_open_try, bm25a_work_mem_kb,
+    bm25a_mcxt_set_parent, bm25a_mem_sample, bm25a_unique_dir_read_try, bm25a_work_mem_kb,
 };
+use crate::index_access::requests::{ProbeBegin, ProbeRow, Request};
 use crate::index_access::safe_requests::count_visit;
 use crate::index_access::{check_interrupts, child_context, guarded_call, pack_tid, unpack_tid, with_current};
+use crate::planner_maintenance::pg_syms::{ExecDropSingleTupleTableSlot, FreeExecutorState};
 use crate::planner_maintenance::wread::WbufReader;
 use crate::seg_abi::CSiftSegment;
 use crate::seg_abi::OffsetMask;
+use crate::segment::{open_segment, sift_seg_close};
 use crate::text_index::TextIndex;
 use core::ffi::{c_int, c_void};
 use core::ptr::{self, NonNull};
@@ -34,24 +35,18 @@ fn scan_seg_candidates(
     cx: McxtRef<'_>,
     found: &mut Vec<u64>,
 ) -> Result<(), SiftError> {
-    let mut info: crate::SiftTermInfo = sift_pg_base::zero::FromZeros::new_zeroed();
-    // SAFETY: `seg` is a live open segment and `term` holds `SIFT_UNIQUE_TERM_BYTES` bytes.
-    let hit = guarded_call(|| unsafe {
-        crate::seg_live_api::sift_seg_lookup(seg, term.as_ptr().cast(), SIFT_UNIQUE_TERM_BYTES as c_int, &mut info)
-    })?;
-    if !hit {
+    let Some(info) = (unsafe { crate::liveness::seg_lookup_rs(seg, term) })? else {
         return Ok(());
-    }
+    };
     // SAFETY: `seg` is open and `cx` outlives the posting cursor.
     let (cur, mut sb) = guarded_call(|| unsafe {
         let sr = &raw mut seg.sr;
         let pc = crate::posting_api::sift_post_open(sr, &info, cx.as_ptr());
-        (crate::posting_api::sift_post_cursor(pc), (*seg.hdr).sb_lo)
+        (crate::posting_api::sift_post_cursor(pc), seg.header().sb_lo)
     })?;
     loop {
         // SAFETY: `cur` is a live posting cursor in `cx`.
-        let g = guarded_call(|| unsafe { (*cur).seek.map_or(ptr::null(), |f| f(cur, sb)) })?;
-        let Some(gr) = (unsafe { g.as_ref() }) else {
+        let Some(gr) = guarded_call(|| unsafe { crate::bitmap_api::cur_seek(&mut *cur, sb) })? else {
             break;
         };
         let gid = gr.gid;
@@ -73,10 +68,7 @@ fn scan_seg_candidates(
                         *word_out = sift_abi::bytes::word_at_le(chunk);
                     }
                 }
-                // SAFETY: `seg` is open and `mask` has `SIFT_OFFMASK_WORDS` words.
-                guarded_call(|| unsafe {
-                    crate::seg_live_api::sift_seg_live_mask(seg, gid, page as c_int, mask.as_mut_ptr());
-                })?;
+                unsafe { crate::liveness::seg_live_mask_rs(seg, gid, page as c_int, &mut mask) }?;
                 let base = (u64::from(gid) * (1u64 << sift_bm25::SIFT_SB_SHIFT) + page as u64) << 16;
                 for (j, &mw) in mask.iter().enumerate() {
                     let mut m = mw;
@@ -120,17 +112,11 @@ fn key_lock_tid(key: u64) -> (u32, u16) {
     ((key >> 16) as u32, ((key % u64::from(u16::MAX)) + 1) as u16)
 }
 struct CachedSeg {
-    seg: *mut CSiftSegment,
+    seg: NonNull<CSiftSegment>,
     mcxt: NonNull<sift_abi::HostMemCtx>,
 }
 pub(crate) struct Prober {
-    index: *mut sift_abi::HostRel,
-    heap: *mut sift_abi::HostRel,
-    info: *mut sift_abi::PgIndexInfo,
-    estate: *mut sift_abi::PgExecutorState,
-    slot: *mut sift_abi::HostSlot,
-    fetch: *mut c_void,
-    predicate: *mut c_void,
+    state: ProbeBegin,
     segcx: Option<NonNull<sift_abi::HostMemCtx>>,
     dir_version: u32,
     held: usize,
@@ -140,32 +126,22 @@ pub(crate) struct Prober {
 impl Prober {
     fn index(&self) -> &sift_abi::HostRel {
         // SAFETY: `Prober::open` requires `self.index` to stay open for `self`.
-        unsafe { &*self.index }
+        unsafe { &*self.state.index }
     }
     fn heap(&self) -> &sift_abi::HostRel {
         // SAFETY: `Prober::open` requires `self.heap` to stay open for `self`.
-        unsafe { &*self.heap }
+        unsafe { &*self.state.heap }
     }
     fn open(
         heap: &sift_abi::HostRel,
         index: &sift_abi::HostRel,
         segcx: Option<NonNull<sift_abi::HostMemCtx>>,
     ) -> Result<Self, SiftError> {
-        let (info, estate, slot, fetch, predicate) = bm25a_unique_prober_open_try(heap, index, segcx.is_some())?;
-        Ok(Self {
-            index: index.as_ptr(),
-            heap: heap.as_ptr(),
-            info,
-            estate,
-            slot,
-            fetch,
-            predicate,
-            segcx,
-            dir_version: 0,
-            held: 0,
-            segs: Vec::new(),
-            segs_valid: false,
-        })
+        let state = unsafe {
+            ProbeBegin { heap: heap.as_ptr(), index: index.as_ptr(), copy_slot: segcx.is_some(), ..Default::default() }
+                .invoke()
+        }?;
+        Ok(Self { state, segcx, dir_version: 0, held: 0, segs: Vec::new(), segs_valid: false })
     }
     fn probe_row(
         &mut self,
@@ -174,30 +150,45 @@ impl Prober {
         values: &[u64],
         isnull: &[bool],
     ) -> Result<Bm25aProbeRowOut, SiftError> {
-        // SAFETY: `self` owns live executor handles and caller provides valid key arrays.
-        unsafe {
-            bm25a_unique_probe_row_try(
-                self.index(),
-                self.info,
-                &*self.estate,
-                &*self.slot,
-                self.fetch,
-                self.predicate,
-                blk,
-                off,
-                values,
-                isnull,
-            )
-        }
+        let row = ProbeRow {
+            probe: &self.state,
+            keys: values.as_ptr(),
+            nulls: isnull.as_ptr(),
+            block: blk,
+            offset: off,
+            ..Default::default()
+        };
+        let a = unsafe { row.invoke() }?;
+        Ok(Bm25aProbeRowOut { status: a.status, xwait: a.xid, token: a.token })
+    }
+    fn fetch_row(
+        &mut self,
+        block: u32,
+        offset: u16,
+        values: &mut [u64; INDEX_MAX_KEYS],
+        isnull: &mut [bool; INDEX_MAX_KEYS],
+    ) -> Result<bool, SiftError> {
+        let row = ProbeRow {
+            probe: &self.state,
+            values: values.as_mut_ptr(),
+            isnull: isnull.as_mut_ptr(),
+            block,
+            offset,
+            ..Default::default()
+        };
+        Ok(unsafe { row.invoke() }?.found)
     }
 }
 impl Drop for Prober {
     fn drop(&mut self) {
-        if !self.estate.is_null() {
-            // SAFETY: `self` owns these executor handles until closed once here.
-            unsafe { unique_end_rs(self.fetch, &*self.slot, &*self.estate) };
-            (self.fetch, self.slot, self.estate) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        }
+        let state = &self.state;
+        let _ = guarded_call(|| unsafe {
+            if !state.fetch.is_null() {
+                sift_pg_sys::pg::table_index_fetch_end(state.fetch);
+            }
+            ExecDropSingleTupleTableSlot(state.slot);
+            FreeExecutorState(state.estate);
+        });
     }
 }
 struct DirSnapshotInfo {
@@ -242,7 +233,7 @@ fn scan_candidates(
     }
     let (mut found, mut cur_gens) = (Vec::new(), HashSet::new());
     // SAFETY: `p.index` is an open text index for the lifetime of `p`.
-    let text_index = unsafe { TextIndex::from_raw(p.index) };
+    let text_index = unsafe { TextIndex::from_raw(p.index().as_ptr()) };
     for (i, e) in entries[..nsegs].iter().enumerate() {
         if e.kind == SIFT_SEG_IMMUTABLE {
             cur_gens.insert(e.seg_gen);
@@ -250,20 +241,26 @@ fn scan_candidates(
                 continue;
             }
             let (seg, dedicated) = if p.segs_valid
-                && let Some(cs) = p.segs.get_mut(i).and_then(Option::take)
+                && let Some(mut cs) = p.segs.get_mut(i).and_then(Option::take)
             {
                 // SAFETY: cached segment's context stays live under `p.segcx`.
                 p.held = p.held.saturating_sub(unsafe { bm25a_mcxt_mem_allocated(cs.mcxt.as_ptr(), false) });
-                (cs.seg, Some(cs.mcxt))
+                (unsafe { cs.seg.as_mut() }, Some(cs.mcxt))
             } else {
                 let once = !(p.segs_valid && p.held < budget);
-                let (s, mc) = bm25a_unique_seg_open_try(p.index(), e, once, segcx.mcxt())?;
-                (s.cast(), (!once).then(|| NonNull::new(mc)).flatten())
+                let parent = segcx.mcxt();
+                let cx = if once {
+                    parent
+                } else {
+                    unsafe { &*crate::host::mcxt_create(Some(parent), c"sift unique reader", false)? }
+                };
+                let seg = unsafe { open_segment(p.index(), e, cx, once)? };
+                (seg, (!once).then(|| NonNull::from(cx)))
             };
             // SAFETY: `seg` is a live open segment and `segcx` stays alive for the scan.
             let scan_res = unsafe {
-                let res = scan_seg_candidates(&mut *seg, &term, segcx.mcxt(), &mut found);
-                bm25a_unique_seg_close(seg.cast());
+                let res = scan_seg_candidates(seg, &term, segcx.mcxt(), &mut found);
+                sift_seg_close(seg);
                 res
             };
             if let Some(mc) = dedicated {
@@ -276,7 +273,7 @@ fn scan_candidates(
                         && let Some(parent) = p.segcx
                     {
                         bm25a_mcxt_set_parent(mc.as_ptr(), parent.as_ptr());
-                        p.segs[i] = Some(CachedSeg { seg, mcxt: mc });
+                        p.segs[i] = Some(CachedSeg { seg: NonNull::from(seg), mcxt: mc });
                         p.held += bytes;
                     } else {
                         bm25a_mcxt_delete(mc.as_ptr());
@@ -372,7 +369,8 @@ fn unique_check_impl(
     layout: u32,
 ) -> Result<bool, SiftError> {
     let (lock_blk, lock_off) = key_lock_tid(key);
-    p.fetch = bm25a_unique_fetch_begin_try(p.heap())?;
+    let fetch = guarded_call(|| unsafe { sift_pg_sys::pg::table_index_fetch_begin(p.heap().as_ptr().cast()) })?;
+    p.state.fetch = fetch;
     let probe_res = with_current(|parent| {
         let attempt_cx = child_context(parent, c"sift unique attempt")?;
         let mut host = LockedProbeHost {
@@ -394,10 +392,13 @@ fn unique_check_impl(
         };
         probe_locked(&mut host)
     });
-    // SAFETY: `p.fetch` was opened above.
-    unsafe { bm25a_unique_fetch_end(&*p.slot, p.fetch) };
-    p.fetch = ptr::null_mut();
+    p.state.fetch = ptr::null_mut();
+    let closed = guarded_call(|| unsafe {
+        sift_pg_sys::pg::ExecClearTuple(p.state.slot.cast());
+        sift_pg_sys::pg::table_index_fetch_end(fetch);
+    });
     let duplicated = probe_res?;
+    closed?;
     if check == UNIQUE_CHECK_EXISTING {
         unique_lock_tid_rs(p.index(), lock_blk, lock_off, true)?;
     }
@@ -465,7 +466,7 @@ impl<'a> UniqueBuilder<'a> {
         Ok(self.sort.put(&row)?)
     }
     pub(crate) fn finish(self) -> Result<(), SiftError> {
-        let (mut p, row) = (Prober::open(self.heap, self.index, None)?, Prober::open(self.heap, self.index, None)?);
+        let (mut p, mut row) = (Prober::open(self.heap, self.index, None)?, Prober::open(self.heap, self.index, None)?);
         bm25a_mem_sample();
         let mut sort = self.sort.finish()?;
         bm25a_mem_sample();
@@ -479,20 +480,7 @@ impl<'a> UniqueBuilder<'a> {
                 last = key;
             } else {
                 let (blk, off) = unpack_tid(tid);
-                // SAFETY: `row` owns live executor handles and `values`/`isnull` hold `INDEX_MAX_KEYS` slots.
-                let fetched = unsafe {
-                    bm25a_unique_fetch_row_values_try(
-                        row.info,
-                        &*row.estate,
-                        &*row.slot,
-                        row.fetch,
-                        blk,
-                        off,
-                        &mut values,
-                        &mut isnull,
-                    )
-                }?;
-                if fetched {
+                if row.fetch_row(blk, off, &mut values, &mut isnull)? {
                     for &twin in &same {
                         let (blk, off) = unpack_tid(twin);
                         if p.probe_row(blk, off, &values, &isnull)?.status != 0 {

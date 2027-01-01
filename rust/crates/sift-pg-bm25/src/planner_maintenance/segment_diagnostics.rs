@@ -7,9 +7,7 @@ use super::wbuf_open::wbuf_summary;
 use super::{hook_dispatch, host};
 use crate::consts::{SIFT_BIND_SCORE, SIFT_SEG_WBUF_OPEN, SIFT_TBR_EXACT};
 use crate::dispatch::{pg_check_interrupts, pg_mcxt_current, pg_pfree};
-use crate::eval::{
-    sift_plan_set_tidbridge, sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir, sift_rs_r3_state_query, sift_state_close,
-};
+use crate::eval::{bind_plan, sift_plan_set_tidbridge, sift_state_close};
 use crate::guard::opt_slice;
 use crate::index_access::in_context;
 use crate::posblk::{sift_posblk_get, sift_posblk_open};
@@ -17,7 +15,7 @@ use crate::posblk_api::{sift_posblk_leb, sift_posblk_put};
 use crate::rank::rank_end;
 use crate::rank_abi::Ranker;
 use crate::rank_bounds::rank_begin;
-use crate::rank_search::sift_rs_r3_rank_next;
+use crate::rank_search::rank_next;
 use crate::text_index::{self, TextIndex};
 use crate::{SIFT_POS_EVERY, SiftPosBlk, SiftPosBytes};
 use core::cell::RefCell;
@@ -335,28 +333,22 @@ fn search_listed(
     rows: &ResultSet<'_>,
 ) -> Result<(), SiftError> {
     let mut keys: Vec<u64> = tids.iter().copied().map(key_of).collect();
-    let (mut state, mut query, mut plan) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+
     // SAFETY: the index is open, and everything that is made here lives in `cx` until the end of the search.
     unsafe {
         let bridge = sift_tidbridge_create(cx.as_ptr(), (args.flags as usize) * 1024, SIFT_TBR_EXACT);
         keys.iter().for_each(|&key| sift_tidbridge_add_tid(bridge, key));
         sift_tidbridge_finalize(bridge);
         keys.sort_unstable();
-        host_status!(sift_rs_r3_state_open_dir, index.as_ptr(), Some(cx), ptr::null(), &raw mut state)?;
+        let state = crate::dispatch::eval::eval_state_open_dir_raw(index, Some(cx), ptr::null())?;
         let found = (|| {
-            host_status!(
-                sift_rs_r3_state_query,
-                state,
-                args.query.as_ptr().cast(),
-                args.query.len() as c_int,
-                &raw mut query
-            )?;
-            let (one, none) = (&raw mut query, ptr::null());
-            host_status!(sift_rs_r3_plan_bind, state, one, 1, SIFT_BIND_SCORE, none, ptr::null(), &raw mut plan)?;
+            let query =
+                crate::eval_abi::eval_state_query(&*state, args.query.as_ptr().cast(), args.query.len() as c_int);
+            let plan = bind_plan(&mut *state, &[query], SIFT_BIND_SCORE, None, None)?;
             sift_plan_set_tidbridge(plan, bridge.cast());
             let listed = ptr::from_ref(&keys).cast_mut().cast();
-            let rank = rank_begin(plan, args.limit, Some(row_is_listed), listed)?;
-            let ranked = put_ranked(rank.rs, args.limit, rows);
+            let mut rank = rank_begin(plan, args.limit, Some(row_is_listed), listed)?;
+            let ranked = put_ranked(&mut rank, args.limit, rows);
             rank_end(rank);
             ranked
         })();
@@ -367,15 +359,11 @@ fn search_listed(
 
 /// # Safety
 /// `rank` must be a search that has begun.
-unsafe fn put_ranked(rank: *mut Ranker, limit: i64, rows: &ResultSet<'_>) -> Result<(), SiftError> {
-    let (mut tid, mut score, mut found) = (CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 }, 0.0, false);
+unsafe fn put_ranked(rank: &mut Ranker, limit: i64, rows: &ResultSet<'_>) -> Result<(), SiftError> {
     let mut count = 0;
     while limit <= 0 || count < limit {
         // SAFETY: the caller's.
-        unsafe { host_status!(sift_rs_r3_rank_next, rank, &raw mut tid, &raw mut score, &raw mut found) }?;
-        if !found {
-            break;
-        }
+        let Some((tid, score)) = unsafe { rank_next(rank) }? else { break };
         rows.put([Value::Tid(&tid), Value::Float4(score)])?;
         count += 1;
     }

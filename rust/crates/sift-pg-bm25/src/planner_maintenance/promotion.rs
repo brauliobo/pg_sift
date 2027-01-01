@@ -14,7 +14,7 @@ use crate::index_access::row_texts::{KNOB_NO_HEAP_POSITIONS, RowTexts};
 use crate::index_access::safe_requests::test_setting;
 use crate::index_access::sorted_docs::{SortedDocs, sort_docs};
 use crate::index_access::{check_interrupts, in_context};
-use crate::inv_driver::buffer_terms;
+use crate::inv_api::buffer_terms;
 use crate::seg_abi::CSiftScoreRef;
 use crate::text_index::TextIndex;
 use crate::write::{BuildSpool, IndexWorkspace, TableColumns, TargetPages, segment_spec};

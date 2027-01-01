@@ -7,22 +7,24 @@ use crate::eval_abi::{CSiftIndexState, CWbufTermEnt};
 use crate::host::alloc_typed;
 use crate::host::unwrap_or_raise;
 use crate::posting_tf_api::sift_post_rewind;
-use crate::seg_abi::{CItemPointerData, SIFT_MAX_TERM_BYTES};
-use crate::seg_abi::{OffsetMask, PageMask};
+#[cfg(feature = "host-pg")]
+use crate::seg_abi::OffsetMask;
+use crate::seg_abi::PageMask;
+use crate::seg_abi::SIFT_MAX_TERM_BYTES;
 use crate::{SiftCur, SiftSegEntry};
 use core::ffi::{c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+#[cfg(feature = "host-pg")]
 use sift_pg_base::abi::engine::CSiftVis;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 use std::collections::HashMap;
 #[repr(C)]
-#[derive(Copy, Clone)]
-struct EvalMultiRange {
-    sr: *mut c_void,
-    off: u64,
-    len: u64,
+pub(crate) struct EvalMultiRange<'a> {
+    pub sr: &'a crate::seg_abi::CSiftStreamReader,
+    pub off: u64,
+    pub len: u64,
 }
 /* ---- Rust-native WbufTermEnt table (replaces PG HTAB in eval_mtab_*) ---- */
 pub(crate) struct RsWbufMtab {
@@ -89,6 +91,7 @@ eval_limits! {
     runs_test_fanin => (1, i5, c_int),
     runs_test_sample_bytes => (0, u4, u64),
 }
+#[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn eval_count_gate() -> Result<(), SiftError> {
     unsafe { pg_leaf!(crate::dispatch::Bm25Limits; i0: 2, i1: 0).try_call() }
@@ -139,11 +142,7 @@ unsafe extern "C" {
     #[link_name = "sift_dir_read_memo"]
     fn embed_dir_read_memo(index: *mut HostRel) -> *mut c_void;
     #[link_name = "sift_sr_prefetch_multi"]
-    fn embed_sr_prefetch_multi(ranges: *const EvalMultiRange, n: c_int) -> u64;
-    #[link_name = "sift_vis_sb_mask"]
-    fn embed_vis_sb_mask(vis: *mut c_void, sb: u32, allvis: *mut u64);
-    #[link_name = "sift_vis_filter_page"]
-    fn embed_vis_filter_page(vis: *mut c_void, blk: u32, offmask: *mut u64) -> c_int;
+    fn embed_sr_prefetch_multi(ranges: *const EvalMultiRange<'_>, n: c_int) -> u64;
 }
 #[inline]
 pub(crate) unsafe fn eval_dir_read(index: &HostRel) -> Result<*mut c_void, SiftError> {
@@ -208,7 +207,7 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
         let priv_segs = alloc_typed(mcxt, nsegs, true, false)?;
         s.write(CSiftIndexState {
             index: index.as_ptr(),
-            mcxt: crate::host::context_ptr(mcxt),
+            mcxt: crate::host::pg_mcxt_current(),
             dir: dir_ptr.cast(),
             nfields: c_int::from(cfg.nfields),
             analyzer,
@@ -217,19 +216,8 @@ pub(crate) unsafe fn eval_state_open_dir_raw(
         Ok(s)
     }
 }
-pub(crate) unsafe fn eval_sr_prefetch_multi(
-    srs: *const *mut c_void,
-    offs: *const u64,
-    lens: *const u64,
-    n: usize,
-) -> Result<(), SiftError> {
+pub(crate) unsafe fn eval_sr_prefetch_multi(ranges: &[EvalMultiRange<'_>]) -> Result<(), SiftError> {
     unsafe {
-        let ranges: Vec<_> = opt_slice(srs, n)
-            .iter()
-            .zip(opt_slice(offs, n))
-            .zip(opt_slice(lens, n))
-            .map(|((&sr, &off), &len)| EvalMultiRange { sr, off, len })
-            .collect();
         for chunk in ranges.chunks(i32::MAX as usize) {
             let ptr = chunk.as_ptr();
             let take = chunk.len() as c_int;
@@ -266,52 +254,17 @@ pub(crate) unsafe fn eval_call_next_range(
 ) -> Result<bool, SiftError> {
     unsafe { host_try(|| cb(arg, lo, hi)) }
 }
-crate::dispatch::bm25_dual_try! {
-    safe eval_vis_sb_mask(vis: &mut CSiftVis, sb: u32, allvis: &mut PageMask) -> ()
-        => pg: crate::bm25::sift_vis_sb_mask(vis, sb, allvis.as_mut_ptr());
-           embed: embed_vis_sb_mask(core::ptr::from_mut(vis).cast(), sb, allvis.as_mut_ptr());
-    safe eval_vis_filter_page(vis: &mut CSiftVis, blk: u32, offmask: &mut OffsetMask) -> c_int
-        => pg: crate::bm25::sift_vis_filter_page(vis, blk, offmask.as_mut_ptr());
-           embed: embed_vis_filter_page(core::ptr::from_mut(vis).cast(), blk, offmask.as_mut_ptr());
+#[cfg(feature = "host-pg")]
+pub(crate) unsafe fn eval_vis_sb_mask(vis: &mut CSiftVis, sb: u32, allvis: &mut PageMask) -> Result<(), SiftError> {
+    unsafe { host_try(|| crate::bm25::sift_vis_sb_mask(vis, sb, allvis.as_mut_ptr())) }
 }
-#[inline]
-pub(crate) unsafe fn eval_call_verify(
-    cb: unsafe extern "C" fn(*mut c_void, *mut CItemPointerData, bool, *mut *mut sift_abi::handles::Varlena) -> bool,
-    arg: *mut c_void,
-    tid: *mut CItemPointerData,
-    need_doc: bool,
-    doc: *mut *mut sift_abi::handles::Varlena,
-) -> Result<bool, SiftError> {
-    unsafe { host_try(|| cb(arg, tid, need_doc, doc)) }
-}
-#[inline]
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn eval_call_group_verify(
-    cb: unsafe extern "C" fn(
-        *mut c_void,
-        *mut CItemPointerData,
-        bool,
-        *mut *mut sift_abi::handles::Varlena,
-        *mut i64,
-        *mut u8,
-    ) -> bool,
-    arg: *mut c_void,
-    tid: *mut CItemPointerData,
-    need_doc: bool,
-    doc: *mut *mut sift_abi::handles::Varlena,
-    keys: *mut i64,
-    nullmask: *mut u8,
-) -> Result<bool, SiftError> {
-    unsafe { host_try(|| cb(arg, tid, need_doc, doc, keys, nullmask)) }
-}
-#[inline]
-pub(crate) unsafe fn eval_call_page_step(
-    cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
-    arg: *mut c_void,
+#[cfg(feature = "host-pg")]
+pub(crate) unsafe fn eval_vis_filter_page(
+    vis: &mut CSiftVis,
     blk: u32,
-    offmask: *const u64,
-) -> Result<bool, SiftError> {
-    unsafe { host_try(|| cb(arg, blk, offmask)) }
+    offmask: &mut OffsetMask,
+) -> Result<c_int, SiftError> {
+    unsafe { host_try(|| crate::bm25::sift_vis_filter_page(vis, blk, offmask.as_mut_ptr())) }
 }
 /* ---- Rank & Runs wrappers ---- */
 #[inline]

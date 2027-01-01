@@ -216,8 +216,8 @@ struct MatchChunk<'a> {
 /// Collects the matches from the superblock `first` on until the memory is full.
 fn collect<'a>(request: &Request<'_>, first: u32, memory: usize, cx: McxtRef<'a>) -> Result<MatchChunk<'a>, SiftError> {
     let most = limit(LIMIT_FACET_CHUNK_SBS, u64::from(u32::MAX)) as u32;
-    let searched = IndexState::of_searched(request.relations, cx)?;
-    let plan = searched.plan(request.query)?;
+    let mut searched = IndexState::of_searched(request.relations, cx)?;
+    let mut plan = searched.plan(request.query)?;
     let mut chunk = MatchChunk { matches: Matches::new(cx)?, superblocks: 0, last: None, end: None };
     plan.run(request.relations, first, cx, &mut |block, rows| {
         let superblock = block_sb(block);

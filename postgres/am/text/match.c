@@ -643,9 +643,6 @@ BM25_REQUEST_BEGIN(bm25_pg_semi_next, Bm25PgSemiNext)
 			}
 		}
 BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_semi_end, Bm25PgSemiEnd)
-		table_endscan(a->scan);
-BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_append_attribute, Bm25PgAppendAttribute)
 		CScanPg *h = a->scan;
 		SiftAttrTest *at = h->hd.attr_ptr;

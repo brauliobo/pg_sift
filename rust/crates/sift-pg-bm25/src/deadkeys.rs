@@ -71,7 +71,7 @@ fn dead_seg_insert(
     }))
 }
 fn note_seg_map<K: Eq + core::hash::Hash, V>(
-    rel: *const CRelFileLocator,
+    rel: CRelFileLocator,
     seg_gen: u64,
     key: K,
     limit_bytes: usize,
@@ -82,7 +82,7 @@ fn note_seg_map<K: Eq + core::hash::Hash, V>(
     init: impl FnOnce() -> V,
     update: impl FnOnce(&mut V),
 ) {
-    let dk = DeadKey { rel: unsafe { *rel }, seg_gen };
+    let dk = DeadKey { rel, seg_gen };
     with_deadkeys_mut(|cache| {
         let exists = cache.map.get_mut(&dk).is_some_and(|s| map_of(s).contains_key(&key));
         let Some(seg) = dead_seg_insert(cache, dk, exists, limit_bytes, entry_bytes, tick, stress) else {
@@ -100,7 +100,7 @@ fn note_seg_map<K: Eq + core::hash::Hash, V>(
     });
 }
 pub fn sift_rs_deadkeys_note(
-    rel: *const CRelFileLocator,
+    rel: CRelFileLocator,
     seg_gen: u64,
     key: u64,
     limit_bytes: usize,
@@ -129,69 +129,49 @@ pub fn sift_rs_deadkeys_note(
         },
     );
 }
-pub unsafe fn sift_rs_deadkeys_clear(
-    rel: *const CRelFileLocator,
+pub fn sift_rs_deadkeys_clear(
+    rel: CRelFileLocator,
     seg_gen: u64,
     sb: u32,
     b: c_int,
-    res: *mut OffsetMask,
+    res: &mut crate::rank_abi::BlockMask,
     tick: u64,
 ) -> bool {
-    unsafe {
-        let dk = DeadKey { rel: *rel, seg_gen };
-        let block = sb * (SIFT_BLKS_PER_SB as u32) + (b as u32);
-        with_deadkeys_mut(|cache| {
-            let Some(seg) = cache.map.get_mut(&dk) else {
-                return false;
-            };
-            let Some(dead_off) = seg.blocks.get(&block) else {
-                return false;
-            };
-            let out = sift_pg_base::guard::opt_slice_mut(res, SIFT_BLK_PAGES);
-            for pg in 0..SIFT_BLK_PAGES {
-                for w in 0..SIFT_OFFMASK_WORDS {
-                    out[pg][w] &= !dead_off[pg][w];
-                }
-            }
-            seg.used = tick;
-            true
-        })
-    }
+    let block = sb * (SIFT_BLKS_PER_SB as u32) + (b as u32);
+    with_deadkeys_mut(|cache| {
+        let Some(seg) = cache.map.get_mut(&DeadKey { rel, seg_gen }) else { return false };
+        let Some(dead) = seg.blocks.get(&block) else { return false };
+        for (word, &removed) in res.iter_mut().flatten().zip(dead.iter().flatten()) {
+            *word &= !removed;
+        }
+        seg.used = tick;
+        true
+    })
 }
-pub unsafe fn sift_rs_deadkeys_has_bounds(rel: *const CRelFileLocator, seg_gen: u64) -> bool {
-    let dk = DeadKey { rel: unsafe { *rel }, seg_gen };
-    with_deadkeys_mut(|cache| cache.map.get(&dk).is_some_and(|s| !s.bounds.is_empty()))
+pub fn sift_rs_deadkeys_has_bounds(rel: CRelFileLocator, seg_gen: u64) -> bool {
+    with_deadkeys_mut(|cache| cache.map.get(&DeadKey { rel, seg_gen }).is_some_and(|s| !s.bounds.is_empty()))
 }
-pub unsafe fn sift_rs_deadkeys_apply_bounds(
-    rel: *const CRelFileLocator,
+pub fn sift_rs_deadkeys_apply_bounds(
+    rel: CRelFileLocator,
     seg_gen: u64,
     term_off: u64,
     sb: u32,
-    disk: *const u8,
-    out: *mut u8,
+    bounds: &mut [u8; SIFT_BLKS_PER_SB],
     tick: u64,
 ) -> bool {
-    unsafe {
-        let dk = DeadKey { rel: *rel, seg_gen };
-        let bk = BoundKey { term_off, sb };
-        with_deadkeys_mut(|cache| {
-            let Some(seg) = cache.map.get_mut(&dk) else {
-                return false;
-            };
-            let Some(cached) = seg.bounds.get(&bk) else {
-                return false;
-            };
-            for (b, &cb) in cached.iter().enumerate() {
-                *out.add(b) = (*disk.add(b)).min(cb);
-            }
-            seg.used = tick;
-            true
-        })
-    }
+    with_deadkeys_mut(|cache| {
+        let Some(seg) = cache.map.get_mut(&DeadKey { rel, seg_gen }) else { return false };
+        let Some(cached) = seg.bounds.get(&BoundKey { term_off, sb }) else { return false };
+        for (value, &limit) in bounds.iter_mut().zip(cached) {
+            *value = (*value).min(limit);
+        }
+        seg.used = tick;
+        true
+    })
 }
 #[allow(clippy::too_many_arguments)]
 pub fn sift_rs_deadkeys_note_bound(
-    rel: *const CRelFileLocator,
+    rel: CRelFileLocator,
     seg_gen: u64,
     term_off: u64,
     sb: u32,
@@ -228,18 +208,18 @@ pub unsafe fn sift_deadkeys_drop_file(loc: &CRelFileLocator) {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_bm25_row_max_bound(
     bm: &SiftBm25,
-    all_row: *const u64,
-    live_row: *const u64,
-    tf: *const u8,
+    all_row: &OffsetMask,
+    live_row: &OffsetMask,
+    tf: Option<&[u8]>,
     drow: *const u16,
     mut max_q: u8,
     cur_bound: u8,
-    rankp: *mut u32,
+    rankp: &mut u32,
 ) -> u8 {
     unsafe {
         let mut rank = *rankp;
         for w in 0..SIFT_OFFMASK_WORDS {
-            let (mut all, live) = (*all_row.add(w), *live_row.add(w));
+            let (mut all, live) = (all_row[w], live_row[w]);
             if all == 0 {
                 continue;
             }
@@ -251,7 +231,7 @@ pub(crate) unsafe fn sift_bm25_row_max_bound(
                 let bit = all.trailing_zeros() as usize;
                 let m = 1u64 << bit;
                 if (live & m) != 0 {
-                    let tf_val = if tf.is_null() { 1u32 } else { u32::from(*tf.add(rank as usize)) };
+                    let tf_val = tf.map_or(1, |values| u32::from(values[rank as usize]));
                     let dl_val = u32::from(*drow.add(w * 64 + bit));
                     let q = sift_kern_bound_u8(bm, tf_val, dl_val);
                     if q > max_q {

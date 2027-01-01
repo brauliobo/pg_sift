@@ -15,12 +15,13 @@ use crate::posting::tf::stream_tf_after_nib;
 use crate::posting::{SIFT_BMW128_SHIFT, SIFT_GS_ALL_TF1, SIFT_GS_TF_CKPT, SIFT_LIST_RESTART_STEP, SiftBmw128};
 use crate::varint::{get_u24, get_varint_n};
 
-fn decode_list_restart(raw: &[u8]) -> CListRestart {
+pub(crate) fn decode_list_restart(raw: &[u8; 24]) -> CListRestart {
+    use sift_abi::bytes::{u32_at, u64_at};
     CListRestart {
-        codec_off: u64::from_le_bytes(raw[0..8].try_into().unwrap_or([0; 8])),
-        prev_key: u64::from_le_bytes(raw[8..16].try_into().unwrap_or([0; 8])),
-        nib_base: u32::from_le_bytes([raw[16], raw[17], raw[18], raw[19]]),
-        esc_base: u32::from_le_bytes([raw[20], raw[21], raw[22], raw[23]]),
+        codec_off: u64_at(raw, 0),
+        prev_key: u64_at(raw, 8),
+        nib_base: u32_at(raw, 16),
+        esc_base: u32_at(raw, 20),
     }
 }
 

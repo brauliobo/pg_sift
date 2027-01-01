@@ -70,10 +70,6 @@ pub(crate) fn checked_call(call: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) {
     let status = call(&mut err);
     check_r3(status, &err);
 }
-#[inline]
-pub(crate) fn checked_result(call: impl FnOnce() -> Result<(), sift_host::SiftError>) {
-    crate::host::unwrap_or_raise(call());
-}
 struct QueryStackFmt<'a> {
     buf: &'a mut [u8],
     pos: usize,

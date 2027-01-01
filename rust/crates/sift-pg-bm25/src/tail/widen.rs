@@ -65,11 +65,10 @@ pub(super) unsafe fn tail_wide_names_rs(p: &CSiftPlan, l: &mut CEvalLeaf) -> Res
     }
     Ok(())
 }
-pub(crate) unsafe fn tail_conj_sb_span_rs(p: &CSiftPlan, l: &CEvalLeaf, s: usize) -> Result<(u32, u32), SiftError> {
+pub(crate) unsafe fn tail_conj_sb_span_rs(p: &mut CSiftPlan, l: &CEvalLeaf, s: usize) -> Result<(u32, u32), SiftError> {
     unsafe {
-        let segs = opt_slice(p.seg, p.nsegs.max(0) as usize);
-        let seg = segs[s];
-        let h = &*(&*seg).hdr;
+        let seg = p.segments.get_mut(s);
+        let h = seg.header();
         let (mut lo, mut hi) = (h.sb_lo, h.sb_hi);
         if !p.filter.is_null() {
             let f = &*p.filter;
@@ -129,7 +128,7 @@ pub(crate) unsafe fn tail_conj_sb_span_rs(p: &CSiftPlan, l: &CEvalLeaf, s: usize
                     lo = lo.max(slo);
                     hi = hi.min(shi);
                 } else if t.info.df <= 4096 {
-                    if let Some((blo, bhi)) = eval_post_bounds_span(seg, &raw const t.info, t.blob)? {
+                    if let Some((blo, bhi)) = eval_post_bounds_span(seg, &t.info, t.blob)? {
                         if blo > bhi {
                             lo = 1;
                             hi = 0;
@@ -169,7 +168,7 @@ fn leaf_release(l: &mut CEvalLeaf, s: usize) {
     }
 }
 unsafe fn union_seg(
-    p: &CSiftPlan,
+    p: &mut CSiftPlan,
     l: &mut CEvalLeaf,
     s: usize,
     min_bound: c_int,
@@ -183,14 +182,14 @@ unsafe fn union_seg(
             sift_pg_base::guard::write_opt(left_out, 0);
             return Ok(());
         }
-        let seg = opt_slice(p.seg, p.nsegs.max(0) as usize)[s];
+        let seg = p.segments.get_mut(s);
         let mut rf = CSiftScoreRef::default();
         (rf.k1, rf.b) = eval_dir_k1_b((&*p.st).dir);
-        rf.avgdl = (&*(&*seg).hdr).avgdl_ref;
+        rf.avgdl = seg.header().avgdl_ref;
         if l.field != 0 {
-            let nf = seg_nfields_rs(&mut *seg)?;
+            let nf = seg_nfields_rs(seg)?;
             if nf >= c_int::from(l.field) {
-                let fref = eval_seg_field_avgdl_ref(&mut *seg, c_int::from(l.field - 1));
+                let fref = eval_seg_field_avgdl_ref(seg, c_int::from(l.field - 1));
                 rf.avgdl_ref[usize::from(l.field - 1)] = fref;
             }
         }
@@ -201,13 +200,13 @@ unsafe fn union_seg(
             &*l.m,
             l.wide_key,
             l.wide_keylen,
-            &raw const rf,
+            &rf,
             p.scoring && l.scoring,
             min_bound,
             sb_lo,
             sb_hi,
             p.mcxt.as_ref(),
-            &raw mut t.info,
+            &mut t.info,
             left_out,
         )?;
         t.blob = blob;
@@ -216,14 +215,14 @@ unsafe fn union_seg(
         t.len = l.widelen;
         opt_slice_mut(l.nterms, s + 1)[s] = c_int::from(t.info.df > 0);
         opt_slice_mut(l.terms, s + 1)[s] = t_ptr;
-        seg_sr_release(&mut (&mut *seg).sr);
+        seg_sr_release(&mut seg.sr);
     }
     Ok(())
 }
-pub(crate) unsafe fn tail_widen_leaf_rs(p: &CSiftPlan, l: &mut CEvalLeaf) -> Result<(), SiftError> {
+pub(crate) unsafe fn tail_widen_leaf_rs(p: &mut CSiftPlan, l: &mut CEvalLeaf) -> Result<(), SiftError> {
     unsafe {
         tail_wide_names_rs(p, l)?;
-        for s in 0..(p.nsegs as usize) {
+        for s in 0..p.segments.len() {
             check_interrupts_err()?;
             leaf_release(l, s);
             union_seg(p, l, s, 0, ptr::null_mut())?;
@@ -234,7 +233,7 @@ pub(crate) unsafe fn tail_widen_leaf_rs(p: &CSiftPlan, l: &mut CEvalLeaf) -> Res
 pub(crate) unsafe fn tail_defer_leaf_rs(p: &mut CSiftPlan, l: &mut CEvalLeaf) -> Result<(), SiftError> {
     unsafe {
         tail_wide_names_rs(p, l)?;
-        for s in 0..(p.nsegs as usize) {
+        for s in 0..p.segments.len() {
             leaf_release(l, s);
         }
         l.deferred = true;
@@ -242,7 +241,7 @@ pub(crate) unsafe fn tail_defer_leaf_rs(p: &mut CSiftPlan, l: &mut CEvalLeaf) ->
     }
     Ok(())
 }
-unsafe fn leaf_ub_max(p: &CSiftPlan, l: &CEvalLeaf, s: usize) -> f32 {
+unsafe fn leaf_ub_max(p: &mut CSiftPlan, l: &CEvalLeaf, s: usize) -> f32 {
     unsafe {
         let mb = if l.deferred {
             opt_slice(l.all_mb, s + 1)[s]
@@ -258,8 +257,8 @@ unsafe fn leaf_ub_max(p: &CSiftPlan, l: &CEvalLeaf, s: usize) -> f32 {
         eval_leaf_ub_weight(p, l, s as i32, w) * f32::from(mb)
     }
 }
-pub(super) unsafe fn seg_ub_sums(p: &CSiftPlan) -> Result<Vec<f64>, SiftError> {
-    let ns = p.nsegs.max(0) as usize;
+pub(super) unsafe fn seg_ub_sums(p: &mut CSiftPlan) -> Result<Vec<f64>, SiftError> {
+    let ns = p.segments.len();
     let mut sum = vec![0.0f64; ns];
     unsafe {
         for (s, slot) in sum.iter_mut().enumerate() {
@@ -273,7 +272,7 @@ pub(super) unsafe fn seg_ub_sums(p: &CSiftPlan) -> Result<Vec<f64>, SiftError> {
     }
     Ok(sum)
 }
-pub(super) unsafe fn seg_settled(p: &CSiftPlan, i: usize, s: usize, theta: f32, sum: &[f64]) -> bool {
+pub(super) unsafe fn seg_settled(p: &mut CSiftPlan, i: usize, s: usize, theta: f32, sum: &[f64]) -> bool {
     unsafe {
         let lf = &opt_slice(p.leaves, p.nleaves.max(0) as usize)[i];
         let mb = opt_slice(lf.tail_mb, s + 1)[s];
@@ -328,8 +327,7 @@ pub(super) unsafe fn widen_seg(
         };
         leaf_release(lf, s);
         let mut left_out = 0u8;
-        let seg = opt_slice(p.seg, p.nsegs.max(0) as usize)[s];
-        let dirty = ((&*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
+        let dirty = (p.segments.get(s).entry.flags & SIFT_SEG_DIRTY) != 0;
         let did_direct = direct
             && theta > f32::NEG_INFINITY
             && !expand_bounded_rs(p, lf, s, dirty, WIDE_MAX_MAX, bound, Some(&mut left_out))?;

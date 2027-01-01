@@ -16,11 +16,9 @@ use crate::index_access::{check_interrupts, pack_tid};
 use crate::liveness::seg_page_live_rs;
 use crate::posting_api::{sift_post_cursor, sift_post_open};
 use crate::seg_abi::{CSiftDocChunk, CSiftSegment, SIFT_SEG_DIRTY, SIFT_TERM_INLINE};
-use crate::seg_api::sift_seg_open;
-use crate::segment::{seg_docs_next_rs, sift_seg_close};
+use crate::segment::{open_segment, seg_docs_next_rs, sift_seg_close};
 use crate::{SiftCur, SiftTermInfo};
 use core::ffi::c_int;
-use core::marker::PhantomData;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_bm25::facet_driver::{FacetChunkState, LiveView, ViewRef, merge_facet_dicts};
 use sift_bm25::facet_logic::{forward_dict_threshold, qsb_lower_bound};
@@ -36,12 +34,11 @@ const VISIT_OPEN_STREAMS: c_int = 7;
 
 /// A segment of the keyword index, and the term that it stands at.
 struct DictionarySegment<'a> {
-    segment: *mut CSiftSegment,
+    segment: &'a mut CSiftSegment,
     dirty: bool,
     docs: CSiftDocChunk,
     terms: Option<DictIter>,
     info: SiftTermInfo,
-    context: PhantomData<McxtRef<'a>>,
 }
 
 struct Segments<'a> {
@@ -62,13 +59,13 @@ impl Drop for DictionarySegment<'_> {
 impl DictionarySegment<'_> {
     fn release(&mut self) {
         // SAFETY: this value owns the segment, and nothing points into its pages any more.
-        unsafe { seg_sr_release(&mut (*self.segment).sr) };
+        seg_sr_release(&mut self.segment.sr);
     }
 
     /// Tells if the superblock has deleted rows, or `None` when the segment has no rows there.
     fn has_deleted(&mut self, superblock: u32) -> Result<Option<bool>, SiftError> {
         // SAFETY: this value owns the segment.
-        let found = unsafe { seg_docs_next_rs(&mut *self.segment, superblock, &mut self.docs) }?;
+        let found = unsafe { seg_docs_next_rs(self.segment, superblock, &mut self.docs) }?;
         Ok((found && self.docs.sb == superblock).then_some(self.docs.dirty))
     }
 
@@ -76,14 +73,14 @@ impl DictionarySegment<'_> {
     fn live_rows(&mut self, page: usize) -> Result<PageRows, SiftError> {
         let mut live = PageRows::default();
         // SAFETY: this value owns the segment, and the rows of a page fit.
-        unsafe { seg_page_live_rs(&mut *self.segment, &self.docs, page, core::ptr::from_mut(&mut live).cast()) }?;
+        unsafe { seg_page_live_rs(self.segment, &self.docs, page, &mut live) }?;
         Ok(live)
     }
 
     /// Moves to the next term.
     fn next_term(&mut self) -> Result<Option<Vec<u8>>, SiftError> {
         // SAFETY: this value owns the segment, and no other borrow of its dictionary is live.
-        let dictionary = unsafe { (*self.segment).dict_mut() };
+        let dictionary = unsafe { self.segment.dict_mut() };
         let terms = match &mut self.terms {
             Some(terms) => terms,
             None => self.terms.insert(dictionary.iter(None)?),
@@ -115,14 +112,13 @@ impl<'a> Segments<'a> {
         let mut segments = Self { open: Vec::new(), scratch: child_context(cx, c"sift facet value")?, work_mem };
         for entry in state.segments().iter().filter(|entry| entry.kind == SIFT_SEG_IMMUTABLE) {
             // SAFETY: the state keeps the index open for `'a`.
-            let segment = guard(|| unsafe { sift_seg_open(&*state.get().index, entry, cx.as_ptr()) })?;
+            let segment = unsafe { open_segment(&*state.get().index, entry, cx, false) }?;
             segments.open.push(DictionarySegment {
                 segment,
                 dirty: entry.flags & SIFT_SEG_DIRTY != 0,
                 docs: CSiftDocChunk::new_zeroed(),
                 terms: None,
                 info: SiftTermInfo::default(),
-                context: PhantomData,
             });
         }
         Ok(segments)
@@ -148,10 +144,10 @@ impl<'a> Segments<'a> {
     }
 
     fn count_postings(&mut self, rows: &mut FacetChunkState, at: usize) -> Result<i64, SiftError> {
-        let (segment, scratch) = (&self.open[at], self.scratch.mcxt().as_ptr());
+        let (segment, scratch) = (&mut self.open[at], self.scratch.mcxt().as_ptr());
         // SAFETY: the segment stays open, and the cursor lives until the scratch context is reset.
         let cursor: *mut SiftCur = guard(|| unsafe {
-            sift_post_cursor(sift_post_open(&raw mut (*segment.segment).sr, &raw const segment.info, scratch))
+            sift_post_cursor(sift_post_open(&raw mut segment.segment.sr, &raw const segment.info, scratch))
         })?;
         // SAFETY: as above, and the groups live until the cursor moves.
         let count = guard(|| unsafe {
@@ -168,7 +164,7 @@ impl<'a> Segments<'a> {
                     self.view(rows, at, i, false).map(|(view, unchanged, _)| (view, unchanged))
                 });
                 if let Some(matches) = group_of(rows, unwrap_or_raise(view)) {
-                    count += sift_grp_and_count(&raw const matches, group) as i64;
+                    count += sift_grp_and_count(&matches, group) as i64;
                 }
                 i += 1;
             }
@@ -212,7 +208,7 @@ impl<'a> PostingCounter<'a> {
     }
 
     /// Reads the matches from the superblock `first` on until the memory is full, and tells how many they are.
-    fn collect(&mut self, plan: &SearchPlan<'_>, first: u32) -> Result<i64, SiftError> {
+    fn collect(&mut self, plan: &mut SearchPlan<'_>, first: u32) -> Result<i64, SiftError> {
         let cx = child_context(self.cx, c"sift facet collect")?;
         let superblocks = limit(LIMIT_FACET_CHUNK_SBS, u64::from(u32::MAX)) as u32;
         let (mut rows, work_mem) = (FacetChunkState::default(), self.work_mem);
@@ -332,8 +328,8 @@ impl<'a> PostingCounter<'a> {
 pub(super) fn count(request: &Request<'_>, cx: McxtRef<'_>) -> Result<(), SiftError> {
     count_visit(VISIT_FACET_RESULTS);
     let relations = request.relations;
-    let searched = IndexState::of_searched(relations, cx)?;
-    let plan = searched.plan(request.query)?;
+    let mut searched = IndexState::of_searched(relations, cx)?;
+    let mut plan = searched.plan(request.query)?;
     relations.lock_reads()?;
     stats::add(Stat::Binds, 1);
     let mut counter = PostingCounter {
@@ -346,7 +342,7 @@ pub(super) fn count(request: &Request<'_>, cx: McxtRef<'_>) -> Result<(), SiftEr
         sums: Sums::new(request, cx),
     };
     let (mut first, mut total) = (0, 0);
-    let mut matches = counter.collect(&plan, first)?;
+    let mut matches = counter.collect(&mut plan, first)?;
     if matches == 0 {
         return Ok(());
     }
@@ -360,7 +356,7 @@ pub(super) fn count(request: &Request<'_>, cx: McxtRef<'_>) -> Result<(), SiftEr
             return Err(SiftError::invariant(format!("sift.facets chunk made no progress at sb {first}")));
         }
         first = counter.rows.cutoff_sb;
-        matches = counter.collect(&plan, first)?;
+        matches = counter.collect(&mut plan, first)?;
     }
     counter.sums.finish(total)
 }

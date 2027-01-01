@@ -2,37 +2,14 @@ use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub(crate) trait Request: Default {
-    unsafe fn call(&mut self, err: *mut SiftErrBuf) -> SiftStatus;
-    unsafe fn invoke_infallible(mut self) -> Self {
-        unsafe { self.call(core::ptr::null_mut()) };
-        self
-    }
-    unsafe fn invoke(mut self) -> Result<Self, SiftError> {
-        crate::guard::call_host(|err| unsafe { self.call(err) })?;
-        Ok(self)
-    }
-    unsafe fn invoke_checked(mut self) -> Self {
-        let mut err = SiftErrBuf::default();
-        let st = unsafe { self.call(&mut err) };
-        if st != SiftStatus::Ok {
-            unsafe { crate::host::pg_raise_err(st, &err) };
-        }
-        self
-    }
-    unsafe fn run_checked(init: impl FnOnce(&mut Self)) -> Self {
-        let mut r = Self::default();
-        init(&mut r);
-        unsafe { r.invoke_checked() }
-    }
+    unsafe fn invoke(self) -> Result<Self, SiftError>;
     unsafe fn run_ok(init: impl FnOnce(&mut Self)) -> Result<Self, SiftError> {
         let mut r = Self::default();
         init(&mut r);
         unsafe { r.invoke() }
     }
-    unsafe fn run_infallible(init: impl FnOnce(&mut Self)) -> Self {
-        let mut r = Self::default();
-        init(&mut r);
-        unsafe { r.invoke_infallible() }
+    unsafe fn run_checked(init: impl FnOnce(&mut Self)) -> Self {
+        crate::host::unwrap_or_raise(unsafe { Self::run_ok(init) })
     }
 }
 macro_rules! request {
@@ -41,18 +18,19 @@ macro_rules! request {
         #[repr(C)]
         pub(crate) struct $name { $(pub $field: $ty),+ }
         unsafe extern "C" {
-            fn $call(request: *mut $name, err: *mut SiftErrBuf) -> SiftStatus;
+            fn $call(request: &mut $name, err: &mut SiftErrBuf) -> SiftStatus;
         }
         impl Request for $name {
-            unsafe fn call(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
-                unsafe { $call(self, err) }
+            unsafe fn invoke(mut self) -> Result<Self, SiftError> {
+                crate::guard::call_host(|err| unsafe { $call(&mut self, err) })?;
+                Ok(self)
             }
         }
     };
 }
 request!(IndexFlags, bm25_pg_index_flags, state: *mut u8, flags: u64, relid: u64);
 request!(Lexize, bm25_pg_lexize, token: i64, dictionary: i64, length: i64, count: i64, word: *mut c_void, lexemes: *mut c_void, result: *mut u8, config: u64);
-request!(CacheAction, bm25_pg_cache_action, success: bool, action: i64, kind: i64, count: i64, context: *mut sift_abi::HostMemCtx, name: *mut core::ffi::c_char, callback: *mut u8, release: *mut c_void, reset: *mut c_void, value: u64);
+request!(CacheAction, bm25_pg_cache_action, success: bool, action: i64, kind: i64, count: i64, context: *mut sift_abi::HostMemCtx, name: *mut core::ffi::c_char, options: *const u8, fields: *const core::ffi::c_char, index_name: *const core::ffi::c_char, value: u64);
 #[cfg(not(feature = "host-embed"))]
 request!(FormKeys, bm25_pg_form_keys, slot: *mut sift_abi::HostSlot, info: *mut sift_abi::PgIndexInfo, heap: *mut sift_abi::HostRel, estate: *mut c_void, values: *mut u64, nulls: *mut bool);
 request!(ArrayInfo, bm25_pg_array_info, array: *mut u8, datum: u64, element: u64);
@@ -79,7 +57,6 @@ request!(ScanAction, bm25_pg_scan_action, is_null: bool, is_array: bool, action:
 request!(SemiInfo, bm25_pg_semi_info, index: i64, column: i64, attribute: i64, scan: *mut u8, estate: *mut c_void, snapshot: *mut sift_abi::HostSnap, context: *mut sift_abi::HostMemCtx, quals: *mut sift_abi::PgList, key: *mut u8, relid: u64);
 request!(SemiBegin, bm25_pg_semi_begin, column: i64, heap: *mut sift_abi::HostRel, quals: *mut sift_abi::PgList, estate: *mut c_void, snapshot: *mut sift_abi::HostSnap, scan: *mut u8, qual: *mut c_void, type_id: u64);
 request!(SemiNext, bm25_pg_semi_next, found: bool, valid: bool, column: i64, index: i64, scan: *mut u8, slot: *mut sift_abi::HostSlot, context: *mut sift_abi::HostMemCtx, qual: *mut c_void, value: u64);
-request!(SemiEnd, bm25_pg_semi_end, scan: *mut u8);
 request!(AppendAttribute, bm25_pg_append_attribute, column: i64, kind: i64, scan: *mut u8, data: *mut u8);
 request!(KeyAction, bm25_pg_key_action, flag: bool, score: f64, action: i64, index: i64, scan: *mut u8, slot: *mut sift_abi::HostSlot, key: *mut u8, data: *mut u8, output: *mut u8, context: *mut sift_abi::HostMemCtx, value: u64, size: u64);
 request!(FallbackInit, bm25_pg_fallback_init, valid: bool, action: i64, count: i64, scan: *mut u8, heap_slot: *mut c_void, load_slot: *mut c_void, row_slot: *mut c_void, context: *mut sift_abi::HostMemCtx, node: *mut sift_abi::PgNode);
@@ -91,11 +68,8 @@ request!(ScoreReferences, bm25_pg_score_references, count: i64, root: *mut sift_
 request!(MakeScan, bm25_pg_make_scan, root: *mut sift_abi::HostPlannerInfo, relation: *mut sift_abi::HostRel, target: *mut sift_abi::PgNode, clauses: *mut c_void, expressions: *mut c_void, scan: *mut u8, output: *mut u8);
 request!(CostScan, bm25_pg_cost_scan, total_cost: f64, tuples: f64, rows: f64, operator_cost: f64, root: *mut sift_abi::HostPlannerInfo, relation: *mut sift_abi::HostRel, tuple_cost_bits: u64);
 request!(PublishPath, bm25_pg_publish_path, startup: f64, total: f64, relation: *mut sift_abi::HostRel);
-request!(ProbeBegin, bm25_pg_probe_begin, copy_slot: bool, heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel, info: *mut sift_abi::PgIndexInfo, estate: *mut c_void, slot: *mut sift_abi::HostSlot, fetch: *mut c_void, keys: *mut u8);
-request!(ProbeEnd, bm25_pg_probe_end, fetch: *mut c_void);
-request!(ProbeFetch, bm25_pg_probe_fetch, heap: *mut sift_abi::HostRel, fetch: *mut c_void);
-request!(ProbeClear, bm25_pg_probe_clear, slot: *mut sift_abi::HostSlot, fetch: *mut c_void);
-request!(ProbeRow, bm25_pg_probe_row, found: bool, count: i64, heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel, info: *mut sift_abi::PgIndexInfo, estate: *mut c_void, slot: *mut sift_abi::HostSlot, fetch: *mut c_void, keys: *mut u8, output: *mut u8, block: u64, offset: u64, xid: u64, token: u64, check_existing: bool);
+request!(ProbeBegin, bm25_pg_probe_begin, copy_slot: bool, heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel, info: *mut sift_abi::PgIndexInfo, estate: *mut sift_abi::PgExecutorState, slot: *mut sift_abi::HostSlot, fetch: *mut sift_pg_sys::pg::IndexFetchTableData, predicate: *mut sift_pg_sys::pg::ExprState);
+request!(ProbeRow, bm25_pg_probe_row, probe: *const ProbeBegin, keys: *const u64, nulls: *const bool, values: *mut u64, isnull: *mut bool, block: u32, offset: u16, found: bool, status: i32, xid: u32, token: u32);
 request!(Directory, bm25_pg_directory, index: *mut sift_abi::HostRel, meta: *mut u8, directory: *mut c_void, flags: u64);
 request!(ColumnInfo, bm25_pg_column_info, column: i64, index: *mut sift_abi::HostRel, name: *mut core::ffi::c_char, type_id: u64);
 request!(FunctionArgs, bm25_pg_function_args, call: *mut c_void, args: *mut u8);

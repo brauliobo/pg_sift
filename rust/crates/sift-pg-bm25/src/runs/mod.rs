@@ -18,6 +18,7 @@ pub(crate) use io::io_put_rs;
 pub(crate) use io::{io_put_attrs_rs, io_varint_rs};
 pub use io::{sift_merge_fanin, sift_rs_r3_io_init_write, sift_runs_reader_mem};
 pub(crate) use merge_terms::{sift_rs_r3_runs_merge_readers, sift_rs_r3_runs_merge_terms};
+#[cfg(feature = "host-pg")]
 pub(crate) use reader::run_sample_rs;
 pub use reader::{sift_rs_r3_run_finish, sift_rs_r3_runs_open_readers};
 pub(super) const BATCH: usize = 1024;
@@ -95,7 +96,7 @@ pub struct CRunReader<'a> {
     pub pos_shift: c_int,
     pub pos_header: bool,
     pub pos_count: bool,
-    pub(super) sc: Option<&'a mut crate::livestream::CSiftSegCursor>,
+    pub(super) sc: Option<&'a mut crate::livestream::CSiftSegCursor<'a>>,
     pub klo: u64,
     pub khi: u64,
 }

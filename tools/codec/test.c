@@ -131,7 +131,7 @@ static void open_set(sift_cur *c, const set *s, int mode, int slot)
 static void check_tf(const set *s, int mode, int slot, sift_cur *src, const sift_grp *res, const sift_tid *rt)
 {
 	static uint32_t rank[SIFT_GRP_MAXTIDS];
-	if (mode == 5 || mode == 3 || !src->tf) return;
+	if (mode == 5 || mode == 3 || !src->tf.ptr) return;
 	uint32_t n = sift_grp_ranks(&src->g, res, rank);
 	for (uint32_t i = 0; i < n; i++) {
 		CHECK(rank[i] < s->n && s->t[rank[i]] == rt[i], "rank %u -> %u", i, rank[i]);
@@ -179,7 +179,7 @@ static void test_ops(set *a, set *b, set *c, sift_tid *ref, sift_tid *tmp)
 		uint32_t k = sift_grp_tids(g, NULL, tmp);
 		check_tf(a, ma, 0, &ca, g, tmp);
 		check_tf(b, mb, 1, &cb, g, tmp);
-		if (ca.ub) {
+		if (ca.ub.ptr) {
 			uint32_t m = 0;
 			for (uint32_t i = ca.g.base; i < ca.g.base + ca.g.n; i++) m = m > a->tf[i] ? m : a->tf[i];
 			CHECK(sift_grp_ub(&ca) == m, "group ub");

@@ -3,8 +3,8 @@ use crate::consts::SIFT_LIVE2_BOUNDS_MAX;
 use crate::host::{host_alloc_arr_checked, pg_pfree, unwrap_or_raise};
 use crate::livebounds_api::{CSiftLive2BoundsHdr, seg_live_of};
 use crate::livebounds_walk::{SiftLive2BoundEntry, sift_rs_verify_live2_bounds};
-use crate::liveness::{live2_rows_rs, live2_rs, sift_rs_r3_count_dead};
-use crate::query_api::check_r3;
+use crate::liveness::{live2_rows_rs, live2_rs, scan_dead_rs};
+
 use crate::seg_abi::{CSiftLive2RegionData, SIFT_SB_PAGES, SIFT_SEG_DIRTY};
 use crate::segment::{dl_row_rs, docmap_rs, docref_rs, index_sb_rs, load_sb_rs};
 use crate::walk_api::{
@@ -13,7 +13,7 @@ use crate::walk_api::{
 };
 use core::ffi::c_int;
 use core::mem::size_of;
-use sift_abi::SiftErrBuf;
+
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::walk_verify::{verify_live_legacy, verify_live2_page};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -23,7 +23,7 @@ pub(super) fn verify_live(w: &mut Walk) {
         let seg_ref = &*seg;
         let l = seg_live_of(seg_ref);
         let nsb = l.nsb;
-        let h = &*seg_ref.hdr;
+        let h = seg_ref.header();
         let dlen = (nsb as usize).div_ceil(8);
         let llen = (h.ndocs as usize).div_ceil(8);
         let mut lh = CSiftLiveHeaderData::default();
@@ -68,7 +68,7 @@ pub(super) fn verify_live(w: &mut Walk) {
 pub(super) fn verify_live2(w: &mut Walk) {
     unsafe {
         let seg = w.seg;
-        let seg_hdr = &*(&*seg).hdr;
+        let seg_hdr = (*seg).header();
         let dirty_flag = ((&*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
         let l = seg_live_of(&*seg);
         let h = crate::host::unwrap_or_raise(seg_live2_header(&l));
@@ -87,17 +87,12 @@ pub(super) fn verify_live2(w: &mut Walk) {
             let idx = (sb - seg_hdr.sb_lo) as usize;
             unwrap_or_raise(load_sb_rs(&mut *seg, dm, i).and_then(|()| index_sb_rs(&mut *seg, dm)));
             l2.rok = false;
-            let rows_ptr = unwrap_or_raise(live2_rows_rs(&mut *seg, sb));
-            let pages_match = if rows_ptr.is_null() {
-                false
-            } else {
-                let (rp, dp) = ((&*rows_ptr).pages, dm.pagemask);
-                rp[..dp.len()] == dp[..] && rp[dp.len()..].iter().all(|&w| w == 0)
-            };
-            if !pages_match {
+            let Some(rows) = unwrap_or_raise(live2_rows_rs(&mut *seg, sb)).filter(|g| {
+                let n = dm.pagemask.len();
+                g.pages[..n] == dm.pagemask && g.pages[n..].iter().all(|&w| w == 0)
+            }) else {
                 walk_corrupt_fmt(seg, format_args!("The live rows of SB {sb} are not those of its pages."));
-            }
-            let rows = &*rows_ptr;
+            };
             let rw = rows.w as usize;
             rowbytes += (size_of::<CSiftLive2RegionData>() as u64) + (dm.np as u64) * u64::from(rows.w);
             let rows_off = opt_slice(rows.off, (dm.np as usize) * rw);
@@ -176,7 +171,6 @@ pub(super) fn verify_live2(w: &mut Walk) {
     }
 }
 pub(super) fn verify_dead2(w: &mut Walk) {
-    let mut eb = SiftErrBuf::default();
     unsafe {
         let seg = w.seg;
         let l = seg_live_of(&*seg);
@@ -184,7 +178,7 @@ pub(super) fn verify_dead2(w: &mut Walk) {
         if h.tbl_ndead == h.ndead {
             let nslots = h.nslots as usize;
             let have = host_alloc_arr_checked::<u32>(None, nslots, false, false);
-            let want = host_alloc_arr_checked::<u32>(None, nslots, false, false);
+
             if w.nslots != h.nslots {
                 walk_corrupt_fmt(
                     seg,
@@ -192,21 +186,22 @@ pub(super) fn verify_dead2(w: &mut Walk) {
                 );
             }
             crate::host::unwrap_or_raise(pg_live2_dead_all(&l, &h, opt_slice_mut(have, nslots)));
-            check_r3(sift_rs_r3_count_dead(&mut *seg, &h, want, &mut eb), &eb);
-            let have_sl = opt_slice(have, nslots);
-            let want_sl = opt_slice(want, nslots);
-            for (i, (&hv, &wv)) in have_sl.iter().zip(want_sl.iter()).enumerate() {
-                if hv != wv {
-                    pg_pfree(have);
-                    pg_pfree(want);
-                    walk_corrupt_fmt(
-                        seg,
-                        format_args!("The table counts {hv} dead postings for slot {i}, the postings {wv}."),
-                    );
+            let counts = opt_slice(have, nslots);
+            let mut mismatch = None;
+            unwrap_or_raise(scan_dead_rs(&mut *seg, &h, |slot, count| {
+                let stored = counts[slot as usize];
+                if stored != count && mismatch.is_none() {
+                    mismatch = Some((slot, stored, count));
                 }
-            }
+                Ok(())
+            }));
             pg_pfree(have);
-            pg_pfree(want);
+            if let Some((i, hv, wv)) = mismatch {
+                walk_corrupt_fmt(
+                    seg,
+                    format_args!("The table counts {hv} dead postings for slot {i}, the postings {wv}."),
+                );
+            }
         }
     }
 }
