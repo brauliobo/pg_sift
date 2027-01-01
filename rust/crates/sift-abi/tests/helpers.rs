@@ -13,7 +13,7 @@ use sift_abi::calendar::{
 use sift_abi::float::{f8_cmp, f8_order, f64_order_i64, kahan_add};
 use sift_abi::hash::{du64_mix, du64_pair_hash, fmix32, fmix64, fold64, hash_combine64, splitmix64, splitmix64_mix};
 use sift_abi::pg::{FROZEN_XID, USECS_PER_DAY};
-use sift_abi::varint::{get_varint_upto, put_varint, unzigzag, varint_len, zigzag};
+use sift_abi::varint::{get_varint_upto, put_varint, unzigzag, varint_len, write_varint, zigzag};
 use sift_abi::xid::{
     fxid_is_normal, fxid_older, mxid_precedes, xid_follows, xid_follows_or_equals, xid_precedes, xid_precedes_or_equals,
 };
@@ -104,10 +104,15 @@ fn byte_fields_roundtrip_unaligned() {
 #[test]
 fn varints_and_zigzag_roundtrip() {
     for x in random(2000).chain([0, 0x7F, 0x80, u64::MAX]) {
-        let mut out = Vec::new();
-        put_varint(&mut out, x);
+        let mut bytes = vec![42];
+        put_varint(&mut bytes, x);
+        assert_eq!(bytes[0], 42);
+        let out = &bytes[1..];
+        let mut expected = [0; 10];
+        let n = write_varint(&mut expected, x);
+        assert_eq!(out, &expected[..n]);
         assert_eq!(out.len(), varint_len(x));
-        assert_eq!(get_varint_upto(&out, 64), Some((x, out.len())));
+        assert_eq!(get_varint_upto(out, 64), Some((x, out.len())));
         assert_eq!(get_varint_upto(&out[..out.len() - 1], 64), None);
         assert_eq!(unzigzag(zigzag(x as i64)), x as i64);
     }

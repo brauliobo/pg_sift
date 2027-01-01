@@ -32,6 +32,10 @@ pub fn write_varint(dst: &mut [u8], mut x: u64) -> usize {
 /// Appends `x` to `out`.
 #[inline]
 pub fn put_varint(out: &mut Vec<u8>, x: u64) {
+    if x < 0x80 {
+        out.push(x as u8);
+        return;
+    }
     let mut buf = [0u8; VARINT_MAX_BYTES];
     let n = write_varint(&mut buf, x);
     out.extend_from_slice(&buf[..n]);
