@@ -30,20 +30,6 @@ extern uint32 sift_plan_dir_version(const SiftPlan *plan);
 #define sift_plan_export ((void *(*)(const SiftPlan *plan, Size *len)) sift_vtbl_bm25_host[13])
 #define sift_shared_dir ((const SiftDirSnapshot *(*)(const void *shared)) sift_vtbl_bm25_host[32])
 #define sift_plan_bind_shared ((SiftPlan *(*)(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags, const void *shared)) sift_vtbl_bm25_host[12])
-typedef struct SiftPlanStats
-{
-	double		ndocs;
-	double		avgdl;
-	int			nsegments;
-	int			nwbuf;
-	int64		sb_scanned;
-	int64		blocks_scored;
-	int64		blocks_skipped;
-	int64		candidates;
-	int64		verified;
-	int64		searches;		/* searches of the ranker (a drained one repeats them with more hits) */
-	float4		theta;
-} SiftPlanStats;
 extern bool sift_plan_recheck(SiftPlan *plan, text *doc);
 extern bool sift_plan_recheck_needed(const SiftPlan *plan);
 typedef bool (*SiftNextRangeFn) (void *arg, uint32 *lo, uint32 *hi);
@@ -73,61 +59,6 @@ typedef struct SiftGroupCounts
 	uint32	   *slots;			/* 1-based index into keys/nulls/counts, 0 = empty */
 } SiftGroupCounts;
 extern double sift_plan_est_postings(const SiftPlan *plan);
-typedef struct LeafTerm
-{
-	char	   *term;
-	int			len;
-	SiftTermInfo info;
-	bool		blob_pinned;
-	const uint8 *blob;			/* a wide prefix's term: its blob in memory (NULL: inline); else read from the segment */
-	float4		w;				/* scoring leaves: (boost * idf) * (k1 + 1), idf of the df over all segments */
-} LeafTerm;
-typedef struct EvalLeaf
-{
-	const SiftQNode *node;
-	uint8		field;			/* the index field the leaf searches (1..), 0: the whole text */
-	SiftTermMatcher *m;			/* NULL for a plain term */
-	uint32		hash;			/* plain term: sift_term_hash */
-	bool		gram;			/* indexed prefix term ([field] SEP prefix): exact lookup in segments, prefix match in wbufs */
-	bool		scoring;		/* a positive leaf: counts in the score */
-	const SiftQNode *phrase;	/* the phrase this leaf is a term of, or NULL */
-	int			optional;		/* phrase number for conditional scoring, or -1 */
-	char	   *wide;			/* prefix with more terms than sift.max_expansions: the term it reads as (indexed_leaf's) */
-	int			widelen;
-	char	   *wide_key;		/* wide: the name of the leaf for the cache of unions (NULL when too long to be one) */
-	int			wide_keylen;
-	bool		deferred;		/* wide in a ranked plan: terms are the few that can matter to a search (the largest bounds first), the others are read when a K-th score does not settle them */
-	float4		wide_w;			/* wide: the weight of the leaf */
-	bool		warm;			/* deferred, weighed from the memo (bm25/wmemo.c): its top terms are not chosen, and the search of warm_k hits reads the terms that reach warm_theta */
-	float4		warm_theta;
-	int64		warm_k;
-	uint8	   *tail_mb;		/* [nsegs] deferred: the largest bound of a term that is not in terms, 0 for none */
-	uint8	   *all_mb;			/* [nsegs] deferred: the largest bound of any term of the leaf */
-	double		tail_none;		/* estimate: P(no document has any term of the prefix past the limit) over all segments */
-	double		tail_postings;
-	double		tail_terms;
-	int		   *nterms;			/* [nsegs] */
-	LeafTerm  **terms;			/* [nsegs] */
-	int			nuniq;			/* distinct terms over all segments, ascending, with their weights */
-	LeafTerm  **uniq;
-	HTAB	   *mtab;			/* scoring: df of the leaf's terms in the write buffer docs (WbufTermEnt) */
-} EvalLeaf;
-typedef struct WbufTfs
-{
-	uint16		dl;
-	uint8		nfields;		/* of field_dl, NULL for a doc written without */
-	int32		n;				/* of leaf (ascending) and tf */
-	const uint16 *field_dl;
-	const int32 *leaf;
-	const uint8 *tf;
-} WbufTfs;
-typedef struct WbufHit
-{
-	SiftKey		key;
-	float4		score;
-	bool		needs_heap;		/* true when a phrase was not decided by inline wbuf positions */
-	WbufTfs    *tfs;
-} WbufHit;
 typedef enum EvalKind
 {
 	EN_NOTHING,

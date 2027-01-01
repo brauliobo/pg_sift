@@ -65,7 +65,6 @@ typedef struct SiftTermInfo
 	uint8		max_bound;		/* u8 bound over all postings */
 	int32		slot;			/* of the term in the segment's dead-postings table, -1 for an inline term (see sift_dict_track_slots) */
 } SiftTermInfo;
-typedef struct SiftDict SiftDict;
 typedef struct SiftTermMatcher SiftTermMatcher;
 #endif							/* SIFT_DICT_H */
 #ifndef SIFT_POSTING_H
@@ -181,21 +180,6 @@ StaticAssertDecl(offsetof(SiftDocSBRef, off) == 8, "SiftDocSBRef.off at offset 8
 extern PGDLLIMPORT int sift_test_segfmt;
 extern PGDLLIMPORT int sift_test_dead_windows;
 #endif
-typedef struct SiftSegment
-{
-	Relation	index;
-	SiftSegEntry entry;
-	SiftSegHeaderData *hdr;		/* copy of the header page */
-	SiftStreamReader sr;
-	SiftDict   *dict;
-	MemoryContext mcxt;
-	void	   *docmap;			/* private: SB directory and the loaded SB */
-	void	   *live;			/* private: dirty-SB bitmap */
-	void	   *l2;				/* private: format 2 liveness (header, rows of the SB read last) */
-	SiftKey		first_live;
-	uint8		fmt;			/* segment format: SIFT_SEGFMT_* */
-	bool		uncached;		/* read once by a maintenance pass: what it reads is not kept by the backend (bm25/segcache.c) */
-} SiftSegment;
 extern PGDLLIMPORT int sift_docdir_min_sb;
 typedef enum SiftSegcacheKind
 {
