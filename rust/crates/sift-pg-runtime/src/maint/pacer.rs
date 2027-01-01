@@ -151,24 +151,7 @@ fn current_for_db(t: &PacerTelemetry, db: u32, observer: bool) -> CPaceDecision 
         }) as u32;
         let cpus = maintenance_reads::sched_getaffinity() as i32;
         let base_delay = maintenance_reads::maintenance_cost_delay() as i64 as i32;
-        unsafe {
-            sift_rs_pacer_apply_sample(
-                fg.fg_lat_ewma_us.as_ptr().cast(),
-                fg.fg_lat_base_us.as_ptr().cast(),
-                fg.last_fg_ts.as_ptr().cast(),
-                w.active_oltp.as_ptr().cast(),
-                w.pacer_mode.as_ptr().cast(),
-                w.share_pm.as_ptr().cast(),
-                w.eff_delay_ms.as_ptr().cast(),
-                w.deferred_since.as_ptr().cast(),
-                w.defer_until.as_ptr().cast(),
-                running,
-                observer,
-                cpus,
-                base_delay,
-                now,
-            );
-        }
+        sift_rs_pacer_apply_sample(fg, w, running, observer, cpus, base_delay, now);
     }
     CPaceDecision { mode: w.pacer_mode.load(Ordering::Relaxed), share_pm: w.share_pm.load(Ordering::Relaxed) as i32 }
 }
@@ -208,15 +191,7 @@ fn feed_foreground(db: u32, usecs: i64, now: i64) {
     }
     let t = telemetry();
     if let Some((fg, _)) = slot_ptrs(t, db, true) {
-        unsafe {
-            sift_rs_pacer_feed_fg(
-                fg.fg_lat_ewma_us.as_ptr().cast(),
-                fg.fg_lat_base_us.as_ptr().cast(),
-                fg.last_fg_ts.as_ptr().cast(),
-                usecs,
-                now,
-            );
-        }
+        sift_rs_pacer_feed_fg(fg, usecs, now);
     }
 }
 pub extern "C" fn sift_pacer_record_foreground(usecs: i64) {
@@ -336,7 +311,7 @@ pub extern "C" fn sift_pacer_should_yield(tier: u32, db: u32, now: i64) -> bool 
         return false;
     };
     let nap = maintenance_reads::maintenance_naptime() as i64 as i32;
-    unsafe { sift_rs_pacer_should_yield(w.starved_at.as_ptr().cast(), tier, nap, now) }
+    sift_rs_pacer_should_yield(w, tier, nap, now)
 }
 fn pacer_cached_throttled(t: &PacerTelemetry, db: u32, now: i64) -> bool {
     let Some((_, w)) = slot_ptrs(t, db, false) else {
@@ -352,17 +327,7 @@ fn cold_turn<'a>(t: &'a PacerTelemetry, db: u32, rel: u32, now: i64) -> (u8, &'a
         pacer_cached_throttled(t, db, now)
     };
     let (_, w) = slot_ptrs(t, db, true).unwrap_or((&t.fg, &t.w));
-    let mut pass = 0u64;
-    let turn = unsafe {
-        sift_rs_pacer_cold_turn(
-            w.deferred_since.as_ptr().cast(),
-            w.defer_until.as_ptr().cast(),
-            relation_yielded(t, db, rel, now),
-            throttled,
-            now,
-            &mut pass,
-        )
-    };
+    let (turn, pass) = sift_rs_pacer_cold_turn(w, relation_yielded(t, db, rel, now), throttled, now);
     (turn, w, pass)
 }
 pub extern "C" fn sift_pacer_cold_ready(db: u32, tier: u32, rel: u32) -> bool {
@@ -385,9 +350,7 @@ pub fn sift_pacer_defer_db(db: u32, tier: u32, rel: u32) -> bool {
         return false;
     }
     w.pacer_mode.store(SIFT_PACE_DEFERRED, Ordering::Relaxed);
-    let log_due = unsafe {
-        sift_rs_pacer_defer_log_due(w.deferred_since.as_ptr().cast(), w.defer_logged_at.as_ptr().cast(), now)
-    };
+    let log_due = sift_rs_pacer_defer_log_due(w, now);
     pg_call(|| unsafe {
         pg::damage_or_log(
             ptr::null(),

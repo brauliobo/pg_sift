@@ -38,22 +38,21 @@ fn maint_pacer_horizon_standby_vacuum_and_crash() {
     assert_eq!(sift_rs_pacer_wal_rate_kbps(0, 0, false, 100, true, 0), 4096);
     assert_eq!(sift_rs_pacer_worker_budget_bytes(64 << 20, 4, 2, 1, 1 << 20), 8 << 20);
 
-    let mut ewma = 0u64;
-    let mut base = 0u64;
-    let mut ts = 0u64;
-    let mut since = 0u64;
-    let mut until = 0u64;
-    let mut pass = 0u64;
-    let starved = [1_000_000u64, 0, 0, 0];
-    // SAFETY: valid stack variables.
-    unsafe {
-        sift_rs_pacer_feed_fg(&mut ewma, &mut base, &mut ts, 5000, 100);
-        assert_eq!(ewma, 5000);
-        assert_eq!(base, 5000);
-        assert!(sift_rs_pacer_should_yield(starved.as_ptr(), PacerTier::P2 as u32, 1000, 1_500_000));
-        assert_eq!(sift_rs_pacer_cold_turn(&mut since, &mut until, false, true, 10_000, &mut pass), 2);
-        assert_eq!(sift_rs_pacer_cold_turn(&mut since, &mut until, false, true, until as i64, &mut pass), 1);
-    }
+    use core::sync::atomic::Ordering;
+    use sift_maint::pacer_telemetry::{PacerFg, PacerWorker};
+    let fg = PacerFg::default();
+    let w = PacerWorker::default();
+    w.starved_at[0].store(1_000_000, Ordering::Relaxed);
+    sift_rs_pacer_feed_fg(&fg, 5000, 100);
+    assert_eq!(fg.fg_lat_ewma_us.load(Ordering::Relaxed), 5000);
+    assert_eq!(fg.fg_lat_base_us.load(Ordering::Relaxed), 5000);
+    assert!(sift_rs_pacer_should_yield(&w, PacerTier::P2 as u32, 1000, 1_500_000));
+    assert_eq!(sift_rs_pacer_cold_turn(&w, true, true, 10_000), (2, 0));
+    assert_eq!(sift_rs_pacer_cold_turn(&w, false, false, 10_000), (0, 0));
+    let (turn, pass) = sift_rs_pacer_cold_turn(&w, false, true, 10_000);
+    assert_eq!(turn, 2);
+    assert_eq!(pass, w.defer_until.load(Ordering::Acquire));
+    assert_eq!(sift_rs_pacer_cold_turn(&w, false, true, pass as i64), (1, pass));
 
     // 2. Horizon ring, WAL reserve, standby, vacuum policy
     let ring = CStandbyHorizon::default();
