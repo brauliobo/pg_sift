@@ -153,9 +153,7 @@ fn bm_preds(bm: u64, varno: u32, preds: &mut *mut PgNode) -> Result<bool, SiftEr
             let n = info.2 as usize;
             for &ch in unsafe { opt_slice(plans, n) } {
                 let mut sub = ptr::null_mut::<PgNode>();
-                if !bm_preds(ch, varno, if is_or { unsafe { &mut *(&raw mut sub).cast() } } else { preds })?
-                    || (is_or && !sub.is_null())
-                {
+                if !bm_preds(ch, varno, if is_or { &mut sub } else { preds })? || (is_or && !sub.is_null()) {
                     return Ok(false);
                 }
             }
@@ -409,7 +407,7 @@ pub(crate) unsafe fn dim_leaves_open(ps: NodeOpt<'_>, cx: NodeOpt<'_>) -> Result
             ix_pred(sc.0, varno)?
         } else {
             let mut preds = ptr::null_mut::<PgNode>();
-            if !bm_preds(sc.0, varno, unsafe { &mut *(&raw mut preds).cast() })? {
+            if !bm_preds(sc.0, varno, &mut preds)? {
                 return Ok(ptr::null_mut());
             }
             preds.cast()
