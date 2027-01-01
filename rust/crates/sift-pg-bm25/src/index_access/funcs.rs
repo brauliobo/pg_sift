@@ -4,15 +4,15 @@ use crate::bm25::index_analyzer_options;
 use crate::eval_abi::{SQ_ALL, SQ_NOTHING};
 use crate::guard::opt_slice;
 use crate::index_access::build::progress::{
-    build_info_srf_rs, keyed_indexes_rs, match_selectivity_rs, outfn_call_rs, support_make_index_cond_rs,
-    support_make_match_idx_rs, type_outfn_setup_rs,
+    build_info_srf_rs, keyed_indexes_rs, outfn_call_rs, support_make_index_cond_rs, support_make_match_idx_rs,
+    type_outfn_setup_rs,
 };
 use crate::index_access::host::system::{
     Bm25aFuncArgs, Bm25aSupportInfo, bm25a_cstring_to_text_try, bm25a_datum_detoast_text_try, bm25a_fcinfo_inspect,
     bm25a_fcinfo_set_extra, bm25a_key_equal_try, bm25a_matchsel_extract_try, bm25a_mcxt_reset, bm25a_pfree,
     bm25a_query_deparse_try, bm25a_query_match_doc_try, bm25a_query_parse_analyze_try, bm25a_query_weigh_try,
-    bm25a_rel_oid_name_try, bm25a_release_varstats, bm25a_run_in_subxact_try, bm25a_support_inspect_try,
-    bm25a_support_sel_try, bm25a_support_set_sel,
+    bm25a_rel_oid_name_try, bm25a_run_in_subxact_try, bm25a_support_inspect_try, bm25a_support_sel_try,
+    bm25a_support_set_sel,
 };
 use crate::index_access::index_support::{QuietCheck, call_quiet_check_rs};
 use crate::index_access::safe_requests::limit;
@@ -395,44 +395,14 @@ fn match_support_impl<'a>(req: PlanNode<'a>) -> Result<Option<PlanNode<'a>>, Sif
             if info.is_join || !info.is_match_idx_func || !info.arg1_is_nonnull_const || !info.arg2_is_const {
                 return Ok(None);
             }
-            let stats = bm25a_support_sel_try(req)?;
-            let sel = if stats.rel.is_null() {
-                Ok(None)
-            } else {
-                // SAFETY: `info.root` is a live `PlannerInfo` inside `req`.
-                match_selectivity_rs(unsafe { plan_live(info.root)? }, &stats, Some(info.arg2_oid)).map(Some)
-            };
-            // SAFETY: `stats.vardata` came from `bm25a_support_sel_try`.
-            unsafe { bm25a_release_varstats(stats.vardata) };
-            let Some(sel) = sel? else {
+            let root = unsafe { plan_live(info.root)? };
+            let Some(sel) = bm25a_support_sel_try(req, root, info.arg2_oid)? else {
                 return Ok(None);
             };
             bm25a_support_set_sel(req, sel);
             Ok(Some(req))
         }
         _ => Ok(None),
-    }
-}
-fn matchsel_impl(fcinfo: &HostCallInfo) -> Result<f64, SiftError> {
-    let mut args = Bm25aFuncArgs::default();
-    bm25a_fcinfo_inspect(fcinfo, &mut args);
-    // SAFETY: `sift_matchsel` receives `(PlannerInfo*, Oid, List*, int)`.
-    unsafe {
-        let root: PlanRoot<'_> =
-            plan_live(core::ptr::with_exposed_provenance::<sift_pg_sys::pg::PlannerInfo>(args.vals[0] as usize))?;
-        let list_args =
-            PlanList::from_raw(core::ptr::with_exposed_provenance::<sift_pg_sys::pg::List>(args.vals[2] as usize));
-        let var_relid = args.vals[3] as c_int;
-        let Some(stats) = bm25a_matchsel_extract_try(root, list_args, var_relid)? else {
-            return Ok(DEFAULT_MATCH_SEL);
-        };
-        let sel = if stats.rel.is_null() || stats.query.is_null() {
-            Ok(DEFAULT_MATCH_SEL)
-        } else {
-            match_selectivity_rs(root, &stats, None)
-        };
-        bm25a_release_varstats(stats.vardata);
-        sel
     }
 }
 /* ---- C-ABI entrypoints called by bm25_pg_query.c trampolines ---- */
@@ -545,7 +515,15 @@ pub unsafe extern "C" fn sift_rs_bm25a_matchsel(
 ) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, {
         // SAFETY: `fcinfo` and `sel_out` are valid PostgreSQL call pointers.
-        unsafe { *sel_out = matchsel_impl(&*fcinfo)? };
+        unsafe {
+            use sift_pg_base::pg::CallArgs;
+            let args = (*fcinfo).args();
+            let root: PlanRoot<'_> = plan_live(sift_pg_sys::pg::DatumGetPointer::<sift_pg_sys::pg::PlannerInfo>(
+                args.value::<i64>(0) as usize,
+            ))?;
+            let list = PlanList::from_raw(sift_pg_sys::pg::DatumGetPointer(args.value::<i64>(2) as usize));
+            *sel_out = bm25a_matchsel_extract_try(root, list, args.value(3))?.unwrap_or(DEFAULT_MATCH_SEL);
+        }
         Ok(())
     })
 }

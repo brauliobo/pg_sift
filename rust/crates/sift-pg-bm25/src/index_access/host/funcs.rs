@@ -3,10 +3,10 @@ use crate::analyze::RsAnalyzer;
 use crate::index_access::host::system::{Bm25aFuncArgs, Bm25aSupportInfo};
 use crate::index_access::requests::Request;
 use crate::index_access::{guarded_call, requests};
-use crate::planner_maintenance::plan::ast::{PlanList, PlanNode, PlanRoot};
+use crate::planner_maintenance::plan::ast::{PlanList, PlanNode, PlanRel, PlanRoot};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 unsafe extern "C" {
     pub(crate) fn bm25a_run_in_subxact_try(
@@ -83,17 +83,38 @@ pub(crate) unsafe fn bm25a_key_equal_try(typid: u32, collation: u32, va: u64, vb
     }?;
     Ok(a.equal)
 }
-pub(crate) struct MatchStats {
-    pub rel: *mut HostRel,
-    pub expr: *mut sift_abi::PgNode,
-    pub query: *mut sift_abi::handles::Varlena,
-    pub vardata: *mut c_void,
+pub(crate) struct MatchStats<'a> {
+    pub rel: PlanRel<'a>,
+    pub expr: Option<PlanNode<'a>>,
+    pub query: &'a [u8],
+}
+impl requests::SupportStats {
+    fn estimate<'a>(self, root: PlanRoot<'a>, named: Option<u32>) -> Result<Option<f64>, SiftError> {
+        let release = requests::ReleaseStats { stats: self.vardata.cast() };
+        let estimate = unsafe {
+            let rel = PlanRel::from_raw(self.rel.cast());
+            let query = self.query.cast::<sift_abi::handles::Varlena>().as_ref();
+            rel.zip(query)
+                .map(|(rel, text)| {
+                    let expr = PlanNode::from_raw(self.expr.cast());
+                    let query = crate::dispatch::pos_text_slice(text);
+                    crate::index_access::index_support::match_selectivity_rs(
+                        root,
+                        MatchStats { rel, expr, query },
+                        named,
+                    )
+                })
+                .transpose()
+        };
+        unsafe { release.invoke()? };
+        estimate
+    }
 }
 pub(crate) fn bm25a_matchsel_extract_try(
     root: PlanRoot<'_>,
     args: PlanList<'_>,
     var_relid: c_int,
-) -> Result<Option<MatchStats>, SiftError> {
+) -> Result<Option<f64>, SiftError> {
     let a = unsafe {
         requests::Restriction {
             relid: i64::from(var_relid),
@@ -104,22 +125,20 @@ pub(crate) fn bm25a_matchsel_extract_try(
         .invoke()
     }?;
     let requests::Restriction { rel, expr, query, vardata, .. } = a;
-    Ok(a.valid.then_some(MatchStats { rel: rel.cast(), expr: expr.cast(), query: query.cast(), vardata }))
-}
-pub(crate) unsafe fn bm25a_release_varstats(vardata: *mut c_void) {
-    let a = requests::ReleaseStats { stats: vardata.cast() };
-    crate::host::unwrap_or_raise(unsafe { a.invoke() });
+    requests::SupportStats { rel, expr, query, vardata, ..Default::default() }.estimate(root, None)
 }
 pub(crate) fn bm25a_support_inspect_try(req: PlanNode<'_>, out: &mut Bm25aSupportInfo) -> Result<(), SiftError> {
     // SAFETY: `req` is a live planner support request node and `out` is writable.
     unsafe { requests::InspectSupport { request: req.as_ptr().cast(), info: ptr::from_mut(out).cast() }.invoke() }?;
     Ok(())
 }
-pub(crate) fn bm25a_support_sel_try(req: PlanNode<'_>) -> Result<MatchStats, SiftError> {
-    // SAFETY: `req` is a live planner support request node.
+pub(crate) fn bm25a_support_sel_try(
+    req: PlanNode<'_>,
+    root: PlanRoot<'_>,
+    index: u32,
+) -> Result<Option<f64>, SiftError> {
     let a = unsafe { requests::SupportStats { request: req.as_ptr().cast(), ..Default::default() }.invoke() }?;
-    let requests::SupportStats { rel, expr, query, vardata, .. } = a;
-    Ok(MatchStats { rel: rel.cast(), expr: expr.cast(), query: query.cast(), vardata })
+    a.estimate(root, Some(index))
 }
 pub(crate) fn bm25a_support_set_sel(req: PlanNode<'_>, sel: f64) {
     let a = requests::SetSelectivity { selectivity: sel, request: req.as_ptr().cast() };

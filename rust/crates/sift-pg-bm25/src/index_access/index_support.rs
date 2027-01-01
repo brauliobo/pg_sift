@@ -43,7 +43,7 @@ fn serves_any(indexes: &[u32], analyzer: u32) -> Result<bool, SiftError> {
 }
 pub(crate) fn match_selectivity_rs(
     root: PlanRoot<'_>,
-    stats: &crate::index_access::host::funcs::MatchStats,
+    stats: crate::index_access::host::funcs::MatchStats<'_>,
     named_oid: Option<u32>,
 ) -> Result<f64, SiftError> {
     let mut oids = [0u32; 64];
@@ -51,8 +51,8 @@ pub(crate) fn match_selectivity_rs(
         requests::Selectivity::run_ok(|r| {
             r.capacity = oids.len() as i64;
             r.root = root.as_ptr().cast();
-            r.relation = stats.rel.cast();
-            r.indexes = stats.expr.cast();
+            r.relation = stats.rel.as_ptr().cast();
+            r.indexes = opt_node_ptr(stats.expr).cast();
             r.output = oids.as_mut_ptr().cast();
         })
     }?;
@@ -74,13 +74,8 @@ pub(crate) fn match_selectivity_rs(
             if index.kind() != RELKIND_HAS_STORAGE_I as u8 {
                 continue;
             }
-            let estimate = unsafe {
-                let bytes = crate::dispatch::pos_text_slice(&*stats.query);
-                sift_estimate_cached_src(
-                    sift_pg_base::pg::held(index.as_ptr()),
-                    &[crate::eval_api::QuerySource::One(bytes)],
-                )?
-            };
+            let estimate =
+                unsafe { sift_estimate_cached_src(&index, &[crate::eval_api::QuerySource::One(stats.query)]) }?;
             sel = estimate.docs / if rel_tuples > 0.0 { rel_tuples } else { estimate.ndocs }.max(1.0);
             break;
         }
