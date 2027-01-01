@@ -27,7 +27,7 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM,
     UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, cb_finish, get_commutator, get_negator, lappend,
     list_first, list_len, list_make1, list_make2, list_member_ptr, list_nth, make_ands_explicit, make_ands_implicit,
-    mcxt_current, mutator_recurse, node_children, node_inspect, pg_copy, pg_equal, requests,
+    mutator_recurse, node_children, node_inspect, pg_copy, pg_equal, requests,
 };
 use crate::plan::unnest::host_plan::safety_flag;
 use crate::plan::unnest::jsonb::unnest_exists_rte_inner;
@@ -332,7 +332,7 @@ unsafe fn member_cands(
         return Ok(());
     }
     let mut rest = ptr::null_mut();
-    let members = unnest_path_members_inner(n.as_ptr().cast(), &mut rest)?;
+    let members = unnest_path_members_inner(n, &mut rest)?;
     // SAFETY: caller provides live PG planner handles (`root`, `test_dims`, `aggplan_for_pres`).
     unsafe {
         if !members.is_null() {

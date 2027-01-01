@@ -17,7 +17,6 @@ use crate::ile::pg::{
     TAG_BITMAP_HEAP_PATH, TAG_INDEX_PATH, TAG_OPEXPR, TAG_RANGETBLREF, TAG_VAR, copy_object, expr_type, index_opt_keys,
     list_append, list_concat, list_first, list_len, list_nth, node_tag, pg_globals, set_join_quals, u64_ptr,
 };
-use crate::pg::NodeOpt;
 use crate::plan::abi::join::{CSiftAggJoinShape, CSiftAggLateralDim};
 use crate::plan::consts::FORWARD_SCAN;
 use crate::plan::dim::lateral_memo::CLatDimPlan;
@@ -37,7 +36,7 @@ use sift_ht::lateral_driver::{
 };
 use sift_ht::lateral_plan::{LatQualIr, LatShapeIn, LatSideIr};
 use sift_pg_agg_exec::shared::fields;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
+use sift_pg_base::pg::borrow::{PgRef, PgSet};
 use sift_pg_base::pg::{exprs, planner};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -480,13 +479,8 @@ impl LatPlanHost for IleLatHost<'_> {
                 #[cfg(feature = "testing")]
                 crate::plan::dim::lateral_memo::sift_agg_lateral_memo_note_dim_plan();
                 // SAFETY: the planner state, the new query and the entry it is named after are live.
-                let planned = unsafe {
-                    planner::plan_subquery(
-                        planner::live(self.root)?,
-                        planner::live(dq)?,
-                        planner::entry_name(planner::live(self.lrte)?)?,
-                    )?
-                };
+                let planned =
+                    unsafe { planner::plan_subquery(self.root, planner::live(dq)?, planner::entry_name(self.lrte)?)? };
                 plan.sub = planned.as_ptr().cast();
                 let cheap: *mut c_void =
                     planner::final_path(planned, true)?.map_or(ptr::null_mut(), |path| path.as_ptr().cast());
@@ -585,8 +579,7 @@ impl LatPlanHost for IleLatHost<'_> {
             return Ok(None);
         }
         // SAFETY: the planner keeps the ungated query, root and shape live.
-        let (root, shape, query) =
-            unsafe { (planner::live(self.root)?, KeyShape::read(self.sh)?, planner::live(sub)?) };
+        let (root, shape, query) = unsafe { (self.root, KeyShape::read(self.sh)?, planner::live(sub)?) };
         let columns = outer_cols_impl(query)?;
         if !outer_cols_match(columns, &self.t.keys) {
             return Ok(None);
@@ -614,7 +607,7 @@ impl LatPlanHost for IleLatHost<'_> {
         if !self.sh.elem.is_null() {
             keys_order(keys.as_ptr().cast(), columns, &self.t.keys, native_scan(self.lateral.as_ptr().cast())?)?;
         }
-        let kq = keyed_query(self.attrs.as_ptr().cast(), sub, keys.as_ptr().cast(), &self.t, columns, self.fl_low)?;
+        let kq = keyed_query(self.attrs.as_ptr().cast(), query, keys.as_ptr().cast(), &self.t, columns, self.fl_low)?;
         let mut sup = KeyedSup { sub: subq, map: self.map, keys, t: &self.t, cols: columns, fl_low: self.fl_low };
         let Some(kp) = lateral_memo_plan_keyed_impl(
             raw_root(self.root),
@@ -745,11 +738,11 @@ pub fn lateral_join_dim_impl(
         at: at.clamp(0, 15) as usize,
         outer_resid_len,
         ndims,
-        sp: sp.as_ptr(),
+        sp,
         lrte,
         index: None,
         source_oid: 0,
-        t: Ties { keys: Vec::new(), rest: PgListRef::NIL, gates: PgListRef::NIL, gate_quals: PgListRef::NIL },
+        t: Ties::default(),
         krels: Vec::new(),
         attrs: PgSet::EMPTY,
         dims: FromZeros::new_zeroed(),

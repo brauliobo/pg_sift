@@ -19,8 +19,7 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_PHV as TAG_PHV,
     UNNEST_TAG_RESTRICTINFO as TAG_RESTRICTINFO, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
     UNNEST_TAG_TARGETENTRY as TAG_TARGETENTRY, UNNEST_TAG_VAR as TAG_VAR, lappend, list_copy, list_len, list_make1,
-    list_make3, make_bool_const, make_opclause, make_var, node_children, node_inspect, pg_copy,
-    pg_equal, pg_globals,
+    list_make3, make_bool_const, make_opclause, make_var, node_children, node_inspect, pg_copy, pg_equal, pg_globals,
 };
 use crate::plan::unnest::host_plan::{extra_having, fact_ok, for_each_source_plan, plan_add_path, root_info};
 use crate::plan::unnest::jsonb::{

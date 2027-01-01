@@ -335,7 +335,7 @@ unsafe fn try_fact(
         for_each_source_plan(
             root,
             fact.as_ptr(),
-            input_rel,
+            PgRef::from_raw(input_rel.as_ptr().cast()),
             PgRef::from_raw(output_rel.as_ptr().cast()),
             |_| Ok(true),
             |p, _s_i, _rel| {

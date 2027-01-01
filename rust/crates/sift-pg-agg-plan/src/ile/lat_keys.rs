@@ -290,9 +290,9 @@ pub fn keys_query_build<'a>(
     fd_set_ptr(q, FD_QUERY_RTABLE, rtable.cast::<c_void>());
     let mut conds: *mut PgList = ptr::null_mut();
     // SAFETY: the new query and the list of clauses live in the planner context.
-    let (query, items) = unsafe { (planner::live(q)?, list_iter_ptr::<PgNode>(quals.cast())) };
-    for item in items {
-        let (r, ok) = remap_columns_impl(item, map)?;
+    let (query, items) = unsafe { (planner::live(q)?, PgListRef::<Node>::from_raw(quals.cast())) };
+    for item in items.iter() {
+        let (r, ok) = remap_columns_impl(item.as_ptr().cast(), map)?;
         if ok {
             conds = list_append(conds, r)?;
         }

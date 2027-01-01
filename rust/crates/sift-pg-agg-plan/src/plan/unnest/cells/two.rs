@@ -20,8 +20,8 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
     UNNEST_TAG_LIST as TAG_LIST, UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
     UNNEST_TAG_VAR as TAG_VAR, agg_key_generic, agg_type_native, bms_add_member, contain_subplans, contain_volatile,
-    expr_type, get_tle_by_resno, list_first, list_len, list_nth, node_children, node_inspect,
-    pull_var_clause, requests, strip_relabel_const, text_bytes_equal,
+    expr_type, get_tle_by_resno, list_first, list_len, list_nth, node_children, node_inspect, pull_var_clause,
+    requests, strip_relabel_const, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, clause_bind, elem_where_may_raise, pgexpr_item, safety_flag};
 use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner};

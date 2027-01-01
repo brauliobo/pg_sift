@@ -337,8 +337,9 @@ pub unsafe fn sift_agg_cte_body_exact_bounded(
         if node_tag(u64_ptr(cteq)) != TAG_QUERY {
             return Ok(false);
         }
-        let (top, parents) =
-            unsafe { (planner::live(top)?, list_iter_ptr::<PgNode>(parents_top_first.as_ptr().cast())) };
+        let (top, parents) = unsafe {
+            (sift_pg_base::pg::planner::live(top)?, list_iter_ptr::<PgNode>(parents_top_first.as_ptr().cast()))
+        };
         let mut w = BodyWalk { top, stack: Vec::new(), seen: Vec::new(), saw_raising: false, ok: true };
         for item in parents {
             w.stack.insert(0, u64_p(item));

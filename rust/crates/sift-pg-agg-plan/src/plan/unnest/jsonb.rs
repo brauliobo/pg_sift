@@ -278,7 +278,7 @@ pub unsafe fn seed_recordset(
         Ok(true)
     }
 }
-fn array_column(p: &CAggPlan, array: *const PgNode) -> Result<c_int, SiftError> {
+fn array_column(p: &CAggPlan, array: *const sift_abi::PgNode) -> Result<c_int, SiftError> {
     let mut r = requests::PathInfo::default();
     r.arg0 = p.index.cast();
     let info = r.execute()?;

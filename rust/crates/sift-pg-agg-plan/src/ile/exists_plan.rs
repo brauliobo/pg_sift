@@ -406,7 +406,6 @@ impl ExistsPlanHost for IleExHost<'_> {
         base_ris: &[ExPtr],
     ) -> Result<u8, SiftError> {
         unsafe {
-            let sub = self.sub_root()?.as_ptr().cast();
             let relation = self.sub_rel(rel_id)?;
             let rel = relation.as_ptr().cast::<PgNode>();
             let relid = self.map[rel_id as usize];
@@ -462,15 +461,15 @@ impl ExistsPlanHost for IleExHost<'_> {
                 return Ok(3);
             }
             if !lateral_join_dim_impl(
-                raw_root(self.root),
-                sub,
+                self.root,
+                self.sub_root()?,
                 Some(&self.map),
-                rel,
+                relation,
                 relid,
                 self.sh,
                 at,
                 true,
-                PgRef::from_raw(raw(Some(self.sp.node()))),
+                Some(self.sp.node()),
                 self.outer_resid_len,
                 ndims,
             )? {
