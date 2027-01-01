@@ -38,7 +38,7 @@ fn blob_keylist_and_chunk_ffi_roundtrip() {
     unsafe {
         assert_eq!(sift_blob_kind(buf.as_ptr()), SIFT_LIST);
         assert!(sift_blob_check(buf.as_ptr(), len).is_null());
-        assert_eq!(sift_rs_blob_n(buf.as_ptr()), Ok(tids.len() as u32));
+        assert_eq!(sift_rs_blob_n(&buf[..len]), Ok(tids.len() as u32));
         let decoded = sift_bm25::bitmap::decode_keylist_cstr(&buf[..len]).unwrap();
         assert_eq!(decoded, tids);
     }

@@ -46,14 +46,14 @@ pub unsafe fn sift_rank_ties(r: &mut RankHandle) {
 pub unsafe fn sift_rank_tied(r: &RankHandle) -> bool {
     unwrap_or_raise(r.search.as_deref().ok_or_else(ended)).ties
 }
-pub unsafe fn sift_rank_group_floor(r: &mut RankHandle, cell: *mut f32) {
-    active(&mut r.search).group_floor = cell;
+pub fn sift_rank_group_floor(r: &mut RankHandle, cell: &mut f32) {
+    active(&mut r.search).group_floor = core::ptr::from_mut(cell);
 }
 pub unsafe fn sift_rank_reopen(r: &mut RankHandle) {
     rank_reopen(active(&mut r.search));
 }
-pub unsafe fn sift_rank_feedback(r: *mut RankHandle, read: i64, kept: i64, want: i64) {
-    unsafe { rank_feedback(active(&mut (*r).search), read, kept, want) };
+pub fn sift_rank_feedback(r: &mut RankHandle, read: i64, kept: i64, want: i64) {
+    rank_feedback(active(&mut r.search), read, kept, want);
 }
 pub unsafe extern "C" fn sift_rank_dead_tid(r: *mut RankHandle, tid: *mut CItemPointerData) {
     unwrap_or_raise(unsafe { rank_dead_tid(&(*r).verification, *tid) });
@@ -69,6 +69,6 @@ pub unsafe extern "C" fn sift_rank_next(r: *mut RankHandle, tid: *mut CItemPoint
     }
     true
 }
-pub unsafe fn sift_rank_max_score(r: *mut RankHandle) -> f32 {
-    unwrap_or_raise(unsafe { rank_max_score(active(&mut (*r).search)) })
+pub fn sift_rank_max_score(r: &mut RankHandle) -> f32 {
+    unwrap_or_raise(unsafe { rank_max_score(active(&mut r.search)) })
 }

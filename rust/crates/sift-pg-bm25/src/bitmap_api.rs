@@ -117,12 +117,12 @@ pub(super) unsafe extern "C" fn andnot_seek(c: *mut SiftCur, target: u32) -> *co
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_blob_n(blob: *const u8) -> u32 {
-    cur_call(|| unsafe { sift_rs_blob_n(blob).map_err(cursor_ops::damage) })
+    cur_call(|| sift_rs_blob_n(unsafe { opt_slice(blob, 16) }).map_err(cursor_ops::damage))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_chunk_grp(chunk: *const u8, gid: u32, g: *mut SiftGrp, buf: *mut u8) {
     cur_call(|| unsafe {
-        let h = crate::ld32(chunk);
+        let h = crate::ld32(opt_slice(chunk, 4));
         let (w, n) = (h & 0x7f, h >> 8);
         let (pages, off) = if h & 0x80 == 0 {
             (sift_bm25::bitmap::chunk_pagemask(opt_slice(chunk, 36)), chunk.add(36))

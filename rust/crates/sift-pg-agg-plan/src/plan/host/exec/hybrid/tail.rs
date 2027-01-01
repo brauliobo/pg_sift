@@ -268,7 +268,7 @@ fn handle_chunk_scan(a: &mut crate::plan::host::operations::ApStarExec) -> Resul
                 if !a.context.is_null() {
                     let tids = fd_get(a.input.cast(), FD_SIFTHYBRIDRUN_STATS_BRIDGE_TIDS);
                     let rows = fd_get(a.input.cast(), FD_SIFTHYBRIDRUN_STATS_ROWS_EMITTED);
-                    pg_try_call(|| sift_rank_feedback(a.context.cast(), tids as i64, rows as i64, a.index as i64))?;
+                    pg_try_call(|| sift_rank_feedback(&mut *a.context.cast(), tids as i64, rows as i64, a.index as i64))?;
                 }
             }
             3 => {

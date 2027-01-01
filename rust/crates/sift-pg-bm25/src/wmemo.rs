@@ -41,49 +41,37 @@ pub extern "C" fn sift_rs_wmemo_evict_all(_ctx: *mut c_void) {
 pub extern "C" fn sift_rs_wmemo_bytes(_ctx: *mut c_void) -> usize {
     lock_unpoison(&WMEMO).total_bytes
 }
-pub unsafe fn sift_rs_wmemo_find(
-    name: &[u8],
-
-    nsegs: usize,
-    out: *mut SiftWideMemo,
-    all_mb: *mut u8,
-    tick: u64,
-) -> bool {
-    unsafe {
-        let h = fnv1a_64(name);
-        let mut cache = lock_unpoison(&WMEMO);
-        let Some(e) = cache.map.get_mut(&h) else {
-            return false;
-        };
-        if e.name.as_ref() != name || e.all_mb.len() != nsegs {
-            return false;
-        }
-        e.used = tick;
-        *out = e.memo;
-        if nsegs > 0 {
-            sift_pg_base::guard::copy_opt(e.all_mb.as_ptr(), all_mb, nsegs);
-        }
-        true
+pub fn sift_rs_wmemo_find(name: &[u8], nsegs: usize, out: &mut SiftWideMemo, all_mb: &mut [u8], tick: u64) -> bool {
+    let h = fnv1a_64(name);
+    let mut cache = lock_unpoison(&WMEMO);
+    let Some(e) = cache.map.get_mut(&h) else {
+        return false;
+    };
+    if e.name.as_ref() != name || e.all_mb.len() != nsegs {
+        return false;
     }
+    e.used = tick;
+    *out = e.memo;
+    if nsegs > 0 {
+        all_mb[..nsegs].copy_from_slice(&e.all_mb[..nsegs]);
+    }
+    true
 }
 pub fn sift_rs_wmemo_check(name: &[u8], lim: u64) -> bool {
     let h = fnv1a_64(name);
     lock_unpoison(&WMEMO).map.get(&h).is_some_and(|e| e.name.as_ref() == name && e.memo.nterms > lim)
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_wmemo_store(
-    name: *const u8,
-    len: usize,
+pub fn sift_rs_wmemo_store(
+    key: &[u8],
     df_blend: f64,
-    all_mb: *const u8,
-    nsegs: usize,
+    mb: &[u8],
     nterms: u64,
     limit_bytes: usize,
     tick: u64,
     stress: bool,
 ) {
-    let (key, mb) =
-        unsafe { (sift_pg_base::guard::opt_slice(name, len), sift_pg_base::guard::opt_slice(all_mb, nsegs)) };
+    let (len, nsegs) = (key.len(), mb.len());
     let h = fnv1a_64(key);
     let entry_bytes = core::mem::size_of::<MemoEntry>() + nsegs + len;
     let mut cache = lock_unpoison(&WMEMO);

@@ -131,11 +131,9 @@ pub(crate) unsafe fn sift_wide_memo_store(
             );
             KIND.register();
             sift_rs_wmemo_store(
-                name,
-                len,
+                opt_slice(name, len),
                 df_blend,
-                all_mb,
-                ns,
+                opt_slice(all_mb, ns),
                 nterms,
                 pg_cache_limit_bytes(),
                 pg_cache_tick(),
@@ -164,7 +162,13 @@ pub(crate) unsafe fn sift_wide_memo_warm(p: &mut CSiftPlan, l: &mut CEvalLeaf, d
         };
         let mut m = SiftWideMemo::default();
         let hit =
-            sift_rs_wmemo_find(opt_slice(name, len), nsegs, &mut m, mb, pg_cache_tick()) && m.theta > f32::NEG_INFINITY;
+            sift_rs_wmemo_find(
+                opt_slice(name, len),
+                nsegs,
+                &mut m,
+                sift_pg_base::guard::opt_slice_mut(mb, nsegs),
+                pg_cache_tick(),
+            ) && m.theta > f32::NEG_INFINITY;
         if hit {
             let allocs = pg_alloc_res::<u8>(p.mcxt.as_ref(), nsegs, false, false)
                 .and_then(|t1| Ok((t1, pg_alloc_res::<u8>(p.mcxt.as_ref(), nsegs, false, false)?)));

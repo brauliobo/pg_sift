@@ -52,7 +52,6 @@ impl SiftTermInfo {
 }
 
 use core::ffi::{CStr, c_int};
-use core::ptr;
 pub use sift_bm25::bitmap::blob::EfBlock;
 pub use sift_bm25::bitmap_abi_types::{
     PACKED_TYPE, SIFT_CT_ARRAY, SIFT_CT_AUTO, SIFT_CT_PACKED, SIFT_F_POFF64, SIFT_F_TF, SIFT_GROUPED, SIFT_LIST,
@@ -179,21 +178,18 @@ pub(crate) const fn tid_gid(t: u64) -> u32 {
     (t >> (16 + SIFT_GROUP_SHIFT)) as u32
 }
 #[inline]
-pub(crate) unsafe fn ld32(p: *const u8) -> u32 {
-    u32::from_le_bytes(unsafe { ptr::read_unaligned(p.cast::<[u8; 4]>()) })
+pub(crate) fn ld32(p: &[u8]) -> u32 {
+    u32::from_le_bytes(p[..4].try_into().unwrap())
 }
 #[inline]
-pub(crate) unsafe fn get_varint_padded(mut p: *const u8) -> Result<(u64, *const u8), &'static CStr> {
-    unsafe {
-        let mut x = 0u64;
-        for s in (0..56u32).step_by(7) {
-            let b = *p;
-            p = p.add(1);
-            x |= u64::from(b & 0x7f) << s;
-            if (b & 0x80) == 0 {
-                return Ok((x, p));
-            }
+pub(crate) fn get_varint_padded(p: &[u8]) -> Result<(u64, usize), &'static CStr> {
+    let mut x = 0u64;
+    for (i, s) in (0..56u32).step_by(7).enumerate() {
+        let b = p[i];
+        x |= u64::from(b & 0x7f) << s;
+        if (b & 0x80) == 0 {
+            return Ok((x, i + 1));
         }
-        Err(c"varint longer than 56 bits")
     }
+    Err(c"varint longer than 56 bits")
 }

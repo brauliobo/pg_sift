@@ -201,13 +201,13 @@ pub(crate) unsafe fn cscan_start_op_rs(
                             sift_rank_ties(&mut *(*h).rank);
                         }
                         if !(*h).group_floor.is_null() {
-                            sift_rank_group_floor(&mut *(*h).rank, (*h).group_floor);
+                            sift_rank_group_floor(&mut *(*h).rank, &mut *(*h).group_floor);
                         }
                         if !(*(*h).par_ptr).sh.is_null() {
                             sift_rank_parallel((*h).rank, (*h).par_ptr.cast());
                         }
                         if need_max {
-                            *max_score_out = sift_rank_max_score((*h).rank);
+                            *max_score_out = sift_rank_max_score(&mut *(*h).rank);
                         }
                     } else if mode == SIFT_MODE_UNORDERED {
                         (*h).it = sift_iter_begin((*h).plan);
@@ -421,7 +421,7 @@ pub(crate) unsafe fn cscan_rank_next_rs(
         guarded_call(|| {
             let h = pg_handles.as_ptr();
             if late {
-                sift_rank_feedback((*h).rank, nread, nkept, want);
+                sift_rank_feedback(&mut *(*h).rank, nread, nkept, want);
             }
             let mut tid = CItemPointerData::new(0, 0);
             let mut sc = 0.0f32;
