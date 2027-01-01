@@ -304,16 +304,17 @@ pub(super) unsafe fn rel_make_row(
                 }
             }
         }
-        if f.has_groups {
-            crate::f2::storage::root::rel::rel::sift_f2_overflow_large_groups(
-                c.schema.cast(),
-                f.ncols() as i32,
-                cells.as_mut_ptr().cast(),
-            );
-        }
         for k in 0..ncols {
             let g = parents[k];
             if g >= 0 {
+                let group = &cells[g as usize];
+                if !group.isnull && group.i > sift_abi::format::SIFT_GRANULE_ROWS as i64 {
+                    crate::f2::storage::root::rel::rel::sift_f2_overflow_large_groups(
+                        c.schema.cast(),
+                        f.ncols() as i32,
+                        cells.as_mut_ptr().cast(),
+                    );
+                }
                 let gc = &cells[g as usize];
                 let n = if gc.isnull { 0i64 } else { gc.i };
                 if n > 0 {

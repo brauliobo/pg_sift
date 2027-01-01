@@ -1,4 +1,4 @@
-175899
+175900
 +2	bug fix: free the lists of a failed combined publication, and keep the commit flag of a manifest batch in the batch
 +12	align preagg stored read cost with PG cost units
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -24,3 +24,4 @@
 +60	preagg: read stored delete-list horizon ops at the record field
 +52	storage: proj: keep a full column record for every projection layout column
 +9	bug fix: empty sections and a missing chunk reference no longer stop the process
++1	bug fix: avoid repeated schema walks for groups that fit
