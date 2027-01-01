@@ -19,7 +19,6 @@ use crate::plan::host::client as ap_host;
 use crate::plan::host::client::{list_length, list_ptr, node_tags, read};
 use crate::plan::host::{inspect, pg};
 use crate::plan::join::pg::u64_p;
-use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
@@ -369,9 +368,6 @@ pub fn bms_copy(b: u64) -> Result<u64, SiftError> {
 pub fn bms_union(a: u64, b: u64) -> Result<u64, SiftError> {
     Ok((pg::bms_union(u2p(a), u2p(b))?) as usize as u64)
 }
-pub fn bms_singleton(x: i32) -> Result<*mut PgNode, SiftError> {
-    pg::bms_singleton(i64::from(x))
-}
 pub fn bms_is_empty(b: u64) -> Result<bool, SiftError> {
     Ok(b == 0)
 }
@@ -393,20 +389,8 @@ pub fn expression(a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
 pub fn node_fields(a: u64, _: u64, c: i32) -> Result<[u64; 4], SiftError> {
     nodes::scope_node(unsafe { PgRef::from_raw(crate::pg::node_ptr(a)) }, c)
 }
-pub fn list_copy(l: *mut PgNode) -> Result<u64, SiftError> {
-    Ok((pg::copy_list(l)?) as usize as u64)
-}
-pub fn lappend_int(l: *mut PgNode, v: i32) -> Result<*mut PgNode, SiftError> {
-    pg::append_int(l, i64::from(v))
-}
-pub fn list_copy_tail(l: *mut PgNode, nskip: i32) -> Result<*mut PgNode, SiftError> {
-    pg::copy_tail(l, i64::from(nskip))
-}
 pub fn bms_intersect(a: u64, b: PgSet<'_>) -> Result<u64, SiftError> {
     Ok(u64_p(pg::bms_intersect(u2p(a), b.as_ptr().cast())?))
-}
-pub fn bms_equal(a: u64, b: *mut sift_abi::PgBitmapset) -> Result<bool, SiftError> {
-    Ok(ap_host::bitmap(a as *const _).equals(ap_host::bitmap(b.cast_const())))
 }
 pub fn query_features(query: Query<'_>) -> (u64, u64, u64, u64) {
     (

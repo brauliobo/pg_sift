@@ -197,22 +197,21 @@ fn column(expr: u64) -> Result<Option<KeyColumn>, SiftError> {
 /// The `GROUP BY` expressions on `rels`. `None` when one of them cannot be a key of the plan.
 fn key_groups(root: PlanRootOpt<'_>, rels: u64) -> Result<Option<u64>, SiftError> {
     let (query, _, clauses, _) = scope_pg::planner_query(crate::plan::pb::sys_ref(root));
-    let targets = scope_pg::query_shape(query)[3];
     let mut groups = 0;
     for clause in list_ptrs(p2u(clauses.as_ptr())) {
-        let expr = cat::sort_expression(clause, targets)?;
-        let read = nodes::varnos(crate::plan::pb::sys_ref(root), p2u(expr))?;
+        let expr = cat::sort_expression(clause, query)?;
+        let read = nodes::varnos(crate::plan::pb::sys_ref(root), p2u(expr.as_ptr()))?;
         if !bms_overlap(read, rels)? {
             continue;
         }
         if !bms_is_subset(read, rels)?
-            || nodes::node_quiet(p2u(expr))? == 0
-            || !expr_hashable_det(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&expr)))?
+            || nodes::node_quiet(p2u(expr.as_ptr()))? == 0
+            || !expr_hashable_det(crate::pg::opt_abi(expr))?
         {
             return Ok(None);
         }
-        if !list_member(groups, p2u(expr))? {
-            groups = lappend(groups, p2u(expr))?;
+        if !list_member(groups, p2u(expr.as_ptr()))? {
+            groups = lappend(groups, p2u(expr.as_ptr()))?;
         }
     }
     Ok(Some(groups))

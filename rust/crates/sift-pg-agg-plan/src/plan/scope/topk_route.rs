@@ -15,11 +15,10 @@ use crate::plan::scope::plan_path::{
 use core::ffi::c_int;
 use core::iter;
 use sift_abi::handles::SiftScopeOps;
-use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::planning::{Planning, planning};
-use sift_pg_sys::pg::{Expr, IndexOptInfo};
+use sift_pg_base::pg::planning::Planning;
+use sift_pg_sys::pg::{IndexOptInfo, RelOptInfo};
 use sift_scope_plan::plan_core::{is_int_oid, topk_refusal_why};
 fn compile_topk(plan: &mut ScopePlan<'_>, target: NodeOpt<'_>, limit: c_int, offset: c_int) -> Result<bool, SiftError> {
     plan.open()?;
@@ -104,26 +103,21 @@ fn add_topk_paths<'p>(
 ///
 /// # Safety
 /// Call in the hook for upper paths, with what PostgreSQL gave to it.
-pub unsafe fn scope_topk_paths(
-    scope: *const SiftScopeOps,
-    root: *mut HostPlannerInfo,
-    input_rel: *mut HostRelOptInfo,
-    output_rel: *mut HostRelOptInfo,
+pub unsafe fn scope_topk_paths<'p>(
+    scope: &'static SiftScopeOps,
+    query: Planning<'p>,
+    input: Option<PgRef<'p, RelOptInfo>>,
+    output: PgRef<'p, RelOptInfo>,
 ) -> Result<(), SiftError> {
-    // SAFETY: as the caller answers; the operations of a store are static.
-    unsafe {
-        let ops = &*scope.cast::<CSiftScopeOpsPrefix>();
-        planning(root.cast(), |plan| {
-            add_topk_paths(ops, plan, PgRef::from_raw(input_rel), sift_pg_base::pg::planner::live(output_rel)?)
-        })
-    }
+    let ops = unsafe { &*core::ptr::from_ref(scope).cast::<CSiftScopeOpsPrefix>() };
+    add_topk_paths(ops, query, crate::plan::pb::host_ref(input), output)
 }
 /// The scope of `plan` that lists the rows of `fact_att` by `pairs_att`, and the keys that the query gives it.
-fn routed_scope(
-    plan: &mut ScopePlan<'_>,
+fn routed_scope<'p>(
+    plan: &mut ScopePlan<'p>,
     fact_att: i16,
     pairs_att: i16,
-) -> Result<Option<(c_int, *mut PgNode)>, SiftError> {
+) -> Result<Option<(c_int, PgRef<'p, sift_pg_sys::Node>)>, SiftError> {
     plan.open()?;
     let mut routed = None;
     for ord in 0..plan.scopes()? {
@@ -143,7 +137,7 @@ fn routed_scope(
             None
         };
         if let Some(keys) = keys {
-            routed = Some((ord, keys.as_ptr().cast()));
+            routed = Some((ord, keys));
             break;
         }
     }
@@ -154,32 +148,25 @@ fn routed_scope(
 ///
 /// # Safety
 /// Call in a hook of the planner for `root`, with its relations and an index of `fact`, or null for the table.
-pub unsafe fn scope_route_key(
-    scope: *const SiftScopeOps,
-    root: *mut HostPlannerInfo,
-    [fact, pairs]: [*mut HostRelOptInfo; 2],
-    index: *mut HostIndexOptInfo,
+pub unsafe fn scope_route_key<'p>(
+    scope: &'static SiftScopeOps,
+    query: Planning<'p>,
+    [fact, pairs]: [Option<PgRef<'p, RelOptInfo>>; 2],
+    index: Option<PgRef<'p, IndexOptInfo>>,
     [fact_att, pairs_att]: [i16; 2],
     summaries: bool,
-) -> Result<Option<(c_int, *mut Expr, u32)>, SiftError> {
-    // SAFETY: as the caller answers; the operations of a store are static.
-    unsafe {
-        let ops = &*scope.cast::<CSiftScopeOpsPrefix>();
-        planning(root.cast(), |query| {
-            let Some(fact) = query.given(fact.cast()) else {
-                return Ok(None);
-            };
-            if !plan_route_fact_ok(query.root(), fact)? {
-                return Ok(None);
-            }
-            let mut plan = ScopePlan::new(ops, query.root(), fact);
-            (plan.pairs, plan.index) = (query.given(pairs.cast()), query.given(index.cast()));
-            plan.route = true;
-            if !readable_pairs(&mut plan)? {
-                return Ok(None);
-            }
-            let routed = route_find(&mut plan, fact_att, summaries, |plan| routed_scope(plan, fact_att, pairs_att))?;
-            Ok(routed.map(|((ord, keys), summary)| (ord, keys.cast(), summary)))
-        })
+) -> Result<Option<(c_int, PgRef<'p, sift_pg_sys::Node>, u32)>, SiftError> {
+    let Some(fact) = fact else { return Ok(None) };
+    if !plan_route_fact_ok(query.root(), fact)? {
+        return Ok(None);
     }
+    let ops = unsafe { &*core::ptr::from_ref(scope).cast::<CSiftScopeOpsPrefix>() };
+    let mut plan = ScopePlan::new(ops, query.root(), fact);
+    (plan.pairs, plan.index) = (pairs, index);
+    plan.route = true;
+    if !readable_pairs(&mut plan)? {
+        return Ok(None);
+    }
+    let routed = route_find(&mut plan, fact_att, summaries, |plan| routed_scope(plan, fact_att, pairs_att))?;
+    Ok(routed.map(|((ord, keys), summary)| (ord, keys, summary)))
 }

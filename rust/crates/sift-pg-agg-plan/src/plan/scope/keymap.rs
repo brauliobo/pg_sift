@@ -3,7 +3,7 @@ use crate::hooks::{pg_alloc_cur, pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset, sif
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::support::{column_is_keymap_type, cur_mcxt, err_internal, err_sqlstate, sift_agg_class};
 use crate::plan::node::datum::sift_agg_type_native;
-use crate::plan::scope::col_keys::{hash_member, sift_keymap_type, sift_rs_keymap_column_refusal};
+use crate::plan::scope::col_keys::{hash_member, sift_keymap_type};
 use crate::plan::scope::scan_shell::*;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -26,7 +26,8 @@ pub unsafe extern "C" fn sift_keymap_column_refusal(typid: u32, collation: u32) 
         call_host(|e| unsafe {
             planner::sift_pg_plan_conn_integer_type(u64::from(typid), u64::from(collation), &mut f, e)
         })?;
-        res = sift_rs_keymap_column_refusal(typid, (f & 1) != 0, (f & 2) != 0, (f & 4) != 0);
+        res = sift_scope_plan::agg2_keys::keymap_column_refusal(typid, (f & 1) != 0, (f & 2) != 0, (f & 4) != 0)
+            .map_or(ptr::null(), core::ffi::CStr::as_ptr);
         Ok(())
     });
     res

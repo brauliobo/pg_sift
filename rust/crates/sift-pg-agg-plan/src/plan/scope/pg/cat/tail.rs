@@ -97,11 +97,13 @@ pub fn attribute_layout(a: u64, value0: u64) -> Result<(u64, u64, u64), SiftErro
     let ap = pg::attribute_layout(a, value0 as i64)?;
     Ok((ap.ty, ap.typmod as u64, ap.collation))
 }
-pub fn check_constraints(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub fn check_constraints(
+    rel: &sift_abi::HostRel,
+) -> Result<sift_pg_base::pg::borrow::PgListRef<'_, sys::Node>, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
-    host_op!(ap, scope_catalog, u = [1], i = [0], p = [a])?;
-    Ok(ap.object.cast())
+    host_op!(ap, scope_catalog, u = [1], i = [0], p = [rel.as_ptr()])?;
+    Ok(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(ap.object.cast()) })
 }
 pub fn lookup_index(a: u64) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -230,7 +232,7 @@ pub fn plan_memo_state() -> Result<(u64, u64, u64), SiftError> {
     let out = cat_ops::col_plan_memo()?;
     Ok((out[0], out[1], out[2]))
 }
-pub fn watched_snapshot() -> Result<*mut PgNode, SiftError> {
+pub fn watched_snapshot<'a>() -> Result<Option<PgRef<'a, sift_abi::HostSnap>>, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
     let mut args = [0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -239,7 +241,7 @@ pub fn watched_snapshot() -> Result<*mut PgNode, SiftError> {
     ap.flags = 101;
     ap.context = args.as_mut_ptr().cast();
     operations::scope_catalog(&mut ap)?;
-    Ok(ap.object.cast())
+    Ok(unsafe { PgRef::from_raw(ap.object.cast()) })
 }
 pub unsafe fn card_scope_rows(a: NodeOpt<'_>, keys: &[i64]) -> f64 {
     let mut exact = false;

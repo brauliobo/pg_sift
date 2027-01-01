@@ -1,4 +1,3 @@
-use crate::pg::planner_node;
 use sift_pg_base::pg::planner;
 #[cfg(feature = "host-pg")]
 pub mod dimension_groups;
@@ -21,12 +20,12 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{cat, nodes, store};
 use crate::plan::scope::pg_leaf::{
-    bms_add, bms_count, bms_free, bms_intersect, bms_is_member, bms_singleton_member, collect_rtis, copy_obj, expr_eq,
+    bms_add, bms_count, bms_free, bms_intersect, bms_is_member, bms_singleton_member, copy_obj, expr_eq,
     expr_type_mod_coll, extract_plain_var_op2, lappend, list_first, list_len, list_make1, list_member, list_member_oid,
-    list_nth, list_nth_int, pg_alloc_typed, strip_relabel, tag, text_datum_to_string, u2p,
+    list_nth, list_nth_int, strip_relabel, tag, text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_path::index_col;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::{mem, ptr};
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -61,11 +60,10 @@ pub(super) fn pack_special_joins(root: PgRef<'_, PlannerInfo>) -> (Vec<u32>, Vec
 }
 pub fn add_dim_str(pl: &mut ScopePlan<'_>, s: &str) -> Result<i32, SiftError> {
     unsafe {
-        let strs = sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(pl.spec.dim_strs.cast());
+        let strs = PgListRef::<PgNode>::from_raw(pl.spec.dim_strs.cast());
         let n = strs.len() as i32;
-        for (idx, item) in strs.enumerate() {
-            let sp = nodes::string_value(item as usize as u64)?;
-            let existing = guard::cstr_or_empty(sp.cast::<c_char>());
+        for (idx, item) in strs.iter().enumerate() {
+            let existing = item.map_or("", nodes::string_value);
             if existing == s {
                 return Ok(idx as i32);
             }
@@ -429,88 +427,70 @@ pub fn add_dim_rel<'p>(
     drel: PgRef<'p, sift_pg_sys::pg::RelOptInfo>,
     out: NodeOpt<'_>,
     extra: crate::plan::scope::pg_leaf::GroupExtra<'_>,
-    dim_relids: &mut *mut PgNode,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let root = pl.root.as_ptr().cast::<c_void>();
-        let dr = drel.as_ptr().cast();
-        let d0 = scope_pg::relation_base(planner_node(&dr));
-        let d3 = scope_pg::relation_shape(planner_node(&dr));
-        let mut is_union_all = false;
-        if (d3.0 & 1) == 0
-            || d0.2 != 0
-            || d3.3 == 0
-            || !dim_rel_source_ok(PgRef::from_raw(root.cast()), PgRef::from_raw(dr), &mut is_union_all)?
-            || nodes::rel_security_ok(crate::pg::planner_node(&root.cast()), crate::pg::planner_node(&dr))? == 0
-            || !dim_rel_budget_ok(
-                f64::from_bits(scope_pg::relation_size(planner_node(&dr))[0]),
-                f64::from_bits(scope_pg::relation_size(pl.pairs)[0]),
-                f64::from_bits(scope_pg::relation_size(Some(pl.fact))[0]),
-            )
-        {
-            return Ok(false);
-        }
-        for item in crate::plan::scope::pg_leaf::list_ptrs(d0.1) {
-            let cl = nodes::restrict_info_fields(item)?.0;
-            if nodes::node_alone(cl)? == 0
-                || nodes::planned_dim_may_raise(crate::pg::planner_node(&root.cast()), cl)? != 0
-            {
-                return Ok(false);
-            }
-        }
-        let Some(mut dim) = dim_join_edge(pl.root, pl.fact, drel, !is_union_all, false)? else { return Ok(false) };
-        let mut used_out = false;
-        if !check_dim_output_usage(PgRef::from_raw(root.cast()), d0.0 as u32, out, extra, dim.pk_att, &mut used_out)? {
-            return Ok(false);
-        }
-        dim.pk_index = 0;
-        pl.dim_rels.push(dim);
-        *dim_relids = u2p(bms_add((*dim_relids) as usize as u64, d0.0 as i32)?);
-        Ok(true)
-    }
-}
-pub fn dim_compose_setup(
-    planner: PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
-    in_rel: *mut PgNode,
-    period_rel_out: &mut *mut PgNode,
-    rtis_out: &mut *mut c_int,
-    nr_out: &mut c_int,
-) -> Result<bool, SiftError> {
-    let root = planner.as_ptr().cast::<sift_abi::HostPlannerInfo>();
-    let rels = bms_intersect(
-        scope_pg::relation_shape(planner_node(&in_rel)).1,
-        scope_pg::planner_query(planner_node(&root.cast())).1,
-    )?;
-    let nrels = bms_count(rels)?;
-    let jlen = scope_pg::join_summary(planner_node(&root.cast()))[0] as i32;
-    if nrels < 3 || jlen >= nrels {
+    let d0 = scope_pg::relation_base(Some(drel));
+    let d3 = scope_pg::relation_shape(Some(drel));
+    let mut is_union_all = false;
+    if (d3.0 & 1) == 0
+        || d0.2 != 0
+        || d3.3 == 0
+        || !dim_rel_source_ok(
+            crate::plan::pb::host_ref(Some(pl.root)),
+            crate::pg::opt_abi(Some(drel)),
+            &mut is_union_all,
+        )?
+        || nodes::rel_security_ok(Some(pl.root), Some(drel))? == 0
+        || !dim_rel_budget_ok(
+            f64::from_bits(scope_pg::relation_size(Some(drel))[0]),
+            f64::from_bits(scope_pg::relation_size(pl.pairs)[0]),
+            f64::from_bits(scope_pg::relation_size(Some(pl.fact))[0]),
+        )
+    {
         return Ok(false);
     }
-    let mut period_rel: *mut PgNode = ptr::null_mut();
-    let mut v = Vec::new();
+    for item in crate::plan::scope::pg_leaf::list_ptrs(d0.1) {
+        let cl = nodes::restrict_info_fields(item)?.0;
+        if nodes::node_alone(cl)? == 0 || nodes::planned_dim_may_raise(Some(pl.root), cl)? != 0 {
+            return Ok(false);
+        }
+    }
+    let Some(mut dim) = dim_join_edge(pl.root, pl.fact, drel, !is_union_all, false)? else { return Ok(false) };
+    let mut used_out = false;
+    if !check_dim_output_usage(crate::pg::opt_abi(Some(pl.root)), d0.0 as u32, out, extra, dim.pk_att, &mut used_out)? {
+        return Ok(false);
+    }
+    dim.pk_index = 0;
+    pl.dim_rels.push(dim);
+    Ok(true)
+}
+#[derive(Debug)]
+pub struct DimRelations<'p> {
+    pub period: Option<PgRef<'p, sift_pg_sys::pg::RelOptInfo>>,
+    pub rtis: Vec<i32>,
+}
+pub fn dim_compose_setup<'p>(
+    planner: PgRef<'p, PlannerInfo>,
+    in_rel: PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+) -> Result<Option<DimRelations<'p>>, SiftError> {
+    let rels = bms_intersect(scope_pg::relation_shape(Some(in_rel)).1, planner.all_baserels())?;
+    let nrels = bms_count(rels)?;
+    if nrels < 3 || scope_pg::join_summary(Some(planner))[0] as i32 >= nrels {
+        return Ok(None);
+    }
+    let mut period = None;
+    let mut rtis = Vec::new();
     for r in crate::plan::scope::pg_leaf::bms_members(rels) {
         if let Some(rel) = planner.rel(r as u32)
             && (PlannedRel { root: planner, rel }).values_rows()?.is_some()
         {
-            if !period_rel.is_null() {
-                return Ok(false);
+            if period.replace(rel).is_some() {
+                return Ok(None);
             }
-            period_rel = rel.as_ptr().cast();
         } else {
-            v.push(r);
+            rtis.push(r);
         }
     }
-    if v.len() < 3 {
-        return Ok(false);
-    }
-    let arr = pg_alloc_typed::<c_int>(v.len(), false)?;
-    unsafe {
-        guard::opt_slice_mut(arr, v.len()).copy_from_slice(&v);
-        *period_rel_out = period_rel;
-        *rtis_out = arr;
-        *nr_out = v.len() as i32;
-    }
-    Ok(true)
+    Ok((rtis.len() >= 3).then_some(DimRelations { period, rtis }))
 }
 pub use crate::plan::scope::dim_compose::dimension_groups::*;
 pub use crate::plan::scope::dim_compose::subplan_2hop::*;

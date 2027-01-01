@@ -1,17 +1,14 @@
 //! Relations of the query that list constant rows.
 
-use crate::pg::PlanRootOpt;
 use crate::plan::pb::cost::cte_root_rs;
-use crate::plan::pb::sys_ref;
 use crate::plan::scope::keys_cube::query_plain_select_shape;
 use crate::plan::scope::matching::pairs::cte_query;
 use crate::plan::scope::matching::range_entry_at;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{list_len, list_nth, list_ptrs, p2u, strip_relabel, tag, u2p};
-use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_sys::pg as sys;
 use sift_vec::scope_plan::{ST_CONST, ST_RTREF, ST_VAR};
 
@@ -73,19 +70,16 @@ impl<'p> PlannedRel<'p> {
     /// The rows of a `UNION ALL` of `SELECT <constants>`, from a subquery or a CTE.
     fn union_rows(self) -> Result<Option<ConstRows>, SiftError> {
         let Some(rte) = self.range_entry() else { return Ok(None) };
-        let (flags, subquery, _) = scope_pg::range_entry(Some(rte));
+        let flags = scope_pg::range_entry(Some(rte)).0;
         if flags & BARRIERS != 0 {
             return Ok(None);
         }
         let query = match flags & 0xF {
-            SUBQUERY => match self.rel.subroot() {
-                None => u2p(subquery),
-                Some(subroot) => crate::pg::opt_abi(subroot.parse()).as_ptr(),
-            },
-            CTE => cte_query(self.root.as_ptr().cast(), rte.as_ptr().cast())?,
-            _ => return Ok(None),
+            SUBQUERY => self.rel.subroot().map_or_else(|| rte.subquery(), |root| root.parse()),
+            CTE => cte_query(self.root, rte)?,
+            _ => None,
         };
-        let Some(query) = (unsafe { PgRef::<sys::Query>::from_raw(query.cast()) }) else { return Ok(None) };
+        let Some(query) = query else { return Ok(None) };
         let mut rows = ConstRows::new();
         let complete = walk_union_all_rtrefs(query.set_operations(), &mut |rti| {
             let Some(entry) = range_entry_at(query, rti) else { return Ok(false) };
@@ -100,17 +94,16 @@ impl<'p> PlannedRel<'p> {
 
 /// The one relation of `rels` that lists rows and is joined by nothing but conditions on the summarized table.
 pub fn find_period_rel(
-    root: PlanRootOpt<'_>,
+    root: PgRef<'_, sys::PlannerInfo>,
     rels: impl IntoIterator<Item = i32>,
-) -> Result<Option<(*mut PgNode, ConstRows)>, SiftError> {
-    let Some(root) = sys_ref(root) else { return Ok(None) };
+) -> Result<Option<(PgRef<'_, sys::RelOptInfo>, ConstRows)>, SiftError> {
     let mut found = None;
     for rti in rels {
         let Some(rel) = root.rel(rti as u32) else { continue };
         let listed = PlannedRel { root, rel };
         if listed.is_unfiltered()?
             && let Some(rows) = listed.const_rows()?
-            && found.replace((rel.as_ptr().cast(), rows)).is_some()
+            && found.replace((rel, rows)).is_some()
         {
             return Ok(None);
         }
@@ -224,6 +217,6 @@ pub fn constant(expr: u64) -> Result<Option<u64>, SiftError> {
     if kind == ST_CONST {
         return Ok(Some(value));
     }
-    let (kind, value) = strip_relabel(p2u(nodes::eval_const(u2p(expr))?))?;
+    let (kind, value) = strip_relabel(p2u(crate::plan::host::pg::ast_eval_const(u2p(expr), core::ptr::null_mut())?))?;
     Ok((kind == ST_CONST).then_some(value))
 }

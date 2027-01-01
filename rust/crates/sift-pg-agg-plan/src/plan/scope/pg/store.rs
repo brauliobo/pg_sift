@@ -1,10 +1,9 @@
 //! Calls into the operations of a column store.
 use crate::plan::abi::scope::CSiftScopeOpsPrefix;
-use crate::plan::host::{invoke, snapshot};
+use crate::plan::host::invoke;
 use core::ptr;
 use core::ptr::NonNull;
 use sift_abi::HostSnap;
-use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggScanStats;
 use sift_pg_agg_abi::group::CSiftAggGroup;
@@ -199,36 +198,44 @@ fn zone(ops: &CSiftStoreOps) -> Result<&CSiftZoneOps, SiftError> {
 
 /// Compiles the quals of a scan of `rel` in the current memory.
 pub fn compile_quals(
-    ops: *const PgNode,
-    rel: *mut PgNode,
-    index_quals: *mut PgNode,
-    json_quals: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
-    let context = snapshot::planner_settings().current_context;
-    compile_quals_in(ops, rel, index_quals, json_quals, context.cast())
+    source: &mut CSiftAggScanSrc,
+    spec: &sift_pg_agg_abi::agg::CSiftAggSpec,
+    memory: sift_pg_base::pg::McxtRef<'_>,
+) -> Result<(), SiftError> {
+    source.quals = unsafe {
+        compile_quals_in(
+            invoke::live!(source.ops),
+            PgRef::from_raw(source.heap),
+            sift_pg_base::pg::borrow::PgListRef::from_raw(spec.indexqual.cast()),
+            sift_pg_base::pg::borrow::PgListRef::from_raw(spec.jsonqual.cast()),
+            memory,
+        )?
+        .as_ptr()
+    };
+    Ok(())
 }
 
-pub fn compile_quals_in(
-    ops: *const PgNode,
-    rel: *mut PgNode,
-    index_quals: *mut PgNode,
-    json_quals: *mut PgNode,
-    memory: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
-    let ops = invoke::live!(ops.cast::<CSiftStoreOps>()).ok_or_else(|| SiftError::invariant("missing scan store"))?;
+pub fn compile_quals_in<'a>(
+    ops: Option<&CSiftStoreOps>,
+    heap: Option<PgRef<'_, sift_abi::HostRel>>,
+    index: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::Node>,
+    json: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::Node>,
+    memory: sift_pg_base::pg::McxtRef<'a>,
+) -> Result<Option<PgRef<'a, sift_abi::handles::SiftStoreQuals>>, SiftError> {
+    let ops = ops.ok_or_else(|| SiftError::invariant("missing scan store"))?;
     let method = zone(ops)?.compile_quals.ok_or_else(|| SiftError::invariant("missing store qual compiler"))?;
-    Ok(invoke::caught!(method, rel.cast(), index_quals.cast(), json_quals.cast(), memory.cast())?.cast())
+    let quals =
+        invoke::caught!(method, heap.as_ptr().cast(), index.as_ptr().cast(), json.as_ptr().cast(), memory.as_ptr())?;
+    Ok(unsafe { PgRef::from_raw(quals.cast()) })
 }
 
 pub fn bind_quals(
-    ops: *const PgNode,
-    rel: *mut PgNode,
-    quals: *mut PgNode,
-    expressions: *mut PgNode,
+    source: &CSiftAggScanSrc,
+    expressions: Option<PgRef<'_, sift_abi::PgExprContext>>,
 ) -> Result<(), SiftError> {
-    let ops = invoke::live!(ops.cast::<CSiftStoreOps>()).ok_or_else(|| SiftError::invariant("missing scan store"))?;
+    let ops = invoke::live!(source.ops).ok_or_else(|| SiftError::invariant("missing scan store"))?;
     let bind = zone(ops)?.bind_quals.ok_or_else(|| SiftError::invariant("missing store qual binder"))?;
-    Ok(invoke::caught!(bind, rel.cast(), quals.cast(), expressions.cast())?)
+    Ok(invoke::caught!(bind, source.heap.cast(), source.quals.cast(), expressions.as_ptr().cast())?)
 }
 
 pub fn scan(

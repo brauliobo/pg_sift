@@ -27,10 +27,6 @@ use sift_pg_sys::pg::IndexOptInfo;
 use sift_scope_plan::spec::SCOPE_COL_MONTH;
 use sift_vec::scope_plan::cube_dim_engine::lc_assign_group_slot;
 
-pub(super) fn add_scope_col(cand: &mut ScopePlan<'_>, expr: *mut sift_abi::PgNode, slot: i32) -> Result<(), SiftError> {
-    unsafe { sift_rs_scope_plan_add_col(cand, PgRef::from_raw(expr), slot) }
-}
-
 pub(super) fn bms_iter_u64(bms: u64) -> impl Iterator<Item = i32> {
     unsafe { sift_pg_base::pg::ast::bms_iter(bms as *const _) }
 }
@@ -46,7 +42,7 @@ pub(super) fn add_lc_group_str(
     else {
         return Ok(false);
     };
-    add_scope_col(cand, gexpr.as_ptr(), scope_col_slot(KIND_LC_STR, slot))?;
+    sift_rs_scope_plan_add_col(cand, gexpr, scope_col_slot(KIND_LC_STR, slot))?;
     *outer_mask |= 1u8 << sidx;
     Ok(true)
 }
@@ -90,14 +86,14 @@ impl LabelTable {
             return Ok(None);
         }
         for (i, (e, _)) in self.cols.iter().enumerate() {
-            if expr_eq(addr_ptr(*e), addr_ptr(expr))? {
+            if expr_eq(crate::pg::planner_node(&addr_ptr(*e)), crate::pg::planner_node(&addr_ptr(expr)))? {
                 return Ok(Some(scope_col_slot(KIND_PERIOD, i as i32)));
             }
         }
         let idx = self.cols.len() as i32;
         self.cols.push((expr, vals));
         let slot = scope_col_slot(KIND_PERIOD, idx);
-        add_scope_col(cand, addr_ptr(expr), slot)?;
+        sift_rs_scope_plan_add_col(cand, unsafe { PgRef::from_raw(addr_ptr(expr)) }, slot)?;
         Ok(Some(slot))
     }
 
@@ -400,7 +396,9 @@ pub(super) fn merge_inner_col_slices(
                 (InnerCol::FactDim(x), InnerCol::FactDim(y)) => x == y,
                 (InnerCol::MemberDim(x), InnerCol::MemberDim(y)) => x == y,
                 (InnerCol::ElemCount { fclause: x }, InnerCol::ElemCount { fclause: y }) => x == y,
-                (InnerCol::Const(x), InnerCol::Const(y)) => expr_eq(addr_ptr(x), addr_ptr(y))?,
+                (InnerCol::Const(x), InnerCol::Const(y)) => {
+                    expr_eq(crate::pg::planner_node(&addr_ptr(x)), crate::pg::planner_node(&addr_ptr(y)))?
+                }
                 _ => false,
             };
             if !same {
@@ -625,7 +623,6 @@ fn try_two_level_union_list_cube_ex<'p>(
     // Compile outer GROUP BY and targetList against `tc.query.root()`.
     let mut labels = LabelTable::new(nperiods);
     let outer_r6 = scope_pg::planner_query(Some(tc.query.root()));
-    let outer_tl = scope_pg::query_shape(outer_r6.0)[3];
     let ong = list_len(ptr_addr(outer_r6.2.as_ptr().cast::<sift_abi::PgNode>()))?;
     let mut outer_mask = 0u8;
     let mut outer_by_month = false;
@@ -633,15 +630,16 @@ fn try_two_level_union_list_cube_ex<'p>(
     let mut grp_ok = true;
     for gi in 0..ong {
         let gexpr =
-            cat::sort_expression(list_nth(ptr_addr(outer_r6.2.as_ptr().cast::<sift_abi::PgNode>()), gi)?, outer_tl)?;
-        let gaddr = ptr_addr(gexpr);
+            cat::sort_expression(list_nth(ptr_addr(outer_r6.2.as_ptr().cast::<sift_abi::PgNode>()), gi)?, outer_r6.0)?;
+        let gexpr = crate::pg::opt_abi(gexpr);
+        let gaddr = ptr_addr(gexpr.as_ptr());
         if constant(gaddr)?.is_some() {
             continue;
         }
         if let Some(ic) = resolve_sub_var(gaddr, sub_rti as u64, &merged_cols)? {
             match ic {
                 InnerCol::LcStr(sidx) => {
-                    if !add_lc_group_str(&mut cand, unsafe { PgRef::from_raw(gexpr) }, sidx, &mut outer_mask)? {
+                    if !add_lc_group_str(&mut cand, gexpr, sidx, &mut outer_mask)? {
                         grp_ok = false;
                         break;
                     }
@@ -652,7 +650,7 @@ fn try_two_level_union_list_cube_ex<'p>(
                         break;
                     }
                     if outer_ad.is_none() {
-                        add_scope_col(&mut cand, gexpr, pcol)?;
+                        sift_rs_scope_plan_add_col(&mut cand, gexpr, pcol)?;
                     } else {
                         let (_, bare) = strip_relabel(gaddr)?;
                         let att = scope_pg::variable(bare, 0)?[1] as i16;
@@ -671,7 +669,7 @@ fn try_two_level_union_list_cube_ex<'p>(
                 InnerCol::Month => {
                     outer_by_month = true;
                     cand.spec.by_month = true;
-                    add_scope_col(&mut cand, gexpr, SCOPE_COL_MONTH)?;
+                    sift_rs_scope_plan_add_col(&mut cand, gexpr, SCOPE_COL_MONTH)?;
                 }
                 InnerCol::Const(c) if nperiods > 0 => {
                     if labels.add_or_find(&mut cand, gaddr, vec![c; nperiods])?.is_none() {
@@ -680,17 +678,13 @@ fn try_two_level_union_list_cube_ex<'p>(
                     }
                 }
                 InnerCol::FactDim(_) => {
-                    if !super::two_level_dim::register_outer_fact_dim_opt(
-                        &mut cand,
-                        unsafe { PgRef::from_raw(gexpr) },
-                        arm0_fact_dim.as_ref(),
-                    )? {
+                    if !super::two_level_dim::register_outer_fact_dim_opt(&mut cand, gexpr, arm0_fact_dim.as_ref())? {
                         grp_ok = false;
                         break;
                     }
                 }
                 InnerCol::MemberDim(didx) => {
-                    add_scope_col(&mut cand, gexpr, scope_col_slot(KIND_LOOKUP, didx as i32))?;
+                    sift_rs_scope_plan_add_col(&mut cand, gexpr, scope_col_slot(KIND_LOOKUP, didx as i32))?;
                     extra_group_exprs.push(gaddr);
                 }
                 _ => {
@@ -704,7 +698,7 @@ fn try_two_level_union_list_cube_ex<'p>(
             if is_ad_date_var(ad, gaddr)? {
                 outer_by_month = true;
                 cand.spec.by_month = true;
-                add_scope_col(&mut cand, gexpr, SCOPE_COL_MONTH)?;
+                sift_rs_scope_plan_add_col(&mut cand, gexpr, SCOPE_COL_MONTH)?;
                 continue;
             }
             if let Some(vals) = ad_col_label_vals(ad, gaddr)? {
@@ -744,7 +738,10 @@ fn try_two_level_union_list_cube_ex<'p>(
                 val_nn_mask,
                 &mut |plan: &mut ScopePlan<'_>, var_node| {
                     for &ge in &extra_group_exprs {
-                        if expr_eq(addr_ptr(ge), addr_ptr(var_node))? {
+                        if expr_eq(
+                            crate::pg::planner_node(&addr_ptr(ge)),
+                            crate::pg::planner_node(&addr_ptr(var_node)),
+                        )? {
                             return Ok(true);
                         }
                     }

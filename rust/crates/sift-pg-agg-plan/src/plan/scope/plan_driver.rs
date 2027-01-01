@@ -22,30 +22,27 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::GroupExtra;
-use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, copy_obj, expr_eq, init_aux_scope_plan, lappend, p2u, pg_alloc_typed, u2p,
-};
+use crate::plan::scope::pg_leaf::{TryAuxCtx, copy_obj, expr_eq, init_aux_scope_plan, lappend, p2u, u2p};
 use crate::plan::scope::plan_path::emit::{add_path_parts, candidate_cost};
 use crate::plan::scope::plan_path::path::scope_alike;
 use crate::plan::scope::plan_path::{fact_ok, plan_pairs_groups_ok, plan_refuse_derived, plan_upper_precheck};
 use core::ffi::c_int;
 use core::{iter, mem, slice};
 use sift_abi::handles::SiftScopeOps;
-use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgGroupPathExtra};
+use sift_abi::{HostPlannerInfo, HostRelOptInfo};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
-use sift_pg_base::pg::planning::{Planning, planning};
+use sift_pg_base::pg::planning::Planning;
 use sift_pg_sys::pg::{IndexOptInfo, RelOptInfo};
 use sift_scope_plan::plan_core::validate_summary_target;
-pub unsafe fn sift_rs_scope_plan_add_col(
+pub fn sift_rs_scope_plan_add_col(
     plan: &mut ScopePlan<'_>,
     e: NodeOpt<'_>,
     what: c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         for te in plan.scan_tlist.iter().flatten() {
-            let te_expr = opt_abi(te.expr()).as_ptr();
-            if expr_eq(te_expr, e.as_ptr())? {
+            if expr_eq(te.expr(), crate::pg::tagged(e))? {
                 return Ok(());
             }
         }
@@ -72,7 +69,7 @@ pub unsafe fn sift_rs_scope_plan_order_target_plan(
         let mut tmatches = vec![-1i32; target_iter.len()];
         for (tm, e) in tmatches.iter_mut().zip(target_iter) {
             for (i, te) in plan.scan_tlist.iter().take(ncols).enumerate() {
-                if expr_eq(opt_abi(te.and_then(|te| te.expr())).as_ptr(), opt_abi(e).as_ptr())? {
+                if expr_eq(te.and_then(|te| te.expr()), e)? {
                     *tm = i as i32;
                     break;
                 }
@@ -122,10 +119,10 @@ pub fn reset_plan_spec(plan: &mut ScopePlan<'_>, ord: c_int) -> Result<(), SiftE
     plan.bin_qual_meas = -1;
     plan.bin_qual_mask = 63;
     if !plan.dim_rels.is_empty() {
-        plan.spec.dim_joins = pg_alloc_typed::<CScopeDimJoin>(plan.dim_rels.len(), true)?;
+        plan.spec.dim_joins = sift_pg_base::pg::mem::alloc_typed::<CScopeDimJoin>(plan.dim_rels.len(), true)?;
     }
     if !plan.lookup_rels.is_empty() {
-        plan.spec.lookups = pg_alloc_typed::<CScopeLookupJoin>(plan.lookup_rels.len(), true)?;
+        plan.spec.lookups = sift_pg_base::pg::mem::alloc_typed::<CScopeLookupJoin>(plan.lookup_rels.len(), true)?;
     }
     plan.dim_null_exprs = sift_pg_base::pg::borrow::PgListRef::NIL;
     plan.lookup_null_exprs = sift_pg_base::pg::borrow::PgListRef::NIL;
@@ -403,26 +400,18 @@ fn refuse_shape(tc: &TryAuxCtx<'_>, semi: &CSiftScopeSemi) -> Result<(), SiftErr
 ///
 /// # Safety
 /// Call in the hook for upper paths, with what PostgreSQL gave to it.
-pub unsafe fn scope_upper_paths(
-    scope: *const SiftScopeOps,
-    root: *mut HostPlannerInfo,
-    input_rel: *mut HostRelOptInfo,
-    output_rel: *mut HostRelOptInfo,
-    extra: *mut PgGroupPathExtra,
+pub unsafe fn scope_upper_paths<'p>(
+    scope: &'static SiftScopeOps,
+    query: Planning<'p>,
+    input: Option<PgRef<'p, RelOptInfo>>,
+    output: Option<PgRef<'p, RelOptInfo>>,
+    extra: GroupExtra<'p>,
 ) -> Result<(), SiftError> {
-    let out = output_rel.cast();
-    if !plan_upper_precheck(planner_node(&root.cast()), planner_node(&input_rel.cast()), planner_node(&out))?
-        || unsafe { sift_cte_join_needs_deferred_fence(root.cast()) }
+    if !plan_upper_precheck(Some(query.root()), input, output)?
+        || unsafe { sift_cte_join_needs_deferred_fence(query.root().as_ptr().cast()) }
     {
         return Ok(());
     }
-    // SAFETY: as the caller answers; the operations of a store are static.
-    unsafe {
-        let ops = &*scope.cast::<CSiftScopeOpsPrefix>();
-        planning(root.cast(), |query| {
-            query.given(input_rel.cast()).map_or(Ok(()), |input| {
-                add_upper_paths(ops, query, input, PgRef::from_raw(out), PgRef::from_raw(extra))
-            })
-        })
-    }
+    let ops = unsafe { &*core::ptr::from_ref(scope).cast::<CSiftScopeOpsPrefix>() };
+    input.map_or(Ok(()), |input| add_upper_paths(ops, query, input, opt_abi(output), extra))
 }

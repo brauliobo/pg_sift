@@ -4,9 +4,7 @@ use crate::plan::scope::matching::pairs::joined_pairs;
 use crate::plan::scope::periods::rows::PlannedRel;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
-use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, bms_add, bms_is_subset, bms_singleton, init_aux_scope_plan, list_ptrs, p2u,
-};
+use crate::plan::scope::pg_leaf::{TryAuxCtx, bms_add, bms_is_subset, init_aux_scope_plan, list_ptrs};
 use crate::plan::scope::plan_driver::compile_summary;
 use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::fact_ok;
@@ -57,7 +55,7 @@ fn try_pair<'p>(tc: &TryAuxCtx<'p>, period_rel: PlannedRel<'p>, fact: i32, pairs
         return Ok(false);
     }
     let period = period_rel.rel.relid() as i32;
-    let joined = bms_add(p2u(bms_singleton(period)?), fact)?;
+    let joined = bms_add(bms_add(0, period)?, fact)?;
     for rinfo in list_ptrs(conditions) {
         if !bms_is_subset(nodes::restrict_info_fields(rinfo)?.2, joined)? {
             return Ok(false);

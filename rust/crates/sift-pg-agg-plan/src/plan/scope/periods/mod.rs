@@ -1,6 +1,5 @@
 //! The time windows of a scope summary query and the periods it lists.
 
-use sift_pg_base::pg::borrow::PgRefOpt;
 pub mod cover;
 mod key_rels;
 mod rows;
@@ -22,7 +21,6 @@ pub use key_rels::try_key_rels;
 pub use rows::{ConstRows, PlannedRel, constant, find_period_rel, walk_union_all_rtrefs};
 pub use search::try_periods;
 pub use series::period_groups;
-use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef};
@@ -304,9 +302,12 @@ impl<'a> Periods<'a> {
 }
 
 /// The output column of a period label that `Periods` found.
-pub fn period_slot(plan: &ScopePlan<'_>, expr: *mut PgNode) -> Result<Option<c_int>, SiftError> {
+pub fn period_slot(
+    plan: &ScopePlan<'_>,
+    expr: Option<PgRef<'_, sift_pg_sys::Node>>,
+) -> Result<Option<c_int>, SiftError> {
     for (position, label) in plan.period_exprs.iter().enumerate() {
-        if expr_eq(label.as_ptr().cast(), expr)? {
+        if sift_pg_base::pg::exprs::equal(label, expr)? {
             return Ok(Some(scope_col_slot(KIND_PERIOD, position as c_int)));
         }
     }
@@ -319,8 +320,8 @@ pub fn same_windows(a: &ScopePlan<'_>, b: &ScopePlan<'_>) -> Result<bool, SiftEr
         && a.spec.bounds() == b.spec.bounds()
         && a.spec.has_period_shift == b.spec.has_period_shift
         && a.spec.period_shifts() == b.spec.period_shifts()
-        && expr_eq(a.lo_exprs.as_ptr().cast(), b.lo_exprs.as_ptr().cast())?
-        && expr_eq(a.hi_exprs.as_ptr().cast(), b.hi_exprs.as_ptr().cast())?)
+        && expr_eq(a.lo_exprs.node(), b.lo_exprs.node())?
+        && expr_eq(a.hi_exprs.node(), b.hi_exprs.node())?)
 }
 
 #[inline]

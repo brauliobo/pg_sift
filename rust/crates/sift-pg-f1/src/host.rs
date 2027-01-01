@@ -88,11 +88,11 @@ c_unsafe fn sift_index_known_out(index: *mut HostRel) -> bool;
 c_safe fn sift_keymap_type(typid: u32) -> bool;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn scope_upper_paths(
-    scope: *const sift_abi::handles::SiftScopeOps,
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
-    extra: *mut sift_abi::PgGroupPathExtra,
+    scope: &'static sift_abi::handles::SiftScopeOps,
+    query: sift_pg_base::pg::planning::Planning<'_>,
+    input: Option<PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>>,
+    output: Option<PgRef<'_, sift_pg_base::sys::pg::RelOptInfo>>,
+    extra: Option<PgRef<'_, sift_abi::PgGroupPathExtra>>,
 ) -> Result<(), sift_host::SiftError>;
 #[cfg(feature = "host-pg")]
 rs_safe fn sift_member_hash_bytes(s: &[u8]) -> u64;

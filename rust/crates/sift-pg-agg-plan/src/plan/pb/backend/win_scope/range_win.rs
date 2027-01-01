@@ -28,7 +28,13 @@ pub(crate) fn periods<'a>(
         };
         ex = if s.list_cube { pg::append(items, s.lc_filter_vals.cast())? } else { items };
     }
-    let list = pg::list5(keys.as_ptr().cast(), s.map_meas.cast(), pack_dimensions(s)?, s.period_labels.cast(), ex)?;
+    let list = pg::list5(
+        keys.as_ptr().cast(),
+        s.map_meas.cast(),
+        pack_dimensions(s)?.as_ptr().cast(),
+        s.period_labels.cast(),
+        ex,
+    )?;
     Ok(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(list.cast()) })
 }
 pub(crate) fn find_indexes(

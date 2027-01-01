@@ -84,7 +84,8 @@ pub fn scan_price(
     Ok((r.startup_cost, r.total_cost, prices))
 }
 pub fn scope_alike(a: &ScopePlan<'_>, b: &ScopePlan<'_>) -> Result<bool, SiftError> {
-    fn shape(mut spec: CScopeSpec) -> Result<*mut PgNode, SiftError> {
+    fn shape(spec: &CScopeSpec) -> Result<sift_pg_base::pg::borrow::PgListRef<'_, sys::Node>, SiftError> {
+        let mut spec = *spec;
         spec.relid = 0;
         spec.summary_oid = 0;
         spec.is_table = false;
@@ -99,23 +100,33 @@ pub fn scope_alike(a: &ScopePlan<'_>, b: &ScopePlan<'_>) -> Result<bool, SiftErr
         }
         spec.agg = calls.as_mut_ptr();
         summary::scope_spec_pack(unsafe { sift_pg_base::pg::context(core::ptr::null_mut()) }, &spec)
-            .map(|list| list.as_ptr().cast())
     }
-    fn scan_shape(plan: &ScopePlan<'_>) -> Result<*mut PgNode, SiftError> {
-        let spec = Box::new(CSiftAggSpec { relid: 0, is_table: false, ..plan.scan_top });
-        crate::ile::host_spec::pack_spec(&spec).map(|l| l.as_ptr().cast())
+    fn same_scan(a: &ScopePlan<'_>, b: &ScopePlan<'_>) -> Result<bool, SiftError> {
+        let [left, right] = [a, b].map(|plan| Box::new(CSiftAggSpec { relid: 0, is_table: false, ..plan.scan_top }));
+        let left = crate::ile::host_spec::pack_spec(&left)?;
+        let right = crate::ile::host_spec::pack_spec(&right)?;
+        expr_eq(left.node(), right.node())
     }
-    if !expr_eq(shape(a.spec)?, shape(b.spec)?)?
+    if !expr_eq(shape(&a.spec)?.node(), shape(&b.spec)?.node())?
         || a.once != b.once
         || a.f8_aggs != b.f8_aggs
-        || !expr_eq(crate::pg::node_ptr(scope_exprs(a)?), crate::pg::node_ptr(scope_exprs(b)?))?
+        || !expr_eq(
+            crate::pg::planner_node(&crate::pg::node_ptr(scope_exprs(a)?)),
+            crate::pg::planner_node(&crate::pg::node_ptr(scope_exprs(b)?)),
+        )?
     {
         return Ok(false);
     }
     if !a.spec.scan {
-        return expr_eq(a.scan_tlist.as_ptr().cast(), b.scan_tlist.as_ptr().cast());
+        return expr_eq(
+            crate::pg::tagged(crate::plan::fields::list_node(a.scan_tlist)),
+            crate::pg::tagged(crate::plan::fields::list_node(b.scan_tlist)),
+        );
     }
-    Ok(expr_eq(a.fact_tlist.as_ptr().cast(), b.fact_tlist.as_ptr().cast())? && expr_eq(scan_shape(a)?, scan_shape(b)?)?)
+    Ok(expr_eq(
+        crate::pg::tagged(crate::plan::fields::list_node(a.fact_tlist)),
+        crate::pg::tagged(crate::plan::fields::list_node(b.fact_tlist)),
+    )? && same_scan(a, b)?)
 }
 pub fn compile_scan_fact(
     pl: &mut ScopePlan<'_>,
@@ -137,11 +148,7 @@ pub fn compile_scan_fact(
         let typid = u64::from(key.vartype());
         let typmod = i64::from(key.vartypmod()) as u64;
         let dummy = cat::make_const(typid, u64::from(key.varcollid()), nodes::type_len(typid)?, 0, 1, typmod)?;
-        let mask = cat::Rewrite::Column {
-            relation: key.varno() as u32,
-            attribute: key.varattno(),
-            value: unsafe { sift_pg_base::pg::planner::live(dummy)? },
-        };
+        let mask = cat::Rewrite::Column { relation: key.varno() as u32, attribute: key.varattno(), value: dummy };
         let mut_mask = |node: u64| -> Result<u64, SiftError> {
             let expr = unsafe { PgRef::from_raw(u2p(node)) };
             Ok(expr.map(|expr| mask.apply(expr)).transpose()?.map_or(0, |expr| p2u(expr.as_ptr())))

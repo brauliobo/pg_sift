@@ -13,7 +13,7 @@ use sift_scope_plan::lookup::{
 };
 fn find_lookup_group(plan: &ScopePlan<'_>, target: NodeOpt<'_>) -> Result<Option<c_int>, sift_host::SiftError> {
     for (i, lg) in plan.spec.lookup_groups().iter().enumerate() {
-        if expr_eq(target.as_ptr(), lg.expr.cast())? {
+        if expr_eq(crate::pg::tagged(target), crate::pg::planner_node(&lg.expr.cast()))? {
             return Ok(Some(i as c_int));
         }
     }
@@ -152,7 +152,7 @@ pub fn sift_agg_scope_lookup_group_rows(
     dim: &mut f64,
 ) -> Result<bool, sift_host::SiftError> {
     for lg in plan.spec.lookup_groups() {
-        if lg.is_key && expr_eq(expr.as_ptr(), lg.expr.cast())? {
+        if lg.is_key && expr_eq(crate::pg::tagged(expr), crate::pg::planner_node(&lg.expr.cast()))? {
             *dim = lookup_group_rows_clamp(*dim, lookup_est_groups(plan, lg.lookup, expr)?);
             return Ok(true);
         }
@@ -170,7 +170,7 @@ pub unsafe fn sift_rs_scope_lookup_register_out(
         let mut slot = -1;
         let _: Result<(), sift_host::SiftError> = (|| {
             for (i, lg) in plan.spec.lookup_groups().iter().enumerate() {
-                if expr_eq(lg.expr.cast(), e.as_ptr())? {
+                if expr_eq(crate::pg::planner_node(&lg.expr.cast()), crate::pg::tagged(e))? {
                     slot = i as c_int;
                     return Ok(());
                 }

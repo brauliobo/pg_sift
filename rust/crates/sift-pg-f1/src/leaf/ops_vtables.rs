@@ -23,7 +23,15 @@ unsafe extern "C" fn f1a2_scope_upper_paths(
     unsafe {
         entry::run(ptr::null_mut(), || {
             let ops = (&raw const sift_f1_scope_ops).cast();
-            Ok(scope_upper_paths(ops, root.cast(), input.cast(), output.cast(), extra.cast())?)
+            Ok(sift_pg_base::pg::planning::planning(root.cast(), |query| {
+                scope_upper_paths(
+                    &*ops,
+                    query,
+                    query.given(input.cast()),
+                    query.given(output.cast()),
+                    query.given(extra.cast()),
+                )
+            })?)
         });
     }
 }

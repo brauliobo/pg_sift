@@ -31,7 +31,7 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::GroupExtra;
-use crate::plan::scope::pg_leaf::{expr_eq, guc_snapshot, list_len, p2u, pg_alloc_typed, u2p};
+use crate::plan::scope::pg_leaf::{expr_eq, guc_snapshot, list_len, p2u, u2p};
 use crate::plan::scope::plan_driver::{sift_rs_scope_plan_add_col, sift_rs_scope_plan_order_target_plan, valid_target};
 use crate::plan::scope::plan_path::path::compile_scan_fact;
 use crate::plan::scope::plan_path::{
@@ -65,9 +65,7 @@ pub(crate) fn unwrap_phv(mut n: Option<PgRef<'_, sift_pg_sys::Node>>) -> Option<
     }
     n
 }
-pub(crate) fn strip_nulling_ptr(n: Option<PgRef<'_, sift_pg_sys::Node>>) -> Result<*mut PgNode, SiftError> {
-    Ok(u2p(crate::plan::scope::dim_compose::dimension_groups::strip_nullingrels(p2u(n.as_ptr()))?))
-}
+pub(crate) use crate::plan::scope::dim_compose::dimension_groups::strip_nullingrels;
 unsafe fn distinct_member_phv(
     plan: &mut ScopePlan<'_>,
     a: NodeOpt<'_>,
@@ -302,7 +300,7 @@ fn compile_groups<'a>(plan: &mut ScopePlan<'a>, periods: &mut Periods<'a>) -> Re
             let g = crate::plan::host::pg::sort_expression(sgc, tlist_ptr)?;
             let mut kr_idx = -1;
             for (ki, ke) in plan.key_rel_group_exprs.iter().enumerate() {
-                if expr_eq(g, ke.as_ptr().cast())? {
+                if expr_eq(PgRef::from_raw(g.cast()), ke)? {
                     kr_idx = ki as c_int;
                     break;
                 }
@@ -324,7 +322,7 @@ fn compile_groups<'a>(plan: &mut ScopePlan<'a>, periods: &mut Periods<'a>) -> Re
             {
                 let mut slot = plan.spec.ngroup_dims - 1;
                 for (i, dg) in plan.spec.dim_groups().iter().enumerate() {
-                    if expr_eq(g, dg.expr.cast())? {
+                    if expr_eq(PgRef::from_raw(g.cast()), PgRef::from_raw(dg.expr.cast()))? {
                         slot = i as c_int;
                     }
                 }
@@ -333,8 +331,8 @@ fn compile_groups<'a>(plan: &mut ScopePlan<'a>, periods: &mut Periods<'a>) -> Re
                 sift_rs_scope_plan_add_col(plan, PgRef::from_raw(g), scope_col_slot(KIND_KEY_REL_GROUP, kr_idx))?;
             } else {
                 let g_base = unwrap_phv(PgRef::from_raw(g.cast()));
-                let g_clean = strip_nulling_ptr(g_base)?;
-                if let Some(pcol) = periods.label(plan, PgRef::from_raw(g_clean.cast()))? {
+                let g_clean = strip_nullingrels(g_base)?;
+                if let Some(pcol) = periods.label(plan, g_clean)? {
                     sift_rs_scope_plan_add_col(plan, PgRef::from_raw(g), pcol)?;
                 } else if plan.spec.map_each && sift_agg_scope_map_each_group(plan, PgRef::from_raw(g)) {
                     let s = plan.spec.nmap_groups - 1;
@@ -358,7 +356,7 @@ fn compile_groups<'a>(plan: &mut ScopePlan<'a>, periods: &mut Periods<'a>) -> Re
         plan.spec.nkey_rel_groups = nkr;
         plan.spec.nkey_rel_key_groups = nkr;
         if nkr > 0 {
-            let kgs = pg_alloc_typed::<CScopeKeyGroup>(nkr as usize, false)?;
+            let kgs = sift_pg_base::pg::mem::alloc_typed::<CScopeKeyGroup>(nkr as usize, false)?;
             let dst = opt_slice_mut(kgs, nkr.max(0) as usize);
             for (slot, ke) in dst.iter_mut().zip(kr_iter) {
                 let (ty, _, coll) = expr_type_mod_coll(sift_pg_base::pg::borrow::PgRef::from_raw(ke.as_ptr().cast()))?;
@@ -401,15 +399,15 @@ fn compile_band_period_gsets(
         let g = crate::plan::host::pg::sort_expression(sgc, tlist_ptr.as_ptr())?;
         let sref = crate::plan::pb::backend::query::tail::sgc_info(required_node(&sgc)?).sort_ref as i32;
         let g_base = unwrap_phv(unsafe { PgRef::from_raw(g.cast()) });
-        let g_clean = strip_nulling_ptr(g_base)?;
+        let g_clean = strip_nullingrels(g_base)?;
         if let Some(band) = plan.bin_band_expr
-            && expr_eq(g_base.as_ptr().cast(), band.as_ptr().cast())?
+            && expr_eq(g_base, Some(band))?
         {
             if band_ref != 0 && band_ref != sref {
                 return Ok(false);
             }
             band_ref = sref;
-        } else if periods.label(plan, unsafe { PgRef::from_raw(g_clean.cast()) })?.is_some() {
+        } else if periods.label(plan, g_clean)?.is_some() {
             if !period_refs.contains(&sref) {
                 period_refs.push(sref);
             }

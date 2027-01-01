@@ -131,9 +131,8 @@ pub use crate::pg::p2u as u64_p;
 pub use crate::pg::u64_const as pc_u64;
 pub use crate::pg::u64_ptr as p_u64;
 pub use crate::plan::scope::pg::{
-    bms_add, bms_copy, bms_del, bms_equal, bms_free, bms_intersect, bms_is_subset, bms_overlap, bms_union,
-    lappend as list_append, lappend_int as list_append_int, list_concat, list_concat_copy, list_copy, list_free,
-    list_member, list_member_oid,
+    bms_add, bms_copy, bms_del, bms_free, bms_intersect, bms_is_subset, bms_overlap, bms_union, lappend as list_append,
+    list_concat, list_concat_copy, list_free, list_member, list_member_oid,
 };
 pub use join_host::bms_singleton;
 pub(crate) use join_host::list_append_unique_ptr;

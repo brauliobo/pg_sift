@@ -13,8 +13,8 @@ use crate::plan::pb::sys_ref;
 use crate::plan::pb::typed;
 use crate::plan::scope::lookup_map::document::single_function;
 use crate::plan::scope::lookup_map::lookup_unique_covered;
-use crate::plan::scope::pg_leaf::{bms_del, bms_is_empty, raw};
-use sift_abi::PgNode;
+use crate::plan::scope::pg_leaf::{bms_del, bms_is_empty};
+
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::exprs;
 use sift_pg_base::pg::tree::any_child;
@@ -39,20 +39,19 @@ fn lookup_subplans_ok(root: PgRef<'_, PlannerInfo>, node: Expr<'_>) -> Result<bo
     Ok(!any_child(expr, |child| Ok(!lookup_subplans_ok(root, child)?))?)
 }
 
-pub fn expr_quiet_or_lookup_subplan(root: *mut PgNode, n: *mut PgNode) -> Result<bool, SiftError> {
-    if n.is_null() {
+pub fn expr_quiet_or_lookup_subplan(
+    root: Option<PgRef<'_, PlannerInfo>>,
+    expr: Option<Expr<'_>>,
+) -> Result<bool, SiftError> {
+    let Some(node) = expr else { return Ok(true) };
+    if node_quiet_impl(expr)? {
         return Ok(true);
     }
-    if node_quiet_impl(planner_node(&n))? {
-        return Ok(true);
-    }
-    if root.is_null()
-        || host_pg::ast_volatile(n)? != 0
-        || planned_dim_may_raise_impl(required_node(&root.cast())?, planner_node(&n))?
-    {
+    let Some(root) = root else { return Ok(false) };
+    if planner::is_volatile(expr)? || planned_dim_may_raise_impl(root, expr)? {
         return Ok(false);
     }
-    unsafe { lookup_subplans_ok(sift_pg_base::pg::planner::live(root)?, sift_pg_base::pg::planner::live(n)?) }
+    lookup_subplans_ok(root, node)
 }
 
 type Expr<'a> = PgRef<'a, Node>;
@@ -91,12 +90,17 @@ pub fn rewrite_lookup_subplans<'p>(root: PgRef<'_, PlannerInfo>, expr: Expr<'p>)
 
 use crate::plan::scope::periods::PG_CATALOG_NS;
 
-fn is_member_lateral_unnest(root: *mut PgNode, p_id: u32, d_id: u32, d_lat: u64, d_ji: u64) -> Result<bool, SiftError> {
+fn is_member_lateral_unnest(
+    root: Option<PgRef<'_, PlannerInfo>>,
+    p_id: u32,
+    d_id: u32,
+    d_lat: u64,
+    d_ji: u64,
+) -> Result<bool, SiftError> {
     if d_ji != 0 || bms_count(d_lat)? != 1 || !bms_is_member(p_id as i32, d_lat)? {
         return Ok(false);
     }
-    // SAFETY: the planner gives the root of the query.
-    let found = unsafe { PgRef::from_raw(root.cast()) }.and_then(|root| single_function(root, d_id));
+    let found = root.and_then(|root| single_function(root, d_id));
     let Some((_, call)) = found.filter(|(function, call)| function.funccoltypes().is_empty() && call.args().len() == 1)
     else {
         return Ok(false);
@@ -158,7 +162,7 @@ fn validate_member_2hop_rel(
             return Ok(None);
         }
     }
-    if is_member_lateral_unnest(root.as_ptr(), p_id, d_id, d0.2, d3.2)? {
+    if is_member_lateral_unnest(typed(root), p_id, d_id, d0.2, d3.2)? {
         return Ok(Some((d_id, ojrelid)));
     }
     if d0.2 != 0
@@ -238,7 +242,7 @@ fn validate_member_2hop_rel(
 /// join `RelOptInfo` (`{pairs, dim..., oj...}`).
 pub fn attach_member_2hop_jrel(
     pl: &mut ScopePlan<'_>,
-    unmatched: &[*mut PgNode],
+    unmatched: &[NodeOpt<'_>],
     pool: &[u32],
     sjs: &[SpecialJoinDesc],
 ) -> Result<bool, SiftError> {
@@ -251,8 +255,7 @@ pub fn attach_member_2hop_jrel(
     allowed_pairs.push(p_id as i32);
     let mut steps = Vec::with_capacity(unmatched.len());
     for &drel in unmatched {
-        let Some((d_id, ojrelid)) =
-            unsafe { validate_member_2hop_rel(PgRef::from_raw(root), p_id, PgRef::from_raw(drel), pool, sjs) }?
+        let Some((d_id, ojrelid)) = validate_member_2hop_rel(crate::pg::opt_abi(Some(pl.root)), p_id, drel, pool, sjs)?
         else {
             return Ok(false);
         };
@@ -278,14 +281,14 @@ pub fn attach_member_2hop_jrel(
             return Ok(false);
         }
     }
-    let mut outer = raw(pl.pairs);
+    let mut outer = pl.pairs.as_ptr().cast();
     let mut jids = host_pg::bms_singleton(i64::from(p_id))?;
     for (drel, d_id, ojrelid, join) in steps {
         jids = host_pg::bms_add_member(jids, i64::from(d_id))?;
         jids = host_pg::bms_add_member(jids, i64::from(ojrelid))?;
         let mut next = host_pg::join_rel(root, jids)?;
         if next.is_null() {
-            host_pg::left_join_paths(root, outer, drel, join.as_ptr().cast(), jids)?;
+            host_pg::left_join_paths(root, outer, drel.as_ptr(), join.as_ptr().cast(), jids)?;
             next = host_pg::join_rel(root, jids)?;
         }
         if next.is_null() || scope_pg::relation_shape(planner_node(&next)).3 == 0 {
@@ -321,4 +324,3 @@ pub(crate) fn lookup_map_key_idx(lr: &LookupRelation<'_>) -> i32 {
 pub(crate) fn make_lookup_key_var(l_id: u64, key: &CScopeLookupKey) -> Result<Expr<'_>, SiftError> {
     cat::make_var(l_id, u64::from(key.r#type), u64::MAX, u64::from(key.coll), key.pk_att as u64)
 }
-use crate::pg::required_node;

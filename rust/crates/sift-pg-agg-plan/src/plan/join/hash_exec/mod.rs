@@ -15,8 +15,8 @@ use crate::plan::join::batch_pipe::{
 use crate::plan::join::grace::{CSiftGraceStats, CSiftJoinPair, sift_rs_gjoin_build, sift_rs_gjoin_probe};
 use crate::plan::join::grace_spill::{sift_rs_gjoin_next_step, sift_rs_gjoin_probe_confirm, sift_rs_gjoin_probe_step};
 use crate::plan::join::pg::{
-    ExprMutate, JoinScanStep, cscan_end_owned, list_append, list_append_int, list_concat, list_make_ints, mcxt_delete,
-    mcxt_reset, pg_own_box, pg_var_info, pump_pipe_batch, u64_p,
+    ExprMutate, JoinScanStep, cscan_end_owned, list_append, list_concat, list_make_ints, mcxt_delete, mcxt_reset,
+    pg_own_box, pg_var_info, pump_pipe_batch, u64_p,
 };
 use crate::plan::join::search::exports::{child_resno, child_targets};
 use core::ffi::{CStr, c_int};
@@ -90,7 +90,7 @@ pub fn join_plan_path<'pg>(
         oexprs = list_append(oexprs, oe)?;
         iexprs = list_append(iexprs, ie)?;
     }
-    ints = u64_p(list_append_int(crate::pg::node_ptr(ints), tlist_r.len() as i32)?);
+    ints = u64_p(crate::plan::host::pg::append_int(crate::pg::node_ptr(ints), tlist_r.len() as i64)?);
     for te in tlist_r.iter().flatten() {
         let (rel, att, ..) = pg_var_info(crate::pg::planner_node(
             &join_host::structs::target_fields(planner_node(&te.as_ptr().cast())).0,
@@ -432,11 +432,11 @@ fn join_start(st: &mut AggJoinState, estate: PgRef<'_, sift_pg_sys::pg::Node>) -
         if !st.par_dsm.is_null() {
             join_host::ext::sift_jpar_run_build(
                 PgRef::from_raw(st.par_dsm),
-                st.gj.cast(),
+                sift_pg_base::pg::planner::live(st.gj)?,
                 PgRef::from_raw(st.cx.cast()),
                 PgRef::from_raw((jpar_build_entry as *mut sift_pg_sys::pg::Node).cast()),
                 PgRef::from_raw(ptr::from_mut(st).cast()),
-                (&raw mut st.is_builder).cast(),
+                sift_pg_base::pg::planner::live(&raw mut st.is_builder)?,
             )?;
         } else {
             let mut unused = false;

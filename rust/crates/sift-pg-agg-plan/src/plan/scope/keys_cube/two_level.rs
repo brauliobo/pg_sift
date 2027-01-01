@@ -4,9 +4,9 @@ use super::two_level_lookup::{
     verify_lookup_entity_join,
 };
 use super::two_level_outer::walk_outer_expr;
+use crate::pg::PlanRootOpt;
 use crate::pg::opt_abi;
 use crate::pg::planner_node;
-use crate::pg::{NodeOpt, PlanRelOpt, PlanRootOpt};
 use crate::plan::abi::scope::{CScopeListCubeFilter, SCOPE_LAYOUT_LC_STR, ScopePlan};
 use crate::plan::pb::sys_ref;
 use crate::plan::scope::compile::{KIND_LC_STR, compile_fact_quals, scope_col_slot};
@@ -26,9 +26,9 @@ use crate::plan::scope::plan_driver::{
 };
 use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::{fact_attno, fact_ok, index_col, plan_pairs_groups_ok};
-use core::{ptr, slice};
+use core::slice;
+use sift_abi::HostPlannerInfo;
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT};
-use sift_abi::{HostPlannerInfo, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::exprs;
@@ -55,10 +55,7 @@ pub(crate) const KIND_PERIOD: i32 = 4;
 
 pub(super) use crate::pg::u64_ptr as addr_ptr;
 
-#[inline]
-pub(super) fn ptr_addr<T>(p: *const T) -> u64 {
-    p.addr() as u64
-}
+pub(super) use crate::plan::join::pg::u64_p as ptr_addr;
 
 #[derive(Copy, Clone, Debug)]
 pub(super) enum InnerCol {
@@ -296,7 +293,7 @@ pub(super) fn emit_two_level_cand<'p>(
 unsafe fn compile_inner_spec<'a>(
     pl: &mut ScopePlan<'a>,
     subroot: PlanRootOpt<'_>,
-    lookup: Option<LookupRels>,
+    lookup: Option<LookupRels<'_>>,
     periods: &mut Periods<'a>,
     id_attno_out: &mut i16,
     inner_mask_out: &mut u8,
@@ -311,7 +308,7 @@ unsafe fn compile_inner_spec<'a>(
         let fid = scope_pg::relation_base(Some(pl.fact)).0;
         if let Some(lk) = lookup
             && (!verify_lookup_entity_join(subroot, fid as i32, lk)?
-                || !PgRef::from_raw(lk.lmap_rel.cast()).is_some_and(|rel| not_null_texts(pl, rel) & 1 != 0))
+                || !lk.lmap_rel.is_some_and(|rel| not_null_texts(pl, rel) & 1 != 0))
         {
             return Ok(false);
         }
@@ -320,7 +317,7 @@ unsafe fn compile_inner_spec<'a>(
         pl.spec.lc_group_idx = matched as u8;
 
         // Inspect inner GROUP BY: require unique fact ID + optional member_id + lc string cols.
-        let r6 = scope_pg::planner_query(crate::plan::pb::sys_ref(subroot));
+        let r6 = scope_pg::planner_query(Some(pl.root));
         let tlist = scope_pg::query_shape(r6.0)[3];
         let ng = list_len(ptr_addr(r6.2.as_ptr().cast::<sift_abi::PgNode>()))?;
         if ng == 0 {
@@ -333,24 +330,32 @@ unsafe fn compile_inner_spec<'a>(
         let mut inner_mask = 0u8;
         let mut fact_dim: Option<super::two_level_dim::FactDimMatch> = None;
         for i in 0..ng {
-            let expr = cat::sort_expression(list_nth(ptr_addr(r6.2.as_ptr().cast::<sift_abi::PgNode>()), i)?, tlist)?;
+            let expr = cat::sort_expression(list_nth(ptr_addr(r6.2.as_ptr().cast::<sift_abi::PgNode>()), i)?, r6.0)?;
             if let Some(lk) = lookup {
-                if let Some(sidx) = mapped_text_column(pl, PgRef::from_raw(expr.cast()), lk.lmap_rti as u32) {
+                if let Some(sidx) = mapped_text_column(pl, expr, lk.lmap_rti as u32) {
                     inner_mask |= 1u8 << sidx;
                     continue;
                 }
-            } else if let Some(sidx) = text_column(pl, PgRef::from_raw(expr.cast())) {
+            } else if let Some(sidx) = text_column(pl, expr) {
                 inner_mask |= 1u8 << (sidx as u8);
                 continue;
             }
-            let node = PgRef::from_raw(expr.cast());
+            let node = expr;
             if (pl.period_rel.is_some() && periods.label(pl, node)?.is_some()) || periods.time_group(pl, node)? {
                 continue;
             }
-            if match_fact_id_or_member_var(pl, ptr_addr(expr), fid, fact_relid, fnn, &mut id_attno, &mut id_notnull)? {
+            if match_fact_id_or_member_var(
+                pl,
+                ptr_addr(expr.as_ptr()),
+                fid,
+                fact_relid,
+                fnn,
+                &mut id_attno,
+                &mut id_notnull,
+            )? {
                 continue;
             }
-            if let Some(fd) = super::two_level_dim::match_fact_dim_expr(pl, ptr_addr(expr))? {
+            if let Some(fd) = super::two_level_dim::match_fact_dim_expr(pl, ptr_addr(expr.as_ptr()))? {
                 if fact_dim.is_none() {
                     fact_dim = Some(fd);
                     continue;
@@ -465,33 +470,25 @@ pub(super) fn two_level_summary_covered(cand: &ScopePlan<'_>) -> Result<bool, Si
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn init_base_scope_plan<'p>(
+pub(super) fn init_base_scope_plan<'p>(
     tc: &TryAuxCtx<'p>,
-    subroot: *mut HostPlannerInfo,
-    fact: *mut PgNode,
-    pairs: *mut PgNode,
-    lc_rel: *mut sift_abi::HostRelOptInfo,
-    period_rel: *mut PgNode,
+    root: PgRef<'p, PlannerInfo>,
+    fact: PgRef<'p, RelOptInfo>,
+    pairs: PgRef<'p, RelOptInfo>,
+    lc_rel: PgRef<'p, RelOptInfo>,
+    period_rel: Option<PgRef<'p, RelOptInfo>>,
     has_lmap: bool,
     inner_folded: u32,
     inner_folded_att: i16,
-) -> Result<Box<ScopePlan<'p>>, SiftError> {
-    // SAFETY: the caller passes relations of `subroot`, which live as long as the query of `tc`.
-    let (root, rels) = unsafe {
-        let rels = [fact, pairs, lc_rel.cast(), period_rel].map(|rel| tc.query.given::<RelOptInfo>(rel.cast()));
-        (tc.query.given(subroot.cast()), rels)
-    };
-    let ([Some(fact), pairs, lc_rel, period_rel], Some(root)) = (rels, root) else {
-        return Err(SiftError::invariant("a scope plan has no table"));
-    };
+) -> Box<ScopePlan<'p>> {
     let mut p = Box::new(ScopePlan::new(tc.scope, root, fact));
-    p.pairs = pairs;
-    p.lc_rel = lc_rel;
+    p.pairs = Some(pairs);
+    p.lc_rel = Some(lc_rel);
     p.period_rel = period_rel;
     p.outer = !has_lmap && outer_join(root);
     p.folded = inner_folded;
     p.folded_member_att = inner_folded_att;
-    Ok(p)
+    p
 }
 
 pub(super) fn open_scope_candidate<'p>(
@@ -510,41 +507,38 @@ pub(super) fn open_scope_candidate<'p>(
 #[allow(clippy::too_many_arguments)]
 unsafe fn try_two_level_pair<'p>(
     tc: &TryAuxCtx<'p>,
-    subroot: PlanRootOpt<'_>,
+    root: PgRef<'p, PlannerInfo>,
     sub_rti: u64,
-    lc_rel: PlanRelOpt<'_>,
-    period_rel: NodeOpt<'_>,
-    lookup: Option<LookupRels>,
+    lc_rel: PgRef<'p, RelOptInfo>,
+    period_rel: Option<PgRef<'p, RelOptInfo>>,
+    lookup: Option<LookupRels<'p>>,
     f_rti: i32,
     p_rti: i32,
     inner_folded: u32,
     inner_folded_att: i16,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let Some(root) = sys_ref(subroot) else { return Ok(false) };
+        let subroot = crate::plan::pb::host_ref(Some(root));
         let Some(fact) = root.rel(f_rti as u32) else { return Ok(false) };
-        let pairs = opt_abi(sys_ref(subroot).and_then(|root| root.rel(p_rti as u32))).as_ptr();
-        if pairs.is_null() {
-            return Ok(false);
-        }
-        let lc_lat = scope_pg::relation_base(crate::plan::pb::sys_ref(lc_rel)).2;
+        let Some(pairs) = root.rel(p_rti as u32) else { return Ok(false) };
+        let lc_lat = scope_pg::relation_base(Some(lc_rel)).2;
         if !bms_is_member(fact.relid() as i32, lc_lat)?
             || !fact_ok(root, fact)
-            || scope_pg::relation_shape(planner_node(&pairs)).2 != 0
+            || scope_pg::relation_shape(Some(pairs)).2 != 0
         {
             return Ok(false);
         }
         let mut p = init_base_scope_plan(
             tc,
-            subroot.as_ptr(),
-            fact.as_ptr().cast(),
+            root,
+            fact,
             pairs,
-            lc_rel.as_ptr(),
-            period_rel.as_ptr(),
+            lc_rel,
+            period_rel,
             lookup.is_some(),
             inner_folded,
             inner_folded_att,
-        )?;
+        );
         let joined_ok = if let Some(lk) = lookup {
             pairs_joined_for_lookup(&mut p, lk)?
         } else {
@@ -565,10 +559,7 @@ unsafe fn try_two_level_pair<'p>(
             for ord in 0..nscopes {
                 reset_plan_spec(&mut cand, ord)?;
                 if let Some(lk) = lookup {
-                    cand.lookup_rels.push(crate::plan::abi::scope::LookupRelation::new(
-                        sift_pg_base::pg::planner::live(lk.entity_rel)?,
-                        false,
-                    ));
+                    cand.lookup_rels.push(crate::plan::abi::scope::LookupRelation::new(lk.entity_rel, false));
                 }
                 let matches = scope_matches(&mut cand, ord)?;
                 cand.lookup_rels.clear();
@@ -612,16 +603,15 @@ unsafe fn try_two_level_pair<'p>(
 
                 // Compile outer GROUP BY and targetList against `tc.query.root()`.
                 let outer_r6 = scope_pg::planner_query(Some(tc.query.root()));
-                let outer_tl = scope_pg::query_shape(outer_r6.0)[3];
                 let ong = list_len(ptr_addr(outer_r6.2.as_ptr().cast::<sift_abi::PgNode>()))?;
                 let mut outer_mask = 0u8;
                 let mut grp_ok = true;
                 for gi in 0..ong {
                     let gexpr = cat::sort_expression(
                         list_nth(ptr_addr(outer_r6.2.as_ptr().cast::<sift_abi::PgNode>()), gi)?,
-                        outer_tl,
+                        outer_r6.0,
                     )?;
-                    match resolve_sub_var(ptr_addr(gexpr), sub_rti, &cols)? {
+                    match resolve_sub_var(ptr_addr(gexpr.as_ptr()), sub_rti, &cols)? {
                         Some(InnerCol::LcStr(sidx)) => {
                             let Some(slot) = lc_assign_group_slot(
                                 &mut cand.spec.lc_group_str[..SCOPE_LAYOUT_LC_STR],
@@ -633,7 +623,7 @@ unsafe fn try_two_level_pair<'p>(
                             };
                             sift_rs_scope_plan_add_col(
                                 &mut cand,
-                                PgRef::from_raw(gexpr),
+                                crate::pg::opt_abi(gexpr),
                                 scope_col_slot(KIND_LC_STR, slot),
                             )?;
                             outer_mask |= 1u8 << sidx;
@@ -643,16 +633,16 @@ unsafe fn try_two_level_pair<'p>(
                                 grp_ok = false;
                                 break;
                             }
-                            sift_rs_scope_plan_add_col(&mut cand, PgRef::from_raw(gexpr), pcol)?;
+                            sift_rs_scope_plan_add_col(&mut cand, crate::pg::opt_abi(gexpr), pcol)?;
                         }
                         Some(InnerCol::Month) => {
                             cand.spec.by_month = true;
-                            sift_rs_scope_plan_add_col(&mut cand, PgRef::from_raw(gexpr), SCOPE_COL_MONTH)?;
+                            sift_rs_scope_plan_add_col(&mut cand, crate::pg::opt_abi(gexpr), SCOPE_COL_MONTH)?;
                         }
                         Some(InnerCol::FactDim(_)) => {
                             if !super::two_level_dim::register_outer_fact_dim_opt(
                                 &mut cand,
-                                PgRef::from_raw(gexpr),
+                                crate::pg::opt_abi(gexpr),
                                 fact_dim.as_ref(),
                             )? {
                                 grp_ok = false;
@@ -741,24 +731,21 @@ fn try_two_level_list_cube_direct(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError>
             return Ok(false);
         }
         let Some(query) = tc.query.given::<PlannerInfo>(subroot.cast()) else { return Ok(false) };
-        let mut lc_rel: *mut PgNode = ptr::null_mut();
+        let mut lc_rel = None;
         for r in sift_pg_base::pg::ast::bms_iter(inner_rels as *const _) {
             let Some(rel) = query.rel(r as u32) else { continue };
             if document_rel(query, rel, nrels >= 5, true)?.is_some() {
-                if !lc_rel.is_null() {
+                if lc_rel.replace(rel).is_some() {
                     return Ok(false);
                 }
-                lc_rel = rel.as_ptr().cast();
             }
         }
-        if lc_rel.is_null() {
-            return Ok(false);
-        }
-        let lc_relid = scope_pg::relation_base(planner_node(&lc_rel)).0 as i32;
+        let Some(lc_rel) = lc_rel else { return Ok(false) };
+        let lc_relid = scope_pg::relation_base(Some(lc_rel)).0 as i32;
         let mut rem = bms_del(bms_copy(inner_rels)?, lc_relid)?;
-        let mut lookup: Option<LookupRels> = None;
+        let mut lookup = None;
         if nrels >= 5 {
-            let Some(lk) = detect_lookup_rels(PgRef::from_raw(subroot), PgRef::from_raw(lc_rel), rem)? else {
+            let Some(lk) = detect_lookup_rels(PgRef::from_raw(subroot), opt_abi(Some(lc_rel)), rem)? else {
                 return Ok(false);
             };
             if has_placeholder(query, lc_relid as u32) {
@@ -767,18 +754,16 @@ fn try_two_level_list_cube_direct(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError>
             rem = bms_del(rem, lk.lmap_rti)?;
             rem = bms_del(rem, lk.entity_rti)?;
             lookup = Some(lk);
-        } else if let Some(lists) = PgRef::from_raw(lc_rel.cast())
-            && !is_isolated(query, lists, PgSet::from_raw(addr_ptr(inner_rels)))?
-        {
+        } else if !is_isolated(query, lc_rel, PgSet::from_raw(addr_ptr(inner_rels)))? {
             return Ok(false);
         }
-        let mut period_rel: *mut PgNode = ptr::null_mut();
+        let mut period_rel = None;
         if bms_count(rem)? == 3 {
-            let Some((pr, _)) = find_period_rel(PgRef::from_raw(subroot), bms_members(rem))? else {
+            let Some((pr, _)) = find_period_rel(query, bms_members(rem))? else {
                 return Ok(false);
             };
-            period_rel = pr;
-            let pr_id = scope_pg::relation_base(planner_node(&period_rel)).0 as i32;
+            period_rel = Some(pr);
+            let pr_id = scope_pg::relation_base(period_rel).0 as i32;
             rem = bms_del(rem, pr_id)?;
         }
         if bms_count(rem)? != 2 {
@@ -791,10 +776,10 @@ fn try_two_level_list_cube_direct(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError>
             let (f_rti, p_rti) = if swap != 0 { (b, a) } else { (a, b) };
             if try_two_level_pair(
                 tc,
-                PgRef::from_raw(subroot),
+                query,
                 sub_rti as u64,
-                PgRef::from_raw(lc_rel.cast()),
-                PgRef::from_raw(period_rel),
+                lc_rel,
+                period_rel,
                 lookup,
                 f_rti,
                 p_rti,

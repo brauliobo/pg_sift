@@ -7,7 +7,7 @@ use crate::plan::host::join as join_host;
 use crate::plan::join::lookup_found::explain_lookup_reads;
 use crate::plan::join::pg::ScanOutput;
 use crate::plan::join::pg::{
-    JoinScanStep, list_append, list_copy, mcxt_delete, mcxt_reset, pg_drop_owned_slot, pg_own_box, pg_var_info, u64_p,
+    JoinScanStep, list_append, mcxt_delete, mcxt_reset, pg_drop_owned_slot, pg_own_box, pg_var_info, u64_p,
 };
 use crate::plan::join::search::exports::{child_resno, child_targets};
 use crate::plan::scope::pg::store;
@@ -272,8 +272,8 @@ fn push_scan(
         let arr_ty = crate::plan::host::pg::type_array(u64::from(st.elemtype) as u32)?;
         let cnode = join_host::make_const(arr_ty, (-1i32) as i64 as u64, u64_p(ids), 0)?[0];
         join_host::update_expression(crate::pg::node_ptr(q), cnode, 1)?[0];
-        let iql = crate::pg::node_ptr(list_append(list_copy(spec.indexqual.cast())?, q)?);
-        spec.indexqual = iql.cast();
+        let quals = crate::plan::host::pg::copy_list(spec.indexqual.cast())?;
+        spec.indexqual = crate::plan::host::pg::append(quals, crate::pg::node_ptr(q))?.cast();
     } else {
         spec.scope_weights = &weights;
     }

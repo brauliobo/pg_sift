@@ -39,28 +39,28 @@ pub const fn keymap_column_refusal(
     is_domain: bool,
     is_citext: bool,
     nondet_collation: bool,
-) -> Option<&'static str> {
+) -> Option<&'static core::ffi::CStr> {
     if is_conn_integer_type(typid) {
         return None;
     }
     if typid == BPCHAROID {
         return Some(
-            "is a char(n) column, whose values are equal when they differ in blank padding: declare it text or varchar",
+            c"is a char(n) column, whose values are equal when they differ in blank padding: declare it text or varchar",
         );
     }
     if is_domain {
-        return Some("is a domain: declare the column with its base type, an integer, text, varchar or uuid");
+        return Some(c"is a domain: declare the column with its base type, an integer, text, varchar or uuid");
     }
     if !keymap_type(typid) {
         return Some(if is_citext {
-            "is a citext column, whose values are equal when they differ in case: declare it text with a deterministic collation"
+            c"is a citext column, whose values are equal when they differ in case: declare it text with a deterministic collation"
         } else {
-            "is not an integer, text, varchar or uuid column"
+            c"is not an integer, text, varchar or uuid column"
         });
     }
     if typid != UUIDOID && nondet_collation {
         return Some(
-            "has a nondeterministic collation, whose equal values may differ in their bytes: use a deterministic one (COLLATE \"C\")",
+            c"has a nondeterministic collation, whose equal values may differ in their bytes: use a deterministic one (COLLATE \"C\")",
         );
     }
     None

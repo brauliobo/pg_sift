@@ -1,6 +1,4 @@
-use crate::guard::opt_slice;
 use crate::pg::NodeOpt;
-use crate::pg::planner_node;
 use crate::plan::abi::scope::{ScopePlan, plain_agg_col};
 use crate::plan::consts::OID_INT8;
 use crate::plan::scope::bins::{Binned, bin_filter};
@@ -17,16 +15,12 @@ use crate::plan::scope::lookup_map::{
 };
 use crate::plan::scope::matching::pairs::joined_pairs;
 use crate::plan::scope::periods::cover::outer_join;
-use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, bms_add, bms_free, guc_snapshot, init_aux_scope_plan, raw, scope_pg_call,
-};
+use crate::plan::scope::pg_leaf::{TryAuxCtx, guc_snapshot, init_aux_scope_plan, scope_pg_call};
 use crate::plan::scope::plan_driver::compile_summary;
 use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::fact_ok;
 use core::ffi::c_int;
-use core::{ptr, slice};
-use sift_abi::PgNode;
+use core::slice;
 use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_STAR};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftAggCall;
@@ -42,47 +36,20 @@ fn attach_dim_rels_and_check_ji(
     pair: (i32, i32),
     require_nonzero: bool,
 ) -> Result<bool, SiftError> {
-    let (root, fact, period_rel) = (
-        tc.query.root().as_ptr().cast::<sift_abi::HostPlannerInfo>(),
-        plan.fact.as_ptr().cast::<PgNode>(),
-        raw::<_, PgNode>(plan.period_rel),
-    );
-    let n = rtis.len().saturating_sub(2);
-    plan.dim_rels = Vec::with_capacity(n);
-    let (mut dim_relids, mut dims_ok) = (ptr::null_mut(), true);
-    if !period_rel.is_null() {
-        let f_id = scope_pg::relation_base(planner_node(&fact)).0 as u32;
-        let (pool, sjs) = pack_special_joins(tc.query.root());
-        if !period_rel_ok_lookup(
-            crate::pg::planner_node(&root.cast()),
-            crate::pg::planner_node(&period_rel),
-            f_id,
-            &pool,
-            &sjs,
-        )? {
+    plan.dim_rels = Vec::with_capacity(rtis.len().saturating_sub(2));
+    if plan.period_rel.is_some() {
+        let (pool, sjs) = pack_special_joins(plan.root);
+        if !period_rel_ok_lookup(Some(plan.root), plan.period_rel, plan.fact.relid(), &pool, &sjs)? {
             return Ok(false);
         }
     }
     for &rti in rtis.iter().filter(|&&rti| rti != pair.0 && rti != pair.1) {
-        let Some(dr) = plan.root.rel(rti as u32) else {
-            dims_ok = false;
-            break;
-        };
-        if !add_dim_rel(plan, dr, tc.out, tc.extra, &mut dim_relids)? {
-            dims_ok = false;
-            break;
+        let Some(dr) = plan.root.rel(rti as u32) else { return Ok(false) };
+        if !add_dim_rel(plan, dr, tc.out, tc.extra)? {
+            return Ok(false);
         }
     }
-    let ji_relids = if dims_ok && !period_rel.is_null() {
-        let p_id = scope_pg::relation_base(planner_node(&period_rel)).0 as i32;
-        bms_add(dim_relids as usize as u64, p_id)?
-    } else {
-        dim_relids as usize as u64
-    };
-    let ndims = plan.dim_rels.len() as i32;
-    let ok = dims_ok && (!require_nonzero || ndims > 0) && scope_facts_joininfo_ok(plan.root, plan.fact, ji_relids)?;
-    bms_free(ji_relids)?;
-    Ok(ok)
+    Ok((!require_nonzero || !plan.dim_rels.is_empty()) && scope_facts_joininfo_ok(plan, plan.period_rel))
 }
 fn add_summary_path(tc: &TryAuxCtx<'_>, plan: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
     if !compile_summary(plan, tc.extra, tc.out)? {
@@ -112,15 +79,10 @@ fn try_each_pair<'p>(
     Ok(false)
 }
 pub fn try_dim_compose(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
-    let (mut period_rel, mut rtis, mut nr) = (ptr::null_mut(), ptr::null_mut(), 0);
-    if !dim_compose_setup(tc.query.root(), tc.input_rel.as_ptr().cast(), &mut period_rel, &mut rtis, &mut nr)? {
-        return Ok(false);
-    }
-    // SAFETY: the setup gives relations of the query and `nr` positions.
-    let (rtis, period_rel) = unsafe { (opt_slice(rtis, nr.max(0) as usize), PgRef::from_raw(period_rel.cast())) };
+    let Some(rels) = dim_compose_setup(tc.query.root(), tc.input_rel)? else { return Ok(false) };
     try_each_pair(
         tc.query.root(),
-        rtis,
+        &rels.rtis,
         |_| true,
         |fact, pairs| {
             let (Some(fact_rel), Some(pairs_rel)) =
@@ -133,10 +95,10 @@ pub fn try_dim_compose(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
             }
             let mut plan = Box::new(ScopePlan::new(tc.scope, tc.query.root(), fact_rel));
             plan.pairs = Some(pairs_rel);
-            plan.period_rel = period_rel;
+            plan.period_rel = rels.period;
             Ok(joined_pairs(&mut plan)?
                 && !plan.outer
-                && attach_dim_rels_and_check_ji(tc, &mut plan, rtis, (fact, pairs), true)?
+                && attach_dim_rels_and_check_ji(tc, &mut plan, &rels.rtis, (fact, pairs), true)?
                 && add_summary_path(tc, &mut plan)?)
         },
     )
@@ -172,9 +134,7 @@ pub fn try_map_each(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
             let outer = only_pair && outer_join(root);
             let Some(mut plan) = mapped_plan(tc, (fact, pairs), outer, &rels)? else { return Ok(false) };
             let joined = if only_pair {
-                let (fact, pairs, periods) =
-                    (plan.fact.as_ptr().cast(), raw(plan.pairs), raw::<_, PgNode>(plan.period_rel));
-                map_fact_ji_check(root.as_ptr().cast(), fact, pairs, periods)?
+                map_fact_ji_check(&plan)?
             } else {
                 attach_dim_rels_and_check_ji(tc, &mut plan, &rels.others, (fact, pairs), false)?
             };
@@ -191,7 +151,8 @@ pub fn try_deferred_lookup(tc: &TryAuxCtx<'_>) -> Result<bool, SiftError> {
         |fact, pairs| {
             let Some(mut plan) = mapped_plan(tc, (fact, pairs), false, &rels)? else { return Ok(false) };
             plan.lookup_rels = Vec::with_capacity(rels.others.len().saturating_sub(2));
-            Ok(lookup_try_pair_rels(&mut plan, tc.semi, &rels.others, &joins)? && add_summary_path(tc, &mut plan)?)
+            Ok(lookup_try_pair_rels(&mut plan, tc.relations(), &rels.others, &joins)?
+                && add_summary_path(tc, &mut plan)?)
         },
     )
 }

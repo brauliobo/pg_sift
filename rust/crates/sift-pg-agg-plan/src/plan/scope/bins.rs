@@ -217,7 +217,7 @@ pub fn compile_member_rollup(plan: &mut ScopePlan<'_>, targets: PgListRef<'_, No
             && index_col(plan, Some(column))? == plan.layout.member_col
         {
             member = Some(reference);
-        } else if period_slot(plan, expr.as_ptr().cast())?.is_some_and(|slot| slot != 0) {
+        } else if period_slot(plan, Some(expr))?.is_some_and(|slot| slot != 0) {
             periods.insert(reference);
         } else {
             return Ok(false);

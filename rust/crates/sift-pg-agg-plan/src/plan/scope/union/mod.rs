@@ -97,7 +97,11 @@ pub fn union_open_scope_ix(scope_ix: u32) -> Result<Option<OpenRel<IndexRel>>, S
     let meta = cat::tail::relation_shape(&ix)?;
     Ok(((meta.2 & 1) != 0).then_some(ix))
 }
-pub fn union_find_rev_idx(relid: u32, lead_attno: i16, via_pred: *mut PgNode) -> Result<u32, SiftError> {
+pub fn union_find_rev_idx(
+    relid: u32,
+    lead_attno: i16,
+    via_pred: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::Node>,
+) -> Result<u32, SiftError> {
     let rel = OpenRel::<sift_abi::HostRel>::open(relid, PG_LOCK_ACCESS_SHARE)?;
     let rel = rel.as_ptr().cast::<PgNode>();
     let idxlist = cat::tail::relation_indexes(rel)? as usize as u64;
@@ -110,7 +114,7 @@ pub fn union_find_rev_idx(relid: u32, lead_attno: i16, via_pred: *mut PgNode) ->
         let k0 = if nkey >= 1 && meta.3 != 0 { unsafe { *u2p::<i16>(meta.3) } } else { 0 };
         if meta.0 as u32 == BTREE_AM_OID && (meta.2 & 3) == 3 && nkey >= 1 && k0 == lead_attno {
             let pred = cat::tail::index_predicate(ix.as_ptr().cast())?;
-            if !pred.is_null() && !via_pred.is_null() && expr_eq(pred, via_pred)? {
+            if !pred.is_null() && !via_pred.is_empty() && expr_eq(crate::pg::planner_node(&pred), via_pred.node())? {
                 best = ixoid;
                 break;
             }
@@ -299,7 +303,7 @@ pub fn union_try_match_ix(
             if legs[0].btree == 0
                 || legs[1].btree == 0
                 || legs[1].via_rel == 0
-                || union_find_rev_idx(legs[1].via_rel, legs[1].via_member, legs[1].via_pred.cast())? == 0
+                || union_find_rev_idx(legs[1].via_rel, legs[1].via_member, legs[1].via_predicates())? == 0
             {
                 continue;
             }

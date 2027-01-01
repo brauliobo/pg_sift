@@ -186,11 +186,11 @@ pub fn sift_jpar_publish(dsm: PgRef<'_, SiftJoinParDsm>, shared_ok: bool) {
 }
 pub unsafe fn sift_jpar_run_build(
     dsm: NodeOpt<'_>,
-    gj: *mut CSiftGraceJoin,
+    gj: PgRef<'_, CSiftGraceJoin>,
     cx: NodeOpt<'_>,
     build_fn: NodeOpt<'_>,
     arg: NodeOpt<'_>,
-    is_builder: *mut bool,
+    is_builder: PgRef<'_, bool>,
 ) -> Result<(), SiftError> {
     unsafe {
         let Some(dsm_ref) = PgRef::<SiftJoinParDsm>::from_raw(dsm.as_ptr().cast()) else {
@@ -209,7 +209,7 @@ pub unsafe fn sift_jpar_run_build(
         let body = (|| -> Result<u32, SiftError> {
             if claimed {
                 let info = join_dsm_fields(dsm_ref);
-                *is_builder = true;
+                *is_builder.as_ptr() = true;
                 let ok = planner::jpar_build_fn(fn_ref, arg_ref, info[1] > 0)?;
                 sift_jpar_publish(dsm_ref, ok);
             }
@@ -253,10 +253,10 @@ pub unsafe fn sift_jpar_run_build(
                 if !claimed {
                     if pstate == SJPAR_SHARED_READY {
                         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr().cast());
-                        replay_into_impl(dsm_ref, &*gj)?;
+                        replay_into_impl(dsm_ref, &*gj.as_ptr())?;
                     } else {
                         let is_pw = in_parallel_worker() != 0;
-                        *is_builder = !is_pw;
+                        *is_builder.as_ptr() = !is_pw;
                         let _ = planner::jpar_build_fn(fn_ref, arg_ref, false)?;
                     }
                 }

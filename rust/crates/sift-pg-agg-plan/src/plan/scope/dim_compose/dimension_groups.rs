@@ -59,10 +59,8 @@ pub fn json_measure<'p>(plan: &ScopePlan<'p>, arg: PgRef<'_, Node>) -> Result<Op
         .document_leaf(crate::pg::opt_abi(crate::pg::planner_node::<Node>(&copy.cast())), true)?
         .map(|leaf| DocumentLeaf { typid, ..leaf }))
 }
-pub fn strip_nullingrels(n: u64) -> Result<u64, SiftError> {
-    let expr = unsafe { PgRef::<Node>::from_raw(u2p(n)) };
-    let copy = expr.map(|expr| cat::Rewrite::StripNullingRels.apply(expr)).transpose()?;
-    Ok(copy.map_or(0, |expr| p2u(expr.as_ptr())))
+pub fn strip_nullingrels(expr: Option<PgRef<'_, Node>>) -> Result<Option<PgRef<'_, Node>>, SiftError> {
+    expr.map(|expr| cat::Rewrite::StripNullingRels.apply(expr)).transpose()
 }
 pub fn null_expr(relid: u32, e: NodeOpt<'_>) -> Result<PgRef<'_, sift_pg_sys::Node>, SiftError> {
     let expr = unsafe { sift_pg_base::pg::planner::live(e.as_ptr())? };
@@ -144,7 +142,7 @@ pub fn dim_out_walk(
         return Ok(false);
     }
     if expr_only_rel(root, n, relid)? && t != 28 && t != 29 && t != 49 {
-        if !expr_quiet_or_lookup_subplan(root.as_ptr(), np)?
+        if !expr_quiet_or_lookup_subplan(typed(root), planner_node(&np))?
             || nodes::collation_deterministic(u64::from(expr_type_mod_coll(n)?.2))? == 0
         {
             return Ok(true);
@@ -176,13 +174,12 @@ pub fn check_dim_output_usage(
 ) -> Result<bool, SiftError> {
     *used_out = false;
     let r6 = scope_pg::planner_query(typed(root));
-    let tlist = scope_pg::query_shape(r6.0)[3];
     let gc = (r6.2.as_ptr().cast::<sift_abi::PgNode>()) as usize as u64;
     let mut grp_exprs = 0u64;
     let mut grp_atts = 0u64;
     let mut pk_in_group = false;
     for item in crate::plan::scope::pg_leaf::list_ptrs(gc) {
-        let g = cat::sort_expression(item, tlist)? as usize as u64;
+        let g = p2u(cat::sort_expression(item, r6.0)?.as_ptr());
         let vnos = nodes::base_expression_relids(crate::plan::pb::typed(root), g)?;
         let is_mem = bms_is_member(relid as i32, vnos)?;
         let cnt = bms_count(vnos)?;
@@ -192,7 +189,7 @@ pub fn check_dim_output_usage(
         }
         let gp = crate::pg::node_ptr(g);
         if cnt != 1
-            || !expr_quiet_or_lookup_subplan(root.as_ptr(), gp)?
+            || !expr_quiet_or_lookup_subplan(typed(root), planner_node(&gp))?
             || !expr_hashable_det(crate::pg::opt_abi(crate::pg::planner_node::<sift_pg_sys::Node>(&gp)))?
         {
             return Ok(false);
@@ -414,16 +411,13 @@ fn has_enforced_fk(
     }
     Ok(found)
 }
-pub fn scope_facts_joininfo_ok(
-    root: PgRef<'_, sys::PlannerInfo>,
-    fact: PgRef<'_, sys::RelOptInfo>,
-    dim_relids: u64,
-) -> Result<bool, SiftError> {
-    let (mut pool, sjs) = pack_special_joins(root);
+pub fn scope_facts_joininfo_ok(plan: &ScopePlan<'_>, period: Option<PgRef<'_, sys::RelOptInfo>>) -> bool {
+    let (mut pool, sjs) = pack_special_joins(plan.root);
+    let fact = plan.fact;
     let jis: Vec<_> =
         fact.joininfo().of::<sys::RestrictInfo>().map(|info| join_span(&mut pool, info.required_relids())).collect();
-    let dims: Vec<u32> = collect_rtis(dim_relids)?.into_iter().map(|x| x as u32).collect();
-    Ok(facts_joininfo_ok(&pool, fact.relid(), &dims, &jis, &sjs))
+    let dims: Vec<_> = plan.dim_rels.iter().map(|dim| dim.rel.relid()).chain(period.map(|rel| rel.relid())).collect();
+    facts_joininfo_ok(&pool, fact.relid(), &dims, &jis, &sjs)
 }
 pub fn dim_join_edge<'p>(
     planner: PgRef<'_, sys::PlannerInfo>,
@@ -576,12 +570,12 @@ pub fn register_dim_out_expr(
     pl: &mut ScopePlan<'_>,
     k: i32,
     d: i32,
-    e: *mut PgNode,
+    e: NodeOpt<'_>,
     is_group_key: bool,
 ) -> Result<i32, SiftError> {
     unsafe {
         for (i, dg) in pl.spec.dim_groups().iter().enumerate() {
-            if expr_eq(dg.expr.cast(), e)? {
+            if expr_eq(PgRef::from_raw(dg.expr.cast()), crate::pg::tagged(e))? {
                 return Ok(i as i32);
             }
         }
@@ -591,22 +585,22 @@ pub fn register_dim_out_expr(
         };
         let nout_list = {
             let dj = &mut crate::guard::opt_slice_mut(pl.spec.dim_joins, pl.dim_rels.len())[k as usize];
-            let nl = lappend((dj.out_exprs) as usize as u64, (e) as usize as u64)?;
+            let nl = lappend((dj.out_exprs) as usize as u64, p2u(e.as_ptr()))?;
             dj.out_exprs = u2p(nl);
             list_len(nl)?
         };
         if is_left {
             let dr_id = drel.relid();
-            let ne = null_expr(dr_id, PgRef::from_raw(e))?;
+            let ne = null_expr(dr_id, e)?;
             crate::plan::scope::pg_leaf::append_expr(&mut pl.dim_null_exprs, crate::pg::opt_abi(Some(ne)))?;
         }
         let slot = sift_agg_scope_add_dim_group(pl)?;
         if is_group_key {
             pl.spec.ngroup_key_dims += 1;
         }
-        let (ty, _, coll) = expr_type_mod_coll((e) as usize as u64)?;
+        let (ty, _, coll) = expr_type_mod_coll(p2u(e.as_ptr()))?;
         crate::guard::opt_slice_mut(pl.spec.dim_groups, pl.spec.ngroup_dims as usize)[slot as usize] =
-            CScopeDimGroup { expr: e.cast(), dim: d, r#type: ty, coll, join: k, attr: 1 + nout_list };
+            CScopeDimGroup { expr: e.as_ptr().cast(), dim: d, r#type: ty, coll, join: k, attr: 1 + nout_list };
         pl.spec.dim_mask |= 1u32 << (d as u32);
         if slot == 0 {
             pl.spec.group_dim = d;
@@ -665,7 +659,7 @@ pub fn add_dim_out_walk(pl: &mut ScopePlan<'_>, n: u64, ok: &mut bool) -> Result
         return Ok(());
     }
     for dg in pl.spec.dim_groups() {
-        if expr_eq(dg.expr.cast(), crate::pg::node_ptr(n))? {
+        if expr_eq(planner_node(&dg.expr.cast()), planner_node(&crate::pg::node_ptr(n)))? {
             return Ok(());
         }
     }
@@ -679,10 +673,11 @@ pub fn add_dim_out_walk(pl: &mut ScopePlan<'_>, n: u64, ok: &mut bool) -> Result
             if dr_id == rid {
                 let d = dim_rel_layout_dim(pl, k)?;
                 bms_free(vnos)?;
-                let np = u2p(n);
+                let node = crate::pg::node_ptr(n);
+                let np = planner_node::<Node>(&node);
                 if d < 0
-                    || !expr_quiet_or_lookup_subplan(pl.root.as_ptr().cast(), np)?
-                    || register_dim_out_expr(pl, k, d, np, false)? < 0
+                    || !expr_quiet_or_lookup_subplan(Some(pl.root), np)?
+                    || register_dim_out_expr(pl, k, d, opt_abi(np), false)? < 0
                 {
                     *ok = false;
                 }
@@ -724,7 +719,7 @@ pub fn topk_dim_expr(p: &mut ScopePlan<'_>, e: u64, dim_needed: &mut [bool]) -> 
     for k in 0..dim_rels_len {
         let dr_id = pl.dim_rels[k].rel.relid();
         if dr_id == rid {
-            let rew = strip_nullingrels(e)?;
+            let rew = p2u(strip_nullingrels(planner_node(&crate::pg::node_ptr(e)))?.as_ptr());
             let idx = list_len((pl.spec.topk_dim_exprs) as usize as u64)?;
             let _ = cat::change_vars(rew, u64::from(rid), 1)?;
             let _ = nodes::fix_ops(rew)?;

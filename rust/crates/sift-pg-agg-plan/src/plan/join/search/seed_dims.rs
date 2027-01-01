@@ -6,7 +6,7 @@ use crate::plan::{
         rewrite::CAggPlan,
     },
     host::{join, pg},
-    join::pg::{list_append, list_concat, list_copy, p_u64, u64_p},
+    join::pg::{list_append, p_u64, u64_p},
     unnest::{exists::plan as tests, jsonb_seed, test_dim_plan},
 };
 use sift_col_api::agg_join::{
@@ -141,16 +141,17 @@ fn expression(p: &mut CAggPlan, sh: &Shape, d: usize, k: usize, probe: Node<'_>)
     x.kexpr = p_u64(list_append(u64_p(x.kexpr), u64_p(e.as_ptr()))?);
     x.dim[d].kx[k] = client::list_length(x.kexpr.cast()) as i32;
     x.dim[d].ftype[k] = exprs::type_of(Some(probe))?;
-    let mut q = 0;
+    let mut q = ptr::null_mut();
     if let Some(qual) = p.inputs().planner.and_then(|r| r.parse()).and_then(|q| q.jointree()).and_then(|t| t.quals()) {
-        q = list_copy(join::ands_implicit(qual.as_ptr().cast())?)?;
+        q = pg::copy_list(join::ands_implicit(qual.as_ptr().cast())?)?;
     }
     // SAFETY: the fact relation is live for the entire join search.
     let fact = unsafe { planner::live::<sys::RelOptInfo, _>(sh.fact)? };
     if !fact.baserestrictinfo().is_empty() {
-        q = list_concat(q, join::actual_clauses(crate::pg::opt_abi(fact.baserestrictinfo().node()))?)?;
+        let clauses = join::actual_clauses(crate::pg::opt_abi(fact.baserestrictinfo().node()))?;
+        q = pg::concat(q, p_u64(clauses))?;
     }
-    let quals = if q == 0 { ptr::null_mut() } else { pg::ast_ands_explicit(p_u64(q))? };
+    let quals = if q.is_null() { ptr::null_mut() } else { pg::ast_ands_explicit(q)? };
     p.kexpr_raises |= crate::ile::safety::planned_expr_may_raise_after_impl(
         crate::pg::required_node(&p.root.cast())?,
         Some(probe),

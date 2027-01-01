@@ -399,34 +399,22 @@ pub fn attach_cover_semi(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
         return Ok(true);
     }
     let Some(rel) = pl.root.rel(pl.folded) else { return Ok(false) };
-    let crel = rel.as_ptr().cast();
     if pl.spec.has_member_rel || pl.spec.has_cover_probe || rel.cheapest_total_path().is_none() {
         return Ok(false);
     }
     let crte = opt_abi(pl.root.rte(pl.folded)).as_ptr();
     let r0 = scope_pg::range_entry(planner_node(&crte));
     let (mt, mtm, mco) = if (r0.0 & 0xF) == 2 {
-        let subroot = crate::pg::node_ptr(scope_pg::relation_size(planner_node(&crel))[3]);
-        let sub = if !subroot.is_null() {
-            scope_pg::planner_query(planner_node(&subroot)).0.as_ptr().cast::<sift_abi::PgNode>()
-        } else {
-            crate::pg::node_ptr(r0.1)
-        };
-        let te = if !sub.is_null() {
-            let tl = crate::pg::node_ptr(scope_pg::query_shape(planner_node(&sub))[3]);
-            cat::tle_by_resno(tl, pl.folded_member_att as u64)?
-        } else {
-            core::ptr::null_mut()
-        };
-        if te.is_null() {
+        let Some(query) = rel.subroot().map_or_else(|| pl.root.rte(pl.folded)?.subquery(), |root| root.parse()) else {
             return Ok(false);
-        }
-        let br = scope_pg::relation_base(planner_node(&crel)).1;
-        if br == 0 && pl.folded_member_att == 1 {
-            let query = unsafe { PgRef::<Query>::from_raw(sub.cast()) };
-            if let Some(query) = query
-                && let Some(cover) = find_union_scope(query)?
-            {
+        };
+        let Some(te) =
+            query.target_list().of::<sift_pg_sys::pg::TargetEntry>().find(|te| te.resno() == pl.folded_member_att)
+        else {
+            return Ok(false);
+        };
+        if rel.baserestrictinfo().is_empty() && pl.folded_member_att == 1 {
+            if let Some(cover) = find_union_scope(query)? {
                 pl.spec.has_cover_probe = true;
                 pl.spec.has_member_subset = true;
                 pl.spec.cover_scope_ix = cover.scope_ix;
@@ -435,7 +423,7 @@ pub fn attach_cover_semi(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
                 return Ok(true);
             }
         }
-        let te_expr = nodes::target_entry_fields((te) as usize as u64)?.0;
+        let te_expr = crate::pg::p2u(te.expr().as_ptr());
         expr_type_mod_coll(te_expr)?
     } else {
         let cr_oid = scope_pg::range_relation(planner_node(&crte)).0;

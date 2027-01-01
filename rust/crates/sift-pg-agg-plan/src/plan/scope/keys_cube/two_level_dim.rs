@@ -86,7 +86,9 @@ pub(super) fn fact_dim_compatible(a: Option<&FactDimMatch>, b: Option<&FactDimMa
             if x.dim_idx != y.dim_idx || x.is_derived != y.is_derived || x.out_type != y.out_type || x.coll != y.coll {
                 return Ok(false);
             }
-            if !x.is_derived || expr_eq(addr_ptr(x.expr), addr_ptr(y.expr))? {
+            if !x.is_derived
+                || expr_eq(crate::pg::planner_node(&addr_ptr(x.expr)), crate::pg::planner_node(&addr_ptr(y.expr)))?
+            {
                 return Ok(true);
             }
             let (tx, _) = strip_relabel(x.expr)?;

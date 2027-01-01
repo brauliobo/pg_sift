@@ -575,7 +575,17 @@ pub fn hybrid_open(sh: HybShell<'_>, estate: NodeOpt<'_>, heap: PgRef<'_, PgNode
 
     let (table_quals, keys, rtkeys, nkeys, nrt, sizeof_sk, hint_keys, hint_rtkeys, nhint, nhrt) = if is_table {
         let memory = fd_ptr(field_pointer(sh_ptr, FD_PLANSTATE_STATE), FD_ESTATE_ES_QUERY_CXT);
-        let tq = store::compile_quals_in(ops.as_ptr(), heap, std_l, core::ptr::null_mut(), memory)?;
+        let tq = unsafe {
+            store::compile_quals_in(
+                ops.as_ptr().cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>().as_ref(),
+                PgRef::from_raw(heap.cast()),
+                PgListRef::from_raw(std_l.cast()),
+                PgListRef::NIL,
+                sift_pg_base::pg::context(memory.cast()),
+            )?
+        }
+        .as_ptr()
+        .cast::<PgNode>();
         (tq, 0, 0, 0, 0, 0, 0, 0, 0, 0)
     } else {
         let sk0 = exec::init_scan_keys(sh, unsafe { PgRef::from_raw(store_index.cast()) }, unsafe {

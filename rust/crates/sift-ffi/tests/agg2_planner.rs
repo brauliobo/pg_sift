@@ -15,9 +15,7 @@ use sift_pg_agg_plan::plan::join::series::{CSiftSeriesCursor, sift_series_expand
 use sift_pg_agg_plan::plan::qual::time_bounds::{
     CSiftTimeBound, sift_agg_time_bound_zone_safe, sift_rs_tb_parse_year_numeric, sift_rs_tb_trunc_unit,
 };
-use sift_pg_agg_plan::plan::scope::col_keys::{
-    sift_keymap_type, sift_member_hash_bytes, sift_rs_keymap_column_refusal, sift_scope_word_type,
-};
+use sift_pg_agg_plan::plan::scope::col_keys::{sift_keymap_type, sift_member_hash_bytes, sift_scope_word_type};
 use sift_pg_agg_plan::plan::star::push::sift_star_coalesce_ranges;
 use sift_pg_agg_plan::plan::star::row::{SiftRsStarNormPeriodArgs, sift_rs_star_norm_period, sift_star_int_width};
 use sift_pg_agg_plan::plan::unnest::cursor::{
@@ -245,7 +243,7 @@ fn star_ranges_par_dsm_scope_keys_time_bounds_and_unnest_rules() {
     assert!(keymap_same_kind(25, 1043) && keymap_same_kind(21, 20));
     assert!(scope_word_type(1082) && sift_scope_word_type(1184));
     assert!(keymap_column_refusal(1042, false, false, false).is_some());
-    assert!(!sift_rs_keymap_column_refusal(1042, false, false, false).is_null());
+    assert!(keymap_column_refusal(1042, false, false, false).unwrap().to_bytes().starts_with(b"is a char(n)"));
     assert_eq!(member_hash_bytes(b"abc", 0), member_hash_bytes(b"abc", 0));
     // SAFETY: valid slice pointer.
     let mh = unsafe { sift_member_hash_bytes(b"abc".as_ptr().cast::<c_char>(), 3) };

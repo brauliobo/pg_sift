@@ -1,4 +1,5 @@
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::ile::pg::list_append_int;
 use crate::pg::NodeOpt;
 use crate::plan::abi::scope::{
     CScopeDimFilter, CScopeDimGroup, CScopeDimJoin, CScopeSpec, CSiftScopeLayout, ScopeArray, ScopePlan,
@@ -8,10 +9,9 @@ use crate::plan::scope::dim_compose::{add_dim_str, dim_extract_pred, scalar_dim}
 use crate::plan::scope::dim_set::compile_dim_set;
 use crate::plan::scope::dimension_filters::{sift_agg_scope_compile_dim_join_filter, sift_agg_scope_dim_out_slot};
 use crate::plan::scope::keys_cube::dim_expr::{derived_dims, derived_over_scan};
-use crate::plan::scope::pg_leaf::{expr_eq, expr_type_mod_coll, lappend, lappend_int, list_len, u2p};
+use crate::plan::scope::pg_leaf::{expr_eq, expr_type_mod_coll, lappend, list_len, u2p};
 use core::ffi::{CStr, c_int};
 use core::ptr;
-use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_sys::pg::{Node, ScalarArrayOpExpr};
@@ -203,7 +203,7 @@ where
     p.iter().map(Into::into).collect()
 }
 /// The dimensions of `spec` as a list that a plan can keep.
-pub fn pack_dimensions(spec: &CScopeSpec) -> Result<*mut PgNode, SiftError> {
+pub fn pack_dimensions(spec: &CScopeSpec) -> Result<PgListRef<'_, Node>, SiftError> {
     let fs: Vec<DimFilterPack> = map_opt_vec(spec.dim_filters());
     let gs: Vec<DimGroupPack> = map_opt_vec(spec.dim_groups());
     let js: Vec<DimJoinPack> = map_opt_vec(spec.dim_joins());
@@ -218,12 +218,9 @@ pub fn pack_dimensions(spec: &CScopeSpec) -> Result<*mut PgNode, SiftError> {
         ngroup_dims: spec.ngroup_dims,
         ngroup_key_dims: spec.ngroup_key_dims,
     };
-    let mut ints_list = ptr::null_mut::<PgNode>();
-    for v in pack_dims(&hdr, &fs, &gs, &js) {
-        ints_list = lappend_int(ints_list.cast(), v)?.cast();
-    }
-    let l1 = lappend(0, (ints_list) as usize as u64)?;
-    Ok(u2p(lappend(lappend(l1, (spec.dim_strs) as usize as u64)?, (spec.join_filter_refs) as usize as u64)?))
+    let ints = pack_dims(&hdr, &fs, &gs, &js).into_iter().try_fold(Default::default(), list_append_int)?;
+    let list = crate::plan::host::pg::list3(ints.as_ptr().cast(), spec.dim_strs.cast(), spec.join_filter_refs.cast())?;
+    Ok(unsafe { PgListRef::from_raw(list.cast()) })
 }
 /// Gives `spec` the dimensions that [`pack_dimensions`] made; an empty list says that there are none.
 pub fn unpack_dimensions(packed: PgListRef<'_, Node>, spec: &mut CScopeSpec) -> Result<(), SiftError> {
@@ -349,7 +346,7 @@ pub unsafe fn sift_agg_scope_compile_dim_group(plan: &mut ScopePlan<'_>, g: Node
             let ng = plan.spec.ngroup_dims.max(0) as usize;
             let dgs = opt_slice(plan.spec.dim_groups, ng);
             for dg in dgs {
-                if dg.join < 0 && expr_eq(dg.expr.cast(), g.as_ptr())? {
+                if dg.join < 0 && expr_eq(PgRef::from_raw(dg.expr.cast()), crate::pg::tagged(g))? {
                     ok = true;
                     return Ok(());
                 }

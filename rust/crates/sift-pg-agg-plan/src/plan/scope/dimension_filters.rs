@@ -9,9 +9,9 @@ use crate::plan::scope::dim_compose::dimension_groups::{
     scope_facts_joininfo_ok,
 };
 
-use crate::plan::scope::pg_leaf::{bms_add, bms_free, copy_obj, expr_eq, lappend, lappend_int, u2p};
+use crate::ile::pg::list_append_int;
+use crate::plan::scope::pg_leaf::{copy_obj, expr_eq, lappend, u2p};
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::PgNode;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
@@ -48,7 +48,7 @@ pub unsafe fn sift_agg_scope_dim_out_slot(plan: &mut ScopePlan<'_>, n: NodeOpt<'
             return Ok(());
         }
         for (i, dg) in plan.spec.dim_groups().iter().enumerate() {
-            if dg.join >= 0 && expr_eq(dg.expr.cast(), n.as_ptr())? {
+            if dg.join >= 0 && expr_eq(crate::pg::planner_node(&dg.expr.cast()), crate::pg::tagged(n))? {
                 slot = i as c_int;
                 return Ok(());
             }
@@ -60,7 +60,7 @@ pub unsafe fn sift_agg_scope_dim_out_slot(plan: &mut ScopePlan<'_>, n: NodeOpt<'
             if dr.rel.relid() == rid {
                 let d = dim_rel_layout_dim(plan, k as c_int)?;
                 if d >= 0 {
-                    slot = register_dim_out_expr(plan, k as c_int, d, n.as_ptr().cast(), true)?;
+                    slot = register_dim_out_expr(plan, k as c_int, d, n, true)?;
                 }
                 break;
             }
@@ -73,28 +73,21 @@ pub fn sift_agg_scope_topk_find_dims(plan: &mut ScopePlan<'_>, rtis: &[i32]) -> 
     plan.dim_rels = Vec::with_capacity(rtis.len().saturating_sub(2));
     let fact_rid = plan.fact.relid();
     let pairs_rid = plan.pairs.map_or(0, |r| r.relid());
-    let mut dim_relids = 0u64;
     for &r in rtis {
         if (r as u32) != fact_rid && (r as u32) != pairs_rid {
             let Some(dr) = plan.root.rel(r as u32) else {
-                bms_free(dim_relids)?;
                 return Ok(false);
             };
             if !pext_topk_dim_rel_ok(crate::plan::pb::host_ref(Some(plan.root)), opt_abi(Some(dr)))? {
-                bms_free(dim_relids)?;
                 return Ok(false);
             }
             let Some(dim) = dim_join_edge(plan.root, plan.fact, dr, true, true)? else {
-                bms_free(dim_relids)?;
                 return Ok(false);
             };
             plan.dim_rels.push(dim);
-            dim_relids = bms_add(dim_relids, r)?;
         }
     }
-    let ok = scope_facts_joininfo_ok(plan.root, plan.fact, dim_relids)?;
-    bms_free(dim_relids)?;
-    Ok(ok)
+    Ok(scope_facts_joininfo_ok(plan, None))
 }
 pub unsafe fn sift_agg_scope_compile_dim_join_filter(
     plan: &mut ScopePlan<'_>,
@@ -122,7 +115,7 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
             let dj = &mut opt_slice_mut(plan.spec.dim_joins, nd)[k];
             let mut slot = 0i32;
             for e in list_iter_ptr::<PgNode>(dj.filter_exprs.cast()) {
-                if expr_eq(e, filter.as_ptr())? {
+                if expr_eq(PgRef::from_raw(e.cast()), crate::pg::tagged(filter))? {
                     break;
                 }
                 slot += 1;
@@ -151,9 +144,9 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
             }
             let (_, is_new, fc) = encode_dim_join_filter(&rk, &rs, k as i32, slot, d);
             if is_new {
-                let pair = lappend_int(lappend_int(ptr::null_mut(), k as c_int)?, slot)?;
+                let pair = list_append_int(list_append_int(Default::default(), k as c_int)?, slot)?;
                 plan.spec.join_filter_refs =
-                    u2p(lappend((plan.spec.join_filter_refs) as usize as u64, (pair) as usize as u64)?);
+                    u2p(lappend((plan.spec.join_filter_refs) as usize as u64, crate::pg::p2u(pair.as_ptr()))?);
             }
             return Ok(Some(fc));
         }

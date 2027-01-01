@@ -24,7 +24,7 @@ use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{exec, nodes, store};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, expr_eq, guc_snapshot, lappend, list_first, list_len, list_make1, list_nth, p2u,
-    pg_alloc_typed, scope_pg_call, strip_relabel, u2p,
+    scope_pg_call, strip_relabel, u2p,
 };
 use crate::plan::scope::route_cache::{
     CSiftAggScopeRoute, scope_route_cache_clear_cx, scope_route_cache_get, scope_route_cache_put,
@@ -77,7 +77,7 @@ pub unsafe extern "C" fn sift_agg_route_keys(
             } else if keys.is_empty() {
                 ptr::null_mut()
             } else {
-                pg_alloc_typed(keys.len(), false)?
+                sift_pg_base::pg::mem::alloc_typed(keys.len(), false)?
             };
             sift_pg_base::guard::copy_opt(keys.as_ptr(), dst, keys.len());
             sift_pg_base::guard::write_opt(out, dst);

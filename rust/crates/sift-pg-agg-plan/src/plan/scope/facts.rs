@@ -7,7 +7,6 @@ use crate::plan::host::inspect;
 use crate::plan::ir::extract_grain::sift_agg_compile_fact_source;
 use crate::plan::pb::core::group_exprs_of_rs;
 use crate::plan::rewrites::partition::table_attnos;
-use crate::plan::scope::pg_leaf::pg_alloc_typed;
 use crate::plan::unnest::exists::plan::{unnest_exists_compile_inner, unnest_exists_seed_inner};
 use crate::plan::unnest::plan::unnest_match_type_impl;
 use core::ptr;
@@ -31,7 +30,7 @@ pub fn compile_facts(
         Some(attrs) => sift_pg_base::pg::mem::alloc_slice_current(attrs)?.cast_const(),
         None => ptr::null(),
     };
-    let facts: *mut CAggPlan = pg_alloc_typed(1, false)?;
+    let facts: *mut CAggPlan = sift_pg_base::pg::mem::alloc_typed(1, false)?;
     // SAFETY: the new plan is in the memory of the planner, and only this function uses it.
     unsafe {
         let start = || {

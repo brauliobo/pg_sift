@@ -25,9 +25,8 @@ pub(super) fn add_rows(
     source.ops = st.ops.cast();
     source.heap = st.heap.cast();
     if spec.is_table {
-        let quals = store::compile_quals(st.ops, st.heap, spec.indexqual.cast(), spec.jsonqual.cast())?;
-        store::bind_quals(st.ops, st.heap, quals, ecxt)?;
-        source.quals = quals.cast();
+        sift_pg_base::pg::mcxt::with_current(|memory| store::compile_quals(&mut source, spec, memory))?;
+        store::bind_quals(&source, unsafe { PgRef::from_raw(ecxt.cast()) })?;
     } else {
         source.index = st.index.cast();
         // SAFETY: the executor owns the open index and the keys for this scan.

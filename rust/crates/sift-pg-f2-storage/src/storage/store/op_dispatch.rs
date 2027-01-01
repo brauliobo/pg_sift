@@ -49,7 +49,7 @@ use sift_abi::ffi::CItemPointerData;
 pub use sift_pg_table::types::CSiftPendDelIndex;
 unsafe extern "C" {
     pub(super) static sift_agg_exact_float: bool;
-    pub(super) static sift_f2_scope_ops: u8;
+    pub(super) static sift_f2_scope_ops: sift_abi::handles::SiftScopeOps;
 }
 use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_mem_cx_allocated;
 pub(super) use crate::host::sift_col_plan_memo;

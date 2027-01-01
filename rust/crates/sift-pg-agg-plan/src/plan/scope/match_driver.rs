@@ -15,7 +15,7 @@ use crate::plan::scope::periods::cover::{attach_cover_semi, reads_rel};
 use crate::plan::scope::periods::is_int_type;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg_leaf::{bms_is_member, pg_alloc_typed, strip_relabel};
+use crate::plan::scope::pg_leaf::{bms_is_member, strip_relabel};
 use crate::plan::scope::plan_path::fact_attno;
 use core::ffi::c_int;
 use core::ptr;
@@ -169,25 +169,20 @@ fn attach_mat_cte_member_lookup(pl: &mut ScopePlan<'_>, fk: i16) -> Result<bool,
     } else {
         pl.lookup_rels.push(LookupRelation { rel: pairs, left: false, nkeys: 1, keys });
     }
-    pl.spec.lookups = pg_alloc_typed::<CScopeLookupJoin>(pl.lookup_rels.len(), true)?;
+    pl.spec.lookups = sift_pg_base::pg::mem::alloc_typed::<CScopeLookupJoin>(pl.lookup_rels.len(), true)?;
     Ok(true)
 }
 /// The semi join of `rels` that the pairs make redundant, 0 when there is none.
 pub fn folded_semi(root: PlanRootOpt<'_>, rels: NodeOpt<'_>) -> Result<u32, SiftError> {
-    let (semi, member) = match_folded_semi_target(root, rels)?;
-    if semi.is_null() {
-        return Ok(0);
-    }
     let Some(root) = sys_ref(root) else { return Ok(0) };
-    for rti in unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(rels.as_ptr().cast()) }
-        .iter()
-        .map(|r| r as i32)
-        .filter(|&rti| rti != member)
-    {
-        if let Some(rel) = root.rel(rti as u32)
-            && match_covers(root, semi, rel.as_ptr().cast())?
+    let rels = unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(rels.as_ptr().cast()) };
+    let Some(semi) = match_folded_semi_target(root, rels)? else { return Ok(0) };
+    let member = semi.relid();
+    for rti in rels.iter().filter(|&rti| rti != member) {
+        if let Some(rel) = root.rel(rti)
+            && match_covers(root, semi, rel)?
         {
-            return Ok(member as u32);
+            return Ok(member);
         }
     }
     Ok(0)

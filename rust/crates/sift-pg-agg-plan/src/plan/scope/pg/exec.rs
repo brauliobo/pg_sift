@@ -4,7 +4,6 @@ use sift_pg_base::pg::borrow::PgRef;
 
 use crate::plan::host::{pg, snapshot};
 use core::ptr;
-use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRefOpt;
 pub fn eval_switch(a: NodeOpt<'_>, context: NodeOpt<'_>) -> Result<(u64, u64, u64), SiftError> {
@@ -71,15 +70,8 @@ pub fn explain_integer(a: NodeOpt<'_>, value0: NodeOpt<'_>, value1: u64) -> Resu
     pg::explain_integer(a.as_ptr(), value0.as_ptr(), value1 as i64)?;
     Ok(())
 }
-pub fn init_qual(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::init_qual(a, ptr::null_mut())
-}
 pub fn exec_qual(a: NodeOpt<'_>, b: NodeOpt<'_>, value0: NodeOpt<'_>) -> Result<u64, SiftError> {
     pg::exec_qual(a.as_ptr(), b.as_ptr(), value0.as_ptr())
-}
-pub fn runtime_keys(a: *mut PgNode, b: *mut PgNode, value0: u64) -> Result<(), SiftError> {
-    pg::runtime_keys(a, b, value0 as i64)?;
-    Ok(())
 }
 pub fn custom_rescan(a: NodeOpt<'_>) -> Result<(), SiftError> {
     pg::custom_rescan(a)?;

@@ -58,9 +58,8 @@ impl Prices {
 }
 
 fn price(prices: u64, at: i32) -> Result<f64, SiftError> {
-    let text = nodes::string_value(list_nth(prices, at)?)?;
-    // SAFETY: the plan keeps the strings of its private data.
-    let text = unsafe { crate::guard::cstr_or_empty(text.cast::<c_char>()) };
+    let item = crate::pg::node_ptr(list_nth(prices, at)?);
+    let text = unsafe { PgRef::from_raw(item) }.map_or("", nodes::string_value);
     Ok(text.parse().unwrap_or(0.0))
 }
 
@@ -146,15 +145,8 @@ impl ScopeScanSource {
         // SAFETY: the unpacked plan and the scan keys live until the node ends.
         let (json, quals) = (plan.scan().jsonqual, plan.scan().indexqual);
         if spec.is_table {
-            let memory = node.executor()?.memory().as_ptr();
-            scan.quals = store::compile_quals_in(
-                ptr::from_ref(plan.ops).cast(),
-                rel.as_ptr().cast(),
-                quals.cast(),
-                json.cast(),
-                memory.cast(),
-            )?
-            .cast();
+            scan.heap = rel.as_ptr();
+            store::compile_quals(&mut scan, plan.scan(), node.executor()?.memory())?;
             scan.heap = rel.into_raw();
         } else {
             let oid = rel.indexed_table().ok_or_else(|| SiftError::invariant("scope source is not an index"))?;
@@ -185,13 +177,16 @@ impl ScopeScanSource {
 
     fn enter(&self, node: &PgCustomScanState) -> Result<(), SiftError> {
         let is_table = self.plan.spec.is_table;
-        let expressions = node.expressions()?.as_ptr().cast::<PgNode>();
-        let rel = self.relation().as_ptr();
+        let expressions = node.expressions()?;
         crate::ile::keys_src::source_enter_impl(self.relation(), is_table, snapshot(node)?)?;
         if is_table {
-            store::bind_quals(self.scan.ops.cast(), rel.cast(), self.scan.quals.cast(), expressions)?;
+            store::bind_quals(&self.scan, unsafe { PgRef::from_raw(expressions.as_ptr().cast()) })?;
         } else if self.scan.nrt > 0 {
-            exec::runtime_keys(expressions, self.scan.rtkeys.cast(), self.scan.nrt as u64)?;
+            crate::plan::host::pg::runtime_keys(
+                expressions.as_ptr().cast(),
+                self.scan.rtkeys.cast(),
+                i64::from(self.scan.nrt),
+            )?;
         }
         Ok(())
     }
@@ -596,7 +591,7 @@ impl ScopeScan {
                 let slot = weight_slot(hash, weights.cmp as u64, entries, value as u64)?;
                 entries[slot] = CSiftScopeMemberWeight { member: value as u64, count, _pad: 0 };
             }
-            let weighted = pg_alloc_typed::<CSiftAggSpec>(1, false)?;
+            let weighted = sift_pg_base::pg::mem::alloc_typed::<CSiftAggSpec>(1, false)?;
             unsafe { weighted.write(CSiftAggSpec { scope_weights: &weights, ..*scan }) };
             scan = weighted;
         }

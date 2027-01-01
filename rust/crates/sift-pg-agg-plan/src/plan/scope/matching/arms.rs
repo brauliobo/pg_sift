@@ -10,7 +10,7 @@ use crate::plan::scope::match_driver::match_two_paths;
 use crate::plan::scope::periods::cover::table_col_is_unique;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
-use crate::plan::scope::pg_leaf::{bms_free, bms_is_member, raw};
+use crate::plan::scope::pg_leaf::{bms_free, bms_is_member};
 use sift_host::SiftError;
 use sift_pg_base::pg::{borrow::PgRef, planner};
 
@@ -175,14 +175,13 @@ fn unfiltered_cte(plan: &ScopePlan<'_>) -> Result<bool, SiftError> {
     {
         return Ok(false);
     }
-    let pairs = raw(plan.pairs);
-    let (rti, filter, ..) = scope_pg::relation_base(planner_node(&pairs));
+    let (rti, filter, ..) = scope_pg::relation_base(plan.pairs);
     let rte = scope_pg::range_entry(plan.root.rte(rti as u32)).0;
     Ok(filter == 0
-        && scope_pg::relation_shape(planner_node(&pairs)).3 != 0
+        && scope_pg::relation_shape(plan.pairs).3 != 0
         && rte & 0xF == ENTRY_CTE
         && rte & ENTRY_SELF_REFERENCE == 0
-        && nodes::rel_security_ok(Some(plan.root), crate::pg::planner_node(&pairs))? != 0)
+        && nodes::rel_security_ok(Some(plan.root), plan.pairs)? != 0)
 }
 
 /// Matches a CTE that lists the rows of a table whose unique column is `IN` the members of a scope, and returns the

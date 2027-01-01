@@ -27,7 +27,7 @@ pub fn open_probe(scope_ix: u32, scope_ord: i32, target_key: i64) -> Result<Opti
     if count != 2 || direct.btree == 0 || via.btree == 0 || via.via_rel == 0 {
         return Ok(None);
     }
-    let via_index = union_find_rev_idx(via.via_rel, via.via_member, via.via_pred.cast())?;
+    let via_index = union_find_rev_idx(via.via_rel, via.via_member, via.via_predicates())?;
     if via_index == 0 {
         return Ok(None);
     }
@@ -39,8 +39,8 @@ pub fn open_probe(scope_ix: u32, scope_ord: i32, target_key: i64) -> Result<Opti
     let via_key = index(via.btree)?;
     let member_table = table(via.via_rel)?;
     let member_index = index(via_index)?;
-    if !via.via_pred.is_null() {
-        p.via_pred_state = crate::plan::scope::pg::exec::init_qual(via.via_pred.cast())?.cast();
+    if !via.via_predicates().is_empty() {
+        p.via_pred_state = crate::plan::host::pg::init_qual(via.via_pred.cast(), ptr::null_mut())?.cast();
     }
     (p.l0_mtype, p.l0_ktype) = (get_atttype(direct.rel, direct.member)?, get_atttype(direct.rel, direct.key)?);
     (p.l1_vtype, p.l1_ktype) = (get_atttype(via.rel, via.member)?, get_atttype(via.rel, via.key)?);

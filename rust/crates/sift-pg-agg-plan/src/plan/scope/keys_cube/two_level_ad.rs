@@ -61,7 +61,7 @@ pub(super) fn ad_col_label_vals(ad: &OuterAd, var_node: u64) -> Result<Option<Ve
         };
         let v0 = ad.rows[first][ci];
         for &ri in &idxs[1..] {
-            if !expr_eq(addr_ptr(v0), addr_ptr(ad.rows[ri][ci]))? {
+            if !expr_eq(crate::pg::planner_node(&addr_ptr(v0)), crate::pg::planner_node(&addr_ptr(ad.rows[ri][ci])))? {
                 return Ok(None);
             }
         }
@@ -70,8 +70,12 @@ pub(super) fn ad_col_label_vals(ad: &OuterAd, var_node: u64) -> Result<Option<Ve
     Ok(Some(vals))
 }
 
-fn find_ec_join_pairs(root: *mut HostPlannerInfo, r1: i32, r2: i32) -> Result<Vec<(i16, i16)>, SiftError> {
-    let ecs = scope_pg::planner_join_info(planner_node(&root.cast())).0;
+fn find_ec_join_pairs(
+    root: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
+    r1: i32,
+    r2: i32,
+) -> Result<Vec<(i16, i16)>, SiftError> {
+    let ecs = scope_pg::planner_join_info(Some(root)).0;
     let mut pairs = Vec::new();
     for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
         if (scope_pg::equivalence(ec, 0)?[0] & 1) != 0 {
@@ -183,7 +187,7 @@ pub(super) fn detect_outer_ad_shape<'p>(
         }
     }
     if !left_join {
-        for pair in find_ec_join_pairs(root, ad_rti, sub_rti)? {
+        for pair in find_ec_join_pairs(tc.query.root(), ad_rti, sub_rti)? {
             if !join_pairs.contains(&pair) {
                 join_pairs.push(pair);
             }
@@ -213,7 +217,10 @@ impl OuterAdShape<'_> {
             for prev in &rows[..i] {
                 let mut all_eq = true;
                 for &ja in &key_cols {
-                    if !expr_eq(addr_ptr(prev[ja]), addr_ptr(r[ja]))? {
+                    if !expr_eq(
+                        crate::pg::planner_node(&addr_ptr(prev[ja])),
+                        crate::pg::planner_node(&addr_ptr(r[ja])),
+                    )? {
                         all_eq = false;
                         break;
                     }
@@ -280,7 +287,12 @@ impl OuterAd {
             };
             let ja = (ad_p_att - 1) as usize;
             for i in 0..nperiods {
-                if pa >= period_rows[i].len() || !expr_eq(addr_ptr(period_rows[i][pa]), addr_ptr(self.rows[i][ja]))? {
+                if pa >= period_rows[i].len()
+                    || !expr_eq(
+                        crate::pg::planner_node(&addr_ptr(period_rows[i][pa])),
+                        crate::pg::planner_node(&addr_ptr(self.rows[i][ja])),
+                    )?
+                {
                     return Ok(false);
                 }
             }
@@ -312,7 +324,9 @@ impl OuterAd {
         for (ri, r) in self.rows.iter().enumerate() {
             let mut matched = None;
             for (pi, prow) in period_rows.iter().enumerate() {
-                if pa < prow.len() && expr_eq(addr_ptr(prow[pa]), addr_ptr(r[jp]))? {
+                if pa < prow.len()
+                    && expr_eq(crate::pg::planner_node(&addr_ptr(prow[pa])), crate::pg::planner_node(&addr_ptr(r[jp])))?
+                {
                     matched = Some(pi);
                     break;
                 }
@@ -332,7 +346,10 @@ impl OuterAd {
             for &exp_c in &expected {
                 let mut found = false;
                 for &ri in ridxs {
-                    if expr_eq(addr_ptr(self.rows[ri][jd]), addr_ptr(exp_c))? {
+                    if expr_eq(
+                        crate::pg::planner_node(&addr_ptr(self.rows[ri][jd])),
+                        crate::pg::planner_node(&addr_ptr(exp_c)),
+                    )? {
                         found = true;
                         break;
                     }

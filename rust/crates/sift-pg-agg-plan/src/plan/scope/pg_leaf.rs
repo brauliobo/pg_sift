@@ -5,7 +5,6 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::exec;
 use core::ffi::c_int;
-use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::frame::global as pg_global;
@@ -141,10 +140,6 @@ impl ScopeHost for PgOnlyHost {
         Ok([0; 4])
     }
 }
-/// The address of an object that a plan may not have.
-pub fn raw<T, U>(object: Option<PgRef<'_, T>>) -> *mut U {
-    object.map_or(ptr::null_mut(), |object| object.as_ptr().cast())
-}
 pub use crate::pg::p2u;
 pub use crate::pg::u64_ptr as u2p;
 /* ---- Frequently used PG AST / List / BMS / Expr / Catalog leaf helpers ---- */
@@ -161,10 +156,9 @@ pub fn strip_relabel(n: u64) -> Result<(u64, u64), SiftError> {
     Ok((r[0], r[1]))
 }
 pub use scope_pg::{
-    bms_add, bms_copy, bms_count, bms_del, bms_equal, bms_free, bms_intersect, bms_is_empty, bms_is_member,
-    bms_is_subset, bms_overlap, bms_singleton, bms_singleton_member, bms_union, lappend, lappend_int, lappend_oid,
-    list_concat, list_copy, list_copy_tail, list_first, list_free, list_len, list_make1, list_member, list_member_oid,
-    list_nth, list_nth_int, list_nth_oid,
+    bms_add, bms_copy, bms_count, bms_del, bms_free, bms_intersect, bms_is_empty, bms_is_member, bms_is_subset,
+    bms_overlap, bms_singleton_member, bms_union, lappend, lappend_oid, list_concat, list_first, list_free, list_len,
+    list_make1, list_member, list_member_oid, list_nth, list_nth_int, list_nth_oid,
 };
 #[inline]
 pub fn expr_type_mod_coll(n: u64) -> Result<(u32, i32, u32), SiftError> {
@@ -193,21 +187,12 @@ pub fn cost_snapshot() -> Result<(f64, f64, f64, f64, f64, f64), SiftError> {
 pub fn collect_rtis(bms: u64) -> Result<Vec<i32>, SiftError> {
     Ok(unsafe { sift_pg_base::pg::ast::bms_iter(bms as *const _) }.collect())
 }
-#[inline]
-pub fn pg_alloc_typed<T>(n: usize, zero: bool) -> Result<*mut T, SiftError> {
-    sift_pg_base::pg::mem::alloc_typed(n.max(1), zero)
-}
-#[inline]
-pub fn pg_free(ptr: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    if !ptr.is_null() {
-        crate::plan::host::pg::free(ptr)?;
-    }
-    Ok(())
-}
 pub fn text_datum_to_string(d: u64) -> Result<String, SiftError> {
     let ptr = tail::text_to_cstring(d)?;
     let s = unsafe { crate::guard::cstr_or_empty(ptr) }.to_owned();
-    pg_free(ptr.cast())?;
+    if !ptr.is_null() {
+        crate::plan::host::pg::free(ptr.cast())?;
+    }
     Ok(s)
 }
 pub fn extract_plain_var_op2(op_node: u64) -> Result<Option<([u64; 4], u64, u64, [u64; 4], [u64; 4])>, SiftError> {
@@ -273,9 +258,7 @@ pub fn copy_obj(a: u64) -> Result<u64, SiftError> {
 pub fn get_atttype(relid: u32, attno: i16) -> Result<u32, SiftError> {
     Ok(tail::attribute_type_of(u64::from(relid), attno as i64 as u64)? as u32)
 }
-pub fn expr_eq(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(crate::plan::host::pg::ast_equal(a, b)? != 0)
-}
+pub use sift_pg_base::pg::exprs::equal as expr_eq;
 #[inline]
 pub(crate) fn list_ptrs(l: u64) -> impl ExactSizeIterator<Item = u64> {
     crate::plan::host::client::list_ptrs(crate::pg::u64_const(l)).map(|p| scope_pg::p2u(p))

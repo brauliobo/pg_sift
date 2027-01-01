@@ -5,15 +5,14 @@ use crate::plan::scope::matching::pairs::{cte_query, plain_table};
 use crate::plan::scope::matching::{key_clause, plain_rel_rte};
 use crate::plan::scope::periods::is_int_type;
 use crate::plan::scope::pg::{cat, nodes};
-use crate::plan::scope::pg_leaf::{guc_snapshot, raw};
+use crate::plan::scope::pg_leaf::guc_snapshot;
 use crate::plan::scope::plan_path::fact_attno;
 use core::ffi::c_int;
 use sift_abi::handles::SiftScopeOps;
-use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo};
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt};
 use sift_pg_base::pg::nodes::OperatorKind;
-use sift_pg_base::pg::planning::planning;
+use sift_pg_base::pg::planning::Planning;
 use sift_pg_base::pg::{exprs, planner};
 use sift_pg_sys::Node;
 use sift_pg_sys::pg::{
@@ -355,8 +354,7 @@ pub fn route_match_query<'p>(
         return Ok(None);
     };
     if nlegs <= 0
-        || !(rte.rtekind() == RTEKind::RTE_SUBQUERY
-            || !cte_query(p.root.as_ptr().cast(), rte.as_ptr().cast())?.is_null())
+        || !(rte.rtekind() == RTEKind::RTE_SUBQUERY || cte_query(p.root, rte)?.is_some())
         || !single_pairs(p, ord)?
         || !p.read_layout(ord)?
         || fact_attno(p, p.layout.member_col)? != fact_att
@@ -425,7 +423,7 @@ pub fn route_find<'p, T>(
     for summary in candidates {
         if holds_fact_column(summary, fact_att)
             && plan.take_index(plan.fact, summary)?
-            && raw::<_, IndexOptInfo>(plan.index) == raw(index)
+            && plan.index.as_ptr() == index.as_ptr()
             && let Some(found) = routed(plan)?
         {
             return Ok(Some((found, summary.indexoid())));
@@ -479,7 +477,7 @@ pub fn route_members(
         let mut candidate = fresh.clone();
         if holds_fact_column(summary, fact_att)
             && candidate.take_index(plan.fact, summary)?
-            && raw::<_, IndexOptInfo>(candidate.index) == raw(plan.index)
+            && candidate.index.as_ptr() == plan.index.as_ptr()
             && let Some(ord) = route_member_matches(&mut candidate, dim, fact_att)?
         {
             routes.push((ord, summary.indexoid()));
@@ -492,23 +490,16 @@ pub fn route_members(
 ///
 /// # Safety
 /// Call in a hook of the planner for `root`, with its relations and an index of `fact`, or null for the table.
-pub unsafe fn scope_route_member(
-    scope: *const SiftScopeOps,
-    root: *mut HostPlannerInfo,
-    [fact, dim]: [*mut HostRelOptInfo; 2],
-    index: *mut HostIndexOptInfo,
+pub unsafe fn scope_route_member<'p>(
+    scope: &'static SiftScopeOps,
+    query: Planning<'p>,
+    [fact, dim]: [Option<PgRef<'p, RelOptInfo>>; 2],
+    index: Option<PgRef<'p, IndexOptInfo>>,
     fact_att: i16,
 ) -> Result<Option<(c_int, u32)>, SiftError> {
-    // SAFETY: as the caller answers; the operations of a store are static.
-    unsafe {
-        let ops = &*scope.cast::<CSiftScopeOpsPrefix>();
-        planning(root.cast(), |query| {
-            let Some(fact) = query.given(fact.cast()) else {
-                return Ok(None);
-            };
-            let mut plan = ScopePlan::new(ops, query.root(), fact);
-            plan.index = query.given(index.cast());
-            Ok(route_members(&plan, query.given(dim.cast()), fact_att, 1)?.first().copied())
-        })
-    }
+    let Some(fact) = fact else { return Ok(None) };
+    let ops = unsafe { &*core::ptr::from_ref(scope).cast::<CSiftScopeOpsPrefix>() };
+    let mut plan = ScopePlan::new(ops, query.root(), fact);
+    plan.index = index;
+    Ok(route_members(&plan, dim, fact_att, 1)?.first().copied())
 }

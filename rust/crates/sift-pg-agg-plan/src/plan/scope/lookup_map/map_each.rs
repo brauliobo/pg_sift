@@ -2,12 +2,10 @@ use super::document::{document_rel, is_isolated};
 use super::*;
 use crate::pg::NodeOpt;
 use crate::pg::opt_abi;
-use crate::pg::planner_node;
 use crate::plan::scope::columns::column_path;
 pub use crate::plan::scope::keys_cube::mm_test;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
-use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{exprs, nodes::OperatorKind};
 use sift_pg_sys::pg::{ArrayExpr, CoerceViaIO, Const, FuncExpr, RelOptInfo, Var};
@@ -54,15 +52,9 @@ pub fn map_each_setup<'p>(tc: &TryAuxCtx<'p>) -> Result<Option<MappedRels<'p>>, 
         && (found.periods.is_none() || !outer_join(root));
     Ok(ok.then_some(found))
 }
-pub fn map_fact_ji_check(
-    root: *mut sift_abi::HostPlannerInfo,
-    fact: *const PgNode,
-    pairs: *const PgNode,
-    period_rel: *const PgNode,
-) -> Result<bool, SiftError> {
-    let planner = root.cast();
-    let all_base = scope_pg::planner_query(planner_node(&planner)).1;
-    let f_ji = scope_pg::relation_shape(planner_node(&fact.cast_mut())).2;
+pub fn map_fact_ji_check(plan: &ScopePlan<'_>) -> Result<bool, SiftError> {
+    let all_base = plan.root.all_baserels();
+    let f_ji = scope_pg::relation_shape(Some(plan.fact)).2;
     let ji_iter = crate::plan::scope::pg_leaf::list_ptrs(f_ji);
     let mut pool = Vec::new();
     let mut jis = Vec::with_capacity(ji_iter.len());
@@ -76,10 +68,9 @@ pub fn map_fact_ji_check(
         bms_free(req)?;
         jis.push(RtiSpan { off, len: pool.len() as u32 - off });
     }
-    let f_id = scope_pg::relation_base(planner_node(&fact.cast_mut())).0 as u32;
-    let p_id = scope_pg::relation_base(planner_node(&pairs.cast_mut())).0 as u32;
-    let pr_id =
-        if period_rel.is_null() { 0 } else { scope_pg::relation_base(planner_node(&period_rel.cast_mut())).0 as u32 };
+    let f_id = plan.fact.relid();
+    let p_id = plan.pairs.map_or(0, |rel| rel.relid());
+    let pr_id = plan.period_rel.map_or(0, |rel| rel.relid());
     Ok(map_each_fact_joininfo_ok(&pool, f_id, p_id, pr_id, &jis))
 }
 pub fn map_key_walk(n: u64, map_relid: u32, case_depth: &mut i32, saw_var: &mut bool) -> Result<bool, SiftError> {
@@ -268,7 +259,10 @@ pub fn map_slot_passes_quals(pl: &ScopePlan<'_>, slot_m: i32) -> Result<bool, Si
     }
     Ok(true)
 }
-pub fn map_eval_slot_row(p: &ScopePlan<'_>, slot_m: i32) -> Result<*mut PgNode, SiftError> {
+pub fn map_eval_slot_row<'p>(
+    p: &ScopePlan<'p>,
+    slot_m: i32,
+) -> Result<sift_pg_base::pg::borrow::PgListRef<'p, Node>, SiftError> {
     let m_id = scope_pg::relation_base(p.map_rel).0 as u32;
     let key_ptr = p.layout.measure_key(slot_m as usize);
     let mut row = 0u64;
@@ -276,7 +270,7 @@ pub fn map_eval_slot_row(p: &ScopePlan<'_>, slot_m: i32) -> Result<*mut PgNode, 
         let c = eval_map_key_expr(m_id, key_ptr, e.as_ptr() as usize as u64)?;
         row = lappend(row, c)?;
     }
-    Ok(u2p(row))
+    Ok(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(u2p(row)) })
 }
 fn is_empty_text_array(expr: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> {
     let Some(expr) = expr.and_then(exprs::unrelabeled) else { return Ok(false) };

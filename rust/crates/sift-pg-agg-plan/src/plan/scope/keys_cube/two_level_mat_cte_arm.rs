@@ -201,18 +201,18 @@ pub(super) fn compile_member_arm<'p>(
             return Ok(None);
         }
         let query = arm.root;
-        let mut lc_found: Option<(*mut PgNode, i32)> = None;
+        let mut lc_found = None;
         for r in bms_vec(inner_rels) {
             let Some(rel) = query.rel(r as u32) else { continue };
             let is_lc = document_rel(query, rel, true, true)?.is_some();
-            if is_lc && lc_found.replace((rel.as_ptr().cast(), r)).is_some() {
+            if is_lc && lc_found.replace((rel, r)).is_some() {
                 return Ok(None);
             }
         }
         let Some((lc_rel, lc_rti)) = lc_found else {
             return Ok(None);
         };
-        let lc_lat = scope_pg::relation_base(planner_node(&lc_rel)).2;
+        let lc_lat = scope_pg::relation_base(Some(lc_rel)).2;
         let mut rem = bms_del(bms_copy(inner_rels)?, lc_rti)?;
 
         let lmap = find_lmap_subquery(PgRef::from_raw(subroot), lc_rti, rem)?;
@@ -221,17 +221,17 @@ pub(super) fn compile_member_arm<'p>(
             rem = bms_del(rem, lmap_rti)?;
         }
 
-        let mut period_rel: *mut PgNode = ptr::null_mut();
+        let mut period_rel = None;
         let mut period_rows = ConstRows::new();
         if bms_count(rem)? >= 3
-            && let Some((rel, rows)) = find_period_rel(PgRef::from_raw(subroot), bms_members(rem))?
+            && let Some((rel, rows)) = find_period_rel(query, bms_members(rem))?
         {
-            period_rel = rel;
+            period_rel = Some(rel);
             period_rows = rows;
-            rem = bms_del(rem, scope_pg::relation_base(planner_node(&period_rel)).0 as i32)?;
+            rem = bms_del(rem, scope_pg::relation_base(period_rel).0 as i32)?;
         }
 
-        let mut fact_found: Option<(*mut PgNode, i32)> = None;
+        let mut fact_found = None;
         for r in bms_vec(rem) {
             if let Some(rel) = arm.root.rel(r as u32)
                 && bms_is_member(r, lc_lat)?
@@ -240,7 +240,7 @@ pub(super) fn compile_member_arm<'p>(
                 if fact_found.is_some() {
                     return Ok(None);
                 }
-                fact_found = Some((rel.as_ptr().cast(), r));
+                fact_found = Some((rel, r));
             }
         }
         let Some((fact, f_rti)) = fact_found else {
@@ -270,20 +270,18 @@ pub(super) fn compile_member_arm<'p>(
         let Some(pair_rel) = arm.root.rel(p_rti as u32) else { return Ok(None) };
         let member_rel = resolve_member_join_rel(arm.root, pair_rel, p_rti, member_relids)?;
         let Some(member_rel) = member_rel.filter(|r| r.cheapest_total_path().is_some()) else { return Ok(None) };
-        let pairs = pair_rel.as_ptr().cast();
-        let period_rel_rti =
-            if period_rel.is_null() { 0 } else { scope_pg::relation_base(planner_node(&period_rel)).0 };
+        let period_rel_rti = period_rel.map_or(0, |rel| u64::from(rel.relid()));
         let p = init_base_scope_plan(
             tc,
-            subroot,
+            arm.root,
             fact,
-            pairs,
-            lc_rel.cast(),
+            pair_rel,
+            lc_rel,
             period_rel,
             lmap.is_some(),
             inner_folded,
             inner_folded_att,
-        )?;
+        );
         for index in p.fact.indexlist().of::<IndexOptInfo>() {
             let Some((mut cand, nscopes)) = open_scope_candidate(&p, index)? else {
                 continue;

@@ -11,7 +11,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
-use sift_pg_base::pg::borrow::{PgListRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgListRef;
 use sift_scope_plan::map_each::{MapMeasCand, finalize_map_each, prepare_map_slots};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SiftRsMapMeasCand {
@@ -26,7 +26,7 @@ pub struct SiftRsMapMeasCand {
 }
 fn find_in_expr_list(list: PgListRef<'_, sift_pg_sys::Node>, target: NodeOpt<'_>) -> Result<Option<c_int>, SiftError> {
     for (i, item) in list.iter().enumerate() {
-        if expr_eq(item.as_ptr().cast(), target.as_ptr())? {
+        if expr_eq(item, crate::pg::tagged(target))? {
             return Ok(Some(i as c_int));
         }
     }
@@ -90,7 +90,7 @@ pub unsafe fn sift_agg_scope_map_each_finalize(plan: &mut ScopePlan<'_>) -> bool
                     let m = i32::from(plan.spec.map_slots[i]);
                     let row = map_eval_slot_row(plan, m)?;
                     plan.spec.map_slot_vals =
-                        u2p(lappend((plan.spec.map_slot_vals) as usize as u64, (row) as usize as u64)?);
+                        u2p(lappend((plan.spec.map_slot_vals) as usize as u64, crate::pg::p2u(row.as_ptr()))?);
                 }
             }
             let mut static_inj = plan.spec.nmap_groups > 0;

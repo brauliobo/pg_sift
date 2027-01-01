@@ -10,9 +10,11 @@ pub use sift_pg_base::abi::externs::sift_host_alloc_huge;
 pub use sift_pg_base::pg::server::sift_host_mcxt_register_cb;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::server::sift_rs_own;
+use sift_pg_base::pg::{borrow::PgRef, planning::Planning};
 #[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::agg::{sift_keymap_same_kind, sift_keymap_type, sift_scope_word_type};
 use sift_pg_col::host::types::CSiftPart;
+use sift_pg_sys::pg::{IndexOptInfo, RelOptInfo};
 #[derive(Debug)]
 pub struct AggHost {
     pub sift_f2_bridge_granule_excluded:
@@ -25,30 +27,21 @@ pub struct AggHost {
     pub sift_agg_spec_cubeable: sift_pg_base::host_type!(rs_unsafe, (&CSiftAggSpec, bool, bool, bool), bool),
     pub sift_scope_key_code: sift_pg_base::host_type!(c_unsafe, (u32, *mut CSiftKeyMap, usize), i64),
     pub scope_route_member: sift_pg_base::host_type!(
-        rs_unsafe,
-        (
-            *const SiftScopeOps,
-            *mut sift_abi::HostPlannerInfo,
-            [*mut sift_abi::HostRelOptInfo; 2],
-            *mut sift_abi::HostIndexOptInfo,
-            i16
-        ),
-        Result<Option<(c_int, u32)>, sift_host::SiftError>
+        rs_unsafe, (&'static SiftScopeOps, Planning<'p>, [Option<PgRef<'p, RelOptInfo>>; 2], Option<PgRef<'p, IndexOptInfo>>, i16),
+        Result<Option<(c_int, u32)>, sift_host::SiftError>, 'p
     ),
-    pub scope_upper_paths: sift_pg_base::host_type!(rs_unsafe, (*const SiftScopeOps, *mut sift_abi::HostPlannerInfo, *mut sift_abi::HostRelOptInfo, *mut sift_abi::HostRelOptInfo, *mut sift_abi::PgGroupPathExtra), Result<(), sift_host::SiftError>),
+    pub scope_upper_paths: sift_pg_base::host_type!(
+        rs_unsafe, (&'static SiftScopeOps, Planning<'p>, Option<PgRef<'p, RelOptInfo>>, Option<PgRef<'p, RelOptInfo>>, Option<PgRef<'p, sift_abi::PgGroupPathExtra>>),
+        Result<(), sift_host::SiftError>, 'p
+    ),
     pub scope_route_key: sift_pg_base::host_type!(
-        rs_unsafe,
-        (
-            *const SiftScopeOps,
-            *mut sift_abi::HostPlannerInfo,
-            [*mut sift_abi::HostRelOptInfo; 2],
-            *mut sift_abi::HostIndexOptInfo,
-            [i16; 2],
-            bool
-        ),
-        Result<Option<(c_int, *mut sift_pg_sys::pg::Expr, u32)>, sift_host::SiftError>
+        rs_unsafe, (&'static SiftScopeOps, Planning<'p>, [Option<PgRef<'p, RelOptInfo>>; 2], Option<PgRef<'p, IndexOptInfo>>, [i16; 2], bool),
+        Result<Option<(c_int, PgRef<'p, sift_pg_sys::Node>, u32)>, sift_host::SiftError>, 'p
     ),
-    pub scope_topk_paths: sift_pg_base::host_type!(rs_unsafe, (*const SiftScopeOps, *mut sift_abi::HostPlannerInfo, *mut sift_abi::HostRelOptInfo, *mut sift_abi::HostRelOptInfo), Result<(), sift_host::SiftError>),
+    pub scope_topk_paths: sift_pg_base::host_type!(
+        rs_unsafe, (&'static SiftScopeOps, Planning<'p>, Option<PgRef<'p, RelOptInfo>>, PgRef<'p, RelOptInfo>),
+        Result<(), sift_host::SiftError>, 'p
+    ),
     pub sift_agg_elem_cells_ok_f2:
         sift_pg_base::host_type!(c_unsafe, (*const CSiftAggSpec, *const SiftAggElemEval, *mut u64, bool, bool), bool),
     pub sift_agg_elem_filter_only:

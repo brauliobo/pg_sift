@@ -13,8 +13,7 @@ use crate::plan::consts::OID_INT8;
 use crate::plan::host::join as join_host;
 use crate::plan::ir::shape_refuse::{SiftAsofShape, SiftAsofSpec, sift_shape_asof};
 use crate::plan::join::pg::{
-    bms_overlap, list_append, list_append_int, list_append_unique_ptr, list_concat, list_copy, list_make_ints, pg_call,
-    pg_cost_gucs, pg_var_info, u64_p,
+    bms_overlap, list_append, list_append_unique_ptr, list_make_ints, pg_call, pg_cost_gucs, pg_var_info, u64_p,
 };
 use crate::plan::join::search::exports::{child_resno, child_targets, target_has};
 use core::ffi::{c_int, c_void};
@@ -168,7 +167,7 @@ fn describe(outerrel: NodeOpt<'_>, sub: u64, id: &mut Idiom) -> Result<bool, Sif
         id.payload =
             crate::pg::u64_ptr::<PgList>(list_append(u64_p(id.payload), if junk { 0 } else { u64_p(t_expr) })?);
         let att = if junk { 0 } else { i32::from(pg_var_info(crate::pg::planner_node(&t_expr))?.1) };
-        id.sub_attno = list_append_int(id.sub_attno, att)?;
+        id.sub_attno = crate::plan::host::pg::append_int(id.sub_attno, i64::from(att))?;
     }
     Ok(true)
 }
@@ -414,7 +413,8 @@ pub fn asof_plan_path<'pg>(
         dtv.2 as i32,
         tlist_r.len() as i32,
     ])?;
-    let mut ints = list_concat(list_copy(head.cast())?, tail_ints)?;
+    use crate::plan::host::pg;
+    let mut ints = pg::concat(pg::copy_list(head.cast())?, crate::pg::node_ptr(tail_ints))?;
     let ir_id = (client::list_int(head.cast(), 4) as i32) as u32;
     for item in tlist_r.iter().flatten() {
         let te_expr = join_host::structs::target_fields(planner_node(&item.as_ptr().cast())).0;
@@ -424,11 +424,11 @@ pub fn asof_plan_path<'pg>(
         } else {
             list_make_ints(&[0, child_resno(ftl, vno, vatt)])?
         };
-        ints = list_concat(ints, pair)?;
+        ints = pg::concat(ints, crate::pg::node_ptr(pair))?;
     }
-    ints = u64_p(list_append_int(crate::pg::node_ptr(ints), la_val)?);
+    ints = pg::append_int(ints, i64::from(la_val))?;
     join_host::complex::tail::register_relation_oid(root, client::list_int(head.cast(), 3))?;
-    let cpriv = join_host::complex::make_list(&[ints])?[0];
+    let cpriv = join_host::complex::make_list(&[u64_p(ints)])?[0];
     join_host::complex::tail::custom_scan_plan(
         1,
         tlist,

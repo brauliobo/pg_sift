@@ -13,7 +13,6 @@ use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::scope::summary;
 use core::ptr;
-use sift_abi::PgNode;
 use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 
 use sift_host::SiftError;
@@ -28,8 +27,9 @@ pub fn make_var<'p>(
     // SAFETY: makeVar returns a new planner node.
     unsafe { planner::live(var) }
 }
-pub fn nulltest_arg_fields(arg: PgRef<'_, sys::Node>) -> Result<*mut PgNode, SiftError> {
-    new_node(9, [(FD_NULLTEST_ARG, arg.as_ptr() as usize as u64), (FD_NULLTEST_NULLTESTTYPE, 1)])
+pub fn not_null(arg: PgRef<'_, sys::Node>) -> Result<PgRef<'_, sys::Node>, SiftError> {
+    let test = new_node(9, [(FD_NULLTEST_ARG, crate::pg::p2u(arg.as_ptr())), (FD_NULLTEST_NULLTESTTYPE, 1)])?;
+    unsafe { planner::live(test) }
 }
 pub fn set_path_costs(path: PgRef<'_, sys::Path>, startup: f64, total: f64, parallel_safe: bool) {
     unsafe {
@@ -47,10 +47,10 @@ pub fn set_path_pathkeys_fields(a: NodeOpt<'_>, value0: u64, value1: u64, value2
     }
     Ok(())
 }
-pub fn set_plan_targetlist_fields(
+pub fn set_plan_targetlist_fields<'p>(
     a: u64,
-    value0: NodeOpt<'_>,
-    value1: NodeOpt<'_>,
+    value0: NodeOpt<'p>,
+    value1: NodeOpt<'p>,
     value2: u64,
     value3: u64,
     value4: u64,
@@ -58,7 +58,7 @@ pub fn set_plan_targetlist_fields(
     value6: u64,
     value7: NodeOpt<'_>,
     value8: u64,
-) -> Result<*mut PgNode, SiftError> {
+) -> Result<PgRef<'p, sys::CustomScan>, SiftError> {
     let cs = new_node(
         22,
         [
@@ -77,7 +77,7 @@ pub fn set_plan_targetlist_fields(
         dest.scan.plan.lefttree = crate::pg::u64_ptr(value6);
         dest.methods = value7.as_ptr().cast();
     }
-    Ok(cs)
+    unsafe { planner::live(cs) }
 }
 pub fn append_oid(root: PgRef<'_, sys::PlannerInfo>, oid: u64) -> Result<(), SiftError> {
     let glob = root.glob().ok_or_else(|| SiftError::invariant("missing planner global"))?;
@@ -85,8 +85,10 @@ pub fn append_oid(root: PgRef<'_, sys::PlannerInfo>, oid: u64) -> Result<(), Sif
     unsafe { (*glob.as_ptr()).relationOids = oids.cast() };
     Ok(())
 }
-pub fn sort_expression(a: u64, b: u64) -> Result<*mut PgNode, SiftError> {
-    pg::sort_expression(u2p(a), u2p(b))
+pub fn sort_expression(clause: u64, query: super::Query<'_>) -> Result<Option<PgRef<'_, sys::Node>>, SiftError> {
+    let targets = query.map_or_else(Default::default, |query| query.target_list());
+    let expr = pg::sort_expression(u2p(clause), targets.as_ptr().cast())?;
+    Ok(unsafe { PgRef::from_raw(expr.cast()) })
 }
 pub fn walk_expr_children(a: u64) -> Result<u64, SiftError> {
     Ok((pg::walk_expr_children(u2p(a))?) as usize as u64)
@@ -96,15 +98,16 @@ pub fn make_integer(a: u64) -> Result<u64, SiftError> {
 }
 pub(crate) use checks::single_rel_query;
 pub(crate) use pg::{boolean_node, copy_path, copy_target, join_rel, target_from_list, unique_path};
-pub fn make_const(
+pub fn make_const<'p>(
     a: u64,
     value0: u64,
     value1: u64,
     value2: u64,
     value4: u64,
     value5: u64,
-) -> Result<*mut PgNode, SiftError> {
-    Ok(pg::make_const(a, i64::from(value5 as i32), value0, value1 as i64, value2, 0, u64::from(value4 != 0))?)
+) -> Result<PgRef<'p, sys::Node>, SiftError> {
+    let node = pg::make_const(a, i64::from(value5 as i32), value0, value1 as i64, value2, 0, u64::from(value4 != 0))?;
+    unsafe { planner::live(node) }
 }
 pub fn null_const(a: u64, value0: u64, value1: u64) -> Result<u64, SiftError> {
     Ok((pg::null_const(a, i64::from(value0 as i32), value1)?) as usize as u64)
@@ -148,11 +151,9 @@ pub fn relabel(a: PgRef<'_, sys::Node>) -> Result<PgRef<'_, sys::Node>, SiftErro
     let expr = pg::relabel(opt_abi(Some(a)), 25, -1, 100, 2)?;
     unsafe { planner::live(expr) }
 }
-pub fn target_entry(a: PgRef<'_, sys::Node>, value0: u64) -> Result<*mut PgNode, SiftError> {
-    pg::target_entry(a.as_ptr().cast(), value0 as i64, ptr::null_mut(), 0, 0)
-}
-pub fn tle_by_resno(a: *mut PgNode, b: u64) -> Result<*mut PgNode, SiftError> {
-    Ok(pg::ast_tle_by_resno(a, b as i64))
+pub fn target_entry(expr: PgRef<'_, sys::Node>, resno: i16) -> Result<PgRef<'_, sys::TargetEntry>, SiftError> {
+    let entry = pg::target_entry(expr.as_ptr().cast(), i64::from(resno), ptr::null_mut(), 0, 0)?;
+    unsafe { planner::live(entry) }
 }
 pub fn eval_const(a: NodeOpt<'_>, b: u64) -> Result<u64, SiftError> {
     Ok(cat_ops::eval_const(a, b)?)
@@ -161,23 +162,25 @@ pub fn scope_methods() -> Option<PgRef<'static, sift_pg_sys::pg::CustomPathMetho
     // SAFETY: PostgreSQL's method table is static.
     unsafe { PgRef::from_raw(&raw const crate::plan::scope::pg_leaf::sift_agg_scope_path_methods) }
 }
-pub fn postgres_path(
-    a: NodeOpt<'_>,
-    value0: NodeOpt<'_>,
-    value1: NodeOpt<'_>,
-    value2: NodeOpt<'_>,
-    value3: NodeOpt<'_>,
-    value4: u64,
-) -> Result<*mut PgNode, SiftError> {
-    Ok(pg::postgres_path(a, value0, value1, value2, value3, f64::from_bits(value4))?)
+pub fn postgres_path<'p>(
+    root: PgRef<'p, sys::PlannerInfo>,
+    input: PgRef<'_, sys::RelOptInfo>,
+    output: NodeOpt<'_>,
+    target: NodeOpt<'_>,
+    having: NodeOpt<'_>,
+    groups: f64,
+) -> Result<Option<PgRef<'p, sys::Path>>, SiftError> {
+    let path = pg::postgres_path(opt_abi(Some(root)), opt_abi(Some(input)), output, target, having, groups)?;
+    Ok(unsafe { PgRef::from_raw(path.cast()) })
 }
-pub fn sort_path(
-    a: *mut PgNode,
-    value0: *mut PgNode,
-    value1: u64,
-    value2: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
-    pg::sort_path(a, value0, u2p(value1), value2, -1.0)
+pub fn sort_path<'p>(
+    root: PgRef<'p, sys::PlannerInfo>,
+    output: NodeOpt<'_>,
+    path: Option<PgRef<'_, sys::Path>>,
+    keys: sift_pg_base::pg::borrow::PgListRef<'_, sys::Node>,
+) -> Result<PgRef<'p, sys::Path>, SiftError> {
+    let path = pg::sort_path(root.as_ptr().cast(), output.as_ptr(), path.as_ptr().cast(), keys.as_ptr().cast(), -1.0)?;
+    unsafe { planner::live(path) }
 }
 use crate::pg::opt_abi;
 

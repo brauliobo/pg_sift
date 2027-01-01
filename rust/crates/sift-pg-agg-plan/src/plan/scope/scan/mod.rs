@@ -14,8 +14,7 @@ use crate::plan::node::datum::vec_datum_res;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    cost_snapshot, expr_type_mod_coll, guc_snapshot, list_first, list_len, list_nth, p2u, pg_alloc_typed, pg_free,
-    scope_pg_call, u2p,
+    cost_snapshot, expr_type_mod_coll, guc_snapshot, list_first, list_len, list_nth, p2u, scope_pg_call, u2p,
 };
 use core::ffi::c_char;
 use core::ptr;
@@ -78,7 +77,7 @@ pub unsafe fn sift_agg_scope_weight_str(w: &CSiftScopeWeights, bytes: &[u8]) -> 
         scope_pg_call(0, || {
             let td = crate::plan::host::pg::text_with_len(bytes.as_ptr().cast_mut().cast(), bytes.len() as i64)?;
             let count = WeightTable::borrow(w).lookup(td as usize as u64)?;
-            pg_free(td)?;
+            crate::plan::host::pg::free(td)?;
             Ok(count)
         })
     }
@@ -115,8 +114,8 @@ impl<'a> MemberWeights<'a> {
                     return Ok(0);
                 }
                 let count = table.lookup(value)?;
-                if !byval && mv.ty() != SVEC_DATUM {
-                    pg_free(crate::pg::node_ptr(value))?;
+                if !byval && mv.ty() != SVEC_DATUM && value != 0 {
+                    crate::plan::host::pg::free(crate::pg::node_ptr(value))?;
                 }
                 Ok(count)
             }

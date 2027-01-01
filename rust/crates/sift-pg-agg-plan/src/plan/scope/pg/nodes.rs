@@ -83,11 +83,6 @@ pub fn implied(a: u64, b: u64) -> Result<u64, SiftError> {
     let pb = p_u64::<c_void>(b);
     pg::ast_implied(pa.cast(), pb.cast(), 0)
 }
-pub fn ands_explicit(a: u64) -> Result<*mut PgNode, SiftError> {
-    let pa = p_u64::<c_void>(a);
-
-    pg::ast_ands_explicit(pa.cast())
-}
 pub fn agg(a: NodeOpt<'_>) -> Result<u64, SiftError> {
     let pa = a.as_ptr();
 
@@ -105,10 +100,6 @@ pub fn operator_strict(a: u64) -> Result<u64, SiftError> {
     let ap = pg::operator_info(a)?;
 
     Ok(ap.strict)
-}
-pub fn refuted(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    let pb = b;
-    pg::ast_refuted(a, pb, 0)
 }
 pub fn operator_commutator(a: u64) -> Result<u64, SiftError> {
     let ap = pg::operator_info(a)?;
@@ -280,9 +271,8 @@ pub fn restrict_info_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let sl = node.map_or(0, |v| v.security_level() as u64);
     Ok((cl, u64::from(pc != 0), rr, sl))
 }
-pub fn string_value(a: u64) -> Result<*mut PgNode, SiftError> {
-    let n = p_u64::<PgNode>(a);
-    Ok(inspect::string_value(n.cast()))
+pub fn string_value(node: PgRef<'_, sift_abi::PgNode>) -> &str {
+    unsafe { crate::guard::cstr_or_empty(inspect::string_value(node.as_ptr()).cast()) }
 }
 pub fn op_expr_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let n = p_u64::<PgNode>(a);
@@ -518,12 +508,6 @@ pub fn planned_dim_may_raise(a: Root<'_>, b: u64) -> Result<u64, SiftError> {
 }
 pub fn has_param(a: Option<PgRef<'_, pg_type::Node>>) -> Result<u64, SiftError> {
     checks::has_param(crate::pg::opt_abi(a))
-}
-pub fn jointree_relids(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::ast_jointree_relids(a, 0, 0)
-}
-pub fn eval_const(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    pg::ast_eval_const(a, ptr::null_mut())
 }
 pub fn check_stack() -> Result<(), SiftError> {
     pg::ast_check_stack()?;

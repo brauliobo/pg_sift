@@ -12,7 +12,7 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
-use sift_abi::handles::{SiftScopeLayout, SiftScopeOps};
+use sift_abi::handles::SiftScopeLayout;
 use sift_f2_part::store::ops::{ScopeMemoKey, ScopePlanMemo, merge_scope_time_windows, twohop_dirty_lookup_pages_cost};
 use sift_f2_wire::store_abi_types::ScopeKeyStats;
 use sift_host::SiftError;
@@ -216,9 +216,6 @@ pub unsafe extern "C" fn sift_rs_scope_key_members(
         });
     }
 }
-fn scope_ops() -> *const SiftScopeOps {
-    (&raw const super::op_dispatch::sift_f2_scope_ops).cast()
-}
 pub unsafe extern "C" fn sift_rs_scope_upper_paths(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
@@ -227,7 +224,15 @@ pub unsafe extern "C" fn sift_rs_scope_upper_paths(
 ) {
     // SAFETY: PostgreSQL gives the relations of the query that it plans.
     run_store(None, (), || unsafe {
-        (crate::host::bindings().agg.scope_upper_paths)(scope_ops(), root, input_rel, output_rel, extra)
+        sift_pg_base::pg::planning::planning(root.cast(), |query| {
+            (crate::host::bindings().agg.scope_upper_paths)(
+                &super::op_dispatch::sift_f2_scope_ops,
+                query,
+                query.given(input_rel.cast()),
+                query.given(output_rel.cast()),
+                query.given(extra),
+            )
+        })
     });
 }
 pub unsafe extern "C" fn sift_rs_scope_topk_paths(
@@ -237,7 +242,14 @@ pub unsafe extern "C" fn sift_rs_scope_topk_paths(
 ) {
     // SAFETY: PostgreSQL gives the relations of the query that it plans.
     run_store(None, (), || unsafe {
-        (crate::host::bindings().agg.scope_topk_paths)(scope_ops(), root, input_rel, output_rel)
+        sift_pg_base::pg::planning::planning(root.cast(), |query| {
+            (crate::host::bindings().agg.scope_topk_paths)(
+                &super::op_dispatch::sift_f2_scope_ops,
+                query,
+                query.given(input_rel.cast()),
+                query.required(output_rel.cast())?,
+            )
+        })
     });
 }
 pub unsafe extern "C" fn sift_rs_scope_route_key(
@@ -254,14 +266,17 @@ pub unsafe extern "C" fn sift_rs_scope_route_key(
     // SAFETY: the planner gives relations of its query, and where the route goes; `summary` may be null.
     run_store(None, false, || unsafe {
         let atts = [fact_att, pairs_att];
-        let route = (crate::host::bindings().agg.scope_route_key)(
-            scope_ops(),
-            root,
-            [fact, pairs],
-            ix,
-            atts,
-            !summary.is_null(),
-        )?;
+        let route = sift_pg_base::pg::planning::planning(root.cast(), |query| {
+            let route = (crate::host::bindings().agg.scope_route_key)(
+                &super::op_dispatch::sift_f2_scope_ops,
+                query,
+                [fact, pairs].map(|r| query.given(r.cast())),
+                query.given(ix.cast()),
+                atts,
+                !summary.is_null(),
+            )?;
+            Ok::<_, SiftError>(route.map(|(ord, keys, oid)| (ord, keys.as_ptr().cast(), oid)))
+        })?;
         if let Some((found, given, index)) = route {
             (*ord, *keys) = (found, given);
             sift_pg_base::guard::write_opt(summary, index);
@@ -280,7 +295,15 @@ pub unsafe extern "C" fn sift_rs_scope_route_member(
 ) -> bool {
     // SAFETY: the planner gives relations of its query, and where the route goes.
     run_store(None, false, || unsafe {
-        let route = (crate::host::bindings().agg.scope_route_member)(scope_ops(), root, [fact, dim], ix, fact_att)?;
+        let route = sift_pg_base::pg::planning::planning(root.cast(), |query| {
+            (crate::host::bindings().agg.scope_route_member)(
+                &super::op_dispatch::sift_f2_scope_ops,
+                query,
+                [fact, dim].map(|r| query.given(r.cast())),
+                query.given(ix.cast()),
+                fact_att,
+            )
+        })?;
         if let Some(found) = route {
             (*ord, *summary) = found;
         }

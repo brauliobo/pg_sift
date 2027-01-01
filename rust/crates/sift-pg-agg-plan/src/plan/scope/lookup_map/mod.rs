@@ -3,14 +3,14 @@ use crate::pg::opt_abi;
 use crate::pg::planner_node;
 use crate::plan::pb::typed;
 use crate::plan::scope::pg_leaf::GroupExtra;
-use sift_abi::{PgBitmapset, PgNode};
+use sift_abi::PgBitmapset;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
 use sift_pg_base::pg::planner;
 #[cfg(feature = "host-pg")]
 pub mod document;
 #[cfg(feature = "host-pg")]
 pub mod map_each;
-use crate::plan::abi::scope::{CScopeLookupKey, CSiftScopeSemi, LookupRelation, SCOPE_LOOKUP_MAX_KEYS_C, ScopePlan};
+use crate::plan::abi::scope::{CScopeLookupKey, LookupRelation, SCOPE_LOOKUP_MAX_KEYS_C, ScopePlan};
 use crate::plan::consts::{
     BOOL_BTREE_FAM_OID_WORD as BOOL_BTREE_FAM_OID, DEFAULT_COLLATION_OID_WORD as DEFAULT_COLLATION_OID, F_FLOAT4_JSONB,
     F_FLOAT8_JSONB, F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_NUMERIC_JSONB,
@@ -31,12 +31,11 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     TryAuxCtx, bms_add, bms_copy, bms_count, bms_del, bms_free, bms_intersect, bms_is_empty, bms_is_member,
-    bms_is_subset, bms_singleton, bms_singleton_member, expr_eq, expr_type_mod_coll, extract_plain_var_op2,
-    guc_snapshot, lappend, list_len, list_make1, list_member_oid, p2u, raw, strip_relabel, tag, u2p,
+    bms_is_subset, bms_singleton_member, expr_eq, expr_type_mod_coll, extract_plain_var_op2, guc_snapshot, lappend,
+    list_len, list_make1, list_member_oid, p2u, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::plan_path::index_col;
 use core::ffi::c_int;
-use core::ptr;
 use document::{has_placeholder, reads_column, reads_rel};
 use sift_host::SiftError;
 use sift_pg_sys::Node;
@@ -255,10 +254,9 @@ pub(crate) fn rel_joininfo_subset(
     Ok(true)
 }
 fn post_oj_lookup_filter_info(
-    root: *mut PgNode,
-    fact: *mut PgNode,
-    lrel: *mut PgNode,
-    map_rel: *mut PgNode,
+    plan: &ScopePlan<'_>,
+    relation: PgRef<'_, RelOptInfo>,
+    map_rel: Option<PgRef<'_, RelOptInfo>>,
     ojrelid: u32,
     ri: u64,
 ) -> Result<Option<(u64, bool)>, SiftError> {
@@ -267,7 +265,7 @@ fn post_oj_lookup_filter_info(
     if cl == 0 || rinfo.1 != 0 || nodes::node_quiet(cl)? == 0 || expr_type_mod_coll(cl)?.0 != OID_BOOL {
         return Ok(None);
     }
-    let all_base = scope_pg::planner_query(planner_node(&root)).1;
+    let all_base = plan.root.all_baserels();
     let req = bms_intersect(rinfo.2, all_base)?;
     let is_post_oj =
         if ojrelid != 0 { bms_is_member(ojrelid as i32, rinfo.2)? } else { bms_count(rinfo.2)? > bms_count(req)? };
@@ -275,9 +273,8 @@ fn post_oj_lookup_filter_info(
         bms_free(req)?;
         return Ok(None);
     }
-    let (l_id, f_id) =
-        (scope_pg::relation_base(planner_node(&lrel)).0 as u32, scope_pg::relation_base(planner_node(&fact)).0 as u32);
-    let m_id = if map_rel.is_null() { 0 } else { scope_pg::relation_base(planner_node(&map_rel)).0 as u32 };
+    let (l_id, f_id) = (relation.relid(), plan.fact.relid());
+    let m_id = map_rel.map_or(0, |rel| rel.relid());
     let mut rem = bms_del(req, l_id as i32)?;
     if m_id != 0 {
         rem = bms_del(bms_del(rem, m_id as i32)?, f_id as i32)?;
@@ -287,7 +284,7 @@ fn post_oj_lookup_filter_info(
     if !req_ok {
         return Ok(None);
     }
-    let mut vnos = nodes::base_expression_relids(crate::pg::planner_node(&root), cl)?;
+    let mut vnos = nodes::base_expression_relids(Some(plan.root), cl)?;
     let mut has_map = false;
     if m_id != 0 && bms_is_member(m_id as i32, vnos)? {
         // SAFETY: the clause is a live part of the query.
@@ -373,15 +370,7 @@ fn add_lookup_rel<'p>(
             if extract_left_key(p, lrel, map_rel, ojrelid, item, &mut lr)? {
                 continue;
             }
-            let Some((_, has_map)) = post_oj_lookup_filter_info(
-                root.cast(),
-                p.fact.as_ptr().cast(),
-                lrel.as_ptr(),
-                map_rel.as_ptr(),
-                ojrelid,
-                item,
-            )?
-            else {
+            let Some((_, has_map)) = post_oj_lookup_filter_info(p, relation, typed(map_rel), ojrelid, item)? else {
                 return Ok(false);
             };
             has_map_filter |= has_map;
@@ -487,7 +476,7 @@ pub(crate) fn period_rel_ok_lookup(
     {
         return Ok(false);
     }
-    let two = bms_add(bms_singleton(pid as i32)? as usize as u64, fact_relid as i32)?;
+    let two = bms_add(bms_add(0, pid as i32)?, fact_relid as i32)?;
     let ok = rel_joininfo_subset(root, period_rel, two)?;
     bms_free(two)?;
     Ok(ok)
@@ -506,42 +495,22 @@ pub fn lookup_setup<'p>(tc: &TryAuxCtx<'p>) -> Result<Option<(map_each::MappedRe
 }
 pub fn lookup_try_pair_rels(
     p: &mut ScopePlan<'_>,
-    semi: *const CSiftScopeSemi,
+    rels: PgSet<'_>,
     rtis: &[i32],
     sj: &LookupSjCtx,
 ) -> Result<bool, SiftError> {
     let pl = &mut *p;
-    let (root, map_rel, period_rel) = (
-        pl.root.as_ptr().cast::<sift_abi::HostPlannerInfo>(),
-        raw::<_, PgNode>(pl.map_rel),
-        raw::<_, PgNode>(pl.period_rel),
-    );
     let f_id = scope_pg::relation_base(Some(pl.fact)).0 as u32;
     let p_id = scope_pg::relation_base(pl.pairs).0 as u32;
     let mut lookup_relids = 0u64;
-    let mut ok = period_rel.is_null()
-        || period_rel_ok_lookup(
-            crate::pg::planner_node(&root.cast()),
-            crate::pg::planner_node(&period_rel),
-            f_id,
-            &sj.pool,
-            &sj.sjs,
-        )?;
+    let mut ok =
+        pl.period_rel.is_none() || period_rel_ok_lookup(Some(pl.root), pl.period_rel, f_id, &sj.pool, &sj.sjs)?;
     let mut unmatched = Vec::new();
     if ok {
         for &rti in rtis.iter().filter(|&&rti| rti as u32 != f_id && rti as u32 != p_id) {
-            let lrel = opt_abi(pl.root.rel(rti as u32));
-            if !unsafe {
-                add_lookup_rel(
-                    pl,
-                    pl.root.rel(rti as u32),
-                    PgRef::from_raw(map_rel),
-                    &mut lookup_relids,
-                    &sj.pool,
-                    &sj.sjs,
-                )
-            }? {
-                unmatched.push(lrel.as_ptr());
+            let lrel = pl.root.rel(rti as u32);
+            if !add_lookup_rel(pl, lrel, opt_abi(pl.map_rel), &mut lookup_relids, &sj.pool, &sj.sjs)? {
+                unmatched.push(opt_abi(lrel));
             }
         }
         ok = if unmatched.is_empty() {
@@ -551,15 +520,10 @@ pub fn lookup_try_pair_rels(
         };
     }
     let mut allowed = bms_add(bms_add(bms_copy(lookup_relids)?, f_id as i32)?, p_id as i32)?;
-    if !map_rel.is_null() {
-        allowed = bms_add(allowed, scope_pg::relation_base(planner_node(&map_rel)).0 as i32)?;
+    for rel in [pl.map_rel, pl.period_rel].into_iter().flatten() {
+        allowed = bms_add(allowed, rel.relid() as i32)?;
     }
-    if !period_rel.is_null() {
-        allowed = bms_add(allowed, scope_pg::relation_base(planner_node(&period_rel)).0 as i32)?;
-    }
-    // SAFETY: both sets live until the end of this call.
-    let (rels, lookups) =
-        unsafe { (PgSet::from_raw((*semi).rels.cast()), PgSet::from_raw(u2p::<PgBitmapset>(lookup_relids).cast())) };
+    let lookups = unsafe { PgSet::from_raw(u2p::<PgBitmapset>(lookup_relids).cast()) };
     let isolated = |members| lookup_map_isolated(pl.root, members, f_id, rels, lookups, sj);
     let res = ok
         && !pl.lookup_rels.is_empty()
@@ -575,8 +539,7 @@ fn replace_map_key<'a>(
     key: &core::ffi::CStr,
 ) -> Result<PgRef<'a, sift_pg_sys::Node>, SiftError> {
     let datum = cat::tail::text_datum(key)?;
-    let node = cat::make_const(u64::from(OID_TEXT), DEFAULT_COLLATION_OID, u64::MAX, datum, 0, u64::MAX)?;
-    let value = unsafe { sift_pg_base::pg::planner::live(node)? };
+    let value = cat::make_const(u64::from(OID_TEXT), DEFAULT_COLLATION_OID, u64::MAX, datum, 0, u64::MAX)?;
     let rewrite = cat::Rewrite::Column { relation, attribute: 1, value };
     rewrite.apply(expr)
 }
@@ -634,7 +597,7 @@ fn find_lookup_for_expr(p: &ScopePlan<'_>, n: u64) -> Result<(i32, bool), SiftEr
 }
 pub fn lookup_find_and_reg_group(p: &mut ScopePlan<'_>, g: NodeOpt<'_>, slot_out: &mut i32) -> Result<bool, SiftError> {
     let (k, has_map_key) = find_lookup_for_expr(&*p, (g.as_ptr()) as usize as u64)?;
-    if k < 0 || !expr_quiet_or_lookup_subplan(p.root.as_ptr().cast(), g.as_ptr())? || !expr_hashable_det(g)? {
+    if k < 0 || !expr_quiet_or_lookup_subplan(Some(p.root), crate::pg::tagged(g))? || !expr_hashable_det(g)? {
         return Ok(false);
     }
     let slot = unsafe { sift_rs_scope_lookup_register_out(p, k, g, true, has_map_key) };
@@ -653,13 +616,13 @@ fn add_lookup_out_walk(pl: &mut ScopePlan<'_>, n: u64, ok: &mut bool) -> Result<
     }
     let np = crate::pg::node_ptr(n);
     for lg in pl.spec.lookup_groups() {
-        if expr_eq(lg.expr.cast(), np)? {
+        if expr_eq(crate::pg::planner_node(&lg.expr.cast()), crate::pg::planner_node(&np))? {
             return Ok(());
         }
     }
     let (k, has_map_key) = find_lookup_for_expr(pl, n)?;
     if k >= 0 {
-        if !expr_quiet_or_lookup_subplan(pl.root.as_ptr().cast(), np)?
+        if !expr_quiet_or_lookup_subplan(Some(pl.root), crate::pg::planner_node(&np))?
             || unsafe { sift_rs_scope_lookup_register_out(pl, k, PgRef::from_raw(np), false, has_map_key) } < 0
         {
             *ok = false;
@@ -687,8 +650,7 @@ pub(crate) fn walk_output_expressions(
     }
 }
 fn add_post_oj_lookup_filters(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError> {
-    let root = pl.root.as_ptr().cast();
-    let map_rel = if pl.spec.map_each { raw(pl.map_rel) } else { ptr::null_mut() };
+    let map_rel = if pl.spec.map_each { pl.map_rel } else { None };
     for k in 0..pl.lookup_rels.len() {
         let lr = pl.lookup_rels[k];
         if !lr.left {
@@ -696,9 +658,7 @@ fn add_post_oj_lookup_filters(pl: &mut ScopePlan<'_>) -> Result<bool, SiftError>
         }
         let l3 = scope_pg::relation_shape(Some(lr.rel));
         for item in crate::plan::scope::pg_leaf::list_ptrs(l3.2) {
-            let Some((cl, has_map_key)) =
-                post_oj_lookup_filter_info(root, pl.fact.as_ptr().cast(), lr.rel.as_ptr().cast(), map_rel, 0, item)?
-            else {
+            let Some((cl, has_map_key)) = post_oj_lookup_filter_info(pl, lr.rel, map_rel, 0, item)? else {
                 continue;
             };
             if has_map_key && lookup_map_key_idx(&lr) < 0 {
