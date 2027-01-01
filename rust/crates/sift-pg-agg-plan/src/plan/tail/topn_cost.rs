@@ -255,7 +255,7 @@ pub fn rows_path(
         } else {
             pg_try_call(|| sift_agg_par_rows_serial_why(root.cast(), ap.rel.cast(), !dims.is_empty()))?.cast()
         };
-        crate::ile::util::force_price_impl(path)?;
+        crate::ile::util::force_price_impl(sift_pg_base::pg::planner::live(path)?)?;
         let pk = host_spec::spec_pack_impl(&raw const ap.spec)?;
         set::custom_private(path, list_make3(pk, ap.scan_targets().as_ptr().cast(), ptr::null_mut())?);
         let inputs = ap.inputs();

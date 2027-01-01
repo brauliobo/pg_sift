@@ -1,9 +1,6 @@
 use super::{jsonpath, native};
 use crate::abi::consts::UPPERREL_GROUP_AGG;
-use crate::hooks::{
-    pg_fields, sift_agg_forced, sift_rs_gj_bits_open, sift_rs_hash_combine64, sift_rs_live_outer_flags,
-    sift_rs_store_attno,
-};
+use crate::hooks::{pg_fields, sift_agg_forced, sift_rs_hash_combine64, sift_rs_live_outer_flags, sift_rs_store_attno};
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_BITMAPSET, TAG_BITSTRING, TAG_BOOLEAN, TAG_BOOLEXPR, TAG_COERCE_VIA_IO, TAG_CONST, TAG_FLOAT, TAG_FUNCEXPR,
@@ -22,57 +19,15 @@ use sift_abi::{HostRelOptInfo, PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_misc::sift_agg_force;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
-use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, planner};
+use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::{borrow::PgRef, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::Path;
 const CSTRINGOID: u32 = 2275;
-type GjBits = Box<sift_pg_agg_exec::group::gj_bits::RsGjBits>;
-pub unsafe fn sift_gj_bits_open(cx: NodeOpt<'_>) -> *mut PgNode {
-    // SAFETY: caller provides a live PostgreSQL memory context `cx`.
-    unsafe {
-        ile_pg_entry!(ptr::null_mut(), {
-            let cx_ref = McxtRef::from_raw(cx.as_ptr().cast());
-            cx_ref.switch(|| -> Result<*mut PgNode, SiftError> {
-                Ok(cx_ref.own(sift_rs_gj_bits_open()?)?.as_opaque().cast())
-            })
-        })
-    }
-}
-pub unsafe fn sift_gj_bits_get(b: NodeOpt<'_>, ord: u64) -> bool {
-    // SAFETY: `b` was returned by `sift_gj_bits_open` and lives for this call.
-    unsafe {
-        ile_pg_entry!(false, {
-            let mut owned = PgOwned::<GjBits>::from_opaque(b.as_ptr().cast())?;
-            let gb = owned.get().ok_or_else(|| SiftError::invariant("gj_bits already closed"))?;
-            gb.get(ord)
-        })
-    }
-}
-pub unsafe fn sift_gj_bits_set(b: NodeOpt<'_>, ord: u64) {
-    // SAFETY: `b` was returned by `sift_gj_bits_open` and lives for this call.
-    unsafe {
-        ile_pg_entry!((), {
-            let mut owned = PgOwned::<GjBits>::from_opaque(b.as_ptr().cast())?;
-            let gb = owned.get().ok_or_else(|| SiftError::invariant("gj_bits already closed"))?;
-            gb.set(ord)
-        })
-    }
-}
-pub unsafe fn sift_gj_bits_close(b: *mut PgNode) {
-    // SAFETY: `b` was returned by `sift_gj_bits_open` and ownership ends here.
-    unsafe {
-        ile_pg_entry!((), {
-            let owned = PgOwned::<GjBits>::from_opaque(b.cast())?;
-            drop(owned.take());
-            Ok(())
-        })
-    }
-}
 /* ---- Settings, pricing (PG 17 disable_cost preserved), & live hooks ---- */
-pub(crate) fn force_price_impl(p: *mut PgNode) -> Result<(), SiftError> {
-    let w = native::path_cost_raw(p as *mut _)?;
+pub(crate) fn force_price_impl(p: PgRef<'_, Path>) -> Result<(), SiftError> {
+    let w = native::path_cost_raw(p.as_ptr().cast())?;
     let sc = f64::from_bits(w[0]);
     let tc = f64::from_bits(w[1]);
     let rs = f64::from_bits(w[2]);
@@ -83,12 +38,11 @@ pub(crate) fn force_price_impl(p: *mut PgNode) -> Result<(), SiftError> {
     } else {
         (sift_agg_forced(sc), sift_agg_forced(tc))
     };
-    // SAFETY: the planner keeps the path.
-    planner::set_costs(unsafe { planner::live(p)? }, ns, nt);
+    planner::set_costs(p, ns, nt);
     Ok(())
 }
 pub unsafe extern "C" fn sift_agg_force_price(p: *mut Path) {
-    ile_pg_entry!((), { force_price_impl(p.cast()) })
+    ile_pg_entry!((), { force_price_impl(unsafe { planner::live(p)? }) })
 }
 pub unsafe fn sift_agg_live_upper_paths(
     root: *mut sift_abi::HostPlannerInfo,
@@ -119,10 +73,10 @@ pub unsafe fn sift_agg_live_outer_paths(
         if (fl & 1) != 0 {
             if let (Some(rr), Some(ir), Some(or), er) = unsafe {
                 (
-                    PgRef::from_raw(root.cast()),
-                    PgRef::from_raw(input_rel.cast()),
-                    PgRef::from_raw(output_rel.cast()),
-                    PgRef::from_raw(extra.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(input_rel.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(output_rel.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(extra.cast()),
                 )
             } {
                 let _ = crate::plan::rewrites::plan_paths::subquery_scope_upper_paths(rr, ir, or, er);

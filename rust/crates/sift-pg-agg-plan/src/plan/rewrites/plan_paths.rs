@@ -424,7 +424,7 @@ pub fn add_join_path_impl(
                 input_rows,
             )?;
         }
-        crate::ile::util::force_price_impl(cp)?;
+        crate::ile::util::force_price_impl(sift_pg_base::pg::planner::live(cp)?)?;
         let _ = crate::plan::host::pg::add_path(out_rel.cast(), cp)?;
         Ok(())
     }

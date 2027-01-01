@@ -23,9 +23,9 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::acc_par_wordsink::SAGG_SRC_ATTR;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
-use sift_pg_base::pg::McxtRef;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned};
 use sift_pg_base::zero::FromZeros;
 pub const F_ARRAY_LENGTH: u32 = 2176;
 pub const F_CARDINALITY: u32 = 3179;
@@ -45,27 +45,25 @@ pub use crate::plan::abi::join::CSiftAggElemRte;
 pub use sift_pg_agg_exec::abi::spec::CSiftAggXElem;
 pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;
 /* ---- Direct Rust spill / gj_bits / numeric-wire leaf helpers (replaces host_spill externs) ---- */
+type GjBits = Box<sift_pg_agg_exec::group::gj_bits::RsGjBits>;
 pub unsafe fn gj_bits_open(cx: McxtRef<'_>) -> Result<*mut PgNode, SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| crate::ile::util::sift_gj_bits_open(PgRef::from_raw(cx.as_ptr().cast())))
-    }
+    cx.switch(|| Ok(cx.own(crate::hooks::sift_rs_gj_bits_open()?)?.as_opaque().cast()))
 }
 pub unsafe fn gj_bits_get(b: NodeOpt<'_>, ord: u64) -> Result<bool, SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| crate::ile::util::sift_gj_bits_get(b, ord)) }
+    // SAFETY: the frame keeps the owner live and serializes access to it.
+    let mut owned = unsafe { PgOwned::<GjBits>::from_opaque(b.as_ptr().cast()) }?;
+    owned.get().ok_or_else(|| SiftError::invariant("gj_bits already closed"))?.get(ord)
 }
 pub unsafe fn gj_bits_set(b: NodeOpt<'_>, ord: u64) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            crate::ile::util::sift_gj_bits_set(b, ord);
-        })
-    }
+    // SAFETY: the frame keeps the owner live and serializes access to it.
+    let mut owned = unsafe { PgOwned::<GjBits>::from_opaque(b.as_ptr().cast()) }?;
+    owned.get().ok_or_else(|| SiftError::invariant("gj_bits already closed"))?.set(ord)
 }
 pub unsafe fn gj_bits_close(b: *mut PgNode) {
-    let _ = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            crate::ile::util::sift_gj_bits_close(b);
-        })
-    };
+    // SAFETY: the frame releases the owner once, after the final probe.
+    if let Ok(owned) = unsafe { PgOwned::<GjBits>::from_opaque(b.cast()) } {
+        drop(owned.take());
+    }
 }
 /* ---- Hybrid B-Agg drivers ---- */
 pub fn hybrid_b_loop(
