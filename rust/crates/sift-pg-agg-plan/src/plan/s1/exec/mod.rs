@@ -229,7 +229,7 @@ pub fn set_direct_argument(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -
 /// # Safety
 /// The pointers are live aggregate states.
 pub unsafe fn approx_vec_ok(a0: *mut PgNode) -> Result<(), SiftError> {
-    let ok = u64::from(unsafe { pg_try_call(|| sift_approx_vec_ok(a0.cast())) }?);
+    let ok = u64::from(unsafe { sift_approx_vec_ok(a0.cast::<sift_abi::handles::AggGenAgg>().as_ref()) }?);
     fd_set(a0, FD_AGGGENAGG_HLL_VEC, ok);
     Ok(())
 }

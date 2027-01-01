@@ -212,7 +212,7 @@ pub(crate) unsafe fn dt_tiered_drain_slot(
         if !ts.is_null() {
             group_dist_note_peak(core::ptr::from_mut(g).cast());
             let _ = super::direct::try_pg(|| {
-                crate::pipe::pg_exec::sift_tiered_free(ts.cast());
+                crate::group::dist_tiered::sift_tiered_free(ts);
             });
             *set.get(g).dstate.tiered.add(slot as usize) = ptr::null_mut();
         }

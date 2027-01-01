@@ -157,7 +157,7 @@ pub unsafe fn sift_preagg_report_misses(ms: *const CSiftPreaggMisses) -> Result<
         let n = m.n.clamp(0, 8) as usize;
         let mut total = 0i64;
         for e in &m.at[..n] {
-            sift_stats_rollup_miss(m.relid, e.slug, e.fixable, 1, e.units);
+            sift_stats_rollup_miss(m.relid, (!e.slug.is_null()).then(|| CStr::from_ptr(e.slug)), e.fixable, 1, e.units);
             total += e.units;
         }
         if total > 0 {
@@ -361,7 +361,13 @@ pub unsafe extern "C" fn sift_agg_preagg_finish(
             let sr = &*spec;
             let cubeable = sift_agg_spec_cubeable(spec.cast(), sr.derived_preagg != 0, true, true);
             let slug = preagg_finish_slug(sr.tid_range, sr.nfilters, cubeable);
-            sift_stats_rollup_miss(pg_rel_oid(index), slug.as_ptr().cast::<c_char>(), false, 1, scanned as i64);
+            sift_stats_rollup_miss(
+                pg_rel_oid(index),
+                Some(CStr::from_ptr(slug.as_ptr().cast())),
+                false,
+                1,
+                scanned as i64,
+            );
             pp_stat_add(SIFT_STAT_UNITS_NO_ROLLUP as c_int, scanned)
         });
     }

@@ -13,6 +13,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::acc::Acc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 pub const DIST_TIER_IDLE: u32 = 0;
 pub const DIST_TIER_ACTIVE: u32 = 1;
 pub use crate::consts::{DIST_PHASE_FAST, DIST_TIER_MOVED};
@@ -30,7 +31,7 @@ pub unsafe fn sift_tiered_bytes(ts: *const c_void) -> u64 {
 }
 #[inline]
 pub unsafe fn sift_tiered_free(ts: *mut c_void) {
-    unsafe { crate::pipe::pg_exec::sift_tiered_free(ts.cast()) }
+    unsafe { crate::common::free_owned_handle(ts.cast::<crate::pipe::pg_exec::CSiftTieredSet>()) }
 }
 #[inline]
 pub unsafe fn sift_du64g_bytes(d: *const c_void) -> u64 {
@@ -285,17 +286,15 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
             if sift_r3_dt_tiered_try_inline(&mut *acc, val) {
                 continue;
             }
-            let added = crate::leaf::direct::try_pg(|| {
-                crate::pipe::pg_exec::sift_tiered_add_slow(
-                    &*cx,
-                    avail,
-                    tiered_arr.add(slot as usize).cast(),
-                    gflat_arr.add(slot as usize).cast(),
-                    acc,
-                    (*s).ext_idx,
-                    val,
-                )
-            })?;
+            let added = crate::pipe::pg_exec::sift_tiered_add_slow(
+                McxtRef::from_raw(cx),
+                avail,
+                &mut *tiered_arr.add(slot as usize).cast(),
+                &mut *gflat_arr.add(slot as usize).cast(),
+                &mut *acc,
+                (*s).ext_idx,
+                val,
+            )?;
             if !added {
                 sift_r3_dt_tiered_drain_slot(&mut *g, set_index, slot)?;
                 *(*set).dstate.tier.add(slot as usize) = DIST_TIER_MOVED;

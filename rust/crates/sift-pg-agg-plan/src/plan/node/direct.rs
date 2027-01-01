@@ -106,7 +106,7 @@ pub(crate) fn pgexpr_reset_cache(expr: NodeOpt<'_>) -> Result<(), SiftError> {
 
 #[inline]
 pub(crate) fn key_expr_reset(expr: NodeOpt<'_>) -> Result<(), SiftError> {
-    unsafe { c_try(|| sift_agg_key_expr_reset(expr.as_ptr().cast())) }
+    unsafe { sift_agg_key_expr_reset(expr.as_ptr().cast::<sift_pg_agg_exec::pipe::direct::CSiftAggKeyExpr>().as_ref()) }
 }
 
 #[inline]

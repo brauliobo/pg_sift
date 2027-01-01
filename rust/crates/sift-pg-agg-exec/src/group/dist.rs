@@ -196,9 +196,11 @@ pub unsafe fn flat_add(
         if !*moved_arr.add(slot as usize) {
             let fslot = flat_arr.add(slot as usize);
             if (*fslot).is_null() {
-                *fslot = crate::leaf::direct::try_pg(|| {
-                    crate::pipe::pg_exec::sift_du64_create(&*cx, g_r.dist_budget / (g_r.nsets() as u64 * nd as u64))
-                })?
+                *fslot = crate::pipe::pg_exec::sift_du64_create(
+                    sift_pg_base::pg::McxtRef::from_raw(cx),
+                    g_r.dist_budget / (g_r.nsets() as u64 * nd as u64),
+                )?
+                .as_ptr()
                 .cast();
             }
             done = crate::leaf::direct::try_pg(|| {

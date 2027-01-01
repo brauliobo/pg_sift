@@ -246,7 +246,9 @@ pub unsafe fn sift_agg_pipe_level_of(
         if !cur.is_null() {
             return cur;
         }
-        crate::common::pg_run(ptr::null_mut(), || crate::pipe::payload::level_of(&mut *p, l))
+        crate::common::pg_run(ptr::null_mut(), || {
+            crate::pipe::payload::sift_rs_agg_pipe_level_of(&mut *p, l).map(ptr::from_mut)
+        })
     }
 }
 /// Adds the cells of a relation to the groups of a pipe.

@@ -399,7 +399,14 @@ pub fn open_scan_run_inner(
             *ft = col.r#type;
         }
         let cur_cx = sift_pg_base::pg::McxtRef::from_raw(crate::abi::vec::sift_host_current_mcxt());
-        let pipe = pipe_new_inner(cur_cx, spec, group, None, &ftypes[..ncols])?;
+        let pipe = pipe_new_inner(
+            cur_cx,
+            spec,
+            group.and_then(|g| PgRef::from_raw(g.as_ptr().cast())),
+            None,
+            &ftypes[..ncols],
+        )?
+        .into_raw();
         let key_slots = sift_pg_base::guard::opt_slice_mut((*pipe).key_slot, spec.keys.len());
         let arg_slots = sift_pg_base::guard::opt_slice_mut((*pipe).arg_slot, spec.vectors());
         if !sift_rs_open_scan_bind_slots(&mut inp.col, &mut inp.ncols, spec, Some(key_slots), Some(arg_slots)) {

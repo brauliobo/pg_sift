@@ -189,7 +189,7 @@ unsafe extern "C" fn plain_sink(arg: *mut c_void, _si: u32, slot: u32, bytes: *c
             let fp = o.flat.add(slot as usize);
             if (*fp).is_null() {
                 let bgt = o.flush_bytes / (g.ndist() as u64);
-                *fp = c_try(|| sift_du64_create(McxtRef::from_raw(g.cx.cast()), bgt))?.cast();
+                *fp = sift_du64_create(McxtRef::from_raw(g.cx.cast()), bgt)?.as_ptr().cast();
             }
             if c_try(|| sift_du64_add(&mut *(*fp).cast(), core::slice::from_ref(&v)))? == 0 {
                 let s = PlainSink { put: o.put, arg: o.put_arg, slot };
@@ -342,7 +342,7 @@ unsafe fn flush_slot_impl(d: *mut CSiftAggParDist, sl: usize, b: &mut DistSlotBa
                 }
                 let fp = (*set_ptr).dstate.flat.add(sl);
                 if (*fp).is_null() {
-                    *fp = c_try(|| sift_du64_create(McxtRef::from_raw(cx.cast()), bgt))?.cast();
+                    *fp = sift_du64_create(McxtRef::from_raw(cx.cast()), bgt)?.as_ptr().cast();
                 }
                 done = c_try(|| sift_du64_add(&mut *(*fp).cast(), &b.val))?;
             } else {
@@ -352,7 +352,7 @@ unsafe fn flush_slot_impl(d: *mut CSiftAggParDist, sl: usize, b: &mut DistSlotBa
                 }
                 let gfp = (*set_ptr).dstate.gflat.add(sl);
                 if (*gfp).is_null() {
-                    *gfp = c_try(|| sift_du64g_create(McxtRef::from_raw(cx.cast()), bgt))?.cast();
+                    *gfp = sift_du64g_create(McxtRef::from_raw(cx.cast()), bgt)?.as_ptr().cast();
                 }
                 for i in 0..(n as usize) {
                     let off = b.off[i] as usize;

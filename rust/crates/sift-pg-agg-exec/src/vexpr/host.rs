@@ -19,7 +19,6 @@ use sift_abi::pg::BPCHAROID;
 #[cfg(target_arch = "x86_64")]
 use sift_abi::{SIFT_CPU_AVX2, SIFT_SIMD_AVX2};
 use sift_host::SiftError;
-use sift_pg_base::guard::cstr_or_empty;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::sys::runtime::cpu_api::{CSiftCpu, sift_cpu_register};
@@ -82,7 +81,7 @@ pub fn sift_ht_init_str(ht: &mut CSiftSaltedHT, min_slots: u32, collid: u32, ext
     pg_run_void(|| unsafe {
         let det = collid != 0 && pg_coll_det(collid)?;
         if !det {
-            let name = cstr_or_empty(crate::pipe::callbacks::coll_name(collid)?);
+            let name = crate::pipe::callbacks::coll_name(collid)?.unwrap_or_default();
             return Err(SiftError::unsupported(
                 format!("strings of collation \"{name}\" are not grouped by their bytes"),
                 "Group them in PostgreSQL, or with a deterministic collation.",

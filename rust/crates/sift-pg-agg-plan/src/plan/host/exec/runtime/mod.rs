@@ -303,7 +303,7 @@ pub(crate) fn pipe_exec(a: &mut requests::PipeExec) -> Result<(), SiftError> {
                 a.arg0 =
                     pg_try_call(|| sift_agg_pipe_new(p0.cast(), p1.cast(), p2.cast(), p3.cast(), n, p4.cast()).cast())?;
             }
-            1 => pg_try_call(|| sift_agg_pipe_semi(p0.cast(), a.i32s[1] as i32))?,
+            1 => sift_agg_pipe_semi(&mut *p0.cast(), a.i32s[1] as i32)?,
             2 => pg_try_call(|| sift_agg_star_attach(p0.cast(), p1.cast()))?,
             3 => pg_try_call(|| sift_agg_pipe_run(p0.cast(), p1.cast(), p2.cast()))?,
             4 => pg_try_call(|| sift_agg_pipe_cells(p0.cast(), p1.cast(), p2.cast(), p3.cast()))?,

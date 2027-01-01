@@ -22,6 +22,7 @@ use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 pub(crate) unsafe fn group_dist_gflat_flush(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -80,9 +81,11 @@ unsafe fn gflat_of(g: *mut CSiftAggGroup, set: *mut CAggSet, slot: u32) -> Resul
         ensure_dist_slot_pair(cx, &mut set_r.dstate.gflat, &mut set_r.dstate.tier, nd)?;
         let gslot = set_r.dstate.gflat.add(slot as usize);
         if (*gslot).is_null() {
-            *gslot = crate::leaf::direct::try_pg(|| {
-                crate::pipe::pg_exec::sift_du64g_create(&*cx, (*g).dist_budget / ((*g).nsets() as u64 * nd as u64))
-            })?
+            *gslot = crate::pipe::pg_exec::sift_du64g_create(
+                McxtRef::from_raw(cx),
+                (*g).dist_budget / ((*g).nsets() as u64 * nd as u64),
+            )?
+            .as_ptr()
             .cast();
         }
         Ok(*gslot)
