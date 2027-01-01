@@ -30,8 +30,8 @@ use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXDim};
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_sys::pg as pg_sys;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg as pg_sys;
 pub use sift_scope_plan::scope_scan_shell_wire_types::{
     CStarCell, F_DATE_EQ, F_TIMESTAMP_EQ, F_TIMESTAMPTZ_EQ, F_UUID_EQ, SIFT_STAT_WORKERS, SJPAR_ABORTED,
     SJPAR_LOCAL_FALLBACK, SJPAR_SHARED_READY,
@@ -407,22 +407,6 @@ pub fn put_cell_impl(
         }
         Ok(())
     }
-}
-pub unsafe extern "C" fn sift_star_put_cell(
-    c: *const CStarCell,
-    v: usize,
-    isnull: bool,
-    is_key: bool,
-    date_to_ts: bool,
-    i_out: *mut i64,
-    p_out: *mut *const c_char,
-    len_out: *mut u32,
-    null_out: *mut bool,
-) {
-    crate::plan::bridge::support::pg_call(|| {
-        let cell = unsafe { &*c };
-        put_cell_impl(cell, v, isnull, is_key, date_to_ts, i_out, p_out, len_out, null_out)
-    });
 }
 /// The layout of the rows that dimension `d` keeps in memory.
 pub fn star_shape(x: &CSiftAggExt, d: usize, budget: u64) -> Result<CSiftStarShape, SiftError> {

@@ -237,7 +237,7 @@ pub fn add_join_path_impl(
             if !scan.is_null() { single_prune_share_ppm(f64::from_bits(nodes::range_prune(scan)[0])) } else { 0 };
         let mut preagg_scale = 1.0f64;
         let arms_noted = refuse::arms_noted();
-        if !crate::plan::scope::plan_path::emit::out_has_summary_path_impl(out_rel.cast(), cp_tot)? || arms_noted {
+        if !crate::plan::scope::plan_path::emit::out_has_summary_path_impl(PgRef::from_raw(out_rel.cast()), cp_tot)? || arms_noted {
             agg_rows = pg_try_call(|| {
                 sift_agg_price_preagg(
                     root.cast(),
@@ -608,9 +608,7 @@ pub fn upper_paths_impl(
             for callback in scope_callbacks(FD_SIFTSCOPEOPS_UPPER_PATHS) {
                 invoke::void_ptr_ptr_ptr_ptr(callback.cast(), root, input_rel, output_rel, extra)?;
             }
-            let (summary_scopes, prev_skip) =
-                crate::plan::scope::plan_path::emit::detach_summary_paths_impl(output_rel)?;
-            let res = (|| -> Result<(), SiftError> {
+            crate::plan::scope::plan_path::emit::with_summary_paths_detached(root_r, output_rel_r, || {
                 crate::plan::join::plan::lookup::lookup_paths_impl(
                     root_r,
                     input_rel_r,
@@ -620,19 +618,8 @@ pub fn upper_paths_impl(
                 )?;
                 // SAFETY: caller provides live PG planner handles for `root`, `input_rel`, `output_rel`, and `extra`.
                 unsafe { unnest_upper_paths_impl(root.cast(), input_rel.cast(), output_rel.cast(), extra)? };
-                join_push_paths_impl(root_r, input_rel_r, output_rel_r, extra_r)?;
-                Ok(())
-            })();
-            crate::plan::scope::plan_path::emit::restore_skip_preagg_impl(prev_skip);
-            res?;
-            if !summary_scopes.is_null() {
-                crate::plan::scope::plan_path::emit::reattach_summary_paths_impl(
-                    root,
-                    output_rel,
-                    summary_scopes,
-                    prev_skip,
-                )?;
-            }
+                join_push_paths_impl(root_r, input_rel_r, output_rel_r, extra_r)
+            })?;
         }
     } else if crate::plan::pb::core::plan_shape_rs(root.cast(), input_rel.cast(), output_rel.cast())? {
         let mut group_exprs = ptr::null_mut::<c_void>();

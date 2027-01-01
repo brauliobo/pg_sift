@@ -364,7 +364,8 @@ pub(super) fn build_member_subquery_path(
         let ov = cat::make_var(scan_rti as u64, u64::from(ty), tm as i64 as u64, u64::from(coll), (j + 2) as u64)?;
         let _ = cat::add_column(outer_pt, ov)?;
     }
-    let proj_cost = nodes::path_startup_cost_fields(ptr_addr(proj))?.1;
+    let proj_cost =
+        unsafe { sift_pg_base::pg::planner::live::<sift_pg_sys::pg::Path, _>(proj)? }.total_cost().to_bits();
     let subq_path = crate::ile::make_subquery_scan_path(
         scan_rti as u64,
         u64::from(RTE_SUBQUERY),

@@ -1,5 +1,8 @@
+use sift_pg_base::pg::build::PgListBuf;
+use sift_pg_base::pg::planning::Planning;
 use sift_pg_base::pg::{McxtOps, exprs};
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg as sys;
 use sift_pg_sys::pg::{Const, IndexOptInfo};
 
 pub(super) fn unique_index(index: PgRef<'_, IndexOptInfo>) -> bool {
@@ -60,7 +63,7 @@ const TOPK_LIMIT: f64 = spec::SCOPE_TOPK_MAX as f64;
 use crate::abi::consts::BTREE_AM_OID;
 use crate::plan::consts::{SCOPE_TOPK_MAX_KEYS, SIFT_AGG_MAX_KEYS_INT as SIFT_AGG_MAX_KEYS};
 sift_pg_base::pg_backend_local! {
-    static DETACHED_SKIP_PREAGG: Cell<(u64, f64)> = const { Cell::new((0, f64::INFINITY)) };
+    static DETACHED_SKIP_PREAGG: Cell<(*const sys::RelOptInfo, f64)> = const { Cell::new((ptr::null(), f64::INFINITY)) };
 }
 /// C-ABI mirror of `SiftScopeInputLayout` (`src/agg/star/ffi.h`).
 #[repr(C)]
@@ -106,7 +109,10 @@ pub fn index_col(pl: &ScopePlan<'_>, v: *const sift_abi::PgNode) -> Result<i32, 
 }
 pub fn fact_attno(pl: &ScopePlan<'_>, col: i32) -> Result<i16, SiftError> {
     if let Some(index) = pl.index {
-        return index.key_columns().get((col - 1) as usize).map(|att| att as i16)
+        return index
+            .key_columns()
+            .get((col - 1) as usize)
+            .map(|att| att as i16)
             .ok_or_else(|| SiftError::invariant("scope column is in the index"));
     }
     if pl.leaf.is_none() {
@@ -118,7 +124,9 @@ pub fn fact_attno(pl: &ScopePlan<'_>, col: i32) -> Result<i16, SiftError> {
 }
 pub fn opfamily(pl: &ScopePlan<'_>, col: i32) -> Result<u32, SiftError> {
     let Some(index) = pl.index else { return Ok(pl.table_opfamily_at(col as usize)) };
-    index.key_opfamilies().get((col - 1) as usize)
+    index
+        .key_opfamilies()
+        .get((col - 1) as usize)
         .ok_or_else(|| SiftError::invariant("scope key has an operator family"))
 }
 pub fn measure_col(
@@ -659,78 +667,76 @@ pub fn plan_topk_step(pl: &mut ScopePlan<'_>, target: *mut sift_abi::PgNode, ste
         })
     }
 }
-pub fn plan_topk_emit(
-    pl: &mut ScopePlan<'_>,
-    root: *mut HostPlannerInfo,
-    out_rel: *mut sift_abi::PgNode,
+pub fn plan_topk_emit<'p>(
+    pl: &mut ScopePlan<'p>,
+    plan: Planning<'p>,
+    out: PgRef<'p, sys::RelOptInfo>,
     target: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     if !topk_in_reach(pl)? {
         return Ok(false);
     }
+    let root = plan.root().as_ptr();
+    let out_rel = out.as_ptr().cast();
     let lim_tup = f64::from_bits(scope_pg::planner_limits(root.cast())?.1);
-    let join = take_child(out_rel, lim_tup)?;
-    if join.is_null() {
-        return Ok(false);
-    }
-    let join_p2 = nodes::path_startup_cost_fields((join) as usize as u64)?;
-    let join_rows = f64::from_bits(join_p2.2);
-    let join_cost = f64::from_bits(join_p2.1);
+    let Some(join) = take_child(out, lim_tup)? else { return Ok(false) };
+    let join_rows = join.rows();
+    let join_cost = join.total_cost();
     let est_rows =
         if pl.spec.limit > 0 && pl.spec.offset >= 0 { f64::from(pl.spec.limit + pl.spec.offset) } else { join_rows };
     let sort_pks = scope_pg::upper_targets(root.cast())?.3;
-    let cp = cat::custom_path(
-        out_rel,
-        0.0f64.to_bits(),
-        0.0f64.to_bits(),
-        est_rows.to_bits(),
-        sort_pks,
-        ptr::null_mut(),
-        list_make1((join) as usize as u64)?,
-        ptr::null_mut(),
-    )?;
     let (mut st, mut tot) = read_price(pl)?;
     let (ost, otot) = out_price_delta_for(pl, est_rows.min(TOPK_LIMIT))?;
     st += ost;
     tot += otot;
     pl.spec.once = pl.once;
-    let priv_list = lappend(
-        lappend(
-            lappend(
-                lappend(
-                    list_make1(list_make1(crate::plan::host::scope::summary::scope_spec_pack(
-                        (&raw const pl.spec).cast(),
-                    )? as usize as u64)?)?,
-                    (pl.fact_tlist) as usize as u64,
-                )?,
-                0,
-            )?,
-            scope_exprs(pl)?,
-        )?,
-        crate::plan::host::scope::summary::spec_pack((&raw const pl.scan_spec).cast())? as usize as u64,
+    let packed = crate::plan::host::scope::summary::scope_spec_pack((&raw const pl.spec).cast())?;
+    let expressions = crate::pg::node_ptr(scope_exprs(pl)?);
+    let scan = crate::plan::host::scope::summary::spec_pack((&raw const pl.scan_spec).cast())?;
+    let list = PgListBuf::<PgRef<'_, sys::Node>>::list_in;
+    // SAFETY: packed specs, lists and path keys belong to this planning context.
+    let (private, keys) = unsafe {
+        let specs = list(plan.memory(), &[plan.given(packed.cast())])?;
+        let private = list(
+            plan.memory(),
+            &[
+                plan.given(specs.as_ptr().cast()),
+                plan.given(pl.fact_tlist.cast()),
+                None,
+                plan.given(expressions.cast()),
+                plan.given(scan.cast()),
+            ],
+        )?;
+        (private, sift_pg_base::pg::borrow::PgListRef::from_raw(sort_pks.cast()))
+    };
+    let inputs = list(plan.memory(), &[Some(join.node())])?;
+    let cp = crate::plan::rewrites::path_build::make_path_impl(
+        Some(out),
+        cat::scope_methods(),
+        st,
+        tot,
+        est_rows,
+        keys,
+        private,
+        inputs,
     )?;
-    let _ = cat::set_path_startup_cost_fields(cp, st.to_bits(), tot.to_bits(), 0)?;
-    let _ = cat::cat_ap_set_path_pathkeys_fields(
-        cp,
-        sort_pks as usize as u64,
-        list_make1((join) as usize as u64)?,
-        priv_list,
-        target.cast(),
-    )?;
-    let _ = crate::plan::host::scope::summary::force_price(cp)?;
-    let cp_tot = f64::from_bits(nodes::path_startup_cost_fields((cp) as usize as u64)?.1);
+    if !target.is_null() {
+        crate::plan::host::client::fd_set_ptr(cp, crate::plan::host::fields::FD_PATH_PATHTARGET, target);
+    }
+    crate::plan::host::scope::summary::force_price(cp)?;
+    let cp_tot = unsafe { sift_pg_base::pg::planner::live::<sys::Path, _>(cp)? }.total_cost();
     if pl.spec.summary_oid != 0 {
         let scope_am = tail::catalog_state()?.0;
         let _ =
             tail::report_candidate(u64::from(pl.spec.summary_oid), scope_am, 0, cp_tot.to_bits(), join_cost.to_bits())?;
     }
     if cp_tot >= join_cost {
-        let _ = cat::add_path(out_rel, join)?;
+        let _ = cat::add_path(out_rel, join.as_ptr().cast())?;
         return Ok(false);
     }
     let _ = cat::add_path(out_rel, cp)?;
     if !list_member_ptr(crate::pg::u64_ptr::<sift_abi::PgList>(scope_pg::relation_paths(out_rel)?.1), cp)? {
-        let _ = cat::add_path(out_rel, join)?;
+        let _ = cat::add_path(out_rel, join.as_ptr().cast())?;
     }
     Ok(true)
 }

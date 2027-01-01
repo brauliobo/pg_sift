@@ -19,8 +19,8 @@ use sift_abi::handles::SiftScopeOps;
 use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::planning::planning;
-use sift_pg_sys::pg::{Expr, IndexOptInfo, PlannerInfo};
+use sift_pg_base::pg::planning::{Planning, planning};
+use sift_pg_sys::pg::{Expr, IndexOptInfo};
 use sift_scope_plan::plan_core::is_int_oid;
 fn compile_topk(plan: &mut ScopePlan<'_>, target: *mut PgNode, limit: c_int, offset: c_int) -> Result<bool, SiftError> {
     plan.open()?;
@@ -55,12 +55,13 @@ fn compile_topk(plan: &mut ScopePlan<'_>, target: *mut PgNode, limit: c_int, off
     plan.spec.ncols = plan.scan_spec.keys.count();
     Ok(found)
 }
-fn add_topk_paths(
+fn add_topk_paths<'p>(
     ops: &'static CSiftScopeOpsPrefix,
-    query: PgRef<'_, PlannerInfo>,
+    planning: Planning<'p>,
     input_rel: *mut HostRelOptInfo,
-    out: *mut PgNode,
+    out: PgRef<'p, sift_pg_sys::pg::RelOptInfo>,
 ) -> Result<(), SiftError> {
+    let query = planning.root();
     let root = query.as_ptr().cast();
     let Some((rtis, base_rels, target, limit, offset)) = plan_topk_precheck(root, input_rel.cast())? else {
         return Ok(());
@@ -87,7 +88,7 @@ fn add_topk_paths(
             };
             if usable
                 && compile_topk(&mut plan, target, limit, offset)?
-                && plan_topk_emit(&mut plan, root, out, target)?
+                && plan_topk_emit(&mut plan, planning, out, target)?
             {
                 return Ok(());
             }
@@ -114,7 +115,7 @@ pub unsafe fn scope_topk_paths(
     // SAFETY: as the caller answers; the operations of a store are static.
     unsafe {
         let ops = &*scope.cast::<CSiftScopeOpsPrefix>();
-        planning(root.cast(), |plan| add_topk_paths(ops, plan.root(), input_rel, output_rel.cast()))
+        planning(root.cast(), |plan| add_topk_paths(ops, plan, input_rel, sift_pg_base::pg::planner::live(output_rel)?))
     }
 }
 /// The scope of `plan` that lists the rows of `fact_att` by `pairs_att`, and the keys that the query gives it.

@@ -23,15 +23,22 @@ pub fn scan_price(
         pl.source_price(groups, in_rows, first)?;
     let opened = if ix.is_none() { 0.0 } else { (if pl.spec.by_key { parts } else { parts * kept }).max(1.0) };
     let parts_open_cost = pl.open_price(opened)?;
-    let cold_share = match ix { Some(index) => cold_share(index_pages(index) as f64)?, None => 0.0 };
+    let cold_share = match ix {
+        Some(index) => cold_share(index_pages(index) as f64)?,
+        None => 0.0,
+    };
     let (psafe, pw) = pl.parallel()?;
     let fid = scope_pg::relation_base(pl.fact.as_ptr().cast())?.0;
+    let input = unsafe { PgRef::<sys::Path>::from_raw(u2p(in_ch)) };
+    let fallback = unsafe { PgRef::<sys::Path>::from_raw(u2p(fallback)) };
     let join_c = f64::from_bits(summary::scope_join_cost(crate::pg::node_ptr(in_ch), fid)?)
-        + f64::from_bits(nodes::path_startup_cost_fields(fallback)?.1)
-        - f64::from_bits(nodes::path_startup_cost_fields(in_ch)?.1);
+        + fallback.map_or(0.0, |p| p.total_cost())
+        - input.map_or(0.0, |p| p.total_cost());
     let cached = match ix {
-        Some(index) if pl.summary_index.is_some() && pl.ops.is_some() =>
-            exec::host_operation(exec::HostOperation::Scope, pl.store_node().cast(), 11, [index.indexoid().into()])?[0] != 0,
+        Some(index) if pl.summary_index.is_some() && pl.ops.is_some() => {
+            exec::host_operation(exec::HostOperation::Scope, pl.store_node().cast(), 11, [index.indexoid().into()])?[0]
+                != 0
+        }
         _ => false,
     };
     let key_array_exec_param = pl.spec.key_array
@@ -63,7 +70,7 @@ pub fn scan_price(
         cpu_tuple_cost: cpu_tup,
         random_page_cost: rand_pg,
     });
-    let is_nest = (nodes::path_startup_cost_fields(in_ch)?.3 & 8) != 0;
+    let is_nest = input.is_some_and(|p| p.node().cast::<sys::NestPath>().is_some());
     let pairs_est =
         if is_nest { f64::from_bits(scope_pg::relation_size(raw(pl.pairs))?[0]).max(1.0).round() } else { 0.0 };
     let mk_fstr = |v: f64| -> Result<u64, SiftError> {
@@ -379,7 +386,10 @@ pub fn read_price(p: &ScopePlan<'_>) -> Result<(f64, f64), SiftError> {
         fact_pages
     };
     let cold = cold_share(cold_pgs as f64)?;
-    let parts = if p.spec.excl_col != 0 && !p.spec.topk && let Some(index) = index {
+    let parts = if p.spec.excl_col != 0
+        && !p.spec.topk
+        && let Some(index) = index
+    {
         unsafe { crate::plan::pb::exports::card::sift_agg_index_parts(index.as_ptr().cast())? }
     } else {
         0.0

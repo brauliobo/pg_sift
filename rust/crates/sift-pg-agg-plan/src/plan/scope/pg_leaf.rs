@@ -3,7 +3,7 @@ use crate::plan::abi::scope::{CSiftScopeOpsPrefix, CSiftScopeSemi, ScopePlan};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::exec;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgRef, PgSet};
@@ -14,7 +14,7 @@ use sift_vec::scope_plan::ScopeHost;
 pub const PG_LOCK_NO_LOCK: sift_pg_base::pg::LockMode = sift_pg_base::pg::LockMode::NO_LOCK;
 pub const PG_LOCK_ACCESS_SHARE: sift_pg_base::pg::LockMode = sift_pg_base::pg::LockMode::ACCESS_SHARE;
 unsafe extern "C" {
-    pub static sift_agg_scope_path_methods: c_void;
+    pub static sift_agg_scope_path_methods: sift_pg_sys::pg::CustomPathMethods;
 }
 #[inline]
 pub unsafe fn scope_pg_call<R: Copy>(default: R, f: impl FnOnce() -> Result<R, SiftError>) -> R {

@@ -87,21 +87,6 @@ pub fn append_oid(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftError
     fd_set_ptr(glob, FD_PLANNERGLOBAL_RELATIONOIDS, nw);
     Ok(())
 }
-pub fn cat_ap_set_path_pathkeys_fields(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: u64,
-    value2: u64,
-    value3: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    fd_set(a, FD_PATH_PATHKEYS, value0);
-    fd_set(a, FD_CUSTOMPATH_CUSTOM_PATHS, value1);
-    fd_set(a, FD_CUSTOMPATH_CUSTOM_PRIVATE, value2);
-    if !value3.is_null() {
-        fd_set_ptr(a, FD_PATH_PATHTARGET, value3);
-    }
-    Ok(())
-}
 pub fn source_open(a: u64, value0: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut ap = crate::plan::host::operations::ApUnnestPlan::default();
 
@@ -228,26 +213,11 @@ pub fn eval_const(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
 pub fn join_rel(a: *mut sift_abi::PgNode, value0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::join_rel(a, value0)
 }
-pub fn custom_path(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: u64,
-    value2: u64,
-    value3: *mut sift_abi::PgNode,
-    value4: *mut sift_abi::PgNode,
-    value5: u64,
-    value6: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::custom_path(
-        a,
-        value3,
-        value4,
-        u2p(value5),
-        value6,
-        f64::from_bits(value0),
-        f64::from_bits(value1),
-        f64::from_bits(value2),
-    )?)
+pub fn scope_methods() -> Option<sift_pg_base::pg::borrow::PgRef<'static, sift_pg_sys::pg::CustomPathMethods>> {
+    // SAFETY: PostgreSQL's method table is static.
+    unsafe {
+        sift_pg_base::pg::borrow::PgRef::from_raw(&raw const crate::plan::scope::pg_leaf::sift_agg_scope_path_methods)
+    }
 }
 pub fn target_from_list(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::target_from_list(a)

@@ -641,17 +641,12 @@ pub(crate) fn route_price_impl(p: *mut sift_abi::PgNode, input_rows: f64) -> Res
     } else {
         -1.0
     };
-    let mut has_scope = false;
-    if !out_rel.is_null() {
-        let pl = scope_pg::relation_paths(out_rel)?.1;
-        for item in crate::plan::scope::pg_leaf::list_ptrs(pl) {
-            let p2 = nodes::path_startup_cost_fields(item)?;
-            if (p2.3 & 4) != 0 && (normal < 0.0 || f64::from_bits(p2.1) < normal) {
-                has_scope = true;
-                break;
-            }
-        }
-    }
+    let has_scope = unsafe { PgRef::<sift_pg_sys::pg::RelOptInfo>::from_raw(out_rel.cast()) }.is_some_and(|rel| {
+        crate::plan::scope::plan_path::emit::relation_paths(rel)
+            .iter()
+            .flatten()
+            .any(|path| nodes::is_scope_path(path) && (normal < 0.0 || path.total_cost() < normal))
+    });
     if plan.spec.key_runs == 0.0 && !has_scope && rshare < plan.spec.key_share {
         plan.spec.key_share = rshare;
         plan.spec.key_runs = 1.0;

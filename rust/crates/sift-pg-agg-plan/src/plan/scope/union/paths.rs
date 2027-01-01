@@ -7,7 +7,6 @@ use crate::plan::scope::matching::{key_clause, pred_implied};
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{PG_LOCK_ACCESS_SHARE, cost_snapshot, guc_snapshot, scope_pg_call};
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef, PgRefOpt, PgSet};
@@ -306,15 +305,15 @@ fn add_probe_path(plan: Planning<'_>, join: &Join<'_>) -> Result<(), SiftError> 
         private.push(member)?;
     }
     let inputs = PgListBuf::<PgRef<'_, Node>>::list_in(plan.memory(), &[Some(input.node())])?;
-    let path = cat::custom_path(
-        join.rel.as_ptr().cast(),
-        input.startup_cost().to_bits(),
-        (input.total_cost() + cost).to_bits(),
-        estimate.to_bits(),
-        ptr::null_mut(),
-        private.into_list().as_ptr().cast(),
-        inputs.as_ptr() as usize as u64,
-        PATH.as_ptr().cast_mut().cast(),
+    let path = crate::plan::rewrites::path_build::make_path_impl(
+        Some(join.rel),
+        unsafe { plan.given(PATH.as_ptr().cast()) },
+        input.startup_cost(),
+        input.total_cost() + cost,
+        estimate,
+        PgListRef::NIL,
+        private.into_list(),
+        inputs,
     )?;
     cat::add_path(join.rel.as_ptr().cast(), path)
 }
