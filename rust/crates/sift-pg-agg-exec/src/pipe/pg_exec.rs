@@ -1,5 +1,5 @@
 use crate::abi::pg_leaves::c_try;
-use crate::common::{CSiftOwnedHandle, alloc_owned_wrapper, du_stats_ptr, free_owned_handle, host_limit, pg_run_void};
+use crate::common::{CSiftOwnedHandle, alloc_owned_wrapper, du_stats_ptr, host_limit, pg_run_void};
 use crate::host::{
     sift_rs_acc_wide_overflow_err, sift_rs_du64_add, sift_rs_du64_bytes, sift_rs_du64_bytes_after, sift_rs_du64_count,
     sift_rs_du64_create, sift_rs_du64_drop, sift_rs_du64_iter_next, sift_rs_du64g_add_batch, sift_rs_du64g_bytes,
@@ -18,8 +18,8 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_agg_vexpr::cal::USECS_PER_DAY;
 use sift_host::SiftError;
-use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::{McxtRef, borrow::PgRef};
 use sift_vec::VEC_LEN;
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_agg_wide_overflow() -> ! {
@@ -90,8 +90,10 @@ fn cal_cover_dates(zone: Option<&mut ZoneOff>, vals: &[i32], chk: &[u64]) -> boo
     }
 }
 #[inline]
-fn zone_pieces(zone: Option<&ZoneOff>) -> (*const i64, *const i64, c_int) {
-    zone.map_or((ptr::null(), ptr::null(), 0), |z| (z.from.cast_const(), z.off.cast_const(), z.n))
+fn zone_pieces(zone: Option<&ZoneOff>) -> (&[i64], &[i64]) {
+    let Some(z) = zone else { return (&[], &[]) };
+    let n = z.n.max(0) as usize;
+    unsafe { (crate::guard::opt_slice(z.from, n), crate::guard::opt_slice(z.off, n)) }
 }
 pub(crate) enum CalExtractSrc<'a> {
     Date(&'a [i32]),
@@ -107,8 +109,16 @@ pub(crate) fn vcal_date_to_ts_impl(
     let n = count as u16;
     unsafe {
         if !cal_cover_dates(zone.as_deref_mut(), &vals[..count], chk) {
-            let (zf, zo, zn) = zone_pieces(zone.as_deref());
-            return sift_rs_vcal_date_to_ts(dst.as_mut_ptr(), vals.as_ptr(), n, zf, zo, zn, chk.as_ptr());
+            let (zf, zo) = zone_pieces(zone.as_deref());
+            return sift_rs_vcal_date_to_ts(
+                dst.as_mut_ptr(),
+                vals.as_ptr(),
+                n,
+                zf.as_ptr(),
+                zo.as_ptr(),
+                zf.len().min(zo.len()) as i32,
+                chk.as_ptr(),
+            );
         }
         let mut first =
             sift_rs_vcal_date_to_ts(dst.as_mut_ptr(), vals.as_ptr(), n, ptr::null(), ptr::null(), 0, chk.as_ptr());
@@ -149,8 +159,17 @@ pub(crate) fn vcal_date_trunc_impl(
     let n = count as u16;
     unsafe {
         if !cal_cover_ts(zone.as_deref_mut(), &vals[..count], chk, pad_back, 2 * USECS_PER_DAY) {
-            let (zf, zo, zn) = zone_pieces(zone.as_deref());
-            return sift_rs_vcal_date_trunc(dst.as_mut_ptr(), vals.as_ptr(), n, unit, zf, zo, zn, chk.as_ptr());
+            let (zf, zo) = zone_pieces(zone.as_deref());
+            return sift_rs_vcal_date_trunc(
+                dst.as_mut_ptr(),
+                vals.as_ptr(),
+                n,
+                unit,
+                zf.as_ptr(),
+                zo.as_ptr(),
+                zf.len().min(zo.len()) as i32,
+                chk.as_ptr(),
+            );
         }
         let mut offs = [0i64; VEC_LEN];
         let mut local_in = [0i64; VEC_LEN];
@@ -225,16 +244,16 @@ pub(crate) fn vcal_extract_impl(
                         return;
                     }
                 }
-                let (zf, zo, zn) = zone_pieces(zone.as_deref());
+                let (zf, zo) = zone_pieces(zone.as_deref());
                 sift_rs_vcal_extract(
                     out.data_mut_ptr().cast(),
                     ts_s.as_ptr().cast(),
                     false,
                     n,
                     field,
-                    zf,
-                    zo,
-                    zn,
+                    zf.as_ptr(),
+                    zo.as_ptr(),
+                    zf.len().min(zo.len()) as i32,
                     chk.as_ptr(),
                     special.as_mut_ptr(),
                 );
@@ -267,19 +286,11 @@ const SIFT_TIER2_MAX_BITS: usize = 8192;
 pub type CSiftDistinctU64 = CSiftOwnedHandle<SiftRsDistinctU64>;
 pub type CSiftDu64G = CSiftOwnedHandle<SiftRsDu64G>;
 pub type CSiftTieredSet = CSiftOwnedHandle<SiftRsTieredSet>;
-pub fn sift_du64_create(cx: McxtRef<'_>, budget_bytes: u64) -> *mut CSiftDistinctU64 {
-    let mut out = ptr::null_mut();
-    pg_run_void(|| {
-        out = unsafe {
-            alloc_owned_wrapper::<CSiftDistinctU64, SiftRsDistinctU64>(
-                cx.as_ptr().cast(),
-                sift_rs_du64_create(budget_bytes),
-                sift_rs_du64_drop,
-            )
-        }?;
-        Ok(())
-    });
-    out
+pub fn sift_du64_create(cx: McxtRef<'_>, budget_bytes: u64) -> Result<PgRef<'_, CSiftDistinctU64>, SiftError> {
+    let rs = sift_rs_du64_create(budget_bytes);
+    unsafe {
+        sift_pg_base::pg::planner::live(alloc_owned_wrapper::<CSiftDistinctU64, _>(cx.as_ptr(), rs, sift_rs_du64_drop)?)
+    }
 }
 pub unsafe fn sift_du64_add(d: &mut CSiftDistinctU64, vals: &[u64]) -> u32 {
     unsafe { sift_rs_du64_add(d.rs, vals.as_ptr(), vals.len() as u32) }
@@ -303,21 +314,11 @@ pub unsafe fn sift_du64_each(d: &CSiftDistinctU64, mut emit: impl FnMut(u64)) {
         Ok(())
     });
 }
-fn du64g_create_inner(cx: McxtRef<'_>, budget_bytes: u64, radix_cap: u64) -> Result<*mut CSiftDu64G, SiftError> {
-    let rs = sift_rs_du64g_create(budget_bytes, radix_cap);
-    unsafe { alloc_owned_wrapper::<CSiftDu64G, SiftRsDu64G>(cx.as_ptr().cast(), rs, sift_rs_du64g_drop) }
-}
-pub fn sift_du64g_create_ex(cx: McxtRef<'_>, budget_bytes: u64, radix_cap: u64) -> *mut CSiftDu64G {
-    let mut out = ptr::null_mut();
-    pg_run_void(|| {
-        out = du64g_create_inner(cx, budget_bytes, radix_cap)?;
-        Ok(())
-    });
-    out
-}
-pub fn sift_du64g_create(cx: McxtRef<'_>, budget_bytes: u64) -> *mut CSiftDu64G {
-    let cap = dist_pair_radix();
-    sift_du64g_create_ex(cx, budget_bytes, cap)
+pub fn sift_du64g_create(cx: McxtRef<'_>, budget_bytes: u64) -> Result<PgRef<'_, CSiftDu64G>, SiftError> {
+    let rs = sift_rs_du64g_create(budget_bytes, dist_pair_radix());
+    unsafe {
+        sift_pg_base::pg::planner::live(alloc_owned_wrapper::<CSiftDu64G, _>(cx.as_ptr(), rs, sift_rs_du64g_drop)?)
+    }
 }
 pub unsafe fn sift_du64g_set_budget(d: &mut CSiftDu64G, budget_bytes: u64) {
     unsafe { sift_rs_du64g_set_budget(d.rs, budget_bytes) };
@@ -369,47 +370,38 @@ pub unsafe fn sift_du64g_pairs(d: &mut CSiftDu64G, emit: impl FnMut(u32, u64)) {
 pub unsafe fn sift_tiered_bytes(ts: Option<&CSiftTieredSet>) -> u64 {
     ts.map_or(0, |ts| unsafe { sift_rs_tiered_bytes(ts.rs) })
 }
-pub unsafe fn sift_tiered_free(ts: *mut CSiftTieredSet) {
-    unsafe { free_owned_handle(ts) };
-}
-pub unsafe fn sift_tiered_add_slow(
-    cx: McxtRef<'_>,
+pub unsafe fn sift_tiered_add_slow<'a>(
+    cx: McxtRef<'a>,
     budget: u64,
-    ts_ptr: *mut *mut CSiftTieredSet,
-    gflat_ptr: *mut *mut CSiftDu64G,
-    acc: *mut sift_abi::acc::Acc,
+    tiered: &mut Option<PgRef<'a, CSiftTieredSet>>,
+    grouped: &mut Option<PgRef<'a, CSiftDu64G>>,
+    acc: &mut sift_abi::acc::Acc,
     gid: u32,
     val: u64,
-) -> bool {
-    let mut result = false;
-    pg_run_void(|| unsafe {
-        let tag = ((*acc).n as u64 & SIFT_TIER_TAG_MASK) as u32;
+) -> Result<bool, SiftError> {
+    unsafe {
+        let tag = (acc.n as u64 & SIFT_TIER_TAG_MASK) as u32;
         let stats = du_stats_ptr();
-        if tag != SIFT_TIER_SPILLABLE && (*ts_ptr).is_null() {
-            let gflat_b = if (*gflat_ptr).is_null() { 0 } else { sift_du64g_bytes(&**gflat_ptr) };
-            let ts_b = budget.saturating_sub(gflat_b);
-            let rs = sift_rs_tiered_create(ts_b);
-            *ts_ptr =
-                alloc_owned_wrapper::<CSiftTieredSet, SiftRsTieredSet>(cx.as_ptr().cast(), rs, sift_rs_tiered_drop)?;
+        if tag != SIFT_TIER_SPILLABLE && tiered.is_none() {
+            let gflat_b = grouped.map_or(0, |g| sift_du64g_bytes(&*g.as_ptr()));
+            let rs = sift_rs_tiered_create(budget.saturating_sub(gflat_b));
+            *tiered = PgRef::from_raw(alloc_owned_wrapper(cx.as_ptr(), rs, sift_rs_tiered_drop)?);
         }
-        let ts_rs = if (*ts_ptr).is_null() { ptr::null_mut() } else { (**ts_ptr).rs };
-        let gf_rs = if (*gflat_ptr).is_null() { ptr::null_mut() } else { (**gflat_ptr).rs };
+        let ts_rs = tiered.map_or(ptr::null_mut(), |ts| (*ts.as_ptr()).rs);
+        let gf_rs = grouped.map_or(ptr::null_mut(), |g| (*g.as_ptr()).rs);
         let mut rc = sift_rs_tiered_add_slow(ts_rs, gf_rs, budget, acc, gid, val, stats.cast());
         if rc == -1 {
-            let ts_b = sift_tiered_bytes((*ts_ptr).as_ref());
+            let ts_b = sift_tiered_bytes(tiered.map(|ts| &*ts.as_ptr()));
             let gb = budget.saturating_sub(ts_b);
             if gb < 2048 {
-                result = false;
-                return Ok(());
+                return Ok(false);
             }
-            let cap = dist_pair_radix();
-            *gflat_ptr = du64g_create_inner(cx, gb, cap)?;
-            rc = sift_rs_tiered_add_slow(ts_rs, (**gflat_ptr).rs, budget, acc, gid, val, stats.cast());
+            let g = sift_du64g_create(cx, gb)?;
+            *grouped = Some(g);
+            rc = sift_rs_tiered_add_slow(ts_rs, (*g.as_ptr()).rs, budget, acc, gid, val, stats.cast());
         }
-        result = rc > 0;
-        Ok(())
-    });
-    result
+        Ok(rc > 0)
+    }
 }
 pub unsafe fn sift_tiered_drain_acc(
     ts: Option<&mut CSiftTieredSet>,

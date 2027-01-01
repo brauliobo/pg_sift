@@ -125,8 +125,8 @@ impl<'a> ApproxHash<'a> {
 impl<'a> PipeSqlCall<'a> {
     /// # Safety
     /// `fcinfo` must point to a live PostgreSQL `FunctionCallInfoBaseData` for `'a`.
-    pub(super) unsafe fn new(fcinfo: *mut HostCallInfo) -> Result<Self, SiftError> {
-        unsafe { PgRef::from_raw(fcinfo) }.map(Self).ok_or_else(|| SiftError::invariant("missing fcinfo"))
+    pub(super) fn new(fcinfo: Option<PgRef<'a, HostCallInfo>>) -> Result<Self, SiftError> {
+        fcinfo.map(Self).ok_or_else(|| SiftError::invariant("missing fcinfo"))
     }
     pub(super) fn materialize(self) -> Result<(), SiftError> {
         unsafe { c_try(|| InitMaterializedSRF(self.0.as_ptr().cast(), 0)) }
@@ -318,10 +318,10 @@ pub(super) fn stats_reset() -> Result<(), SiftError> {
     unsafe { sift_sql_pg_reset() };
     Ok(())
 }
-pub(super) unsafe fn approx_text_bytes(datum: u64) -> Result<(*const c_void, i32), SiftError> {
+pub(super) unsafe fn approx_text_hash(datum: u64) -> Result<u64, SiftError> {
     let (mut bytes, mut size) = (ptr::null_mut(), 0u64);
     unsafe { c_try(|| sift_sql_pg_text(datum, &mut bytes, &mut size))? };
-    Ok((bytes.cast_const(), size as i32))
+    Ok(unsafe { sift_pg_core::sys::hll::sift_hll_hash_bytes(bytes, size as i32) })
 }
 pub(super) fn sketch_reference(spec: &CSiftAggSpec, index: usize) -> Result<(i32, u64), SiftError> {
     let (mut count, mut flags) = (0i64, 0u64);

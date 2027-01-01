@@ -6,7 +6,7 @@ use crate::host::{
     sift_rs_stats_misses_sorted_order, sift_rs_stats_rollup_miss,
 };
 use crate::pipe::sql_host::{
-    ApproxHash, PipeSqlCall, approx_text_bytes, approx_vector_info, sketch_reference, stats_refusal, stats_reset,
+    ApproxHash, PipeSqlCall, approx_text_hash, approx_vector_info, sketch_reference, stats_refusal, stats_reset,
     stats_share,
 };
 use core::cell::RefCell;
@@ -20,7 +20,7 @@ use sift_agg_vexpr::approx::{approx_sketch_eligible, approx_vec_eligible, classi
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::AGGGEN_INIT;
 use sift_pg_base::guard::cstr_or_empty;
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::{McxtOps, McxtRef, borrow::PgRef};
 use sift_pg_core::sys::hll::{
     SiftHll, sift_hll_add, sift_hll_check, sift_hll_estimate, sift_hll_hash_bytes, sift_hll_hash_i32,
     sift_hll_hash_i64, sift_hll_init, sift_hll_merge, sift_hll_merge_blob,
@@ -44,8 +44,10 @@ fn bump_local(cell: &RefCell<Vec<i64>>, idx: c_int) {
 fn read_local(cell: &RefCell<Vec<i64>>, idx: usize) -> i64 {
     cell.borrow().get(idx).copied().unwrap_or(0)
 }
-pub unsafe fn sift_stats_rollup_miss(rel: u32, slug: *const c_char, fixable: bool, scans: i64, units: i64) {
-    unsafe { sift_rs_stats_rollup_miss(rel, slug, fixable, scans, units) };
+pub fn sift_stats_rollup_miss(rel: u32, slug: Option<&CStr>, fixable: bool, scans: i64, units: i64) {
+    if let Some(slug) = slug {
+        unsafe { sift_rs_stats_rollup_miss(rel, slug.as_ptr(), fixable, scans, units) };
+    }
 }
 pub extern "C" fn sift_stats_share(s: c_int, n: i64) {
     if n != 0 {
@@ -72,7 +74,7 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let call = PipeSqlCall::new(fcinfo)?;
+            let call = PipeSqlCall::new(PgRef::from_raw(fcinfo))?;
             let prep = call.stats_prepare(local)?;
             if !local && !prep.allowed {
                 return Err(SiftError::host_sqlstate(
@@ -167,7 +169,7 @@ fn fetch_miss_row(idx: c_int, slug: &mut [c_char], advice: Option<&mut [c_char]>
 pub unsafe extern "C" fn sift_rs_sql_suggest_indexes(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let call = PipeSqlCall::new(fcinfo)?;
+            let call = PipeSqlCall::new(PgRef::from_raw(fcinfo))?;
             call.materialize()?;
             let n = sift_rs_stats_misses_count().max(0);
             let mut slug: [c_char; 256] = [0; 256];
@@ -193,7 +195,7 @@ pub unsafe extern "C" fn sift_rs_sql_suggest_indexes(fcinfo: *mut HostCallInfo, 
 pub unsafe extern "C" fn sift_rs_sql_col_rollup_misses(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let call = PipeSqlCall::new(fcinfo)?;
+            let call = PipeSqlCall::new(PgRef::from_raw(fcinfo))?;
             call.materialize()?;
             let mut order = [0i32; STATS_MISSES];
             let n = sift_rs_stats_misses_sorted_order(order.as_mut_ptr(), STATS_MISSES as i32).max(0) as usize;
@@ -208,11 +210,11 @@ pub unsafe extern "C" fn sift_rs_sql_col_rollup_misses(fcinfo: *mut HostCallInfo
         })
     }
 }
-fn approx_new_hll(cx: McxtRef<'_>) -> Result<*mut SiftHll, SiftError> {
+fn approx_new_hll(cx: McxtRef<'_>) -> Result<PgRef<'_, SiftHll>, SiftError> {
     unsafe {
         let h = crate::common::pg_alloc_in::<SiftHll>(cx.as_ptr(), 1, 0, false)?;
         sift_hll_init(h, cx.as_ptr());
-        Ok(h)
+        sift_pg_base::pg::planner::live(h)
     }
 }
 unsafe fn approx_hash_datum_rs(kind: c_int, ah: Option<ApproxHash<'_>>, d: u64) -> Result<u64, SiftError> {
@@ -221,10 +223,7 @@ unsafe fn approx_hash_datum_rs(kind: c_int, ah: Option<ApproxHash<'_>>, d: u64) 
             1 => Ok(sift_hll_hash_i32(i32::from(d as i16))),
             2 => Ok(sift_hll_hash_i32(d as i32)),
             3 => Ok(sift_hll_hash_i64(d as i64)),
-            4 => {
-                let (ptr, len) = approx_text_bytes(d)?;
-                Ok(sift_hll_hash_bytes(ptr, len))
-            }
+            4 => approx_text_hash(d),
             5 => Ok(sift_hll_hash_bytes(u64_p(d), 16)),
             _ => ah.ok_or_else(|| SiftError::invariant("missing approx hash state"))?.hash_extended(d),
         }
@@ -241,10 +240,10 @@ pub unsafe extern "C" fn sift_rs_sql_approx_trans(
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let call = PipeSqlCall::new(fcinfo)?;
+            let call = PipeSqlCall::new(PgRef::from_raw(fcinfo))?;
             let aggcxt = call.approx_context()?;
             let (n0, v0) = call.argument(0)?;
-            let h = if !n0 { u64_p::<SiftHll>(v0) } else { approx_new_hll(aggcxt)? };
+            let h = if !n0 { u64_p::<SiftHll>(v0) } else { approx_new_hll(aggcxt)?.as_ptr() };
             let (n1, v1) = call.argument(1)?;
             if !n1 {
                 let info = call.approx_hash_info()?;
@@ -278,7 +277,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_combine(
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let call = PipeSqlCall::new(fcinfo)?;
+            let call = PipeSqlCall::new(PgRef::from_raw(fcinfo))?;
             let (n0, v0) = call.argument(0)?;
             let (n1, v1) = call.argument(1)?;
             if n1 {
@@ -288,7 +287,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_combine(
                 }
                 return Ok(());
             }
-            let dst = if n0 { approx_new_hll(call.approx_context()?)? } else { u64_p::<SiftHll>(v0) };
+            let dst = if n0 { approx_new_hll(call.approx_context()?)?.as_ptr() } else { u64_p::<SiftHll>(v0) };
             sift_hll_merge(dst, u64_p::<SiftHll>(v1).cast_const());
             *isnull_out = false;
             *out = dst as usize as u64;
@@ -303,7 +302,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_serial(
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            *out = PipeSqlCall::new(fcinfo)?.approx_serialize()?;
+            *out = PipeSqlCall::new(PgRef::from_raw(fcinfo))?.approx_serialize()?;
             Ok(())
         })
     }
@@ -315,8 +314,8 @@ pub unsafe extern "C" fn sift_rs_sql_approx_deserial(
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let call = PipeSqlCall::new(fcinfo)?;
-            let h = approx_new_hll(call.approx_context()?)?;
+            let call = PipeSqlCall::new(PgRef::from_raw(fcinfo))?;
+            let h = approx_new_hll(call.approx_context()?)?.as_ptr();
             let blob = call.approx_deserialize()?;
             if !blob.is_empty() {
                 if !sift_hll_check(blob.as_ptr(), blob.len() as u32) {
@@ -336,7 +335,7 @@ pub unsafe extern "C" fn sift_rs_sql_approx_final(
 ) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let (n0, v0) = PipeSqlCall::new(fcinfo)?.argument(0)?;
+            let (n0, v0) = PipeSqlCall::new(PgRef::from_raw(fcinfo))?.argument(0)?;
             *out = if n0 { 0 } else { sift_hll_estimate(u64_p::<SiftHll>(v0)) };
             Ok(())
         })
@@ -372,20 +371,15 @@ pub(crate) unsafe fn sift_agg_agg_sketch(sp: &CSiftAggSpec, call: &CSiftAggCall)
 }
 pub unsafe extern "C" fn sift_agg_sketch_acc(blob: *const u8, cx: *mut HostMemCtx, out: *mut Acc) {
     pg_run_void(|| unsafe {
-        let h = approx_new_hll(McxtRef::from_raw(cx))?;
+        let h = approx_new_hll(McxtRef::from_raw(cx))?.as_ptr();
         sift_hll_merge_blob(h, blob);
         *out = Acc { n: AGGGEN_INIT, v0: h as usize as u64, v1: 0, aux: 0 };
         Ok(())
     });
 }
 /// Whether an approximate aggregate can read whole vectors.
-pub fn approx_vec_ok(ga: &AggGenAgg) -> Result<bool, SiftError> {
+pub fn sift_approx_vec_ok(ga: Option<&AggGenAgg>) -> Result<bool, SiftError> {
+    let Some(ga) = ga else { return Ok(false) };
     let (cnt, typid, f) = approx_vector_info(ga)?;
     Ok(approx_vec_eligible((f & 1) != 0, (f & 2) != 0, cnt, (f & 4) != 0, (f & 8) != 0, typid, (f & 16) != 0))
-}
-pub unsafe fn sift_approx_vec_ok(ga: *const AggGenAgg) -> bool {
-    pg_run(false, || match unsafe { ga.as_ref() } {
-        Some(ga) => approx_vec_ok(ga),
-        None => Ok(false),
-    })
 }

@@ -5,23 +5,24 @@ use crate::scan::gather::{gather_rows, sift_gather_width, sift_vec_gather_nan};
 use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::plan::abi_star::CSiftStarDim;
 use crate::views::PipeView;
-use core::mem::{align_of, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SSC_STR;
 use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgBox};
+use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
-pub(crate) fn batch_new(p: &CSiftAggPipe, own_from: i32) -> Result<*mut CSiftAggPipeBatch, SiftError> {
+sift_pg_base::from_zeros!(CSiftAggPipeBatch);
+pub(super) fn batch_new(p: &CSiftAggPipe, own_from: i32) -> Result<PgBox<'_, CSiftAggPipeBatch>, SiftError> {
     unsafe {
         let pv = PipeView::new(p);
         let (cx, n) = (pv.raw().cx, pv.nslots());
         let slot_types = pv.slot_types();
         let zero = |bytes: usize| allocate(cx, bytes.max(1), 8, true);
-        let b = allocate(cx, size_of::<CSiftAggPipeBatch>(), align_of::<CSiftAggPipeBatch>(), true)?
-            .cast::<CSiftAggPipeBatch>();
-        let b = &mut *b;
+        let mut b = McxtRef::from_raw(cx).boxed(CSiftAggPipeBatch::new_zeroed())?;
         b.vec = zero(n * size_of::<CSiftVec>())?.cast();
         let bitmap = n * VEC_WORDS * size_of::<u64>();
         b.valid = zero(bitmap)?.cast();
@@ -36,16 +37,18 @@ pub(crate) fn batch_new(p: &CSiftAggPipe, own_from: i32) -> Result<*mut CSiftAgg
         Ok(b)
     }
 }
-pub(crate) unsafe fn level_of(p: &mut CSiftAggPipe, l: i32) -> Result<*mut CSiftAggPipeBatch, SiftError> {
+pub unsafe fn sift_rs_agg_pipe_level_of(p: &mut CSiftAggPipe, l: i32) -> Result<&mut CSiftAggPipeBatch, SiftError> {
     let idx = l as usize;
     if p.lvl[idx].is_null() {
-        p.lvl[idx] = batch_new(p, if l == 0 { p.nfact } else { 0 })?;
+        let batch = batch_new(p, if l == 0 { p.nfact } else { 0 })?;
+        p.lvl[idx] = batch.into_raw();
     }
-    Ok(p.lvl[idx])
+    Ok(unsafe { &mut *p.lvl[idx] })
 }
 pub fn pipe_level(pipe: PgRef<'_, CSiftAggPipe>, level: i32) -> Result<PgRef<'_, CSiftAggPipeBatch>, SiftError> {
     unsafe {
-        PgRef::from_raw(level_of(&mut *pipe.as_ptr(), level)?).ok_or_else(|| SiftError::invariant("missing pipe batch"))
+        PgRef::from_raw(sift_rs_agg_pipe_level_of(&mut *pipe.as_ptr(), level)?)
+            .ok_or_else(|| SiftError::invariant("missing pipe batch"))
     }
 }
 pub unsafe fn sift_agg_pipe_gather_payload(
@@ -154,11 +157,11 @@ pub(crate) fn sift_agg_pipe_pairs_of(
             let src = &*b_ref.vec.add(s);
             if !src.data_mut_ptr().is_null() {
                 gather_rows(
-                    nb_ref.vec.add(s),
-                    nb_ref.valid.add(s * VEC_WORDS),
-                    dst_data.cast(),
-                    src,
-                    idx_s.as_ptr(),
+                    <*mut _>::as_mut(nb_ref.vec.add(s).cast()),
+                    <*mut _>::as_mut(nb_ref.valid.add(s * VEC_WORDS).cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(dst_data.cast()),
+                    Some(src),
+                    idx_s,
                     m,
                 )?;
                 let nan = nb_ref.nan.add(s * VEC_WORDS).cast::<[u64; VEC_WORDS]>();
@@ -184,19 +187,20 @@ pub(crate) fn sift_agg_pipe_pairs_of(
     }
     Ok(())
 }
-pub unsafe fn sift_agg_pipe_pairs_batch(
-    p: &mut CSiftAggPipe,
+pub unsafe fn sift_agg_pipe_pairs_batch<'a>(
+    p: &'a mut CSiftAggPipe,
     d: i32,
     b: &CSiftAggPipeBatch,
     idx: &[u32],
     dim_row: &[u32],
-) -> Result<*mut CSiftAggPipeBatch, SiftError> {
+) -> Result<&'a mut CSiftAggPipeBatch, SiftError> {
     unsafe {
-        let nb = level_of(p, d + 1)?;
+        sift_rs_agg_pipe_level_of(p, d + 1)?;
+        let nb = &mut *p.lvl[(d + 1) as usize];
         let own = p.pay_slot[d as usize];
         let dim = &*p.dim[d as usize];
-        sift_agg_pipe_pairs_of(p, &mut *nb, b, own, idx)?;
-        sift_agg_pipe_gather_payload(p, d, dim, &mut *nb, dim_row)?;
+        sift_agg_pipe_pairs_of(p, nb, b, own, idx)?;
+        sift_agg_pipe_gather_payload(p, d, dim, nb, dim_row)?;
         Ok(nb)
     }
 }

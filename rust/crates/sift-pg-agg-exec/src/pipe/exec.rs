@@ -1,3 +1,4 @@
+pub use super::direct::sift_agg_key_expr_reset;
 use super::direct::{self, CSiftAggKeyExpr};
 use crate::abi::handles::sift_cb_pipe_invoke_sink;
 use crate::abi::pg_leaves::check_interrupts;
@@ -28,7 +29,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
-use sift_pg_base::pg::{McxtOps, McxtRef};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgBox};
 use sift_pg_base::zero::FromZeros;
 use sift_planner::join::exec::CSiftSeriesCursor;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -75,7 +76,7 @@ impl<'a> PipeSeriesCur<'a> {
             };
             let xs = &ext.series;
             if (*p).series_b.is_null() {
-                (*p).series_b = crate::pipe::payload::batch_new(&*p, 0)?;
+                (*p).series_b = crate::pipe::payload::batch_new(&*p, 0)?.into_raw();
             }
             let output = PgRef::from_raw((*p).series_b).ok_or_else(|| SiftError::invariant("missing series batch"))?;
             let mut input = sift_series_in(xs.r#type, xs.step, xs.left);
@@ -163,9 +164,9 @@ pub fn pipe_raise_gate(pipe: Pipe<'_>, gate: Gate<'_>) -> Result<(), SiftError> 
     unsafe {
         match gate {
             Gate::Column(col) => direct::gate_raise(&*p, col),
-            Gate::Expression(batch) => direct::gate_raise_expression(&*p, PgRef::from_raw(batch.as_ptr().cast())),
-            Gate::LateRow => direct::gate_raise_late_row(&*p),
-            Gate::Exists => direct::gate_raise_exists(&*p),
+            Gate::Expression(batch) => direct::gate_raise_expression(&mut *p, Some(batch)),
+            Gate::LateRow => direct::gate_raise_error((*p).gate.as_ref().and_then(|g| PgRef::from_raw(g.late_row))),
+            Gate::Exists => direct::gate_raise_error((*p).gate.as_ref().and_then(|g| PgRef::from_raw(g.exists_err))),
         }
     }
 }
@@ -186,7 +187,12 @@ pub fn pipe_evaluate_key<'a>(
     }
 }
 pub fn pipe_free_residuals(pipe: Pipe<'_>) -> Result<(), SiftError> {
-    unsafe { direct::resid_free(&mut *pipe.as_ptr()) }
+    unsafe {
+        let p = pipe.as_ptr();
+        crate::host::sift_agg_resid_free((*p).resid.cast());
+        (*p).resid = ptr::null_mut();
+    }
+    Ok(())
 }
 #[inline]
 pub fn bind_batch_vecs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch) {
@@ -264,7 +270,19 @@ fn pg_check_filter_raises_rs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch) ->
         if sp.nfilters == 0 {
             return Ok(());
         }
-        let clauses = direct::clause_bind_all(p)?;
+        if p.group.is_null() && p.fclause.is_null() {
+            p.fclause = crate::group::filter_derive::bind_filters(
+                p.cx,
+                p.spec,
+                "the FILTER clause of the aggregate pipe is not compiled",
+            )?
+            .cast();
+        }
+        let clauses: *const crate::filter::eval::CSiftClause =
+            match p.group.cast::<crate::group::abi::CSiftAggGroup>().as_ref() {
+                Some(group) => group.clause.cast(),
+                None => p.fclause.cast(),
+            };
         if clauses.is_null() {
             return Ok(());
         }
@@ -389,17 +407,11 @@ pub unsafe extern "C" fn sift_agg_key_expr_new(
     pg_run_void(|| unsafe {
         let ext =
             x.cast::<crate::abi::spec::CSiftAggExt>().as_ref().ok_or_else(|| SiftError::invariant("missing ext"))?;
-        let expr = PgRef::from_raw(e).ok_or_else(|| SiftError::invariant("missing key expr"))?;
-        out = CSiftAggKeyExpr::new(McxtRef::from_raw(cx.cast()), PgRef::from_raw(ps), ext, expr)?;
+        let expr = PgRef::from_raw(e.cast()).ok_or_else(|| SiftError::invariant("missing key expr"))?;
+        out = CSiftAggKeyExpr::new(McxtRef::from_raw(cx.cast()), PgRef::from_raw(ps.cast()), ext, expr)?.as_ptr();
         Ok(())
     });
     out.cast()
-}
-pub unsafe fn sift_agg_key_expr_reset(ke: *mut u8) {
-    let Some(ke) = (unsafe { ke.cast::<CSiftAggKeyExpr>().as_ref() }) else {
-        return;
-    };
-    pg_run_void(|| ke.reset());
 }
 pub unsafe extern "C" fn sift_agg_key_takes_nan(spec: *const CSiftAggSpec, i: c_int) -> bool {
     unsafe {
@@ -415,23 +427,23 @@ pub unsafe extern "C" fn sift_agg_key_takes_nan(spec: *const CSiftAggSpec, i: c_
         base == NUMERICOID
     }
 }
-pub fn pipe_new_inner(
-    cx: McxtRef<'_>,
+pub fn pipe_new_inner<'a>(
+    cx: McxtRef<'a>,
     spec: &CSiftAggSpec,
-    group: Option<PgRef<'_, c_void>>,
-    rows: Option<PgRef<'_, c_void>>,
+    group: Option<PgRef<'_, crate::group::abi::CSiftAggGroup>>,
+    rows: Option<PgRef<'_, crate::topn::rows::CSiftAggRows>>,
     ftype: &[u32],
-) -> Result<*mut CSiftAggPipe, SiftError> {
+) -> Result<PgBox<'a, CSiftAggPipe>, SiftError> {
     unsafe {
         let cx_p = cx.as_ptr();
         let nfact = ftype.len() as c_int;
-        let p = pg_alloc_in::<CSiftAggPipe>(cx_p, 1, 0, true)?;
-        let pr = &mut *p;
+        let mut pipe = cx.boxed(CSiftAggPipe::new_zeroed())?;
+        let pr = &mut *pipe;
         let x_opt = spec.ext.as_ref();
         pr.cx = cx_p;
         pr.spec = ptr::from_ref(spec);
-        pr.group = group.map_or(ptr::null_mut(), PgRef::as_ptr);
-        pr.rows = rows.map_or(ptr::null_mut(), PgRef::as_ptr);
+        pr.group = group.map_or(ptr::null_mut(), |g| g.as_ptr().cast());
+        pr.rows = rows.map_or(ptr::null_mut(), |r| r.as_ptr().cast());
         pr.nfact = nfact;
         pr.ndims = x_opt.map_or(0, |x| x.ndims);
         pr.njoined = match x_opt {
@@ -479,8 +491,8 @@ pub fn pipe_new_inner(
                     .ok_or_else(|| SiftError::invariant("missing series lo expr"))?;
                 let hi_e = PgRef::from_raw(pg_list_nth(x.kexpr.cast(), (x.series.hi - 1) as usize)?.cast())
                     .ok_or_else(|| SiftError::invariant("missing series hi expr"))?;
-                pr.series_lo = CSiftAggKeyExpr::new(cx, None, x, lo_e)?;
-                pr.series_hi = CSiftAggKeyExpr::new(cx, None, x, hi_e)?;
+                pr.series_lo = CSiftAggKeyExpr::new(cx, None, x, lo_e)?.as_ptr();
+                pr.series_hi = CSiftAggKeyExpr::new(cx, None, x, hi_e)?.as_ptr();
                 pr.series_row = pg_alloc_in::<u32>(cx_p, VEC_LEN, 0, false)?;
             }
             for d in 0..ndims {
@@ -513,11 +525,12 @@ pub fn pipe_new_inner(
                 let ke = if let Some(joined) = exec_ref.and_then(|ex| direct::joined_key(ex, j)) {
                     joined
                 } else {
-                    let expr_ref = PgRef::from_raw(expr).ok_or_else(|| SiftError::invariant("missing joined expr"))?;
+                    let expr_ref =
+                        PgRef::from_raw(expr.cast()).ok_or_else(|| SiftError::invariant("missing joined expr"))?;
                     CSiftAggKeyExpr::new(cx, None, x, expr_ref)?
                 };
-                *slot = ke;
-                let restype = (*ke).restype();
+                *slot = ke.as_ptr();
+                let restype = (*ke.as_ptr()).restype();
                 let vt = if sift_agg_type_native(restype) { sift_agg_result_vec_type(restype) } else { SVEC_DATUM };
                 r_type[s] = vt;
                 if vt == SVEC_DATUM {
@@ -533,12 +546,12 @@ pub fn pipe_new_inner(
         pr.arg_slot = pg_alloc_in::<c_int>(cx_p, nvec, 0, false)?;
         pr.keyvec = pg_alloc_in::<*mut CSiftVec>(cx_p, nkeys, 0, false)?;
         pr.argvec = pg_alloc_in::<*mut CSiftVec>(cx_p, nvec, 0, false)?;
-        pr.resid = direct::resid_new(cx, x_opt)?;
+        pr.resid = crate::abi::pg_leaves::c_try(|| crate::host::sift_agg_resid_new(cx_p, spec.ext))?.cast();
         if let Some(x) = x_opt {
             if !x.resid.is_null() && stop_dim > 0 {
                 let mut cdims = Vec::with_capacity(pg_list_len(x.resid.cast())?);
                 for expr in crate::abi::pg_leaves::list_iter_ptr::<c_void>(x.resid.cast()) {
-                    let Some(expr_ref) = PgRef::from_raw(expr) else { continue };
+                    let Some(expr_ref) = PgRef::from_raw(expr.cast()) else { continue };
                     cdims.push(direct::resid_cond_dim(x, expr_ref)?);
                 }
                 let sd = stop_dim.min(PIPE_MAX_DIMS);
@@ -551,7 +564,7 @@ pub fn pipe_new_inner(
                     if x.dim[d].kx[k] > 0 {
                         let expr = PgRef::from_raw(pg_list_nth(x.kexpr.cast(), (x.dim[d].kx[k] - 1) as usize)?.cast())
                             .ok_or_else(|| SiftError::invariant("missing kexpr"))?;
-                        pr.kexpr[d][k] = CSiftAggKeyExpr::new(cx, None, x, expr)?;
+                        pr.kexpr[d][k] = CSiftAggKeyExpr::new(cx, None, x, expr)?.as_ptr();
                     }
                 }
             }
@@ -562,7 +575,7 @@ pub fn pipe_new_inner(
         pr.r#match = pg_alloc_in::<u32>(cx_p, VEC_LEN, 0, false)?;
         pr.fact_idx = pg_alloc_in::<u16>(cx_p, VEC_LEN, 0, false)?;
         pr.dim_row = pg_alloc_in::<u32>(cx_p, VEC_LEN, 0, false)?;
-        Ok(p)
+        Ok(pipe)
     }
 }
 pub unsafe extern "C" fn sift_agg_pipe_new(
@@ -577,7 +590,14 @@ pub unsafe extern "C" fn sift_agg_pipe_new(
     pg_run_void(|| unsafe {
         let sp = spec.as_ref().ok_or_else(|| SiftError::invariant("missing pipe spec"))?;
         let ftypes = opt_slice(ftype, nfact.max(0) as usize);
-        out = pipe_new_inner(McxtRef::from_raw(cx.cast()), sp, PgRef::from_raw(group), PgRef::from_raw(rows), ftypes)?;
+        out = pipe_new_inner(
+            McxtRef::from_raw(cx.cast()),
+            sp,
+            PgRef::from_raw(group.cast()),
+            PgRef::from_raw(rows.cast()),
+            ftypes,
+        )?
+        .into_raw();
         Ok(())
     });
     out
@@ -593,8 +613,7 @@ pub unsafe extern "C" fn sift_agg_pipe_clone(
         let pr = &*p;
         let sp = &*pr.spec;
         let ftypes = opt_slice(pr.r#type, pr.nfact.max(0) as usize);
-        let c = pipe_new_inner(McxtRef::from_raw(cx.cast()), sp, None, None, ftypes)?;
-        let cr = &mut *c;
+        let mut cr = pipe_new_inner(McxtRef::from_raw(cx.cast()), sp, None, None, ftypes)?;
         cr.sink = sink;
         cr.sink_arg = sink_arg;
         cr.dim = pr.dim;
@@ -608,15 +627,15 @@ pub unsafe extern "C" fn sift_agg_pipe_clone(
         sift_pg_base::guard::copy_opt(pr.key_slot, cr.key_slot, nkeys);
         sift_pg_base::guard::copy_opt(pr.arg_slot, cr.arg_slot, nvec);
         for l in 0..=cr.ndims {
-            let _ = crate::abi::handles::sift_agg_pipe_level_of(c, l);
+            crate::pipe::payload::sift_rs_agg_pipe_level_of(&mut cr, l)?;
         }
-        out = c;
+        out = cr.into_raw();
         Ok(())
     });
     out
 }
 /// Makes the last key of a pipe a semi-join key, whose groups count once.
-pub fn pipe_semi(pr: &mut CSiftAggPipe, slot: c_int) -> Result<(), SiftError> {
+pub fn sift_agg_pipe_semi(pr: &mut CSiftAggPipe, slot: c_int) -> Result<(), SiftError> {
     unsafe {
         let sp = &*pr.spec;
         let x = sp.ext;
@@ -628,20 +647,17 @@ pub fn pipe_semi(pr: &mut CSiftAggPipe, slot: c_int) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe fn sift_agg_pipe_semi(p: *mut CSiftAggPipe, slot: c_int) {
-    pg_run_void(|| unsafe { pipe_semi(&mut *p, slot) });
-}
 pub unsafe extern "C" fn sift_agg_pipe_eval_expr(p: *mut CSiftAggPipe, b: *mut CSiftAggPipeBatch, e: *mut c_void) {
     pg_run_void(|| unsafe {
         let pr = &*p;
         let br = &*b;
-        let tmp = direct::tmp_mcxt_new()?;
+        let tmp = sift_pg_base::pg::mcxt::mcxt_create_small_here(c"sift late jexpr")?;
         let eval_res = (|| {
             let ext = (*pr.spec).ext.as_ref().ok_or_else(|| SiftError::invariant("missing ext"))?;
-            let expr = PgRef::from_raw(e).ok_or_else(|| SiftError::invariant("missing expr"))?;
+            let expr = PgRef::from_raw(e.cast()).ok_or_else(|| SiftError::invariant("missing expr"))?;
             let ke = CSiftAggKeyExpr::new(McxtRef::from_raw(tmp), None, ext, expr)?;
             let vecs = opt_slice(br.vec, pr.nslots.max(0) as usize);
-            (*ke).derive(&pr.rslot, vecs, &mut *br.bs).map(|_| ())
+            (*ke.as_ptr()).derive(&pr.rslot, vecs, &mut *br.bs).map(|_| ())
         })();
         let del_res = host_mcxt_delete(tmp);
         eval_res?;

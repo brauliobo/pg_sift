@@ -11,6 +11,7 @@ use core::ptr;
 use sift_abi::float::f8_takes;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 const SIFT_STREAM_NO_LIMIT: u64 = u64::MAX;
 pub use sift_abi::ffi::CSiftI128;
@@ -98,7 +99,7 @@ pub(crate) struct StreamEmitCallbacks {
     pub(crate) emit_row: Option<unsafe extern "C" fn(*mut c_void, *const CSiftStreamRow)>,
     pub(crate) arg: *mut c_void,
 }
-sift_pg_base::from_zeros!(CSiftStreamExec, CSiftStreamBatch);
+sift_pg_base::from_zeros!(CSiftStreamExec, CSiftStreamBatch, CSiftStreamVal);
 #[inline]
 fn fold_f64(v: &mut CSiftStreamVal, x: f64) {
     if v.n == 0 {
@@ -363,20 +364,17 @@ pub(crate) unsafe fn sift_rs_stream_init(
     limit: u64,
     output: StreamEmitCallbacks,
 ) -> Result<(), SiftError> {
-    fn alloc<T>(count: usize) -> Result<*mut T, SiftError> {
-        // SAFETY: stream counts are nonnegative i32 sizes and all scratch fields accept zero.
-        unsafe { Ok(pg_alloc_bytes(ptr::null_mut(), count * size_of::<T>(), align_of::<T>(), true)?.cast()) }
-    }
+    let cx = unsafe { McxtRef::from_raw(ptr::null_mut()) };
     let s = se.write(CSiftStreamExec::new_zeroed());
-    let nk = nkeys.max(0) as usize;
+    let nk = nkeys.max(1) as usize;
     s.nkeys = nkeys;
     s.nvals = nvals;
-    s.cur_group.key = alloc(nk)?;
-    s.cur_group.key_nulls = alloc(nk)?;
-    s.cur_group.v = alloc(nvals.max(0) as usize)?;
+    s.cur_group.key = cx.alloc_zeroed_slice(nk)?.as_mut_ptr();
+    s.cur_group.key_nulls = cx.alloc_zeroed_slice(nk)?.as_mut_ptr();
+    s.cur_group.v = cx.alloc_zeroed_slice(nvals.max(1) as usize)?.as_mut_ptr();
     for sc in &mut s.scratch {
-        sc.key = alloc(nk)?;
-        sc.key_nulls = alloc(nk)?;
+        sc.key = cx.alloc_zeroed_slice(nk)?.as_mut_ptr();
+        sc.key_nulls = cx.alloc_zeroed_slice(nk)?.as_mut_ptr();
     }
     s.descending = descending;
     s.rows_mode = rows_mode;

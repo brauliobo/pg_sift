@@ -7,7 +7,7 @@ use crate::shared::ile_keys_src::CSiftAggRelSource;
 use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::vexpr::eval::CSiftVexprCtx;
 use crate::win::datebin::CSiftNumAvg;
-use crate::win::partsort::CSiftAggBatch;
+use crate::win::partsort::{CSiftAggBatch, CSiftAggSource};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::{
@@ -214,15 +214,15 @@ pub(super) fn stream_paths_stageable(root: PlanRoot<'_>, stage: c_int, out: Plan
     }
 }
 
-pub(super) fn stream_relation_sources(
-    root: PlanRoot<'_>,
-    rel: PlanRel<'_>,
-) -> Result<(*mut CSiftAggRelSource, c_int), SiftError> {
+pub(super) fn stream_relation_sources<'a>(
+    root: PlanRoot<'a>,
+    rel: PlanRel<'a>,
+) -> Result<&'a [CSiftAggRelSource], SiftError> {
     let mut ns: c_int = 0;
     let srcs = unsafe {
         c_try(|| crate::host::sift_agg_rel_sources_alloc(root.as_ptr().cast(), rel.as_ptr().cast(), &raw mut ns))?
     };
-    Ok((srcs.cast(), ns))
+    Ok(unsafe { crate::guard::opt_slice(srcs, ns.max(0) as usize) })
 }
 
 pub(super) fn stream_relation_owned(rel: PlanRel<'_>) -> Result<bool, SiftError> {
@@ -402,18 +402,20 @@ pub(super) fn stream_add_path(
     }
 }
 
-pub(super) fn stream_plan_path(
-    root: PlanRoot<'_>,
-    best: PgNodeRef<'_>,
-    target: PgRawList<'_>,
-) -> Result<*mut c_void, SiftError> {
+pub(super) fn stream_plan_path<'a>(
+    root: PlanRoot<'a>,
+    best: PgNodeRef<'a>,
+    target: PgRawList<'a>,
+) -> Result<Option<PgRef<'a, sift_pg_sys::pg::Plan>>, SiftError> {
     let mut plan = ptr::null_mut();
-    unsafe { c_try(|| sift_sql_pg_plan(root.as_ptr(), best.as_ptr(), target.as_ptr().cast(), &mut plan))? };
-    Ok(plan)
+    unsafe {
+        c_try(|| sift_sql_pg_plan(root.as_ptr(), best.as_ptr(), target.as_ptr().cast(), &mut plan))?;
+        Ok(PgRef::from_raw(plan.cast()))
+    }
 }
 
-pub(super) unsafe fn stream_state<T>(node: PgNodeRef<'_>) -> *mut T {
-    u64_p(crate::abi::pg_leaves::fast_state(unsafe { &*node.as_ptr().cast() }))
+pub(super) unsafe fn stream_state(node: StreamNode<'_>) -> Option<PgRef<'_, StreamStateRs>> {
+    unsafe { PgRef::from_raw(u64_p(crate::abi::pg_leaves::fast_state(&*node.as_ptr().cast()))) }
 }
 
 pub(super) fn stream_private_list<'a>(
@@ -463,7 +465,7 @@ pub(super) fn stream_open_source<'a>(
     input: &mut CSiftAggInput,
     quals: PgRawList<'a>,
     old: McxtRef<'a>,
-) -> Result<(*mut c_void, *mut c_void), SiftError> {
+) -> Result<(Option<PgRef<'a, CSiftAggSource>>, &'a [CSiftAggVexpr]), SiftError> {
     let (mut source, mut filters) = (ptr::null_mut(), ptr::null_mut());
     unsafe {
         c_try(|| {
@@ -479,7 +481,9 @@ pub(super) fn stream_open_source<'a>(
             )
         })?;
     }
-    Ok((source, filters))
+    Ok(unsafe {
+        (PgRef::from_raw(source.cast()), crate::guard::opt_slice(filters.cast(), sp.nfilters.max(0) as usize))
+    })
 }
 
 pub(super) fn stream_target_entry<'a>(te: PgNodeRef<'a>) -> (Option<PgNodeRef<'a>>, bool) {
@@ -515,10 +519,13 @@ pub(super) fn stream_begin_run(
     }
 }
 
-pub(super) fn stream_fifo_next(cs: PgNodeRef<'_>, fifo: &mut CSiftAggFifo) -> Result<*mut c_void, SiftError> {
+pub(super) fn stream_fifo_next<'a>(
+    cs: StreamNode<'a>,
+    fifo: &mut CSiftAggFifo,
+) -> Result<Option<PgRef<'a, sift_abi::HostSlot>>, SiftError> {
     let mut slot = ptr::null_mut();
-    unsafe { c_try(|| sift_sql_pg_get(cs.as_ptr(), ptr::from_mut(fifo).cast(), &mut slot))? };
-    Ok(slot)
+    unsafe { c_try(|| sift_sql_pg_get(cs.as_ptr().cast(), ptr::from_mut(fifo).cast(), &mut slot))? };
+    Ok(unsafe { PgRef::from_raw(slot.cast()) })
 }
 
 pub(super) fn stream_advance(se: &mut CSiftStreamExec) -> Result<bool, SiftError> {

@@ -313,14 +313,14 @@ pub unsafe extern "C" fn sift_agg_stream_upper_paths(
         if !stream_paths_stageable(plan_root, stage, planner::live(output_rel)?)? {
             return Ok(());
         }
-        let (sources, count) = stream_relation_sources(plan_root, planner::live(input_rel)?)?;
+        let sources = stream_relation_sources(plan_root, planner::live(input_rel)?)?;
         let plan = StreamPathContext {
             root: plan_root,
             rel: planner::live(input_rel)?,
             out: planner::live(output_rel)?,
             extra,
         };
-        for src in opt_slice(sources, count.max(0) as usize) {
+        for src in sources {
             if sift_agg_source_usable(src) && sift_agg_rel_ordered(src.reloid, src.is_table) {
                 stream_try_source_rs(&plan, src, groups)?;
             }
@@ -342,5 +342,6 @@ pub unsafe extern "C" fn sift_agg_stream_plan_path_rs(
             return Ok(ptr::null_mut());
         };
         stream_plan_path(root_ref, best_ref, PgListRef::from_raw(tlist.cast()))
+            .map(|plan| plan.map_or(ptr::null_mut(), |p| p.as_ptr().cast()))
     })
 }

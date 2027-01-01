@@ -12,9 +12,9 @@ pub(crate) fn coll_is_c(collid: u32) -> bool {
     // SAFETY: `sift_collate_is_c` takes a plain collation OID.
     unsafe { crate::abi::inline::sift_collate_is_c(collid) }
 }
-pub(crate) fn coll_name(collid: u32) -> Result<*mut c_char, SiftError> {
+pub(crate) fn coll_name(collid: u32) -> Result<Option<String>, SiftError> {
     // SAFETY: PostgreSQL `get_collation_name` takes a plain collation OID.
-    unsafe { c_try(|| get_collation_name(collid)) }
+    unsafe { Ok(sift_pg_base::guard::opt_cstr(c_try(|| get_collation_name(collid))?).map(str::to_owned)) }
 }
 pub(crate) unsafe fn vexpr_raise_special(fail: &crate::vexpr::kern::CVexprFail) -> Result<(), SiftError> {
     use crate::vexpr::kern::{E_FDIV0, E_FOVF, E_FUNF};

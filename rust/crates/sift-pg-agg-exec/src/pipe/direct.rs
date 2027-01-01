@@ -3,8 +3,6 @@ use crate::abi::pg_leaves::{c_try, fn_ptr, invariant_check, list_iter_ptr, list_
 use crate::abi::pg_sys::{exprType, get_typlenbyval, getBaseType, pull_var_clause};
 use crate::abi::spec::{CSiftAggExt, CSiftAggPipe, CSiftAggPipeBatch, SIFT_AGG_RESID_COLS};
 use crate::abi::vec::CSiftBatchSel;
-use crate::filter::eval::CSiftClause;
-use crate::group::abi::CSiftAggGroup;
 use crate::pipe::callbacks::sift_cb_raise_ed;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::f2::two::CSiftAggPgIn;
@@ -30,12 +28,12 @@ pub struct CSiftAggKeyExpr {
     out: CSiftVxOut,
 }
 impl CSiftAggKeyExpr {
-    pub(super) fn new(
-        cx: McxtRef<'_>,
-        state: Option<PgRef<'_, c_void>>,
+    pub(super) fn new<'a>(
+        cx: McxtRef<'a>,
+        state: Option<PgRef<'_, sift_pg_sys::pg::PlanState>>,
         ext: &CSiftAggExt,
-        expr: PgRef<'_, c_void>,
-    ) -> Result<*mut Self, SiftError> {
+        expr: PgRef<'_, sift_pg_sys::pg::Node>,
+    ) -> Result<PgRef<'a, Self>, SiftError> {
         unsafe {
             let ke = mcxt_alloc0(cx, size_of::<Self>())?.cast::<Self>();
             let mut vars = ptr::null_mut();
@@ -72,11 +70,8 @@ impl CSiftAggKeyExpr {
             .cast();
             (*(*ke).x).restype = c_try(|| getBaseType(exprType(expr.as_ptr().cast())))?;
             c_try(|| sift_vx_out_init(&raw mut (*ke).out, cx.as_ptr()))?;
-            Ok(ke)
+            live(ke)
         }
-    }
-    pub(super) fn reset(&self) -> Result<(), SiftError> {
-        unsafe { c_try(|| crate::host::sift_agg_pgexpr_reset_cache(self.x.cast())) }
     }
     pub(super) fn derive(
         &mut self,
@@ -151,6 +146,10 @@ impl CSiftAggKeyExpr {
         Ok(&mut self.out.vec)
     }
 }
+pub fn sift_agg_key_expr_reset(key: Option<&CSiftAggKeyExpr>) -> Result<(), SiftError> {
+    let Some(key) = key else { return Ok(()) };
+    unsafe { c_try(|| crate::host::sift_agg_pgexpr_reset_cache(key.x.cast())) }
+}
 pub(super) fn type_layout(typid: u32) -> Result<(i16, bool), SiftError> {
     unsafe {
         let (mut tl, mut tbv) = (0i16, false);
@@ -158,11 +157,7 @@ pub(super) fn type_layout(typid: u32) -> Result<(i16, bool), SiftError> {
         Ok((tl, tbv))
     }
 }
-pub(super) fn resid_new(cx: McxtRef<'_>, ext: Option<&CSiftAggExt>) -> Result<*mut c_void, SiftError> {
-    let ext_p = ext.map_or(ptr::null(), ptr::from_ref);
-    unsafe { c_try(|| crate::host::sift_agg_resid_new(cx.as_ptr().cast(), ext_p).cast()) }
-}
-pub(super) fn resid_cond_dim(ext: &CSiftAggExt, expr: PgRef<'_, c_void>) -> Result<i32, SiftError> {
+pub(super) fn resid_cond_dim(ext: &CSiftAggExt, expr: PgRef<'_, sift_pg_sys::pg::Node>) -> Result<i32, SiftError> {
     unsafe {
         let vars = c_try(|| pull_var_clause(expr.as_ptr().cast(), pg_layout().pvc_recurse_placeholders))?;
         let mut n = 0i32;
@@ -187,26 +182,11 @@ pub(super) fn resid_cond_dim(ext: &CSiftAggExt, expr: PgRef<'_, c_void>) -> Resu
         Ok(n)
     }
 }
-pub(super) unsafe fn joined_key(exec: &CSiftAggExec, index: usize) -> Option<*mut CSiftAggKeyExpr> {
+pub(super) unsafe fn joined_key(exec: &CSiftAggExec, index: usize) -> Option<PgRef<'_, CSiftAggKeyExpr>> {
     if exec.joined.is_null() {
         return None;
     }
-    let key = unsafe { *exec.joined.add(index) };
-    (!key.is_null()).then_some(key)
-}
-pub(super) fn clause_bind_all(p: &mut CSiftAggPipe) -> Result<*mut CSiftClause, SiftError> {
-    unsafe {
-        let sp = &*p.spec;
-        if p.group.is_null() && p.fclause.is_null() && sp.nfilters > 0 {
-            p.fclause = crate::group::filter_derive::bind_filters(
-                p.cx,
-                p.spec,
-                "the FILTER clause of the aggregate pipe is not compiled",
-            )?
-            .cast();
-        }
-        Ok(if !p.group.is_null() { (*p.group.cast::<CSiftAggGroup>()).clause.cast() } else { p.fclause.cast() })
-    }
+    unsafe { PgRef::from_raw(*exec.joined.add(index)) }
 }
 pub(super) fn gate_raise(p: &CSiftAggPipe, column: i32) -> Result<(), SiftError> {
     unsafe {
@@ -219,7 +199,10 @@ pub(super) fn gate_raise(p: &CSiftAggPipe, column: i32) -> Result<(), SiftError>
         })
     }
 }
-pub(super) fn gate_raise_expression(p: &CSiftAggPipe, arg: Option<PgRef<'_, c_void>>) -> Result<(), SiftError> {
+pub(super) fn gate_raise_expression(
+    p: &mut CSiftAggPipe,
+    arg: Option<PgRef<'_, CSiftAggPipeBatch>>,
+) -> Result<(), SiftError> {
     unsafe {
         let Some(g) = p.gate.as_ref() else {
             return Ok(());
@@ -227,25 +210,13 @@ pub(super) fn gate_raise_expression(p: &CSiftAggPipe, arg: Option<PgRef<'_, c_vo
         let arg_p = arg.map_or(ptr::null_mut(), PgRef::as_ptr);
         c_try(|| {
             let f: unsafe extern "C" fn(*const c_void, *mut c_void, *mut c_void) = fn_ptr(g.raise_jexpr.cast());
-            f(g.raise_arg, ptr::from_ref(p).cast_mut().cast(), arg_p);
+            f(g.raise_arg, ptr::from_mut(p).cast(), arg_p.cast());
         })
     }
 }
-pub(super) fn gate_raise_late_row(p: &CSiftAggPipe) -> Result<(), SiftError> {
-    unsafe {
-        let Some(g) = p.gate.as_ref() else {
-            return Ok(());
-        };
-        c_try(|| sift_cb_raise_ed(g.late_row.cast(), false))
-    }
-}
-pub(super) fn gate_raise_exists(p: &CSiftAggPipe) -> Result<(), SiftError> {
-    unsafe {
-        let Some(g) = p.gate.as_ref() else {
-            return Ok(());
-        };
-        c_try(|| sift_cb_raise_ed(g.exists_err.cast(), false))
-    }
+pub(super) fn gate_raise_error(error: Option<PgRef<'_, sift_abi::PgErrorData>>) -> Result<(), SiftError> {
+    let Some(error) = error else { return Ok(()) };
+    unsafe { c_try(|| sift_cb_raise_ed(error.as_ptr().cast(), false)) }
 }
 pub(super) fn reach_sink_group(p: &CSiftAggPipe, b: &CSiftAggPipeBatch) -> Result<(), SiftError> {
     unsafe {
@@ -270,9 +241,6 @@ pub(super) fn reach_sink_group(p: &CSiftAggPipe, b: &CSiftAggPipeBatch) -> Resul
         })
     }
 }
-pub(super) fn tmp_mcxt_new() -> Result<*mut sift_abi::HostMemCtx, SiftError> {
-    sift_pg_base::pg::mcxt::mcxt_create_small_here(c"sift late jexpr")
-}
 pub(super) fn resid_filter(
     p: &CSiftAggPipe,
     b: &CSiftAggPipeBatch,
@@ -296,9 +264,4 @@ pub(super) fn resid_filter(
             }
         })
     }
-}
-pub(super) fn resid_free(p: &mut CSiftAggPipe) -> Result<(), SiftError> {
-    crate::host::sift_agg_resid_free(p.resid.cast());
-    p.resid = ptr::null_mut();
-    Ok(())
 }

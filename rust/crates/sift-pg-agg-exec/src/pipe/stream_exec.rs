@@ -335,13 +335,13 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
         }
         let (src, filters) = stream_open_source(cx, estate, &mut st.spec, &mut in_data, where_list, old_mcxt)?;
         drop(_mcxt);
-        st.src = src;
+        st.src = src.map_or(ptr::null_mut(), |src| src.as_ptr().cast());
         let r = pg_alloc_in::<StreamRunRs>(cx.as_ptr(), 1, core::mem::align_of::<StreamRunRs>(), true)?;
         let fd = pg_alloc_in::<FeedRs>(cx.as_ptr(), 1, core::mem::align_of::<FeedRs>(), true)?;
         let f = &mut *fd;
-        f.src = src;
+        f.src = st.src;
         f.spec = &raw const st.spec;
-        f.filters = filters.cast();
+        f.filters = filters.as_ptr().cast_mut();
         f.vctx = crate::vexpr::eval::new_context(cx)?;
         let (nb, nk, nf, nv) = (
             st.spec.nbins.max(0) as usize,
@@ -379,15 +379,16 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
 pub unsafe extern "C" fn sift_stream_next_rs(ss: *mut sift_pg_base::sys::pg::ScanState) -> *mut sift_abi::HostSlot {
     let mut out = ptr::null_mut();
     pg_run_void(|| unsafe {
-        let ss_ref = PgRef::from_raw(ss.cast::<c_void>()).ok_or_else(|| SiftError::invariant("missing scan state"))?;
-        let st = &mut *stream_state::<StreamStateRs>(ss_ref);
+        let ss_ref = PgRef::from_raw(ss.cast()).ok_or_else(|| SiftError::invariant("missing scan state"))?;
+        let state = stream_state(ss_ref).ok_or_else(|| SiftError::invariant("missing stream state"))?;
+        let st = &mut *state.as_ptr();
         if !st.started {
             stream_start_rs(st)?;
         }
         loop {
             let slot = stream_fifo_next(ss_ref, &mut st.fifo)?;
-            if !slot.is_null() || st.done {
-                out = slot;
+            if slot.is_some() || st.done {
+                out = slot.map_or(ptr::null_mut(), PgRef::as_ptr);
                 return Ok(());
             }
             check_interrupts()?;
@@ -396,8 +397,11 @@ pub unsafe extern "C" fn sift_stream_next_rs(ss: *mut sift_pg_base::sys::pg::Sca
     });
     out.cast()
 }
-fn stream_release_rs(node: StreamNode<'_>, st: &mut StreamStateRs, rescan: bool) -> Result<(), SiftError> {
+fn stream_release_rs(node: Option<StreamNode<'_>>, rescan: bool) -> Result<(), SiftError> {
     unsafe {
+        let Some(node) = node else { return Ok(()) };
+        let Some(state) = stream_state(node) else { return Ok(()) };
+        let st = &mut *state.as_ptr();
         st.started = false;
         st.done = false;
         if !st.run.is_null() {
@@ -419,28 +423,10 @@ fn stream_release_rs(node: StreamNode<'_>, st: &mut StreamStateRs, rescan: bool)
     }
 }
 pub unsafe extern "C" fn sift_stream_end_rs(node: *mut sift_abi::PgCustomScanState) {
-    pg_run_void(|| unsafe {
-        let Some(node_ref) = PgRef::from_raw(node) else { return Ok(()) };
-        let Some(st) =
-            stream_state::<StreamStateRs>(PgRef::from_raw(node.cast()).ok_or_else(|| SiftError::invariant("node"))?)
-                .as_mut()
-        else {
-            return Ok(());
-        };
-        stream_release_rs(node_ref, st, false)
-    });
+    pg_run_void(|| unsafe { stream_release_rs(PgRef::from_raw(node), false) });
 }
 pub unsafe extern "C" fn sift_stream_rescan_rs(node: *mut sift_abi::PgCustomScanState) {
-    pg_run_void(|| unsafe {
-        let Some(node_ref) = PgRef::from_raw(node) else { return Ok(()) };
-        let Some(st) =
-            stream_state::<StreamStateRs>(PgRef::from_raw(node.cast()).ok_or_else(|| SiftError::invariant("node"))?)
-                .as_mut()
-        else {
-            return Ok(());
-        };
-        stream_release_rs(node_ref, st, true)
-    });
+    pg_run_void(|| unsafe { stream_release_rs(PgRef::from_raw(node), true) });
 }
 pub unsafe extern "C" fn sift_stream_explain_rs(
     node: *mut sift_abi::PgCustomScanState,
@@ -448,10 +434,9 @@ pub unsafe extern "C" fn sift_stream_explain_rs(
     es: *mut sift_abi::PgExplainState,
 ) {
     pg_run_void(|| unsafe {
-        let node_ref =
-            PgRef::from_raw(node.cast::<c_void>()).ok_or_else(|| SiftError::invariant("missing stream node"))?;
+        let node_ref = PgRef::from_raw(node).ok_or_else(|| SiftError::invariant("missing stream node"))?;
         let es_ref = PgRef::from_raw(es).ok_or_else(|| SiftError::invariant("missing explain state"))?;
-        let st = &*stream_state::<StreamStateRs>(node_ref);
+        let st = &*stream_state(node_ref).ok_or_else(|| SiftError::invariant("missing stream state"))?.as_ptr();
         let priv_list: PgRawList<'_> = PgListRef::from_raw(st.priv_list.cast());
         stream_explain(priv_list, es_ref, st.started, st.groups)
     });
