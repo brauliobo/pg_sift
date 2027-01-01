@@ -4,15 +4,16 @@ use crate::am::relation_access::{
 };
 use crate::host::f1::{sift_conn_parse, sift_conn_specs_free};
 use crate::host::table::sift_rs_col_ops_for_build;
-use crate::host::types::{CParentKey, CVxidConflict, SiftConnSpecsC};
+use crate::host::types::{CVxidConflict, SiftConnSpecsC};
 use crate::leaves::access;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftColFormatOps;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::PgSlice;
 use sift_pg_base::sys::pg::{IndexBulkDeleteResult, IndexStmt, IndexVacuumInfo};
 pub unsafe fn sift_r3_col_vacuum_stats_try(
     stats: *mut sift_pg_base::sys::pg::IndexBulkDeleteResult,
@@ -75,64 +76,41 @@ pub fn sift_r3_lock_is_plain_heap_am_try(oid: u32) -> Result<bool, SiftError> {
 pub fn sift_r3_lock_held_by_me(oid: u32, mode: c_int) -> bool {
     unsafe { access::sift_cm_lock_held(oid, mode) }
 }
-unsafe fn map_palloc_free<S: Copy, D>(src: *mut S, n: usize, f: impl Fn(S) -> D) -> Result<(*mut D, c_int), SiftError> {
-    unsafe {
-        if n == 0 {
-            if !src.is_null() {
-                sift_cpg_pfree(src.cast());
-            }
-            return Ok((ptr::null_mut(), 0));
-        }
-        let dst = crate::pg_prim::palloc_cur_res::<D>(n, false).inspect_err(|_| sift_cpg_pfree(src.cast()))?;
-        for (i, &v) in sift_pg_base::guard::opt_slice(src, n).iter().enumerate() {
-            dst.add(i).write(f(v));
-        }
-        sift_cpg_pfree(src.cast());
-        Ok((dst, n as c_int))
-    }
-}
 pub unsafe fn sift_r3_lock_collect_auto_parents_try(
     child: u32,
-    stmt: *mut sift_pg_base::sys::pg::IndexStmt,
-) -> Result<(*mut CParentKey, c_int), SiftError> {
+    stmt: &IndexStmt,
+) -> Result<Vec<(u32, i16)>, SiftError> {
     unsafe {
-        let (mut c_i1, mut c_p1) = (0i64, ptr::null_mut());
-        host_result!(access::sift_cm_auto_parents(u64::from(child), stmt.cast(), &mut c_p1, &mut c_i1))?;
-        map_palloc_free(c_p1.cast::<u64>(), c_i1 as usize, |v| CParentKey {
-            table: (v >> 16) as u32,
-            att: (v & 0xffff) as u16 as i16,
-        })
+        let (mut n, mut data) = (0i64, ptr::null_mut());
+        host_result!(access::sift_cm_auto_parents(
+            u64::from(child),
+            ptr::from_ref(stmt).cast_mut().cast(),
+            &mut data,
+            &mut n
+        ))?;
+        let keys = PgSlice::from_raw(ptr::slice_from_raw_parts_mut(data.cast::<u64>(), n as usize));
+        Ok(keys.as_deref().unwrap_or_default().iter().map(|&v| ((v >> 16) as u32, v as i16)).collect())
     }
 }
-pub unsafe fn sift_r3_lock_collect_named_parents_try(
-    child: u32,
-    text: *const c_char,
-) -> Result<(*mut CParentKey, c_int), SiftError> {
+pub fn sift_r3_lock_collect_named_parents_try(child: u32, text: &CStr) -> Result<Vec<(u32, i16)>, SiftError> {
     unsafe {
         let mut perr = ptr::null();
-        let specs: *mut SiftConnSpecsC = sift_conn_parse(text, &mut perr);
-        if specs.is_null() {
-            return Ok((ptr::null_mut(), 0));
-        }
-        let parsed = &*specs;
-        let entries = &parsed.c[..parsed.n as usize];
-        let cap = entries.len().max(1);
-        let res = (|| -> Result<(*mut CParentKey, c_int), SiftError> {
-            let dst = crate::pg_prim::palloc_cur_res::<CParentKey>(cap, false)?;
-            let mut n = 0usize;
-            for &spec in entries {
-                let s = *spec;
+        let specs: *mut SiftConnSpecsC = sift_conn_parse(text.as_ptr(), &mut perr);
+        let Some(parsed) = specs.as_ref() else { return Ok(Vec::new()) };
+        let res = (|| {
+            let mut keys = Vec::with_capacity(parsed.n as usize);
+            for &spec in &parsed.c[..parsed.n as usize] {
+                let s = &*spec;
                 let p = crate::common::resolve_scope_rel(child, s.parent_schema, s.parent_table, NO_LOCK, true)?;
                 if p == 0 || p == child {
                     continue;
                 }
                 let a = sift_cpg_get_attnum(p, s.parent_key);
                 if a != 0 {
-                    dst.add(n).write(CParentKey { table: p, att: a });
-                    n += 1;
+                    keys.push((p, a));
                 }
             }
-            Ok((dst, n as c_int))
+            Ok(keys)
         })();
         sift_conn_specs_free(specs);
         res
@@ -148,7 +126,7 @@ fn parent_held_strong(relid: u32) -> Result<bool, SiftError> {
         Ok(c_i2 > 0)
     }
 }
-pub unsafe fn sift_r3_lock_prelock_parent_try(table: u32, att: i16, ops: *const c_void) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_lock_prelock_parent_try(table: u32, att: i16, ops: &SiftColFormatOps) -> Result<(), SiftError> {
     unsafe {
         if sift_r3_lock_held_by_me(table, SHARE_LOCK) || parent_held_strong(table)? {
             return Ok(());
@@ -161,7 +139,7 @@ pub unsafe fn sift_r3_lock_prelock_parent_try(table: u32, att: i16, ops: *const 
             if !cm_rel_info(parent.cast()).plain_heap {
                 return Ok(());
             }
-            let major = access::sift_cm_format_flags(ops.cast_mut()).major as u16;
+            let major = access::sift_cm_format_flags(ops.as_ptr().cast()).major as u16;
             let pidx = host_out(0u32, |out, eb| {
                 crate::host::table::sift_rs_conn_serving_index(parent.cast(), att, major, out, eb)
             })?;
@@ -169,8 +147,9 @@ pub unsafe fn sift_r3_lock_prelock_parent_try(table: u32, att: i16, ops: *const 
                 return Ok(());
             }
             let idx = host_out(ptr::null_mut(), |out, eb| sift_cpg_index_open(pidx, ACCESS_SHARE_LOCK, out, eb))?;
-            let ready =
-                host_out(false, |out, eb| access::sift_cm_journal_ready(ops.cast_mut(), parent, idx.cast(), out, eb));
+            let ready = host_out(false, |out, eb| {
+                access::sift_cm_journal_ready(ops.as_ptr().cast(), parent, idx.cast(), out, eb)
+            });
             sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
             if !ready? && !parent_held_strong(table)? {
                 let acquired =
@@ -185,7 +164,7 @@ pub unsafe fn sift_r3_lock_prelock_parent_try(table: u32, att: i16, ops: *const 
         run
     }
 }
-pub fn sift_r3_lock_get_conflicts_try(relid: u32, mode: c_int) -> Result<(*mut CVxidConflict, c_int), SiftError> {
+pub fn sift_r3_lock_get_conflicts_try(relid: u32, mode: c_int) -> Result<Vec<CVxidConflict>, SiftError> {
     unsafe {
         let (mut c_i2, mut c_p0) = (0i64, ptr::null_mut());
         host_result!(access::sift_cm_lock_conflicts(u64::from(relid), i64::from(mode), &mut c_p0, &mut c_i2))?;
@@ -196,11 +175,17 @@ pub fn sift_r3_lock_get_conflicts_try(relid: u32, mode: c_int) -> Result<(*mut C
             proc_number: c_int,
             local_xid: u32,
         }
-        map_palloc_free(c_p0.cast::<RawVxid>(), count, |v| CVxidConflict {
-            pid: access::sift_cm_backend_pid(v.proc_number),
-            proc_number: v.proc_number,
-            local_xid: v.local_xid,
-        })
+        let ids = PgSlice::from_raw(ptr::slice_from_raw_parts_mut(c_p0.cast::<RawVxid>(), count));
+        Ok(ids
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .map(|v| CVxidConflict {
+                pid: access::sift_cm_backend_pid(v.proc_number),
+                proc_number: v.proc_number,
+                local_xid: v.local_xid,
+            })
+            .collect())
     }
 }
 pub unsafe fn sift_r3_lock_evtrig_parsetree(fcinfo: &sift_abi::HostCallInfo, out_ok: &mut bool) -> *mut c_void {

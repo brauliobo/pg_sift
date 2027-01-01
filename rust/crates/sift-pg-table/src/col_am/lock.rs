@@ -57,24 +57,18 @@ fn prepare_connect_impl(stmt: PgRef<'_, IndexStmt>) -> Result<(), sift_host::Sif
         if !is_heap || sift_r3_lock_held_by_me(child, LOCKMODE_ROW_EXCLUSIVE) {
             return Ok(());
         }
-        let (raw_keys, nkeys) = if text == "auto" {
-            sift_r3_lock_collect_auto_parents_try(child, stmt.as_ptr().cast())?
+        let mut pairs = if text == "auto" {
+            sift_r3_lock_collect_auto_parents_try(child, &*stmt.as_ptr().cast())?
         } else {
             let c_text = CString::new(text).unwrap_or_default();
-            sift_r3_lock_collect_named_parents_try(child, c_text.as_ptr())?
+            sift_r3_lock_collect_named_parents_try(child, &c_text)?
         };
-        let mut pairs: Vec<(u32, i16)> = Vec::new();
-        if !raw_keys.is_null() && nkeys > 0 {
-            let slice = sift_pg_base::guard::opt_slice(raw_keys, nkeys.max(0) as usize);
-            pairs.extend(slice.iter().map(|k| (k.table, k.att)));
-            sift_cpg_pfree(raw_keys.cast());
-        }
         sift_host::sort::sort_by_key(&mut pairs[..], |&(table, _)| table);
         for (table, att) in pairs {
             if table >= child {
                 continue;
             }
-            sift_r3_lock_prelock_parent_try(table, att, ops)?;
+            sift_r3_lock_prelock_parent_try(table, att, &*ops.cast())?;
         }
         Ok(())
     }
@@ -161,9 +155,9 @@ pub unsafe fn sift_rs_col_prepare_connect(parse: *mut c_void) -> Result<(), sift
 pub unsafe fn sift_rs_col_drain_writers(relid: u32, mode: c_int, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
-            let (items, count) = sift_r3_lock_get_conflicts_try(relid, mode)?;
-            if count > 0 && !items.is_null() {
-                let slice = sift_pg_base::guard::opt_slice(items, count.max(0) as usize);
+            let slice = sift_r3_lock_get_conflicts_try(relid, mode)?;
+            if !slice.is_empty() {
+                let count = slice.len() as c_int;
                 let shown = slice.len().min(8);
                 let mut detail = String::new();
                 for (i, c) in slice[..shown].iter().enumerate() {
@@ -175,11 +169,9 @@ pub unsafe fn sift_rs_col_drain_writers(relid: u32, mode: c_int, err: *mut SiftE
                 if slice.len() > shown {
                     detail.push_str(&format!(", and {} more", slice.len() - shown));
                 }
-                sift_cpg_pfree(items.cast());
+                drop(slice);
                 let c_detail = CString::new(detail).unwrap_or_default();
                 sift_pg_base::host_result!(sift_r3_lock_log_waiting_try(relid, count, c_detail.as_ptr()))?;
-            } else if !items.is_null() {
-                sift_cpg_pfree(items.cast());
             }
             host_result!(sift_r3_lock_wait_for_lockers_try(relid, mode))?;
             Ok(())
@@ -209,4 +201,3 @@ pub unsafe fn sift_rs_col_build_lock(fcinfo: *mut sift_abi::HostCallInfo, err: *
         crate::guard::run_ffi(err, _f)
     }
 }
-use crate::types::sift_cpg_pfree;
