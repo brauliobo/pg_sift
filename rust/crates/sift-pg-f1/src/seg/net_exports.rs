@@ -1,154 +1,75 @@
+//! High-level net pre-aggregate operations on `Segment`.
 use crate::abi::bm::{sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_si_init};
 use crate::common::zero_si;
 use crate::core::SIFT_COL_UNIT_MAX_ROWS;
 use crate::pagg::read::sift_cpagg_elem_cube;
 use crate::pagg::types::SiftCAggC;
 use crate::seg::net::{
-    NET_MAGIC, NET_NONE, NET_TRAILER, NetAggC, NetHeaderC, NetUnitC, col_nwords, live_dead_impl, net_agg_impl,
-    net_blob_impl, net_has_impl, net_schema_ok, net_unit, put_agg, seg_net,
+    NET_MAGIC, NET_NONE, NET_TRAILER, NetAggC, NetHeaderC, NetUnitC, col_nwords, live_dead, net_agg, net_blob, net_has,
+    net_schema_ok, net_unit, put_agg, seg_net,
 };
-use crate::seg::{
-    SEGMENT_PAGE_PAYLOAD_BYTES, SiftColSegmentC, payload_bytes, payload_pages, seg_corrupt, sift_r3_make_stringinfo,
-};
+use crate::seg::segment::Segment;
+use crate::seg::{SEGMENT_PAGE_PAYLOAD_BYTES, payload_bytes, payload_pages, seg_corrupt, sift_r3_make_stringinfo};
 use crate::table::col::gorder::StringInfoDataC;
 use crate::table::host_helpers::{host_free, si_append, si_reset};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
-/* ---------- FFI entrypoints for seg/net.c ---------- */
-pub unsafe fn sift_rs_cseg_live_dead(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    live: *mut u64,
-    out: *mut u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let n = live_dead_impl(seg, u, live)?;
-        *out = n;
-        Ok(())
+pub(crate) fn net_rollup(seg: Segment<'_>, u: u32, list: c_int) -> Result<(*const u8, u32), SiftError> {
+    let (e, elen) = net_blob(seg, u, 1)?;
+    if e.is_null() {
+        return Ok((ptr::null(), 0));
     }
-}
-pub unsafe fn sift_rs_cseg_net_has(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    ndead: u32,
-    out: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let ok = net_has_impl(seg, u, ndead)?;
-        *out = ok;
-        Ok(())
+    let mut len = 0u32;
+    // SAFETY: `e` holds `elen` bytes in `seg.mcxt`, and `seg.schema` is valid.
+    let r = unsafe { sift_cpagg_elem_cube(seg.schema, opt_slice(e, elen as usize), elen, list, &mut len) };
+    if len == u32::MAX {
+        return Err(seg_corrupt(format!("The net rollups of unit {u} do not decode.")));
     }
+    Ok((r, len))
 }
-pub(crate) unsafe fn sift_rs_cseg_net_blob(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    kind: c_int,
-    len: &mut u32,
-    out: &mut *const u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let p = net_blob_impl(seg, u, kind, &mut *len)?;
-        *out = p;
-        Ok(())
+pub(crate) fn net_uncovered(seg: Segment<'_>) -> Result<u32, SiftError> {
+    let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+    let mut d = 0u32;
+    for u in 0..seg.nsb {
+        let ndead = live_dead(seg, u, &mut live)?;
+        if ndead > 0 && !net_has(seg, u, ndead)? {
+            d += 1;
+        }
     }
+    Ok(d)
 }
-pub(crate) unsafe fn sift_rs_cseg_net_rollup(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    list: c_int,
-    len: &mut u32,
-    out: &mut *const u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let mut elen = 0u32;
-            let e = net_blob_impl(seg, u, 1, &mut elen)?;
-            if e.is_null() {
-                *len = 0;
-                *out = ptr::null();
-                return Ok(());
-            }
-            let r = sift_cpagg_elem_cube((*seg).schema, opt_slice(e, elen as usize), elen, list, len);
-            if *len == u32::MAX {
-                return Err(seg_corrupt(format!("The net rollups of unit {u} do not decode.")));
-            }
-            *out = r;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+pub(crate) fn net_due(seg: Segment<'_>) -> Result<bool, SiftError> {
+    if !net_schema_ok(seg) {
+        return Ok(false);
     }
-}
-pub(crate) unsafe fn sift_rs_cseg_net_agg(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    u: u32,
-    a: *mut SiftCAggC,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ok = net_agg_impl(seg, col, u, a)?;
-        *out = ok;
-        Ok(())
-    }
-}
-pub(crate) unsafe fn sift_rs_cseg_net_uncovered(seg: *mut SiftColSegmentC, out: &mut u32) -> Result<(), SiftError> {
-    unsafe {
-        let nsb = (*seg).nsb;
-        let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
-        let mut d = 0u32;
-        for u in 0..nsb {
-            let ndead = live_dead_impl(seg, u, live.as_mut_ptr())?;
-            if ndead > 0 && !net_has_impl(seg, u, ndead)? {
-                d += 1;
+    let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+    for u in 0..seg.nsb {
+        let ndead = live_dead(seg, u, &mut live)?;
+        if ndead > 0 {
+            let n = seg_net(seg)?;
+            // SAFETY: `n` is null or allocated in `seg.mcxt` with `seg.nsb` units.
+            if n.is_null() || unsafe { opt_slice((*n).unit, seg.nsb as usize)[u as usize].ndead } != ndead {
+                return Ok(true);
             }
         }
-        *out = d;
-        Ok(())
     }
+    Ok(false)
 }
-pub unsafe fn sift_rs_cseg_net_due(seg: *mut SiftColSegmentC, out: *mut bool) -> Result<(), SiftError> {
+pub(crate) fn net_build(seg: Segment<'_>) -> Result<*mut StringInfoDataC, SiftError> {
+    let (ncols, nsb) = (seg.columns().len(), seg.nsb as usize);
+    let mut units = vec![NetUnitC::default(); nsb];
+    let mut aggs = vec![NetAggC::default(); ncols * nsb];
+    let mut ua = vec![SiftCAggC::default(); ncols];
+    let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+    let mut blobs: Vec<u8> = Vec::new();
+    let mut cube = zero_si();
+    let mut ecube = zero_si();
+    // SAFETY: backend thread allocates scratch context and StringInfos, cleaned up on every exit.
     unsafe {
-        if !net_schema_ok(&*seg) {
-            *out = false;
-            return Ok(());
-        }
-        let nsb = (*seg).nsb;
-        let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
-        let mut due = false;
-        for u in 0..nsb {
-            let ndead = live_dead_impl(seg, u, live.as_mut_ptr())?;
-            if ndead > 0 {
-                let n = seg_net(seg)?;
-                if n.is_null() || (*(*n).unit.add(u as usize)).ndead != ndead {
-                    due = true;
-                    break;
-                }
-            }
-        }
-        *out = due;
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_cseg_net_build(
-    seg: *mut SiftColSegmentC,
-    out: *mut *mut StringInfoDataC,
-) -> Result<(), SiftError> {
-    unsafe {
-        let s = &*seg;
-        let (ncols, nsb) = ((*s.schema).ncols(), s.nsb as usize);
-        let mut units = vec![NetUnitC::default(); nsb];
-        let mut aggs = vec![NetAggC::default(); ncols * nsb];
-        let mut ua = vec![SiftCAggC::default(); ncols];
-        let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
-        let mut blobs: Vec<u8> = Vec::new();
-        let mut cube = zero_si();
-        let mut ecube = zero_si();
         let cur = sift_r3_mcxt_current();
         let cx = sift_r3_mcxt_create(cur, c"sift_col net unit", false)?;
         let init_res = (|| -> Result<(), SiftError> {
@@ -157,16 +78,14 @@ pub unsafe fn sift_rs_cseg_net_build(
             Ok(())
         })();
         if let Err(e) = init_res {
-            {
-                pg_mcxt_delete(cx);
-                host_free(cube.data);
-                host_free(ecube.data);
-            }
+            pg_mcxt_delete(cx);
+            host_free(cube.data);
+            host_free(ecube.data);
             return Err(e);
         }
         let loop_res = (|| -> Result<(), SiftError> {
             for u in 0..nsb {
-                let ndead = live_dead_impl(seg, u as u32, live.as_mut_ptr())?;
+                let ndead = live_dead(seg, u as u32, &mut live)?;
                 units[u].ndead = if ndead == 0 { NET_NONE } else { ndead };
                 for c in 0..ncols {
                     aggs[c * nsb + u].nvals = u32::MAX;
@@ -178,7 +97,7 @@ pub unsafe fn sift_rs_cseg_net_build(
                 si_reset((&raw mut ecube).cast());
                 let ok_res = {
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-                    net_unit(seg, u as u32, live.as_ptr(), ndead, &mut cube, &mut ecube, &mut ua)
+                    net_unit(seg, u as u32, &live, ndead, &mut cube, &mut ecube, &mut ua)
                 };
                 let reset_res = sift_pg_base::pg::mcxt::host_mcxt_reset(cx);
                 let ok = ok_res?;
@@ -203,15 +122,12 @@ pub unsafe fn sift_rs_cseg_net_build(
             }
             Ok(())
         })();
-        {
-            pg_mcxt_delete(cx);
-            host_free(cube.data);
-            host_free(ecube.data);
-        }
+        pg_mcxt_delete(cx);
+        host_free(cube.data);
+        host_free(ecube.data);
         loop_res?;
         if blobs.is_empty() {
-            *out = ptr::null_mut();
-            return Ok(());
+            return Ok(ptr::null_mut());
         }
         let units_off = size_of::<NetHeaderC>() as u64;
         let agg_off = units_off + (nsb as u64) * (size_of::<NetUnitC>() as u64);
@@ -235,52 +151,42 @@ pub unsafe fn sift_rs_cseg_net_build(
         ] {
             si_append(res_si.cast(), bytes)?;
         }
-        *out = res_si;
-        Ok(())
+        Ok(res_si)
     }
 }
-pub unsafe fn sift_rs_cseg_net_finish(net: *mut StringInfoDataC, at: u64, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn net_finish(net: *mut StringInfoDataC, at: u64) -> Result<(), SiftError> {
     unsafe {
-        let _f = || {
-            let cur_len = (*net).len as u64;
-            let total = payload_bytes(payload_pages(cur_len + NET_TRAILER));
-            let pad = (total - (cur_len + NET_TRAILER)) as usize;
-            si_append(net.cast(), &vec![0u8; pad])?;
-            let mut trailer = [0u8; 16];
-            trailer[0..8].copy_from_slice(&u64::from(NET_MAGIC).to_ne_bytes());
-            trailer[8..16].copy_from_slice(&at.to_ne_bytes());
-            si_append(net.cast(), &trailer)
-        };
-        crate::guard::run_ffi(err, _f)
+        let cur_len = (*net).len as u64;
+        let total = payload_bytes(payload_pages(cur_len + NET_TRAILER));
+        let pad = (total - (cur_len + NET_TRAILER)) as usize;
+        si_append(net.cast(), &vec![0u8; pad])?;
+        let mut trailer = [0u8; 16];
+        trailer[0..8].copy_from_slice(&u64::from(NET_MAGIC).to_ne_bytes());
+        trailer[8..16].copy_from_slice(&at.to_ne_bytes());
+        si_append(net.cast(), &trailer)
     }
 }
-pub unsafe fn sift_rs_cseg_net_pages(seg: *mut SiftColSegmentC, at: &mut u64, out: *mut u32) -> Result<(), SiftError> {
-    unsafe {
-        let n = seg_net(seg)?;
-        let npages = (*seg).npages();
-        if n.is_null() {
-            *at = payload_bytes(npages);
-            *out = 0;
-            return Ok(());
-        }
-        let nat = (*n).at;
-        *at = nat;
-        *out = npages - ((nat / SEGMENT_PAGE_PAYLOAD_BYTES) as u32);
-        Ok(())
-    }
+pub(crate) fn net_pages(seg: Segment<'_>) -> Result<(u64, u32), SiftError> {
+    let n = seg_net(seg)?;
+    let npages = seg.npages();
+    // SAFETY: `n` is null or allocated in `seg.mcxt`.
+    let Some(nr) = (unsafe { n.as_ref() }) else {
+        return Ok((payload_bytes(npages), 0));
+    };
+    Ok((nr.at, npages - ((nr.at / SEGMENT_PAGE_PAYLOAD_BYTES) as u32)))
 }
-pub unsafe fn sift_rs_cseg_net_verify(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
+pub(crate) fn net_verify(seg: Segment<'_>) -> Result<(), SiftError> {
+    let n = seg_net(seg)?;
+    if n.is_null() {
+        return Ok(());
+    }
+    let ncols = seg.columns().len();
+    let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
+    let mut ua = vec![SiftCAggC::default(); ncols];
+    let mut cube = zero_si();
+    let mut ecube = zero_si();
+    // SAFETY: backend thread initializes and frees scratch StringInfos.
     unsafe {
-        let n = seg_net(seg)?;
-        if n.is_null() {
-            return Ok(());
-        }
-        let s = &*seg;
-        let ncols = (*s.schema).ncols();
-        let mut live = vec![0u64; col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
-        let mut ua = vec![SiftCAggC::default(); ncols];
-        let mut cube = zero_si();
-        let mut ecube = zero_si();
         let cur = sift_r3_mcxt_current();
         sift_r3_si_init(cur, &mut cube)?;
         if let Err(error) = sift_r3_si_init(cur, &mut ecube) {
@@ -288,47 +194,39 @@ pub unsafe fn sift_rs_cseg_net_verify(seg: *mut SiftColSegmentC) -> Result<(), S
             return Err(error);
         }
         let res = (|| -> Result<(), SiftError> {
-            for u in 0..s.nsb {
-                let ndead = live_dead_impl(seg, u, live.as_mut_ptr())?;
-                if !net_has_impl(seg, u, ndead)? {
+            for u in 0..seg.nsb {
+                let ndead = live_dead(seg, u, &mut live)?;
+                if !net_has(seg, u, ndead)? {
                     continue;
                 }
                 si_reset((&raw mut cube).cast());
                 si_reset((&raw mut ecube).cast());
-                if !net_unit(seg, u, live.as_ptr(), ndead, &mut cube, &mut ecube, &mut ua)? {
+                if !net_unit(seg, u, &live, ndead, &mut cube, &mut ecube, &mut ua)? {
                     return Err(seg_corrupt(format!(
                         "The net pre-aggregates of unit {u} are for a unit that has none."
                     )));
                 }
-                let mut blen = 0u32;
-                let b = net_blob_impl(seg, u, 0, &mut blen)?;
-                let cube_same = blen == (cube.len as u32)
-                    && (blen == 0
-                        || crate::guard::opt_slice(b, blen as usize)
-                            == crate::guard::opt_slice(cube.data.cast::<u8>(), blen as usize));
-                if !cube_same {
-                    return Err(seg_corrupt(format!("The net cube of unit {u} differs from its live rows.")));
-                }
-                let b = net_blob_impl(seg, u, 1, &mut blen)?;
-                let ecube_same = blen == (ecube.len as u32)
-                    && (blen == 0
-                        || crate::guard::opt_slice(b, blen as usize)
-                            == crate::guard::opt_slice(ecube.data.cast::<u8>(), blen as usize));
-                if !ecube_same {
-                    return Err(seg_corrupt(format!("The net rollups of unit {u} differ from its live rows.")));
+                for (kind, si, what) in [(0, &cube, "cube"), (1, &ecube, "rollups")] {
+                    let (b, blen) = net_blob(seg, u, kind)?;
+                    let same = blen == (si.len as u32)
+                        && (blen == 0
+                            || crate::guard::opt_slice(b, blen as usize)
+                                == crate::guard::opt_slice(si.data.cast::<u8>(), blen as usize));
+                    if !same {
+                        return Err(seg_corrupt(format!("The net {what} of unit {u} differs from its live rows.")));
+                    }
                 }
                 for (c, uac) in ua.iter().enumerate().take(ncols) {
-                    let mut have = SiftCAggC::default();
-                    let got = net_agg_impl(seg, c as i32, u, &mut have)?;
+                    let have = net_agg(seg, c as i32, u)?;
                     if uac.nvals == u32::MAX {
-                        if got {
+                        if have.is_some() {
                             return Err(seg_corrupt(format!(
                                 "The net sums of leaf {c} in unit {u} are for a leaf that has none."
                             )));
                         }
                         continue;
                     }
-                    if !got || !put_agg(&have).same_sums(&put_agg(uac)) {
+                    if have.is_none_or(|h| !put_agg(&h).same_sums(&put_agg(uac))) {
                         return Err(seg_corrupt(format!(
                             "The net sums of leaf {c} in unit {u} differ from its live rows."
                         )));

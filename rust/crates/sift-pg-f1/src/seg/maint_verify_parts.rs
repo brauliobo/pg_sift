@@ -3,10 +3,10 @@ use crate::core::{SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SiftCZoneC};
 use crate::seg::dict::cseg_dict;
 use crate::seg::points::{Listing, find_row, lists_addresses, point_count};
 use crate::seg::points_stream::check_point_tids;
+use crate::seg::seg_corrupt;
 use crate::seg::segment::Segment;
 use crate::seg::sets::{SETS, open_set, unit_run};
 use crate::seg::sets_exports::{run_blob, unit_sketch};
-use crate::seg::{SiftColSegmentC, seg_corrupt};
 use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR, SiftColDef};
 use crate::table::col::runs::{SiftCPaggColC, sift_crun_matches};
 pub(super) use crate::table::col::setsum::SIFT_CSET_BLOOM;
@@ -42,14 +42,9 @@ pub(super) fn zone_equal(def: &SiftColDef, a: &SiftCZoneC, b: &SiftCZoneC) -> bo
     }
     def.store != SIFT_COLS_STR || a.set == b.set
 }
-pub(super) unsafe fn verify_set(
-    seg: *mut SiftColSegmentC,
-    c: c_int,
-    u: u32,
-    col: &SiftCPaggColC,
-) -> Result<(), SiftError> {
+pub(super) unsafe fn verify_set(seg: Segment<'_>, c: c_int, u: u32, col: &SiftCPaggColC) -> Result<(), SiftError> {
     unsafe {
-        let blob = SETS.blob(Segment::from_raw(seg), c, u)?;
+        let blob = SETS.blob(seg, c, u)?;
         if blob.is_empty() {
             return Ok(());
         }
@@ -68,14 +63,13 @@ pub(super) unsafe fn verify_set(
     }
 }
 pub(super) unsafe fn verify_run(
-    seg: *mut SiftColSegmentC,
+    seg: Segment<'_>,
     c: c_int,
     u: u32,
     col: &SiftCPaggColC,
-    keys: *const u64,
+    keys: &[u64],
 ) -> Result<(), SiftError> {
     unsafe {
-        let seg = Segment::from_raw(seg);
         let Some((r, at)) = unit_run(seg, c, u)? else {
             return Ok(());
         };
@@ -84,26 +78,20 @@ pub(super) unsafe fn verify_run(
         }
         let blob = run_blob(seg, at, &r)?;
         let def = &seg.columns()[c as usize];
-        if !sift_crun_matches(def, col, keys, blob.as_ptr(), blob.len() as u32) {
+        if !sift_crun_matches(def, col, keys.as_ptr(), blob.as_ptr(), blob.len() as u32) {
             return Err(seg_corrupt(format!("The sorted run of leaf {c} in unit {u} differs from its chunk.")));
         }
         Ok(())
     }
 }
-pub(super) unsafe fn verify_hll(
-    seg: *mut SiftColSegmentC,
-    c: c_int,
-    u: u32,
-    col: &SiftCPaggColC,
-) -> Result<(), SiftError> {
+pub(super) unsafe fn verify_hll(s: Segment<'_>, c: c_int, u: u32, col: &SiftCPaggColC) -> Result<(), SiftError> {
     unsafe {
-        let s = Segment::from_raw(seg);
         let blob = unit_sketch(s, c, u)?;
         if blob.is_empty() {
             return Ok(());
         }
         let def = &s.columns()[c as usize];
-        let dict = if def.store == SIFT_COLS_STR { cseg_dict(Segment::from_raw(seg), c)? } else { ptr::null_mut() };
+        let dict = if def.store == SIFT_COLS_STR { cseg_dict(s, c)? } else { ptr::null_mut() };
         let mut want = vec![0u8; blob.len().max(2048)];
         let wlen = sift_hll_build_buf(
             def as *const SiftColDef,
@@ -137,16 +125,15 @@ fn verify_point_entry(
     Ok(())
 }
 pub(super) unsafe fn verify_point(
-    seg: *mut SiftColSegmentC,
+    handle: Segment<'_>,
     c: c_int,
     u: u32,
     col: &SiftCPaggColC,
     grp: Option<&SiftCPaggColC>,
-    keys: *const u64,
+    keys: &[u64],
     listed: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let handle = Segment::from_raw(seg);
         let pcnt = point_count(handle, c)?;
         if pcnt == 0 {
             return Ok(());
@@ -164,7 +151,7 @@ pub(super) unsafe fn verify_point(
                 c,
                 opt_slice(col.key, nu),
                 opt_slice(col.nulls, nu.div_ceil(64)),
-                opt_slice(keys, nu),
+                &keys[..nu],
                 listed,
             )?;
             if !ok {

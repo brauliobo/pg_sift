@@ -10,7 +10,7 @@ use crate::pagg::rollup_read::sift_cpagg_rollup_decode;
 use crate::pagg::types::{SiftCHistC, SiftCPaggCensusC, SiftCPaggSpecC, SiftCRollupC, sift_cpagg_cal_key_ok};
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::seg::SiftColSegmentC;
-use crate::seg::core::cseg_unit_impl;
+use crate::seg::core::cseg_unit;
 use crate::seg::pagg::{unit_cube, unit_ecube, unit_rollup};
 use crate::seg::segment::Segment;
 use crate::table::col::api::{SiftColSchema, cschema_serialize_vec, sift_cschema_parse};
@@ -151,7 +151,7 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
         if blob.is_null() {
             return Ok(());
         }
-        let sc = (&*seg).schema;
+        let sc = s.schema();
         if rows {
             let len_u = len as usize;
             let orig = crate::guard::opt_slice(blob, len_u).to_vec();
@@ -413,8 +413,7 @@ pub unsafe fn sift_rs_test_col_damage_step(
             if section == 2 {
                 damage_object(&mut d, &cschema_serialize_vec(sc), sc, &mut t);
             } else {
-                let mut rlen = 0u32;
-                let rec = cseg_unit_impl(seg, u, &mut rlen)?;
+                let (rec, rlen) = cseg_unit(Segment::from_raw(seg), u)?;
                 let rslice = crate::guard::opt_slice(rec, rlen as usize);
                 if section == 0 {
                     damage_object(&mut d, rslice, ptr::null(), &mut t);

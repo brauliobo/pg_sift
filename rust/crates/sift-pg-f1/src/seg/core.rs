@@ -16,8 +16,9 @@ use crate::host::{sift_cseg_head_find, sift_cseg_head_keep};
 use crate::lane::live::CSiftLiveBridge;
 use crate::lane::live2::live_check;
 use crate::seg::dict::cseg_dict_release;
+use crate::seg::segment::Segment;
 use crate::seg::unitbuf::unit_room;
-use crate::seg::verify::{sift_rs_seg_mirror_attach, sift_rs_seg_mirror_copy};
+use crate::seg::verify::{mirror_attach, mirror_copy};
 use crate::seg::{
     SIFT_COL_PAD, SegHeadC, SegLeaf, SegPriv, SiftColSegmentC, as_cells, head_cached, payload_bytes, seg_corrupt,
     seg_hdrlen, seg_sec_ref,
@@ -65,21 +66,24 @@ fn seg_is_keyed(e: &SiftSegEntry) -> bool {
 pub(crate) fn seg_is_scope(e: &SiftSegEntry) -> bool {
     (e.flags & SIFT_SEG_SCOPE) != 0
 }
-pub(crate) unsafe fn seg_read_stream_impl(
-    seg: *mut SiftColSegmentC,
-    off: u64,
-    len: usize,
-    dst: *mut u8,
-) -> Result<(), SiftError> {
-    unsafe { sift_r3_sr_get_copy(seg, off, len, dst) }?;
+pub(crate) fn seg_read_stream(seg: Segment<'_>, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
+    // SAFETY: `seg` is an open segment, and `dst` is valid for `dst.len()` bytes.
+    unsafe { sift_r3_sr_get_copy(seg.as_ptr(), off, dst.len(), dst.as_mut_ptr())? };
     #[cfg(feature = "testing")]
+    // SAFETY: test fault-injection globals on backend thread.
     unsafe {
         let corrupt_at = sift_test_seg_flip_at;
-        if corrupt_at != u64::MAX && corrupt_at >= off && (corrupt_at - off) < (len as u64) {
-            opt_slice_mut(dst, len)[(corrupt_at - off) as usize] ^= sift_test_seg_flip_mask;
+        if corrupt_at != u64::MAX && corrupt_at >= off && (corrupt_at - off) < (dst.len() as u64) {
+            dst[(corrupt_at - off) as usize] ^= sift_test_seg_flip_mask;
         }
     }
     Ok(())
+}
+pub(crate) fn seg_read(seg: Segment<'_>, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
+    if head_cached() && mirror_copy(seg, off, dst)? {
+        return Ok(());
+    }
+    seg_read_stream(seg, off, dst)
 }
 pub(crate) unsafe fn seg_read_impl(
     seg: *mut SiftColSegmentC,
@@ -87,12 +91,8 @@ pub(crate) unsafe fn seg_read_impl(
     len: usize,
     dst: *mut u8,
 ) -> Result<(), SiftError> {
-    if head_cached() {
-        if unsafe { sift_rs_seg_mirror_copy(seg, off, len, dst) }? {
-            return Ok(());
-        }
-    }
-    unsafe { seg_read_stream_impl(seg, off, len, dst) }
+    // SAFETY: caller passes an open segment and a writable buffer of `len` bytes.
+    seg_read(unsafe { Segment::from_raw(seg) }, off, unsafe { opt_slice_mut(dst, len) })
 }
 fn read_tail_u32_pair(schema: &[u8], end: &mut usize, missing_msg: &str) -> Result<(u32, u32), SiftError> {
     if *end < 8 {
@@ -326,7 +326,7 @@ pub(crate) unsafe fn cseg_open_impl(
             {
                 return Err(seg_corrupt(format!("Sections do not tile the {size}-byte stream.")));
             }
-            sift_rs_seg_mirror_attach(seg, used as usize)?;
+            mirror_attach(Segment::from_raw(seg), used as usize)?;
             let mut head: *const SegHeadC = if head_cached() {
                 sift_cseg_head_find(index.cast(), entry.cast(), hdr.cast(), mcxt).cast()
             } else {
@@ -393,16 +393,6 @@ pub(crate) unsafe fn cseg_open_impl(
 }
 /// What the segment keeps for leaf `col`.
 ///
-/// # Safety
-/// `seg` is an open segment.
-pub(crate) unsafe fn leaf_state(seg: *const SiftColSegmentC, col: c_int) -> SegLeaf<'static> {
-    unsafe { &*seg }.state().leaf(col as usize)
-}
-/// # Safety
-/// `seg` is an open segment.
-pub(crate) unsafe fn change_leaf(seg: *const SiftColSegmentC, col: c_int, change: impl FnOnce(&mut SegLeaf<'static>)) {
-    unsafe { &*seg }.state().change_leaf(col as usize, change);
-}
 pub(crate) unsafe fn cseg_close_impl(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
         release_buffer((*seg).state().live_pin.replace(INVALID_BUFFER));
@@ -465,65 +455,45 @@ pub unsafe fn sift_cseg_unit_of_sb(seg: *const SiftColSegmentC, sb: u32) -> u32 
 pub unsafe extern "C" fn sift_cseg_units_len(seg: *const SiftColSegmentC) -> u64 {
     unsafe { seg_sec_ref(&*seg, SIFT_SEC_POSTINGS).len }
 }
-pub unsafe fn sift_cseg_unit_head_span(s: &SiftColSegmentC, u: u32, off: *mut u64, len: *mut u64) {
-    unsafe {
-        let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
-        *off = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + r.off;
-        *len = u64::from(r.len).min(SIFT_COL_UNIT_HEAD);
-    }
+pub(crate) fn unit_head_span(seg: Segment<'_>, u: u32) -> (u64, u64) {
+    let r = &seg.units()[u as usize];
+    (seg.section(SIFT_SEC_POSTINGS).off + r.off, u64::from(r.len).min(SIFT_COL_UNIT_HEAD))
 }
-pub(crate) unsafe fn cseg_unit_impl(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    len_out: *mut u32,
-) -> Result<*const u8, SiftError> {
+pub(crate) fn cseg_unit(seg: Segment<'_>, u: u32) -> Result<(*const u8, u32), SiftError> {
+    let pv = seg.state();
+    let r = seg.units()[u as usize];
+    // SAFETY: `seg.mcxt` is live; `unit_room` ensures `pv.unitbuf` has `r.len + SIFT_COL_PAD` bytes.
     unsafe {
-        let s = &*seg;
-        let pv = s.state();
-        let r = opt_slice(s.sbdir, s.nsb as usize)[u as usize];
-        unit_room(s.mcxt, pv, r.len)?;
-        let off = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + r.off;
+        unit_room(seg.mcxt, pv, r.len)?;
+        let off = seg.section(SIFT_SEC_POSTINGS).off + r.off;
         let buf = pv.unitbuf.get();
-        seg_read_impl(seg, off, r.len as usize, buf)?;
+        seg.read(off, opt_slice_mut(buf, r.len as usize))?;
         sift_pg_base::zero::zero_slice(buf.add(r.len as usize), SIFT_COL_PAD);
-        *len_out = r.len;
-        Ok(buf)
+        Ok((buf, r.len))
     }
 }
-pub(crate) unsafe fn cseg_unit_fill_impl(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    off: u32,
-    len: u32,
-) -> Result<(), SiftError> {
+pub(crate) fn cseg_unit_fill(seg: Segment<'_>, u: u32, off: u32, len: u32) -> Result<(), SiftError> {
+    let pv = seg.state();
+    let r = &seg.units()[u as usize];
+    let stream_off = seg.section(SIFT_SEC_POSTINGS).off + r.off + u64::from(off);
+    // SAFETY: `pv.unitbuf` was sized by `cseg_unit_head` for `r.len + SIFT_COL_PAD` bytes.
     unsafe {
-        let s = &*seg;
-        let pv = s.state();
-        let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
-        let stream_off = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + r.off + u64::from(off);
-        seg_read_impl(seg, stream_off, len as usize, pv.unitbuf.get().add(off as usize))?;
+        seg.read(stream_off, opt_slice_mut(pv.unitbuf.get().add(off as usize), len as usize))?;
         sift_pg_base::zero::zero_slice(pv.unitbuf.get().add(r.len as usize), SIFT_COL_PAD);
-        Ok(())
     }
+    Ok(())
 }
-pub(crate) unsafe fn cseg_unit_head_impl(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    len_out: &mut u32,
-    avail_out: &mut u32,
-) -> Result<*const u8, SiftError> {
+pub(crate) fn cseg_unit_head(seg: Segment<'_>, u: u32) -> Result<(*const u8, u32, u32), SiftError> {
+    let pv = seg.state();
+    let r = seg.units()[u as usize];
+    let (off, n) = unit_head_span(seg, u);
+    let mut avail = n as u32;
+    let ncols = seg.columns().len() as c_int;
+    // SAFETY: `seg.mcxt` is live; `unit_room` ensures `pv.unitbuf` has `r.len + SIFT_COL_PAD` bytes.
     unsafe {
-        let s = &*seg;
-        let pv = s.state();
-        let r = opt_slice(s.sbdir, s.nsb as usize)[u as usize];
-        unit_room(s.mcxt, pv, r.len)?;
-        let mut off = 0u64;
-        let mut n = 0u64;
-        sift_cseg_unit_head_span(s, u, &mut off, &mut n);
-        let mut avail = n as u32;
+        unit_room(seg.mcxt, pv, r.len)?;
         let buf = pv.unitbuf.get();
-        seg_read_impl(seg, off, avail as usize, buf)?;
-        let ncols = (&*s.schema).ncols_raw();
+        seg.read(off, opt_slice_mut(buf, avail as usize))?;
         loop {
             if avail >= r.len {
                 break;
@@ -532,90 +502,80 @@ pub(crate) unsafe fn cseg_unit_head_impl(
             if need == 0 {
                 break;
             }
-            cseg_unit_fill_impl(seg, u, avail, need - avail)?;
+            cseg_unit_fill(seg, u, avail, need - avail)?;
             avail = need;
         }
         if avail == r.len {
             sift_pg_base::zero::zero_slice(buf.add(r.len as usize), SIFT_COL_PAD);
         }
-        *len_out = r.len;
-        *avail_out = avail;
-        Ok(buf)
+        Ok((buf, r.len, avail))
     }
 }
-pub(crate) unsafe fn cseg_unit_view_impl(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    v: *mut SiftCUnitViewC,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let mut len = 0u32;
-        let mut avail = 0u32;
-        let rec = cseg_unit_head_impl(seg, u, &mut len, &mut avail)?;
-        let s = &*seg;
-        let ok = sift_cunit_parse_head(rec, avail, len, s.schema, v);
-        if !ok || (&*v).nrows != opt_slice(s.sbdir, s.nsb as usize)[u as usize].nrows {
-            return Ok(false);
-        }
-        sift_r3_set_unit_view_fill(v, seg, u);
-        Ok(true)
+pub(crate) fn cseg_unit_view(seg: Segment<'_>, u: u32, v: &mut SiftCUnitViewC) -> Result<bool, SiftError> {
+    let (rec, len, avail) = cseg_unit_head(seg, u)?;
+    // SAFETY: `rec` holds `avail` bytes of `len`; `seg.schema` is valid.
+    let ok = unsafe { sift_cunit_parse_head(rec, avail, len, seg.schema, v) };
+    if !ok || v.nrows != seg.units()[u as usize].nrows {
+        return Ok(false);
     }
+    // SAFETY: `v` and `seg` are valid for the unit view lifetime.
+    unsafe { sift_r3_set_unit_view_fill(v, seg.as_ptr(), u) };
+    Ok(true)
 }
-pub(crate) unsafe fn unit_stored_dirty(seg: *mut SiftColSegmentC, u: u32) -> Result<bool, SiftError> {
-    unsafe {
-        let s = &*seg;
-        let sb_lo = (&*s.hdr).sb_lo;
-        let dir = opt_slice(s.sbdir, s.nsb as usize);
-        if u >= s.nsb || dir[u as usize].id < sb_lo {
-            let id = if u < s.nsb { dir[u as usize].id } else { 0 };
-            return Err(seg_corrupt(format!(
-                "Unit {u} of {} (SB {id}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
-                s.nsb
-            )));
-        }
-        let idx = dir[u as usize].id - sb_lo;
-        let b = sift_r3_live_byte_kept(seg, idx / 8)?;
-        Ok(((b >> (idx % 8)) & 1) != 0)
+pub(crate) fn unit_stored_dirty(seg: Segment<'_>, u: u32) -> Result<bool, SiftError> {
+    let sb_lo = seg.header().sb_lo;
+    let dir = seg.units();
+    if u >= seg.nsb || dir[u as usize].id < sb_lo {
+        let id = if u < seg.nsb { dir[u as usize].id } else { 0 };
+        return Err(seg_corrupt(format!(
+            "Unit {u} of {} (SB {id}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
+            seg.nsb
+        )));
     }
+    let idx = dir[u as usize].id - sb_lo;
+    // SAFETY: `seg` is an open segment.
+    let b = unsafe { sift_r3_live_byte_kept(seg.as_ptr(), idx / 8)? };
+    Ok(((b >> (idx % 8)) & 1) != 0)
 }
-pub(crate) unsafe fn unit_dirty_impl(seg: *mut SiftColSegmentC, u: u32) -> Result<bool, SiftError> {
-    if !unsafe { sift_r3_dv_bits(seg, u) }.is_null() {
+pub(crate) fn unit_dirty(seg: Segment<'_>, u: u32) -> Result<bool, SiftError> {
+    // SAFETY: `seg` is an open segment.
+    if !unsafe { sift_r3_dv_bits(seg.as_ptr(), u) }.is_null() {
         return Ok(true);
     }
-    unsafe { unit_stored_dirty(seg, u) }
+    unit_stored_dirty(seg, u)
 }
-pub(crate) unsafe fn cseg_live_impl(seg: *mut SiftColSegmentC, u: u32, bits: *mut u64) -> Result<(), SiftError> {
-    unsafe {
-        let s = &*seg;
-        if u >= s.nsb {
-            return Err(seg_corrupt(format!("Unit {u} of {} is not a unit of this segment.", s.nsb)));
-        }
-        let dv_bits = sift_r3_dv_bits(seg, u);
-        let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
-        let n = r.nrows;
-        let nw = crate::seg::net::col_nwords(n) as u32;
-        if unit_stored_dirty(seg, u)? {
-            sift_r3_live_bits(seg, r.rank_base, n, bits, nw)?;
-        } else {
-            let sl = opt_slice_mut(bits, nw as usize);
-            sl.fill(0);
-            let full = (n / 64) as usize;
-            for w in sl.iter_mut().take(full) {
-                *w = u64::MAX;
-            }
-            if !n.is_multiple_of(64) {
-                sl[full] = (1u64 << (n % 64)) - 1;
-            }
-        }
-        let sl = opt_slice_mut(bits, nw as usize);
-        if !dv_bits.is_null() {
-            for (b, &dv) in sl.iter_mut().zip(opt_slice(dv_bits, nw as usize)) {
-                *b &= !dv;
-            }
+pub(crate) fn cseg_live(seg: Segment<'_>, u: u32, bits: &mut [u64]) -> Result<(), SiftError> {
+    if u >= seg.nsb {
+        return Err(seg_corrupt(format!("Unit {u} of {} is not a unit of this segment.", seg.nsb)));
+    }
+    // SAFETY: `seg` is an open segment.
+    let dv_bits = unsafe { sift_r3_dv_bits(seg.as_ptr(), u) };
+    let r = &seg.units()[u as usize];
+    let n = r.nrows;
+    let nw = crate::seg::net::col_nwords(n);
+    if unit_stored_dirty(seg, u)? {
+        // SAFETY: `seg` is open and `bits` has at least `nw` words.
+        unsafe { sift_r3_live_bits(seg.as_ptr(), r.rank_base, n, bits.as_mut_ptr(), nw as u32)? };
+    } else {
+        let sl = &mut bits[..nw];
+        sl.fill(0);
+        let full = (n / 64) as usize;
+        for w in sl.iter_mut().take(full) {
+            *w = u64::MAX;
         }
         if !n.is_multiple_of(64) {
-            sl[(n / 64) as usize] &= (1u64 << (n % 64)) - 1;
+            sl[full] = (1u64 << (n % 64)) - 1;
         }
-        Ok(())
     }
+    let sl = &mut bits[..nw];
+    if !dv_bits.is_null() {
+        // SAFETY: `dv_bits` has at least `nw` words when non-null.
+        for (b, &dv) in sl.iter_mut().zip(unsafe { opt_slice(dv_bits, nw) }) {
+            *b &= !dv;
+        }
+    }
+    if !n.is_multiple_of(64) {
+        sl[(n / 64) as usize] &= (1u64 << (n % 64)) - 1;
+    }
+    Ok(())
 }

@@ -27,7 +27,7 @@ const ARR_SAMPLE_ELEMS: u64 = 200_000;
 const ARR_COLUMNS: usize = 16;
 
 /// The runs of blocks that a sample reads, spread evenly over the heap.
-pub(crate) unsafe fn heap_stretches(heap: *mut HostRel) -> Result<Vec<Range<u32>>, SiftError> {
+pub(crate) unsafe fn heap_stretches(heap: &HostRel) -> Result<Vec<Range<u32>>, SiftError> {
     let blocks = unsafe { sift_r3_kc_heap_nblocks(heap)? };
     let count = CUBE_STRETCHES.min(blocks.div_ceil(CUBE_STRETCH_BLOCKS) as usize) as u32;
     let start = |at: u32| (u64::from(at) * u64::from(blocks) / u64::from(count)) as u32;
@@ -39,11 +39,11 @@ struct HeapSample<'a> {
     row: PgMemCtx<'a>,
 }
 impl HeapSample<'_> {
-    unsafe fn new(heap: *mut HostRel, name: &'static CStr) -> Result<Self, PgError> {
+    unsafe fn new(heap: &HostRel, name: &'static CStr) -> Result<Self, PgError> {
         // SAFETY: the caller holds the heap open and locked, and its context outlives the sample.
         unsafe {
             Ok(Self {
-                table: TableRows::new(heap.cast(), ptr::null_mut()),
+                table: TableRows::new(heap.as_ptr().cast(), ptr::null_mut()),
                 row: PgMemCtx::small(McxtRef::from_raw(ptr::null_mut()), name)?,
             })
         }
@@ -71,7 +71,7 @@ fn value_hash(token: Pg<'_>, row: TableRow<'_>, attribute: i16) -> u64 {
     row.value(token, attribute).map_or(1, |value| value.hash(token) | 2)
 }
 /// Counts the distinct values of each candidate in each stretch, and returns the stretches.
-pub(crate) unsafe fn cube_sample(heap: *mut HostRel, cands: &mut [CubeCandC]) -> Result<Vec<Range<u32>>, SiftError> {
+pub(crate) unsafe fn cube_sample(heap: &HostRel, cands: &mut [CubeCandC]) -> Result<Vec<Range<u32>>, SiftError> {
     let stretches = unsafe { heap_stretches(heap)? };
     let limit = unsafe { pg::cube_group_limit() } as u32;
     let mut sets = vec![[0u64; CUBE_SET_SLOTS]; cands.len()];
@@ -100,7 +100,7 @@ pub(crate) unsafe fn cube_sample(heap: *mut HostRel, cands: &mut [CubeCandC]) ->
 /// Counts the distinct pairs of values of two candidates in each stretch. The pair `x`, `y` is at
 /// `x * cands.len() + y`.
 pub(crate) unsafe fn rows_sample(
-    heap: *mut HostRel,
+    heap: &HostRel,
     stretches: &[Range<u32>],
     cands: &[CubeCandC],
 ) -> Result<Vec<RowsPairC>, SiftError> {
@@ -160,12 +160,12 @@ impl ArrayColumn {
         });
     }
 }
-unsafe fn array_columns(index: *mut HostRel) -> Result<Vec<ArrayColumn>, SiftError> {
+unsafe fn array_columns(index: &HostRel) -> Result<Vec<ArrayColumn>, SiftError> {
     let mut columns = Vec::new();
     unsafe {
-        let (_, first) = crate::leaf::helpers::index_attribute(index, 0);
+        let (_, first) = crate::leaf::helpers::index_attribute(index.as_ptr(), 0);
         for idx in 0..first.7 as i32 {
-            let (type_id, attribute) = crate::leaf::helpers::index_attribute(index, i64::from(idx));
+            let (type_id, attribute) = crate::leaf::helpers::index_attribute(index.as_ptr(), i64::from(idx));
             let hatt = attribute.1 as i16;
             if hatt == 0 || columns.len() == ARR_COLUMNS {
                 continue;
@@ -197,8 +197,8 @@ unsafe fn array_columns(index: *mut HostRel) -> Result<Vec<ArrayColumn>, SiftErr
 }
 /// Measures the array columns of an index over the rows of `sample`, or over the stretches without one.
 pub(crate) unsafe fn array_sample(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     stretches: &[Range<u32>],
     sample: *const CSiftColSample,
 ) -> Result<Vec<ArrCandResC>, SiftError> {
@@ -235,7 +235,7 @@ pub unsafe extern "C" fn keycols_col_stats(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |ok| {
-            if let Some((nd, c, w)) = sift_r3_kc_col_stats(heap, hatt)? {
+            if let Some((nd, c, w)) = sift_r3_kc_col_stats(&*heap, hatt)? {
                 *ndistinct = nd;
                 *corr = c;
                 *width = w;
@@ -250,5 +250,5 @@ pub unsafe extern "C" fn sift_col_auto_paths(
     index: *mut HostRel,
     sample: *const sift_abi::handles::SiftColSample,
 ) {
-    unsafe { pg_result(index, || crate::keycols::cube::sift_rs_col_auto_paths(heap, index, sample.cast())) };
+    unsafe { pg_result(index, || crate::keycols::cube::sift_rs_col_auto_paths(&*heap, &*index, sample.cast())) };
 }

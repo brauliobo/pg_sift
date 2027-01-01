@@ -1,6 +1,5 @@
 use crate::common::invariant_err;
-use crate::guard::opt_slice;
-use crate::tomb::runtime::{CSiftTombLog, CSiftTombMemo, spilled_range_inner, tomb_corrupt};
+use crate::tomb::runtime::{CSiftTombLog, CSiftTombMemo, tomb_corrupt};
 use crate::tomb::tomb::CSiftTomb;
 use crate::tomb::tomb::as_tomb_slice;
 use crate::xact::{self, SnapshotType, XidStatus};
@@ -115,17 +114,11 @@ pub(crate) fn xid_state(xid: u32) -> Result<c_int, SiftError> {
     Ok(logged()?.unwrap_or(XID_ABORTED))
 }
 fn collect_range_slices(log: &mut CSiftTombLog, lo: u64, hi: u64) -> Result<[&[CSiftTomb]; 3], SiftError> {
-    unsafe {
-        let (sp, ns) = spilled_range_inner(log, lo, hi)?;
-        let (m_all, r_all, s_sl) = (
-            opt_slice(log.ents, log.nents as usize),
-            opt_slice(log.recent, log.nrecent as usize),
-            opt_slice(sp, ns as usize),
-        );
-        let (mf, mc) = tomb_range_span(as_tomb_slice(m_all), lo, hi);
-        let (rf, rc) = tomb_range_span(as_tomb_slice(r_all), lo, hi);
-        Ok([&m_all[mf..mf + mc], &r_all[rf..rf + rc], s_sl])
-    }
+    let [main, recent] = [log.ents.entries(), log.recent.entries()].map(|entries| {
+        let (start, count) = tomb_range_span(as_tomb_slice(entries), lo, hi);
+        &entries[start..start + count]
+    });
+    Ok([main, recent, log.runs.spilled_range(lo, hi)?])
 }
 fn block_keys(first: u32, nblocks: u32) -> (u64, u64) {
     let end = u64::from(first) + u64::from(nblocks);
@@ -190,7 +183,7 @@ impl CSiftTombLog {
             }
             known = marked.map_err(|(off, blk)| {
                 let detail = format!("The log names the heap offset {off} of block {blk}.");
-                tomb_corrupt(core::ptr::from_ref(rel).cast_mut(), &detail)
+                tomb_corrupt(rel, &detail)
             })?;
             if !known {
                 break;

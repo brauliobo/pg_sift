@@ -7,12 +7,12 @@ use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::store_run::elem::f1_strview_impl;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::HostMemCtx;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::pg::{BOOLOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mem::alloc_typed_in;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftF1MemberC {
@@ -177,7 +177,7 @@ pub unsafe fn sift_rs_f1_member_value_leaf(
     }
 }
 pub(crate) unsafe fn f1_member_new_impl(
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
     lay: &SiftSrcLayoutC,
     value_leaf: c_int,
     path: *const sift_abi::PgList,
@@ -186,7 +186,7 @@ pub(crate) unsafe fn f1_member_new_impl(
     jsonb_cast: bool,
 ) -> Result<*mut SiftF1MemberC, SiftError> {
     unsafe {
-        let m = alloc_typed_in::<SiftF1MemberC>(cx, 1, true)?;
+        let m = alloc_typed_in::<SiftF1MemberC>(cx.as_ptr(), 1, true)?;
         let vl = &*lay.leaf.add(value_leaf as usize);
         let group = vl.parent;
         let is_text = vl.vtype == SCV_CODE;
@@ -272,7 +272,7 @@ fn row_element(m: &SiftF1MemberC, o: u32) -> (bool, i64) {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1_member_put_impl(
     m: &mut SiftF1MemberC,
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
     o: u32,
     n: u32,
     data: *mut SiftStrViewC,
@@ -344,17 +344,17 @@ pub(crate) unsafe fn f1_member_put_impl(
 unsafe fn fetch_member_payload(
     doc: usize,
     path: *const sift_abi::PgList,
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
 ) -> Result<Option<(*const c_char, u32)>, SiftError> {
     let (mut pay, mut plen) = (ptr::null(), 0u32);
-    let found = unsafe { member_payload_try(doc, path, cx, &mut pay, &mut plen) }?;
+    let found = unsafe { member_payload_try(doc, path, cx.as_ptr(), &mut pay, &mut plen) }?;
     Ok(found.then_some((pay, plen)))
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_member_doc(
     m: *const SiftF1MemberC,
     doc: usize,
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
     data: *mut SiftStrViewC,
     n: u32,
     raises: *mut u64,
@@ -374,7 +374,7 @@ pub unsafe fn sift_rs_f1_member_doc(
             return Ok(());
         }
         let mut v = SiftAggJsonValueC { text: ptr::null(), tlen: 0, value: 0 };
-        let x = agg_json_exc_read_try(mr.typid, mr.jsonb_cast, pay, plen, cx, &mut v)?;
+        let x = agg_json_exc_read_try(mr.typid, mr.jsonb_cast, pay, plen, cx.as_ptr(), &mut v)?;
         if x == JSON_EXTRACT_RAISES as c_int {
             *raises.add((n >> 6) as usize) |= 1u64 << (n & 63);
             *has_raises = true;
@@ -394,10 +394,10 @@ pub unsafe fn sift_rs_f1_member_doc(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f1_member_raise(mr: &SiftF1MemberC, doc: usize, cx: *mut HostMemCtx) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_f1_member_raise(mr: &SiftF1MemberC, doc: usize, cx: McxtRef<'_>) -> Result<(), SiftError> {
     unsafe {
         if let Some((pay, plen)) = fetch_member_payload(doc, mr.path, cx)? {
-            agg_json_exc_raise_try(mr.typid, mr.jsonb_cast, pay, plen, cx)?;
+            agg_json_exc_raise_try(mr.typid, mr.jsonb_cast, pay, plen, cx.as_ptr())?;
         }
         Ok(())
     }

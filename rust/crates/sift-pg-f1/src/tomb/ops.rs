@@ -24,7 +24,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::tomb::write::{
         CRewriteState, CSiftTombChan, TombKeepDvFn, TombKeepFn, sift_rs_f1_tomb_chan_same, tomb_journal_make_summary,
     };
-    pub(crate) use core::ffi::{CStr, c_char, c_int, c_void};
+    pub(crate) use core::ffi::{c_int, c_void};
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
     pub(crate) use core::sync::atomic::{AtomicU32, AtomicU64 as A64, Ordering as AOrd};
@@ -97,20 +97,16 @@ pub(crate) unsafe fn tomb_page_ptr(page: *mut u8) -> *mut CSiftTombPage {
 pub(crate) unsafe fn tomb_ents_ptr(page: *mut u8) -> *mut CSiftTomb {
     unsafe { page.add(SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_PAGE_INIT).cast() }
 }
-pub(crate) fn tomb_corrupt_rs(rel: *mut sift_abi::HostRel, detail: &str) -> Result<(), SiftError> {
+pub(crate) fn tomb_corrupt_rs(rel: &sift_abi::HostRel, detail: &str) -> Result<(), SiftError> {
     let rname = rel_name_string(rel);
     let msg = format!("relation \"{rname}\" has a corrupted tombstone log");
     try_raise_damage_data(rel, &msg, Some(detail))
 }
-pub(crate) fn f1lt_tomb_corrupt_cstr(rel: *mut sift_abi::HostRel, detail: *const c_char) -> Result<(), SiftError> {
-    let d = if detail.is_null() { "" } else { unsafe { CStr::from_ptr(detail) }.to_str().unwrap_or("") };
-    tomb_corrupt_rs(rel, d)
-}
-pub(crate) fn store_meta_minor_rs(idx: *mut sift_abi::HostRel) -> Result<u16, SiftError> {
+pub(crate) fn store_meta_minor_rs(idx: &sift_abi::HostRel) -> Result<u16, SiftError> {
     if try_rel_nblocks(idx)? == 0 {
         return Ok(0);
     }
-    let (b, p) = try_lane_read_locked(idx, SIFT_METAPAGE_BLKNO, PG_BUF_SHARE as i32)?;
+    let (b, p) = try_lane_read_locked(idx.as_ptr(), SIFT_METAPAGE_BLKNO, PG_BUF_SHARE as i32)?;
     let _guard = LockedBuf::new(b, p);
     unsafe {
         let d = p.add(SIFT_PAGE_DATA_OFFSET);
@@ -133,12 +129,12 @@ pub(crate) unsafe extern "C" fn stamp_minor_cb(m: *mut c_void, a: *mut c_void) -
         true
     }
 }
-pub(crate) fn store_meta_upgrade_minor_rs(idx: *mut sift_abi::HostRel, target: u16) -> Result<(), SiftError> {
+pub(crate) fn store_meta_upgrade_minor_rs(idx: &sift_abi::HostRel, target: u16) -> Result<(), SiftError> {
     if try_rel_nblocks(idx)? == 0 {
         return Ok(());
     }
     let mut a = MinorArg { target, changed: false };
-    try_meta_update(idx, stamp_minor_cb, ptr::from_mut(&mut a).cast())
+    unsafe { try_meta_update(idx, stamp_minor_cb, ptr::from_mut(&mut a).cast()) }
 }
 /* ---- HTAB, SyncBatch, CLOG/Vis compatibility helpers ---- */
 pub(crate) unsafe fn f1lt_hotm_enter_rs(
@@ -162,12 +158,11 @@ pub(crate) unsafe fn take_hot_links(hotm: &mut *mut sift_pg_sys::pg::HTAB) -> Re
     }
 }
 pub(crate) unsafe fn f1lt_tomb_table_count_rs(
-    rel: *mut sift_abi::HostRel,
-    e: *const CSiftSegEntry,
-    t: *const CSiftTombLog,
+    rel: &sift_abi::HostRel,
+    seg: &CSiftSegEntry,
+    tl: &CSiftTombLog,
 ) -> Result<Option<u64>, SiftError> {
     unsafe {
-        let (seg, tl) = (&*e, &*t);
         if seg.kind != sift_f1_store::dir_substrate::wire::SiftSegKind::WbufOpen as u8
             || seg.header_blk != tl.hdr
             || tl.last == INVALID_BLOCK_NUMBER
@@ -191,7 +186,7 @@ pub(crate) unsafe fn f1lt_tomb_table_count_rs(
     }
 }
 pub(crate) fn read_tomb_head(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     blk: u32,
     mode: u32,
     generation: u64,
@@ -199,7 +194,7 @@ pub(crate) fn read_tomb_head(
     try_read_checked_buf(rel, blk, mode, u32::from(SIFT_PT_WBUFHEADER), generation)
 }
 pub(crate) unsafe fn f1lt_read_tomb_hdr_rs(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     e: *const CSiftSegEntry,
 ) -> Result<CTombHdrInfo, SiftError> {
     unsafe {
@@ -226,7 +221,7 @@ pub(crate) unsafe fn f1lt_read_tomb_hdr_rs(
     }
 }
 pub(crate) unsafe fn f1lt_read_tomb_page_rs(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     generation: u64,
     blk: u32,
     from: u32,
@@ -276,7 +271,7 @@ pub(crate) unsafe fn f1lt_read_tomb_page_rs(
     }
 }
 pub(crate) fn jdir_checked(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     page: &LockedBuf,
     generation: u64,
     blk: u32,
@@ -286,13 +281,13 @@ pub(crate) fn jdir_checked(
 }
 /// Reads the entries from `from_pos` on, as many as fit `out`.
 pub(crate) fn f1lt_jdir_read_page_rs(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     generation: u64,
     blk: u32,
     from_pos: u16,
     out: &mut [PairJournalSummary],
 ) -> Result<Pjdir, SiftError> {
-    let (b, p) = try_lane_read_locked(rel, blk, PG_BUF_SHARE as i32)?;
+    let (b, p) = try_lane_read_locked(rel.as_ptr(), blk, PG_BUF_SHARE as i32)?;
     let page = LockedBuf::new(b, p);
     let dir = jdir_checked(rel, &page, generation, blk)?;
     let from = dir.entries(page.bytes()).skip(usize::from(from_pos));
@@ -300,21 +295,14 @@ pub(crate) fn f1lt_jdir_read_page_rs(
     Ok(dir)
 }
 pub(crate) fn jpages_store_rs(
-    log: *mut CSiftTombLog,
+    log: Option<&mut CSiftTombLog>,
     generation: u64,
     s: &PairJournalSummary,
 ) -> Result<(), SiftError> {
-    if log.is_null() {
-        return Ok(());
-    }
+    let Some(l) = log else { return Ok(()) };
     visit_phase(2);
+    l.ensure_journal_pages()?;
     unsafe {
-        let l = &mut *log;
-        if l.journal_pages.is_null() {
-            let p = crate::common::pg_alloc_aligned(l.cxt, size_of::<CSiftJournalPages>(), 8, true)?;
-            (*p.cast::<CSiftJournalPages>()).dir_blk = INVALID_BLOCK_NUMBER;
-            l.journal_pages = p.cast();
-        }
         let jp = &mut *(l.journal_pages.cast::<CSiftJournalPages>());
         jpages_store(jp, generation, *s);
     }

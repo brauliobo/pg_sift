@@ -11,24 +11,23 @@ use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SIFT_COLENC_ISTR, SiftCChunkC, SiftCUn
 use crate::pagg::build::sift_cpagg_leaf;
 use crate::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_check_excepts, sift_cpagg_leaves};
 use crate::pagg::types::SiftCLeafAggC;
-use crate::seg::core::{cseg_close_impl, cseg_unit_impl, sift_r3_live_ndead};
+use crate::seg::core::{cseg_close_impl, cseg_unit, sift_r3_live_ndead};
 use crate::seg::dict::cseg_dict;
 use crate::seg::dict_exports::{dict_counted, dict_hashed};
 use crate::seg::dict_search::{dict_count_check, dict_tsig_check, dict_verify_hash};
 use crate::seg::maint::verify_vers;
-use crate::seg::net_exports::sift_rs_cseg_net_verify;
+use crate::seg::net_exports::net_verify;
 use crate::seg::pagg::{unit_agg, unit_cube, unit_ecube, unit_xcube, unit_xecube};
 use crate::seg::points::point_count;
 use crate::seg::segment::Segment;
 use crate::seg::sets::{LeafPart, RUNS, SETS, SKETCHES, unit_run};
 use crate::seg::sets_exports::{key_table, unit_sketch};
-use crate::seg::verify::{sift_rs_cseg_verify_mirror, sift_rs_cseg_verify_points};
-use crate::seg::verify_super::sift_rs_cseg_verify_super;
+use crate::seg::verify::{verify_mirror, verify_points};
+use crate::seg::verify_super::verify_super;
 use crate::seg::vers_live::live_verify;
-use crate::seg::zone_prune::{sift_rs_cseg_verify_lst, sift_rs_cseg_zone};
+use crate::seg::zone_prune::{leaf_zone, verify_lst};
 use crate::seg::{
-    SIFT_COL_PAD, SIFT_CSET_EXACT_K, SIFT_SB_SHIFT, SiftColSegmentC, seg_corrupt, sift_r3_cchunk_decode,
-    sift_r3_cunit_chunk,
+    SIFT_COL_PAD, SIFT_CSET_EXACT_K, SIFT_SB_SHIFT, seg_corrupt, sift_r3_cchunk_decode, sift_r3_cunit_chunk,
 };
 use crate::table::col::api::{SIFT_COLK_GROUP, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLS_VAR};
 use crate::table::col::dict_order::{sift_cdict_str, sift_cstr_cmp};
@@ -40,7 +39,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 unsafe fn verify_unit(
-    seg: *mut SiftColSegmentC,
+    s: Segment<'_>,
     u: u32,
     keys: &mut [u64],
     listed: &mut [u64],
@@ -48,13 +47,11 @@ unsafe fn verify_unit(
     crows: &mut [Vec<u32>],
 ) -> Result<(), SiftError> {
     unsafe {
-        let s = Segment::from_raw(seg);
-        let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
+        let r = &s.units()[u as usize];
         let sc = s.schema;
-        let sc_r = &*sc;
-        let (ncols, mut len) = (sc_r.ncols(), 0u32);
-        let sc_cols = sc_r.cols();
-        let rec = cseg_unit_impl(seg, u, &mut len)?;
+        let sc_cols = s.columns();
+        let ncols = sc_cols.len();
+        let (rec, len) = cseg_unit(s, u)?;
         let (cubes, elem_cubes) = (unit_cube(s, u)?, unit_ecube(s, u)?);
         let ((cube, clen), (ecube, elen)) = (cubes.address(), elem_cubes.address());
         let mut v = SiftCUnitViewC::default();
@@ -89,9 +86,7 @@ unsafe fn verify_unit(
             let mut ch = SiftCChunkC::default();
             let has_ch = host_out(false, |output, err| sift_r3_cunit_chunk(&v, c as i32, &mut ch, output, err))?;
             if !has_ch {
-                let z = sift_pg_base::guard::result_out(SiftCZoneC::default(), |output| {
-                    sift_rs_cseg_zone(seg, c as i32, u, output)
-                })?;
+                let z = leaf_zone(s, c as i32, u)?;
                 if u64::from(z.nvals) != expected_n || u64::from(z.nnull) != expected_n {
                     return Err(seg_corrupt(format!(
                         "Unit {u} has no chunk for leaf {c}, whose zone says {} values, {} of them NULL, of {expected_n}.",
@@ -138,11 +133,10 @@ unsafe fn verify_unit(
             }
             let mut vals = vec![0i64; (ch.n as usize) + SIFT_COL_PAD / 8];
             host_result!(sift_r3_cchunk_decode(&ch, vals.as_mut_ptr()))?;
-            let mut stored = SiftCZoneC::default();
             let computed = host_out(SiftCZoneC::default(), |computed, eb| {
                 sift_rs_cchunk_zone(&ch, u32::from(def.store), computed, eb)
             })?;
-            { sift_rs_cseg_zone(seg, c as i32, u, &mut stored) }?;
+            let stored = leaf_zone(s, c as i32, u)?;
             if !zone_equal(def, &stored, &computed) {
                 return Err(seg_corrupt(format!(
                     "The zone of leaf {c} in the unit of SB {} differs from its chunk.",
@@ -179,13 +173,13 @@ unsafe fn verify_unit(
                     )));
                 }
             }
-            verify_set(seg, c as i32, u, &pc)?;
-            verify_run(seg, c as i32, u, &pc, keys.as_ptr())?;
-            verify_hll(seg, c as i32, u, &pc)?;
+            verify_set(s, c as i32, u, &pc)?;
+            verify_run(s, c as i32, u, &pc, keys)?;
+            verify_hll(s, c as i32, u, &pc)?;
             let grp = if def.parent >= 0 { Some(&pcol[def.parent as usize]) } else { None };
-            verify_point(seg, c as i32, u, &pc, grp, keys.as_ptr(), &mut listed[c])?;
+            verify_point(s, c as i32, u, &pc, grp, keys, &mut listed[c])?;
             if def.store == SIFT_COLS_STR && ch.enc != SIFT_COLENC_ISTR {
-                let d = cseg_dict(Segment::from_raw(seg), c as i32)?;
+                let d = cseg_dict(s, c as i32)?;
                 let dn = (&*d).n;
                 for i in 0..ch.n {
                     if !bit_test(ch.nulls, i) {
@@ -284,9 +278,8 @@ unsafe fn verify_unit(
         Ok(())
     }
 }
-unsafe fn verify_dicts(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
+fn verify_dicts(handle: Segment<'_>) -> Result<(), SiftError> {
     unsafe {
-        let handle = Segment::from_raw(seg);
         let fmt = handle.entry.format;
         for (c, def) in handle.columns().iter().enumerate() {
             if def.store != SIFT_COLS_STR {
@@ -366,9 +359,8 @@ fn verify_kinds(
     }
     Ok(())
 }
-pub unsafe fn sift_rs_cseg_verify(seg: *mut SiftColSegmentC, out: *mut u64) -> Result<(), SiftError> {
+pub(crate) fn verify_segment(s: Segment<'_>) -> Result<u64, SiftError> {
     unsafe {
-        let s = Segment::from_raw(seg);
         let ncols = s.columns().len();
         let mut haskt = [false; SIFT_COL_MAX_COLS];
         for (c, slot) in haskt.iter_mut().enumerate().take(ncols) {
@@ -377,9 +369,9 @@ pub unsafe fn sift_rs_cseg_verify(seg: *mut SiftColSegmentC, out: *mut u64) -> R
         let cur = sift_r3_mcxt_current();
         let kt = sift_ktab_begin(s.schema, haskt.as_ptr(), cur);
         live_verify(s)?;
-        sift_rs_cseg_verify_mirror(seg)?;
-        verify_vers(seg)?;
-        verify_dicts(seg)?;
+        verify_mirror(s)?;
+        verify_vers(s)?;
+        verify_dicts(s)?;
         let mut crows: Vec<Vec<u32>> = vec![Vec::new(); ncols];
         for (c, row_vec) in crows.iter_mut().enumerate() {
             if dict_counted(s, c as i32)? {
@@ -387,13 +379,13 @@ pub unsafe fn sift_rs_cseg_verify(seg: *mut SiftColSegmentC, out: *mut u64) -> R
                 *row_vec = vec![0u32; ((&*d).n as usize).max(1)];
             }
         }
-        let dense = sift_rs_cseg_verify_points(seg)?;
-        sift_rs_cseg_verify_lst(seg)?;
-        sift_rs_cseg_net_verify(seg)?;
+        let dense = verify_points(s)?;
+        verify_lst(s)?;
+        net_verify(s)?;
         let mut keys = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
         let mut listed = vec![0u64; ncols];
         for u in 0..s.nsb {
-            verify_unit(seg, u, &mut keys, &mut listed, kt, &mut crows)?;
+            verify_unit(s, u, &mut keys, &mut listed, kt, &mut crows)?;
             crate::pg::error::check_interrupts()?;
         }
         for (c, &lc) in listed.iter().enumerate() {
@@ -414,7 +406,7 @@ pub unsafe fn sift_rs_cseg_verify(seg: *mut SiftColSegmentC, out: *mut u64) -> R
                 dict_count_check(s, c as i32, row_vec)?;
             }
         }
-        sift_rs_cseg_verify_super(seg)?;
+        verify_super(s)?;
         for c in 0..ncols {
             verify_kinds(s, c, &SETS, "small-set summaries", |u| {
                 Ok(SETS.blob(s, c as i32, u)?.first().map_or(0, |&kind| match kind {
@@ -439,13 +431,12 @@ pub unsafe fn sift_rs_cseg_verify(seg: *mut SiftColSegmentC, out: *mut u64) -> R
                 Ok(unit_sketch(s, c as i32, u)?.first().map_or(0, |&form| u32::from(form)))
             })?;
         }
-        let mut live = (&*s.hdr).ndocs;
+        let mut live = s.header().ndocs;
         if (s.entry.flags & SIFT_SEG_DIRTY) != 0 {
-            let ndead = sift_r3_live_ndead(seg)?;
+            let ndead = sift_r3_live_ndead(s)?;
             live -= ndead;
         }
-        cseg_close_impl(seg)?;
-        *out = live;
-        Ok(())
+        cseg_close_impl(s.as_ptr())?;
+        Ok(live)
     }
 }

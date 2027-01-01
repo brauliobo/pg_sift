@@ -1,16 +1,16 @@
 use crate::c::sift_host_free;
 use crate::guard::{opt_slice, run_ffi};
 use crate::lane::lane::sift_rs_f1_blocks_to_extents;
+use crate::store::ops::try_dir_reload;
 use crate::store::shims::{
     sift_f1lt_visit_journal_summary, sift_f1tw_lock_try, sift_f1tw_prepare_dv2_try, sift_f1tw_rewrite_alloc_hdr_try,
     sift_f1tw_rewrite_drain_and_publish_try, sift_f1tw_rewrite_finish_hdr_try, sift_f1tw_rewrite_flush_page_try,
-    sift_f1tw_rewrite_keep_try, sift_f1tw_tomb_corrupt_try, sift_f1tw_unlock,
+    sift_f1tw_rewrite_keep_try, sift_f1tw_unlock,
 };
-use crate::store::store::sift_rs_f1_dir_reload;
 use crate::store::types::CSiftExtent;
 use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::iter::TombWalk;
-use crate::tomb::runtime::{sift_rs_f1_tomb_flatten, sift_rs_f1_tomb_sync, sift_tomb_find_seg, tomb_reset};
+use crate::tomb::runtime::{sift_rs_f1_tomb_sync, sift_tomb_find_seg, tomb_reset};
 use crate::tomb::tomb::{CSiftTomb, as_tomb_slice};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -61,29 +61,28 @@ pub(crate) struct CRewriteState {
 pub(crate) type TombKeepFn = unsafe extern "C" fn(*mut CSiftTomb, *mut c_void) -> bool;
 pub(crate) type TombKeepDvFn = unsafe extern "C" fn(*mut CSiftTomb, u32, *mut c_void) -> bool;
 fn rewrite_dv_inner(
-    rel: *mut sift_abi::HostRel,
-    t: *mut CSiftTombLog,
+    rel: &sift_abi::HostRel,
+    t: &mut CSiftTombLog,
     keep: TombKeepFn,
     keep_dv: Option<TombKeepDvFn>,
     arg: *mut c_void,
 ) -> Result<u64, SiftError> {
     loop {
         host_result!(sift_f1tw_lock_try(rel, false))?;
-        let (dir_slot, cxt) = unsafe { ((*t).dir, (*t).cxt) };
-        sift_rs_f1_dir_reload(rel, dir_slot, cxt)?;
+        let (dir_slot, cxt) = (t.dir, t.cxt);
+        unsafe { try_dir_reload(rel, &mut *dir_slot.cast(), &*cxt) }?;
         let old_ptr = unsafe { sift_tomb_find_seg((*dir_slot).cast()) };
         if old_ptr.is_null() {
             sift_f1tw_unlock(rel, false);
-            sift_f1tw_tomb_corrupt_try(rel, c"There is no tombstone segment.".as_ptr())?;
+            crate::tomb::ops::tomb_corrupt_rs(rel, "There is no tombstone segment.")?;
             return Err(SiftError::corrupt_index("There is no tombstone segment."));
         }
         let old = unsafe { *old_ptr };
         let old_gen = old.generation;
-        unsafe { tomb_reset(t, ptr::null()) };
+        tomb_reset(t, None);
         unsafe { sift_rs_f1_tomb_sync(rel, t, (*dir_slot).cast(), true) }?;
-        unsafe { sift_rs_f1_tomb_flatten(t) }?;
         let generation = crate::store::store::try_store_new_gen(rel)?;
-        let has_lineage = unsafe { (*t).keys.lineage != 0 };
+        let has_lineage = t.keys.lineage != 0;
         let dv2 = unsafe { sift_f1tw_prepare_dv2_try(rel, has_lineage)? };
         let mut st = CRewriteState {
             hb: INVALID_BUFFER,
@@ -140,8 +139,8 @@ fn rewrite_dv_inner(
         }
         drop(walk);
         let fresh = unsafe { sift_f1tw_rewrite_finish_hdr_try(rel, t, &old, generation, kept, &mut st)? };
-        let (mut nb2, bl) = unsafe { crate::lane::lane::try_lane_blocks(rel, &old)? };
-        let last_seen = unsafe { (*t).last };
+        let (mut nb2, bl) = unsafe { crate::lane::lane::try_lane_blocks(rel.as_ptr(), &old)? };
+        let last_seen = t.last;
         if last_seen == INVALID_BLOCK_NUMBER {
             nb2 = 0;
         } else if !bl.is_null() && nb2 > 0 {
@@ -165,11 +164,11 @@ fn rewrite_dv_inner(
         let _bd = BuiltDrop(built);
         sift_f1tw_unlock(rel, false);
         host_result!(sift_f1tw_lock_try(rel, true))?;
-        sift_rs_f1_dir_reload(rel, dir_slot, cxt)?;
+        unsafe { try_dir_reload(rel, &mut *dir_slot.cast(), &*cxt) }?;
         let old2_ptr = unsafe { sift_tomb_find_seg((*dir_slot).cast()) };
         if old2_ptr.is_null() {
             sift_f1tw_unlock(rel, true);
-            sift_f1tw_tomb_corrupt_try(rel, c"There is no tombstone segment.".as_ptr())?;
+            crate::tomb::ops::tomb_corrupt_rs(rel, "There is no tombstone segment.")?;
             return Err(SiftError::corrupt_index("There is no tombstone segment."));
         }
         let old2 = unsafe { *old2_ptr };
@@ -183,15 +182,15 @@ fn rewrite_dv_inner(
     }
 }
 fn call_rewrite_dv(
-    rel: *mut sift_abi::HostRel,
-    t: *mut CSiftTombLog,
+    rel: &sift_abi::HostRel,
+    t: &mut CSiftTombLog,
     keep: TombKeepFn,
     keep_dv: Option<TombKeepDvFn>,
     arg: *mut c_void,
 ) -> u64 {
     let mut out = 0u64;
     unsafe {
-        pg_rs_call(rel, |eb| {
+        pg_rs_call(rel.as_ptr(), |eb| {
             run_ffi(eb, || {
                 out = rewrite_dv_inner(rel, t, keep, keep_dv, arg)?;
                 Ok(())
@@ -207,7 +206,7 @@ pub unsafe extern "C" fn sift_tomb_rewrite_dv(
     keep_dv: Option<TombKeepDvFn>,
     arg: *mut c_void,
 ) -> u64 {
-    call_rewrite_dv(rel, t, keep, keep_dv, arg)
+    call_rewrite_dv(unsafe { &*rel }, unsafe { &mut *t }, keep, keep_dv, arg)
 }
 pub unsafe extern "C" fn sift_tomb_rewrite(
     rel: *mut sift_abi::HostRel,
@@ -215,5 +214,5 @@ pub unsafe extern "C" fn sift_tomb_rewrite(
     keep: TombKeepFn,
     arg: *mut c_void,
 ) -> u64 {
-    call_rewrite_dv(rel, t, keep, None, arg)
+    call_rewrite_dv(unsafe { &*rel }, unsafe { &mut *t }, keep, None, arg)
 }

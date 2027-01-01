@@ -1,9 +1,9 @@
+use crate::common::invariant_err;
 use crate::common::pg_alloc_u8 as pg_alloc;
-use crate::common::{host_out, invariant_err};
-use crate::guard::{opt_slice, run_ffi};
+use crate::guard::run_ffi;
 use crate::store::shims::{
     sift_f1lt_check_interrupts_try, sift_f1lt_jdir_read_page_try, sift_f1lt_journal_test_note,
-    sift_f1lt_read_tomb_page_try, sift_f1lt_rel_nblocks_try, sift_f1lt_visit_journal_phase,
+    sift_f1lt_read_tomb_page_try, sift_f1lt_visit_journal_phase,
 };
 use crate::tomb::runtime::{CSiftTombLog, CSiftTombPageRead, tomb_corrupt};
 use crate::tomb::tomb::{CSiftTomb, as_tomb_slice};
@@ -60,31 +60,38 @@ pub(crate) fn jpages_store(pg: &mut CSiftJournalPages, generation: u64, sum: Pai
     sl.generation = generation;
     sl.sum = sum;
 }
-pub(crate) fn jdir_err(rel: *mut HostRel, blk: u32, e: PjdirError) -> sift_host::SiftError {
+pub(crate) fn jdir_err(rel: &HostRel, blk: u32, e: PjdirError) -> sift_host::SiftError {
     let what = match e {
         PjdirError::Damaged => "is damaged",
         PjdirError::BadChecksum => "has a bad checksum",
     };
     tomb_corrupt(rel, &format!("Pair journal directory page {blk} {what}."))
 }
+impl CSiftTombLog {
+    pub(crate) fn ensure_journal_pages(&mut self) -> Result<(), sift_host::SiftError> {
+        if self.journal_pages.is_null() {
+            // SAFETY: the log owns the context and its page cache.
+            unsafe {
+                let pages = pg_alloc(self.cxt, size_of::<CSiftJournalPages>(), true)?.cast::<CSiftJournalPages>();
+                (*pages).dir_blk = INVALID_BLOCK_NUMBER;
+                self.journal_pages = pages.cast();
+            }
+        }
+        Ok(())
+    }
+}
 pub(crate) unsafe fn sift_rs_f1_journal_begin(
-    rel: *mut HostRel,
-    log: *mut CSiftTombLog,
+    rel: &HostRel,
+    t: &mut CSiftTombLog,
     xmin: u32,
-    tag_bits: *const u64,
-    cx: *mut sift_abi::HostMemCtx,
-    out: *mut *mut CSiftJournalWalk,
-) -> Result<(), sift_host::SiftError> {
+    tags: Option<&[u64; 4]>,
+    cx: *mut HostMemCtx,
+) -> Result<*mut CSiftJournalWalk, sift_host::SiftError> {
     unsafe {
         sift_f1lt_visit_journal_phase(0);
-        let t = log.as_mut().ok_or_else(|| invariant_err("null tomb log"))?;
-        let w_ptr = pg_alloc(cx.cast::<HostMemCtx>(), size_of::<CSiftJournalWalk>(), true)?.cast::<CSiftJournalWalk>();
+        let w_ptr = pg_alloc(cx, size_of::<CSiftJournalWalk>(), true)?.cast::<CSiftJournalWalk>();
         sift_f1lt_visit_journal_phase(1);
-        if t.journal_pages.is_null() {
-            let jp = pg_alloc(t.cxt, size_of::<CSiftJournalPages>(), true)?.cast::<CSiftJournalPages>();
-            (*jp).dir_blk = INVALID_BLOCK_NUMBER;
-            t.journal_pages = jp.cast();
-        }
+        t.ensure_journal_pages()?;
         let pg = &mut *t.journal_pages.cast::<CSiftJournalPages>();
         sift_f1lt_visit_journal_phase(2);
         if pg.generation != t.generation {
@@ -103,7 +110,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
                 host_result!(sift_f1lt_check_interrupts_try())?;
                 vis = vis.saturating_add(1);
                 if vis > 4096 {
-                    let nblks = host_out(0u32, |output, err| sift_f1lt_rel_nblocks_try(rel, output, err))?;
+                    let nblks = crate::store::host::try_rel_nblocks(rel)?;
                     if chain_step_is_cycle(vis, nblks, 4096) {
                         return Err(tomb_corrupt(rel, "The pair journal directory chain forms a loop."));
                     }
@@ -128,20 +135,16 @@ pub(crate) unsafe fn sift_rs_f1_journal_begin(
         let w = &mut *w_ptr;
         w.pages = t.journal_pages.cast();
         w.generation = t.generation;
-        w.rel = rel;
+        w.rel = rel.as_ptr();
         w.remaining = t.published;
         w.block = t.head;
         w.dir_blk = t.dir_head;
         w.xmin = xmin;
-        if !tag_bits.is_null() {
+        if let Some(bits) = tags {
             w.has_tags = true;
-            let tb = opt_slice(tag_bits, 4);
-            w.tag_bits.copy_from_slice(tb);
+            w.tag_bits = *bits;
         }
-        if let Some(o) = out.as_mut() {
-            *o = w_ptr;
-        }
-        Ok(())
+        Ok(w_ptr)
     }
 }
 pub(crate) unsafe fn sift_rs_f1_journal_next(
@@ -153,6 +156,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
         let _f = || {
             sift_f1lt_visit_journal_phase(3);
             let w = walk.as_mut().ok_or_else(|| invariant_err("null journal walk"))?;
+            let rel = &*w.rel;
             let pg = &mut *w.pages;
             let tags_opt = if w.has_tags { Some(&w.tag_bits) } else { None };
             while w.pos == w.read.nent {
@@ -167,13 +171,13 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
                 let bad_ord = if w.block == INVALID_BLOCK_NUMBER {
                     true
                 } else if w.ordinal > 4096 {
-                    let nblks = host_out(0u32, |output, err| sift_f1lt_rel_nblocks_try(w.rel, output, err))?;
+                    let nblks = crate::store::host::try_rel_nblocks(rel)?;
                     chain_step_is_cycle(w.ordinal, nblks, 4096)
                 } else {
                     false
                 };
                 if bad_ord {
-                    return Err(tomb_corrupt(w.rel, "The journal chain does not match its header."));
+                    return Err(tomb_corrupt(rel, "The journal chain does not match its header."));
                 }
                 let slot = pg.page[(w.block as usize) % JPAGES_SLOTS];
                 let mut have = slot.generation == w.generation && slot.sum.block == w.block;
@@ -181,7 +185,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
                 if !have && w.dir_blk != INVALID_BLOCK_NUMBER {
                     let mut single = PairJournalSummary::default();
                     let snap = sift_f1lt_jdir_read_page_try(
-                        w.rel,
+                        rel,
                         w.generation,
                         w.dir_blk,
                         w.dir_pos,
@@ -213,7 +217,7 @@ pub(crate) unsafe fn sift_rs_f1_journal_next(
                     sift_f1lt_journal_test_note(0, 0, 1);
                     continue;
                 }
-                sift_f1lt_read_tomb_page_try(w.rel, w.generation, w.block, 0, false, w.remaining, &mut w.read)?;
+                sift_f1lt_read_tomb_page_try(rel, w.generation, w.block, 0, false, w.remaining, &mut w.read)?;
                 let read_n = (w.read.nent as usize).min(SIFT_TOMB_CAP);
                 let rs_sum = build_journal_summary(w.block, w.read.next, as_tomb_slice(&w.read.entries[..read_n]));
                 jpages_store(pg, w.generation, rs_sum);

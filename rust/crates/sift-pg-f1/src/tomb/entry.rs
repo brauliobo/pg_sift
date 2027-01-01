@@ -5,7 +5,7 @@ use crate::lane::lane::{
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
 use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::iter::TombWalk;
-use crate::tomb::runtime::{sift_rs_f1_tomb_sync, sift_rs_f1_tomb_sync_hdr};
+use crate::tomb::runtime::{sift_rs_f1_tomb_sync, tomb_sync_hdr_inner};
 use crate::tomb::tomb::CSiftTomb;
 use crate::tomb::verdict::xid_state;
 use core::ffi::{c_char, c_int, c_void};
@@ -215,23 +215,23 @@ pub unsafe extern "C" fn sift_tomb_sync(rel: *mut sift_abi::HostRel, t: *mut CSi
     // SAFETY: `t` and `*(*t).dir` are valid pointers.
     let dir = unsafe { *(*t).dir };
     // SAFETY: caller passes valid relation and tomb log.
-    unsafe { pg_result(rel, || sift_rs_f1_tomb_sync(rel, t, dir.cast(), false)) };
+    unsafe { pg_result(rel, || sift_rs_f1_tomb_sync(&*rel, &mut *t, dir.cast(), false)) };
 }
 pub unsafe extern "C" fn sift_tomb_sync_header(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog) {
     // SAFETY: `t` and `*(*t).dir` are valid pointers.
     let dir = unsafe { *(*t).dir };
     // SAFETY: caller passes valid relation and tomb log.
-    unsafe { pg_result(rel, || sift_rs_f1_tomb_sync_hdr(rel, t, dir.cast())) };
+    unsafe { pg_result(rel, || tomb_sync_hdr_inner(&*rel, &mut *t, dir.cast()).map(|_| ())) };
 }
-pub unsafe fn sift_tomb_sync_at(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog, dir: *const c_void) {
+pub unsafe fn sift_tomb_sync_at(rel: &sift_abi::HostRel, t: &mut CSiftTombLog, dir: *const c_void) {
     // SAFETY: caller passes valid relation, tomb log, and dir snapshot.
-    unsafe { pg_result(rel, || sift_rs_f1_tomb_sync(rel, t, dir, false)) };
+    unsafe { pg_result(rel.as_ptr(), || sift_rs_f1_tomb_sync(rel, t, dir, false)) };
 }
-pub unsafe fn sift_tomb_sync_all(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog) {
-    // SAFETY: `t` and `*(*t).dir` are valid pointers.
-    let dir = unsafe { *(*t).dir };
+pub unsafe fn sift_tomb_sync_all(rel: &sift_abi::HostRel, t: &mut CSiftTombLog) {
+    // SAFETY: `t` and `*t.dir` are valid pointers.
+    let dir = unsafe { *t.dir };
     // SAFETY: caller passes valid relation and tomb log.
-    unsafe { pg_result(rel, || sift_rs_f1_tomb_sync(rel, t, dir.cast(), true)) };
+    unsafe { pg_result(rel.as_ptr(), || sift_rs_f1_tomb_sync(rel, t, dir.cast(), true)) };
 }
 #[pg_entry]
 pub fn sift_xid_state(xid: u32) -> Result<u32, SiftError> {

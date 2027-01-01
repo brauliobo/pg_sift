@@ -8,14 +8,15 @@ use crate::table::host_helpers::host_alloc;
 use core::ffi::c_char;
 use sift_abi::HostRel;
 use sift_host::SiftError;
-pub unsafe fn auto_point_impl(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
+pub unsafe fn auto_point_impl(heap: &HostRel, index: &HostRel) -> Result<(), SiftError> {
     unsafe {
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE) {
             return Ok(());
         }
-        let rel = crate::leaf::pg::keycols_info(index)?;
-        let opt = get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(index)).unwrap_or_default();
-        let ordopt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index));
+        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
+        let opt = get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(index.as_ptr()))
+            .unwrap_or_default();
+        let ordopt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index.as_ptr()));
         let ordauto = ordopt.as_deref().is_some_and(|s| auto_list_body(s).1) && rel.key_cut;
         let (_, autolist) = auto_list_body(&opt);
         if !opt.is_empty() && !autolist {
@@ -66,7 +67,8 @@ pub unsafe fn auto_point_impl(heap: *mut HostRel, index: *mut HostRel) -> Result
         }
         let rk_on = super::kc_opt_flags(index).rk_on;
         if rk_on {
-            let rk = get_opt_string(crate::col::am::tramps::sift_col_options_row_key(index)).unwrap_or_default();
+            let rk =
+                get_opt_string(crate::col::am::tramps::sift_col_options_row_key(index.as_ptr())).unwrap_or_default();
             if !list_has_str(&list, &rk) {
                 append_name(&mut list, &rk);
             }
@@ -83,14 +85,14 @@ pub unsafe fn auto_point_impl(heap: *mut HostRel, index: *mut HostRel) -> Result
 }
 /* ---------- FFI entrypoints ---------- */
 pub unsafe fn sift_rs_col_group_reason(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     name: *const c_char,
     out: &mut *const c_char,
 ) -> Result<(), SiftError> {
     unsafe {
         let target = cstr_to_str(name);
-        let rel = crate::leaf::pg::keycols_info(index)?;
+        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
         let ncols = (*rel.schema).ncols();
         let mut result = String::from("hint");
         for c in 0..ncols {
@@ -115,13 +117,13 @@ pub unsafe fn sift_rs_col_group_reason(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_auto_gorder(heap: *mut HostRel, index: *mut HostRel, layout: bool) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_col_auto_gorder(heap: &HostRel, index: &HostRel, layout: bool) -> Result<(), SiftError> {
     unsafe { auto_gorder_impl(heap, index, layout) }
 }
 pub use self::auto_point_impl as sift_rs_col_auto_point;
-pub unsafe fn sift_rs_col_build_gap(heap: *mut HostRel, index: *mut HostRel, out: &mut u32) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_col_build_gap(heap: &HostRel, index: &HostRel, out: &mut u32) -> Result<(), SiftError> {
     unsafe {
-        let rel = crate::leaf::pg::keycols_info(index)?;
+        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
         if !rel.key_cut {
             *out = 0;
             return Ok(());
@@ -132,8 +134,8 @@ pub unsafe fn sift_rs_col_build_gap(heap: *mut HostRel, index: *mut HostRel, out
             return Ok(());
         }
         let mut row = sift_r3_kc_point_base_bytes(heap, index)?;
-        let pt = get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(index));
-        let ord = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index));
+        let pt = get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(index.as_ptr()));
+        let ord = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index.as_ptr()));
         row +=
             point_dir_bytes(tuples, -1.0) * (list_len(pt.as_deref()) as f64) + 5.0 * (list_len(ord.as_deref()) as f64);
         let max_blk = f64::from(u32::MAX - 1) / 2.0;

@@ -75,7 +75,7 @@ pub struct BisectSlotC {
     pub code: u32,
     pub len: u16,
     pub hits: u8,
-    pub str_buf: [c_char; BISECT_STR],
+    pub str_buf: [u8; BISECT_STR],
     pub _pad: u8,
 }
 /// C-ABI mirror of `SiftCBisect` (120 bytes).
@@ -480,7 +480,7 @@ pub struct DictLookC {
     pub blkoff: [u16; DICT_BLOCK + 1],
     pub blkraw: [u8; DICT_BLOCK_RAW_MAX],
     pub blkz: [u8; DICT_BLOCK_RAW_MAX + DICT_BLOCK_HEAD],
-    pub buf: [c_char; SIFT_COL_DICT_MAX_ENTRY as usize],
+    pub buf: [u8; SIFT_COL_DICT_MAX_ENTRY as usize],
     pub _tail_pad: [u8; 7],
 }
 /// What the backend keeps of the header of a segment.

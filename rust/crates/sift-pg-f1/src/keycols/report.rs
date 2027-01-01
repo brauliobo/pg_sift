@@ -9,11 +9,11 @@ use crate::keycols::{
     append_name, cstr_to_str, get_opt_string, key_shaped_impl, set_chosen, sift_catalog_write_ok,
     sift_col_format_minor, sift_r3_kc_close_heap, sift_r3_kc_leaf_name, sift_r3_kc_open_heap, sift_r3_kc_try_lock_heap,
 };
-use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
+use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
 use crate::seg::core_exports::sift_rs_col_dir_read;
-use crate::seg::prune::sift_rs_cseg_pre_census;
+use crate::seg::prune::pre_census;
 use crate::seg::segment::Segment;
 use crate::seg::sets::SETS;
 use crate::table::col::setsum::sift_cset_pres_leaf_ok;
@@ -22,7 +22,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
-unsafe fn try_lock_for_report(index: *mut HostRel) -> Result<bool, SiftError> {
+unsafe fn try_lock_for_report(index: &HostRel) -> Result<bool, SiftError> {
     unsafe {
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE)
             || !sift_catalog_write_ok()
@@ -33,7 +33,7 @@ unsafe fn try_lock_for_report(index: *mut HostRel) -> Result<bool, SiftError> {
     }
 }
 pub unsafe fn sift_rs_col_auto_keys_merge(
-    index: *mut HostRel,
+    index: &HostRel,
     in_segs: *const SiftSegEntry,
     n: c_int,
     out: &mut bool,
@@ -43,9 +43,11 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
             *out = false;
             return Ok(());
         }
-        let rel = crate::leaf::pg::keycols_info(index)?;
+        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
         let pagg = &*rel.pagg;
-        if get_opt_string(crate::col::am::tramps::sift_col_options_key_columns(index)).is_some() && !pagg.keyauto {
+        if get_opt_string(crate::col::am::tramps::sift_col_options_key_columns(index.as_ptr())).is_some()
+            && !pagg.keyauto
+        {
             *out = false;
             return Ok(());
         }
@@ -55,10 +57,9 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
         let minor = sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
         let scan_res = (|| -> Result<(), SiftError> {
             for i in 0..(n as usize) {
-                let seg = cseg_open_impl(index, in_segs.add(i), cx)?;
+                let seg = cseg_open_impl(index.as_ptr(), in_segs.add(i), cx)?;
                 units += (*seg).nsb;
-                let mut census = SiftCPaggCensusC::default();
-                sift_rs_cseg_pre_census(seg, rel.pagg, minor, 0, &mut census)?;
+                let census = pre_census(Segment::from_raw(seg), &*rel.pagg, minor, 0)?;
                 for d in 0..(pagg.ndims as usize) {
                     if !pagg.dim[d].cal {
                         cubed[pagg.dim[d].leaf as usize] += census.dim[d];
@@ -99,29 +100,28 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
     }
 }
 pub unsafe fn sift_rs_col_pagg_rewrite(
-    index: *mut HostRel,
+    index: &HostRel,
     in_segs: *const SiftSegEntry,
     n: c_int,
     spec: *mut SiftCPaggSpecC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let rel = crate::leaf::pg::keycols_info(index)?;
+        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
         *spec = *rel.pagg;
         let sr = &mut *spec;
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE)
-            || (get_opt_string(crate::col::am::tramps::sift_col_options_key_columns(index)).is_some() && !sr.keyauto)
+            || (get_opt_string(crate::col::am::tramps::sift_col_options_key_columns(index.as_ptr())).is_some()
+                && !sr.keyauto)
         {
             return Ok(());
         }
-        let flags = super::kc_opt_flags(index);
-        let (_ko_auto, _kc_auto, dl_auto, _rk_on, _arrlen, _has_scope) =
-            (flags.ko_auto, flags.kc_auto, flags.dl_auto, flags.rk_on, flags.arrlen, flags.has_scope);
+        let dl_auto = super::kc_opt_flags(index).dl_auto;
         let cur = sift_r3_mcxt_current();
         let cx: *mut HostMemCtx = sift_r3_mcxt_create(cur, c"sift_col rewrite keys", false)?;
         let (ncols, mut kept) = ((*rel.schema).ncols(), false);
         let scan_res = (|| -> Result<(), SiftError> {
             for i in 0..(n as usize) {
-                let seg = cseg_open_impl(index, in_segs.add(i), cx)?;
+                let seg = cseg_open_impl(index.as_ptr(), in_segs.add(i), cx)?;
                 for l in 0..ncols {
                     let def = &(*rel.schema).cols()[l];
                     if !sr.set[l] && !sr.hll[l] && sift_cset_pres_leaf_ok(rel.schema, def) {
@@ -147,15 +147,16 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_auto_keys_report(index: *mut HostRel) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_col_auto_keys_report(index: &HostRel) -> Result<(), SiftError> {
     unsafe {
-        let rel = crate::leaf::pg::keycols_info(index)?;
+        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
         let spec = &*rel.pagg;
         let cur = sift_r3_mcxt_current();
         let cx: *mut HostMemCtx = sift_r3_mcxt_create(cur, c"sift_col auto keys", false)?;
-        let snap: *mut sift_abi::HostSnap =
-            host_out(ptr::null_mut(), |output, err| sift_rs_col_dir_read(index, 0, false, ptr::null(), output, err))?
-                .cast();
+        let snap: *mut sift_abi::HostSnap = host_out(ptr::null_mut(), |output, err| {
+            sift_rs_col_dir_read(index.as_ptr(), 0, false, ptr::null(), output, err)
+        })?
+        .cast();
         let mut nsegs: c_int = 0;
         let segs = sift_r3_dir_segs(snap.cast(), &mut nsegs);
         let minor = sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed);
@@ -167,11 +168,10 @@ pub unsafe fn sift_rs_col_auto_keys_report(index: *mut HostRel) -> Result<(), Si
                 if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_SCOPE) != 0 {
                     continue;
                 }
-                let seg = cseg_open_impl(index, e, cx)?;
+                let seg = cseg_open_impl(index.as_ptr(), e, cx)?;
                 let (nsb, ncols) = ((*seg).nsb, (*(*seg).schema).ncols());
                 units += nsb;
-                let mut census = SiftCPaggCensusC::default();
-                sift_rs_cseg_pre_census(seg, rel.pagg, minor, 0, &mut census)?;
+                let census = pre_census(Segment::from_raw(seg), &*rel.pagg, minor, 0)?;
                 for d in 0..(spec.ndims as usize) {
                     if !spec.dim[d].cal {
                         cubed[spec.dim[d].leaf as usize] += census.dim[d];

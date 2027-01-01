@@ -17,9 +17,10 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::pg::{BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, NAMEDATALEN, NAMEOID, NUMERICOID};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 #[inline]
 unsafe fn src_bit(bits: *const u64, r: u32) -> bool {
     unsafe { crate::common::bit_test(bits, r) }
@@ -105,7 +106,7 @@ unsafe fn unit_next(sp: &mut SiftF1SrcC) -> Result<bool, SiftError> {
             }
             for a in 0..nelem {
                 let el = sp.elem[a].elems as *mut SiftF1ElemsC;
-                f1_elems_unit_impl(&mut *el, rd, src, &unit, bits, unit_cx)?;
+                f1_elems_unit_impl(&mut *el, rd, src, &unit, bits, McxtRef::from_raw(unit_cx))?;
             }
             sp.pos = 0;
             return Ok(true);
@@ -175,7 +176,7 @@ unsafe fn src_vet_batch(sp: &mut SiftF1SrcC, out: &mut SiftAggBatchC) -> Result<
     }
 }
 unsafe fn code_datum(
-    batch_cx: *mut HostMemCtx,
+    batch_cx: McxtRef<'_>,
     typid: u32,
     v: &SiftSrcVecC,
     r: u32,
@@ -187,7 +188,7 @@ unsafe fn code_datum(
         let (p, len) = srcdict_lookup(dict, code, &mut buf)?;
         if image {
             let l = len as usize;
-            let dst = pg_alloc(batch_cx, l.max(1), 8, false)? as *mut u8;
+            let dst = pg_alloc(batch_cx.as_ptr(), l.max(1), 8, false)? as *mut u8;
             if l > 0 {
                 sift_pg_base::guard::copy_opt(p as *const u8, dst, l);
             }
@@ -198,7 +199,7 @@ unsafe fn code_datum(
             let out = cstring_to_text_datum_try(p, len)?;
             return Ok(out);
         }
-        let name = pg_alloc(batch_cx, NAMEDATALEN, 8, true)? as *mut u8;
+        let name = pg_alloc(batch_cx.as_ptr(), NAMEDATALEN, 8, true)? as *mut u8;
         let copy_len = (len as usize).min(NAMEDATALEN - 1);
         if copy_len > 0 {
             sift_pg_base::guard::copy_opt(p as *const u8, name, copy_len);
@@ -210,7 +211,7 @@ fn datum_of(sp: &mut SiftF1SrcC, i: usize, l: &SiftSrcLeafC, v: &SiftSrcVecC, r:
     unsafe {
         let (typid, is_table, batch_cx) = (sp.r#in.col[i].typid, sp.r#in.is_table, sp.batch_cx);
         if l.vtype == SCV_CODE {
-            return code_datum(batch_cx, typid, v, r, l.wide || l.arrhead);
+            return code_datum(McxtRef::from_raw(batch_cx), typid, v, r, l.wide || l.arrhead);
         }
         if typid == NUMERICOID {
             let is_nan = !v.ovf.is_null() && src_bit(v.ovf, r);
@@ -325,7 +326,7 @@ unsafe fn put_col(sp: &mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
                     sift_pg_base::zero::zero_slice(sv, 1);
                 } else if !v.dict.is_null() {
                     let code = ptr::read_unaligned(v.data.cast::<u32>().add(r as usize));
-                    crate::store_run::elem::f1_strview_impl(sp.batch_cx, &mut *sv, &*v.dict, code)?;
+                    crate::store_run::elem::f1_strview_impl(McxtRef::from_raw(sp.batch_cx), &mut *sv, &*v.dict, code)?;
                 } else {
                     let s: &[u8] = if src_int(v.data.cast(), SCV_I32, r) != 0 { b"true" } else { b"false" };
                     *sv = strview_inline(s);
@@ -383,8 +384,15 @@ unsafe fn batch_fill(sp: &mut SiftF1SrcC) -> Result<usize, SiftError> {
     unsafe {
         batch_start(sp);
         sp.vet_from = -1;
-        let (rd, src, batch_cx, ncols, nmasks, nelem, score_col) =
-            (sp.rd, sp.src, sp.batch_cx, sp.r#in.ncols as usize, sp.r#in.nmasks as usize, sp.nelem, sp.score_col);
+        let (rd, src, batch_cx, ncols, nmasks, nelem, score_col) = (
+            sp.rd,
+            sp.src,
+            McxtRef::from_raw(sp.batch_cx),
+            sp.r#in.ncols as usize,
+            sp.r#in.nmasks as usize,
+            sp.nelem,
+            sp.score_col,
+        );
         let mut n = 0usize;
         loop {
             if n >= SIFT_VEC_LEN {

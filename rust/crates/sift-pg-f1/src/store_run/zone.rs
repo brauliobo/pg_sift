@@ -15,8 +15,9 @@ use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::TEXTOID;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::mem::alloc_typed_in;
 pub unsafe extern "C" fn sift_f1_spec_scan(
     scan: *const SiftF1ScanC,
@@ -52,13 +53,13 @@ pub(crate) unsafe fn sift_rs_f1_zone_compile_quals(
     heap: *mut HostRel,
     indexqual: *mut sift_abi::PgList,
     _jsonqual: *mut sift_abi::PgList,
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
     out: *mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            *out = zone_compile_quals_try(heap, indexqual.cast(), cx)?.cast();
+            *out = zone_compile_quals_try(heap, indexqual.cast(), cx.as_ptr())?.cast();
             Ok(())
         })
     }

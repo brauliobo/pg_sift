@@ -4,14 +4,11 @@ use crate::core::chunk_dec::sift_rs_cchunk_decode;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_chunk, sift_rs_cunit_keys};
 use crate::core::{SiftCChunkC, SiftCUnitViewC};
 use crate::seg::SiftColSegmentC;
-use crate::seg::core::cseg_unit_impl;
+use crate::seg::core::cseg_unit;
 use crate::seg::segment::Segment;
 use crate::seg::sets::{SETS, unit_run};
 use crate::seg::sets_exports::run_blob;
-use crate::seg::test::{
-    sift_rs_cseg_test_ktab_span, sift_rs_cseg_test_point_span, sift_rs_cseg_test_run_span, sift_rs_cseg_test_set_span,
-    sift_rs_cseg_test_super_span,
-};
+use crate::seg::test::damage_span;
 use crate::table::col::runs::SIFT_CRUN_IDENT;
 use crate::table::col::runs::{SiftCPaggColC, sift_crun_entries, sift_crun_head, sift_crun_matches};
 use crate::table::col::setsum::{SIFT_CSET_BLOOM, SIFT_CSET_EXACT, SIFT_CSET_HDR, SIFT_CSET_PLIST, SIFT_CSET_PRES};
@@ -21,14 +18,14 @@ use core::ffi::c_int;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 pub use sift_pg_col::host::types::CBlobDamage;
 pub(crate) const TEST_VALS: [u8; 6] = [0x00, 0x01, 0x02, 0x7F, 0x80, 0xFF];
-unsafe fn parse_seg_unit_view(seg: *mut SiftColSegmentC, u: u32) -> Result<(usize, SiftCUnitViewC), SiftError> {
+fn parse_seg_unit_view(seg: Segment<'_>, u: u32) -> Result<(usize, SiftCUnitViewC), SiftError> {
     unsafe {
-        let (sc, ncols) = ((*seg).schema, (*(*seg).schema).ncols());
-        let mut rlen = 0u32;
-        let rec = cseg_unit_impl(seg, u, &mut rlen)?;
+        let (sc, ncols) = (seg.schema(), seg.columns().len());
+        let (rec, rlen) = cseg_unit(seg, u)?;
         let mut uv = SiftCUnitViewC::default();
         if !sift_cunit_parse(rec, rlen, sc, &raw mut uv) {
             return Err(SiftError::invariant("unit does not parse"));
@@ -57,13 +54,14 @@ pub unsafe fn sift_rs_test_unit_set_damage(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
+            let seg = Segment::from_raw(seg);
             let (ncols, uv) = parse_seg_unit_view(seg, u)?;
             let d = &mut *d;
             for c in 0..ncols {
                 if d.blobs >= max_blobs {
                     break;
                 }
-                let orig = SETS.blob(Segment::from_raw(seg), c as i32, u)?.to_vec();
+                let orig = SETS.blob(seg, c as i32, u)?.to_vec();
                 if orig.is_empty() {
                     continue;
                 }
@@ -193,18 +191,19 @@ pub unsafe fn sift_rs_test_unit_run_damage(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let (sc, sb_id) = ((*seg).schema, (*(*seg).sbdir.add(u as usize)).id);
+            let seg = Segment::from_raw(seg);
+            let sb_id = seg.units()[u as usize].id;
             let (ncols, uv) = parse_seg_unit_view(seg, u)?;
             let d = &mut *d;
             for c in 0..ncols {
                 if d.blobs >= max_blobs {
                     break;
                 }
-                let Some((r, at)) = unit_run(Segment::from_raw(seg), c as i32, u)? else {
+                let Some((r, at)) = unit_run(seg, c as i32, u)? else {
                     continue;
                 };
                 d.blobs += 1;
-                let orig = run_blob(Segment::from_raw(seg), at, &r)?;
+                let orig = run_blob(seg, at, &r)?;
                 let (len_u, len) = (orig.len(), orig.len() as u32);
                 let mut copy = vec![0u8; len_u];
                 let mut ords = vec![0u32; r.n as usize + 1];
@@ -221,7 +220,7 @@ pub unsafe fn sift_rs_test_unit_run_damage(
                     lo: 0,
                     hi: 0,
                 };
-                let def = (*sc).cols_ptr().add(c);
+                let def = &seg.columns()[c];
                 if r.kind == SIFT_CRUN_ORD {
                     d.kinds[0] += 1;
                 }
@@ -297,12 +296,16 @@ pub unsafe fn sift_rs_test_seg_span(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        match which {
-            0 => sift_pg_base::guard::run_ffi(err, || sift_rs_cseg_test_super_span(seg, off, len, out)),
-            1 => sift_pg_base::guard::run_ffi(err, || sift_rs_cseg_test_run_span(seg, off, len, used, out)),
-            2 => sift_pg_base::guard::run_ffi(err, || sift_rs_cseg_test_set_span(seg, off, len, used, out)),
-            3 => sift_pg_base::guard::run_ffi(err, || sift_rs_cseg_test_ktab_span(seg, off, len, used, out)),
-            _ => sift_pg_base::guard::run_ffi(err, || sift_rs_cseg_test_point_span(seg, off, len, used, out)),
-        }
+        sift_pg_base::guard::run_ffi(err, || {
+            let cx = McxtRef::from_raw(core::ptr::null_mut());
+            let span = damage_span(Segment::from_raw(seg), cx, which)?;
+            *out = span.is_some();
+            if let Some(span) = span {
+                *off = span.offset;
+                *len = span.len;
+                *used = span.used.map_or(core::ptr::null_mut(), <[u8]>::as_mut_ptr);
+            }
+            Ok(())
+        })
     }
 }

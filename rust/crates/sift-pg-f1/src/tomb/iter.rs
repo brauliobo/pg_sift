@@ -42,7 +42,7 @@ impl TombWalk {
         // SAFETY: the caller passes a live log.
         let t = unsafe { log.as_mut() }.ok_or_else(|| invariant_err("null tomb log"))?;
         tomb_flatten_inner(t)?;
-        let runs = t.runs().map(|runs| runs.entries.merged()).transpose()?;
+        let runs = t.runs.get().map(|runs| runs.entries.merged()).transpose()?;
         Ok(Self { log, at: 0, runs, record: Vec::new() })
     }
 
@@ -127,7 +127,7 @@ pub(crate) struct TombKeyWalk {
 }
 
 fn spilled(log: &CSiftTombLog, from: u64) -> VecDeque<TombCursor> {
-    log.runs().map(|runs| runs.entries.cursors(from).into()).unwrap_or_default()
+    log.runs.get().map(|runs| runs.entries.cursors(from).into()).unwrap_or_default()
 }
 
 impl TombKeyWalk {

@@ -1,6 +1,7 @@
 use crate::common::{host_out, pg_alloc_aligned as pg_alloc};
 use crate::store_run::*;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 pub(crate) unsafe fn sift_rs_f1_close(base: *mut u8) -> Result<(), SiftError> {
     unsafe { delta_close_try(base.cast()) }?;
     unsafe { f1_close_pg_try(base.cast()) }
@@ -91,7 +92,7 @@ unsafe fn bind_columns(sp: &mut SiftF1SrcC) -> Result<(), SiftError> {
             sp.lay,
             sp.rels,
             sp.rd,
-            sp.cx,
+            McxtRef::from_raw(sp.cx),
         );
         let lay = &*lay_ptr;
         let leaves = opt_slice(lay.leaf, lay.nleaves.max(0) as usize);
@@ -261,7 +262,7 @@ unsafe fn bind_columns(sp: &mut SiftF1SrcC) -> Result<(), SiftError> {
 unsafe fn bind_elems(sp: &mut SiftF1SrcC, spec: &[SiftF1ElemSpecC], n: c_int) -> Result<(), SiftError> {
     unsafe {
         sp.nelem = n;
-        let (cx, lay) = (sp.cx, &*sp.lay);
+        let (cx, lay) = (McxtRef::from_raw(sp.cx), &*sp.lay);
         let leaves = opt_slice(lay.leaf, lay.nleaves.max(0) as usize);
         for (a, esp) in spec.iter().enumerate() {
             let elems = f1_elems_new_impl(cx, esp, lay)?;
@@ -276,7 +277,7 @@ unsafe fn bind_elems(sp: &mut SiftF1SrcC, spec: &[SiftF1ElemSpecC], n: c_int) ->
     }
 }
 pub(crate) unsafe fn f1_source_open_impl(
-    parent: *mut HostMemCtx,
+    parent: McxtRef<'_>,
     snap: *mut sift_abi::HostSnap,
     in_ptr: *const SiftAggInputC,
     quals: *const sift_pg_agg_exec::abi::agg::CSiftAggVexpr,
@@ -285,8 +286,9 @@ pub(crate) unsafe fn f1_source_open_impl(
     unsafe {
         let none: SiftF1ScanC = sift_pg_base::zero::FromZeros::new_zeroed();
         let scan = if scan_ptr.is_null() { &none } else { &*scan_ptr };
-        let cx =
-            host_out(ptr::null_mut(), |output, err| allocset_create(parent, c"sift f1 source".as_ptr(), output, err))?;
+        let cx = host_out(ptr::null_mut(), |output, err| {
+            allocset_create(parent.as_ptr(), c"sift f1 source".as_ptr(), output, err)
+        })?;
         let sp_ptr = alloc_typed_in::<SiftF1SrcC>(cx, 1, true)?;
         let sp = &mut *sp_ptr;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
@@ -352,7 +354,7 @@ pub unsafe extern "C" fn sift_rs_f1_source_open(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
-        let s = unsafe { f1_source_open_impl(parent, snap, in_ptr.cast(), quals, scan)? };
+        let s = unsafe { f1_source_open_impl(McxtRef::from_raw(parent), snap, in_ptr.cast(), quals, scan)? };
         unsafe { *out = s.cast() };
         Ok(())
     };
@@ -377,7 +379,7 @@ pub unsafe extern "C" fn sift_rs_f1_open(
             let mut cx = ptr::null_mut();
             let mut snap = ptr::null_mut();
             f1_open_estate(estate, &mut cx, &mut snap);
-            let s = f1_source_open_impl(cx, snap, in_ptr.cast(), quals, ptr::null())?;
+            let s = f1_source_open_impl(McxtRef::from_raw(cx), snap, in_ptr.cast(), quals, ptr::null())?;
             *out = s.cast();
             Ok(())
         };

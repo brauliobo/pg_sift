@@ -1,14 +1,13 @@
 //! Looks keys up in the point directory of a leaf.
 use crate::abi::bm::{
     SIFT_CPOINT_DENSE, SIFT_CPOINT_EMPTY, SIFT_CPOINT_LIST, SIFT_CPOINT_SEG_ROWS, SIFT_CPOINT_TID_LIST,
-    SIFT_CPOINT_TID_MAXOFF, sift_r3_mcxt_current,
+    SIFT_CPOINT_TID_MAXOFF,
 };
 use crate::seg::core::unit_of_sb;
 use crate::seg::points_read::point_leaves;
 use crate::seg::segment::Segment;
 use crate::seg::{PointLeafC, SIFT_SB_SHIFT, seg_corrupt};
 use crate::table::col::point::{SiftCPackParC, sift_cpoint_hash};
-use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
 use sift_abi::varint::get_varint_upto;
 use sift_host::SiftError;
@@ -502,20 +501,4 @@ pub(super) fn lists_all(seg: Segment<'_>, col: c_int, mut rows: Vec<(i64, u64)>)
         }
     }
     Ok(true)
-}
-pub(super) unsafe fn copy_slice_to_host_out<T: Copy>(
-    items: &[T],
-    align: usize,
-    out_ptr: *mut *mut T,
-    out_len: *mut u32,
-    out_ok: *mut bool,
-) {
-    unsafe {
-        let cx = sift_r3_mcxt_current();
-        let dst: *mut T = host_alloc(cx, items.len().max(1) * size_of::<T>(), align, false).cast();
-        sift_pg_base::guard::write_slice(dst, items.as_ref());
-        *out_ptr = dst;
-        *out_len = items.len() as u32;
-        *out_ok = true;
-    }
 }

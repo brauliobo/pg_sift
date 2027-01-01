@@ -222,14 +222,16 @@ impl SiftColValueC {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftCDictLookC {
-    pub find: unsafe extern "C" fn(look: *const SiftCDictLookC, s: *const c_char, len: u32) -> i64,
-    pub match_fn: unsafe extern "C" fn(
-        look: *const SiftCDictLookC,
-        op: c_int,
-        c: *const SiftColValueC,
-        nvals: c_int,
-        lut: *mut u64,
-    ) -> u32,
+    pub find: Option<unsafe extern "C" fn(look: *const SiftCDictLookC, s: *const c_char, len: u32) -> i64>,
+    pub match_fn: Option<
+        unsafe extern "C" fn(
+            look: *const SiftCDictLookC,
+            op: c_int,
+            c: *const SiftColValueC,
+            nvals: c_int,
+            lut: *mut u64,
+        ) -> u32,
+    >,
     pub str_fn: unsafe extern "C" fn(look: *const SiftCDictLookC, code: u32, len: *mut u32) -> *const c_char,
 }
 #[cfg(feature = "host-pg")]

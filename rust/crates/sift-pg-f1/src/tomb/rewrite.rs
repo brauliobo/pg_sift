@@ -11,14 +11,14 @@ use crate::tomb::ops::{
 };
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
-fn read_jdir_locked(rel: *mut sift_abi::HostRel, blk: u32, generation: u64) -> Result<(LockedBuf, Pjdir), SiftError> {
+fn read_jdir_locked(rel: &sift_abi::HostRel, blk: u32, generation: u64) -> Result<(LockedBuf, Pjdir), SiftError> {
     let (b, p) = try_read_checked_buf(rel, blk, PG_BUF_EXCL, SIFT_PT_WBUFDATA as u32, generation)?;
     let guard = LockedBuf::new(b, p);
     let dir = jdir_checked(rel, &guard, generation, blk)?;
     Ok((guard, dir))
 }
 fn read_tomb_head_guard(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     header_blk: u32,
     lock: u32,
     generation: u64,
@@ -26,11 +26,11 @@ fn read_tomb_head_guard(
     let (b, p) = read_tomb_head(rel, header_blk, lock, generation)?;
     Ok(LockedBuf::new(b, p))
 }
-fn alloc_page_guard(rel: *mut sift_abi::HostRel, ptype: u16, generation: u64) -> Result<LockedBuf, SiftError> {
-    let b = unsafe { try_alloc_page(rel, ptype, generation)? };
+fn alloc_page_guard(rel: &sift_abi::HostRel, ptype: u16, generation: u64) -> Result<LockedBuf, SiftError> {
+    let b = try_alloc_page(rel, ptype, generation)?;
     Ok(LockedBuf::new(b, ptr::null_mut()))
 }
-fn prepare_pjdir_v2(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
+fn prepare_pjdir_v2(rel: &sift_abi::HostRel) -> Result<bool, SiftError> {
     let mut qa = InspectLimits::default();
     unsafe { qa.read() };
     if qa.n0 >= u32::from(SIFT_F2_FMT_2_4) {
@@ -39,8 +39,8 @@ fn prepare_pjdir_v2(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     Ok(store_meta_minor_rs(rel)? >= SIFT_FORMAT_MINOR_PJDIR_CRC)
 }
 pub(crate) fn tomb_jdir_append_rs(
-    rel: *mut sift_abi::HostRel,
-    log: *mut CSiftTombLog,
+    rel: &sift_abi::HostRel,
+    log: Option<&mut CSiftTombLog>,
     generation: u64,
     header_blk: u32,
     sum: &PairJournalSummary,
@@ -95,11 +95,11 @@ pub(crate) fn tomb_jdir_append_rs(
     drop((ob, hb, ndb));
     jpages_store_rs(log, generation, sum)
 }
-pub(crate) fn tomb_lock_seg_rs(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog) -> Result<CSiftSegEntry, SiftError> {
+pub(crate) fn tomb_lock_seg_rs(rel: &sift_abi::HostRel, t: &CSiftTombLog) -> Result<CSiftSegEntry, SiftError> {
     unsafe {
         try_lock_page(rel, SIFT_TOMB_LOCK_BLKNO, false)?;
-        let (dir, cxt) = ((*t).dir, (*t).cxt);
-        if let Err(e) = try_dir_reload(rel, dir, cxt) {
+        let (dir, cxt) = (t.dir, t.cxt);
+        if let Err(e) = try_dir_reload(rel, &mut *dir.cast(), &*cxt) {
             unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
             return Err(e);
         }
@@ -112,19 +112,18 @@ pub(crate) fn tomb_lock_seg_rs(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog
     }
 }
 pub(crate) unsafe fn tomb_prep_rs(
-    rel: *mut sift_abi::HostRel,
-    log: *mut CSiftTombLog,
+    rel: &sift_abi::HostRel,
+    log: Option<&mut CSiftTombLog>,
     e: &CSiftSegEntry,
     mut tail: u32,
-    ents: *const CSiftTomb,
-    n: c_int,
+    entries: &[CSiftTomb],
 ) -> Result<CSiftTombAppend, SiftError> {
     unsafe {
         if tail == INVALID_BLOCK_NUMBER {
-            tail = lane_read_header_rs(rel, e)?.lanes[0].tail;
+            tail = lane_read_header_rs(rel.as_ptr(), e)?.lanes[0].tail;
         }
         let mut lane = 0i32;
-        let tb_raw = lane_lock_tail_rs(rel, e.generation, &tail, 1, &mut lane)?;
+        let tb_raw = lane_lock_tail_rs(rel.as_ptr(), e.generation, &tail, 1, &mut lane)?;
         if tb_raw == INVALID_BUFFER {
             tomb_corrupt_rs(rel, "The tombstone segment is sealed.")?;
         }
@@ -138,11 +137,10 @@ pub(crate) unsafe fn tomb_prep_rs(
             tomb_corrupt_rs(rel, &msg)?;
             return Err(SiftError::corrupt_index(msg));
         }
-        let entries = sift_pg_base::guard::opt_slice(ents, n as usize);
         let mut count = sift_f1_store::tomb::tomb_page_prefix(entries, SIFT_TOMB_CAP - used as usize)? as i32;
         if count == 0 {
-            let first_kind = (*ents).kind;
-            let sd = log.is_null() || (*log).keys.lineage != 0 || first_kind >= SIFT_TOMB_JOURNAL_FIRST;
+            let first_kind = entries[0].kind;
+            let sd = log.as_ref().is_none_or(|log| log.keys.lineage != 0) || first_kind >= SIFT_TOMB_JOURNAL_FIRST;
             let mut sum = PairJournalSummary::default();
             if sd {
                 let cur_blk = buf_page_info(tail_buf.buf).blk;
@@ -157,7 +155,7 @@ pub(crate) unsafe fn tomb_prep_rs(
             let mut cr = false;
             let old_tb = tail_buf.into_raw().0;
             let new_buf = lane_grow_rs(
-                rel,
+                rel.as_ptr(),
                 e.generation,
                 e.header_blk,
                 lane,
@@ -180,30 +178,30 @@ pub(crate) unsafe fn tomb_prep_rs(
     }
 }
 pub(crate) unsafe fn tomb_append_seg_rs(
-    rel: *mut sift_abi::HostRel,
-    log: *mut CSiftTombLog,
+    rel: &sift_abi::HostRel,
+    mut log: Option<&mut CSiftTombLog>,
     e: &CSiftSegEntry,
     mut tail: u32,
-    mut ents: *const CSiftTomb,
-    mut n: c_int,
+    mut entries: &[CSiftTomb],
 ) -> Result<u32, SiftError> {
-    while n > 0 {
-        let mut ap = unsafe { tomb_prep_rs(rel, log, e, tail, ents, n)? };
-        let res =
-            unsafe { pg_leaf!(StoreWal; p0: rel, p1: ptr::from_mut(&mut ap), p2: ents.cast_mut(), n0: 10).try_call() };
+    while !entries.is_empty() {
+        let mut ap = unsafe { tomb_prep_rs(rel, log.as_deref_mut(), e, tail, entries)? };
+        let res = unsafe {
+            pg_leaf!(StoreWal; p0: rel.as_ptr(), p1: ptr::from_mut(&mut ap), p2: entries.as_ptr().cast_mut(), n0: 10)
+                .try_call()
+        };
         tail = buf_page_info(ap.tail).blk;
         unsafe {
             UnlockReleaseBuffer(ap.head);
             UnlockReleaseBuffer(ap.tail);
         }
         res?;
-        ents = unsafe { ents.add(ap.count as usize) };
-        n -= ap.count;
+        entries = &entries[ap.count as usize..];
     }
     Ok(tail)
 }
 /* ---- Rewrite helpers called by `core_tomb_write.rs` ---- */
-pub(crate) unsafe fn f1tw_prepare_dv2_rs(rel: *mut sift_abi::HostRel, has_lineage: bool) -> Result<bool, SiftError> {
+pub(crate) unsafe fn f1tw_prepare_dv2_rs(rel: &sift_abi::HostRel, has_lineage: bool) -> Result<bool, SiftError> {
     let dv2 = if has_lineage { prepare_pjdir_v2(rel)? } else { false };
     #[cfg(feature = "testing")]
     unsafe {
@@ -212,7 +210,7 @@ pub(crate) unsafe fn f1tw_prepare_dv2_rs(rel: *mut sift_abi::HostRel, has_lineag
     Ok(dv2)
 }
 pub(crate) unsafe fn f1tw_rewrite_alloc_hdr_rs(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     generation: u64,
     s: *mut CRewriteState,
 ) -> Result<(), SiftError> {
@@ -236,7 +234,7 @@ pub(crate) unsafe fn f1tw_rewrite_keep_rs(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     generation: u64,
     has_lineage: bool,
     dv2: bool,
@@ -306,8 +304,8 @@ pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
-    rel: *mut sift_abi::HostRel,
-    t: *const CSiftTombLog,
+    rel: &sift_abi::HostRel,
+    t: &CSiftTombLog,
     old: *const CSiftSegEntry,
     generation: u64,
     kept: u64,
@@ -315,7 +313,7 @@ pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
 ) -> Result<CSiftSegEntry, SiftError> {
     let s = unsafe { &mut *s_ptr };
     if s.prev == INVALID_BUFFER {
-        let pbuf = unsafe { try_alloc_page(rel, SIFT_PT_WBUFDATA, generation)? };
+        let pbuf = try_alloc_page(rel, SIFT_PT_WBUFDATA, generation)?;
         s.prev = pbuf;
         s.head = buf_page_info(pbuf).blk;
         try_xlog_edit_one(rel, s.prev, 0, |pg| unsafe { sift_lane_init_page(pg.as_mut_ptr(), SIFT_TOMB_PAGE_INIT) })?;
@@ -338,8 +336,8 @@ pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
         let th = &mut *tomb_hdr_ptr(hp);
         th.magic = SIFT_TOMB_MAGIC;
         th.nentries = kept;
-        th.chan = (*t).chan;
-        th.keys = (*t).keys;
+        th.chan = t.chan;
+        th.keys = t.keys;
         page_set_used(page_mut(hp), SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE);
     });
     let hb_blk = buf_page_info(s.hb).blk;
@@ -358,8 +356,8 @@ pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
-    rel: *mut sift_abi::HostRel,
-    t: *mut CSiftTombLog,
+    rel: &sift_abi::HostRel,
+    t: &CSiftTombLog,
     old: *const CSiftSegEntry,
     fresh: *const CSiftSegEntry,
     built: *const CSiftExtent,
@@ -369,11 +367,11 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
     unsafe {
         #[cfg(feature = "testing")]
         let hold_start = crate::store::host::GetCurrentTimestamp();
-        let (old_seg, fresh_seg, known, init_from) = (*old, *fresh, (*t).last, (*t).lastcnt);
+        let (old_seg, fresh_seg, known, init_from) = (*old, *fresh, t.last, t.lastcnt);
         let mut tb = known;
         let mut from = init_from;
         if tb == INVALID_BLOCK_NUMBER {
-            tb = lane_read_header_rs(rel, &old_seg)?.lanes[0].head;
+            tb = lane_read_header_rs(rel.as_ptr(), &old_seg)?.lanes[0].head;
             from = 0;
         }
         let mut ttail = INVALID_BLOCK_NUMBER;
@@ -402,12 +400,12 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
             }
             tb = tp.next;
             UnlockReleaseBuffer(b);
-            ttail = tomb_append_seg_rs(rel, ptr::null_mut(), &fresh_seg, ttail, pg_buf.as_ptr(), m as i32)?;
+            ttail = tomb_append_seg_rs(rel, None, &fresh_seg, ttail, &pg_buf[..m])?;
             ntail += m as u32;
             from = 0;
         }
         visit_phase(7);
-        let hdr2 = lane_read_header_rs(rel, &old_seg)?;
+        let hdr2 = lane_read_header_rs(rel.as_ptr(), &old_seg)?;
         let mut db2 = hdr2.lanes[SIFT_TOMB_DIR_LANE].head;
         if db2 != INVALID_BLOCK_NUMBER {
             let cap2 = text.len() + hdr2.lanes[SIFT_TOMB_DIR_LANE].npages as usize;

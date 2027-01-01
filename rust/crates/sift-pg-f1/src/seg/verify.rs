@@ -2,18 +2,16 @@ use crate::abi::bm::{
     SEG_HDR_EXTENTS_OFF, SIFT_CGORD_HDR, SIFT_COL_FORMAT_EXACTSLOT, SIFT_CPOINT_TID_MAXOFF, SIFT_PAGE_PAYLOAD,
 };
 use crate::common::align8_u64;
-use crate::seg::core::seg_read_impl;
-use crate::seg::gorder::sub::{
-    cseg_gorder_str_impl, seg_gord_dir_read_impl, seg_gord_dirent_impl, seg_gord_gat_impl, seg_gord_leaf_impl,
-    seg_gord_perm_impl, seg_gord_strs_impl,
-};
+use crate::seg::core::{seg_read_stream, unit_of_sb};
+use crate::seg::gorder::core::gord_grp_read;
+use crate::seg::gorder::core_exports::gorder_chunk;
+use crate::seg::gorder::sub::{gord_dir_read, gord_dirent, gord_gat, gord_leaf, gord_perm, gord_strs, gorder_str};
 use crate::seg::points::{Addresses, read_codes, row_list_len};
 use crate::seg::points_read::point_leaves;
 use crate::seg::segment::Segment;
 use crate::seg::{
-    PointLeafC, SIFT_CGORD_CAP, SIFT_CGORD_DIRENT, SIFT_SB_SHIFT, SiftColSegmentC, cgord_anchor_bytes, cgord_anchors,
-    payload_bytes, seg_corrupt, seg_hdrlen, sift_r3_cseg_gorder_chunk, sift_r3_cseg_unit_of_sb,
-    sift_r3_seg_gord_grp_read, sift_r3_seg_read_stream,
+    PointLeafC, SIFT_CGORD_CAP, SIFT_CGORD_DIRENT, SIFT_SB_SHIFT, cgord_anchor_bytes, cgord_anchors, payload_bytes,
+    seg_corrupt, seg_hdrlen,
 };
 use crate::table::col::gorder::read::{SiftCGOrdGrpRunC, sift_cgord_groups_check, sift_cgord_groups_done};
 use crate::table::col::gorder::seek::SiftCGOrdGrpC;
@@ -50,21 +48,19 @@ fn cpoint_pk_tid(par: &SiftCPackParC, code: u64) -> u64 {
     ((par.pbase + code / pmul) << 16) | (code % pmul)
 }
 /* ---------- verify.c ---------- */
-unsafe fn verify_gorder(seg: *mut SiftColSegmentC, col: c_int, total: u32) -> Result<(), SiftError> {
+fn verify_gorder(handle: Segment<'_>, col: c_int, total: u32) -> Result<(), SiftError> {
+    let Some(g) = gord_leaf(handle, col)? else {
+        return Ok(());
+    };
+    // SAFETY: `g` lives in `handle.state().go`.
     unsafe {
-        let Some(g) = seg_gord_leaf_impl(seg, col)? else {
-            return Ok(());
-        };
-        let gr = &*g;
+        let gr = &mut *g;
         let mut run = SiftCGOrdGrpRunC { vnext: 0, nnext: gr.hdr.values, prev: 0, started: false };
         if gr.hdr.strbytes != 0 {
-            let _ = seg_gord_strs_impl(seg, &mut *g, col)?;
+            let _ = gord_strs(handle, gr, col)?;
         }
-        {
-            seg_gord_dir_read_impl(seg, g, col)?;
-            let _ = seg_gord_gat_impl(seg, g, col)?;
-        }
-        let gr = &*g;
+        gord_dir_read(handle, gr, col)?;
+        let _ = gord_gat(handle, gr, col)?;
         if gr.hdr.vtotal != 0 {
             if gr.hdr.vtotal > total || (gr.hdr.entries - gr.hdr.values) > total - gr.hdr.vtotal {
                 return Err(seg_corrupt(format!(
@@ -82,7 +78,7 @@ unsafe fn verify_gorder(seg: *mut SiftColSegmentC, col: c_int, total: u32) -> Re
         let vchunks = gr.hdr.values.div_ceil(gr.hdr.crows);
         let mut pf = 0i64;
         for c in 0..gr.hdr.chunks {
-            let d = seg_gord_dirent_impl(seg, g, col, c)?;
+            let d = gord_dirent(handle, gr, col, c)?;
             if u64::from(d.off) != next || (gr.hdr.gcol < 0 && c > 0 && c < vchunks && d.first < pf) {
                 return Err(seg_corrupt(format!(
                     "The global order of leaf {col} has a malformed directory entry {c}."
@@ -108,7 +104,7 @@ unsafe fn verify_gorder(seg: *mut SiftColSegmentC, col: c_int, total: u32) -> Re
                 if r / 2 >= wat + wn {
                     wat = r / 2;
                     wn = VERIFY_GROUPS.min(gr.hdr.ngroups - wat);
-                    sift_r3_seg_gord_grp_read(seg, g, col, wat, wn, win.as_mut_ptr())?;
+                    gord_grp_read(handle, gr, col, wat, &mut win[..wn as usize])?;
                     if !sift_cgord_groups_check(&gr.hdr, &mut run, win.as_ptr(), wn) {
                         return Err(seg_corrupt(format!("The global order of leaf {col} has malformed groups.")));
                     }
@@ -120,8 +116,7 @@ unsafe fn verify_gorder(seg: *mut SiftColSegmentC, col: c_int, total: u32) -> Re
                 let chunk = p / gr.hdr.crows;
                 if chunk != have {
                     have = chunk;
-                    let mut got = 0u32;
-                    sift_r3_cseg_gorder_chunk(seg, col, have, key.as_mut_ptr(), addr.as_mut_ptr(), &mut got)?;
+                    let _ = gorder_chunk(handle, col, have, &mut key, &mut addr)?;
                 }
                 let slot = (p % gr.hdr.crows) as usize;
                 let k = key[slot];
@@ -153,10 +148,9 @@ unsafe fn verify_gorder(seg: *mut SiftColSegmentC, col: c_int, total: u32) -> Re
         if gr.hdr.strbytes != 0 {
             let mut seen = if gr.hdr.strperm { vec![0u8; (gr.nstr as usize) / 8 + 1] } else { Vec::new() };
             for r in 0..gr.nstr {
-                let mut slen = 0u32;
-                let _ = cseg_gorder_str_impl(seg, col, r, &mut slen)?;
+                let _ = gorder_str(handle, col, r)?;
                 if !seen.is_empty() {
-                    let code = seg_gord_perm_impl(seg, g, col, r)? as usize;
+                    let code = gord_perm(handle, gr, col, r)? as usize;
                     if (seen[code / 8] >> (code % 8)) & 1 != 0 {
                         return Err(seg_corrupt(format!(
                             "The global order of leaf {col} names the string {code} twice."
@@ -172,193 +166,185 @@ unsafe fn verify_gorder(seg: *mut SiftColSegmentC, col: c_int, total: u32) -> Re
         Ok(())
     }
 }
-unsafe fn verify_packed(seg: *mut SiftColSegmentC, c: c_int, pl: &PointLeafC, total: u32) -> Result<u32, SiftError> {
-    unsafe {
-        let par = &pl.pk;
-        let (width, chunk) = (u32::from(par.rbits) + u32::from(par.pbits), 4096u32);
-        let dir = (u64::from(par.nbuckets + 1) * 4 + 7) & !7u64;
-        let mut starts = vec![0u32; (par.nbuckets as usize) + 1];
-        let mut buf = vec![0u8; (usize::try_from(chunk).unwrap_or(4096) * (width as usize)) / 8 + 24];
-        seg_read_impl(seg, pl.at, starts.len() * 4, starts.as_mut_ptr().cast())?;
-        if starts[0] != 0 || starts[par.nbuckets as usize] != pl.nslots {
+fn verify_packed(seg: Segment<'_>, c: c_int, pl: &PointLeafC, total: u32) -> Result<u32, SiftError> {
+    let par = &pl.pk;
+    let (width, chunk) = (u32::from(par.rbits) + u32::from(par.pbits), 4096u32);
+    let dir = (u64::from(par.nbuckets + 1) * 4 + 7) & !7u64;
+    let mut starts = vec![0u32; (par.nbuckets as usize) + 1];
+    let mut buf = vec![0u8; (usize::try_from(chunk).unwrap_or(4096) * (width as usize)) / 8 + 24];
+    seg.read(pl.at, &mut starts)?;
+    if starts[0] != 0 || starts[par.nbuckets as usize] != pl.nslots {
+        return Err(seg_corrupt(format!(
+            "The packed point directory of leaf {c} starts at entry {} and ends at {} of {}.",
+            starts[0], starts[par.nbuckets as usize], pl.nslots
+        )));
+    }
+    for i in 0..(par.nbuckets as usize) {
+        if starts[i] > starts[i + 1] {
             return Err(seg_corrupt(format!(
-                "The packed point directory of leaf {c} starts at entry {} and ends at {} of {}.",
-                starts[0], starts[par.nbuckets as usize], pl.nslots
+                "The packed point directory of leaf {c} has the bucket {i} from entry {} to {}.",
+                starts[i],
+                starts[i + 1]
             )));
         }
-        for i in 0..(par.nbuckets as usize) {
-            if starts[i] > starts[i + 1] {
+    }
+    let (mut keys, mut prem, mut pcode, mut b) = (0u32, 0u64, 0u64, 0usize);
+    let nsb = seg.nsb;
+    for e in (0..pl.nslots).step_by(chunk as usize) {
+        let m = chunk.min(pl.nslots - e);
+        let first = u64::from(e) * u64::from(width) / 8;
+        let last = (u64::from(e + m) * u64::from(width)).div_ceil(8);
+        let span = (last - first) as usize;
+        buf[..(span + 8)].fill(0);
+        seg.read(pl.at + dir + first, &mut buf[..span])?;
+        for j in 0..m {
+            let ej = e + j;
+            let bit_at = u64::from(ej) * u64::from(width) - first * 8;
+            let rem = cpoint_pk_get(&buf, bit_at, par.rbits);
+            let code = cpoint_pk_get(&buf, bit_at + u64::from(par.rbits), par.pbits);
+            while starts[b + 1] <= ej {
+                b += 1;
+            }
+            if ej != starts[b] && (rem < prem || (rem == prem && code <= pcode)) {
                 return Err(seg_corrupt(format!(
-                    "The packed point directory of leaf {c} has the bucket {i} from entry {} to {}.",
-                    starts[i],
-                    starts[i + 1]
+                    "The packed point directory of leaf {c} has entry {ej} out of order."
+                )));
+            }
+            if ej == starts[b] || rem != prem {
+                keys += 1;
+            }
+            prem = rem;
+            pcode = code;
+            if pl.tids {
+                let key = cpoint_pk_tid(par, code);
+                let blk = key >> 16;
+                let sb = (blk as u32) >> SIFT_SB_SHIFT;
+                let u = unit_of_sb(seg, sb);
+                if blk > u64::from(u32::MAX)
+                    || u >= nsb
+                    || (key & 0xFFFF) == 0
+                    || (key & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF
+                {
+                    return Err(seg_corrupt(format!(
+                        "The packed point directory of leaf {c} lists the address {key:x}, which is in no unit of the segment."
+                    )));
+                }
+            } else if code >= u64::from(total) {
+                return Err(seg_corrupt(format!(
+                    "The packed point directory of leaf {c} lists row {code} of {total}."
                 )));
             }
         }
-        let (mut keys, mut prem, mut pcode, mut b) = (0u32, 0u64, 0u64, 0usize);
-        let nsb = (*seg).nsb;
-        for e in (0..pl.nslots).step_by(chunk as usize) {
-            let m = chunk.min(pl.nslots - e);
-            let first = u64::from(e) * u64::from(width) / 8;
-            let last = (u64::from(e + m) * u64::from(width)).div_ceil(8);
-            let span = (last - first) as usize;
-            buf[..(span + 8)].fill(0);
-            seg_read_impl(seg, pl.at + dir + first, span, buf.as_mut_ptr())?;
-            for j in 0..m {
-                let ej = e + j;
-                let bit_at = u64::from(ej) * u64::from(width) - first * 8;
-                let rem = cpoint_pk_get(&buf, bit_at, par.rbits);
-                let code = cpoint_pk_get(&buf, bit_at + u64::from(par.rbits), par.pbits);
-                while starts[b + 1] <= ej {
-                    b += 1;
+        crate::pg::error::check_interrupts()?;
+    }
+    Ok(keys)
+}
+/// The number of dense keys of each leaf: the directory counts each as one row, the units count none.
+pub(crate) fn verify_points(handle: Segment<'_>) -> Result<Vec<u32>, SiftError> {
+    let pl = point_leaves(handle)?;
+    let ncols = handle.columns().len();
+    let total = handle.rows() as u32;
+    let mut win = [0u64; 1024];
+    let mut rows = [0u32; 1024];
+    let mut dense = vec![0u32; ncols];
+    for (c, p) in pl.iter().enumerate() {
+        if p.nslots == 0 {
+            continue;
+        }
+        if p.packed {
+            if verify_packed(handle, c as i32, p, total)? != p.nkeys {
+                return Err(seg_corrupt(format!(
+                    "The packed point directory of leaf {c} has a different number of distinct keys than its record {}.",
+                    p.nkeys
+                )));
+            }
+            continue;
+        }
+        if p.exact && handle.entry.format < SIFT_COL_FORMAT_EXACTSLOT {
+            return Err(seg_corrupt(format!(
+                "The point directory of leaf {c} has an exact slot count in a segment of column format 1.{}.",
+                handle.entry.format
+            )));
+        }
+        let lists = p.at + u64::from(p.nslots) * 8;
+        let (mut listed, mut words, mut keys) = (0u64, 0u64, 0u32);
+        for pos in (0..p.nslots).step_by(win.len()) {
+            let m = (win.len() as u32).min(p.nslots - pos);
+            handle.read(p.at + u64::from(pos) * 8, &mut win[..m as usize])?;
+            for &slot in win.iter().take(m as usize) {
+                if slot == SIFT_CPOINT_EMPTY {
+                    continue;
                 }
-                if ej != starts[b] && (rem < prem || (rem == prem && code <= pcode)) {
-                    return Err(seg_corrupt(format!(
-                        "The packed point directory of leaf {c} has entry {ej} out of order."
-                    )));
-                }
-                if ej == starts[b] || rem != prem {
-                    keys += 1;
-                }
-                prem = rem;
-                pcode = code;
-                if pl.tids {
-                    let key = cpoint_pk_tid(par, code);
-                    let blk = key >> 16;
-                    let sb = (blk as u32) >> SIFT_SB_SHIFT;
-                    let u = sift_r3_cseg_unit_of_sb(seg, sb);
-                    if blk > u64::from(u32::MAX)
-                        || u >= nsb
-                        || (key & 0xFFFF) == 0
-                        || (key & 0xFFFF) >= SIFT_CPOINT_TID_MAXOFF
-                    {
+                keys += 1;
+                let (payload, mut cnt) = (slot as u32, 1u32);
+                if p.tids {
+                    let mut a = Addresses::new(handle, c as i32, p);
+                    a.add_slot(slot)?;
+                    if a.found.windows(2).any(|w| w[1] <= w[0]) {
                         return Err(seg_corrupt(format!(
-                            "The packed point directory of leaf {c} lists the address {key:x}, which is in no unit of the segment."
+                            "The point directory of leaf {c} lists an address twice or out of order."
                         )));
                     }
-                } else if code >= u64::from(total) {
+                    cnt = a.found.len() as u32;
+                    words += u64::from(a.words);
+                } else if (payload & SIFT_CPOINT_LIST as u32) != 0 && p.zrows {
+                    let Some((codes, nw)) = read_codes(
+                        handle,
+                        c as i32,
+                        p,
+                        payload & !SIFT_CPOINT_LIST as u32,
+                        u64::from(total - 1),
+                        u32::MAX,
+                    )?
+                    else {
+                        return Err(seg_corrupt(format!(
+                            "The point directory of leaf {c} has a list that is too long."
+                        )));
+                    };
+                    cnt = codes.len() as u32;
+                    words += u64::from(nw);
+                } else if (payload & SIFT_CPOINT_LIST as u32) != 0 {
+                    let off = payload & !SIFT_CPOINT_LIST as u32;
+                    cnt = row_list_len(handle, c as i32, p, off)?;
+                    words += 1 + u64::from(cnt);
+                    let mut prev = 0u32;
+                    for i in (0..cnt).step_by(rows.len()) {
+                        let got = (rows.len() as u32).min(cnt - i);
+                        handle.read(lists + u64::from(off + 1 + i) * 4, &mut rows[..got as usize])?;
+                        for (k, &rv) in rows.iter().enumerate().take(got as usize) {
+                            if rv >= total || (i + (k as u32) > 0 && rv <= prev) {
+                                return Err(seg_corrupt(format!(
+                                    "The point directory of leaf {c} lists row {rv} of {total} out of order."
+                                )));
+                            }
+                            prev = rv;
+                        }
+                    }
+                } else if payload == SIFT_CPOINT_DENSE as u32 {
+                    cnt = 1;
+                    dense[c] += 1;
+                } else if payload >= total {
                     return Err(seg_corrupt(format!(
-                        "The packed point directory of leaf {c} lists row {code} of {total}."
+                        "The point directory of leaf {c} lists row {payload} of {total}."
                     )));
                 }
+                listed += u64::from(cnt);
             }
             crate::pg::error::check_interrupts()?;
         }
-        Ok(keys)
-    }
-}
-/// The number of dense keys of each leaf: the directory counts each as one row, the units count none.
-///
-/// # Safety
-/// `seg` is an open segment.
-pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<Vec<u32>, SiftError> {
-    unsafe {
-        let handle = Segment::from_raw(seg);
-        let pl = point_leaves(handle)?;
-        let ncols = handle.columns().len();
-        let total = handle.rows() as u32;
-        let mut win = [0u64; 1024];
-        let mut rows = [0u32; 1024];
-        let mut dense = vec![0u32; ncols];
-        for (c, p) in pl.iter().enumerate() {
-            if p.nslots == 0 {
-                continue;
-            }
-            if p.packed {
-                if verify_packed(seg, c as i32, p, total)? != p.nkeys {
-                    return Err(seg_corrupt(format!(
-                        "The packed point directory of leaf {c} has a different number of distinct keys than its record {}.",
-                        p.nkeys
-                    )));
-                }
-                continue;
-            }
-            if p.exact && handle.entry.format < SIFT_COL_FORMAT_EXACTSLOT {
-                return Err(seg_corrupt(format!(
-                    "The point directory of leaf {c} has an exact slot count in a segment of column format 1.{}.",
-                    handle.entry.format
-                )));
-            }
-            let lists = p.at + u64::from(p.nslots) * 8;
-            let (mut listed, mut words, mut keys) = (0u64, 0u64, 0u32);
-            for pos in (0..p.nslots).step_by(win.len()) {
-                let m = (win.len() as u32).min(p.nslots - pos);
-                handle.read(p.at + u64::from(pos) * 8, &mut win[..m as usize])?;
-                for &slot in win.iter().take(m as usize) {
-                    if slot == SIFT_CPOINT_EMPTY {
-                        continue;
-                    }
-                    keys += 1;
-                    let (payload, mut cnt) = (slot as u32, 1u32);
-                    if p.tids {
-                        let mut a = Addresses::new(handle, c as i32, p);
-                        a.add_slot(slot)?;
-                        if a.found.windows(2).any(|w| w[1] <= w[0]) {
-                            return Err(seg_corrupt(format!(
-                                "The point directory of leaf {c} lists an address twice or out of order."
-                            )));
-                        }
-                        cnt = a.found.len() as u32;
-                        words += u64::from(a.words);
-                    } else if (payload & SIFT_CPOINT_LIST as u32) != 0 && p.zrows {
-                        let Some((codes, nw)) = read_codes(
-                            handle,
-                            c as i32,
-                            p,
-                            payload & !SIFT_CPOINT_LIST as u32,
-                            u64::from(total - 1),
-                            u32::MAX,
-                        )?
-                        else {
-                            return Err(seg_corrupt(format!(
-                                "The point directory of leaf {c} has a list that is too long."
-                            )));
-                        };
-                        cnt = codes.len() as u32;
-                        words += u64::from(nw);
-                    } else if (payload & SIFT_CPOINT_LIST as u32) != 0 {
-                        let off = payload & !SIFT_CPOINT_LIST as u32;
-                        cnt = row_list_len(handle, c as i32, p, off)?;
-                        words += 1 + u64::from(cnt);
-                        let mut prev = 0u32;
-                        for i in (0..cnt).step_by(rows.len()) {
-                            let got = (rows.len() as u32).min(cnt - i);
-                            handle.read(lists + u64::from(off + 1 + i) * 4, &mut rows[..got as usize])?;
-                            for (k, &rv) in rows.iter().enumerate().take(got as usize) {
-                                if rv >= total || (i + (k as u32) > 0 && rv <= prev) {
-                                    return Err(seg_corrupt(format!(
-                                        "The point directory of leaf {c} lists row {rv} of {total} out of order."
-                                    )));
-                                }
-                                prev = rv;
-                            }
-                        }
-                    } else if payload == SIFT_CPOINT_DENSE as u32 {
-                        cnt = 1;
-                        dense[c] += 1;
-                    } else if payload >= total {
-                        return Err(seg_corrupt(format!(
-                            "The point directory of leaf {c} lists row {payload} of {total}."
-                        )));
-                    }
-                    listed += u64::from(cnt);
-                }
-                crate::pg::error::check_interrupts()?;
-            }
-            if keys != p.nkeys || listed != u64::from(p.count) || words != u64::from(p.words) {
-                return Err(seg_corrupt(format!(
-                    "The point directory of leaf {c} lists {keys} keys, {listed} rows and {words} words, its record {}, {} and {}.",
-                    p.nkeys, p.count, p.words
-                )));
-            }
+        if keys != p.nkeys || listed != u64::from(p.count) || words != u64::from(p.words) {
+            return Err(seg_corrupt(format!(
+                "The point directory of leaf {c} lists {keys} keys, {listed} rows and {words} words, its record {}, {} and {}.",
+                p.nkeys, p.count, p.words
+            )));
         }
-        for c in 0..(2 * ncols) {
-            verify_gorder(seg, c as i32, total)?;
-        }
-        Ok(dense)
     }
+    for c in 0..(2 * ncols) {
+        verify_gorder(handle, c as i32, total)?;
+    }
+    Ok(dense)
 }
-fn mirror_check_sum(seg: &SiftColSegmentC, mirror: Mirror<'_>) -> Result<(), SiftError> {
+fn mirror_check_sum(seg: Segment<'_>, mirror: Mirror<'_>) -> Result<(), SiftError> {
     if mirror.is_sound() {
         return Ok(());
     }
@@ -367,18 +353,11 @@ fn mirror_check_sum(seg: &SiftColSegmentC, mirror: Mirror<'_>) -> Result<(), Sif
     Err(super::segment_damage(seg, detail))
 }
 /// Finds the mirror behind the header, in the `used` bytes of the header page.
-///
-/// # Safety
-/// `seg` is an open segment whose header has `used` bytes, and nothing borrows its private state.
-pub unsafe fn sift_rs_seg_mirror_attach(seg: *mut SiftColSegmentC, used: usize) -> Result<(), SiftError> {
-    // SAFETY: the caller passes an open segment and the bytes of its header.
-    let (s, page) = unsafe {
-        let s = &*seg;
-        (s, opt_slice(s.hdr.cast::<u8>(), used))
-    };
-    // SAFETY: as above.
-    let behind = page.get(seg_hdrlen(unsafe { &*s.hdr })..).unwrap_or_default();
-    let mirror = Mirror::parse(behind, payload_bytes(s.npages())).map_err(|damage| {
+pub(crate) fn mirror_attach(seg: Segment<'_>, used: usize) -> Result<(), SiftError> {
+    // SAFETY: `seg.hdr` points to the header page holding `used` bytes.
+    let page = unsafe { opt_slice(seg.hdr.cast::<u8>(), used) };
+    let behind = page.get(seg_hdrlen(seg.header())..).unwrap_or_default();
+    let mirror = Mirror::parse(behind, payload_bytes(seg.npages())).map_err(|damage| {
         let detail = match damage {
             MirrorDamage::Size { len, nranges } => {
                 format!("The mirror in the header page ({len} bytes, {nranges} ranges) is damaged.")
@@ -387,70 +366,48 @@ pub unsafe fn sift_rs_seg_mirror_attach(seg: *mut SiftColSegmentC, used: usize) 
                 format!("Range {i} of the mirror in the header page lies outside the stream or the block.")
             }
         };
-        super::segment_damage(s, detail)
+        super::segment_damage(seg, detail)
     })?;
-    // SAFETY: nothing borrows the state.
-    s.state().mirror.set(mirror);
+    seg.state().mirror.set(mirror);
     Ok(())
 }
-/// Copies `len` bytes from `off` of the stream when the mirror has them.
-///
-/// # Safety
-/// `seg` is an open segment, nothing borrows its private state, and `dst` has room for `len` bytes.
-pub unsafe fn sift_rs_seg_mirror_copy(
-    seg: *const SiftColSegmentC,
-    off: u64,
-    len: usize,
-    dst: *mut u8,
-) -> Result<bool, SiftError> {
-    // SAFETY: the caller passes an open segment whose state is free, and room for the bytes.
-    unsafe {
-        let pv = (&*seg).state();
-        let Some((mirror, copy)) = pv.mirror.get().and_then(|mirror| Some((mirror, mirror.find(off, len)?))) else {
-            return Ok(false);
-        };
-        if !pv.mirror_sound.get() {
-            mirror_check_sum(&*seg, mirror)?;
-            pv.mirror_sound.set(true);
-            if let Some(head) = pv.head.get() {
-                head.mirror_sound.set(true);
-            }
+/// Copies `dst.len()` bytes from `off` of the stream when the mirror has them.
+pub(crate) fn mirror_copy(seg: Segment<'_>, off: u64, dst: &mut [u8]) -> Result<bool, SiftError> {
+    let pv = seg.state();
+    let Some((mirror, copy)) = pv.mirror.get().and_then(|mirror| Some((mirror, mirror.find(off, dst.len())?))) else {
+        return Ok(false);
+    };
+    if !pv.mirror_sound.get() {
+        mirror_check_sum(seg, mirror)?;
+        pv.mirror_sound.set(true);
+        if let Some(head) = pv.head.get() {
+            head.mirror_sound.set(true);
         }
-        sift_pg_base::guard::copy_opt(copy.as_ptr(), dst, len);
-        Ok(true)
     }
+    dst.copy_from_slice(copy);
+    Ok(true)
 }
 /// Compares the mirror with the stream.
-///
-/// # Safety
-/// `seg` is an open segment and nothing borrows its private state.
-pub unsafe fn sift_rs_cseg_verify_mirror(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
-    // SAFETY: the caller passes an open segment.
-    let (s, mirror) = unsafe { (&*seg, (&*seg).state().mirror.get()) };
-    let Some(mirror) = mirror else {
+pub(crate) fn verify_mirror(seg: Segment<'_>) -> Result<(), SiftError> {
+    let Some(mirror) = seg.state().mirror.get() else {
         return Ok(());
     };
-    mirror_check_sum(s, mirror)?;
+    mirror_check_sum(seg, mirror)?;
     let mut buf = Vec::new();
     for (r, copy) in mirror.ranges() {
         buf.clear();
         buf.resize(copy.len(), 0u8);
-        // SAFETY: the buffer has room for the range.
-        unsafe { sift_r3_seg_read_stream(seg, r.off, buf.len(), buf.as_mut_ptr().cast()) }?;
+        seg_read_stream(seg, r.off, &mut buf)?;
         if buf != copy {
             let detail =
                 format!("The mirror of the header page differs from the stream at {} ({} bytes).", r.off, r.len);
-            return Err(super::segment_damage(s, detail));
+            return Err(super::segment_damage(seg, detail));
         }
     }
     Ok(())
 }
 /// The mirror, when a header page with `nextents` extents has room for it; empty: it has not, or there is none.
-///
-/// # Safety
-/// `seg` is an open segment, which outlives the bytes.
-pub(crate) unsafe fn mirror_for<'s>(seg: *const SiftColSegmentC, nextents: usize) -> &'s [u8] {
-    // SAFETY: the caller passes an open segment.
-    let mirror = unsafe { &*seg }.state().mirror.get().map_or(&[][..], |mirror| mirror.bytes());
+pub(crate) fn mirror_for<'s>(seg: Segment<'s>, nextents: usize) -> &'s [u8] {
+    let mirror = seg.state().mirror.get().map_or(&[][..], |mirror| mirror.bytes());
     if SEG_HDR_EXTENTS_OFF + nextents * 8 + mirror.len() > SIFT_PAGE_PAYLOAD { &[] } else { mirror }
 }

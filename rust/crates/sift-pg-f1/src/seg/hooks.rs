@@ -6,19 +6,6 @@ pub(crate) use crate::ks::run::{
     sift_rs_ks_close as sift_r3_keystore_close, sift_rs_ks_string as sift_r3_keystore_string,
 };
 use crate::seg::SiftColSegmentC;
-pub(crate) use crate::seg::core_exports::{
-    sift_rs_cseg_unit as sift_r3_cseg_unit, sift_rs_cseg_unit_fill as sift_r3_cseg_unit_fill,
-    sift_rs_cseg_unit_head as sift_r3_cseg_unit_head, sift_rs_seg_read as sift_r3_seg_read,
-    sift_rs_seg_read_stream as sift_r3_seg_read_stream, sift_rs_unit_dirty as sift_r3_unit_dirty,
-};
-pub(crate) use crate::seg::gorder::core_exports::{
-    sift_rs_cseg_gorder_chunk as sift_r3_cseg_gorder_chunk, sift_rs_cseg_gorder_ngroups as sift_r3_cseg_gorder_ngroups,
-    sift_rs_cseg_gorder_range as sift_r3_cseg_gorder_range, sift_rs_cseg_gorder_slot as sift_r3_cseg_gorder_slot,
-    sift_rs_seg_gord_grp_read as sift_r3_seg_gord_grp_read, sift_rs_seg_gord_probe_ok as sift_r3_seg_gord_probe_ok,
-};
-pub(crate) use crate::seg::gorder::scan::{
-    sift_rs_seg_gord_addrs as sift_r3_seg_gord_addrs, sift_rs_seg_gord_seek as sift_r3_seg_gord_seek,
-};
 use crate::seg::segment::Segment;
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -54,7 +41,6 @@ pub(crate) unsafe fn seg_direct_result<T>(
     }
     res
 }
-pub(crate) use crate::seg::core::sift_cseg_unit_of_sb as sift_r3_cseg_unit_of_sb;
 #[inline]
 pub unsafe fn sift_r3_keystore_open_epoch(
     oid: u32,

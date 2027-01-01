@@ -5,8 +5,8 @@ use crate::seg::DictLookC;
 #[cfg(feature = "testing")]
 use crate::seg::dict::sift_stream_dict_count;
 use crate::seg::dict::{
-    DICT_LAZY_RATIO, DICT_STREAM_PARSE_MAX, cseg_dict, dict_load, dict_look, dict_region, look_code_str_impl,
-    look_lazy_left, sift_r3_set_lazy_view,
+    DICT_LAZY_RATIO, DICT_STREAM_PARSE_MAX, cseg_dict, dict_load, dict_look, dict_region, look_bytes, look_lazy_left,
+    sift_r3_set_lazy_view,
 };
 use crate::seg::segment::Segment;
 use crate::table::col::dict::{SiftCDictC, SiftColDictC, sift_cdict_view};
@@ -95,6 +95,17 @@ pub(crate) fn dict_lazy(seg: Segment<'_>, col: c_int, want: u32) -> Result<bool,
     lr.reads += want;
     Ok(true)
 }
+unsafe fn copy_entry(
+    l: &mut DictLookC,
+    code: u32,
+    len: &mut u32,
+    buf: *mut c_char,
+) -> Result<*const c_char, SiftError> {
+    let bytes = unsafe { look_bytes(l, code)? };
+    *len = bytes.len() as u32;
+    unsafe { sift_pg_base::guard::write_slice(buf.cast(), bytes) };
+    Ok(buf)
+}
 pub unsafe fn sift_rs_lazy_get(
     gctx: *const DictLookC,
     code: u32,
@@ -109,7 +120,7 @@ pub unsafe fn sift_rs_lazy_get(
             let d = cseg_dict(Segment::from_raw(lr.seg), lr.col)?;
             sift_cdict_str(d, code, len)
         } else {
-            look_code_str_impl(l, code, len, buf)?
+            copy_entry(&mut *l, code, &mut *len, buf)?
         };
         *out = p;
         Ok(())
@@ -151,7 +162,7 @@ pub(crate) unsafe fn dict_get(
             let d = cseg_dict(seg, col)?;
             Ok(sift_cdict_str(d, code, len))
         } else {
-            look_code_str_impl(l, code, len, buf)
+            copy_entry(&mut *l, code, len, buf)
         }
     }
 }

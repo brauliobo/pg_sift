@@ -1,6 +1,6 @@
 pub(crate) use crate::store::shims::{
-    sift_f1c_rel_name, sift_f1lt_dir_segs, sift_f1lt_hotm_destroy, sift_f1lt_hotm_enter_try, sift_f1lt_hotm_find,
-    sift_f1lt_read_tomb_hdr_try, sift_f1lt_read_tomb_page_try, sift_f1lt_regrow_huge_try, sift_f1lt_rel_nblocks_try,
+    sift_f1lt_dir_segs, sift_f1lt_hotm_destroy, sift_f1lt_hotm_enter_try, sift_f1lt_hotm_find,
+    sift_f1lt_read_tomb_hdr_try, sift_f1lt_read_tomb_page_try, sift_f1lt_regrow_huge_try,
     sift_f1lt_sync_batch_assert_try, sift_f1lt_sync_batch_begin_try, sift_f1lt_sync_batch_end,
     sift_f1lt_sync_batch_grow_try, sift_f1lt_sync_mem_params, sift_f1lt_tomb_table_count_try,
 };
@@ -18,53 +18,57 @@ pub struct CSiftTombKeys {
     pub flags: u32,
 }
 const _: () = assert!(size_of::<CSiftTombKeys>() == 16);
+#[repr(C)]
+#[derive(Debug, Default)]
+pub(super) struct TombArray {
+    pub(super) ptr: *mut CSiftTomb,
+    pub(super) len: u32,
+    pub(super) cap: u32,
+}
+const _: () = assert!(size_of::<TombArray>() == 16);
 /// C-ABI `SiftTombLog` matching `src/core/f1/tomb/tomb.h` (256 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct CSiftTombLog {
-    pub cxt: *mut sift_abi::HostMemCtx,
-    pub dir: *mut *mut c_void,
-    pub spill: bool,
-    pub _pad0: [u8; 7],
-    pub append_gen: u64,
-    pub append_tail: u32,
-    pub _pad1: u32,
-    pub generation: u64,
-    pub hdr: u32,
-    pub head: u32,
-    pub dir_head: u32,
-    pub dir_tail: u32,
-    pub published: u64,
-    pub journal_pages: *mut c_void,
-    pub synced: u64,
-    pub written: u64,
-    pub last: u32,
-    pub lastcnt: u32,
-    pub chan: CSiftTombChan,
-    pub keys: CSiftTombKeys,
-    pub keys_cover: bool,
-    pub _pad2: [u8; 3],
-    pub seqbase: u32,
-    pub followed: bool,
-    pub _pad3: [u8; 7],
-    pub ents: *mut CSiftTomb,
-    pub nents: u32,
-    pub capents: u32,
-    pub recent: *mut CSiftTomb,
-    pub nrecent: u32,
-    pub caprecent: u32,
-    pub dvecs: u64,
-    pub dv_oldest: u32,
-    pub _pad4: u32,
-    pub foldable: u64,
-    pub foldable_dv: u64,
-    pub fold_due: bool,
-    pub _pad5: [u8; 7],
-    pub hotm: *mut sift_pg_base::sys::pg::HTAB,
-    pub run: *mut CSiftTomb,
-    pub caprun: u32,
-    pub _pad6: u32,
-    pub runs: *mut c_void,
+    pub(super) cxt: *mut sift_abi::HostMemCtx,
+    pub(crate) dir: *mut *mut c_void,
+    pub(super) spill: bool,
+    pub(super) _pad0: [u8; 7],
+    pub(super) append_gen: u64,
+    pub(super) append_tail: u32,
+    pub(super) _pad1: u32,
+    pub(crate) generation: u64,
+    pub(super) hdr: u32,
+    pub(super) head: u32,
+    pub(super) dir_head: u32,
+    pub(super) dir_tail: u32,
+    pub(super) published: u64,
+    pub(super) journal_pages: *mut c_void,
+    pub(super) synced: u64,
+    pub(super) written: u64,
+    pub(super) last: u32,
+    pub(super) lastcnt: u32,
+    pub(super) chan: CSiftTombChan,
+    pub(crate) keys: CSiftTombKeys,
+    pub(crate) keys_cover: bool,
+    pub(super) _pad2: [u8; 3],
+    pub(super) seqbase: u32,
+    pub(super) followed: bool,
+    pub(super) _pad3: [u8; 7],
+    pub(super) ents: TombArray,
+    pub(super) recent: TombArray,
+    pub(super) dvecs: u64,
+    pub(super) dv_oldest: u32,
+    pub(super) _pad4: u32,
+    pub(super) foldable: u64,
+    pub(super) foldable_dv: u64,
+    pub(super) fold_due: bool,
+    pub(super) _pad5: [u8; 7],
+    pub(super) hotm: *mut sift_pg_base::sys::pg::HTAB,
+    pub(super) run: *mut CSiftTomb,
+    pub(super) caprun: u32,
+    pub(super) _pad6: u32,
+    pub(super) runs: super::runs::RunSlot,
 }
 const _: () = assert!(size_of::<CSiftTombLog>() == 256);
 const _: () = assert!(offset_of!(CSiftTombLog, generation) == 40);
@@ -102,4 +106,12 @@ pub struct CTombHdrInfo {
     pub keys: CSiftTombKeys,
     pub has_chan: bool,
     pub keys_cover: bool,
+}
+impl CSiftTombLog {
+    pub(crate) fn record_write(&mut self) {
+        self.written += 1;
+    }
+    pub(crate) fn enable_spill(&mut self) {
+        self.spill = true;
+    }
 }

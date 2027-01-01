@@ -19,7 +19,7 @@ pub unsafe extern "C" fn sift_tomb_init(
         tl.cxt = cxt;
         tl.dir = dir.cast();
         tl.last = INVALID_BLOCK_NUMBER;
-        tl.runs = ptr::null_mut();
+        tl.runs = Default::default();
     }
 }
 pub unsafe extern "C" fn sift_tomb_entries(rel: *mut sift_abi::HostRel, dir: *const CSiftDirSnapshot) -> u64 {
@@ -30,7 +30,7 @@ pub unsafe extern "C" fn sift_tomb_entries(rel: *mut sift_abi::HostRel, dir: *co
     let seg = unsafe { *ep };
     unsafe {
         pg_result_out(rel, 0u64, |n| {
-            let (b, p) = read_tomb_head(rel, seg.header_blk, PG_BUF_SHARE, seg.generation)?;
+            let (b, p) = read_tomb_head(&*rel, seg.header_blk, PG_BUF_SHARE, seg.generation)?;
             *n = (*tomb_hdr_ptr(p)).nentries;
             UnlockReleaseBuffer(b);
             Ok(())
@@ -38,16 +38,16 @@ pub unsafe extern "C" fn sift_tomb_entries(rel: *mut sift_abi::HostRel, dir: *co
     }
 }
 unsafe fn with_locked_tomb_hdr(
-    rel: *mut sift_abi::HostRel,
-    t: *mut CSiftTombLog,
-    f: impl FnOnce(i32, *mut u8) -> Result<(), SiftError>,
+    rel: &sift_abi::HostRel,
+    t: &mut CSiftTombLog,
+    f: impl FnOnce(&mut CSiftTombLog, i32, *mut u8) -> Result<(), SiftError>,
 ) {
     unsafe {
-        pg_result(rel, || {
+        pg_result(rel.as_ptr(), || {
             let seg = tomb_lock_seg_rs(rel, t)?;
-            let res = try_lane_read_locked(rel, seg.header_blk, PG_BUF_EXCL as i32).and_then(|(hb, hp)| {
+            let res = try_lane_read_locked(rel.as_ptr(), seg.header_blk, PG_BUF_EXCL as i32).and_then(|(hb, hp)| {
                 let _guard = LockedBuf::new(hb, hp);
-                f(hb, hp)
+                f(t, hb, hp)
             });
             unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
             res
@@ -61,7 +61,7 @@ pub unsafe extern "C" fn sift_tomb_set_chan(
 ) {
     let chan = unsafe { *c };
     unsafe {
-        with_locked_tomb_hdr(rel, t, |hb, hp| {
+        with_locked_tomb_hdr(&*rel, &mut *t, |t, hb, hp| {
             let used = buf_page_info(hb).used as usize;
             let cur_hdr = *tomb_hdr_ptr(hp);
             let trim = used >= SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE
@@ -77,16 +77,16 @@ pub unsafe extern "C" fn sift_tomb_set_chan(
                 ck.keys.trim = read_next_xid();
             }
             try_edit_page_bytes(
-                rel,
+                &*rel,
                 hb,
                 SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_HDR_OFF + 16,
                 ptr::from_ref(&ck).cast(),
                 if trim { 32 } else { 16 },
             )?;
             if trim {
-                (*t).keys.trim = ck.keys.trim;
+                t.keys.trim = ck.keys.trim;
             }
-            (*t).chan = chan;
+            t.chan = chan;
             Ok(())
         });
     }
@@ -98,34 +98,34 @@ pub unsafe extern "C" fn sift_tomb_set_keys(
 ) {
     let keys = unsafe { *k };
     unsafe {
-        with_locked_tomb_hdr(rel, t, |hb, _hp| {
+        with_locked_tomb_hdr(&*rel, &mut *t, |t, hb, _hp| {
             if (buf_page_info(hb).used as usize) < SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE {
-                return tomb_corrupt_rs(rel, "The tombstone header does not hold a key journal record.");
+                return tomb_corrupt_rs(&*rel, "The tombstone header does not hold a key journal record.");
             }
             try_edit_page_bytes(
-                rel,
+                &*rel,
                 hb,
                 SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_HDR_OFF + 32,
                 ptr::from_ref(&keys).cast(),
                 16,
             )?;
-            (*t).keys = keys;
-            (*t).keys_cover = true;
+            t.keys = keys;
+            t.keys_cover = true;
             Ok(())
         });
     }
 }
-pub(crate) fn tomb_set_format_rs(rel: *mut sift_abi::HostRel, fmt: u8) -> Result<(), SiftError> {
+pub(crate) fn tomb_set_format_rs(rel: &sift_abi::HostRel, fmt: u8) -> Result<(), SiftError> {
     let is_tomb = |s: &CSiftSegEntry| s.kind == SiftSegKind::Tomb as u8 || (s.flags & SIFT_TBL_SEG_TOMB) != 0;
     update_dir(rel, 0, |dir| {
         dir.segs_mut().iter_mut().filter(|s| is_tomb(s)).for_each(|s| s.format = s.format.max(fmt));
     })
 }
 pub unsafe fn sift_tomb_set_format(rel: *mut sift_abi::HostRel, fmt: u8) {
-    unsafe { pg_result(rel, || tomb_set_format_rs(rel, fmt)) };
+    unsafe { pg_result(rel, || tomb_set_format_rs(&*rel, fmt)) };
 }
 pub(crate) unsafe fn tomb_peek_keys_rs(
-    rel: *mut sift_abi::HostRel,
+    rel: &sift_abi::HostRel,
     dir: *const CSiftDirSnapshot,
     k: *mut CSiftTombKeys,
 ) -> Result<(u64, bool), SiftError> {
@@ -150,12 +150,12 @@ pub(crate) unsafe fn tomb_peek_keys_rs(
 pub unsafe extern "C" fn sift_tomb_new_segment(rel: *mut sift_abi::HostRel, kind: u32, format: u8) -> CSiftSegEntry {
     unsafe {
         pg_result_out(rel, CSiftSegEntry::default(), |out| {
-            let generation = try_store_new_gen(rel)?;
-            let hb = LockedBuf::new(try_alloc_page(rel, SIFT_PT_WBUFHEADER, generation)?, ptr::null_mut());
-            let db = LockedBuf::new(try_alloc_page(rel, SIFT_PT_WBUFDATA, generation)?, ptr::null_mut());
+            let generation = try_store_new_gen(&*rel)?;
+            let hb = LockedBuf::new(try_alloc_page(&*rel, SIFT_PT_WBUFHEADER, generation)?, ptr::null_mut());
+            let db = LockedBuf::new(try_alloc_page(&*rel, SIFT_PT_WBUFDATA, generation)?, ptr::null_mut());
             let hb_blk = buf_page_info(hb.buf).blk;
             let db_blk = buf_page_info(db.buf).blk;
-            try_xlog_edit_two(rel, hb.buf, db.buf, |hp, dp| {
+            try_xlog_edit_two(&*rel, hb.buf, db.buf, |hp, dp| {
                 let hp = hp.as_mut_ptr();
                 sift_lane_init_header(hp, generation, db_blk, 1);
                 (*tomb_hdr_ptr(hp)).magic = SIFT_TOMB_MAGIC;
@@ -217,11 +217,11 @@ pub unsafe extern "C" fn sift_tomb_prepare_update(
 ) -> CSiftTombAppend {
     unsafe {
         pg_result_out(rel, CSiftTombAppend { head: INVALID_BUFFER, tail: INVALID_BUFFER, count: 0 }, |ap| {
-            let seg = tomb_lock_seg_rs(rel, t)?;
             let tl = &mut *t;
+            let seg = tomb_lock_seg_rs(&*rel, tl)?;
             let hint = if tl.append_gen == seg.generation { tl.append_tail } else { INVALID_BLOCK_NUMBER };
-            *ap = tomb_prep_rs(rel, t, &seg, hint, ent, 1)
-                .inspect_err(|_| unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false))?;
+            *ap = tomb_prep_rs(&*rel, Some(tl), &seg, hint, core::slice::from_ref(&*ent))
+                .inspect_err(|_| unlock_page(&*rel, SIFT_TOMB_LOCK_BLKNO, false))?;
             tl.append_tail = buf_page_info(ap.tail).blk;
             tl.append_gen = seg.generation;
             Ok(())
@@ -233,7 +233,7 @@ pub unsafe extern "C" fn sift_tomb_release_update(rel: *mut sift_abi::HostRel, a
         let a = &*ap;
         UnlockReleaseBuffer(a.head);
         UnlockReleaseBuffer(a.tail);
-        unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
+        unlock_page(&*rel, SIFT_TOMB_LOCK_BLKNO, false);
     }
 }
 pub unsafe extern "C" fn sift_tomb_append_many(
@@ -244,11 +244,12 @@ pub unsafe extern "C" fn sift_tomb_append_many(
 ) {
     unsafe {
         pg_result(rel, || {
-            let seg = tomb_lock_seg_rs(rel, t)?;
             let tl = &mut *t;
+            let seg = tomb_lock_seg_rs(&*rel, tl)?;
             let hint = if tl.append_gen == seg.generation { tl.append_tail } else { INVALID_BLOCK_NUMBER };
-            let res = tomb_append_seg_rs(rel, t, &seg, hint, ents, n);
-            unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, false);
+            let entries = crate::guard::opt_slice(ents, n as usize);
+            let res = tomb_append_seg_rs(&*rel, Some(tl), &seg, hint, entries);
+            unlock_page(&*rel, SIFT_TOMB_LOCK_BLKNO, false);
             tl.append_tail = res?;
             tl.append_gen = seg.generation;
             tl.written += n as u64;

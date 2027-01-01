@@ -1,3 +1,4 @@
+//! Prunes segment units using zone maps, set summaries, and pre-aggregation census.
 use crate::abi::bm::{LstHeaderC, SIFT_COL_FORMAT_MINMAX, SIFT_COL_FORMAT_ROWS, SIFT_COL_MAX_COLS, ZoneArraysC};
 use crate::core::ctest::{
     COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_NULL, COL_TEST_NOT_RANGE,
@@ -8,59 +9,46 @@ use crate::core::store_card::SiftColZonesC;
 use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, SiftCZoneC};
 use crate::pagg::read::sift_cpagg_census;
 use crate::pagg::types::{SIFT_PAGG_ROLLUP_TUPLES, SiftCPaggCensusC, SiftCPaggSpecC};
-use crate::seg::gorder::sub::{seg_gord_dirent_impl, seg_gord_leaf_impl};
+use crate::seg::gorder::sub::{gord_dirent, gord_leaf};
 use crate::seg::pagg::{unit_cube, unit_ecube};
 use crate::seg::segment::Segment;
 use crate::seg::sets::prune_sets;
 use crate::seg::zone_prune::{
-    Zones, cseg_kinds_exact_impl, cseg_leaf_stats_impl, lst_block, lst_sample, sample_zone, sift_col_leaf_stats_init,
-    zone_arrays_impl,
+    Zones, kinds_exact, leaf_stats, leaf_stats_init, lst_block, lst_sample, sample_zone, zone_arrays,
 };
-use crate::seg::{SIFT_COL_ZONE_SAMPLE, SiftColLeafStatsC, SiftColSegmentC};
+use crate::seg::{SIFT_COL_ZONE_SAMPLE, SiftColLeafStatsC};
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::sorted::set_meets_i64;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_simd::codec::{zone_notnull, zone_range, zone_set};
 pub(crate) const PAGG_ECUBE_MINOR: i32 = 4;
-pub unsafe fn sift_rs_cseg_gorder_chunks(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    flags: u32,
-    complete_only: bool,
-    out: &mut f64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let ncols = (&*(&*seg).schema).ncols_raw();
-            let mut n = 0.0f64;
-            for k in 0..2 {
-                let slot = col + k * ncols;
-                let Some(g) = seg_gord_leaf_impl(seg, slot)? else {
-                    continue;
-                };
-                let gr = &*g;
-                if complete_only && (gr.hdr.vtotal != 0 || gr.hdr.quant == 0) {
-                    continue;
-                }
-                for c in 0..gr.hdr.chunks {
-                    let d = seg_gord_dirent_impl(seg, g, slot, c)?;
-                    if (d.pad & flags) != 0 {
-                        n += 1.0;
-                    }
-                }
-            }
-            *out = n;
-            Ok(())
+pub(crate) fn gorder_chunks(seg: Segment<'_>, col: c_int, flags: u32, complete_only: bool) -> Result<f64, SiftError> {
+    let ncols = seg.columns().len() as c_int;
+    let mut n = 0.0f64;
+    for k in 0..2 {
+        let slot = col + k * ncols;
+        let Some(g) = gord_leaf(seg, slot)? else {
+            continue;
         };
-        crate::guard::run_ffi(err, _f)
+        // SAFETY: `g` is a valid `GOrdLeafC` in `seg.mcxt`.
+        let gr = unsafe { &mut *g };
+        if complete_only && (gr.hdr.vtotal != 0 || gr.hdr.quant == 0) {
+            continue;
+        }
+        for c in 0..gr.hdr.chunks {
+            // SAFETY: `seg` is open and `c < gr.hdr.chunks`.
+            let d = unsafe { gord_dirent(seg, gr, slot, c)? };
+            if (d.pad & flags) != 0 {
+                n += 1.0;
+            }
+        }
     }
+    Ok(n)
 }
-fn sample_offer(zs: &mut SiftColZonesC) -> bool {
+unsafe fn sample_offer(zs: &mut SiftColZonesC) -> bool {
     unsafe {
         let at = zs.seen;
         zs.seen += 1;
@@ -69,12 +57,12 @@ fn sample_offer(zs: &mut SiftColZonesC) -> bool {
         }
         if zs.n == SIFT_COL_ZONE_SAMPLE {
             let ncols = zs.ncols as usize;
-            let lows = sift_pg_base::guard::opt_slice(zs.lo, ncols);
-            let highs = sift_pg_base::guard::opt_slice(zs.hi, ncols);
+            let lows = opt_slice(zs.lo, ncols);
+            let highs = opt_slice(zs.hi, ncols);
             for (&lo, &hi) in lows.iter().zip(highs) {
                 if !lo.is_null() {
                     for ptr in [lo, hi] {
-                        let values = crate::guard::opt_slice_mut(ptr, zs.n as usize);
+                        let values = opt_slice_mut(ptr, zs.n as usize);
                         for k in 0..values.len() / 2 {
                             values[k] = values[2 * k];
                         }
@@ -90,10 +78,9 @@ fn sample_offer(zs: &mut SiftColZonesC) -> bool {
         true
     }
 }
-pub unsafe fn sift_rs_cseg_zone_sample(seg: *mut SiftColSegmentC, zs: *mut SiftColZonesC) -> Result<(), SiftError> {
+pub(crate) unsafe fn zone_sample(seg: Segment<'_>, zsr: &mut SiftColZonesC) -> Result<(), SiftError> {
     unsafe {
-        let (s, zsr) = (&*seg, &mut *zs);
-        let ncols = ((&*s.schema).ncols()).min(zsr.ncols as usize);
+        let ncols = seg.columns().len().min(zsr.ncols as usize);
         let blk = lst_block(seg)?;
         let mut smp = [ptr::null::<i64>(); SIFT_COL_MAX_COLS];
         let mut fast = !blk.is_null();
@@ -124,16 +111,16 @@ pub unsafe fn sift_rs_cseg_zone_sample(seg: *mut SiftColSegmentC, zs: *mut SiftC
                 }
                 zsr.n += 1;
             }
-            zsr.units += u64::from(s.nsb);
+            zsr.units += u64::from(seg.nsb);
             return Ok(());
         }
         let mut z = [ptr::null::<ZoneArraysC>(); SIFT_COL_MAX_COLS];
         for (c, slot) in z.iter_mut().enumerate().take(ncols) {
             if !zs_lo[c].is_null() {
-                *slot = zone_arrays_impl(seg, c as i32)?;
+                *slot = zone_arrays(seg, c as i32)?;
             }
         }
-        for u in 0..s.nsb {
+        for u in 0..seg.nsb {
             if !sample_offer(zsr) {
                 continue;
             }
@@ -142,119 +129,101 @@ pub unsafe fn sift_rs_cseg_zone_sample(seg: *mut SiftColSegmentC, zs: *mut SiftC
             let hi_arr = opt_slice(zsr.hi, ncols);
             for (c, &zp) in z.iter().enumerate().take(ncols) {
                 if !zp.is_null() {
-                    let (lo, hi) = sample_zone(&Zones::new(&*zp, s.nsb as usize), u);
+                    let (lo, hi) = sample_zone(&Zones::new(&*zp, seg.nsb as usize), u);
                     opt_slice_mut(lo_arr[c], dst + 1)[dst] = lo;
                     opt_slice_mut(hi_arr[c], dst + 1)[dst] = hi;
                 }
             }
             zsr.n += 1;
         }
-        zsr.units += u64::from(s.nsb);
+        zsr.units += u64::from(seg.nsb);
         Ok(())
     }
 }
 /* ---------- prune.c ---------- */
-pub(crate) unsafe fn sift_rs_cseg_preagg_units(seg: *mut SiftColSegmentC, out: &mut u32) -> Result<(), SiftError> {
-    unsafe {
-        let (s, mut n) = (Segment::from_raw(seg), 0u32);
-        for u in 0..s.nsb {
-            n += u32::from(!unit_cube(s, u)?.is_empty() || !unit_ecube(s, u)?.is_empty());
-        }
-        *out = n;
-        Ok(())
+pub(crate) fn preagg_units(seg: Segment<'_>) -> Result<u32, SiftError> {
+    let mut n = 0u32;
+    for u in 0..seg.nsb {
+        n += u32::from(!unit_cube(seg, u)?.is_empty() || !unit_ecube(seg, u)?.is_empty());
     }
+    Ok(n)
 }
-pub(crate) unsafe fn sift_rs_cseg_pre_census(
-    seg: *mut SiftColSegmentC,
-    spec: *const SiftCPaggSpecC,
-    setting: c_int,
-    sample: u32,
-    c: *mut SiftCPaggCensusC,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (s, sp) = (Segment::from_raw(seg), &*spec);
-        let exact = cseg_kinds_exact_impl(seg)?;
-        let minmax = sp.minmax && sp.ndims > 0 && setting >= i32::from(SIFT_COL_FORMAT_MINMAX) && exact;
-        let n = if sample > 0 { sample.min(s.nsb) } else { s.nsb };
-        sift_pg_base::zero::zero_slice(c, 1);
-        for k in 0..n {
-            let u = (u64::from(k) * u64::from(s.nsb) / u64::from(n)) as u32;
-            let (cube, len) = unit_cube(s, u)?.address();
-            let (ecube, elen) = unit_ecube(s, u)?.address();
-            sift_cpagg_census(s.schema, spec, minmax, cube, len, ecube, elen, c);
-        }
-        Ok(())
-    }
-}
-unsafe fn leaf_fits(seg: *mut SiftColSegmentC, leaf: c_int, cap: u32) -> Result<bool, SiftError> {
-    unsafe {
-        let sc = &*(&*seg).schema;
-        let def = &sc.cols()[leaf as usize];
-        let mut ls = SiftColLeafStatsC::default();
-        sift_col_leaf_stats_init(&mut ls);
-        cseg_leaf_stats_impl(seg, leaf, &mut ls)?;
-        if ls.nvals == ls.nnull {
-            return Ok(false);
-        }
-        if def.store == SIFT_COLS_STR {
-            return Ok(!ls.inl && ls.dict_n <= cap);
-        }
-        Ok(def.store == SIFT_COLS_INT && ls.has_range && (ls.max as f64) - (ls.min as f64) + 1.0 <= f64::from(cap))
-    }
-}
-pub(crate) unsafe fn sift_rs_cseg_pre_stale(
-    seg: *mut SiftColSegmentC,
+pub(crate) fn pre_census(
+    seg: Segment<'_>,
     spec: &SiftCPaggSpecC,
     setting: c_int,
-    c: *const SiftCPaggCensusC,
-    out: &mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (s, sp, cr) = (&*seg, spec, &*c);
-        if cr.odd > 0 {
-            *out = true;
-            return Ok(());
-        }
-        if cr.units == 0 {
-            *out = false;
-            return Ok(());
-        }
-        for i in 0..(sp.ndims as usize) {
-            let cap = if sp.fixed { sp.max_groups } else { sp.max_groups.min(32) };
-            if !sp.dim[i].cal && cr.dim[i] == 0 && leaf_fits(seg, c_int::from(sp.dim[i].leaf), cap)? {
-                *out = true;
-                return Ok(());
-            }
-        }
-        if setting >= PAGG_ECUBE_MINOR {
-            let rcap = f1_limit(c"rollup_tuples", SIFT_PAGG_ROLLUP_TUPLES as i64) as u32;
-            for r in 0..(sp.nrollups as usize) {
-                let rows = sp.rollup[r].list < 0;
-                if rows && (setting < i32::from(SIFT_COL_FORMAT_ROWS) || !cseg_kinds_exact_impl(seg)?) {
-                    continue;
-                }
-                let mut fits = sp.rfixed || rows || i32::from(s.entry.format) < PAGG_ECUBE_MINOR;
-                if sp.rfixed || rows {
-                    for d in 0..(sp.rollup[r].ndims as usize) {
-                        if !fits {
-                            break;
-                        }
-                        fits = leaf_fits(seg, c_int::from(sp.rollup[r].dim[d]), rcap)?;
-                    }
-                }
-                if cr.roll[r] == 0 && fits {
-                    *out = true;
-                    return Ok(());
-                }
-            }
-        }
-        *out = false;
-        Ok(())
+    sample: u32,
+) -> Result<SiftCPaggCensusC, SiftError> {
+    let exact = kinds_exact(seg)?;
+    let minmax = spec.minmax && spec.ndims > 0 && setting >= i32::from(SIFT_COL_FORMAT_MINMAX) && exact;
+    let n = if sample > 0 { sample.min(seg.nsb) } else { seg.nsb };
+    let mut c = SiftCPaggCensusC::default();
+    for k in 0..n {
+        let u = (u64::from(k) * u64::from(seg.nsb) / u64::from(n)) as u32;
+        let (cube, len) = unit_cube(seg, u)?.address();
+        let (ecube, elen) = unit_ecube(seg, u)?.address();
+        // SAFETY: `seg.schema`, `spec`, `cube`, `ecube`, and `c` are valid.
+        unsafe { sift_cpagg_census(seg.schema, spec, minmax, cube, len, ecube, elen, &mut c) };
     }
+    Ok(c)
+}
+fn leaf_fits(seg: Segment<'_>, leaf: c_int, cap: u32) -> Result<bool, SiftError> {
+    let def = &seg.columns()[leaf as usize];
+    let mut ls = SiftColLeafStatsC::default();
+    leaf_stats_init(&mut ls);
+    leaf_stats(seg, leaf, &mut ls)?;
+    if ls.nvals == ls.nnull {
+        return Ok(false);
+    }
+    if def.store == SIFT_COLS_STR {
+        return Ok(!ls.inl && ls.dict_n <= cap);
+    }
+    Ok(def.store == SIFT_COLS_INT && ls.has_range && (ls.max as f64) - (ls.min as f64) + 1.0 <= f64::from(cap))
+}
+pub(crate) fn pre_stale(
+    seg: Segment<'_>,
+    spec: &SiftCPaggSpecC,
+    setting: c_int,
+    cr: &SiftCPaggCensusC,
+) -> Result<bool, SiftError> {
+    if cr.odd > 0 {
+        return Ok(true);
+    }
+    if cr.units == 0 {
+        return Ok(false);
+    }
+    for i in 0..(spec.ndims as usize) {
+        let cap = if spec.fixed { spec.max_groups } else { spec.max_groups.min(32) };
+        if !spec.dim[i].cal && cr.dim[i] == 0 && leaf_fits(seg, c_int::from(spec.dim[i].leaf), cap)? {
+            return Ok(true);
+        }
+    }
+    if setting >= PAGG_ECUBE_MINOR {
+        let rcap = f1_limit(c"rollup_tuples", SIFT_PAGG_ROLLUP_TUPLES as i64) as u32;
+        for r in 0..(spec.nrollups as usize) {
+            let rows = spec.rollup[r].list < 0;
+            if rows && (setting < i32::from(SIFT_COL_FORMAT_ROWS) || !kinds_exact(seg)?) {
+                continue;
+            }
+            let mut fits = spec.rfixed || rows || i32::from(seg.entry.format) < PAGG_ECUBE_MINOR;
+            if spec.rfixed || rows {
+                for d in 0..(spec.rollup[r].ndims as usize) {
+                    if !fits {
+                        break;
+                    }
+                    fits = leaf_fits(seg, c_int::from(spec.rollup[r].dim[d]), rcap)?;
+                }
+            }
+            if cr.roll[r] == 0 && fits {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn prune_notnull_and_sets(
-    seg: *mut SiftColSegmentC,
+    seg: Segment<'_>,
     col: c_int,
     z: &Zones<'_>,
     t: &SiftCTestC,
@@ -266,22 +235,21 @@ unsafe fn prune_notnull_and_sets(
     sets: bool,
     setcut: &mut [u64],
 ) -> Result<(), SiftError> {
-    unsafe {
-        let units = lo as usize..hi as usize;
-        let words = &mut keep[lo as usize / 64..];
-        zone_notnull(&z.nnull[units.clone()], &z.nvals[units.clone()], words);
-        if t.fold_valid && !z.set.is_empty() {
-            zone_set(&z.set[units], &t.fold, words);
-        }
-        if sets {
-            prune_sets(Segment::from_raw(seg), col, t, keep, ulo.max(lo), uhi.min(hi), setcut)?;
-        }
-        Ok(())
+    let units = lo as usize..hi as usize;
+    let words = &mut keep[lo as usize / 64..];
+    zone_notnull(&z.nnull[units.clone()], &z.nvals[units.clone()], words);
+    if t.fold_valid && !z.set.is_empty() {
+        zone_set(&z.set[units], &t.fold, words);
     }
+    if sets {
+        // SAFETY: `t` is valid per caller.
+        unsafe { prune_sets(seg, col, t, keep, ulo.max(lo), uhi.min(hi), setcut)? };
+    }
+    Ok(())
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn prune_words(
-    seg: *mut SiftColSegmentC,
+    seg: Segment<'_>,
     col: c_int,
     t: &SiftCTestC,
     keep: &mut [u64],
@@ -293,123 +261,124 @@ unsafe fn prune_words(
     hi: u32,
     sets: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let units = lo as usize..hi as usize;
-        let nw = units.len().div_ceil(64);
-        let start = lo as usize / 64;
-        let save = if z.any_ovf || z.any_inl { Some(keep[start..start + nw].to_vec()) } else { None };
-        match t.kind {
-            COL_TEST_NONE => {
-                keep[start..start + nw].fill(0);
-            }
-            COL_TEST_SET | COL_TEST_RANGE => {
-                let mut tmp = vec![0u64; nw];
-                zone_range(&z.min[units.clone()], &z.max[units], t.lo, t.hi, &mut tmp);
-                for (word, &mask) in keep[start..start + nw].iter_mut().zip(&tmp) {
-                    *word &= mask;
-                }
-                if t.kind == COL_TEST_SET {
-                    let set_slice = crate::guard::opt_slice(t.set, t.nset as usize);
-                    for u in lo..hi {
-                        let wi = (u as usize) / 64;
-                        let bit = 1u64 << (u % 64);
-                        if (keep[wi] & bit) != 0
-                            && z.nnull[u as usize] < z.nvals[u as usize]
-                            && !set_meets_i64(set_slice, z.min[u as usize], z.max[u as usize])
-                        {
-                            keep[wi] &= !bit;
-                        }
-                    }
-                }
-                prune_notnull_and_sets(seg, col, z, t, keep, lo, hi, ulo, uhi, sets, setcut)?;
-            }
-            COL_TEST_LUT => {
-                prune_notnull_and_sets(seg, col, z, t, keep, lo, hi, ulo, uhi, sets, setcut)?;
-            }
-            COL_TEST_NON_NULL | COL_TEST_NOT_NULL | COL_TEST_NOT_SET | COL_TEST_STRS => {
-                zone_notnull(&z.nnull[units.clone()], &z.nvals[units], &mut keep[start..]);
-            }
-            COL_TEST_IS_NULL => {
-                for u in lo..hi {
-                    if z.nnull[u as usize] == 0 {
-                        keep[u as usize / 64] &= !(1u64 << (u % 64));
-                    }
-                }
-            }
-            COL_TEST_NOT_RANGE => {
-                for u in lo..hi {
-                    let nn = z.nnull[u as usize];
-                    let nv = z.nvals[u as usize];
-                    if (nn < nv && z.min[u as usize] >= t.lo && z.max[u as usize] <= t.hi) || nn == nv {
-                        keep[u as usize / 64] &= !(1u64 << (u % 64));
-                    }
-                }
-            }
-            _ => {}
+    let units = lo as usize..hi as usize;
+    let nw = units.len().div_ceil(64);
+    let start = lo as usize / 64;
+    let save = if z.any_ovf || z.any_inl { Some(keep[start..start + nw].to_vec()) } else { None };
+    match t.kind {
+        COL_TEST_NONE => {
+            keep[start..start + nw].fill(0);
         }
-        if let Some(save) = save {
-            if z.any_inl {
+        COL_TEST_SET | COL_TEST_RANGE => {
+            let mut tmp = vec![0u64; nw];
+            zone_range(&z.min[units.clone()], &z.max[units], t.lo, t.hi, &mut tmp);
+            for (word, &mask) in keep[start..start + nw].iter_mut().zip(&tmp) {
+                *word &= mask;
+            }
+            if t.kind == COL_TEST_SET {
+                // SAFETY: `t.set` holds `t.nset` sorted keys when `t.kind == COL_TEST_SET`.
+                let set_slice = unsafe { opt_slice(t.set, t.nset as usize) };
                 for u in lo..hi {
-                    let fl = z.flags[u as usize];
-                    if (fl & SIFT_COLZ_INLINE) != 0 {
-                        let uz = SiftCZoneC {
-                            min: z.min[u as usize],
-                            max: z.max[u as usize],
-                            nnull: z.nnull[u as usize],
-                            nvals: z.nvals[u as usize],
-                            flags: fl,
-                            ..Default::default()
-                        };
-                        let wi = (u as usize) / 64;
-                        let bit = 1u64 << (u % 64);
-                        if sift_ctest_zone(t, &uz) {
-                            keep[wi] |= save[((u - lo) as usize) / 64] & bit;
-                        } else {
-                            keep[wi] &= !bit;
-                        }
+                    let wi = (u as usize) / 64;
+                    let bit = 1u64 << (u % 64);
+                    if (keep[wi] & bit) != 0
+                        && z.nnull[u as usize] < z.nvals[u as usize]
+                        && !set_meets_i64(set_slice, z.min[u as usize], z.max[u as usize])
+                    {
+                        keep[wi] &= !bit;
                     }
                 }
             }
-            if z.any_ovf {
-                for u in lo..hi {
-                    if ((z.flags[u as usize]) & SIFT_COLZ_OVERFLOW) != 0 {
-                        let wi = (u as usize) / 64;
-                        let bit = 1u64 << (u % 64);
-                        keep[wi] |= save[((u - lo) as usize) / 64] & bit;
-                    }
+            // SAFETY: `t` is valid per caller.
+            unsafe { prune_notnull_and_sets(seg, col, z, t, keep, lo, hi, ulo, uhi, sets, setcut)? };
+        }
+        COL_TEST_LUT => {
+            // SAFETY: `t` is valid per caller.
+            unsafe { prune_notnull_and_sets(seg, col, z, t, keep, lo, hi, ulo, uhi, sets, setcut)? };
+        }
+        COL_TEST_NON_NULL | COL_TEST_NOT_NULL | COL_TEST_NOT_SET | COL_TEST_STRS => {
+            zone_notnull(&z.nnull[units.clone()], &z.nvals[units], &mut keep[start..]);
+        }
+        COL_TEST_IS_NULL => {
+            for u in lo..hi {
+                if z.nnull[u as usize] == 0 {
+                    keep[u as usize / 64] &= !(1u64 << (u % 64));
                 }
             }
         }
-        Ok(())
+        COL_TEST_NOT_RANGE => {
+            for u in lo..hi {
+                let nn = z.nnull[u as usize];
+                let nv = z.nvals[u as usize];
+                if (nn < nv && z.min[u as usize] >= t.lo && z.max[u as usize] <= t.hi) || nn == nv {
+                    keep[u as usize / 64] &= !(1u64 << (u % 64));
+                }
+            }
+        }
+        _ => {}
     }
+    if let Some(save) = save {
+        if z.any_inl {
+            for u in lo..hi {
+                let fl = z.flags[u as usize];
+                if (fl & SIFT_COLZ_INLINE) != 0 {
+                    let uz = SiftCZoneC {
+                        min: z.min[u as usize],
+                        max: z.max[u as usize],
+                        nnull: z.nnull[u as usize],
+                        nvals: z.nvals[u as usize],
+                        flags: fl,
+                        ..Default::default()
+                    };
+                    let wi = (u as usize) / 64;
+                    let bit = 1u64 << (u % 64);
+                    // SAFETY: `t` and `uz` are valid.
+                    if unsafe { sift_ctest_zone(t, &uz) } {
+                        keep[wi] |= save[((u - lo) as usize) / 64] & bit;
+                    } else {
+                        keep[wi] &= !bit;
+                    }
+                }
+            }
+        }
+        if z.any_ovf {
+            for u in lo..hi {
+                if ((z.flags[u as usize]) & SIFT_COLZ_OVERFLOW) != 0 {
+                    let wi = (u as usize) / 64;
+                    let bit = 1u64 << (u % 64);
+                    keep[wi] |= save[((u - lo) as usize) / 64] & bit;
+                }
+            }
+        }
+    }
+    Ok(())
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_cseg_prune(
-    seg: *mut SiftColSegmentC,
+pub(crate) unsafe fn prune_units(
+    seg: Segment<'_>,
     col: c_int,
     tr: &SiftCTestC,
-    keep: *mut u64,
-    ulo: u32,
-    mut uhi: u32,
-    setcut: *mut u64,
+    keep: &mut [u64],
+    units: core::ops::Range<u32>,
+    setcut: &mut [u64],
     sets: bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
+    let z_ptr = zone_arrays(seg, col)?;
+    let nsb = seg.nsb;
+    let (ulo, uhi) = (units.start, units.end.min(nsb));
+    if ulo >= uhi {
+        return Ok(());
+    }
+    let lo = (ulo / 64) * 64;
+    let hi = nsb.min(uhi.div_ceil(64) * 64);
+    let w0 = (lo / 64) as usize;
+    let w1 = (hi as usize).div_ceil(64);
+    // SAFETY: `z_ptr` is valid for `seg`'s lifetime; word summaries cover `w1` words when non-null.
     unsafe {
-        let z = &*zone_arrays_impl(seg, col)?;
-        let nsb = (&*seg).nsb;
-        uhi = uhi.min(nsb);
-        if ulo >= uhi {
-            return Ok(());
-        }
-        let lo = (ulo / 64) * 64;
-        let hi = nsb.min(uhi.div_ceil(64) * 64);
-        let w0 = (lo / 64) as usize;
-        let w1 = (hi as usize).div_ceil(64);
-        let (keep, setcut) = (opt_slice_mut(keep, w1), opt_slice_mut(setcut, w1));
+        let z = &*z_ptr;
         if !z.wmin.is_null() && (tr.kind == COL_TEST_RANGE || tr.kind == COL_TEST_SET) {
-            let wmin = crate::guard::opt_slice(z.wmin, w1);
-            let wmax = crate::guard::opt_slice(z.wmax, w1);
-            let wbad = crate::guard::opt_slice(z.wbad, w1.div_ceil(64));
+            let wmin = opt_slice(z.wmin, w1);
+            let wmax = opt_slice(z.wmax, w1);
+            let wbad = opt_slice(z.wbad, w1.div_ceil(64));
             for w in w0..w1 {
                 if keep[w] != 0 && ((wbad[w / 64] >> (w % 64)) & 1) == 0 && (wmax[w] < tr.lo || wmin[w] > tr.hi) {
                     keep[w] = 0;
@@ -430,6 +399,6 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
             prune_words(seg, col, tr, keep, ulo, uhi, setcut, &zones, (w as u32) * 64, nsb.min((e as u32) * 64), sets)?;
             w = e;
         }
-        Ok(())
     }
+    Ok(())
 }

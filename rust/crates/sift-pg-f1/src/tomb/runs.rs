@@ -2,7 +2,7 @@ use crate::tomb::abi::CSiftTombLog;
 use sift_abi::ffi::CSiftTomb;
 use sift_host::SiftError;
 use sift_maint::sort_runs::{HotLink, MergedRuns, RUN_BLOCK, RunCursor, RunFile, RunStage, SortRuns};
-use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, SpillFile, SpillPos, check_interrupts};
+use sift_pg_base::pg::{McxtOps, McxtRef, SpillFile, SpillPos, check_interrupts};
 
 /// The part of a tombstone log that did not fit in its memory. It ends with the transaction.
 #[derive(Debug, Default)]
@@ -60,43 +60,40 @@ const fn test_phase(_: RunStage) -> Result<(), SiftError> {
     Ok(())
 }
 
-impl CSiftTombLog {
-    /// `None` until the log outgrows its memory for the first time.
-    #[inline]
-    pub(crate) fn runs(&self) -> Option<&TombRuns> {
-        // SAFETY: a shared borrow of the log allows shared borrows of its runs.
-        unsafe { self.runs_at() }.map(|runs| &*runs)
+#[repr(transparent)]
+#[derive(Debug, Default)]
+pub(super) struct RunSlot(*mut TombRuns);
+
+impl RunSlot {
+    pub(super) fn get(&self) -> Option<&TombRuns> {
+        // SAFETY: the log context owns the runs for the lifetime of this slot.
+        unsafe { self.0.as_ref() }
     }
 
-    #[inline]
-    pub(crate) fn runs_mut(&mut self) -> Option<&mut TombRuns> {
-        // SAFETY: the log is borrowed exclusively, and only the log leads to its runs.
-        unsafe { self.runs_at() }
+    pub(super) fn get_mut(&mut self) -> Option<&mut TombRuns> {
+        // SAFETY: the slot is the only path to the runs.
+        unsafe { self.0.as_mut() }
     }
 
     /// # Safety
-    /// The result must follow the borrow of the log: shared or exclusive.
-    unsafe fn runs_at<'a>(&self) -> Option<&'a mut TombRuns> {
-        if self.runs.is_null() {
-            return None;
+    /// The context owns this slot and must outlive all uses of it.
+    pub(super) unsafe fn make(&mut self, cx: McxtRef<'_>) -> Result<&mut TombRuns, SiftError> {
+        if self.0.is_null() {
+            self.0 = cx
+                .own(TombRuns::default())?
+                .into_mut()
+                .ok_or_else(|| SiftError::invariant("a tombstone log lost its runs"))?;
         }
-        // SAFETY: `make_runs` stored the pointer, and the memory context of the log owns both.
-        unsafe { PgOwned::from_opaque(self.runs) }.ok()?.into_mut()
+        Ok(unsafe { &mut *self.0 })
     }
+}
 
-    pub(crate) fn make_runs(&mut self) -> Result<&mut TombRuns, SiftError> {
-        if self.runs.is_null() {
-            // SAFETY: the context of the log lives as long as the log.
-            self.runs = unsafe { McxtRef::from_raw(self.cxt) }.own(TombRuns::default())?.as_opaque();
-        }
-        self.runs_mut().ok_or_else(|| SiftError::invariant("a tombstone log lost its runs"))
-    }
-
+impl CSiftTombLog {
     pub(crate) fn has_spilled_entries(&self) -> bool {
-        self.runs().is_some_and(|runs| !runs.entries.is_empty())
+        self.runs.get().is_some_and(|runs| !runs.entries.is_empty())
     }
 
     pub(crate) fn has_spilled_links(&self) -> bool {
-        self.runs().is_some_and(|runs| !runs.links.is_empty())
+        self.runs.get().is_some_and(|runs| !runs.links.is_empty())
     }
 }

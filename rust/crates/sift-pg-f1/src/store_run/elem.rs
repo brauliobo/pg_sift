@@ -10,12 +10,12 @@ use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
 use crate::table::col::api::SiftArrImg;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::HostMemCtx;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::pg::NUMERICOID;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mem::alloc_typed_in;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftF1ElemsC {
@@ -40,7 +40,7 @@ unsafe fn src_int(data: *const u8, vtype: c_int, idx: usize) -> i64 {
     }
 }
 pub unsafe fn f1_strview_impl(
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
     sv: &mut SiftStrViewC,
     dict: &SiftSrcDictC,
     code: u32,
@@ -56,7 +56,7 @@ pub unsafe fn f1_strview_impl(
             sift_pg_base::guard::copy_opt(p, sv.prefix.as_mut_ptr(), pfx);
         }
         if l > 12 {
-            let dst = pg_alloc(cx, l, 1, false)? as *mut u8;
+            let dst = pg_alloc(cx.as_ptr(), l, 1, false)? as *mut u8;
             sift_pg_base::guard::copy_opt(p, dst, l);
             sv.u = (dst as usize).to_ne_bytes();
         } else if l > 4 {
@@ -114,12 +114,12 @@ pub unsafe extern "C" fn sift_f1_source_elems(base: *mut c_void) -> *const *cons
     unsafe { core::ptr::addr_of!((*base.cast::<SiftF1SrcC>()).elem_batch).cast() }
 }
 pub(crate) unsafe fn f1_elems_new_impl(
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
     spec: &SiftF1ElemSpecC,
     lay: &SiftSrcLayoutC,
 ) -> Result<*mut SiftF1ElemsC, SiftError> {
     unsafe {
-        let e_ptr = alloc_typed_in::<SiftF1ElemsC>(cx, 1, true)?;
+        let e_ptr = alloc_typed_in::<SiftF1ElemsC>(cx.as_ptr(), 1, true)?;
         let e = &mut *e_ptr;
         let leaves = opt_slice(lay.leaf, lay.nleaves.max(0) as usize);
         e.spec = *spec;
@@ -136,7 +136,7 @@ pub(crate) unsafe fn f1_elems_unit_impl(
     src: *mut u8,
     unit: &SiftSrcUnitC,
     live: *const u64,
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         if !e.spec.none_is_null {
@@ -144,7 +144,7 @@ pub(crate) unsafe fn f1_elems_unit_impl(
         }
         let nw = col_nwords(unit.nrow as usize);
         let bytes = nw * size_of::<u64>();
-        let absent = pg_alloc(cx, bytes, 8, false)? as *mut u64;
+        let absent = pg_alloc(cx.as_ptr(), bytes, 8, false)? as *mut u64;
         sift_pg_base::guard::copy_opt(live, absent, nw);
         let mut known = false;
         rd_filter_types_try(rd, src, unit, e.group_id, SIFT_SRC_JT_NONE, absent, &mut known)?;
@@ -231,7 +231,7 @@ unsafe fn put_value(
     src: u32,
     data: *mut SiftStrViewC,
     dst: u32,
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         if e.spec.child_kind[c] {
@@ -284,7 +284,7 @@ unsafe fn put_image(
     mut at: u32,
     data: *mut SiftStrViewC,
     valid: *mut u64,
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         loop {
@@ -307,7 +307,7 @@ unsafe fn put_image(
                         sift_pg_base::guard::copy_opt(ep, sv.prefix.as_mut_ptr(), pfx);
                     }
                     if l > 12 {
-                        let dst = pg_alloc(cx, l, 1, false)? as *mut u8;
+                        let dst = pg_alloc(cx.as_ptr(), l, 1, false)? as *mut u8;
                         sift_pg_base::guard::copy_opt(ep, dst, l);
                         sv.u = (dst as usize).to_ne_bytes();
                     } else if l > 4 {
@@ -326,7 +326,7 @@ unsafe fn elems_batch(
     child: &[*const SiftSrcVecC],
     ords: &[u32],
     mask: *const u64,
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
 ) -> Result<*const SiftF1ElemBatchC, SiftError> {
     unsafe {
         let n = ords.len();
@@ -358,8 +358,8 @@ unsafe fn elems_batch(
             e.offsets[n] = total;
             let data_bytes = (total.max(1) as usize) * cell_size(e.spec.child_type[0]) + SIFT_VEC_PAD;
             let valid_bytes = ((total as usize).div_ceil(64) + 1) * size_of::<u64>();
-            let data = pg_alloc(cx, data_bytes, SIFT_VEC_ALIGN, true)?;
-            let valid = pg_alloc(cx, valid_bytes, 8, true)? as *mut u64;
+            let data = pg_alloc(cx.as_ptr(), data_bytes, SIFT_VEC_ALIGN, true)?;
+            let valid = pg_alloc(cx.as_ptr(), valid_bytes, 8, true)? as *mut u64;
             for (j, &ord) in ords.iter().enumerate() {
                 if bit_at(e.doc_valid.as_ptr(), j as u32) {
                     let ok = image_open(e, group, ord, &mut a, &mut buf)?
@@ -402,8 +402,8 @@ unsafe fn elems_batch(
                 let w = cell_size(e.spec.child_type[c]);
                 let data_bytes = (total.max(1) as usize) * w + SIFT_VEC_PAD;
                 let valid_bytes = ((total as usize).div_ceil(64) + 1) * size_of::<u64>();
-                data[c] = pg_alloc(cx, data_bytes, SIFT_VEC_ALIGN, true)?.cast();
-                valid[c] = pg_alloc(cx, valid_bytes, 8, true)? as *mut u64;
+                data[c] = pg_alloc(cx.as_ptr(), data_bytes, SIFT_VEC_ALIGN, true)?.cast();
+                valid[c] = pg_alloc(cx.as_ptr(), valid_bytes, 8, true)? as *mut u64;
                 e.out.child_data[c] = data[c];
                 e.out.child_valid[c] = valid[c];
             }
@@ -446,7 +446,7 @@ unsafe fn elems_batch(
 pub(crate) unsafe fn f1_src_fill_elems_impl(s: *mut SiftF1SrcC, b: &SiftAggBatchC) -> Result<(), SiftError> {
     unsafe {
         let sp = &mut *s;
-        let (nelem, batch_cx) = (sp.nelem as usize, sp.batch_cx);
+        let (nelem, batch_cx) = (sp.nelem as usize, McxtRef::from_raw(sp.batch_cx));
         let mut child = [ptr::null::<SiftSrcVecC>(); SIFT_F1_MAX_ELEM_COLS];
         for a in 0..nelem {
             let se = sp.elem[a];

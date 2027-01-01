@@ -8,7 +8,7 @@ pub(super) use crate::keycols::pg::{
 use crate::keycols::{
     auto_list_body, cstr_to_str, get_opt_string, is_entity_impl, point_key_impl, scope_key_impl, set_opt,
     sift_col_format_minor, sift_r3_kc_analyze_if_unknown, sift_r3_kc_col_nullfrac, sift_r3_kc_est_index_bytes,
-    sift_r3_kc_heap_attno, sift_r3_kc_heap_rows, sift_r3_kc_leaf_name, sift_r3_kc_opt_flags,
+    sift_r3_kc_heap_attno, sift_r3_kc_heap_rows, sift_r3_kc_leaf_name,
 };
 use crate::seg::dict::cdict_perm_bits;
 use crate::table::col::gorder::meta::{
@@ -65,11 +65,11 @@ pub(super) fn list_len(list: Option<&str>) -> usize {
     }
     s.bytes().filter(|&b| b == b',').count() + 1
 }
-pub(crate) unsafe fn arrays_open(index: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
+pub(crate) unsafe fn arrays_open(index: &sift_abi::HostRel) -> Result<bool, SiftError> {
     unsafe {
-        let opt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index));
-        let gopt =
-            get_opt_string(crate::col::am::tramps::sift_col_options_order_array_group(index)).unwrap_or_default();
+        let opt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index.as_ptr()));
+        let gopt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_group(index.as_ptr()))
+            .unwrap_or_default();
         if let Some(ref o) = opt {
             let (_, auto_o) = auto_list_body(o);
             if !auto_o {
@@ -82,24 +82,20 @@ pub(crate) unsafe fn arrays_open(index: *mut sift_abi::HostRel) -> Result<bool, 
     }
 }
 pub(crate) unsafe fn auto_gorder_impl(
-    heap: *mut sift_abi::HostRel,
-    index: *mut sift_abi::HostRel,
+    heap: &sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     layout: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (mut ko_auto, mut kc_auto, mut dl_auto, mut rk_on, mut arrlen, mut has_scope) =
-            (false, false, false, false, 0, false);
-        sift_r3_kc_opt_flags(index, &mut ko_auto, &mut kc_auto, &mut dl_auto, &mut rk_on, &mut arrlen, &mut has_scope);
-        if layout && ko_auto {
+        if layout && super::kc_opt_flags(index).ko_auto {
             set_opt(index, c"key_order", None)?;
         }
-        let opt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index));
-        let gopt =
-            get_opt_string(crate::col::am::tramps::sift_col_options_order_array_group(index)).unwrap_or_default();
-        let ko = get_opt_string(crate::col::am::tramps::sift_col_options_key_order(index)).unwrap_or_default();
-        let kc = get_opt_string(crate::col::am::tramps::sift_col_options_key_cut(index)).unwrap_or_default();
-        sift_r3_kc_opt_flags(index, &mut ko_auto, &mut kc_auto, &mut dl_auto, &mut rk_on, &mut arrlen, &mut has_scope);
-        let keyorder = layout && ko.is_empty() && gopt != "off" && (kc_auto || kc == "off");
+        let opt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index.as_ptr()));
+        let gopt = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_group(index.as_ptr()))
+            .unwrap_or_default();
+        let ko = get_opt_string(crate::col::am::tramps::sift_col_options_key_order(index.as_ptr())).unwrap_or_default();
+        let kc = get_opt_string(crate::col::am::tramps::sift_col_options_key_cut(index.as_ptr())).unwrap_or_default();
+        let keyorder = layout && ko.is_empty() && gopt != "off" && (super::kc_opt_flags(index).kc_auto || kc == "off");
         if !arrays_open(index)? {
             return Ok(());
         }
@@ -111,7 +107,7 @@ pub(crate) unsafe fn auto_gorder_impl(
         }
         let est_idx = sift_r3_kc_est_index_bytes(heap, index)?;
         let index_bytes = est_idx + GORD_ROW_OVERHEAD;
-        let rel = crate::leaf::pg::keycols_info(index)?;
+        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
         let ncols = (*rel.schema).ncols();
         let mut cand: Vec<GordCand> = Vec::new();
         for c in 0..ncols {

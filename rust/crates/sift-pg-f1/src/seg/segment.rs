@@ -5,17 +5,19 @@ use crate::abi::bm::{
 };
 use crate::pagg::types::SiftCSuperLeafC;
 use crate::seg::SiftCHeadEntC;
-use crate::seg::core::seg_read_impl;
+use crate::seg::core::seg_read;
 use crate::seg::{SegLeaf, SegPriv, SiftColSegmentC};
 use crate::table::col::api::{SIFT_COLS_STR, SiftColDef, SiftColSchema};
+use crate::table::col::gorder::seek::SiftCGOrdGrpC;
 use crate::table::col::point::SiftCPackParC;
 use core::cell::Cell;
 use core::ffi::c_int;
 use core::marker::PhantomData;
 use core::ops::Deref;
 use core::ptr;
+use sift_f1_store::seg_net_records::{NetAggC, NetHeaderC, NetUnitC};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 /// A record that a segment stores as it is in memory.
 ///
@@ -46,6 +48,10 @@ stored!(
     VersHeaderC,
     VersUnitC,
     SiftCPackParC,
+    NetHeaderC,
+    NetUnitC,
+    NetAggC,
+    SiftCGOrdGrpC,
 );
 // SAFETY: an array has no bytes but those of its elements.
 unsafe impl<T: Stored, const N: usize> Stored for [T; N] {}
@@ -124,8 +130,9 @@ impl<'s> Segment<'s> {
     }
     /// Fills `into` with what the stream of the segment holds from `at` on.
     pub(crate) fn read<T: Stored>(self, at: u64, into: &mut [T]) -> Result<(), SiftError> {
-        // SAFETY: the segment is open, and `into` accepts all bytes.
-        unsafe { seg_read_impl(self.as_ptr(), at, size_of_val(into), into.as_mut_ptr().cast()) }
+        // SAFETY: `T: Stored` has no padding or invalid bit patterns.
+        let bytes = unsafe { opt_slice_mut(into.as_mut_ptr().cast::<u8>(), size_of_val(into)) };
+        seg_read(self, at, bytes)
     }
     pub(crate) fn read_one<T: Stored + Default>(self, at: u64) -> Result<T, SiftError> {
         let mut one = [T::default()];

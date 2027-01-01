@@ -14,11 +14,12 @@ use crate::table::col::dict::SiftColDictC;
 use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_abi::SiftErrBuf;
 use sift_abi::col::{SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING};
 use sift_abi::pg::{BOOLOID, NUMERICOID, TEXTOID};
-use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_slice};
+use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::mem::alloc_typed_in;
 use sift_pg_base::zero::FromZeros;
 const SEL_SPARSE: u64 = 8;
@@ -87,10 +88,10 @@ fn overflow_error(heapoid: u32) -> SiftError {
         "The plan was made before the value was written: run the statement again, it is planned afresh. Or set sift.enable_agg to off for this query.",
     )
 }
-pub unsafe fn sift_srcsel_init(a: *mut SiftSrcSelC, mcxt: *mut HostMemCtx, heapoid: u32) {
+pub unsafe fn sift_srcsel_init(a: *mut SiftSrcSelC, mcxt: McxtRef<'_>, heapoid: u32) {
     unsafe {
         sift_pg_base::zero::zero_slice(a, 1);
-        (*a).mcxt = mcxt;
+        (*a).mcxt = mcxt.as_ptr();
         (*a).heapoid = heapoid;
     }
 }
@@ -276,7 +277,7 @@ pub(crate) unsafe fn sift_rs_srcsel_vet(
     unsafe { srcsel_vet_impl(&*a, src, cu, bits) }
 }
 pub(crate) unsafe fn srcsel_leaf_buf_impl(
-    cxt: *mut HostMemCtx,
+    cxt: McxtRef<'_>,
     b: &mut SiftSrcLeafBufC,
     n: usize,
 ) -> Result<(), SiftError> {
@@ -293,19 +294,12 @@ pub(crate) unsafe fn srcsel_leaf_buf_impl(
         b.ovf = ptr::null_mut();
         b.cap = 0;
         let new_cap = need.max(4096);
-        b.data = pg_alloc(cxt, new_cap * 8, 8, false)?.cast();
-        b.isnull = pg_alloc(cxt, new_cap, 8, false)?.cast();
-        b.ovf = alloc_typed_in::<u64>(cxt, col_nwords(new_cap), false)?;
+        b.data = pg_alloc(cxt.as_ptr(), new_cap * 8, 8, false)?.cast();
+        b.isnull = pg_alloc(cxt.as_ptr(), new_cap, 8, false)?.cast();
+        b.ovf = alloc_typed_in::<u64>(cxt.as_ptr(), col_nwords(new_cap), false)?;
         b.cap = new_cap;
         Ok(())
     }
-}
-pub(crate) unsafe fn sift_rs_srcsel_leaf_buf(
-    cxt: *mut HostMemCtx,
-    b: *mut SiftSrcLeafBufC,
-    n: usize,
-) -> Result<(), SiftError> {
-    unsafe { srcsel_leaf_buf_impl(cxt, &mut *b, n) }
 }
 pub(crate) unsafe fn srcsel_fill_impl(
     a: &SiftSrcSelC,

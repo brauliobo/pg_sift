@@ -12,7 +12,7 @@ use crate::pagg::types::{
     SIFT_CAGG_SUMSQ_OVF, SiftCAggC, SiftCSuperLeafC, sift_cdsets_build, sift_cdsets_leaves, sift_cdsets_ordinal,
 };
 use crate::pg::mcxt::host_mcxt_reset;
-use crate::seg::core::cseg_unit_impl;
+use crate::seg::core::cseg_unit;
 use crate::seg::pagg::{unit_agg, unit_cube};
 use crate::seg::pagg_super::{
     SuperPart, group_has_rollup, group_set_kinds, group_sets, read_page_masks, super_blob, super_header, super_leaf_ok,
@@ -21,16 +21,17 @@ use crate::seg::pagg_super::{
 use crate::seg::pagg_super_exports::super_agg;
 use crate::seg::segment::Segment;
 use crate::seg::zone_prune::leaf_zones;
-use crate::seg::{SIFT_COL_PAD, SiftColSegmentC, seg_corrupt, sift_r3_cchunk_decode, sift_r3_cunit_chunk};
+use crate::seg::{SIFT_COL_PAD, seg_corrupt, sift_r3_cchunk_decode, sift_r3_cunit_chunk};
 use crate::table::col::api::{SIFT_COLS_INT, SiftColDef};
 use crate::table::col::runs::SiftCPaggColC;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
-unsafe fn verify_merged_cube_matches(
-    seg: *mut SiftColSegmentC,
-    cx: *mut sift_abi::HostMemCtx,
+#[allow(clippy::too_many_arguments)]
+fn verify_merged_cube_matches(
+    s: Segment<'_>,
+    cx: sift_pg_base::pg::McxtRef<'_>,
     k: u32,
     first: u32,
     n: u32,
@@ -38,7 +39,7 @@ unsafe fn verify_merged_cube_matches(
     err_label: &str,
 ) -> Result<(), SiftError> {
     unsafe {
-        let s = Segment::from_raw(seg);
+        let cx = cx.as_ptr();
         let unit_cubes =
             (first..first + n).map(|u| Ok(unit_cube(s, u)?.to_vec())).collect::<Result<Vec<_>, SiftError>>()?;
         let anycube = unit_cubes.iter().any(|cube| !cube.is_empty());
@@ -71,8 +72,8 @@ unsafe fn verify_merged_cube_matches(
 fn alloc_needed_vecs<T: Clone + Default>(ncols: usize, need: &[bool], len: usize) -> Vec<Vec<T>> {
     (0..ncols).map(|c| if need[c] { vec![T::default(); len] } else { Vec::new() }).collect()
 }
-unsafe fn verify_key_cube(
-    seg: *mut SiftColSegmentC,
+fn verify_key_cube(
+    s: Segment<'_>,
     k: u32,
     first: u32,
     units: &[SiftColSBRefC],
@@ -80,9 +81,10 @@ unsafe fn verify_key_cube(
     rows: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (s, n, ncols) = (Segment::from_raw(seg), units.len() as u32, defs.len());
-        let cur = sift_r3_mcxt_current();
-        verify_merged_cube_matches(seg, cur, k, first, n, false, "merged part of the cube of key group")?;
+        use sift_pg_base::pg::McxtOps;
+        let (n, ncols) = (units.len() as u32, defs.len());
+        let cur = sift_pg_base::pg::McxtRef::from_raw(sift_r3_mcxt_current());
+        verify_merged_cube_matches(s, cur, k, first, n, false, "merged part of the cube of key group")?;
         let read = |part| Ok::<_, SiftError>(super_blob(s, k, part)?.to_vec());
         let (x, e) = (read(SuperPart::Extra)?, read(SuperPart::Rollup)?);
         let sets = group_sets(s, k)?;
@@ -138,8 +140,8 @@ unsafe fn verify_key_cube(
         let mut at = 0u32;
         for (i, unit) in units.iter().enumerate() {
             let u = first + i as u32;
-            let (nrows, mut ulen) = (unit.nrows, 0u32);
-            let rec = cseg_unit_impl(seg, u, &mut ulen)?;
+            let nrows = unit.nrows;
+            let (rec, ulen) = cseg_unit(s, u)?;
             let mut v = SiftCUnitViewC::default();
             if !sift_cunit_parse(rec, ulen, s.schema, &mut v) {
                 return Err(seg_corrupt(format!("Unit {u} of key group {k} does not parse.")));
@@ -224,7 +226,7 @@ unsafe fn verify_key_cube(
         }
         if ns > 0 {
             let mut built = zero_si();
-            sift_r3_si_init(cur, &mut built)?;
+            sift_r3_si_init(cur.as_ptr(), &mut built)?;
             sift_cdsets_build(s.schema, cols.as_ptr(), rows, scal, sleaf.as_ptr(), ns, (&raw mut built).cast())?;
             let same_ds = (built.len as usize) == ds.len()
                 && crate::guard::opt_slice(built.data.cast::<u8>(), built.len.max(0) as usize) == ds;
@@ -258,22 +260,22 @@ fn verify_key_units(
     }
     Ok(rows as u32)
 }
-pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
+pub(crate) fn verify_super(s: Segment<'_>) -> Result<(), SiftError> {
     unsafe {
-        let s = Segment::from_raw(seg);
+        use sift_pg_base::pg::McxtOps;
         let Some(SuperHeaderC { magic, nsu: count, .. }) = super_header(s)?.map(|units| units.header) else {
             return Ok(());
         };
         let keyed = magic == SUPER_KMAGIC;
         let cur = sift_r3_mcxt_current();
         let cx = sift_r3_mcxt_create(cur, c"sift col verify superunits", false)?;
+        let cx_ref = sift_pg_base::pg::McxtRef::from_raw(cx);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {
             let (defs, directory) = (s.columns(), s.units());
             let scope_key = defs.iter().rposition(|def| def.flags & SIFT_COLD_SCOPE != 0);
             for u in 0..s.nsb {
-                let mut ulen = 0u32;
-                let rec = cseg_unit_impl(seg, u, &mut ulen)?;
+                let (rec, ulen) = cseg_unit(s, u)?;
                 let mut pm = [[0u64; SIFT_PAGEMASK_WORDS]];
                 read_page_masks(s, u, &mut pm)?;
                 let [pm] = pm;
@@ -336,9 +338,9 @@ pub unsafe fn sift_rs_cseg_verify_super(seg: *mut SiftColSegmentC) -> Result<(),
                     let units = &directory[first as usize..][..n as usize];
                     let z = leaf_zones(s, key as i32)?;
                     let rows = verify_key_units(k, first, units, z.nnull, z.min, z.max)?;
-                    verify_key_cube(seg, k, first, units, defs, rows)?;
+                    verify_key_cube(s, k, first, units, defs, rows)?;
                 } else {
-                    verify_merged_cube_matches(seg, cx, k, first, n, true, "cube of superunit")?;
+                    verify_merged_cube_matches(s, cx_ref, k, first, n, true, "cube of superunit")?;
                 }
                 host_mcxt_reset(cx)?;
                 crate::pg::error::check_interrupts()?;

@@ -35,10 +35,10 @@ pub struct KeycolsRelInfoC {
 }
 pub(crate) use crate::keycols::pg::{
     sift_r3_kc_analyze_if_unknown, sift_r3_kc_attr_name, sift_r3_kc_attr_type, sift_r3_kc_auto_paths_jsonb,
-    sift_r3_kc_close_heap, sift_r3_kc_col_nullfrac, sift_r3_kc_col_stats, sift_r3_kc_est_index_bytes,
+    sift_r3_kc_close_heap, sift_r3_kc_col_nullfrac, sift_r3_kc_col_stats as kc_col_stats, sift_r3_kc_est_index_bytes,
     sift_r3_kc_heap_attno, sift_r3_kc_heap_rows, sift_r3_kc_is_fk, sift_r3_kc_is_time_oid, sift_r3_kc_is_unique,
-    sift_r3_kc_leaf_name, sift_r3_kc_open_heap, sift_r3_kc_opt_flags, sift_r3_kc_redecide_notice,
-    sift_r3_kc_set_option, sift_r3_kc_try_lock_heap, sift_r3_kc_unique_corr,
+    sift_r3_kc_leaf_name, sift_r3_kc_open_heap, sift_r3_kc_redecide_notice, sift_r3_kc_set_option,
+    sift_r3_kc_try_lock_heap, sift_r3_kc_unique_corr,
 };
 pub(crate) use crate::pg::externs::sift_catalog_write_ok;
 pub(crate) use crate::root::am::sift_col_format_minor;
@@ -73,7 +73,7 @@ pub(crate) fn append_name(s: &mut String, name: &str) {
     }
     s.push_str(name);
 }
-pub(crate) unsafe fn set_opt(index: *mut HostRel, name: &CStr, val: Option<&str>) -> Result<(), SiftError> {
+pub(crate) unsafe fn set_opt(index: &HostRel, name: &CStr, val: Option<&str>) -> Result<(), SiftError> {
     unsafe {
         if let Some(v) = val {
             let mut bytes = v.as_bytes().to_vec();
@@ -87,13 +87,13 @@ pub(crate) unsafe fn set_opt(index: *mut HostRel, name: &CStr, val: Option<&str>
 pub(crate) unsafe fn get_opt_string(p: *const c_char) -> Option<String> {
     (!p.is_null()).then(|| unsafe { cstr_to_str(p) }.to_owned())
 }
-pub(crate) unsafe fn is_entity_impl(heap: *mut HostRel, hatt: i16, name: &str) -> Result<bool, SiftError> {
+pub(crate) unsafe fn is_entity_impl(heap: &HostRel, hatt: i16, name: &str) -> Result<bool, SiftError> {
     let fk = unsafe { sift_r3_kc_is_fk(heap, hatt) }?;
     Ok(fk || (name.len() > 3 && name.ends_with("_id")))
 }
 pub(crate) unsafe fn point_key_impl(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     schema: *const SiftColSchema,
     d: &SiftColDef,
 ) -> Result<Option<f64>, SiftError> {
@@ -132,27 +132,13 @@ pub(super) struct KcOptFlags {
     pub arrlen: c_int,
     pub has_scope: bool,
 }
-pub(super) unsafe fn kc_opt_flags(index: *mut HostRel) -> KcOptFlags {
-    let mut f =
-        KcOptFlags { ko_auto: false, kc_auto: false, dl_auto: false, rk_on: false, arrlen: 0, has_scope: false };
-    unsafe {
-        sift_r3_kc_opt_flags(
-            index,
-            &mut f.ko_auto,
-            &mut f.kc_auto,
-            &mut f.dl_auto,
-            &mut f.rk_on,
-            &mut f.arrlen,
-            &mut f.has_scope,
-        );
-    }
-    f
-}
-pub(super) unsafe fn kc_col_stats(heap: *mut HostRel, hatt: i16) -> Result<Option<(f64, f64, i32)>, SiftError> {
-    unsafe { sift_r3_kc_col_stats(heap, hatt) }
+pub(super) fn kc_opt_flags(index: &HostRel) -> KcOptFlags {
+    let (scope, ko_auto, kc_auto, dl_auto, rk_on, arrlen) =
+        unsafe { crate::leaf::pg::index_options(index.as_ptr().cast()) };
+    KcOptFlags { ko_auto, kc_auto, dl_auto, rk_on, arrlen: arrlen as c_int, has_scope: scope != 0 }
 }
 pub(crate) unsafe fn key_attr_impl(
-    heap: *mut HostRel,
+    heap: &HostRel,
     hatt: i16,
     schema: *const SiftColSchema,
     d: &SiftColDef,
@@ -170,8 +156,8 @@ pub(crate) unsafe fn key_attr_impl(
     }
 }
 pub(crate) unsafe fn key_shaped_impl(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     schema: *const SiftColSchema,
     d: &SiftColDef,
 ) -> Result<bool, SiftError> {
@@ -183,13 +169,9 @@ pub(crate) unsafe fn key_shaped_impl(
         key_attr_impl(heap, hatt, schema, d)
     }
 }
-pub(crate) unsafe fn scope_key_impl(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    build: bool,
-) -> Result<Option<String>, SiftError> {
+pub(crate) unsafe fn scope_key_impl(heap: &HostRel, index: &HostRel, build: bool) -> Result<Option<String>, SiftError> {
     unsafe {
-        let ko = get_opt_string(crate::col::am::tramps::sift_col_options_key_order(index)).unwrap_or_default();
+        let ko = get_opt_string(crate::col::am::tramps::sift_col_options_key_order(index.as_ptr())).unwrap_or_default();
         let flags = kc_opt_flags(index);
         if !ko.is_empty() && !flags.ko_auto {
             return Ok(None);
@@ -197,7 +179,7 @@ pub(crate) unsafe fn scope_key_impl(
         if build && arrays_open(index)? {
             sift_r3_kc_analyze_if_unknown(heap, index)?;
         }
-        let rel = crate::leaf::pg::keycols_info(index)?;
+        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
         let ncols = (*rel.schema).ncols();
         let mut lead: Option<&SiftColDef> = None;
         for c in 0..ncols {
@@ -257,8 +239,8 @@ pub(crate) unsafe fn scope_key_impl(
     }
 }
 unsafe fn unique_needs_list(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     rel: &KeycolsRelInfoC,
     d: &SiftColDef,
 ) -> Result<bool, SiftError> {
@@ -281,7 +263,7 @@ unsafe fn unique_needs_list(
         Ok(!sift_r3_kc_unique_corr(heap, hatt)?)
     }
 }
-pub(crate) unsafe fn set_chosen(index: *mut HostRel, list: &str) -> Result<(), SiftError> {
+pub(crate) unsafe fn set_chosen(index: &HostRel, list: &str) -> Result<(), SiftError> {
     unsafe {
         if list.is_empty() {
             set_opt(index, c"key_columns", Some("auto"))
@@ -301,7 +283,7 @@ pub unsafe fn sift_col_list_has(list: *const c_char, name: *const c_char) -> boo
     }
 }
 pub unsafe fn sift_rs_col_key_attr(
-    heap: *mut HostRel,
+    heap: &HostRel,
     hatt: i16,
     schema: *const SiftColSchema,
     d: *const SiftColDef,
@@ -314,8 +296,8 @@ pub unsafe fn sift_rs_col_key_attr(
     }
 }
 pub unsafe fn sift_rs_col_scope_key(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     build: bool,
     out: *mut *const c_char,
 ) -> Result<(), SiftError> {
@@ -333,14 +315,14 @@ pub unsafe fn sift_rs_col_scope_key(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_auto_keys(heap: *mut HostRel, index: *mut HostRel, out: &mut bool) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_col_auto_keys(heap: &HostRel, index: &HostRel, out: &mut bool) -> Result<(), SiftError> {
     unsafe {
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE) {
             *out = false;
             return Ok(());
         }
-        let rel = crate::leaf::pg::keycols_info(index)?;
-        let kc_opt = get_opt_string(crate::col::am::tramps::sift_col_options_key_columns(index));
+        let rel = crate::leaf::pg::keycols_info(index.as_ptr())?;
+        let kc_opt = get_opt_string(crate::col::am::tramps::sift_col_options_key_columns(index.as_ptr()));
         let pagg = &*rel.pagg;
         if kc_opt.is_some() && !pagg.keyauto {
             *out = false;
@@ -369,7 +351,7 @@ pub unsafe fn sift_rs_col_auto_keys(heap: *mut HostRel, index: *mut HostRel, out
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_redecide_busy(index: *mut HostRel, out: &mut bool) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_col_redecide_busy(index: &HostRel, out: &mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE)
             || !sift_catalog_write_ok()
@@ -382,7 +364,7 @@ pub unsafe fn sift_rs_col_redecide_busy(index: *mut HostRel, out: &mut bool) -> 
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_auto_redecide(index: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_rs_col_auto_redecide(index: &HostRel, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let _f = || {
             if sift_col_format_minor.load(core::sync::atomic::Ordering::Relaxed) < i32::from(SIFT_COL_FORMAT_PRESENCE)
@@ -395,15 +377,15 @@ pub unsafe fn sift_rs_col_auto_redecide(index: *mut HostRel, err: *mut SiftErrBu
             }
             let (heap, pushed) = sift_r3_kc_open_heap(index, true)?;
             let res = (|| -> Result<(), SiftError> {
-                let arr = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index))
+                let arr = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index.as_ptr()))
                     .unwrap_or_default();
-                let pt = get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(index))
+                let pt = get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(index.as_ptr()))
                     .unwrap_or_default();
                 auto_gorder_impl(heap, index, false)?;
                 auto_point_impl(heap, index)?;
-                let arr2 = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index))
+                let arr2 = get_opt_string(crate::col::am::tramps::sift_col_options_order_array_columns(index.as_ptr()))
                     .unwrap_or_default();
-                let pt2 = get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(index))
+                let pt2 = get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(index.as_ptr()))
                     .unwrap_or_default();
                 let mut what = String::new();
                 if arr != arr2 {

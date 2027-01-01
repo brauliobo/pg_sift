@@ -7,7 +7,7 @@ use crate::core::ctest::{SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_ICONTAINS};
 use crate::host::{sift_cseg_dict_asked, sift_cseg_dict_nokeep, sift_cseg_dict_spent};
 use crate::seg::dict::{
     cdict_hash_cb, cdict_hash_pos, cdict_hash_slot, cdict_hash_slots, cseg_dict, dict_count_nb, dict_look,
-    dict_perm_read, look_code_str_impl,
+    dict_perm_read, look_bytes,
 };
 use crate::seg::segment::Segment;
 use crate::seg::{DICT_BLOCK, DICT_PARSE_COST, DictLookC, seg_corrupt};
@@ -32,11 +32,9 @@ pub unsafe fn sift_rs_look_str(
     len: *mut u32,
     out: &mut *const c_char,
 ) -> Result<(), SiftError> {
-    let l = look as *mut DictLookC;
-    let buf = unsafe { (&mut *l).buf.as_mut_ptr() };
-    // SAFETY: Caller guarantees valid pointers and ABI preconditions for `look_code_str_impl`.
-    let p = unsafe { look_code_str_impl(l, code, len, buf)? };
-    *out = p;
+    let bytes = unsafe { look_bytes(&mut *look.cast_mut().cast(), code)? };
+    unsafe { *len = bytes.len() as u32 };
+    *out = bytes.as_ptr().cast();
     Ok(())
 }
 
@@ -50,23 +48,14 @@ pub unsafe fn sift_rs_look_find(
 ) -> Result<(), SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let l = look as *mut DictLookC;
-        let code = if (&*l).hash_at != 0 {
-            look_find_hash(l, s, len)?
+        let l = &mut *look.cast_mut().cast::<DictLookC>();
+        let key = opt_slice(s.cast::<u8>(), len as usize);
+        let code = if l.hash_at != 0 {
+            look_find_hash(l, key)?
         } else {
-            look_cache(&mut *l);
-            let key = if len == 0 {
-                &[][..]
-            } else {
-                let s_u8: *const u8 = s.cast();
-                opt_slice(s_u8, len as usize)
-            };
+            look_cache(l);
             let pos = sorted_bound(l, key, false)?;
-            if pos < (&*l).n && sorted_cmp(l, pos, key)? == Ordering::Equal {
-                i64::from(look_perm(l, pos)?)
-            } else {
-                -1
-            }
+            if pos < l.n && sorted_cmp(l, pos, key)? == Ordering::Equal { i64::from(look_perm(l, pos)?) } else { -1 }
         };
         *out = code;
         Ok(())
@@ -87,14 +76,14 @@ pub unsafe fn sift_rs_look_match(
 ) -> Result<(), SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let l = look as *mut DictLookC;
+        let l = &mut *look.cast_mut().cast::<DictLookC>();
         if colop_scans(op) {
             let mut passed = 0u32;
-            let cnt = look_contains(&mut *l, op, c, nvals, lut, &mut passed)?;
+            let cnt = look_contains(l, op, c, nvals, lut, &mut passed)?;
             *out = cnt;
             return Ok(());
         }
-        look_cache(&mut *l);
+        look_cache(l);
         let (from, to) = sorted_range(l, op, &*c)?;
         let lr = &*l;
         let lut_sl = opt_slice_mut(lut, (lr.n as usize).div_ceil(64));
@@ -131,10 +120,10 @@ pub unsafe fn sift_rs_look_match_blocks(
 ) -> Result<(), SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let l = look as *mut DictLookC;
+        let l = &mut *look.cast_mut().cast::<DictLookC>();
         let cnt = if (op as u32) == SIFT_COL_CMP_CONTAINS || (op as u32) == SIFT_COL_CMP_ICONTAINS {
             let mut passed = 0u32;
-            look_contains(&mut *l, op, c, nvals, lut, &mut passed)?
+            look_contains(l, op, c, nvals, lut, &mut passed)?
         } else {
             let lr = &*l;
             let d = cseg_dict(Segment::from_raw(lr.seg), lr.col)?;
@@ -248,7 +237,7 @@ pub(crate) unsafe fn dict_places_range(
         if l.is_null() || !(&*l).searchable {
             return Ok(None);
         }
-        Ok(Some(dict_places(l, op, c)?))
+        Ok(Some(dict_places(&mut *l, op, c)?))
     }
 }
 
@@ -269,7 +258,7 @@ pub(crate) unsafe fn dict_count(
         if l.is_null() || (&*l).cum_at == 0 {
             return Ok(None);
         }
-        let (from, to) = dict_places(l, op, c)?;
+        let (from, to) = dict_places(&mut *l, op, c)?;
         let c0 = look_cum(seg, &*l, from)?;
         let c1 = look_cum(seg, &*l, to)?;
         if c1 < c0 || u64::from(c1) > seg.entry.ndocs {

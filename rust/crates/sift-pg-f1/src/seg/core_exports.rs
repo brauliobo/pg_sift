@@ -1,38 +1,25 @@
+//! Segment core accessors on `Segment` and C-ABI entrypoints.
 use crate::abi::bm::{SIFT_SEC_POSTINGS, SIFT_SEG_DIRTY, SIFT_SEG_IMMUTABLE};
 use crate::bm25::SiftSegEntry;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys, sift_rs_cunit_page_offmask};
 use crate::core::{SIFT_SB_PAGES, SiftCUnitViewC};
 use crate::host::sift_cdict_retire;
 use crate::seg::core::{
-    SiftSrRangeC, cseg_close_impl, cseg_open_impl, cseg_unit_fill_impl, cseg_unit_head_impl, cseg_unit_impl,
-    cseg_unit_view_impl, seg_is_scope, seg_read_impl, seg_read_stream_impl, sift_cseg_unit_head_span, sift_r3_dir_copy,
+    SiftSrRangeC, cseg_close_impl, cseg_open_impl, cseg_unit, cseg_unit_view, seg_is_scope, sift_r3_dir_copy,
     sift_r3_dir_read, sift_r3_dir_segs, sift_r3_dir_set_nsegs, sift_r3_live_dirty_scan, sift_r3_live_ndead,
-    sift_r3_sr_read_ranges, unit_dirty_impl,
+    sift_r3_sr_read_ranges, unit_head_span,
 };
-use crate::seg::{SiftColSegmentC, seg_corrupt, seg_sec_ref};
+use crate::seg::segment::Segment;
+use crate::seg::{SiftColSegmentC, seg_corrupt};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftDirSnapshot;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_f1_store::wire::SIFT_OFFMASK_WORDS;
+use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 /* ---------- FFI entrypoints ---------- */
-pub unsafe fn sift_rs_seg_read_stream(
-    seg: *mut SiftColSegmentC,
-    off: u64,
-    len: usize,
-    dst: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { seg_read_stream_impl(seg, off, len, dst.cast()) }
-}
-pub unsafe fn sift_rs_seg_read(
-    seg: *mut SiftColSegmentC,
-    off: u64,
-    len: usize,
-    dst: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { seg_read_impl(seg, off, len, dst.cast()) }
-}
 pub unsafe extern "C" fn sift_rs_cseg_open(
     index: *mut HostRel,
     entry: *const SiftSegEntry,
@@ -55,77 +42,30 @@ pub unsafe extern "C" fn sift_rs_cseg_close(seg: *mut SiftColSegmentC, err: *mut
         sift_pg_base::guard::run_ffi(err, _f)
     }
 }
-pub(crate) unsafe fn sift_rs_cseg_unit(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    len: *mut u32,
-    out: *mut *const u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let p = cseg_unit_impl(seg, u, len)?;
-            *out = p;
-            Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
-    }
-}
-pub(crate) unsafe fn sift_rs_cseg_unit_head(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    len: &mut u32,
-    avail: &mut u32,
-    out: &mut *const u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let p = cseg_unit_head_impl(seg, u, len, avail)?;
-        *out = p;
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_cseg_unit_fill(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    off: u32,
-    len: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || cseg_unit_fill_impl(seg, u, off, len);
-        sift_pg_base::guard::run_ffi(err, _f)
-    }
-}
-pub(crate) unsafe fn sift_rs_cseg_unit_plan(
-    seg: *mut SiftColSegmentC,
+pub(crate) fn cseg_unit_plan(
+    seg: Segment<'_>,
     u: u32,
     v: &SiftCUnitViewC,
-    want: *const u8,
+    want: &[u8],
     next: u32,
-    out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let s = &*seg;
-        let (ncols, vr) = ((&*s.schema).ncols(), v);
-        let base = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + opt_slice(s.sbdir, s.nsb as usize)[u as usize].off;
-        let mut ranges: Vec<SiftSrRangeC> = Vec::with_capacity(ncols + 1);
-        let want_sl = opt_slice(want, ncols);
-        let coff_sl = opt_slice(vr.chunk_off, ncols);
-        for (col, &clen) in opt_slice(vr.chunk_len, ncols).iter().enumerate() {
-            if want_sl[col] != 0 && clen > 0 {
-                ranges.push(SiftSrRangeC { off: base + u64::from(coff_sl[col]), len: u64::from(clen) });
-            }
+) -> Result<u64, SiftError> {
+    let ncols = seg.columns().len();
+    let base = seg.section(SIFT_SEC_POSTINGS).off + seg.units()[u as usize].off;
+    let mut ranges: Vec<SiftSrRangeC> = Vec::with_capacity(ncols + 1);
+    // SAFETY: `v.chunk_off` and `v.chunk_len` hold `ncols` entries for a parsed unit view.
+    let (coff_sl, clen_sl) = unsafe { (opt_slice(v.chunk_off, ncols), opt_slice(v.chunk_len, ncols)) };
+    for (col, &clen) in clen_sl.iter().enumerate() {
+        if want[col] != 0 && clen > 0 {
+            ranges.push(SiftSrRangeC { off: base + u64::from(coff_sl[col]), len: u64::from(clen) });
         }
-        if next != u32::MAX {
-            let mut h = SiftSrRangeC::default();
-            sift_cseg_unit_head_span(&*seg, next, &mut h.off, &mut h.len);
-            ranges.push(h);
-        }
-        sift_host::sort::sort_unstable_by_key(&mut ranges[..], |r| r.off);
-        let reads = sift_r3_sr_read_ranges(seg, ranges.as_ptr(), ranges.len() as c_int)?;
-        *out = reads;
-        Ok(())
     }
+    if next != u32::MAX {
+        let (off, len) = unit_head_span(seg, next);
+        ranges.push(SiftSrRangeC { off, len });
+    }
+    sift_host::sort::sort_unstable_by_key(&mut ranges[..], |r| r.off);
+    // SAFETY: `seg` is an open segment and `ranges` is valid.
+    unsafe { sift_r3_sr_read_ranges(seg.as_ptr(), ranges.as_ptr(), ranges.len() as c_int) }
 }
 pub unsafe extern "C" fn sift_rs_cseg_unit_view(
     seg: *mut SiftColSegmentC,
@@ -136,7 +76,7 @@ pub unsafe extern "C" fn sift_rs_cseg_unit_view(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let ok = cseg_unit_view_impl(seg, u, v)?;
+            let ok = cseg_unit_view(Segment::from_raw(seg), u, &mut *v)?;
             *out = ok;
             Ok(())
         };
@@ -199,7 +139,7 @@ pub unsafe fn sift_rs_col_dir_read_families(
     index: *mut HostRel,
     entity: *mut *mut c_void,
     scope: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         let ent = sift_r3_dir_read(index, 1, ptr::null())?;
         sift_cdict_retire(index.cast(), ent.cast());
@@ -211,129 +151,83 @@ pub unsafe fn sift_rs_col_dir_read_families(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_unit_dirty(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let d = unit_dirty_impl(seg, u)?;
-        *out = d;
-        Ok(())
+pub(crate) fn cseg_dirty_any(seg: Segment<'_>, first: u32, n: u32) -> Result<bool, SiftError> {
+    if u64::from(first) + u64::from(n) > u64::from(seg.nsb) {
+        return Err(seg_corrupt(format!(
+            "Units {first} to {} of {} are not units of this segment.",
+            first + n,
+            seg.nsb
+        )));
     }
-}
-pub unsafe fn sift_rs_cseg_dirty_any(
-    seg: *mut SiftColSegmentC,
-    first: u32,
-    n: u32,
-    out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let s = &*seg;
-            if u64::from(first) + u64::from(n) > u64::from(s.nsb) {
-                return Err(seg_corrupt(format!(
-                    "Units {first} to {} of {} are not units of this segment.",
-                    first + n,
-                    s.nsb
-                )));
-            }
-            let sb_lo = (&*s.hdr).sb_lo;
-            let sbdir = opt_slice(s.sbdir, s.nsb as usize);
-            for u in first..(first + n) {
-                let id = sbdir[u as usize].id;
-                if id < sb_lo {
-                    return Err(seg_corrupt(format!(
-                        "Unit {u} of {} (SB {id}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
-                        s.nsb,
-                    )));
-                }
-            }
-            let any = sift_r3_live_dirty_scan(seg, first, n, ptr::null_mut())?;
-            *out = any;
-            Ok(())
-        };
-        sift_pg_base::guard::run_ffi(err, _f)
-    }
-}
-pub unsafe fn sift_rs_cseg_dirty_units(seg: *mut SiftColSegmentC, bits: *mut u64) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let s = &*seg;
-        let sb_lo = (&*s.hdr).sb_lo;
-        for (u, r) in opt_slice(s.sbdir, s.nsb as usize).iter().enumerate() {
-            if r.id < sb_lo {
-                return Err(seg_corrupt(format!(
-                    "Unit {u} of {} (SB {}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
-                    s.nsb, r.id
-                )));
-            }
+    let sb_lo = seg.header().sb_lo;
+    let sbdir = seg.units();
+    for u in first..(first + n) {
+        let id = sbdir[u as usize].id;
+        if id < sb_lo {
+            return Err(seg_corrupt(format!(
+                "Unit {u} of {} (SB {id}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
+                seg.nsb,
+            )));
         }
-        let _ = sift_r3_live_dirty_scan(seg, 0, s.nsb, bits)?;
-        Ok(())
     }
+    // SAFETY: `seg` is an open segment and `first..first+n` is in bounds.
+    unsafe { sift_r3_live_dirty_scan(seg.as_ptr(), first, n, ptr::null_mut()) }
 }
-pub unsafe fn sift_rs_cseg_live_rows(seg: *mut SiftColSegmentC, out: *mut u64) -> Result<(), sift_host::SiftError> {
-    unsafe { *out = cseg_live_rows(seg)? };
+pub(crate) fn cseg_dirty_units(seg: Segment<'_>, bits: &mut [u64]) -> Result<(), SiftError> {
+    let sb_lo = seg.header().sb_lo;
+    for (u, r) in seg.units().iter().enumerate() {
+        if r.id < sb_lo {
+            return Err(seg_corrupt(format!(
+                "Unit {u} of {} (SB {}, the segment's SBs start at {sb_lo}) is not a unit of this segment.",
+                seg.nsb, r.id
+            )));
+        }
+    }
+    // SAFETY: `seg` is an open segment and `bits` holds at least `seg.nsb` bits.
+    let _ = unsafe { sift_r3_live_dirty_scan(seg.as_ptr(), 0, seg.nsb, bits.as_mut_ptr())? };
     Ok(())
 }
-pub(crate) unsafe fn cseg_live_rows(seg: *mut SiftColSegmentC) -> Result<u64, sift_host::SiftError> {
-    unsafe {
-        let s = &*seg;
-        let ndocs = (&*s.hdr).ndocs;
-        let live = if (s.entry.flags & SIFT_SEG_DIRTY) == 0 {
-            ndocs
-        } else {
-            let ndead = sift_r3_live_ndead(seg)?;
-            ndocs - ndead
-        };
-        Ok(live)
+pub(crate) fn live_rows(seg: Segment<'_>) -> Result<u64, SiftError> {
+    let ndocs = seg.header().ndocs;
+    if (seg.entry.flags & SIFT_SEG_DIRTY) == 0 {
+        return Ok(ndocs);
     }
+    // SAFETY: `seg` is an open segment.
+    let ndead = sift_r3_live_ndead(seg)?;
+    Ok(ndocs - ndead)
 }
-pub unsafe fn sift_rs_cseg_page_rows(
-    seg: *mut SiftColSegmentC,
+pub(crate) fn page_rows(
+    seg: Segment<'_>,
     u: u32,
     blk: u32,
-    first: *mut u32,
-    offmask: *mut u64,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut v = SiftCUnitViewC::default();
-        if !cseg_unit_view_impl(seg, u, &mut v)? {
-            let s = &*seg;
-            let id = opt_slice(s.sbdir, s.nsb as usize)[u as usize].id;
-            return Err(seg_corrupt(format!("Unit {u} (SB {id}) does not parse.")));
-        }
-        let (pg, mut found) = (blk % (SIFT_SB_PAGES as u32), false);
-        let rs = opt_slice(v.rowstart, v.npages as usize + 1);
-        for p in 0..v.npages {
-            if u32::from(v.page[p as usize]) == pg {
-                *first = rs[p as usize];
-                host_result!(sift_rs_cunit_page_offmask(&v, p, offmask))?;
-                found = true;
-                break;
-            }
-        }
-        *out = found;
-        Ok(())
+) -> Result<Option<(u32, [u64; SIFT_OFFMASK_WORDS])>, SiftError> {
+    let mut v = SiftCUnitViewC::default();
+    if !cseg_unit_view(seg, u, &mut v)? {
+        let id = seg.units()[u as usize].id;
+        return Err(seg_corrupt(format!("Unit {u} (SB {id}) does not parse.")));
     }
+    let pg = blk % (SIFT_SB_PAGES as u32);
+    // SAFETY: `v.rowstart` holds `v.npages + 1` entries for a parsed unit view.
+    let rs = unsafe { opt_slice(v.rowstart, v.npages as usize + 1) };
+    for p in 0..v.npages {
+        if u32::from(v.page[p as usize]) == pg {
+            let mut offmask = [0u64; SIFT_OFFMASK_WORDS];
+            // SAFETY: `v` is a parsed unit view and `offmask` holds `SIFT_OFFMASK_WORDS` words.
+            unsafe { host_result!(sift_rs_cunit_page_offmask(&v, p, offmask.as_mut_ptr()))? };
+            return Ok(Some((rs[p as usize], offmask)));
+        }
+    }
+    Ok(None)
 }
-pub unsafe fn sift_rs_cseg_unit_keys(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    keys: *mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut len = 0u32;
-        let rec = cseg_unit_impl(seg, u, &mut len)?;
-        let mut v = SiftCUnitViewC::default();
-        let s = &*seg;
-        let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
-        if !sift_cunit_parse(rec, len, s.schema, &mut v) || v.nrows != r.nrows {
-            return Err(seg_corrupt(format!("Unit {u} (SB {}) does not parse.", r.id)));
-        }
-        host_result!(sift_rs_cunit_keys(&v, r.id, keys))?;
-        Ok(())
+pub(crate) fn unit_keys(seg: Segment<'_>, u: u32, keys: &mut [u64]) -> Result<(), SiftError> {
+    let (rec, len) = cseg_unit(seg, u)?;
+    let mut v = SiftCUnitViewC::default();
+    let r = &seg.units()[u as usize];
+    // SAFETY: `rec` holds `len` bytes and `seg.schema` is valid.
+    if !unsafe { sift_cunit_parse(rec, len, seg.schema, &mut v) } || v.nrows != r.nrows {
+        return Err(seg_corrupt(format!("Unit {u} (SB {}) does not parse.", r.id)));
     }
+    // SAFETY: `v` is parsed and `keys` has room for `r.nrows` keys.
+    unsafe { host_result!(sift_rs_cunit_keys(&v, r.id, keys.as_mut_ptr()))? };
+    Ok(())
 }

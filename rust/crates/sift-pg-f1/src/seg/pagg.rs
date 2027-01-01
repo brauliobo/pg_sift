@@ -47,7 +47,7 @@ pub(crate) fn seg_pagg_header_impl(seg: Segment<'_>) -> Result<PaggHeader<'_>, S
     let hsz = sift_f1_store::f1_preagg::pagg_hdr_size(ver, ncols);
     if (end as u64) + (hsz as u64) > sec.len {
         return Err(super::segment_damage(
-            &seg,
+            seg,
             format!("The ZONES section holds {} bytes, no room for the pre-aggregates after {end}.", sec.len),
         ));
     }
@@ -56,7 +56,7 @@ pub(crate) fn seg_pagg_header_impl(seg: Segment<'_>) -> Result<PaggHeader<'_>, S
     let hr = PaggHeader::of(words).ok_or_else(|| seg_corrupt("The header of the pre-aggregates is cut off."))?;
     if hr.magic != PAGG_MAGIC || hr.version != ver || hr.ncols != (ncols as u32) || hr.nsb != seg.nsb {
         return Err(super::segment_damage(
-            &seg,
+            seg,
             format!(
                 "The pre-aggregates start with 0x{:08x}, version {}, {} leaves, {} units; a segment of column format 1.{} has version {ver}.",
                 hr.magic, hr.version, hr.ncols, hr.nsb, seg.entry.format
@@ -69,14 +69,14 @@ pub(crate) fn seg_pagg_header_impl(seg: Segment<'_>) -> Result<PaggHeader<'_>, S
     for c in 0..ncols {
         let loff = hr.lagg_off(c);
         if !loff.is_multiple_of(8) || (loff != 0 && !seg_within(room, loff, lb_sz, 0)) {
-            return Err(super::segment_damage(&seg, format!("The sums of leaf {c} lie outside the section.")));
+            return Err(super::segment_damage(seg, format!("The sums of leaf {c} lie outside the section.")));
         }
     }
     if hr.cubedir_off != 0
         && (!hr.cubedir_off.is_multiple_of(8) || !seg_within(room, hr.cubedir_off, dir_sz, hr.cube_bytes))
     {
         return Err(super::segment_damage(
-            &seg,
+            seg,
             format!("The cubes ({} bytes at {}) lie outside the section.", hr.cube_bytes, hr.cubedir_off),
         ));
     }
@@ -84,7 +84,7 @@ pub(crate) fn seg_pagg_header_impl(seg: Segment<'_>) -> Result<PaggHeader<'_>, S
         let (off, bytes) = (hr.lagg_off(slot), hr.lagg_off(slot + 1));
         if off != 0 && (!off.is_multiple_of(8) || bytes < min_bytes || !seg_within(room, off, dir_extra, bytes)) {
             return Err(super::segment_damage(
-                &seg,
+                seg,
                 format!("The {label} ({bytes} bytes at {off}) lie outside the section."),
             ));
         }
@@ -101,7 +101,7 @@ pub(crate) fn seg_pagg_header_impl(seg: Segment<'_>) -> Result<PaggHeader<'_>, S
         check_sub(ncols + 4, 0, size_of::<SuperHeaderC>() as u64, "superunit block")?;
         let (off, bytes) = (hr.lagg_off(ncols + 4), hr.lagg_off(ncols + 5));
         if off == 0 && bytes != 0 {
-            return Err(super::segment_damage(&seg, format!("The superunit block has {bytes} bytes and no offset.")));
+            return Err(super::segment_damage(seg, format!("The superunit block has {bytes} bytes and no offset.")));
         }
     }
     if ver > 4 {

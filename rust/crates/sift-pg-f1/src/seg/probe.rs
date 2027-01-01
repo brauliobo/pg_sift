@@ -1,10 +1,16 @@
+//! Probes the heap relation for exact keys of compact global-order entries.
 use crate::abi::bm::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_DIRTY, SIFT_SEG_KEYED};
-use crate::seg::dead::{cseg_dead_fits_impl, cseg_unit_dead_impl};
-use crate::seg::{GOrdLeafC, SIFT_SB_SHIFT, SiftColSegmentC, seg_corrupt, sift_r3_cseg_unit_of_sb};
+use crate::leaf::segment_callbacks::{
+    sift_r3_probe_check_heap, sift_r3_probe_close_rel, sift_r3_probe_open_rel, sift_r3_probe_read_key,
+};
+use crate::seg::core::unit_of_sb;
+use crate::seg::dead::{dead_fits, unit_dead};
+use crate::seg::segment::Segment;
+use crate::seg::{GOrdLeafC, SIFT_SB_SHIFT, SiftColSegmentC, seg_corrupt};
 use crate::table::col::api::{SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4};
 use crate::table::col::gorder::meta::sift_cgord_leaf_ok;
 use crate::table::host_helpers::host_alloc;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
@@ -29,56 +35,46 @@ pub struct SegmentHeapProbe {
 unsafe extern "C" {
     static mut sift_col_probe_dead: i64;
 }
-use crate::leaf::segment_callbacks::{
-    sift_r3_probe_check_heap, sift_r3_probe_close_rel, sift_r3_probe_open_rel, sift_r3_probe_read_key,
-};
 #[inline]
-fn seg_keyed(seg: &SiftColSegmentC) -> bool {
+fn seg_keyed(seg: Segment<'_>) -> bool {
     (seg.entry.flags & SIFT_SEG_KEYED) != 0 || seg.entry.format == SIFT_COL_FORMAT_KEYED
 }
-pub(crate) unsafe fn probe_ok_impl(
-    seg: *mut SiftColSegmentC,
-    g: *mut GOrdLeafC,
-    col: c_int,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let s = &*seg;
-        let ncols = (*s.schema).ncols_raw();
-        if col >= 2 * ncols {
-            return Ok(false);
-        }
-        if (s.entry.flags & SIFT_SEG_DIRTY) != 0 && !cseg_dead_fits_impl(seg)? {
-            return Ok(false);
-        }
-        let d = &(*s.schema).cols()[(col % ncols) as usize];
-        if d.attno < 1 || !sift_cgord_leaf_ok(s.schema, d) {
-            return Ok(false);
-        }
-        let (hatt, hrel, ok) = sift_r3_probe_check_heap(s.index, d.attno, d.col_type)?;
-        if hatt > 0 {
-            (*g).hatt = hatt;
-            (*g).hrel = hrel;
-        }
-        Ok(ok)
+pub(crate) fn probe_ok(seg: Segment<'_>, g: &mut GOrdLeafC, col: c_int) -> Result<bool, SiftError> {
+    let ncols = seg.columns().len() as c_int;
+    if col >= 2 * ncols {
+        return Ok(false);
     }
+    if (seg.entry.flags & SIFT_SEG_DIRTY) != 0 && !dead_fits(seg)? {
+        return Ok(false);
+    }
+    let d = &seg.columns()[(col % ncols) as usize];
+    if d.attno < 1 || !unsafe { sift_cgord_leaf_ok(seg.schema, d) } {
+        return Ok(false);
+    }
+    // SAFETY: `seg.index` is open.
+    let (hatt, hrel, ok) = unsafe { sift_r3_probe_check_heap(seg.index, d.attno, d.col_type)? };
+    if hatt > 0 {
+        g.hatt = hatt;
+        g.hrel = hrel;
+    }
+    Ok(ok)
 }
-fn probe_dead_for(pr: &SegmentHeapProbe, blk: u32) -> Result<*const ProbeDead, SiftError> {
+unsafe fn probe_dead_for(pr: &SegmentHeapProbe, blk: u32) -> Result<Option<&ProbeDead>, SiftError> {
     unsafe {
-        let seg = pr.seg;
-        let s = &*seg;
-        let keyed = seg_keyed(s);
-        let u = if keyed { 0 } else { sift_r3_cseg_unit_of_sb(seg, blk >> SIFT_SB_SHIFT) };
-        if u >= s.nsb {
-            return Ok(ptr::null());
+        let seg = Segment::from_raw(pr.seg);
+        let keyed = seg_keyed(seg);
+        let u = if keyed { 0 } else { unit_of_sb(seg, blk >> SIFT_SB_SHIFT) };
+        if u >= seg.nsb {
+            return Ok(None);
         }
-        let end = if keyed { s.nsb } else { u + 1 };
+        let end = if keyed { seg.nsb } else { u + 1 };
         let d = &mut *pr.dead.add(u as usize);
         if d.set {
-            return Ok(d as *const ProbeDead);
+            return Ok(Some(d));
         }
         let mut room = 0u32;
         for k in u..end {
-            if !cseg_unit_dead_impl(seg, k, s.mcxt, &mut d.dead, &mut d.n, &mut room)? {
+            if !unit_dead(seg, k, seg.memory(), &mut d.dead, &mut d.n, &mut room)? {
                 return Err(seg_corrupt(format!("The head of unit {k} cannot be read.")));
             }
         }
@@ -87,89 +83,60 @@ fn probe_dead_for(pr: &SegmentHeapProbe, blk: u32) -> Result<*const ProbeDead, S
         }
         sift_col_probe_dead += i64::from(d.n);
         d.set = true;
-        Ok(d as *const ProbeDead)
+        Ok(Some(d))
     }
 }
-pub(crate) unsafe fn probe_open_impl(
-    seg: *mut SiftColSegmentC,
-    g: *mut GOrdLeafC,
-    col: c_int,
-) -> Result<*mut c_void, SiftError> {
+pub(crate) fn probe_open(seg: Segment<'_>, gr: &mut GOrdLeafC, col: c_int) -> Result<*mut SegmentHeapProbe, SiftError> {
+    // SAFETY: `gr.hrel` was validated by `probe_ok`; `seg.mcxt` is live.
     unsafe {
-        let (gr, s) = (&mut *g, &*seg);
         let (rel, nblocks) = sift_r3_probe_open_rel(gr.hrel)?;
         if rel.is_null() {
             return Ok(ptr::null_mut());
         }
-        let dead = if (s.entry.flags & SIFT_SEG_DIRTY) != 0 {
+        let dead = if (seg.entry.flags & SIFT_SEG_DIRTY) != 0 {
             if gr.pdead.is_null() {
-                let count = if seg_keyed(s) { 1 } else { s.nsb as usize };
-                gr.pdead = host_alloc(s.mcxt, count.max(1) * size_of::<ProbeDead>(), 8, true).cast();
+                let count = if seg_keyed(seg) { 1 } else { seg.nsb as usize };
+                gr.pdead = host_alloc(seg.mcxt, count.max(1) * size_of::<ProbeDead>(), 8, true).cast();
             }
             gr.pdead.cast::<ProbeDead>()
         } else {
             ptr::null_mut()
         };
-        let ncols = (*s.schema).ncols_raw();
-        let d = &(*s.schema).cols()[(col % ncols) as usize];
+        let ncols = seg.columns().len() as c_int;
+        let d = &seg.columns()[(col % ncols) as usize];
         let two = d.col_type == SIFT_COLT_INT2;
         let wide = !two && d.col_type != SIFT_COLT_INT4 && d.col_type != SIFT_COLT_DATE;
-        let pr = Box::new(SegmentHeapProbe { rel, seg, dead, nblocks, att: gr.hatt, wide, two });
-        Ok(Box::into_raw(pr).cast())
+        let pr = Box::new(SegmentHeapProbe { rel, seg: seg.as_ptr(), dead, nblocks, att: gr.hatt, wide, two });
+        Ok(Box::into_raw(pr))
     }
 }
-pub unsafe fn probe_close_impl(h: *mut SegmentHeapProbe) -> Result<(), SiftError> {
+pub(crate) unsafe fn probe_close(h: *mut SegmentHeapProbe) -> Result<(), SiftError> {
     let Some(pr) = (unsafe { sift_pg_base::guard::take_raw_box(h) }) else {
         return Ok(());
     };
     unsafe { sift_r3_probe_close_rel(pr.rel) }
 }
-pub(crate) unsafe fn probe_key_impl(h: *mut SegmentHeapProbe, addr: u64, key: *mut i64) -> Result<bool, SiftError> {
+pub(crate) unsafe fn probe_key(pr: &SegmentHeapProbe, addr: u64) -> Result<Option<i64>, SiftError> {
     unsafe {
-        let pr = &*h.cast::<SegmentHeapProbe>();
         let blk = (addr >> 16) as u32;
         if blk >= pr.nblocks {
-            return Ok(false);
+            return Ok(None);
         }
-        if !pr.dead.is_null() {
-            let d = probe_dead_for(pr, blk)?;
-            if !d.is_null() {
-                let dr = &*d;
-                if dr.n > 0 {
-                    let slice = crate::guard::opt_slice(dr.dead, dr.n as usize);
-                    if slice.binary_search(&addr).is_ok() {
-                        return Ok(false);
-                    }
-                }
+        if !pr.dead.is_null()
+            && let Some(dr) = probe_dead_for(pr, blk)?
+            && dr.n > 0
+        {
+            let slice = crate::guard::opt_slice(dr.dead, dr.n as usize);
+            if slice.binary_search(&addr).is_ok() {
+                return Ok(None);
             }
         }
         let off = (addr & 0xFFFF) as u16;
-        sift_r3_probe_read_key(pr.rel, blk, off, pr.att, pr.wide, pr.two, key)
+        let mut key = 0i64;
+        if sift_r3_probe_read_key(pr.rel, blk, off, pr.att, pr.wide, pr.two, &mut key)? {
+            Ok(Some(key))
+        } else {
+            Ok(None)
+        }
     }
-}
-pub(crate) unsafe fn sift_rs_probe_ok(
-    seg: *mut SiftColSegmentC,
-    g: *mut GOrdLeafC,
-    col: c_int,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let ok = unsafe { probe_ok_impl(seg, g, col)? };
-    *out = ok;
-    Ok(())
-}
-pub(crate) unsafe fn sift_rs_probe_open(
-    seg: *mut SiftColSegmentC,
-    g: *mut GOrdLeafC,
-    col: c_int,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    let h = unsafe { probe_open_impl(seg, g, col)? };
-    *out = h;
-    Ok(())
-}
-pub use self::probe_close_impl as sift_rs_probe_close;
-pub unsafe fn sift_rs_probe_key(h: *mut c_void, addr: u64, key: *mut i64, out: &mut bool) -> Result<(), SiftError> {
-    let ok = unsafe { probe_key_impl(h.cast(), addr, key)? };
-    *out = ok;
-    Ok(())
 }

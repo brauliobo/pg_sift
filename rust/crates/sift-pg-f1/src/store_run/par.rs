@@ -12,6 +12,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::abi::par::CSiftParPartHdr;
 use sift_pg_base::abi::agg_types::CSiftAggSpec;
 use sift_pg_base::pg::mem::alloc_typed_in;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 /// Layout-matched C-ABI mirror of `F1ParScan` used by thin C fold helpers.
 #[repr(C)]
 #[derive(Debug)]
@@ -89,16 +90,16 @@ pub(crate) unsafe fn sift_rs_f1_par_begin(
         Ok(())
     }
 }
-pub(crate) unsafe fn f1_par_plan_impl(
+pub unsafe fn sift_rs_f1_par_plan(
     heap: *mut HostRel,
     index: *mut HostRel,
     snap: *mut HostSnap,
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'_>,
     out: &mut SiftParPlanC,
 ) -> Result<(), SiftError> {
     unsafe {
         let rd = if index.is_null() { f1_tbl_reader_ptr() } else { f1_idx_reader_ptr() };
-        let src = rd_open_try(rd, heap, index, snap, cx, ptr::null())?;
+        let src = rd_open_try(rd, heap, index, snap, cx.as_ptr(), ptr::null())?;
         let nsb = rd_nsb_try(rd, src.cast())?;
         let bytes = rd_view_size(rd.cast(), src.cast());
         let rref = alloc_typed_in::<CSiftParPartHdr>(ptr::null_mut(), 1, true)?;
@@ -120,19 +121,10 @@ pub(crate) unsafe fn f1_par_plan_impl(
         rd_close_try(rd, src.cast())
     }
 }
-pub unsafe fn sift_rs_f1_par_plan(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snap: *mut HostSnap,
-    cx: *mut HostMemCtx,
-    out: &mut SiftParPlanC,
-) -> Result<(), SiftError> {
-    unsafe { f1_par_plan_impl(heap, index, snap, cx, out) }
-}
 pub(crate) unsafe fn sift_rs_f1_par_plan_cb(scan: *mut F1ParScanC, out: *mut SiftParPlanC) -> Result<(), SiftError> {
     unsafe {
         let s = &*(scan as *const F1ParScanC);
-        f1_par_plan_impl(s.heap, s.index, s.snap, s.cx, &mut *out)
+        sift_rs_f1_par_plan(s.heap, s.index, s.snap, McxtRef::from_raw(s.cx), &mut *out)
     }
 }
 pub(crate) unsafe fn sift_rs_f1_par_morsel_begin(

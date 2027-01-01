@@ -1,7 +1,6 @@
 use crate::abi::ws::{SiftColSelC, SiftColUnitC, SiftColZoneC};
 use crate::col::pg_prim::sift_cpg_tid_datum;
 use crate::common::host_out;
-use crate::core::SiftCZoneC;
 use crate::core::ctest::SiftColPredC;
 use crate::pagg::read::sift_cpagg_meas_slot;
 use crate::pagg::types::SiftCHistDimC;
@@ -16,7 +15,8 @@ use crate::scan::point_scope::{sift_col_point_tids, sift_rs_col_point_next};
 use crate::scan::read::ops::sift_rs_col_tids;
 use crate::scan::source::ops::{sift_rs_col_next, sift_rs_col_sel_all};
 use crate::scan::unit::seg::{sift_col_unit_stored, sift_rs_col_unit_allvisible, sift_rs_col_zone};
-use crate::seg::zone_prune::sift_rs_cseg_zone;
+use crate::seg::segment::Segment;
+use crate::seg::zone_prune::leaf_zone;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::{SiftColDictC, SiftColValueC};
 use crate::table::host_helpers::host_alloc;
@@ -27,6 +27,7 @@ use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SI
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 const TEST_NOVET: c_int = 2;
 const TEST_POINT_LAZY: c_int = 32;
@@ -56,7 +57,7 @@ fn parse_op_str(s: &str) -> Result<c_int, SiftError> {
 fn parse_value_rs(
     def: &SiftColDef,
     tok: &str,
-    mcxt: *mut HostMemCtx,
+    mcxt: McxtRef<'_>,
     cbs: &QueryTestCbs,
 ) -> Result<SiftColValueC, SiftError> {
     unsafe {
@@ -80,7 +81,7 @@ fn parse_value_rs(
             }
             _ => {
                 let n = tok.len();
-                let dst = (host_alloc(mcxt, n + 1, 1, false)).cast::<u8>();
+                let dst = (host_alloc(mcxt.as_ptr(), n + 1, 1, false)).cast::<u8>();
                 if n > 0 {
                     sift_pg_base::guard::copy_opt(tok.as_ptr(), dst, n);
                 }
@@ -95,7 +96,7 @@ fn parse_value_rs(
 fn parse_pred_rs(
     sc: &SiftColSchema,
     item: &str,
-    mcxt: *mut HostMemCtx,
+    mcxt: McxtRef<'_>,
     cbs: &QueryTestCbs,
 ) -> Result<SiftColPredC, SiftError> {
     unsafe {
@@ -123,7 +124,7 @@ fn parse_pred_rs(
             (ptr::null(), 0)
         } else {
             let bytes = vals_vec.len() * size_of::<SiftColValueC>();
-            let dst = host_alloc(mcxt, bytes, 8, false).cast::<SiftColValueC>();
+            let dst = host_alloc(mcxt.as_ptr(), bytes, 8, false).cast::<SiftColValueC>();
             sift_pg_base::guard::write_slice(dst, vals_vec.as_ref());
             (dst.cast_const(), vals_vec.len() as i32)
         };
@@ -168,11 +169,11 @@ pub unsafe fn sift_rs_test_parse_query(
                 let gnum = head.trim_end_matches('!').parse::<c_int>().unwrap_or(0);
                 grpof.push(gnum);
                 neg.push(is_neg);
-                all.push(parse_pred_rs(&*(sc), rest, mcxt, cb)?);
+                all.push(parse_pred_rs(&*(sc), rest, McxtRef::from_raw(mcxt), cb)?);
             } else {
                 grpof.push(-1);
                 neg.push(false);
-                all.push(parse_pred_rs(&*(sc), item, mcxt, cb)?);
+                all.push(parse_pred_rs(&*(sc), item, McxtRef::from_raw(mcxt), cb)?);
             }
         }
         let n = all.len().max(1);
@@ -527,8 +528,7 @@ pub unsafe extern "C" fn sift_rs_test_col_zone_flags(
                 units += 1;
                 let mut flagged = false;
                 for col in 0..ncols {
-                    let mut z = SiftCZoneC::default();
-                    (sift_rs_cseg_zone(seg, col, u, &mut z))?;
+                    let z = leaf_zone(Segment::from_raw(seg), col, u)?;
                     if (z.flags & SIFT_COLZ_JNULL) != 0 {
                         flagged = true;
                     }

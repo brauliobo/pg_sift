@@ -25,6 +25,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::mem::alloc_typed_in;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 const NC_FINITE: c_int = 0;
 const NC_NAN: c_int = 1;
@@ -424,11 +425,11 @@ unsafe fn numeric_cmp_test(
     def: &SiftColDef,
     op: c_int,
     d: usize,
-    mcxt: *mut HostMemCtx,
+    mcxt: McxtRef<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let cls = num_class_try(d)?;
-        let v_ptr = alloc_typed_in::<SiftColValueC>(mcxt, 1, true)?;
+        let v_ptr = alloc_typed_in::<SiftColValueC>(mcxt.as_ptr(), 1, true)?;
         let v = &mut *v_ptr;
         if cls != NC_FINITE {
             t.verdict = SPECIAL_VERDICT[(cls - NC_NAN) as usize][op as usize];
@@ -475,11 +476,11 @@ unsafe fn list_test(
     nvals: c_int,
     vals: *const usize,
     isnull: *const bool,
-    mcxt: *mut HostMemCtx,
+    mcxt: McxtRef<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let cap = (nvals.max(1)) as usize;
-        let keys = alloc_typed_in::<SiftColValueC>(mcxt, cap, true)?;
+        let keys = alloc_typed_in::<SiftColValueC>(mcxt.as_ptr(), cap, true)?;
         if nvals == 0 {
             t.verdict = if notin { SIFT_COLW_ALL } else { SIFT_COLW_NONE };
             return Ok(());
@@ -559,11 +560,11 @@ pub unsafe fn sift_rs_colw_test(
                 op == SIFT_COLW_NOTNULL,
             );
         } else if op == SIFT_COLW_IN || op == SIFT_COLW_NOTIN {
-            list_test(t_ref, def_ref, op == SIFT_COLW_NOTIN, nvals, vals, isnull, mcxt)?;
+            list_test(t_ref, def_ref, op == SIFT_COLW_NOTIN, nvals, vals, isnull, McxtRef::from_raw(mcxt))?;
         } else if *isnull {
             t_ref.verdict = SIFT_COLW_NONE;
         } else if is_numeric_wide(def_ref) {
-            numeric_cmp_test(t_ref, def_ref, op, *vals, mcxt)?;
+            numeric_cmp_test(t_ref, def_ref, op, *vals, McxtRef::from_raw(mcxt))?;
         } else {
             let v = alloc_typed_in::<SiftColValueC>(mcxt, 1, true)?;
             let _ = exact_key(def_ref, *vals, &mut *v)?;
