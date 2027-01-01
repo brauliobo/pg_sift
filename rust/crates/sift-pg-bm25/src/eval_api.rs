@@ -6,7 +6,7 @@ use crate::eval_abi::{
     CSiftTidBridge, EN_ALL, EN_AND, EN_LEAF, EN_NOT, EN_OR,
 };
 use crate::fielddl_api::{sift_seg_field_avgdl_ref, sift_seg_live_field_sums};
-use crate::host::{host_alloc_arr_checked, host_in_temp_mcxt, pg_check_stack, pg_pfree};
+use crate::host::{host_alloc_arr_checked, host_in_temp_mcxt, pg_check_stack};
 use crate::iter::{sift_rs_r3_iter_begin, sift_rs_r3_iter_next};
 use crate::kernels::{sift_kern_bm25_init, sift_kern_ub_weight};
 use crate::liveness::seg_live_totals_rs;
@@ -21,9 +21,7 @@ use core::ptr;
 use sift_abi::handles::SiftDirSnapshot;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_core::sys::shm::bm25_eval_par::{
-    CEstimate, SiftRsEvalLeafProbArgs, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob,
-};
+use sift_pg_core::sys::shm::bm25_eval_par::{CEstimate, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob};
 /// C-ABI mirror of `SiftQuerySrc` in `src/bm25/runs.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -264,17 +262,10 @@ pub(crate) unsafe fn bind_field_totals_rs(
     }
 }
 pub unsafe fn bind_field_params(p: *mut CSiftPlan, k1: f32, b: f32) {
-    let mut avgs = [0.0f32; SIFT_MAX_FIELDS];
     unsafe {
         let p = &mut *p;
-        p.fscored = sift_rs_eval_field_avgs(
-            p.seg_fdocs,
-            p.wbuf_fdocs,
-            p.nfields,
-            p.seg_fsum.as_ptr(),
-            p.wbuf_fsum.as_ptr(),
-            avgs.as_mut_ptr(),
-        );
+        let (scored, avgs) = sift_rs_eval_field_avgs(p.seg_fdocs, p.wbuf_fdocs, &p.seg_fsum, &p.wbuf_fsum);
+        p.fscored = scored;
         for (f, &avg) in avgs.iter().enumerate().take(p.nfields as usize) {
             if ((p.fmask >> f) & 1) != 0 {
                 sift_kern_bm25_init(&raw mut p.bmf[f], k1, b, avg);
@@ -300,45 +291,19 @@ pub unsafe fn sift_leaf_ub_weight(p: *const CSiftPlan, l: *const CEvalLeaf, s: c
         sift_kern_ub_weight(weight, avg, if ref_v > 0.0 { ref_v } else { 1.0 }, p.nleaves)
     }
 }
-unsafe fn leaf_prob(p: &CSiftPlan, l: &CEvalLeaf, est: *mut CEstimate) -> f64 {
+unsafe fn leaf_prob(p: &CSiftPlan, l: &CEvalLeaf, est: &mut CEstimate) -> f64 {
     unsafe {
         let nsegs = p.nsegs.max(0) as usize;
         let nterms = opt_slice(l.nterms, nsegs);
         let terms_arr = opt_slice(l.terms, nsegs);
-        let total: usize = nterms.iter().map(|&nt| nt as usize).sum();
-        let mut stack_ldfs = [0u32; 64];
-        let mut heap_raw: *mut u32 = ptr::null_mut();
-        let ldfs = if total <= 64 {
-            stack_ldfs.as_mut_ptr()
-        } else {
-            heap_raw = host_alloc_arr_checked::<u32>(None, total, false, false);
-            heap_raw
-        };
-        let ldfs_sl = opt_slice_mut(ldfs, total);
-        let mut off = 0usize;
-        for (&nt, &t_ptr) in nterms.iter().zip(terms_arr.iter()) {
-            for t in opt_slice(t_ptr, nt as usize) {
-                ldfs_sl[off] = t.info.ldf;
-                off += 1;
-            }
-        }
-        let res = sift_rs_eval_leaf_prob(SiftRsEvalLeafProbArgs {
-            ndocs: p.stats.ndocs,
-            seg_nterms: nterms,
-            _nsegs: p.nsegs,
-            ldfs,
-            tail_none: l.tail_none,
-            tail_postings: l.tail_postings,
-            tail_terms: l.tail_terms,
-            est,
-        });
-        if !heap_raw.is_null() {
-            pg_pfree(heap_raw);
-        }
-        res
+        let segments = nterms
+            .iter()
+            .zip(terms_arr)
+            .map(|(&n, &terms)| opt_slice(terms, n.max(0) as usize).iter().map(|t| t.info.ldf));
+        sift_rs_eval_leaf_prob(p.stats.ndocs, segments, l.tail_none, l.tail_postings, l.tail_terms, est)
     }
 }
-unsafe fn node_prob(p: &CSiftPlan, n: &CEvalNode, est: *mut CEstimate) -> f64 {
+unsafe fn node_prob(p: &CSiftPlan, n: &CEvalNode, est: &mut CEstimate) -> f64 {
     unsafe {
         checked_call(|eb| pg_check_stack(eb));
         match n.kind {

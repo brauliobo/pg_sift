@@ -21,7 +21,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::shm::bm25_runs::{
-    sift_rs_merge_term_bytes, sift_rs_run_file_fmt, sift_rs_runs_note_term, sift_rs_seg_postings,
+    BLOB_POSTING_BYTES, DICT_ENTRY_BYTES, sift_rs_merge_term_bytes, sift_rs_run_file_fmt, sift_rs_seg_postings,
 };
 /// C-ABI mirror of `SiftRunPlan` in `src/bm25/runs.h`.
 #[repr(C)]
@@ -66,7 +66,9 @@ pub(crate) fn merge_writer_bytes(budget: usize) -> usize {
 pub unsafe fn runs_run_note_term(run: *mut CSiftRun, len: c_int, df: u64, posbytes: u64) {
     unsafe {
         let run = &mut *run;
-        sift_rs_runs_note_term(&raw mut run.maxdf, &raw mut run.maxblob, &raw mut run.dict, len, df, posbytes);
+        run.maxdf = run.maxdf.max(df);
+        run.maxblob = run.maxblob.max(df.saturating_mul(BLOB_POSTING_BYTES).saturating_add(posbytes));
+        run.dict = run.dict.saturating_add((len.max(0) as u64).saturating_add(DICT_ENTRY_BYTES));
     }
 }
 pub fn sift_seg_postings(budget: usize) -> u64 {
@@ -80,15 +82,10 @@ pub fn sift_merge_term_bytes(budget: usize) -> usize {
 sift_pg_base::pg_backend_local! {
     static RUN_FILE_BUF: core::cell::RefCell<[u8; 32]> = const { core::cell::RefCell::new([0u8; 32]) };
 }
-fn fmt_run_file_stack(worker: c_int, run: c_int) -> [u8; 32] {
-    let mut buf = [0u8; 32];
-    unsafe { sift_rs_run_file_fmt(worker, run, buf.as_mut_ptr().cast(), buf.len()) };
-    buf
-}
 pub fn sift_run_file(worker: c_int, run: c_int) -> *const c_char {
     RUN_FILE_BUF.with(|cell| {
         let mut b = cell.borrow_mut();
-        unsafe { sift_rs_run_file_fmt(worker, run, b.as_mut_ptr().cast(), b.len()) };
+        *b = sift_rs_run_file_fmt(worker, run);
         b.as_ptr().cast::<c_char>()
     })
 }
@@ -132,7 +129,7 @@ pub(crate) unsafe fn run_open_write_res(run: *mut CSiftRun) -> Result<*mut c_voi
         let run_ptr = run;
         let run = &mut *run_ptr;
         let sp = if !run.fileset.is_null() {
-            let name = fmt_run_file_stack(run.worker, run.id);
+            let name = sift_rs_run_file_fmt(run.worker, run.id);
             let sp = spool_shared_named(run.arena, run.fileset, name.as_ptr().cast())?;
             pg_spool_limit_resident(sp.cast(), run.resident_limit);
             sp
@@ -153,7 +150,7 @@ pub(crate) unsafe fn run_open_read_res(run: *mut CSiftRun) -> Result<*mut c_void
     unsafe {
         let run = &mut *run;
         if run.spool.is_null() {
-            let name = fmt_run_file_stack(run.worker, run.id);
+            let name = sift_rs_run_file_fmt(run.worker, run.id);
             run.spool = spool_open(run.arena, run.fileset, name.as_ptr().cast(), run.storage)?;
         }
         Ok(run.spool)
@@ -165,7 +162,7 @@ fn run_close_local(run: &mut CSiftRun) -> Result<(), SiftError> {
             pg_spool_close(run.spool);
         }
         if !run.fileset.is_null() {
-            let name = fmt_run_file_stack(run.worker, run.id);
+            let name = sift_rs_run_file_fmt(run.worker, run.id);
             pg_spool_delete(run.arena, run.fileset, name.as_ptr().cast(), run.storage)?;
         }
         Ok(())

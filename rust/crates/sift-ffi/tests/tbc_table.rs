@@ -2,14 +2,11 @@
 
 use core::ffi::CStr;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
 
-use sift_pg_core::sys::shm::bm25_eval_par::{
-    CEstimate, SiftRsEvalLeafProbArgs, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob,
-};
+use sift_pg_core::sys::shm::bm25_eval_par::{CEstimate, sift_rs_eval_field_avgs, sift_rs_eval_leaf_prob};
 use sift_pg_core::sys::shm::bm25_runs::{
-    CRunSample, CSegReadPlan, CTermCut, runs_choose_cuts, sift_rs_merge_term_bytes, sift_rs_run_file_fmt,
-    sift_rs_seg_postings, sift_rs_seg_read_plan_add, sift_rs_seg_read_plan_fits, sift_rs_shrink_work_docs,
+    CSegReadPlan, RunSample, runs_choose_cuts, sift_rs_merge_term_bytes, sift_rs_run_file_fmt, sift_rs_seg_postings,
+    sift_rs_seg_read_plan_add, sift_rs_seg_read_plan_fits, sift_rs_shrink_work_docs,
 };
 use sift_pg_core::sys::shm::col_track::sift_rs_ioss_add;
 use sift_pg_core::sys::shm::col_track::sift_rs_ioss_cur;
@@ -34,15 +31,13 @@ fn bm25_runs_cuts_plan_and_shrink() {
     let t2 = b"cherry";
     let t3 = b"date";
     let mut samples = [
-        CRunSample { off: 0, vol: 1000, len: t3.len() as i32, term: t3.as_ptr() },
-        CRunSample { off: 0, vol: 1000, len: t0.len() as i32, term: t0.as_ptr() },
-        CRunSample { off: 0, vol: 1000, len: t2.len() as i32, term: t2.as_ptr() },
-        CRunSample { off: 0, vol: 1000, len: t1.len() as i32, term: t1.as_ptr() },
+        RunSample { off: 0, vol: 1000, term: t3 },
+        RunSample { off: 0, vol: 1000, term: t0 },
+        RunSample { off: 0, vol: 1000, term: t2 },
+        RunSample { off: 0, vol: 1000, term: t1 },
     ];
-    let mut cuts = [CTermCut { len: 0, term: [0; 255] }; 4];
-    // SAFETY: arrays have exact lengths passed.
-    let ncuts = unsafe { runs_choose_cuts(opt_slice_mut(samples.as_mut_ptr(), 4), 4, 500, 3, cuts.as_mut_ptr()) };
-    assert_eq!(ncuts, 2);
+    let cuts = runs_choose_cuts(&mut samples, 500, 3);
+    assert_eq!(cuts.len(), 2);
     assert_eq!(&cuts[0].term[..cuts[0].len as usize], b"cherry");
     assert_eq!(&cuts[1].term[..cuts[1].len as usize], b"date");
 
@@ -63,40 +58,21 @@ fn bm25_runs_cuts_plan_and_shrink() {
     assert_eq!(sift_rs_seg_postings(1000, 0), 100);
     assert_eq!(sift_rs_merge_term_bytes(8192, 0), 1024);
 
-    let mut fname = [0i8; 32];
-    // SAFETY: 32-byte writable buffer.
-    unsafe {
-        sift_rs_run_file_fmt(3, 7, fname.as_mut_ptr(), fname.len());
-        assert_eq!(CStr::from_ptr(fname.as_ptr()).to_str().ok(), Some("sift-run-3-7"));
-    }
+    let fname = sift_rs_run_file_fmt(3, 7);
+    assert_eq!(CStr::from_bytes_until_nul(&fname).unwrap(), c"sift-run-3-7");
 }
 
 #[test]
 fn bm25_leaf_estimates_and_pg_caches() {
     let mut est = CEstimate::default();
-    let nterms = [2i32];
-    let ldfs = [10u32, 20u32];
-    // SAFETY: valid slices.
-    let p = unsafe {
-        sift_rs_eval_leaf_prob(SiftRsEvalLeafProbArgs {
-            ndocs: 100.0,
-            seg_nterms: opt_slice(nterms.as_ptr(), 1),
-            _nsegs: 1,
-            ldfs: ldfs.as_ptr(),
-            tail_none: 1.0,
-            tail_postings: 0.0,
-            tail_terms: 0.0,
-            est: &mut est,
-        })
-    };
+    let p = sift_rs_eval_leaf_prob(100.0, [[10, 20]], 1.0, 0.0, 0.0, &mut est);
     assert!((p - (1.0 - 0.9 * 0.8)).abs() < 1e-9);
     assert_eq!(est.postings, 30.0);
 
     let sf = [10u64, 30];
     let wf = [10u64, 10];
-    let mut avgs = [0.0f32; 2];
-    // SAFETY: valid slices of length 2.
-    assert!(unsafe { sift_rs_eval_field_avgs(2, 2, 2, sf.as_ptr(), wf.as_ptr(), avgs.as_mut_ptr()) });
+    let (scored, avgs) = sift_rs_eval_field_avgs(2, 2, &sf, &wf);
+    assert!(scored);
     assert!((avgs[0] - 5.0).abs() < 1e-6);
     assert!((avgs[1] - 10.0).abs() < 1e-6);
 }

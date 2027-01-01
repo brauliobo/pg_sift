@@ -1,7 +1,7 @@
 use crate::fielddl_api::sift_seg_index_nfields;
 use crate::host::{
     alloc_typed, host_in_temp_mcxt, host_mcxt_create_checked, pg_alloc_res, pg_mcxt_current, pg_mcxt_delete,
-    pg_mem_sample, pg_pfree, raise_sift_err, repalloc_res, spool_rewind, unwrap_or_raise,
+    pg_mem_sample, pg_pfree, raise_sift_err, spool_rewind, unwrap_or_raise,
 };
 use crate::livestream::{
     sift_seg_cursor_close, sift_seg_cursor_nfields, sift_seg_input_bytes, sift_seg_sb_bytes, sift_seg_term_bytes,
@@ -26,7 +26,6 @@ use crate::seg_live_api::{sift_seg_cursor, sift_seg_live_docs, sift_seg_readers,
 use crate::writer::{CSiftSegmentWriter, sift_segw_spool};
 use crate::{SiftSegEntry, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_bm25::runs::encode_dump_docs;
@@ -34,8 +33,8 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::shm::bm25_runs::{
-    CRunSample, CSegReadPlan, SiftRsSegReadPlanAdmitArgs, runs_choose_cuts, sift_rs_seg_read_plan_add,
-    sift_rs_seg_read_plan_admit, sift_rs_seg_read_plan_docs, sift_rs_seg_read_plan_fits,
+    CSegReadPlan, RunSample, runs_choose_cuts, sift_rs_seg_read_plan_add, sift_rs_seg_read_plan_admit,
+    sift_rs_seg_read_plan_docs, sift_rs_seg_read_plan_fits,
 };
 const TERM_COST: u64 = 32;
 const SEG_SAMPLES: c_int = 256;
@@ -61,26 +60,23 @@ pub unsafe fn sift_seg_read_plan_admit(
         *out_stream = false;
         return 0;
     }
-    let mut los = [0u32; MAX_MERGE_FANIN];
-    let mut his = [0u32; MAX_MERGE_FANIN];
+    let mut ranges = [(0, 0); MAX_MERGE_FANIN];
     let cnt = (n as usize).min(MAX_MERGE_FANIN);
     unsafe {
-        for (i, seg) in opt_slice(segs, cnt).iter().enumerate() {
-            los[i] = seg.sb_lo;
-            his[i] = seg.sb_hi;
+        for (range, seg) in ranges.iter_mut().zip(opt_slice(segs, cnt)) {
+            *range = (seg.sb_lo, seg.sb_hi);
         }
-        sift_rs_seg_read_plan_admit(SiftRsSegReadPlanAdmitArgs {
-            sb_los: &los[..cnt],
-            sb_his: &his[..cnt],
-            n: cnt as i32,
+        let (count, workers, stream) = sift_rs_seg_read_plan_admit(
+            &ranges[..cnt],
             max_workers,
-            seg_input_bytes: sift_seg_input_bytes(),
-            seg_term_bytes: sift_seg_term_bytes(),
-            seg_sb_bytes: sift_seg_sb_bytes(),
-            budget_for,
-            out_workers,
-            out_stream,
-        })
+            sift_seg_input_bytes(),
+            sift_seg_term_bytes(),
+            sift_seg_sb_bytes(),
+            |n| budget_for(n),
+        );
+        *out_workers = workers;
+        *out_stream = stream;
+        count
     }
 }
 unsafe fn open_seg_readers(
@@ -133,37 +129,6 @@ unsafe fn open_seg_readers(
         rd
     }
 }
-struct SegSamples {
-    all: *mut CRunSample,
-    n: c_int,
-    cap: c_int,
-    terms: u64,
-}
-unsafe fn seg_sample(ss: &mut SegSamples, term: &[u8], post_off: u64, nterms: u64) -> Result<(), SiftError> {
-    unsafe {
-        let copy_raw = pg_alloc_res::<u8>(None, term.len().max(1), false, false)?;
-        if ss.n > 0 {
-            let prev = &mut opt_slice_mut(ss.all, ss.n as usize)[(ss.n - 1) as usize];
-            prev.vol = post_off - prev.off + ss.terms * TERM_COST;
-        }
-        if ss.n == ss.cap {
-            let nc = 16.max(ss.cap * 2);
-            let bytes = (nc as usize) * size_of::<CRunSample>();
-            ss.all = if ss.all.is_null() {
-                pg_alloc_res(None, bytes, false, false)?
-            } else {
-                repalloc_res(ss.all, bytes, false)?
-            };
-            ss.cap = nc;
-        }
-        sift_pg_base::guard::copy_opt(term.as_ptr(), copy_raw, term.len());
-        opt_slice_mut(ss.all, ss.cap as usize)[ss.n as usize] =
-            CRunSample { off: post_off, vol: 0, len: term.len() as c_int, term: copy_raw };
-        ss.n += 1;
-        ss.terms = nterms;
-    }
-    Ok(())
-}
 pub unsafe fn sift_segs_cuts(
     segs: *mut *mut CSiftSegment,
     nsegs: c_int,
@@ -173,40 +138,32 @@ pub unsafe fn sift_segs_cuts(
 ) -> c_int {
     unsafe {
         host_in_temp_mcxt(c"sift segment cuts", false, |cxt| {
-            let mut all: *mut CRunSample = ptr::null_mut();
-            let mut nall: c_int = 0;
-            let mut cap: c_int = 0;
-            for &seg in opt_slice(segs, nsegs.max(0) as usize) {
-                let seg_ref = &*seg;
-                let post = (&*seg_ref.hdr).sections[SIFT_SEC_POSTINGS];
-                let first = nall;
-                let mut ss = SegSamples { all: ptr::null_mut(), n: 0, cap: 0, terms: 0 };
-                unwrap_or_raise(
-                    seg_ref
-                        .dict_mut()
-                        .samples(SEG_SAMPLES as usize, |term, off, nterms| seg_sample(&mut ss, term, off, nterms)),
-                );
-                if ss.n > 0 {
-                    let last = &mut opt_slice_mut(ss.all, ss.n as usize)[(ss.n - 1) as usize];
-                    last.vol = (post.off + post.len).max(last.off) - last.off + ss.terms * TERM_COST;
-                }
-                if nall + ss.n > cap {
-                    cap = 64.max((2 * cap).max(nall + ss.n));
-                    let bytes = (cap as usize) * size_of::<CRunSample>();
-                    all = unwrap_or_raise(if all.is_null() {
-                        pg_alloc_res(Some(cxt), bytes, false, false)
-                    } else {
-                        repalloc_res(all, bytes, false)
-                    });
-                }
-                if ss.n > 0 {
-                    let all_sl = opt_slice_mut(all, cap as usize);
-                    sift_pg_base::guard::copy_opt(ss.all, all_sl[first as usize..].as_mut_ptr(), ss.n.max(0) as usize);
-                }
-                nall += ss.n;
+            if cuts.is_null() {
+                return 0;
             }
-            let ncuts =
-                runs_choose_cuts(opt_slice_mut(all, nall.max(0) as usize), nall, min_bytes, target, cuts.cast());
+            let mut samples: Vec<RunSample<'_>> = Vec::new();
+            for &seg in opt_slice(segs, nsegs.max(0) as usize) {
+                let seg = &*seg;
+                let post = (&*seg.hdr).sections[SIFT_SEC_POSTINGS];
+                let start = samples.len();
+                let mut terms = 0;
+                unwrap_or_raise(seg.dict_mut().samples(SEG_SAMPLES as usize, |term, off, n| {
+                    if let Some(prev) = samples[start..].last_mut() {
+                        prev.vol = off - prev.off + terms * TERM_COST;
+                    }
+                    let copy = pg_alloc_res::<u8>(Some(cxt), term.len().max(1), false, false)?;
+                    sift_pg_base::guard::write_slice(copy, term);
+                    samples.push(RunSample { off, vol: 0, term: opt_slice(copy, term.len()) });
+                    terms = n;
+                    Ok(())
+                }));
+                if let Some(last) = samples[start..].last_mut() {
+                    last.vol = (post.off + post.len).max(last.off) - last.off + terms * TERM_COST;
+                }
+            }
+            let selected = runs_choose_cuts(&mut samples, min_bytes, target);
+            let ncuts = selected.len() as i32;
+            sift_pg_base::guard::write_slice(cuts.cast(), &selected);
             pg_mem_sample();
             ncuts
         })
